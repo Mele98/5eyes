@@ -5,6 +5,12 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from datetime import date
 from typing import Literal, Optional
 from core.chf_amount import normalize_chf_amount_text
+from core.fee_agreement import (
+    FeeAgreementInvalid,
+    fee_model_json_from_agreement,
+    normalize_fee_agreement,
+    parse_fee_model_json,
+)
 from core.external_holdings_rule import isin_is_valid, normalize_isin
 from core.presentation_rounding import STORAGE_EXPONENT, display_decimals
 from schemas.common import PERSISTABLE_INT_MAX, BaseResponse
@@ -568,6 +574,52 @@ class HouseMatrixRowInput(BaseModel):
         return self
 
 
+FeeKey = Literal[
+    "default_advisory_fee_bps", "management_fee_bps", "custody_fee_bps",
+    "platform_fee_bps", "onboarding_fee_bps", "entry_fee_bps",
+]
+
+
+class FeeAgreementInput(BaseModel):
+    """H-206 S3: typisierte Gebuehrenvereinbarung (Basispunkte, keine Defaults).
+
+    Leer = nicht erfasst; ``0`` = bewusst keine Gebuehr; ``not_applicable``
+    = ausdruecklich nicht anwendbar. Unbekannte Felder werden abgelehnt."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    default_advisory_fee_bps: Optional[int] = Field(None, ge=0, le=10000)
+    management_fee_bps: Optional[int] = Field(None, ge=0, le=10000)
+    custody_fee_bps: Optional[int] = Field(None, ge=0, le=10000)
+    platform_fee_bps: Optional[int] = Field(None, ge=0, le=10000)
+    onboarding_fee_bps: Optional[int] = Field(None, ge=0, le=10000)
+    entry_fee_bps: Optional[int] = Field(None, ge=0, le=10000)
+    not_applicable: list[FeeKey] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _validate_agreement(self):
+        try:
+            normalize_fee_agreement(self.model_dump(exclude_none=True))
+        except FeeAgreementInvalid as exc:
+            raise ValueError(str(exc)) from exc
+        return self
+
+    def to_fee_model_json(self) -> Optional[str]:
+        return fee_model_json_from_agreement(normalize_fee_agreement(self.model_dump(exclude_none=True)))
+
+
+def _strict_fee_model_json(value: Optional[str]) -> Optional[str]:
+    """H-206 S3: ``fee_model_json`` nur noch kanonisch und streng geprueft
+    (keine Aliase, keine unbekannten Schluessel, ganze bps 0..10000)."""
+    if value is None:
+        return None
+    try:
+        agreement = parse_fee_model_json(value, allow_legacy=False)
+    except FeeAgreementInvalid as exc:
+        raise ValueError(str(exc)) from exc
+    return fee_model_json_from_agreement(agreement)
+
+
 class OptimizerPolicyCreate(BaseModel):
     policy_name: str = Field(..., min_length=1, max_length=120)
     optimizer_engine: str = "goal_based_v1"
@@ -575,8 +627,22 @@ class OptimizerPolicyCreate(BaseModel):
     max_alternatives_bps: int = Field(1000, ge=0, le=10000)
     min_liquidity_bps: int = Field(0, ge=0, le=10000)
     fee_model_json: Optional[str] = None
+    fee_agreement: Optional[FeeAgreementInput] = None
     notes: Optional[str] = None
     house_matrix_rows: list[HouseMatrixRowInput] = Field(default_factory=list)
+
+    @field_validator("fee_model_json")
+    @classmethod
+    def _validate_fee_model_json(cls, value):
+        return _strict_fee_model_json(value)
+
+    @model_validator(mode="after")
+    def _merge_fee_agreement(self):
+        if self.fee_agreement is not None:
+            if self.fee_model_json is not None:
+                raise ValueError("Bitte entweder fee_agreement oder fee_model_json angeben, nicht beides.")
+            self.fee_model_json = self.fee_agreement.to_fee_model_json()
+        return self
 
     @model_validator(mode="after")
     def _validate_score_coverage(self):
@@ -608,7 +674,23 @@ class OptimizerPolicyUpdate(BaseModel):
     max_alternatives_bps: Optional[int] = Field(None, ge=0, le=10000)
     min_liquidity_bps: Optional[int] = Field(None, ge=0, le=10000)
     fee_model_json: Optional[str] = None
+    fee_agreement: Optional[FeeAgreementInput] = None
     notes: Optional[str] = None
+
+    @field_validator("fee_model_json")
+    @classmethod
+    def _validate_fee_model_json(cls, value):
+        return _strict_fee_model_json(value)
+
+    @model_validator(mode="after")
+    def _merge_fee_agreement(self):
+        if self.fee_agreement is not None:
+            if self.fee_model_json is not None:
+                raise ValueError("Bitte entweder fee_agreement oder fee_model_json angeben, nicht beides.")
+            # Eine leere Vereinbarung loescht die Saetze ausdruecklich ("{}"),
+            # statt als "nicht gesetzt" ignoriert zu werden.
+            self.fee_model_json = self.fee_agreement.to_fee_model_json() or "{}"
+        return self
 
 
 class HouseMatrixRowsReplace(BaseModel):
@@ -646,6 +728,22 @@ class OptimizerPolicyResponse(BaseResponse):
     created_by: str
     created_at: str
     updated_at: str
+    # H-206: kanonisch gelesene Gebuehrenvereinbarung (Aliase migriert) und
+    # IC-Freigabe-Bindung der Risikoparameter (nur Anzeige; massgeblich ist
+    # core/risk_parameter_set.py::ic_release_for).
+    fee_agreement: Optional[dict] = None
+    fee_agreement_error: Optional[str] = None
+    ic_release_ref: Optional[str] = None
+    ic_released_at: Optional[str] = None
+
+    @model_validator(mode="after")
+    def _read_fee_agreement(self):
+        if self.fee_agreement is None and self.fee_agreement_error is None:
+            try:
+                self.fee_agreement = parse_fee_model_json(self.fee_model_json, allow_legacy=True)
+            except FeeAgreementInvalid as exc:
+                self.fee_agreement_error = str(exc)
+        return self
 
 
 class OptimizerPolicyDetailResponse(OptimizerPolicyResponse):
@@ -2056,3 +2154,81 @@ class ExternalHoldingsResponse(BaseModel):
     depots: list[ExternalHoldingsDepot]
     total_base_rappen: int
     unvalued_count: int
+
+
+# ---------------------------------------------------------------------------
+# H-206 S1/S2: Referenzpakete der Risikoparameter und ihre IC-Freigabe
+# ---------------------------------------------------------------------------
+class ReferencePackageImport(BaseModel):
+    """Inhalt einer per Dateiauswahl gelesenen Paketdatei -- kein Dateipfad."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    filename: Optional[str] = Field(None, max_length=255)
+    content: str = Field(..., min_length=2, max_length=1_000_000)
+
+
+class ReferencePackageApprove(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    seen_sha256: str = Field(..., min_length=64, max_length=64, pattern=r"^[0-9a-f]{64}$")
+
+
+class ReferencePackageReason(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str = Field(..., min_length=10, max_length=2000)
+
+
+class ReferencePackageDecisionOut(BaseResponse):
+    seq: int
+    decision: str
+    actor_id: str
+    actor_role_snapshot: str
+    decided_at: str
+    reason: Optional[str] = None
+    package_hash: str
+    event_hash: str
+
+
+class ReferencePackageOut(BaseResponse):
+    id: str
+    package_id: str
+    package_version: int
+    format_version: str
+    content_sha256: str
+    source_filename: Optional[str] = None
+    status: str
+    prepared_by: str
+    prepared_at: str
+    submitted_by: Optional[str] = None
+    submitted_at: Optional[str] = None
+    released_by: Optional[str] = None
+    released_at: Optional[str] = None
+    rejected_by: Optional[str] = None
+    rejected_at: Optional[str] = None
+    rejection_reason: Optional[str] = None
+    revoked_by: Optional[str] = None
+    revoked_at: Optional[str] = None
+    revocation_reason: Optional[str] = None
+    superseded_at: Optional[str] = None
+    superseded_by_id: Optional[str] = None
+    materialized_policy_id: Optional[str] = None
+    summary: dict = Field(default_factory=dict)
+    decisions: list[ReferencePackageDecisionOut] = Field(default_factory=list)
+
+
+class ReferencePackageImportResult(BaseModel):
+    package: ReferencePackageOut
+    created: bool
+
+
+class ReferencePackageApproveResult(BaseModel):
+    package: ReferencePackageOut
+    policy_id: str
+    policy_version: int
+
+
+class ReferencePackageRevokeResult(BaseModel):
+    package: ReferencePackageOut
+    unbound_policy_ids: list[str]

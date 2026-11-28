@@ -3,6 +3,7 @@ from datetime import date as _date
 from pydantic import BaseModel, ValidationInfo, field_validator, model_validator
 from pydantic_core import PydanticCustomError
 from typing import Optional, Literal
+from core.reason_codes import ReasonCode
 from schemas.common import BaseResponse
 
 # FIDLEG-STATE-001 (2026-08-27-Audit, docs/audits/2026-08-27-client-
@@ -56,6 +57,29 @@ def _validate_date_of_birth(value: Optional[str]) -> Optional[str]:
     return value
 
 
+# H-206 S4: eine Werteliste fuer API, DB-CHECK (ares_schema.sql, clients) und
+# Classic-UI (ares.html #es-civil). Ungueltig -> 422 mit
+# CLIENT_CIVIL_STATUS_INVALID vor jedem DB-Zugriff; der DB-CHECK bleibt als
+# zweite Sicherung. Der eingegebene Text wird nicht zurueckgegeben.
+CIVIL_STATUS_VALUES: tuple[str, ...] = (
+    "Ledig", "Verheiratet", "Eingetragene Partnerschaft", "Geschieden", "Verwitwet", "Getrennt",
+)
+
+
+def _validate_civil_status(value: Optional[str]) -> Optional[str]:
+    if value is None:
+        return value
+    if value not in CIVIL_STATUS_VALUES:
+        # Fehlertyp der 422-Antwort = Reason-Code (Katalog core/reason_codes.py).
+        reason_code = ReasonCode.CLIENT_CIVIL_STATUS_INVALID.value
+        raise PydanticCustomError(
+            reason_code,
+            "Zivilstand ist ungültig. Zulässig sind: {allowed}.",
+            {"allowed": ", ".join(CIVIL_STATUS_VALUES)},
+        )
+    return value
+
+
 def _validate_canton(value: Optional[str]) -> Optional[str]:
     """VALID-01: normalisiert auf Grossbuchstaben und lehnt jeden Wert ab,
     der keiner der 26 Schweizer Kantonscodes ist."""
@@ -104,6 +128,7 @@ class ClientCreate(BaseModel):
     # _validate_date_of_birth/_validate_canton oben.
     _check_date_of_birth = field_validator("date_of_birth")(_validate_date_of_birth)
     _check_canton = field_validator("canton")(_validate_canton)
+    _check_civil_status = field_validator("civil_status")(_validate_civil_status)
 
 
 class ClientUpdate(BaseModel):
@@ -149,6 +174,7 @@ class ClientUpdate(BaseModel):
     # wie ClientCreate -- siehe _validate_date_of_birth/_validate_canton oben.
     _check_date_of_birth = field_validator("date_of_birth")(_validate_date_of_birth)
     _check_canton = field_validator("canton")(_validate_canton)
+    _check_civil_status = field_validator("civil_status")(_validate_civil_status)
 
 
 class ClientResponse(BaseResponse):

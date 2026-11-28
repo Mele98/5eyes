@@ -14,6 +14,7 @@ from database import get_db, new_uuid, validity_day, validity_end, validity_inst
 from models.users import User
 from models.mandates import Mandate
 from models.allocation import TargetAllocation, OptimizerPolicy, OptimizerRun, CapitalMarketAssumption, HouseMatrix, BuildingBlock
+from models.allocation import ReferencePackage, ReferencePackageDecision
 from models.profiling import RiskAssessment, current_investment_preference
 from models.review import MandateReportNotes
 from services import notes_versioning as _notes_versioning
@@ -31,11 +32,16 @@ from schemas.allocation import (
     OptimizerPolicyCreate, OptimizerPolicyUpdate, OptimizerPolicyResponse,
     OptimizerPolicyDetailResponse, HouseMatrixRowsReplace,
     ExternalHoldingsResponse, ExternalHoldingsUpdate,
+    ReferencePackageApprove, ReferencePackageApproveResult, ReferencePackageDecisionOut,
+    ReferencePackageImport, ReferencePackageImportResult, ReferencePackageOut,
+    ReferencePackageReason, ReferencePackageRevokeResult,
 )
 from schemas.review import ReportNotesResponse, ReportNotesUpdate
 from core import sustainability_preference as sustainability
 from core.reason_codes import DomainError, ReasonCode
-from core.risk_parameter_set import stored_risk_parameter_set
+from core.presentation_rounding import ROUNDING_POLICY_VERSION
+from core.reference_package import build_template_payload
+from core.risk_parameter_set import PARAMETER_CONTRACT_VERSION, RELEASE_HOUSE_MATRIX_FIELDS, stored_risk_parameter_set
 from services.auth import (
     get_current_user, get_mandate_for_user_or_404, require_advisor, require_admin,
     require_portfolio_management, require_reference_data_reader,
@@ -49,12 +55,20 @@ from services.recommendation_release_gate import (
 )
 from services.optimizer_policy_lifecycle import (
     REASON_CODE_HOUSE_MATRIX_INCOMPLETE,
+    ReferencePackageError,
+    approve_reference_package,
+    assert_policy_activatable,
     copy_policy_children,
     house_matrix_coverage_problems,
+    import_reference_package,
     new_draft_version,
     next_policy_version,
     policy_is_frozen,
     policy_is_referenced,
+    reference_package_summary,
+    reject_reference_package,
+    revoke_reference_package,
+    submit_reference_package,
 )
 from services.allocation_concurrency import (
     AllocationVersionConflict,
@@ -91,7 +105,10 @@ from services.jurisdiction.resolve import (
 from jurisdictions.resolve import resolve_pack
 from services.cma_currency_guard import attach_to_strategy_payload as attach_cma_currency_guard
 from services.portfolio_engine import (
+    ALLOWED_HOUSE_MATRIX_PROFILES,
     BUCKET_FIELDS,
+    _reference_template_values,
+    current_reference_template_sha256,
     _allocation_snapshot_preferences,
     _asset_class_expected_metrics,
     _build_total_wealth_allocation,
@@ -1918,6 +1935,19 @@ def _raise_if_policy_house_matrix_incomplete(house_matrix_rows) -> None:
     )
 
 
+def _policy_engine_check(house_matrix_rows, policy) -> tuple[str, list[dict]]:
+    """``(Reason-Code, Zeilen)``: Zeilen, fuer die die Engine unter ``policy``
+    keine Allokation bilden kann (Aktivierung und H-206-Referenzpaketpruefung
+    nutzen dieselbe Regel)."""
+    from services.house_matrix_feasibility import REASON_CODE_INFEASIBLE, policy_activation_violations
+
+    return REASON_CODE_INFEASIBLE, policy_activation_violations(house_matrix_rows, policy)
+
+
+def _policy_engine_violations(house_matrix_rows, policy) -> list[dict]:
+    return _policy_engine_check(house_matrix_rows, policy)[1]
+
+
 def _raise_if_policy_engine_infeasible(house_matrix_rows, policy) -> None:
     """ADMIN-HOUSE-MATRIX-PERCENT-001 (CIO-Entscheid 3): eine Policy, unter der
     die Engine fuer ein Score-Band keine Allokation bilden kann (wirksame
@@ -1925,18 +1955,13 @@ def _raise_if_policy_engine_infeasible(house_matrix_rows, policy) -> None:
     Policy-Grenzen), wird nicht aktiviert -- 409 mit Reason-Code und Zeilen.
     Dieselbe Regel prueft der Admin-Editor live
     (services/house_matrix_feasibility.py)."""
-    from services.house_matrix_feasibility import (
-        REASON_CODE_INFEASIBLE,
-        policy_activation_violations,
-    )
-
-    violations = policy_activation_violations(house_matrix_rows, policy)
+    infeasible_code, violations = _policy_engine_check(house_matrix_rows, policy)
     if not violations:
         return
     raise HTTPException(
         status_code=409,
         detail={
-            "reason_code": REASON_CODE_INFEASIBLE,
+            "reason_code": infeasible_code,
             "message": (
                 "Policy nicht aktiviert: Fuer folgende Score-Baender kann die "
                 "Berechnung keine Allokation bilden (wirksame Mindestquoten "
@@ -1972,6 +1997,12 @@ def create_optimizer_policy(
                 max_alternatives_bps=body.max_alternatives_bps,
                 min_liquidity_bps=body.min_liquidity_bps,
             ),
+        )
+        # H-206: dieselbe Aktivierungsregel wie POST .../activate (neue
+        # Policy ohne IC-Bindung; Gebuehrenvereinbarung lesbar/vollstaendig).
+        assert_policy_activatable(
+            db, SimpleNamespace(ic_release_ref=None, fee_model_json=body.fee_model_json),
+            production_mode=settings.production_mode,
         )
         prev = db.query(OptimizerPolicy).filter(
             OptimizerPolicy.is_current == 1,
@@ -2050,7 +2081,9 @@ def update_optimizer_policy(
     policy = db.query(OptimizerPolicy).filter(OptimizerPolicy.id == policy_id).first()
     if not policy:
         raise HTTPException(status_code=404, detail=f"Policy {policy_id} nicht gefunden")
-    payload = body.model_dump(exclude_none=True)
+    # H-206 S3: ``fee_agreement`` ist bereits in ``fee_model_json`` (kanonisch)
+    # ueberfuehrt und keine Spalte.
+    payload = body.model_dump(exclude_none=True, exclude={"fee_agreement"})
     if not payload:
         return policy
     now = _now()
@@ -2152,6 +2185,9 @@ def activate_optimizer_policy(
     _raise_if_policy_house_matrix_incomplete(active_rows)
     # ADMIN-HOUSE-MATRIX-PERCENT-001 (CIO-Entscheid 3): fail-closed.
     _raise_if_policy_engine_infeasible(active_rows, policy)
+    # H-206: keine Aktivierung auf widerrufener/ersetzter IC-Freigabe; die
+    # Gebuehrenvereinbarung muss lesbar und in Produktion vollstaendig sein.
+    assert_policy_activatable(db, policy, production_mode=settings.production_mode)
 
     now = _now()
     prev = db.query(OptimizerPolicy).filter(
@@ -2394,3 +2430,189 @@ def get_depot_snapshot_stress_replays(
 
     mandate = _get_mandate_or_404(mandate_id, db, current_user)
     return compute_ist_stress(_verified_depot_snapshot_or_http(db, mandate, snapshot_id))
+
+
+# ===========================================================================
+# H-206 S1/S2: Referenzpakete importieren, pruefen und vieraeugig freigeben.
+#
+# Lesen: interne Rollen (require_reference_data_reader). Import, Einreichen,
+# Freigeben, Ablehnen und Widerrufen: Portfolio Management bzw. Administrator
+# der Einzelplatz-Installation (require_portfolio_management, dieselbe Linie
+# wie die CMA-Freigabe). Die Paketdatei liest der Client per Dateiauswahl und
+# uebergibt den Text -- der Server oeffnet keinen Dateipfad. Fehler: 422
+# ungueltiges Paket, 409 Zustand/Vier Augen/Hash, 403 ohne Berechtigung. Jede
+# Entscheidung und jede Blockade steht im audit_log; jede Entscheidung
+# zusaetzlich hash-verkettet in reference_package_decisions.
+# ===========================================================================
+_REFERENCE_PACKAGE_TABLE = "reference_packages"
+
+
+def _reference_package_out(db: Session, package: ReferencePackage) -> ReferencePackageOut:
+    result = ReferencePackageOut.model_validate(package)
+    result.summary = reference_package_summary(json.loads(package.canonical_payload_json))
+    result.decisions = [
+        ReferencePackageDecisionOut.model_validate(row)
+        for row in db.query(ReferencePackageDecision)
+        .filter(ReferencePackageDecision.package_row_id == package.id)
+        .order_by(ReferencePackageDecision.seq.asc())
+        .all()
+    ]
+    return result
+
+
+def _reference_package_or_404(db: Session, package_id: str, *, lock: bool = False) -> ReferencePackage:
+    query = db.query(ReferencePackage).filter(ReferencePackage.id == package_id)
+    package = (query.with_for_update() if lock else query).first()
+    if package is None:
+        raise HTTPException(status_code=404, detail="Referenzpaket nicht gefunden")
+    return package
+
+
+def _reference_package_audit(db: Session, user: User, request: Request, record_id: str, action: str,
+                             field: str, new_value: str | None = None) -> None:
+    log(db, user_id=user.id, user_name=user.full_name, table_name=_REFERENCE_PACKAGE_TABLE,
+        record_id=record_id, action=action, field_name=field, new_value=new_value,
+        ip_address=_extract_client_ip(request))
+
+
+def _reference_package_step(db: Session, user: User, request: Request, record_id: str, step: str, fn, *args, **kwargs):
+    """Fuehrt einen Uebergang aus; eine typisierte Blockade wird nach dem
+    Zuruecksetzen der Transaktion eigens protokolliert und dann gemeldet."""
+    try:
+        return fn(*args, **kwargs)
+    except ReferencePackageError as exc:
+        db.rollback()
+        _reference_package_audit(db, user, request, record_id, "UPDATE", f"{step}_blocked", exc.reason_code)
+        db.commit()
+        raise
+
+
+@router.get("/admin/reference-packages", response_model=list[ReferencePackageOut])
+def list_reference_packages(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_reference_data_reader),
+):
+    rows = db.query(ReferencePackage).order_by(
+        ReferencePackage.package_id.asc(), ReferencePackage.package_version.desc(),
+    ).all()
+    return [_reference_package_out(db, row) for row in rows]
+
+
+@router.get("/admin/reference-packages/template")
+def download_reference_package_template(
+    current_user: User = Depends(require_portfolio_management),
+):
+    """Vorlagewerte dieser Version im Paketformat -- ausdruecklich als vom
+    Anlagekomitee zu pruefende, nicht freigegebene Vorlage gekennzeichnet.
+    Speichert und aktiviert nichts."""
+    defaults, building_blocks, _cma = _reference_template_values()
+    rows = [dict(zip(RELEASE_HOUSE_MATRIX_FIELDS, (
+        entry[0], entry[1], entry[2], *entry[3:18], entry[19], entry[18],
+    ))) for entry in defaults]
+    blocks = sorted(
+        ({
+            "asset_class": asset_class, "sub_asset_class": sub_asset_class, "universe": "Standard",
+            "advisory": 1, "risky_fraction_bps": risky, "contribution_standard_bps": risky,
+            "contribution_alternative_bps": risky, "jurisdiction": None, "is_provisional": 0, "role": None,
+        } for asset_class, sub_asset_class, risky in building_blocks),
+        key=lambda block: (block["asset_class"], block["sub_asset_class"], ""),
+    )
+    return build_template_payload(
+        house_matrix=rows, building_blocks=blocks, template_sha256=current_reference_template_sha256(),
+        contract_version=PARAMETER_CONTRACT_VERSION, rounding_version=ROUNDING_POLICY_VERSION,
+        created_at=date.today().isoformat(),
+    )
+
+
+@router.get("/admin/reference-packages/{package_id}", response_model=ReferencePackageOut)
+def get_reference_package(
+    package_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_reference_data_reader),
+):
+    return _reference_package_out(db, _reference_package_or_404(db, package_id))
+
+
+@router.post("/admin/reference-packages/import", response_model=ReferencePackageImportResult, status_code=201)
+def import_reference_package_endpoint(
+    body: ReferencePackageImport,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_portfolio_management),
+):
+    package, created = _reference_package_step(
+        db, current_user, request, "import", "import", import_reference_package, db,
+        raw_text=body.content, filename=body.filename, actor=current_user,
+        allowed_profiles=ALLOWED_HOUSE_MATRIX_PROFILES, feasibility=_policy_engine_violations,
+    )
+    if created:
+        _reference_package_audit(db, current_user, request, package.id, "CREATE", "import", package.content_sha256)
+    db.commit()
+    return ReferencePackageImportResult(package=_reference_package_out(db, package), created=created)
+
+
+@router.post("/admin/reference-packages/{package_id}/submit", response_model=ReferencePackageOut)
+def submit_reference_package_endpoint(
+    package_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_portfolio_management),
+):
+    package = _reference_package_or_404(db, package_id)
+    _reference_package_step(db, current_user, request, package.id, "submit",
+                            submit_reference_package, db, package, current_user)
+    _reference_package_audit(db, current_user, request, package.id, "UPDATE", "submit", package.content_sha256)
+    db.commit()
+    return _reference_package_out(db, package)
+
+
+@router.post("/admin/reference-packages/{package_id}/approve", response_model=ReferencePackageApproveResult)
+def approve_reference_package_endpoint(
+    package_id: str,
+    body: ReferencePackageApprove,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_portfolio_management),
+):
+    package = _reference_package_or_404(db, package_id, lock=True)
+    policy = _reference_package_step(db, current_user, request, package.id, "approve",
+                                     approve_reference_package, db, package, current_user,
+                                     seen_sha256=body.seen_sha256)
+    _reference_package_audit(db, current_user, request, package.id, "APPROVE", "approve",
+                             f"{package.content_sha256} -> policy {policy.id}")
+    db.commit()
+    return ReferencePackageApproveResult(package=_reference_package_out(db, package), policy_id=policy.id,
+                                         policy_version=int(policy.version))
+
+
+@router.post("/admin/reference-packages/{package_id}/reject", response_model=ReferencePackageOut)
+def reject_reference_package_endpoint(
+    package_id: str,
+    body: ReferencePackageReason,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_portfolio_management),
+):
+    package = _reference_package_or_404(db, package_id)
+    _reference_package_step(db, current_user, request, package.id, "reject",
+                            reject_reference_package, db, package, current_user, reason=body.reason)
+    _reference_package_audit(db, current_user, request, package.id, "UPDATE", "reject", package.rejection_reason)
+    db.commit()
+    return _reference_package_out(db, package)
+
+
+@router.post("/admin/reference-packages/{package_id}/revoke", response_model=ReferencePackageRevokeResult)
+def revoke_reference_package_endpoint(
+    package_id: str,
+    body: ReferencePackageReason,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_portfolio_management),
+):
+    package = _reference_package_or_404(db, package_id)
+    unbound = _reference_package_step(db, current_user, request, package.id, "revoke",
+                                      revoke_reference_package, db, package, current_user, reason=body.reason)
+    _reference_package_audit(db, current_user, request, package.id, "UPDATE", "revoke",
+                             f"{package.revocation_reason} | entbunden: {', '.join(unbound) or '-'}")
+    db.commit()
+    return ReferencePackageRevokeResult(package=_reference_package_out(db, package), unbound_policy_ids=unbound)

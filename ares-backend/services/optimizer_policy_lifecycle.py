@@ -8,15 +8,72 @@ mitkopiert, damit jede Version ein vollstaendiges Aggregat ist.
 
 POLICY-ACTIVATION-COMPLETENESS-001: Aktiv werden darf eine Policy nur mit
 lueckenloser, ueberlappungsfreier House-Matrix-Abdeckung der Scores 1..10.
+
+H-206 S1/S2: IC-Freigabe der Risikoparameter ueber Referenzpakete
+(Format und Pruefwert: core/reference_package.py). Import -> DRAFT (nur
+Pruefung, kein Seed, keine Aktivierung); Einreichen friert den Hash ein; eine
+ANDERE berechtigte Person gibt exakt diesen Hash frei. Die Freigabe legt eine
+neue, nicht aktive Policy-Version mit genau diesen Werten an und bindet sie
+ueber ``ic_release_ref`` (``<Paket-Zeilen-ID>:<Fingerabdruck>``,
+core/risk_parameter_set.py). Aktiv wird sie erst ueber die bestehende
+Aktivierung (``assert_policy_activatable``). Ein Widerruf loest jede Bindung;
+Kundenkanaele und Siegel pruefen die Freigabe ueber
+``core.risk_parameter_set.assert_release_still_valid``.
+
+H-206 S3: die Aktivierung verlangt eine lesbare Gebuehrenvereinbarung, in
+Produktion eine vollstaendige (core/fee_agreement.py).
 """
 from __future__ import annotations
 
-from typing import Iterable
+import json
+import re
+import unicodedata
+from datetime import date, datetime, timezone
+from types import SimpleNamespace
+from typing import Any, Callable, Iterable, Mapping
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from core.fee_agreement import FeeAgreementInvalid, fee_agreement_gaps, parse_fee_model_json
+from core.presentation_rounding import ROUNDING_POLICY_VERSION
+from core.reason_codes import DomainError, ReasonCode
+from core.reference_package import (
+    ALLOWED_OPTIMIZER_ENGINES,
+    ARES_REFERENCE_PACKAGE_FORMAT,
+    EVIDENCE_KEYS,
+    MAX_PACKAGE_BYTES,
+    MIN_REASON_LENGTH,
+    POLICY_KEYS,
+    STATUS_DRAFT,
+    STATUS_REJECTED,
+    STATUS_RELEASED,
+    STATUS_REVOKED,
+    STATUS_SUBMITTED,
+    STATUS_SUPERSEDED,
+    TOP_LEVEL_KEYS,
+    canonical_payload_json,
+    content_sha256,
+    decision_hash,
+)
+from core.risk_parameter_set import (
+    PARAMETER_CONTRACT_VERSION,
+    RELEASE_BUILDING_BLOCK_FIELDS,
+    RELEASE_HOUSE_MATRIX_FIELDS,
+    bucket_of,
+    format_release_ref,
+    parse_release_ref,
+    policy_release_fingerprint,
+)
 from database import new_uuid
-from models.allocation import BuildingBlock, HouseMatrix, OptimizerPolicy, TargetAllocation
+from models.allocation import (
+    BuildingBlock,
+    HouseMatrix,
+    OptimizerPolicy,
+    ReferencePackage,
+    ReferencePackageDecision,
+    TargetAllocation,
+)
 from models.review import RecommendationRun
 
 REASON_CODE_HOUSE_MATRIX_INCOMPLETE = "POLICY_HOUSE_MATRIX_INCOMPLETE"
@@ -123,3 +180,604 @@ def house_matrix_coverage_problems(rows: Iterable) -> list[str]:
     if bands[0][0] < SCORE_MIN or max(b[1] for b in bands) > SCORE_MAX:
         problems.append(f"Band ausserhalb {SCORE_MIN}-{SCORE_MAX}")
     return problems
+
+
+# ===========================================================================
+# H-206 S1/S2: Referenzpakete und ihre IC-Freigabe
+# ===========================================================================
+_PACKAGE_ID_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-")
+_LOCAL_PATH_RE = re.compile(r"(^[A-Za-z]:[\\/])|(^[\\/])|(^file:)|(\\\\)", re.IGNORECASE)
+_BUCKET_BY_PREFIX = {"liq": "liquidity", "bonds": "bonds", "equity": "equities",
+                     "real_estate": "real_estate", "alt": "alternatives"}
+_BB_STRING_FIELDS = ("asset_class", "sub_asset_class", "universe")
+_BB_OPTIONAL_STRING_FIELDS = ("jurisdiction", "role")
+_BB_OPTIONAL_BPS_FIELDS = ("contribution_standard_bps", "contribution_alternative_bps")
+_BB_FLAG_FIELDS = ("advisory", "is_provisional")
+
+FeasibilityCheck = Callable[[list, Any], list]
+
+
+class ReferencePackageError(DomainError):
+    """Typisierter Block des Referenzpaket-Workflows (422 Format, 409 Zustand)."""
+
+
+def _invalid(message: str, problems: list[str] | None = None) -> ReferencePackageError:
+    return ReferencePackageError(
+        ReasonCode.REFERENCE_DATA_PACKAGE_INVALID, message, http_status=422,
+        extra={"problems": problems or [message]},
+    )
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+
+
+def _reject_float(_value: str) -> Any:
+    raise ValueError("Fliesskommazahlen sind im Referenzpaket nicht zulaessig (ganze Basispunkte).")
+
+
+def _int_in(value: Any, low: int, high: int) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and low <= value <= high
+
+
+def _iso_date(value: Any) -> bool:
+    if not isinstance(value, str) or len(value) < 10:
+        return False
+    try:
+        date.fromisoformat(value[:10])
+    except ValueError:
+        return False
+    return len(value) == 10 or value[10] == "T"
+
+
+def _exact_keys(obj: Any, expected: Iterable[str], where: str, problems: list[str]) -> bool:
+    expected = frozenset(expected)
+    if not isinstance(obj, Mapping):
+        problems.append(f"{where}: muss ein Objekt sein")
+        return False
+    missing = sorted(expected - set(obj))
+    unknown = sorted(set(obj) - expected)
+    if missing:
+        problems.append(f"{where}: fehlende Felder {', '.join(missing)}")
+    if unknown:
+        problems.append(f"{where}: unbekannte Felder {', '.join(unknown)}")
+    return not missing and not unknown
+
+
+def _walk_values(node: Any, path: str, problems: list[str]) -> None:
+    """Nur ganze Zahlen, Texte (NFC), null, Listen und Objekte."""
+    if isinstance(node, Mapping):
+        for key, value in node.items():
+            if unicodedata.normalize("NFC", str(key)) != key:
+                problems.append(f"{path}: Schluessel nicht NFC-normalisiert")
+            _walk_values(value, f"{path}.{key}", problems)
+    elif isinstance(node, list):
+        for index, value in enumerate(node):
+            _walk_values(value, f"{path}[{index}]", problems)
+    elif isinstance(node, str):
+        if unicodedata.normalize("NFC", node) != node:
+            problems.append(f"{path}: Text nicht NFC-normalisiert")
+    elif node is None or isinstance(node, (bool, int)):
+        return
+    else:
+        problems.append(f"{path}: unzulaessiger Werttyp {type(node).__name__}")
+
+
+def _validate_policy_block(policy: Any, problems: list[str]) -> None:
+    if not _exact_keys(policy, POLICY_KEYS, "policy", problems):
+        return
+    name = policy["policy_name"]
+    if not isinstance(name, str) or not 1 <= len(name.strip()) <= 120:
+        problems.append("policy.policy_name: 1 bis 120 Zeichen")
+    if policy["optimizer_engine"] not in ALLOWED_OPTIMIZER_ENGINES:
+        problems.append("policy.optimizer_engine: unbekannte Engine")
+    for key in ("max_real_estate_bps", "max_alternatives_bps", "min_liquidity_bps"):
+        if not _int_in(policy[key], 0, 10_000):
+            problems.append(f"policy.{key}: ganze Zahl 0..10000 bps")
+
+
+def _validate_house_matrix_block(rows: Any, policy: Any, allowed_profiles: Iterable[str],
+                                 feasibility: FeasibilityCheck | None, problems: list[str]) -> None:
+    if not isinstance(rows, list) or not rows:
+        problems.append("house_matrix: mindestens eine Zeile")
+        return
+    profiles = frozenset(allowed_profiles)
+    clean = True
+    for index, row in enumerate(rows):
+        where = f"house_matrix[{index}]"
+        if not _exact_keys(row, RELEASE_HOUSE_MATRIX_FIELDS, where, problems):
+            clean = False
+            continue
+        row_ok = True
+        for field in RELEASE_HOUSE_MATRIX_FIELDS:
+            value = row[field]
+            if field == "profile_name":
+                if value not in profiles:
+                    problems.append(f"{where}.{field}: unzulaessiges Profil")
+                    row_ok = False
+            elif field in ("score_from", "score_to"):
+                if not _int_in(value, 1, 10):
+                    problems.append(f"{where}.{field}: ganze Zahl 1..10")
+                    row_ok = False
+            elif not _int_in(value, 0, 10_000):
+                problems.append(f"{where}.{field}: ganze Zahl 0..10000 bps")
+                row_ok = False
+        if not row_ok:
+            clean = False
+            continue
+        for prefix in _BUCKET_BY_PREFIX:
+            low, mid, high = (row[f"{prefix}_{part}_bps"] for part in ("min", "target", "max"))
+            if not low <= mid <= high:
+                problems.append(f"{where}: {prefix} verletzt Minimum <= Ziel <= Maximum")
+        total = sum(row[f"{prefix}_target_bps"] for prefix in _BUCKET_BY_PREFIX)
+        if total != 10_000:
+            problems.append(f"{where}: Zielgewichte summieren sich auf {total} statt 10000 bps")
+        floor = row["equity_minimum_bps"]
+        if floor and not row["equity_min_bps"] <= floor <= row["equity_max_bps"]:
+            problems.append(f"{where}: Aktien-Mindestquote ausserhalb des Aktienbands")
+        if row["score_from"] > row["score_to"]:
+            problems.append(f"{where}: score_from > score_to")
+    if not clean:
+        return
+    starts = [row["score_from"] for row in rows]
+    if starts != sorted(starts):
+        problems.append("house_matrix: Zeilen muessen nach score_from aufsteigend sortiert sein")
+    namespaces = [SimpleNamespace(**row) for row in rows]
+    problems.extend(f"house_matrix: {problem}" for problem in house_matrix_coverage_problems(namespaces))
+    policy_ok = isinstance(policy, Mapping) and all(
+        _int_in(policy.get(key), 0, 10_000)
+        for key in ("max_real_estate_bps", "max_alternatives_bps", "min_liquidity_bps")
+    )
+    if feasibility is not None and policy_ok:
+        for violation in feasibility(namespaces, SimpleNamespace(**policy)):
+            problems.append(
+                f"house_matrix {violation['score_from']}-{violation['score_to']}: keine zulaessige "
+                "Allokation moeglich (" + "; ".join(map(str, violation.get("reasons") or [])) + ")"
+            )
+
+
+def _validate_building_blocks_block(blocks: Any, rows: Any, problems: list[str]) -> None:
+    if not isinstance(blocks, list) or not blocks:
+        problems.append("building_blocks: mindestens ein Baustein")
+        return
+    seen: set[tuple[str, str, str]] = set()
+    keys: list[tuple[str, str, str]] = []
+    buckets: set[str] = set()
+    for index, block in enumerate(blocks):
+        where = f"building_blocks[{index}]"
+        if not _exact_keys(block, RELEASE_BUILDING_BLOCK_FIELDS, where, problems):
+            continue
+        ok = True
+        for field in _BB_STRING_FIELDS:
+            if not isinstance(block[field], str) or not block[field].strip():
+                problems.append(f"{where}.{field}: Text erforderlich")
+                ok = False
+        for field in _BB_OPTIONAL_STRING_FIELDS:
+            if block[field] is not None and (not isinstance(block[field], str) or not block[field].strip()):
+                problems.append(f"{where}.{field}: Text oder null")
+                ok = False
+        if not _int_in(block["risky_fraction_bps"], 0, 10_000):
+            problems.append(f"{where}.risky_fraction_bps: ganze Zahl 0..10000 bps")
+            ok = False
+        for field in _BB_OPTIONAL_BPS_FIELDS:
+            if block[field] is not None and not _int_in(block[field], 0, 10_000):
+                problems.append(f"{where}.{field}: ganze Zahl 0..10000 bps oder null")
+                ok = False
+        for field in _BB_FLAG_FIELDS:
+            if not _int_in(block[field], 0, 1):
+                problems.append(f"{where}.{field}: 0 oder 1")
+                ok = False
+        if block.get("is_provisional") == 1:
+            problems.append(f"{where}: ein provisorischer Baustein kann nicht IC-freigegeben werden")
+            ok = False
+        if not ok:
+            continue
+        bucket = bucket_of(block["asset_class"])
+        if bucket is None:
+            problems.append(f"{where}.asset_class: unbekannte Anlageklasse")
+            continue
+        if block["jurisdiction"] not in (None, "CH"):
+            problems.append(f"{where}.jurisdiction: in dieser Version nur null oder CH")
+            continue
+        key = (block["asset_class"], block["sub_asset_class"], block["jurisdiction"] or "")
+        if key in seen:
+            problems.append(f"{where}: doppelter Baustein {key[0]} / {key[1]}")
+        seen.add(key)
+        keys.append(key)
+        buckets.add(bucket)
+    if keys != sorted(keys):
+        problems.append("building_blocks: Zeilen muessen nach (asset_class, sub_asset_class, jurisdiction) sortiert sein")
+    if isinstance(rows, list):
+        needed = {
+            bucket for row in rows if isinstance(row, Mapping)
+            for prefix, bucket in _BUCKET_BY_PREFIX.items()
+            if _int_in(row.get(f"{prefix}_max_bps"), 1, 10_000)
+        }
+        for bucket in sorted(needed - buckets):
+            problems.append(f"building_blocks: kein Baustein fuer investierbare Anlageklasse «{bucket}»")
+
+
+def _validate_evidence_block(evidence: Any, problems: list[str]) -> None:
+    if not isinstance(evidence, list) or not evidence:
+        problems.append("source_evidence: mindestens eine dokumentierte Quelle")
+        return
+    for index, item in enumerate(evidence):
+        where = f"source_evidence[{index}]"
+        if not _exact_keys(item, EVIDENCE_KEYS, where, problems):
+            continue
+        for field in ("title", "reference"):
+            value = item[field]
+            if not isinstance(value, str) or not 3 <= len(value.strip()) <= 500:
+                problems.append(f"{where}.{field}: Text mit 3 bis 500 Zeichen")
+            elif _LOCAL_PATH_RE.search(value):
+                problems.append(f"{where}.{field}: keine lokalen Datei- oder Netzwerkpfade")
+        if item["date"] is not None and not _iso_date(item["date"]):
+            problems.append(f"{where}.date: ISO-Datum oder null")
+
+
+def validate_reference_package_text(
+    raw_text: str, *, allowed_profiles: Iterable[str], feasibility: FeasibilityCheck | None = None,
+) -> tuple[dict[str, Any], str, str]:
+    """Vollstaendige Pruefung eines Paket-Texts ohne Speicherung.
+    Liefert ``(payload, kanonisches JSON, content_sha256)`` oder wirft
+    ``ReferencePackageError`` mit allen gefundenen Problemen."""
+    if not isinstance(raw_text, str) or not raw_text.strip():
+        raise _invalid("Die Paketdatei ist leer.")
+    if len(raw_text.encode("utf-8")) > MAX_PACKAGE_BYTES:
+        raise _invalid(f"Die Paketdatei ist groesser als {MAX_PACKAGE_BYTES // 1000} kB.")
+    try:
+        payload = json.loads(raw_text, parse_float=_reject_float, parse_constant=_reject_float)
+    except ValueError as exc:
+        raise _invalid(f"Die Paketdatei ist kein gueltiges JSON-Referenzpaket: {exc}") from None
+    problems: list[str] = []
+    if not _exact_keys(payload, TOP_LEVEL_KEYS, "Paket", problems):
+        raise _invalid("Das Referenzpaket hat nicht das erwartete Format.", problems)
+    _walk_values(payload, "Paket", problems)
+    if payload["format"] != ARES_REFERENCE_PACKAGE_FORMAT:
+        problems.append(f"format: erwartet {ARES_REFERENCE_PACKAGE_FORMAT}")
+    package_id = payload["package_id"]
+    if (not isinstance(package_id, str) or not 1 <= len(package_id) <= 80
+            or not set(package_id) <= _PACKAGE_ID_CHARS or not package_id[0].isalnum()):
+        problems.append("package_id: 1-80 Zeichen aus Buchstaben, Ziffern, Punkt, Bindestrich, Unterstrich")
+    if not _int_in(payload["package_version"], 1, 1_000_000):
+        problems.append("package_version: ganze Zahl ab 1")
+    if not _iso_date(payload["created_at"]):
+        problems.append("created_at: ISO-Datum")
+    if payload["model_contract_version"] != PARAMETER_CONTRACT_VERSION:
+        problems.append(f"model_contract_version: erwartet {PARAMETER_CONTRACT_VERSION}")
+    if payload["rounding_policy_version"] != ROUNDING_POLICY_VERSION:
+        problems.append(f"rounding_policy_version: erwartet {ROUNDING_POLICY_VERSION}")
+    _validate_policy_block(payload["policy"], problems)
+    _validate_house_matrix_block(payload["house_matrix"], payload["policy"], allowed_profiles, feasibility, problems)
+    _validate_building_blocks_block(payload["building_blocks"], payload["house_matrix"], problems)
+    _validate_evidence_block(payload["source_evidence"], problems)
+    if problems:
+        raise _invalid("Das Referenzpaket ist ungueltig.", problems)
+    digest = content_sha256(payload)
+    if payload["payload_sha256"] != digest:
+        raise ReferencePackageError(
+            ReasonCode.REFERENCE_PACKAGE_HASH_MISMATCH,
+            "Der Pruefwert (payload_sha256) passt nicht zum Inhalt der Paketdatei.",
+            http_status=422,
+        )
+    return payload, canonical_payload_json(payload), digest
+
+
+def reference_package_summary(payload: Mapping[str, Any]) -> dict[str, Any]:
+    """Vorschau fuer die Pruefung vor dem Einreichen/Freigeben."""
+    return {
+        "policy": dict(payload.get("policy") or {}),
+        "house_matrix_rows": len(payload.get("house_matrix") or []),
+        "building_blocks": len(payload.get("building_blocks") or []),
+        "profiles": [
+            f"{row.get('score_from')}-{row.get('score_to')} {row.get('profile_name')}"
+            for row in payload.get("house_matrix") or []
+        ],
+        "source_evidence": list(payload.get("source_evidence") or []),
+    }
+
+
+def _record_decision(db: Session, package: ReferencePackage, decision: str, actor: Any,
+                     reason: str | None, decided_at: str) -> ReferencePackageDecision:
+    previous = db.query(ReferencePackageDecision).order_by(ReferencePackageDecision.seq.desc()).first()
+    fields = {
+        "seq": (int(previous.seq) + 1) if previous else 1,
+        "package_row_id": package.id,
+        "decision": decision,
+        "actor_id": actor.id,
+        "actor_role_snapshot": str(actor.role or ""),
+        "decided_at": decided_at,
+        "reason": reason,
+        "package_hash": package.content_sha256,
+        "previous_event_hash": previous.event_hash if previous else None,
+    }
+    row = ReferencePackageDecision(id=new_uuid(), event_hash=decision_hash(fields), **fields)
+    db.add(row)
+    db.flush()
+    return row
+
+
+def verify_reference_decision_chain(db: Session) -> list[str]:
+    """Leere Liste = Entscheidungskette lueckenlos und unveraendert."""
+    problems: list[str] = []
+    previous_hash = None
+    expected_seq = 1
+    for row in db.query(ReferencePackageDecision).order_by(ReferencePackageDecision.seq.asc()).all():
+        fields = {
+            "seq": row.seq, "package_row_id": row.package_row_id, "decision": row.decision,
+            "actor_id": row.actor_id, "actor_role_snapshot": row.actor_role_snapshot,
+            "decided_at": row.decided_at, "reason": row.reason, "package_hash": row.package_hash,
+            "previous_event_hash": row.previous_event_hash,
+        }
+        if row.seq != expected_seq:
+            problems.append(f"Entscheidung {row.seq}: Luecke (erwartet {expected_seq})")
+        if row.previous_event_hash != previous_hash:
+            problems.append(f"Entscheidung {row.seq}: Verkettung gebrochen")
+        if decision_hash(fields) != row.event_hash:
+            problems.append(f"Entscheidung {row.seq}: Hash passt nicht")
+        previous_hash = row.event_hash
+        expected_seq = int(row.seq) + 1
+    return problems
+
+
+def _state_error(message: str) -> ReferencePackageError:
+    return ReferencePackageError(ReasonCode.REFERENCE_PACKAGE_STATE_INVALID, message, http_status=409)
+
+
+def _require_reason(reason: Any, what: str) -> str:
+    text = str(reason or "").strip()
+    if len(text) < MIN_REASON_LENGTH:
+        raise _invalid(f"{what} braucht eine Begruendung mit mindestens {MIN_REASON_LENGTH} Zeichen.")
+    return text
+
+
+def _stored_payload(package: ReferencePackage) -> dict[str, Any]:
+    payload = json.loads(package.canonical_payload_json)
+    if (content_sha256(payload) != package.content_sha256
+            or canonical_payload_json(payload) != package.canonical_payload_json):
+        raise ReferencePackageError(
+            ReasonCode.REFERENCE_PACKAGE_HASH_MISMATCH,
+            "Der gespeicherte Paketinhalt passt nicht mehr zu seinem Pruefwert.",
+            http_status=409,
+        )
+    return payload
+
+
+def _clean_filename(name: Any) -> str | None:
+    text = str(name or "").replace("\\", "/").rsplit("/", 1)[-1].strip()
+    text = "".join(ch for ch in text if ch.isprintable())[:120]
+    return text or None
+
+
+def import_reference_package(
+    db: Session, *, raw_text: str, filename: Any, actor: Any, allowed_profiles: Iterable[str],
+    feasibility: FeasibilityCheck | None = None,
+) -> tuple[ReferencePackage, bool]:
+    """Import als Entwurf. ``(Paket, neu)`` -- gleicher Inhalt ist idempotent,
+    gleiche Paketlinie/Version mit anderem Inhalt wird abgelehnt."""
+    payload, canonical, digest = validate_reference_package_text(
+        raw_text, allowed_profiles=allowed_profiles, feasibility=feasibility,
+    )
+    existing = db.query(ReferencePackage).filter(ReferencePackage.content_sha256 == digest).first()
+    if existing is not None:
+        return existing, False
+    clash = db.query(ReferencePackage).filter(
+        ReferencePackage.package_id == payload["package_id"],
+        ReferencePackage.package_version == payload["package_version"],
+    ).first()
+    if clash is not None:
+        raise ReferencePackageError(
+            ReasonCode.REFERENCE_PACKAGE_CONFLICT,
+            "Diese Paketlinie und Version existiert bereits mit anderem Inhalt. "
+            "Eine Korrektur braucht eine neue Versionsnummer.",
+            http_status=409,
+        )
+    now = _utc_now()
+    package = ReferencePackage(
+        id=new_uuid(), package_id=payload["package_id"], package_version=payload["package_version"],
+        format_version=ARES_REFERENCE_PACKAGE_FORMAT, canonical_payload_json=canonical,
+        content_sha256=digest, source_filename=_clean_filename(filename), status=STATUS_DRAFT,
+        prepared_by=actor.id, prepared_at=now, created_at=now, updated_at=now,
+    )
+    db.add(package)
+    db.flush()
+    _record_decision(db, package, "IMPORT", actor, None, now)
+    return package, True
+
+
+def submit_reference_package(db: Session, package: ReferencePackage, actor: Any) -> ReferencePackage:
+    if package.status != STATUS_DRAFT:
+        raise _state_error("Nur ein Entwurf kann zur Freigabe eingereicht werden.")
+    if actor.id != package.prepared_by:
+        raise _state_error("Einreichen darf nur, wer das Paket vorbereitet hat.")
+    _stored_payload(package)
+    now = _utc_now()
+    package.status = STATUS_SUBMITTED
+    package.submitted_by = actor.id
+    package.submitted_at = now
+    package.updated_at = now
+    _record_decision(db, package, "SUBMIT", actor, None, now)
+    return package
+
+
+def _active_actor(db: Session, actor: Any) -> Any:
+    row = db.get(type(actor), actor.id)
+    if row is None or getattr(row, "deleted_at", None) is not None or int(getattr(row, "is_active", 0) or 0) != 1:
+        raise ReferencePackageError(
+            ReasonCode.IC_FOUR_EYES_REQUIRED, "Die Freigabe braucht ein aktives Konto.", http_status=403,
+        )
+    return row
+
+
+def _materialize_policy(db: Session, payload: Mapping[str, Any], package: ReferencePackage,
+                        actor: Any, now: str) -> OptimizerPolicy:
+    values = payload["policy"]
+    current = db.query(OptimizerPolicy).filter(OptimizerPolicy.is_current == 1).first()
+    policy = OptimizerPolicy(
+        id=new_uuid(),
+        policy_name=values["policy_name"],
+        version=next_policy_version(db, values["policy_name"]),
+        is_current=0,
+        valid_from=now,
+        optimizer_engine=values["optimizer_engine"],
+        max_real_estate_bps=values["max_real_estate_bps"],
+        max_alternatives_bps=values["max_alternatives_bps"],
+        min_liquidity_bps=values["min_liquidity_bps"],
+        # Die Gebuehrenvereinbarung ist Sache der Firma, nicht des IC-Pakets:
+        # die bisher aktive Fassung wird unveraendert uebernommen (nie erfunden).
+        fee_model_json=getattr(current, "fee_model_json", None),
+        notes=(f"Aus Referenzpaket {package.package_id} v{package.package_version} "
+               f"(IC-Freigabe, Pruefwert {package.content_sha256[:12]})"),
+        created_by=actor.id,
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(policy)
+    db.flush()
+    for row in payload["house_matrix"]:
+        db.add(HouseMatrix(id=new_uuid(), policy_id=policy.id, is_active=1, created_at=now, updated_at=now, **row))
+    for block in payload["building_blocks"]:
+        db.add(BuildingBlock(id=new_uuid(), policy_id=policy.id, is_active=1, created_at=now, updated_at=now, **block))
+    db.flush()
+    db.refresh(policy)
+    policy.ic_release_ref = format_release_ref(package.id, policy_release_fingerprint(policy))
+    policy.ic_released_at = now
+    db.flush()
+    return policy
+
+
+def approve_reference_package(db: Session, package: ReferencePackage, actor: Any, *,
+                              seen_sha256: str) -> OptimizerPolicy:
+    """Vier-Augen-Freigabe genau des gesehenen Inhalts. Legt eine neue, nicht
+    aktive Policy-Version mit IC-Bindung an und ersetzt eine fruehere Freigabe
+    derselben Paketlinie (SUPERSEDED)."""
+    if package.status != STATUS_SUBMITTED:
+        raise _state_error("Freigegeben werden kann nur ein eingereichtes Paket.")
+    approver = _active_actor(db, actor)
+    if approver.id in (package.prepared_by, package.submitted_by):
+        raise ReferencePackageError(
+            ReasonCode.IC_FOUR_EYES_REQUIRED,
+            "Vier-Augen-Prinzip: wer das Paket vorbereitet oder eingereicht hat, darf es nicht freigeben. "
+            "Die Freigabe braucht eine zweite berechtigte Person.",
+            http_status=409,
+        )
+    if str(seen_sha256 or "") != package.content_sha256:
+        raise ReferencePackageError(
+            ReasonCode.REFERENCE_PACKAGE_HASH_MISMATCH,
+            "Der gesehene Pruefwert passt nicht zum eingereichten Paket. Bitte die Vorschau neu laden.",
+            http_status=409,
+        )
+    payload = _stored_payload(package)
+    now = _utc_now()
+    previous = db.query(ReferencePackage).filter(
+        ReferencePackage.package_id == package.package_id,
+        ReferencePackage.status == STATUS_RELEASED,
+        ReferencePackage.id != package.id,
+    ).with_for_update().all()
+    for old in previous:
+        old.status = STATUS_SUPERSEDED
+        old.superseded_at = now
+        old.superseded_by_id = package.id
+        old.updated_at = now
+        _record_decision(db, old, "SUPERSEDE", approver, f"Ersetzt durch Version {package.package_version}", now)
+    db.flush()
+    policy = _materialize_policy(db, payload, package, approver, now)
+    package.status = STATUS_RELEASED
+    package.released_by = approver.id
+    package.released_at = now
+    package.materialized_policy_id = policy.id
+    package.updated_at = now
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        raise ReferencePackageError(
+            ReasonCode.REFERENCE_PACKAGE_CONFLICT,
+            "Gleichzeitig wurde eine andere Fassung dieser Paketlinie freigegeben. Bitte neu laden.",
+            http_status=409,
+        ) from exc
+    _record_decision(db, package, "APPROVE", approver, None, now)
+    return policy
+
+
+def reject_reference_package(db: Session, package: ReferencePackage, actor: Any, *,
+                             reason: Any) -> ReferencePackage:
+    if package.status not in (STATUS_DRAFT, STATUS_SUBMITTED):
+        raise _state_error("Abgelehnt werden kann nur ein Entwurf oder ein eingereichtes Paket.")
+    text = _require_reason(reason, "Eine Ablehnung")
+    now = _utc_now()
+    package.status = STATUS_REJECTED
+    package.rejected_by = actor.id
+    package.rejected_at = now
+    package.rejection_reason = text
+    package.updated_at = now
+    _record_decision(db, package, "REJECT", actor, text, now)
+    return package
+
+
+def revoke_reference_package(db: Session, package: ReferencePackage, actor: Any, *, reason: Any) -> list[str]:
+    """Widerruf einer Freigabe: loest die IC-Bindung aller daraus entstandenen
+    Policy-Versionen (jede Neuberechnung ist danach in Produktion gesperrt);
+    Kanaele/Siegel, die auf der Freigabe beruhen, sperrt
+    ``assert_release_still_valid``. Historische Dokumente bleiben unveraendert.
+    Liefert die IDs der entbundenen Policy-Versionen."""
+    if package.status not in (STATUS_RELEASED, STATUS_SUPERSEDED):
+        raise _state_error("Widerrufen werden kann nur eine erteilte Freigabe.")
+    text = _require_reason(reason, "Ein Widerruf")
+    now = _utc_now()
+    unbound: list[str] = []
+    for policy in db.query(OptimizerPolicy).filter(OptimizerPolicy.ic_release_ref.like(f"{package.id}:%")).all():
+        policy.ic_release_ref = None
+        policy.ic_released_at = None
+        policy.updated_at = now
+        unbound.append(policy.id)
+    package.status = STATUS_REVOKED
+    package.revoked_by = actor.id
+    package.revoked_at = now
+    package.revocation_reason = text
+    package.updated_at = now
+    _record_decision(db, package, "REVOKE", actor, text, now)
+    return unbound
+
+
+def release_package_status(db: Session, ref: Any) -> str | None:
+    """Status des an ``ic_release_ref`` gebundenen Pakets (None = keines)."""
+    parsed = parse_release_ref(ref)
+    if parsed is None:
+        return None
+    package = db.get(ReferencePackage, parsed[0])
+    return package.status if package is not None else None
+
+
+def assert_policy_activatable(db: Session | None, policy: Any, *, production_mode: bool) -> None:
+    """Aktivierung: eine an eine Freigabe gebundene Policy nur, solange diese
+    gilt und nicht ersetzt ist; die Gebuehrenvereinbarung muss lesbar und in
+    Produktion vollstaendig sein."""
+    ref = getattr(policy, "ic_release_ref", None)
+    if ref:
+        status = release_package_status(db, ref) if db is not None else None
+        if status in (None, STATUS_REVOKED):
+            raise ReferencePackageError(
+                ReasonCode.IC_RELEASE_REVOKED,
+                "Diese Policy-Version beruht auf einer widerrufenen IC-Freigabe und kann nicht aktiviert werden.",
+                http_status=409,
+            )
+        if status == STATUS_SUPERSEDED:
+            raise ReferencePackageError(
+                ReasonCode.IC_RELEASE_SUPERSEDED,
+                "Diese Policy-Version beruht auf einer ersetzten IC-Freigabe. "
+                "Bitte die Policy-Version der neueren Freigabe aktivieren.",
+                http_status=409,
+            )
+    try:
+        agreement = parse_fee_model_json(getattr(policy, "fee_model_json", None), allow_legacy=True)
+    except FeeAgreementInvalid as exc:
+        raise ReferencePackageError(ReasonCode.FEE_AGREEMENT_INVALID, str(exc), http_status=422) from exc
+    if production_mode:
+        gaps = fee_agreement_gaps(agreement)
+        if gaps:
+            raise ReferencePackageError(
+                ReasonCode.FEE_AGREEMENT_INCOMPLETE,
+                "Die Gebührenvereinbarung ist unvollständig; ohne sie wird die Policy nicht aktiviert.",
+                http_status=409,
+                extra={"problems": gaps},
+            )

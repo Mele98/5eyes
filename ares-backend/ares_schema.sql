@@ -2132,6 +2132,82 @@ BEFORE DELETE ON cma_policy_approvals FOR EACH ROW
 BEGIN SELECT RAISE(ABORT, 'cma_policy_approvals is immutable'); END;
 
 
+-- ============================================================
+-- H-206 S1/S2 (2026-11-28): Referenzpakete der Risikoparameter
+-- (models/reference_package.py). Inhalt/Hash unveraenderlich, Status nur
+-- vorwaerts, Vier-Augen-Freigabe, append-only Entscheidungskette. Global
+-- wie optimizer_policies; Alembic a7c3e9f1d2b4 fuer PostgreSQL.
+-- ============================================================
+CREATE TABLE IF NOT EXISTS reference_packages (
+    id VARCHAR NOT NULL,
+    package_id VARCHAR NOT NULL,
+    package_version INTEGER NOT NULL,
+    format_version VARCHAR NOT NULL,
+    canonical_payload_json VARCHAR NOT NULL,
+    content_sha256 VARCHAR(64) NOT NULL,
+    source_filename VARCHAR,
+    status VARCHAR NOT NULL,
+    prepared_by VARCHAR NOT NULL,
+    prepared_at VARCHAR NOT NULL,
+    submitted_by VARCHAR,
+    submitted_at VARCHAR,
+    released_by VARCHAR,
+    released_at VARCHAR,
+    rejected_by VARCHAR,
+    rejected_at VARCHAR,
+    rejection_reason VARCHAR,
+    revoked_by VARCHAR,
+    revoked_at VARCHAR,
+    revocation_reason VARCHAR,
+    superseded_at VARCHAR,
+    superseded_by_id VARCHAR,
+    materialized_policy_id VARCHAR,
+    created_at VARCHAR NOT NULL,
+    updated_at VARCHAR NOT NULL,
+    PRIMARY KEY (id),
+    CONSTRAINT uq_reference_packages_id_version UNIQUE (package_id, package_version),
+    CONSTRAINT uq_reference_packages_content_sha256 UNIQUE (content_sha256),
+    CONSTRAINT ck_reference_packages_status CHECK (status IN ('DRAFT','SUBMITTED','RELEASED','REJECTED','REVOKED','SUPERSEDED')),
+    CONSTRAINT ck_reference_packages_hash_hex CHECK (length(content_sha256) = 64 AND ltrim(content_sha256, '0123456789abcdef') = ''),
+    CONSTRAINT ck_reference_packages_four_eyes CHECK (status NOT IN ('RELEASED','SUPERSEDED','REVOKED') OR (released_by IS NOT NULL AND released_at IS NOT NULL AND released_by <> prepared_by)),
+    CONSTRAINT ck_reference_packages_revocation CHECK (status <> 'REVOKED' OR (revoked_by IS NOT NULL AND revoked_at IS NOT NULL AND revocation_reason IS NOT NULL AND length(trim(revocation_reason)) >= 10)),
+    CONSTRAINT ck_reference_packages_rejection CHECK (status <> 'REJECTED' OR (rejected_by IS NOT NULL AND rejected_at IS NOT NULL AND rejection_reason IS NOT NULL AND length(trim(rejection_reason)) >= 10)),
+    FOREIGN KEY(prepared_by) REFERENCES users (id),
+    FOREIGN KEY(submitted_by) REFERENCES users (id),
+    FOREIGN KEY(released_by) REFERENCES users (id),
+    FOREIGN KEY(rejected_by) REFERENCES users (id),
+    FOREIGN KEY(revoked_by) REFERENCES users (id),
+    FOREIGN KEY(superseded_by_id) REFERENCES reference_packages (id),
+    FOREIGN KEY(materialized_policy_id) REFERENCES optimizer_policies (id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_reference_packages_one_released ON reference_packages (package_id) WHERE status = 'RELEASED';
+CREATE TABLE IF NOT EXISTS reference_package_decisions (
+    id VARCHAR NOT NULL,
+    seq INTEGER NOT NULL,
+    package_row_id VARCHAR NOT NULL,
+    decision VARCHAR NOT NULL,
+    actor_id VARCHAR NOT NULL,
+    actor_role_snapshot VARCHAR NOT NULL,
+    decided_at VARCHAR NOT NULL,
+    reason VARCHAR,
+    package_hash VARCHAR(64) NOT NULL,
+    previous_event_hash VARCHAR(64),
+    event_hash VARCHAR(64) NOT NULL,
+    PRIMARY KEY (id),
+    CONSTRAINT uq_reference_package_decisions_seq UNIQUE (seq),
+    CONSTRAINT uq_reference_package_decisions_event_hash UNIQUE (event_hash),
+    CONSTRAINT ck_reference_package_decisions_kind CHECK (decision IN ('IMPORT','SUBMIT','APPROVE','REJECT','REVOKE','SUPERSEDE')),
+    FOREIGN KEY(package_row_id) REFERENCES reference_packages (id),
+    FOREIGN KEY(actor_id) REFERENCES users (id)
+);
+CREATE TRIGGER IF NOT EXISTS trg_reference_package_decisions_no_update BEFORE UPDATE ON reference_package_decisions FOR EACH ROW BEGIN SELECT RAISE(ABORT, 'reference_package_decisions is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_reference_package_decisions_no_delete BEFORE DELETE ON reference_package_decisions FOR EACH ROW BEGIN SELECT RAISE(ABORT, 'reference_package_decisions is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_reference_packages_content_immutable BEFORE UPDATE OF id, package_id, package_version, format_version, canonical_payload_json, content_sha256, source_filename, prepared_by, prepared_at, created_at ON reference_packages FOR EACH ROW BEGIN SELECT RAISE(ABORT, 'reference_packages: Inhalt ist unveraenderlich'); END;
+CREATE TRIGGER IF NOT EXISTS trg_reference_packages_status_forward BEFORE UPDATE OF status ON reference_packages FOR EACH ROW WHEN NOT (NEW.status = OLD.status OR (OLD.status = 'DRAFT' AND NEW.status IN ('SUBMITTED','REJECTED')) OR (OLD.status = 'SUBMITTED' AND NEW.status IN ('RELEASED','REJECTED')) OR (OLD.status = 'RELEASED' AND NEW.status IN ('SUPERSEDED','REVOKED')) OR (OLD.status = 'SUPERSEDED' AND NEW.status = 'REVOKED')) BEGIN SELECT RAISE(ABORT, 'reference_packages: unzulaessiger Statusuebergang'); END;
+CREATE TRIGGER IF NOT EXISTS trg_reference_packages_decision_fields_final BEFORE UPDATE ON reference_packages FOR EACH ROW WHEN (OLD.submitted_at IS NOT NULL AND (NEW.submitted_at IS NOT OLD.submitted_at OR NEW.submitted_by IS NOT OLD.submitted_by)) OR (OLD.released_at IS NOT NULL AND (NEW.released_at IS NOT OLD.released_at OR NEW.released_by IS NOT OLD.released_by OR NEW.materialized_policy_id IS NOT OLD.materialized_policy_id)) OR (OLD.rejected_at IS NOT NULL AND (NEW.rejected_at IS NOT OLD.rejected_at OR NEW.rejected_by IS NOT OLD.rejected_by OR NEW.rejection_reason IS NOT OLD.rejection_reason)) OR (OLD.revoked_at IS NOT NULL AND (NEW.revoked_at IS NOT OLD.revoked_at OR NEW.revoked_by IS NOT OLD.revoked_by OR NEW.revocation_reason IS NOT OLD.revocation_reason)) OR (OLD.superseded_at IS NOT NULL AND (NEW.superseded_at IS NOT OLD.superseded_at OR NEW.superseded_by_id IS NOT OLD.superseded_by_id)) BEGIN SELECT RAISE(ABORT, 'reference_packages: Entscheidungsangaben sind unveraenderlich'); END;
+CREATE TRIGGER IF NOT EXISTS trg_reference_packages_no_delete BEFORE DELETE ON reference_packages FOR EACH ROW WHEN OLD.status <> 'DRAFT' BEGIN SELECT RAISE(ABORT, 'reference_packages: nur Entwuerfe duerfen entfernt werden'); END;
+
+
 -- CCX-P1 Snapshot und Hash (Vertrag 2026-11-13 §4): textgleich mit
 -- database.py ADVISORY_ENVELOPE_SQLITE_TABLE_DDL / _TRIGGERS.
 CREATE TABLE IF NOT EXISTS advisory_decision_envelopes (

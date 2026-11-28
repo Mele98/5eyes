@@ -1,6 +1,6 @@
-from sqlalchemy import BigInteger, Column, String, Integer, ForeignKey, Index, text
+from sqlalchemy import DDL, BigInteger, CheckConstraint, Column, String, Integer, ForeignKey, Index, UniqueConstraint, event, text
 from sqlalchemy.orm import relationship
-from database import Base
+from database import REFERENCE_PACKAGE_SQLITE_TRIGGERS, Base
 
 
 class OptimizerPolicy(Base):
@@ -472,3 +472,122 @@ class HouseMatrix(Base):
     updated_at = Column(String, nullable=False)
 
     policy = relationship("OptimizerPolicy", back_populates="house_matrix_entries")
+
+
+# ---------------------------------------------------------------------------
+# H-206 S1/S2: freigegebene Referenzpakete der Risikoparameter.
+#
+# Ein Referenzpaket (Format ``ares-reference-package/1``, core/reference_package.py)
+# traegt die IC-geschuetzten Risikoparameter einer Policy: Obergrenzen, House
+# Matrix und Bausteine (Risikoanteil je Unterklasse). Die Kapitalmarktannahmen
+# haben ihren eigenen Vier-Augen-Weg (CMA_POLICY, models/cma_policy.py).
+#
+# Lebenszyklus (services/optimizer_policy_lifecycle.py): DRAFT -> SUBMITTED ->
+# RELEASED -> SUPERSEDED/REVOKED, Abzweige DRAFT/SUBMITTED -> REJECTED. Inhalt
+# und Hash sind ab dem Import unveraenderlich (Trigger); die Freigabe verlangt
+# eine andere Person als den Vorbereiter (CHECK + Dienstlogik). Jede
+# Entscheidung steht append-only und hash-verkettet in
+# ``reference_package_decisions``. Globale Referenzdaten ohne Tenant-Spalte wie
+# ``optimizer_policies``, an die das Paket gebunden wird (Tier 1).
+# ---------------------------------------------------------------------------
+PACKAGE_STATUSES = ("DRAFT", "SUBMITTED", "RELEASED", "REJECTED", "REVOKED", "SUPERSEDED")
+DECISION_KINDS = ("IMPORT", "SUBMIT", "APPROVE", "REJECT", "REVOKE", "SUPERSEDE")
+
+
+class ReferencePackage(Base):
+    __tablename__ = "reference_packages"
+    __table_args__ = (
+        UniqueConstraint("package_id", "package_version", name="uq_reference_packages_id_version"),
+        UniqueConstraint("content_sha256", name="uq_reference_packages_content_sha256"),
+        Index(
+            "ux_reference_packages_one_released",
+            "package_id",
+            unique=True,
+            sqlite_where=text("status = 'RELEASED'"),
+            postgresql_where=text("status = 'RELEASED'"),
+        ),
+        CheckConstraint(
+            "status IN ('DRAFT','SUBMITTED','RELEASED','REJECTED','REVOKED','SUPERSEDED')",
+            name="ck_reference_packages_status",
+        ),
+        CheckConstraint(
+            "length(content_sha256) = 64 AND ltrim(content_sha256, '0123456789abcdef') = ''",
+            name="ck_reference_packages_hash_hex",
+        ),
+        CheckConstraint(
+            "status NOT IN ('RELEASED','SUPERSEDED','REVOKED') OR (released_by IS NOT NULL "
+            "AND released_at IS NOT NULL AND released_by <> prepared_by)",
+            name="ck_reference_packages_four_eyes",
+        ),
+        CheckConstraint(
+            "status <> 'REVOKED' OR (revoked_by IS NOT NULL AND revoked_at IS NOT NULL "
+            "AND revocation_reason IS NOT NULL AND length(trim(revocation_reason)) >= 10)",
+            name="ck_reference_packages_revocation",
+        ),
+        CheckConstraint(
+            "status <> 'REJECTED' OR (rejected_by IS NOT NULL AND rejected_at IS NOT NULL "
+            "AND rejection_reason IS NOT NULL AND length(trim(rejection_reason)) >= 10)",
+            name="ck_reference_packages_rejection",
+        ),
+    )
+
+    id = Column(String, primary_key=True)
+    package_id = Column(String, nullable=False)
+    package_version = Column(Integer, nullable=False)
+    format_version = Column(String, nullable=False)
+    canonical_payload_json = Column(String, nullable=False)
+    content_sha256 = Column(String(64), nullable=False)
+    source_filename = Column(String)
+    status = Column(String, nullable=False, default="DRAFT")
+    prepared_by = Column(String, ForeignKey("users.id"), nullable=False)
+    prepared_at = Column(String, nullable=False)
+    submitted_by = Column(String, ForeignKey("users.id"))
+    submitted_at = Column(String)
+    released_by = Column(String, ForeignKey("users.id"))
+    released_at = Column(String)
+    rejected_by = Column(String, ForeignKey("users.id"))
+    rejected_at = Column(String)
+    rejection_reason = Column(String)
+    revoked_by = Column(String, ForeignKey("users.id"))
+    revoked_at = Column(String)
+    revocation_reason = Column(String)
+    superseded_at = Column(String)
+    superseded_by_id = Column(String, ForeignKey("reference_packages.id"))
+    materialized_policy_id = Column(String, ForeignKey("optimizer_policies.id"))
+    created_at = Column(String, nullable=False)
+    updated_at = Column(String, nullable=False)
+
+
+class ReferencePackageDecision(Base):
+    """Append-only Entscheidungskette; ``event_hash`` verkettet jede
+    Entscheidung mit ihrer Vorgaengerin (``previous_event_hash``)."""
+
+    __tablename__ = "reference_package_decisions"
+    __table_args__ = (
+        UniqueConstraint("seq", name="uq_reference_package_decisions_seq"),
+        UniqueConstraint("event_hash", name="uq_reference_package_decisions_event_hash"),
+        CheckConstraint(
+            "decision IN ('IMPORT','SUBMIT','APPROVE','REJECT','REVOKE','SUPERSEDE')",
+            name="ck_reference_package_decisions_kind",
+        ),
+    )
+
+    id = Column(String, primary_key=True)
+    seq = Column(Integer, nullable=False)
+    package_row_id = Column(String, ForeignKey("reference_packages.id"), nullable=False)
+    decision = Column(String, nullable=False)
+    actor_id = Column(String, ForeignKey("users.id"), nullable=False)
+    actor_role_snapshot = Column(String, nullable=False)
+    decided_at = Column(String, nullable=False)
+    reason = Column(String)
+    package_hash = Column(String(64), nullable=False)
+    previous_event_hash = Column(String(64))
+    event_hash = Column(String(64), nullable=False)
+
+
+for _trigger_ddl in REFERENCE_PACKAGE_SQLITE_TRIGGERS:
+    event.listen(
+        ReferencePackageDecision.__table__,
+        "after_create",
+        DDL(_trigger_ddl).execute_if(dialect="sqlite"),
+    )

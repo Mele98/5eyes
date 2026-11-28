@@ -99,9 +99,9 @@ EXPLICIT_TARGETS: dict[str, str] = {
 #   derived     -> der Router leitet den Wert ab (normalize_nature); die Eingabe
 #                  wird verworfen, gespeichert wird ein CHECK-Wert.
 STR_FIELD_POLICY: dict[str, str] = {
-    "schemas.clients.ClientCreate.civil_status": "central_422",
+    "schemas.clients.ClientCreate.civil_status": "schema",  # H-206 S4
     "schemas.clients.ClientCreate.partner_salutation": "central_422",
-    "schemas.clients.ClientUpdate.civil_status": "central_422",
+    "schemas.clients.ClientUpdate.civil_status": "schema",  # H-206 S4
     "schemas.clients.ClientUpdate.partner_salutation": "central_422",
     "schemas.review.ConflictDisclosureCreate.inducement_frequency": "central_422",
     "schemas.review.ProductCreate.product_type": "central_422",

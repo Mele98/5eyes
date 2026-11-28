@@ -315,7 +315,10 @@ def test_exempt_leaves_allowlist_is_explicit_and_versioned(gate):
          # K3 (Handoff H-189): eine Regel fuer Bestand ausserhalb der Empfehlung.
          "core.external_holdings_rule",
          # C-COMP-02: Vertrag und Auswertung der Produktevidenz (Review-Entscheid).
-         "core.product_evidence"}
+         "core.product_evidence",
+         # H-206: Gebuehrenvereinbarung (S3) und Format/Pruefwert der
+         # Referenzpakete (S2) als Review-Entscheid.
+         "core.fee_agreement", "core.reference_package"}
     )
 
 

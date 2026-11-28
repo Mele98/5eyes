@@ -25,12 +25,15 @@ Snapshot, API und PDF):
 * Fehlt fuer eine verwendete Subklasse der IC-Wert, ebenfalls
   ``CCX_PARAMETER_SET_MISSING``.
 
-IC-Freigabe: die Freigabe der Vorlagewerte ist Owner/IC (Dok. 113 E-113-7,
-M-4) und hat heute keinen Datensatz. Der Satz traegt deshalb immer
-``ic_release_status = "UNRELEASED"`` -- nie "freigegeben" behauptet. In
-Produktion (``app_env == production``, dieselbe Linie wie das Verbot des
-Runtime-Autoseedings) ist das fail-closed: keine Allokation, kein Siegel, kein
-Kanal.
+IC-Freigabe: die Freigabe der Risikoparameter ist Owner/IC (Dok. 113 E-113-7,
+M-4). Seit H-206 (S1) entsteht sie nur ueber ein vieraeugig freigegebenes
+Referenzpaket (services/reference_package.py); der Satz traegt
+``ic_release_status = "RELEASED"`` nur, wenn die Policy an eine solche
+Freigabe gebunden ist und ihre Werte exakt dem freigegebenen Fingerabdruck
+entsprechen (``ic_release_for``). Sonst ``UNRELEASED`` -- nie "freigegeben"
+behauptet. In Produktion (``app_env == production`` oder gepackte EXE,
+dieselbe Linie wie das Verbot des Runtime-Autoseedings) ist ``UNRELEASED``
+fail-closed: keine Allokation, kein Siegel, kein Kanal.
 
 """
 from __future__ import annotations
@@ -81,6 +84,14 @@ class ParameterSetMissing(ValueError):
 
     def __init__(self, message: str) -> None:
         super().__init__(message)
+
+
+class ICReleaseRevoked(ParameterSetMissing):
+    """H-206 S1: ``IC_RELEASE_REVOKED`` -- der gespeicherte Satz beruht auf
+    einer IC-Freigabe, die inzwischen widerrufen wurde. Unterklasse von
+    ``ParameterSetMissing``, damit Siegel- und Kanalpfade fail-closed bleiben."""
+
+    reason_code = "IC_RELEASE_REVOKED"
 
 
 def bucket_of(asset_class: Any) -> str | None:
@@ -179,14 +190,162 @@ def parameter_set_hash(record: Mapping[str, Any]) -> str:
     return hashlib.sha256(PARAMETER_HASH_DOMAIN + canonical.encode("utf-8")).hexdigest()
 
 
+# H-206 S1: Bindung einer Policy an eine IC-Freigabe (Referenzpaket).
+#
+# ``optimizer_policies.ic_release_ref`` traegt nach einer Vier-Augen-Freigabe
+# ``<Referenzpaket-Zeilen-ID>:<Fingerabdruck>``. Der Fingerabdruck deckt genau
+# die Risikoparameter ab, die die Freigabe schuetzt (Obergrenzen, aktive
+# House-Matrix-Zeilen, aktive Bausteine). ``ic_release_for`` rechnet ihn bei
+# jeder Verwendung aus der Policy neu: jede spaetere Aenderung dieser Werte
+# (neue Version, geaenderte Baender, anderer Baustein) macht die Policy ohne
+# weiteres Zutun wieder ``UNRELEASED``. Eine reine Gebuehren- oder
+# Notizaenderung laesst den Fingerabdruck unveraendert.
+IC_RELEASE_RELEASED = "RELEASED"
+POLICY_RELEASE_HASH_DOMAIN = b"Ares\x00ares/policy-release-fingerprint/1\x00"
+RELEASE_POLICY_FIELDS = (
+    "optimizer_engine", "max_real_estate_bps", "max_alternatives_bps", "min_liquidity_bps",
+)
+RELEASE_HOUSE_MATRIX_FIELDS = (
+    "score_from", "score_to", "profile_name",
+    "liq_min_bps", "liq_target_bps", "liq_max_bps",
+    "bonds_min_bps", "bonds_target_bps", "bonds_max_bps",
+    "equity_min_bps", "equity_target_bps", "equity_max_bps",
+    "real_estate_min_bps", "real_estate_target_bps", "real_estate_max_bps",
+    "alt_min_bps", "alt_target_bps", "alt_max_bps",
+    "equity_minimum_bps", "max_risky_fraction_bps",
+)
+RELEASE_BUILDING_BLOCK_FIELDS = (
+    "asset_class", "sub_asset_class", "universe", "advisory", "risky_fraction_bps",
+    "contribution_standard_bps", "contribution_alternative_bps", "jurisdiction",
+    "is_provisional", "role",
+)
+_HEX = frozenset("0123456789abcdef")
+
+
+# Feste Attributnamen (Blatt-Vertrag: kein getattr mit variablem Namen); die
+# Feldlisten oben sind dieselben (Test sichert den Gleichlauf).
+def _release_policy_row(row: Any) -> dict[str, Any]:
+    """IC-geschuetzte Policy-Felder."""
+    return {
+        "optimizer_engine": getattr(row, "optimizer_engine", None),
+        "max_real_estate_bps": getattr(row, "max_real_estate_bps", None),
+        "max_alternatives_bps": getattr(row, "max_alternatives_bps", None),
+        "min_liquidity_bps": getattr(row, "min_liquidity_bps", None),
+    }
+
+
+def _release_house_matrix_row(row: Any) -> dict[str, Any]:
+    """IC-geschuetzte Felder einer House-Matrix-Zeile."""
+    return {
+        "score_from": getattr(row, "score_from", None),
+        "score_to": getattr(row, "score_to", None),
+        "profile_name": getattr(row, "profile_name", None),
+        "liq_min_bps": getattr(row, "liq_min_bps", None),
+        "liq_target_bps": getattr(row, "liq_target_bps", None),
+        "liq_max_bps": getattr(row, "liq_max_bps", None),
+        "bonds_min_bps": getattr(row, "bonds_min_bps", None),
+        "bonds_target_bps": getattr(row, "bonds_target_bps", None),
+        "bonds_max_bps": getattr(row, "bonds_max_bps", None),
+        "equity_min_bps": getattr(row, "equity_min_bps", None),
+        "equity_target_bps": getattr(row, "equity_target_bps", None),
+        "equity_max_bps": getattr(row, "equity_max_bps", None),
+        "real_estate_min_bps": getattr(row, "real_estate_min_bps", None),
+        "real_estate_target_bps": getattr(row, "real_estate_target_bps", None),
+        "real_estate_max_bps": getattr(row, "real_estate_max_bps", None),
+        "alt_min_bps": getattr(row, "alt_min_bps", None),
+        "alt_target_bps": getattr(row, "alt_target_bps", None),
+        "alt_max_bps": getattr(row, "alt_max_bps", None),
+        "equity_minimum_bps": getattr(row, "equity_minimum_bps", None),
+        "max_risky_fraction_bps": getattr(row, "max_risky_fraction_bps", None),
+    }
+
+
+def _release_building_block_row(row: Any) -> dict[str, Any]:
+    """IC-geschuetzte Felder eines Bausteins."""
+    return {
+        "asset_class": getattr(row, "asset_class", None),
+        "sub_asset_class": getattr(row, "sub_asset_class", None),
+        "universe": getattr(row, "universe", None),
+        "advisory": getattr(row, "advisory", None),
+        "risky_fraction_bps": getattr(row, "risky_fraction_bps", None),
+        "contribution_standard_bps": getattr(row, "contribution_standard_bps", None),
+        "contribution_alternative_bps": getattr(row, "contribution_alternative_bps", None),
+        "jurisdiction": getattr(row, "jurisdiction", None),
+        "is_provisional": getattr(row, "is_provisional", None),
+        "role": getattr(row, "role", None),
+    }
+
+
+def policy_release_fingerprint(policy: Any) -> str:
+    """SHA-256 ueber die IC-geschuetzten Werte der Policy (Obergrenzen, aktive
+    House-Matrix-Zeilen, aktive Bausteine), unabhaengig von IDs, Zeitstempeln
+    und Reihenfolge der Zeilen."""
+    matrix = sorted(
+        (_release_house_matrix_row(row)
+         for row in (getattr(policy, "house_matrix_entries", None) or ())
+         if int(getattr(row, "is_active", 1) or 0) == 1),
+        key=lambda item: json.dumps(item, sort_keys=True, ensure_ascii=True),
+    )
+    blocks = sorted(
+        (_release_building_block_row(row)
+         for row in (getattr(policy, "building_blocks", None) or ())
+         if int(getattr(row, "is_active", 1) or 0) == 1),
+        key=lambda item: json.dumps(item, sort_keys=True, ensure_ascii=True),
+    )
+    body = {
+        "policy": _release_policy_row(policy),
+        "house_matrix": matrix,
+        "building_blocks": blocks,
+    }
+    canonical = json.dumps(_nfc(body), sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return hashlib.sha256(POLICY_RELEASE_HASH_DOMAIN + canonical.encode("utf-8")).hexdigest()
+
+
+def format_release_ref(package_row_id: str, fingerprint: str) -> str:
+    return f"{package_row_id}:{fingerprint}"
+
+
+def parse_release_ref(ref: Any) -> tuple[str, str] | None:
+    """``(Paket-Zeilen-ID, Fingerabdruck)`` oder ``None`` bei fehlender/
+    unlesbarer Referenz."""
+    if not isinstance(ref, str) or ref.count(":") != 1:
+        return None
+    package_row_id, fingerprint = ref.split(":")
+    if not package_row_id or len(fingerprint) != 64 or not set(fingerprint) <= _HEX:
+        return None
+    return package_row_id, fingerprint
+
+
 def ic_release_for(policy: Any) -> tuple[str, str | None]:
     """IC-Freigabe der Risikoparameter dieser Policy.
 
-    Heute existiert kein Freigabedatensatz (M-4 ist Owner/IC); deshalb immer
-    ``UNRELEASED``. Ein spaeterer Freigabe-Import ersetzt nur diese Funktion."""
-    del policy
-    return IC_RELEASE_UNRELEASED, None
+    ``RELEASED`` nur, wenn die Policy eine lesbare Freigabe-Referenz und einen
+    Freigabezeitpunkt traegt UND der darin gebundene Fingerabdruck exakt den
+    heutigen Werten der Policy entspricht. Ein Widerruf entfernt die Referenz
+    (services/reference_package.py); jede Wertaenderung bricht den
+    Fingerabdruck. Sonst ``UNRELEASED`` -- nie eine behauptete Freigabe."""
+    ref = getattr(policy, "ic_release_ref", None)
+    parsed = parse_release_ref(ref)
+    if parsed is None or not getattr(policy, "ic_released_at", None):
+        return IC_RELEASE_UNRELEASED, None
+    if policy_release_fingerprint(policy) != parsed[1]:
+        return IC_RELEASE_UNRELEASED, None
+    return IC_RELEASE_RELEASED, str(ref)
 
+
+def assert_release_still_valid(record: Any, package_status: str | None) -> None:
+    """Kundenkanal/Siegel (H-206): beruht ein gespeicherter Satz auf einer
+    IC-Freigabe, muss das gebundene Referenzpaket noch gelten
+    (``RELEASED`` oder durch eine neuere Fassung ``SUPERSEDED``). Widerrufen
+    oder nicht auffindbar (``package_status`` None) -> ``ICReleaseRevoked``.
+    Saetze ohne Freigabe beurteilt die Berechnung (``assert_release_allowed``)."""
+    if not isinstance(record, Mapping) or record.get("ic_release_status") != IC_RELEASE_RELEASED:
+        return
+    if package_status not in ("RELEASED", "SUPERSEDED"):
+        raise ICReleaseRevoked(
+            "Die IC-Freigabe der Risikoparameter dieser Allokation wurde widerrufen. "
+            "Bitte nach einer neuen Freigabe neu berechnen."
+        )
 
 IC_UNRELEASED_LABEL = "Vorlagewerte – nicht IC-freigegeben"
 
@@ -371,11 +530,20 @@ __all__ = [
     "BASIS_NOT_INVESTABLE",
     "BASIS_SUB_ALLOCATION",
     "BUCKETS",
+    "IC_RELEASE_RELEASED",
     "IC_RELEASE_UNRELEASED",
+    "ICReleaseRevoked",
     "PARAMETER_CONTRACT_VERSION",
+    "RELEASE_BUILDING_BLOCK_FIELDS",
+    "RELEASE_HOUSE_MATRIX_FIELDS",
+    "RELEASE_POLICY_FIELDS",
+    "format_release_ref",
+    "parse_release_ref",
+    "policy_release_fingerprint",
     "ParameterSetMissing",
     "ReferenceDataPackageMissing",
     "assert_release_allowed",
+    "assert_release_still_valid",
     "assert_weights_investable",
     "bucket_of",
     "build_parameter_set",

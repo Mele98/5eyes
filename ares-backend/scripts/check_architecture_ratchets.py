@@ -204,7 +204,11 @@ FAN_OUT_EXEMPT_LEAVES = frozenset(
      # C-COMP-02: Vertrag, Identitaet und Auswertung der Produktevidenz als
      # reines Blatt -- eine Regel fuer Eligibility-, Freigabe-, Frische- und
      # Kostenpfad ohne neue Modulkanten.
-     "core.product_evidence"}
+     "core.product_evidence",
+     # H-206: Gebuehrenvereinbarung (S3) und Format/Pruefwert der Referenzpakete
+     # (S2) als reine Blaetter -- eine Regel fuer API, Aktivierung, Editor,
+     # Import, Freigabe und Entscheidungskette ohne neue Modulkanten.
+     "core.fee_agreement", "core.reference_package"}
 )
 _STDLIB = frozenset(sys.stdlib_module_names) | {"__future__"}
 _DYNAMIC_IMPORT_CALLS = frozenset({"__import__", "import_module"})

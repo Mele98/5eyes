@@ -633,6 +633,8 @@
     "product_universe_entries": "Produktuniversum der Firma (Referenzdaten, Akteur nur als Benutzer-ID)",
     "products": "Produktstammdaten (Referenzdaten)",
     "protocol_bausteine": "Textbausteine der Firma (Vorlagen ohne Kundenbezug)",
+    "reference_package_decisions": "Entscheidungskette der IC-Freigaben von Referenzpaketen (Akteur nur als Benutzer-ID)",
+    "reference_packages": "Referenzpakete der Risikoparameter mit Vier-Augen-Freigabe (Referenzdaten, Akteur nur als Benutzer-ID)",
     "sustainability_exclusion_standards": "Nachhaltigkeits-Hausstandard der Firma (Referenzdaten)",
     "tax_parameter_sets": "Steuerparameter (Referenzdaten)",
     "tenant_legal_profiles": "Rechtliche Angaben der Firma (juristische Person; Kontakt als Geschaeftsadresse)",

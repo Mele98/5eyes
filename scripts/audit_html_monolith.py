@@ -134,6 +134,7 @@ STANDALONE_FRONTEND_MODULES: dict[str, str] = {
     "product-master-data.js": "eigenes Modul, test_audit_2026_11_p1_ui.py",
     "product-evidence.js": "C-COMP-02 Produktnachweise, test_c_comp_02_frontend.py",
     "presentation-rounding.js": "G7 Rundungsformatter (Policy ares-rounding/1), test_presentation_rounding_parity.py",
+    "admin-house-policy.js": "H-206 Gebuehrenvereinbarung + IC-Freigabe (Referenzpakete), test_h206_frontend.py",
 }
 
 _JS_PATTERNS = (

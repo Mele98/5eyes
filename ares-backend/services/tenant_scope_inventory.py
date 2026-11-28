@@ -172,6 +172,10 @@ GLOBAL_REFERENCE_PLAIN_TABLES: frozenset[str] = frozenset({
     "optimizer_policies",
     "price_history",
     "product_suitability",
+    # H-206 S1/S2: Referenzpakete der Risikoparameter (global wie
+    # optimizer_policies; Schreiben nur Portfolio Management).
+    "reference_package_decisions",
+    "reference_packages",
     "tax_parameter_sets",
 })
 

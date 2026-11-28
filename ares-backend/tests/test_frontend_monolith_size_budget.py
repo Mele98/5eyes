@@ -237,6 +237,11 @@ bestehenden Zeilen ("9px" -> "12px" ist 1 Byte laenger). Monolith 26252/1612882,
 1143/90162, goal-review-runtime.js 83798, client-compliance.js 29971, kyc-review-policy.js 25842,
 owner-content.js 21170, privacy-governance.js 35258, fx-rates-editor.js 5093,
 mandate-view.js 35397, advisor-guidance.js 43964 (keine neue Zeile, keine neue Logik).
+H-206 S3 (Codex-Vertrag 2026-11-28): die sechs Eingabefelder der Gebuehrenvereinbarung
+(fee-*-bps) stehen laut Abnahmevertrag im Monolithen; dazu zwei Nav-Eintraege
+(Hauspolitik & Freigaben), das leere Panel sec-refpkg und die Einbindung von
+admin-house-policy.js. Keine Logik im Monolithen (alles im eigenen Modul):
+Monolith 26272/1615721 (+20 Zeilen, +2839 B).
 """
 from __future__ import annotations
 
@@ -245,9 +250,9 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MONOLITH = REPO_ROOT / "ares-desktop" / "frontend" / "ares.html"
 
-MONOLITH_MAX_LINES = 26252
+MONOLITH_MAX_LINES = 26272
 TOLERANCE_LINES = 0
-MONOLITH_MAX_BYTES = 1612882
+MONOLITH_MAX_BYTES = 1615721
 TOLERANCE_BYTES = 0
 
 # Ausgelagerte Teile: Dateiname -> (max. Zeilen, max. Bytes LF-normalisiert).

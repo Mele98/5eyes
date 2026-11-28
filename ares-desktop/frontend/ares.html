@@ -25527,6 +25527,9 @@ function openStammdatenModal(){
         <button id="asec-cma-inf" onclick="adminShowSection('sec-cma-inf')" class="admin-sec-btn" data-admin-category="annahmen">Inflation &amp; Korr.</button>
         <button id="asec-cma-sub" onclick="adminShowSection('sec-cma-sub')" class="admin-sec-btn" data-admin-category="annahmen">Sub-Anlageklassen</button>
         <button id="asec-policy" onclick="adminShowSection('sec-policy')" class="admin-sec-btn" data-admin-category="annahmen">House-Matrix</button>
+        <div class="admin-nav-label" data-admin-category="freigaben">Hauspolitik &amp; Freigaben</div>
+        <button id="asec-refpkg" onclick="adminShowSection('sec-refpkg')" class="admin-sec-btn" data-admin-category="freigaben">IC-Freigabe</button>
+        <button id="asec-fees" onclick="adminShowSection('sec-fees')" class="admin-sec-btn" data-admin-category="freigaben">Gebührenvereinbarung</button>
 
         <div class="admin-nav-label" data-admin-category="zugriff">Benutzer &amp; Zugriff</div>
         <button id="asec-users" onclick="adminShowSection('sec-users')" class="admin-sec-btn" data-admin-category="zugriff">Benutzerliste</button>
@@ -26139,6 +26142,23 @@ function openStammdatenModal(){
           </div>
         </div>
 
+        <!-- ══ SEC: GEBÜHRENVEREINBARUNG + IC-FREIGABE (H-206, Logik: admin-house-policy.js) ══ -->
+        <div id="sec-fees" class="admin-sec-panel" style="display:none;gap:12px;">
+          <div><div class="admin-section-title">Gebührenvereinbarung</div><div class="admin-section-sub">Sätze Ihrer Firma in Basispunkten (100 bps = 1 %). Leer = nicht erfasst, 0 = bewusst keine Gebühr. Speichern erzeugt eine Entwurfsversion; wirksam erst nach dem Aktivieren.</div></div>
+          <div id="fee-status" class="admin-risk-note"></div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px">
+            <div class="fg"><label class="fl" for="fee-default-advisory-bps">Beratungsgebühr p.a.</label><input class="fi" id="fee-default-advisory-bps" type="number" min="0" max="10000" step="1" inputmode="numeric"></div>
+            <div class="fg"><label class="fl" for="fee-management-bps">Vermögensverwaltungsgebühr p.a.</label><input class="fi" id="fee-management-bps" type="number" min="0" max="10000" step="1" inputmode="numeric"></div>
+            <div class="fg"><label class="fl" for="fee-custody-bps">Depot-/Verwahrgebühr p.a.</label><input class="fi" id="fee-custody-bps" type="number" min="0" max="10000" step="1" inputmode="numeric"></div>
+            <div class="fg"><label class="fl" for="fee-platform-bps">Plattformgebühr p.a.</label><input class="fi" id="fee-platform-bps" type="number" min="0" max="10000" step="1" inputmode="numeric"></div>
+            <div class="fg"><label class="fl" for="fee-onboarding-bps">Einrichtungsgebühr (einmalig)</label><input class="fi" id="fee-onboarding-bps" type="number" min="0" max="10000" step="1" inputmode="numeric"></div>
+            <div class="fg"><label class="fl" for="fee-entry-bps">Einstiegsgebühr (einmalig)</label><input class="fi" id="fee-entry-bps" type="number" min="0" max="10000" step="1" inputmode="numeric"></div>
+          </div>
+          <div id="fee-gaps" style="font-size:12px"></div>
+          <div style="display:flex;justify-content:flex-end;gap:8px"><button class="btn" id="btn-fee-activate" style="display:none">Entwurf aktivieren</button><button class="btn-p admin-primary-btn" id="btn-fee-save">Als Entwurf speichern</button></div>
+        </div>
+        <div id="sec-refpkg" class="admin-sec-panel" style="display:none;gap:12px;"></div>
+
         <!-- ══ SEC: BENUTZERLISTE ══ -->
         <div id="sec-users" class="admin-sec-panel" style="display:none;gap:12px;">
           <div class="admin-section-head">
@@ -26247,6 +26267,6 @@ function openStammdatenModal(){
 </div>
 <!-- ─────────────────────────────────────────────────────────── -->
 
-<script src="./goal-review-runtime.js"></script><script src="./client-compliance.js"></script><script src="./kyc-review-policy.js"></script><script src="./owner-content.js"></script><script src="./advice-contract.js"></script><script src="./privacy-governance.js"></script><script src="./wealth-inflows.js"></script><script src="./allocation-publication.js"></script><script src="./finalize-attestation.js"></script><script src="./fx-rates-editor.js"></script><script src="./advisor-guidance.js"></script><script src="./mandate-view.js"></script><script src="./kn3-ui.js"></script><script src="./kn4-ui.js"></script><script src="./kn5-ui.js"></script><script src="./p5c-ui.js"></script><script src="./conflict-mitigation.js"></script><script src="./ux-step-states.js"></script><script src="./sustainability-preferences.js"></script>
+<script src="./goal-review-runtime.js"></script><script src="./client-compliance.js"></script><script src="./kyc-review-policy.js"></script><script src="./owner-content.js"></script><script src="./advice-contract.js"></script><script src="./privacy-governance.js"></script><script src="./wealth-inflows.js"></script><script src="./allocation-publication.js"></script><script src="./finalize-attestation.js"></script><script src="./fx-rates-editor.js"></script><script src="./advisor-guidance.js"></script><script src="./mandate-view.js"></script><script src="./kn3-ui.js"></script><script src="./kn4-ui.js"></script><script src="./kn5-ui.js"></script><script src="./p5c-ui.js"></script><script src="./conflict-mitigation.js"></script><script src="./ux-step-states.js"></script><script src="./sustainability-preferences.js"></script><script src="./admin-house-policy.js"></script>
 </body>
 </html>

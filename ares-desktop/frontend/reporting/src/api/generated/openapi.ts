@@ -179,6 +179,147 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/reference-packages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Reference Packages */
+        get: operations["list_reference_packages_admin_reference_packages_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/reference-packages/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Import Reference Package Endpoint */
+        post: operations["import_reference_package_endpoint_admin_reference_packages_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/reference-packages/template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download Reference Package Template
+         * @description Vorlagewerte dieser Version im Paketformat -- ausdruecklich als vom
+         *     Anlagekomitee zu pruefende, nicht freigegebene Vorlage gekennzeichnet.
+         *     Speichert und aktiviert nichts.
+         */
+        get: operations["download_reference_package_template_admin_reference_packages_template_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/reference-packages/{package_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Reference Package */
+        get: operations["get_reference_package_admin_reference_packages__package_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/reference-packages/{package_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve Reference Package Endpoint */
+        post: operations["approve_reference_package_endpoint_admin_reference_packages__package_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/reference-packages/{package_id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject Reference Package Endpoint */
+        post: operations["reject_reference_package_endpoint_admin_reference_packages__package_id__reject_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/reference-packages/{package_id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revoke Reference Package Endpoint */
+        post: operations["revoke_reference_package_endpoint_admin_reference_packages__package_id__revoke_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/reference-packages/{package_id}/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Submit Reference Package Endpoint */
+        post: operations["submit_reference_package_endpoint_admin_reference_packages__package_id__submit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/system/annual-returns": {
         parameters: {
             query?: never;
@@ -10094,6 +10235,29 @@ export interface components {
             /** Valid From */
             valid_from: string;
         };
+        /**
+         * FeeAgreementInput
+         * @description H-206 S3: typisierte Gebuehrenvereinbarung (Basispunkte, keine Defaults).
+         *
+         *     Leer = nicht erfasst; ``0`` = bewusst keine Gebuehr; ``not_applicable``
+         *     = ausdruecklich nicht anwendbar. Unbekannte Felder werden abgelehnt.
+         */
+        FeeAgreementInput: {
+            /** Custody Fee Bps */
+            custody_fee_bps?: number | null;
+            /** Default Advisory Fee Bps */
+            default_advisory_fee_bps?: number | null;
+            /** Entry Fee Bps */
+            entry_fee_bps?: number | null;
+            /** Management Fee Bps */
+            management_fee_bps?: number | null;
+            /** Not Applicable */
+            not_applicable?: ("default_advisory_fee_bps" | "management_fee_bps" | "custody_fee_bps" | "platform_fee_bps" | "onboarding_fee_bps" | "entry_fee_bps")[];
+            /** Onboarding Fee Bps */
+            onboarding_fee_bps?: number | null;
+            /** Platform Fee Bps */
+            platform_fee_bps?: number | null;
+        };
         /** FinalizeRequest */
         FinalizeRequest: {
             /** Qes Receipt */
@@ -11964,6 +12128,7 @@ export interface components {
         };
         /** OptimizerPolicyCreate */
         OptimizerPolicyCreate: {
+            fee_agreement?: components["schemas"]["FeeAgreementInput"] | null;
             /** Fee Model Json */
             fee_model_json?: string | null;
             /** House Matrix Rows */
@@ -11999,10 +12164,18 @@ export interface components {
             created_at: string;
             /** Created By */
             created_by: string;
+            /** Fee Agreement */
+            fee_agreement?: Record<string, unknown> | null;
+            /** Fee Agreement Error */
+            fee_agreement_error?: string | null;
             /** Fee Model Json */
             fee_model_json?: string | null;
             /** House Matrix Rows */
             house_matrix_rows?: components["schemas"]["HouseMatrixResponse"][];
+            /** Ic Release Ref */
+            ic_release_ref?: string | null;
+            /** Ic Released At */
+            ic_released_at?: string | null;
             /** Id */
             id: string;
             /** Is Current */
@@ -12034,8 +12207,16 @@ export interface components {
             created_at: string;
             /** Created By */
             created_by: string;
+            /** Fee Agreement */
+            fee_agreement?: Record<string, unknown> | null;
+            /** Fee Agreement Error */
+            fee_agreement_error?: string | null;
             /** Fee Model Json */
             fee_model_json?: string | null;
+            /** Ic Release Ref */
+            ic_release_ref?: string | null;
+            /** Ic Released At */
+            ic_released_at?: string | null;
             /** Id */
             id: string;
             /** Is Current */
@@ -12066,6 +12247,7 @@ export interface components {
          * @description Editiert nur Policy-Level-Felder. House-Matrix-Rows via separatem Endpoint.
          */
         OptimizerPolicyUpdate: {
+            fee_agreement?: components["schemas"]["FeeAgreementInput"] | null;
             /** Fee Model Json */
             fee_model_json?: string | null;
             /** Max Alternatives Bps */
@@ -14380,6 +14562,116 @@ export interface components {
             updated_at: string;
             /** Weighting Regime */
             weighting_regime: string | null;
+        };
+        /** ReferencePackageApprove */
+        ReferencePackageApprove: {
+            /** Seen Sha256 */
+            seen_sha256: string;
+        };
+        /** ReferencePackageApproveResult */
+        ReferencePackageApproveResult: {
+            package: components["schemas"]["ReferencePackageOut"];
+            /** Policy Id */
+            policy_id: string;
+            /** Policy Version */
+            policy_version: number;
+        };
+        /** ReferencePackageDecisionOut */
+        ReferencePackageDecisionOut: {
+            /** Actor Id */
+            actor_id: string;
+            /** Actor Role Snapshot */
+            actor_role_snapshot: string;
+            /** Decided At */
+            decided_at: string;
+            /** Decision */
+            decision: string;
+            /** Event Hash */
+            event_hash: string;
+            /** Package Hash */
+            package_hash: string;
+            /** Reason */
+            reason?: string | null;
+            /** Seq */
+            seq: number;
+        };
+        /**
+         * ReferencePackageImport
+         * @description Inhalt einer per Dateiauswahl gelesenen Paketdatei -- kein Dateipfad.
+         */
+        ReferencePackageImport: {
+            /** Content */
+            content: string;
+            /** Filename */
+            filename?: string | null;
+        };
+        /** ReferencePackageImportResult */
+        ReferencePackageImportResult: {
+            /** Created */
+            created: boolean;
+            package: components["schemas"]["ReferencePackageOut"];
+        };
+        /** ReferencePackageOut */
+        ReferencePackageOut: {
+            /** Content Sha256 */
+            content_sha256: string;
+            /** Decisions */
+            decisions?: components["schemas"]["ReferencePackageDecisionOut"][];
+            /** Format Version */
+            format_version: string;
+            /** Id */
+            id: string;
+            /** Materialized Policy Id */
+            materialized_policy_id?: string | null;
+            /** Package Id */
+            package_id: string;
+            /** Package Version */
+            package_version: number;
+            /** Prepared At */
+            prepared_at: string;
+            /** Prepared By */
+            prepared_by: string;
+            /** Rejected At */
+            rejected_at?: string | null;
+            /** Rejected By */
+            rejected_by?: string | null;
+            /** Rejection Reason */
+            rejection_reason?: string | null;
+            /** Released At */
+            released_at?: string | null;
+            /** Released By */
+            released_by?: string | null;
+            /** Revocation Reason */
+            revocation_reason?: string | null;
+            /** Revoked At */
+            revoked_at?: string | null;
+            /** Revoked By */
+            revoked_by?: string | null;
+            /** Source Filename */
+            source_filename?: string | null;
+            /** Status */
+            status: string;
+            /** Submitted At */
+            submitted_at?: string | null;
+            /** Submitted By */
+            submitted_by?: string | null;
+            /** Summary */
+            summary?: Record<string, unknown>;
+            /** Superseded At */
+            superseded_at?: string | null;
+            /** Superseded By Id */
+            superseded_by_id?: string | null;
+        };
+        /** ReferencePackageReason */
+        ReferencePackageReason: {
+            /** Reason */
+            reason: string;
+        };
+        /** ReferencePackageRevokeResult */
+        ReferencePackageRevokeResult: {
+            package: components["schemas"]["ReferencePackageOut"];
+            /** Unbound Policy Ids */
+            unbound_policy_ids: string[];
         };
         /** RefreshTokenRequest */
         RefreshTokenRequest: {
@@ -17239,6 +17531,246 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    list_reference_packages_admin_reference_packages_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferencePackageOut"][];
+                };
+            };
+        };
+    };
+    import_reference_package_endpoint_admin_reference_packages_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReferencePackageImport"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferencePackageImportResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_reference_package_template_admin_reference_packages_template_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    get_reference_package_admin_reference_packages__package_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                package_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferencePackageOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_reference_package_endpoint_admin_reference_packages__package_id__approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                package_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReferencePackageApprove"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferencePackageApproveResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reject_reference_package_endpoint_admin_reference_packages__package_id__reject_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                package_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReferencePackageReason"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferencePackageOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revoke_reference_package_endpoint_admin_reference_packages__package_id__revoke_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                package_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReferencePackageReason"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferencePackageRevokeResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    submit_reference_package_endpoint_admin_reference_packages__package_id__submit_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                package_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferencePackageOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

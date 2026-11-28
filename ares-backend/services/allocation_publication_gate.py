@@ -57,7 +57,12 @@ from core.evidence import SCHEME_V1, advisory_domain, canonical_json, domain_sha
 from core.reason_codes import DomainError, ReasonCode
 from core.db_integrity import is_check_constraint_violation
 from core.goal_metric_contract import GOAL_METRIC_CONTRACT_VERSION, GoalMetricUncertified
-from core.risk_parameter_set import PARAMETER_CONTRACT_VERSION, ParameterSetMissing, stored_risk_parameter_set
+from core.risk_parameter_set import (
+    PARAMETER_CONTRACT_VERSION,
+    ICReleaseRevoked,
+    ParameterSetMissing,
+    stored_risk_parameter_set,
+)
 from database import CHANNEL_PUBLICATION_SCHEMA, new_uuid
 from models.allocation import TargetAllocation
 from models.review import RecommendationRun
@@ -1019,6 +1024,8 @@ P5_AUDIT_CHANNEL_BLOCKED = "ccx.channel.blocked"
 CHANNEL_STATUS_PUBLISHED = "PUBLISHED"
 
 _CHANNEL_CAUSES: dict[str, str] = {
+    ReasonCode.IC_RELEASE_REVOKED.value:
+        "Die IC-Freigabe der Risikoparameter wurde widerrufen. Bitte nach einer neuen Freigabe neu berechnen.",
     ReasonCode.CCX_ALLOCATION_NOT_PUBLISHABLE.value:
         "Die aktuelle Soll-Allokation ist nicht als Beratungsentscheid publiziert. Bitte finalisieren und publizieren.",
     ReasonCode.CCX_INPUT_STALE.value:
@@ -1157,6 +1164,8 @@ def _evaluate_channel_envelope(db: Session, mandate: Any) -> ChannelDecision:
         return ChannelDecision(applicable=True, reason_code=ReasonCode.CCX_CHANNEL_BINDING_MISSING.value, **base)
     try:
         parameter_hash, goal_hash = _ade.p5_decision_hashes(db, mandate=mandate, ta=ta)
+    except ICReleaseRevoked:
+        return ChannelDecision(applicable=True, reason_code=ReasonCode.IC_RELEASE_REVOKED.value, **base)
     except ParameterSetMissing:
         return ChannelDecision(applicable=True, reason_code=ReasonCode.CCX_PARAMETER_SET_MISSING.value, **base)
     except GoalMetricUncertified:

@@ -54,7 +54,13 @@ from __future__ import annotations
 import json
 
 from core.goal_metric_contract import GoalMetricUncertified, build_goal_metric_payload
-from core.risk_parameter_set import ParameterSetMissing, stored_risk_parameter_set, verify_parameter_set
+from core.risk_parameter_set import (
+    ParameterSetMissing,
+    assert_release_still_valid,
+    parse_release_ref,
+    stored_risk_parameter_set,
+    verify_parameter_set,
+)
 
 import logging
 from typing import Any
@@ -81,7 +87,7 @@ from core.evidence import ADVISORY_ENVELOPE_SEAL_SCHEMA
 from core.presentation_rounding import ROUNDING_POLICY_VERSION
 from core.reason_codes import DomainError, ReasonCode
 from database import new_uuid
-from models.allocation import TargetAllocation
+from models.allocation import ReferencePackage, TargetAllocation
 from models.review import RecommendationPosition, RecommendationRun
 from models.snapshots import (
     ACTOR_INFO_KEY,
@@ -308,7 +314,11 @@ def p5_decision_hashes(db: Session, *, mandate: Any, ta: Any) -> tuple[str, str]
         persisted = None
     parameter_hash = verify_parameter_set(record, persisted_coefficients=persisted if isinstance(persisted, dict) else {})
     # IC-Freigabe: fail-closed bei der Berechnung (Produktion, Engine/manuell);
-    # hier nur Integritaet und Kohaerenz des gespeicherten Satzes.
+    # hier Integritaet und Kohaerenz des gespeicherten Satzes und (H-206) dass
+    # eine gebundene Freigabe nicht widerrufen ist (ICReleaseRevoked).
+    ref = parse_release_ref(record.get("ic_release_ref")) if isinstance(record, dict) else None
+    package = db.get(ReferencePackage, ref[0]) if ref else None
+    assert_release_still_valid(record, package.status if package is not None else None)
     goal_payload = build_goal_metric_payload(
         active_included_goals(db, str(mandate.id)), mandate=mandate, target_allocation=ta,
     )

@@ -86,7 +86,9 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 # keine bestehende Tabelle umbenannt/entfernt. Aus dem Tree neu berechnet.
 # C-COMP-02: zwei neue Tabellen (product_evidence_items, product_evidence_snapshots),
 # 120 Tabellen, keine bestehende Tabelle umbenannt/entfernt. Aus dem Tree neu berechnet.
-GOLDEN_SORTED_TABLES_SHA256 = "6258603045555fc851307dad851ea39cc76e582af29c4e191812706dcd77ccb2"
+# H-206 S1/S2: zwei neue Tabellen (reference_packages, reference_package_decisions),
+# 122 Tabellen, keine bestehende Tabelle umbenannt/entfernt. Aus dem Tree neu berechnet.
+GOLDEN_SORTED_TABLES_SHA256 = "301a4b71c45c0732cd1165fbc89c765384f16c1835ce65eb2b59d6045526210e"
 # N-869-0 (Pruefrunde #869): nachgefuehrt fuer GET /admin/system/audit-log/verify
 # und die Schemas AuditChainGap/AuditChainSection/AuditChainVerification/
 # AuditLegacySection (H-865-2). Kein bestehender Pfad, kein bestehendes Schema
@@ -255,7 +257,13 @@ GOLDEN_SORTED_TABLES_SHA256 = "6258603045555fc851307dad851ea39cc76e582af29c4e191
 # (optional, nur additiv) + description (V2, V1 nur historisch); kein Pfad, kein
 # bestehendes Feld geaendert (Feld-Diff api/openapi.json: 12 hinzugefuegte,
 # 1 geaenderte description-Zeile, export_openapi.py; TS-Typen per gen-api-types).
-GOLDEN_OPENAPI_SHA256 = "ae0d9e212c0481e097b9efab262b3358baca4d917c920d7f57a02c1df5bc449e"
+# H-206 S1/S2/S3: neue Pfade /admin/reference-packages(+/template, /import,
+# /{package_id}, /{package_id}/submit|approve|reject|revoke) samt Schemas
+# ReferencePackage*, FeeAgreementInput; OptimizerPolicyCreate/Update.fee_agreement
+# und OptimizerPolicyResponse.fee_agreement/fee_agreement_error/ic_release_ref/
+# ic_released_at (optional). Nur additiv (Feld-Diff api/openapi.json: 963
+# hinzugefuegte, 0 entfernte Zeilen, export_openapi.py; TS-Typen per gen-api-types).
+GOLDEN_OPENAPI_SHA256 = "8aaad5095fbf0aef212005aae884d46e18016b4c0bd4f61780c3e0b756375f31"
 
 _PROBE = """
 import hashlib, json

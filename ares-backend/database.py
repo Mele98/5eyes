@@ -709,6 +709,47 @@ CMA_POLICY_APPROVAL_SQLITE_TRIGGERS: tuple[str, ...] = (
     "BEGIN SELECT RAISE(ABORT, 'cma_policy_approvals is immutable'); END",
 )
 
+# H-206 S1/S2: Referenzpakete (models/reference_package.py). Inhalt, Hash und
+# Vorbereiter sind ab dem Import unveraenderlich; Statusuebergaenge nur
+# vorwaerts; gesetzte Freigabe-/Widerrufsangaben bleiben; Entscheidungen
+# append-only. Dieselbe DDL im Bootstrap-Schema (ares_schema.sql); PostgreSQL
+# erhaelt die Funktionen in Alembic a7c3e9f1d2b4.
+REFERENCE_PACKAGE_SQLITE_TRIGGERS: tuple[str, ...] = (
+    "CREATE TRIGGER IF NOT EXISTS trg_reference_package_decisions_no_update "
+    "BEFORE UPDATE ON reference_package_decisions FOR EACH ROW "
+    "BEGIN SELECT RAISE(ABORT, 'reference_package_decisions is immutable'); END",
+    "CREATE TRIGGER IF NOT EXISTS trg_reference_package_decisions_no_delete "
+    "BEFORE DELETE ON reference_package_decisions FOR EACH ROW "
+    "BEGIN SELECT RAISE(ABORT, 'reference_package_decisions is immutable'); END",
+    "CREATE TRIGGER IF NOT EXISTS trg_reference_packages_content_immutable "
+    "BEFORE UPDATE OF id, package_id, package_version, format_version, canonical_payload_json, "
+    "content_sha256, source_filename, prepared_by, prepared_at, created_at ON reference_packages "
+    "FOR EACH ROW BEGIN SELECT RAISE(ABORT, 'reference_packages: Inhalt ist unveraenderlich'); END",
+    "CREATE TRIGGER IF NOT EXISTS trg_reference_packages_status_forward "
+    "BEFORE UPDATE OF status ON reference_packages FOR EACH ROW WHEN NOT ("
+    "NEW.status = OLD.status "
+    "OR (OLD.status = 'DRAFT' AND NEW.status IN ('SUBMITTED','REJECTED')) "
+    "OR (OLD.status = 'SUBMITTED' AND NEW.status IN ('RELEASED','REJECTED')) "
+    "OR (OLD.status = 'RELEASED' AND NEW.status IN ('SUPERSEDED','REVOKED')) "
+    "OR (OLD.status = 'SUPERSEDED' AND NEW.status = 'REVOKED')) "
+    "BEGIN SELECT RAISE(ABORT, 'reference_packages: unzulaessiger Statusuebergang'); END",
+    "CREATE TRIGGER IF NOT EXISTS trg_reference_packages_decision_fields_final "
+    "BEFORE UPDATE ON reference_packages FOR EACH ROW WHEN "
+    "(OLD.submitted_at IS NOT NULL AND (NEW.submitted_at IS NOT OLD.submitted_at OR NEW.submitted_by IS NOT OLD.submitted_by)) "
+    "OR (OLD.released_at IS NOT NULL AND (NEW.released_at IS NOT OLD.released_at OR NEW.released_by IS NOT OLD.released_by "
+    "OR NEW.materialized_policy_id IS NOT OLD.materialized_policy_id)) "
+    "OR (OLD.rejected_at IS NOT NULL AND (NEW.rejected_at IS NOT OLD.rejected_at OR NEW.rejected_by IS NOT OLD.rejected_by "
+    "OR NEW.rejection_reason IS NOT OLD.rejection_reason)) "
+    "OR (OLD.revoked_at IS NOT NULL AND (NEW.revoked_at IS NOT OLD.revoked_at OR NEW.revoked_by IS NOT OLD.revoked_by "
+    "OR NEW.revocation_reason IS NOT OLD.revocation_reason)) "
+    "OR (OLD.superseded_at IS NOT NULL AND (NEW.superseded_at IS NOT OLD.superseded_at "
+    "OR NEW.superseded_by_id IS NOT OLD.superseded_by_id)) "
+    "BEGIN SELECT RAISE(ABORT, 'reference_packages: Entscheidungsangaben sind unveraenderlich'); END",
+    "CREATE TRIGGER IF NOT EXISTS trg_reference_packages_no_delete "
+    "BEFORE DELETE ON reference_packages FOR EACH ROW WHEN OLD.status <> 'DRAFT' "
+    "BEGIN SELECT RAISE(ABORT, 'reference_packages: nur Entwuerfe duerfen entfernt werden'); END",
+)
+
 # DEPOT-E2E-SNAPSHOT-001 / DEPOT-E2E-STRESS-001 Option 2: append-only
 # DepotSnapshotV1 (models/snapshots.py::DepotSnapshot,
 # services/depot_snapshot.py). Haelt den hash-gebundenen IST-Bestand, auf

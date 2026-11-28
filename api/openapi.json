@@ -10297,6 +10297,107 @@
         "title": "FXRateResponse",
         "type": "object"
       },
+      "FeeAgreementInput": {
+        "additionalProperties": false,
+        "description": "H-206 S3: typisierte Gebuehrenvereinbarung (Basispunkte, keine Defaults).\n\nLeer = nicht erfasst; ``0`` = bewusst keine Gebuehr; ``not_applicable``\n= ausdruecklich nicht anwendbar. Unbekannte Felder werden abgelehnt.",
+        "properties": {
+          "custody_fee_bps": {
+            "anyOf": [
+              {
+                "maximum": 10000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custody Fee Bps"
+          },
+          "default_advisory_fee_bps": {
+            "anyOf": [
+              {
+                "maximum": 10000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Advisory Fee Bps"
+          },
+          "entry_fee_bps": {
+            "anyOf": [
+              {
+                "maximum": 10000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Fee Bps"
+          },
+          "management_fee_bps": {
+            "anyOf": [
+              {
+                "maximum": 10000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Management Fee Bps"
+          },
+          "not_applicable": {
+            "items": {
+              "enum": [
+                "default_advisory_fee_bps",
+                "management_fee_bps",
+                "custody_fee_bps",
+                "platform_fee_bps",
+                "onboarding_fee_bps",
+                "entry_fee_bps"
+              ],
+              "type": "string"
+            },
+            "title": "Not Applicable",
+            "type": "array"
+          },
+          "onboarding_fee_bps": {
+            "anyOf": [
+              {
+                "maximum": 10000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Onboarding Fee Bps"
+          },
+          "platform_fee_bps": {
+            "anyOf": [
+              {
+                "maximum": 10000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform Fee Bps"
+          }
+        },
+        "title": "FeeAgreementInput",
+        "type": "object"
+      },
       "FinalizeRequest": {
         "properties": {
           "qes_receipt": {
@@ -16219,6 +16320,16 @@
       },
       "OptimizerPolicyCreate": {
         "properties": {
+          "fee_agreement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeeAgreementInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "fee_model_json": {
             "anyOf": [
               {
@@ -16297,6 +16408,28 @@
             "title": "Created By",
             "type": "string"
           },
+          "fee_agreement": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Agreement"
+          },
+          "fee_agreement_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Agreement Error"
+          },
           "fee_model_json": {
             "anyOf": [
               {
@@ -16314,6 +16447,28 @@
             },
             "title": "House Matrix Rows",
             "type": "array"
+          },
+          "ic_release_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ic Release Ref"
+          },
+          "ic_released_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ic Released At"
           },
           "id": {
             "title": "Id",
@@ -16405,6 +16560,28 @@
             "title": "Created By",
             "type": "string"
           },
+          "fee_agreement": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Agreement"
+          },
+          "fee_agreement_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Agreement Error"
+          },
           "fee_model_json": {
             "anyOf": [
               {
@@ -16415,6 +16592,28 @@
               }
             ],
             "title": "Fee Model Json"
+          },
+          "ic_release_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ic Release Ref"
+          },
+          "ic_released_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ic Released At"
           },
           "id": {
             "title": "Id",
@@ -16499,6 +16698,16 @@
       "OptimizerPolicyUpdate": {
         "description": "Editiert nur Policy-Level-Felder. House-Matrix-Rows via separatem Endpoint.",
         "properties": {
+          "fee_agreement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeeAgreementInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "fee_model_json": {
             "anyOf": [
               {
@@ -24463,6 +24672,394 @@
           "updated_at"
         ],
         "title": "RecommendationRunResponse",
+        "type": "object"
+      },
+      "ReferencePackageApprove": {
+        "additionalProperties": false,
+        "properties": {
+          "seen_sha256": {
+            "maxLength": 64,
+            "minLength": 64,
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Seen Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "seen_sha256"
+        ],
+        "title": "ReferencePackageApprove",
+        "type": "object"
+      },
+      "ReferencePackageApproveResult": {
+        "properties": {
+          "package": {
+            "$ref": "#/components/schemas/ReferencePackageOut"
+          },
+          "policy_id": {
+            "title": "Policy Id",
+            "type": "string"
+          },
+          "policy_version": {
+            "title": "Policy Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "package",
+          "policy_id",
+          "policy_version"
+        ],
+        "title": "ReferencePackageApproveResult",
+        "type": "object"
+      },
+      "ReferencePackageDecisionOut": {
+        "properties": {
+          "actor_id": {
+            "title": "Actor Id",
+            "type": "string"
+          },
+          "actor_role_snapshot": {
+            "title": "Actor Role Snapshot",
+            "type": "string"
+          },
+          "decided_at": {
+            "title": "Decided At",
+            "type": "string"
+          },
+          "decision": {
+            "title": "Decision",
+            "type": "string"
+          },
+          "event_hash": {
+            "title": "Event Hash",
+            "type": "string"
+          },
+          "package_hash": {
+            "title": "Package Hash",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seq",
+          "decision",
+          "actor_id",
+          "actor_role_snapshot",
+          "decided_at",
+          "package_hash",
+          "event_hash"
+        ],
+        "title": "ReferencePackageDecisionOut",
+        "type": "object"
+      },
+      "ReferencePackageImport": {
+        "additionalProperties": false,
+        "description": "Inhalt einer per Dateiauswahl gelesenen Paketdatei -- kein Dateipfad.",
+        "properties": {
+          "content": {
+            "maxLength": 1000000,
+            "minLength": 2,
+            "title": "Content",
+            "type": "string"
+          },
+          "filename": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filename"
+          }
+        },
+        "required": [
+          "content"
+        ],
+        "title": "ReferencePackageImport",
+        "type": "object"
+      },
+      "ReferencePackageImportResult": {
+        "properties": {
+          "created": {
+            "title": "Created",
+            "type": "boolean"
+          },
+          "package": {
+            "$ref": "#/components/schemas/ReferencePackageOut"
+          }
+        },
+        "required": [
+          "package",
+          "created"
+        ],
+        "title": "ReferencePackageImportResult",
+        "type": "object"
+      },
+      "ReferencePackageOut": {
+        "properties": {
+          "content_sha256": {
+            "title": "Content Sha256",
+            "type": "string"
+          },
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/ReferencePackageDecisionOut"
+            },
+            "title": "Decisions",
+            "type": "array"
+          },
+          "format_version": {
+            "title": "Format Version",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "materialized_policy_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Materialized Policy Id"
+          },
+          "package_id": {
+            "title": "Package Id",
+            "type": "string"
+          },
+          "package_version": {
+            "title": "Package Version",
+            "type": "integer"
+          },
+          "prepared_at": {
+            "title": "Prepared At",
+            "type": "string"
+          },
+          "prepared_by": {
+            "title": "Prepared By",
+            "type": "string"
+          },
+          "rejected_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rejected At"
+          },
+          "rejected_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rejected By"
+          },
+          "rejection_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rejection Reason"
+          },
+          "released_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Released At"
+          },
+          "released_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Released By"
+          },
+          "revocation_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revocation Reason"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          },
+          "revoked_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked By"
+          },
+          "source_filename": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Filename"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "submitted_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted At"
+          },
+          "submitted_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted By"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "object"
+          },
+          "superseded_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Superseded At"
+          },
+          "superseded_by_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Superseded By Id"
+          }
+        },
+        "required": [
+          "id",
+          "package_id",
+          "package_version",
+          "format_version",
+          "content_sha256",
+          "status",
+          "prepared_by",
+          "prepared_at"
+        ],
+        "title": "ReferencePackageOut",
+        "type": "object"
+      },
+      "ReferencePackageReason": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 2000,
+            "minLength": 10,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "ReferencePackageReason",
+        "type": "object"
+      },
+      "ReferencePackageRevokeResult": {
+        "properties": {
+          "package": {
+            "$ref": "#/components/schemas/ReferencePackageOut"
+          },
+          "unbound_policy_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unbound Policy Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "package",
+          "unbound_policy_ids"
+        ],
+        "title": "ReferencePackageRevokeResult",
         "type": "object"
       },
       "RefreshTokenRequest": {
@@ -33779,6 +34376,372 @@
         "summary": "Get Price Status",
         "tags": [
           "Preise"
+        ]
+      }
+    },
+    "/admin/reference-packages": {
+      "get": {
+        "operationId": "list_reference_packages_admin_reference_packages_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReferencePackageOut"
+                  },
+                  "title": "Response List Reference Packages Admin Reference Packages Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Reference Packages",
+        "tags": [
+          "Allokation"
+        ]
+      }
+    },
+    "/admin/reference-packages/import": {
+      "post": {
+        "operationId": "import_reference_package_endpoint_admin_reference_packages_import_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReferencePackageImport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferencePackageImportResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Import Reference Package Endpoint",
+        "tags": [
+          "Allokation"
+        ]
+      }
+    },
+    "/admin/reference-packages/template": {
+      "get": {
+        "description": "Vorlagewerte dieser Version im Paketformat -- ausdruecklich als vom\nAnlagekomitee zu pruefende, nicht freigegebene Vorlage gekennzeichnet.\nSpeichert und aktiviert nichts.",
+        "operationId": "download_reference_package_template_admin_reference_packages_template_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Download Reference Package Template",
+        "tags": [
+          "Allokation"
+        ]
+      }
+    },
+    "/admin/reference-packages/{package_id}": {
+      "get": {
+        "operationId": "get_reference_package_admin_reference_packages__package_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "package_id",
+            "required": true,
+            "schema": {
+              "title": "Package Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferencePackageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Reference Package",
+        "tags": [
+          "Allokation"
+        ]
+      }
+    },
+    "/admin/reference-packages/{package_id}/approve": {
+      "post": {
+        "operationId": "approve_reference_package_endpoint_admin_reference_packages__package_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "package_id",
+            "required": true,
+            "schema": {
+              "title": "Package Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReferencePackageApprove"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferencePackageApproveResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Approve Reference Package Endpoint",
+        "tags": [
+          "Allokation"
+        ]
+      }
+    },
+    "/admin/reference-packages/{package_id}/reject": {
+      "post": {
+        "operationId": "reject_reference_package_endpoint_admin_reference_packages__package_id__reject_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "package_id",
+            "required": true,
+            "schema": {
+              "title": "Package Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReferencePackageReason"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferencePackageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Reject Reference Package Endpoint",
+        "tags": [
+          "Allokation"
+        ]
+      }
+    },
+    "/admin/reference-packages/{package_id}/revoke": {
+      "post": {
+        "operationId": "revoke_reference_package_endpoint_admin_reference_packages__package_id__revoke_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "package_id",
+            "required": true,
+            "schema": {
+              "title": "Package Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReferencePackageReason"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferencePackageRevokeResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Revoke Reference Package Endpoint",
+        "tags": [
+          "Allokation"
+        ]
+      }
+    },
+    "/admin/reference-packages/{package_id}/submit": {
+      "post": {
+        "operationId": "submit_reference_package_endpoint_admin_reference_packages__package_id__submit_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "package_id",
+            "required": true,
+            "schema": {
+              "title": "Package Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferencePackageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Submit Reference Package Endpoint",
+        "tags": [
+          "Allokation"
         ]
       }
     },

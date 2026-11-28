@@ -533,6 +533,7 @@
     "core.depletion_display": "e42c4b6f62d8cfa1d52261573fa586ece142dd57a5f33569664e0de1ed185c10",
     "core.evidence": "413da2955a5232b38bea12dd4bbbcb232f4bfe168bbd828012c684b35e6ca1d3",
     "core.external_holdings_rule": "12b724efe4f39172d36298c2dfb04fc796f18cb6f393021ff833c827a3a624d4",
+    "core.fee_agreement": "bb14c711acf8ad710ea8a97192adc8fcff88fcdfb304d91ab3c98603189a394e",
     "core.fx_freshness": "92fddee4748dce8c7cf999fb9a7855cc27bf274ccf9d8afa06a3738dd8cf424d",
     "core.goal_metric_contract": "3a08bb933f3540b46deabe55c2f190d36e8c8d0e0c61b744d324e8a821ebf802",
     "core.goal_vocabulary": "2ce6455a657546ddbc54b665215e899d9e0d4e6df4a79aeaa2562857b0867b82",
@@ -541,8 +542,9 @@
     "core.presentation_rounding": "be5c45fc1b51629e3bfc7093c74a3bc79855a63f70f1d23830b45486276dbed7",
     "core.product_evidence": "da4e712ab1689b558baefcf414e33c0545633f369b52ba488abaf8f2a6db93cd",
     "core.property_gate": "a4f2c812f0a84c89b3868f363c14252a4ef0c8e0158f69e9028f5970412ec0d7",
-    "core.reason_codes": "a6849a411cfef7ae36d47fb344d95cf2bed81a2e87466ed4a56bd64defda4ea6",
-    "core.risk_parameter_set": "27f21fb35c0ae6ce08b6edbc1f97c32316aba4452082009b1ec81a74b27142ae",
+    "core.reason_codes": "99c22a55791581804695f0d2c4c49fa1a01c9876e4996b6a94fcc12ca78f56de",
+    "core.reference_package": "cfb0fa727aac346e60dbc4d90a7c845ef4d8334c6984d94a9a95f677b029ae6c",
+    "core.risk_parameter_set": "f8b57cb2294ddf245e245460c44e71dfc5763989448a20066218908cef01359d",
     "core.sustainability_preference": "6fe9be224f9d71e20beac49d2a6e35f8310415f2de34e419e7403efc7050a055"
   }
 }
