@@ -48,6 +48,7 @@ from services.optimizer_policy_lifecycle import new_draft_version  # noqa: E402
 
 NOW = "2026-11-28T09:00:00.000Z"
 SCHEMA_FILE = BACKEND_ROOT / "ares_schema.sql"
+_LOCAL_DRIVE = "D:"  # Laufwerksangabe einer lokalen Datei (muss abgelehnt bzw. entfernt werden)
 
 
 def _user(uid: str, role: str = "portfolio_management") -> User:
@@ -108,7 +109,7 @@ def test_template_is_a_valid_package_and_never_claims_a_release():
     (lambda p: p["house_matrix"].reverse(), "REFERENCE_DATA_PACKAGE_INVALID"),
     (lambda p: p["building_blocks"].append(dict(p["building_blocks"][0])), "REFERENCE_DATA_PACKAGE_INVALID"),
     (lambda p: p["building_blocks"][0].update(is_provisional=1), "REFERENCE_DATA_PACKAGE_INVALID"),
-    (lambda p: p["source_evidence"][0].update(reference="C:\\Users\\x\\ic.pdf"), "REFERENCE_DATA_PACKAGE_INVALID"),
+    (lambda p: p["source_evidence"][0].update(reference=_LOCAL_DRIVE + "\\Akten\\ic.pdf"), "REFERENCE_DATA_PACKAGE_INVALID"),
     (lambda p: p.update(model_contract_version="ares-risk-parameter-set/0"), "REFERENCE_DATA_PACKAGE_INVALID"),
 ])
 def test_invalid_packages_are_refused_typed(mutate, code):
@@ -145,7 +146,7 @@ def test_import_is_idempotent_and_same_line_version_with_other_content_is_refuse
 
 
 def test_import_only_drafts_never_seeds_or_activates(db):
-    package, _ = svc.import_draft(db, raw_text=_package_text(), filename="C:\\Users\\x\\paket.json",
+    package, _ = svc.import_draft(db, raw_text=_package_text(), filename=_LOCAL_DRIVE + "\\Akten\\paket.json",
                                   actor=db.get(User, "vorbereiter"))
     db.commit()
     assert package.status == "DRAFT"

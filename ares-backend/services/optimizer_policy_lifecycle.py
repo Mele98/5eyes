@@ -35,6 +35,7 @@ from typing import Any, Callable, Iterable, Mapping
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from core.db_integrity import raise_if_check_violation
 from core.fee_agreement import FeeAgreementInvalid, fee_agreement_gaps, parse_fee_model_json
 from core.presentation_rounding import ROUNDING_POLICY_VERSION
 from core.reason_codes import DomainError, ReasonCode
@@ -376,8 +377,10 @@ def _validate_building_blocks_block(blocks: Any, rows: Any, problems: list[str])
         if bucket is None:
             problems.append(f"{where}.asset_class: unbekannte Anlageklasse")
             continue
-        if block["jurisdiction"] not in (None, "CH"):
-            problems.append(f"{where}.jurisdiction: in dieser Version nur null oder CH")
+        if block["jurisdiction"] is not None:
+            # NULL bedeutet die Heim-Jurisdiktion der Policy (models/allocation.py
+            # BuildingBlock.jurisdiction); Fremd-Jurisdiktionen folgen spaeter.
+            problems.append(f"{where}.jurisdiction: in dieser Version nur null (Heim-Jurisdiktion)")
             continue
         key = (block["asset_class"], block["sub_asset_class"], block["jurisdiction"] or "")
         if key in seen:
@@ -690,6 +693,7 @@ def approve_reference_package(db: Session, package: ReferencePackage, actor: Any
     try:
         db.flush()
     except IntegrityError as exc:
+        raise_if_check_violation(exc)  # CHECK-Verstoss -> zentraler 422, kein Konflikt
         raise ReferencePackageError(
             ReasonCode.REFERENCE_PACKAGE_CONFLICT,
             "Gleichzeitig wurde eine andere Fassung dieser Paketlinie freigegeben. Bitte neu laden.",

@@ -154,7 +154,7 @@ def test_general_client_update_normal_fields_unaffected(session_factory):
             "first_name": "Erika",
             "last_name": "Musterfrau",
             "canton": "ZH",
-            "civil_status": "verheiratet",
+            "civil_status": "Verheiratet",
         })
         updated = update_client(
             client_id=client.id, body=body, db=session, current_user=advisor,
@@ -162,7 +162,7 @@ def test_general_client_update_normal_fields_unaffected(session_factory):
         assert updated.first_name == "Erika"
         assert updated.last_name == "Musterfrau"
         assert updated.canton == "ZH"
-        assert updated.civil_status == "verheiratet"
+        assert updated.civil_status == "Verheiratet"
         assert updated.client_classification == "Privatkunde"
 
 

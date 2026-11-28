@@ -23,5 +23,7 @@ def set_test_fee_agreement(api) -> str:
         status, body = api("POST", f"/admin/optimizer-policies/{updated['id']}/activate", {})
         assert status in (200, 201), body
     status, active = api("GET", "/optimizer-policies/current")
-    assert status == 200 and active["fee_model_json"] == TEST_FEE_MODEL_JSON, active
+    # H-206 S3: der Server speichert die Vereinbarung kanonisch (sortiert, ohne
+    # Leerzeichen) -- verglichen wird der Inhalt, nicht die Schreibweise.
+    assert status == 200 and json.loads(active["fee_model_json"]) == json.loads(TEST_FEE_MODEL_JSON), active
     return active["id"]

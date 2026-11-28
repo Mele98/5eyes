@@ -75,7 +75,8 @@
   }
   function pct(bps){
     if (bps === '' || bps == null || isNaN(Number(bps))) return '';
-    return (Number(bps) / 100).toLocaleString('de-CH', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + ' %';
+    // Gemeinsamer Prozent-Formatter des Monolithen (Rundungs-Policy, keine eigene Rundungsstelle).
+    return (typeof fmtPct === 'function') ? fmtPct(Number(bps), 2) : String(bps) + ' bps';
   }
 
   // ---------------------------------------------------------------- Gebuehren

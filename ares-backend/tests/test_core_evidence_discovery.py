@@ -50,6 +50,13 @@ UNINVENTORIED_EXCEPTIONS: dict[tuple[str, str], str] = {
     # 19.11., Stdlib-Blatt), belegt in tests/test_c_comp_02_product_evidence.py.
     ("core/product_evidence.py", "stored_json_hash"):
         "C-COMP-02 Nachweis-/Satz-Hash (domaenensepariert, Stdlib-Blatt)",
+    # H-206 S1/S2: eigene Domaenen ares/policy-release-fingerprint/1 und
+    # ares/reference-package-decision/1 (Stdlib-Blaetter), belegt in
+    # tests/test_h206_reference_package_release.py (Fingerabdruck, Kette).
+    ("core/risk_parameter_set.py", "policy_release_fingerprint"):
+        "H-206 Fingerabdruck der IC-geschuetzten Risikoparameter (domaenensepariert, Stdlib-Blatt)",
+    ("core/reference_package.py", "decision_hash"):
+        "H-206 Glied der Entscheidungskette der Referenzpakete (domaenensepariert, Stdlib-Blatt)",
     # P5b / N-925-08: Ziel-Revision = Fingerabdruck der fachlichen Zielfelder
     # (Stdlib-Blatt, Teil des M-3-Payloads und damit dessen Hash).
     ("core/goal_metric_contract.py", "goal_revision"):

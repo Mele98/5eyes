@@ -457,7 +457,7 @@ def test_alembic_head_admits_v2_envelopes_and_guards_identity_and_dimensions(tmp
 
     url = f"sqlite:///{(tmp_path / 'm.db').as_posix()}"
     cfg = _alembic_cfg(url)
-    assert ScriptDirectory.from_config(cfg).get_heads() == [_V2_REVISION]
+    assert ScriptDirectory.from_config(cfg).get_heads() == ["a7c3e9f1d2b4"]  # H-206 hinter V2
     command.upgrade(cfg, "head")
     engine = create_engine(url)
     with engine.connect() as conn:
