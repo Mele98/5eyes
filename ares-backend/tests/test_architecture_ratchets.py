@@ -318,7 +318,8 @@ def test_exempt_leaves_allowlist_is_explicit_and_versioned(gate):
          "core.product_evidence",
          # H-206: Gebuehrenvereinbarung (S3) und Format/Pruefwert der
          # Referenzpakete (S2) als Review-Entscheid.
-         "core.fee_agreement", "core.reference_package"}
+         "core.fee_agreement", "core.reference_package",
+         "core.person_identity", "core.startup_status"}
     )
 
 

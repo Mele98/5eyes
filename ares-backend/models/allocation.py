@@ -1,6 +1,6 @@
 from sqlalchemy import DDL, BigInteger, CheckConstraint, Column, String, Integer, ForeignKey, Index, UniqueConstraint, event, text
 from sqlalchemy.orm import relationship
-from database import REFERENCE_PACKAGE_SQLITE_TRIGGERS, Base
+from database import REFERENCE_PACKAGE_SQLITE_TRIGGERS, REFERENCE_PACKAGE_STATE_CHECK, Base, new_uuid
 
 
 class OptimizerPolicy(Base):
@@ -40,6 +40,11 @@ class OptimizerPolicy(Base):
     # der Freigabestatus ist im Parametersatz jeder Allokation gebunden.
     ic_release_ref = Column(String, info={"advisory_hash_exempt": True})
     ic_released_at = Column(String, info={"advisory_hash_exempt": True})
+    # C-H207-02: unveraenderliche Policy-Linie. Jede neu angelegte Policy
+    # (Erfassen, Klonen) beginnt eine eigene Linie; nur ein Kindentwurf
+    # derselben Linie (services/optimizer_policy_lifecycle.py::new_draft_version)
+    # uebernimmt sie. Teil der IC-Freigabereferenz und ihres Fingerabdrucks.
+    policy_line_id = Column(String, default=new_uuid, info={"advisory_hash_exempt": True})
 
     building_blocks = relationship("BuildingBlock", back_populates="policy")
     house_matrix_entries = relationship("HouseMatrix", back_populates="policy")
@@ -528,6 +533,13 @@ class ReferencePackage(Base):
             "status <> 'REJECTED' OR (rejected_by IS NOT NULL AND rejected_at IS NOT NULL "
             "AND rejection_reason IS NOT NULL AND length(trim(rejection_reason)) >= 10)",
             name="ck_reference_packages_rejection",
+        ),
+        # H-208 (C-H207-03): je Status genau die passenden Entscheidungsangaben;
+        # alle zustandsfremden bleiben NULL (Textgleich: Alembic a7c3e9f1d2b4,
+        # ares_schema.sql).
+        CheckConstraint(
+            REFERENCE_PACKAGE_STATE_CHECK,
+            name="ck_reference_packages_state_fields",
         ),
     )
 

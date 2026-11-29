@@ -235,7 +235,10 @@
       + '<div style="display:flex;gap:6px"><button class="btn" id="rp-template">Vorlage herunterladen</button>'
       + '<label class="btn-p admin-primary-btn" style="cursor:pointer">Paket importieren<input type="file" id="rp-file" accept=".json,application/json" style="display:none"></label></div></div>'
       + '<div class="admin-risk-note warn"><strong>Hinweis zur Vorlage</strong> Die Vorlage enthält die Vorlagewerte dieser Ares-Version. '
-      + 'Sie sind nicht vom Anlagekomitee geprüft. Erst Ihr Anlagekomitee entscheidet, ob es sie übernimmt oder eigene Werte einträgt.</div>'
+      + 'Sie sind nicht vom Anlagekomitee geprüft. Erst Ihr Anlagekomitee entscheidet, ob es sie übernimmt oder eigene Werte einträgt. '
+      + 'Vor dem Einreichen unter «source_evidence» die Quelle des Anlagekomitees eintragen – als Kennung wie «ic-protokoll:IC-2026-11», '
+      + '«dokument:&lt;Kennung&gt;» oder eine https-Adresse, nie einen Dateipfad – und «package_version» erhöhen. '
+      + 'Mit dem Platzhalter der Vorlage lässt sich ein Paket nicht einreichen.</div>'
       + '<div id="rp-status" style="font-size:12px"></div>'
       + (rows || '<div style="color:var(--n5);font-size:12px">Noch kein Referenzpaket importiert.</div>');
     el('rp-template').addEventListener('click', downloadTemplate);

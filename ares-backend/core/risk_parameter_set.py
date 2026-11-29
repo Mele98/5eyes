@@ -193,17 +193,21 @@ def parameter_set_hash(record: Mapping[str, Any]) -> str:
 # H-206 S1: Bindung einer Policy an eine IC-Freigabe (Referenzpaket).
 #
 # ``optimizer_policies.ic_release_ref`` traegt nach einer Vier-Augen-Freigabe
-# ``<Referenzpaket-Zeilen-ID>:<Fingerabdruck>``. Der Fingerabdruck deckt genau
-# die Risikoparameter ab, die die Freigabe schuetzt (Obergrenzen, aktive
-# House-Matrix-Zeilen, aktive Bausteine). ``ic_release_for`` rechnet ihn bei
+# ``<Referenzpaket-Zeilen-ID>:<Policy-Linie>:<Fingerabdruck>``. Der
+# Fingerabdruck deckt genau die Risikoparameter ab, die die Freigabe schuetzt
+# (Obergrenzen, aktive House-Matrix-Zeilen, aktive Bausteine), und bindet die
+# unveraenderliche Policy-Linie (``policy_line_id`` und ``policy_name``,
+# C-H207-02): eine Kopie mit gleichen Werten auf einer anderen Linie erbt die
+# Freigabe nie; nur ein Kindentwurf derselben Linie
+# (services/optimizer_policy_lifecycle.py::new_draft_version) traegt sie weiter. ``ic_release_for`` rechnet ihn bei
 # jeder Verwendung aus der Policy neu: jede spaetere Aenderung dieser Werte
 # (neue Version, geaenderte Baender, anderer Baustein) macht die Policy ohne
 # weiteres Zutun wieder ``UNRELEASED``. Eine reine Gebuehren- oder
 # Notizaenderung laesst den Fingerabdruck unveraendert.
 IC_RELEASE_RELEASED = "RELEASED"
-POLICY_RELEASE_HASH_DOMAIN = b"Ares\x00ares/policy-release-fingerprint/1\x00"
+POLICY_RELEASE_HASH_DOMAIN = b"Ares\x00ares/policy-release-fingerprint/2\x00"
 RELEASE_POLICY_FIELDS = (
-    "optimizer_engine", "max_real_estate_bps", "max_alternatives_bps", "min_liquidity_bps",
+    "policy_line_id", "policy_name", "optimizer_engine", "max_real_estate_bps", "max_alternatives_bps", "min_liquidity_bps",
 )
 RELEASE_HOUSE_MATRIX_FIELDS = (
     "score_from", "score_to", "profile_name",
@@ -227,6 +231,8 @@ _HEX = frozenset("0123456789abcdef")
 def _release_policy_row(row: Any) -> dict[str, Any]:
     """IC-geschuetzte Policy-Felder."""
     return {
+        "policy_line_id": getattr(row, "policy_line_id", None),
+        "policy_name": getattr(row, "policy_name", None),
         "optimizer_engine": getattr(row, "optimizer_engine", None),
         "max_real_estate_bps": getattr(row, "max_real_estate_bps", None),
         "max_alternatives_bps": getattr(row, "max_alternatives_bps", None),
@@ -301,19 +307,21 @@ def policy_release_fingerprint(policy: Any) -> str:
     return hashlib.sha256(POLICY_RELEASE_HASH_DOMAIN + canonical.encode("utf-8")).hexdigest()
 
 
-def format_release_ref(package_row_id: str, fingerprint: str) -> str:
-    return f"{package_row_id}:{fingerprint}"
+def format_release_ref(package_row_id: str, policy_line_id: str, fingerprint: str) -> str:
+    return f"{package_row_id}:{policy_line_id}:{fingerprint}"
 
 
-def parse_release_ref(ref: Any) -> tuple[str, str] | None:
-    """``(Paket-Zeilen-ID, Fingerabdruck)`` oder ``None`` bei fehlender/
-    unlesbarer Referenz."""
-    if not isinstance(ref, str) or ref.count(":") != 1:
+def parse_release_ref(ref: Any) -> tuple[str, str, str] | None:
+    """``(Paket-Zeilen-ID, Policy-Linie, Fingerabdruck)`` oder ``None`` bei
+    fehlender/unlesbarer Referenz."""
+    if not isinstance(ref, str) or ref.count(":") != 2:
         return None
-    package_row_id, fingerprint = ref.split(":")
-    if not package_row_id or len(fingerprint) != 64 or not set(fingerprint) <= _HEX:
+    package_row_id, policy_line_id, fingerprint = ref.split(":")
+    if not package_row_id or not policy_line_id:
         return None
-    return package_row_id, fingerprint
+    if len(fingerprint) != 64 or not set(fingerprint) <= _HEX:
+        return None
+    return package_row_id, policy_line_id, fingerprint
 
 
 def ic_release_for(policy: Any) -> tuple[str, str | None]:
@@ -321,14 +329,19 @@ def ic_release_for(policy: Any) -> tuple[str, str | None]:
 
     ``RELEASED`` nur, wenn die Policy eine lesbare Freigabe-Referenz und einen
     Freigabezeitpunkt traegt UND der darin gebundene Fingerabdruck exakt den
-    heutigen Werten der Policy entspricht. Ein Widerruf entfernt die Referenz
-    (services/reference_package.py); jede Wertaenderung bricht den
-    Fingerabdruck. Sonst ``UNRELEASED`` -- nie eine behauptete Freigabe."""
+    heutigen Werten der Policy entspricht -- einschliesslich ihrer Policy-Linie
+    (C-H207-02). Ein Widerruf entfernt die Referenz
+    (services/optimizer_policy_lifecycle.py); jede Wert- oder Linienaenderung
+    bricht den Fingerabdruck. Sonst ``UNRELEASED`` -- nie eine behauptete
+    Freigabe."""
     ref = getattr(policy, "ic_release_ref", None)
     parsed = parse_release_ref(ref)
     if parsed is None or not getattr(policy, "ic_released_at", None):
         return IC_RELEASE_UNRELEASED, None
-    if policy_release_fingerprint(policy) != parsed[1]:
+    line = getattr(policy, "policy_line_id", None)
+    if not line or str(line) != parsed[1]:
+        return IC_RELEASE_UNRELEASED, None
+    if policy_release_fingerprint(policy) != parsed[2]:
         return IC_RELEASE_UNRELEASED, None
     return IC_RELEASE_RELEASED, str(ref)
 

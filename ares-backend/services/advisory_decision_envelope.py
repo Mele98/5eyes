@@ -54,6 +54,7 @@ from __future__ import annotations
 import json
 
 from core.goal_metric_contract import GoalMetricUncertified, build_goal_metric_payload
+from core.reference_package import EFFECTIVE_STATUS_COMPROMISED, RELEASE_COMPROMISE_SQL
 from core.risk_parameter_set import (
     ParameterSetMissing,
     assert_release_still_valid,
@@ -316,9 +317,15 @@ def p5_decision_hashes(db: Session, *, mandate: Any, ta: Any) -> tuple[str, str]
     # IC-Freigabe: fail-closed bei der Berechnung (Produktion, Engine/manuell);
     # hier Integritaet und Kohaerenz des gespeicherten Satzes und (H-206) dass
     # eine gebundene Freigabe nicht widerrufen ist (ICReleaseRevoked).
+    # C-H207-01: wirkte ein inzwischen als kompromittiert gemeldetes Konto an
+    # der Freigabe mit, gilt sie hier wie widerrufen (gleiche Regel wie
+    # services/optimizer_policy_lifecycle.py::release_package_status).
     ref = parse_release_ref(record.get("ic_release_ref")) if isinstance(record, dict) else None
     package = db.get(ReferencePackage, ref[0]) if ref else None
-    assert_release_still_valid(record, package.status if package is not None else None)
+    package_status = package.status if package is not None else None
+    if package is not None and db.execute(text(RELEASE_COMPROMISE_SQL), {"package_row_id": package.id}).first():
+        package_status = EFFECTIVE_STATUS_COMPROMISED
+    assert_release_still_valid(record, package_status)
     goal_payload = build_goal_metric_payload(
         active_included_goals(db, str(mandate.id)), mandate=mandate, target_allocation=ta,
     )

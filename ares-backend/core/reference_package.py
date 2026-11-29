@@ -14,7 +14,8 @@ JSON-Objekt mit genau den Schluesseln ``TOP_LEVEL_KEYS`` --
 * ``building_blocks``: nach (asset_class, sub_asset_class, jurisdiction)
   aufsteigend, je Zeile alle Felder aus ``RELEASE_BUILDING_BLOCK_FIELDS``;
 * ``source_evidence``: mindestens eine dokumentierte Quelle
-  (``title``, ``reference``, ``date``) ohne lokale Pfade;
+  (``title``, ``reference``, ``date``); ``reference`` strukturiert
+  ``<Schema>:<Kennung>`` (``EVIDENCE_REFERENCE_SCHEMES``), nie ein lokaler Pfad;
 * ``payload_sha256``: Pruefwert ueber die kanonische Payload ohne dieses Feld.
 
 Kanonisch = ``json.dumps(sort_keys=True, separators=(",", ":"),
@@ -56,8 +57,48 @@ STATUS_REJECTED = "REJECTED"
 STATUS_REVOKED = "REVOKED"
 STATUS_SUPERSEDED = "SUPERSEDED"
 VALID_RELEASE_STATUSES = frozenset({STATUS_RELEASED, STATUS_SUPERSEDED})
+# Kein gespeicherter Status: Sicht auf eine Freigabe, an der ein inzwischen als
+# kompromittiert gemeldetes Konto mitgewirkt hat (wirkt wie ein Widerruf).
+EFFECTIVE_STATUS_COMPROMISED = "COMPROMISED"
 
 TEMPLATE_EVIDENCE_TITLE = "Vorlagewerte dieser Ares-Version – vom Anlagekomitee zu prüfen, nicht freigegeben"
+# C-H207-04: Quellreferenzen sind strukturiert ``<Schema>:<Kennung>`` aus einer
+# geschlossenen Liste -- nie ein Datei-, Laufwerks-, Home- oder Netzwerkpfad.
+# ``https`` = oeffentliche Quelle (Host mit Punkt, ohne Anmeldedaten);
+# ``ic-protokoll`` / ``dokument`` = interne Kennung (Buchstaben, Ziffern,
+# Punkt, Bindestrich, Unterstrich; kein Pfad).
+EVIDENCE_REFERENCE_SCHEMES = ("https", "ic-protokoll", "dokument")
+# Platzhalter der exportierten Vorlage: strukturell lesbar, aber nie
+# einreichbar oder freigebbar (``REFERENCE_PACKAGE_EVIDENCE_PLACEHOLDER``).
+TEMPLATE_EVIDENCE_SCHEME = "ares-reference-template/1"
+# Wer Referenzpakete erfassen, einreichen und freigeben darf -- dieselben
+# Rollen wie services/auth.py::require_portfolio_management (Test).
+DECISION_ROLES = frozenset({"portfolio_management", "admin", "super_admin"})
+# C-H207-05: PostgreSQL-Advisory-Sperre (Transaktionsdauer) fuer die globale
+# Entscheidungs-Sequenz.
+DECISION_SEQUENCE_LOCK_KEY = "ares:reference-package-decision-sequence"
+# C-H207-01 / H11: eine Freigabe gilt nicht mehr, sobald ein beteiligtes Konto
+# (Vorbereitung, Einreichung, Freigabe) ab oder vor seiner Handlung als
+# kompromittiert gemeldet ist (users.compromised_since).
+RELEASE_COMPROMISE_SQL = (
+    "SELECT 1 FROM reference_packages p JOIN users u "
+    "ON u.id IN (p.prepared_by, p.submitted_by, p.released_by) "
+    "WHERE p.id = :package_row_id AND u.compromised_since IS NOT NULL AND ("
+    "(u.id = p.prepared_by AND p.prepared_at >= u.compromised_since) "
+    "OR (u.id = p.submitted_by AND p.submitted_at >= u.compromised_since) "
+    "OR (u.id = p.released_by AND p.released_at >= u.compromised_since)) LIMIT 1"
+)
+
+
+def is_placeholder_evidence(item: Any) -> bool:
+    """True fuer den Quellen-Platzhalter der exportierten Vorlage."""
+    if not isinstance(item, Mapping):
+        return False
+    reference = item.get("reference")
+    return (
+        item.get("title") == TEMPLATE_EVIDENCE_TITLE
+        or (isinstance(reference, str) and reference.startswith(TEMPLATE_EVIDENCE_SCHEME + ":"))
+    )
 
 
 class ReferencePackageInvalid(ValueError):
@@ -124,10 +165,15 @@ def build_template_payload(
 __all__ = [
     "ALLOWED_OPTIMIZER_ENGINES",
     "ARES_REFERENCE_PACKAGE_FORMAT",
+    "DECISION_ROLES",
+    "DECISION_SEQUENCE_LOCK_KEY",
+    "EFFECTIVE_STATUS_COMPROMISED",
     "EVIDENCE_KEYS",
+    "EVIDENCE_REFERENCE_SCHEMES",
     "MAX_PACKAGE_BYTES",
     "MIN_REASON_LENGTH",
     "POLICY_KEYS",
+    "RELEASE_COMPROMISE_SQL",
     "ReferencePackageHashMismatch",
     "ReferencePackageInvalid",
     "STATUS_DRAFT",
@@ -136,6 +182,7 @@ __all__ = [
     "STATUS_REVOKED",
     "STATUS_SUBMITTED",
     "STATUS_SUPERSEDED",
+    "TEMPLATE_EVIDENCE_SCHEME",
     "TEMPLATE_EVIDENCE_TITLE",
     "TOP_LEVEL_KEYS",
     "VALID_RELEASE_STATUSES",
@@ -143,4 +190,5 @@ __all__ = [
     "canonical_payload_json",
     "content_sha256",
     "decision_hash",
+    "is_placeholder_evidence",
 ]

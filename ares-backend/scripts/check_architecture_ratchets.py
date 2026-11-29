@@ -208,7 +208,10 @@ FAN_OUT_EXEMPT_LEAVES = frozenset(
      # H-206: Gebuehrenvereinbarung (S3) und Format/Pruefwert der Referenzpakete
      # (S2) als reine Blaetter -- eine Regel fuer API, Aktivierung, Editor,
      # Import, Freigabe und Entscheidungskette ohne neue Modulkanten.
-     "core.fee_agreement", "core.reference_package"}
+     "core.fee_agreement", "core.reference_package",
+     # H-208: eine Personenregel fuer alle Vier-Augen-Wege (C-H207-01) und der
+     # typisierte Startstatus fuer die Desktop-Shell (S4b) als reine Blaetter.
+     "core.person_identity", "core.startup_status"}
 )
 _STDLIB = frozenset(sys.stdlib_module_names) | {"__future__"}
 _DYNAMIC_IMPORT_CALLS = frozenset({"__import__", "import_module"})

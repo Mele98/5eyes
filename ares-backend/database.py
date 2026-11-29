@@ -714,6 +714,9 @@ CMA_POLICY_APPROVAL_SQLITE_TRIGGERS: tuple[str, ...] = (
 # vorwaerts; gesetzte Freigabe-/Widerrufsangaben bleiben; Entscheidungen
 # append-only. Dieselbe DDL im Bootstrap-Schema (ares_schema.sql); PostgreSQL
 # erhaelt die Funktionen in Alembic a7c3e9f1d2b4.
+# H-208 (C-H207-03): Zustandskonsistenz der Entscheidungsangaben (CHECK).
+REFERENCE_PACKAGE_STATE_CHECK = "(status = 'DRAFT' AND submitted_by IS NULL AND submitted_at IS NULL AND released_by IS NULL AND released_at IS NULL AND materialized_policy_id IS NULL AND rejected_by IS NULL AND rejected_at IS NULL AND rejection_reason IS NULL AND revoked_by IS NULL AND revoked_at IS NULL AND revocation_reason IS NULL AND superseded_at IS NULL AND superseded_by_id IS NULL) OR (status = 'SUBMITTED' AND submitted_by IS NOT NULL AND submitted_at IS NOT NULL AND released_by IS NULL AND released_at IS NULL AND materialized_policy_id IS NULL AND rejected_by IS NULL AND rejected_at IS NULL AND rejection_reason IS NULL AND revoked_by IS NULL AND revoked_at IS NULL AND revocation_reason IS NULL AND superseded_at IS NULL AND superseded_by_id IS NULL) OR (status = 'RELEASED' AND submitted_by IS NOT NULL AND submitted_at IS NOT NULL AND released_by IS NOT NULL AND released_at IS NOT NULL AND materialized_policy_id IS NOT NULL AND rejected_by IS NULL AND rejected_at IS NULL AND rejection_reason IS NULL AND revoked_by IS NULL AND revoked_at IS NULL AND revocation_reason IS NULL AND superseded_at IS NULL AND superseded_by_id IS NULL) OR (status = 'SUPERSEDED' AND submitted_by IS NOT NULL AND submitted_at IS NOT NULL AND released_by IS NOT NULL AND released_at IS NOT NULL AND materialized_policy_id IS NOT NULL AND superseded_at IS NOT NULL AND superseded_by_id IS NOT NULL AND rejected_by IS NULL AND rejected_at IS NULL AND rejection_reason IS NULL AND revoked_by IS NULL AND revoked_at IS NULL AND revocation_reason IS NULL) OR (status = 'REVOKED' AND submitted_by IS NOT NULL AND submitted_at IS NOT NULL AND released_by IS NOT NULL AND released_at IS NOT NULL AND materialized_policy_id IS NOT NULL AND revoked_by IS NOT NULL AND revoked_at IS NOT NULL AND revocation_reason IS NOT NULL AND rejected_by IS NULL AND rejected_at IS NULL AND rejection_reason IS NULL AND (superseded_at IS NULL) = (superseded_by_id IS NULL)) OR (status = 'REJECTED' AND rejected_by IS NOT NULL AND rejected_at IS NOT NULL AND rejection_reason IS NOT NULL AND released_by IS NULL AND released_at IS NULL AND materialized_policy_id IS NULL AND revoked_by IS NULL AND revoked_at IS NULL AND revocation_reason IS NULL AND superseded_at IS NULL AND superseded_by_id IS NULL AND (submitted_by IS NULL) = (submitted_at IS NULL))"
+
 REFERENCE_PACKAGE_SQLITE_TRIGGERS: tuple[str, ...] = (
     "CREATE TRIGGER IF NOT EXISTS trg_reference_package_decisions_no_update "
     "BEFORE UPDATE ON reference_package_decisions FOR EACH ROW "
@@ -748,6 +751,12 @@ REFERENCE_PACKAGE_SQLITE_TRIGGERS: tuple[str, ...] = (
     "CREATE TRIGGER IF NOT EXISTS trg_reference_packages_no_delete "
     "BEFORE DELETE ON reference_packages FOR EACH ROW WHEN OLD.status <> 'DRAFT' "
     "BEGIN SELECT RAISE(ABORT, 'reference_packages: nur Entwuerfe duerfen entfernt werden'); END",
+    # H-208 (C-H207-01/-03): Entscheidungsangaben nur mit passendem
+    # Statusuebergang; Freigabe nie durch dieselbe Person (auch zweites
+    # Konto, normalisierte E-Mail); neue Zeilen nur als Entwurf.
+    "CREATE TRIGGER IF NOT EXISTS trg_reference_packages_decision_transition BEFORE UPDATE ON reference_packages FOR EACH ROW WHEN ((NEW.submitted_by IS NOT OLD.submitted_by OR NEW.submitted_at IS NOT OLD.submitted_at) AND NOT (NEW.status = 'SUBMITTED' AND OLD.status = 'DRAFT')) OR ((NEW.released_by IS NOT OLD.released_by OR NEW.released_at IS NOT OLD.released_at OR NEW.materialized_policy_id IS NOT OLD.materialized_policy_id) AND NOT (NEW.status = 'RELEASED' AND OLD.status = 'SUBMITTED')) OR ((NEW.rejected_by IS NOT OLD.rejected_by OR NEW.rejected_at IS NOT OLD.rejected_at OR NEW.rejection_reason IS NOT OLD.rejection_reason) AND NOT (NEW.status = 'REJECTED' AND OLD.status IN ('DRAFT','SUBMITTED'))) OR ((NEW.revoked_by IS NOT OLD.revoked_by OR NEW.revoked_at IS NOT OLD.revoked_at OR NEW.revocation_reason IS NOT OLD.revocation_reason) AND NOT (NEW.status = 'REVOKED' AND OLD.status IN ('RELEASED','SUPERSEDED'))) OR ((NEW.superseded_at IS NOT OLD.superseded_at OR NEW.superseded_by_id IS NOT OLD.superseded_by_id) AND NOT (NEW.status = 'SUPERSEDED' AND OLD.status = 'RELEASED')) BEGIN SELECT RAISE(ABORT, 'reference_packages: Entscheidungsangaben nur mit passendem Statusuebergang'); END",
+    "CREATE TRIGGER IF NOT EXISTS trg_reference_packages_four_eyes_person BEFORE UPDATE ON reference_packages FOR EACH ROW WHEN NEW.status = 'RELEASED' AND OLD.status <> 'RELEASED' AND (NEW.released_by IN (NEW.prepared_by, NEW.submitted_by) OR EXISTS (SELECT 1 FROM users a JOIN users b ON b.id IN (NEW.prepared_by, NEW.submitted_by) WHERE a.id = NEW.released_by AND coalesce(CASE WHEN instr(lower(trim(a.email)),'@') = 0 THEN lower(trim(a.email)) WHEN instr(substr(lower(trim(a.email)),1,instr(lower(trim(a.email)),'@')-1),'+') > 0 THEN substr(lower(trim(a.email)),1,instr(lower(trim(a.email)),'+')-1) || substr(lower(trim(a.email)),instr(lower(trim(a.email)),'@')) ELSE lower(trim(a.email)) END,'') <> '' AND coalesce(CASE WHEN instr(lower(trim(a.email)),'@') = 0 THEN lower(trim(a.email)) WHEN instr(substr(lower(trim(a.email)),1,instr(lower(trim(a.email)),'@')-1),'+') > 0 THEN substr(lower(trim(a.email)),1,instr(lower(trim(a.email)),'+')-1) || substr(lower(trim(a.email)),instr(lower(trim(a.email)),'@')) ELSE lower(trim(a.email)) END,'') = coalesce(CASE WHEN instr(lower(trim(b.email)),'@') = 0 THEN lower(trim(b.email)) WHEN instr(substr(lower(trim(b.email)),1,instr(lower(trim(b.email)),'@')-1),'+') > 0 THEN substr(lower(trim(b.email)),1,instr(lower(trim(b.email)),'+')-1) || substr(lower(trim(b.email)),instr(lower(trim(b.email)),'@')) ELSE lower(trim(b.email)) END,''))) BEGIN SELECT RAISE(ABORT, 'reference_packages: Vier-Augen-Prinzip (dieselbe Person)'); END",
+    "CREATE TRIGGER IF NOT EXISTS trg_reference_packages_insert_draft BEFORE INSERT ON reference_packages FOR EACH ROW WHEN NEW.status <> 'DRAFT' BEGIN SELECT RAISE(ABORT, 'reference_packages: neue Pakete nur als Entwurf'); END",
 )
 
 # DEPOT-E2E-SNAPSHOT-001 / DEPOT-E2E-STRESS-001 Option 2: append-only
@@ -2782,7 +2791,7 @@ def ensure_runtime_columns(target_engine: Engine | None = None) -> None:
         for ddl in CHANNEL_PUBLICATION_SQLITE_TABLE_DDL[1:] + CHANNEL_PUBLICATION_SQLITE_TRIGGERS:
             conn.execute(text(ddl))
         # P5b: IC-Freigabe der Risikoparameter je Policy (leer bis zur Freigabe).
-        for column in ("ic_release_ref", "ic_released_at"):
+        for column in ("ic_release_ref", "ic_released_at", "policy_line_id"):
             ensure_column(conn, "optimizer_policies", column, "TEXT")
         if 'tenant_id' in {row[1] for row in conn.execute(text("PRAGMA table_info(mandates)"))}:
             for ddl in CHANNEL_PUBLICATION_SQLITE_TENANT_GUARDS:
@@ -3725,6 +3734,8 @@ DEPLOYMENT_MODES = ("single_company", "multi_tenant")
 
 class TenantDeploymentError(RuntimeError):
     """Typisierter, fail-closed Abbruch des Einzelfirmen-Gates."""
+
+    startup_reason_code = "DEPLOYMENT_MODE_INVALID"  # S4b, core/startup_status.py
 
     def __init__(self, code: str, message: str):
         super().__init__(f"{code}: {message}")

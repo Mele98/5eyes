@@ -20,6 +20,7 @@ from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 import core.db_location as _db_location
+from core import startup_status as _startup_status
 from core.product_evidence import configure_synthetic_evidence
 
 OwnerDatabaseRefused = _db_location.OwnerDatabaseRefused
@@ -717,6 +718,11 @@ class Settings(BaseSettings):
     # Spawn). Nur die gepackte EXE nutzt ihn; dort ist er Pflicht (fail-closed,
     # ``ensure_packaged_db_key``). Quellbetrieb/Tests: leer, unveraendert.
     db_key_file: str = ''
+    # S4b (H-208 / C-H207-06): private Statusdatei der Desktop-Shell fuer einen
+    # typisierten Startabbruch und ihre Korrelations-ID (pro Start zufaellig).
+    # Leer = kein Kanal (Quellbetrieb/Tests). Siehe ``write_startup_failure_status``.
+    startup_status_file: str = ''
+    startup_correlation_id: str = Field(default='', repr=False)
     # N-935-01 (H-187 Fixrunde 1): KEIN Settings-Feld fuer ein TEST-
     # Referenzpaket. Der Server nimmt nie ein Testpaket an; der Strategie-
     # Nachweis des Packaging-Smokes laeuft als eigener Prozess
@@ -1329,6 +1335,8 @@ KEK_REQUIRED_FOR_EXISTING_DATA = True
 class KekStoreError(RuntimeError):
     """Die Master-KEK laesst sich nicht sicher bereitstellen (Start abbrechen)."""
 
+    startup_reason_code = "TENANT_KEK_UNAVAILABLE"  # S4b, core/startup_status.py
+
 
 # W4-c / AF-4: Pruefung der Master-KEK ohne Rueckfall auf SECRET_KEY oder einen
 # Platzhalter. Sie steht hier und nicht in services.tenant_crypto, damit der
@@ -1877,7 +1885,14 @@ PACKAGED_BUILD = bool(getattr(sys, "frozen", False))
 
 
 class PackagedDatabaseError(RuntimeError):
-    """Die gepackte EXE kann die verschluesselte Datenbank nicht sicher oeffnen."""
+    """Die gepackte EXE kann die verschluesselte Datenbank nicht sicher oeffnen.
+
+    ``startup_reason_code`` (S4b, core/startup_status.py) nennt der Desktop-
+    Shell den Grund typisiert -- nie mit Pfad oder Schluessel."""
+
+    def __init__(self, message: str, reason_code: str = "PACKAGED_DB_UNENCRYPTED_REFUSED") -> None:
+        super().__init__(message)
+        self.startup_reason_code = reason_code
 
 
 def _sqlcipher_importable() -> bool:
@@ -1894,11 +1909,11 @@ def _read_db_key_store(path: Path, protector) -> str:
     except OSError as exc:
         raise PackagedDatabaseError(
             f"Die Ablage des Datenbankschluessels laesst sich nicht lesen ({type(exc).__name__}). "
-            "Ares startet nicht und erzeugt keinen neuen Schluessel."
+            "Ares startet nicht und erzeugt keinen neuen Schluessel.", "PACKAGED_DB_KEY_STORE_UNREADABLE"
         ) from exc
     if not raw.startswith(DB_KEY_STORE_MAGIC):
         raise PackagedDatabaseError(
-            "Die Ablage des Datenbankschluessels hat ein unbekanntes Format. Ares startet nicht."
+            "Die Ablage des Datenbankschluessels hat ein unbekanntes Format. Ares startet nicht.", "PACKAGED_DB_KEY_STORE_UNREADABLE"
         )
     try:
         value = protector.unprotect(raw[len(DB_KEY_STORE_MAGIC):], DB_KEY_STORE_ENTROPY).decode("ascii")
@@ -1906,10 +1921,13 @@ def _read_db_key_store(path: Path, protector) -> str:
         raise PackagedDatabaseError(
             "Die Ablage des Datenbankschluessels laesst sich nicht entschluesseln (anderes "
             "Windows-Konto, fremdes Profil oder beschaedigte Datei). Ares startet nicht und "
-            "erzeugt keinen neuen Schluessel. Datei nicht loeschen; aus Sicherung wiederherstellen."
+            "erzeugt keinen neuen Schluessel. Datei nicht loeschen; aus Sicherung wiederherstellen.",
+            "PACKAGED_DB_KEY_STORE_UNREADABLE"
         ) from exc
     if not db_key_format_ok(value):
-        raise PackagedDatabaseError("Die Ablage des Datenbankschluessels enthaelt keinen gueltigen Schluessel.")
+        raise PackagedDatabaseError(
+            "Die Ablage des Datenbankschluessels enthaelt keinen gueltigen Schluessel.", "PACKAGED_DB_KEY_STORE_UNREADABLE"
+        )
     return value
 
 
@@ -1919,7 +1937,7 @@ def _store_exists(path: Path) -> bool:
     except OSError as exc:
         raise PackagedDatabaseError(
             f"Die Ablage des Datenbankschluessels laesst sich nicht pruefen ({type(exc).__name__}). "
-            "Ares startet nicht und erzeugt keinen neuen Schluessel."
+            "Ares startet nicht und erzeugt keinen neuen Schluessel.", "PACKAGED_DB_KEY_STORE_UNREADABLE"
         ) from exc
 
 
@@ -1950,7 +1968,8 @@ def ensure_packaged_db_key(
         raise PackagedDatabaseError(
             "Diese Ares-Installation enthaelt keine Datenbank-Verschluesselung (SQLCipher). "
             "Die installierte Version oeffnet nie eine unverschluesselte Datenbank und startet "
-            "deshalb nicht. Bitte eine mit SQLCipher gebaute Version installieren."
+            "deshalb nicht. Bitte eine mit SQLCipher gebaute Version installieren.",
+            "PACKAGED_DB_ENCRYPTION_UNAVAILABLE",
         )
     protector = protector if protector is not None else WindowsDpapi()
     explicit = str(getattr(cfg, "db_key", None) or "").strip()
@@ -1958,20 +1977,22 @@ def ensure_packaged_db_key(
     store = Path(store_setting).expanduser() if store_setting else None
     if explicit:
         if not db_key_format_ok(explicit):
-            raise PackagedDatabaseError(DB_KEY_FORMAT_MESSAGE)
+            raise PackagedDatabaseError(DB_KEY_FORMAT_MESSAGE, "PACKAGED_DB_KEY_INVALID")
         if store is not None and _store_exists(store):
             stored = _read_db_key_store(store, protector)
             if not hmac.compare_digest(stored.encode("ascii"), explicit.encode("utf-8")):
                 raise PackagedDatabaseError(
                     "DB_KEY widerspricht der Ablage des Datenbankschluessels. Ares startet nicht; "
-                    "eine der beiden Quellen entfernen."
+                    "eine der beiden Quellen entfernen.",
+                    "PACKAGED_DB_KEY_CONFLICT",
                 )
         cfg.db_use_sqlcipher = True
         return "configured"
     if store is None:
         raise PackagedDatabaseError(
             "Kein Ablageort fuer den Datenbankschluessel (DB_KEY_FILE) gesetzt. Die installierte "
-            "Version startet nur ueber die Ares-Desktop-App, die den Ablageort setzt."
+            "Version startet nur ueber die Ares-Desktop-App, die den Ablageort setzt.",
+            "PACKAGED_DB_KEY_LOCATION_MISSING",
         )
     if _store_exists(store):
         cfg.db_key = _read_db_key_store(store, protector)
@@ -1983,10 +2004,13 @@ def ensure_packaged_db_key(
             f"Die Datenbank {existing} existiert, aber es gibt keine Ablage des "
             "Datenbankschluessels. Ares erzeugt keinen neuen Schluessel und oeffnet keine "
             "unverschluesselte Datenbank. Ablage aus der Sicherung zurueckspielen bzw. "
-            "Bestandsdaten mit dem Migrator uebernehmen."
+            "Bestandsdaten mit dem Migrator uebernehmen.",
+            "PACKAGED_DB_KEY_STORE_MISSING_FOR_EXISTING_DB",
         )
     if not protector.available():
-        raise PackagedDatabaseError("Erststart ohne Datenbankschluessel, aber keine DPAPI verfuegbar.")
+        raise PackagedDatabaseError(
+            "Erststart ohne Datenbankschluessel, aber keine DPAPI verfuegbar.", "PACKAGED_DB_KEY_STORE_CREATE_FAILED"
+        )
     new_key = secrets.token_hex(32)
     payload = DB_KEY_STORE_MAGIC + protector.protect(new_key.encode("ascii"), DB_KEY_STORE_ENTROPY)
     if not _write_kek_store_exclusive(store, payload):
@@ -2003,14 +2027,17 @@ def ensure_packaged_db_key(
             store.unlink()
         except OSError:
             pass
-        raise PackagedDatabaseError("Die neu angelegte Ablage des Datenbankschluessels liess sich nicht zuruecklesen.")
+        raise PackagedDatabaseError(
+            "Die neu angelegte Ablage des Datenbankschluessels liess sich nicht zuruecklesen.",
+            "PACKAGED_DB_KEY_STORE_CREATE_FAILED",
+        )
     cfg.db_key = new_key
     cfg.db_use_sqlcipher = True
     return "generated"
 
 
 # Ergebnis der Anwendung beim Import: {"outcome": str | None, "problem": str | None}.
-PACKAGED_DB_STATE: dict[str, str | None] = {"outcome": None, "problem": None}
+PACKAGED_DB_STATE: dict[str, str | None] = {"outcome": None, "problem": None, "reason_code": None}
 
 
 def _apply_packaged_db_key_at_import() -> None:
@@ -2021,6 +2048,7 @@ def _apply_packaged_db_key_at_import() -> None:
         PACKAGED_DB_STATE["outcome"] = ensure_packaged_db_key(settings)
     except PackagedDatabaseError as exc:
         PACKAGED_DB_STATE["problem"] = str(exc)
+        PACKAGED_DB_STATE["reason_code"] = exc.startup_reason_code
         # Nie Klartext: ohne Schluessel bleibt die Engine ohne SQLCipher; die
         # Verbindungssperre in ``database`` und der Lifespan verhindern jeden Zugriff.
         settings.db_use_sqlcipher = False
@@ -2035,7 +2063,9 @@ def require_packaged_database(cfg: "Settings | None" = None, *, packaged: bool |
     if not packaged:
         return "not-packaged"
     if state.get("problem"):
-        raise PackagedDatabaseError(str(state["problem"]))
+        raise PackagedDatabaseError(
+            str(state["problem"]), str(state.get("reason_code") or "PACKAGED_DB_UNENCRYPTED_REFUSED")
+        )
     url = str(getattr(cfg, "database_url", None) or "").strip().lower()
     if url.startswith(("postgresql://", "postgresql+")):
         return "server-database"
@@ -2118,3 +2148,40 @@ def strategy_self_test_reference_package(package: dict):
 
 
 _apply_packaged_db_key_at_import()
+
+
+# ---------------------------------------------------------------------------
+# S4b (H-208 / C-H207-06): typisierter Startabbruch fuer die Desktop-Shell.
+# Die Shell legt pro Start einen privaten, zufaelligen Dateinamen und eine
+# Korrelations-ID fest; das Backend schreibt nur bei einem Abbruch vor der
+# Betriebsbereitschaft genau ein begrenztes JSON (core/startup_status.py)
+# atomar dorthin -- ohne Pfade, Schluessel, Benutzernamen oder Tracebacks. Nie
+# eine bestehende Datei ueberschreiben, nie einem fremden Ziel folgen.
+# ---------------------------------------------------------------------------
+def write_startup_failure_status(cfg: "Settings | None", exc: BaseException) -> bool:
+    cfg = cfg if cfg is not None else settings
+    raw_path = str(getattr(cfg, "startup_status_file", "") or "").strip()
+    status = _startup_status.build_startup_status(
+        str(getattr(cfg, "startup_correlation_id", "") or ""), _startup_status.startup_reason_for(exc),
+    )
+    if not raw_path or status is None:
+        return False
+    target = Path(raw_path)
+    try:
+        if not target.is_absolute() or target.is_symlink() or target.exists() or not target.parent.is_dir():
+            return False
+        data = _startup_status.encode_startup_status(status)
+        fd, tmp_name = tempfile.mkstemp(prefix=".ares-startup-", suffix=".tmp", dir=str(target.parent))
+    except (OSError, ValueError):
+        return False
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_name, target)
+    except OSError:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp_name)
+        return False
+    return True

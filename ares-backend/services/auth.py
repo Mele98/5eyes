@@ -10,6 +10,7 @@ import jwt
 from jwt import PyJWTError
 from fastapi import Depends, HTTPException, status, Request
 
+from core import person_identity as _person_identity
 from core.reason_codes import DomainError
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
@@ -345,16 +346,9 @@ _COMPLIANCE_REVIEWER_ALLOWED: tuple[tuple[str, str], ...] = (
 )
 
 
-def normalize_email_identity(value) -> str:
-    """N-897-02: Postfach-Identitaet fuer die Vier-Augen-Pruefung -- Gross-/
-    Kleinschreibung und Leerzeichen egal, ``+alias`` im lokalen Teil entfernt
-    (``Max+kyc@Firma.ch`` == ``max@firma.ch``). Gleiche Regel wie
-    services/recommendation_release_gate.py::_email_identity (Test)."""
-    raw = str(value or "").strip().lower()
-    if "@" not in raw:
-        return raw
-    local, _, domain = raw.rpartition("@")
-    return local.split("+", 1)[0] + "@" + domain
+# N-897-02 / C-H207-01: eine Normalisierung fuer alle Vier-Augen-Wege
+# (Stdlib-Blatt core/person_identity.py); hier unter dem bisherigen Namen.
+normalize_email_identity = _person_identity.normalize_email_identity
 
 
 def same_person(db: Session, first_user_id, second_user_id) -> bool:
@@ -364,9 +358,10 @@ def same_person(db: Session, first_user_id, second_user_id) -> bool:
         return False
     if str(first_user_id) == str(second_user_id):
         return True
-    rows = db.query(User.email).filter(User.id.in_([str(first_user_id), str(second_user_id)])).all()
-    emails = [normalize_email_identity(r[0]) for r in rows if r[0] and str(r[0]).strip()]
-    return len(emails) == 2 and emails[0] == emails[1]
+    rows = db.query(User.id, User.email).filter(User.id.in_([str(first_user_id), str(second_user_id)])).all()
+    if len(rows) != 2:
+        return False
+    return _person_identity.same_natural_person(rows[0][0], rows[0][1], rows[1][0], rows[1][1])
 
 
 CREDENTIALS_SET_BY_SELF = "self"

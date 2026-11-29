@@ -10,7 +10,7 @@
   "scripts": {
     "start": "electron .",
     "dev": "electron .",
-    "test": "node tests/main.smoke.test.js && node tests/bundle-secret-scan.test.js && node --test tests/ipc-sender-guard.test.js tests/user-data-identity.test.js tests/update-egress-gate.test.js",
+    "test": "node tests/main.smoke.test.js && node tests/bundle-secret-scan.test.js && node --test tests/ipc-sender-guard.test.js tests/user-data-identity.test.js tests/update-egress-gate.test.js tests/startup-status.test.js",
     "build:backend": "node scripts/build-backend.js",
     "build:reporting": "cd frontend/reporting && npm run build",
     "pack": "npm run build:reporting && npm run build:backend && npm run preflight:release && npm run scan:bundle-secrets && electron-builder --dir",
@@ -35,6 +35,7 @@
       "main.js",
       "preload.js",
       "ipc-sender-guard.js",
+      "startup-status.js",
       "frontend/ares.html",
       "frontend/ares.css",
       "frontend/aa-chart.css",

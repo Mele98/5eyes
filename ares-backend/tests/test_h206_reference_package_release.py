@@ -95,7 +95,7 @@ def _record_for(policy):
 
 # --- Format (S2) -------------------------------------------------------------
 def test_template_is_a_valid_package_and_never_claims_a_release():
-    validated = svc.validate_package_text(_package_text())
+    validated = svc.validate_package_text(json.dumps(svc.raw_template_package(), ensure_ascii=False))
     evidence = validated.payload["source_evidence"][0]["title"]
     assert "nicht freigegeben" in evidence and "zu prüfen" in evidence
     assert validated.content_sha256 == validated.payload["payload_sha256"]
@@ -383,6 +383,20 @@ def test_http_four_eyes_workflow_end_to_end(api):
     assert template.status_code == 200
     raw = json.dumps(template.json(), ensure_ascii=False)
     imported = c.post("/admin/reference-packages/import", json={"filename": "paket.json", "content": raw})
+    assert imported.status_code == 201, imported.text
+    placeholder_id = imported.json()["package"]["id"]
+    # Die unveraenderte Vorlage traegt den Quellen-Platzhalter: nicht einreichbar.
+    blocked = c.post(f"/admin/reference-packages/{placeholder_id}/submit")
+    assert blocked.status_code == 409
+    assert blocked.json()["detail"]["reason_code"] == "REFERENCE_PACKAGE_EVIDENCE_PLACEHOLDER"
+    # Der Bediener traegt die IC-Quelle ein und importiert als neue Version.
+    completed = template.json()
+    completed["package_version"] = 2
+    completed["source_evidence"] = [{"title": "IC-Protokoll (synthetisch)",
+                                     "reference": "ic-protokoll:synthetisch-7", "date": "2026-11-01"}]
+    completed["payload_sha256"] = svc.content_sha256(completed)
+    imported = c.post("/admin/reference-packages/import",
+                      json={"filename": "paket.json", "content": json.dumps(completed, ensure_ascii=False)})
     assert imported.status_code == 201, imported.text
     package = imported.json()["package"]
     assert package["status"] == "DRAFT" and package["summary"]["house_matrix_rows"] > 0

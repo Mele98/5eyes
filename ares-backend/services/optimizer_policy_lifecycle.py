@@ -31,10 +31,13 @@ import unicodedata
 from datetime import date, datetime, timezone
 from types import SimpleNamespace
 from typing import Any, Callable, Iterable, Mapping
+from urllib.parse import urlsplit
 
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from core import person_identity
 from core.db_integrity import raise_if_check_violation
 from core.fee_agreement import FeeAgreementInvalid, fee_agreement_gaps, parse_fee_model_json
 from core.presentation_rounding import ROUNDING_POLICY_VERSION
@@ -42,10 +45,15 @@ from core.reason_codes import DomainError, ReasonCode
 from core.reference_package import (
     ALLOWED_OPTIMIZER_ENGINES,
     ARES_REFERENCE_PACKAGE_FORMAT,
+    DECISION_ROLES,
+    DECISION_SEQUENCE_LOCK_KEY,
+    EFFECTIVE_STATUS_COMPROMISED,
     EVIDENCE_KEYS,
+    EVIDENCE_REFERENCE_SCHEMES,
     MAX_PACKAGE_BYTES,
     MIN_REASON_LENGTH,
     POLICY_KEYS,
+    RELEASE_COMPROMISE_SQL,
     STATUS_DRAFT,
     STATUS_REJECTED,
     STATUS_RELEASED,
@@ -56,6 +64,7 @@ from core.reference_package import (
     canonical_payload_json,
     content_sha256,
     decision_hash,
+    is_placeholder_evidence,
 )
 from core.risk_parameter_set import (
     PARAMETER_CONTRACT_VERSION,
@@ -140,6 +149,11 @@ def new_draft_version(
         }
     }
     values.update(overrides or {})
+    # C-H207-02: ein Kindentwurf bleibt auf der Linie seiner Quelle (eine
+    # IC-Freigabe ueberlebt so Gebuehren-/Notizaenderungen); ein neuer Name
+    # oder eine Quelle ohne Linie beginnt eine neue Linie ohne Freigabe.
+    if not values.get("policy_line_id") or values["policy_name"] != source.policy_name:
+        values["policy_line_id"] = new_uuid()
     draft = OptimizerPolicy(
         id=new_uuid(),
         version=next_policy_version(db, values["policy_name"]),
@@ -187,7 +201,8 @@ def house_matrix_coverage_problems(rows: Iterable) -> list[str]:
 # H-206 S1/S2: Referenzpakete und ihre IC-Freigabe
 # ===========================================================================
 _PACKAGE_ID_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-")
-_LOCAL_PATH_RE = re.compile(r"(^[A-Za-z]:[\\/])|(^[\\/])|(^file:)|(\\\\)", re.IGNORECASE)
+_EVIDENCE_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,199}")
+_EVIDENCE_HOST_RE = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)+")
 _BUCKET_BY_PREFIX = {"liq": "liquidity", "bonds": "bonds", "equity": "equities",
                      "real_estate": "real_estate", "alt": "alternatives"}
 _BB_STRING_FIELDS = ("asset_class", "sub_asset_class", "universe")
@@ -215,6 +230,17 @@ def _utc_now() -> str:
 
 def _reject_float(_value: str) -> Any:
     raise ValueError("Fliesskommazahlen sind im Referenzpaket nicht zulaessig (ganze Basispunkte).")
+
+
+def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """C-H207-04: doppelte Schluessel brechen ab, bevor Inhalt geprueft wird
+    (``json.loads`` behielte still den letzten Wert)."""
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"doppelter Schluessel «{key}»")
+        result[key] = value
+    return result
 
 
 def _int_in(value: Any, low: int, high: int) -> bool:
@@ -408,14 +434,42 @@ def _validate_evidence_block(evidence: Any, problems: list[str]) -> None:
         where = f"source_evidence[{index}]"
         if not _exact_keys(item, EVIDENCE_KEYS, where, problems):
             continue
-        for field in ("title", "reference"):
-            value = item[field]
-            if not isinstance(value, str) or not 3 <= len(value.strip()) <= 500:
-                problems.append(f"{where}.{field}: Text mit 3 bis 500 Zeichen")
-            elif _LOCAL_PATH_RE.search(value):
-                problems.append(f"{where}.{field}: keine lokalen Datei- oder Netzwerkpfade")
+        title = item["title"]
+        if not isinstance(title, str) or not 3 <= len(title.strip()) <= 500:
+            problems.append(f"{where}.title: Text mit 3 bis 500 Zeichen")
+        if not is_placeholder_evidence(item) and not _structured_evidence_reference(item["reference"]):
+            problems.append(
+                f"{where}.reference: strukturierte Quelle «https://…», «ic-protokoll:<Kennung>» oder "
+                "«dokument:<Kennung>» -- keine Datei-, Laufwerks-, Home- oder Netzwerkpfade"
+            )
         if item["date"] is not None and not _iso_date(item["date"]):
             problems.append(f"{where}.date: ISO-Datum oder null")
+
+
+def _structured_evidence_reference(value: Any) -> bool:
+    """C-H207-04: Positivliste statt Pfad-Blacklist. Erlaubt sind nur
+    ``https://<host>/<pfad>`` (Host mit Punkt, ohne Anmeldedaten, Standardport)
+    und interne Kennungen ``ic-protokoll:<id>`` / ``dokument:<id>``."""
+    if not isinstance(value, str) or not 3 <= len(value) <= 500 or value != value.strip():
+        return False
+    if any(ch.isspace() or ch == "\\" or not ch.isprintable() for ch in value):
+        return False
+    scheme, sep, rest = value.partition(":")
+    if not sep or scheme not in EVIDENCE_REFERENCE_SCHEMES:
+        return False
+    if scheme != "https":
+        return bool(_EVIDENCE_ID_RE.fullmatch(rest)) and ".." not in rest
+    try:
+        parts = urlsplit(value)
+        port = parts.port
+    except ValueError:
+        return False
+    host = parts.hostname or ""
+    return (
+        parts.scheme == "https" and rest.startswith("//") and not parts.username and not parts.password
+        and "@" not in parts.netloc and port in (None, 443) and parts.netloc.lower() in (host, f"{host}:443")
+        and bool(_EVIDENCE_HOST_RE.fullmatch(host)) and ".." not in parts.path
+    )
 
 
 def validate_reference_package_text(
@@ -429,7 +483,10 @@ def validate_reference_package_text(
     if len(raw_text.encode("utf-8")) > MAX_PACKAGE_BYTES:
         raise _invalid(f"Die Paketdatei ist groesser als {MAX_PACKAGE_BYTES // 1000} kB.")
     try:
-        payload = json.loads(raw_text, parse_float=_reject_float, parse_constant=_reject_float)
+        payload = json.loads(
+            raw_text, parse_float=_reject_float, parse_constant=_reject_float,
+            object_pairs_hook=_reject_duplicate_keys,
+        )
     except ValueError as exc:
         raise _invalid(f"Die Paketdatei ist kein gueltiges JSON-Referenzpaket: {exc}") from None
     problems: list[str] = []
@@ -482,6 +539,15 @@ def reference_package_summary(payload: Mapping[str, Any]) -> dict[str, Any]:
 
 def _record_decision(db: Session, package: ReferencePackage, decision: str, actor: Any,
                      reason: str | None, decided_at: str) -> ReferencePackageDecision:
+    # C-H207-05: die globale Entscheidungs-Sequenz wird pro Transaktion
+    # serialisiert. PostgreSQL: Advisory-Sperre bis Transaktionsende
+    # (pg_advisory_xact_lock). SQLite: der vorangehende Schreibzugriff auf die
+    # Paketzeile (flush) haelt bereits die Schreibsperre der Datenbank -- ein
+    # zweiter Schreiber wartet, bis die erste Transaktion abgeschlossen ist.
+    db.flush()
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+                   {"key": DECISION_SEQUENCE_LOCK_KEY})
     previous = db.query(ReferencePackageDecision).order_by(ReferencePackageDecision.seq.desc()).first()
     fields = {
         "seq": (int(previous.seq) + 1) if previous else 1,
@@ -496,7 +562,15 @@ def _record_decision(db: Session, package: ReferencePackage, decision: str, acto
     }
     row = ReferencePackageDecision(id=new_uuid(), event_hash=decision_hash(fields), **fields)
     db.add(row)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        raise_if_check_violation(exc)
+        raise ReferencePackageError(
+            ReasonCode.REFERENCE_PACKAGE_CONFLICT,
+            "Gleichzeitig wurde eine andere Entscheidung zu einem Referenzpaket gespeichert. Bitte neu laden.",
+            http_status=409,
+        ) from exc
     return row
 
 
@@ -528,10 +602,10 @@ def _state_error(message: str) -> ReferencePackageError:
 
 
 def _require_reason(reason: Any, what: str) -> str:
-    text = str(reason or "").strip()
-    if len(text) < MIN_REASON_LENGTH:
+    cleaned = str(reason or "").strip()
+    if len(cleaned) < MIN_REASON_LENGTH:
         raise _invalid(f"{what} braucht eine Begruendung mit mindestens {MIN_REASON_LENGTH} Zeichen.")
-    return text
+    return cleaned
 
 
 def _stored_payload(package: ReferencePackage) -> dict[str, Any]:
@@ -547,9 +621,9 @@ def _stored_payload(package: ReferencePackage) -> dict[str, Any]:
 
 
 def _clean_filename(name: Any) -> str | None:
-    text = str(name or "").replace("\\", "/").rsplit("/", 1)[-1].strip()
-    text = "".join(ch for ch in text if ch.isprintable())[:120]
-    return text or None
+    base = str(name or "").replace("\\", "/").rsplit("/", 1)[-1].strip()
+    base = "".join(ch for ch in base if ch.isprintable())[:120]
+    return base or None
 
 
 def import_reference_package(
@@ -561,6 +635,7 @@ def import_reference_package(
     payload, canonical, digest = validate_reference_package_text(
         raw_text, allowed_profiles=allowed_profiles, feasibility=feasibility,
     )
+    actor = _decision_actor(db, actor)
     existing = db.query(ReferencePackage).filter(ReferencePackage.content_sha256 == digest).first()
     if existing is not None:
         return existing, False
@@ -593,7 +668,8 @@ def submit_reference_package(db: Session, package: ReferencePackage, actor: Any)
         raise _state_error("Nur ein Entwurf kann zur Freigabe eingereicht werden.")
     if actor.id != package.prepared_by:
         raise _state_error("Einreichen darf nur, wer das Paket vorbereitet hat.")
-    _stored_payload(package)
+    actor = _decision_actor(db, actor)
+    _assert_no_placeholder_evidence(_stored_payload(package))
     now = _utc_now()
     package.status = STATUS_SUBMITTED
     package.submitted_by = actor.id
@@ -603,21 +679,70 @@ def submit_reference_package(db: Session, package: ReferencePackage, actor: Any)
     return package
 
 
-def _active_actor(db: Session, actor: Any) -> Any:
+def _decision_actor(db: Session, actor: Any) -> Any:
+    """C-H207-01: wer ein Referenzpaket erfasst, einreicht, freigibt, ablehnt
+    oder widerruft, muss im Moment des Entscheids ein aktives, nicht als
+    kompromittiert gemeldetes Konto mit Freigaberolle sein (aus der Datenbank
+    gelesen, nicht aus dem Anfrageobjekt)."""
     row = db.get(type(actor), actor.id)
     if row is None or getattr(row, "deleted_at", None) is not None or int(getattr(row, "is_active", 0) or 0) != 1:
         raise ReferencePackageError(
             ReasonCode.IC_FOUR_EYES_REQUIRED, "Die Freigabe braucht ein aktives Konto.", http_status=403,
         )
+    if str(getattr(row, "role", "") or "") not in DECISION_ROLES:
+        raise ReferencePackageError(
+            ReasonCode.IC_FOUR_EYES_REQUIRED,
+            "Dieses Konto hat keine Berechtigung fuer Referenzpakete (Portfolio Management oder Administration).",
+            http_status=403,
+        )
+    if person_identity.is_compromised_at(getattr(row, "compromised_since", None), None):
+        raise ReferencePackageError(
+            ReasonCode.IC_FOUR_EYES_REQUIRED,
+            "Dieses Konto ist als kompromittiert gemeldet und kann nicht entscheiden.",
+            http_status=403,
+        )
     return row
+
+
+def _same_person_as_earlier_actor(db: Session, approver: Any, package: ReferencePackage) -> bool:
+    """C-H207-01: Vier Augen gegen die natuerliche Person, nicht nur die
+    Konto-ID -- ein zweites Konto derselben Person (gleiche normalisierte
+    E-Mail-Adresse, auch mit ``+alias``) zaehlt als dieselbe Person."""
+    model = type(approver)
+    earlier_ids = [uid for uid in (package.prepared_by, package.submitted_by) if uid]
+    rows = db.query(model).filter(model.id.in_(earlier_ids)).all() if earlier_ids else []
+    emails = {str(row.id): getattr(row, "email", None) for row in rows}
+    return person_identity.any_same_person(
+        (approver.id, getattr(approver, "email", None)),
+        [(uid, emails.get(str(uid))) for uid in earlier_ids],
+    )
+
+
+def _assert_no_placeholder_evidence(payload: Mapping[str, Any]) -> None:
+    """Die exportierte Vorlage traegt einen Quellen-Platzhalter; einreichen
+    oder freigeben laesst sich erst eine echte, strukturierte Quelle."""
+    if any(is_placeholder_evidence(item) for item in payload.get("source_evidence") or []):
+        raise ReferencePackageError(
+            ReasonCode.REFERENCE_PACKAGE_EVIDENCE_PLACEHOLDER,
+            "Das Paket nennt als Quelle noch den Platzhalter der Vorlage. Bitte die Quelle des "
+            "Anlagekomitees eintragen (z. B. «ic-protokoll:<Kennung>») und als neue Version importieren.",
+            http_status=409,
+        )
 
 
 def _materialize_policy(db: Session, payload: Mapping[str, Any], package: ReferencePackage,
                         actor: Any, now: str) -> OptimizerPolicy:
     values = payload["policy"]
     current = db.query(OptimizerPolicy).filter(OptimizerPolicy.is_current == 1).first()
+    # C-H207-02: die freigegebene Fassung setzt die Linie gleichen Namens fort
+    # (oder beginnt eine neue); die Linie ist Teil der Freigabereferenz.
+    line = db.query(OptimizerPolicy.policy_line_id).filter(
+        OptimizerPolicy.policy_name == values["policy_name"],
+        OptimizerPolicy.policy_line_id.isnot(None),
+    ).order_by(OptimizerPolicy.version.desc()).first()
     policy = OptimizerPolicy(
         id=new_uuid(),
+        policy_line_id=line[0] if line else new_uuid(),
         policy_name=values["policy_name"],
         version=next_policy_version(db, values["policy_name"]),
         is_current=0,
@@ -643,7 +768,7 @@ def _materialize_policy(db: Session, payload: Mapping[str, Any], package: Refere
         db.add(BuildingBlock(id=new_uuid(), policy_id=policy.id, is_active=1, created_at=now, updated_at=now, **block))
     db.flush()
     db.refresh(policy)
-    policy.ic_release_ref = format_release_ref(package.id, policy_release_fingerprint(policy))
+    policy.ic_release_ref = format_release_ref(package.id, policy.policy_line_id, policy_release_fingerprint(policy))
     policy.ic_released_at = now
     db.flush()
     return policy
@@ -656,12 +781,12 @@ def approve_reference_package(db: Session, package: ReferencePackage, actor: Any
     derselben Paketlinie (SUPERSEDED)."""
     if package.status != STATUS_SUBMITTED:
         raise _state_error("Freigegeben werden kann nur ein eingereichtes Paket.")
-    approver = _active_actor(db, actor)
-    if approver.id in (package.prepared_by, package.submitted_by):
+    approver = _decision_actor(db, actor)
+    if _same_person_as_earlier_actor(db, approver, package):
         raise ReferencePackageError(
             ReasonCode.IC_FOUR_EYES_REQUIRED,
-            "Vier-Augen-Prinzip: wer das Paket vorbereitet oder eingereicht hat, darf es nicht freigeben. "
-            "Die Freigabe braucht eine zweite berechtigte Person.",
+            "Vier-Augen-Prinzip: wer das Paket vorbereitet oder eingereicht hat, darf es nicht freigeben -- "
+            "auch nicht mit einem zweiten Konto. Die Freigabe braucht eine zweite berechtigte Person.",
             http_status=409,
         )
     if str(seen_sha256 or "") != package.content_sha256:
@@ -671,6 +796,14 @@ def approve_reference_package(db: Session, package: ReferencePackage, actor: Any
             http_status=409,
         )
     payload = _stored_payload(package)
+    _assert_no_placeholder_evidence(payload)
+    if db.execute(text(RELEASE_COMPROMISE_SQL), {"package_row_id": package.id}).first():
+        raise ReferencePackageError(
+            ReasonCode.IC_FOUR_EYES_REQUIRED,
+            "Ein an der Vorbereitung beteiligtes Konto ist als kompromittiert gemeldet. "
+            "Das Paket muss neu erfasst werden.",
+            http_status=409,
+        )
     now = _utc_now()
     previous = db.query(ReferencePackage).filter(
         ReferencePackage.package_id == package.package_id,
@@ -707,14 +840,15 @@ def reject_reference_package(db: Session, package: ReferencePackage, actor: Any,
                              reason: Any) -> ReferencePackage:
     if package.status not in (STATUS_DRAFT, STATUS_SUBMITTED):
         raise _state_error("Abgelehnt werden kann nur ein Entwurf oder ein eingereichtes Paket.")
-    text = _require_reason(reason, "Eine Ablehnung")
+    reason_text = _require_reason(reason, "Eine Ablehnung")
+    actor = _decision_actor(db, actor)
     now = _utc_now()
     package.status = STATUS_REJECTED
     package.rejected_by = actor.id
     package.rejected_at = now
-    package.rejection_reason = text
+    package.rejection_reason = reason_text
     package.updated_at = now
-    _record_decision(db, package, "REJECT", actor, text, now)
+    _record_decision(db, package, "REJECT", actor, reason_text, now)
     return package
 
 
@@ -726,7 +860,8 @@ def revoke_reference_package(db: Session, package: ReferencePackage, actor: Any,
     Liefert die IDs der entbundenen Policy-Versionen."""
     if package.status not in (STATUS_RELEASED, STATUS_SUPERSEDED):
         raise _state_error("Widerrufen werden kann nur eine erteilte Freigabe.")
-    text = _require_reason(reason, "Ein Widerruf")
+    reason_text = _require_reason(reason, "Ein Widerruf")
+    actor = _decision_actor(db, actor)
     now = _utc_now()
     unbound: list[str] = []
     for policy in db.query(OptimizerPolicy).filter(OptimizerPolicy.ic_release_ref.like(f"{package.id}:%")).all():
@@ -737,19 +872,25 @@ def revoke_reference_package(db: Session, package: ReferencePackage, actor: Any,
     package.status = STATUS_REVOKED
     package.revoked_by = actor.id
     package.revoked_at = now
-    package.revocation_reason = text
+    package.revocation_reason = reason_text
     package.updated_at = now
-    _record_decision(db, package, "REVOKE", actor, text, now)
+    _record_decision(db, package, "REVOKE", actor, reason_text, now)
     return unbound
 
 
 def release_package_status(db: Session, ref: Any) -> str | None:
-    """Status des an ``ic_release_ref`` gebundenen Pakets (None = keines)."""
+    """Wirksamer Status des an ``ic_release_ref`` gebundenen Pakets (None =
+    keines). Hat ein inzwischen als kompromittiert gemeldetes Konto an der
+    Freigabe mitgewirkt, gilt sie als ``COMPROMISED`` (wirkt wie ein Widerruf)."""
     parsed = parse_release_ref(ref)
     if parsed is None:
         return None
     package = db.get(ReferencePackage, parsed[0])
-    return package.status if package is not None else None
+    if package is None:
+        return None
+    if db.execute(text(RELEASE_COMPROMISE_SQL), {"package_row_id": package.id}).first():
+        return EFFECTIVE_STATUS_COMPROMISED
+    return package.status
 
 
 def assert_policy_activatable(db: Session | None, policy: Any, *, production_mode: bool) -> None:
@@ -759,7 +900,7 @@ def assert_policy_activatable(db: Session | None, policy: Any, *, production_mod
     ref = getattr(policy, "ic_release_ref", None)
     if ref:
         status = release_package_status(db, ref) if db is not None else None
-        if status in (None, STATUS_REVOKED):
+        if status in (None, STATUS_REVOKED, EFFECTIVE_STATUS_COMPROMISED):
             raise ReferencePackageError(
                 ReasonCode.IC_RELEASE_REVOKED,
                 "Diese Policy-Version beruht auf einer widerrufenen IC-Freigabe und kann nicht aktiviert werden.",

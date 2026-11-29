@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from config import KekStoreError, PackagedDatabaseError, build_sha, effective_version, ensure_tenant_master_kek, refuse_owner_db_settings, require_packaged_database, require_tenant_master_kek, settings
+from config import KekStoreError, PackagedDatabaseError, build_sha, effective_version, ensure_tenant_master_kek, refuse_owner_db_settings, require_packaged_database, require_tenant_master_kek, settings, write_startup_failure_status
 from core.logging_setup import configure_logging
 from core.middleware import (
     MaxBodySizeMiddleware,
@@ -182,11 +182,28 @@ async def lifespan(app: FastAPI):
         logger.info('Application shutdown completed')
 
 
+
+@asynccontextmanager
+async def startup_status_lifespan(app: FastAPI):
+    """S4b (H-208 / C-H207-06): bricht der Start vor der Betriebsbereitschaft
+    ab, meldet das Backend der Desktop-Shell den typisierten Grund ueber die
+    private Statusdatei (config.write_startup_failure_status) -- danach
+    unveraendert derselbe Abbruch."""
+    started = False
+    try:
+        async with lifespan(app):
+            started = True
+            yield
+    except Exception as exc:
+        if not started:
+            write_startup_failure_status(settings, exc)
+        raise
+
 app = FastAPI(
     title="Ares API",
     version=settings.app_version,
     description="Ares — Lokale Beratungssoftware API",
-    lifespan=lifespan,
+    lifespan=startup_status_lifespan,
 )
 # K-2: fachliche Fehler (core.reason_codes.DomainError) zentral -> HTTP,
 # byte-gleich zur bisherigen HTTPException-Antwort.

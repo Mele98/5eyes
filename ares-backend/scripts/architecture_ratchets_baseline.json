@@ -538,13 +538,15 @@
     "core.goal_metric_contract": "3a08bb933f3540b46deabe55c2f190d36e8c8d0e0c61b744d324e8a821ebf802",
     "core.goal_vocabulary": "2ce6455a657546ddbc54b665215e899d9e0d4e6df4a79aeaa2562857b0867b82",
     "core.holdings_rule": "5e13068b790057d7b40ff62a89bd52346c039c32c01919073df745690db356d1",
+    "core.person_identity": "0f2c6e4821f06015a289bc8e0e9f4d95a703b06a3d369e92c68312e7ff909244",
     "core.preference_labels": "5e2f8e3ab8afd5e5a95804a423b989372544afed8c4c172ff81830bcc6337122",
     "core.presentation_rounding": "be5c45fc1b51629e3bfc7093c74a3bc79855a63f70f1d23830b45486276dbed7",
     "core.product_evidence": "da4e712ab1689b558baefcf414e33c0545633f369b52ba488abaf8f2a6db93cd",
     "core.property_gate": "a4f2c812f0a84c89b3868f363c14252a4ef0c8e0158f69e9028f5970412ec0d7",
-    "core.reason_codes": "99c22a55791581804695f0d2c4c49fa1a01c9876e4996b6a94fcc12ca78f56de",
-    "core.reference_package": "cfb0fa727aac346e60dbc4d90a7c845ef4d8334c6984d94a9a95f677b029ae6c",
-    "core.risk_parameter_set": "f8b57cb2294ddf245e245460c44e71dfc5763989448a20066218908cef01359d",
+    "core.reason_codes": "a93bcfe406d35e353eb3156e5594592efbf244c40b8e6432363d1338a75cf436",
+    "core.reference_package": "2cc9b4ed695b5165c1b36a7df546ab1510e5fc933cc302254453d70aec762c37",
+    "core.risk_parameter_set": "24e7f3d73f8a6d09abebf2746a0b774996810cb7a4893a1beee2bae2c7c641fc",
+    "core.startup_status": "d006e3dbf339d61a2643defc628bbb74e48816d20606b8578351d168de65f99d",
     "core.sustainability_preference": "6fe9be224f9d71e20beac49d2a6e35f8310415f2de34e419e7403efc7050a055"
   }
 }

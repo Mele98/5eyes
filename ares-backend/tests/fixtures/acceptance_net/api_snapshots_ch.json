@@ -466,7 +466,7 @@
   "status": 404
  },
  "optimizer_policy.current": {
-  "sha256": "523a8228a7b401e6952500a8634b8fa5d9d9a9b89eddbd1676ce3d6f92860109",
+  "sha256": "4f0cda38a0d9e872e89cc0ac5e7192bf4776a7e6d9d77cb282b89a68af8aa127",
   "shape": {
    "allow_other_assets_for_goals": "int",
    "created_at": "str",
@@ -481,6 +481,7 @@
    "min_liquidity_bps": "int",
    "notes": "str",
    "optimizer_engine": "str",
+   "policy_line_id": "str",
    "policy_name": "str",
    "updated_at": "str",
    "valid_from": "str",
