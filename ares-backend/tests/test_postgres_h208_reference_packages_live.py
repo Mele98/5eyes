@@ -418,3 +418,38 @@ def test_alias_account_in_another_firm_is_refused_by_service_and_database_under_
         assert db.execute(text("SELECT current_setting('app.rls_bypass', true)")).scalar() != "on"
     finally:
         _close(db)
+
+
+def test_identity_scope_is_transaction_local_and_never_outlives_its_query(pg_rls):
+    """H-210 Pflichtfix 2 (Nachtrag H-211): der Bypass gilt nur in der Abfrage
+    und nur transaktionslokal -- nach Erfolg exakt der vorherige Wert, nach
+    einer Ausnahme spaetestens mit dem Rollback weg, nie auf Sitzungsebene."""
+    guc = "SELECT current_setting('app.rls_bypass', true)"
+    db = _app_session(pg_rls, "t-b")
+    try:
+        before = db.execute(text(guc)).scalar()
+        with lc._cross_tenant_identity_scope(db):
+            assert db.execute(text(guc)).scalar() == "on"
+            assert "vorbereiter-a" in _visible_users(db)  # Konto der anderen Firma, nur hier
+        assert db.execute(text(guc)).scalar() == before
+        assert _visible_users(db) == {"alias-b", "freigeber-b"}
+
+        with pytest.raises(DBAPIError):
+            with lc._cross_tenant_identity_scope(db):
+                db.execute(text("SELECT 1/0"))
+        db.rollback()
+        assert db.execute(text(guc)).scalar() != "on"
+        assert _visible_users(db) == {"alias-b", "freigeber-b"}
+
+        # transaktionslokal: auch ohne Wiederherstellung endet die Sicht mit der
+        # Transaktion -- selbst bei COMMIT (eine Sitzungseinstellung ueberlebte ihn).
+        db.execute(text("SELECT set_config('app.rls_bypass', 'off', false)"))
+        db.commit()
+        scope = lc._cross_tenant_identity_scope(db)
+        scope.__enter__()  # absichtlich ohne __exit__
+        assert db.execute(text(guc)).scalar() == "on"
+        db.commit()
+        assert db.execute(text(guc)).scalar() == "off"
+        assert _visible_users(db) == {"alias-b", "freigeber-b"}
+    finally:
+        _close(db)
