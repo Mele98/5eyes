@@ -82,6 +82,17 @@ jobs:
           npm ci --prefix ares-desktop/frontend/reporting --no-audit --no-fund
           npm ci --prefix ares-desktop --no-audit --no-fund
 
+      # H-210 Pflichtfix 5: Startstatus-Datei gegen echte Windows-Reparse-Points
+      # (Datei-Symlink, sonst Junction -- nie uebersprungen), Shell und Backend.
+      - name: Startstatus Reparse-Probe (H-210, Windows Pflicht)
+        shell: bash
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          (cd ares-desktop && node --test tests/startup-status.test.js)
+          (cd ares-backend && python -m pytest tests/test_h208_s4b_startup_status.py -q -p no:cacheprovider -p no:randomly -rs             | tee ../startup-status-windows.log)
+          if grep -q "SKIPPED" startup-status-windows.log; then echo "Reparse-Probe darf nicht uebersprungen werden"; exit 1; fi
+
       - name: Pack (build:reporting, build:backend, preflight:release, scan, electron-builder --dir)
         working-directory: ares-desktop
         env:

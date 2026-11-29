@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sys
 import re
 import shutil
 import sqlite3
@@ -161,16 +162,33 @@ def test_status_file_is_never_written_to_unsafe_targets(tmp_path, prepare):
         assert (tmp_path / "startup-x.json").read_text(encoding="ascii") == "alt"
 
 
-def test_status_file_never_follows_a_symlink(tmp_path):
+def _reparse_point(link, target_file) -> str:
+    """POSIX: Datei-Symlink. Windows: Datei-Symlink, wenn erlaubt, sonst eine
+    Junction auf einen Ordner (Reparse-Point ohne Sonderrechte). Nie ein Skip
+    (H-210 Pflichtfix 5)."""
+    try:
+        link.symlink_to(target_file)
+        return "file-symlink"
+    except OSError:
+        if sys.platform != "win32":
+            raise
+    import _winapi
+
+    folder = target_file.parent / "junction-ziel"
+    folder.mkdir()
+    _winapi.CreateJunction(str(folder), str(link))
+    return "junction"
+
+
+def test_status_file_never_follows_a_reparse_point(tmp_path):
     target = tmp_path / "fremd.json"
     target.write_text("fremd", encoding="ascii")
     link = tmp_path / "startup-x.json"
-    try:
-        link.symlink_to(target)
-    except OSError:
-        pytest.skip("Symlinks in dieser Umgebung nicht erlaubt")
-    assert write_startup_failure_status(_settings(tmp_path), RuntimeError("x")) is False
+    kind = _reparse_point(link, target)
+    assert write_startup_failure_status(_settings(tmp_path), RuntimeError("x")) is False, kind
     assert target.read_text(encoding="ascii") == "fremd"
+    if kind == "junction":
+        assert list((tmp_path / "junction-ziel").iterdir()) == []  # nichts ins Ziel geschrieben
 
 
 def test_correlation_id_is_never_logged_by_settings_repr():
@@ -285,3 +303,18 @@ def test_end_to_end_backend_status_reaches_the_shell_text(tmp_path, case):
         assert result["status"]["reason_code"] == "PACKAGED_DB_KEY_STORE_MISSING_FOR_EXISTING_DB"
     else:
         assert result == {"status": None, "problem": "correlation"}
+
+
+def test_windows_ci_runs_the_reparse_probe_without_skip():
+    """H-210 Pflichtfix 5: der Windows-Job fuehrt die Reparse-Probe aus und
+    wertet einen Skip als Fehler."""
+    root = Path(__file__).resolve().parents[2]
+    workflow = (root / ".github" / "workflows" / "packaging_smoke.yml").read_text(encoding="utf-8")
+    assert "runs-on: windows-latest" in workflow
+    step = workflow[workflow.index("- name: Startstatus Reparse-Probe (H-210, Windows Pflicht)"):]
+    step = step[:step.index("\n      - name:", 10)]
+    assert "node --test tests/startup-status.test.js" in step
+    assert "tests/test_h208_s4b_startup_status.py" in step
+    assert 'grep -q "SKIPPED"' in step
+    shell_tests = (root / "ares-desktop" / "tests" / "startup-status.test.js").read_text(encoding="utf-8")
+    assert "t.skip(" not in shell_tests

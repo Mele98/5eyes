@@ -762,7 +762,7 @@ jobs:
         # wiederherstellen (FORCE RLS, unprivilegierte Rolle, Negativkontrolle).
         # L2d (N-938-02): test_postgres_l2d_query_budget_rls_live.py misst die
         # Abfragezahl beim Entschluesseln unter FORCE RLS (mit Gegenprobe).
-        # H-208: test_postgres_h208_reference_packages_live.py -- Alembic a7c3e9f1d2b4
+        # H-208/H-210: test_postgres_h208_reference_packages_live.py -- Alembic a7c3e9f1d2b4 -> e5f1a3c7d9b2
         # Up/Down/Up, Trigger-Gegenmutationen und paralleler Entscheid (Advisory-Sperre).
         # C-L2D-01: test_postgres_l2d_key_shred_race_live.py -- Vernichtung wartet auf
         # aktive Leser (FOR SHARE), danach entschluesselt kein Leser mehr (mit Gegenprobe).
