@@ -46,7 +46,12 @@ from schemas.jurisdiction import (
     JurisdictionProfileUpdate,
 )
 from services.audit import log
-from services.auth import require_admin, require_advisor, require_portfolio_management
+from services.auth import (
+    require_admin,
+    require_advisor,
+    require_portfolio_management,
+    require_reference_data_reader,
+)
 # Bugfix 2026-08-07 (CEO/CFO/CIO-Audit): Quell-IP fuer Jurisdiktions-/CMA-Admin-Aktionen.
 from routers.auth import _extract_client_ip
 from services.jurisdiction.exceptions import CMAValidityWindowError
@@ -104,7 +109,9 @@ def _get_home_bias_row_or_404(code: str, row_id: str, db: Session) -> Jurisdicti
 @router.get("", response_model=list[JurisdictionProfileResponse])
 def list_jurisdictions(
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_advisor),
+    # H-210: Jurisdiktionsprofile sind globale Referenzdaten (keine Kundendaten);
+    # Portfolio Management braucht sie fuer CMA-Kandidat und Freigabe.
+    current_user: User = Depends(require_reference_data_reader),
 ):
     return db.query(JurisdictionProfile).order_by(JurisdictionProfile.code.asc()).all()
 
@@ -113,7 +120,9 @@ def list_jurisdictions(
 def get_jurisdiction(
     code: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_advisor),
+    # H-210: Jurisdiktionsprofile sind globale Referenzdaten (keine Kundendaten);
+    # Portfolio Management braucht sie fuer CMA-Kandidat und Freigabe.
+    current_user: User = Depends(require_reference_data_reader),
 ):
     return _get_profile_or_404(code, db)
 

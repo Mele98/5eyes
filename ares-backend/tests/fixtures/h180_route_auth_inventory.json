@@ -207,6 +207,18 @@
    "get_current_user",
    "require_admin"
   ],
+  "GET /admin/reference-packages": [
+   "get_current_user",
+   "require_reference_data_reader"
+  ],
+  "GET /admin/reference-packages/template": [
+   "get_current_user",
+   "require_portfolio_management"
+  ],
+  "GET /admin/reference-packages/{package_id}": [
+   "get_current_user",
+   "require_reference_data_reader"
+  ],
   "GET /admin/system/annual-returns": [
    "get_current_user",
    "require_admin"
@@ -397,11 +409,11 @@
   ],
   "GET /jurisdictions": [
    "get_current_user",
-   "require_advisor"
+   "require_reference_data_reader"
   ],
   "GET /jurisdictions/{code}": [
    "get_current_user",
-   "require_advisor"
+   "require_reference_data_reader"
   ],
   "GET /jurisdictions/{code}/home-bias-defaults": [
    "get_current_user",
@@ -786,6 +798,26 @@
   "POST /admin/prices/refresh": [
    "get_current_user",
    "require_admin"
+  ],
+  "POST /admin/reference-packages/import": [
+   "get_current_user",
+   "require_portfolio_management"
+  ],
+  "POST /admin/reference-packages/{package_id}/approve": [
+   "get_current_user",
+   "require_portfolio_management"
+  ],
+  "POST /admin/reference-packages/{package_id}/reject": [
+   "get_current_user",
+   "require_portfolio_management"
+  ],
+  "POST /admin/reference-packages/{package_id}/revoke": [
+   "get_current_user",
+   "require_portfolio_management"
+  ],
+  "POST /admin/reference-packages/{package_id}/submit": [
+   "get_current_user",
+   "require_portfolio_management"
   ],
   "POST /admin/system/annual-returns/backfill": [
    "get_current_user",

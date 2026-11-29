@@ -131,6 +131,10 @@ MATRIX: list[tuple[str, str, str, object, bool, str]] = [
      "A A A - A - A - A A"),
     ("CMA aendern (Tier 1)", "PUT", "/capital-market-assumptions", {}, False,
      "A - - - A - A - A -"),
+    # H-210: Jurisdiktionsprofile = globale Referenzdaten; PM liest sie fuer
+    # CMA-Kandidat/-Freigabe (vorher nur admin/advisor).
+    ("Jurisdiktionen lesen", "GET", "/jurisdictions", None, False,
+     "A A A - A - A - A A"),
     ("Optimizer-Policies lesen", "GET", "/optimizer-policies", None, False,
      "A A A - A - A - A A"),
     ("Produkte lesen", "GET", "/products", None, False,

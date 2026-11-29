@@ -90,3 +90,14 @@
   script.defer = true;
   (document.head || document.documentElement).appendChild(script);
 })();
+
+// H-210: Arbeitsbereich pro Rolle in der System-Administration (PM/CIO sieht
+// Kapitalmarktannahmen, Jurisdiktionen und IC-Freigabe). Eigenes Modul
+// (frontend/role-workspaces.js); der Server sperrt unabhaengig davon.
+(function () {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+  var script = document.createElement('script');
+  script.src = './role-workspaces.js';
+  script.defer = true;
+  (document.head || document.documentElement).appendChild(script);
+})();
