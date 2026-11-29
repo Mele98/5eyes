@@ -8,8 +8,9 @@
  *     rechts oben (dieselben Knoepfe mit denselben IDs/Handlern, nur
  *     umgehaengt). Die Kopfzeile behaelt Aktualisieren, Ansicht, + Mandat und
  *     die rollenabhaengigen Knoepfe.
- *  2. Schritte 1-7 tragen ihren Namen bis 1181 px Breite (vorher ab 1440 px nur
- *     Nummern); darunter bleibt der Kompaktmodus.
+ *  2. Schritte 1-7 tragen ihren Namen, sobald er in die Leiste passt (live
+ *     gemessen je Rolle/Knopfzahl, im selben Frame, kein Flackern); sonst
+ *     bleibt der Kompaktmodus mit Nummern (vorher ab 1440 px immer Nummern).
  *  3. Hinweis "Datenuebermittlung pausiert": eine Zeile, Klick klappt auf.
  *     Der Text bleibt vollstaendig im DOM (role=alert), nichts wird verborgen.
  *  4. Doppelte Knoepfe: "Weiter"-Knoepfe im Seitenkopf, die in der Fusszeile
@@ -65,12 +66,14 @@
       + '#hc-user-menu #btn-2fa::before{content:"Zwei-Faktor-Anmeldung ("}#hc-user-menu #btn-2fa::after{content:")"}'
       + '#hc-user-menu #btn-cal-feed::after{content:" (Outlook-Abo)"}'
       + '#btn-user-menu{min-width:40px}'
-      // 2. Schritte mit Namen bis 1181 px (ueberschreibt den Kompaktmodus ab 1440 px)
-      + '@media(min-width:1181px){.topbar .tnav .tstep:not(.active){font-size:11px;gap:4px;padding:0 7px}'
-      + '.topbar .tnav .tstep:not(.active) .sn{font-size:10px}.topbar .tnav .tstep.active{font-size:11px}}'
+      // 2. Schritte mit Namen, wenn sie passen (ueberschreibt den Kompaktmodus)
+      + 'body.hc-steps-full .topbar .tnav .tstep:not(.active){font-size:11px;gap:4px;padding:0 7px}'
+      + 'body.hc-steps-full .topbar .tnav .tstep:not(.active) .sn{font-size:10px}'
+      + 'body.hc-steps-full .topbar .tnav .tstep.active{font-size:11px}'
+      // nur Farben animieren: eine animierte Schriftgroesse verfaelscht die Messung
+      + '.topbar .tnav .tstep{transition:color .15s,border-color .15s,background-color .15s}'
       // 3. Ein-Zeilen-Hinweis
       + '#pg-egress-banner:not(.hc-open){white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;max-height:30px}'
-      + '#pg-egress-banner:not(.hc-open) details{display:none!important}'
       + '#pg-egress-banner.hc-open{white-space:normal}'
       // 5. leere Kennzahlen im Review ohne Strategie
       + '#page-rv:has(#rv-hero[data-rv-mask="none"]) .rv-cockpit-grid,'
@@ -190,18 +193,29 @@
     })[role] || role;
   }
 
+  // ---------------------------------------------------------------- 2. Schrittnamen
+  function fitSteps() {
+    var nav = document.querySelector('.topbar .tnav');
+    if (!nav || !document.body) return;
+    // Messen mit Namen; passt es nicht, sofort zurueck (synchron, vor dem
+    // naechsten Zeichnen -- kein sichtbares Umschalten).
+    document.body.classList.add('hc-steps-full');
+    if (nav.scrollWidth > nav.clientWidth + 1) document.body.classList.remove('hc-steps-full');
+  }
+
   // ---------------------------------------------------------------- 8. Kundengespraech
   function setTalk(on) {
     document.body.classList.toggle('hc-talk', !!on);
+    try { fitSteps(); } catch (e) { /* ohne Leiste */ }
     var btn = byId('btn-client-talk');
     if (!btn) return;
     btn.classList.toggle('hc-on', !!on);
     btn.setAttribute('aria-pressed', on ? 'true' : 'false');
-    var text = on ? 'Gespräch beenden' : 'Kundengespräch';
+    var text = on ? 'Gespräch beenden' : 'Gespräch';
     if (btn.textContent !== text) btn.textContent = text;
     btn.title = on
-      ? 'Zurück zur Arbeitsansicht (Kundenliste, Hinweise, Werkzeuge)'
-      : 'Ansicht für das Gespräch mit dem Kunden: ohne Kundenliste, interne Hinweise und Werkzeuge';
+      ? 'Kundengespräch beenden: zurück zur Arbeitsansicht (Kundenliste, Hinweise, Werkzeuge)'
+      : 'Kundengespräch: Ansicht ohne Kundenliste, interne Hinweise und Werkzeuge';
   }
 
   function ensureTalkButton() {
@@ -236,6 +250,11 @@
       if (t && t.closest && (t.closest('button') || t.closest('summary'))) return;
       b.classList.toggle('hc-open');
     });
+    // "Details" aufgeklappt (Klick oder DOM): ganzer Hinweis klappt mit auf,
+    // damit die technischen Angaben nie abgeschnitten sind.
+    b.addEventListener('toggle', function (ev) {
+      if (ev.target && ev.target.open) b.classList.add('hc-open');
+    }, true);
   }
 
   // ---------------------------------------------------------------- 4. Doppelte Knoepfe
@@ -316,6 +335,7 @@
   function tick() {
     try { ensureMenu(); } catch (e) { /* Kopfzeile noch nicht bereit */ }
     try { ensureTalkButton(); } catch (e) { /* Kopfzeile noch nicht bereit */ }
+    try { fitSteps(); } catch (e) { /* Kopfzeile noch nicht bereit */ }
     try { bindBanner(); } catch (e) { /* ohne Hinweis */ }
     try { markDuplicates(); } catch (e) { /* Seite laedt */ }
     try { bindDocuments(); } catch (e) { /* Stammdaten laden */ }
@@ -345,6 +365,7 @@
         setTimeout(function () { pending = false; tick(); }, 50);
       }).observe(document.body, { childList: true, subtree: true });
     }
+    window.addEventListener('resize', function () { try { fitSteps(); } catch (e) { /* ohne Leiste */ } });
     setInterval(tick, 1000);
   }
 

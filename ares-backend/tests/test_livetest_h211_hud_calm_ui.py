@@ -6,7 +6,9 @@ HOME/APPDATA, freier Port) und die echte ares.html:
 1. Kopfzeile: Darstellung, 2FA, Kalender und Abmelden stehen im Kontomenue;
    Menue oeffnet per Klick, schliesst mit Escape und per Klick daneben;
    Abmelden per echtem Klick.
-2. Die Schritte 1-7 tragen bei 1366 px ihren Namen und passen in die Leiste.
+2. Die Schritte 1-7 tragen bei 1366 px ihren Namen und passen in die Leiste;
+   wo der Platz nicht reicht (1280 px, Admin mit mehr Knoepfen), bleibt der
+   Kompaktmodus -- nie ein abgeschnittener Schritt.
 3. Der Hinweis "Datenuebermittlung" ist eine Zeile und klappt per Klick auf.
 4. Kleine Register zeigen das Mandat ohne A-Z-Klick, auch nach einer Suche.
 5. Doppelte Kopf-Knoepfe (Cashflow-Erfassung, Weiter) sind ausgeblendet.
@@ -39,6 +41,7 @@ PW_FIRST = "Testpasswort-H211-Erst-1"
 STEPS = ["Stammdaten", "Vermögen", "Cashflows & Ziele", "Risikoprofil", "Asset Allokation", "Portfolio",
          "Review & Abschluss"]
 MOVED = ("#btn-logout", "#btn-2fa", "#btn-cal-feed", "#btn-theme-toggle")
+FITS = "(function(){var n=document.querySelector('.tnav');return n.scrollWidth <= n.clientWidth + 1;})()"
 CLOSE = ("document.querySelectorAll('.overlay.open').forEach(function(o){o.classList.remove('open');"
          "o.style.display='none';})")
 
@@ -228,8 +231,15 @@ def test_advisor_sees_a_calm_workspace(server):
                 "return [getComputedStyle(s).fontSize, s.innerText.replace(/^[\\s\\d]+/, '').trim()];})")
             assert [lbl for _, lbl in labels] == STEPS, labels
             assert all(size != "0px" for size, _ in labels), labels
-            assert page.evaluate("(function(){var n=document.querySelector('.tnav');"
-                                 "return n.scrollWidth <= n.clientWidth + 1;})()"), "Schritte passen nicht"
+            assert page.evaluate(FITS), "Schritte passen nicht"
+            # 1280 px: Namen passen nicht -> Kompaktmodus, Leiste ohne Ueberlauf, Schritt 7 echt klickbar
+            page.set_viewport_size({"width": 1280, "height": 768})
+            page.wait_for_timeout(400)
+            assert page.evaluate(FITS), "Schritte laufen bei 1280 px ueber"
+            assert not page.evaluate("document.body.classList.contains('hc-steps-full')")
+            page.set_viewport_size({"width": 1366, "height": 768})
+            page.wait_for_timeout(400)
+            assert page.evaluate("document.body.classList.contains('hc-steps-full')")
 
             # 3. Hinweis Datenuebermittlung: eine Zeile, Klick klappt auf und zu
             _wait(page, "document.getElementById('pg-egress-banner')"
@@ -243,6 +253,12 @@ def test_advisor_sees_a_calm_workspace(server):
             assert page.evaluate(height) > closed_h
             page.click("#pg-egress-banner b")
             assert not page.evaluate("document.getElementById('pg-egress-banner').classList.contains('hc-open')")
+            # "Details" aufklappen klappt den ganzen Hinweis mit auf (nie abgeschnitten)
+            if page.evaluate("!!document.querySelector('#pg-egress-banner details')"):
+                page.evaluate("document.querySelector('#pg-egress-banner details').open = true")
+                _wait(page, "document.getElementById('pg-egress-banner').classList.contains('hc-open')", timeout=3)
+                page.evaluate("document.querySelector('#pg-egress-banner details').open = false")
+                page.click("#pg-egress-banner b")
 
             # 4. Kleines Register: Mandat ohne A-Z-Klick sichtbar, keine A-Z-Leiste
             _wait(page, _client_visible(client_id))
@@ -320,6 +336,8 @@ def test_advisor_sees_a_calm_workspace(server):
             _wait(page, "document.getElementById('btn-user-menu').offsetParent !== null"
                         " && document.getElementById('btn-admin-open').offsetParent !== null")
             assert _visible(page, "#btn-client-talk")
+            page.wait_for_timeout(1200)  # ein Takt: Leiste neu vermessen
+            assert page.evaluate(FITS), "Admin: Schritte laufen bei 1366 px ueber"
             assert errors == [], errors
         finally:
             browser.close()
