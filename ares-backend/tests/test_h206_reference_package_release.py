@@ -341,7 +341,9 @@ def test_alembic_sqlite_triggers_match_runtime_triggers():
     spec = importlib.util.spec_from_file_location("h206_migration", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    assert module._SQLITE_TRIGGERS == REFERENCE_PACKAGE_SQLITE_TRIGGERS
+    # H-210: die geteilte Revision traegt den H-207-Teil, die Folgerevision
+    # e5f1a3c7d9b2 den Rest (test_h210_reference_package_upgrade.py).
+    assert module._SQLITE_TRIGGERS == REFERENCE_PACKAGE_SQLITE_TRIGGERS[:len(module._SQLITE_TRIGGERS)]
     assert module.down_revision == "4b8e2d6f1a9c"
 
 
@@ -510,6 +512,36 @@ def test_production_calculates_after_four_eyes_release_and_not_before(production
         assert record["policy"]["policy_id"] == released.id
         labels = [m.get("code") for m in result.get("messages") or [] if isinstance(m, dict)]
         assert "WARN_RISK_PARAMETERS_UNRELEASED" not in labels
+
+
+def test_sealing_path_refuses_a_release_compromised_later(db, monkeypatch):
+    """H-208/H-210: wird ein beteiligtes Konto spaeter fuer einen Zeitpunkt vor
+    seiner Handlung als kompromittiert gemeldet, sperrt auch der Siegel-/
+    Kanalpfad (p5_decision_hashes), nicht nur Status und Aktivierung."""
+    import services.advisory_decision_envelope as ade
+
+    package, policy = _released(db)
+    record = _record_for(policy)
+    monkeypatch.setattr(ade, "stored_risk_parameter_set", lambda ta: record)
+    monkeypatch.setattr(ade, "verify_parameter_set", lambda rec, persisted_coefficients=None: "h")
+
+    class Reached(Exception):
+        pass
+
+    def goal_payload(*_a, **_k):
+        raise Reached
+
+    monkeypatch.setattr(ade, "build_goal_metric_payload", goal_payload)
+    monkeypatch.setattr(ade, "active_included_goals", lambda *_a, **_k: [])
+    ta = SimpleNamespace(effective_constraints_json="{}")
+    mandate = SimpleNamespace(id="m-1")
+    with pytest.raises(Reached):
+        ade.p5_decision_hashes(db, mandate=mandate, ta=ta)
+    db.execute(text("UPDATE users SET compromised_since = :t WHERE id = :u"),
+               {"t": package.released_at, "u": package.released_by})
+    db.flush()
+    with pytest.raises(ICReleaseRevoked):
+        ade.p5_decision_hashes(db, mandate=mandate, ta=ta)
 
 
 def test_sealing_path_refuses_a_revoked_release(db, monkeypatch):

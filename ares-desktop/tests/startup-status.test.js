@@ -121,19 +121,87 @@ test('abgelehnt: fremder Eigentuemer (POSIX-Pruefung)', () => {
   assert.strictEqual(result.problem, 'owner');
 });
 
-test('abgelehnt: Symlink auf eine fremde Datei (Ziel bleibt unberuehrt)', (t) => {
+/**
+ * Reparse-Point an der Stelle der Statusdatei. POSIX: Datei-Symlink. Windows:
+ * Datei-Symlink, wenn erlaubt (Entwicklermodus/Admin), sonst eine Junction --
+ * ebenfalls ein Reparse-Point, braucht keine Sonderrechte. Nie ein Skip: die
+ * Probe ist Pflicht (H-210 Pflichtfix 5, Windows-CI "Packaging Smoke").
+ */
+function makeFileReparse(target, linkPath) {
+  try {
+    fs.symlinkSync(target, linkPath, 'file');
+    return 'file-symlink';
+  } catch (error) {
+    if (process.platform !== 'win32') throw error;
+  }
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ares-s4b-junction-'));
+  fs.copyFileSync(target, path.join(dir, 'inhalt.json'));
+  fs.symlinkSync(dir, linkPath, 'junction');
+  return 'junction';
+}
+
+test('abgelehnt: Reparse-Point (Symlink/Junction) auf eine fremde Datei, Ziel bleibt unberuehrt', () => {
   const channel = newChannel();
   const target = path.join(tmpRuntime(), 'fremd.json');
   fs.writeFileSync(target, statusText(channel));
-  try {
-    fs.symlinkSync(target, channel.file, 'file');
-  } catch (error) {
-    t.skip(`Symlink nicht erlaubt (${error.code})`);
-    return;
-  }
+  const kind = makeFileReparse(target, channel.file);
+  assert.ok(fs.lstatSync(channel.file).isSymbolicLink(), kind);
   assert.strictEqual(ss.readStartupStatus(channel).problem, 'symlink');
-  assert.ok(fs.existsSync(target));
+  assert.ok(fs.existsSync(target), 'Ziel unberuehrt');
+  assert.strictEqual(fs.readFileSync(target, 'utf8'), statusText(channel));
+  assert.ok(!fs.existsSync(channel.file) && !lexists(channel.file), 'nur der Link selbst wird entfernt');
 });
+
+test('abgelehnt: Ordner-Reparse-Point (Junction/Ordner-Symlink), Inhalt bleibt unberuehrt', () => {
+  const channel = newChannel();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ares-s4b-zielordner-'));
+  fs.writeFileSync(path.join(dir, 'bleibt.txt'), 'bleibt');
+  fs.symlinkSync(dir, channel.file, 'junction'); // POSIX: 'junction' wird zum Ordner-Symlink
+  assert.ok(fs.lstatSync(channel.file).isSymbolicLink());
+  assert.strictEqual(ss.readStartupStatus(channel).problem, 'symlink');
+  assert.strictEqual(fs.readFileSync(path.join(dir, 'bleibt.txt'), 'utf8'), 'bleibt');
+  assert.ok(!lexists(channel.file), 'der Link ist entfernt, der Zielordner nicht');
+  assert.ok(fs.existsSync(dir));
+});
+
+test('neuer Kanal raeumt eine liegengebliebene Junction weg, ohne ihr Ziel anzufassen', () => {
+  const dir = path.join(tmpRuntime(), 'runtime');
+  const first = ss.createStartupStatusChannel(dir);
+  const target = fs.mkdtempSync(path.join(os.tmpdir(), 'ares-s4b-rest-'));
+  fs.writeFileSync(path.join(target, 'bleibt.txt'), 'bleibt');
+  fs.symlinkSync(target, first.file, 'junction');
+  ss.createStartupStatusChannel(dir);
+  assert.ok(!lexists(first.file));
+  assert.strictEqual(fs.readFileSync(path.join(target, 'bleibt.txt'), 'utf8'), 'bleibt');
+});
+
+test('Aufraeumen: scheitert unlink an einer Junction, entfernt rmdir nur den Link (nie rekursiv)', () => {
+  const calls = [];
+  const fakeFs = {
+    unlinkSync: (p) => { calls.push(['unlink', p]); const e = new Error('EPERM'); e.code = 'EPERM'; throw e; },
+    lstatSync: (p) => { calls.push(['lstat', p]); return { isSymbolicLink: () => true }; },
+    rmdirSync: (p, opts) => { calls.push(['rmdir', p, opts]); },
+  };
+  ss.discardStartupStatus({ file: 'X:/runtime/startup-' + 'a'.repeat(32) + '.json' }, { fsImpl: fakeFs });
+  assert.deepStrictEqual(calls.map((c) => c[0]), ['unlink', 'lstat', 'rmdir']);
+  assert.strictEqual(calls[2][2], undefined, 'rmdir ohne recursive');
+  const noLink = [];
+  ss.discardStartupStatus({ file: 'X:/runtime/startup-b.json' }, { fsImpl: {
+    unlinkSync: () => { throw new Error('EPERM'); },
+    lstatSync: () => ({ isSymbolicLink: () => false }),
+    rmdirSync: () => { noLink.push('rmdir'); },
+  } });
+  assert.deepStrictEqual(noLink, [], 'ein echter Ordner wird nie entfernt');
+});
+
+function lexists(p) {
+  try {
+    fs.lstatSync(p);
+    return true;
+  } catch (_error) {
+    return false;
+  }
+}
 
 test('abgelehnt: Datei ausserhalb des Runtime-Ordners', () => {
   const channel = newChannel();

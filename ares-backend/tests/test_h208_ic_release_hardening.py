@@ -496,3 +496,46 @@ def test_sequence_collision_is_a_typed_conflict(db, monkeypatch):
     with pytest.raises(lc.ReferencePackageError) as excinfo:
         svc.reject(db, package, db.get(User, "freigeber"), reason="Ablehnung mit Kollision")
     assert excinfo.value.reason_code == "REFERENCE_PACKAGE_CONFLICT"
+
+
+# --- H-210 Pflichtfix 3: Linie aus der Paket-Abstammung, nie aus dem Namen ------
+def test_package_update_keeps_its_line_even_if_an_unrelated_same_name_line_is_newer(db):
+    package_v1, policy_v1 = _released(db)
+    original_line = policy_v1.policy_line_id
+    collision = new_draft_version(db, policy_v1, now=NOW, created_by="freigeber")
+    collision.policy_line_id = "synthetisch-fremde-linie"
+    db.commit()
+    package_v2, created = svc.import_draft(
+        db, raw_text=_package_text(package_v1.package_version + 1, package_id=package_v1.package_id),
+        filename=None, actor=db.get(User, "vorbereiter"))
+    assert created
+    svc.submit(db, package_v2, db.get(User, "vorbereiter"))
+    policy_v2 = svc.approve(db, package_v2, db.get(User, "freigeber"), seen_sha256=package_v2.content_sha256)
+    db.commit()
+    assert policy_v2.policy_line_id == original_line
+    assert db.get(OptimizerPolicy, collision.id).policy_line_id == "synthetisch-fremde-linie"
+    assert ic_release_for(policy_v2)[0] == "RELEASED"
+
+
+def test_another_package_with_the_same_policy_name_starts_its_own_line(db):
+    package_a, policy_a = _released(db)
+    package_b, created = svc.import_draft(
+        db, raw_text=_package_text(1, package_id=package_a.package_id + "-anderes"),
+        filename=None, actor=db.get(User, "vorbereiter"))
+    assert created
+    svc.submit(db, package_b, db.get(User, "vorbereiter"))
+    policy_b = svc.approve(db, package_b, db.get(User, "freigeber"), seen_sha256=package_b.content_sha256)
+    db.commit()
+    assert policy_b.policy_name == policy_a.policy_name
+    assert policy_b.policy_line_id and policy_b.policy_line_id != policy_a.policy_line_id
+
+
+# --- H-210 Pflichtfix 2: nicht lesbares frueheres Konto = keine belegte zweite Person
+def test_unreadable_earlier_actor_counts_as_the_same_person(db):
+    from types import SimpleNamespace
+
+    approver = db.get(User, "freigeber")
+    ghost = SimpleNamespace(id="pkg-x", prepared_by="nicht-lesbar", submitted_by=None)
+    assert lc._same_person_as_earlier_actor(db, approver, ghost) is True
+    known = SimpleNamespace(id="pkg-y", prepared_by="vorbereiter", submitted_by="vorbereiter")
+    assert lc._same_person_as_earlier_actor(db, approver, known) is False
