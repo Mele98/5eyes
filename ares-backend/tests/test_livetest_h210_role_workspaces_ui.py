@@ -276,3 +276,33 @@ def test_admin_sees_firm_sections_without_operator_only_shadow_view(server):
             assert _panel_shown(page, "sec-privacy-gov")
         finally:
             browser.close()
+
+
+def test_operator_sees_only_the_operator_shadow_view(server):
+    base, httpx, db_path = server
+    _seed(base, httpx, db_path)
+    # TESTWERT: Betreiberkonto direkt in der Wegwerf-DB (ohne Firma), die
+    # Betreiber-Einrichtung ist nicht Gegenstand dieses Tests.
+    import sqlite3
+
+    with sqlite3.connect(str(db_path)) as conn:
+        conn.execute("UPDATE users SET role = 'super_admin', tenant_id = NULL WHERE username = 'lesend'")
+    sync_api = _playwright_sync_api()
+    with sync_api.sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_page()
+            forbidden = []
+            page.on("response", lambda resp: forbidden.append(resp.url)
+                    if resp.status == 403 and "/admin/" in resp.url else None)
+            _login(page, base, "lesend")
+            _wait(page, "typeof currentUser !== 'undefined' && currentUser && currentUser.role === 'super_admin'")
+            _wait(page, "window.AresRoleWorkspaces && document.getElementById('btn-admin-open')"
+                        " && document.getElementById('btn-admin-open').offsetParent !== null")
+            page.evaluate("openAdminModal()")
+            _wait(page, "document.getElementById('sec-shadow-comparison-aggregate').style.display === 'grid'")
+            page.wait_for_timeout(1500)
+            assert _visible_sections(page) == ["asec-shadow-comparison-aggregate"]
+            assert forbidden == [], forbidden
+        finally:
+            browser.close()

@@ -170,9 +170,14 @@ def test_portfolio_management_reaches_its_reference_data_work():
         "sec-cma", "sec-cma-rv", "sec-cma-inf", "sec-cma-sub", "sec-jurisdictions", "sec-refpkg"}
 
 
-@pytest.mark.parametrize("role", ["advisor", "readonly", "compliance_reviewer", "client", "super_admin"])
+@pytest.mark.parametrize("role", ["advisor", "readonly", "compliance_reviewer", "client"])
 def test_roles_without_system_administration(role):
     assert _visible(role) == set()
+
+
+def test_operator_sees_exactly_the_operator_only_shadow_view():
+    assert _visible("super_admin") == {"sec-shadow-comparison-aggregate"}
+    assert _table()["start_sections"]["super_admin"] == "sec-shadow-comparison-aggregate"
 
 
 def test_admin_keeps_firm_sections_but_not_the_operator_only_shadow_view():

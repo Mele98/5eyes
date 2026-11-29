@@ -14,7 +14,11 @@
  *   - portfolio_management (PM/CIO): Kapitalmarktannahmen, Jurisdiktionen
  *     (lesen, CMA-Kandidat berechnen und freigeben) und IC-Freigabe der
  *     Referenzpakete (vorbereiten, einreichen, als zweite Person freigeben).
- *   - Berater, Lesend, Pruefperson, Betreiber: keine System-Administration
+ *   - super_admin (Plattform-Betreiber): genau der Schattenvergleich (Server:
+ *     nur super_admin). Firmen-Bereiche bleiben beim Firmen-Admin; ob der
+ *     Betreiber ueber require_admin weitere Firmen-Pfade braucht, ist eine
+ *     eigene Entscheidung (H-210-Vorpruefung P1), hier bewusst nicht geoeffnet.
+ *   - Berater, Lesend, Pruefperson: keine System-Administration
  *     (Pruefperson: eigene Freigabe-Ansicht aus role-ui.js).
  *
  * Nachgeladen aus desktop-api.js (wie role-ui.js), nicht im Monolithen.
@@ -28,7 +32,7 @@
     "schema": "ares-role-workspaces/1",
     "admin_sections": {
       "sec-health": {"roles": ["admin"], "endpoints": ["GET /admin/system/compliance", "GET /admin/system/backups", "GET /admin/system/paths"]},
-      "sec-shadow-comparison-aggregate": {"roles": [], "endpoints": ["GET /admin/system/shadow-comparison-aggregate"]},
+      "sec-shadow-comparison-aggregate": {"roles": ["super_admin"], "endpoints": ["GET /admin/system/shadow-comparison-aggregate"]},
       "sec-audit": {"roles": ["admin"], "endpoints": ["GET /admin/system/audit-log"]},
       "sec-markt": {"roles": ["admin"], "endpoints": ["GET /admin/prices/status", "GET /admin/prices/mapping-gaps", "POST /admin/prices/refresh"]},
       "sec-market-data": {"roles": ["admin"], "endpoints": ["GET /admin/market-data/status"]},
@@ -56,7 +60,7 @@
       "sec-privacy-gov": {"roles": ["admin"], "endpoints": ["GET /privacy/owner-fields", "GET /privacy/processing-register", "GET /privacy/egress-manifest"], "module": "privacy-governance.js"},
       "sec-product-evidence": {"roles": ["admin"], "endpoints": ["GET /products/evidence/overview", "POST /products/evidence/{evidence_id}/revoke"], "module": "product-evidence.js"}
     },
-    "start_sections": {"admin": "sec-health", "portfolio_management": "sec-cma"},
+    "start_sections": {"admin": "sec-health", "portfolio_management": "sec-cma", "super_admin": "sec-shadow-comparison-aggregate"},
     "role_notes": {
       "portfolio_management": "Portfolio Management: Kapitalmarktannahmen, Jurisdiktionen und IC-Freigabe finden Sie in der System-Administration (Zahnrad oben rechts). Diese Rolle hat keine Kundensicht."
     }
