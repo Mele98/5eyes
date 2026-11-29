@@ -45,6 +45,13 @@ CATALOG = {m.value for m in ReasonCode}
 # mit Funktion und Anzahl: eine neue dynamische Stelle mit gleichem Text
 # (andere Funktion oder zusaetzliche Zeile) faellt auf (K-2-Review N1).
 KNOWN_UNRESOLVED: dict[tuple[str, str, str], int] = {
+    # S4b (H-208 / C-H207-06): Durchreichung eines Startgrunds aus der
+    # geschlossenen Allowlist core/startup_status.STARTUP_REASONS (alle Codes
+    # katalogisiert; Gleichlauf Python/Desktop: test_h208_s4b_startup_status.py).
+    ('config.py', '_apply_packaged_db_key_at_import', 'exc.startup_reason_code'): 1,
+    ('config.py', 'require_packaged_database', "str(state.get('reason_code') or 'PACKAGED_DB_UNENCRYPTED_REFUSED')"): 1,
+    ('config.py', 'write_startup_failure_status', '_startup_status.startup_reason_for(exc)'): 1,
+    ('core/startup_status.py', 'build_startup_status', 'code'): 1,
     # C-COMP-02: Durchreichungen der katalogisierten Befundcodes aus dem Blatt
     # core/product_evidence.py (Abbildung: product_eligibility._evidence_reason,
     # Deckung: test_c_comp_02_product_evidence.py) bzw. der Code der Sperre im Audit.
