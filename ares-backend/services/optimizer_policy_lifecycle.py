@@ -726,9 +726,9 @@ def _cross_tenant_identity_scope(db: Session) -> Iterator[None]:
     previous = db.execute(text("SELECT current_setting(:n, true)"), {"n": _RLS_BYPASS_GUC}).scalar()
 
     def restore() -> None:
-        db.execute(text("SELECT set_config(:n, :v, false)"), {"n": _RLS_BYPASS_GUC, "v": previous or ""})
+        db.execute(text("SELECT set_config(:n, :v, true)"), {"n": _RLS_BYPASS_GUC, "v": previous or ""})
 
-    db.execute(text("SELECT set_config(:n, 'on', false)"), {"n": _RLS_BYPASS_GUC})
+    db.execute(text("SELECT set_config(:n, 'on', true)"), {"n": _RLS_BYPASS_GUC})
     try:
         yield
     except BaseException:
