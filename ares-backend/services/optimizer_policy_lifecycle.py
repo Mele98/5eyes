@@ -28,9 +28,10 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
+from contextlib import contextmanager
 from datetime import date, datetime, timezone
 from types import SimpleNamespace
-from typing import Any, Callable, Iterable, Mapping
+from typing import Any, Callable, Iterable, Iterator, Mapping
 from urllib.parse import urlsplit
 
 from sqlalchemy import text
@@ -704,14 +705,61 @@ def _decision_actor(db: Session, actor: Any) -> Any:
     return row
 
 
+# H-210 Pflichtfix 2: Referenzpakete und Policies sind global, ``users`` ist je
+# Firma durch FORCE RLS getrennt. Die Personenpruefung muss deshalb auch das
+# Konto einer anderen Firma sehen -- eng begrenzt auf die einzelne Abfrage,
+# danach exakt der vorherige Zustand. Gleicher Name wie
+# services/tenant_context.BYPASS_GUC (Test; hier eingefroren, damit das Modul
+# keine neue Abhaengigkeit bekommt).
+_RLS_BYPASS_GUC = "app.rls_bypass"
+
+
+@contextmanager
+def _cross_tenant_identity_scope(db: Session) -> Iterator[None]:
+    try:
+        dialect = db.get_bind().dialect.name
+    except Exception:  # noqa: BLE001 -- Test-Session ohne Bindung
+        dialect = ""
+    if dialect != "postgresql":
+        yield
+        return
+    previous = db.execute(text("SELECT current_setting(:n, true)"), {"n": _RLS_BYPASS_GUC}).scalar()
+
+    def restore() -> None:
+        db.execute(text("SELECT set_config(:n, :v, false)"), {"n": _RLS_BYPASS_GUC, "v": previous or ""})
+
+    db.execute(text("SELECT set_config(:n, 'on', false)"), {"n": _RLS_BYPASS_GUC})
+    try:
+        yield
+    except BaseException:
+        try:
+            restore()
+        except Exception:  # noqa: BLE001 -- abgebrochene Transaktion: PG setzt die Einstellung selbst zurueck
+            pass
+        raise
+    restore()
+
+
+def _release_compromised(db: Session, package: ReferencePackage) -> bool:
+    """Ein beteiligtes Konto (auch einer anderen Firma) wurde fuer einen
+    Zeitpunkt vor seiner Handlung als kompromittiert gemeldet."""
+    with _cross_tenant_identity_scope(db):
+        return db.execute(text(RELEASE_COMPROMISE_SQL), {"package_row_id": package.id}).first() is not None
+
+
 def _same_person_as_earlier_actor(db: Session, approver: Any, package: ReferencePackage) -> bool:
     """C-H207-01: Vier Augen gegen die natuerliche Person, nicht nur die
     Konto-ID -- ein zweites Konto derselben Person (gleiche normalisierte
-    E-Mail-Adresse, auch mit ``+alias``) zaehlt als dieselbe Person."""
+    E-Mail-Adresse, auch mit ``+alias``) zaehlt als dieselbe Person, auch in
+    einer anderen Firma. Laesst sich ein frueheres Konto nicht lesen, gilt das
+    als nicht belegte zweite Person (fail-closed)."""
     model = type(approver)
     earlier_ids = [uid for uid in (package.prepared_by, package.submitted_by) if uid]
-    rows = db.query(model).filter(model.id.in_(earlier_ids)).all() if earlier_ids else []
-    emails = {str(row.id): getattr(row, "email", None) for row in rows}
+    with _cross_tenant_identity_scope(db):
+        rows = db.query(model).filter(model.id.in_(earlier_ids)).all() if earlier_ids else []
+        emails = {str(row.id): getattr(row, "email", None) for row in rows}
+    if any(str(uid) not in emails for uid in earlier_ids):
+        return True
     return person_identity.any_same_person(
         (approver.id, getattr(approver, "email", None)),
         [(uid, emails.get(str(uid))) for uid in earlier_ids],
@@ -730,19 +778,34 @@ def _assert_no_placeholder_evidence(payload: Mapping[str, Any]) -> None:
         )
 
 
+def _package_lineage_line(db: Session, package: ReferencePackage) -> str:
+    """H-210 Pflichtfix 3 (C-H207-02): die Policy-Linie folgt der Paket-
+    Abstammung, nie dem aenderbaren Policy-Namen. Die erste freigegebene Fassung
+    eines ``package_id`` beginnt eine Linie; jede spaetere Fassung desselben
+    ``package_id`` setzt genau diese Linie fort. Ein anderes Paket (auch mit
+    gleichem Policy-Namen) beginnt immer eine eigene Linie."""
+    earlier = (
+        db.query(OptimizerPolicy.policy_line_id)
+        .join(ReferencePackage, ReferencePackage.materialized_policy_id == OptimizerPolicy.id)
+        .filter(
+            ReferencePackage.package_id == package.package_id,
+            ReferencePackage.id != package.id,
+            ReferencePackage.package_version < package.package_version,
+            OptimizerPolicy.policy_line_id.isnot(None),
+        )
+        .order_by(ReferencePackage.package_version.desc())
+        .first()
+    )
+    return earlier[0] if earlier else new_uuid()
+
+
 def _materialize_policy(db: Session, payload: Mapping[str, Any], package: ReferencePackage,
                         actor: Any, now: str) -> OptimizerPolicy:
     values = payload["policy"]
     current = db.query(OptimizerPolicy).filter(OptimizerPolicy.is_current == 1).first()
-    # C-H207-02: die freigegebene Fassung setzt die Linie gleichen Namens fort
-    # (oder beginnt eine neue); die Linie ist Teil der Freigabereferenz.
-    line = db.query(OptimizerPolicy.policy_line_id).filter(
-        OptimizerPolicy.policy_name == values["policy_name"],
-        OptimizerPolicy.policy_line_id.isnot(None),
-    ).order_by(OptimizerPolicy.version.desc()).first()
     policy = OptimizerPolicy(
         id=new_uuid(),
-        policy_line_id=line[0] if line else new_uuid(),
+        policy_line_id=_package_lineage_line(db, package),
         policy_name=values["policy_name"],
         version=next_policy_version(db, values["policy_name"]),
         is_current=0,
@@ -797,7 +860,7 @@ def approve_reference_package(db: Session, package: ReferencePackage, actor: Any
         )
     payload = _stored_payload(package)
     _assert_no_placeholder_evidence(payload)
-    if db.execute(text(RELEASE_COMPROMISE_SQL), {"package_row_id": package.id}).first():
+    if _release_compromised(db, package):
         raise ReferencePackageError(
             ReasonCode.IC_FOUR_EYES_REQUIRED,
             "Ein an der Vorbereitung beteiligtes Konto ist als kompromittiert gemeldet. "
@@ -888,7 +951,7 @@ def release_package_status(db: Session, ref: Any) -> str | None:
     package = db.get(ReferencePackage, parsed[0])
     if package is None:
         return None
-    if db.execute(text(RELEASE_COMPROMISE_SQL), {"package_row_id": package.id}).first():
+    if _release_compromised(db, package):
         return EFFECTIVE_STATUS_COMPROMISED
     return package.status
 

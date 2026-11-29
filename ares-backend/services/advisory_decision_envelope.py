@@ -120,7 +120,7 @@ from services.effective_input_manifest import (
     legacy_projection_allowed,
     empty_required_kinds,
 )
-from services.tenant_context import set_tenant_context
+from services.tenant_context import operator_bypass, set_tenant_context
 
 logger = logging.getLogger(__name__)
 
@@ -304,6 +304,19 @@ def _p5_bindings(ta: Any, parameter_set_hash: str | None, goal_metric_hash: str 
     return out
 
 
+def _release_compromised(db: Session, package_row_id: str) -> bool:
+    """H-210 Pflichtfix 2: beteiligte Konten koennen in einer anderen Firma
+    liegen (``users`` unter FORCE RLS); nur fuer diese Pruefung sichtbar."""
+    try:
+        dialect = db.get_bind().dialect.name
+    except Exception:  # noqa: BLE001 -- Test-Session ohne Bindung
+        dialect = ""
+    if dialect != "postgresql":
+        return db.execute(text(RELEASE_COMPROMISE_SQL), {"package_row_id": package_row_id}).first() is not None
+    with operator_bypass(db):
+        return db.execute(text(RELEASE_COMPROMISE_SQL), {"package_row_id": package_row_id}).first() is not None
+
+
 def p5_decision_hashes(db: Session, *, mandate: Any, ta: Any) -> tuple[str, str]:
     """``(parameter_set_hash, goal_metric_payload_hash)`` der Soll-Allokation,
     fail-closed (``ParameterSetMissing`` / ``GoalMetricUncertified``)."""
@@ -323,7 +336,7 @@ def p5_decision_hashes(db: Session, *, mandate: Any, ta: Any) -> tuple[str, str]
     ref = parse_release_ref(record.get("ic_release_ref")) if isinstance(record, dict) else None
     package = db.get(ReferencePackage, ref[0]) if ref else None
     package_status = package.status if package is not None else None
-    if package is not None and db.execute(text(RELEASE_COMPROMISE_SQL), {"package_row_id": package.id}).first():
+    if package is not None and _release_compromised(db, package.id):
         package_status = EFFECTIVE_STATUS_COMPROMISED
     assert_release_still_valid(record, package_status)
     goal_payload = build_goal_metric_payload(

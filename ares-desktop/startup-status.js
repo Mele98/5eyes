@@ -37,6 +37,26 @@ const STARTUP_REASONS = Object.freeze({
   BACKEND_STARTUP_FAILED: ['backend_startup_failed', true],
 });
 
+/**
+ * Entfernt genau den Eintrag selbst, nie ein Ziel: Datei oder Symlink per
+ * unlink; eine Windows-Junction (Reparse-Point auf einen Ordner) laesst sich
+ * nicht per unlink loeschen -- dann rmdir auf den Link (nicht rekursiv, das
+ * Ziel und sein Inhalt bleiben unberuehrt).
+ */
+function removeEntry(target, fsImpl) {
+  try {
+    fsImpl.unlinkSync(target);
+    return;
+  } catch (_error) {
+    // weiter unten: Junction/Ordner-Link
+  }
+  try {
+    if (fsImpl.lstatSync(target).isSymbolicLink()) fsImpl.rmdirSync(target);
+  } catch (_error) {
+    // nicht vorhanden oder nicht entfernbar; der naechste Kanal nutzt einen neuen Namen
+  }
+}
+
 function removeLeftovers(runtimeDir, fsImpl) {
   let names = [];
   try {
@@ -46,12 +66,8 @@ function removeLeftovers(runtimeDir, fsImpl) {
   }
   for (const name of names) {
     if (!STATUS_FILE_PATTERN.test(name) && !TEMP_FILE_PATTERN.test(name)) continue;
-    try {
-      // unlink entfernt bei einem Symlink nur den Link, nie das Ziel.
-      fsImpl.unlinkSync(path.join(runtimeDir, name));
-    } catch (_error) {
-      // bleibt liegen; der naechste Kanal nutzt ohnehin einen neuen Namen
-    }
+    // entfernt bei einem Symlink/einer Junction nur den Link, nie das Ziel.
+    removeEntry(path.join(runtimeDir, name), fsImpl);
   }
 }
 
@@ -164,14 +180,14 @@ function readStartupStatus(channel, { fsImpl = fs, now = Date.now, getuid = proc
     if (fd !== null) {
       try { fsImpl.closeSync(fd); } catch (_error) { /* bereits zu */ }
     }
-    try { fsImpl.unlinkSync(file); } catch (_error) { /* nicht vorhanden */ }
+    removeEntry(file, fsImpl);
   }
 }
 
 /** Raeumt die Statusdatei weg, falls das Backend normal laeuft oder endet. */
 function discardStartupStatus(channel, { fsImpl = fs } = {}) {
   if (!channel || typeof channel.file !== 'string') return;
-  try { fsImpl.unlinkSync(channel.file); } catch (_error) { /* nicht vorhanden */ }
+  removeEntry(channel.file, fsImpl);
 }
 
 module.exports = {
