@@ -142,7 +142,9 @@ def test_kn_u_mandate_switch_banner_and_new_mandate(server):
             page.wait_for_timeout(2500)
             tiles_b2 = _tiles(page)
             _shot(page, "knu_e2e2_01_review_B_nach_reload.png", "#page-rv")
-            # Abmelden mit echtem Mausklick (letzter Schritt).
+            # Abmelden mit echtem Mausklick (letzter Schritt). H-211: "Abmelden"
+            # steht im Kontomenue rechts oben (hud-calm.js) -- erst Menue oeffnen.
+            page.locator("#btn-user-menu").click(timeout=8000)
             page.locator("#btn-logout").click(timeout=8000)
             page.wait_for_timeout(1500)
             logged_out = page.is_visible("#login-username")

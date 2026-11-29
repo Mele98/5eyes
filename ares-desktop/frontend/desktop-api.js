@@ -101,3 +101,14 @@
   script.defer = true;
   (document.head || document.documentElement).appendChild(script);
 })();
+
+// H-211: ruhige Oberflaeche (Kontomenue, Schrittnamen, Ein-Zeilen-Hinweis,
+// keine doppelten Knoepfe, eingeklappte Ablage). Eigenes Modul
+// (frontend/hud-calm.js); reine Darstellung, keine Fachlogik.
+(function () {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+  var script = document.createElement('script');
+  script.src = './hud-calm.js';
+  script.defer = true;
+  (document.head || document.documentElement).appendChild(script);
+})();

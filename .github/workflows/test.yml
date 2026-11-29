@@ -1007,6 +1007,16 @@ jobs:
         run: |
           python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/h210-ui             --startup-timeout 300 --test-timeout 300 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_h210_role_workspaces_ui.py -p no:xdist -rs --tb=short
 
+      # H-211: ruhige Oberflaeche im echten Browser (Kontomenue, Schrittnamen,
+      # Ein-Zeilen-Hinweis, keine doppelten Knoepfe, eingeklappte Ablage,
+      # kleine Register, Review ohne leere Kacheln). Playwright Pflicht.
+      - name: Ruhige Oberflaeche (H-211, Playwright Pflicht)
+        working-directory: ares-backend
+        env:
+          ARES_REQUIRE_PLAYWRIGHT: "1"
+        run: |
+          python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/h211-ui             --startup-timeout 300 --test-timeout 300 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_h211_hud_calm_ui.py -p no:xdist -rs --tb=short
+
       # L2b (H-190): Beratungsvertrag in der Classic-Vertragsmaske im echten
       # Browser (Ort Pflicht, Vorschau als Entwurf, deutsche Sperrgruende,
       # Rolle Lesend ohne Schreibrecht). Playwright Pflicht.

@@ -1,0 +1,362 @@
+/*
+ * H-211 Ruhige Oberflaeche (Owner-Auftrag 2026-11-29: "die Software erschlaegt
+ * Kunde und Kundenberater"). Reine Darstellungs-Schicht, nachgeladen wie
+ * role-workspaces.js (Monolith-Budget 0). Es wird nichts entfernt, nur
+ * geordnet:
+ *
+ *  1. Kontomenue: Darstellung, 2FA, Kalender und Abmelden wandern in EIN Menue
+ *     rechts oben (dieselben Knoepfe mit denselben IDs/Handlern, nur
+ *     umgehaengt). Die Kopfzeile behaelt Aktualisieren, Ansicht, + Mandat und
+ *     die rollenabhaengigen Knoepfe.
+ *  2. Schritte 1-7 tragen ihren Namen bis 1181 px Breite (vorher ab 1440 px nur
+ *     Nummern); darunter bleibt der Kompaktmodus.
+ *  3. Hinweis "Datenuebermittlung pausiert": eine Zeile, Klick klappt auf.
+ *     Der Text bleibt vollstaendig im DOM (role=alert), nichts wird verborgen.
+ *  4. Doppelte Knoepfe: "Weiter"-Knoepfe im Seitenkopf, die in der Fusszeile
+ *     identisch stehen, und die Cashflow-Erfassungsknoepfe, die in den Karten
+ *     identisch stehen, werden im Kopf ausgeblendet.
+ *  5. Neue Mandate ohne Strategie: die leeren Kennzahl-Kacheln im Review sind
+ *     ausgeblendet, bis eine Strategie existiert (die Hinweiskarte bleibt).
+ *  6. Dokumentenablage in den Stammdaten ist eingeklappt (Klick auf den Kopf
+ *     klappt auf/zu).
+ *  7. Kleine Kundenregister (bis 15 Mandate) zeigen alle Mandate direkt; die
+ *     A-Z-Leiste und "Alle anzeigen/Ausblenden" erscheinen erst ab 16 Mandaten.
+ *  8. "Kundengespraech": ein Knopf blendet alles aus, was der Kunde neben dem
+ *     Berater nicht sehen soll oder nicht braucht -- Kundenliste (Namen anderer
+ *     Kunden!), interne Hinweise, Konto/Administration und Werkzeugmenues.
+ *     Schritte, Seitenkopf (mit dem eigenen Mandat) und Inhalte bleiben.
+ *     Nie gespeichert: jede Sitzung startet im normalen Arbeitsmodus.
+ *
+ * Fachliche Inhalte (Risikoprofil-Fragen, Kundenmaske, Zahlen) bleiben
+ * unveraendert. Der Server sperrt unabhaengig von dieser Darstellung.
+ */
+(function () {
+  'use strict';
+  if (typeof document === 'undefined' || typeof window === 'undefined') return;
+  if (window.AresHudCalm) return;
+
+  var MENU_ITEMS = ['btn-theme-toggle', 'btn-2fa', 'btn-cal-feed', 'btn-logout'];
+  var SMALL_REGISTER = 15;
+  var TALK_ROLES = ['advisor', 'admin'];
+
+  function byId(id) { return document.getElementById(id); }
+
+  function user() {
+    /* global currentUser */  // Monolith: let currentUser (nicht auf window)
+    return (typeof currentUser !== 'undefined' && currentUser) || null;
+  }
+
+  function css() {
+    if (byId('hc-css') || !document.head) return;
+    var st = document.createElement('style');
+    st.id = 'hc-css';
+    st.textContent = ''
+      // 1. Kontomenue
+      + '.topbar .tr{position:relative}'
+      + '#hc-user-menu{position:absolute;top:44px;right:10px;min-width:220px;background:var(--surface,#fff);'
+      + 'border:1px solid var(--b1,#d8dde6);border-radius:var(--r2,8px);box-shadow:0 10px 30px rgba(0,0,0,.18);'
+      + 'padding:6px;z-index:1000;display:flex;flex-direction:column;gap:2px}'
+      + '#hc-user-menu[hidden]{display:none}'
+      + '#hc-user-menu .hc-who{font-size:12px;color:var(--n5,#667);padding:6px 10px 8px;border-bottom:1px solid var(--b1,#e3e6ec);margin-bottom:4px}'
+      + '#hc-user-menu .t-btn{display:block;width:100%;text-align:left;background:transparent!important;'
+      + 'color:var(--n8,#1b2433)!important;padding:8px 10px!important;font-weight:500;border-radius:6px}'
+      + '#hc-user-menu .t-btn:hover,#hc-user-menu .t-btn:focus-visible{background:var(--n1,#f1f3f7)!important}'
+      + '#hc-user-menu #btn-theme-toggle::after{content:"  Hell / Dunkel"}'
+      + '#hc-user-menu #btn-2fa::before{content:"Zwei-Faktor-Anmeldung ("}#hc-user-menu #btn-2fa::after{content:")"}'
+      + '#hc-user-menu #btn-cal-feed::after{content:" (Outlook-Abo)"}'
+      + '#btn-user-menu{min-width:40px}'
+      // 2. Schritte mit Namen bis 1181 px (ueberschreibt den Kompaktmodus ab 1440 px)
+      + '@media(min-width:1181px){.topbar .tnav .tstep:not(.active){font-size:11px;gap:4px;padding:0 7px}'
+      + '.topbar .tnav .tstep:not(.active) .sn{font-size:10px}.topbar .tnav .tstep.active{font-size:11px}}'
+      // 3. Ein-Zeilen-Hinweis
+      + '#pg-egress-banner:not(.hc-open){white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;max-height:30px}'
+      + '#pg-egress-banner:not(.hc-open) details{display:none!important}'
+      + '#pg-egress-banner.hc-open{white-space:normal}'
+      // 5. leere Kennzahlen im Review ohne Strategie
+      + '#page-rv:has(#rv-hero[data-rv-mask="none"]) .rv-cockpit-grid,'
+      + '#page-rv:has(#rv-hero[data-rv-mask="none"]) .rv-cockpit-tile:has(#rv-goal-achievability-list),'
+      + '#page-rv:has(#rv-hero[data-rv-mask="none"]) .rv-final-kpis{display:none!important}'
+      + '#page-rv:has(#rv-hero[data-rv-mask="none"]) .rv-review-overview>#sr-riskprofile-card{grid-column:1/-1}'
+      // 6. Dokumentenablage einklappbar
+      + '.hc-collapsible>.chd{cursor:pointer;user-select:none}'
+      + '.hc-collapsible>.chd .hc-chev{margin-left:auto;font-size:12px;color:var(--n5,#667)}'
+      + '.hc-collapsible.hc-closed>.cbody{display:none}'
+      // 7. A-Z-Leiste erst bei groesseren Registern
+      + 'body.hc-small-register #sb-az,body.hc-small-register #pb{display:none}'
+      // 8. Kundengespraech
+      + 'body.hc-talk .layout>.sidebar,body.hc-talk #pg-egress-banner,body.hc-talk #btn-user-menu,'
+      + 'body.hc-talk #hc-user-menu,body.hc-talk #btn-mask-refresh,body.hc-talk #btn-admin-open,'
+      + 'body.hc-talk #btn-team,body.hc-talk #btn-prov,body.hc-talk #btn-publication-inbox,'
+      + 'body.hc-talk #btn-presentation-mode-toggle,body.hc-talk .topbar .tr>button[onclick="om(\'m-nc\')"],'
+      + 'body.hc-talk .ph-more,body.hc-talk #current-user-label{display:none!important}'
+      + 'body.hc-talk .layout{margin-top:48px!important;height:calc(100vh - 48px)!important}'
+      + '#btn-client-talk.hc-on{background:var(--g4)!important;color:var(--chrome-n8)!important}'
+      // 4. doppelte Knoepfe
+      + '.hc-dup{display:none!important}';
+    document.head.appendChild(st);
+  }
+
+  // ---------------------------------------------------------------- 1. Kontomenue
+  function initials() {
+    var u = user();
+    var name = String((u && (u.full_name || u.username)) || '').trim();
+    if (!name) return 'Konto';
+    var parts = name.replace(/\(.*?\)/g, '').trim().split(/\s+/).filter(Boolean);
+    var ini = parts.length > 1 ? parts[0][0] + parts[parts.length - 1][0] : name.slice(0, 2);
+    return ini.toUpperCase();
+  }
+
+  function closeMenu() {
+    var menu = byId('hc-user-menu'), btn = byId('btn-user-menu');
+    if (menu) menu.hidden = true;
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+  }
+
+  function toggleMenu(ev) {
+    if (ev) ev.stopPropagation();
+    var menu = byId('hc-user-menu'), btn = byId('btn-user-menu');
+    if (!menu || !btn) return;
+    var open = menu.hidden;
+    menu.hidden = !open;
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) {
+      var first = Array.prototype.find.call(menu.querySelectorAll('button'), function (b) {
+        return b.style.display !== 'none';
+      });
+      if (first && first.focus) first.focus();
+    }
+  }
+
+  function ensureMenu() {
+    var logout = byId('btn-logout');
+    if (!logout || !logout.parentNode) return;
+    var bar = logout.closest ? logout.closest('.tr') : null;
+    if (!bar && byId('hc-user-menu')) bar = byId('hc-user-menu').parentNode;
+    if (!bar) return;
+    var btn = byId('btn-user-menu');
+    var menu = byId('hc-user-menu');
+    if (!btn) {
+      btn = document.createElement('button');
+      btn.type = 'button';
+      btn.id = 'btn-user-menu';
+      btn.className = 't-btn';
+      btn.setAttribute('aria-haspopup', 'menu');
+      btn.setAttribute('aria-expanded', 'false');
+      btn.title = 'Konto: Darstellung, Zwei-Faktor-Anmeldung, Kalender, Abmelden';
+      btn.style.cssText = 'background:rgba(201,168,76,0.12);color:var(--g4)';
+      btn.addEventListener('click', toggleMenu);
+      bar.appendChild(btn);
+    }
+    if (!menu) {
+      menu = document.createElement('div');
+      menu.id = 'hc-user-menu';
+      menu.setAttribute('role', 'menu');
+      menu.hidden = true;
+      var who = document.createElement('div');
+      who.className = 'hc-who';
+      who.id = 'hc-user-menu-who';
+      menu.appendChild(who);
+      menu.addEventListener('click', function (ev) {
+        var t = ev.target && ev.target.closest ? ev.target.closest('button') : null;
+        if (t) setTimeout(closeMenu, 0);
+      });
+      bar.appendChild(menu);
+    }
+    MENU_ITEMS.forEach(function (id) {
+      var el = byId(id);
+      if (el && el.parentNode !== menu) {
+        el.setAttribute('role', 'menuitem');
+        menu.appendChild(el);
+      }
+    });
+    // Freigabe-Inbox der Pruefperson (role-ui.js haengt sie vor "Abmelden"):
+    // gehoert sichtbar in die Kopfzeile, nicht ins Menue.
+    var inbox = byId('btn-publication-inbox');
+    if (inbox && inbox.parentNode === menu) bar.insertBefore(inbox, btn);
+    var loggedIn = !!user() && logout.style.display !== 'none';
+    btn.style.display = loggedIn ? '' : 'none';
+    if (!loggedIn) closeMenu();
+    var label = initials();
+    if (btn.textContent !== label + ' ▾') btn.textContent = label + ' ▾';
+    var who = byId('hc-user-menu-who');
+    var u = user();
+    if (who) who.textContent = u ? ((u.full_name || u.username || '') + (u.role ? ' · ' + roleLabel(u.role) : '')) : '';
+  }
+
+  function roleLabel(role) {
+    return ({
+      advisor: 'Beratung', admin: 'Firmen-Admin', super_admin: 'Plattform-Betrieb',
+      portfolio_management: 'Portfolio Management', readonly: 'Lesend', compliance_reviewer: 'Prüfperson'
+    })[role] || role;
+  }
+
+  // ---------------------------------------------------------------- 8. Kundengespraech
+  function setTalk(on) {
+    document.body.classList.toggle('hc-talk', !!on);
+    var btn = byId('btn-client-talk');
+    if (!btn) return;
+    btn.classList.toggle('hc-on', !!on);
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    var text = on ? 'Gespräch beenden' : 'Kundengespräch';
+    if (btn.textContent !== text) btn.textContent = text;
+    btn.title = on
+      ? 'Zurück zur Arbeitsansicht (Kundenliste, Hinweise, Werkzeuge)'
+      : 'Ansicht für das Gespräch mit dem Kunden: ohne Kundenliste, interne Hinweise und Werkzeuge';
+  }
+
+  function ensureTalkButton() {
+    var anchor = byId('btn-presentation-mode-toggle');
+    var bar = anchor && anchor.parentNode;
+    if (!bar) return;
+    var btn = byId('btn-client-talk');
+    if (!btn) {
+      btn = document.createElement('button');
+      btn.type = 'button';
+      btn.id = 'btn-client-talk';
+      btn.className = 't-btn';
+      btn.style.cssText = 'background:rgba(201,168,76,0.12);color:var(--g4)';
+      btn.addEventListener('click', function () { setTalk(!document.body.classList.contains('hc-talk')); });
+      bar.insertBefore(btn, anchor);
+      setTalk(false);
+    }
+    var u = user();
+    var allowed = !!u && TALK_ROLES.indexOf(u.role) >= 0;
+    btn.style.display = allowed ? '' : 'none';
+    if (!allowed && document.body.classList.contains('hc-talk')) setTalk(false);
+  }
+
+  // ---------------------------------------------------------------- 3. Hinweis
+  function bindBanner() {
+    var b = byId('pg-egress-banner');
+    if (!b || b.getAttribute('data-hc') === '1') return;
+    b.setAttribute('data-hc', '1');
+    b.title = 'Klicken für alle Angaben';
+    b.addEventListener('click', function (ev) {
+      var t = ev.target;
+      if (t && t.closest && (t.closest('button') || t.closest('summary'))) return;
+      b.classList.toggle('hc-open');
+    });
+  }
+
+  // ---------------------------------------------------------------- 4. Doppelte Knoepfe
+  function markDuplicates() {
+    Array.prototype.forEach.call(document.querySelectorAll('.page'), function (page) {
+      var head = page.querySelector('.ph .ph-r');
+      if (!head) return;
+      var footer = page.querySelector('.cnav');
+      var footerClicks = {};
+      if (footer) {
+        Array.prototype.forEach.call(footer.querySelectorAll('button[onclick]'), function (b) {
+          footerClicks[b.getAttribute('onclick')] = true;
+        });
+      }
+      Array.prototype.forEach.call(head.children, function (b) {
+        if (!b.matches || !b.matches('button[onclick]')) return;
+        var oc = b.getAttribute('onclick');
+        var dupNext = /^go\(|^goFrom/.test(oc) && footerClicks[oc];
+        var dupCapture = page.id === 'page-cf' && (/^openNewCashflow\('(Income|Expense)'\)$/.test(oc) || oc === "om('m-nz')");
+        if (dupNext || dupCapture) b.classList.add('hc-dup');
+      });
+    });
+  }
+
+  // ---------------------------------------------------------------- 6. Dokumente
+  function bindDocuments() {
+    var hub = byId('sd-output-hub');
+    var card = hub && hub.closest ? hub.closest('.card') : null;
+    if (!card) return;
+    var chd = card.querySelector(':scope > .chd');
+    if (!chd) return;
+    if (!card.classList.contains('hc-collapsible')) {
+      card.classList.add('hc-collapsible', 'hc-closed');
+      var chev = document.createElement('span');
+      chev.className = 'hc-chev';
+      chev.id = 'hc-docs-toggle';
+      chd.appendChild(chev);
+      chd.setAttribute('role', 'button');
+      chd.setAttribute('tabindex', '0');
+      var flip = function () { card.classList.toggle('hc-closed'); updateDocs(card); };
+      chd.addEventListener('click', flip);
+      chd.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); flip(); }
+      });
+    }
+    updateDocs(card);
+  }
+
+  function updateDocs(card) {
+    var chev = byId('hc-docs-toggle');
+    var chd = card.querySelector(':scope > .chd');
+    if (!chev || !chd) return;
+    var closed = card.classList.contains('hc-closed');
+    var text = closed ? 'anzeigen ▾' : 'einklappen ▴';
+    if (chev.textContent !== text) chev.textContent = text;
+    chd.setAttribute('aria-expanded', closed ? 'false' : 'true');
+  }
+
+  // ---------------------------------------------------------------- 7. Register
+  function syncRegister() {
+    var list = byId('sbl');
+    if (!list) return;
+    var count = list.querySelectorAll('.client').length;
+    var small = count > 0 && count <= SMALL_REGISTER;
+    document.body.classList.toggle('hc-small-register', small);
+    if (!small || typeof window.applyRegisterView !== 'function') return;
+    // Kleine Register: ohne A-Z-Leiste und ohne Umschalter muss die Liste bei
+    // leerem Suchfeld immer vollstaendig sichtbar sein (auch nach einer Suche,
+    // die "Alle anzeigen" im Monolithen zuruecksetzt).
+    var search = byId('client-search');
+    var query = String((search && search.value) || '').trim();
+    if (!query && window.registerShowAll !== true) {
+      window.registerShowAll = true;
+      window.applyRegisterView();
+    }
+  }
+
+  function tick() {
+    try { ensureMenu(); } catch (e) { /* Kopfzeile noch nicht bereit */ }
+    try { ensureTalkButton(); } catch (e) { /* Kopfzeile noch nicht bereit */ }
+    try { bindBanner(); } catch (e) { /* ohne Hinweis */ }
+    try { markDuplicates(); } catch (e) { /* Seite laedt */ }
+    try { bindDocuments(); } catch (e) { /* Stammdaten laden */ }
+    try { syncRegister(); } catch (e) { /* Register laedt */ }
+  }
+
+  function start() {
+    css();
+    tick();
+    document.addEventListener('click', function (ev) {
+      var menu = byId('hc-user-menu'), btn = byId('btn-user-menu');
+      if (!menu || menu.hidden) return;
+      if (menu.contains(ev.target) || (btn && btn.contains(ev.target))) return;
+      closeMenu();
+    });
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape') {
+        var menu = byId('hc-user-menu');
+        if (menu && !menu.hidden) { closeMenu(); var b = byId('btn-user-menu'); if (b) b.focus(); }
+      }
+    });
+    if (typeof MutationObserver === 'function' && document.body) {
+      var pending = false;
+      new MutationObserver(function () {
+        if (pending) return;
+        pending = true;
+        setTimeout(function () { pending = false; tick(); }, 50);
+      }).observe(document.body, { childList: true, subtree: true });
+    }
+    setInterval(tick, 1000);
+  }
+
+  window.AresHudCalm = {
+    SMALL_REGISTER: SMALL_REGISTER,
+    MENU_ITEMS: MENU_ITEMS.slice(),
+    tick: tick,
+    openMenu: function () { var m = byId('hc-user-menu'); if (m && m.hidden) toggleMenu(); },
+    closeMenu: closeMenu,
+    setTalk: setTalk
+  };
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+  else start();
+})();
