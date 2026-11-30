@@ -6811,7 +6811,8 @@ def generate_recommendation_run(
     # der fruehere Suitability-Relaxation-Fallback-Pfad ist entfernt -- ein
     # Produkt ausserhalb seines Risikobands/Service-Modus wird nicht mehr
     # als letzter Ausweg wieder zum Kandidaten (Spec Section 9.2).
-    from services.product_eligibility import ProductEvidenceContext, customer_exclusion_evidence, derive_service_mode, is_eligible_candidate, mandate_tenant_id, snapshot_run_product_evidence
+    from services.product_eligibility import ProductEvidenceContext, customer_exclusion_evidence, derive_service_mode, is_eligible_candidate, mandate_tenant_id, require_configured_product_universe, snapshot_run_product_evidence
+    require_configured_product_universe(products, jurisdiction=jurisdiction)  # H-212: leeres Universum = typisierter Block
     service_mode, run_tenant_id = derive_service_mode(mandate), mandate_tenant_id(mandate)
     exclusion_evidence = customer_exclusion_evidence(db, mandate)  # E2b N1: nur belegte Produkte
 

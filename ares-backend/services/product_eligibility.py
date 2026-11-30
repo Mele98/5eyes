@@ -1195,6 +1195,34 @@ def _evidence_reason(code: str) -> ReasonCode:
     return ReasonCode.PRODUCT_EVIDENCE_MISSING
 
 
+PRODUCT_UNIVERSE_NOT_CONFIGURED_MESSAGE = (
+    "Für diese Firma ist noch kein Produktuniversum eingerichtet: Es gibt keine "
+    "aktiven Produkte, aus denen ein Portfolio gebildet werden kann. Bitte die "
+    "Administration informieren (Produkte erfassen, Nachweise hinterlegen und "
+    "freigeben lassen). Kundenrestriktionen zu lockern hilft hier nicht."
+)
+
+
+def require_configured_product_universe(products, *, jurisdiction: str | None) -> None:
+    """H-212 (H-208 §3): leerer bzw. nicht eingerichteter Produktkatalog ist
+    ein typisierter fail-closed Block -- vor jeder Produktauswahl.
+
+    ``products`` ist genau der Kandidatenpool des Laufs (Tenant-sichtbar,
+    aktiv, nach Positivliste/Jurisdiktion gefiltert). Ist er leer, gibt es
+    nichts auszuwaehlen; frueher endete das als Freitext "Produktselektion
+    unvollstaendig ... Restriktionen lockern" und lenkte den Berater auf die
+    Kundenpraeferenzen statt auf das fehlende Universum der Firma. Es werden
+    keine Produkte erfunden und kein Musterkatalog angelegt."""
+    if products:
+        return
+    raise DomainError(
+        ReasonCode.PRODUCT_UNIVERSE_NOT_CONFIGURED,
+        PRODUCT_UNIVERSE_NOT_CONFIGURED_MESSAGE,
+        http_status=409,
+        extra={"jurisdiction": jurisdiction or None},
+    )
+
+
 def _raise_product_evidence(issue: dict, *, channel: str) -> None:
     raise DomainError(
         _evidence_reason(issue["reason_code"]),
