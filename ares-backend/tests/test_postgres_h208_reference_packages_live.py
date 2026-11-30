@@ -453,3 +453,109 @@ def test_identity_scope_is_transaction_local_and_never_outlives_its_query(pg_rls
         assert _visible_users(db) == {"alias-b", "freigeber-b"}
     finally:
         _close(db)
+
+
+def test_pending_foreign_tenant_write_never_rides_the_identity_window(pg_rls):
+    """H-212 C-H212-955-01: eine offene ORM-Aenderung fuer eine FREMDE Firma
+    darf im Bypass-Fenster der Personenpruefung nicht (per Autoflush) mit
+    durchrutschen. Sie wird vorher unter normaler RLS geschrieben und scheitert
+    dort; danach ist nichts gespeichert und kein Bypass aktiv."""
+    from types import SimpleNamespace
+
+    db = _app_session(pg_rls, "t-b")
+    try:
+        approver = db.get(User, "freigeber-b")
+        _ = approver.email  # eigenes Konto vor dem Test geladen
+        db.add(User(id="eingeschleust-a", username="eingeschleust-a", tenant_id="t-a", role="admin",
+                    password_hash="x", full_name="Fremdfirma (Test)", email="x@synthetic.invalid",
+                    is_active=1, created_at=NOW, updated_at=NOW))
+        package = SimpleNamespace(prepared_by="vorbereiter-a", submitted_by="vorbereiter-a")
+        with pytest.raises(DBAPIError):
+            lc._same_person_as_earlier_actor(db, approver, package)
+        db.rollback()
+        assert db.execute(text("SELECT current_setting('app.rls_bypass', true)")).scalar() != "on"
+    finally:
+        _close(db)
+    with pg_rls["engine"].connect() as conn:  # Eigentuemer-Sicht: nichts gespeichert
+        assert conn.execute(text("SELECT count(*) FROM users WHERE id = 'eingeschleust-a'")).scalar() == 0
+
+    db = _app_session(pg_rls, "t-b")
+    try:  # ohne offene Aenderung: Pruefung laeuft und erkennt die Person der anderen Firma
+        package = SimpleNamespace(prepared_by="vorbereiter-a", submitted_by="vorbereiter-a")
+        assert lc._same_person_as_earlier_actor(db, db.get(User, "alias-b"), package) is True
+        assert lc._same_person_as_earlier_actor(db, db.get(User, "freigeber-b"), package) is False
+        assert _visible_users(db) == {"alias-b", "freigeber-b"}
+    finally:
+        _close(db)
+
+
+def test_pending_foreign_tenant_write_never_rides_the_sealing_compromise_window(pg_rls):
+    """H-212 C-H212-955-01 (Versiegelungspfad p5): dieselbe Abschirmung."""
+    import services.advisory_decision_envelope as ade
+
+    db = _app_session(pg_rls, "t-b")
+    try:
+        db.add(User(id="eingeschleust-p5", username="eingeschleust-p5", tenant_id="t-a", role="admin",
+                    password_hash="x", full_name="Fremdfirma (Test)", email="p5@synthetic.invalid",
+                    is_active=1, created_at=NOW, updated_at=NOW))
+        with pytest.raises(DBAPIError):
+            ade._release_compromised(db, "gibt-es-nicht")
+        db.rollback()
+        assert db.execute(text("SELECT current_setting('app.rls_bypass', true)")).scalar() != "on"
+        assert ade._release_compromised(db, "gibt-es-nicht") is False  # ohne offene Aenderung: laeuft
+    finally:
+        _close(db)
+    with pg_rls["engine"].connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM users WHERE id = 'eingeschleust-p5'")).scalar() == 0
+
+
+def test_preflight_lists_inconsistent_legacy_rows_and_the_upgrade_stays_fail_closed():
+    """H-212 Betriebsauflage: der rein lesende Preflight nennt die zustandsfremde
+    Altzeile mit ID; das Upgrade bricht dann ab (CHECK prueft den Bestand),
+    der Bestand bleibt unveraendert -- erst nach Bereinigung laeuft es durch."""
+    pytest.importorskip("psycopg")
+    import importlib.util
+    from pathlib import Path
+
+    from alembic import command
+
+    path = Path(__file__).resolve().parents[1] / "scripts" / "preflight_reference_packages.py"
+    spec = importlib.util.spec_from_file_location("preflight_reference_packages", path)
+    preflight = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(preflight)
+
+    admin, schema, scoped, engine = _schema_engine("h212pre")
+    try:
+        cfg = _alembic_cfg(scoped)
+        command.upgrade(cfg, SHARED)
+        with engine.begin() as conn:
+            _raw_insert(conn, "tenants", id="t-a", display_name="t-a", slug="t-a")
+            _raw_insert(conn, "users", id="vorbereiter", username="vorbereiter", tenant_id="t-a",
+                        role="portfolio_management", email="v@synthetic.invalid")
+            conn.execute(text(
+                "INSERT INTO reference_packages (id, package_id, package_version, format_version, "
+                "canonical_payload_json, content_sha256, status, prepared_by, prepared_at, created_at, updated_at) "
+                "VALUES ('alt-1', 'alt-1', 1, 'x', '{}', :h, 'DRAFT', 'vorbereiter', :n, :n, :n)"),
+                {"h": "d" * 64, "n": NOW})
+            conn.execute(text(_LATE_SUPERSEDE), {"t": NOW, "id": "alt-1"})  # zustandsfremd
+        rows = preflight._postgres(POSTGRES_URL, schema)
+        assert rows == [("alt-1", "alt-1", 1, "DRAFT")]
+        assert preflight.report(rows) == 2
+        with pytest.raises(Exception):
+            command.upgrade(cfg, HEAD)
+        with engine.connect() as conn:
+            assert conn.execute(text("SELECT superseded_at FROM reference_packages WHERE id = 'alt-1'")).scalar() == NOW
+            assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == SHARED
+        # Entscheidungsangaben bleiben auch fuer den Betrieb unveraenderlich (Guard) ...
+        with pytest.raises(DBAPIError, match="unveraenderlich"):
+            with engine.begin() as conn:
+                conn.execute(text("UPDATE reference_packages SET superseded_at = NULL WHERE id = 'alt-1'"))
+        # ... freigegebener Weg fuer einen zustandsfremden ENTWURF: entfernen (danach neu importieren)
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM reference_packages WHERE id = 'alt-1'"))
+        assert preflight._postgres(POSTGRES_URL, schema) == []
+        command.upgrade(cfg, HEAD)
+        with engine.connect() as conn:
+            assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == HEAD
+    finally:
+        _drop(admin, schema, engine)
