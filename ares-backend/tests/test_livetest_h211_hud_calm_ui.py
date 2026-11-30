@@ -6,9 +6,9 @@ HOME/APPDATA, freier Port) und die echte ares.html:
 1. Kopfzeile: Darstellung, 2FA, Kalender und Abmelden stehen im Kontomenue;
    Menue oeffnet per Klick, schliesst mit Escape und per Klick daneben;
    Abmelden per echtem Klick.
-2. Die Schritte 1-7 tragen bei 1366 px ihren Namen und passen in die Leiste;
-   wo der Platz nicht reicht (1280 px, Admin mit mehr Knoepfen), bleibt der
-   Kompaktmodus -- nie ein abgeschnittener Schritt.
+2. Die Schritte 1-7 tragen ihren Namen, wo er passt (breit: sichtbar); wo der
+   Platz nicht reicht, bleibt der Kompaktmodus -- in keiner Breite von 1024
+   bis 1680 px ein abgeschnittener Schritt (Berater und Admin).
 3. Der Hinweis "Datenuebermittlung" ist eine Zeile und klappt per Klick auf.
 4. Kleine Register zeigen das Mandat ohne A-Z-Klick, auch nach einer Suche.
 5. Doppelte Kopf-Knoepfe (Cashflow-Erfassung, Weiter) sind ausgeblendet.
@@ -225,21 +225,26 @@ def test_advisor_sees_a_calm_workspace(server):
             assert not _visible(page, "#btn-logout")
             page.evaluate(CLOSE)
 
-            # 2. Schrittnamen sichtbar bei 1366 px, Leiste ohne Ueberlauf
-            labels = page.evaluate(
-                "Array.from(document.querySelectorAll('.tnav .tstep')).map(function(s){"
-                "return [getComputedStyle(s).fontSize, s.innerText.replace(/^[\\s\\d]+/, '').trim()];})")
-            assert [lbl for _, lbl in labels] == STEPS, labels
-            assert all(size != "0px" for size, _ in labels), labels
-            assert page.evaluate(FITS), "Schritte passen nicht"
-            # 1280 px: Namen passen nicht -> Kompaktmodus, Leiste ohne Ueberlauf, Schritt 7 echt klickbar
-            page.set_viewport_size({"width": 1280, "height": 768})
+            # 2. Schrittnamen nach gemessenem Platz (schriftabhaengig: Windows/Linux
+            #    unterscheiden sich, deshalb keine feste Breite fuer "Namen sichtbar").
+            labels_js = ("Array.from(document.querySelectorAll('.tnav .tstep')).map(function(s){"
+                         "return [getComputedStyle(s).fontSize, s.innerText.replace(/^[\\s\\d]+/, '').trim()];})")
+            page.set_viewport_size({"width": 1680, "height": 900})
             page.wait_for_timeout(400)
-            assert page.evaluate(FITS), "Schritte laufen bei 1280 px ueber"
-            assert not page.evaluate("document.body.classList.contains('hc-steps-full')")
+            labels = page.evaluate(labels_js)
+            assert [lbl for _, lbl in labels] == STEPS, labels
+            assert all(size != "0px" for size, _ in labels), labels  # breit genug: Namen sichtbar
+            assert page.evaluate("document.body.classList.contains('hc-steps-full')")
+            # in jeder Breite: nie ein abgeschnittener Schritt (Namen oder Kompaktmodus)
+            for width in (1024, 1180, 1280, 1366, 1440, 1680):
+                page.set_viewport_size({"width": width, "height": 768})
+                page.wait_for_timeout(400)
+                assert page.evaluate(FITS), f"Schritte laufen bei {width} px ueber"
+            page.set_viewport_size({"width": 1024, "height": 768})
+            page.wait_for_timeout(400)
+            assert not page.evaluate("document.body.classList.contains('hc-steps-full')")  # Kompaktmodus
             page.set_viewport_size({"width": 1366, "height": 768})
             page.wait_for_timeout(400)
-            assert page.evaluate("document.body.classList.contains('hc-steps-full')")
 
             # 3. Hinweis Datenuebermittlung: eine Zeile, Klick klappt auf und zu
             _wait(page, "document.getElementById('pg-egress-banner')"
