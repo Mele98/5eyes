@@ -6807,10 +6807,9 @@ def generate_recommendation_run(
 
     # CERT-PRODUCT-ELIGIBILITY-001 (2026-10-09, Schritt 6/7): service_mode
     # wird serverseitig aus dem Mandat abgeleitet (nie vom Client), einmal
-    # pro Lauf, und bindet den governed-rule-Eligibility-Kern ein. Der
-    # der fruehere Suitability-Relaxation-Fallback-Pfad ist entfernt -- ein
-    # Produkt ausserhalb seines Risikobands/Service-Modus wird nicht mehr
-    # als letzter Ausweg wieder zum Kandidaten (Spec Section 9.2).
+    # pro Lauf, und bindet den governed-rule-Eligibility-Kern ein. Der fruehere
+    # Suitability-Relaxation-Fallback ist entfernt -- ein Produkt ausserhalb seines
+    # Risikobands/Service-Modus wird nie mehr Ausweich-Kandidat (Spec Section 9.2).
     from services.product_eligibility import ProductEvidenceContext, customer_exclusion_evidence, derive_service_mode, is_eligible_candidate, mandate_tenant_id, require_configured_product_universe, snapshot_run_product_evidence
     require_configured_product_universe(products, jurisdiction=jurisdiction)  # H-212: leeres Universum = typisierter Block
     service_mode, run_tenant_id = derive_service_mode(mandate), mandate_tenant_id(mandate)
