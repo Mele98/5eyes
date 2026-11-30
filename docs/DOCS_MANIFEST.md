@@ -78,6 +78,7 @@ derzeit 3 Dateien, deren Pfad einen frueheren Produktnamen enthaelt.
 | `docs/OFFLINE_MODE.md` | KEEP | Entwickler: Offline-Modus der Reporting-App (von Test gelesen) |
 | `docs/PENTEST_PREPARATION.md` | KEEP | Betreiber: Vorbereitung externer Pentest (von Test gelesen) |
 | `docs/PROPERTY_BASED_TESTING.md` | KEEP | Entwickler: Property-Based-Testing (von Test gelesen) |
+| `docs/REFERENZPAKETE_UPGRADE_PREFLIGHT.md` | KEEP | Betreiber: rein lesender Preflight und manueller Bereinigungsweg vor dem Upgrade der Referenzpakete |
 | `docs/RELEASE_TAGS.md` | KEEP | Entwickler: Release-Tag-Strategie (von Test gelesen) |
 | `docs/REPO_HYGIENE_2026-06-04.md` | ARCHIVE | Bestandsaufnahme Stashes/Branches vom 2026-06-04 |
 | `docs/RISK_QUESTIONNAIRE_SOURCE_NOTES.md` | KEEP | Entwickler/Compliance: Quellenabgleich des Risikofragebogens |

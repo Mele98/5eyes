@@ -313,8 +313,16 @@ def _release_compromised(db: Session, package_row_id: str) -> bool:
         dialect = ""
     if dialect != "postgresql":
         return db.execute(text(RELEASE_COMPROMISE_SQL), {"package_row_id": package_row_id}).first() is not None
-    with operator_bypass(db):
-        return db.execute(text(RELEASE_COMPROMISE_SQL), {"package_row_id": package_row_id}).first() is not None
+    # H-212 C-H212-955-01: im Bypass-Fenster genau diese eine SELECT-Abfrage --
+    # offene ORM-Aenderungen vorher unter normaler RLS schreiben, im Fenster kein
+    # Autoflush, Zeilen sofort materialisiert.
+    db.flush()
+    with db.no_autoflush:
+        if db.new or db.dirty or db.deleted:
+            raise RuntimeError("Offene ORM-Aenderungen: Identitaetsabfrage mit Bypass verweigert.")
+        with operator_bypass(db):
+            rows = list(db.execute(text(RELEASE_COMPROMISE_SQL), {"package_row_id": package_row_id}).all())
+    return bool(rows)
 
 
 def p5_decision_hashes(db: Session, *, mandate: Any, ta: Any) -> tuple[str, str]:
