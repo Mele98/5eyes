@@ -236,7 +236,7 @@ def test_advisor_sees_a_calm_workspace(server):
             assert all(size != "0px" for size, _ in labels), labels  # breit genug: Namen sichtbar
             assert page.evaluate("document.body.classList.contains('hc-steps-full')")
             # in jeder Breite: nie ein abgeschnittener Schritt (Namen oder Kompaktmodus)
-            for width in (1024, 1180, 1280, 1366, 1440, 1680):
+            for width in (1024, 1180, 1280, 1366, 1440, 1680, 1920):
                 page.set_viewport_size({"width": width, "height": 768})
                 page.wait_for_timeout(400)
                 assert page.evaluate(FITS), f"Schritte laufen bei {width} px ueber"
@@ -321,6 +321,35 @@ def test_advisor_sees_a_calm_workspace(server):
             assert _visible(page, ".layout > .sidebar") and _visible(page, "#btn-user-menu")
             assert _visible(page, "#pg-egress-banner")
 
+            # 9b. H-212 C-H212-957-02: offenes Fenster -> Eintritt verweigert (fail-closed);
+            #     bereits angezeigte Meldungen werden beim Eintritt ausgeblendet
+            page.evaluate("om('m-nc')")
+            _wait(page, "document.getElementById('m-nc').classList.contains('open')", timeout=5)
+            # Maus erreicht den Knopf hinter dem Fenster nicht; Tastatur schon (Fokus + Enter)
+            page.evaluate("document.getElementById('btn-client-talk').click()")
+            assert page.get_attribute("#btn-client-talk", "aria-pressed") == "false"
+            assert not page.evaluate("document.body.classList.contains('hc-talk')")
+            assert "offenen Fenster" in page.evaluate("document.getElementById('app-notice-stack').innerText")
+            page.evaluate("cm('m-nc')")
+            page.evaluate("showAppNotice({level:'info', message:'Meldung zu Fremdkunde Zeta (Test)'})")
+            page.click("#btn-client-talk")
+            assert page.get_attribute("#btn-client-talk", "aria-pressed") == "true"
+            visible_text = page.evaluate("document.body.innerText")
+            assert "Fremdkunde Zeta" not in visible_text
+            # 9c. H-212 C-H212-957-01: jeder Rollen-/Personenwechsel beendet den Modus
+            page.evaluate("currentUser = Object.assign({}, currentUser, {role: 'admin'})")
+            _wait(page, "!document.body.classList.contains('hc-talk')", timeout=3)
+            page.evaluate("currentUser = Object.assign({}, currentUser, {role: 'advisor'})")
+            page.wait_for_timeout(1200)
+            page.click("#btn-client-talk")
+            assert page.get_attribute("#btn-client-talk", "aria-pressed") == "true"
+            page.evaluate("currentUser = Object.assign({}, currentUser, {id: 'anderes-konto-test'})")
+            _wait(page, "!document.body.classList.contains('hc-talk')", timeout=3)
+            # 9d. jede umgehaengte/erzeugte ID genau einmal
+            for node_id in ("btn-user-menu", "hc-user-menu", "btn-client-talk", "btn-logout", "btn-2fa",
+                            "btn-cal-feed", "btn-theme-toggle"):
+                assert page.evaluate(f"document.querySelectorAll('#{node_id}').length") == 1, node_id
+
             # 8. Freigabe-Inbox bleibt in der Kopfzeile (so haengt role-ui.js sie ein)
             page.evaluate("(function(){var a=document.getElementById('btn-logout');"
                           "var b=document.createElement('button');b.id='btn-publication-inbox';"
@@ -342,7 +371,12 @@ def test_advisor_sees_a_calm_workspace(server):
                         " && document.getElementById('btn-admin-open').offsetParent !== null")
             assert _visible(page, "#btn-client-talk")
             page.wait_for_timeout(1200)  # ein Takt: Leiste neu vermessen
-            assert page.evaluate(FITS), "Admin: Schritte laufen bei 1366 px ueber"
+            for width in (1024, 1180, 1280, 1366, 1440, 1680, 1920):  # H-212 Pflichtnachtest
+                page.set_viewport_size({"width": width, "height": 800})
+                page.wait_for_timeout(400)
+                assert page.evaluate(FITS), f"Admin: Schritte laufen bei {width} px ueber"
+            for node_id in ("btn-user-menu", "hc-user-menu", "btn-client-talk", "btn-logout"):
+                assert page.evaluate(f"document.querySelectorAll('#{node_id}').length") == 1, node_id
             assert errors == [], errors
         finally:
             browser.close()

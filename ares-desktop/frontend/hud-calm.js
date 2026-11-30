@@ -93,6 +93,7 @@
       + 'body.hc-talk #btn-presentation-mode-toggle,body.hc-talk .topbar .tr>button[onclick="om(\'m-nc\')"],'
       + 'body.hc-talk .ph-more,body.hc-talk #current-user-label{display:none!important}'
       + 'body.hc-talk .layout{margin-top:48px!important;height:calc(100vh - 48px)!important}'
+      + '.app-notice[data-hc-talk-hidden]{display:none!important}'
       + '#btn-client-talk.hc-on{background:var(--g4)!important;color:var(--chrome-n8)!important}'
       // 4. doppelte Knoepfe
       + '.hc-dup{display:none!important}';
@@ -204,7 +205,27 @@
   }
 
   // ---------------------------------------------------------------- 8. Kundengespraech
+  // H-212 C-H212-957-02: Eintritt nur ohne offene Fenster (ein vor dem Klick
+  // geoeffnetes Fenster koennte Daten eines anderen Kunden zeigen). Fail-closed:
+  // nicht schliessen (keine ungespeicherten Eingaben verwerfen), sondern den
+  // Eintritt verweigern und den Grund nennen.
   function setTalk(on) {
+    var openOverlays = on ? Array.prototype.filter.call(document.querySelectorAll('.overlay.open'), function (o) {
+      return o.getClientRects().length > 0;
+    }) : [];
+    if (on && openOverlays.length) {
+      if (typeof window.showAppNotice === 'function') {
+        window.showAppNotice({ level: 'warn', message: 'Kundengespräch: Bitte zuerst alle offenen Fenster schliessen.' });
+      }
+      on = false;
+    }
+    if (on) {
+      // bereits angezeigte Meldungen (toast) koennen einen anderen Kunden nennen:
+      // ausblenden; neue Meldungen waehrend des Gespraechs betreffen das aktive Mandat.
+      Array.prototype.forEach.call(document.querySelectorAll('#app-notice-stack .app-notice'), function (n) {
+        n.setAttribute('data-hc-talk-hidden', '1');
+      });
+    }
     document.body.classList.toggle('hc-talk', !!on);
     try { fitSteps(); } catch (e) { /* ohne Leiste */ }
     var btn = byId('btn-client-talk');
@@ -332,7 +353,21 @@
     }
   }
 
+  // H-212 C-H212-957-01: jeder Wechsel von Person oder Rolle (auch Beratung <->
+  // Admin, Abmelden, neues Konto) beendet das Kundengespraech sofort.
+  var lastPrincipal = null, lastRole = null;
+  function watchPrincipal() {
+    var u = user();
+    var principal = u ? String(u.id || u.username || '') : null;
+    var currentRole = u ? String(u.role || '') : null;
+    if ((principal !== lastPrincipal || currentRole !== lastRole) && document.body.classList.contains('hc-talk')) {
+      setTalk(false);
+    }
+    lastPrincipal = principal; lastRole = currentRole;
+  }
+
   function tick() {
+    try { watchPrincipal(); } catch (e) { /* ohne Sitzung */ if (document.body.classList.contains('hc-talk')) setTalk(false); }
     try { ensureMenu(); } catch (e) { /* Kopfzeile noch nicht bereit */ }
     try { ensureTalkButton(); } catch (e) { /* Kopfzeile noch nicht bereit */ }
     try { fitSteps(); } catch (e) { /* Kopfzeile noch nicht bereit */ }
