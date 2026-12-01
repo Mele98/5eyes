@@ -209,7 +209,7 @@
   ],
   "GET /admin/reference-packages": [
    "get_current_user",
-   "require_reference_data_reader"
+   "require_reference_package_reader"
   ],
   "GET /admin/reference-packages/template": [
    "get_current_user",
@@ -380,15 +380,15 @@
   ],
   "GET /compliance/kyc-review-policies": [
    "get_current_user",
-   "require_staff"
+   "require_client_flow_reader"
   ],
   "GET /compliance/legal-profile": [
    "get_current_user",
-   "require_staff"
+   "require_client_flow_reader"
   ],
   "GET /compliance/owner-content": [
    "get_current_user",
-   "require_staff"
+   "require_client_flow_reader"
   ],
   "GET /dashboard/active-triggers": [
    "get_current_user"
@@ -397,7 +397,8 @@
    "get_current_user"
   ],
   "GET /fx-rates/current": [
-   "get_current_user"
+   "get_current_user",
+   "require_firm_staff"
   ],
   "GET /health": [],
   "GET /health/db": [],
@@ -700,14 +701,15 @@
   ],
   "GET /products": [
    "get_current_user",
-   "require_staff"
+   "require_client_flow_reader"
   ],
   "GET /products/eligibility-drafts": [
    "get_current_user",
    "require_compliance_approver"
   ],
   "GET /products/evidence/overview": [
-   "get_current_user"
+   "get_current_user",
+   "require_admin"
   ],
   "GET /products/export/csv": [
    "get_current_user",
@@ -1625,12 +1627,8 @@
   "GET /clients/{client_id}/wealth-inflows": "Kunden-/Mandatsbezug: Sichtbarkeit im Handler (get_client_for_user_or_404 / get_mandate_for_user_or_404); abgesichert durch die generische Fremdrollen-Probe test_weak_get_routes_never_return_foreign_client_data.",
   "GET /clients/{client_id}/wealth-positions": "Kunden-/Mandatsbezug: Sichtbarkeit im Handler (get_client_for_user_or_404 / get_mandate_for_user_or_404); abgesichert durch die generische Fremdrollen-Probe test_weak_get_routes_never_return_foreign_client_data.",
   "GET /clients/{client_id}/wealth-summary": "Kunden-/Mandatsbezug: Sichtbarkeit im Handler (get_client_for_user_or_404 / get_mandate_for_user_or_404); abgesichert durch die generische Fremdrollen-Probe test_weak_get_routes_never_return_foreign_client_data.",
-  "GET /compliance/kyc-review-policies": "Firmen-Einstellung ohne Kundendaten; Pruefperson ueber Pfad-Allowlist.",
-  "GET /compliance/legal-profile": "Rechtliche Angaben der eigenen Firma ohne Kundendaten (Personal, H-180 ROL-01).",
-  "GET /compliance/owner-content": "Owner-Inhalte der eigenen Firma (Vertragsklauseln, DSG-Texte) ohne Kundendaten.",
   "GET /dashboard/active-triggers": "Aggregat ueber get_accessible_mandate_ids (Sichtbarkeit des Benutzers).",
   "GET /dashboard/summary": "Aggregat ueber get_accessible_client_ids/get_accessible_mandate_ids (Sichtbarkeit).",
-  "GET /fx-rates/current": "Referenzdaten (Wechselkurse) ohne Kundendaten.",
   "GET /mandates/{mandate_id}": "Kunden-/Mandatsbezug: Sichtbarkeit im Handler (get_client_for_user_or_404 / get_mandate_for_user_or_404); abgesichert durch die generische Fremdrollen-Probe test_weak_get_routes_never_return_foreign_client_data.",
   "GET /mandates/{mandate_id}/advisory-envelopes/current": "Kunden-/Mandatsbezug: Sichtbarkeit im Handler (get_client_for_user_or_404 / get_mandate_for_user_or_404); abgesichert durch die generische Fremdrollen-Probe test_weak_get_routes_never_return_foreign_client_data.",
   "GET /mandates/{mandate_id}/advisory-envelopes/current/freshness": "Kunden-/Mandatsbezug: Sichtbarkeit im Handler (get_client_for_user_or_404 / get_mandate_for_user_or_404); abgesichert durch die generische Fremdrollen-Probe test_weak_get_routes_never_return_foreign_client_data.",
@@ -1701,8 +1699,6 @@
   "GET /privacy/legal-holds": "Rollenpruefung im Handler (_require_privacy_officer).",
   "GET /privacy/subject-requests": "Rollenpruefung im Handler (_require_case_operator).",
   "GET /privacy/subject-requests/{request_id}": "Rollenpruefung im Handler (_require_case_operator).",
-  "GET /products": "Produktkatalog der Firma (Referenzdaten) ohne Kundendaten.",
-  "GET /products/evidence/overview": "Produktnachweise: Katalogdaten ohne Kundenbezug, eigener Tenant + Plattform (C-COMP-02)",
   "GET /products/sustainability/attributes": "Nachhaltigkeits-Referenzdaten der Produkte ohne Kundendaten.",
   "GET /products/sustainability/catalog": "Nachhaltigkeits-Referenzdaten der Produkte ohne Kundendaten.",
   "GET /products/sustainability/standards": "Nachhaltigkeits-Referenzdaten der Produkte ohne Kundendaten.",

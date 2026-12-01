@@ -84,6 +84,10 @@ DEPOT = {"label": "Depot CHF (fiktiv)", "position_type": "Depot", "assignment": 
          "alloc_equities_bps": 6000, "alloc_bonds_bps": 3000, "alloc_liquidity_bps": 1000}
 
 # (Aktion, Methode, Pfad, Body, scoped, Erwartung je Spalte in COLUMNS-Reihenfolge)
+# H-212 C-H212-956-01/-02/-03: im Einzelfirmenbetrieb (diese Matrix) erbt die
+# Plattformrolle (sa) keine Firmen-Admin-/Firmen-Leserechte mehr; Portfolio
+# Management (pm) liest keine Kundenfluss-Daten (Produkte, rechtliche Angaben)
+# und loest keine globalen Ops-/Backfill-Trigger aus.
 #               admin adv adv2 ro  pm  rev  sa  cl  admB advB
 MATRIX: list[tuple[str, str, str, object, bool, str]] = [
     # ROL-03: Kundenportal-Token auf Mitarbeiter-Routern 403 (statt 200 leer).
@@ -128,21 +132,21 @@ MATRIX: list[tuple[str, str, str, object, bool, str]] = [
      {"target_allocation_id": "x", "validation_hash": "0" * 64}, False,
      "A - - - - A - - A -"),
     ("FX-Kurse pflegen (Tier 1)", "PUT", "/fx-rates", {}, False,
-     "A A A - A - A - A A"),
+     "A A A - A - - - A A"),
     ("CMA aendern (Tier 1)", "PUT", "/capital-market-assumptions", {}, False,
-     "A - - - A - A - A -"),
+     "A - - - A - - - A -"),
     # H-210: Jurisdiktionsprofile = globale Referenzdaten; PM liest sie fuer
     # CMA-Kandidat/-Freigabe (vorher nur admin/advisor).
     ("Jurisdiktionen lesen", "GET", "/jurisdictions", None, False,
-     "A A A - A - A - A A"),
+     "A A A - A - - - A A"),
     ("Optimizer-Policies lesen", "GET", "/optimizer-policies", None, False,
-     "A A A - A - A - A A"),
+     "A A A - A - - - A A"),
     ("Produkte lesen", "GET", "/products", None, False,
-     "A A A A A - A - A A"),
+     "A A A A - - - - A A"),
     ("Produkt anlegen", "POST", "/products", {}, False,
-     "A - - - - - A - A -"),
+     "A - - - - - - - A -"),
     ("Produkt aendern", "PUT", "/products/p-x", {}, False,
-     "A - - - - - A - A -"),
+     "A - - - - - - - A -"),
     # ROL-b (CTO-Entscheid H-187 Nachtrag 3): die Pruefperson liest die offenen
     # Eignungsregeln und gibt sie als zweite Person frei, erfasst/aendert aber nie.
     ("Offene Eignungsregeln lesen", "GET", "/products/eligibility-drafts", None, False,
@@ -150,27 +154,27 @@ MATRIX: list[tuple[str, str, str, object, bool, str]] = [
     ("Eignungsregel freigeben", "POST", "/products/p-x/eligibility-rule/approve", {}, False,
      "A - - - - A A - A -"),
     ("Benutzer auflisten", "GET", "/users", None, False,
-     "A - - - - - A - A -"),
+     "A - - - - - - - A -"),
     ("Benutzer anlegen", "POST", "/users", {}, False,
-     "A - - - - - A - A -"),
+     "A - - - - - - - A -"),
     ("Benutzer einladen", "POST", "/users/invite", {}, False,
-     "A - - - - - A - A -"),
+     "A - - - - - - - A -"),
     ("Mandanteneinstellungen aendern", "PUT", "/tenants/me", {}, False,
-     "A - - - - - A - A -"),
+     "A - - - - - - - A -"),
     ("Rechtliche Angaben lesen", "GET", "/compliance/legal-profile", None, False,
-     "A A A A A - A - A A"),
+     "A A A A - - - - A A"),
     ("Audit-Log lesen", "GET", "/admin/system/audit-log", None, False,
-     "A - - - - - A - A -"),
+     "A - - - - - - - A -"),
     ("Audit-Kette pruefen (Tier 1)", "GET", "/admin/system/audit-log/verification-status", None, False,
      "A - - - - - A - A -"),
     ("Backups auflisten", "GET", "/admin/system/backups", None, False,
-     "A - - - - - A - A -"),
+     "A - - - - - - - A -"),
     ("Marktdaten-Cache leeren (global)", "POST", "/admin/system/market-data/purge-now", None, False,
-     "A - - - A - A - A -"),
+     "A - - - - - - - A -"),
     ("Datenschutz-Anfragen lesen", "GET", "/privacy/subject-requests", None, False,
      "A - - - - - A - A -"),
     ("KYC-Wiedervorlage-Policy erfassen", "POST", "/compliance/kyc-review-policies", {}, False,
-     "A - - - - - A - A -"),
+     "A - - - - - - - A -"),
     ("KYC-Wiedervorlage-Policy freigeben", "POST", "/compliance/kyc-review-policies/x/activate", {}, False,
      "A - - - - A A - A -"),
 ]

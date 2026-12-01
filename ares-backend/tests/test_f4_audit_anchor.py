@@ -469,7 +469,9 @@ def test_runbook_4_5a_steps_end_to_end(session_local, db_file, tmp_path, monkeyp
     _prepared(session_local)
     run_startup_audit_chain_check(session_local, max_rows=10_000)
 
-    client = client_for("super_admin")
+    # Einzelfirmenbetrieb: der Firmen-Admin betreibt die Datenbank (H-212 C-H212-956-01:
+    # die Plattformrolle hat dort keine Firmen-Admin-/Betriebsrechte mehr).
+    client = client_for("admin")
     status = client.get("/admin/system/audit-log/verification-status").json()   # Schritt 2
     assert status["state"] == "ok" and status["integrity_confirmed"] is True
 

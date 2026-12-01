@@ -361,7 +361,8 @@ def test_api_tenant_evidence_isolated_between_tenants(SF, client, monkeypatch):
     assert client.post("/products/own-a/sustainability-attributes", json=_payload()).status_code == 404
 
 
-def test_api_global_scope_rejected_for_tenant_product(SF, client):
+def test_api_global_scope_rejected_for_tenant_product(SF, client, monkeypatch):
+    _strict(monkeypatch)  # H-212: super_admin pflegt global nur im Mehrfirmenbetrieb
     _as("root", "super_admin", None)
     r = client.post("/products/own-a/sustainability-attributes", json=_payload(scope="global"))
     assert r.status_code in (404, 422), r.text
