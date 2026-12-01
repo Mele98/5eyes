@@ -131,6 +131,9 @@ _DOCUMENTED_WINDOWS: dict[tuple[str, str, str], str] = {
         "In-Memory-Syntaxprobe einer DDL, keine App-Daten.",
     ("services/backup.py", "_open_connection", "raw"):
         "Backup/Restore: kopiert bzw. prueft die Datei byteweise, schreibt keine App-Zeilen.",
+    ("scripts/preflight_reference_packages.py", "_postgres", "engine"):
+        "Werkzeug (H-212): rein lesender Preflight vor dem PostgreSQL-Upgrade (READ ONLY-"
+        "Transaktion mit Rollback; PostgreSQL erzwingt FKs immer).",
     ("alembic/env.py", "run_migrations_online", "engine"):
         "Alembic-Migrationslauf (Postgres erzwingt FKs immer; SQLite nutzt create_all).",
     ("scripts/restore_drill.py", "_connect", "raw"):
