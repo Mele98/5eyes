@@ -68,3 +68,47 @@
     },
   };
 })();
+
+// H-180 (EXE-03): Version/Build-Kennung im Anmeldefenster. Eigenes Modul
+// (frontend/build-info.js), nachgeladen statt im Monolithen eingebunden
+// (Groessenbudget von ares.html).
+(function () {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+  var script = document.createElement('script');
+  script.src = './build-info.js';
+  script.defer = true;
+  (document.head || document.documentElement).appendChild(script);
+})();
+
+// H-180 Paket ROL (ROL-04/-05/-06): Rollenanzeige (Lesend ohne Schreibknoepfe,
+// Portfolio Management ohne Kundenmaske, Freigabe-Inbox fuer Admin/Pruefperson).
+// Eigenes Modul (frontend/role-ui.js), nachgeladen wie build-info.js.
+(function () {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+  var script = document.createElement('script');
+  script.src = './role-ui.js';
+  script.defer = true;
+  (document.head || document.documentElement).appendChild(script);
+})();
+
+// H-210: Arbeitsbereich pro Rolle in der System-Administration (PM/CIO sieht
+// Kapitalmarktannahmen, Jurisdiktionen und IC-Freigabe). Eigenes Modul
+// (frontend/role-workspaces.js); der Server sperrt unabhaengig davon.
+(function () {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+  var script = document.createElement('script');
+  script.src = './role-workspaces.js';
+  script.defer = true;
+  (document.head || document.documentElement).appendChild(script);
+})();
+
+// H-211: ruhige Oberflaeche (Kontomenue, Schrittnamen, Ein-Zeilen-Hinweis,
+// keine doppelten Knoepfe, eingeklappte Ablage). Eigenes Modul
+// (frontend/hud-calm.js); reine Darstellung, keine Fachlogik.
+(function () {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+  var script = document.createElement('script');
+  script.src = './hud-calm.js';
+  script.defer = true;
+  (document.head || document.documentElement).appendChild(script);
+})();
