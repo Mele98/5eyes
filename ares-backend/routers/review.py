@@ -69,7 +69,7 @@ from schemas.review import (
 )
 from price_updater import summarize_price_quality
 from services import advisory_log_service as _advisory_log
-from services.auth import COMPLIANCE_APPROVER_ROLES, get_accessible_client_ids, get_accessible_mandate_ids, get_client_for_user_or_404, get_current_user, get_mandate_for_user_or_404, has_global_client_access, require_advisor, require_admin, require_compliance_approver, require_staff, same_person, COMPLIANCE_REVIEWER_ROLE, READONLY_ROLE, assert_compliance_reviewer_ready, short_user_agent, _resolve_tenant_id_for_user, _effective_strict_tenant_isolation, set_tenant_context
+from services.auth import COMPLIANCE_APPROVER_ROLES, get_accessible_client_ids, get_accessible_mandate_ids, get_client_for_user_or_404, get_current_user, get_mandate_for_user_or_404, has_global_client_access, require_advisor, require_admin, require_client_flow_reader, require_compliance_approver, require_staff, same_person, COMPLIANCE_REVIEWER_ROLE, READONLY_ROLE, assert_compliance_reviewer_ready, short_user_agent, _resolve_tenant_id_for_user, _effective_strict_tenant_isolation, set_tenant_context
 from services.recommendation_release_gate import assert_contract_layer_release_eligible  # H-179 L2/L3
 from services.audit import gate_block_audit, log, release_block_audit, restore_tenant_after_rollback
 # Bugfix 2026-08-07 (CEO/CFO/CIO-Audit): Quell-IP fuer Review-/Suitability-/
@@ -2154,7 +2154,7 @@ def _legal_profile_response(tenant_id: str, profile: dict | None) -> TenantLegal
 @router.get("/compliance/legal-profile", response_model=TenantLegalProfileResponse)
 def get_tenant_legal_profile(
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_staff),
+    current_user: User = Depends(require_client_flow_reader),
 ):
     """Rechtliche Angaben der eigenen Firma fuer die Kundeninformation nach
     Art. 8 Abs. 1 FIDLEG, samt Liste der fehlenden Pflichtangaben."""
@@ -2302,7 +2302,7 @@ def _kyc_review_row_response(db: Session, tenant_id: str, jurisdiction: str,
 def list_kyc_review_policies(
     jurisdiction: str | None = Query(default=None, min_length=2, max_length=2),
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_staff),
+    current_user: User = Depends(require_client_flow_reader),
 ):
     """Wiedervorlage-Policies der eigenen Firma (alle Versionen samt Status)
     und die heute wirksame Version. Ohne Angabe gilt das Sitzland der Firma
@@ -3045,7 +3045,7 @@ def list_products(
         ),
     ),
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_staff)
+    current_user: User = Depends(require_client_flow_reader)
 ):
     """Sprint U-95 (2026-06-05): ESG/SFDR-Filter ergaenzt.
     Fondsuniversum (2026-08-05): Freitext-Suche (q) + Tenant-Scoping ergaenzt
@@ -6370,7 +6370,7 @@ def _oc_resolution_view(resolution: dict, entry: _gate.OwnerCatalogEntry | None)
 @router.get("/compliance/owner-content")
 def list_owner_content(
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_staff),
+    current_user: User = Depends(require_client_flow_reader),
 ):
     """Katalog der Owner-Inhalte der eigenen Firma mit Status (fehlt, Entwurf,
     freigegeben, Kette ungültig), wirksamer Version und offenem Entwurf.
@@ -6682,9 +6682,9 @@ def _commit_product_evidence(db):
 @products_router.get("/evidence/overview", response_model=list[ProductEvidenceOverviewEntry])
 def get_product_evidence_overview(jurisdiction: str = Query(default="CH", pattern="^[A-Z]{2,8}$"),
                                   db: Session = Depends(get_db),
-                                  current_user: User = Depends(get_current_user)):
+                                  current_user: User = Depends(require_admin)):
     """Je aktivem Produkt: vollständig belegt oder welche Nachweise fehlen."""
-    products = _active_products_query(db, current_user).order_by(
+    products = _active_products_query(db, _resolve_tenant_id_for_user(current_user)).order_by(
         Product.sub_asset_class, Product.product_name, Product.id).all()
     return product_evidence_overview(db, _resolve_tenant_id_for_user(current_user), jurisdiction, products)
 

@@ -740,11 +740,33 @@ def _cross_tenant_identity_scope(db: Session) -> Iterator[None]:
     restore()
 
 
+def _identity_select(db: Session, sql: str, params: Mapping[str, Any]) -> list:
+    """H-212 C-H212-955-01: genau EINE parametrisierte SELECT-Abfrage im
+    Bypass-Fenster -- sonst nichts.
+
+    1. Offene ORM-Aenderungen werden VOR dem Fenster unter normaler RLS
+       geschrieben (``flush``); bleibt danach etwas offen, wird fail-closed
+       abgelehnt.
+    2. Im Fenster kein Autoflush (``no_autoflush``) und kein ORM: reine
+       Core-Abfrage, Zeilen sofort materialisiert -- keine Lazy Loads,
+       keine Relationship-Zugriffe mit Bypass.
+    3. Das Fenster selbst ist transaktionslokal und stellt den vorherigen Wert
+       wieder her (``_cross_tenant_identity_scope``)."""
+    if not sql.lstrip().upper().startswith("SELECT"):
+        raise ValueError("Im Identitaetsfenster ist nur eine SELECT-Abfrage erlaubt.")
+    db.flush()
+    with db.no_autoflush:
+        if db.new or db.dirty or db.deleted:
+            raise RuntimeError("Offene ORM-Aenderungen: Identitaetsabfrage mit Bypass verweigert.")
+        with _cross_tenant_identity_scope(db):
+            return list(db.execute(text(sql), dict(params)).all())
+
+
 def _release_compromised(db: Session, package: ReferencePackage) -> bool:
     """Ein beteiligtes Konto (auch einer anderen Firma) wurde fuer einen
     Zeitpunkt vor seiner Handlung als kompromittiert gemeldet."""
-    with _cross_tenant_identity_scope(db):
-        return db.execute(text(RELEASE_COMPROMISE_SQL), {"package_row_id": package.id}).first() is not None
+    with db.no_autoflush:
+        return bool(_identity_select(db, RELEASE_COMPROMISE_SQL, {"package_row_id": package.id}))
 
 
 def _same_person_as_earlier_actor(db: Session, approver: Any, package: ReferencePackage) -> bool:
@@ -753,15 +775,20 @@ def _same_person_as_earlier_actor(db: Session, approver: Any, package: Reference
     E-Mail-Adresse, auch mit ``+alias``) zaehlt als dieselbe Person, auch in
     einer anderen Firma. Laesst sich ein frueheres Konto nicht lesen, gilt das
     als nicht belegte zweite Person (fail-closed)."""
-    model = type(approver)
-    earlier_ids = [uid for uid in (package.prepared_by, package.submitted_by) if uid]
-    with _cross_tenant_identity_scope(db):
-        rows = db.query(model).filter(model.id.in_(earlier_ids)).all() if earlier_ids else []
-        emails = {str(row.id): getattr(row, "email", None) for row in rows}
+    earlier_ids = [str(uid) for uid in (package.prepared_by, package.submitted_by) if uid]
+    approver_email = getattr(approver, "email", None)  # eigenes Konto: vor dem Fenster gelesen
+    rows = []
+    if earlier_ids:
+        with db.no_autoflush:
+            rows = _identity_select(
+                db, "SELECT id, email FROM users WHERE id = :a OR id = :b",
+                {"a": earlier_ids[0], "b": earlier_ids[-1]},
+            )
+    emails = {str(row[0]): row[1] for row in rows}
     if any(str(uid) not in emails for uid in earlier_ids):
         return True
     return person_identity.any_same_person(
-        (approver.id, getattr(approver, "email", None)),
+        (approver.id, approver_email),
         [(uid, emails.get(str(uid))) for uid in earlier_ids],
     )
 

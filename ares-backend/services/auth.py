@@ -538,10 +538,44 @@ def require_compliance_approver(current_user: User = Depends(get_current_user)) 
 
 
 def require_admin(current_user: User = Depends(get_current_user)) -> User:
-    # Sprint T4 (2026-06-08): super_admin schluckt auch admin-Pfade
-    # (Super-Admin ist eine Erweiterung von Admin).
-    if current_user.role not in ("admin", "super_admin"):
-        raise HTTPException(status_code=403, detail="Nur für Administratoren")
+    """Administration. H-212 C-H212-956-01: im Einzelfirmenbetrieb (Tier 1/3,
+    die Desktop-Installation) ausschliesslich der Firmen-Admin -- die
+    Plattformrolle ``super_admin`` erbt die Firmen-Admin-API dort NICHT mehr
+    (vorher seit Sprint T4 "Erweiterung von Admin"); sie hat ihren eigenen
+    Bereich (``require_super_admin``: Provisioning, Schattenvergleich-Aggregat).
+    Im Mehrfirmenbetrieb (strict_tenant_isolation) bleibt sie wie bisher
+    zugelassen (Plattformbetreiber fuer installationsweite und globale Daten);
+    die feinere Trennung firmengebundener Endpunkte dort ist ein offener,
+    dokumentierter Punkt des noch nicht freigegebenen Tier-2-Betriebs."""
+    if current_user.role == "admin" or _platform_operator_for_global_data(current_user):
+        return current_user
+    raise HTTPException(status_code=403, detail="Nur für Administratoren")
+
+
+FIRM_STAFF_ROLES: tuple[str, ...] = tuple(r for r in STAFF_ROLES if r != "super_admin")
+
+
+CLIENT_FLOW_READER_ROLES: tuple[str, ...] = ("admin", "advisor", "readonly", COMPLIANCE_REVIEWER_ROLE)
+
+
+def require_client_flow_reader(current_user: User = Depends(get_current_user)) -> User:
+    """H-212 C-H212-956-03/-05: wirksame Firmen-Laufzeitdaten des Kundenflusses
+    (Produkte, rechtliche Angaben fuer die Kundeninformation, KYC-Wiedervorlage,
+    Owner-Inhalte der Kundendokumente) -- Firmen-Admin, Beratung, Lesend und die
+    Pruefperson (deren Zugriff zusaetzlich auf ihre Freigabepfade begrenzt ist).
+    Nicht: Portfolio Management (keine Kundensicht); die Plattformrolle nur im
+    Mehrfirmenbetrieb."""
+    if current_user.role not in CLIENT_FLOW_READER_ROLES and not _platform_operator_for_global_data(current_user):
+        raise HTTPException(status_code=403, detail="Nur fuer den Kundenfluss der Firma")
+    return current_user
+
+
+def require_firm_staff(current_user: User = Depends(get_current_user)) -> User:
+    """H-212 C-H212-956-01/-05: Lesen firmengebundener Laufzeitdaten (wirksame
+    FX-Kurse u. a.) -- Personal einer Firma, nie Kunden-Logins; die
+    Plattformrolle nur im Mehrfirmenbetrieb."""
+    if current_user.role not in FIRM_STAFF_ROLES and not _platform_operator_for_global_data(current_user):
+        raise HTTPException(status_code=403, detail="Nur fuer Mitarbeitende einer Firma")
     return current_user
 
 
@@ -585,7 +619,7 @@ def require_portfolio_management(current_user: User = Depends(get_current_user))
     das Verhalten UNVERAENDERT -- der Bootstrap-Admin (role='admin', z.B.
     der reale Einzelplatz-Betreiber) verwaltet CMA dort weiterhin wie
     bisher, sonst waere er aus seiner eigenen Installation ausgesperrt."""
-    if current_user.role in ("super_admin", "portfolio_management"):
+    if current_user.role == "portfolio_management" or _platform_operator_for_global_data(current_user):
         return current_user
     if current_user.role == "admin":
         from config import settings as _settings
@@ -616,7 +650,7 @@ def require_advisor_or_platform_scope_for_global_reference_data(
     FX-Pflege bleibt dort explizit eine Berater-Aufgabe (kein taeglicher
     Admin-Login noetig), wie im Modul-Docstring von routers/fx_rates.py
     dokumentiert."""
-    if current_user.role in ("super_admin", "portfolio_management"):
+    if current_user.role == "portfolio_management" or _platform_operator_for_global_data(current_user):
         return current_user
     if current_user.role in ("admin", "advisor"):
         from config import settings as _settings
@@ -636,12 +670,15 @@ def require_admin_or_platform_scope_for_global_reference_data(
     globalen FX-Referenzdaten (POST /admin/system/fx-rates/refresh-now),
     die bereits require_admin verlangten -- anders als die PUT-/fx-rates-
     Variante oben (die vorher require_advisor war) wird hier auf Tier-1
-    KEINE neue Rolle hinzugefuegt (admin/super_admin bleiben exakt wie
-    zuvor erlaubt, kein advisor-Zugriff auf einen Admin-Ops-Endpoint).
-    Nur in einer echten Multi-Tenant-Installation (strict_tenant_isolation)
-    wird firmengebundener 'admin' ausgeschlossen -- dort braucht es
-    super_admin/portfolio_management (Platform-/IC-Rolle)."""
-    if current_user.role in ("super_admin", "portfolio_management"):
+    KEINE neue Rolle hinzugefuegt (kein advisor-Zugriff auf einen Admin-Ops-
+    Endpoint). Nur in einer echten Multi-Tenant-Installation
+    (strict_tenant_isolation) wird firmengebundener 'admin' ausgeschlossen --
+    dort braucht es super_admin (Plattformbetreiber).
+
+    H-212 C-H212-956-01/-02: globale Schreib-/Backfill-Trigger nie fuer
+    Portfolio Management (firmengebundene Rolle, mandantenuebergreifende
+    Wirkung); die Plattformrolle nur im Mehrfirmenbetrieb."""
+    if _platform_operator_for_global_data(current_user):  # H-212 C-H212-956-02: nie PM
         return current_user
     if current_user.role == "admin":
         from config import settings as _settings
@@ -649,7 +686,7 @@ def require_admin_or_platform_scope_for_global_reference_data(
             return current_user
         raise HTTPException(
             status_code=403,
-            detail="Globale FX-Kurse erfordern Super-Admin oder Portfolio Management.",
+            detail="Globale Referenzdaten erfordern den Plattformbetreiber.",
         )
     raise HTTPException(status_code=403, detail="Nur für Administratoren")
 
@@ -689,9 +726,29 @@ def require_reference_data_reader(current_user: User = Depends(get_current_user)
     diese internen Daten lesen. Jede interne Rolle darf weiterhin lesen
     (kein Verhaltensbruch fuer den legitimen Berater-/Admin-Pfad); nur
     Client-Portal-User werden jetzt abgewiesen."""
-    if current_user.role in ("admin", "advisor", "super_admin", "portfolio_management"):
+    # H-212 C-H212-956-01: Plattformrolle nur im Mehrfirmenbetrieb
+    if current_user.role in ("admin", "advisor", "portfolio_management") or _platform_operator_for_global_data(current_user):
         return current_user
     raise HTTPException(status_code=403, detail="Keine Leseberechtigung fuer Referenzdaten")
+
+
+def require_reference_package_reader(current_user: User = Depends(get_current_user)) -> User:
+    """H-212: Uebersicht/Status der IC-Referenzpakete (Verwaltungsansicht) --
+    Firmen-Admin und Portfolio Management; Berater lesen nur die wirksamen
+    Laufzeitdaten (Policy/CMA), nicht die Paketverwaltung."""
+    if current_user.role in ("admin", "portfolio_management") or _platform_operator_for_global_data(current_user):
+        return current_user
+    raise HTTPException(status_code=403, detail="Nur fuer Portfolio Management / Administratoren")
+
+
+def _platform_operator_for_global_data(current_user: User) -> bool:
+    """H-212 C-H212-956-01: die Plattformrolle pflegt globale Referenzdaten nur
+    im Mehrfirmenbetrieb (dort gibt es keinen firmengebundenen Betreiber der
+    ganzen Datenbank). Im Einzelfirmenbetrieb (Tier 1/3) verwalten Firmen-Admin
+    bzw. Portfolio Management; die Plattformrolle bleibt dort aussen vor."""
+    if current_user.role != "super_admin":
+        return False
+    return bool(_effective_strict_tenant_isolation(_config.settings))
 
 
 def enforce_cma_cross_tenant_read_scope(current_user: User, tenant_id: Optional[str]) -> None:

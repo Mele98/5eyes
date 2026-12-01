@@ -22,7 +22,7 @@ from services.audit import log
 # (wirken global auf ALLE Tenants).
 from services.advisory_report_cache import clear_all as clear_advisory_report_cache
 from services.auth import extract_client_ip as _extract_client_ip
-from services.auth import get_current_user, require_advisor_or_platform_scope_for_global_reference_data
+from services.auth import get_current_user, require_advisor_or_platform_scope_for_global_reference_data, require_firm_staff
 from services.currency.fx_rates import DEFAULT_FX_RATES, FXRateSource, is_substitute_source, rate_x10000
 
 router = APIRouter(tags=["FX Rates"])
@@ -146,7 +146,7 @@ class FXRateResponse(BaseModel):
 @router.get("/fx-rates/current", response_model=list[FXRateResponse])
 def list_current_fx_rates(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_firm_staff),  # H-212: Laufzeitdaten nur fuer Firmenpersonal
 ):
     """Listet alle aktuellen FX-Rates: DB-gepflegte Kurse (is_current=1) je
     Waehrung, ergaenzt um Default-Kurse fuer jede Waehrung, die (noch) keine

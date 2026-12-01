@@ -123,14 +123,35 @@ def test_identity_rule_is_shared_with_services_auth():
     assert not same_natural_person("a", "", "b", "")
 
 
-def test_decision_roles_match_the_portfolio_management_guard():
-    import inspect
+def test_decision_roles_match_the_portfolio_management_guard(monkeypatch):
+    """Jede Entscheidungsrolle kommt in mindestens einer Betriebsart durch den
+    Guard der IC-Routen, und der Guard laesst keine andere Rolle durch.
+    H-212 C-H212-956-01: super_admin nur im Mehrfirmenbetrieb, admin nur im
+    Einzelfirmenbetrieb (verhaltensbasiert statt Quelltextvergleich)."""
+    from types import SimpleNamespace
 
+    from fastapi import HTTPException
+
+    from config import settings
     from services.auth import require_portfolio_management
 
-    source = inspect.getsource(require_portfolio_management)
-    for role in DECISION_ROLES:
-        assert f'"{role}"' in source
+    def admitted(strict: bool) -> set[str]:
+        monkeypatch.setattr(settings, "strict_tenant_isolation", strict)
+        monkeypatch.setattr(settings, "deployment_tier", "tier2" if strict else "tier1", raising=False)
+        monkeypatch.setattr(settings, "tenancy_mode", "multi" if strict else "single", raising=False)
+        result = set()
+        for role in ("portfolio_management", "admin", "super_admin", "advisor", "readonly",
+                     "compliance_reviewer", "client"):
+            try:
+                require_portfolio_management(SimpleNamespace(role=role, tenant_id="t-a", id="u"))
+                result.add(role)
+            except HTTPException:
+                pass
+        return result
+
+    single, multi = admitted(False), admitted(True)
+    assert single | multi == set(DECISION_ROLES)
+    assert single == {"portfolio_management", "admin"} and multi == {"portfolio_management", "super_admin"}
 
 
 def test_alias_account_of_the_preparer_cannot_approve(db):
