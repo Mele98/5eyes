@@ -5785,7 +5785,7 @@
       "class": "fi",
       "handler": "onblur",
       "id": "admin-override-product",
-      "line": 25711,
+      "line": 25709,
       "tag": "input",
       "value": "adminLoadProductOverrideContext()"
     },
@@ -5953,7 +5953,7 @@
       "class": "fi",
       "handler": "onchange",
       "id": "admin-override-product",
-      "line": 25711,
+      "line": 25709,
       "tag": "input",
       "value": "adminLoadProductOverrideContext()"
     },
@@ -5961,7 +5961,7 @@
       "class": "fsel",
       "handler": "onchange",
       "id": "al-action-filter",
-      "line": 25618,
+      "line": 25616,
       "tag": "select",
       "value": "loadAdminAuditLog(0)"
     },
@@ -6073,7 +6073,7 @@
       "class": "fsel",
       "handler": "onchange",
       "id": "cma-filter-jurisdiction",
-      "line": 25954,
+      "line": 25952,
       "tag": "select",
       "value": "adminCmaJurisdictionChanged()"
     },
@@ -6081,7 +6081,7 @@
       "class": "fsel",
       "handler": "onchange",
       "id": "hbd-filter-jurisdiction",
-      "line": 25907,
+      "line": 25905,
       "tag": "select",
       "value": "loadAdminHomeBiasDefaults()"
     },
@@ -6113,7 +6113,7 @@
       "class": "fsel",
       "handler": "onchange",
       "id": "nu-role",
-      "line": 26211,
+      "line": 26209,
       "tag": "select",
       "value": "adminUpdateNewUserRoleHint()"
     },
@@ -6153,7 +6153,7 @@
       "class": "fsel",
       "handler": "onchange",
       "id": "pu-filter-jurisdiction",
-      "line": 25869,
+      "line": 25867,
       "tag": "select",
       "value": "loadAdminProductUniverseEntries()"
     },
@@ -6177,7 +6177,7 @@
       "class": "fsel",
       "handler": "onchange",
       "id": "ul-role-filter",
-      "line": 26181,
+      "line": 26179,
       "tag": "select",
       "value": "adminFilterUserList()"
     },
@@ -6185,7 +6185,7 @@
       "class": "",
       "handler": "onchange",
       "id": "ul-show-inactive",
-      "line": 26188,
+      "line": 26186,
       "tag": "input",
       "value": "adminFilterUserList()"
     },
@@ -7889,7 +7889,7 @@
       "class": "mx",
       "handler": "onclick",
       "id": "",
-      "line": 25455,
+      "line": 25453,
       "tag": "button",
       "value": "cm('m-pu')"
     },
@@ -7897,7 +7897,7 @@
       "class": "btn",
       "handler": "onclick",
       "id": "",
-      "line": 25482,
+      "line": 25480,
       "tag": "button",
       "value": "cm('m-pu')"
     },
@@ -7905,7 +7905,7 @@
       "class": "mx",
       "handler": "onclick",
       "id": "",
-      "line": 25491,
+      "line": 25489,
       "tag": "button",
       "value": "cm('m-admin')"
     },
@@ -7913,7 +7913,7 @@
       "class": "btn",
       "handler": "onclick",
       "id": "",
-      "line": 25793,
+      "line": 25791,
       "tag": "button",
       "value": "adminSearchFunds()"
     },
@@ -7921,7 +7921,7 @@
       "class": "btn",
       "handler": "onclick",
       "id": "",
-      "line": 25819,
+      "line": 25817,
       "tag": "button",
       "value": "adminToggleFundCreateForm()"
     },
@@ -7929,7 +7929,7 @@
       "class": "btn",
       "handler": "onclick",
       "id": "",
-      "line": 25840,
+      "line": 25838,
       "tag": "button",
       "value": "adminDownloadFundImportTemplate()"
     },
@@ -7937,7 +7937,7 @@
       "class": "btn",
       "handler": "onclick",
       "id": "",
-      "line": 25840,
+      "line": 25838,
       "tag": "button",
       "value": "adminExportFundsCsv()"
     },
@@ -7945,7 +7945,7 @@
       "class": "btn",
       "handler": "onclick",
       "id": "",
-      "line": 25874,
+      "line": 25872,
       "tag": "button",
       "value": "loadAdminProductUniverseEntries()"
     },
@@ -7953,7 +7953,7 @@
       "class": "btn",
       "handler": "onclick",
       "id": "",
-      "line": 25890,
+      "line": 25888,
       "tag": "button",
       "value": "loadAdminJurisdictions()"
     },
@@ -7961,7 +7961,7 @@
       "class": "btn",
       "handler": "onclick",
       "id": "",
-      "line": 25908,
+      "line": 25906,
       "tag": "button",
       "value": "loadAdminHomeBiasDefaults()"
     },
@@ -7969,7 +7969,7 @@
       "class": "btn-p",
       "handler": "onclick",
       "id": "",
-      "line": 25940,
+      "line": 25938,
       "tag": "button",
       "value": "loadAdminCapitalMarketAssumptionDefaults()"
     },
@@ -7977,7 +7977,7 @@
       "class": "btn-p",
       "handler": "onclick",
       "id": "",
-      "line": 25941,
+      "line": 25939,
       "tag": "button",
       "value": "previewAdminCapitalMarketAssumptions()"
     },
@@ -7985,7 +7985,7 @@
       "class": "btn",
       "handler": "onclick",
       "id": "",
-      "line": 25973,
+      "line": 25971,
       "tag": "button",
       "value": "loadAdminCmaForJurisdiction(adminCmaJurisdictionState.code)"
     },
@@ -7993,7 +7993,7 @@
       "class": "btn",
       "handler": "onclick",
       "id": "",
-      "line": 26049,
+      "line": 26047,
       "tag": "button",
       "value": "loadAdminFxRates()"
     },
@@ -8001,7 +8001,7 @@
       "class": "btn-p",
       "handler": "onclick",
       "id": "",
-      "line": 26050,
+      "line": 26048,
       "tag": "button",
       "value": "saveAdminFxRates()"
     },
@@ -8009,7 +8009,7 @@
       "class": "btn-p",
       "handler": "onclick",
       "id": "",
-      "line": 26055,
+      "line": 26053,
       "tag": "button",
       "value": "previewAdminCapitalMarketAssumptions()"
     },
@@ -8017,7 +8017,7 @@
       "class": "btn-p admin-primary-btn",
       "handler": "onclick",
       "id": "",
-      "line": 26056,
+      "line": 26054,
       "tag": "button",
       "value": "saveAdminCapitalMarketAssumptions()"
     },
@@ -8025,7 +8025,7 @@
       "class": "btn-p admin-primary-btn",
       "handler": "onclick",
       "id": "",
-      "line": 26090,
+      "line": 26088,
       "tag": "button",
       "value": "saveAdminCapitalMarketAssumptions()"
     },
@@ -8033,7 +8033,7 @@
       "class": "btn-p admin-primary-btn",
       "handler": "onclick",
       "id": "",
-      "line": 26111,
+      "line": 26109,
       "tag": "button",
       "value": "saveAdminCapitalMarketAssumptions()"
     },
@@ -8041,7 +8041,7 @@
       "class": "btn",
       "handler": "onclick",
       "id": "",
-      "line": 26169,
+      "line": 26167,
       "tag": "button",
       "value": "loadAdminUserList()"
     },
@@ -8049,7 +8049,7 @@
       "class": "admin-icon-btn",
       "handler": "onclick",
       "id": "",
-      "line": 26205,
+      "line": 26203,
       "tag": "button",
       "value": "adminTogglePwVisibility('nu-password',this)"
     },
@@ -8057,7 +8057,7 @@
       "class": "btn-p",
       "handler": "onclick",
       "id": "",
-      "line": 26237,
+      "line": 26235,
       "tag": "button",
       "value": "adminLogs()"
     },
@@ -8065,7 +8065,7 @@
       "class": "admin-icon-btn",
       "handler": "onclick",
       "id": "",
-      "line": 26253,
+      "line": 26251,
       "tag": "button",
       "value": "adminUpdateStatus()"
     },
@@ -8073,7 +8073,7 @@
       "class": "btn",
       "handler": "onclick",
       "id": "",
-      "line": 26264,
+      "line": 26262,
       "tag": "button",
       "value": "cm('m-admin')"
     },
@@ -8089,7 +8089,7 @@
       "class": "admin-sec-btn",
       "handler": "onclick",
       "id": "asec-acprices",
-      "line": 25519,
+      "line": 25517,
       "tag": "button",
       "value": "adminShowSection('sec-acprices')"
     },
@@ -8097,7 +8097,7 @@
       "class": "admin-sec-btn",
       "handler": "onclick",
       "id": "asec-audit",
-      "line": 25512,
+      "line": 25510,
       "tag": "button",
       "value": "adminShowSection('sec-audit')"
     },
@@ -8105,7 +8105,7 @@
       "class": "admin-sec-btn",
       "handler": "onclick",
       "id": "asec-cma",
-      "line": 25525,
+      "line": 25523,
       "tag": "button",
       "value": "adminShowSection('sec-cma')"
     },
@@ -8113,7 +8113,7 @@
       "class": "admin-sec-btn",
       "handler": "onclick",
       "id": "asec-cma-inf",
-      "line": 25527,
+      "line": 25525,
       "tag": "button",
       "value": "adminShowSection('sec-cma-inf')"
     },
@@ -8121,7 +8121,7 @@
       "class": "admin-sec-btn",
       "handler": "onclick",
       "id": "asec-cma-rv",
-      "line": 25526,
+      "line": 25524,
       "tag": "button",
       "value": "adminShowSection('sec-cma-rv')"
     },
@@ -8129,7 +8129,7 @@
       "class": "admin-sec-btn",
       "handler": "onclick",
       "id": "asec-cma-sub",
-      "line": 25528,
+      "line": 25526,
       "tag": "button",
       "value": "adminShowSection('sec-cma-sub')"
     },
@@ -8137,7 +8137,7 @@
       "class": "admin-sec-btn",
       "handler": "onclick",
       "id": "asec-db",
-      "line": 25539,
+      "line": 25537,
       "tag": "button",
       "value": "adminShowSection('sec-db')"
     },
@@ -8145,7 +8145,7 @@
       "class": "admin-sec-btn",
       "handler": "onclick",
       "id": "asec-fees",
-      "line": 25532,
+      "line": 25530,
       "tag": "button",
       "value": "adminShowSection('sec-fees')"
     },
@@ -8153,7 +8153,7 @@
       "class": "admin-sec-btn admin-active",
       "handler": "onclick",
       "id": "asec-health",
-      "line": 25508,
+      "line": 25506,
       "tag": "button",
       "value": "adminShowSection('sec-health')"
     },
@@ -8161,7 +8161,7 @@
       "class": "admin-sec-btn",
       "handler": "onclick",
       "id": "asec-home-bias-defaults",
-      "line": 25522,
+      "line": 25520,
       "tag": "button",
       "value": "adminShowSection('sec-home-bias-defaults')"
     },
@@ -8169,7 +8169,7 @@
       "class": "admin-sec-btn",
       "handler": "onclick",
       "id": "asec-jurisdictions",
-      "line": 25521,
+      "line": 25519,
       "tag": "button",
       "value": "adminShowSection('sec-jurisdictions')"
     },
@@ -8177,7 +8177,7 @@
       "class": "admin-sec-btn",
       "handler": "onclick",
       "id": "asec-market-data",
-      "line": 25516,
+      "line": 25514,
       "tag": "button",
       "value": "adminShowSection('sec-market-data')"
     },
@@ -8185,7 +8185,7 @@
       "class": "admin-sec-btn",
       "handler": "onclick",
       "id": "asec-markt",
-      "line": 25515,
+      "line": 25513,
       "tag": "button",
       "value": "adminShowSection('sec-markt')"
     },
@@ -8193,7 +8193,7 @@
       "class": "admin-sec-btn",
       "handler": "onclick",
       "id": "asec-newuser",
-      "line": 25536,
+      "line": 25534,
       "tag": "button",
       "value": "adminShowSection('sec-newuser')"
     },
@@ -8201,7 +8201,7 @@
       "class": "admin-sec-btn",
       "handler": "onclick",
       "id": "asec-override",
-      "line": 25517,
+      "line": 25515,
       "tag": "button",
       "value": "adminShowSection('sec-override')"
     },
@@ -8209,7 +8209,7 @@
       "class": "admin-sec-btn",
       "handler": "onclick",
       "id": "asec-policy",
-      "line": 25529,
+      "line": 25527,
       "tag": "button",
       "value": "adminShowSection('sec-policy')"
     },
@@ -8217,7 +8217,7 @@
       "class": "admin-sec-btn",
       "handler": "onclick",
       "id": "asec-product-universe",
-      "line": 25520,
+      "line": 25518,
       "tag": "button",
       "value": "adminShowSection('sec-product-universe')"
     },
@@ -8225,7 +8225,7 @@
       "class": "admin-sec-btn",
       "handler": "onclick",
       "id": "asec-refpkg",
-      "line": 25531,
+      "line": 25529,
       "tag": "button",
       "value": "adminShowSection('sec-refpkg')"
     },
@@ -8233,7 +8233,7 @@
       "class": "admin-sec-btn",
       "handler": "onclick",
       "id": "asec-returns",
-      "line": 25518,
+      "line": 25516,
       "tag": "button",
       "value": "adminShowSection('sec-returns')"
     },
@@ -8241,7 +8241,7 @@
       "class": "admin-sec-btn adm-nav-btn",
       "handler": "onclick",
       "id": "asec-shadow-comparison-aggregate",
-      "line": 25511,
+      "line": 25509,
       "tag": "button",
       "value": "adminShowSection('sec-shadow-comparison-aggregate')"
     },
@@ -8249,7 +8249,7 @@
       "class": "admin-sec-btn",
       "handler": "onclick",
       "id": "asec-update",
-      "line": 25540,
+      "line": 25538,
       "tag": "button",
       "value": "adminShowSection('sec-update')"
     },
@@ -8257,7 +8257,7 @@
       "class": "admin-sec-btn",
       "handler": "onclick",
       "id": "asec-users",
-      "line": 25535,
+      "line": 25533,
       "tag": "button",
       "value": "adminShowSection('sec-users')"
     },
@@ -8353,7 +8353,7 @@
       "class": "btn-p admin-primary-btn",
       "handler": "onclick",
       "id": "btn-admin-acp-backfill",
-      "line": 25768,
+      "line": 25766,
       "tag": "button",
       "value": "backfillAdminAssetClassPrices()"
     },
@@ -8361,7 +8361,7 @@
       "class": "btn",
       "handler": "onclick",
       "id": "btn-admin-acp-load",
-      "line": 25767,
+      "line": 25765,
       "tag": "button",
       "value": "loadAdminAssetClassPriceStatus(true)"
     },
@@ -8369,7 +8369,7 @@
       "class": "btn-p",
       "handler": "onclick",
       "id": "btn-admin-ar-backfill",
-      "line": 25745,
+      "line": 25743,
       "tag": "button",
       "value": "backfillAdminAnnualReturns()"
     },
@@ -8377,7 +8377,7 @@
       "class": "btn-p",
       "handler": "onclick",
       "id": "btn-admin-ar-load",
-      "line": 25744,
+      "line": 25742,
       "tag": "button",
       "value": "loadAdminAnnualReturns()"
     },
@@ -8385,7 +8385,7 @@
       "class": "btn-p admin-primary-btn",
       "handler": "onclick",
       "id": "btn-admin-ar-save",
-      "line": 25746,
+      "line": 25744,
       "tag": "button",
       "value": "saveAdminAnnualReturns()"
     },
@@ -8393,7 +8393,7 @@
       "class": "btn-p",
       "handler": "onclick",
       "id": "btn-admin-backup",
-      "line": 26234,
+      "line": 26232,
       "tag": "button",
       "value": "adminBackup()"
     },
@@ -8401,7 +8401,7 @@
       "class": "btn-p",
       "handler": "onclick",
       "id": "btn-admin-cma-refresh",
-      "line": 25939,
+      "line": 25937,
       "tag": "button",
       "value": "loadAdminCapitalMarketAssumptions(true)"
     },
@@ -8409,7 +8409,7 @@
       "class": "btn-p admin-primary-btn",
       "handler": "onclick",
       "id": "btn-admin-cma-save",
-      "line": 25942,
+      "line": 25940,
       "tag": "button",
       "value": "saveAdminCapitalMarketAssumptions()"
     },
@@ -8417,7 +8417,7 @@
       "class": "btn-p admin-primary-btn",
       "handler": "onclick",
       "id": "btn-admin-eodhd-apply",
-      "line": 25664,
+      "line": 25662,
       "tag": "button",
       "value": "adminRunEodhdAutoApply(false)"
     },
@@ -8425,7 +8425,7 @@
       "class": "btn-p",
       "handler": "onclick",
       "id": "btn-admin-eodhd-preview",
-      "line": 25663,
+      "line": 25661,
       "tag": "button",
       "value": "adminRunEodhdAutoApply(true)"
     },
@@ -8433,7 +8433,7 @@
       "class": "btn-p",
       "handler": "onclick",
       "id": "btn-admin-integrity",
-      "line": 26235,
+      "line": 26233,
       "tag": "button",
       "value": "adminIntegrity()"
     },
@@ -8441,7 +8441,7 @@
       "class": "btn-p",
       "handler": "onclick",
       "id": "btn-admin-market-status",
-      "line": 25641,
+      "line": 25639,
       "tag": "button",
       "value": "adminRefreshMarketStatus(true)"
     },
@@ -8449,7 +8449,7 @@
       "class": "btn",
       "handler": "onclick",
       "id": "btn-admin-mdata-refresh",
-      "line": 25675,
+      "line": 25673,
       "tag": "button",
       "value": "loadMarketDataStatus(true)"
     },
@@ -8465,7 +8465,7 @@
       "class": "btn-p admin-primary-btn",
       "handler": "onclick",
       "id": "btn-admin-openfigi-apply",
-      "line": 25662,
+      "line": 25660,
       "tag": "button",
       "value": "adminRunOpenfigiAutoApply(false)"
     },
@@ -8473,7 +8473,7 @@
       "class": "btn-p",
       "handler": "onclick",
       "id": "btn-admin-openfigi-preview",
-      "line": 25661,
+      "line": 25659,
       "tag": "button",
       "value": "adminRunOpenfigiAutoApply(true)"
     },
@@ -8481,7 +8481,7 @@
       "class": "btn-p",
       "handler": "onclick",
       "id": "btn-admin-optimize",
-      "line": 26236,
+      "line": 26234,
       "tag": "button",
       "value": "adminOptimize()"
     },
@@ -8489,7 +8489,7 @@
       "class": "admin-icon-btn danger",
       "handler": "onclick",
       "id": "btn-admin-override-clear",
-      "line": 25728,
+      "line": 25726,
       "tag": "button",
       "value": "adminClearProductOverride()"
     },
@@ -8497,7 +8497,7 @@
       "class": "btn-p admin-primary-btn",
       "handler": "onclick",
       "id": "btn-admin-override-save",
-      "line": 25727,
+      "line": 25725,
       "tag": "button",
       "value": "adminSetProductOverride()"
     },
@@ -8505,7 +8505,7 @@
       "class": "btn-p",
       "handler": "onclick",
       "id": "btn-admin-price-refresh",
-      "line": 25642,
+      "line": 25640,
       "tag": "button",
       "value": "adminRefreshPricesNow()"
     },
@@ -8513,7 +8513,7 @@
       "class": "btn",
       "handler": "onclick",
       "id": "btn-admin-shadow-aggregate-refresh",
-      "line": 25565,
+      "line": 25563,
       "tag": "button",
       "value": "loadShadowAggregate(true)"
     },
@@ -8521,7 +8521,7 @@
       "class": "btn-p",
       "handler": "onclick",
       "id": "btn-admin-support",
-      "line": 26238,
+      "line": 26236,
       "tag": "button",
       "value": "adminSupportBundle()"
     },
@@ -8529,7 +8529,7 @@
       "class": "btn-p",
       "handler": "onclick",
       "id": "btn-al-load",
-      "line": 25628,
+      "line": 25626,
       "tag": "button",
       "value": "loadAdminAuditLog(0)"
     },
@@ -8601,7 +8601,7 @@
       "class": "btn-p",
       "handler": "onclick",
       "id": "btn-check-updates",
-      "line": 26251,
+      "line": 26249,
       "tag": "button",
       "value": "adminCheckUpdates()"
     },
@@ -8609,7 +8609,7 @@
       "class": "btn-p admin-primary-btn",
       "handler": "onclick",
       "id": "btn-cma-compute-candidate",
-      "line": 25972,
+      "line": 25970,
       "tag": "button",
       "value": "adminComputeCmaCandidate()"
     },
@@ -8649,7 +8649,7 @@
       "class": "btn-p admin-primary-btn",
       "handler": "onclick",
       "id": "btn-hbd-create",
-      "line": 25918,
+      "line": 25916,
       "tag": "button",
       "value": "adminCreateHomeBiasDefault()"
     },
@@ -8657,7 +8657,7 @@
       "class": "btn-p admin-primary-btn",
       "handler": "onclick",
       "id": "btn-install-update",
-      "line": 26252,
+      "line": 26250,
       "tag": "button",
       "value": "adminInstallUpdate()"
     },
@@ -8713,7 +8713,7 @@
       "class": "btn-p",
       "handler": "onclick",
       "id": "btn-nu-submit",
-      "line": 26222,
+      "line": 26220,
       "tag": "button",
       "value": "createNewUser()"
     },
@@ -8729,7 +8729,7 @@
       "class": "btn-p admin-primary-btn",
       "handler": "onclick",
       "id": "btn-pf-create",
-      "line": 25818,
+      "line": 25816,
       "tag": "button",
       "value": "adminCreateFund()"
     },
@@ -8737,7 +8737,7 @@
       "class": "btn-p admin-primary-btn",
       "handler": "onclick",
       "id": "btn-pf-import",
-      "line": 25839,
+      "line": 25837,
       "tag": "button",
       "value": "adminImportFundsCsv()"
     },
@@ -8745,7 +8745,7 @@
       "class": "btn-p admin-primary-btn",
       "handler": "onclick",
       "id": "btn-pf-toggle-create",
-      "line": 25794,
+      "line": 25792,
       "tag": "button",
       "value": "adminToggleFundCreateForm()"
     },
@@ -8817,7 +8817,7 @@
       "class": "btn",
       "handler": "onclick",
       "id": "btn-policy-activate",
-      "line": 26133,
+      "line": 26131,
       "tag": "button",
       "value": "adminPolicyActivate()"
     },
@@ -8825,7 +8825,7 @@
       "class": "btn-p admin-primary-btn",
       "handler": "onclick",
       "id": "btn-policy-clone-active",
-      "line": 26122,
+      "line": 26120,
       "tag": "button",
       "value": "adminPolicyCloneActive()"
     },
@@ -8833,7 +8833,7 @@
       "class": "btn",
       "handler": "onclick",
       "id": "btn-policy-save",
-      "line": 26132,
+      "line": 26130,
       "tag": "button",
       "value": "adminPolicySaveRows()"
     },
@@ -8865,7 +8865,7 @@
       "class": "btn-p admin-primary-btn",
       "handler": "onclick",
       "id": "btn-pu-create",
-      "line": 25865,
+      "line": 25863,
       "tag": "button",
       "value": "adminCreateProductUniverseEntry()"
     },
@@ -8873,7 +8873,7 @@
       "class": "btn-g",
       "handler": "onclick",
       "id": "btn-pu-save",
-      "line": 25483,
+      "line": 25481,
       "tag": "button",
       "value": "savePortfolioUmsetzen()"
     },
@@ -9009,7 +9009,7 @@
       "class": "fi",
       "handler": "oninput",
       "id": "al-q-filter",
-      "line": 25627,
+      "line": 25625,
       "tag": "input",
       "value": "adminAuditFilterChanged()"
     },
@@ -9065,7 +9065,7 @@
       "class": "fi",
       "handler": "oninput",
       "id": "nu-password",
-      "line": 26204,
+      "line": 26202,
       "tag": "input",
       "value": "adminPwHint('nu-password','nu-pwhint')"
     },
@@ -9161,7 +9161,7 @@
       "class": "fi",
       "handler": "oninput",
       "id": "ul-search",
-      "line": 26180,
+      "line": 26178,
       "tag": "input",
       "value": "adminFilterUserList()"
     },
@@ -9225,7 +9225,7 @@
       "class": "fi",
       "handler": "onkeydown",
       "id": "al-q-filter",
-      "line": 25627,
+      "line": 25625,
       "tag": "input",
       "value": "if(event.key==='Enter'){event.preventDefault();loadAdminAuditLog(0);}"
     },
@@ -9265,7 +9265,7 @@
       "class": "fi",
       "handler": "onkeydown",
       "id": "pf-search-input",
-      "line": 25792,
+      "line": 25790,
       "tag": "input",
       "value": "if(event.key==='Enter')adminSearchFunds()"
     },
@@ -9273,7 +9273,7 @@
       "class": "",
       "handler": "ontoggle",
       "id": "admin-fx-rates-details",
-      "line": 26039,
+      "line": 26037,
       "tag": "details",
       "value": "if(this.open && !this._loaded){this._loaded=true;loadAdminFxRates();}"
     }
@@ -10214,625 +10214,625 @@
     {
       "class": "admin-risk-note danger",
       "id": "admin-acp-error",
-      "line": 25778,
-      "tag": "div"
-    },
-    {
-      "class": "",
-      "id": "admin-acp-gaps-only",
-      "line": 25772,
-      "tag": "input"
-    },
-    {
-      "class": "admin-compact-grid",
-      "id": "admin-acp-grid",
-      "line": 25777,
-      "tag": "div"
-    },
-    {
-      "class": "admin-summary-panel",
-      "id": "admin-acp-summary",
       "line": 25776,
       "tag": "div"
     },
     {
       "class": "",
+      "id": "admin-acp-gaps-only",
+      "line": 25770,
+      "tag": "input"
+    },
+    {
+      "class": "admin-compact-grid",
+      "id": "admin-acp-grid",
+      "line": 25775,
+      "tag": "div"
+    },
+    {
+      "class": "admin-summary-panel",
+      "id": "admin-acp-summary",
+      "line": 25774,
+      "tag": "div"
+    },
+    {
+      "class": "",
       "id": "admin-ar-error",
-      "line": 25755,
+      "line": 25753,
       "tag": "div"
     },
     {
       "class": "",
       "id": "admin-ar-gaps-only",
-      "line": 25750,
+      "line": 25748,
       "tag": "input"
     },
     {
       "class": "",
       "id": "admin-ar-grid",
-      "line": 25754,
+      "line": 25752,
       "tag": "div"
     },
     {
       "class": "admin-audit-summary",
       "id": "admin-audit-summary",
-      "line": 25616,
+      "line": 25614,
       "tag": "div"
     },
     {
       "class": "fi",
       "id": "admin-cma-alt-premium",
-      "line": 26033,
+      "line": 26031,
       "tag": "input"
     },
     {
       "class": "fi",
       "id": "admin-cma-bond-chf-return",
-      "line": 25985,
+      "line": 25983,
       "tag": "input"
     },
     {
       "class": "fi",
       "id": "admin-cma-bond-chf-vol",
-      "line": 25986,
+      "line": 25984,
       "tag": "input"
     },
     {
       "class": "fi",
       "id": "admin-cma-bond-hedged-return",
-      "line": 25988,
+      "line": 25986,
       "tag": "input"
     },
     {
       "class": "fi",
       "id": "admin-cma-bond-hedged-vol",
-      "line": 25989,
+      "line": 25987,
       "tag": "input"
     },
     {
       "class": "fi",
       "id": "admin-cma-bond-hy-return",
-      "line": 25990,
+      "line": 25988,
       "tag": "input"
     },
     {
       "class": "fi",
       "id": "admin-cma-bond-hy-vol",
-      "line": 25991,
+      "line": 25989,
       "tag": "input"
     },
     {
       "class": "fi admin-code-input",
       "id": "admin-cma-correlation",
-      "line": 26083,
+      "line": 26081,
       "tag": "textarea"
     },
     {
       "class": "",
       "id": "admin-cma-correlation-grid",
-      "line": 26078,
+      "line": 26076,
       "tag": "div"
     },
     {
       "class": "",
       "id": "admin-cma-correlation-preview",
-      "line": 26084,
+      "line": 26082,
       "tag": "div"
     },
     {
       "class": "",
       "id": "admin-cma-correlation-status",
-      "line": 26079,
+      "line": 26077,
       "tag": "div"
     },
     {
       "class": "fi",
       "id": "admin-cma-equity-ch-return",
-      "line": 25994,
+      "line": 25992,
       "tag": "input"
     },
     {
       "class": "fi",
       "id": "admin-cma-equity-ch-vol",
-      "line": 25995,
+      "line": 25993,
       "tag": "input"
     },
     {
       "class": "fi",
       "id": "admin-cma-equity-em-return",
-      "line": 25998,
-      "tag": "input"
-    },
-    {
-      "class": "fi",
-      "id": "admin-cma-equity-em-vol",
-      "line": 25999,
-      "tag": "input"
-    },
-    {
-      "class": "fi",
-      "id": "admin-cma-equity-intl-return",
       "line": 25996,
       "tag": "input"
     },
     {
       "class": "fi",
-      "id": "admin-cma-equity-intl-vol",
+      "id": "admin-cma-equity-em-vol",
       "line": 25997,
+      "tag": "input"
+    },
+    {
+      "class": "fi",
+      "id": "admin-cma-equity-intl-return",
+      "line": 25994,
+      "tag": "input"
+    },
+    {
+      "class": "fi",
+      "id": "admin-cma-equity-intl-vol",
+      "line": 25995,
       "tag": "input"
     },
     {
       "class": "",
       "id": "admin-cma-error",
-      "line": 25967,
+      "line": 25965,
       "tag": "div"
     },
     {
       "class": "fi",
       "id": "admin-cma-gold-return",
-      "line": 26004,
-      "tag": "input"
-    },
-    {
-      "class": "fi",
-      "id": "admin-cma-gold-vol",
-      "line": 26005,
-      "tag": "input"
-    },
-    {
-      "class": "fi admin-code-input",
-      "id": "admin-cma-inflation",
-      "line": 26071,
-      "tag": "textarea"
-    },
-    {
-      "class": "",
-      "id": "admin-cma-inflation-grid",
-      "line": 26066,
-      "tag": "div"
-    },
-    {
-      "class": "",
-      "id": "admin-cma-inflation-preview",
-      "line": 26067,
-      "tag": "div"
-    },
-    {
-      "class": "fi",
-      "id": "admin-cma-kgv-alpha",
-      "line": 26026,
-      "tag": "input"
-    },
-    {
-      "class": "fi",
-      "id": "admin-cma-kgv-current",
-      "line": 26024,
-      "tag": "input"
-    },
-    {
-      "class": "fi",
-      "id": "admin-cma-kgv-fair",
-      "line": 26025,
-      "tag": "input"
-    },
-    {
-      "class": "fi",
-      "id": "admin-cma-liquidity-return",
-      "line": 26006,
-      "tag": "input"
-    },
-    {
-      "class": "fi",
-      "id": "admin-cma-liquidity-vol",
-      "line": 26007,
-      "tag": "input"
-    },
-    {
-      "class": "fi",
-      "id": "admin-cma-name",
-      "line": 25959,
-      "tag": "input"
-    },
-    {
-      "class": "fi",
-      "id": "admin-cma-notes",
-      "line": 25965,
-      "tag": "input"
-    },
-    {
-      "class": "fi",
-      "id": "admin-cma-ns-beta0",
-      "line": 26016,
-      "tag": "input"
-    },
-    {
-      "class": "fi",
-      "id": "admin-cma-ns-beta1",
-      "line": 26017,
-      "tag": "input"
-    },
-    {
-      "class": "fi",
-      "id": "admin-cma-ns-beta2",
-      "line": 26018,
-      "tag": "input"
-    },
-    {
-      "class": "fi",
-      "id": "admin-cma-ns-lambda",
-      "line": 26019,
-      "tag": "input"
-    },
-    {
-      "class": "fi",
-      "id": "admin-cma-re-premium",
-      "line": 26032,
-      "tag": "input"
-    },
-    {
-      "class": "fi",
-      "id": "admin-cma-real-estate-return",
       "line": 26002,
       "tag": "input"
     },
     {
       "class": "fi",
-      "id": "admin-cma-real-estate-vol",
+      "id": "admin-cma-gold-vol",
       "line": 26003,
+      "tag": "input"
+    },
+    {
+      "class": "fi admin-code-input",
+      "id": "admin-cma-inflation",
+      "line": 26069,
+      "tag": "textarea"
+    },
+    {
+      "class": "",
+      "id": "admin-cma-inflation-grid",
+      "line": 26064,
+      "tag": "div"
+    },
+    {
+      "class": "",
+      "id": "admin-cma-inflation-preview",
+      "line": 26065,
+      "tag": "div"
+    },
+    {
+      "class": "fi",
+      "id": "admin-cma-kgv-alpha",
+      "line": 26024,
+      "tag": "input"
+    },
+    {
+      "class": "fi",
+      "id": "admin-cma-kgv-current",
+      "line": 26022,
+      "tag": "input"
+    },
+    {
+      "class": "fi",
+      "id": "admin-cma-kgv-fair",
+      "line": 26023,
+      "tag": "input"
+    },
+    {
+      "class": "fi",
+      "id": "admin-cma-liquidity-return",
+      "line": 26004,
+      "tag": "input"
+    },
+    {
+      "class": "fi",
+      "id": "admin-cma-liquidity-vol",
+      "line": 26005,
+      "tag": "input"
+    },
+    {
+      "class": "fi",
+      "id": "admin-cma-name",
+      "line": 25957,
+      "tag": "input"
+    },
+    {
+      "class": "fi",
+      "id": "admin-cma-notes",
+      "line": 25963,
+      "tag": "input"
+    },
+    {
+      "class": "fi",
+      "id": "admin-cma-ns-beta0",
+      "line": 26014,
+      "tag": "input"
+    },
+    {
+      "class": "fi",
+      "id": "admin-cma-ns-beta1",
+      "line": 26015,
+      "tag": "input"
+    },
+    {
+      "class": "fi",
+      "id": "admin-cma-ns-beta2",
+      "line": 26016,
+      "tag": "input"
+    },
+    {
+      "class": "fi",
+      "id": "admin-cma-ns-lambda",
+      "line": 26017,
+      "tag": "input"
+    },
+    {
+      "class": "fi",
+      "id": "admin-cma-re-premium",
+      "line": 26030,
+      "tag": "input"
+    },
+    {
+      "class": "fi",
+      "id": "admin-cma-real-estate-return",
+      "line": 26000,
+      "tag": "input"
+    },
+    {
+      "class": "fi",
+      "id": "admin-cma-real-estate-vol",
+      "line": 26001,
       "tag": "input"
     },
     {
       "class": "fi",
       "id": "admin-cma-source",
-      "line": 25964,
+      "line": 25962,
       "tag": "input"
     },
     {
       "class": "",
       "id": "admin-cma-subasset-grid",
-      "line": 26103,
+      "line": 26101,
       "tag": "div"
     },
     {
       "class": "fi admin-code-input",
       "id": "admin-cma-subasset-json",
-      "line": 26107,
+      "line": 26105,
       "tag": "textarea"
     },
     {
       "class": "",
       "id": "admin-cma-subasset-preview",
-      "line": 26101,
+      "line": 26099,
       "tag": "div"
     },
     {
       "class": "admin-summary-panel",
       "id": "admin-cma-summary",
-      "line": 25957,
+      "line": 25955,
       "tag": "div"
     },
     {
       "class": "fi",
       "id": "admin-cma-valid-from",
-      "line": 25960,
+      "line": 25958,
       "tag": "input"
     },
     {
       "class": "fi",
       "id": "admin-cma-valid-until",
-      "line": 25961,
+      "line": 25959,
       "tag": "input"
     },
     {
       "class": "",
       "id": "admin-db-status",
-      "line": 26231,
+      "line": 26229,
       "tag": "div"
     },
     {
       "class": "",
       "id": "admin-fx-rates-details",
-      "line": 26039,
+      "line": 26037,
       "tag": "details"
     },
     {
       "class": "",
       "id": "admin-fx-rates-grid",
-      "line": 26044,
+      "line": 26042,
       "tag": "div"
     },
     {
       "class": "",
       "id": "admin-fx-rates-status",
-      "line": 26052,
+      "line": 26050,
       "tag": "div"
     },
     {
       "class": "",
       "id": "admin-health-dashboard",
-      "line": 25549,
+      "line": 25547,
       "tag": "div"
     },
     {
       "class": "admin-worklist",
       "id": "admin-mapping-gaps",
-      "line": 25647,
+      "line": 25645,
       "tag": "div"
     },
     {
       "class": "fi",
       "id": "admin-mapping-limit",
-      "line": 25652,
+      "line": 25650,
       "tag": "input"
     },
     {
       "class": "admin-summary-panel",
       "id": "admin-market-summary",
-      "line": 25644,
+      "line": 25642,
       "tag": "div"
     },
     {
       "class": "admin-metric-value",
       "id": "admin-mdata-cache",
-      "line": 25685,
+      "line": 25683,
       "tag": "div"
     },
     {
       "class": "admin-metric-value",
       "id": "admin-mdata-jobs",
-      "line": 25694,
+      "line": 25692,
       "tag": "div"
     },
     {
       "class": "admin-metric-meta",
       "id": "admin-mdata-meta",
-      "line": 25700,
+      "line": 25698,
       "tag": "div"
     },
     {
       "class": "admin-metric-value",
       "id": "admin-mdata-providers",
-      "line": 25680,
+      "line": 25678,
       "tag": "div"
     },
     {
       "class": "admin-metric-meta",
       "id": "admin-mdata-providers-config",
-      "line": 25681,
+      "line": 25679,
       "tag": "div"
     },
     {
       "class": "admin-metric-value",
       "id": "admin-mdata-validation",
-      "line": 25689,
+      "line": 25687,
       "tag": "div"
     },
     {
       "class": "",
       "id": "admin-mdata-validation-table",
-      "line": 25698,
+      "line": 25696,
       "tag": "div"
     },
     {
       "class": "",
       "id": "admin-override-badge",
-      "line": 25731,
+      "line": 25729,
       "tag": "div"
     },
     {
       "class": "",
       "id": "admin-override-error",
-      "line": 25732,
+      "line": 25730,
       "tag": "div"
     },
     {
       "class": "fsel",
       "id": "admin-override-mode",
-      "line": 25715,
+      "line": 25713,
       "tag": "select"
     },
     {
       "class": "fi",
       "id": "admin-override-product",
-      "line": 25711,
+      "line": 25709,
       "tag": "input"
     },
     {
       "class": "fi",
       "id": "admin-override-symbol",
-      "line": 25724,
+      "line": 25722,
       "tag": "input"
     },
     {
       "class": "",
       "id": "admin-overwrite-currency",
-      "line": 25657,
+      "line": 25655,
       "tag": "input"
     },
     {
       "class": "",
       "id": "admin-overwrite-name",
-      "line": 25656,
+      "line": 25654,
       "tag": "input"
     },
     {
       "class": "",
       "id": "admin-overwrite-symbol",
-      "line": 25655,
+      "line": 25653,
       "tag": "input"
     },
     {
       "class": "admin-risk-note warn",
       "id": "admin-policy-active-warning",
-      "line": 26136,
+      "line": 26134,
       "tag": "div"
     },
     {
       "class": "",
       "id": "admin-policy-detail",
-      "line": 26125,
+      "line": 26123,
       "tag": "div"
     },
     {
       "class": "",
       "id": "admin-policy-detail-sub",
-      "line": 26129,
+      "line": 26127,
       "tag": "div"
     },
     {
       "class": "",
       "id": "admin-policy-detail-title",
-      "line": 26128,
+      "line": 26126,
       "tag": "div"
     },
     {
       "class": "",
       "id": "admin-policy-grid",
-      "line": 26140,
+      "line": 26138,
       "tag": "div"
     },
     {
       "class": "",
       "id": "admin-policy-list",
-      "line": 26124,
+      "line": 26122,
       "tag": "div"
     },
     {
       "class": "",
       "id": "admin-policy-save-hint",
-      "line": 26139,
+      "line": 26137,
       "tag": "div"
     },
     {
       "class": "",
       "id": "admin-policy-status",
-      "line": 26141,
+      "line": 26139,
       "tag": "div"
     },
     {
       "class": "admin-result-bar",
       "id": "admin-result",
-      "line": 26261,
+      "line": 26259,
       "tag": "div"
     },
     {
       "class": "admin-risk-note warn",
       "id": "admin-shadow-aggregate-errors",
-      "line": 25609,
+      "line": 25607,
       "tag": "div"
     },
     {
       "class": "admin-metric-meta",
       "id": "admin-shadow-aggregate-meta",
-      "line": 25610,
+      "line": 25608,
       "tag": "div"
     },
     {
       "class": "admin-pill",
       "id": "admin-shadow-aggregate-status-pill",
-      "line": 25561,
+      "line": 25559,
       "tag": "span"
     },
     {
       "class": "",
       "id": "admin-shadow-bar",
-      "line": 25577,
+      "line": 25575,
       "tag": "div"
     },
     {
       "class": "admin-compact-grid",
       "id": "admin-shadow-counts-grid",
-      "line": 25578,
+      "line": 25576,
       "tag": "div"
     },
     {
       "class": "admin-pill",
       "id": "admin-shadow-default-badge",
-      "line": 25574,
+      "line": 25572,
       "tag": "span"
     },
     {
       "class": "",
       "id": "admin-shadow-default-reason",
-      "line": 25575,
+      "line": 25573,
       "tag": "div"
     },
     {
       "class": "admin-empty",
       "id": "admin-shadow-empty",
-      "line": 25567,
+      "line": 25565,
       "tag": "div"
     },
     {
       "class": "admin-worklist",
       "id": "admin-shadow-examples-green",
-      "line": 25598,
+      "line": 25596,
       "tag": "div"
     },
     {
       "class": "admin-compact-grid",
       "id": "admin-shadow-examples-grid",
-      "line": 25595,
+      "line": 25593,
       "tag": "div"
     },
     {
       "class": "admin-worklist",
       "id": "admin-shadow-examples-red",
-      "line": 25606,
+      "line": 25604,
       "tag": "div"
     },
     {
       "class": "admin-worklist",
       "id": "admin-shadow-examples-yellow",
-      "line": 25602,
+      "line": 25600,
       "tag": "div"
     },
     {
       "class": "admin-health-v",
       "id": "admin-shadow-green-count",
-      "line": 25581,
+      "line": 25579,
       "tag": "div"
     },
     {
       "class": "admin-metric-meta",
       "id": "admin-shadow-green-pct",
-      "line": 25582,
+      "line": 25580,
       "tag": "div"
     },
     {
       "class": "admin-health-v",
       "id": "admin-shadow-red-count",
-      "line": 25591,
+      "line": 25589,
       "tag": "div"
     },
     {
       "class": "admin-metric-meta",
       "id": "admin-shadow-red-pct",
-      "line": 25592,
+      "line": 25590,
       "tag": "div"
     },
     {
       "class": "admin-health-v",
       "id": "admin-shadow-yellow-count",
-      "line": 25586,
+      "line": 25584,
       "tag": "div"
     },
     {
       "class": "admin-metric-meta",
       "id": "admin-shadow-yellow-pct",
-      "line": 25587,
+      "line": 25585,
       "tag": "div"
     },
     {
       "class": "",
       "id": "admin-user-summary",
-      "line": 26171,
+      "line": 26169,
       "tag": "div"
     },
     {
       "class": "fsel",
       "id": "al-action-filter",
-      "line": 25618,
+      "line": 25616,
       "tag": "select"
     },
     {
@@ -10850,7 +10850,7 @@
     {
       "class": "",
       "id": "al-error",
-      "line": 25630,
+      "line": 25628,
       "tag": "div"
     },
     {
@@ -10874,7 +10874,7 @@
     {
       "class": "",
       "id": "al-pagination",
-      "line": 25632,
+      "line": 25630,
       "tag": "div"
     },
     {
@@ -10886,13 +10886,13 @@
     {
       "class": "fi",
       "id": "al-q-filter",
-      "line": 25627,
+      "line": 25625,
       "tag": "input"
     },
     {
       "class": "",
       "id": "al-table",
-      "line": 25631,
+      "line": 25629,
       "tag": "div"
     },
     {
@@ -10994,133 +10994,133 @@
     {
       "class": "admin-sec-btn",
       "id": "asec-acprices",
-      "line": 25519,
-      "tag": "button"
-    },
-    {
-      "class": "admin-sec-btn",
-      "id": "asec-audit",
-      "line": 25512,
-      "tag": "button"
-    },
-    {
-      "class": "admin-sec-btn",
-      "id": "asec-cma",
-      "line": 25525,
-      "tag": "button"
-    },
-    {
-      "class": "admin-sec-btn",
-      "id": "asec-cma-inf",
-      "line": 25527,
-      "tag": "button"
-    },
-    {
-      "class": "admin-sec-btn",
-      "id": "asec-cma-rv",
-      "line": 25526,
-      "tag": "button"
-    },
-    {
-      "class": "admin-sec-btn",
-      "id": "asec-cma-sub",
-      "line": 25528,
-      "tag": "button"
-    },
-    {
-      "class": "admin-sec-btn",
-      "id": "asec-db",
-      "line": 25539,
-      "tag": "button"
-    },
-    {
-      "class": "admin-sec-btn",
-      "id": "asec-fees",
-      "line": 25532,
-      "tag": "button"
-    },
-    {
-      "class": "admin-sec-btn admin-active",
-      "id": "asec-health",
-      "line": 25508,
-      "tag": "button"
-    },
-    {
-      "class": "admin-sec-btn",
-      "id": "asec-home-bias-defaults",
-      "line": 25522,
-      "tag": "button"
-    },
-    {
-      "class": "admin-sec-btn",
-      "id": "asec-jurisdictions",
-      "line": 25521,
-      "tag": "button"
-    },
-    {
-      "class": "admin-sec-btn",
-      "id": "asec-market-data",
-      "line": 25516,
-      "tag": "button"
-    },
-    {
-      "class": "admin-sec-btn",
-      "id": "asec-markt",
-      "line": 25515,
-      "tag": "button"
-    },
-    {
-      "class": "admin-sec-btn",
-      "id": "asec-newuser",
-      "line": 25536,
-      "tag": "button"
-    },
-    {
-      "class": "admin-sec-btn",
-      "id": "asec-override",
       "line": 25517,
       "tag": "button"
     },
     {
       "class": "admin-sec-btn",
-      "id": "asec-policy",
-      "line": 25529,
+      "id": "asec-audit",
+      "line": 25510,
       "tag": "button"
     },
     {
       "class": "admin-sec-btn",
-      "id": "asec-product-universe",
+      "id": "asec-cma",
+      "line": 25523,
+      "tag": "button"
+    },
+    {
+      "class": "admin-sec-btn",
+      "id": "asec-cma-inf",
+      "line": 25525,
+      "tag": "button"
+    },
+    {
+      "class": "admin-sec-btn",
+      "id": "asec-cma-rv",
+      "line": 25524,
+      "tag": "button"
+    },
+    {
+      "class": "admin-sec-btn",
+      "id": "asec-cma-sub",
+      "line": 25526,
+      "tag": "button"
+    },
+    {
+      "class": "admin-sec-btn",
+      "id": "asec-db",
+      "line": 25537,
+      "tag": "button"
+    },
+    {
+      "class": "admin-sec-btn",
+      "id": "asec-fees",
+      "line": 25530,
+      "tag": "button"
+    },
+    {
+      "class": "admin-sec-btn admin-active",
+      "id": "asec-health",
+      "line": 25506,
+      "tag": "button"
+    },
+    {
+      "class": "admin-sec-btn",
+      "id": "asec-home-bias-defaults",
       "line": 25520,
       "tag": "button"
     },
     {
       "class": "admin-sec-btn",
+      "id": "asec-jurisdictions",
+      "line": 25519,
+      "tag": "button"
+    },
+    {
+      "class": "admin-sec-btn",
+      "id": "asec-market-data",
+      "line": 25514,
+      "tag": "button"
+    },
+    {
+      "class": "admin-sec-btn",
+      "id": "asec-markt",
+      "line": 25513,
+      "tag": "button"
+    },
+    {
+      "class": "admin-sec-btn",
+      "id": "asec-newuser",
+      "line": 25534,
+      "tag": "button"
+    },
+    {
+      "class": "admin-sec-btn",
+      "id": "asec-override",
+      "line": 25515,
+      "tag": "button"
+    },
+    {
+      "class": "admin-sec-btn",
+      "id": "asec-policy",
+      "line": 25527,
+      "tag": "button"
+    },
+    {
+      "class": "admin-sec-btn",
+      "id": "asec-product-universe",
+      "line": 25518,
+      "tag": "button"
+    },
+    {
+      "class": "admin-sec-btn",
       "id": "asec-refpkg",
-      "line": 25531,
+      "line": 25529,
       "tag": "button"
     },
     {
       "class": "admin-sec-btn",
       "id": "asec-returns",
-      "line": 25518,
+      "line": 25516,
       "tag": "button"
     },
     {
       "class": "admin-sec-btn adm-nav-btn",
       "id": "asec-shadow-comparison-aggregate",
-      "line": 25511,
+      "line": 25509,
       "tag": "button"
     },
     {
       "class": "admin-sec-btn",
       "id": "asec-update",
-      "line": 25540,
+      "line": 25538,
       "tag": "button"
     },
     {
       "class": "admin-sec-btn",
       "id": "asec-users",
-      "line": 25535,
+      "line": 25533,
       "tag": "button"
     },
     {
@@ -11636,79 +11636,79 @@
     {
       "class": "btn-p admin-primary-btn",
       "id": "btn-admin-acp-backfill",
-      "line": 25768,
+      "line": 25766,
       "tag": "button"
     },
     {
       "class": "btn",
       "id": "btn-admin-acp-load",
-      "line": 25767,
+      "line": 25765,
       "tag": "button"
     },
     {
       "class": "btn-p",
       "id": "btn-admin-ar-backfill",
-      "line": 25745,
+      "line": 25743,
       "tag": "button"
     },
     {
       "class": "btn-p",
       "id": "btn-admin-ar-load",
-      "line": 25744,
+      "line": 25742,
       "tag": "button"
     },
     {
       "class": "btn-p admin-primary-btn",
       "id": "btn-admin-ar-save",
-      "line": 25746,
+      "line": 25744,
       "tag": "button"
     },
     {
       "class": "btn-p",
       "id": "btn-admin-backup",
-      "line": 26234,
+      "line": 26232,
       "tag": "button"
     },
     {
       "class": "btn-p",
       "id": "btn-admin-cma-refresh",
-      "line": 25939,
+      "line": 25937,
       "tag": "button"
     },
     {
       "class": "btn-p admin-primary-btn",
       "id": "btn-admin-cma-save",
-      "line": 25942,
+      "line": 25940,
       "tag": "button"
     },
     {
       "class": "btn-p admin-primary-btn",
       "id": "btn-admin-eodhd-apply",
-      "line": 25664,
+      "line": 25662,
       "tag": "button"
     },
     {
       "class": "btn-p",
       "id": "btn-admin-eodhd-preview",
-      "line": 25663,
+      "line": 25661,
       "tag": "button"
     },
     {
       "class": "btn-p",
       "id": "btn-admin-integrity",
-      "line": 26235,
+      "line": 26233,
       "tag": "button"
     },
     {
       "class": "btn-p",
       "id": "btn-admin-market-status",
-      "line": 25641,
+      "line": 25639,
       "tag": "button"
     },
     {
       "class": "btn",
       "id": "btn-admin-mdata-refresh",
-      "line": 25675,
+      "line": 25673,
       "tag": "button"
     },
     {
@@ -11720,55 +11720,55 @@
     {
       "class": "btn-p admin-primary-btn",
       "id": "btn-admin-openfigi-apply",
-      "line": 25662,
+      "line": 25660,
       "tag": "button"
     },
     {
       "class": "btn-p",
       "id": "btn-admin-openfigi-preview",
-      "line": 25661,
+      "line": 25659,
       "tag": "button"
     },
     {
       "class": "btn-p",
       "id": "btn-admin-optimize",
-      "line": 26236,
+      "line": 26234,
       "tag": "button"
     },
     {
       "class": "admin-icon-btn danger",
       "id": "btn-admin-override-clear",
-      "line": 25728,
+      "line": 25726,
       "tag": "button"
     },
     {
       "class": "btn-p admin-primary-btn",
       "id": "btn-admin-override-save",
-      "line": 25727,
+      "line": 25725,
       "tag": "button"
     },
     {
       "class": "btn-p",
       "id": "btn-admin-price-refresh",
-      "line": 25642,
+      "line": 25640,
       "tag": "button"
     },
     {
       "class": "btn",
       "id": "btn-admin-shadow-aggregate-refresh",
-      "line": 25565,
+      "line": 25563,
       "tag": "button"
     },
     {
       "class": "btn-p",
       "id": "btn-admin-support",
-      "line": 26238,
+      "line": 26236,
       "tag": "button"
     },
     {
       "class": "btn-p",
       "id": "btn-al-load",
-      "line": 25628,
+      "line": 25626,
       "tag": "button"
     },
     {
@@ -11822,13 +11822,13 @@
     {
       "class": "btn-p",
       "id": "btn-check-updates",
-      "line": 26251,
+      "line": 26249,
       "tag": "button"
     },
     {
       "class": "btn-p admin-primary-btn",
       "id": "btn-cma-compute-candidate",
-      "line": 25972,
+      "line": 25970,
       "tag": "button"
     },
     {
@@ -11858,25 +11858,25 @@
     {
       "class": "btn",
       "id": "btn-fee-activate",
-      "line": 26158,
+      "line": 26156,
       "tag": "button"
     },
     {
       "class": "btn-p admin-primary-btn",
       "id": "btn-fee-save",
-      "line": 26158,
+      "line": 26156,
       "tag": "button"
     },
     {
       "class": "btn-p admin-primary-btn",
       "id": "btn-hbd-create",
-      "line": 25918,
+      "line": 25916,
       "tag": "button"
     },
     {
       "class": "btn-p admin-primary-btn",
       "id": "btn-install-update",
-      "line": 26252,
+      "line": 26250,
       "tag": "button"
     },
     {
@@ -11918,7 +11918,7 @@
     {
       "class": "btn-p",
       "id": "btn-nu-submit",
-      "line": 26222,
+      "line": 26220,
       "tag": "button"
     },
     {
@@ -11930,19 +11930,19 @@
     {
       "class": "btn-p admin-primary-btn",
       "id": "btn-pf-create",
-      "line": 25818,
+      "line": 25816,
       "tag": "button"
     },
     {
       "class": "btn-p admin-primary-btn",
       "id": "btn-pf-import",
-      "line": 25839,
+      "line": 25837,
       "tag": "button"
     },
     {
       "class": "btn-p admin-primary-btn",
       "id": "btn-pf-toggle-create",
-      "line": 25794,
+      "line": 25792,
       "tag": "button"
     },
     {
@@ -11996,19 +11996,19 @@
     {
       "class": "btn",
       "id": "btn-policy-activate",
-      "line": 26133,
+      "line": 26131,
       "tag": "button"
     },
     {
       "class": "btn-p admin-primary-btn",
       "id": "btn-policy-clone-active",
-      "line": 26122,
+      "line": 26120,
       "tag": "button"
     },
     {
       "class": "btn",
       "id": "btn-policy-save",
-      "line": 26132,
+      "line": 26130,
       "tag": "button"
     },
     {
@@ -12032,13 +12032,13 @@
     {
       "class": "btn-p admin-primary-btn",
       "id": "btn-pu-create",
-      "line": 25865,
+      "line": 25863,
       "tag": "button"
     },
     {
       "class": "btn-g",
       "id": "btn-pu-save",
-      "line": 25483,
+      "line": 25481,
       "tag": "button"
     },
     {
@@ -12344,31 +12344,31 @@
     {
       "class": "",
       "id": "cma-ch-form",
-      "line": 25956,
+      "line": 25954,
       "tag": "div"
     },
     {
       "class": "fsel",
       "id": "cma-filter-jurisdiction",
-      "line": 25954,
+      "line": 25952,
       "tag": "select"
     },
     {
       "class": "",
       "id": "cma-nonch-error",
-      "line": 25976,
+      "line": 25974,
       "tag": "div"
     },
     {
       "class": "",
       "id": "cma-nonch-panel",
-      "line": 25969,
+      "line": 25967,
       "tag": "div"
     },
     {
       "class": "",
       "id": "cma-nonch-summary",
-      "line": 25975,
+      "line": 25973,
       "tag": "div"
     },
     {
@@ -12620,49 +12620,49 @@
     {
       "class": "fi",
       "id": "fee-custody-bps",
-      "line": 26152,
-      "tag": "input"
-    },
-    {
-      "class": "fi",
-      "id": "fee-default-advisory-bps",
       "line": 26150,
       "tag": "input"
     },
     {
       "class": "fi",
+      "id": "fee-default-advisory-bps",
+      "line": 26148,
+      "tag": "input"
+    },
+    {
+      "class": "fi",
       "id": "fee-entry-bps",
-      "line": 26155,
+      "line": 26153,
       "tag": "input"
     },
     {
       "class": "",
       "id": "fee-gaps",
-      "line": 26157,
+      "line": 26155,
       "tag": "div"
     },
     {
       "class": "fi",
       "id": "fee-management-bps",
-      "line": 26151,
+      "line": 26149,
       "tag": "input"
     },
     {
       "class": "fi",
       "id": "fee-onboarding-bps",
-      "line": 26154,
+      "line": 26152,
       "tag": "input"
     },
     {
       "class": "fi",
       "id": "fee-platform-bps",
-      "line": 26153,
+      "line": 26151,
       "tag": "input"
     },
     {
       "class": "admin-risk-note",
       "id": "fee-status",
-      "line": 26148,
+      "line": 26146,
       "tag": "div"
     },
     {
@@ -12716,61 +12716,61 @@
     {
       "class": "admin-risk-note",
       "id": "hbd-ch-hint",
-      "line": 25910,
+      "line": 25908,
       "tag": "div"
     },
     {
       "class": "",
       "id": "hbd-content",
-      "line": 25911,
+      "line": 25909,
       "tag": "div"
     },
     {
       "class": "",
       "id": "hbd-error",
-      "line": 25927,
+      "line": 25925,
       "tag": "div"
     },
     {
       "class": "fsel",
       "id": "hbd-filter-jurisdiction",
-      "line": 25907,
+      "line": 25905,
       "tag": "select"
     },
     {
       "class": "",
       "id": "hbd-list-tbody",
-      "line": 25923,
+      "line": 25921,
       "tag": "tbody"
     },
     {
       "class": "admin-tbl-wrap",
       "id": "hbd-list-wrap",
-      "line": 25920,
+      "line": 25918,
       "tag": "div"
     },
     {
       "class": "fi",
       "id": "hbd-new-key",
-      "line": 25914,
+      "line": 25912,
       "tag": "input"
     },
     {
       "class": "fi",
       "id": "hbd-new-split",
-      "line": 25917,
+      "line": 25915,
       "tag": "input"
     },
     {
       "class": "fi",
       "id": "hbd-new-subclass",
-      "line": 25916,
+      "line": 25914,
       "tag": "input"
     },
     {
       "class": "fi",
       "id": "hbd-new-value",
-      "line": 25915,
+      "line": 25913,
       "tag": "input"
     },
     {
@@ -12800,19 +12800,19 @@
     {
       "class": "",
       "id": "jur-error",
-      "line": 25898,
+      "line": 25896,
       "tag": "div"
     },
     {
       "class": "",
       "id": "jur-list-tbody",
-      "line": 25895,
+      "line": 25893,
       "tag": "tbody"
     },
     {
       "class": "admin-tbl-wrap",
       "id": "jur-list-wrap",
-      "line": 25892,
+      "line": 25890,
       "tag": "div"
     },
     {
@@ -12926,7 +12926,7 @@
     {
       "class": "overlay",
       "id": "m-admin",
-      "line": 25487,
+      "line": 25485,
       "tag": "div"
     },
     {
@@ -13154,7 +13154,7 @@
     {
       "class": "overlay",
       "id": "m-pu",
-      "line": 25451,
+      "line": 25449,
       "tag": "div"
     },
     {
@@ -13808,49 +13808,49 @@
     {
       "class": "fi",
       "id": "nu-email",
-      "line": 26219,
+      "line": 26217,
       "tag": "input"
     },
     {
       "class": "",
       "id": "nu-error",
-      "line": 26221,
+      "line": 26219,
       "tag": "div"
     },
     {
       "class": "fi",
       "id": "nu-fullname",
-      "line": 26200,
+      "line": 26198,
       "tag": "input"
     },
     {
       "class": "fi",
       "id": "nu-password",
-      "line": 26204,
+      "line": 26202,
       "tag": "input"
     },
     {
       "class": "",
       "id": "nu-pwhint",
-      "line": 26207,
+      "line": 26205,
       "tag": "div"
     },
     {
       "class": "fsel",
       "id": "nu-role",
-      "line": 26211,
+      "line": 26209,
       "tag": "select"
     },
     {
       "class": "",
       "id": "nu-role-hint",
-      "line": 26217,
+      "line": 26215,
       "tag": "div"
     },
     {
       "class": "fi",
       "id": "nu-username",
-      "line": 26201,
+      "line": 26199,
       "tag": "input"
     },
     {
@@ -14336,157 +14336,157 @@
     {
       "class": "fsel",
       "id": "pf-asset-class",
-      "line": 25803,
+      "line": 25801,
       "tag": "select"
     },
     {
       "class": "fsel",
       "id": "pf-climate-benchmark",
-      "line": 25813,
+      "line": 25811,
       "tag": "select"
     },
     {
       "class": "",
       "id": "pf-create-form",
-      "line": 25796,
+      "line": 25794,
       "tag": "div"
     },
     {
       "class": "fi",
       "id": "pf-currency",
-      "line": 25805,
+      "line": 25803,
       "tag": "input"
     },
     {
       "class": "",
       "id": "pf-error",
-      "line": 25822,
+      "line": 25820,
       "tag": "div"
     },
     {
       "class": "fsel",
       "id": "pf-esg-rating",
-      "line": 25811,
+      "line": 25809,
       "tag": "select"
     },
     {
       "class": "fi",
       "id": "pf-esg-score",
-      "line": 25812,
+      "line": 25810,
       "tag": "input"
     },
     {
       "class": "admin-section-title",
       "id": "pf-form-title",
-      "line": 25797,
+      "line": 25795,
       "tag": "div"
     },
     {
       "class": "",
       "id": "pf-import-error",
-      "line": 25842,
+      "line": 25840,
       "tag": "div"
     },
     {
       "class": "",
       "id": "pf-import-file",
-      "line": 25838,
+      "line": 25836,
       "tag": "input"
     },
     {
       "class": "",
       "id": "pf-import-result",
-      "line": 25843,
+      "line": 25841,
       "tag": "div"
     },
     {
       "class": "fi",
       "id": "pf-isin",
-      "line": 25808,
+      "line": 25806,
       "tag": "input"
     },
     {
       "class": "",
       "id": "pf-master-data",
-      "line": 25814,
+      "line": 25812,
       "tag": "div"
     },
     {
       "class": "fi",
       "id": "pf-name",
-      "line": 25800,
+      "line": 25798,
       "tag": "input"
     },
     {
       "class": "fsel",
       "id": "pf-product-type",
-      "line": 25802,
+      "line": 25800,
       "tag": "select"
     },
     {
       "class": "fi",
       "id": "pf-provider",
-      "line": 25801,
+      "line": 25799,
       "tag": "input"
     },
     {
       "class": "fi",
       "id": "pf-search-input",
-      "line": 25792,
+      "line": 25790,
       "tag": "input"
     },
     {
       "class": "",
       "id": "pf-search-tbody",
-      "line": 25826,
+      "line": 25824,
       "tag": "tbody"
     },
     {
       "class": "admin-tbl-wrap",
       "id": "pf-search-wrap",
-      "line": 25823,
+      "line": 25821,
       "tag": "div"
     },
     {
       "class": "fsel",
       "id": "pf-sfdr",
-      "line": 25810,
+      "line": 25808,
       "tag": "select"
     },
     {
       "class": "fi",
       "id": "pf-sub-asset-class",
-      "line": 25804,
+      "line": 25802,
       "tag": "input"
     },
     {
       "class": "fi",
       "id": "pf-suit-from",
-      "line": 25807,
+      "line": 25805,
       "tag": "input"
     },
     {
       "class": "fi",
       "id": "pf-suit-to",
-      "line": 25807,
+      "line": 25805,
       "tag": "input"
     },
     {
       "class": "",
       "id": "pf-suit-wrap",
-      "line": 25807,
+      "line": 25805,
       "tag": "div"
     },
     {
       "class": "fi",
       "id": "pf-symbol",
-      "line": 25809,
+      "line": 25807,
       "tag": "input"
     },
     {
       "class": "fi",
       "id": "pf-ter",
-      "line": 25806,
+      "line": 25804,
       "tag": "input"
     },
     {
@@ -14576,79 +14576,79 @@
     {
       "class": "fi",
       "id": "pu-date",
-      "line": 25464,
+      "line": 25462,
       "tag": "input"
     },
     {
       "class": "",
       "id": "pu-error",
-      "line": 25479,
+      "line": 25477,
       "tag": "div"
     },
     {
       "class": "",
       "id": "pu-error",
-      "line": 25882,
+      "line": 25880,
       "tag": "div"
     },
     {
       "class": "fsel",
       "id": "pu-filter-jurisdiction",
-      "line": 25869,
+      "line": 25867,
       "tag": "select"
     },
     {
       "class": "",
       "id": "pu-list-tbody",
-      "line": 25879,
+      "line": 25877,
       "tag": "tbody"
     },
     {
       "class": "admin-tbl-wrap",
       "id": "pu-list-wrap",
-      "line": 25876,
+      "line": 25874,
       "tag": "div"
     },
     {
       "class": "fsel",
       "id": "pu-new-jurisdiction",
-      "line": 25852,
+      "line": 25850,
       "tag": "select"
     },
     {
       "class": "fsel",
       "id": "pu-new-product",
-      "line": 25859,
+      "line": 25857,
       "tag": "select"
     },
     {
       "class": "fi",
       "id": "pu-new-ter",
-      "line": 25863,
+      "line": 25861,
       "tag": "input"
     },
     {
       "class": "fta",
       "id": "pu-note",
-      "line": 25473,
+      "line": 25471,
       "tag": "textarea"
     },
     {
       "class": "",
       "id": "pu-risk-display",
-      "line": 25468,
+      "line": 25466,
       "tag": "div"
     },
     {
       "class": "",
       "id": "pu-summary",
-      "line": 25475,
+      "line": 25473,
       "tag": "div"
     },
     {
       "class": "",
       "id": "pu-summary-rows",
-      "line": 25477,
+      "line": 25475,
       "tag": "div"
     },
     {
@@ -15140,133 +15140,133 @@
     {
       "class": "admin-sec-panel",
       "id": "sec-acprices",
-      "line": 25759,
+      "line": 25757,
       "tag": "div"
     },
     {
       "class": "admin-sec-panel",
       "id": "sec-audit",
-      "line": 25614,
+      "line": 25612,
       "tag": "div"
     },
     {
       "class": "admin-sec-panel",
       "id": "sec-cma",
-      "line": 25931,
+      "line": 25929,
       "tag": "div"
     },
     {
       "class": "admin-sec-panel",
       "id": "sec-cma-inf",
-      "line": 26061,
+      "line": 26059,
       "tag": "div"
     },
     {
       "class": "admin-sec-panel",
       "id": "sec-cma-rv",
-      "line": 25981,
+      "line": 25979,
       "tag": "div"
     },
     {
       "class": "admin-sec-panel",
       "id": "sec-cma-sub",
-      "line": 26095,
+      "line": 26093,
       "tag": "div"
     },
     {
       "class": "admin-sec-panel",
       "id": "sec-db",
-      "line": 26226,
+      "line": 26224,
       "tag": "div"
     },
     {
       "class": "admin-sec-panel",
       "id": "sec-fees",
-      "line": 26146,
+      "line": 26144,
       "tag": "div"
     },
     {
       "class": "admin-sec-panel",
       "id": "sec-health",
-      "line": 25548,
+      "line": 25546,
       "tag": "div"
     },
     {
       "class": "admin-sec-panel",
       "id": "sec-home-bias-defaults",
-      "line": 25902,
+      "line": 25900,
       "tag": "div"
     },
     {
       "class": "admin-sec-panel",
       "id": "sec-jurisdictions",
-      "line": 25886,
+      "line": 25884,
       "tag": "div"
     },
     {
       "class": "admin-sec-panel",
       "id": "sec-market-data",
-      "line": 25669,
+      "line": 25667,
       "tag": "div"
     },
     {
       "class": "admin-sec-panel",
       "id": "sec-markt",
-      "line": 25636,
+      "line": 25634,
       "tag": "div"
     },
     {
       "class": "admin-sec-panel",
       "id": "sec-newuser",
-      "line": 26194,
+      "line": 26192,
       "tag": "div"
     },
     {
       "class": "admin-sec-panel",
       "id": "sec-override",
-      "line": 25704,
+      "line": 25702,
       "tag": "div"
     },
     {
       "class": "admin-sec-panel",
       "id": "sec-policy",
-      "line": 26116,
+      "line": 26114,
       "tag": "div"
     },
     {
       "class": "admin-sec-panel",
       "id": "sec-product-universe",
-      "line": 25782,
+      "line": 25780,
       "tag": "div"
     },
     {
       "class": "admin-sec-panel",
       "id": "sec-refpkg",
-      "line": 26160,
+      "line": 26158,
       "tag": "div"
     },
     {
       "class": "admin-sec-panel",
       "id": "sec-returns",
-      "line": 25736,
+      "line": 25734,
       "tag": "div"
     },
     {
       "class": "admin-sec-panel",
       "id": "sec-shadow-comparison-aggregate",
-      "line": 25556,
+      "line": 25554,
       "tag": "section"
     },
     {
       "class": "admin-sec-panel",
       "id": "sec-update",
-      "line": 26243,
+      "line": 26241,
       "tag": "div"
     },
     {
       "class": "admin-sec-panel",
       "id": "sec-users",
-      "line": 26163,
+      "line": 26161,
       "tag": "div"
     },
     {
@@ -15554,31 +15554,31 @@
     {
       "class": "",
       "id": "ul-list",
-      "line": 26190,
+      "line": 26188,
       "tag": "div"
     },
     {
       "class": "fsel",
       "id": "ul-role-filter",
-      "line": 26181,
+      "line": 26179,
       "tag": "select"
     },
     {
       "class": "fi",
       "id": "ul-search",
-      "line": 26180,
+      "line": 26178,
       "tag": "input"
     },
     {
       "class": "",
       "id": "ul-show-inactive",
-      "line": 26188,
+      "line": 26186,
       "tag": "input"
     },
     {
       "class": "admin-metric-meta",
       "id": "update-status-label",
-      "line": 26250,
+      "line": 26248,
       "tag": "span"
     },
     {
@@ -15638,7 +15638,7 @@
     },
     {
       "declaration": "function",
-      "line": 22927,
+      "line": 22925,
       "name": "_cashflowDuplicateHints"
     },
     {
@@ -15668,12 +15668,12 @@
     },
     {
       "declaration": "function",
-      "line": 24911,
+      "line": 24909,
       "name": "_esignCanvasCtx"
     },
     {
       "declaration": "function",
-      "line": 24922,
+      "line": 24920,
       "name": "_esignCanvasPoint"
     },
     {
@@ -15758,7 +15758,7 @@
     },
     {
       "declaration": "function",
-      "line": 22945,
+      "line": 22943,
       "name": "_renderCashflowDuplicateHint"
     },
     {
@@ -15768,32 +15768,32 @@
     },
     {
       "declaration": "function",
-      "line": 24000,
+      "line": 23998,
       "name": "_reviewHasDecumulationRelevantGoal"
     },
     {
       "declaration": "function",
-      "line": 24473,
+      "line": 24471,
       "name": "_rvHeroChipsHtml"
     },
     {
       "declaration": "function",
-      "line": 24476,
+      "line": 24474,
       "name": "_rvHeroCommonChips"
     },
     {
       "declaration": "function",
-      "line": 24534,
+      "line": 24532,
       "name": "_rvHeroConsultingHtml"
     },
     {
       "declaration": "function",
-      "line": 24494,
+      "line": 24492,
       "name": "_rvHeroWealthmanagementHtml"
     },
     {
       "declaration": "function",
-      "line": 24485,
+      "line": 24483,
       "name": "_rvSuitabilityPreflightSummary"
     },
     {
@@ -16563,7 +16563,7 @@
     },
     {
       "declaration": "function",
-      "line": 24160,
+      "line": 24158,
       "name": "advanceAdvisoryLogStatus"
     },
     {
@@ -16603,7 +16603,7 @@
     },
     {
       "declaration": "function",
-      "line": 21831,
+      "line": 21829,
       "name": "allocationPayloadMandateId"
     },
     {
@@ -16633,77 +16633,77 @@
     },
     {
       "declaration": "function",
-      "line": 22444,
+      "line": 22442,
       "name": "allocationTimelineBarHtml"
     },
     {
       "declaration": "function",
-      "line": 22385,
+      "line": 22383,
       "name": "allocationTimelineBarHtmlLegacy"
     },
     {
       "declaration": "function",
-      "line": 22359,
+      "line": 22357,
       "name": "allocationTimelineDateOrFallback"
     },
     {
       "declaration": "function",
-      "line": 22472,
+      "line": 22470,
       "name": "allocationTimelineFallbackFlows"
     },
     {
       "declaration": "function",
-      "line": 22438,
+      "line": 22436,
       "name": "allocationTimelineHoverLabel"
     },
     {
       "declaration": "function",
-      "line": 22346,
+      "line": 22344,
       "name": "allocationTimelineIsOneOff"
     },
     {
       "declaration": "function",
-      "line": 22364,
+      "line": 22362,
       "name": "allocationTimelineOffsetPct"
     },
     {
       "declaration": "function",
-      "line": 22298,
+      "line": 22296,
       "name": "allocationTimelineRange"
     },
     {
       "declaration": "function",
-      "line": 22420,
+      "line": 22418,
       "name": "allocationTimelineRangeLabel"
     },
     {
       "declaration": "function",
-      "line": 22368,
+      "line": 22366,
       "name": "allocationTimelineRangeLabelLegacy"
     },
     {
       "declaration": "function",
-      "line": 22349,
+      "line": 22347,
       "name": "allocationTimelineSectionLabel"
     },
     {
       "declaration": "function",
-      "line": 22354,
+      "line": 22352,
       "name": "allocationTimelineSectionRank"
     },
     {
       "declaration": "function",
-      "line": 22432,
+      "line": 22430,
       "name": "allocationTimelineSubLabel"
     },
     {
       "declaration": "function",
-      "line": 22380,
+      "line": 22378,
       "name": "allocationTimelineSubLabelLegacy"
     },
     {
       "declaration": "function",
-      "line": 22335,
+      "line": 22333,
       "name": "allocationTimelineThinYears"
     },
     {
@@ -16923,7 +16923,7 @@
     },
     {
       "declaration": "function",
-      "line": 21687,
+      "line": 21685,
       "name": "blobToBase64"
     },
     {
@@ -17063,7 +17063,7 @@
     },
     {
       "declaration": "var",
-      "line": 22902,
+      "line": 22900,
       "name": "bucket"
     },
     {
@@ -17143,7 +17143,7 @@
     },
     {
       "declaration": "function",
-      "line": 21892,
+      "line": 21890,
       "name": "buildDateGroupSelects"
     },
     {
@@ -17153,7 +17153,7 @@
     },
     {
       "declaration": "function",
-      "line": 24782,
+      "line": 24780,
       "name": "buildDemoReviewState"
     },
     {
@@ -17238,12 +17238,12 @@
     },
     {
       "declaration": "function",
-      "line": 24854,
+      "line": 24852,
       "name": "buildTriggerPayload"
     },
     {
       "declaration": "function",
-      "line": 23297,
+      "line": 23295,
       "name": "buildWealthPositionPayload"
     },
     {
@@ -17258,7 +17258,7 @@
     },
     {
       "declaration": "function",
-      "line": 25145,
+      "line": 25143,
       "name": "calculateAgeFromBirthdate"
     },
     {
@@ -17268,7 +17268,7 @@
     },
     {
       "declaration": "function",
-      "line": 25112,
+      "line": 25110,
       "name": "canAutoUpdateStammdatenHorizonField"
     },
     {
@@ -17293,52 +17293,52 @@
     },
     {
       "declaration": "function",
-      "line": 22042,
+      "line": 22040,
       "name": "cashflowAmountLabel"
     },
     {
       "declaration": "function",
-      "line": 22163,
+      "line": 22161,
       "name": "cashflowBreakdownForYear"
     },
     {
       "declaration": "function",
-      "line": 22148,
+      "line": 22146,
       "name": "cashflowBreakdownFromSummary"
     },
     {
       "declaration": "function",
-      "line": 22028,
+      "line": 22026,
       "name": "cashflowCapitalMetaLabel"
     },
     {
       "declaration": "function",
-      "line": 22072,
+      "line": 22070,
       "name": "cashflowConversationCategory"
     },
     {
       "declaration": "function",
-      "line": 22088,
+      "line": 22086,
       "name": "cashflowConversationCategoryRank"
     },
     {
       "declaration": "function",
-      "line": 22005,
+      "line": 22003,
       "name": "cashflowDisplayFrequency"
     },
     {
       "declaration": "function",
-      "line": 21869,
+      "line": 21867,
       "name": "cashflowFrequencyKey"
     },
     {
       "declaration": "function",
-      "line": 22888,
+      "line": 22886,
       "name": "cashflowLifeArea"
     },
     {
       "declaration": "function",
-      "line": 22036,
+      "line": 22034,
       "name": "cashflowOneOffDateLabel"
     },
     {
@@ -17368,12 +17368,12 @@
     },
     {
       "declaration": "function",
-      "line": 22095,
+      "line": 22093,
       "name": "cashflowStructureSegment"
     },
     {
       "declaration": "function",
-      "line": 22100,
+      "line": 22098,
       "name": "cashflowStructureSegmentRank"
     },
     {
@@ -17383,7 +17383,7 @@
     },
     {
       "declaration": "function",
-      "line": 22047,
+      "line": 22045,
       "name": "cashflowTimingLabel"
     },
     {
@@ -17428,7 +17428,7 @@
     },
     {
       "declaration": "function",
-      "line": 24068,
+      "line": 24066,
       "name": "chip"
     },
     {
@@ -17438,7 +17438,7 @@
     },
     {
       "declaration": "function",
-      "line": 24915,
+      "line": 24913,
       "name": "clearEsignCanvas"
     },
     {
@@ -17543,7 +17543,7 @@
     },
     {
       "declaration": "function",
-      "line": 25159,
+      "line": 25157,
       "name": "computeStammdatenCompleteness"
     },
     {
@@ -17643,7 +17643,7 @@
     },
     {
       "declaration": "function",
-      "line": 21792,
+      "line": 21790,
       "name": "currentPersistedRiskForMandate"
     },
     {
@@ -17663,7 +17663,7 @@
     },
     {
       "declaration": "function",
-      "line": 21796,
+      "line": 21794,
       "name": "currentRiskAssessmentForOverride"
     },
     {
@@ -17683,12 +17683,12 @@
     },
     {
       "declaration": "function",
-      "line": 21889,
+      "line": 21887,
       "name": "dateGroupDaysInMonth"
     },
     {
       "declaration": "function",
-      "line": 21915,
+      "line": 21913,
       "name": "dateGroupRebuildDaySelect"
     },
     {
@@ -17773,12 +17773,12 @@
     },
     {
       "declaration": "var",
-      "line": 23030,
+      "line": 23028,
       "name": "derNote"
     },
     {
       "declaration": "var",
-      "line": 23029,
+      "line": 23027,
       "name": "derSum"
     },
     {
@@ -17788,7 +17788,7 @@
     },
     {
       "declaration": "function",
-      "line": 25089,
+      "line": 25087,
       "name": "deriveSuggestedMandateHorizonFromModal"
     },
     {
@@ -17903,7 +17903,7 @@
     },
     {
       "declaration": "function",
-      "line": 25031,
+      "line": 25029,
       "name": "documentDecisionTemplate"
     },
     {
@@ -17943,7 +17943,7 @@
     },
     {
       "declaration": "function",
-      "line": 24956,
+      "line": 24954,
       "name": "end"
     },
     {
@@ -17993,7 +17993,7 @@
     },
     {
       "declaration": "function",
-      "line": 23642,
+      "line": 23640,
       "name": "ensureAnchors"
     },
     {
@@ -18008,7 +18008,7 @@
     },
     {
       "declaration": "function",
-      "line": 23650,
+      "line": 23648,
       "name": "ensureCard"
     },
     {
@@ -18028,7 +18028,7 @@
     },
     {
       "declaration": "function",
-      "line": 23638,
+      "line": 23636,
       "name": "ensureReviewUtilityCards"
     },
     {
@@ -18048,7 +18048,7 @@
     },
     {
       "declaration": "function",
-      "line": 25065,
+      "line": 25063,
       "name": "ensureStammdatenPartnerFields"
     },
     {
@@ -18173,17 +18173,17 @@
     },
     {
       "declaration": "var",
-      "line": 22480,
+      "line": 22478,
       "name": "flush"
     },
     {
       "declaration": "var",
-      "line": 22979,
+      "line": 22977,
       "name": "fmt"
     },
     {
       "declaration": "var",
-      "line": 23459,
+      "line": 23457,
       "name": "fmt"
     },
     {
@@ -18193,12 +18193,12 @@
     },
     {
       "declaration": "var",
-      "line": 23496,
+      "line": 23494,
       "name": "fmtChf"
     },
     {
       "declaration": "var",
-      "line": 23266,
+      "line": 23264,
       "name": "fmtHud"
     },
     {
@@ -18228,7 +18228,7 @@
     },
     {
       "declaration": "var",
-      "line": 23235,
+      "line": 23233,
       "name": "fmtR"
     },
     {
@@ -18293,7 +18293,7 @@
     },
     {
       "declaration": "function",
-      "line": 23887,
+      "line": 23885,
       "name": "formatDocumentDate"
     },
     {
@@ -18398,7 +18398,7 @@
     },
     {
       "declaration": "function",
-      "line": 23490,
+      "line": 23488,
       "name": "getDecisionChoiceMeta"
     },
     {
@@ -18558,7 +18558,7 @@
     },
     {
       "declaration": "var",
-      "line": 23275,
+      "line": 23273,
       "name": "hudTile"
     },
     {
@@ -18573,7 +18573,7 @@
     },
     {
       "declaration": "function",
-      "line": 23527,
+      "line": 23525,
       "name": "inferAdvisoryEntryType"
     },
     {
@@ -18613,7 +18613,7 @@
     },
     {
       "declaration": "function",
-      "line": 24931,
+      "line": 24929,
       "name": "initEsignCanvas"
     },
     {
@@ -18643,22 +18643,22 @@
     },
     {
       "declaration": "function",
-      "line": 22411,
+      "line": 22409,
       "name": "isAllocationTimelineCashflow"
     },
     {
       "declaration": "function",
-      "line": 22025,
+      "line": 22023,
       "name": "isCapitalWithdrawalCashflow"
     },
     {
       "declaration": "function",
-      "line": 22022,
+      "line": 22020,
       "name": "isCapitalWithdrawalCategory"
     },
     {
       "declaration": "function",
-      "line": 23556,
+      "line": 23554,
       "name": "isCriticalReviewTrigger"
     },
     {
@@ -18693,7 +18693,7 @@
     },
     {
       "declaration": "function",
-      "line": 22002,
+      "line": 22000,
       "name": "isOneOffCashflow"
     },
     {
@@ -18858,7 +18858,7 @@
     },
     {
       "declaration": "function",
-      "line": 24349,
+      "line": 24347,
       "name": "mainGoalAchievability"
     },
     {
@@ -18893,7 +18893,7 @@
     },
     {
       "declaration": "var",
-      "line": 25140,
+      "line": 25138,
       "name": "markManual"
     },
     {
@@ -18938,7 +18938,7 @@
     },
     {
       "declaration": "function",
-      "line": 24945,
+      "line": 24943,
       "name": "move"
     },
     {
@@ -18948,7 +18948,7 @@
     },
     {
       "declaration": "function",
-      "line": 22598,
+      "line": 22596,
       "name": "nextGoalDueSummary"
     },
     {
@@ -18958,12 +18958,12 @@
     },
     {
       "declaration": "function",
-      "line": 23540,
+      "line": 23538,
       "name": "normalizeAdvisoryDecision"
     },
     {
       "declaration": "function",
-      "line": 22203,
+      "line": 22201,
       "name": "normalizeAllocationLayout"
     },
     {
@@ -18978,12 +18978,12 @@
     },
     {
       "declaration": "function",
-      "line": 21877,
+      "line": 21875,
       "name": "normalizeCashflowDateValue"
     },
     {
       "declaration": "function",
-      "line": 21998,
+      "line": 21996,
       "name": "normalizeCashflowMonthValue"
     },
     {
@@ -18998,12 +18998,12 @@
     },
     {
       "declaration": "function",
-      "line": 21836,
+      "line": 21834,
       "name": "normalizeFrequencyValue"
     },
     {
       "declaration": "function",
-      "line": 25044,
+      "line": 25042,
       "name": "normalizeHouseholdValue"
     },
     {
@@ -19023,7 +19023,7 @@
     },
     {
       "declaration": "function",
-      "line": 23683,
+      "line": 23681,
       "name": "normalizeReviewLayout"
     },
     {
@@ -19063,12 +19063,12 @@
     },
     {
       "declaration": "function",
-      "line": 21936,
+      "line": 21934,
       "name": "onDateGroupChange"
     },
     {
       "declaration": "function",
-      "line": 21974,
+      "line": 21972,
       "name": "onGoalDateGroupChange"
     },
     {
@@ -19083,7 +19083,7 @@
     },
     {
       "declaration": "function",
-      "line": 23904,
+      "line": 23902,
       "name": "onSdArchiveFilterChange"
     },
     {
@@ -19143,7 +19143,7 @@
     },
     {
       "declaration": "function",
-      "line": 22737,
+      "line": 22735,
       "name": "openCashflowRowEditor"
     },
     {
@@ -19213,7 +19213,7 @@
     },
     {
       "declaration": "function",
-      "line": 22732,
+      "line": 22730,
       "name": "openNewCashflow"
     },
     {
@@ -19258,7 +19258,7 @@
     },
     {
       "declaration": "function",
-      "line": 24967,
+      "line": 24965,
       "name": "openSignatureModal"
     },
     {
@@ -19268,7 +19268,7 @@
     },
     {
       "declaration": "function",
-      "line": 25404,
+      "line": 25402,
       "name": "openStammdatenModal"
     },
     {
@@ -19303,7 +19303,7 @@
     },
     {
       "declaration": "function",
-      "line": 23859,
+      "line": 23857,
       "name": "outputRow"
     },
     {
@@ -19613,7 +19613,7 @@
     },
     {
       "declaration": "var",
-      "line": 22476,
+      "line": 22474,
       "name": "pushRecurringSpans"
     },
     {
@@ -19648,17 +19648,17 @@
     },
     {
       "declaration": "function",
-      "line": 23118,
+      "line": 23116,
       "name": "refreshBaselineChartFromClientData"
     },
     {
       "declaration": "function",
-      "line": 23154,
+      "line": 23152,
       "name": "refreshBaselineChartFromClientDataForced"
     },
     {
       "declaration": "function",
-      "line": 22954,
+      "line": 22952,
       "name": "refreshCashflowsUI"
     },
     {
@@ -19688,7 +19688,7 @@
     },
     {
       "declaration": "function",
-      "line": 24807,
+      "line": 24805,
       "name": "refreshReviewUI"
     },
     {
@@ -19703,7 +19703,7 @@
     },
     {
       "declaration": "function",
-      "line": 23447,
+      "line": 23445,
       "name": "refreshWealthUI"
     },
     {
@@ -19793,12 +19793,12 @@
     },
     {
       "declaration": "function",
-      "line": 24137,
+      "line": 24135,
       "name": "renderAdvisoryLogList"
     },
     {
       "declaration": "function",
-      "line": 22566,
+      "line": 22564,
       "name": "renderAllocationCashflowTimeline"
     },
     {
@@ -19833,7 +19833,7 @@
     },
     {
       "declaration": "function",
-      "line": 22899,
+      "line": 22897,
       "name": "renderCashflowGroups"
     },
     {
@@ -19843,12 +19843,12 @@
     },
     {
       "declaration": "function",
-      "line": 23252,
+      "line": 23250,
       "name": "renderCashflowProjection"
     },
     {
       "declaration": "function",
-      "line": 24179,
+      "line": 24177,
       "name": "renderConflictDisclosurePanel"
     },
     {
@@ -19863,17 +19863,17 @@
     },
     {
       "declaration": "function",
-      "line": 24803,
+      "line": 24801,
       "name": "renderDemoReviewUI"
     },
     {
       "declaration": "var",
-      "line": 23010,
+      "line": 23008,
       "name": "renderDerivedRow"
     },
     {
       "declaration": "function",
-      "line": 24295,
+      "line": 24293,
       "name": "renderDocumentGrid"
     },
     {
@@ -19893,12 +19893,12 @@
     },
     {
       "declaration": "function",
-      "line": 22120,
+      "line": 22118,
       "name": "renderGroupedCashflowRows"
     },
     {
       "declaration": "function",
-      "line": 25186,
+      "line": 25184,
       "name": "renderHouseholdGridFromCurrentPersona"
     },
     {
@@ -19933,7 +19933,7 @@
     },
     {
       "declaration": "function",
-      "line": 23226,
+      "line": 23224,
       "name": "renderPensionPayoutRows"
     },
     {
@@ -19973,7 +19973,7 @@
     },
     {
       "declaration": "function",
-      "line": 24016,
+      "line": 24014,
       "name": "renderReadinessChecklist"
     },
     {
@@ -19983,62 +19983,62 @@
     },
     {
       "declaration": "function",
-      "line": 23814,
+      "line": 23812,
       "name": "renderReviewActionSummary"
     },
     {
       "declaration": "function",
-      "line": 23570,
+      "line": 23568,
       "name": "renderReviewAlertStrip"
     },
     {
       "declaration": "function",
-      "line": 24435,
+      "line": 24433,
       "name": "renderReviewCockpit"
     },
     {
       "declaration": "function",
-      "line": 23592,
+      "line": 23590,
       "name": "renderReviewDecisionStrip"
     },
     {
       "declaration": "function",
-      "line": 24403,
+      "line": 24401,
       "name": "renderReviewDetailsAccordion"
     },
     {
       "declaration": "function",
-      "line": 24380,
+      "line": 24378,
       "name": "renderReviewGoalAchievability"
     },
     {
       "declaration": "function",
-      "line": 24578,
+      "line": 24576,
       "name": "renderReviewHero"
     },
     {
       "declaration": "function",
-      "line": 24364,
+      "line": 24362,
       "name": "renderReviewMessageBanner"
     },
     {
       "declaration": "function",
-      "line": 23847,
+      "line": 23845,
       "name": "renderReviewOutputHub"
     },
     {
       "declaration": "function",
-      "line": 24657,
+      "line": 24655,
       "name": "renderReviewRiskProfileCard"
     },
     {
       "declaration": "function",
-      "line": 24628,
+      "line": 24626,
       "name": "renderReviewState"
     },
     {
       "declaration": "function",
-      "line": 24057,
+      "line": 24055,
       "name": "renderReviewSummaryGrid"
     },
     {
@@ -20053,7 +20053,7 @@
     },
     {
       "declaration": "var",
-      "line": 22996,
+      "line": 22994,
       "name": "renderRow"
     },
     {
@@ -20068,7 +20068,7 @@
     },
     {
       "declaration": "function",
-      "line": 23919,
+      "line": 23917,
       "name": "renderSdArchiveTypeFilterChips"
     },
     {
@@ -20103,7 +20103,7 @@
     },
     {
       "declaration": "function",
-      "line": 23932,
+      "line": 23930,
       "name": "renderStammdatenDocumentArchive"
     },
     {
@@ -20128,17 +20128,17 @@
     },
     {
       "declaration": "function",
-      "line": 24234,
+      "line": 24232,
       "name": "renderSuitabilityChecks"
     },
     {
       "declaration": "function",
-      "line": 23802,
+      "line": 23800,
       "name": "renderSuitabilityPreflight"
     },
     {
       "declaration": "function",
-      "line": 24084,
+      "line": 24082,
       "name": "renderTriggerBucket"
     },
     {
@@ -20193,7 +20193,7 @@
     },
     {
       "declaration": "function",
-      "line": 22712,
+      "line": 22710,
       "name": "resetCashflowModal"
     },
     {
@@ -20233,7 +20233,7 @@
     },
     {
       "declaration": "function",
-      "line": 23913,
+      "line": 23911,
       "name": "resetSdArchiveFilters"
     },
     {
@@ -20248,12 +20248,12 @@
     },
     {
       "declaration": "function",
-      "line": 21802,
+      "line": 21800,
       "name": "resolveRiskAssessmentForOverride"
     },
     {
       "declaration": "function",
-      "line": 21814,
+      "line": 21812,
       "name": "resolveStrategyRiskForMandate"
     },
     {
@@ -20278,92 +20278,92 @@
     },
     {
       "declaration": "function",
-      "line": 23633,
+      "line": 23631,
       "name": "reviewAssetClassSortKey"
     },
     {
       "declaration": "function",
-      "line": 23607,
+      "line": 23605,
       "name": "reviewDateOnly"
     },
     {
       "declaration": "function",
-      "line": 23622,
+      "line": 23620,
       "name": "reviewDaysLabel"
     },
     {
       "declaration": "function",
-      "line": 23615,
+      "line": 23613,
       "name": "reviewDaysUntil"
     },
     {
       "declaration": "function",
-      "line": 23793,
+      "line": 23791,
       "name": "reviewFindLiveBucketDrift"
     },
     {
       "declaration": "function",
-      "line": 23629,
+      "line": 23627,
       "name": "reviewIsRecent"
     },
     {
       "declaration": "function",
-      "line": 23787,
+      "line": 23785,
       "name": "reviewLiveBucketDrifts"
     },
     {
       "declaration": "function",
-      "line": 24650,
+      "line": 24648,
       "name": "reviewRiskProfileForCard"
     },
     {
       "declaration": "function",
-      "line": 21736,
+      "line": 21734,
       "name": "riskAnswerMatchesCurrentQuestionnaire"
     },
     {
       "declaration": "function",
-      "line": 21723,
+      "line": 21721,
       "name": "riskAnswerPoints"
     },
     {
       "declaration": "function",
-      "line": 21727,
+      "line": 21725,
       "name": "riskAnswerPointsAllowed"
     },
     {
       "declaration": "function",
-      "line": 21719,
+      "line": 21717,
       "name": "riskAnswerText"
     },
     {
       "declaration": "function",
-      "line": 21714,
+      "line": 21712,
       "name": "riskAssessmentHasCurrentSchemaMarkers"
     },
     {
       "declaration": "function",
-      "line": 21776,
+      "line": 21774,
       "name": "riskAssessmentHasDocumentedOverride"
     },
     {
       "declaration": "function",
-      "line": 21753,
+      "line": 21751,
       "name": "riskAssessmentHasRequiredAnswers"
     },
     {
       "declaration": "function",
-      "line": 21783,
+      "line": 21781,
       "name": "riskAssessmentReadyForStrategy"
     },
     {
       "declaration": "function",
-      "line": 21786,
+      "line": 21784,
       "name": "riskAssessmentRequirementMessage"
     },
     {
       "declaration": "function",
-      "line": 21699,
+      "line": 21697,
       "name": "riskBelongsToMandate"
     },
     {
@@ -20373,7 +20373,7 @@
     },
     {
       "declaration": "function",
-      "line": 21705,
+      "line": 21703,
       "name": "riskJsonFieldIsType"
     },
     {
@@ -20388,7 +20388,7 @@
     },
     {
       "declaration": "function",
-      "line": 21767,
+      "line": 21765,
       "name": "riskOverrideProfileBand"
     },
     {
@@ -20418,7 +20418,7 @@
     },
     {
       "declaration": "function",
-      "line": 24728,
+      "line": 24726,
       "name": "riskSignoffState"
     },
     {
@@ -20448,12 +20448,12 @@
     },
     {
       "declaration": "function",
-      "line": 23713,
+      "line": 23711,
       "name": "rvDisclosure"
     },
     {
       "declaration": "function",
-      "line": 23703,
+      "line": 23701,
       "name": "rvSectionHeader"
     },
     {
@@ -20483,7 +20483,7 @@
     },
     {
       "declaration": "function",
-      "line": 22780,
+      "line": 22778,
       "name": "saveCashflow"
     },
     {
@@ -20493,12 +20493,12 @@
     },
     {
       "declaration": "function",
-      "line": 25247,
+      "line": 25245,
       "name": "saveClientData"
     },
     {
       "declaration": "function",
-      "line": 24193,
+      "line": 24191,
       "name": "saveConflictDisclosure"
     },
     {
@@ -20528,7 +20528,7 @@
     },
     {
       "declaration": "function",
-      "line": 24877,
+      "line": 24875,
       "name": "saveReviewTrigger"
     },
     {
@@ -20538,12 +20538,12 @@
     },
     {
       "declaration": "function",
-      "line": 24254,
+      "line": 24252,
       "name": "saveSuitabilityCheck"
     },
     {
       "declaration": "function",
-      "line": 23404,
+      "line": 23402,
       "name": "saveWealthPosition"
     },
     {
@@ -20638,7 +20638,7 @@
     },
     {
       "declaration": "function",
-      "line": 21951,
+      "line": 21949,
       "name": "setDateGroupValue"
     },
     {
@@ -20688,7 +20688,7 @@
     },
     {
       "declaration": "function",
-      "line": 23909,
+      "line": 23907,
       "name": "setSdArchiveTypeFilter"
     },
     {
@@ -20798,7 +20798,7 @@
     },
     {
       "declaration": "function",
-      "line": 24993,
+      "line": 24991,
       "name": "showErr"
     },
     {
@@ -20823,17 +20823,17 @@
     },
     {
       "declaration": "function",
-      "line": 25029,
+      "line": 25027,
       "name": "signDocumentAsAdvisor"
     },
     {
       "declaration": "function",
-      "line": 25030,
+      "line": 25028,
       "name": "signDocumentAsClient"
     },
     {
       "declaration": "function",
-      "line": 24737,
+      "line": 24735,
       "name": "signRiskProfile"
     },
     {
@@ -20873,7 +20873,7 @@
     },
     {
       "declaration": "function",
-      "line": 22107,
+      "line": 22105,
       "name": "sortCashflowsForConversation"
     },
     {
@@ -20888,12 +20888,12 @@
     },
     {
       "declaration": "function",
-      "line": 25108,
+      "line": 25106,
       "name": "stampStammdatenHorizonAutoState"
     },
     {
       "declaration": "function",
-      "line": 24939,
+      "line": 24937,
       "name": "start"
     },
     {
@@ -20908,7 +20908,7 @@
     },
     {
       "declaration": "function",
-      "line": 23856,
+      "line": 23854,
       "name": "statusChip"
     },
     {
@@ -20963,7 +20963,7 @@
     },
     {
       "declaration": "function",
-      "line": 24989,
+      "line": 24987,
       "name": "submitEsignSignature"
     },
     {
@@ -21033,7 +21033,7 @@
     },
     {
       "declaration": "function",
-      "line": 22652,
+      "line": 22650,
       "name": "syncCashflowModalState"
     },
     {
@@ -21063,17 +21063,17 @@
     },
     {
       "declaration": "function",
-      "line": 25058,
+      "line": 25056,
       "name": "syncStammdatenCivilWarning"
     },
     {
       "declaration": "function",
-      "line": 25050,
+      "line": 25048,
       "name": "syncStammdatenPartnerSection"
     },
     {
       "declaration": "function",
-      "line": 25117,
+      "line": 25115,
       "name": "syncStammdatenSuggestedHorizon"
     },
     {
@@ -21208,7 +21208,7 @@
     },
     {
       "declaration": "function",
-      "line": 24224,
+      "line": 24222,
       "name": "toggleSuitabilityWarningDate"
     },
     {
@@ -21218,7 +21218,7 @@
     },
     {
       "declaration": "var",
-      "line": 22928,
+      "line": 22926,
       "name": "tokensFor"
     },
     {
@@ -21338,7 +21338,7 @@
     },
     {
       "declaration": "function",
-      "line": 22620,
+      "line": 22618,
       "name": "updateCashflowsAndGoalsKpis"
     },
     {
@@ -21368,17 +21368,17 @@
     },
     {
       "declaration": "function",
-      "line": 25173,
+      "line": 25171,
       "name": "updateStammdatenCompletenessLabel"
     },
     {
       "declaration": "function",
-      "line": 25232,
+      "line": 25230,
       "name": "updateStammdatenHeader"
     },
     {
       "declaration": "function",
-      "line": 25099,
+      "line": 25097,
       "name": "updateStammdatenHorizonHint"
     },
     {
@@ -21453,7 +21453,7 @@
     },
     {
       "declaration": "function",
-      "line": 25127,
+      "line": 25125,
       "name": "wireStammdatenHorizonAutofill"
     },
     {
@@ -25288,14 +25288,14 @@
     {
       "class": "modal",
       "id": "",
-      "line": 25452,
+      "line": 25450,
       "role": "",
       "tag": "div"
     },
     {
       "class": "modal admin-modal",
       "id": "",
-      "line": 25488,
+      "line": 25486,
       "role": "",
       "tag": "div"
     },
@@ -25365,7 +25365,7 @@
     {
       "class": "overlay",
       "id": "m-admin",
-      "line": 25487,
+      "line": 25485,
       "role": "",
       "tag": "div"
     },
@@ -25631,7 +25631,7 @@
     {
       "class": "overlay",
       "id": "m-pu",
-      "line": 25451,
+      "line": 25449,
       "role": "",
       "tag": "div"
     },
@@ -25728,8 +25728,8 @@
     }
   ],
   "source_path": "ares-desktop/frontend/ares.html",
-  "source_sha256": "96bc4a2a5d795a0fbe3c34d50ffbdc74298c83c56b790f0d9284b768d48dc2f6",
-  "source_size_bytes": 1615721,
+  "source_sha256": "eee10001b5f46dc0e86b46f02e690236dc4b59be51e241111ab203863f6591dd",
+  "source_size_bytes": 1615628,
   "sub_sections": [
     {
       "class": "sbb",
@@ -25740,133 +25740,133 @@
     {
       "class": "admin-sec-btn",
       "id": "asec-acprices",
-      "line": 25519,
-      "tag": "button"
-    },
-    {
-      "class": "admin-sec-btn",
-      "id": "asec-audit",
-      "line": 25512,
-      "tag": "button"
-    },
-    {
-      "class": "admin-sec-btn",
-      "id": "asec-cma",
-      "line": 25525,
-      "tag": "button"
-    },
-    {
-      "class": "admin-sec-btn",
-      "id": "asec-cma-inf",
-      "line": 25527,
-      "tag": "button"
-    },
-    {
-      "class": "admin-sec-btn",
-      "id": "asec-cma-rv",
-      "line": 25526,
-      "tag": "button"
-    },
-    {
-      "class": "admin-sec-btn",
-      "id": "asec-cma-sub",
-      "line": 25528,
-      "tag": "button"
-    },
-    {
-      "class": "admin-sec-btn",
-      "id": "asec-db",
-      "line": 25539,
-      "tag": "button"
-    },
-    {
-      "class": "admin-sec-btn",
-      "id": "asec-fees",
-      "line": 25532,
-      "tag": "button"
-    },
-    {
-      "class": "admin-sec-btn admin-active",
-      "id": "asec-health",
-      "line": 25508,
-      "tag": "button"
-    },
-    {
-      "class": "admin-sec-btn",
-      "id": "asec-home-bias-defaults",
-      "line": 25522,
-      "tag": "button"
-    },
-    {
-      "class": "admin-sec-btn",
-      "id": "asec-jurisdictions",
-      "line": 25521,
-      "tag": "button"
-    },
-    {
-      "class": "admin-sec-btn",
-      "id": "asec-market-data",
-      "line": 25516,
-      "tag": "button"
-    },
-    {
-      "class": "admin-sec-btn",
-      "id": "asec-markt",
-      "line": 25515,
-      "tag": "button"
-    },
-    {
-      "class": "admin-sec-btn",
-      "id": "asec-newuser",
-      "line": 25536,
-      "tag": "button"
-    },
-    {
-      "class": "admin-sec-btn",
-      "id": "asec-override",
       "line": 25517,
       "tag": "button"
     },
     {
       "class": "admin-sec-btn",
-      "id": "asec-policy",
-      "line": 25529,
+      "id": "asec-audit",
+      "line": 25510,
       "tag": "button"
     },
     {
       "class": "admin-sec-btn",
-      "id": "asec-product-universe",
+      "id": "asec-cma",
+      "line": 25523,
+      "tag": "button"
+    },
+    {
+      "class": "admin-sec-btn",
+      "id": "asec-cma-inf",
+      "line": 25525,
+      "tag": "button"
+    },
+    {
+      "class": "admin-sec-btn",
+      "id": "asec-cma-rv",
+      "line": 25524,
+      "tag": "button"
+    },
+    {
+      "class": "admin-sec-btn",
+      "id": "asec-cma-sub",
+      "line": 25526,
+      "tag": "button"
+    },
+    {
+      "class": "admin-sec-btn",
+      "id": "asec-db",
+      "line": 25537,
+      "tag": "button"
+    },
+    {
+      "class": "admin-sec-btn",
+      "id": "asec-fees",
+      "line": 25530,
+      "tag": "button"
+    },
+    {
+      "class": "admin-sec-btn admin-active",
+      "id": "asec-health",
+      "line": 25506,
+      "tag": "button"
+    },
+    {
+      "class": "admin-sec-btn",
+      "id": "asec-home-bias-defaults",
       "line": 25520,
       "tag": "button"
     },
     {
       "class": "admin-sec-btn",
+      "id": "asec-jurisdictions",
+      "line": 25519,
+      "tag": "button"
+    },
+    {
+      "class": "admin-sec-btn",
+      "id": "asec-market-data",
+      "line": 25514,
+      "tag": "button"
+    },
+    {
+      "class": "admin-sec-btn",
+      "id": "asec-markt",
+      "line": 25513,
+      "tag": "button"
+    },
+    {
+      "class": "admin-sec-btn",
+      "id": "asec-newuser",
+      "line": 25534,
+      "tag": "button"
+    },
+    {
+      "class": "admin-sec-btn",
+      "id": "asec-override",
+      "line": 25515,
+      "tag": "button"
+    },
+    {
+      "class": "admin-sec-btn",
+      "id": "asec-policy",
+      "line": 25527,
+      "tag": "button"
+    },
+    {
+      "class": "admin-sec-btn",
+      "id": "asec-product-universe",
+      "line": 25518,
+      "tag": "button"
+    },
+    {
+      "class": "admin-sec-btn",
       "id": "asec-refpkg",
-      "line": 25531,
+      "line": 25529,
       "tag": "button"
     },
     {
       "class": "admin-sec-btn",
       "id": "asec-returns",
-      "line": 25518,
+      "line": 25516,
       "tag": "button"
     },
     {
       "class": "admin-sec-btn adm-nav-btn",
       "id": "asec-shadow-comparison-aggregate",
-      "line": 25511,
+      "line": 25509,
       "tag": "button"
     },
     {
       "class": "admin-sec-btn",
       "id": "asec-update",
-      "line": 25540,
+      "line": 25538,
       "tag": "button"
     },
     {
       "class": "admin-sec-btn",
       "id": "asec-users",
-      "line": 25535,
+      "line": 25533,
       "tag": "button"
     },
     {
@@ -25878,133 +25878,133 @@
     {
       "class": "admin-sec-panel",
       "id": "sec-acprices",
-      "line": 25759,
+      "line": 25757,
       "tag": "div"
     },
     {
       "class": "admin-sec-panel",
       "id": "sec-audit",
-      "line": 25614,
+      "line": 25612,
       "tag": "div"
     },
     {
       "class": "admin-sec-panel",
       "id": "sec-cma",
-      "line": 25931,
+      "line": 25929,
       "tag": "div"
     },
     {
       "class": "admin-sec-panel",
       "id": "sec-cma-inf",
-      "line": 26061,
+      "line": 26059,
       "tag": "div"
     },
     {
       "class": "admin-sec-panel",
       "id": "sec-cma-rv",
-      "line": 25981,
+      "line": 25979,
       "tag": "div"
     },
     {
       "class": "admin-sec-panel",
       "id": "sec-cma-sub",
-      "line": 26095,
+      "line": 26093,
       "tag": "div"
     },
     {
       "class": "admin-sec-panel",
       "id": "sec-db",
-      "line": 26226,
+      "line": 26224,
       "tag": "div"
     },
     {
       "class": "admin-sec-panel",
       "id": "sec-fees",
-      "line": 26146,
+      "line": 26144,
       "tag": "div"
     },
     {
       "class": "admin-sec-panel",
       "id": "sec-health",
-      "line": 25548,
+      "line": 25546,
       "tag": "div"
     },
     {
       "class": "admin-sec-panel",
       "id": "sec-home-bias-defaults",
-      "line": 25902,
+      "line": 25900,
       "tag": "div"
     },
     {
       "class": "admin-sec-panel",
       "id": "sec-jurisdictions",
-      "line": 25886,
+      "line": 25884,
       "tag": "div"
     },
     {
       "class": "admin-sec-panel",
       "id": "sec-market-data",
-      "line": 25669,
+      "line": 25667,
       "tag": "div"
     },
     {
       "class": "admin-sec-panel",
       "id": "sec-markt",
-      "line": 25636,
+      "line": 25634,
       "tag": "div"
     },
     {
       "class": "admin-sec-panel",
       "id": "sec-newuser",
-      "line": 26194,
+      "line": 26192,
       "tag": "div"
     },
     {
       "class": "admin-sec-panel",
       "id": "sec-override",
-      "line": 25704,
+      "line": 25702,
       "tag": "div"
     },
     {
       "class": "admin-sec-panel",
       "id": "sec-policy",
-      "line": 26116,
+      "line": 26114,
       "tag": "div"
     },
     {
       "class": "admin-sec-panel",
       "id": "sec-product-universe",
-      "line": 25782,
+      "line": 25780,
       "tag": "div"
     },
     {
       "class": "admin-sec-panel",
       "id": "sec-refpkg",
-      "line": 26160,
+      "line": 26158,
       "tag": "div"
     },
     {
       "class": "admin-sec-panel",
       "id": "sec-returns",
-      "line": 25736,
+      "line": 25734,
       "tag": "div"
     },
     {
       "class": "admin-sec-panel",
       "id": "sec-shadow-comparison-aggregate",
-      "line": 25556,
+      "line": 25554,
       "tag": "section"
     },
     {
       "class": "admin-sec-panel",
       "id": "sec-update",
-      "line": 26243,
+      "line": 26241,
       "tag": "div"
     },
     {
       "class": "admin-sec-panel",
       "id": "sec-users",
-      "line": 26163,
+      "line": 26161,
       "tag": "div"
     }
   ]

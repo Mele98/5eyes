@@ -21606,7 +21606,7 @@ async function _fetchAndSavePdf(path, filenamePrefix){
           try{
             var parsed=JSON.parse(detailText);
             if(parsed&&parsed.detail){
-              detailText=typeof parsed.detail==='string'?parsed.detail:JSON.stringify(parsed.detail);
+              detailText=typeof parsed.detail==='string'?parsed.detail:(parsed.detail.message||JSON.stringify(parsed.detail));
             }
           }catch(parseErr){}
           msg+=': '+detailText.slice(0,500);
@@ -21633,10 +21633,8 @@ async function _fetchAndSavePdf(path, filenamePrefix){
       }
     }catch(hashErr){ console.warn('PDF-Byte-Hash konnte nicht berechnet werden (non-blocking):', hashErr); }
     var url=URL.createObjectURL(blob);
-    // Bug-Fix 2026-05-18 (User-Report 'PDF kann nicht geoeffnet werden -
-    // Popup-Blocker?'): window.open(url) wird von Electron/Browser oft
-    // als Popup blockiert. Loesung: download via versteckten <a>-Klick —
-    // User-initiierte Action wird nicht blockiert.
+    // Bug-Fix 2026-05-18: window.open(url) wird oft als Popup blockiert;
+    // Download via versteckten <a>-Klick (H-212: Fehler zeigen nur die Meldung).
     // Plus: Filename aus Content-Disposition-Header extrahieren falls da.
     var filename = filenamePrefix + '_' + (new Date().toISOString().slice(0,10).replace(/-/g,'')) + '.pdf';
     try {
