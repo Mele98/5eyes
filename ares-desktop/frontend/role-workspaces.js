@@ -60,6 +60,18 @@
       "sec-privacy-gov": {"roles": ["admin"], "endpoints": ["GET /privacy/owner-fields", "GET /privacy/processing-register", "GET /privacy/egress-manifest"], "module": "privacy-governance.js"},
       "sec-product-evidence": {"roles": ["admin"], "endpoints": ["GET /products/evidence/overview", "POST /products/evidence/{evidence_id}/revoke"], "module": "product-evidence.js"}
     },
+    "runtime_access": {
+      "GET /products": {"roles": ["advisor", "readonly"], "kind": "runtime_read", "reason": "Produktauswahl, Portfolio und Kundendokumente im Beratungsfluss (wirksamer Katalog, keine Verwaltung)"},
+      "GET /jurisdictions": {"roles": ["advisor"], "kind": "runtime_read", "reason": "Jurisdiktion des Mandats und Sprach-/Rechtsrahmen im Beratungsfluss"},
+      "GET /jurisdictions/{code}": {"roles": ["advisor"], "kind": "runtime_read", "reason": "Jurisdiktion des Mandats im Beratungsfluss"},
+      "GET /jurisdictions/{code}/home-bias-defaults": {"roles": ["advisor"], "kind": "runtime_read", "reason": "Heimmarkt-Vorgabe der Asset Allokation"},
+      "GET /capital-market-assumptions/current": {"roles": ["advisor"], "kind": "runtime_read", "reason": "wirksame Kapitalmarktannahmen fuer Strategie und Prognose (Anzeige, keine Pflege)"},
+      "GET /fx-rates/current": {"roles": ["advisor", "readonly"], "kind": "runtime_read", "reason": "Umrechnung der Vermoegenspositionen in die Mandatswaehrung"},
+      "PUT /fx-rates": {"roles": ["advisor"], "kind": "runtime_write", "reason": "Einzelfirmenbetrieb: fehlender Kurs wird im Beratungsfluss aus der Sperre erfasst (K2 E2E-04); im Mehrfirmenbetrieb gesperrt"},
+      "GET /compliance/legal-profile": {"roles": ["advisor", "readonly"], "kind": "runtime_read", "reason": "Pflichtangaben der Firma fuer die Kundeninformation (Art. 8/9 FIDLEG)"},
+      "GET /compliance/kyc-review-policies": {"roles": ["advisor", "readonly", "compliance_reviewer"], "kind": "runtime_read", "reason": "wirksame KYC-Wiedervorlage im Kundenfluss; Pruefperson gibt frei"},
+      "GET /compliance/owner-content": {"roles": ["advisor", "readonly", "compliance_reviewer"], "kind": "runtime_read", "reason": "freigegebene Owner-Inhalte der Kundendokumente; Pruefperson gibt frei"}
+    },
     "start_sections": {"admin": "sec-health", "portfolio_management": "sec-cma", "super_admin": "sec-shadow-comparison-aggregate"},
     "role_notes": {
       "portfolio_management": "Portfolio Management: Kapitalmarktannahmen, Jurisdiktionen und IC-Freigabe finden Sie in der System-Administration (Zahnrad oben rechts). Diese Rolle hat keine Kundensicht."
@@ -138,6 +150,10 @@
     var btn = document.getElementById('btn-admin-open');
     if (!btn) return;
     btn.style.display = sectionsFor(current).length ? 'inline-block' : 'none';
+    // H-212: "Team" (GET /users, /tenants/me) ist Firmen-Administration; die
+    // Plattformrolle verwaltet Mitarbeitende ueber "Firmen" (Provisioning).
+    var team = document.getElementById('btn-team');
+    if (team && current === 'super_admin' && team.style.display !== 'none') team.style.display = 'none';
   }
 
   function applyRoleNote(current) {

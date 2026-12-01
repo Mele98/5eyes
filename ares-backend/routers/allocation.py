@@ -43,6 +43,7 @@ from core.presentation_rounding import ROUNDING_POLICY_VERSION
 from core.reference_package import build_template_payload
 from core.risk_parameter_set import PARAMETER_CONTRACT_VERSION, RELEASE_HOUSE_MATRIX_FIELDS, stored_risk_parameter_set
 from services.auth import (
+    require_reference_package_reader,
     get_current_user, get_mandate_for_user_or_404, require_advisor, require_admin,
     require_portfolio_management, require_reference_data_reader,
     enforce_cma_cross_tenant_read_scope, set_tenant_context,
@@ -2490,7 +2491,7 @@ def _reference_package_step(db: Session, user: User, request: Request, record_id
 @router.get("/admin/reference-packages", response_model=list[ReferencePackageOut])
 def list_reference_packages(
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_reference_data_reader),
+    current_user: User = Depends(require_reference_package_reader),  # H-212: Verwaltungsansicht
 ):
     rows = db.query(ReferencePackage).order_by(
         ReferencePackage.package_id.asc(), ReferencePackage.package_version.desc(),

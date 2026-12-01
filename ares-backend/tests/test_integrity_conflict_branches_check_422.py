@@ -183,7 +183,11 @@ def test_mandate_create_unique_violation_keeps_409(api, advisor_user):
     assert "DB_CHECK_CONSTRAINT_VIOLATION" not in r.text
 
 
-def test_fx_rates_check_violation_is_422(api):
+def test_fx_rates_check_violation_is_422(api, monkeypatch):
+    from config import settings
+
+    # H-212: globale FX-Pflege durch super_admin nur im Mehrfirmenbetrieb
+    monkeypatch.setattr(settings, "strict_tenant_isolation", True)
     with _Inject(_invalid_audit_action) as inject:
         r = api.put("/fx-rates", json={"rates": [{"currency": "usd", "rate": 0.9, "source": "Manual"}]})
     _assert_check_422(r, inject)
