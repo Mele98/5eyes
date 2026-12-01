@@ -927,6 +927,35 @@ def run_strategy_smoke(call, token: str, client_id: str, mandate_id: str) -> Non
              f'(generate HTTP {status}): {body[:500]!r}')
     log('OK N-935-01 Server nimmt kein Testpaket an (.env neben der EXE, Variable in Kleinschreibung): '
         'generate 409 REFERENCE_DATA_PACKAGE_MISSING')
+    run_negative_path_smoke(call, token, client_id, mandate_id)
+
+
+def run_negative_path_smoke(call, token: str, client_id: str, mandate_id: str) -> None:
+    """H-214 (H-212 §3 Lauf N): frische Installation ohne Firmen-, IC-, Gebuehren-
+    und Produktangaben. Jede Stufe sperrt typisiert; es entsteht kein
+    Musterprodukt, kein Empfehlungslauf und kein Kunden-PDF."""
+    status, _, body = call('GET', '/products', None, token)
+    if status != 200 or json.loads(body or b'[]') != []:
+        fail(f'Lauf N: die gepackte EXE zeigt Produkte ohne Erfassung (Musterkatalog?): HTTP {status} {body[:300]!r}')
+    status, _, body = call('GET', '/product-universe/readiness?jurisdiction=CH', None, token)
+    readiness = json.loads(body or b'{}') if status == 200 else {}
+    if readiness.get('state') != 'PRODUCT_UNIVERSE_NOT_CONFIGURED' or readiness.get('pool_products') != 0:
+        fail(f'Lauf N: Bereitschaft des Produktuniversums nicht typisiert gesperrt: HTTP {status} {body[:300]!r}')
+    status, _, body = call('POST', f'/mandates/{mandate_id}/recommendations/generate', {}, token)
+    if status != 409 or not any(code in body for code in (
+            b'REFERENCE_DATA_PACKAGE_MISSING', b'PRODUCT_UNIVERSE_NOT_CONFIGURED', b'Soll-Allokation')):
+        fail(f'Lauf N: Empfehlungslauf ohne Universum/IC nicht typisiert gesperrt: HTTP {status} {body[:300]!r}')
+    status, _, body = call('GET', f'/mandates/{mandate_id}/recommendations/current/payload', None, token)
+    if status not in (404, 409):
+        fail(f'Lauf N: es existiert ein Empfehlungslauf, obwohl alles gesperrt ist: HTTP {status} {body[:200]!r}')
+    status, _, body = call('GET', f'/mandates/{mandate_id}/reports/kundeninformation.pdf', None, token)
+    if status != 409 or b'CLIENT_INFORMATION_TENANT_DATA_MISSING' not in body or body.startswith(b'%PDF'):
+        fail(f'Lauf N: Kundeninformation ohne rechtliche Angaben nicht typisiert gesperrt: HTTP {status} {body[:300]!r}')
+    status, _, body = call('GET', '/products', None, token)
+    if status != 200 or json.loads(body or b'[]') != []:
+        fail(f'Lauf N: nach den gesperrten Schritten existieren Produkte: {body[:300]!r}')
+    log('OK H-214 Lauf N: keine Produkte, Bereitschaft PRODUCT_UNIVERSE_NOT_CONFIGURED, Empfehlung 409 ohne Lauf, '
+        'Kundeninformation 409 CLIENT_INFORMATION_TENANT_DATA_MISSING')
 
 
 def assert_no_font_fallback(logtext: str) -> None:

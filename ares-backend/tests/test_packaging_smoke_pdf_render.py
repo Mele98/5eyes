@@ -211,9 +211,12 @@ _REFUSED = {"detail": {"reason_code": "REFERENCE_DATA_PACKAGE_MISSING"}}
 
 def test_strategy_smoke_requires_typed_refusal_of_the_server(monkeypatch):
     monkeypatch.setattr(smoke, "strategy_inputs", lambda: {"risk": {}, "esg": {}})
+    negative = []  # H-214: Lauf N hat eigene Tests (test_packaging_smoke_negative_path.py)
+    monkeypatch.setattr(smoke, "run_negative_path_smoke", lambda *args: negative.append(args))
     call, calls = _strategy_api(_REFUSED, 409)
     smoke.run_strategy_smoke(call, "tok", "c1", "m1")
     assert calls[-1] == ("POST", "/mandates/m1/target-allocation/generate")
+    assert negative and negative[0][1:] == ("tok", "c1", "m1")
 
 
 @pytest.mark.parametrize("body,status", [
