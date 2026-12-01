@@ -4,24 +4,23 @@ Die Datenbank-Revision `e5f1a3c7d9b2` setzt die Zustandsregel der Referenzpakete
 durch (Status und Entscheidungsangaben müssen zusammenpassen).
 
 - **PostgreSQL:** Die Regel ist ein CHECK. Er prüft auch alle bestehenden Zeilen. Eine inkonsistente Altzeile lässt das Upgrade abbrechen. Das ist gewollt (fail-closed): Der Bestand wird nie still verändert.
-- **SQLite:** Die Regel wirkt über Trigger auf neue Schreibvorgänge. Bestehende Zeilen werden dabei nicht geprüft, der Preflight zeigt sie trotzdem an.
+- **SQLite (Desktop-Installation):** Die Regel wirkt über Trigger nur auf neue Schreibvorgänge. Das Upgrade kann am Altbestand nicht scheitern; ein Preflight ist nicht nötig.
 
 ## 1. Preflight (rein lesend)
 
-Vor jedem Upgrade, aus dem Verzeichnis `ares-backend`:
+Vor jedem PostgreSQL-Upgrade, aus dem Verzeichnis `ares-backend`:
 
 ```
-python scripts/preflight_reference_packages.py --sqlite PFAD/zur/ares.db
 python scripts/preflight_reference_packages.py --postgres-url URL [--schema NAME]
 ```
 
-- Das Skript schreibt nie. SQLite öffnet es schreibgeschützt, PostgreSQL in einer `READ ONLY`-Transaktion, die zurückgerollt wird.
+- Das Skript schreibt nie: `READ ONLY`-Transaktion, die zurückgerollt wird.
 - Ausgabe: alle Zeilen, die die Regel verletzen, mit Zeilen-ID (`id`), Paket (`package_id`), Version und Status.
 - Exit-Code:
   - `0`: keine Verletzung, Upgrade möglich;
   - `2`: Verletzungen gefunden, Upgrade erst nach freigegebener Bereinigung;
   - `3`: Tabelle fehlt.
-- Für PostgreSQL mit der Eigentümer- bzw. Migrationsrolle ausführen (dieselbe Rolle, die das Upgrade fährt).
+- Mit der Eigentümer- bzw. Migrationsrolle ausführen (dieselbe Rolle, die das Upgrade fährt).
 
 ## 2. Manueller Bereinigungsweg (nur nach Freigabe)
 
