@@ -20,3 +20,38 @@ def test_pdf_error_prefers_the_readable_server_message():
     start = html.index("async function _fetchAndSavePdf(")
     body = html[start:html.index("var blob=await res.blob();", start)]
     assert "parsed.detail.message||JSON.stringify(parsed.detail)" in body
+
+
+# 2. Kundeninformation nur als Entwurf (keine vereinbarte Dienstleistungsgebuehr):
+#    die Maske nennt den Grund und den Weg, statt still keine Uebergabe-Felder zu zeigen.
+def test_fee_keys_match_the_cost_statement():
+    from services.cost_disclosure import _ANNUAL_FEE_KEYS
+    from services.recommendation_release_gate import _ANNUAL_FEE_MODEL_KEYS
+
+    assert set(_ANNUAL_FEE_MODEL_KEYS) == set(_ANNUAL_FEE_KEYS)
+
+
+class _Db:
+    def __init__(self, row):
+        self.row = row
+
+    def execute(self, *_args, **_kwargs):
+        row = self.row
+
+        class _Result:
+            def first(self):
+                return row
+        return _Result()
+
+
+def test_fee_missing_judgement_follows_run_then_policy():
+    from types import SimpleNamespace
+
+    from services.recommendation_release_gate import _client_information_fee_missing as missing
+
+    mandate = SimpleNamespace(id="m")
+    assert missing(_Db(None), mandate) is False                       # kein Lauf: kein Urteil
+    assert missing(_Db(("{}", None)), mandate) is True                 # weder Lauf noch Policy
+    assert missing(_Db(('{"platform_fee_bps": 10}', None)), mandate) is False
+    assert missing(_Db(("", '{"default_advisory_fee_bps": 80}')), mandate) is False  # Policy
+    assert missing(_Db(('{"one_time_fee_bps": 50}', '{"default_advisory_fee_bps": 80}')), mandate) is True  # Lauf gewinnt

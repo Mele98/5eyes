@@ -1849,6 +1849,39 @@ def client_onboarding_findings(
     return findings
 
 
+# H-213 (End-to-End-Durchlauf): ohne vereinbarte Dienstleistungsgebuehr entsteht
+# die Kundeninformation nur als Entwurf (Wasserzeichen, nie archiviert, nicht
+# uebergabefaehig) -- die Maske sagt das jetzt, statt still keine Uebergabe-
+# Felder anzuzeigen. Gleiche Quelle wie der Kostenausweis: Gebuehrenmodell des
+# letzten Laufs, sonst der Policy.
+CLIENT_INFORMATION_FEE_DRAFT_NOTE = (
+    "Hinweis: Die Kundeninformation entsteht derzeit nur als Entwurf (nicht übergabefähig), "
+    "weil keine Dienstleistungsgebühr vereinbart ist. Firmen-Admin: Gebührenmodell der "
+    "Hauspolitik hinterlegen (Administration › Gebühren)."
+)
+# textgleich mit services/cost_disclosure._ANNUAL_FEE_KEYS (Test)
+_ANNUAL_FEE_MODEL_KEYS = ("default_advisory_fee_bps", "advisory_fee_bps", "management_fee_bps",
+                          "portfolio_management_fee_bps", "custody_fee_bps", "depot_fee_bps",
+                          "platform_fee_bps")
+
+
+def _client_information_fee_missing(db: Session, mandate: Any) -> bool:
+    row = db.execute(_sql_text(
+        "SELECT r.fee_assumptions_json, p.fee_model_json FROM recommendation_runs r "
+        "LEFT JOIN optimizer_policies p ON p.id = r.policy_id WHERE r.mandate_id = :mid "
+        "ORDER BY r.created_at DESC LIMIT 1"), {"mid": str(mandate.id)}).first()
+    if row is None:
+        return False  # noch kein Lauf: Kostenangaben ausstehend, kein Gebuehrenurteil
+    for raw in row:
+        try:
+            model = json.loads(raw) if raw else None
+        except (TypeError, ValueError):
+            model = None
+        if isinstance(model, dict) and model:
+            return not any(model.get(key) is not None for key in _ANNUAL_FEE_MODEL_KEYS)
+    return True
+
+
 def client_onboarding_status(db: Session, mandate: Any) -> dict:
     """Anzeige-Status fuer die Maske (gleiche Quelle wie das Gate)."""
     tenant_id = mandate_tenant_id(db, mandate)
@@ -1905,6 +1938,12 @@ def client_onboarding_status(db: Session, mandate: Any) -> dict:
                 and meta.get("template_version") == CLIENT_INFORMATION_TEMPLATE_VERSION
             ),
         }
+    if latest_document is None and any(f.get("reason_code") == "CLIENT_INFORMATION_NOT_DELIVERED" for f in findings)             and _client_information_fee_missing(db, mandate):
+        findings = [
+            {**f, "owner_action": f["owner_action"] + " " + CLIENT_INFORMATION_FEE_DRAFT_NOTE}
+            if f.get("reason_code") == "CLIENT_INFORMATION_NOT_DELIVERED" else f
+            for f in findings
+        ]
     return {
         "mandate_id": str(mandate.id),
         "client_id": str(mandate.client_id),
