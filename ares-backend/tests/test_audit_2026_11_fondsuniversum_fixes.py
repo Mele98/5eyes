@@ -32,11 +32,10 @@ from models.tenant import Tenant  # noqa: E402
 from models.users import User  # noqa: E402
 from services.auth import get_current_user  # noqa: E402
 from services.portfolio_engine import ensure_default_products, generate_recommendation_run  # noqa: E402
-from services.portfolio_engine_payload import UNIVERSE_EMPTIED_WARNING  # noqa: E402
+from core.reason_codes import DomainError  # noqa: E402
 
 session_factory = h.session_factory  # fixture re-export
 
-UNIVERSE_WARNING_MARKER = UNIVERSE_EMPTIED_WARNING.split("{jurisdiction}")[0]
 
 
 def _gen(SF, mid, adv):
@@ -214,12 +213,11 @@ def test_r5_previously_dropped_iso_codes_accepted(session_factory, client, code)
     assert r.json()["jurisdiction"] == code.strip().upper()
 
 
-def test_r5_emptied_universe_is_visible_not_silent(session_factory, client):
+def test_r5_emptied_universe_blocks_instead_of_full_catalog(session_factory, client):
+    """H-212 C-H212-958-01 (ersetzt R5/F5-Warnung): eine geleerte Positivliste
+    faellt nicht mehr auf den Vollkatalog zurueck, sondern sperrt typisiert."""
     m = h._seed_mandate(session_factory, suffix="r5", tenant_id="tenant-r5")
-    first = _gen(session_factory, m["mandate_id"], m["advisor_id"])
-    assert not [w for w in first["warnings"] if UNIVERSE_WARNING_MARKER in str(w)], (
-        "nie gepflegte Liste = voller Katalog ohne Warnung (Bestandsverhalten)"
-    )
+    first = _gen(session_factory, m["mandate_id"], m["advisor_id"])  # nie gepflegte Liste: Katalog
     pid = first["positions"][0]["product_id"]
     _as("admin-r5", "admin", "tenant-r5")
     created = client.post("/product-universe", json={"jurisdiction": "CH", "product_id": pid})
@@ -230,10 +228,10 @@ def test_r5_emptied_universe_is_visible_not_silent(session_factory, client):
         audit = s.query(AuditLog).filter(
             AuditLog.table_name == "product_universe_entries", AuditLog.field_name == "universe_scope",
         ).all()
-    assert audit and "vollen Katalog" in (audit[0].new_value or "")
-    second = _gen(session_factory, m["mandate_id"], m["advisor_id"])
-    hits = [w for w in second["warnings"] if UNIVERSE_WARNING_MARKER in str(w)]
-    assert hits, f"geleerte Positivliste muss sichtbar warnen: {second['warnings']}"
+    assert audit and "gesperrt" in (audit[0].new_value or "")
+    with pytest.raises(DomainError) as excinfo:
+        _gen(session_factory, m["mandate_id"], m["advisor_id"])
+    assert excinfo.value.reason_code == "PRODUCT_UNIVERSE_NOT_CONFIGURED"
 
 
 # --- R6: nicht editierbare Felder -> 422 statt still verworfen -------------
@@ -662,3 +660,138 @@ def test_n855_10_inconsistent_supersession_is_rejected(session_factory):
         s.rollback()
         assert s.get(ProductEligibilityRule, first_id).status == "approved"
         assert s.get(ProductEligibilityRule, second_id).status == "draft"
+
+
+# --- H-212 #958: gemeinsamer Resolver, kein Vollkatalog-Rueckfall, Invalidierung --
+def _sealed_envelope(session_factory, *, tenant_id, mandate_id, run_id, actor, suffix):
+    from sqlalchemy import text as _text
+
+    now = h._now()
+    eid = f"env-{suffix}"
+    with session_factory() as s:
+        # Entscheide entstehen nur als Entwurf (DB-Regel); die Invalidierung trifft
+        # Entwuerfe wie versiegelte Entscheide (status IN SEALED/DRAFT).
+        s.execute(_text(
+            "INSERT INTO advisory_decision_envelopes (id, tenant_id, mandate_id, schema_version, status, locale, "
+            "base_currency, created_at, created_by, optimistic_version, freshness_status) VALUES "
+            "(:id, :t, :m, 'ares/advisory-envelope/2', 'DRAFT', 'de-CH', 'CHF', :n, :a, 1, 'UNKNOWN')"),
+            {"id": eid, "t": tenant_id, "m": mandate_id, "n": now, "a": actor})
+        s.execute(_text(
+            "INSERT INTO advisory_dependency_edges (id, tenant_id, envelope_id, dependency_kind, "
+            "dependency_object_id, dependency_hash, observed_at, created_by) VALUES "
+            "(:id, :t, :e, 'run_holdings', :r, :h, :n, :a)"),
+            {"id": f"edge-{suffix}", "t": tenant_id, "e": eid, "r": run_id, "h": "e" * 64, "n": now, "a": actor})
+        s.commit()
+    return eid
+
+
+def _freshness(session_factory, envelope_id):
+    from sqlalchemy import text as _text
+
+    with session_factory() as s:
+        status = s.execute(_text("SELECT freshness_status, stale_reason_code FROM advisory_decision_envelopes "
+                                 "WHERE id = :id"), {"id": envelope_id}).first()
+        events = s.execute(_text("SELECT source_kind, reason_code FROM advisory_invalidation_events "
+                                 "WHERE envelope_id = :id"), {"id": envelope_id}).all()
+    return tuple(status), [tuple(e) for e in events]
+
+
+def _universe_entry(session_factory, *, tenant_id, product_id, entry_id, deleted=False):
+    now = h._now()
+    with session_factory() as s:
+        s.add(ProductUniverseEntry(id=entry_id, tenant_id=tenant_id, jurisdiction="CH", product_id=product_id,
+                                   created_by="system", created_at=now, updated_at=now,
+                                   deleted_at=now if deleted else None))
+        s.commit()
+
+
+def _expect_universe_block(session_factory, m):
+    with pytest.raises(DomainError) as excinfo:
+        _gen(session_factory, m["mandate_id"], m["advisor_id"])
+    assert excinfo.value.reason_code == "PRODUCT_UNIVERSE_NOT_CONFIGURED"
+
+
+def test_h212_list_with_only_inactive_products_blocks(session_factory, client):
+    m = h._seed_mandate(session_factory, suffix="inakt", tenant_id="tenant-inakt")
+    pid = _gen(session_factory, m["mandate_id"], m["advisor_id"])["positions"][0]["product_id"]
+    _universe_entry(session_factory, tenant_id="tenant-inakt", product_id=pid, entry_id="ue-inakt")
+    with session_factory() as s:
+        s.get(Product, pid).is_active = 0
+        s.commit()
+    _expect_universe_block(session_factory, m)
+
+
+def test_h212_list_with_only_foreign_private_product_blocks(session_factory, client):
+    m = h._seed_mandate(session_factory, suffix="fremd", tenant_id="tenant-fremd")
+    now = h._now()
+    with session_factory() as s:
+        s.add(Tenant(id="tenant-andere", display_name="x", slug="x", hosting_tier="tier2",
+                     license_status="active", is_active=1, created_at=now, updated_at=now))
+        s.add(Product(id="privat-andere", product_name="Privatfonds Andere (Test)", asset_class="Aktien",
+                      product_type="Fonds", currency="CHF", ter_bps=30, is_active=1, tenant_id="tenant-andere",
+                      created_at=now, updated_at=now))
+        s.commit()
+    _universe_entry(session_factory, tenant_id="tenant-fremd", product_id="privat-andere", entry_id="ue-fremd")
+    _expect_universe_block(session_factory, m)
+
+
+def test_h212_guard_leaves_no_run_in_the_session(session_factory, client):
+    from models.review import RecommendationRun
+
+    m = h._seed_mandate(session_factory, suffix="flush", tenant_id="tenant-flush")
+    _universe_entry(session_factory, tenant_id="tenant-flush", product_id="gibt-es-nicht", entry_id="ue-flush")
+    with session_factory() as s:
+        mandate = s.query(Mandate).filter(Mandate.id == m["mandate_id"]).first()
+        with pytest.raises(DomainError):
+            generate_recommendation_run(s, mandate, m["advisor_id"], preferences=None)
+        assert not [o for o in s.new if isinstance(o, RecommendationRun)]
+        assert s.query(RecommendationRun).filter(RecommendationRun.mandate_id == m["mandate_id"]).count() == 0
+
+
+def test_h212_manual_position_outside_universe_is_refused_over_http(session_factory, client):
+    m = h._seed_mandate(session_factory, suffix="manuell", tenant_id="tenant-manuell")
+    first = _gen(session_factory, m["mandate_id"], m["advisor_id"])
+    run_id = str(first["run"].id)
+    chosen = first["positions"][0]["product_id"]
+    other = next(p["product_id"] for p in first["positions"] if p["product_id"] != chosen)
+    _universe_entry(session_factory, tenant_id="tenant-manuell", product_id=chosen, entry_id="ue-manuell")
+    _as(m["advisor_id"], "advisor", "tenant-manuell")
+    body = {"product_id": other, "target_weight_bps": 100, "target_amount_rappen": 100}
+    r = client.post(f"/mandates/{m['mandate_id']}/recommendations/{run_id}/positions", json=body)
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"]["reason_code"] == "PRODUCT_NOT_IN_UNIVERSE"
+
+
+def test_h212_universe_change_over_http_invalidates_only_this_firms_decisions(session_factory, client):
+    m = h._seed_mandate(session_factory, suffix="inv", tenant_id="tenant-inv")
+    other = h._seed_mandate(session_factory, suffix="inv2", tenant_id="tenant-inv2")
+    first = _gen(session_factory, m["mandate_id"], m["advisor_id"])
+    second = _gen(session_factory, other["mandate_id"], other["advisor_id"])
+    env = _sealed_envelope(session_factory, tenant_id="tenant-inv", mandate_id=m["mandate_id"],
+                           run_id=str(first["run"].id), actor=m["advisor_id"], suffix="a-inv")
+    env_other = _sealed_envelope(session_factory, tenant_id="tenant-inv2", mandate_id=other["mandate_id"],
+                                 run_id=str(second["run"].id), actor=other["advisor_id"], suffix="b-inv")
+    _as("admin-inv", "admin", "tenant-inv")
+    created = client.post("/product-universe", json={"jurisdiction": "CH",
+                                                     "product_id": first["positions"][0]["product_id"]})
+    assert created.status_code == 201, created.text
+    status, events = _freshness(session_factory, env)
+    assert status == ("STALE", "CCX_INPUT_STALE") and ("product_universe", "CCX_INPUT_STALE") in events
+    assert _freshness(session_factory, env_other) == (("UNKNOWN", None), [])  # andere Firma unberuehrt
+
+
+def test_h212_product_deactivation_over_http_invalidates_decisions_using_it(session_factory, client):
+    m = h._seed_mandate(session_factory, suffix="deakt", tenant_id="tenant-deakt")
+    first = _gen(session_factory, m["mandate_id"], m["advisor_id"])
+    run_id = str(first["run"].id)
+    used = first["positions"][0]["product_id"]
+    env = _sealed_envelope(session_factory, tenant_id="tenant-deakt", mandate_id=m["mandate_id"],
+                           run_id=run_id, actor=m["advisor_id"], suffix="c-deakt")
+    with session_factory() as s:  # das Produkt des Laufs der Firma zuordnen (bearbeitbar)
+        s.get(Product, used).tenant_id = "tenant-deakt"
+        s.commit()
+    _as("admin-deakt", "admin", "tenant-deakt")
+    r = client.put(f"/products/{used}", json={"is_active": 0})
+    assert r.status_code == 200, r.text
+    status, events = _freshness(session_factory, env)
+    assert status[0] == "STALE" and ("product_universe", "CCX_INPUT_STALE") in events

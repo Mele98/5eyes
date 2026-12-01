@@ -1223,6 +1223,23 @@ def require_configured_product_universe(products, *, jurisdiction: str | None) -
     )
 
 
+def require_product_in_pool(products, product, *, jurisdiction: str | None) -> None:
+    """H-212 C-H212-958-02: eine manuell ergaenzte Position durchlaeuft
+    denselben Resolver wie der automatische Lauf (``resolve_product_pool``).
+    Leeres Universum -> ``PRODUCT_UNIVERSE_NOT_CONFIGURED``; Produkt ausserhalb
+    des wirksamen Universums (Positivliste, Jurisdiktion, aktiv, sichtbar) ->
+    ``PRODUCT_NOT_IN_UNIVERSE``."""
+    require_configured_product_universe(products, jurisdiction=jurisdiction)
+    if str(getattr(product, "id", "")) not in {str(p.id) for p in products}:
+        raise DomainError(
+            ReasonCode.PRODUCT_NOT_IN_UNIVERSE,
+            "Dieses Produkt gehört nicht zum freigegebenen Produktuniversum der Firma "
+            "(Positivliste bzw. Jurisdiktion) und kann nicht als Position ergänzt werden.",
+            http_status=409,
+            extra={"product_id": str(getattr(product, "id", "")), "jurisdiction": jurisdiction or None},
+        )
+
+
 def _raise_product_evidence(issue: dict, *, channel: str) -> None:
     raise DomainError(
         _evidence_reason(issue["reason_code"]),

@@ -877,6 +877,67 @@ def mark_envelope_stale(
     }).scalar_one()
 
 
+# H-212 C-H212-958-03: Aenderungen am Produktuniversum einer Firma bzw. die
+# Deaktivierung eines Produkts setzen die betroffenen Entscheide STALE
+# (CCX_INPUT_STALE, eigenes Invalidations-Ereignis je Envelope) -- dieselbe
+# Mechanik wie der Mutation Hook, mit ausdruecklicher Reichweite.
+_UNIVERSE_TARGETS_SQL = (
+    "SELECT e.id, e.tenant_id, e.mandate_id FROM advisory_decision_envelopes e "
+    "JOIN mandates m ON m.id = e.mandate_id WHERE e.status IN ('SEALED', 'DRAFT') "
+    "AND COALESCE(m.tenant_id, :default_tenant) = :tenant_id AND COALESCE(m.jurisdiction, 'CH') = :jurisdiction "
+    "ORDER BY e.id"
+)
+_PRODUCT_TARGETS_SQL = (
+    "SELECT DISTINCT e.id, e.tenant_id, e.mandate_id FROM advisory_dependency_edges d "
+    "JOIN advisory_decision_envelopes e ON e.id = d.envelope_id "
+    "JOIN recommendation_positions p ON p.run_id = d.dependency_object_id "
+    "WHERE d.dependency_kind = 'run_holdings' AND p.product_id = :product_id "
+    "AND e.status IN ('SEALED', 'DRAFT') ORDER BY e.id"
+)
+
+
+def invalidate_product_universe_dependents(
+    session: Session, *, source_kind: str, source_table: str, source_object_id: str, operation: str,
+    tenant_id: str | None = None, jurisdiction: str | None = None, product_id: str | None = None,
+    default_tenant: str = "main",
+) -> int:
+    """Setzt alle betroffenen SEALED/DRAFT-Entscheide STALE und haengt je
+    Entscheid ein Invalidations-Ereignis an (Audit im selben Commit).
+
+    - ``tenant_id`` + ``jurisdiction``: Positivliste dieser Firma/Jurisdiktion
+      geaendert -> alle Entscheide ihrer Mandate dieser Jurisdiktion;
+    - ``product_id``: Produkt deaktiviert/entfernt -> alle Entscheide, deren
+      Empfehlungslauf das Produkt enthaelt.
+    Rueckgabe: Anzahl neu invalidierter Entscheide."""
+    connection = session.connection()
+    if product_id is not None:
+        rows = connection.execute(text(_PRODUCT_TARGETS_SQL), {"product_id": str(product_id)}).all()
+    else:
+        rows = connection.execute(text(_UNIVERSE_TARGETS_SQL), {
+            "tenant_id": str(tenant_id), "jurisdiction": str(jurisdiction or "CH"),
+            "default_tenant": default_tenant,
+        }).all()
+    actor = session.info.get(ACTOR_INFO_KEY) or SYSTEM_ACTOR
+    pending = session.info.setdefault(_PENDING_AUDIT_KEY, [])
+    count = 0
+    for row in rows:
+        sequence = mark_envelope_stale(
+            connection, envelope_id=str(row.id), tenant_id=str(row.tenant_id), mandate_id=str(row.mandate_id),
+            source_kind=source_kind, source_object_id=str(source_object_id), old_hash=None, new_hash=None,
+            actor=actor,
+        )
+        if sequence is None:
+            continue
+        count += 1
+        pending.append({
+            "envelope_id": str(row.id), "tenant_id": str(row.tenant_id), "mandate_id": str(row.mandate_id),
+            "source_kind": source_kind, "source_table": source_table, "source_object_id": str(source_object_id),
+            "operation": operation, "old_hash": None, "new_hash": None,
+            "invalidation_sequence": int(sequence), "actor": str(actor),
+        })
+    return count
+
+
 def _mandates_by(connection, sql: str, ids: list[str]) -> dict[str, set[str]]:
     result: dict[str, set[str]] = {}
     if ids:
@@ -1009,10 +1070,58 @@ def _apply_invalidations_on(connection, changes: list[_Change], *, actor: str, p
             })
 
 
+def _universe_changes(session: Session) -> tuple[set[tuple[str, str]], set[str]]:
+    """H-212 C-H212-958-03: geaenderte Positivlisten (Firma, Jurisdiktion) und
+    deaktivierte/entfernte Produkte aus dem laufenden Flush."""
+    scopes: set[tuple[str, str]] = set()
+    products: set[str] = set()
+    for op, objects in (("insert", session.new), ("update", session.dirty), ("delete", session.deleted)):
+        for obj in list(objects):
+            try:
+                state = sa_inspect(obj)
+            except NoInspectionAvailable:
+                continue
+            table = getattr(getattr(state.mapper, "local_table", None), "name", None)
+            if table == "product_universe_entries":
+                if op == "update" and not session.is_modified(obj, include_collections=False):
+                    continue
+                tenant = getattr(obj, "tenant_id", None) or "main"
+                for jurisdiction in {getattr(obj, "jurisdiction", None), *state.attrs.jurisdiction.history.deleted}:
+                    if jurisdiction:
+                        scopes.add((str(tenant), str(jurisdiction)))
+            elif table == "products":
+                if op == "delete":
+                    products.add(str(obj.id))
+                elif op == "update":
+                    deactivated = state.attrs.is_active.history.has_changes() and not getattr(obj, "is_active", 1)
+                    removed = state.attrs.deleted_at.history.has_changes() and getattr(obj, "deleted_at", None)
+                    if deactivated or removed:
+                        products.add(str(obj.id))
+    return scopes, products
+
+
+def _apply_universe_invalidations(session: Session) -> None:
+    scopes, products = _universe_changes(session)
+    if not (scopes or products) or not freshness_tables_present(session.connection()):
+        return
+    for tenant_id, jurisdiction in sorted(scopes):
+        invalidate_product_universe_dependents(
+            session, source_kind="product_universe", source_table="product_universe_entries",
+            source_object_id=f"{tenant_id}:{jurisdiction}", operation="update",
+            tenant_id=tenant_id, jurisdiction=jurisdiction,
+        )
+    for product_id in sorted(products):
+        invalidate_product_universe_dependents(
+            session, source_kind="product_universe", source_table="products",
+            source_object_id=product_id, operation="update", product_id=product_id,
+        )
+
+
 def _after_flush(session: Session, _flush_context) -> None:
     changes = _session_changes(session)
     if changes:
         _apply_invalidations(session, changes)
+    _apply_universe_invalidations(session)
 
 
 def _dml_table(orm_execute_state):

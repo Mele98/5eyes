@@ -108,6 +108,7 @@ from services.portfolio_engine import (
     generate_recommendation_run,
     require_strategy_ready_assessment,
     ensure_runtime_reference_data,
+    resolve_product_pool,
 )
 from services.product_market_data import (
     currency_mismatch_warning,
@@ -174,6 +175,7 @@ from services.product_eligibility import (
     close_product_evidence_item,
     create_product_evidence_draft,
     product_evidence_overview,
+    require_product_in_pool,
     snapshot_run_product_evidence,
 )
 from services.review_calendar_feed import (
@@ -4561,10 +4563,11 @@ def delete_product_universe_entry(
     entry.deleted_at = _now()
     log(db, user_id=current_user.id, user_name=current_user.full_name,
         table_name="product_universe_entries", record_id=entry.id, action="DELETE")
-    # AUDIT-FIX Fondsuniversum R5/F5 (2026-11): war das der letzte Eintrag der
-    # Jurisdiktion, gilt ab jetzt wieder der volle Katalog -- nicht still,
-    # sondern als eigener Audit-Eintrag (und als Warnung in jeder Generierung,
-    # services/portfolio_engine_payload.py::universe_emptied_warning).
+    # H-212 C-H212-958-01: war das der letzte Eintrag der Jurisdiktion, ist das
+    # Universum ab jetzt LEER (kein Rueckfall auf den Vollkatalog) -- eigener
+    # Audit-Eintrag; Empfehlungen sperren typisiert (PRODUCT_UNIVERSE_NOT_CONFIGURED).
+    # Betroffene Entscheide setzt der Speicher-Hook STALE (models/snapshots.py,
+    # C-H212-958-03) -- fuer jeden Schreibweg, nicht nur diese Route.
     db.flush()
     remaining = db.query(ProductUniverseEntry.id).filter(
         ProductUniverseEntry.tenant_id == entry.tenant_id,
@@ -4575,7 +4578,7 @@ def delete_product_universe_entry(
         log(db, user_id=current_user.id, user_name=current_user.full_name,
             table_name="product_universe_entries", record_id=entry.id, action="UPDATE",
             field_name="universe_scope",
-            new_value=f"Positivliste {entry.jurisdiction} leer: Empfehlungen nutzen den vollen Katalog")
+            new_value=f"Positivliste {entry.jurisdiction} leer: Empfehlungen gesperrt bis zur Neuerfassung")
     db.commit()
     return None
 
@@ -5167,6 +5170,9 @@ def add_position(
     # PREF-MANUAL-001 (ESG-P0-3): manuelles Hinzufuegen = derselbe Matcher wie
     # die Auto-Selektion gegen den TA-Snapshot; Verstoss -> 409, nichts gespeichert.
     mandate = _get_mandate_or_404(mandate_id, db, current_user)
+    # H-212 C-H212-958-02: derselbe Resolver wie der automatische Lauf.
+    require_product_in_pool(resolve_product_pool(db, mandate), product,
+                            jurisdiction=getattr(mandate, "jurisdiction", None) or "CH")
     legacy_warning = _enforce_run_preferences(
         db, mandate, run, context="manual_position", products=[(None, product)],
     )

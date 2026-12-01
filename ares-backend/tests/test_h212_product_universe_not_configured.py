@@ -164,7 +164,9 @@ def test_guard_helper_contract():
     }
 
 
-def test_block_runs_before_product_selection_on_the_run_pool():
+def test_block_runs_before_run_creation_on_the_shared_pool():
+    """H-212 C-H212-958-04: Resolver und Block stehen VOR der Laufanlage."""
     source = inspect.getsource(portfolio_engine.generate_recommendation_run)
     guard = source.index("require_configured_product_universe(products, jurisdiction=jurisdiction)")
-    assert source.index("products = _filter_products_by_universe(") < guard < source.index("eligible_products = [")
+    resolve = source.index("products = resolve_product_pool(db, mandate, run_context=run_context)")
+    assert resolve < guard < source.index("run = RecommendationRun(") < source.index("eligible_products = [")

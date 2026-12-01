@@ -1443,7 +1443,7 @@ from services.portfolio_engine_payload import (  # noqa: F401,E402
     _compute_goal_score,
     _expected_death_year_offset_from_mandate,
     _filter_products_by_universe,
-    universe_emptied_warning,
+    resolve_product_pool,
     _goal_hardness_key,
     _goal_projection_years,
     _goal_target_wealth_rappen,
@@ -6752,6 +6752,11 @@ def generate_recommendation_run(
             ),
         }, ensure_ascii=False)
 
+    # H-212 C-H212-958-02/-04: EIN Resolver (Tenant-sichtbar, aktiv, Positivliste);
+    # leerer Pool -> typisierter Block VOR jeder Laufanlage.
+    from services.product_eligibility import ProductEvidenceContext, customer_exclusion_evidence, derive_service_mode, is_eligible_candidate, mandate_tenant_id, require_configured_product_universe, snapshot_run_product_evidence
+    products = resolve_product_pool(db, mandate, run_context=run_context)
+    require_configured_product_universe(products, jurisdiction=jurisdiction)
     now = _now()
     run = RecommendationRun(
         id=new_uuid(),
@@ -6777,12 +6782,6 @@ def generate_recommendation_run(
     db.flush()
 
     score_bucket = _risk_score_bucket(assessment)
-    # REC-001 (Codex-Audit): vorher ohne Tenant-Filter -- private Produkte
-    # ANDERER Tenants konnten hier in die Empfehlung eines fremden Mandats
-    # einfliessen. Siehe _tenant_visible_products_query()-Docstring in
-    # services/portfolio_engine_payload.py fuer die volle Herleitung.
-    products = _tenant_visible_products_query(db, mandate).all()
-    products = _filter_products_by_universe(db, mandate, products, run_context=run_context)
     sub_allocations = [s for s in target_payload["sub_allocations"] if int(s.get("target_weight_bps") or 0) > 0]  # Kontextzeilen (0 bps) ohne Position
     advisory_wealth_rappen = int(target_payload["advisory_wealth_rappen"] or 0)
     investable_advisory_wealth_rappen = resolve_investable_wealth_rappen(target_payload, advisory_wealth_rappen)  # N-858-11: 0 != fehlt
@@ -6797,8 +6796,6 @@ def generate_recommendation_run(
     theme_disclosure = theme_screening_disclosure(prefs)
     if theme_disclosure:
         warnings.append(theme_disclosure)
-    # R5/F5: geleerte Positivliste -> voller Katalog nicht mehr still.
-    warnings.extend(w for w in [universe_emptied_warning(db, mandate, run_context=run_context)] if w)
     positions_payload = []
     aggregated_positions: dict[str, dict] = {}
     # Sprint 14 Phase 4 F6: fehlende Sub-Klassen sammeln statt still continue
@@ -6810,8 +6807,6 @@ def generate_recommendation_run(
     # pro Lauf, und bindet den governed-rule-Eligibility-Kern ein. Der fruehere
     # Suitability-Relaxation-Fallback ist entfernt -- ein Produkt ausserhalb seines
     # Risikobands/Service-Modus wird nie mehr Ausweich-Kandidat (Spec Section 9.2).
-    from services.product_eligibility import ProductEvidenceContext, customer_exclusion_evidence, derive_service_mode, is_eligible_candidate, mandate_tenant_id, require_configured_product_universe, snapshot_run_product_evidence
-    require_configured_product_universe(products, jurisdiction=jurisdiction)  # H-212: leeres Universum = typisierter Block
     service_mode, run_tenant_id = derive_service_mode(mandate), mandate_tenant_id(mandate)
     exclusion_evidence = customer_exclusion_evidence(db, mandate)  # E2b N1: nur belegte Produkte
 
