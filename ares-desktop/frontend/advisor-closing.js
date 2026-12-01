@@ -30,6 +30,14 @@
     /* global currentMandateId */
     return (typeof currentMandateId !== 'undefined' && currentMandateId) || null;
   }
+  // Der angezeigte (und beim Finalisieren verwendete) Empfehlungslauf. Die Seite
+  // Portfolio baut beim Oeffnen einen neuen Entwurfslauf; Gruende der Empfehlung
+  // gehoeren zu GENAU diesem Lauf (Art. 15 FIDLEG), nie zu einem frueheren.
+  function displayedRunId() {
+    /* global strategyState */
+    var rec = (typeof strategyState !== 'undefined' && strategyState) ? strategyState.recommendation : null;
+    return (rec && rec.run && rec.run.id) ? String(rec.run.id) : null;
+  }
   function el(tag, attrs, text) {
     var node = document.createElement(tag);
     Object.keys(attrs || {}).forEach(function (k) {
@@ -78,6 +86,11 @@
     var status = state.status;
     if (!u || ROLES.indexOf(u.role) < 0 || !status || status.mandate_id !== state.mandateId) {
       card.style.display = 'none';
+      return;
+    }
+    var shown = displayedRunId();
+    if (!shown || String(status.latest_run_id || '') !== shown) {
+      card.style.display = 'none';  // Lauf wird gerade neu aufgebaut: erst danach anzeigen
       return;
     }
     var items = open(status);
@@ -147,12 +160,18 @@
 
   async function saveRationale() {
     var status = state.status || {};
+    var runId = displayedRunId();
+    if (!runId || String(status.latest_run_id || '') !== runId) {
+      notify('error', 'Die Empfehlung wurde inzwischen neu aufgebaut. Bitte die Gründe zur angezeigten Empfehlung erneut erfassen.');
+      await load(true);
+      return;
+    }
     var needs = String((byId('ac-needs') || {}).value || '').trim();
     var reasons = String((byId('ac-reasons') || {}).value || '').trim();
     if (!needs || !reasons) { notify('error', 'Bitte Bedürfnisse des Kunden und Gründe der Empfehlung angeben.'); return; }
     try {
       await API.post('/mandates/' + encodeURIComponent(status.mandate_id) + '/recommendations/'
-        + encodeURIComponent(status.latest_run_id) + '/advice-rationale',
+        + encodeURIComponent(runId) + '/advice-rationale',
         { client_needs: needs, recommendation_reasons: reasons });
       notify('success', 'Gründe der Empfehlung gespeichert.');
     } catch (e) { notify('error', errText(e, 'Gründe konnten nicht gespeichert werden.')); }
@@ -178,7 +197,8 @@
   function tick() {
     var page = byId('page-po');
     var finalize = byId('m-ums');
-    var key = (mandateId() || '') + '|' + ((user() || {}).id || '') + '|' + (page && page.classList.contains('active') ? 'po' : '')
+    var key = (mandateId() || '') + '|' + ((user() || {}).id || '') + '|' + (displayedRunId() || '') + '|'
+      + (page && page.classList.contains('active') ? 'po' : '')
       + '|' + (finalize && finalize.classList.contains('open') ? 'fin' : '');  // Finalisieren-Dialog: frisch laden
     if (key !== state.lastKey) {
       state.lastKey = key;
