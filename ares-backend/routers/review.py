@@ -4503,10 +4503,10 @@ def _universe_readiness(db: Session, scope, *, tenant_id: str, jurisdiction: str
     missing = [item["sub_asset_class"] for item in coverage if not item["verified_products"]]
     stamps = [str(v) for row in rows for v in (row.created_at, row.updated_at, row.deleted_at) if v]
     stamps += [str(p.updated_at or p.created_at or "") for p in pool]
-    digest = hashlib.sha256(json.dumps({
-        "entries": sorted([str(r.id), str(r.product_id), str(r.deleted_at or "")] for r in rows),
-        "pool": sorted(str(p.id) for p in pool), "verified": sorted(verified),
-    }, sort_keys=True).encode("utf-8")).hexdigest()
+    # Anzeige-Pruefwert (kein Evidenzbeleg): erkennt jede Aenderung von Liste, Pool und Nachweisstand.
+    tokens = sorted(["E:" + "|".join((str(r.id), str(r.product_id), str(r.deleted_at or ""))) for r in rows]
+                    + ["P:" + str(p.id) for p in pool] + ["V:" + v for v in verified])
+    digest = hashlib.sha256("\n".join(tokens).encode("utf-8")).hexdigest()
     if not pool:
         state, code, message = (ReasonCode.PRODUCT_UNIVERSE_NOT_CONFIGURED.value, ReasonCode.PRODUCT_UNIVERSE_NOT_CONFIGURED.value,
                                 PRODUCT_UNIVERSE_NOT_CONFIGURED_MESSAGE)
@@ -4895,7 +4895,10 @@ def generate_recommendation_run_endpoint(
         raise HTTPException(status_code=409, detail=exc.http_detail())
     except ValueError as exc:
         logger.warning("generate_recommendation_run failed for mandate %s: %s", mandate_id, exc)
-        raise HTTPException(status_code=409, detail=str(exc))
+        # H-214 (Lauf N der gepackten EXE): ``from exc`` -- typisierte Ablehnungen
+        # (REFERENCE_DATA_PACKAGE_MISSING u. a.) behalten ihren Reason-Code
+        # (core.middleware, nur __cause__), wie in routers/allocation.py.
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     try:
         refresh_system_review_triggers(
             db,

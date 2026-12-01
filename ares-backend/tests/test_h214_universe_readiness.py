@@ -158,3 +158,20 @@ def test_readiness_module_is_loaded_packaged_and_read_only():
     source = (frontend / "universe-readiness.js").read_text(encoding="utf-8")
     assert set(re.findall(r"API\.(get|post|put|delete|fetch)\(", source)) == {"get"}  # nur lesend
     assert "innerHTML" not in source
+
+
+def test_recommendation_generate_keeps_typed_reference_data_refusal(session_factory, client, monkeypatch):
+    """Lauf N der gepackten EXE fand: ohne Referenzpaket lehnte der Empfehlungslauf
+    nur mit Freitext ab. Jetzt traegt die 409 den Reason-Code (wie target-allocation)."""
+    import routers.review as review
+    from core.risk_parameter_set import ReferenceDataPackageMissing
+
+    def refuse(*args, **kwargs):
+        raise ReferenceDataPackageMissing("Es fehlen freigegebene Referenzdaten (OptimizerPolicy).")
+
+    monkeypatch.setattr(review, "generate_recommendation_run", refuse)
+    m = _seed(session_factory)
+    fu._as(m["advisor_id"], "advisor", TENANT)
+    r = client.post(f"/mandates/{m['mandate_id']}/recommendations/generate", json={})
+    assert r.status_code == 409, r.text
+    assert "REFERENCE_DATA_PACKAGE_MISSING" in r.text, r.text
