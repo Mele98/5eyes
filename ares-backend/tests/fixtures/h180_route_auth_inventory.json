@@ -513,6 +513,10 @@
   "GET /mandates/{mandate_id}/portfolio-handoffs": [
    "get_current_user"
   ],
+  "GET /mandates/{mandate_id}/product-universe/readiness": [
+   "get_current_user",
+   "require_staff"
+  ],
   "GET /mandates/{mandate_id}/protocol-bausteine": [
    "get_current_user"
   ],
@@ -698,6 +702,10 @@
   "GET /product-universe": [
    "get_current_user",
    "require_admin"
+  ],
+  "GET /product-universe/readiness": [
+   "get_current_user",
+   "require_reference_package_reader"
   ],
   "GET /products": [
    "get_current_user",
@@ -1657,6 +1665,7 @@
   "GET /mandates/{mandate_id}/planning-assumptions/current": "Kunden-/Mandatsbezug: Sichtbarkeit im Handler (get_client_for_user_or_404 / get_mandate_for_user_or_404); abgesichert durch die generische Fremdrollen-Probe test_weak_get_routes_never_return_foreign_client_data.",
   "GET /mandates/{mandate_id}/portfolio-data/assessment": "Kunden-/Mandatsbezug: Sichtbarkeit im Handler (get_client_for_user_or_404 / get_mandate_for_user_or_404); abgesichert durch die generische Fremdrollen-Probe test_weak_get_routes_never_return_foreign_client_data.",
   "GET /mandates/{mandate_id}/portfolio-handoffs": "Kunden-/Mandatsbezug: Sichtbarkeit im Handler (get_client_for_user_or_404 / get_mandate_for_user_or_404); abgesichert durch die generische Fremdrollen-Probe test_weak_get_routes_never_return_foreign_client_data.",
+  "GET /mandates/{mandate_id}/product-universe/readiness": "H-214: Bereitschaft des Produktuniversums fuer GENAU dieses Mandat; Sichtbarkeit im Handler (_get_mandate_or_404), Berater nur Ergebnis/fehlende Bausteine, Details nur Firmen-Admin; nur lesend.",
   "GET /mandates/{mandate_id}/protocol-bausteine": "Kunden-/Mandatsbezug: Sichtbarkeit im Handler (get_client_for_user_or_404 / get_mandate_for_user_or_404); abgesichert durch die generische Fremdrollen-Probe test_weak_get_routes_never_return_foreign_client_data.",
   "GET /mandates/{mandate_id}/recommendations": "Kunden-/Mandatsbezug: Sichtbarkeit im Handler (get_client_for_user_or_404 / get_mandate_for_user_or_404); abgesichert durch die generische Fremdrollen-Probe test_weak_get_routes_never_return_foreign_client_data.",
   "GET /mandates/{mandate_id}/recommendations/current/payload": "Kunden-/Mandatsbezug: Sichtbarkeit im Handler (get_client_for_user_or_404 / get_mandate_for_user_or_404); abgesichert durch die generische Fremdrollen-Probe test_weak_get_routes_never_return_foreign_client_data.",

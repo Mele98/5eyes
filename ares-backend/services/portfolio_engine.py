@@ -1443,6 +1443,7 @@ from services.portfolio_engine_payload import (  # noqa: F401,E402
     _compute_goal_score,
     _expected_death_year_offset_from_mandate,
     _filter_products_by_universe,
+    _coverage_needed_sub_asset_classes,
     resolve_product_pool,
     _goal_hardness_key,
     _goal_projection_years,

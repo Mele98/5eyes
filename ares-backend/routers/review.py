@@ -1,6 +1,8 @@
 import csv
+import hashlib
 import io
 import json
+from types import SimpleNamespace
 import logging
 from collections.abc import Callable
 from typing import Any
@@ -26,7 +28,7 @@ from models.review import (
     RecommendationRun, RecommendationPosition, RecommendationHolding, AuditLog,
     ClientInformationDelivery, CONFLICT_MITIGATION_ACTIONS,
 )
-from models.allocation import CapitalMarketAssumption, OptimizerPolicy, TargetAllocation
+from models.allocation import BuildingBlock, CapitalMarketAssumption, OptimizerPolicy, TargetAllocation
 from models.profiling import RiskAssessment, SuitabilityCheck
 from models.tenant import (
     DEFAULT_TENANT_ID, KYC_REVIEW_GENESIS, KycReviewPolicy, KycReviewPolicyActivation, Tenant, TenantLegalProfile,
@@ -69,7 +71,7 @@ from schemas.review import (
 )
 from price_updater import summarize_price_quality
 from services import advisory_log_service as _advisory_log
-from services.auth import COMPLIANCE_APPROVER_ROLES, get_accessible_client_ids, get_accessible_mandate_ids, get_client_for_user_or_404, get_current_user, get_mandate_for_user_or_404, has_global_client_access, require_advisor, require_admin, require_client_flow_reader, require_compliance_approver, require_staff, same_person, COMPLIANCE_REVIEWER_ROLE, READONLY_ROLE, assert_compliance_reviewer_ready, short_user_agent, _resolve_tenant_id_for_user, _effective_strict_tenant_isolation, set_tenant_context
+from services.auth import COMPLIANCE_APPROVER_ROLES, get_accessible_client_ids, get_accessible_mandate_ids, get_client_for_user_or_404, get_current_user, get_mandate_for_user_or_404, has_global_client_access, require_advisor, require_admin, require_client_flow_reader, require_compliance_approver, require_reference_package_reader, require_staff, same_person, COMPLIANCE_REVIEWER_ROLE, READONLY_ROLE, assert_compliance_reviewer_ready, short_user_agent, _resolve_tenant_id_for_user, _effective_strict_tenant_isolation, set_tenant_context
 from services.recommendation_release_gate import assert_contract_layer_release_eligible  # H-179 L2/L3
 from services.audit import gate_block_audit, log, release_block_audit, restore_tenant_after_rollback
 # Bugfix 2026-08-07 (CEO/CFO/CIO-Audit): Quell-IP fuer Review-/Suitability-/
@@ -109,6 +111,9 @@ from services.portfolio_engine import (
     require_strategy_ready_assessment,
     ensure_runtime_reference_data,
     resolve_product_pool,
+    _coverage_needed_sub_asset_classes,
+    _tenant_visible_products_query,
+    slot_exact,
 )
 from services.product_market_data import (
     currency_mismatch_warning,
@@ -175,6 +180,7 @@ from services.product_eligibility import (
     close_product_evidence_item,
     create_product_evidence_draft,
     product_evidence_overview,
+    PRODUCT_UNIVERSE_NOT_CONFIGURED_MESSAGE,
     require_product_in_pool,
     snapshot_run_product_evidence,
 )
@@ -4461,6 +4467,104 @@ def _get_product_universe_entry_or_404(entry_id: str, tenant_id: str | None, db:
     if entry.tenant_id != tenant_id:
         raise HTTPException(status_code=404, detail=f"ProductUniverseEntry {entry_id} nicht gefunden")
     return entry
+
+
+# --- H-214 (H-212 §2): nur lesende Bereitschaftsanzeige des Produktuniversums ----------
+# Gleicher Resolver wie der Empfehlungslauf (resolve_product_pool), gleiche Slot-Regel
+# (slot_exact), gleiche Pflichtbausteine wie die Optionsabdeckung
+# (_coverage_needed_sub_asset_classes), gleiche Nachweisbewertung (C-COMP-02).
+# Der GET-Pfad schreibt nichts: kein Musterkatalog, kein Nachweis, kein Lauf.
+UNIVERSE_READY = "READY"
+
+
+def _universe_readiness(db: Session, scope, *, tenant_id: str, jurisdiction: str, needed, run_context=None,
+                        detail: bool = True) -> dict:
+    visible = _tenant_visible_products_query(db, scope).all()
+    pool = resolve_product_pool(db, scope, run_context=run_context)
+    rows = db.query(ProductUniverseEntry).filter(
+        ProductUniverseEntry.tenant_id == tenant_id, ProductUniverseEntry.jurisdiction == jurisdiction,
+    ).order_by(ProductUniverseEntry.id).all()
+    active = [row for row in rows if row.deleted_at is None]
+    visible_ids = {str(p.id) for p in visible}
+    invalid = []
+    for row in active:
+        if str(row.product_id) in visible_ids:
+            continue
+        product = db.get(Product, row.product_id)  # nur zur Einordnung, nie Inhalt einer fremden Firma
+        reason = ("fehlt" if product is None else "geloescht" if product.deleted_at else
+                  "inaktiv" if not product.is_active else "fremd")
+        invalid.append({"entry_id": str(row.id), "reason": reason,
+                        "product_id": None if reason == "fremd" else str(row.product_id)})
+    evidence = product_evidence_overview(db, tenant_id, jurisdiction, pool) if pool else []
+    verified = {item["product_id"] for item in evidence if item["status"] == "verified"}
+    verified_pool = [p for p in pool if str(p.id) in verified]
+    coverage = [{"sub_asset_class": sub, "asset_class": asset, "products": len(slot_exact(pool, sub)),
+                 "verified_products": len(slot_exact(verified_pool, sub))} for sub, asset in needed]
+    missing = [item["sub_asset_class"] for item in coverage if not item["verified_products"]]
+    stamps = [str(v) for row in rows for v in (row.created_at, row.updated_at, row.deleted_at) if v]
+    stamps += [str(p.updated_at or p.created_at or "") for p in pool]
+    digest = hashlib.sha256(json.dumps({
+        "entries": sorted([str(r.id), str(r.product_id), str(r.deleted_at or "")] for r in rows),
+        "pool": sorted(str(p.id) for p in pool), "verified": sorted(verified),
+    }, sort_keys=True).encode("utf-8")).hexdigest()
+    if not pool:
+        state, code, message = (ReasonCode.PRODUCT_UNIVERSE_NOT_CONFIGURED.value, ReasonCode.PRODUCT_UNIVERSE_NOT_CONFIGURED.value,
+                                PRODUCT_UNIVERSE_NOT_CONFIGURED_MESSAGE)
+    elif missing:
+        state = code = ReasonCode.PRODUCT_UNIVERSE_INCOMPLETE.value
+        message = ("Für " + str(len(missing)) + " benötigte Anlagebausteine fehlt ein freigegebenes, belegtes "
+                   "Produkt (" + ", ".join(missing) + "). Bitte die Administration informieren: Produkte "
+                   "bzw. Nachweise im Fonds-Universum ergänzen.")
+    else:
+        state, code, message = UNIVERSE_READY, None, "Das Produktuniversum deckt alle benötigten Anlagebausteine mit belegten Produkten ab."
+    out = {"jurisdiction": jurisdiction, "state": state, "reason_code": code, "message": message,
+           "missing_sub_asset_classes": missing}
+    if detail:
+        out.update({
+            "visible_products": len(visible), "pool_products": len(pool), "positive_list": bool(rows),
+            "positive_list_active_entries": len(active), "invalid_references": invalid,
+            "evidence_complete_products": len(verified_pool), "coverage": coverage,
+            "last_change_at": max(stamps) if stamps else None, "catalog_hash": digest,
+        })
+    return out
+
+
+@product_universe_router.get("/readiness")
+def get_product_universe_readiness(
+    jurisdiction: str = Query(default="CH", pattern="^[A-Z]{2}$"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_reference_package_reader),
+):
+    """Firmenebene (Admin, Portfolio Management): Pflichtbausteine aus den aktiven
+    Strategiebausteinen der aktuellen Hauspolitik."""
+    tenant_id = _effective_tenant_id(current_user)
+    policy = db.query(OptimizerPolicy).filter(OptimizerPolicy.is_current == 1).first()
+    blocks = db.query(BuildingBlock).filter(
+        BuildingBlock.policy_id == policy.id, BuildingBlock.is_active == 1,
+        or_(BuildingBlock.jurisdiction.is_(None), BuildingBlock.jurisdiction == jurisdiction),
+    ).all() if policy is not None else []
+    needed = _coverage_needed_sub_asset_classes(db, SimpleNamespace(id=None), [
+        SimpleNamespace(sub_asset_class=b.sub_asset_class, asset_class=b.asset_class) for b in blocks])
+    scope = SimpleNamespace(id=None, tenant_id=tenant_id, jurisdiction=jurisdiction)
+    return _universe_readiness(db, scope, tenant_id=tenant_id, jurisdiction=jurisdiction, needed=needed)
+
+
+@recommendations_router.get("/mandates/{mandate_id}/product-universe/readiness")
+def get_mandate_product_universe_readiness(
+    mandate_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_staff),
+):
+    """Mandatsebene vor dem Empfehlungslauf: Pflichtbausteine aus der aktuellen
+    Soll-Allokation. Berater sehen Ergebnis, fehlende Bausteine und Weg; Details
+    (Zeilen, Hash) nur der Firmen-Admin."""
+    mandate = _get_mandate_or_404(mandate_id, db, current_user)
+    run_context = build_run_context(mandate)
+    pool = resolve_product_pool(db, mandate, run_context=run_context)
+    needed = _coverage_needed_sub_asset_classes(db, mandate, pool)
+    return _universe_readiness(db, mandate, tenant_id=eligibility_mandate_tenant_id(mandate),
+                               jurisdiction=run_context.jurisdiction, needed=needed, run_context=run_context,
+                               detail=current_user.role == "admin")
 
 
 @product_universe_router.get("", response_model=list[ProductUniverseEntryResponse])

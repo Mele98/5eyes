@@ -122,3 +122,13 @@
   script.defer = true;
   (document.head || document.documentElement).appendChild(script);
 })();
+
+// H-214: nur lesende Bereitschaftsanzeige des Produktuniversums (Firma: Admin/PM;
+// Mandat: Karte auf "Portfolio", wenn nicht bereit).
+(function () {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+  var script = document.createElement('script');
+  script.src = './universe-readiness.js';
+  script.defer = true;
+  (document.head || document.documentElement).appendChild(script);
+})();

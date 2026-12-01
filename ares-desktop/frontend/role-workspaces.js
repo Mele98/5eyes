@@ -47,7 +47,7 @@
       "sec-cma-inf": {"roles": ["admin", "portfolio_management"], "endpoints": ["GET /capital-market-assumptions/current", "PUT /capital-market-assumptions"]},
       "sec-cma-sub": {"roles": ["admin", "portfolio_management"], "endpoints": ["GET /capital-market-assumptions/current", "PUT /capital-market-assumptions"]},
       "sec-policy": {"roles": ["admin"], "endpoints": ["GET /admin/optimizer-policies", "PUT /admin/optimizer-policies/{policy_id}/house-matrix", "POST /admin/optimizer-policies/{policy_id}/activate"]},
-      "sec-refpkg": {"roles": ["admin", "portfolio_management"], "endpoints": ["GET /admin/reference-packages", "GET /admin/reference-packages/template", "POST /admin/reference-packages/import", "POST /admin/reference-packages/{package_id}/submit", "POST /admin/reference-packages/{package_id}/approve", "POST /admin/reference-packages/{package_id}/reject", "POST /admin/reference-packages/{package_id}/revoke"]},
+      "sec-refpkg": {"roles": ["admin", "portfolio_management"], "endpoints": ["GET /product-universe/readiness", "GET /admin/reference-packages", "GET /admin/reference-packages/template", "POST /admin/reference-packages/import", "POST /admin/reference-packages/{package_id}/submit", "POST /admin/reference-packages/{package_id}/approve", "POST /admin/reference-packages/{package_id}/reject", "POST /admin/reference-packages/{package_id}/revoke"]},
       "sec-fees": {"roles": ["admin"], "endpoints": ["GET /admin/optimizer-policies", "PUT /admin/optimizer-policies/{policy_id}"]},
       "sec-users": {"roles": ["admin"], "endpoints": ["GET /users", "PUT /users/{user_id}"]},
       "sec-newuser": {"roles": ["admin"], "endpoints": ["POST /users", "POST /users/invite"]},
