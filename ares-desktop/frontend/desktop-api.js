@@ -112,3 +112,13 @@
   script.defer = true;
   (document.head || document.documentElement).appendChild(script);
 })();
+
+// H-213: Abschlusspflichten des Beraters (Art. 15 FIDLEG, Kundenbestaetigung W033)
+// direkt auf der Seite Portfolio statt nur in der Administration.
+(function () {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+  var script = document.createElement('script');
+  script.src = './advisor-closing.js';
+  script.defer = true;
+  (document.head || document.documentElement).appendChild(script);
+})();

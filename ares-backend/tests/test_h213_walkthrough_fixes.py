@@ -55,3 +55,21 @@ def test_fee_missing_judgement_follows_run_then_policy():
     assert missing(_Db(('{"platform_fee_bps": 10}', None)), mandate) is False
     assert missing(_Db(("", '{"default_advisory_fee_bps": 80}')), mandate) is False  # Policy
     assert missing(_Db(('{"one_time_fee_bps": 50}', '{"default_advisory_fee_bps": 80}')), mandate) is True  # Lauf gewinnt
+
+
+# 3. Abschlusspflichten des Beraters auf "Portfolio" (Modul advisor-closing.js);
+#    Verhalten im Browser: test_livetest_h213_advisor_closing_ui.py.
+def test_advisor_closing_module_is_loaded_packaged_and_uses_only_server_endpoints():
+    import json
+    import re
+
+    frontend = Path(__file__).resolve().parents[2] / "ares-desktop" / "frontend"
+    loader = (frontend / "desktop-api.js").read_text(encoding="utf-8")
+    assert loader.count("script.src = './advisor-closing.js';") == 1
+    package = json.loads((frontend.parent / "package.json").read_text(encoding="utf-8"))
+    assert "frontend/advisor-closing.js" in package["build"]["files"]
+    source = (frontend / "advisor-closing.js").read_text(encoding="utf-8")
+    calls = set(re.findall(r"API\.(get|post|put|delete)\(", source))
+    assert calls == {"get", "post"}
+    assert "/contract-layer" in source and "/advice-rationale" in source and "/w033-declarations" in source
+    assert "innerHTML" not in source and "localStorage" not in source

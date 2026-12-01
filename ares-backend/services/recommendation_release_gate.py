@@ -3346,9 +3346,13 @@ def contract_layer_status(db: Session, mandate: Any) -> dict:
     latest_run = db.execute(_sql_text(
         "SELECT id FROM recommendation_runs WHERE mandate_id = :mid ORDER BY created_at DESC, id DESC LIMIT 1"
     ), {"mid": str(mandate.id)}).first()
+    latest_run_id = str(latest_run[0]) if latest_run is not None else None
     return {
         "mandate_id": str(mandate.id),
-        "latest_run_id": str(latest_run[0]) if latest_run is not None else None,
+        "latest_run_id": latest_run_id,
+        # H-213: Berater-Maske (Abschluss) zeigt nur, was fuer GENAU diesen Lauf
+        # noch fehlt -- gleiche Quelle wie das Finalisierungs-Gate.
+        "advice_rationale_missing": bool(_rationale_findings(db, mandate, latest_run_id)),
         "catalog_version": OWNER_CATALOG_VERSION,
         "contract_template": {
             "mandate_type": template["mandate_type"], "supported": template["supported"],
