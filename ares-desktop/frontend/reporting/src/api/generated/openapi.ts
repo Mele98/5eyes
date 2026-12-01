@@ -3902,6 +3902,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/mandates/{mandate_id}/product-universe/readiness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Mandate Product Universe Readiness
+         * @description Mandatsebene vor dem Empfehlungslauf: Pflichtbausteine aus der aktuellen
+         *     Soll-Allokation. Berater sehen Ergebnis, fehlende Bausteine und Weg; Details
+         *     (Zeilen, Hash) nur der Firmen-Admin.
+         */
+        get: operations["get_mandate_product_universe_readiness_mandates__mandate_id__product_universe_readiness_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/mandates/{mandate_id}/protocol-bausteine": {
         parameters: {
             query?: never;
@@ -5931,6 +5953,27 @@ export interface paths {
         put?: never;
         /** Create Product Universe Entry */
         post: operations["create_product_universe_entry_product_universe_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/product-universe/readiness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Product Universe Readiness
+         * @description Firmenebene (Admin, Portfolio Management): Pflichtbausteine aus den aktiven
+         *     Strategiebausteinen der aktuellen Hauspolitik.
+         */
+        get: operations["get_product_universe_readiness_product_universe_readiness_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -23901,6 +23944,37 @@ export interface operations {
             };
         };
     };
+    get_mandate_product_universe_readiness_mandates__mandate_id__product_universe_readiness_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mandate_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_mandate_selections_mandates__mandate_id__protocol_bausteine_get: {
         parameters: {
             query?: never;
@@ -27683,6 +27757,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProductUniverseEntryResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_product_universe_readiness_product_universe_readiness_get: {
+        parameters: {
+            query?: {
+                jurisdiction?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

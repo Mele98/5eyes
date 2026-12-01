@@ -263,7 +263,11 @@ GOLDEN_SORTED_TABLES_SHA256 = "301a4b71c45c0732cd1165fbc89c765384f16c1835ce65eb2
 # und OptimizerPolicyResponse.fee_agreement/fee_agreement_error/ic_release_ref/
 # ic_released_at (optional). Nur additiv (Feld-Diff api/openapi.json: 963
 # hinzugefuegte, 0 entfernte Zeilen, export_openapi.py; TS-Typen per gen-api-types).
-GOLDEN_OPENAPI_SHA256 = "8aaad5095fbf0aef212005aae884d46e18016b4c0bd4f61780c3e0b756375f31"
+# H-214: neue Pfade GET /product-universe/readiness und
+# GET /mandates/{mandate_id}/product-universe/readiness (Antwort ohne Schema-Modell);
+# kein bestehender Pfad/kein Feld geaendert (Feld-Diff api/openapi.json: 94
+# hinzugefuegte, 0 entfernte Zeilen, export_openapi.py; TS-Typen per gen-api-types).
+GOLDEN_OPENAPI_SHA256 = "056a9889adfa95a85a9d73a11e1fb4eb70643db12cf0c4508f07b1e0d2329883"
 
 _PROBE = """
 import hashlib, json
