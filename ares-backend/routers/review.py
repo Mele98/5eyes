@@ -5171,8 +5171,9 @@ def add_position(
     # die Auto-Selektion gegen den TA-Snapshot; Verstoss -> 409, nichts gespeichert.
     mandate = _get_mandate_or_404(mandate_id, db, current_user)
     # H-212 C-H212-958-02: derselbe Resolver wie der automatische Lauf.
-    require_product_in_pool(resolve_product_pool(db, mandate), product,
-                            jurisdiction=getattr(mandate, "jurisdiction", None) or "CH")
+    run_context = build_run_context(mandate)  # eine Jurisdiktionsaufloesung (X2b)
+    require_product_in_pool(resolve_product_pool(db, mandate, run_context=run_context), product,
+                            jurisdiction=run_context.jurisdiction)
     legacy_warning = _enforce_run_preferences(
         db, mandate, run, context="manual_position", products=[(None, product)],
     )

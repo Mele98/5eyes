@@ -914,7 +914,7 @@ def invalidate_product_universe_dependents(
         rows = connection.execute(text(_PRODUCT_TARGETS_SQL), {"product_id": str(product_id)}).all()
     else:
         rows = connection.execute(text(_UNIVERSE_TARGETS_SQL), {
-            "tenant_id": str(tenant_id), "jurisdiction": str(jurisdiction or "CH"),
+            "tenant_id": str(tenant_id), "jurisdiction": str(jurisdiction),
             "default_tenant": default_tenant,
         }).all()
     actor = session.info.get(ACTOR_INFO_KEY) or SYSTEM_ACTOR
