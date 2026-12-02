@@ -13709,7 +13709,7 @@ async function openAdminModal() {
     await Promise.allSettled([
       adminRefreshMarketStatus(false),
       adminLoadSystemHealth(false),
-      adminUpdateStatus(),
+      adminUpdateStatus(true),
       loadAdminUserList(),
       loadAdminCapitalMarketAssumptions(false),
       loadAdminAnnualReturns(),
@@ -14097,11 +14097,12 @@ async function adminSupportBundle() {
   }
 }
 
-async function adminUpdateStatus() {
+async function adminUpdateStatus(quiet) {
   try {
     const state = window.AresAPI && window.AresAPI.updates ? await window.AresAPI.updates.getState() : { enabled:false };
     adminSystemState.update = state;
     renderAdminDashboard();
+    if (quiet) return;
     const lines = [
       'Auto-Update aktiv: ' + (state.enabled ? 'Ja' : 'Nein'),
       'Prüfung läuft: ' + (state.checking ? 'Ja' : 'Nein'),

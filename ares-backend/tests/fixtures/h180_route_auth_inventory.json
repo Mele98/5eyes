@@ -651,7 +651,8 @@
    "require_admin"
   ],
   "GET /privacy/egress-status": [
-   "get_current_user"
+   "get_current_user",
+   "require_firm_staff"
   ],
   "GET /privacy/erasure-cases/{case_id}": [
    "get_current_user",
@@ -1701,7 +1702,6 @@
   "GET /mandates/{mandate_id}/target-allocation/published": "Kunden-/Mandatsbezug: Sichtbarkeit im Handler (get_client_for_user_or_404 / get_mandate_for_user_or_404); abgesichert durch die generische Fremdrollen-Probe test_weak_get_routes_never_return_foreign_client_data.",
   "GET /mandates/{mandate_id}/triggers": "Kunden-/Mandatsbezug: Sichtbarkeit im Handler (get_client_for_user_or_404 / get_mandate_for_user_or_404); abgesichert durch die generische Fremdrollen-Probe test_weak_get_routes_never_return_foreign_client_data.",
   "GET /onsite-signature/policy": "Firmen-Policy der Vor-Ort-Signatur ohne Kundendaten.",
-  "GET /privacy/egress-status": "Status des Egress-Manifests; lokales _require_staff im Handler, ohne Kundendaten.",
   "GET /privacy/incidents": "Rollenpruefung im Handler (_require_case_operator).",
   "GET /privacy/incidents/gate": "Rollenpruefung im Handler (_require_case_operator).",
   "GET /privacy/incidents/{incident_id}": "Rollenpruefung im Handler (_require_case_operator).",

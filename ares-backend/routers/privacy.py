@@ -49,6 +49,7 @@ from services.auth import (
     get_client_for_erasure_or_404,
     get_current_user,
     require_admin,
+    require_firm_staff,
     user_tenant_id,
 )
 
@@ -1011,10 +1012,11 @@ def list_egress_events(limit: int = 200, db: Session = Depends(get_db), current_
 # ── H10 Nachtrag 2: kein stiller Ausfall bei gesperrter Datenuebermittlung ─────
 
 @router.get("/egress-status")
-def get_egress_status(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    """Fuer das Banner auf jeder Seite (alle Mitarbeitenden): gesperrte Kanaele
-    mangels Freigabe, Kurs-Datenstand; ``is_admin`` steuert den Direktlink."""
-    _require_staff(current_user)
+def get_egress_status(db: Session = Depends(get_db), current_user: User = Depends(require_firm_staff)):
+    """Fuer das Banner auf jeder Seite (alle Mitarbeitenden einer Firma, auch
+    Portfolio Management, Nur-Lesen und Compliance -- H-215: der Funktions-Sweep
+    fand zwei 403 je Anmeldung fuer PM): gesperrte Kanaele mangels Freigabe,
+    Kurs-Datenstand, keine Kundendaten; ``is_admin`` steuert den Direktlink."""
     status = gov.egress_status(db)
     status["is_admin"] = current_user.role in ("admin", "super_admin")
     return status
