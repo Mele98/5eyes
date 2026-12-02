@@ -229,7 +229,7 @@ async def upsert_fx_rates(
     except ValidationError as exc:
         raise HTTPException(
             status_code=422, detail=_sanitized_validation_detail(exc)
-        )
+        ) from exc
     if not payload.rates:
         raise HTTPException(status_code=400, detail="No rates provided")
 

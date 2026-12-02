@@ -213,11 +213,11 @@ def preview_portfolio_handoff(
             confirm_no_existing_holdings=confirm_no_existing_holdings,
         )
     except NoTradeListAvailableError as exc:
-        raise HTTPException(status_code=409, detail={"reason_code": "NO_TRADES", "message": str(exc)})
+        raise HTTPException(status_code=409, detail={"reason_code": "NO_TRADES", "message": str(exc)}) from exc
     except HoldingsValuationIncompleteError as exc:
-        raise HTTPException(status_code=409, detail={"reason_code": exc.reason_code, "message": str(exc)})
+        raise HTTPException(status_code=409, detail={"reason_code": exc.reason_code, "message": str(exc)}) from exc
     except ValueError as exc:
-        raise HTTPException(status_code=409, detail={"reason_code": "RECOMMENDATION_UNAVAILABLE", "message": str(exc)})
+        raise HTTPException(status_code=409, detail={"reason_code": "RECOMMENDATION_UNAVAILABLE", "message": str(exc)}) from exc
     _snapshot_json, snapshot_sha256 = snapshot_json_and_sha256(trades)
     return PortfolioHandoffPreviewResponse(
         recommendation_run_id=run.id,
@@ -345,11 +345,11 @@ def create_portfolio_handoff(
             confirm_no_existing_holdings=body.confirm_no_existing_holdings,
         )
     except NoTradeListAvailableError as exc:
-        raise HTTPException(status_code=409, detail=str(exc))
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         # z.B. fehlendes Risikoprofil/Soll-Allokation -- dieselbe Fehlerklasse
         # wie routers/review.py::get_recommendation_payload.
-        raise HTTPException(status_code=409, detail=str(exc))
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     business_key = handoff_business_key_hash(
         mandate_id=mandate_id, run_id=run.id, trades=trades,

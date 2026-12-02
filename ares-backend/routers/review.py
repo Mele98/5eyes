@@ -980,9 +980,9 @@ def _preview_openfigi_or_raise(
             ),
         )
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except RuntimeError as exc:
-        raise HTTPException(status_code=502, detail=str(exc))
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
 def _preview_eodhd_or_raise(
@@ -1011,15 +1011,15 @@ def _preview_eodhd_or_raise(
             context=context,
         )
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except RateLimitError as exc:
         # Mega-Audit (2026-08-04): eodhd_client wirft jetzt typisiert
         # RateLimitError statt generischem RuntimeError bei HTTP 429 --
         # RateLimitError erbt NICHT von RuntimeError, also eigener Catch
         # (sonst unbehandelter 500 statt aussagekraeftigem 429).
-        raise HTTPException(status_code=429, detail=str(exc))
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
     except RuntimeError as exc:
-        raise HTTPException(status_code=502, detail=str(exc))
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
 def _select_preview_candidate(
@@ -1208,7 +1208,7 @@ def refresh_system_triggers(
         # REVIEW-STATE-001: fail-closed statt eines stillen today()-Fallbacks
         # bei beschaedigtem/mehrdeutigem Review-Anker.
         db.rollback()
-        raise HTTPException(status_code=409, detail=str(exc))
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     db.commit()
     return triggers
 
@@ -1553,7 +1553,7 @@ def create_advisory_log_entry(
         # falls entry_datetime trotz Schema-Validierung eine nicht
         # darstellbare Aufbewahrungsfrist ergibt (z.B. Jahr 9999 + 10).
         db.rollback()
-        raise HTTPException(status_code=422, detail=str(exc))
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except ProtocolTextSealError as exc:
         # L2c: Kunde nach DSG geloescht (Schluessel vernichtet) -> kein neuer
         # Freitext, nie Klartext.
@@ -1571,7 +1571,7 @@ def create_advisory_log_entry(
                 "recommendation_run_id": exc.run_id,
                 "message": str(exc),
             },
-        )
+        ) from exc
     db.flush()
     log(
         db,
@@ -3982,7 +3982,7 @@ def approve_product_eligibility_rule(
         raise HTTPException(status_code=404, detail="Eignungsregel nicht gefunden.")
     except RuleApprovalConflict as exc:
         db.rollback()
-        raise HTTPException(status_code=409, detail=str(exc))
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except Exception:
         db.rollback()
         raise
@@ -4892,7 +4892,7 @@ def generate_recommendation_run_endpoint(
         # Freitext; kein Run persistiert.
         db.rollback()
         logger.warning("generate_recommendation_run rejected for mandate %s: %s", mandate_id, exc)
-        raise HTTPException(status_code=409, detail=exc.http_detail())
+        raise HTTPException(status_code=409, detail=exc.http_detail()) from exc
     except ValueError as exc:
         logger.warning("generate_recommendation_run failed for mandate %s: %s", mandate_id, exc)
         # H-214 (Lauf N der gepackten EXE): ``from exc`` -- typisierte Ablehnungen
@@ -4910,7 +4910,7 @@ def generate_recommendation_run_endpoint(
         # REVIEW-STATE-001: fail-closed statt eines stillen today()-Fallbacks
         # bei beschaedigtem/mehrdeutigem Review-Anker.
         db.rollback()
-        raise HTTPException(status_code=409, detail=str(exc))
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     log(db, user_id=current_user.id, user_name=current_user.full_name,
         table_name="recommendation_runs", record_id=result["run"].id, action="CREATE",
         mandate_id=mandate_id, client_id=mandate.client_id,
@@ -4970,7 +4970,7 @@ def get_current_recommendation_payload(
             preferences=None,
         )
     except ValueError as exc:
-        raise HTTPException(status_code=409, detail=str(exc))
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @recommendations_router.get("/mandates/{mandate_id}/recommendations/{run_id}/payload",
@@ -4993,7 +4993,7 @@ def get_recommendation_payload_by_id(
         )
     except ValueError as exc:
         logger.warning("build_recommendation_payload_from_run failed for mandate %s: %s", mandate_id, exc)
-        raise HTTPException(status_code=409, detail=str(exc))
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @recommendations_router.put("/mandates/{mandate_id}/recommendations/{run_id}/finalize",
@@ -5811,10 +5811,10 @@ def approve_sustainability_standard_endpoint(
         )
     except LookupError as exc:
         db.rollback()
-        raise HTTPException(status_code=409, detail=str(exc))
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except RuleApprovalConflict as exc:
         db.rollback()
-        raise HTTPException(status_code=409, detail=str(exc))
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     after = effective_sustainability_standard(db, tenant_id, category)
     audit_value = f"{_standard_label(after)};mode=relaxation_approved;approval_mode={row.approval_mode}"
     if previous is not None:
@@ -6141,7 +6141,7 @@ def _approve_sustainability(db: Session, current_user: User, attribute_ids: list
         raise HTTPException(status_code=404, detail="Nachhaltigkeitsnachweis nicht gefunden")
     except RuleApprovalConflict as exc:
         db.rollback()
-        raise HTTPException(status_code=409, detail=str(exc))
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     db.commit()
     return ProductSustainabilityApprovalResponse(
         approved_ids=approved, retired_ids=retired, approval_mode=",".join(sorted(modes)),
@@ -6166,7 +6166,7 @@ def retire_sustainability_attribute_endpoint(
         )
     except SustainabilityAttributeConflict as exc:
         db.rollback()
-        raise HTTPException(status_code=409, detail=str(exc))
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     reason = ((body.reason if body else None) or "").strip()
     log(db, user_id=current_user.id, user_name=current_user.full_name,
         table_name="product_sustainability_attributes", record_id=attribute.id, action="UPDATE",

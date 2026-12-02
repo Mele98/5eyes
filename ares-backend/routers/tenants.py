@@ -207,7 +207,7 @@ def create_tenant(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail={"code": exc.code, "message": exc.message},
-        )
+        ) from exc
     # Slug-Konflikt-Check
     existing = db.query(Tenant).filter(Tenant.slug == body.slug).first()
     if existing is not None:

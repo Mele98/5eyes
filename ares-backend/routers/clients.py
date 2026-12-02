@@ -1692,7 +1692,7 @@ def cashflow_projection(
     try:
         cma = resolve_effective_cma_or_none(db, "CH")
     except JurisdictionReferenceDataConflictError as exc:
-        raise HTTPException(status_code=409, detail=str(exc))
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     # Indexierungs-Schalter (2026-07-19, wie Referenzmethodik): Globaler Master-Toggle fuer
     # die Cashflow-Projektions-Ansicht. indexation=True (Default) = heutiges
     # CF-Verhalten (is_inflation_linked-Cashflows werden per CMA-Inflationspfad

@@ -384,7 +384,7 @@ def create_target_allocation(
     try:
         assessment = require_strategy_ready_assessment(db, mandate_id)
     except ValueError as exc:
-        raise HTTPException(status_code=409, detail=str(exc))
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     # Mega-Audit (2026-08-04): require_strategy_ready_assessment prueft nur
     # VOLLSTAENDIGKEIT (alle 11 Fragen beantwortet), NICHT die 365-Tage-
     # Freshness, die audit_mandate_suitability zusaetzlich verlangt -- ein
@@ -879,7 +879,7 @@ def update_cma(
         raise HTTPException(
             status_code=422,
             detail={"reason_code": exc.reason_code, "message": exc.message},
-        )
+        ) from exc
     if prev:
         prev.is_current = 0
     cma = CapitalMarketAssumption(
@@ -1016,7 +1016,7 @@ def generate_target_allocation_endpoint(
             # Bandbreiten/Ziele sind ein Eingabefehler (422) mit deutscher
             # Meldung, kein Zustandskonflikt -- einheitlich fuer Ziel ausserhalb
             # der Bandbreite, Min > Max, Minima ueber 100 % und Maxima unter 100 %.
-            raise HTTPException(status_code=422, detail=str(exc))
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         except ValueError as exc:
             # EXE-P (H-187): ``from exc`` -- typisierte Ablehnungen (z. B.
             # REFERENCE_DATA_PACKAGE_MISSING, CCX_PARAMETER_SET_MISSING) behalten
@@ -1072,7 +1072,7 @@ def generate_target_allocation_endpoint(
             # eines stillen today()-Fallbacks bei beschaedigtem/mehrdeutigem
             # Review-Anker -- die neue Soll-Allokation bleibt unbestaetigt.
             db.rollback()
-            raise HTTPException(status_code=409, detail=str(exc))
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         db.refresh(result["target_allocation"])
         invalidate_advisory_cache(mandate_id)
         # CCX-P4: eine neu generierte Allokation ist ein Entwurf (nie aktiv).

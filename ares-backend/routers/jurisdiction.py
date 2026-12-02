@@ -287,7 +287,7 @@ def compute_cma_candidate(
     except (NoYieldCurveSourceConfiguredError, InsufficientYieldCurveDataError) as exc:
         # Harte Vorgabe: NIEMALS eine erfundene Zahl als Fallback -- der
         # Client bekommt die genaue Fehlerursache, kein generisches 500.
-        raise HTTPException(status_code=400, detail=str(exc))
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     log(db, user_id=current_user.id, user_name=current_user.full_name,
         table_name="capital_market_assumptions", record_id=cma.id, action="CREATE",
         new_value=f"data_pipeline candidate jurisdiction={code} status={cma.status}",
@@ -383,7 +383,7 @@ def approve_capital_market_assumption(
             raise HTTPException(
                 status_code=422,
                 detail={"reason_code": exc.reason_code, "message": exc.message},
-            )
+            ) from exc
     cma.status = _COMMITTEE_APPROVED_STATUS
     if not cma.is_current:
         prev = _current_cma_scope_query(db, cma.jurisdiction, cma.tenant_id).filter(

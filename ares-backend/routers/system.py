@@ -348,7 +348,7 @@ def cleanup_recommendation_runs_endpoint(
             current_user=current_user,
         )
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     audit_log(
         db,
@@ -520,9 +520,9 @@ def get_shadow_comparison(
     try:
         return build_shadow_comparison_payload(db, mandate_id)
     except ShadowComparisonNotFound as exc:
-        raise HTTPException(status_code=404, detail=str(exc))
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ShadowComparisonMissing as exc:
-        raise HTTPException(status_code=409, detail=str(exc))
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @router.get('/shadow-comparison-aggregate')
@@ -623,7 +623,7 @@ def backfill_annual_returns_endpoint(
     except ProviderConfigurationError as exc:
         raise _market_data_config_http_error(exc, endpoint="annual-returns/backfill", db=db) from None
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     # N-865-2 (Pruefrunde #865): BACKFILL ueberschreibt globale Referenz-
     # daten, die in CMA/Optimizer/Backtest jedes Tenants einfliessen. Das
     # hand-gerollte AuditLog(...) liess sequence/previous_hash/integrity_hash
@@ -774,7 +774,7 @@ def backfill_asset_class_prices_endpoint(
     except ProviderConfigurationError as exc:
         raise _market_data_config_http_error(exc, endpoint="asset-class-prices/backfill", db=db) from None
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     # N-865-2 (Pruefrunde #865): BACKFILL ueberschreibt globale Referenz-
     # daten, die in CMA/Optimizer/Backtest jedes Tenants einfliessen. Das
     # hand-gerollte AuditLog(...) liess sequence/previous_hash/integrity_hash
