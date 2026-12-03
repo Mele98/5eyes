@@ -68,13 +68,9 @@ def test_default_csp_includes_self_directives():
 
 
 def test_default_csp_allows_electron_origins():
-    """null-Origin (Electron) bleibt erlaubt. H-215: kein ``app://.`` -- der
-    Ausdruck ist ungueltig (Chromium: "invalid source", ignoriert) und die
-    Desktop-Shell laedt per loadFile, nie ueber app://."""
+    """app://. und null Origins (Electron) muessen erlaubt sein."""
+    assert "app://." in DEFAULT_CSP_POLICY
     assert "null" in DEFAULT_CSP_POLICY
-    assert "app://" not in DEFAULT_CSP_POLICY
-    main_js = (Path(__file__).resolve().parents[2] / "ares-desktop" / "main.js").read_text(encoding="utf-8")
-    assert "loadFile(" in main_js and "registerSchemesAsPrivileged" not in main_js
 
 
 def test_default_csp_allows_vite_dev_backend():

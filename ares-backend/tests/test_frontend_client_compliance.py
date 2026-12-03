@@ -57,10 +57,11 @@ var API={
 """
 
 
-def _run(script: str) -> dict:
+def _run(script: str, extra_modules: tuple = ()) -> dict:
     if shutil.which("node") is None:
         pytest.skip("node binary not available")
-    code = HARNESS + MODULE_PATH.read_text(encoding="utf-8") + "\n" + (
+    code = HARNESS + MODULE_PATH.read_text(encoding="utf-8") + "\n" + "".join(
+        m.read_text(encoding="utf-8") + "\n" for m in extra_modules) + (
         "(async function(){\n" + script
         + "\nconsole.log(JSON.stringify({calls:calls,DOM:Object.keys(DOM).reduce(function(a,k){"
         "a[k]={innerHTML:DOM[k].innerHTML,textContent:DOM[k].textContent,attrs:DOM[k].attrs};return a;},{})}));})()"
@@ -195,3 +196,45 @@ def test_c890_kyc_review_policy_status_is_shown_from_the_backend():
     html = result["DOM"]["sd-client-compliance"]["innerHTML"]
     assert 'data-kyc-review-status="ok"' in html
     assert "Policy TEST-C890 v2, nächste Aktualisierung höchstens 23 Monate (PEP/erhöht 11)" in html
+
+
+CHECK_MODULE = FRONTEND / "representation-form-check.js"
+
+
+def _rep_form(**values):
+    return "".join(f"DOM['{k}']=mkEl('input','{k}');DOM['{k}'].value={json.dumps(v)};" for k, v in values.items())
+
+
+@pytest.mark.parametrize("values,missing", [
+    ({}, ["Art", "Person (bevollmächtigt / Beistand / Mitinhaber)", "Umfang", "Beleg"]),
+    ({"rep-type": "vorsorgeauftrag", "rep-name": "Max Test", "rep-scope": "Vermögen", "rep-evidence": "KESB-Entscheid"},
+     ["Wirksam ab"]),
+    ({"rep-type": "gemeinschaftsdepot", "rep-name": "Max Test", "rep-scope": "Depot", "rep-evidence": "Vertrag"},
+     ["Verfügung"]),
+    ({"rep-type": "vollmacht", "rep-name": "Max Test", "rep-scope": "Depot", "rep-evidence": "Vollmacht",
+      "rep-disposal": "einzeln"}, ["Verfügung leeren (nur beim Gemeinschaftsdepot)"]),
+])
+def test_h215_incomplete_representation_is_not_sent_and_named_in_german(values, missing):
+    """H-215 (Funktions-Sweep): leeres/unvollstaendiges Formular ging an den Server
+    (422 mit englischer Pruefmeldung). Jetzt: kein Aufruf, deutsche Liste der
+    fehlenden Felder (gleiche Regeln wie ClientRepresentationCreate)."""
+    result = _run(_rep_form(**values) + "await createRepresentation();", (CHECK_MODULE,))
+    assert result["calls"]["posts"] == []
+    errors = [n["message"] for n in result["calls"]["notices"] if n.get("level") == "error"]
+    assert errors == ["Bitte ergänzen: " + ", ".join(missing) + "."]
+
+
+def test_h215_complete_representation_is_sent_once():
+    result = _run(_rep_form(**{"rep-type": "vollmacht", "rep-name": "Max Test", "rep-scope": "Depot",
+                               "rep-evidence": "Vollmacht vom 1.1."}) + "await createRepresentation();", (CHECK_MODULE,))
+    posts = result["calls"]["posts"]
+    assert len(posts) == 1 and posts[0][0] == "/clients/c-1/representations"
+    assert posts[0][1]["representation_type"] == "vollmacht" and posts[0][1]["disposal_rule"] is None
+
+
+def test_h215_check_module_is_loaded_after_client_compliance_and_packaged():
+    loader = (FRONTEND / "desktop-api.js").read_text(encoding="utf-8")
+    assert loader.count("script.src = './representation-form-check.js';") == 1
+    package = json.loads((FRONTEND.parent / "package.json").read_text(encoding="utf-8"))
+    assert "frontend/representation-form-check.js" in package["build"]["files"]
+    assert "representationProblems" not in MODULE_PATH.read_text(encoding="utf-8")

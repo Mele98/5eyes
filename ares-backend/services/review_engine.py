@@ -25,6 +25,7 @@ from services.portfolio_engine import (
     _norm_text,
     _summarize_positions,
     _validate_active_wealth_position_semantics,
+    assessment_overridden_after_allocation,
     build_target_payload_from_allocation,
     ensure_runtime_reference_data,
 )
@@ -275,6 +276,19 @@ def _refresh_sustainability_trigger(db: Session, mandate: Mandate, *, now: str, 
     )
 
 
+def _strategy_inputs_outdated(allocation, assessment, policy) -> bool:
+    """H-215: True, wenn die Engine die Soll-Allokation als veraltet sperrt
+    (Snapshot-Anker Hauspolitik/Risikoprofil oder spaeteres Override) -- nur
+    fuer Allokationen mit Kontext-Ankern (``context_artifacts_required``)."""
+    if int(getattr(allocation, "context_artifacts_required", 0) or 0) != 1:
+        return False
+    return (
+        str(getattr(allocation, "policy_id", "") or "") != str(getattr(policy, "id", "") or "")
+        or str(getattr(allocation, "based_on_assessment_id", "") or "") != str(getattr(assessment, "id", "") or "")
+        or bool(assessment_overridden_after_allocation(allocation, assessment))
+    )
+
+
 def refresh_system_review_triggers(
     db: Session,
     mandate: Mandate,
@@ -401,16 +415,27 @@ def refresh_system_review_triggers(
     assessment = _current_risk_assessment_or_none(db, mandate.id)
     allocation = _current_target_allocation_or_none(db, mandate.id)
 
-    if assessment and allocation:
+    # H-215 (Funktions-Sweep: HTTP 500 auf triggers/system-refresh): ist die
+    # Soll-Allokation gegenueber Risikoprofil/Hauspolitik veraltet, sperrt
+    # build_target_payload_from_allocation mit ValueError. Drift gegen veraltete
+    # Ziele ist bedeutungslos -- Drift- und Zielpruefung entfallen bis zur
+    # Neuberechnung; bestehende Trigger bleiben unveraendert (Unwissen ist keine
+    # Entwarnung). Dieselben Anker wie die Engine (modern_context).
+    strategy_outdated = False
+    policy = cma = None
+    if assessment and allocation and allocation_payload is None:
+        policy, cma = ensure_runtime_reference_data(
+            db,
+            user_id,
+            jurisdiction=resolve_pack(mandate).code,
+            tenant_id=getattr(mandate, "tenant_id", None),
+        )
+        strategy_outdated = _strategy_inputs_outdated(allocation, assessment, policy)
+
+    if assessment and allocation and not strategy_outdated:
         payload = allocation_payload
         goal_analysis_trusted = payload is not None
         if payload is None:
-            policy, cma = ensure_runtime_reference_data(
-                db,
-                user_id,
-                jurisdiction=resolve_pack(mandate).code,
-                tenant_id=getattr(mandate, "tenant_id", None),
-            )
             try:
                 payload = build_target_payload_from_allocation(
                     db=db,

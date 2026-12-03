@@ -282,6 +282,12 @@ def test_real_app_shows_banner_right_after_login(full_app):
             assert "Die Datenübermittlung muss einmal freigegeben werden – Marktdaten" in text_
             assert "bis dahin pausiert." in text_ and "Jetzt freigeben" in text_
             assert "market_data." not in text_ and "EGRESS_" not in text_
+            # H-215: die Anmeldung zeichnet den Hinweis kurz nacheinander zweimal (initApp-Hook
+            # und Start-Timer, gleicher Inhalt). Erst aufklappen, wenn der Hinweis 800 ms
+            # unveraendert ist -- sonst trifft das Aufklappen ein gleich danach ersetztes Element.
+            page.evaluate("""() => new Promise(resolve => { const b = document.getElementById('pg-egress-banner');
+              let t = setTimeout(resolve, 800); new MutationObserver(() => { clearTimeout(t); t = setTimeout(resolve, 800); })
+              .observe(b, {childList: true}); setTimeout(resolve, 6000); })""")
             # Aufklappen per DOM (sticky Banner: Klick wird von der App-Leiste ueberdeckt)
             banner.locator("details").evaluate("d => { d.open = true; }")
             details = banner.inner_text()

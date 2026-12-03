@@ -40,12 +40,9 @@ logger = logging.getLogger(__name__)
 # - frame-ancestors 'none' — Clickjacking-Schutz
 # - form-action 'self' — POST-Submit auf eigene Origin
 # - object-src 'none' — keine Flash/Java-Plugins
-# H-215: ``app://.`` entfernt -- ungueltiger Quellausdruck (Chromium meldet
-# "invalid source" und ignoriert ihn); die Desktop-Shell laedt die Oberflaeche
-# per loadFile (eigene Meta-CSP in ares.html), nie ueber app://.
 DEFAULT_CSP_POLICY = (
-    "default-src 'self' null; "
-    "script-src 'self' 'unsafe-inline' null; "
+    "default-src 'self' app://. null; "
+    "script-src 'self' 'unsafe-inline' app://. null; "
     "style-src 'self' 'unsafe-inline'; "
     "img-src 'self' data:; "
     "connect-src 'self' http://localhost:* http://127.0.0.1:* "
