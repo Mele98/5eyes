@@ -213,6 +213,7 @@ def test_strategy_smoke_requires_typed_refusal_of_the_server(monkeypatch):
     monkeypatch.setattr(smoke, "strategy_inputs", lambda: {"risk": {}, "esg": {}})
     negative = []  # H-214: Lauf N hat eigene Tests (test_packaging_smoke_negative_path.py)
     monkeypatch.setattr(smoke, "run_negative_path_smoke", lambda *args: negative.append(args))
+    monkeypatch.setattr(smoke, "run_secret_key_decoy_smoke", lambda *args: None)  # H-217: eigene Tests
     call, calls = _strategy_api(_REFUSED, 409)
     smoke.run_strategy_smoke(call, "tok", "c1", "m1")
     assert calls[-1] == ("POST", "/mandates/m1/target-allocation/generate")

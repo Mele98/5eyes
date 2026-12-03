@@ -718,6 +718,12 @@ class Settings(BaseSettings):
     # Spawn). Nur die gepackte EXE nutzt ihn; dort ist er Pflicht (fail-closed,
     # ``ensure_packaged_db_key``). Quellbetrieb/Tests: leer, unveraendert.
     db_key_file: str = ''
+    # H-217 C-G1-02: Pfad der DPAPI-geschuetzten Ablage des installations-
+    # spezifischen JWT-Signaturschluessels (userData, Electron setzt ihn). Nur
+    # die gepackte EXE nutzt ihn; dort ist er Pflicht und die EINZIGE Quelle des
+    # Schluessels (``ensure_packaged_secret_key``) -- SECRET_KEY aus Umgebung
+    # oder .env wird in der EXE nie verwendet. Quellbetrieb/Tests: leer.
+    secret_key_file: str = Field(default='', repr=False)
     # S4b (H-208 / C-H207-06): private Statusdatei der Desktop-Shell fuer einen
     # typisierten Startabbruch und ihre Korrelations-ID (pro Start zufaellig).
     # Leer = kein Kanal (Quellbetrieb/Tests). Siehe ``write_startup_failure_status``.
@@ -1028,12 +1034,21 @@ class Settings(BaseSettings):
 
     @model_validator(mode='after')
     def validate_security(self):
-        if self.app_env == 'production' and self.optimizer_mode != 'stochastic':
+        # H-217 C-G1-02: EINE Linie fuer alle Sicherheitsregeln -- ``production_mode``
+        # (app_env=production ODER gepackte EXE), dazu staging. In der gepackten EXE
+        # kommen JWT- und Datenbankschluessel erst NACH der Konstruktion aus ihren
+        # DPAPI-Ablagen (``ensure_packaged_secret_key`` / ``ensure_packaged_db_key``
+        # beim Import); dort und im Lifespan (``require_packaged_secret_key`` /
+        # ``require_packaged_database``) werden sie fail-closed geprueft.
+        production = self.production_mode
+        hardened = production or self.app_env == 'staging'
+        packaged = bool(getattr(sys, 'frozen', False))
+        if production and self.optimizer_mode != 'stochastic':
             raise ValueError(
                 'production requires optimizer_mode=stochastic; house_matrix '
                 'is reserved for the audited internal solver fallback.'
             )
-        if self.app_env in {'staging', 'production'} and self.secret_key == DEFAULT_SECRET_KEY:
+        if hardened and not packaged and self.secret_key == DEFAULT_SECRET_KEY:
             raise ValueError('secret_key must be overridden outside development/test')
         # SEC-002 (Codex-Audit 2026-08-26): der obige Check lehnte nur den EXAKTEN
         # Default-Platzhalter ab -- ein triviales secret_key='x' wurde klaglos
@@ -1045,7 +1060,7 @@ class Settings(BaseSettings):
         # Entropie-Pruefung, Secret-Manager/HSM-Herkunft, DB-/KEK-/Webhook-Key-
         # Wiederverwendungs-Check und iss/aud/kid/Rotationsvertrag sind ein
         # groesseres, separates Vorhaben (nicht Teil dieses Fixes).
-        if self.app_env in {'staging', 'production'} and len(self.secret_key) < 32:
+        if hardened and not packaged and len(self.secret_key) < 32:
             raise ValueError(
                 'secret_key must be at least 32 characters long in staging/production '
                 '(HS256 minimum recommended key size)'
@@ -1062,7 +1077,7 @@ class Settings(BaseSettings):
             self.database_url
             and str(self.database_url).strip().lower().startswith(("postgresql://", "postgresql+"))
         )
-        if self.app_env == 'production' and not uses_postgres and not (self.db_use_sqlcipher and self.db_key):
+        if production and not packaged and not uses_postgres and not (self.db_use_sqlcipher and self.db_key):
             raise ValueError('production requires PostgreSQL or db_use_sqlcipher=true with a non-empty db_key')
         # #299-Security-Follow-up #5: Tenant-Isolation-Backstop erzwingen. Auf
         # Server-Deployments (PostgreSQL = Tier-2/3, mandantenfaehig) MUSS in
@@ -1070,7 +1085,7 @@ class Settings(BaseSettings):
         # Row mit vergessenem tenant_id (NULL) tenant-uebergreifend sichtbar
         # (Guertel + Hosentraeger zur DB-seitigen RLS, die nur bei nicht-Superuser-
         # Rolle greift). Tier-1 (SQLite-Desktop, single-tenant) ist nicht betroffen.
-        if self.app_env in {'staging', 'production'} and uses_postgres and not self.strict_tenant_isolation:
+        if hardened and uses_postgres and not self.strict_tenant_isolation:
             raise ValueError(
                 'strict_tenant_isolation muss in staging/production mit PostgreSQL '
                 'aktiv sein (Multi-Tenant-Isolation-Backstop).'
@@ -1116,7 +1131,7 @@ class Settings(BaseSettings):
         # versehentlich JAHRE-Tokens generiert werden (Token-Diebstahl-
         # Window-Mitigation). Dev/test bleiben frei (z.B. fuer Long-running
         # Integration-Tests).
-        if self.app_env == 'production' and self.access_token_expire_minutes > 1440:
+        if production and self.access_token_expire_minutes > 1440:
             raise ValueError(
                 f'access_token_expire_minutes={self.access_token_expire_minutes} '
                 f'exceeds 1440 (24h) in production. Reduziere TTL um '
@@ -1129,7 +1144,7 @@ class Settings(BaseSettings):
         # fail-closed bei Zustellfehler statt nur Warnung) ist ein
         # groesseres, separates Vorhaben -- dieser Fix schliesst nur die
         # konkret nachgewiesene Klartext-SMTP-in-Produktion-Luecke.
-        if self.app_env in {'staging', 'production'} and self.smtp_enabled and not self.smtp_use_tls:
+        if hardened and self.smtp_enabled and not self.smtp_use_tls:
             raise ValueError(
                 'smtp_use_tls must be true in staging/production when smtp_enabled=true '
                 '(plaintext SMTP would send reset/invite bearer tokens and the SMTP '
@@ -2147,7 +2162,145 @@ def strategy_self_test_reference_package(package: dict):
         _STRATEGY_SELF_TEST_PACKAGE.reset(token)
 
 
+# ---------------------------------------------------------------------------
+# H-217 C-G1-02: installationsspezifischer JWT-Signaturschluessel der gepackten
+# EXE. Wie der SQLCipher-Schluessel: Erststart erzeugt 256 Bit Zufall, DPAPI-
+# geschuetzt (Benutzer-Scope) im userData-Ordner; jeder spaetere Start laedt nur.
+# Einzige Quelle in der EXE -- SECRET_KEY aus Umgebung/.env wird ueberschrieben,
+# der bekannte Entwicklungs-Platzhalter ist damit in der EXE unerreichbar. Der
+# Schluessel erscheint nie in Log, Fehlertext, Prozessargumenten oder Statusdatei.
+# Ein neuer Schluessel macht nur bestehende Anmeldungen ungueltig (keine Daten).
+# ---------------------------------------------------------------------------
+SECRET_KEY_STORE_MAGIC = b"ARES-JWTKEY-DPAPI/1\n"
+SECRET_KEY_STORE_ENTROPY = b"ares.jwt-signing-key.store.v1"
+SECRET_KEY_STORE_NAME = "jwt-key.dpapi"
+_SECRET_KEY_HEX_LENGTH = 64
+
+
+class PackagedSecretKeyError(RuntimeError):
+    """Die gepackte EXE hat keinen sicheren JWT-Signaturschluessel. ``startup_reason_code``
+    nennt der Desktop-Shell den Grund typisiert -- nie mit Pfad oder Schluessel."""
+
+    def __init__(self, message: str, reason_code: str = "PACKAGED_SECRET_KEY_UNAVAILABLE") -> None:
+        super().__init__(message)
+        self.startup_reason_code = reason_code
+
+
+def _secret_key_format_ok(value) -> bool:
+    text = str(value or "")
+    return len(text) == _SECRET_KEY_HEX_LENGTH and all(c in "0123456789abcdef" for c in text)
+
+
+def _read_secret_key_store(path: Path, protector) -> str:
+    try:
+        raw = path.read_bytes()
+    except OSError as exc:
+        raise PackagedSecretKeyError(
+            f"Die Ablage des Anmeldeschluessels laesst sich nicht lesen ({type(exc).__name__}). Ares startet nicht."
+        ) from exc
+    if not raw.startswith(SECRET_KEY_STORE_MAGIC):
+        raise PackagedSecretKeyError("Die Ablage des Anmeldeschluessels hat ein unbekanntes Format. Ares startet nicht.")
+    try:
+        value = protector.unprotect(raw[len(SECRET_KEY_STORE_MAGIC):], SECRET_KEY_STORE_ENTROPY).decode("ascii")
+    except Exception as exc:  # noqa: BLE001 - jeder Entschluesselungsfehler ist ein Startfehler
+        raise PackagedSecretKeyError(
+            "Die Ablage des Anmeldeschluessels laesst sich nicht entschluesseln (anderes Windows-Konto, "
+            "fremdes Profil oder beschaedigte Datei). Ares startet nicht."
+        ) from exc
+    if not _secret_key_format_ok(value):
+        raise PackagedSecretKeyError("Die Ablage des Anmeldeschluessels enthaelt keinen gueltigen Schluessel.")
+    return value
+
+
+def ensure_packaged_secret_key(cfg: "Settings | None" = None, *, packaged: bool | None = None, protector=None) -> str:
+    """Stellt in der gepackten EXE den JWT-Signaturschluessel bereit.
+
+    Ergebnisse (nie mit Schluessel): ``not-packaged`` (Quellbetrieb/Tests, nichts
+    geaendert), ``loaded`` (aus der Ablage), ``generated`` (Erststart). Jeder
+    unsichere Zustand wirft :class:`PackagedSecretKeyError`."""
+    cfg = cfg if cfg is not None else settings
+    packaged = PACKAGED_BUILD if packaged is None else packaged
+    if not packaged:
+        return "not-packaged"
+    protector = protector if protector is not None else WindowsDpapi()
+    store_setting = str(getattr(cfg, "secret_key_file", "") or "").strip()
+    if not store_setting:
+        raise PackagedSecretKeyError(
+            "Kein Ablageort fuer den Anmeldeschluessel (SECRET_KEY_FILE) gesetzt. Die installierte Version "
+            "startet nur ueber die Ares-Desktop-App, die den Ablageort setzt."
+        )
+    store = Path(store_setting).expanduser()
+    try:
+        exists = store.exists()
+    except OSError as exc:
+        raise PackagedSecretKeyError(
+            f"Die Ablage des Anmeldeschluessels laesst sich nicht pruefen ({type(exc).__name__}). Ares startet nicht."
+        ) from exc
+    if exists:
+        cfg.secret_key = _read_secret_key_store(store, protector)
+        return "loaded"
+    if not protector.available():
+        raise PackagedSecretKeyError(
+            "Erststart ohne Anmeldeschluessel, aber kein geschuetzter Windows-Speicher (DPAPI) verfuegbar.",
+            "PACKAGED_SECRET_KEY_STORE_CREATE_FAILED",
+        )
+    new_key = secrets.token_hex(32)
+    payload = SECRET_KEY_STORE_MAGIC + protector.protect(new_key.encode("ascii"), SECRET_KEY_STORE_ENTROPY)
+    if not _write_kek_store_exclusive(store, payload):
+        cfg.secret_key = _read_secret_key_store(store, protector)  # paralleler Start war schneller
+        return "loaded"
+    try:
+        round_trip = _read_secret_key_store(store, protector)
+    except PackagedSecretKeyError:
+        round_trip = ""
+    if not hmac.compare_digest(round_trip.encode("ascii"), new_key.encode("ascii")):
+        try:
+            store.unlink()
+        except OSError:
+            pass
+        raise PackagedSecretKeyError(
+            "Die neu angelegte Ablage des Anmeldeschluessels liess sich nicht zuruecklesen.",
+            "PACKAGED_SECRET_KEY_STORE_CREATE_FAILED",
+        )
+    cfg.secret_key = new_key
+    return "generated"
+
+
+PACKAGED_SECRET_STATE: dict[str, str | None] = {"outcome": None, "problem": None, "reason_code": None}
+
+
+def _apply_packaged_secret_key_at_import() -> None:
+    if not PACKAGED_BUILD:
+        PACKAGED_SECRET_STATE["outcome"] = "not-packaged"
+        return
+    try:
+        PACKAGED_SECRET_STATE["outcome"] = ensure_packaged_secret_key(settings)
+    except PackagedSecretKeyError as exc:
+        PACKAGED_SECRET_STATE["problem"] = str(exc)
+        PACKAGED_SECRET_STATE["reason_code"] = exc.startup_reason_code
+        # Nie mit einem bekannten Schluessel weiterlaufen: zufaelliger Wegwerfwert,
+        # mit dem keine gueltige Anmeldung entsteht; der Lifespan bricht ohnehin ab.
+        settings.secret_key = secrets.token_hex(32)
+
+
+def require_packaged_secret_key(cfg: "Settings | None" = None, *, packaged: bool | None = None,
+                                state: dict | None = None) -> str:
+    """Lifespan: die gepackte EXE startet nur mit installationsspezifischem Schluessel."""
+    cfg = cfg if cfg is not None else settings
+    packaged = PACKAGED_BUILD if packaged is None else packaged
+    state = PACKAGED_SECRET_STATE if state is None else state
+    if not packaged:
+        return "not-packaged"
+    if state.get("problem"):
+        raise PackagedSecretKeyError(str(state["problem"]),
+                                     str(state.get("reason_code") or "PACKAGED_SECRET_KEY_UNAVAILABLE"))
+    if state.get("outcome") not in ("loaded", "generated") or not _secret_key_format_ok(getattr(cfg, "secret_key", "")):
+        raise PackagedSecretKeyError("Die installierte Version startet nur mit einem eigenen Anmeldeschluessel.")
+    return str(state["outcome"])
+
+
 _apply_packaged_db_key_at_import()
+_apply_packaged_secret_key_at_import()
 
 
 # ---------------------------------------------------------------------------

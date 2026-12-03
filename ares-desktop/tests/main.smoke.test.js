@@ -473,6 +473,54 @@ function check(name, fn) {
     }
   });
 
+  // H-217 C-G1-03: die installierte Version erbt nur die Positivliste der
+  // Betriebssystemvariablen; jede sicherheitsrelevante Koeder-Variable bleibt
+  // wirkungslos, Duplikate in anderer Schreibweise und leere Werte gelten nie.
+  const DECOYS = {
+    APP_ENV: 'development', SECRET_KEY: 'koeder-' + 'x'.repeat(40), DATABASE_URL: 'postgresql://koeder/db',
+    DB_PATH: 'C:/koeder/ares.db', DB_KEY: 'a'.repeat(64), DB_USE_SQLCIPHER: 'false', CORS_ORIGINS: '["*"]',
+    REQUIRE_2FA: 'false', STRICT_TENANT_ISOLATION: 'false', TELEMETRY_ENABLED: 'true', HTTPS_PROXY: 'http://koeder:8080',
+    TENANT_MASTER_KEK: 'koeder', ALLOW_REAL_CLIENT_DATA: 'true', PRICE_SCHEDULER_ENABLED: 'true',
+    TEST_REFERENCE_PACKAGE_FILE: 'koeder.json',
+  };
+  await check('H-217 gepackt: Positivliste, Koeder-Variablen wirkungslos, Duplikate/leer verworfen', () => {
+    const source = { ...DECOYS, App_Env: 'staging', SYSTEMROOT: 'C:\\Windows', Path: 'C:\\Windows', PATH: 'C:\\Other',
+      TEMP: '', UserProfile: 'C:\\Users\\t' };
+    const inherited = mainExports.inheritedBackendEnv(source, true);
+    assert.deepStrictEqual(Object.keys(inherited).sort(), ['SYSTEMROOT', 'USERPROFILE']);
+    assert.strictEqual(inherited.USERPROFILE, 'C:\\Users\\t');
+    for (const key of mainExports.BACKEND_ENV_INHERITED_ALLOWLIST) {
+      assert.ok(/^[A-Z0-9_]+$/.test(key), `Positivliste nur ASCII-Grossschreibung: ${key}`);
+      assert.ok(!/(SECRET|KEY|DB|APP_|CORS|2FA|PROXY|TENANT|TELEMETRY|ARES)/.test(key), `sicherheitsrelevant: ${key}`);
+    }
+  });
+
+  await check('H-217 gepackter Kindprozess: Produktion, eigener Anmeldeschluessel-Ablageort, nur lokale Oberflaeche', () => {
+    const before = { packaged: electronStub.app.isPackaged, env: { ...process.env } };
+    try {
+      Object.assign(process.env, DECOYS);
+      electronStub.app.isPackaged = true;
+      const env = mainExports.buildBackendChildEnv({ host: '127.0.0.1', port: 8123 });
+      assert.strictEqual(env.APP_ENV, 'production');
+      assert.strictEqual(env.CORS_ORIGINS, '["null"]');
+      assert.strictEqual(env.SECRET_KEY_FILE, path.join(tmpUserData, 'jwt-key.dpapi'));
+      assert.strictEqual(env.SECRET_KEY_FILE, mainExports.SECRET_KEY_STORE_FILE);
+      for (const key of Object.keys(DECOYS)) {
+        if (key === 'APP_ENV' || key === 'CORS_ORIGINS') continue;
+        assert.ok(!Object.keys(env).some((k) => k.toUpperCase() === key.toUpperCase()), `Koeder geerbt: ${key}`);
+      }
+      assert.strictEqual(Object.keys(env).filter((k) => k.toUpperCase() === 'APP_ENV').length, 1);
+      electronStub.app.isPackaged = false;
+      const dev = mainExports.buildBackendChildEnv({ host: '127.0.0.1', port: 8123 });
+      assert.ok(!('APP_ENV' in dev) || dev.APP_ENV !== 'production', 'Entwicklungsstart wird nicht still Produktion');
+      assert.strictEqual(dev.SECRET_KEY_FILE, mainExports.SECRET_KEY_STORE_FILE);
+    } finally {
+      electronStub.app.isPackaged = before.packaged;
+      for (const key of Object.keys(DECOYS)) delete process.env[key];
+      for (const [key, value] of Object.entries(before.env)) if (!(key in process.env)) process.env[key] = value;
+    }
+  });
+
   console.log(failed === 0 ? '\nALL GREEN' : `\n${failed} FAILED`);
   process.exit(failed === 0 ? 0 : 1);
 })();

@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from config import KekStoreError, PackagedDatabaseError, build_sha, effective_version, ensure_tenant_master_kek, refuse_owner_db_settings, require_packaged_database, require_tenant_master_kek, settings, write_startup_failure_status
+from config import KekStoreError, PackagedDatabaseError, PackagedSecretKeyError, build_sha, effective_version, ensure_tenant_master_kek, refuse_owner_db_settings, require_packaged_database, require_packaged_secret_key, require_tenant_master_kek, settings, write_startup_failure_status
 from core.logging_setup import configure_logging
 from core.middleware import (
     MaxBodySizeMiddleware,
@@ -109,6 +109,15 @@ async def lifespan(app: FastAPI):
         logger.critical('Start abgebrochen: %s', exc)
         raise
     logger.info('Datenbankschluessel (gepackte EXE): %s', db_key_outcome)
+    # H-217 C-G1-02: die gepackte EXE signiert Anmeldungen nur mit ihrem eigenen,
+    # DPAPI-geschuetzten Schluessel (config.ensure_packaged_secret_key) -- nie mit
+    # dem Entwicklungs-Platzhalter oder einem Wert aus Umgebung/.env.
+    try:
+        secret_outcome = require_packaged_secret_key(settings)
+    except PackagedSecretKeyError as exc:
+        logger.critical('Start abgebrochen: %s', exc)
+        raise
+    logger.info('Anmeldeschluessel (gepackte EXE): %s', secret_outcome)
     # RB-1: Master-KEK vor init_db bereitstellen -- aus der DPAPI-Ablage laden
     # oder beim Erststart (noch keine Datenbank) erzeugen und ablegen. Aktiv
     # nur, wenn die Desktop-Shell TENANT_MASTER_KEK_FILE setzt. Geloggt wird

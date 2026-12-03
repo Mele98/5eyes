@@ -32,6 +32,8 @@ const STARTUP_REASONS = Object.freeze({
   PACKAGED_DB_KEY_INVALID: ['db_key_invalid', false],
   PACKAGED_DB_KEY_STORE_CREATE_FAILED: ['db_key_store_create_failed', true],
   PACKAGED_DB_UNENCRYPTED_REFUSED: ['db_unencrypted_refused', false],
+  PACKAGED_SECRET_KEY_UNAVAILABLE: ['secret_key_unavailable', false],
+  PACKAGED_SECRET_KEY_STORE_CREATE_FAILED: ['secret_key_store_create_failed', true],
   TENANT_KEK_UNAVAILABLE: ['tenant_kek_unavailable', false],
   DEPLOYMENT_MODE_INVALID: ['deployment_mode_invalid', false],
   BACKEND_STARTUP_FAILED: ['backend_startup_failed', true],

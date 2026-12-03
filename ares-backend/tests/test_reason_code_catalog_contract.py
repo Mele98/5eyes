@@ -51,6 +51,10 @@ KNOWN_UNRESOLVED: dict[tuple[str, str, str], int] = {
     ('config.py', '_apply_packaged_db_key_at_import', 'exc.startup_reason_code'): 1,
     ('config.py', 'require_packaged_database', "str(state.get('reason_code') or 'PACKAGED_DB_UNENCRYPTED_REFUSED')"): 1,
     ('config.py', 'write_startup_failure_status', '_startup_status.startup_reason_for(exc)'): 1,
+    # H-217 C-G1-02: Durchreichung der zwei katalogisierten Startgruende des
+    # Anmeldeschluessels (gleiches Muster wie der Datenbankschluessel oben).
+    ('config.py', '_apply_packaged_secret_key_at_import', 'exc.startup_reason_code'): 1,
+    ('config.py', 'require_packaged_secret_key', "str(state.get('reason_code') or 'PACKAGED_SECRET_KEY_UNAVAILABLE')"): 1,
     ('core/startup_status.py', 'build_startup_status', 'code'): 1,
     # C-COMP-02: Durchreichungen der katalogisierten Befundcodes aus dem Blatt
     # core/product_evidence.py (Abbildung: product_eligibility._evidence_reason,

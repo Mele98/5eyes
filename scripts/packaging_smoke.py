@@ -71,8 +71,10 @@ Aufruf (Repo-Root)::
 from __future__ import annotations
 
 import argparse
+import base64
 import ctypes
 import hashlib
+import hmac
 import importlib.util
 import io
 import json
@@ -126,6 +128,13 @@ KEK_STORE_ENTROPY = b'ares.tenant-master-kek.store.v1'
 DB_KEY_STORE_NAME = 'db-key.dpapi'
 DB_KEY_STORE_MAGIC = b'ARES-DBKEY-DPAPI/1\n'
 DB_KEY_STORE_ENTROPY = b'ares.sqlcipher-db-key.store.v1'
+# H-217 C-G1-02: Vertrag der Ablage des JWT-Signaturschluessels (config.py, SECRET_KEY_STORE_*).
+SECRET_KEY_STORE_NAME = 'jwt-key.dpapi'
+SECRET_KEY_STORE_MAGIC = b'ARES-JWTKEY-DPAPI/1\n'
+SECRET_KEY_STORE_ENTROPY = b'ares.jwt-signing-key.store.v1'
+# Koeder: ein SECRET_KEY in der Umgebung der gepackten EXE darf nie wirken.
+SECRET_KEY_DECOY = 'H217-KOEDER-nie-gueltig-' + '7' * 40
+_ISSUED_TOKENS: list[str] = []
 # Gleiche Cipher-Parameter wie ares-backend/database.py::SQLCIPHER_CIPHER_PRAGMAS
 # (test_h187_exe_production_mode.py haelt beide gleich).
 SQLCIPHER_CIPHER_PRAGMAS = (
@@ -928,6 +937,7 @@ def run_strategy_smoke(call, token: str, client_id: str, mandate_id: str) -> Non
     log('OK N-935-01 Server nimmt kein Testpaket an (.env neben der EXE, Variable in Kleinschreibung): '
         'generate 409 REFERENCE_DATA_PACKAGE_MISSING')
     run_negative_path_smoke(call, token, client_id, mandate_id)
+    run_secret_key_decoy_smoke(call, token)
 
 
 def typed_reason_code(body: bytes) -> str | None:
@@ -1077,8 +1087,14 @@ def isolated_env(root: Path, port: int, db_path: Path) -> dict[str, str]:
         'TENANT_MASTER_KEK_FILE': str(kek_store_path(root)),
         # EXE-P (H-187): Ablage des SQLCipher-Schluessels, ebenfalls wie die Shell.
         'DB_KEY_FILE': str(db_key_store_path(root)),
+        # H-217 C-G1-02: Ablage des Anmeldeschluessels, wie die Shell.
+        'SECRET_KEY_FILE': str(secret_key_store_path(root)),
     })
     return env
+
+
+def secret_key_store_path(root: Path) -> Path:
+    return root / 'home' / 'AppData' / 'Roaming' / 'Ares' / SECRET_KEY_STORE_NAME
 
 
 def db_key_store_path(root: Path) -> Path:
@@ -1121,7 +1137,8 @@ def check_kek_store(root: Path) -> tuple[bytes, str]:
     store = kek_store_path(root)
     if not store.is_file():
         fail(f'Erststart hat keine KEK-Ablage angelegt: {store}')
-    others = [p.name for p in store.parent.iterdir() if p.name not in (KEK_STORE_NAME, DB_KEY_STORE_NAME)]
+    others = [p.name for p in store.parent.iterdir()
+              if p.name not in (KEK_STORE_NAME, DB_KEY_STORE_NAME, SECRET_KEY_STORE_NAME)]
     if others:
         fail(f'Neben der KEK-Ablage liegen unerwartete Dateien (Temp-Reste?): {others}')
     raw = store.read_bytes()
@@ -1231,6 +1248,83 @@ def run_refused_start_smoke(exe_copy: Path, timeout: float) -> None:
         shutil.rmtree(root, ignore_errors=True)
 
 
+def run_refused_secret_start_smoke(exe_copy: Path, timeout: float) -> None:
+    """H-217 C-G1-02: ohne Ablageort des Anmeldeschluessels startet die gepackte EXE
+    nicht (klarer Startfehler, keine Datenbankdatei) -- auch nicht mit einem
+    SECRET_KEY aus der Umgebung."""
+    root = Path(tempfile.mkdtemp(prefix='ares-packaging-refused-secret-'))
+    try:
+        port = free_port()
+        db_path = root / 'data' / 'refused.db'
+        env = isolated_env(root, port, db_path)
+        env.pop('SECRET_KEY_FILE', None)
+        env['SECRET_KEY'] = SECRET_KEY_DECOY
+        log_file = root / 'backend-refused-secret.log'
+        with log_file.open('wb') as out:
+            proc = subprocess.run([str(exe_copy)], cwd=str(exe_copy.parent), env=env, stdin=subprocess.DEVNULL,
+                                  stdout=out, stderr=subprocess.STDOUT, timeout=timeout, check=False)
+        text = log_file.read_text(encoding='utf-8', errors='replace')
+        if proc.returncode == 0:
+            fail(f'Gepackte EXE ohne Anmeldeschluessel endete mit Exit 0.\n--- log ---\n{tail(log_file)}')
+        if 'Start abgebrochen' not in text or 'SECRET_KEY_FILE' not in text:
+            fail(f'Gepackte EXE ohne Anmeldeschluessel: kein klarer Startfehler im Log.\n--- log ---\n{tail(log_file)}')
+        if db_path.exists():
+            fail(f'Gepackte EXE ohne Anmeldeschluessel hat eine Datenbankdatei angelegt: {db_path}')
+        if SECRET_KEY_DECOY in text:
+            fail('Der Koeder-Schluessel steht im Log der gepackten EXE.')
+        log(f'OK H-217 ohne Anmeldeschluessel: Startfehler (Exit {proc.returncode}), keine Datenbankdatei, '
+            'SECRET_KEY aus der Umgebung wirkungslos')
+    except subprocess.TimeoutExpired:
+        fail('Gepackte EXE ohne Anmeldeschluessel hat sich nicht selbst beendet (haengt statt Startfehler).')
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def _b64url(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b'=').decode('ascii')
+
+
+def resign_jwt(token: str, key: str) -> str:
+    """Gleicher Kopf und Inhalt, HS256-Signatur mit ``key`` (nur Smoke-Pruefung)."""
+    head, payload, _sig = token.split('.')
+    signature = hmac.new(key.encode('utf-8'), f'{head}.{payload}'.encode('ascii'), hashlib.sha256).digest()
+    return f'{head}.{payload}.{_b64url(signature)}'
+
+
+def run_secret_key_decoy_smoke(call, token: str) -> None:
+    """H-217 C-G1-02/-03: ein mit dem Koeder (SECRET_KEY der Umgebung) signiertes
+    Token wird abgelehnt, das echte angenommen."""
+    status, _, _ = call('GET', '/auth/me', None, token)
+    if status != 200:
+        fail(f'H-217: das echte Anmeldetoken wird nicht angenommen (HTTP {status}).')
+    status, _, body = call('GET', '/auth/me', None, resign_jwt(token, SECRET_KEY_DECOY))
+    if status != 401:
+        fail(f'H-217: die gepackte EXE nimmt ein mit SECRET_KEY aus der Umgebung signiertes Token an '
+             f'(HTTP {status}): {body[:200]!r}')
+    _ISSUED_TOKENS.append(token)
+    log('OK H-217 Koeder: mit SECRET_KEY aus der Umgebung signiertes Token abgelehnt (401), echtes angenommen')
+
+
+def check_secret_key_store(root: Path, logtexts: list[str], log_paths: list[Path]) -> None:
+    """H-217 C-G1-02: Erststart erzeugt die DPAPI-Ablage, der zweite Start laedt sie;
+    genau dieser Schluessel signiert die Anmeldungen und steht in keinem Log."""
+    if 'Anmeldeschluessel (gepackte EXE): generated' not in logtexts[0]:
+        fail('Erststart hat keinen eigenen Anmeldeschluessel erzeugt.')
+    if 'Anmeldeschluessel (gepackte EXE): loaded' not in logtexts[1]:
+        fail('Zweiter Start hat den Anmeldeschluessel nicht aus der Ablage geladen.')
+    raw = secret_key_store_path(root).read_bytes()
+    if not raw.startswith(SECRET_KEY_STORE_MAGIC):
+        fail('Ablage des Anmeldeschluessels hat nicht die erwartete Format-Kennung.')
+    key = dpapi_unprotect(raw[len(SECRET_KEY_STORE_MAGIC):], SECRET_KEY_STORE_ENTROPY).decode('ascii')
+    if not re.fullmatch(r'[0-9a-f]{64}', key) or key.encode('ascii') in raw:
+        fail('Ablage des Anmeldeschluessels enthaelt keinen geschuetzten 64-stelligen Hex-Schluessel.')
+    if not _ISSUED_TOKENS or resign_jwt(_ISSUED_TOKENS[-1], key) != _ISSUED_TOKENS[-1]:
+        fail('H-217: die Anmeldungen sind nicht mit dem Schluessel aus der Ablage signiert.')
+    assert_kek_not_logged(key, log_paths)
+    log('OK H-217 Anmeldeschluessel: Erststart erzeugt eine DPAPI-Ablage, zweiter Start laedt sie, '
+        'Anmeldungen damit signiert, kein Klartext in Logs')
+
+
 def assert_not_live(db_path: Path) -> None:
     resolved = os.path.normcase(str(db_path.resolve()))
     for live in live_paths():
@@ -1301,19 +1395,20 @@ def run_start_smoke(exe: Path, timeout: float, grace: float, keep: bool) -> None
         # Selbsttest ohne Ablageort des Datenbankschluessels: er oeffnet keine DB und
         # legt keine Ablage an (sonst waere der folgende Erststart kein Erststart).
         release_checks.check_self_test_imports(
-            exe_copy, {k: v for k, v in env.items() if k != 'DB_KEY_FILE'}, fail, log)
-        if db_key_store_path(root).exists():
-            fail('Import-Selbsttest hat eine Ablage des Datenbankschluessels angelegt.')
+            exe_copy, {k: v for k, v in env.items() if k not in ('DB_KEY_FILE', 'SECRET_KEY_FILE')}, fail, log)
+        if db_key_store_path(root).exists() or secret_key_store_path(root).exists():
+            fail('Import-Selbsttest hat eine Schluesselablage angelegt.')
         # N-935-01: Strategie-Selbsttest (eigener Prozess, temporaere DB, kein Server);
         # nur hier wird das TEST-Paket geladen (Kopie im Temp-Root).
         smoke_package = root / 'test-reference-package.json'
         shutil.copy2(SMOKE_TEST_REFERENCE_PACKAGE, smoke_package)
         release_checks.check_self_test_strategy(
-            exe_copy, {k: v for k, v in env.items() if k != 'DB_KEY_FILE'}, smoke_package,
+            exe_copy, {k: v for k, v in env.items() if k not in ('DB_KEY_FILE', 'SECRET_KEY_FILE')}, smoke_package,
             IC_UNRELEASED_LABEL, OPTIMIZER_FALLBACK_MARKERS, fail, log)
-        if db_key_store_path(root).exists() or db_path.exists():
+        if db_key_store_path(root).exists() or secret_key_store_path(root).exists() or db_path.exists():
             fail('Strategie-Selbsttest hat die eingestellte Datenbank oder eine Schluesselablage angelegt.')
         run_refused_start_smoke(exe_copy, timeout)
+        run_refused_secret_start_smoke(exe_copy, timeout)
 
         before = snapshot(live_paths())
         # N-935-01: dieser Start bekommt die Testpaket-Angabe auf beiden Wegen, die
@@ -1321,7 +1416,7 @@ def run_start_smoke(exe: Path, timeout: float, grace: float, keep: bool) -> None
         # Beides muss wirkungslos bleiben (APP_NAME aus der .env darf nicht greifen).
         (run_dir / '.env').write_text(
             f'APP_NAME={ENV_FILE_PROBE_APP_NAME}\ntest_reference_package_file={smoke_package}\n', encoding='utf-8')
-        start_env = {**env, 'test_reference_package_file': str(smoke_package)}
+        start_env = {**env, 'test_reference_package_file': str(smoke_package), 'SECRET_KEY': SECRET_KEY_DECOY}
         log_file = root / 'backend.log'
         base = f'http://127.0.0.1:{port}'
         log(f'Starte {exe_copy} auf {base} (cwd={run_dir})')
@@ -1443,6 +1538,8 @@ def run_start_smoke(exe: Path, timeout: float, grace: float, keep: bool) -> None
             fail('Zweiter Start hat die Ablage des Datenbankschluessels veraendert.')
         assert_kek_not_logged(kek, [log_file, log_file_2, root / 'logs'])
         assert_kek_not_logged(db_key, [log_file, log_file_2, root / 'logs'])
+        check_secret_key_store(root, [logtext, log_file_2.read_text(encoding='utf-8', errors='replace')],
+                               [log_file, log_file_2, root / 'logs'])
         log('OK RB-1 Master-KEK: Erststart erzeugt genau eine DPAPI-Ablage (Benutzer-Scope), '
             'zweiter Start laedt sie byte-identisch, kein Klartext in Logs')
 

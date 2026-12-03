@@ -486,6 +486,8 @@ const TENANT_MASTER_KEK_STORE_FILE = path.join(app.getPath('userData'), 'tenant-
 // verschluesselter Datenbank (config.ensure_packaged_db_key); den Schluessel
 // selbst kennt Electron nicht.
 const DB_KEY_STORE_FILE = path.join(app.getPath('userData'), 'db-key.dpapi');
+// H-217 C-G1-02: DPAPI-Ablage des installationsspezifischen Anmeldeschluessels.
+const SECRET_KEY_STORE_FILE = path.join(app.getPath('userData'), 'jwt-key.dpapi');
 // S4b (H-208 / C-H207-06): privater Runtime-Ordner fuer die pro Start
 // korrelierte Statusdatei des Backends (startup-status.js).
 const STARTUP_RUNTIME_DIR = path.join(app.getPath('userData'), 'runtime');
@@ -499,9 +501,39 @@ const BACKEND_ENV_NEVER_INHERITED = ['TEST_REFERENCE_PACKAGE_FILE'];
 // Von der Shell selbst gesetzte Werte: eine geerbte Variante in anderer
 // Schreibweise wird vorher entfernt, damit nur der Wert der Shell ankommt.
 const BACKEND_ENV_SET_BY_SHELL = ['PYTHONUNBUFFERED', 'APP_HOST', 'APP_PORT', 'TENANT_MASTER_KEK_FILE',
-  'DB_KEY_FILE', 'DESKTOP_UPDATE_FEED_URL', 'STARTUP_STATUS_FILE', 'STARTUP_CORRELATION_ID'];
+  'DB_KEY_FILE', 'SECRET_KEY_FILE', 'DESKTOP_UPDATE_FEED_URL', 'STARTUP_STATUS_FILE', 'STARTUP_CORRELATION_ID',
+  'APP_ENV', 'CORS_ORIGINS'];
+// H-217 C-G1-03: die installierte Version erbt KEINE Benutzerumgebung ausser
+// diesen Betriebssystemvariablen (Prozessstart, Profil- und Temp-Pfade). Jede
+// Ares-Einstellung (Modus, Datenbank, Schluessel, CORS, 2FA, Provider, Egress)
+// kommt ausschliesslich von der Shell selbst. Proxy-Variablen werden bewusst
+// nicht durchgereicht (offener P2-Entscheid fuer Firmennetze).
+const BACKEND_ENV_INHERITED_ALLOWLIST = Object.freeze([
+  'SYSTEMROOT', 'SYSTEMDRIVE', 'WINDIR', 'COMSPEC', 'PATHEXT', 'PATH', 'OS',
+  'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'PROCESSOR_IDENTIFIER',
+  'TEMP', 'TMP', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'APPDATA', 'LOCALAPPDATA',
+  'PROGRAMDATA', 'PROGRAMFILES', 'USERNAME', 'USERDOMAIN', 'COMPUTERNAME', 'PUBLIC', 'ALLUSERSPROFILE',
+]);
 
-function inheritedBackendEnv(source = process.env) {
+function inheritedBackendEnv(source = process.env, isPackaged = app.isPackaged) {
+  if (isPackaged) {
+    // Positivliste; Varianten in anderer Schreibweise (Duplikate) und leere Werte
+    // werden verworfen -- mehrdeutige Angaben gelten nie.
+    const allowed = new Set(BACKEND_ENV_INHERITED_ALLOWLIST);
+    const seen = new Map();
+    for (const [key, value] of Object.entries(source || {})) {
+      const upper = String(key).toUpperCase();
+      if (!allowed.has(upper)) continue;
+      seen.set(upper, seen.has(upper) ? null : value);
+    }
+    const env = {};
+    for (const [key, value] of seen) {
+      if (typeof value === 'string' && value !== '') env[key] = value;
+    }
+    return env;
+  }
+  // Entwicklung (nicht gepackt, sichtbar als Entwicklungsmodus): bisherige
+  // Vererbung ohne die Testpaket-Variable und ohne die Shell-eigenen Werte.
   const blocked = new Set([...BACKEND_ENV_NEVER_INHERITED, ...BACKEND_ENV_SET_BY_SHELL]);
   const env = {};
   for (const [key, value] of Object.entries(source)) {
@@ -531,6 +563,10 @@ function buildBackendChildEnv(runtime = backendRuntime, statusChannel = startupS
     APP_PORT: String(runtime.port),
     TENANT_MASTER_KEK_FILE: TENANT_MASTER_KEK_STORE_FILE,
     DB_KEY_FILE: DB_KEY_STORE_FILE,
+    SECRET_KEY_FILE: SECRET_KEY_STORE_FILE,
+    // H-217 C-G1-02: installiert immer Produktion (unveraenderlich von der Shell);
+    // einzig erlaubter Ursprung ist die lokale Oberflaeche (file:// -> "null").
+    ...(app.isPackaged ? { APP_ENV: 'production', CORS_ORIGINS: '["null"]' } : {}),
     // Immer gesetzt (auch leer): eine geerbte Umgebung kann den Kanal nicht vortaeuschen.
     DESKTOP_UPDATE_FEED_URL: desktopUpdateFeedUrl(),
     // S4b: nur Pfad und Korrelations-ID der Statusdatei (immer gesetzt, auch leer).
@@ -703,6 +739,16 @@ const BACKEND_START_MESSAGES = Object.freeze({
     title: 'Unverschlüsselte Datenbank verweigert',
     text: 'Die installierte Version startet nur mit verschlüsselter Datenbank. Ares hat den Start abgebrochen, ohne Daten zu verändern.',
     steps: [DB_KEEP_STEP, SUPPORT_STEP],
+  },
+  PACKAGED_SECRET_KEY_UNAVAILABLE: {
+    title: 'Anmeldeschlüssel nicht verfügbar',
+    text: 'Der eigene Anmeldeschlüssel dieser Installation fehlt oder lässt sich nicht lesen. Ares startet nicht mit einem unsicheren Ersatz. Ihre Daten sind davon nicht betroffen.',
+    steps: ['Ares über die Desktop-Verknüpfung mit demselben Windows-Konto starten.', SUPPORT_STEP],
+  },
+  PACKAGED_SECRET_KEY_STORE_CREATE_FAILED: {
+    title: 'Anmeldeschlüssel konnte nicht angelegt werden',
+    text: 'Beim Start konnte Ares den eigenen Anmeldeschlüssel nicht sicher anlegen. Es wurden keine Daten verändert.',
+    steps: ['Ares schliessen und erneut starten.', 'Prüfen, ob das Windows-Benutzerprofil beschreibbar ist.', SUPPORT_STEP],
   },
   TENANT_KEK_UNAVAILABLE: {
     title: 'Hauptschlüssel der Firma nicht verfügbar',
@@ -1063,9 +1109,11 @@ if (typeof module !== 'undefined' && module.exports) {
   module.exports.ownerDbOptInAllowed = ownerDbOptInAllowed;
   module.exports.TENANT_MASTER_KEK_STORE_FILE = TENANT_MASTER_KEK_STORE_FILE;
   module.exports.DB_KEY_STORE_FILE = DB_KEY_STORE_FILE;
+  module.exports.SECRET_KEY_STORE_FILE = SECRET_KEY_STORE_FILE;
   // N-935-01: keine .env in der installierten App; geerbte Umgebung ohne Schreibweisen-Luecke.
   module.exports.envFileCandidates = envFileCandidates;
   module.exports.inheritedBackendEnv = inheritedBackendEnv;
+  module.exports.BACKEND_ENV_INHERITED_ALLOWLIST = BACKEND_ENV_INHERITED_ALLOWLIST;
   module.exports.notifyRendererUpdateState = notifyRendererUpdateState;
   module.exports._setMainWindowForTest = (win) => { mainWindow = win; };
 }

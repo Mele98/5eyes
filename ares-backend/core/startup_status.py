@@ -32,6 +32,8 @@ STARTUP_REASONS: dict[str, tuple[str, bool]] = {
     "PACKAGED_DB_KEY_INVALID": ("db_key_invalid", False),
     "PACKAGED_DB_KEY_STORE_CREATE_FAILED": ("db_key_store_create_failed", True),
     "PACKAGED_DB_UNENCRYPTED_REFUSED": ("db_unencrypted_refused", False),
+    "PACKAGED_SECRET_KEY_UNAVAILABLE": ("secret_key_unavailable", False),
+    "PACKAGED_SECRET_KEY_STORE_CREATE_FAILED": ("secret_key_store_create_failed", True),
     "TENANT_KEK_UNAVAILABLE": ("tenant_kek_unavailable", False),
     "DEPLOYMENT_MODE_INVALID": ("deployment_mode_invalid", False),
     "BACKEND_STARTUP_FAILED": ("backend_startup_failed", True),
