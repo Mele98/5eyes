@@ -6,13 +6,19 @@ name: Packaging Smoke
 # exakt den Release-Weg (`npm run pack` = build:reporting -> build:backend ->
 # preflight:release -> scan:bundle-secrets -> electron-builder --dir, ohne
 # Signierung/Publish) und startet danach das gepackte Backend-EXE in einem
-# isolierten Temp-Verzeichnis (scripts/packaging_smoke.py).
+# isolierten Temp-Verzeichnis (scripts/packaging_smoke.py). Dabei rendert die
+# gepackte EXE ueber die API Kunden-PDFs (B-9), die auf Fusszeile aus dem
+# Laenderpaket-Text und eingebettete Editorial-Fonts geprueft werden.
 # Windows-only: das Release ist Windows-only.
 
 on:
   push:
     branches:
       - develop
+      # N-926-08 (H-187): nach jedem Merge in die Integrationslinie den Smoke auf
+      # genau diesem Stand fahren (PR-Laeufe bauen den Merge mit develop).
+      - r5/kern-integration
+  workflow_dispatch:
   pull_request:
     branches:
       - develop
@@ -32,8 +38,10 @@ jobs:
     timeout-minutes: 45
 
     steps:
-      - name: Checkout (frischer Clean-Export)
-        uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        name: Checkout (frischer Clean-Export)
+        with:
+          persist-credentials: false
 
       - name: Exakter Head
         shell: bash
@@ -43,18 +51,19 @@ jobs:
           test -z "$(git status --porcelain)" || { echo "Checkout nicht sauber"; git status --porcelain; exit 1; }
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
           cache: pip
           cache-dependency-path: |
             ares-backend/requirements.txt
             ares-backend/requirements-build.txt
+            ares-backend/requirements-sqlcipher.txt
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: '20'
+          node-version: '24'  # H-217: Node 20 ist seit 2026-04 ausser Support; Vite 8 braucht >= 20.19
           cache: npm
           cache-dependency-path: |
             ares-desktop/package-lock.json
@@ -65,6 +74,9 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt -r requirements-build.txt
+          # EXE-P (H-187): SQLCipher ist Pflicht im Release-Build (BUILD_WITH_SQLCIPHER
+          # Standard 1); separat mit Hashes, weil --require-hashes fuer den ganzen Aufruf gilt.
+          pip install --require-hashes --only-binary=:all: -r requirements-sqlcipher.txt
 
       - name: Install npm dependencies (Lockfiles)
         shell: bash
@@ -72,11 +84,23 @@ jobs:
           npm ci --prefix ares-desktop/frontend/reporting --no-audit --no-fund
           npm ci --prefix ares-desktop --no-audit --no-fund
 
+      # H-210 Pflichtfix 5: Startstatus-Datei gegen echte Windows-Reparse-Points
+      # (Datei-Symlink, sonst Junction -- nie uebersprungen), Shell und Backend.
+      - name: Startstatus Reparse-Probe (H-210, Windows Pflicht)
+        shell: bash
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          (cd ares-desktop && node --test tests/startup-status.test.js)
+          (cd ares-backend && python -m pytest tests/test_h208_s4b_startup_status.py -q -p no:cacheprovider -p no:randomly -rs             | tee ../startup-status-windows.log)
+          if grep -q "SKIPPED" startup-status-windows.log; then echo "Reparse-Probe darf nicht uebersprungen werden"; exit 1; fi
+
       - name: Pack (build:reporting, build:backend, preflight:release, scan, electron-builder --dir)
         working-directory: ares-desktop
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
           UPDATES_ENABLED: 'false'
+          BUILD_WITH_SQLCIPHER: '1'
         run: npm run pack
 
       - name: Start-Smoke des gepackten Backend-EXE
@@ -86,6 +110,14 @@ jobs:
             --exe ares-desktop/bundle/backend/ares-api.exe \
             --unpacked-dir ares-desktop/dist/win-unpacked 2>&1 | tee packaging-smoke.log
 
+      # H-217 C-G1-08 (SG1-C): Stueckliste (CycloneDX), Hash-Manifest und Release-Bundle
+      # aus dem GEBAUTEN Artefakt; danach sofort unabhaengig nachgerechnet.
+      - name: Release-Evidenz erzeugen (SBOM, Hash-Manifest, Bundle)
+        shell: bash
+        run: |
+          python scripts/release_evidence.py --unpacked-dir ares-desktop/dist/win-unpacked             --backend-exe ares-desktop/dist/win-unpacked/resources/backend/ares-api.exe --out-dir release-evidence
+          python scripts/release_evidence.py --unpacked-dir ares-desktop/dist/win-unpacked             --backend-exe ares-desktop/dist/win-unpacked/resources/backend/ares-api.exe --out-dir release-evidence --verify
+
       - name: Build veraendert keine versionierten Dateien
         shell: bash
         run: |
@@ -94,9 +126,11 @@ jobs:
 
       - name: Evidenz hochladen
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: packaging-smoke-evidence
-          path: packaging-smoke.log
+          path: |
+            packaging-smoke.log
+            release-evidence/
           if-no-files-found: warn
           retention-days: 30

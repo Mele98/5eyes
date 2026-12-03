@@ -28,6 +28,7 @@ EXPECTED_TOP_LEVEL = {
     ".github",
     ".gitignore",
     "README.md",
+    "SECURITY.md",  # H-217 C-G1-11
     "api",
     "ares-backend",
     "ares-desktop",

@@ -5,7 +5,6 @@ contextBridge.exposeInMainWorld('desktop', {
   getBackendBaseUrl: () => ipcRenderer.invoke('backend:get-base-url'),
   getBackendRuntime: () => ipcRenderer.invoke('backend:get-runtime'),
   checkBackend: () => ipcRenderer.invoke('backend:health'),
-  openExternal: (url) => ipcRenderer.invoke('shell:open-external', url),
   getAuthToken: () => ipcRenderer.invoke('auth:get-token'),
   setAuthToken: (token) => ipcRenderer.invoke('auth:set-token', token),
   clearAuthToken: () => ipcRenderer.invoke('auth:clear-token'),
