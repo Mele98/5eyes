@@ -9,8 +9,8 @@ Jetzt gilt (statisch geprueft, kein npm noetig):
    Browser-Speicher der Reporting-App; kein Fragment-Handoff mehr.
 2. Desktop: abgeschottetes Ares-Fenster, Anfragen nur ueber die gepruefte
    Main-Prozess-Bruecke (ares-desktop/reporting-bridge.js, eigener Node-Test).
-3. Browser-Betrieb: Token nur per postMessage vom Opener, nur gleicher Origin,
-   nur im Speicher (src/api/session.ts, frontend/subapp-handoff.js).
+3. Browser-Betrieb: Token nur ueber den origin-gebundenen BroadcastChannel, eine
+   Antwort je Klick, nur im Speicher (src/api/session.ts, frontend/subapp-handoff.js).
 """
 from __future__ import annotations
 
@@ -90,14 +90,22 @@ def test_resolve_reporting_url_carries_no_token_and_openers_use_subapp_helper():
         assert "resolveReportingAppUrl" in body and "aresOpenSubApp(url);" in body, opener
 
 
-def test_browser_handoff_answers_only_own_windows_same_origin_never_in_desktop():
+def test_browser_handoff_one_answer_per_click_noopener_never_in_desktop():
+    """Browser-Betrieb: 'noopener' (keine sessionStorage-Kopie samt Refresh-Token in den
+    neuen Tab), Antwort ueber den origin-gebundenen BroadcastChannel, genau eine Antwort
+    je Klick (Einmalwert im Fensternamen) innerhalb von 30 s, nie im Desktop."""
     text = SUBAPP_HANDOFF.read_text(encoding="utf-8")
-    on_message = text[text.index("function onMessage"):text.index("window.aresOpenSubApp")]
-    assert on_message.index("if (isDesktop()) return;") < on_message.index("postMessage")
-    assert "event.origin !== window.location.origin" in on_message
-    assert "opened.indexOf(event.source) === -1" in on_message
-    assert "postMessage({ type: REPLY, token: token }, window.location.origin)" in on_message
-    assert "'*'" not in text
+    assert "window.open(url, PREFIX + value, 'noopener');" in text
+    assert "window.crypto.getRandomValues(bytes)" in text
+    assert "new window.BroadcastChannel(CHANNEL)" in text
+    on_request = text[text.index("function onRequest"):text.index("function nonce")]
+    assert on_request.index("isDesktop()") < on_request.index("channel.postMessage")
+    assert "p.nonce === data.nonce" in on_request and "if (!match) return;" in on_request
+    assert "pending.filter(function (p) { return p !== match; })" in on_request
+    assert "var WINDOW_MS = 30000;" in text
+    assert "refresh" not in text.lower().split("*/", 1)[1]
+    session = _read_reporting("src/api/session.ts")
+    assert "data.nonce !== nonce" in session and "window.name = '';" in session
     loader = (DESKTOP_ROOT / "frontend" / "desktop-api.js").read_text(encoding="utf-8")
     assert loader.count("script.src = './subapp-handoff.js';") == 1
 

@@ -5,12 +5,15 @@
  *   laufen ueber `window.aresReporting.request` (desktopTransport.ts); der
  *   Main-Prozess setzt die Anmeldung ein. `resolveAuthToken` liefert hier null.
  * - Browser-Betrieb (gleicher Origin wie die Hauptapp): Der Token wird beim Start
- *   per postMessage vom Opener erbeten und NUR im Speicher gehalten -- nie in
- *   URL, Verlauf, sessionStorage oder localStorage. Antworten werden nur vom
- *   Opener mit exakt gleichem Origin angenommen.
+ *   ueber den origin-gebundenen BroadcastChannel erbeten, gebunden an den
+ *   Einmalwert im Fensternamen, den die Hauptapp beim Klick vergeben hat
+ *   (frontend/subapp-handoff.js; einmal, 30 s). NUR im Speicher gehalten -- nie
+ *   in URL, Verlauf, sessionStorage oder localStorage.
  * - Entwicklung: optional `VITE_ARES_TOKEN` (nur im Dev-Build).
  */
 
+const CHANNEL = 'ares-subapp-handoff';
+const NAME_PREFIX = 'ares-subapp-';
 const REQUEST = 'ares-subapp-token-request';
 const REPLY = 'ares-subapp-token';
 const HANDOFF_TIMEOUT_MS = 5000;
@@ -32,30 +35,29 @@ export function setSessionToken(token: string | null): void {
   pending = null;
 }
 
-function requestFromOpener(): Promise<string | null> {
-  if (typeof window === 'undefined' || window.aresReporting) return Promise.resolve(null);
-  const opener = window.opener as Window | null;
-  if (!opener || opener === window) return Promise.resolve(null);
+function requestFromMainApp(): Promise<string | null> {
+  if (typeof window === 'undefined' || window.aresReporting || typeof BroadcastChannel !== 'function') {
+    return Promise.resolve(null);
+  }
+  // Nur fragen, wenn die Hauptapp diese Ansicht mit einem Einmalwert geoeffnet hat.
+  const name = window.name || '';
+  if (!name.startsWith(NAME_PREFIX)) return Promise.resolve(null);
+  const nonce = name.slice(NAME_PREFIX.length);
+  window.name = ''; // Einmalwert verbrauchen (kein Wiederholen nach Neuladen)
   return new Promise((resolve) => {
-    const origin = window.location.origin;
+    const channel = new BroadcastChannel(CHANNEL);
     const timer = window.setTimeout(() => finish(null), HANDOFF_TIMEOUT_MS);
     function finish(token: string | null) {
       window.clearTimeout(timer);
-      window.removeEventListener('message', onMessage);
+      channel.close();
       resolve(token);
     }
-    function onMessage(event: MessageEvent) {
-      if (event.source !== opener || event.origin !== origin) return;
-      const data = event.data as { type?: unknown; token?: unknown } | null;
-      if (!data || data.type !== REPLY) return;
+    channel.onmessage = (event: MessageEvent) => {
+      const data = event.data as { type?: unknown; nonce?: unknown; token?: unknown } | null;
+      if (!data || data.type !== REPLY || data.nonce !== nonce) return;
       finish(typeof data.token === 'string' && data.token ? data.token : null);
-    }
-    window.addEventListener('message', onMessage);
-    try {
-      opener.postMessage({ type: REQUEST }, origin);
-    } catch {
-      finish(null);
-    }
+    };
+    channel.postMessage({ type: REQUEST, nonce });
   });
 }
 
@@ -63,7 +65,7 @@ function requestFromOpener(): Promise<string | null> {
 export async function sessionToken(): Promise<string | null> {
   if (memoryToken) return memoryToken;
   if (!pending) {
-    pending = requestFromOpener().then((token) => {
+    pending = requestFromMainApp().then((token) => {
       memoryToken = token;
       return token;
     });

@@ -2,7 +2,7 @@
  * H-218 C-G1-14 (SG1-F): Token-Quellen der Reporting-App.
  *
  * Erlaubt sind nur noch:
- *  1. der vom Opener per postMessage erhaltene Speicher-Token (Browser-Betrieb);
+ *  1. der von der Hauptapp per BroadcastChannel erhaltene Speicher-Token (Browser-Betrieb);
  *  2. `VITE_ARES_TOKEN` im Dev-Build.
  * NICHT mehr: `window.desktop.getAuthToken` (das Desktop-Fenster hat keinen
  * Token, der Main-Prozess setzt die Anmeldung ein), `sessionStorage`,
@@ -57,38 +57,80 @@ describe('resolveAuthToken — nur Speicher-Token oder Dev-Wert', () => {
   });
 });
 
-describe('session — Handoff vom Opener nur bei gleichem Origin', () => {
-  beforeEach(reset);
-  afterEach(() => {
-    reset();
-    Object.defineProperty(window, 'opener', { value: null, configurable: true });
-  });
-
-  function fakeOpener(reply: (post: (data: unknown, origin: string) => void) => void) {
-    const opener = {
-      postMessage: vi.fn((data: { type?: string }, origin: string) => {
-        expect(data).toEqual({ type: 'ares-subapp-token-request' });
-        expect(origin).toBe(window.location.origin);
-        reply((payload, from) => {
-          window.dispatchEvent(new MessageEvent('message', { data: payload, origin: from, source: opener as unknown as Window }));
-        });
-      }),
-    };
-    Object.defineProperty(window, 'opener', { value: opener, configurable: true });
-    return opener;
+describe('session — Handoff ueber den origin-gebundenen BroadcastChannel', () => {
+  class FakeChannel {
+    static instances: FakeChannel[] = [];
+    static reply: ((channel: FakeChannel) => void) | null = null;
+    onmessage: ((event: MessageEvent) => void) | null = null;
+    posted: unknown[] = [];
+    closed = false;
+    constructor(public readonly name: string) {
+      FakeChannel.instances.push(this);
+    }
+    postMessage(data: unknown) {
+      this.posted.push(data);
+      FakeChannel.reply?.(this);
+    }
+    close() {
+      this.closed = true;
+    }
+    deliver(data: unknown) {
+      this.onmessage?.(new MessageEvent('message', { data }));
+    }
   }
 
-  it('Antwort des Openers mit gleichem Origin wird im Speicher gehalten', async () => {
-    fakeOpener((send) => send({ type: 'ares-subapp-token', token: 'opener-jwt' }, window.location.origin));
-    expect(await sessionToken()).toBe('opener-jwt');
-    expect(window.sessionStorage.getItem(STORAGE_KEY)).toBeNull();
-    expect(window.localStorage.getItem(STORAGE_KEY)).toBeNull();
+  beforeEach(() => {
+    reset();
+    FakeChannel.instances = [];
+    FakeChannel.reply = null;
+    vi.stubGlobal('BroadcastChannel', FakeChannel);
+    window.name = 'ares-subapp-abc123';
+  });
+  afterEach(() => {
+    reset();
+    vi.unstubAllGlobals();
+    window.name = '';
   });
 
-  it('Antwort von fremdem Origin wird verworfen', async () => {
+  it('ohne Einmalwert der Hauptapp im Fensternamen wird nicht gefragt', async () => {
+    window.name = 'irgendein-fenster';
+    expect(await sessionToken()).toBeNull();
+    expect(FakeChannel.instances).toHaveLength(0);
+  });
+
+  it('Antwort der Hauptapp wird nur im Speicher gehalten, Kanal danach geschlossen', async () => {
+    FakeChannel.reply = (channel) => channel.deliver({ type: 'ares-subapp-token', nonce: 'abc123', token: 'main-jwt' });
+    expect(await sessionToken()).toBe('main-jwt');
+    const [channel] = FakeChannel.instances;
+    expect(channel.name).toBe('ares-subapp-handoff');
+    expect(channel.posted).toEqual([{ type: 'ares-subapp-token-request', nonce: 'abc123' }]);
+    expect(window.name).toBe(''); // Einmalwert verbraucht
+    expect(channel.closed).toBe(true);
+    expect(window.sessionStorage.getItem(STORAGE_KEY)).toBeNull();
+    expect(window.localStorage.getItem(STORAGE_KEY)).toBeNull();
+    expect(await sessionToken()).toBe('main-jwt'); // aus dem Speicher, keine zweite Anfrage
+    expect(FakeChannel.instances).toHaveLength(1);
+  });
+
+  it('ohne Antwort (kein Klick in der Hauptapp) bleibt es nach Ablauf bei null', async () => {
     vi.useFakeTimers();
     try {
-      fakeOpener((send) => send({ type: 'ares-subapp-token', token: 'evil' }, 'https://evil.test'));
+      const pending = sessionToken();
+      vi.advanceTimersByTime(6000);
+      expect(await pending).toBeNull();
+      expect(FakeChannel.instances[0].closed).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('fremde Nachrichtentypen und fremde Einmalwerte werden ignoriert', async () => {
+    vi.useFakeTimers();
+    try {
+      FakeChannel.reply = (channel) => {
+        channel.deliver({ type: 'etwas-anderes', nonce: 'abc123', token: 'x' });
+        channel.deliver({ type: 'ares-subapp-token', nonce: 'anderer-tab', token: 'y' });
+      };
       const pending = sessionToken();
       vi.advanceTimersByTime(6000);
       expect(await pending).toBeNull();
@@ -98,11 +140,10 @@ describe('session — Handoff vom Opener nur bei gleichem Origin', () => {
   });
 
   it('im Desktop-Fenster (aresReporting) wird kein Token erbeten', async () => {
-    const opener = fakeOpener(() => undefined);
     (window as { aresReporting?: unknown }).aresReporting = { request: vi.fn() };
     try {
       expect(await sessionToken()).toBeNull();
-      expect(opener.postMessage).not.toHaveBeenCalled();
+      expect(FakeChannel.instances).toHaveLength(0);
     } finally {
       delete (window as { aresReporting?: unknown }).aresReporting;
     }
