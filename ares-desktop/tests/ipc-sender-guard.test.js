@@ -438,7 +438,9 @@ test('externe Ziele: nur oeffentliche HTTPS-Adressen ohne Zugangs-/Sitzungsdaten
   assert.ok(ok('https://www.finma.ch/de/'));
   for (const bad of ['http://www.finma.ch/', 'http://localhost:8000/', 'https://localhost/x', 'https://127.0.0.1/x',
     'https://192.168.1.1/', 'https://[::1]/', 'https://user:pw@example.org/', 'https://example.org/#token=abc',
-    'https://example.org/?access_token=x', 'javascript:alert(1)', 'file:///C:/x', 'https://drucker.local/']) {
+    'https://example.org/?access_token=x', 'javascript:alert(1)', 'file:///C:/x', 'https://drucker.local/',
+    'https://intranet/', 'https://nas.home.arpa/', 'https://wiki.internal/', 'https://router.lan/',
+    'https://localhost./', 'https://intranet./', 'https://router.local./', 'https://foo.internal./']) {
     assert.ok(!ok(bad), bad);
   }
 });

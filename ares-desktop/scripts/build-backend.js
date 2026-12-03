@@ -87,6 +87,13 @@ if (!fs.existsSync(path.join(reportingDistDir, 'index.html'))) {
   );
   process.exit(1);
 }
+// H-220 / C-G1-14: der dist-Ordner wird ungefiltert in die EXE eingebettet und
+// unter /reporting/assets ausgeliefert -- keine Source-Map, kein Quelltext.
+const { findSourceExposure } = require('./source-map-gate');
+const reportingExposure = findSourceExposure(reportingDistDir);
+if (reportingExposure.length) {
+  console.error(`Reporting-dist enthaelt Source-Maps ('.map') oder Quelltext: ${reportingExposure.join(', ')}`); process.exit(1);
+}
 // Relativ zu ares-backend (cwd von PyInstaller): run() nutzt unter Windows
 // shell:true, ein absoluter Pfad mit Leerzeichen wuerde zerfallen.
 const reportingDataArg = `../ares-desktop/frontend/reporting/dist${isWindows ? ';' : ':'}reporting_dist`;

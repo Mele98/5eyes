@@ -74,6 +74,17 @@ if (!fs.existsSync(reportingDistIndex)) {
   }
 }
 
+// H-220 / C-G1-14: keine Source-Map und kein Quelltext im Reporting-dist (es
+// landet im ASAR UND in der Backend-EXE) -- immer ein Fehler, nicht nur STRICT.
+{
+  const { findSourceExposure } = require('./source-map-gate');
+  const exposure = findSourceExposure(path.join(projectRoot, 'frontend', 'reporting', 'dist'));
+  const sourceMaps = exposure.filter((rel) => rel.endsWith('.map'));
+  const sources = exposure.filter((rel) => !rel.endsWith('.map'));
+  if (sourceMaps.length) errors.push(`${sourceMaps.length} Source-Map(s) im Reporting-dist: ${sourceMaps.join(', ')}`);
+  if (sources.length) errors.push(`Quelltext/Map-Verweis im Reporting-dist: ${sources.join(', ')}`);
+}
+
 // U-6: bundle/backend/ares-api.exe muss existieren, sonst hat der
 // electron-builder-Lauf keinen Backend-Server zum Mitpacken.
 const bundleBackendExe = path.join(projectRoot, 'bundle', 'backend', 'ares-api.exe');

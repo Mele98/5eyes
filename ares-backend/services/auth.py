@@ -23,7 +23,7 @@ from config import settings
 # operator_bypass: Re-Export fuer routers.system (N-869-4, Kettenpruefung des
 # globalen Audit-Logs im expliziten Operator-Kontext) -- vermeidet eine neue
 # Modulkante routers.system -> services.tenant_context.
-from services.tenant_context import operator_bypass, set_tenant_context  # noqa: F401
+from services.tenant_context import operator_bypass, set_operator_bypass, set_tenant_context  # noqa: F401
 
 bearer_scheme = HTTPBearer()
 
@@ -117,6 +117,50 @@ def _resolve_tenant_id_for_user(user: User) -> str:
     if raw and isinstance(raw, str) and raw.strip():
         return raw.strip()
     return DEFAULT_TENANT_ID
+
+
+def find_user_for_authentication(db: Session, *criteria) -> Optional[User]:
+    """H-219 / C-H219-01: die einzige Benutzer-Lesung VOR der Anmeldung.
+
+    Auf PostgreSQL steht ``users`` unter FORCE RLS; vor dem Login gibt es noch
+    keinen Mandantenkontext, die normale App-Rolle (NOBYPASSRLS) saehe also
+    keinen einzigen Benutzer -- Login, Token-Pruefung, Refresh, Reset und
+    Einladung waeren auf PostgreSQL unmoeglich (live nachgewiesen). Die Lesung
+    laeuft deshalb als eng begrenzte, ausdrueckliche Operator-Abfrage ueber
+    systemweit eindeutige Merkmale (Benutzername, Benutzer-ID, Token-Hash,
+    E-Mail); unmittelbar danach wird die Session an den Mandanten des
+    gefundenen Kontos gebunden (super_admin: ohne Mandant). Auf SQLite ohne
+    Wirkung ausser der Kontextbindung.
+    """
+    with operator_bypass(db):
+        user = db.query(User).filter(*criteria).first()
+    if user is not None:
+        bind_session_to_account(db, user)
+    return user
+
+
+def bind_session_to_account(db: Session, user: User) -> None:
+    """Bindet die Session nach einer Vor-Login-Lesung an das gefundene Konto.
+
+    Normale Konten: Mandant des Kontos. Betreiber- und Systemkonten
+    (super_admin oder ohne tenant_id) gehoeren keinem Mandanten; ihre eigene
+    ``users``-Zeile ist unter RLS nur per Operator-Abfrage erreichbar (Review
+    R1-1: sonst 500 beim Schreiben von last_login_at). Fuer sie bleibt die
+    Operator-Abfrage bis zum Ende der Anmeldung aktiv; get_current_user setzt
+    fuer super_admin danach wie bisher den Kontext ohne Mandant (Bypass aus).
+    """
+    tenant = str(getattr(user, "tenant_id", None) or "").strip()
+    if getattr(user, "role", None) == "super_admin" or not tenant:
+        set_operator_bypass(db, True)
+    else:
+        set_tenant_context(db, tenant)
+
+
+def any_active_user_exists(db: Session) -> bool:
+    """H-219 / C-H219-01: Bootstrap-Pruefung systemweit (nicht nur im
+    -- vor dem Login leeren -- Mandantenkontext)."""
+    with operator_bypass(db):
+        return db.query(User.id).filter(User.deleted_at.is_(None)).limit(1).first() is not None
 
 
 def _parse_iso_timestamp(value) -> Optional[float]:
@@ -249,7 +293,7 @@ def get_current_user(
     except PyJWTError:
         raise credentials_exception
 
-    user = db.query(User).filter(User.id == user_id, User.deleted_at.is_(None)).first()
+    user = find_user_for_authentication(db, User.id == user_id, User.deleted_at.is_(None))
     if user is None or not user.is_active:
         raise credentials_exception
     # AUTH-04 (2026-07-22): Token-Revocation. /auth/logout setzt
