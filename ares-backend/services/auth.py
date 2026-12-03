@@ -136,6 +136,15 @@ def _parse_iso_timestamp(value) -> Optional[float]:
     return None
 
 
+def _load_tenant(db: Session, tenant_id: Optional[str]):
+    tid = str(tenant_id or "").strip()
+    if not tid:
+        return None
+    from models.tenant import Tenant
+
+    return db.query(Tenant).filter(Tenant.id == tid).first()
+
+
 def tenant_access_block_reason(db: Session, tenant_id: Optional[str]) -> Optional[str]:
     """2026-07-25 (Generalaudit, Wave 13): routers/tenants.py::update_tenant
     erlaubt einem Super-Admin, einen Tenant zu deaktivieren (is_active=0) oder
@@ -149,19 +158,62 @@ def tenant_access_block_reason(db: Session, tenant_id: Optional[str]) -> Optiona
     tenant_id gesetzt ist (Legacy/Pre-T1-User) oder der Tenant nicht
     (mehr) existiert -- konsistent mit services.quota.assert_within_quota.
     """
-    tid = str(tenant_id or "").strip()
-    if not tid:
-        return None
-    from models.tenant import Tenant
-
-    tenant = db.query(Tenant).filter(Tenant.id == tid).first()
+    tenant = _load_tenant(db, tenant_id)
     if tenant is None:
         return None
     if not tenant.is_active:
         return "Ihre Firma ist deaktiviert. Bitte kontaktieren Sie Ihren Administrator."
-    if str(getattr(tenant, "license_status", "") or "").strip().lower() in {"suspended", "expired"}:
-        return "Die Lizenz Ihrer Firma ist abgelaufen oder gesperrt. Bitte kontaktieren Sie Ihren Administrator."
+    # H-222: nur "suspended" sperrt vollstaendig; "expired" ist Nur-Lesen + Export
+    # (tenant_licence_read_only) -- abgelaufene Lizenz darf Kundendaten nie
+    # unzugaenglich machen (Aufbewahrungs-/Dokumentationspflicht der Firma).
+    if str(getattr(tenant, "license_status", "") or "").strip().lower() == "suspended":
+        return "Die Lizenz Ihrer Firma ist gesperrt. Bitte kontaktieren Sie Ihren Administrator."
     return None
+
+
+LICENCE_READ_ONLY = "LICENCE_READ_ONLY"
+_LICENCE_READ_ONLY_MESSAGE = (
+    "Die Lizenz Ihrer Firma ist abgelaufen: Lesen und Export bleiben moeglich, "
+    "Aenderungen nicht. Bitte kontaktieren Sie Ihren Administrator."
+)
+
+
+def tenant_licence_read_only(db: Session, tenant_id: Optional[str]) -> bool:
+    """H-222 (Owner-Schutzkonzept: "nach Ablauf nur Lesen + Export, nie
+    Loeschen"): True, wenn die Lizenz der Firma abgelaufen ist. Dann gilt fuer
+    alle Konten der Firma dieselbe Regel wie fuer die Rolle ``readonly``:
+    jede Lesemethode (inkl. PDF- und Datenexport), sonst nur die Selbstbedienung
+    des eigenen Kontos (Abmelden, Passwort, 2FA). Keine Frist, keine Loeschung."""
+    tenant = _load_tenant(db, tenant_id)
+    return tenant is not None and str(getattr(tenant, "license_status", "") or "").strip().lower() == "expired"
+
+
+# Der Datenexport nach DSG laeuft bewusst ueber den Betroffenenanfrage-Fall
+# (Schreibschritte: Eingang, Identitaet, Entscheid, Export, Zustellung); eine
+# abgelaufene Lizenz darf diese gesetzliche Pflicht nicht blockieren. Loeschung
+# selbst laeuft ueber eigene Routen und bleibt gesperrt.
+_LICENCE_READ_ONLY_EXPORT_WRITES: tuple[tuple[str, str], ...] = (
+    ("POST", r"/privacy/subject-requests"),
+    ("POST", r"/privacy/subject-requests/[^/]+/(identity|extension|decision|export|action|delivery|withdraw)"),
+)
+
+
+def licence_read_only_may_call(method: str, path: str, user_id: str | None = None) -> bool:
+    if readonly_may_call(method, path, user_id):
+        return True
+    clean = (path or "").rstrip("/") or "/"
+    if clean.startswith("/api/"):
+        clean = clean[4:]
+    method = str(method or "GET").upper()
+    return any(method == m and re.fullmatch(pattern, clean) for m, pattern in _LICENCE_READ_ONLY_EXPORT_WRITES)
+
+
+def _enforce_licence_read_only(db: Session, user: User, request) -> None:
+    if request is None or not tenant_licence_read_only(db, getattr(user, "tenant_id", None)):
+        return
+    path = getattr(getattr(request, "url", None), "path", "") or ""
+    if not licence_read_only_may_call(getattr(request, "method", "GET"), path, str(getattr(user, "id", "") or "")):
+        raise DomainError(LICENCE_READ_ONLY, _LICENCE_READ_ONLY_MESSAGE, http_status=status.HTTP_403_FORBIDDEN)
 
 
 def issue_token_for_user(user: User, expires_delta: Optional[timedelta] = None) -> str:
@@ -230,6 +282,7 @@ def get_current_user(
     block_reason = tenant_access_block_reason(db, user_tid)
     if block_reason is not None:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=block_reason)
+    _enforce_licence_read_only(db, user, request)
     # AUTH-02 (2026-07-19): must_change_password serverseitig erzwingen. Ein User
     # mit gesetztem Flag darf NUR den Passwortwechsel + /me + /logout aufrufen,
     # bis er das Passwort geaendert hat -> sonst 403. 'request' ist optional
