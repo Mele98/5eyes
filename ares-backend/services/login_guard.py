@@ -232,7 +232,17 @@ class LoginAttemptGuard:
         Guard fuer diesen Call fail-open macht). ``IF NOT EXISTS`` im DDL
         selbst ist dagegen atomar auf Statement-Ebene (SQLite UND Postgres
         unterstuetzen die Syntax).
+
+        H-219 / C-H219-01 (PostgreSQL-Livetest): PostgreSQL prueft bei
+        ``CREATE TABLE IF NOT EXISTS`` zuerst das CREATE-Recht auf dem Schema --
+        auch wenn die Tabelle laengst existiert. Die normale App-Rolle hat (zu
+        Recht) kein DDL-Recht; fail-closed haette damit JEDEN Login mit 503
+        beantwortet (vorher, fail-open, war der Guard dort stillschweigend aus).
+        Auf PostgreSQL legt ausschliesslich Alembic das Schema an; fehlt eine
+        Tabelle, scheitert die folgende Abfrage und der Guard bleibt fail-closed.
         """
+        if conn.dialect.name == "postgresql":
+            return
         from models.login_attempt import LoginAttempt, LoginLockout
 
         for table in (LoginAttempt.__table__, LoginLockout.__table__):

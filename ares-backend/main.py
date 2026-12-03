@@ -291,6 +291,31 @@ app.include_router(cma_policy_router)  # CMA-001 (2026-10-27)
 _REPORTING_DIST_NAME = "reporting_dist"
 
 
+class _NoSourceMapStaticFiles(StaticFiles):
+    """H-220 / C-G1-14: Verteidigung in der Tiefe -- selbst wenn ein Build doch
+    eine Source-Map (``*.map``) in die Assets legt, antwortet der Mount mit 404
+    (deny), statt Originalquelltext auszuliefern. Primaere Sperren:
+    vite.config.ts (sourcemap: false), release-check.js, build-backend.js."""
+
+    def __init__(self, *args, deny_prefixes: tuple[str, ...] = (), **kwargs):
+        super().__init__(*args, **kwargs)
+        self._deny_prefixes = tuple(p.lower() for p in deny_prefixes)
+
+    def lookup_path(self, path: str):
+        # Windows loest "x.map." und "x.map::$DATA" auf dieselbe Datei auf.
+        clean = path.replace("\\", "/").lstrip("/").lower()
+        # Windows ignoriert abschliessende Punkte/Leerzeichen je Pfadsegment.
+        clean = "/".join(segment.rstrip(". ") for segment in clean.split("/"))
+        name = clean.rsplit("/", 1)[-1]
+        if name.endswith(".map") or ":" in path:
+            return "", None
+        # Ersatzpruefung: im Browser-Hosting (/app) lag sonst der ganze Quellbaum
+        # des Frontends offen, inkl. reporting/src aus einem Quell-Checkout.
+        if any(clean.startswith(prefix) for prefix in self._deny_prefixes):
+            return "", None
+        return super().lookup_path(path)
+
+
 def _resolve_reporting_dist() -> Path:
     source_tree = (
         Path(__file__).resolve().parent.parent
@@ -309,7 +334,7 @@ if _REPORTING_DIST.is_dir() and (_REPORTING_DIST / "index.html").is_file():
     # Assets unter /reporting/assets/ statisch — sonst SPA-Fallback.
     app.mount(
         "/reporting/assets",
-        StaticFiles(directory=str(_REPORTING_DIST / "assets")),
+        _NoSourceMapStaticFiles(directory=str(_REPORTING_DIST / "assets")),
         name="reporting_assets",
     )
 
@@ -351,7 +376,11 @@ if settings.serve_main_frontend and (_MAIN_FRONTEND_DIR / "ares.html").is_file()
 
     app.mount(
         "/app",
-        StaticFiles(directory=str(_MAIN_FRONTEND_DIR), html=False),
+        _NoSourceMapStaticFiles(
+            directory=str(_MAIN_FRONTEND_DIR), html=False,
+            # Die Reporting-App laeuft unter /reporting (nur gebautes dist).
+            deny_prefixes=("reporting/", "node_modules/"),
+        ),
         name="main_frontend",
     )
     logger.info("Browser-Hosting aktiv: Haupt-App unter /app/ares.html")
