@@ -9,6 +9,7 @@ const http = require('http');
 const net = require('net');
 const path = require('path');
 const { checkTrustedIpcSender, checkTrustedRendererUrl, describeSenderForLog } = require('./ipc-sender-guard');
+const { isReportingUrl, proxyReportingRequest, urlCarriesSession } = require('./reporting-bridge');
 const { createStartupStatusChannel, discardStartupStatus, readStartupStatus } = require('./startup-status');
 
 // N-935-01 (H-187 Fixrunde 1, CTO-Entscheid): die installierte App liest keine
@@ -853,6 +854,9 @@ async function createMainWindow() {
     },
   });
 
+  // H-218 C-G1-14: offene Reporting-Fenster schliessen mit dem Hauptfenster.
+  mainWindow.on('closed', () => closeReportingWindows());
+
   mainWindow.once('ready-to-show', () => {
     mainWindow.show();
     logLine('Main window shown');
@@ -933,7 +937,11 @@ handleTrustedIpc('backend:get-base-url', () => backendRuntime.baseUrl);
 handleTrustedIpc('backend:get-runtime', () => ({ ...backendRuntime }));
 handleTrustedIpc('backend:health', async () => probeBackend(backendRuntime.host, backendRuntime.port));
 handleTrustedIpc('shell:open-external', async (_event, targetUrl) => {
-  if (!isSafeExternalUrl(targetUrl)) {
+  // H-218 C-G1-14: Reporting-Ziele nie im Systembrowser, nie eine URL mit Sitzungsdaten.
+  if (isReportingUrl(targetUrl, backendRuntime.baseUrl)) {
+    return Boolean(openReportingWindow(targetUrl));
+  }
+  if (!isSafeExternalUrl(targetUrl) || urlCarriesSession(targetUrl)) {
     return false;
   }
   await shell.openExternal(targetUrl);
@@ -941,7 +949,7 @@ handleTrustedIpc('shell:open-external', async (_event, targetUrl) => {
 });
 handleTrustedIpc('auth:get-token', () => readStoredToken());
 handleTrustedIpc('auth:set-token', (_event, token) => writeStoredToken(token));
-handleTrustedIpc('auth:clear-token', () => clearStoredToken());
+handleTrustedIpc('auth:clear-token', () => { closeReportingWindows(); return clearStoredToken(); });
 // Roadmap #28 (2026-08-09 Frontend-Wiring): Refresh-Token separat gespeichert,
 // siehe Kommentar bei REFRESH_TOKEN_STORE_FILE weiter oben.
 handleTrustedIpc('auth:get-refresh-token', () => readStoredRefreshToken());
@@ -1002,18 +1010,90 @@ function isLocalEntryUrl(url) {
   return checkTrustedRendererUrl(url, resolveFrontendPath()).ok;
 }
 
+// H-218 C-G1-14 (SG1-F): Reporting-/Editor-Ansichten laufen in einem eigenen,
+// abgeschotteten Ares-Fenster -- nie im Systembrowser. Der Token bleibt im
+// Main-Prozess; das Fenster erhaelt nur aresReporting.request (reporting-
+// preload.js), jede Anfrage prueft reporting-bridge.js.
+const reportingWindows = new Set();
+
+function isReportingWebContents(contents) {
+  for (const win of reportingWindows) {
+    if (!win.isDestroyed() && win.webContents === contents) return true;
+  }
+  return false;
+}
+
+function closeReportingWindows() {
+  for (const win of Array.from(reportingWindows)) {
+    if (!win.isDestroyed()) win.close();
+  }
+  reportingWindows.clear();
+}
+
+function openReportingWindow(url) {
+  if (!isReportingUrl(url, backendRuntime.baseUrl) || urlCarriesSession(url)) {
+    logLine('Reporting-Fenster verweigert: Ziel ausserhalb der Reporting-App oder mit Sitzungsdaten');
+    return null;
+  }
+  const win = new BrowserWindow({
+    width: 1400,
+    height: 940,
+    autoHideMenuBar: true,
+    backgroundColor: '#0f1e34',
+    icon: path.join(__dirname, 'assets', 'icons', 'app.png'),
+    webPreferences: {
+      preload: path.join(__dirname, 'reporting-preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true,
+      allowRunningInsecureContent: false,
+      experimentalFeatures: false,
+      devTools: !app.isPackaged,
+    },
+  });
+  reportingWindows.add(win);
+  win.on('closed', () => reportingWindows.delete(win));
+  win.loadURL(url);
+  return win;
+}
+
+ipcMain.handle('reporting:request', async (event, request) => {
+  const frameUrl = event.senderFrame ? event.senderFrame.url : '';
+  if (!isReportingWebContents(event.sender) || !isReportingUrl(frameUrl, backendRuntime.baseUrl)) {
+    logLine('reporting:request verweigert: Absender ist kein Reporting-Fenster');
+    throw new Error('IPC sender not allowed');
+  }
+  try {
+    return await proxyReportingRequest(request, { baseUrl: backendRuntime.baseUrl, token: readStoredToken(), fetchImpl: fetch });
+  } catch (error) {
+    const code = error && error.code ? error.code : 'REPORTING_REQUEST_FAILED';
+    logLine(`reporting:request abgelehnt/fehlgeschlagen: ${code}`);
+    return { status: 0, statusText: code, headers: {}, bodyBase64: '' };
+  }
+});
+
 function guardNavigation(event, url) {
   if (isLocalEntryUrl(url)) return;
+  // Innerhalb eines Reporting-Fensters bleibt die Reporting-App erlaubt.
+  if (event && event.sender && isReportingWebContents(event.sender) && isReportingUrl(url, backendRuntime.baseUrl)) return;
   event.preventDefault();
-  if (isSafeExternalUrl(url)) {
+  if (isReportingUrl(url, backendRuntime.baseUrl)) {
+    openReportingWindow(url);
+    return;
+  }
+  if (isSafeExternalUrl(url) && !urlCarriesSession(url)) {
     shell.openExternal(url);
   }
 }
 
 function handleWindowOpen({ url }) {
-  // Nie ein neues Fenster, auch nicht fuer die Entry (zweiter Renderer mit
-  // IPC-Zugriff); erlaubte externe Links gehen an den System-Browser.
-  if (!isLocalEntryUrl(url) && isSafeExternalUrl(url)) {
+  // Nie ein vom Renderer erzeugtes Fenster: Reporting-Ziele oeffnet der
+  // Main-Prozess selbst im abgeschotteten Fenster; erlaubte externe Links
+  // (ohne Sitzungsdaten) gehen an den System-Browser.
+  if (isReportingUrl(url, backendRuntime.baseUrl)) {
+    openReportingWindow(url);
+  } else if (!isLocalEntryUrl(url) && isSafeExternalUrl(url) && !urlCarriesSession(url)) {
     shell.openExternal(url);
   }
   return { action: 'deny' };

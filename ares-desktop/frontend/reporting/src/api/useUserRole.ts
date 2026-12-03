@@ -8,43 +8,14 @@
  * `admin` und `advisor` als „editierberechtigt", `readonly` nicht.
  */
 import { useEffect, useState } from 'react';
-import { ApiError } from './client';
-import { AUTH_TOKEN_STORAGE_KEY } from './tokenKey';
+import { ApiError, resolveAuthToken } from './client';
 
 export type UserRole = 'admin' | 'advisor' | 'readonly' | 'unknown';
-
-declare global {
-  interface Window {
-    desktop?: {
-      getAuthToken?: () => Promise<string | null>;
-    };
-  }
-}
 
 interface UserResponse {
   id: string;
   full_name: string;
   role: UserRole;
-}
-
-async function resolveAuthToken(): Promise<string | null> {
-  if (typeof window === 'undefined') return null;
-  try {
-    const desktopToken = await window.desktop?.getAuthToken?.();
-    if (desktopToken) return desktopToken;
-  } catch {
-    /* dev fallback */
-  }
-  try {
-    const t = window.sessionStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
-    if (t) return t;
-  } catch {
-    /* hardened */
-  }
-  if (import.meta.env.DEV && import.meta.env.VITE_ARES_TOKEN) {
-    return import.meta.env.VITE_ARES_TOKEN;
-  }
-  return null;
 }
 
 export interface UseUserRoleResult {

@@ -11693,36 +11693,13 @@ var DC_BUCKET_COLORS = {
 };
 var DC_GENERIC_COLORS = ['var(--ac-eq)','var(--ac-bd)','var(--ac-re)','var(--ac-alt)','var(--ac-liq)','var(--ac-oth)','var(--n4)','var(--g5)','var(--n2)','var(--g3)'];
 
-// Sprint U-P22.6 / Bug-#6 (2026-06-07): Token-Handoff zur Reporting-Sub-App. (Details: Git-Historie)
+// H-218 C-G1-14 / Bug-#6 (2026-06-07): Reporting-URL OHNE Token (Backend-Mount /reporting). Electron oeffnet sie im abgeschotteten
+// Fenster (Token bleibt im Main-Prozess), der Browser holt ihn per Nachricht vom
+// Opener (subapp-handoff.js); aresOpenSubApp oeffnet. API ist ein top-level const.
 async function resolveReportingAppUrl(path){
-  // Token aus der gleichen Quelle wie API.js: erst Electron (window.desktop),
-  // dann Browser-sessionStorage. Reporting-App akzeptiert beides.
-  var token = '';
-  try {
-    if (window.desktop && typeof window.desktop.getAuthToken === 'function') {
-      token = (await window.desktop.getAuthToken()) || '';
-    }
-  } catch(e) { /* fallback unten */ }
-  if (!token) {
-    try { token = sessionStorage.getItem('ares.token') || ''; } catch(e){}
-  }
-  // Bug-#6: Backend-Mount statt Vite-Dev-Server. Backend-URL aus der
-  // gleichen Quelle wie API.js (AresAPI.resolveBaseUrl / desktop),
-  // faellt sonst auf 127.0.0.1:8000 zurueck.
   var apiBase = 'http://127.0.0.1:8000';
-  try {
-    // Bugfix A3-Pilot (2026-08-17): API ist ein top-level `const` (siehe
-    // Zeile ~5000), NICHT an das window-Objekt gehaengt. Der Zugriff darauf
-    // ueber das window-Objekt war daher immer undefined -> dieser Zweig
-    // griff nie, es wurde immer der 127.0.0.1:8000-Fallback verwendet,
-    // selbst wenn das Backend auf einem anderen Host/Port lief
-    // (Advisory-Report- und Risikoprofil-Editor-Buttons brachen dann).
-    if (typeof API !== 'undefined' && API && typeof API.baseUrl === 'function') {
-      apiBase = await API.baseUrl();
-    }
-  } catch(e) { /* fallback bleibt */ }
-  var base = String(apiBase).replace(/\/$/, '') + '/reporting';
-  return base + path + (token ? ('#token=' + encodeURIComponent(token)) : '');
+  try { if (typeof API !== 'undefined' && API && typeof API.baseUrl === 'function') apiBase = await API.baseUrl(); } catch(e) {}
+  return String(apiBase).replace(/\/$/, '') + '/reporting' + path;
 }
 
 async function openReportingApp(){
@@ -11734,7 +11711,7 @@ async function openReportingApp(){
   }
   var path = '/mandates/' + encodeURIComponent(mid) + '/report';
   var url = await resolveReportingAppUrl(path);
-  window.open(url, '_blank', 'noopener');
+  aresOpenSubApp(url);
 }
 
 // O-1 (CIO-Entscheid): Der Risikoprofil-Editor (Beta) ist gesperrt. Er wich
@@ -11760,7 +11737,7 @@ async function openGoalsEditor(){
   }
   var path = '/mandates/' + encodeURIComponent(mid) + '/goals-editor';
   var url = await resolveReportingAppUrl(path);
-  window.open(url, '_blank', 'noopener');
+  aresOpenSubApp(url);
 }
 
 // Roadmap #68 / ADR-008 Track 2: Migration Cashflow-Workflow.
@@ -11780,7 +11757,7 @@ async function openCashflowEditor(){
   }
   var path = '/clients/' + encodeURIComponent(cid) + '/cashflow-editor';
   var url = await resolveReportingAppUrl(path);
-  window.open(url, '_blank', 'noopener');
+  aresOpenSubApp(url);
 }
 
 // BAND-EDITOR-SINGLE-001 (UX-Audit Befund 15): es gibt genau EINEN
@@ -11807,7 +11784,7 @@ async function openMandateEditor(){
   }
   var path = '/mandates/' + encodeURIComponent(mid) + '/mandate-editor';
   var url = await resolveReportingAppUrl(path);
-  window.open(url, '_blank', 'noopener');
+  aresOpenSubApp(url);
 }
 
 // Roadmap #66 / ADR-008 Track 2: Migration Kunden-CRM.
@@ -11820,7 +11797,7 @@ async function openMandateEditor(){
 async function openCrmEditor(){
   var path = '/crm-editor';
   var url = await resolveReportingAppUrl(path);
-  window.open(url, '_blank', 'noopener');
+  aresOpenSubApp(url);
 }
 
 // Per-Client-Variante: oeffnet den React-CRM-Editor direkt mit dem aktuell
@@ -11835,7 +11812,7 @@ async function openCrmEditorForClient(){
   }
   var path = '/clients/' + encodeURIComponent(cid) + '/crm-editor';
   var url = await resolveReportingAppUrl(path);
-  window.open(url, '_blank', 'noopener');
+  aresOpenSubApp(url);
 }
 
 // Roadmap #54 / ADR-008 Track 2: Migration Vermoegenszufluesse-Editor.
@@ -11853,7 +11830,7 @@ async function openWealthInflowEditor(){
   }
   var path = '/clients/' + encodeURIComponent(cid) + '/wealth-inflows-editor';
   var url = await resolveReportingAppUrl(path);
-  window.open(url, '_blank', 'noopener');
+  aresOpenSubApp(url);
 }
 
 // ============================================================================

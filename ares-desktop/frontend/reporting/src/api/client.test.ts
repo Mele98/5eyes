@@ -1,170 +1,110 @@
 /**
- * Sprint U-5 (Roadmap-Punkt 5): Tests fuer die 3-stufige Auth-Token-
- * Cascade in `resolveAuthToken` + fetch-Verhalten in `fetchAdvisoryReport`.
+ * H-218 C-G1-14 (SG1-F): Token-Quellen der Reporting-App.
  *
- * Cascade-Reihenfolge:
- *  1. window.desktop.getAuthToken()   (Electron IPC -> safeStorage)
- *  2. sessionStorage['ares.token']   (via Handoff aus URL-Fragment)
- *  3. import.meta.env.VITE_ARES_TOKEN (Vite Dev-Default)
- *
- * localStorage ist KEINE Quelle (kein Legacy-Fallback): ein dort liegender
- * Wert unter demselben Schluessel wird ignoriert.
- *
- * Jede Stufe muss bei Exception der vorherigen Stufe weitergehen
- * (Fail-Soft), damit der Berater nie in einem gebrochenen Auth-State
- * landet.
+ * Erlaubt sind nur noch:
+ *  1. der vom Opener per postMessage erhaltene Speicher-Token (Browser-Betrieb);
+ *  2. `VITE_ARES_TOKEN` im Dev-Build.
+ * NICHT mehr: `window.desktop.getAuthToken` (das Desktop-Fenster hat keinen
+ * Token, der Main-Prozess setzt die Anmeldung ein), `sessionStorage`,
+ * `localStorage`, URL-Fragment.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { resolveAuthToken } from './client';
-import { AUTH_TOKEN_STORAGE_KEY } from './tokenKey';
+import { sessionToken, setSessionToken } from './session';
 
 const STORAGE_KEY = 'ares.token';
 
-function clearAllStorage(): void {
+function reset(): void {
   window.sessionStorage.clear();
   window.localStorage.clear();
-}
-
-function clearDesktopBridge(): void {
-  // `window.desktop` ist in jsdom natuerlich nicht gesetzt, aber Tests
-  // koennen es injizieren. Reset stellt Standard-Zustand wieder her.
   delete (window as { desktop?: unknown }).desktop;
+  setSessionToken(null);
 }
 
-describe('resolveAuthToken — Cascade-Reihenfolge', () => {
-  beforeEach(() => {
-    clearAllStorage();
-    clearDesktopBridge();
-  });
-
+describe('resolveAuthToken — nur Speicher-Token oder Dev-Wert', () => {
+  beforeEach(reset);
   afterEach(() => {
-    clearAllStorage();
-    clearDesktopBridge();
+    reset();
+    vi.unstubAllEnvs();
   });
 
-  it('Stufe 1: window.desktop.getAuthToken hat Vorrang', async () => {
-    (window as { desktop?: { getAuthToken: () => Promise<string> } }).desktop =
-      {
-        getAuthToken: vi.fn().mockResolvedValue('electron-token'),
-      };
+  it('Speicher-Token wird verwendet', async () => {
+    setSessionToken('jwt.header.payload');
+    expect(await resolveAuthToken()).toBe('jwt.header.payload');
+  });
+
+  it('sessionStorage, localStorage und eine Desktop-Token-Bridge sind KEINE Quellen', async () => {
     window.sessionStorage.setItem(STORAGE_KEY, 'session-token');
     window.localStorage.setItem(STORAGE_KEY, 'local-token');
-    const token = await resolveAuthToken();
-    expect(token).toBe('electron-token');
+    (window as { desktop?: { getAuthToken: () => Promise<string> } }).desktop = {
+      getAuthToken: vi.fn().mockResolvedValue('electron-token'),
+    };
+    expect(await resolveAuthToken()).toBeNull();
+    expect((window as unknown as { desktop: { getAuthToken: ReturnType<typeof vi.fn> } }).desktop.getAuthToken).not.toHaveBeenCalled();
   });
 
-  it('Stufe 2: sessionStorage wenn Desktop-Bridge null liefert', async () => {
-    (window as { desktop?: { getAuthToken: () => Promise<string | null> } }).desktop =
-      {
-        getAuthToken: vi.fn().mockResolvedValue(null),
-      };
-    window.sessionStorage.setItem(STORAGE_KEY, 'session-token');
-    window.localStorage.setItem(STORAGE_KEY, 'local-token');
-    const token = await resolveAuthToken();
-    expect(token).toBe('session-token');
+  it('URL-Fragment mit token= wird ignoriert', async () => {
+    window.history.replaceState(null, '', '/reporting/mandates/m1/report#token=abc');
+    expect(await resolveAuthToken()).toBeNull();
+    expect(window.sessionStorage.getItem(STORAGE_KEY)).toBeNull();
+    window.history.replaceState(null, '', '/');
   });
 
-  it('Stufe 2: sessionStorage wenn window.desktop nicht existiert', async () => {
-    window.sessionStorage.setItem(STORAGE_KEY, 'session-only');
-    const token = await resolveAuthToken();
-    expect(token).toBe('session-only');
-  });
-
-  it('localStorage ist keine Quelle (kein Legacy-Fallback)', async () => {
-    window.localStorage.setItem(STORAGE_KEY, 'legacy-token');
-    const token = await resolveAuthToken();
-    expect(token).toBeNull();
-  });
-
-  it('Schluessel kommt aus tokenKey und ist ares.token', () => {
-    expect(AUTH_TOKEN_STORAGE_KEY).toBe(STORAGE_KEY);
-  });
-
-  it('Cascade gibt null wenn nichts gefunden', async () => {
-    const token = await resolveAuthToken();
-    expect(token).toBeNull();
-  });
-
-  it('Stufe 3: VITE_ARES_TOKEN als Dev-Default', async () => {
+  it('VITE_ARES_TOKEN als Dev-Default', async () => {
     vi.stubEnv('VITE_ARES_TOKEN', 'dev-env-token');
+    expect(await resolveAuthToken()).toBe('dev-env-token');
+  });
+});
+
+describe('session — Handoff vom Opener nur bei gleichem Origin', () => {
+  beforeEach(reset);
+  afterEach(() => {
+    reset();
+    Object.defineProperty(window, 'opener', { value: null, configurable: true });
+  });
+
+  function fakeOpener(reply: (post: (data: unknown, origin: string) => void) => void) {
+    const opener = {
+      postMessage: vi.fn((data: { type?: string }, origin: string) => {
+        expect(data).toEqual({ type: 'ares-subapp-token-request' });
+        expect(origin).toBe(window.location.origin);
+        reply((payload, from) => {
+          window.dispatchEvent(new MessageEvent('message', { data: payload, origin: from, source: opener as unknown as Window }));
+        });
+      }),
+    };
+    Object.defineProperty(window, 'opener', { value: opener, configurable: true });
+    return opener;
+  }
+
+  it('Antwort des Openers mit gleichem Origin wird im Speicher gehalten', async () => {
+    fakeOpener((send) => send({ type: 'ares-subapp-token', token: 'opener-jwt' }, window.location.origin));
+    expect(await sessionToken()).toBe('opener-jwt');
+    expect(window.sessionStorage.getItem(STORAGE_KEY)).toBeNull();
+    expect(window.localStorage.getItem(STORAGE_KEY)).toBeNull();
+  });
+
+  it('Antwort von fremdem Origin wird verworfen', async () => {
+    vi.useFakeTimers();
     try {
-      const token = await resolveAuthToken();
-      expect(token).toBe('dev-env-token');
+      fakeOpener((send) => send({ type: 'ares-subapp-token', token: 'evil' }, 'https://evil.test'));
+      const pending = sessionToken();
+      vi.advanceTimersByTime(6000);
+      expect(await pending).toBeNull();
     } finally {
-      vi.unstubAllEnvs();
+      vi.useRealTimers();
     }
   });
-});
 
-describe('resolveAuthToken — Fail-Soft', () => {
-  beforeEach(() => {
-    clearAllStorage();
-    clearDesktopBridge();
-  });
-
-  it('Desktop-Bridge wirft Exception -> faellt durch zu sessionStorage', async () => {
-    (window as { desktop?: { getAuthToken: () => Promise<string> } }).desktop =
-      {
-        getAuthToken: vi.fn().mockRejectedValue(new Error('IPC failed')),
-      };
-    window.sessionStorage.setItem(STORAGE_KEY, 'fallback');
-    const token = await resolveAuthToken();
-    expect(token).toBe('fallback');
-  });
-
-  it('sessionStorage wirft Exception -> localStorage wird NICHT gelesen', async () => {
-    window.localStorage.setItem(STORAGE_KEY, 'legacy');
-    const spy = vi
-      .spyOn(Storage.prototype, 'getItem')
-      .mockImplementationOnce(() => {
-        // Erster Aufruf = sessionStorage.getItem -> wirft
-        throw new Error('Storage disabled');
-      });
-    const token = await resolveAuthToken();
-    expect(token).toBeNull();
-    spy.mockRestore();
-  });
-
-  it('Alle Storage-Stufen werfen -> null, kein Crash', async () => {
-    const spy = vi
-      .spyOn(Storage.prototype, 'getItem')
-      .mockImplementation(() => {
-        throw new Error('Storage disabled');
-      });
-    const token = await resolveAuthToken();
-    expect(token).toBeNull();
-    spy.mockRestore();
-  });
-});
-
-describe('resolveAuthToken — Realistische Hauptapp-Flows', () => {
-  beforeEach(() => {
-    clearAllStorage();
-    clearDesktopBridge();
-  });
-
-  it('Browser-Dev-Workflow (kein Electron, Handoff hat sessionStorage gefuellt)', async () => {
-    // Genau das, was nach `consumeHandoffFromUrlFragment` passiert.
-    window.sessionStorage.setItem(STORAGE_KEY, 'jwt.header.payload');
-    const token = await resolveAuthToken();
-    expect(token).toBe('jwt.header.payload');
-  });
-
-  it('Electron-Workflow (Desktop-Bridge liefert vor Handoff)', async () => {
-    (window as { desktop?: { getAuthToken: () => Promise<string> } }).desktop =
-      {
-        getAuthToken: vi.fn().mockResolvedValue('encrypted-desktop-jwt'),
-      };
-    // Keine sessionStorage gesetzt — Electron-Pfad ist primary.
-    const token = await resolveAuthToken();
-    expect(token).toBe('encrypted-desktop-jwt');
-  });
-
-  it('JWT mit base64-Padding und Punkten bleibt unveraendert', async () => {
-    const jwt = 'eyJhbGciOi.eyJzdWIiOi.5cF7+w==';
-    window.sessionStorage.setItem(STORAGE_KEY, jwt);
-    const token = await resolveAuthToken();
-    expect(token).toBe(jwt);
+  it('im Desktop-Fenster (aresReporting) wird kein Token erbeten', async () => {
+    const opener = fakeOpener(() => undefined);
+    (window as { aresReporting?: unknown }).aresReporting = { request: vi.fn() };
+    try {
+      expect(await sessionToken()).toBeNull();
+      expect(opener.postMessage).not.toHaveBeenCalled();
+    } finally {
+      delete (window as { aresReporting?: unknown }).aresReporting;
+    }
   });
 });

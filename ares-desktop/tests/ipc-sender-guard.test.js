@@ -225,9 +225,15 @@ const preloadSource = fs.readFileSync(path.join(__dirname, '..', 'preload.js'), 
 const preloadInvokeChannels = [...preloadSource.matchAll(/ipcRenderer\.invoke\('([^']+)'/g)].map((m) => m[1]);
 const preloadOnChannels = [...preloadSource.matchAll(/ipcRenderer\.on\('([^']+)'/g)].map((m) => m[1]);
 
-test('main.js registriert genau die Kanaele, die preload.js aufruft', () => {
+// H-218 C-G1-14: das abgeschottete Reporting-Fenster hat ein eigenes Preload mit genau einem Kanal.
+const reportingPreloadSource = fs.readFileSync(path.join(__dirname, '..', 'reporting-preload.js'), 'utf8');
+const reportingInvokeChannels = [...reportingPreloadSource.matchAll(/ipcRenderer\.invoke\('([^']+)'/g)].map((m) => m[1]);
+
+test('main.js registriert genau die Kanaele, die preload.js und reporting-preload.js aufrufen', () => {
   assert.ok(preloadInvokeChannels.length >= 15, 'preload-Kanaele nicht gefunden');
-  assert.deepStrictEqual(Object.keys(ipcHandlers).sort(), [...new Set(preloadInvokeChannels)].sort());
+  assert.deepStrictEqual(reportingInvokeChannels, ['reporting:request']);
+  assert.ok(!preloadInvokeChannels.includes('reporting:request'), 'Hauptfenster bekommt keine Reporting-Bruecke');
+  assert.deepStrictEqual(Object.keys(ipcHandlers).sort(), [...new Set([...preloadInvokeChannels, ...reportingInvokeChannels])].sort());
 });
 
 test('preload.js: keine generische invoke/send-Bruecke (nur feste Kanal-Literale)', () => {

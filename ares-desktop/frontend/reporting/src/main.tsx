@@ -2,16 +2,17 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import App from './App';
-import { consumeHandoffFromUrlFragment } from './api/handoff';
+import { installDesktopTransport } from './api/desktopTransport';
+import { sessionToken } from './api/session';
 import './styles/globals.css';
 
-// Sprint U-P22.6 — Token-Handoff von der Hauptapp:
-// Wenn die Reporting-Sub-App via Hauptapp-Button aufgerufen wird, kommt
-// der Bearer-Token im URL-Fragment (`#token=<jwt>`). Wir lesen ihn früh,
-// stecken ihn in sessionStorage (= Hauptapp-Konvention) und
-// bereinigen die URL, damit der Token weder im Browser-Verlauf noch im
-// React-Router-Pfad sichtbar bleibt. Erst danach rendert React.
-consumeHandoffFromUrlFragment();
+// H-218 C-G1-14 (SG1-F): kein Token im URL-Fragment mehr. Im abgeschotteten
+// Desktop-Fenster laufen alle Anfragen ueber den Main-Prozess (kein Token im
+// Renderer); im Browser-Betrieb wird der Token frueh vom Opener erbeten und nur
+// im Speicher gehalten (api/session.ts).
+if (!installDesktopTransport()) {
+  void sessionToken();
+}
 
 // H-217 C-G1-05: React Router 7 -- die frueheren v6-Future-Flags (seit U-20
 // alle aktiv) sind in v7 das Standardverhalten; kein future-Prop mehr.

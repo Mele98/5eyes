@@ -2,6 +2,7 @@
  * Tests für den WealthInflow-API-Client (Roadmap #54).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setSessionToken } from './session';
 import {
   createWealthInflow,
   deleteWealthInflow,
@@ -11,7 +12,6 @@ import {
 import type { WealthInflowCreatePayload } from './types';
 
 const fetchMock = vi.fn();
-const STORAGE_KEY = 'ares.token';
 
 function jsonResponse(body: unknown, init: { ok?: boolean; status?: number } = {}): Response {
   return {
@@ -33,6 +33,7 @@ beforeEach(() => {
   fetchMock.mockReset();
   vi.stubGlobal('fetch', fetchMock);
   window.sessionStorage.clear();
+  setSessionToken(null);
   window.localStorage.clear();
   delete (window as { desktop?: unknown }).desktop;
 });
@@ -40,11 +41,12 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   window.sessionStorage.clear();
+  setSessionToken(null);
 });
 
 describe('fetchWealthInflows', () => {
   it('GETtet /clients/{id}/wealth-inflows + Bearer', async () => {
-    window.sessionStorage.setItem(STORAGE_KEY, 'jwt-54');
+    setSessionToken('jwt-54');
     fetchMock.mockResolvedValue(jsonResponse([{ id: 'i1' }]));
     const rows = await fetchWealthInflows('c1');
     expect(rows).toHaveLength(1);
