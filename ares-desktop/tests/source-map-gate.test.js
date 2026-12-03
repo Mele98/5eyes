@@ -54,7 +54,8 @@ test('release-check.js und build-backend.js brechen bei einer Map fail-closed ab
   assert.ok(gateAt > 0 && gateAt < builder.indexOf('const reportingDataArg'), 'Sperre vor dem Einbetten');
   assert.match(builder.slice(gateAt, gateAt + 400), /process\.exit\(1\)/);
   const check = fs.readFileSync(path.join(ROOT, 'scripts', 'release-check.js'), 'utf8');
-  assert.match(check, /if \(exposure\.length\) errors\.push\(/);
+  assert.match(check, /if \(sourceMaps\.length\) errors\.push\(/);
+  assert.match(check, /if \(sources\.length\) errors\.push\(/);
 });
 
 test('CLI der Sperre: Exit 1 bei Map, 0 bei sauberem Build', () => {

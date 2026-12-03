@@ -79,7 +79,10 @@ if (!fs.existsSync(reportingDistIndex)) {
 {
   const { findSourceExposure } = require('./source-map-gate');
   const exposure = findSourceExposure(path.join(projectRoot, 'frontend', 'reporting', 'dist'));
-  if (exposure.length) errors.push(`Reporting-dist enthaelt Source-Maps ('.map') oder Quelltext: ${exposure.join(', ')}`);
+  const sourceMaps = exposure.filter((rel) => rel.endsWith('.map'));
+  const sources = exposure.filter((rel) => !rel.endsWith('.map'));
+  if (sourceMaps.length) errors.push(`${sourceMaps.length} Source-Map(s) im Reporting-dist: ${sourceMaps.join(', ')}`);
+  if (sources.length) errors.push(`Quelltext/Map-Verweis im Reporting-dist: ${sources.join(', ')}`);
 }
 
 // U-6: bundle/backend/ares-api.exe muss existieren, sonst hat der
