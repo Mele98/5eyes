@@ -57,16 +57,43 @@ const EXPECTED_BACKEND_APP = 'Ares API';
 const BACKEND_READY_TIMEOUT_MS = 60_000;
 const BACKEND_POLL_INTERVAL_MS = 500;
 
+// H-218 C-G1-15: externe Ziele nur als oeffentliche HTTPS-Adresse -- kein http:,
+// keine Zugangsdaten in der URL, kein localhost/IP-Literal (lokale Dienste,
+// Router, andere Ports), keine Sitzungsdaten. Geoeffnet wird erst nach
+// Bestaetigung (confirmAndOpenExternal). Frueher: jede HTTPS-Domain und
+// http://localhost:* ohne Rueckfrage.
 function isSafeExternalUrl(url) {
   try {
     const parsed = new URL(url);
-    return (
-      parsed.protocol === 'https:' ||
-      (parsed.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(parsed.hostname))
-    );
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return false;
+    const host = parsed.hostname.toLowerCase();
+    if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')) return false;
+    if (/^[0-9.]+$/.test(host) || host.includes(':') || host.startsWith('[')) return false; // IPv4/IPv6-Literal
+    return !urlCarriesSession(url);
   } catch {
     return false;
   }
+}
+
+async function confirmAndOpenExternal(url) {
+  if (!isSafeExternalUrl(url)) {
+    logLine('Externer Link verweigert (nicht erlaubt)');
+    return false;
+  }
+  const host = new URL(url).hostname;
+  const choice = await dialog.showMessageBox(mainWindow || undefined, {
+    type: 'question',
+    buttons: ['Abbrechen', 'Im Browser öffnen'],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+    title: 'Externe Seite öffnen?',
+    message: `Ares öffnet eine externe Seite im Browser: ${host}`,
+    detail: url.length > 300 ? url.slice(0, 300) + '…' : url,
+  });
+  if (choice.response !== 1) return false;
+  await shell.openExternal(url);
+  return true;
 }
 
 let mainWindow = null;
@@ -921,9 +948,23 @@ async function bootstrap() {
 // (senderFrame vorhanden, Top-Level-Frame, URL = lokale Entry-Datei). Fremde
 // Absender werden abgelehnt, ohne den Handler auszufuehren; geloggt werden nur
 // Kanal, Grund und Schema/Host -- nie Argumente, Pfad, Query oder Fragment.
-function handleTrustedIpc(channel, handler) {
+function mainEntrySender(event) {
+  return checkTrustedIpcSender(event, resolveFrontendPath());
+}
+
+// H-218 C-G1-14: Absender-Regel fuer das abgeschottete Reporting-Fenster -- nur
+// registrierte Reporting-Fenster mit Reporting-Frame-URL des eigenen Backends.
+// Das Hauptfenster erreicht diesen Kanal nicht, das Reporting-Fenster keinen anderen.
+function reportingWindowSender(event) {
+  const frameUrl = event && event.senderFrame ? event.senderFrame.url : '';
+  if (!event || !isReportingWebContents(event.sender)) return { ok: false, reason: 'not-a-reporting-window' };
+  if (!isReportingUrl(frameUrl, backendRuntime.baseUrl)) return { ok: false, reason: 'frame-outside-reporting' };
+  return { ok: true };
+}
+
+function handleTrustedIpc(channel, handler, senderRule = mainEntrySender) {
   ipcMain.handle(channel, (event, ...args) => {
-    const verdict = checkTrustedIpcSender(event, resolveFrontendPath());
+    const verdict = senderRule(event);
     if (!verdict.ok) {
       logLine(`IPC rejected | channel=${channel} reason=${verdict.reason} ${describeSenderForLog(event)}`);
       throw new Error('IPC sender not allowed');
@@ -936,17 +977,9 @@ handleTrustedIpc('app:get-version', () => app.getVersion());
 handleTrustedIpc('backend:get-base-url', () => backendRuntime.baseUrl);
 handleTrustedIpc('backend:get-runtime', () => ({ ...backendRuntime }));
 handleTrustedIpc('backend:health', async () => probeBackend(backendRuntime.host, backendRuntime.port));
-handleTrustedIpc('shell:open-external', async (_event, targetUrl) => {
-  // H-218 C-G1-14: Reporting-Ziele nie im Systembrowser, nie eine URL mit Sitzungsdaten.
-  if (isReportingUrl(targetUrl, backendRuntime.baseUrl)) {
-    return Boolean(openReportingWindow(targetUrl));
-  }
-  if (!isSafeExternalUrl(targetUrl) || urlCarriesSession(targetUrl)) {
-    return false;
-  }
-  await shell.openExternal(targetUrl);
-  return true;
-});
+// H-218 C-G1-15: der fruehere Kanal 'shell:open-external' (beliebige HTTPS-Ziele aus
+// dem Renderer) ist entfernt -- die Oberflaeche rief ihn nie auf; er waere nach einer
+// Renderer-Injektion nur ein Ausleitungskanal gewesen.
 handleTrustedIpc('auth:get-token', () => readStoredToken());
 handleTrustedIpc('auth:set-token', (_event, token) => writeStoredToken(token));
 handleTrustedIpc('auth:clear-token', () => { closeReportingWindows(); return clearStoredToken(); });
@@ -1058,12 +1091,7 @@ function openReportingWindow(url) {
   return win;
 }
 
-ipcMain.handle('reporting:request', async (event, request) => {
-  const frameUrl = event.senderFrame ? event.senderFrame.url : '';
-  if (!isReportingWebContents(event.sender) || !isReportingUrl(frameUrl, backendRuntime.baseUrl)) {
-    logLine('reporting:request verweigert: Absender ist kein Reporting-Fenster');
-    throw new Error('IPC sender not allowed');
-  }
+handleTrustedIpc('reporting:request', async (_event, request) => {
   try {
     return await proxyReportingRequest(request, { baseUrl: backendRuntime.baseUrl, token: readStoredToken(), fetchImpl: fetch });
   } catch (error) {
@@ -1071,7 +1099,7 @@ ipcMain.handle('reporting:request', async (event, request) => {
     logLine(`reporting:request abgelehnt/fehlgeschlagen: ${code}`);
     return { status: 0, statusText: code, headers: {}, bodyBase64: '' };
   }
-});
+}, reportingWindowSender);
 
 function guardNavigation(event, url) {
   if (isLocalEntryUrl(url)) return;
@@ -1082,9 +1110,7 @@ function guardNavigation(event, url) {
     openReportingWindow(url);
     return;
   }
-  if (isSafeExternalUrl(url) && !urlCarriesSession(url)) {
-    shell.openExternal(url);
-  }
+  void confirmAndOpenExternal(url);
 }
 
 function handleWindowOpen({ url }) {
@@ -1093,8 +1119,8 @@ function handleWindowOpen({ url }) {
   // (ohne Sitzungsdaten) gehen an den System-Browser.
   if (isReportingUrl(url, backendRuntime.baseUrl)) {
     openReportingWindow(url);
-  } else if (!isLocalEntryUrl(url) && isSafeExternalUrl(url) && !urlCarriesSession(url)) {
-    shell.openExternal(url);
+  } else if (!isLocalEntryUrl(url)) {
+    void confirmAndOpenExternal(url);
   }
   return { action: 'deny' };
 }
@@ -1179,6 +1205,9 @@ if (typeof module !== 'undefined' && module.exports) {
     module.exports._setEgressStatusFetcherForTest = (fn) => { egressStatusFetcher = fn || fetchEgressStatus; };
   }
   module.exports._getUpdateStateForTest = () => ({ ...updateState });
+  // H-218 C-G1-15: Regeln fuer externe Ziele (tests/ipc-sender-guard.test.js).
+  module.exports._isSafeExternalUrlForTest = isSafeExternalUrl;
+  module.exports._confirmAndOpenExternalForTest = confirmAndOpenExternal;
   module.exports.backendProcessStillAlive = backendProcessStillAlive;
   // DESK-001: erlaubt das deterministische Pruefen, dass eine gepackte App
   // niemals einen bereits laufenden Fremdprozess als Backend uebernimmt.

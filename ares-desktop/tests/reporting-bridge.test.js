@@ -77,10 +77,12 @@ test('Main-Prozess: Reporting nie per Systembrowser, eigenes Fenster ohne Token-
   const root = path.join(__dirname, '..');
   const main = fs.readFileSync(path.join(root, 'main.js'), 'utf8');
   const handler = main.slice(main.indexOf('function handleWindowOpen'), main.indexOf("app.on('web-contents-created'"));
-  assert.ok(handler.indexOf('openReportingWindow(url)') < handler.indexOf('shell.openExternal(url)'));
+  assert.ok(handler.indexOf('openReportingWindow(url)') < handler.indexOf('confirmAndOpenExternal(url)'));
+  assert.ok(!handler.includes('shell.openExternal('), 'kein direkter Systembrowser-Aufruf ohne Bestaetigung');
   assert.match(main, /preload: path\.join\(__dirname, 'reporting-preload\.js'\)/);
   assert.match(main, /'auth:clear-token', \(\) => \{ closeReportingWindows\(\);/);
-  assert.match(main, /if \(!isReportingWebContents\(event\.sender\) \|\| !isReportingUrl\(frameUrl, backendRuntime\.baseUrl\)\)/);
+  assert.match(main, /if \(!event \|\| !isReportingWebContents\(event\.sender\)\) return \{ ok: false/);
+  assert.match(main, /\}, reportingWindowSender\);/);
   const preload = fs.readFileSync(path.join(root, 'reporting-preload.js'), 'utf8');
   assert.ok(!/getAuthToken|auth:get|refresh/i.test(preload.replace(/^\s*\/\/.*$/gm, '')), 'Reporting-Preload ohne Token-Zugang');
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
