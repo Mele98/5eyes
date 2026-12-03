@@ -290,3 +290,85 @@ def test_postgres_h219_negative_control_login_without_auth_lookup_sees_no_user(p
     _seed(SF, "pg-neg")
     monkeypatch.setattr(auth_service, "operator_bypass", lambda _db: contextlib.nullcontext())
     assert _login(client, "pg-neg").status_code == 401
+
+
+# ── Ersatzpruefung (Review R1-1 bis R1-3) ───────────────────────────────────
+
+def _seed_account(owner, uid: str, *, role: str, tenant_id):
+    """Konto direkt ueber den Owner anlegen (Betreiberkonten haben keinen Mandanten)."""
+    with sessionmaker(bind=owner, autoflush=False)() as session:
+        session.execute(text("SELECT set_config('app.rls_bypass', 'on', false)"))
+        if tenant_id and session.get(Tenant, tenant_id) is None:
+            session.add(Tenant(id=tenant_id, display_name=tenant_id, slug=f"{tenant_id}-slug",
+                               created_at=_now(), updated_at=_now()))
+            session.flush()
+        session.add(User(id=uid, username=uid, password_hash=hash_password(PASSWORD), full_name=uid,
+                         role=role, is_active=1, tenant_id=tenant_id, created_at=_now(), updated_at=_now()))
+        session.commit()
+
+
+@pytest.mark.parametrize("role,tenant", [("super_admin", None), ("super_admin", DEFAULT_TENANT_ID), ("admin", None)])
+def test_postgres_h219_operator_and_tenantless_accounts_can_log_in(pg_auth, role, tenant):
+    """R1-1: Betreiber-/Systemkonten sahen ihre eigene Zeile nach der Bindung
+    nicht mehr -> StaleDataError (500) beim Schreiben von last_login_at."""
+    client, _SF, owner, _scoped, _role = pg_auth
+    uid = f"op-{role}-{tenant or 'none'}".replace("_", "-")
+    _seed_account(owner, uid, role=role, tenant_id=tenant)
+    ok = _login(client, uid)
+    assert ok.status_code == 200, ok.text
+    me = client.get("/auth/me", headers={"Authorization": f"Bearer {ok.json()['access_token']}"})
+    assert me.status_code == 200, me.text
+
+
+def test_postgres_h219_bootstrap_admin_on_empty_database(pg_auth):
+    """R1-3: der Admin-Insert der Ersteinrichtung wurde unter RLS abgewiesen."""
+    client, SF, _owner, _scoped, _role = pg_auth
+    assert client.get("/auth/bootstrap-status").json().get("setup_required") is True
+    created = client.post("/auth/bootstrap-admin", json={
+        "username": "erster-admin", "password": "Passwort-H219-Boot-1", "full_name": "Erster Admin"})
+    assert created.status_code == 201, created.text
+    assert created.json()["access_token"]
+    assert client.get("/auth/bootstrap-status").json().get("setup_required") is False
+    again = client.post("/auth/bootstrap-admin", json={
+        "username": "zweiter-admin", "password": "Passwort-H219-Boot-2", "full_name": "Zweiter"})
+    assert again.status_code == 409, again.text
+
+
+def test_postgres_h219_calendar_feed_resolves_token_under_rls(pg_auth):
+    """R1-3: der oeffentliche Kalender-Feed fand das Konto unter RLS nie (immer 404)."""
+    from services.review_calendar_feed import issue_calendar_feed_token
+
+    client, SF, _owner, _scoped, _role = pg_auth
+    _seed(SF, "pg-cal")
+    with SF() as session:
+        set_tenant_context(session, DEFAULT_TENANT_ID)
+        token = issue_calendar_feed_token(session.get(User, "pg-cal"))
+        session.commit()
+    feed = client.get(f"/calendar/reviews.ics?token={token}")
+    assert feed.status_code == 200, feed.text
+    assert "BEGIN:VCALENDAR" in feed.text
+    assert client.get("/calendar/reviews.ics?token=falsch").status_code == 404
+
+
+def test_postgres_h219_failed_bypass_is_not_reapplied_after_rollback(pg_auth):
+    """R1-2: schlug das Einschalten des Bypass in einer bereits fehlerhaften
+    Transaktion fehl, blieb Session.info['rls_bypass'] wahr und after_begin
+    schaltete ihn nach dem Rollback wieder ein (alle Mandanten sichtbar)."""
+    from sqlalchemy.exc import DBAPIError
+
+    from services.tenant_context import operator_bypass
+
+    _client, SF, owner, _scoped, _role = pg_auth
+    _seed(SF, "pg-own")
+    _seed_account(owner, "pg-fremd", role="advisor", tenant_id="anderer-mandant-h219")
+    with SF() as session:
+        set_tenant_context(session, "anderer-mandant-h219")
+        with pytest.raises(DBAPIError):
+            session.execute(text("SELECT 1/0"))
+        with pytest.raises(DBAPIError):
+            with operator_bypass(session):
+                pass
+        session.rollback()
+        assert session.info.get("rls_bypass") is False
+        visible = session.execute(text("SELECT id FROM users ORDER BY id")).scalars().all()
+        assert visible == ["pg-fremd"]

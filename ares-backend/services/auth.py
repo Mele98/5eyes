@@ -23,7 +23,7 @@ from config import settings
 # operator_bypass: Re-Export fuer routers.system (N-869-4, Kettenpruefung des
 # globalen Audit-Logs im expliziten Operator-Kontext) -- vermeidet eine neue
 # Modulkante routers.system -> services.tenant_context.
-from services.tenant_context import operator_bypass, set_tenant_context  # noqa: F401
+from services.tenant_context import operator_bypass, set_operator_bypass, set_tenant_context  # noqa: F401
 
 bearer_scheme = HTTPBearer()
 
@@ -135,11 +135,25 @@ def find_user_for_authentication(db: Session, *criteria) -> Optional[User]:
     with operator_bypass(db):
         user = db.query(User).filter(*criteria).first()
     if user is not None:
-        if getattr(user, "role", None) == "super_admin":
-            set_tenant_context(db, None)
-        else:
-            set_tenant_context(db, _resolve_tenant_id_for_user(user))
+        bind_session_to_account(db, user)
     return user
+
+
+def bind_session_to_account(db: Session, user: User) -> None:
+    """Bindet die Session nach einer Vor-Login-Lesung an das gefundene Konto.
+
+    Normale Konten: Mandant des Kontos. Betreiber- und Systemkonten
+    (super_admin oder ohne tenant_id) gehoeren keinem Mandanten; ihre eigene
+    ``users``-Zeile ist unter RLS nur per Operator-Abfrage erreichbar (Review
+    R1-1: sonst 500 beim Schreiben von last_login_at). Fuer sie bleibt die
+    Operator-Abfrage bis zum Ende der Anmeldung aktiv; get_current_user setzt
+    fuer super_admin danach wie bisher den Kontext ohne Mandant (Bypass aus).
+    """
+    tenant = str(getattr(user, "tenant_id", None) or "").strip()
+    if getattr(user, "role", None) == "super_admin" or not tenant:
+        set_operator_bypass(db, True)
+    else:
+        set_tenant_context(db, tenant)
 
 
 def any_active_user_exists(db: Session) -> bool:
