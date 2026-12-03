@@ -515,12 +515,14 @@ def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
             # AUTH-06: gueltiger TOTP-Code — aber schon in diesem/einem
             # frueheren Zeitschritt verwendet (Replay, z.B. mitgelesener Code)?
             if _totp_replay_check_and_record(db, user, code, code_counter):
+                db.commit()  # H-219: App-Transaktion (Replay-Eintrag) vor dem Guard abschliessen -- SQLite haelt sonst die Schreibsperre.
                 retry_after = _guard_failure_all(buckets)
                 headers = {"Retry-After": str(retry_after)} if retry_after else None
                 raise HTTPException(status_code=401, detail="2FA-Code bereits verwendet", headers=headers)
 
     # H-219 C-G1-17: nur der eigene Identitaets-Bucket; ein Guard-Fehler wirft
     # LoginGuardUnavailable (503) VOR jeder Tokenausgabe.
+    db.commit()  # H-219: App-Transaktion (Replay-Eintrag) vor dem Guard abschliessen -- SQLite haelt sonst die Schreibsperre.
     login_attempt_guard.register_success(identity_bucket)
     user.last_login_at = _now()
     db.commit()
@@ -822,9 +824,11 @@ def twofa_enable(body: _TwoFAReauthRequest, db: Session = Depends(get_db),
     # mitgelesener/geleakter Code konnte innerhalb des +/-1-Drift-Fensters
     # erneut vorgelegt werden, um Recovery-Codes ein zweites Mal auszuloesen.
     if _totp_replay_check_and_record(db, current_user, body.code, code_counter):
+        db.commit()  # H-219: App-Transaktion (Replay-Eintrag) vor dem Guard abschliessen -- SQLite haelt sonst die Schreibsperre.
         failure = login_attempt_guard.register_failure(guard_key)
         headers = {"Retry-After": str(failure.retry_after_seconds)} if failure.retry_after_seconds else None
         raise HTTPException(status_code=401, detail="2FA-Code bereits verwendet", headers=headers)
+    db.commit()  # H-219: App-Transaktion (Replay-Eintrag) vor dem Guard abschliessen -- SQLite haelt sonst die Schreibsperre.
     login_attempt_guard.register_success(guard_key)
     current_user.totp_enabled = 1
     current_user.updated_at = _now()
@@ -867,9 +871,11 @@ def twofa_disable(body: _TwoFAReauthRequest, db: Session = Depends(get_db),
         raise HTTPException(status_code=401, detail="2FA-Code falsch", headers=headers)
     # Kontrollrunde 2026-09-21: siehe /2fa/enable -- dieselbe Replay-Luecke.
     if _totp_replay_check_and_record(db, current_user, body.code, code_counter):
+        db.commit()  # H-219: App-Transaktion (Replay-Eintrag) vor dem Guard abschliessen -- SQLite haelt sonst die Schreibsperre.
         failure = login_attempt_guard.register_failure(guard_key)
         headers = {"Retry-After": str(failure.retry_after_seconds)} if failure.retry_after_seconds else None
         raise HTTPException(status_code=401, detail="2FA-Code bereits verwendet", headers=headers)
+    db.commit()  # H-219: App-Transaktion (Replay-Eintrag) vor dem Guard abschliessen -- SQLite haelt sonst die Schreibsperre.
     login_attempt_guard.register_success(guard_key)
     current_user.totp_enabled = 0
     current_user.totp_secret = None
@@ -918,9 +924,11 @@ def twofa_recovery_regenerate(body: _TwoFAReauthRequest, db: Session = Depends(g
         headers = {"Retry-After": str(failure.retry_after_seconds)} if failure.retry_after_seconds else None
         raise HTTPException(status_code=401, detail="2FA-Code falsch", headers=headers)
     if _totp_replay_check_and_record(db, current_user, body.code, code_counter):
+        db.commit()  # H-219: App-Transaktion (Replay-Eintrag) vor dem Guard abschliessen -- SQLite haelt sonst die Schreibsperre.
         failure = login_attempt_guard.register_failure(guard_key)
         headers = {"Retry-After": str(failure.retry_after_seconds)} if failure.retry_after_seconds else None
         raise HTTPException(status_code=401, detail="2FA-Code bereits verwendet", headers=headers)
+    db.commit()  # H-219: App-Transaktion (Replay-Eintrag) vor dem Guard abschliessen -- SQLite haelt sonst die Schreibsperre.
     login_attempt_guard.register_success(guard_key)
     ensure_account_recovery_columns(db)
     codes, blob = generate_recovery_codes()

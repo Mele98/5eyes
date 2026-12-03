@@ -388,3 +388,46 @@ def test_missing_trusted_base_stores_no_token(client, session_factory, monkeypat
     response = client.post("/auth/password-reset/request", json={"username": "rs2"})
     assert response.status_code == 200 and sent == []
     assert _reset_hash(session_factory, "rs2") is None
+
+
+# ── CI-Befund #965: App und Guard teilen im Produkt EINE SQLite-Datei ────────
+# Der Replay-Eintrag (UPDATE auf users, auch bei 0 Zeilen) haelt in SQLite die
+# Schreibsperre der App-Transaktion; ein Guard-Schreibzugriff ueber die eigene
+# Verbindung wartete bis zum Timeout. Fail-open hatte das verdeckt (Zaehler
+# wurden nie geloescht), fail-closed machte daraus 503. Fix: App-Transaktion vor
+# jedem Guard-Schreibzugriff nach dem Replay-Eintrag abschliessen.
+
+@pytest.fixture()
+def shared_db(tmp_path, monkeypatch):
+    engine = create_engine(f"sqlite:///{tmp_path / 'shared.db'}",
+                           connect_args={"check_same_thread": False, "timeout": 2})
+    SF = sessionmaker(autocommit=False, autoflush=False, expire_on_commit=False, bind=engine)
+    Base.metadata.create_all(bind=engine)
+    monkeypatch.setattr(login_attempt_guard, "_engine", engine)
+
+    def override_db():
+        with SF() as s:
+            yield s
+    app.dependency_overrides[get_db] = override_db
+    with TestClient(app) as c:
+        yield c, SF
+    app.dependency_overrides.clear()
+    engine.dispose()
+
+
+def test_shared_sqlite_file_2fa_flows_do_not_deadlock_the_guard(shared_db, monkeypatch):
+    client, SF = shared_db
+    _seed(SF, "geteilt")
+    headers, secret, _codes = _enable_2fa(client, "geteilt")  # enable: Replay-Eintrag + register_success
+    later = time.time() + 60
+    monkeypatch.setattr(time, "time", lambda: later)
+    code = totp.totp_at(secret, time.time())
+    ok = _login(client, "geteilt", totp_code=code)
+    assert ok.status_code == 200, ok.text  # Login mit Replay-Eintrag + register_success
+    replay = _login(client, "geteilt", totp_code=code)
+    assert replay.status_code == 401, replay.text  # Replay -> 401 (nicht 503)
+    even_later = time.time() + 60
+    monkeypatch.setattr(time, "time", lambda: even_later)
+    regen = client.post("/auth/2fa/recovery/regenerate", headers=headers,
+                        json={"code": totp.totp_at(secret, time.time()), "current_password": "Passwort-H219-1"})
+    assert regen.status_code == 200, regen.text
