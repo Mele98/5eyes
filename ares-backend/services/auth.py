@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 import bcrypt as _bcrypt
+import re
 # Migration jose -> PyJWT (2026-07-18): python-jose 3.3.0 ist unmaintained und
 # CVE-behaftet (Algorithm-Confusion). PyJWT verlangt algorithms= beim decode
 # (bereits vorhanden) und schliesst damit alg-Confusion. Nur HS256 (symmetrisch),
@@ -8,6 +9,9 @@ import bcrypt as _bcrypt
 import jwt
 from jwt import PyJWTError
 from fastapi import Depends, HTTPException, status, Request
+
+from core import person_identity as _person_identity
+from core.reason_codes import DomainError
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 from database import get_db
@@ -16,7 +20,10 @@ from models.mandates import Mandate
 from models.users import User
 import config as _config
 from config import settings
-from services.tenant_context import set_tenant_context
+# operator_bypass: Re-Export fuer routers.system (N-869-4, Kettenpruefung des
+# globalen Audit-Logs im expliziten Operator-Kontext) -- vermeidet eine neue
+# Modulkante routers.system -> services.tenant_context.
+from services.tenant_context import operator_bypass, set_operator_bypass, set_tenant_context  # noqa: F401
 
 bearer_scheme = HTTPBearer()
 
@@ -112,6 +119,50 @@ def _resolve_tenant_id_for_user(user: User) -> str:
     return DEFAULT_TENANT_ID
 
 
+def find_user_for_authentication(db: Session, *criteria) -> Optional[User]:
+    """H-219 / C-H219-01: die einzige Benutzer-Lesung VOR der Anmeldung.
+
+    Auf PostgreSQL steht ``users`` unter FORCE RLS; vor dem Login gibt es noch
+    keinen Mandantenkontext, die normale App-Rolle (NOBYPASSRLS) saehe also
+    keinen einzigen Benutzer -- Login, Token-Pruefung, Refresh, Reset und
+    Einladung waeren auf PostgreSQL unmoeglich (live nachgewiesen). Die Lesung
+    laeuft deshalb als eng begrenzte, ausdrueckliche Operator-Abfrage ueber
+    systemweit eindeutige Merkmale (Benutzername, Benutzer-ID, Token-Hash,
+    E-Mail); unmittelbar danach wird die Session an den Mandanten des
+    gefundenen Kontos gebunden (super_admin: ohne Mandant). Auf SQLite ohne
+    Wirkung ausser der Kontextbindung.
+    """
+    with operator_bypass(db):
+        user = db.query(User).filter(*criteria).first()
+    if user is not None:
+        bind_session_to_account(db, user)
+    return user
+
+
+def bind_session_to_account(db: Session, user: User) -> None:
+    """Bindet die Session nach einer Vor-Login-Lesung an das gefundene Konto.
+
+    Normale Konten: Mandant des Kontos. Betreiber- und Systemkonten
+    (super_admin oder ohne tenant_id) gehoeren keinem Mandanten; ihre eigene
+    ``users``-Zeile ist unter RLS nur per Operator-Abfrage erreichbar (Review
+    R1-1: sonst 500 beim Schreiben von last_login_at). Fuer sie bleibt die
+    Operator-Abfrage bis zum Ende der Anmeldung aktiv; get_current_user setzt
+    fuer super_admin danach wie bisher den Kontext ohne Mandant (Bypass aus).
+    """
+    tenant = str(getattr(user, "tenant_id", None) or "").strip()
+    if getattr(user, "role", None) == "super_admin" or not tenant:
+        set_operator_bypass(db, True)
+    else:
+        set_tenant_context(db, tenant)
+
+
+def any_active_user_exists(db: Session) -> bool:
+    """H-219 / C-H219-01: Bootstrap-Pruefung systemweit (nicht nur im
+    -- vor dem Login leeren -- Mandantenkontext)."""
+    with operator_bypass(db):
+        return db.query(User.id).filter(User.deleted_at.is_(None)).limit(1).first() is not None
+
+
 def _parse_iso_timestamp(value) -> Optional[float]:
     """AUTH-04: parst die ISO-Timestamps dieser Codebase (ms-Praezision, ggf.
     'Z'-Suffix) in Unix-Epoch-Sekunden (float). None bei Unparsbarem statt
@@ -190,7 +241,7 @@ def get_current_user(
     except PyJWTError:
         raise credentials_exception
 
-    user = db.query(User).filter(User.id == user_id, User.deleted_at.is_(None)).first()
+    user = find_user_for_authentication(db, User.id == user_id, User.deleted_at.is_(None))
     if user is None or not user.is_active:
         raise credentials_exception
     # AUTH-04 (2026-07-22): Token-Revocation. /auth/logout setzt
@@ -279,20 +330,296 @@ def get_current_user(
                 detail=("2FA-Einrichtung ist Pflicht (require_2fa), aber noch nicht "
                         "aktiv -- bitte zuerst unter /auth/2fa/setup einrichten."),
             )
+    _enforce_compliance_reviewer_scope(user, request)
+    _enforce_readonly_scope(user, request)
+    _enforce_client_portal_scope(user, request)
     if user.role == "super_admin":
         # Super-admins are unscoped by default: RLS sees no tenant and returns
         # no tenant-owned rows unless an operator path explicitly enables bypass.
         set_tenant_context(db, None)
     else:
         set_tenant_context(db, token_tid or _resolve_tenant_id_for_user(user))
+    # CCX-P2: Actor fuer Invalidationsereignisse des zentralen Mutation Hooks
+    # (models/snapshots.py::ACTOR_INFO_KEY); ohne Request bleibt er "system".
+    db.info["ares_actor_user_id"] = user.id
     return user
 
 
+# C-890-01 Nachtrag 1: externe Compliance-Person einer Ein-Personen-Firma.
+# Die Rolle darf AUSSCHLIESSLICH Wiedervorlage-Policies lesen und freigeben
+# (Vier-Augen-Freigabe ohne volle Admin-Rechte). Jede andere Route wird hier
+# zentral gesperrt -- kein Zugriff auf Kunden, Mandate oder Systemdaten, kein
+# Erfassen einer Policy. Erlaubt sind nur die eigenen Konto-/Anmeldepfade.
+COMPLIANCE_REVIEWER_ROLE = "compliance_reviewer"
+COMPLIANCE_REVIEWER_SCOPE = "COMPLIANCE_REVIEWER_SCOPE"
+# Wer als zweite Person freigeben darf (Policy-Aktivierung, KYC-Zweitfreigabe);
+# gleiche Liste wie services/recommendation_release_gate.py::KYC_APPROVER_ROLES.
+COMPLIANCE_APPROVER_ROLES: tuple[str, ...] = ("admin", "super_admin", "compliance_reviewer")
+_COMPLIANCE_REVIEWER_ALLOWED: tuple[tuple[str, str], ...] = (
+    ("GET", r"/auth/me"),
+    ("POST", r"/auth/logout"),
+    ("POST", r"/auth/refresh"),
+    ("POST", r"/auth/change-password"),
+    ("GET", r"/auth/2fa/status"),
+    ("POST", r"/auth/2fa/(setup|enable)"),
+    ("GET", r"/compliance/kyc-review-policies"),
+    ("POST", r"/compliance/kyc-review-policies/[^/]+/activate"),
+    # C-890-01 Nachtrag 2: offene KYC-Zweitfreigaben (datenminimiert) und
+    # Entscheid (freigeben/ablehnen) -- sonst kein Kunden-/Mandatszugriff.
+    ("GET", r"/compliance/kyc-approvals"),
+    ("POST", r"/compliance/kyc-approvals/[^/]+/decision"),
+    # H-179 N-927-01: Owner-Inhalte der Firma (Vertragsklauseln, DSG-Abschnitt,
+    # W033, Depotbank-Angaben; keine Kundendaten) lesen und als zweite Person
+    # freigeben -- Erfassen (POST /compliance/owner-content) bleibt gesperrt.
+    ("GET", r"/compliance/owner-content"),
+    ("POST", r"/compliance/owner-content/[^/]+/approve"),
+    # C-COMP-02: Produktnachweise (keine Kundendaten) lesen und als zweite Person
+    # freigeben -- Erfassen, Stilllegen und Widerrufen bleiben gesperrt.
+    ("GET", r"/products/evidence/overview"),
+    ("GET", r"/products/[^/]+/evidence"),
+    ("POST", r"/products/[^/]+/evidence/approve"),
+    # ROL-05 (CTO-Entscheid H-180): Freigabe-Inbox der Vier-Augen-Publikation --
+    # nur die vorgelegten Akten (datenminimiert) und deren Freigabe.
+    ("GET", r"/publication-inbox"),
+    ("POST", r"/publication-inbox/[^/]+/approve"),
+    # ROL-b (CTO-Entscheid H-187 Nachtrag 3): offene Produkt-Eignungsregeln der
+    # Firma lesen und als zweite Person freigeben -- Erfassen (POST/PUT
+    # /products, Import) und das Fondsuniversum bleiben gesperrt.
+    ("GET", r"/products/eligibility-drafts"),
+    ("POST", r"/products/[^/]+/eligibility-rule/approve"),
+)
+
+
+# N-897-02 / C-H207-01: eine Normalisierung fuer alle Vier-Augen-Wege
+# (Stdlib-Blatt core/person_identity.py); hier unter dem bisherigen Namen.
+normalize_email_identity = _person_identity.normalize_email_identity
+
+
+def same_person(db: Session, first_user_id, second_user_id) -> bool:
+    """Vier-Augen: dieselbe Person, soweit technisch erkennbar -- gleiche
+    Benutzer-ID oder (zweites Konto) dieselbe, normalisierte E-Mail-Adresse."""
+    if not first_user_id or not second_user_id:
+        return False
+    if str(first_user_id) == str(second_user_id):
+        return True
+    rows = db.query(User.id, User.email).filter(User.id.in_([str(first_user_id), str(second_user_id)])).all()
+    if len(rows) != 2:
+        return False
+    return _person_identity.same_natural_person(rows[0][0], rows[0][1], rows[1][0], rows[1][1])
+
+
+CREDENTIALS_SET_BY_SELF = "self"
+USER_AGENT_AUDIT_MAX = 80
+
+
+def short_user_agent(request) -> str:
+    """N-897-10: gekuerzter User-Agent fuer das Audit (Geraete-Indiz, keine
+    weiteren Personendaten)."""
+    headers = getattr(request, "headers", None) or {}
+    try:
+        value = headers.get("user-agent") or ""
+    except Exception:  # pragma: no cover - defensive gegen Test-Stubs
+        value = ""
+    return str(value)[:USER_AGENT_AUDIT_MAX] or "-"
+COMPLIANCE_REVIEWER_2FA_REQUIRED = "COMPLIANCE_REVIEWER_2FA_REQUIRED"
+COMPLIANCE_REVIEWER_ACCOUNT_UNVERIFIED = "COMPLIANCE_REVIEWER_ACCOUNT_UNVERIFIED"
+
+
+def compliance_reviewer_readiness(user: User) -> str | None:
+    """N-897-02: eine externe Compliance-Person darf erst freigeben, wenn ihr
+    Konto per Einladung aktiviert wurde, sie Passwort UND 2FA selbst gesetzt
+    hat. None = bereit; sonst Reason-Code. Andere Rollen: immer None."""
+    if getattr(user, "role", None) != COMPLIANCE_REVIEWER_ROLE:
+        return None
+    if not getattr(user, "invited_at", None) or not getattr(user, "activated_at", None) or (
+        getattr(user, "credentials_set_by", None) != CREDENTIALS_SET_BY_SELF
+    ):
+        return COMPLIANCE_REVIEWER_ACCOUNT_UNVERIFIED
+    if not int(getattr(user, "totp_enabled", 0) or 0) or getattr(user, "totp_set_by", None) != CREDENTIALS_SET_BY_SELF:
+        return COMPLIANCE_REVIEWER_2FA_REQUIRED
+    return None
+
+
+def assert_compliance_reviewer_ready(user: User) -> None:
+    code = compliance_reviewer_readiness(user)
+    if code == COMPLIANCE_REVIEWER_2FA_REQUIRED:
+        raise DomainError(code, (
+            "Vor der ersten Freigabe muss die externe Compliance-Person die "
+            "Zwei-Faktor-Anmeldung (2FA) selbst einrichten."), http_status=status.HTTP_403_FORBIDDEN)
+    if code is not None:
+        raise DomainError(code, (
+            "Dieses Freigabekonto ist nicht ueber eine Einladung mit selbst gesetztem "
+            "Passwort aktiviert und darf nicht freigeben."), http_status=status.HTTP_403_FORBIDDEN)
+
+
+# ROL-04 (CTO-Entscheid H-180): ``readonly`` = firmenweite Lesesicht ohne
+# jedes Schreibrecht. Zentral gesperrt wird jede nicht lesende Methode; erlaubt
+# bleibt nur die Selbstbedienung des eigenen Kontos (Abmelden, Token, eigenes
+# Passwort, eigene 2FA). So kann keine Route -- auch keine kuenftige mit nur
+# ``get_current_user`` -- der Rolle ein Schreibrecht geben.
+READONLY_ROLE = "readonly"
+READONLY_SCOPE = "READONLY_SCOPE"
+GLOBAL_CLIENT_READ_ROLES: tuple[str, ...] = ("admin", READONLY_ROLE)
+_READ_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+_READONLY_SELF_SERVICE_WRITES: tuple[tuple[str, str], ...] = (
+    ("POST", r"/auth/logout"),
+    ("POST", r"/auth/refresh"),
+    ("POST", r"/auth/change-password"),
+    ("POST", r"/auth/2fa/(setup|enable|disable)"),
+    ("POST", r"/auth/2fa/recovery/regenerate"),
+)
+
+
+def readonly_may_call(method: str, path: str, user_id: str | None = None) -> bool:
+    """True, wenn ``readonly`` diese Route nutzen darf: jede Lesemethode,
+    sonst nur die Selbstbedienung des eigenen Kontos."""
+    method = str(method or "GET").upper()
+    if method in _READ_METHODS:
+        return True
+    clean = (path or "").rstrip("/") or "/"
+    if clean.startswith("/api/"):
+        clean = clean[4:]
+    if user_id and method == "PUT" and clean == f"/users/{user_id}/password":
+        return True
+    return any(method == m and re.fullmatch(pattern, clean) for m, pattern in _READONLY_SELF_SERVICE_WRITES)
+
+
+# ROL-03 (CTO-Entscheid H-180): ein Kundenportal-Token (Rolle ``client``) ist
+# auf allen Mitarbeiter-Routen gesperrt (403 statt einer leeren 200-Liste).
+# Zentral hier statt je Router, damit auch kuenftige Router mit nur
+# ``get_current_user`` erfasst sind -- gleiches Muster wie die Pfad-Allowlist
+# der externen Pruefperson. Erlaubt: das Kundenportal und das eigene Konto.
+CLIENT_ROLE = "client"
+CLIENT_PORTAL_SCOPE = "CLIENT_PORTAL_SCOPE"
+_CLIENT_PORTAL_ALLOWED: tuple[tuple[str, str], ...] = (
+    ("*", r"/client-portal(/.*)?"),
+    ("GET", r"/auth/me"),
+    ("POST", r"/auth/logout"),
+    ("POST", r"/auth/refresh"),
+    ("POST", r"/auth/change-password"),
+    ("GET", r"/auth/2fa/(status|recovery/status)"),
+    ("POST", r"/auth/2fa/(setup|enable|disable|recovery/regenerate)"),
+)
+
+
+def client_portal_may_call(method: str, path: str, user_id: str | None = None) -> bool:
+    """True, wenn ein Kundenportal-Login diese Route nutzen darf."""
+    method = str(method or "GET").upper()
+    clean = (path or "").rstrip("/") or "/"
+    if clean.startswith("/api/"):
+        clean = clean[4:]
+    if user_id and method == "PUT" and clean == f"/users/{user_id}/password":
+        return True
+    return any(m in ("*", method) and re.fullmatch(pattern, clean) for m, pattern in _CLIENT_PORTAL_ALLOWED)
+
+
+def _enforce_client_portal_scope(user: User, request) -> None:
+    if getattr(user, "role", None) != CLIENT_ROLE or request is None:
+        return
+    path = getattr(getattr(request, "url", None), "path", "") or ""
+    if not client_portal_may_call(getattr(request, "method", "GET"), path, str(getattr(user, "id", "") or "")):
+        raise DomainError(
+            CLIENT_PORTAL_SCOPE,
+            "Nur fuer Mitarbeitende: ein Kundenportal-Konto hat hier keinen Zugriff.",
+            http_status=status.HTTP_403_FORBIDDEN,
+        )
+
+
+def _enforce_readonly_scope(user: User, request) -> None:
+    if getattr(user, "role", None) != READONLY_ROLE or request is None:
+        return
+    path = getattr(getattr(request, "url", None), "path", "") or ""
+    if not readonly_may_call(getattr(request, "method", "GET"), path, str(getattr(user, "id", "") or "")):
+        raise DomainError(
+            READONLY_SCOPE,
+            "Dieses Konto hat nur Lesezugriff und darf keine Daten aendern.",
+            http_status=status.HTTP_403_FORBIDDEN,
+        )
+
+
+STAFF_ROLES: tuple[str, ...] = (
+    "admin", "advisor", "readonly", "super_admin", "portfolio_management", COMPLIANCE_REVIEWER_ROLE,
+)
+
+
+def require_staff(current_user: User = Depends(get_current_user)) -> User:
+    """N-897-09: nur Personal-Rollen -- nie Kunden-Logins (Rolle ``client``)."""
+    if current_user.role not in STAFF_ROLES:
+        raise HTTPException(status_code=403, detail="Nur fuer Mitarbeitende")
+    return current_user
+
+
+def compliance_reviewer_may_call(method: str, path: str) -> bool:
+    """True, wenn die Rolle ``compliance_reviewer`` diese Route nutzen darf
+    (exakter Pfadvergleich, ``/api``-Praefix toleriert)."""
+    clean = (path or "").rstrip("/") or "/"
+    if clean.startswith("/api/"):
+        clean = clean[4:]
+    return any(
+        method.upper() == allowed_method and re.fullmatch(pattern, clean)
+        for allowed_method, pattern in _COMPLIANCE_REVIEWER_ALLOWED
+    )
+
+
+def _enforce_compliance_reviewer_scope(user: User, request) -> None:
+    if getattr(user, "role", None) != COMPLIANCE_REVIEWER_ROLE or request is None:
+        return
+    path = getattr(getattr(request, "url", None), "path", "") or ""
+    if not compliance_reviewer_may_call(getattr(request, "method", "GET"), path):
+        raise DomainError(
+            COMPLIANCE_REVIEWER_SCOPE,
+            "Dieses Konto ist nur fuer die Freigabe der KYC-Wiedervorlage-Policy berechtigt.",
+            http_status=status.HTTP_403_FORBIDDEN,
+        )
+
+
+def require_compliance_approver(current_user: User = Depends(get_current_user)) -> User:
+    """Zweite Person fuer Compliance-Freigaben: Firmen-Admin oder die schmale
+    Rolle ``compliance_reviewer`` (externe Compliance-Person)."""
+    if current_user.role not in COMPLIANCE_APPROVER_ROLES:
+        raise HTTPException(status_code=403, detail="Nur fuer Administratoren oder Compliance-Freigabe")
+    return current_user
+
+
 def require_admin(current_user: User = Depends(get_current_user)) -> User:
-    # Sprint T4 (2026-06-08): super_admin schluckt auch admin-Pfade
-    # (Super-Admin ist eine Erweiterung von Admin).
-    if current_user.role not in ("admin", "super_admin"):
-        raise HTTPException(status_code=403, detail="Nur für Administratoren")
+    """Administration. H-212 C-H212-956-01: im Einzelfirmenbetrieb (Tier 1/3,
+    die Desktop-Installation) ausschliesslich der Firmen-Admin -- die
+    Plattformrolle ``super_admin`` erbt die Firmen-Admin-API dort NICHT mehr
+    (vorher seit Sprint T4 "Erweiterung von Admin"); sie hat ihren eigenen
+    Bereich (``require_super_admin``: Provisioning, Schattenvergleich-Aggregat).
+    Im Mehrfirmenbetrieb (strict_tenant_isolation) bleibt sie wie bisher
+    zugelassen (Plattformbetreiber fuer installationsweite und globale Daten);
+    die feinere Trennung firmengebundener Endpunkte dort ist ein offener,
+    dokumentierter Punkt des noch nicht freigegebenen Tier-2-Betriebs."""
+    if current_user.role == "admin" or _platform_operator_for_global_data(current_user):
+        return current_user
+    raise HTTPException(status_code=403, detail="Nur für Administratoren")
+
+
+FIRM_STAFF_ROLES: tuple[str, ...] = tuple(r for r in STAFF_ROLES if r != "super_admin")
+
+
+CLIENT_FLOW_READER_ROLES: tuple[str, ...] = ("admin", "advisor", "readonly", COMPLIANCE_REVIEWER_ROLE)
+
+
+def require_client_flow_reader(current_user: User = Depends(get_current_user)) -> User:
+    """H-212 C-H212-956-03/-05: wirksame Firmen-Laufzeitdaten des Kundenflusses
+    (Produkte, rechtliche Angaben fuer die Kundeninformation, KYC-Wiedervorlage,
+    Owner-Inhalte der Kundendokumente) -- Firmen-Admin, Beratung, Lesend und die
+    Pruefperson (deren Zugriff zusaetzlich auf ihre Freigabepfade begrenzt ist).
+    Nicht: Portfolio Management (keine Kundensicht); die Plattformrolle nur im
+    Mehrfirmenbetrieb."""
+    if current_user.role not in CLIENT_FLOW_READER_ROLES and not _platform_operator_for_global_data(current_user):
+        raise HTTPException(status_code=403, detail="Nur fuer den Kundenfluss der Firma")
+    return current_user
+
+
+def require_firm_staff(current_user: User = Depends(get_current_user)) -> User:
+    """H-212 C-H212-956-01/-05: Lesen firmengebundener Laufzeitdaten (wirksame
+    FX-Kurse u. a.) -- Personal einer Firma, nie Kunden-Logins; die
+    Plattformrolle nur im Mehrfirmenbetrieb."""
+    if current_user.role not in FIRM_STAFF_ROLES and not _platform_operator_for_global_data(current_user):
+        raise HTTPException(status_code=403, detail="Nur fuer Mitarbeitende einer Firma")
     return current_user
 
 
@@ -336,7 +663,7 @@ def require_portfolio_management(current_user: User = Depends(get_current_user))
     das Verhalten UNVERAENDERT -- der Bootstrap-Admin (role='admin', z.B.
     der reale Einzelplatz-Betreiber) verwaltet CMA dort weiterhin wie
     bisher, sonst waere er aus seiner eigenen Installation ausgesperrt."""
-    if current_user.role in ("super_admin", "portfolio_management"):
+    if current_user.role == "portfolio_management" or _platform_operator_for_global_data(current_user):
         return current_user
     if current_user.role == "admin":
         from config import settings as _settings
@@ -367,7 +694,7 @@ def require_advisor_or_platform_scope_for_global_reference_data(
     FX-Pflege bleibt dort explizit eine Berater-Aufgabe (kein taeglicher
     Admin-Login noetig), wie im Modul-Docstring von routers/fx_rates.py
     dokumentiert."""
-    if current_user.role in ("super_admin", "portfolio_management"):
+    if current_user.role == "portfolio_management" or _platform_operator_for_global_data(current_user):
         return current_user
     if current_user.role in ("admin", "advisor"):
         from config import settings as _settings
@@ -387,12 +714,15 @@ def require_admin_or_platform_scope_for_global_reference_data(
     globalen FX-Referenzdaten (POST /admin/system/fx-rates/refresh-now),
     die bereits require_admin verlangten -- anders als die PUT-/fx-rates-
     Variante oben (die vorher require_advisor war) wird hier auf Tier-1
-    KEINE neue Rolle hinzugefuegt (admin/super_admin bleiben exakt wie
-    zuvor erlaubt, kein advisor-Zugriff auf einen Admin-Ops-Endpoint).
-    Nur in einer echten Multi-Tenant-Installation (strict_tenant_isolation)
-    wird firmengebundener 'admin' ausgeschlossen -- dort braucht es
-    super_admin/portfolio_management (Platform-/IC-Rolle)."""
-    if current_user.role in ("super_admin", "portfolio_management"):
+    KEINE neue Rolle hinzugefuegt (kein advisor-Zugriff auf einen Admin-Ops-
+    Endpoint). Nur in einer echten Multi-Tenant-Installation
+    (strict_tenant_isolation) wird firmengebundener 'admin' ausgeschlossen --
+    dort braucht es super_admin (Plattformbetreiber).
+
+    H-212 C-H212-956-01/-02: globale Schreib-/Backfill-Trigger nie fuer
+    Portfolio Management (firmengebundene Rolle, mandantenuebergreifende
+    Wirkung); die Plattformrolle nur im Mehrfirmenbetrieb."""
+    if _platform_operator_for_global_data(current_user):  # H-212 C-H212-956-02: nie PM
         return current_user
     if current_user.role == "admin":
         from config import settings as _settings
@@ -400,7 +730,31 @@ def require_admin_or_platform_scope_for_global_reference_data(
             return current_user
         raise HTTPException(
             status_code=403,
-            detail="Globale FX-Kurse erfordern Super-Admin oder Portfolio Management.",
+            detail="Globale Referenzdaten erfordern den Plattformbetreiber.",
+        )
+    raise HTTPException(status_code=403, detail="Nur für Administratoren")
+
+
+def require_audit_chain_verifier(current_user: User = Depends(get_current_user)) -> User:
+    """H-865-2 (Pruefrunde #865): Kettenpruefung des Audit-Logs.
+
+    Es gibt EINE globale Kette ueber alle Tenants (Singleton-Zaehler). Der
+    Bericht enthaelt zwar keine Inhalte, aber Zaehler, Sequenznummern und
+    Zeilen-IDs ueber ALLE Tenants. Darum dieselbe Rollenlogik wie fuer
+    globale Referenzdaten (AUTH-TEN-06): super_admin immer; der firmen-
+    gebundene 'admin' nur, solange die Installation nicht mandantenfaehig
+    ist (Tier 1/3: er ist dort der Betreiber der ganzen Datenbank). In einer
+    Multi-Tenant-Installation (strict_tenant_isolation) bleibt die Pruefung
+    dem Plattformbetreiber vorbehalten. portfolio_management ist bewusst
+    NICHT zugelassen (keine Betriebs-/Revisionsrolle)."""
+    if current_user.role == "super_admin":
+        return current_user
+    if current_user.role == "admin":
+        if not _effective_strict_tenant_isolation(_config.settings):
+            return current_user
+        raise HTTPException(
+            status_code=403,
+            detail="Die Audit-Kettenpruefung umfasst alle Mandanten und erfordert Super-Admin.",
         )
     raise HTTPException(status_code=403, detail="Nur für Administratoren")
 
@@ -416,9 +770,29 @@ def require_reference_data_reader(current_user: User = Depends(get_current_user)
     diese internen Daten lesen. Jede interne Rolle darf weiterhin lesen
     (kein Verhaltensbruch fuer den legitimen Berater-/Admin-Pfad); nur
     Client-Portal-User werden jetzt abgewiesen."""
-    if current_user.role in ("admin", "advisor", "super_admin", "portfolio_management"):
+    # H-212 C-H212-956-01: Plattformrolle nur im Mehrfirmenbetrieb
+    if current_user.role in ("admin", "advisor", "portfolio_management") or _platform_operator_for_global_data(current_user):
         return current_user
     raise HTTPException(status_code=403, detail="Keine Leseberechtigung fuer Referenzdaten")
+
+
+def require_reference_package_reader(current_user: User = Depends(get_current_user)) -> User:
+    """H-212: Uebersicht/Status der IC-Referenzpakete (Verwaltungsansicht) --
+    Firmen-Admin und Portfolio Management; Berater lesen nur die wirksamen
+    Laufzeitdaten (Policy/CMA), nicht die Paketverwaltung."""
+    if current_user.role in ("admin", "portfolio_management") or _platform_operator_for_global_data(current_user):
+        return current_user
+    raise HTTPException(status_code=403, detail="Nur fuer Portfolio Management / Administratoren")
+
+
+def _platform_operator_for_global_data(current_user: User) -> bool:
+    """H-212 C-H212-956-01: die Plattformrolle pflegt globale Referenzdaten nur
+    im Mehrfirmenbetrieb (dort gibt es keinen firmengebundenen Betreiber der
+    ganzen Datenbank). Im Einzelfirmenbetrieb (Tier 1/3) verwalten Firmen-Admin
+    bzw. Portfolio Management; die Plattformrolle bleibt dort aussen vor."""
+    if current_user.role != "super_admin":
+        return False
+    return bool(_effective_strict_tenant_isolation(_config.settings))
 
 
 def enforce_cma_cross_tenant_read_scope(current_user: User, tenant_id: Optional[str]) -> None:
@@ -454,7 +828,13 @@ def enforce_cma_cross_tenant_read_scope(current_user: User, tenant_id: Optional[
 
 
 def has_global_client_access(current_user: User) -> bool:
-    return current_user.role == "admin"
+    """Sicht auf alle Kunden der eigenen Firma (Mandantenfilter gilt weiter).
+
+    ROL-04 (CTO-Entscheid H-180): ``readonly`` ist die firmenweite Lesesicht --
+    wie der Admin, aber ohne jedes Schreibrecht. Das Schreibverbot setzt
+    ``_enforce_readonly_scope`` zentral in ``get_current_user`` durch, nicht
+    die Sichtbarkeit. ``portfolio_management`` bleibt ohne Kundensicht."""
+    return current_user.role in GLOBAL_CLIENT_READ_ROLES
 
 
 def _effective_strict_tenant_isolation(settings_obj) -> bool:
@@ -469,6 +849,27 @@ def _effective_strict_tenant_isolation(settings_obj) -> bool:
     tier = str(getattr(settings_obj, "deployment_tier", "") or "").strip().lower()
     mode = str(getattr(settings_obj, "tenancy_mode", "") or "").strip().lower()
     return tier == "tier2" or mode == "multi"
+
+
+def tenant_id_for_new_record(user) -> Optional[str]:
+    """KN3-B / N-917R2-01: Mandant fuer neu angelegte eigene Datensaetze
+    (Kunde, Protokoll-Baustein ...).
+
+    Bisher erbte ein neuer Kunde nur ``user.tenant_id``. Der Bootstrap-Admin
+    einer frischen Installation hatte keinen, also entstanden Kunde und
+    (abgeleitet) Positionen mit ``tenant_id = NULL``; erst der Start-Backfill
+    (``database.ensure_tenant_backfill``) zog sie beim naechsten Start auf
+    ``'main'`` -- per Roh-SQL nach der Versiegelung, was jede in der ersten
+    Sitzung publizierte Allokation entwertete. Jetzt wird schon beim Anlegen
+    derselbe Wert geschrieben, den der Backfill spaeter setzen wuerde: im
+    Einzelmandanten-Betrieb (gleicher Guard wie der Backfill) der Default-
+    Mandant. Im Mehrmandanten-Betrieb wird nie geraten (``None`` bleibt
+    ``None``, wie beim Backfill)."""
+    raw = getattr(user, "tenant_id", None)
+    if not (raw and isinstance(raw, str) and raw.strip()) and _effective_strict_tenant_isolation(settings):
+        return None
+    # Eigener Mandant, sonst der Default-Mandant (dieselbe Aufloesung wie Login/Token).
+    return _resolve_tenant_id_for_user(user)
 
 
 def _apply_tenant_filter_to_client_query(query, current_user: User, *, is_global_access: bool = False):
