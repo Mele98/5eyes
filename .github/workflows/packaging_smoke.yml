@@ -61,6 +61,7 @@ jobs:
             ares-backend/requirements-build.txt
             ares-backend/requirements-sqlcipher.txt
             ares-backend/requirements-release.lock
+            ares-backend/requirements-smoke.lock
 
       - name: Set up Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -74,7 +75,8 @@ jobs:
       - name: Install Python dependencies (gepinnt)
         working-directory: ares-backend
         run: |
-          python -m pip install --upgrade pip
+          # H-222 (Ersatzpruefung): kein ungepinntes pip-Selbst-Upgrade mehr --
+          # die Hashkette beginnt beim pip der gepinnten setup-python-Version.
           # H-222 / C-G1-05: nur exakt aufgeloeste Artefakte mit Hashes (Laufzeit + Build,
           # transitiv); requirements-release.lock wird per Test mit requirements*.txt synchron gehalten.
           pip install --require-hashes -r requirements-release.lock
@@ -95,6 +97,12 @@ jobs:
           UPDATES_ENABLED: 'false'
           BUILD_WITH_SQLCIPHER: '1'
         run: npm run pack
+
+      # H-222 (Ersatzpruefung P1): der Smoke prueft PDFs mit pypdf; das Werkzeug kommt
+      # hashgebunden und erst NACH dem Build in die Umgebung (nie in PyInstaller).
+      - name: Smoke-Pruefwerkzeug (hashgebunden, nach dem Build)
+        working-directory: ares-backend
+        run: pip install --require-hashes --no-deps -r requirements-smoke.lock
 
       - name: Start-Smoke des gepackten Backend-EXE
         shell: bash

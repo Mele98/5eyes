@@ -86,7 +86,9 @@ def _ddl_count(engine, call) -> int:
     seen = []
 
     def hook(_conn, _cursor, statement, *_rest):
-        if statement.lstrip().upper().startswith(("ALTER", "CREATE", "DROP")):
+        # Die Praedikat-Probe auf einer TEMP-Tabelle (pg_temp.ares_rls_probe) ist kein
+        # Eingriff ins Schema; jede andere Struktur-Anweisung zaehlt.
+        if statement.lstrip().upper().startswith(("ALTER", "CREATE", "DROP")) and "ares_rls_probe" not in statement:
             seen.append(statement)
 
     event.listen(engine, "before_cursor_execute", hook)
@@ -130,3 +132,26 @@ def test_missing_not_null_fails_closed_for_app_role(provisioned):
         conn.execute(text("ALTER TABLE protocol_bausteine ALTER COLUMN tenant_id DROP NOT NULL"))
     with pytest.raises(PostgresSchemaNotProvisioned, match="protocol_bausteine"):
         ensure_postgres_tenant_not_null(app, table_names=NOT_NULL_TABLES)
+
+
+def test_weakened_policy_with_same_name_fails_closed(provisioned):
+    """Ersatzpruefung H-222 P2: gleicher Name, erwaehnt beide GUCs, laesst aber alles
+    durch -- vorher akzeptiert, jetzt exakter Praedikat-Vergleich."""
+    owner, app = provisioned
+    with owner.begin() as conn:
+        conn.execute(text("DROP POLICY tenant_isolation ON clients"))
+        conn.execute(text(
+            "CREATE POLICY tenant_isolation ON clients "
+            "USING (true OR current_setting('app.tenant_id', true) = current_setting('app.rls_bypass', true)) "
+            "WITH CHECK (true OR current_setting('app.tenant_id', true) = current_setting('app.rls_bypass', true))"
+        ))
+    with pytest.raises(PostgresSchemaNotProvisioned, match="clients"):
+        ensure_postgres_rls_policies(app)
+
+
+def test_reference_table_with_restrictive_or_role_bound_policy_fails_closed(provisioned):
+    owner, app = provisioned
+    with owner.begin() as conn:
+        conn.execute(text("ALTER POLICY tenant_reference_select ON products TO CURRENT_USER"))
+    with pytest.raises(PostgresSchemaNotProvisioned, match="products"):
+        ensure_postgres_rls_policies(app)

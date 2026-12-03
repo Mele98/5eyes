@@ -218,3 +218,25 @@ def test_existing_token_rejected_after_tenant_deactivated_mid_session(client, se
 
     resp = client.get("/auth/me", headers=headers)
     assert resp.status_code == 403
+
+
+def test_tenantless_account_inherits_block_and_licence_of_its_working_tenant(client, session_factory):
+    """Ersatzpruefung H-222 P2: ein Konto ohne eigenen Mandanten arbeitet im
+    Default-Mandanten 'main'; dessen Sperre/Lizenz gilt auch fuer dieses Konto."""
+    from models.tenant import DEFAULT_TENANT_ID
+
+    with session_factory() as s:
+        s.add(_tenant(DEFAULT_TENANT_ID, license_status="expired"))
+        s.commit()
+    _seed_user(session_factory, "u-ohne-mandant", "pw12345678", None)
+    r = client.post("/auth/login", json={"username": "u-ohne-mandant", "password": "pw12345678"})
+    assert r.status_code == 200, r.text
+    headers = {"Authorization": f"Bearer {r.json()['access_token']}"}
+    blocked = client.post("/clients", headers=headers, json={"first_name": "A", "last_name": "B"})
+    assert blocked.status_code == 403 and blocked.json()["detail"]["reason_code"] == "LICENCE_READ_ONLY"
+    with session_factory() as s:
+        s.get(Tenant, DEFAULT_TENANT_ID).license_status = "suspended"
+        s.commit()
+    assert client.get("/auth/me", headers=headers).status_code == 403
+    again = client.post("/auth/login", json={"username": "u-ohne-mandant", "password": "pw12345678"})
+    assert again.status_code == 403

@@ -277,8 +277,20 @@ def licence_read_only_may_call(method: str, path: str, user_id: str | None = Non
     return any(method == m and re.fullmatch(pattern, clean) for m, pattern in _LICENCE_READ_ONLY_EXPORT_WRITES)
 
 
-def _enforce_licence_read_only(db: Session, user: User, request) -> None:
-    if request is None or not tenant_licence_read_only(db, getattr(user, "tenant_id", None)):
+def checked_tenant_for_account(user, token_tid: Optional[str] = None) -> Optional[str]:
+    """Ersatzpruefung H-222 P2: Firmen-Sperre und Lizenz gelten fuer denselben
+    Mandanten, in dem das Konto tatsaechlich arbeitet (Kontextbindung in
+    get_current_user: Token-Mandant, sonst eigener, sonst Default). Vorher
+    pruefte die Sperre nur das rohe ``user.tenant_id``: ein Konto ohne Mandant
+    arbeitete in 'main', ohne dass 'suspended'/'expired' von 'main' griff.
+    Betreiberkonten (super_admin) gehoeren keinem Mandanten."""
+    if getattr(user, "role", None) == "super_admin":
+        return None
+    return str(token_tid or "").strip() or _resolve_tenant_id_for_user(user)
+
+
+def _enforce_licence_read_only(db: Session, user: User, request, tenant_id: Optional[str] = None) -> None:
+    if request is None or not tenant_licence_read_only(db, tenant_id):
         return
     path = getattr(getattr(request, "url", None), "path", "") or ""
     if not licence_read_only_may_call(getattr(request, "method", "GET"), path, str(getattr(user, "id", "") or "")):
@@ -348,10 +360,11 @@ def get_current_user(
     if token_tid and user_tid and str(token_tid).strip() != str(user_tid).strip():
         raise credentials_exception
     # 2026-07-25 (Generalaudit, Wave 13): siehe tenant_access_block_reason().
-    block_reason = tenant_access_block_reason(db, user_tid)
+    checked_tid = checked_tenant_for_account(user, token_tid)
+    block_reason = tenant_access_block_reason(db, checked_tid)
     if block_reason is not None:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=block_reason)
-    _enforce_licence_read_only(db, user, request)
+    _enforce_licence_read_only(db, user, request, checked_tid)
     # AUTH-02 (2026-07-19): must_change_password serverseitig erzwingen. Ein User
     # mit gesetztem Flag darf NUR den Passwortwechsel + /me + /logout aufrufen,
     # bis er das Passwort geaendert hat -> sonst 403. 'request' ist optional
@@ -956,8 +969,14 @@ def require_tenant_for_new_record(user, what: str) -> str:
     mandantenpflichtiger Datensatz ohne Mandant war unter SQLite eine fuer alle
     Firmen unsichtbare Waise und brach unter PostgreSQL-RLS mit 500 ab. Jetzt
     typisiert gesperrt: zuerst das Konto einer Firma zuordnen."""
-    tenant_id = tenant_id_for_new_record(user)
-    if tenant_id is None:
+    return assert_record_tenant(tenant_id_for_new_record(user), what)
+
+
+def assert_record_tenant(tenant_id: Optional[str], what: str) -> Optional[str]:
+    """Gemeinsame Sperre (Ersatzpruefung H-222 P2): im Mehrmandanten-Betrieb nie
+    ein mandantenpflichtiger Datensatz ohne Mandant. Im Einzelmandanten-Betrieb
+    unveraendert (der Wert wird durchgereicht)."""
+    if tenant_id is None and _effective_strict_tenant_isolation(settings):
         raise DomainError(
             ReasonCode.RECORD_TENANT_REQUIRED,
             f"{what} braucht einen Mandanten: Dieses Konto ist keiner Firma zugeordnet "

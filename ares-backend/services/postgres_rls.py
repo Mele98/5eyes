@@ -200,7 +200,7 @@ class PostgresSchemaNotProvisioned(RuntimeError):
 
 
 _TABLE_STATE_SQL = text(
-    "SELECT pg_has_role(current_user, c.relowner, 'MEMBER'), c.relrowsecurity, c.relforcerowsecurity "
+    "SELECT pg_has_role(current_user, c.relowner, 'USAGE'), c.relrowsecurity, c.relforcerowsecurity "
     "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
     "WHERE c.relname = :t AND n.nspname = current_schema()"
 )
@@ -211,21 +211,57 @@ def _table_state(conn: Connection, table_name: str) -> tuple[bool, bool, bool] |
     return None if row is None else (bool(row[0]), bool(row[1]), bool(row[2]))
 
 
-def _policies_in_place(conn: Connection, table_name: str, state: tuple[bool, bool, bool]) -> bool:
-    """RLS aktiv + erzwungen und genau die erwarteten Policies, jede an die
-    Mandanten- und Bypass-GUC gebunden (Name-, Umfang- und Praedikat-Kern)."""
-    if not (state[1] and state[2]):
-        return False
-    rows = conn.execute(
+_POLICY_ROWS_SQL = text(
+    "SELECT policyname, cmd, permissive, roles::text, coalesce(qual, ''), coalesce(with_check, '') "
+    "FROM pg_policies WHERE schemaname = :schema AND tablename = :t ORDER BY policyname"
+)
+
+
+def _expected_policy_rows(conn: Connection, table_name: str, cache: dict | None = None) -> list[tuple]:
+    """Erwartete Policies so, wie PostgreSQL selbst sie ausgibt (Ersatzpruefung
+    H-222 P2: ein Namens-/GUC-Vergleich liess eine aufgeweichte Policy wie
+    ``USING (true OR current_setting('app.tenant_id') ...)`` passieren).
+    Dieselbe DDL wird auf einer temporaeren Probe-Tabelle mit identischem
+    tenant_id-Typ angelegt (TEMP-Recht, kein Owner-Recht noetig) und deren
+    Ausgabe zurueckgelesen."""
+    column_type = conn.execute(
         text(
-            "SELECT policyname, coalesce(qual, '') || ' ' || coalesce(with_check, '') "
-            "FROM pg_policies WHERE schemaname = current_schema() AND tablename = :t"
+            "SELECT format_type(a.atttypid, a.atttypmod) FROM pg_attribute a "
+            "JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "WHERE c.relname = :t AND n.nspname = current_schema() AND a.attname = 'tenant_id' AND NOT a.attisdropped"
         ),
         {"t": table_name},
-    ).all()
-    found = {name: expr for name, expr in rows}
-    expected = set(REFERENCE_POLICY_NAMES) if is_global_reference_table(table_name) else {STRICT_POLICY_NAME}
-    return set(found) == expected and all(TENANT_GUC in e and BYPASS_GUC in e for e in found.values())
+    ).scalar()
+    if column_type is None:
+        return []
+    key = (column_type, is_global_reference_table(table_name))
+    if cache is not None and key in cache:
+        return cache[key]
+    probe = "ares_rls_probe"
+    nested = conn.begin_nested()
+    try:
+        conn.execute(text(f"CREATE TEMP TABLE {probe} (tenant_id {column_type})"))
+        for statement in rls_policy_sql(table_name):
+            conn.execute(text(statement.replace(quote_identifier(table_name), f"pg_temp.{probe}")))
+        temp_schema = conn.execute(text("SELECT nspname FROM pg_namespace WHERE oid = pg_my_temp_schema()")).scalar()
+        rows = [tuple(r) for r in conn.execute(_POLICY_ROWS_SQL, {"schema": temp_schema, "t": probe}).all()]
+    finally:
+        nested.rollback()
+    if cache is not None:
+        cache[key] = rows
+    return rows
+
+
+def _policies_in_place(conn: Connection, table_name: str, state: tuple[bool, bool, bool],
+                       cache: dict | None = None) -> bool:
+    """RLS aktiv + erzwungen und genau die erwarteten Policies: Name, Befehl,
+    permissiv/restriktiv, Rollen und der exakte Praedikat-Text."""
+    if not (state[1] and state[2]):
+        return False
+    schema = conn.execute(text("SELECT current_schema()")).scalar()
+    actual = [tuple(r) for r in conn.execute(_POLICY_ROWS_SQL, {"schema": schema, "t": table_name}).all()]
+    expected = _expected_policy_rows(conn, table_name, cache)
+    return bool(expected) and actual == expected
 
 
 def _not_provisioned(step: str, table_name: str) -> PostgresSchemaNotProvisioned:
@@ -243,6 +279,7 @@ def _execute_policy_ddl(conn: Connection, table_names: Iterable[str]) -> list[st
     stattdessen, dass RLS vollstaendig eingerichtet ist -- vorher brach jeder
     App-Start mit dieser Rolle an ``ALTER TABLE ... ENABLE ROW LEVEL SECURITY`` ab."""
     applied: list[str] = []
+    expected_cache: dict = {}
     for table_name in table_names:
         state = _table_state(conn, table_name)
         if state is None:
@@ -250,7 +287,7 @@ def _execute_policy_ddl(conn: Connection, table_names: Iterable[str]) -> list[st
         if state[0]:
             for statement in rls_policy_sql(table_name):
                 conn.execute(text(statement))
-        elif not _policies_in_place(conn, table_name, state):
+        elif not _policies_in_place(conn, table_name, state, expected_cache):
             raise _not_provisioned("Row-Level-Security", table_name)
         applied.append(table_name)
     return applied

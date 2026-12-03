@@ -49,3 +49,21 @@ def test_account_with_tenant_still_creates_client(client, session_factory, monke
     assert r.status_code == 201, r.text
     with session_factory() as s:
         assert s.get(Client, r.json()["id"]).tenant_id == "firma-a"
+
+
+def test_tenantless_admin_cannot_create_firm_user_in_multi_tenant_mode(client, session_factory, monkeypatch):
+    """Ersatzpruefung H-222 P2: kein Firmenkonto mit tenant_id NULL (vorher Waise /
+    PG-500). Mit Mandant bleibt das Anlegen moeglich."""
+    from models.users import User as _U
+
+    monkeypatch.setattr(settings, "strict_tenant_isolation", True, raising=False)
+    _seed_user(session_factory, "admin-ohne", "pw12345678", None)
+    with session_factory() as s:
+        s.get(User, "admin-ohne").role = "admin"
+        s.commit()
+    body = {"username": "neu-ohne", "password": "Passwort-H222-1", "full_name": "Neu", "role": "advisor"}
+    r = client.post("/users", headers={"Authorization": f"Bearer {_token(client, 'admin-ohne')}"}, json=body)
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"]["reason_code"] == "RECORD_TENANT_REQUIRED"
+    with session_factory() as s:
+        assert s.query(_U).filter(_U.username == "neu-ohne").count() == 0

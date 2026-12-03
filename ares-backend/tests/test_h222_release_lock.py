@@ -75,3 +75,48 @@ def test_dependency_audit_scans_the_exact_release_lock():
     text = (ROOT / ".github" / "workflows" / "dependency_audit.yml").read_text(encoding="utf-8")
     assert "pip-audit -r ares-backend/requirements-release.lock --require-hashes --disable-pip" in text
 
+
+def test_smoke_tool_is_hash_bound_installed_after_build_and_before_smoke():
+    """Ersatzpruefung P1: scripts/packaging_smoke.py prueft PDFs mit pypdf. Ohne das
+    Werkzeug vor dem Start-Smoke waere jeder Windows-Packaging-Lauf rot."""
+    text = (ROOT / ".github" / "workflows" / "packaging_smoke.yml").read_text(encoding="utf-8")
+    install = text.index("pip install --require-hashes --no-deps -r requirements-smoke.lock")
+    assert text.index("run: npm run pack") < install < text.index("python scripts/packaging_smoke.py")
+    assert "--upgrade pip" not in text
+    smoke = _pins_with_hashes(BACKEND / "requirements-smoke.lock")
+    dev = _pins(BACKEND / "requirements-dev.txt")
+    assert set(smoke) == {"pypdf"} and smoke["pypdf"][0] == dev["pypdf"] and smoke["pypdf"][1] >= 1
+    assert "pypdf" not in _lock_entries()  # nie in der PyInstaller-Umgebung
+
+
+def test_packaging_smoke_imports_are_covered_before_the_smoke():
+    """Jedes Drittpaket, das scripts/packaging_smoke.py importiert, kommt aus einer
+    der beiden hashgebundenen Dateien."""
+    import ast
+
+    tree = ast.parse((ROOT / "scripts" / "packaging_smoke.py").read_text(encoding="utf-8"))
+    imported = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            imported.update(alias.name.split(".")[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+            imported.add(node.module.split(".")[0])
+    import sys as _sys
+
+    third_party = {m for m in imported if m not in _sys.stdlib_module_names}
+    local = {"release_checks", "packaging_smoke", "packaging_release_checks"}
+    sqlcipher = set(_pins(BACKEND / "requirements-sqlcipher.txt"))  # eigene, hashgebundene Datei
+    known = {_canon(n) for n in _lock_entries()} | {"pypdf", "pyinstaller"} | sqlcipher
+    aliases = {"PyInstaller": "pyinstaller", "yaml": "pyyaml"}
+    missing = sorted(m for m in third_party - local if _canon(aliases.get(m, m)) not in known)
+    assert missing == []
+
+
+def _pins_with_hashes(path: Path) -> dict[str, tuple[str, int]]:
+    saved = globals()["LOCK"]
+    globals()["LOCK"] = path
+    try:
+        return _lock_entries()
+    finally:
+        globals()["LOCK"] = saved
+

@@ -22,7 +22,7 @@ from services.auth import (
     hash_password, verify_password, create_access_token,
     get_current_user, require_admin, COMPLIANCE_REVIEWER_ROLE, CREDENTIALS_SET_BY_SELF,
     find_user_for_authentication, any_active_user_exists, bind_session_to_account, set_operator_bypass,
-    find_user_for_password_reset,
+    find_user_for_password_reset, assert_record_tenant, checked_tenant_for_account,
     short_user_agent,
     _effective_strict_tenant_isolation, tenant_access_block_reason, tenant_id_for_new_record,
     extract_client_ip as _extract_client_ip,
@@ -472,7 +472,7 @@ def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
     # 2026-07-25 (Generalaudit, Wave 13): siehe tenant_access_block_reason()
     # in services/auth.py -- ohne diesen Check konnte sich ein User auch
     # nach Tenant-Deaktivierung/Lizenz-Sperre weiterhin frisch einloggen.
-    tenant_block_reason = tenant_access_block_reason(db, getattr(user, "tenant_id", None))
+    tenant_block_reason = tenant_access_block_reason(db, checked_tenant_for_account(user))
     if tenant_block_reason is not None:
         raise HTTPException(status_code=403, detail=tenant_block_reason)
 
@@ -1161,6 +1161,10 @@ def create_user(
     # Privilege-Escalation-Pfad, um fremde Firmen-Quotas zu pruefen/umgehen).
     if current_user.role == "super_admin" and body.tenant_id:
         tenant_id = body.tenant_id
+    # Ersatzpruefung H-222 P2: im Mehrmandanten-Betrieb kein Firmenkonto ohne Firma
+    # (Betreiberkonten super_admin haben bewusst keinen Mandanten).
+    if body.role != "super_admin":
+        assert_record_tenant(tenant_id, "Ein Benutzerkonto")
     assert_within_quota(db, tenant_id, "users", role=body.role)
     user = User(
         id=new_uuid(),
@@ -1249,6 +1253,10 @@ def invite_user(
     # 2026-08-09: siehe identischer Kommentar in create_user() oben.
     if current_user.role == "super_admin" and body.tenant_id:
         tenant_id = body.tenant_id
+    # Ersatzpruefung H-222 P2: im Mehrmandanten-Betrieb kein Firmenkonto ohne Firma
+    # (Betreiberkonten super_admin haben bewusst keinen Mandanten).
+    if body.role != "super_admin":
+        assert_record_tenant(tenant_id, "Ein Benutzerkonto")
     assert_within_quota(db, tenant_id, "users", role=body.role)
     token = secrets.token_urlsafe(32)
     expires_at = (datetime.now(timezone.utc) + timedelta(days=_INVITE_TTL_DAYS)).strftime(
