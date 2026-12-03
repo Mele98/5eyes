@@ -94,6 +94,8 @@ def _client_names(session_factory: Callable[[], Any]) -> Callable[[], list[tuple
     """Erfasste Kundennamen als (Vorname, Nachname) -- Nachnamen-Teile
     (Doppelnamen) werden einzeln geprueft (N-899-12)."""
     def provider() -> list[tuple[str, str]]:
+        # Installationsweite Pruefung ueber ALLE Mandanten (Namen verlassen den
+        # Prozess nie); der Aufrufer liefert dafuer eine Operator-Lesung.
         with session_factory() as db:
             rows = db.execute(text(
                 "SELECT first_name, last_name, partner_first_name, partner_last_name FROM clients "
@@ -108,7 +110,8 @@ def _client_names(session_factory: Callable[[], Any]) -> Callable[[], list[tuple
     return provider
 
 
-def activate_egress_guard(session_factory: Callable[[], Any]) -> None:
+def activate_egress_guard(session_factory: Callable[[], Any],
+                          all_tenants_session_factory: Callable[[], Any] | None = None) -> None:
     """Laufzeitschutz beim Start einschalten. Bestand als
     INVENTORY_REQUIRED erfassen (nie automatisch freigegeben), Freigaben und
     Owner-Angaben lesen, persistentes Protokoll und Kundennamen-Pruefung
@@ -123,8 +126,12 @@ def activate_egress_guard(session_factory: Callable[[], Any]) -> None:
             states = channel_states(db)
     except Exception:  # noqa: BLE001 - Start nie wegen der Freigaben abbrechen
         logger.exception("Egress-Freigaben nicht lesbar; alle externen Kanaele bleiben gesperrt")
+    # H-222 (PostgreSQL-Ende-zu-Ende-Lauf): ``session_factory`` liefert Sessions im
+    # Mandanten der Installation (Freigaben, Protokoll, Zaehler); die
+    # Kundennamen-Pruefung braucht alle Mandanten. Ohne gebundene Sessions wies
+    # RLS jeden Schreibzugriff ab -- jeder externe Kanal blieb dauerhaft gesperrt.
     egress_manifest.activate(settings, channel_states=states, event_sink=_event_sink(session_factory),
-                             client_name_provider=_client_names(session_factory),
+                             client_name_provider=_client_names(all_tenants_session_factory or session_factory),
                              counter_sink=_counter_sink(session_factory))
 
 

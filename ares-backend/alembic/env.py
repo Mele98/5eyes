@@ -88,9 +88,10 @@ _PLACEHOLDER_URL = "driver://user:pass@localhost/dbname"
 _override = os.environ.get("ALEMBIC_DATABASE_URL_OVERRIDE")
 _already_configured = config.get_main_option("sqlalchemy.url")
 if _override:
-    config.set_main_option("sqlalchemy.url", _override)
+    # H-222: "%" (URL-kodierte Passwortzeichen) fuer den ConfigParser verdoppeln.
+    config.set_main_option("sqlalchemy.url", _override.replace("%", "%%"))
 elif not _already_configured or _already_configured == _PLACEHOLDER_URL:
-    config.set_main_option("sqlalchemy.url", build_database_url())
+    config.set_main_option("sqlalchemy.url", build_database_url().replace("%", "%%"))
 # sonst: die bereits gesetzte URL unveraendert stehen lassen.
 
 # H11 Nachtrag 1: Migrationen nie still gegen die Owner-DB (Test/CI immer, sonst nur mit Opt-in).

@@ -4186,7 +4186,11 @@ def _create_or_migrate_schema(active_url: str, target_engine: Engine | None = No
 
     alembic_ini = Path(__file__).resolve().parent / "alembic.ini"
     alembic_cfg = AlembicConfig(str(alembic_ini))
-    alembic_cfg.set_main_option("sqlalchemy.url", active_url)
+    # H-222 (PostgreSQL-Ende-zu-Ende-Lauf): Alembic legt die Option in einem
+    # ConfigParser ab; ein "%" (URL-kodiertes Passwortzeichen wie %40, oder
+    # options=-csearch_path%3D...) brach sonst den App-Start mit "invalid
+    # interpolation syntax" ab. Verdoppeln = woertlich uebernehmen.
+    alembic_cfg.set_main_option("sqlalchemy.url", active_url.replace("%", "%%"))
     command.upgrade(alembic_cfg, "head")
 
 

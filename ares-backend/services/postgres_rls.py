@@ -192,11 +192,66 @@ def _assert_rls_effective_role(conn: Connection) -> None:
         )
 
 
+class PostgresSchemaNotProvisioned(RuntimeError):
+    """H-222: Die App-Rolle ist (korrekt) nicht Tabellen-Owner und darf kein DDL
+    ausfuehren -- ein noetiger Schema-/RLS-Schritt fehlt aber. Fail-closed: die
+    Einrichtung laeuft einmal als Owner (database.init_db), danach startet die
+    App ohne DDL."""
+
+
+_TABLE_STATE_SQL = text(
+    "SELECT pg_has_role(current_user, c.relowner, 'MEMBER'), c.relrowsecurity, c.relforcerowsecurity "
+    "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+    "WHERE c.relname = :t AND n.nspname = current_schema()"
+)
+
+
+def _table_state(conn: Connection, table_name: str) -> tuple[bool, bool, bool] | None:
+    row = conn.execute(_TABLE_STATE_SQL, {"t": table_name}).first()
+    return None if row is None else (bool(row[0]), bool(row[1]), bool(row[2]))
+
+
+def _policies_in_place(conn: Connection, table_name: str, state: tuple[bool, bool, bool]) -> bool:
+    """RLS aktiv + erzwungen und genau die erwarteten Policies, jede an die
+    Mandanten- und Bypass-GUC gebunden (Name-, Umfang- und Praedikat-Kern)."""
+    if not (state[1] and state[2]):
+        return False
+    rows = conn.execute(
+        text(
+            "SELECT policyname, coalesce(qual, '') || ' ' || coalesce(with_check, '') "
+            "FROM pg_policies WHERE schemaname = current_schema() AND tablename = :t"
+        ),
+        {"t": table_name},
+    ).all()
+    found = {name: expr for name, expr in rows}
+    expected = set(REFERENCE_POLICY_NAMES) if is_global_reference_table(table_name) else {STRICT_POLICY_NAME}
+    return set(found) == expected and all(TENANT_GUC in e and BYPASS_GUC in e for e in found.values())
+
+
+def _not_provisioned(step: str, table_name: str) -> PostgresSchemaNotProvisioned:
+    return PostgresSchemaNotProvisioned(
+        f"PostgreSQL-Einrichtung unvollstaendig ({step}, Tabelle {table_name}). Die App-Rolle ist "
+        "korrekt nicht Tabellen-Owner und fuehrt kein DDL aus. Einrichtung einmal als Owner "
+        "ausfuehren (database.init_db mit der Owner-Verbindung: alembic upgrade head, "
+        "tenant_id NOT NULL, Row-Level-Security), danach startet die App ohne DDL."
+    )
+
+
 def _execute_policy_ddl(conn: Connection, table_names: Iterable[str]) -> list[str]:
+    """H-222 (PostgreSQL-Ende-zu-Ende-Lauf): DDL nur als Owner. Eine korrekt
+    unprivilegierte App-Rolle (_assert_rls_effective_role: nicht Owner) prueft
+    stattdessen, dass RLS vollstaendig eingerichtet ist -- vorher brach jeder
+    App-Start mit dieser Rolle an ``ALTER TABLE ... ENABLE ROW LEVEL SECURITY`` ab."""
     applied: list[str] = []
     for table_name in table_names:
-        for statement in rls_policy_sql(table_name):
-            conn.execute(text(statement))
+        state = _table_state(conn, table_name)
+        if state is None:
+            raise _not_provisioned("Tabelle fehlt", table_name)
+        if state[0]:
+            for statement in rls_policy_sql(table_name):
+                conn.execute(text(statement))
+        elif not _policies_in_place(conn, table_name, state):
+            raise _not_provisioned("Row-Level-Security", table_name)
         applied.append(table_name)
     return applied
 
@@ -274,6 +329,19 @@ def tenant_tables_missing_rls_policies(
 def _execute_tenant_not_null(conn: Connection, table_names: Iterable[str], default_tenant_id: str) -> list[str]:
     applied: list[str] = []
     for table_name in table_names:
+        nullable = conn.execute(
+            text(
+                "SELECT is_nullable FROM information_schema.columns "
+                "WHERE table_schema = current_schema() AND table_name = :t AND column_name = 'tenant_id'"
+            ),
+            {"t": table_name},
+        ).scalar()
+        if nullable == "NO":  # H-222: bereits erzwungen -> kein DDL (App-Rolle ist nicht Owner)
+            applied.append(table_name)
+            continue
+        state = _table_state(conn, table_name)
+        if state is None or not state[0]:
+            raise _not_provisioned("tenant_id NOT NULL", table_name)
         update_sql, alter_sql = tenant_not_null_sql(table_name)
         conn.execute(text(update_sql), {"tenant_id": default_tenant_id})
         conn.execute(text(alter_sql))

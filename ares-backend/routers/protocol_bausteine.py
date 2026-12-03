@@ -45,7 +45,7 @@ from services.auth import (
     get_mandate_for_user_or_404,
     require_advisor,
     require_staff,
-    tenant_id_for_new_record,
+    require_tenant_for_new_record,
 )
 from services.data_classification import enforce_data_classification
 
@@ -198,7 +198,7 @@ def create_baustein(
         id=str(uuid.uuid4()),
         advisor_id=current_user.id,
         # KN3-B / N-917R2-01: wie der Start-Backfill, aber schon beim Anlegen.
-        tenant_id=tenant_id_for_new_record(current_user),
+        tenant_id=require_tenant_for_new_record(current_user, "Ein Protokoll-Baustein"),
         title=body.title.strip(),
         content_md=body.content_md or "",
         category=(body.category or None),

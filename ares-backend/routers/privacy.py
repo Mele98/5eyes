@@ -45,6 +45,8 @@ from core.reason_codes import DomainError, ReasonCode
 from core.db_integrity import raise_if_check_violation
 from services.audit import log
 from services.auth import (
+    set_operator_bypass,
+    set_tenant_context,
     extract_client_ip,
     get_client_for_erasure_or_404,
     get_current_user,
@@ -683,10 +685,25 @@ def withdraw_subject_request(request_id: str, body: SubjectRequestWithdrawal, re
 
 # ── H10 C-DSG-03: Egress-Manifest ──────────────────────────────────────────────
 
+def _installation_session():
+    """H-222: Session im Mandanten der Installation (Egress-Freigaben/-Protokoll)."""
+    db = _database.SessionLocal()
+    set_tenant_context(db, gov.INSTALLATION_TENANT)
+    return db
+
+
+def _all_tenants_session():
+    """H-222: ausdrueckliche Operator-Lesung fuer die installationsweite
+    Kundennamen-Pruefung des Egress-Schutzes (nur Lesen, Namen verlassen den Prozess nie)."""
+    db = _database.SessionLocal()
+    set_operator_bypass(db, True)
+    return db
+
+
 def install_egress_guard() -> None:
     """Beim App-Start (main.py lifespan): Laufzeitschutz fuer ausgehende
     Verbindungen gemaess Egress-Manifest einschalten."""
-    gov.activate_egress_guard(_database.SessionLocal)
+    gov.activate_egress_guard(_installation_session, all_tenants_session_factory=_all_tenants_session)
 
 
 def uninstall_egress_guard() -> None:

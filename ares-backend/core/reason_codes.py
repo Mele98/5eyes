@@ -347,6 +347,8 @@ class ReasonCode(StrEnum):
     REASON_INSUFFICIENT_WORDS = "reason_insufficient_words"
     REASON_TOO_SHORT = "reason_too_short"
     RECOMMENDATION_UNAVAILABLE = "RECOMMENDATION_UNAVAILABLE"
+    # H-222: mandantenpflichtiger Datensatz von einem Konto ohne Mandant (Mehrmandanten-Betrieb).
+    RECORD_TENANT_REQUIRED = "RECORD_TENANT_REQUIRED"
     # H-206 S2: Referenzpaket formal/inhaltlich ungueltig.
     REFERENCE_DATA_PACKAGE_INVALID = "REFERENCE_DATA_PACKAGE_INVALID"
     # EXE-P (H-187): keine Laufzeit-Hausannahmen in Produktion/gepackter EXE.

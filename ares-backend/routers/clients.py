@@ -48,7 +48,7 @@ from services.auth import (
     hash_password,
     _resolve_tenant_id_for_user,
     require_admin,
-    tenant_id_for_new_record,
+    require_tenant_for_new_record,
     require_advisor,
     assert_compliance_reviewer_ready,
     compliance_reviewer_readiness,
@@ -144,7 +144,7 @@ def create_client(
         # sofort der Default-Mandant (sonst setzt ihn erst der Start-Backfill
         # nach der Versiegelung und entwertet die Publikation).
         **{**payload, "advisor_id": advisor_id,
-           "tenant_id": tenant_id_for_new_record(current_user)}
+           "tenant_id": require_tenant_for_new_record(current_user, "Ein Kunde")}
     )
     db.add(client)
     log(db, user_id=current_user.id, user_name=current_user.full_name,

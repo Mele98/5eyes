@@ -11,7 +11,7 @@ from jwt import PyJWTError
 from fastapi import Depends, HTTPException, status, Request
 
 from core import person_identity as _person_identity
-from core.reason_codes import DomainError
+from core.reason_codes import DomainError, ReasonCode
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 from database import get_db
@@ -948,6 +948,23 @@ def tenant_id_for_new_record(user) -> Optional[str]:
         return None
     # Eigener Mandant, sonst der Default-Mandant (dieselbe Aufloesung wie Login/Token).
     return _resolve_tenant_id_for_user(user)
+
+
+def require_tenant_for_new_record(user, what: str) -> str:
+    """H-222 (PostgreSQL-Ende-zu-Ende-Lauf): Im Mehrmandanten-Betrieb liefert
+    ``tenant_id_for_new_record`` fuer ein Konto ohne Mandant ``None``. Ein
+    mandantenpflichtiger Datensatz ohne Mandant war unter SQLite eine fuer alle
+    Firmen unsichtbare Waise und brach unter PostgreSQL-RLS mit 500 ab. Jetzt
+    typisiert gesperrt: zuerst das Konto einer Firma zuordnen."""
+    tenant_id = tenant_id_for_new_record(user)
+    if tenant_id is None:
+        raise DomainError(
+            ReasonCode.RECORD_TENANT_REQUIRED,
+            f"{what} braucht einen Mandanten: Dieses Konto ist keiner Firma zugeordnet "
+            "(Mehrmandanten-Betrieb). Bitte das Konto zuerst einer Firma zuordnen.",
+            http_status=status.HTTP_409_CONFLICT,
+        )
+    return tenant_id
 
 
 def _apply_tenant_filter_to_client_query(query, current_user: User, *, is_global_access: bool = False):
