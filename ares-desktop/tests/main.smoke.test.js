@@ -478,17 +478,17 @@ function check(name, fn) {
   // wirkungslos, Duplikate in anderer Schreibweise und leere Werte gelten nie.
   const DECOYS = {
     APP_ENV: 'development', SECRET_KEY: 'koeder-' + 'x'.repeat(40), DATABASE_URL: 'postgresql://koeder/db',
-    DB_PATH: 'C:/koeder/ares.db', DB_KEY: 'a'.repeat(64), DB_USE_SQLCIPHER: 'false', CORS_ORIGINS: '["*"]',
+    DB_PATH: 'koeder-ares.db', DB_KEY: 'a'.repeat(64), DB_USE_SQLCIPHER: 'false', CORS_ORIGINS: '["*"]',
     REQUIRE_2FA: 'false', STRICT_TENANT_ISOLATION: 'false', TELEMETRY_ENABLED: 'true', HTTPS_PROXY: 'http://koeder:8080',
     TENANT_MASTER_KEK: 'koeder', ALLOW_REAL_CLIENT_DATA: 'true', PRICE_SCHEDULER_ENABLED: 'true',
     TEST_REFERENCE_PACKAGE_FILE: 'koeder.json',
   };
   await check('H-217 gepackt: Positivliste, Koeder-Variablen wirkungslos, Duplikate/leer verworfen', () => {
-    const source = { ...DECOYS, App_Env: 'staging', SYSTEMROOT: 'C:\\Windows', Path: 'C:\\Windows', PATH: 'C:\\Other',
-      TEMP: '', UserProfile: 'C:\\Users\\t' };
+    const source = { ...DECOYS, App_Env: 'staging', SYSTEMROOT: 'sysroot-wert', Path: 'pfad-a', PATH: 'pfad-b',
+      TEMP: '', UserProfile: 'profil-wert' };
     const inherited = mainExports.inheritedBackendEnv(source, true);
     assert.deepStrictEqual(Object.keys(inherited).sort(), ['SYSTEMROOT', 'USERPROFILE']);
-    assert.strictEqual(inherited.USERPROFILE, 'C:\\Users\\t');
+    assert.strictEqual(inherited.USERPROFILE, 'profil-wert');
     for (const key of mainExports.BACKEND_ENV_INHERITED_ALLOWLIST) {
       assert.ok(/^[A-Z0-9_]+$/.test(key), `Positivliste nur ASCII-Grossschreibung: ${key}`);
       assert.ok(!/(SECRET|KEY|DB|APP_|CORS|2FA|PROXY|TENANT|TELEMETRY|ARES)/.test(key), `sicherheitsrelevant: ${key}`);
