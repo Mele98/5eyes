@@ -8,25 +8,5 @@
     "owner": "CTO (Claude), Owner-Bestaetigung ausstehend",
     "expires": "2026-12-17",
     "upgrade_path": "tar 8 sobald electron-builder/app-builder-lib es zulassen (Dependabot); Packaging-Smoke als Abnahme"
-  },
-  {
-    "directory": "ares-desktop/frontend/reporting",
-    "package": "react-router",
-    "reason": "Restliche Advisories nur mit React Router 7 (Major) behebbar; 6.x-Patch ist eingespielt.",
-    "exposure": "Reporting-Teilapp, lokal ueber das Backend ausgeliefert; kein Server-Side-Rendering, keine fremden Links/Weiterleitungen.",
-    "compensation": "Gebautes Artefakt wird vom Packaging-Smoke geprueft; Dev-Server nicht im Produkt.",
-    "owner": "CTO (Claude), Owner-Bestaetigung ausstehend",
-    "expires": "2026-12-17",
-    "upgrade_path": "React Router 7 bzw. Vite 8 im Reporting (eigenes Paket, vitest/Build/Packaging-Smoke als Abnahme)"
-  },
-  {
-    "directory": "ares-desktop/frontend/reporting",
-    "package": "vite",
-    "reason": "Nur mit Vite 8 (Major) behebbar.",
-    "exposure": "Build-/Entwicklungswerkzeug; der Entwicklungsserver laeuft nie beim Kunden, ausgeliefert wird nur das gebaute dist/.",
-    "compensation": "Gebautes Artefakt wird vom Packaging-Smoke geprueft; Dev-Server nicht im Produkt.",
-    "owner": "CTO (Claude), Owner-Bestaetigung ausstehend",
-    "expires": "2026-12-17",
-    "upgrade_path": "React Router 7 bzw. Vite 8 im Reporting (eigenes Paket, vitest/Build/Packaging-Smoke als Abnahme)"
   }
 ]

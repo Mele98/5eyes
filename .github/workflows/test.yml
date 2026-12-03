@@ -972,7 +972,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: '20'
+          node-version: '24'  # H-217: Node 20 ist seit 2026-04 ausser Support; Vite 8 braucht >= 20.19
           cache: npm
           cache-dependency-path: ares-desktop/frontend/reporting/package-lock.json
 
