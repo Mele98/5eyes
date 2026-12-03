@@ -71,7 +71,7 @@ from schemas.review import (
 )
 from price_updater import summarize_price_quality
 from services import advisory_log_service as _advisory_log
-from services.auth import COMPLIANCE_APPROVER_ROLES, get_accessible_client_ids, get_accessible_mandate_ids, get_client_for_user_or_404, get_current_user, get_mandate_for_user_or_404, has_global_client_access, require_advisor, require_admin, require_client_flow_reader, require_compliance_approver, require_reference_package_reader, require_staff, same_person, COMPLIANCE_REVIEWER_ROLE, READONLY_ROLE, assert_compliance_reviewer_ready, short_user_agent, _resolve_tenant_id_for_user, _effective_strict_tenant_isolation, set_tenant_context
+from services.auth import COMPLIANCE_APPROVER_ROLES, get_accessible_client_ids, get_accessible_mandate_ids, get_client_for_user_or_404, get_current_user, get_mandate_for_user_or_404, has_global_client_access, require_advisor, require_admin, require_client_flow_reader, require_compliance_approver, require_reference_package_reader, require_staff, same_person, COMPLIANCE_REVIEWER_ROLE, READONLY_ROLE, assert_compliance_reviewer_ready, short_user_agent, _resolve_tenant_id_for_user, _effective_strict_tenant_isolation, set_tenant_context, operator_bypass, bind_session_to_account
 from services.recommendation_release_gate import assert_contract_layer_release_eligible  # H-179 L2/L3
 from services.audit import gate_block_audit, log, release_block_audit, restore_tenant_after_rollback
 # Bugfix 2026-08-07 (CEO/CFO/CIO-Audit): Quell-IP fuer Review-/Suitability-/
@@ -1429,7 +1429,12 @@ def get_my_review_calendar_feed(
     keine interaktive Anmeldung durchfuehren, daher traegt die Abo-URL
     selbst das Geheimnis (siehe services/review_calendar_feed.py-Docstring).
     """
-    user = resolve_user_by_calendar_feed_token(db, token)
+    # H-219 (Review R1-3): oeffentlicher Feed ohne Anmeldung -> kein
+    # Mandantenkontext; unter PostgreSQL-RLS waere das Konto unsichtbar (immer 404).
+    with operator_bypass(db):
+        user = resolve_user_by_calendar_feed_token(db, token)
+    if user:
+        bind_session_to_account(db, user)
     if not user:
         raise HTTPException(status_code=404, detail="Ungültiger oder abgelaufener Kalender-Token")
     ics_text = build_ics_feed(db, user, domain=settings.ares_domain)

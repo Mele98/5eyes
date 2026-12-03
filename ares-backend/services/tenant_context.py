@@ -85,18 +85,20 @@ def set_tenant_context(session: Session, tenant_id: str | None) -> None:
     """Set the effective tenant for all subsequent SQL on this session."""
 
     cleaned = str(tenant_id or "").strip()
+    if is_postgres_bind(session):
+        session.execute(
+            text("SELECT set_config(:name, :value, false)"),
+            {"name": TENANT_GUC, "value": cleaned},
+        )
+        session.execute(
+            text("SELECT set_config(:name, 'off', false)"),
+            {"name": BYPASS_GUC},
+        )
+    # H-219 (Review R1-2): Session.info erst NACH erfolgreichem SQL setzen --
+    # after_begin wendet Session.info nach einem Rollback erneut an; ein bei
+    # fehlgeschlagener Transaktion schon gesetzter Wert waere sonst "wahr".
     session.info["tenant_id"] = cleaned or None
-    session.info["rls_bypass"] = False  # spiegelt das unten gesetzte 'off'
-    if not is_postgres_bind(session):
-        return
-    session.execute(
-        text("SELECT set_config(:name, :value, false)"),
-        {"name": TENANT_GUC, "value": cleaned},
-    )
-    session.execute(
-        text("SELECT set_config(:name, 'off', false)"),
-        {"name": BYPASS_GUC},
-    )
+    session.info["rls_bypass"] = False
 
 
 def reset_tenant_context(session: Session) -> None:
@@ -117,13 +119,13 @@ def set_operator_bypass(session: Session, enabled: bool) -> None:
     intentionally marked operator jobs/tests only and is reset on pool reuse.
     """
 
+    if is_postgres_bind(session):
+        session.execute(
+            text("SELECT set_config(:name, :value, false)"),
+            {"name": BYPASS_GUC, "value": "on" if enabled else "off"},
+        )
+    # H-219 (Review R1-2): erst nach erfolgreichem SQL (siehe set_tenant_context).
     session.info["rls_bypass"] = bool(enabled)
-    if not is_postgres_bind(session):
-        return
-    session.execute(
-        text("SELECT set_config(:name, :value, false)"),
-        {"name": BYPASS_GUC, "value": "on" if enabled else "off"},
-    )
 
 
 @contextmanager

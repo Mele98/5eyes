@@ -21,7 +21,7 @@ from schemas.users import (
 from services.auth import (
     hash_password, verify_password, create_access_token,
     get_current_user, require_admin, COMPLIANCE_REVIEWER_ROLE, CREDENTIALS_SET_BY_SELF,
-    find_user_for_authentication, any_active_user_exists,
+    find_user_for_authentication, any_active_user_exists, bind_session_to_account, set_operator_bypass,
     short_user_agent,
     _effective_strict_tenant_isolation, tenant_access_block_reason, tenant_id_for_new_record,
     extract_client_ip as _extract_client_ip,
@@ -359,6 +359,10 @@ def bootstrap_admin(body: BootstrapAdminRequest, request: Request, db: Session =
         if not _bootstrap_required(db):
             raise _bootstrap_already_done(guard_key)
 
+        # H-219 (Review R1-3): Ersteinrichtung ist ein Systemvorgang ohne
+        # Mandantenkontext; unter PostgreSQL-RLS wuerde der Admin-Insert sonst
+        # abgewiesen. Nach dem Commit wird die Session an das neue Konto gebunden.
+        set_operator_bypass(db, True)
         now = _now()
         admin = User(
             id=new_uuid(),
@@ -414,6 +418,8 @@ def bootstrap_admin(body: BootstrapAdminRequest, request: Request, db: Session =
             raise_if_check_violation(exc)
             raise _bootstrap_already_done(guard_key)
         db.refresh(admin)
+        set_operator_bypass(db, False)
+        bind_session_to_account(db, admin)
     # H11: Nach-Bootstrap-Schritte (main.py: CH-Referenzdaten anlegen statt als
     # Seiteneffekt in GET-Pfaden); idempotent, die Ersteinrichtung scheitert nie daran.
     try:
