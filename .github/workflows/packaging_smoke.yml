@@ -110,6 +110,14 @@ jobs:
             --exe ares-desktop/bundle/backend/ares-api.exe \
             --unpacked-dir ares-desktop/dist/win-unpacked 2>&1 | tee packaging-smoke.log
 
+      # H-217 C-G1-08 (SG1-C): Stueckliste (CycloneDX), Hash-Manifest und Release-Bundle
+      # aus dem GEBAUTEN Artefakt; danach sofort unabhaengig nachgerechnet.
+      - name: Release-Evidenz erzeugen (SBOM, Hash-Manifest, Bundle)
+        shell: bash
+        run: |
+          python scripts/release_evidence.py --unpacked-dir ares-desktop/dist/win-unpacked             --backend-exe ares-desktop/dist/win-unpacked/resources/backend/ares-api.exe --out-dir release-evidence
+          python scripts/release_evidence.py --unpacked-dir ares-desktop/dist/win-unpacked             --backend-exe ares-desktop/dist/win-unpacked/resources/backend/ares-api.exe --out-dir release-evidence --verify
+
       - name: Build veraendert keine versionierten Dateien
         shell: bash
         run: |
@@ -121,6 +129,8 @@ jobs:
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: packaging-smoke-evidence
-          path: packaging-smoke.log
+          path: |
+            packaging-smoke.log
+            release-evidence/
           if-no-files-found: warn
           retention-days: 30
