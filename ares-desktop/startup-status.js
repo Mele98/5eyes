@@ -36,6 +36,7 @@ const STARTUP_REASONS = Object.freeze({
   PACKAGED_SECRET_KEY_STORE_CREATE_FAILED: ['secret_key_store_create_failed', true],
   TENANT_KEK_UNAVAILABLE: ['tenant_kek_unavailable', false],
   DEPLOYMENT_MODE_INVALID: ['deployment_mode_invalid', false],
+  AUTHENTICATION_GUARD_UNAVAILABLE: ['auth_guard_unavailable', true],
   BACKEND_STARTUP_FAILED: ['backend_startup_failed', true],
 });
 

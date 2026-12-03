@@ -36,6 +36,7 @@ STARTUP_REASONS: dict[str, tuple[str, bool]] = {
     "PACKAGED_SECRET_KEY_STORE_CREATE_FAILED": ("secret_key_store_create_failed", True),
     "TENANT_KEK_UNAVAILABLE": ("tenant_kek_unavailable", False),
     "DEPLOYMENT_MODE_INVALID": ("deployment_mode_invalid", False),
+    "AUTHENTICATION_GUARD_UNAVAILABLE": ("auth_guard_unavailable", True),
     "BACKEND_STARTUP_FAILED": ("backend_startup_failed", True),
 }
 

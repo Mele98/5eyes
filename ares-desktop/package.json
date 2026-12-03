@@ -73,6 +73,7 @@
       "frontend/advisor-closing.js",
       "frontend/universe-readiness.js",
       "frontend/representation-form-check.js",
+      "frontend/twofa-reauth.js",
       "frontend/trade-list-preview.js",
       "frontend/goal-analysis-integrity.js",
       "frontend/advisory-log-finma.js",

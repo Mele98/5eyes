@@ -1073,6 +1073,10 @@ class Settings(BaseSettings):
         # jose->PyJWT-Umstellung); das wird jetzt als hartes Literal erzwungen.
         if self.algorithm != 'HS256':
             raise ValueError("algorithm must be 'HS256' (the only algorithm this app signs/verifies)")
+        # H-219 C-G1-17: im Produktionsmodus (inkl. gepackter EXE) darf der Login-Schutz
+        # nicht abgeschaltet werden; die Grenzwerte prueft der Feldvalidator (positiv).
+        if production and not self.login_rate_limit_enabled:
+            raise ValueError('production requires login_rate_limit_enabled=true')
         uses_postgres = bool(
             self.database_url
             and str(self.database_url).strip().lower().startswith(("postgresql://", "postgresql+"))

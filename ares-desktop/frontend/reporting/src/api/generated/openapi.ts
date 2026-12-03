@@ -17233,10 +17233,16 @@ export interface components {
             /** Tenant Id */
             tenant_id?: string | null;
         };
-        /** _TwoFACodeRequest */
-        _TwoFACodeRequest: {
+        /**
+         * _TwoFAReauthRequest
+         * @description H-219 C-G1-20 (SG1-G4): Faktorverwaltung nur mit frischer Wiederanmeldung --
+         *     aktuelles Passwort plus gueltiger Code; ein Access-Token allein genuegt nicht.
+         */
+        _TwoFAReauthRequest: {
             /** Code */
             code: string;
+            /** Current Password */
+            current_password: string;
         };
     };
     responses: never;
@@ -18630,7 +18636,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["_TwoFACodeRequest"];
+                "application/json": components["schemas"]["_TwoFAReauthRequest"];
             };
         };
         responses: {
@@ -18663,7 +18669,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["_TwoFACodeRequest"];
+                "application/json": components["schemas"]["_TwoFAReauthRequest"];
             };
         };
         responses: {
@@ -18694,7 +18700,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["_TwoFAReauthRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -18703,6 +18713,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

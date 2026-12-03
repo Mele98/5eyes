@@ -300,7 +300,7 @@ def test_disable_with_corrupt_enc_secret_returns_503_and_keeps_2fa(client, sessi
     )
     assert login.status_code == 200, login.text
     headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
-    r = client.post("/auth/2fa/disable", json={"code": "123456"}, headers=headers)
+    r = client.post("/auth/2fa/disable", json={"code": "123456", "current_password": "pw"}, headers=headers)
     assert r.status_code == 503, r.text
     with session_factory() as db:
         row = db.get(User, "h5")
@@ -316,7 +316,7 @@ def test_enable_with_corrupt_enc_secret_returns_503_and_stays_disabled(client, s
             totp_secret=_ENC_PREFIX + "corrupted-ciphertext-not-valid-fernet",
         )
     headers = _bearer(client, "h6")
-    r = client.post("/auth/2fa/enable", json={"code": "123456"}, headers=headers)
+    r = client.post("/auth/2fa/enable", json={"code": "123456", "current_password": "pw"}, headers=headers)
     assert r.status_code == 503, r.text
     with session_factory() as db:
         assert db.get(User, "h6").totp_enabled == 0

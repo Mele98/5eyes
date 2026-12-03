@@ -36,7 +36,7 @@ import models.tenant  # noqa  Sprint T1 (2026-06-08) — 3-Tier-Foundation
 import models.tax  # noqa
 import models.wealth  # noqa
 from routers.allocation import router as allocation_router, seed_reference_data_at_bootstrap
-from routers.auth import router as auth_router, users_router
+from routers.auth import router as auth_router, run_startup_probe as run_login_guard_startup_probe, users_router
 from routers.client_portal import router as client_portal_router
 from routers.cost_disclosure import router as cost_disclosure_router  # FIDLEG Art. 8/9 (2026-06-08)
 from routers.privacy import (  # PRIVACY-001 (2026-10-27); H10 C-DSG-03 Egress-Schutz
@@ -148,6 +148,11 @@ async def lifespan(app: FastAPI):
     except TenantDeploymentError as exc:
         logger.critical('Start abgebrochen: %s', exc)
         raise
+    # H-219 C-G1-17: Startprobe des Login-Schutzes (Schreiben/Lesen/Loeschen eines
+    # neutralen Pruefschluessels, gleiche Engine und Rolle wie der Login). Im
+    # Produktionsmodus (inkl. gepackter EXE) startet Ares ohne belastbaren Schutz
+    # nicht (services/login_guard.py::run_startup_probe).
+    run_login_guard_startup_probe()
     # H10 C-DSG-03 (DSG-Technikaudit 2026-11-11): ab hier laeuft jede
     # ausgehende Verbindung durch das Egress-Manifest (fail-closed); vor den
     # Schedulern, die Marktdaten holen.

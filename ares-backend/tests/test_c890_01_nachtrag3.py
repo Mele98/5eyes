@@ -145,7 +145,7 @@ def _enable_2fa(client, headers):
     from services import totp
 
     secret = client.post("/auth/2fa/setup", headers=headers).json()["secret"]
-    r = client.post("/auth/2fa/enable", headers=headers, json={"code": totp.totp_at(secret, time.time())})
+    r = client.post("/auth/2fa/enable", headers=headers, json={"code": totp.totp_at(secret, time.time()), "current_password": "Selbstgesetzt-C890"})
     assert r.status_code == 200, r.text
     return secret
 

@@ -141,3 +141,12 @@
   script.defer = true;
   (document.head || document.documentElement).appendChild(script);
 })();
+
+// H-219 C-G1-20: 2FA-Verwaltung nur mit aktuellem Passwort (frische Wiederanmeldung).
+(function () {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+  var script = document.createElement('script');
+  script.src = './twofa-reauth.js';
+  script.defer = true;
+  (document.head || document.documentElement).appendChild(script);
+})();

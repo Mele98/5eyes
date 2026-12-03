@@ -107,13 +107,15 @@ def _enable_2fa(client, uid, pw):
     h = _headers(client, uid, pw)
     secret = client.post("/auth/2fa/setup", headers=h).json()["secret"]
     code = totp.totp_at(secret, time.time())
-    body = client.post("/auth/2fa/enable", headers=h, json={"code": code}).json()
+    body = client.post("/auth/2fa/enable", headers=h, json={"code": code, "current_password": pw}).json()
     return secret, body["recovery_codes"]
 
 
 # ── #27 Passwort-Reset ───────────────────────────────────────────────────────
 
-def test_reset_request_is_generic_and_issues_token(client, session_factory):
+def test_reset_request_is_generic_and_issues_token(client, session_factory, monkeypatch):
+    import routers.auth as auth_router
+    monkeypatch.setattr(auth_router, "send_password_reset_email", lambda *a, **kw: True)
     _seed_user(session_factory, "r1", "pw")
     r = client.post("/auth/password-reset/request", json={"username": "r1"})
     assert r.status_code == 200
@@ -319,7 +321,12 @@ def test_regenerate_invalidates_old_codes(client, session_factory, monkeypatch):
     _seed_user(session_factory, "u3", "pw")
     secret, codes = _enable_2fa(client, "u3", "pw")
     h = _headers(client, "u3", "pw", secret, monkeypatch)
-    new = client.post("/auth/2fa/recovery/regenerate", headers=h).json()["recovery_codes"]
+    # H-219 C-G1-20: Rotation nur mit aktuellem Passwort und frischem Code
+    # (naechster Zeitschritt, der Login-Code ist bereits verbraucht).
+    further = time.time() + 30
+    monkeypatch.setattr(time, "time", lambda: further)
+    body = {"code": totp.totp_at(secret, time.time()), "current_password": "pw"}
+    new = client.post("/auth/2fa/recovery/regenerate", headers=h, json=body).json()["recovery_codes"]
     assert set(new).isdisjoint(set(codes))
     # Alter Code greift nicht mehr.
     assert client.post("/auth/login", json={"username": "u3", "password": "pw", "totp_code": codes[0]}).status_code == 401
@@ -350,7 +357,7 @@ def test_disable_clears_recovery_codes(client, session_factory, monkeypatch):
     further = time.time() + 30
     monkeypatch.setattr(time, "time", lambda: further)
     code = totp.totp_at(secret, time.time())
-    assert client.post("/auth/2fa/disable", headers=h, json={"code": code}).status_code == 200
+    assert client.post("/auth/2fa/disable", headers=h, json={"code": code, "current_password": "pw"}).status_code == 200
     with session_factory() as s:
         assert not s.query(User).filter_by(id="u5").first().totp_recovery_codes
 
@@ -358,7 +365,8 @@ def test_disable_clears_recovery_codes(client, session_factory, monkeypatch):
 def test_regenerate_requires_2fa_active(client, session_factory):
     _seed_user(session_factory, "u6", "pw")
     h = _headers(client, "u6", "pw")
-    r = client.post("/auth/2fa/recovery/regenerate", headers=h)
+    r = client.post("/auth/2fa/recovery/regenerate", headers=h,
+                    json={"code": "000000", "current_password": "pw"})
     assert r.status_code == 400
 
 

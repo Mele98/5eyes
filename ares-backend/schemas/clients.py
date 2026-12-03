@@ -4,7 +4,7 @@ from pydantic import BaseModel, ValidationInfo, field_validator, model_validator
 from pydantic_core import PydanticCustomError
 from typing import Optional, Literal
 from core.reason_codes import ReasonCode
-from schemas.common import BaseResponse
+from schemas.common import BaseResponse, password_policy_violation  # noqa: F401 -- H-219: Re-Export fuer routers.clients (Kundenportal-Zugang)
 
 # FIDLEG-STATE-001 (2026-08-27-Audit, docs/audits/2026-08-27-client-
 # classification-and-compliance-state-audit.md): einzige gueltige Werteliste

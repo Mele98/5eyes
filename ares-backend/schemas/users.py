@@ -1,7 +1,16 @@
 from pydantic import BaseModel, EmailStr, ValidationError, field_validator, model_validator
 from pydantic_core import PydanticCustomError
 from typing import Optional, Literal
-from schemas.common import BaseResponse
+from schemas.common import BaseResponse, password_policy_violation
+
+
+def _enforce_password_policy(value: str) -> str:
+    """H-219 C-G1-19: eine Passwort-Policy fuer alle Schemas (schemas/common.py);
+    SEC-006-Bytegrenze inklusive."""
+    violation = password_policy_violation(value)
+    if violation is not None:
+        raise PydanticCustomError(*violation)
+    return value
 
 
 class UserCreate(BaseModel):
@@ -29,14 +38,7 @@ class UserCreate(BaseModel):
     @field_validator('password')
     @classmethod
     def validate_password(cls, value: str) -> str:
-        if len(value) < 10:
-            raise PydanticCustomError("password_too_short", "Das Passwort muss mindestens 10 Zeichen lang sein.")
-        # SEC-006 (Codex-Audit 2026-08-25): bcrypt akzeptiert nur maximal 72
-        # Bytes und wirft sonst ein ValueError beim Hashen (unbehandelter 500
-        # statt einer klaren 422-Fehlermeldung an den Client).
-        if len(value.encode('utf-8')) > 72:
-            raise PydanticCustomError("password_too_long", "Das Passwort ist zu lang (höchstens 72 Byte).")
-        return value
+        return _enforce_password_policy(value)
 
 
 class UserUpdate(BaseModel):
@@ -169,14 +171,7 @@ class BootstrapAdminRequest(BaseModel):
     @field_validator('password')
     @classmethod
     def validate_password(cls, value: str) -> str:
-        if len(value) < 10:
-            raise PydanticCustomError("password_too_short", "Das Passwort muss mindestens 10 Zeichen lang sein.")
-        # SEC-006 (Codex-Audit 2026-08-25): bcrypt akzeptiert nur maximal 72
-        # Bytes und wirft sonst ein ValueError beim Hashen (unbehandelter 500
-        # statt einer klaren 422-Fehlermeldung an den Client).
-        if len(value.encode('utf-8')) > 72:
-            raise PydanticCustomError("password_too_long", "Das Passwort ist zu lang (höchstens 72 Byte).")
-        return value
+        return _enforce_password_policy(value)
 
 
 class LoginRequest(BaseModel):
@@ -191,14 +186,7 @@ class UserPasswordReset(BaseModel):
     @field_validator('new_password')
     @classmethod
     def validate_password(cls, value: str) -> str:
-        if len(value) < 10:
-            raise PydanticCustomError("password_too_short", "Das Passwort muss mindestens 10 Zeichen lang sein.")
-        # SEC-006 (Codex-Audit 2026-08-25): bcrypt akzeptiert nur maximal 72
-        # Bytes und wirft sonst ein ValueError beim Hashen (unbehandelter 500
-        # statt einer klaren 422-Fehlermeldung an den Client).
-        if len(value.encode('utf-8')) > 72:
-            raise PydanticCustomError("password_too_long", "Das Passwort ist zu lang (höchstens 72 Byte).")
-        return value
+        return _enforce_password_policy(value)
 
 
 class InviteCreate(BaseModel):
@@ -277,14 +265,7 @@ class InviteAccept(BaseModel):
     @field_validator('password')
     @classmethod
     def validate_password(cls, value: str) -> str:
-        if len(value) < 10:
-            raise PydanticCustomError("password_too_short", "Das Passwort muss mindestens 10 Zeichen lang sein.")
-        # SEC-006 (Codex-Audit 2026-08-25): bcrypt akzeptiert nur maximal 72
-        # Bytes und wirft sonst ein ValueError beim Hashen (unbehandelter 500
-        # statt einer klaren 422-Fehlermeldung an den Client).
-        if len(value.encode('utf-8')) > 72:
-            raise PydanticCustomError("password_too_long", "Das Passwort ist zu lang (höchstens 72 Byte).")
-        return value
+        return _enforce_password_policy(value)
 
 
 class TokenResponse(BaseModel):

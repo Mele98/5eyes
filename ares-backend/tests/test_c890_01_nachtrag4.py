@@ -95,7 +95,7 @@ def test_invite_accept_2fa_audited_with_ip_and_user_agent_and_origin_hint(client
     r = client.post("/auth/invite/accept", json={"token": token, "password": "Selbstgesetzt-C890"})
     ext = {"Authorization": "Bearer " + r.json()["access_token"]}
     secret = client.post("/auth/2fa/setup", headers=ext).json()["secret"]
-    assert client.post("/auth/2fa/enable", headers=ext, json={"code": totp.totp_at(secret, time.time())}).status_code == 200
+    assert client.post("/auth/2fa/enable", headers=ext, json={"code": totp.totp_at(secret, time.time()), "current_password": "Selbstgesetzt-C890"}).status_code == 200
     with session_factory() as db:
         uid = db.query(User).filter(User.username == "ext-4").one().id
         rows = {a.action: a for a in db.query(AuditLog).filter(AuditLog.record_id == uid).all()}

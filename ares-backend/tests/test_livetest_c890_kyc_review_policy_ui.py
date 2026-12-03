@@ -146,7 +146,7 @@ def _activate_reviewer(base, httpx, token):
     rev = {"Authorization": "Bearer " + r.json()["access_token"]}
     secret = httpx.post(base + "/auth/2fa/setup", headers=rev, timeout=30).json()["secret"]
     r = httpx.post(base + "/auth/2fa/enable", headers=rev, timeout=30,
-                   json={"code": totp.totp_at(secret, time.time())})
+                   json={"code": totp.totp_at(secret, time.time()), "current_password": PW2})
     assert r.status_code == 200, r.text
     return rev, secret
 

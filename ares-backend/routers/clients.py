@@ -21,6 +21,7 @@ from models.clients import (
 from models.mandates import Mandate
 from models.wealth import Cashflow, WealthPosition, WealthInflow
 from schemas.clients import (
+    password_policy_violation,
     ClientCreate, ClientUpdate, ClientResponse,
     ClientErasureRequest, ClientErasureResponse,
     NationalityCreate, NationalityResponse,
@@ -1819,12 +1820,10 @@ def create_client_login(
     password = str(body.get("password") or "")
     if not username:
         raise HTTPException(status_code=422, detail="username erforderlich")
-    if len(password) < 10:  # H-217 C-G1-12: wie beim Anlegen von Konten
-        raise HTTPException(status_code=422, detail="password muss mindestens 10 Zeichen lang sein")
-    # SEC-006 (Codex-Audit 2026-08-25): bcrypt akzeptiert nur maximal 72 Bytes
-    # und wirft sonst ein ValueError beim Hashen (unbehandelter 500).
-    if len(password.encode("utf-8")) > 72:
-        raise HTTPException(status_code=422, detail="password darf maximal 72 Bytes lang sein")
+    # H-219 C-G1-19: zentrale Passwort-Policy wie beim Anlegen von Konten (inkl. SEC-006).
+    violation = password_policy_violation(password)
+    if violation is not None:
+        raise HTTPException(status_code=422, detail=violation[1])
 
     existing_user = db.query(User).filter(
         User.username == username,

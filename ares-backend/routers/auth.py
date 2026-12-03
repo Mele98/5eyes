@@ -12,6 +12,7 @@ from models.bootstrap_lock import BootstrapLock
 from models.tenant import Tenant
 from models.users import User, AdviserRegistration
 from schemas.users import (
+    password_policy_violation,
     AdviserRegistrationCreate, AdviserRegistrationResponse, BootstrapAdminRequest,
     BootstrapStatusResponse, InviteAccept, InviteCreate, InvitePreview, InviteResponse,
     LoginRequest, RefreshTokenRequest, TokenResponse, UserCompromise, UserCreate, UserPasswordReset,
@@ -24,7 +25,7 @@ from services.auth import (
     _effective_strict_tenant_isolation, tenant_access_block_reason, tenant_id_for_new_record,
     extract_client_ip as _extract_client_ip,
 )
-from services.login_guard import login_attempt_guard
+from services.login_guard import log_reference, login_attempt_guard, run_startup_probe  # noqa: F401 -- run_startup_probe: Re-Export fuer main.py (Lifespan)
 from services.audit import log
 from services.password_audit import needs_rehash
 from services.totp import (
@@ -50,8 +51,11 @@ from core.db_integrity import raise_if_check_violation
 from pydantic import BaseModel as _BaseModel
 
 
-class _TwoFACodeRequest(_BaseModel):
+class _TwoFAReauthRequest(_BaseModel):
+    """H-219 C-G1-20 (SG1-G4): Faktorverwaltung nur mit frischer Wiederanmeldung --
+    aktuelles Passwort plus gueltiger Code; ein Access-Token allein genuegt nicht."""
     code: str
+    current_password: str
 
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
@@ -241,10 +245,63 @@ def _totp_replay_check_and_record(db: Session, user: User, code: str, code_count
 
 
 def _login_guard_key(request: Request, username: str) -> str:
+    """Quell-Schluessel fuer die oeffentlichen Nebenpfade (Refresh, Bootstrap,
+    Reset, Einladung): vertrauenswuerdig ermittelte Client-IP (bestehende
+    Proxy-Policy in ``_extract_client_ip``), sonst der uebergebene Ersatz. Die
+    Aufrufer stellen ein eigenes Praefix voran, damit sich Pfade nicht
+    gegenseitig zuruecksetzen."""
     client_ip = _extract_client_ip(request)
     if client_ip:
         return client_ip
     return username
+
+
+def _login_buckets(request: Request, username: str) -> tuple[str, ...]:
+    """H-219 C-G1-18 (SG1-G2): zwei unabhaengige Buckets fuer /login.
+
+    - Identitaet: kanonischer Benutzername (bekannte und unbekannte Konten
+      identisch), greift auch bei wechselnder IP;
+    - Quelle: vertrauenswuerdige Client-IP (nur ueber die Proxy-Policy).
+    Beide muessen erlauben, jeder darf sperren. Eine erfolgreiche Anmeldung
+    setzt NUR den eigenen Identitaets-Bucket zurueck -- frueher loeschte der
+    Erfolg eines beliebigen (auch eigenen) Kontos den IP-Zaehler und machte
+    die Sperre fuer fremde Konten umgehbar. Gespeichert wird nur ein keyed
+    Hash (services/login_guard.py).
+    """
+    buckets = ["login-user:" + (username or "")]
+    client_ip = _extract_client_ip(request)
+    if client_ip:
+        buckets.append("login-ip:" + client_ip)
+    return tuple(buckets)
+
+
+def _guard_check_all(buckets) -> None:
+    for bucket in buckets:
+        decision = login_attempt_guard.check(bucket)
+        if not decision.allowed:
+            raise HTTPException(
+                status_code=429,
+                detail=decision.reason or "Zu viele Fehlversuche. Bitte später erneut versuchen.",
+                headers={"Retry-After": str(decision.retry_after_seconds)},
+            )
+
+
+def _guard_failure_all(buckets) -> int:
+    """Fehlversuch in jedem Bucket verbuchen; liefert das laengste Retry-After."""
+    retry_after = 0
+    for bucket in buckets:
+        retry_after = max(retry_after, login_attempt_guard.register_failure(bucket).retry_after_seconds)
+    return retry_after
+
+
+_DUMMY_PASSWORD_HASH: list[str] = []
+
+
+def _burn_password_check(password: str) -> None:
+    """Gleicher bcrypt-Aufwand fuer unbekannte Konten (keine Timing-Enthuellung)."""
+    if not _DUMMY_PASSWORD_HASH:
+        _DUMMY_PASSWORD_HASH.append(hash_password(secrets.token_urlsafe(24)))
+    verify_password(password or "", _DUMMY_PASSWORD_HASH[0])
 
 # ── Auth ───────────────────────────────────────────────────────────────────────
 
@@ -377,29 +434,28 @@ def bootstrap_admin(body: BootstrapAdminRequest, request: Request, db: Session =
 
 @router.post("/login", response_model=TokenResponse)
 def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
-    guard_key = _login_guard_key(request, body.username)
-    decision = login_attempt_guard.check(guard_key)
-    if not decision.allowed:
-        raise HTTPException(
-            status_code=429,
-            detail=decision.reason or "Zu viele Fehlversuche. Bitte später erneut versuchen.",
-            headers={"Retry-After": str(decision.retry_after_seconds)},
-        )
+    buckets = _login_buckets(request, body.username)
+    identity_bucket = buckets[0]
+    _guard_check_all(buckets)
 
     user = db.query(User).filter(
         User.username == body.username,
         User.deleted_at.is_(None)
     ).first()
+    if user is None:
+        _burn_password_check(body.password)
     if not user or not verify_password(body.password, user.password_hash):
-        failure = login_attempt_guard.register_failure(guard_key)
+        retry_after = _guard_failure_all(buckets)
+        # H-219 C-G1-21: keine Rohkennung, keine IP im Log -- nur gekuerzte keyed
+        # Referenzen (korrelierbar, nicht umkehrbar) und die Request-ID.
         logger.warning(
-            "Login failed | username=%s guard_key=%s request_id=%s retry_after=%s",
-            body.username,
-            guard_key,
+            "Login failed | identity_ref=%s source_ref=%s request_id=%s retry_after=%s",
+            log_reference(identity_bucket),
+            log_reference(buckets[1]) if len(buckets) > 1 else "-",
             getattr(request.state, 'request_id', 'n/a'),
-            failure.retry_after_seconds,
+            retry_after,
         )
-        headers = {"Retry-After": str(failure.retry_after_seconds)} if failure.retry_after_seconds else None
+        headers = {"Retry-After": str(retry_after)} if retry_after else None
         raise HTTPException(status_code=401, detail="Benutzername oder Passwort falsch", headers=headers)
     # Kontrollrunde 2026-09-21 (Password-Audit-Nachtrag): lazy Rehash-on-
     # Auth (services/password_audit.py existierte bereits seit Sprint U-57,
@@ -447,23 +503,25 @@ def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
                     ip_address=_extract_client_ip(request))
                 db.commit()
             else:
-                failure = login_attempt_guard.register_failure(guard_key)
+                retry_after = _guard_failure_all(buckets)
                 if secret_error is not None:
                     raise _totp_storage_http_error(
                         secret_error, user=user, context="login",
                         detail=_TOTP_VERIFY_UNAVAILABLE_DETAIL, request=request,
                     )
-                headers = {"Retry-After": str(failure.retry_after_seconds)} if failure.retry_after_seconds else None
+                headers = {"Retry-After": str(retry_after)} if retry_after else None
                 raise HTTPException(status_code=401, detail="2FA-Code falsch", headers=headers)
         else:
             # AUTH-06: gueltiger TOTP-Code — aber schon in diesem/einem
             # frueheren Zeitschritt verwendet (Replay, z.B. mitgelesener Code)?
             if _totp_replay_check_and_record(db, user, code, code_counter):
-                failure = login_attempt_guard.register_failure(guard_key)
-                headers = {"Retry-After": str(failure.retry_after_seconds)} if failure.retry_after_seconds else None
+                retry_after = _guard_failure_all(buckets)
+                headers = {"Retry-After": str(retry_after)} if retry_after else None
                 raise HTTPException(status_code=401, detail="2FA-Code bereits verwendet", headers=headers)
 
-    login_attempt_guard.register_success(guard_key)
+    # H-219 C-G1-17: nur der eigene Identitaets-Bucket; ein Guard-Fehler wirft
+    # LoginGuardUnavailable (503) VOR jeder Tokenausgabe.
+    login_attempt_guard.register_success(identity_bucket)
     user.last_login_at = _now()
     db.commit()
     db.refresh(user)
@@ -568,7 +626,9 @@ def refresh_access_token(body: RefreshTokenRequest, request: Request, db: Sessio
     Rate-limited wie /login (derselbe Guard, IP-basiert), da der Endpoint
     ohne vorherige Authentifizierung erreichbar ist.
     """
-    guard_key = _login_guard_key(request, "refresh")
+    # H-219: eigenes Praefix -- vorher teilte der Refresh den nackten IP-Schluessel
+    # mit /login, ein gueltiger Refresh setzte so den Login-Zaehler zurueck.
+    guard_key = "refresh:" + _login_guard_key(request, "anon")
     decision = login_attempt_guard.check(guard_key)
     if not decision.allowed:
         raise HTTPException(
@@ -632,14 +692,10 @@ def change_password(
     sich niemand aussperrt."""
     if not verify_password(body.current_password or "", current_user.password_hash or ""):
         raise HTTPException(status_code=400, detail="Aktuelles Passwort ist falsch.")
-    # H-217 C-G1-12: dieselbe Mindestlaenge wie beim Anlegen (schemas/users.py, 10) -- vorher
-    # liess der Wechsel ein schwaecheres Passwort (8) zu als die Erstellung.
-    if len(body.new_password or "") < 10:
-        raise HTTPException(status_code=422, detail="Neues Passwort muss mindestens 10 Zeichen haben.")
-    # SEC-006 (Codex-Audit 2026-08-25): bcrypt akzeptiert nur maximal 72 Bytes
-    # und wirft sonst ein ValueError beim Hashen (unbehandelter 500).
-    if len((body.new_password or "").encode("utf-8")) > 72:
-        raise HTTPException(status_code=422, detail="Neues Passwort darf maximal 72 Bytes lang sein.")
+    # H-219 C-G1-19: zentrale Passwort-Policy (Mindestlaenge wie beim Anlegen, SEC-006-Bytegrenze).
+    violation = password_policy_violation(body.new_password)
+    if violation is not None:
+        raise HTTPException(status_code=422, detail=violation[1])
     if body.new_password == body.current_password:
         raise HTTPException(status_code=422, detail="Neues Passwort muss sich vom aktuellen unterscheiden.")
     # 2026-07-25 (Generalaudit): analog zu AUTH-04 (Logout) -- ein bereits
@@ -721,13 +777,16 @@ def _twofa_mgmt_guard_key(user_id: str) -> str:
     return "2fa-mgmt:" + str(user_id)
 
 
-@router.post("/2fa/enable")
-def twofa_enable(body: _TwoFACodeRequest, db: Session = Depends(get_db),
-                 current_user: User = Depends(get_current_user), request: Request = None):
-    """Aktiviert 2FA nach Bestaetigung eines gueltigen Codes aus dem Authenticator."""
-    if not current_user.totp_secret:
-        raise HTTPException(status_code=400, detail="Kein 2FA-Setup ausstehend. Zuerst /auth/2fa/setup.")
-    guard_key = _twofa_mgmt_guard_key(current_user.id)
+def _require_current_password(current_password: str | None, user: User, guard_key: str) -> None:
+    """H-219 C-G1-20: frische Wiederanmeldung fuer hochsensible Faktoraktionen.
+    Fehlversuche zaehlen auf denselben user_id-Guard wie falsche Codes."""
+    if not verify_password(current_password or "", user.password_hash or ""):
+        failure = login_attempt_guard.register_failure(guard_key)
+        headers = {"Retry-After": str(failure.retry_after_seconds)} if failure.retry_after_seconds else None
+        raise HTTPException(status_code=401, detail="Aktuelles Passwort ist falsch.", headers=headers)
+
+
+def _guard_check(guard_key: str) -> None:
     decision = login_attempt_guard.check(guard_key)
     if not decision.allowed:
         raise HTTPException(
@@ -735,6 +794,18 @@ def twofa_enable(body: _TwoFACodeRequest, db: Session = Depends(get_db),
             detail=decision.reason or "Zu viele Fehlversuche. Bitte später erneut versuchen.",
             headers={"Retry-After": str(decision.retry_after_seconds)},
         )
+
+
+@router.post("/2fa/enable")
+def twofa_enable(body: _TwoFAReauthRequest, db: Session = Depends(get_db),
+                 current_user: User = Depends(get_current_user), request: Request = None):
+    """Aktiviert 2FA nach Bestaetigung eines gueltigen Codes aus dem Authenticator."""
+    # H-219 C-G1-20: aktuelles Passwort und gueltiger Code (frische Wiederanmeldung).
+    if not current_user.totp_secret:
+        raise HTTPException(status_code=400, detail="Kein 2FA-Setup ausstehend. Zuerst /auth/2fa/setup.")
+    guard_key = _twofa_mgmt_guard_key(current_user.id)
+    _guard_check(guard_key)
+    _require_current_password(body.current_password, current_user, guard_key)
     try:
         code_counter = totp_match_counter(load_totp_secret(db, current_user), body.code)
     except TotpSecretStorageError as exc:
@@ -774,19 +845,15 @@ def twofa_enable(body: _TwoFACodeRequest, db: Session = Depends(get_db),
 
 
 @router.post("/2fa/disable")
-def twofa_disable(body: _TwoFACodeRequest, db: Session = Depends(get_db),
+def twofa_disable(body: _TwoFAReauthRequest, db: Session = Depends(get_db),
                   current_user: User = Depends(get_current_user)):
     """Deaktiviert 2FA (erfordert einen gueltigen Code) und loescht das Secret."""
+    # H-219 C-G1-20: aktuelles Passwort und gueltiger Code (frische Wiederanmeldung).
     if not getattr(current_user, "totp_enabled", 0):
         return {"enabled": False}
     guard_key = _twofa_mgmt_guard_key(current_user.id)
-    decision = login_attempt_guard.check(guard_key)
-    if not decision.allowed:
-        raise HTTPException(
-            status_code=429,
-            detail=decision.reason or "Zu viele Fehlversuche. Bitte später erneut versuchen.",
-            headers={"Retry-After": str(decision.retry_after_seconds)},
-        )
+    _guard_check(guard_key)
+    _require_current_password(body.current_password, current_user, guard_key)
     try:
         code_counter = totp_match_counter(load_totp_secret(db, current_user), body.code)
     except TotpSecretStorageError as exc:
@@ -827,11 +894,34 @@ def twofa_recovery_status(current_user: User = Depends(get_current_user)):
 
 
 @router.post("/2fa/recovery/regenerate")
-def twofa_recovery_regenerate(db: Session = Depends(get_db),
+def twofa_recovery_regenerate(body: _TwoFAReauthRequest, db: Session = Depends(get_db),
                               current_user: User = Depends(get_current_user)):
     """Erzeugt einen NEUEN Satz Recovery-Codes (alte werden ungueltig). 2FA muss aktiv sein."""
+    # H-219 C-G1-20: vorher genuegte ein Access-Token -- ein entwendetes Token konnte
+    # die legitimen Codes entwerten und neue auslesen. Jetzt: aktuelles Passwort und
+    # gueltiger, noch nicht verwendeter TOTP-Code (Replay-Schutz macht parallele
+    # Rotationen mit demselben Code unmoeglich: hoechstens eine gewinnt).
     if not getattr(current_user, "totp_enabled", 0):
         raise HTTPException(status_code=400, detail="2FA ist nicht aktiv.")
+    guard_key = _twofa_mgmt_guard_key(current_user.id)
+    _guard_check(guard_key)
+    _require_current_password(body.current_password, current_user, guard_key)
+    try:
+        code_counter = totp_match_counter(load_totp_secret(db, current_user), body.code)
+    except TotpSecretStorageError as exc:
+        raise _totp_storage_http_error(
+            exc, user=current_user, context="2fa_recovery_regenerate",
+            detail=_TOTP_VERIFY_UNAVAILABLE_DETAIL,
+        ) from None
+    if code_counter is None:
+        failure = login_attempt_guard.register_failure(guard_key)
+        headers = {"Retry-After": str(failure.retry_after_seconds)} if failure.retry_after_seconds else None
+        raise HTTPException(status_code=401, detail="2FA-Code falsch", headers=headers)
+    if _totp_replay_check_and_record(db, current_user, body.code, code_counter):
+        failure = login_attempt_guard.register_failure(guard_key)
+        headers = {"Retry-After": str(failure.retry_after_seconds)} if failure.retry_after_seconds else None
+        raise HTTPException(status_code=401, detail="2FA-Code bereits verwendet", headers=headers)
+    login_attempt_guard.register_success(guard_key)
     ensure_account_recovery_columns(db)
     codes, blob = generate_recovery_codes()
     current_user.totp_recovery_codes = blob
@@ -921,24 +1011,26 @@ def password_reset_request(body: _PasswordResetRequest, request: Request,
     ).first()
     if not user or not user.is_active:
         return generic
-    token = issue_reset_token(user)
-    user.updated_at = _now()
-    db.commit()
+    # H-219 C-G1-22 (SG1-G5): der Token wird erst gespeichert, wenn der Versand
+    # angenommen wurde. Ohne vertrauenswuerdige Link-Basis (RECOV-001) oder bei
+    # nicht zustellbarer Mail (kein SMTP, Versandfehler) bleibt der Kontozustand
+    # unveraendert -- ein vorher gueltiger, zugestellter Reset wird nicht
+    # verdraengt. Die Antwort bleibt in jedem Fall dieselbe (keine Enumeration);
+    # der Link wird nie protokolliert.
+    token = issue_reset_token(user)  # setzt Hash/Ablauf nur im Speicher
     reset_link = _reset_link_for(request, token)
     if reset_link is None:
-        # RECOV-001 (Codex-Audit 2026-08-27): externes/Multi-Tenant-
-        # Deployment ohne konfiguriertes public_base_url -- die Origin aus
-        # dem Client-kontrollierten Host-Header ist hier nicht
-        # vertrauenswuerdig genug fuer einen Reset-Bearer-Link. Fail-closed:
-        # Mail wird NICHT versendet (der Token bleibt gueltig, aber ohne
-        # Mail unbenutzbar). Kein anderes Antwortverhalten (Anti-
-        # Enumeration bleibt gewahrt), nur ein Server-seitiges Warn-Log.
+        db.rollback()
         logger.warning(
             "password_reset_request: public_base_url nicht konfiguriert, "
-            "Mail-Versand uebersprungen (fail-closed, siehe RECOV-001)."
+            "kein Token, kein Versand (fail-closed, RECOV-001/C-G1-22)."
         )
+    elif not send_password_reset_email(user.email, user.full_name, reset_link):
+        db.rollback()
+        logger.warning("password_reset_request: Mail nicht zustellbar, kein Token gespeichert (C-G1-22).")
     else:
-        send_password_reset_email(user.email, user.full_name, reset_link)
+        user.updated_at = _now()
+        db.commit()
     log(db, user_id=user.id, user_name=user.full_name,
         table_name="users", record_id=user.id, action="PASSWORD_RESET_REQUEST",
         ip_address=_extract_client_ip(request))
@@ -949,12 +1041,9 @@ def password_reset_request(body: _PasswordResetRequest, request: Request,
 @router.post("/password-reset/confirm")
 def password_reset_confirm(body: _PasswordResetConfirm, request: Request, db: Session = Depends(get_db)):
     """Setzt das Passwort per gueltigem, nicht abgelaufenem, einmaligem Token."""
-    if len((body.new_password or "")) < 10:  # H-217 C-G1-12: wie beim Anlegen
-        raise HTTPException(status_code=400, detail="Passwort muss mindestens 10 Zeichen haben.")
-    # SEC-006 (Codex-Audit 2026-08-25): bcrypt akzeptiert nur maximal 72 Bytes
-    # und wirft sonst ein ValueError beim Hashen (unbehandelter 500).
-    if len((body.new_password or "").encode("utf-8")) > 72:
-        raise HTTPException(status_code=400, detail="Passwort darf maximal 72 Bytes lang sein.")
+    violation = password_policy_violation(body.new_password)  # H-219 C-G1-19: zentrale Policy
+    if violation is not None:
+        raise HTTPException(status_code=400, detail=violation[1])
     ensure_account_recovery_columns(db)
     token_hash = hashlib.sha256((body.token or "").strip().encode("utf-8")).hexdigest()
     user = db.query(User).filter(

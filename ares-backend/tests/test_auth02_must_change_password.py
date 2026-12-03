@@ -179,4 +179,7 @@ def test_h217_every_password_path_uses_the_same_minimum():
                for name in ("routers/auth.py", "routers/clients.py", "schemas/users.py")}
     minima = {int(m) for text in sources.values()
               for m in re.findall(r"len\([^)]*password[^)]*\)\s*<\s*(\d+)", text)}
-    assert minima == {10}, minima
+    # H-219 C-G1-19: keine Router-/Schema-eigene Zahl mehr -- nur noch die zentrale Policy.
+    assert minima == set(), minima
+    from schemas.common import PASSWORD_MIN_CHARS
+    assert PASSWORD_MIN_CHARS == 10

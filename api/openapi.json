@@ -33859,17 +33859,23 @@
         "title": "_RevokeAllSessionsRequest",
         "type": "object"
       },
-      "_TwoFACodeRequest": {
+      "_TwoFAReauthRequest": {
+        "description": "H-219 C-G1-20 (SG1-G4): Faktorverwaltung nur mit frischer Wiederanmeldung --\naktuelles Passwort plus gueltiger Code; ein Access-Token allein genuegt nicht.",
         "properties": {
           "code": {
             "title": "Code",
             "type": "string"
+          },
+          "current_password": {
+            "title": "Current Password",
+            "type": "string"
           }
         },
         "required": [
-          "code"
+          "code",
+          "current_password"
         ],
-        "title": "_TwoFACodeRequest",
+        "title": "_TwoFAReauthRequest",
         "type": "object"
       }
     },
@@ -35967,7 +35973,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/_TwoFACodeRequest"
+                "$ref": "#/components/schemas/_TwoFAReauthRequest"
               }
             }
           },
@@ -36012,7 +36018,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/_TwoFACodeRequest"
+                "$ref": "#/components/schemas/_TwoFAReauthRequest"
               }
             }
           },
@@ -36053,6 +36059,16 @@
       "post": {
         "description": "Erzeugt einen NEUEN Satz Recovery-Codes (alte werden ungueltig). 2FA muss aktiv sein.",
         "operationId": "twofa_recovery_regenerate_auth_2fa_recovery_regenerate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/_TwoFAReauthRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -36061,6 +36077,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "security": [

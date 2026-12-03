@@ -760,6 +760,11 @@ const BACKEND_START_MESSAGES = Object.freeze({
     text: 'Die gespeicherte Betriebsart (Einzelfirma) passt nicht zum Datenbestand. Ares startet nicht, damit Firmendaten getrennt bleiben.',
     steps: [SUPPORT_STEP],
   },
+  AUTHENTICATION_GUARD_UNAVAILABLE: {
+    title: 'Anmeldeschutz nicht verfügbar',
+    text: 'Ares konnte den Schutz gegen wiederholte Fehlanmeldungen nicht prüfen und startet deshalb nicht. Es wurden keine Daten verändert.',
+    steps: ['Ares schliessen und erneut starten.', 'Prüfen, ob genügend freier Speicherplatz vorhanden ist.', SUPPORT_STEP],
+  },
   BACKEND_STARTUP_FAILED: {
     title: 'Ares konnte nicht starten',
     text: 'Der lokale Ares-Dienst hat den Start abgebrochen.',

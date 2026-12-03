@@ -270,7 +270,12 @@ GOLDEN_SORTED_TABLES_SHA256 = "301a4b71c45c0732cd1165fbc89c765384f16c1835ce65eb2
 # H-217 C-G1-12: nur die description von POST /auth/change-password (">=8" -> ">=10"
 # Zeichen); kein Pfad/kein Feld geaendert (Feld-Diff api/openapi.json: 1 geaenderte
 # description-Zeile, export_openapi.py; TS-Typen enthalten keine descriptions).
-GOLDEN_OPENAPI_SHA256 = "b0192cd296d63c830e427d8322bed5a7ae41c1965096980dbacb1e7a64b0286d"
+# H-219 C-G1-20: POST /auth/2fa/enable|disable|recovery/regenerate verlangen jetzt
+# current_password (Schema _TwoFACodeRequest -> _TwoFAReauthRequest; regenerate erhaelt
+# erstmals einen Request-Body samt 422). Bewusste, sicherheitsbedingte Vertragsaenderung
+# (Feld-Diff api/openapi.json: 31 hinzugefuegte, 5 geaenderte Zeilen, export_openapi.py;
+# TS-Typen per gen-api-types; Oberflaeche sendet das Feld, twofa-reauth.js).
+GOLDEN_OPENAPI_SHA256 = "fb17d37b2cca0a3be587c65f85d26de84a2785bfc9b2fe396d95b342e6c5f7f1"
 
 _PROBE = """
 import hashlib, json
