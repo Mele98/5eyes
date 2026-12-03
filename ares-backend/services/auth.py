@@ -139,6 +139,31 @@ def find_user_for_authentication(db: Session, *criteria) -> Optional[User]:
     return user
 
 
+def find_user_for_password_reset(db: Session, ident: str) -> Optional[User]:
+    """H-222 (Ersatzpruefung, Notiz): Passwort-Reset ueber Benutzername ODER
+    E-Mail. Der Benutzername ist systemweit eindeutig; die E-Mail nicht. Vorher
+    waehlte ``.first()`` bei mehrfach vergebener E-Mail ein beliebiges Konto
+    (unter der Vor-Login-Lesung auch mandantenuebergreifend). Jetzt: zuerst
+    Benutzername; per E-Mail nur, wenn genau EIN aktives Konto sie traegt --
+    sonst kein Reset (die Antwort bleibt generisch, keine Enumeration)."""
+    ident = (ident or "").strip()
+    if not ident:
+        return None
+    user = find_user_for_authentication(db, User.deleted_at.is_(None), User.username == ident)
+    if user is not None:
+        return user
+    with operator_bypass(db):
+        matches = (
+            db.query(User.id)
+            .filter(User.deleted_at.is_(None), User.is_active == 1, User.email == ident)
+            .limit(2)
+            .all()
+        )
+    if len(matches) != 1:
+        return None
+    return find_user_for_authentication(db, User.id == matches[0][0], User.deleted_at.is_(None))
+
+
 def bind_session_to_account(db: Session, user: User) -> None:
     """Bindet die Session nach einer Vor-Login-Lesung an das gefundene Konto.
 

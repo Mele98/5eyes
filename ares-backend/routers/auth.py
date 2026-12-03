@@ -22,6 +22,7 @@ from services.auth import (
     hash_password, verify_password, create_access_token,
     get_current_user, require_admin, COMPLIANCE_REVIEWER_ROLE, CREDENTIALS_SET_BY_SELF,
     find_user_for_authentication, any_active_user_exists, bind_session_to_account, set_operator_bypass,
+    find_user_for_password_reset,
     short_user_agent,
     _effective_strict_tenant_isolation, tenant_access_block_reason, tenant_id_for_new_record,
     extract_client_ip as _extract_client_ip,
@@ -1016,9 +1017,7 @@ def password_reset_request(body: _PasswordResetRequest, request: Request,
     if not ident:
         return generic
     ensure_account_recovery_columns(db)
-    user = find_user_for_authentication(
-        db, User.deleted_at.is_(None), or_(User.username == ident, User.email == ident),
-    )
+    user = find_user_for_password_reset(db, ident)
     if not user or not user.is_active:
         return generic
     # H-219 C-G1-22 (SG1-G5): der Token wird erst gespeichert, wenn der Versand

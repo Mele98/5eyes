@@ -225,12 +225,14 @@ def test_postgres_h219_guard_failure_same_database(pg_auth):
     assert _guard_rows(scoped)[0] == before + 1  # Refresh-Fehler zaehlt im eigenen Bucket
 
 
-def test_postgres_h219_guard_unavailable_blocks_token(pg_auth):
+@pytest.mark.parametrize("privileges", ["INSERT, UPDATE, DELETE", "ALL"])
+def test_postgres_h219_guard_unavailable_blocks_token(pg_auth, privileges):
+    """Schreib- oder auch Leseausfall des Guards: immer typisiertes 503, nie Token."""
     client, SF, owner, scoped, role = pg_auth
     _seed(SF, "pg-down")
     with owner.begin() as conn:
         for table in GUARD_TABLES:
-            conn.execute(text(f"REVOKE INSERT, UPDATE, DELETE ON {_qi(table)} FROM {_qi(role)}"))
+            conn.execute(text(f"REVOKE {privileges} ON {_qi(table)} FROM {_qi(role)}"))
 
     for response in (_login(client, "pg-down"), _login(client, "pg-down", password="falsch-falsch-1")):
         assert response.status_code == 503, response.text
