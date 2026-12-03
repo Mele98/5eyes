@@ -88,6 +88,7 @@ ALLOWED_SUBDIRS: dict[str, frozenset[str]] = {
 
 REQUIRED_PATHS: tuple[str, ...] = (
     "ares-backend/requirements.txt",
+    "ares-backend/requirements-dev.txt",
     "ares-backend/tests/conftest.py",
     "ares-desktop/package.json",
     "ares-desktop/frontend/reporting/package-lock.json",

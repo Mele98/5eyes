@@ -57,6 +57,7 @@ jobs:
           cache: pip
           cache-dependency-path: |
             ares-backend/requirements.txt
+            ares-backend/requirements-dev.txt
             ares-backend/requirements-build.txt
             ares-backend/requirements-sqlcipher.txt
 
@@ -92,6 +93,9 @@ jobs:
           PYTHONDONTWRITEBYTECODE: '1'
         run: |
           (cd ares-desktop && node --test tests/startup-status.test.js)
+          # H-217 C-G1-13: Testwerkzeuge nur fuer diese Probe; die SBOM nimmt nur die
+          # Laufzeit-Huelle aus requirements.txt (scripts/release_evidence.py).
+          (cd ares-backend && pip install -r requirements-dev.txt)
           (cd ares-backend && python -m pytest tests/test_h208_s4b_startup_status.py -q -p no:cacheprovider -p no:randomly -rs             | tee ../startup-status-windows.log)
           if grep -q "SKIPPED" startup-status-windows.log; then echo "Reparse-Probe darf nicht uebersprungen werden"; exit 1; fi
 

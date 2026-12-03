@@ -60,7 +60,8 @@ def test_setup_python_uses_pip_cache(workflow_yaml):
         assert with_config.get("cache") == "pip", (
             f"pip-Cache fehlt in {job_id} — CI lädt requirements jedes Mal neu."
         )
-        assert with_config.get("cache-dependency-path") == "ares-backend/requirements.txt"
+        assert with_config.get("cache-dependency-path").split() == [  # Laufzeit + Dev (C-G1-13)
+            "ares-backend/requirements.txt", "ares-backend/requirements-dev.txt"]
 
 
 def test_setup_python_version_at_v6():
@@ -437,7 +438,7 @@ def test_sqlcipher_job_runs_real_driver_tests_and_is_pinned(workflow_yaml):
     assert set(job["strategy"]["matrix"]["os"]) == {"ubuntu-latest", "windows-latest"}
     assert job["env"]["ARES_REQUIRE_SQLCIPHER"] == "1"
     runs = "\n".join(s.get("run", "") for s in job["steps"])
-    assert "pip install -r requirements.txt" in runs
+    assert "pip install -r requirements-dev.txt" in runs
     assert "--require-hashes --only-binary=:all: -r requirements-sqlcipher.txt" in runs
     assert "tests/test_sqlcipher_engine_roundtrip.py" in runs
 

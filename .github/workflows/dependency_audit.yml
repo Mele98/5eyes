@@ -46,6 +46,12 @@ jobs:
           echo '## pip-audit ares-backend/requirements.txt' >> "$GITHUB_STEP_SUMMARY"
           pip-audit -r ares-backend/requirements.txt -f markdown --desc off | tee -a "$GITHUB_STEP_SUMMARY"
 
+      - name: pip-audit requirements-dev.txt (blockierend)
+        shell: bash
+        run: |
+          echo '## pip-audit ares-backend/requirements-dev.txt' >> "$GITHUB_STEP_SUMMARY"
+          pip-audit -r ares-backend/requirements-dev.txt -f markdown --desc off | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: pip-audit requirements-sqlcipher.txt (blockierend)
         shell: bash
         run: |

@@ -5,7 +5,8 @@ Erzeugt im Ausgabeordner:
 - ``hash-manifest.json``: SHA-256 und Groesse jeder Datei des ausgelieferten
   Programmordners (win-unpacked), sortiert;
 - ``sbom.cdx.json``: Stueckliste im CycloneDX-1.5-Format -- Python-Komponenten
-  der Build-Umgebung (die PyInstaller einbettet), npm-Komponenten aus den
+  der Laufzeit-Huelle aus requirements.txt/-sqlcipher.txt (C-G1-13; keine
+  Testwerkzeuge), npm-Komponenten aus den
   Lockdateien (Laufzeit ``required``, Build/Dev ``excluded``), Electron als
   Framework, Backend-EXE und app.asar als Dateikomponenten mit Hash;
 - ``release-evidence.json``: bindet Commit-SHA, Git-Tree und die Hashes von
@@ -19,11 +20,13 @@ import argparse
 import hashlib
 import importlib.metadata
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+BACKEND_ROOT = REPO_ROOT / "ares-backend"
 FORMAT = "ares-release-evidence/1"
 
 
@@ -54,15 +57,65 @@ def hash_manifest(unpacked: Path) -> dict:
     return {"format": FORMAT + "/manifest", "root": unpacked.name, "files": files}
 
 
-def python_components() -> list[dict]:
-    out = {}
+_REQ_NAME = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[([^\]]*)\])?")
+
+
+def _canonical(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def runtime_requirement_roots(files: tuple[Path, ...]) -> dict[str, set[str]]:
+    """Top-Level-Pakete (mit Extras) aus den Laufzeit-Requirements; -r/Optionen ignoriert."""
+    roots: dict[str, set[str]] = {}
+    for path in files:
+        if not path.is_file():
+            continue
+        for raw in path.read_text(encoding="utf-8").splitlines():
+            line = raw.split("#", 1)[0].strip()
+            if not line or line.startswith("-"):
+                continue
+            match = _REQ_NAME.match(line)
+            if match:
+                extras = {e.strip().lower() for e in (match.group(2) or "").split(",") if e.strip()}
+                roots.setdefault(_canonical(match.group(1)), set()).update(extras)
+    return roots
+
+
+def python_components(requirement_files: tuple[Path, ...] | None = None) -> list[dict]:
+    """H-217 C-G1-13: nur die Laufzeit-Huelle der Requirements (inkl. transitiver
+    Abhaengigkeiten und angeforderter Extras) -- Test-/Build-Werkzeuge der
+    Build-Umgebung gehoeren nicht in die Stueckliste des Produkts."""
+    from packaging.requirements import Requirement
+
+    files = requirement_files or (BACKEND_ROOT / "requirements.txt", BACKEND_ROOT / "requirements-sqlcipher.txt")
+    installed = {}
     for dist in importlib.metadata.distributions():
         name = str(dist.metadata.get("Name") or "").strip()
         if name:
-            key = name.lower().replace("_", "-")
-            out[key] = {"type": "library", "name": name, "version": dist.version,
-                        "purl": f"pkg:pypi/{key}@{dist.version}", "group": "python"}
-    return [out[k] for k in sorted(out)]
+            installed[_canonical(name)] = dist
+    extras_of: dict[str, set[str]] = {}
+    pending = list(runtime_requirement_roots(files).items())
+    while pending:
+        name, extras = pending.pop()
+        if name not in installed:
+            continue
+        known = extras_of.get(name)
+        if known is not None and extras <= known:
+            continue
+        known = (known or set()) | extras
+        extras_of[name] = known
+        for spec in installed[name].requires or []:
+            req = Requirement(spec)
+            envs = [{"extra": e} for e in sorted(known)] + [{"extra": ""}]
+            if req.marker is None or any(req.marker.evaluate(env) for env in envs):
+                pending.append((_canonical(req.name), {e.lower() for e in req.extras}))
+    out = []
+    for name in sorted(extras_of):
+        dist = installed[name]
+        display = str(dist.metadata.get("Name"))
+        out.append({"type": "library", "name": display, "version": dist.version,
+                    "purl": f"pkg:pypi/{name}@{dist.version}", "group": "python", "scope": "required"})
+    return out
 
 
 def npm_components(lockfile: Path, group: str) -> list[dict]:

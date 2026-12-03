@@ -44,13 +44,15 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
-          cache-dependency-path: ares-backend/requirements.txt
+          cache-dependency-path: |
+            ares-backend/requirements.txt
+            ares-backend/requirements-dev.txt
 
       - name: Install dependencies
         working-directory: ares-backend
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install -r requirements-dev.txt
 
       - name: Run security gate
         run: python scripts/security_gate.py
@@ -89,6 +91,7 @@ jobs:
           cache: pip
           cache-dependency-path: |
             ares-backend/requirements.txt
+            ares-backend/requirements-dev.txt
             ares-backend/requirements-sqlcipher.txt
 
       - name: Install dependencies (gepinnt, SQLCipher mit Hashes)
@@ -96,7 +99,7 @@ jobs:
         shell: bash
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install -r requirements-dev.txt
           pip install --require-hashes --only-binary=:all: -r requirements-sqlcipher.txt
           python -c "import sqlalchemy, sqlcipher3; c = sqlcipher3.connect(':memory:'); print('SQLAlchemy', sqlalchemy.__version__, '| SQLCipher', c.execute('PRAGMA cipher_version').fetchone()[0])"
 
@@ -208,13 +211,15 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
-          cache-dependency-path: ares-backend/requirements.txt
+          cache-dependency-path: |
+            ares-backend/requirements.txt
+            ares-backend/requirements-dev.txt
 
       - name: Install dependencies
         working-directory: ares-backend
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install -r requirements-dev.txt
 
       # F0-6 / A3 P0-5: api/openapi.json muss dem Code entsprechen. Export
       # ohne App-Lifespan (kein init_db, keine Seeds/Scheduler, Wegwerf-
@@ -316,13 +321,15 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
-          cache-dependency-path: ares-backend/requirements.txt
+          cache-dependency-path: |
+            ares-backend/requirements.txt
+            ares-backend/requirements-dev.txt
 
       - name: Install dependencies
         working-directory: ares-backend
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install -r requirements-dev.txt
 
       - name: Record shard selection
         working-directory: ares-backend
@@ -389,13 +396,15 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
-          cache-dependency-path: ares-backend/requirements.txt
+          cache-dependency-path: |
+            ares-backend/requirements.txt
+            ares-backend/requirements-dev.txt
 
       - name: Install dependencies
         working-directory: ares-backend
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install -r requirements-dev.txt
 
       - name: Record selection
         working-directory: ares-backend
@@ -616,13 +625,15 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
-          cache-dependency-path: ares-backend/requirements.txt
+          cache-dependency-path: |
+            ares-backend/requirements.txt
+            ares-backend/requirements-dev.txt
 
       - name: Install dependencies
         working-directory: ares-backend
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install -r requirements-dev.txt
 
       - name: Run pytest shard with coverage
         working-directory: ares-backend
@@ -666,13 +677,15 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
-          cache-dependency-path: ares-backend/requirements.txt
+          cache-dependency-path: |
+            ares-backend/requirements.txt
+            ares-backend/requirements-dev.txt
 
       - name: Install dependencies
         working-directory: ares-backend
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install -r requirements-dev.txt
 
       - name: Download coverage data
         uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
@@ -728,13 +741,15 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
-          cache-dependency-path: ares-backend/requirements.txt
+          cache-dependency-path: |
+            ares-backend/requirements.txt
+            ares-backend/requirements-dev.txt
 
       - name: Install dependencies
         working-directory: ares-backend
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install -r requirements-dev.txt
 
       - name: Run Postgres RLS adversarial tests
         working-directory: ares-backend
@@ -824,13 +839,15 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
-          cache-dependency-path: ares-backend/requirements.txt
+          cache-dependency-path: |
+            ares-backend/requirements.txt
+            ares-backend/requirements-dev.txt
 
       - name: Install backend test dependencies + Playwright + Chromium
         working-directory: ares-backend
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt playwright==1.62.0
+          pip install -r requirements-dev.txt playwright==1.62.0
           python -m playwright install --with-deps chromium
 
       - name: Kern-Integration Runde 2 KN-U gegen echtes KN-B-Backend (Playwright Pflicht)
@@ -862,13 +879,15 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
-          cache-dependency-path: ares-backend/requirements.txt
+          cache-dependency-path: |
+            ares-backend/requirements.txt
+            ares-backend/requirements-dev.txt
 
       - name: Install backend test dependencies
         working-directory: ares-backend
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install -r requirements-dev.txt
 
       - name: Kunden-PDF-Waechter und Neustart (Pflicht)
         working-directory: ares-backend
@@ -898,13 +917,15 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
-          cache-dependency-path: ares-backend/requirements.txt
+          cache-dependency-path: |
+            ares-backend/requirements.txt
+            ares-backend/requirements-dev.txt
 
       - name: Install backend test dependencies + Playwright + Chromium
         working-directory: ares-backend
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt playwright==1.62.0
+          pip install -r requirements-dev.txt playwright==1.62.0
           python -m playwright install --with-deps chromium
 
       - name: KN3-U Livetest gegen echtes Backend (Playwright Pflicht)
@@ -935,13 +956,15 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
-          cache-dependency-path: ares-backend/requirements.txt
+          cache-dependency-path: |
+            ares-backend/requirements.txt
+            ares-backend/requirements-dev.txt
 
       - name: Install backend test dependencies + Playwright + Chromium
         working-directory: ares-backend
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt playwright==1.62.0
+          pip install -r requirements-dev.txt playwright==1.62.0
           python -m playwright install --with-deps chromium
 
       - name: KN4-U Livetest gegen echtes Backend (Playwright Pflicht)
@@ -1005,13 +1028,15 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
-          cache-dependency-path: ares-backend/requirements.txt
+          cache-dependency-path: |
+            ares-backend/requirements.txt
+            ares-backend/requirements-dev.txt
 
       - name: Install backend test dependencies + Playwright + Chromium
         working-directory: ares-backend
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt playwright==1.62.0
+          pip install -r requirements-dev.txt playwright==1.62.0
           python -m playwright install --with-deps chromium
 
       # H9 N-892-06: Verhaltenstest ungesicherte Eingaben (Logout-Dialog,

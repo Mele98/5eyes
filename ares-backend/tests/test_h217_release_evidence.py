@@ -89,3 +89,19 @@ def test_workflow_builds_and_verifies_release_evidence_after_the_smoke():
     assert text.index("python scripts/packaging_smoke.py") < build
     assert "--verify" in text[build:]
     assert "release-evidence/" in text
+
+
+def test_c_g1_13_sbom_python_part_is_runtime_closure_without_test_tools():
+    """Testwerkzeuge der Build-Umgebung (pytest, httpx, ...) erscheinen nicht in der
+    Stueckliste; transitive Laufzeit-Abhaengigkeiten und Extras schon."""
+    comps = evidence.python_components()
+    names = {c["name"].lower() for c in comps}
+    assert {"sqlalchemy", "fastapi", "starlette", "numpy"} <= names
+    assert not names & {"pytest", "pytest-xdist", "httpx", "pypdf", "time-machine", "execnet"}
+    assert all(c["scope"] == "required" for c in comps)
+
+
+def test_requirement_roots_parse_extras_and_ignore_includes(tmp_path):
+    req = tmp_path / "r.txt"
+    req.write_text("-r other.txt\n# Kommentar\nuvicorn[standard]==0.30.6\nPyJWT[crypto]==2.15.1  # x\n", encoding="utf-8")
+    assert evidence.runtime_requirement_roots((req,)) == {"uvicorn": {"standard"}, "pyjwt": {"crypto"}}

@@ -53,10 +53,34 @@ def test_every_checkout_drops_credentials_and_every_workflow_is_read_only():
 
 
 def test_runtime_requirements_are_exact():
-    for line in (ROOT / "ares-backend" / "requirements.txt").read_text(encoding="utf-8").splitlines():
-        line = line.split("#", 1)[0].strip()
-        if line:
-            assert "==" in line and not re.search(r"(>=|<=|~=|!=|>|<)", line.replace("==", "")), line
+    for name in ("requirements.txt", "requirements-dev.txt"):
+        for line in (ROOT / "ares-backend" / name).read_text(encoding="utf-8").splitlines():
+            line = line.split("#", 1)[0].strip()
+            if line and line != "-r requirements.txt":
+                assert "==" in line and not re.search(r"(>=|<=|~=|!=|>|<)", line.replace("==", "")), (name, line)
+
+
+TEST_TOOLS = ("pytest", "pytest-cov", "pytest-rerunfailures", "pytest-xdist", "pytest-split", "execnet",
+              "pypdf", "time-machine", "httpx", "hypothesis", "mutmut", "playwright")
+
+
+def _names(text: str) -> set[str]:
+    return {re.split(r"[=\[<>~!]", line.split("#", 1)[0].strip(), 1)[0].lower()
+            for line in text.splitlines() if line.split("#", 1)[0].strip() and not line.startswith("-")}
+
+
+def test_c_g1_13_runtime_requirements_contain_no_test_tools():
+    """H-217 C-G1-13: Laufzeit (EXE/SBOM) und Testwerkzeuge getrennt."""
+    runtime = _names((ROOT / "ares-backend" / "requirements.txt").read_text(encoding="utf-8"))
+    dev_text = (ROOT / "ares-backend" / "requirements-dev.txt").read_text(encoding="utf-8")
+    assert not runtime & set(TEST_TOOLS), runtime & set(TEST_TOOLS)
+    assert [l for l in dev_text.splitlines() if l and not l.startswith("#")][0] == "-r requirements.txt"
+    assert {"pytest", "httpx", "pypdf"} <= _names(dev_text)
+    workflows = {p.name: p.read_text(encoding="utf-8") for p in WORKFLOWS}
+    assert "pip install -r requirements.txt" not in workflows["test.yml"]
+    assert "pip-audit -r ares-backend/requirements-dev.txt" in workflows["dependency_audit.yml"]
+    pack = workflows["packaging_smoke.yml"]
+    assert pack.index("pip install -r requirements-dev.txt") < pack.index("run: npm run pack")
 
 
 def test_dependency_audit_never_swallows_findings_and_pins_the_auditor():
