@@ -1,0 +1,91 @@
+"""H-217 C-G1-08 (SG1-C): Release-Evidenz aus dem gebauten Artefakt.
+
+Abnahme aus H-217: SBOM enthaelt stichprobenweise eine Python-, npm-, Electron-
+und eingebettete Komponente; SBOM und Hashmanifest aendern sich bei
+Binaermutation; das Release-Bundle bindet exakt SHA, Tree und Artefakthash.
+Das Artefakt wird hier als synthetischer Programmordner nachgebildet; den
+echten Lauf belegt der Windows-Job "Packaging Smoke".
+"""
+from __future__ import annotations
+
+import importlib.util
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+spec = importlib.util.spec_from_file_location("release_evidence", ROOT / "scripts" / "release_evidence.py")
+evidence = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(evidence)
+
+needs_electron = pytest.mark.skipif(
+    not (ROOT / "ares-desktop" / "node_modules" / "electron" / "package.json").is_file(),
+    reason="ares-desktop/node_modules nicht installiert (CI-Packaging-Job installiert sie)")
+
+
+def _artifact(tmp_path: Path) -> tuple[Path, Path]:
+    unpacked = tmp_path / "win-unpacked"
+    (unpacked / "resources" / "backend").mkdir(parents=True)
+    (unpacked / "Ares.exe").write_bytes(b"MZ-shell-synthetisch")
+    (unpacked / "resources" / "app.asar").write_bytes(b"asar-synthetisch")
+    exe = unpacked / "resources" / "backend" / "ares-api.exe"
+    exe.write_bytes(b"MZ-backend-synthetisch")
+    return unpacked, exe
+
+
+@needs_electron
+def test_sbom_contains_python_npm_electron_and_embedded_components(tmp_path):
+    unpacked, exe = _artifact(tmp_path)
+    evidence.build(unpacked, exe, tmp_path / "out")
+    sbom = json.loads((tmp_path / "out" / "sbom.cdx.json").read_text(encoding="utf-8"))
+    assert sbom["bomFormat"] == "CycloneDX" and sbom["specVersion"] == "1.5"
+    by_group = {}
+    for component in sbom["components"]:
+        by_group.setdefault(component["group"], []).append(component)
+    assert any(c["name"].lower() == "sqlalchemy" for c in by_group["python"])
+    assert any(c["name"] == "electron-updater" and c["scope"] == "required" for c in by_group["desktop"])
+    assert any(c["name"] == "react" and c["scope"] == "required" for c in by_group["reporting"])
+    assert any(c["name"] == "vite" and c["scope"] == "excluded" for c in by_group["reporting"])
+    assert by_group["runtime"][0]["name"] == "electron" and by_group["runtime"][0]["version"].split(".")[0].isdigit()
+    embedded = {c["name"] for c in by_group["embedded"]}
+    assert embedded == {"resources/backend/ares-api.exe", "resources/app.asar"}
+
+
+@needs_electron
+def test_bundle_binds_sha_tree_and_artifact_and_verify_detects_binary_mutation(tmp_path):
+    unpacked, exe = _artifact(tmp_path)
+    out = tmp_path / "out"
+    bundle = evidence.build(unpacked, exe, out)
+    head = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    tree = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD^{tree}"], capture_output=True, text=True).stdout.strip()
+    assert (bundle["head_sha"], bundle["tree_sha"]) == (head, tree)
+    assert bundle["backend_exe_sha256"] == evidence.sha256_file(exe)
+    assert evidence.verify(unpacked, exe, out) == []
+    before = (bundle["manifest_sha256"], bundle["sbom_sha256"])
+    exe.write_bytes(b"MZ-backend-manipuliert")
+    problems = evidence.verify(unpacked, exe, out)
+    assert any("Manifest" in p for p in problems) and any("Backend-EXE" in p for p in problems)
+    rebuilt = evidence.build(unpacked, exe, tmp_path / "out2")
+    assert rebuilt["manifest_sha256"] != before[0] and rebuilt["sbom_sha256"] != before[1]
+
+
+@needs_electron
+def test_tampered_evidence_files_are_detected(tmp_path):
+    unpacked, exe = _artifact(tmp_path)
+    out = tmp_path / "out"
+    evidence.build(unpacked, exe, out)
+    sbom_path = out / "sbom.cdx.json"
+    sbom = json.loads(sbom_path.read_text(encoding="utf-8"))
+    sbom["components"] = sbom["components"][1:]
+    sbom_path.write_text(json.dumps(sbom), encoding="utf-8")
+    assert any("SBOM" in p for p in evidence.verify(unpacked, exe, out))
+
+
+def test_workflow_builds_and_verifies_release_evidence_after_the_smoke():
+    text = (ROOT / ".github" / "workflows" / "packaging_smoke.yml").read_text(encoding="utf-8")
+    build = text.index("python scripts/release_evidence.py")
+    assert text.index("python scripts/packaging_smoke.py") < build
+    assert "--verify" in text[build:]
+    assert "release-evidence/" in text
