@@ -626,14 +626,16 @@ def change_password(
     current_user: User = Depends(get_current_user),
 ):
     """AUTH-02 (2026-07-19): Authentifizierter Passwortwechsel des eingeloggten
-    Users. Verifiziert das aktuelle Passwort, setzt das neue (>=8 Zeichen,
+    Users. Verifiziert das aktuelle Passwort, setzt das neue (>=10 Zeichen,
     verschieden) und loescht must_change_password. Bleibt bei gesetztem
     must_change_password ERREICHBAR (Ausnahme im get_current_user-Gate), damit
     sich niemand aussperrt."""
     if not verify_password(body.current_password or "", current_user.password_hash or ""):
         raise HTTPException(status_code=400, detail="Aktuelles Passwort ist falsch.")
-    if len(body.new_password or "") < 8:
-        raise HTTPException(status_code=422, detail="Neues Passwort muss mindestens 8 Zeichen haben.")
+    # H-217 C-G1-12: dieselbe Mindestlaenge wie beim Anlegen (schemas/users.py, 10) -- vorher
+    # liess der Wechsel ein schwaecheres Passwort (8) zu als die Erstellung.
+    if len(body.new_password or "") < 10:
+        raise HTTPException(status_code=422, detail="Neues Passwort muss mindestens 10 Zeichen haben.")
     # SEC-006 (Codex-Audit 2026-08-25): bcrypt akzeptiert nur maximal 72 Bytes
     # und wirft sonst ein ValueError beim Hashen (unbehandelter 500).
     if len((body.new_password or "").encode("utf-8")) > 72:
@@ -947,8 +949,8 @@ def password_reset_request(body: _PasswordResetRequest, request: Request,
 @router.post("/password-reset/confirm")
 def password_reset_confirm(body: _PasswordResetConfirm, request: Request, db: Session = Depends(get_db)):
     """Setzt das Passwort per gueltigem, nicht abgelaufenem, einmaligem Token."""
-    if len((body.new_password or "")) < 8:
-        raise HTTPException(status_code=400, detail="Passwort muss mindestens 8 Zeichen haben.")
+    if len((body.new_password or "")) < 10:  # H-217 C-G1-12: wie beim Anlegen
+        raise HTTPException(status_code=400, detail="Passwort muss mindestens 10 Zeichen haben.")
     # SEC-006 (Codex-Audit 2026-08-25): bcrypt akzeptiert nur maximal 72 Bytes
     # und wirft sonst ein ValueError beim Hashen (unbehandelter 500).
     if len((body.new_password or "").encode("utf-8")) > 72:
