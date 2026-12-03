@@ -68,6 +68,10 @@ KNOWN_UNRESOLVED: dict[tuple[str, str, str], int] = {
     # grund, FX-Befund, Signatur-/Handoff-Code des Aufrufers).
     ('services/allocation_publication_gate.py', '_channel_blocked', "str(getattr(code, 'value', code))"): 1,
     ('services/allocation_publication_gate.py', 'require_channel_envelope', 'code'): 2,
+    # H-215 C-H215-960-01: die Bereitschaftsanzeige reicht den Code der belegten
+    # Kundenausschluss-Pruefung (CustomerExclusionEvidence.raise_if_uncovered,
+    # katalogisierte DomainError-Codes) unveraendert durch -- kein eigener Produzent.
+    ('routers/review.py', '_universe_readiness', 'code'): 1,
     # N-925-07: Abbildung der zwei katalogisierten Engine-Codes (Mapping-Tabelle).
     ('core/middleware.py', 'typed_engine_error', 'code'): 1,
     # P5b / N-925R-01: Kundenportal reicht den Kanal-Code ins Audit durch (Kunde neutral).

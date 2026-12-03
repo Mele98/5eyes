@@ -169,4 +169,4 @@ def test_block_runs_before_run_creation_on_the_shared_pool():
     source = inspect.getsource(portfolio_engine.generate_recommendation_run)
     guard = source.index("require_configured_product_universe(products, jurisdiction=jurisdiction)")
     resolve = source.index("products = resolve_product_pool(db, mandate, run_context=run_context)")
-    assert resolve < guard < source.index("run = RecommendationRun(") < source.index("eligible_products = [")
+    assert resolve < guard < source.index("run = RecommendationRun(") < source.index("eligible_products = eligible_slot_products(")

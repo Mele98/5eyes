@@ -24,6 +24,7 @@ LOCKED = {
     ("GET", "/product-universe/readiness?jurisdiction=CH"): (200, json.dumps({
         "state": "PRODUCT_UNIVERSE_NOT_CONFIGURED", "pool_products": 0}).encode()),
     ("POST", "/mandates/m/recommendations/generate"): (409, b'{"detail":{"reason_code":"REFERENCE_DATA_PACKAGE_MISSING"}}'),
+    ("GET", "/mandates/m/recommendations"): (200, b"[]"),
     ("GET", "/mandates/m/recommendations/current/payload"): (409, b'{"detail":"Keine aktuelle Soll-Allokation gefunden."}'),
     ("GET", "/mandates/m/reports/kundeninformation.pdf"): (409, b'{"detail":{"reason_code":"CLIENT_INFORMATION_TENANT_DATA_MISSING"}}'),
 }
@@ -48,6 +49,12 @@ def test_locked_fresh_installation_passes():
     ({("POST", "/mandates/m/recommendations/generate"): (200, b"{}")}, "Empfehlungslauf"),
     ({("GET", "/mandates/m/recommendations/current/payload"): (200, b"{}")}, "Empfehlungslauf"),
     ({("GET", "/mandates/m/reports/kundeninformation.pdf"): (200, b"%PDF-1.4")}, "Kundeninformation"),
+    # H-215 C-H215-960-02: Textfragmente zaehlen nie, nur detail.reason_code
+    ({("POST", "/mandates/m/recommendations/generate"): (409, b'{"detail":"Soll-Allokation fehlt"}')}, "Empfehlungslauf"),
+    ({("POST", "/mandates/m/recommendations/generate"): (409, b'{"detail":"REFERENCE_DATA_PACKAGE_MISSING"}')}, "Empfehlungslauf"),
+    ({("POST", "/mandates/m/recommendations/generate"): (409, b'{"detail":{"reason_code":"ANDERER_CODE"}}')}, "Empfehlungslauf"),
+    ({("GET", "/mandates/m/recommendations"): (200, b'[{"id":"r1"}]')}, "Empfehlungslauf"),
+    ({("GET", "/mandates/m/reports/kundeninformation.pdf"): (409, b'{"detail":"CLIENT_INFORMATION_TENANT_DATA_MISSING"}')}, "Kundeninformation"),
 ])
 def test_every_deviation_is_red(override, needle):
     with pytest.raises(smoke.SmokeError, match=needle):

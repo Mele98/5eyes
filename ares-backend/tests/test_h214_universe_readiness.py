@@ -108,7 +108,7 @@ def test_incomplete_without_evidence_then_ready_with_evidence(session_factory, c
     fu._as(m["advisor_id"], "advisor", TENANT)
     summary = client.get(f"/mandates/{m['mandate_id']}/product-universe/readiness").json()
     assert summary["state"] == "READY"
-    assert set(summary) == {"jurisdiction", "state", "reason_code", "message", "missing_sub_asset_classes"}
+    assert set(summary) == {"jurisdiction", "state", "reason_code", "message", "missing_sub_asset_classes", "basis"}
 
 
 def test_positive_list_semantics_and_invalid_references(session_factory, client):
@@ -175,3 +175,81 @@ def test_recommendation_generate_keeps_typed_reference_data_refusal(session_fact
     r = client.post(f"/mandates/{m['mandate_id']}/recommendations/generate", json={})
     assert r.status_code == 409, r.text
     assert "REFERENCE_DATA_PACKAGE_MISSING" in r.text, r.text
+
+
+# --- H-215 C-H215-960-01: Bereitschaft und echter Produktlauf, dieselbe Kandidatensemantik ---
+
+def _ready_mandate_with_strategy(session_factory, client):
+    m = _seed(session_factory)
+    _catalog(session_factory)
+    _evidence_for_all(session_factory, m["mandate_id"])
+    fu._as(m["advisor_id"], "advisor", TENANT)
+    r = client.post(f"/mandates/{m['mandate_id']}/target-allocation/generate", json={"preferences": {}})
+    assert r.status_code == 200, r.text
+    fu._as("admin-ready", "admin", TENANT)
+    readiness = client.get(f"/mandates/{m['mandate_id']}/product-universe/readiness").json()
+    assert readiness["basis"] == "mandate" and readiness["state"] == "READY", readiness
+    return m, readiness
+
+
+def _exclude_from_eligibility(monkeypatch, predicate):
+    """Derselbe Eignungs-Matcher fuer Lauf und Anzeige (Engine importiert spaet aus
+    services.product_eligibility, der Router beim Laden)."""
+    import routers.review as review
+    import services.product_eligibility as eligibility
+
+    real = eligibility.is_eligible_candidate
+
+    def gated(db, product, **kwargs):
+        return False if predicate(product) else real(db, product, **kwargs)
+
+    monkeypatch.setattr(eligibility, "is_eligible_candidate", gated)
+    monkeypatch.setattr(review, "is_eligible_candidate", gated)
+
+
+def _generate(client, mandate_id):
+    return client.post(f"/mandates/{mandate_id}/recommendations/generate", json={"preferences": {}})
+
+
+def test_h215_case_x_evidenced_but_unsuitable_product_is_not_ready(session_factory, client, monkeypatch):
+    """Fall X: belegtes, aber fuer dieses Mandat ungeeignetes Produkt -> nicht READY,
+    und der Lauf findet fuer den Baustein ebenfalls keinen Kandidaten."""
+    m, readiness = _ready_mandate_with_strategy(session_factory, client)
+    slot = next(c for c in readiness["coverage"] if not c["fallback"])
+    sub, asset = slot["sub_asset_class"], slot["asset_class"]
+    _exclude_from_eligibility(monkeypatch, lambda p: (p.asset_class or "").strip().lower() == asset.strip().lower())
+    after = client.get(f"/mandates/{m['mandate_id']}/product-universe/readiness").json()
+    assert after["state"] == "PRODUCT_UNIVERSE_INCOMPLETE" and sub in after["missing_sub_asset_classes"], after
+    fu._as(m["advisor_id"], "advisor", TENANT)
+    run = _generate(client, m["mandate_id"])
+    assert not (run.status_code == 200 and f"Kein passendes Produkt fuer {sub}" not in run.text), run.text[:400]
+
+
+def test_h215_case_y_fallback_is_ready_exactly_like_the_run(session_factory, client, monkeypatch):
+    """Fall Y: kein exakt passendes, aber ein belegtes, zulaessiges Produkt derselben
+    Anlageklasse -> Anzeige READY mit Fallback, Lauf verwendet denselben Fallback."""
+    m, readiness = _ready_mandate_with_strategy(session_factory, client)
+    with session_factory() as s:
+        from models.review import Product as P
+        per_asset = {}
+        for p in s.query(P).filter(P.deleted_at.is_(None)).all():
+            per_asset.setdefault((p.asset_class or "").strip().lower(), set()).add(p.sub_asset_class)
+    slot = next(c for c in readiness["coverage"]
+                if len(per_asset.get(c["asset_class"].strip().lower(), ())) > 1)
+    sub = slot["sub_asset_class"]
+    _exclude_from_eligibility(monkeypatch, lambda p: p.sub_asset_class == sub)
+    after = client.get(f"/mandates/{m['mandate_id']}/product-universe/readiness").json()
+    entry = next(c for c in after["coverage"] if c["sub_asset_class"] == sub)
+    assert entry["fallback"] is True and entry["verified_products"] > 0, entry
+    assert after["state"] == "READY", after
+    fu._as(m["advisor_id"], "advisor", TENANT)
+    run = _generate(client, m["mandate_id"])
+    assert run.status_code == 200, run.text[:400]
+    assert f"{sub}: exakte Produktumsetzung nicht moeglich" in run.text, "Lauf muss denselben Fallback verwenden"
+
+
+def test_h215_mandate_readiness_with_strategy_writes_nothing(session_factory, client):
+    m, _ = _ready_mandate_with_strategy(session_factory, client)
+    with _no_writes(session_factory) as writes:
+        r = client.get(f"/mandates/{m['mandate_id']}/product-universe/readiness")
+    assert r.status_code == 200 and writes == [], writes

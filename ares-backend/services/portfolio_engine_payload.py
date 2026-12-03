@@ -1976,10 +1976,35 @@ def slot_asset_fallback(products: list, asset_class, norm) -> list:
     return [p for p in products if norm(getattr(p, "asset_class", None)) == norm(asset_class)]
 
 
+def eligible_slot_products(products: list, prefs: dict, score_bucket, *, jurisdiction_ctx, is_eligible,
+                           exclusion_evidence=None) -> list:
+    """H-215 C-H215-960-01: die Kandidatenmenge des Produktlaufs -- eine Quelle
+    fuer generate_recommendation_run() und die Bereitschaftsanzeige.
+    Kundenrestriktionen/Praeferenzen, Eignung (``is_eligible``: Service-Modus,
+    Risikoband, Jurisdiktion, Firma) und belegte Kundenausschluesse; schreibfrei."""
+    return [
+        product for product in products
+        if _product_matches_constraints(product, prefs, score_bucket, jurisdiction_ctx=jurisdiction_ctx)
+        and is_eligible(product)
+        and (exclusion_evidence is None or exclusion_evidence(product))
+    ]
+
+
+def slot_choice(products: list, sub_asset_class, asset_class, norm) -> tuple[list, list, bool]:
+    """H-215: Slot-Entscheid des Produktlaufs als ``(exakt, Kandidaten,
+    Fallback verwendet)`` -- exakt die Sub-Anlageklasse, nur ohne exakten
+    Kandidaten der dokumentierte Fallback auf die Anlageklasse."""
+    exact = slot_exact(products, sub_asset_class)
+    if exact:
+        return exact, exact, False
+    fallback = slot_asset_fallback(products, asset_class, norm)
+    return exact, fallback, bool(fallback)
+
+
 def slot_candidates(products: list, sub_asset_class, asset_class, norm) -> list:
     """Kandidaten eines Slots: exakt, sonst Fallback der Anlageklasse --
-    genau die Reihenfolge von generate_recommendation_run()."""
-    return slot_exact(products, sub_asset_class) or slot_asset_fallback(products, asset_class, norm)
+    genau die Reihenfolge von generate_recommendation_run() (H-215: aus slot_choice)."""
+    return slot_choice(products, sub_asset_class, asset_class, norm)[1]
 
 
 def strategy_option_coverage(

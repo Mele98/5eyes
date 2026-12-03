@@ -1474,8 +1474,10 @@ from services.portfolio_engine_payload import (  # noqa: F401,E402
     default_catalog_theme_tags,
     _suitability_block_hint,
     _tenant_visible_products_query,
+    eligible_slot_products,
     slot_asset_fallback,
     slot_candidates,
+    slot_choice,
     slot_exact,
     strategy_option_coverage,
     _ter_coverage_bps,
@@ -6814,20 +6816,16 @@ def generate_recommendation_run(
     # Beide Praedikate sind schleifeninvariant (haengen nicht von `sub` ab).
     # Vorher stand die Liste IN der Schleife: 351 statt 36 DB-Abfragen pro
     # Generate-Lauf. Bit-identisch, byte-exakt per Golden-Snapshot verifiziert.
-    eligible_products = [
-        product for product in products
-        if _product_matches_constraints(product, prefs, score_bucket, jurisdiction_ctx=jurisdiction_ctx)
-        and is_eligible_candidate(db, product, service_mode=service_mode, score_bucket=score_bucket, jurisdiction=jurisdiction, tenant_id=run_tenant_id)
-        and (exclusion_evidence is None or exclusion_evidence(product))
-    ]
+    eligible_products = eligible_slot_products(  # H-215: eine Kandidatenquelle mit der Bereitschaftsanzeige
+        products, prefs, score_bucket, jurisdiction_ctx=jurisdiction_ctx, exclusion_evidence=exclusion_evidence,
+        is_eligible=lambda product: is_eligible_candidate(db, product, service_mode=service_mode, score_bucket=score_bucket, jurisdiction=jurisdiction, tenant_id=run_tenant_id))
     product_evidence = ProductEvidenceContext(db, mandate, eligible_products)  # C-COMP-02
     if exclusion_evidence is not None:
         exclusion_evidence.raise_if_uncovered(eligible_products, sub_allocations, lambda ps, sub_name, asset: slot_candidates(ps, sub_name, asset, _norm_text))
 
     theme_diag = ThemeGapDiagnosis(db, products, prefs, score_bucket, service_mode=service_mode, jurisdiction=jurisdiction, jurisdiction_ctx=jurisdiction_ctx, tenant_id=run_tenant_id)
     for sub in sub_allocations:
-        exact = slot_exact(eligible_products, sub["sub_asset_class"])  # N-901-05: eine Slot-Regel
-        used_fallback = False
+        exact, candidates, used_fallback = slot_choice(eligible_products, sub["sub_asset_class"], sub["asset_class"], _norm_text)  # N-901-05/H-215: eine Slot-Regel
         suitability_block_hint = None
         if not exact:
             suitability_block_hint = _suitability_block_hint(
@@ -6838,10 +6836,6 @@ def generate_recommendation_run(
             products, sub["sub_asset_class"], sub["asset_class"], prefs, score_bucket, jurisdiction_ctx=jurisdiction_ctx,
         )
         theme_gap_hint = None if exact else theme_diag.hint(sub)  # THEME-MISSINGNESS-001
-        candidates = exact
-        if not candidates:
-            candidates = slot_asset_fallback(eligible_products, sub["asset_class"], _norm_text)
-            used_fallback = bool(candidates)
         if not candidates:
             warnings.append(f"Kein passendes Produkt fuer {sub['sub_asset_class']} gefunden." + (f" {esg_gap_hint}." if esg_gap_hint else ""))
             missing_sub_classes.append({
