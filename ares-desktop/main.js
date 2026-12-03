@@ -857,9 +857,15 @@ async function createMainWindow() {
   // 'web-contents-created' (gilt auch fuer dieses Fenster); ein zweiter
   // window-lokaler Hook wuerde externe Links doppelt oeffnen.
 
-  mainWindow.webContents.on('console-message', (_event, level, message, line, sourceId) => {
-    const severity = ['verbose', 'info', 'warning', 'error'][level] || String(level);
-    logLine(`Renderer ${severity}: ${message} (${sourceId || 'unknown'}:${line || 0})`);
+  // H-217 (Electron >= 35): Angaben als Eigenschaften des Ereignisses; die
+  // frueheren Positionsargumente bleiben als Rueckfall lesbar.
+  mainWindow.webContents.on('console-message', (event, level, message, line, sourceId) => {
+    const details = event && typeof event === 'object' ? event : {};
+    const rawLevel = details.level !== undefined ? details.level : level;
+    const severity = typeof rawLevel === 'string' ? rawLevel : (['verbose', 'info', 'warning', 'error'][rawLevel] || String(rawLevel));
+    const text = details.message !== undefined ? details.message : message;
+    const at = `${details.sourceId || sourceId || 'unknown'}:${details.lineNumber || line || 0}`;
+    logLine(`Renderer ${severity}: ${text} (${at})`);
   });
 
   mainWindow.webContents.on('render-process-gone', (_event, details) => {
