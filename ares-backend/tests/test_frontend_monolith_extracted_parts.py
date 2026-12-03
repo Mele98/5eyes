@@ -90,4 +90,10 @@ def test_bundle_reconstruction_restores_inline_blocks():
 
 def test_backend_serves_whole_frontend_directory():
     main_py = (Path(__file__).resolve().parents[1] / "main.py").read_text(encoding="utf-8")
-    assert 'StaticFiles(directory=str(_MAIN_FRONTEND_DIR)' in main_py
+    # H-220 (Ersatzpruefung): der Mount sperrt nur reporting/ (Quellbaum; die
+    # Reporting-App laeuft unter /reporting) und node_modules/ -- die
+    # ausgelagerten Teile des Monolithen bleiben ausgeliefert.
+    import re
+
+    assert re.search(r"_NoSourceMapStaticFiles\(\s*directory=str\(_MAIN_FRONTEND_DIR\)", main_py)
+    assert 'deny_prefixes=("reporting/", "node_modules/")' in main_py
