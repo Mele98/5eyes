@@ -269,18 +269,18 @@ def test_reset_confirm_sets_new_password_and_is_single_use(client, session_facto
         token = issue_reset_token(u)
         u.updated_at = _now()
         s.commit()
-    r = client.post("/auth/password-reset/confirm", json={"token": token, "new_password": "newpw1234"})
+    r = client.post("/auth/password-reset/confirm", json={"token": token, "new_password": "newpw12345"})
     assert r.status_code == 200
     assert client.post("/auth/login", json={"username": "r2", "password": "oldpw"}).status_code == 401
-    assert client.post("/auth/login", json={"username": "r2", "password": "newpw1234"}).status_code == 200
+    assert client.post("/auth/login", json={"username": "r2", "password": "newpw12345"}).status_code == 200
     # Token ist verbraucht -> zweiter Versuch scheitert.
-    r2 = client.post("/auth/password-reset/confirm", json={"token": token, "new_password": "another123"})
+    r2 = client.post("/auth/password-reset/confirm", json={"token": token, "new_password": "another1234"})
     assert r2.status_code == 400
 
 
 def test_reset_confirm_rejects_invalid_token(client, session_factory):
     _seed_user(session_factory, "r3", "pw")
-    r = client.post("/auth/password-reset/confirm", json={"token": "garbage", "new_password": "newpw1234"})
+    r = client.post("/auth/password-reset/confirm", json={"token": "garbage", "new_password": "newpw12345"})
     assert r.status_code == 400
 
 
