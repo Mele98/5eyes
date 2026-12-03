@@ -1,7 +1,7 @@
 const { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } = require('electron');
 // UPDATE-001: electron-updater wird erst geladen, wenn das Build-Gate in der
 // gepackten package.json offen ist (siehe update-gate.js); sonst nie.
-const { evaluateRuntimeUpdateGate } = require('./update-gate');
+const { evaluateEgressApproval, evaluateRuntimeUpdateGate } = require('./update-gate');
 let autoUpdater = null;
 const { spawn, spawnSync } = require('child_process');
 const fs = require('fs');
@@ -9,21 +9,19 @@ const http = require('http');
 const net = require('net');
 const path = require('path');
 const { checkTrustedIpcSender, checkTrustedRendererUrl, describeSenderForLog } = require('./ipc-sender-guard');
+const { createStartupStatusChannel, discardStartupStatus, readStartupStatus } = require('./startup-status');
+
+// N-935-01 (H-187 Fixrunde 1, CTO-Entscheid): die installierte App liest keine
+// .env-Datei (weder neben der App noch unter resources/backend noch im
+// Arbeitsverzeichnis) -- sonst kaeme eine abgelegte Datei ueber die Shell doch
+// beim Backend an. Nur der Entwicklungsstart liest sie wie bisher.
+function envFileCandidates(isPackaged = app.isPackaged) {
+  if (isPackaged) return [];
+  return [path.join(process.cwd(), '.env'), path.join(__dirname, '.env')];
+}
 
 function loadEnvIntoProcess() {
-  const candidates = [
-    path.join(process.cwd(), '.env'),
-    path.join(__dirname, '.env'),
-  ];
-
-  if (app.isPackaged) {
-    candidates.unshift(
-      path.join(path.dirname(process.execPath), '.env'),
-      path.join(process.resourcesPath, 'backend', '.env')
-    );
-  }
-
-  for (const envPath of candidates) {
+  for (const envPath of envFileCandidates()) {
     if (!fs.existsSync(envPath)) continue;
     try {
       const content = fs.readFileSync(envPath, 'utf8');
@@ -180,10 +178,36 @@ function configureAutoUpdates() {
   });
 }
 
+// N-899-09 (H10): Freigabestatus des Egress-Manifests beim lokalen Backend
+// abfragen. Ohne Token, ohne Backend oder bei Fehler -> null (gesperrt).
+async function fetchEgressStatus() {
+  try {
+    const token = readStoredToken();
+    if (!token) return null;
+    const response = await fetch(`${backendRuntime.baseUrl}/privacy/egress-status`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!response.ok) return null;
+    return await response.json();
+  } catch (_error) {
+    return null;
+  }
+}
+
+let egressStatusFetcher = fetchEgressStatus;
+
 async function checkForUpdates() {
   if (!updateState.enabled || !autoUpdater) {
     return { ...updateState, message: 'Auto-update disabled' };
   }
+  const egress = evaluateEgressApproval(await egressStatusFetcher());
+  if (!egress.allowed) {
+    updateState = { ...updateState, checking: false, blockedReason: egress.reason };
+    logLine(`Update check blocked by egress manifest | reason=${egress.reason}`);
+    notifyRendererUpdateState();
+    return { ...updateState, message: `Update-Pruefung gesperrt (${egress.reason})` };
+  }
+  updateState = { ...updateState, blockedReason: null };
   try {
     const result = await autoUpdater.checkForUpdates();
     return { ...updateState, checkResult: result?.updateInfo || null };
@@ -280,7 +304,11 @@ function readStoredRefreshToken() { return readStoredSecret(REFRESH_TOKEN_STORE_
 function writeStoredRefreshToken(token) { return writeStoredSecret(REFRESH_TOKEN_STORE_FILE, token, 'refresh token'); }
 function clearStoredRefreshToken() { return clearStoredSecret(REFRESH_TOKEN_STORE_FILE, 'refresh token'); }
 
-app.setAppUserModelId('ch.5eyes.wealtharchitekten');
+// H-180 (EXE-02): vorlaeufige App-ID ohne Altnamen -- identisch mit
+// package.json build.appId (tests/user-data-identity.test.js). Finale App-ID
+// ist Owner-Entscheid OWN-BRAND-03 und muss vor dem ersten verteilten
+// Installer feststehen (danach unveraenderlich: Upgrade-Pfad/Deinstallation).
+app.setAppUserModelId('ch.ares.desktop');
 
 // EM-4: Single-Instance-Lock-Ergebnis festhalten. app.quit() ist asynchron, daher
 // darf der whenReady-Bootstrap (Backend-Spawn + Fenster) bei fehlendem Lock NICHT
@@ -453,18 +481,117 @@ async function pickBackendRuntime() {
 // Der Pfad wird immer hier gesetzt -- eine .env kann ihn nicht umlenken. Die
 // KEK selbst kennt Electron nicht und loggt sie folglich nie.
 const TENANT_MASTER_KEK_STORE_FILE = path.join(app.getPath('userData'), 'tenant-master-kek.dpapi');
+// EXE-P (H-187): Ablageort des SQLCipher-Datenbankschluessels (DPAPI, Benutzer-
+// Scope) im userData-Ordner. Die gepackte Backend-EXE startet nur mit
+// verschluesselter Datenbank (config.ensure_packaged_db_key); den Schluessel
+// selbst kennt Electron nicht.
+const DB_KEY_STORE_FILE = path.join(app.getPath('userData'), 'db-key.dpapi');
+// H-217 C-G1-02: DPAPI-Ablage des installationsspezifischen Anmeldeschluessels.
+const SECRET_KEY_STORE_FILE = path.join(app.getPath('userData'), 'jwt-key.dpapi');
+// S4b (H-208 / C-H207-06): privater Runtime-Ordner fuer die pro Start
+// korrelierte Statusdatei des Backends (startup-status.js).
+const STARTUP_RUNTIME_DIR = path.join(app.getPath('userData'), 'runtime');
+let startupStatusChannel = null;
+let backendReady = false;
+// N-935-01: Variablen, die das Backend nie aus der geerbten Umgebung bekommt --
+// unabhaengig von der Schreibweise (Windows und pydantic unterscheiden sie nicht).
+// Das Backend kennt seit Fixrunde 1 gar kein Testpaket mehr; die Sperre bleibt
+// als zweite Linie.
+const BACKEND_ENV_NEVER_INHERITED = ['TEST_REFERENCE_PACKAGE_FILE'];
+// Von der Shell selbst gesetzte Werte: eine geerbte Variante in anderer
+// Schreibweise wird vorher entfernt, damit nur der Wert der Shell ankommt.
+const BACKEND_ENV_SET_BY_SHELL = ['PYTHONUNBUFFERED', 'APP_HOST', 'APP_PORT', 'TENANT_MASTER_KEK_FILE',
+  'DB_KEY_FILE', 'SECRET_KEY_FILE', 'DESKTOP_UPDATE_FEED_URL', 'STARTUP_STATUS_FILE', 'STARTUP_CORRELATION_ID',
+  'APP_ENV', 'CORS_ORIGINS'];
+// H-217 C-G1-03: die installierte Version erbt KEINE Benutzerumgebung ausser
+// diesen Betriebssystemvariablen (Prozessstart, Profil- und Temp-Pfade). Jede
+// Ares-Einstellung (Modus, Datenbank, Schluessel, CORS, 2FA, Provider, Egress)
+// kommt ausschliesslich von der Shell selbst. Proxy-Variablen werden bewusst
+// nicht durchgereicht (offener P2-Entscheid fuer Firmennetze).
+const BACKEND_ENV_INHERITED_ALLOWLIST = Object.freeze([
+  'SYSTEMROOT', 'SYSTEMDRIVE', 'WINDIR', 'COMSPEC', 'PATHEXT', 'PATH', 'OS',
+  'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'PROCESSOR_IDENTIFIER',
+  'TEMP', 'TMP', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'APPDATA', 'LOCALAPPDATA',
+  'PROGRAMDATA', 'PROGRAMFILES', 'USERNAME', 'USERDOMAIN', 'COMPUTERNAME', 'PUBLIC', 'ALLUSERSPROFILE',
+]);
 
-function buildBackendChildEnv(runtime = backendRuntime) {
-  return {
-    ...process.env,
+function inheritedBackendEnv(source = process.env, isPackaged = app.isPackaged) {
+  if (isPackaged) {
+    // Positivliste; Varianten in anderer Schreibweise (Duplikate) und leere Werte
+    // werden verworfen -- mehrdeutige Angaben gelten nie.
+    const allowed = new Set(BACKEND_ENV_INHERITED_ALLOWLIST);
+    const seen = new Map();
+    for (const [key, value] of Object.entries(source || {})) {
+      const upper = String(key).toUpperCase();
+      if (!allowed.has(upper)) continue;
+      seen.set(upper, seen.has(upper) ? null : value);
+    }
+    const env = {};
+    for (const [key, value] of seen) {
+      if (typeof value === 'string' && value !== '') env[key] = value;
+    }
+    return env;
+  }
+  // Entwicklung (nicht gepackt, sichtbar als Entwicklungsmodus): bisherige
+  // Vererbung ohne die Testpaket-Variable und ohne die Shell-eigenen Werte.
+  const blocked = new Set([...BACKEND_ENV_NEVER_INHERITED, ...BACKEND_ENV_SET_BY_SHELL]);
+  const env = {};
+  for (const [key, value] of Object.entries(source)) {
+    if (!blocked.has(key.toUpperCase())) env[key] = value;
+  }
+  return env;
+}
+
+// N-899-13 (H10): Feed-URL aus der gepackten Build-Konfiguration (asar),
+// leer solange das Build-Gate zu ist. Das Backend liest keine package.json.
+function desktopUpdateFeedUrl() {
+  const gate = evaluateRuntimeUpdateGate({ packageJson: require('./package.json'), isPackaged: app.isPackaged });
+  return gate.enabled ? gate.feedUrl : '';
+}
+
+// H11 N-907-03: Opt-in fuer die Owner-DB nur im gepackten Produktivstart --
+// nie im Test- oder Dev-Modus (dort nur eine ausdruecklich gesetzte Variable).
+function ownerDbOptInAllowed(isPackaged = app.isPackaged, env = process.env) {
+  return Boolean(isPackaged) && env.NODE_ENV !== 'test' && env.ARES_TEST !== '1';
+}
+
+function buildBackendChildEnv(runtime = backendRuntime, statusChannel = startupStatusChannel) {
+  const env = {
+    ...inheritedBackendEnv(),
     PYTHONUNBUFFERED: '1',
     APP_HOST: runtime.host,
     APP_PORT: String(runtime.port),
     TENANT_MASTER_KEK_FILE: TENANT_MASTER_KEK_STORE_FILE,
+    DB_KEY_FILE: DB_KEY_STORE_FILE,
+    SECRET_KEY_FILE: SECRET_KEY_STORE_FILE,
+    // H-217 C-G1-02: installiert immer Produktion (unveraenderlich von der Shell);
+    // einzig erlaubter Ursprung ist die lokale Oberflaeche (file:// -> "null").
+    ...(app.isPackaged ? { APP_ENV: 'production', CORS_ORIGINS: '["null"]' } : {}),
+    // Immer gesetzt (auch leer): eine geerbte Umgebung kann den Kanal nicht vortaeuschen.
+    DESKTOP_UPDATE_FEED_URL: desktopUpdateFeedUrl(),
+    // S4b: nur Pfad und Korrelations-ID der Statusdatei (immer gesetzt, auch leer).
+    STARTUP_STATUS_FILE: statusChannel ? statusChannel.file : '',
+    STARTUP_CORRELATION_ID: statusChannel ? statusChannel.correlationId : '',
   };
+  // H11 N1: der gepackte Produktivstart gibt die Owner-DB (~/ares/ares.db) frei;
+  // unter pytest/CI/Testmodus verweigert das Backend trotzdem.
+  if (ownerDbOptInAllowed()) env.ARES_OWNER_DB_OPT_IN = '1';
+  return env;
+}
+
+function openStartupStatusChannel() {
+  try {
+    return createStartupStatusChannel(STARTUP_RUNTIME_DIR);
+  } catch (error) {
+    // Ohne Kanal bleibt nur die allgemeine Startmeldung -- nie ein Abbruch.
+    logLine(`Startstatus-Kanal nicht verfuegbar: ${error && error.code ? error.code : 'unbekannt'}`);
+    return null;
+  }
 }
 
 function spawnBackendProcess() {
+  backendReady = false;
+  startupStatusChannel = openStartupStatusChannel();
   const childEnv = buildBackendChildEnv();
 
   if (app.isPackaged) {
@@ -564,17 +691,132 @@ function sanitizePdfFilename(name) {
   return withExtension.slice(0, 180) || fallback;
 }
 
+// S4b (H-208 / C-H207-06): typisierte, verstaendliche Startmeldung statt
+// Rohcode. Grundlage ist nur eine gepruefte Statusdatei (startup-status.js);
+// ohne gueltigen Status erscheint die allgemeine Meldung. Kein Text bietet an,
+// die Verschluesselung zu umgehen, eine Datenbank zu ersetzen oder einen
+// Schluessel neu zu erzeugen. Der Rueckgabewert steht nur in den technischen
+// Angaben.
+const DB_KEEP_STEP = 'Datenbank und Schlüsselablage nicht löschen, umbenennen oder ersetzen.';
+const SUPPORT_STEP = 'Bei Unsicherheit den Ares-Support beiziehen und diese Meldung mitschicken.';
+const BACKEND_START_MESSAGES = Object.freeze({
+  PACKAGED_DB_KEY_STORE_MISSING_FOR_EXISTING_DB: {
+    title: 'Datenbank gefunden – Schlüsselablage fehlt',
+    text: 'Ares hat eine bestehende Datenbank gefunden, aber keine passende Schlüsselablage. Zum Schutz der Daten erzeugt Ares keinen neuen Schlüssel und öffnet keine unverschlüsselte Datenbank.',
+    steps: ['Die Schlüsselablage aus der Sicherung zurückspielen (gleiches Windows-Konto) oder die Datenübernahme mit dem Migrator durchführen.', DB_KEEP_STEP, SUPPORT_STEP],
+  },
+  PACKAGED_DB_KEY_STORE_UNREADABLE: {
+    title: 'Schlüsselablage nicht lesbar',
+    text: 'Die Schlüsselablage der Datenbank lässt sich nicht lesen oder entschlüsseln – zum Beispiel unter einem anderen Windows-Konto oder bei einer beschädigten Datei. Ares startet deshalb nicht.',
+    steps: ['Ares mit demselben Windows-Konto starten, unter dem die Daten angelegt wurden.', 'Sonst die Schlüsselablage aus der Sicherung zurückspielen.', DB_KEEP_STEP, SUPPORT_STEP],
+  },
+  PACKAGED_DB_KEY_CONFLICT: {
+    title: 'Zwei verschiedene Datenbankschlüssel',
+    text: 'Ein ausdrücklich gesetzter Datenbankschlüssel widerspricht der Schlüsselablage. Ares startet nicht, damit keine Daten mit dem falschen Schlüssel geöffnet werden.',
+    steps: ['Die zusätzliche Schlüsselangabe in der Umgebung entfernen und Ares erneut starten.', DB_KEEP_STEP, SUPPORT_STEP],
+  },
+  PACKAGED_DB_ENCRYPTION_UNAVAILABLE: {
+    title: 'Datenbank-Verschlüsselung fehlt',
+    text: 'Diese Ares-Installation enthält keine Datenbank-Verschlüsselung. Ares öffnet nie eine unverschlüsselte Datenbank und startet deshalb nicht.',
+    steps: ['Eine vollständige, offiziell gebaute Ares-Version installieren.', SUPPORT_STEP],
+  },
+  PACKAGED_DB_KEY_LOCATION_MISSING: {
+    title: 'Ablageort der Schlüsselablage fehlt',
+    text: 'Das Backend wurde ohne Ablageort für die Schlüsselablage gestartet. Die installierte Version startet nur über die Ares-Desktop-App.',
+    steps: ['Ares über die Desktop-Verknüpfung starten.', SUPPORT_STEP],
+  },
+  PACKAGED_DB_KEY_INVALID: {
+    title: 'Datenbankschlüssel ungültig',
+    text: 'Der gesetzte Datenbankschlüssel hat kein gültiges Format. Ares startet nicht.',
+    steps: ['Die zusätzliche Schlüsselangabe in der Umgebung entfernen und Ares erneut starten.', SUPPORT_STEP],
+  },
+  PACKAGED_DB_KEY_STORE_CREATE_FAILED: {
+    title: 'Schlüsselablage konnte nicht angelegt werden',
+    text: 'Beim ersten Start konnte Ares die Schlüsselablage nicht sicher anlegen. Es wurden keine Daten gespeichert.',
+    steps: ['Ares schliessen und erneut starten.', 'Prüfen, ob das Windows-Benutzerprofil beschreibbar ist.', SUPPORT_STEP],
+  },
+  PACKAGED_DB_UNENCRYPTED_REFUSED: {
+    title: 'Unverschlüsselte Datenbank verweigert',
+    text: 'Die installierte Version startet nur mit verschlüsselter Datenbank. Ares hat den Start abgebrochen, ohne Daten zu verändern.',
+    steps: [DB_KEEP_STEP, SUPPORT_STEP],
+  },
+  PACKAGED_SECRET_KEY_UNAVAILABLE: {
+    title: 'Anmeldeschlüssel nicht verfügbar',
+    text: 'Der eigene Anmeldeschlüssel dieser Installation fehlt oder lässt sich nicht lesen. Ares startet nicht mit einem unsicheren Ersatz. Ihre Daten sind davon nicht betroffen.',
+    steps: ['Ares über die Desktop-Verknüpfung mit demselben Windows-Konto starten.', SUPPORT_STEP],
+  },
+  PACKAGED_SECRET_KEY_STORE_CREATE_FAILED: {
+    title: 'Anmeldeschlüssel konnte nicht angelegt werden',
+    text: 'Beim Start konnte Ares den eigenen Anmeldeschlüssel nicht sicher anlegen. Es wurden keine Daten verändert.',
+    steps: ['Ares schliessen und erneut starten.', 'Prüfen, ob das Windows-Benutzerprofil beschreibbar ist.', SUPPORT_STEP],
+  },
+  TENANT_KEK_UNAVAILABLE: {
+    title: 'Hauptschlüssel der Firma nicht verfügbar',
+    text: 'Der Hauptschlüssel für die Firmendaten fehlt oder lässt sich nicht lesen. Ares erzeugt keinen neuen Schlüssel für bestehende Daten und startet deshalb nicht.',
+    steps: ['Ares mit demselben Windows-Konto starten, unter dem die Daten angelegt wurden.', 'Sonst die Ablage des Hauptschlüssels aus der Sicherung zurückspielen.', DB_KEEP_STEP, SUPPORT_STEP],
+  },
+  DEPLOYMENT_MODE_INVALID: {
+    title: 'Betriebsart passt nicht zu den Daten',
+    text: 'Die gespeicherte Betriebsart (Einzelfirma) passt nicht zum Datenbestand. Ares startet nicht, damit Firmendaten getrennt bleiben.',
+    steps: [SUPPORT_STEP],
+  },
+  BACKEND_STARTUP_FAILED: {
+    title: 'Ares konnte nicht starten',
+    text: 'Der lokale Ares-Dienst hat den Start abgebrochen.',
+    steps: ['Ares schliessen und erneut starten.', SUPPORT_STEP],
+  },
+});
+const BACKEND_START_GENERIC = Object.freeze({
+  title: 'Ares konnte nicht starten',
+  text: 'Der lokale Ares-Dienst wurde beim Start beendet. Ein genauer Grund liegt nicht vor.',
+  steps: ['Ares schliessen und erneut starten.', SUPPORT_STEP],
+});
+
+function describeBackendExit(exitCode, status) {
+  const reason = status && typeof status.reason_code === 'string'
+    && Object.prototype.hasOwnProperty.call(BACKEND_START_MESSAGES, status.reason_code)
+    ? status.reason_code : null;
+  const entry = reason ? BACKEND_START_MESSAGES[reason] : BACKEND_START_GENERIC;
+  const code = Number.isInteger(exitCode) ? String(exitCode) : 'unbekannt';
+  const technical = `Technische Angaben: Rückgabewert ${code}${reason ? `, Grund ${reason}` : ''}.`;
+  const steps = entry.steps.map((step, index) => `${index + 1}. ${step}`).join('\n');
+  return {
+    title: entry.title,
+    message: `${entry.text}\n\nNächste Schritte:\n${steps}\n\n${technical}`,
+    reasonCode: reason,
+    retryable: Boolean(status && reason && status.retryable),
+  };
+}
+
+// Liest den Startstatus genau einmal (danach geloescht) und liefert die Meldung.
+function backendExitReport(exitCode) {
+  const result = readStartupStatus(startupStatusChannel);
+  startupStatusChannel = null;
+  logLine(`Backend-Startstatus: ${result.status ? result.status.reason_code : `kein gueltiger Status (${result.problem})`}`);
+  return describeBackendExit(exitCode, result.status);
+}
+
+function backendStartError(exitCode) {
+  const report = backendExitReport(exitCode);
+  const error = new Error(report.title);
+  error.dialogTitle = report.title;
+  error.dialogMessage = report.message;
+  return error;
+}
+
 async function waitForBackendReady() {
   const startedAt = Date.now();
   while (Date.now() - startedAt < BACKEND_READY_TIMEOUT_MS) {
     if (backendManagedByApp && backendProcess && backendProcess.exitCode !== null) {
-      throw new Error(`Backend exited early with code ${backendProcess.exitCode}`);
+      throw backendStartError(backendProcess.exitCode);
     }
 
     const probe = await probeBackend(backendRuntime.host, backendRuntime.port);
     if (probe.ready) {
       logLine(`Backend is ready at ${probe.baseUrl}`);
       setBackendRuntime(probe.host, probe.port);
+      backendReady = true;
+      discardStartupStatus(startupStatusChannel);
       return;
     }
 
@@ -615,9 +857,15 @@ async function createMainWindow() {
   // 'web-contents-created' (gilt auch fuer dieses Fenster); ein zweiter
   // window-lokaler Hook wuerde externe Links doppelt oeffnen.
 
-  mainWindow.webContents.on('console-message', (_event, level, message, line, sourceId) => {
-    const severity = ['verbose', 'info', 'warning', 'error'][level] || String(level);
-    logLine(`Renderer ${severity}: ${message} (${sourceId || 'unknown'}:${line || 0})`);
+  // H-217 (Electron >= 35): Angaben als Eigenschaften des Ereignisses; die
+  // frueheren Positionsargumente bleiben als Rueckfall lesbar.
+  mainWindow.webContents.on('console-message', (event, level, message, line, sourceId) => {
+    const details = event && typeof event === 'object' ? event : {};
+    const rawLevel = details.level !== undefined ? details.level : level;
+    const severity = typeof rawLevel === 'string' ? rawLevel : (['verbose', 'info', 'warning', 'error'][rawLevel] || String(rawLevel));
+    const text = details.message !== undefined ? details.message : message;
+    const at = `${details.sourceId || sourceId || 'unknown'}:${details.lineNumber || line || 0}`;
+    logLine(`Renderer ${severity}: ${text} (${at})`);
   });
 
   mainWindow.webContents.on('render-process-gone', (_event, details) => {
@@ -644,11 +892,11 @@ async function bootstrap() {
     if (backendManagedByApp && backendProcess) {
       backendProcess.on('exit', (code, signal) => {
         logLine(`Backend process exited code=${code ?? 'n/a'} signal=${signal ?? 'n/a'}`);
-        if (!isQuitting) {
-          dialog.showErrorBox(
-            'Backend beendet',
-            `Der lokale Python-Server wurde unerwartet beendet. Code: ${code ?? 'n/a'}, Signal: ${signal ?? 'n/a'}.`
-          );
+        // Vor der Betriebsbereitschaft meldet waitForBackendReady den Abbruch
+        // (genau eine Meldung); danach ist es ein unerwartetes Ende im Betrieb.
+        if (!isQuitting && backendReady) {
+          const report = backendExitReport(code);
+          dialog.showErrorBox('Ares-Dienst beendet', report.message);
           app.quit();
         }
       });
@@ -805,7 +1053,8 @@ app.whenReady().then(async () => {
   } catch (error) {
     logLine(`App bootstrap failed: ${error.message || error}`);
     terminateBackendProcess();
-    dialog.showErrorBox('App-Start fehlgeschlagen', String(error.message || error));
+    discardStartupStatus(startupStatusChannel);
+    dialog.showErrorBox(error.dialogTitle || 'App-Start fehlgeschlagen', error.dialogMessage || String(error.message || error));
     app.quit();
   }
 });
@@ -840,6 +1089,10 @@ if (typeof module !== 'undefined' && module.exports) {
   // UPDATE-001: Update-Gate deterministisch pruefbar (tests/update-gate.test.js).
   module.exports._configureAutoUpdatesForTest = configureAutoUpdates;
   module.exports._checkForUpdatesForTest = checkForUpdates;
+  // N-899-14 (H10): Test-Naht fuer den Freigabestatus nur in Testlaeufen.
+  if (process.env.NODE_ENV === 'test' || process.env.ARES_TEST === '1') {
+    module.exports._setEgressStatusFetcherForTest = (fn) => { egressStatusFetcher = fn || fetchEgressStatus; };
+  }
   module.exports._getUpdateStateForTest = () => ({ ...updateState });
   module.exports.backendProcessStillAlive = backendProcessStillAlive;
   // DESK-001: erlaubt das deterministische Pruefen, dass eine gepackte App
@@ -856,7 +1109,17 @@ if (typeof module !== 'undefined' && module.exports) {
   module.exports.resolvePackagedBackendExe = resolvePackagedBackendExe;
   // RB-1: Kind-Umgebung des Backends (KEK-Ablageort) deterministisch testbar.
   module.exports.buildBackendChildEnv = buildBackendChildEnv;
+  // S4b: typisierte Startmeldung deterministisch testbar.
+  module.exports.describeBackendExit = describeBackendExit;
+  module.exports.BACKEND_START_MESSAGES = BACKEND_START_MESSAGES;
+  module.exports.ownerDbOptInAllowed = ownerDbOptInAllowed;
   module.exports.TENANT_MASTER_KEK_STORE_FILE = TENANT_MASTER_KEK_STORE_FILE;
+  module.exports.DB_KEY_STORE_FILE = DB_KEY_STORE_FILE;
+  module.exports.SECRET_KEY_STORE_FILE = SECRET_KEY_STORE_FILE;
+  // N-935-01: keine .env in der installierten App; geerbte Umgebung ohne Schreibweisen-Luecke.
+  module.exports.envFileCandidates = envFileCandidates;
+  module.exports.inheritedBackendEnv = inheritedBackendEnv;
+  module.exports.BACKEND_ENV_INHERITED_ALLOWLIST = BACKEND_ENV_INHERITED_ALLOWLIST;
   module.exports.notifyRendererUpdateState = notifyRendererUpdateState;
   module.exports._setMainWindowForTest = (win) => { mainWindow = win; };
 }
