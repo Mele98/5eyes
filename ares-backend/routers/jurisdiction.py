@@ -46,7 +46,12 @@ from schemas.jurisdiction import (
     JurisdictionProfileUpdate,
 )
 from services.audit import log
-from services.auth import require_admin, require_advisor, require_portfolio_management
+from services.auth import (
+    require_admin,
+    require_advisor,
+    require_portfolio_management,
+    require_reference_data_reader,
+)
 # Bugfix 2026-08-07 (CEO/CFO/CIO-Audit): Quell-IP fuer Jurisdiktions-/CMA-Admin-Aktionen.
 from routers.auth import _extract_client_ip
 from services.jurisdiction.exceptions import CMAValidityWindowError
@@ -104,7 +109,9 @@ def _get_home_bias_row_or_404(code: str, row_id: str, db: Session) -> Jurisdicti
 @router.get("", response_model=list[JurisdictionProfileResponse])
 def list_jurisdictions(
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_advisor),
+    # H-210: Jurisdiktionsprofile sind globale Referenzdaten (keine Kundendaten);
+    # Portfolio Management braucht sie fuer CMA-Kandidat und Freigabe.
+    current_user: User = Depends(require_reference_data_reader),
 ):
     return db.query(JurisdictionProfile).order_by(JurisdictionProfile.code.asc()).all()
 
@@ -113,7 +120,9 @@ def list_jurisdictions(
 def get_jurisdiction(
     code: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_advisor),
+    # H-210: Jurisdiktionsprofile sind globale Referenzdaten (keine Kundendaten);
+    # Portfolio Management braucht sie fuer CMA-Kandidat und Freigabe.
+    current_user: User = Depends(require_reference_data_reader),
 ):
     return _get_profile_or_404(code, db)
 
@@ -272,11 +281,13 @@ def compute_cma_candidate(
             detail="CH nutzt die Kapitalmarktdaten-Pipeline nicht (CMA wird manuell/IC gepflegt).",
         )
     try:
-        cma = compute_cma_candidate_for_jurisdiction(db, code, date.today().isoformat())
+        cma = compute_cma_candidate_for_jurisdiction(
+            db, code, date.today().isoformat(), created_by_user_id=current_user.id,
+        )
     except (NoYieldCurveSourceConfiguredError, InsufficientYieldCurveDataError) as exc:
         # Harte Vorgabe: NIEMALS eine erfundene Zahl als Fallback -- der
         # Client bekommt die genaue Fehlerursache, kein generisches 500.
-        raise HTTPException(status_code=400, detail=str(exc))
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     log(db, user_id=current_user.id, user_name=current_user.full_name,
         table_name="capital_market_assumptions", record_id=cma.id, action="CREATE",
         new_value=f"data_pipeline candidate jurisdiction={code} status={cma.status}",
@@ -372,7 +383,7 @@ def approve_capital_market_assumption(
             raise HTTPException(
                 status_code=422,
                 detail={"reason_code": exc.reason_code, "message": exc.message},
-            )
+            ) from exc
     cma.status = _COMMITTEE_APPROVED_STATUS
     if not cma.is_current:
         prev = _current_cma_scope_query(db, cma.jurisdiction, cma.tenant_id).filter(

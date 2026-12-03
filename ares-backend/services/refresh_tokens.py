@@ -87,6 +87,7 @@ def rotate_refresh_token(
     raw_token: str,
     *,
     ip: str | None = None,
+    load_user=None,
 ) -> tuple[User, IssuedRefreshToken] | None:
     """Verifiziert + rotiert einen Refresh-Token.
 
@@ -120,7 +121,13 @@ def rotate_refresh_token(
         db.commit()
         raise RefreshTokenReuseDetected(f"refresh token reuse for family {row.family_id}")
 
-    user = db.query(User).filter(User.id == row.user_id, User.deleted_at.is_(None)).first()
+    # H-219 / C-H219-01: vor der Anmeldung gibt es keinen Mandantenkontext; unter
+    # PostgreSQL-RLS sieht die App-Rolle ``users`` dann nicht. Der HTTP-Pfad
+    # (routers/auth.py) uebergibt deshalb services.auth.find_user_for_authentication
+    # (enge Vor-Login-Lesung + Mandantenbindung); direkte Aufrufe ohne Loader
+    # lesen wie bisher ueber die Session.
+    criteria = (User.id == row.user_id, User.deleted_at.is_(None))
+    user = load_user(db, *criteria) if load_user is not None else db.query(User).filter(*criteria).first()
     if user is None or not user.is_active:
         return None
 

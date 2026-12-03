@@ -2,6 +2,7 @@ import hashlib
 import logging
 import secrets
 import threading
+from types import SimpleNamespace as _SimpleNamespace
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
@@ -11,18 +12,21 @@ from models.bootstrap_lock import BootstrapLock
 from models.tenant import Tenant
 from models.users import User, AdviserRegistration
 from schemas.users import (
+    password_policy_violation,
     AdviserRegistrationCreate, AdviserRegistrationResponse, BootstrapAdminRequest,
     BootstrapStatusResponse, InviteAccept, InviteCreate, InvitePreview, InviteResponse,
-    LoginRequest, RefreshTokenRequest, TokenResponse, UserCreate, UserPasswordReset,
+    LoginRequest, RefreshTokenRequest, TokenResponse, UserCompromise, UserCreate, UserPasswordReset,
     UserUpdate, UserResponse,
 )
 from services.auth import (
     hash_password, verify_password, create_access_token,
-    get_current_user, require_admin,
-    _effective_strict_tenant_isolation, tenant_access_block_reason,
+    get_current_user, require_admin, COMPLIANCE_REVIEWER_ROLE, CREDENTIALS_SET_BY_SELF,
+    find_user_for_authentication, any_active_user_exists, bind_session_to_account, set_operator_bypass,
+    short_user_agent,
+    _effective_strict_tenant_isolation, tenant_access_block_reason, tenant_id_for_new_record,
     extract_client_ip as _extract_client_ip,
 )
-from services.login_guard import login_attempt_guard
+from services.login_guard import log_reference, login_attempt_guard, run_startup_probe  # noqa: F401 -- run_startup_probe: Re-Export fuer main.py (Lifespan)
 from services.audit import log
 from services.password_audit import needs_rehash
 from services.totp import (
@@ -33,7 +37,7 @@ from services.totp_secret_storage import (
     load_totp_secret,
     store_totp_secret,
 )
-from services.mailer import send_invite_email, send_password_reset_email
+from services.mailer import mail_configured, send_compromise_notice_email, send_invite_email, send_password_reset_email
 from services.quota import assert_within_quota
 from services.refresh_tokens import (
     RefreshTokenReuseDetected, issue_refresh_token, revoke_all_for_user, rotate_refresh_token,
@@ -44,11 +48,15 @@ from services.account_recovery import (
 )
 from sqlalchemy import Integer as _sa_Integer, cast as _sa_cast, or_, update as _sa_update
 from sqlalchemy.exc import IntegrityError
+from core.db_integrity import raise_if_check_violation
 from pydantic import BaseModel as _BaseModel
 
 
-class _TwoFACodeRequest(_BaseModel):
+class _TwoFAReauthRequest(_BaseModel):
+    """H-219 C-G1-20 (SG1-G4): Faktorverwaltung nur mit frischer Wiederanmeldung --
+    aktuelles Passwort plus gueltiger Code; ein Access-Token allein genuegt nicht."""
     code: str
+    current_password: str
 
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
@@ -93,13 +101,7 @@ def _now() -> str:
 
 
 def _bootstrap_required(db: Session) -> bool:
-    existing_user = (
-        db.query(User.id)
-        .filter(User.deleted_at.is_(None))
-        .limit(1)
-        .first()
-    )
-    return existing_user is None
+    return not any_active_user_exists(db)
 
 
 # AUTH-05 (Mega-Audit 2026-08-04): TOCTOU-Race fuer "genau 1 Bootstrap-Admin".
@@ -238,10 +240,63 @@ def _totp_replay_check_and_record(db: Session, user: User, code: str, code_count
 
 
 def _login_guard_key(request: Request, username: str) -> str:
+    """Quell-Schluessel fuer die oeffentlichen Nebenpfade (Refresh, Bootstrap,
+    Reset, Einladung): vertrauenswuerdig ermittelte Client-IP (bestehende
+    Proxy-Policy in ``_extract_client_ip``), sonst der uebergebene Ersatz. Die
+    Aufrufer stellen ein eigenes Praefix voran, damit sich Pfade nicht
+    gegenseitig zuruecksetzen."""
     client_ip = _extract_client_ip(request)
     if client_ip:
         return client_ip
     return username
+
+
+def _login_buckets(request: Request, username: str) -> tuple[str, ...]:
+    """H-219 C-G1-18 (SG1-G2): zwei unabhaengige Buckets fuer /login.
+
+    - Identitaet: kanonischer Benutzername (bekannte und unbekannte Konten
+      identisch), greift auch bei wechselnder IP;
+    - Quelle: vertrauenswuerdige Client-IP (nur ueber die Proxy-Policy).
+    Beide muessen erlauben, jeder darf sperren. Eine erfolgreiche Anmeldung
+    setzt NUR den eigenen Identitaets-Bucket zurueck -- frueher loeschte der
+    Erfolg eines beliebigen (auch eigenen) Kontos den IP-Zaehler und machte
+    die Sperre fuer fremde Konten umgehbar. Gespeichert wird nur ein keyed
+    Hash (services/login_guard.py).
+    """
+    buckets = ["login-user:" + (username or "")]
+    client_ip = _extract_client_ip(request)
+    if client_ip:
+        buckets.append("login-ip:" + client_ip)
+    return tuple(buckets)
+
+
+def _guard_check_all(buckets) -> None:
+    for bucket in buckets:
+        decision = login_attempt_guard.check(bucket)
+        if not decision.allowed:
+            raise HTTPException(
+                status_code=429,
+                detail=decision.reason or "Zu viele Fehlversuche. Bitte später erneut versuchen.",
+                headers={"Retry-After": str(decision.retry_after_seconds)},
+            )
+
+
+def _guard_failure_all(buckets) -> int:
+    """Fehlversuch in jedem Bucket verbuchen; liefert das laengste Retry-After."""
+    retry_after = 0
+    for bucket in buckets:
+        retry_after = max(retry_after, login_attempt_guard.register_failure(bucket).retry_after_seconds)
+    return retry_after
+
+
+_DUMMY_PASSWORD_HASH: list[str] = []
+
+
+def _burn_password_check(password: str) -> None:
+    """Gleicher bcrypt-Aufwand fuer unbekannte Konten (keine Timing-Enthuellung)."""
+    if not _DUMMY_PASSWORD_HASH:
+        _DUMMY_PASSWORD_HASH.append(hash_password(secrets.token_urlsafe(24)))
+    verify_password(password or "", _DUMMY_PASSWORD_HASH[0])
 
 # ── Auth ───────────────────────────────────────────────────────────────────────
 
@@ -274,6 +329,19 @@ def _bootstrap_already_done(guard_key: str) -> HTTPException:
     return HTTPException(status_code=409, detail='Ersteinrichtung bereits abgeschlossen')
 
 
+def _bootstrap_tenant_id(db: Session) -> str | None:
+    """Mandant des Bootstrap-Admins: im Einzelmandanten-Betrieb der Default-
+    Mandant, sofern seine Zeile existiert (ensure_default_tenant beim Boot);
+    im Mehrmandanten-Betrieb ``None`` (Zuordnung ueber die Tenant-Admin-API).
+    Dieselbe Regel wie fuer neue Datensaetze (``tenant_id_for_new_record`` mit
+    einem Konto ohne Mandant)."""
+    tenant_id = tenant_id_for_new_record(_SimpleNamespace(tenant_id=None))
+    if not tenant_id:
+        return None
+    exists = db.query(Tenant.id).filter(Tenant.id == tenant_id).first()
+    return tenant_id if exists is not None else None
+
+
 @router.post('/bootstrap-admin', response_model=TokenResponse, status_code=201)
 def bootstrap_admin(body: BootstrapAdminRequest, request: Request, db: Session = Depends(get_db)):
     guard_key = _bootstrap_guard_key(request)
@@ -291,6 +359,10 @@ def bootstrap_admin(body: BootstrapAdminRequest, request: Request, db: Session =
         if not _bootstrap_required(db):
             raise _bootstrap_already_done(guard_key)
 
+        # H-219 (Review R1-3): Ersteinrichtung ist ein Systemvorgang ohne
+        # Mandantenkontext; unter PostgreSQL-RLS wuerde der Admin-Insert sonst
+        # abgewiesen. Nach dem Commit wird die Session an das neue Konto gebunden.
+        set_operator_bypass(db, True)
         now = _now()
         admin = User(
             id=new_uuid(),
@@ -300,6 +372,13 @@ def bootstrap_admin(body: BootstrapAdminRequest, request: Request, db: Session =
             email=(body.email or None),
             role='admin',
             is_active=1,
+            # OWN-LIC-01 / ROL-07 (CTO-Entscheid H-180): der Bootstrap-Admin
+            # bekommt sofort seinen Mandanten (Einzelmandanten-Betrieb: den
+            # Default-Mandanten, dieselbe Regel wie der Start-Backfill und
+            # tenant_id_for_new_record). Vorher zaehlte er erst nach einem
+            # Neustart gegen max_users, und von ihm angelegte Konten wurden
+            # gar nicht quota-geprueft. Im Mehrmandanten-Betrieb wird nie geraten.
+            tenant_id=_bootstrap_tenant_id(db),
             created_at=now,
             updated_at=now,
         )
@@ -333,10 +412,22 @@ def bootstrap_admin(body: BootstrapAdminRequest, request: Request, db: Session =
                 tenant.updated_at = now
         try:
             db.commit()
-        except IntegrityError:
+        except IntegrityError as exc:
             db.rollback()
+            # RC-CH-1-F1: CHECK-Verstoss -> zentraler Handler (422), kein Konflikt.
+            raise_if_check_violation(exc)
             raise _bootstrap_already_done(guard_key)
         db.refresh(admin)
+        set_operator_bypass(db, False)
+        bind_session_to_account(db, admin)
+    # H11: Nach-Bootstrap-Schritte (main.py: CH-Referenzdaten anlegen statt als
+    # Seiteneffekt in GET-Pfaden); idempotent, die Ersteinrichtung scheitert nie daran.
+    try:
+        hooks = request.app.state.post_bootstrap_hooks
+    except (AttributeError, KeyError):  # Request ohne App (Direktaufruf, Tests)
+        hooks = ()
+    for hook in hooks:
+        hook(db, admin.id)
     login_attempt_guard.register_success(guard_key)
     logger.info('Bootstrap admin created | username=%s', admin.username)
     return _issue_token_response(admin, db, request)
@@ -344,29 +435,27 @@ def bootstrap_admin(body: BootstrapAdminRequest, request: Request, db: Session =
 
 @router.post("/login", response_model=TokenResponse)
 def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
-    guard_key = _login_guard_key(request, body.username)
-    decision = login_attempt_guard.check(guard_key)
-    if not decision.allowed:
-        raise HTTPException(
-            status_code=429,
-            detail=decision.reason or "Zu viele Fehlversuche. Bitte später erneut versuchen.",
-            headers={"Retry-After": str(decision.retry_after_seconds)},
-        )
+    buckets = _login_buckets(request, body.username)
+    identity_bucket = buckets[0]
+    _guard_check_all(buckets)
 
-    user = db.query(User).filter(
-        User.username == body.username,
-        User.deleted_at.is_(None)
-    ).first()
+    user = find_user_for_authentication(
+        db, User.username == body.username, User.deleted_at.is_(None),
+    )
+    if user is None:
+        _burn_password_check(body.password)
     if not user or not verify_password(body.password, user.password_hash):
-        failure = login_attempt_guard.register_failure(guard_key)
+        retry_after = _guard_failure_all(buckets)
+        # H-219 C-G1-21: keine Rohkennung, keine IP im Log -- nur gekuerzte keyed
+        # Referenzen (korrelierbar, nicht umkehrbar) und die Request-ID.
         logger.warning(
-            "Login failed | username=%s guard_key=%s request_id=%s retry_after=%s",
-            body.username,
-            guard_key,
+            "Login failed | identity_ref=%s source_ref=%s request_id=%s retry_after=%s",
+            log_reference(identity_bucket),
+            log_reference(buckets[1]) if len(buckets) > 1 else "-",
             getattr(request.state, 'request_id', 'n/a'),
-            failure.retry_after_seconds,
+            retry_after,
         )
-        headers = {"Retry-After": str(failure.retry_after_seconds)} if failure.retry_after_seconds else None
+        headers = {"Retry-After": str(retry_after)} if retry_after else None
         raise HTTPException(status_code=401, detail="Benutzername oder Passwort falsch", headers=headers)
     # Kontrollrunde 2026-09-21 (Password-Audit-Nachtrag): lazy Rehash-on-
     # Auth (services/password_audit.py existierte bereits seit Sprint U-57,
@@ -414,23 +503,27 @@ def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
                     ip_address=_extract_client_ip(request))
                 db.commit()
             else:
-                failure = login_attempt_guard.register_failure(guard_key)
+                retry_after = _guard_failure_all(buckets)
                 if secret_error is not None:
                     raise _totp_storage_http_error(
                         secret_error, user=user, context="login",
                         detail=_TOTP_VERIFY_UNAVAILABLE_DETAIL, request=request,
                     )
-                headers = {"Retry-After": str(failure.retry_after_seconds)} if failure.retry_after_seconds else None
+                headers = {"Retry-After": str(retry_after)} if retry_after else None
                 raise HTTPException(status_code=401, detail="2FA-Code falsch", headers=headers)
         else:
             # AUTH-06: gueltiger TOTP-Code — aber schon in diesem/einem
             # frueheren Zeitschritt verwendet (Replay, z.B. mitgelesener Code)?
             if _totp_replay_check_and_record(db, user, code, code_counter):
-                failure = login_attempt_guard.register_failure(guard_key)
-                headers = {"Retry-After": str(failure.retry_after_seconds)} if failure.retry_after_seconds else None
+                db.commit()  # H-219: App-Transaktion (Replay-Eintrag) vor dem Guard abschliessen -- SQLite haelt sonst die Schreibsperre.
+                retry_after = _guard_failure_all(buckets)
+                headers = {"Retry-After": str(retry_after)} if retry_after else None
                 raise HTTPException(status_code=401, detail="2FA-Code bereits verwendet", headers=headers)
 
-    login_attempt_guard.register_success(guard_key)
+    # H-219 C-G1-17: nur der eigene Identitaets-Bucket; ein Guard-Fehler wirft
+    # LoginGuardUnavailable (503) VOR jeder Tokenausgabe.
+    db.commit()  # H-219: App-Transaktion (Replay-Eintrag) vor dem Guard abschliessen -- SQLite haelt sonst die Schreibsperre.
+    login_attempt_guard.register_success(identity_bucket)
     user.last_login_at = _now()
     db.commit()
     db.refresh(user)
@@ -535,7 +628,9 @@ def refresh_access_token(body: RefreshTokenRequest, request: Request, db: Sessio
     Rate-limited wie /login (derselbe Guard, IP-basiert), da der Endpoint
     ohne vorherige Authentifizierung erreichbar ist.
     """
-    guard_key = _login_guard_key(request, "refresh")
+    # H-219: eigenes Praefix -- vorher teilte der Refresh den nackten IP-Schluessel
+    # mit /login, ein gueltiger Refresh setzte so den Login-Zaehler zurueck.
+    guard_key = "refresh:" + _login_guard_key(request, "anon")
     decision = login_attempt_guard.check(guard_key)
     if not decision.allowed:
         raise HTTPException(
@@ -544,7 +639,10 @@ def refresh_access_token(body: RefreshTokenRequest, request: Request, db: Sessio
             headers={"Retry-After": str(decision.retry_after_seconds)},
         )
     try:
-        result = rotate_refresh_token(db, body.refresh_token, ip=_extract_client_ip(request))
+        result = rotate_refresh_token(
+            db, body.refresh_token, ip=_extract_client_ip(request),
+            load_user=find_user_for_authentication,
+        )
     except RefreshTokenReuseDetected:
         db.commit()
         login_attempt_guard.register_failure(guard_key)
@@ -593,18 +691,16 @@ def change_password(
     current_user: User = Depends(get_current_user),
 ):
     """AUTH-02 (2026-07-19): Authentifizierter Passwortwechsel des eingeloggten
-    Users. Verifiziert das aktuelle Passwort, setzt das neue (>=8 Zeichen,
+    Users. Verifiziert das aktuelle Passwort, setzt das neue (>=10 Zeichen,
     verschieden) und loescht must_change_password. Bleibt bei gesetztem
     must_change_password ERREICHBAR (Ausnahme im get_current_user-Gate), damit
     sich niemand aussperrt."""
     if not verify_password(body.current_password or "", current_user.password_hash or ""):
         raise HTTPException(status_code=400, detail="Aktuelles Passwort ist falsch.")
-    if len(body.new_password or "") < 8:
-        raise HTTPException(status_code=422, detail="Neues Passwort muss mindestens 8 Zeichen haben.")
-    # SEC-006 (Codex-Audit 2026-08-25): bcrypt akzeptiert nur maximal 72 Bytes
-    # und wirft sonst ein ValueError beim Hashen (unbehandelter 500).
-    if len((body.new_password or "").encode("utf-8")) > 72:
-        raise HTTPException(status_code=422, detail="Neues Passwort darf maximal 72 Bytes lang sein.")
+    # H-219 C-G1-19: zentrale Passwort-Policy (Mindestlaenge wie beim Anlegen, SEC-006-Bytegrenze).
+    violation = password_policy_violation(body.new_password)
+    if violation is not None:
+        raise HTTPException(status_code=422, detail=violation[1])
     if body.new_password == body.current_password:
         raise HTTPException(status_code=422, detail="Neues Passwort muss sich vom aktuellen unterscheiden.")
     # 2026-07-25 (Generalaudit): analog zu AUTH-04 (Logout) -- ein bereits
@@ -622,6 +718,9 @@ def change_password(
     current_user.password_hash = hash_password(body.new_password)
     current_user.must_change_password = 0
     current_user.updated_at = _now()
+    # N-897-02: Herkunft der Zugangsdaten (Freigabenachweis).
+    current_user.credentials_set_by = CREDENTIALS_SET_BY_SELF
+    current_user.credentials_set_at = current_user.updated_at
     if not was_forced_change:
         current_user.token_revoked_before = _now()
         # Roadmap #28 (2026-08-08): dito fuer Refresh-Tokens -- ein regulaerer
@@ -670,7 +769,7 @@ def twofa_setup(db: Session = Depends(get_db), current_user: User = Depends(get_
     current_user.totp_secret = stored_secret
     current_user.updated_at = _now()
     db.commit()
-    uri = provisioning_uri(secret, current_user.username or current_user.id, issuer="5eyes")
+    uri = provisioning_uri(secret, current_user.username or current_user.id, issuer="Ares")
     return {"secret": secret, "otpauth_uri": uri, "qr_svg": qr_svg_data_uri(uri)}
 
 
@@ -683,13 +782,16 @@ def _twofa_mgmt_guard_key(user_id: str) -> str:
     return "2fa-mgmt:" + str(user_id)
 
 
-@router.post("/2fa/enable")
-def twofa_enable(body: _TwoFACodeRequest, db: Session = Depends(get_db),
-                 current_user: User = Depends(get_current_user)):
-    """Aktiviert 2FA nach Bestaetigung eines gueltigen Codes aus dem Authenticator."""
-    if not current_user.totp_secret:
-        raise HTTPException(status_code=400, detail="Kein 2FA-Setup ausstehend. Zuerst /auth/2fa/setup.")
-    guard_key = _twofa_mgmt_guard_key(current_user.id)
+def _require_current_password(current_password: str | None, user: User, guard_key: str) -> None:
+    """H-219 C-G1-20: frische Wiederanmeldung fuer hochsensible Faktoraktionen.
+    Fehlversuche zaehlen auf denselben user_id-Guard wie falsche Codes."""
+    if not verify_password(current_password or "", user.password_hash or ""):
+        failure = login_attempt_guard.register_failure(guard_key)
+        headers = {"Retry-After": str(failure.retry_after_seconds)} if failure.retry_after_seconds else None
+        raise HTTPException(status_code=401, detail="Aktuelles Passwort ist falsch.", headers=headers)
+
+
+def _guard_check(guard_key: str) -> None:
     decision = login_attempt_guard.check(guard_key)
     if not decision.allowed:
         raise HTTPException(
@@ -697,6 +799,18 @@ def twofa_enable(body: _TwoFACodeRequest, db: Session = Depends(get_db),
             detail=decision.reason or "Zu viele Fehlversuche. Bitte später erneut versuchen.",
             headers={"Retry-After": str(decision.retry_after_seconds)},
         )
+
+
+@router.post("/2fa/enable")
+def twofa_enable(body: _TwoFAReauthRequest, db: Session = Depends(get_db),
+                 current_user: User = Depends(get_current_user), request: Request = None):
+    """Aktiviert 2FA nach Bestaetigung eines gueltigen Codes aus dem Authenticator."""
+    # H-219 C-G1-20: aktuelles Passwort und gueltiger Code (frische Wiederanmeldung).
+    if not current_user.totp_secret:
+        raise HTTPException(status_code=400, detail="Kein 2FA-Setup ausstehend. Zuerst /auth/2fa/setup.")
+    guard_key = _twofa_mgmt_guard_key(current_user.id)
+    _guard_check(guard_key)
+    _require_current_password(body.current_password, current_user, guard_key)
     try:
         code_counter = totp_match_counter(load_totp_secret(db, current_user), body.code)
     except TotpSecretStorageError as exc:
@@ -713,36 +827,40 @@ def twofa_enable(body: _TwoFACodeRequest, db: Session = Depends(get_db),
     # mitgelesener/geleakter Code konnte innerhalb des +/-1-Drift-Fensters
     # erneut vorgelegt werden, um Recovery-Codes ein zweites Mal auszuloesen.
     if _totp_replay_check_and_record(db, current_user, body.code, code_counter):
+        db.commit()  # H-219: App-Transaktion (Replay-Eintrag) vor dem Guard abschliessen -- SQLite haelt sonst die Schreibsperre.
         failure = login_attempt_guard.register_failure(guard_key)
         headers = {"Retry-After": str(failure.retry_after_seconds)} if failure.retry_after_seconds else None
         raise HTTPException(status_code=401, detail="2FA-Code bereits verwendet", headers=headers)
+    db.commit()  # H-219: App-Transaktion (Replay-Eintrag) vor dem Guard abschliessen -- SQLite haelt sonst die Schreibsperre.
     login_attempt_guard.register_success(guard_key)
     current_user.totp_enabled = 1
     current_user.updated_at = _now()
+    # N-897-02: 2FA selbst eingerichtet (nur dieser Self-Service-Pfad setzt sie).
+    current_user.totp_set_by = CREDENTIALS_SET_BY_SELF
+    current_user.totp_set_at = current_user.updated_at
     # #25: Recovery-Codes erzeugen und EINMALIG zurueckgeben (nur Hashes gespeichert).
     ensure_account_recovery_columns(db)
     codes, blob = generate_recovery_codes()
     current_user.totp_recovery_codes = blob
+    # N-897-10: IP und (gekuerzter) User-Agent als Herkunftsindiz.
     log(db, user_id=current_user.id, user_name=current_user.full_name,
-        table_name="users", record_id=current_user.id, action="2FA_ENABLE")
+        table_name="users", record_id=current_user.id, action="2FA_ENABLE",
+        field_name="user_agent", new_value=short_user_agent(request),
+        ip_address=_extract_client_ip(request) if request is not None else None)
     db.commit()
     return {"enabled": True, "recovery_codes": codes, "recovery_codes_count": len(codes)}
 
 
 @router.post("/2fa/disable")
-def twofa_disable(body: _TwoFACodeRequest, db: Session = Depends(get_db),
+def twofa_disable(body: _TwoFAReauthRequest, db: Session = Depends(get_db),
                   current_user: User = Depends(get_current_user)):
     """Deaktiviert 2FA (erfordert einen gueltigen Code) und loescht das Secret."""
+    # H-219 C-G1-20: aktuelles Passwort und gueltiger Code (frische Wiederanmeldung).
     if not getattr(current_user, "totp_enabled", 0):
         return {"enabled": False}
     guard_key = _twofa_mgmt_guard_key(current_user.id)
-    decision = login_attempt_guard.check(guard_key)
-    if not decision.allowed:
-        raise HTTPException(
-            status_code=429,
-            detail=decision.reason or "Zu viele Fehlversuche. Bitte später erneut versuchen.",
-            headers={"Retry-After": str(decision.retry_after_seconds)},
-        )
+    _guard_check(guard_key)
+    _require_current_password(body.current_password, current_user, guard_key)
     try:
         code_counter = totp_match_counter(load_totp_secret(db, current_user), body.code)
     except TotpSecretStorageError as exc:
@@ -756,12 +874,16 @@ def twofa_disable(body: _TwoFACodeRequest, db: Session = Depends(get_db),
         raise HTTPException(status_code=401, detail="2FA-Code falsch", headers=headers)
     # Kontrollrunde 2026-09-21: siehe /2fa/enable -- dieselbe Replay-Luecke.
     if _totp_replay_check_and_record(db, current_user, body.code, code_counter):
+        db.commit()  # H-219: App-Transaktion (Replay-Eintrag) vor dem Guard abschliessen -- SQLite haelt sonst die Schreibsperre.
         failure = login_attempt_guard.register_failure(guard_key)
         headers = {"Retry-After": str(failure.retry_after_seconds)} if failure.retry_after_seconds else None
         raise HTTPException(status_code=401, detail="2FA-Code bereits verwendet", headers=headers)
+    db.commit()  # H-219: App-Transaktion (Replay-Eintrag) vor dem Guard abschliessen -- SQLite haelt sonst die Schreibsperre.
     login_attempt_guard.register_success(guard_key)
     current_user.totp_enabled = 0
     current_user.totp_secret = None
+    current_user.totp_set_by = None
+    current_user.totp_set_at = None
     current_user.totp_recovery_codes = None  # #25: Backup-Codes mit-entwerten
     current_user.updated_at = _now()
     log(db, user_id=current_user.id, user_name=current_user.full_name,
@@ -781,11 +903,36 @@ def twofa_recovery_status(current_user: User = Depends(get_current_user)):
 
 
 @router.post("/2fa/recovery/regenerate")
-def twofa_recovery_regenerate(db: Session = Depends(get_db),
+def twofa_recovery_regenerate(body: _TwoFAReauthRequest, db: Session = Depends(get_db),
                               current_user: User = Depends(get_current_user)):
     """Erzeugt einen NEUEN Satz Recovery-Codes (alte werden ungueltig). 2FA muss aktiv sein."""
+    # H-219 C-G1-20: vorher genuegte ein Access-Token -- ein entwendetes Token konnte
+    # die legitimen Codes entwerten und neue auslesen. Jetzt: aktuelles Passwort und
+    # gueltiger, noch nicht verwendeter TOTP-Code (Replay-Schutz macht parallele
+    # Rotationen mit demselben Code unmoeglich: hoechstens eine gewinnt).
     if not getattr(current_user, "totp_enabled", 0):
         raise HTTPException(status_code=400, detail="2FA ist nicht aktiv.")
+    guard_key = _twofa_mgmt_guard_key(current_user.id)
+    _guard_check(guard_key)
+    _require_current_password(body.current_password, current_user, guard_key)
+    try:
+        code_counter = totp_match_counter(load_totp_secret(db, current_user), body.code)
+    except TotpSecretStorageError as exc:
+        raise _totp_storage_http_error(
+            exc, user=current_user, context="2fa_recovery_regenerate",
+            detail=_TOTP_VERIFY_UNAVAILABLE_DETAIL,
+        ) from None
+    if code_counter is None:
+        failure = login_attempt_guard.register_failure(guard_key)
+        headers = {"Retry-After": str(failure.retry_after_seconds)} if failure.retry_after_seconds else None
+        raise HTTPException(status_code=401, detail="2FA-Code falsch", headers=headers)
+    if _totp_replay_check_and_record(db, current_user, body.code, code_counter):
+        db.commit()  # H-219: App-Transaktion (Replay-Eintrag) vor dem Guard abschliessen -- SQLite haelt sonst die Schreibsperre.
+        failure = login_attempt_guard.register_failure(guard_key)
+        headers = {"Retry-After": str(failure.retry_after_seconds)} if failure.retry_after_seconds else None
+        raise HTTPException(status_code=401, detail="2FA-Code bereits verwendet", headers=headers)
+    db.commit()  # H-219: App-Transaktion (Replay-Eintrag) vor dem Guard abschliessen -- SQLite haelt sonst die Schreibsperre.
+    login_attempt_guard.register_success(guard_key)
     ensure_account_recovery_columns(db)
     codes, blob = generate_recovery_codes()
     current_user.totp_recovery_codes = blob
@@ -869,30 +1016,31 @@ def password_reset_request(body: _PasswordResetRequest, request: Request,
     if not ident:
         return generic
     ensure_account_recovery_columns(db)
-    user = db.query(User).filter(
-        User.deleted_at.is_(None),
-        or_(User.username == ident, User.email == ident),
-    ).first()
+    user = find_user_for_authentication(
+        db, User.deleted_at.is_(None), or_(User.username == ident, User.email == ident),
+    )
     if not user or not user.is_active:
         return generic
-    token = issue_reset_token(user)
-    user.updated_at = _now()
-    db.commit()
+    # H-219 C-G1-22 (SG1-G5): der Token wird erst gespeichert, wenn der Versand
+    # angenommen wurde. Ohne vertrauenswuerdige Link-Basis (RECOV-001) oder bei
+    # nicht zustellbarer Mail (kein SMTP, Versandfehler) bleibt der Kontozustand
+    # unveraendert -- ein vorher gueltiger, zugestellter Reset wird nicht
+    # verdraengt. Die Antwort bleibt in jedem Fall dieselbe (keine Enumeration);
+    # der Link wird nie protokolliert.
+    token = issue_reset_token(user)  # setzt Hash/Ablauf nur im Speicher
     reset_link = _reset_link_for(request, token)
     if reset_link is None:
-        # RECOV-001 (Codex-Audit 2026-08-27): externes/Multi-Tenant-
-        # Deployment ohne konfiguriertes public_base_url -- die Origin aus
-        # dem Client-kontrollierten Host-Header ist hier nicht
-        # vertrauenswuerdig genug fuer einen Reset-Bearer-Link. Fail-closed:
-        # Mail wird NICHT versendet (der Token bleibt gueltig, aber ohne
-        # Mail unbenutzbar). Kein anderes Antwortverhalten (Anti-
-        # Enumeration bleibt gewahrt), nur ein Server-seitiges Warn-Log.
+        db.rollback()
         logger.warning(
             "password_reset_request: public_base_url nicht konfiguriert, "
-            "Mail-Versand uebersprungen (fail-closed, siehe RECOV-001)."
+            "kein Token, kein Versand (fail-closed, RECOV-001/C-G1-22)."
         )
+    elif not send_password_reset_email(user.email, user.full_name, reset_link):
+        db.rollback()
+        logger.warning("password_reset_request: Mail nicht zustellbar, kein Token gespeichert (C-G1-22).")
     else:
-        send_password_reset_email(user.email, user.full_name, reset_link)
+        user.updated_at = _now()
+        db.commit()
     log(db, user_id=user.id, user_name=user.full_name,
         table_name="users", record_id=user.id, action="PASSWORD_RESET_REQUEST",
         ip_address=_extract_client_ip(request))
@@ -903,18 +1051,14 @@ def password_reset_request(body: _PasswordResetRequest, request: Request,
 @router.post("/password-reset/confirm")
 def password_reset_confirm(body: _PasswordResetConfirm, request: Request, db: Session = Depends(get_db)):
     """Setzt das Passwort per gueltigem, nicht abgelaufenem, einmaligem Token."""
-    if len((body.new_password or "")) < 8:
-        raise HTTPException(status_code=400, detail="Passwort muss mindestens 8 Zeichen haben.")
-    # SEC-006 (Codex-Audit 2026-08-25): bcrypt akzeptiert nur maximal 72 Bytes
-    # und wirft sonst ein ValueError beim Hashen (unbehandelter 500).
-    if len((body.new_password or "").encode("utf-8")) > 72:
-        raise HTTPException(status_code=400, detail="Passwort darf maximal 72 Bytes lang sein.")
+    violation = password_policy_violation(body.new_password)  # H-219 C-G1-19: zentrale Policy
+    if violation is not None:
+        raise HTTPException(status_code=400, detail=violation[1])
     ensure_account_recovery_columns(db)
     token_hash = hashlib.sha256((body.token or "").strip().encode("utf-8")).hexdigest()
-    user = db.query(User).filter(
-        User.reset_token_hash == token_hash,
-        User.deleted_at.is_(None),
-    ).first()
+    user = find_user_for_authentication(
+        db, User.reset_token_hash == token_hash, User.deleted_at.is_(None),
+    )
     if not user or not reset_token_valid(user, body.token):
         raise HTTPException(status_code=400, detail="Ungueltiger oder abgelaufener Reset-Link.")
     # AUTH-TEN-08 (Codex-Audit 2026-08-25): Reset-Token war bisher ein
@@ -936,6 +1080,8 @@ def password_reset_confirm(body: _PasswordResetConfirm, request: Request, db: Se
     clear_reset_token(user)  # ORM-Objekt synchron halten (Core-Update oben)
     user.must_change_password = 0
     user.updated_at = _now()
+    user.credentials_set_by = CREDENTIALS_SET_BY_SELF
+    user.credentials_set_at = user.updated_at
     # 2026-07-25 (Generalaudit, Wave 12): fehlte hier -- anders als der bereits
     # gefixte change_password-Endpoint (AUTH-02-Folgefund). Passwort-Reset ist
     # der dedizierte Account-Recovery-Pfad fuer vermutete Kompromittierung --
@@ -995,6 +1141,13 @@ def create_user(
     ).first()
     if existing:
         raise HTTPException(status_code=409, detail="Benutzername bereits vergeben")
+    # N-897-02: Konten externer Compliance-Personen nur per Einladung -- die
+    # Person setzt ihr Passwort selbst, ein Admin kennt es nie.
+    if body.role == COMPLIANCE_REVIEWER_ROLE:
+        raise HTTPException(status_code=403, detail={
+            "reason_code": "COMPLIANCE_REVIEWER_INVITE_REQUIRED",
+            "message": "Externe Compliance-Freigabe nur per Einladung anlegen.",
+        })
     now = _now()
     tenant_id = getattr(current_user, "tenant_id", None)
     # 2026-08-09 (Live-Playwright-Fund, FINIG-Gate-Test): ein super_admin, der
@@ -1009,7 +1162,7 @@ def create_user(
     # Privilege-Escalation-Pfad, um fremde Firmen-Quotas zu pruefen/umgehen).
     if current_user.role == "super_admin" and body.tenant_id:
         tenant_id = body.tenant_id
-    assert_within_quota(db, tenant_id, "users")
+    assert_within_quota(db, tenant_id, "users", role=body.role)
     user = User(
         id=new_uuid(),
         username=body.username,
@@ -1026,12 +1179,15 @@ def create_user(
         # E1 (2026-06-14): vom Admin angelegter Account -> Initial-Passwort muss
         # beim ersten Login geaendert werden.
         must_change_password=1,
+        credentials_set_by=current_user.id,
+        credentials_set_at=now,
         created_at=now,
         updated_at=now,
     )
     db.add(user)
     log(db, user_id=current_user.id, user_name=current_user.full_name,
-        table_name="users", record_id=user.id, action="CREATE")
+        table_name="users", record_id=user.id, action="CREATE",
+        field_name="role", new_value=user.role)
     db.commit()
     db.refresh(user)
     return user
@@ -1094,7 +1250,7 @@ def invite_user(
     # 2026-08-09: siehe identischer Kommentar in create_user() oben.
     if current_user.role == "super_admin" and body.tenant_id:
         tenant_id = body.tenant_id
-    assert_within_quota(db, tenant_id, "users")
+    assert_within_quota(db, tenant_id, "users", role=body.role)
     token = secrets.token_urlsafe(32)
     expires_at = (datetime.now(timezone.utc) + timedelta(days=_INVITE_TTL_DAYS)).strftime(
         "%Y-%m-%dT%H:%M:%S.%f"
@@ -1112,12 +1268,18 @@ def invite_user(
         must_change_password=0,            # Mitarbeiter setzt das Passwort selbst
         invite_token_hash=_hash_invite_token(token),
         invite_expires_at=expires_at,
+        invited_by=current_user.id,
+        invited_at=now,
+        reviewer_organisation=body.reviewer_organisation,
+        reviewer_reference=body.reviewer_reference,
         created_at=now,
         updated_at=now,
     )
     db.add(user)
     log(db, user_id=current_user.id, user_name=current_user.full_name,
-        table_name="users", record_id=user.id, action="INVITE")
+        table_name="users", record_id=user.id, action="INVITE",
+        field_name="role", new_value=f"{user.role}; ua={short_user_agent(request)}",
+        ip_address=_extract_client_ip(request))
     db.commit()
     db.refresh(user)
     # E-Mail-Versand (best effort, config-gated) — bei Fehlschlag/aus: Link-Copy.
@@ -1130,9 +1292,15 @@ def invite_user(
     # admin-authentifiziert, keine Anti-Enumeration-Anforderung).
     invite_link = _invite_link_for(request, token)
     email_sent = send_invite_email(body.email, body.full_name, invite_link) if invite_link else False
+    # N-897-10: ist ein Mailkanal konfiguriert, geht der Link einer externen
+    # Compliance-Person NUR per Mail an sie -- nie in API-Antwort/Maske.
+    # N-897-10: nur wenn die Mail wirklich versendet wurde; sonst Link anzeigen.
+    mail_only = user.role == COMPLIANCE_REVIEWER_ROLE and mail_configured() and email_sent
     return InviteResponse(
         user_id=user.id, username=user.username,
-        invite_token=token, invite_expires_at=expires_at, email_sent=email_sent,
+        invite_token=None if mail_only else token, invite_expires_at=expires_at, email_sent=email_sent,
+        link_delivery="nur_email" if mail_only else (
+            "anzeige_mailfehler" if user.role == COMPLIANCE_REVIEWER_ROLE and mail_configured() else "anzeige"),
     )
 
 
@@ -1196,8 +1364,15 @@ def invite_accept(body: InviteAccept, request: Request, db: Session = Depends(ge
     user.invite_expires_at = None
     user.must_change_password = 0
     user.updated_at = _now()
+    # N-897-02: Passwort selbst gesetzt; Konto damit aktiviert.
+    user.credentials_set_by = CREDENTIALS_SET_BY_SELF
+    user.credentials_set_at = user.updated_at
+    if not user.activated_at:
+        user.activated_at = user.updated_at
     log(db, user_id=user.id, user_name=user.full_name,
-        table_name="users", record_id=user.id, action="INVITE_ACCEPT")
+        table_name="users", record_id=user.id, action="INVITE_ACCEPT",
+        field_name="user_agent", new_value=short_user_agent(request),
+        ip_address=_extract_client_ip(request))
     db.commit()
     db.refresh(user)
     return _issue_token_response(user, db, request)
@@ -1208,10 +1383,9 @@ def _resolve_invite(db: Session, token: str) -> User:
     if not token or not str(token).strip():
         raise HTTPException(status_code=404, detail="Ungueltiger Einladungslink.")
     token_hash = _hash_invite_token(str(token).strip())
-    user = db.query(User).filter(
-        User.invite_token_hash == token_hash,
-        User.deleted_at.is_(None),
-    ).first()
+    user = find_user_for_authentication(
+        db, User.invite_token_hash == token_hash, User.deleted_at.is_(None),
+    )
     if not user:
         raise HTTPException(status_code=404, detail="Einladungslink ungueltig oder bereits verwendet.")
     exp = getattr(user, "invite_expires_at", None)
@@ -1258,6 +1432,19 @@ def update_user(
         f: v for f, v in body.model_dump(exclude_none=True).items()
         if f in _ALLOWED_USER_UPDATE_FIELDS
     }
+    # N-897-02: Identitaet, E-Mail und Rolle externer Compliance-Konten aendert
+    # kein Admin (nur Deaktivieren); niemand wird per Rollenwechsel zur
+    # externen Compliance-Person (nur per Einladung mit selbst gesetztem Passwort).
+    reviewer_locked = {f for f, v in updates.items()
+                       if f != "is_active" and v != getattr(user, f, None)}
+    if (user.role == COMPLIANCE_REVIEWER_ROLE and reviewer_locked) or (
+        updates.get("role") == COMPLIANCE_REVIEWER_ROLE and user.role != COMPLIANCE_REVIEWER_ROLE
+    ):
+        raise HTTPException(status_code=403, detail={
+            "reason_code": "COMPLIANCE_REVIEWER_ADMIN_CHANGE_FORBIDDEN",
+            "message": ("Externe Compliance-Konten: nur Deaktivieren durch Admins; "
+                        "neue Konten per Einladung."),
+        })
     # AUTH-TEN-03 (Codex-Audit 2026-08-25): Deaktivierung und Rollenaenderung
     # sind sicherheitsrelevant genau wie ein Passwortwechsel (AUTH-TEN-01) --
     # ohne Session-Widerruf blieb ein bereits ausgestelltes Access-/Refresh-
@@ -1275,6 +1462,10 @@ def update_user(
     # verhindert eine Tenant-Neuzuweisung bereits explizit, solange diese
     # Linkage aktiv ist -- dieselbe Invariante galt bisher nicht hier.
     is_leaving_client_role = is_role_changing and user.role == "client"
+    # H-179 N-927S-01: E-Mail-Aenderungen mit Feld und (maskiertem) alt/neu
+    # protokollieren -- vorher stand nur "UPDATE users" ohne Feld im Audit.
+    old_email = user.email
+    is_email_changing = "email" in updates and (updates["email"] or None) != (old_email or None)
 
     for field, value in updates.items():
         if field == "is_active":
@@ -1285,6 +1476,10 @@ def update_user(
     if needs_session_revocation:
         user.token_revoked_before = _now()
         revoke_all_for_user(db, user.id)
+    if is_role_changing:
+        # N-897-03: alte Kalender-Feed-Tokens gelten nach einem Rollenwechsel nicht weiter.
+        user.calendar_feed_token_hash = None
+        user.calendar_feed_token_created_at = None
 
     if is_leaving_client_role:
         from models.client_login import ClientLogin
@@ -1294,9 +1489,100 @@ def update_user(
         ).update({"is_active": 0})
 
     log(db, user_id=current_user.id, user_name=current_user.full_name,
-        table_name="users", record_id=user_id, action="UPDATE")
+        table_name="users", record_id=user_id, action="UPDATE",
+        field_name="role" if is_role_changing else None,
+        new_value=updates.get("role") if is_role_changing else None)
+    if is_email_changing:
+        log(db, user_id=current_user.id, user_name=current_user.full_name,
+            table_name="users", record_id=user_id, action="UPDATE", field_name="email",
+            old_value=_mask_email_for_audit(old_email), new_value=_mask_email_for_audit(updates["email"]))
     db.commit()
     db.refresh(user)
+    return user
+
+
+def _mask_email_for_audit(value) -> str | None:
+    """Maskierte E-Mail fuers Audit: erstes Zeichen des lokalen Teils, ein
+    allfaelliges ``+alias`` als ``+…`` und die Domain (``c***+…@firma.example``).
+    Genug, um eine Aenderung der Postfach-Identitaet zu erkennen, ohne die
+    Adresse im Klartext ins Protokoll zu schreiben."""
+    raw = str(value or "").strip()
+    if not raw:
+        return None
+    if "@" not in raw:
+        return raw[:1] + "***"
+    local, _, domain = raw.rpartition("@")
+    base, plus, _alias = local.partition("+")
+    return (base[:1] + "***") + ("+…" if plus else "") + "@" + domain
+
+
+COMPROMISE_MAX_BACKDATE_DAYS = 30
+
+
+@users_router.post("/{user_id}/compromise", response_model=UserResponse)
+def compromise_user(
+    user_id: str,
+    body: UserCompromise,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    """N-897-13: Konto wegen (Verdacht auf) Kompromittierung widerrufen.
+    Begruendung Pflicht, auditiert; das Konto wird deaktiviert, alle Sitzungen
+    beendet, und jede Freigabe dieses Kontos ab ``compromised_since`` gilt im
+    Gate nicht mehr (KYC-Zweitfreigabe, Policy-Aktivierung). Endgueltig."""
+    user = db.query(User).filter(User.id == user_id, User.deleted_at.is_(None)).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="Benutzer nicht gefunden")
+    _assert_user_visible_to(current_user, user)
+    if user.id == current_user.id:
+        raise HTTPException(status_code=400, detail="Eigenes Konto kann nicht widerrufen werden")
+    if user.compromised_since:
+        raise HTTPException(status_code=409, detail={
+            "reason_code": "USER_ALREADY_COMPROMISED",
+            "message": "Das Konto ist bereits wegen Kompromittierung widerrufen.",
+        })
+    try:
+        since = datetime.fromisoformat(str(body.compromised_since).replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="compromised_since muss ein ISO-Zeitpunkt sein") from exc
+    if since.tzinfo is None:
+        since = since.replace(tzinfo=timezone.utc)
+    now = _now()
+    since_iso = since.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+    if since_iso > now:
+        raise HTTPException(status_code=422, detail="compromised_since darf nicht in der Zukunft liegen")
+    # N-897-16: rueckdatierbar hoechstens 30 Tage und nie vor der Aktivierung
+    # (bzw. Anlage) des Kontos -- keine rueckwirkende Entwertung beliebig alter Freigaben.
+    earliest = (datetime.now(timezone.utc) - timedelta(days=COMPROMISE_MAX_BACKDATE_DAYS)).strftime(
+        "%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+    floor = str(user.activated_at or user.created_at or "")
+    if since_iso < earliest or (floor and since_iso < floor):
+        raise HTTPException(status_code=422, detail={
+            "reason_code": "COMPROMISE_BACKDATE_INVALID",
+            "message": (f"compromised_since hoechstens {COMPROMISE_MAX_BACKDATE_DAYS} Tage zurueck "
+                        "und nicht vor der Aktivierung des Kontos."),
+        })
+    backdated_days = (datetime.now(timezone.utc) - since.astimezone(timezone.utc)).days
+    user.compromised_since = since_iso
+    user.compromised_at = now
+    user.compromised_by = current_user.id
+    user.compromise_reason = body.reason
+    user.is_active = 0
+    user.token_revoked_before = now
+    user.calendar_feed_token_hash = None
+    user.calendar_feed_token_created_at = None
+    user.updated_at = now
+    revoke_all_for_user(db, user.id)
+    log(db, user_id=current_user.id, user_name=current_user.full_name,
+        table_name="users", record_id=user.id, action="COMPROMISE",
+        field_name="compromised_since",
+        new_value=f"{since_iso}; rueckwirkend {backdated_days} Tage; Grund: {body.reason}",
+        ip_address=_extract_client_ip(request))
+    db.commit()
+    db.refresh(user)
+    # N-897-16: die betroffene Person erfaehrt es (falls ein Mailkanal besteht).
+    send_compromise_notice_email(user.email, user.full_name, since_iso, current_user.full_name)
     return user
 
 
@@ -1323,6 +1609,12 @@ def reset_user_password(
     # _assert_user_visible_to).
     if not is_self:
         _assert_user_visible_to(current_user, user)
+        # N-897-02: das Passwort externer Compliance-Konten setzt nie ein Admin.
+        if user.role == COMPLIANCE_REVIEWER_ROLE:
+            raise HTTPException(status_code=403, detail={
+                "reason_code": "COMPLIANCE_REVIEWER_ADMIN_CHANGE_FORBIDDEN",
+                "message": "Das Passwort externer Compliance-Konten setzt nur die Person selbst.",
+            })
     # 2026-07-25 (Generalaudit): siehe change_password oben -- Self-Zweig
     # braucht dieselbe Ausnahme fuer den erzwungenen Erst-Passwortwechsel
     # (dieser Endpoint wird laut test_self_service_password_endpoint_
@@ -1337,6 +1629,8 @@ def reset_user_password(
     # muss das vom Admin gesetzte Passwort beim naechsten Login aendern).
     user.must_change_password = 0 if is_self else 1
     user.updated_at = _now()
+    user.credentials_set_by = CREDENTIALS_SET_BY_SELF if is_self else current_user.id
+    user.credentials_set_at = user.updated_at
     if not is_self or not was_forced_change:
         user.token_revoked_before = _now()
         # AUTH-TEN-01 (Codex-Audit 2026-08-25): dieselbe Luecke wie
@@ -1427,9 +1721,13 @@ def resend_invite(
     # invite_user().
     invite_link = _invite_link_for(request, token)
     email_sent = send_invite_email(getattr(user, "email", None), user.full_name, invite_link) if invite_link else False
+    # N-897-10: nur wenn die Mail wirklich versendet wurde; sonst Link anzeigen.
+    mail_only = user.role == COMPLIANCE_REVIEWER_ROLE and mail_configured() and email_sent
     return InviteResponse(
         user_id=user.id, username=user.username,
-        invite_token=token, invite_expires_at=expires_at, email_sent=email_sent,
+        invite_token=None if mail_only else token, invite_expires_at=expires_at, email_sent=email_sent,
+        link_delivery="nur_email" if mail_only else (
+            "anzeige_mailfehler" if user.role == COMPLIANCE_REVIEWER_ROLE and mail_configured() else "anzeige"),
     )
 
 

@@ -13,12 +13,8 @@ import './styles/globals.css';
 // React-Router-Pfad sichtbar bleibt. Erst danach rendert React.
 consumeHandoffFromUrlFragment();
 
-// Sprint U-20 (2026-06-04): React-Router v6 Future-Flags via
-// `<BrowserRouter future={...}>` aktivieren — bereitet v7-Migration vor
-// und unterdrueckt Console-Warnings.
-// Flags-Constant liegt in lib/routerFlags.ts damit Tests sie
-// importieren koennen ohne main's createRoot-Side-Effect zu triggern.
-import { ROUTER_FUTURE_FLAGS } from './lib/routerFlags';
+// H-217 C-G1-05: React Router 7 -- die frueheren v6-Future-Flags (seit U-20
+// alle aktiv) sind in v7 das Standardverhalten; kein future-Prop mehr.
 
 // Sprint U-87 (2026-06-05): Top-Level Error Boundary.
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -29,7 +25,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
       {/* Bug-#6 (2026-06-07): basename muss mit Backend-Static-Mount
           (/reporting/) und vite.config base uebereinstimmen, sonst
           springen Routen wie /mandates/:id/report ins 404. */}
-      <BrowserRouter basename="/reporting" future={ROUTER_FUTURE_FLAGS}>
+      <BrowserRouter basename="/reporting">
         <App />
       </BrowserRouter>
     </ErrorBoundary>
