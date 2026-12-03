@@ -21,6 +21,7 @@ from schemas.users import (
 from services.auth import (
     hash_password, verify_password, create_access_token,
     get_current_user, require_admin, COMPLIANCE_REVIEWER_ROLE, CREDENTIALS_SET_BY_SELF,
+    find_user_for_authentication, any_active_user_exists,
     short_user_agent,
     _effective_strict_tenant_isolation, tenant_access_block_reason, tenant_id_for_new_record,
     extract_client_ip as _extract_client_ip,
@@ -100,13 +101,7 @@ def _now() -> str:
 
 
 def _bootstrap_required(db: Session) -> bool:
-    existing_user = (
-        db.query(User.id)
-        .filter(User.deleted_at.is_(None))
-        .limit(1)
-        .first()
-    )
-    return existing_user is None
+    return not any_active_user_exists(db)
 
 
 # AUTH-05 (Mega-Audit 2026-08-04): TOCTOU-Race fuer "genau 1 Bootstrap-Admin".
@@ -438,10 +433,9 @@ def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
     identity_bucket = buckets[0]
     _guard_check_all(buckets)
 
-    user = db.query(User).filter(
-        User.username == body.username,
-        User.deleted_at.is_(None)
-    ).first()
+    user = find_user_for_authentication(
+        db, User.username == body.username, User.deleted_at.is_(None),
+    )
     if user is None:
         _burn_password_check(body.password)
     if not user or not verify_password(body.password, user.password_hash):
@@ -639,7 +633,10 @@ def refresh_access_token(body: RefreshTokenRequest, request: Request, db: Sessio
             headers={"Retry-After": str(decision.retry_after_seconds)},
         )
     try:
-        result = rotate_refresh_token(db, body.refresh_token, ip=_extract_client_ip(request))
+        result = rotate_refresh_token(
+            db, body.refresh_token, ip=_extract_client_ip(request),
+            load_user=find_user_for_authentication,
+        )
     except RefreshTokenReuseDetected:
         db.commit()
         login_attempt_guard.register_failure(guard_key)
@@ -1013,10 +1010,9 @@ def password_reset_request(body: _PasswordResetRequest, request: Request,
     if not ident:
         return generic
     ensure_account_recovery_columns(db)
-    user = db.query(User).filter(
-        User.deleted_at.is_(None),
-        or_(User.username == ident, User.email == ident),
-    ).first()
+    user = find_user_for_authentication(
+        db, User.deleted_at.is_(None), or_(User.username == ident, User.email == ident),
+    )
     if not user or not user.is_active:
         return generic
     # H-219 C-G1-22 (SG1-G5): der Token wird erst gespeichert, wenn der Versand
@@ -1054,10 +1050,9 @@ def password_reset_confirm(body: _PasswordResetConfirm, request: Request, db: Se
         raise HTTPException(status_code=400, detail=violation[1])
     ensure_account_recovery_columns(db)
     token_hash = hashlib.sha256((body.token or "").strip().encode("utf-8")).hexdigest()
-    user = db.query(User).filter(
-        User.reset_token_hash == token_hash,
-        User.deleted_at.is_(None),
-    ).first()
+    user = find_user_for_authentication(
+        db, User.reset_token_hash == token_hash, User.deleted_at.is_(None),
+    )
     if not user or not reset_token_valid(user, body.token):
         raise HTTPException(status_code=400, detail="Ungueltiger oder abgelaufener Reset-Link.")
     # AUTH-TEN-08 (Codex-Audit 2026-08-25): Reset-Token war bisher ein
@@ -1382,10 +1377,9 @@ def _resolve_invite(db: Session, token: str) -> User:
     if not token or not str(token).strip():
         raise HTTPException(status_code=404, detail="Ungueltiger Einladungslink.")
     token_hash = _hash_invite_token(str(token).strip())
-    user = db.query(User).filter(
-        User.invite_token_hash == token_hash,
-        User.deleted_at.is_(None),
-    ).first()
+    user = find_user_for_authentication(
+        db, User.invite_token_hash == token_hash, User.deleted_at.is_(None),
+    )
     if not user:
         raise HTTPException(status_code=404, detail="Einladungslink ungueltig oder bereits verwendet.")
     exp = getattr(user, "invite_expires_at", None)

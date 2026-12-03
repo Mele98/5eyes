@@ -86,6 +86,7 @@ def set_tenant_context(session: Session, tenant_id: str | None) -> None:
 
     cleaned = str(tenant_id or "").strip()
     session.info["tenant_id"] = cleaned or None
+    session.info["rls_bypass"] = False  # spiegelt das unten gesetzte 'off'
     if not is_postgres_bind(session):
         return
     session.execute(
@@ -135,3 +136,35 @@ def operator_bypass(session: Session) -> Iterator[None]:
         yield
     finally:
         set_operator_bypass(session, previous)
+
+
+def _reapply_context_after_begin(session: Session, _transaction, connection) -> None:
+    """H-219 / C-H219-01: Mandantenkontext ueberlebt ``commit()``.
+
+    Die GUCs werden beim Zurueckgeben der Verbindung an den Pool
+    zurueckgesetzt (``attach_tenant_context_reset``, gewollt: keine Kontext-
+    Vererbung zwischen Requests). Ein ``db.commit()`` MITTEN im Request gab die
+    Verbindung aber ebenfalls zurueck; die naechste Transaktion derselben
+    Session lief dann ohne Mandant -- unter FORCE RLS sah sie keine Zeile
+    (live: ``UPDATE users`` nach dem Login-Commit traf 0 Zeilen). Jede neue
+    Transaktion uebernimmt deshalb den in ``Session.info`` festgehaltenen
+    Kontext dieser Session. ``reset_tenant_context`` leert ``Session.info``
+    vorher, ein Request-Ende vererbt also weiterhin nichts.
+    """
+    if not str(getattr(connection.dialect, "name", "")).startswith("postgresql"):
+        return
+    tenant_id = session.info.get("tenant_id")
+    bypass = bool(session.info.get("rls_bypass"))
+    if tenant_id is None and not bypass:
+        return
+    connection.execute(
+        text("SELECT set_config(:name, :value, false)"),
+        {"name": TENANT_GUC, "value": str(tenant_id or "")},
+    )
+    connection.execute(
+        text("SELECT set_config(:name, :value, false)"),
+        {"name": BYPASS_GUC, "value": "on" if bypass else "off"},
+    )
+
+
+event.listen(Session, "after_begin", _reapply_context_after_begin)

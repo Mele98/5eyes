@@ -119,6 +119,36 @@ def _resolve_tenant_id_for_user(user: User) -> str:
     return DEFAULT_TENANT_ID
 
 
+def find_user_for_authentication(db: Session, *criteria) -> Optional[User]:
+    """H-219 / C-H219-01: die einzige Benutzer-Lesung VOR der Anmeldung.
+
+    Auf PostgreSQL steht ``users`` unter FORCE RLS; vor dem Login gibt es noch
+    keinen Mandantenkontext, die normale App-Rolle (NOBYPASSRLS) saehe also
+    keinen einzigen Benutzer -- Login, Token-Pruefung, Refresh, Reset und
+    Einladung waeren auf PostgreSQL unmoeglich (live nachgewiesen). Die Lesung
+    laeuft deshalb als eng begrenzte, ausdrueckliche Operator-Abfrage ueber
+    systemweit eindeutige Merkmale (Benutzername, Benutzer-ID, Token-Hash,
+    E-Mail); unmittelbar danach wird die Session an den Mandanten des
+    gefundenen Kontos gebunden (super_admin: ohne Mandant). Auf SQLite ohne
+    Wirkung ausser der Kontextbindung.
+    """
+    with operator_bypass(db):
+        user = db.query(User).filter(*criteria).first()
+    if user is not None:
+        if getattr(user, "role", None) == "super_admin":
+            set_tenant_context(db, None)
+        else:
+            set_tenant_context(db, _resolve_tenant_id_for_user(user))
+    return user
+
+
+def any_active_user_exists(db: Session) -> bool:
+    """H-219 / C-H219-01: Bootstrap-Pruefung systemweit (nicht nur im
+    -- vor dem Login leeren -- Mandantenkontext)."""
+    with operator_bypass(db):
+        return db.query(User.id).filter(User.deleted_at.is_(None)).limit(1).first() is not None
+
+
 def _parse_iso_timestamp(value) -> Optional[float]:
     """AUTH-04: parst die ISO-Timestamps dieser Codebase (ms-Praezision, ggf.
     'Z'-Suffix) in Unix-Epoch-Sekunden (float). None bei Unparsbarem statt
@@ -197,7 +227,7 @@ def get_current_user(
     except PyJWTError:
         raise credentials_exception
 
-    user = db.query(User).filter(User.id == user_id, User.deleted_at.is_(None)).first()
+    user = find_user_for_authentication(db, User.id == user_id, User.deleted_at.is_(None))
     if user is None or not user.is_active:
         raise credentials_exception
     # AUTH-04 (2026-07-22): Token-Revocation. /auth/logout setzt
