@@ -374,3 +374,30 @@ def test_postgres_h219_failed_bypass_is_not_reapplied_after_rollback(pg_auth):
         assert session.info.get("rls_bypass") is False
         visible = session.execute(text("SELECT id FROM users ORDER BY id")).scalars().all()
         assert visible == ["pg-fremd"]
+
+
+def test_postgres_h222_password_reset_by_unique_email_under_rls(pg_auth, monkeypatch):
+    """H-222: Reset per eindeutiger E-Mail funktioniert unter RLS (Vor-Login-Lesung +
+    Bindung); eine mandantenuebergreifend doppelte E-Mail setzt bei keinem Konto einen Token."""
+    import routers.auth as auth_router
+
+    client, SF, owner, _scoped, _role = pg_auth
+    sent: list[str] = []
+    monkeypatch.setattr(settings, "public_base_url", "https://ares.example.test")
+    monkeypatch.setattr(auth_router, "send_password_reset_email", lambda to, *_a, **_k: sent.append(to) or True)
+    _seed(SF, "pg-reset")
+    with owner.begin() as conn:
+        conn.execute(text("UPDATE users SET email = 'reset@example.test' WHERE id = 'pg-reset'"))
+    assert client.post("/auth/password-reset/request", json={"email": "reset@example.test"}).status_code == 200
+    assert sent == ["reset@example.test"]
+    _seed_account(owner, "pg-dup-a", role="advisor", tenant_id=DEFAULT_TENANT_ID)
+    _seed_account(owner, "pg-dup-b", role="advisor", tenant_id="anderer-mandant-h222")
+    with owner.begin() as conn:
+        conn.execute(text("UPDATE users SET email = 'doppelt@example.test' WHERE id IN ('pg-dup-a', 'pg-dup-b')"))
+    assert client.post("/auth/password-reset/request", json={"email": "doppelt@example.test"}).status_code == 200
+    assert sent == ["reset@example.test"]
+    with owner.connect() as conn:
+        hashes = conn.execute(text(
+            "SELECT id, reset_token_hash FROM users WHERE id IN ('pg-reset', 'pg-dup-a', 'pg-dup-b') ORDER BY id"
+        )).all()
+    assert [(i, h is not None) for i, h in hashes] == [("pg-dup-a", False), ("pg-dup-b", False), ("pg-reset", True)]
