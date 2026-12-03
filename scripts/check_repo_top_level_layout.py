@@ -49,6 +49,7 @@ ALLOWED_TOP_LEVEL: frozenset[str] = frozenset(
         ".github",
         ".gitignore",
         "README.md",
+        "SECURITY.md",  # H-217 C-G1-11: von GitHub erkannte Sicherheitsrichtlinie
         "api",
         "ares-backend",
         "ares-desktop",

@@ -42,6 +42,7 @@ derzeit 3 Dateien, deren Pfad einen frueheren Produktnamen enthaelt.
 | Pfad | Status | Begruendung |
 |---|---|---|
 | `README.md` | KEEP | Einstieg ins Repo: Subsysteme, API-Doku-Links, Tests, CI |
+| `SECURITY.md` | KEEP | Sicherheitsrichtlinie: private Schwachstellenmeldung (H-217 C-G1-11) |
 | `ares-backend/BACKUP.md` | KEEP | Betreiber: Backup- und Restore-Ablauf des Backends |
 | `ares-backend/DSG_EXPORT.md` | KEEP | Betreiber/Berater: DSG-Datenexport (Auskunftsrecht) |
 | `ares-backend/README_price_updater.md` | KEEP | Entwickler/Betreiber: Kursaktualisierung |
