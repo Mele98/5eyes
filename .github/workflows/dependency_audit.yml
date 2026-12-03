@@ -52,6 +52,14 @@ jobs:
           echo '## pip-audit ares-backend/requirements-dev.txt' >> "$GITHUB_STEP_SUMMARY"
           pip-audit -r ares-backend/requirements-dev.txt -f markdown --desc off | tee -a "$GITHUB_STEP_SUMMARY"
 
+      # H-222 / C-G1-05: genau die ausgelieferte, hashgebundene Aufloesung (inkl.
+      # transitiver Pakete) -- ohne pip-Neuaufloesung.
+      - name: pip-audit requirements-release.lock (blockierend)
+        shell: bash
+        run: |
+          echo '## pip-audit ares-backend/requirements-release.lock' >> "$GITHUB_STEP_SUMMARY"
+          pip-audit -r ares-backend/requirements-release.lock --require-hashes --disable-pip -f markdown --desc off | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: pip-audit requirements-sqlcipher.txt (blockierend)
         shell: bash
         run: |

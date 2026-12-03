@@ -60,6 +60,7 @@ jobs:
             ares-backend/requirements-dev.txt
             ares-backend/requirements-build.txt
             ares-backend/requirements-sqlcipher.txt
+            ares-backend/requirements-release.lock
 
       - name: Set up Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -74,7 +75,9 @@ jobs:
         working-directory: ares-backend
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt -r requirements-build.txt
+          # H-222 / C-G1-05: nur exakt aufgeloeste Artefakte mit Hashes (Laufzeit + Build,
+          # transitiv); requirements-release.lock wird per Test mit requirements*.txt synchron gehalten.
+          pip install --require-hashes -r requirements-release.lock
           # EXE-P (H-187): SQLCipher ist Pflicht im Release-Build (BUILD_WITH_SQLCIPHER
           # Standard 1); separat mit Hashes, weil --require-hashes fuer den ganzen Aufruf gilt.
           pip install --require-hashes --only-binary=:all: -r requirements-sqlcipher.txt
@@ -84,20 +87,6 @@ jobs:
         run: |
           npm ci --prefix ares-desktop/frontend/reporting --no-audit --no-fund
           npm ci --prefix ares-desktop --no-audit --no-fund
-
-      # H-210 Pflichtfix 5: Startstatus-Datei gegen echte Windows-Reparse-Points
-      # (Datei-Symlink, sonst Junction -- nie uebersprungen), Shell und Backend.
-      - name: Startstatus Reparse-Probe (H-210, Windows Pflicht)
-        shell: bash
-        env:
-          PYTHONDONTWRITEBYTECODE: '1'
-        run: |
-          (cd ares-desktop && node --test tests/startup-status.test.js)
-          # H-217 C-G1-13: Testwerkzeuge nur fuer diese Probe; die SBOM nimmt nur die
-          # Laufzeit-Huelle aus requirements.txt (scripts/release_evidence.py).
-          (cd ares-backend && pip install -r requirements-dev.txt)
-          (cd ares-backend && python -m pytest tests/test_h208_s4b_startup_status.py -q -p no:cacheprovider -p no:randomly -rs             | tee ../startup-status-windows.log)
-          if grep -q "SKIPPED" startup-status-windows.log; then echo "Reparse-Probe darf nicht uebersprungen werden"; exit 1; fi
 
       - name: Pack (build:reporting, build:backend, preflight:release, scan, electron-builder --dir)
         working-directory: ares-desktop
@@ -121,6 +110,22 @@ jobs:
         run: |
           python scripts/release_evidence.py --unpacked-dir ares-desktop/dist/win-unpacked             --backend-exe ares-desktop/dist/win-unpacked/resources/backend/ares-api.exe --out-dir release-evidence
           python scripts/release_evidence.py --unpacked-dir ares-desktop/dist/win-unpacked             --backend-exe ares-desktop/dist/win-unpacked/resources/backend/ares-api.exe --out-dir release-evidence --verify
+
+      # H-210 Pflichtfix 5: Startstatus-Datei gegen echte Windows-Reparse-Points
+      # (Datei-Symlink, sonst Junction -- nie uebersprungen), Shell und Backend.
+      - name: Startstatus Reparse-Probe (H-210, Windows Pflicht)
+        shell: bash
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          (cd ares-desktop && node --test tests/startup-status.test.js)
+          # H-217 C-G1-13: Testwerkzeuge nur fuer diese Probe; die SBOM nimmt nur die
+          # Laufzeit-Huelle aus requirements.txt (scripts/release_evidence.py).
+          # H-222: erst NACH Pack/Smoke/Evidenz -- PyInstaller baut ausschliesslich in der
+          # hashgebundenen Umgebung (requirements-release.lock), ohne Testwerkzeuge.
+          (cd ares-backend && pip install -r requirements-dev.txt)
+          (cd ares-backend && python -m pytest tests/test_h208_s4b_startup_status.py -q -p no:cacheprovider -p no:randomly -rs             | tee ../startup-status-windows.log)
+          if grep -q "SKIPPED" startup-status-windows.log; then echo "Reparse-Probe darf nicht uebersprungen werden"; exit 1; fi
 
       - name: Build veraendert keine versionierten Dateien
         shell: bash

@@ -80,7 +80,9 @@ def test_c_g1_13_runtime_requirements_contain_no_test_tools():
     assert "pip install -r requirements.txt" not in workflows["test.yml"]
     assert "pip-audit -r ares-backend/requirements-dev.txt" in workflows["dependency_audit.yml"]
     pack = workflows["packaging_smoke.yml"]
-    assert pack.index("pip install -r requirements-dev.txt") < pack.index("run: npm run pack")
+    # H-222: die Startstatus-Probe (mit Testwerkzeugen) laeuft erst NACH dem Build;
+    # PyInstaller baut nur in der hashgebundenen Release-Umgebung.
+    assert pack.index("pip install -r requirements-dev.txt") > pack.index("run: npm run pack")
 
 
 def test_dependency_audit_never_swallows_findings_and_pins_the_auditor():
