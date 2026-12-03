@@ -84,6 +84,9 @@ EXEC_EXCEPTIONS: dict[str, str] = {
     "scripts/packaging_smoke.py::run_refused_start_smoke#1":
         "CI/Release-Werkzeug (H-187): startet die eben gebaute Backend-EXE ohne Datenbankschluessel und "
         "erwartet den Startfehler, kein Produktlauf.",
+    "scripts/packaging_smoke.py::run_refused_secret_start_smoke#1":
+        "CI/Release-Werkzeug (H-217): startet die eben gebaute Backend-EXE ohne Ablageort des "
+        "Anmeldeschluessels und erwartet den Startfehler, kein Produktlauf.",
     "scripts/packaging_smoke.py::strategy_inputs#1":
         "CI/Release-Werkzeug (H-187): sys.executable mit festem -c-Code im Repo (Testeingaben), kein Produktlauf.",
     "scripts/packaging_release_checks.py::check_self_test_imports#1":
