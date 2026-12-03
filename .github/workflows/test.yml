@@ -18,6 +18,10 @@ concurrency:
   group: tests-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# H-217 C-G1-04: minimale Rechte explizit im Workflow (nicht nur Repo-Default).
+permissions:
+  contents: read
+
 jobs:
   security-gate:
     # E1 (2026-06-14): Dedizierter, schneller Gate fuer die sicherheitskritischen
@@ -30,11 +34,13 @@ jobs:
     timeout-minutes: 10
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        name: Checkout
+        with:
+          persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
           cache: pip
@@ -71,11 +77,13 @@ jobs:
       ARES_REQUIRE_SQLCIPHER: "1"
       ARES_STRICT_LEAK_GUARD: "1"
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        name: Checkout
+        with:
+          persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
           cache: pip
@@ -116,8 +124,10 @@ jobs:
     timeout-minutes: 5
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        name: Checkout
+        with:
+          persist-credentials: false
 
       - name: Check portfolio_engine.py line budget
         run: python3 scripts/check_engine_line_budget.py
@@ -136,8 +146,10 @@ jobs:
     timeout-minutes: 5
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        name: Checkout
+        with:
+          persist-credentials: false
 
       - name: Check repo top-level layout
         run: python3 scripts/check_repo_top_level_layout.py
@@ -180,8 +192,10 @@ jobs:
       MKL_NUM_THREADS: "1"
       OPENBLAS_CORETYPE: "Haswell"
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        name: Checkout
+        with:
+          persist-credentials: false
 
       # W1-803-01: Repo-Struktur-Ratsche VOR jeder Installation/Collection
       # und ohne working-directory. Macht den Guard Teil des Aggregat-
@@ -190,7 +204,7 @@ jobs:
         run: python3 scripts/check_repo_top_level_layout.py
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
           cache: pip
@@ -225,7 +239,7 @@ jobs:
       - name: Upload reference collection
         id: upload_plan
         continue-on-error: true
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: test-plan
           path: ares-backend/ci-collected.txt
@@ -237,7 +251,7 @@ jobs:
 
       - name: Upload reference collection (retry)
         if: always() && steps.upload_plan.outcome == 'failure'
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: test-plan
           path: ares-backend/ci-collected.txt
@@ -292,11 +306,13 @@ jobs:
         --splitting-algorithm duration_based_chunks
         --durations-path .test_durations
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        name: Checkout
+        with:
+          persist-credentials: false
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
           cache: pip
@@ -331,7 +347,7 @@ jobs:
         id: upload_shard
         if: always()
         continue-on-error: true
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: test-shard-${{ matrix.group }}
           path: ares-backend/ci-out/
@@ -344,7 +360,7 @@ jobs:
 
       - name: Upload shard results (retry)
         if: always() && steps.upload_shard.outcome == 'failure'
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: test-shard-${{ matrix.group }}
           path: ares-backend/ci-out/
@@ -363,11 +379,13 @@ jobs:
       OPENBLAS_CORETYPE: "Haswell"
       ARES_STRICT_LEAK_GUARD: "1"
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        name: Checkout
+        with:
+          persist-credentials: false
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
           cache: pip
@@ -447,7 +465,7 @@ jobs:
         id: upload_wallclock
         if: always()
         continue-on-error: true
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: test-wallclock
           path: ares-backend/ci-out/
@@ -460,7 +478,7 @@ jobs:
 
       - name: Upload results (retry)
         if: always() && steps.upload_wallclock.outcome == 'failure'
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: test-wallclock
           path: ares-backend/ci-out/
@@ -491,19 +509,21 @@ jobs:
           echo "plan=$PLAN shards=$SHARDS wallclock=$WALLCLOCK"
           test "$PLAN" = success && test "$SHARDS" = success && test "$WALLCLOCK" = success
 
-      - name: Checkout
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        name: Checkout
         if: always()
-        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - name: Set up Python ${{ matrix.python-version }}
         if: always()
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: ${{ matrix.python-version }}
 
       - name: Download results
         if: always()
-        uses: actions/download-artifact@v6
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
           path: ci-artifacts
 
@@ -537,7 +557,7 @@ jobs:
         id: upload_gate
         if: always()
         continue-on-error: true
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: test-gate-${{ matrix.python-version }}
           path: ci-gate/
@@ -550,7 +570,7 @@ jobs:
 
       - name: Upload merged junit and measured durations (retry)
         if: always() && steps.upload_gate.outcome == 'failure'
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: test-gate-${{ matrix.python-version }}
           path: ci-gate/
@@ -586,11 +606,13 @@ jobs:
       # 90-min-Timeout (develop-Run 40114563402).
       COVERAGE_CORE: "sysmon"
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        name: Checkout
+        with:
+          persist-credentials: false
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
           cache: pip
@@ -618,7 +640,7 @@ jobs:
 
       - name: Upload coverage data
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: coverage-data-${{ matrix.group }}
           path: ares-backend/.coverage.shard-${{ matrix.group }}
@@ -634,11 +656,13 @@ jobs:
     timeout-minutes: 20
     continue-on-error: true
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        name: Checkout
+        with:
+          persist-credentials: false
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
           cache: pip
@@ -651,7 +675,7 @@ jobs:
           pip install -r requirements.txt
 
       - name: Download coverage data
-        uses: actions/download-artifact@v6
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
           pattern: coverage-data-*
           path: ares-backend/coverage-data
@@ -667,7 +691,7 @@ jobs:
 
       - name: Upload coverage report
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: coverage-3.12
           path: ares-backend/coverage.xml
@@ -694,11 +718,13 @@ jobs:
           --health-retries 5
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        name: Checkout
+        with:
+          persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
           cache: pip
@@ -788,11 +814,13 @@ jobs:
       ARES_STRICT_LEAK_GUARD: "1"
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        name: Checkout
+        with:
+          persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
           cache: pip
@@ -824,11 +852,13 @@ jobs:
       ARES_STRICT_LEAK_GUARD: "1"
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        name: Checkout
+        with:
+          persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
           cache: pip
@@ -858,11 +888,13 @@ jobs:
       ARES_STRICT_LEAK_GUARD: "1"
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        name: Checkout
+        with:
+          persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
           cache: pip
@@ -893,11 +925,13 @@ jobs:
       ARES_STRICT_LEAK_GUARD: "1"
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        name: Checkout
+        with:
+          persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
           cache: pip
@@ -930,11 +964,13 @@ jobs:
       ARES_STRICT_LEAK_GUARD: "1"
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        name: Checkout
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '20'
           cache: npm
@@ -965,7 +1001,7 @@ jobs:
       # Playwright, dort waere der Test nur ein Skip; hier ist er Pflicht
       # (ARES_REQUIRE_PLAYWRIGHT=1: fehlendes Playwright ist rot).
       - name: Set up Python (Chart.js-Verhaltenstest)
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
           cache: pip
@@ -1076,7 +1112,7 @@ jobs:
 
       - name: Upload vitest log on failure
         if: failure()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: vitest-log
           path: ares-desktop/frontend/reporting/node_modules/.vite/

@@ -17,6 +17,8 @@ Diese Tests parsen .github/workflows/test.yml und assert YAML-Struktur.
 """
 from __future__ import annotations
 
+import re
+
 import sys
 from pathlib import Path
 
@@ -64,13 +66,14 @@ def test_setup_python_uses_pip_cache(workflow_yaml):
 def test_setup_python_version_at_v6():
     """Drift-Schutz: setup-python sollte mindestens v6 sein (Node-20-Migration)."""
     text = WORKFLOW_PATH.read_text(encoding="utf-8")
-    assert "actions/setup-python@v6" in text
+    # H-217 C-G1-04: auf einen 40-Hex-Commit gepinnt, Version im Kommentar.
+    assert re.search(r"actions/setup-python@[0-9a-f]{40} # v6", text)
 
 
 def test_checkout_uses_v5():
     """Drift-Schutz: actions/checkout@v5 (Node-20)."""
     text = WORKFLOW_PATH.read_text(encoding="utf-8")
-    assert "actions/checkout@v5" in text
+    assert re.search(r"actions/checkout@[0-9a-f]{40} # v5", text)  # H-217 C-G1-04
 
 
 # ---------------------------------------------------------------------------

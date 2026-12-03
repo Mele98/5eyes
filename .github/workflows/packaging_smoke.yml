@@ -38,8 +38,10 @@ jobs:
     timeout-minutes: 45
 
     steps:
-      - name: Checkout (frischer Clean-Export)
-        uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        name: Checkout (frischer Clean-Export)
+        with:
+          persist-credentials: false
 
       - name: Exakter Head
         shell: bash
@@ -49,7 +51,7 @@ jobs:
           test -z "$(git status --porcelain)" || { echo "Checkout nicht sauber"; git status --porcelain; exit 1; }
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
           cache: pip
@@ -59,7 +61,7 @@ jobs:
             ares-backend/requirements-sqlcipher.txt
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '20'
           cache: npm
@@ -116,7 +118,7 @@ jobs:
 
       - name: Evidenz hochladen
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: packaging-smoke-evidence
           path: packaging-smoke.log

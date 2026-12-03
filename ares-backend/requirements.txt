@@ -9,14 +9,15 @@ fastapi==0.136.3
 starlette==1.10.0
 uvicorn[standard]==0.30.6
 sqlalchemy==2.0.35
-psycopg[binary]>=3.2,<4
+# H-217 C-G1-05: exakt die von CI aufgeloeste und getestete Version (keine Bereiche).
+psycopg[binary]==3.3.9
 # Roadmap #90: versionierte Schema-Migrationen fuer Postgres-Produktion
 # (SQLite-Dev/Test-Pfad bleibt unveraendert bei create_all).
 alembic==1.19.0
 pydantic==2.9.2
 pydantic-settings==2.5.2
 # Sprint A merge: develop fuehrt EmailStr ein, braucht email-validator.
-email-validator>=2.0,<3
+email-validator==2.4.0
 # JWT: PyJWT statt python-jose (2026-07-18). python-jose 3.3.0 ist unmaintained
 # + CVE-behaftet (Algorithm-Confusion). Nur HS256, kein JWE -> Wechsel neutral.
 PyJWT[crypto]==2.15.1
@@ -49,7 +50,7 @@ numpy==2.5.2
 scipy==1.18.0
 # reportlab: pure-Python PDF-Engine fuer Kundendokumente (Anlagestrategie,
 # Risikoprofil, Quartalsbericht). PyInstaller-tauglich, kein Native-Binary.
-reportlab>=4.0,<5
+reportlab==4.5.1
 # pypdf: test-only PDF text/page assertions for generated reports.
 # DEP-SEC-003 (2026-10-28): exakt gepinnt; 5.9.0 hatte 96 gemeldete Advisories
 # (Fixes nur in 6.x), pytest 8.3.3 CVE-2025-71176 (Fix 9.0.3). Beide nur in
