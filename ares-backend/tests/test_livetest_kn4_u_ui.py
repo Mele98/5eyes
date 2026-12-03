@@ -60,7 +60,8 @@ def test_kn4u_new_mandate_from_open_client_starts_empty_and_never_stale(server):
     st, body = api("POST", f"/mandates/{bmid}/target-allocation/generate", {"preferences": {}})
     assert st == 200, body
     risk = _risk_payload(api, bmid)
-    first = f"Nora{time.time_ns() % 100000}"
+    # Ohne Ziffern: eine Zufallszahl wie "Nora90580" enthielt sonst den gesuchten Wert 580 (CI #965).
+    first = "Nora" + "".join(chr(97 + int(d)) for d in str(time.time_ns() % 100000))
     with sync_api.sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True)
         errors: list[str] = []
