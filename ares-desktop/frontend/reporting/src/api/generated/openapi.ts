@@ -1142,7 +1142,7 @@ export interface paths {
         /**
          * Change Password
          * @description AUTH-02 (2026-07-19): Authentifizierter Passwortwechsel des eingeloggten
-         *     Users. Verifiziert das aktuelle Passwort, setzt das neue (>=8 Zeichen,
+         *     Users. Verifiziert das aktuelle Passwort, setzt das neue (>=10 Zeichen,
          *     verschieden) und loescht must_change_password. Bleibt bei gesetztem
          *     must_change_password ERREICHBAR (Ausnahme im get_current_user-Gate), damit
          *     sich niemand aussperrt.

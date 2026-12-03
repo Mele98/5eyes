@@ -267,7 +267,10 @@ GOLDEN_SORTED_TABLES_SHA256 = "301a4b71c45c0732cd1165fbc89c765384f16c1835ce65eb2
 # GET /mandates/{mandate_id}/product-universe/readiness (Antwort ohne Schema-Modell);
 # kein bestehender Pfad/kein Feld geaendert (Feld-Diff api/openapi.json: 94
 # hinzugefuegte, 0 entfernte Zeilen, export_openapi.py; TS-Typen per gen-api-types).
-GOLDEN_OPENAPI_SHA256 = "056a9889adfa95a85a9d73a11e1fb4eb70643db12cf0c4508f07b1e0d2329883"
+# H-217 C-G1-12: nur die description von POST /auth/change-password (">=8" -> ">=10"
+# Zeichen); kein Pfad/kein Feld geaendert (Feld-Diff api/openapi.json: 1 geaenderte
+# description-Zeile, export_openapi.py; TS-Typen enthalten keine descriptions).
+GOLDEN_OPENAPI_SHA256 = "b0192cd296d63c830e427d8322bed5a7ae41c1965096980dbacb1e7a64b0286d"
 
 _PROBE = """
 import hashlib, json
