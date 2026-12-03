@@ -119,6 +119,13 @@ function canonicalPath(rawPath, method) {
   const queryAt = text.indexOf('?');
   const pathname = queryAt === -1 ? text : text.slice(0, queryAt);
   const query = queryAt === -1 ? '' : text.slice(queryAt);
+  // H-219 (Ersatzpruefung R2-1): uvicorn dekodiert %2F/%5C VOR dem Routing --
+  // ein kodierter Schraegstrich in einem {id}-Segment haette sonst fremde
+  // Endpunkte erreicht (z. B. PUT /mandates/X%2Frecommendations%2FR%2Ffinalize).
+  // Kodierte Trenner, Doppelkodierung (%25) und NUL sind deshalb immer verboten.
+  if (/%(?:2f|5c|25|00)/i.test(pathname)) {
+    throw new ReportingBridgeError('REPORTING_PATH_REJECTED', 'Pfad nicht erlaubt.');
+  }
   let decoded;
   try {
     decoded = decodeURIComponent(pathname);

@@ -72,7 +72,9 @@ function isSafeExternalUrl(url) {
   try {
     const parsed = new URL(url);
     if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return false;
-    const host = parsed.hostname.toLowerCase();
+    // H-219 (Ersatzpruefung R2-2): abschliessender Punkt (FQDN-Schreibweise,
+    // "localhost.") darf keine der Sperren unten umgehen.
+    const host = parsed.hostname.toLowerCase().replace(/\.+$/, '');
     if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')) return false;
     if (!host.includes('.') || /\.(?:internal|intranet|lan|home\.arpa|corp|localdomain)$/.test(host)) return false;
     if (/^[0-9.]+$/.test(host) || host.includes(':') || host.startsWith('[')) return false; // IPv4/IPv6-Literal

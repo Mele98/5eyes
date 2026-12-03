@@ -297,10 +297,21 @@ class _NoSourceMapStaticFiles(StaticFiles):
     (deny), statt Originalquelltext auszuliefern. Primaere Sperren:
     vite.config.ts (sourcemap: false), release-check.js, build-backend.js."""
 
+    def __init__(self, *args, deny_prefixes: tuple[str, ...] = (), **kwargs):
+        super().__init__(*args, **kwargs)
+        self._deny_prefixes = tuple(p.lower() for p in deny_prefixes)
+
     def lookup_path(self, path: str):
         # Windows loest "x.map." und "x.map::$DATA" auf dieselbe Datei auf.
-        name = path.replace("\\", "/").rsplit("/", 1)[-1].lower().rstrip(". ")
+        clean = path.replace("\\", "/").lstrip("/").lower()
+        # Windows ignoriert abschliessende Punkte/Leerzeichen je Pfadsegment.
+        clean = "/".join(segment.rstrip(". ") for segment in clean.split("/"))
+        name = clean.rsplit("/", 1)[-1]
         if name.endswith(".map") or ":" in path:
+            return "", None
+        # Ersatzpruefung: im Browser-Hosting (/app) lag sonst der ganze Quellbaum
+        # des Frontends offen, inkl. reporting/src aus einem Quell-Checkout.
+        if any(clean.startswith(prefix) for prefix in self._deny_prefixes):
             return "", None
         return super().lookup_path(path)
 
@@ -365,7 +376,11 @@ if settings.serve_main_frontend and (_MAIN_FRONTEND_DIR / "ares.html").is_file()
 
     app.mount(
         "/app",
-        StaticFiles(directory=str(_MAIN_FRONTEND_DIR), html=False),
+        _NoSourceMapStaticFiles(
+            directory=str(_MAIN_FRONTEND_DIR), html=False,
+            # Die Reporting-App laeuft unter /reporting (nur gebautes dist).
+            deny_prefixes=("reporting/", "node_modules/"),
+        ),
         name="main_frontend",
     )
     logger.info("Browser-Hosting aktiv: Haupt-App unter /app/ares.html")

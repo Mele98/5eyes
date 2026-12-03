@@ -190,3 +190,36 @@ test('Main-Prozess: Reporting nie per Systembrowser, eigenes Fenster ohne Token-
   for (const file of ['reporting-preload.js', 'reporting-bridge.js']) assert.ok(pkg.build.files.includes(file), file);
   assert.match(pkg.scripts.test, /tests\/reporting-bridge\.test\.js/);
 });
+
+test('kodierte Trenner in einem {id}-Segment koennen die Matrix nicht umgehen (R2-1)', () => {
+  for (const [method, p] of [
+    ['PUT', '/mandates/X1%2Frecommendations%2FR1%2Ffinalize'], ['PUT', '/mandates/X1%2frecommendations%2fR1%2ffinalize'],
+    ['GET', '/clients/c1%2Fdata-export'], ['GET', '/mandates/m1%2Freports%2Fadvisory-report.pdf'],
+    ['PUT', '/clients/c1%5Cdue-diligence'], ['PUT', '/mandates/m1%252Ffinalize'], ['GET', '/mandates/m1%00'],
+  ]) {
+    const body = method === 'GET' ? undefined : '{}';
+    assert.throws(() => canonicalRequest({ method, path: p, body }), { code: 'REPORTING_PATH_REJECTED' }, `${method} ${p}`);
+  }
+  // Positivkontrolle: normale prozentkodierte IDs (z. B. Leerzeichen) bleiben moeglich.
+  assert.doesNotThrow(() => canonicalRequest({ method: 'GET', path: '/clients/K%20001' }));
+});
+
+test('jede andere Backend-Operation bleibt auch mit kodiertem Schraegstrich im {id} gesperrt', () => {
+  const allowed = new Set(REPORTING_API_MATRIX.map((entry) => `${entry.method} ${entry.template}`));
+  let probes = 0;
+  for (const [method, template] of openapiOperations()) {
+    if (allowed.has(`${method} ${template}`)) continue;
+    const parts = concrete(template).split('/').filter(Boolean);
+    if (parts.length < 3) continue;
+    // Alles ab dem zweiten Segment in ein einziges, kodiertes {id}-Segment packen.
+    const smuggled = `/${parts[0]}/${parts.slice(1).join('%2F')}`;
+    const body = method === 'GET' || method === 'DELETE' ? undefined : '{}';
+    for (const m of [method, 'GET', 'PUT']) {
+      assert.throws(() => canonicalRequest({ method: m, path: smuggled, body: m === 'GET' ? undefined : body || '{}' }),
+        (error) => error && error.code === 'REPORTING_PATH_REJECTED', `${m} ${smuggled}`);
+    }
+    probes += 1;
+  }
+  assert.ok(probes > 200, `zu wenige Proben (${probes})`);
+});
+

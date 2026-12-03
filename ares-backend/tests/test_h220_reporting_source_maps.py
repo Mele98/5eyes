@@ -57,3 +57,28 @@ def test_reporting_mount_uses_the_map_denying_static_files():
     text = (BACKEND_ROOT / "main.py").read_text(encoding="utf-8")
     assert '_NoSourceMapStaticFiles(directory=str(_REPORTING_DIST / "assets"))' in text
     assert text.count('StaticFiles(directory=str(_REPORTING_DIST / "assets"))') == 1  # nur der gesperrte Mount
+
+
+def test_browser_hosting_mount_hides_reporting_sources(tmp_path):
+    """Ersatzpruefung: /app (serve_main_frontend) servierte den ganzen Frontend-
+    Baum, aus einem Quell-Checkout also auch reporting/src."""
+    root = tmp_path / "frontend"
+    (root / "reporting" / "src").mkdir(parents=True)
+    (root / "reporting" / "src" / "main.tsx").write_text("export const geheim = 1;", encoding="utf-8")
+    (root / "ares.html").write_text("<!doctype html>", encoding="utf-8")
+    app = FastAPI()
+    app.mount("/app", main._NoSourceMapStaticFiles(directory=str(root), html=False,
+                                                    deny_prefixes=("reporting/", "node_modules/")), name="a")
+    client = TestClient(app)
+    assert client.get("/app/ares.html").status_code == 200
+    for probe in ("reporting/src/main.tsx", "REPORTING/src/main.tsx", "reporting./src/main.tsx",
+                  "reporting%5Csrc%5Cmain.tsx", "reporting/src/main.tsx."):
+        response = client.get(f"/app/{probe}")
+        assert response.status_code == 404, probe
+        assert "geheim" not in response.text
+
+
+def test_main_frontend_mount_uses_the_denying_static_files():
+    text = (BACKEND_ROOT / "main.py").read_text(encoding="utf-8")
+    assert 'deny_prefixes=("reporting/", "node_modules/")' in text
+    assert "StaticFiles(directory=str(_MAIN_FRONTEND_DIR)" not in text.replace("_NoSourceMapStaticFiles(", "")
