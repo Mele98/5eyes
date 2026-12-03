@@ -837,7 +837,7 @@ async function checkResetParam(){
   try{ om('m-reset'); }catch(e){}
   var body=document.getElementById('m-reset-body'); if(!body)return true;
   body.innerHTML=''
-   +'<div style="font-size:12px;color:var(--n6);line-height:1.6;margin-bottom:12px">Setzen Sie jetzt Ihr neues Passwort (mindestens 8 Zeichen).</div>'
+   +'<div style="font-size:12px;color:var(--n6);line-height:1.6;margin-bottom:12px">Setzen Sie jetzt Ihr neues Passwort (mindestens 10 Zeichen).</div>'
    +'<input id="rst-pw" type="password" placeholder="Neues Passwort" style="width:100%;box-sizing:border-box;padding:9px 12px;border:1px solid var(--b1);border-radius:6px;font-size:13px;margin-bottom:6px">'
    +'<input id="rst-pw2" type="password" placeholder="Bestätigen" style="width:100%;box-sizing:border-box;padding:9px 12px;border:1px solid var(--b1);border-radius:6px;font-size:13px;margin-bottom:6px">'
    +'<div id="rst-msg" style="font-size:12px;color:var(--neg);min-height:14px;margin-bottom:8px"></div>'
@@ -847,7 +847,7 @@ async function checkResetParam(){
 async function doResetConfirm(){
   var p=document.getElementById('rst-pw'), p2=document.getElementById('rst-pw2'), msg=document.getElementById('rst-msg');
   var pw=String((p&&p.value)||''), pw2=String((p2&&p2.value)||'');
-  if(pw.length<8){ if(msg){msg.style.color='var(--neg)';msg.textContent='Mindestens 8 Zeichen.';} return; }
+  if(pw.length<10){ if(msg){msg.style.color='var(--neg)';msg.textContent='Mindestens 10 Zeichen.';} return; }
   if(pw!==pw2){ if(msg){msg.style.color='var(--neg)';msg.textContent='Passwörter stimmen nicht überein.';} return; }
   try{
     await API.post('/auth/password-reset/confirm',{token:window.__resetToken,new_password:pw});
