@@ -11,7 +11,12 @@ Erzeugt im Ausgabeordner:
 - ``release-evidence.json``: bindet Commit-SHA, Git-Tree und die Hashes von
   Backend-EXE, app.asar, Manifest und SBOM.
 ``--verify`` berechnet alles neu und vergleicht (jede Byte-Aenderung ist rot).
-Nur Standardbibliothek; kein Netzwerk; deterministisch (Zeitstempel = Commitzeit).
+Nur Standardbibliothek (plus PyInstaller-Archivleser fuer den Source-Map-Nachweis
+der Backend-EXE); kein Netzwerk; deterministisch (Zeitstempel = Commitzeit).
+
+H-220 / C-G1-14: ``release-evidence.json`` dokumentiert die Anzahl eigener
+Source-Maps/TypeScript-Quellen je Artefaktteil (win-unpacked, app.asar,
+Backend-EXE/reporting_dist); jede Zahl ungleich 0 bricht ab.
 """
 from __future__ import annotations
 
@@ -104,6 +109,59 @@ def build_sbom(unpacked: Path, backend_exe: Path, asar: Path, commit_time: str) 
     }
 
 
+_SOURCE_SUFFIXES = (".map", ".ts", ".tsx", ".mts", ".cts")
+
+
+def _own_sources(paths) -> list[str]:
+    found = []
+    for raw in paths:
+        rel = str(raw).replace(chr(92), "/")
+        if "/node_modules/" in f"/{rel}":
+            continue
+        if rel.lower().endswith(_SOURCE_SUFFIXES) or "reporting/src/" in rel:
+            found.append(rel)
+    return sorted(found)
+
+
+def _asar_paths(asar: Path) -> list[str]:
+    with asar.open("rb") as fh:
+        head = fh.read(16)
+        header = json.loads(fh.read(int.from_bytes(head[12:16], "little")).decode("utf-8"))
+    paths: list[str] = []
+
+    def walk(node: dict, prefix: str) -> None:
+        for name, child in (node.get("files") or {}).items():
+            if "files" in child:
+                walk(child, f"{prefix}{name}/")
+            else:
+                paths.append(f"{prefix}{name}")
+
+    walk(header, "")
+    return paths
+
+
+def backend_archive_names(backend_exe: Path) -> list[str]:
+    try:
+        from PyInstaller.archive.readers import CArchiveReader
+    except ImportError as exc:  # fail-closed: ohne Leser kein Nachweis
+        raise SystemExit(f"PyInstaller-Archivleser fehlt, Source-Map-Nachweis nicht moeglich: {exc}")
+    return [str(n) for n in CArchiveReader(str(backend_exe)).toc.keys()]
+
+
+def source_map_counts(unpacked: Path, asar: Path, backend_exe: Path) -> dict:
+    backend_names = backend_archive_names(backend_exe)
+    counts = {
+        "win_unpacked": len(_own_sources(p.relative_to(unpacked).as_posix()
+                                         for p in unpacked.rglob("*") if p.is_file())),
+        "app_asar": len(_own_sources(_asar_paths(asar))),
+        "backend_reporting_dist": len(_own_sources(n for n in backend_names
+                                                   if n.replace(chr(92), "/").startswith("reporting_dist/"))),
+    }
+    if any(counts.values()):
+        raise SystemExit(f"Source-Maps/Quelltext im Artefakt: {counts}")
+    return counts
+
+
 def build(unpacked: Path, backend_exe: Path, out_dir: Path) -> dict:
     asar = unpacked / "resources" / "app.asar"
     for required in (unpacked, backend_exe, asar):
@@ -118,6 +176,7 @@ def build(unpacked: Path, backend_exe: Path, out_dir: Path) -> dict:
         "backend_exe_sha256": sha256_file(backend_exe), "app_asar_sha256": sha256_file(asar),
         "manifest_sha256": sha256_json(manifest), "sbom_sha256": sha256_json(sbom),
         "file_count": len(manifest["files"]),
+        "source_maps": source_map_counts(unpacked, asar, backend_exe),
     }
     out_dir.mkdir(parents=True, exist_ok=True)
     for name, data in (("hash-manifest.json", manifest), ("sbom.cdx.json", sbom), ("release-evidence.json", evidence)):

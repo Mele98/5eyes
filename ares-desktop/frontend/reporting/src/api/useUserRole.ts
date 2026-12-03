@@ -1,5 +1,5 @@
 /**
- * Sprint U-P28 PR C: User-Rolle vom `/me`-Endpoint laden.
+ * Sprint U-P28 PR C: User-Rolle vom `/auth/me`-Endpoint laden (H-219: vorher `/me` -> 404, Bearbeiten nie sichtbar).
  *
  * Wird benutzt, um den „✎ Bearbeiten"-Button nur für Berater zu zeigen.
  * Kunden / readonly sehen den Report read-only, ohne Edit-UI.
@@ -36,7 +36,7 @@ export function useUserRole(): UseUserRoleResult {
     const load = async () => {
       try {
         const token = await resolveAuthToken();
-        const response = await fetch('/me', {
+        const response = await fetch('/auth/me', {
           method: 'GET',
           credentials: 'include',
           headers: {

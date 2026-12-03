@@ -25,11 +25,35 @@ needs_electron = pytest.mark.skipif(
     reason="ares-desktop/node_modules nicht installiert (CI-Packaging-Job installiert sie)")
 
 
-def _artifact(tmp_path: Path) -> tuple[Path, Path]:
+def _asar_bytes(files: list[str]) -> bytes:
+    """Minimales asar (Pickle-Kopf + JSON-Header), wie electron-builder es schreibt."""
+    tree: dict = {"files": {}}
+    for rel in files:
+        node = tree
+        *dirs, name = rel.split("/")
+        for d in dirs:
+            node = node["files"].setdefault(d, {"files": {}})
+        node["files"][name] = {"size": 0, "offset": "0"}
+    header = json.dumps(tree).encode("utf-8")
+    return (4).to_bytes(4, "little") + (len(header) + 8).to_bytes(4, "little")         + (len(header) + 4).to_bytes(4, "little") + len(header).to_bytes(4, "little") + header
+
+
+BACKEND_NAMES = ["reporting_dist/index.html", "reporting_dist/assets/index-abc.js"]
+
+
+@pytest.fixture(autouse=True)
+def _backend_archive(monkeypatch):
+    # Der echte PyInstaller-Leser laeuft im Windows-Job "Packaging Smoke".
+    monkeypatch.setattr(evidence, "backend_archive_names", lambda _exe: list(BACKEND_NAMES))
+
+
+def _artifact(tmp_path: Path, asar_files: list[str] | None = None) -> tuple[Path, Path]:
     unpacked = tmp_path / "win-unpacked"
     (unpacked / "resources" / "backend").mkdir(parents=True)
     (unpacked / "Ares.exe").write_bytes(b"MZ-shell-synthetisch")
-    (unpacked / "resources" / "app.asar").write_bytes(b"asar-synthetisch")
+    (unpacked / "resources" / "app.asar").write_bytes(
+        _asar_bytes(asar_files or ["main.js", "frontend/ares.html", "frontend/reporting/dist/assets/index-abc.js",
+                                   "node_modules/dritt/lib.js.map"]))
     exe = unpacked / "resources" / "backend" / "ares-api.exe"
     exe.write_bytes(b"MZ-backend-synthetisch")
     return unpacked, exe
@@ -89,3 +113,29 @@ def test_workflow_builds_and_verifies_release_evidence_after_the_smoke():
     assert text.index("python scripts/packaging_smoke.py") < build
     assert "--verify" in text[build:]
     assert "release-evidence/" in text
+
+
+# ── H-220 / C-G1-14: Source-Map-Anzahl je Artefaktteil, 0 Pflicht ────────────
+
+def test_evidence_documents_zero_source_maps_per_artifact_part(tmp_path):
+    unpacked, exe = _artifact(tmp_path)
+    counts = evidence.source_map_counts(unpacked, unpacked / "resources" / "app.asar", exe)
+    assert counts == {"win_unpacked": 0, "app_asar": 0, "backend_reporting_dist": 0}  # Dritt-Map in node_modules zaehlt nicht
+
+
+@pytest.mark.parametrize("part", ["asar", "unpacked", "backend", "source"])
+def test_any_own_source_map_or_source_file_fails_closed(tmp_path, monkeypatch, part):
+    asar_files = None
+    if part == "asar":
+        asar_files = ["main.js", "frontend/reporting/dist/assets/index-abc.js.map"]
+    unpacked, exe = _artifact(tmp_path, asar_files)
+    if part == "unpacked":
+        (unpacked / "resources" / "index-abc.js.map").write_text("{}", encoding="utf-8")
+    if part == "backend":
+        monkeypatch.setattr(evidence, "backend_archive_names",
+                            lambda _exe: BACKEND_NAMES + ["reporting_dist/assets/index-abc.js.map"])
+    if part == "source":
+        monkeypatch.setattr(evidence, "backend_archive_names",
+                            lambda _exe: BACKEND_NAMES + ["reporting_dist/src/main.tsx"])
+    with pytest.raises(SystemExit, match="Source-Maps"):
+        evidence.source_map_counts(unpacked, unpacked / "resources" / "app.asar", exe)

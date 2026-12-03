@@ -4,7 +4,9 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { canonicalRequest, isReportingUrl, proxyReportingRequest, urlCarriesSession } = require('../reporting-bridge');
+const {
+  REPORTING_API_MATRIX, canonicalRequest, isReportingUrl, proxyReportingRequest, urlCarriesSession,
+} = require('../reporting-bridge');
 
 const BASE = 'http://127.0.0.1:8123';
 const JWT = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJiZXJhdGVyIn0.c2lnbmF0dXJlLXRlc3Q';
@@ -38,23 +40,122 @@ test('Sitzungsdaten in einer URL werden erkannt', () => {
 });
 
 test('erlaubte Reporting-Endpunkte passieren, alles andere nicht', () => {
-  for (const ok of ['/mandates/m1/report', '/mandates/m1/goals/g1', '/clients', '/clients/c1/cashflows-derived?year=2027',
-    '/wealth-inflows/i2', '/me']) {
-    assert.strictEqual(canonicalRequest({ method: 'GET', path: ok }).path, ok);
+  for (const [method, ok] of [['GET', '/mandates/m1/advisory-report'], ['PUT', '/mandates/m1/goals/g1'], ['GET', '/clients'],
+    ['GET', '/clients?search=muster&advisor_id=a1'], ['GET', '/clients/c1/cashflows-derived'], ['PUT', '/wealth-inflows/i2'],
+    ['GET', '/auth/me']]) {
+    assert.strictEqual(canonicalRequest({ method, path: ok, body: method === 'GET' ? undefined : '{}' }).path, ok);
   }
   for (const bad of ['/users', '/auth/2fa/disable', '/admin/x', 'https://evil.test/x', '//evil.test/x', '/mandates/../users',
-    '/mandates/%2e%2e/users', '/mandates/m1\\x', '/mandates/m1#frag', '/clients?token=abc', 'mandates/m1', '/me/x']) {
+    '/mandates/%2e%2e/users', '/mandates/m1\\x', '/mandates/m1#frag', '/clients?token=abc', 'mandates/m1', '/me', '/me/x',
+    '/clients/c1/cashflows-derived?year=2027', '/clients?search=a&limit=5', '/mandates/m1/report']) {
     assert.throws(() => canonicalRequest({ method: 'GET', path: bad }), { code: 'REPORTING_PATH_REJECTED' }, bad);
   }
-  assert.throws(() => canonicalRequest({ method: 'TRACE', path: '/me' }), { code: 'REPORTING_METHOD_REJECTED' });
-  assert.throws(() => canonicalRequest({ method: 'GET', path: '/me', body: '{}' }), { code: 'REPORTING_BODY_REJECTED' });
-  assert.throws(() => canonicalRequest({ method: 'POST', path: '/clients', body: { a: 1 } }), { code: 'REPORTING_BODY_REJECTED' });
+  assert.throws(() => canonicalRequest({ method: 'TRACE', path: '/auth/me' }), { code: 'REPORTING_METHOD_REJECTED' });
+  assert.throws(() => canonicalRequest({ method: 'GET', path: '/auth/me', body: '{}' }), { code: 'REPORTING_BODY_REJECTED' });
+  assert.throws(() => canonicalRequest({ method: 'PUT', path: '/clients/c1', body: { a: 1 } }), { code: 'REPORTING_BODY_REJECTED' });
+});
+
+// ── H-219 / C-H220-01: exakte (Methode, Pfad)-Matrix, Standard verboten ────────
+
+// Inventar: jede Funktion aus frontend/reporting/src/api, die die Oberflaeche
+// importiert, mit Methode und Pfadvorlage. Eine neue Reporting-Funktion braucht
+// einen Eintrag hier UND in REPORTING_API_MATRIX.
+const REPORTING_UI_INVENTORY = [
+  ['GET', '/auth/me'], // useUserRole
+  ['GET', '/mandates/{id}'], ['PUT', '/mandates/{id}'], // mandate.fetchMandate/updateMandate
+  ['GET', '/mandates/{id}/advisory-report'], // client.fetchAdvisoryReport
+  ['POST', '/mandates/{id}/advisory-log'], ['POST', '/mandates/{id}/advisory-log/from-report-generation'],
+  ['GET', '/mandates/{id}/report-notes'], ['PUT', '/mandates/{id}/report-notes'],
+  ['GET', '/mandates/{id}/cost-disclosure/ex-ante'], ['GET', '/mandates/{id}/risk-capacity-plausibility'],
+  ['GET', '/mandates/{id}/target-allocation/current'], ['GET', '/mandates/{id}/target-allocation/current/analysis-integrity'],
+  ['POST', '/mandates/{id}/target-allocation'], ['POST', '/mandates/{id}/target-allocation/generate'],
+  ['GET', '/mandates/{id}/goals'], ['POST', '/mandates/{id}/goals'], ['PUT', '/mandates/{id}/goals/order'],
+  ['POST', '/mandates/{id}/goals/calculate-max-pension-spending'], ['PUT', '/mandates/{id}/goals/{id}'],
+  ['DELETE', '/mandates/{id}/goals/{id}'],
+  ['GET', '/clients'], ['GET', '/clients/{id}'], ['PUT', '/clients/{id}'], ['POST', '/clients/{id}/opt-history'],
+  ['GET', '/clients/{id}/mandates'],
+  ['GET', '/clients/{id}/cashflows'], ['POST', '/clients/{id}/cashflows'], ['PUT', '/clients/{id}/cashflows/{id}'],
+  ['DELETE', '/clients/{id}/cashflows/{id}'], ['GET', '/clients/{id}/cashflows-derived'],
+  ['GET', '/clients/{id}/wealth-inflows'], ['POST', '/clients/{id}/wealth-inflows'],
+  ['PUT', '/wealth-inflows/{id}'], ['DELETE', '/wealth-inflows/{id}'],
+];
+
+function concrete(template) {
+  let n = 0;
+  return template.replace(/\{id\}/g, () => `x${++n}`);
+}
+
+test('Matrix entspricht exakt dem Oberflaechen-Inventar (kein Eintrag zu viel oder zu wenig)', () => {
+  const matrix = REPORTING_API_MATRIX.map((entry) => `${entry.method} ${entry.template}`).sort();
+  const inventory = REPORTING_UI_INVENTORY.map(([method, template]) => `${method} ${template}`).sort();
+  assert.deepStrictEqual(matrix, inventory);
+  for (const [method, template] of REPORTING_UI_INVENTORY) {
+    const body = method === 'GET' || method === 'DELETE' ? undefined : '{}';
+    assert.doesNotThrow(() => canonicalRequest({ method, path: concrete(template), body }), `${method} ${template}`);
+  }
+});
+
+function openapiOperations() {
+  const file = path.join(__dirname, '..', 'frontend', 'reporting', 'src', 'api', 'generated', 'openapi.ts');
+  const text = fs.readFileSync(file, 'utf8');
+  const start = text.indexOf('export interface paths {');
+  const end = text.indexOf('\nexport ', start + 10);
+  const ops = [];
+  let current = null;
+  for (const line of text.slice(start, end).split('\n')) {
+    const p = /^ {4}"(\/[^"]*)": \{$/.exec(line);
+    if (p) { current = p[1]; continue; }
+    const m = /^ {8}(get|put|post|delete|patch): operations\[/.exec(line);
+    if (current && m) ops.push([m[1].toUpperCase(), current.replace(/\{[a-z_]+\}/g, '{id}')]);
+  }
+  return ops;
+}
+
+test('jeder Matrix-Eintrag existiert im Backend-Vertrag (OpenAPI)', () => {
+  const ops = new Set(openapiOperations().map(([m, t]) => `${m} ${t}`));
+  assert.ok(ops.size > 300, 'OpenAPI-Inventar unerwartet klein');
+  for (const entry of REPORTING_API_MATRIX) {
+    assert.ok(ops.has(`${entry.method} ${entry.template}`), `${entry.method} ${entry.template} fehlt im Backend`);
+  }
+});
+
+test('jede andere Backend-Operation wird vor dem Backend gesperrt (Standard verboten)', () => {
+  const allowed = new Set(REPORTING_API_MATRIX.map((entry) => `${entry.method} ${entry.template}`));
+  let rejected = 0;
+  for (const [method, template] of openapiOperations()) {
+    if (allowed.has(`${method} ${template}`)) continue;
+    const body = method === 'GET' || method === 'DELETE' ? undefined : '{}';
+    assert.throws(() => canonicalRequest({ method, path: concrete(template), body }),
+      (error) => error && error.code === 'REPORTING_PATH_REJECTED', `${method} ${template} muss gesperrt sein`);
+    rejected += 1;
+  }
+  assert.ok(rejected > 300, `zu wenige Gegenproben (${rejected})`);
+});
+
+test('kundenwirksame Aktionen ausserhalb der Reporting-App bleiben gesperrt', () => {
+  for (const [method, p] of [
+    ['POST', '/mandates/m1/documents/d1/sign'], ['POST', '/mandates/m1/onsite-signature/t1/finalize'],
+    ['POST', '/mandates/m1/onsite-signature/t1/deliver'], ['POST', '/mandates/m1/recommendations/generate'],
+    ['POST', '/mandates/m1/recommendations/r1/finalize'], ['POST', '/mandates/m1/recommendations/r1/portfolio-handoffs'],
+    ['POST', '/clients/c1/erase'], ['DELETE', '/clients/c1'], ['GET', '/clients/c1/data-export'],
+    ['POST', '/mandates/m1/allocation-publication'], ['POST', '/mandates/m1/risk-assessments/r1/override'],
+    ['POST', '/clients/c1/mandates'], ['GET', '/mandates/m1/advisory-log'], ['POST', '/mandates/m1/target-allocation/sensitivity'],
+  ]) {
+    const body = method === 'GET' || method === 'DELETE' ? undefined : '{}';
+    assert.throws(() => canonicalRequest({ method, path: p, body }), { code: 'REPORTING_PATH_REJECTED' }, `${method} ${p}`);
+  }
+});
+
+test('Methode ist Teil der Regel: erlaubter Pfad mit fremder Methode ist gesperrt', () => {
+  assert.throws(() => canonicalRequest({ method: 'DELETE', path: '/mandates/m1' }), { code: 'REPORTING_PATH_REJECTED' });
+  assert.throws(() => canonicalRequest({ method: 'POST', path: '/clients/c1', body: '{}' }), { code: 'REPORTING_PATH_REJECTED' });
+  assert.throws(() => canonicalRequest({ method: 'PATCH', path: '/mandates/m1/report-notes', body: '{}' }), { code: 'REPORTING_PATH_REJECTED' });
 });
 
 test('nur Accept/Content-Type werden weitergereicht, Authorization setzt der Main-Prozess', async () => {
   const calls = [];
   const out = await proxyReportingRequest(
-    { method: 'post', path: '/mandates/m1/report-notes', body: '{"x":1}',
+    { method: 'put', path: '/mandates/m1/report-notes', body: '{"x":1}',
       headers: { Authorization: 'Bearer gefaelscht', Cookie: 'a=b', 'Content-Type': 'application/json', Host: 'evil' } },
     { baseUrl: BASE, token: JWT, fetchImpl: fakeFetch(calls) },
   );

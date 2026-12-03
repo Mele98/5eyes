@@ -291,6 +291,20 @@ app.include_router(cma_policy_router)  # CMA-001 (2026-10-27)
 _REPORTING_DIST_NAME = "reporting_dist"
 
 
+class _NoSourceMapStaticFiles(StaticFiles):
+    """H-220 / C-G1-14: Verteidigung in der Tiefe -- selbst wenn ein Build doch
+    eine Source-Map (``*.map``) in die Assets legt, antwortet der Mount mit 404
+    (deny), statt Originalquelltext auszuliefern. Primaere Sperren:
+    vite.config.ts (sourcemap: false), release-check.js, build-backend.js."""
+
+    def lookup_path(self, path: str):
+        # Windows loest "x.map." und "x.map::$DATA" auf dieselbe Datei auf.
+        name = path.replace("\\", "/").rsplit("/", 1)[-1].lower().rstrip(". ")
+        if name.endswith(".map") or ":" in path:
+            return "", None
+        return super().lookup_path(path)
+
+
 def _resolve_reporting_dist() -> Path:
     source_tree = (
         Path(__file__).resolve().parent.parent
@@ -309,7 +323,7 @@ if _REPORTING_DIST.is_dir() and (_REPORTING_DIST / "index.html").is_file():
     # Assets unter /reporting/assets/ statisch — sonst SPA-Fallback.
     app.mount(
         "/reporting/assets",
-        StaticFiles(directory=str(_REPORTING_DIST / "assets")),
+        _NoSourceMapStaticFiles(directory=str(_REPORTING_DIST / "assets")),
         name="reporting_assets",
     )
 

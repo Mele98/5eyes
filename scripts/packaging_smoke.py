@@ -212,6 +212,7 @@ def check_digests(exe: Path, unpacked_dir: Path | None) -> None:
     # Dateiname stammt aus build.productName; geloggt wird nur der Digest.
     log(f'DIGEST sha256 {sha256_file(shells[0])}  <win-unpacked>/<productName>.exe')
     check_asar_frontend_resources(asar)
+    check_no_source_exposure_unpacked(unpacked_dir, _asar_file_paths(asar))
 
 
 def _asar_file_paths(asar: Path) -> set[str]:
@@ -232,6 +233,35 @@ def _asar_file_paths(asar: Path) -> set[str]:
 
     walk(header, '')
     return paths
+
+
+# H-220 / C-G1-14: kein Originalquelltext im Kundenartefakt. Erfasst werden
+# eigene Source-Maps, TypeScript-Quellen und der Reporting-Quellbaum; Maps von
+# Drittbibliotheken unter node_modules sind nicht Ares-Quelltext.
+_SOURCE_SUFFIXES = ('.map', '.ts', '.tsx', '.mts', '.cts')
+_EMBEDDED_SOURCE = re.compile(rb'/[/*][#@]\s*sourceMappingURL=|"sourcesContent"\s*:')
+
+
+def _own_source_paths(paths) -> list[str]:
+    exposed = []
+    for raw in paths:
+        rel = str(raw).replace(chr(92), '/')
+        if '/node_modules/' in f'/{rel}':
+            continue
+        if rel.lower().endswith(_SOURCE_SUFFIXES) or 'reporting/src/' in rel:
+            exposed.append(rel)
+    return sorted(exposed)
+
+
+def check_no_source_exposure_unpacked(unpacked_dir: Path, asar_paths: set[str]) -> None:
+    in_asar = _own_source_paths(asar_paths)
+    if in_asar:
+        fail(f'Quelltext/Source-Maps im app.asar: {in_asar[:20]}')
+    on_disk = _own_source_paths(p.relative_to(unpacked_dir).as_posix()
+                                for p in unpacked_dir.rglob('*') if p.is_file())
+    if on_disk:
+        fail(f'Quelltext/Source-Maps in win-unpacked: {on_disk[:20]}')
+    log('OK Quelltext-Schutz: 0 eigene Source-Maps/TypeScript-Quellen in app.asar und win-unpacked')
 
 
 def check_asar_frontend_resources(asar: Path) -> None:
@@ -290,6 +320,14 @@ def check_archive(exe: Path) -> None:
     if not assets:
         fail('Reporting-Sub-App im Paket ohne Assets (reporting_dist/assets/).')
     log(f'OK Reporting-Sub-App im Paket: index.html + {len(assets)} Assets')
+    exposed = _own_source_paths(n for n in normalized if n.startswith('reporting_dist/'))
+    for name in assets:
+        if name.lower().endswith(('.js', '.css', '.html', '.json')):
+            if _EMBEDDED_SOURCE.search(archive.extract(normalized[name])):
+                exposed.append(name)
+    if exposed:
+        fail(f'Quelltext/Source-Maps in der Backend-EXE (reporting_dist): {sorted(exposed)[:20]}')
+    log('OK Quelltext-Schutz Backend-EXE: 0 Source-Maps, kein sourcesContent/sourceMappingURL in reporting_dist')
 
     check_jurisdiction_packs(normalized, archive.extract)
     check_jurisdiction_documents(normalized, archive.extract)
@@ -1475,6 +1513,11 @@ def run_start_smoke(exe: Path, timeout: float, grace: float, keep: bool) -> None
                 if status_spa != 200:
                     fail(f'Reporting-SPA-Fallback antwortet HTTP {status_spa}.')
                 log(f'OK Reporting-Mount: /reporting, {asset_refs[0]} ({len(asset_body)} bytes), SPA-Fallback')
+                for probe in (asset_refs[0] + '.map', '/reporting/assets/index.js.map', asset_refs[0] + '.map.'):
+                    status_map, _, _ = http_get(base + probe)
+                    if status_map != 404:
+                        fail(f'Source-Map-Ziel {probe} antwortet HTTP {status_map} statt 404.')
+                log('OK Source-Map-Ziele der gepackten App antworten 404')
 
                 rendered = run_pdf_render_smoke(base, after_pdfs=run_strategy_smoke)
                 log('OK PDF-Render in der gepackten EXE: ' + '; '.join(rendered)

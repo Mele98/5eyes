@@ -9,8 +9,8 @@
  *   (contextIsolation, sandbox, keine Node-Integration, eigenes Preload);
  * - der Token bleibt im Main-Prozess. Das Fenster erhaelt KEIN Token und keine
  *   Funktion, die eines liefert, sondern nur ``aresReporting.request``;
- * - der Main-Prozess prueft jede Anfrage (Methode, kanonischer Pfad gegen eine
- *   feste Liste der Reporting-Endpunkte, nur Accept/Content-Type) und schickt
+ * - der Main-Prozess prueft jede Anfrage (exakte Matrix aus Methode und
+ *   kanonischem Pfad, nur Accept/Content-Type) und schickt
  *   sie ausschliesslich an das selbst gestartete Backend. Keine freie URL,
  *   kein freier Header (kein Confused Deputy). Der Server prueft weiterhin
  *   jede Berechtigung.
@@ -19,12 +19,57 @@
 
 const REPORTING_PREFIX = '/reporting';
 const ALLOWED_METHODS = Object.freeze(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
-// Endpunkte, die die Reporting-/Editor-App tatsaechlich aufruft (frontend/reporting/src/api).
-const API_PATH_RULES = Object.freeze([
-  /^\/mandates\/[^/?#]+(?:\/[A-Za-z0-9._~%-]+)*$/,
-  /^\/clients(?:\/[A-Za-z0-9._~%-]+)*$/,
-  /^\/wealth-inflows\/[^/?#]+$/,
-  /^\/me$/,
+
+/*
+ * H-219 / C-H220-01: explizite (Methode, Pfad)-Matrix statt Praefix-Regexe.
+ * Abgeleitet aus den Funktionen in frontend/reporting/src/api, die die
+ * Oberflaeche tatsaechlich importiert (Inventar im Test
+ * tests/reporting-bridge.test.js). Standard: verboten. Eine neue Reporting-
+ * Funktion braucht bewusst einen neuen Eintrag plus Test. Kundenwirksame
+ * Signatur, Vor-Ort-Finalisierung, Uebergabe, Empfehlungserzeugung und
+ * Kundenloeschung gehoeren nicht zur Reporting-App und bleiben gesperrt.
+ * ``{id}`` = genau ein Pfadsegment; Query nur, wo die App eine sendet.
+ */
+const ID = '[A-Za-z0-9._~%-]+';
+function route(method, template, query = []) {
+  const pattern = new RegExp('^' + template.replace(/\{id\}/g, ID) + '$');
+  return Object.freeze({ method, template, pattern, query: Object.freeze(query) });
+}
+const REPORTING_API_MATRIX = Object.freeze([
+  route('GET', '/auth/me'),
+  route('GET', '/mandates/{id}'),
+  route('PUT', '/mandates/{id}'),
+  route('GET', '/mandates/{id}/advisory-report'),
+  route('POST', '/mandates/{id}/advisory-log'),
+  route('POST', '/mandates/{id}/advisory-log/from-report-generation'),
+  route('GET', '/mandates/{id}/report-notes'),
+  route('PUT', '/mandates/{id}/report-notes'),
+  route('GET', '/mandates/{id}/cost-disclosure/ex-ante'),
+  route('GET', '/mandates/{id}/risk-capacity-plausibility'),
+  route('GET', '/mandates/{id}/target-allocation/current'),
+  route('GET', '/mandates/{id}/target-allocation/current/analysis-integrity'),
+  route('POST', '/mandates/{id}/target-allocation'),
+  route('POST', '/mandates/{id}/target-allocation/generate'),
+  route('GET', '/mandates/{id}/goals'),
+  route('POST', '/mandates/{id}/goals'),
+  route('PUT', '/mandates/{id}/goals/order'),
+  route('POST', '/mandates/{id}/goals/calculate-max-pension-spending'),
+  route('PUT', '/mandates/{id}/goals/{id}'),
+  route('DELETE', '/mandates/{id}/goals/{id}'),
+  route('GET', '/clients', ['search', 'advisor_id']),
+  route('GET', '/clients/{id}'),
+  route('PUT', '/clients/{id}'),
+  route('POST', '/clients/{id}/opt-history'),
+  route('GET', '/clients/{id}/mandates'),
+  route('GET', '/clients/{id}/cashflows'),
+  route('POST', '/clients/{id}/cashflows'),
+  route('PUT', '/clients/{id}/cashflows/{id}'),
+  route('DELETE', '/clients/{id}/cashflows/{id}'),
+  route('GET', '/clients/{id}/cashflows-derived'),
+  route('GET', '/clients/{id}/wealth-inflows'),
+  route('POST', '/clients/{id}/wealth-inflows'),
+  route('PUT', '/wealth-inflows/{id}'),
+  route('DELETE', '/wealth-inflows/{id}'),
 ]);
 const FORWARDED_REQUEST_HEADERS = Object.freeze(['accept', 'content-type']);
 const RETURNED_RESPONSE_HEADERS = Object.freeze(['content-type', 'content-disposition', 'retry-after', 'x-2fa-required']);
@@ -66,7 +111,7 @@ function urlCarriesSession(url) {
     || /eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\./.test(String(url || ''));
 }
 
-function canonicalPath(rawPath) {
+function canonicalPath(rawPath, method) {
   const text = String(rawPath || '');
   if (!text.startsWith('/') || text.startsWith('//') || /[\\\s#]/.test(text) || text.length > 2048) {
     throw new ReportingBridgeError('REPORTING_PATH_REJECTED', 'Pfad nicht erlaubt.');
@@ -83,11 +128,25 @@ function canonicalPath(rawPath) {
   if (decoded.split('/').some((segment) => segment === '..' || segment === '.') || /[\\]/.test(decoded) || decoded.includes('//')) {
     throw new ReportingBridgeError('REPORTING_PATH_REJECTED', 'Pfad nicht erlaubt.');
   }
-  if (!API_PATH_RULES.some((rule) => rule.test(pathname))) {
+  const entry = REPORTING_API_MATRIX.find((item) => item.method === method && item.pattern.test(pathname));
+  if (!entry) {
     throw new ReportingBridgeError('REPORTING_PATH_REJECTED', 'Pfad nicht erlaubt.');
   }
-  if (urlCarriesSession(query)) {
-    throw new ReportingBridgeError('REPORTING_PATH_REJECTED', 'Pfad nicht erlaubt.');
+  if (query) {
+    let params;
+    try {
+      params = new URLSearchParams(query.slice(1));
+    } catch {
+      throw new ReportingBridgeError('REPORTING_PATH_REJECTED', 'Pfad nicht erlaubt.');
+    }
+    for (const key of params.keys()) {
+      if (!entry.query.includes(key)) {
+        throw new ReportingBridgeError('REPORTING_PATH_REJECTED', 'Pfad nicht erlaubt.');
+      }
+    }
+    if (urlCarriesSession(query)) {
+      throw new ReportingBridgeError('REPORTING_PATH_REJECTED', 'Pfad nicht erlaubt.');
+    }
   }
   return pathname + query;
 }
@@ -99,7 +158,7 @@ function canonicalRequest(input) {
   if (!ALLOWED_METHODS.includes(method)) {
     throw new ReportingBridgeError('REPORTING_METHOD_REJECTED', 'Methode nicht erlaubt.');
   }
-  const path = canonicalPath(request.path);
+  const path = canonicalPath(request.path, method);
   const headers = {};
   const given = request.headers && typeof request.headers === 'object' ? request.headers : {};
   for (const [name, value] of Object.entries(given)) {
@@ -152,7 +211,7 @@ async function proxyReportingRequest(input, { baseUrl, token, fetchImpl }) {
 
 module.exports = {
   ALLOWED_METHODS,
-  API_PATH_RULES,
+  REPORTING_API_MATRIX,
   REPORTING_PREFIX,
   ReportingBridgeError,
   canonicalRequest,

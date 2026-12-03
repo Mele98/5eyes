@@ -57,17 +57,24 @@ const EXPECTED_BACKEND_APP = 'Ares API';
 const BACKEND_READY_TIMEOUT_MS = 60_000;
 const BACKEND_POLL_INTERVAL_MS = 500;
 
-// H-218 C-G1-15: externe Ziele nur als oeffentliche HTTPS-Adresse -- kein http:,
-// keine Zugangsdaten in der URL, kein localhost/IP-Literal (lokale Dienste,
-// Router, andere Ports), keine Sitzungsdaten. Geoeffnet wird erst nach
-// Bestaetigung (confirmAndOpenExternal). Frueher: jede HTTPS-Domain und
-// http://localhost:* ohne Rueckfrage.
+// H-218 C-G1-15: externe Ziele nur als HTTPS-Hostname -- kein http:, keine
+// Zugangsdaten in der URL, kein localhost/IP-Literal, kein einteiliger oder
+// typisch interner Hostname (intranet, *.local, *.internal, *.lan, *.home.arpa),
+// keine Sitzungsdaten. Geoeffnet wird erst nach Bestaetigung
+// (confirmAndOpenExternal). Frueher: jede HTTPS-Domain und http://localhost:*
+// ohne Rueckfrage.
+// H-219 / C-H220-02 (ehrliche Grenze): DNS wird hier bewusst NICHT aufgeloest --
+// der Systembrowser loest den Namen beim Oeffnen selbst erneut auf, eine
+// Vorab-Pruefung waere gegen DNS-Rebinding wirkungslos. Ein oeffentlich
+// aussehender Name kann also auf ein internes Ziel zeigen; die Kontrolle dafuer
+// ist der Bestaetigungsdialog mit sichtbarem Hostnamen, nicht diese Funktion.
 function isSafeExternalUrl(url) {
   try {
     const parsed = new URL(url);
     if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return false;
     const host = parsed.hostname.toLowerCase();
     if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')) return false;
+    if (!host.includes('.') || /\.(?:internal|intranet|lan|home\.arpa|corp|localdomain)$/.test(host)) return false;
     if (/^[0-9.]+$/.test(host) || host.includes(':') || host.startsWith('[')) return false; // IPv4/IPv6-Literal
     return !urlCarriesSession(url);
   } catch {
