@@ -112,8 +112,11 @@ from services.portfolio_engine import (
     ensure_runtime_reference_data,
     resolve_product_pool,
     _coverage_needed_sub_asset_classes,
+    _current_risk_assessment_or_none,
     _tenant_visible_products_query,
-    slot_exact,
+    eligible_slot_products,
+    resolve_recommendation_preferences,
+    slot_choice,
 )
 from services.product_market_data import (
     currency_mismatch_warning,
@@ -180,6 +183,8 @@ from services.product_eligibility import (
     close_product_evidence_item,
     create_product_evidence_draft,
     product_evidence_overview,
+    ProductEvidenceContext,
+    customer_exclusion_evidence,
     PRODUCT_UNIVERSE_NOT_CONFIGURED_MESSAGE,
     require_product_in_pool,
     snapshot_run_product_evidence,
@@ -4470,15 +4475,54 @@ def _get_product_universe_entry_or_404(entry_id: str, tenant_id: str | None, db:
 
 
 # --- H-214 (H-212 §2): nur lesende Bereitschaftsanzeige des Produktuniversums ----------
-# Gleicher Resolver wie der Empfehlungslauf (resolve_product_pool), gleiche Slot-Regel
-# (slot_exact), gleiche Pflichtbausteine wie die Optionsabdeckung
-# (_coverage_needed_sub_asset_classes), gleiche Nachweisbewertung (C-COMP-02).
+# Gleicher Resolver wie der Empfehlungslauf (resolve_product_pool), gleiche Kandidaten-
+# und Slot-Regel (eligible_slot_products/slot_choice, H-215), auf Mandatsebene dieselben
+# Pflichtbausteine und Kundenfilter wie der Lauf, gleiche Nachweisbewertung (C-COMP-02).
 # Der GET-Pfad schreibt nichts: kein Musterkatalog, kein Nachweis, kein Lauf.
 UNIVERSE_READY = "READY"
 
 
+def _mandate_slot_basis(db: Session, mandate, run_context, pool: list):
+    """H-215 C-H215-960-01: Kandidatenbasis exakt wie generate_recommendation_run()
+    -- aktuelle Soll-Allokation (Gewicht > 0), TA-Praeferenzen, Risikoband,
+    Restriktionen, Eignung und belegte Kundenausschluesse; schreibfrei.
+    ``None``, wenn keine gueltige, aktuelle Strategie vorliegt (der Lauf sperrt
+    dann selbst mit eigenem Grund)."""
+    assessment = _current_risk_assessment_or_none(db, mandate.id)
+    try:
+        allocation = _current_target_allocation_or_none(db, mandate.id)
+    except ValueError:
+        return None
+    if not assessment or not allocation:
+        return None
+    policy = db.get(OptimizerPolicy, allocation.policy_id) if allocation.policy_id else None
+    cma = (db.get(CapitalMarketAssumption, allocation.capital_market_assumptions_id)
+           if getattr(allocation, "capital_market_assumptions_id", None) else None)
+    if policy is None or cma is None or int(getattr(policy, "is_current", 0) or 0) != 1:
+        return None
+    try:
+        preferences, _legacy = resolve_recommendation_preferences(allocation, None, mandate)
+        payload = build_target_payload_from_allocation(
+            db=db, mandate=mandate, allocation=allocation, policy=policy, cma=cma,
+            assessment=assessment, preferences=preferences)
+    except ValueError:
+        return None
+    jurisdiction = run_context.jurisdiction
+    score_bucket = _risk_score_bucket(assessment)
+    service_mode, tenant_id = derive_service_mode(mandate), eligibility_mandate_tenant_id(mandate)
+    exclusion = customer_exclusion_evidence(db, mandate)
+    eligible = eligible_slot_products(
+        pool, _normalize_preferences(preferences), score_bucket,
+        jurisdiction_ctx=_resolve_jurisdiction_context(db, mandate, jurisdiction), exclusion_evidence=exclusion,
+        is_eligible=lambda product: is_eligible_candidate(db, product, service_mode=service_mode, score_bucket=score_bucket,
+                                                          jurisdiction=jurisdiction, tenant_id=tenant_id))
+    subs = [sub for sub in payload["sub_allocations"] if int(sub.get("target_weight_bps") or 0) > 0]
+    return {"slots": [(str(sub["sub_asset_class"]), str(sub["asset_class"])) for sub in subs], "eligible": eligible,
+            "verified": ProductEvidenceContext(db, mandate, eligible).verified, "exclusion": exclusion, "subs": subs}
+
+
 def _universe_readiness(db: Session, scope, *, tenant_id: str, jurisdiction: str, needed, run_context=None,
-                        detail: bool = True) -> dict:
+                        detail: bool = True, mandate_basis=None) -> dict:
     visible = _tenant_visible_products_query(db, scope).all()
     pool = resolve_product_pool(db, scope, run_context=run_context)
     rows = db.query(ProductUniverseEntry).filter(
@@ -4496,16 +4540,33 @@ def _universe_readiness(db: Session, scope, *, tenant_id: str, jurisdiction: str
         invalid.append({"entry_id": str(row.id), "reason": reason,
                         "product_id": None if reason == "fremd" else str(row.product_id)})
     evidence = product_evidence_overview(db, tenant_id, jurisdiction, pool) if pool else []
-    verified = {item["product_id"] for item in evidence if item["status"] == "verified"}
-    verified_pool = [p for p in pool if str(p.id) in verified]
-    coverage = [{"sub_asset_class": sub, "asset_class": asset, "products": len(slot_exact(pool, sub)),
-                 "verified_products": len(slot_exact(verified_pool, sub))} for sub, asset in needed]
+    verified_ids = {item["product_id"] for item in evidence if item["status"] == "verified"}
+    basis = mandate_basis(pool) if (mandate_basis is not None and pool) else None
+    if basis is not None:  # Mandatsebene: Kandidaten und Nachweis exakt wie der Lauf
+        slots, eligible, verified = basis["slots"], basis["eligible"], basis["verified"]
+    else:  # Firmenebene bzw. ohne gueltige Strategie: ganzer Pool, ohne Kundenfilter
+        slots, eligible = needed, pool
+        verified = lambda product: str(product.id) in verified_ids  # noqa: E731
+    coverage = []
+    for sub, asset in slots:
+        # H-215 C-H215-960-01: dieselbe Slot-Regel wie der Lauf (exakt, sonst Fallback der
+        # Anlageklasse); der Lauf waehlt belegte Kandidaten zuerst und sperrt ohne belegten.
+        _exact, candidates, used_fallback = slot_choice(eligible, sub, asset, _norm_text)
+        coverage.append({"sub_asset_class": sub, "asset_class": asset, "products": len(candidates),
+                         "verified_products": sum(1 for p in candidates if verified(p)), "fallback": used_fallback})
     missing = [item["sub_asset_class"] for item in coverage if not item["verified_products"]]
+    exclusion_message = None
+    if basis is not None and basis["exclusion"] is not None and not missing:
+        try:
+            basis["exclusion"].raise_if_uncovered(
+                eligible, basis["subs"], lambda ps, sub_name, asset: slot_choice(ps, sub_name, asset, _norm_text)[1])
+        except DomainError as exc:
+            exclusion_message = exc
     stamps = [str(v) for row in rows for v in (row.created_at, row.updated_at, row.deleted_at) if v]
     stamps += [str(p.updated_at or p.created_at or "") for p in pool]
     # Anzeige-Pruefwert (kein Evidenzbeleg): erkennt jede Aenderung von Liste, Pool und Nachweisstand.
     tokens = sorted(["E:" + "|".join((str(r.id), str(r.product_id), str(r.deleted_at or ""))) for r in rows]
-                    + ["P:" + str(p.id) for p in pool] + ["V:" + v for v in verified])
+                    + ["P:" + str(p.id) for p in pool] + ["V:" + v for v in verified_ids])
     digest = hashlib.sha256("\n".join(tokens).encode("utf-8")).hexdigest()
     if not pool:
         state, code, message = (ReasonCode.PRODUCT_UNIVERSE_NOT_CONFIGURED.value, ReasonCode.PRODUCT_UNIVERSE_NOT_CONFIGURED.value,
@@ -4513,17 +4574,21 @@ def _universe_readiness(db: Session, scope, *, tenant_id: str, jurisdiction: str
     elif missing:
         state = code = ReasonCode.PRODUCT_UNIVERSE_INCOMPLETE.value
         message = ("Für " + str(len(missing)) + " benötigte Anlagebausteine fehlt ein freigegebenes, belegtes "
-                   "Produkt (" + ", ".join(missing) + "). Bitte die Administration informieren: Produkte "
+                   + ("und für diesen Kunden geeignetes " if basis is not None else "")
+                   + "Produkt (" + ", ".join(missing) + "). Bitte die Administration informieren: Produkte "
                    "bzw. Nachweise im Fonds-Universum ergänzen.")
+    elif exclusion_message is not None:
+        state, code = ReasonCode.PRODUCT_UNIVERSE_INCOMPLETE.value, str(exclusion_message.reason_code)
+        message = str(exclusion_message.message)
     else:
         state, code, message = UNIVERSE_READY, None, "Das Produktuniversum deckt alle benötigten Anlagebausteine mit belegten Produkten ab."
     out = {"jurisdiction": jurisdiction, "state": state, "reason_code": code, "message": message,
-           "missing_sub_asset_classes": missing}
+           "missing_sub_asset_classes": missing, "basis": "mandate" if basis is not None else "firm"}
     if detail:
         out.update({
             "visible_products": len(visible), "pool_products": len(pool), "positive_list": bool(rows),
             "positive_list_active_entries": len(active), "invalid_references": invalid,
-            "evidence_complete_products": len(verified_pool), "coverage": coverage,
+            "evidence_complete_products": sum(1 for p in pool if str(p.id) in verified_ids), "coverage": coverage,
             "last_change_at": max(stamps) if stamps else None, "catalog_hash": digest,
         })
     return out
@@ -4564,7 +4629,8 @@ def get_mandate_product_universe_readiness(
     needed = _coverage_needed_sub_asset_classes(db, mandate, pool)
     return _universe_readiness(db, mandate, tenant_id=eligibility_mandate_tenant_id(mandate),
                                jurisdiction=run_context.jurisdiction, needed=needed, run_context=run_context,
-                               detail=current_user.role == "admin")
+                               detail=current_user.role == "admin",
+                               mandate_basis=lambda products: _mandate_slot_basis(db, mandate, run_context, products))
 
 
 @product_universe_router.get("", response_model=list[ProductUniverseEntryResponse])

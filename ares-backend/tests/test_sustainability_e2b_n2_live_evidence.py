@@ -145,7 +145,11 @@ def test_slot_rule_is_shared_by_engine_and_coverage():
     import services.product_eligibility as elig
 
     run_src = inspect.getsource(pe.generate_recommendation_run)
-    assert "slot_exact(eligible_products" in run_src and "slot_asset_fallback(eligible_products" in run_src
+    # H-215: eine Slot-Regel (slot_choice) fuer Lauf, Abdeckung und Bereitschaftsanzeige
+    assert "slot_choice(eligible_products" in run_src and "eligible_slot_products(" in run_src
+    choice_src = inspect.getsource(payload.slot_choice)
+    assert "slot_exact(products" in choice_src and "slot_asset_fallback(products" in choice_src
+    assert "slot_choice(" in inspect.getsource(payload.slot_candidates)
     assert "slot_candidates(" in inspect.getsource(payload.strategy_option_coverage)
     assert "slot_candidates(eligible_products" in inspect.getsource(elig.CustomerExclusionEvidence.raise_if_uncovered)
     products = [P(sub_asset_class="Aktien Global", asset_class="Aktien"),
