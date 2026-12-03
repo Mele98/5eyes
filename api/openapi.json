@@ -36263,7 +36263,7 @@
     },
     "/auth/change-password": {
       "post": {
-        "description": "AUTH-02 (2026-07-19): Authentifizierter Passwortwechsel des eingeloggten\nUsers. Verifiziert das aktuelle Passwort, setzt das neue (>=8 Zeichen,\nverschieden) und loescht must_change_password. Bleibt bei gesetztem\nmust_change_password ERREICHBAR (Ausnahme im get_current_user-Gate), damit\nsich niemand aussperrt.",
+        "description": "AUTH-02 (2026-07-19): Authentifizierter Passwortwechsel des eingeloggten\nUsers. Verifiziert das aktuelle Passwort, setzt das neue (>=10 Zeichen,\nverschieden) und loescht must_change_password. Bleibt bei gesetztem\nmust_change_password ERREICHBAR (Ausnahme im get_current_user-Gate), damit\nsich niemand aussperrt.",
         "operationId": "change_password_auth_change_password_post",
         "requestBody": {
           "content": {
