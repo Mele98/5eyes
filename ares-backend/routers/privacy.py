@@ -45,6 +45,7 @@ from core.reason_codes import DomainError, ReasonCode
 from core.db_integrity import raise_if_check_violation
 from services.audit import log
 from services.auth import (
+    operator_without_firm_context,
     set_operator_bypass,
     set_tenant_context,
     extract_client_ip,
@@ -515,6 +516,16 @@ class SubjectRequestWithdrawal(BaseModel):
 
 def _require_case_operator(db: Session, user: User) -> None:
     """Administration oder benannte Legal-/Datenschutzperson des Mandanten."""
+    # Vollaudit H-224: Ein Betreiberkonto (super_admin) arbeitet auf PostgreSQL
+    # ohne Firmenkontext (get_current_user, Bypass aus) -- Datenschutzfaelle und
+    # Freigaben einer Firma kann es dort nicht korrekt zuordnen (live: 500 durch
+    # RLS beim Freigeben). Typisiert gesperrt; die Firma bearbeitet selbst.
+    if operator_without_firm_context(db, user):
+        raise HTTPException(status_code=403, detail={
+            "code": "PRIVACY_ROLE_REQUIRED",
+            "message": "Betreiberkonten bearbeiten keine Datenschutzfaelle einer Firma; "
+                       "zustaendig sind deren Administration oder Datenschutzperson",
+        })
     if user.role in ("admin", "super_admin"):
         return
     if pe.active_privacy_roles(db, tenant_id=_tenant(user), user_id=user.id):

@@ -353,7 +353,10 @@ function fakeWebContents() {
   const contents = {
     listeners,
     windowOpenHandler: null,
-    session: { setPermissionRequestHandler() {} },
+    session: {
+      setPermissionRequestHandler() {},
+      webRequest: { onBeforeSendHeaders(fn) { contents.beforeSendHeaders = fn; } },
+    },
     on(eventName, fn) { (listeners[eventName] = listeners[eventName] || []).push(fn); },
     setWindowOpenHandler(fn) { contents.windowOpenHandler = fn; },
   };
@@ -456,4 +459,16 @@ test('externe Ziele: ohne Bestaetigung kein Systembrowser', async () => {
   assert.strictEqual(await mainExports._confirmAndOpenExternalForTest('http://localhost:9000/'), false);
   assert.strictEqual(openedExternally.length, 1);
   dialogResponse.value = 0;
+});
+
+// H-224 (Sicherheits-Vollaudit): Startgeheimnis nur an das eigene Backend.
+test('Startgeheimnis: jede Session haengt X-Ares-Launch nur an Backend-Anfragen', () => {
+  const contents = fakeWebContents();
+  assert.strictEqual(typeof contents.beforeSendHeaders, 'function', 'webRequest-Hook fehlt');
+  const header = mainExports.DESKTOP_LAUNCH_HEADER;
+  const token = mainExports._backendHeadersForTest()[header];
+  assert.ok(/^[0-9a-f]{64}$/.test(token), 'Zufallsgeheimnis 256 Bit');
+  let out = null;
+  contents.beforeSendHeaders({ url: 'https://example.com/x', requestHeaders: { A: '1' } }, (r) => { out = r; });
+  assert.deepStrictEqual(out.requestHeaders, { A: '1' }, 'fremde Ziele bekommen das Geheimnis nie');
 });

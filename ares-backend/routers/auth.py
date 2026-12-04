@@ -20,7 +20,7 @@ from schemas.users import (
 )
 from services.auth import (
     hash_password, verify_password, create_access_token,
-    get_current_user, require_admin, COMPLIANCE_REVIEWER_ROLE, CREDENTIALS_SET_BY_SELF,
+    get_current_account, get_current_user, require_admin, COMPLIANCE_REVIEWER_ROLE, CREDENTIALS_SET_BY_SELF,
     find_user_for_authentication, any_active_user_exists, bind_session_to_account, set_operator_bypass,
     find_user_for_password_reset, assert_record_tenant, checked_tenant_for_account,
     short_user_agent,
@@ -545,7 +545,7 @@ def me(current_user: User = Depends(get_current_user)):
 @router.post("/logout")
 def logout(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_account),
 ):
     """AUTH-04 (2026-07-22): Logout war bisher ein No-op — ein gestohlenes
     Token blieb bis zum Ablauf gueltig. Setzt token_revoked_before = jetzt;
@@ -689,15 +689,22 @@ def change_password(
     body: _ChangePassword,
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_account),
 ):
     """AUTH-02 (2026-07-19): Authentifizierter Passwortwechsel des eingeloggten
     Users. Verifiziert das aktuelle Passwort, setzt das neue (>=10 Zeichen,
     verschieden) und loescht must_change_password. Bleibt bei gesetztem
     must_change_password ERREICHBAR (Ausnahme im get_current_user-Gate), damit
     sich niemand aussperrt."""
+    # H-224 (Sicherheits-Vollaudit, ASVS V2.2.1): mit einem gestohlenen Token
+    # liess sich das aktuelle Passwort hier unbegrenzt durchprobieren. Gleicher
+    # user_id-Waechter wie bei den 2FA-Faktoraktionen (sperrt nach Fehlversuchen).
+    guard_key = "pw-change:" + str(current_user.id)
+    _guard_check(guard_key)
     if not verify_password(body.current_password or "", current_user.password_hash or ""):
-        raise HTTPException(status_code=400, detail="Aktuelles Passwort ist falsch.")
+        failure = login_attempt_guard.register_failure(guard_key)
+        headers = {"Retry-After": str(failure.retry_after_seconds)} if failure.retry_after_seconds else None
+        raise HTTPException(status_code=400, detail="Aktuelles Passwort ist falsch.", headers=headers)
     # H-219 C-G1-19: zentrale Passwort-Policy (Mindestlaenge wie beim Anlegen, SEC-006-Bytegrenze).
     violation = password_policy_violation(body.new_password)
     if violation is not None:
@@ -743,12 +750,12 @@ def twofa_status(current_user: User = Depends(get_current_user)):
     from config import settings as _settings
     return {
         "enabled": bool(getattr(current_user, "totp_enabled", 0)),
-        "required": bool(getattr(_settings, "require_2fa", False)),
+        "required": bool(getattr(_settings, "two_factor_required", getattr(_settings, "require_2fa", False))),
     }
 
 
 @router.post("/2fa/setup")
-def twofa_setup(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+def twofa_setup(db: Session = Depends(get_db), current_user: User = Depends(get_current_account)):
     """Erzeugt ein neues TOTP-Secret (noch NICHT aktiv) + otpauth-URI fuer den QR-Code."""
     if getattr(current_user, "totp_enabled", 0):
         raise HTTPException(status_code=409, detail="2FA ist bereits aktiv. Zuerst deaktivieren.")
@@ -804,7 +811,7 @@ def _guard_check(guard_key: str) -> None:
 
 @router.post("/2fa/enable")
 def twofa_enable(body: _TwoFAReauthRequest, db: Session = Depends(get_db),
-                 current_user: User = Depends(get_current_user), request: Request = None):
+                 current_user: User = Depends(get_current_account), request: Request = None):
     """Aktiviert 2FA nach Bestaetigung eines gueltigen Codes aus dem Authenticator."""
     # H-219 C-G1-20: aktuelles Passwort und gueltiger Code (frische Wiederanmeldung).
     if not current_user.totp_secret:
@@ -854,7 +861,7 @@ def twofa_enable(body: _TwoFAReauthRequest, db: Session = Depends(get_db),
 
 @router.post("/2fa/disable")
 def twofa_disable(body: _TwoFAReauthRequest, db: Session = Depends(get_db),
-                  current_user: User = Depends(get_current_user)):
+                  current_user: User = Depends(get_current_account)):
     """Deaktiviert 2FA (erfordert einen gueltigen Code) und loescht das Secret."""
     # H-219 C-G1-20: aktuelles Passwort und gueltiger Code (frische Wiederanmeldung).
     if not getattr(current_user, "totp_enabled", 0):
@@ -905,7 +912,7 @@ def twofa_recovery_status(current_user: User = Depends(get_current_user)):
 
 @router.post("/2fa/recovery/regenerate")
 def twofa_recovery_regenerate(body: _TwoFAReauthRequest, db: Session = Depends(get_db),
-                              current_user: User = Depends(get_current_user)):
+                              current_user: User = Depends(get_current_account)):
     """Erzeugt einen NEUEN Satz Recovery-Codes (alte werden ungueltig). 2FA muss aktiv sein."""
     # H-219 C-G1-20: vorher genuegte ein Access-Token -- ein entwendetes Token konnte
     # die legitimen Codes entwerten und neue auslesen. Jetzt: aktuelles Passwort und

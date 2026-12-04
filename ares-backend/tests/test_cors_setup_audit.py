@@ -66,13 +66,11 @@ def test_defaults_include_127_0_0_1_variant():
     assert any('127.0.0.1' in str(o) for o in settings.cors_origins)
 
 
-def test_regex_matches_null_origin():
-    """cors_allow_origin_regex muss 'null' matchen (zweite Schiene
-    falls Origin-Liste verkuerzt wird)."""
-    import re
-    pattern = settings.cors_allow_origin_regex
-    assert pattern is not None
-    assert re.match(pattern, 'null') is not None
+def test_regex_default_no_longer_admits_null_origin():
+    """H-224: die frueher stille zweite Schiene r'^null$' liess den Ursprung
+    "null" (auch sandboxed iframes fremder Seiten) im Server-Betrieb zu, obwohl
+    CORS_ORIGINS nur die Firmenadresse nannte. "null" nur noch ausdruecklich."""
+    assert settings.cors_allow_origin_regex is None
 
 
 # ---------------------------------------------------------------------------
@@ -110,6 +108,8 @@ def test_production_accepts_app_only_origins(monkeypatch):
     monkeypatch.setenv('DB_USE_SQLCIPHER', 'true')
     monkeypatch.setenv('DB_KEY', 'strong-db-key-abc1234567890-0123456789ab')
     monkeypatch.setenv('CORS_ORIGINS', '["app://.","null"]')
+    # H-224: Ursprung "null" in Produktion nur mit Startgeheimnis der Desktop-App.
+    monkeypatch.setenv('DESKTOP_LAUNCH_TOKEN', 'a' * 64)
     settings_prod = Settings()
     assert 'app://.' in settings_prod.cors_origins
     assert 'null' in settings_prod.cors_origins

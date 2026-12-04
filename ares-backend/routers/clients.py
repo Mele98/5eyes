@@ -99,12 +99,15 @@ def list_clients(
     current_user: User = Depends(get_current_user)
 ):
     q = db.query(Client).filter(Client.deleted_at.is_(None))
-    if not has_global_client_access(current_user):
+    global_access = has_global_client_access(current_user)
+    if not global_access:
         q = q.filter(Client.advisor_id == current_user.id)
     # SECURITY (Mandanten-Trennung): Tenant-Filter IMMER anwenden — auch fuer
     # globale Admins. Sonst sieht ein tenant-gebundener Admin (role=admin)
     # Clients fremder Tenants. Spiegelt get_accessible_client_ids.
-    q = _apply_tenant_filter_to_client_query(q, current_user)
+    # H-224 (Sicherheits-Vollaudit): is_global_access mitgeben -- ein Admin/
+    # Lesend-Konto OHNE Firma sah im Mehrfirmenbetrieb sonst ALLE Kunden.
+    q = _apply_tenant_filter_to_client_query(q, current_user, is_global_access=global_access)
     if search:
         safe = search.replace('\\', '\\\\').replace('%', r'\%').replace('_', r'\_')
         like = f"%{safe}%"
@@ -274,10 +277,11 @@ def list_nationalities(
     current_user: User = Depends(get_current_user)
 ):
     _get_client_or_404(client_id, db, current_user)
+    # Vollaudit H-224: client_nationalities hat kein deleted_at (Loeschung nur
+    # ueber die Kunden-Loeschung); der fruehere Filter brach jeden Aufruf mit 500 ab.
     return db.query(ClientNationality).filter(
         ClientNationality.client_id == client_id,
-        ClientNationality.deleted_at.is_(None)
-    ).all()
+    ).order_by(ClientNationality.is_primary.desc(), ClientNationality.created_at).all()
 
 
 @router.post("/{client_id}/nationalities", response_model=NationalityResponse, status_code=201)

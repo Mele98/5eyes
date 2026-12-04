@@ -235,7 +235,10 @@ def test_retention_notes_cover_all_section_tables(session_factory):
 
     # client ist Sonder-Sektion (dict, nicht Liste der Tabelle "clients")
     section_keys = set(payload["sections"].keys()) - {"client"}
-    retention_keys = set(RETENTION_NOTES.keys()) - {"clients"}
+    # H-224: die Auskunft fuehrt Hinweise auch fuer die Inventar-Sektionen
+    # (payload); RETENTION_NOTES selbst bleibt als CH-Paket-Konstante unveraendert.
+    retention_keys = set(payload["retention_notes"].keys()) - {"clients"}
+    assert set(RETENTION_NOTES) <= set(payload["retention_notes"])
     missing = section_keys - retention_keys
     assert not missing, f"Sektionen ohne Retention-Note: {missing}"
 

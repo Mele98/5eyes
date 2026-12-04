@@ -170,6 +170,7 @@ def test_production_and_packaged_refuse_disabled_login_guard(monkeypatch):
                  database_url="postgresql://u:p@db.invalid/ares", strict_tenant_isolation=True,
                  cors_origins=["https://ares.example.test"], login_rate_limit_enabled=False)
     monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setenv("DESKTOP_LAUNCH_TOKEN", "a" * 64)  # H-224: setzt die EXE je Start
     with pytest.raises(ValueError, match="login_rate_limit_enabled"):
         Settings(app_env="development", login_rate_limit_enabled=False)
     Settings(app_env="development")  # Positivkontrolle: Standard ist aktiv

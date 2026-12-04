@@ -47,7 +47,7 @@ from schemas.jurisdiction import (
 )
 from services.audit import log
 from services.auth import (
-    require_admin,
+    require_admin, require_admin_global_reference_writer, assert_row_in_own_tenant,
     require_advisor,
     require_portfolio_management,
     require_reference_data_reader,
@@ -133,7 +133,8 @@ def update_jurisdiction(
     body: JurisdictionProfileUpdate,
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    # H-224 (Sicherheits-Vollaudit): global fuer alle Firmen -> im Mehrfirmenbetrieb nur Plattformbetreiber.
+    current_user: User = Depends(require_admin_global_reference_writer),
 ):
     _assert_not_ch(code)
     profile = _get_profile_or_404(code, db)
@@ -182,7 +183,8 @@ def create_home_bias_default(
     body: JurisdictionHomeBiasDefaultCreate,
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    # H-224 (Sicherheits-Vollaudit): global fuer alle Firmen -> im Mehrfirmenbetrieb nur Plattformbetreiber.
+    current_user: User = Depends(require_admin_global_reference_writer),
 ):
     # CH-Splits sind hartcodiertes Python (services/portfolio_engine.py::
     # _build_sub_allocations) -- eine DB-Zeile fuer CH waere wirkungslos und
@@ -229,7 +231,8 @@ def update_home_bias_default(
     body: JurisdictionHomeBiasDefaultUpdate,
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    # H-224 (Sicherheits-Vollaudit): global fuer alle Firmen -> im Mehrfirmenbetrieb nur Plattformbetreiber.
+    current_user: User = Depends(require_admin_global_reference_writer),
 ):
     _assert_not_ch(code)
     row = _get_home_bias_row_or_404(code, row_id, db)
@@ -251,7 +254,8 @@ def delete_home_bias_default(
     row_id: str,
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    # H-224 (Sicherheits-Vollaudit): global fuer alle Firmen -> im Mehrfirmenbetrieb nur Plattformbetreiber.
+    current_user: User = Depends(require_admin_global_reference_writer),
 ):
     _assert_not_ch(code)
     row = _get_home_bias_row_or_404(code, row_id, db)
@@ -362,6 +366,10 @@ def approve_capital_market_assumption(
     ).first()
     if not cma:
         raise HTTPException(status_code=404, detail=f"CapitalMarketAssumption {id} nicht gefunden")
+    # H-224 (Sicherheits-Vollaudit): firmengebundene Zeile einer ANDEREN Firma
+    # nie per blosser ID freigeben (Rolle ist firmengebunden). 404 statt 403,
+    # damit fremde Existenz nicht sichtbar wird.
+    assert_row_in_own_tenant(cma.tenant_id, current_user, f"CapitalMarketAssumption {id} nicht gefunden")
 
     # CMA-APPROVAL-PREFLIGHT-001: ein Kandidat ohne eine einzige Rendite-
     # annahme kann keine Marktbasis fuer Solver/MC/Bericht sein -> fail-closed,

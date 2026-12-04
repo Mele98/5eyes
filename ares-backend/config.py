@@ -371,6 +371,12 @@ class Settings(BaseSettings):
     # LANGEN, aber rotierenden (Reuse-Detection) Refresh-Token zu kombinieren,
     # statt ein einzelnes langlebiges Access-Token zu haben.
     refresh_token_expire_days: int = 30
+    # H-224 (Sicherheits-Vollaudit, ASVS V3.3.2 L2): absolute Hoechstdauer einer
+    # Anmeldung. Die Rotation verlaengerte bisher bei jedem Refresh um 30 Tage
+    # (gleitend, ohne Obergrenze) -- eine einmal angemeldete Desktop-App blieb
+    # unbegrenzt angemeldet. Jetzt endet jede Token-Familie spaetestens nach
+    # dieser Dauer ab Anmeldung; danach ist eine neue Anmeldung noetig.
+    refresh_token_absolute_hours: int = 12
     # AF-6 (2026-10-23): Token-Bindung an diese Installation. Jedes Access-
     # Token traegt iss/aud (Payload) und kid (Header); die Validierung
     # verlangt exakt diese Werte. Bewusste Wirkung beim Einfuehren bzw. beim
@@ -390,6 +396,12 @@ class Settings(BaseSettings):
     login_max_attempts: int = 5
     login_window_seconds: int = 60
     login_lockout_seconds: int = 600
+    # H-224 (Sicherheits-Vollaudit, ASVS V2.2.1 <= 100 Fehlversuche/Stunde):
+    # das 60-s-Fenster allein liess 4 Versuche je Minute dauerhaft zu (~240/h).
+    # Zweites, langes Fenster: ab 20 Fehlversuchen je Stunde Sperre fuer 1 Stunde.
+    login_long_window_seconds: int = 3600
+    login_long_max_attempts: int = 20
+    login_long_lockout_seconds: int = 3600
     # AUTH-03 (Mega-Audit 2026-08-04): X-Forwarded-For wurde bisher IMMER als
     # Klartext-Wahrheit fuer den Rate-Limit-Guard-Key genommen -- ohne einen
     # tatsaechlich davorstehenden Reverse-Proxy kann JEDER Client den Header
@@ -424,7 +436,22 @@ class Settings(BaseSettings):
             'app://.',
         ]
     )
-    cors_allow_origin_regex: str | None = r'^null$'
+    # H-224 (Sicherheits-Vollaudit): frueher Standard r'^null$' -- erlaubte den
+    # Ursprung "null" still auch im Server-Betrieb, selbst wenn CORS_ORIGINS nur
+    # die Firmenadresse nannte. Die Desktop-App nennt "null" ausdruecklich in
+    # cors_origins (und braucht in Produktion das Startgeheimnis).
+    cors_allow_origin_regex: str | None = None
+    # H-224 (Sicherheits-Vollaudit): die Desktop-Oberflaeche laeuft aus file://
+    # (Ursprung "null") -- denselben Ursprung hat jedes sandboxed iframe einer
+    # beliebigen Webseite. Die gepackte App erzeugt deshalb je Start ein
+    # Zufallsgeheimnis, setzt es hier und schickt es mit jeder eigenen Anfrage
+    # im Kopf ``X-Ares-Launch`` mit. Gesetzt -> jede Anfrage ohne passendes
+    # Geheimnis wird abgelehnt (ausser /health und CORS-Preflight); zudem gilt
+    # dann eine Host-Allowlist gegen DNS-Rebinding. Leer = Server-/Dev-Betrieb.
+    desktop_launch_token: str | None = None
+    # Erlaubte Host-Header (ohne Port). Leer und ohne Launch-Token: keine Pruefung
+    # (Server-Betrieb prueft am Reverse-Proxy); mit Launch-Token Standard 127.0.0.1/localhost.
+    trusted_hosts: list[str] = Field(default_factory=list)
     # 2026-07-25 (Generalaudit): Passwort-Reset-/Invite-Links wurden bisher aus
     # dem (Client-kontrollierten!) Host/X-Forwarded-Host-Header konstruiert --
     # Host-Header-Injection auf dem OEFFENTLICHEN, unauthentifizierten
@@ -777,6 +804,15 @@ class Settings(BaseSettings):
         ODER in der gepackten Desktop-EXE (``sys.frozen``). Eine Linie fuer
         IC-Sperre, Demo-Sperre und das Verbot des Laufzeit-Seedings."""
         return self.app_env == 'production' or bool(getattr(sys, 'frozen', False))
+
+    @property
+    def two_factor_required(self) -> bool:
+        """H-224 (Sicherheits-Vollaudit, FINMA-Fernzugriff): 2FA ist Pflicht, wenn
+        ``require_2fa`` gesetzt ist ODER Ares in Produktion als Server laeuft
+        (PostgreSQL, Zugriff ueber das Netz). Der lokale Einzelplatz (SQLCipher)
+        bleibt waehlbar; dort schuetzt zusaetzlich die Windows-Anmeldung."""
+        server_mode = str(self.database_url or '').lower().startswith('postgresql')
+        return bool(self.require_2fa or (self.production_mode and server_mode))
 
     @property
     def ic_release_required(self) -> bool:
@@ -1154,7 +1190,56 @@ class Settings(BaseSettings):
                 '(plaintext SMTP would send reset/invite bearer tokens and the SMTP '
                 'password unencrypted)'
             )
+        # H-224 (Sicherheits-Vollaudit): Ursprung "null" haben auch sandboxed
+        # iframes beliebiger Webseiten. In Produktion (inkl. gepackter EXE) nur
+        # zusammen mit dem Startgeheimnis der Desktop-App (desktop_launch_token).
+        if production:
+            null_allowed = 'null' in [str(o).strip() for o in self.cors_origins] or bool(
+                self.cors_allow_origin_regex and re.fullmatch(self.cors_allow_origin_regex, 'null')
+            )
+            if null_allowed and not (self.desktop_launch_token or '').strip():
+                raise ValueError(
+                    'Ursprung "null" (CORS) ist in production nur mit desktop_launch_token '
+                    'erlaubt (Desktop-App setzt es je Start); im Server-Betrieb '
+                    'CORS_ALLOW_ORIGIN_REGEX leer setzen und konkrete Origins nennen.'
+                )
+        # H-224 (DSG-Vollaudit, Art. 8 / DSV Art. 3): im Server-Betrieb laufen
+        # Namen, Geburtsdaten, Ausweis- und Steuernummern ueber die Verbindung
+        # zur Datenbank. Ausserhalb des eigenen Rechners nur verschluesselt.
+        if production:
+            db_tls_problem = _postgres_tls_problem(self.database_url)
+            if db_tls_problem:
+                raise ValueError(db_tls_problem)
         return self
+
+
+_LOCAL_DB_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", ""})
+_TLS_SSLMODES = frozenset({"require", "verify-ca", "verify-full"})
+
+
+def _postgres_tls_problem(database_url: str | None) -> str | None:
+    """H-224: PostgreSQL ausserhalb des eigenen Rechners nur mit TLS
+    (``sslmode=require`` oder strenger). Lokal/Unix-Socket: keine Pflicht."""
+    raw = str(database_url or "")
+    if not raw.lower().startswith("postgresql"):
+        return None
+    from urllib.parse import parse_qs, urlsplit
+
+    try:
+        parts = urlsplit(raw)
+        host = (parts.hostname or "").lower()
+        query = {k.lower(): v for k, v in parse_qs(parts.query).items()}
+    except ValueError:
+        return "database_url ist nicht lesbar."
+    if host in _LOCAL_DB_HOSTS or host.startswith("/") or "host" in query and str(query["host"][0]).startswith("/"):
+        return None
+    sslmode = str((query.get("sslmode") or [""])[0]).lower()
+    if sslmode not in _TLS_SSLMODES:
+        return (
+            "PostgreSQL ausserhalb dieses Rechners nur verschluesselt: database_url braucht "
+            "sslmode=require (besser verify-full)."
+        )
+    return None
 
 
 settings = Settings()

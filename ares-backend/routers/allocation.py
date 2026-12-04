@@ -43,8 +43,8 @@ from core.presentation_rounding import ROUNDING_POLICY_VERSION
 from core.reference_package import build_template_payload
 from core.risk_parameter_set import PARAMETER_CONTRACT_VERSION, RELEASE_HOUSE_MATRIX_FIELDS, stored_risk_parameter_set
 from services.auth import (
-    require_reference_package_reader,
-    get_current_user, get_mandate_for_user_or_404, require_advisor, require_admin,
+    require_client_flow_reader, require_reference_package_reader,
+    get_current_user, get_mandate_for_user_or_404, require_advisor, require_admin, require_admin_global_reference_writer,
     require_portfolio_management, require_reference_data_reader,
     enforce_cma_cross_tenant_read_scope, set_tenant_context,
     COMPLIANCE_REVIEWER_ROLE, assert_compliance_reviewer_ready, require_compliance_approver,
@@ -234,7 +234,8 @@ def get_current_allocation(
 def get_current_allocation_analysis_integrity(
     mandate_id: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_advisor),
+    # H-224 (Rollen-Vollaudit): reine Leseabfrage -- auch Rolle "Lesend".
+    current_user: User = Depends(require_client_flow_reader),
 ):
     """GOAL-ANALYSIS-INTEGRITY-001 / SHADOW-ANALYSIS-INTEGRITY-001: Status der
     gespeicherten Zielanalyse und des Shadow-Containers der aktuellen
@@ -1092,7 +1093,8 @@ ALLOCATION_DRAFT_NOTICE = "Entwurf – Soll-Allokation nicht publiziert"
 def get_allocation_publication(
     mandate_id: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_advisor),
+    # H-224 (Rollen-Vollaudit): Pruefung ohne Schreibwirkung -- auch Rolle "Lesend".
+    current_user: User = Depends(require_client_flow_reader),
 ):
     """CCX-P4: Publikationsstatus der aktuellen Soll-Allokation (Pruefung ohne
     Schreibwirkung). ``can_publish`` nur, wenn alle Gates gruen sind; sonst
@@ -2077,7 +2079,8 @@ def update_optimizer_policy(
     body: OptimizerPolicyUpdate,
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    # H-224 (Sicherheits-Vollaudit): global fuer alle Firmen -> im Mehrfirmenbetrieb nur Plattformbetreiber.
+    current_user: User = Depends(require_admin_global_reference_writer),
 ):
     policy = db.query(OptimizerPolicy).filter(OptimizerPolicy.id == policy_id).first()
     if not policy:
@@ -2121,7 +2124,8 @@ def replace_house_matrix_rows(
     body: HouseMatrixRowsReplace,
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    # H-224 (Sicherheits-Vollaudit): global fuer alle Firmen -> im Mehrfirmenbetrieb nur Plattformbetreiber.
+    current_user: User = Depends(require_admin_global_reference_writer),
 ):
     policy = db.query(OptimizerPolicy).filter(OptimizerPolicy.id == policy_id).first()
     if not policy:
@@ -2171,7 +2175,8 @@ def activate_optimizer_policy(
     policy_id: str,
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    # H-224 (Sicherheits-Vollaudit): global fuer alle Firmen -> im Mehrfirmenbetrieb nur Plattformbetreiber.
+    current_user: User = Depends(require_admin_global_reference_writer),
 ):
     policy = db.query(OptimizerPolicy).filter(OptimizerPolicy.id == policy_id).first()
     if not policy:
@@ -2236,7 +2241,8 @@ def clone_optimizer_policy(
     request: Request,
     new_name: str | None = None,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    # H-224 (Sicherheits-Vollaudit): global fuer alle Firmen -> im Mehrfirmenbetrieb nur Plattformbetreiber.
+    current_user: User = Depends(require_admin_global_reference_writer),
 ):
     source = db.query(OptimizerPolicy).filter(OptimizerPolicy.id == policy_id).first()
     if not source:

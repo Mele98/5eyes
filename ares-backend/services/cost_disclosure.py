@@ -844,6 +844,11 @@ def calculate_cost_disclosure(
         if invested_amount > 0
         else 0
     )
+    # H-224 (Engine-Vollaudit): Vollstaendigkeit exakt, nicht ueber gerundete
+    # Basispunkte (CHF 4'000 ohne TER auf CHF 100 Mio. ergab 9999.6 -> 10000).
+    ter_fully_known = invested_amount > 0 and ter_known_amount == invested_amount
+    if invested_amount > 0 and not ter_fully_known and ter_coverage_bps == 10000:
+        ter_coverage_bps = 9999
     if ter_known_amount > 0:
         ter_rate_bps = int(round(ter_cost_rappen / invested_amount * 10000))
         items.append({
@@ -932,6 +937,7 @@ def calculate_cost_disclosure(
     # der oben ausgewiesenen Produkt-/Dienstleistungskosten (kein separater
     # Kostenpunkt) und wird deshalb NICHT zusätzlich addiert (Doppelzähl-
     # Vermeidung), aber transparent als Warnung genannt.
+    reimbursed_in_total = 0
     for inducement in (inducements or []):
         amount = _safe_int(inducement.get("amount_rappen"))
         if amount <= 0:
@@ -952,6 +958,11 @@ def calculate_cost_disclosure(
         reimbursed = bool(inducement.get("reimbursed_to_client"))
         provider = str(inducement.get("provider") or "Produktanbieter").strip() or "Produktanbieter"
         if reimbursed:
+            # H-224 (Engine-Vollaudit): eine Rueckerstattung stammt aus den
+            # Produktkosten (TER). Mehr als die bekannten jaehrlichen
+            # Produktkosten wird nie verrechnet -- sonst wurde das Total negativ
+            # (und bei unbekannter TER floss eine Gutschrift ohne Gegenposten ein).
+            within_product_cost = reimbursed_in_total + amount <= max(0, ter_cost_rappen)
             # TEN-COMP-003 Teil 2: ein unplausibel grosser "zurueckerstatteter" Betrag
             # wird nie stillschweigend abgezogen, unabhaengig von der Frequenz -- es
             # gibt in diesem Datenmodell (noch) keinen Zahlungsnachweis, der eine so
@@ -968,11 +979,19 @@ def calculate_cost_disclosure(
                 "basis_label": advisory_basis_label,
                 "source": "Interessenkonflikt-Offenlegung (Retrozession, zurückerstattet)",
                 "is_estimate": False,
-                "included_in_total": is_annual and amount_plausible,
+                "included_in_total": is_annual and amount_plausible and within_product_cost,
                 # Eine tatsaechlich zurueckerstattete Retrozession braucht
                 # keinen Verzicht -- der Herausgabeanspruch ist erfuellt.
                 "requires_resolution": False,
             })
+            if is_annual and amount_plausible and within_product_cost:
+                reimbursed_in_total += amount
+            if is_annual and amount_plausible and not within_product_cost:
+                warnings.append(
+                    f"Eine zurückerstattete Vergütung von Dritten ({provider}) übersteigt "
+                    "die bekannten Produktkosten (TER) und wird konservativ NICHT im Total "
+                    "verrechnet (Betrag bzw. Produktkosten prüfen)."
+                )
             if not amount_plausible:
                 warnings.append(
                     f"Eine zurückerstattete Vergütung von Dritten ({provider}) übersteigt "
@@ -1124,7 +1143,7 @@ def calculate_cost_disclosure(
         # jede Retrozession bekannt und geregelt ist (Art. 26 FIDLEG).
         "is_complete": (
             service_fee_known
-            and ter_coverage_bps == 10000
+            and ter_coverage_bps == 10000 and ter_fully_known
             and (retro_summary is None or bool(retro_summary.get("complete")))
         ),
         "has_estimates": any(bool(item.get("is_estimate")) for item in items),
@@ -1232,9 +1251,17 @@ def _equivalent_bps(amount_rappen: int, basis_rappen: int) -> int | None:
 
 
 def _optional_non_negative_int(value: Any) -> int | None:
-    if value is None:
+    """H-224: ungueltige oder negative Angaben gelten als UNBEKANNT (None),
+    nie still als 0 bps (COST-DOMAIN-001: nie stillschweigend guenstig)."""
+    if value is None or isinstance(value, bool):
         return None
-    return max(0, _safe_int(value))
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if number != number or number < 0 or number in (float("inf"),):
+        return None
+    return int(number)
 
 
 def _safe_int(value: Any) -> int:

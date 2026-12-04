@@ -4,6 +4,7 @@ const { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } = require('ele
 const { evaluateEgressApproval, evaluateRuntimeUpdateGate } = require('./update-gate');
 let autoUpdater = null;
 const { spawn, spawnSync } = require('child_process');
+const crypto = require('crypto');
 const fs = require('fs');
 const http = require('http');
 const net = require('net');
@@ -121,6 +122,39 @@ let updateState = {
   lastCheckedAt: null,
 };
 
+// H-224 (Sicherheits-Vollaudit): Startgeheimnis. Die Oberflaeche laeuft aus
+// file:// (Ursprung "null"); denselben Ursprung hat jedes sandboxed iframe einer
+// fremden Webseite. Die gepackte App gibt dem Backend je Start ein Zufalls-
+// geheimnis mit und setzt es in JEDE eigene Anfrage (Renderer per webRequest,
+// Hauptprozess per backendHeaders). Fremde Seiten kennen es nicht.
+const DESKTOP_LAUNCH_HEADER = 'X-Ares-Launch';
+const DESKTOP_LAUNCH_TOKEN = crypto.randomBytes(32).toString('hex');
+
+function backendHeaders(headers = {}) {
+  return { ...headers, [DESKTOP_LAUNCH_HEADER]: DESKTOP_LAUNCH_TOKEN };
+}
+
+function backendFetch(url, options = {}) {
+  return fetch(url, { ...options, headers: backendHeaders(options.headers || {}) });
+}
+
+function isBackendRequestUrl(url) {
+  return !!(backendRuntime && typeof url === 'string' && url.startsWith(`${backendRuntime.baseUrl}/`));
+}
+
+const launchHeaderSessions = new WeakSet();
+function attachLaunchHeader(targetSession) {
+  if (!targetSession || launchHeaderSessions.has(targetSession)) return;
+  launchHeaderSessions.add(targetSession);
+  targetSession.webRequest.onBeforeSendHeaders((details, callback) => {
+    if (!isBackendRequestUrl(details.url)) {
+      callback({ requestHeaders: details.requestHeaders });
+      return;
+    }
+    callback({ requestHeaders: backendHeaders(details.requestHeaders) });
+  });
+}
+
 function buildBackendRuntime(host, port) {
   const safePort = Number.isFinite(port) ? port : 8000;
   const baseUrl = `http://${host}:${safePort}`;
@@ -221,7 +255,7 @@ async function fetchEgressStatus() {
   try {
     const token = readStoredToken();
     if (!token) return null;
-    const response = await fetch(`${backendRuntime.baseUrl}/privacy/egress-status`, {
+    const response = await backendFetch(`${backendRuntime.baseUrl}/privacy/egress-status`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (!response.ok) return null;
@@ -435,7 +469,7 @@ async function isTcpPortInUse(host, port) {
 
 function httpGetJson(url) {
   return new Promise((resolve) => {
-    const req = http.get(url, (res) => {
+    const req = http.get(url, { headers: backendHeaders() }, (res) => {
       let body = '';
       res.setEncoding('utf8');
       res.on('data', (chunk) => { body += chunk; });
@@ -604,6 +638,8 @@ function buildBackendChildEnv(runtime = backendRuntime, statusChannel = startupS
     // H-217 C-G1-02: installiert immer Produktion (unveraenderlich von der Shell);
     // einzig erlaubter Ursprung ist die lokale Oberflaeche (file:// -> "null").
     ...(app.isPackaged ? { APP_ENV: 'production', CORS_ORIGINS: '["null"]' } : {}),
+    // H-224: Startgeheimnis immer (auch Dev-Kindprozess) -- nur eigene Anfragen tragen es.
+    DESKTOP_LAUNCH_TOKEN,
     // Immer gesetzt (auch leer): eine geerbte Umgebung kann den Kanal nicht vortaeuschen.
     DESKTOP_UPDATE_FEED_URL: desktopUpdateFeedUrl(),
     // S4b: nur Pfad und Korrelations-ID der Statusdatei (immer gesetzt, auch leer).
@@ -1102,7 +1138,7 @@ function openReportingWindow(url) {
 
 handleTrustedIpc('reporting:request', async (_event, request) => {
   try {
-    return await proxyReportingRequest(request, { baseUrl: backendRuntime.baseUrl, token: readStoredToken(), fetchImpl: fetch });
+    return await proxyReportingRequest(request, { baseUrl: backendRuntime.baseUrl, token: readStoredToken(), fetchImpl: backendFetch });
   } catch (error) {
     const code = error && error.code ? error.code : 'REPORTING_REQUEST_FAILED';
     logLine(`reporting:request abgelehnt/fehlgeschlagen: ${code}`);
@@ -1137,6 +1173,8 @@ function handleWindowOpen({ url }) {
 // Sprint U-61 (2026-06-01): Globaler Security-Hook fuer alle WebContents.
 // Greift auch fuer kuenftige Fenster/PDF-Viewer/etc. — zentraler Audit-Punkt.
 app.on('web-contents-created', (_event, contents) => {
+  // 0. H-224: Startgeheimnis an jede Anfrage dieser Session zum eigenen Backend.
+  attachLaunchHeader(contents.session);
   // 1. Permission-Requests (geolocation, notifications, midi, media, ...)
   //    -> default deny. Whitelist hinzufuegen wenn ein konkreter Use-Case kommt.
   contents.session.setPermissionRequestHandler((_wc, _permission, callback) => {
@@ -1221,6 +1259,8 @@ if (typeof module !== 'undefined' && module.exports) {
   // DESK-001: erlaubt das deterministische Pruefen, dass eine gepackte App
   // niemals einen bereits laufenden Fremdprozess als Backend uebernimmt.
   module.exports.pickBackendRuntime = pickBackendRuntime;
+  module.exports.DESKTOP_LAUNCH_HEADER = DESKTOP_LAUNCH_HEADER;
+  module.exports._backendHeadersForTest = backendHeaders;
   module.exports.EXPECTED_BACKEND_APP = EXPECTED_BACKEND_APP;
   // DESK-003: erlaubt das deterministische Pruefen, dass ein `basic_text`/
   // `unknown` safeStorage-Backend (Linux ohne Keyring/KWallet) NICHT als

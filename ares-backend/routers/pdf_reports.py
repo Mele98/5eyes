@@ -3756,7 +3756,7 @@ def get_cost_disclosure_pdf(
     # nach einer neuen Erfassung nur ein nicht mehr signierbares Dokument.
     binding = _document_binding(db, mandate) or {}
     if (
-        existing is not None and existing.content_hash == content_hash
+        existing is not None and existing.content_hash == content_hash and existing.pdf_base64
         and getattr(existing, "bound_preference_decision_hash", None)
         == current_preference_binding(db, mandate.id)
         and getattr(existing, "bound_target_allocation_id", None) == binding.get("target_allocation_id")

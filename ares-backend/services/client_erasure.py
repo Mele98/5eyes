@@ -435,6 +435,11 @@ def erase_client_personal_data(
                 "signature_client_image", "signature_client_signer_name",
                 "signature_client_ip",
             ],
+            # Vollaudit H-224 (DSG Art. 32): die archivierten PDF-Bytes tragen
+            # denselben Inhalt wie content_json (Name, Vertrag, Risikoprofil)
+            # und blieben vorher lesbar, obwohl der Beleg APPLIED meldete.
+            # NULL statt Marker: alle Leser pruefen ``pdf_base64`` vor dem Dekodieren.
+            null_columns=["pdf_base64"],
         )
 
     # --- DSG-ERASURE-APPEND-ONLY-001: Freitexte der Risikoprofil-Evidence ---

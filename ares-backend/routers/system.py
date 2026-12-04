@@ -43,6 +43,7 @@ from services.auth import (
     operator_bypass,
     require_audit_chain_verifier,
     require_super_admin,
+    _effective_strict_tenant_isolation,
     get_mandate_for_user_or_404,
 )
 # Bugfix 2026-08-07 (CEO/CFO/CIO-Audit): Quell-IP fuer Admin-Aktionen im Audit-Log.
@@ -146,6 +147,10 @@ def get_audit_log(
         if mids:
             conds.append(AuditLog.mandate_id.in_(mids))
         query = query.filter(or_(*conds))
+    elif getattr(current_user, "role", None) != "super_admin" and _effective_strict_tenant_isolation(settings):
+        # H-224 (Sicherheits-Vollaudit): Firmen-Admin OHNE Firma im
+        # Mehrfirmenbetrieb sah das ganze Audit-Log -- jetzt nur eigene Aktionen.
+        query = query.filter(AuditLog.user_id == current_user.id)
 
     normalized_action = str(action or '').strip().upper()
     if normalized_action in AUDIT_LOG_VALID_ACTIONS:

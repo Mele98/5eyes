@@ -1714,6 +1714,22 @@ def memoized_allocation_monte_carlo(**kwargs) -> dict:
     return result
 
 
+_STRATEGY_BASE_RAPPEN = 100_000_000  # rechnerische Basis (CHF 1 Mio.) fuer Jahr-1-Kennzahlen ohne Bestand
+
+
+def _strategy_growth_factor(weights: dict[str, int], growth: dict[str, float]) -> float:
+    """H-224: Marktfaktor einer Strategie ohne Bestand (gewichtetes Mittel der
+    Bucket-Wachstumsfaktoren). Ohne Gewichte neutral (1.0) statt Totalverlust."""
+    total = sum(max(0, int(w)) for w in weights.values())
+    if total <= 0:
+        return 1.0
+    return sum(max(0, int(weights.get(k, 0))) * growth[k] for k in growth) / total
+
+
+def _strategy_year_one_values(factor: float) -> tuple[int, int]:
+    return _STRATEGY_BASE_RAPPEN, int(round(_STRATEGY_BASE_RAPPEN * factor))
+
+
 def _run_allocation_monte_carlo(
     *,
     advisory_summary: PortfolioSummary,
@@ -1962,6 +1978,23 @@ def _run_allocation_monte_carlo(
 
         current_start = max(1, sum(current_values.values()))
         target_start = max(1, sum(target_values.values()))
+        # H-224 (Engine-Vollaudit): ohne Bestand (Startwert 0, z.B. Aufbau-Mandat
+        # ab null, oder ein durch Entnahmen aufgezehrter Pfad) ist post/pre
+        # = 0/1 -- der Markt-Index fiel auf 0 und blieb dort: Max Drawdown,
+        # VaR/CVaR, Verlustwahrscheinlichkeit 100 % und TWR -100 % fuer JEDE
+        # Allokation, selbst reine Liquiditaet. Ohne Bestand misst der Faktor
+        # die Strategie selbst: gewichtete Bucket-Wachstumsfaktoren mit den
+        # SOLL-Gewichten bzw. den IST-Startgewichten. Mit Bestand bleibt jede
+        # Kennzahl bit-identisch (gleicher Zufallsstrom, gleiche Formel).
+        target_strategy_weights = {key: max(0, int(targets.get(key, 0))) for key in BUCKET_FIELDS}
+        current_strategy_weights = (
+            {key: int(current_values[key]) for key in BUCKET_FIELDS}
+            if sum(current_values.values()) > 0 else dict(target_strategy_weights)
+        )
+        target_has_start = sum(target_values.values()) > 0
+        current_has_start = sum(current_values.values()) > 0
+        target_year1_factor = 1.0
+        current_year1_factor = 1.0
         # #AA-4 (2026-06-12): Marktwert nach Jahr-1-Wachstum, VOR Cashflow —
         # Basis fuer cashflow-bereinigte 1-Jahres-VaR/CVaR/Loss-Prob. Eine
         # Einzahlung ist kein Markt-Gewinn und darf das Verlustrisiko nicht
@@ -1993,8 +2026,11 @@ def _run_allocation_monte_carlo(
         current_market_path = [current_market_index]
 
         for year_index, contribution in enumerate(cashflow_projection_series_rappen, start=1):
-            target_pre_growth = max(1, sum(target_values.values()))
-            current_pre_growth = max(1, sum(current_values.values()))
+            target_pre_raw = sum(target_values.values())
+            current_pre_raw = sum(current_values.values())
+            target_pre_growth = max(1, target_pre_raw)
+            current_pre_growth = max(1, current_pre_raw)
+            year_growth: dict[str, float] = {}
             # Draw n_assets independent standard normals, then correlate via Cholesky: Z = L * W
             indep = [rng.gauss(0.0, 1.0) for _ in range(n_assets)]
             corr = [sum(chol[i][j] * indep[j] for j in range(i + 1)) for i in range(n_assets)]
@@ -2015,6 +2051,7 @@ def _run_allocation_monte_carlo(
                 growth_factor = math.exp(
                     log_location + log_scale * corr[idx]
                 )
+                year_growth[key] = growth_factor
                 current_values[key] = int(round(max(0, current_values[key]) * growth_factor))
                 target_values[key] = int(round(max(0, target_values[key]) * growth_factor))
                 if total_current_values is not None:
@@ -2026,19 +2063,29 @@ def _run_allocation_monte_carlo(
             # #AA-5: Jahres-Marktfaktor (post-growth / pre-growth, beide VOR Cashflow)
             # geometrisch akkumulieren. Transaktionskosten heben sich im Verhaeltnis
             # auf -> TWR ist brutto-of-Rebalancing-Kosten (Kosten-Drag 2. Ordnung).
-            target_twr_product *= target_post_growth / target_pre_growth
-            current_twr_product *= current_post_growth / current_pre_growth
+            target_factor = (
+                target_post_growth / target_pre_growth if target_pre_raw > 0
+                else _strategy_growth_factor(target_strategy_weights, year_growth)
+            )
+            current_factor = (
+                current_post_growth / current_pre_growth if current_pre_raw > 0
+                else _strategy_growth_factor(current_strategy_weights, year_growth)
+            )
+            target_twr_product *= target_factor
+            current_twr_product *= current_factor
             # #AA-10: derselbe Markt-Faktor, aber als eigener Pfad verkettet
             # (statt nur zum Endprodukt) -- fuer den Peak-to-Trough-Drawdown
             # brauchen wir die Zwischenwerte pro Jahr, nicht nur das Ergebnis.
-            target_market_index *= target_post_growth / target_pre_growth
-            current_market_index *= current_post_growth / current_pre_growth
+            target_market_index *= target_factor
+            current_market_index *= current_factor
             target_market_path.append(target_market_index)
             current_market_path.append(current_market_index)
             if year_index == 1:
                 # #AA-4: Marktwert nach Wachstum, VOR Cashflow/Rebalancing erfassen.
                 target_year1_market_value = target_post_growth
                 current_year1_market_value = current_post_growth
+                target_year1_factor = target_factor
+                current_year1_factor = current_factor
 
             # DECUM-DEFICIT-001: each path passes its OWN outstanding deficit
             # counter so a positive contribution nets against it debt-first,
@@ -2122,9 +2169,13 @@ def _run_allocation_monte_carlo(
         if target_year1_market_value is not None:
             # #AA-4: cashflow-bereinigt — Markt-Rendite (Pre-Cashflow) statt der
             # cashflow-verzerrten target_by_year[1] (Post-Cashflow).
-            year_one_return = _return_bps(target_start, target_year1_market_value)
+            t_base, t_value = (
+                (target_start, target_year1_market_value) if target_has_start
+                else _strategy_year_one_values(target_year1_factor)
+            )
+            year_one_return = _return_bps(t_base, t_value)
             target_year_one_returns.append(year_one_return)
-            target_year_one_losses.append(_loss_bps(target_start, target_year1_market_value))
+            target_year_one_losses.append(_loss_bps(t_base, t_value))
         target_path = [values[_simulation_idx] for values in target_by_year if values]
         # #AA-10: Max Drawdown auf dem cashflow-neutralen Markt-Index-Pfad, NICHT
         # auf target_path (der enthaelt die Entnahmen/Einzahlungen -- korrekt fuer
@@ -2132,17 +2183,24 @@ def _run_allocation_monte_carlo(
         # Marktrisiko-Kennzahl).
         target_market_paths.append(target_market_path)
         # #96: erster Jahres-Offset mit aufgezehrtem Vermoegen (Pfad-Total <= 0).
+        # H-224: ohne Startbestand ist Offset 0 kein "Aufzehren" (nichts da).
         target_depletion_offsets.append(
-            next((offset for offset, value in enumerate(target_path) if value <= 0), None)
+            next((offset for offset, value in enumerate(target_path)
+                  if value <= 0 and (offset > 0 or target_has_start)), None)
         )
         if current_year1_market_value is not None:
-            current_year_one_returns.append(_return_bps(current_start, current_year1_market_value))
-            current_year_one_losses.append(_loss_bps(current_start, current_year1_market_value))
+            c_base, c_value = (
+                (current_start, current_year1_market_value) if current_has_start
+                else _strategy_year_one_values(current_year1_factor)
+            )
+            current_year_one_returns.append(_return_bps(c_base, c_value))
+            current_year_one_losses.append(_loss_bps(c_base, c_value))
         current_path = [values[_simulation_idx] for values in current_by_year if values]
         # #AA-10: siehe target_market_path oben -- symmetrisch fuer IST.
         current_market_paths.append(current_market_path)
         current_depletion_offsets.append(
-            next((offset for offset, value in enumerate(current_path) if value <= 0), None)
+            next((offset for offset, value in enumerate(current_path)
+                  if value <= 0 and (offset > 0 or current_has_start)), None)
         )
 
     # DRAWDOWN-TIME-GRID-001: Zeitgitter-Verfeinerung des Max-Drawdown.

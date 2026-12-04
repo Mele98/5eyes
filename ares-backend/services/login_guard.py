@@ -250,6 +250,11 @@ class LoginAttemptGuard:
             for index in table.indexes:
                 conn.execute(CreateIndex(index, if_not_exists=True))
 
+    @staticmethod
+    def _retention_start(now):
+        """H-224: Fehlversuche so lange halten, wie das laengste Fenster zaehlt."""
+        return now - timedelta(seconds=max(settings.login_window_seconds, settings.login_long_window_seconds))
+
     def _cleanup(self, conn, key: str, window_start_iso: str, now_iso: str) -> None:
         """Abgelaufene Fehlversuch-Zeilen + abgelaufene Lockouts entfernen."""
         conn.execute(
@@ -272,14 +277,12 @@ class LoginAttemptGuard:
 
         now = self._now()
         normalized = self._normalize(username)
-        window_start = now - timedelta(seconds=settings.login_window_seconds)
         now_iso = self._to_iso(now)
-        ws_iso = self._to_iso(window_start)
 
         try:
             with self._bind().begin() as conn:
                 self._ensure_tables(conn)
-                self._cleanup(conn, normalized, ws_iso, now_iso)
+                self._cleanup(conn, normalized, self._to_iso(self._retention_start(now)), now_iso)
                 row = conn.execute(
                     text(
                         "SELECT locked_until FROM login_lockouts WHERE key = :key"
@@ -337,7 +340,7 @@ class LoginAttemptGuard:
                         {"key": normalized},
                     )
                 self._ensure_tables(conn)
-                self._cleanup(conn, normalized, ws_iso, now_iso)
+                self._cleanup(conn, normalized, self._to_iso(self._retention_start(now)), now_iso)
                 conn.execute(
                     text(
                         "INSERT INTO login_attempts (key, event_at) "
@@ -352,10 +355,23 @@ class LoginAttemptGuard:
                     ),
                     {"key": normalized, "ws": ws_iso},
                 ).scalar_one()
+                # H-224: langes Fenster (Fehlversuche je Stunde).
+                long_count = conn.execute(
+                    text(
+                        "SELECT COUNT(*) FROM login_attempts "
+                        "WHERE key = :key AND event_at >= :ws"
+                    ),
+                    {"key": normalized, "ws": self._to_iso(now - timedelta(seconds=settings.login_long_window_seconds))},
+                ).scalar_one()
+                long_locked = long_count >= settings.login_long_max_attempts
+                lock_seconds = (
+                    max(settings.login_lockout_seconds, settings.login_long_lockout_seconds)
+                    if long_locked else settings.login_lockout_seconds
+                )
 
-                if count >= settings.login_max_attempts:
+                if count >= settings.login_max_attempts or long_locked:
                     locked_until = now + timedelta(
-                        seconds=settings.login_lockout_seconds
+                        seconds=lock_seconds
                     )
                     lu_iso = self._to_iso(locked_until)
                     # Upsert (portabel: DELETE + INSERT, key ist PK).
@@ -374,8 +390,8 @@ class LoginAttemptGuard:
             logger.error("login_guard.register_failure DB-Fehler (fail-closed): %s", type(exc).__name__)
             raise guard_unavailable("register_failure") from exc
 
-        if count >= settings.login_max_attempts:
-            retry_after = int(settings.login_lockout_seconds) + 1
+        if count >= settings.login_max_attempts or long_locked:
+            retry_after = int(lock_seconds) + 1
             return LoginGuardDecision(
                 allowed=False,
                 retry_after_seconds=retry_after,

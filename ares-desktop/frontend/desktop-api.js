@@ -91,6 +91,16 @@
   (document.head || document.documentElement).appendChild(script);
 })();
 
+// H-224: Sitzungsschutz (Rolle "Lesend" sendet keine Schreibaufrufe; Leerlauf-
+// Sperre nach 30 Minuten). Eigenes Modul (frontend/session-security.js).
+(function () {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+  var script = document.createElement('script');
+  script.src = './session-security.js';
+  script.defer = true;
+  (document.head || document.documentElement).appendChild(script);
+})();
+
 // H-210: Arbeitsbereich pro Rolle in der System-Administration (PM/CIO sieht
 // Kapitalmarktannahmen, Jurisdiktionen und IC-Freigabe). Eigenes Modul
 // (frontend/role-workspaces.js); der Server sperrt unabhaengig davon.

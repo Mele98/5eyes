@@ -30,6 +30,7 @@ Sprint (Loeschanspruch, Art. 32 DSG).
 """
 from __future__ import annotations
 
+import functools
 from datetime import datetime, timezone
 from typing import Any
 
@@ -275,6 +276,14 @@ def export_client_data(db: Session, client_id: str) -> dict[str, Any]:
         "audit_log": _s("audit_log", lambda: _query_audit_log(db, client_id, mandate_ids)),
     }
 
+    # Vollaudit H-224 (DSG Art. 25): jede weitere Tabelle des Loeschinventars
+    # mit Bezug zu diesem Kunden -- vorher fehlten 36 Tabellen (u.a. Sorgfalts-
+    # pflicht, KYC-Bestaetigungen, Steuerdomizile, Portalkonto) still, obwohl
+    # der Export ``complete: true`` meldete. Gleiche Zeilenauswahl wie das
+    # Loeschgesuch (privacy_erasure._ClientScope); Geheimnisse bleiben draussen.
+    for table, rows in _s("inventory_sections", lambda: _inventory_sections(db, client_id, sections)).items():
+        sections[table] = rows
+
     # PRIVACY-001: nach einem Loeschgesuch gesperrte Nachweise (Sperrarchiv)
     # verlassen das System nicht ueber den Export; die Sektion wird sichtbar
     # als "restricted" ausgewiesen statt still zu fehlen.
@@ -299,7 +308,7 @@ def export_client_data(db: Session, client_id: str) -> dict[str, Any]:
             ],
             "format": "Maschinenlesbares JSON, UTF-8.",
         },
-        "retention_notes": RETENTION_NOTES,
+        "retention_notes": retention_notes(),
         "manifest": manifest,
         "complete": all(status in ("ok", "restricted") for status in section_status.values()),
         "restricted_sections": restricted_sections,
@@ -321,11 +330,10 @@ _SECTION_TABLES: dict[str, str] = {
 def _apply_privacy_restrictions(
     db: Session, client_id: str, sections: dict[str, Any], section_status: dict[str, str],
 ) -> dict[str, list[str]]:
-    from services.privacy_erasure import (
-        evidence_types_for_table,
-        restricted_evidence_types,
-        reveal_sealed_export_values,
-    )
+    pe = _privacy_erasure()
+    evidence_types_for_table = pe.evidence_types_for_table
+    restricted_evidence_types = pe.restricted_evidence_types
+    reveal_sealed_export_values = pe.reveal_sealed_export_values
 
     # L2c (H-192, CTO-Entscheid): die Auskunft enthaelt ALLE Personendaten,
     # auch die versiegelten Freitexte -- geoeffnet mit dem Schluessel dieses
@@ -342,6 +350,86 @@ def _apply_privacy_restrictions(
             section_status[name] = "restricted"
             withheld[name] = hits
     return withheld
+
+
+# Feste Sektionen (Reihenfolge wie export_client_data); vorher in
+# privacy_subject_requests.EXPORT_SECTIONS gepflegt.
+FIXED_EXPORT_SECTIONS: tuple[str, ...] = (
+    "client", "client_nationalities", "client_opt_history", "client_knowledge", "mandates",
+    "risk_assessments", "risk_assessment_answers", "suitability_checks", "target_allocations",
+    "recommendation_runs", "recommendation_positions", "recommendation_holdings", "advisory_log",
+    "wealth_positions", "cashflows", "wealth_inflows", "goals", "planning_assumptions",
+    "contract_documents", "conflict_of_interest_disclosure", "mandate_report_notes",
+    "mandate_report_note_versions", "advice_rationales", "risk_override_decisions", "risk_profile_signoffs",
+    "goal_revision_decisions", "financial_coverage_attestations", "investment_preference_decisions",
+    "review_trigger",
+    "strategy_snapshots", "protocol_baustein_selections", "audit_log",
+)
+
+# Nie im Export: Zugangsgeheimnisse und Schluesselmaterial (kein Personendatum
+# des Kunden im Sinne der Auskunft, sondern Sicherheitsmittel; ihre Herausgabe
+# wuerde das Konto bzw. die Versiegelung kompromittieren).
+EXPORT_SECRET_TABLES = frozenset({"client_pii_keys"})
+EXPORT_SECRET_COLUMNS = frozenset({
+    "password_hash", "totp_secret", "totp_recovery_codes", "recovery_codes_json",
+    "reset_token_hash", "invite_token_hash", "token_hash", "key_material",
+    "totp_last_code_hash", "calendar_feed_token_hash",
+    "code_salt", "code_hmac", "nonce",  # Vor-Ort-Signatur: Code-Material einer Herausforderung
+})
+
+
+def _privacy_erasure():
+    """Einziger (lazy) Zugang zum Datenschutz-Modul und seinem Loeschinventar
+    (Zirkular-Import-Haertung, Architektur-Ratsche: keine weitere Abhaengigkeit)."""
+    from services import privacy_erasure
+
+    return privacy_erasure
+
+
+@functools.lru_cache(maxsize=1)
+def inventory_export_sections() -> tuple[str, ...]:
+    """H-224: Sektionen, die der Export zusaetzlich aus dem Loeschinventar fuehrt."""
+    inventory = _privacy_erasure().inv
+    fixed = {_SECTION_TABLES.get(name, name) for name in FIXED_EXPORT_SECTIONS}
+    return tuple(sorted(
+        t for t in inventory.PERSONAL_DATA_INVENTORY if t not in fixed and t not in EXPORT_SECRET_TABLES
+    ))
+
+
+def all_export_sections() -> tuple[str, ...]:
+    """Alle Sektionen in Export-Reihenfolge (feste, dann aus dem Inventar)."""
+    return FIXED_EXPORT_SECTIONS + inventory_export_sections()
+
+
+def _covered_tables(sections: dict[str, Any]) -> set[str]:
+    return {_SECTION_TABLES.get(name, name) for name in sections}
+
+
+def _inventory_sections(db: Session, client_id: str, sections: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
+    pe = _privacy_erasure()
+    inventory = pe.inv
+    _primary_key_column = pe._primary_key_column
+    covered = _covered_tables(sections)
+    scope = pe._ClientScope(db, client_id)
+    out: dict[str, list[dict[str, Any]]] = {}
+    for table in sorted(inventory.PERSONAL_DATA_INVENTORY):
+        if table in covered or table in EXPORT_SECRET_TABLES:
+            continue
+        pk = _primary_key_column(table)
+        ids = scope.row_ids(table) if scope.columns(table) else []
+        if not ids or not pk:
+            out[table] = []
+            continue
+        rows = db.execute(
+            text(f'SELECT * FROM "{table}" WHERE "{pk}" IN :ids ORDER BY "{pk}"')
+            .bindparams(bindparam("ids", expanding=True)),
+            {"ids": ids},
+        ).mappings().all()
+        out[table] = [
+            {key: _coerce_jsonable(value) for key, value in row.items() if key not in EXPORT_SECRET_COLUMNS}
+            for row in rows
+        ]
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -776,3 +864,56 @@ def _query_audit_log(
         )
     )
     return _serialize_list(query.all())
+
+
+# H-224: Aufbewahrungshinweise der Inventar-Sektionen -- keine neuen Fristen,
+# sondern die bestehenden, geprueften Texte je Nachweisart des Loeschinventars.
+_PORTAL_ACCESS_NOTE = (
+    "Während des Portalzugangs; danach deaktiviert und gemäss Löschentscheid "
+    "behandelt (DSG Art. 6 Abs. 4). Protokolleinträge siehe audit_log."
+)
+_EVIDENCE_TYPE_NOTES: dict[str, str] = {
+    "client_master_data": RETENTION_NOTES["clients"],
+    "client_classification": _FIDLEG_DOCUMENTATION,
+    "kyc_due_diligence": RETENTION_NOTES["clients"],
+    "client_portal_account": _PORTAL_ACCESS_NOTE,
+    "mandate_contract": RETENTION_NOTES["contract_documents"],
+    "financial_situation": _RELATIONSHIP_EVIDENCE,
+    "goals_planning": _RELATIONSHIP_EVIDENCE,
+    "risk_profile_evidence": _FIDLEG_DOCUMENTATION,
+    "risk_capacity_plausibility_evidence": _FIDLEG_DOCUMENTATION,
+    "suitability_evidence": _FIDLEG_DOCUMENTATION,
+    "recommendation_evidence": _FIDLEG_DOCUMENTATION,
+    "advisory_protocol": _FIDLEG_DOCUMENTATION,
+    "audit_trail": RETENTION_NOTES["audit_log"],
+}
+
+
+def _inventory_retention_note(table: str) -> str:
+    inventory = _privacy_erasure().inv
+    types = [c.evidence_type for c in inventory.PERSONAL_DATA_INVENTORY[table].categories]
+    record = [c.evidence_type for c in inventory.PERSONAL_DATA_INVENTORY[table].categories if not c.columns]
+    evidence_type = (record or types)[0]
+    return _EVIDENCE_TYPE_NOTES[evidence_type]
+
+
+@functools.lru_cache(maxsize=1)
+def _retention_notes_cached() -> tuple[tuple[str, str], ...]:
+    notes = dict(RETENTION_NOTES)
+    for table in inventory_export_sections():
+        notes.setdefault(table, _inventory_retention_note(table))
+    return tuple(notes.items())
+
+
+def retention_notes() -> dict[str, str]:
+    """Aufbewahrungshinweise je Sektion fuer die Auskunft: die festgeschriebenen
+    ``RETENTION_NOTES`` (Teil des CH-Referenzpakets, unveraendert) plus die
+    Inventar-Sektionen (gepruefte Texte je Nachweisart, keine neuen Fristen)."""
+    return dict(_retention_notes_cached())
+
+
+def __getattr__(name: str):
+    # PEP 562: oeffentliche Namen bleiben (lazy berechnet, ohne Import-Zeit-Abhaengigkeit).
+    if name == "INVENTORY_EXPORT_SECTIONS":
+        return inventory_export_sections()
+    raise AttributeError(name)

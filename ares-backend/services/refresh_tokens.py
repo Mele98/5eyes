@@ -44,6 +44,13 @@ def _parse_iso(value: str | None) -> datetime | None:
     return parsed
 
 
+def _family_started_at(db: Session, family_id: str) -> datetime | None:
+    from sqlalchemy import func
+
+    first = db.query(func.min(RefreshToken.created_at)).filter(RefreshToken.family_id == family_id).scalar()
+    return _parse_iso(first)
+
+
 @dataclass(frozen=True)
 class IssuedRefreshToken:
     raw_token: str
@@ -69,6 +76,10 @@ def issue_refresh_token(
     raw = secrets.token_urlsafe(48)
     now = datetime.now(timezone.utc)
     expires = now + timedelta(days=max(1, int(settings.refresh_token_expire_days)))
+    # H-224: absolute Obergrenze ab Beginn der Familie (= Anmeldung).
+    family_start = _family_started_at(db, family_id) if family_id else None
+    absolute_end = (family_start or now) + timedelta(hours=max(1, int(settings.refresh_token_absolute_hours)))
+    expires = min(expires, absolute_end)
     row = RefreshToken(
         id=str(uuid.uuid4()),
         user_id=user.id,

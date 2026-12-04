@@ -54,17 +54,11 @@ EXPORT_KIND = "PrivacySubjectRequestExportV1"
 
 # Sektionen des Kundendatenexports (services/data_export.py); ein Test haelt
 # die Liste deckungsgleich mit dem echten Export.
-EXPORT_SECTIONS = (
-    "client", "client_nationalities", "client_opt_history", "client_knowledge", "mandates",
-    "risk_assessments", "risk_assessment_answers", "suitability_checks", "target_allocations",
-    "recommendation_runs", "recommendation_positions", "recommendation_holdings", "advisory_log",
-    "wealth_positions", "cashflows", "wealth_inflows", "goals", "planning_assumptions",
-    "contract_documents", "conflict_of_interest_disclosure", "mandate_report_notes",
-    "mandate_report_note_versions", "advice_rationales", "risk_override_decisions", "risk_profile_signoffs",
-    "goal_revision_decisions", "financial_coverage_attestations", "investment_preference_decisions",
-    "review_trigger",
-    "strategy_snapshots", "protocol_baustein_selections", "audit_log",
-)
+def __getattr__(name: str):
+    # H-224: Sektionen inkl. Loeschinventar, erst bei Bedarf berechnet (PEP 562).
+    if name == "EXPORT_SECTIONS":
+        return data_export.all_export_sections()
+    raise AttributeError(name)
 EXECUTED_ERASURE_STATUSES = ("EXECUTED", "PARTIALLY_EXECUTED")
 
 
@@ -283,7 +277,7 @@ def decide(
                 ReasonCode.SUBJECT_REQUEST_INPUT_INVALID,
                 "Eine Einschraenkung nach Sektionen gibt es nur fuer Auskunft/Herausgabe", http_status=422,
             )
-        unknown = [name for name in sections if name not in EXPORT_SECTIONS]
+        unknown = [name for name in sections if name not in data_export.all_export_sections()]
         if not sections or unknown:
             raise DomainError(
                 ReasonCode.SUBJECT_REQUEST_INPUT_INVALID,

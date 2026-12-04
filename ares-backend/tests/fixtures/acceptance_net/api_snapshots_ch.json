@@ -491,7 +491,7 @@
   "status": 200
  },
  "privacy.subject_request.export": {
-  "sha256": "aa9bbbdb81b4811da7716c1aa54aa3549ffc78551e4205b4c0122f2f0294112d",
+  "sha256": "dff6c878ab748c6b661b92c4f8938a21fd8abe912b9c358ff8e4cd4125e57aac",
   "shape": {
    "decision": "str",
    "export": {
@@ -510,70 +510,140 @@
     },
     "manifest": {
      "advice_rationales": "int",
+     "advisory_channel_publications": "int",
+     "advisory_decision_envelopes": "int",
+     "advisory_dependency_edges": "int",
+     "advisory_effective_input_manifests": "int",
+     "advisory_envelope_bindings": "int",
+     "advisory_invalidation_events": "int",
      "advisory_log": "int",
+     "allocation_active_publications": "int",
+     "allocation_publication_decisions": "int",
      "audit_log": "int",
      "cashflows": "int",
      "client": "int",
+     "client_due_diligence": "int",
+     "client_information_deliveries": "int",
      "client_knowledge": "int",
+     "client_logins": "int",
      "client_nationalities": "int",
      "client_opt_history": "int",
+     "client_representations": "int",
+     "client_tax_residencies": "int",
      "conflict_of_interest_disclosure": "int",
      "contract_documents": "int",
+     "depot_check_analysis_snapshots": "int",
+     "depot_snapshots": "int",
      "financial_coverage_attestations": "int",
+     "goal_lifecycle_transitions": "int",
      "goal_revision_decisions": "int",
      "goals": "int",
+     "holdings_valuation_rows": "int",
+     "holdings_valuation_snapshots": "int",
      "investment_preference_decisions": "int",
+     "kyc_confirmation_approvals": "int",
+     "kyc_confirmation_rejections": "int",
+     "kyc_confirmations": "int",
      "mandate_report_note_versions": "int",
      "mandate_report_notes": "int",
      "mandates": "int",
+     "onsite_signature_challenges": "int",
+     "onsite_signature_events": "int",
+     "onsite_signature_evidence": "int",
+     "optimizer_runs": "int",
      "planning_assumptions": "int",
+     "portfolio_handoffs": "int",
+     "position_decision_ledger": "int",
+     "product_eligibility_decisions": "int",
+     "product_eligibility_overrides": "int",
+     "product_eligibility_snapshots": "int",
+     "product_evidence_snapshots": "int",
      "protocol_baustein_selections": "int",
      "recommendation_holdings": "int",
      "recommendation_positions": "int",
      "recommendation_runs": "int",
+     "refresh_tokens": "int",
      "review_trigger": "int",
      "risk_assessment_answers": "int",
      "risk_assessments": "int",
+     "risk_capacity_plausibility_evaluations": "int",
      "risk_override_decisions": "int",
      "risk_profile_signoffs": "int",
      "strategy_snapshots": "int",
      "suitability_checks": "int",
      "target_allocations": "int",
+     "users": "int",
+     "w033_client_declarations": "int",
      "wealth_inflows": "int",
      "wealth_positions": "int"
     },
     "restricted_sections": {},
     "retention_notes": {
      "advice_rationales": "str",
+     "advisory_channel_publications": "str",
+     "advisory_decision_envelopes": "str",
+     "advisory_dependency_edges": "str",
+     "advisory_effective_input_manifests": "str",
+     "advisory_envelope_bindings": "str",
+     "advisory_invalidation_events": "str",
      "advisory_log": "str",
+     "allocation_active_publications": "str",
+     "allocation_publication_decisions": "str",
      "audit_log": "str",
      "cashflows": "str",
+     "client_due_diligence": "str",
+     "client_information_deliveries": "str",
      "client_knowledge": "str",
+     "client_logins": "str",
      "client_nationalities": "str",
      "client_opt_history": "str",
+     "client_representations": "str",
+     "client_tax_residencies": "str",
      "clients": "str",
      "conflict_of_interest_disclosure": "str",
      "contract_documents": "str",
+     "depot_check_analysis_snapshots": "str",
+     "depot_snapshots": "str",
      "financial_coverage_attestations": "str",
+     "goal_lifecycle_transitions": "str",
      "goal_revision_decisions": "str",
      "goals": "str",
+     "holdings_valuation_rows": "str",
+     "holdings_valuation_snapshots": "str",
      "investment_preference_decisions": "str",
+     "kyc_confirmation_approvals": "str",
+     "kyc_confirmation_rejections": "str",
+     "kyc_confirmations": "str",
      "mandate_report_note_versions": "str",
      "mandate_report_notes": "str",
      "mandates": "str",
+     "onsite_signature_challenges": "str",
+     "onsite_signature_events": "str",
+     "onsite_signature_evidence": "str",
+     "optimizer_runs": "str",
      "planning_assumptions": "str",
+     "portfolio_handoffs": "str",
+     "position_decision_ledger": "str",
+     "product_eligibility_decisions": "str",
+     "product_eligibility_overrides": "str",
+     "product_eligibility_snapshots": "str",
+     "product_evidence_snapshots": "str",
      "protocol_baustein_selections": "str",
      "recommendation_holdings": "str",
      "recommendation_positions": "str",
      "recommendation_runs": "str",
+     "refresh_tokens": "str",
      "review_trigger": "str",
      "risk_assessment_answers": "str",
      "risk_assessments": "str",
+     "risk_capacity_plausibility_evaluations": "str",
      "risk_override_decisions": "str",
      "risk_profile_signoffs": "str",
      "strategy_snapshots": "str",
      "suitability_checks": "str",
      "target_allocations": "str",
+     "users": "str",
+     "w033_client_declarations": "str",
      "wealth_inflows": "str",
      "wealth_positions": "str"
     },
@@ -590,6 +660,7 @@
      "financial_coverage_attestations": "str",
      "goal_revision_decisions": "str",
      "goals": "str",
+     "inventory_sections": "str",
      "investment_preference_decisions": "str",
      "mandate_report_note_versions": "str",
      "mandate_report_notes": "str",
@@ -613,7 +684,31 @@
      "advice_rationales": {
       "list_of": []
      },
+     "advisory_channel_publications": {
+      "list_of": []
+     },
+     "advisory_decision_envelopes": {
+      "list_of": []
+     },
+     "advisory_dependency_edges": {
+      "list_of": []
+     },
+     "advisory_effective_input_manifests": {
+      "list_of": []
+     },
+     "advisory_envelope_bindings": {
+      "list_of": []
+     },
+     "advisory_invalidation_events": {
+      "list_of": []
+     },
      "advisory_log": {
+      "list_of": []
+     },
+     "allocation_active_publications": {
+      "list_of": []
+     },
+     "allocation_publication_decisions": {
       "list_of": []
      },
      "audit_log": {
@@ -751,7 +846,16 @@
       "tenant_id": "str",
       "updated_at": "str"
      },
+     "client_due_diligence": {
+      "list_of": []
+     },
+     "client_information_deliveries": {
+      "list_of": []
+     },
      "client_knowledge": {
+      "list_of": []
+     },
+     "client_logins": {
       "list_of": []
      },
      "client_nationalities": {
@@ -760,13 +864,28 @@
      "client_opt_history": {
       "list_of": []
      },
+     "client_representations": {
+      "list_of": []
+     },
+     "client_tax_residencies": {
+      "list_of": []
+     },
      "conflict_of_interest_disclosure": {
       "list_of": []
      },
      "contract_documents": {
       "list_of": []
      },
+     "depot_check_analysis_snapshots": {
+      "list_of": []
+     },
+     "depot_snapshots": {
+      "list_of": []
+     },
      "financial_coverage_attestations": {
+      "list_of": []
+     },
+     "goal_lifecycle_transitions": {
       "list_of": []
      },
      "goal_revision_decisions": {
@@ -775,7 +894,22 @@
      "goals": {
       "list_of": []
      },
+     "holdings_valuation_rows": {
+      "list_of": []
+     },
+     "holdings_valuation_snapshots": {
+      "list_of": []
+     },
      "investment_preference_decisions": {
+      "list_of": []
+     },
+     "kyc_confirmation_approvals": {
+      "list_of": []
+     },
+     "kyc_confirmation_rejections": {
+      "list_of": []
+     },
+     "kyc_confirmations": {
       "list_of": []
      },
      "mandate_report_note_versions": {
@@ -817,7 +951,37 @@
        }
       ]
      },
+     "onsite_signature_challenges": {
+      "list_of": []
+     },
+     "onsite_signature_events": {
+      "list_of": []
+     },
+     "onsite_signature_evidence": {
+      "list_of": []
+     },
+     "optimizer_runs": {
+      "list_of": []
+     },
      "planning_assumptions": {
+      "list_of": []
+     },
+     "portfolio_handoffs": {
+      "list_of": []
+     },
+     "position_decision_ledger": {
+      "list_of": []
+     },
+     "product_eligibility_decisions": {
+      "list_of": []
+     },
+     "product_eligibility_overrides": {
+      "list_of": []
+     },
+     "product_eligibility_snapshots": {
+      "list_of": []
+     },
+     "product_evidence_snapshots": {
       "list_of": []
      },
      "protocol_baustein_selections": {
@@ -830,6 +994,9 @@
       "list_of": []
      },
      "recommendation_runs": {
+      "list_of": []
+     },
+     "refresh_tokens": {
       "list_of": []
      },
      "review_trigger": {
@@ -903,6 +1070,31 @@
        }
       ]
      },
+     "risk_capacity_plausibility_evaluations": {
+      "list_of": [
+       {
+        "actor_id": "str",
+        "as_of_date": "str",
+        "assessment_id": "str",
+        "binding_context": "str",
+        "binding_record_id": "str",
+        "client_id": "str",
+        "created_at": "str",
+        "evaluated_at": "str",
+        "evaluation_hash": "str",
+        "id": "str",
+        "inputs_hash": "str",
+        "inputs_json": "str",
+        "mandate_id": "str",
+        "result_json": "str",
+        "rules_version": "str",
+        "schema_version": "str",
+        "snapshot_hash": "str",
+        "status": "str",
+        "tenant_id": "str"
+       }
+      ]
+     },
      "risk_override_decisions": {
       "list_of": []
      },
@@ -916,6 +1108,12 @@
       "list_of": []
      },
      "target_allocations": {
+      "list_of": []
+     },
+     "users": {
+      "list_of": []
+     },
+     "w033_client_declarations": {
       "list_of": []
      },
      "wealth_inflows": {

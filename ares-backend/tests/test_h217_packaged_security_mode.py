@@ -124,6 +124,7 @@ def test_lifespan_gate_refuses_recorded_problem_or_missing_key():
 def test_frozen_exe_applies_production_rules_regardless_of_app_env(monkeypatch):
     """Gepackt gilt Produktion auch bei APP_ENV=development aus der Umgebung."""
     monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setenv("DESKTOP_LAUNCH_TOKEN", "a" * 64)  # H-224: setzt die EXE je Start
     with pytest.raises(ValueError, match="optimizer_mode=stochastic"):
         Settings(app_env="development", optimizer_mode="house_matrix")
     with pytest.raises(ValueError, match="1440"):

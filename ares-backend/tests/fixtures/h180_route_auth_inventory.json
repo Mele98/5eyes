@@ -140,7 +140,8 @@
   ],
   "DELETE /jurisdictions/{code}/home-bias-defaults/{row_id}": [
    "get_current_user",
-   "require_admin"
+   "require_admin",
+   "require_admin_global_reference_writer"
   ],
   "DELETE /mandates/{mandate_id}/goals/{goal_id}": [
    "get_current_user",
@@ -440,7 +441,7 @@
   ],
   "GET /mandates/{mandate_id}/allocation-publication": [
    "get_current_user",
-   "require_advisor"
+   "require_client_flow_reader"
   ],
   "GET /mandates/{mandate_id}/backtest/ab": [
    "get_current_user"
@@ -616,7 +617,7 @@
   ],
   "GET /mandates/{mandate_id}/target-allocation/current/analysis-integrity": [
    "get_current_user",
-   "require_advisor"
+   "require_client_flow_reader"
   ],
   "GET /mandates/{mandate_id}/target-allocation/current/payload": [
    "get_current_user"
@@ -800,11 +801,13 @@
   ],
   "POST /admin/optimizer-policies/{policy_id}/activate": [
    "get_current_user",
-   "require_admin"
+   "require_admin",
+   "require_admin_global_reference_writer"
   ],
   "POST /admin/optimizer-policies/{policy_id}/clone": [
    "get_current_user",
-   "require_admin"
+   "require_admin",
+   "require_admin_global_reference_writer"
   ],
   "POST /admin/prices/refresh": [
    "get_current_user",
@@ -1040,7 +1043,8 @@
   ],
   "POST /jurisdictions/{code}/home-bias-defaults": [
    "get_current_user",
-   "require_admin"
+   "require_admin",
+   "require_admin_global_reference_writer"
   ],
   "POST /mandates/{mandate_id}/advisory-log": [
    "get_current_user",
@@ -1461,11 +1465,13 @@
   ],
   "PUT /admin/optimizer-policies/{policy_id}": [
    "get_current_user",
-   "require_admin"
+   "require_admin",
+   "require_admin_global_reference_writer"
   ],
   "PUT /admin/optimizer-policies/{policy_id}/house-matrix": [
    "get_current_user",
-   "require_admin"
+   "require_admin",
+   "require_admin_global_reference_writer"
   ],
   "PUT /admin/system/annual-returns/{year}/{asset_class}": [
    "get_current_user",
@@ -1509,11 +1515,13 @@
   ],
   "PUT /jurisdictions/{code}": [
    "get_current_user",
-   "require_admin"
+   "require_admin",
+   "require_admin_global_reference_writer"
   ],
   "PUT /jurisdictions/{code}/home-bias-defaults/{row_id}": [
    "get_current_user",
-   "require_admin"
+   "require_admin",
+   "require_admin_global_reference_writer"
   ],
   "PUT /mandates/{mandate_id}": [
    "get_current_user",

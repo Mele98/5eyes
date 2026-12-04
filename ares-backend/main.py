@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from config import KekStoreError, PackagedDatabaseError, PackagedSecretKeyError, build_sha, effective_version, ensure_tenant_master_kek, refuse_owner_db_settings, require_packaged_database, require_packaged_secret_key, require_tenant_master_kek, settings, write_startup_failure_status
 from core.logging_setup import configure_logging
 from core.middleware import (
+    DesktopLaunchGuardMiddleware,
     MaxBodySizeMiddleware,
     RequestContextMiddleware,
     install_exception_handlers,
@@ -240,6 +241,8 @@ app.add_middleware(
 # geprueft, bevor CORS/RequestContext/Routing ueberhaupt anfassen. Siehe
 # core/middleware.py::MaxBodySizeMiddleware fuer Details.
 app.add_middleware(MaxBodySizeMiddleware)
+# H-224: Startgeheimnis + Host-Allowlist (wirkungslos ohne Konfiguration), ganz aussen.
+app.add_middleware(DesktopLaunchGuardMiddleware)
 
 app.include_router(health_router)
 app.include_router(auth_router)
@@ -410,6 +413,11 @@ def run() -> None:
         port=settings.app_port,
         reload=False,
         log_level=settings.log_level.lower(),
+        # H-224 (Sicherheits-Vollaudit): uvicorns Zugriffsprotokoll schrieb
+        # Pfade samt Query (u.a. ?token= des Kalender-Feeds) ungeschwaerzt nach
+        # stdout (-> electron.log). Jede Anfrage protokolliert bereits
+        # RequestContextMiddleware -- geschwaerzt und ohne Query.
+        access_log=False,
     )
 
 

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import hmac
 import inspect
 import json
+import re
 import logging
 import time
 import uuid
@@ -25,6 +27,16 @@ from core.risk_parameter_set import ParameterSetMissing, ReferenceDataPackageMis
 
 
 logger = logging.getLogger(__name__)
+
+# H-224 (Sicherheits-Vollaudit, ASVS V7.1.1): Einladungs-Token stehen im Pfad
+# (/auth/invite/<token>) und landeten bisher im Klartext in ares-app.log --
+# geschwaerzt wurde erst beim Export. Jetzt schon beim Schreiben (gleiches
+# Muster wie services.maintenance._INVITE_TOKEN_PATH_PATTERN).
+_LOG_INVITE_TOKEN_PATH = re.compile(r'(?i)(/invite/)(?!accept\b)([A-Za-z0-9\-_.~]+)')
+
+
+def _loggable_path(path: str) -> str:
+    return _LOG_INVITE_TOKEN_PATH.sub(r'\1***REDACTED***', str(path or ''))
 
 
 # Sprint U-7 (2026-06-04): CSP-Defaults fuer Electron+Browser-Setup.
@@ -78,7 +90,7 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
                 'Unhandled exception | request_id=%s method=%s path=%s duration_ms=%s',
                 request_id,
                 request.method,
-                request.url.path,
+                _loggable_path(request.url.path),
                 duration_ms,
             )
             response = JSONResponse(
@@ -116,7 +128,7 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
             'Request completed | request_id=%s method=%s path=%s status=%s duration_ms=%s',
             request_id,
             request.method,
-            request.url.path,
+            _loggable_path(request.url.path),
             getattr(response, 'status_code', 'n/a'),
             duration_ms,
         )
@@ -167,6 +179,64 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
 # denselben Request.stream()-Mechanismus gelesen werden (siehe
 # routers/review.py::import_products_csv, der CSV-Upload-Pfad) -- ergaenzt,
 # ersetzt aber nicht dessen eigene 2-MiB-Grenze.
+class DesktopLaunchGuardMiddleware:
+    """H-224 (Sicherheits-Vollaudit): Startgeheimnis und Host-Allowlist.
+
+    Siehe ``settings.desktop_launch_token``. Ohne Launch-Token und ohne
+    ``trusted_hosts`` wirkungslos (Server-/Dev-Betrieb). Ausgenommen vom
+    Geheimnis: ``/health*`` (Startprobe, keine Daten), CORS-Preflight
+    (``OPTIONS``, ohne Wirkung) und der Kalender-Feed (eigenes Token, wird von
+    externen Kalender-Programmen abgerufen).
+    """
+
+    HEADER = 'x-ares-launch'
+    EXEMPT_PREFIXES = ('/health',)
+    EXEMPT_PATHS = ('/calendar/reviews.ics',)
+
+    def __init__(self, app: ASGIApp, token: str | None = None, trusted_hosts: list[str] | None = None) -> None:
+        self.app = app
+        raw_token = settings.desktop_launch_token if token is None else token
+        self.token = (raw_token or '').strip() or None
+        hosts = list(settings.trusted_hosts if trusted_hosts is None else trusted_hosts)
+        if not hosts and self.token:
+            hosts = ['127.0.0.1', 'localhost']
+        self.trusted_hosts = {h.strip().lower().rstrip('.') for h in hosts if h and h.strip()}
+
+    @staticmethod
+    def _host_without_port(raw: str) -> str:
+        raw = (raw or '').strip().lower()
+        if raw.startswith('['):
+            return raw[1:raw.find(']')] if ']' in raw else raw
+        return raw.rsplit(':', 1)[0].rstrip('.') if ':' in raw else raw.rstrip('.')
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope['type'] != 'http' or (not self.token and not self.trusted_hosts):
+            await self.app(scope, receive, send)
+            return
+        headers = Headers(scope=scope)
+        if self.trusted_hosts and self._host_without_port(headers.get('host', '')) not in self.trusted_hosts:
+            await self._reject(send, 400, 'HOST_NOT_ALLOWED', 'Unbekannter Host.')
+            return
+        path = scope.get('path', '')
+        if (
+            self.token
+            and scope.get('method') != 'OPTIONS'
+            and not path.startswith(self.EXEMPT_PREFIXES)
+            and path not in self.EXEMPT_PATHS
+            and not hmac.compare_digest(headers.get(self.HEADER, ''), self.token)
+        ):
+            await self._reject(send, 403, 'DESKTOP_LAUNCH_TOKEN_REQUIRED', 'Anfrage nicht von dieser Ares-Oberflaeche.')
+            return
+        await self.app(scope, receive, send)
+
+    @staticmethod
+    async def _reject(send: Send, status: int, code: str, message: str) -> None:
+        body = json.dumps({'detail': {'code': code, 'message': message}}).encode('utf-8')
+        await send({'type': 'http.response.start', 'status': status,
+                    'headers': [(b'content-type', b'application/json'), (b'content-length', str(len(body)).encode())]})
+        await send({'type': 'http.response.body', 'body': body})
+
+
 class MaxBodySizeMiddleware:
     """Globale Obergrenze fuer eingehende HTTP-Request-Bodies (RESOURCE-001).
 
@@ -307,7 +377,7 @@ async def integrity_error_handler(request: Request, exc: IntegrityError) -> Resp
         raise exc
     logger.warning(
         "CHECK-Verletzung als 422 beantwortet | method=%s path=%s constraint=%s",
-        request.method, request.url.path, check_constraint_label(exc),
+        request.method, _loggable_path(request.url.path), check_constraint_label(exc),
     )
     return await domain_error_handler(request, check_constraint_violation_error())
 
@@ -355,7 +425,7 @@ async def http_exception_with_typed_cause_handler(request: Request, exc: Starlet
         # N-925R-03: Original protokollieren; ein 500 wird nie umgedeutet.
         logger.warning(
             "P5-Ablehnung typisiert | method=%s path=%s original_status=%s original_detail=%r code=%s",
-            request.method, request.url.path, exc.status_code, exc.detail, typed.reason_code,
+            request.method, _loggable_path(request.url.path), exc.status_code, exc.detail, typed.reason_code,
         )
         return await http_exception_handler(request, domain_error_as_http_exception(typed))
     return await http_exception_handler(request, exc)

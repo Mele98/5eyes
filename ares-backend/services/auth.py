@@ -23,7 +23,7 @@ from config import settings
 # operator_bypass: Re-Export fuer routers.system (N-869-4, Kettenpruefung des
 # globalen Audit-Logs im expliziten Operator-Kontext) -- vermeidet eine neue
 # Modulkante routers.system -> services.tenant_context.
-from services.tenant_context import grant_global_reference_write, operator_bypass, set_operator_bypass, set_tenant_context  # noqa: F401
+from services.tenant_context import grant_global_reference_write, is_postgres_bind, operator_bypass, set_operator_bypass, set_tenant_context  # noqa: F401
 
 bearer_scheme = HTTPBearer()
 
@@ -407,7 +407,7 @@ def get_current_user(
     # Verhindert Aussperren (Setup bleibt erreichbar) und schliesst die Luecke,
     # dass das Pflicht-Flag ohne jede Wirkung war.
     if (
-        getattr(settings, "require_2fa", False)
+        getattr(settings, "two_factor_required", getattr(settings, "require_2fa", False))
         and not getattr(user, "totp_enabled", 0)
         and request is not None
     ):
@@ -434,6 +434,42 @@ def get_current_user(
     # (models/snapshots.py::ACTOR_INFO_KEY); ohne Request bleibt er "system".
     db.info["ares_actor_user_id"] = user.id
     return user
+
+
+def get_current_account(
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> User:
+    """H-224 (Rollen-Vollaudit): Endpunkte, die AUSSCHLIESSLICH das eigene
+    Konto aendern (Abmelden, Passwortwechsel, 2FA). Ein Betreiberkonto
+    (super_admin) arbeitet auf PostgreSQL ohne Mandantenkontext und sah damit
+    seine eigene ``users``-Zeile nicht -- jede Selbstverwaltung brach mit 500
+    ab (live: StaleDataError bei /auth/2fa/setup). Fuer diese eng begrenzten
+    Pfade wird es -- wie bei der Anmeldung (bind_session_to_account) -- als
+    Operator-Abfrage gebunden. Firmendaten bleiben ohne diesen Weg gesperrt."""
+    if getattr(user, "role", None) == "super_admin":
+        set_operator_bypass(db, True)
+    return user
+
+
+def operator_without_firm_context(db: Session, user: User) -> bool:
+    """H-224: Betreiberkonto (super_admin) arbeitet auf PostgreSQL ohne
+    Mandantenkontext (siehe get_current_user) -- firmeneigene Faelle kann es
+    dort nicht korrekt zuordnen."""
+    return getattr(user, "role", None) == "super_admin" and is_postgres_bind(db)
+
+
+def assert_row_in_own_tenant(row_tenant_id, user: User, not_found_detail: str) -> None:
+    """H-224 (Sicherheits-Vollaudit): firmengebundene Zeile einer ANDEREN Firma
+    nie per blosser ID bearbeiten (Mehrfirmenbetrieb). 404 statt 403, damit
+    fremde Existenz nicht sichtbar wird. Plattformbetreiber ausgenommen."""
+    if (
+        row_tenant_id
+        and getattr(user, "role", None) != "super_admin"
+        and _effective_strict_tenant_isolation(_config.settings)
+        and str(row_tenant_id) != user_tenant_id(user)
+    ):
+        raise HTTPException(status_code=404, detail=not_found_detail)
 
 
 # C-890-01 Nachtrag 1: externe Compliance-Person einer Ein-Personen-Firma.
@@ -835,6 +871,20 @@ def require_admin_or_platform_scope_for_global_reference_data(
             detail="Globale Referenzdaten erfordern den Plattformbetreiber.",
         )
     raise HTTPException(status_code=403, detail="Nur für Administratoren")
+
+
+def require_admin_global_reference_writer(
+    current_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> User:
+    """H-224 (Sicherheits-Vollaudit, ASVS V4.1.3): Hausmatrix, Optimizer-Policy,
+    Jurisdiktionsprofile und Home-Bias-Vorgaben sind GLOBAL (keine tenant_id).
+    Baut auf ``require_admin`` auf (unveraenderte Rolle in Tier 1/3); im
+    Mehrfirmenbetrieb (strict_tenant_isolation) darf nur der Plattformbetreiber
+    schreiben -- ein Firmen-Admin aenderte sonst die Allokation ALLER Firmen."""
+    if getattr(current_user, "role", None) != "super_admin" and _effective_strict_tenant_isolation(_config.settings):
+        raise HTTPException(status_code=403, detail="Globale Referenzdaten erfordern den Plattformbetreiber.")
+    return _granted_global_writer(db, current_user)
 
 
 def require_audit_chain_verifier(current_user: User = Depends(get_current_user)) -> User:

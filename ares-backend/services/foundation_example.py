@@ -251,6 +251,9 @@ def upsert_foundation_example_case(db: Session, user: User) -> dict:
         is_professional_opt_out=0,
         is_qualified_investor=1,
         advisor_id=user.id,
+        # Vollaudit H-224: Mandant des Kontos (sonst PG-RLS-Abbruch mit 500); der
+        # Demo-Fall ist ausserhalb der Produktion ohnehin nur fuer Firmenkonten.
+        tenant_id=getattr(user, "tenant_id", None),
         notes=(
             "Systemischer Foundation Case: Gesamtverm\u00f6gen vs. Beratungsverm\u00f6gen, datierte Cashflows, "
             "Ziele, Risikoprofil und direkt generierbare Allokation."
@@ -294,6 +297,7 @@ def upsert_foundation_example_case(db: Session, user: User) -> dict:
 
     mandate = Mandate(
         id=new_uuid(),
+        tenant_id=client.tenant_id,
         client_id=client.id,
         mandate_number=FOUNDATION_MANDATE_NUMBER,
         mandate_type="Anlageberatung",
@@ -339,6 +343,7 @@ def upsert_foundation_example_case(db: Session, user: User) -> dict:
 
     property_position = WealthPosition(
         id=new_uuid(),
+        tenant_id=client.tenant_id,
         client_id=client.id,
         label="Eigentumswohnung Zuerichberg",
         position_type="Immobilien",
@@ -360,6 +365,7 @@ def upsert_foundation_example_case(db: Session, user: User) -> dict:
     positions = [
         WealthPosition(
             id=new_uuid(),
+            tenant_id=client.tenant_id,
             client_id=client.id,
             label="Beratungsdepot (Muster)",
             position_type="Depot",
@@ -382,6 +388,7 @@ def upsert_foundation_example_case(db: Session, user: User) -> dict:
         ),
         WealthPosition(
             id=new_uuid(),
+            tenant_id=client.tenant_id,
             client_id=client.id,
             label="Liquiditaetsreserve (Muster)",
             position_type="Liquidit\u00e4t",
@@ -401,6 +408,7 @@ def upsert_foundation_example_case(db: Session, user: User) -> dict:
         property_position,
         WealthPosition(
             id=new_uuid(),
+            tenant_id=client.tenant_id,
             client_id=client.id,
             label="Freizuegigkeitsdepot",
             position_type="Vorsorge",
@@ -421,6 +429,7 @@ def upsert_foundation_example_case(db: Session, user: User) -> dict:
         ),
         WealthPosition(
             id=new_uuid(),
+            tenant_id=client.tenant_id,
             client_id=client.id,
             label="Saeule 3a Bestand",
             position_type="Vorsorge",
@@ -441,6 +450,7 @@ def upsert_foundation_example_case(db: Session, user: User) -> dict:
         ),
         WealthPosition(
             id=new_uuid(),
+            tenant_id=client.tenant_id,
             client_id=client.id,
             label="Festhypothek Hauptwohnsitz",
             position_type="Hypothek",

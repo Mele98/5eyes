@@ -42,7 +42,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-INVENTORY_VERSION = "2026-11-22.1"
+INVENTORY_VERSION = "2026-12-04.1"
 
 DELETE = "DELETE"
 ANONYMIZE = "ANONYMIZE"
@@ -232,7 +232,7 @@ PERSONAL_DATA_INVENTORY: dict[str, TableEntry] = {
            "signature_client_image", "signature_client_signer_name", "signature_client_ip",
            method=TIER_A_REDACTION),
         _c(DOCUMENT_CONTENT, "mandate_contract",
-           "title", "content_json", "pdf_path", "checksum_sha256", method=TIER_A_REDACTION),
+           "title", "content_json", "pdf_path", "pdf_base64", "checksum_sha256", method=TIER_A_REDACTION),
         _c(RECORD, "mandate_contract"),
     ),
     "wealth_positions": _t(

@@ -244,6 +244,9 @@ def _audit_integrity_payload_legacy_pipe_delimiter(
     )
 
 
+CLIENT_PORTAL_AUDIT_NAME = "Kundenportal-Konto"
+
+
 def log(
     db: Session,
     *,
@@ -276,10 +279,19 @@ def log(
     stored_new_value = str(new_value) if new_value is not None else None
     stored_ip_address = str(ip_address) if ip_address else None
     resolved_tenant_id = tenant_id
+    actor = None
     if resolved_tenant_id is None:
         actor = db.query(User).filter(User.id == user_id).first()
         resolved_tenant_id = getattr(actor, "tenant_id", None) if actor is not None else None
     stored_tenant_id = str(resolved_tenant_id) if resolved_tenant_id else None
+    # H-224 (DSG-Vollaudit, Art. 6 Abs. 4 / Art. 32): Handlungen eines
+    # Kundenportal-Kontos schrieben den Klarnamen der Kundin/des Kunden in das
+    # unveraenderliche Protokoll -- er blieb nach einer Loeschung stehen. Die
+    # Konto-ID bleibt (Nachvollziehbarkeit), der Name wird nicht protokolliert.
+    if actor is None and user_id:
+        actor = db.get(User, user_id)
+    if getattr(actor, "role", None) == "client":
+        user_name = CLIENT_PORTAL_AUDIT_NAME
     payload = _audit_integrity_payload(
         entry_id=entry_id,
         user_id=user_id,
