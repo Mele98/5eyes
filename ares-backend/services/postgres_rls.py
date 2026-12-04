@@ -171,6 +171,12 @@ def _is_postgres(connectable: Engine | Connection) -> bool:
     return str(getattr(dialect, "name", "")).startswith("postgresql")
 
 
+def _hardened_mode() -> bool:
+    from config import settings
+
+    return settings.app_env in {"staging", "production"}
+
+
 def _assert_rls_effective_role(conn: Connection) -> None:
     """#299-Security-Follow-up #4: RLS wird von einer Superuser- oder BYPASSRLS-
     Rolle vollstaendig umgangen — auch mit FORCE ROW LEVEL SECURITY. Verbindet die
@@ -178,9 +184,7 @@ def _assert_rls_effective_role(conn: Connection) -> None:
     Tenant-Isolation wirkungslos. Daher hart abbrechen. Dev/test bleiben frei
     (lokales PostgreSQL laeuft oft als superuser).
     """
-    from config import settings
-
-    if settings.app_env not in {"staging", "production"}:
+    if not _hardened_mode():
         return
     row = conn.execute(
         text("SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user")
@@ -225,12 +229,6 @@ _TABLE_STATE_SQL = text(
 def _table_state(conn: Connection, table_name: str) -> _TableState | None:
     row = conn.execute(_TABLE_STATE_SQL, {"t": table_name}).first()
     return None if row is None else _TableState(*(bool(v) for v in row))
-
-
-def _hardened_mode() -> bool:
-    from config import settings
-
-    return settings.app_env in {"staging", "production"}
 
 
 def _reject_owner_membership(conn: Connection, table_names: Iterable[str]) -> dict[str, _TableState | None]:
