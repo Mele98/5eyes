@@ -171,3 +171,74 @@ def test_seed_columns_are_bigint_after_migration(provisioned):
         "optimizer_runs.validation_seed": "bigint",
         "target_allocations.optimization_seed": "bigint",
     }
+
+
+# ── Codex H-220 C-H220-RLS-01: Mitgliedschaft in der Owner-Rolle ─────────────
+
+@pytest.fixture()
+def owner_role_member(provisioned, monkeypatch):
+    """Tabellen gehoeren einer eigenen Owner-Rolle (NOSUPERUSER, NOBYPASSRLS);
+    die App-Rolle wird Mitglied dieser Rolle (gefaehrliche Fehlkonfiguration)."""
+    from config import settings
+
+    owner, app = provisioned
+    token = uuid.uuid4().hex[:8]
+    owner_role = f"h222_own_{token}"
+    app_role = make_url(str(app.url)).username
+    with owner.begin() as conn:
+        conn.execute(text(f"CREATE ROLE {_qi(owner_role)} NOLOGIN NOSUPERUSER NOBYPASSRLS"))
+        for (table,) in conn.execute(text(
+            "SELECT tablename FROM pg_tables WHERE schemaname = current_schema()"
+        )).all():
+            conn.execute(text(f"ALTER TABLE {_qi(table)} OWNER TO {_qi(owner_role)}"))
+        conn.execute(text(f"GRANT {_qi(owner_role)} TO {_qi(app_role)}"))
+    monkeypatch.setattr(settings, "app_env", "production", raising=False)
+    try:
+        yield owner, app, owner_role, app_role
+    finally:
+        with owner.begin() as conn:
+            conn.execute(text(f"REVOKE {_qi(owner_role)} FROM {_qi(app_role)}"))
+            for (table,) in conn.execute(text(
+                "SELECT tablename FROM pg_tables WHERE schemaname = current_schema()"
+            )).all():
+                conn.execute(text(f"ALTER TABLE {_qi(table)} OWNER TO CURRENT_USER"))
+            conn.execute(text(f"DROP ROLE IF EXISTS {_qi(owner_role)}"))
+
+
+def _clients_policy(owner) -> tuple:
+    with owner.connect() as conn:
+        return conn.execute(text(
+            "SELECT qual, with_check FROM pg_policies WHERE schemaname = current_schema() "
+            "AND tablename = 'clients' AND policyname = 'tenant_isolation'"
+        )).one()
+
+
+def test_owner_role_member_is_rejected_before_any_ddl(owner_role_member):
+    from services.postgres_rls import PostgresOwnerMembershipRejected
+
+    owner, app, _owner_role, _app_role = owner_role_member
+    with owner.begin() as conn:
+        conn.execute(text("SET LOCAL app.rls_bypass = 'on'"))
+        conn.execute(text("DROP POLICY tenant_isolation ON clients"))
+        conn.execute(text(
+            "CREATE POLICY tenant_isolation ON clients USING (true OR current_setting('app.tenant_id', true) "
+            "= current_setting('app.rls_bypass', true)) WITH CHECK (true)"
+        ))
+    weakened = _clients_policy(owner)
+
+    def boot():
+        with pytest.raises(PostgresOwnerMembershipRejected, match="Mitglied der Tabellen-Owner-Rolle"):
+            ensure_postgres_rls_policies(app)
+
+    assert _ddl_count(app, boot) == 0
+    assert _clients_policy(owner) == weakened  # unveraendert, nicht "repariert" und nicht weiter geschwaecht
+    with pytest.raises(PostgresOwnerMembershipRejected):
+        ensure_postgres_tenant_not_null(app, table_names=NOT_NULL_TABLES)
+
+
+def test_after_revoke_the_unprivileged_exact_check_boots_without_ddl(owner_role_member):
+    owner, app, owner_role, app_role = owner_role_member
+    with owner.begin() as conn:
+        conn.execute(text(f"REVOKE {_qi(owner_role)} FROM {_qi(app_role)}"))
+    assert _ddl_count(app, lambda: ensure_postgres_rls_policies(app)) == 0
+    assert _ddl_count(app, lambda: ensure_postgres_tenant_not_null(app, table_names=NOT_NULL_TABLES)) == 0
