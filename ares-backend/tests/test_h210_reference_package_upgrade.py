@@ -85,7 +85,9 @@ def test_successor_revision_is_the_single_head_after_the_shared_revision():
     from alembic.script import ScriptDirectory
 
     script = ScriptDirectory.from_config(_cfg("sqlite://"))
-    assert script.get_heads() == [REVISION]
+    # H-222: Seed-BIGINT (b5e2c9d4a7f1) folgt direkt auf diese Folgerevision.
+    assert script.get_heads() == ["b5e2c9d4a7f1"]
+    assert script.get_revision("b5e2c9d4a7f1").down_revision == REVISION
     assert script.get_revision(REVISION).down_revision == PREVIOUS
     shared = _migration(PREVIOUS)
     # die geteilte Revision bleibt auf ihrem H-207-Stand
