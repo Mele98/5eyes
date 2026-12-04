@@ -1,3 +1,4 @@
+import contextlib
 import contextvars
 import datetime as _dt
 import hashlib
@@ -611,6 +612,19 @@ _AUDIT_SINKS: list = []
 # Laufzeitschutz (N-908-02): Core-DML auf Abhaengigkeitstabellen ist nur aus
 # einem Session-Flush oder dem Massen-Hook heraus erlaubt.
 _HOOK_SCOPE: contextvars.ContextVar[bool] = contextvars.ContextVar("ares_ccx_p2_hook_scope", default=False)
+
+
+@contextlib.contextmanager
+def bulk_replication_scope():
+    """H-223: nur fuer die Bestandsuebernahme (scripts/migrate_sqlite_to_postgres.py).
+    Die vorhandenen Invalidierungsereignisse werden 1:1 mitkopiert; der Hook
+    darf beim Kopieren der Abhaengigkeitstabellen keine NEUEN erzeugen (sonst
+    doppelte Sequenznummern und erfundene Ereignisse). Sonst nie verwenden."""
+    token = _HOOK_SCOPE.set(True)
+    try:
+        yield
+    finally:
+        _HOOK_SCOPE.reset(token)
 _FLUSH_DEPTH: contextvars.ContextVar[int] = contextvars.ContextVar("ares_ccx_p2_flush_depth", default=0)
 # H12 N-908-07: Sessions, die in diesem Kontext einen Flush begonnen haben. Der
 # Laufzeitschutz fragt nicht den Zaehler, sondern ob eine davon JETZT flusht
