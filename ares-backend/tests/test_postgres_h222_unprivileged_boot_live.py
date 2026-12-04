@@ -155,3 +155,19 @@ def test_reference_table_with_restrictive_or_role_bound_policy_fails_closed(prov
         conn.execute(text("ALTER POLICY tenant_reference_select ON products TO CURRENT_USER"))
     with pytest.raises(PostgresSchemaNotProvisioned, match="products"):
         ensure_postgres_rls_policies(app)
+
+
+def test_seed_columns_are_bigint_after_migration(provisioned):
+    """H-222: Optimierungs-Seeds (~1.8e18) passen nach ``alembic upgrade head`` in
+    PostgreSQL (vorher integer = 32 Bit -> NumericValueOutOfRange)."""
+    owner, _app = provisioned
+    with owner.connect() as conn:
+        types = dict(conn.execute(text(
+            "SELECT table_name || '.' || column_name, data_type FROM information_schema.columns "
+            "WHERE table_schema = current_schema() AND column_name IN ('seed', 'validation_seed', 'optimization_seed')"
+        )).all())
+    assert types == {
+        "optimizer_runs.seed": "bigint",
+        "optimizer_runs.validation_seed": "bigint",
+        "target_allocations.optimization_seed": "bigint",
+    }

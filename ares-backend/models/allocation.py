@@ -131,7 +131,7 @@ class TargetAllocation(Base):
     optimization_method = Column(String)  # 'house_matrix' | 'iterative' | 'stochastic'
     optimization_objective_value_milli = Column(BigInteger)  # objective in milli (Praezision)
     optimization_iterations = Column(Integer)
-    optimization_seed = Column(Integer)
+    optimization_seed = Column(BigInteger)  # H-222: 64-Bit-Seed (PG-Breite, Alembic b5e2c9d4a7f1)
     optimization_status = Column(String)  # 'converged' | 'converged_robustified' | 'diverged' | 'timeout' | 'fallback_house_matrix'
     # Phase 6: persistierte Stress-Auswertungen aus dem Solver (Phase 5.2),
     # JSON-serialisiertes dict[scenario_name, dict]. NULL bei house_matrix-Modus.
@@ -212,7 +212,7 @@ class OptimizerRun(Base):
     role = Column(String, nullable=False)  # 'shadow' | 'active'
     method = Column(String, nullable=False)  # 'stochastic' | 'fallback_house_matrix'
     status = Column(String, nullable=False)  # converged | converged_robustified | diverged | diverged_infeasible | fallback_house_matrix
-    seed = Column(Integer, nullable=False)
+    seed = Column(BigInteger, nullable=False)  # H-222: 64-Bit-Seed
     n_paths = Column(Integer, nullable=False, default=0)
     n_iterations = Column(Integer, nullable=False, default=0)
     n_starts_attempted = Column(Integer, nullable=False, default=0)
@@ -233,7 +233,7 @@ class OptimizerRun(Base):
     # validiert" und ist damit vom validierten Lauf unterscheidbar. Vorher
     # existierte kein Feld, dessen NULL-heit das ausdruecken konnte -- ein
     # nicht validierter Lauf war von einem validierten nicht zu trennen.
-    validation_seed = Column(Integer)
+    validation_seed = Column(BigInteger)  # H-222: 64-Bit-Seed
     validation_cube_hash = Column(String)
     validation_n_paths = Column(Integer)
     # OPTIMIZER-OBJECTIVE-CONTRACT-FREEZE-001 (2026-10-24): der eingefrorene

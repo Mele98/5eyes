@@ -1,0 +1,57 @@
+"""H-222: Optimierungs-Seeds sind 64-Bit-Werte; jede Seed-Spalte ist BIGINT.
+
+Gefunden bei der PostgreSQL-Datenuebernahme der Testumgebung: ``seed`` und
+``validation_seed`` (optimizer_runs) sowie ``optimization_seed``
+(target_allocations) waren ``Integer`` -- auf PostgreSQL 32 Bit,
+``NumericValueOutOfRange`` bei echten Seeds (~1.8e18). Ratsche auf der ORM-Seite
+(jede kuenftige ``*seed``-Spalte muss BigInteger sein) plus Migrationsvertrag.
+"""
+from __future__ import annotations
+
+import importlib
+import pkgutil
+import re
+
+from alembic.config import Config
+from alembic.script import ScriptDirectory
+from sqlalchemy import BigInteger, Integer
+
+from tests.test_money_columns_bigint_guard import BACKEND_ROOT
+
+SEED_NAME = re.compile(r"(^|_)seed$")
+
+
+def _metadata():
+    import models
+    from database import Base
+
+    for module in pkgutil.iter_modules(models.__path__):
+        importlib.import_module(f"models.{module.name}")
+    return Base.metadata
+
+
+def test_every_orm_seed_column_is_64_bit():
+    narrow = sorted(
+        f"{table.name}.{column.name}"
+        for table in _metadata().tables.values()
+        for column in table.columns
+        if SEED_NAME.search(column.name) and isinstance(column.type, Integer)
+        and not isinstance(column.type, BigInteger)
+    )
+    assert narrow == []
+
+
+def test_seed_migration_covers_the_columns_and_is_the_head():
+    cfg = Config(str(BACKEND_ROOT / "alembic.ini"))
+    cfg.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
+    script = ScriptDirectory.from_config(cfg)
+    assert script.get_heads() == ["b5e2c9d4a7f1"]
+    module = script.get_revision("b5e2c9d4a7f1").module
+    assert set(module.SEED_COLUMNS) == {
+        ("optimizer_runs", "seed"), ("optimizer_runs", "validation_seed"), ("target_allocations", "optimization_seed"),
+    }
+
+
+def test_python_seed_values_exceed_32_bit():
+    """Begruendung des Befunds: echte Seeds liegen oberhalb von 2^31."""
+    assert 1_809_070_102_909_003_391 > 2**31 - 1
