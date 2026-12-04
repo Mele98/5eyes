@@ -170,3 +170,59 @@ def _reapply_context_after_begin(session: Session, _transaction, connection) -> 
 
 
 event.listen(Session, "after_begin", _reapply_context_after_begin)
+
+
+# ── H-222 (PostgreSQL-Knopf-Sweep): autorisierte Schreibzugriffe auf globale Referenzzeilen ──
+#
+# Globale Referenzzeilen (``tenant_id IS NULL`` in GLOBAL_REFERENCE_TABLES:
+# Produktkatalog, CMA, Eignungsregelwerke, Nachweise) sind unter RLS nur per
+# Operator-Bypass schreibbar. Die Berechtigung dafuer prueft der Router bzw.
+# die Dependency (Tier 1-Admin, Portfolio Management, Plattformbetreiber) und
+# markiert die Session mit ``grant_global_reference_write``. Der Bypass wird
+# dann AUSSCHLIESSLICH fuer einen Flush geoeffnet, der tatsaechlich solche
+# Zeilen schreibt, und unmittelbar danach wieder geschlossen (SET LOCAL) --
+# Lesezugriffe derselben Anfrage sehen nie fremde Mandanten. Vorher endete
+# jeder dieser Schreibwege auf PostgreSQL mit 500 (UPDATE traf 0 Zeilen bzw.
+# RLS-Abweisung des INSERT).
+
+GLOBAL_REFERENCE_WRITE_FLAG = "ares_global_reference_write"
+_GLOBAL_WRITE_OPEN = "_ares_global_reference_write_open"
+_global_reference_tables: frozenset[str] = frozenset()
+
+
+def register_global_reference_tables(names) -> None:
+    """Von services.postgres_rls beim Import gesetzt (eine Quelle der Wahrheit)."""
+    global _global_reference_tables
+    _global_reference_tables = frozenset(names)
+
+
+def grant_global_reference_write(session: Session) -> None:
+    """Die Schreibberechtigung auf globale Referenzdaten ist geprueft."""
+    session.info[GLOBAL_REFERENCE_WRITE_FLAG] = True
+
+
+def _pending_global_reference_rows(session: Session) -> bool:
+    for obj in (*session.new, *session.dirty, *session.deleted):
+        table = getattr(getattr(obj, "__table__", None), "name", None)
+        if table in _global_reference_tables and getattr(obj, "tenant_id", "") is None:
+            return True
+    return False
+
+
+def _open_global_reference_write(session: Session, _flush_context, _instances) -> None:
+    if not session.info.get(GLOBAL_REFERENCE_WRITE_FLAG) or session.info.get("rls_bypass"):
+        return
+    if not is_postgres_bind(session) or not _pending_global_reference_rows(session):
+        return
+    session.connection().execute(text("SELECT set_config(:name, 'on', true)"), {"name": BYPASS_GUC})
+    session.info[_GLOBAL_WRITE_OPEN] = True
+
+
+def _close_global_reference_write(session: Session, _flush_context) -> None:
+    if session.info.pop(_GLOBAL_WRITE_OPEN, False):
+        session.connection().execute(text("SELECT set_config(:name, 'off', true)"), {"name": BYPASS_GUC})
+
+
+event.listen(Session, "before_flush", _open_global_reference_write)
+event.listen(Session, "after_flush_postexec", _close_global_reference_write)
+

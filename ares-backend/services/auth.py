@@ -23,7 +23,7 @@ from config import settings
 # operator_bypass: Re-Export fuer routers.system (N-869-4, Kettenpruefung des
 # globalen Audit-Logs im expliziten Operator-Kontext) -- vermeidet eine neue
 # Modulkante routers.system -> services.tenant_context.
-from services.tenant_context import operator_bypass, set_operator_bypass, set_tenant_context  # noqa: F401
+from services.tenant_context import grant_global_reference_write, operator_bypass, set_operator_bypass, set_tenant_context  # noqa: F401
 
 bearer_scheme = HTTPBearer()
 
@@ -735,7 +735,16 @@ def require_advisor(current_user: User = Depends(get_current_user)) -> User:
     return current_user
 
 
-def require_portfolio_management(current_user: User = Depends(get_current_user)) -> User:
+def _granted_global_writer(db, current_user: User) -> User:
+    """H-222: autorisierter Schreiber globaler Referenzdaten -> Session markieren
+    (der Bypass oeffnet sich nur fuer Flushes globaler Zeilen, siehe
+    services.tenant_context.grant_global_reference_write)."""
+    if isinstance(db, Session):
+        grant_global_reference_write(db)
+    return current_user
+
+
+def require_portfolio_management(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> User:
     """2026-07-31 (CMA-Freigabe-Gate, Entscheid Auftraggeber): schmale, dedizierte
     Rolle fuer die Freigabe von Kapitalmarktannahmen (CapitalMarketAssumption.status
     "data_derived" -> "committee_approved"). admin/super_admin duerfen das
@@ -755,11 +764,11 @@ def require_portfolio_management(current_user: User = Depends(get_current_user))
     der reale Einzelplatz-Betreiber) verwaltet CMA dort weiterhin wie
     bisher, sonst waere er aus seiner eigenen Installation ausgesperrt."""
     if current_user.role == "portfolio_management" or _platform_operator_for_global_data(current_user):
-        return current_user
+        return _granted_global_writer(db, current_user)
     if current_user.role == "admin":
         from config import settings as _settings
         if not _effective_strict_tenant_isolation(_settings):
-            return current_user
+            return _granted_global_writer(db, current_user)
         raise HTTPException(
             status_code=403,
             detail="Globale Kapitalmarktannahmen erfordern Super-Admin oder Portfolio Management.",
@@ -769,6 +778,7 @@ def require_portfolio_management(current_user: User = Depends(get_current_user))
 
 def require_advisor_or_platform_scope_for_global_reference_data(
     current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ) -> User:
     """AUTH-TEN-06 (Codex-Audit 2026-08-25): FX-Kurse (models/fx_rate.py)
     sind GLOBAL -- sie wirken auf ALLE Tenants, nicht nur den des
@@ -786,11 +796,11 @@ def require_advisor_or_platform_scope_for_global_reference_data(
     Admin-Login noetig), wie im Modul-Docstring von routers/fx_rates.py
     dokumentiert."""
     if current_user.role == "portfolio_management" or _platform_operator_for_global_data(current_user):
-        return current_user
+        return _granted_global_writer(db, current_user)
     if current_user.role in ("admin", "advisor"):
         from config import settings as _settings
         if not _effective_strict_tenant_isolation(_settings):
-            return current_user
+            return _granted_global_writer(db, current_user)
         raise HTTPException(
             status_code=403,
             detail="Globale FX-Kurse erfordern Super-Admin oder Portfolio Management.",
@@ -800,6 +810,7 @@ def require_advisor_or_platform_scope_for_global_reference_data(
 
 def require_admin_or_platform_scope_for_global_reference_data(
     current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ) -> User:
     """AUTH-TEN-06 (Codex-Audit 2026-08-25): fuer Ops-Trigger auf denselben
     globalen FX-Referenzdaten (POST /admin/system/fx-rates/refresh-now),
@@ -814,11 +825,11 @@ def require_admin_or_platform_scope_for_global_reference_data(
     Portfolio Management (firmengebundene Rolle, mandantenuebergreifende
     Wirkung); die Plattformrolle nur im Mehrfirmenbetrieb."""
     if _platform_operator_for_global_data(current_user):  # H-212 C-H212-956-02: nie PM
-        return current_user
+        return _granted_global_writer(db, current_user)
     if current_user.role == "admin":
         from config import settings as _settings
         if not _effective_strict_tenant_isolation(_settings):
-            return current_user
+            return _granted_global_writer(db, current_user)
         raise HTTPException(
             status_code=403,
             detail="Globale Referenzdaten erfordern den Plattformbetreiber.",

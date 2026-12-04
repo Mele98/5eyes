@@ -11,7 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.engine import Connection, Engine
 
 from database import Base
-from services.tenant_context import BYPASS_GUC, TENANT_GUC
+from services.tenant_context import BYPASS_GUC, TENANT_GUC, register_global_reference_tables
 
 
 _IDENTIFIER_RE = re.compile(r"^[a-z][a-z0-9_]*$")
@@ -111,6 +111,9 @@ def _reference_read_predicate() -> str:
     tenant_expr = f"NULLIF(current_setting('{TENANT_GUC}', true), '')"
     bypass_expr = f"current_setting('{BYPASS_GUC}', true) = 'on'"
     return f"(tenant_id::text = {tenant_expr} OR tenant_id IS NULL OR {bypass_expr})"
+
+
+register_global_reference_tables(GLOBAL_REFERENCE_TABLES)
 
 
 def is_global_reference_table(table_name: str) -> bool:

@@ -242,3 +242,57 @@ def test_after_revoke_the_unprivileged_exact_check_boots_without_ddl(owner_role_
         conn.execute(text(f"REVOKE {_qi(owner_role)} FROM {_qi(app_role)}"))
     assert _ddl_count(app, lambda: ensure_postgres_rls_policies(app)) == 0
     assert _ddl_count(app, lambda: ensure_postgres_tenant_not_null(app, table_names=NOT_NULL_TABLES)) == 0
+
+
+# ── H-222 (PostgreSQL-Knopf-Sweep): autorisierte Schreibzugriffe auf globale Zeilen ──
+
+def _global_and_foreign_products(owner):
+    from sqlalchemy.orm import sessionmaker
+
+    from models.review import Product
+    from models.tenant import Tenant
+
+    now = "2026-12-04T08:00:00Z"
+    with sessionmaker(bind=owner)() as s:
+        s.execute(text("SELECT set_config('app.rls_bypass', 'on', false)"))
+        for tid in ("main", "fremd-h222"):
+            if s.get(Tenant, tid) is None:
+                s.add(Tenant(id=tid, display_name=tid, slug=f"{tid}-slug", created_at=now, updated_at=now))
+        s.flush()
+        s.add(Product(id="p-global", tenant_id=None, product_name="Global", product_type="ETF",
+                      asset_class="Aktien", currency="CHF", is_active=1, created_at=now, updated_at=now))
+        s.add(Product(id="p-fremd", tenant_id="fremd-h222", product_name="Fremd", product_type="ETF",
+                      asset_class="Aktien", currency="CHF", is_active=1, created_at=now, updated_at=now))
+        s.commit()
+
+
+def test_global_reference_write_needs_grant_and_bypass_stays_flush_scoped(provisioned):
+    import pytest as _pytest
+    from sqlalchemy.orm import sessionmaker
+    from sqlalchemy.orm.exc import StaleDataError
+
+    from models.review import Product
+    from services.tenant_context import grant_global_reference_write, set_tenant_context
+
+    owner, app = provisioned
+    _global_and_foreign_products(owner)
+    SF = sessionmaker(bind=app, autoflush=False)
+
+    with SF() as s:  # ohne Freigabe: globale Zeile lesbar, aber nicht schreibbar
+        set_tenant_context(s, "main")
+        s.get(Product, "p-global").product_name = "Versuch"
+        with _pytest.raises(StaleDataError):
+            s.flush()
+        s.rollback()
+
+    with SF() as s:  # mit Freigabe: Schreiben gelingt, Bypass nur waehrend des Flushs
+        set_tenant_context(s, "main")
+        grant_global_reference_write(s)
+        s.get(Product, "p-global").product_name = "Global neu"
+        s.flush()
+        assert s.execute(text("SELECT current_setting('app.rls_bypass', true)")).scalar() == "off"
+        assert s.execute(text("SELECT count(*) FROM products WHERE id = 'p-fremd'")).scalar() == 0
+        s.commit()
+    with owner.connect() as conn:
+        conn.execute(text("SELECT set_config('app.rls_bypass', 'on', false)"))
+        assert conn.execute(text("SELECT product_name FROM products WHERE id = 'p-global'")).scalar() == "Global neu"

@@ -312,7 +312,21 @@ def database_integrity(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_admin),
 ):
+    _require_local_sqlite(db, "Integritaetspruefung")
     return run_integrity_check(db)
+
+
+def _require_local_sqlite(db: Session, what: str) -> None:
+    """H-222 (PostgreSQL-Knopf-Sweep): Integritaetspruefung und VACUUM/ANALYZE
+    dieser Seite sind SQLite-Werkzeuge (PRAGMA) -- auf PostgreSQL brachen sie mit
+    500 ab. Wie das Datei-Backup (C-T1-02) dort typisiert 409: Wartung und
+    Pruefung der PostgreSQL-Datenbank liegen beim Betreiber."""
+    if db.get_bind().dialect.name != "sqlite":
+        raise HTTPException(
+            status_code=409,
+            detail=(f"{what} gilt fuer die lokale SQLite-Datenbank. Die aktive Datenbank ist PostgreSQL; "
+                    "Pruefung und Wartung (z. B. VACUUM/ANALYZE) uebernimmt der Betrieb der Datenbank."),
+        )
 
 
 @router.post('/recommendation-runs/cleanup')
@@ -973,6 +987,7 @@ def optimize_database(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_admin),
 ):
+    _require_local_sqlite(db, "Die Datenbank-Optimierung")
     result = run_optimize(db)
     # Sprint U-102 (2026-06-05): VACUUM/ANALYZE wird auditiert (Compliance-Spur).
     audit_log(
