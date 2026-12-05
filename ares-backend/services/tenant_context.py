@@ -85,17 +85,20 @@ def set_tenant_context(session: Session, tenant_id: str | None) -> None:
     """Set the effective tenant for all subsequent SQL on this session."""
 
     cleaned = str(tenant_id or "").strip()
+    if is_postgres_bind(session):
+        session.execute(
+            text("SELECT set_config(:name, :value, false)"),
+            {"name": TENANT_GUC, "value": cleaned},
+        )
+        session.execute(
+            text("SELECT set_config(:name, 'off', false)"),
+            {"name": BYPASS_GUC},
+        )
+    # H-219 (Review R1-2): Session.info erst NACH erfolgreichem SQL setzen --
+    # after_begin wendet Session.info nach einem Rollback erneut an; ein bei
+    # fehlgeschlagener Transaktion schon gesetzter Wert waere sonst "wahr".
     session.info["tenant_id"] = cleaned or None
-    if not is_postgres_bind(session):
-        return
-    session.execute(
-        text("SELECT set_config(:name, :value, false)"),
-        {"name": TENANT_GUC, "value": cleaned},
-    )
-    session.execute(
-        text("SELECT set_config(:name, 'off', false)"),
-        {"name": BYPASS_GUC},
-    )
+    session.info["rls_bypass"] = False
 
 
 def reset_tenant_context(session: Session) -> None:
@@ -116,13 +119,13 @@ def set_operator_bypass(session: Session, enabled: bool) -> None:
     intentionally marked operator jobs/tests only and is reset on pool reuse.
     """
 
+    if is_postgres_bind(session):
+        session.execute(
+            text("SELECT set_config(:name, :value, false)"),
+            {"name": BYPASS_GUC, "value": "on" if enabled else "off"},
+        )
+    # H-219 (Review R1-2): erst nach erfolgreichem SQL (siehe set_tenant_context).
     session.info["rls_bypass"] = bool(enabled)
-    if not is_postgres_bind(session):
-        return
-    session.execute(
-        text("SELECT set_config(:name, :value, false)"),
-        {"name": BYPASS_GUC, "value": "on" if enabled else "off"},
-    )
 
 
 @contextmanager
@@ -135,3 +138,91 @@ def operator_bypass(session: Session) -> Iterator[None]:
         yield
     finally:
         set_operator_bypass(session, previous)
+
+
+def _reapply_context_after_begin(session: Session, _transaction, connection) -> None:
+    """H-219 / C-H219-01: Mandantenkontext ueberlebt ``commit()``.
+
+    Die GUCs werden beim Zurueckgeben der Verbindung an den Pool
+    zurueckgesetzt (``attach_tenant_context_reset``, gewollt: keine Kontext-
+    Vererbung zwischen Requests). Ein ``db.commit()`` MITTEN im Request gab die
+    Verbindung aber ebenfalls zurueck; die naechste Transaktion derselben
+    Session lief dann ohne Mandant -- unter FORCE RLS sah sie keine Zeile
+    (live: ``UPDATE users`` nach dem Login-Commit traf 0 Zeilen). Jede neue
+    Transaktion uebernimmt deshalb den in ``Session.info`` festgehaltenen
+    Kontext dieser Session. ``reset_tenant_context`` leert ``Session.info``
+    vorher, ein Request-Ende vererbt also weiterhin nichts.
+    """
+    if not str(getattr(connection.dialect, "name", "")).startswith("postgresql"):
+        return
+    tenant_id = session.info.get("tenant_id")
+    bypass = bool(session.info.get("rls_bypass"))
+    if tenant_id is None and not bypass:
+        return
+    connection.execute(
+        text("SELECT set_config(:name, :value, false)"),
+        {"name": TENANT_GUC, "value": str(tenant_id or "")},
+    )
+    connection.execute(
+        text("SELECT set_config(:name, :value, false)"),
+        {"name": BYPASS_GUC, "value": "on" if bypass else "off"},
+    )
+
+
+event.listen(Session, "after_begin", _reapply_context_after_begin)
+
+
+# ── H-222 (PostgreSQL-Knopf-Sweep): autorisierte Schreibzugriffe auf globale Referenzzeilen ──
+#
+# Globale Referenzzeilen (``tenant_id IS NULL`` in GLOBAL_REFERENCE_TABLES:
+# Produktkatalog, CMA, Eignungsregelwerke, Nachweise) sind unter RLS nur per
+# Operator-Bypass schreibbar. Die Berechtigung dafuer prueft der Router bzw.
+# die Dependency (Tier 1-Admin, Portfolio Management, Plattformbetreiber) und
+# markiert die Session mit ``grant_global_reference_write``. Der Bypass wird
+# dann AUSSCHLIESSLICH fuer einen Flush geoeffnet, der tatsaechlich solche
+# Zeilen schreibt, und unmittelbar danach wieder geschlossen (SET LOCAL) --
+# Lesezugriffe derselben Anfrage sehen nie fremde Mandanten. Vorher endete
+# jeder dieser Schreibwege auf PostgreSQL mit 500 (UPDATE traf 0 Zeilen bzw.
+# RLS-Abweisung des INSERT).
+
+GLOBAL_REFERENCE_WRITE_FLAG = "ares_global_reference_write"
+_GLOBAL_WRITE_OPEN = "_ares_global_reference_write_open"
+_global_reference_tables: frozenset[str] = frozenset()
+
+
+def register_global_reference_tables(names) -> None:
+    """Von services.postgres_rls beim Import gesetzt (eine Quelle der Wahrheit)."""
+    global _global_reference_tables
+    _global_reference_tables = frozenset(names)
+
+
+def grant_global_reference_write(session: Session) -> None:
+    """Die Schreibberechtigung auf globale Referenzdaten ist geprueft."""
+    session.info[GLOBAL_REFERENCE_WRITE_FLAG] = True
+
+
+def _pending_global_reference_rows(session: Session) -> bool:
+    for obj in (*session.new, *session.dirty, *session.deleted):
+        table = getattr(getattr(obj, "__table__", None), "name", None)
+        if table in _global_reference_tables and getattr(obj, "tenant_id", "") is None:
+            return True
+    return False
+
+
+def _open_global_reference_write(session: Session, _flush_context, _instances) -> None:
+    if not session.info.get(GLOBAL_REFERENCE_WRITE_FLAG) or session.info.get("rls_bypass"):
+        return
+    if not is_postgres_bind(session) or not _pending_global_reference_rows(session):
+        return
+    session.connection().execute(text("SELECT set_config(:name, 'on', true)"), {"name": BYPASS_GUC})
+    session.info[_GLOBAL_WRITE_OPEN] = True
+
+
+def _close_global_reference_write(session: Session, _flush_context) -> None:
+    if session.info.pop(_GLOBAL_WRITE_OPEN, False):
+        session.connection().execute(text("SELECT set_config(:name, 'off', true)"), {"name": BYPASS_GUC})
+
+
+event.listen(Session, "before_flush", _open_global_reference_write)
+event.listen(Session, "after_flush_postexec", _close_global_reference_write)
+
