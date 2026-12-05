@@ -400,8 +400,11 @@ def test_passwordless_target_uses_protected_passfile(source, target, tmp_path, m
         encoding="utf-8")
     passfile.chmod(0o600)
     monkeypatch.setenv("PGPASSFILE", str(passfile))
-    bare = url.set(password=None).render_as_string(hide_password=False)
-    from sqlalchemy.engine import make_url
+    from sqlalchemy.engine import URL, make_url
+
+    # URL.set(password=None) laesst das Passwort stehen (None = unveraendert).
+    bare = URL.create(url.drivername, username=url.username, host=url.host, port=url.port,
+                      database=url.database, query=url.query).render_as_string(hide_password=False)
 
     assert make_url(bare).password is None
     assert migrator.main(["--source", source.url.database, "--target", bare]) == 0
