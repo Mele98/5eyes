@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('desktop', {
   getUpdateState: () => ipcRenderer.invoke('updates:get-state'),
   checkForUpdates: () => ipcRenderer.invoke('updates:check'),
   installDownloadedUpdate: () => ipcRenderer.invoke('updates:install-downloaded'),
+  clearClipboardIfEquals: (value) => ipcRenderer.invoke('clipboard:clear-if-equals', value),
   onUpdateStateChanged: (callback) => {
     const handler = (_event, state) => callback(state);
     ipcRenderer.on('updates:state-changed', handler);

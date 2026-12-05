@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } = require('electron');
+const { app, BrowserWindow, clipboard, dialog, ipcMain, safeStorage, shell } = require('electron');
 // UPDATE-001: electron-updater wird erst geladen, wenn das Build-Gate in der
 // gepackten package.json offen ist (siehe update-gate.js); sonst nie.
 const { evaluateEgressApproval, evaluateRuntimeUpdateGate } = require('./update-gate');
@@ -1007,6 +1007,17 @@ function reportingWindowSender(event) {
   return { ok: true };
 }
 
+function clearClipboardIfEquals(board, value) {
+  if (typeof value !== 'string' || value.length < 8 || value.length > 4096) return false;
+  try {
+    if (board.readText() !== value) return false;
+    board.clear();
+    return true;
+  } catch (_err) {
+    return false;
+  }
+}
+
 function handleTrustedIpc(channel, handler, senderRule = mainEntrySender) {
   ipcMain.handle(channel, (event, ...args) => {
     const verdict = senderRule(event);
@@ -1068,6 +1079,12 @@ handleTrustedIpc('file:save-pdf', async (_event, payload) => {
     logLine(`file:save-pdf failed: ${error && error.message ? error.message : error}`);
     return { ok: false, error: String((error && error.message) || error) };
   }
+});
+// C-H225-02: Zwischenablage nach 60 s nur leeren, wenn sie noch EXAKT das von
+// Ares kopierte Geheimnis enthaelt. Der Renderer erhaelt keine Leseberechtigung
+// (Permission-Handler bleibt deny) und keine Antwort ueber den Inhalt.
+handleTrustedIpc('clipboard:clear-if-equals', (_event, value) => {
+  clearClipboardIfEquals(clipboard, value);
 });
 handleTrustedIpc('updates:get-state', () => ({ ...updateState }));
 handleTrustedIpc('updates:check', async () => checkForUpdates());
@@ -1261,6 +1278,7 @@ if (typeof module !== 'undefined' && module.exports) {
   module.exports.pickBackendRuntime = pickBackendRuntime;
   module.exports.DESKTOP_LAUNCH_HEADER = DESKTOP_LAUNCH_HEADER;
   module.exports._backendHeadersForTest = backendHeaders;
+  module.exports._clearClipboardIfEqualsForTest = clearClipboardIfEquals;
   module.exports.EXPECTED_BACKEND_APP = EXPECTED_BACKEND_APP;
   // DESK-003: erlaubt das deterministische Pruefen, dass ein `basic_text`/
   // `unknown` safeStorage-Backend (Linux ohne Keyring/KWallet) NICHT als

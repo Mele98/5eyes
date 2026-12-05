@@ -30,7 +30,8 @@ var API = {
   setRefreshToken: function (t) { this.refresh = t; return Promise.resolve(); },
 };
 function showLogin(message) { loginShown = message; }
-var clip = { written: [], writeText: function (t) { this.written.push(t); return Promise.resolve(); } };
+var clip = { value: '', written: [], writeText: function (t) { this.value = String(t); this.written.push(t); return Promise.resolve(); },
+            readText: function () { return Promise.resolve(this.value); } };
 Object.defineProperty(globalThis, "navigator", { value: { clipboard: clip }, configurable: true, writable: true });
 var timers = [];
 globalThis.setTimeout = function (fn, ms) { timers.push({fn: fn, ms: ms}); return timers.length; };
@@ -104,7 +105,7 @@ def test_clipboard_secret_is_cleared_after_sixty_seconds_other_text_is_not():
       S.installClipboardGuard(navigator.clipboard);
       await navigator.clipboard.writeText('JBSWY3DPEHPK3PXP');
       var scheduled = timers.filter(function (t) { return t.fn; }).map(function (t) { return t.ms; });
-      timers.forEach(function (t) { if (t.fn) t.fn(); });
+      for (var t of timers) { if (t.fn) await t.fn(); }
       var afterSecret = navigator.clipboard.written.slice();
       timers = [];
       await navigator.clipboard.writeText('Mandat M-1');
@@ -113,3 +114,44 @@ def test_clipboard_secret_is_cleared_after_sixty_seconds_other_text_is_not():
     assert out["scheduled"] == [60000]
     assert out["afterSecret"] == ["JBSWY3DPEHPK3PXP", ""]
     assert out["plainScheduled"] == 0
+
+
+def test_clipboard_is_not_cleared_when_user_copied_something_else_meanwhile():
+    """C-H225-02: fremder, zwischenzeitlich kopierter Inhalt bleibt erhalten."""
+    out = _run(r"""
+      globalThis.__2faSecret = 'JBSWY3DPEHPK3PXP';
+      S.installClipboardGuard(navigator.clipboard);
+      await navigator.clipboard.writeText('JBSWY3DPEHPK3PXP');
+      navigator.clipboard.value = 'Inhalt aus anderer Anwendung';   // nicht ueber den Wrapper
+      for (var t of timers) { if (t.fn) await t.fn(); }
+      return {value: navigator.clipboard.value, written: navigator.clipboard.written};
+    """)
+    assert out["value"] == "Inhalt aus anderer Anwendung"
+    assert out["written"] == ["JBSWY3DPEHPK3PXP"]
+
+
+def test_clipboard_unreadable_means_nothing_is_deleted():
+    out = _run(r"""
+      globalThis.__2faSecret = 'JBSWY3DPEHPK3PXP';
+      navigator.clipboard.readText = function () { return Promise.reject(new Error('NotAllowedError')); };
+      S.installClipboardGuard(navigator.clipboard);
+      await navigator.clipboard.writeText('JBSWY3DPEHPK3PXP');
+      for (var t of timers) { if (t.fn) await t.fn(); }
+      return {written: navigator.clipboard.written};
+    """)
+    assert out["written"] == ["JBSWY3DPEHPK3PXP"]
+
+
+def test_desktop_bridge_compares_in_main_process_renderer_never_reads():
+    out = _run(r"""
+      var asked = [];
+      globalThis.desktop = { clearClipboardIfEquals: function (v) { asked.push(v); return Promise.resolve(); } };
+      var reads = 0;
+      navigator.clipboard.readText = function () { reads++; return Promise.resolve(''); };
+      globalThis.__2faSecret = 'JBSWY3DPEHPK3PXP';
+      S.installClipboardGuard(navigator.clipboard);
+      await navigator.clipboard.writeText('JBSWY3DPEHPK3PXP');
+      for (var t of timers) { if (t.fn) await t.fn(); }
+      return {asked: asked, reads: reads, written: navigator.clipboard.written};
+    """)
+    assert out == {"asked": ["JBSWY3DPEHPK3PXP"], "reads": 0, "written": ["JBSWY3DPEHPK3PXP"]}

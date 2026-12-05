@@ -401,3 +401,48 @@ def test_postgres_h222_password_reset_by_unique_email_under_rls(pg_auth, monkeyp
             "SELECT id, reset_token_hash FROM users WHERE id IN ('pg-reset', 'pg-dup-a', 'pg-dup-b') ORDER BY id"
         )).all()
     assert [(i, h is not None) for i, h in hashes] == [("pg-dup-a", False), ("pg-dup-b", False), ("pg-reset", True)]
+
+
+def _age_family_as_owner(owner, sid: str, minutes: float) -> None:
+    from datetime import datetime, timedelta, timezone
+
+    past = (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat().replace("+00:00", "Z")
+    with owner.begin() as conn:
+        conn.execute(text("SELECT set_config('app.rls_bypass', 'on', true)"))
+        conn.execute(text("UPDATE refresh_tokens SET created_at = :p, last_activity_at = :p WHERE family_id = :s"),
+                     {"p": past, "s": sid})
+
+
+def _family_state(owner, sid: str):
+    with owner.begin() as conn:
+        conn.execute(text("SELECT set_config('app.rls_bypass', 'on', true)"))
+        return conn.execute(text(
+            "SELECT last_activity_at, revoked_at FROM refresh_tokens WHERE family_id = :s ORDER BY created_at"
+        ), {"s": sid}).all()
+
+
+@pytest.mark.parametrize("role,tenant", [("advisor", DEFAULT_TENANT_ID), ("super_admin", None)])
+def test_postgres_h225_server_idle_limit_under_rls(pg_auth, role, tenant):
+    """C-H225-03 unter FORCE RLS und App-Rolle: Aktivitaet wird geschrieben,
+    Leerlauf ueber der Frist -> 401 und Familie widerrufen."""
+    from services.auth import decode_access_token
+
+    client, _SF, owner, _scoped, _role = pg_auth
+    uid = f"idle-{role}".replace("_", "-")
+    _seed_account(owner, uid, role=role, tenant_id=tenant)
+    ok = _login(client, uid)
+    assert ok.status_code == 200, ok.text
+    sid = decode_access_token(ok.json()["access_token"])["sid"]
+    headers = {"Authorization": f"Bearer {ok.json()['access_token']}"}
+
+    _age_family_as_owner(owner, sid, 5)
+    before = _family_state(owner, sid)[0][0]
+    assert client.get("/auth/me", headers=headers).status_code == 200
+    after = _family_state(owner, sid)[0][0]
+    assert after > before  # Schreiben der Aktivitaet unter RLS
+
+    _age_family_as_owner(owner, sid, settings.session_idle_minutes + 1)
+    r = client.get("/auth/me", headers=headers)
+    assert r.status_code == 401 and "SESSION_IDLE_EXPIRED" in r.text
+    assert all(revoked for _seen, revoked in _family_state(owner, sid))
+    assert client.post("/auth/refresh", json={"refresh_token": ok.json()["refresh_token"]}).status_code == 401

@@ -123,7 +123,6 @@ def _issue_token_response(user: User, db: Session | None = None, request: Reques
     # issue_token_for_user. Backwards-Compat: User ohne tenant_id bekommt
     # tid='main'.
     from services.auth import issue_token_for_user
-    token = issue_token_for_user(user)
     # 2026-08-02 (HUD-Polish): Firmen-Default fuer die UI-"Maske" wird bei
     # JEDEM Login mitgeliefert (nicht nur admin/super_admin via GET
     # /tenants/me), siehe schemas/users.py::TokenResponse. Best-effort --
@@ -131,6 +130,7 @@ def _issue_token_response(user: User, db: Session | None = None, request: Reques
     # ("wealthmanagement"-Default, unveraendertes Verhalten).
     tenant_mode = None
     refresh_token_raw = None
+    session_id = None
     if db is not None:
         from models.tenant import DEFAULT_TENANT_ID, Tenant
         tenant_id = getattr(user, "tenant_id", None) or DEFAULT_TENANT_ID
@@ -146,9 +146,13 @@ def _issue_token_response(user: User, db: Session | None = None, request: Reques
             issued = issue_refresh_token(db, user, ip=ip)
             db.commit()
             refresh_token_raw = issued.raw_token
+            session_id = issued.row.family_id
         except Exception:  # noqa: BLE001
             db.rollback()
             refresh_token_raw = None
+    # C-H225-03: Access-Token an die Sitzung (Refresh-Familie) binden. Ohne
+    # Familie (Fehlpfad) gilt es nur die Leerlauffrist ab Ausstellung.
+    token = issue_token_for_user(user, session_id=session_id)
     return TokenResponse(
         access_token=token,
         user=UserResponse.model_validate(user),
@@ -672,7 +676,7 @@ def refresh_access_token(body: RefreshTokenRequest, request: Request, db: Sessio
 
     from services.auth import issue_token_for_user
     return TokenResponse(
-        access_token=issue_token_for_user(user),
+        access_token=issue_token_for_user(user, session_id=issued.row.family_id),
         user=UserResponse.model_validate(user),
         tenant_default_presentation_mode=tenant_mode,
         refresh_token=issued.raw_token,

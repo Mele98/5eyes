@@ -457,7 +457,7 @@ def test_alembic_head_admits_v2_envelopes_and_guards_identity_and_dimensions(tmp
 
     url = f"sqlite:///{(tmp_path / 'm.db').as_posix()}"
     cfg = _alembic_cfg(url)
-    assert ScriptDirectory.from_config(cfg).get_heads() == ["b5e2c9d4a7f1"]  # H-222 Seed-BIGINT hinter H-208-Haertung hinter H-206 hinter V2
+    assert ScriptDirectory.from_config(cfg).get_heads() == ["a9c4e2f7b1d3"]  # C-H225-03 Leerlauf hinter H-222 Seed-BIGINT hinter H-208-Haertung hinter H-206 hinter V2
     command.upgrade(cfg, "head")
     engine = create_engine(url)
     with engine.connect() as conn:

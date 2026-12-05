@@ -96,18 +96,33 @@ def test_refresh_family_has_absolute_end(tmp_path, monkeypatch):
 def test_two_factor_required_in_production_server_mode():
     base = dict(app_env="production", secret_key="s" * 64, optimizer_mode="stochastic",
                 cors_origins=["https://ares.example.test"], strict_tenant_isolation=True)
-    server = Settings(database_url="postgresql://u:p@db.example.test/ares?sslmode=require", **base)
+    server = Settings(database_url="postgresql://u:p@db.example.test/ares?sslmode=verify-full", **base)
     assert server.two_factor_required is True
     assert Settings(app_env="development").two_factor_required is False
     assert Settings(app_env="development", require_2fa=True).two_factor_required is True
 
 
+@pytest.mark.parametrize("mode", ["disable", "allow", "prefer", "require", "verify-ca", "VERIFY-CA"])
+def test_remote_postgres_without_identity_check_is_refused(mode):
+    """C-H225-04: Verschluesselung allein genuegt nicht; Hostidentitaet muss geprueft werden."""
+    problem = _postgres_tls_problem(f"postgresql://u:p@db.example.test/ares?sslmode={mode}")
+    assert problem is not None and "DB_TLS_IDENTITY_REQUIRED" in problem
+    with pytest.raises(ValueError, match="verify-full"):
+        Settings(app_env="production", secret_key="s" * 64, optimizer_mode="stochastic",
+                 cors_origins=["https://ares.example.test"], strict_tenant_isolation=True,
+                 database_url=f"postgresql://u:p@db.example.test/ares?sslmode={mode}")
+
+
 def test_remote_postgres_requires_tls_in_production():
     assert _postgres_tls_problem("postgresql://u:p@db.example.test/ares") is not None
+    assert _postgres_tls_problem(
+        "postgresql://u:p@db.example.test/ares?sslmode=verify-full&sslrootcert=/etc/ares/ca.pem") is None
+    assert _postgres_tls_problem("postgresql://u@localhost/ares?sslmode=disable") is None
+    assert _postgres_tls_problem("postgresql://u@/ares?host=/var/run/postgresql") is None
     assert _postgres_tls_problem("postgresql://u:p@db.example.test/ares?sslmode=verify-full") is None
     assert _postgres_tls_problem("postgresql+psycopg://u@127.0.0.1:5432/ares") is None
     assert _postgres_tls_problem("sqlite:///x.db") is None
-    with pytest.raises(ValueError, match="sslmode"):
+    with pytest.raises(ValueError, match="verify-full"):
         Settings(app_env="production", secret_key="s" * 64, optimizer_mode="stochastic",
                  cors_origins=["https://ares.example.test"], strict_tenant_isolation=True,
                  database_url="postgresql://u:p@db.example.test/ares")

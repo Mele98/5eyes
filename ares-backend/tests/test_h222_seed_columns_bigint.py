@@ -45,7 +45,9 @@ def test_seed_migration_covers_the_columns_and_is_the_head():
     cfg = Config(str(BACKEND_ROOT / "alembic.ini"))
     cfg.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     script = ScriptDirectory.from_config(cfg)
-    assert script.get_heads() == ["b5e2c9d4a7f1"]
+    # C-H225-03: Leerlauf-Spalte (a9c4e2f7b1d3) folgt direkt auf diese Revision.
+    assert script.get_heads() == ["a9c4e2f7b1d3"]
+    assert script.get_revision("a9c4e2f7b1d3").down_revision == "b5e2c9d4a7f1"
     module = script.get_revision("b5e2c9d4a7f1").module
     assert set(module.SEED_COLUMNS) == {
         ("optimizer_runs", "seed"), ("optimizer_runs", "validation_seed"), ("target_allocations", "optimization_seed"),

@@ -198,6 +198,7 @@ const electronStub = {
     decryptString: (buf) => String(buf).replace(/^enc:/, ''),
   },
   shell: { openExternal: async (url) => { openedExternally.push(url); return true; } },
+  clipboard: { text: '', readText() { return this.text; }, clear() { this.text = ''; } },
 };
 const updaterStub = { autoUpdater: { on() {}, checkForUpdates() {}, quitAndInstall() {} } };
 
@@ -471,4 +472,29 @@ test('Startgeheimnis: jede Session haengt X-Ares-Launch nur an Backend-Anfragen'
   let out = null;
   contents.beforeSendHeaders({ url: 'https://example.com/x', requestHeaders: { A: '1' } }, (r) => { out = r; });
   assert.deepStrictEqual(out.requestHeaders, { A: '1' }, 'fremde Ziele bekommen das Geheimnis nie');
+});
+
+// C-H225-02: Zwischenablage nur leeren, wenn sie noch exakt das Ares-Geheimnis enthaelt.
+test('Zwischenablage: Hauptprozess leert nur den unveraenderten Ares-Wert', () => {
+  const clear = mainExports._clearClipboardIfEqualsForTest;
+  const board = { text: '', readText() { return this.text; }, clear() { this.text = ''; } };
+  board.text = 'JBSWY3DPEHPK3PXP';
+  assert.strictEqual(clear(board, 'JBSWY3DPEHPK3PXP'), true);
+  assert.strictEqual(board.text, '');
+  board.text = 'Fremder Inhalt aus anderer Anwendung';
+  assert.strictEqual(clear(board, 'JBSWY3DPEHPK3PXP'), false);
+  assert.strictEqual(board.text, 'Fremder Inhalt aus anderer Anwendung');
+  board.text = 'kurz';
+  assert.strictEqual(clear(board, 'kurz'), false, 'kein Ratekanal fuer kurze Werte');
+  const broken = { readText() { throw new Error('gesperrt'); }, clear() { throw new Error('nie'); } };
+  assert.strictEqual(clear(broken, 'JBSWY3DPEHPK3PXP'), false);
+});
+
+test('Zwischenablage-Kanal: nur vertrauter Absender, keine Inhaltsauskunft', () => {
+  const stub = electronStub.clipboard;
+  stub.text = 'JBSWY3DPEHPK3PXP';
+  assert.strictEqual(ipcHandlers['clipboard:clear-if-equals'](trustedEvent, 'ANDERES-GEHEIMNIS'), undefined);
+  assert.strictEqual(stub.text, 'JBSWY3DPEHPK3PXP');
+  assert.strictEqual(ipcHandlers['clipboard:clear-if-equals'](trustedEvent, 'JBSWY3DPEHPK3PXP'), undefined);
+  assert.strictEqual(stub.text, '');
 });

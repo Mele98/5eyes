@@ -355,8 +355,9 @@ def test_single_alembic_head_is_h8_revision():
     # K1 (Property-Gate): 63332bb56098 haengt an b3f1c9d2e4a7 (Integration H12+K1).
     # H-179 L2/L3: c7e1a9d3f5b2 (Vertragsschicht) haengt an 74e3e973ea09 (CCX-P5b).
     # CCX-P5 (Platz CCX_P5_REV): c2546c196134 haengt an 63332bb56098.
-    assert heads == ["b5e2c9d4a7f1"]  # H-222 Seed-BIGINT hinter H-208-Haertung hinter H-206 hinter C-COMP-02 V2 hinter C-COMP-02 hinter K3 hinter L2d hinter L2c hinter H-179 hinter CCX-P5b hinter CCX-P5
+    assert heads == ["a9c4e2f7b1d3"]  # C-H225-03 hinter H-222 Seed-BIGINT hinter H-208-Haertung hinter H-206 hinter C-COMP-02 V2 hinter C-COMP-02 hinter K3 hinter L2d hinter L2c hinter H-179 hinter CCX-P5b hinter CCX-P5
     chain = [
+        ("a9c4e2f7b1d3", "b5e2c9d4a7f1"),
         ("b5e2c9d4a7f1", "e5f1a3c7d9b2"),
         ("e5f1a3c7d9b2", "a7c3e9f1d2b4"),
         ("a7c3e9f1d2b4", "4b8e2d6f1a9c"),

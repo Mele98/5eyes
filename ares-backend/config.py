@@ -377,6 +377,10 @@ class Settings(BaseSettings):
     # unbegrenzt angemeldet. Jetzt endet jede Token-Familie spaetestens nach
     # dieser Dauer ab Anmeldung; danach ist eine neue Anmeldung noetig.
     refresh_token_absolute_hours: int = 12
+    # C-H225-03 (ASVS V3.3.2 L2): serverseitige Leerlaufgrenze einer Sitzung;
+    # Aktivitaet wird hoechstens alle session_activity_write_seconds geschrieben.
+    session_idle_minutes: int = 30
+    session_activity_write_seconds: int = 60
     # AF-6 (2026-10-23): Token-Bindung an diese Installation. Jedes Access-
     # Token traegt iss/aud (Payload) und kid (Header); die Validierung
     # verlangt exakt diese Werte. Bewusste Wirkung beim Einfuehren bzw. beim
@@ -1214,12 +1218,17 @@ class Settings(BaseSettings):
 
 
 _LOCAL_DB_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", ""})
-_TLS_SSLMODES = frozenset({"require", "verify-ca", "verify-full"})
+# C-H225-04: nur verify-full prueft CA UND Hostnamen des Servers. require/verify-ca
+# verschluesseln, schliessen aber einen Gegenserver mit fremdem Zertifikat nicht aus.
+_TLS_SSLMODES = frozenset({"verify-full"})
 
 
 def _postgres_tls_problem(database_url: str | None) -> str | None:
-    """H-224: PostgreSQL ausserhalb des eigenen Rechners nur mit TLS
-    (``sslmode=require`` oder strenger). Lokal/Unix-Socket: keine Pflicht."""
+    """H-224/C-H225-04: PostgreSQL ausserhalb des eigenen Rechners nur mit TLS
+    UND Server-Identitaetspruefung (``sslmode=verify-full``; CA ueber
+    ``sslrootcert`` bzw. libpq-Standardablage -- fehlt sie, verweigert libpq die
+    Verbindung). ``disable/allow/prefer/require/verify-ca`` -> Start scheitert.
+    Lokal/Unix-Socket: keine Pflicht."""
     raw = str(database_url or "")
     if not raw.lower().startswith("postgresql"):
         return None
@@ -1236,8 +1245,9 @@ def _postgres_tls_problem(database_url: str | None) -> str | None:
     sslmode = str((query.get("sslmode") or [""])[0]).lower()
     if sslmode not in _TLS_SSLMODES:
         return (
-            "PostgreSQL ausserhalb dieses Rechners nur verschluesselt: database_url braucht "
-            "sslmode=require (besser verify-full)."
+            "DB_TLS_IDENTITY_REQUIRED: PostgreSQL ausserhalb dieses Rechners nur verschluesselt "
+            "und mit Pruefung der Serveridentitaet: database_url braucht sslmode=verify-full "
+            "(vertrauenswuerdige CA ueber sslrootcert)."
         )
     return None
 

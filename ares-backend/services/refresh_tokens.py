@@ -137,6 +137,14 @@ def rotate_refresh_token(
     # (routers/auth.py) uebergibt deshalb services.auth.find_user_for_authentication
     # (enge Vor-Login-Lesung + Mandantenbindung); direkte Aufrufe ohne Loader
     # lesen wie bisher ueber die Session.
+    # C-H225-03: eine Erneuerung belebt keine ruhende Sitzung -- nach der
+    # Leerlauffrist wird die Familie widerrufen (401, Neuanmeldung).
+    from services.session_revocation import effective_revoked_before_ts, is_idle, last_activity, parse_iso_ts
+    if is_idle(row):
+        revoke_family(db, row.family_id)
+        db.commit()
+        return None
+
     criteria = (User.id == row.user_id, User.deleted_at.is_(None))
     user = load_user(db, *criteria) if load_user is not None else db.query(User).filter(*criteria).first()
     if user is None or not user.is_active:
@@ -146,7 +154,6 @@ def rotate_refresh_token(
     # token_revoked_before bzw. users.token_revoked_before) gilt auch fuer
     # Refresh-Tokens: vor der Untergrenze ausgestellt -> ungueltig. Kein
     # Reuse-Signal (der Token wurde nie verbraucht), daher nur None -> 401.
-    from services.session_revocation import effective_revoked_before_ts, parse_iso_ts
     floor_ts = effective_revoked_before_ts(user)
     if floor_ts is not None:
         created_ts = parse_iso_ts(row.created_at)
@@ -180,6 +187,9 @@ def rotate_refresh_token(
         )
 
     new_token = issue_refresh_token(db, user, family_id=row.family_id, ip=ip)
+    # Refresh ist keine Benutzeraktivitaet: Nachfolger erbt den Zeitpunkt.
+    seen = last_activity(row)
+    new_token.row.last_activity_at = seen.isoformat().replace("+00:00", "Z") if seen else None
     # ORM-Objekt synchron halten -- das obige db.execute(update(...)) ist ein
     # Core-Statement und aktualisiert `row` im Identity-Map nicht automatisch.
     row.revoked_at = now_iso

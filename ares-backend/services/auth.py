@@ -297,12 +297,20 @@ def _enforce_licence_read_only(db: Session, user: User, request, tenant_id: Opti
         raise DomainError(LICENCE_READ_ONLY, _LICENCE_READ_ONLY_MESSAGE, http_status=status.HTTP_403_FORBIDDEN)
 
 
-def issue_token_for_user(user: User, expires_delta: Optional[timedelta] = None) -> str:
+def issue_token_for_user(
+    user: User, expires_delta: Optional[timedelta] = None, *, session_id: Optional[str] = None
+) -> str:
     """Sprint T2 (2026-06-08): Convenience-Wrapper der ein Token mit
     tenant_id-Claim ausstellt. Login-Endpoint nutzt das.
+
+    C-H225-03: ``session_id`` (Refresh-Familie) wird als ``sid`` gebunden;
+    get_current_user prueft damit die serverseitige Leerlaufgrenze.
     """
     tid = _resolve_tenant_id_for_user(user)
-    return create_access_token({"sub": user.id, "tid": tid}, expires_delta=expires_delta)
+    claims = {"sub": user.id, "tid": tid}
+    if session_id:
+        claims["sid"] = str(session_id)
+    return create_access_token(claims, expires_delta=expires_delta)
 
 
 def get_current_user(
@@ -340,7 +348,7 @@ def get_current_user(
     # AF-6 (2026-10-23): effektive Untergrenze = max(je Benutzer, global
     # settings.token_revoked_before). iat ist seit AF-6 Pflicht-Claim; ein
     # unlesbares iat gilt bei gesetzter Untergrenze als widerrufen.
-    from services.session_revocation import effective_revoked_before_ts
+    from services.session_revocation import check_and_touch, check_unbound_token, effective_revoked_before_ts
     revoked_before_ts = effective_revoked_before_ts(user)
     if revoked_before_ts is not None:
         try:
@@ -349,6 +357,15 @@ def get_current_user(
             iat_ts = None
         if iat_ts is None or iat_ts < revoked_before_ts:
             raise credentials_exception
+    # C-H225-03: serverseitige Leerlaufgrenze (nicht nur im Renderer).
+    sid = payload.get("sid")
+    idle_reason = check_and_touch(db, user.id, sid) if sid else check_unbound_token(payload.get("iat"))
+    if idle_reason is not None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=f"Sitzung beendet ({idle_reason}) -- bitte erneut anmelden.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     # Sprint T2 (2026-06-08): Tenant-Cross-Check.
     # Wenn das Token einen tid-Claim enthaelt und der User in der DB einen
     # festen tenant_id hat: beide MUESSEN matchen, sonst 401 (Sicherheits-

@@ -2474,6 +2474,8 @@ def ensure_runtime_columns(target_engine: Engine | None = None) -> None:
         # nachvollziehbar war, WER WANN WELCHEN Entscheid getroffen hat oder
         # welcher Faelligkeitsanker davor galt. Siehe models/review.py::
         # ReviewTrigger + routers/review.py::resolve_trigger().
+        # C-H225-03: serverseitige Leerlaufgrenze der Sitzung.
+        'refresh_tokens': [('last_activity_at', 'TEXT')],
         'review_triggers': [
             ('resolution_decision', 'TEXT'),
             ('resolved_by', 'TEXT'),

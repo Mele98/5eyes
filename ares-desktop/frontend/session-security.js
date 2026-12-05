@@ -93,7 +93,12 @@
   // 3. Zwischenablage (DSV Art. 3): TOTP-Geheimnis, Wiederherstellungscodes,
   //    Einladungslinks und die Kalender-Adresse (enthaelt ein Token) blieben
   //    dauerhaft in der Zwischenablage (Windows-Verlauf/Cloud-Sync). Nach 60 s
-  //    wird sie geleert -- ausser es wurde inzwischen etwas anderes kopiert.
+  //    wird sie geleert -- C-H225-02: NUR wenn sie noch exakt das von Ares
+  //    kopierte Geheimnis enthaelt (readText-Vergleich). Kann der Inhalt nicht
+  //    gelesen werden, wird nichts geloescht (kein fremder Inhalt geht verloren).
+  //    Grenze: Kopiert der Nutzer manuell (markieren + Strg+C, Fallback
+  //    "manuell markieren"), laeuft das am Wrapper vorbei und wird NICHT
+  //    automatisch geleert. Den Windows-Zwischenablageverlauf leert Ares nicht.
   var CLIPBOARD_CLEAR_MS = 60 * 1000;
   var SENSITIVE_GLOBALS = ['__2faSecret', '__recoveryCodes', '__lastInviteLink', '__lastTeamInviteLink', '__calFeedUrl'];
   var pendingClear = null;
@@ -107,6 +112,19 @@
   function cancelPendingClear() {
     if (pendingClear) { clearTimeout(pendingClear); pendingClear = null; }
   }
+  async function clearIfUnchanged(clipboard, write, copied) {
+    // Desktop: Vergleich und Leeren im Hauptprozess; der Renderer liest nie.
+    var bridge = root.desktop;
+    if (bridge && typeof bridge.clearClipboardIfEquals === 'function') {
+      try { await bridge.clearClipboardIfEquals(copied); } catch (_err) { /* nichts loeschen */ }
+      return true;
+    }
+    if (typeof clipboard.readText !== 'function') return false;
+    var current;
+    try { current = await clipboard.readText(); } catch (_err) { return false; }
+    if (String(current) !== copied) return false;
+    try { await write.call(clipboard, ''); return true; } catch (_err) { return false; }
+  }
   function installClipboardGuard(clipboard) {
     if (!clipboard || typeof clipboard.writeText !== 'function' || clipboard.__aresClipboardGuard) return false;
     var original = clipboard.writeText;
@@ -114,9 +132,10 @@
       cancelPendingClear();
       var result = original.call(clipboard, text);
       if (isSensitiveClipboardText(text)) {
+        var copied = String(text);
         pendingClear = setTimeout(function () {
           pendingClear = null;
-          try { original.call(clipboard, ''); } catch (_err) { /* best effort */ }
+          return clearIfUnchanged(clipboard, original, copied);
         }, CLIPBOARD_CLEAR_MS);
       }
       return result;
@@ -134,6 +153,7 @@
     noteActivity: noteActivity,
     installClipboardGuard: installClipboardGuard,
     isSensitiveClipboardText: isSensitiveClipboardText,
+    clearIfUnchanged: clearIfUnchanged,
     CLIPBOARD_CLEAR_MS: CLIPBOARD_CLEAR_MS,
     _setLastActivityForTest: function (ts) { lastActivity = ts; },
   };
