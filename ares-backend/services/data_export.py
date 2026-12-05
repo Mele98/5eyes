@@ -885,7 +885,7 @@ _EVIDENCE_TYPE_NOTES: dict[str, str] = {
     "suitability_evidence": _FIDLEG_DOCUMENTATION,
     "recommendation_evidence": _FIDLEG_DOCUMENTATION,
     "advisory_protocol": _FIDLEG_DOCUMENTATION,
-    "audit_trail": RETENTION_NOTES["audit_log"],
+    "audit_trail": RETENTION_NOTES.get("audit_log", ""),
 }
 
 

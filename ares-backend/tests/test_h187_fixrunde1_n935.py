@@ -33,6 +33,7 @@ def _frozen_install(tmp_path: Path, monkeypatch, lines: str) -> Path:
     for folder in (install, internal):
         (folder / ".env").write_text(lines, encoding="utf-8")
     monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setenv("DESKTOP_LAUNCH_TOKEN", "a" * 64)  # H-224: setzt die Desktop-Shell je Start
     monkeypatch.setattr(sys, "_MEIPASS", str(internal), raising=False)
     monkeypatch.setattr(sys, "executable", str(install / "ares-api.exe"))
     monkeypatch.chdir(install)
@@ -100,6 +101,8 @@ def test_direct_start_with_variable_never_activates_a_test_package(empty_session
     from core.risk_parameter_set import ReferenceDataPackageMissing
 
     monkeypatch.setattr(sys, "frozen", True, raising=False)
+
+    monkeypatch.setenv("DESKTOP_LAUNCH_TOKEN", "a" * 64)  # H-224: setzt die Desktop-Shell je Start
     monkeypatch.setenv(name, str(SMOKE_PACKAGE))
     monkeypatch.setattr(pe, "settings", Settings())
     assert pe.settings.ic_release_required and not pe.settings.runtime_reference_seed_allowed
@@ -132,6 +135,8 @@ def test_strategy_self_test_computes_optimizer_in_simulated_exe(monkeypatch):
     from core.risk_parameter_set import IC_UNRELEASED_LABEL
 
     monkeypatch.setattr(sys, "frozen", True, raising=False)
+
+    monkeypatch.setenv("DESKTOP_LAUNCH_TOKEN", "a" * 64)  # H-224: setzt die Desktop-Shell je Start
     engine_before = database.engine
     db_file = Path(config.settings.db_path)
     existed = db_file.exists()
@@ -164,6 +169,8 @@ def test_strategy_self_test_without_activated_package_is_refused_in_exe(monkeypa
     import packaging_selftest_strategy as st
 
     monkeypatch.setattr(sys, "frozen", True, raising=False)
+
+    monkeypatch.setenv("DESKTOP_LAUNCH_TOKEN", "a" * 64)  # H-224: setzt die Desktop-Shell je Start
     monkeypatch.setattr(config, "strategy_self_test_reference_package", lambda package: contextlib.nullcontext())
     result = st.run_strategy_self_test(str(SMOKE_PACKAGE))
     assert result["ok"] is False and result.get("reason_code") == "REFERENCE_DATA_PACKAGE_MISSING", result
@@ -330,6 +337,8 @@ def test_packaged_exe_does_not_seed_historic_annual_returns(tmp_path, monkeypatc
     import database
 
     monkeypatch.setattr(sys, "frozen", True, raising=False)
+
+    monkeypatch.setenv("DESKTOP_LAUNCH_TOKEN", "a" * 64)  # H-224: setzt die Desktop-Shell je Start
     engine = database.create_app_engine(db_path=str(tmp_path / "ret.db"), db_key=None)
     database.init_db(target_engine=engine)
     with engine.connect() as conn:
@@ -358,6 +367,8 @@ def test_backtest_without_released_annual_returns_is_typed_refusal_in_exe(tmp_pa
     from services.backtest_strategy import load_annual_returns_matrix
 
     monkeypatch.setattr(sys, "frozen", True, raising=False)
+
+    monkeypatch.setenv("DESKTOP_LAUNCH_TOKEN", "a" * 64)  # H-224: setzt die Desktop-Shell je Start
     engine = database.create_app_engine(db_path=str(tmp_path / "bt.db"), db_key=None)
     database.init_db(target_engine=engine)
     with sessionmaker(bind=engine)() as db:

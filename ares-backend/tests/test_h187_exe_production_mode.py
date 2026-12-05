@@ -193,6 +193,8 @@ def test_packaged_exe_never_seeds_house_assumptions(empty_session, monkeypatch):
     from core.risk_parameter_set import ReferenceDataPackageMissing
 
     monkeypatch.setattr(sys, "frozen", True, raising=False)
+
+    monkeypatch.setenv("DESKTOP_LAUNCH_TOKEN", "a" * 64)  # H-224: setzt die Desktop-Shell je Start
     assert pe.settings.production_mode and pe.settings.ic_release_required
     with empty_session() as session:
         with pytest.raises(ReferenceDataPackageMissing, match="freigegebene Referenzdaten"):
@@ -215,6 +217,8 @@ def test_self_test_package_allows_seeding_without_fee_and_without_ic_release(emp
     import services.portfolio_engine as pe
 
     monkeypatch.setattr(sys, "frozen", True, raising=False)
+
+    monkeypatch.setenv("DESKTOP_LAUNCH_TOKEN", "a" * 64)  # H-224: setzt die Desktop-Shell je Start
     package = config.load_test_reference_package(str(SMOKE_PACKAGE))
     with config.strategy_self_test_reference_package(package):
         assert pe.settings.ic_release_required is False  # rechnen erlaubt ...
@@ -233,6 +237,8 @@ def test_self_test_package_with_foreign_template_hash_is_rejected(empty_session,
     from core.risk_parameter_set import ReferenceDataPackageMissing
 
     monkeypatch.setattr(sys, "frozen", True, raising=False)
+
+    monkeypatch.setenv("DESKTOP_LAUNCH_TOKEN", "a" * 64)  # H-224: setzt die Desktop-Shell je Start
     data = json.loads(SMOKE_PACKAGE.read_text(encoding="utf-8"))
     data["reference_data"]["sha256"] = "0" * 64
     with config.strategy_self_test_reference_package(data):

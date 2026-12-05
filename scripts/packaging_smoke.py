@@ -98,6 +98,10 @@ BACKEND_ROOT = REPO_ROOT / 'ares-backend'
 SCHEMA_SQL = BACKEND_ROOT / 'ares_schema.sql'
 FONT_DIR = BACKEND_ROOT / 'assets' / 'fonts'
 EXPECTED_APP = 'Ares API'
+# H-224: wie die Desktop-Shell (ares-desktop/main.js) -- je Lauf ein Startgeheimnis,
+# das Backend lehnt ohne passenden Kopf X-Ares-Launch jede Anfrage ab (ausser /health).
+SMOKE_LAUNCH_TOKEN = secrets.token_hex(32)
+LAUNCH_HEADER = 'X-Ares-Launch'
 EXE_NAME = 'ares-api.exe'
 
 # Archivnamen innerhalb der PyInstaller-EXE (siehe ares-desktop/scripts/build-backend.js).
@@ -467,7 +471,7 @@ def port_open(port: int) -> bool:
 def http_request(url: str, *, method: str = 'GET', json_body: object | None = None,
                  headers: Mapping[str, str] | None = None,
                  timeout: float = 5.0) -> tuple[int, dict, bytes]:
-    all_headers = {'Accept': '*/*', **(headers or {})}
+    all_headers = {'Accept': '*/*', LAUNCH_HEADER: SMOKE_LAUNCH_TOKEN, **(headers or {})}
     data = None
     if json_body is not None:
         data = json.dumps(json_body).encode('utf-8')
@@ -1109,6 +1113,7 @@ def isolated_env(root: Path, port: int, db_path: Path) -> dict[str, str]:
         'TMP': str(root / 'tmp'),
         'PYTHONUNBUFFERED': '1',
         'APP_ENV': 'development',
+        'DESKTOP_LAUNCH_TOKEN': SMOKE_LAUNCH_TOKEN,
         'APP_HOST': '127.0.0.1',
         'APP_PORT': str(port),
         'DB_PATH': str(db_path),
@@ -1496,6 +1501,19 @@ def run_start_smoke(exe: Path, timeout: float, grace: float, keep: bool) -> None
                 if status != 200:
                     fail(f'/health/live antwortet HTTP {status}.')
                 log('OK /health/live')
+
+                # H-224: Startgeheimnis im gepackten Build wirksam (fremde Seite
+                # mit Ursprung "null" kennt es nicht; DNS-Rebinding -> fremder Host).
+                status, _, body = http_request(base + '/auth/me', headers={LAUNCH_HEADER: 'falsch', 'Origin': 'null'})
+                if status != 403 or b'DESKTOP_LAUNCH_TOKEN_REQUIRED' not in body:
+                    fail(f'/auth/me ohne Startgeheimnis: HTTP {status} statt 403 DESKTOP_LAUNCH_TOKEN_REQUIRED.')
+                status, _, body = http_request(base + '/health/live', headers={'Host': 'attacker.example'})
+                if status != 400:
+                    fail(f'fremder Host-Kopf: HTTP {status} statt 400.')
+                status, _, _ = http_request(base + '/auth/me')
+                if status != 401:
+                    fail(f'/auth/me mit Startgeheimnis ohne Anmeldung: HTTP {status} statt 401.')
+                log('OK Startgeheimnis und Host-Allowlist wirksam')
 
                 status, headers, body = http_get(base + '/reporting')
                 ctype = {k.lower(): v for k, v in headers.items()}.get('content-type', '')

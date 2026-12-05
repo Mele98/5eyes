@@ -198,6 +198,7 @@ def test_unreleased_parameters_fail_closed_in_production(monkeypatch):
 
     monkeypatch.setattr(settings, "app_env", "development")
     monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setenv("DESKTOP_LAUNCH_TOKEN", "a" * 64)  # H-224: setzt die Desktop-Shell je Start
     assert settings.ic_release_required is True
     with pytest.raises(ParameterSetMissing):
         assert_release_allowed(record, release_required=settings.ic_release_required)

@@ -9,6 +9,8 @@ from typing import Any, Callable
 
 from sqlalchemy import and_, func, or_, select, text
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.util import identity_key
+
 from models.review import AuditChainVerificationStatus, AuditLog, AuditLogSequenceCounter
 from models.users import User
 import database
@@ -289,7 +291,8 @@ def log(
     # unveraenderliche Protokoll -- er blieb nach einer Loeschung stehen. Die
     # Konto-ID bleibt (Nachvollziehbarkeit), der Name wird nicht protokolliert.
     if actor is None and user_id:
-        actor = db.get(User, user_id)
+        # Ohne Zusatzabfrage: das handelnde Konto ist in der Request-Session geladen.
+        actor = db.identity_map.get(identity_key(User, user_id))
     if getattr(actor, "role", None) == "client":
         user_name = CLIENT_PORTAL_AUDIT_NAME
     payload = _audit_integrity_payload(

@@ -27,6 +27,7 @@ def test_available_only_outside_production_and_packaged(monkeypatch):
     monkeypatch.delattr(sys, "frozen", raising=False)
     assert settings.foundation_example_available is True
     monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setenv("DESKTOP_LAUNCH_TOKEN", "a" * 64)  # H-224: setzt die Desktop-Shell je Start
     assert settings.foundation_example_available is False
     monkeypatch.delattr(sys, "frozen", raising=False)
     monkeypatch.setattr(settings, "app_env", "production")
@@ -38,6 +39,7 @@ def test_packaged_install_blocks_endpoint_and_creates_nothing(session_factory, m
     monkeypatch.setattr(system_router, "upsert_foundation_example_case",
                         lambda db, user: calls.append(1) or {"status": "created"})
     monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setenv("DESKTOP_LAUNCH_TOKEN", "a" * 64)  # H-224: setzt die Desktop-Shell je Start
     try:
         with _client(session_factory) as client:
             response = client.post("/admin/system/foundation-example")
