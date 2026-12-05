@@ -101,6 +101,7 @@ derzeit 3 Dateien, deren Pfad einen frueheren Produktnamen enthaelt.
 | `docs/adr/ADR-013-tax-plugin-architecture.md` | KEEP | Architekturentscheid (Ordner wird von Test gelesen) |
 | `docs/adr/ADR-014-engine-module-split-plan.md` | KEEP | Architekturentscheid (Ordner wird von Test gelesen) |
 | `docs/adr/ADR-015-haus-prior-kappa-v1.md` | KEEP | Architekturentscheid (Ordner wird von Test gelesen) |
+| `docs/adr/ADR-016-bank-selbstbetrieb-integration.md` | KEEP | Architekturentscheid Selbstbetrieb und Integration (von Test gelesen) |
 | `docs/adr/README.md` | KEEP | Architekturentscheid (Ordner wird von Test gelesen) |
 | `docs/architecture/tax-plugin-sdk.md` | KEEP | Entwickler: Schnittstelle fuer Steuer-Plugins |
 | `docs/audits/2026-05-25-advisory-report-audit.md` | ARCHIVE | Audit-Bericht, historisch |
@@ -179,6 +180,7 @@ derzeit 3 Dateien, deren Pfad einen frueheren Produktnamen enthaelt.
 | `docs/audits/2026-10-05-core-function-audit-coverage-and-release-readiness-reconciliation.md` | ARCHIVE | Audit-Bericht, historisch |
 | `docs/audits/2026-10-05-depotcheck-end-to-end-product-identity-and-publication-integrity-audit.md` | ARCHIVE | Audit-Bericht, historisch |
 | `docs/audits/2026-10-05-sub-asset-risk-aggregation-cache-and-replay-integrity-audit.md` | ARCHIVE | Audit-Bericht, historisch |
+| `docs/bank/README.md` | KEEP | Institut: Selbstbetrieb, Vertrauensgrenzen, Verantwortungen (von Test gelesen) |
 | `docs/bugs/Gesamtvermoegen_Depot_komische_Zeichen.png` | ARCHIVE | Bug-Screenshot |
 | `docs/bugs/Neues_Mandat_Anlegen_Button_verbessern.png` | ARCHIVE | Bug-Screenshot |
 | `docs/cma_import_workflow.md` | KEEP | Betreiber/CIO: Quartals-Update der Kapitalmarktannahmen |
