@@ -39,6 +39,7 @@ sys.modules["migrate_sqlite_to_postgres"] = migrator
 _spec.loader.exec_module(migrator)
 
 NOW = "2026-12-04T12:00:00Z"
+TARGET_ENV = "ARES_H223_TEST_TARGET_URL"
 
 
 @pytest.fixture()
@@ -154,14 +155,14 @@ def test_refuses_target_on_other_alembic_revision(source, target):
         migrator.migrate(source, target)
 
 
-def test_cli_reports_refusal_with_exit_1(source, target, tmp_path, capsys):
-    target_url = target.url.render_as_string(hide_password=False)
+def test_cli_reports_refusal_with_exit_1(source, target, tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv(TARGET_ENV, target.url.render_as_string(hide_password=False))
     missing = tmp_path / "gibt-es-nicht.db"
-    assert migrator.main(["--source", str(missing), "--target", target_url]) == 2
+    assert migrator.main(["--source", str(missing), "--target-env", TARGET_ENV]) == 2
     with target.begin() as conn:
         conn.execute(text("UPDATE alembic_version SET version_num = 'e5f1a3c7d9b2'"))
     src = source.url.database
-    assert migrator.main(["--source", src, "--target", target_url]) == 1
+    assert migrator.main(["--source", src, "--target-env", TARGET_ENV]) == 1
     assert "ABGELEHNT" in capsys.readouterr().err
 
 
@@ -179,10 +180,11 @@ def test_cli_as_separate_process_migrates_with_report(source, target, tmp_path):
     import os as _os
     import subprocess
 
-    env = dict(_os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="utf-8")
+    secret_url = target.url.render_as_string(hide_password=False)
+    env = dict(_os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="utf-8", **{TARGET_ENV: secret_url})
     proc = subprocess.run(
         [sys.executable, str(BACKEND_ROOT / "scripts" / "migrate_sqlite_to_postgres.py"),
-         "--source", source.url.database, "--target", target.url.render_as_string(hide_password=False)],
+         "--source", source.url.database, "--target-env", TARGET_ENV],
         cwd=str(BACKEND_ROOT), env=env, capture_output=True, text=True, encoding="utf-8", timeout=600,
     )
     assert proc.returncode == 0, proc.stderr[-2000:]
@@ -191,15 +193,16 @@ def test_cli_as_separate_process_migrates_with_report(source, target, tmp_path):
     assert _count(target, "clients") == 1
 
 
-def test_cli_refuses_source_still_in_use(source, target, capsys):
+def test_cli_refuses_source_still_in_use(source, target, capsys, monkeypatch):
     """Laufende Quelle (offene schreibende Verbindung, WAL mit Seiten) -> Ablehnung."""
+    monkeypatch.setenv(TARGET_ENV, target.url.render_as_string(hide_password=False))
     src = source.url.database
     running = source.connect()
     try:
         running.execute(text("UPDATE clients SET last_name = 'Laufend' WHERE id = 'c-1'"))
         running.commit()
         assert Path(f"{src}-wal").stat().st_size > 0
-        code = migrator.main(["--source", src, "--target", target.url.render_as_string(hide_password=False)])
+        code = migrator.main(["--source", src, "--target-env", TARGET_ENV])
     finally:
         running.close()
         source.dispose()
@@ -229,18 +232,18 @@ def _target_digest(engine) -> str:
     return hashlib.sha256(repr((counts, [tuple(r) for r in triggers], chain)).encode()).hexdigest()
 
 
-def test_source_url_and_source_are_mutually_exclusive_and_share_the_wal_refusal(source, target, capsys):
-    target_url = target.url.render_as_string(hide_password=False)
+def test_source_url_and_source_are_mutually_exclusive_and_share_the_wal_refusal(source, target, capsys, monkeypatch):
+    monkeypatch.setenv(TARGET_ENV, target.url.render_as_string(hide_password=False))
     src = source.url.database
     with pytest.raises(SystemExit):
-        migrator.main(["--source", "dummy.db", "--source-url", f"sqlite:///{src}", "--target", target_url])
+        migrator.main(["--source", "dummy.db", "--source-url", f"sqlite:///{src}", "--target-env", TARGET_ENV])
     before = _target_digest(target)
     running = source.connect()
     try:
         running.execute(text("UPDATE clients SET last_name = 'Laufend' WHERE id = 'c-1'"))
         running.commit()
         assert Path(f"{src}-wal").stat().st_size > 0
-        code = migrator.main(["--source-url", f"sqlite:///{src}", "--target", target_url])
+        code = migrator.main(["--source-url", f"sqlite:///{src}", "--target-env", TARGET_ENV])
     finally:
         running.close()
         source.dispose()
@@ -346,6 +349,61 @@ def test_sqlcipher_source_migrates_through_the_shared_key_path(tmp_path, target,
         conn.exec_driver_sql("PRAGMA wal_checkpoint(TRUNCATE)")
     engine.dispose()
     assert b"SQLite format 3" not in path.read_bytes()[:16]  # wirklich verschluesselt
-    target_url = target.url.render_as_string(hide_password=False)
-    assert migrator.main(["--source", str(path), "--target", target_url]) == 0
+    monkeypatch.setenv(TARGET_ENV, target.url.render_as_string(hide_password=False))
+    assert migrator.main(["--source", str(path), "--target-env", TARGET_ENV]) == 0
+    assert _count(target, "clients") == 1
+
+
+# ---------------------------------------------------------------------------
+# C-H225-01: Owner-Passwort nie in Prozessargumenten
+# ---------------------------------------------------------------------------
+
+SYNTHETIC_SECRET = "H225-Synthetisch-Geheim-7731"
+
+
+def test_target_with_password_in_argv_is_refused_before_any_connection(source, target, capsys, monkeypatch):
+    """Passwort in --target -> typisierter Abbruch VOR create_engine; Geheimnis nie in Ausgaben."""
+    url = target.url.set(password=SYNTHETIC_SECRET).render_as_string(hide_password=False)
+    before = _target_digest(target)
+    created = []
+    monkeypatch.setattr(migrator, "create_engine", lambda *a, **k: created.append(a) or pytest.fail("Verbindung"))
+    code = migrator.main(["--source", source.url.database, "--target", url])
+    out = capsys.readouterr()
+    assert code == 1 and created == []
+    assert "TARGET_SECRET_IN_ARGV" in out.err
+    assert SYNTHETIC_SECRET not in out.err + out.out
+    assert _target_digest(target) == before
+
+
+def test_target_env_missing_is_typed_refusal(source, capsys, monkeypatch):
+    monkeypatch.delenv("ARES_H225_NICHT_GESETZT", raising=False)
+    code = migrator.main(["--source", source.url.database, "--target-env", "ARES_H225_NICHT_GESETZT"])
+    assert code == 1 and "TARGET_ENV_MISSING" in capsys.readouterr().err
+
+
+def test_target_and_target_env_are_mutually_exclusive(source):
+    with pytest.raises(SystemExit):
+        migrator.main(["--source", source.url.database, "--target", "postgresql+psycopg://o@h/db",
+                       "--target-env", TARGET_ENV])
+    with pytest.raises(SystemExit):
+        migrator.main(["--source", source.url.database])
+
+
+def test_passwordless_target_uses_protected_passfile(source, target, tmp_path, monkeypatch, capsys):
+    """Passwortlose URL in argv + Passwort aus geschuetzter libpq-Passwortdatei -> Migration erfolgreich."""
+    url = target.url
+    if not url.password:
+        pytest.skip("Test-Datenbank ohne Passwort: PGPASSFILE-Pfad nicht pruefbar")
+    passfile = tmp_path / "pgpass.conf"
+    passfile.write_text(
+        f"{url.host or 'localhost'}:{url.port or 5432}:{url.database}:{url.username}:{url.password}\n",
+        encoding="utf-8")
+    passfile.chmod(0o600)
+    monkeypatch.setenv("PGPASSFILE", str(passfile))
+    bare = url.set(password=None).render_as_string(hide_password=False)
+    from sqlalchemy.engine import make_url
+
+    assert make_url(bare).password is None
+    assert migrator.main(["--source", source.url.database, "--target", bare]) == 0
+    assert f":{url.password}@" not in capsys.readouterr().err
     assert _count(target, "clients") == 1

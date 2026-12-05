@@ -31,9 +31,20 @@ SQLCipher-Schluessel kommt wie bei der App aus DB_KEY/DB_KEY_FILE, nie aus argv.
 Die Kundendaten-Verschluesselung (pii-sealed, DEK pro Mandant) wird byte-genau
 kopiert; der Server braucht danach dieselbe Master-KEK wie die Quelle.
 
-Aufruf (Owner-URL, nie die App-Rolle):
+Ziel-Zugang (C-H225-01): Das Passwort der Owner-Rolle steht NIE in einem
+Prozessargument (Prozessliste, Shell-Historie). Zwei Wege:
+
+* ``--target-env NAME``: Name einer Umgebungsvariable, die die vollstaendige
+  Owner-URL enthaelt (z. B. aus einem Secret-Store gesetzt);
+* ``--target URL`` ohne Passwort; das Passwort liefert libpq aus einer
+  geschuetzten Passwort-/Service-Datei (``PGPASSFILE``, ``PGSERVICEFILE``).
+
+Eine ``--target``-URL mit Passwort wird vor jeder Verbindung typisiert
+abgelehnt (``TARGET_SECRET_IN_ARGV``). Meldungen nennen die Ziel-URL nie.
+
+Aufruf (Owner-Rolle, nie die App-Rolle):
     python scripts/migrate_sqlite_to_postgres.py --source C:/pfad/ares.db \\
-        --target "postgresql+psycopg://owner:...@host/db" [--dry-run]
+        --target-env ARES_MIGRATION_TARGET_URL [--dry-run]
 """
 from __future__ import annotations
 
@@ -356,22 +367,52 @@ def _verify_audit_chain(conn, report: MigrationReport) -> None:
         raise MigrationRefused(f"Audit-Kette im Ziel nicht intakt: {result.get('errors')}")
 
 
+TARGET_SECRET_IN_ARGV = (
+    "TARGET_SECRET_IN_ARGV: --target darf kein Passwort enthalten (Prozessliste/Shell-Historie). "
+    "--target-env NAME verwenden oder das Passwort ueber PGPASSFILE/PGSERVICEFILE bereitstellen."
+)
+
+
+def resolve_target_url(target: str | None, target_env: str | None) -> str:
+    """Ziel-URL ohne Geheimnis in argv; Fehlermeldungen enthalten die URL nie."""
+    import os
+
+    if target_env:
+        raw = os.environ.get(target_env, "").strip()
+        if not raw:
+            raise MigrationRefused(f"TARGET_ENV_MISSING: Umgebungsvariable {target_env} ist leer oder nicht gesetzt.")
+    else:
+        raw = str(target or "").strip()
+    try:
+        target_url = make_url(raw)
+    except ArgumentError:
+        raise MigrationRefused("TARGET_URL_INVALID: Ziel ist keine gueltige Datenbank-URL.") from None
+    if not target_env and target_url.password:
+        raise MigrationRefused(TARGET_SECRET_IN_ARGV)
+    if not target_url.get_backend_name().startswith("postgresql"):
+        raise MigrationRefused("TARGET_NOT_POSTGRES: Ziel muss PostgreSQL sein.")
+    return raw
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--source", help="SQLite-/SQLCipher-Datei der bisherigen Installation")
     group.add_argument("--source-url", help="statt --source: sqlite:///<Datei> (ohne Schluessel; DB_KEY/DB_KEY_FILE)")
-    parser.add_argument("--target", required=True, help="PostgreSQL-URL der Owner-Rolle")
+    target_group = parser.add_mutually_exclusive_group(required=True)
+    target_group.add_argument("--target-env", help="Name der Umgebungsvariable mit der Owner-URL (empfohlen)")
+    target_group.add_argument("--target", help="Owner-URL OHNE Passwort (Passwort via PGPASSFILE/PGSERVICEFILE)")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
     try:
+        target_url = resolve_target_url(args.target, args.target_env)
         path = resolve_source_file(args.source, args.source_url)
         refuse_source_in_use(path)
     except MigrationRefused as exc:
         print(f"ABGELEHNT: {exc}", file=sys.stderr)
         return 2 if str(exc).startswith("Quelle fehlt") else 1
     source = source_engine(path)
-    target = create_engine(args.target, future=True)
+    target = create_engine(target_url, future=True, hide_parameters=True)
     try:
         report = migrate(source, target, dry_run=args.dry_run)
     except MigrationRefused as exc:
