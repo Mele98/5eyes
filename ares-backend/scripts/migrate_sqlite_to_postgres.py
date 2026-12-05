@@ -18,6 +18,15 @@ Ablauf (fail-closed, eine Transaktion):
 5. Nachweis: Zeilenzahl je Tabelle identisch; die Audit-Kette wird im Ziel
    geprueft (``services.audit.verify_audit_chain``). Abweichung -> Rollback.
 
+Stabiler Quellstand (C-H221-01): genau EINE Quellverbindung haelt vom ersten
+Lesen (Planung) bis zur letzten Tabelle eine Schreibsperre (``BEGIN IMMEDIATE``,
+kurze Wartefrist). Ein laufender Schreiber laesst den Lauf vor jeder Ziel-
+aenderung scheitern; waehrend der Kopie kann niemand schreiben. Vor dem Commit
+wird zusaetzlich geprueft, dass sich die Quelle nicht veraendert hat
+(``PRAGMA data_version``). ``--source`` und ``--source-url`` schliessen sich aus
+und fuehren ueber denselben Pfad zu einer lokalen SQLite-/SQLCipher-Datei; der
+SQLCipher-Schluessel kommt wie bei der App aus DB_KEY/DB_KEY_FILE, nie aus argv.
+
 ``--dry-run`` fuehrt alles aus und rollt am Ende zurueck (Bericht ohne Wirkung).
 Die Kundendaten-Verschluesselung (pii-sealed, DEK pro Mandant) wird byte-genau
 kopiert; der Server braucht danach dieselbe Master-KEK wie die Quelle.
@@ -38,8 +47,10 @@ BACKEND_ROOT = Path(__file__).resolve().parents[1]
 if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
-from sqlalchemy import MetaData, create_engine, inspect, text  # noqa: E402
-from sqlalchemy.engine import Engine  # noqa: E402
+from sqlalchemy import MetaData, create_engine, event, inspect, text  # noqa: E402
+from sqlalchemy.engine import Engine, make_url  # noqa: E402
+from sqlalchemy.exc import ArgumentError, OperationalError  # noqa: E402
+from sqlalchemy.pool import NullPool  # noqa: E402
 
 # Stammtabellen zuerst: einige Evidenztabellen haengen bewusst ohne Fremdschluessel
 # an Mandaten (Mandanten-Waechter per Trigger) und stehen in sorted_tables frueher.
@@ -56,6 +67,98 @@ BUSINESS_GUARD_TABLES = ("users", "clients")
 
 class MigrationRefused(RuntimeError):
     """Fail-closed: die Uebernahme wurde vor oder nach der Kopie abgelehnt."""
+
+
+SOURCE_LOCK_WAIT_MS = 2000
+SOURCE_IN_USE = "Die Quelle wird gerade beschrieben (laufende Ares-Installation?). Ares zuerst beenden."
+
+
+def resolve_source_file(source: str | None = None, source_url: str | None = None) -> Path:
+    """C-H221-01: ``--source`` und ``--source-url`` fuehren ueber denselben Pfad
+    zu GENAU einer lokalen SQLite-/SQLCipher-Datei. Abgelehnt: beide oder keine
+    Angabe, Speicher-DB, fremde Hosts/Dialekte, Schluessel in der URL."""
+    if bool(source) == bool(source_url):
+        raise MigrationRefused("Genau eine Quelle angeben: --source ODER --source-url.")
+    if source_url:
+        try:
+            url = make_url(source_url)
+        except ArgumentError as exc:
+            raise MigrationRefused("--source-url ist keine lesbare URL.") from exc
+        if url.get_backend_name() != "sqlite":
+            raise MigrationRefused("--source-url muss eine lokale SQLite-/SQLCipher-Datei sein.")
+        if url.password or url.username or url.host or url.port or url.query:
+            raise MigrationRefused(
+                "--source-url ohne Host, Benutzer, Schluessel oder Parameter angeben "
+                "(SQLCipher-Schluessel wie bei Ares ueber DB_KEY/DB_KEY_FILE).")
+        database = url.database or ""
+    else:
+        database = source or ""
+    if not database or database == ":memory:" or database.startswith("file:"):
+        raise MigrationRefused("Quelle muss eine Datei sein (keine Speicher-Datenbank).")
+    path = Path(database).expanduser().resolve()
+    if not path.is_file():
+        raise MigrationRefused(f"Quelle fehlt: {path}")
+    return path
+
+
+def refuse_source_in_use(path: Path) -> None:
+    """Eine beendete Installation hinterlaesst ein leeres oder kein WAL."""
+    wal = Path(f"{path}-wal")
+    if wal.is_file() and wal.stat().st_size > 0:
+        raise MigrationRefused("Die Quelle wird noch verwendet (SQLite-WAL nicht leer). Ares zuerst beenden.")
+
+
+def source_engine(path: Path) -> Engine:
+    """Quell-Engine fuer genau diese Datei: SQLCipher ueber den gemeinsamen
+    Schluesselpfad der App (database.apply_sqlcipher_key, Schluessel aus den
+    Einstellungen), sonst Klartext-SQLite. Ohne WAL-/Schema-Pragmas (die
+    Quelle wird nie veraendert); NullPool, damit nur die gehaltene Verbindung lebt."""
+    import database
+
+    url = database.sqlite_file_database_url(path)
+    if database._sqlcipher_enabled():
+        if not database.SQLCIPHER_AVAILABLE:
+            raise MigrationRefused("DB_USE_SQLCIPHER ist gesetzt, aber sqlcipher3 fehlt.")
+        engine = create_engine(url, module=database.sqlcipher3, poolclass=NullPool, future=True)
+        key = database.settings.db_key or ""
+
+        @event.listens_for(engine, "connect", insert=True)
+        def _key(dbapi_connection, _record):
+            database.apply_sqlcipher_key(dbapi_connection, key)
+    else:
+        engine = create_engine(url, poolclass=NullPool, future=True)
+    return engine
+
+
+class _HeldSource:
+    """Eine Quellverbindung mit Schreibsperre fuer den ganzen Lauf."""
+
+    def __init__(self, source: Engine):
+        if source.dialect.name != "sqlite":
+            raise MigrationRefused("Quelle ist keine SQLite-/SQLCipher-Datenbank.")
+        self.conn = source.connect().execution_options(isolation_level="AUTOCOMMIT")
+        try:
+            self.conn.exec_driver_sql(f"PRAGMA busy_timeout = {SOURCE_LOCK_WAIT_MS}")
+            self.conn.exec_driver_sql("BEGIN IMMEDIATE")
+        except OperationalError as exc:
+            self.conn.close()
+            raise MigrationRefused(SOURCE_IN_USE) from exc
+        self.data_version = self._data_version()
+
+    def _data_version(self) -> int:
+        return int(self.conn.exec_driver_sql("PRAGMA data_version").scalar() or 0)
+
+    def assert_unchanged(self) -> None:
+        if self._data_version() != self.data_version:
+            raise MigrationRefused("Die Quelle hat sich waehrend der Uebernahme veraendert -- Abbruch.")
+
+    def close(self) -> None:
+        try:
+            self.conn.exec_driver_sql("ROLLBACK")
+        except OperationalError:
+            pass
+        finally:
+            self.conn.close()
 
 
 @dataclass
@@ -110,29 +213,29 @@ def _check_target(target: Engine) -> None:
                 raise MigrationRefused(f"Ziel enthaelt bereits Fachdaten ({table}); keine Uebernahme in einen Bestand.")
 
 
-def _plan(source: Engine, meta: MetaData) -> tuple[list, MigrationReport]:
-    src_inspect = inspect(source)
+def _plan(conn, meta: MetaData) -> tuple[list, MigrationReport]:
+    src_inspect = inspect(conn)
     src_tables = set(src_inspect.get_table_names())
     report = MigrationReport(dry_run=False)
-    with source.connect() as conn:
-        for name in sorted(src_tables - SKIP_TABLES):
-            count = conn.execute(text(f"SELECT count(*) FROM {_qi(name)}")).scalar()
-            if name in LEGACY_UNUSED_TABLES and name not in meta.tables:
-                report.legacy_not_migrated[name] = int(count or 0)
+    # gehaltene Quellverbindung (C-H221-01): Planung im selben Stand wie die Kopie
+    for name in sorted(src_tables - SKIP_TABLES):
+        count = conn.execute(text(f"SELECT count(*) FROM {_qi(name)}")).scalar()
+        if name in LEGACY_UNUSED_TABLES and name not in meta.tables:
+            report.legacy_not_migrated[name] = int(count or 0)
+            continue
+        if count and name not in meta.tables:
+            raise MigrationRefused(f"Quelltabelle {name} ({count} Zeilen) fehlt im Ziel -- Abbruch statt Datenverlust.")
+        if not count:
+            continue
+        target_cols = {c.name for c in meta.tables[name].columns}
+        for col in src_inspect.get_columns(name):
+            if col["name"] in target_cols:
                 continue
-            if count and name not in meta.tables:
-                raise MigrationRefused(f"Quelltabelle {name} ({count} Zeilen) fehlt im Ziel -- Abbruch statt Datenverlust.")
-            if not count:
-                continue
-            target_cols = {c.name for c in meta.tables[name].columns}
-            for col in src_inspect.get_columns(name):
-                if col["name"] in target_cols:
-                    continue
-                filled = conn.execute(text(
-                    f"SELECT count(*) FROM {_qi(name)} WHERE {_qi(col['name'])} IS NOT NULL")).scalar()
-                if filled:
-                    raise MigrationRefused(
-                        f"Spalte {name}.{col['name']} ({filled} Werte) fehlt im Ziel -- Abbruch statt Datenverlust.")
+            filled = conn.execute(text(
+                f"SELECT count(*) FROM {_qi(name)} WHERE {_qi(col['name'])} IS NOT NULL")).scalar()
+            if filled:
+                raise MigrationRefused(
+                    f"Spalte {name}.{col['name']} ({filled} Werte) fehlt im Ziel -- Abbruch statt Datenverlust.")
     ordered = [meta.tables[n] for n in ROOT_TABLES if n in meta.tables]
     ordered += [t for t in meta.sorted_tables if t.name not in ROOT_TABLES and t.name not in SKIP_TABLES]
     report.skipped_empty_or_absent = sorted(t.name for t in ordered if t.name not in src_tables)
@@ -162,14 +265,23 @@ def _import_all_models() -> None:
         importlib.import_module(f"models.{module.name}")
 
 
-def migrate(source: Engine, target: Engine, *, dry_run: bool = False) -> MigrationReport:
+def migrate(source: Engine, target: Engine, *, dry_run: bool = False, _between_tables=None) -> MigrationReport:
+    """``_between_tables``: nur fuer Tests (Schreibversuch zwischen zwei Tabellen)."""
     _import_all_models()
     _check_target(target)
     meta = MetaData()
     meta.reflect(bind=target)
-    ordered, report = _plan(source, meta)
+    held = _HeldSource(source)
+    try:
+        return _migrate_held(held, target, meta, dry_run=dry_run, between_tables=_between_tables)
+    finally:
+        held.close()
+
+
+def _migrate_held(held: _HeldSource, target: Engine, meta: MetaData, *, dry_run: bool, between_tables) -> MigrationReport:
+    ordered, report = _plan(held.conn, meta)
     report.dry_run = dry_run
-    src_inspect = inspect(source)
+    src_inspect = inspect(held.conn)
     src_tables = set(src_inspect.get_table_names())
     names = [t.name for t in ordered]
     from models.snapshots import bulk_replication_scope
@@ -188,9 +300,10 @@ def migrate(source: Engine, target: Engine, *, dry_run: bool = False) -> Migrati
                 continue
             src_cols = {c["name"] for c in src_inspect.get_columns(table.name)}
             cols = [c for c in table.columns if c.name in src_cols]
-            with source.connect() as s:
-                rows = s.execute(text(
-                    f"SELECT {', '.join(_qi(c.name) for c in cols)} FROM {_qi(table.name)}")).all()
+            rows = held.conn.execute(text(
+                f"SELECT {', '.join(_qi(c.name) for c in cols)} FROM {_qi(table.name)}")).all()
+            if between_tables is not None and rows:
+                between_tables(table.name)
             if rows:
                 bools = _bool_columns(table)
                 conn.execute(table.insert(), [
@@ -215,6 +328,7 @@ def migrate(source: Engine, target: Engine, *, dry_run: bool = False) -> Migrati
             if actual != expected:
                 raise MigrationRefused(f"Zeilenzahl {table_name}: Quelle {expected}, Ziel {actual}.")
         _verify_audit_chain(conn, report)
+        held.assert_unchanged()
         if dry_run:
             trans.rollback()
         else:
@@ -244,23 +358,19 @@ def _verify_audit_chain(conn, report: MigrationReport) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--source", required=True, help="SQLite-Datei der bisherigen Installation")
-    parser.add_argument("--source-url", help="statt --source: SQLAlchemy-URL (z. B. SQLCipher)")
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument("--source", help="SQLite-/SQLCipher-Datei der bisherigen Installation")
+    group.add_argument("--source-url", help="statt --source: sqlite:///<Datei> (ohne Schluessel; DB_KEY/DB_KEY_FILE)")
     parser.add_argument("--target", required=True, help="PostgreSQL-URL der Owner-Rolle")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
-    source_url = args.source_url or f"sqlite:///{Path(args.source).resolve().as_posix()}"
-    if not args.source_url and not Path(args.source).is_file():
-        print(f"Quelle fehlt: {args.source}", file=sys.stderr)
-        return 2
-    wal = Path(f"{args.source}-wal")
-    if not args.source_url and wal.is_file() and wal.stat().st_size > 0:
-        # Eine laufende Ares-Installation schreibt noch in die Quelle; die
-        # Uebernahme bekaeme keinen festen Stand. Ares zuerst beenden.
-        print("ABGELEHNT: Die Quelle wird noch verwendet (SQLite-WAL nicht leer). Ares zuerst beenden.",
-              file=sys.stderr)
-        return 1
-    source = create_engine(source_url, future=True)
+    try:
+        path = resolve_source_file(args.source, args.source_url)
+        refuse_source_in_use(path)
+    except MigrationRefused as exc:
+        print(f"ABGELEHNT: {exc}", file=sys.stderr)
+        return 2 if str(exc).startswith("Quelle fehlt") else 1
+    source = source_engine(path)
     target = create_engine(args.target, future=True)
     try:
         report = migrate(source, target, dry_run=args.dry_run)

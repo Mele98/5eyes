@@ -744,17 +744,21 @@ jobs:
           cache-dependency-path: |
             ares-backend/requirements.txt
             ares-backend/requirements-dev.txt
+            ares-backend/requirements-sqlcipher.txt
 
       - name: Install dependencies
         working-directory: ares-backend
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements-dev.txt
+          # C-H221-01: Umzug einer echten SQLCipher-Quelle im Pflichtjob (kein Skip).
+          pip install --require-hashes --only-binary=:all: -r requirements-sqlcipher.txt
 
       - name: Run Postgres RLS adversarial tests
         working-directory: ares-backend
         env:
           POSTGRES_TEST_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/ares_rls
+          ARES_REQUIRE_SQLCIPHER: '1'
         # RLS-COVERAGE-GUARD-NOT-WIRED-IN-CI-001 (Kontrollrunde 2026-09-27):
         # test_rls_dynamic_table_coverage_guard.py wurde am 2026-08-17 explizit
         # als CI-Guard gebaut ("verhindert, dass eine neue tenant_id-Tabelle
