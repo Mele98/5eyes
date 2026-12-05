@@ -136,6 +136,9 @@ _DOCUMENTED_WINDOWS: dict[tuple[str, str, str], str] = {
         "Transaktion mit Rollback; PostgreSQL erzwingt FKs immer).",
     ("alembic/env.py", "run_migrations_online", "engine"):
         "Alembic-Migrationslauf (Postgres erzwingt FKs immer; SQLite nutzt create_all).",
+    ("scripts/migrate_sqlite_to_postgres.py", "source_engine", "engine"):
+        "Werkzeug (H-223, C-H221-01): Quell-Engine der Bestandsuebernahme; nur gelesen "
+        "(gehaltene Sperre, keine Schema-/WAL-Pragmas), SQLCipher ueber den gemeinsamen Schluesselpfad.",
     ("scripts/migrate_sqlite_to_postgres.py", "main", "engine"):
         "Werkzeug (H-223): Bestandsuebernahme; die SQLite-Quelle wird nur gelesen, das Ziel ist "
         "PostgreSQL (erzwingt FKs immer); eine Transaktion mit Zeilen- und Audit-Ketten-Nachweis.",

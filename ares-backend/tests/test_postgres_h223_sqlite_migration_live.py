@@ -206,3 +206,146 @@ def test_cli_refuses_source_still_in_use(source, target, capsys):
     assert code == 1 and "noch verwendet" in capsys.readouterr().err
     assert _count(target, "clients") == 0
 
+
+
+# ---------------------------------------------------------------------------
+# C-H221-01: stabiler Quellstand (eine gehaltene Quellverbindung mit Sperre)
+# ---------------------------------------------------------------------------
+
+def _target_digest(engine) -> str:
+    """Zielzustand: Zeilenzahl jeder Tabelle, Trigger-Status und Audit-Kette."""
+    import hashlib
+
+    with engine.connect() as conn:
+        conn.execute(text("SELECT set_config('app.rls_bypass', 'on', false)"))
+        tables = [r[0] for r in conn.execute(text(
+            "SELECT tablename FROM pg_tables WHERE schemaname = current_schema() ORDER BY tablename"))]
+        counts = [(t, conn.execute(text(f"SELECT count(*) FROM {_qi(t)}")).scalar()) for t in tables]
+        triggers = conn.execute(text(
+            "SELECT c.relname, t.tgname, t.tgenabled FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid "
+            "JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = current_schema() "
+            "AND NOT t.tgisinternal ORDER BY 1, 2")).all()
+        chain = conn.execute(text("SELECT string_agg(integrity_hash, ',' ORDER BY sequence) FROM audit_log")).scalar()
+    return hashlib.sha256(repr((counts, [tuple(r) for r in triggers], chain)).encode()).hexdigest()
+
+
+def test_source_url_and_source_are_mutually_exclusive_and_share_the_wal_refusal(source, target, capsys):
+    target_url = target.url.render_as_string(hide_password=False)
+    src = source.url.database
+    with pytest.raises(SystemExit):
+        migrator.main(["--source", "dummy.db", "--source-url", f"sqlite:///{src}", "--target", target_url])
+    before = _target_digest(target)
+    running = source.connect()
+    try:
+        running.execute(text("UPDATE clients SET last_name = 'Laufend' WHERE id = 'c-1'"))
+        running.commit()
+        assert Path(f"{src}-wal").stat().st_size > 0
+        code = migrator.main(["--source-url", f"sqlite:///{src}", "--target", target_url])
+    finally:
+        running.close()
+        source.dispose()
+    assert code == 1 and "noch verwendet" in capsys.readouterr().err
+    assert _target_digest(target) == before
+
+
+def test_source_url_rejects_memory_hosts_and_keys():
+    for url in ("sqlite://", "sqlite:///:memory:", "postgresql://u@h/db",
+                "sqlite+pysqlcipher://:geheim@/x.db", "sqlite:///x.db?cipher=aes"):
+        with pytest.raises(migrator.MigrationRefused):
+            migrator.resolve_source_file(source_url=url)
+    with pytest.raises(migrator.MigrationRefused, match="Genau eine Quelle"):
+        migrator.resolve_source_file()
+
+
+def test_writer_before_start_refuses_before_any_target_change(source, target):
+    before = _target_digest(target)
+    writer = source.connect().execution_options(isolation_level="AUTOCOMMIT")
+    writer.exec_driver_sql("BEGIN IMMEDIATE")
+    writer.exec_driver_sql("UPDATE clients SET last_name = 'Offen' WHERE id = 'c-1'")
+    try:
+        with pytest.raises(migrator.MigrationRefused, match="gerade beschrieben"):
+            migrator.migrate(source, target)
+    finally:
+        writer.exec_driver_sql("ROLLBACK")
+        writer.close()
+    assert _target_digest(target) == before
+
+
+def test_writer_between_two_tables_is_blocked_and_copy_stays_one_snapshot(source, target):
+    from sqlalchemy.exc import OperationalError
+
+    attempts = []
+
+    def try_write(_table):
+        if attempts:
+            return
+        other = create_engine(source.url, future=True, connect_args={"timeout": 0.2})
+        try:
+            with other.connect() as conn:
+                conn.exec_driver_sql("PRAGMA busy_timeout = 200")
+                try:
+                    conn.execute(text("UPDATE clients SET last_name = 'Zwischendurch' WHERE id = 'c-1'"))
+                    conn.commit()
+                    attempts.append("geschrieben")
+                except OperationalError:
+                    attempts.append("gesperrt")
+        finally:
+            other.dispose()
+
+    report = migrator.migrate(source, target, _between_tables=try_write)
+    assert attempts == ["gesperrt"]  # waehrend der Kopie kann niemand schreiben
+    with target.connect() as conn:
+        conn.execute(text("SELECT set_config('app.rls_bypass', 'on', false)"))
+        assert conn.execute(text("SELECT last_name FROM clients WHERE id = 'c-1'")).scalar() == "Muster"
+    assert report.audit_chain_ok is True
+
+
+def test_changed_source_is_detected_before_commit(source):
+    held = migrator._HeldSource(source)
+    try:
+        held.conn.exec_driver_sql("ROLLBACK")  # Sperre kuenstlich aufgehoben (Gegenprobe)
+        with source.begin() as other:
+            other.execute(text("UPDATE clients SET last_name = 'Anders' WHERE id = 'c-1'"))
+        with pytest.raises(migrator.MigrationRefused, match="veraendert"):
+            held.assert_unchanged()
+    finally:
+        held.conn.close()
+
+
+def test_sqlcipher_source_migrates_through_the_shared_key_path(tmp_path, target, monkeypatch):
+    """Positivkontrolle mit echter SQLCipher-Quelle (Schluessel aus den
+    Einstellungen wie bei Ares, nie aus argv). Im PostgreSQL-Pflichtjob ist
+    sqlcipher3 installiert (ARES_REQUIRE_SQLCIPHER=1 -> kein Skip)."""
+    import database
+    from config import settings
+
+    if not database.SQLCIPHER_AVAILABLE:
+        if os.getenv("ARES_REQUIRE_SQLCIPHER") == "1":
+            pytest.fail("sqlcipher3 fehlt im Pflichtjob")
+        pytest.skip("sqlcipher3 nicht installiert (lokal)")
+    key = "h223-sqlcipher-schluessel-0123456789abcdef"
+    monkeypatch.setattr(settings, "db_use_sqlcipher", True)
+    monkeypatch.setattr(settings, "db_key", key)
+    path = tmp_path / "verschluesselt.db"
+    from database import init_db
+    from models.clients import Client
+    from models.users import User
+    from services.auth import hash_password
+
+    path.touch()
+    engine = migrator.source_engine(path)
+    init_db(engine)
+    with sessionmaker(bind=engine)() as s:
+        s.add(User(id="u-c", username="berater-cipher", password_hash=hash_password("Passwort-H223-1"),
+                   full_name="Berater", role="advisor", is_active=1, tenant_id="main", created_at=NOW, updated_at=NOW))
+        s.flush()
+        s.add(Client(id="c-c", tenant_id="main", client_number="K-C", first_name="Ida", last_name="Chiffre",
+                     advisor_id="u-c", created_at=NOW, updated_at=NOW))
+        s.commit()
+    with engine.connect() as conn:
+        conn.exec_driver_sql("PRAGMA wal_checkpoint(TRUNCATE)")
+    engine.dispose()
+    assert b"SQLite format 3" not in path.read_bytes()[:16]  # wirklich verschluesselt
+    target_url = target.url.render_as_string(hide_password=False)
+    assert migrator.main(["--source", str(path), "--target", target_url]) == 0
+    assert _count(target, "clients") == 1
