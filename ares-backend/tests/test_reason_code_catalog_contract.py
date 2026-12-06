@@ -45,6 +45,9 @@ CATALOG = {m.value for m in ReasonCode}
 # mit Funktion und Anzahl: eine neue dynamische Stelle mit gleichem Text
 # (andere Funktion oder zusaetzliche Zeile) faellt auf (K-2-Review N1).
 KNOWN_UNRESOLVED: dict[tuple[str, str, str], int] = {
+    # H-226 B3b: der SCIM-Fehlerkoerper reicht den Code eines bereits geworfenen
+    # ScimError nur weiter (Codes an ihren Erzeugungsstellen katalogisiert).
+    ('services/scim_provisioning.py', 'ScimError.body', 'self.reason_code'): 1,
     # S4b (H-208 / C-H207-06): Durchreichung eines Startgrunds aus der
     # geschlossenen Allowlist core/startup_status.STARTUP_REASONS (alle Codes
     # katalogisiert; Gleichlauf Python/Desktop: test_h208_s4b_startup_status.py).
