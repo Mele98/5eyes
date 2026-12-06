@@ -48,6 +48,12 @@ KNOWN_UNRESOLVED: dict[tuple[str, str, str], int] = {
     # H-226 B3b: der SCIM-Fehlerkoerper reicht den Code eines bereits geworfenen
     # ScimError nur weiter (Codes an ihren Erzeugungsstellen katalogisiert).
     ('services/scim_provisioning.py', 'ScimError.body', 'self.reason_code'): 1,
+    # H-226 B5a: der RFC-9457-Problemkoerper unter /api/v1 reicht den Code eines
+    # bereits geworfenen DomainError/HTTPException weiter; HTTP_<status> nur fuer
+    # Framework-Fehler ohne eigenen Code.
+    ('routers/api_v1.py', 'ProblemRoute._handler', "str(code or f'HTTP_{exc.status_code}')"): 1,
+    ('routers/api_v1.py', 'ProblemRoute._handler', 'str(exc.reason_code)'): 1,
+    ('routers/api_v1.py', 'problem_response', 'reason_code'): 1,
     # S4b (H-208 / C-H207-06): Durchreichung eines Startgrunds aus der
     # geschlossenen Allowlist core/startup_status.STARTUP_REASONS (alle Codes
     # katalogisiert; Gleichlauf Python/Desktop: test_h208_s4b_startup_status.py).
