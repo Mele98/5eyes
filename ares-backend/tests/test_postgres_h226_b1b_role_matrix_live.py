@@ -237,3 +237,20 @@ def test_superuser_migrator_login_is_refused_in_hardened_env(matrix):
     assert exc.value.reason_code == SERVER_MIGRATOR_SUPERUSER_LOGIN
     # Die echte Migrator-Rolle besteht dieselbe Pruefung auch gehaertet.
     check_migrator_identity(matrix["migrator"], hardened=True)
+
+
+@pytest.mark.parametrize("which", ["app", "worker", "readonly", "audit_export"])
+def test_runtime_roles_are_not_owner_nosuperuser_nobypassrls(matrix, which):
+    """AC-21: Laufzeitrollen sind NOSUPERUSER und NOBYPASSRLS, besitzen kein
+    Objekt (not owner) und sind auch nicht Mitglied der Owner-Rolle -- sonst
+    erreichten sie ueber SET ROLE den DDL-Pfad und koennten RLS umschreiben."""
+    role = getattr(matrix["names"], which)
+    with matrix["admin"].connect() as conn:
+        sup, bypass = conn.execute(text(
+            "SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = :r"), {"r": role}).one()
+        owned = conn.execute(text(
+            "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "WHERE n.nspname = :s AND pg_get_userbyid(c.relowner) = :r"), {"s": matrix["schema"], "r": role}).scalar()
+        member_of_owner = conn.execute(text("SELECT pg_has_role(:r, :o, 'MEMBER')"),
+                                       {"r": role, "o": matrix["names"].owner}).scalar()
+    assert (sup, bypass, owned, member_of_owner) == (False, False, 0, False)

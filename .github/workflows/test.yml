@@ -832,6 +832,29 @@ jobs:
         # Schritt mit -v, damit der Joblog jeden Testfall einzeln belegt.
         run: python -m pytest tests/test_postgres_check_violation_422_live.py -v -rA
 
+      - name: PostgreSQL-TLS-Identitaet (H-226 B1, AC-20)
+        working-directory: ares-backend
+        env:
+          POSTGRES_TLS_TEST_REQUIRED: "1"
+          POSTGRES_TLS_TEST_PORT: "5433"
+        # Wegwerf-CA und Serverzertifikat fuer localhost; zweiter PostgreSQL mit
+        # ssl=on. Belegt: verify-full lehnt fremde CA und falschen Hostnamen ab,
+        # require verbindet trotz fremder CA (Grund fuer AC-34).
+        run: |
+          set -euo pipefail
+          d="$(mktemp -d)"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=Ares Test CA" -keyout "$d/ca.key" -out "$d/ca.crt" 2>/dev/null
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=Fremde CA" -keyout "$d/wrong.key" -out "$d/wrong-ca.crt" 2>/dev/null
+          openssl req -newkey rsa:2048 -nodes -subj "/CN=localhost" -keyout "$d/server.key" -out "$d/server.csr" 2>/dev/null
+          echo 'subjectAltName=DNS:localhost' > "$d/ext.cnf"
+          openssl x509 -req -in "$d/server.csr" -CA "$d/ca.crt" -CAkey "$d/ca.key" -CAcreateserial -days 1 -extfile "$d/ext.cnf" -out "$d/server.crt" 2>/dev/null
+          mkdir "$d/srv" && cp "$d/server.crt" "$d/server.key" "$d/srv/"
+          chmod 600 "$d/srv/server.key"
+          sudo chown 999:999 "$d/srv/server.key" "$d/srv/server.crt"
+          docker run -d --name pg-tls -p 5433:5432 -e POSTGRES_PASSWORD=postgres -v "$d/srv:/certs:ro" postgres:16             -c ssl=on -c ssl_cert_file=/certs/server.crt -c ssl_key_file=/certs/server.key
+          for _ in $(seq 1 60); do docker exec pg-tls pg_isready -U postgres -h 127.0.0.1 >/dev/null 2>&1 && break; sleep 2; done
+          POSTGRES_TLS_TEST_CA="$d/ca.crt" POSTGRES_TLS_TEST_WRONG_CA="$d/wrong-ca.crt"             python -m pytest tests/test_postgres_h226_b1_tls_identity_live.py -v -rA
+
   kern-integration-livetest:
     # H-167 Runde 2: KN-U gegen das echte integrierte KN-B-Backend, ohne
     # Route-Stub (eigener Job: das 15-Minuten-Budget von "Frontend Reporting
