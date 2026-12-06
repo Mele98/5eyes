@@ -13,7 +13,9 @@
 # - Laufzeit-Image ohne Build-Werkzeuge, ohne Shell, ohne Tests, ohne .env;
 # - laeuft als unprivilegierter Benutzer 10001; Root-Dateisystem kann
 #   read-only gemountet werden (beschreibbar nur /tmp);
-# - SERVER_PROFILE=true: ohne Betriebswerte startet kein Prozess.
+# - SERVER_PROFILE=true: ohne Betriebswerte startet kein Prozess. DB_PATH zeigt
+#   bewusst auf einen nie benutzten Pfad: im Serverprofil gilt nur PostgreSQL
+#   (DATABASE_URL); der Owner-DB-Schutz bleibt unveraendert aktiv.
 #
 # Build (Kontext = Repository-Wurzel):
 #   docker build -f ares-backend/container/Dockerfile -t ares-server:<version> .
@@ -43,6 +45,7 @@ ENV PATH=/opt/venv/bin:$PATH \
     PYTHONUNBUFFERED=1 \
     HOME=/tmp \
     LOG_DIR=/tmp/ares-logs \
+    DB_PATH=/tmp/ares-server/kein-sqlite-im-serverprofil.db \
     SERVER_PROFILE=true \
     PROCESS_ROLE=web
 RUN groupadd --system --gid 10001 ares \
