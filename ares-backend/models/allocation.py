@@ -1,6 +1,6 @@
-from sqlalchemy import BigInteger, Column, String, Integer, ForeignKey, Index, text
+from sqlalchemy import DDL, BigInteger, CheckConstraint, Column, String, Integer, ForeignKey, Index, UniqueConstraint, event, text
 from sqlalchemy.orm import relationship
-from database import Base
+from database import REFERENCE_PACKAGE_SQLITE_TRIGGERS, REFERENCE_PACKAGE_STATE_CHECK, Base, new_uuid
 
 
 class OptimizerPolicy(Base):
@@ -34,6 +34,17 @@ class OptimizerPolicy(Base):
     created_by = Column(String, ForeignKey("users.id"), nullable=False)
     created_at = Column(String, nullable=False)
     updated_at = Column(String, nullable=False)
+    # P5b (N-925-08 / M-4): IC-Freigabe der Risikoparameter dieser Policy --
+    # leer, bis das Anlagekomitee freigibt (nie vorbelegt). Nicht Teil des
+    # Abhaengigkeits-Hashs (Siegel bleiben beim Nachtrag der Spalten aktuell);
+    # der Freigabestatus ist im Parametersatz jeder Allokation gebunden.
+    ic_release_ref = Column(String, info={"advisory_hash_exempt": True})
+    ic_released_at = Column(String, info={"advisory_hash_exempt": True})
+    # C-H207-02: unveraenderliche Policy-Linie. Jede neu angelegte Policy
+    # (Erfassen, Klonen) beginnt eine eigene Linie; nur ein Kindentwurf
+    # derselben Linie (services/optimizer_policy_lifecycle.py::new_draft_version)
+    # uebernimmt sie. Teil der IC-Freigabereferenz und ihres Fingerabdrucks.
+    policy_line_id = Column(String, default=new_uuid, info={"advisory_hash_exempt": True})
 
     building_blocks = relationship("BuildingBlock", back_populates="policy")
     house_matrix_entries = relationship("HouseMatrix", back_populates="policy")
@@ -120,7 +131,7 @@ class TargetAllocation(Base):
     optimization_method = Column(String)  # 'house_matrix' | 'iterative' | 'stochastic'
     optimization_objective_value_milli = Column(BigInteger)  # objective in milli (Praezision)
     optimization_iterations = Column(Integer)
-    optimization_seed = Column(Integer)
+    optimization_seed = Column(BigInteger)  # H-222: 64-Bit-Seed (PG-Breite, Alembic b5e2c9d4a7f1)
     optimization_status = Column(String)  # 'converged' | 'converged_robustified' | 'diverged' | 'timeout' | 'fallback_house_matrix'
     # Phase 6: persistierte Stress-Auswertungen aus dem Solver (Phase 5.2),
     # JSON-serialisiertes dict[scenario_name, dict]. NULL bei house_matrix-Modus.
@@ -201,7 +212,7 @@ class OptimizerRun(Base):
     role = Column(String, nullable=False)  # 'shadow' | 'active'
     method = Column(String, nullable=False)  # 'stochastic' | 'fallback_house_matrix'
     status = Column(String, nullable=False)  # converged | converged_robustified | diverged | diverged_infeasible | fallback_house_matrix
-    seed = Column(Integer, nullable=False)
+    seed = Column(BigInteger, nullable=False)  # H-222: 64-Bit-Seed
     n_paths = Column(Integer, nullable=False, default=0)
     n_iterations = Column(Integer, nullable=False, default=0)
     n_starts_attempted = Column(Integer, nullable=False, default=0)
@@ -222,7 +233,7 @@ class OptimizerRun(Base):
     # validiert" und ist damit vom validierten Lauf unterscheidbar. Vorher
     # existierte kein Feld, dessen NULL-heit das ausdruecken konnte -- ein
     # nicht validierter Lauf war von einem validierten nicht zu trennen.
-    validation_seed = Column(Integer)
+    validation_seed = Column(BigInteger)  # H-222: 64-Bit-Seed
     validation_cube_hash = Column(String)
     validation_n_paths = Column(Integer)
     # OPTIMIZER-OBJECTIVE-CONTRACT-FREEZE-001 (2026-10-24): der eingefrorene
@@ -258,7 +269,7 @@ class CapitalMarketAssumption(Base):
          bleibt erhalten). valid_from = Datum, ab dem die neue Annahme in der
          Engine wirkt (scenario_inputs_from_cma liest nur is_current=1).
       3. Quelle/Datum dokumentieren (Roadmap #51 Kernforderung):
-         - source: Herkunft der Zahlen, z.B. "Pictet CMA 2026Q3" oder bei
+         - source: Herkunft der Zahlen, z.B. "Haus-CMA 2026Q3" oder bei
            manueller/konservativer Schaetzung "konservativ manuell".
          - source_date: ISO-Datum der zugrunde liegenden Publikation (kann
            von valid_from abweichen -- z.B. Research-Papier vom 2026-06-15,
@@ -466,3 +477,129 @@ class HouseMatrix(Base):
     updated_at = Column(String, nullable=False)
 
     policy = relationship("OptimizerPolicy", back_populates="house_matrix_entries")
+
+
+# ---------------------------------------------------------------------------
+# H-206 S1/S2: freigegebene Referenzpakete der Risikoparameter.
+#
+# Ein Referenzpaket (Format ``ares-reference-package/1``, core/reference_package.py)
+# traegt die IC-geschuetzten Risikoparameter einer Policy: Obergrenzen, House
+# Matrix und Bausteine (Risikoanteil je Unterklasse). Die Kapitalmarktannahmen
+# haben ihren eigenen Vier-Augen-Weg (CMA_POLICY, models/cma_policy.py).
+#
+# Lebenszyklus (services/optimizer_policy_lifecycle.py): DRAFT -> SUBMITTED ->
+# RELEASED -> SUPERSEDED/REVOKED, Abzweige DRAFT/SUBMITTED -> REJECTED. Inhalt
+# und Hash sind ab dem Import unveraenderlich (Trigger); die Freigabe verlangt
+# eine andere Person als den Vorbereiter (CHECK + Dienstlogik). Jede
+# Entscheidung steht append-only und hash-verkettet in
+# ``reference_package_decisions``. Globale Referenzdaten ohne Tenant-Spalte wie
+# ``optimizer_policies``, an die das Paket gebunden wird (Tier 1).
+# ---------------------------------------------------------------------------
+PACKAGE_STATUSES = ("DRAFT", "SUBMITTED", "RELEASED", "REJECTED", "REVOKED", "SUPERSEDED")
+DECISION_KINDS = ("IMPORT", "SUBMIT", "APPROVE", "REJECT", "REVOKE", "SUPERSEDE")
+
+
+class ReferencePackage(Base):
+    __tablename__ = "reference_packages"
+    __table_args__ = (
+        UniqueConstraint("package_id", "package_version", name="uq_reference_packages_id_version"),
+        UniqueConstraint("content_sha256", name="uq_reference_packages_content_sha256"),
+        Index(
+            "ux_reference_packages_one_released",
+            "package_id",
+            unique=True,
+            sqlite_where=text("status = 'RELEASED'"),
+            postgresql_where=text("status = 'RELEASED'"),
+        ),
+        CheckConstraint(
+            "status IN ('DRAFT','SUBMITTED','RELEASED','REJECTED','REVOKED','SUPERSEDED')",
+            name="ck_reference_packages_status",
+        ),
+        CheckConstraint(
+            "length(content_sha256) = 64 AND ltrim(content_sha256, '0123456789abcdef') = ''",
+            name="ck_reference_packages_hash_hex",
+        ),
+        CheckConstraint(
+            "status NOT IN ('RELEASED','SUPERSEDED','REVOKED') OR (released_by IS NOT NULL "
+            "AND released_at IS NOT NULL AND released_by <> prepared_by)",
+            name="ck_reference_packages_four_eyes",
+        ),
+        CheckConstraint(
+            "status <> 'REVOKED' OR (revoked_by IS NOT NULL AND revoked_at IS NOT NULL "
+            "AND revocation_reason IS NOT NULL AND length(trim(revocation_reason)) >= 10)",
+            name="ck_reference_packages_revocation",
+        ),
+        CheckConstraint(
+            "status <> 'REJECTED' OR (rejected_by IS NOT NULL AND rejected_at IS NOT NULL "
+            "AND rejection_reason IS NOT NULL AND length(trim(rejection_reason)) >= 10)",
+            name="ck_reference_packages_rejection",
+        ),
+        # H-208 (C-H207-03): je Status genau die passenden Entscheidungsangaben;
+        # alle zustandsfremden bleiben NULL (Textgleich: Alembic a7c3e9f1d2b4,
+        # ares_schema.sql).
+        CheckConstraint(
+            REFERENCE_PACKAGE_STATE_CHECK,
+            name="ck_reference_packages_state_fields",
+        ),
+    )
+
+    id = Column(String, primary_key=True)
+    package_id = Column(String, nullable=False)
+    package_version = Column(Integer, nullable=False)
+    format_version = Column(String, nullable=False)
+    canonical_payload_json = Column(String, nullable=False)
+    content_sha256 = Column(String(64), nullable=False)
+    source_filename = Column(String)
+    status = Column(String, nullable=False, default="DRAFT")
+    prepared_by = Column(String, ForeignKey("users.id"), nullable=False)
+    prepared_at = Column(String, nullable=False)
+    submitted_by = Column(String, ForeignKey("users.id"))
+    submitted_at = Column(String)
+    released_by = Column(String, ForeignKey("users.id"))
+    released_at = Column(String)
+    rejected_by = Column(String, ForeignKey("users.id"))
+    rejected_at = Column(String)
+    rejection_reason = Column(String)
+    revoked_by = Column(String, ForeignKey("users.id"))
+    revoked_at = Column(String)
+    revocation_reason = Column(String)
+    superseded_at = Column(String)
+    superseded_by_id = Column(String, ForeignKey("reference_packages.id"))
+    materialized_policy_id = Column(String, ForeignKey("optimizer_policies.id"))
+    created_at = Column(String, nullable=False)
+    updated_at = Column(String, nullable=False)
+
+
+class ReferencePackageDecision(Base):
+    """Append-only Entscheidungskette; ``event_hash`` verkettet jede
+    Entscheidung mit ihrer Vorgaengerin (``previous_event_hash``)."""
+
+    __tablename__ = "reference_package_decisions"
+    __table_args__ = (
+        UniqueConstraint("seq", name="uq_reference_package_decisions_seq"),
+        UniqueConstraint("event_hash", name="uq_reference_package_decisions_event_hash"),
+        CheckConstraint(
+            "decision IN ('IMPORT','SUBMIT','APPROVE','REJECT','REVOKE','SUPERSEDE')",
+            name="ck_reference_package_decisions_kind",
+        ),
+    )
+
+    id = Column(String, primary_key=True)
+    seq = Column(Integer, nullable=False)
+    package_row_id = Column(String, ForeignKey("reference_packages.id"), nullable=False)
+    decision = Column(String, nullable=False)
+    actor_id = Column(String, ForeignKey("users.id"), nullable=False)
+    actor_role_snapshot = Column(String, nullable=False)
+    decided_at = Column(String, nullable=False)
+    reason = Column(String)
+    package_hash = Column(String(64), nullable=False)
+    previous_event_hash = Column(String(64))
+    event_hash = Column(String(64), nullable=False)
+
+
+for _trigger_ddl in REFERENCE_PACKAGE_SQLITE_TRIGGERS:
+    event.listen(
+        ReferencePackageDecision.__table__,
+        "after_create",
+        DDL(_trigger_ddl).execute_if(dialect="sqlite"),
+    )
