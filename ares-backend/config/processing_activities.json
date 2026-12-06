@@ -484,7 +484,8 @@
         "refresh_tokens",
         "login_attempts",
         "login_lockouts",
-        "privacy_role_designations"
+        "privacy_role_designations",
+        "machine_clients"
       ],
       "recipients": [
         "Administration der Firma",
@@ -621,7 +622,6 @@
     "house_matrix": "Hausmatrix der Firma (Referenzdaten)",
     "jurisdiction_home_bias_defaults": "Jurisdiktions-Referenzdaten",
     "jurisdiction_profiles": "Jurisdiktions-Referenzdaten",
-    "machine_clients": "Registrierung der Integrationsclients (technische Client-ID, Mandant, Scopes; Antrag/Freigabe nur als Benutzer-ID)",
     "machine_dpop_proofs": "Hash verbrauchter DPoP-Nachweise (Wiederholungsschutz), keine Inhalte",
     "market_data_cache": "Marktdaten-Zwischenspeicher",
     "market_data_validation_log": "Pruefprotokoll der Marktdaten (Symbole und Abweichungen)",
