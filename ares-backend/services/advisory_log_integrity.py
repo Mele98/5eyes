@@ -306,7 +306,15 @@ class _LegacySealer:
                  "now": _now_utc()},
             )
             row = self._row(client_id)
-        self.keys[client_id] = (str(row[0]), str(row[1])) if row is not None and row[1] is not None else None
+        material = row[1] if row is not None else None
+        # H-226 B2: ein ueber den Schluesselprovider verpackter Schluessel (akw1.)
+        # ist hier nicht entpackbar (reines Modul ohne Provider). Kein Versiegeln
+        # mit falschem Schluessel und kein Abbruch: die Zeile bleibt Altbestand
+        # und wird wie bei einem fehlenden Schluessel gemeldet.
+        if material is None or str(material).startswith("akw1."):
+            self.keys[client_id] = None
+        else:
+            self.keys[client_id] = (str(row[0]), str(material))
         return self.keys[client_id]
 
     def seal(self, client_id, value):

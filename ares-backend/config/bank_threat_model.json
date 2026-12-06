@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "register_version": "2026-12-06.4",
+  "register_version": "2026-12-06.5",
   "title": "Bedrohungsmodell Selbstbetrieb und Integration (H-226 B0)",
   "method": "STRIDE je Vertrauensgrenze: jede Grenze deckt alle sechs Klassen ab, entweder mit Missbrauchsfaellen oder mit einer begruendeten Disposition (stride_dispositions). status=existing verlangt konkrete Testdateien (evidence) und Testfunktionen (evidence_tests); status=planned wird im genannten Paket mit Negativtest geschlossen. Ein Paket ist erst abgeschlossen, wenn alle seine Faelle existing sind.",
   "stride": {
@@ -400,7 +400,7 @@
       "boundary": "TB-07",
       "stride": "I",
       "scenario": "Schluessel-Verschluesselungsschluessel (KEK) wird aus Umgebung oder Dump gelesen.",
-      "control": "Externer Provider mit nicht exportierbarer KEK; kein Klartext-KEK in Ares.",
+      "control": "Externer Provider mit nicht exportierbarer KEK (HSM/KMIP/KMS); der Software-Schluesselbund ist in Produktion verboten. Offen: echtes HSM-Backend (PKCS#11).",
       "package": "B2",
       "status": "planned",
       "evidence": [],
@@ -411,22 +411,34 @@
       "boundary": "TB-07",
       "stride": "T",
       "scenario": "Daten-Schluessel eines Mandanten wird im Kontext eines anderen entpackt.",
-      "control": "AAD bindet Tenant, Zweck und Schluesselversion; falsche AAD sperrt.",
+      "control": "AAD bindet Zweck, Kunde, Provider und Schluesselversion; fremder Kunde, umetikettierte Version und Manipulation werden abgewiesen.",
       "package": "B2",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b2_kek_provider.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b2_kek_provider.py::test_envelope_of_another_client_is_rejected",
+        "ares-backend/tests/test_h226_b2_kek_provider.py::test_relabelled_version_and_tampering_are_rejected",
+        "ares-backend/tests/test_h226_b2_kek_provider.py::test_swapped_envelope_of_another_client_never_opens"
+      ]
     },
     {
       "id": "AC-24",
       "boundary": "TB-07",
       "stride": "D",
       "scenario": "Schluesselprovider faellt aus und Ares weicht auf Klartext aus.",
-      "control": "Typisierte Sperre bei Ausfall; kein Rueckfall auf lokalen Schluessel.",
+      "control": "Provider-Ausfall oder fehlender Provider sperrt typisiert (HTTP 503); kein Rueckfall auf Klartext oder Ersatzschluessel, keine Meldung 'geloescht'.",
       "package": "B2",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b2_kek_provider.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b2_kek_provider.py::test_provider_outage_blocks_typed_instead_of_plaintext_or_erased",
+        "ares-backend/tests/test_h226_b2_kek_provider.py::test_kek_errors_map_to_503_with_reason_code",
+        "ares-backend/tests/test_h226_b2_kek_provider.py::test_legacy_key_blocks_in_server_profile_until_rewrapped_then_rotates"
+      ]
     },
     {
       "id": "AC-25",

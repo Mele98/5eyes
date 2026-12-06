@@ -1,7 +1,8 @@
 """Serverprofil: einmaliger Migrator-Job (H-226 B1, ADR-016 E2).
 
 Einziger Prozess, der im Serverprofil DDL ausfuehrt: Alembic bis zum Kopf,
-Backfills, Row-Level-Security und Referenzdaten. Laeuft als eigener
+Backfills, Row-Level-Security und Referenzdaten; danach verpackt bzw.
+umverpackt er die Kundenschluessel ueber den Schluesselprovider (H-226 B2). Laeuft als eigener
 Deployment-Job mit der Owner-/Migrator-Verbindung und beendet sich danach.
 Web und Worker verbinden sich mit Rollen ohne Ownership und pruefen nur.
 
@@ -29,8 +30,13 @@ from config import (  # noqa: E402
     require_tenant_master_kek,
     settings,
 )
+from sqlalchemy.orm import Session  # noqa: E402
+
+from core.kek_provider import KekProviderError  # noqa: E402
 from database import engine  # noqa: E402
+from services.pii_vault import rewrap_client_pii_keys  # noqa: E402
 from services.server_profile import ServerProfileError, require_process_role, run_migrator  # noqa: E402
+from services.tax.parameters import seed_default_tax_parameter_sets  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -41,6 +47,17 @@ def main(argv: list[str] | None = None) -> int:
         ensure_tenant_master_kek(settings)
         require_tenant_master_kek(settings)
         result = run_migrator(engine)
+        with Session(bind=engine) as db:
+            seed_default_tax_parameter_sets(db)
+            db.commit()
+        # H-226 B2: Kundenschluessel verpacken (Altbestand) bzw. auf die aktuelle
+        # Schluesselversion umverpacken; Ergebnis ohne Schluesselmaterial.
+        with Session(bind=engine) as db:
+            result["client_pii_keys"] = rewrap_client_pii_keys(db)
+            db.commit()
+    except KekProviderError as exc:
+        print(json.dumps({"status": "refused", "reason_code": str(exc.reason_code)}), file=sys.stderr)
+        return 2
     except ServerProfileError as exc:
         print(json.dumps({"status": "refused", "reason_code": exc.reason_code}), file=sys.stderr)
         return 2

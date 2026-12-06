@@ -36,10 +36,11 @@ Loesung (Crypto-Shredding)
 
 Bewusste Grenzen (dokumentiert, nicht still)
 --------------------------------------------
-* Der Schluessel liegt in derselben DB (Schutz at rest: SQLCipher/Host-
-  Verschluesselung). Ziel ist Loeschbarkeit, nicht Zugriffsschutz gegen
-  DB-Leser -- ein Wrapping mit dem Tenant-KEK (services/tenant_crypto.py)
-  waere ein Ops-/Owner-Entscheid (neuer harter Betriebs-Abhaengigkeit).
+* Ohne Schluesselprovider (Desktop) liegt der Schluessel in derselben DB
+  (Schutz at rest: SQLCipher/Host-Verschluesselung); Ziel ist dort
+  Loeschbarkeit. Mit Schluesselprovider (Serverprofil, H-226 B2) wird er nur
+  als Umschlag ``akw1.`` gespeichert (core/kek_provider.py); Entpacken ist an
+  die Kunden-ID gebunden, ein Provider-Ausfall sperrt typisiert.
 * Forensische Reste: SQLite-Freelist/WAL bzw. PostgreSQL-Dead-Tuples bis
   VACUUM sowie bereits gezogene Backups/Exporte enthalten den Schluessel
   weiter, bis sie rotieren (gleiche offene Ops-Richtlinie wie fuer alle
@@ -52,6 +53,7 @@ Bewusste Grenzen (dokumentiert, nicht still)
 from __future__ import annotations
 
 import threading
+import uuid
 import weakref
 from datetime import datetime, timezone
 from typing import Any
@@ -59,7 +61,22 @@ from typing import Any
 from sqlalchemy import event, inspect as sa_inspect, text
 from sqlalchemy.orm import Session
 
+from core.kek_provider import (
+    KeyContext,
+    KekProviderError,
+    current_provider,
+    is_wrapped,
+    needs_rewrap,
+    require_current_provider,
+    rewrap_key,
+    server_profile_active,
+    unwrap_key,
+    wrap_key,
+)
+
 ENVELOPE_PREFIX = "pii-sealed:v1:"
+# H-226 B2: Zweck in den Zusatzdaten (AAD) verpackter Kundenschluessel.
+KEY_PURPOSE = "client_pii_key"
 
 # Append-only Tabellen mit versiegeltem Freitext: (Tabelle, Freitextspalte).
 SEALED_APPEND_ONLY_COLUMNS: tuple[tuple[str, str], ...] = (
@@ -109,10 +126,28 @@ def _now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
 
 
-def _fernet(key_material: str):
+def _key_bytes(key_material: str, client_id: str) -> bytes:
+    """H-226 B2: Kundenschluessel als Fernet-Key.
+
+    Verpackt (``akw1.``): ueber den Schluesselprovider entpacken, gebunden an die
+    Kunden-ID (AAD) -- ein untergeschobener Umschlag eines anderen Kunden wird
+    abgewiesen. Klartext (Altbestand): im Serverprofil gesperrt
+    (``PII_KEY_NOT_WRAPPED``), bis der Migrator ihn verpackt; ausserhalb
+    unveraendert (Desktop, Schutz at rest)."""
+    if is_wrapped(key_material):
+        return unwrap_key(require_current_provider(), key_material, KeyContext(KEY_PURPOSE, str(client_id)))
+    if server_profile_active():
+        raise KekProviderError(
+            "PII_KEY_NOT_WRAPPED",
+            "Kundenschluessel ist nicht verpackt; im Serverprofil zuerst den Migrator ausfuehren.",
+        )
+    return key_material.encode("ascii")
+
+
+def _fernet(key_material: str, client_id: str):
     from cryptography.fernet import Fernet
 
-    return Fernet(key_material.encode("ascii"))
+    return Fernet(_key_bytes(key_material, client_id))
 
 
 def is_sealed(value: Any) -> bool:
@@ -129,13 +164,19 @@ def _key_row(db: Session, client_id: str):
     ).first()
 
 
+def _new_key_material(key: bytes, client_id: str) -> str:
+    """Mit Schluesselprovider nur verpackt speichern (H-226 B2), sonst wie bisher."""
+    provider = current_provider()
+    if provider is None:
+        return key.decode("ascii")
+    return wrap_key(provider, key, KeyContext(KEY_PURPOSE, str(client_id)))
+
+
 def _ensure_key(db: Session, client_id: str):
     row = _key_row(db, client_id)
     if row is not None:
         return row
     from cryptography.fernet import Fernet
-
-    from database import new_uuid
 
     # ON CONFLICT DO NOTHING (SQLite >= 3.24 und PostgreSQL): zwei parallele
     # erste Versiegelungen fuer denselben Kunden erzeugen genau einen Schluessel.
@@ -147,8 +188,8 @@ def _ensure_key(db: Session, client_id: str):
         ),
         {
             "client_id": client_id,
-            "key_id": new_uuid(),
-            "key_material": Fernet.generate_key().decode("ascii"),
+            "key_id": str(uuid.uuid4()),
+            "key_material": _new_key_material(Fernet.generate_key(), client_id),
             "now": _now(),
         },
     )
@@ -175,7 +216,7 @@ def seal_for_client(db: Session, client_id: str | None, plaintext: Any) -> str |
             "Die Personendaten dieses Kunden wurden nach DSG Art. 32 geloescht "
             "(Schluessel vernichtet) -- neuer Freitext wird nicht gespeichert."
         )
-    token = _fernet(row.key_material).encrypt(value.encode("utf-8")).decode("ascii")
+    token = _fernet(row.key_material, client_id).encrypt(value.encode("utf-8")).decode("ascii")
     return f"{ENVELOPE_PREFIX}{row.key_id}:{token}"
 
 
@@ -331,7 +372,7 @@ def reveal(db: Session, value: Any, *, reader: KeyReader | None = None) -> str |
     from cryptography.fernet import InvalidToken
 
     try:
-        return _fernet(row.key_material).decrypt(token.encode("ascii")).decode("utf-8")
+        return _fernet(row.key_material, str(row.client_id)).decrypt(token.encode("ascii")).decode("utf-8")
     except (InvalidToken, ValueError):
         # L2c: ein beschaedigter Umschlag (z. B. angehaengter Text mit
         # Nicht-ASCII-Zeichen) ist unlesbar, kein Serverfehler.
@@ -448,14 +489,12 @@ def shred_client_keys(db: Session, client_id: str) -> int:
         info[_SHRED_HOOK_FLAG] = True
         event.listen(db, "after_commit", lambda _session: _invalidate_all_readers())
     if _key_row(db, client_id) is None:
-        from database import new_uuid
-
         db.execute(
             text(
                 "INSERT INTO client_pii_keys (client_id, key_id, key_material, created_at, shredded_at) "
                 "VALUES (:client_id, :key_id, NULL, :now, :now)"
             ),
-            {"client_id": client_id, "key_id": new_uuid(), "now": now},
+            {"client_id": client_id, "key_id": str(uuid.uuid4()), "now": now},
         )
     return shredded
 
@@ -497,4 +536,30 @@ def count_unsealed_rows(db: Session, client_id: str, mandate_ids: list[str]) -> 
         ).scalar()
         if n:
             counts[table] = int(n)
+    return counts
+
+
+def rewrap_client_pii_keys(db: Session) -> dict[str, int]:
+    """H-226 B2: Klartext-Altbestand verpacken und alte Schluesselversionen auf die
+    aktuelle umverpacken (Migrator, wiederholbar). Vernichtete Schluessel bleiben
+    unberuehrt. Optimistisch: nur wenn der Wert unveraendert ist (paralleler Lauf).
+    Ergebnis ohne Schluesselmaterial."""
+    provider = require_current_provider()
+    counts = {"wrapped": 0, "rotated": 0, "unchanged": 0}
+    rows = db.execute(text(
+        "SELECT client_id, key_material FROM client_pii_keys WHERE key_material IS NOT NULL"
+    )).all()
+    for client_id, material in rows:
+        if not needs_rewrap(provider, material):
+            counts["unchanged"] += 1
+            continue
+        ctx = KeyContext(KEY_PURPOSE, str(client_id))
+        legacy = not is_wrapped(material)
+        new = rewrap_key(provider, material, ctx, plaintext_key=material.encode("ascii") if legacy else None)
+        db.execute(
+            text("UPDATE client_pii_keys SET key_material = :new "
+                 "WHERE client_id = :client_id AND key_material = :old"),
+            {"new": new, "client_id": client_id, "old": material},
+        )
+        counts["wrapped" if legacy else "rotated"] += 1
     return counts

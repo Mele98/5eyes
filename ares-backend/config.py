@@ -9,6 +9,7 @@ import ctypes
 import functools
 import hashlib
 import hmac
+import json
 import os
 import re
 import secrets
@@ -712,6 +713,14 @@ class Settings(BaseSettings):
     db_statement_timeout_ms: int | None = None
     db_lock_timeout_ms: int | None = None
     db_idle_in_transaction_timeout_ms: int | None = None
+    # H-226 B2 (ADR-016 E13): Schluesselprovider fuer Daten-Schluessel (DEKs).
+    # "" = keiner (Desktop-Standard), "local" = Software-Schluesselbund nur fuer
+    # Entwicklung/Test (in Produktion verweigert), pkcs11/kmip/kms = Backends des
+    # Instituts (in diesem Release nicht enthalten -> Start verweigert).
+    kek_provider: Literal["", "local", "pkcs11", "kmip", "kms"] = ""
+    # JSON {"<version>": "<base64 32 Byte>"}; nur fuer kek_provider=local.
+    kek_local_keyring: str = Field(default="", repr=False)
+    kek_current_version: str = ""
     # E1 (2026-06-14): Strikte Mandanten-Trennung. Default False = BC (Rows mit
     # tenant_id IS NULL gelten als zum eigenen Tenant gehoerig). True (Multi-Firma/
     # Staging) = NUR exakter Tenant-Match, NULL-Rows sind unsichtbar. Voraussetzung:
@@ -1089,6 +1098,13 @@ class Settings(BaseSettings):
         return value
 
     @model_validator(mode='after')
+    def validate_kek_provider(self):
+        problem = _kek_problem(self)
+        if problem:
+            raise ValueError(problem)
+        return self
+
+    @model_validator(mode='after')
     def validate_server_profile(self):
         problem = _server_profile_problem(self)
         if problem:
@@ -1241,6 +1257,55 @@ class Settings(BaseSettings):
 
 
 _ALEMBIC_REVISION_RE = re.compile(r"[0-9a-f]{12}")
+_KEK_VERSION_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
+
+
+def parse_local_keyring(raw: str | None) -> dict[str, bytes]:
+    """H-226 B2: Software-Schluesselbund ``{"<version>": "<base64 32 Byte>"}``.
+    ValueError ohne Schluesselmaterial in der Meldung."""
+    try:
+        data = json.loads(str(raw or ""))
+    except ValueError as exc:
+        raise ValueError("kek_local_keyring ist kein JSON-Objekt.") from exc
+    if not isinstance(data, dict) or not data:
+        raise ValueError("kek_local_keyring braucht mindestens eine Schluesselversion.")
+    keyring: dict[str, bytes] = {}
+    for version, encoded in data.items():
+        if not isinstance(version, str) or not _KEK_VERSION_RE.fullmatch(version):
+            raise ValueError("kek_local_keyring: ungueltige Schluesselversion.")
+        try:
+            key = base64.b64decode(str(encoded), validate=True)
+        except (ValueError, TypeError) as exc:
+            raise ValueError(f"kek_local_keyring: Version {version} ist kein Base64.") from exc
+        if len(key) != 32:
+            raise ValueError(f"kek_local_keyring: Version {version} braucht 32 Byte.")
+        keyring[version] = key
+    return keyring
+
+
+def _kek_problem(cfg: "Settings") -> str | None:
+    """H-226 B2: Pflichten des Schluesselproviders (Codes aus dem Register bzw. Katalog)."""
+    kind = cfg.kek_provider
+    if not kind:
+        if cfg.server_profile:
+            return ("KEK_PROVIDER_UNDECIDED: Das Serverprofil verlangt einen Schluesselprovider "
+                    "(kek_provider, Institutsentscheid kms.provider_type).")
+        return None
+    if kind != "local":
+        return (f"KEK_PROVIDER_UNAVAILABLE: Schluesselprovider {kind!r} ist in diesem Release nicht "
+                "enthalten; der Start wird verweigert.")
+    if cfg.production_mode:
+        return ("KEK_PROVIDER_NOT_APPROVED: Der Software-Schluesselbund ist exportierbar und in "
+                "Produktion nicht zugelassen.")
+    try:
+        keyring = parse_local_keyring(cfg.kek_local_keyring)
+    except ValueError as exc:
+        return f"KEK_LOCAL_KEYRING_INVALID: {exc}"
+    if cfg.kek_current_version not in keyring:
+        return "KEK_LOCAL_KEYRING_INVALID: kek_current_version fehlt im Schluesselbund."
+    return None
+
+
 
 
 def parse_schema_compatible_revisions(raw: str | None) -> frozenset[str]:

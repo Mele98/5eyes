@@ -1060,7 +1060,9 @@ CLIENT_PII_KEYS_SQLITE_TRIGGERS: tuple[str, ...] = (
     "CREATE TRIGGER IF NOT EXISTS trg_client_pii_keys_shred_only "
     "BEFORE UPDATE ON client_pii_keys FOR EACH ROW "
     "WHEN NEW.client_id IS NOT OLD.client_id OR NEW.key_id IS NOT OLD.key_id "
-    "OR (NEW.key_material IS NOT NULL AND NEW.key_material IS NOT OLD.key_material) "
+    # H-226 B2 (f1e7c3a9b5d4): Verpacken/Umverpacken (-> 'akw1.') erlaubt.
+    "OR (NEW.key_material IS NOT NULL AND NEW.key_material IS NOT OLD.key_material "
+    "AND NOT (OLD.key_material IS NOT NULL AND substr(NEW.key_material, 1, 5) = 'akw1.')) "
     "OR (OLD.shredded_at IS NOT NULL AND NEW.shredded_at IS NOT OLD.shredded_at) "
     "BEGIN SELECT RAISE(ABORT, 'client_pii_keys is shred-only'); END",
     "CREATE TRIGGER IF NOT EXISTS trg_client_pii_keys_no_delete "

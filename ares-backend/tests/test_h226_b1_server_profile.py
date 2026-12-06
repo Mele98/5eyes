@@ -45,6 +45,10 @@ COMPLETE = {
     "db_statement_timeout_ms": 1500,
     "db_lock_timeout_ms": 500,
     "db_idle_in_transaction_timeout_ms": 2000,
+    # H-226 B2: Schluesselprovider ist im Serverprofil Pflicht (Testschluesselbund).
+    "kek_provider": "local",
+    "kek_local_keyring": '{"t1": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="}',
+    "kek_current_version": "t1",
 }
 REGISTER = Path(__file__).resolve().parents[1] / "config" / "bank_operating_values.json"
 

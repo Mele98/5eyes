@@ -15,6 +15,8 @@ PW="ci-$(python3 -c 'import secrets; print(secrets.token_hex(12))')"
 KEK="$(python3 -c 'import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())')"
 SECRET="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
 DBA_URL="postgresql+psycopg://postgres:postgres@${DB_HOST}:5432/postgres"
+# H-226 B2: Software-Schluesselbund nur fuer diese Wegwerf-Probe (app_env development).
+KEYRING="{\"ci1\": \"$(python3 -c 'import base64, os; print(base64.b64encode(os.urandom(32)).decode())')\"}"
 
 role_url() {  # $1 Benutzer, $2 optionale Rolle
   local opts="-csearch_path%3Dares"
@@ -26,7 +28,8 @@ COMMON=(--network host --read-only --tmpfs /tmp:rw,size=64m
   -e DEPLOYMENT_MODE=single_company -e DB_POOL_SIZE=2 -e DB_MAX_OVERFLOW=0
   -e DB_CONNECT_TIMEOUT_SECONDS=5 -e DB_STATEMENT_TIMEOUT_MS=60000 -e DB_LOCK_TIMEOUT_MS=10000
   -e DB_IDLE_IN_TRANSACTION_TIMEOUT_MS=60000 -e TENANT_MASTER_KEK="${KEK}" -e SECRET_KEY="${SECRET}"
-  -e PRICE_SCHEDULER_ENABLED=false)
+  -e PRICE_SCHEDULER_ENABLED=false -e KEK_PROVIDER=local -e KEK_CURRENT_VERSION=ci1
+  -e KEK_LOCAL_KEYRING="${KEYRING}")
 
 echo "::group::Laufzeiteigenschaften"
 docker run --rm --read-only --tmpfs /tmp "${IMAGE}" -c "
@@ -71,6 +74,7 @@ echo "::group::Migrator"
 docker run --rm "${COMMON[@]}" -e PROCESS_ROLE=migrator -e DATABASE_URL="$(role_url ares_migrator ares_owner)" \
   "${IMAGE}" scripts/server_migrate.py | tee /tmp/migrate.json
 grep -q '"status": "migrated"' /tmp/migrate.json
+grep -q '"client_pii_keys"' /tmp/migrate.json
 docker run --rm --network host -e ARES_DBA_URL="${DBA_URL}" "${IMAGE}" \
   scripts/provision_postgres_roles.py --schema ares --prefix ares --phase grants --apply --admin-env ARES_DBA_URL
 echo "::endgroup::"

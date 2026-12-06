@@ -61,7 +61,7 @@ Konfiguration ausschliesslich über Umgebung oder Secret-Mount. Gemeinsam für
 alle Prozesse: `SERVER_PROFILE=true`, `DATABASE_URL` (PostgreSQL, entfernt nur
 mit `sslmode=verify-full`), `DEPLOYMENT_MODE`, `DB_POOL_SIZE`,
 `DB_MAX_OVERFLOW`, `DB_CONNECT_TIMEOUT_SECONDS`, `DB_STATEMENT_TIMEOUT_MS`,
-`DB_LOCK_TIMEOUT_MS`, `DB_IDLE_IN_TRANSACTION_TIMEOUT_MS`. Fehlt einer dieser
+`DB_LOCK_TIMEOUT_MS`, `DB_IDLE_IN_TRANSACTION_TIMEOUT_MS`, `KEK_PROVIDER` (B2). Fehlt einer dieser
 Betriebswerte, startet kein Prozess (Sperrcode aus dem Register).
 
 | Prozess | Start | Verhalten |
@@ -99,6 +99,19 @@ NOREPLICATION; `PUBLIC` hat keine Rechte. Der Migrator verweigert in
 Staging/Produktion eine Superuser-Anmeldung und arbeitet nur, wenn die
 wirksame Rolle das Schema besitzt. Passwörter oder Zertifikate verwaltet das
 Institut ausserhalb des Skripts.
+
+### Schlüsselprovider (B2)
+
+Im Serverprofil ist ein Schlüsselprovider Pflicht (`KEK_PROVIDER`,
+Institutsentscheid `kms.provider_type`). Kundenschlüssel des PII-Tresors werden
+nur verpackt gespeichert (`akw1.<provider>.<version>.<…>`); die Zusatzdaten
+binden Zweck, Kunde, Provider und Version. Der Migrator verpackt Altbestand und
+rotiert auf die aktuelle Version (Zähler im JSON-Ergebnis, ohne
+Schlüsselmaterial). Fällt der Provider aus, sperrt jeder Zugriff auf
+Kundenfreitexte typisiert (HTTP 503, E13). Der Software-Schlüsselbund
+(`KEK_PROVIDER=local`) ist nur für Entwicklung und Test zugelassen; HSM-,
+KMIP- und KMS-Backends sind in diesem Release nicht enthalten und sperren den
+Start.
 
 ## 4. Verantwortungen (Vorschlag, nicht freigegeben)
 

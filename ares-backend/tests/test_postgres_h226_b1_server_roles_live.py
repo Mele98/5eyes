@@ -63,6 +63,9 @@ SERVER_VALUES = {
     "db_lock_timeout_ms": 1234,
     "db_idle_in_transaction_timeout_ms": 5678,
     "schema_compatible_revisions": "",
+    "kek_provider": "local",
+    "kek_local_keyring": '{"t1": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="}',
+    "kek_current_version": "t1",
 }
 
 

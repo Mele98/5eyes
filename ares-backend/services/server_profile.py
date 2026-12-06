@@ -14,6 +14,7 @@ Timeouts) prueft ``config._server_profile_problem`` schon beim Laden.
 """
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 
 from sqlalchemy import text
@@ -24,13 +25,14 @@ from backup_scheduler import start_backup_scheduler, stop_backup_scheduler
 import database
 from database import SchemaNotReadyError, database_healthcheck, init_db
 from price_updater import start_price_scheduler, stop_price_scheduler
+from core.kek_provider import KeyContext, require_current_provider, unwrap_key, wrap_key
 from services.postgres_rls import verify_postgres_rls_without_ddl
-from services.tax.parameters import seed_default_tax_parameter_sets
 
 SERVER_PROCESS_ROLE_NOT_HTTP = "SERVER_PROCESS_ROLE_NOT_HTTP"
 SERVER_PROCESS_ROLE_MISMATCH = "SERVER_PROCESS_ROLE_MISMATCH"
 SERVER_SCHEMA_NOT_READY = "SERVER_SCHEMA_NOT_READY"
 WORKER_LEASE_HELD = "WORKER_LEASE_HELD"
+SERVER_KEK_PROBE_FAILED = "SERVER_KEK_PROBE_FAILED"
 SERVER_MIGRATOR_NOT_SCHEMA_OWNER = "SERVER_MIGRATOR_NOT_SCHEMA_OWNER"
 SERVER_MIGRATOR_SUPERUSER_LOGIN = "SERVER_MIGRATOR_SUPERUSER_LOGIN"
 
@@ -111,7 +113,20 @@ def verify_server_schema(target_engine: Engine | None = None) -> list[str]:
             database_healthcheck(db)
     except SchemaNotReadyError as exc:
         raise ServerProfileError(SERVER_SCHEMA_NOT_READY, str(exc)) from exc
-    return verify_postgres_rls_without_ddl(target_engine)
+    checked = verify_postgres_rls_without_ddl(target_engine)
+    probe_kek_provider()
+    return checked
+
+
+def probe_kek_provider() -> None:
+    """H-226 B2 (E13): Verpack-/Entpackprobe mit Zufallsdaten beim Start von Web
+    und Worker. Ein nicht erreichbarer oder falsch konfigurierter Provider sperrt
+    den Start typisiert (KekProviderError), statt erst beim ersten Kundenzugriff."""
+    provider = require_current_provider()
+    sample = os.urandom(32)
+    ctx = KeyContext("startup_probe", "server")
+    if unwrap_key(provider, wrap_key(provider, sample, ctx), ctx) != sample:
+        raise ServerProfileError(SERVER_KEK_PROBE_FAILED, "Schluesselprovider liefert falsche Daten zurueck.")
 
 
 def check_migrator_identity(target_engine: Engine, *, hardened: bool) -> None:
@@ -135,14 +150,12 @@ def check_migrator_identity(target_engine: Engine, *, hardened: bool) -> None:
 
 
 def run_migrator(target_engine: Engine) -> dict[str, str]:
-    """Einziger DDL-Pfad im Serverprofil: Alembic, Backfills, RLS, Referenzdaten."""
+    """Einziger DDL-Pfad im Serverprofil: Alembic, Backfills, RLS. Referenzdaten
+    und Kundenschluessel behandelt der Migrator-Einstieg (scripts/server_migrate.py)."""
     check_migrator_identity(
         target_engine, hardened=database.settings.app_env in {"staging", "production"}
     )
     init_db(target_engine)
-    with Session(bind=target_engine) as db:
-        seed_default_tax_parameter_sets(db)
-        db.commit()
     with Session(bind=target_engine) as db:
         database_healthcheck(db)
         revision = db.execute(text("SELECT version_num FROM alembic_version")).scalar()
