@@ -741,6 +741,10 @@ class Settings(BaseSettings):
     machine_token_max_lifetime_seconds: int | None = None
     machine_clock_skew_seconds: int | None = None
     machine_sender_constraint: Literal["", "dpop", "mtls"] = ""
+    # H-226 B4b (AC-28): Grenzwerte je Minute, ueber alle Replikate gezaehlt
+    # (Institutswert machine.rate_limits). Je Client und Route sowie je Mandant.
+    machine_rate_limit_client_route_per_minute: int | None = None
+    machine_rate_limit_tenant_per_minute: int | None = None
     # E1 (2026-06-14): Strikte Mandanten-Trennung. Default False = BC (Rows mit
     # tenant_id IS NULL gelten als zum eigenen Tenant gehoerig). True (Multi-Firma/
     # Staging) = NUR exakter Tenant-Match, NULL-Rows sind unsichtbar. Voraussetzung:
@@ -1420,6 +1424,10 @@ def _machine_access_problem(cfg: "Settings") -> str | None:
                 "machine_clock_skew_seconds sind Institutswerte (machine.token_policy).")
     if cfg.machine_token_max_lifetime_seconds < 1 or cfg.machine_clock_skew_seconds < 0:
         return "MACHINE_TOKEN_POLICY_MISSING: Laufzeit >= 1 und Uhrentoleranz >= 0 Sekunden."
+    limits = (cfg.machine_rate_limit_client_route_per_minute, cfg.machine_rate_limit_tenant_per_minute)
+    if any(value is None for value in limits) or any(value < 1 for value in limits):
+        return ("RATE_LIMIT_POLICY_MISSING: machine_rate_limit_client_route_per_minute und "
+                "machine_rate_limit_tenant_per_minute (>= 1) sind Institutswerte (machine.rate_limits).")
     if not cfg.machine_sender_constraint:
         return ("SENDER_CONSTRAINT_PROFILE_MISSING: machine_sender_constraint ist ein Institutswert "
                 "(machine.sender_constraint_profile).")

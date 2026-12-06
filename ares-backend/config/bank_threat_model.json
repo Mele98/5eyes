@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "register_version": "2026-12-06.7",
+  "register_version": "2026-12-06.8",
   "title": "Bedrohungsmodell Selbstbetrieb und Integration (H-226 B0)",
   "method": "STRIDE je Vertrauensgrenze: jede Grenze deckt alle sechs Klassen ab, entweder mit Missbrauchsfaellen oder mit einer begruendeten Disposition (stride_dispositions). status=existing verlangt konkrete Testdateien (evidence) und Testfunktionen (evidence_tests); status=planned wird im genannten Paket mit Negativtest geschlossen. Ein Paket ist erst abgeschlossen, wenn alle seine Faelle existing sind.",
   "stride": {
@@ -517,11 +517,19 @@
       "boundary": "TB-04",
       "stride": "D",
       "scenario": "Ein Client erschoepft die Kapazitaet und stoert andere Mandanten.",
-      "control": "Verteiltes Rate-Limit je Tenant, Client, Scope und Route mit Retry-After.",
+      "control": "Verteiltes Rate-Limit je Client+Route und je Mandant (Institutswert machine.rate_limits, ohne ihn kein Start), atomar in machine_rate_windows gezaehlt und damit gemeinsam fuer alle Replikate; Ueberschreitung 429 MACHINE_RATE_LIMITED mit Retry-After; andere Mandanten unberuehrt. Ungepruefte Anfragen ohne gueltiges Token begrenzt die vorgelagerte Plattform (Ingress/WAF).",
       "package": "B4",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b4b_rate_limit.py",
+        "ares-backend/tests/test_postgres_h226_b4a_machine_live.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b4b_rate_limit.py::test_client_route_limit_returns_429_with_retry_after",
+        "ares-backend/tests/test_h226_b4b_rate_limit.py::test_other_tenant_is_not_affected",
+        "ares-backend/tests/test_h226_b4b_rate_limit.py::test_tenant_limit_spans_all_clients_of_the_tenant",
+        "ares-backend/tests/test_postgres_h226_b4a_machine_live.py::test_rate_limit_is_shared_across_replicas"
+      ]
     },
     {
       "id": "AC-29",

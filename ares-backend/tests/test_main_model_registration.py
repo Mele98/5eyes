@@ -90,7 +90,9 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 # 122 Tabellen, keine bestehende Tabelle umbenannt/entfernt. Aus dem Tree neu berechnet.
 # H-226 B4a: zwei neue Tabellen (machine_clients, machine_dpop_proofs), 124
 # Tabellen; ohne sie ergibt die Liste exakt den bisherigen Pin 301a4b71...
-GOLDEN_SORTED_TABLES_SHA256 = "51e5150bc38645273e6f2907ff2c5681e2ce562dfe9ecb3f59072fe7839921d8"
+# H-226 B4b: neue Tabelle machine_rate_windows, 125 Tabellen; ohne sie exakt
+# der B4a-Pin 51e5150b...
+GOLDEN_SORTED_TABLES_SHA256 = "902d980a3861e8e27f80e4a95b950699fd5c12e84dbdd1ab73a9dbc4fea6846a"
 # N-869-0 (Pruefrunde #869): nachgefuehrt fuer GET /admin/system/audit-log/verify
 # und die Schemas AuditChainGap/AuditChainSection/AuditChainVerification/
 # AuditLegacySection (H-865-2). Kein bestehender Pfad, kein bestehendes Schema

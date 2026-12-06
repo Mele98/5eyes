@@ -116,7 +116,8 @@ def env(tmp_path, monkeypatch, keys):
     values = {"machine_access": True, "machine_token_issuer": ISSUER, "machine_token_audience": AUDIENCE,
               "machine_token_jwks": keys.jwks("k1", "k2"), "machine_token_max_lifetime_seconds": 600,
               "machine_clock_skew_seconds": 30, "machine_sender_constraint": "dpop",
-              "public_base_url": BASE_URL}
+              "public_base_url": BASE_URL, "machine_rate_limit_client_route_per_minute": 1000,
+              "machine_rate_limit_tenant_per_minute": 1000}
     for key, value in values.items():
         monkeypatch.setattr(settings, key, value, raising=False)
     engine = create_engine(f"sqlite:///{tmp_path / 'b4a.db'}")
@@ -158,7 +159,7 @@ def reason(response) -> str:
 
 def ok_request(env, **token_kw):
     token = access_token(env.keys, **token_kw)
-    return call(env, token, dpop_proof(env.keys.client, token))
+    return call(env, token, dpop_proof(env.keys.client, token, iat=token_kw.get("iat")))
 
 
 # --- Erfolgspfad -------------------------------------------------------------
@@ -417,7 +418,8 @@ def test_machine_access_is_off_by_default(env, monkeypatch):
 def _cfg(keys, **over):
     base = dict(machine_access=True, server_profile=True, machine_token_max_lifetime_seconds=300,
                 machine_clock_skew_seconds=30, machine_sender_constraint="dpop", machine_token_issuer=ISSUER,
-                machine_token_audience=AUDIENCE, public_base_url=BASE_URL, machine_token_jwks=keys.jwks("k1"))
+                machine_token_audience=AUDIENCE, public_base_url=BASE_URL, machine_token_jwks=keys.jwks("k1"),
+                machine_rate_limit_client_route_per_minute=100, machine_rate_limit_tenant_per_minute=500)
     base.update(over)
     return SimpleNamespace(**base)
 
@@ -431,6 +433,7 @@ def test_startup_configuration_matrix(keys):
     cases = {
         "MACHINE_ACCESS_REQUIRES_SERVER_PROFILE": {"server_profile": False},
         "MACHINE_TOKEN_POLICY_MISSING": {"machine_token_max_lifetime_seconds": None},
+        "RATE_LIMIT_POLICY_MISSING": {"machine_rate_limit_tenant_per_minute": None},
         "SENDER_CONSTRAINT_PROFILE_MISSING": {"machine_sender_constraint": ""},
         "MACHINE_SENDER_PROFILE_NOT_SUPPORTED": {"machine_sender_constraint": "mtls"},
         "MACHINE_ISSUER_CONFIG_INVALID": {"machine_token_audience": ""},

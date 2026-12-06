@@ -44,13 +44,15 @@ from urllib.parse import urlsplit
 import jwt
 from fastapi import Depends, Request
 from sqlalchemy import delete
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from config import MACHINE_TOKEN_ALGORITHMS, machine_jwk_algorithm, parse_machine_jwks, settings
 from core.reason_codes import DomainError, ReasonCode
 from database import get_db
-from models.machine_auth import MachineClient, MachineDpopProof
+from models.machine_auth import MachineClient, MachineDpopProof, MachineRateWindow
 from models.tenant import Tenant
 from services.tenant_context import operator_bypass, set_tenant_context
 
@@ -273,16 +275,57 @@ def _registered_client(db: Session, claims: dict, jkt: str) -> MachineClient:
     return client
 
 
-def _consume_proof(db: Session, proof_hash: str, iat: int, skew: int) -> None:
-    """Einmalverbrauch ueber alle Replikate (Primaerschluessel); Abgelaufenes wird entfernt."""
+RATE_WINDOW_SECONDS = 60
+
+
+def _rate_limits() -> tuple[int, int]:
+    per_route = settings.machine_rate_limit_client_route_per_minute
+    per_tenant = settings.machine_rate_limit_tenant_per_minute
+    if per_route is None or per_tenant is None:
+        raise MachineAuthError(ReasonCode.RATE_LIMIT_POLICY_MISSING,
+                               "Die Grenzwerte des Instituts fehlen (machine.rate_limits).", http_status=503)
+    return int(per_route), int(per_tenant)
+
+
+def _count_hit(db: Session, bucket: str, window: int) -> int:
+    """Atomares Hochzaehlen (Upsert) -- gemeinsam fuer alle Replikate."""
+    insert = pg_insert if _is_postgres(db) else sqlite_insert
+    statement = insert(MachineRateWindow).values(bucket=bucket, window_start=window, hits=1)
+    statement = statement.on_conflict_do_update(
+        index_elements=["bucket", "window_start"], set_={"hits": MachineRateWindow.hits + 1},
+    ).returning(MachineRateWindow.hits)
+    return int(db.execute(statement).scalar_one())
+
+
+def _is_postgres(db: Session) -> bool:
+    return str(db.get_bind().dialect.name).startswith("postgresql")
+
+
+def _consume_proof_and_count(db: Session, proof_hash: str, iat: int, skew: int, *, client: MachineClient,
+                             route: str) -> None:
+    """Einmalverbrauch des Nachweises (Primaerschluessel) und Rate-Limit je
+    Client+Route und je Mandant (AC-28) in einer Transaktion ueber alle
+    Replikate; Abgelaufenes wird entfernt. Ueberschreitung -> 429 mit
+    Retry-After bis zum naechsten Fenster."""
+    per_route, per_tenant = _rate_limits()
     now = int(_now())
+    window = now - now % RATE_WINDOW_SECONDS
     try:
         db.execute(delete(MachineDpopProof).where(MachineDpopProof.expires_at < now))
+        db.execute(delete(MachineRateWindow).where(MachineRateWindow.window_start < window - RATE_WINDOW_SECONDS))
         db.add(MachineDpopProof(jti_hash=proof_hash, expires_at=iat + skew + 1))
+        db.flush()
+        route_hits = _count_hit(db, f"c:{client.client_id}:{route}", window)
+        tenant_hits = _count_hit(db, f"t:{client.tenant_id}", window)
         db.commit()
     except IntegrityError as exc:
         db.rollback()
         raise MachineAuthError(ReasonCode.MACHINE_DPOP_REPLAY, "DPoP-Nachweis wurde bereits verwendet.") from exc
+    if route_hits > per_route or tenant_hits > per_tenant:
+        error = MachineAuthError(ReasonCode.MACHINE_RATE_LIMITED, "Grenzwert ueberschritten; spaeter erneut versuchen.",
+                                 http_status=429)
+        error.headers["Retry-After"] = str(window + RATE_WINDOW_SECONDS - now)
+        raise error
 
 
 def authenticate_machine(request: Request, db: Session) -> MachinePrincipal:
@@ -301,7 +344,8 @@ def authenticate_machine(request: Request, db: Session) -> MachinePrincipal:
         raise MachineAuthError(ReasonCode.MACHINE_SCOPE_NOT_ALLOWED,
                                "Token enthaelt Scopes ausserhalb der Registrierung.", http_status=403,
                                error="insufficient_scope")
-    _consume_proof(db, proof_hash, proof_iat, skew)
+    route = str(getattr(request.scope.get("route"), "path", "") or request.url.path)
+    _consume_proof_and_count(db, proof_hash, proof_iat, skew, client=client, route=route)
     set_tenant_context(db, client.tenant_id)
     return MachinePrincipal(client_id=client.client_id, tenant_id=client.tenant_id,
                             scopes=scopes, token_id=str(claims["jti"]))

@@ -189,6 +189,8 @@ SYSTEM_ONLY_TABLES: frozenset[str] = frozenset({
     "login_lockouts",
     # H-226 B4a: verbrauchte DPoP-Nachweise (nur Hash, keine Personendaten).
     "machine_dpop_proofs",
+    # H-226 B4b: Rate-Limit-Zaehler je Bucket und Minute (keine Personendaten).
+    "machine_rate_windows",
     "market_data_validation_log",
     "tenants",
 })

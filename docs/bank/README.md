@@ -146,8 +146,15 @@ Scopes (`clients:read`, `clients:write`, `holdings:import`, `advice:read`,
 Vier-Augen-Entscheide), Status und optional zugelassene DPoP-Schlüssel.
 Sperren oder Widerrufen macht alle bisher ausgestellten Tokens ungültig;
 Widerruf ist endgültig. `GET /api/v1/principal` dient als Einrichtungsprobe.
-Offen in B4b: verteiltes Rate-Limit (AC-28), mTLS-Profil, Verwaltungsoberfläche
-der Registrierung.
+**Rate-Limit (B4b):** `MACHINE_RATE_LIMIT_CLIENT_ROUTE_PER_MINUTE` und
+`MACHINE_RATE_LIMIT_TENANT_PER_MINUTE` sind Institutswerte (`machine.rate_limits`);
+fehlen sie, startet der Maschinenzugang nicht (`RATE_LIMIT_POLICY_MISSING`).
+Gezählt wird in der Datenbank, also gemeinsam über alle Web-Replikate;
+Überschreitung → HTTP 429 `MACHINE_RATE_LIMITED` mit `Retry-After`. Anfragen
+ohne gültiges Token begrenzt die vorgelagerte Plattform (Ingress/WAF).
+
+Noch offen: mTLS-Profil (DPoP genügt FAPI 2.0) sowie eine
+Verwaltungsoberfläche der Registrierung mit Eintrag in die Auditkette.
 
 ## 4. Verantwortungen (Vorschlag, nicht freigegeben)
 

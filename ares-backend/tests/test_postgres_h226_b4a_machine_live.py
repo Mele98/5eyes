@@ -8,7 +8,8 @@ unprivilegierte App-Rolle (LOGIN NOSUPERUSER NOBYPASSRLS):
   (enge Betreiber-Lesung) und bindet die Sitzung an den registrierten Mandanten;
 * derselbe DPoP-Nachweis gleichzeitig ueber zwei Verbindungen (zwei
   Replikate): genau eine Anfrage wird angenommen;
-* Trigger: Mandant/Client-ID unveraenderlich, Widerruf endgueltig, kein DELETE.
+* Trigger: Mandant/Client-ID unveraenderlich, Widerruf endgueltig, kein DELETE;
+* B4b (AC-28): Rate-Limit gemeinsam ueber Replikate (genau Grenzwert-viele 200).
 
 Uebersprungen ohne ``POSTGRES_TEST_DATABASE_URL``; im CI-Job ``postgres-rls``
 Pflicht.
@@ -64,7 +65,8 @@ def machine_db(server_db, monkeypatch):  # noqa: F811
     for key, value in {"machine_access": True, "machine_token_issuer": ISSUER, "machine_token_audience": AUDIENCE,
                        "machine_token_jwks": keys.jwks("k1"), "machine_token_max_lifetime_seconds": 600,
                        "machine_clock_skew_seconds": 30, "machine_sender_constraint": "dpop",
-                       "public_base_url": BASE_URL}.items():
+                       "public_base_url": BASE_URL, "machine_rate_limit_client_route_per_minute": 1000,
+                       "machine_rate_limit_tenant_per_minute": 1000}.items():
         monkeypatch.setattr(settings, key, value, raising=False)
     with Session(bind=server_db["owner"]) as db:
         for tid in ("t-a", "t-b"):
@@ -137,3 +139,30 @@ def test_database_guards_the_registry(machine_db, statement):
     with pytest.raises(DBAPIError, match="machine_clients"):
         with machine_db["owner"].begin() as conn:
             conn.execute(text(statement))
+
+
+def test_rate_limit_is_shared_across_replicas(machine_db, monkeypatch):
+    """H-226 B4b (AC-28): acht gleichzeitige Anfragen ueber getrennte
+    Verbindungen bei Grenzwert 5 je Client+Route -> genau 5x 200, 3x 429."""
+    import time
+
+    monkeypatch.setattr(settings, "machine_rate_limit_client_route_per_minute", 5, raising=False)
+    fixed = time.time()
+    monkeypatch.setattr(machine_auth, "_now", lambda: fixed)  # ein Fenster, deterministisch
+    keys = machine_db["keys"]
+    barrier, results = threading.Barrier(8), []
+
+    def _run():
+        token = access_token(keys)
+        proof = dpop_proof(keys.client, token)
+        client = TestClient(app)
+        barrier.wait()
+        results.append(client.get("/api/v1/principal", headers=headers(token, proof)))
+
+    threads = [threading.Thread(target=_run) for _ in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=60)
+    assert sorted(r.status_code for r in results) == [200] * 5 + [429] * 3
+    assert all(r.json()["detail"]["reason_code"] == "MACHINE_RATE_LIMITED" for r in results if r.status_code == 429)

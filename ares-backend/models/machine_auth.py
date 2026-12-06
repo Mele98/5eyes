@@ -61,6 +61,22 @@ class MachineDpopProof(Base):
     __table_args__ = (Index("ix_machine_dpop_proofs_expires", "expires_at"),)
 
 
+class MachineRateWindow(Base):
+    """H-226 B4b (AC-28): Zaehler je Bucket und Minutenfenster, gemeinsam fuer
+    alle Web-Replikate (atomares Upsert). Keine Personendaten."""
+
+    __tablename__ = "machine_rate_windows"
+
+    bucket = Column(String, primary_key=True)
+    window_start = Column(Integer, primary_key=True)
+    hits = Column(Integer, nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("hits >= 1", name="ck_machine_rate_windows_hits"),
+        Index("ix_machine_rate_windows_window", "window_start"),
+    )
+
+
 SQLITE_MACHINE_CLIENT_TRIGGERS = (
     "CREATE TRIGGER IF NOT EXISTS trg_machine_clients_guard "
     "BEFORE UPDATE ON machine_clients FOR EACH ROW "
