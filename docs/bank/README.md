@@ -4,8 +4,15 @@ Stand: 2026-12-06 (H-226 B0). Dieses Dokument richtet sich an Architektur,
 Informationssicherheit, Betrieb und Compliance eines Instituts, das Ares in
 der eigenen Infrastruktur betreiben und an eigene Systeme anbinden will.
 
-**Status:** Architektur entschieden (ADR-016), Umsetzung in Paketen B1–B9.
-Der Selbstbetrieb mit echten Kundendaten ist erst nach B0–B3 zulässig.
+**Status:** Architekturgrundsätze gemäss ADR-016, Umsetzung in Paketen B1–B9.
+Die Verantwortungsmatrix (§4) ist ein **Vorschlag** bis zur Freigabe durch
+Owner und Institut (`governance.responsibility_matrix_approval`).
+
+**Zulassungsgates (ADR-016 E16):** echte Kundendaten eines Instituts erst nach
+abgeschlossenem B5 (Integrationskernel mit Fremdzuordnung und Sync-Ledger),
+Importe aus Fremdsystemen erst nach abgeschlossenem B6. Menschen nur über B3,
+Maschinen nur über B4. Vorher ist der Selbstbetrieb nur mit synthetischen
+Testdaten zulässig.
 
 ## 1. Bausteine
 
@@ -48,7 +55,7 @@ Missbrauchsfall mit Gegenmassnahme und Bau-Paket.
 | Worker | Outbox, Importjobs, Betriebsjobs | Worker-Rolle, DB-Lease mit Fencing |
 | Migrator | Schemaänderung pro Release (Expand/Contract) | Migrator-Rolle, nur im Deployment-Job |
 
-## 4. Verantwortungen
+## 4. Verantwortungen (Vorschlag, nicht freigegeben)
 
 | Thema | Ares-Lieferant | Institut |
 |---|---|---|
@@ -61,6 +68,10 @@ Missbrauchsfall mit Gegenmassnahme und Bau-Paket.
 | Betriebswerte im Register | stellt Felder und Sperren | entscheidet und belegt |
 | Rechtliche Einordnung, Aufbewahrung, Auslagerung | – | verantwortlich (mit Rechtsberatung) |
 | Zugriff des Lieferanten auf die Installation | nur nach Freigabe | entscheidet |
+
+Die Zuordnung ist eine vorgeschlagene Betriebsaufteilung, keine Zusage. Sie
+wird erst mit Evidenz zu `governance.responsibility_matrix_approval`
+verbindlich.
 
 ## 5. Betriebswerte
 
@@ -79,9 +90,11 @@ stillschweigend.
 - `external_claim`: KYC-Angaben aus dem Kernsystem werden als Behauptung mit
   Quelle, Zeitpunkt, Gültigkeit und Evidenz übernommen. Sie ersetzen keine
   Freigabe in Ares.
-- `connector_matrix`: Stammdaten, Beziehungen, Konten, Positionen, Kurse.
-  Je Connector wird pro Feld vereinbart, wer führt. Ohne Freigabe:
-  Quarantäne.
+- `connector_matrix`: Stammdaten, Beziehungen, Positionen, Kurse. Je
+  Connector wird pro Feld vereinbart, wer führt. Ohne Freigabe: Quarantäne.
+- Konten/Depots und Transaktionen sind eigene Gruppen mit
+  `model_status=planned`: Das kanonische Modell entsteht in B6; bis dahin
+  sperrt jeder Fremdwert (`IMPORT_MODEL_PENDING`).
 
 Konflikte, Tombstones, veraltete Quellversionen und unbekannte Kombinationen
 haben feste Regeln mit eigenem Reason-Code; die Auffangregel ist immer
@@ -89,8 +102,11 @@ Quarantäne.
 
 ## 7. Bedrohungsmodell
 
-STRIDE je Vertrauensgrenze. Status `existing` heisst: Gegenmassnahme
-gebaut und durch den genannten Test belegt. Status `planned` heisst: wird im
+STRIDE je Vertrauensgrenze: Jede Grenze deckt alle sechs Klassen ab, entweder
+mit Missbrauchsfällen oder mit einer begründeten Disposition
+(`stride_dispositions`, mit Verweis auf die tragenden Fälle). Status
+`existing` heisst: Gegenmassnahme gebaut und durch die genannten
+Testfunktionen (`evidence_tests`) belegt. Status `planned` heisst: wird im
 genannten Paket mit Negativtest geschlossen. Ein Paket ist erst abgeschlossen,
 wenn alle seine Fälle auf `existing` stehen.
 
