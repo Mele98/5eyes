@@ -38,7 +38,7 @@ from services.pii_vault import rewrap_client_pii_keys  # noqa: E402
 from services.server_profile import ServerProfileError, require_process_role, run_migrator  # noqa: E402
 from services.tax.parameters import seed_default_tax_parameter_sets  # noqa: E402
 from services.tenant_context import operator_bypass  # noqa: E402
-from services.tenant_crypto import rewrap_tenant_deks_to_provider  # noqa: E402
+from services.tenant_crypto import TenantCryptoError, rewrap_tenant_deks_to_provider  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -64,6 +64,11 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     except ServerProfileError as exc:
         print(json.dumps({"status": "refused", "reason_code": exc.reason_code}), file=sys.stderr)
+        return 2
+    except TenantCryptoError:
+        # C-H242-01: jeder weitere Fehler des Mandanten-Rewraps endet typisiert
+        # (Exit 2, ohne Schluesselmaterial), nie als Traceback.
+        print(json.dumps({"status": "refused", "reason_code": "TENANT_DEK_REWRAP_FAILED"}), file=sys.stderr)
         return 2
     except KekStoreError as exc:
         print(json.dumps({"status": "refused", "reason_code": "KEK_REQUIRED", "detail": str(exc)}),

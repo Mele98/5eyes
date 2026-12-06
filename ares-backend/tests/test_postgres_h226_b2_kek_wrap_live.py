@@ -155,3 +155,52 @@ def test_downgrade_up_down_up_contract(pg):
     assert revision() == "f1e7c3a9b5d4" and "akw1." in function_body()
     assert _material(pg, "c-down") == wrapped
     command.upgrade(cfg, "head")
+
+
+def test_tenant_dek_rewrap_source_contract(pg, monkeypatch):
+    """C-H242-01 auf PostgreSQL: ohne Generation 2 kein Quellschluessel noetig;
+    Generation 2 ohne gueltige Quelle -> typisiert, nichts geaendert; mit Quelle
+    -> verpackt."""
+    from cryptography.fernet import Fernet
+
+    from core.kek_provider import KekProviderError
+    from models.tenant import Tenant
+    from services import tenant_crypto
+    from services.tenant_context import operator_bypass
+
+    master = Fernet.generate_key().decode()
+    now = "2026-12-06T00:00:00Z"
+    with Session(bind=pg) as db:
+        for tid in ("t-2", "t-3"):
+            db.add(Tenant(id=tid, display_name=tid, slug=tid, hosting_tier="tier2", license_status="active",
+                          max_users=1, is_active=1, created_at=now, updated_at=now))
+        db.commit()
+        monkeypatch.setattr(settings, "tenant_master_kek", "", raising=False)
+        tenant_crypto.get_tenant_dek(db, "t-3")  # Generation 3 (Provider)
+        db.commit()
+        assert tenant_crypto.rewrap_tenant_deks_to_provider(db, read_scope=operator_bypass)["unchanged"] == 1
+
+    def state():
+        with pg.connect() as conn:
+            return conn.execute(text("SELECT id, kek_version, encrypted_dek FROM tenants ORDER BY id")).all()
+
+    with Session(bind=pg) as db:
+        monkeypatch.setattr(settings, "kek_provider", "", raising=False)
+        monkeypatch.setattr(settings, "tenant_master_kek", master, raising=False)
+        tenant_crypto.get_tenant_dek(db, "t-2")  # Generation 2 (Master-KEK)
+        db.commit()
+    monkeypatch.setattr(settings, "kek_provider", "local", raising=False)
+    before = state()
+    for source in ("", Fernet.generate_key().decode()):
+        monkeypatch.setattr(settings, "tenant_master_kek", source, raising=False)
+        with Session(bind=pg) as db:
+            with pytest.raises(KekProviderError, match="Generation 2") as exc:
+                tenant_crypto.rewrap_tenant_deks_to_provider(db, read_scope=operator_bypass)
+            assert str(exc.value.reason_code) == "TENANT_DEK_REWRAP_SOURCE_REQUIRED"
+            db.rollback()
+        assert state() == before
+    monkeypatch.setattr(settings, "tenant_master_kek", master, raising=False)
+    with Session(bind=pg) as db:
+        assert tenant_crypto.rewrap_tenant_deks_to_provider(db, read_scope=operator_bypass)["wrapped"] == 1
+        db.commit()
+    assert {row.kek_version for row in state()} == {tenant_crypto.PROVIDER_KEK_VERSION}
