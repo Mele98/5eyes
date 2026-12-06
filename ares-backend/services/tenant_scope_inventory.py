@@ -137,6 +137,8 @@ TENANT_DIRECT_TABLES: frozenset[str] = frozenset({
     "sustainability_exclusion_standards",
     "tenant_legal_profiles",
     "users",
+    # H-226 B4a: Integrationsclient mit festem Mandanten (einzige Mandantenquelle).
+    "machine_clients",
     # PG-002 (Closure-Review PR #666): bisher nur transitiv ueber clients.
     "wealth_inflows",
     "wealth_positions",
@@ -185,6 +187,8 @@ SYSTEM_ONLY_TABLES: frozenset[str] = frozenset({
     "bootstrap_lock",
     "login_attempts",
     "login_lockouts",
+    # H-226 B4a: verbrauchte DPoP-Nachweise (nur Hash, keine Personendaten).
+    "machine_dpop_proofs",
     "market_data_validation_log",
     "tenants",
 })

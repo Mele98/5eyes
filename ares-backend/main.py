@@ -24,7 +24,6 @@ from services.server_profile import http_startup_plan, start_background_jobs, st
 import models.allocation  # noqa
 import models.clients  # noqa
 import models.client_login  # noqa  Sprint U-36 (2026-06-06)
-import models.fx_rate  # noqa
 import models.jurisdiction  # noqa  WP1 (2026-07-30) — Home-Bias/CMA pro Jurisdiktion
 import models.mandates  # noqa
 import models.profiling  # noqa
@@ -35,6 +34,7 @@ import models.protocol_bausteine  # noqa  Bug-#13a (2026-06-07) — Beratungspro
 import models.tenant  # noqa  Sprint T1 (2026-06-08) — 3-Tier-Foundation
 import models.tax  # noqa
 import models.wealth  # noqa
+from routers.api_v1 import router as api_v1_router  # H-226 B4a: Maschinenzugaenge
 from routers.allocation import router as allocation_router, seed_reference_data_at_bootstrap
 from routers.auth import router as auth_router, run_startup_probe as run_login_guard_startup_probe, users_router
 from routers.client_portal import router as client_portal_router
@@ -280,6 +280,7 @@ app.include_router(privacy_router)  # PRIVACY-001 (2026-10-27)
 app.include_router(onsite_signature_router)  # SIGN-001 (2026-10-27)
 app.include_router(eligibility_overrides_router)  # ELIG-OVERRIDE-CAPTURE-001
 app.include_router(cma_policy_router)  # CMA-001 (2026-10-27)
+app.include_router(api_v1_router)  # H-226 B4a: nur Machine Principals (DPoP)
 
 
 # ---------------------------------------------------------------------------

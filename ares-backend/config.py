@@ -727,6 +727,20 @@ class Settings(BaseSettings):
     kek_pkcs11_token_label: str = ""
     kek_pkcs11_pin: str = Field(default="", repr=False)
     kek_pkcs11_key_label_prefix: str = ""
+    # H-226 B4a (ADR-016 E3/E5): Maschinenzugaenge der Integrationsclients.
+    # Ares ist Resource Server: Tokens stellt der Autorisierungsserver des
+    # Instituts aus (Client Credentials, private_key_jwt); Ares prueft sie gegen
+    # die hier hinterlegten oeffentlichen Schluessel (JWKS, kein Netzabruf).
+    # Laufzeit/Uhrentoleranz und Senderbindung sind Institutswerte
+    # (machine.token_policy, machine.sender_constraint_profile) -- ohne sie
+    # startet Ares mit machine_access=true nicht.
+    machine_access: bool = False
+    machine_token_issuer: str = ""
+    machine_token_audience: str = ""
+    machine_token_jwks: str = ""
+    machine_token_max_lifetime_seconds: int | None = None
+    machine_clock_skew_seconds: int | None = None
+    machine_sender_constraint: Literal["", "dpop", "mtls"] = ""
     # E1 (2026-06-14): Strikte Mandanten-Trennung. Default False = BC (Rows mit
     # tenant_id IS NULL gelten als zum eigenen Tenant gehoerig). True (Multi-Firma/
     # Staging) = NUR exakter Tenant-Match, NULL-Rows sind unsichtbar. Voraussetzung:
@@ -1118,6 +1132,14 @@ class Settings(BaseSettings):
             raise ValueError(problem)
         return self
 
+    # H-226 B4a: nach Serverprofil und Schluesselprovider.
+    @model_validator(mode='after')
+    def validate_machine_access(self):
+        problem = _machine_access_problem(self)
+        if problem:
+            raise ValueError(problem)
+        return self
+
     @model_validator(mode='after')
     def validate_security(self):
         # H-217 C-G1-02: EINE Linie fuer alle Sicherheitsregeln -- ``production_mode``
@@ -1329,6 +1351,92 @@ def _kek_problem(cfg: "Settings") -> str | None:
     return None
 
 
+
+
+_MACHINE_JWK_PRIVATE_MEMBERS = frozenset({"d", "p", "q", "dp", "dq", "qi", "oth", "k"})
+# FAPI-2.0-taugliche asymmetrische Verfahren; Schluesseltyp bestimmt das Verfahren.
+MACHINE_TOKEN_ALGORITHMS = ("ES256", "PS256", "EdDSA")
+
+
+def machine_jwk_algorithm(jwk: dict) -> str | None:
+    """Einzig zulaessiges Verfahren je oeffentlichem Schluessel (sonst None)."""
+    kty, crv = jwk.get("kty"), jwk.get("crv")
+    if kty == "EC" and crv == "P-256":
+        return "ES256"
+    if kty == "RSA":
+        return "PS256"
+    if kty == "OKP" and crv == "Ed25519":
+        return "EdDSA"
+    return None
+
+
+def parse_machine_jwks(raw: str | None) -> dict[str, dict]:
+    """H-226 B4a: oeffentliche Signaturschluessel des Autorisierungsservers.
+
+    ``{"keys": [...]}``; je Schluessel eindeutige ``kid``, nur EC P-256, RSA
+    (>= 2048 Bit) oder Ed25519, keine privaten Anteile, ``use``/``alg`` falls
+    angegeben passend. Wirft ValueError ohne Schluesselinhalt in der Meldung."""
+    try:
+        data = json.loads(raw or "")
+    except ValueError as exc:
+        raise ValueError("machine_token_jwks ist kein JSON.") from exc
+    keys = data.get("keys") if isinstance(data, dict) else None
+    if not isinstance(keys, list) or not keys:
+        raise ValueError("machine_token_jwks braucht mindestens einen Schluessel.")
+    out: dict[str, dict] = {}
+    for jwk in keys:
+        if not isinstance(jwk, dict) or not isinstance(jwk.get("kid"), str) or not jwk["kid"].strip():
+            raise ValueError("machine_token_jwks: jeder Schluessel braucht eine kid.")
+        kid = jwk["kid"]
+        if kid in out:
+            raise ValueError(f"machine_token_jwks: kid {kid!r} doppelt.")
+        if _MACHINE_JWK_PRIVATE_MEMBERS & set(jwk):
+            raise ValueError(f"machine_token_jwks: {kid!r} enthaelt private oder symmetrische Anteile.")
+        alg = machine_jwk_algorithm(jwk)
+        if alg is None:
+            raise ValueError(f"machine_token_jwks: {kid!r} hat keinen zugelassenen Schluesseltyp.")
+        if jwk.get("use") not in (None, "sig") or jwk.get("alg") not in (None, alg):
+            raise ValueError(f"machine_token_jwks: {kid!r} ist nicht fuer {alg}-Signaturen bestimmt.")
+        if alg == "PS256":
+            try:
+                modulus = base64.urlsafe_b64decode(str(jwk.get("n", "")) + "==")
+            except ValueError as exc:
+                raise ValueError(f"machine_token_jwks: {kid!r} ist kein gueltiger RSA-Schluessel.") from exc
+            if int.from_bytes(modulus, "big").bit_length() < 2048:
+                raise ValueError(f"machine_token_jwks: {kid!r} ist kuerzer als 2048 Bit.")
+        out[kid] = dict(jwk)
+    return out
+
+
+def _machine_access_problem(cfg: "Settings") -> str | None:
+    """H-226 B4a: Pflichten der Maschinenzugaenge (Codes aus Register bzw. Katalog)."""
+    if not cfg.machine_access:
+        return None
+    if not cfg.server_profile:
+        return ("MACHINE_ACCESS_REQUIRES_SERVER_PROFILE: Maschinenzugaenge gibt es nur im "
+                "Serverprofil (ADR-016 E16).")
+    if cfg.machine_token_max_lifetime_seconds is None or cfg.machine_clock_skew_seconds is None:
+        return ("MACHINE_TOKEN_POLICY_MISSING: machine_token_max_lifetime_seconds und "
+                "machine_clock_skew_seconds sind Institutswerte (machine.token_policy).")
+    if cfg.machine_token_max_lifetime_seconds < 1 or cfg.machine_clock_skew_seconds < 0:
+        return "MACHINE_TOKEN_POLICY_MISSING: Laufzeit >= 1 und Uhrentoleranz >= 0 Sekunden."
+    if not cfg.machine_sender_constraint:
+        return ("SENDER_CONSTRAINT_PROFILE_MISSING: machine_sender_constraint ist ein Institutswert "
+                "(machine.sender_constraint_profile).")
+    if cfg.machine_sender_constraint != "dpop":
+        return ("MACHINE_SENDER_PROFILE_NOT_SUPPORTED: In diesem Release ist nur die Senderbindung "
+                "per DPoP (RFC 9449) enthalten.")
+    missing = [name for name in ("machine_token_issuer", "machine_token_audience", "public_base_url")
+               if not str(getattr(cfg, name, "") or "").strip()]
+    if missing:
+        return f"MACHINE_ISSUER_CONFIG_INVALID: fehlende Angaben {', '.join(missing)}."
+    if not str(cfg.public_base_url).lower().startswith("https://"):
+        return "MACHINE_ISSUER_CONFIG_INVALID: public_base_url muss https:// verwenden."
+    try:
+        parse_machine_jwks(cfg.machine_token_jwks)
+    except ValueError as exc:
+        return f"MACHINE_ISSUER_CONFIG_INVALID: {exc}"
+    return None
 
 
 def parse_schema_compatible_revisions(raw: str | None) -> frozenset[str]:

@@ -14546,6 +14546,37 @@
         "title": "LoginRequest",
         "type": "object"
       },
+      "MachinePrincipalOut": {
+        "properties": {
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "scopes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Scopes",
+            "type": "array"
+          },
+          "tenant_id": {
+            "title": "Tenant Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "client_id",
+          "tenant_id",
+          "scopes"
+        ],
+        "title": "MachinePrincipalOut",
+        "type": "object"
+      },
       "MandateBausteinSelectionItem": {
         "properties": {
           "baustein_id": {
@@ -35962,6 +35993,27 @@
         "summary": "Create Support Bundle Endpoint",
         "tags": [
           "System"
+        ]
+      }
+    },
+    "/api/v1/principal": {
+      "get": {
+        "operationId": "read_principal_api_v1_principal_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MachinePrincipalOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read Principal",
+        "tags": [
+          "integration"
         ]
       }
     },

@@ -88,7 +88,9 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 # 120 Tabellen, keine bestehende Tabelle umbenannt/entfernt. Aus dem Tree neu berechnet.
 # H-206 S1/S2: zwei neue Tabellen (reference_packages, reference_package_decisions),
 # 122 Tabellen, keine bestehende Tabelle umbenannt/entfernt. Aus dem Tree neu berechnet.
-GOLDEN_SORTED_TABLES_SHA256 = "301a4b71c45c0732cd1165fbc89c765384f16c1835ce65eb2b59d6045526210e"
+# H-226 B4a: zwei neue Tabellen (machine_clients, machine_dpop_proofs), 124
+# Tabellen; ohne sie ergibt die Liste exakt den bisherigen Pin 301a4b71...
+GOLDEN_SORTED_TABLES_SHA256 = "51e5150bc38645273e6f2907ff2c5681e2ce562dfe9ecb3f59072fe7839921d8"
 # N-869-0 (Pruefrunde #869): nachgefuehrt fuer GET /admin/system/audit-log/verify
 # und die Schemas AuditChainGap/AuditChainSection/AuditChainVerification/
 # AuditLegacySection (H-865-2). Kein bestehender Pfad, kein bestehendes Schema
@@ -275,7 +277,10 @@ GOLDEN_SORTED_TABLES_SHA256 = "301a4b71c45c0732cd1165fbc89c765384f16c1835ce65eb2
 # erstmals einen Request-Body samt 422). Bewusste, sicherheitsbedingte Vertragsaenderung
 # (Feld-Diff api/openapi.json: 31 hinzugefuegte, 5 geaenderte Zeilen, export_openapi.py;
 # TS-Typen per gen-api-types; Oberflaeche sendet das Feld, twofa-reauth.js).
-GOLDEN_OPENAPI_SHA256 = "fb17d37b2cca0a3be587c65f85d26de84a2785bfc9b2fe396d95b342e6c5f7f1"
+# H-226 B4a: neue Route GET /api/v1/principal (Machine Principal) samt Schema
+# MachinePrincipalOut; kein bestehender Pfad/kein Feld geaendert (Feld-Diff
+# api/openapi.json: 52 hinzugefuegte, 0 entfernte Zeilen, export_openapi.py).
+GOLDEN_OPENAPI_SHA256 = "cd06d72cf09d1fa7f6f553783d4e28655b5dcba3ec581e996754b0ff1613481f"
 
 _PROBE = """
 import hashlib, json

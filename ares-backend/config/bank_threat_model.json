@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "register_version": "2026-12-06.6",
+  "register_version": "2026-12-06.7",
   "title": "Bedrohungsmodell Selbstbetrieb und Integration (H-226 B0)",
   "method": "STRIDE je Vertrauensgrenze: jede Grenze deckt alle sechs Klassen ab, entweder mit Missbrauchsfaellen oder mit einer begruendeten Disposition (stride_dispositions). status=existing verlangt konkrete Testdateien (evidence) und Testfunktionen (evidence_tests); status=planned wird im genannten Paket mit Negativtest geschlossen. Ein Paket ist erst abgeschlossen, wenn alle seine Faelle existing sind.",
   "stride": {
@@ -141,22 +141,40 @@
       "boundary": "TB-04",
       "stride": "S",
       "scenario": "Abgegriffenes Maschinen-Access-Token wird von einem fremden Host wiederverwendet.",
-      "control": "Sendergebundene Tokens (mTLS-Bindung oder freigegebenes Profil); Bearer ohne Bindung wird abgewiesen.",
+      "control": "Access-Tokens nur per DPoP (RFC 9449) sendergebunden (cnf.jkt); Bearer, Token ohne Bindung und Nachweis mit fremdem Schluessel werden abgewiesen; jeder Nachweis gilt einmal (datenbankweit) und nur fuer Methode, URL (aus public_base_url) und Token dieser Anfrage.",
       "package": "B4",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b4a_machine_principal.py",
+        "ares-backend/tests/test_postgres_h226_b4a_machine_live.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b4a_machine_principal.py::test_bearer_scheme_is_refused_even_for_a_valid_token",
+        "ares-backend/tests/test_h226_b4a_machine_principal.py::test_stolen_token_with_attacker_key_is_refused",
+        "ares-backend/tests/test_h226_b4a_machine_principal.py::test_token_without_binding_is_refused",
+        "ares-backend/tests/test_h226_b4a_machine_principal.py::test_proof_is_single_use",
+        "ares-backend/tests/test_h226_b4a_machine_principal.py::test_proof_must_belong_to_exactly_this_request",
+        "ares-backend/tests/test_postgres_h226_b4a_machine_live.py::test_same_proof_on_two_replicas_is_accepted_exactly_once"
+      ]
     },
     {
       "id": "AC-02",
       "boundary": "TB-04",
       "stride": "E",
       "scenario": "Integrationsclient setzt im Request eine fremde tenant_id.",
-      "control": "Tenant ausschliesslich aus der Client-Registrierung; Request-Parameter erweitert die Bindung nie; RLS als zweite Linie.",
+      "control": "Tenant ausschliesslich aus der Client-Registrierung (machine_clients.tenant_id, unveraenderlich); abweichender Mandanten-Claim sperrt; Request-Parameter erweitert die Bindung nie; Sitzung wird an den registrierten Mandanten gebunden, RLS als zweite Linie.",
       "package": "B4",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b4a_machine_principal.py",
+        "ares-backend/tests/test_postgres_h226_b4a_machine_live.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b4a_machine_principal.py::test_foreign_tenant_claim_is_refused",
+        "ares-backend/tests/test_h226_b4a_machine_principal.py::test_request_parameter_never_widens_the_tenant",
+        "ares-backend/tests/test_h226_b4a_machine_principal.py::test_registry_is_guarded_in_the_database",
+        "ares-backend/tests/test_postgres_h226_b4a_machine_live.py::test_registry_is_under_rls_and_principal_binds_the_registered_tenant"
+      ]
     },
     {
       "id": "AC-03",

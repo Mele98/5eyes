@@ -120,6 +120,35 @@ Schlüsselmaterial). Fällt der Provider aus, sperrt jeder Zugriff typisiert
 Mit Provider ist im Serverprofil keine Master-KEK aus der Umgebung mehr nötig
 (nur noch einmalig als Quelle, um Altbestand umzuverpacken).
 
+### Maschinenzugänge (B4a)
+
+Integrationssysteme des Instituts (CRM, Kernsystem) melden sich als **Machine
+Principal** an, nie als Benutzer (ADR-016 E3/E17). Ares ist Resource Server:
+Der Autorisierungsserver des Instituts stellt per Client Credentials
+(`private_key_jwt`, ohne Refresh-Token) kurzlebige Access-Tokens im JWT-Profil
+(`typ` `at+jwt`) aus, die per **DPoP** an einen Schlüssel des Clients gebunden
+sind (`cnf.jkt`). Ares nimmt nur `Authorization: DPoP <token>` mit genau einem
+`DPoP`-Nachweis an; `Bearer` wird abgewiesen.
+
+| Einstellung | Bedeutung |
+|---|---|
+| `MACHINE_ACCESS` | `true` schaltet `/api/v1` ein; nur im Serverprofil. |
+| `MACHINE_TOKEN_ISSUER`, `MACHINE_TOKEN_AUDIENCE` | erwartete `iss`/`aud`. |
+| `MACHINE_TOKEN_JWKS` | öffentliche Signaturschlüssel des Autorisierungsservers (`{"keys": […]}`; EC P-256/ES256, RSA ≥ 2048/PS256 oder Ed25519/EdDSA); mehrere `kid` für die Rotation, kein Netzabruf. |
+| `MACHINE_TOKEN_MAX_LIFETIME_SECONDS`, `MACHINE_CLOCK_SKEW_SECONDS` | Institutswerte `machine.token_policy`; fehlen sie, startet Ares nicht (`MACHINE_TOKEN_POLICY_MISSING`). |
+| `MACHINE_SENDER_CONSTRAINT` | `dpop` (enthalten); `mtls` folgt in B4b; leer → `SENDER_CONSTRAINT_PROFILE_MISSING`. |
+| `PUBLIC_BASE_URL` | `https://…`; daraus prüft Ares die URL im DPoP-Nachweis (`htu`), nie aus Host-Headern. |
+
+Jeder Client ist in `machine_clients` registriert (Antrag und Freigabe durch
+zwei Personen): `client_id`, **fester Mandant** (einzige Quelle des Mandanten),
+Scopes (`clients:read`, `clients:write`, `holdings:import`, `advice:read`,
+`documents:read`, `events:manage`; keiner erlaubt Freigaben, Signaturen oder
+Vier-Augen-Entscheide), Status und optional zugelassene DPoP-Schlüssel.
+Sperren oder Widerrufen macht alle bisher ausgestellten Tokens ungültig;
+Widerruf ist endgültig. `GET /api/v1/principal` dient als Einrichtungsprobe.
+Offen in B4b: verteiltes Rate-Limit (AC-28), mTLS-Profil, Verwaltungsoberfläche
+der Registrierung.
+
 ## 4. Verantwortungen (Vorschlag, nicht freigegeben)
 
 | Thema | Ares-Lieferant | Institut |

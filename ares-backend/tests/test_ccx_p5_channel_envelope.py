@@ -338,7 +338,7 @@ def test_alembic_single_head_p5_and_upgrade_downgrade_upgrade(tmp_path):
     db_path = tmp_path / "p5.db"
     cfg = _alembic_cfg(f"sqlite:///{db_path}")
     # H-179 L2/L3: c7e1a9d3f5b2 (Vertragsschicht) haengt hinter CCX-P5b.
-    assert ScriptDirectory.from_config(cfg).get_heads() == ["f1e7c3a9b5d4"]  # H-226 B2 KEK-Umschlag hinter C-H225-03 Leerlauf hinter H-222 Seed-BIGINT hinter H-208-Haertung hinter H-206 Referenzpakete hinter C-COMP-02 V2 (6.1/6.3/6.4) hinter C-COMP-02 hinter K3
+    assert ScriptDirectory.from_config(cfg).get_heads() == ["c4b8e2a6d1f9"]  # H-226 B4a Machine Principals hinter H-226 B2 KEK-Umschlag hinter C-H225-03 Leerlauf hinter H-222 Seed-BIGINT hinter H-208-Haertung hinter H-206 Referenzpakete hinter C-COMP-02 V2 (6.1/6.3/6.4) hinter C-COMP-02 hinter K3
     assert ScriptDirectory.from_config(cfg).get_revision("c7e1a9d3f5b2").down_revision == CCX_P5B_REV
     command.upgrade(cfg, "head")
     command.downgrade(cfg, K1_REV)

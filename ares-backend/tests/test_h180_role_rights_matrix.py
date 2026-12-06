@@ -334,6 +334,10 @@ _IDENTITY_DEPS = {"get_current_user", "get_current_tenant_id"}
 # die blosse Anmeldung. Schreibende Routen mit nur diesen Abhaengigkeiten
 # brauchen eine Begruendung UND eine belegte Rollenpruefung im Handler.
 _WEAK_DEPS = _IDENTITY_DEPS | {"require_staff"}
+# H-226 B4a (ADR-016 E3): Maschinen sind eine eigene Principal-Art ohne H-180-
+# Rolle. ``/api/v1`` verlangt ausschliesslich den Machine Principal (DPoP);
+# keine Menschen-Abhaengigkeit, und keine Menschen-Route nimmt Maschinen an.
+_MACHINE_DEPS = {"machine_principal"}
 # Oeffentliche Routen (ohne Anmeldung) -- abschliessend.
 PUBLIC_ROUTES = {
     ("GET", "/"), ("GET", "/health"), ("GET", "/health/live"), ("GET", "/health/ready"), ("GET", "/health/db"),
@@ -350,7 +354,7 @@ def _route_auth() -> dict[str, list[str]]:
     def walk(dependant, acc):
         for dep in dependant.dependencies:
             name = getattr(dep.call, "__name__", "")
-            if name.startswith("require_") or name in _IDENTITY_DEPS:
+            if name.startswith("require_") or name in _IDENTITY_DEPS or name in _MACHINE_DEPS:
                 acc.add(name)
             walk(dep, acc)
         return acc
@@ -485,6 +489,21 @@ def test_route_auth_inventory_has_no_unreviewed_weakening():
             continue  # nur gemountet, wenn die Reporting-Sub-App gebaut ist
         assert f"{method} {path}" in current, f"oeffentliche Route verschwunden/umbenannt: {method} {path}"
     assert not problems, "\n".join(problems)
+
+
+def test_machine_routes_are_separate_from_human_routes():
+    """H-226 B4a: jede /api/v1-Route verlangt den Machine Principal und keine
+    Menschen-Abhaengigkeit; keine andere Route nimmt den Machine Principal an."""
+    current = _route_auth()
+    machine = {k: v for k, v in current.items() if k.split(" ", 1)[1].startswith("/api/v1/")}
+    assert machine, "keine /api/v1-Route gefunden"
+    for key, deps in machine.items():
+        assert "machine_principal" in deps, key
+        assert not set(deps) & (_WEAK_DEPS | {"get_current_user"}), key
+        assert not [d for d in deps if d.startswith("require_") and d != "require_machine_scope"], key
+    for key, deps in current.items():
+        if key not in machine:
+            assert "machine_principal" not in deps, key
 
 
 def test_inventory_records_inline_checked_identity_only_writes_with_reason():

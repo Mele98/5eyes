@@ -143,7 +143,7 @@ def test_downgrade_up_down_up_contract(pg):
 
     command.downgrade(cfg, "a9c4e2f7b1d3")
     assert "akw1." not in function_body()
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, "f1e7c3a9b5d4")  # B2-Stand; spaetere Koepfe (B4a) sind hier unbeteiligt
     assert revision() == "f1e7c3a9b5d4" and "akw1." in function_body()
     _insert_legacy(pg, "c-down")
     with Session(bind=pg) as db:
@@ -154,3 +154,4 @@ def test_downgrade_up_down_up_contract(pg):
         command.downgrade(cfg, "a9c4e2f7b1d3")
     assert revision() == "f1e7c3a9b5d4" and "akw1." in function_body()
     assert _material(pg, "c-down") == wrapped
+    command.upgrade(cfg, "head")

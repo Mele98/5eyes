@@ -280,6 +280,9 @@
    "get_current_user",
    "require_admin"
   ],
+  "GET /api/v1/principal": [
+   "machine_principal"
+  ],
   "GET /auth/2fa/recovery/status": [
    "get_current_user"
   ],

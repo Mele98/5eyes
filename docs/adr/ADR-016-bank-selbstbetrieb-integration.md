@@ -39,6 +39,7 @@ setzen, hätte es Sicherheits- oder Fachentscheide erfunden.
 | E14 | **Betriebswerte werden nicht erfunden.** Jeder externe Wert steht im Register `ares-backend/config/bank_operating_values.json` mit Entscheidungsträger und Reason-Code; fehlt er, sperrt die abhängige Funktion typisiert. |
 | E15 | **Branchenspezifische API-Profile sind optionale Adapter.** Sie werden erst nach belegter Version, Abdeckung, Lizenzlage und Pilotmapping aktiviert und sind nie das interne Domänenmodell. |
 | E16 | **Zulassungsgates (fail-closed):** echte Kundendaten eines Instituts erst nach abgeschlossenem **B5** (B0–B5: Serverbetrieb, Schlüsselprovider, Menschen- und Maschinenidentität, Integrationskernel mit Fremdzuordnung und Sync-Ledger). Importe aus Fremdsystemen erst nach abgeschlossenem **B6**. Menschen nur über B3, Maschinen nur über B4; kein Ausweichen über den jeweils anderen Pfad. Maschinenlesbar: `admission_gates` in `bank_threat_model.json`. |
+| E17 | **Ares ist Resource Server für Maschinen** (B4a). Tokens stellt der Autorisierungsserver des Instituts aus (Client Credentials mit `private_key_jwt`, keine Refresh-Tokens, JWT-Profil RFC 9068). Ares prüft sie gegen die hinterlegten öffentlichen Schlüssel (JWKS ohne Netzabruf, mehrere `kid` für Rotation) und verlangt Senderbindung; im Release enthalten ist DPoP (RFC 9449), mTLS-gebundene Tokens (RFC 8705) folgen in B4b. Der Mandant kommt nur aus der Ares-Registrierung des Clients, nie aus Token oder Anfrage. |
 
 ## Konsequenzen
 
