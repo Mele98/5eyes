@@ -833,6 +833,33 @@ jobs:
         # Schritt mit -v, damit der Joblog jeden Testfall einzeln belegt.
         run: python -m pytest tests/test_postgres_check_violation_422_live.py -v -rA
 
+      - name: HSM ueber PKCS#11 (H-226 B2b, SoftHSM)
+        working-directory: ares-backend
+        env:
+          ARES_PKCS11_TEST_REQUIRED: "1"
+          ARES_PKCS11_TEST_TOKEN: ares-ci
+          ARES_PKCS11_TEST_LIBRARY: /usr/lib/softhsm/libsofthsm2.so
+        # Echtes PKCS#11-Token (SoftHSM2): Verpacken im HSM, nicht auslesbarer
+        # Schluessel, exportierbarer Schluessel abgewiesen, falsche PIN typisiert,
+        # Rotation, PII-Tresor und Mandanten-DEK ueber das HSM.
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq softhsm2 >/dev/null
+          d="$(mktemp -d)"; mkdir "$d/tokens"
+          echo "directories.tokendir = $d/tokens" > "$d/softhsm2.conf"
+          export SOFTHSM2_CONF="$d/softhsm2.conf"
+          pin="$(python -c 'import secrets; print(secrets.token_hex(8))')"
+          softhsm2-util --init-token --free --label ares-ci --pin "$pin" --so-pin "$(python -c 'import secrets; print(secrets.token_hex(8))')" >/dev/null
+          python - "$d/hsm.lock" <<'PY'
+          import re, sys
+          text = open("requirements-server.lock", encoding="utf-8").read()
+          blocks = re.findall(r"^(?:python-pkcs11|asn1crypto)==.*?(?=^[^\s#]|\Z)", text, re.M | re.S)
+          assert len(blocks) == 2, blocks
+          open(sys.argv[1], "w", encoding="utf-8").write("".join(blocks))
+          PY
+          pip install -q --require-hashes --no-deps -r "$d/hsm.lock"
+          ARES_PKCS11_TEST_PIN="$pin" python -m pytest tests/test_h226_b2b_pkcs11_hsm_live.py -v -rA -p no:randomly
+
       - name: PostgreSQL-TLS-Identitaet (H-226 B1, AC-20)
         working-directory: ares-backend
         env:

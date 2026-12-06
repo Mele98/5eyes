@@ -12,6 +12,7 @@ callers use the plaintext DEK through these helpers.
 from __future__ import annotations
 
 import base64
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -26,8 +27,27 @@ from config import (
     settings,
     tenant_master_kek_problem,
 )
+from core.kek_provider import (
+    KeyContext,
+    KekProviderError,
+    current_provider,
+    is_wrapped,
+    needs_rewrap,
+    require_current_provider,
+    server_profile_active,
+    unwrap_key,
+    wrap_key,
+)
 from models.tenant import Tenant
-from services.tenant_context import is_postgres_bind, operator_bypass
+
+# H-226 B2b: Mandanten-DEK ueber den Schluesselprovider verpackt (Generation 3),
+# gebunden an Zweck und Mandanten-ID (AAD). Generation 2 = Master-KEK (Fernet).
+PROVIDER_KEK_VERSION = 3
+DEK_PURPOSE = "tenant_dek"
+
+
+def _is_postgres(session: Session) -> bool:
+    return str(session.get_bind().dialect.name).startswith("postgresql")
 
 
 class TenantCryptoError(RuntimeError):
@@ -118,9 +138,10 @@ def _tenant_or_error(db: Session, tenant_id: str) -> Tenant:
 
 
 def _require_current_kek_version(tenant: Tenant) -> None:
-    """Ein DEK unter einer anderen KEK-Generation wird nicht entpackt."""
+    """Ein DEK unter einer anderen KEK-Generation wird nicht entpackt.
+    Zulaessig: Master-KEK (2) und Schluesselprovider (3, H-226 B2b)."""
     version = getattr(tenant, "kek_version", None)
-    if version != CURRENT_KEK_VERSION:
+    if version not in (CURRENT_KEK_VERSION, PROVIDER_KEK_VERSION):
         raise TenantCryptoError(
             f"Tenant-DEK ist unter KEK-Generation {version!r} verpackt, erwartet "
             f"{CURRENT_KEK_VERSION}. Diese Daten stammen aus einer frueheren "
@@ -135,6 +156,31 @@ def _decrypt_dek(encrypted_dek: str, master_kek: str | bytes | None = None) -> b
         return _master_fernet(master_kek).decrypt(encrypted_dek.encode("utf-8"))
     except InvalidToken as exc:
         raise TenantCryptoError("Tenant-DEK kann mit dieser Master-KEK nicht entschluesselt werden") from exc
+
+
+def _wrap_new_dek(tenant_id: str, master_kek: str | bytes | None) -> tuple[str, int]:
+    """Neuer DEK: mit Schluesselprovider verpackt (3), sonst unter der Master-KEK (2)."""
+    provider = current_provider()
+    if provider is not None:
+        return wrap_key(provider, _new_dek(), KeyContext(DEK_PURPOSE, str(tenant_id))), PROVIDER_KEK_VERSION
+    return _master_fernet(master_kek).encrypt(_new_dek()).decode("utf-8"), CURRENT_KEK_VERSION
+
+
+def _unwrap_tenant_dek(tenant: Tenant, master_kek: str | bytes | None = None) -> bytes:
+    """DEK eines Mandanten. Generation 3 nur ueber den Provider (AAD = Mandant);
+    Generation 2 im Serverprofil gesperrt, bis der Migrator umverpackt."""
+    _require_current_kek_version(tenant)
+    encrypted = str(tenant.encrypted_dek)
+    if tenant.kek_version == PROVIDER_KEK_VERSION:
+        if not is_wrapped(encrypted):
+            raise TenantCryptoError("Tenant-DEK der Generation 3 ist kein Provider-Umschlag.")
+        return unwrap_key(require_current_provider(), encrypted, KeyContext(DEK_PURPOSE, str(tenant.id)))
+    if server_profile_active():
+        raise KekProviderError(
+            "TENANT_DEK_NOT_WRAPPED",
+            "Mandantenschluessel liegt noch unter der Master-KEK; im Serverprofil zuerst den Migrator ausfuehren.",
+        )
+    return _decrypt_dek(encrypted, master_kek)
 
 
 def _provision_tenant_dek_committed(
@@ -156,7 +202,7 @@ def _provision_tenant_dek_committed(
         query = session.query(Tenant).filter(
             Tenant.id == tenant_id, Tenant.deleted_at.is_(None)
         )
-        if is_postgres_bind(session):
+        if _is_postgres(session):
             query = query.with_for_update()
         tenant = query.first()
         if tenant is None:
@@ -164,9 +210,8 @@ def _provision_tenant_dek_committed(
         if getattr(tenant, "encrypted_dek", None):
             _require_current_kek_version(tenant)
             return str(tenant.encrypted_dek)  # paralleler Request war schneller
-        tenant.encrypted_dek = _master_fernet(master_kek).encrypt(_new_dek()).decode("utf-8")
+        tenant.encrypted_dek, tenant.kek_version = _wrap_new_dek(tenant_id, master_kek)
         tenant.dek_version = int(getattr(tenant, "dek_version", None) or 1)
-        tenant.kek_version = CURRENT_KEK_VERSION
         tenant.dek_rotated_at = _now_iso()
         session.commit()
         return str(tenant.encrypted_dek)
@@ -179,17 +224,17 @@ def get_tenant_dek(db: Session, tenant_id: str, *, master_kek: str | bytes | Non
 
     tenant = _tenant_or_error(db, tenant_id)
     if getattr(tenant, "encrypted_dek", None):
-        _require_current_kek_version(tenant)
-        return _decrypt_dek(str(tenant.encrypted_dek), master_kek)
+        return _unwrap_tenant_dek(tenant, master_kek)
 
     # DEK fehlt -> unabhaengig committen statt lazily mit blossem flush() in der
     # Aufrufer-Transaktion (Rollback/Race-Risiko, siehe _provision_tenant_dek_committed).
-    encrypted = _provision_tenant_dek_committed(db, tenant_id, master_kek)
+    _provision_tenant_dek_committed(db, tenant_id, master_kek)
     try:
         db.refresh(tenant)  # ORM-Objekt des Aufrufers mit persistiertem Zustand synchronisieren
     except Exception:
         db.expire(tenant)
-    return _decrypt_dek(encrypted, master_kek)
+        tenant = _tenant_or_error(db, tenant_id)
+    return _unwrap_tenant_dek(tenant, master_kek)
 
 
 def rotate_tenant_dek(db: Session, tenant_id: str, *, master_kek: str | bytes | None = None) -> bytes:
@@ -214,9 +259,14 @@ def rotate_tenant_dek(db: Session, tenant_id: str, *, master_kek: str | bytes | 
 
     tenant = _tenant_or_error(db, tenant_id)
     dek = _new_dek()
-    tenant.encrypted_dek = _master_fernet(master_kek).encrypt(dek).decode("utf-8")
+    provider = current_provider()
+    if provider is not None:
+        tenant.encrypted_dek = wrap_key(provider, dek, KeyContext(DEK_PURPOSE, str(tenant_id)))
+        tenant.kek_version = PROVIDER_KEK_VERSION
+    else:
+        tenant.encrypted_dek = _master_fernet(master_kek).encrypt(dek).decode("utf-8")
+        tenant.kek_version = CURRENT_KEK_VERSION
     tenant.dek_version = int(getattr(tenant, "dek_version", None) or 0) + 1
-    tenant.kek_version = CURRENT_KEK_VERSION
     tenant.dek_rotated_at = _now_iso()
     db.flush()
     return dek
@@ -262,6 +312,7 @@ def rewrap_tenant_deks_to_master_kek(
     *,
     source_kek: str | bytes,
     target_kek: str | bytes,
+    read_scope=None,
 ) -> KekRewrapResult:
     """N-870-6 (2026-11-05): Offline-Rewrap aller Tenant-DEKs von der bisherigen
     Master-KEK (``source_kek``) auf einen neuen Fernet-Key (``target_kek``).
@@ -317,8 +368,15 @@ def rewrap_tenant_deks_to_master_kek(
     source_fernet = Fernet(source_key)
     target_fernet = Fernet(target_key)
 
-    with operator_bypass(db):
-        tenants = db.query(Tenant).filter(Tenant.encrypted_dek.isnot(None)).all()
+    # H-226 B2b: Der mandantenuebergreifende Lesekontext (operator_bypass) wird
+    # vom Aufrufer uebergeben (scripts/rewrap_tenant_master_kek.py). Ohne ihn
+    # saehe der Rewrap auf PostgreSQL unter RLS keinen Mandanten -> fail-closed.
+    if read_scope is None and _is_postgres(db):
+        raise TenantCryptoError("Rewrap auf PostgreSQL verlangt den Betreiber-Lesekontext (read_scope).")
+    with (read_scope(db) if read_scope is not None else nullcontext()):
+        tenants = db.query(Tenant).filter(
+            Tenant.encrypted_dek.isnot(None), Tenant.kek_version == CURRENT_KEK_VERSION,
+        ).all()
         # Erst alles entpacken und neu verpacken, dann schreiben: ein Fehler bei
         # irgendeinem Tenant aendert keinen einzigen.
         planned: list[tuple[Tenant, str]] = []
@@ -344,3 +402,42 @@ def rewrap_tenant_deks_to_master_kek(
         count=len(planned),
         tenant_ids=tuple(str(tenant.id) for tenant, _ in planned),
     )
+
+
+def rewrap_tenant_deks_to_provider(db: Session, *, read_scope=None) -> dict[str, int]:
+    """H-226 B2b: Mandanten-DEKs der Master-KEK (Generation 2) ueber den
+    Schluesselprovider verpacken (Generation 3) und Provider-Umschlaege einer
+    alten Schluesselversion umverpacken. Der DEK selbst bleibt gleich (keine
+    Neuverschluesselung der Nutzdaten). Erst alles vorbereiten, dann schreiben;
+    der Aufrufer committet. Ergebnis ohne Schluesselmaterial."""
+    provider = require_current_provider()
+    if read_scope is None and _is_postgres(db):
+        raise TenantCryptoError("Rewrap auf PostgreSQL verlangt den Betreiber-Lesekontext (read_scope).")
+    counts = {"wrapped": 0, "rotated": 0, "unchanged": 0}
+    with (read_scope(db) if read_scope is not None else nullcontext()):
+        tenants = db.query(Tenant).filter(Tenant.encrypted_dek.isnot(None)).all()
+        planned: list[tuple[Tenant, str, str]] = []
+        for tenant in tenants:
+            ctx = KeyContext(DEK_PURPOSE, str(tenant.id))
+            if tenant.kek_version == PROVIDER_KEK_VERSION:
+                if not needs_rewrap(provider, str(tenant.encrypted_dek)):
+                    counts["unchanged"] += 1
+                    continue
+                dek = unwrap_key(provider, str(tenant.encrypted_dek), ctx)
+                kind = "rotated"
+            else:
+                _require_current_kek_version(tenant)
+                dek = _decrypt_dek(str(tenant.encrypted_dek))
+                kind = "wrapped"
+            envelope = wrap_key(provider, dek, ctx)
+            if unwrap_key(provider, envelope, ctx) != dek:  # pragma: no cover - AEAD-Vertrag
+                raise TenantCryptoError("Rewrap-Rueckpruefung fehlgeschlagen; kein DEK wurde geaendert.")
+            planned.append((tenant, envelope, kind))
+        now = _now_iso()
+        for tenant, envelope, kind in planned:
+            tenant.encrypted_dek = envelope
+            tenant.kek_version = PROVIDER_KEK_VERSION
+            tenant.updated_at = now
+            counts[kind] += 1
+        db.flush()
+    return counts

@@ -125,7 +125,11 @@ def _settings(**kw) -> Settings:
 
 
 @pytest.mark.parametrize(("kw", "code"), [
-    ({"kek_provider": "pkcs11"}, "KEK_PROVIDER_UNAVAILABLE"),
+    ({"kek_provider": "kms"}, "KEK_PROVIDER_UNAVAILABLE"),
+    ({"kek_provider": "pkcs11"}, "KEK_PKCS11_CONFIG_INVALID"),
+    ({"kek_provider": "pkcs11", "kek_pkcs11_library": "/nicht/vorhanden/libhsm.so", "kek_pkcs11_token_label": "t",
+      "kek_pkcs11_pin": "1234", "kek_pkcs11_key_label_prefix": "ares-", "kek_current_version": "v1"},
+     "KEK_PROVIDER_UNAVAILABLE"),
     ({"kek_provider": "kmip"}, "KEK_PROVIDER_UNAVAILABLE"),
     ({"kek_provider": "local", "kek_local_keyring": "{}", "kek_current_version": "v1"}, "KEK_LOCAL_KEYRING_INVALID"),
     ({"kek_provider": "local", "kek_local_keyring": '{"v1": "c2hvcnQ="}', "kek_current_version": "v1"},
@@ -216,7 +220,7 @@ def test_provider_outage_blocks_typed_instead_of_plaintext_or_erased(vault, monk
     with vault() as db:
         sealed = pii_vault.seal_for_client(db, "client-a", "Vertraulich A")
         db.commit()
-        monkeypatch.setattr(settings, "kek_provider", "pkcs11", raising=False)
+        monkeypatch.setattr(settings, "kek_provider", "kms", raising=False)
         with pytest.raises(KekProviderError) as exc:
             pii_vault.reveal(db, sealed)
         assert _code(exc) == "KEK_PROVIDER_UNAVAILABLE" and exc.value.status_code == 503
@@ -308,3 +312,21 @@ def test_server_start_probes_the_provider(monkeypatch):
     with pytest.raises(KekProviderError) as exc:
         probe_kek_provider()
     assert _code(exc) == "KEK_PROVIDER_UNAVAILABLE"
+
+
+def test_pkcs11_pin_never_appears_in_repr():
+    cfg = _settings()
+    cfg.kek_pkcs11_pin = "geheime-pin-4711"
+    assert "geheime-pin-4711" not in repr(cfg)
+
+
+def test_provider_uses_the_hsm_only_for_encrypt_and_decrypt():
+    """AC-52: Ares erzeugt, loescht oder administriert im HSM nichts und meldet sich
+    nie als Security Officer an -- Schluesselverwaltung bleibt beim Institut."""
+    from pathlib import Path
+
+    source = (Path(__file__).resolve().parents[1] / "core" / "kek_provider.py").read_text(encoding="utf-8")
+    body = source[source.index("class Pkcs11Provider"):source.index("def is_wrapped")]
+    for forbidden in ("generate_key", "destroy", "so_pin", "rw=True", "set_pin", "init_pin"):
+        assert forbidden not in body, forbidden
+    assert ".encrypt(" in body and ".decrypt(" in body and "user_pin=self._pin" in body

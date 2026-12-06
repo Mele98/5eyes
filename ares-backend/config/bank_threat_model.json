@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "register_version": "2026-12-06.5",
+  "register_version": "2026-12-06.6",
   "title": "Bedrohungsmodell Selbstbetrieb und Integration (H-226 B0)",
   "method": "STRIDE je Vertrauensgrenze: jede Grenze deckt alle sechs Klassen ab, entweder mit Missbrauchsfaellen oder mit einer begruendeten Disposition (stride_dispositions). status=existing verlangt konkrete Testdateien (evidence) und Testfunktionen (evidence_tests); status=planned wird im genannten Paket mit Negativtest geschlossen. Ein Paket ist erst abgeschlossen, wenn alle seine Faelle existing sind.",
   "stride": {
@@ -400,11 +400,20 @@
       "boundary": "TB-07",
       "stride": "I",
       "scenario": "Schluessel-Verschluesselungsschluessel (KEK) wird aus Umgebung oder Dump gelesen.",
-      "control": "Externer Provider mit nicht exportierbarer KEK (HSM/KMIP/KMS); der Software-Schluesselbund ist in Produktion verboten. Offen: echtes HSM-Backend (PKCS#11).",
+      "control": "KEK bleibt im HSM (PKCS#11, AES-GCM im Token); nur nicht exportierbare, sensitive Schluessel zugelassen; Software-Schluesselbund in Produktion verboten; Master-KEK aus der Umgebung im Serverprofil nicht mehr noetig.",
       "package": "B2",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b2b_pkcs11_hsm_live.py",
+        "ares-backend/tests/test_h226_b2_kek_provider.py",
+        "ares-backend/tests/test_h226_b2b_tenant_dek.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b2b_pkcs11_hsm_live.py::test_key_value_cannot_be_read_and_exportable_key_is_refused",
+        "ares-backend/tests/test_h226_b2b_pkcs11_hsm_live.py::test_wrap_unwrap_inside_the_hsm",
+        "ares-backend/tests/test_h226_b2_kek_provider.py::test_software_keyring_is_refused_in_production",
+        "ares-backend/tests/test_h226_b2b_tenant_dek.py::test_master_kek_is_not_required_in_server_profile_with_provider"
+      ]
     },
     {
       "id": "AC-23",
@@ -415,12 +424,14 @@
       "package": "B2",
       "status": "existing",
       "evidence": [
-        "ares-backend/tests/test_h226_b2_kek_provider.py"
+        "ares-backend/tests/test_h226_b2_kek_provider.py",
+        "ares-backend/tests/test_h226_b2b_tenant_dek.py"
       ],
       "evidence_tests": [
         "ares-backend/tests/test_h226_b2_kek_provider.py::test_envelope_of_another_client_is_rejected",
         "ares-backend/tests/test_h226_b2_kek_provider.py::test_relabelled_version_and_tampering_are_rejected",
-        "ares-backend/tests/test_h226_b2_kek_provider.py::test_swapped_envelope_of_another_client_never_opens"
+        "ares-backend/tests/test_h226_b2_kek_provider.py::test_swapped_envelope_of_another_client_never_opens",
+        "ares-backend/tests/test_h226_b2b_tenant_dek.py::test_swapped_envelope_of_another_tenant_never_opens"
       ]
     },
     {
@@ -790,11 +801,17 @@
       "boundary": "TB-07",
       "stride": "E",
       "scenario": "Ares-Prozess erhaelt Administrationsrechte am Schluesselprovider.",
-      "control": "Ares nutzt nur wrap/unwrap/rewrap; Administration getrennt unter Dual Control.",
+      "control": "Ares nutzt das HSM nur mit User-PIN fuer Verschluesseln/Entschluesseln; Erzeugen, Loeschen und Administration bleiben beim Institut (Dual Control).",
       "package": "B2",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b2_kek_provider.py",
+        "ares-backend/tests/test_h226_b2b_pkcs11_hsm_live.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b2_kek_provider.py::test_provider_uses_the_hsm_only_for_encrypt_and_decrypt",
+        "ares-backend/tests/test_h226_b2b_pkcs11_hsm_live.py::test_wrong_pin_blocks_typed_without_revealing_it"
+      ]
     },
     {
       "id": "AC-53",

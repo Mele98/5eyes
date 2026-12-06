@@ -37,6 +37,8 @@ from database import engine  # noqa: E402
 from services.pii_vault import rewrap_client_pii_keys  # noqa: E402
 from services.server_profile import ServerProfileError, require_process_role, run_migrator  # noqa: E402
 from services.tax.parameters import seed_default_tax_parameter_sets  # noqa: E402
+from services.tenant_context import operator_bypass  # noqa: E402
+from services.tenant_crypto import rewrap_tenant_deks_to_provider  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -54,6 +56,8 @@ def main(argv: list[str] | None = None) -> int:
         # Schluesselversion umverpacken; Ergebnis ohne Schluesselmaterial.
         with Session(bind=engine) as db:
             result["client_pii_keys"] = rewrap_client_pii_keys(db)
+            # H-226 B2b: Mandanten-DEKs (Master-KEK -> Provider, Rotation).
+            result["tenant_deks"] = rewrap_tenant_deks_to_provider(db, read_scope=operator_bypass)
             db.commit()
     except KekProviderError as exc:
         print(json.dumps({"status": "refused", "reason_code": str(exc.reason_code)}), file=sys.stderr)

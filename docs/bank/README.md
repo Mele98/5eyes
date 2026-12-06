@@ -103,15 +103,22 @@ Institut ausserhalb des Skripts.
 ### Schlüsselprovider (B2)
 
 Im Serverprofil ist ein Schlüsselprovider Pflicht (`KEK_PROVIDER`,
-Institutsentscheid `kms.provider_type`). Kundenschlüssel des PII-Tresors werden
-nur verpackt gespeichert (`akw1.<provider>.<version>.<…>`); die Zusatzdaten
-binden Zweck, Kunde, Provider und Version. Der Migrator verpackt Altbestand und
+Institutsentscheid `kms.provider_type`). Verpackt werden die Kundenschlüssel
+des PII-Tresors und die Mandantenschlüssel (TOTP-Geheimnisse,
+Freigabebindung): `akw1.<provider>.<version>.<…>`; die Zusatzdaten binden Zweck,
+Kunde bzw. Mandant, Provider und Version. Der Migrator verpackt Altbestand und
 rotiert auf die aktuelle Version (Zähler im JSON-Ergebnis, ohne
-Schlüsselmaterial). Fällt der Provider aus, sperrt jeder Zugriff auf
-Kundenfreitexte typisiert (HTTP 503, E13). Der Software-Schlüsselbund
-(`KEK_PROVIDER=local`) ist nur für Entwicklung und Test zugelassen; HSM-,
-KMIP- und KMS-Backends sind in diesem Release nicht enthalten und sperren den
-Start.
+Schlüsselmaterial). Fällt der Provider aus, sperrt jeder Zugriff typisiert
+(HTTP 503, E13); Web und Worker prüfen ihn beim Start.
+
+| `KEK_PROVIDER` | Einsatz |
+|---|---|
+| `pkcs11` | HSM des Instituts: `KEK_PKCS11_LIBRARY` (Pfad der PKCS#11-Bibliothek, als Volume eingebunden), `KEK_PKCS11_TOKEN_LABEL`, `KEK_PKCS11_PIN` (Secret), `KEK_PKCS11_KEY_LABEL_PREFIX`, `KEK_CURRENT_VERSION`. Schlüssel je Version heisst `<präfix><version>`, muss AES-256, sensitiv und nicht exportierbar sein (sonst `KEK_KEY_EXPORTABLE`). Ares verschlüsselt und entschlüsselt nur; Erzeugen, Rotieren und Löschen der Schlüssel macht das Institut unter Dual Control. |
+| `local` | Software-Schlüsselbund nur für Entwicklung und Test; in Produktion verboten. |
+| `kmip`, `kms` | in diesem Release nicht enthalten; Start verweigert. |
+
+Mit Provider ist im Serverprofil keine Master-KEK aus der Umgebung mehr nötig
+(nur noch einmalig als Quelle, um Altbestand umzuverpacken).
 
 ## 4. Verantwortungen (Vorschlag, nicht freigegeben)
 

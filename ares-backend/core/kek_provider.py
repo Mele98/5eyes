@@ -16,8 +16,11 @@ Provider:
 * ``local`` -- Software-Schluesselbund (AES-256-GCM) fuer Entwicklung und Test.
   Die KEK ist exportierbar; in Produktion verweigert (``KEK_PROVIDER_NOT_APPROVED``,
   config).
-* ``pkcs11`` / ``kmip`` / ``kms`` -- Backends des Instituts; in diesem Release
-  nicht enthalten, der Start verweigert (config, ``KEK_PROVIDER_UNAVAILABLE``).
+* ``pkcs11`` -- HSM des Instituts ueber PKCS#11 (AES-256-GCM im Token, Schluessel
+  je Version unter ``<label-praefix><version>``, nur nicht exportierbar und
+  sensitiv zugelassen; H-226 B2b).
+* ``kmip`` / ``kms`` -- in diesem Release nicht enthalten, der Start verweigert
+  (config, ``KEK_PROVIDER_UNAVAILABLE``).
 
 Ausfall: Jeder Fehler des Providers sperrt typisiert (HTTP 503); es gibt keinen
 Rueckfall auf Klartext oder einen lokalen Ersatzschluessel (E13). Entpackte
@@ -32,6 +35,9 @@ import re
 import threading
 from dataclasses import dataclass
 from typing import Protocol
+
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from config import parse_local_keyring, settings
 from core.reason_codes import DomainError, ReasonCode
@@ -87,8 +93,6 @@ class LocalKeyringProvider:
         return self._current
 
     def _aead(self, version: str):
-        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-
         key = self._keys.get(version)
         if key is None:
             raise KekProviderError(ReasonCode.KEK_VERSION_UNKNOWN,
@@ -100,14 +104,99 @@ class LocalKeyringProvider:
         return nonce + self._aead(version).encrypt(nonce, dek, aad)
 
     def unwrap(self, version: str, blob: bytes, aad: bytes) -> bytes:
-        from cryptography.exceptions import InvalidTag
-
         aead = self._aead(version)
         try:
             return aead.decrypt(blob[:_NONCE_BYTES], blob[_NONCE_BYTES:], aad)
         except InvalidTag as exc:
             raise KekProviderError(ReasonCode.KEK_UNWRAP_REJECTED,
                                    "Der Schluesselumschlag passt nicht zu Kontext oder Version.") from exc
+
+
+class Pkcs11Provider:
+    """HSM ueber PKCS#11 (H-226 B2b). AES-256-GCM laeuft im Token; der Schluessel
+    verlaesst das HSM nie. Zugelassen sind nur Schluessel mit CKA_SENSITIVE=true
+    und CKA_EXTRACTABLE=false (``KEK_KEY_EXPORTABLE``). Jede Sitzung ist kurz
+    (oeffnen, anmelden, eine Operation, schliessen); Fehler des Tokens sperren
+    typisiert (``KEK_PROVIDER_UNAVAILABLE``), ohne PIN oder Pfad in der Meldung."""
+
+    provider_id = "pkcs11"
+
+    def __init__(self, library: str, token_label: str, pin: str, key_label_prefix: str, current: str) -> None:
+        try:
+            import pkcs11
+        except ImportError as exc:
+            raise KekProviderError(ReasonCode.KEK_PROVIDER_UNAVAILABLE,
+                                   "PKCS#11-Unterstuetzung ist in dieser Installation nicht vorhanden.") from exc
+        self._p11 = pkcs11
+        try:
+            self._lib = pkcs11.lib(library)
+        except Exception as exc:  # noqa: BLE001 -- jede Ladeursache sperrt gleich
+            raise KekProviderError(ReasonCode.KEK_PROVIDER_UNAVAILABLE,
+                                   "PKCS#11-Bibliothek konnte nicht geladen werden.") from exc
+        self._token_label = token_label
+        self._pin = pin
+        self._prefix = key_label_prefix
+        self._current = current
+        self._lock = threading.Lock()
+
+    def current_version(self) -> str:
+        return self._current
+
+    def _key(self, session, version: str):
+        p11 = self._p11
+        try:
+            key = session.get_key(object_class=p11.ObjectClass.SECRET_KEY, key_type=p11.KeyType.AES,
+                                  label=f"{self._prefix}{version}")
+        except p11.exceptions.NoSuchKey as exc:
+            raise KekProviderError(ReasonCode.KEK_VERSION_UNKNOWN,
+                                   f"Schluesselversion {version!r} ist im HSM nicht vorhanden.") from exc
+        except p11.exceptions.MultipleObjectsReturned as exc:
+            raise KekProviderError(ReasonCode.KEK_PROVIDER_UNAVAILABLE,
+                                   f"Schluesselversion {version!r} ist im HSM mehrdeutig.") from exc
+        if not key[p11.Attribute.SENSITIVE] or key[p11.Attribute.EXTRACTABLE]:
+            raise KekProviderError(ReasonCode.KEK_KEY_EXPORTABLE,
+                                   f"Schluesselversion {version!r} ist exportierbar oder nicht sensitiv.")
+        return key
+
+    def _run(self, operation):
+        p11 = self._p11
+        with self._lock:
+            try:
+                token = self._lib.get_token(token_label=self._token_label)
+                with token.open(user_pin=self._pin) as session:
+                    return operation(session)
+            except KekProviderError:
+                raise
+            except p11.exceptions.PKCS11Error as exc:
+                raise KekProviderError(ReasonCode.KEK_PROVIDER_UNAVAILABLE,
+                                       f"HSM-Operation fehlgeschlagen ({type(exc).__name__}).") from exc
+
+    def wrap(self, version: str, dek: bytes, aad: bytes) -> bytes:
+        p11 = self._p11
+        nonce = os.urandom(_NONCE_BYTES)
+
+        def operation(session):
+            sealed = self._key(session, version).encrypt(
+                dek, mechanism=p11.Mechanism.AES_GCM, mechanism_param=p11.GCMParams(nonce, aad, 128))
+            return nonce + bytes(sealed)
+
+        return self._run(operation)
+
+    def unwrap(self, version: str, blob: bytes, aad: bytes) -> bytes:
+        p11 = self._p11
+        rejected = (p11.exceptions.EncryptedDataInvalid, p11.exceptions.EncryptedDataLenRange,
+                    p11.exceptions.DataInvalid, p11.exceptions.DataLenRange)
+
+        def operation(session):
+            key = self._key(session, version)
+            try:
+                return bytes(key.decrypt(blob[_NONCE_BYTES:], mechanism=p11.Mechanism.AES_GCM,
+                                         mechanism_param=p11.GCMParams(blob[:_NONCE_BYTES], aad, 128)))
+            except rejected as exc:
+                raise KekProviderError(ReasonCode.KEK_UNWRAP_REJECTED,
+                                       "Der Schluesselumschlag passt nicht zu Kontext oder Version.") from exc
+
+        return self._run(operation)
 
 
 def is_wrapped(value: object) -> bool:
@@ -180,20 +269,29 @@ def configured_provider(cfg) -> KekProvider | None:
     kind = str(getattr(cfg, "kek_provider", "") or "")
     if not kind:
         return None
-    if kind != "local":
+    if kind not in ("local", "pkcs11"):
         raise KekProviderError(ReasonCode.KEK_PROVIDER_UNAVAILABLE,
                                f"Schluesselprovider {kind!r} ist in diesem Release nicht enthalten.")
-    raw = str(getattr(cfg, "kek_local_keyring", "") or "")
     current = str(getattr(cfg, "kek_current_version", "") or "")
-    key = (kind, raw, current)
+    if kind == "local":
+        raw = str(getattr(cfg, "kek_local_keyring", "") or "")
+        key: tuple = (kind, raw, current)
+    else:
+        key = (kind, str(getattr(cfg, "kek_pkcs11_library", "") or ""),
+               str(getattr(cfg, "kek_pkcs11_token_label", "") or ""),
+               str(getattr(cfg, "kek_pkcs11_pin", "") or ""),
+               str(getattr(cfg, "kek_pkcs11_key_label_prefix", "") or ""), current)
     with _CACHE_LOCK:
         provider = _CACHE.get(key)
         if provider is None:
-            try:
-                keyring = parse_local_keyring(raw)
-            except ValueError as exc:
-                raise KekProviderError(ReasonCode.KEK_LOCAL_KEYRING_INVALID, str(exc)) from exc
-            provider = LocalKeyringProvider(keyring, current)
+            if kind == "local":
+                try:
+                    keyring = parse_local_keyring(key[1])
+                except ValueError as exc:
+                    raise KekProviderError(ReasonCode.KEK_LOCAL_KEYRING_INVALID, str(exc)) from exc
+                provider = LocalKeyringProvider(keyring, current)
+            else:
+                provider = Pkcs11Provider(*key[1:])
             _CACHE.clear()
             _CACHE[key] = provider
         return provider

@@ -75,6 +75,7 @@ docker run --rm "${COMMON[@]}" -e PROCESS_ROLE=migrator -e DATABASE_URL="$(role_
   "${IMAGE}" scripts/server_migrate.py | tee /tmp/migrate.json
 grep -q '"status": "migrated"' /tmp/migrate.json
 grep -q '"client_pii_keys"' /tmp/migrate.json
+grep -q '"tenant_deks"' /tmp/migrate.json
 docker run --rm --network host -e ARES_DBA_URL="${DBA_URL}" "${IMAGE}" \
   scripts/provision_postgres_roles.py --schema ares --prefix ares --phase grants --apply --admin-env ARES_DBA_URL
 echo "::endgroup::"

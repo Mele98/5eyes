@@ -457,3 +457,13 @@ def test_every_postgres_live_test_is_wired_into_the_postgres_job(workflow_yaml):
     assert live_files
     missing = [name for name in live_files if f"tests/{name}" not in commands]
     assert not missing, missing
+
+
+def test_hsm_pkcs11_live_test_is_mandatory_in_ci(workflow_yaml):
+    """H-226 B2b: der HSM-Test laeuft ohne Bibliothek nur als Skip; in CI ist er
+    Pflicht (SoftHSM2-Token, ARES_PKCS11_TEST_REQUIRED=1)."""
+    steps = workflow_yaml["jobs"]["postgres-rls"]["steps"]
+    step = next(s for s in steps if "tests/test_h226_b2b_pkcs11_hsm_live.py" in s.get("run", ""))
+    assert step["env"]["ARES_PKCS11_TEST_REQUIRED"] == "1"
+    assert "softhsm2-util --init-token" in step["run"]
+    assert "--require-hashes" in step["run"]

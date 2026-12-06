@@ -60,6 +60,13 @@ jobs:
           echo '## pip-audit ares-backend/requirements-release.lock' >> "$GITHUB_STEP_SUMMARY"
           pip-audit -r ares-backend/requirements-release.lock --require-hashes --disable-pip -f markdown --desc off | tee -a "$GITHUB_STEP_SUMMARY"
 
+      # H-226 B2b: Server-Image (Laufzeit + HSM/PKCS#11), hashgebunden.
+      - name: pip-audit requirements-server.lock (blockierend)
+        shell: bash
+        run: |
+          echo '## pip-audit ares-backend/requirements-server.lock' >> "$GITHUB_STEP_SUMMARY"
+          pip-audit -r ares-backend/requirements-server.lock --require-hashes --disable-pip -f markdown --desc off | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: pip-audit requirements-sqlcipher.txt (blockierend)
         shell: bash
         run: |

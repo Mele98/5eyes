@@ -721,6 +721,12 @@ class Settings(BaseSettings):
     # JSON {"<version>": "<base64 32 Byte>"}; nur fuer kek_provider=local.
     kek_local_keyring: str = Field(default="", repr=False)
     kek_current_version: str = ""
+    # H-226 B2b: HSM ueber PKCS#11 (kek_provider=pkcs11). PIN nur aus Umgebung/
+    # Secret-Mount, nie in Argumenten oder Logs.
+    kek_pkcs11_library: str = ""
+    kek_pkcs11_token_label: str = ""
+    kek_pkcs11_pin: str = Field(default="", repr=False)
+    kek_pkcs11_key_label_prefix: str = ""
     # E1 (2026-06-14): Strikte Mandanten-Trennung. Default False = BC (Rows mit
     # tenant_id IS NULL gelten als zum eigenen Tenant gehoerig). True (Multi-Firma/
     # Staging) = NUR exakter Tenant-Match, NULL-Rows sind unsichtbar. Voraussetzung:
@@ -1284,6 +1290,20 @@ def parse_local_keyring(raw: str | None) -> dict[str, bytes]:
     return keyring
 
 
+def _pkcs11_problem(cfg: "Settings") -> str | None:
+    """H-226 B2b: Pflichtangaben des HSM-Providers (ohne Werte in der Meldung)."""
+    missing = [name for name in ("kek_pkcs11_library", "kek_pkcs11_token_label", "kek_pkcs11_pin",
+                                 "kek_pkcs11_key_label_prefix", "kek_current_version")
+               if not str(getattr(cfg, name, "") or "").strip()]
+    if missing:
+        return f"KEK_PKCS11_CONFIG_INVALID: fehlende Angaben {', '.join(missing)}."
+    if not _KEK_VERSION_RE.fullmatch(cfg.kek_current_version):
+        return "KEK_PKCS11_CONFIG_INVALID: kek_current_version ist ungueltig."
+    if not Path(cfg.kek_pkcs11_library).is_file():
+        return "KEK_PROVIDER_UNAVAILABLE: Die PKCS#11-Bibliothek ist nicht vorhanden."
+    return None
+
+
 def _kek_problem(cfg: "Settings") -> str | None:
     """H-226 B2: Pflichten des Schluesselproviders (Codes aus dem Register bzw. Katalog)."""
     kind = cfg.kek_provider
@@ -1292,6 +1312,8 @@ def _kek_problem(cfg: "Settings") -> str | None:
             return ("KEK_PROVIDER_UNDECIDED: Das Serverprofil verlangt einen Schluesselprovider "
                     "(kek_provider, Institutsentscheid kms.provider_type).")
         return None
+    if kind == "pkcs11":
+        return _pkcs11_problem(cfg)
     if kind != "local":
         return (f"KEK_PROVIDER_UNAVAILABLE: Schluesselprovider {kind!r} ist in diesem Release nicht "
                 "enthalten; der Start wird verweigert.")
@@ -1811,8 +1833,16 @@ def tenant_master_kek_problem(
 
 
 def require_tenant_master_kek(cfg: "Settings | None" = None) -> None:
-    """Startpruefung (Lifespan, vor init_db): ohne gueltige Master-KEK startet Ares nicht."""
+    """Startpruefung (Lifespan, vor init_db): ohne gueltige Master-KEK startet Ares nicht.
+
+    H-226 B2b: Im Serverprofil mit Schluesselprovider sind Mandanten-DEKs ueber
+    den Provider verpackt; eine Master-KEK aus der Umgebung ist dann nicht mehr
+    Pflicht (nur noch Quelle fuer die einmalige Umverpackung des Altbestands).
+    Ist sie gesetzt, muss sie weiterhin gueltig sein."""
     cfg = cfg if cfg is not None else settings
+    raw = str(getattr(cfg, "tenant_master_kek", "") or "").strip()
+    if not raw and getattr(cfg, "server_profile", False) and getattr(cfg, "kek_provider", ""):
+        return
     problem = tenant_master_kek_problem(
         str(getattr(cfg, "tenant_master_kek", "") or "").strip(),
         secret_key=str(getattr(cfg, "secret_key", "") or ""),

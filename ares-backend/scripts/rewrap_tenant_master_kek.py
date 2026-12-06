@@ -174,7 +174,11 @@ def main(argv: list[str] | None = None) -> int:
     source = str(getattr(settings, "tenant_master_kek", "") or "").strip()
     with database.SessionLocal() as db:
         try:
-            result = rewrap_tenant_deks_to_master_kek(db, source_kek=source, target_kek=target)
+            from services.tenant_context import operator_bypass
+
+            result = rewrap_tenant_deks_to_master_kek(
+                db, source_kek=source, target_kek=target, read_scope=operator_bypass,
+            )
             _audit_rewrap(db, result)
             db.commit()
             count = result.count

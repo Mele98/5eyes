@@ -119,19 +119,36 @@ def _pins(path: Path) -> dict[str, str]:
     return pins
 
 
-def test_server_lock_pins_every_runtime_requirement():
+HSM_REQUIREMENTS = BACKEND / "requirements-hsm.txt"
+
+
+def test_server_lock_pins_every_runtime_and_hsm_requirement():
     server = {name: version for name, version in _lock(SERVER_LOCK)}
-    for name, version in _pins(BACKEND / "requirements.txt").items():
-        assert server.get(name) == version, (name, version, server.get(name))
+    for req in (BACKEND / "requirements.txt", HSM_REQUIREMENTS):
+        for name, version in _pins(req).items():
+            assert server.get(name) == version, (req.name, name, version, server.get(name))
 
 
-def test_server_lock_is_exact_subset_of_audited_release_lock():
+def test_server_lock_is_audited_release_subset_plus_exactly_the_hsm_pins():
+    """Laufzeitteil = exakte Teilmenge der auditierten Release-Lock-Datei; was
+    darueber hinausgeht, sind genau die Pins aus requirements-hsm.txt (eigener
+    blockierender pip-audit-Schritt auf requirements-server.lock)."""
     server, release = _lock(SERVER_LOCK), _lock(RELEASE_LOCK)
-    assert server
+    hsm = set(_pins(HSM_REQUIREMENTS).items())
+    assert server and hsm
+    extra = set()
     for key, hashes in server.items():
         assert hashes, key
-        assert key in release, key
-        assert hashes <= release[key], key
+        if key in release:
+            assert hashes <= release[key], key
+        else:
+            extra.add(key)
+    assert extra == hsm, (extra, hsm)
+
+
+def test_server_lock_has_its_own_blocking_audit():
+    workflow = (REPO / ".github" / "workflows" / "dependency_audit.yml").read_text(encoding="utf-8")
+    assert "pip-audit -r ares-backend/requirements-server.lock --require-hashes --disable-pip" in workflow
 
 
 def test_server_lock_has_no_build_only_packages():
