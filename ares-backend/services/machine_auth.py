@@ -48,6 +48,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from config import MACHINE_TOKEN_ALGORITHMS, machine_jwk_algorithm, parse_machine_jwks, settings
+from core.db_integrity import raise_if_check_violation
 from core.reason_codes import DomainError, ReasonCode
 from database import get_db
 from models.machine_auth import MachineClient, MachineDpopProof
@@ -111,7 +112,9 @@ def jwk_thumbprint(jwk: dict) -> str:
     names = members.get(jwk.get("kty"))
     if names is None or any(not isinstance(jwk.get(name), str) for name in names):
         raise ValueError("unsupported jwk")
-    canonical = json.dumps({name: jwk[name] for name in names}, separators=(",", ":"), sort_keys=True)
+    # RFC 7638 §3.2: Mitglieder lexikografisch (``names`` ist bereits sortiert),
+    # ohne Leerzeichen; Werte als JSON-Strings.
+    canonical = "{" + ",".join(f"{json.dumps(name)}:{json.dumps(jwk[name])}" for name in names) + "}"
     return _b64url(hashlib.sha256(canonical.encode("utf-8")).digest())
 
 
@@ -252,25 +255,25 @@ def _verify_dpop_proof(request: Request, token: str, jkt: str, skew: int) -> tup
 
 def _registered_client(db: Session, claims: dict, jkt: str) -> MachineClient:
     with operator_bypass(db):
-        client = db.query(MachineClient).filter(MachineClient.client_id == claims["client_id"]).one_or_none()
-        tenant = db.get(Tenant, client.tenant_id) if client is not None else None
-    if client is None:
+        registration = db.query(MachineClient).filter(MachineClient.client_id == claims["client_id"]).one_or_none()
+        tenant = db.get(Tenant, registration.tenant_id) if registration is not None else None
+    if registration is None:
         raise MachineAuthError(ReasonCode.MACHINE_CLIENT_UNKNOWN, "Client ist nicht registriert.")
-    if client.status != "active":
+    if registration.status != "active":
         raise MachineAuthError(ReasonCode.MACHINE_CLIENT_INACTIVE, "Client ist gesperrt oder widerrufen.")
-    if claims["iat"] < int(client.tokens_valid_after or 0):
+    if claims["iat"] < int(registration.tokens_valid_after or 0):
         raise MachineAuthError(ReasonCode.MACHINE_TOKEN_REVOKED, "Token wurde vor dem Widerruf ausgestellt.")
-    pins = json.loads(client.dpop_jkt_pins) if client.dpop_jkt_pins else None
+    pins = json.loads(registration.dpop_jkt_pins) if registration.dpop_jkt_pins else None
     if pins is not None and jkt not in pins:
         raise MachineAuthError(ReasonCode.MACHINE_TOKEN_NOT_SENDER_BOUND,
                                "DPoP-Schluessel ist fuer diesen Client nicht zugelassen.")
     for claim in _TENANT_CLAIMS:
-        if claim in claims and claims[claim] != client.tenant_id:
+        if claim in claims and claims[claim] != registration.tenant_id:
             raise MachineAuthError(ReasonCode.MACHINE_TENANT_MISMATCH,
                                    "Mandanten-Claim weicht von der Registrierung ab.")
     if tenant is None or not tenant.is_active or str(tenant.license_status or "").lower() == "suspended":
         raise MachineAuthError(ReasonCode.MACHINE_TENANT_BLOCKED, "Mandant ist nicht aktiv.", http_status=403)
-    return client
+    return registration
 
 
 def _consume_proof(db: Session, proof_hash: str, iat: int, skew: int) -> None:
@@ -282,6 +285,7 @@ def _consume_proof(db: Session, proof_hash: str, iat: int, skew: int) -> None:
         db.commit()
     except IntegrityError as exc:
         db.rollback()
+        raise_if_check_violation(exc)
         raise MachineAuthError(ReasonCode.MACHINE_DPOP_REPLAY, "DPoP-Nachweis wurde bereits verwendet.") from exc
 
 
@@ -294,16 +298,16 @@ def authenticate_machine(request: Request, db: Session) -> MachinePrincipal:
     claims = _verify_access_token(token, lifetime, skew)
     jkt = claims["cnf"]["jkt"]
     proof_hash, proof_iat = _verify_dpop_proof(request, token, jkt, skew)
-    client = _registered_client(db, claims, jkt)
+    registration = _registered_client(db, claims, jkt)
     scopes = frozenset(claims["scope"].split())
-    allowed = frozenset(json.loads(client.scopes)) & MACHINE_SCOPES
+    allowed = frozenset(json.loads(registration.scopes)) & MACHINE_SCOPES
     if not scopes or not scopes <= allowed:
         raise MachineAuthError(ReasonCode.MACHINE_SCOPE_NOT_ALLOWED,
                                "Token enthaelt Scopes ausserhalb der Registrierung.", http_status=403,
                                error="insufficient_scope")
     _consume_proof(db, proof_hash, proof_iat, skew)
-    set_tenant_context(db, client.tenant_id)
-    return MachinePrincipal(client_id=client.client_id, tenant_id=client.tenant_id,
+    set_tenant_context(db, registration.tenant_id)
+    return MachinePrincipal(client_id=registration.client_id, tenant_id=registration.tenant_id,
                             scopes=scopes, token_id=str(claims["jti"]))
 
 
@@ -348,22 +352,22 @@ def register_machine_client(db: Session, *, tenant_id: str, client_id: str, disp
                           http_status=422)
     pins = None if dpop_jkt_pins is None else sorted({str(pin) for pin in dpop_jkt_pins if str(pin)})
     now = _utc_now()
-    client = MachineClient(
+    registration = MachineClient(
         id=str(uuid.uuid4()), tenant_id=tenant_id, client_id=client_id.strip(), display_name=display_name.strip(),
         scopes=json.dumps(_clean_scopes(scopes)), status="active", tokens_valid_after=0,
         dpop_jkt_pins=json.dumps(pins) if pins is not None else None,
         requested_by=requested_by, approved_by=approved_by, created_at=now, updated_at=now,
     )
-    db.add(client)
+    db.add(registration)
     db.flush()
-    return client
+    return registration
 
 
-def set_machine_client_status(db: Session, client: MachineClient, status: str) -> None:
+def set_machine_client_status(db: Session, registration: MachineClient, status: str) -> None:
     """Sperren/Widerrufen; jeder Statuswechsel macht bisherige Tokens ungueltig."""
     if status not in ("active", "suspended", "revoked"):
         raise ValueError(status)
-    client.status = status
-    client.tokens_valid_after = max(int(client.tokens_valid_after or 0), int(_now()) + 1)
-    client.updated_at = _utc_now()
+    registration.status = status
+    registration.tokens_valid_after = max(int(registration.tokens_valid_after or 0), int(_now()) + 1)
+    registration.updated_at = _utc_now()
     db.flush()
