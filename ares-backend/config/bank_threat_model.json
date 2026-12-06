@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "register_version": "2026-12-06.3",
+  "register_version": "2026-12-06.4",
   "title": "Bedrohungsmodell Selbstbetrieb und Integration (H-226 B0)",
   "method": "STRIDE je Vertrauensgrenze: jede Grenze deckt alle sechs Klassen ab, entweder mit Missbrauchsfaellen oder mit einer begruendeten Disposition (stride_dispositions). status=existing verlangt konkrete Testdateien (evidence) und Testfunktionen (evidence_tests); status=planned wird im genannten Paket mit Negativtest geschlossen. Ein Paket ist erst abgeschlossen, wenn alle seine Faelle existing sind.",
   "stride": {
@@ -455,11 +455,21 @@
       "boundary": "TB-09",
       "stride": "I",
       "scenario": "Support- oder Betriebsperson liest Kundendaten ohne Anlass.",
-      "control": "Readonly-Supportrolle ohne Kundendaten-Klartext, protokollierte privilegierte Lesezugriffe, Zugriffsmodell per Owner-/Institutsentscheid.",
+      "control": "Ares bietet keinen Lesepfad fuer Kundeninhalte an Betrieb/Support: Betreiberkonto ohne Kundendaten, keine Datenbankrolle fuer Personen; direkte Plattformzugriffe protokolliert das Institut (ops.privileged_read_audit_policy).",
       "package": "B1",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b1d_privileged_access.py",
+        "ares-backend/tests/test_h226_b1b_role_provisioning.py",
+        "ares-backend/tests/test_postgres_h226_b1b_role_matrix_live.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b1d_privileged_access.py::test_operator_receives_no_client_content",
+        "ares-backend/tests/test_h226_b1d_privileged_access.py::test_operator_receives_no_client_content_via_search",
+        "ares-backend/tests/test_h226_b1d_privileged_access.py::test_positive_control_advisor_sees_the_same_client",
+        "ares-backend/tests/test_h226_b1b_role_provisioning.py::test_only_process_roles_exist",
+        "ares-backend/tests/test_postgres_h226_b1b_role_matrix_live.py::test_no_database_role_for_persons"
+      ]
     },
     {
       "id": "AC-28",
@@ -812,25 +822,35 @@
       "boundary": "TB-09",
       "stride": "E",
       "scenario": "Betrieb nutzt Break-glass oder die Owner-Rolle fuer Fachzugriff.",
-      "control": "Break-glass nur mit Anlass, Freigabe, Zeitbegrenzung und Protokoll; keine Owner-Anmeldung.",
+      "control": "Keine Break-glass-Funktion fuer Fachzugriff; Owner ohne Login; Betreiberkonto ohne Kundendaten (H-180).",
       "package": "B1",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_postgres_h226_b1b_role_matrix_live.py",
+        "ares-backend/tests/test_h226_b1d_privileged_access.py",
+        "ares-backend/tests/test_h180_role_rights_matrix.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_postgres_h226_b1b_role_matrix_live.py::test_every_object_belongs_to_owner_and_no_role_is_privileged",
+        "ares-backend/tests/test_h226_b1d_privileged_access.py::test_operator_receives_no_client_content",
+        "ares-backend/tests/test_h180_role_rights_matrix.py::test_role_rights_matrix"
+      ]
     },
     {
       "id": "AC-57",
       "boundary": "TB-09",
       "stride": "T",
       "scenario": "Support aendert Fachdaten direkt in der Datenbank.",
-      "control": "Supportrolle ausschliesslich lesend; Schreiben nur ueber Fachservices.",
+      "control": "Keine Datenbankrolle fuer Personen; Schreiben nur ueber Fachservices der App-Prozesse.",
       "package": "B1",
       "status": "existing",
       "evidence": [
+        "ares-backend/tests/test_h226_b1b_role_provisioning.py",
         "ares-backend/tests/test_postgres_h226_b1b_role_matrix_live.py"
       ],
       "evidence_tests": [
-        "ares-backend/tests/test_postgres_h226_b1b_role_matrix_live.py::test_readonly_reads_but_never_writes_or_sees_credentials"
+        "ares-backend/tests/test_h226_b1b_role_provisioning.py::test_only_process_roles_exist",
+        "ares-backend/tests/test_postgres_h226_b1b_role_matrix_live.py::test_no_database_role_for_persons"
       ]
     },
     {
@@ -838,11 +858,15 @@
       "boundary": "TB-09",
       "stride": "R",
       "scenario": "Ein privilegierter Zugriff ist im Nachhinein nicht nachvollziehbar.",
-      "control": "Protokoll privilegierter Lesezugriffe mit Person, Anlass, Umfang und Zeitpunkt.",
+      "control": "Betreiberaktionen (Mandantenverwaltung) mit Akteur in der hashverketteten Auditkette; direkte Plattformzugriffe protokolliert das Institut.",
       "package": "B1",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b1d_privileged_access.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b1d_privileged_access.py::test_operator_actions_are_audited_with_actor"
+      ]
     },
     {
       "id": "AC-59",
@@ -906,6 +930,17 @@
       "scenario": "Herkunft eines ausgerollten Images ist nicht nachweisbar.",
       "control": "Signierte Build-Provenienz und Container-SBOM je Release.",
       "package": "B9",
+      "status": "planned",
+      "evidence": [],
+      "evidence_tests": []
+    },
+    {
+      "id": "AC-65",
+      "boundary": "TB-06",
+      "stride": "E",
+      "scenario": "Eine direkt angemeldete Datenbankrolle setzt die RLS-Sitzungsvariablen (app.tenant_id, app.rls_bypass) selbst.",
+      "control": "Kurzfristig: keine Datenbankrolle fuer Personen (AC-57). Ziel: Bypass-Praedikat an eine eigene Rollenmitgliedschaft binden, damit nur Ares-Prozesse ihn wirksam setzen koennen.",
+      "package": "B5",
       "status": "planned",
       "evidence": [],
       "evidence_tests": []

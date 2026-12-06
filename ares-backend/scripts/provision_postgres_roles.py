@@ -11,10 +11,15 @@ Rolle               Login  Rechte
                            ``options=-c role=<p>_owner`` (einziger DDL-Pfad)
 ``<p>_app``         ja     Web: SELECT/INSERT/UPDATE/DELETE, Sequenzen; kein DDL
 ``<p>_worker``      ja     Worker: wie app (getrennt fuer Audit/Policy)
-``<p>_readonly``    ja     SELECT ohne Zugangsgeheimnis-/Schluesseltabellen;
-                           Tenant-Tabellen weiter unter FORCE RLS
-``<p>_audit_export``ja     SELECT nur auf der Fachauditkette
 ==================  =====  ====================================================
+
+Bewusst **keine** Datenbankrolle fuer Personen (Support, Pruefung, Export):
+Die RLS-Policies werten die Sitzungsvariablen ``app.tenant_id`` und
+``app.rls_bypass`` aus, die jede angemeldete Rolle selbst setzen kann. Sie
+sind eine Vertrauensgrenze der Ares-Prozesse, kein Schutz gegen eine direkt
+angemeldete Person. Lesen, Pruefen und Exportieren laufen deshalb ueber die
+App (Rollen, Audit); direkte Plattformzugriffe protokolliert das Institut
+(``ops.privileged_read_audit_policy``).
 
 Alle Rollen: NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION.
 ``PUBLIC`` verliert jedes Recht am Schema. Passwoerter bzw. Zertifikats-
@@ -23,8 +28,8 @@ authentisierung setzt das Institut ausserhalb dieses Skripts (nie in Argumenten)
 Zwei Phasen:
 
 * ``roles``  -- vor dem Migrator: Rollen, Schema, Default-Privileges;
-* ``grants`` -- nach dem Migrator: Rechte auf bestehende Objekte und die
-  Auditkette (idempotent, nach jedem Release erneut ausfuehrbar).
+* ``grants`` -- nach dem Migrator: Rechte auf bestehende Objekte
+  (idempotent, nach jedem Release erneut ausfuehrbar).
 
 Standard ist Ausgabe des SQL (zur Pruefung durch die DBA). ``--apply`` fuehrt
 es ueber die Verbindung aus der Umgebungsvariable ``--admin-env`` aus.
@@ -42,15 +47,9 @@ import sys
 from dataclasses import dataclass
 
 _IDENT = re.compile(r"[a-z][a-z0-9_]{0,40}")
-ROLE_SUFFIXES = ("owner", "migrator", "app", "worker", "readonly", "audit_export")
-LOGIN_SUFFIXES = frozenset({"migrator", "app", "worker", "readonly", "audit_export"})
+ROLE_SUFFIXES = ("owner", "migrator", "app", "worker")
+LOGIN_SUFFIXES = frozenset({"migrator", "app", "worker"})
 WRITE_SUFFIXES = ("app", "worker")
-AUDIT_TABLES = ("audit_log", "audit_chain_verification_status", "audit_log_sequence_counter")
-# Zugangsgeheimnisse und Schluesselmaterial: Passwort-/TOTP-/Token-Hashes,
-# verpackte Daten-Schluessel. Support (readonly) liest diese Tabellen nie.
-READONLY_DENIED_TABLES = (
-    "users", "refresh_tokens", "client_pii_keys", "login_attempts", "login_lockouts", "tenants",
-)
 ROLE_FLAGS = "NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION"
 
 
@@ -64,8 +63,6 @@ class RoleNames:
     migrator: str
     app: str
     worker: str
-    readonly: str
-    audit_export: str
 
     @classmethod
     def from_prefix(cls, prefix: str) -> "RoleNames":
@@ -105,7 +102,7 @@ def roles_phase_sql(schema: str, names: RoleNames) -> list[str]:
         f"ALTER SCHEMA {_q(schema)} OWNER TO {owner}",
         f"REVOKE ALL ON SCHEMA {_q(schema)} FROM PUBLIC",
         f"GRANT USAGE ON SCHEMA {_q(schema)} TO "
-        + ", ".join(_q(getattr(names, s)) for s in ("app", "worker", "readonly", "audit_export")),
+        + ", ".join(_q(getattr(names, s)) for s in WRITE_SUFFIXES),
     ]
     writers = ", ".join(_q(getattr(names, s)) for s in WRITE_SUFFIXES)
     defaults = f"ALTER DEFAULT PRIVILEGES FOR ROLE {owner} IN SCHEMA {_q(schema)}"
@@ -116,32 +113,25 @@ def roles_phase_sql(schema: str, names: RoleNames) -> list[str]:
         f"{defaults} GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO {writers}",
         f"{defaults} GRANT USAGE, SELECT ON SEQUENCES TO {writers}",
         f"{defaults} GRANT EXECUTE ON FUNCTIONS TO {writers}",
-        f"{defaults} GRANT SELECT ON TABLES TO {_q(names.readonly)}",
     ]
     return sql
 
 
 def grants_phase_sql(schema: str, names: RoleNames, existing_tables: set[str]) -> list[str]:
-    """Rechte auf bereits angelegte Objekte (nach dem Migrator, idempotent)."""
+    """Rechte auf bereits angelegte Objekte (nach dem Migrator, idempotent).
+    ``existing_tables`` bleibt fuer kuenftige tabellengenaue Rechte erhalten."""
     _require_ident(schema, "schema")
+    _ = existing_tables
     s = _q(schema)
     writers = ", ".join(_q(getattr(names, x)) for x in WRITE_SUFFIXES)
-    sql = [
+    return [
         f"REVOKE ALL ON ALL TABLES IN SCHEMA {s} FROM PUBLIC",
         f"REVOKE ALL ON ALL SEQUENCES IN SCHEMA {s} FROM PUBLIC",
         f"REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA {s} FROM PUBLIC",
         f"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA {s} TO {writers}",
         f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA {s} TO {writers}",
         f"GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA {s} TO {writers}",
-        f"GRANT SELECT ON ALL TABLES IN SCHEMA {s} TO {_q(names.readonly)}",
     ]
-    for table in READONLY_DENIED_TABLES:
-        if table in existing_tables:
-            sql.append(f"REVOKE ALL ON {s}.{_q(table)} FROM {_q(names.readonly)}")
-    for table in AUDIT_TABLES:
-        if table in existing_tables:
-            sql.append(f"GRANT SELECT ON {s}.{_q(table)} TO {_q(names.audit_export)}")
-    return sql
 
 
 def _existing_tables(conn, schema: str) -> set[str]:
@@ -188,7 +178,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.phase == "roles":
             statements = roles_phase_sql(args.schema, names)
         else:
-            statements = grants_phase_sql(args.schema, names, set(AUDIT_TABLES) | set(READONLY_DENIED_TABLES))
+            statements = grants_phase_sql(args.schema, names, set())
         print(";\n".join(statements) + ";")
         return 0
     admin_url = os.environ.get(args.admin_env or "", "")

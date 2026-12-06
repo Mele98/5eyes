@@ -8,8 +8,8 @@ Migrator meldet sich als ``<p>_migrator`` an und arbeitet ueber
 * alle Objekte gehoeren ``<p>_owner``; keine Rolle ist Superuser/BYPASSRLS/
   CREATEROLE/CREATEDB; ``PUBLIC`` hat kein Recht an Schema oder Tabellen;
 * app/worker: Web-Pruefung gruen, Schreiben ja, ``CREATE TABLE`` nein;
-* readonly: lesen ja, schreiben nein, Zugangsgeheimnis-/Schluesseltabellen nein;
-* audit_export: nur die Auditkette;
+* keine Datenbankrolle fuer Personen: nur owner (ohne Login), migrator, app,
+  worker existieren mit dem Praefix;
 * Default-Privileges: eine spaeter vom Migrator angelegte Tabelle ist fuer
   app nutzbar, fuer PUBLIC nicht;
 * die Phasen sind idempotent (zweiter Lauf ohne Fehler).
@@ -145,7 +145,7 @@ def test_every_object_belongs_to_owner_and_no_role_is_privileged(matrix):
             "SELECT rolname, rolsuper, rolbypassrls, rolcreaterole, rolcreatedb, rolreplication, rolcanlogin "
             "FROM pg_roles WHERE rolname = ANY(:r)"), {"r": list(names.all())}).all()
     assert owners == {names.owner}
-    assert len(flags) == 6
+    assert len(flags) == 4
     for name, sup, bypass, createrole, createdb, repl, login in flags:
         assert not (sup or bypass or createrole or createdb or repl), name
         assert login == (name != names.owner), name
@@ -174,25 +174,6 @@ def test_app_and_worker_write_but_never_ddl(matrix, which):
     assert _denied(eng, "CREATE TABLE h226_forbidden (id int)")
     assert _denied(eng, "ALTER TABLE clients DISABLE ROW LEVEL SECURITY")
     assert _denied(eng, "DROP TABLE audit_log")
-
-
-def test_readonly_reads_but_never_writes_or_sees_credentials(matrix):
-    eng = matrix["login"](matrix["names"].readonly)
-    with eng.connect() as conn:
-        assert conn.execute(text("SELECT count(*) FROM mandates")).scalar() == 0  # FORCE RLS, kein Tenant
-    assert _denied(eng, "INSERT INTO mandates (id) VALUES ('h226-x')")
-    for table in prov.READONLY_DENIED_TABLES:
-        assert table in matrix["tables"], table
-        assert _denied(eng, f"SELECT 1 FROM {table} LIMIT 1"), table
-
-
-def test_audit_export_reads_only_the_audit_chain(matrix):
-    eng = matrix["login"](matrix["names"].audit_export)
-    with eng.connect() as conn:
-        conn.execute(text("SELECT count(*) FROM audit_log")).scalar()
-    assert _denied(eng, "SELECT 1 FROM clients LIMIT 1")
-    assert _denied(eng, "SELECT 1 FROM users LIMIT 1")
-    assert _denied(eng, "DELETE FROM audit_log")
 
 
 def test_default_privileges_cover_tables_created_later(matrix):
@@ -239,7 +220,7 @@ def test_superuser_migrator_login_is_refused_in_hardened_env(matrix):
     check_migrator_identity(matrix["migrator"], hardened=True)
 
 
-@pytest.mark.parametrize("which", ["app", "worker", "readonly", "audit_export"])
+@pytest.mark.parametrize("which", ["app", "worker"])
 def test_runtime_roles_are_not_owner_nosuperuser_nobypassrls(matrix, which):
     """AC-21: Laufzeitrollen sind NOSUPERUSER und NOBYPASSRLS, besitzen kein
     Objekt (not owner) und sind auch nicht Mitglied der Owner-Rolle -- sonst
@@ -254,3 +235,15 @@ def test_runtime_roles_are_not_owner_nosuperuser_nobypassrls(matrix, which):
         member_of_owner = conn.execute(text("SELECT pg_has_role(:r, :o, 'MEMBER')"),
                                        {"r": role, "o": matrix["names"].owner}).scalar()
     assert (sup, bypass, owned, member_of_owner) == (False, False, 0, False)
+
+
+def test_no_database_role_for_persons(matrix):
+    """AC-27/AC-57: mit dem Praefix existieren nur die vier Prozessrollen; die
+    einzigen Anmelderollen sind migrator, app und worker."""
+    prefix = matrix["names"].owner.rsplit("_", 1)[0]
+    with matrix["admin"].connect() as conn:
+        rows = conn.execute(text(
+            "SELECT rolname, rolcanlogin FROM pg_roles WHERE rolname LIKE :p ORDER BY rolname"),
+            {"p": prefix + "\_%"}).all()
+    names = matrix["names"]
+    assert dict(rows) == {names.app: True, names.migrator: True, names.owner: False, names.worker: True}

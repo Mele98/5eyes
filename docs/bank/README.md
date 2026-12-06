@@ -85,8 +85,14 @@ aus. Phase `roles` vor dem Migrator, Phase `grants` nach jedem Migratorlauf.
 | `<p>_owner` | nie | besitzt Schema und alle Objekte |
 | `<p>_migrator` | ja | Mitglied von owner, arbeitet über `options=-c role=<p>_owner` |
 | `<p>_app` / `<p>_worker` | ja | lesen/schreiben, kein DDL, kein CREATE im Schema |
-| `<p>_readonly` | ja | lesen ohne Zugangsgeheimnis- und Schlüsseltabellen; Tenant-Daten weiter unter FORCE RLS |
-| `<p>_audit_export` | ja | nur die Fachauditkette |
+
+Bewusst **keine Datenbankrolle für Personen** (Support, Prüfung, Export): Die
+RLS-Policies werten Sitzungsvariablen aus, die jede angemeldete Rolle selbst
+setzen kann. Sie sind eine Grenze der Ares-Prozesse, kein Schutz gegen eine
+direkt angemeldete Person. Lesen, Prüfen und Exportieren laufen über die App
+(Rollen und Audit); das Betreiberkonto sieht keine Kundeninhalte. Direkte
+Plattformzugriffe protokolliert das Institut (`ops.privileged_read_audit_policy`).
+Die Bindung der RLS-Umgehung an eine Rollenmitgliedschaft ist geplant (AC-65, B5).
 
 Alle Rollen sind NOSUPERUSER, NOBYPASSRLS, NOCREATEDB, NOCREATEROLE,
 NOREPLICATION; `PUBLIC` hat keine Rechte. Der Migrator verweigert in

@@ -1,8 +1,9 @@
 """H-226 B1b: SQL der Rollenmatrix, ohne PostgreSQL.
 
 Die Wirkung belegt ``test_postgres_h226_b1b_role_matrix_live.py``; hier wird
-der erzeugte Vertrag selbst gepinnt: keine privilegierte Rolle, kein Login als
-Owner, PUBLIC ohne Rechte, keine Passwoerter im SQL, ungueltige Namen sperren.
+der erzeugte Vertrag selbst gepinnt: nur Prozessrollen (keine Datenbankrolle
+fuer Personen), keine privilegierte Rolle, kein Login als Owner, PUBLIC ohne
+Rechte, keine Passwoerter im SQL, ungueltige Namen sperren.
 """
 from __future__ import annotations
 
@@ -21,9 +22,15 @@ import provision_postgres_roles as prov  # noqa: E402
 NAMES = prov.RoleNames.from_prefix("ares")
 
 
-def test_six_roles_with_fixed_suffixes():
-    assert NAMES.all() == ("ares_owner", "ares_migrator", "ares_app", "ares_worker",
-                           "ares_readonly", "ares_audit_export")
+def test_only_process_roles_exist():
+    """AC-27/AC-57: keine Datenbankrolle fuer Personen (Support, Pruefung, Export).
+    Die RLS-Sitzungsvariablen sind von jeder angemeldeten Rolle setzbar und damit
+    nur innerhalb der Ares-Prozesse eine Grenze."""
+    assert NAMES.all() == ("ares_owner", "ares_migrator", "ares_app", "ares_worker")
+    assert prov.LOGIN_SUFFIXES == {"migrator", "app", "worker"}
+    joined = "\n".join(prov.roles_phase_sql("ares", NAMES) + prov.grants_phase_sql("ares", NAMES, set()))
+    for forbidden in ("readonly", "audit_export", "support"):
+        assert forbidden not in joined
 
 
 def test_every_role_is_unprivileged_and_owner_cannot_log_in():
@@ -39,31 +46,18 @@ def test_schema_owned_by_owner_and_public_stripped():
     assert 'ALTER SCHEMA "ares" OWNER TO "ares_owner"' in sql
     assert 'REVOKE ALL ON SCHEMA "ares" FROM PUBLIC' in sql
     assert 'GRANT "ares_owner" TO "ares_migrator"' in sql
+    assert 'GRANT USAGE ON SCHEMA "ares" TO "ares_app", "ares_worker"' in sql
     assert not any("GRANT CREATE" in s or "ALL PRIVILEGES" in s for s in sql)
 
 
-def test_grants_never_give_ddl_and_deny_credentials_to_readonly():
-    tables = set(prov.AUDIT_TABLES) | set(prov.READONLY_DENIED_TABLES) | {"clients"}
-    sql = prov.grants_phase_sql("ares", NAMES, tables)
-    joined = "\n".join(sql)
+def test_grants_never_give_ddl():
+    joined = "\n".join(prov.grants_phase_sql("ares", NAMES, {"clients", "audit_log"}))
     assert "CREATE" not in joined and "TRUNCATE" not in joined and "ALL PRIVILEGES" not in joined
-    for table in prov.READONLY_DENIED_TABLES:
-        assert f'REVOKE ALL ON "ares"."{table}" FROM "ares_readonly"' in sql
-    for table in prov.AUDIT_TABLES:
-        assert f'GRANT SELECT ON "ares"."{table}" TO "ares_audit_export"' in sql
-    assert not any("ares_audit_export" in s and "clients" in s for s in sql)
-
-
-def test_readonly_revokes_follow_the_general_select_grant():
-    sql = prov.grants_phase_sql("ares", NAMES, set(prov.READONLY_DENIED_TABLES))
-    general = sql.index('GRANT SELECT ON ALL TABLES IN SCHEMA "ares" TO "ares_readonly"')
-    assert all(sql.index(f'REVOKE ALL ON "ares"."{t}" FROM "ares_readonly"') > general
-               for t in prov.READONLY_DENIED_TABLES)
+    assert 'REVOKE ALL ON ALL TABLES IN SCHEMA "ares" FROM PUBLIC' in joined
 
 
 def test_no_secret_ever_in_generated_sql():
-    joined = "\n".join(prov.roles_phase_sql("ares", NAMES)
-                       + prov.grants_phase_sql("ares", NAMES, set(prov.AUDIT_TABLES)))
+    joined = "\n".join(prov.roles_phase_sql("ares", NAMES) + prov.grants_phase_sql("ares", NAMES, set()))
     assert "PASSWORD" not in joined.upper()
 
 
