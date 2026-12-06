@@ -30,11 +30,11 @@ import models.profiling  # noqa
 import models.review  # noqa
 import models.users  # noqa
 import models.snapshots  # noqa
-import models.protocol_bausteine  # noqa  Bug-#13a (2026-06-07) — Beratungsprotokoll-Bausteine
 import models.tenant  # noqa  Sprint T1 (2026-06-08) — 3-Tier-Foundation
 import models.tax  # noqa
 from routers.api_v1 import router as api_v1_router  # H-226 B4a: Maschinenzugaenge
 from routers.oidc import router as oidc_router  # H-226 B3a: Unternehmens-Login
+from routers.scim import router as scim_router  # H-226 B3b: SCIM (Machine Principal)
 from routers.allocation import router as allocation_router, seed_reference_data_at_bootstrap
 from routers.auth import router as auth_router, run_startup_probe as run_login_guard_startup_probe, users_router
 from routers.client_portal import router as client_portal_router
@@ -282,6 +282,7 @@ app.include_router(onsite_signature_router)  # SIGN-001 (2026-10-27)
 app.include_router(eligibility_overrides_router)  # ELIG-OVERRIDE-CAPTURE-001
 app.include_router(cma_policy_router)  # CMA-001 (2026-10-27)
 app.include_router(api_v1_router)  # H-226 B4a: nur Machine Principals (DPoP)
+app.include_router(scim_router)  # H-226 B3b: nur Machine Principals (identities:provision)
 
 
 # ---------------------------------------------------------------------------

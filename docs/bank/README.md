@@ -145,8 +145,32 @@ Weder der Autorisierungscode noch das ID-Token erscheinen in einer Ares-URL.
 Die Oberfläche erhält einen einmaligen Login-Code (60 s) im URL-Fragment und
 tauscht ihn per `POST /auth/oidc/exchange` gegen die Ares-Sitzung. Der
 Token-Endpunkt ist als ausgehender Kanal `operator.identity_provider`
-registriert. Offen in B3b: SCIM (Deprovisionierung), Rückkanal-Abmeldung und
-Sitzungsrichtlinie (`idp.session_policy`), Login-Knopf in der Oberfläche.
+registriert.
+
+### Verzeichnisdienst über SCIM (B3b)
+
+Der Verzeichnisdienst des Instituts legt Mitarbeitende über `/scim/v2/Users`
+an und deaktiviert sie (SCIM 2.0, RFC 7643/7644). Er ruft als Machine
+Principal mit dem Scope `identities:provision` auf (Registrierung wie in B4a).
+Sein Mandant muss gleich `OIDC_TENANT_ID` sein. Veröffentlicht unter
+`/scim/v2/ServiceProviderConfig`:
+
+- **Anlegen:** `userName`, `externalId` (= Subject beim Identitätsdienst),
+  `displayName`/`name`, `active`. Die Verknüpfung läuft über Issuer und
+  `externalId`, also dieselbe wie beim Unternehmens-Login.
+- **Ändern:** nur `active` (PATCH). DELETE deaktiviert nur, es wird nichts
+  physisch gelöscht.
+- **Keine Rollen, Gruppen oder Passwörter über SCIM:** Die Rolle kommt
+  ausschliesslich aus der Gruppenabbildung bei der Anmeldung.
+- **Deaktivieren sperrt sofort:** Alle Access- und Refresh-Tokens der Person
+  werden ungültig, auch wenn sie später wieder aktiviert wird.
+- **Schutz vor Massen-Deprovisionierung:** `SCIM_MAX_DEACTIVATIONS_PER_HOUR`
+  (`idp.scim_bulk_change_policy`). Darüber antwortet Ares mit 429
+  `SCIM_BULK_LIMIT_REACHED` und ändert nichts.
+- **Prüfspur:** Jede Änderung steht mit `machine:<client_id>` in der Auditkette.
+
+Offen: Rückkanal-Abmeldung und Sitzungsrichtlinie (`idp.session_policy`),
+Login-Knopf in der Oberfläche.
 
 ### Maschinenzugänge (B4a)
 

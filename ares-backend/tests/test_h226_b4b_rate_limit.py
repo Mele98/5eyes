@@ -73,9 +73,15 @@ def test_next_window_releases_and_old_windows_are_removed(limited):
     assert ok_request(env, iat=_iat(clock)).status_code == 200
     from sqlalchemy import text
 
+    now = int(clock["now"])
+    with env.factory() as db:  # sehr alt (weg) und eine Stunde alt (bleibt: SCIM-Stundenfenster)
+        db.execute(text("INSERT INTO machine_rate_windows VALUES ('alt', :w, 1), ('stunde', :h, 1)"),
+                   {"w": now - 3 * 3600, "h": now - 3600})
+        db.commit()
+    assert ok_request(env, iat=_iat(clock)).status_code == 200
     with env.factory() as db:
-        windows = db.execute(text("SELECT DISTINCT window_start FROM machine_rate_windows")).scalars().all()
-    assert min(windows) >= int(clock["now"]) - int(clock["now"]) % 60 - 60
+        buckets = set(db.execute(text("SELECT bucket FROM machine_rate_windows")).scalars().all())
+    assert "alt" not in buckets and "stunde" in buckets
 
 
 def test_missing_limits_block_at_runtime(limited, monkeypatch):

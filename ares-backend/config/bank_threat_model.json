@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "register_version": "2026-12-07.1",
+  "register_version": "2026-12-07.2",
   "title": "Bedrohungsmodell Selbstbetrieb und Integration (H-226 B0)",
   "method": "STRIDE je Vertrauensgrenze: jede Grenze deckt alle sechs Klassen ab, entweder mit Missbrauchsfaellen oder mit einer begruendeten Disposition (stride_dispositions). status=existing verlangt konkrete Testdateien (evidence) und Testfunktionen (evidence_tests); status=planned wird im genannten Paket mit Negativtest geschlossen. Ein Paket ist erst abgeschlossen, wenn alle seine Faelle existing sind.",
   "stride": {
@@ -242,11 +242,17 @@
       "boundary": "TB-03",
       "stride": "E",
       "scenario": "Deprovisionierte Person arbeitet mit bestehender Sitzung weiter.",
-      "control": "SCIM-Deaktivierung sperrt sofort und widerruft Sitzungsfamilien; Auditakteur bleibt erhalten.",
+      "control": "SCIM-Deaktivierung (PATCH active=false oder DELETE) setzt is_active=0, widerruft alle Access-Tokens (token_revoked_before) und Refresh-Familien sofort; auch eine spaetere Reaktivierung belebt alte Sitzungen nicht.",
       "package": "B3",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b3b_scim.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b3b_scim.py::test_deactivation_ends_all_sessions_immediately",
+        "ares-backend/tests/test_h226_b3b_scim.py::test_reactivation_does_not_revive_old_sessions",
+        "ares-backend/tests/test_h226_b3b_scim.py::test_delete_only_deactivates"
+      ]
     },
     {
       "id": "AC-08",
@@ -729,66 +735,93 @@
       "boundary": "TB-03",
       "stride": "S",
       "scenario": "Gefaelschter oder wiederholter SCIM-Aufruf.",
-      "control": "SCIM nur ueber Machine-Principal mit Senderbindung; Version/ETag gegen Wiederholung.",
+      "control": "SCIM-Aufrufer ist ein Machine Principal: sendergebundenes DPoP-Token mit Scope identities:provision, jeder Nachweis einmal gueltig; Bearer abgewiesen.",
       "package": "B3",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b3b_scim.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b3b_scim.py::test_scope_and_sender_binding_are_required"
+      ]
     },
     {
       "id": "AC-42",
       "boundary": "TB-03",
       "stride": "T",
       "scenario": "SCIM-Attribute ueberschreiben Ares-gefuehrte Felder, etwa die Rolle.",
-      "control": "SCIM schreibt nur den veroeffentlichten Attributumfang; Rollen nie direkt, nur ueber die freigegebene Abbildung.",
+      "control": "SCIM setzt nur userName, externalId, Anzeigename und active; Rollen, Gruppen, Passwort und andere Ares-Felder -> mutability-Fehler, nichts geschrieben.",
       "package": "B3",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b3b_scim.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b3b_scim.py::test_scim_never_sets_roles_or_other_ares_fields",
+        "ares-backend/tests/test_h226_b3b_scim.py::test_patch_allows_only_active"
+      ]
     },
     {
       "id": "AC-43",
       "boundary": "TB-03",
       "stride": "E",
       "scenario": "SCIM-Gruppenwechsel hebt Rechte ueber die freigegebene Gruppenabbildung hinaus.",
-      "control": "Gruppen wirken nur ueber identity_group_role_mappings mit Vier-Augen; unbekannte Gruppen sperren.",
+      "control": "Rolle nie ueber SCIM: neue Konten erhalten bis zur Anmeldung nur einen Platzhalter ohne Anmeldeweg; die Rolle kommt ausschliesslich aus der freigegebenen Gruppenabbildung beim Unternehmens-Login.",
       "package": "B3",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b3b_scim.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b3b_scim.py::test_create_links_identity_without_role_and_is_audited",
+        "ares-backend/tests/test_h226_b3b_scim.py::test_scim_never_sets_roles_or_other_ares_fields"
+      ]
     },
     {
       "id": "AC-44",
       "boundary": "TB-03",
       "stride": "D",
       "scenario": "Massen-Deprovisionierung durch Fehler oder Angriff sperrt alle Benutzer.",
-      "control": "Schwelle mit Freigabe fuer Massenaenderungen (idp.scim_bulk_change_policy); Notfallpfad nach Institutsentscheid.",
+      "control": "Deaktivierungen je Mandant und Stunde auf den Institutswert scim_max_deactivations_per_hour begrenzt (atomar, alle Replikate); darueber 429 SCIM_BULK_LIMIT_REACHED ohne Aenderung.",
       "package": "B3",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b3b_scim.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b3b_scim.py::test_bulk_deactivation_is_capped_and_changes_nothing_beyond"
+      ]
     },
     {
       "id": "AC-45",
       "boundary": "TB-03",
       "stride": "R",
       "scenario": "Herkunft einer Provisionierungsaenderung ist nicht nachvollziehbar.",
-      "control": "Audit mit Machine-Principal, externalId, Version und Ergebnis.",
+      "control": "Jede SCIM-Aenderung steht in der Auditkette mit machine:<client_id> als Akteur sowie Issuer/Subject bzw. altem/neuem Wert.",
       "package": "B3",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b3b_scim.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b3b_scim.py::test_create_links_identity_without_role_and_is_audited",
+        "ares-backend/tests/test_h226_b3b_scim.py::test_deactivation_ends_all_sessions_immediately"
+      ]
     },
     {
       "id": "AC-46",
       "boundary": "TB-03",
       "stride": "I",
       "scenario": "SCIM-Lesezugriff liefert Benutzerdaten ueber den eigenen Mandanten hinaus.",
-      "control": "Tenant aus der Client-Registrierung; Filter und Antworten mandantengebunden.",
+      "control": "Mandant nur aus der Registrierung des Verzeichnisdienstes, der am Mandanten des Unternehmens-Logins haengen muss; fremde Benutzer unsichtbar (404) und nicht aenderbar.",
       "package": "B3",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b3b_scim.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b3b_scim.py::test_other_tenant_is_invisible_and_directory_must_match_login_tenant"
+      ]
     },
     {
       "id": "AC-47",

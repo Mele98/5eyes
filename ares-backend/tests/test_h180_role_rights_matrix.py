@@ -494,11 +494,12 @@ def test_route_auth_inventory_has_no_unreviewed_weakening():
 
 
 def test_machine_routes_are_separate_from_human_routes():
-    """H-226 B4a: jede /api/v1-Route verlangt den Machine Principal und keine
+    """H-226 B4a/B3b: jede /api/v1- und /scim/v2-Route verlangt den Machine Principal und keine
     Menschen-Abhaengigkeit; keine andere Route nimmt den Machine Principal an."""
     current = _route_auth()
-    machine = {k: v for k, v in current.items() if k.split(" ", 1)[1].startswith("/api/v1/")}
-    assert machine, "keine /api/v1-Route gefunden"
+    machine_prefixes = ("/api/v1/", "/scim/v2/")  # B3b: SCIM-Aufrufer ist ebenfalls eine Maschine
+    machine = {k: v for k, v in current.items() if k.split(" ", 1)[1].startswith(machine_prefixes)}
+    assert machine, "keine Maschinen-Route gefunden"
     for key, deps in machine.items():
         assert "machine_principal" in deps, key
         assert not set(deps) & (_WEAK_DEPS | {"get_current_user"}), key

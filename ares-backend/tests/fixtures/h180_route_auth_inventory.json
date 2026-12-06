@@ -179,6 +179,9 @@
    "get_current_user",
    "require_advisor"
   ],
+  "DELETE /scim/v2/Users/{user_id}": [
+   "machine_principal"
+  ],
   "DELETE /users/{user_id}/invite": [
    "get_current_user",
    "require_admin"
@@ -771,6 +774,15 @@
   ],
   "GET /reporting": [],
   "GET /reporting/{full_path:path}": [],
+  "GET /scim/v2/ServiceProviderConfig": [
+   "machine_principal"
+  ],
+  "GET /scim/v2/Users": [
+   "machine_principal"
+  ],
+  "GET /scim/v2/Users/{user_id}": [
+   "machine_principal"
+  ],
   "GET /sustainability-preferences/definition": [
    "get_current_user"
   ],
@@ -799,6 +811,9 @@
   "PATCH /products/sustainability/attributes/{attribute_id}": [
    "get_current_user",
    "require_admin"
+  ],
+  "PATCH /scim/v2/Users/{user_id}": [
+   "machine_principal"
   ],
   "POST /admin/optimizer-policies": [
    "get_current_user",
@@ -1445,6 +1460,9 @@
   "POST /publication-inbox/{mandate_id}/approve": [
    "get_current_user",
    "require_compliance_approver"
+  ],
+  "POST /scim/v2/Users": [
+   "machine_principal"
   ],
   "POST /tax/estimate": [
    "get_current_user"

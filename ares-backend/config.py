@@ -767,6 +767,12 @@ class Settings(BaseSettings):
     oidc_accepted_acr: str = ""
     oidc_local_login: Literal["", "disabled", "super_admin_only"] = ""
     oidc_post_login_path: str = "/"
+    # H-226 B3b: SCIM 2.0 (RFC 7643/7644) fuer Anlage und Deprovisionierung durch
+    # den Verzeichnisdienst des Instituts; Aufrufer ist ein Machine Principal mit
+    # Scope identities:provision. Schwelle fuer Deaktivierungen je Stunde ist ein
+    # Institutswert (idp.scim_bulk_change_policy).
+    scim_enabled: bool = False
+    scim_max_deactivations_per_hour: int | None = None
     # E1 (2026-06-14): Strikte Mandanten-Trennung. Default False = BC (Rows mit
     # tenant_id IS NULL gelten als zum eigenen Tenant gehoerig). True (Multi-Firma/
     # Staging) = NUR exakter Tenant-Match, NULL-Rows sind unsichtbar. Voraussetzung:
@@ -1158,6 +1164,14 @@ class Settings(BaseSettings):
             raise ValueError(problem)
         return self
 
+    # H-226 B3b: SCIM (nach Maschinenzugang und Unternehmens-Login).
+    @model_validator(mode='after')
+    def validate_scim(self):
+        problem = _scim_problem(self)
+        if problem:
+            raise ValueError(problem)
+        return self
+
     # H-226 B3a: Unternehmens-Login.
     @model_validator(mode='after')
     def validate_oidc(self):
@@ -1491,6 +1505,19 @@ def _oidc_problem(cfg: "Settings") -> str | None:
                 "Institutswert (idp.emergency_accounts).")
     if not str(cfg.oidc_post_login_path).startswith("/") or str(cfg.oidc_post_login_path).startswith("//"):
         return "OIDC_TRUST_UNCONFIGURED: oidc_post_login_path muss ein Pfad dieser Installation sein."
+    return None
+
+
+def _scim_problem(cfg: "Settings") -> str | None:
+    """H-226 B3b: SCIM nur mit Maschinenzugang und Unternehmens-Login."""
+    if not cfg.scim_enabled:
+        return None
+    if not (cfg.machine_access and cfg.oidc_enabled):
+        return ("SCIM_REQUIRES_IDENTITY_STACK: SCIM verlangt machine_access (Aufrufer) und oidc_enabled "
+                "(Verknuepfung ueber Issuer und Subject).")
+    if cfg.scim_max_deactivations_per_hour is None or cfg.scim_max_deactivations_per_hour < 1:
+        return ("SCIM_BULK_POLICY_MISSING: scim_max_deactivations_per_hour (>= 1) ist ein Institutswert "
+                "(idp.scim_bulk_change_policy).")
     return None
 
 

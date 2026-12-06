@@ -287,7 +287,9 @@ GOLDEN_SORTED_TABLES_SHA256 = "f221c6c6b3662ebc8afb87777a502841da54822b9822013be
 # H-226 B3a: drei neue Routen /auth/oidc/start|callback|exchange samt Schemas
 # OidcStartOut/OidcExchangeIn; kein bestehender Pfad/kein Feld geaendert
 # (Feld-Diff api/openapi.json: 149 hinzugefuegte, 0 entfernte Zeilen).
-GOLDEN_OPENAPI_SHA256 = "5c1d9675c5541ecea0f905af13c570e95efb338ad62771abfbcd36d7eed5bea9"
+# H-226 B3b: sechs SCIM-Routen /scim/v2 (Machine Principal); kein bestehender
+# Pfad/kein Feld geaendert (Feld-Diff api/openapi.json: 231 hinzugefuegte, 0 entfernte Zeilen).
+GOLDEN_OPENAPI_SHA256 = "4584fe41e054dc7232128d3ab04184413716095f8fdbdb025119f822428aaa2e"
 
 _PROBE = """
 import hashlib, json

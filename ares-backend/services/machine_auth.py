@@ -66,6 +66,8 @@ MACHINE_SCOPES: frozenset[str] = frozenset({
     "advice:read",
     "documents:read",
     "events:manage",
+    # H-226 B3b: SCIM-Anlage/-Deaktivierung von Mitarbeitenden (keine Rollenvergabe).
+    "identities:provision",
 })
 
 _ACCESS_TOKEN_TYPES = frozenset({"at+jwt", "application/at+jwt"})
@@ -279,6 +281,8 @@ def _registered_client(db: Session, claims: dict, jkt: str) -> MachineClient:
 
 
 RATE_WINDOW_SECONDS = 60
+# Laengstes Zaehlfenster in machine_rate_windows (SCIM-Deaktivierungen je Stunde).
+MAX_COUNTER_WINDOW_SECONDS = 3600
 
 
 def _rate_limits() -> tuple[int, int]:
@@ -290,7 +294,7 @@ def _rate_limits() -> tuple[int, int]:
     return int(per_route), int(per_tenant)
 
 
-def _count_hit(db: Session, bucket: str, window: int) -> int:
+def count_window_hit(db: Session, bucket: str, window: int) -> int:
     """Atomares Hochzaehlen (Upsert) -- gemeinsam fuer alle Replikate."""
     insert = pg_insert if _is_postgres(db) else sqlite_insert
     statement = insert(MachineRateWindow).values(bucket=bucket, window_start=window, hits=1)
@@ -315,11 +319,12 @@ def _consume_proof_and_count(db: Session, proof_hash: str, iat: int, skew: int, 
     window = now - now % RATE_WINDOW_SECONDS
     try:
         db.execute(delete(MachineDpopProof).where(MachineDpopProof.expires_at < now))
-        db.execute(delete(MachineRateWindow).where(MachineRateWindow.window_start < window - RATE_WINDOW_SECONDS))
+        # Aufraeumen nur jenseits des laengsten Fensters (auch Stundenzaehler, z. B. SCIM).
+        db.execute(delete(MachineRateWindow).where(MachineRateWindow.window_start < now - 2 * MAX_COUNTER_WINDOW_SECONDS))
         db.add(MachineDpopProof(jti_hash=proof_hash, expires_at=iat + skew + 1))
         db.flush()
-        route_hits = _count_hit(db, f"c:{registration.client_id}:{route}", window)
-        tenant_hits = _count_hit(db, f"t:{registration.tenant_id}", window)
+        route_hits = count_window_hit(db, f"c:{registration.client_id}:{route}", window)
+        tenant_hits = count_window_hit(db, f"t:{registration.tenant_id}", window)
         db.commit()
     except IntegrityError as exc:
         db.rollback()
