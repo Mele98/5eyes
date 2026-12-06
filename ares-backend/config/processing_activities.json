@@ -487,6 +487,7 @@
         "login_attempts",
         "login_lockouts",
         "privacy_role_designations",
+        "machine_clients",
         "user_identities"
       ],
       "recipients": [
@@ -624,7 +625,6 @@
     "house_matrix": "Hausmatrix der Firma (Referenzdaten)",
     "jurisdiction_home_bias_defaults": "Jurisdiktions-Referenzdaten",
     "jurisdiction_profiles": "Jurisdiktions-Referenzdaten",
-    "machine_clients": "Registrierung der Integrationsclients (technische Client-ID, Mandant, Scopes; Antrag/Freigabe nur als Benutzer-ID)",
     "machine_dpop_proofs": "Hash verbrauchter DPoP-Nachweise (Wiederholungsschutz), keine Inhalte",
     "machine_rate_windows": "Zaehler des Rate-Limits je Client/Route bzw. Mandant und Minute, keine Inhalte",
     "oidc_login_states": "Kurzlebige Anmeldevorgaenge des Unternehmens-Logins (Hashes, Nonce, PKCE-Verifier; Benutzer nur als ID)",
