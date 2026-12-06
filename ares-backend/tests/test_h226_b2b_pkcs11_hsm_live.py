@@ -88,7 +88,11 @@ def test_foreign_context_and_unknown_version_are_rejected(token_keys):
     env = wrap_key(p, b"d" * 32, CTX)
     with pytest.raises(KekProviderError) as exc:
         unwrap_key(p, env, KeyContext("client_pii_key", "other-client"))
-    assert str(exc.value.reason_code) == "KEK_UNWRAP_REJECTED"
+    assert str(exc.value.reason_code) == "KEK_UNWRAP_REJECTED", str(exc.value)
+    head, _, tail = env.rpartition(".")
+    with pytest.raises(KekProviderError) as exc:
+        unwrap_key(p, head + "." + ("A" if tail[0] != "A" else "B") + tail[1:], CTX)
+    assert str(exc.value.reason_code) == "KEK_UNWRAP_REJECTED", str(exc.value)
     with pytest.raises(KekProviderError) as exc:
         wrap_key(_provider("v9"), b"d" * 32, CTX)
     assert str(exc.value.reason_code) == "KEK_VERSION_UNKNOWN"

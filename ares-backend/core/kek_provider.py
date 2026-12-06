@@ -195,8 +195,28 @@ class Pkcs11Provider:
             except rejected as exc:
                 raise KekProviderError(ReasonCode.KEK_UNWRAP_REJECTED,
                                        "Der Schluesselumschlag passt nicht zu Kontext oder Version.") from exc
+            except p11.exceptions.PKCS11Error as exc:
+                # Hersteller melden einen GCM-Tag-Fehler unterschiedlich (oft als
+                # allgemeinen Funktionsfehler). Selbsttest mit demselben Schluessel:
+                # funktioniert das Token, war der Umschlag falsch -- sonst Ausfall.
+                if self._self_test(key):
+                    raise KekProviderError(ReasonCode.KEK_UNWRAP_REJECTED,
+                                           "Der Schluesselumschlag passt nicht zu Kontext oder Version.") from exc
+                raise
 
         return self._run(operation)
+
+    def _self_test(self, key) -> bool:
+        p11 = self._p11
+        sample, nonce, aad = os.urandom(32), os.urandom(_NONCE_BYTES), b"ares-kek|self-test"
+        try:
+            sealed = key.encrypt(sample, mechanism=p11.Mechanism.AES_GCM,
+                                 mechanism_param=p11.GCMParams(nonce, aad, 128))
+            opened = key.decrypt(bytes(sealed), mechanism=p11.Mechanism.AES_GCM,
+                                 mechanism_param=p11.GCMParams(nonce, aad, 128))
+        except p11.exceptions.PKCS11Error:
+            return False
+        return bytes(opened) == sample
 
 
 def is_wrapped(value: object) -> bool:
