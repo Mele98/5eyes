@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import base64
 import datetime
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -131,3 +132,90 @@ def test_master_kek_is_not_required_in_server_profile_with_provider():
     with pytest.raises(KekStoreError):  # gesetzt, aber ungueltig -> weiterhin abgelehnt
         require_tenant_master_kek(SimpleNamespace(server_profile=True, kek_provider="local",
                                                   tenant_master_kek="changeme", secret_key="x" * 40))
+
+
+# --- C-H242-01: Altbestand ohne Quell-Master-KEK endet typisiert ---------------
+
+def _gen2_and_gen3(tenants, monkeypatch):
+    """t-a unter Master-KEK (Generation 2), t-b ueber den Provider (Generation 3)."""
+    monkeypatch.setattr(settings, "kek_provider", "", raising=False)
+    with tenants() as db:
+        tenant_crypto.get_tenant_dek(db, "t-a")
+        db.commit()
+    monkeypatch.setattr(settings, "kek_provider", "local", raising=False)
+    with tenants() as db:
+        tenant_crypto.get_tenant_dek(db, "t-b")
+        db.commit()
+    with tenants() as db:
+        return {tid: (_tenant(db, tid).kek_version, _tenant(db, tid).encrypted_dek) for tid in ("t-a", "t-b")}
+
+
+def _state(tenants):
+    with tenants() as db:
+        return {tid: (_tenant(db, tid).kek_version, _tenant(db, tid).encrypted_dek) for tid in ("t-a", "t-b")}
+
+
+def test_provider_only_database_needs_no_source_master_kek(tenants, monkeypatch):
+    monkeypatch.setattr(settings, "tenant_master_kek", "", raising=False)
+    with tenants() as db:
+        tenant_crypto.get_tenant_dek(db, "t-a")
+        db.commit()
+        assert tenant_crypto.rewrap_tenant_deks_to_provider(db) == {"wrapped": 0, "rotated": 0, "unchanged": 1}
+
+
+@pytest.mark.parametrize("source", ["", Fernet.generate_key().decode()], ids=["fehlt", "passt_nicht"])
+def test_generation2_without_valid_source_is_typed_and_changes_nothing(tenants, monkeypatch, source):
+    before = _gen2_and_gen3(tenants, monkeypatch)
+    assert before["t-a"][0] == tenant_crypto.CURRENT_KEK_VERSION
+    assert before["t-b"][0] == tenant_crypto.PROVIDER_KEK_VERSION
+    monkeypatch.setattr(settings, "kek_current_version", "v2", raising=False)  # t-b waere zu rotieren
+    monkeypatch.setattr(settings, "tenant_master_kek", source, raising=False)
+    with tenants() as db:
+        with pytest.raises(KekProviderError) as exc:
+            tenant_crypto.rewrap_tenant_deks_to_provider(db)
+        assert str(exc.value.reason_code) == "TENANT_DEK_REWRAP_SOURCE_REQUIRED"
+        db.rollback()
+    assert _state(tenants) == before
+
+
+def test_generation2_with_valid_source_is_wrapped(tenants, monkeypatch):
+    _gen2_and_gen3(tenants, monkeypatch)
+    with tenants() as db:
+        assert tenant_crypto.rewrap_tenant_deks_to_provider(db) == {"wrapped": 1, "rotated": 0, "unchanged": 1}
+        db.commit()
+    assert {v[0] for v in _state(tenants).values()} == {tenant_crypto.PROVIDER_KEK_VERSION}
+
+
+def _run_migrator_cli(engine, monkeypatch, capsys):
+    import importlib.util
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[1] / "scripts" / "server_migrate.py"
+    spec = importlib.util.spec_from_file_location("h242_server_migrate", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    for name in ("require_process_role", "refuse_owner_db_settings", "ensure_tenant_master_kek",
+                 "require_tenant_master_kek", "seed_default_tax_parameter_sets"):
+        monkeypatch.setattr(module, name, lambda *a, **k: None)
+    monkeypatch.setattr(module, "run_migrator", lambda *_a, **_k: {"status": "migrated"})
+    monkeypatch.setattr(module, "rewrap_client_pii_keys", lambda *_a, **_k: {})
+    monkeypatch.setattr(module, "engine", engine)
+    code = module.main([])
+    out = capsys.readouterr()
+    return module, code, out
+
+
+def test_migrator_cli_refuses_typed_without_traceback(tenants, monkeypatch, capsys):
+    before = _gen2_and_gen3(tenants, monkeypatch)
+    monkeypatch.setattr(settings, "tenant_master_kek", "", raising=False)
+    engine = tenants.kw["bind"]
+    module, code, out = _run_migrator_cli(engine, monkeypatch, capsys)
+    assert code == 2 and "Traceback" not in out.err
+    assert json.loads(out.err) == {"status": "refused", "reason_code": "TENANT_DEK_REWRAP_SOURCE_REQUIRED"}
+    assert _state(tenants) == before
+    # Jeder andere Fehler des Rewraps endet ebenfalls typisiert.
+    def _boom(*_a, **_k):
+        raise tenant_crypto.TenantCryptoError("synthetisch")
+    monkeypatch.setattr(module, "rewrap_tenant_deks_to_provider", _boom)
+    assert module.main([]) == 2
+    assert json.loads(capsys.readouterr().err)["reason_code"] == "TENANT_DEK_REWRAP_FAILED"

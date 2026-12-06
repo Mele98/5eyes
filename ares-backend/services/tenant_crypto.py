@@ -427,7 +427,16 @@ def rewrap_tenant_deks_to_provider(db: Session, *, read_scope=None) -> dict[str,
                 kind = "rotated"
             else:
                 _require_current_kek_version(tenant)
-                dek = _decrypt_dek(str(tenant.encrypted_dek))
+                try:
+                    dek = _decrypt_dek(str(tenant.encrypted_dek))
+                except TenantCryptoError as exc:
+                    # C-H242-01: Altbestand braucht einmalig die gueltige Quell-Master-KEK;
+                    # fehlt sie oder passt sie nicht, wird nichts geaendert (Plan vor Schreiben).
+                    raise KekProviderError(
+                        "TENANT_DEK_REWRAP_SOURCE_REQUIRED",
+                        "Mandantenschluessel der Generation 2 vorhanden: fuer das einmalige Umverpacken "
+                        "die bisherige Master-KEK (TENANT_MASTER_KEK) setzen.",
+                    ) from exc
                 kind = "wrapped"
             envelope = wrap_key(provider, dek, ctx)
             if unwrap_key(provider, envelope, ctx) != dek:  # pragma: no cover - AEAD-Vertrag
