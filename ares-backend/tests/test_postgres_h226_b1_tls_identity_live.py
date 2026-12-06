@@ -7,8 +7,9 @@ fuer ``localhost`` ausgestellt ist (CI-Schritt im Job ``postgres-rls``):
 * fremde CA -> Verbindungsaufbau scheitert ("certificate verify failed");
 * richtige CA, aber falscher Hostname (127.0.0.1 statt localhost) -> scheitert
   an der Hostnamenpruefung;
-* Positivkontrolle: ``sslmode=require`` verbindet trotz fremder CA -- genau
-  deshalb laesst die Produktion nur ``verify-full`` zu (AC-34).
+* Positivkontrolle: ``sslmode=require`` ohne Vertrauensanker verbindet ohne
+  Identitaetspruefung -- genau deshalb laesst die Produktion nur ``verify-full``
+  zu (AC-34).
 
 Uebersprungen ohne ``POSTGRES_TLS_TEST_CA``; mit ``POSTGRES_TLS_TEST_REQUIRED=1``
 (CI) ist eine fehlende Umgebung ein Fehler, kein Skip.
@@ -67,5 +68,9 @@ def test_verify_full_rejects_a_wrong_hostname():
     assert "does not match host name" in message or "hostname" in message
 
 
-def test_positive_control_require_connects_despite_foreign_ca():
-    assert _connect(_url("localhost", "require", WRONG_CA)) == "True"
+def test_positive_control_require_connects_without_identity_check():
+    """require verschluesselt, prueft aber ohne Vertrauensanker keine Identitaet:
+    derselbe Server ist ohne CA erreichbar. (Mit sslrootcert behandelt libpq
+    require wie verify-ca -- daher hier bewusst ohne.) Genau deshalb laesst die
+    Produktion nur verify-full zu (AC-34)."""
+    assert _connect(_url("localhost", "require", None)) == "True"

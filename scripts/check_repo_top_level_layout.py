@@ -45,6 +45,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 ALLOWED_TOP_LEVEL: frozenset[str] = frozenset(
     {
+        ".dockerignore",  # H-226 B1c: Build-Kontext-Allowlist des Server-Images (Kontext = Repo-Wurzel)
         ".gitattributes",
         ".github",
         ".gitignore",
@@ -65,6 +66,7 @@ ALLOWED_SUBDIRS: dict[str, frozenset[str]] = {
             "alembic",
             "assets",
             "config",
+            "container",  # H-226 B1c: Server-Image (Dockerfile, CI-Probe)
             "core",
             "jurisdictions",
             "migrations",

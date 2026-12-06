@@ -839,7 +839,7 @@ jobs:
           POSTGRES_TLS_TEST_PORT: "5433"
         # Wegwerf-CA und Serverzertifikat fuer localhost; zweiter PostgreSQL mit
         # ssl=on. Belegt: verify-full lehnt fremde CA und falschen Hostnamen ab,
-        # require verbindet trotz fremder CA (Grund fuer AC-34).
+        # require ohne Vertrauensanker verbindet ohne Identitaetspruefung (Grund fuer AC-34).
         run: |
           set -euo pipefail
           d="$(mktemp -d)"
