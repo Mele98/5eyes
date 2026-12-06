@@ -445,3 +445,15 @@ def test_sqlcipher_job_runs_real_driver_tests_and_is_pinned(workflow_yaml):
     pinned = (BACKEND_ROOT / "requirements-sqlcipher.txt").read_text(encoding="utf-8")
     assert re.search(r"^sqlcipher3==\d+\.\d+\.\d+ \\$", pinned, re.MULTILINE), "sqlcipher3 exakt pinnen"
     assert len(re.findall(r"--hash=sha256:[0-9a-f]{64}", pinned)) >= 2
+
+
+def test_every_postgres_live_test_is_wired_into_the_postgres_job(workflow_yaml):
+    """H-226 B1: Live-Tests gegen PostgreSQL werden ohne
+    POSTGRES_TEST_DATABASE_URL uebersprungen. Steht eine Datei nicht im
+    postgres-rls-Job, ist ihr Nachweis in der CI stillschweigend leer."""
+    job = workflow_yaml["jobs"]["postgres-rls"]
+    commands = " ".join(step.get("run", "") for step in job["steps"])
+    live_files = sorted(p.name for p in (REPO_ROOT / "ares-backend" / "tests").glob("test_postgres_*live*.py"))
+    assert live_files
+    missing = [name for name in live_files if f"tests/{name}" not in commands]
+    assert not missing, missing

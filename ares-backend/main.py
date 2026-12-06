@@ -18,8 +18,7 @@ from core.middleware import (
     install_exception_handlers,
 )
 from database import TenantDeploymentError, init_db
-from price_updater import start_price_scheduler, stop_price_scheduler
-from backup_scheduler import start_backup_scheduler, stop_backup_scheduler
+from services.server_profile import http_startup_plan, start_background_jobs, stop_background_jobs, verify_server_schema
 
 # Import all models so SQLAlchemy registers them
 import models.allocation  # noqa
@@ -91,6 +90,9 @@ async def lifespan(app: FastAPI):
     # H11 N1: vor Logging/KEK/DB -- nie still auf die Owner-DB (Test/CI immer, sonst Opt-in).
     refuse_owner_db_settings(settings, context='Start')
     configure_logging()
+    # H-226 B1: im Serverprofil bedient nur process_role=web HTTP; Web migriert
+    # nicht, seedet nicht und startet keine Scheduler (ADR-016 E2).
+    plan = http_startup_plan(settings)
     logger.info(
         'Starting application | app=%s version=%s env=%s host=%s port=%s scheduler_enabled=%s sqlcipher_enabled=%s',
         settings.app_name,
@@ -140,7 +142,10 @@ async def lifespan(app: FastAPI):
     except KekStoreError as exc:
         logger.critical('Start abgebrochen: %s', exc)
         raise
-    init_db()
+    if plan.migrate_schema:
+        init_db()
+    else:
+        verify_server_schema()
     # Tier-1-Einzelfirmen-Gate: nach Schema/Seed und vor jedem Dienst. Moduswechsel
     # nur bestaetigt und auditiert; im Modus single_company genau eine Firma
     # (count der Tenants) -- sonst bricht der Start hier ab (fail-closed).
@@ -175,9 +180,10 @@ async def lifespan(app: FastAPI):
         from database import SessionLocal
         from services.tax.parameters import seed_default_tax_parameter_sets
 
-        with SessionLocal() as db:
-            seed_default_tax_parameter_sets(db)
-            db.commit()
+        if plan.seed_reference_data:  # Serverprofil: seedet nur der Migrator
+            with SessionLocal() as db:
+                seed_default_tax_parameter_sets(db)
+                db.commit()
     except Exception as exc:  # noqa: BLE001 - reference seed must not stop boot
         logger.warning('Tax-Parameter-Seed skipped due to error: %s', exc)
     # H-865-2 (Pruefrunde #865): leichte Startpruefung der Audit-Kette.
@@ -185,14 +191,12 @@ async def lifespan(app: FastAPI):
     # services/audit.py::run_startup_audit_chain_check); ein Bruch wird als
     # CRITICAL geloggt, Details ueber GET /admin/system/audit-log/verify.
     run_startup_audit_chain_check()
-    start_price_scheduler()
-    # F4: jedes geplante Backup-Manifest traegt Kettenkopf + Bestandssiegel.
-    start_backup_scheduler(snapshot_anchor=backup_snapshot_anchor)
+    # Serverprofil: Jobs laufen nur im Worker (scripts/server_worker.py).
+    start_background_jobs(plan, snapshot_anchor=backup_snapshot_anchor)
     try:
         yield
     finally:
-        stop_backup_scheduler()
-        stop_price_scheduler()
+        stop_background_jobs()
         uninstall_egress_guard()
         logger.info('Application shutdown completed')
 

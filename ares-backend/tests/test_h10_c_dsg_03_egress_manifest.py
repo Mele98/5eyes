@@ -439,9 +439,13 @@ def test_renderer_csp_connects_only_to_the_local_backend():
 def test_main_lifespan_installs_the_guard_after_init_db_and_removes_it_on_shutdown():
     source = (BACKEND / "main.py").read_text(encoding="utf-8")
     lifespan = source[source.index("async def lifespan"):source.index("app = FastAPI(")]
+    # H-226 B1: die Scheduler startet services.server_profile.start_background_jobs.
     assert lifespan.index("init_db()") < lifespan.index("install_egress_guard()") < lifespan.index(
-        "start_price_scheduler()")
+        "start_background_jobs(")
     assert "uninstall_egress_guard()" in lifespan[lifespan.index("finally:"):]
+    profile = (BACKEND / "services" / "server_profile.py").read_text(encoding="utf-8")
+    jobs = profile[profile.index("def start_background_jobs"):profile.index("def stop_background_jobs")]
+    assert "start_price_scheduler()" in jobs
 
 
 def test_install_reads_confirmations_from_the_database(tmp_path, monkeypatch):

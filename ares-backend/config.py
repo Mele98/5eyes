@@ -696,6 +696,22 @@ class Settings(BaseSettings):
     # (audit_log, table_name='deployment_manifest') festgehalten.
     deployment_mode: Literal["single_company", "multi_tenant"] = "single_company"
     deployment_mode_change_confirmation: str = ""
+    # H-226 B1 (ADR-016 E2): Serverprofil fuer den Selbstbetrieb durch ein
+    # Institut. Aus (Default) = unveraendertes Desktop-/Kleinserververhalten.
+    # An = PostgreSQL-only, getrennte Prozessarten (web/worker/migrator) und
+    # Pflicht-Betriebswerte aus config/bank_operating_values.json; fehlt einer,
+    # startet Ares nicht (typisierter Grund, kein erfundener Default).
+    server_profile: bool = False
+    process_role: Literal["all", "web", "worker", "migrator"] = "all"
+    # Je Rollout freigegebene, zusaetzlich kompatible Alembic-Revisionen
+    # (kommagetrennt). Readiness vergleicht dagegen und migriert nie selbst.
+    schema_compatible_revisions: str = ""
+    db_pool_size: int | None = None
+    db_max_overflow: int | None = None
+    db_connect_timeout_seconds: int | None = None
+    db_statement_timeout_ms: int | None = None
+    db_lock_timeout_ms: int | None = None
+    db_idle_in_transaction_timeout_ms: int | None = None
     # E1 (2026-06-14): Strikte Mandanten-Trennung. Default False = BC (Rows mit
     # tenant_id IS NULL gelten als zum eigenen Tenant gehoerig). True (Multi-Firma/
     # Staging) = NUR exakter Tenant-Match, NULL-Rows sind unsichtbar. Voraussetzung:
@@ -1073,6 +1089,13 @@ class Settings(BaseSettings):
         return value
 
     @model_validator(mode='after')
+    def validate_server_profile(self):
+        problem = _server_profile_problem(self)
+        if problem:
+            raise ValueError(problem)
+        return self
+
+    @model_validator(mode='after')
     def validate_security(self):
         # H-217 C-G1-02: EINE Linie fuer alle Sicherheitsregeln -- ``production_mode``
         # (app_env=production ODER gepackte EXE), dazu staging. In der gepackten EXE
@@ -1215,6 +1238,50 @@ class Settings(BaseSettings):
             if db_tls_problem:
                 raise ValueError(db_tls_problem)
         return self
+
+
+_ALEMBIC_REVISION_RE = re.compile(r"[0-9a-f]{12}")
+
+
+def parse_schema_compatible_revisions(raw: str | None) -> frozenset[str]:
+    """H-226 B1: freigegebene Zusatz-Revisionen; leere Eintraege zaehlen nicht."""
+    return frozenset(part.strip() for part in str(raw or "").split(",") if part.strip())
+
+
+def _server_profile_problem(cfg: "Settings") -> str | None:
+    """H-226 B1 (ADR-016 E1/E2/E14): Pflichten des Serverprofils.
+
+    Jeder Grund traegt den Sperrcode aus ``config/bank_operating_values.json``
+    bzw. ADR-016. Werte werden nie ergaenzt oder geraten."""
+    if not cfg.server_profile:
+        if cfg.process_role != "all":
+            return ("SERVER_PROFILE_REQUIRED: process_role web/worker/migrator gilt nur mit "
+                    "server_profile=true.")
+        return None
+    if not str(cfg.database_url or "").lower().startswith("postgresql"):
+        return "SERVER_DATABASE_NOT_POSTGRES: Das Serverprofil verlangt PostgreSQL (database_url)."
+    if cfg.process_role == "all":
+        return ("SERVER_PROCESS_ROLE_REQUIRED: Im Serverprofil process_role=web, worker oder "
+                "migrator setzen; ein Prozess erfuellt nie alle Aufgaben.")
+    if "deployment_mode" not in cfg.model_fields_set:
+        return ("BANK_TOPOLOGY_UNDECIDED: deployment_mode (single_company oder multi_tenant) "
+                "muss im Serverprofil ausdruecklich gesetzt sein.")
+    if cfg.db_pool_size is None or cfg.db_max_overflow is None:
+        return "DB_POOL_POLICY_MISSING: db_pool_size und db_max_overflow sind Betriebswerte des Instituts."
+    if cfg.db_pool_size < 1 or cfg.db_max_overflow < 0:
+        return "DB_POOL_POLICY_MISSING: db_pool_size >= 1 und db_max_overflow >= 0."
+    timeouts = (cfg.db_connect_timeout_seconds, cfg.db_statement_timeout_ms,
+                cfg.db_lock_timeout_ms, cfg.db_idle_in_transaction_timeout_ms)
+    if any(value is None for value in timeouts):
+        return ("DB_TIMEOUT_POLICY_MISSING: db_connect_timeout_seconds, db_statement_timeout_ms, "
+                "db_lock_timeout_ms und db_idle_in_transaction_timeout_ms sind Betriebswerte des Instituts.")
+    if any(value < 1 for value in timeouts):
+        return "DB_TIMEOUT_POLICY_MISSING: Timeouts muessen >= 1 sein (0 hiesse unbegrenzt)."
+    bad = sorted(r for r in parse_schema_compatible_revisions(cfg.schema_compatible_revisions)
+                 if not _ALEMBIC_REVISION_RE.fullmatch(r))
+    if bad:
+        return "SCHEMA_COMPATIBILITY_INVALID: schema_compatible_revisions enthaelt ungueltige Revisionen."
+    return None
 
 
 _LOCAL_DB_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", ""})

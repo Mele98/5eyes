@@ -19,6 +19,7 @@ from config import (
     db_key_format_ok,
     guarded_sqlite_connect,
     owner_db_refusal,
+    parse_schema_compatible_revisions,
     packaged_plaintext_connection_refused,
     refuse_owner_db_file,
     settings,
@@ -284,13 +285,51 @@ def create_app_engine(
         # der Pool ist explizit derselbe wie bei der Klartext-Datei-DB
         # (QueuePool, pool_timeout=30).
         kwargs['poolclass'] = QueuePool
+    server_pg = bool(settings.server_profile) and is_postgres_database_url(database_url)
+    if server_pg:
+        # H-226 B1: Pool und Verbindungsaufbau aus den Betriebswerten des
+        # Instituts (in config._server_profile_problem als Pflicht geprueft).
+        kwargs.update(
+            pool_size=settings.db_pool_size,
+            max_overflow=settings.db_max_overflow,
+            pool_pre_ping=True,
+        )
+        kwargs['connect_args'] = {**kwargs.get('connect_args', {}),
+                                  'connect_timeout': settings.db_connect_timeout_seconds}
     app_engine = create_engine(database_url, **kwargs)
     if app_engine.dialect.name == "sqlite":
         attach_sqlite_pragmas(app_engine, db_key=db_key)
     elif app_engine.dialect.name.startswith("postgresql"):
         from services.tenant_context import attach_tenant_context_reset
         attach_tenant_context_reset(app_engine)
+        if server_pg:
+            attach_server_session_timeouts(app_engine)
     return app_engine
+
+
+SERVER_SESSION_TIMEOUTS = (
+    ('statement_timeout', 'db_statement_timeout_ms'),
+    ('lock_timeout', 'db_lock_timeout_ms'),
+    ('idle_in_transaction_session_timeout', 'db_idle_in_transaction_timeout_ms'),
+)
+
+
+def attach_server_session_timeouts(target_engine: Engine) -> None:
+    """H-226 B1: Statement-, Lock- und Idle-in-Transaction-Timeout je neuer
+    PostgreSQL-Verbindung (Sitzungsebene; der Tenant-Reset beruehrt sie nicht).
+    Werte in Millisekunden aus den Betriebswerten; nie ein eigener Default."""
+    values = {guc: int(getattr(settings, field)) for guc, field in SERVER_SESSION_TIMEOUTS}
+
+    @event.listens_for(target_engine, 'connect')
+    def _set_server_timeouts(dbapi_connection, connection_record):
+        _ = connection_record
+        cursor = dbapi_connection.cursor()
+        try:
+            for guc, value in values.items():
+                cursor.execute('SELECT set_config(%s, %s, false)', (guc, f'{value}ms'))
+        finally:
+            cursor.close()
+        dbapi_connection.commit()
 
 
 engine = create_app_engine(db_path=settings.db_path, db_key=getattr(settings, 'db_key', None))
@@ -550,7 +589,12 @@ def database_healthcheck(db: Session) -> dict[str, str]:
     if is_postgres_database_url(str(bind.url)):
         applied = db.execute(text('SELECT version_num FROM alembic_version')).scalar()
         expected = _expected_alembic_head()
-        if applied != expected:
+        # H-226 B1 (Expand/Contract): im Serverprofil zusaetzlich die je Rollout
+        # freigegebenen Revisionen; die Readiness migriert nie selbst.
+        compatible = {expected}
+        if settings.server_profile:
+            compatible |= parse_schema_compatible_revisions(settings.schema_compatible_revisions)
+        if applied not in compatible:
             raise SchemaNotReadyError(
                 f"Schema nicht auf dem erwarteten Stand (angewendet={applied!r}, "
                 f"erwartet={expected!r}) -- Migration laeuft noch oder wurde nicht ausgefuehrt."

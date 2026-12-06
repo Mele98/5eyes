@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "register_version": "2026-12-06.1",
+  "register_version": "2026-12-06.2",
   "title": "Betriebswerte fuer den Selbstbetrieb durch ein Institut (H-226 B0)",
   "policy": "fail_closed",
   "notice": "Dieses Register enthaelt bewusst KEINE Werte. Jeder Eintrag ist ein externer Entscheid des Instituts, des Owners oder der Rechtsberatung. Fehlt der Wert in der Installation, sperrt die abhaengige Funktion mit dem angegebenen Reason-Code. Ares setzt keine Defaults mit Fach- oder Sicherheitswirkung.",
@@ -14,6 +14,7 @@
     {"id": "db.timeouts", "package": "B1", "decided_by": "institute", "block_reason": "DB_TIMEOUT_POLICY_MISSING", "purpose": "Connect-, Statement-, Lock- und Idle-in-Transaction-Timeout", "value": null, "evidence_ref": null},
     {"id": "db.ca_bundle_reference", "package": "B1", "decided_by": "institute", "block_reason": "DB_TLS_IDENTITY_REQUIRED", "purpose": "Vertrauensanker fuer sslmode=verify-full (Ablageort, nicht Inhalt)", "value": null, "evidence_ref": null},
     {"id": "ops.container_resources", "package": "B1", "decided_by": "institute", "block_reason": "CONTAINER_RESOURCE_POLICY_MISSING", "purpose": "CPU-/Speichergrenzen, Replikazahl und Unterbrechungsbudget je Prozessart", "value": null, "evidence_ref": null},
+    {"id": "ops.network_policy", "package": "B1", "decided_by": "institute", "block_reason": "NETWORK_POLICY_UNDEFINED", "purpose": "Erlaubte Ein- und Ausgangswege der Ares-Prozesse (Ingress, Datenbank, Schluesselprovider, DNS)", "value": null, "evidence_ref": null},
     {"id": "kms.provider_type", "package": "B2", "decided_by": "institute", "block_reason": "KEK_PROVIDER_UNDECIDED", "purpose": "Schluesselprovider: lokales HSM (PKCS#11), KMIP-Dienst oder genehmigter KMS-Adapter", "value": null, "evidence_ref": null},
     {"id": "kms.rotation_policy", "package": "B2", "decided_by": "institute", "block_reason": "KEK_ROTATION_POLICY_MISSING", "purpose": "Rotationsintervall und Rewrap-Fenster der KEK", "value": null, "evidence_ref": null},
     {"id": "kms.dual_control", "package": "B2", "decided_by": "institute", "block_reason": "KEY_DUAL_CONTROL_UNDEFINED", "purpose": "Personen-/Rollenpaar fuer Schluesseladministration", "value": null, "evidence_ref": null},

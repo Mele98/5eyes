@@ -48,6 +48,45 @@ Missbrauchsfall mit Gegenmassnahme und Bau-Paket.
 | Worker | Outbox, Importjobs, Betriebsjobs | Worker-Rolle, DB-Lease mit Fencing |
 | Migrator | Schemaänderung pro Release (Expand/Contract) | Migrator-Rolle, nur im Deployment-Job |
 
+### Start im Serverprofil (B1)
+
+Konfiguration ausschliesslich über Umgebung oder Secret-Mount. Gemeinsam für
+alle Prozesse: `SERVER_PROFILE=true`, `DATABASE_URL` (PostgreSQL, entfernt nur
+mit `sslmode=verify-full`), `DEPLOYMENT_MODE`, `DB_POOL_SIZE`,
+`DB_MAX_OVERFLOW`, `DB_CONNECT_TIMEOUT_SECONDS`, `DB_STATEMENT_TIMEOUT_MS`,
+`DB_LOCK_TIMEOUT_MS`, `DB_IDLE_IN_TRANSACTION_TIMEOUT_MS`. Fehlt einer dieser
+Betriebswerte, startet kein Prozess (Sperrcode aus dem Register).
+
+| Prozess | Start | Verhalten |
+|---|---|---|
+| Migrator | `PROCESS_ROLE=migrator python scripts/server_migrate.py` | einziger DDL-Pfad; Exit 0 mit Revision |
+| Web | `PROCESS_ROLE=web uvicorn main:app` | prüft Schema-Revision und RLS ohne DDL; Rolle mit Ownership, Superuser oder BYPASSRLS wird abgewiesen |
+| Worker | `PROCESS_ROLE=worker python scripts/server_worker.py` | kein HTTP; höchstens ein aktiver Worker je Schema (`WORKER_LEASE_HELD`) |
+
+Während eines Rollouts nennt `SCHEMA_COMPATIBLE_REVISIONS` die zusätzlich
+freigegebenen Schema-Revisionen der laufenden Version (Expand/Contract);
+die Readiness migriert nie selbst.
+
+### Datenbankrollen (B1b)
+
+`scripts/provision_postgres_roles.py` erzeugt das SQL der Rollenmatrix zur
+Prüfung durch die DBA (Standard) oder führt es mit `--apply --admin-env NAME`
+aus. Phase `roles` vor dem Migrator, Phase `grants` nach jedem Migratorlauf.
+
+| Rolle | Anmeldung | Rechte |
+|---|---|---|
+| `<p>_owner` | nie | besitzt Schema und alle Objekte |
+| `<p>_migrator` | ja | Mitglied von owner, arbeitet über `options=-c role=<p>_owner` |
+| `<p>_app` / `<p>_worker` | ja | lesen/schreiben, kein DDL, kein CREATE im Schema |
+| `<p>_readonly` | ja | lesen ohne Zugangsgeheimnis- und Schlüsseltabellen; Tenant-Daten weiter unter FORCE RLS |
+| `<p>_audit_export` | ja | nur die Fachauditkette |
+
+Alle Rollen sind NOSUPERUSER, NOBYPASSRLS, NOCREATEDB, NOCREATEROLE,
+NOREPLICATION; `PUBLIC` hat keine Rechte. Der Migrator verweigert in
+Staging/Produktion eine Superuser-Anmeldung und arbeitet nur, wenn die
+wirksame Rolle das Schema besitzt. Passwörter oder Zertifikate verwaltet das
+Institut ausserhalb des Skripts.
+
 ## 4. Verantwortungen
 
 | Thema | Ares-Lieferant | Institut |

@@ -358,6 +358,56 @@ def ensure_postgres_rls_policies(
     return _execute_policy_ddl(connectable, resolved)
 
 
+class PostgresAppRoleOwnsSchema(RuntimeError):
+    """H-226 B1: Im Serverprofil besitzt eine Web-/Worker-Rolle eine Tabelle
+    (oder ist Mitglied der Owner-Rolle). Sie koennte DDL ausfuehren und RLS
+    umschreiben -- Start verweigert, unabhaengig von app_env."""
+
+
+def verify_postgres_rls_without_ddl(
+    connectable: Engine,
+    *,
+    table_names: Iterable[str] | None = None,
+) -> list[str]:
+    """H-226 B1 (ADR-016 E2): Web und Worker im Serverprofil fuehren nie DDL aus.
+
+    Prueft ohne Schreibzugriff: Rolle weder Superuser noch BYPASSRLS, weder
+    Owner noch Owner-Mitglied einer Tenant-Tabelle, RLS aktiv + erzwungen mit
+    exakt den erwarteten Policies. Jede Abweichung sperrt typisiert; die
+    Einrichtung macht ausschliesslich der Migrator."""
+    if not _is_postgres(connectable):
+        return []
+    names = tuple(table_names or tenant_scoped_table_names())
+    checked: list[str] = []
+    cache: dict = {}
+    with connectable.begin() as conn:
+        row = conn.execute(
+            text("SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user")
+        ).first()
+        if row is not None and (bool(row[0]) or bool(row[1])):
+            raise PostgresAppRoleOwnsSchema(
+                "SERVER_APP_ROLE_PRIVILEGED: Die Datenbankrolle ist Superuser oder hat BYPASSRLS."
+            )
+        if conn.execute(text("SELECT has_schema_privilege(current_schema(), 'CREATE')")).scalar():
+            raise PostgresAppRoleOwnsSchema(
+                "SERVER_APP_ROLE_CAN_CREATE: Die Datenbankrolle darf im Schema Objekte anlegen; "
+                "CREATE auf dem Schema entziehen (Rollenmatrix, scripts/provision_postgres_roles.py)."
+            )
+        for table_name in names:
+            state = _table_state(conn, table_name)
+            if state is None:
+                raise _not_provisioned("Tabelle fehlt", table_name)
+            if state.exact_owner or state.owner_member:
+                raise PostgresAppRoleOwnsSchema(
+                    f"SERVER_APP_ROLE_OWNS_SCHEMA: Die Datenbankrolle besitzt {table_name} oder ist "
+                    "Mitglied der Owner-Rolle. Web und Worker verbinden sich mit einer Rolle ohne Ownership."
+                )
+            if not _policies_in_place(conn, table_name, state, cache):
+                raise _not_provisioned("Row-Level-Security", table_name)
+            checked.append(table_name)
+    return checked
+
+
 def tenant_tables_missing_rls_policies(
     connectable: Engine | Connection,
     *,

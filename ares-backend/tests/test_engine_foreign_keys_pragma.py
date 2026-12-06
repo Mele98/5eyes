@@ -142,6 +142,9 @@ _DOCUMENTED_WINDOWS: dict[tuple[str, str, str], str] = {
     ("scripts/migrate_sqlite_to_postgres.py", "main", "engine"):
         "Werkzeug (H-223): Bestandsuebernahme; die SQLite-Quelle wird nur gelesen, das Ziel ist "
         "PostgreSQL (erzwingt FKs immer); eine Transaktion mit Zeilen- und Audit-Ketten-Nachweis.",
+    ("scripts/provision_postgres_roles.py", "apply", "engine"):
+        "Werkzeug (H-226 B1b): DBA-Verbindung fuer die Rollenmatrix; nur PostgreSQL "
+        "(Rollen, Schema-Besitz, GRANT/REVOKE), keine Fachdaten, eine Transaktion.",
     ("scripts/restore_drill.py", "_connect", "raw"):
         "Werkzeug: Wiederherstellungsuebung in einer Sandbox-Kopie (Marker anlegen/lesen, "
         "PRAGMA integrity_check); H11 N2: ein Connect-Helfer ueber guarded_sqlite_connect.",
