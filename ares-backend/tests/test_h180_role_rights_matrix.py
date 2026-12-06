@@ -611,6 +611,11 @@ def test_readonly_sees_firm_but_every_write_route_is_denied_by_role(client):
         method, path = key.split(" ", 1)
         if method in ("GET", "HEAD", "OPTIONS") or not deps or key in _READONLY_SELF_SERVICE:
             continue
+        if "machine_principal" in deps:
+            # H-226 B4a/B3b/B5a: Maschinen-Routen kennen keine Menschenrollen; dass ein
+            # Benutzer-Token dort nie wirkt, belegen test_machine_routes_are_separate_from_human_routes
+            # und test_h226_b4a_machine_principal::test_human_token_never_works_on_the_machine_path.
+            continue
         concrete = re.sub(r"\{[^}]+\}", "x", path.replace("{client_id}", "c-a").replace("{mandate_id}", "m-a")
                           .replace("{user_id}", "h180-adm"))
         resp = _call(client, "readonly", method, concrete, {})
