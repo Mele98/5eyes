@@ -955,6 +955,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/external-references": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create External Reference */
+        post: operations["create_external_reference_api_v1_external_references_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/external-references/{object_type}/{external_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read External Reference */
+        get: operations["read_external_reference_api_v1_external_references__object_type___external_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/principal": {
         parameters: {
             query?: never;
@@ -10387,6 +10421,28 @@ export interface components {
             /** Items */
             items?: components["schemas"]["ExternalHoldingItem"][];
         };
+        /** ExternalReferenceIn */
+        ExternalReferenceIn: {
+            /** Ares Id */
+            ares_id: string;
+            /** External Id */
+            external_id: string;
+            /** Object Type */
+            object_type: string;
+        };
+        /** ExternalReferenceOut */
+        ExternalReferenceOut: {
+            /** Ares Id */
+            ares_id: string;
+            /** Created At */
+            created_at: string;
+            /** External Id */
+            external_id: string;
+            /** Object Type */
+            object_type: string;
+            /** Source */
+            source: string;
+        };
         /** FXRateResponse */
         FXRateResponse: {
             /** Currency */
@@ -18766,6 +18822,75 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    create_external_reference_api_v1_external_references_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExternalReferenceIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExternalReferenceOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_external_reference_api_v1_external_references__object_type___external_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-None-Match"?: string | null;
+            };
+            path: {
+                object_type: string;
+                external_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExternalReferenceOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

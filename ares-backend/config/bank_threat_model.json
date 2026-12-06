@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "register_version": "2026-12-07.2",
+  "register_version": "2026-12-07.3",
   "title": "Bedrohungsmodell Selbstbetrieb und Integration (H-226 B0)",
   "method": "STRIDE je Vertrauensgrenze: jede Grenze deckt alle sechs Klassen ab, entweder mit Missbrauchsfaellen oder mit einer begruendeten Disposition (stride_dispositions). status=existing verlangt konkrete Testdateien (evidence) und Testfunktionen (evidence_tests); status=planned wird im genannten Paket mit Negativtest geschlossen. Ein Paket ist erst abgeschlossen, wenn alle seine Faelle existing sind.",
   "stride": {
@@ -290,11 +290,18 @@
       "boundary": "TB-04",
       "stride": "T",
       "scenario": "Wiederholter Schreibbefehl mit gleichem Idempotency-Key, aber anderem Inhalt.",
-      "control": "Bindung an Tenant, Client, Methode, Pfad und Body-Hash; abweichender Body sperrt; Ergebnis und Audit atomar.",
+      "control": "Schreibbefehle unter /api/v1 verlangen Idempotency-Key, gebunden an Mandant, Client, Methode, Pfad und kanonischen Body-Hash; gleicher Key mit anderem Inhalt -> 422 IDEMPOTENCY_KEY_REUSED; Ergebnis, Fachwirkung und Audit in einer Transaktion (Primaerschluessel, auch bei Gleichzeitigkeit genau eine Wirkung); ohne Institutsrichtlinie kein Schreiben.",
       "package": "B5",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b5a_integration_kernel.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b5a_integration_kernel.py::test_same_key_same_body_replays_without_second_effect",
+        "ares-backend/tests/test_h226_b5a_integration_kernel.py::test_same_key_other_body_is_refused",
+        "ares-backend/tests/test_h226_b5a_integration_kernel.py::test_write_requires_a_valid_key",
+        "ares-backend/tests/test_h226_b5a_integration_kernel.py::test_writes_blocked_without_institute_policy_reads_still_work"
+      ]
     },
     {
       "id": "AC-11",
@@ -334,11 +341,15 @@
       "boundary": "TB-04",
       "stride": "I",
       "scenario": "Fremd-ID wird tenantuebergreifend aufgeloest.",
-      "control": "Eindeutigkeit (tenant_id, connector_id, object_type, external_id) und RLS auf der Zuordnungstabelle.",
+      "control": "Fremd-IDs werden nur im Mandanten und fuer die Quelle des aufrufenden Clients aufgeloest (external_references, RLS); Ares-Objekte eines anderen Mandanten sind nicht zuordenbar.",
       "package": "B5",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b5a_integration_kernel.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b5a_integration_kernel.py::test_foreign_tenant_object_and_foreign_source_never_resolve"
+      ]
     },
     {
       "id": "AC-15",

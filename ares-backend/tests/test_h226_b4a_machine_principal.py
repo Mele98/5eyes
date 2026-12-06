@@ -154,7 +154,9 @@ def call(env, token, proof, scheme="DPoP", url="/api/v1/principal"):
 
 
 def reason(response) -> str:
-    return response.json()["detail"]["reason_code"]
+    """B5a: /api/v1 antwortet mit RFC-9457-Problem (``reason_code`` auf oberster Ebene)."""
+    body = response.json()
+    return body["reason_code"] if "reason_code" in body else body["detail"]["reason_code"]
 
 
 def ok_request(env, **token_kw):

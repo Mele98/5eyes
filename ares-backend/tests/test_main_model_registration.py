@@ -94,7 +94,9 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 # der B4a-Pin 51e5150b...
 # H-226 B3a: zwei neue Tabellen (user_identities, oidc_login_states), 127
 # Tabellen; ohne sie exakt der B4b-Pin 902d980a...
-GOLDEN_SORTED_TABLES_SHA256 = "f221c6c6b3662ebc8afb87777a502841da54822b9822013beb271fdb39da6d08"
+# H-226 B5a: zwei neue Tabellen (external_references, api_idempotency_records),
+# 129 Tabellen; ohne sie exakt der B3a-Pin f221c6c6...
+GOLDEN_SORTED_TABLES_SHA256 = "5c01d336bccc81b0f827ba99d1bb25ee5a04f693cde85ac6b694406d9b6ccf1c"
 # N-869-0 (Pruefrunde #869): nachgefuehrt fuer GET /admin/system/audit-log/verify
 # und die Schemas AuditChainGap/AuditChainSection/AuditChainVerification/
 # AuditLegacySection (H-865-2). Kein bestehender Pfad, kein bestehendes Schema
@@ -289,7 +291,9 @@ GOLDEN_SORTED_TABLES_SHA256 = "f221c6c6b3662ebc8afb87777a502841da54822b9822013be
 # (Feld-Diff api/openapi.json: 149 hinzugefuegte, 0 entfernte Zeilen).
 # H-226 B3b: sechs SCIM-Routen /scim/v2 (Machine Principal); kein bestehender
 # Pfad/kein Feld geaendert (Feld-Diff api/openapi.json: 231 hinzugefuegte, 0 entfernte Zeilen).
-GOLDEN_OPENAPI_SHA256 = "4584fe41e054dc7232128d3ab04184413716095f8fdbdb025119f822428aaa2e"
+# H-226 B5a: zwei Routen /api/v1/external-references (POST, GET) samt Schemas;
+# kein bestehender Pfad/kein Feld geaendert (Feld-Diff: 183 hinzugefuegte, 0 entfernte Zeilen).
+GOLDEN_OPENAPI_SHA256 = "ece97f11cb7dee7078ed90ae16ca6c5937f6b028123ea4e5aff8b5c4b8426000"
 
 _PROBE = """
 import hashlib, json

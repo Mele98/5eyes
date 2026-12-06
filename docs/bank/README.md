@@ -208,6 +208,35 @@ ohne gültiges Token begrenzt die vorgelagerte Plattform (Ingress/WAF).
 Noch offen: mTLS-Profil (DPoP genügt FAPI 2.0) sowie eine
 Verwaltungsoberfläche der Registrierung mit Eintrag in die Auditkette.
 
+### Integrations-API (B5a)
+
+Unter `/api/v1` gilt für alle Antworten:
+
+- **Fehler nach RFC 9457:** Jeder Fehler ist `application/problem+json` mit
+  stabiler `type`-URN (`urn:ares:problem:<REASON_CODE>`), `status`, `detail`,
+  `instance`, `reason_code` und `correlation_id`. Eingabewerte, Pfade oder
+  Schlüssel stehen nie darin.
+- **Schreibbefehle:** Sie verlangen `Idempotency-Key`. Gleicher Key mit
+  gleichem Inhalt liefert das gespeicherte Ergebnis (`Idempotent-Replayed:
+  true`); gleicher Key mit anderem Inhalt liefert 422
+  `IDEMPOTENCY_KEY_REUSED`. Aufbewahrung und maximale Key-Länge sind
+  Institutswerte (`API_IDEMPOTENCY_RETENTION_SECONDS`,
+  `API_IDEMPOTENCY_MAX_KEY_LENGTH`, `api.idempotency_policy`). Ohne sie ist
+  Schreiben gesperrt (`IDEMPOTENCY_POLICY_MISSING`), Lesen bleibt möglich.
+- **Lesende Ressourcen:** Sie tragen `ETag`; `If-None-Match` liefert 304.
+- **Fremdzuordnung** (`POST /api/v1/external-references`,
+  `GET /api/v1/external-references/{object_type}/{external_id}`): Ein
+  Integrationssystem ordnet seine Fremd-ID einem Ares-Objekt seines Mandanten
+  zu. Heute gibt es den Objekttyp `client`. Aufgelöst wird nur für dieselbe
+  Quelle und denselben Mandanten. Zuordnungen sind unveränderlich, eine
+  abweichende zweite Zuordnung sperrt (`SYNC_MAPPING_CONFLICT`). Jede Zuordnung
+  steht in der Auditkette.
+
+Offen in B5: Sync-Ledger und Feldautorität beim Schreiben von Fachdaten,
+`If-Match` für änderbare Ressourcen, Fachbefehle über dieselben Services wie
+die Oberfläche (AC-03, AC-11, AC-32, AC-38), Lebenszyklus der API-Versionen
+(`api.lifecycle_policy`), AC-65.
+
 ## 4. Verantwortungen (Vorschlag, nicht freigegeben)
 
 | Thema | Ares-Lieferant | Institut |

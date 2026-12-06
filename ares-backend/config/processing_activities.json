@@ -171,6 +171,8 @@
         "client_nationalities",
         "client_opt_history",
         "client_pii_keys",
+        "external_references",
+        "api_idempotency_records",
         "mandates",
         "contract_documents",
         "client_information_deliveries",

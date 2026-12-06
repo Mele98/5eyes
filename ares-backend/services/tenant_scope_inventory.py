@@ -141,6 +141,9 @@ TENANT_DIRECT_TABLES: frozenset[str] = frozenset({
     "machine_clients",
     # H-226 B3a: Verknuepfung Benutzer <-> (Issuer, Subject) des Identitaetsdienstes.
     "user_identities",
+    # H-226 B5a: Fremdzuordnung je Mandant und Quelle; Idempotenz-Ergebnisse.
+    "external_references",
+    "api_idempotency_records",
     # PG-002 (Closure-Review PR #666): bisher nur transitiv ueber clients.
     "wealth_inflows",
     "wealth_positions",

@@ -773,6 +773,11 @@ class Settings(BaseSettings):
     # Institutswert (idp.scim_bulk_change_policy).
     scim_enabled: bool = False
     scim_max_deactivations_per_hour: int | None = None
+    # H-226 B5a: Idempotency-Key (api.idempotency_policy). Ohne Werte sind
+    # Schreibbefehle unter /api/v1 gesperrt (IDEMPOTENCY_POLICY_MISSING); Lesen
+    # bleibt moeglich.
+    api_idempotency_retention_seconds: int | None = None
+    api_idempotency_max_key_length: int | None = None
     # E1 (2026-06-14): Strikte Mandanten-Trennung. Default False = BC (Rows mit
     # tenant_id IS NULL gelten als zum eigenen Tenant gehoerig). True (Multi-Firma/
     # Staging) = NUR exakter Tenant-Match, NULL-Rows sind unsichtbar. Voraussetzung:

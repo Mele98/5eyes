@@ -123,7 +123,7 @@ def test_same_proof_on_two_replicas_is_accepted_exactly_once(machine_db):
         thread.join(timeout=60)
     assert sorted(r.status_code for r in results) == [200, 401]
     rejected = next(r for r in results if r.status_code == 401)
-    assert rejected.json()["detail"]["reason_code"] == "MACHINE_DPOP_REPLAY"
+    assert rejected.json()["reason_code"] == "MACHINE_DPOP_REPLAY"
 
 
 @pytest.mark.parametrize("statement", [
@@ -165,4 +165,4 @@ def test_rate_limit_is_shared_across_replicas(machine_db, monkeypatch):
     for thread in threads:
         thread.join(timeout=60)
     assert sorted(r.status_code for r in results) == [200] * 5 + [429] * 3
-    assert all(r.json()["detail"]["reason_code"] == "MACHINE_RATE_LIMITED" for r in results if r.status_code == 429)
+    assert all(r.json()["reason_code"] == "MACHINE_RATE_LIMITED" for r in results if r.status_code == 429)

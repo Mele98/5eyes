@@ -283,6 +283,9 @@
    "get_current_user",
    "require_admin"
   ],
+  "GET /api/v1/external-references/{object_type}/{external_id}": [
+   "machine_principal"
+  ],
   "GET /api/v1/principal": [
    "machine_principal"
   ],
@@ -912,6 +915,9 @@
   "POST /admin/system/support-bundle": [
    "get_current_user",
    "require_admin"
+  ],
+  "POST /api/v1/external-references": [
+   "machine_principal"
   ],
   "POST /auth/2fa/disable": [
    "get_current_user"
