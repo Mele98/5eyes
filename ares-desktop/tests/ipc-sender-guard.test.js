@@ -176,6 +176,7 @@ const fakeWindow = {
 let appReadyCallback = null;
 const appListeners = {};
 const openedExternally = [];
+const dialogResponse = { value: 0 };
 const electronStub = {
   app: {
     getPath: () => tmpUserData,
@@ -188,7 +189,7 @@ const electronStub = {
     quit() {},
   },
   BrowserWindow: class { static getAllWindows() { return []; } },
-  dialog: { showSaveDialog: async () => ({ canceled: true }), showErrorBox() {} },
+  dialog: { showSaveDialog: async () => ({ canceled: true }), showErrorBox() {}, showMessageBox: async () => ({ response: dialogResponse.value }) },
   ipcMain: { handle: (ch, fn) => { ipcHandlers[ch] = fn; } },
   safeStorage: {
     isEncryptionAvailable: () => true,
@@ -197,6 +198,7 @@ const electronStub = {
     decryptString: (buf) => String(buf).replace(/^enc:/, ''),
   },
   shell: { openExternal: async (url) => { openedExternally.push(url); return true; } },
+  clipboard: { text: '', readText() { return this.text; }, clear() { this.text = ''; } },
 };
 const updaterStub = { autoUpdater: { on() {}, checkForUpdates() {}, quitAndInstall() {} } };
 
@@ -225,9 +227,15 @@ const preloadSource = fs.readFileSync(path.join(__dirname, '..', 'preload.js'), 
 const preloadInvokeChannels = [...preloadSource.matchAll(/ipcRenderer\.invoke\('([^']+)'/g)].map((m) => m[1]);
 const preloadOnChannels = [...preloadSource.matchAll(/ipcRenderer\.on\('([^']+)'/g)].map((m) => m[1]);
 
-test('main.js registriert genau die Kanaele, die preload.js aufruft', () => {
-  assert.ok(preloadInvokeChannels.length >= 15, 'preload-Kanaele nicht gefunden');
-  assert.deepStrictEqual(Object.keys(ipcHandlers).sort(), [...new Set(preloadInvokeChannels)].sort());
+// H-218 C-G1-14: das abgeschottete Reporting-Fenster hat ein eigenes Preload mit genau einem Kanal.
+const reportingPreloadSource = fs.readFileSync(path.join(__dirname, '..', 'reporting-preload.js'), 'utf8');
+const reportingInvokeChannels = [...reportingPreloadSource.matchAll(/ipcRenderer\.invoke\('([^']+)'/g)].map((m) => m[1]);
+
+test('main.js registriert genau die Kanaele, die preload.js und reporting-preload.js aufrufen', () => {
+  assert.ok(preloadInvokeChannels.length >= 14, 'preload-Kanaele nicht gefunden');
+  assert.deepStrictEqual(reportingInvokeChannels, ['reporting:request']);
+  assert.ok(!preloadInvokeChannels.includes('reporting:request'), 'Hauptfenster bekommt keine Reporting-Bruecke');
+  assert.deepStrictEqual(Object.keys(ipcHandlers).sort(), [...new Set([...preloadInvokeChannels, ...reportingInvokeChannels])].sort());
 });
 
 test('preload.js: keine generische invoke/send-Bruecke (nur feste Kanal-Literale)', () => {
@@ -272,7 +280,7 @@ test('vertrauter Absender (Entry, Top-Level) erreicht den Handler unveraendert',
   assert.strictEqual(ipcHandlers['auth:get-refresh-token'](trustedEvent), 'refresh-xyz');
   assert.strictEqual(ipcHandlers['auth:clear-token'](trustedEvent), true);
   assert.strictEqual(ipcHandlers['auth:get-token'](trustedEvent), null);
-  assert.strictEqual(await ipcHandlers['shell:open-external'](trustedEvent, 'javascript:alert(1)'), false);
+  assert.ok(!('shell:open-external' in ipcHandlers), 'H-218 C-G1-15: kein Renderer-Kanal fuer externe Ziele');
   const state = ipcHandlers['updates:get-state'](trustedEvent);
   assert.strictEqual(state.enabled, false);
 });
@@ -346,7 +354,10 @@ function fakeWebContents() {
   const contents = {
     listeners,
     windowOpenHandler: null,
-    session: { setPermissionRequestHandler() {} },
+    session: {
+      setPermissionRequestHandler() {},
+      webRequest: { onBeforeSendHeaders(fn) { contents.beforeSendHeaders = fn; } },
+    },
     on(eventName, fn) { (listeners[eventName] = listeners[eventName] || []).push(fn); },
     setWindowOpenHandler(fn) { contents.windowOpenHandler = fn; },
   };
@@ -365,7 +376,7 @@ function fire(contents, eventName, url) {
 
 const entryUrl = pathToFileURL(entryPath).href;
 const navCases = [
-  // [Bezeichnung, URL, erlaubt?, an System-Browser?]
+  // [Bezeichnung, URL, erlaubt?, nach Bestaetigung an System-Browser? (H-218 C-G1-15)]
   ['Entry', entryUrl, true, false],
   ['Entry mit ?intro=1', `${entryUrl}?intro=1`, true, false],
   ['Entry mit Fragment', `${entryUrl}#client/7`, true, false],
@@ -374,20 +385,29 @@ const navCases = [
   ['UNC-Host', 'file://fileserver/share/index_v2.html', false, false],
   ['Entry ueber .. verlassen', `${entryUrl}/../../evil.html`, false, false],
   ['https', 'https://example.org/docs', false, true],
-  ['http localhost', 'http://localhost:8000/docs', false, true],
+  ['http localhost (C-G1-15: nie mehr)', 'http://localhost:8000/docs', false, false],
   ['http fremder Host', 'http://example.org/', false, false],
   ['javascript:', 'javascript:alert(1)', false, false],
   ['data:', 'data:text/html,<h1>x</h1>', false, false],
 ];
 
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
 for (const eventName of ['will-navigate', 'will-redirect']) {
-  test(`${eventName}: nur die lokale Entry wird geladen, erlaubte Links gehen an den System-Browser`, () => {
+  test(`${eventName}: nur die lokale Entry wird geladen, erlaubte Links nach Bestaetigung an den System-Browser`, async () => {
     const contents = fakeWebContents();
-    for (const [label, url, allowed, external] of navCases) {
-      openedExternally.length = 0;
-      const prevented = fire(contents, eventName, url);
-      assert.strictEqual(prevented, !allowed, `${label}: ${allowed ? 'muss erlaubt' : 'muss verhindert'} werden`);
-      assert.deepStrictEqual(openedExternally, external ? [url] : [], `${label}: System-Browser`);
+    dialogResponse.value = 1;
+    try {
+      for (const [label, url, allowed, external] of navCases) {
+        openedExternally.length = 0;
+        const prevented = fire(contents, eventName, url);
+        await settle();
+        await settle();
+        assert.strictEqual(prevented, !allowed, `${label}: ${allowed ? 'muss erlaubt' : 'muss verhindert'} werden`);
+        assert.deepStrictEqual(openedExternally, external ? [url] : [], `${label}: System-Browser`);
+      }
+    } finally {
+      dialogResponse.value = 0;
     }
   });
 }
@@ -399,12 +419,82 @@ if (process.platform === 'win32') {
   });
 }
 
-test('window.open: nie ein neues Fenster; erlaubte Links genau einmal an den System-Browser', () => {
+test('window.open: nie ein neues Fenster; erlaubte Links nach Bestaetigung genau einmal an den System-Browser', async () => {
   const contents = fakeWebContents();
   assert.strictEqual(typeof contents.windowOpenHandler, 'function', 'setWindowOpenHandler fehlt');
-  for (const [label, url, , external] of navCases) {
-    openedExternally.length = 0;
-    assert.deepStrictEqual(contents.windowOpenHandler({ url }), { action: 'deny' }, label);
-    assert.deepStrictEqual(openedExternally, external ? [url] : [], `${label}: System-Browser`);
+  dialogResponse.value = 1;
+  try {
+    for (const [label, url, , external] of navCases) {
+      openedExternally.length = 0;
+      assert.deepStrictEqual(contents.windowOpenHandler({ url }), { action: 'deny' }, label);
+      await settle();
+      await settle();
+      assert.deepStrictEqual(openedExternally, external ? [url] : [], `${label}: System-Browser`);
+    }
+  } finally {
+    dialogResponse.value = 0;
   }
+});
+
+// H-218 C-G1-15: externe Ziele nur oeffentlich-HTTPS und erst nach Bestaetigung.
+test('externe Ziele: nur oeffentliche HTTPS-Adressen ohne Zugangs-/Sitzungsdaten', () => {
+  const ok = mainExports._isSafeExternalUrlForTest;
+  assert.ok(ok('https://www.finma.ch/de/'));
+  for (const bad of ['http://www.finma.ch/', 'http://localhost:8000/', 'https://localhost/x', 'https://127.0.0.1/x',
+    'https://192.168.1.1/', 'https://[::1]/', 'https://user:pw@example.org/', 'https://example.org/#token=abc',
+    'https://example.org/?access_token=x', 'javascript:alert(1)', 'file:///C:/x', 'https://drucker.local/',
+    'https://intranet/', 'https://nas.home.arpa/', 'https://wiki.internal/', 'https://router.lan/',
+    'https://localhost./', 'https://intranet./', 'https://router.local./', 'https://foo.internal./']) {
+    assert.ok(!ok(bad), bad);
+  }
+});
+
+test('externe Ziele: ohne Bestaetigung kein Systembrowser', async () => {
+  openedExternally.length = 0;
+  dialogResponse.value = 0;
+  assert.strictEqual(await mainExports._confirmAndOpenExternalForTest('https://www.finma.ch/'), false);
+  assert.deepStrictEqual(openedExternally, []);
+  dialogResponse.value = 1;
+  assert.strictEqual(await mainExports._confirmAndOpenExternalForTest('https://www.finma.ch/'), true);
+  assert.deepStrictEqual(openedExternally, ['https://www.finma.ch/']);
+  assert.strictEqual(await mainExports._confirmAndOpenExternalForTest('http://localhost:9000/'), false);
+  assert.strictEqual(openedExternally.length, 1);
+  dialogResponse.value = 0;
+});
+
+// H-224 (Sicherheits-Vollaudit): Startgeheimnis nur an das eigene Backend.
+test('Startgeheimnis: jede Session haengt X-Ares-Launch nur an Backend-Anfragen', () => {
+  const contents = fakeWebContents();
+  assert.strictEqual(typeof contents.beforeSendHeaders, 'function', 'webRequest-Hook fehlt');
+  const header = mainExports.DESKTOP_LAUNCH_HEADER;
+  const token = mainExports._backendHeadersForTest()[header];
+  assert.ok(/^[0-9a-f]{64}$/.test(token), 'Zufallsgeheimnis 256 Bit');
+  let out = null;
+  contents.beforeSendHeaders({ url: 'https://example.com/x', requestHeaders: { A: '1' } }, (r) => { out = r; });
+  assert.deepStrictEqual(out.requestHeaders, { A: '1' }, 'fremde Ziele bekommen das Geheimnis nie');
+});
+
+// C-H225-02: Zwischenablage nur leeren, wenn sie noch exakt das Ares-Geheimnis enthaelt.
+test('Zwischenablage: Hauptprozess leert nur den unveraenderten Ares-Wert', () => {
+  const clear = mainExports._clearClipboardIfEqualsForTest;
+  const board = { text: '', readText() { return this.text; }, clear() { this.text = ''; } };
+  board.text = 'JBSWY3DPEHPK3PXP';
+  assert.strictEqual(clear(board, 'JBSWY3DPEHPK3PXP'), true);
+  assert.strictEqual(board.text, '');
+  board.text = 'Fremder Inhalt aus anderer Anwendung';
+  assert.strictEqual(clear(board, 'JBSWY3DPEHPK3PXP'), false);
+  assert.strictEqual(board.text, 'Fremder Inhalt aus anderer Anwendung');
+  board.text = 'kurz';
+  assert.strictEqual(clear(board, 'kurz'), false, 'kein Ratekanal fuer kurze Werte');
+  const broken = { readText() { throw new Error('gesperrt'); }, clear() { throw new Error('nie'); } };
+  assert.strictEqual(clear(broken, 'JBSWY3DPEHPK3PXP'), false);
+});
+
+test('Zwischenablage-Kanal: nur vertrauter Absender, keine Inhaltsauskunft', () => {
+  const stub = electronStub.clipboard;
+  stub.text = 'JBSWY3DPEHPK3PXP';
+  assert.strictEqual(ipcHandlers['clipboard:clear-if-equals'](trustedEvent, 'ANDERES-GEHEIMNIS'), undefined);
+  assert.strictEqual(stub.text, 'JBSWY3DPEHPK3PXP');
+  assert.strictEqual(ipcHandlers['clipboard:clear-if-equals'](trustedEvent, 'JBSWY3DPEHPK3PXP'), undefined);
+  assert.strictEqual(stub.text, '');
 });
