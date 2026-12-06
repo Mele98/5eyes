@@ -38,12 +38,15 @@ setzen, hätte es Sicherheits- oder Fachentscheide erfunden.
 | E13 | **Schlüssel:** externer KEK-Provider (HSM, KMIP oder genehmigter KMS-Adapter) mit Schlüsselversion, Rotation und Rewrap; kein Klartext-KEK in Ares; Ausfall sperrt. |
 | E14 | **Betriebswerte werden nicht erfunden.** Jeder externe Wert steht im Register `ares-backend/config/bank_operating_values.json` mit Entscheidungsträger und Reason-Code; fehlt er, sperrt die abhängige Funktion typisiert. |
 | E15 | **Branchenspezifische API-Profile sind optionale Adapter.** Sie werden erst nach belegter Version, Abdeckung, Lizenzlage und Pilotmapping aktiviert und sind nie das interne Domänenmodell. |
-| E16 | **Bankdaten erst nach B0–B3.** Server-Datenbankbetrieb, Schlüsselprovider, Identität und Integrationsledger sind Voraussetzung, keine spätere Härtung. |
+| E16 | **Zulassungsgates (fail-closed):** echte Kundendaten eines Instituts erst nach abgeschlossenem **B5** (B0–B5: Serverbetrieb, Schlüsselprovider, Menschen- und Maschinenidentität, Integrationskernel mit Fremdzuordnung und Sync-Ledger). Importe aus Fremdsystemen erst nach abgeschlossenem **B6**. Menschen nur über B3, Maschinen nur über B4; kein Ausweichen über den jeweils anderen Pfad. Maschinenlesbar: `admission_gates` in `bank_threat_model.json`. |
 
 ## Konsequenzen
 
 - Reihenfolge laut H-226: B0 → B1 → B2 → B4 → B5 → B6/B7 → B8 → B9; B3
   parallel zu B4 nach B2.
+- E13 gilt ohne Ausnahme: Beim Ausfall des Schlüsselproviders bleibt der
+  Fachzugriff gesperrt. Der normale Cache entpackter Daten-Schlüssel ist ein
+  eigener Betriebswert (`kms.dek_cache_policy`), keine Ausfallfrist.
 - Das Bedrohungsmodell (`ares-backend/config/bank_threat_model.json`)
   ordnet jedem Missbrauchsfall eine Gegenmassnahme und ein Paket zu. Ein
   Paket gilt erst als abgeschlossen, wenn seine Fälle einen Negativtest als

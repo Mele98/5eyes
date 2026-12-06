@@ -1089,5 +1089,3 @@ def reveal_protocol_text(db, value: Any, client_id: str | None = None) -> tuple[
     if client_id is None:
         return reveal_state(db, value)
     return reveal_state(db, value, client_id=client_id)
-
-
