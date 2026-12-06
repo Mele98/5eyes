@@ -122,3 +122,35 @@ def test_trigger_allows_only_wrap_and_rewrap(pg):
                           "WHERE client_id = :c"), {"c": "c-t"})
     assert _rejected(pg, "UPDATE client_pii_keys SET key_material = :m WHERE client_id = :c",
                      {"m": wrapped, "c": "c-t"})
+
+
+def test_downgrade_up_down_up_contract(pg):
+    """C-H238-01 auf PostgreSQL: ohne Umschlag Down/Up moeglich; mit Umschlag
+    bricht der Downgrade ab und Revision, Funktion und Zeile bleiben unveraendert."""
+    from alembic import command
+
+    cfg = _alembic_cfg(pg.url.render_as_string(hide_password=False))
+
+    def revision():
+        with pg.connect() as conn:
+            return conn.execute(text("SELECT version_num FROM alembic_version")).scalar()
+
+    def function_body():
+        with pg.connect() as conn:
+            return conn.execute(text("SELECT prosrc FROM pg_proc WHERE proname = 'client_pii_keys_shred_only' "
+                                     "AND pronamespace = (SELECT oid FROM pg_namespace "
+                                     "WHERE nspname = current_schema())")).scalar()
+
+    command.downgrade(cfg, "a9c4e2f7b1d3")
+    assert "akw1." not in function_body()
+    command.upgrade(cfg, "head")
+    assert revision() == "f1e7c3a9b5d4" and "akw1." in function_body()
+    _insert_legacy(pg, "c-down")
+    with Session(bind=pg) as db:
+        rewrap_client_pii_keys(db)
+        db.commit()
+    wrapped = _material(pg, "c-down")
+    with pytest.raises(Exception, match="KEK_DOWNGRADE_BLOCKED"):
+        command.downgrade(cfg, "a9c4e2f7b1d3")
+    assert revision() == "f1e7c3a9b5d4" and "akw1." in function_body()
+    assert _material(pg, "c-down") == wrapped

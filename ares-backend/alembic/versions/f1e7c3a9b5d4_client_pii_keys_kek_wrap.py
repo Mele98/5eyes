@@ -95,12 +95,41 @@ def upgrade() -> None:
         op.execute(_SQLITE_SHRED_ONLY_V2)
 
 
+_PG_DOWNGRADE_GUARD = """
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM client_pii_keys
+               WHERE key_material IS NOT NULL AND left(key_material, 5) = 'akw1.') THEN
+        RAISE EXCEPTION 'KEK_DOWNGRADE_BLOCKED: verpackte Kundenschluessel (akw1.) vorhanden; '
+                        'die Vorversion kann sie nicht lesen -- Downgrade abgebrochen, nichts geaendert.';
+    END IF;
+END
+$$
+"""
+
+# SQLite kennt kein DO/RAISE ausserhalb von Triggern: die benannte CHECK-Bedingung
+# einer temporaeren Hilfstabelle scheitert, sobald ein Umschlag existiert.
+_SQLITE_DOWNGRADE_GUARD = (
+    "CREATE TEMP TABLE kek_downgrade_guard (n INTEGER, "
+    "CONSTRAINT kek_downgrade_blocked_wrapped_akw1_keys_exist CHECK (n = 0))",
+    "INSERT INTO kek_downgrade_guard (n) SELECT count(*) FROM client_pii_keys "
+    "WHERE key_material IS NOT NULL AND substr(key_material, 1, 5) = 'akw1.'",
+    "DROP TABLE kek_downgrade_guard",
+)
+
+
 def downgrade() -> None:
-    # Nur zulaessig, solange kein Umschlag existiert: ein verpackter Schluessel
-    # bliebe sonst unaenderbar (Rotation gesperrt), aber lesbar.
+    # C-H238-01: Die Vorversion liest key_material direkt mit Fernet und kennt
+    # keine Umschlaege; ihr Trigger sperrt zudem jede Rotation. Existiert ein
+    # verpackter Schluessel, bricht der Downgrade in derselben Transaktion ab,
+    # bevor der Trigger angefasst wird (keine Datenmutation, kein Rueckschreiben
+    # von Klartext). Reines SQL -- gilt online wie offline.
     dialect = op.get_context().dialect.name
     if dialect == "postgresql":
+        op.execute(_PG_DOWNGRADE_GUARD)
         op.execute(_PG_FUNCTION_V1)
     elif dialect == "sqlite":
+        for statement in _SQLITE_DOWNGRADE_GUARD:
+            op.execute(statement)
         op.execute("DROP TRIGGER IF EXISTS trg_client_pii_keys_shred_only")
         op.execute(_SQLITE_SHRED_ONLY_V1)

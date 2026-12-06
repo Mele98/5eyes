@@ -330,3 +330,70 @@ def test_provider_uses_the_hsm_only_for_encrypt_and_decrypt():
     for forbidden in ("generate_key", "destroy", "so_pin", "rw=True", "set_pin", "init_pin"):
         assert forbidden not in body, forbidden
     assert ".encrypt(" in body and ".decrypt(" in body and "user_pin=self._pin" in body
+# ---------------------------------------------------------------------------
+# C-H238-01: Downgrade nur ohne verpackte Schluessel
+# ---------------------------------------------------------------------------
+
+def _migration():
+    import importlib.util
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[1] / "alembic" / "versions" / "f1e7c3a9b5d4_client_pii_keys_kek_wrap.py"
+    spec = importlib.util.spec_from_file_location("kek_wrap_migration", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class _SqliteOp:
+    def __init__(self, conn) -> None:
+        self.conn = conn
+
+    def get_context(self):
+        from types import SimpleNamespace
+
+        return SimpleNamespace(dialect=SimpleNamespace(name="sqlite"))
+
+    def execute(self, sql: str) -> None:
+        self.conn.execute(sql)
+
+
+@pytest.fixture()
+def sqlite_migration(monkeypatch):
+    import sqlite3
+
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE client_pii_keys (client_id TEXT PRIMARY KEY, key_id TEXT NOT NULL, "
+                 "key_material TEXT, shredded_at TEXT)")
+    module = _migration()
+    conn.execute(module._SQLITE_SHRED_ONLY_V2)
+    monkeypatch.setattr(module, "op", _SqliteOp(conn))
+    yield module, conn
+    conn.close()
+
+
+def _trigger_sql(conn) -> str:
+    return conn.execute("SELECT sql FROM sqlite_master WHERE type='trigger' "
+                        "AND name='trg_client_pii_keys_shred_only'").fetchone()[0]
+
+
+def test_downgrade_refused_while_wrapped_keys_exist_and_nothing_changes(sqlite_migration):
+    import sqlite3
+
+    module, conn = sqlite_migration
+    conn.execute("INSERT INTO client_pii_keys VALUES ('c1', 'k1', 'akw1.local.v1.AAAA', NULL)")
+    before = _trigger_sql(conn)
+    with pytest.raises(sqlite3.IntegrityError, match="kek_downgrade_blocked_wrapped_akw1"):
+        module.downgrade()
+    assert _trigger_sql(conn) == before
+    assert conn.execute("SELECT key_material FROM client_pii_keys").fetchone()[0] == "akw1.local.v1.AAAA"
+
+
+def test_downgrade_without_wrapped_keys_restores_v1_then_upgrade_v2(sqlite_migration):
+    module, conn = sqlite_migration
+    conn.execute("INSERT INTO client_pii_keys VALUES ('c1', 'k1', 'plain-fernet-key', NULL)")
+    conn.execute("INSERT INTO client_pii_keys VALUES ('c2', 'k2', NULL, '2026-12-06T00:00:00Z')")
+    module.downgrade()
+    assert "substr(NEW.key_material, 1, 5)" not in _trigger_sql(conn)
+    module.upgrade()
+    assert "substr(NEW.key_material, 1, 5) = 'akw1.'" in _trigger_sql(conn)
