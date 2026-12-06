@@ -355,9 +355,9 @@ def test_single_alembic_head_is_h8_revision():
     # K1 (Property-Gate): 63332bb56098 haengt an b3f1c9d2e4a7 (Integration H12+K1).
     # H-179 L2/L3: c7e1a9d3f5b2 (Vertragsschicht) haengt an 74e3e973ea09 (CCX-P5b).
     # CCX-P5 (Platz CCX_P5_REV): c2546c196134 haengt an 63332bb56098.
-    assert heads == ["b8d4f2a6c9e1"]  # H-226 B5a Integrationskernel hinter H-226 B3a OIDC hinter H-226 B4b Rate-Limit hinter H-226 B4a Machine Principals hinter H-226 B2 KEK-Umschlag hinter C-H225-03 hinter H-222 Seed-BIGINT hinter H-208-Haertung hinter H-206 hinter C-COMP-02 V2 hinter C-COMP-02 hinter K3 hinter L2d hinter L2c hinter H-179 hinter CCX-P5b hinter CCX-P5
+    assert heads == ["d5e1b9c3a7f4"]  # H-226 B5a Integrationskernel hinter H-226 B3a OIDC hinter H-226 B4b Rate-Limit hinter H-226 B4a Machine Principals hinter H-226 B2 KEK-Umschlag hinter C-H225-03 hinter H-222 Seed-BIGINT hinter H-208-Haertung hinter H-206 hinter C-COMP-02 V2 hinter C-COMP-02 hinter K3 hinter L2d hinter L2c hinter H-179 hinter CCX-P5b hinter CCX-P5
     chain = [
-        ("b8d4f2a6c9e1", "a3f9c1e7b5d2"),
+        ("d5e1b9c3a7f4", "a3f9c1e7b5d2"),
         ("a3f9c1e7b5d2", "e6d2a8c4f1b7"),
         ("e6d2a8c4f1b7", "c4b8e2a6d1f9"),
         ("c4b8e2a6d1f9", "f1e7c3a9b5d4"),

@@ -7,7 +7,7 @@
 * ``api_idempotency_records``: Ergebnis je (Mandant, Client, Key), RLS ueber
   den Migrator.
 
-Revision ID: b8d4f2a6c9e1
+Revision ID: d5e1b9c3a7f4
 Revises: a3f9c1e7b5d2
 Create Date: 2026-12-07
 """
@@ -19,7 +19,7 @@ import sqlalchemy as sa
 from alembic import op
 
 
-revision: str = "b8d4f2a6c9e1"
+revision: str = "d5e1b9c3a7f4"
 down_revision: Union[str, Sequence[str], None] = "a3f9c1e7b5d2"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
