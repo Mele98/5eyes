@@ -33,8 +33,8 @@ import models.snapshots  # noqa
 import models.protocol_bausteine  # noqa  Bug-#13a (2026-06-07) — Beratungsprotokoll-Bausteine
 import models.tenant  # noqa  Sprint T1 (2026-06-08) — 3-Tier-Foundation
 import models.tax  # noqa
-import models.wealth  # noqa
 from routers.api_v1 import router as api_v1_router  # H-226 B4a: Maschinenzugaenge
+from routers.oidc import router as oidc_router  # H-226 B3a: Unternehmens-Login
 from routers.allocation import router as allocation_router, seed_reference_data_at_bootstrap
 from routers.auth import router as auth_router, run_startup_probe as run_login_guard_startup_probe, users_router
 from routers.client_portal import router as client_portal_router
@@ -250,6 +250,7 @@ app.add_middleware(DesktopLaunchGuardMiddleware)
 
 app.include_router(health_router)
 app.include_router(auth_router)
+app.include_router(oidc_router)  # H-226 B3a
 app.include_router(users_router)
 app.include_router(clients_router)
 app.include_router(kyc_approvals_router)

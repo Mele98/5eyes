@@ -457,7 +457,7 @@ def test_alembic_head_admits_v2_envelopes_and_guards_identity_and_dimensions(tmp
 
     url = f"sqlite:///{(tmp_path / 'm.db').as_posix()}"
     cfg = _alembic_cfg(url)
-    assert ScriptDirectory.from_config(cfg).get_heads() == ["e6d2a8c4f1b7"]  # H-226 B4b Rate-Limit hinter H-226 B4a Machine Principals hinter H-226 B2 KEK-Umschlag hinter C-H225-03 Leerlauf hinter H-222 Seed-BIGINT hinter H-208-Haertung hinter H-206 hinter V2
+    assert ScriptDirectory.from_config(cfg).get_heads() == ["a3f9c1e7b5d2"]  # H-226 B3a OIDC hinter H-226 B4b Rate-Limit hinter H-226 B4a Machine Principals hinter H-226 B2 KEK-Umschlag hinter C-H225-03 Leerlauf hinter H-222 Seed-BIGINT hinter H-208-Haertung hinter H-206 hinter V2
     command.upgrade(cfg, "head")
     engine = create_engine(url)
     with engine.connect() as conn:

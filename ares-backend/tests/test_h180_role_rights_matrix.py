@@ -345,6 +345,8 @@ PUBLIC_ROUTES = {
     ("POST", "/auth/refresh"), ("POST", "/auth/password-reset/request"), ("POST", "/auth/password-reset/confirm"),
     ("GET", "/auth/invite/{token}"), ("POST", "/auth/invite/accept"), ("GET", "/calendar/reviews.ics"),
     ("GET", "/reporting"), ("GET", "/reporting/{full_path:path}"),
+    # H-226 B3a: Unternehmens-Login (vor der Anmeldung, durch state/PKCE/Login-Code geschuetzt).
+    ("GET", "/auth/oidc/start"), ("GET", "/auth/oidc/callback"), ("POST", "/auth/oidc/exchange"),
 }
 
 

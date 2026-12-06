@@ -120,6 +120,34 @@ Schlüsselmaterial). Fällt der Provider aus, sperrt jeder Zugriff typisiert
 Mit Provider ist im Serverprofil keine Master-KEK aus der Umgebung mehr nötig
 (nur noch einmalig als Quelle, um Altbestand umzuverpacken).
 
+### Unternehmens-Login (B3a)
+
+Mitarbeitende melden sich über den Identitätsdienst des Instituts an (OIDC
+Authorization Code + PKCE, Client-Authentisierung `private_key_jwt`). Ares
+legt bei der ersten Anmeldung das Konto an und verknüpft es nur über
+(Issuer, Subject), nie über die E-Mail. Die Rolle kommt bei jeder Anmeldung
+aus den Gruppen, und zwar nur über stabile Gruppen-IDs. Unbekannte oder
+mehrdeutige Gruppen sperren. Jede Anmeldung steht mit Issuer und Subject in
+der Auditkette.
+
+| Einstellung | Bedeutung |
+|---|---|
+| `OIDC_ENABLED` | `true` nur im Serverprofil. |
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_AUTHORIZATION_ENDPOINT`, `OIDC_TOKEN_ENDPOINT`, `OIDC_JWKS`, `OIDC_CLOCK_SKEW_SECONDS` | Vertrauen in den Identitätsdienst (`idp.oidc_trust`); https Pflicht; JWKS ohne Netzabruf. |
+| `OIDC_CLIENT_PRIVATE_KEY`, `OIDC_CLIENT_KEY_ID` | Schlüssel von Ares für `private_key_jwt` (EC P-256 oder RSA ≥ 2048, Secret-Mount). |
+| `OIDC_TENANT_ID` | Mandant, an den dieser Identitätsdienst gebunden ist. |
+| `OIDC_GROUP_CLAIM`, `OIDC_GROUP_ROLE_MAP` | Gruppen-Claim und Abbildung `{"<Gruppen-ID>": "<Rolle>"}` (admin, advisor, readonly, portfolio_management, compliance_reviewer). |
+| `OIDC_ACCEPTED_ACR` | Authentisierungskontexte mit MFA, die die lokale TOTP-Pflicht ersetzen (`idp.mfa_assurance`). |
+| `OIDC_LOCAL_LOGIN` | `disabled` oder `super_admin_only` (`idp.emergency_accounts`); fehlt der Wert, startet Ares nicht. |
+| `OIDC_POST_LOGIN_PATH` | Pfad der Oberfläche, auf den nach der Anmeldung zurückgeleitet wird. |
+
+Weder der Autorisierungscode noch das ID-Token erscheinen in einer Ares-URL.
+Die Oberfläche erhält einen einmaligen Login-Code (60 s) im URL-Fragment und
+tauscht ihn per `POST /auth/oidc/exchange` gegen die Ares-Sitzung. Der
+Token-Endpunkt ist als ausgehender Kanal `operator.identity_provider`
+registriert. Offen in B3b: SCIM (Deprovisionierung), Rückkanal-Abmeldung und
+Sitzungsrichtlinie (`idp.session_policy`), Login-Knopf in der Oberfläche.
+
 ### Maschinenzugänge (B4a)
 
 Integrationssysteme des Instituts (CRM, Kernsystem) melden sich als **Machine

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "register_version": "2026-12-06.8",
+  "register_version": "2026-12-07.1",
   "title": "Bedrohungsmodell Selbstbetrieb und Integration (H-226 B0)",
   "method": "STRIDE je Vertrauensgrenze: jede Grenze deckt alle sechs Klassen ab, entweder mit Missbrauchsfaellen oder mit einer begruendeten Disposition (stride_dispositions). status=existing verlangt konkrete Testdateien (evidence) und Testfunktionen (evidence_tests); status=planned wird im genannten Paket mit Negativtest geschlossen. Ein Paket ist erst abgeschlossen, wenn alle seine Faelle existing sind.",
   "stride": {
@@ -192,33 +192,50 @@
       "boundary": "TB-02",
       "stride": "E",
       "scenario": "IdP-Gruppe wird in einen Admin-aehnlichen Anzeigenamen umbenannt.",
-      "control": "Abbildung nur ueber exakte externe Gruppen-ID mit Vier-Augen-Freigabe; mehrdeutig sperrt (IDENTITY_ROLE_MAPPING_AMBIGUOUS).",
+      "control": "Rolle nur aus stabilen Gruppen-IDs der freigegebenen Abbildung (oidc_group_role_map, nur Personal-Rollen ohne super_admin); unbekannte oder mehrdeutige Gruppen sperren; Anzeigenamen verschaffen keine Rolle; Rollenwechsel wird auditiert.",
       "package": "B3",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b3a_oidc_login.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b3a_oidc_login.py::test_role_only_from_stable_unambiguous_group",
+        "ares-backend/tests/test_h226_b3a_oidc_login.py::test_role_follows_the_identity_provider_and_is_audited"
+      ]
     },
     {
       "id": "AC-05",
       "boundary": "TB-02",
       "stride": "S",
       "scenario": "Wiederverwendete E-Mail-Adresse uebernimmt das Konto einer ausgetretenen Person.",
-      "control": "Bindung an (Issuer, Subject); E-Mail und Anzeigename sind nie Identitaetsschluessel.",
+      "control": "Konto nur ueber (Issuer, Subject) verknuepft (user_identities, eindeutig und unveraenderlich), nie ueber E-Mail; gesperrte oder kompromittierte Konten werden abgewiesen.",
       "package": "B3",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b3a_oidc_login.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b3a_oidc_login.py::test_account_is_never_linked_by_email",
+        "ares-backend/tests/test_h226_b3a_oidc_login.py::test_identity_link_is_immutable",
+        "ares-backend/tests/test_h226_b3a_oidc_login.py::test_deactivated_account_is_blocked",
+        "ares-backend/tests/test_h226_b3a_oidc_login.py::test_compromised_account_is_blocked"
+      ]
     },
     {
       "id": "AC-06",
       "boundary": "TB-02",
       "stride": "S",
       "scenario": "Token mit unerwartetem Algorithmus, fremdem Issuer oder untergeschobenem Schluessel.",
-      "control": "Algorithmus-Allowlist, exakter Issuer/Audience, JWKS-Rotation mit fail-closed Cache, Nonce und State.",
+      "control": "ID-Token nur mit Verfahren und kid aus dem konfigurierten JWKS (kein HS/none), passendem iss, aud/azp, Nonce und Gueltigkeit; Client-Authentisierung private_key_jwt, PKCE S256.",
       "package": "B3",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b3a_oidc_login.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b3a_oidc_login.py::test_id_token_trust_is_enforced",
+        "ares-backend/tests/test_h226_b3a_oidc_login.py::test_first_login_creates_account_from_group_and_issues_ares_session"
+      ]
     },
     {
       "id": "AC-07",
@@ -236,11 +253,15 @@
       "boundary": "TB-02",
       "stride": "S",
       "scenario": "Anmeldung ohne ausreichenden MFA-Nachweis ersetzt die lokale TOTP-Pflicht.",
-      "control": "Nur freigegebener Authentisierungskontext ersetzt TOTP; sonst EXTERNAL_MFA_ASSURANCE_INSUFFICIENT.",
+      "control": "Anmeldung nur mit freigegebenem Authentisierungskontext (acr aus idp.mfa_assurance); sonst EXTERNAL_MFA_ASSURANCE_INSUFFICIENT, kein Konto angelegt.",
       "package": "B3",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b3a_oidc_login.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b3a_oidc_login.py::test_login_without_accepted_mfa_context_is_refused"
+      ]
     },
     {
       "id": "AC-09",
@@ -675,22 +696,33 @@
       "boundary": "TB-02",
       "stride": "R",
       "scenario": "Eine Anmeldung ueber den Identitaetsdienst ist im Nachhinein keiner Person zuordenbar.",
-      "control": "Audit je Anmeldung mit Issuer, Subject, Ares-Benutzer und Authentisierungskontext.",
+      "control": "Anlage, Rollenwechsel und jede Anmeldung stehen in der hashverketteten Auditkette mit Issuer und Subject.",
       "package": "B3",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b3a_oidc_login.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b3a_oidc_login.py::test_first_login_creates_account_from_group_and_issues_ares_session",
+        "ares-backend/tests/test_h226_b3a_oidc_login.py::test_role_follows_the_identity_provider_and_is_audited"
+      ]
     },
     {
       "id": "AC-40",
       "boundary": "TB-02",
       "stride": "I",
       "scenario": "ID-Token oder Autorisierungscode wird ueber Weiterleitung, Referrer oder Logs offengelegt.",
-      "control": "PKCE, exakte Redirect-URIs, keine Tokens in URLs oder Logs.",
+      "control": "Autorisierungscode und ID-Token erscheinen in keiner Ares-URL; Rueckkehr nur mit einmaligem Login-Code (60 s) im URL-Fragment, Referrer-Policy no-referrer; state und Login-Code gelten genau einmal (alle Replikate).",
       "package": "B3",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b3a_oidc_login.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b3a_oidc_login.py::test_first_login_creates_account_from_group_and_issues_ares_session",
+        "ares-backend/tests/test_h226_b3a_oidc_login.py::test_state_and_login_code_are_single_use",
+        "ares-backend/tests/test_h226_b3a_oidc_login.py::test_expired_state_and_expired_login_code"
+      ]
     },
     {
       "id": "AC-41",

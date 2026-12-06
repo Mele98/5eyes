@@ -657,6 +657,33 @@
       ]
     },
     {
+      "id": "operator.identity_provider",
+      "class": "operator_infrastructure",
+      "purpose": "Identitaetsdienst des Instituts (Unternehmens-Login, nur im Serverprofil mit oidc_enabled): Einloesen des Autorisierungscodes am Token-Endpunkt",
+      "personal_data": true,
+      "host_from_setting": "oidc_token_endpoint",
+      "requires_settings": [
+        "oidc_enabled",
+        "oidc_token_endpoint"
+      ],
+      "transmitted_data": "Autorisierungscode, PKCE-Verifier, Redirect-URI, Client-ID und signierte Client-Assertion; die Antwort enthaelt das ID-Token der angemeldeten Person",
+      "destination_country": {
+        "owner_field": "egress.operator.identity_provider.destination_country",
+        "label": "Standort des Identitaetsdienstes des Instituts",
+        "kind": "country_list",
+        "blocking": "informational",
+        "channel": "operator.identity_provider"
+      },
+      "guarantee": {
+        "status": "OPERATOR_INFRASTRUCTURE",
+        "reason": "Eigene Infrastruktur des Instituts (Identitaetsdienst); der Standort wird im Register ausgewiesen, blockiert den Betrieb aber nicht"
+      },
+      "enforcement": "python_runtime_guard",
+      "code_references": [
+        "ares-backend/services/oidc_login.py"
+      ]
+    },
+    {
       "id": "operator.backup_offsite",
       "class": "operator_infrastructure",
       "purpose": "Offsite-Replikation der verschluesselten Sicherung (rsync ueber SSH), nur wenn aktiviert",

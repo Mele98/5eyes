@@ -139,6 +139,8 @@ TENANT_DIRECT_TABLES: frozenset[str] = frozenset({
     "users",
     # H-226 B4a: Integrationsclient mit festem Mandanten (einzige Mandantenquelle).
     "machine_clients",
+    # H-226 B3a: Verknuepfung Benutzer <-> (Issuer, Subject) des Identitaetsdienstes.
+    "user_identities",
     # PG-002 (Closure-Review PR #666): bisher nur transitiv ueber clients.
     "wealth_inflows",
     "wealth_positions",
@@ -191,6 +193,8 @@ SYSTEM_ONLY_TABLES: frozenset[str] = frozenset({
     "machine_dpop_proofs",
     # H-226 B4b: Rate-Limit-Zaehler je Bucket und Minute (keine Personendaten).
     "machine_rate_windows",
+    # H-226 B3a: kurzlebige OIDC-Anmeldevorgaenge (nur Hashes, Benutzer-ID).
+    "oidc_login_states",
     "market_data_validation_log",
     "tenants",
 })

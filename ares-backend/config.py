@@ -745,6 +745,28 @@ class Settings(BaseSettings):
     # (Institutswert machine.rate_limits). Je Client und Route sowie je Mandant.
     machine_rate_limit_client_route_per_minute: int | None = None
     machine_rate_limit_tenant_per_minute: int | None = None
+    # H-226 B3a (ADR-016 E4): Menschen ueber den Identitaetsdienst des Instituts
+    # (OIDC Authorization Code + PKCE, Client-Authentisierung private_key_jwt).
+    # Vertrauen (idp.oidc_trust), MFA-Nachweis (idp.mfa_assurance) und lokale
+    # Notfallkonten (idp.emergency_accounts) sind Institutswerte; ohne sie
+    # startet Ares mit oidc_enabled=true nicht.
+    oidc_enabled: bool = False
+    oidc_issuer: str = ""
+    oidc_client_id: str = ""
+    oidc_authorization_endpoint: str = ""
+    oidc_token_endpoint: str = ""
+    oidc_jwks: str = ""
+    oidc_client_private_key: str = Field(default="", repr=False)
+    oidc_client_key_id: str = ""
+    oidc_clock_skew_seconds: int | None = None
+    oidc_tenant_id: str = ""
+    oidc_group_claim: str = ""
+    # JSON {"<stabile Gruppen-ID>": "<Ares-Rolle>"}; nie Anzeigenamen (AC-04).
+    oidc_group_role_map: str = ""
+    # Kommagetrennte acr-Werte, die die lokale TOTP-Pflicht ersetzen (AC-08).
+    oidc_accepted_acr: str = ""
+    oidc_local_login: Literal["", "disabled", "super_admin_only"] = ""
+    oidc_post_login_path: str = "/"
     # E1 (2026-06-14): Strikte Mandanten-Trennung. Default False = BC (Rows mit
     # tenant_id IS NULL gelten als zum eigenen Tenant gehoerig). True (Multi-Firma/
     # Staging) = NUR exakter Tenant-Match, NULL-Rows sind unsichtbar. Voraussetzung:
@@ -1136,6 +1158,14 @@ class Settings(BaseSettings):
             raise ValueError(problem)
         return self
 
+    # H-226 B3a: Unternehmens-Login.
+    @model_validator(mode='after')
+    def validate_oidc(self):
+        problem = _oidc_problem(self)
+        if problem:
+            raise ValueError(problem)
+        return self
+
     # H-226 B4a: nach Serverprofil und Schluesselprovider.
     @model_validator(mode='after')
     def validate_machine_access(self):
@@ -1410,6 +1440,58 @@ def parse_machine_jwks(raw: str | None) -> dict[str, dict]:
                 raise ValueError(f"machine_token_jwks: {kid!r} ist kuerzer als 2048 Bit.")
         out[kid] = dict(jwk)
     return out
+
+
+OIDC_ASSIGNABLE_ROLES = frozenset({"admin", "advisor", "readonly", "portfolio_management", "compliance_reviewer"})
+
+
+def parse_oidc_group_role_map(raw: str | None) -> dict[str, str]:
+    """H-226 B3a: Gruppen-ID -> Ares-Rolle; nur Personal-Rollen ohne super_admin."""
+    try:
+        data = json.loads(raw or "")
+    except ValueError as exc:
+        raise ValueError("oidc_group_role_map ist kein JSON.") from exc
+    if not isinstance(data, dict) or not data:
+        raise ValueError("oidc_group_role_map braucht mindestens eine Zuordnung.")
+    for group, role in data.items():
+        if not isinstance(group, str) or not group.strip() or role not in OIDC_ASSIGNABLE_ROLES:
+            raise ValueError("oidc_group_role_map: nur Personal-Rollen (ohne super_admin) zulaessig.")
+    return dict(data)
+
+
+def parse_oidc_accepted_acr(raw: str | None) -> frozenset[str]:
+    return frozenset(part.strip() for part in str(raw or "").split(",") if part.strip())
+
+
+def _oidc_problem(cfg: "Settings") -> str | None:
+    """H-226 B3a: Pflichten des Unternehmens-Logins (Codes aus dem Register)."""
+    if not cfg.oidc_enabled:
+        return None
+    if not cfg.server_profile:
+        return "OIDC_REQUIRES_SERVER_PROFILE: Das Unternehmens-Login gibt es nur im Serverprofil."
+    missing = [name for name in ("oidc_issuer", "oidc_client_id", "oidc_authorization_endpoint",
+                                 "oidc_token_endpoint", "oidc_client_private_key", "oidc_client_key_id",
+                                 "oidc_tenant_id", "oidc_group_claim", "public_base_url")
+               if not str(getattr(cfg, name, "") or "").strip()]
+    if missing or cfg.oidc_clock_skew_seconds is None or cfg.oidc_clock_skew_seconds < 0:
+        return f"OIDC_TRUST_UNCONFIGURED: fehlende Angaben {', '.join(missing) or 'oidc_clock_skew_seconds'}."
+    for name in ("oidc_issuer", "oidc_authorization_endpoint", "oidc_token_endpoint", "public_base_url"):
+        if not str(getattr(cfg, name)).lower().startswith("https://"):
+            return f"OIDC_TRUST_UNCONFIGURED: {name} muss https:// verwenden."
+    try:
+        parse_machine_jwks(cfg.oidc_jwks)
+        parse_oidc_group_role_map(cfg.oidc_group_role_map)
+    except ValueError as exc:
+        return f"OIDC_TRUST_UNCONFIGURED: {str(exc).replace('machine_token_jwks', 'oidc_jwks')}"
+    if not parse_oidc_accepted_acr(cfg.oidc_accepted_acr):
+        return ("EXTERNAL_MFA_ASSURANCE_INSUFFICIENT: oidc_accepted_acr (idp.mfa_assurance) nennt die "
+                "Authentisierungskontexte, die die lokale TOTP-Pflicht ersetzen.")
+    if not cfg.oidc_local_login:
+        return ("EMERGENCY_ACCOUNT_POLICY_MISSING: oidc_local_login (disabled oder super_admin_only) ist ein "
+                "Institutswert (idp.emergency_accounts).")
+    if not str(cfg.oidc_post_login_path).startswith("/") or str(cfg.oidc_post_login_path).startswith("//"):
+        return "OIDC_TRUST_UNCONFIGURED: oidc_post_login_path muss ein Pfad dieser Installation sein."
+    return None
 
 
 def _machine_access_problem(cfg: "Settings") -> str | None:

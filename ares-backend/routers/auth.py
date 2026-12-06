@@ -7,6 +7,7 @@ from types import SimpleNamespace as _SimpleNamespace
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 from datetime import datetime, timezone, timedelta
+from config import settings as _cfg
 from database import get_db, new_uuid
 from models.bootstrap_lock import BootstrapLock
 from models.tenant import Tenant
@@ -116,6 +117,21 @@ def _bootstrap_required(db: Session) -> bool:
 # Load-Balancer ab (Tier-2/3) -- siehe AUTH-TEN-08 (Teil 2) unten fuer den
 # zusaetzlichen DB-seitigen Singleton, der genau diese Luecke schliesst.
 _bootstrap_admin_lock = threading.Lock()
+
+
+def _refuse_local_human_login(user: User | None = None) -> None:
+    """H-226 B3a (ADR-016 E16, idp.emergency_accounts): mit Unternehmens-Login
+    melden sich Menschen nur ueber den Identitaetsdienst an. Lokale Wege
+    (Passwort, Einladung, Reset, Erstadmin) sind gesperrt; mit
+    ``oidc_local_login=super_admin_only`` bleibt nur das Plattform-Notfallkonto."""
+    if not _cfg.oidc_enabled:
+        return
+    if _cfg.oidc_local_login == "super_admin_only" and user is not None and user.role == "super_admin":
+        return
+    raise HTTPException(status_code=403, detail={
+        "reason_code": "HUMAN_LOGIN_IDP_ONLY",
+        "message": "Anmeldung nur ueber das Unternehmens-Login des Instituts.",
+    })
 
 
 def _issue_token_response(user: User, db: Session | None = None, request: Request | None = None) -> TokenResponse:
@@ -349,6 +365,7 @@ def _bootstrap_tenant_id(db: Session) -> str | None:
 
 @router.post('/bootstrap-admin', response_model=TokenResponse, status_code=201)
 def bootstrap_admin(body: BootstrapAdminRequest, request: Request, db: Session = Depends(get_db)):
+    _refuse_local_human_login()
     guard_key = _bootstrap_guard_key(request)
     decision = login_attempt_guard.check(guard_key)
     if not decision.allowed:
@@ -473,6 +490,7 @@ def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
         user.password_hash = hash_password(body.password)
     if not user.is_active:
         raise HTTPException(status_code=401, detail="Konto deaktiviert")
+    _refuse_local_human_login(user)
     # 2026-07-25 (Generalaudit, Wave 13): siehe tenant_access_block_reason()
     # in services/auth.py -- ohne diesen Check konnte sich ein User auch
     # nach Tenant-Deaktivierung/Lizenz-Sperre weiterhin frisch einloggen.
@@ -1061,6 +1079,7 @@ def password_reset_request(body: _PasswordResetRequest, request: Request,
 @router.post("/password-reset/confirm")
 def password_reset_confirm(body: _PasswordResetConfirm, request: Request, db: Session = Depends(get_db)):
     """Setzt das Passwort per gueltigem, nicht abgelaufenem, einmaligem Token."""
+    _refuse_local_human_login()
     violation = password_policy_violation(body.new_password)  # H-219 C-G1-19: zentrale Policy
     if violation is not None:
         raise HTTPException(status_code=400, detail=violation[1])
@@ -1360,6 +1379,7 @@ def invite_preview(token: str, request: Request, db: Session = Depends(get_db)):
 def invite_accept(body: InviteAccept, request: Request, db: Session = Depends(get_db)):
     """Public: Mitarbeiter setzt sein Passwort per Token. Token wird verbraucht.
     Loggt direkt ein -> beim ersten Login erzwingt das 2FA-Gate das Enrollment."""
+    _refuse_local_human_login()
     user = _resolve_invite_guarded(db, body.token, request)
     # AUTH-TEN-08 (Codex-Audit 2026-08-25): derselbe read-then-write-Einmal-
     # vertrag-Race wie beim Passwort-Reset (siehe password_reset_confirm) --

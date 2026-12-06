@@ -92,7 +92,9 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 # Tabellen; ohne sie ergibt die Liste exakt den bisherigen Pin 301a4b71...
 # H-226 B4b: neue Tabelle machine_rate_windows, 125 Tabellen; ohne sie exakt
 # der B4a-Pin 51e5150b...
-GOLDEN_SORTED_TABLES_SHA256 = "902d980a3861e8e27f80e4a95b950699fd5c12e84dbdd1ab73a9dbc4fea6846a"
+# H-226 B3a: zwei neue Tabellen (user_identities, oidc_login_states), 127
+# Tabellen; ohne sie exakt der B4b-Pin 902d980a...
+GOLDEN_SORTED_TABLES_SHA256 = "f221c6c6b3662ebc8afb87777a502841da54822b9822013beb271fdb39da6d08"
 # N-869-0 (Pruefrunde #869): nachgefuehrt fuer GET /admin/system/audit-log/verify
 # und die Schemas AuditChainGap/AuditChainSection/AuditChainVerification/
 # AuditLegacySection (H-865-2). Kein bestehender Pfad, kein bestehendes Schema
@@ -282,7 +284,10 @@ GOLDEN_SORTED_TABLES_SHA256 = "902d980a3861e8e27f80e4a95b950699fd5c12e84dbdd1ab7
 # H-226 B4a: neue Route GET /api/v1/principal (Machine Principal) samt Schema
 # MachinePrincipalOut; kein bestehender Pfad/kein Feld geaendert (Feld-Diff
 # api/openapi.json: 52 hinzugefuegte, 0 entfernte Zeilen, export_openapi.py).
-GOLDEN_OPENAPI_SHA256 = "cd06d72cf09d1fa7f6f553783d4e28655b5dcba3ec581e996754b0ff1613481f"
+# H-226 B3a: drei neue Routen /auth/oidc/start|callback|exchange samt Schemas
+# OidcStartOut/OidcExchangeIn; kein bestehender Pfad/kein Feld geaendert
+# (Feld-Diff api/openapi.json: 149 hinzugefuegte, 0 entfernte Zeilen).
+GOLDEN_OPENAPI_SHA256 = "5c1d9675c5541ecea0f905af13c570e95efb338ad62771abfbcd36d7eed5bea9"
 
 _PROBE = """
 import hashlib, json

@@ -484,7 +484,8 @@
         "refresh_tokens",
         "login_attempts",
         "login_lockouts",
-        "privacy_role_designations"
+        "privacy_role_designations",
+        "user_identities"
       ],
       "recipients": [
         "Administration der Firma",
@@ -624,6 +625,7 @@
     "machine_clients": "Registrierung der Integrationsclients (technische Client-ID, Mandant, Scopes; Antrag/Freigabe nur als Benutzer-ID)",
     "machine_dpop_proofs": "Hash verbrauchter DPoP-Nachweise (Wiederholungsschutz), keine Inhalte",
     "machine_rate_windows": "Zaehler des Rate-Limits je Client/Route bzw. Mandant und Minute, keine Inhalte",
+    "oidc_login_states": "Kurzlebige Anmeldevorgaenge des Unternehmens-Logins (Hashes, Nonce, PKCE-Verifier; Benutzer nur als ID)",
     "market_data_cache": "Marktdaten-Zwischenspeicher",
     "market_data_validation_log": "Pruefprotokoll der Marktdaten (Symbole und Abweichungen)",
     "optimizer_policies": "Optimierer-Parameter (Referenzdaten)",

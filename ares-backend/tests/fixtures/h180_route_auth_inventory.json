@@ -294,6 +294,8 @@
   "GET /auth/me": [
    "get_current_user"
   ],
+  "GET /auth/oidc/callback": [],
+  "GET /auth/oidc/start": [],
   "GET /building-blocks/current": [
    "get_current_user",
    "require_reference_data_reader"
@@ -921,6 +923,7 @@
   "POST /auth/logout": [
    "get_current_user"
   ],
+  "POST /auth/oidc/exchange": [],
   "POST /auth/password-reset/confirm": [],
   "POST /auth/password-reset/request": [],
   "POST /auth/refresh": [],
