@@ -446,4 +446,3 @@ def test_foundation_button_only_when_backend_allows_it():
     assert case("return {status:'ok',foundation_example_available:false};")["shown"] is False
     assert case("throw new Error('offline');")["shown"] is False
     assert case("return {status:'ok',foundation_example_available:true};") == {"shown": True, "calls": 1, "known": True}
-

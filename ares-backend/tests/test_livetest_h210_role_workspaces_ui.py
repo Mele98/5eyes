@@ -188,7 +188,7 @@ def test_portfolio_management_sees_its_reference_data_workspace(server):
             page.on("response", lambda resp: forbidden.append(resp.url)
                     if resp.status == 403 and any(p in resp.url for p in admin_paths) else None)
             _login(page, base, "pm")
-            _wait(page, 
+            _wait(page,
                 "typeof currentUser !== 'undefined' && currentUser && currentUser.role === 'portfolio_management'")
             _wait(page, "window.AresRoleWorkspaces && document.getElementById('btn-admin-open')"
                                    " && document.getElementById('btn-admin-open').offsetParent !== null")

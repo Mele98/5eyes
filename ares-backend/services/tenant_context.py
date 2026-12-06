@@ -225,4 +225,3 @@ def _close_global_reference_write(session: Session, _flush_context) -> None:
 
 event.listen(Session, "before_flush", _open_global_reference_write)
 event.listen(Session, "after_flush_postexec", _close_global_reference_write)
-

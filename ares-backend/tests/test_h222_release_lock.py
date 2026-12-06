@@ -119,4 +119,3 @@ def _pins_with_hashes(path: Path) -> dict[str, tuple[str, int]]:
         return _lock_entries()
     finally:
         globals()["LOCK"] = saved
-

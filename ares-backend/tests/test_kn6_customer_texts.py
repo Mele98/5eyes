@@ -191,4 +191,3 @@ def test_contract_signoff_has_no_override_wording():
     customer_strings = [line for line in source.splitlines() if '"' in line and "Override" in line
                         and not line.strip().startswith("#")]
     assert customer_strings == [], customer_strings
-
