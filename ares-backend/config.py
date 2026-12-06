@@ -1098,15 +1098,16 @@ class Settings(BaseSettings):
         return value
 
     @model_validator(mode='after')
-    def validate_kek_provider(self):
-        problem = _kek_problem(self)
+    def validate_server_profile(self):
+        problem = _server_profile_problem(self)
         if problem:
             raise ValueError(problem)
         return self
 
+    # H-226 B2: nach den Serverprofil-Pflichten (Datenbank, Rolle, Betriebswerte).
     @model_validator(mode='after')
-    def validate_server_profile(self):
-        problem = _server_profile_problem(self)
+    def validate_kek_provider(self):
+        problem = _kek_problem(self)
         if problem:
             raise ValueError(problem)
         return self
