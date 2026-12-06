@@ -421,6 +421,12 @@ PERSONAL_DATA_INVENTORY: dict[str, TableEntry] = {
 # Tabellen mit Kunden-/Mandatsbezug, die bewusst nicht durchsucht werden.
 # Der Grund steht dabei; die Ratsche akzeptiert nur Eintraege mit Grund.
 EXEMPT_TABLES: dict[str, str] = {
+    # H-226 B4a: ``client_id`` ist hier die OAuth-Client-ID eines
+    # Integrationssystems des Instituts, kein Kunde von Ares.
+    "machine_clients": (
+        "Registrierung der Integrationsclients (OAuth-Client-ID, Mandant, Scopes); "
+        "client_id bezeichnet ein System, keinen Kunden; keine Kundendaten"
+    ),
     "privacy_erasure_cases": (
         "Bearbeitungsnachweis des Loeschgesuchs selbst (Vorgangs-ID, Kategorien, "
         "Zaehlungen, Digests; keine kopierten Personendaten)"
