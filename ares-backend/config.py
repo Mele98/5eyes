@@ -739,6 +739,26 @@ class Settings(BaseSettings):
     # Laufzeit/Uhrentoleranz und Senderbindung sind Institutswerte
     # (machine.token_policy, machine.sender_constraint_profile) -- ohne sie
     # startet Ares mit machine_access=true nicht.
+    # H-226 B7 (ADR-016 E7): Ereignisse an Systeme des Instituts (Outbox,
+    # signierte Webhooks). Aus = keine Outbox-Zeilen, keine Zustellung. An nur im
+    # Serverprofil und nur mit allen Institutswerten (events.*), sonst Startabbruch.
+    events_enabled: bool = False
+    # Nur "ed25519" (asymmetrisch, Standard-Webhooks "v1a"); bilaterales HMAC ist
+    # nicht freigegeben (events.signature_mode).
+    events_signature_mode: str = ""
+    # Ed25519-Privatschluessel (PEM, PKCS#8) nur aus Secret-Mount/Umgebung.
+    events_signing_key: str = Field(default="", repr=False)
+    events_signing_kid: str = ""
+    # Kommagetrennte Hostnamen (events.target_allowlist); nur https, Port 443.
+    events_target_allowlist: str = ""
+    # events.delivery_policy: Wartezeiten in Sekunden je Wiederholung, danach
+    # Dead-Letter; Abschaltung eines Ziels nach N Fehlschlaegen in Folge.
+    events_retry_schedule_seconds: str = ""
+    events_disable_after_failures: int | None = None
+    events_delivery_timeout_seconds: int | None = None
+    # events.replay_policy: Toleranzfenster, das Empfaenger fuer webhook-timestamp
+    # anwenden (wird mit den oeffentlichen Schluesseln veroeffentlicht).
+    events_replay_tolerance_seconds: int | None = None
     machine_access: bool = False
     machine_token_issuer: str = ""
     machine_token_audience: str = ""
@@ -1190,6 +1210,14 @@ class Settings(BaseSettings):
             raise ValueError(problem)
         return self
 
+    # H-226 B7: Ereigniszustellung (nach Serverprofil).
+    @model_validator(mode='after')
+    def validate_events(self):
+        problem = _events_problem(self)
+        if problem:
+            raise ValueError(problem)
+        return self
+
     # H-226 B4a: nach Serverprofil und Schluesselprovider.
     @model_validator(mode='after')
     def validate_machine_access(self):
@@ -1528,6 +1556,46 @@ def _scim_problem(cfg: "Settings") -> str | None:
     if cfg.scim_max_deactivations_per_hour is None or cfg.scim_max_deactivations_per_hour < 1:
         return ("SCIM_BULK_POLICY_MISSING: scim_max_deactivations_per_hour (>= 1) ist ein Institutswert "
                 "(idp.scim_bulk_change_policy).")
+    return None
+
+
+_EVENT_HOST_RE = re.compile(r"^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
+
+
+def parse_event_allowlist(raw: str | None) -> tuple[str, ...]:
+    return tuple(sorted({part.strip().lower().rstrip(".") for part in str(raw or "").split(",") if part.strip()}))
+
+
+def parse_event_retry_schedule(raw: str | None) -> tuple[int, ...]:
+    try:
+        return tuple(int(part.strip()) for part in str(raw or "").split(",") if part.strip())
+    except ValueError:
+        return ()
+
+
+def _events_problem(cfg: "Settings") -> str | None:
+    """H-226 B7: Ereigniszustellung nur mit allen Institutswerten (fail-closed)."""
+    if not cfg.events_enabled:
+        return None
+    if not cfg.server_profile:
+        return "EVENTS_SERVER_PROFILE_REQUIRED: events_enabled gilt nur im Serverprofil."
+    if cfg.events_signature_mode != "ed25519":
+        return ("WEBHOOK_SIGNATURE_MODE_UNAPPROVED: events_signature_mode=ed25519 (asymmetrisch); "
+                "bilaterales HMAC ist nicht freigegeben (events.signature_mode).")
+    if not cfg.events_signing_key.strip() or not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", cfg.events_signing_kid or ""):
+        return "WEBHOOK_SIGNATURE_MODE_UNAPPROVED: events_signing_key und events_signing_kid sind Pflicht."
+    hosts = parse_event_allowlist(cfg.events_target_allowlist)
+    if not hosts or any(not _EVENT_HOST_RE.match(host) for host in hosts):
+        return ("WEBHOOK_TARGET_NOT_ALLOWED: events_target_allowlist (Hostnamen, keine IP-Adressen) ist Pflicht "
+                "(events.target_allowlist).")
+    schedule = parse_event_retry_schedule(cfg.events_retry_schedule_seconds)
+    if (not schedule or any(s < 1 for s in schedule) or not cfg.events_disable_after_failures
+            or cfg.events_disable_after_failures < 1 or not cfg.events_delivery_timeout_seconds
+            or not 1 <= cfg.events_delivery_timeout_seconds <= 60):
+        return ("WEBHOOK_DELIVERY_POLICY_MISSING: events_retry_schedule_seconds, events_disable_after_failures "
+                "und events_delivery_timeout_seconds (1-60) sind Institutswerte (events.delivery_policy).")
+    if not cfg.events_replay_tolerance_seconds or cfg.events_replay_tolerance_seconds < 1:
+        return "WEBHOOK_REPLAY_POLICY_MISSING: events_replay_tolerance_seconds ist Pflicht (events.replay_policy)."
     return None
 
 

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "register_version": "2026-12-07.7",
+  "register_version": "2026-12-08.1",
   "title": "Bedrohungsmodell Selbstbetrieb und Integration (H-226 B0)",
   "method": "STRIDE je Vertrauensgrenze: jede Grenze deckt alle sechs Klassen ab, entweder mit Missbrauchsfaellen oder mit einer begruendeten Disposition (stride_dispositions). status=existing verlangt konkrete Testdateien (evidence) und Testfunktionen (evidence_tests); status=planned wird im genannten Paket mit Negativtest geschlossen. Ein Paket ist erst abgeschlossen, wenn alle seine Faelle existing sind.",
   "stride": {
@@ -377,33 +377,51 @@
       "boundary": "TB-05",
       "stride": "I",
       "scenario": "Webhook-Ziel zeigt auf interne Adressen (SSRF, DNS-Rebinding, Weiterleitung).",
-      "control": "Ziel-Allowlist, keine Weiterleitungen, Adresspruefung nach Aufloesung.",
+      "control": "Nur https auf Port 443, Host aus events.target_allowlist (keine IP-Adressen), keine Zugangsdaten, keine Weiterleitungen; jede aufgeloeste Adresse muss oeffentlich routbar sein, die Verbindung geht an die gepruefte Adresse mit TLS-Hostnamenspruefung (kein DNS-Rebinding); Egress-Kanal operator.event_delivery.",
       "package": "B7",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b7_event_delivery.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b7_event_delivery.py::test_target_structure_and_allowlist",
+        "ares-backend/tests/test_h226_b7_event_delivery.py::test_target_must_resolve_only_to_public_addresses",
+        "ares-backend/tests/test_h226_b7_event_delivery.py::test_public_target_is_pinned_and_tls_checks_the_hostname",
+        "ares-backend/tests/test_h226_b7_event_delivery.py::test_target_resolving_privately_kills_delivery_and_disables_subscription"
+      ]
     },
     {
       "id": "AC-17",
       "boundary": "TB-05",
       "stride": "S",
       "scenario": "Gefaelschtes oder wiederholtes Ereignis beim Empfaenger.",
-      "control": "Asymmetrische Signatur mit Schluesselversion ueber Zeitstempel, Event-ID und Body; Replay-Speicher.",
+      "control": "Standard-Webhooks v1a (Ed25519) ueber webhook-id, webhook-timestamp und Body; oeffentliche Schluessel mit kid und Toleranzfenster unter /api/v1/events/signing-keys; Empfaenger fuehrt den Replay-Speicher (gesehene webhook-id); bilaterales HMAC nicht freigegeben.",
       "package": "B7",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b7_event_delivery.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b7_event_delivery.py::test_signature_roundtrip_and_rejections",
+        "ares-backend/tests/test_h226_b7_event_delivery.py::test_successful_delivery_is_signed_and_audited"
+      ]
     },
     {
       "id": "AC-18",
       "boundary": "TB-05",
       "stride": "I",
       "scenario": "Kundendaten gelangen ueber Ereignisinhalte in Fremdsysteme.",
-      "control": "Ereignisse tragen nur opaque Referenz, Version und Hash; Details nur ueber autorisierte API.",
+      "control": "Ereignisse aus der Fachauditkette tragen nur Typ, Objekttyp, Objekt-ID und Audit-Hash; Details nur ueber die autorisierte API; Outbox unter RLS je Mandant.",
       "package": "B7",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b7_event_delivery.py",
+        "ares-backend/tests/test_postgres_h226_b7_events_live.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b7_event_delivery.py::test_outbox_rows_come_from_the_audit_chain_without_values",
+        "ares-backend/tests/test_postgres_h226_b7_events_live.py::test_outbox_is_tenant_isolated"
+      ]
     },
     {
       "id": "AC-19",
@@ -860,22 +878,35 @@
       "boundary": "TB-05",
       "stride": "R",
       "scenario": "Eine Zustellung oder deren Ausbleiben wird bestritten.",
-      "control": "Zustell-Audit mit Event-ID, Zeitpunkt, Ziel, Antwortcode und Wiederholungen.",
+      "control": "Unveraenderliches Zustell-Audit je Versuch (Event-ID, Zeitpunkt, Ziel-Host, Antwortcode, Ergebnis, Fehlerklasse); genau eine Zustellung je Versuch auch bei mehreren Workern (Zeilensperre).",
       "package": "B7",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b7_event_delivery.py",
+        "ares-backend/tests/test_postgres_h226_b7_events_live.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b7_event_delivery.py::test_successful_delivery_is_signed_and_audited",
+        "ares-backend/tests/test_h226_b7_event_delivery.py::test_failures_retry_with_jitter_then_dead_letter_and_disable",
+        "ares-backend/tests/test_h226_b7_event_delivery.py::test_outbox_and_delivery_audit_are_immutable",
+        "ares-backend/tests/test_postgres_h226_b7_events_live.py::test_worker_plans_across_tenants_and_delivers_exactly_once"
+      ]
     },
     {
       "id": "AC-48",
       "boundary": "TB-05",
       "stride": "D",
       "scenario": "Langsamer oder ausgefallener Empfaenger staut die Outbox.",
-      "control": "Zeitlimits, Backoff mit Jitter, Dead-Letter und Endpoint-Deaktivierung.",
+      "control": "Zeitlimit, Wiederholungsplan des Instituts mit Jitter, danach Dead-Letter; Abschaltung des Ziels nach N Fehlschlaegen in Folge; Zustellung im Worker, nie im Anfragepfad.",
       "package": "B7",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b7_event_delivery.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b7_event_delivery.py::test_failures_retry_with_jitter_then_dead_letter_and_disable",
+        "ares-backend/tests/test_h226_b7_event_delivery.py::test_success_resets_the_failure_counter"
+      ]
     },
     {
       "id": "AC-49",

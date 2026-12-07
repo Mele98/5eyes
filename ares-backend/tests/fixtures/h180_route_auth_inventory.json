@@ -289,6 +289,9 @@
   "GET /api/v1/clients/{ares_id}": [
    "machine_principal"
   ],
+  "GET /api/v1/events/signing-keys": [
+   "machine_principal"
+  ],
   "GET /api/v1/external-references/{object_type}/{external_id}": [
    "machine_principal"
   ],

@@ -36251,6 +36251,26 @@
         ]
       }
     },
+    "/api/v1/events/signing-keys": {
+      "get": {
+        "description": "H-226 B7: oeffentliche Schluessel und Toleranzfenster zur Pruefung der\nWebhook-Signaturen (Standard-Webhooks ``v1a``, Ed25519).",
+        "operationId": "read_event_signing_keys_api_v1_events_signing_keys_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read Event Signing Keys",
+        "tags": [
+          "integration"
+        ]
+      }
+    },
     "/api/v1/external-references": {
       "post": {
         "operationId": "create_external_reference_api_v1_external_references_post",

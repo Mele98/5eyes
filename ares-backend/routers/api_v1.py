@@ -25,8 +25,10 @@ from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
 
-from core.reason_codes import DomainError
+from core.reason_codes import DomainError, ReasonCode
 from database import get_db
+from config import settings
+from services import event_delivery
 from services import integration_kernel as kernel
 from services.machine_auth import MachinePrincipal, machine_principal, require_machine_scope
 
@@ -193,3 +195,15 @@ def read_sync_ledger_entry(
     db: Session = Depends(get_db),
 ) -> Response:
     return JSONResponse(kernel.ledger_payload(kernel.find_ledger_entry(db, principal, entry_id)))
+
+
+@router.get("/events/signing-keys")
+def read_event_signing_keys(
+    _principal: MachinePrincipal = Depends(require_machine_scope("events:manage")),
+) -> Response:
+    """H-226 B7: oeffentliche Schluessel und Toleranzfenster zur Pruefung der
+    Webhook-Signaturen (Standard-Webhooks ``v1a``, Ed25519)."""
+    if not settings.events_enabled:
+        raise DomainError(ReasonCode.WEBHOOK_SIGNATURE_MODE_UNAPPROVED,
+                          "Ereigniszustellung ist nicht eingerichtet.", http_status=503)
+    return JSONResponse(event_delivery.signing_keys())

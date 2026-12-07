@@ -134,3 +134,101 @@ def _append_only_triggers(table: str) -> tuple[str, str]:
 for _model in (ApiFieldAuthorityEvent, SyncLedgerEntry):
     for _ddl in _append_only_triggers(_model.__tablename__):
         event.listen(_model.__table__, "after_create", DDL(_ddl).execute_if(dialect="sqlite"))
+
+
+# --- H-226 B7: Ereignisse an Systeme des Instituts --------------------------------
+
+class EventOutbox(Base):
+    """Ereignis aus der Fachauditkette (gleiche Transaktion wie die Wirkung).
+    Nur opake Referenzen (Typ, Objekt-ID, Audit-Hash), nie Feldwerte (AC-18).
+    Unveraenderlich."""
+
+    __tablename__ = "event_outbox"
+
+    id = Column(String, primary_key=True)
+    tenant_id = Column(String, ForeignKey("tenants.id"), nullable=False)
+    event_type = Column(String, nullable=False)
+    object_type = Column(String, nullable=False)
+    object_id = Column(String, nullable=False)
+    audit_entry_id = Column(String, nullable=False)
+    audit_hash = Column(String, nullable=False)
+    created_at = Column(String, nullable=False)
+
+    __table_args__ = (Index("ix_event_outbox_tenant_created", "tenant_id", "created_at"),)
+
+
+class EventSubscription(Base):
+    """Zustellziel eines Integrationsclients (Vier-Augen, nur ueber die
+    Betreiber-CLI). Abschaltung nach N Fehlschlaegen in Folge (AC-48)."""
+
+    __tablename__ = "event_subscriptions"
+
+    id = Column(String, primary_key=True)
+    tenant_id = Column(String, ForeignKey("tenants.id"), nullable=False)
+    source_client_id = Column(String, nullable=False)
+    target_url = Column(String, nullable=False)
+    event_types = Column(Text, nullable=False)
+    status = Column(String, nullable=False)
+    consecutive_failures = Column(Integer, nullable=False, default=0)
+    disabled_reason = Column(String)
+    requested_by = Column(String, nullable=False)
+    approved_by = Column(String, nullable=False)
+    created_at = Column(String, nullable=False)
+    updated_at = Column(String, nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("status IN ('active', 'disabled')", name="ck_event_subscriptions_status"),
+        CheckConstraint("requested_by <> approved_by", name="ck_event_subscriptions_four_eyes"),
+        CheckConstraint("consecutive_failures >= 0", name="ck_event_subscriptions_failures"),
+    )
+
+
+class EventDelivery(Base):
+    """Zustellstand je (Ereignis, Abonnement)."""
+
+    __tablename__ = "event_deliveries"
+
+    id = Column(String, primary_key=True)
+    tenant_id = Column(String, ForeignKey("tenants.id"), nullable=False)
+    event_id = Column(String, nullable=False)
+    subscription_id = Column(String, nullable=False)
+    status = Column(String, nullable=False)
+    attempts = Column(Integer, nullable=False, default=0)
+    next_attempt_at = Column(Integer, nullable=False)
+    delivered_at = Column(String)
+    created_at = Column(String, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("event_id", "subscription_id", name="uq_event_deliveries_event_subscription"),
+        CheckConstraint("status IN ('pending', 'delivered', 'dead')", name="ck_event_deliveries_status"),
+        CheckConstraint("attempts >= 0", name="ck_event_deliveries_attempts"),
+        Index("ix_event_deliveries_due", "status", "next_attempt_at"),
+    )
+
+
+class EventDeliveryAttempt(Base):
+    """Zustell-Audit je Versuch (AC-47): Zeitpunkt, Ziel-Host, Antwortcode,
+    Ergebnis. Unveraenderlich, ohne Inhalt."""
+
+    __tablename__ = "event_delivery_attempts"
+
+    id = Column(String, primary_key=True)
+    tenant_id = Column(String, ForeignKey("tenants.id"), nullable=False)
+    delivery_id = Column(String, nullable=False)
+    event_id = Column(String, nullable=False)
+    attempt_no = Column(Integer, nullable=False)
+    target_host = Column(String, nullable=False)
+    status_code = Column(Integer)
+    outcome = Column(String, nullable=False)
+    error_class = Column(String)
+    attempted_at = Column(String, nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("outcome IN ('delivered', 'retry', 'dead', 'refused')", name="ck_event_attempts_outcome"),
+        Index("ix_event_delivery_attempts_delivery", "delivery_id"),
+    )
+
+
+for _model in (EventOutbox, EventDeliveryAttempt):
+    for _ddl in _append_only_triggers(_model.__tablename__):
+        event.listen(_model.__table__, "after_create", DDL(_ddl).execute_if(dialect="sqlite"))

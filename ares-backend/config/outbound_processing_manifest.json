@@ -684,6 +684,33 @@
       ]
     },
     {
+      "id": "operator.event_delivery",
+      "class": "operator_infrastructure",
+      "purpose": "Systeme des Instituts (Webhook-Empfaenger, nur im Serverprofil mit events_enabled): signierte Ereignisse mit opaken Referenzen",
+      "personal_data": true,
+      "requires_settings": [
+        "events_enabled",
+        "events_target_allowlist"
+      ],
+      "transmitted_data": "Ereignis-ID, Ereignistyp, Zeitpunkt, Objekttyp, Objekt-ID und Audit-Hash; keine Feldwerte (Details nur ueber die autorisierte API)",
+      "destination_country": {
+        "owner_field": "egress.operator.event_delivery.destination_country",
+        "label": "Standort der Webhook-Empfaenger des Instituts",
+        "kind": "country_list",
+        "blocking": "informational",
+        "channel": "operator.event_delivery"
+      },
+      "guarantee": {
+        "status": "OPERATOR_INFRASTRUCTURE",
+        "reason": "Eigene Infrastruktur des Instituts (Webhook-Empfaenger); der Standort wird im Register ausgewiesen, blockiert den Betrieb aber nicht"
+      },
+      "enforcement": "python_runtime_guard",
+      "code_references": [
+        "ares-backend/services/event_delivery.py"
+      ],
+      "hosts_from_setting": "events_target_allowlist"
+    },
+    {
       "id": "operator.backup_offsite",
       "class": "operator_infrastructure",
       "purpose": "Offsite-Replikation der verschluesselten Sicherung (rsync ueber SSH), nur wenn aktiviert",

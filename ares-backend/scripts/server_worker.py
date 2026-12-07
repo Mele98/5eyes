@@ -47,6 +47,24 @@ from services.server_profile import (  # noqa: E402
 logger = logging.getLogger("ares.worker")
 
 
+EVENT_DISPATCH_INTERVAL_SECONDS = 15
+
+
+def _event_dispatcher(stop: threading.Event) -> None:
+    """H-226 B7: Ereigniszustellung im Worker (Planung + faellige Zustellungen).
+    Ein Fehler eines Durchlaufs beendet den Worker nicht; er wird protokolliert
+    (ohne Inhalte) und im naechsten Takt erneut versucht."""
+    from services.event_delivery import run_cycle
+
+    while not stop.wait(EVENT_DISPATCH_INTERVAL_SECONDS):
+        try:
+            counts = run_cycle()
+            if any(counts.values()):
+                logger.info("Ereigniszustellung: %s", counts)
+        except Exception:  # noqa: BLE001
+            logger.exception("Ereigniszustellung: Durchlauf fehlgeschlagen")
+
+
 def run(stop: threading.Event) -> int:
     try:
         require_process_role(settings, "worker")
@@ -65,6 +83,8 @@ def run(stop: threading.Event) -> int:
     try:
         install_egress_guard()
         start_price_scheduler()
+        if settings.events_enabled:
+            threading.Thread(target=_event_dispatcher, args=(stop,), name="ares-events", daemon=True).start()
         logger.info("Worker aktiv (Schema-Sperre gehalten)")
         print(json.dumps({"status": "running"}), flush=True)
         stop.wait()

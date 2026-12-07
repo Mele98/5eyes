@@ -249,6 +249,37 @@ def _audit_integrity_payload_legacy_pipe_delimiter(
 CLIENT_PORTAL_AUDIT_NAME = "Kundenportal-Konto"
 
 
+# H-226 B7 (ADR-016 E7): Ereignisse fuer Systeme des Instituts entstehen aus der
+# Fachauditkette -- dieselbe Transaktion wie die Wirkung, nur fuer diese Paare
+# (Tabelle, Aktion). Inhalt: Typ, Objekt, Audit-Eintrag und dessen Hash; nie
+# Feldwerte (AC-18). Ohne events_enabled entsteht nichts.
+EVENT_TYPES: dict[tuple[str, str], str] = {
+    ("clients", "CREATE"): "client.created",
+    ("clients", "UPDATE"): "client.updated",
+    ("clients", "DELETE"): "client.deleted",
+    ("clients", "CLIENT_ERASE"): "client.erased",
+    ("mandates", "CREATE"): "mandate.created",
+    ("mandates", "UPDATE"): "mandate.updated",
+    ("external_references", "CREATE"): "external_reference.created",
+    ("risk_assessments", "CREATE"): "risk_profile.created",
+}
+
+
+def _emit_event(db: Session, *, table_name: str, action: str, record_id: str, entry_id: str,
+                integrity_hash: str, tenant_id: str | None, created_at: str) -> None:
+    event_type = EVENT_TYPES.get((table_name, action))
+    if event_type is None or not tenant_id or not getattr(database.settings, "events_enabled", False):
+        return
+    db.execute(
+        text("INSERT INTO event_outbox (id, tenant_id, event_type, object_type, object_id, audit_entry_id, "
+             "audit_hash, created_at) VALUES (:id, :tenant_id, :event_type, :object_type, :object_id, "
+             ":audit_entry_id, :audit_hash, :created_at)"),
+        {"id": new_uuid(), "tenant_id": tenant_id, "event_type": event_type, "object_type": table_name,
+         "object_id": str(record_id), "audit_entry_id": entry_id, "audit_hash": integrity_hash,
+         "created_at": created_at},
+    )
+
+
 def log(
     db: Session,
     *,
@@ -333,6 +364,8 @@ def log(
         previous_hash=previous_hash,
     )
     db.add(entry)
+    _emit_event(db, table_name=table_name, action=action, record_id=record_id, entry_id=entry_id,
+                integrity_hash=integrity_hash, tenant_id=stored_tenant_id, created_at=created_at)
     # N-869-4: Hash dieses Eintrags auf der Zaehlerzeile fortschreiben -- in
     # derselben Transaktion und unter demselben Row-Lock wie value. Der
     # naechste log() (auch in dieser Transaktion, auch eines anderen

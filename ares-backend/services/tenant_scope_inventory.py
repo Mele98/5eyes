@@ -147,6 +147,11 @@ TENANT_DIRECT_TABLES: frozenset[str] = frozenset({
     # H-226 B5c: Feldhoheit je Integrationsclient; Sync-Ledger der Fachwirkungen.
     "api_field_authority_events",
     "sync_ledger",
+    # H-226 B7: Ereignis-Outbox, Abonnements, Zustellung und Zustell-Audit.
+    "event_outbox",
+    "event_subscriptions",
+    "event_deliveries",
+    "event_delivery_attempts",
     # H-226 B5f (AC-66): die 30 bisher abgeleiteten Tabellen mit Kunden-/
     # Mandatsbezug -- tenant_id aus dem Eltern-Datensatz (core/mandate_evidence_tenant_boundary.py, PG002_TABLES).
     "advisory_log",

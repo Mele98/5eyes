@@ -304,6 +304,38 @@ Unter `/api/v1` gilt für alle Antworten:
     im Ledger, ohne Feldwerte, und mit `machine:<client_id>` in der Auditkette
     (AC-32).
 
+**Ereignisse an Systeme des Instituts (B7, Webhooks):**
+- *Auslöser:* Ereignisse entstehen aus der Fachauditkette, in derselben
+  Transaktion wie die Änderung. Freigegeben sind:
+  - `client.created`, `client.updated`, `client.deleted`, `client.erased`;
+  - `mandate.created`, `mandate.updated`;
+  - `external_reference.created`;
+  - `risk_profile.created`.
+- *Inhalt:* Sie tragen nur Typ, Objekt-ID und Audit-Hash, nie Feldwerte. Das
+  Fremdsystem holt Details über die autorisierte API (AC-18).
+- *Signatur:* nach Standard Webhooks, asymmetrisch (`v1a`, Ed25519), mit den
+  Headern `webhook-id`, `webhook-timestamp` und `webhook-signature`.
+  Öffentliche Schlüssel und Toleranzfenster liefert
+  `GET /api/v1/events/signing-keys` (Scope `events:manage`). Den
+  Replay-Speicher führt der Empfänger (AC-17).
+- *Ziele:*
+  - nur `https` auf Port 443, Host aus `EVENTS_TARGET_ALLOWLIST`;
+  - keine Weiterleitungen;
+  - jede aufgelöste Adresse muss öffentlich routbar sein;
+  - verbunden wird mit der geprüften Adresse, TLS prüft den Hostnamen (AC-16).
+- *Abonnements:* nur per `scripts/event_subscriptions.py`, mit zwei Personen.
+- *Zustellung im Worker* (AC-47, AC-48):
+  - Zeitlimit, Wiederholungsplan mit Jitter, danach Dead-Letter;
+  - Abschaltung des Ziels nach N Fehlschlägen in Folge;
+  - jeder Versuch steht unveränderlich im Zustell-Audit.
+- *Institutswerte:* Ohne sie startet Ares mit `EVENTS_ENABLED=true` nicht:
+  - `EVENTS_SIGNATURE_MODE=ed25519`, `EVENTS_SIGNING_KEY` (PEM, Secret) und
+    `EVENTS_SIGNING_KID`;
+  - `EVENTS_TARGET_ALLOWLIST`;
+  - `EVENTS_RETRY_SCHEDULE_SECONDS`, `EVENTS_DISABLE_AFTER_FAILURES` und
+    `EVENTS_DELIVERY_TIMEOUT_SECONDS`;
+  - `EVENTS_REPLAY_TOLERANCE_SECONDS`.
+
 **DSG-Löschung im Serverbetrieb (B5e, AC-67):** Die Anonymisierung eines
 Kunden (Tier A) lief bisher nur auf SQLite und brach auf PostgreSQL an der
 ersten Katalogabfrage ab. Sie arbeitet jetzt datenbankneutral im Firmenkontext.

@@ -993,6 +993,27 @@ export interface paths {
         patch: operations["update_client_api_v1_clients__ares_id__patch"];
         trace?: never;
     };
+    "/api/v1/events/signing-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Event Signing Keys
+         * @description H-226 B7: oeffentliche Schluessel und Toleranzfenster zur Pruefung der
+         *     Webhook-Signaturen (Standard-Webhooks ``v1a``, Ed25519).
+         */
+        get: operations["read_event_signing_keys_api_v1_events_signing_keys_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/external-references": {
         parameters: {
             query?: never;
@@ -18980,6 +19001,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_event_signing_keys_api_v1_events_signing_keys_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
         };

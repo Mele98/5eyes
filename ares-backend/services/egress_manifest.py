@@ -205,7 +205,8 @@ def manifest_problems(manifest: dict[str, Any], *, check_files: bool = True) -> 
         for tool in channel.get("subprocess_tools") or []:
             if tool not in NETWORK_TOOLS:
                 problems.append(f"{cid}: unbekanntes Netzwerkwerkzeug {tool}")
-        if is_guarded and not (channel.get("hosts") or channel.get("host_from_setting")):
+        if is_guarded and not (channel.get("hosts") or channel.get("host_from_setting")
+                               or channel.get("hosts_from_setting")):
             problems.append(f"{cid}: Laufzeitkanal ohne Host")
         if is_guarded and channel.get("personal_data") is False and not channel.get("allowed_fields"):
             problems.append(f"{cid}: Kanal ohne Personendaten braucht allowed_fields (Datenminimierung)")
@@ -318,6 +319,9 @@ def channel_hosts(channel: dict[str, Any], settings_obj: Any = None) -> list[str
         dynamic = _host_from_setting(_setting(channel["host_from_setting"], settings_obj))
         if dynamic:
             hosts.append(dynamic)
+    if channel.get("hosts_from_setting"):  # H-226 B7: kommagetrennte Hostliste
+        raw = str(_setting(channel["hosts_from_setting"], settings_obj) or "")
+        hosts.extend(host for host in (_normalize_host(part) for part in raw.split(",")) if host)
     return hosts
 
 
