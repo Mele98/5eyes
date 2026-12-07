@@ -128,5 +128,11 @@ def test_migration_ddl_matches_runtime_ddl():
     assert set(module.REFERENCE_TABLES) | {t1.ATTRIBUTES, c02.ITEMS_TABLE} == set(GLOBAL_REFERENCE_TABLES)
     assert tuple(module.REFERENCE_POLICIES) == REFERENCE_POLICY_NAMES
     assert tuple(t1._REFERENCE_POLICIES) == REFERENCE_POLICY_NAMES
-    assert module._WRITE == _policy_predicate() == t1._WRITE == c02._WRITE
-    assert module._READ == _reference_read_predicate() == t1._READ == c02._READ
+    # H-226 B5d (AC-65): die Laufzeit verlangt zusaetzlich die Vertrauenspruefung
+    # vor dem unveraenderten, in den Migrationen eingefrorenen Praedikat.
+    from services.postgres_rls import _TRUST_EXPR
+
+    assert module._WRITE == t1._WRITE == c02._WRITE
+    assert module._READ == t1._READ == c02._READ
+    assert _policy_predicate() == f"({_TRUST_EXPR} AND {module._WRITE})"
+    assert _reference_read_predicate() == f"({_TRUST_EXPR} AND {module._READ})"
