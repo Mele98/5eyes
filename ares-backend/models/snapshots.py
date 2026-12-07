@@ -37,6 +37,8 @@ from database import (
 
 class StrategySnapshot(Base):
     __tablename__ = "strategy_snapshots"
+    # H-226 B5f (AC-66): Mandant aus dem Eltern-Datensatz (core/mandate_evidence_tenant_boundary.py, PG002_TABLES).
+    tenant_id = Column(String, index=True)
     id = Column(String, primary_key=True)
     mandate_id = Column(String, ForeignKey("mandates.id"), nullable=False)
     snapshot_date = Column(String, nullable=False)

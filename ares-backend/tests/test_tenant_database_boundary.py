@@ -137,11 +137,13 @@ def test_inventory_rejects_unclassified_and_contradicting_tables():
     tables.update(probe.tables)
     assert "unklassifizierte Tabelle: new_secret_table" in inventory.inventory_problems(tables)
 
+    # H-226 B5f: cashflows ist seit AC-66 tenant_direct; refresh_tokens bleibt
+    # tenant_derived (Route ueber users) und dient als Gegenprobe.
     other = MetaData()
-    Table("cashflows", other, Column("id", String, primary_key=True), Column("tenant_id", String))
+    Table("refresh_tokens", other, Column("id", String, primary_key=True), Column("tenant_id", String))
     tables = dict(Base.metadata.tables)
-    tables["cashflows"] = other.tables["cashflows"]
-    assert any("cashflows: hat tenant_id" in p for p in inventory.inventory_problems(tables))
+    tables["refresh_tokens"] = other.tables["refresh_tokens"]
+    assert any("refresh_tokens: hat tenant_id" in p for p in inventory.inventory_problems(tables))
 
 
 # --- 3. SQLite invariants ------------------------------------------------------

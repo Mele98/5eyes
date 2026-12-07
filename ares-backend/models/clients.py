@@ -99,6 +99,8 @@ CLIENT_HASH_COLUMNS = tuple(
 
 class ClientNationality(Base):
     __tablename__ = "client_nationalities"
+    # H-226 B5f (AC-66): Mandant aus dem Eltern-Datensatz (core/mandate_evidence_tenant_boundary.py, PG002_TABLES).
+    tenant_id = Column(String, index=True)
 
     id = Column(String, primary_key=True)
     client_id = Column(String, ForeignKey("clients.id"), nullable=False)
@@ -111,6 +113,8 @@ class ClientNationality(Base):
 
 class ClientOptHistory(Base):
     __tablename__ = "client_opt_history"
+    # H-226 B5f (AC-66): Mandant aus dem Eltern-Datensatz (core/mandate_evidence_tenant_boundary.py, PG002_TABLES).
+    tenant_id = Column(String, index=True)
 
     id = Column(String, primary_key=True)
     client_id = Column(String, ForeignKey("clients.id"), nullable=False)
@@ -153,6 +157,8 @@ class ClientDueDiligence(Base):
     bestehenden ClientNationality/ClientOptHistory-Stil in diesem File.
     """
     __tablename__ = "client_due_diligence"
+    # H-226 B5f (AC-66): Mandant aus dem Eltern-Datensatz (core/mandate_evidence_tenant_boundary.py, PG002_TABLES).
+    tenant_id = Column(String, index=True)
 
     id = Column(String, primary_key=True)
     client_id = Column(String, ForeignKey("clients.id"), nullable=False, unique=True)
@@ -185,6 +191,8 @@ class ClientTaxResidency(Base):
     """FATCA/CRS: ein Client kann MEHRERE steuerliche Ansaessigkeiten haben
     (analog ClientNationality fuer Staatsangehoerigkeiten)."""
     __tablename__ = "client_tax_residencies"
+    # H-226 B5f (AC-66): Mandant aus dem Eltern-Datensatz (core/mandate_evidence_tenant_boundary.py, PG002_TABLES).
+    tenant_id = Column(String, index=True)
 
     id = Column(String, primary_key=True)
     client_id = Column(String, ForeignKey("clients.id"), nullable=False)
@@ -210,6 +218,10 @@ class ClientPiiKey(Base):
     """
 
     __tablename__ = "client_pii_keys"
+
+    # H-226 B5f (AC-66): Mandant aus dem Eltern-Datensatz (core/mandate_evidence_tenant_boundary.py, PG002_TABLES).
+
+    tenant_id = Column(String, index=True)
     __table_args__ = (
         CheckConstraint(
             "(key_material IS NULL) = (shredded_at IS NOT NULL)",

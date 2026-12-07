@@ -17,7 +17,7 @@ from config import RunContext, settings, strategy_self_test_package
 from core.chf_amount import normalize_chf_amount_text
 from core.holdings_rule import select_valuation_runs
 from core.evidence import SCHEME_V1_ASCII, canonical_json, evidence_hash
-from database import new_uuid, validity_day, validity_instant
+from database import ADVISORY_TENANT_BOUNDARY_COLUMNS, new_uuid, validity_day, validity_instant
 from models.allocation import (
     BuildingBlock,
     CapitalMarketAssumption,
@@ -5191,9 +5191,13 @@ def evaluate_goal_sensitivity(
     }
 
     def _goal_snapshot(goal) -> dict:
+        # H-226 B5f: tenant_id ist Mandantengrenze, kein Beratungsinhalt
+        # (ADVISORY_TENANT_BOUNDARY_COLUMNS) -- die neue Spalte aendert den
+        # Kontext-Hash nicht.
         return {
             column.name: _canonical_scalar(getattr(goal, column.name, None))
             for column in Goal.__table__.columns
+            if column.name not in ADVISORY_TENANT_BOUNDARY_COLUMNS
         }
 
     sensitivity_target_currency = str(

@@ -47,7 +47,8 @@ def test_seed_migration_covers_the_columns_and_is_the_head():
     script = ScriptDirectory.from_config(cfg)
     # C-H225-03: Leerlauf-Spalte (a9c4e2f7b1d3) folgt direkt auf diese Revision;
     # H-226 B2: KEK-Umschlag (f1e7c3a9b5d4) folgt darauf, danach B4a (c4b8e2a6d1f9).
-    assert script.get_heads() == ["b7e3d9f1c5a2"]  # B5c Feldhoheit/Sync-Ledger hinter B5a
+    assert script.get_heads() == ["b2d8f4a6c1e3"]  # B5f PG-002 (30 Tabellen) hinter B5c
+    assert script.get_revision("b2d8f4a6c1e3").down_revision == "b7e3d9f1c5a2"
     assert script.get_revision("b7e3d9f1c5a2").down_revision == "d5e1b9c3a7f4"
     assert script.get_revision("d5e1b9c3a7f4").down_revision == "a3f9c1e7b5d2"
     assert script.get_revision("a3f9c1e7b5d2").down_revision == "e6d2a8c4f1b7"

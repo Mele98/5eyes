@@ -752,7 +752,7 @@ def test_alembic_frozen_approver_columns_folded_into_c7e1_up_down_up(tmp_path):
 
     url = f"sqlite:///{tmp_path / 's02.db'}"
     script = ScriptDirectory.from_config(alembic_cfg(url))
-    assert script.get_heads() == ["b7e3d9f1c5a2"]  # H-226 B5a Integrationskernel hinter H-226 B3a OIDC hinter H-226 B4b Rate-Limit hinter H-226 B4a Machine Principals hinter H-226 B2 KEK-Umschlag hinter C-H225-03 Leerlauf hinter H-222 Seed-BIGINT hinter H-208-Haertung hinter H-206 Referenzpakete hinter C-COMP-02 V2 (6.1/6.3/6.4) hinter C-COMP-02 hinter K3
+    assert script.get_heads() == ["b2d8f4a6c1e3"]  # H-226 B5a Integrationskernel hinter H-226 B3a OIDC hinter H-226 B4b Rate-Limit hinter H-226 B4a Machine Principals hinter H-226 B2 KEK-Umschlag hinter C-H225-03 Leerlauf hinter H-222 Seed-BIGINT hinter H-208-Haertung hinter H-206 Referenzpakete hinter C-COMP-02 V2 (6.1/6.3/6.4) hinter C-COMP-02 hinter K3
     assert "e5a9c3d7b1f4" not in {r.revision for r in script.walk_revisions()}
     frozen = {"approver_role", "approver_ready", "approver_mailbox_digest", "creator_mailbox_digest"}
     command.upgrade(alembic_cfg(url), "c7e1a9d3f5b2")

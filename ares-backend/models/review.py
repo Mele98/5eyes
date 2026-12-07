@@ -5,6 +5,8 @@ from database import CLIENT_INFORMATION_DELIVERY_SQLITE_TRIGGERS, Base
 
 class ReviewTrigger(Base):
     __tablename__ = "review_triggers"
+    # H-226 B5f (AC-66): Mandant aus dem Eltern-Datensatz (core/mandate_evidence_tenant_boundary.py, PG002_TABLES).
+    tenant_id = Column(String, index=True)
 
     id = Column(String, primary_key=True)
     mandate_id = Column(String, ForeignKey("mandates.id"), nullable=False)
@@ -46,6 +48,8 @@ class ReviewTrigger(Base):
 
 class ContractDocument(Base):
     __tablename__ = "contract_documents"
+    # H-226 B5f (AC-66): Mandant aus dem Eltern-Datensatz (core/mandate_evidence_tenant_boundary.py, PG002_TABLES).
+    tenant_id = Column(String, index=True)
 
     id = Column(String, primary_key=True)
     mandate_id = Column(String, ForeignKey("mandates.id"), nullable=False)
@@ -132,6 +136,10 @@ class AdvisoryLog(Base):
     """
 
     __tablename__ = "advisory_log"
+
+    # H-226 B5f (AC-66): Mandant aus dem Eltern-Datensatz (core/mandate_evidence_tenant_boundary.py, PG002_TABLES).
+
+    tenant_id = Column(String, index=True)
 
     id = Column(String, primary_key=True)
     mandate_id = Column(String, ForeignKey("mandates.id"), nullable=False)
@@ -237,6 +245,8 @@ CONFLICT_MITIGATION_CHECK_SQL = "mitigation_action IS NULL OR mitigation_action 
 
 class ConflictOfInterestDisclosure(Base):
     __tablename__ = "conflict_of_interest_disclosures"
+    # H-226 B5f (AC-66): Mandant aus dem Eltern-Datensatz (core/mandate_evidence_tenant_boundary.py, PG002_TABLES).
+    tenant_id = Column(String, index=True)
     __table_args__ = (
         CheckConstraint(CONFLICT_MITIGATION_CHECK_SQL, name="ck_coi_mitigation_action"),
     )
@@ -508,6 +518,8 @@ class PriceHistory(Base):
 
 class RecommendationRun(Base):
     __tablename__ = "recommendation_runs"
+    # H-226 B5f (AC-66): Mandant aus dem Eltern-Datensatz (core/mandate_evidence_tenant_boundary.py, PG002_TABLES).
+    tenant_id = Column(String, index=True)
 
     id = Column(String, primary_key=True)
     mandate_id = Column(String, ForeignKey("mandates.id"), nullable=False)
@@ -571,6 +583,8 @@ class RecommendationRun(Base):
 
 class RecommendationPosition(Base):
     __tablename__ = "recommendation_positions"
+    # H-226 B5f (AC-66): Mandant aus dem Eltern-Datensatz (core/mandate_evidence_tenant_boundary.py, PG002_TABLES).
+    tenant_id = Column(String, index=True)
 
     id = Column(String, primary_key=True)
     run_id = Column(String, ForeignKey("recommendation_runs.id"), nullable=False)
@@ -597,6 +611,8 @@ class RecommendationPosition(Base):
 
 class RecommendationHolding(Base):
     __tablename__ = "recommendation_holdings"
+    # H-226 B5f (AC-66): Mandant aus dem Eltern-Datensatz (core/mandate_evidence_tenant_boundary.py, PG002_TABLES).
+    tenant_id = Column(String, index=True)
     __table_args__ = (
         Index("ix_recommendation_holdings_run_position", "run_id", "recommendation_position_id"),
     )
@@ -729,6 +745,10 @@ class MandateReportNotes(Base):
     """
 
     __tablename__ = "mandate_report_notes"
+
+    # H-226 B5f (AC-66): Mandant aus dem Eltern-Datensatz (core/mandate_evidence_tenant_boundary.py, PG002_TABLES).
+
+    tenant_id = Column(String, index=True)
 
     id = Column(String, primary_key=True)
     mandate_id = Column(String, ForeignKey("mandates.id"), nullable=False, unique=True)

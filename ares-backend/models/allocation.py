@@ -52,6 +52,8 @@ class OptimizerPolicy(Base):
 
 class TargetAllocation(Base):
     __tablename__ = "target_allocations"
+    # H-226 B5f (AC-66): Mandant aus dem Eltern-Datensatz (core/mandate_evidence_tenant_boundary.py, PG002_TABLES).
+    tenant_id = Column(String, index=True)
     __table_args__ = (
         Index(
             "ux_target_alloc_one_current",
@@ -199,6 +201,8 @@ class OptimizerRun(Base):
     weil die TA House-Matrix-basiert ist und nicht zum Run gehoert.
     """
     __tablename__ = "optimizer_runs"
+    # H-226 B5f (AC-66): Mandant aus dem Eltern-Datensatz (core/mandate_evidence_tenant_boundary.py, PG002_TABLES).
+    tenant_id = Column(String, index=True)
 
     id = Column(String, primary_key=True)
     mandate_id = Column(String, ForeignKey("mandates.id"), nullable=False)

@@ -112,11 +112,20 @@ Lesen, Prüfen und Exportieren laufen über die App (Rollen und Audit); das
 Betreiberkonto sieht keine Kundeninhalte. Direkte Plattformzugriffe
 protokolliert das Institut (`ops.privileged_read_audit_policy`).
 
-**Offen (AC-66, PG-002):** 32 Tabellen mit Kunden- oder Mandatsbezug (zum
-Beispiel Ziele, Cashflows, Sorgfaltspflichten, Verträge, Risikoprofile) haben
-noch keine eigene `tenant_id`. Sie sind heute über ihre Eltern (Kunde, Mandat)
-und die Abfragen der App getrennt, nicht durch RLS in der Datenbank. Die Liste
-steht in `services/tenant_scope_inventory.py` und darf nur schrumpfen.
+**Mandantentrennung aller Kundentabellen (B5f, AC-66, PG-002):**
+- Die 30 Tabellen mit Kunden- oder Mandatsbezug, die bisher nur über ihre
+  Eltern getrennt waren, tragen jetzt eine eigene `tenant_id` und stehen unter
+  FORCE RLS. Dazu gehören zum Beispiel Ziele, Cashflows, Sorgfaltspflichten,
+  Verträge, Risikoprofile und Empfehlungsläufe.
+- Den Mandanten setzt die Datenbank aus dem Eltern-Datensatz. Ein fremder
+  Eltern-Datensatz oder eine abweichend mitgegebene `tenant_id` wird
+  abgewiesen (`PG002_TENANT_MISMATCH`).
+- Altbestand wird beim Migratorlauf aus den Eltern gefüllt. Zeilen ohne
+  Eltern bleiben gesperrt, das heisst unter RLS für niemanden sichtbar, und
+  der Migrator meldet sie.
+- Systempfade über alle Mandanten (Schlüssel-Umverpackung im Migrator,
+  täglicher Kursabgleich der Positionen im Worker) laufen ausdrücklich im
+  Operator-Bypass.
 
 Alle Rollen sind NOSUPERUSER, NOBYPASSRLS, NOCREATEDB, NOCREATEROLE,
 NOREPLICATION; `PUBLIC` hat keine Rechte. Der Migrator verweigert in
@@ -303,7 +312,7 @@ PostgreSQL-Sicherung müssen bereits erfolgte Löschungen erneut angewendet
 werden. Das Löschjournal gibt es heute nur für SQLite-Dateien.
 
 Offen in B5: Lebenszyklus der API-Versionen (`api.lifecycle_policy`,
-Owner-Entscheid) und AC-66 (RLS für die 32 abgeleiteten Tabellen, siehe B1b).
+Owner-Entscheid).
 Konfliktfälle von Importen (Quarantäne, `source_version`, Tombstones) folgen
 mit B6.
 

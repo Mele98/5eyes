@@ -11,6 +11,8 @@ from database import (
 
 class ClientKnowledge(Base):
     __tablename__ = "client_knowledge"
+    # H-226 B5f (AC-66): Mandant aus dem Eltern-Datensatz (core/mandate_evidence_tenant_boundary.py, PG002_TABLES).
+    tenant_id = Column(String, index=True)
 
     id = Column(String, primary_key=True)
     client_id = Column(String, ForeignKey("clients.id"), nullable=False)
@@ -39,6 +41,8 @@ class ClientKnowledge(Base):
 
 class RiskAssessment(Base):
     __tablename__ = "risk_assessments"
+    # H-226 B5f (AC-66): Mandant aus dem Eltern-Datensatz (core/mandate_evidence_tenant_boundary.py, PG002_TABLES).
+    tenant_id = Column(String, index=True)
     __table_args__ = (
         Index(
             "ux_risk_one_current",
@@ -477,6 +481,8 @@ event.listen(Base.metadata, "after_create", _retb.create_sqlite_guards_after_met
 
 class RiskAssessmentAnswer(Base):
     __tablename__ = "risk_assessment_answers"
+    # H-226 B5f (AC-66): Mandant aus dem Eltern-Datensatz (core/mandate_evidence_tenant_boundary.py, PG002_TABLES).
+    tenant_id = Column(String, index=True)
 
     id = Column(String, primary_key=True)
     assessment_id = Column(String, ForeignKey("risk_assessments.id"), nullable=False)
@@ -491,6 +497,8 @@ class RiskAssessmentAnswer(Base):
 
 class SuitabilityCheck(Base):
     __tablename__ = "suitability_checks"
+    # H-226 B5f (AC-66): Mandant aus dem Eltern-Datensatz (core/mandate_evidence_tenant_boundary.py, PG002_TABLES).
+    tenant_id = Column(String, index=True)
 
     id = Column(String, primary_key=True)
     mandate_id = Column(String, ForeignKey("mandates.id"), nullable=False)

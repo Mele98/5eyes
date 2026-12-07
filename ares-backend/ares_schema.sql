@@ -411,6 +411,7 @@ CREATE TABLE IF NOT EXISTS goal_revision_decisions (
     goal_id                       TEXT NOT NULL,
     mandate_id                    TEXT NOT NULL,
     client_id                     TEXT,
+    tenant_id                     TEXT,
     sequence_no                   INTEGER NOT NULL CHECK(sequence_no >= 1),
     previous_decision_id          TEXT,
     goal_snapshot_hash            TEXT NOT NULL,

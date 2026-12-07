@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "register_version": "2026-12-07.6",
+  "register_version": "2026-12-07.7",
   "title": "Bedrohungsmodell Selbstbetrieb und Integration (H-226 B0)",
   "method": "STRIDE je Vertrauensgrenze: jede Grenze deckt alle sechs Klassen ab, entweder mit Missbrauchsfaellen oder mit einer begruendeten Disposition (stride_dispositions). status=existing verlangt konkrete Testdateien (evidence) und Testfunktionen (evidence_tests); status=planned wird im genannten Paket mit Negativtest geschlossen. Ein Paket ist erst abgeschlossen, wenn alle seine Faelle existing sind.",
   "stride": {
@@ -1111,11 +1111,20 @@
       "boundary": "TB-06",
       "stride": "I",
       "scenario": "Ein Ares-Prozess liest oder schreibt durch einen Fehler in einer Abfrage Kundendaten einer anderen Firma in einer Tabelle ohne eigene tenant_id.",
-      "control": "Jede Tabelle mit Kunden- oder Mandatsbezug traegt tenant_id mit FORCE RLS und Mandanten-Guard (PG-002). Offen: 32 Tabellen sind heute nur transitiv ueber ihre Eltern (Kunde/Mandat) und die App-Abfragen geschuetzt; Rueckstand in services/tenant_scope_inventory.TENANT_DERIVED_BACKLOG, die Liste darf nur schrumpfen.",
+      "control": "Jede Tabelle mit Kunden- oder Mandatsbezug traegt tenant_id mit FORCE RLS (PG-002). Fuer die 30 bisher abgeleiteten Tabellen setzt ein BEFORE INSERT/UPDATE-Trigger den Mandanten aus dem Eltern-Datensatz (unter der RLS des Aufrufers); fremder oder fehlender Eltern-Datensatz und abweichende tenant_id sperren. Altbestand aus den Eltern gefuellt, Zeilen ohne Eltern quarantaeniert. Rueckstand leer, Ratsche bei 0.",
       "package": "B5",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_postgres_h226_b5f_pg002_live.py",
+        "ares-backend/tests/test_h226_b5f_pg002_tenant_direct.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_postgres_h226_b5f_pg002_live.py::test_all_30_tables_are_forced_rls_with_trust_policy_and_guard",
+        "ares-backend/tests/test_postgres_h226_b5f_pg002_live.py::test_foreign_parent_or_spoofed_tenant_is_refused",
+        "ares-backend/tests/test_postgres_h226_b5f_pg002_live.py::test_each_firm_reads_only_its_rows_and_nobody_without_context",
+        "ares-backend/tests/test_postgres_h226_b5f_pg002_live.py::test_migration_backfills_legacy_rows_and_quarantines_orphans",
+        "ares-backend/tests/test_h226_b5f_pg002_tenant_direct.py::test_inventory_lists_all_30_tables_as_tenant_direct_and_backlog_is_empty"
+      ]
     },
     {
       "id": "AC-67",

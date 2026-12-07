@@ -17,7 +17,7 @@ import re
 from sqlalchemy.orm import Session
 
 from config import settings
-from database import SessionLocal, new_uuid
+from database import SessionLocal, new_uuid, system_session
 from models.review import PriceHistory, Product
 from services.market_data_stack import get_market_data_provider_roles, get_market_data_setup_status
 from services.product_market_data import (
@@ -1261,7 +1261,9 @@ def _daily_market_data_refresh_wrapper() -> dict[str, Any]:
     """Wrapper fuer den taeglichen U-31 Marktdaten-Refresh."""
     try:
         from services.market_data_daily_refresh import run_daily_market_data_refresh
-        with SessionLocal() as db:
+        # H-226 B5f: Systemjob ueber alle Mandanten (Referenzkurse der
+        # Positionen); recommendation_positions steht unter RLS.
+        with system_session() as db:
             return run_daily_market_data_refresh(db)
     except Exception:  # noqa: BLE001
         logger.exception("daily_market_data_refresh failed")

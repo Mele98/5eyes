@@ -6,7 +6,8 @@ import sys
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Generator
+from contextlib import contextmanager
+from typing import Any, Generator, Iterator
 
 from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.engine import Engine
@@ -39,7 +40,11 @@ from core.mandate_evidence_tenant_boundary import (
     create_sqlite_guards_after_metadata_create,
     ensure_sqlite_mandate_evidence_tenant_boundary,
     tenant_index_name,
+    PG002_TABLES as PG002_TENANT_DIRECT_TABLES,  # H-226 B5f (AC-66)
+    ensure_sqlite_pg002_tenant_direct,
+    register_tenant_derivation,
 )
+from services.tenant_context import attach_tenant_context_reset, operator_bypass, reset_tenant_context
 
 try:
     import sqlcipher3  # type: ignore
@@ -300,7 +305,6 @@ def create_app_engine(
     if app_engine.dialect.name == "sqlite":
         attach_sqlite_pragmas(app_engine, db_key=db_key)
     elif app_engine.dialect.name.startswith("postgresql"):
-        from services.tenant_context import attach_tenant_context_reset
         attach_tenant_context_reset(app_engine)
         if server_pg:
             attach_server_session_timeouts(app_engine)
@@ -425,6 +429,24 @@ class Base(DeclarativeBase):
 # Mandats-Evidenz (core/mandate_evidence_tenant_boundary.py). Metadata-Hook:
 # laeuft nach create_all, wenn mandates und alle Evidenztabellen existieren.
 event.listen(Base.metadata, "after_create", create_sqlite_guards_after_metadata_create)
+# H-226 B5f (AC-66): tenant_id der 30 bisher abgeleiteten Tabellen aus dem
+# Eltern-Datensatz (ORM beider Dialekte; Funktion und Trigger bei create_all
+# auf PostgreSQL). An der Basisklasse, gilt auch fuer spaeter gemappte Modelle.
+register_tenant_derivation(Base)
+
+
+@contextmanager
+def system_session() -> Iterator[Session]:
+    """H-226 B5f: Sitzung eines Systemprozesses ueber alle Mandanten (Worker-
+    Jobs ohne Benutzer, z. B. Referenzkurse der Positionen). Ausdruecklich im
+    Operator-Bypass; unter PostgreSQL wirkt er nur fuer Mitglieder der
+    Vertrauensrolle (AC-65). Nie fuer Anfragen von Personen verwenden."""
+    db = SessionLocal()
+    try:
+        with operator_bypass(db):
+            yield db
+    finally:
+        db.close()
 
 
 def get_db() -> Generator[Session, None, None]:
@@ -433,7 +455,6 @@ def get_db() -> Generator[Session, None, None]:
         yield db
     finally:
         try:
-            from services.tenant_context import reset_tenant_context
             reset_tenant_context(db)
         except Exception:
             pass
@@ -1096,6 +1117,7 @@ GOAL_REVISION_DECISION_SQLITE_TABLE_DDL: tuple[str, ...] = (
     goal_id                       TEXT NOT NULL,
     mandate_id                    TEXT NOT NULL,
     client_id                     TEXT,
+    tenant_id                     TEXT,
     sequence_no                   INTEGER NOT NULL CHECK(sequence_no >= 1),
     previous_decision_id          TEXT,
     goal_snapshot_hash            TEXT NOT NULL,
@@ -2529,6 +2551,10 @@ def ensure_runtime_columns(target_engine: Engine | None = None) -> None:
             ('previous_next_due_at', 'TEXT'),
         ],
     }
+    # H-226 B5f (AC-66): tenant_id der 30 bisher abgeleiteten Tabellen
+    # (Rueckfuellung: core/pg002_tenant_direct.ensure_sqlite_pg002_tenant_direct).
+    for _pg002_table in PG002_TENANT_DIRECT_TABLES:
+        additive_columns.setdefault(_pg002_table, []).append(('tenant_id', 'TEXT'))
     inspector = inspect(target_engine)
     # WP1 (Home-Bias/CMA-Parametrisierung pro Jurisdiktion, 2026-07-30):
     # gesetzt, wenn 'status' auf capital_market_assumptions in DIESEM Lauf
@@ -4356,6 +4382,10 @@ def _run_sqlite_legacy_schema_maintenance(target_engine: Engine | None = None) -
     """Run the backwards-compatible schema repair path for SQLite only."""
     eng = _resolve_engine(target_engine)
     ensure_runtime_columns(eng)
+    # H-226 B5f (AC-66): tenant_id der 30 abgeleiteten Tabellen VOR jedem
+    # ORM-Zugriff ergaenzen; die Rueckfuellung wird nach dem Mandanten-
+    # Backfill in init_db vervollstaendigt (idempotent).
+    ensure_sqlite_pg002_tenant_direct(eng)
     ensure_current_anchor_unique_indexes(eng)
     # UPGRADE-PATH-CHECK-DRIFT-001: erweiterte CHECK-IN-Listen des
     # Referenzschemas erreichten bestehende DBs nie (CREATE TABLE IF NOT EXISTS).
@@ -4479,6 +4509,8 @@ def init_db(target_engine: Engine | None = None) -> None:
         # PG-002 (Red-Team 2026-10-28): Depot-Snapshots und Vor-Ort-Signatur
         # ebenso erst nach dem Mandats-Backfill an den Mandanten binden.
         ensure_sqlite_mandate_evidence_tenant_boundary(eng)
+        # H-226 B5f (AC-66): die 30 abgeleiteten Tabellen ebenso.
+        ensure_sqlite_pg002_tenant_direct(eng)
     # Postgres/RLS: SQLite bleibt unveraendert; PostgreSQL erzwingt die
     # Tenant-Isolation zusaetzlich auf Datenbankebene.
     # PG-003 (Codex-Audit 2026-08-25): ensure_postgres_tenant_not_null() lief

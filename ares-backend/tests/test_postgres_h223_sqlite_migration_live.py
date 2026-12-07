@@ -410,3 +410,24 @@ def test_passwordless_target_uses_protected_passfile(source, target, tmp_path, m
     assert migrator.main(["--source", source.url.database, "--target", bare]) == 0
     assert f":{url.password}@" not in capsys.readouterr().err
     assert _count(target, "clients") == 1
+
+
+def test_source_without_tenant_column_arrives_with_derived_tenant(source, target):
+    """H-226 B5f (AC-66): eine zuletzt mit aelterer Version gestartete Quelle
+    hat die tenant_id der 30 abgeleiteten Tabellen noch nicht. Der Umzug fuellt
+    sie im Ziel aus dem Eltern-Datensatz; ohne Eltern bliebe sie NULL."""
+    with source.begin() as conn:
+        conn.execute(text(
+            "INSERT INTO cashflows (id, client_id, cashflow_type, label, amount_rappen, currency, frequency, "
+            "nature, is_inflation_linked, is_active, is_included, created_at, updated_at) VALUES "
+            "('cf-alt', 'c-1', 'Income', 'Lohn', 1, 'CHF', 'jährlich', 'wiederkehrend', 0, 1, 1, :n, :n)"),
+            {"n": NOW})
+        conn.execute(text("DROP INDEX IF EXISTS ix_cashflows_tenant_id"))
+        conn.execute(text("ALTER TABLE cashflows DROP COLUMN tenant_id"))
+    with source.connect() as conn:
+        conn.exec_driver_sql("PRAGMA wal_checkpoint(TRUNCATE)")
+    source.dispose()
+    migrator.migrate(source, target)
+    with target.connect() as conn:
+        conn.execute(text("SELECT set_config('app.rls_bypass', 'on', false)"))
+        assert conn.execute(text("SELECT tenant_id FROM cashflows WHERE id = 'cf-alt'")).scalar() == "main"

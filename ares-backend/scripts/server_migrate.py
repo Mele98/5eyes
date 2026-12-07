@@ -55,7 +55,10 @@ def main(argv: list[str] | None = None) -> int:
         # H-226 B2: Kundenschluessel verpacken (Altbestand) bzw. auf die aktuelle
         # Schluesselversion umverpacken; Ergebnis ohne Schluesselmaterial.
         with Session(bind=engine) as db:
-            result["client_pii_keys"] = rewrap_client_pii_keys(db)
+            # H-226 B5f: client_pii_keys steht unter RLS -- der Migrator liest
+            # alle Mandanten ausdruecklich im Operator-Bypass (wie die DEKs).
+            with operator_bypass(db):
+                result["client_pii_keys"] = rewrap_client_pii_keys(db)
             # H-226 B2b: Mandanten-DEKs (Master-KEK -> Provider, Rotation).
             result["tenant_deks"] = rewrap_tenant_deks_to_provider(db, read_scope=operator_bypass)
             db.commit()

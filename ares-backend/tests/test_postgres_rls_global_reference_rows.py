@@ -112,6 +112,10 @@ def _dummy_value(data_type: str, column: str, row_id: str):
 # risk_profile_signoffs: ck_risk_profile_signoff_binding_refs verlangt bei
 # 'decision' eine Decision-Referenz -> gueltige 'no_override'-Bindung.
 _VALID_ROW_VALUES: dict[str, dict[str, object]] = {
+    # H-226 B5f: ck_client_pii_keys_shredded -- Schluessel oder Vernichtung.
+    "client_pii_keys": {"key_material": "material-probe"},
+    # H-226 B5f: ck_goal_revision_new_status erlaubt genau einen Wert.
+    "goal_revision_decisions": {"new_status": "nachrangiges_wunschziel"},
     "risk_profile_signoffs": {
         "override_binding": "no_override",
         "override_decision_id": None,
@@ -224,7 +228,7 @@ def _seed_row(conn, schema: str, table: str, row_id: str, tenant_id: str | None)
         # N-873-01: ux_audit_log_sequence (Alembic e2f9a4c7b1d8) -> eindeutige
         # Sequenz je Zeile; eine feste 1 kollidiert ab der zweiten Zeile.
         values["sequence"] = next(_AUDIT_SEQUENCES)
-    values["id"] = row_id
+    values[_KEY_COLUMN.get(table, "id")] = row_id
     values["tenant_id"] = tenant_id
     names = list(values)
     conn.execute(
@@ -354,8 +358,14 @@ def _session(ctx):
     return sessionmaker(bind=ctx["engine"])()
 
 
+# Mandantentabellen ohne Spalte ``id``: Primaerschluessel als Zeilenkennung
+# (H-226 B5f: client_pii_keys ist seit AC-66 tenant_direct, Schluessel client_id).
+_KEY_COLUMN: dict[str, str] = {"client_pii_keys": "client_id"}
+
+
 def _ids(db, table: str) -> set[str]:
-    return {row[0] for row in db.execute(text(f"SELECT id FROM {_qi(table)}")).all()}
+    key = _KEY_COLUMN.get(table, "id")
+    return {row[0] for row in db.execute(text(f"SELECT {_qi(key)} FROM {_qi(table)}")).all()}
 
 
 # --- Inventar --------------------------------------------------------------

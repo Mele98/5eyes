@@ -70,9 +70,23 @@ def pg(monkeypatch):
         admin.dispose()
 
 
+def _ensure_client(conn, client_id: str) -> None:
+    """H-226 B5f (AC-66): ein Kundenschluessel braucht seinen Kunden (der
+    Trigger leitet den Mandanten daraus ab; verwaiste Schluessel sperrt er)."""
+    from tests.test_tenant_database_boundary import _raw_insert
+
+    if not conn.execute(text("SELECT 1 FROM tenants WHERE id = 't-k'")).scalar():
+        _raw_insert(conn, "tenants", id="t-k", display_name="t-k", slug="t-k")
+        _raw_insert(conn, "users", id="adv-k", username="adv-k", tenant_id="t-k", role="advisor")
+    if not conn.execute(text("SELECT 1 FROM clients WHERE id = :c"), {"c": client_id}).scalar():
+        _raw_insert(conn, "clients", id=client_id, client_number=f"N-{client_id}", tenant_id="t-k",
+                    advisor_id="adv-k")
+
+
 def _insert_legacy(engine, client_id: str) -> str:
     key = base64.urlsafe_b64encode(os.urandom(32)).decode()
     with engine.begin() as conn:
+        _ensure_client(conn, client_id)
         conn.execute(text("INSERT INTO client_pii_keys (client_id, key_id, key_material, created_at) "
                           "VALUES (:c, :k, :m, '2026-12-06T00:00:00Z')"),
                      {"c": client_id, "k": uuid.uuid4().hex, "m": key})

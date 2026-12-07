@@ -26,7 +26,7 @@ table therefore cannot ship unclassified.
 """
 from __future__ import annotations
 
-INVENTORY_VERSION = "2026-11-21.1"
+INVENTORY_VERSION = "2026-12-07.1"
 
 TENANT_DIRECT = "tenant_direct"
 GLOBAL_REFERENCE = "global_reference"
@@ -147,6 +147,38 @@ TENANT_DIRECT_TABLES: frozenset[str] = frozenset({
     # H-226 B5c: Feldhoheit je Integrationsclient; Sync-Ledger der Fachwirkungen.
     "api_field_authority_events",
     "sync_ledger",
+    # H-226 B5f (AC-66): die 30 bisher abgeleiteten Tabellen mit Kunden-/
+    # Mandatsbezug -- tenant_id aus dem Eltern-Datensatz (core/mandate_evidence_tenant_boundary.py, PG002_TABLES).
+    "advisory_log",
+    "cashflows",
+    "client_due_diligence",
+    "client_knowledge",
+    "client_logins",
+    "client_nationalities",
+    "client_opt_history",
+    "client_pii_keys",
+    "client_tax_residencies",
+    "conflict_of_interest_disclosures",
+    "contract_documents",
+    "financial_coverage_attestations",
+    "goal_lifecycle_transitions",
+    "goal_revision_decisions",
+    "goals",
+    "mandate_baustein_selections",
+    "mandate_report_notes",
+    "optimizer_runs",
+    "planning_assumptions",
+    "portfolio_handoffs",
+    "product_eligibility_decisions",
+    "recommendation_holdings",
+    "recommendation_positions",
+    "recommendation_runs",
+    "review_triggers",
+    "risk_assessment_answers",
+    "risk_assessments",
+    "strategy_snapshots",
+    "suitability_checks",
+    "target_allocations",
     # PG-002 (Closure-Review PR #666): bisher nur transitiv ueber clients.
     "wealth_inflows",
     "wealth_positions",
@@ -208,43 +240,17 @@ SYSTEM_ONLY_TABLES: frozenset[str] = frozenset({
 # (column, parent table): the route along which the tenant is derived today.
 TENANT_DERIVED_TABLES: dict[str, tuple[str, str]] = {
     "adviser_registrations": ("user_id", "users"),
-    "advisory_log": ("mandate_id", "mandates"),
-    "cashflows": ("client_id", "clients"),
-    "client_due_diligence": ("client_id", "clients"),
-    "client_knowledge": ("client_id", "clients"),
-    "client_logins": ("client_id", "clients"),
-    "client_nationalities": ("client_id", "clients"),
-    "client_opt_history": ("client_id", "clients"),
-    "client_pii_keys": ("client_id", "clients"),
-    "client_tax_residencies": ("client_id", "clients"),
-    "conflict_of_interest_disclosures": ("mandate_id", "mandates"),
-    "contract_documents": ("mandate_id", "mandates"),
-    "financial_coverage_attestations": ("mandate_id", "mandates"),
-    "goal_lifecycle_transitions": ("mandate_id", "mandates"),
-    "goal_revision_decisions": ("mandate_id", "mandates"),
-    "goals": ("mandate_id", "mandates"),
-    "mandate_baustein_selections": ("mandate_id", "mandates"),
-    "mandate_report_notes": ("mandate_id", "mandates"),
-    "optimizer_runs": ("mandate_id", "mandates"),
-    "planning_assumptions": ("mandate_id", "mandates"),
-    "portfolio_handoffs": ("mandate_id", "mandates"),
-    "product_eligibility_decisions": ("snapshot_id", "product_eligibility_snapshots"),
-    "recommendation_holdings": ("run_id", "recommendation_runs"),
-    "recommendation_positions": ("run_id", "recommendation_runs"),
-    "recommendation_runs": ("mandate_id", "mandates"),
     "refresh_tokens": ("user_id", "users"),
-    "review_triggers": ("mandate_id", "mandates"),
-    "risk_assessment_answers": ("assessment_id", "risk_assessments"),
-    "risk_assessments": ("mandate_id", "mandates"),
-    "strategy_snapshots": ("mandate_id", "mandates"),
-    "suitability_checks": ("mandate_id", "mandates"),
-    "target_allocations": ("mandate_id", "mandates"),
 }
 
 
 # tenant_direct tables without an own client_id/mandate_id column: the route
 # to the client/mandate (for the erasure inventory and the ratchet below).
 TENANT_DIRECT_PARENT_ROUTES: dict[str, tuple[str, str]] = {
+    "product_eligibility_decisions": ("snapshot_id", "product_eligibility_snapshots"),
+    "recommendation_holdings": ("run_id", "recommendation_runs"),
+    "recommendation_positions": ("run_id", "recommendation_runs"),
+    "risk_assessment_answers": ("assessment_id", "risk_assessments"),
     "advisory_dependency_edges": ("envelope_id", "advisory_decision_envelopes"),
     "advisory_envelope_bindings": ("envelope_id", "advisory_decision_envelopes"),
     "holdings_valuation_rows": ("snapshot_id", "holdings_valuation_snapshots"),
@@ -255,41 +261,8 @@ TENANT_DIRECT_PARENT_ROUTES: dict[str, tuple[str, str]] = {
 # with a client/mandate reference is allowed ONLY when listed here with a
 # reason. New tables get tenant_id directly (pattern:
 # core/mandate_evidence_tenant_boundary.py). The list only shrinks.
-_LEGACY_REASON = (
-    "Altbestand vor der PG-002-Ratsche (2026-10-30): Mandant nur transitiv "
-    "(siehe TENANT_DERIVED_TABLES); offen: tenant_id direkt + Guard + Backfill."
-)
+# H-226 B5f (AC-66): seit 2026-12-07 leer.
 TENANT_DERIVED_BACKLOG: dict[str, str] = {
-    "advisory_log": _LEGACY_REASON,
-    "cashflows": _LEGACY_REASON,
-    "client_due_diligence": _LEGACY_REASON,
-    "client_knowledge": _LEGACY_REASON,
-    "client_logins": _LEGACY_REASON,
-    "client_nationalities": _LEGACY_REASON,
-    "client_opt_history": _LEGACY_REASON,
-    "client_pii_keys": _LEGACY_REASON,
-    "client_tax_residencies": _LEGACY_REASON,
-    "conflict_of_interest_disclosures": _LEGACY_REASON,
-    "contract_documents": _LEGACY_REASON,
-    "financial_coverage_attestations": _LEGACY_REASON,
-    "goal_lifecycle_transitions": _LEGACY_REASON,
-    "goal_revision_decisions": _LEGACY_REASON,
-    "goals": _LEGACY_REASON,
-    "mandate_baustein_selections": _LEGACY_REASON,
-    "mandate_report_notes": _LEGACY_REASON,
-    "optimizer_runs": _LEGACY_REASON,
-    "planning_assumptions": _LEGACY_REASON,
-    "portfolio_handoffs": _LEGACY_REASON,
-    "product_eligibility_decisions": _LEGACY_REASON,
-    "recommendation_holdings": _LEGACY_REASON,
-    "recommendation_positions": _LEGACY_REASON,
-    "recommendation_runs": _LEGACY_REASON,
-    "review_triggers": _LEGACY_REASON,
-    "risk_assessment_answers": _LEGACY_REASON,
-    "risk_assessments": _LEGACY_REASON,
-    "strategy_snapshots": _LEGACY_REASON,
-    "suitability_checks": _LEGACY_REASON,
-    "target_allocations": _LEGACY_REASON,
 }
 
 _CLIENT_MANDATE_COLUMNS = frozenset({"client_id", "mandate_id"})

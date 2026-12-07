@@ -87,7 +87,7 @@ from core.db_integrity import is_check_constraint_violation
 from core.evidence import ADVISORY_ENVELOPE_SEAL_SCHEMA
 from core.presentation_rounding import ROUNDING_POLICY_VERSION
 from core.reason_codes import DomainError, ReasonCode
-from database import new_uuid
+from database import ADVISORY_TENANT_BOUNDARY_COLUMNS, new_uuid
 from models.allocation import ReferencePackage, TargetAllocation
 from models.review import RecommendationPosition, RecommendationRun
 from models.snapshots import (
@@ -147,7 +147,10 @@ class AdvisoryEnvelopeError(DomainError):
 
 
 def _columns(model: Any) -> list[str]:
-    skip = _VOLATILE.get(model.__tablename__, frozenset())
+    # H-226 B5f: tenant_id (Mandantengrenze, KN3-B) ist nie Teil eines
+    # Kind-Hashes -- auch nicht der seit B5f vorhandenen Spalte an
+    # target_allocations/recommendation_runs/recommendation_positions.
+    skip = _VOLATILE.get(model.__tablename__, frozenset()) | ADVISORY_TENANT_BOUNDARY_COLUMNS
     return [attr.key for attr in sa_inspect(model).column_attrs if attr.key not in skip]
 
 

@@ -322,6 +322,13 @@ def _migrate_held(held: _HeldSource, target: Engine, meta: MetaData, *, dry_run:
                     for row in rows
                 ])
             report.tables[table.name] = len(rows)
+        # H-226 B5f (AC-66): Quellen ohne tenant_id-Spalte bzw. ohne
+        # Rueckfuellung (zuletzt mit aelterer Version gestartet) -- Mandant aus
+        # dem Eltern-Datensatz, Eltern vor Kindern; ohne Eltern bleibt NULL.
+        from core.mandate_evidence_tenant_boundary import PG002_TABLES, pg002_backfill_sql
+        for name in PG002_TABLES:
+            if name in names:
+                conn.execute(text(pg002_backfill_sql(name)))
         for name in names:
             conn.execute(text(f"ALTER TABLE {_qi(name)} ENABLE TRIGGER USER"))
         for table in ordered:

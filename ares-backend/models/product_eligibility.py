@@ -186,6 +186,8 @@ class ProductEligibilitySnapshot(Base):
 
 class ProductEligibilityDecision(Base):
     __tablename__ = "product_eligibility_decisions"
+    # H-226 B5f (AC-66): Mandant aus dem Eltern-Datensatz (core/mandate_evidence_tenant_boundary.py, PG002_TABLES).
+    tenant_id = Column(String, index=True)
 
     id = Column(String, primary_key=True)
     snapshot_id = Column(String, ForeignKey("product_eligibility_snapshots.id"), nullable=False)
