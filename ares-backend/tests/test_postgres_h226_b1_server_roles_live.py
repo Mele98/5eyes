@@ -78,9 +78,12 @@ def server_db(monkeypatch):
         monkeypatch.setattr(settings, key, value, raising=False)
     token = uuid.uuid4().hex[:12]
     schema, role, password = f"h226_{token}", f"h226_app_{token}", f"pw_{token}"
+    trust_role = f"h226_rt_{token}"  # H-226 B5d: Vertrauensrolle (<p>_runtime)
     admin = create_engine(POSTGRES_URL, future=True)
     with admin.begin() as conn:
         conn.execute(text(f"CREATE SCHEMA {_qi(schema)}"))
+        conn.execute(text(f"CREATE ROLE {_qi(trust_role)} NOLOGIN NOSUPERUSER NOBYPASSRLS"))
+    monkeypatch.setattr(settings, "db_rls_trust_role", trust_role, raising=False)
     scoped = _scoped_url(POSTGRES_URL, schema)
     owner = create_engine(scoped, future=True)
     app_url = make_url(scoped).set(username=role, password=password).render_as_string(hide_password=False)
@@ -91,6 +94,7 @@ def server_db(monkeypatch):
         monkeypatch.setattr(settings, "process_role", "web")
         with owner.begin() as conn:
             conn.execute(text(f"CREATE ROLE {_qi(role)} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD '{password}'"))
+            conn.execute(text(f"GRANT {_qi(trust_role)} TO {_qi(role)}"))
             conn.execute(text(f"GRANT USAGE ON SCHEMA {_qi(schema)} TO {_qi(role)}"))
             conn.execute(text(
                 f"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA {_qi(schema)} TO {_qi(role)}"))
@@ -102,7 +106,7 @@ def server_db(monkeypatch):
             return eng
 
         yield {"owner": owner, "admin": admin, "app_engine": app_engine, "schema": schema,
-               "role": role, "migrated": result}
+               "role": role, "trust_role": trust_role, "password": password, "migrated": result}
     finally:
         for eng in engines:
             eng.dispose()
@@ -110,6 +114,7 @@ def server_db(monkeypatch):
         with admin.begin() as conn:
             conn.execute(text(f"DROP SCHEMA IF EXISTS {_qi(schema)} CASCADE"))
             conn.execute(text(f"DROP ROLE IF EXISTS {_qi(role)}"))
+            conn.execute(text(f"DROP ROLE IF EXISTS {_qi(trust_role)}"))
         admin.dispose()
 
 

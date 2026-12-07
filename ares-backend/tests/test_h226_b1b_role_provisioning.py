@@ -24,9 +24,9 @@ NAMES = prov.RoleNames.from_prefix("ares")
 
 def test_only_process_roles_exist():
     """AC-27/AC-57: keine Datenbankrolle fuer Personen (Support, Pruefung, Export).
-    Die RLS-Sitzungsvariablen sind von jeder angemeldeten Rolle setzbar und damit
-    nur innerhalb der Ares-Prozesse eine Grenze."""
-    assert NAMES.all() == ("ares_owner", "ares_migrator", "ares_app", "ares_worker")
+    H-226 B5d: dazu die Vertrauensrolle ``ares_runtime`` ohne Login und ohne
+    eigene Rechte (nur ihre Mitglieder wirken mit den RLS-Sitzungsvariablen)."""
+    assert NAMES.all() == ("ares_owner", "ares_migrator", "ares_app", "ares_worker", "ares_runtime")
     assert prov.LOGIN_SUFFIXES == {"migrator", "app", "worker"}
     joined = "\n".join(prov.roles_phase_sql("ares", NAMES) + prov.grants_phase_sql("ares", NAMES, set()))
     for forbidden in ("readonly", "audit_export", "support"):
@@ -38,7 +38,7 @@ def test_every_role_is_unprivileged_and_owner_cannot_log_in():
     for role in NAMES.all():
         alter = next(s for s in sql if s.startswith(f'ALTER ROLE "{role}"'))
         assert prov.ROLE_FLAGS in alter
-        assert ("NOLOGIN" in alter) == (role == "ares_owner")
+        assert ("NOLOGIN" in alter) == (role in ("ares_owner", "ares_runtime"))
 
 
 def test_schema_owned_by_owner_and_public_stripped():

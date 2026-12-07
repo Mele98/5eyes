@@ -85,14 +85,38 @@ aus. Phase `roles` vor dem Migrator, Phase `grants` nach jedem Migratorlauf.
 | `<p>_owner` | nie | besitzt Schema und alle Objekte |
 | `<p>_migrator` | ja | Mitglied von owner, arbeitet über `options=-c role=<p>_owner` |
 | `<p>_app` / `<p>_worker` | ja | lesen/schreiben, kein DDL, kein CREATE im Schema |
+| `<p>_runtime` | nie | Vertrauensrolle ohne eigene Rechte; Mitglieder: app, worker, owner |
 
-Bewusst **keine Datenbankrolle für Personen** (Support, Prüfung, Export): Die
-RLS-Policies werten Sitzungsvariablen aus, die jede angemeldete Rolle selbst
-setzen kann. Sie sind eine Grenze der Ares-Prozesse, kein Schutz gegen eine
-direkt angemeldete Person. Lesen, Prüfen und Exportieren laufen über die App
-(Rollen und Audit); das Betreiberkonto sieht keine Kundeninhalte. Direkte
-Plattformzugriffe protokolliert das Institut (`ops.privileged_read_audit_policy`).
-Die Bindung der RLS-Umgehung an eine Rollenmitgliedschaft ist geplant (AC-65, B5).
+**Vertrauensrolle (B5d, AC-65):**
+- Die RLS-Policies werten die Sitzungsvariablen `app.tenant_id` und
+  `app.rls_bypass` nur für Mitglieder von `<p>_runtime` aus. Eine andere
+  Datenbankrolle, die das Institut später anlegt und berechtigt (zum Beispiel
+  für Auswertungen), sieht und schreibt in den Tabellen unter RLS nichts, auch
+  wenn sie die Variablen selbst setzt.
+- `DB_RLS_TRUST_ROLE` (Pflicht im Serverprofil) nennt die Rolle. Der Migrator
+  bindet die Prüffunktion daran und bricht ab, wenn die Rolle fehlt
+  (`RLS_TRUST_ROLE_MISSING`) oder er selbst nicht Mitglied ist
+  (`RLS_TRUST_ROLE_NOT_GRANTED`).
+- Web und Worker starten nur mit exakter Bindung (`SERVER_RLS_TRUST_UNBOUND`)
+  und eigener Mitgliedschaft (`SERVER_RLS_TRUST_NOT_GRANTED`).
+- `<p>_runtime` nie an weitere Rollen vergeben.
+- **Update auf ein Release mit B5d:** zuerst Phase `roles` erneut ausführen.
+  Sie legt `<p>_runtime` an und vergibt sie in derselben Transaktion an app,
+  worker und owner. Danach `DB_RLS_TRUST_ROLE` setzen und den Migrator starten.
+  Fehlt die Rolle, bricht der Migrator vor jeder Änderung ab. Bereits laufende
+  Prozesse behalten damit ihren Zugriff, weil ihre Rollen Mitglied sind, bevor
+  die neuen Policies gelten.
+
+Bewusst **keine Datenbankrolle für Personen** (Support, Prüfung, Export).
+Lesen, Prüfen und Exportieren laufen über die App (Rollen und Audit); das
+Betreiberkonto sieht keine Kundeninhalte. Direkte Plattformzugriffe
+protokolliert das Institut (`ops.privileged_read_audit_policy`).
+
+**Offen (AC-66, PG-002):** 32 Tabellen mit Kunden- oder Mandatsbezug (zum
+Beispiel Ziele, Cashflows, Sorgfaltspflichten, Verträge, Risikoprofile) haben
+noch keine eigene `tenant_id`. Sie sind heute über ihre Eltern (Kunde, Mandat)
+und die Abfragen der App getrennt, nicht durch RLS in der Datenbank. Die Liste
+steht in `services/tenant_scope_inventory.py` und darf nur schrumpfen.
 
 Alle Rollen sind NOSUPERUSER, NOBYPASSRLS, NOCREATEDB, NOCREATEROLE,
 NOREPLICATION; `PUBLIC` hat keine Rechte. Der Migrator verweigert in
@@ -272,7 +296,7 @@ Unter `/api/v1` gilt für alle Antworten:
     (AC-32).
 
 Offen in B5: Lebenszyklus der API-Versionen (`api.lifecycle_policy`,
-Owner-Entscheid) und AC-65 (RLS-Bypass an eine Rollenmitgliedschaft binden).
+Owner-Entscheid) und AC-66 (RLS für die 32 abgeleiteten Tabellen, siehe B1b).
 Konfliktfälle von Importen (Quarantäne, `source_version`, Tombstones) folgen
 mit B6.
 

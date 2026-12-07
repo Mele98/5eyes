@@ -8,8 +8,8 @@ Migrator meldet sich als ``<p>_migrator`` an und arbeitet ueber
 * alle Objekte gehoeren ``<p>_owner``; keine Rolle ist Superuser/BYPASSRLS/
   CREATEROLE/CREATEDB; ``PUBLIC`` hat kein Recht an Schema oder Tabellen;
 * app/worker: Web-Pruefung gruen, Schreiben ja, ``CREATE TABLE`` nein;
-* keine Datenbankrolle fuer Personen: nur owner (ohne Login), migrator, app,
-  worker existieren mit dem Praefix;
+* keine Datenbankrolle fuer Personen: nur owner und runtime (ohne Login),
+  migrator, app, worker existieren mit dem Praefix;
 * Default-Privileges: eine spaeter vom Migrator angelegte Tabelle ist fuer
   app nutzbar, fuer PUBLIC nicht;
 * die Phasen sind idempotent (zweiter Lauf ohne Fehler).
@@ -85,6 +85,7 @@ def matrix(monkeypatch):
     token = uuid.uuid4().hex[:10]
     schema, prefix, password = f"h226m_{token}", f"h226m_{token}", f"pw_{token}"
     names = prov.RoleNames.from_prefix(prefix)
+    monkeypatch.setattr(settings, "db_rls_trust_role", names.runtime, raising=False)  # H-226 B5d
     admin = create_engine(POSTGRES_URL, future=True)
     engines = []
 
@@ -98,7 +99,7 @@ def matrix(monkeypatch):
         with admin.begin() as conn:
             _apply(conn, prov.roles_phase_sql(schema, names))
             for role in names.all():
-                if role != names.owner:
+                if role not in (names.owner, names.runtime):
                     conn.execute(text(f'ALTER ROLE "{role}" PASSWORD \'{password}\''))
         migrator = login(names.migrator, as_role=names.owner)
         migrated = run_migrator(migrator)
@@ -106,7 +107,7 @@ def matrix(monkeypatch):
             tables = prov._existing_tables(conn, schema)
             _apply(conn, prov.grants_phase_sql(schema, names, tables))
         monkeypatch.setattr(settings, "process_role", "web")
-        yield {"admin": admin, "names": names, "schema": schema, "login": login,
+        yield {"admin": admin, "names": names, "schema": schema, "login": login, "password": password,
                "migrated": migrated, "migrator": migrator, "tables": tables}
     finally:
         for eng in engines:
@@ -148,10 +149,10 @@ def test_every_object_belongs_to_owner_and_no_role_is_privileged(matrix):
             "SELECT rolname, rolsuper, rolbypassrls, rolcreaterole, rolcreatedb, rolreplication, rolcanlogin "
             "FROM pg_roles WHERE rolname = ANY(:r)"), {"r": list(names.all())}).all()
     assert owners == {names.owner}
-    assert len(flags) == 4
+    assert len(flags) == 5
     for name, sup, bypass, createrole, createdb, repl, login in flags:
         assert not (sup or bypass or createrole or createdb or repl), name
-        assert login == (name != names.owner), name
+        assert login == (name not in (names.owner, names.runtime)), name
 
 
 def test_public_has_no_privilege(matrix):
@@ -241,12 +242,14 @@ def test_runtime_roles_are_not_owner_nosuperuser_nobypassrls(matrix, which):
 
 
 def test_no_database_role_for_persons(matrix):
-    """AC-27/AC-57: mit dem Praefix existieren nur die vier Prozessrollen; die
-    einzigen Anmelderollen sind migrator, app und worker."""
+    """AC-27/AC-57: mit dem Praefix existieren nur die vier Prozessrollen und
+    die Vertrauensrolle (B5d, ohne Login); die einzigen Anmelderollen sind
+    migrator, app und worker."""
     prefix = matrix["names"].owner.rsplit("_", 1)[0]
     with matrix["admin"].connect() as conn:
         rows = conn.execute(text(
             "SELECT rolname, rolcanlogin FROM pg_roles WHERE rolname LIKE :p ORDER BY rolname"),
             {"p": prefix + "\_%"}).all()
     names = matrix["names"]
-    assert dict(rows) == {names.app: True, names.migrator: True, names.owner: False, names.worker: True}
+    assert dict(rows) == {names.app: True, names.migrator: True, names.owner: False, names.worker: True,
+                          names.runtime: False}

@@ -11,15 +11,19 @@ Rolle               Login  Rechte
                            ``options=-c role=<p>_owner`` (einziger DDL-Pfad)
 ``<p>_app``         ja     Web: SELECT/INSERT/UPDATE/DELETE, Sequenzen; kein DDL
 ``<p>_worker``      ja     Worker: wie app (getrennt fuer Audit/Policy)
+``<p>_runtime``     nein   Vertrauensrolle ohne eigene Rechte; Mitglieder:
+                           app, worker, owner (AC-65, ``DB_RLS_TRUST_ROLE``)
 ==================  =====  ====================================================
 
 Bewusst **keine** Datenbankrolle fuer Personen (Support, Pruefung, Export):
-Die RLS-Policies werten die Sitzungsvariablen ``app.tenant_id`` und
-``app.rls_bypass`` aus, die jede angemeldete Rolle selbst setzen kann. Sie
-sind eine Vertrauensgrenze der Ares-Prozesse, kein Schutz gegen eine direkt
-angemeldete Person. Lesen, Pruefen und Exportieren laufen deshalb ueber die
-App (Rollen, Audit); direkte Plattformzugriffe protokolliert das Institut
-(``ops.privileged_read_audit_policy``).
+Lesen, Pruefen und Exportieren laufen ueber die App (Rollen, Audit); direkte
+Plattformzugriffe protokolliert das Institut
+(``ops.privileged_read_audit_policy``). Die RLS-Policies werten die
+Sitzungsvariablen ``app.tenant_id`` und ``app.rls_bypass`` nur fuer
+Mitglieder von ``<p>_runtime`` aus (H-226 B5d): eine andere Rolle, die das
+Institut spaeter anlegt und berechtigt, sieht unter RLS nichts, auch wenn
+sie die Variablen selbst setzt. ``<p>_runtime`` nie an weitere Rollen
+vergeben.
 
 Alle Rollen: NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION.
 ``PUBLIC`` verliert jedes Recht am Schema. Passwoerter bzw. Zertifikats-
@@ -47,9 +51,12 @@ import sys
 from dataclasses import dataclass
 
 _IDENT = re.compile(r"[a-z][a-z0-9_]{0,40}")
-ROLE_SUFFIXES = ("owner", "migrator", "app", "worker")
+ROLE_SUFFIXES = ("owner", "migrator", "app", "worker", "runtime")
 LOGIN_SUFFIXES = frozenset({"migrator", "app", "worker"})
 WRITE_SUFFIXES = ("app", "worker")
+# H-226 B5d: Mitglieder der Vertrauensrolle (owner fuer die Bypass-Schritte
+# des Migrators, der ueber -c role=<owner> arbeitet).
+TRUSTED_SUFFIXES = ("app", "worker", "owner")
 ROLE_FLAGS = "NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION"
 
 
@@ -63,6 +70,7 @@ class RoleNames:
     migrator: str
     app: str
     worker: str
+    runtime: str
 
     @classmethod
     def from_prefix(cls, prefix: str) -> "RoleNames":
@@ -98,6 +106,7 @@ def roles_phase_sql(schema: str, names: RoleNames) -> list[str]:
     owner = _q(names.owner)
     sql += [
         f"GRANT {owner} TO {_q(names.migrator)}",
+        f"GRANT {_q(names.runtime)} TO " + ", ".join(_q(getattr(names, s)) for s in TRUSTED_SUFFIXES),
         f"CREATE SCHEMA IF NOT EXISTS {_q(schema)} AUTHORIZATION {owner}",
         f"ALTER SCHEMA {_q(schema)} OWNER TO {owner}",
         f"REVOKE ALL ON SCHEMA {_q(schema)} FROM PUBLIC",

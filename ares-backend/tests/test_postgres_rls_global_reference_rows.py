@@ -550,6 +550,20 @@ def _reference_policies(engine, schema: str) -> dict[tuple[str, str], tuple[str,
     return {(r[0], r[1]): (r[2], r[3], r[4]) for r in rows}
 
 
+def _assert_runtime_extends(migrated: dict, runtime: dict) -> None:
+    """Gleiche Policies (Tabelle, Name, Befehl); jedes Praedikat der Migration
+    steht unveraendert im Laufzeit-Praedikat, das zusaetzlich die
+    Vertrauenspruefung ``ares_rls_session_trusted()`` verlangt (H-226 B5d)."""
+    assert set(runtime) == set(migrated)
+    for key, (cmd, *predicates) in migrated.items():
+        runtime_cmd, *runtime_predicates = runtime[key]
+        assert runtime_cmd == cmd, key
+        for old, new in zip(predicates, runtime_predicates):
+            assert bool(old) == bool(new), key
+            if old:
+                assert old in new and "ares_rls_session_trusted()" in new, (key, old, new)
+
+
 def test_migration_upgrade_downgrade_is_idempotent_and_matches_runtime(migration_schema):
     cfg, engine, schema = (
         migration_schema["cfg"], migration_schema["engine"], migration_schema["schema"],
@@ -574,10 +588,11 @@ def test_migration_upgrade_downgrade_is_idempotent_and_matches_runtime(migration
     }
     assert len(after_migration) == 4 * len(E2B7_REFERENCE_TABLES)
 
-    # Startup-Pfad (init_db) erzeugt exakt dieselben Policies.
+    # Startup-Pfad (init_db) erzeugt dieselben Policies, seit H-226 B5d (AC-65)
+    # zusaetzlich mit der Vertrauenspruefung vor dem unveraenderten Praedikat.
     with engine.begin() as conn:
         ensure_postgres_rls_policies(conn, table_names=sorted(E2B7_REFERENCE_TABLES))
-    assert _reference_policies(engine, schema) == after_migration
+    _assert_runtime_extends(after_migration, _reference_policies(engine, schema))
 
     command.downgrade(cfg, MIGRATION_DOWN_REVISION)
     downgraded = _reference_policies(engine, schema)
@@ -625,7 +640,7 @@ def test_t1_migration_policies_match_runtime_and_downgrade_cleanly(migration_sch
         ensure_postgres_rls_policies(
             conn, table_names=["product_sustainability_attributes", "sustainability_exclusion_standards"],
         )
-    assert policies() == after
+    _assert_runtime_extends(after, policies())
     command.downgrade(cfg, T1_DOWN_REVISION)
     assert policies() == {}
     command.upgrade(cfg, T1_REVISION)

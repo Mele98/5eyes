@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "register_version": "2026-12-07.4",
+  "register_version": "2026-12-07.5",
   "title": "Bedrohungsmodell Selbstbetrieb und Integration (H-226 B0)",
   "method": "STRIDE je Vertrauensgrenze: jede Grenze deckt alle sechs Klassen ab, entweder mit Missbrauchsfaellen oder mit einer begruendeten Disposition (stride_dispositions). status=existing verlangt konkrete Testdateien (evidence) und Testfunktionen (evidence_tests); status=planned wird im genannten Paket mit Negativtest geschlossen. Ein Paket ist erst abgeschlossen, wenn alle seine Faelle existing sind.",
   "stride": {
@@ -1091,7 +1091,27 @@
       "boundary": "TB-06",
       "stride": "E",
       "scenario": "Eine direkt angemeldete Datenbankrolle setzt die RLS-Sitzungsvariablen (app.tenant_id, app.rls_bypass) selbst.",
-      "control": "Kurzfristig: keine Datenbankrolle fuer Personen (AC-57). Ziel: Bypass-Praedikat an eine eigene Rollenmitgliedschaft binden, damit nur Ares-Prozesse ihn wirksam setzen koennen.",
+      "control": "RLS-Sitzungsvariablen wirken nur fuer Mitglieder der Vertrauensrolle <p>_runtime (app, worker, owner): jede Policy verlangt ares_rls_session_trusted() (Owner-Funktion, SECURITY INVOKER, fester Suchpfad, pg_catalog qualifiziert, InitPlan); Migrator bindet sie an DB_RLS_TRUST_ROLE, Web/Worker starten nur mit exakter Bindung und eigener Mitgliedschaft. Zusaetzlich keine Datenbankrolle fuer Personen (AC-57).",
+      "package": "B5",
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_postgres_h226_b5d_rls_trust_live.py",
+        "ares-backend/tests/test_h226_b5d_rls_trust.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_postgres_h226_b5d_rls_trust_live.py::test_foreign_role_setting_the_session_variables_sees_and_writes_nothing",
+        "ares-backend/tests/test_postgres_h226_b5d_rls_trust_live.py::test_own_search_path_with_forged_functions_does_not_help",
+        "ares-backend/tests/test_postgres_h226_b5d_rls_trust_live.py::test_web_refuses_an_unbound_or_foreign_bound_function",
+        "ares-backend/tests/test_postgres_h226_b5d_rls_trust_live.py::test_migrator_refuses_a_missing_or_foreign_trust_role",
+        "ares-backend/tests/test_h226_b5d_rls_trust.py::test_every_generated_policy_requires_the_trust_check"
+      ]
+    },
+    {
+      "id": "AC-66",
+      "boundary": "TB-06",
+      "stride": "I",
+      "scenario": "Ein Ares-Prozess liest oder schreibt durch einen Fehler in einer Abfrage Kundendaten einer anderen Firma in einer Tabelle ohne eigene tenant_id.",
+      "control": "Jede Tabelle mit Kunden- oder Mandatsbezug traegt tenant_id mit FORCE RLS und Mandanten-Guard (PG-002). Offen: 32 Tabellen sind heute nur transitiv ueber ihre Eltern (Kunde/Mandat) und die App-Abfragen geschuetzt; Rueckstand in services/tenant_scope_inventory.TENANT_DERIVED_BACKLOG, die Liste darf nur schrumpfen.",
       "package": "B5",
       "status": "planned",
       "evidence": [],

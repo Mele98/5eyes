@@ -101,16 +101,140 @@ REFERENCE_POLICY_NAMES: tuple[str, ...] = (
 )
 
 
+# H-226 B5d (AC-65): Die Sitzungsvariablen ``app.tenant_id``/``app.rls_bypass``
+# kann jede angemeldete Rolle selbst setzen. Wirksam werden sie nur fuer
+# Mitglieder der Vertrauensrolle der Ares-Prozesse (``<p>_runtime``,
+# scripts/provision_postgres_roles.py): jede Policy verlangt zusaetzlich
+# ``ares_rls_session_trusted()``. Eine andere Rolle sieht und schreibt unter
+# RLS nichts, egal welche Variablen sie setzt.
+#
+# * Die Funktion gehoert dem Tabellen-Owner, ist SECURITY INVOKER, prueft
+#   ``pg_catalog.pg_has_role(current_user, <rolle>, 'MEMBER')`` und hat einen
+#   festen ``search_path`` (eine Sitzung kann ``pg_has_role`` nicht ueber
+#   ihren eigenen Suchpfad ersetzen).
+# * ``(SELECT ...)`` macht daraus einen InitPlan: einmal je Abfrage, nicht je
+#   Zeile. Policies speichern die Funktion als OID; der Name wird nur beim
+#   Anlegen durch den Owner aufgeloest.
+# * Ungebunden (``SELECT true``) bleibt sie nur ausserhalb des Serverprofils
+#   (Desktop/Entwicklung); im Serverprofil bindet der Migrator sie an
+#   ``DB_RLS_TRUST_ROLE`` und Web/Worker starten nur mit exakt dieser Bindung.
+TRUST_FUNCTION = "ares_rls_session_trusted"
+TRUST_ROLE_RE = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
+_TRUST_EXPR = f"(SELECT {TRUST_FUNCTION}())"
+
+
+class PostgresRlsTrustError(RuntimeError):
+    """H-226 B5d: Vertrauensrolle der RLS-Sitzungsvariablen fehlt, ist nicht
+    gewaehrt oder die Funktion ist nicht exakt gebunden. Fail-closed."""
+
+    def __init__(self, reason_code: str, detail: str) -> None:
+        super().__init__(f"{reason_code}: {detail}")
+        self.reason_code = reason_code
+
+
+def trust_function_body(role: str | None) -> str:
+    """Funktionskoerper; ``None`` = ungebunden (nur ausserhalb des Serverprofils)."""
+    if role is None:
+        return " SELECT true "
+    if not TRUST_ROLE_RE.match(role):
+        raise PostgresRlsTrustError("RLS_TRUST_ROLE_INVALID", "DB_RLS_TRUST_ROLE muss [a-z][a-z0-9_]* sein.")
+    return f" SELECT pg_catalog.pg_has_role(current_user, '{role}', 'MEMBER') "
+
+
+def trust_function_sql(role: str | None) -> str:
+    return (
+        f"CREATE OR REPLACE FUNCTION {TRUST_FUNCTION}() RETURNS boolean LANGUAGE sql STABLE "
+        f"SECURITY INVOKER SET search_path = pg_catalog, pg_temp AS ${TRUST_FUNCTION}${trust_function_body(role)}"
+        f"${TRUST_FUNCTION}$"
+    )
+
+
+_TRUST_STATE_SQL = text(
+    "SELECT p.prosrc, p.prosecdef, p.provolatile, p.proconfig::text, "
+    "p.proowner = n.nspowner AS owner_ok "
+    "FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace "
+    "WHERE p.proname = :f AND n.nspname = current_schema() AND p.pronargs = 0"
+)
+
+
+def _trust_state(conn: Connection):
+    return conn.execute(_TRUST_STATE_SQL, {"f": TRUST_FUNCTION}).first()
+
+
+def _configured_trust_role() -> str | None:
+    role = getattr(_settings(), "db_rls_trust_role", None)
+    return str(role) if role else None
+
+
+def ensure_trust_function(conn: Connection) -> str | None:
+    """Owner-Pfad (Migrator/init_db): legt die Funktion an bzw. bindet sie an
+    die konfigurierte Rolle. Prueft vorher, dass die Rolle existiert und die
+    wirksame Rolle selbst Mitglied ist (sonst sperrte sich der Migrator fuer
+    seine eigenen Bypass-Schritte aus). Ohne Konfiguration bleibt eine
+    bestehende Bindung unveraendert; nur eine fehlende Funktion wird
+    ungebunden angelegt. Rueckgabe: gebundene Rolle oder ``None``."""
+    role = _configured_trust_role()
+    if role is None:
+        if _trust_state(conn) is None:
+            conn.execute(text(trust_function_sql(None)))
+        return None
+    preflight_trust_role(conn, role)
+    conn.execute(text(trust_function_sql(role)))
+    return role
+
+
+def preflight_trust_role(conn: Connection, role: str) -> None:
+    """Rolle existiert und die wirksame Rolle ist Mitglied. Der Migrator ruft
+    das vor Alembic auf (``run_migrator``), damit ein fehlender Rollenschritt
+    vor jeder Aenderung sperrt."""
+    trust_function_body(role)  # Namenspruefung vor jedem SQL
+    exists = conn.execute(text("SELECT 1 FROM pg_roles WHERE rolname = :r"), {"r": role}).scalar()
+    if not exists:
+        raise PostgresRlsTrustError("RLS_TRUST_ROLE_MISSING",
+                                    "Die Vertrauensrolle (DB_RLS_TRUST_ROLE) existiert nicht; "
+                                    "scripts/provision_postgres_roles.py --phase roles ausfuehren.")
+    member = conn.execute(text("SELECT pg_has_role(current_user, :r, 'MEMBER')"), {"r": role}).scalar()
+    if not member:
+        raise PostgresRlsTrustError("RLS_TRUST_ROLE_NOT_GRANTED",
+                                    "Die wirksame Rolle des Migrators ist nicht Mitglied der Vertrauensrolle.")
+
+
+def preflight_configured_trust_role(engine: Engine) -> None:
+    """Migrator-Vorpruefung (nur PostgreSQL mit konfigurierter Rolle)."""
+    role = _configured_trust_role()
+    if role is None or not _is_postgres(engine):
+        return
+    with engine.connect() as conn:
+        preflight_trust_role(conn, role)
+
+
+def verify_trust_function(conn: Connection, role: str) -> None:
+    """Web/Worker im Serverprofil: Funktion exakt an ``role`` gebunden (Koerper,
+    SECURITY INVOKER, STABLE, fester Suchpfad, Owner = Schema-Owner) und die
+    eigene Rolle ist Mitglied. Jede Abweichung sperrt den Start."""
+    state = _trust_state(conn)
+    expected = (trust_function_body(role), False, "s", "{\"search_path=pg_catalog, pg_temp\"}", True)
+    if state is None or tuple(state) != expected:
+        raise PostgresRlsTrustError("SERVER_RLS_TRUST_UNBOUND",
+                                    "Die RLS-Vertrauensfunktion ist nicht an DB_RLS_TRUST_ROLE gebunden; "
+                                    "Migrator mit derselben Konfiguration ausfuehren.")
+    member = conn.execute(text("SELECT pg_has_role(current_user, :r, 'MEMBER')"), {"r": role}).scalar()
+    if not member:
+        raise PostgresRlsTrustError("SERVER_RLS_TRUST_NOT_GRANTED",
+                                    "Die Datenbankrolle dieses Prozesses ist nicht Mitglied der "
+                                    "Vertrauensrolle (GRANT <p>_runtime TO <rolle>).")
+
+
 def _policy_predicate() -> str:
     tenant_expr = f"NULLIF(current_setting('{TENANT_GUC}', true), '')"
     bypass_expr = f"current_setting('{BYPASS_GUC}', true) = 'on'"
-    return f"(tenant_id::text = {tenant_expr} OR {bypass_expr})"
+    return f"({_TRUST_EXPR} AND (tenant_id::text = {tenant_expr} OR {bypass_expr}))"
 
 
 def _reference_read_predicate() -> str:
     tenant_expr = f"NULLIF(current_setting('{TENANT_GUC}', true), '')"
     bypass_expr = f"current_setting('{BYPASS_GUC}', true) = 'on'"
-    return f"(tenant_id::text = {tenant_expr} OR tenant_id IS NULL OR {bypass_expr})"
+    return f"({_TRUST_EXPR} AND (tenant_id::text = {tenant_expr} OR tenant_id IS NULL OR {bypass_expr}))"
 
 
 register_global_reference_tables(GLOBAL_REFERENCE_TABLES)
@@ -174,10 +298,14 @@ def _is_postgres(connectable: Engine | Connection) -> bool:
     return str(getattr(dialect, "name", "")).startswith("postgresql")
 
 
-def _hardened_mode() -> bool:
+def _settings():
     from config import settings
 
-    return settings.app_env in {"staging", "production"}
+    return settings
+
+
+def _hardened_mode() -> bool:
+    return _settings().app_env in {"staging", "production"}
 
 
 def _assert_rls_effective_role(conn: Connection) -> None:
@@ -323,6 +451,8 @@ def _execute_policy_ddl(conn: Connection, table_names: Iterable[str]) -> list[st
     expected_cache: dict = {}
     names = tuple(table_names)
     states = _reject_owner_membership(conn, names)
+    if any(state is not None and state.exact_owner for state in states.values()):
+        ensure_trust_function(conn)  # vor den Policies, die sie aufrufen
     for table_name in names:
         state = states[table_name]
         if state is None:
@@ -393,6 +523,11 @@ def verify_postgres_rls_without_ddl(
                 "SERVER_APP_ROLE_CAN_CREATE: Die Datenbankrolle darf im Schema Objekte anlegen; "
                 "CREATE auf dem Schema entziehen (Rollenmatrix, scripts/provision_postgres_roles.py)."
             )
+        role = _configured_trust_role()
+        if role is None:
+            raise PostgresRlsTrustError("RLS_TRUST_ROLE_MISSING",
+                                        "Web und Worker verlangen DB_RLS_TRUST_ROLE (AC-65).")
+        verify_trust_function(conn, role)
         for table_name in names:
             state = _table_state(conn, table_name)
             if state is None:

@@ -26,7 +26,11 @@ import database
 from database import SchemaNotReadyError, database_healthcheck, init_db
 from price_updater import start_price_scheduler, stop_price_scheduler
 from core.kek_provider import KeyContext, require_current_provider, unwrap_key, wrap_key
-from services.postgres_rls import verify_postgres_rls_without_ddl
+from services.postgres_rls import (
+    PostgresRlsTrustError,
+    preflight_configured_trust_role,
+    verify_postgres_rls_without_ddl,
+)
 
 SERVER_PROCESS_ROLE_NOT_HTTP = "SERVER_PROCESS_ROLE_NOT_HTTP"
 SERVER_PROCESS_ROLE_MISMATCH = "SERVER_PROCESS_ROLE_MISMATCH"
@@ -113,7 +117,10 @@ def verify_server_schema(target_engine: Engine | None = None) -> list[str]:
             database_healthcheck(db)
     except SchemaNotReadyError as exc:
         raise ServerProfileError(SERVER_SCHEMA_NOT_READY, str(exc)) from exc
-    checked = verify_postgres_rls_without_ddl(target_engine)
+    try:
+        checked = verify_postgres_rls_without_ddl(target_engine)
+    except PostgresRlsTrustError as exc:  # H-226 B5d: typisiert statt Traceback
+        raise ServerProfileError(exc.reason_code, str(exc)) from exc
     probe_kek_provider()
     return checked
 
@@ -155,7 +162,11 @@ def run_migrator(target_engine: Engine) -> dict[str, str]:
     check_migrator_identity(
         target_engine, hardened=database.settings.app_env in {"staging", "production"}
     )
-    init_db(target_engine)
+    try:
+        preflight_configured_trust_role(target_engine)  # H-226 B5d: vor Alembic, vor jeder Aenderung
+        init_db(target_engine)
+    except PostgresRlsTrustError as exc:  # H-226 B5d: Vertrauensrolle fehlt/nicht gewaehrt
+        raise ServerProfileError(exc.reason_code, str(exc)) from exc
     with Session(bind=target_engine) as db:
         database_healthcheck(db)
         revision = db.execute(text("SELECT version_num FROM alembic_version")).scalar()

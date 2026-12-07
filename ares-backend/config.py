@@ -713,6 +713,11 @@ class Settings(BaseSettings):
     db_statement_timeout_ms: int | None = None
     db_lock_timeout_ms: int | None = None
     db_idle_in_transaction_timeout_ms: int | None = None
+    # H-226 B5d (AC-65): Vertrauensrolle der RLS-Sitzungsvariablen
+    # (``<p>_runtime`` aus scripts/provision_postgres_roles.py). Nur ihre
+    # Mitglieder (Web, Worker, Owner/Migrator) wirken mit app.tenant_id /
+    # app.rls_bypass; im Serverprofil Pflicht.
+    db_rls_trust_role: str | None = None
     # H-226 B2 (ADR-016 E13): Schluesselprovider fuer Daten-Schluessel (DEKs).
     # "" = keiner (Desktop-Standard), "local" = Software-Schluesselbund nur fuer
     # Entwicklung/Test (in Produktion verweigert), pkcs11/kmip/kms = Backends des
@@ -1566,6 +1571,9 @@ def parse_schema_compatible_revisions(raw: str | None) -> frozenset[str]:
     return frozenset(part.strip() for part in str(raw or "").split(",") if part.strip())
 
 
+_DB_ROLE_RE = re.compile(r"[a-z][a-z0-9_]{0,62}")
+
+
 def _server_profile_problem(cfg: "Settings") -> str | None:
     """H-226 B1 (ADR-016 E1/E2/E14): Pflichten des Serverprofils.
 
@@ -1599,6 +1607,9 @@ def _server_profile_problem(cfg: "Settings") -> str | None:
                  if not _ALEMBIC_REVISION_RE.fullmatch(r))
     if bad:
         return "SCHEMA_COMPATIBILITY_INVALID: schema_compatible_revisions enthaelt ungueltige Revisionen."
+    if not cfg.db_rls_trust_role or not _DB_ROLE_RE.fullmatch(cfg.db_rls_trust_role):
+        return ("RLS_TRUST_ROLE_MISSING: db_rls_trust_role (Vertrauensrolle <p>_runtime der Rollenmatrix, "
+                "[a-z][a-z0-9_]*) ist im Serverprofil Pflicht (AC-65).")
     return None
 
 
