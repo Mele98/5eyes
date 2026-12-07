@@ -40,9 +40,10 @@ class ExternalReference(Base):
 class ApiIdempotencyRecord(Base):
     __tablename__ = "api_idempotency_records"
 
-    tenant_id = Column(String, ForeignKey("tenants.id"), primary_key=True)
-    source_client_id = Column(String, primary_key=True)
-    idempotency_key = Column(String, primary_key=True)
+    id = Column(String, primary_key=True)
+    tenant_id = Column(String, ForeignKey("tenants.id"), nullable=False)
+    source_client_id = Column(String, nullable=False)
+    idempotency_key = Column(String, nullable=False)
     method = Column(String, nullable=False)
     path = Column(String, nullable=False)
     body_sha256 = Column(String, nullable=False)
@@ -51,7 +52,10 @@ class ApiIdempotencyRecord(Base):
     created_at = Column(Integer, nullable=False)
     expires_at = Column(Integer, nullable=False)
 
-    __table_args__ = (Index("ix_api_idempotency_records_expires", "expires_at"),)
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "source_client_id", "idempotency_key", name="uq_api_idempotency_key"),
+        Index("ix_api_idempotency_records_expires", "expires_at"),
+    )
 
 
 SQLITE_EXTERNAL_REFERENCE_TRIGGERS = (

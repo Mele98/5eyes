@@ -65,9 +65,10 @@ def upgrade() -> None:
                     ["tenant_id", "object_type", "ares_object_id"])
     op.create_table(
         "api_idempotency_records",
-        sa.Column("tenant_id", sa.String(), sa.ForeignKey("tenants.id"), primary_key=True),
-        sa.Column("source_client_id", sa.String(), primary_key=True),
-        sa.Column("idempotency_key", sa.String(), primary_key=True),
+        sa.Column("id", sa.String(), primary_key=True),
+        sa.Column("tenant_id", sa.String(), sa.ForeignKey("tenants.id"), nullable=False),
+        sa.Column("source_client_id", sa.String(), nullable=False),
+        sa.Column("idempotency_key", sa.String(), nullable=False),
         sa.Column("method", sa.String(), nullable=False),
         sa.Column("path", sa.String(), nullable=False),
         sa.Column("body_sha256", sa.String(), nullable=False),
@@ -75,6 +76,7 @@ def upgrade() -> None:
         sa.Column("response_body", sa.Text(), nullable=False),
         sa.Column("created_at", sa.Integer(), nullable=False),
         sa.Column("expires_at", sa.Integer(), nullable=False),
+        sa.UniqueConstraint("tenant_id", "source_client_id", "idempotency_key", name="uq_api_idempotency_key"),
     )
     op.create_index("ix_api_idempotency_records_expires", "api_idempotency_records", ["expires_at"])
     if op.get_context().dialect.name == "postgresql":

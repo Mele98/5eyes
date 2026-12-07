@@ -11,7 +11,7 @@
   Inhalt -> gespeichertes Ergebnis; gleicher Key + anderer Inhalt -> 422
   ``IDEMPOTENCY_KEY_REUSED`` (AC-10). Ergebnis, Fachwirkung und Audit werden
   in einer Transaktion geschrieben; zwei gleichzeitige identische Befehle
-  wirken genau einmal (Primaerschluessel). Aufbewahrung und Key-Laenge sind
+  wirken genau einmal (eindeutiger Schluessel). Aufbewahrung und Key-Laenge sind
   Institutswerte (``api.idempotency_policy``).
 * Jede Fachwirkung steht mit ``machine:<client_id>``, Key und Body-Hash in
   der Auditkette (AC-32).
@@ -91,7 +91,11 @@ def run_idempotent(db: Session, principal: MachinePrincipal, *, key: str | None,
     now = int(_now())
 
     def _existing() -> ApiIdempotencyRecord | None:
-        return db.get(ApiIdempotencyRecord, (principal.tenant_id, principal.client_id, key))
+        return db.query(ApiIdempotencyRecord).filter(
+            ApiIdempotencyRecord.tenant_id == principal.tenant_id,
+            ApiIdempotencyRecord.source_client_id == principal.client_id,
+            ApiIdempotencyRecord.idempotency_key == key,
+        ).one_or_none()
 
     def _replay(record: ApiIdempotencyRecord) -> tuple[int, dict, bool]:
         if (record.method, record.path, record.body_sha256) != (method, path, body_hash):
@@ -105,7 +109,7 @@ def run_idempotent(db: Session, principal: MachinePrincipal, *, key: str | None,
         return _replay(record)
     status, response = action()
     db.add(ApiIdempotencyRecord(
-        tenant_id=principal.tenant_id, source_client_id=principal.client_id, idempotency_key=key, method=method,
+        id=str(uuid.uuid4()), tenant_id=principal.tenant_id, source_client_id=principal.client_id, idempotency_key=key, method=method,
         path=path, body_sha256=body_hash, status_code=status,
         response_body=json.dumps(response, ensure_ascii=False, sort_keys=True), created_at=now,
         expires_at=now + retention))
