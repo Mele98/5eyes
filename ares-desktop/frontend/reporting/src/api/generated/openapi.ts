@@ -986,7 +986,11 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Update Client
+         * @description Kundenstammdaten aendern: nur freigegebene Felder, ``If-Match`` Pflicht.
+         */
+        patch: operations["update_client_api_v1_clients__ares_id__patch"];
         trace?: never;
     };
     "/api/v1/external-references": {
@@ -1032,6 +1036,23 @@ export interface paths {
         };
         /** Read Principal */
         get: operations["read_principal_api_v1_principal_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sync-ledger/{entry_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Sync Ledger Entry */
+        get: operations["read_sync_ledger_entry_api_v1_sync_ledger__entry_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -18929,6 +18950,40 @@ export interface operations {
             };
         };
     };
+    update_client_api_v1_clients__ares_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string | null;
+                "If-Match"?: string | null;
+            };
+            path: {
+                ares_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     create_external_reference_api_v1_external_references_post: {
         parameters: {
             query?: never;
@@ -19014,6 +19069,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MachinePrincipalOut"];
+                };
+            };
+        };
+    };
+    read_sync_ledger_entry_api_v1_sync_ledger__entry_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entry_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

@@ -166,3 +166,95 @@ def test_rate_limit_is_shared_across_replicas(machine_db, monkeypatch):
         thread.join(timeout=60)
     assert sorted(r.status_code for r in results) == [200] * 5 + [429] * 3
     assert all(r.json()["reason_code"] == "MACHINE_RATE_LIMITED" for r in results if r.status_code == 429)
+
+
+def _b5c_setup(machine_db, monkeypatch):
+    from models.clients import Client
+    from models.users import User
+    from services import integration_kernel
+
+    monkeypatch.setattr(settings, "api_idempotency_retention_seconds", 86400, raising=False)
+    monkeypatch.setattr(settings, "api_idempotency_max_key_length", 64, raising=False)
+    with Session(bind=machine_db["owner"]) as db:
+        machine_auth.register_machine_client(db, tenant_id="t-a", client_id="crm-w", display_name="CRM W",
+                                             scopes=["clients:read", "clients:write"], requested_by="ops-1",
+                                             approved_by="sec-1")
+        db.add(User(id="adv-a", tenant_id="t-a", username="adv-a", password_hash="x", full_name="A",
+                    role="advisor", is_active=1, created_at=NOW, updated_at=NOW))
+        db.flush()
+        db.add(Client(id="k-a1", tenant_id="t-a", client_number="N-1", first_name="Test", last_name="A",
+                      advisor_id="adv-a", created_at=NOW, updated_at=NOW))
+        integration_kernel.set_field_authority(db, tenant_id="t-a", source_client_id="crm-w", object_type="client",
+                                               field="first_name", action="grant", requested_by="ops-1",
+                                               approved_by="sec-1")
+        db.commit()
+
+
+def _b5c_call(machine_db, method, path, *, body=None, extra=None):
+    import json
+
+    keys = machine_db["keys"]
+    token = access_token(keys, client_id="crm-w", scope="clients:read clients:write")
+    all_headers = {**headers(token, dpop_proof(keys.client, token, method=method, url=f"{BASE_URL}{path}")),
+                   **(extra or {})}
+    content = None
+    if body is not None:
+        content = json.dumps(body)
+        all_headers["Content-Type"] = "application/json"
+    return TestClient(app).request(method, path, headers=all_headers, content=content)
+
+
+def test_b5c_concurrent_writes_with_the_same_etag_take_effect_once(machine_db, monkeypatch):
+    """H-226 B5c (AC-11): zwei Systeme schreiben gleichzeitig auf denselben
+    Stand (gleiches If-Match, verschiedene Keys) -> genau 1x 200, 1x 412; der
+    zweite Befehl sieht den neuen Stand (Zeilensperre), keine verlorene
+    Aenderung; genau ein Ledger-Eintrag."""
+    import time
+
+    from services import integration_kernel
+
+    _b5c_setup(machine_db, monkeypatch)
+    etag = _b5c_call(machine_db, "GET", "/api/v1/clients/k-a1").headers["ETag"]
+    original = integration_kernel._is_restricted
+
+    def _slow(db, client):  # Fenster zwischen Lesen und Schreiben erzwingen
+        time.sleep(1.0)
+        return original(db, client)
+
+    monkeypatch.setattr(integration_kernel, "_is_restricted", _slow)
+    barrier, results = threading.Barrier(2), []
+
+    def _run(name):
+        barrier.wait()
+        results.append(_b5c_call(machine_db, "PATCH", "/api/v1/clients/k-a1", body={"first_name": name},
+                                 extra={"If-Match": etag, "Idempotency-Key": f"key-{name}"}))
+
+    threads = [threading.Thread(target=_run, args=(name,)) for name in ("Anna", "Berta")]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=60)
+    assert sorted(r.status_code for r in results) == [200, 412], [r.text for r in results]
+    winner = next(r for r in results if r.status_code == 200).json()["first_name"]
+    with machine_db["owner"].connect() as conn:
+        assert conn.execute(text("SELECT first_name FROM clients WHERE id = 'k-a1'")).scalar() == winner
+        assert conn.execute(text("SELECT count(*) FROM sync_ledger WHERE operation = 'update'")).scalar() == 1
+
+
+@pytest.mark.parametrize("statement", [
+    "UPDATE sync_ledger SET fields = '[]'", "DELETE FROM sync_ledger",
+    "UPDATE api_field_authority_events SET action = 'revoke'", "DELETE FROM api_field_authority_events",
+])
+def test_b5c_ledger_and_authority_are_append_only_and_under_rls(machine_db, monkeypatch, statement):
+    _b5c_setup(machine_db, monkeypatch)
+    etag = _b5c_call(machine_db, "GET", "/api/v1/clients/k-a1").headers["ETag"]
+    assert _b5c_call(machine_db, "PATCH", "/api/v1/clients/k-a1", body={"first_name": "Anna"},
+                     extra={"If-Match": etag, "Idempotency-Key": "k-1"}).status_code == 200
+    with machine_db["app_engine"].connect() as conn:
+        conn.execute(text("SELECT set_config('app.tenant_id', 't-b', false)"))
+        assert conn.execute(text("SELECT count(*) FROM sync_ledger")).scalar() == 0
+        assert conn.execute(text("SELECT count(*) FROM api_field_authority_events")).scalar() == 0
+    table = statement.split()[2] if statement.startswith("DELETE") else statement.split()[1]
+    with pytest.raises(DBAPIError, match=table):
+        with machine_db["owner"].begin() as conn:
+            conn.execute(text(statement))

@@ -8,10 +8,16 @@
 * ``api_idempotency_records``: Ergebnis eines Schreibbefehls je (Mandant,
   Client, Idempotency-Key), gebunden an Methode, Pfad und Body-Hash (AC-10);
   wird in derselben Transaktion wie die Fachwirkung geschrieben.
+* ``api_field_authority_events`` (B5c): Feldhoheit je Integrationsclient als
+  unveraenderliche Ereignisfolge (grant/revoke, Vier-Augen-CHECK, fortlaufende
+  ``sequence`` je Feld). Wirksam ist das letzte Ereignis.
+* ``sync_ledger`` (B5c, AC-32): unveraenderliches Journal jeder Fachwirkung
+  ueber ``/api/v1`` (Quelle, Objekt, Operation, Feldnamen, Payload-Hash,
+  Idempotency-Key, ETag vorher/nachher). Keine Feldwerte.
 """
 from __future__ import annotations
 
-from sqlalchemy import DDL, Column, ForeignKey, Index, Integer, String, Text, UniqueConstraint, event
+from sqlalchemy import DDL, CheckConstraint, Column, ForeignKey, Index, Integer, String, Text, UniqueConstraint, event
 
 from database import Base
 
@@ -58,6 +64,51 @@ class ApiIdempotencyRecord(Base):
     )
 
 
+class ApiFieldAuthorityEvent(Base):
+    __tablename__ = "api_field_authority_events"
+
+    id = Column(String, primary_key=True)
+    tenant_id = Column(String, ForeignKey("tenants.id"), nullable=False)
+    source_client_id = Column(String, nullable=False)
+    object_type = Column(String, nullable=False)
+    field = Column(String, nullable=False)
+    sequence = Column(Integer, nullable=False)
+    action = Column(String, nullable=False)
+    requested_by = Column(String, nullable=False)
+    approved_by = Column(String, nullable=False)
+    created_at = Column(String, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "source_client_id", "object_type", "field", "sequence",
+                         name="uq_api_field_authority_sequence"),
+        CheckConstraint("action IN ('grant', 'revoke')", name="ck_api_field_authority_action"),
+        CheckConstraint("requested_by <> approved_by", name="ck_api_field_authority_four_eyes"),
+        CheckConstraint("sequence >= 1", name="ck_api_field_authority_sequence"),
+    )
+
+
+class SyncLedgerEntry(Base):
+    __tablename__ = "sync_ledger"
+
+    id = Column(String, primary_key=True)
+    tenant_id = Column(String, ForeignKey("tenants.id"), nullable=False)
+    source_client_id = Column(String, nullable=False)
+    object_type = Column(String, nullable=False)
+    ares_object_id = Column(String, nullable=False)
+    operation = Column(String, nullable=False)
+    fields = Column(Text, nullable=False)
+    payload_sha256 = Column(String, nullable=False)
+    idempotency_key = Column(String, nullable=False)
+    etag_before = Column(String)
+    etag_after = Column(String, nullable=False)
+    created_at = Column(String, nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("operation IN ('reference_create', 'update')", name="ck_sync_ledger_operation"),
+        Index("ix_sync_ledger_object", "tenant_id", "object_type", "ares_object_id"),
+    )
+
+
 SQLITE_EXTERNAL_REFERENCE_TRIGGERS = (
     "CREATE TRIGGER IF NOT EXISTS trg_external_references_immutable "
     "BEFORE UPDATE ON external_references FOR EACH ROW "
@@ -69,3 +120,17 @@ SQLITE_EXTERNAL_REFERENCE_TRIGGERS = (
 
 for _ddl in SQLITE_EXTERNAL_REFERENCE_TRIGGERS:
     event.listen(ExternalReference.__table__, "after_create", DDL(_ddl).execute_if(dialect="sqlite"))
+
+
+def _append_only_triggers(table: str) -> tuple[str, str]:
+    return (
+        f"CREATE TRIGGER IF NOT EXISTS trg_{table}_immutable BEFORE UPDATE ON {table} FOR EACH ROW "
+        f"BEGIN SELECT RAISE(ABORT, '{table}: rows are immutable'); END",
+        f"CREATE TRIGGER IF NOT EXISTS trg_{table}_no_delete BEFORE DELETE ON {table} FOR EACH ROW "
+        f"BEGIN SELECT RAISE(ABORT, '{table}: rows are evidence'); END",
+    )
+
+
+for _model in (ApiFieldAuthorityEvent, SyncLedgerEntry):
+    for _ddl in _append_only_triggers(_model.__tablename__):
+        event.listen(_model.__table__, "after_create", DDL(_ddl).execute_if(dialect="sqlite"))

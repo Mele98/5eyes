@@ -144,6 +144,9 @@ TENANT_DIRECT_TABLES: frozenset[str] = frozenset({
     # H-226 B5a: Fremdzuordnung je Mandant und Quelle; Idempotenz-Ergebnisse.
     "external_references",
     "api_idempotency_records",
+    # H-226 B5c: Feldhoheit je Integrationsclient; Sync-Ledger der Fachwirkungen.
+    "api_field_authority_events",
+    "sync_ledger",
     # PG-002 (Closure-Review PR #666): bisher nur transitiv ueber clients.
     "wealth_inflows",
     "wealth_positions",

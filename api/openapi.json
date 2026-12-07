@@ -36178,6 +36178,77 @@
         "tags": [
           "integration"
         ]
+      },
+      "patch": {
+        "description": "Kundenstammdaten aendern: nur freigegebene Felder, ``If-Match`` Pflicht.",
+        "operationId": "update_client_api_v1_clients__ares_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ares_id",
+            "required": true,
+            "schema": {
+              "title": "Ares Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Client",
+        "tags": [
+          "integration"
+        ]
       }
     },
     "/api/v1/external-references": {
@@ -36322,6 +36393,46 @@
           }
         },
         "summary": "Read Principal",
+        "tags": [
+          "integration"
+        ]
+      }
+    },
+    "/api/v1/sync-ledger/{entry_id}": {
+      "get": {
+        "operationId": "read_sync_ledger_entry_api_v1_sync_ledger__entry_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "title": "Entry Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Sync Ledger Entry",
         "tags": [
           "integration"
         ]

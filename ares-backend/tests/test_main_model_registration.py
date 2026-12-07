@@ -96,7 +96,9 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 # Tabellen; ohne sie exakt der B4b-Pin 902d980a...
 # H-226 B5a: zwei neue Tabellen (external_references, api_idempotency_records),
 # 129 Tabellen; ohne sie exakt der B3a-Pin f221c6c6...
-GOLDEN_SORTED_TABLES_SHA256 = "5c01d336bccc81b0f827ba99d1bb25ee5a04f693cde85ac6b694406d9b6ccf1c"
+# H-226 B5c: zwei neue Tabellen (api_field_authority_events, sync_ledger), 131
+# Tabellen; ohne sie exakt der B5a-Pin 5c01d336...
+GOLDEN_SORTED_TABLES_SHA256 = "9ab8a6e721152d61b099162aa5737e0400253fe1aba29f13c7cd590fbca0faa2"
 # N-869-0 (Pruefrunde #869): nachgefuehrt fuer GET /admin/system/audit-log/verify
 # und die Schemas AuditChainGap/AuditChainSection/AuditChainVerification/
 # AuditLegacySection (H-865-2). Kein bestehender Pfad, kein bestehendes Schema
@@ -297,7 +299,9 @@ GOLDEN_SORTED_TABLES_SHA256 = "5c01d336bccc81b0f827ba99d1bb25ee5a04f693cde85ac6b
 # kein bestehender Pfad/kein Feld geaendert (Feld-Diff: 96 hinzugefuegte, 0 entfernte Zeilen).
 # H-226 B3a (Oberflaeche): BootstrapStatusResponse.enterprise_login (optional,
 # Default false); kein Feld entfernt (Feld-Diff: 5 hinzugefuegte, 0 entfernte Zeilen).
-GOLDEN_OPENAPI_SHA256 = "ed5bf61b0077b8c66a985f20c1bccf4c6165f728b74265315997d876ceb225e2"
+# H-226 B5c: PATCH /api/v1/clients/{ares_id} und GET /api/v1/sync-ledger/{entry_id};
+# kein bestehender Pfad/kein Feld geaendert (Feld-Diff: 111 hinzugefuegte, 0 entfernte Zeilen).
+GOLDEN_OPENAPI_SHA256 = "e462924786ddf63ad43d714a3128fc2a9b0e0e8727ec9e9f6c96f4bfbf444165"
 
 _PROBE = """
 import hashlib, json

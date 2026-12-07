@@ -173,6 +173,7 @@
         "client_pii_keys",
         "external_references",
         "api_idempotency_records",
+        "sync_ledger",
         "mandates",
         "contract_documents",
         "client_information_deliveries",
@@ -488,7 +489,8 @@
         "login_lockouts",
         "privacy_role_designations",
         "machine_clients",
-        "user_identities"
+        "user_identities",
+        "api_field_authority_events"
       ],
       "recipients": [
         "Administration der Firma",

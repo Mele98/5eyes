@@ -247,10 +247,34 @@ Unter `/api/v1` gilt für alle Antworten:
   (`API_EXPORT_RESTRICTED`). Jeder Abruf steht als EXPORT mit
   `machine:<client_id>` in der Auditkette.
 
-Offen in B5: Sync-Ledger und Feldautorität beim Schreiben von Fachdaten,
-`If-Match` für änderbare Ressourcen, Fachbefehle über dieselben Services wie
-die Oberfläche (AC-03, AC-11, AC-32, AC-38), Lebenszyklus der API-Versionen
-(`api.lifecycle_policy`), AC-65.
+- **Kundenstammdaten schreiben** (`PATCH /api/v1/clients/{ares_id}`, Scope
+  `clients:write`, B5c):
+  - *Feldhoheit:* Ein Integrationssystem schreibt nur Felder, für die ihm das
+    Institut die Feldhoheit erteilt hat (`scripts/machine_clients.py
+    authority`, Antrag und Freigabe durch zwei Personen, jede Erteilung und
+    jeder Entzug unveränderlich). Ohne Erteilung: `CONNECTOR_AUTHORITY_UNAPPROVED`.
+  - *Obergrenze:* Erteilbar sind nur Anrede, Vorname, Name, Geburtsdatum,
+    Sprache, Wohnsitzland und Kanton (Feldgruppen `client.identity` und
+    `client.address_and_tax`). Alles andere führt ausschliesslich Ares
+    (`AUTHORITY_ARES_EXCLUSIVE`), insbesondere FIDLEG-Klassifizierung, Opting,
+    Berater, KYC und alle Freigaben (AC-03).
+  - *Verlorene Änderungen:* `If-Match` mit dem `ETag` des letzten Lesens ist
+    Pflicht (`API_PRECONDITION_REQUIRED`, 428). Hat sich der Stand inzwischen
+    geändert, auch durch eine Korrektur in Ares, sperrt der Befehl ohne Wirkung
+    (`API_PRECONDITION_FAILED`, 412; AC-11).
+  - *Serverseitige Prüfung:* Die Werte werden mit denselben Regeln wie in der
+    Oberfläche geprüft (Wertelisten, Geburtsdatum, Kanton; AC-38). Bei eingeschränkter Bearbeitung sperrt der Befehl
+    (`API_PROCESSING_RESTRICTED`).
+  - *Sync-Ledger* (`GET /api/v1/sync-ledger/{id}`, nur eigene Einträge): Jede
+    Fachwirkung (Änderung, Fremdzuordnung) steht unveränderlich mit Quelle,
+    Objekt, Feldnamen, Payload-Hash, Idempotency-Key und `ETag` vorher/nachher
+    im Ledger, ohne Feldwerte, und mit `machine:<client_id>` in der Auditkette
+    (AC-32).
+
+Offen in B5: Lebenszyklus der API-Versionen (`api.lifecycle_policy`,
+Owner-Entscheid) und AC-65 (RLS-Bypass an eine Rollenmitgliedschaft binden).
+Konfliktfälle von Importen (Quarantäne, `source_version`, Tombstones) folgen
+mit B6.
 
 ## 4. Verantwortungen (Vorschlag, nicht freigegeben)
 

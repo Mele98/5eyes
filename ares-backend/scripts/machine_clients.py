@@ -9,6 +9,12 @@ Status, nie Token- oder Schluesselmaterial.
         --requested-by <person-a> --approved-by <person-b> [--dpop-jkt <fingerabdruck>]
     python scripts/machine_clients.py status --client-id crm-prod --set suspended|active|revoked
     python scripts/machine_clients.py list
+    python scripts/machine_clients.py authority --tenant t-1 --client-id crm-prod         --field first_name --set grant|revoke --requested-by <person-a> --approved-by <person-b>
+    python scripts/machine_clients.py authority-list --tenant t-1 --client-id crm-prod
+
+Feldhoheit (B5c): nur Felder der Feldgruppen client.identity und
+client.address_and_tax; jede Erteilung und jeder Entzug ist ein
+unveraenderliches Ereignis mit Vier-Augen-CHECK.
 
 Antrag und Freigabe muessen zwei verschiedene Personen sein (Datenbank-CHECK).
 Jeder Statuswechsel macht alle bisher ausgestellten Tokens ungueltig;
@@ -59,10 +65,23 @@ def main(argv: list[str] | None = None) -> int:
     status.add_argument("--client-id", required=True)
     status.add_argument("--set", required=True, choices=("active", "suspended", "revoked"))
     sub.add_parser("list")
+    authority = sub.add_parser("authority")
+    authority.add_argument("--tenant", required=True)
+    authority.add_argument("--client-id", required=True)
+    authority.add_argument("--object-type", default="client")
+    authority.add_argument("--field", action="append", required=True)
+    authority.add_argument("--set", required=True, choices=("grant", "revoke"))
+    authority.add_argument("--requested-by", required=True)
+    authority.add_argument("--approved-by", required=True)
+    authority_list = sub.add_parser("authority-list")
+    authority_list.add_argument("--tenant", required=True)
+    authority_list.add_argument("--client-id", required=True)
+    authority_list.add_argument("--object-type", default="client")
     args = parser.parse_args(argv)
 
+    from core.reason_codes import DomainError
     from models.machine_auth import MachineClient
-    from services import machine_auth
+    from services import integration_kernel, machine_auth
 
     db = _session()
     try:
@@ -78,9 +97,25 @@ def main(argv: list[str] | None = None) -> int:
                 return 2
             machine_auth.set_machine_client_status(db, client, args.set)
             out = _row(client)
+        elif args.command == "authority":
+            for field in args.field:
+                integration_kernel.set_field_authority(
+                    db, tenant_id=args.tenant, source_client_id=args.client_id, object_type=args.object_type,
+                    field=field, action=args.set, requested_by=args.requested_by, approved_by=args.approved_by)
+            out = {"client_id": args.client_id, "tenant_id": args.tenant, "object_type": args.object_type,
+                   "granted_fields": sorted(integration_kernel.granted_fields(
+                       db, args.tenant, args.client_id, args.object_type))}
+        elif args.command == "authority-list":
+            out = {"client_id": args.client_id, "tenant_id": args.tenant, "object_type": args.object_type,
+                   "granted_fields": sorted(integration_kernel.granted_fields(
+                       db, args.tenant, args.client_id, args.object_type))}
         else:
             out = [_row(c) for c in db.query(MachineClient).order_by(MachineClient.client_id)]
         db.commit()
+    except DomainError as exc:
+        db.rollback()
+        print(json.dumps({"error": str(exc.reason_code)}))
+        return 2
     except Exception:
         db.rollback()
         raise

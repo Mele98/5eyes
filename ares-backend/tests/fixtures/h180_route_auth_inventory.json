@@ -295,6 +295,9 @@
   "GET /api/v1/principal": [
    "machine_principal"
   ],
+  "GET /api/v1/sync-ledger/{entry_id}": [
+   "machine_principal"
+  ],
   "GET /auth/2fa/recovery/status": [
    "get_current_user"
   ],
@@ -816,6 +819,9 @@
   ],
   "GET /users/{user_id}/adviser-registration": [
    "get_current_user"
+  ],
+  "PATCH /api/v1/clients/{ares_id}": [
+   "machine_principal"
   ],
   "PATCH /products/sustainability/attributes/{attribute_id}": [
    "get_current_user",

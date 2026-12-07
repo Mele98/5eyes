@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "register_version": "2026-12-07.3",
+  "register_version": "2026-12-07.4",
   "title": "Bedrohungsmodell Selbstbetrieb und Integration (H-226 B0)",
   "method": "STRIDE je Vertrauensgrenze: jede Grenze deckt alle sechs Klassen ab, entweder mit Missbrauchsfaellen oder mit einer begruendeten Disposition (stride_dispositions). status=existing verlangt konkrete Testdateien (evidence) und Testfunktionen (evidence_tests); status=planned wird im genannten Paket mit Negativtest geschlossen. Ein Paket ist erst abgeschlossen, wenn alle seine Faelle existing sind.",
   "stride": {
@@ -183,9 +183,14 @@
       "scenario": "Client mit Schreib-Scope loest eine Freigabe, Signatur oder Vier-Augen-Entscheidung aus.",
       "control": "Scopes autorisieren nie Freigaben; jede Route prueft zusaetzlich Objekt-, Status- und Fachgate ueber die bestehenden Services.",
       "package": "B5",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b5c_client_write.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b5c_client_write.py::test_machine_scopes_never_reach_approvals",
+        "ares-backend/tests/test_h226_b5c_client_write.py::test_ares_exclusive_fields_can_neither_be_written_nor_granted"
+      ]
     },
     {
       "id": "AC-04",
@@ -310,9 +315,14 @@
       "scenario": "Zwei Systeme aendern denselben Stand gleichzeitig (verlorene Aenderung).",
       "control": "ETag/If-Match auf kanonischem Ressourcenstand; fehlend oder veraltet sperrt typisiert.",
       "package": "B5",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b5c_client_write.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b5c_client_write.py::test_if_match_is_required_and_a_stale_state_is_refused",
+        "ares-backend/tests/test_h226_b5c_client_write.py::test_a_local_change_in_ares_makes_the_external_etag_stale"
+      ]
     },
     {
       "id": "AC-12",
@@ -616,9 +626,15 @@
       "scenario": "Ein Fremdsystem bestreitet einen Import oder eine Aenderung.",
       "control": "Unveraenderlicher Payload-Hash, Sync-Ledger und Audit mit Maschinen-Principal.",
       "package": "B5",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b5c_client_write.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b5c_client_write.py::test_granted_change_with_current_etag_writes_ledger_and_audit",
+        "ares-backend/tests/test_h226_b5c_client_write.py::test_ledger_and_authority_rows_are_immutable",
+        "ares-backend/tests/test_h226_b5c_client_write.py::test_reference_creation_is_in_the_ledger"
+      ]
     },
     {
       "id": "AC-33",
@@ -704,9 +720,14 @@
       "scenario": "Client manipuliert Anfrageinhalte (fremde IDs, Betraege) unter Umgehung der Oberflaeche.",
       "control": "Validierung und Gates ausschliesslich serverseitig im Fachservice (E8); fremde Objekte scheitern an RLS und Objektpruefung.",
       "package": "B5",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b5c_client_write.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b5c_client_write.py::test_server_side_validation_is_the_same_as_in_the_ui",
+        "ares-backend/tests/test_h226_b5c_client_write.py::test_foreign_tenant_and_erased_clients_are_not_writable"
+      ]
     },
     {
       "id": "AC-39",

@@ -7,11 +7,15 @@
 * Schreibbefehle verlangen ``Idempotency-Key`` (services/integration_kernel).
 * Lesende Ressourcen tragen ``ETag``; ``If-None-Match`` liefert 304.
 
-B4a: Selbstauskunft. B5a: Fremdzuordnung (``external-references``). Fachliche
-Befehle folgen und rufen dieselben Fachservices wie die Oberflaeche auf.
+B4a: Selbstauskunft. B5a: Fremdzuordnung (``external-references``). B5c:
+Kundenstammdaten schreiben (``PATCH /clients/{id}``: Feldhoheit, ``If-Match``,
+Sync-Ledger) mit denselben Validierungsregeln wie die Oberflaeche. Scopes
+autorisieren nie Freigaben, Signaturen oder Vier-Augen-Entscheide (AC-03):
+solche Routen gibt es unter /api/v1 nicht.
 """
 from __future__ import annotations
 
+import json
 from typing import Callable
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
@@ -50,7 +54,8 @@ class ProblemRoute(APIRoute):
             try:
                 return await handler(request)
             except DomainError as exc:
-                return problem_response(request, exc.http_status, str(exc.reason_code), exc.message, exc.headers)
+                return problem_response(request, exc.http_status, str(exc.reason_code), exc.message, exc.headers,
+                                        extra=exc.details or None)
             except RequestValidationError as exc:
                 fields = [{"field": ".".join(str(p) for p in error.get("loc", ())), "error": error.get("type")}
                           for error in exc.errors()]
@@ -107,7 +112,9 @@ async def create_external_reference(
     raw = await request.body()
     status, payload, replayed = kernel.run_idempotent(
         db, principal, key=idempotency_key, method="POST", path=request.url.path, body=raw,
-        action=lambda: kernel.create_reference(db, principal, _body.model_dump()))
+        action=lambda: kernel.create_reference(db, principal, _body.model_dump(),
+                                               payload_sha256=kernel.canonical_body_sha256(raw),
+                                               idempotency_key=(idempotency_key or "").strip()))
     headers = {"ETag": kernel.resource_etag(payload)}
     if replayed:
         headers["Idempotent-Replayed"] = "true"
@@ -152,3 +159,37 @@ def read_client_by_external_id(
     reference = kernel.find_reference(db, principal, "client", external_id)
     payload = kernel.export_client(db, principal, reference.ares_object_id)
     return JSONResponse(payload, headers={"ETag": kernel.resource_etag(payload)})
+
+
+@router.patch("/clients/{ares_id}")
+async def update_client(
+    ares_id: str,
+    request: Request,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    if_match: str | None = Header(default=None, alias="If-Match"),
+    principal: MachinePrincipal = Depends(require_machine_scope("clients:write")),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Kundenstammdaten aendern: nur freigegebene Felder, ``If-Match`` Pflicht."""
+    raw = await request.body()
+    body_hash = kernel.canonical_body_sha256(raw)
+    body = json.loads(raw.decode("utf-8") or "null")
+    status, payload, replayed = kernel.run_idempotent(
+        db, principal, key=idempotency_key, method="PATCH", path=request.url.path, body=raw,
+        action=lambda: kernel.update_client(db, principal, ares_id, body, if_match=if_match,
+                                            payload_sha256=body_hash,
+                                            idempotency_key=(idempotency_key or "").strip()))
+    resource = {key: value for key, value in payload.items() if key != "ledger_id"}
+    headers = {"ETag": kernel.resource_etag(resource)}
+    if replayed:
+        headers["Idempotent-Replayed"] = "true"
+    return JSONResponse(payload, status_code=status, headers=headers)
+
+
+@router.get("/sync-ledger/{entry_id}")
+def read_sync_ledger_entry(
+    entry_id: str,
+    principal: MachinePrincipal = Depends(require_machine_scope("clients:read")),
+    db: Session = Depends(get_db),
+) -> Response:
+    return JSONResponse(kernel.ledger_payload(kernel.find_ledger_entry(db, principal, entry_id)))
