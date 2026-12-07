@@ -740,6 +740,7 @@ FINANCIAL_COVERAGE_ATTESTATION_SQLITE_TABLE_DDL: tuple[str, ...] = (
     schema_version              TEXT NOT NULL DEFAULT 'FinancialCoverageAttestationV1',
     mandate_id                  TEXT NOT NULL,
     client_id                   TEXT NOT NULL,
+    tenant_id                   TEXT,
     household_persons_json      TEXT NOT NULL,
     household_person_count      INTEGER,
     income_complete             INTEGER NOT NULL CHECK(income_complete IN (0,1)),
@@ -987,6 +988,7 @@ CLIENT_PII_KEYS_SQLITE_TABLE_DDL: tuple[str, ...] = (
     key_material  TEXT,
     created_at    TEXT NOT NULL,
     shredded_at   TEXT,
+    tenant_id     TEXT,
     CHECK ((key_material IS NULL) = (shredded_at IS NOT NULL))
 )""",
 )

@@ -491,7 +491,7 @@
   "status": 200
  },
  "privacy.subject_request.export": {
-  "sha256": "dff6c878ab748c6b661b92c4f8938a21fd8abe912b9c358ff8e4cd4125e57aac",
+  "sha256": "5189280ec6ca385df6a94ee18a6e3ccbfba032871d49e1307aa0ac57bbb00090",
   "shape": {
    "decision": "str",
    "export": {
@@ -1011,7 +1011,8 @@
         "created_at": "str",
         "id": "str",
         "question_number": "int",
-        "question_section": "str"
+        "question_section": "str",
+        "tenant_id": "str"
        }
       ]
      },
@@ -1063,6 +1064,7 @@
         "signoff_id": "null",
         "signoff_status": "null",
         "supersedes_id": "null",
+        "tenant_id": "str",
         "updated_at": "str",
         "valid_from": "str",
         "valid_to": "null",
