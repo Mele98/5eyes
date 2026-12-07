@@ -8586,6 +8586,11 @@ export interface components {
         BootstrapStatusResponse: {
             /** Can Create Admin */
             can_create_admin: boolean;
+            /**
+             * Enterprise Login
+             * @default false
+             */
+            enterprise_login?: boolean;
             /** Setup Required */
             setup_required: boolean;
         };

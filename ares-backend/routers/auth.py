@@ -325,7 +325,11 @@ def _burn_password_check(password: str) -> None:
 @router.get('/bootstrap-status', response_model=BootstrapStatusResponse)
 def bootstrap_status(db: Session = Depends(get_db)):
     required = _bootstrap_required(db)
-    return BootstrapStatusResponse(setup_required=required, can_create_admin=required)
+    # H-226 B3a: mit Unternehmens-Login kein lokaler Erstadmin; die Oberflaeche
+    # zeigt stattdessen den Knopf fuer das Firmen-Login.
+    enterprise = bool(_cfg.oidc_enabled)
+    return BootstrapStatusResponse(setup_required=required, can_create_admin=required and not enterprise,
+                                   enterprise_login=enterprise)
 
 
 def _bootstrap_guard_key(request: Request) -> str:

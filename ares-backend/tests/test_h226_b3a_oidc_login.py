@@ -402,3 +402,70 @@ def test_startup_configuration_matrix(idp):
                  {"oidc_jwks": json.dumps({"keys": [{"kty": "oct", "k": "AAAA", "kid": "s"}]})},
                  {"oidc_post_login_path": "//angreifer.example/"}):
         assert str(_oidc_problem(SimpleNamespace(**{**base, **over}))).startswith("OIDC_TRUST_UNCONFIGURED"), over
+
+
+# --- Oberflaeche: Firmen-Login-Knopf und Einloesen des Login-Codes -----------
+
+def test_bootstrap_status_reports_enterprise_login(env, monkeypatch):
+    status = env.client.get("/auth/bootstrap-status").json()
+    assert status["enterprise_login"] is True and status["can_create_admin"] is False
+    monkeypatch.setattr(settings, "oidc_enabled", False, raising=False)
+    assert env.client.get("/auth/bootstrap-status").json()["enterprise_login"] is False
+
+
+_UI_PRELUDE = r"""
+var calls={replace:[],assign:[],posts:[],showLogin:[],hideLogin:0,initApp:0};
+var currentUser=null,currentTenantDefaultPresentationMode=null,bootstrapStatusCache=null;
+window.location={hash:HASH,pathname:'/app/',search:'',assign:function(u){calls.assign.push(u);},reload:function(){}};
+var history={replaceState:function(a,b,u){calls.replace.push(u);window.location.hash='';}};
+var API={token:null,refresh:null,
+  get:function(p){if(p==='/auth/bootstrap-status')return Promise.resolve({setup_required:true,can_create_admin:false,enterprise_login:true});
+    if(p==='/auth/oidc/start')return Promise.resolve({authorization_url:START_URL});return Promise.reject({status:404});},
+  post:function(p,b){calls.posts.push([p,b]);if(EXCHANGE_FAILS)return Promise.reject({status:401});
+    return Promise.resolve({access_token:'at',refresh_token:'rt',user:{id:'u-1',tenant_id:'t-a'}});},
+  setToken:function(t){this.token=t;return Promise.resolve();},setRefreshToken:function(t){this.refresh=t;return Promise.resolve();}};
+function showLogin(m){calls.showLogin.push(m||'');}
+function hideLogin(){calls.hideLogin++;}
+function initApp(){calls.initApp++;return Promise.resolve();}
+"""
+
+
+def _ui(hash_value, scenario, *, start_url="https://idp.institut.example/auth?x=1", exchange_fails=False):
+    from tests.livetest_monolith_js import run_js
+    from tests.monolith_source import FRONTEND_DIR
+
+    prelude = (f"var HASH={json.dumps(hash_value)};var START_URL={json.dumps(start_url)};"
+               f"var EXCHANGE_FAILS={'true' if exchange_fails else 'false'};" + _UI_PRELUDE
+               + (FRONTEND_DIR / "session-boundary.js").read_text(encoding="utf-8"))
+    return run_js((), scenario, prelude=prelude)
+
+
+def test_ui_exchanges_fragment_code_and_clears_the_address_bar():
+    out = _ui("#login_code=abc123", "return completeEnterpriseLoginFromFragment().then(function(r){"
+              "return {r:r,posts:calls.posts,replace:calls.replace,token:API.token,hide:calls.hideLogin,"
+              "init:calls.initApp,user:currentUser};});")
+    assert out["r"] is True and out["posts"] == [["/auth/oidc/exchange", {"login_code": "abc123"}]]
+    assert out["replace"] == ["/app/"] and out["token"] == "at" and out["hide"] == 1 and out["init"] == 1
+    assert out["user"] == {"id": "u-1", "tenant_id": "t-a"}
+
+
+def test_ui_shows_typed_error_and_ignores_other_fragments():
+    out = _ui("#login_error=OIDC_GROUP_UNMAPPED", "return completeEnterpriseLoginFromFragment().then(function(r){"
+              "return {r:r,shown:calls.showLogin,posts:calls.posts.length};});")
+    assert out["r"] is True and out["posts"] == 0 and "keine Freigabe" in out["shown"][0]
+    other = _ui("#sec-portfolio", "return completeEnterpriseLoginFromFragment().then(function(r){return r;});")
+    assert other is False
+    failed = _ui("#login_code=abgelaufen", "return completeEnterpriseLoginFromFragment().then(function(r){"
+                 "return {r:r,shown:calls.showLogin,token:API.token};});", exchange_fails=True)
+    assert failed["r"] is True and failed["token"] is None and "abgelaufen" in failed["shown"][0]
+
+
+def test_ui_button_appears_only_with_enterprise_login_and_only_follows_https():
+    out = _ui("", "return checkBootstrapStatus().then(function(){var row=document.getElementById('login-enterprise-row');"
+              "return startEnterpriseLogin().then(function(){return {display:row.style.display,"
+              "hint:document.getElementById('login-bootstrap-hint').style.display,assign:calls.assign};});});")
+    assert out["display"] == "block" and out["hint"] == "none"
+    assert out["assign"] == ["https://idp.institut.example/auth?x=1"]
+    insecure = _ui("", "return startEnterpriseLogin().then(function(){return calls.assign;});",
+                   start_url="http://angreifer.example/")
+    assert insecure == []

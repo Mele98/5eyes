@@ -3910,6 +3910,11 @@
             "title": "Can Create Admin",
             "type": "boolean"
           },
+          "enterprise_login": {
+            "default": false,
+            "title": "Enterprise Login",
+            "type": "boolean"
+          },
           "setup_required": {
             "title": "Setup Required",
             "type": "boolean"

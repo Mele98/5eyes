@@ -295,7 +295,9 @@ GOLDEN_SORTED_TABLES_SHA256 = "5c01d336bccc81b0f827ba99d1bb25ee5a04f693cde85ac6b
 # kein bestehender Pfad/kein Feld geaendert (Feld-Diff: 183 hinzugefuegte, 0 entfernte Zeilen).
 # H-226 B5b: GET /api/v1/clients/{ares_id} und /clients/by-external-id/{external_id};
 # kein bestehender Pfad/kein Feld geaendert (Feld-Diff: 96 hinzugefuegte, 0 entfernte Zeilen).
-GOLDEN_OPENAPI_SHA256 = "024e32e209bbc709943a5354d9ecce81634bc28e773e96b26bb97e732281b0c6"
+# H-226 B3a (Oberflaeche): BootstrapStatusResponse.enterprise_login (optional,
+# Default false); kein Feld entfernt (Feld-Diff: 5 hinzugefuegte, 0 entfernte Zeilen).
+GOLDEN_OPENAPI_SHA256 = "ed5bf61b0077b8c66a985f20c1bccf4c6165f728b74265315997d876ceb225e2"
 
 _PROBE = """
 import hashlib, json

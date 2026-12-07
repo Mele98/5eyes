@@ -3594,10 +3594,6 @@ function setOverlayMode(mode) {
   if (bootstrapPanel) bootstrapPanel.style.display = mode === 'bootstrap' ? 'block' : 'none';
 }
 
-function updateBootstrapHint() {
-  const hint = document.getElementById('login-bootstrap-hint');
-  if (hint) hint.style.display = bootstrapStatusCache && bootstrapStatusCache.setup_required ? 'block' : 'none';
-}
 
 function showLogin(message='') {
   const el = document.getElementById('login-overlay');
@@ -3716,17 +3712,6 @@ async function createFoundationExampleCase(){
   }
 }
 
-async function checkBootstrapStatus() {
-  try {
-    bootstrapStatusCache = await API.get('/auth/bootstrap-status');
-  } catch(e) {
-    bootstrapStatusCache = { setup_required: false, can_create_admin: false, backend_unreachable: true };
-    const loginErr = document.getElementById('login-error');
-    if (loginErr) { loginErr.textContent = 'Backend nicht erreichbar. Bitte App neu starten.'; loginErr.style.display = 'block'; }
-  }
-  updateBootstrapHint();
-  return bootstrapStatusCache;
-}
 
 
 async function doLogin() {
@@ -8225,6 +8210,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   try { if (await checkInviteParam()) return; } catch(_inv) {}
   // #27: Passwort-Reset-Link (?reset=token) hat ebenfalls Vorrang vor dem Login.
   try { if (await checkResetParam()) return; } catch(_rst) {}
+  try { if (await completeEnterpriseLoginFromFragment()) return; } catch(_ent) {} // H-226 B3a
   const existingToken = await API.getToken();
   if (existingToken) {
     var me=null;
@@ -8261,7 +8247,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   const status = await checkBootstrapStatus();
-  if (status && status.setup_required) showBootstrap();
+  if (status && status.setup_required && status.can_create_admin !== false) showBootstrap();
   else showLogin(status && status.backend_unreachable ? 'Backend nicht erreichbar. Bitte App neu starten.' : '');
 });
 

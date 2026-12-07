@@ -242,6 +242,14 @@ H-206 S3 (Codex-Vertrag 2026-11-28): die sechs Eingabefelder der Gebuehrenverein
 (Hauspolitik & Freigaben), das leere Panel sec-refpkg und die Einbindung von
 admin-house-policy.js. Keine Logik im Monolithen (alles im eigenen Modul):
 Monolith 26272/1615721 (+20 Zeilen, +2839 B).
+
+H-226 B3a (Unternehmens-Login): ``updateBootstrapHint`` und
+``checkBootstrapStatus`` aus dem Monolithen nach ``session-boundary.js``
+verschoben (Anmeldemaske), dort neu der Firmen-Login-Knopf (per DOM erzeugt),
+``startEnterpriseLogin`` und ``completeEnterpriseLoginFromFragment``. Im
+Monolithen nur noch der einzeilige Aufruf beim Start und die Bedingung fuer die
+Ersteinrichtung: Monolith auf den gemessenen Stand gesenkt 26234/1613971;
+session-boundary.js 150/7494.
 """
 from __future__ import annotations
 
@@ -250,9 +258,9 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MONOLITH = REPO_ROOT / "ares-desktop" / "frontend" / "ares.html"
 
-MONOLITH_MAX_LINES = 26272
+MONOLITH_MAX_LINES = 26234
 TOLERANCE_LINES = 0
-MONOLITH_MAX_BYTES = 1615721
+MONOLITH_MAX_BYTES = 1613971
 TOLERANCE_BYTES = 0
 
 # Ausgelagerte Teile: Dateiname -> (max. Zeilen, max. Bytes LF-normalisiert).
@@ -262,7 +270,7 @@ EXTRACTED_PART_BUDGETS = {
     "intro-sequence.js": (761, 36764),
     "aa-chart.js": (316, 20608),
     "ist-projection-gate.js": (288, 15951),
-    "session-boundary.js": (53, 2763),
+    "session-boundary.js": (150, 7494),
     "ist-projection-basis.js": (87, 4627),
     "unsaved-changes.js": (82, 4342),
     "goal-review-runtime.js": (1561, 83798),

@@ -110,6 +110,9 @@ class AdviserRegistrationResponse(BaseResponse):
 class BootstrapStatusResponse(BaseModel):
     setup_required: bool
     can_create_admin: bool
+    # H-226 B3a: Unternehmens-Login (OIDC) aktiv -> Anmeldung ueber den
+    # Identitaetsdienst des Instituts statt mit lokalem Passwort.
+    enterprise_login: bool = False
 
 
 class BootstrapAdminRequest(BaseModel):

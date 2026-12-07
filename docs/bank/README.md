@@ -169,8 +169,14 @@ Sein Mandant muss gleich `OIDC_TENANT_ID` sein. Veröffentlicht unter
   `SCIM_BULK_LIMIT_REACHED` und ändert nichts.
 - **Prüfspur:** Jede Änderung steht mit `machine:<client_id>` in der Auditkette.
 
-Offen: Rückkanal-Abmeldung und Sitzungsrichtlinie (`idp.session_policy`),
-Login-Knopf in der Oberfläche.
+In der Oberfläche erscheint bei aktivem Unternehmens-Login der Knopf
+**„Mit Firmen-Login anmelden“**; die lokale Ersteinrichtung wird dann nicht
+angeboten. Nach der Rückkehr tauscht die Oberfläche den Einmal-Code aus dem
+URL-Fragment gegen die Sitzung und entfernt ihn sofort aus der Adresszeile.
+Fehler werden verständlich angezeigt (z. B. fehlende Freigabe, fehlender
+zweiter Faktor).
+
+Offen: Rückkanal-Abmeldung und Sitzungsrichtlinie (`idp.session_policy`).
 
 ### Maschinenzugänge (B4a)
 
