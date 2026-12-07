@@ -691,9 +691,10 @@ def test_alembic_single_head_creates_table_and_downgrade_reverts(tmp_path):
     cfg = _alembic_cfg(f"sqlite:///{db_path}")
     command.upgrade(cfg, "f3a8d1c6b4e2")
     engine = create_engine(f"sqlite:///{db_path}")
-    # household_person_count kommt erst mit c4d9e2a7f1b6 (DSG-ERASURE-NEW-EVIDENCE-001).
+    # household_person_count kommt erst mit c4d9e2a7f1b6 (DSG-ERASURE-NEW-EVIDENCE-001),
+    # tenant_id erst mit b2d8f4a6c1e3 (H-226 B5f, AC-66).
     assert {c["name"] for c in inspect(engine).get_columns("financial_coverage_attestations")} == (
-        MODEL_COLUMNS - {"household_person_count"}
+        MODEL_COLUMNS - {"household_person_count", "tenant_id"}
     )
     engine.dispose()
     assert _sqlite_triggers(db_path) == TRIGGERS

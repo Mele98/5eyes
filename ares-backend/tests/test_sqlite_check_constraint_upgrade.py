@@ -115,6 +115,8 @@ def test_legacy_maintenance_path_widens_stale_check_lists(tmp_path, monkeypatch)
         "migrate_advisory_log_hash_scheme_cost_disclosure_snapshot",
         "ensure_audit_log_actions", "ensure_audit_log_indexes",
         "ensure_audit_log_triggers",
+        # H-226 B5f: tenant_id der 30 abgeleiteten Tabellen (eigener Test).
+        "ensure_sqlite_pg002_tenant_direct",
     ):
         monkeypatch.setattr(db_module, name, lambda *a, **k: None)
     import services.market_data.provider_health_registry as health

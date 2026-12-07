@@ -457,6 +457,7 @@ CREATE TABLE IF NOT EXISTS financial_coverage_attestations (
     schema_version              TEXT NOT NULL DEFAULT 'FinancialCoverageAttestationV1',
     mandate_id                  TEXT NOT NULL,  -- bewusst ohne FK (Purge-fest)
     client_id                   TEXT NOT NULL,  -- bewusst ohne FK (Purge-fest)
+    tenant_id                   TEXT,  -- H-226 B5f: aus dem Mandat abgeleitet
     household_persons_json      TEXT NOT NULL,
     household_person_count      INTEGER,
     income_complete             INTEGER NOT NULL CHECK(income_complete IN (0,1)),
@@ -832,6 +833,7 @@ CREATE TABLE IF NOT EXISTS client_pii_keys (
     key_material  TEXT,
     created_at    TEXT NOT NULL,
     shredded_at   TEXT,
+    tenant_id     TEXT,
     CHECK ((key_material IS NULL) = (shredded_at IS NOT NULL))
 );
 CREATE TRIGGER IF NOT EXISTS trg_client_pii_keys_shred_only
