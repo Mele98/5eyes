@@ -304,6 +304,31 @@ Unter `/api/v1` gilt für alle Antworten:
     im Ledger, ohne Feldwerte, und mit `machine:<client_id>` in der Auditkette
     (AC-32).
 
+**Importe aus Fremdsystemen (B6):**
+- *Ablauf* (Scope `clients:write`):
+  - `POST /api/v1/imports` nimmt einen Auftrag an
+    (`{"object_type": "client", "records": [...]}`), nur unkomprimiertes JSON.
+    Grössen- und Satzgrenze legt das Institut fest (`IMPORT_MAX_PAYLOAD_BYTES`,
+    `IMPORT_MAX_RECORDS`).
+  - Der Auftrag wirkt zunächst nicht. Jeder Satz erhält ein geplantes Ergebnis
+    (Vorschau, `GET /api/v1/imports/{id}`, ohne Feldwerte).
+  - Erst `POST /api/v1/imports/{id}/apply` übernimmt. Dabei wird jeder Satz
+    unter Sperre erneut geprüft und über denselben Kernel wie `PATCH` mit
+    Feldhoheit, Audit, Ledger und Ereignis geschrieben.
+- *Regeln je Satz:*
+  - Fremd-ID ohne Zuordnung: Quarantäne. Importe legen nie neue Kunden an.
+  - `source_version` nicht neuer als der zuletzt übernommene Stand: abgewiesen.
+  - Feld ohne Hoheit oder reines Ares-Feld: Quarantäne. Versiegelte und
+    Ares-eigene Stände sind nie Ziel (AC-12).
+  - Lokale Korrektur seit dem letzten Abgleich dieser Quelle: Quarantäne.
+  - Werte mit Formelzeichen am Anfang: abgewiesen (AC-15).
+  - Löschung im Quellsystem: ein Fall in `sync_cases`, nie eine physische
+    Löschung (AC-13).
+- *Datenminimierung:* Gestagte Inhalte werden nach der Übernahme geleert und
+  spätestens nach `IMPORT_STAGING_RETENTION_HOURS` im Worker entfernt.
+- Ohne diese Institutswerte nimmt die Schnittstelle nichts an
+  (`IMPORT_LIMIT_POLICY_MISSING`, `RETENTION_POLICY_MISSING`).
+
 **Ereignisse an Systeme des Instituts (B7, Webhooks):**
 - *Auslöser:* Ereignisse entstehen aus der Fachauditkette, in derselben
   Transaktion wie die Änderung. Freigegeben sind:

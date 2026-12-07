@@ -88,6 +88,9 @@ def _sql_literal(value: str) -> str:
 
 
 _ENUM_CHECK_RE = re.compile(r"\(?(\w+)\)?::[\w ]+ = ANY \(\(?ARRAY\['([^']*)'")
+# H-226 B6: einwertige Listen (``col IN ('x')``) gibt PostgreSQL als
+# ``(col)::text = 'x'::text`` aus.
+_EQ_CHECK_RE = re.compile(r"^\(*(\w+)\)?::[\w ]+ = '([^']*)'::[\w ]+\)*$")
 
 
 def _dummy_value(data_type: str, column: str, row_id: str):
@@ -218,6 +221,11 @@ def _seed_row(conn, schema: str, table: str, row_id: str, tenant_id: str | None)
         {"s": schema, "t": table},
     ).all():
         match = _ENUM_CHECK_RE.search(definition)
+        if match:
+            allowed.setdefault(match.group(1), match.group(2))
+            continue
+        inner = definition.removeprefix("CHECK ").strip()
+        match = _EQ_CHECK_RE.match(inner)
         if match:
             allowed.setdefault(match.group(1), match.group(2))
     values: dict[str, object] = {}

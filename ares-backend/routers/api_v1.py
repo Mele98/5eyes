@@ -29,6 +29,7 @@ from core.reason_codes import DomainError, ReasonCode
 from database import get_db
 from config import settings
 from services import event_delivery
+from services import import_jobs
 from services import integration_kernel as kernel
 from services.machine_auth import MachinePrincipal, machine_principal, require_machine_scope
 
@@ -207,3 +208,66 @@ def read_event_signing_keys(
         raise DomainError(ReasonCode.WEBHOOK_SIGNATURE_MODE_UNAPPROVED,
                           "Ereigniszustellung ist nicht eingerichtet.", http_status=503)
     return JSONResponse(event_delivery.signing_keys())
+
+
+# --- H-226 B6: Importauftraege ---------------------------------------------------
+
+async def _bounded_body(request: Request, max_bytes: int) -> bytes:
+    """Body hoechstens ``max_bytes`` (AC-15): Content-Length vorab, sonst beim
+    Lesen abbrechen -- ein uebergrosser Auftrag landet nie ganz im Speicher."""
+    declared = request.headers.get("content-length")
+    if declared is not None and (not declared.isdigit() or int(declared) > max_bytes):
+        raise DomainError(ReasonCode.IMPORT_PAYLOAD_TOO_LARGE, "Auftrag ueberschreitet die Groessengrenze.",
+                          http_status=413)
+    chunks, size = [], 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > max_bytes:
+            raise DomainError(ReasonCode.IMPORT_PAYLOAD_TOO_LARGE, "Auftrag ueberschreitet die Groessengrenze.",
+                              http_status=413)
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+@router.post("/imports", status_code=201)
+async def create_import(
+    request: Request,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    principal: MachinePrincipal = Depends(require_machine_scope("clients:write")),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Importauftrag anlegen: Staging und Vorschau, keine Fachwirkung."""
+    max_bytes, _max_records, _retention = import_jobs.limits()
+    import_jobs.check_transport(request.headers.get("content-type"), request.headers.get("content-encoding"))
+    raw = await _bounded_body(request, max_bytes)
+    body_hash = kernel.canonical_body_sha256(raw)
+    status, payload, replayed = kernel.run_idempotent(
+        db, principal, key=idempotency_key, method="POST", path=request.url.path, body=raw,
+        action=lambda: import_jobs.stage(db, principal, raw, payload_sha256=body_hash))
+    return JSONResponse(payload, status_code=status, headers={"Idempotent-Replayed": "true"} if replayed else None)
+
+
+@router.get("/imports/{job_id}")
+def read_import(
+    job_id: str,
+    principal: MachinePrincipal = Depends(require_machine_scope("clients:write")),
+    db: Session = Depends(get_db),
+) -> Response:
+    return JSONResponse(import_jobs.job_payload(db, import_jobs.find_job(db, principal, job_id)))
+
+
+@router.post("/imports/{job_id}/apply")
+async def apply_import(
+    job_id: str,
+    request: Request,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    principal: MachinePrincipal = Depends(require_machine_scope("clients:write")),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Uebernahme: jeder Satz wird unter Zeilensperre erneut geprueft."""
+    import_jobs.limits()
+    raw = await request.body()
+    status, payload, replayed = kernel.run_idempotent(
+        db, principal, key=idempotency_key, method="POST", path=request.url.path, body=raw or b"{}",
+        action=lambda: import_jobs.apply(db, principal, job_id, idempotency_key=(idempotency_key or "").strip()))
+    return JSONResponse(payload, status_code=status, headers={"Idempotent-Replayed": "true"} if replayed else None)

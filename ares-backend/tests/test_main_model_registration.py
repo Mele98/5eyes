@@ -101,7 +101,10 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 # H-226 B7: vier neue Tabellen (event_outbox, event_subscriptions,
 # event_deliveries, event_delivery_attempts), 135 Tabellen; ohne sie exakt der
 # B5c-Pin 9ab8a6e7...
-GOLDEN_SORTED_TABLES_SHA256 = "66fa012e7d5fde27ddfc206337d84ba536b7f34589ca87fedb4be768cce0d054"
+# H-226 B6: vier neue Tabellen (import_jobs, import_records,
+# connector_object_versions, sync_cases), 139 Tabellen; ohne sie exakt der
+# B7-Pin 66fa012e...
+GOLDEN_SORTED_TABLES_SHA256 = "01a400368d34171ef597982bab8b1563ccd6bfe083e55f9526bb3e918376fa8c"
 # N-869-0 (Pruefrunde #869): nachgefuehrt fuer GET /admin/system/audit-log/verify
 # und die Schemas AuditChainGap/AuditChainSection/AuditChainVerification/
 # AuditLegacySection (H-865-2). Kein bestehender Pfad, kein bestehendes Schema
@@ -306,7 +309,10 @@ GOLDEN_SORTED_TABLES_SHA256 = "66fa012e7d5fde27ddfc206337d84ba536b7f34589ca87fed
 # kein bestehender Pfad/kein Feld geaendert (Feld-Diff: 111 hinzugefuegte, 0 entfernte Zeilen).
 # H-226 B7: GET /api/v1/events/signing-keys; kein bestehender Pfad/kein Feld
 # geaendert (Feld-Diff: 20 hinzugefuegte, 0 entfernte Zeilen).
-GOLDEN_OPENAPI_SHA256 = "25665a1cc921908c2bd5f2122242c98919c638d7bccc947912c51855de1f5e97"
+# H-226 B6: POST /api/v1/imports, GET /api/v1/imports/{job_id},
+# POST /api/v1/imports/{job_id}/apply; kein bestehender Pfad/kein Feld geaendert
+# (Feld-Diff: 145 hinzugefuegte, 0 entfernte Zeilen).
+GOLDEN_OPENAPI_SHA256 = "b32000679f4e4dc51834315acd0103542a25bf65498d8baa01c37d75cb85d504"
 
 _PROBE = """
 import hashlib, json

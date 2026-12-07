@@ -258,3 +258,50 @@ def test_b5c_ledger_and_authority_are_append_only_and_under_rls(machine_db, monk
     with pytest.raises(DBAPIError, match=table):
         with machine_db["owner"].begin() as conn:
             conn.execute(text(statement))
+
+
+def test_b6_concurrent_apply_of_one_import_job_takes_effect_once(machine_db, monkeypatch):
+    """H-226 B6: zwei gleichzeitige Uebernahmen desselben Auftrags (verschiedene
+    Idempotency-Keys) -> genau eine wirkt (Zeilensperre am Auftrag), die andere
+    409 IMPORT_ALREADY_APPLIED; genau ein Ledger-Eintrag."""
+    import time
+
+    from services import import_jobs
+
+    _b5c_setup(machine_db, monkeypatch)
+    for key, value in {"import_max_payload_bytes": 20_000, "import_max_records": 10,
+                       "import_staging_retention_hours": 24}.items():
+        monkeypatch.setattr(settings, key, value, raising=False)
+    created = _b5c_call(machine_db, "POST", "/api/v1/external-references",
+                        body={"object_type": "client", "external_id": "CRM-1", "ares_id": "k-a1"},
+                        extra={"Idempotency-Key": "ref-1"})
+    assert created.status_code == 201, created.text
+    staged = _b5c_call(machine_db, "POST", "/api/v1/imports",
+                       body={"object_type": "client", "records": [{"external_id": "CRM-1", "operation": "upsert",
+                                                                    "source_version": 1,
+                                                                    "fields": {"first_name": "Anna"}}]},
+                       extra={"Idempotency-Key": "stage-1"})
+    assert staged.status_code == 201, staged.text
+    job_id = staged.json()["id"]
+    original = import_jobs._plan
+
+    def _slow(*args, **kwargs):
+        time.sleep(0.5)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(import_jobs, "_plan", _slow)
+    barrier, results = threading.Barrier(2), []
+
+    def _run(key):
+        barrier.wait()
+        results.append(_b5c_call(machine_db, "POST", f"/api/v1/imports/{job_id}/apply", body={},
+                                 extra={"Idempotency-Key": key}))
+
+    threads = [threading.Thread(target=_run, args=(k,)) for k in ("apply-a", "apply-b")]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=60)
+    assert sorted(r.status_code for r in results) == [200, 409], [r.text for r in results]
+    with machine_db["owner"].connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM sync_ledger WHERE operation = 'update'")).scalar() == 1

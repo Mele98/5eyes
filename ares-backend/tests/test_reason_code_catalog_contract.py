@@ -45,6 +45,13 @@ CATALOG = {m.value for m in ReasonCode}
 # mit Funktion und Anzahl: eine neue dynamische Stelle mit gleichem Text
 # (andere Funktion oder zusaetzliche Zeile) faellt auf (K-2-Review N1).
 KNOWN_UNRESOLVED: dict[tuple[str, str, str], int] = {
+    # H-226 B6: die Vorschau gibt den je Satz gespeicherten Code nur wieder
+    # (erzeugt in services/import_jobs._plan, dort statisch katalogisiert).
+    ('services/import_jobs.py', 'job_payload', 'r.planned_reason'): 1,
+    ('services/import_jobs.py', 'job_payload', 'r.applied_reason'): 1,
+    # ... und reicht Codes gefangener DomainError (Kernel, Zuordnung) weiter.
+    ('services/import_jobs.py', '_plan', 'str(exc.reason_code)'): 1,
+    ('services/import_jobs.py', '_plan', 'code'): 1,
     # H-226 B3b: der SCIM-Fehlerkoerper reicht den Code eines bereits geworfenen
     # ScimError nur weiter (Codes an ihren Erzeugungsstellen katalogisiert).
     ('services/scim_provisioning.py', 'ScimError.body', 'self.reason_code'): 1,

@@ -232,3 +232,106 @@ class EventDeliveryAttempt(Base):
 for _model in (EventOutbox, EventDeliveryAttempt):
     for _ddl in _append_only_triggers(_model.__tablename__):
         event.listen(_model.__table__, "after_create", DDL(_ddl).execute_if(dialect="sqlite"))
+
+
+# --- H-226 B6: Importauftraege aus Fremdsystemen ---------------------------------
+
+class ImportJob(Base):
+    """Importauftrag eines Integrationsclients: Staging ohne Fachwirkung,
+    Vorschau, Uebernahme. ``purge_after``: Ende der Staging-Aufbewahrung."""
+
+    __tablename__ = "import_jobs"
+
+    id = Column(String, primary_key=True)
+    tenant_id = Column(String, ForeignKey("tenants.id"), nullable=False)
+    source_client_id = Column(String, nullable=False)
+    object_type = Column(String, nullable=False)
+    status = Column(String, nullable=False)
+    record_count = Column(Integer, nullable=False)
+    payload_sha256 = Column(String, nullable=False)
+    created_at = Column(String, nullable=False)
+    applied_at = Column(String)
+    purge_after = Column(Integer, nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("status IN ('staged', 'applied')", name="ck_import_jobs_status"),
+        CheckConstraint("record_count >= 1", name="ck_import_jobs_records"),
+        Index("ix_import_jobs_purge", "purge_after"),
+    )
+
+
+class ImportRecord(Base):
+    """Satz eines Importauftrags. ``fields_json`` ist der gestagte Inhalt; er
+    wird nach der Uebernahme bzw. nach Ablauf der Aufbewahrung geleert."""
+
+    __tablename__ = "import_records"
+
+    id = Column(String, primary_key=True)
+    tenant_id = Column(String, ForeignKey("tenants.id"), nullable=False)
+    job_id = Column(String, nullable=False)
+    seq = Column(Integer, nullable=False)
+    external_id = Column(String, nullable=False)
+    operation = Column(String, nullable=False)
+    source_version = Column(Integer, nullable=False)
+    fields_json = Column(Text)
+    planned_outcome = Column(String, nullable=False)
+    planned_reason = Column(String)
+    applied_outcome = Column(String)
+    applied_reason = Column(String)
+    ares_object_id = Column(String)
+    ledger_id = Column(String)
+
+    __table_args__ = (
+        UniqueConstraint("job_id", "seq", name="uq_import_records_job_seq"),
+        CheckConstraint("operation IN ('upsert', 'delete')", name="ck_import_records_operation"),
+        CheckConstraint("planned_outcome IN ('apply', 'quarantine', 'reject', 'case')",
+                        name="ck_import_records_planned"),
+        CheckConstraint("applied_outcome IS NULL OR applied_outcome IN ('applied', 'quarantine', 'reject', 'case')",
+                        name="ck_import_records_applied"),
+        Index("ix_import_records_job", "job_id"),
+    )
+
+
+class ConnectorObjectVersion(Base):
+    """Letzter uebernommener Stand je (Quelle, Objekt): ``source_version`` fuer
+    die Reihenfolge, ``last_etag`` erkennt lokale Korrekturen seither."""
+
+    __tablename__ = "connector_object_versions"
+
+    id = Column(String, primary_key=True)
+    tenant_id = Column(String, ForeignKey("tenants.id"), nullable=False)
+    source_client_id = Column(String, nullable=False)
+    object_type = Column(String, nullable=False)
+    external_id = Column(String, nullable=False)
+    source_version = Column(Integer, nullable=False)
+    last_etag = Column(String, nullable=False)
+    updated_at = Column(String, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "source_client_id", "object_type", "external_id",
+                         name="uq_connector_object_versions"),
+    )
+
+
+class SyncCase(Base):
+    """Typisierter Fall statt Fachwirkung (AC-13): z. B. Loeschung im
+    Quellsystem. Aufbewahrung, Legal Hold und Betroffenenprozess entscheiden."""
+
+    __tablename__ = "sync_cases"
+
+    id = Column(String, primary_key=True)
+    tenant_id = Column(String, ForeignKey("tenants.id"), nullable=False)
+    source_client_id = Column(String, nullable=False)
+    job_id = Column(String, nullable=False)
+    record_id = Column(String, nullable=False)
+    object_type = Column(String, nullable=False)
+    external_id = Column(String, nullable=False)
+    ares_object_id = Column(String)
+    case_type = Column(String, nullable=False)
+    status = Column(String, nullable=False)
+    created_at = Column(String, nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("case_type IN ('source_deletion')", name="ck_sync_cases_type"),
+        CheckConstraint("status IN ('open', 'closed')", name="ck_sync_cases_status"),
+    )

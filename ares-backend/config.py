@@ -742,6 +742,12 @@ class Settings(BaseSettings):
     # H-226 B7 (ADR-016 E7): Ereignisse an Systeme des Instituts (Outbox,
     # signierte Webhooks). Aus = keine Outbox-Zeilen, keine Zustellung. An nur im
     # Serverprofil und nur mit allen Institutswerten (events.*), sonst Startabbruch.
+    # H-226 B6: Importauftraege aus Fremdsystemen (Staging, Vorschau, Uebernahme).
+    # Ohne diese Institutswerte nimmt /api/v1/imports nichts an (fail-closed):
+    # import.payload_limits und import.retention_and_deletion.
+    import_max_payload_bytes: int | None = None
+    import_max_records: int | None = None
+    import_staging_retention_hours: int | None = None
     events_enabled: bool = False
     # Nur "ed25519" (asymmetrisch, Standard-Webhooks "v1a"); bilaterales HMAC ist
     # nicht freigegeben (events.signature_mode).

@@ -65,6 +65,26 @@ def _event_dispatcher(stop: threading.Event) -> None:
             logger.exception("Ereigniszustellung: Durchlauf fehlgeschlagen")
 
 
+IMPORT_PURGE_INTERVAL_SECONDS = 3600
+
+
+def _import_staging_purge(stop: threading.Event) -> None:
+    """H-226 B6: gestagte Importinhalte nach der Aufbewahrungsfrist leeren
+    (stuendlich, alle Mandanten, Systemsitzung)."""
+    from database import system_session
+    from services.import_jobs import purge_staging
+
+    while not stop.wait(IMPORT_PURGE_INTERVAL_SECONDS):
+        try:
+            with system_session() as db:
+                purged = purge_staging(db)
+                db.commit()
+            if purged:
+                logger.info("Import-Staging bereinigt: %s Saetze", purged)
+        except Exception:  # noqa: BLE001
+            logger.exception("Import-Staging: Bereinigung fehlgeschlagen")
+
+
 def run(stop: threading.Event) -> int:
     try:
         require_process_role(settings, "worker")
@@ -83,6 +103,7 @@ def run(stop: threading.Event) -> int:
     try:
         install_egress_guard()
         start_price_scheduler()
+        threading.Thread(target=_import_staging_purge, args=(stop,), name="ares-import-purge", daemon=True).start()
         if settings.events_enabled:
             threading.Thread(target=_event_dispatcher, args=(stop,), name="ares-events", daemon=True).start()
         logger.info("Worker aktiv (Schema-Sperre gehalten)")

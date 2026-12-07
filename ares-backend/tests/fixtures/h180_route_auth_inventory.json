@@ -295,6 +295,9 @@
   "GET /api/v1/external-references/{object_type}/{external_id}": [
    "machine_principal"
   ],
+  "GET /api/v1/imports/{job_id}": [
+   "machine_principal"
+  ],
   "GET /api/v1/principal": [
    "machine_principal"
   ],
@@ -932,6 +935,12 @@
    "require_admin"
   ],
   "POST /api/v1/external-references": [
+   "machine_principal"
+  ],
+  "POST /api/v1/imports": [
+   "machine_principal"
+  ],
+  "POST /api/v1/imports/{job_id}/apply": [
    "machine_principal"
   ],
   "POST /auth/2fa/disable": [

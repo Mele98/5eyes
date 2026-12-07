@@ -225,7 +225,9 @@ def test_ledger_and_authority_rows_are_immutable(kernel, table, statement):
 
 # AC-03: jede neue Schreibroute unter /api/v1 muss hier bewusst eingetragen
 # werden; Freigaben, Signaturen und Vier-Augen-Entscheide gehoeren nie dazu.
-API_V1_WRITE_ROUTES = {("POST", "/api/v1/external-references"), ("PATCH", "/api/v1/clients/{ares_id}")}
+API_V1_WRITE_ROUTES = {("POST", "/api/v1/external-references"), ("PATCH", "/api/v1/clients/{ares_id}"),
+                       # H-226 B6: Importauftraege (Staging und Uebernahme ueber denselben Kernel).
+                       ("POST", "/api/v1/imports"), ("POST", "/api/v1/imports/{job_id}/apply")}
 _APPROVAL_WORDS = ("approv", "sign", "release", "decision", "decide", "confirm", "freigabe", "opt-history", "kyc")
 
 

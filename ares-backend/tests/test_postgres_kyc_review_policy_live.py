@@ -35,7 +35,7 @@ if str(BACKEND_ROOT) not in sys.path:
 
 NOW = "2026-11-11T10:00:00.000Z"
 # C-890-01 Nachtrag 2: a7d3c9e1f5b2 (Ablehnungen) folgt auf f4c2e8a6d1b3.
-HEAD = "e4a7c1f9b3d6"  # Migrationskopf; H-226 B5a Integrationskernel hinter H-226 B3a OIDC hinter H-226 B4b Rate-Limit hinter H-226 B4a Machine Principals hinter H-226 B2 KEK-Umschlag hinter C-H225-03 Leerlauf hinter H-222 Seed-BIGINT hinter H-208-Haertung hinter H-206 Referenzpakete; H-206 hinter C-COMP-02 V2; C-COMP-02 V2 hinter C-COMP-02; C-COMP-02 hinter K3; K3 (H-189) hinter L2d; L2d (H-194) hinter L2c; L2c (H-192) hinter H-179; RC-CH-1: H10 hinter C-890-01 (Nachtrag 3 d66fbf0588e3), E2 hinter H10, CCX-P1 hinter E2, CCX-P2 hinter CCX-P1, CCX-P3 hinter CCX-P2, CCX-P4 hinter CCX-P3, H12 (Schluesselversion) hinter CCX-P4, K1 (Property-Gate) hinter H12, CCX-P5 hinter K1, CCX-P5b hinter CCX-P5, H-179 (Vertragsschicht) hinter CCX-P5b (N-927S-02: e5a9c3d7b1f4 in c7e1a9d3f5b2 gefaltet)
+HEAD = "a5c3e9b7d1f8"  # Migrationskopf; H-226 B5a Integrationskernel hinter H-226 B3a OIDC hinter H-226 B4b Rate-Limit hinter H-226 B4a Machine Principals hinter H-226 B2 KEK-Umschlag hinter C-H225-03 Leerlauf hinter H-222 Seed-BIGINT hinter H-208-Haertung hinter H-206 Referenzpakete; H-206 hinter C-COMP-02 V2; C-COMP-02 V2 hinter C-COMP-02; C-COMP-02 hinter K3; K3 (H-189) hinter L2d; L2d (H-194) hinter L2c; L2c (H-192) hinter H-179; RC-CH-1: H10 hinter C-890-01 (Nachtrag 3 d66fbf0588e3), E2 hinter H10, CCX-P1 hinter E2, CCX-P2 hinter CCX-P1, CCX-P3 hinter CCX-P2, CCX-P4 hinter CCX-P3, H12 (Schluesselversion) hinter CCX-P4, K1 (Property-Gate) hinter H12, CCX-P5 hinter K1, CCX-P5b hinter CCX-P5, H-179 (Vertragsschicht) hinter CCX-P5b (N-927S-02: e5a9c3d7b1f4 in c7e1a9d3f5b2 gefaltet)
 
 
 def _qi(identifier: str) -> str:

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "register_version": "2026-12-08.1",
+  "register_version": "2026-12-08.2",
   "title": "Bedrohungsmodell Selbstbetrieb und Integration (H-226 B0)",
   "method": "STRIDE je Vertrauensgrenze: jede Grenze deckt alle sechs Klassen ab, entweder mit Missbrauchsfaellen oder mit einer begruendeten Disposition (stride_dispositions). status=existing verlangt konkrete Testdateien (evidence) und Testfunktionen (evidence_tests); status=planned wird im genannten Paket mit Negativtest geschlossen. Ein Paket ist erst abgeschlossen, wenn alle seine Faelle existing sind.",
   "stride": {
@@ -329,22 +329,32 @@
       "boundary": "TB-04",
       "stride": "T",
       "scenario": "Import ueberschreibt signierte Beratung oder archivierte Dokumente.",
-      "control": "Versiegelte Staende unveraenderlich (SEALED_RECORD_IMMUTABLE); neue Quelle erzeugt neue Version und STALE.",
+      "control": "Importe schreiben nur freigegebene Stammdatenfelder mit Feldhoheit ueber denselben Kernel wie die API (Audit, Sync-Ledger, Ereignis); Ares-eigene und versiegelte Staende sind nie Ziel; Aenderungen wirken nur als neue Version (Freshness macht abhaengige Beratung STALE); lokale Korrekturen seit dem letzten Abgleich -> Quarantaene.",
       "package": "B6",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b6_import_jobs.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b6_import_jobs.py::test_staging_previews_without_effect_and_without_values",
+        "ares-backend/tests/test_h226_b6_import_jobs.py::test_record_level_rules",
+        "ares-backend/tests/test_h226_b6_import_jobs.py::test_apply_rechecks_every_record"
+      ]
     },
     {
       "id": "AC-13",
       "boundary": "TB-04",
       "stride": "T",
       "scenario": "Loeschung im Quellsystem loest physische Loeschung trotz Aufbewahrung oder Legal Hold aus.",
-      "control": "Tombstone oeffnet einen typisierten Fall; Aufbewahrung, Legal Hold und Betroffenenprozess entscheiden.",
+      "control": "Loeschung im Quellsystem oeffnet einen typisierten Fall (sync_cases, SYNC_TOMBSTONE_CASE_OPENED, auditiert); nie eine physische Loeschung; Aufbewahrung, Legal Hold und Betroffenenprozess entscheiden.",
       "package": "B6",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b6_import_jobs.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b6_import_jobs.py::test_source_deletion_opens_a_case_and_never_deletes"
+      ]
     },
     {
       "id": "AC-14",
@@ -366,11 +376,18 @@
       "boundary": "TB-04",
       "stride": "D",
       "scenario": "Uebergrosse oder boesartige Importdatei (Formel-Injektion, Kompressionsbombe).",
-      "control": "Groessengrenzen, Staging/Quarantaene ohne Fachwirkung, Schema- und Pflichtfeldpruefung vor Vorschau.",
+      "control": "Groessen- und Satzgrenze des Instituts (Body begrenzt gelesen), nur unkomprimiertes JSON, Formelzeichen am Wertanfang abgewiesen; Staging und Vorschau ohne Fachwirkung, Schema- und Pflichtfeldpruefung je Satz; gestagte Inhalte nach Uebernahme leer und nach der Aufbewahrungsfrist entfernt.",
       "package": "B6",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b6_import_jobs.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b6_import_jobs.py::test_transport_limits",
+        "ares-backend/tests/test_h226_b6_import_jobs.py::test_imports_are_blocked_without_institute_values",
+        "ares-backend/tests/test_h226_b6_import_jobs.py::test_record_level_rules",
+        "ares-backend/tests/test_h226_b6_import_jobs.py::test_expired_staging_is_purged_and_cannot_be_applied"
+      ]
     },
     {
       "id": "AC-16",

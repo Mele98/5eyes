@@ -350,12 +350,9 @@ def _validated_updates(body: dict) -> dict:
     return updates
 
 
-def update_client(db: Session, principal: MachinePrincipal, ares_id: str, body: object, *, if_match: str | None,
-                  payload_sha256: str, idempotency_key: str) -> tuple[int, dict]:
-    """PATCH-Semantik fuer Kundenstammdaten. Reihenfolge der Sperren:
-    Body -> Feldhoheit -> Objekt (Mandant) -> Verarbeitungssperre -> If-Match.
-    Schreibt Fachwirkung, Audit und Ledger in die Session (Commit durch
-    ``run_idempotent``)."""
+def check_client_fields(db: Session, principal: MachinePrincipal, body: object) -> dict:
+    """Body -> Obergrenze -> Feldhoheit -> Validierung. Rueckgabe: validierte
+    Felder. Gemeinsam fuer PATCH (B5c) und Importe (B6)."""
     if not isinstance(body, dict) or not body:
         raise DomainError(ReasonCode.API_BODY_INVALID, "Erwartet: Objekt mit mindestens einem Feld.",
                           http_status=422)
@@ -368,28 +365,52 @@ def update_client(db: Session, principal: MachinePrincipal, ares_id: str, body: 
         raise DomainError(ReasonCode.CONNECTOR_AUTHORITY_UNAPPROVED,
                           "Fuer mindestens ein Feld ist keine Feldhoheit freigegeben.", http_status=403,
                           details={"fields": missing})
-    updates = _validated_updates(body)
-    if not if_match:
-        raise DomainError(ReasonCode.API_PRECONDITION_REQUIRED, "Header If-Match fehlt.", http_status=428)
+    return _validated_updates(body)
+
+
+def lock_writable_client(db: Session, principal: MachinePrincipal, ares_id: str) -> tuple[Client, str]:
+    """Kunde des Mandanten sperren (FOR UPDATE), Verarbeitungssperre pruefen.
+    Rueckgabe: (Kunde, aktueller ETag)."""
     record = _load_client(db, principal, ares_id, for_update=True)
     if _is_restricted(db, record):
         raise DomainError(ReasonCode.API_PROCESSING_RESTRICTED,
                           "Die Bearbeitung dieser Kundendaten ist eingeschraenkt.", http_status=409)
-    before = resource_etag(client_payload(db, principal, record))
-    if before not in [tag.strip() for tag in if_match.split(",")]:
-        raise DomainError(ReasonCode.API_PRECONDITION_FAILED,
-                          "Der Stand wurde inzwischen geaendert; bitte neu lesen.", http_status=412)
+    return record, resource_etag(client_payload(db, principal, record))
+
+
+def apply_client_fields(db: Session, principal: MachinePrincipal, record: Client, updates: dict, *, before: str,
+                        payload_sha256: str, idempotency_key: str, source: str) -> tuple[dict, SyncLedgerEntry]:
+    """Wirkung, Audit (``machine:<client_id>``, nur Feldnamen) und Ledger in die
+    Session. Rueckgabe: neuer Exportstand und Ledger-Eintrag."""
     for field, value in updates.items():
         setattr(record, field, value)
     record.updated_at = _iso_now()
     log(db, user_id=principal.audit_actor, user_name=principal.audit_actor, table_name="clients",
-        record_id=record.id, action="UPDATE", field_name=",".join(sorted(updates)), new_value="api_v1",
+        record_id=record.id, action="UPDATE", field_name=",".join(sorted(updates)), new_value=source,
         client_id=record.id, tenant_id=principal.tenant_id)
     db.flush()
     payload = client_payload(db, principal, record)
-    after = resource_etag(payload)
     entry = record_ledger(db, principal, object_type="client", ares_id=record.id, operation="update",
                           fields=list(updates), payload_sha256=payload_sha256, idempotency_key=idempotency_key,
-                          etag_before=before, etag_after=after)
+                          etag_before=before, etag_after=resource_etag(payload))
+    return payload, entry
+
+
+def update_client(db: Session, principal: MachinePrincipal, ares_id: str, body: object, *, if_match: str | None,
+                  payload_sha256: str, idempotency_key: str) -> tuple[int, dict]:
+    """PATCH-Semantik fuer Kundenstammdaten. Reihenfolge der Sperren:
+    Body -> Feldhoheit -> Objekt (Mandant) -> Verarbeitungssperre -> If-Match.
+    Schreibt Fachwirkung, Audit und Ledger in die Session (Commit durch
+    ``run_idempotent``)."""
+    updates = check_client_fields(db, principal, body)
+    if not if_match:
+        raise DomainError(ReasonCode.API_PRECONDITION_REQUIRED, "Header If-Match fehlt.", http_status=428)
+    record, before = lock_writable_client(db, principal, ares_id)
+    if before not in [tag.strip() for tag in if_match.split(",")]:
+        raise DomainError(ReasonCode.API_PRECONDITION_FAILED,
+                          "Der Stand wurde inzwischen geaendert; bitte neu lesen.", http_status=412)
+    payload, entry = apply_client_fields(db, principal, record, updates, before=before,
+                                         payload_sha256=payload_sha256, idempotency_key=idempotency_key,
+                                         source="api_v1")
     payload["ledger_id"] = entry.id
     return 200, payload
