@@ -1,0 +1,316 @@
+# Ares im Selbstbetrieb durch ein Institut
+
+Stand: 2026-12-06 (H-226 B0). Dieses Dokument richtet sich an Architektur,
+Informationssicherheit, Betrieb und Compliance eines Instituts, das Ares in
+der eigenen Infrastruktur betreiben und an eigene Systeme anbinden will.
+
+**Status:** Architekturgrundsätze gemäss ADR-016, Umsetzung in Paketen B1–B9.
+Die Verantwortungsmatrix (§4) ist ein **Vorschlag** bis zur Freigabe durch
+Owner und Institut (`governance.responsibility_matrix_approval`).
+
+**Zulassungsgates (ADR-016 E16):** echte Kundendaten eines Instituts erst nach
+abgeschlossenem B5 (Integrationskernel mit Fremdzuordnung und Sync-Ledger),
+Importe aus Fremdsystemen erst nach abgeschlossenem B6. Menschen nur über B3,
+Maschinen nur über B4. Vorher ist der Selbstbetrieb nur mit synthetischen
+Testdaten zulässig.
+
+## 1. Bausteine
+
+| Baustein | Quelle |
+|---|---|
+| Grundsatzentscheide E1–E16 | `docs/adr/ADR-016-bank-selbstbetrieb-integration.md` |
+| Betriebswerte des Instituts | `ares-backend/config/bank_operating_values.json` |
+| Datenhoheit je Feldgruppe | `ares-backend/config/bank_data_authority.json` |
+| Bedrohungsmodell und Missbrauchsfälle | `ares-backend/config/bank_threat_model.json` |
+| Prüfung der Register | `ares-backend/tests/test_h226_b0_bank_foundations.py` |
+
+Die Register sind maschinenlesbar und die einzige Quelle. Dieses Dokument
+erklärt sie, wiederholt aber keine Einzelwerte.
+
+## 2. Zielbild und Vertrauensgrenzen
+
+```text
+ Identitätsdienst ─(TB-02 OIDC)──┐            Verzeichnisdienst ─(TB-03 SCIM)─┐
+                                 v                                            v
+ Mitarbeitende ─(TB-01)──> [ Web-Replikate ]  <──(TB-04 mTLS + OAuth)── CRM / Kernsystem
+                                 │   /api/v1 Command Layer                    ^
+                                 │   Fachservices · Gates · RLS · Audit       │
+                                 v                                            │
+                         [ PostgreSQL ] <─(TB-06)── [ Worker ] ──(TB-05 signierte Webhooks)
+                                 ^                       │
+                         [ Migrator, einmalig ]          │
+                                                         v
+            Schlüsselprovider (TB-07)    SIEM / Telemetrie (TB-08)
+            Betrieb & Support (TB-09)    Build & Registry (TB-10)
+```
+
+Jede Grenze TB-01 bis TB-10 hat im Bedrohungsmodell mindestens einen
+Missbrauchsfall mit Gegenmassnahme und Bau-Paket.
+
+## 3. Prozessarten
+
+| Prozess | Aufgabe | Rechte |
+|---|---|---|
+| Web | Benutzeroberfläche, interne API, `/api/v1` | App-Rolle, kein DDL, keine Scheduler |
+| Worker | Outbox, Importjobs, Betriebsjobs | Worker-Rolle, DB-Lease mit Fencing |
+| Migrator | Schemaänderung pro Release (Expand/Contract) | Migrator-Rolle, nur im Deployment-Job |
+
+### Start im Serverprofil (B1)
+
+Konfiguration ausschliesslich über Umgebung oder Secret-Mount. Gemeinsam für
+alle Prozesse: `SERVER_PROFILE=true`, `DATABASE_URL` (PostgreSQL, entfernt nur
+mit `sslmode=verify-full`), `DEPLOYMENT_MODE`, `DB_POOL_SIZE`,
+`DB_MAX_OVERFLOW`, `DB_CONNECT_TIMEOUT_SECONDS`, `DB_STATEMENT_TIMEOUT_MS`,
+`DB_LOCK_TIMEOUT_MS`, `DB_IDLE_IN_TRANSACTION_TIMEOUT_MS`, `KEK_PROVIDER` (B2). Fehlt einer dieser
+Betriebswerte, startet kein Prozess (Sperrcode aus dem Register).
+
+| Prozess | Start | Verhalten |
+|---|---|---|
+| Migrator | `PROCESS_ROLE=migrator python scripts/server_migrate.py` | einziger DDL-Pfad; Exit 0 mit Revision |
+| Web | `PROCESS_ROLE=web uvicorn main:app` | prüft Schema-Revision und RLS ohne DDL; Rolle mit Ownership, Superuser oder BYPASSRLS wird abgewiesen |
+| Worker | `PROCESS_ROLE=worker python scripts/server_worker.py` | kein HTTP; höchstens ein aktiver Worker je Schema (`WORKER_LEASE_HELD`) |
+
+Während eines Rollouts nennt `SCHEMA_COMPATIBLE_REVISIONS` die zusätzlich
+freigegebenen Schema-Revisionen der laufenden Version (Expand/Contract);
+die Readiness migriert nie selbst.
+
+### Datenbankrollen (B1b)
+
+`scripts/provision_postgres_roles.py` erzeugt das SQL der Rollenmatrix zur
+Prüfung durch die DBA (Standard) oder führt es mit `--apply --admin-env NAME`
+aus. Phase `roles` vor dem Migrator, Phase `grants` nach jedem Migratorlauf.
+
+| Rolle | Anmeldung | Rechte |
+|---|---|---|
+| `<p>_owner` | nie | besitzt Schema und alle Objekte |
+| `<p>_migrator` | ja | Mitglied von owner, arbeitet über `options=-c role=<p>_owner` |
+| `<p>_app` / `<p>_worker` | ja | lesen/schreiben, kein DDL, kein CREATE im Schema |
+
+Bewusst **keine Datenbankrolle für Personen** (Support, Prüfung, Export): Die
+RLS-Policies werten Sitzungsvariablen aus, die jede angemeldete Rolle selbst
+setzen kann. Sie sind eine Grenze der Ares-Prozesse, kein Schutz gegen eine
+direkt angemeldete Person. Lesen, Prüfen und Exportieren laufen über die App
+(Rollen und Audit); das Betreiberkonto sieht keine Kundeninhalte. Direkte
+Plattformzugriffe protokolliert das Institut (`ops.privileged_read_audit_policy`).
+Die Bindung der RLS-Umgehung an eine Rollenmitgliedschaft ist geplant (AC-65, B5).
+
+Alle Rollen sind NOSUPERUSER, NOBYPASSRLS, NOCREATEDB, NOCREATEROLE,
+NOREPLICATION; `PUBLIC` hat keine Rechte. Der Migrator verweigert in
+Staging/Produktion eine Superuser-Anmeldung und arbeitet nur, wenn die
+wirksame Rolle das Schema besitzt. Passwörter oder Zertifikate verwaltet das
+Institut ausserhalb des Skripts.
+
+### Schlüsselprovider (B2)
+
+Im Serverprofil ist ein Schlüsselprovider Pflicht (`KEK_PROVIDER`,
+Institutsentscheid `kms.provider_type`). Verpackt werden die Kundenschlüssel
+des PII-Tresors und die Mandantenschlüssel (TOTP-Geheimnisse,
+Freigabebindung): `akw1.<provider>.<version>.<…>`; die Zusatzdaten binden Zweck,
+Kunde bzw. Mandant, Provider und Version. Der Migrator verpackt Altbestand und
+rotiert auf die aktuelle Version (Zähler im JSON-Ergebnis, ohne
+Schlüsselmaterial). Fällt der Provider aus, sperrt jeder Zugriff typisiert
+(HTTP 503, E13); Web und Worker prüfen ihn beim Start.
+
+| `KEK_PROVIDER` | Einsatz |
+|---|---|
+| `pkcs11` | HSM des Instituts: `KEK_PKCS11_LIBRARY` (Pfad der PKCS#11-Bibliothek, als Volume eingebunden), `KEK_PKCS11_TOKEN_LABEL`, `KEK_PKCS11_PIN` (Secret), `KEK_PKCS11_KEY_LABEL_PREFIX`, `KEK_CURRENT_VERSION`. Schlüssel je Version heisst `<präfix><version>`, muss AES-256, sensitiv und nicht exportierbar sein (sonst `KEK_KEY_EXPORTABLE`). Ares verschlüsselt und entschlüsselt nur; Erzeugen, Rotieren und Löschen der Schlüssel macht das Institut unter Dual Control. |
+| `local` | Software-Schlüsselbund nur für Entwicklung und Test; in Produktion verboten. |
+| `kmip`, `kms` | in diesem Release nicht enthalten; Start verweigert. |
+
+Mit Provider ist im Serverprofil keine Master-KEK aus der Umgebung mehr nötig
+(nur noch einmalig als Quelle, um Altbestand umzuverpacken).
+
+### Unternehmens-Login (B3a)
+
+Mitarbeitende melden sich über den Identitätsdienst des Instituts an (OIDC
+Authorization Code + PKCE, Client-Authentisierung `private_key_jwt`). Ares
+legt bei der ersten Anmeldung das Konto an und verknüpft es nur über
+(Issuer, Subject), nie über die E-Mail. Die Rolle kommt bei jeder Anmeldung
+aus den Gruppen, und zwar nur über stabile Gruppen-IDs. Unbekannte oder
+mehrdeutige Gruppen sperren. Jede Anmeldung steht mit Issuer und Subject in
+der Auditkette.
+
+| Einstellung | Bedeutung |
+|---|---|
+| `OIDC_ENABLED` | `true` nur im Serverprofil. |
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_AUTHORIZATION_ENDPOINT`, `OIDC_TOKEN_ENDPOINT`, `OIDC_JWKS`, `OIDC_CLOCK_SKEW_SECONDS` | Vertrauen in den Identitätsdienst (`idp.oidc_trust`); https Pflicht; JWKS ohne Netzabruf. |
+| `OIDC_CLIENT_PRIVATE_KEY`, `OIDC_CLIENT_KEY_ID` | Schlüssel von Ares für `private_key_jwt` (EC P-256 oder RSA ≥ 2048, Secret-Mount). |
+| `OIDC_TENANT_ID` | Mandant, an den dieser Identitätsdienst gebunden ist. |
+| `OIDC_GROUP_CLAIM`, `OIDC_GROUP_ROLE_MAP` | Gruppen-Claim und Abbildung `{"<Gruppen-ID>": "<Rolle>"}` (admin, advisor, readonly, portfolio_management, compliance_reviewer). |
+| `OIDC_ACCEPTED_ACR` | Authentisierungskontexte mit MFA, die die lokale TOTP-Pflicht ersetzen (`idp.mfa_assurance`). |
+| `OIDC_LOCAL_LOGIN` | `disabled` oder `super_admin_only` (`idp.emergency_accounts`); fehlt der Wert, startet Ares nicht. |
+| `OIDC_POST_LOGIN_PATH` | Pfad der Oberfläche, auf den nach der Anmeldung zurückgeleitet wird. |
+
+Weder der Autorisierungscode noch das ID-Token erscheinen in einer Ares-URL.
+Die Oberfläche erhält einen einmaligen Login-Code (60 s) im URL-Fragment und
+tauscht ihn per `POST /auth/oidc/exchange` gegen die Ares-Sitzung. Der
+Token-Endpunkt ist als ausgehender Kanal `operator.identity_provider`
+registriert.
+
+### Verzeichnisdienst über SCIM (B3b)
+
+Der Verzeichnisdienst des Instituts legt Mitarbeitende über `/scim/v2/Users`
+an und deaktiviert sie (SCIM 2.0, RFC 7643/7644). Er ruft als Machine
+Principal mit dem Scope `identities:provision` auf (Registrierung wie in B4a).
+Sein Mandant muss gleich `OIDC_TENANT_ID` sein. Veröffentlicht unter
+`/scim/v2/ServiceProviderConfig`:
+
+- **Anlegen:** `userName`, `externalId` (= Subject beim Identitätsdienst),
+  `displayName`/`name`, `active`. Die Verknüpfung läuft über Issuer und
+  `externalId`, also dieselbe wie beim Unternehmens-Login.
+- **Ändern:** nur `active` (PATCH). DELETE deaktiviert nur, es wird nichts
+  physisch gelöscht.
+- **Keine Rollen, Gruppen oder Passwörter über SCIM:** Die Rolle kommt
+  ausschliesslich aus der Gruppenabbildung bei der Anmeldung.
+- **Deaktivieren sperrt sofort:** Alle Access- und Refresh-Tokens der Person
+  werden ungültig, auch wenn sie später wieder aktiviert wird.
+- **Schutz vor Massen-Deprovisionierung:** `SCIM_MAX_DEACTIVATIONS_PER_HOUR`
+  (`idp.scim_bulk_change_policy`). Darüber antwortet Ares mit 429
+  `SCIM_BULK_LIMIT_REACHED` und ändert nichts.
+- **Prüfspur:** Jede Änderung steht mit `machine:<client_id>` in der Auditkette.
+
+In der Oberfläche erscheint bei aktivem Unternehmens-Login der Knopf
+**„Mit Firmen-Login anmelden“**; die lokale Ersteinrichtung wird dann nicht
+angeboten. Nach der Rückkehr tauscht die Oberfläche den Einmal-Code aus dem
+URL-Fragment gegen die Sitzung und entfernt ihn sofort aus der Adresszeile.
+Fehler werden verständlich angezeigt (z. B. fehlende Freigabe, fehlender
+zweiter Faktor).
+
+Offen: Rückkanal-Abmeldung und Sitzungsrichtlinie (`idp.session_policy`).
+
+### Maschinenzugänge (B4a)
+
+Integrationssysteme des Instituts (CRM, Kernsystem) melden sich als **Machine
+Principal** an, nie als Benutzer (ADR-016 E3/E17). Ares ist Resource Server:
+Der Autorisierungsserver des Instituts stellt per Client Credentials
+(`private_key_jwt`, ohne Refresh-Token) kurzlebige Access-Tokens im JWT-Profil
+(`typ` `at+jwt`) aus, die per **DPoP** an einen Schlüssel des Clients gebunden
+sind (`cnf.jkt`). Ares nimmt nur `Authorization: DPoP <token>` mit genau einem
+`DPoP`-Nachweis an; `Bearer` wird abgewiesen.
+
+| Einstellung | Bedeutung |
+|---|---|
+| `MACHINE_ACCESS` | `true` schaltet `/api/v1` ein; nur im Serverprofil. |
+| `MACHINE_TOKEN_ISSUER`, `MACHINE_TOKEN_AUDIENCE` | erwartete `iss`/`aud`. |
+| `MACHINE_TOKEN_JWKS` | öffentliche Signaturschlüssel des Autorisierungsservers (`{"keys": […]}`; EC P-256/ES256, RSA ≥ 2048/PS256 oder Ed25519/EdDSA); mehrere `kid` für die Rotation, kein Netzabruf. |
+| `MACHINE_TOKEN_MAX_LIFETIME_SECONDS`, `MACHINE_CLOCK_SKEW_SECONDS` | Institutswerte `machine.token_policy`; fehlen sie, startet Ares nicht (`MACHINE_TOKEN_POLICY_MISSING`). |
+| `MACHINE_SENDER_CONSTRAINT` | `dpop` (enthalten); `mtls` folgt in B4b; leer → `SENDER_CONSTRAINT_PROFILE_MISSING`. |
+| `PUBLIC_BASE_URL` | `https://…`; daraus prüft Ares die URL im DPoP-Nachweis (`htu`), nie aus Host-Headern. |
+
+Jeder Client ist in `machine_clients` registriert (Antrag und Freigabe durch
+zwei Personen): `client_id`, **fester Mandant** (einzige Quelle des Mandanten),
+Scopes (`clients:read`, `clients:write`, `holdings:import`, `advice:read`,
+`documents:read`, `events:manage`; keiner erlaubt Freigaben, Signaturen oder
+Vier-Augen-Entscheide), Status und optional zugelassene DPoP-Schlüssel.
+Sperren oder Widerrufen macht alle bisher ausgestellten Tokens ungültig;
+Widerruf ist endgültig. `GET /api/v1/principal` dient als Einrichtungsprobe.
+**Rate-Limit (B4b):** `MACHINE_RATE_LIMIT_CLIENT_ROUTE_PER_MINUTE` und
+`MACHINE_RATE_LIMIT_TENANT_PER_MINUTE` sind Institutswerte (`machine.rate_limits`);
+fehlen sie, startet der Maschinenzugang nicht (`RATE_LIMIT_POLICY_MISSING`).
+Gezählt wird in der Datenbank, also gemeinsam über alle Web-Replikate;
+Überschreitung → HTTP 429 `MACHINE_RATE_LIMITED` mit `Retry-After`. Anfragen
+ohne gültiges Token begrenzt die vorgelagerte Plattform (Ingress/WAF).
+
+Noch offen: mTLS-Profil (DPoP genügt FAPI 2.0) sowie eine
+Verwaltungsoberfläche der Registrierung mit Eintrag in die Auditkette.
+
+### Integrations-API (B5a)
+
+Unter `/api/v1` gilt für alle Antworten:
+
+- **Fehler nach RFC 9457:** Jeder Fehler ist `application/problem+json` mit
+  stabiler `type`-URN (`urn:ares:problem:<REASON_CODE>`), `status`, `detail`,
+  `instance`, `reason_code` und `correlation_id`. Eingabewerte, Pfade oder
+  Schlüssel stehen nie darin.
+- **Schreibbefehle:** Sie verlangen `Idempotency-Key`. Gleicher Key mit
+  gleichem Inhalt liefert das gespeicherte Ergebnis (`Idempotent-Replayed:
+  true`); gleicher Key mit anderem Inhalt liefert 422
+  `IDEMPOTENCY_KEY_REUSED`. Aufbewahrung und maximale Key-Länge sind
+  Institutswerte (`API_IDEMPOTENCY_RETENTION_SECONDS`,
+  `API_IDEMPOTENCY_MAX_KEY_LENGTH`, `api.idempotency_policy`). Ohne sie ist
+  Schreiben gesperrt (`IDEMPOTENCY_POLICY_MISSING`), Lesen bleibt möglich.
+- **Lesende Ressourcen:** Sie tragen `ETag`; `If-None-Match` liefert 304.
+- **Fremdzuordnung** (`POST /api/v1/external-references`,
+  `GET /api/v1/external-references/{object_type}/{external_id}`): Ein
+  Integrationssystem ordnet seine Fremd-ID einem Ares-Objekt seines Mandanten
+  zu. Heute gibt es den Objekttyp `client`. Aufgelöst wird nur für dieselbe
+  Quelle und denselben Mandanten. Zuordnungen sind unveränderlich, eine
+  abweichende zweite Zuordnung sperrt (`SYNC_MAPPING_CONFLICT`). Jede Zuordnung
+  steht in der Auditkette.
+
+- **Kundenstammdaten lesen** (`GET /api/v1/clients/{ares_id}`,
+  `GET /api/v1/clients/by-external-id/{external_id}`, Scope `clients:read`):
+  feste Mindestauswahl (ID, Kundennummer, Name, Geburtsdatum, Sprache,
+  Wohnsitzland, Kundensegment, Änderungszeit) plus die eigenen Fremd-IDs, mit
+  `ETag`. Gelöschte Kunden gelten als nicht vorhanden. Bei eingeschränkter
+  Bearbeitung (Legal Hold, Sperre) wird nichts herausgegeben
+  (`API_EXPORT_RESTRICTED`). Jeder Abruf steht als EXPORT mit
+  `machine:<client_id>` in der Auditkette.
+
+Offen in B5: Sync-Ledger und Feldautorität beim Schreiben von Fachdaten,
+`If-Match` für änderbare Ressourcen, Fachbefehle über dieselben Services wie
+die Oberfläche (AC-03, AC-11, AC-32, AC-38), Lebenszyklus der API-Versionen
+(`api.lifecycle_policy`), AC-65.
+
+## 4. Verantwortungen (Vorschlag, nicht freigegeben)
+
+| Thema | Ares-Lieferant | Institut |
+|---|---|---|
+| Fachlogik, Gates, Auditkette, RLS-Richtlinien | verantwortlich | prüft |
+| Container-Image, SBOM, Provenienz, Sicherheitsupdates | verantwortlich | prüft und rollt aus |
+| Infrastruktur, Netz, Cluster, Datenbankplattform | berät | verantwortlich |
+| Backup, PITR, Replikation, Failover | liefert Restore-Probe | verantwortlich |
+| Identitätsdienst, Gruppen, MFA-Richtlinie | liefert Abbildung | verantwortlich |
+| Schlüsselprovider, Schlüsselzeremonie, Dual Control | liefert Schnittstelle | verantwortlich |
+| Betriebswerte im Register | stellt Felder und Sperren | entscheidet und belegt |
+| Rechtliche Einordnung, Aufbewahrung, Auslagerung | – | verantwortlich (mit Rechtsberatung) |
+| Zugriff des Lieferanten auf die Installation | nur nach Freigabe | entscheidet |
+
+Die Zuordnung ist eine vorgeschlagene Betriebsaufteilung, keine Zusage. Sie
+wird erst mit Evidenz zu `governance.responsibility_matrix_approval`
+verbindlich.
+
+## 5. Betriebswerte
+
+Das Register enthält absichtlich keine Werte. Jeder Eintrag nennt, wer
+entscheidet (`institute`, `owner`, `legal`, `owner_and_institute`), wofür
+der Wert dient und welcher Reason-Code sperrt, solange er fehlt. Ein Institut
+liefert die Werte in seiner Installation zusammen mit einer
+Evidenzreferenz (z. B. Richtliniennummer). Ares übernimmt keinen Wert
+stillschweigend.
+
+## 6. Datenhoheit
+
+- `ares_exclusive`: Beratung, Risikoprofil, Planung, KYC-Entscheide,
+  signierte Dokumente, Auditkette, Produktzulassung. Fremdsysteme lesen über
+  den Export, schreiben nie.
+- `external_claim`: KYC-Angaben aus dem Kernsystem werden als Behauptung mit
+  Quelle, Zeitpunkt, Gültigkeit und Evidenz übernommen. Sie ersetzen keine
+  Freigabe in Ares.
+- `connector_matrix`: Stammdaten, Beziehungen, Positionen, Kurse. Je
+  Connector wird pro Feld vereinbart, wer führt. Ohne Freigabe: Quarantäne.
+- Konten/Depots und Transaktionen sind eigene Gruppen mit
+  `model_status=planned`: Das kanonische Modell entsteht in B6; bis dahin
+  sperrt jeder Fremdwert (`IMPORT_MODEL_PENDING`).
+
+Konflikte, Tombstones, veraltete Quellversionen und unbekannte Kombinationen
+haben feste Regeln mit eigenem Reason-Code; die Auffangregel ist immer
+Quarantäne.
+
+## 7. Bedrohungsmodell
+
+STRIDE je Vertrauensgrenze: Jede Grenze deckt alle sechs Klassen ab, entweder
+mit Missbrauchsfällen oder mit einer begründeten Disposition
+(`stride_dispositions`, mit Verweis auf die tragenden Fälle). Status
+`existing` heisst: Gegenmassnahme gebaut und durch die genannten
+Testfunktionen (`evidence_tests`) belegt. Status `planned` heisst: wird im
+genannten Paket mit Negativtest geschlossen. Ein Paket ist erst abgeschlossen,
+wenn alle seine Fälle auf `existing` stehen.
+
+## 8. Was dieses Dokument nicht ist
+
+Keine Rechtsberatung, keine Zusage von Serviceleveln, keine Konformitäts-
+bescheinigung für OIDC, SCIM oder FAPI. Konformität wird erst mit den
+jeweiligen Testberichten in B3, B4 und B9 behauptet.
+
+Technischer RC noch nicht vorbereitet – NO-GO für echte Kunden.
