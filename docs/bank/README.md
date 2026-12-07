@@ -295,6 +295,13 @@ Unter `/api/v1` gilt für alle Antworten:
     im Ledger, ohne Feldwerte, und mit `machine:<client_id>` in der Auditkette
     (AC-32).
 
+**DSG-Löschung im Serverbetrieb (B5e, AC-67):** Die Anonymisierung eines
+Kunden (Tier A) lief bisher nur auf SQLite und brach auf PostgreSQL an der
+ersten Katalogabfrage ab. Sie arbeitet jetzt datenbankneutral im Firmenkontext.
+Offen ist AC-68 (B8): Nach einer Wiederherstellung einer älteren
+PostgreSQL-Sicherung müssen bereits erfolgte Löschungen erneut angewendet
+werden. Das Löschjournal gibt es heute nur für SQLite-Dateien.
+
 Offen in B5: Lebenszyklus der API-Versionen (`api.lifecycle_policy`,
 Owner-Entscheid) und AC-66 (RLS für die 32 abgeleiteten Tabellen, siehe B1b).
 Konfliktfälle von Importen (Quarantäne, `source_version`, Tombstones) folgen

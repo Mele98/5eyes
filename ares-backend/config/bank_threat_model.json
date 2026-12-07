@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "register_version": "2026-12-07.5",
+  "register_version": "2026-12-07.6",
   "title": "Bedrohungsmodell Selbstbetrieb und Integration (H-226 B0)",
   "method": "STRIDE je Vertrauensgrenze: jede Grenze deckt alle sechs Klassen ab, entweder mit Missbrauchsfaellen oder mit einer begruendeten Disposition (stride_dispositions). status=existing verlangt konkrete Testdateien (evidence) und Testfunktionen (evidence_tests); status=planned wird im genannten Paket mit Negativtest geschlossen. Ein Paket ist erst abgeschlossen, wenn alle seine Faelle existing sind.",
   "stride": {
@@ -1113,6 +1113,33 @@
       "scenario": "Ein Ares-Prozess liest oder schreibt durch einen Fehler in einer Abfrage Kundendaten einer anderen Firma in einer Tabelle ohne eigene tenant_id.",
       "control": "Jede Tabelle mit Kunden- oder Mandatsbezug traegt tenant_id mit FORCE RLS und Mandanten-Guard (PG-002). Offen: 32 Tabellen sind heute nur transitiv ueber ihre Eltern (Kunde/Mandat) und die App-Abfragen geschuetzt; Rueckstand in services/tenant_scope_inventory.TENANT_DERIVED_BACKLOG, die Liste darf nur schrumpfen.",
       "package": "B5",
+      "status": "planned",
+      "evidence": [],
+      "evidence_tests": []
+    },
+    {
+      "id": "AC-67",
+      "boundary": "TB-06",
+      "stride": "I",
+      "scenario": "Eine betroffene Person verlangt die Loeschung (DSG Art. 32); im Serverbetrieb auf PostgreSQL scheitert die Anonymisierung und die Personendaten bleiben stehen.",
+      "control": "Die Tier-A-Redaktion arbeitet dialektneutral (Tabellen-/Spaltenpruefung ueber SQLAlchemy-Inspektion statt SQLite-Katalog) im Firmenkontext der App-Rolle; Kern, Mandat, Staatsangehoerigkeit und Kundenportal-Konto werden redigiert, Tokens widerrufen, fremde Firmen bleiben unsichtbar.",
+      "package": "B5",
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_postgres_h226_b5e_erasure_live.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_postgres_h226_b5e_erasure_live.py::test_erasure_redacts_identity_and_closes_the_portal_account",
+        "ares-backend/tests/test_postgres_h226_b5e_erasure_live.py::test_second_erasure_and_foreign_firm_are_refused"
+      ]
+    },
+    {
+      "id": "AC-68",
+      "boundary": "TB-06",
+      "stride": "I",
+      "scenario": "Nach einer Wiederherstellung einer aelteren PostgreSQL-Sicherung sind bereits geloeschte Personendaten wieder lesbar.",
+      "control": "Loeschungen werden nach jeder Wiederherstellung erneut angewendet (Loeschjournal ausserhalb der wiederhergestellten Datenbank, Restore-Probe prueft es). Heute nur fuer SQLite-Dateien umgesetzt (erasure_ledger.jsonl); fuer PostgreSQL offen.",
+      "package": "B8",
       "status": "planned",
       "evidence": [],
       "evidence_tests": []

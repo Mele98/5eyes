@@ -112,7 +112,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from fastapi import HTTPException
-from sqlalchemy import text
+from sqlalchemy import inspect as sa_inspect, text
 from sqlalchemy.orm import Session
 
 
@@ -147,17 +147,16 @@ def _now() -> str:
 
 
 def _table_exists(db: Session, table: str) -> bool:
-    row = db.execute(
-        text("SELECT 1 FROM sqlite_master WHERE type='table' AND name=:table"),
-        {"table": table},
-    ).first()
-    return row is not None
+    """H-226 B5e: dialektneutral ueber die Verbindung der Session (gleiche
+    Transaktion, gleicher Suchpfad). Vorher ``sqlite_master`` -- unter
+    PostgreSQL brach jede DSG-Loeschung mit UndefinedTable ab."""
+    return bool(sa_inspect(db.connection()).has_table(table))
 
 
 def _columns(db: Session, table: str) -> set[str]:
     if not _table_exists(db, table):
         return set()
-    return {str(row[1]) for row in db.execute(text(f"PRAGMA table_info({_quote_ident(table)})")).all()}
+    return {str(column["name"]) for column in sa_inspect(db.connection()).get_columns(table)}
 
 
 def _quote_ident(identifier: str) -> str:
