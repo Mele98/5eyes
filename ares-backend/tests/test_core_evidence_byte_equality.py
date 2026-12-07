@@ -523,6 +523,10 @@ SITES: dict[tuple[str, str], tuple[tuple[str, str | None], ...]] = {
     # H10 Nachtrag 2: Manifest-Hash und Schema-Hash blockierter Payloads.
     ("services/egress_manifest.py", "manifest_hash"): ((EH, SCHEME_V1),),
     ("services/egress_manifest.py", "payload_schema_hash"): ((EH, SCHEME_V1),),
+    # H-226 B5a: Bindung des Idempotency-Keys an den kanonischen Body und ETag
+    # lesender Ressourcen (v1, keine versiegelten Altbelege).
+    ("services/integration_kernel.py", "canonical_body_sha256"): ((EH, SCHEME_V1),),
+    ("services/integration_kernel.py", "resource_etag"): ((EH, SCHEME_V1),),
     ("services/security_incident_register.py", "_artifact_seal"): ((EH, SCHEME_V1),),
     # H8 N-890-10: Siegel der append-only Nachweise (KYC, Abgabe) und
     # Inhalts-Hash der rechtlichen Angaben -- Router schreiben, Gate rechnet nach.
