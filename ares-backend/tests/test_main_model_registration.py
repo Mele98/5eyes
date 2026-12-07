@@ -293,7 +293,9 @@ GOLDEN_SORTED_TABLES_SHA256 = "5c01d336bccc81b0f827ba99d1bb25ee5a04f693cde85ac6b
 # Pfad/kein Feld geaendert (Feld-Diff api/openapi.json: 231 hinzugefuegte, 0 entfernte Zeilen).
 # H-226 B5a: zwei Routen /api/v1/external-references (POST, GET) samt Schemas;
 # kein bestehender Pfad/kein Feld geaendert (Feld-Diff: 183 hinzugefuegte, 0 entfernte Zeilen).
-GOLDEN_OPENAPI_SHA256 = "ece97f11cb7dee7078ed90ae16ca6c5937f6b028123ea4e5aff8b5c4b8426000"
+# H-226 B5b: GET /api/v1/clients/{ares_id} und /clients/by-external-id/{external_id};
+# kein bestehender Pfad/kein Feld geaendert (Feld-Diff: 96 hinzugefuegte, 0 entfernte Zeilen).
+GOLDEN_OPENAPI_SHA256 = "024e32e209bbc709943a5354d9ecce81634bc28e773e96b26bb97e732281b0c6"
 
 _PROBE = """
 import hashlib, json

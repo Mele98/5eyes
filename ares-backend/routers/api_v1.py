@@ -127,3 +127,28 @@ def read_external_reference(
     if if_none_match and etag in [tag.strip() for tag in if_none_match.split(",")]:
         return Response(status_code=304, headers={"ETag": etag})
     return JSONResponse(payload, headers={"ETag": etag})
+
+
+@router.get("/clients/{ares_id}")
+def read_client(
+    ares_id: str,
+    if_none_match: str | None = Header(default=None, alias="If-None-Match"),
+    principal: MachinePrincipal = Depends(require_machine_scope("clients:read")),
+    db: Session = Depends(get_db),
+) -> Response:
+    payload = kernel.export_client(db, principal, ares_id)
+    etag = kernel.resource_etag(payload)
+    if if_none_match and etag in [tag.strip() for tag in if_none_match.split(",")]:
+        return Response(status_code=304, headers={"ETag": etag})
+    return JSONResponse(payload, headers={"ETag": etag})
+
+
+@router.get("/clients/by-external-id/{external_id}")
+def read_client_by_external_id(
+    external_id: str,
+    principal: MachinePrincipal = Depends(require_machine_scope("clients:read")),
+    db: Session = Depends(get_db),
+) -> Response:
+    reference = kernel.find_reference(db, principal, "client", external_id)
+    payload = kernel.export_client(db, principal, reference.ares_object_id)
+    return JSONResponse(payload, headers={"ETag": kernel.resource_etag(payload)})

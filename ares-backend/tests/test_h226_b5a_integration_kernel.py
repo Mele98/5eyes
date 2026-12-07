@@ -172,3 +172,51 @@ def test_invalid_bodies_are_refused_without_echoing_values(kernel, body):
     assert response.status_code == 422
     assert response.headers["content-type"].startswith("application/problem+json")
     assert "t-b" not in response.text
+
+
+# --- B5b: Kundenstammdaten lesen ---------------------------------------------
+
+def test_client_export_is_minimal_and_audited(kernel):
+    call(kernel, "POST", "/api/v1/external-references", ref(), key="k-1")
+    response = call(kernel, "GET", "/api/v1/clients/k-a1")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert set(body) == {"id", "client_number", "first_name", "last_name", "date_of_birth", "language",
+                         "country_of_residence", "client_classification", "updated_at", "external_ids"}
+    assert body["external_ids"] == ["CRM-100"] and "advisor_id" not in body
+    assert response.headers["ETag"]
+    by_ext = call(kernel, "GET", "/api/v1/clients/by-external-id/CRM-100")
+    assert by_ext.status_code == 200 and by_ext.json()["id"] == "k-a1"
+    other_source = call(kernel, "GET", "/api/v1/clients/k-a1", client_id="core-a")
+    assert other_source.json()["external_ids"] == []  # fremde Quelle sieht keine fremden Fremd-IDs
+    with kernel.factory() as db:
+        exports = db.execute(text("SELECT user_id FROM audit_log WHERE action = 'EXPORT' AND record_id = 'k-a1'")).all()
+    assert [e[0] for e in exports] == ["machine:crm-a-write", "machine:crm-a-write", "machine:core-a"]
+
+
+def test_client_export_never_crosses_tenant_or_shows_erased(kernel):
+    problem(call(kernel, "GET", "/api/v1/clients/k-b1"), 404, "API_OBJECT_NOT_FOUND")
+    with kernel.factory() as db:
+        db.execute(text("UPDATE clients SET erased_at = :n WHERE id = 'k-a2'"), {"n": NOW})
+        db.commit()
+    problem(call(kernel, "GET", "/api/v1/clients/k-a2"), 404, "API_OBJECT_NOT_FOUND")
+    problem(call(kernel, "GET", "/api/v1/clients/by-external-id/unbekannt"), 404, "SYNC_MAPPING_MISSING")
+
+
+def test_restricted_client_is_not_exported(kernel, monkeypatch):
+    from services import integration_kernel
+
+    monkeypatch.setattr(integration_kernel, "restricted_evidence_types",
+                        lambda db, client_id: integration_kernel.evidence_types_for_table("clients"))
+    problem(call(kernel, "GET", "/api/v1/clients/k-a1"), 409, "API_EXPORT_RESTRICTED")
+    with kernel.factory() as db:
+        assert db.execute(text("SELECT count(*) FROM audit_log WHERE action = 'EXPORT'")).scalar() == 0
+
+
+def test_client_read_needs_read_scope(kernel):
+    with kernel.factory() as db:
+        machine_auth.register_machine_client(db, tenant_id="t-a", client_id="only-hold", display_name="H",
+                                             scopes=["holdings:import"], requested_by="o", approved_by="s")
+        db.commit()
+    response = call(kernel, "GET", "/api/v1/clients/k-a1", client_id="only-hold", scope="holdings:import")
+    problem(response, 403, "MACHINE_SCOPE_MISSING")

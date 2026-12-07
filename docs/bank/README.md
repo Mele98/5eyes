@@ -232,6 +232,15 @@ Unter `/api/v1` gilt für alle Antworten:
   abweichende zweite Zuordnung sperrt (`SYNC_MAPPING_CONFLICT`). Jede Zuordnung
   steht in der Auditkette.
 
+- **Kundenstammdaten lesen** (`GET /api/v1/clients/{ares_id}`,
+  `GET /api/v1/clients/by-external-id/{external_id}`, Scope `clients:read`):
+  feste Mindestauswahl (ID, Kundennummer, Name, Geburtsdatum, Sprache,
+  Wohnsitzland, Kundensegment, Änderungszeit) plus die eigenen Fremd-IDs, mit
+  `ETag`. Gelöschte Kunden gelten als nicht vorhanden. Bei eingeschränkter
+  Bearbeitung (Legal Hold, Sperre) wird nichts herausgegeben
+  (`API_EXPORT_RESTRICTED`). Jeder Abruf steht als EXPORT mit
+  `machine:<client_id>` in der Auditkette.
+
 Offen in B5: Sync-Ledger und Feldautorität beim Schreiben von Fachdaten,
 `If-Match` für änderbare Ressourcen, Fachbefehle über dieselben Services wie
 die Oberfläche (AC-03, AC-11, AC-32, AC-38), Lebenszyklus der API-Versionen

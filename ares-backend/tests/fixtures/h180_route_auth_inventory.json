@@ -283,6 +283,12 @@
    "get_current_user",
    "require_admin"
   ],
+  "GET /api/v1/clients/by-external-id/{external_id}": [
+   "machine_principal"
+  ],
+  "GET /api/v1/clients/{ares_id}": [
+   "machine_principal"
+  ],
   "GET /api/v1/external-references/{object_type}/{external_id}": [
    "machine_principal"
   ],

@@ -37,6 +37,7 @@ from models.clients import Client
 from models.integration import ApiIdempotencyRecord, ExternalReference
 from services.audit import log
 from services.machine_auth import MachinePrincipal
+from services.privacy_erasure import evidence_types_for_table, restricted_evidence_types
 from services.tenant_context import set_tenant_context
 
 OBJECT_TYPES = {"client": Client}
@@ -172,3 +173,36 @@ def create_reference(db: Session, principal: MachinePrincipal, payload: dict) ->
         record_id=row.id, action="CREATE", field_name=object_type, new_value=f"{external_id}->{ares_id}",
         client_id=ares_id if object_type == "client" else None, tenant_id=principal.tenant_id)
     return 201, reference_payload(row)
+
+
+# --- Lesen von Kundenstammdaten (B5b) -------------------------------------------
+
+# Feste Exportauswahl (Datenminimierung): nur Identitaets- und Zuordnungsfelder
+# der Feldgruppe client.identity; keine Beratungs-, Vermoegens- oder KYC-Daten.
+CLIENT_EXPORT_FIELDS = ("id", "client_number", "first_name", "last_name", "date_of_birth", "language",
+                        "country_of_residence", "client_classification", "updated_at")
+
+
+def export_client(db: Session, principal: MachinePrincipal, ares_id: str) -> dict:
+    """Stammdaten eines Kunden des eigenen Mandanten fuer den Integrationsclient.
+
+    Geloeschte Kunden gelten als nicht vorhanden; bei Sperre (Legal Hold bzw.
+    eingeschraenkte Bearbeitung) der Kundenstammdaten wird nichts herausgegeben
+    (``API_EXPORT_RESTRICTED``). Jeder Abruf steht als EXPORT in der Auditkette."""
+    client = db.query(Client).filter(Client.id == ares_id, Client.tenant_id == principal.tenant_id).one_or_none()
+    if client is None or client.deleted_at or client.erased_at:
+        raise DomainError(ReasonCode.API_OBJECT_NOT_FOUND, "Ares-Objekt nicht gefunden.", http_status=404)
+    if evidence_types_for_table("clients") & restricted_evidence_types(db, client_id=client.id):
+        raise DomainError(ReasonCode.API_EXPORT_RESTRICTED,
+                          "Die Bearbeitung dieser Kundendaten ist eingeschraenkt; kein Export.", http_status=409)
+    payload = {field: getattr(client, field) for field in CLIENT_EXPORT_FIELDS}
+    refs = db.query(ExternalReference).filter(
+        ExternalReference.tenant_id == principal.tenant_id, ExternalReference.source_client_id == principal.client_id,
+        ExternalReference.object_type == "client", ExternalReference.ares_object_id == client.id,
+    ).all()
+    payload["external_ids"] = sorted(ref.external_id for ref in refs)
+    log(db, user_id=principal.audit_actor, user_name=principal.audit_actor, table_name="clients",
+        record_id=client.id, action="EXPORT", field_name="api_v1", client_id=client.id,
+        tenant_id=principal.tenant_id)
+    db.commit()
+    return payload
