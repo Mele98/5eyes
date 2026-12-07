@@ -9,7 +9,7 @@
   fremde Entscheidungsangaben, Einfuegen als freigegeben, Freigabe durch ein
   zweites Konto derselben Person -- alles scheitert in der Datenbank.
 * Vier Augen unter FORCE RLS (H-210 Pflichtfix 2): unprivilegierte App-Rolle
-  (``SET ROLE``), ``users`` je Firma getrennt, Alias-Konto in Firma B
+  (Startparameter jeder Verbindung, C-H254-01), ``users`` je Firma getrennt, Alias-Konto in Firma B
   (``tenant_id="t-b"``) zum Vorbereiter in Firma A: Service **und** Datenbank
   sperren; eine echte zweite Person gibt frei; die Firmentrennung bleibt
   danach unveraendert (keine fremden Konten sichtbar).
@@ -307,6 +307,7 @@ def pg_rls():
 
     admin, schema, scoped, engine = _schema_engine("h210rls")
     role = f"h210_app_{uuid.uuid4().hex[:8]}"
+    ctx: dict = {}
     try:
         command.upgrade(_alembic_cfg(scoped), "head")
         with engine.begin() as conn:
@@ -334,23 +335,46 @@ def pg_rls():
             conn.execute(text(f"GRANT USAGE ON SCHEMA {_qi(schema)} TO {_qi(role)}"))
             conn.execute(text(f"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA {_qi(schema)} TO {_qi(role)}"))
             conn.execute(text(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA {_qi(schema)} TO {_qi(role)}"))
-        yield {"engine": engine, "role": role}
+        ctx = {"engine": engine, "role": role, "schema": schema}
+        yield ctx
     finally:
+        if ctx.get("app_engine") is not None:
+            ctx["app_engine"].dispose()
         _drop(admin, schema, engine)
         with create_engine(POSTGRES_URL, future=True).begin() as conn:
             conn.execute(text(f"DROP ROLE IF EXISTS {_qi(role)}"))
 
 
+def _app_engine(ctx):
+    """Eigene Engine der unprivilegierten App-Rolle (C-H254-01): die Rolle ist
+    Startparameter jeder Verbindung (``connect_args``), nicht ein einmaliges
+    ``SET ROLE``. Auch eine nach einem Commit neu aus dem Pool gezogene
+    Verbindung laeuft deshalb nie als Tabellen-Owner."""
+    if ctx.get("app_engine") is None:
+        options = f"-csearch_path={ctx['schema']} -crole={ctx['role']}"
+        ctx["app_engine"] = create_engine(POSTGRES_URL, future=True, connect_args={"options": options})
+    return ctx["app_engine"]
+
+
+def _assert_unprivileged(session, role: str) -> None:
+    current, privileged = session.execute(text(
+        "SELECT current_user, rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user")).one()
+    assert (current, privileged) == (role, False), (current, privileged)
+
+
 def _app_session(ctx, tenant: str):
-    """Sitzung als unprivilegierte App-Rolle (SET ROLE) im Firmenkontext."""
+    """Sitzung als unprivilegierte App-Rolle (Verbindungsrolle) im Firmenkontext."""
     from services.tenant_context import set_tenant_context
 
-    session = sessionmaker(bind=ctx["engine"], expire_on_commit=False)()
-    session.execute(text(f"SET ROLE {_qi(ctx['role'])}"))
+    session = sessionmaker(bind=_app_engine(ctx), expire_on_commit=False)()
+    _assert_unprivileged(session, ctx["role"])
     set_tenant_context(session, tenant)
-    # SET ROLE/set_config sind transaktional: festschreiben, damit ein spaeteres
-    # Rollback (erwartete Ablehnung) Rolle und Firmenkontext nicht zuruecknimmt.
+    # set_config ist transaktional: festschreiben, damit ein spaeteres Rollback
+    # (erwartete Ablehnung) den Firmenkontext nicht zuruecknimmt. Der Kontext
+    # wird je Transaktion neu gesetzt (tenant_context.after_begin); die Rolle
+    # haengt an der Verbindung selbst.
     session.commit()
+    _assert_unprivileged(session, ctx["role"])
     return session
 
 
@@ -359,7 +383,6 @@ def _close(session) -> None:
 
     session.rollback()
     reset_tenant_context(session)
-    session.execute(text("RESET ROLE"))
     session.commit()
     session.close()
 
