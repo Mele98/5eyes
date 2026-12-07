@@ -345,17 +345,6 @@ def pg_rls():
             conn.execute(text(f"DROP ROLE IF EXISTS {_qi(role)}"))
 
 
-def _app_engine(ctx):
-    """Eigene Engine der unprivilegierten App-Rolle (C-H254-01): die Rolle ist
-    Startparameter jeder Verbindung (``connect_args``), nicht ein einmaliges
-    ``SET ROLE``. Auch eine nach einem Commit neu aus dem Pool gezogene
-    Verbindung laeuft deshalb nie als Tabellen-Owner."""
-    if ctx.get("app_engine") is None:
-        options = f"-csearch_path={ctx['schema']} -crole={ctx['role']}"
-        ctx["app_engine"] = create_engine(POSTGRES_URL, future=True, connect_args={"options": options})
-    return ctx["app_engine"]
-
-
 def _assert_unprivileged(session, role: str) -> None:
     current, privileged = session.execute(text(
         "SELECT current_user, rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user")).one()
@@ -363,10 +352,19 @@ def _assert_unprivileged(session, role: str) -> None:
 
 
 def _app_session(ctx, tenant: str):
-    """Sitzung als unprivilegierte App-Rolle (Verbindungsrolle) im Firmenkontext."""
+    """Sitzung als unprivilegierte App-Rolle im Firmenkontext.
+
+    C-H254-01: eigene Engine der App-Rolle; die Rolle ist Startparameter jeder
+    Verbindung (``connect_args``), nicht ein einmaliges ``SET ROLE``. Auch eine
+    nach einem Commit neu aus dem Pool gezogene Verbindung laeuft deshalb nie
+    als Tabellen-Owner."""
     from services.tenant_context import set_tenant_context
 
-    session = sessionmaker(bind=_app_engine(ctx), expire_on_commit=False)()
+    engine = ctx.get("app_engine")
+    if engine is None:
+        options = f"-csearch_path={ctx['schema']} -crole={ctx['role']}"
+        engine = ctx["app_engine"] = create_engine(POSTGRES_URL, future=True, connect_args={"options": options})
+    session = sessionmaker(bind=engine, expire_on_commit=False)()
     _assert_unprivileged(session, ctx["role"])
     set_tenant_context(session, tenant)
     # set_config ist transaktional: festschreiben, damit ein spaeteres Rollback
