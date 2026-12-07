@@ -1,0 +1,1110 @@
+{
+  "schema_version": 1,
+  "register_version": "2026-12-07.2",
+  "title": "Bedrohungsmodell Selbstbetrieb und Integration (H-226 B0)",
+  "method": "STRIDE je Vertrauensgrenze: jede Grenze deckt alle sechs Klassen ab, entweder mit Missbrauchsfaellen oder mit einer begruendeten Disposition (stride_dispositions). status=existing verlangt konkrete Testdateien (evidence) und Testfunktionen (evidence_tests); status=planned wird im genannten Paket mit Negativtest geschlossen. Ein Paket ist erst abgeschlossen, wenn alle seine Faelle existing sind.",
+  "stride": {
+    "S": "Spoofing (Identitaet vortaeuschen)",
+    "T": "Tampering (Daten veraendern)",
+    "R": "Repudiation (Handlung abstreiten)",
+    "I": "Information disclosure (Daten offenlegen)",
+    "D": "Denial of service (Dienst lahmlegen)",
+    "E": "Elevation of privilege (Rechte ausweiten)"
+  },
+  "trust_boundaries": [
+    {
+      "id": "TB-01",
+      "name": "Benutzeroberflaeche zu Web-Prozess",
+      "principal": "human",
+      "description": "Browser oder Desktop-Shell eines Mitarbeitenden ruft die interne Ares-API auf.",
+      "stride_dispositions": {}
+    },
+    {
+      "id": "TB-02",
+      "name": "Identitaetsdienst zu Ares",
+      "principal": "human",
+      "description": "OIDC-Broker des Instituts (SAML wird dort normalisiert) bestaetigt Identitaet und Gruppen.",
+      "stride_dispositions": {
+        "T": {
+          "rationale": "Token-Inhalte sind signiert; Veraenderung scheitert an Signatur-, Issuer- und Audience-Pruefung.",
+          "covered_by": [
+            "AC-06"
+          ]
+        },
+        "D": {
+          "rationale": "Ausfall des Identitaetsdienstes sperrt die Anmeldung fail-closed (kein Rueckfall auf lokale Anmeldung, E4); Notfallkonten nur gemaess idp.emergency_accounts.",
+          "covered_by": []
+        }
+      }
+    },
+    {
+      "id": "TB-03",
+      "name": "Verzeichnisdienst zu Ares (SCIM)",
+      "principal": "machine",
+      "description": "Provisionierung und Deprovisionierung von Benutzern und Gruppen.",
+      "stride_dispositions": {}
+    },
+    {
+      "id": "TB-04",
+      "name": "Integrationsclient zu /api/v1",
+      "principal": "machine",
+      "description": "CRM oder Kernsystem des Instituts liest und importiert ueber die versionierte Integrations-API.",
+      "stride_dispositions": {}
+    },
+    {
+      "id": "TB-05",
+      "name": "Ares-Worker zu Webhook-Empfaenger",
+      "principal": "machine",
+      "description": "Ausgehende signierte Ereigniszustellung an Systeme des Instituts.",
+      "stride_dispositions": {
+        "T": {
+          "rationale": "Veraenderung unterwegs wird durch die Signatur ueber Zeitstempel, Event-ID und Body erkannt.",
+          "covered_by": [
+            "AC-17"
+          ]
+        },
+        "E": {
+          "rationale": "Webhooks sind ausgehend und tragen keine Befehle; der Empfaenger erhaelt keine Rechte in Ares und liest Details nur ueber die autorisierte API.",
+          "covered_by": [
+            "AC-18"
+          ]
+        }
+      }
+    },
+    {
+      "id": "TB-06",
+      "name": "Ares zu PostgreSQL",
+      "principal": "service",
+      "description": "Web, Worker und Migrator mit getrennten Datenbankrollen.",
+      "stride_dispositions": {
+        "R": {
+          "rationale": "Fachaktionen sind in der hashverketteten, unveraenderlichen Auditkette belegt; direkte Datenbankeingriffe ausserhalb der App sind durch Rollenmatrix und Plattform-Audit des Instituts abgedeckt.",
+          "covered_by": [
+            "AC-33",
+            "AC-57"
+          ]
+        }
+      }
+    },
+    {
+      "id": "TB-07",
+      "name": "Ares zu Schluesselprovider",
+      "principal": "service",
+      "description": "wrap/unwrap/rewrap der Daten-Schluessel ueber HSM, KMIP oder genehmigten KMS-Adapter.",
+      "stride_dispositions": {}
+    },
+    {
+      "id": "TB-08",
+      "name": "Ares zu SIEM/Telemetrie",
+      "principal": "service",
+      "description": "Strukturierte Sicherheits- und Betriebsereignisse verlassen Ares.",
+      "stride_dispositions": {
+        "R": {
+          "rationale": "Massgebliche Nachweise liegen in der Fachauditkette, nicht im SIEM; das SIEM ersetzt sie nicht (H-226 §8.2).",
+          "covered_by": [
+            "AC-33"
+          ]
+        },
+        "E": {
+          "rationale": "Der Export ist einseitig ausgehend; das SIEM erhaelt keinen Zugriff auf Ares-Prozesse oder Daten.",
+          "covered_by": []
+        }
+      }
+    },
+    {
+      "id": "TB-09",
+      "name": "Betrieb und Support zu Plattform",
+      "principal": "human",
+      "description": "Plattformbetrieb des Instituts und ggf. begleiteter Lieferantensupport.",
+      "stride_dispositions": {}
+    },
+    {
+      "id": "TB-10",
+      "name": "Build zu Image-Registry",
+      "principal": "service",
+      "description": "Lieferkette vom Quellcode bis zum ausgerollten Container-Image.",
+      "stride_dispositions": {
+        "D": {
+          "rationale": "Ein Ausfall der Registry verhindert nur neue Rollouts; laufende Prozesse sind nicht betroffen; Spiegelung nach Institutsentscheid.",
+          "covered_by": []
+        },
+        "E": {
+          "rationale": "Die Build-Pipeline hat nur Lesezugriff auf den Quellcode (permissions: contents: read) und keinen Zugang zu Produktionsdaten oder Schluesseln.",
+          "covered_by": []
+        }
+      }
+    }
+  ],
+  "abuse_cases": [
+    {
+      "id": "AC-01",
+      "boundary": "TB-04",
+      "stride": "S",
+      "scenario": "Abgegriffenes Maschinen-Access-Token wird von einem fremden Host wiederverwendet.",
+      "control": "Access-Tokens nur per DPoP (RFC 9449) sendergebunden (cnf.jkt); Bearer, Token ohne Bindung und Nachweis mit fremdem Schluessel werden abgewiesen; jeder Nachweis gilt einmal (datenbankweit) und nur fuer Methode, URL (aus public_base_url) und Token dieser Anfrage.",
+      "package": "B4",
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b4a_machine_principal.py",
+        "ares-backend/tests/test_postgres_h226_b4a_machine_live.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b4a_machine_principal.py::test_bearer_scheme_is_refused_even_for_a_valid_token",
+        "ares-backend/tests/test_h226_b4a_machine_principal.py::test_stolen_token_with_attacker_key_is_refused",
+        "ares-backend/tests/test_h226_b4a_machine_principal.py::test_token_without_binding_is_refused",
+        "ares-backend/tests/test_h226_b4a_machine_principal.py::test_proof_is_single_use",
+        "ares-backend/tests/test_h226_b4a_machine_principal.py::test_proof_must_belong_to_exactly_this_request",
+        "ares-backend/tests/test_postgres_h226_b4a_machine_live.py::test_same_proof_on_two_replicas_is_accepted_exactly_once"
+      ]
+    },
+    {
+      "id": "AC-02",
+      "boundary": "TB-04",
+      "stride": "E",
+      "scenario": "Integrationsclient setzt im Request eine fremde tenant_id.",
+      "control": "Tenant ausschliesslich aus der Client-Registrierung (machine_clients.tenant_id, unveraenderlich); abweichender Mandanten-Claim sperrt; Request-Parameter erweitert die Bindung nie; Sitzung wird an den registrierten Mandanten gebunden, RLS als zweite Linie.",
+      "package": "B4",
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b4a_machine_principal.py",
+        "ares-backend/tests/test_postgres_h226_b4a_machine_live.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b4a_machine_principal.py::test_foreign_tenant_claim_is_refused",
+        "ares-backend/tests/test_h226_b4a_machine_principal.py::test_request_parameter_never_widens_the_tenant",
+        "ares-backend/tests/test_h226_b4a_machine_principal.py::test_registry_is_guarded_in_the_database",
+        "ares-backend/tests/test_postgres_h226_b4a_machine_live.py::test_registry_is_under_rls_and_principal_binds_the_registered_tenant"
+      ]
+    },
+    {
+      "id": "AC-03",
+      "boundary": "TB-04",
+      "stride": "E",
+      "scenario": "Client mit Schreib-Scope loest eine Freigabe, Signatur oder Vier-Augen-Entscheidung aus.",
+      "control": "Scopes autorisieren nie Freigaben; jede Route prueft zusaetzlich Objekt-, Status- und Fachgate ueber die bestehenden Services.",
+      "package": "B5",
+      "status": "planned",
+      "evidence": [],
+      "evidence_tests": []
+    },
+    {
+      "id": "AC-04",
+      "boundary": "TB-02",
+      "stride": "E",
+      "scenario": "IdP-Gruppe wird in einen Admin-aehnlichen Anzeigenamen umbenannt.",
+      "control": "Rolle nur aus stabilen Gruppen-IDs der freigegebenen Abbildung (oidc_group_role_map, nur Personal-Rollen ohne super_admin); unbekannte oder mehrdeutige Gruppen sperren; Anzeigenamen verschaffen keine Rolle; Rollenwechsel wird auditiert.",
+      "package": "B3",
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b3a_oidc_login.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b3a_oidc_login.py::test_role_only_from_stable_unambiguous_group",
+        "ares-backend/tests/test_h226_b3a_oidc_login.py::test_role_follows_the_identity_provider_and_is_audited"
+      ]
+    },
+    {
+      "id": "AC-05",
+      "boundary": "TB-02",
+      "stride": "S",
+      "scenario": "Wiederverwendete E-Mail-Adresse uebernimmt das Konto einer ausgetretenen Person.",
+      "control": "Konto nur ueber (Issuer, Subject) verknuepft (user_identities, eindeutig und unveraenderlich), nie ueber E-Mail; gesperrte oder kompromittierte Konten werden abgewiesen.",
+      "package": "B3",
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b3a_oidc_login.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b3a_oidc_login.py::test_account_is_never_linked_by_email",
+        "ares-backend/tests/test_h226_b3a_oidc_login.py::test_identity_link_is_immutable",
+        "ares-backend/tests/test_h226_b3a_oidc_login.py::test_deactivated_account_is_blocked",
+        "ares-backend/tests/test_h226_b3a_oidc_login.py::test_compromised_account_is_blocked"
+      ]
+    },
+    {
+      "id": "AC-06",
+      "boundary": "TB-02",
+      "stride": "S",
+      "scenario": "Token mit unerwartetem Algorithmus, fremdem Issuer oder untergeschobenem Schluessel.",
+      "control": "ID-Token nur mit Verfahren und kid aus dem konfigurierten JWKS (kein HS/none), passendem iss, aud/azp, Nonce und Gueltigkeit; Client-Authentisierung private_key_jwt, PKCE S256.",
+      "package": "B3",
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b3a_oidc_login.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b3a_oidc_login.py::test_id_token_trust_is_enforced",
+        "ares-backend/tests/test_h226_b3a_oidc_login.py::test_first_login_creates_account_from_group_and_issues_ares_session"
+      ]
+    },
+    {
+      "id": "AC-07",
+      "boundary": "TB-03",
+      "stride": "E",
+      "scenario": "Deprovisionierte Person arbeitet mit bestehender Sitzung weiter.",
+      "control": "SCIM-Deaktivierung (PATCH active=false oder DELETE) setzt is_active=0, widerruft alle Access-Tokens (token_revoked_before) und Refresh-Familien sofort; auch eine spaetere Reaktivierung belebt alte Sitzungen nicht.",
+      "package": "B3",
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b3b_scim.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b3b_scim.py::test_deactivation_ends_all_sessions_immediately",
+        "ares-backend/tests/test_h226_b3b_scim.py::test_reactivation_does_not_revive_old_sessions",
+        "ares-backend/tests/test_h226_b3b_scim.py::test_delete_only_deactivates"
+      ]
+    },
+    {
+      "id": "AC-08",
+      "boundary": "TB-02",
+      "stride": "S",
+      "scenario": "Anmeldung ohne ausreichenden MFA-Nachweis ersetzt die lokale TOTP-Pflicht.",
+      "control": "Anmeldung nur mit freigegebenem Authentisierungskontext (acr aus idp.mfa_assurance); sonst EXTERNAL_MFA_ASSURANCE_INSUFFICIENT, kein Konto angelegt.",
+      "package": "B3",
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b3a_oidc_login.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b3a_oidc_login.py::test_login_without_accepted_mfa_context_is_refused"
+      ]
+    },
+    {
+      "id": "AC-09",
+      "boundary": "TB-01",
+      "stride": "S",
+      "scenario": "Gestohlenes Benutzer-Token oder fehlgeschlagene Abmeldung verlaengert eine ruhende Sitzung.",
+      "control": "Serverseitige Leerlaufgrenze ueber die Sitzungsfamilie (sid), Refresh ist keine Aktivitaet.",
+      "package": "B3",
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h225_server_idle_timeout.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h225_server_idle_timeout.py::test_idle_beyond_limit_rejects_access_and_refresh_and_revokes_family",
+        "ares-backend/tests/test_h225_server_idle_timeout.py::test_failed_renderer_logout_does_not_keep_session_alive"
+      ]
+    },
+    {
+      "id": "AC-10",
+      "boundary": "TB-04",
+      "stride": "T",
+      "scenario": "Wiederholter Schreibbefehl mit gleichem Idempotency-Key, aber anderem Inhalt.",
+      "control": "Bindung an Tenant, Client, Methode, Pfad und Body-Hash; abweichender Body sperrt; Ergebnis und Audit atomar.",
+      "package": "B5",
+      "status": "planned",
+      "evidence": [],
+      "evidence_tests": []
+    },
+    {
+      "id": "AC-11",
+      "boundary": "TB-04",
+      "stride": "T",
+      "scenario": "Zwei Systeme aendern denselben Stand gleichzeitig (verlorene Aenderung).",
+      "control": "ETag/If-Match auf kanonischem Ressourcenstand; fehlend oder veraltet sperrt typisiert.",
+      "package": "B5",
+      "status": "planned",
+      "evidence": [],
+      "evidence_tests": []
+    },
+    {
+      "id": "AC-12",
+      "boundary": "TB-04",
+      "stride": "T",
+      "scenario": "Import ueberschreibt signierte Beratung oder archivierte Dokumente.",
+      "control": "Versiegelte Staende unveraenderlich (SEALED_RECORD_IMMUTABLE); neue Quelle erzeugt neue Version und STALE.",
+      "package": "B6",
+      "status": "planned",
+      "evidence": [],
+      "evidence_tests": []
+    },
+    {
+      "id": "AC-13",
+      "boundary": "TB-04",
+      "stride": "T",
+      "scenario": "Loeschung im Quellsystem loest physische Loeschung trotz Aufbewahrung oder Legal Hold aus.",
+      "control": "Tombstone oeffnet einen typisierten Fall; Aufbewahrung, Legal Hold und Betroffenenprozess entscheiden.",
+      "package": "B6",
+      "status": "planned",
+      "evidence": [],
+      "evidence_tests": []
+    },
+    {
+      "id": "AC-14",
+      "boundary": "TB-04",
+      "stride": "I",
+      "scenario": "Fremd-ID wird tenantuebergreifend aufgeloest.",
+      "control": "Eindeutigkeit (tenant_id, connector_id, object_type, external_id) und RLS auf der Zuordnungstabelle.",
+      "package": "B5",
+      "status": "planned",
+      "evidence": [],
+      "evidence_tests": []
+    },
+    {
+      "id": "AC-15",
+      "boundary": "TB-04",
+      "stride": "D",
+      "scenario": "Uebergrosse oder boesartige Importdatei (Formel-Injektion, Kompressionsbombe).",
+      "control": "Groessengrenzen, Staging/Quarantaene ohne Fachwirkung, Schema- und Pflichtfeldpruefung vor Vorschau.",
+      "package": "B6",
+      "status": "planned",
+      "evidence": [],
+      "evidence_tests": []
+    },
+    {
+      "id": "AC-16",
+      "boundary": "TB-05",
+      "stride": "I",
+      "scenario": "Webhook-Ziel zeigt auf interne Adressen (SSRF, DNS-Rebinding, Weiterleitung).",
+      "control": "Ziel-Allowlist, keine Weiterleitungen, Adresspruefung nach Aufloesung.",
+      "package": "B7",
+      "status": "planned",
+      "evidence": [],
+      "evidence_tests": []
+    },
+    {
+      "id": "AC-17",
+      "boundary": "TB-05",
+      "stride": "S",
+      "scenario": "Gefaelschtes oder wiederholtes Ereignis beim Empfaenger.",
+      "control": "Asymmetrische Signatur mit Schluesselversion ueber Zeitstempel, Event-ID und Body; Replay-Speicher.",
+      "package": "B7",
+      "status": "planned",
+      "evidence": [],
+      "evidence_tests": []
+    },
+    {
+      "id": "AC-18",
+      "boundary": "TB-05",
+      "stride": "I",
+      "scenario": "Kundendaten gelangen ueber Ereignisinhalte in Fremdsysteme.",
+      "control": "Ereignisse tragen nur opaque Referenz, Version und Hash; Details nur ueber autorisierte API.",
+      "package": "B7",
+      "status": "planned",
+      "evidence": [],
+      "evidence_tests": []
+    },
+    {
+      "id": "AC-19",
+      "boundary": "TB-06",
+      "stride": "E",
+      "scenario": "Web-Prozess fuehrt DDL aus oder meldet sich als Tabellenowner an.",
+      "control": "Getrennte Rollen owner/migrator/app/worker/readonly/audit-export; Web und Worker ohne DDL.",
+      "package": "B1",
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_postgres_h226_b1b_role_matrix_live.py",
+        "ares-backend/tests/test_postgres_h226_b1_server_roles_live.py",
+        "ares-backend/tests/test_h226_b1_server_profile.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_postgres_h226_b1b_role_matrix_live.py::test_app_and_worker_write_but_never_ddl",
+        "ares-backend/tests/test_postgres_h226_b1_server_roles_live.py::test_two_web_replicas_verify_without_any_ddl",
+        "ares-backend/tests/test_h226_b1_server_profile.py::test_web_start_verifies_only"
+      ]
+    },
+    {
+      "id": "AC-20",
+      "boundary": "TB-06",
+      "stride": "I",
+      "scenario": "Man-in-the-middle zwischen Ares und entfernter Datenbank.",
+      "control": "Echte TLS-Gegenprobe: falsche CA und falscher Hostname scheitern beim Verbindungsaufbau (sslmode=verify-full).",
+      "package": "B1",
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_postgres_h226_b1_tls_identity_live.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_postgres_h226_b1_tls_identity_live.py::test_verify_full_rejects_a_foreign_ca",
+        "ares-backend/tests/test_postgres_h226_b1_tls_identity_live.py::test_verify_full_rejects_a_wrong_hostname",
+        "ares-backend/tests/test_postgres_h226_b1_tls_identity_live.py::test_verify_full_with_right_ca_and_hostname_connects_encrypted"
+      ]
+    },
+    {
+      "id": "AC-21",
+      "boundary": "TB-06",
+      "stride": "E",
+      "scenario": "Mandantentrennung wird ueber Owner- oder Superuser-Login umgangen.",
+      "control": "App-Rolle NOSUPERUSER, NOBYPASSRLS, nicht Owner und nicht Owner-Mitglied; FORCE RLS; Ablehnung beim Start belegt.",
+      "package": "B1",
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_postgres_h226_b1b_role_matrix_live.py",
+        "ares-backend/tests/test_postgres_h226_b1_server_roles_live.py",
+        "ares-backend/tests/test_postgres_h222_unprivileged_boot_live.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_postgres_h226_b1b_role_matrix_live.py::test_runtime_roles_are_not_owner_nosuperuser_nobypassrls",
+        "ares-backend/tests/test_postgres_h226_b1_server_roles_live.py::test_role_owning_a_table_is_refused",
+        "ares-backend/tests/test_postgres_h226_b1_server_roles_live.py::test_superuser_connection_is_refused",
+        "ares-backend/tests/test_postgres_h222_unprivileged_boot_live.py::test_owner_role_member_is_rejected_before_any_ddl"
+      ]
+    },
+    {
+      "id": "AC-22",
+      "boundary": "TB-07",
+      "stride": "I",
+      "scenario": "Schluessel-Verschluesselungsschluessel (KEK) wird aus Umgebung oder Dump gelesen.",
+      "control": "KEK bleibt im HSM (PKCS#11, AES-GCM im Token); nur nicht exportierbare, sensitive Schluessel zugelassen; Software-Schluesselbund in Produktion verboten; Master-KEK aus der Umgebung im Serverprofil nicht mehr noetig.",
+      "package": "B2",
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b2b_pkcs11_hsm_live.py",
+        "ares-backend/tests/test_h226_b2_kek_provider.py",
+        "ares-backend/tests/test_h226_b2b_tenant_dek.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b2b_pkcs11_hsm_live.py::test_key_value_cannot_be_read_and_exportable_key_is_refused",
+        "ares-backend/tests/test_h226_b2b_pkcs11_hsm_live.py::test_wrap_unwrap_inside_the_hsm",
+        "ares-backend/tests/test_h226_b2_kek_provider.py::test_software_keyring_is_refused_in_production",
+        "ares-backend/tests/test_h226_b2b_tenant_dek.py::test_master_kek_is_not_required_in_server_profile_with_provider"
+      ]
+    },
+    {
+      "id": "AC-23",
+      "boundary": "TB-07",
+      "stride": "T",
+      "scenario": "Daten-Schluessel eines Mandanten wird im Kontext eines anderen entpackt.",
+      "control": "AAD bindet Zweck, Kunde, Provider und Schluesselversion; fremder Kunde, umetikettierte Version und Manipulation werden abgewiesen.",
+      "package": "B2",
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b2_kek_provider.py",
+        "ares-backend/tests/test_h226_b2b_tenant_dek.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b2_kek_provider.py::test_envelope_of_another_client_is_rejected",
+        "ares-backend/tests/test_h226_b2_kek_provider.py::test_relabelled_version_and_tampering_are_rejected",
+        "ares-backend/tests/test_h226_b2_kek_provider.py::test_swapped_envelope_of_another_client_never_opens",
+        "ares-backend/tests/test_h226_b2b_tenant_dek.py::test_swapped_envelope_of_another_tenant_never_opens"
+      ]
+    },
+    {
+      "id": "AC-24",
+      "boundary": "TB-07",
+      "stride": "D",
+      "scenario": "Schluesselprovider faellt aus und Ares weicht auf Klartext aus.",
+      "control": "Provider-Ausfall oder fehlender Provider sperrt typisiert (HTTP 503); kein Rueckfall auf Klartext oder Ersatzschluessel, keine Meldung 'geloescht'.",
+      "package": "B2",
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b2_kek_provider.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b2_kek_provider.py::test_provider_outage_blocks_typed_instead_of_plaintext_or_erased",
+        "ares-backend/tests/test_h226_b2_kek_provider.py::test_kek_errors_map_to_503_with_reason_code",
+        "ares-backend/tests/test_h226_b2_kek_provider.py::test_legacy_key_blocks_in_server_profile_until_rewrapped_then_rotates"
+      ]
+    },
+    {
+      "id": "AC-25",
+      "boundary": "TB-08",
+      "stride": "I",
+      "scenario": "Geheimnisse oder Personendaten erscheinen in Logs, Traces oder Supportpaket.",
+      "control": "Attribut-Allowlist, Redaktion, Canary-Tests mit synthetischen Geheimnissen.",
+      "package": "B9",
+      "status": "planned",
+      "evidence": [],
+      "evidence_tests": []
+    },
+    {
+      "id": "AC-26",
+      "boundary": "TB-10",
+      "stride": "T",
+      "scenario": "Manipuliertes Container-Image oder Abhaengigkeit wird ausgerollt.",
+      "control": "Digest-Pinning, Container-SBOM, signierte Build-Provenienz, Pruefung vor Rollout.",
+      "package": "B9",
+      "status": "planned",
+      "evidence": [],
+      "evidence_tests": []
+    },
+    {
+      "id": "AC-27",
+      "boundary": "TB-09",
+      "stride": "I",
+      "scenario": "Support- oder Betriebsperson liest Kundendaten ohne Anlass.",
+      "control": "Ares bietet keinen Lesepfad fuer Kundeninhalte an Betrieb/Support: Betreiberkonto ohne Kundendaten, keine Datenbankrolle fuer Personen; direkte Plattformzugriffe protokolliert das Institut (ops.privileged_read_audit_policy).",
+      "package": "B1",
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b1d_privileged_access.py",
+        "ares-backend/tests/test_h226_b1b_role_provisioning.py",
+        "ares-backend/tests/test_postgres_h226_b1b_role_matrix_live.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b1d_privileged_access.py::test_operator_receives_no_client_content",
+        "ares-backend/tests/test_h226_b1d_privileged_access.py::test_operator_receives_no_client_content_via_search",
+        "ares-backend/tests/test_h226_b1d_privileged_access.py::test_positive_control_advisor_sees_the_same_client",
+        "ares-backend/tests/test_h226_b1b_role_provisioning.py::test_only_process_roles_exist",
+        "ares-backend/tests/test_postgres_h226_b1b_role_matrix_live.py::test_no_database_role_for_persons"
+      ]
+    },
+    {
+      "id": "AC-28",
+      "boundary": "TB-04",
+      "stride": "D",
+      "scenario": "Ein Client erschoepft die Kapazitaet und stoert andere Mandanten.",
+      "control": "Verteiltes Rate-Limit je Client+Route und je Mandant (Institutswert machine.rate_limits, ohne ihn kein Start), atomar in machine_rate_windows gezaehlt und damit gemeinsam fuer alle Replikate; Ueberschreitung 429 MACHINE_RATE_LIMITED mit Retry-After; andere Mandanten unberuehrt. Ungepruefte Anfragen ohne gueltiges Token begrenzt die vorgelagerte Plattform (Ingress/WAF).",
+      "package": "B4",
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b4b_rate_limit.py",
+        "ares-backend/tests/test_postgres_h226_b4a_machine_live.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b4b_rate_limit.py::test_client_route_limit_returns_429_with_retry_after",
+        "ares-backend/tests/test_h226_b4b_rate_limit.py::test_other_tenant_is_not_affected",
+        "ares-backend/tests/test_h226_b4b_rate_limit.py::test_tenant_limit_spans_all_clients_of_the_tenant",
+        "ares-backend/tests/test_postgres_h226_b4a_machine_live.py::test_rate_limit_is_shared_across_replicas"
+      ]
+    },
+    {
+      "id": "AC-29",
+      "boundary": "TB-06",
+      "stride": "T",
+      "scenario": "Waehrend eines Rollouts schreibt die alte App-Version gegen das neue Schema.",
+      "control": "Expand/Contract; Readiness prueft kompatible Revisionsmenge und migriert nie selbst.",
+      "package": "B1",
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_postgres_h226_b1_server_roles_live.py",
+        "ares-backend/tests/test_h226_b1c_migration_expand_contract.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_postgres_h226_b1_server_roles_live.py::test_expand_probe_old_version_keeps_working_on_expanded_schema",
+        "ares-backend/tests/test_postgres_h226_b1_server_roles_live.py::test_unreleased_revision_blocks_and_released_one_is_accepted",
+        "ares-backend/tests/test_h226_b1c_migration_expand_contract.py::test_new_revisions_are_expand_only_unless_marked_contract"
+      ]
+    },
+    {
+      "id": "AC-30",
+      "boundary": "TB-06",
+      "stride": "D",
+      "scenario": "Zwei Worker fuehren denselben Job doppelt aus.",
+      "control": "DB-Lease mit Ablauf, monotonem Fencing-Token und eindeutiger Execution-ID.",
+      "package": "B8",
+      "status": "planned",
+      "evidence": [],
+      "evidence_tests": []
+    },
+    {
+      "id": "AC-31",
+      "boundary": "TB-06",
+      "stride": "T",
+      "scenario": "Restore mit falschen Schluesseln oder unvollstaendigen Mandanten wird produktiv gesetzt.",
+      "control": "Restore-Probe prueft Schema, RLS, Auditketten, Tenantzaehlung, Schluesselzugriff und Fachhashes isoliert.",
+      "package": "B8",
+      "status": "planned",
+      "evidence": [],
+      "evidence_tests": []
+    },
+    {
+      "id": "AC-32",
+      "boundary": "TB-04",
+      "stride": "R",
+      "scenario": "Ein Fremdsystem bestreitet einen Import oder eine Aenderung.",
+      "control": "Unveraenderlicher Payload-Hash, Sync-Ledger und Audit mit Maschinen-Principal.",
+      "package": "B5",
+      "status": "planned",
+      "evidence": [],
+      "evidence_tests": []
+    },
+    {
+      "id": "AC-33",
+      "boundary": "TB-01",
+      "stride": "R",
+      "scenario": "Eine Fachaktion wird nachtraeglich bestritten oder veraendert.",
+      "control": "Hashverkettete Fachauditkette unter RLS und Unveraenderlichkeit (UPDATE/DELETE abgewiesen).",
+      "package": "B1",
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_postgres_audit_chain_rls_live.py",
+        "ares-backend/tests/test_postgres_audit_immutable_function_live.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_postgres_audit_chain_rls_live.py::test_alternating_tenants_form_one_linear_chain",
+        "ares-backend/tests/test_postgres_audit_immutable_function_live.py::test_rename_keeps_oid_and_triggers_and_downgrade_restores"
+      ]
+    },
+    {
+      "id": "AC-34",
+      "boundary": "TB-06",
+      "stride": "I",
+      "scenario": "Betreiber konfiguriert eine entfernte Datenbank ohne Identitaetspruefung (sslmode schwach).",
+      "control": "Produktionsstart verweigert jedes sslmode ausser verify-full (DB_TLS_IDENTITY_REQUIRED).",
+      "package": "B1",
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h224_security_hardening.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h224_security_hardening.py::test_remote_postgres_without_identity_check_is_refused",
+        "ares-backend/tests/test_h224_security_hardening.py::test_remote_postgres_requires_tls_in_production"
+      ]
+    },
+    {
+      "id": "AC-35",
+      "boundary": "TB-01",
+      "stride": "E",
+      "scenario": "Benutzer ruft eine Funktion ausserhalb seiner Rolle direkt ueber die API auf.",
+      "control": "H-180-Rollenmatrix serverseitig je Route; Lesekonto ohne jede Schreibroute.",
+      "package": "B1",
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h180_role_rights_matrix.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h180_role_rights_matrix.py::test_role_rights_matrix",
+        "ares-backend/tests/test_h180_role_rights_matrix.py::test_readonly_sees_firm_but_every_write_route_is_denied_by_role"
+      ]
+    },
+    {
+      "id": "AC-36",
+      "boundary": "TB-01",
+      "stride": "D",
+      "scenario": "Uebergrosse Anfragen oder Anmelde-Fluten erschoepfen den Web-Prozess.",
+      "control": "Request-Body-Limit vor App und Datenbank; Anmeldesperre nach Fehlversuchen.",
+      "package": "B1",
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_resource001_request_body_limit.py",
+        "ares-backend/tests/test_postgres_h219_auth_guard_same_database_live.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_resource001_request_body_limit.py::test_early_content_length_rejection_never_touches_app_or_receive",
+        "ares-backend/tests/test_postgres_h219_auth_guard_same_database_live.py::test_postgres_h219_guard_failure_same_database"
+      ]
+    },
+    {
+      "id": "AC-37",
+      "boundary": "TB-01",
+      "stride": "I",
+      "scenario": "Skript im Browser (XSS) liest Kundendaten oder Sitzungstokens.",
+      "control": "Content-Security-Policy ohne Inline-Skripte, Sicherheits-Header im Serverprofil, Tokens nicht dauerhaft im Browser.",
+      "package": "B3",
+      "status": "planned",
+      "evidence": [],
+      "evidence_tests": []
+    },
+    {
+      "id": "AC-38",
+      "boundary": "TB-01",
+      "stride": "T",
+      "scenario": "Client manipuliert Anfrageinhalte (fremde IDs, Betraege) unter Umgehung der Oberflaeche.",
+      "control": "Validierung und Gates ausschliesslich serverseitig im Fachservice (E8); fremde Objekte scheitern an RLS und Objektpruefung.",
+      "package": "B5",
+      "status": "planned",
+      "evidence": [],
+      "evidence_tests": []
+    },
+    {
+      "id": "AC-39",
+      "boundary": "TB-02",
+      "stride": "R",
+      "scenario": "Eine Anmeldung ueber den Identitaetsdienst ist im Nachhinein keiner Person zuordenbar.",
+      "control": "Anlage, Rollenwechsel und jede Anmeldung stehen in der hashverketteten Auditkette mit Issuer und Subject.",
+      "package": "B3",
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b3a_oidc_login.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b3a_oidc_login.py::test_first_login_creates_account_from_group_and_issues_ares_session",
+        "ares-backend/tests/test_h226_b3a_oidc_login.py::test_role_follows_the_identity_provider_and_is_audited"
+      ]
+    },
+    {
+      "id": "AC-40",
+      "boundary": "TB-02",
+      "stride": "I",
+      "scenario": "ID-Token oder Autorisierungscode wird ueber Weiterleitung, Referrer oder Logs offengelegt.",
+      "control": "Autorisierungscode und ID-Token erscheinen in keiner Ares-URL; Rueckkehr nur mit einmaligem Login-Code (60 s) im URL-Fragment, Referrer-Policy no-referrer; state und Login-Code gelten genau einmal (alle Replikate).",
+      "package": "B3",
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b3a_oidc_login.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b3a_oidc_login.py::test_first_login_creates_account_from_group_and_issues_ares_session",
+        "ares-backend/tests/test_h226_b3a_oidc_login.py::test_state_and_login_code_are_single_use",
+        "ares-backend/tests/test_h226_b3a_oidc_login.py::test_expired_state_and_expired_login_code"
+      ]
+    },
+    {
+      "id": "AC-41",
+      "boundary": "TB-03",
+      "stride": "S",
+      "scenario": "Gefaelschter oder wiederholter SCIM-Aufruf.",
+      "control": "SCIM-Aufrufer ist ein Machine Principal: sendergebundenes DPoP-Token mit Scope identities:provision, jeder Nachweis einmal gueltig; Bearer abgewiesen.",
+      "package": "B3",
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b3b_scim.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b3b_scim.py::test_scope_and_sender_binding_are_required"
+      ]
+    },
+    {
+      "id": "AC-42",
+      "boundary": "TB-03",
+      "stride": "T",
+      "scenario": "SCIM-Attribute ueberschreiben Ares-gefuehrte Felder, etwa die Rolle.",
+      "control": "SCIM setzt nur userName, externalId, Anzeigename und active; Rollen, Gruppen, Passwort und andere Ares-Felder -> mutability-Fehler, nichts geschrieben.",
+      "package": "B3",
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b3b_scim.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b3b_scim.py::test_scim_never_sets_roles_or_other_ares_fields",
+        "ares-backend/tests/test_h226_b3b_scim.py::test_patch_allows_only_active"
+      ]
+    },
+    {
+      "id": "AC-43",
+      "boundary": "TB-03",
+      "stride": "E",
+      "scenario": "SCIM-Gruppenwechsel hebt Rechte ueber die freigegebene Gruppenabbildung hinaus.",
+      "control": "Rolle nie ueber SCIM: neue Konten erhalten bis zur Anmeldung nur einen Platzhalter ohne Anmeldeweg; die Rolle kommt ausschliesslich aus der freigegebenen Gruppenabbildung beim Unternehmens-Login.",
+      "package": "B3",
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b3b_scim.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b3b_scim.py::test_create_links_identity_without_role_and_is_audited",
+        "ares-backend/tests/test_h226_b3b_scim.py::test_scim_never_sets_roles_or_other_ares_fields"
+      ]
+    },
+    {
+      "id": "AC-44",
+      "boundary": "TB-03",
+      "stride": "D",
+      "scenario": "Massen-Deprovisionierung durch Fehler oder Angriff sperrt alle Benutzer.",
+      "control": "Deaktivierungen je Mandant und Stunde auf den Institutswert scim_max_deactivations_per_hour begrenzt (atomar, alle Replikate); darueber 429 SCIM_BULK_LIMIT_REACHED ohne Aenderung.",
+      "package": "B3",
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b3b_scim.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b3b_scim.py::test_bulk_deactivation_is_capped_and_changes_nothing_beyond"
+      ]
+    },
+    {
+      "id": "AC-45",
+      "boundary": "TB-03",
+      "stride": "R",
+      "scenario": "Herkunft einer Provisionierungsaenderung ist nicht nachvollziehbar.",
+      "control": "Jede SCIM-Aenderung steht in der Auditkette mit machine:<client_id> als Akteur sowie Issuer/Subject bzw. altem/neuem Wert.",
+      "package": "B3",
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b3b_scim.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b3b_scim.py::test_create_links_identity_without_role_and_is_audited",
+        "ares-backend/tests/test_h226_b3b_scim.py::test_deactivation_ends_all_sessions_immediately"
+      ]
+    },
+    {
+      "id": "AC-46",
+      "boundary": "TB-03",
+      "stride": "I",
+      "scenario": "SCIM-Lesezugriff liefert Benutzerdaten ueber den eigenen Mandanten hinaus.",
+      "control": "Mandant nur aus der Registrierung des Verzeichnisdienstes, der am Mandanten des Unternehmens-Logins haengen muss; fremde Benutzer unsichtbar (404) und nicht aenderbar.",
+      "package": "B3",
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b3b_scim.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b3b_scim.py::test_other_tenant_is_invisible_and_directory_must_match_login_tenant"
+      ]
+    },
+    {
+      "id": "AC-47",
+      "boundary": "TB-05",
+      "stride": "R",
+      "scenario": "Eine Zustellung oder deren Ausbleiben wird bestritten.",
+      "control": "Zustell-Audit mit Event-ID, Zeitpunkt, Ziel, Antwortcode und Wiederholungen.",
+      "package": "B7",
+      "status": "planned",
+      "evidence": [],
+      "evidence_tests": []
+    },
+    {
+      "id": "AC-48",
+      "boundary": "TB-05",
+      "stride": "D",
+      "scenario": "Langsamer oder ausgefallener Empfaenger staut die Outbox.",
+      "control": "Zeitlimits, Backoff mit Jitter, Dead-Letter und Endpoint-Deaktivierung.",
+      "package": "B7",
+      "status": "planned",
+      "evidence": [],
+      "evidence_tests": []
+    },
+    {
+      "id": "AC-49",
+      "boundary": "TB-06",
+      "stride": "S",
+      "scenario": "Fremder Prozess meldet sich mit abgegriffenen Datenbank-Zugangsdaten an.",
+      "control": "Eigene Rolle je Prozessart, Zugangsdaten nur aus dem Secret-Store, Netzwerk-Policy, verify-full.",
+      "package": "B1",
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_postgres_h226_b1b_role_matrix_live.py",
+        "ares-backend/tests/test_h226_b1c_container.py",
+        "ares-backend/tests/test_h224_security_hardening.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_postgres_h226_b1b_role_matrix_live.py::test_every_object_belongs_to_owner_and_no_role_is_privileged",
+        "ares-backend/tests/test_h226_b1c_container.py::test_every_pod_runs_unprivileged_read_only_and_pinned",
+        "ares-backend/tests/test_h226_b1c_container.py::test_institute_values_are_placeholders_not_defaults",
+        "ares-backend/tests/test_h224_security_hardening.py::test_remote_postgres_without_identity_check_is_refused"
+      ]
+    },
+    {
+      "id": "AC-50",
+      "boundary": "TB-07",
+      "stride": "S",
+      "scenario": "Umgeleiteter oder gefaelschter Schluesselprovider beantwortet wrap/unwrap.",
+      "control": "Provider-Identitaet per mTLS bzw. Attestierung; feste Provider-Konfiguration.",
+      "package": "B2",
+      "status": "planned",
+      "evidence": [],
+      "evidence_tests": []
+    },
+    {
+      "id": "AC-51",
+      "boundary": "TB-07",
+      "stride": "R",
+      "scenario": "Schluesseladministration ist nicht nachvollziehbar.",
+      "control": "Audit ohne Schluesselmaterial, Dual Control fuer Administration.",
+      "package": "B2",
+      "status": "planned",
+      "evidence": [],
+      "evidence_tests": []
+    },
+    {
+      "id": "AC-52",
+      "boundary": "TB-07",
+      "stride": "E",
+      "scenario": "Ares-Prozess erhaelt Administrationsrechte am Schluesselprovider.",
+      "control": "Ares nutzt das HSM nur mit User-PIN fuer Verschluesseln/Entschluesseln; Erzeugen, Loeschen und Administration bleiben beim Institut (Dual Control).",
+      "package": "B2",
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b2_kek_provider.py",
+        "ares-backend/tests/test_h226_b2b_pkcs11_hsm_live.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b2_kek_provider.py::test_provider_uses_the_hsm_only_for_encrypt_and_decrypt",
+        "ares-backend/tests/test_h226_b2b_pkcs11_hsm_live.py::test_wrong_pin_blocks_typed_without_revealing_it"
+      ]
+    },
+    {
+      "id": "AC-53",
+      "boundary": "TB-08",
+      "stride": "S",
+      "scenario": "Gefaelschter Telemetrie-Empfaenger nimmt Sicherheitsereignisse entgegen.",
+      "control": "Export nur mit TLS-Identitaetspruefung zum freigegebenen Ziel.",
+      "package": "B9",
+      "status": "planned",
+      "evidence": [],
+      "evidence_tests": []
+    },
+    {
+      "id": "AC-54",
+      "boundary": "TB-08",
+      "stride": "T",
+      "scenario": "Sicherheitsereignisse werden unterwegs veraendert oder gefaelscht eingespielt.",
+      "control": "Integritaetsgeschuetzter Transport; massgeblich bleibt die Fachauditkette.",
+      "package": "B9",
+      "status": "planned",
+      "evidence": [],
+      "evidence_tests": []
+    },
+    {
+      "id": "AC-55",
+      "boundary": "TB-08",
+      "stride": "D",
+      "scenario": "Rueckstau oder Ausfall des Telemetrie-Exports blockiert das Fachgeschaeft.",
+      "control": "Nicht blockierender Export mit begrenztem Puffer; Sperre nur per telemetry.export_gate.",
+      "package": "B9",
+      "status": "planned",
+      "evidence": [],
+      "evidence_tests": []
+    },
+    {
+      "id": "AC-56",
+      "boundary": "TB-09",
+      "stride": "E",
+      "scenario": "Betrieb nutzt Break-glass oder die Owner-Rolle fuer Fachzugriff.",
+      "control": "Keine Break-glass-Funktion fuer Fachzugriff; Owner ohne Login; Betreiberkonto ohne Kundendaten (H-180).",
+      "package": "B1",
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_postgres_h226_b1b_role_matrix_live.py",
+        "ares-backend/tests/test_h226_b1d_privileged_access.py",
+        "ares-backend/tests/test_h180_role_rights_matrix.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_postgres_h226_b1b_role_matrix_live.py::test_every_object_belongs_to_owner_and_no_role_is_privileged",
+        "ares-backend/tests/test_h226_b1d_privileged_access.py::test_operator_receives_no_client_content",
+        "ares-backend/tests/test_h180_role_rights_matrix.py::test_role_rights_matrix"
+      ]
+    },
+    {
+      "id": "AC-57",
+      "boundary": "TB-09",
+      "stride": "T",
+      "scenario": "Support aendert Fachdaten direkt in der Datenbank.",
+      "control": "Keine Datenbankrolle fuer Personen; Schreiben nur ueber Fachservices der App-Prozesse.",
+      "package": "B1",
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b1b_role_provisioning.py",
+        "ares-backend/tests/test_postgres_h226_b1b_role_matrix_live.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b1b_role_provisioning.py::test_only_process_roles_exist",
+        "ares-backend/tests/test_postgres_h226_b1b_role_matrix_live.py::test_no_database_role_for_persons"
+      ]
+    },
+    {
+      "id": "AC-58",
+      "boundary": "TB-09",
+      "stride": "R",
+      "scenario": "Ein privilegierter Zugriff ist im Nachhinein nicht nachvollziehbar.",
+      "control": "Betreiberaktionen (Mandantenverwaltung) mit Akteur in der hashverketteten Auditkette; direkte Plattformzugriffe protokolliert das Institut.",
+      "package": "B1",
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b1d_privileged_access.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b1d_privileged_access.py::test_operator_actions_are_audited_with_actor"
+      ]
+    },
+    {
+      "id": "AC-59",
+      "boundary": "TB-09",
+      "stride": "S",
+      "scenario": "Angreifer gibt sich als Support aus und erhaelt Zugang.",
+      "control": "Zugriffsmodell per Institutsentscheid (ops.vendor_support_access), persoenliche Konten, Freigabe je Einsatz.",
+      "package": "B9",
+      "status": "planned",
+      "evidence": [],
+      "evidence_tests": []
+    },
+    {
+      "id": "AC-60",
+      "boundary": "TB-09",
+      "stride": "D",
+      "scenario": "Fehlbedienung im Betrieb loescht oder beschaedigt die Datenbank.",
+      "control": "PITR der Plattform und Restore-Probe mit Fachhash-Pruefung.",
+      "package": "B8",
+      "status": "planned",
+      "evidence": [],
+      "evidence_tests": []
+    },
+    {
+      "id": "AC-61",
+      "boundary": "TB-10",
+      "stride": "S",
+      "scenario": "Kompromittierter Signierschluessel signiert ein fremdes Image.",
+      "control": "Signierschluessel im HSM/KMS, Verifikation gegen veroeffentlichte Identitaet, Widerruf.",
+      "package": "B9",
+      "status": "planned",
+      "evidence": [],
+      "evidence_tests": []
+    },
+    {
+      "id": "AC-62",
+      "boundary": "TB-10",
+      "stride": "T",
+      "scenario": "Rollback auf eine aeltere, verwundbare Version.",
+      "control": "Freigabeliste mit Mindestversion; Digest-Pinning im Deployment.",
+      "package": "B9",
+      "status": "planned",
+      "evidence": [],
+      "evidence_tests": []
+    },
+    {
+      "id": "AC-63",
+      "boundary": "TB-10",
+      "stride": "I",
+      "scenario": "Geheimnisse gelangen in Build-Metadaten, Image-Layer oder Build-Logs.",
+      "control": "Build-Kontext als Allowlist, Secret-Scan, keine Geheimnisse in Image oder Argumenten.",
+      "package": "B9",
+      "status": "planned",
+      "evidence": [],
+      "evidence_tests": []
+    },
+    {
+      "id": "AC-64",
+      "boundary": "TB-10",
+      "stride": "R",
+      "scenario": "Herkunft eines ausgerollten Images ist nicht nachweisbar.",
+      "control": "Signierte Build-Provenienz und Container-SBOM je Release.",
+      "package": "B9",
+      "status": "planned",
+      "evidence": [],
+      "evidence_tests": []
+    },
+    {
+      "id": "AC-65",
+      "boundary": "TB-06",
+      "stride": "E",
+      "scenario": "Eine direkt angemeldete Datenbankrolle setzt die RLS-Sitzungsvariablen (app.tenant_id, app.rls_bypass) selbst.",
+      "control": "Kurzfristig: keine Datenbankrolle fuer Personen (AC-57). Ziel: Bypass-Praedikat an eine eigene Rollenmitgliedschaft binden, damit nur Ares-Prozesse ihn wirksam setzen koennen.",
+      "package": "B5",
+      "status": "planned",
+      "evidence": [],
+      "evidence_tests": []
+    }
+  ],
+  "admission_gates": [
+    {
+      "gate": "bank_customer_data",
+      "requires_completed": [
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5"
+      ],
+      "meaning": "Echte Kundendaten eines Instituts erst nach abgeschlossenem Integrationskernel (Fremdzuordnung, Sync-Ledger, B5)."
+    },
+    {
+      "gate": "connector_import",
+      "requires_completed": [
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6"
+      ],
+      "meaning": "Importe aus Fremdsystemen erst nach abgeschlossenen Importjobs (B6)."
+    },
+    {
+      "gate": "human_access",
+      "requires_completed": [
+        "B3"
+      ],
+      "meaning": "Menschen nur ueber den Identitaetspfad B3; kein Ausweichen ueber Maschinenzugaenge."
+    },
+    {
+      "gate": "machine_access",
+      "requires_completed": [
+        "B4"
+      ],
+      "meaning": "Maschinen nur ueber den Machine-Principal B4; kein Ausweichen ueber Benutzerkonten."
+    }
+  ]
+}
