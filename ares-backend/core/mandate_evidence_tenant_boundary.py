@@ -379,6 +379,12 @@ def ensure_sqlite_pg002_tenant_direct(engine) -> dict[str, int]:
             if "tenant_id" not in columns:
                 conn.execute(text(f"ALTER TABLE {table} ADD COLUMN tenant_id TEXT"))
             conn.execute(text(f"CREATE INDEX IF NOT EXISTS ix_{table}_tenant_id ON {table} (tenant_id)"))
+            # Sehr alte Datenbank: die Eltern-Tabelle fuehrt selbst noch keine
+            # tenant_id (wird spaeter ergaenzt) -> Rueckfuellung im naechsten,
+            # idempotenten Aufruf aus init_db.
+            parent_columns = {row[1] for row in conn.execute(text(f"PRAGMA table_info({parent})"))}
+            if "tenant_id" not in parent_columns:
+                continue
             pending = conn.execute(text(
                 f"SELECT count(*) FROM {table} WHERE tenant_id IS NULL AND "
                 f"(SELECT p.tenant_id FROM {parent} p WHERE p.id = {table}.{column}) IS NOT NULL"
