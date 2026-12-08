@@ -264,6 +264,15 @@
       "evidence_ref": null
     },
     {
+      "id": "governance.dual_control_policy",
+      "package": "B5",
+      "decided_by": "owner_and_institute",
+      "block_reason": "DUAL_CONTROL_POLICY_MISSING",
+      "purpose": "Zugelassene Rollen je Vier-Augen-Aktion (Registrierung/Wieder-Freigabe von Integrationsclients, Feldhoheit) und Gueltigkeitsdauer eines Antrags",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
       "id": "api.lifecycle_policy",
       "package": "B5",
       "decided_by": "owner",

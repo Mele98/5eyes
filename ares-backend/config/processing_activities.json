@@ -490,7 +490,8 @@
         "privacy_role_designations",
         "machine_clients",
         "user_identities",
-        "api_field_authority_events"
+        "api_field_authority_events",
+        "dual_control_requests"
       ],
       "recipients": [
         "Administration der Firma",
