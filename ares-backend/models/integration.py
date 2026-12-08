@@ -8,9 +8,16 @@
 * ``api_idempotency_records``: Ergebnis eines Schreibbefehls je (Mandant,
   Client, Idempotency-Key), gebunden an Methode, Pfad und Body-Hash (AC-10);
   wird in derselben Transaktion wie die Fachwirkung geschrieben.
+* ``dual_control_requests`` (C-H260-01): Vier-Augen-Entscheide als zwei
+  getrennte, angemeldete Handlungen. Antrag (Person A) und Entscheid
+  (Person B) tragen Benutzer-ID und stabile Personenreferenz (Issuer+Subject
+  des Identitaetsdienstes); eine Freigabe verlangt verschiedene Benutzer UND
+  verschiedene Personen (CHECK). Antragsdaten sind unveraenderlich, der
+  Status wechselt genau einmal von ``pending`` (DB-Trigger), keine Loeschung.
 * ``api_field_authority_events`` (B5c): Feldhoheit je Integrationsclient als
-  unveraenderliche Ereignisfolge (grant/revoke, Vier-Augen-CHECK, fortlaufende
-  ``sequence`` je Feld). Wirksam ist das letzte Ereignis.
+  unveraenderliche Ereignisfolge (grant/revoke, fortlaufende ``sequence`` je
+  Feld), jede Zeile gebunden an genau einen freigegebenen Vier-Augen-Antrag
+  (``request_id``) und dessen beide Benutzer. Wirksam ist das letzte Ereignis.
 * ``sync_ledger`` (B5c, AC-32): unveraenderliches Journal jeder Fachwirkung
   ueber ``/api/v1`` (Quelle, Objekt, Operation, Feldnamen, Payload-Hash,
   Idempotency-Key, ETag vorher/nachher). Keine Feldwerte.
@@ -20,6 +27,18 @@ from __future__ import annotations
 from sqlalchemy import DDL, CheckConstraint, Column, ForeignKey, Index, Integer, String, Text, UniqueConstraint, event
 
 from database import Base
+
+DUAL_CONTROL_DECISION_CHECK = (
+    "(status = 'pending' AND decided_by_user_id IS NULL AND decided_person IS NULL AND decided_at IS NULL) OR "
+    "(status <> 'pending' AND decided_by_user_id IS NOT NULL AND decided_person IS NOT NULL "
+    "AND decided_at IS NOT NULL)"
+)
+DUAL_CONTROL_FOUR_EYES_CHECK = (
+    "status <> 'approved' OR (decided_by_user_id <> requested_by_user_id AND decided_person <> requested_person)"
+)
+# Antragsspalten sind nach dem Anlegen fest; der Status wechselt genau einmal.
+DUAL_CONTROL_FIXED_COLUMNS = ("id", "tenant_id", "action", "subject_ref", "payload", "payload_sha256",
+                              "requested_by_user_id", "requested_person", "requested_at", "expires_at")
 
 
 class ExternalReference(Base):
@@ -64,6 +83,34 @@ class ApiIdempotencyRecord(Base):
     )
 
 
+class DualControlRequest(Base):
+    __tablename__ = "dual_control_requests"
+
+    id = Column(String, primary_key=True)
+    tenant_id = Column(String, ForeignKey("tenants.id"), nullable=False)
+    action = Column(String, nullable=False)
+    subject_ref = Column(String, nullable=False)
+    payload = Column(Text, nullable=False)
+    payload_sha256 = Column(String, nullable=False)
+    status = Column(String, nullable=False)
+    requested_by_user_id = Column(String, nullable=False)
+    requested_person = Column(String, nullable=False)
+    requested_at = Column(String, nullable=False)
+    expires_at = Column(Integer, nullable=False)
+    decided_by_user_id = Column(String)
+    decided_person = Column(String)
+    decided_at = Column(String)
+
+    __table_args__ = (
+        CheckConstraint("status IN ('pending', 'approved', 'rejected')", name="ck_dual_control_status"),
+        CheckConstraint(DUAL_CONTROL_DECISION_CHECK, name="ck_dual_control_decision"),
+        CheckConstraint(DUAL_CONTROL_FOUR_EYES_CHECK, name="ck_dual_control_four_eyes"),
+        CheckConstraint("length(requested_person) > 0 AND length(requested_by_user_id) > 0",
+                        name="ck_dual_control_requester"),
+        Index("ix_dual_control_requests_status", "tenant_id", "status"),
+    )
+
+
 class ApiFieldAuthorityEvent(Base):
     __tablename__ = "api_field_authority_events"
 
@@ -74,6 +121,7 @@ class ApiFieldAuthorityEvent(Base):
     field = Column(String, nullable=False)
     sequence = Column(Integer, nullable=False)
     action = Column(String, nullable=False)
+    request_id = Column(String, ForeignKey("dual_control_requests.id"), nullable=False, unique=True)
     requested_by = Column(String, nullable=False)
     approved_by = Column(String, nullable=False)
     created_at = Column(String, nullable=False)
@@ -134,3 +182,16 @@ def _append_only_triggers(table: str) -> tuple[str, str]:
 for _model in (ApiFieldAuthorityEvent, SyncLedgerEntry):
     for _ddl in _append_only_triggers(_model.__tablename__):
         event.listen(_model.__table__, "after_create", DDL(_ddl).execute_if(dialect="sqlite"))
+
+
+SQLITE_DUAL_CONTROL_TRIGGERS = (
+    "CREATE TRIGGER IF NOT EXISTS trg_dual_control_requests_final BEFORE UPDATE ON dual_control_requests "
+    "FOR EACH ROW WHEN OLD.status <> 'pending' OR "
+    + " OR ".join(f"NEW.{column} IS NOT OLD.{column}" for column in DUAL_CONTROL_FIXED_COLUMNS)
+    + " BEGIN SELECT RAISE(ABORT, 'dual_control_requests: decisions are final'); END",
+    "CREATE TRIGGER IF NOT EXISTS trg_dual_control_requests_no_delete BEFORE DELETE ON dual_control_requests "
+    "FOR EACH ROW BEGIN SELECT RAISE(ABORT, 'dual_control_requests: rows are evidence'); END",
+)
+
+for _ddl in SQLITE_DUAL_CONTROL_TRIGGERS:
+    event.listen(DualControlRequest.__table__, "after_create", DDL(_ddl).execute_if(dialect="sqlite"))

@@ -1,7 +1,11 @@
 """Feldhoheit und Sync-Ledger der Integrations-API (H-226 B5c).
 
+* ``dual_control_requests`` (C-H260-01): Vier-Augen-Antraege als zwei
+  getrennte, angemeldete Handlungen; Antragsdaten fest, Status wechselt genau
+  einmal von ``pending`` (PG-Funktion bzw. SQLite-Trigger), keine Loeschung.
 * ``api_field_authority_events``: Feldhoheit je Integrationsclient als
-  Ereignisfolge (grant/revoke), Vier-Augen-CHECK, fortlaufende Sequenz je Feld.
+  Ereignisfolge (grant/revoke), fortlaufende Sequenz je Feld, jede Zeile an
+  genau einen freigegebenen Antrag gebunden (``request_id``).
 * ``sync_ledger``: Journal jeder Fachwirkung ueber ``/api/v1`` (AC-32).
 
 Beide Tabellen sind unveraenderlich, kein DELETE (PG-Funktion bzw.
@@ -25,6 +29,37 @@ branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
 TABLES = ("api_field_authority_events", "sync_ledger")
+FIXED = ("id", "tenant_id", "action", "subject_ref", "payload", "payload_sha256", "requested_by_user_id",
+         "requested_person", "requested_at", "expires_at")
+DECISION_CHECK = (
+    "(status = 'pending' AND decided_by_user_id IS NULL AND decided_person IS NULL AND decided_at IS NULL) OR "
+    "(status <> 'pending' AND decided_by_user_id IS NOT NULL AND decided_person IS NOT NULL "
+    "AND decided_at IS NOT NULL)"
+)
+FOUR_EYES_CHECK = (
+    "status <> 'approved' OR (decided_by_user_id <> requested_by_user_id AND decided_person <> requested_person)"
+)
+SQLITE_DUAL_CONTROL = (
+    "CREATE TRIGGER IF NOT EXISTS trg_dual_control_requests_final BEFORE UPDATE ON dual_control_requests "
+    "FOR EACH ROW WHEN OLD.status <> 'pending' OR "
+    + " OR ".join(f"NEW.{column} IS NOT OLD.{column}" for column in FIXED)
+    + " BEGIN SELECT RAISE(ABORT, 'dual_control_requests: decisions are final'); END",
+    "CREATE TRIGGER IF NOT EXISTS trg_dual_control_requests_no_delete BEFORE DELETE ON dual_control_requests "
+    "FOR EACH ROW BEGIN SELECT RAISE(ABORT, 'dual_control_requests: rows are evidence'); END",
+)
+PG_DUAL_CONTROL = """
+CREATE OR REPLACE FUNCTION dual_control_requests_guard() RETURNS trigger AS $$
+BEGIN
+    IF TG_OP = 'DELETE' THEN
+        RAISE EXCEPTION 'dual_control_requests: rows are evidence';
+    END IF;
+    IF OLD.status <> 'pending' OR """ + " OR ".join(f"NEW.{c} IS DISTINCT FROM OLD.{c}" for c in FIXED) + """ THEN
+        RAISE EXCEPTION 'dual_control_requests: decisions are final';
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql
+"""
 
 
 def _sqlite_triggers(table: str) -> tuple[str, str]:
@@ -51,6 +86,29 @@ $$ LANGUAGE plpgsql
 
 def upgrade() -> None:
     op.create_table(
+        "dual_control_requests",
+        sa.Column("id", sa.String(), primary_key=True),
+        sa.Column("tenant_id", sa.String(), sa.ForeignKey("tenants.id"), nullable=False),
+        sa.Column("action", sa.String(), nullable=False),
+        sa.Column("subject_ref", sa.String(), nullable=False),
+        sa.Column("payload", sa.Text(), nullable=False),
+        sa.Column("payload_sha256", sa.String(), nullable=False),
+        sa.Column("status", sa.String(), nullable=False),
+        sa.Column("requested_by_user_id", sa.String(), nullable=False),
+        sa.Column("requested_person", sa.String(), nullable=False),
+        sa.Column("requested_at", sa.String(), nullable=False),
+        sa.Column("expires_at", sa.Integer(), nullable=False),
+        sa.Column("decided_by_user_id", sa.String()),
+        sa.Column("decided_person", sa.String()),
+        sa.Column("decided_at", sa.String()),
+        sa.CheckConstraint("status IN ('pending', 'approved', 'rejected')", name="ck_dual_control_status"),
+        sa.CheckConstraint(DECISION_CHECK, name="ck_dual_control_decision"),
+        sa.CheckConstraint(FOUR_EYES_CHECK, name="ck_dual_control_four_eyes"),
+        sa.CheckConstraint("length(requested_person) > 0 AND length(requested_by_user_id) > 0",
+                           name="ck_dual_control_requester"),
+    )
+    op.create_index("ix_dual_control_requests_status", "dual_control_requests", ["tenant_id", "status"])
+    op.create_table(
         "api_field_authority_events",
         sa.Column("id", sa.String(), primary_key=True),
         sa.Column("tenant_id", sa.String(), sa.ForeignKey("tenants.id"), nullable=False),
@@ -59,6 +117,8 @@ def upgrade() -> None:
         sa.Column("field", sa.String(), nullable=False),
         sa.Column("sequence", sa.Integer(), nullable=False),
         sa.Column("action", sa.String(), nullable=False),
+        sa.Column("request_id", sa.String(), sa.ForeignKey("dual_control_requests.id"), nullable=False,
+                  unique=True),
         sa.Column("requested_by", sa.String(), nullable=False),
         sa.Column("approved_by", sa.String(), nullable=False),
         sa.Column("created_at", sa.String(), nullable=False),
@@ -86,6 +146,13 @@ def upgrade() -> None:
     )
     op.create_index("ix_sync_ledger_object", "sync_ledger", ["tenant_id", "object_type", "ares_object_id"])
     postgres = op.get_context().dialect.name == "postgresql"
+    if postgres:
+        op.execute(PG_DUAL_CONTROL)
+        op.execute("CREATE TRIGGER trg_dual_control_requests_guard BEFORE UPDATE OR DELETE ON "
+                   "dual_control_requests FOR EACH ROW EXECUTE FUNCTION dual_control_requests_guard()")
+    else:
+        for statement in SQLITE_DUAL_CONTROL:
+            op.execute(statement)
     for table in TABLES:
         if postgres:
             op.execute(_pg_function(table))
@@ -101,6 +168,10 @@ def downgrade() -> None:
         for table in TABLES:
             op.execute(f"DROP TRIGGER IF EXISTS trg_{table}_guard ON {table}")
             op.execute(f"DROP FUNCTION IF EXISTS {table}_guard()")
+        op.execute("DROP TRIGGER IF EXISTS trg_dual_control_requests_guard ON dual_control_requests")
+        op.execute("DROP FUNCTION IF EXISTS dual_control_requests_guard()")
     op.drop_index("ix_sync_ledger_object", table_name="sync_ledger")
     op.drop_table("sync_ledger")
     op.drop_table("api_field_authority_events")
+    op.drop_index("ix_dual_control_requests_status", table_name="dual_control_requests")
+    op.drop_table("dual_control_requests")

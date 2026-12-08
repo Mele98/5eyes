@@ -197,13 +197,35 @@ sind (`cnf.jkt`). Ares nimmt nur `Authorization: DPoP <token>` mit genau einem
 | `MACHINE_SENDER_CONSTRAINT` | `dpop` (enthalten); `mtls` folgt in B4b; leer → `SENDER_CONSTRAINT_PROFILE_MISSING`. |
 | `PUBLIC_BASE_URL` | `https://…`; daraus prüft Ares die URL im DPoP-Nachweis (`htu`), nie aus Host-Headern. |
 
-Jeder Client ist in `machine_clients` registriert (Antrag und Freigabe durch
-zwei Personen): `client_id`, **fester Mandant** (einzige Quelle des Mandanten),
+Jeder Client ist in `machine_clients` registriert (Vier-Augen-Entscheid
+`machine_client_register`, siehe unten): `client_id`, **fester Mandant** (einzige Quelle des Mandanten),
 Scopes (`clients:read`, `clients:write`, `holdings:import`, `advice:read`,
 `documents:read`, `events:manage`; keiner erlaubt Freigaben, Signaturen oder
 Vier-Augen-Entscheide), Status und optional zugelassene DPoP-Schlüssel.
 Sperren oder Widerrufen macht alle bisher ausgestellten Tokens ungültig;
-Widerruf ist endgültig. `GET /api/v1/principal` dient als Einrichtungsprobe.
+Widerruf ist endgültig; ein gesperrter Client wird nur per Vier-Augen-Entscheid
+`machine_client_reactivate` wieder aktiv. `GET /api/v1/principal` dient als
+Einrichtungsprobe.
+
+**Vier-Augen-Entscheide (C-H260-01).** Registrieren und Wieder-Freigeben eines
+Integrationsclients sowie Feldhoheit sind nie zwei behauptete Namen in einem
+Aufruf, sondern zwei getrennte Anfragen zweier angemeldeter Personen:
+`POST /admin/dual-control/requests` (`{"action": …, "params": …}`, Person A)
+und `POST /admin/dual-control/requests/{id}/approve` bzw. `/reject` (Person
+B; A kann zurückziehen). Kein Feld benennt einen Akteur, es zählt nur das
+angemeldete Konto. Beide Konten müssen aktiv, nicht kompromittiert, im selben
+Mandanten und mit einer zugelassenen Rolle sein; im Serverprofil braucht jedes
+genau eine Unternehmensidentität (Issuer + Subject) – Antrag und Freigabe
+müssen verschiedene Konten **und** verschiedene Identitäten sein (Datenbank-
+CHECK). Antragsdaten sind unveränderlich, der Status wechselt genau einmal
+(Trigger), nichts wird gelöscht; Freigabe prüft Antragsteller, Ablauf und
+aktuellen Stand erneut und bewirkt die Änderung in derselben Transaktion.
+Zugelassene Rollen und Gültigkeit eines Antrags sind Institutswerte
+(`governance.dual_control_policy`, `DUAL_CONTROL_POLICY` als JSON
+`{"request_ttl_seconds": …, "roles": {"<aktion>": ["<rolle>", …]}}`); fehlt
+eine Aktion, ist sie gesperrt (`DUAL_CONTROL_POLICY_MISSING`). Die CLI
+`scripts/machine_clients.py` nimmt keine Personenangaben mehr entgegen (nur
+sperren, widerrufen, auflisten).
 **Rate-Limit (B4b):** `MACHINE_RATE_LIMIT_CLIENT_ROUTE_PER_MINUTE` und
 `MACHINE_RATE_LIMIT_TENANT_PER_MINUTE` sind Institutswerte (`machine.rate_limits`);
 fehlen sie, startet der Maschinenzugang nicht (`RATE_LIMIT_POLICY_MISSING`).
@@ -250,14 +272,18 @@ Unter `/api/v1` gilt für alle Antworten:
 - **Kundenstammdaten schreiben** (`PATCH /api/v1/clients/{ares_id}`, Scope
   `clients:write`, B5c):
   - *Feldhoheit:* Ein Integrationssystem schreibt nur Felder, für die ihm das
-    Institut die Feldhoheit erteilt hat (`scripts/machine_clients.py
-    authority`, Antrag und Freigabe durch zwei Personen, jede Erteilung und
-    jeder Entzug unveränderlich). Ohne Erteilung: `CONNECTOR_AUTHORITY_UNAPPROVED`.
+    Institut die Feldhoheit erteilt hat (Vier-Augen-Entscheid
+    `field_authority`; jede Erteilung und jeder Entzug ist unveränderlich an
+    den Antrag und beide Benutzer gebunden). Ohne Erteilung: `CONNECTOR_AUTHORITY_UNAPPROVED`.
   - *Obergrenze:* Erteilbar sind nur Anrede, Vorname, Name, Geburtsdatum,
     Sprache, Wohnsitzland und Kanton (Feldgruppen `client.identity` und
     `client.address_and_tax`). Alles andere führt ausschliesslich Ares
     (`AUTHORITY_ARES_EXCLUSIVE`), insbesondere FIDLEG-Klassifizierung, Opting,
     Berater, KYC und alle Freigaben (AC-03).
+  - *Idempotenz:* `If-Match` gehört zur Befehlsidentität – gleicher Key mit
+    anderem `If-Match` ist `IDEMPOTENCY_KEY_REUSED`. Identische Befehle laufen
+    nacheinander (PostgreSQL-Sperre vor der Key-Prüfung): genau eine Wirkung,
+    der zweite erhält das Ergebnis des ersten als Replay (C-H260-02/03).
   - *Verlorene Änderungen:* `If-Match` mit dem `ETag` des letzten Lesens ist
     Pflicht (`API_PRECONDITION_REQUIRED`, 428). Hat sich der Stand inzwischen
     geändert, auch durch eine Korrektur in Ares, sperrt der Befehl ohne Wirkung
