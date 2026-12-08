@@ -1,15 +1,21 @@
-"""H-226 B9 (AC-63): keine Geheimnisse in Dateien, die ins Server-Image gelangen.
+"""H-226 B9 (AC-63, C-H274-04): keine Geheimnisse im Build-Kontext des Server-Images.
 
-Ergaenzt ``test_h226_b1c_container`` (Allowlist des Build-Kontexts, keine
-geheimnisartigen ARG/ENV): jede versionierte Datei, die der Build-Kontext
-zulaesst, wird auf private Schluessel, Zugangsdaten in URLs, Cloud-Schluessel,
-JWTs und fest eingetragene Geheimniswerte durchsucht. Die Gegenprobe belegt,
-dass der Scanner jedes Muster erkennt.
+Der Kontext wird wie von Docker aus dem Dateisystem und ``.dockerignore``
+bestimmt (``scripts/build_context_manifest.py``), also auch mit unversionierten
+Dateien; gescannt wird jede Datei byteweise, ZIP-Formate rekursiv. In der CI
+(``container_build.yml``) wird derselbe Scan auf den von Docker exportierten
+Kontext angewandt und das Manifest bytegenau daran gebunden.
+
+Gegenproben: jedes Muster wird erkannt; Platzhalter nur als exakte Werte bzw.
+Syntaxformen; eine unversionierte Kanariendatei im Kontext, ein Geheimnis in
+einem Bild bzw. in einem verschachtelten Archiv werden gefunden; Dateien, die
+``.dockerignore`` ausschliesst, gehoeren nicht zum Kontext.
 """
 from __future__ import annotations
 
-import re
-import subprocess
+import importlib.util
+import io
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -17,50 +23,28 @@ import pytest
 BACKEND = Path(__file__).resolve().parents[1]
 REPO = BACKEND.parent
 
-# Wie .dockerignore: erlaubt sind ares-backend/ und ares-desktop/frontend/ ohne
-# diese Teilbaeume bzw. Endungen.
+# Wurzeln, die .dockerignore wieder zulaesst (Positivkontrolle gegen die Datei).
 _INCLUDED = ("ares-backend/", "ares-desktop/frontend/")
-_EXCLUDED_PREFIXES = ("ares-backend/tests/", "ares-backend/logs/", "ares-backend/container/",
-                      "ares-desktop/frontend/reporting/node_modules/", "ares-desktop/frontend/reporting/dist/")
-_EXCLUDED_SUFFIXES = (".pyc", ".db", ".sqlite", ".sqlite3", ".key", ".pem", ".png", ".jpg", ".jpeg", ".gif",
-                      ".ico", ".woff", ".woff2", ".ttf", ".pdf", ".xlsx", ".zip")
+# Keine eigenen Ausnahmen: was im Kontext liegt, wird gescannt.
+_EXCLUDED_SUFFIXES = ()
 
-PATTERNS = {
-    "private_key": re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----"),
-    "url_credentials": re.compile(r"[a-z][a-z0-9+.-]*://[A-Za-z0-9._%-]+:(?!\{|\$|<|\*|\[)[^/\s@'\"]{6,}@[A-Za-z0-9.-]+"),
-    "aws_key": re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
-    "github_token": re.compile(r"\bgh[pousr]_[A-Za-z0-9]{30,}\b"),
-    "jwt": re.compile(r"\beyJ[A-Za-z0-9_-]{15,}\.eyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{20,}"),
-    "assigned_secret": re.compile(
-        r"(?i)\b(secret_key|client_secret|api_key|password|db_key|tenant_master_kek)\s*[:=]\s*[\"']"
-        r"(?![\"'])(?!(?:x|test|dummy|example|changeme|placeholder|\$\{))[A-Za-z0-9+/=_-]{16,}[\"']"),
-}
-
-
-def _image_files() -> list[Path]:
-    listed = subprocess.run(["git", "ls-files", *_INCLUDED], cwd=REPO, capture_output=True, text=True,
-                            check=True).stdout.splitlines()
-    return [REPO / rel for rel in listed
-            if not rel.startswith(_EXCLUDED_PREFIXES) and not rel.endswith(_EXCLUDED_SUFFIXES)
-            and "__pycache__" not in rel and not Path(rel).name.startswith(".env")]
+_spec = importlib.util.spec_from_file_location("build_context_manifest",
+                                               BACKEND / "scripts" / "build_context_manifest.py")
+manifest = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(manifest)
+PATTERNS = manifest.PATTERNS
 
 
 def scan(text: str) -> list[str]:
-    return sorted(name for name, pattern in PATTERNS.items() if pattern.search(text))
+    return manifest.scan_text(text)
 
 
-def test_no_secret_in_any_file_that_enters_the_image():
-    findings = []
-    files = _image_files()
+def test_no_secret_in_the_build_context():
+    files = manifest.context_files(REPO)
     assert len(files) > 100  # Positivkontrolle: der Build-Kontext wurde wirklich gelesen
-    for path in files:
-        try:
-            text = path.read_text(encoding="utf-8")
-        except (UnicodeDecodeError, OSError):
-            continue
-        hits = scan(text)
-        if hits:
-            findings.append(f"{path.relative_to(REPO)}: {hits}")
+    assert all(rel.startswith(_INCLUDED) for rel in files)
+    assert not [rel for rel in files if rel.startswith(("ares-backend/tests/", "ares-backend/container/"))]
+    findings = manifest.scan_tree(REPO, files)
     assert not findings, "\n".join(findings)
 
 
@@ -72,6 +56,10 @@ def test_no_secret_in_any_file_that_enters_the_image():
     ("eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkEifQ.c2lnbmF0dXJlc2lnbmF0dXJlc2ln",
      "jwt"),
     ("SECRET_KEY = 'q8Zr4mX2pL9vN3kT7wB1yC6'", "assigned_secret"),
+    # frueher per Praefix ausgenommen: kein Praefix macht einen Wert harmlos
+    ("SECRET_KEY = 'x9Qv7Lm2Np4Rs6Tu8Wy0Za1B'", "assigned_secret"),
+    ("password = 'test9Qv7Lm2Np4Rs6Tu8W'", "assigned_secret"),
+    ("api_key: 'example-9Qv7Lm2Np4Rs6Tu8W'", "assigned_secret"),
 ])
 def test_scanner_detects_every_pattern(sample, name):
     assert name in scan(sample)
@@ -81,5 +69,59 @@ def test_scanner_detects_every_pattern(sample, name):
     "postgresql+psycopg://user:${ARES_DB_PASSWORD}@db/ares", "SECRET_KEY = settings.secret_key",
     "password='test-password-not-real'", "DATABASE_URL: postgresql://<rolle>:<passwort>@host/db",
 ])
-def test_scanner_ignores_placeholders(sample):
+def test_scanner_ignores_exact_placeholders_only(sample):
     assert scan(sample) == []
+
+
+def _context_repo(tmp_path: Path) -> Path:
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    (tmp_path / ".dockerignore").write_text((REPO / ".dockerignore").read_text(encoding="utf-8"),
+                                            encoding="utf-8")
+    for rel in ("ares-backend/main.py", "ares-backend/tests/test_x.py", "ares-backend/container/Dockerfile",
+                "ares-backend/.env", "ares-backend/x.db", "other/readme.md", "ares-desktop/frontend/app.js",
+                "ares-desktop/frontend/reporting/node_modules/lib.js", "ares-backend/a/__pycache__/m.pyc"):
+        path = tmp_path / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("harmlos", encoding="utf-8")
+    return tmp_path
+
+
+def test_context_follows_dockerignore_like_docker(tmp_path):
+    repo = _context_repo(tmp_path)
+    assert manifest.context_files(repo) == ["ares-backend/main.py", "ares-desktop/frontend/app.js"]
+
+
+def test_untracked_canary_binary_and_nested_archive_are_found(tmp_path):
+    """Unversionierte Datei, Geheimnis in einem Bild und in einem Archiv im
+    Archiv: alle werden erkannt (kein git ls-files, keine Typ-Ausnahmen)."""
+    repo = _context_repo(tmp_path)
+    (repo / "ares-backend/kanarie.env.txt").write_text("SECRET_KEY = 'q8Zr4mX2pL9vN3kT7wB1yC6'", encoding="utf-8")
+    (repo / "ares-backend/assets").mkdir()
+    (repo / "ares-backend/assets/logo.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
+                                                       + b"AKIAABCDEFGHIJKLMNOP" + b"\xff" * 8)
+    inner = io.BytesIO()
+    with zipfile.ZipFile(inner, "w") as archive:
+        archive.writestr("xl/secret.txt", "-----BEGIN PRIVATE KEY-----")
+    outer = io.BytesIO()
+    with zipfile.ZipFile(outer, "w") as archive:
+        archive.writestr("inner.xlsx", inner.getvalue())
+    (repo / "ares-backend/assets/bericht.zip").write_bytes(outer.getvalue())
+    (repo / "ares-backend/assets/kaputt.xlsx").write_bytes(b"PK\x03\x04 kein Archiv")
+    findings = manifest.scan_tree(repo, manifest.context_files(repo))
+    assert "ares-backend/kanarie.env.txt: assigned_secret" in findings
+    assert "ares-backend/assets/logo.png: aws_key" in findings
+    assert "ares-backend/assets/bericht.zip!inner.xlsx!xl/secret.txt: private_key" in findings
+    assert any(f.startswith("ares-backend/assets/kaputt.xlsx: archive_unreadable") for f in findings)
+
+
+def test_manifest_comparison_detects_any_difference(tmp_path):
+    repo = _context_repo(tmp_path / "repo")
+    export = tmp_path / "export"
+    for rel in manifest.context_files(repo):
+        (export / rel).parent.mkdir(parents=True, exist_ok=True)
+        (export / rel).write_bytes((repo / rel).read_bytes())
+    files = manifest.context_files(repo)
+    same = manifest.manifest(export, manifest._files_under(export))
+    assert manifest.manifest(repo, files) == same
+    (export / "ares-backend/main.py").write_text("veraendert", encoding="utf-8")
+    assert manifest.manifest(repo, files) != manifest.manifest(export, manifest._files_under(export))

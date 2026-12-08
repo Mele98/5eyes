@@ -308,15 +308,25 @@ Unter `/api/v1` gilt für alle Antworten:
 - *Logs ohne Geheimnisse und Personendaten (AC-25):* Jeder Log-Eintrag aller
   Komponenten, auch der Zugriffslogs, wird beim Erzeugen und beim Formatieren
   bereinigt: Tokens, Schlüssel, Zugangsdaten, sensible Abfrageparameter,
-  AHV-Nummern, IBAN und E-Mail-Adressen. Kanarientests belegen jedes Muster.
+  AHV-Nummern, IBAN und E-Mail-Adressen. Gequotete Werte werden vollständig
+  bis zum Abschlusszeichen geschwärzt (auch mit Leerzeichen, Escapes und
+  Zeilenumbrüchen). Traceback und Stack werden schon beim Erzeugen bereinigt –
+  das schützt auch Handler, die später dazukommen. Der OAuth-Parameter `state`
+  wird nur in Anmelde-URLs geschwärzt. Kanarientests belegen jedes Muster.
 - *Log-Ausgabe blockiert nie (AC-55):* Logs laufen über eine begrenzte
-  Warteschlange. Bei Rückstau wird verworfen und gezählt. Den Transport zum SIEM
+  Warteschlange. Vorhandene Root-Ausgaben (z. B. aus einer Log-Konfiguration
+  des Servers) werden hinter die Warteschlange verlegt; am Root-Logger bleibt
+  keine synchrone Ausgabe. Bei Rückstau wird verworfen und gezählt. Den Transport zum SIEM
   übernimmt der Log-Collector der Plattform (`telemetry.siem_target`).
 - *Kein Herstellerzugang (AC-59):* Menschen kommen nur über den
   Identitätsdienst des Instituts herein. Es gibt keine lokalen Konten und keine
   Datenbankrolle für Personen.
-- *Keine Geheimnisse im Image (AC-63):* Der Build-Kontext ist eine Allowlist,
-  und jede Datei, die ins Image gelangt, wird auf Geheimnisse geprüft.
+- *Keine Geheimnisse im Image (AC-63):* Der Build-Kontext ist eine Allowlist.
+  `scripts/build_context_manifest.py` bestimmt ihn wie Docker aus Dateisystem
+  und `.dockerignore` (auch unversionierte Dateien) und prüft jede Datei
+  byteweise, ZIP-Formate rekursiv; Platzhalter gelten nur exakt. In der CI
+  exportiert Docker den tatsächlichen Kontext; das Manifest wird bytegenau
+  daran gebunden und genau dieser Export gescannt.
 - *Offen (brauchen Registry, Signierschlüssel bzw. Freigabeprozess des
   Instituts):*
   - signierte Build-Provenienz, SBOM je Release und Prüfung vor dem Rollout

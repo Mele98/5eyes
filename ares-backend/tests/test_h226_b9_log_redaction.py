@@ -170,3 +170,84 @@ def test_handlers_added_after_setup_also_get_redacted_records(captured):
     finally:
         logger.removeHandler(handler)
     assert "kanarienpw0012" not in late.getvalue() and "kanarienbearer0013xyz" not in late.getvalue()
+
+
+@pytest.mark.parametrize("line, secret", [
+    ("password='alpha beta gamma'", ("alpha", "beta", "gamma")),
+    ('{"client_secret": "a b \\"c\\" d", "user": "k-1"}', ("a b", "c\\\" d")),
+    ("token=\"zeile1\nzeile2\" secret='x y'", ("zeile1", "zeile2", "x y")),
+    ("PASSWORD = 'grün äpfel'", ("grün", "äpfel")),
+    ("abgeschnitten: password='alpha beta", ("alpha", "beta")),
+    ("api_key=eins secret_key: 'zwei drei' pin=4711", ("eins", "zwei", "drei", "4711")),
+])
+def test_multi_part_and_quoted_secrets_are_fully_redacted(line, secret):
+    """C-H274-01: gequotete Werte bis zum passenden Abschlusszeichen, mehrere
+    Schluessel je Zeile; kein Suffix bleibt stehen."""
+    out = ls.redact(line)
+    assert not [part for part in secret if part in out], out
+    assert ls.REDACTED in out
+
+
+def test_harmless_state_parameter_stays_readable_but_oauth_state_does_not():
+    """C-H274-05."""
+    assert "state=ready" in ls.redact("GET /health?state=ready HTTP/1.1")
+    for line in ("GET /auth/oidc/callback?code=c1&state=kanarienstate HTTP/1.1",
+                 "GET /login?code=c1&state=kanarienstate HTTP/1.1", "/oidc/start?state=kanarienstate"):
+        assert "kanarienstate" not in ls.redact(line)
+
+
+def test_late_plain_handler_cannot_leak_a_traceback_secret(captured):
+    """C-H274-02: Handler nach dem Einrichten, ohne redigierenden Formatter."""
+    logger, _stream = captured
+    late = io.StringIO()
+    handler = logging.StreamHandler(late)  # Standard-Formatter, kein RedactingFormatter
+    logger.addHandler(handler)
+    try:
+        try:
+            raise RuntimeError("client_secret='alpha beta gamma' postgresql://u:kanarienpw@db/x")
+        except RuntimeError:
+            logger.exception("Startfehler")
+        logger.info("Stack", stack_info=True, extra={})
+    finally:
+        logger.removeHandler(handler)
+    out = late.getvalue()
+    assert "RuntimeError" in out and "alpha" not in out and "kanarienpw" not in out
+
+
+def test_preconfigured_root_handlers_move_behind_the_bounded_queue():
+    """C-H274-03: ein vorhandener (blockierender) Root-Handler bleibt nicht
+    synchron am Root-Logger; Anwendungs-Threads warten nie auf ihn."""
+    import threading
+    import time
+
+    release = threading.Event()
+
+    class Blocking(logging.Handler):
+        def emit(self, record):
+            release.wait(5)
+
+    root = logging.getLogger()
+    previous_handlers, previous_level = list(root.handlers), root.level
+    blocking = Blocking()
+    root.handlers[:] = [blocking]
+    try:
+        ls.configure_logging()
+        queue_handlers = [h for h in root.handlers if isinstance(h, ls.BoundedQueueHandler)]
+        assert len(queue_handlers) == 1 and blocking not in root.handlers
+        assert blocking in ls.effective_handlers(root)
+        assert isinstance(blocking.formatter, ls.RedactingFormatter)
+        started = time.monotonic()
+        for i in range(50):
+            logging.getLogger("ares.kanarie.root").warning("Eintrag %s", i)
+        assert time.monotonic() - started < 1.0
+        late = logging.StreamHandler(io.StringIO())
+        root.addHandler(late)
+        ls.configure_logging()  # wiederholt: neue Root-Ausgabe wird ebenfalls uebernommen
+        assert late not in root.handlers and late in ls.effective_handlers(root)
+    finally:
+        release.set()
+        for handler in root.handlers:
+            if isinstance(handler, ls.BoundedQueueHandler):
+                handler.close()
+        root.handlers[:] = previous_handlers
+        root.setLevel(previous_level)
