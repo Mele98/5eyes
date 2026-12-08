@@ -417,6 +417,32 @@ def test_reactivation_after_automatic_shutdown_needs_a_new_decision(db):
     assert (sub.status, sub.disabled_reason, sub.consecutive_failures) == ("active", None, 0)
 
 
+def test_reactivation_is_bound_to_the_state_it_was_requested_for(db):
+    """Aendert sich das Abonnement zwischen Antrag und Freigabe (z. B. erneut
+    abgeschaltet mit anderem Grund), sperrt die Freigabe (Stand-Bindung)."""
+    from models.users import User
+    from services import dual_control
+    from tests.test_h226_dual_control import ensure_officers
+
+    sub = _subscribe(db)
+    ev.set_subscription_status(db, sub, "disabled", "failure_threshold")
+    db.commit()
+    ensure_officers(db)
+    db.commit()
+    request = dual_control.create_request(db, db.get(User, "officer-a-t-a"), "webhook_reactivate",
+                                          {"subscription_id": sub.id})
+    db.commit()
+    sub.updated_at = "2099-01-01T00:00:00.000Z"  # z. B. erneut abgeschaltet
+    ev.set_subscription_status(db, sub, "disabled", "operator")
+    db.commit()
+    with pytest.raises(DomainError) as exc:
+        dual_control.approve_request(db, db.get(User, "officer-b-t-a"), request.id)
+    assert exc.value.reason_code == "DUAL_CONTROL_STATE_CHANGED"
+    db.rollback()
+    db.expire_all()
+    assert sub.status == "disabled"
+
+
 def test_operator_cli_lists_and_disables_but_never_adds_or_activates(db, monkeypatch, capsys):
     import database
     from scripts import event_subscriptions as cli
