@@ -246,6 +246,8 @@ SYSTEM_ONLY_TABLES: frozenset[str] = frozenset({
     # H-226 B8: Worker-Lease (Fencing) und Job-Ausfuehrungen (keine Personendaten).
     "worker_leases",
     "job_executions",
+    # H-226 B2c: Register der Schluesselversionen (nur Umschlag und Hash).
+    "kek_key_versions",
     "market_data_validation_log",
     "tenants",
 })

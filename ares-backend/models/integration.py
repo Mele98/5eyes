@@ -373,3 +373,37 @@ class JobExecution(Base):
         CheckConstraint("outcome IS NULL OR outcome IN ('ok', 'failed', 'fenced')", name="ck_job_executions_outcome"),
         Index("ix_job_executions_job", "job_name", "started_at"),
     )
+
+
+# --- H-226 B2c: Register der Schluesselversionen (AC-50/AC-51) --------------------
+
+class KekKeyVersion(Base):
+    """Freigegebene Schluesselversion eines Schluesselproviders mit Pruefumschlag.
+
+    Bei der Registrierung (Vier-Augen) verpackt der Provider einen Zufallswert;
+    gespeichert werden nur der Umschlag und der SHA-256 des Werts. Vor jeder
+    Verwendung im Serverbetrieb muss der Provider den Umschlag wieder oeffnen --
+    ein untergeschobenes HSM ohne den echten Schluessel kann das nicht und
+    erhaelt nie einen Klartext-Schluessel. Zeilen sind unveraenderlich und werden
+    nicht geloescht (Nachweis der Schluesseladministration)."""
+
+    __tablename__ = "kek_key_versions"
+
+    id = Column(String, primary_key=True)
+    provider_identity = Column(String, nullable=False)
+    version = Column(String, nullable=False)
+    check_envelope = Column(Text, nullable=False)
+    check_digest = Column(String, nullable=False)
+    requested_by = Column(String, nullable=False)
+    approved_by = Column(String, nullable=False)
+    created_at = Column(String, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("provider_identity", "version", name="uq_kek_key_versions_version"),
+        CheckConstraint("requested_by <> approved_by", name="ck_kek_key_versions_four_eyes"),
+        CheckConstraint("length(requested_by) > 0 AND length(approved_by) > 0", name="ck_kek_key_versions_persons"),
+    )
+
+
+for _ddl in _append_only_triggers(KekKeyVersion.__tablename__):
+    event.listen(KekKeyVersion.__table__, "after_create", DDL(_ddl).execute_if(dialect="sqlite"))

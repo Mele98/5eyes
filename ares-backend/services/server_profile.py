@@ -31,7 +31,17 @@ from backup_scheduler import start_backup_scheduler, stop_backup_scheduler
 import database
 from database import SchemaNotReadyError, database_healthcheck, init_db
 from price_updater import start_price_scheduler, stop_price_scheduler
-from core.kek_provider import KeyContext, require_current_provider, unwrap_key, wrap_key
+from core.kek_provider import (
+    KekProviderError,
+    KeyContext,
+    make_check_envelope,
+    require_current_provider,
+    unwrap_key,
+    verify_check_envelope,
+    wrap_key,
+)
+from core.reason_codes import ReasonCode
+from models.integration import KekKeyVersion
 from services.postgres_rls import (
     PostgresRlsTrustError,
     preflight_configured_trust_role,
@@ -127,8 +137,51 @@ def verify_server_schema(target_engine: Engine | None = None) -> list[str]:
         checked = verify_postgres_rls_without_ddl(target_engine)
     except PostgresRlsTrustError as exc:  # H-226 B5d: typisiert statt Traceback
         raise ServerProfileError(exc.reason_code, str(exc)) from exc
+    with Session(bind=target_engine) as db:
+        verify_kek_versions(db)
     probe_kek_provider()
     return checked
+
+
+def verify_kek_versions(db: Session) -> list[str]:
+    """H-226 B2c (AC-50): Vor der ersten Verwendung oeffnet der Provider den
+    Pruefumschlag jeder registrierten Version seiner Identitaet; die aktuelle
+    Version muss registriert sein. Fuer Provider ohne Registrierungspflicht
+    (Software-Schluesselbund, in Produktion verweigert) ohne Wirkung."""
+    provider = require_current_provider()
+    if not getattr(provider, "requires_registration", False):
+        return []
+    rows = db.query(KekKeyVersion).filter(KekKeyVersion.provider_identity == provider.identity).all()
+    if provider.current_version() not in {row.version for row in rows}:
+        raise KekProviderError(ReasonCode.KEK_VERSION_UNREGISTERED,
+                               "Die aktuelle Schluesselversion ist nicht registriert "
+                               "(scripts/kek_versions.py register, Vier-Augen).")
+    for row in rows:
+        verify_check_envelope(provider, row.version, row.check_envelope, row.check_digest)
+    return sorted(row.version for row in rows)
+
+
+def register_kek_version(db: Session, *, version: str, requested_by: str, approved_by: str) -> KekKeyVersion:
+    """H-226 B2c (AC-51): Schluesselversion des konfigurierten Providers
+    registrieren -- Vier-Augen per CHECK, unveraenderliche Zeile, nur Umschlag
+    und Hash (kein Schluesselmaterial). Committet nicht."""
+    provider = require_current_provider()
+    envelope, digest = make_check_envelope(provider, version)
+    verify_check_envelope(provider, version, envelope, digest)
+    if db.query(KekKeyVersion).filter(KekKeyVersion.provider_identity == provider.identity,
+                                      KekKeyVersion.version == version).first() is not None:
+        raise KekProviderError(ReasonCode.KEK_VERSION_ALREADY_REGISTERED,
+                               f"Schluesselversion {version!r} ist bereits registriert.", http_status=409)
+    row = KekKeyVersion(id=str(uuid.uuid4()), provider_identity=provider.identity, version=version,
+                        check_envelope=envelope, check_digest=digest, requested_by=requested_by.strip(),
+                        approved_by=approved_by.strip(), created_at=datetime.now(timezone.utc).isoformat())
+    db.add(row)
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        raise_if_check_violation(exc)
+        raise
+    return row
 
 
 def probe_kek_provider() -> None:

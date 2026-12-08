@@ -732,6 +732,10 @@ class Settings(BaseSettings):
     kek_pkcs11_token_label: str = ""
     kek_pkcs11_pin: str = Field(default="", repr=False)
     kek_pkcs11_key_label_prefix: str = ""
+    # H-226 B2c (AC-50): feste Identitaet des HSM -- Seriennummer des Tokens und
+    # SHA-256 der PKCS#11-Bibliothek (absoluter Pfad), vom Institut freigegeben.
+    kek_pkcs11_token_serial: str = ""
+    kek_pkcs11_library_sha256: str = ""
     # H-226 B4a (ADR-016 E3/E5): Maschinenzugaenge der Integrationsclients.
     # Ares ist Resource Server: Tokens stellt der Autorisierungsserver des
     # Instituts aus (Client Credentials, private_key_jwt); Ares prueft sie gegen
@@ -1415,14 +1419,19 @@ def parse_local_keyring(raw: str | None) -> dict[str, bytes]:
 def _pkcs11_problem(cfg: "Settings") -> str | None:
     """H-226 B2b: Pflichtangaben des HSM-Providers (ohne Werte in der Meldung)."""
     missing = [name for name in ("kek_pkcs11_library", "kek_pkcs11_token_label", "kek_pkcs11_pin",
-                                 "kek_pkcs11_key_label_prefix", "kek_current_version")
+                                 "kek_pkcs11_key_label_prefix", "kek_current_version",
+                                 "kek_pkcs11_token_serial", "kek_pkcs11_library_sha256")
                if not str(getattr(cfg, name, "") or "").strip()]
     if missing:
         return f"KEK_PKCS11_CONFIG_INVALID: fehlende Angaben {', '.join(missing)}."
     if not _KEK_VERSION_RE.fullmatch(cfg.kek_current_version):
         return "KEK_PKCS11_CONFIG_INVALID: kek_current_version ist ungueltig."
+    if not re.fullmatch(r"[0-9a-fA-F]{64}", cfg.kek_pkcs11_library_sha256.strip()):
+        return "KEK_PKCS11_CONFIG_INVALID: kek_pkcs11_library_sha256 ist kein SHA-256."
     if not Path(cfg.kek_pkcs11_library).is_file():
         return "KEK_PROVIDER_UNAVAILABLE: Die PKCS#11-Bibliothek ist nicht vorhanden."
+    if not Path(cfg.kek_pkcs11_library).is_absolute():
+        return "KEK_PKCS11_CONFIG_INVALID: kek_pkcs11_library braucht einen absoluten Pfad."
     return None
 
 

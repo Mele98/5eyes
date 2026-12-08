@@ -86,7 +86,7 @@ def test_successor_revision_is_the_single_head_after_the_shared_revision():
 
     script = ScriptDirectory.from_config(_cfg("sqlite://"))
     # H-222: Seed-BIGINT (b5e2c9d4a7f1) folgt direkt auf diese Folgerevision.
-    assert script.get_heads() == ["c8e2f6a4b9d3"]  # H-226 B5a Integrationskernel hinter H-226 B3a OIDC hinter H-226 B4b Rate-Limit hinter H-226 B4a Machine Principals hinter H-226 B2 KEK-Umschlag hinter C-H225-03 hinter H-222
+    assert script.get_heads() == ["0160355f4282"]  # H-226 B5a Integrationskernel hinter H-226 B3a OIDC hinter H-226 B4b Rate-Limit hinter H-226 B4a Machine Principals hinter H-226 B2 KEK-Umschlag hinter C-H225-03 hinter H-222
     assert script.get_revision("b5e2c9d4a7f1").down_revision == REVISION
     assert script.get_revision(REVISION).down_revision == PREVIOUS
     shared = _migration(PREVIOUS)

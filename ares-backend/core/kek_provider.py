@@ -22,6 +22,14 @@ Provider:
 * ``kmip`` / ``kms`` -- in diesem Release nicht enthalten, der Start verweigert
   (config, ``KEK_PROVIDER_UNAVAILABLE``).
 
+Identitaet (H-226 B2c, AC-50): Der PKCS#11-Provider prueft vor dem Laden den
+SHA-256 der Bibliothek und vor jeder Operation die Seriennummer des Tokens
+(feste Konfiguration). Im Serverprofil verwendet er nur Schluesselversionen, die
+im Register ``kek_key_versions`` (Vier-Augen, AC-51) stehen und deren
+Pruefumschlag er in diesem Prozess wieder geoeffnet hat
+(``verify_check_envelope``); ein untergeschobenes HSM ohne den echten
+Schluessel erhaelt so nie einen Klartext-Schluessel (``KEK_VERSION_UNVERIFIED``).
+
 Ausfall: Jeder Fehler des Providers sperrt typisiert (HTTP 503); es gibt keinen
 Rueckfall auf Klartext oder einen lokalen Ersatzschluessel (E13). Entpackte
 Schluessel haelt dieses Modul nicht vor; der Lesecache des PII-Tresors gilt nur
@@ -30,9 +38,12 @@ innerhalb einer Transaktion.
 from __future__ import annotations
 
 import base64
+import hashlib
+import hmac
 import os
 import re
 import threading
+from pathlib import Path
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -69,6 +80,9 @@ class KeyContext:
 
 class KekProvider(Protocol):
     provider_id: str
+    identity: str
+    requires_registration: bool
+    verified_versions: set[str]
 
     def current_version(self) -> str: ...
 
@@ -81,6 +95,9 @@ class LocalKeyringProvider:
     """Software-Schluesselbund (nur Entwicklung/Test, siehe Modulkopf)."""
 
     provider_id = "local"
+    identity = "local"
+    # Exportierbarer Schluesselbund, in Produktion ohnehin verweigert.
+    requires_registration = False
 
     def __init__(self, keyring: dict[str, bytes], current: str) -> None:
         if current not in keyring:
@@ -88,6 +105,7 @@ class LocalKeyringProvider:
                                    "Die aktuelle Schluesselversion fehlt im Schluesselbund.")
         self._keys = dict(keyring)
         self._current = current
+        self.verified_versions: set[str] = set()
 
     def current_version(self) -> str:
         return self._current
@@ -120,14 +138,31 @@ class Pkcs11Provider:
     typisiert (``KEK_PROVIDER_UNAVAILABLE``), ohne PIN oder Pfad in der Meldung."""
 
     provider_id = "pkcs11"
+    requires_registration = True
 
-    def __init__(self, library: str, token_label: str, pin: str, key_label_prefix: str, current: str) -> None:
+    def __init__(self, library: str, token_label: str, pin: str, key_label_prefix: str, current: str, *,
+                 token_serial: str, library_sha256: str) -> None:
+        if not token_serial.strip() or not library_sha256.strip():
+            raise KekProviderError(ReasonCode.KEK_PROVIDER_IDENTITY_MISMATCH,
+                                   "Seriennummer des Tokens und Pruefsumme der Bibliothek sind Pflicht.")
+        # Vor dem Laden: eine ausgetauschte Bibliothek fuehrt nie Code im Prozess aus.
+        try:
+            digest = hashlib.sha256(Path(library).read_bytes()).hexdigest()
+        except OSError as exc:
+            raise KekProviderError(ReasonCode.KEK_PROVIDER_UNAVAILABLE,
+                                   "PKCS#11-Bibliothek ist nicht lesbar.") from exc
+        if not hmac.compare_digest(digest, library_sha256.strip().lower()):
+            raise KekProviderError(ReasonCode.KEK_PROVIDER_IDENTITY_MISMATCH,
+                                   "Die PKCS#11-Bibliothek entspricht nicht der freigegebenen Pruefsumme.")
         try:
             import pkcs11
         except ImportError as exc:
             raise KekProviderError(ReasonCode.KEK_PROVIDER_UNAVAILABLE,
                                    "PKCS#11-Unterstuetzung ist in dieser Installation nicht vorhanden.") from exc
         self._p11 = pkcs11
+        self._serial = token_serial.strip()
+        self.identity = f"pkcs11:{self._serial}"
+        self.verified_versions: set[str] = set()
         try:
             self._lib = pkcs11.lib(library)
         except Exception as exc:  # noqa: BLE001 -- jede Ladeursache sperrt gleich
@@ -163,6 +198,9 @@ class Pkcs11Provider:
         with self._lock:
             try:
                 token = self._lib.get_token(token_label=self._token_label)
+                if token_serial_of(token) != self._serial:
+                    raise KekProviderError(ReasonCode.KEK_PROVIDER_IDENTITY_MISMATCH,
+                                           "Das Token traegt nicht die freigegebene Seriennummer.")
                 with token.open(user_pin=self._pin) as session:
                     return operation(session)
             except KekProviderError:
@@ -219,6 +257,14 @@ class Pkcs11Provider:
         return bytes(opened) == sample
 
 
+def token_serial_of(token) -> str:
+    """Seriennummer eines PKCS#11-Tokens als Text (Feld ist mit Leerzeichen aufgefuellt)."""
+    serial = getattr(token, "serial", b"")
+    if isinstance(serial, (bytes, bytearray)):
+        serial = bytes(serial).decode("ascii", "replace")
+    return str(serial).strip()
+
+
 def is_wrapped(value: object) -> bool:
     return isinstance(value, str) and value.startswith(ENVELOPE_PREFIX)
 
@@ -245,19 +291,64 @@ def parse_envelope(value: str) -> tuple[str, str, bytes]:
     return parts[1], parts[2], blob
 
 
-def wrap_key(provider: KekProvider, dek: bytes, ctx: KeyContext) -> str:
-    version = provider.current_version()
+def _require_verified(provider: KekProvider, version: str) -> None:
+    """AC-50: Im Serverprofil nur registrierte und in diesem Prozess gepruefte
+    Versionen (siehe Modulkopf)."""
+    if getattr(provider, "requires_registration", False) and server_profile_active() \
+            and version not in getattr(provider, "verified_versions", ()):
+        raise KekProviderError(ReasonCode.KEK_VERSION_UNVERIFIED,
+                               f"Schluesselversion {version!r} ist nicht registriert oder noch nicht geprueft.")
+
+
+def _wrap_with(provider: KekProvider, version: str, dek: bytes, ctx: KeyContext) -> str:
     blob = provider.wrap(version, dek, ctx.aad(provider.provider_id, version))
     return f"{ENVELOPE_PREFIX}{provider.provider_id}.{version}.{_b64e(blob)}"
 
 
-def unwrap_key(provider: KekProvider, envelope: str, ctx: KeyContext) -> bytes:
+def _unwrap_unchecked(provider: KekProvider, envelope: str, ctx: KeyContext) -> tuple[str, bytes]:
     provider_id, version, blob = parse_envelope(envelope)
     if provider_id != provider.provider_id:
         raise KekProviderError(ReasonCode.KEK_PROVIDER_UNAVAILABLE,
                                f"Der Schluessel ist beim Provider {provider_id!r} verpackt, "
                                f"konfiguriert ist {provider.provider_id!r}.")
-    return provider.unwrap(version, blob, ctx.aad(provider_id, version))
+    return version, provider.unwrap(version, blob, ctx.aad(provider_id, version))
+
+
+def wrap_key(provider: KekProvider, dek: bytes, ctx: KeyContext) -> str:
+    version = provider.current_version()
+    _require_verified(provider, version)
+    return _wrap_with(provider, version, dek, ctx)
+
+
+def unwrap_key(provider: KekProvider, envelope: str, ctx: KeyContext) -> bytes:
+    _require_verified(provider, parse_envelope(envelope)[1])
+    return _unwrap_unchecked(provider, envelope, ctx)[1]
+
+
+CHECK_PURPOSE = "kek_version_check"
+
+
+def make_check_envelope(provider: KekProvider, version: str) -> tuple[str, str]:
+    """Pruefumschlag fuer die Registrierung: (Umschlag, SHA-256 des Zufallswerts).
+    Der Zufallswert selbst wird nirgends gespeichert."""
+    sample = os.urandom(32)
+    envelope = _wrap_with(provider, version, sample, KeyContext(CHECK_PURPOSE, version))
+    return envelope, hashlib.sha256(sample).hexdigest()
+
+
+def verify_check_envelope(provider: KekProvider, version: str, envelope: str, digest: str) -> None:
+    """Der Provider muss den registrierten Pruefumschlag oeffnen und den Wert mit
+    dem gespeicherten Hash liefern; erst dann gilt die Version als geprueft."""
+    try:
+        opened_version, sample = _unwrap_unchecked(provider, envelope, KeyContext(CHECK_PURPOSE, version))
+    except KekProviderError as exc:
+        if exc.reason_code != ReasonCode.KEK_UNWRAP_REJECTED:
+            raise
+        opened_version, sample = None, b""
+    if opened_version != version or not hmac.compare_digest(hashlib.sha256(sample).hexdigest(), digest):
+        raise KekProviderError(ReasonCode.KEK_PROVIDER_IDENTITY_MISMATCH,
+                               f"Der Provider kann den Pruefumschlag der Version {version!r} nicht oeffnen.")
+    provider.verified_versions.add(version)
 
 
 def needs_rewrap(provider: KekProvider, value: str) -> bool:
@@ -300,7 +391,9 @@ def configured_provider(cfg) -> KekProvider | None:
         key = (kind, str(getattr(cfg, "kek_pkcs11_library", "") or ""),
                str(getattr(cfg, "kek_pkcs11_token_label", "") or ""),
                str(getattr(cfg, "kek_pkcs11_pin", "") or ""),
-               str(getattr(cfg, "kek_pkcs11_key_label_prefix", "") or ""), current)
+               str(getattr(cfg, "kek_pkcs11_key_label_prefix", "") or ""), current,
+               str(getattr(cfg, "kek_pkcs11_token_serial", "") or ""),
+               str(getattr(cfg, "kek_pkcs11_library_sha256", "") or ""))
     with _CACHE_LOCK:
         provider = _CACHE.get(key)
         if provider is None:
@@ -311,7 +404,7 @@ def configured_provider(cfg) -> KekProvider | None:
                     raise KekProviderError(ReasonCode.KEK_LOCAL_KEYRING_INVALID, str(exc)) from exc
                 provider = LocalKeyringProvider(keyring, current)
             else:
-                provider = Pkcs11Provider(*key[1:])
+                provider = Pkcs11Provider(*key[1:6], token_serial=key[6], library_sha256=key[7])
             _CACHE.clear()
             _CACHE[key] = provider
         return provider

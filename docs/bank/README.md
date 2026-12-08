@@ -146,12 +146,42 @@ Schlüsselmaterial). Fällt der Provider aus, sperrt jeder Zugriff typisiert
 
 | `KEK_PROVIDER` | Einsatz |
 |---|---|
-| `pkcs11` | HSM des Instituts: `KEK_PKCS11_LIBRARY` (Pfad der PKCS#11-Bibliothek, als Volume eingebunden), `KEK_PKCS11_TOKEN_LABEL`, `KEK_PKCS11_PIN` (Secret), `KEK_PKCS11_KEY_LABEL_PREFIX`, `KEK_CURRENT_VERSION`. Schlüssel je Version heisst `<präfix><version>`, muss AES-256, sensitiv und nicht exportierbar sein (sonst `KEK_KEY_EXPORTABLE`). Ares verschlüsselt und entschlüsselt nur; Erzeugen, Rotieren und Löschen der Schlüssel macht das Institut unter Dual Control. |
+| `pkcs11` | HSM des Instituts: `KEK_PKCS11_LIBRARY` (Pfad der PKCS#11-Bibliothek, als Volume eingebunden), `KEK_PKCS11_TOKEN_LABEL`, `KEK_PKCS11_PIN` (Secret), `KEK_PKCS11_KEY_LABEL_PREFIX`, `KEK_CURRENT_VERSION`, `KEK_PKCS11_TOKEN_SERIAL`, `KEK_PKCS11_LIBRARY_SHA256` (B2c). Schlüssel je Version heisst `<präfix><version>`, muss AES-256, sensitiv und nicht exportierbar sein (sonst `KEK_KEY_EXPORTABLE`). Ares verschlüsselt und entschlüsselt nur; Erzeugen, Rotieren und Löschen der Schlüssel macht das Institut unter Dual Control. |
 | `local` | Software-Schlüsselbund nur für Entwicklung und Test; in Produktion verboten. |
 | `kmip`, `kms` | in diesem Release nicht enthalten; Start verweigert. |
 
 Mit Provider ist im Serverprofil keine Master-KEK aus der Umgebung mehr nötig
 (nur noch einmalig als Quelle, um Altbestand umzuverpacken).
+
+**Identität des HSM und Register der Schlüsselversionen (B2c, AC-50/AC-51):**
+
+- *Feste Identität:* `KEK_PKCS11_TOKEN_SERIAL` (Seriennummer des Tokens) und
+  `KEK_PKCS11_LIBRARY_SHA256` (SHA-256 der Bibliothek, absoluter Pfad) sind
+  Pflicht. Eine andere Bibliothek wird nicht geladen, ein anderes Token nicht
+  geöffnet (`KEK_PROVIDER_IDENTITY_MISMATCH`).
+- *Register mit Vier-Augen:* Jede Schlüsselversion wird vor dem Gebrauch
+  registriert, mit Antrag und Freigabe durch zwei verschiedene Personen:
+
+  ```
+  python scripts/kek_versions.py register --version v1 --requested-by <person-a> --approved-by <person-b>
+  python scripts/kek_versions.py list
+  ```
+
+  Dabei verpackt das HSM einen Zufallswert. Gespeichert werden nur der
+  Umschlag und der Hash, nie Schlüsselmaterial.
+- *Wer registriert:* Unter PostgreSQL darf nur der Schema-Owner registrieren,
+  also die Migrator-Verbindung. Web und Worker lesen nur. Die Einträge sind
+  unveränderlich und werden nie gelöscht.
+- *Prüfung vor dem Gebrauch:* Web, Worker und Migrator verwenden eine Version
+  erst, nachdem das HSM ihren Prüfumschlag wieder geöffnet hat. Ein
+  untergeschobenes HSM ohne den echten Schlüssel erhält so nie einen
+  Klartext-Schlüssel (`KEK_VERSION_UNVERIFIED`).
+- *Ohne Registrierung:* Ist die aktuelle Version nicht registriert, sperren
+  Start bzw. Migrator mit `KEK_VERSION_UNREGISTERED`.
+- *Erstinstallation:* Migrator laufen lassen (das Schema entsteht, danach
+  sperrt er), Version registrieren, Migrator erneut starten.
+- *Rotation:* Zuerst die neue Version registrieren, dann
+  `KEK_CURRENT_VERSION` umstellen.
 
 ### Unternehmens-Login (B3a)
 

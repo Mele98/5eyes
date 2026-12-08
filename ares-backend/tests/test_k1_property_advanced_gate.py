@@ -432,7 +432,7 @@ def test_alembic_k1_single_head_upgrade_downgrade_and_column_parity(tmp_path, mo
     script = ScriptDirectory.from_config(alembic_cfg("sqlite://"))
     # CCX-P5 haengt hinter K1 (c2546c196134 -> 63332bb56098).
     # CCX-P5b (74e3e973ea09) hinter CCX-P5; H-179 L2/L3 c7e1a9d3f5b2 hinter CCX-P5b.
-    assert script.get_heads() == ["c8e2f6a4b9d3"]  # H-226 B5a Integrationskernel hinter H-226 B3a OIDC hinter H-226 B4b Rate-Limit hinter H-226 B4a Machine Principals hinter H-226 B2 KEK-Umschlag hinter C-H225-03 Leerlauf hinter H-222 Seed-BIGINT hinter H-208-Haertung hinter H-206 Referenzpakete hinter C-COMP-02 V2 (6.1/6.3/6.4) hinter C-COMP-02 hinter K3
+    assert script.get_heads() == ["0160355f4282"]  # H-226 B5a Integrationskernel hinter H-226 B3a OIDC hinter H-226 B4b Rate-Limit hinter H-226 B4a Machine Principals hinter H-226 B2 KEK-Umschlag hinter C-H225-03 Leerlauf hinter H-222 Seed-BIGINT hinter H-208-Haertung hinter H-206 Referenzpakete hinter C-COMP-02 V2 (6.1/6.3/6.4) hinter C-COMP-02 hinter K3
     assert script.get_revision("c7e1a9d3f5b2").down_revision == "74e3e973ea09"
     assert script.get_revision("74e3e973ea09").down_revision == "c2546c196134"
     assert script.get_revision("c2546c196134").down_revision == K1_REV

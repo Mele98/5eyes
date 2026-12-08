@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "register_version": "2026-12-08.4",
+  "register_version": "2026-12-09.1",
   "title": "Bedrohungsmodell Selbstbetrieb und Integration (H-226 B0)",
   "method": "STRIDE je Vertrauensgrenze: jede Grenze deckt alle sechs Klassen ab, entweder mit Missbrauchsfaellen oder mit einer begruendeten Disposition (stride_dispositions). status=existing verlangt konkrete Testdateien (evidence) und Testfunktionen (evidence_tests); status=planned wird im genannten Paket mit Negativtest geschlossen. Ein Paket ist erst abgeschlossen, wenn alle seine Faelle existing sind.",
   "stride": {
@@ -971,22 +971,45 @@
       "boundary": "TB-07",
       "stride": "S",
       "scenario": "Umgeleiteter oder gefaelschter Schluesselprovider beantwortet wrap/unwrap.",
-      "control": "Provider-Identitaet per mTLS bzw. Attestierung; feste Provider-Konfiguration.",
+      "control": "Feste Provider-Identitaet: SHA-256 der PKCS#11-Bibliothek vor dem Laden, Seriennummer des Tokens vor jeder Sitzung; im Serverprofil nur registrierte Schluesselversionen, deren Pruefumschlag der Provider im Prozess wieder geoeffnet hat -- ein untergeschobener Provider erhaelt nie einen Klartext-Schluessel. Attestierung bzw. mTLS fuer Netz-HSM/KMS folgt mit einem solchen Provider (kmip/kms in diesem Release verweigert).",
       "package": "B2",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b2c_kek_identity.py",
+        "ares-backend/tests/test_postgres_h226_b2c_kek_registry_live.py",
+        "ares-backend/tests/test_h226_b2b_pkcs11_hsm_live.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b2c_kek_identity.py::test_a_foreign_provider_with_the_same_identity_gets_no_plaintext_key",
+        "ares-backend/tests/test_h226_b2c_kek_identity.py::test_unregistered_version_is_never_used_in_the_server_profile",
+        "ares-backend/tests/test_h226_b2c_kek_identity.py::test_a_swapped_pkcs11_library_is_refused_before_it_is_loaded",
+        "ares-backend/tests/test_h226_b2c_kek_identity.py::test_a_token_with_another_serial_is_never_opened",
+        "ares-backend/tests/test_h226_b2c_kek_identity.py::test_server_start_verifies_before_the_probe",
+        "ares-backend/tests/test_postgres_h226_b2c_kek_registry_live.py::test_web_start_needs_a_registered_and_verified_version",
+        "ares-backend/tests/test_h226_b2b_pkcs11_hsm_live.py::test_b2c_wrong_serial_or_library_checksum_is_refused",
+        "ares-backend/tests/test_h226_b2b_pkcs11_hsm_live.py::test_b2c_check_envelope_round_trip_in_the_hsm"
+      ]
     },
     {
       "id": "AC-51",
       "boundary": "TB-07",
       "stride": "R",
       "scenario": "Schluesseladministration ist nicht nachvollziehbar.",
-      "control": "Audit ohne Schluesselmaterial, Dual Control fuer Administration.",
+      "control": "Register der Schluesselversionen: Vier-Augen per Datenbank-CHECK, unveraenderlich und ohne Loeschung, nur Umschlag und Hash (kein Schluesselmaterial), Registrierung nur durch den Schema-Owner; Erzeugen, Rotieren und Loeschen der Schluessel im HSM bleibt unter Dual Control des Instituts (Ares administriert im HSM nichts, AC-52).",
       "package": "B2",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b2c_kek_identity.py",
+        "ares-backend/tests/test_postgres_h226_b2c_kek_registry_live.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b2c_kek_identity.py::test_registration_requires_two_different_people",
+        "ares-backend/tests/test_h226_b2c_kek_identity.py::test_registry_rows_are_immutable_and_never_deleted",
+        "ares-backend/tests/test_h226_b2c_kek_identity.py::test_registered_and_verified_version_works_and_stores_no_key_material",
+        "ares-backend/tests/test_h226_b2c_kek_identity.py::test_operator_cli_registers_and_lists_without_key_material",
+        "ares-backend/tests/test_postgres_h226_b2c_kek_registry_live.py::test_only_the_schema_owner_registers_and_rows_are_immutable",
+        "ares-backend/tests/test_postgres_h226_b2c_kek_registry_live.py::test_four_eyes_is_enforced_by_the_database"
+      ]
     },
     {
       "id": "AC-52",

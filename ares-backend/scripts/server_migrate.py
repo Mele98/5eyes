@@ -35,7 +35,12 @@ from sqlalchemy.orm import Session  # noqa: E402
 from core.kek_provider import KekProviderError  # noqa: E402
 from database import engine  # noqa: E402
 from services.pii_vault import rewrap_client_pii_keys  # noqa: E402
-from services.server_profile import ServerProfileError, require_process_role, run_migrator  # noqa: E402
+from services.server_profile import (  # noqa: E402
+    ServerProfileError,
+    require_process_role,
+    run_migrator,
+    verify_kek_versions,
+)
 from services.tax.parameters import seed_default_tax_parameter_sets  # noqa: E402
 from services.tenant_context import operator_bypass  # noqa: E402
 from services.tenant_crypto import TenantCryptoError, rewrap_tenant_deks_to_provider  # noqa: E402
@@ -55,6 +60,9 @@ def main(argv: list[str] | None = None) -> int:
         # H-226 B2: Kundenschluessel verpacken (Altbestand) bzw. auf die aktuelle
         # Schluesselversion umverpacken; Ergebnis ohne Schluesselmaterial.
         with Session(bind=engine) as db:
+            # H-226 B2c: erst die Identitaet des Providers pruefen (Pruefumschlaege
+            # der registrierten Versionen), dann Schluessel anvertrauen.
+            verify_kek_versions(db)
             # H-226 B5f: client_pii_keys steht unter RLS -- der Migrator liest
             # alle Mandanten ausdruecklich im Operator-Bypass (wie die DEKs).
             with operator_bypass(db):
