@@ -32,8 +32,8 @@ from services import dual_control, integration_kernel
 from tests.test_h226_b4a_machine_principal import env, keys  # noqa: F401
 from tests.test_h226_b5a_integration_kernel import kernel  # noqa: F401
 
-ACTIONS = ("field_authority", "machine_client_register", "machine_client_reactivate", "webhook_activate",
-           "kek_version_register")
+ACTIONS = ("field_authority", "machine_client_register", "machine_client_reactivate", "webhook_subscribe",
+           "webhook_reactivate", "kek_version_register")
 POLICY = json.dumps({"request_ttl_seconds": 3600, "roles": {action: ["admin"] for action in ACTIONS}})
 ISSUER = "https://idp.bank.example"
 NOW = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")

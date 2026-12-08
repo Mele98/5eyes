@@ -349,7 +349,17 @@ Unter `/api/v1` gilt für alle Antworten:
   - keine Weiterleitungen;
   - jede aufgelöste Adresse muss öffentlich routbar sein;
   - verbunden wird mit der geprüften Adresse, TLS prüft den Hostnamen (AC-16).
-- *Abonnements:* nur per `scripts/event_subscriptions.py`, mit zwei Personen.
+- *Abonnements (C-H270-01):* Anlegen (`webhook_subscribe`) und Wieder-
+  Aktivieren nach einer Abschaltung (`webhook_reactivate`) sind Vier-Augen-
+  Entscheide zweier angemeldeter Personen über `/admin/dual-control/requests`
+  (Rollen: `governance.dual_control_policy`). Abschalten bleibt sofort möglich
+  (`scripts/event_subscriptions.py status --set disabled`); die CLI nimmt keine
+  Personenangaben entgegen.
+- *Deduplizierung beim Empfänger:* `webhook-id` ist die stabile Ereignis-ID.
+  Verliert ein Worker seine Lease während des Versands, wird nichts als
+  zugestellt festgehalten und ein anderer Worker sendet dasselbe Ereignis mit
+  derselben `webhook-id` erneut – Empfänger müssen über diese ID
+  deduplizieren (Vertragsbestandteil).
 - *Zustellung im Worker* (AC-47, AC-48):
   - Zeitlimit, Wiederholungsplan mit Jitter, danach Dead-Letter;
   - Abschaltung des Ziels nach N Fehlschlägen in Folge;

@@ -33,6 +33,7 @@ pytestmark = pytest.mark.skipif(
 
 from config import settings  # noqa: E402
 from tests.test_h226_b7_event_delivery import EVENT_VALUES  # noqa: E402
+from tests.test_h226_dual_control import POLICY, approve_action  # noqa: E402
 from tests.test_postgres_h226_b1_server_roles_live import server_db  # noqa: E402,F401
 from tests.test_tenant_database_boundary import _raw_insert  # noqa: E402
 
@@ -91,11 +92,10 @@ def test_worker_plans_across_tenants_and_delivers_exactly_once(events_db, monkey
     from services import event_delivery as ev
 
     monkeypatch.setattr(ev, "_public", lambda address: True)
-    with _app(events_db, "t-a") as db:
-        ev.create_subscription(db, tenant_id="t-a", source_client_id="crm-a",
-                               target_url="https://crm.bank.example/ares", event_types=["client.updated"],
-                               requested_by="ops-1", approved_by="sec-1")
-        db.commit()
+    monkeypatch.setattr(settings, "dual_control_policy", POLICY, raising=False)
+    approve_action(lambda: Session(bind=events_db["owner"]), "webhook_subscribe",
+                   {"source_client_id": "crm-a", "target_url": "https://crm.bank.example/ares",
+                    "event_types": ["client.updated"]})
     time.sleep(0.01)
     _emit(events_db, "t-a")
     factory = lambda: Session(bind=events_db["app_engine"]())  # noqa: E731
