@@ -384,6 +384,11 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
 
 
+def machine_scopes(scopes) -> list[str]:
+    """Bereinigte, sortierte Scopes oder ``MACHINE_SCOPE_NOT_ALLOWED``."""
+    return _clean_scopes(scopes)
+
+
 def _clean_scopes(scopes) -> list[str]:
     cleaned = sorted({str(scope).strip() for scope in scopes if str(scope).strip()})
     unknown = [scope for scope in cleaned if scope not in MACHINE_SCOPES]
@@ -395,7 +400,10 @@ def _clean_scopes(scopes) -> list[str]:
 
 def register_machine_client(db: Session, *, tenant_id: str, client_id: str, display_name: str, scopes,
                             requested_by: str, approved_by: str, dpop_jkt_pins=None) -> MachineClient:
-    """Neuer Integrationsclient; Freigabe durch eine zweite Person (CHECK)."""
+    """Neuer Integrationsclient. Aufruf nur als Wirkung eines freigegebenen
+    Vier-Augen-Antrags (``machine_client_register``, services/dual_control):
+    ``requested_by``/``approved_by`` sind die Benutzer-IDs der beiden
+    angemeldeten Personen."""
     if not str(client_id or "").strip() or not str(display_name or "").strip():
         raise DomainError(ReasonCode.MACHINE_CLIENT_UNKNOWN, "client_id und Anzeigename sind Pflicht.",
                           http_status=422)

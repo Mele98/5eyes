@@ -809,6 +809,11 @@ class Settings(BaseSettings):
     # bleibt moeglich.
     api_idempotency_retention_seconds: int | None = None
     api_idempotency_max_key_length: int | None = None
+    # C-H260-01: Vier-Augen-Entscheide (governance.dual_control_policy). JSON
+    # {"request_ttl_seconds": <int>, "roles": {"<aktion>": ["<rolle>", ...]}};
+    # Rollen und Gueltigkeit sind Institutswerte. Fehlt eine Aktion, ist sie
+    # gesperrt (fail-closed), z. B. "field_authority".
+    dual_control_policy: str = ""
     # E1 (2026-06-14): Strikte Mandanten-Trennung. Default False = BC (Rows mit
     # tenant_id IS NULL gelten als zum eigenen Tenant gehoerig). True (Multi-Firma/
     # Staging) = NUR exakter Tenant-Match, NULL-Rows sind unsichtbar. Voraussetzung:
