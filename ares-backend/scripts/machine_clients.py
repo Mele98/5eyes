@@ -1,24 +1,22 @@
-"""H-226 B4a: Betreiber-CLI fuer die Registrierung der Integrationsclients.
+"""H-226 B4a: Betreiber-CLI fuer die Integrationsclients.
 
 Laeuft mit der Datenbankverbindung des Migrators (Serverprofil) bzw. der
 lokalen Datenbank (Test). Ausgegeben werden nur IDs, Mandant, Scopes und
 Status, nie Token- oder Schluesselmaterial.
 
-    python scripts/machine_clients.py register --tenant t-1 --client-id crm-prod \
-        --name "CRM" --scope clients:read --scope holdings:import \
-        --requested-by <person-a> --approved-by <person-b> [--dpop-jkt <fingerabdruck>]
-    python scripts/machine_clients.py status --client-id crm-prod --set suspended|active|revoked
+    python scripts/machine_clients.py status --client-id crm-prod --set suspended|revoked
     python scripts/machine_clients.py list
-    python scripts/machine_clients.py authority --tenant t-1 --client-id crm-prod         --field first_name --set grant|revoke --requested-by <person-a> --approved-by <person-b>
     python scripts/machine_clients.py authority-list --tenant t-1 --client-id crm-prod
 
-Feldhoheit (B5c): nur Felder der Feldgruppen client.identity und
-client.address_and_tax; jede Erteilung und jeder Entzug ist ein
-unveraenderliches Ereignis mit Vier-Augen-CHECK.
+Registrieren, Wieder-Freigeben eines gesperrten Clients und Feldhoheit sind
+Vier-Augen-Entscheide (C-H260-01): Antrag und Freigabe stellen zwei
+verschiedene, angemeldete Personen ueber ``/admin/dual-control/requests``
+(Aktionen ``machine_client_register``, ``machine_client_reactivate``,
+``field_authority``). Diese CLI nimmt keine Personenangaben entgegen.
 
-Antrag und Freigabe muessen zwei verschiedene Personen sein (Datenbank-CHECK).
-Jeder Statuswechsel macht alle bisher ausgestellten Tokens ungueltig;
-``revoked`` ist endgueltig.
+Sperren (``suspended``) und Widerrufen (``revoked``, endgueltig) bleiben
+sofort moeglich; jeder Statuswechsel macht alle bisher ausgestellten Tokens
+ungueltig.
 """
 from __future__ import annotations
 
@@ -53,26 +51,10 @@ def _row(client) -> dict:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
-    reg = sub.add_parser("register")
-    reg.add_argument("--tenant", required=True)
-    reg.add_argument("--client-id", required=True)
-    reg.add_argument("--name", required=True)
-    reg.add_argument("--scope", action="append", required=True)
-    reg.add_argument("--requested-by", required=True)
-    reg.add_argument("--approved-by", required=True)
-    reg.add_argument("--dpop-jkt", action="append")
     status = sub.add_parser("status")
     status.add_argument("--client-id", required=True)
-    status.add_argument("--set", required=True, choices=("active", "suspended", "revoked"))
+    status.add_argument("--set", required=True, choices=("suspended", "revoked"))
     sub.add_parser("list")
-    authority = sub.add_parser("authority")
-    authority.add_argument("--tenant", required=True)
-    authority.add_argument("--client-id", required=True)
-    authority.add_argument("--object-type", default="client")
-    authority.add_argument("--field", action="append", required=True)
-    authority.add_argument("--set", required=True, choices=("grant", "revoke"))
-    authority.add_argument("--requested-by", required=True)
-    authority.add_argument("--approved-by", required=True)
     authority_list = sub.add_parser("authority-list")
     authority_list.add_argument("--tenant", required=True)
     authority_list.add_argument("--client-id", required=True)
@@ -85,26 +67,13 @@ def main(argv: list[str] | None = None) -> int:
 
     db = _session()
     try:
-        if args.command == "register":
-            client = machine_auth.register_machine_client(
-                db, tenant_id=args.tenant, client_id=args.client_id, display_name=args.name, scopes=args.scope,
-                requested_by=args.requested_by, approved_by=args.approved_by, dpop_jkt_pins=args.dpop_jkt)
-            out = _row(client)
-        elif args.command == "status":
+        if args.command == "status":
             client = db.query(MachineClient).filter(MachineClient.client_id == args.client_id).one_or_none()
             if client is None:
                 print(json.dumps({"error": "MACHINE_CLIENT_UNKNOWN"}))
                 return 2
             machine_auth.set_machine_client_status(db, client, args.set)
             out = _row(client)
-        elif args.command == "authority":
-            for field in args.field:
-                integration_kernel.set_field_authority(
-                    db, tenant_id=args.tenant, source_client_id=args.client_id, object_type=args.object_type,
-                    field=field, action=args.set, requested_by=args.requested_by, approved_by=args.approved_by)
-            out = {"client_id": args.client_id, "tenant_id": args.tenant, "object_type": args.object_type,
-                   "granted_fields": sorted(integration_kernel.granted_fields(
-                       db, args.tenant, args.client_id, args.object_type))}
         elif args.command == "authority-list":
             out = {"client_id": args.client_id, "tenant_id": args.tenant, "object_type": args.object_type,
                    "granted_fields": sorted(integration_kernel.granted_fields(
