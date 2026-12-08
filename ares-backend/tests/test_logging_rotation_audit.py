@@ -33,6 +33,7 @@ from core.logging_setup import (  # noqa: E402
     LOG_FILE_NAME,
     configure_logging,
     resolve_log_dir,
+    effective_handlers,
     resolve_log_file,
 )
 
@@ -42,6 +43,8 @@ def _hard_reset_root_handlers():
     root = logging.getLogger()
     for h in list(root.handlers):
         root.removeHandler(h)
+        if getattr(h, "listener", None) is not None:  # H-226 B9: Schreib-Thread beenden
+            h.close()
 
 
 @pytest.fixture
@@ -109,7 +112,7 @@ def test_configure_logging_adds_stream_and_file_handler(
     fresh_root_logger, tmp_log_dir,
 ):
     _configure_with_clean_handlers()
-    handler_types = {type(h).__name__ for h in fresh_root_logger.handlers}
+    handler_types = {type(h).__name__ for h in effective_handlers(fresh_root_logger)}
     assert "StreamHandler" in handler_types, (
         "StreamHandler fehlt — Stdout-Logging waere kaputt."
     )
@@ -121,7 +124,7 @@ def test_configure_logging_adds_stream_and_file_handler(
 def test_rotating_handler_respects_settings(fresh_root_logger, tmp_log_dir):
     _configure_with_clean_handlers()
     rot = next(
-        h for h in fresh_root_logger.handlers
+        h for h in effective_handlers(fresh_root_logger)
         if isinstance(h, RotatingFileHandler)
     )
     from config import settings
@@ -135,7 +138,7 @@ def test_rotating_handler_writes_to_resolved_log_file(
 ):
     _configure_with_clean_handlers()
     rot = next(
-        h for h in fresh_root_logger.handlers
+        h for h in effective_handlers(fresh_root_logger)
         if isinstance(h, RotatingFileHandler)
     )
     assert Path(rot.baseFilename) == resolve_log_file()

@@ -304,6 +304,27 @@ Unter `/api/v1` gilt für alle Antworten:
     im Ledger, ohne Feldwerte, und mit `machine:<client_id>` in der Auditkette
     (AC-32).
 
+**Betriebssicherheit (B9, Teil 1):**
+- *Logs ohne Geheimnisse und Personendaten (AC-25):* Jeder Log-Eintrag aller
+  Komponenten, auch der Zugriffslogs, wird beim Erzeugen und beim Formatieren
+  bereinigt: Tokens, Schlüssel, Zugangsdaten, sensible Abfrageparameter,
+  AHV-Nummern, IBAN und E-Mail-Adressen. Kanarientests belegen jedes Muster.
+- *Log-Ausgabe blockiert nie (AC-55):* Logs laufen über eine begrenzte
+  Warteschlange. Bei Rückstau wird verworfen und gezählt. Den Transport zum SIEM
+  übernimmt der Log-Collector der Plattform (`telemetry.siem_target`).
+- *Kein Herstellerzugang (AC-59):* Menschen kommen nur über den
+  Identitätsdienst des Instituts herein. Es gibt keine lokalen Konten und keine
+  Datenbankrolle für Personen.
+- *Keine Geheimnisse im Image (AC-63):* Der Build-Kontext ist eine Allowlist,
+  und jede Datei, die ins Image gelangt, wird auf Geheimnisse geprüft.
+- *Offen (brauchen Registry, Signierschlüssel bzw. Freigabeprozess des
+  Instituts):*
+  - signierte Build-Provenienz, SBOM je Release und Prüfung vor dem Rollout
+    (AC-26, AC-64);
+  - Signierschlüssel im HSM (AC-61);
+  - Mindestversion gegen Rollback (AC-62);
+  - eigener Telemetrie-Export mit TLS-Identität (AC-53, AC-54).
+
 **Betrieb: Worker-Koordination und Wiederherstellung (B8):**
 - *Worker-Lease (AC-30):* Höchstens ein Worker arbeitet; zusätzlich zur
   PostgreSQL-Sperre gilt eine Lease mit Ablauf und steigendem Fencing-Token.

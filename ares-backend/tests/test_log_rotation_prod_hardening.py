@@ -40,13 +40,15 @@ if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
 from config import settings  # noqa: E402
-from core.logging_setup import configure_logging, resolve_log_file  # noqa: E402
+from core.logging_setup import configure_logging, effective_handlers, resolve_log_file  # noqa: E402
 
 
 def _hard_reset_root_handlers():
     root = logging.getLogger()
     for h in list(root.handlers):
         root.removeHandler(h)
+        if getattr(h, "listener", None) is not None:  # H-226 B9: Schreib-Thread beenden
+            h.close()
 
 
 @pytest.fixture
@@ -97,7 +99,7 @@ def test_rotation_handler_configured_from_settings_in_prod_like_envs(
     _configure_with_clean_handlers()
 
     rot = next(
-        h for h in fresh_root_logger.handlers
+        h for h in effective_handlers(fresh_root_logger)
         if isinstance(h, RotatingFileHandler)
     )
     assert rot.maxBytes == 1_234_567
@@ -118,7 +120,7 @@ def test_development_env_keeps_stream_and_file_handler_unchanged(
     monkeypatch.setattr(settings, "app_env", "development")
     _configure_with_clean_handlers()
 
-    handler_types = {type(h).__name__ for h in fresh_root_logger.handlers}
+    handler_types = {type(h).__name__ for h in effective_handlers(fresh_root_logger)}
     assert handler_types == {"StreamHandler", "RotatingFileHandler"}
 
 
@@ -143,7 +145,7 @@ def test_permission_error_on_file_handler_does_not_crash_startup(
         configure_logging()  # darf NICHT raisen
 
     root = logging.getLogger()
-    handler_types = {type(h).__name__ for h in root.handlers}
+    handler_types = {type(h).__name__ for h in effective_handlers(root)}
     assert "StreamHandler" in handler_types, (
         "Konsolen-Fallback fehlt -- ganz ohne Logging waere Diagnose in "
         "Prod unmoeglich."
@@ -166,7 +168,7 @@ def test_log_dir_mkdir_failure_does_not_crash_startup(
         configure_logging()  # darf NICHT raisen
 
     root = logging.getLogger()
-    handler_types = {type(h).__name__ for h in root.handlers}
+    handler_types = {type(h).__name__ for h in effective_handlers(root)}
     assert "StreamHandler" in handler_types
     assert "RotatingFileHandler" not in handler_types
 

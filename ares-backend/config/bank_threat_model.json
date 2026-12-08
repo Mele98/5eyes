@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "register_version": "2026-12-08.3",
+  "register_version": "2026-12-08.4",
   "title": "Bedrohungsmodell Selbstbetrieb und Integration (H-226 B0)",
   "method": "STRIDE je Vertrauensgrenze: jede Grenze deckt alle sechs Klassen ab, entweder mit Missbrauchsfaellen oder mit einer begruendeten Disposition (stride_dispositions). status=existing verlangt konkrete Testdateien (evidence) und Testfunktionen (evidence_tests); status=planned wird im genannten Paket mit Negativtest geschlossen. Ein Paket ist erst abgeschlossen, wenn alle seine Faelle existing sind.",
   "stride": {
@@ -557,11 +557,18 @@
       "boundary": "TB-08",
       "stride": "I",
       "scenario": "Geheimnisse oder Personendaten erscheinen in Logs, Traces oder Supportpaket.",
-      "control": "Attribut-Allowlist, Redaktion, Canary-Tests mit synthetischen Geheimnissen.",
+      "control": "Redaktion beim Erzeugen jedes Log-Eintrags (alle Logger inkl. uvicorn, Nachricht und Argumente) und beim Formatieren (inkl. Traceback): JWT, Authorization/DPoP/Cookie, private Schluessel, Zugangsdaten in URLs, sensible Abfrageparameter, Geheimnis-Zuweisungen, AHV-Nummer, IBAN, E-Mail; Kanarientests mit synthetischen Geheimnissen.",
       "package": "B9",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b9_log_redaction.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b9_log_redaction.py::test_canaries_never_reach_the_log",
+        "ares-backend/tests/test_h226_b9_log_redaction.py::test_traceback_text_is_redacted",
+        "ares-backend/tests/test_h226_b9_log_redaction.py::test_uvicorn_access_line_keeps_its_argument_structure",
+        "ares-backend/tests/test_h226_b9_log_redaction.py::test_configure_logging_installs_redaction_for_existing_handlers"
+      ]
     },
     {
       "id": "AC-26",
@@ -1025,11 +1032,15 @@
       "boundary": "TB-08",
       "stride": "D",
       "scenario": "Rueckstau oder Ausfall des Telemetrie-Exports blockiert das Fachgeschaeft.",
-      "control": "Nicht blockierender Export mit begrenztem Puffer; Sperre nur per telemetry.export_gate.",
+      "control": "Log-Ausgabe ueber begrenzte Warteschlange und eigenen Schreib-Thread; bei Rueckstau wird verworfen und gezaehlt, nie gewartet; Export zum SIEM uebernimmt der Log-Collector der Plattform (telemetry.siem_target), eine Sperre des Fachgeschaefts nur per telemetry.export_gate.",
       "package": "B9",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b9_log_redaction.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b9_log_redaction.py::test_a_stalled_log_sink_never_blocks_the_application"
+      ]
     },
     {
       "id": "AC-56",
@@ -1087,11 +1098,17 @@
       "boundary": "TB-09",
       "stride": "S",
       "scenario": "Angreifer gibt sich als Support aus und erhaelt Zugang.",
-      "control": "Zugriffsmodell per Institutsentscheid (ops.vendor_support_access), persoenliche Konten, Freigabe je Einsatz.",
+      "control": "Ares hat keinen Herstellerzugang: Menschen nur ueber den Identitaetsdienst des Instituts (persoenliche Konten, MFA, lokale Wege gesperrt), keine Datenbankrolle fuer Personen; Support-Einsaetze nur mit vom Institut je Einsatz vergebenen persoenlichen Konten (ops.vendor_support_access).",
       "package": "B9",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b3a_oidc_login.py",
+        "ares-backend/tests/test_postgres_h226_b1b_role_matrix_live.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b3a_oidc_login.py::test_local_human_login_paths_are_closed",
+        "ares-backend/tests/test_postgres_h226_b1b_role_matrix_live.py::test_no_database_role_for_persons"
+      ]
     },
     {
       "id": "AC-60",
@@ -1136,11 +1153,19 @@
       "boundary": "TB-10",
       "stride": "I",
       "scenario": "Geheimnisse gelangen in Build-Metadaten, Image-Layer oder Build-Logs.",
-      "control": "Build-Kontext als Allowlist, Secret-Scan, keine Geheimnisse in Image oder Argumenten.",
+      "control": "Build-Kontext als Allowlist (.dockerignore), keine geheimnisartigen ARG/ENV, Geheimnis-Scan jeder Datei, die ins Image gelangt (private Schluessel, Zugangsdaten in URLs, Cloud-/GitHub-Schluessel, JWT, eingetragene Geheimniswerte).",
       "package": "B9",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b9_build_secret_scan.py",
+        "ares-backend/tests/test_h226_b1c_container.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b9_build_secret_scan.py::test_no_secret_in_any_file_that_enters_the_image",
+        "ares-backend/tests/test_h226_b9_build_secret_scan.py::test_scanner_detects_every_pattern",
+        "ares-backend/tests/test_h226_b1c_container.py::test_build_context_is_an_allowlist",
+        "ares-backend/tests/test_h226_b1c_container.py::test_no_secret_is_baked_into_the_image"
+      ]
     },
     {
       "id": "AC-64",
