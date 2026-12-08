@@ -107,6 +107,7 @@ BASE = {"server_profile": True, "process_role": "web", "database_url": "postgres
         "deployment_mode": "single_company", "db_pool_size": 1, "db_max_overflow": 0,
         "db_connect_timeout_seconds": 1, "db_statement_timeout_ms": 1, "db_lock_timeout_ms": 1,
         "db_idle_in_transaction_timeout_ms": 1, "db_rls_trust_role": "ares_runtime", "erasure_journal_dir": "/var/lib/ares/erasure-journal",
+        "erasure_journal_key": "a2FuYXJpZW4tam91cm5hbC1zY2hsdWVzc2VsLTAwMDAwMDAx", "erasure_journal_head_dir": "/var/lib/ares/erasure-head",
         "kek_provider": "local",
         "kek_local_keyring": '{"t1": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="}', "kek_current_version": "t1"}
 

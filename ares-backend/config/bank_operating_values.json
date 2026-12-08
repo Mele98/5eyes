@@ -363,6 +363,15 @@
       "evidence_ref": null
     },
     {
+      "id": "dsg.erasure_journal_retention",
+      "package": "B8",
+      "decided_by": "owner_and_institute",
+      "block_reason": "ERASURE_JOURNAL_KEY_MISSING",
+      "purpose": "Signaturschluessel, WORM-Ablage des Kopfs sowie Aufbewahrung, Rotation und Sicherung des Loeschjournals (bis zur Festlegung keine Rotation)",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
       "id": "worker.lease_policy",
       "package": "B8",
       "decided_by": "institute",

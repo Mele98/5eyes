@@ -44,7 +44,12 @@ def restored(server_db, tmp_path, monkeypatch):  # noqa: F811
     from services.tenant_context import set_operator_bypass
     from services.tenant_crypto import get_tenant_dek
 
+    from services.client_erasure import ERASURE_LEDGER_FILENAME, initialize_erasure_journal
+
     monkeypatch.setattr(settings, "erasure_journal_dir", str(tmp_path / "journal"), raising=False)
+    monkeypatch.setattr(settings, "erasure_journal_head_dir", str(tmp_path / "kopf"), raising=False)
+    monkeypatch.setattr(settings, "erasure_journal_key", "a2FuYXJpZW4tam91cm5hbC1zY2hsdWVzc2VsLTAwMDAwMDAx", raising=False)
+    initialize_erasure_journal(tmp_path / "journal" / ERASURE_LEDGER_FILENAME)
     with server_db["owner"].begin() as conn:
         conn.execute(text("SELECT set_config('app.rls_bypass', 'on', true)"))
         _raw_insert(conn, "tenants", id="t-a", display_name="t-a", slug="t-a")
@@ -108,6 +113,32 @@ def test_journal_erasure_missing_in_backup_blocks_until_reapplied(restored):
     with restored["owner"].begin() as conn:
         conn.execute(text("SELECT set_config('app.rls_bypass', 'on', true)"))
         assert conn.execute(text("SELECT first_name FROM clients WHERE id = 'k-1'")).scalar() != "Anna"
+
+
+@pytest.mark.parametrize("damage", ["delete_journal", "truncate_journal", "delete_head"])
+def test_missing_or_damaged_journal_blocks_the_restore(restored, tmp_path, damage):
+    """C-H272-02: ein fehlendes oder gekuerztes Journal bzw. ein fehlender Kopf
+    ist nie "keine Loeschung" -- die Probe sperrt typisiert, auch mit
+    --apply-erasures, und die geloeschte Person kommt nicht zurueck."""
+    from services.client_erasure import erase_client_personal_data
+    from services.tenant_context import set_operator_bypass
+
+    with Session(bind=restored["owner"]) as db:
+        set_operator_bypass(db, True)
+        erase_client_personal_data(db, "k-1", reason="DSG Art. 32 Begehren der betroffenen Person")
+        db.commit()
+    journal = tmp_path / "journal" / "erasure_ledger.jsonl"
+    if damage == "delete_journal":
+        journal.unlink()
+    elif damage == "truncate_journal":
+        journal.write_text("", encoding="utf-8")
+    else:
+        (tmp_path / "kopf" / "erasure_journal_head.json").unlink()
+    for apply in (False, True):
+        report = _probe(restored, apply_erasures=apply)
+        assert report["status"] == "refused", json.dumps(report)
+        assert report["checks"]["erasures"]["ok"] is False
+        assert report["checks"]["erasures"]["reason_code"].startswith("ERASURE_JOURNAL_")
 
 
 def test_second_worker_takes_over_only_after_expiry_and_fences_the_first(restored, monkeypatch):

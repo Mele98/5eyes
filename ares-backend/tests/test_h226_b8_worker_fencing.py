@@ -114,6 +114,86 @@ def test_event_delivery_never_sends_after_losing_the_lease(engine, monkeypatch):
     assert sent == []
 
 
+def test_lease_loss_does_not_disarm_running_system_sessions(engine):
+    """C-H272-01: der Heartbeat erkennt den Verlust; eine bereits offene
+    Systemsitzung bleibt an ihre Lease gebunden und committet nicht -- auch
+    wenn die Lease in der Datenbank (noch) gueltig aussieht."""
+    import time
+
+    sp.acquire_worker_fence(engine, "A", 600, now=int(time.time()))
+    database.set_worker_fence(1, "A")
+    with database.system_session() as db:
+        db.execute(text("UPDATE worker_leases SET heartbeat_at = heartbeat_at"))
+        database.mark_worker_fence_lost()
+        assert database.current_worker_fence() == (1, "A")  # Referenz bleibt
+        with pytest.raises(database.FencingLost):
+            db.commit()
+    with pytest.raises(database.FencingLost):  # auch neue Sitzungen dieses Prozesses
+        with database.system_session() as db:
+            db.commit()
+
+
+def test_session_keeps_the_lease_it_was_opened_with(engine):
+    """Eine Sitzung prueft die Lease ihres Oeffnens, nicht eine spaeter
+    gesetzte: wechselt der Prozess-Zustand, bleibt die Bindung."""
+    import time
+
+    now = int(time.time())
+    sp.acquire_worker_fence(engine, "A", 60, now=now - 120)
+    sp.acquire_worker_fence(engine, "B", 600, now=now)
+    database.set_worker_fence(1, "A")
+    with database.system_session() as db:
+        database.set_worker_fence(2, "B")  # spaeter, z. B. nach Neustart des Heartbeats
+        with pytest.raises(database.FencingLost):
+            db.commit()
+
+
+def test_heartbeat_marks_the_loss_and_stops(monkeypatch):
+    import threading
+
+    import scripts.server_worker as worker
+
+    stop, marked = threading.Event(), []
+    monkeypatch.setattr(worker, "renew_worker_fence", lambda *a: False)
+    monkeypatch.setattr(worker, "mark_worker_fence_lost", lambda: marked.append(True))
+    monkeypatch.setattr(worker, "set_worker_fence", lambda *a: marked.append(("cleared", a)))
+    worker._lease_heartbeat(stop, "A", 1, 60, 0.01)
+    assert stop.is_set() and marked == [True]
+
+
+def test_webhook_result_is_not_recorded_after_losing_the_lease_during_send(engine, monkeypatch):
+    """C-H272-01: Lease geht waehrend des Netzaufrufs verloren -> Pruefung nach
+    dem Senden schlaegt an, nichts wird als zugestellt festgeschrieben."""
+    from services import event_delivery as ev
+
+    checks = []
+
+    def _fence(db):
+        checks.append(len(sent))
+        if sent:
+            raise database.FencingLost("x")
+
+    monkeypatch.setattr(ev, "check_worker_fence", _fence)
+    sub = SimpleNamespace(status="active", target_url="https://crm.bank.example/x", consecutive_failures=0)
+    event = SimpleNamespace(id="e1", tenant_id="t", event_type="client.updated", payload="{}", created_at="x")
+    delivery = SimpleNamespace(subscription_id="s", event_id="e1", attempts=0, status="pending")
+    sent = []
+
+    class FakeDb:
+        def get(self, model, key):
+            return sub if model is ev.EventSubscription else event
+
+    monkeypatch.setattr(ev, "resolve_target", lambda url, resolver: ev.Target("crm.bank.example", "/x", "8.8.8.8"))
+    monkeypatch.setattr(ev.settings, "events_delivery_timeout_seconds", 5, raising=False)
+    monkeypatch.setattr(ev.settings, "events_retry_schedule_seconds", "60", raising=False)
+    monkeypatch.setattr(ev, "event_body", lambda e: b"{}")
+    monkeypatch.setattr(ev, "sign", lambda *a: "v1a,x")
+    monkeypatch.setattr(ev, "_record", lambda *a: (_ for _ in ()).throw(AssertionError("nichts festhalten")))
+    with pytest.raises(database.FencingLost):
+        ev.deliver_one(FakeDb(), delivery, now=1, sender=lambda *a: sent.append(a) or 200)
+    assert len(sent) == 1 and checks == [0, 1] and delivery.status == "pending"
+
+
 # --- Loeschjournal ----------------------------------------------------------------
 
 @pytest.fixture()
@@ -174,6 +254,95 @@ def test_restore_reapplies_journal_erasures_dialect_neutrally(erasure_db, tmp_pa
         assert db.execute(text("SELECT first_name FROM clients WHERE id = 'k-2'")).scalar() == "Anna"
     lines = (tmp_path / "j" / "erasure_ledger.jsonl").read_text().splitlines()
     assert len(lines) == 2  # wie PRIV-005: die Wiederanwendung steht ebenfalls im Journal
+
+
+JOURNAL_KEY = "a2FuYXJpZW4tam91cm5hbC1zY2hsdWVzc2VsLTAwMDAwMDAx"  # 36 Byte, nur Test
+
+
+@pytest.fixture()
+def signed_journal(erasure_db, tmp_path, monkeypatch):
+    """Serverbetrieb: signiertes Journal, Kopf getrennt, vom Migrator angelegt."""
+    from services.client_erasure import ERASURE_LEDGER_FILENAME, erase_client_personal_data, initialize_erasure_journal
+
+    monkeypatch.setattr(settings, "erasure_journal_dir", str(tmp_path / "j"), raising=False)
+    monkeypatch.setattr(settings, "erasure_journal_head_dir", str(tmp_path / "kopf"), raising=False)
+    monkeypatch.setattr(settings, "erasure_journal_key", JOURNAL_KEY, raising=False)
+    journal = tmp_path / "j" / ERASURE_LEDGER_FILENAME
+    assert initialize_erasure_journal(journal) is True
+    assert initialize_erasure_journal(journal) is False  # nie ueberschreiben
+    with Session(bind=erasure_db) as db:
+        for cid in ("k-1", "k-2"):
+            erase_client_personal_data(db, cid, reason="DSG Art. 32 Begehren der betroffenen Person")
+            db.commit()
+    return journal
+
+
+def test_signed_journal_is_chained_and_verified(signed_journal):
+    from services.client_erasure import _read_ledger_entries
+
+    records = [json.loads(line) for line in signed_journal.read_text().splitlines()]
+    assert [r["seq"] for r in records] == [1, 2] and records[1]["prev"] == records[0]["mac"]
+    assert [e["client_id"] for e in _read_ledger_entries(signed_journal)] == ["k-1", "k-2"]
+
+
+@pytest.mark.parametrize("tamper", ["delete", "truncate", "reorder", "edit", "garbage", "head_edit", "head_delete",
+                                    "replace_both"])
+def test_missing_or_tampered_journal_blocks_fail_closed(signed_journal, tmp_path, tamper, monkeypatch):
+    """C-H272-02: fehlend, gekuerzt, umsortiert, veraendert, unlesbar, falscher
+    oder fehlender Kopf -> typisierter Fehler, nie "keine Loeschung"."""
+    from services.client_erasure import ErasureJournalError, _read_ledger_entries, initialize_erasure_journal
+
+    lines = signed_journal.read_text().splitlines()
+    head = tmp_path / "kopf" / "erasure_journal_head.json"
+    if tamper == "delete":
+        signed_journal.unlink()
+    elif tamper == "truncate":
+        signed_journal.write_text(lines[0] + "\n")
+    elif tamper == "reorder":
+        signed_journal.write_text(lines[1] + "\n" + lines[0] + "\n")
+    elif tamper == "edit":
+        signed_journal.write_text(lines[0].replace("k-1", "k-9") + "\n" + lines[1] + "\n")
+    elif tamper == "garbage":
+        signed_journal.write_text(lines[0] + "\n{kaputt\n" + lines[1] + "\n")
+    elif tamper == "head_edit":
+        data = json.loads(head.read_text())
+        data["seq"] = 1
+        head.write_text(json.dumps(data))
+    elif tamper == "head_delete":
+        head.unlink()
+    elif tamper == "replace_both":  # Angreifer ersetzt beides ohne Schluessel
+        signed_journal.unlink()
+        head.unlink()
+        monkeypatch.setattr(settings, "erasure_journal_key", "YW5kZXJlci1zY2hsdWVzc2VsLW9obmUtYmVyZWNodGlndW5n",
+                            raising=False)
+        initialize_erasure_journal(signed_journal)
+        monkeypatch.setattr(settings, "erasure_journal_key", JOURNAL_KEY, raising=False)
+    with pytest.raises(ErasureJournalError) as exc:
+        _read_ledger_entries(signed_journal)
+    assert exc.value.reason_code in ("ERASURE_JOURNAL_INVALID", "ERASURE_JOURNAL_MISSING",
+                                     "ERASURE_JOURNAL_HEAD_MISSING")
+
+
+def test_erasure_refuses_to_append_to_a_damaged_journal(signed_journal, erasure_db):
+    from services.client_erasure import ErasureJournalError, erase_client_personal_data
+
+    signed_journal.write_text(signed_journal.read_text().splitlines()[0] + "\n")
+    with Session(bind=erasure_db) as db:
+        db.execute(text("UPDATE clients SET erased_at = NULL WHERE id = 'k-2'"))
+        db.commit()
+        with pytest.raises(ErasureJournalError):
+            erase_client_personal_data(db, "k-2", reason="DSG Art. 32 Begehren der betroffenen Person")
+        db.rollback()
+
+
+def test_desktop_journal_never_skips_an_unreadable_line(tmp_path):
+    from services.client_erasure import ErasureJournalError, _read_ledger_entries
+
+    journal = tmp_path / "erasure_ledger.jsonl"
+    journal.write_text('{"client_id": "k-1"}\n{abgeschnitten\n')
+    with pytest.raises(ErasureJournalError):
+        _read_ledger_entries(journal)
+    assert _read_ledger_entries(tmp_path / "fehlt.jsonl") == []
 
 
 def test_renewal_needs_the_own_token_and_an_unexpired_lease(engine):

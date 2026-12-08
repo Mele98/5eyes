@@ -309,14 +309,26 @@ Unter `/api/v1` gilt für alle Antworten:
   PostgreSQL-Sperre gilt eine Lease mit Ablauf und steigendem Fencing-Token.
   - `WORKER_LEASE_SECONDS` und `WORKER_HEARTBEAT_SECONDS` (Heartbeat höchstens
     Lease/2) sind Institutswerte.
-  - Verliert ein Worker die Lease, beendet er sich. Bis dahin schreibt keine
-    seiner Systemsitzungen mehr fest, und er sendet keine Webhooks mehr.
+  - Verliert ein Worker die Lease, beendet er sich. Jede Systemsitzung bindet
+    beim Öffnen ihre Lease (Token, Halter) und prüft sie vor jedem Commit gegen
+    die Datenbank; ein erkannter Verlust wird markiert, nie gelöscht – keine
+    laufende Sitzung schreibt danach fest (C-H272-01). Webhooks: Prüfung vor
+    und nach dem Versand; Empfänger deduplizieren über `webhook-id`.
   - Jede Job-Ausführung steht mit eindeutiger ID, Token und Ergebnis in
     `job_executions`.
-- *Löschjournal (AC-68):* `ERASURE_JOURNAL_DIR` ist im Serverprofil Pflicht.
-  Das Verzeichnis liegt auf einem persistenten Volume und **nicht** in den
-  Datenbanksicherungen. Kann das Journal nicht geschrieben werden, scheitert
-  die Löschung.
+- *Löschjournal (AC-68, C-H272-02):* `ERASURE_JOURNAL_DIR`,
+  `ERASURE_JOURNAL_KEY` (Base64, ≥ 32 Byte, aus dem Secret-Speicher) und
+  `ERASURE_JOURNAL_HEAD_DIR` (getrennt vom Journal, WORM-geeignet) sind im
+  Serverprofil Pflicht. Das Journal liegt auf einem persistenten Volume und
+  **nicht** in den Datenbanksicherungen. Jede Zeile trägt Sequenz, Verkettung
+  zur Vorzeile und eine HMAC-Signatur; der Kopf (letzte Sequenz) ist eigens
+  signiert. Der Migrator legt beide bei der Erstinstallation an. Lesen prüft
+  Lückenlosigkeit, Reihenfolge, Verkettung, Signaturen und Kopf: fehlend,
+  gekürzt, umsortiert, verändert oder unlesbar sperrt Löschung und Restore
+  typisiert (`ERASURE_JOURNAL_*`), nie „keine Löschung“. Kann das Journal nicht
+  geschrieben werden, scheitert die Löschung. Aufbewahrung, Rotation und
+  Sicherung des Journals sind Werte des Instituts
+  (`dsg.erasure_journal_retention`); bis dahin wird nichts rotiert.
 - *Restore-Probe (AC-31, AC-60):* `scripts/server_restore_probe.py` prüft eine
   wiederhergestellte Datenbank, bevor sie produktiv gesetzt wird:
   - Schema-Revision und RLS;
@@ -391,7 +403,7 @@ Kunden (Tier A) lief bisher nur auf SQLite und brach auf PostgreSQL an der
 ersten Katalogabfrage ab. Sie arbeitet jetzt datenbankneutral im Firmenkontext.
 Offen ist AC-68 (B8): Nach einer Wiederherstellung einer älteren
 PostgreSQL-Sicherung müssen bereits erfolgte Löschungen erneut angewendet
-werden. Das Löschjournal gibt es heute nur für SQLite-Dateien.
+werden. Das Löschjournal im Serverbetrieb ist signiert und verkettet (B8).
 
 Offen in B5: Lebenszyklus der API-Versionen (`api.lifecycle_policy`,
 Owner-Entscheid).

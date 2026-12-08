@@ -289,6 +289,11 @@ def deliver_one(db: Session, delivery: EventDelivery, *, now: int, sender: Calla
         error_class = "protocol"
     except Exception:  # noqa: BLE001 -- nie den Durchlauf abbrechen; zaehlt als Fehlschlag
         error_class = "unexpected"
+    # C-H272-01: nach der externen Wirkung erneut pruefen. Ging die Lease
+    # waehrend des Netzaufrufs verloren, wird nichts festgeschrieben; der neue
+    # Worker sendet dasselbe Ereignis mit derselben ``webhook-id`` erneut --
+    # Empfaenger deduplizieren vertraglich ueber diese ID (Standard Webhooks).
+    check_worker_fence(db)
     if status_code is not None and 200 <= status_code < 300:
         delivery.status, delivery.delivered_at = "delivered", _iso_now()
         subscription.consecutive_failures = 0

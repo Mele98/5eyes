@@ -49,6 +49,9 @@ COMPLETE = {
     "db_rls_trust_role": "ares_runtime",
     # H-226 B8 (AC-68): Loeschjournal ausserhalb der Datenbank.
     "erasure_journal_dir": "/var/lib/ares/erasure-journal",
+    # C-H272-02: signiertes Journal, Kopf getrennt (Testschluessel).
+    "erasure_journal_key": "a2FuYXJpZW4tam91cm5hbC1zY2hsdWVzc2VsLTAwMDAwMDAx",
+    "erasure_journal_head_dir": "/var/lib/ares/erasure-head",
     # H-226 B2: Schluesselprovider ist im Serverprofil Pflicht (Testschluesselbund).
     "kek_provider": "local",
     "kek_local_keyring": '{"t1": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="}',
@@ -70,7 +73,8 @@ def _code(exc: ValidationError) -> str:
     message = str(exc)
     for code in ("SERVER_PROFILE_REQUIRED", "SERVER_DATABASE_NOT_POSTGRES", "SERVER_PROCESS_ROLE_REQUIRED",
                  "BANK_TOPOLOGY_UNDECIDED", "DB_POOL_POLICY_MISSING", "DB_TIMEOUT_POLICY_MISSING",
-                 "SCHEMA_COMPATIBILITY_INVALID", "RLS_TRUST_ROLE_MISSING", "ERASURE_JOURNAL_MISSING"):
+                 "SCHEMA_COMPATIBILITY_INVALID", "RLS_TRUST_ROLE_MISSING", "ERASURE_JOURNAL_MISSING",
+                 "ERASURE_JOURNAL_KEY_MISSING", "ERASURE_JOURNAL_HEAD_MISSING"):
         if code in message:
             return code
     raise AssertionError(message)
@@ -103,6 +107,11 @@ def test_desktop_default_is_unchanged():
     ({"schema_compatible_revisions": "a9c4e2f7b1d3, ;drop"}, "SCHEMA_COMPATIBILITY_INVALID"),
     ({"erasure_journal_dir": _DROP}, "ERASURE_JOURNAL_MISSING"),
     ({"erasure_journal_dir": "  "}, "ERASURE_JOURNAL_MISSING"),
+    ({"erasure_journal_key": _DROP}, "ERASURE_JOURNAL_KEY_MISSING"),
+    ({"erasure_journal_key": "a3Vyeg=="}, "ERASURE_JOURNAL_KEY_MISSING"),
+    ({"erasure_journal_key": "kein base64 !"}, "ERASURE_JOURNAL_KEY_MISSING"),
+    ({"erasure_journal_head_dir": _DROP}, "ERASURE_JOURNAL_HEAD_MISSING"),
+    ({"erasure_journal_head_dir": "/var/lib/ares/erasure-journal"}, "ERASURE_JOURNAL_HEAD_MISSING"),
     ({"db_rls_trust_role": _DROP}, "RLS_TRUST_ROLE_MISSING"),
     ({"db_rls_trust_role": ""}, "RLS_TRUST_ROLE_MISSING"),
     ({"db_rls_trust_role": "Ares-Runtime"}, "RLS_TRUST_ROLE_MISSING"),

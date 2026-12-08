@@ -16,6 +16,7 @@ KEK="$(python3 -c 'import base64, os; print(base64.urlsafe_b64encode(os.urandom(
 SECRET="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
 DBA_URL="postgresql+psycopg://postgres:postgres@${DB_HOST}:5432/postgres"
 # H-226 B2: Software-Schluesselbund nur fuer diese Wegwerf-Probe (app_env development).
+JOURNAL_KEY="$(python3 -c 'import base64, os; print(base64.b64encode(os.urandom(32)).decode())')"
 KEYRING="{\"ci1\": \"$(python3 -c 'import base64, os; print(base64.b64encode(os.urandom(32)).decode())')\"}"
 
 role_url() {  # $1 Benutzer, $2 optionale Rolle
@@ -30,7 +31,8 @@ COMMON=(--network host --read-only --tmpfs /tmp:rw,size=64m
   -e DB_IDLE_IN_TRANSACTION_TIMEOUT_MS=60000 -e TENANT_MASTER_KEK="${KEK}" -e SECRET_KEY="${SECRET}"
   -e PRICE_SCHEDULER_ENABLED=false -e KEK_PROVIDER=local -e KEK_CURRENT_VERSION=ci1
   -e KEK_LOCAL_KEYRING="${KEYRING}" -e DB_RLS_TRUST_ROLE=ares_runtime
-  -e WORKER_LEASE_SECONDS=60 -e WORKER_HEARTBEAT_SECONDS=15 -e ERASURE_JOURNAL_DIR=/tmp/erasure-journal)
+  -e WORKER_LEASE_SECONDS=60 -e WORKER_HEARTBEAT_SECONDS=15 -e ERASURE_JOURNAL_DIR=/tmp/erasure-journal
+  -e ERASURE_JOURNAL_KEY="${JOURNAL_KEY}" -e ERASURE_JOURNAL_HEAD_DIR=/tmp/erasure-head)
 
 echo "::group::Laufzeiteigenschaften"
 docker run --rm --read-only --tmpfs /tmp "${IMAGE}" -c "
@@ -77,6 +79,7 @@ docker run --rm "${COMMON[@]}" -e PROCESS_ROLE=migrator -e DATABASE_URL="$(role_
 grep -q '"status": "migrated"' /tmp/migrate.json
 grep -q '"client_pii_keys"' /tmp/migrate.json
 grep -q '"tenant_deks"' /tmp/migrate.json
+grep -q '"erasure_journal": "initialized"' /tmp/migrate.json
 docker run --rm --network host -e ARES_DBA_URL="${DBA_URL}" "${IMAGE}" \
   scripts/provision_postgres_roles.py --schema ares --prefix ares --phase grants --apply --admin-env ARES_DBA_URL
 echo "::endgroup::"
