@@ -184,6 +184,8 @@ TENANT_DIRECT_TABLES: frozenset[str] = frozenset({
     "strategy_snapshots",
     "suitability_checks",
     "target_allocations",
+    # C-H260-01: Vier-Augen-Antraege je Mandant (Antrag und Entscheid).
+    "dual_control_requests",
     # PG-002 (Closure-Review PR #666): bisher nur transitiv ueber clients.
     "wealth_inflows",
     "wealth_positions",

@@ -494,7 +494,8 @@
         "machine_clients",
         "user_identities",
         "api_field_authority_events",
-        "event_subscriptions"
+        "event_subscriptions",
+        "dual_control_requests"
       ],
       "recipients": [
         "Administration der Firma",
