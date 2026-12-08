@@ -44,7 +44,7 @@ def probe(engine, *, apply_erasures: bool = False) -> dict:
     from models.tenant import Tenant
     from services.advisory_decision_envelope import verify_envelope
     from services.audit import verify_audit_chain
-    from services.client_erasure import _ledger_path, _read_ledger_entries
+    from services.client_erasure import ErasureJournalError, _ledger_path, _read_ledger_entries
     from services.erasure_restore import pending_journal_erasures, reapply_journal_entries
     from services.postgres_rls import import_tenant_models, tenant_tables_missing_rls_policies
     from services.tenant_context import set_operator_bypass
@@ -88,14 +88,20 @@ def probe(engine, *, apply_erasures: bool = False) -> dict:
                 defects.append({"envelope_id": str(envelope.id), "reason_code": str(defect[0])})
         checks["envelopes"] = {"ok": not defects, "defects": defects}
         journal = _ledger_path(db)
-        entries = _read_ledger_entries(journal)
-        pending = pending_journal_erasures(db, entries)
-        applied: list[str] = []
-        if pending and apply_erasures:
-            applied = reapply_journal_entries(db, entries)["reapplied"]
+        try:
+            entries = _read_ledger_entries(journal)
+        except ErasureJournalError as exc:
+            # C-H272-02: fehlendes/beschaedigtes Journal sperrt den Restore;
+            # nie als "keine Loeschung" werten.
+            checks["erasures"] = {"ok": False, "reason_code": exc.reason_code}
+        else:
             pending = pending_journal_erasures(db, entries)
-        checks["erasures"] = {"ok": not pending, "journal_entries": len(entries), "reapplied": applied,
-                              "pending": pending}
+            applied: list[str] = []
+            if pending and apply_erasures:
+                applied = reapply_journal_entries(db, entries)["reapplied"]
+                pending = pending_journal_erasures(db, entries)
+            checks["erasures"] = {"ok": not pending, "journal_entries": len(entries), "reapplied": applied,
+                                  "pending": pending}
     return {"status": "ok" if all(c["ok"] for c in checks.values()) else "refused", "checks": checks}
 
 

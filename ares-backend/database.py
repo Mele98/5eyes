@@ -437,11 +437,15 @@ register_tenant_derivation(Base)
 
 
 # H-226 B8 (AC-30): Fencing der Worker-Lease. Hat dieser Prozess eine Lease
-# (Worker im Serverprofil), prueft jede Systemsitzung vor dem Commit, dass ihr
-# Token noch der aktuelle und die Lease nicht abgelaufen ist; ein Worker, der
-# seine Lease verloren hat (Netzunterbruch, Haenger), schreibt nichts mehr fest.
+# (Worker im Serverprofil), bindet jede Systemsitzung beim Oeffnen den dann
+# gueltigen (Token, Halter) unveraenderlich (``session.info``) und prueft vor
+# jedem Commit gegen die Datenbank, dass genau diese Lease noch gilt.
+# C-H272-01: Ein erkannter Lease-Verlust markiert den Prozess als verloren,
+# loescht aber nie die gebundene Referenz -- laufende Sitzungen schreiben danach
+# nichts mehr fest (vorher machte das Loeschen den Guard zum No-op).
 WORKER_LEASE_NAME = "ares-worker"
-_WORKER_FENCE: dict[str, Any] = {"token": None, "holder": None}
+_WORKER_FENCE: dict[str, Any] = {"token": None, "holder": None, "lost": False}
+_FENCE_INFO_KEY = "worker_fence"
 
 
 class FencingLost(RuntimeError):
@@ -451,7 +455,14 @@ class FencingLost(RuntimeError):
 
 
 def set_worker_fence(token: int | None, holder: str | None) -> None:
-    _WORKER_FENCE["token"], _WORKER_FENCE["holder"] = token, holder
+    """Neue Lease dieses Prozesses (bzw. Ende nach geordnetem Stopp)."""
+    _WORKER_FENCE["token"], _WORKER_FENCE["holder"], _WORKER_FENCE["lost"] = token, holder, False
+
+
+def mark_worker_fence_lost() -> None:
+    """Lease-Verlust erkannt: Token/Halter bleiben gebunden, jeder weitere
+    Commit einer Systemsitzung dieses Prozesses scheitert."""
+    _WORKER_FENCE["lost"] = True
 
 
 def current_worker_fence() -> tuple[int | None, str | None]:
@@ -459,9 +470,13 @@ def current_worker_fence() -> tuple[int | None, str | None]:
 
 
 def check_worker_fence(db: Session) -> None:
-    token, holder = current_worker_fence()
+    """Prueft die an die Sitzung gebundene (sonst die aktuelle) Lease."""
+    bound = db.info.get(_FENCE_INFO_KEY)
+    token, holder = bound if bound is not None else current_worker_fence()
     if token is None:
         return
+    if _WORKER_FENCE["lost"] and (token, holder) == current_worker_fence():
+        raise FencingLost("WORKER_FENCED: Die Worker-Lease ist verloren; nichts wird festgeschrieben.")
     row = db.execute(text("SELECT fencing_token, holder, expires_at FROM worker_leases WHERE name = :n"),
                      {"n": WORKER_LEASE_NAME}).first()
     if row is None or int(row[0]) != token or row[1] != holder or int(row[2]) <= int(_time.time()):
@@ -475,7 +490,9 @@ def system_session() -> Iterator[Session]:
     Operator-Bypass; unter PostgreSQL wirkt er nur fuer Mitglieder der
     Vertrauensrolle (AC-65). Nie fuer Anfragen von Personen verwenden."""
     db = SessionLocal()
-    if current_worker_fence()[0] is not None:
+    token, holder = current_worker_fence()
+    if token is not None:
+        db.info[_FENCE_INFO_KEY] = (token, holder)
         event.listen(db, "before_commit", check_worker_fence)
     try:
         with operator_bypass(db):

@@ -36,7 +36,7 @@ from config import (  # noqa: E402
     settings,
 )
 from core.logging_setup import configure_logging  # noqa: E402
-from database import engine, set_worker_fence  # noqa: E402
+from database import engine, mark_worker_fence_lost, set_worker_fence  # noqa: E402
 from price_updater import start_price_scheduler, stop_price_scheduler  # noqa: E402
 from routers.privacy import install_egress_guard, uninstall_egress_guard  # noqa: E402
 from services.server_profile import (  # noqa: E402
@@ -98,7 +98,8 @@ def _import_staging_purge(stop: threading.Event) -> None:
 
 def _lease_heartbeat(stop: threading.Event, holder: str, token: int, lease: int, heartbeat: int) -> None:
     """H-226 B8 (AC-30): Lease verlaengern; geht sie verloren, beendet sich der
-    Worker (laufende Systemsitzungen schreiben ohnehin nichts mehr fest)."""
+    Worker. C-H272-01: der Verlust wird markiert, die an laufende Sitzungen
+    gebundene Lease bleibt -- deren Commit scheitert."""
     while not stop.wait(heartbeat):
         try:
             alive = renew_worker_fence(engine, holder, token, lease)
@@ -106,7 +107,7 @@ def _lease_heartbeat(stop: threading.Event, holder: str, token: int, lease: int,
             alive = False
         if not alive:
             logger.critical("Worker-Lease verloren (Token %s); Worker beendet sich.", token)
-            set_worker_fence(None, None)
+            mark_worker_fence_lost()
             stop.set()
 
 

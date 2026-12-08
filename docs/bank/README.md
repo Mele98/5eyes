@@ -230,13 +230,35 @@ sind (`cnf.jkt`). Ares nimmt nur `Authorization: DPoP <token>` mit genau einem
 | `MACHINE_SENDER_CONSTRAINT` | `dpop` (enthalten); `mtls` folgt in B4b; leer → `SENDER_CONSTRAINT_PROFILE_MISSING`. |
 | `PUBLIC_BASE_URL` | `https://…`; daraus prüft Ares die URL im DPoP-Nachweis (`htu`), nie aus Host-Headern. |
 
-Jeder Client ist in `machine_clients` registriert (Antrag und Freigabe durch
-zwei Personen): `client_id`, **fester Mandant** (einzige Quelle des Mandanten),
+Jeder Client ist in `machine_clients` registriert (Vier-Augen-Entscheid
+`machine_client_register`, siehe unten): `client_id`, **fester Mandant** (einzige Quelle des Mandanten),
 Scopes (`clients:read`, `clients:write`, `holdings:import`, `advice:read`,
 `documents:read`, `events:manage`; keiner erlaubt Freigaben, Signaturen oder
 Vier-Augen-Entscheide), Status und optional zugelassene DPoP-Schlüssel.
 Sperren oder Widerrufen macht alle bisher ausgestellten Tokens ungültig;
-Widerruf ist endgültig. `GET /api/v1/principal` dient als Einrichtungsprobe.
+Widerruf ist endgültig; ein gesperrter Client wird nur per Vier-Augen-Entscheid
+`machine_client_reactivate` wieder aktiv. `GET /api/v1/principal` dient als
+Einrichtungsprobe.
+
+**Vier-Augen-Entscheide (C-H260-01).** Registrieren und Wieder-Freigeben eines
+Integrationsclients sowie Feldhoheit sind nie zwei behauptete Namen in einem
+Aufruf, sondern zwei getrennte Anfragen zweier angemeldeter Personen:
+`POST /admin/dual-control/requests` (`{"action": …, "params": …}`, Person A)
+und `POST /admin/dual-control/requests/{id}/approve` bzw. `/reject` (Person
+B; A kann zurückziehen). Kein Feld benennt einen Akteur, es zählt nur das
+angemeldete Konto. Beide Konten müssen aktiv, nicht kompromittiert, im selben
+Mandanten und mit einer zugelassenen Rolle sein; im Serverprofil braucht jedes
+genau eine Unternehmensidentität (Issuer + Subject) – Antrag und Freigabe
+müssen verschiedene Konten **und** verschiedene Identitäten sein (Datenbank-
+CHECK). Antragsdaten sind unveränderlich, der Status wechselt genau einmal
+(Trigger), nichts wird gelöscht; Freigabe prüft Antragsteller, Ablauf und
+aktuellen Stand erneut und bewirkt die Änderung in derselben Transaktion.
+Zugelassene Rollen und Gültigkeit eines Antrags sind Institutswerte
+(`governance.dual_control_policy`, `DUAL_CONTROL_POLICY` als JSON
+`{"request_ttl_seconds": …, "roles": {"<aktion>": ["<rolle>", …]}}`); fehlt
+eine Aktion, ist sie gesperrt (`DUAL_CONTROL_POLICY_MISSING`). Die CLI
+`scripts/machine_clients.py` nimmt keine Personenangaben mehr entgegen (nur
+sperren, widerrufen, auflisten).
 **Rate-Limit (B4b):** `MACHINE_RATE_LIMIT_CLIENT_ROUTE_PER_MINUTE` und
 `MACHINE_RATE_LIMIT_TENANT_PER_MINUTE` sind Institutswerte (`machine.rate_limits`);
 fehlen sie, startet der Maschinenzugang nicht (`RATE_LIMIT_POLICY_MISSING`).
@@ -283,14 +305,18 @@ Unter `/api/v1` gilt für alle Antworten:
 - **Kundenstammdaten schreiben** (`PATCH /api/v1/clients/{ares_id}`, Scope
   `clients:write`, B5c):
   - *Feldhoheit:* Ein Integrationssystem schreibt nur Felder, für die ihm das
-    Institut die Feldhoheit erteilt hat (`scripts/machine_clients.py
-    authority`, Antrag und Freigabe durch zwei Personen, jede Erteilung und
-    jeder Entzug unveränderlich). Ohne Erteilung: `CONNECTOR_AUTHORITY_UNAPPROVED`.
+    Institut die Feldhoheit erteilt hat (Vier-Augen-Entscheid
+    `field_authority`; jede Erteilung und jeder Entzug ist unveränderlich an
+    den Antrag und beide Benutzer gebunden). Ohne Erteilung: `CONNECTOR_AUTHORITY_UNAPPROVED`.
   - *Obergrenze:* Erteilbar sind nur Anrede, Vorname, Name, Geburtsdatum,
     Sprache, Wohnsitzland und Kanton (Feldgruppen `client.identity` und
     `client.address_and_tax`). Alles andere führt ausschliesslich Ares
     (`AUTHORITY_ARES_EXCLUSIVE`), insbesondere FIDLEG-Klassifizierung, Opting,
     Berater, KYC und alle Freigaben (AC-03).
+  - *Idempotenz:* `If-Match` gehört zur Befehlsidentität – gleicher Key mit
+    anderem `If-Match` ist `IDEMPOTENCY_KEY_REUSED`. Identische Befehle laufen
+    nacheinander (PostgreSQL-Sperre vor der Key-Prüfung): genau eine Wirkung,
+    der zweite erhält das Ergebnis des ersten als Replay (C-H260-02/03).
   - *Verlorene Änderungen:* `If-Match` mit dem `ETag` des letzten Lesens ist
     Pflicht (`API_PRECONDITION_REQUIRED`, 428). Hat sich der Stand inzwischen
     geändert, auch durch eine Korrektur in Ares, sperrt der Befehl ohne Wirkung
@@ -340,14 +366,26 @@ Unter `/api/v1` gilt für alle Antworten:
   PostgreSQL-Sperre gilt eine Lease mit Ablauf und steigendem Fencing-Token.
   - `WORKER_LEASE_SECONDS` und `WORKER_HEARTBEAT_SECONDS` (Heartbeat höchstens
     Lease/2) sind Institutswerte.
-  - Verliert ein Worker die Lease, beendet er sich. Bis dahin schreibt keine
-    seiner Systemsitzungen mehr fest, und er sendet keine Webhooks mehr.
+  - Verliert ein Worker die Lease, beendet er sich. Jede Systemsitzung bindet
+    beim Öffnen ihre Lease (Token, Halter) und prüft sie vor jedem Commit gegen
+    die Datenbank; ein erkannter Verlust wird markiert, nie gelöscht – keine
+    laufende Sitzung schreibt danach fest (C-H272-01). Webhooks: Prüfung vor
+    und nach dem Versand; Empfänger deduplizieren über `webhook-id`.
   - Jede Job-Ausführung steht mit eindeutiger ID, Token und Ergebnis in
     `job_executions`.
-- *Löschjournal (AC-68):* `ERASURE_JOURNAL_DIR` ist im Serverprofil Pflicht.
-  Das Verzeichnis liegt auf einem persistenten Volume und **nicht** in den
-  Datenbanksicherungen. Kann das Journal nicht geschrieben werden, scheitert
-  die Löschung.
+- *Löschjournal (AC-68, C-H272-02):* `ERASURE_JOURNAL_DIR`,
+  `ERASURE_JOURNAL_KEY` (Base64, ≥ 32 Byte, aus dem Secret-Speicher) und
+  `ERASURE_JOURNAL_HEAD_DIR` (getrennt vom Journal, WORM-geeignet) sind im
+  Serverprofil Pflicht. Das Journal liegt auf einem persistenten Volume und
+  **nicht** in den Datenbanksicherungen. Jede Zeile trägt Sequenz, Verkettung
+  zur Vorzeile und eine HMAC-Signatur; der Kopf (letzte Sequenz) ist eigens
+  signiert. Der Migrator legt beide bei der Erstinstallation an. Lesen prüft
+  Lückenlosigkeit, Reihenfolge, Verkettung, Signaturen und Kopf: fehlend,
+  gekürzt, umsortiert, verändert oder unlesbar sperrt Löschung und Restore
+  typisiert (`ERASURE_JOURNAL_*`), nie „keine Löschung“. Kann das Journal nicht
+  geschrieben werden, scheitert die Löschung. Aufbewahrung, Rotation und
+  Sicherung des Journals sind Werte des Instituts
+  (`dsg.erasure_journal_retention`); bis dahin wird nichts rotiert.
 - *Restore-Probe (AC-31, AC-60):* `scripts/server_restore_probe.py` prüft eine
   wiederhergestellte Datenbank, bevor sie produktiv gesetzt wird:
   - Schema-Revision und RLS;
@@ -404,7 +442,17 @@ Unter `/api/v1` gilt für alle Antworten:
   - keine Weiterleitungen;
   - jede aufgelöste Adresse muss öffentlich routbar sein;
   - verbunden wird mit der geprüften Adresse, TLS prüft den Hostnamen (AC-16).
-- *Abonnements:* nur per `scripts/event_subscriptions.py`, mit zwei Personen.
+- *Abonnements (C-H270-01):* Anlegen (`webhook_subscribe`) und Wieder-
+  Aktivieren nach einer Abschaltung (`webhook_reactivate`) sind Vier-Augen-
+  Entscheide zweier angemeldeter Personen über `/admin/dual-control/requests`
+  (Rollen: `governance.dual_control_policy`). Abschalten bleibt sofort möglich
+  (`scripts/event_subscriptions.py status --set disabled`); die CLI nimmt keine
+  Personenangaben entgegen.
+- *Deduplizierung beim Empfänger:* `webhook-id` ist die stabile Ereignis-ID.
+  Verliert ein Worker seine Lease während des Versands, wird nichts als
+  zugestellt festgehalten und ein anderer Worker sendet dasselbe Ereignis mit
+  derselben `webhook-id` erneut – Empfänger müssen über diese ID
+  deduplizieren (Vertragsbestandteil).
 - *Zustellung im Worker* (AC-47, AC-48):
   - Zeitlimit, Wiederholungsplan mit Jitter, danach Dead-Letter;
   - Abschaltung des Ziels nach N Fehlschlägen in Folge;
@@ -422,7 +470,7 @@ Kunden (Tier A) lief bisher nur auf SQLite und brach auf PostgreSQL an der
 ersten Katalogabfrage ab. Sie arbeitet jetzt datenbankneutral im Firmenkontext.
 Offen ist AC-68 (B8): Nach einer Wiederherstellung einer älteren
 PostgreSQL-Sicherung müssen bereits erfolgte Löschungen erneut angewendet
-werden. Das Löschjournal gibt es heute nur für SQLite-Dateien.
+werden. Das Löschjournal im Serverbetrieb ist signiert und verkettet (B8).
 
 Offen in B5: Lebenszyklus der API-Versionen (`api.lifecycle_policy`,
 Owner-Entscheid).

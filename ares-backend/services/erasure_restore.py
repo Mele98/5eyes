@@ -120,4 +120,3 @@ def pending_journal_erasures(db, entries: list[dict[str, Any]]) -> list[str]:
         if row is not None and not row[0]:
             pending.append(client_id)
     return pending
-
