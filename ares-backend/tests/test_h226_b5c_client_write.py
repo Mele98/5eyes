@@ -13,7 +13,8 @@ Echte HTTP-Aufrufe als Machine Principal (DPoP). Belegt:
   ``machine:<client_id>`` in der Auditkette;
 * AC-38: serverseitige Validierung mit denselben Regeln wie die Oberflaeche;
   fremde Mandanten scheitern an der Objektpruefung;
-* Feldhoheit nur mit zwei Personen; Entzug wirkt sofort.
+* Feldhoheit nur als Vier-Augen-Entscheid zweier angemeldeter Personen
+  (tests/test_h226_dual_control.py); Entzug wirkt sofort.
 """
 from __future__ import annotations
 
@@ -21,21 +22,25 @@ import json
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError
 
 from core.reason_codes import DomainError
+from config import settings
 from services import integration_kernel
+from tests.test_h226_dual_control import POLICY, approve_action
 from tests.test_h226_b4a_machine_principal import env, keys  # noqa: F401
 from tests.test_h226_b5a_integration_kernel import call, kernel, problem, ref  # noqa: F401
 
 
+@pytest.fixture(autouse=True)
+def _four_eyes_policy(monkeypatch):
+    monkeypatch.setattr(settings, "dual_control_policy", POLICY, raising=False)
+
+
 def grant(env, *fields, client_id="crm-a-write", action="grant", tenant="t-a"):
-    with env.factory() as db:
-        for field in fields:
-            integration_kernel.set_field_authority(db, tenant_id=tenant, source_client_id=client_id,
-                                                   object_type="client", field=field, action=action,
-                                                   requested_by="ops-1", approved_by="sec-1")
-        db.commit()
+    """Feldhoheit nur ueber zwei angemeldete Personen (C-H260-01)."""
+    for field in fields:
+        approve_action(env.factory, "field_authority", {"source_client_id": client_id, "object_type": "client",
+                                                        "field": field, "action": action}, tenant=tenant)
 
 
 def etag_of(env, ares_id="k-a1", **kwargs):
@@ -107,10 +112,8 @@ def test_ares_exclusive_fields_can_neither_be_written_nor_granted(kernel, field,
     body = problem(patch(kernel, {"first_name": "Anna", field: value}, etag=etag_of(kernel)), 403,
                    "AUTHORITY_ARES_EXCLUSIVE")
     assert body["fields"] == [field]
-    with kernel.factory() as db, pytest.raises(DomainError) as exc:
-        integration_kernel.set_field_authority(db, tenant_id="t-a", source_client_id="crm-a-write",
-                                               object_type="client", field=field, action="grant",
-                                               requested_by="ops-1", approved_by="sec-1")
+    with pytest.raises(DomainError) as exc:
+        grant(kernel, field)
     assert exc.value.reason_code == "AUTHORITY_ARES_EXCLUSIVE"
     assert ledger_rows(kernel) == []
 
@@ -130,15 +133,10 @@ def test_write_without_or_after_revoked_authority_is_refused(kernel):
                  client_id="core-a").status_code == 200
 
 
-def test_authority_needs_two_people_and_a_registered_client_of_the_tenant(kernel):
-    with kernel.factory() as db, pytest.raises(IntegrityError):
-        integration_kernel.set_field_authority(db, tenant_id="t-a", source_client_id="crm-a-write",
-                                               object_type="client", field="first_name", action="grant",
-                                               requested_by="ops-1", approved_by="ops-1")
-    with kernel.factory() as db, pytest.raises(DomainError) as exc:
-        integration_kernel.set_field_authority(db, tenant_id="t-b", source_client_id="crm-a-write",
-                                               object_type="client", field="first_name", action="grant",
-                                               requested_by="ops-1", approved_by="sec-1")
+def test_authority_needs_a_registered_client_of_the_tenant(kernel):
+    """Zwei Personen: tests/test_h226_dual_control.py."""
+    with pytest.raises(DomainError) as exc:
+        grant(kernel, "first_name", tenant="t-b")
     assert exc.value.reason_code == "MACHINE_CLIENT_UNKNOWN"
 
 
@@ -242,20 +240,86 @@ def test_machine_scopes_never_reach_approvals():
                 "tenant_id"} & set(integration_kernel.CLIENT_WRITABLE_FIELDS)
 
 
-def test_operator_cli_grants_lists_and_revokes_authority(kernel, monkeypatch, capsys):
+def test_operator_cli_only_lists_authority(kernel, monkeypatch, capsys):
+    """Die CLI nimmt keine Personenangaben: Erteilen/Entziehen nur als
+    Vier-Augen-Entscheid (C-H260-01); Lesen bleibt."""
     import database
     from scripts import machine_clients as cli
 
     monkeypatch.setattr(database, "SessionLocal", kernel.factory)
-    assert cli.main(["authority", "--tenant", "t-a", "--client-id", "crm-a-write", "--field", "first_name",
-                     "--field", "language", "--set", "grant", "--requested-by", "ops-1",
-                     "--approved-by", "sec-1"]) == 0
-    assert json.loads(capsys.readouterr().out)["granted_fields"] == ["first_name", "language"]
-    assert cli.main(["authority", "--tenant", "t-a", "--client-id", "crm-a-write", "--field", "language",
-                     "--set", "revoke", "--requested-by", "ops-1", "--approved-by", "sec-1"]) == 0
+    grant(kernel, "first_name")
+    with pytest.raises(SystemExit):
+        cli.main(["authority", "--tenant", "t-a", "--client-id", "crm-a-write", "--field", "language",
+                  "--set", "grant", "--requested-by", "ops-1", "--approved-by", "sec-1"])
     capsys.readouterr()
     assert cli.main(["authority-list", "--tenant", "t-a", "--client-id", "crm-a-write"]) == 0
     assert json.loads(capsys.readouterr().out)["granted_fields"] == ["first_name"]
-    assert cli.main(["authority", "--tenant", "t-a", "--client-id", "crm-a-write", "--field", "notes",
-                     "--set", "grant", "--requested-by", "ops-1", "--approved-by", "sec-1"]) == 2
-    assert json.loads(capsys.readouterr().out) == {"error": "AUTHORITY_ARES_EXCLUSIVE"}
+
+
+def test_idempotency_fingerprint_includes_if_match(kernel):
+    """C-H260-03: gleicher Key und Body, aber andere Vorbedingung ist ein
+    anderer Befehl (422); gleicher Key, Body und If-Match replayt."""
+    grant(kernel, "first_name")
+    first_etag = etag_of(kernel)
+    assert patch(kernel, {"first_name": "Anna"}, etag=first_etag, key="cond").status_code == 200
+    replay = patch(kernel, {"first_name": "Anna"}, etag=first_etag, key="cond")
+    assert replay.status_code == 200 and replay.headers["Idempotent-Replayed"] == "true"
+    with kernel.factory() as db:
+        db.execute(text("UPDATE clients SET first_name = 'Zwischenstand', updated_at = 'later' WHERE id = 'k-a1'"))
+        db.commit()
+    second_etag = etag_of(kernel)
+    assert second_etag != first_etag
+    problem(patch(kernel, {"first_name": "Anna"}, etag=second_etag, key="cond"), 422, "IDEMPOTENCY_KEY_REUSED")
+    # Reihenfolge und Leerzeichen der Tags sind dieselbe Vorbedingung
+    assert integration_kernel.normalized_precondition(' "b" , "a",,') == integration_kernel.normalized_precondition(
+        '"a","b"')
+
+
+def test_identical_command_committed_while_waiting_is_replayed(monkeypatch):
+    """C-H260-02 (Dienstebene): wartet ein Befehl in der Fachwirkung auf die
+    Zeilensperre und committet derweil der identische Befehl, gilt dessen
+    Ergebnis -- nicht der Folgefehler 412."""
+    from types import SimpleNamespace
+
+    from core.reason_codes import ReasonCode
+
+    monkeypatch.setattr(integration_kernel.settings, "api_idempotency_retention_seconds", 3600)
+    monkeypatch.setattr(integration_kernel.settings, "api_idempotency_max_key_length", 64)
+    body = b'{"first_name":"Anna"}'
+    winner = SimpleNamespace(method="PATCH", path="/api/v1/clients/k", status_code=200,
+                             body_sha256=integration_kernel.command_sha256(
+                                 integration_kernel.canonical_body_sha256(body), '"e1"'),
+                             response_body=json.dumps({"id": "k"}))
+    state = {"visible": False}
+
+    class _Db:
+        def execute(self, *_args, **_kwargs):
+            return None
+
+        def query(self, _model):
+            return self
+
+        def filter(self, *_args):
+            return self
+
+        def one_or_none(self):
+            return winner if state["visible"] else None
+
+        def add(self, _row):
+            raise AssertionError("der Verlierer legt keinen zweiten Datensatz an")
+
+    def action():
+        state["visible"] = True
+        raise DomainError(ReasonCode.API_PRECONDITION_FAILED, "veraltet", http_status=412)
+
+    principal = SimpleNamespace(tenant_id="t-a", client_id="c")
+    assert integration_kernel.run_idempotent(_Db(), principal, key="same", method="PATCH",
+                                             path="/api/v1/clients/k", body=body, action=action,
+                                             precondition='"e1"') == (200, {"id": "k"}, True)
+    state["visible"] = False
+    with pytest.raises(DomainError) as exc:
+        integration_kernel.run_idempotent(_Db(), principal, key="same", method="PATCH", path="/api/v1/clients/k",
+                                          body=body, action=lambda: (_ for _ in ()).throw(
+                                              DomainError(ReasonCode.API_PRECONDITION_FAILED, "x", http_status=412)),
+                                          precondition='"e1"')
+    assert exc.value.reason_code == "API_PRECONDITION_FAILED"

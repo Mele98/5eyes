@@ -54,6 +54,7 @@ from tests.test_h226_b4a_machine_principal import (  # noqa: E402
     dpop_proof,
     headers,
 )
+from tests.test_h226_dual_control import POLICY, approve_action  # noqa: E402
 from tests.test_postgres_h226_b1_server_roles_live import server_db  # noqa: E402,F401
 
 NOW = "2026-12-06T09:00:00.000Z"
@@ -184,10 +185,10 @@ def _b5c_setup(machine_db, monkeypatch):
         db.flush()
         db.add(Client(id="k-a1", tenant_id="t-a", client_number="N-1", first_name="Test", last_name="A",
                       advisor_id="adv-a", created_at=NOW, updated_at=NOW))
-        integration_kernel.set_field_authority(db, tenant_id="t-a", source_client_id="crm-w", object_type="client",
-                                               field="first_name", action="grant", requested_by="ops-1",
-                                               approved_by="sec-1")
         db.commit()
+    monkeypatch.setattr(settings, "dual_control_policy", POLICY, raising=False)
+    approve_action(lambda: Session(bind=machine_db["owner"]), "field_authority",
+                   {"source_client_id": "crm-w", "object_type": "client", "field": "first_name", "action": "grant"})
 
 
 def _b5c_call(machine_db, method, path, *, body=None, extra=None):
@@ -239,6 +240,58 @@ def test_b5c_concurrent_writes_with_the_same_etag_take_effect_once(machine_db, m
     with machine_db["owner"].connect() as conn:
         assert conn.execute(text("SELECT first_name FROM clients WHERE id = 'k-a1'")).scalar() == winner
         assert conn.execute(text("SELECT count(*) FROM sync_ledger WHERE operation = 'update'")).scalar() == 1
+
+
+def test_b5c_concurrent_identical_commands_act_once_and_replay(machine_db, monkeypatch):
+    """C-H260-02: derselbe Befehl (gleicher Key, Body und If-Match) gleichzeitig
+    ueber zwei Verbindungen -> genau eine Wirkung, beide Antworten 200 mit
+    demselben Ergebnis, eine davon als Replay. Der zweite Befehl wartet vor
+    der Key-Pruefung (Advisory-Sperre) und fuehrt die Fachwirkung nie aus."""
+    import time
+
+    from services import integration_kernel
+
+    _b5c_setup(machine_db, monkeypatch)
+    etag = _b5c_call(machine_db, "GET", "/api/v1/clients/k-a1").headers["ETag"]
+    original, calls = integration_kernel.update_client, []
+
+    def _slow(*args, **kwargs):  # Fenster: der erste haelt Sperre und Zeile
+        calls.append(1)
+        time.sleep(1.0)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(integration_kernel, "update_client", _slow)
+    barrier, results = threading.Barrier(2), []
+
+    def _run():
+        barrier.wait()
+        results.append(_b5c_call(machine_db, "PATCH", "/api/v1/clients/k-a1", body={"first_name": "Anna"},
+                                 extra={"If-Match": etag, "Idempotency-Key": "same-command"}))
+
+    threads = [threading.Thread(target=_run) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=60)
+    assert [r.status_code for r in results] == [200, 200], [r.text for r in results]
+    assert sorted(r.headers.get("Idempotent-Replayed", "false") for r in results) == ["false", "true"]
+    assert results[0].json() == results[1].json()
+    assert len(calls) == 1
+    with machine_db["owner"].connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM sync_ledger WHERE operation = 'update'")).scalar() == 1
+
+
+def test_b5c_same_key_with_a_different_if_match_is_another_command(machine_db, monkeypatch):
+    """C-H260-03 auf PostgreSQL: gleicher Key und Body, anderes If-Match -> 422."""
+    _b5c_setup(machine_db, monkeypatch)
+    first_etag = _b5c_call(machine_db, "GET", "/api/v1/clients/k-a1").headers["ETag"]
+    first = _b5c_call(machine_db, "PATCH", "/api/v1/clients/k-a1", body={"first_name": "Anna"},
+                      extra={"If-Match": first_etag, "Idempotency-Key": "cond-1"})
+    assert first.status_code == 200, first.text
+    second_etag = _b5c_call(machine_db, "GET", "/api/v1/clients/k-a1").headers["ETag"]
+    reused = _b5c_call(machine_db, "PATCH", "/api/v1/clients/k-a1", body={"first_name": "Anna"},
+                       extra={"If-Match": second_etag, "Idempotency-Key": "cond-1"})
+    assert reused.status_code == 422 and reused.json()["reason_code"] == "IDEMPOTENCY_KEY_REUSED"
 
 
 @pytest.mark.parametrize("statement", [
@@ -305,3 +358,64 @@ def test_b6_concurrent_apply_of_one_import_job_takes_effect_once(machine_db, mon
     assert sorted(r.status_code for r in results) == [200, 409], [r.text for r in results]
     with machine_db["owner"].connect() as conn:
         assert conn.execute(text("SELECT count(*) FROM sync_ledger WHERE operation = 'update'")).scalar() == 1
+
+
+@pytest.mark.parametrize("statement", [
+    "UPDATE dual_control_requests SET status = 'rejected'", "UPDATE dual_control_requests SET payload = '{}'",
+    "DELETE FROM dual_control_requests",
+])
+def test_dual_control_decisions_are_final_on_postgres(machine_db, monkeypatch, statement):
+    """C-H260-01: freigegebene Entscheide sind auch fuer den Owner fest."""
+    _b5c_setup(machine_db, monkeypatch)
+    with pytest.raises(DBAPIError), machine_db["owner"].begin() as conn:
+        conn.execute(text(statement))
+
+
+def test_dual_control_concurrent_approvals_take_effect_once(machine_db, monkeypatch):
+    """Zwei gleichzeitige Freigaben desselben Antrags (zwei Verbindungen): der
+    Antrag ist gesperrt (FOR UPDATE), genau eine wirkt, die andere sieht
+    DUAL_CONTROL_NOT_PENDING; genau ein Feldhoheits-Ereignis."""
+    import time
+
+    from core.reason_codes import DomainError
+    from models.users import User
+    from services import dual_control
+    from tests.test_h226_dual_control import add_person
+
+    _b5c_setup(machine_db, monkeypatch)
+    with Session(bind=machine_db["owner"]) as db:
+        add_person(db, "officer-c-t-a")
+        request = dual_control.create_request(db, db.get(User, "officer-a-t-a"), "field_authority",
+                                              {"source_client_id": "crm-w", "object_type": "client",
+                                               "field": "last_name", "action": "grant"})
+        db.commit()
+        request_id = request.id
+    original = dual_control._flush
+
+    def _slow_flush(db):
+        original(db)
+        time.sleep(0.5)
+
+    monkeypatch.setattr(dual_control, "_flush", _slow_flush)
+    barrier, outcomes = threading.Barrier(2), []
+
+    def _approve(uid):
+        barrier.wait()
+        with Session(bind=machine_db["owner"]) as db:
+            try:
+                dual_control.approve_request(db, db.get(User, uid), request_id)
+                db.commit()
+                outcomes.append("approved")
+            except DomainError as exc:
+                db.rollback()
+                outcomes.append(str(exc.reason_code))
+
+    threads = [threading.Thread(target=_approve, args=(uid,)) for uid in ("officer-b-t-a", "officer-c-t-a")]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=60)
+    assert sorted(outcomes) == ["DUAL_CONTROL_NOT_PENDING", "approved"], outcomes
+    with machine_db["owner"].connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM api_field_authority_events WHERE field = 'last_name'")
+                            ).scalar() == 1

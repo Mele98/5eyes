@@ -44,6 +44,7 @@ from core.reason_codes import DomainError, ReasonCode
 from database import check_worker_fence, system_session
 from models.integration import EventDelivery, EventDeliveryAttempt, EventOutbox, EventSubscription
 from models.machine_auth import MachineClient
+from services import dual_control
 from services.audit import EVENT_TYPES
 
 SIGNATURE_SCHEME = "standard-webhooks-v1a"
@@ -185,35 +186,96 @@ def send_https(target: Target, headers: dict, body: bytes, timeout: float) -> in
         connection.close()
 
 
-# --- Abonnements (Betreiber-CLI) ------------------------------------------------
+# --- Abonnements (Vier-Augen, C-H270-01) -----------------------------------------
+# Anlegen und Wieder-Aktivieren eines Webhook-Ziels sind Vier-Augen-Entscheide
+# zweier angemeldeter Personen (services/dual_control): Person A stellt den
+# Antrag, Person B gibt ihn in einer eigenen Anfrage frei; erst dann entsteht
+# bzw. wirkt das Abonnement. Abschalten bleibt sofort moeglich (sichere
+# Richtung); eine automatische Abschaltung (AC-48) wird nur per neuem
+# Vier-Augen-Entscheid wieder aufgehoben.
 
-def create_subscription(db: Session, *, tenant_id: str, source_client_id: str, target_url: str, event_types,
-                        requested_by: str, approved_by: str) -> EventSubscription:
+def _prepare_subscription(db: Session, tenant_id: str, params: dict) -> tuple[str, dict]:
+    if set(params) - {"source_client_id", "target_url", "event_types"}:
+        raise DomainError(ReasonCode.API_BODY_INVALID, "Erwartet: source_client_id, target_url, event_types.",
+                          http_status=422)
+    source_client_id = str(params.get("source_client_id") or "").strip()
+    target_url = str(params.get("target_url") or "").strip()
+    event_types = params.get("event_types")
     check_target_url(target_url)
-    types = sorted({str(t) for t in event_types})
+    types = sorted({str(t) for t in event_types}) if isinstance(event_types, list) else []
     if not types or set(types) - set(EVENT_TYPES.values()):
         raise DomainError(ReasonCode.API_BODY_INVALID, "Unbekannter Ereignistyp.", http_status=422)
     if db.query(MachineClient).filter(MachineClient.client_id == source_client_id,
                                       MachineClient.tenant_id == tenant_id).one_or_none() is None:
         raise DomainError(ReasonCode.MACHINE_CLIENT_UNKNOWN, "Integrationsclient im Mandanten unbekannt.",
                           http_status=404)
+    return f"{source_client_id}|{target_url}", {"source_client_id": source_client_id, "target_url": target_url,
+                                                "event_types": types}
+
+
+def _execute_subscription(db: Session, request, params: dict) -> dict:
     now = _iso_now()
-    row = EventSubscription(id=str(uuid.uuid4()), tenant_id=tenant_id, source_client_id=source_client_id,
-                            target_url=target_url, event_types=json.dumps(types), status="active",
-                            consecutive_failures=0, requested_by=requested_by, approved_by=approved_by,
+    row = EventSubscription(id=str(uuid.uuid4()), tenant_id=request.tenant_id,
+                            source_client_id=params["source_client_id"], target_url=params["target_url"],
+                            event_types=json.dumps(params["event_types"]), status="active", consecutive_failures=0,
+                            requested_by=request.requested_by_user_id, approved_by=request.decided_by_user_id,
                             created_at=now, updated_at=now)
     db.add(row)
     db.flush()
-    return row
+    return {"subscription_id": row.id, "status": row.status}
+
+
+def create_subscription(db: Session, current_user, *, source_client_id: str, target_url: str,
+                        event_types) -> "dual_control.DualControlRequest":
+    """Antrag auf ein neues Webhook-Ziel durch die angemeldete Person
+    ``current_user`` (Person A). Wirksam erst nach ``approve_request`` einer
+    anderen angemeldeten Person (dual_control). Committet nicht."""
+    return dual_control.create_request(db, current_user, "webhook_subscribe", {
+        "source_client_id": source_client_id, "target_url": target_url, "event_types": list(event_types)})
+
+
+def _prepare_reactivation(db: Session, tenant_id: str, params: dict) -> tuple[str, dict]:
+    subscription_id = str(params.get("subscription_id") or "").strip()
+    if set(params) - {"subscription_id"} or not subscription_id:
+        raise DomainError(ReasonCode.API_BODY_INVALID, "Erwartet: subscription_id.", http_status=422)
+    row = db.query(EventSubscription).filter(EventSubscription.id == subscription_id,
+                                             EventSubscription.tenant_id == tenant_id).one_or_none()
+    if row is None:
+        raise DomainError(ReasonCode.API_OBJECT_NOT_FOUND, "Abonnement im Mandanten unbekannt.", http_status=404)
+    if row.status != "disabled":
+        raise DomainError(ReasonCode.DUAL_CONTROL_STATE_CHANGED, "Nur ein abgeschaltetes Abonnement kann wieder "
+                          "aktiviert werden.", http_status=409)
+    check_target_url(row.target_url)
+    # Bindung an den Stand: aendert sich das Abonnement bis zur Freigabe, sperrt sie.
+    return f"{row.id}|{row.target_url}|{row.event_types}|{row.disabled_reason}|{row.updated_at}", {
+        "subscription_id": row.id}
+
+
+def _execute_reactivation(db: Session, request, params: dict) -> dict:
+    row = db.query(EventSubscription).filter(EventSubscription.id == params["subscription_id"],
+                                             EventSubscription.tenant_id == request.tenant_id).one()
+    row.status, row.disabled_reason, row.consecutive_failures = "active", None, 0
+    row.updated_at = _iso_now()
+    db.flush()
+    return {"subscription_id": row.id, "status": row.status}
+
+
+dual_control.register_action(dual_control.ActionSpec(
+    name="webhook_subscribe", block_reason=ReasonCode.DUAL_CONTROL_POLICY_MISSING,
+    prepare=_prepare_subscription, execute=_execute_subscription))
+dual_control.register_action(dual_control.ActionSpec(
+    name="webhook_reactivate", block_reason=ReasonCode.DUAL_CONTROL_POLICY_MISSING,
+    prepare=_prepare_reactivation, execute=_execute_reactivation))
 
 
 def set_subscription_status(db: Session, row: EventSubscription, status: str, reason: str | None = None) -> None:
-    if status not in ("active", "disabled"):
-        raise ValueError(status)
+    """Nur Abschalten (Betreiber oder automatisch); Wieder-Aktivieren ist der
+    Vier-Augen-Entscheid ``webhook_reactivate``."""
+    if status != "disabled":
+        raise DomainError(ReasonCode.DUAL_CONTROL_NOT_APPROVED, "Wieder-Aktivieren nur per Vier-Augen-Entscheid "
+                          "(webhook_reactivate).", http_status=409)
     row.status = status
-    row.disabled_reason = reason if status == "disabled" else None
-    if status == "active":
-        row.consecutive_failures = 0
+    row.disabled_reason = reason
     row.updated_at = _iso_now()
     db.flush()
 

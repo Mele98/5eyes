@@ -27,6 +27,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import time
@@ -34,8 +35,8 @@ import uuid
 from datetime import datetime, timezone
 from typing import Callable
 
-from sqlalchemy import delete
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import delete, text
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from config import settings
@@ -47,10 +48,12 @@ from models.integration import ApiFieldAuthorityEvent, ApiIdempotencyRecord, Ext
 from models.machine_auth import MachineClient
 from pydantic import ValidationError
 from schemas.clients import ClientUpdate
+from services import dual_control
 from services.audit import log
-from services.machine_auth import MachinePrincipal
+from services.machine_auth import (MachinePrincipal, machine_scopes, register_machine_client,
+                                   set_machine_client_status)
 from services.privacy_erasure import evidence_types_for_table, restricted_evidence_types
-from services.tenant_context import set_tenant_context
+from services.tenant_context import is_postgres_bind, set_tenant_context
 
 OBJECT_TYPES = {"client": Client}
 _KEY_RE = re.compile(r"^[A-Za-z0-9._:-]+$")
@@ -89,17 +92,49 @@ def _policy() -> tuple[int, int]:
     return int(retention), int(max_length)
 
 
+def normalized_precondition(value: str | None) -> str | None:
+    """``If-Match`` als Teil der Befehlsidentitaet: Tags getrimmt, ohne
+    Leereintraege, sortiert und dedupliziert (C-H260-03)."""
+    if value is None:
+        return None
+    return ",".join(sorted({tag.strip() for tag in value.split(",") if tag.strip()}))
+
+
+def command_sha256(body_hash: str, precondition: str | None) -> str:
+    """Fingerabdruck des Befehls: ohne Vorbedingung der Body-Hash, mit
+    Vorbedingung Body-Hash plus normalisiertes ``If-Match`` (gespeichert in
+    ``api_idempotency_records.body_sha256``)."""
+    if precondition is None:
+        return body_hash
+    return evidence_hash({"body_sha256": body_hash, "if_match": precondition}, scheme=SCHEME_V1)
+
+
+def _serialize_command(db: Session, principal: MachinePrincipal, key: str) -> None:
+    """C-H260-02: identische Befehle (Mandant, Client, Key) laufen nacheinander.
+    PostgreSQL: transaktionsgebundene Advisory-Sperre vor der Key-Pruefung --
+    ein paralleler Befehl wartet bis Commit/Rollback des ersten und sieht
+    danach dessen Ergebnis. SQLite serialisiert Schreiber ohnehin."""
+    if not is_postgres_bind(db):
+        return
+    digest = hashlib.sha256(f"api-idempotency|{principal.tenant_id}|{principal.client_id}|{key}".encode()).digest()
+    db.execute(text("SELECT pg_advisory_xact_lock(:lock_id)"),
+               {"lock_id": int.from_bytes(digest[:8], "big", signed=True)})
+
+
 def run_idempotent(db: Session, principal: MachinePrincipal, *, key: str | None, method: str, path: str,
-                   body: bytes, action: Callable[[], tuple[int, dict]]) -> tuple[int, dict, bool]:
+                   body: bytes, action: Callable[[], tuple[int, dict]],
+                   precondition: str | None = None) -> tuple[int, dict, bool]:
     """Fuehrt ``action`` hoechstens einmal je Key aus. Rueckgabe: Status, Body,
-    ``replayed``. ``action`` schreibt nur in die Session, committet nicht."""
+    ``replayed``. ``action`` schreibt nur in die Session, committet nicht.
+    ``precondition``: ``If-Match`` konditionaler Befehle (gehoert zur
+    Befehlsidentitaet)."""
     retention, max_length = _policy()
     key = (key or "").strip()
     if not key:
         raise DomainError(ReasonCode.IDEMPOTENCY_KEY_REQUIRED, "Header Idempotency-Key fehlt.", http_status=400)
     if len(key) > max_length or not _KEY_RE.match(key):
         raise DomainError(ReasonCode.IDEMPOTENCY_KEY_INVALID, "Idempotency-Key ist ungueltig.", http_status=400)
-    body_hash = canonical_body_sha256(body)
+    body_hash = command_sha256(canonical_body_sha256(body), normalized_precondition(precondition))
     now = int(_now())
 
     def _existing() -> ApiIdempotencyRecord | None:
@@ -115,11 +150,23 @@ def run_idempotent(db: Session, principal: MachinePrincipal, *, key: str | None,
                               "Idempotency-Key wurde bereits fuer einen anderen Befehl verwendet.", http_status=422)
         return record.status_code, json.loads(record.response_body), True
 
+    _serialize_command(db, principal, key)
     db.execute(delete(ApiIdempotencyRecord).where(ApiIdempotencyRecord.expires_at < now))
     record = _existing()
     if record is not None:
         return _replay(record)
-    status, response = action()
+    try:
+        status, response = action()
+    except DomainError:
+        # Ein identischer Befehl kann waehrend des Wartens (Zeilensperre)
+        # committet haben: dann gilt dessen Ergebnis, nicht unser Folgefehler.
+        try:
+            record = _existing()
+        except SQLAlchemyError:
+            record = None  # Transaktion bereits abgebrochen: urspruenglicher Fehler gilt
+        if record is not None:
+            return _replay(record)
+        raise
     db.add(ApiIdempotencyRecord(
         id=str(uuid.uuid4()), tenant_id=principal.tenant_id, source_client_id=principal.client_id, idempotency_key=key, method=method,
         path=path, body_sha256=body_hash, status_code=status,
@@ -305,33 +352,108 @@ def granted_fields(db: Session, tenant_id: str, source_client_id: str, object_ty
     return granted
 
 
-def set_field_authority(db: Session, *, tenant_id: str, source_client_id: str, object_type: str, field: str,
-                        action: str, requested_by: str, approved_by: str) -> ApiFieldAuthorityEvent:
-    """Erteilt oder entzieht Feldhoheit (Betreiber-CLI). Vier-Augen per CHECK;
-    nur Felder der Obergrenze; der Client muss im Mandanten registriert sein.
-    Committet nicht."""
-    if action not in ("grant", "revoke"):
-        raise ValueError(action)
-    if field not in WRITABLE_FIELDS.get(object_type, ()):
+def _prepare_field_authority(db: Session, tenant_id: str, params: dict) -> tuple[str, dict]:
+    """Vier-Augen-Aktion ``field_authority``: Parameter pruefen (nur Felder der
+    Obergrenze, Client im Mandanten registriert)."""
+    unknown = sorted(set(params) - {"source_client_id", "object_type", "field", "action"})
+    canonical = {name: str(params.get(name) or "").strip()
+                 for name in ("source_client_id", "object_type", "field", "action")}
+    if unknown or not all(canonical.values()) or canonical["action"] not in ("grant", "revoke"):
+        raise DomainError(ReasonCode.API_BODY_INVALID, "Erwartet: source_client_id, object_type, field, "
+                          "action (grant|revoke).", http_status=422)
+    if canonical["field"] not in WRITABLE_FIELDS.get(canonical["object_type"], ()):
         raise DomainError(ReasonCode.AUTHORITY_ARES_EXCLUSIVE, "Dieses Feld fuehrt ausschliesslich Ares.",
                           http_status=422)
-    registration = db.query(MachineClient).filter(MachineClient.client_id == source_client_id,
+    registration = db.query(MachineClient).filter(MachineClient.client_id == canonical["source_client_id"],
                                                   MachineClient.tenant_id == tenant_id).one_or_none()
     if registration is None:
         raise DomainError(ReasonCode.MACHINE_CLIENT_UNKNOWN, "Integrationsclient im Mandanten unbekannt.",
                           http_status=404)
-    latest = _authority_events(db, tenant_id, source_client_id, object_type, field).first()
+    subject = "/".join((canonical["source_client_id"], canonical["object_type"], canonical["field"]))
+    return subject, canonical
+
+
+def _execute_field_authority(db: Session, request, params: dict) -> dict:
+    """Wirkung einer freigegebenen Feldhoheit: neues Ereignis mit Antrag und
+    beiden Benutzern. Committet nicht."""
+    latest = _authority_events(db, request.tenant_id, params["source_client_id"], params["object_type"],
+                               params["field"]).first()
     event_row = ApiFieldAuthorityEvent(
-        id=str(uuid.uuid4()), tenant_id=tenant_id, source_client_id=source_client_id, object_type=object_type,
-        field=field, sequence=(latest.sequence + 1) if latest is not None else 1, action=action,
-        requested_by=requested_by, approved_by=approved_by, created_at=_iso_now())
+        id=str(uuid.uuid4()), tenant_id=request.tenant_id, source_client_id=params["source_client_id"],
+        object_type=params["object_type"], field=params["field"],
+        sequence=(latest.sequence + 1) if latest is not None else 1, action=params["action"],
+        request_id=request.id, requested_by=request.requested_by_user_id, approved_by=request.decided_by_user_id,
+        created_at=_iso_now())
     db.add(event_row)
     try:
         db.flush()
     except IntegrityError as exc:
         raise_if_check_violation(exc)
         raise
-    return event_row
+    return {"event_id": event_row.id, "sequence": event_row.sequence, "action": event_row.action}
+
+
+dual_control.register_action(dual_control.ActionSpec(
+    name="field_authority", block_reason=ReasonCode.DUAL_CONTROL_POLICY_MISSING,
+    prepare=_prepare_field_authority, execute=_execute_field_authority))
+
+
+def _prepare_machine_client_register(db: Session, tenant_id: str, params: dict) -> tuple[str, dict]:
+    """Vier-Augen-Aktion ``machine_client_register``: neuer Integrationsclient."""
+    unknown = sorted(set(params) - {"client_id", "display_name", "scopes", "dpop_jkt_pins"})
+    client_id = str(params.get("client_id") or "").strip()
+    display_name = str(params.get("display_name") or "").strip()
+    scopes, pins = params.get("scopes"), params.get("dpop_jkt_pins")
+    if (unknown or not client_id or not display_name or not isinstance(scopes, list)
+            or not (pins is None or isinstance(pins, list))):
+        raise DomainError(ReasonCode.API_BODY_INVALID, "Erwartet: client_id, display_name, scopes (Liste), "
+                          "optional dpop_jkt_pins (Liste).", http_status=422)
+    if db.query(MachineClient).filter(MachineClient.client_id == client_id).one_or_none() is not None:
+        raise DomainError(ReasonCode.MACHINE_CLIENT_EXISTS, "client_id ist bereits registriert.", http_status=409)
+    canonical = {"client_id": client_id, "display_name": display_name,
+                 "scopes": machine_scopes(scopes),
+                 "dpop_jkt_pins": None if pins is None else sorted({str(pin) for pin in pins if str(pin)})}
+    return client_id, canonical
+
+
+def _execute_machine_client_register(db: Session, request, params: dict) -> dict:
+    client = register_machine_client(
+        db, tenant_id=request.tenant_id, client_id=params["client_id"], display_name=params["display_name"],
+        scopes=params["scopes"], requested_by=request.requested_by_user_id, approved_by=request.decided_by_user_id,
+        dpop_jkt_pins=params["dpop_jkt_pins"])
+    return {"client_id": client.client_id, "status": client.status}
+
+
+def _suspended_client(db: Session, tenant_id: str, params: dict) -> tuple[str, dict]:
+    """Vier-Augen-Aktion ``machine_client_reactivate``: nur ein gesperrter
+    Client des Mandanten; ``revoked`` ist endgueltig."""
+    client_id = str(params.get("client_id") or "").strip()
+    if set(params) - {"client_id"} or not client_id:
+        raise DomainError(ReasonCode.API_BODY_INVALID, "Erwartet: client_id.", http_status=422)
+    client = db.query(MachineClient).filter(MachineClient.client_id == client_id,
+                                            MachineClient.tenant_id == tenant_id).one_or_none()
+    if client is None:
+        raise DomainError(ReasonCode.MACHINE_CLIENT_UNKNOWN, "Integrationsclient im Mandanten unbekannt.",
+                          http_status=404)
+    if client.status != "suspended":
+        raise DomainError(ReasonCode.DUAL_CONTROL_STATE_CHANGED, "Nur ein gesperrter Client kann wieder "
+                          "freigegeben werden.", http_status=409)
+    return client_id, {"client_id": client_id}
+
+
+def _execute_machine_client_reactivate(db: Session, request, params: dict) -> dict:
+    client = db.query(MachineClient).filter(MachineClient.client_id == params["client_id"],
+                                            MachineClient.tenant_id == request.tenant_id).one()
+    set_machine_client_status(db, client, "active")
+    return {"client_id": client.client_id, "status": client.status}
+
+
+dual_control.register_action(dual_control.ActionSpec(
+    name="machine_client_register", block_reason=ReasonCode.DUAL_CONTROL_POLICY_MISSING,
+    prepare=_prepare_machine_client_register, execute=_execute_machine_client_register))
+dual_control.register_action(dual_control.ActionSpec(
+    name="machine_client_reactivate", block_reason=ReasonCode.DUAL_CONTROL_POLICY_MISSING,
+    prepare=_suspended_client, execute=_execute_machine_client_reactivate))
 
 
 # --- Schreiben von Kundenstammdaten (B5c) ---------------------------------------

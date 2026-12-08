@@ -32,6 +32,7 @@ from config import Settings, settings
 from core.reason_codes import DomainError
 from services import event_delivery as ev
 from services.postgres_rls import import_tenant_models
+from tests.test_h226_dual_control import POLICY, approve_action
 
 NOW = "2026-12-08T08:00:00.000Z"
 
@@ -54,6 +55,7 @@ EVENT_VALUES = {
 def events_on(monkeypatch):
     for key, value in EVENT_VALUES.items():
         monkeypatch.setattr(settings, key, value, raising=False)
+    monkeypatch.setattr(settings, "dual_control_policy", POLICY, raising=False)
     monkeypatch.setattr(ev, "_public", lambda address: address == "8.8.8.8" or address.startswith("8.8."))
 
 
@@ -95,10 +97,12 @@ def _log(db, table="clients", action="UPDATE", record="k-t-a", tenant="t-a"):
 
 
 def _subscribe(db, types=("client.updated",), url="https://crm.bank.example/ares"):
-    row = ev.create_subscription(db, tenant_id="t-a", source_client_id="crm-a", target_url=url,
-                                 event_types=types, requested_by="ops-1", approved_by="sec-1")
+    """Abonnement nur per Vier-Augen-Entscheid zweier angemeldeter Personen."""
     db.commit()
-    return row
+    result = approve_action(lambda: Session(bind=db.get_bind()), "webhook_subscribe",
+                            {"source_client_id": "crm-a", "target_url": url, "event_types": list(types)})
+    db.expire_all()
+    return db.get(ev.EventSubscription, result["subscription_id"])
 
 
 # --- Konfiguration --------------------------------------------------------------
@@ -360,37 +364,75 @@ def test_outbox_and_delivery_audit_are_immutable(db, table):
 # --- Abonnements ----------------------------------------------------------------
 
 def test_subscription_rules(db):
-    from sqlalchemy.exc import IntegrityError
+    from models.users import User
+    from services import dual_control
+    from tests.test_h226_dual_control import ensure_officers
 
-    for url in ("http://crm.bank.example/x", "https://other.example/x"):
+    ensure_officers(db)
+    db.commit()
+    officer = db.get(User, "officer-a-t-a")
+    for params in ({"target_url": "http://crm.bank.example/x"}, {"target_url": "https://other.example/x"},
+                   {"event_types": ["client.read"]}, {"source_client_id": "crm-fremd"}):
+        full = {"source_client_id": "crm-a", "target_url": "https://crm.bank.example/x",
+                "event_types": ["client.updated"], **params}
         with pytest.raises(DomainError):
-            ev.create_subscription(db, tenant_id="t-a", source_client_id="crm-a", target_url=url,
-                                   event_types=["client.updated"], requested_by="a", approved_by="b")
-    with pytest.raises(DomainError):
-        ev.create_subscription(db, tenant_id="t-a", source_client_id="crm-a", target_url="https://crm.bank.example/x",
-                               event_types=["client.read"], requested_by="a", approved_by="b")
-    with pytest.raises(DomainError):  # Client eines anderen Mandanten
-        ev.create_subscription(db, tenant_id="t-b", source_client_id="crm-a", target_url="https://crm.bank.example/x",
-                               event_types=["client.updated"], requested_by="a", approved_by="b")
-    with pytest.raises(IntegrityError):
-        ev.create_subscription(db, tenant_id="t-a", source_client_id="crm-a", target_url="https://crm.bank.example/x",
-                               event_types=["client.updated"], requested_by="a", approved_by="a")
+            dual_control.create_request(db, officer, "webhook_subscribe", full)
+        db.rollback()
 
 
-def test_operator_cli_adds_lists_and_disables(db, monkeypatch, capsys):
+def test_subscription_needs_two_authenticated_people(db):
+    """C-H270-01: ein Antrag (Person A, angemeldet) bewirkt nichts; dieselbe
+    Person kann nicht freigeben; erst Person B aktiviert. Die Zeile bindet
+    beide Benutzer."""
+    from models.users import User
+    from services import dual_control
+    from tests.test_h226_dual_control import ensure_officers
+
+    ensure_officers(db)
+    db.commit()
+    request = ev.create_subscription(db, db.get(User, "officer-a-t-a"), source_client_id="crm-a",
+                                     target_url="https://crm.bank.example/x", event_types=["client.updated"])
+    db.commit()
+    assert db.query(ev.EventSubscription).count() == 0
+    with pytest.raises(DomainError) as same:
+        dual_control.approve_request(db, db.get(User, "officer-a-t-a"), request.id)
+    assert same.value.reason_code == "DUAL_CONTROL_SAME_PERSON"
+    db.rollback()
+    _request, result = dual_control.approve_request(db, db.get(User, "officer-b-t-a"), request.id)
+    db.commit()
+    row = db.get(ev.EventSubscription, result["subscription_id"])
+    assert (row.status, row.requested_by, row.approved_by) == ("active", "officer-a-t-a", "officer-b-t-a")
+
+
+def test_reactivation_after_automatic_shutdown_needs_a_new_decision(db):
+    """C-H270-01: Abschalten sofort; Wieder-Aktivieren nur per neuem
+    Vier-Augen-Entscheid -- nie direkt, nie durch eine Person allein."""
+    sub = _subscribe(db)
+    ev.set_subscription_status(db, sub, "disabled", "failure_threshold")
+    db.commit()
+    with pytest.raises(DomainError) as direct:
+        ev.set_subscription_status(db, sub, "active")
+    assert direct.value.reason_code == "DUAL_CONTROL_NOT_APPROVED"
+    db.rollback()
+    approve_action(lambda: Session(bind=db.get_bind()), "webhook_reactivate", {"subscription_id": sub.id})
+    db.expire_all()
+    assert (sub.status, sub.disabled_reason, sub.consecutive_failures) == ("active", None, 0)
+
+
+def test_operator_cli_lists_and_disables_but_never_adds_or_activates(db, monkeypatch, capsys):
     import database
     from scripts import event_subscriptions as cli
 
+    sub = _subscribe(db)
     monkeypatch.setattr(database, "SessionLocal", lambda: Session(bind=db.get_bind()))
-    assert cli.main(["add", "--tenant", "t-a", "--client-id", "crm-a", "--url", "https://hooks.bank.example/e",
-                     "--type", "client.updated", "--requested-by", "ops-1", "--approved-by", "sec-1"]) == 0
-    created = json.loads(capsys.readouterr().out)
-    assert created["status"] == "active" and created["event_types"] == ["client.updated"]
-    assert cli.main(["status", "--id", created["id"], "--set", "disabled"]) == 0
+    for argv in (["add", "--tenant", "t-a", "--client-id", "crm-a", "--url", "https://hooks.bank.example/e",
+                  "--type", "client.updated", "--requested-by", "ops-1", "--approved-by", "sec-1"],
+                 ["status", "--id", sub.id, "--set", "active"]):
+        with pytest.raises(SystemExit):
+            cli.main(argv)
+    capsys.readouterr()
+    assert cli.main(["status", "--id", sub.id, "--set", "disabled"]) == 0
     assert json.loads(capsys.readouterr().out)["disabled_reason"] == "operator"
-    assert cli.main(["add", "--tenant", "t-a", "--client-id", "crm-a", "--url", "https://evil.example/e",
-                     "--type", "client.updated", "--requested-by", "ops-1", "--approved-by", "sec-1"]) == 2
-    assert json.loads(capsys.readouterr().out) == {"error": "WEBHOOK_TARGET_NOT_ALLOWED"}
 
 
 def test_egress_channel_takes_the_allowlist(events_on):
