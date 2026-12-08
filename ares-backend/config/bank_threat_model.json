@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "register_version": "2026-12-08.2",
+  "register_version": "2026-12-08.3",
   "title": "Bedrohungsmodell Selbstbetrieb und Integration (H-226 B0)",
   "method": "STRIDE je Vertrauensgrenze: jede Grenze deckt alle sechs Klassen ab, entweder mit Missbrauchsfaellen oder mit einer begruendeten Disposition (stride_dispositions). status=existing verlangt konkrete Testdateien (evidence) und Testfunktionen (evidence_tests); status=planned wird im genannten Paket mit Negativtest geschlossen. Ein Paket ist erst abgeschlossen, wenn alle seine Faelle existing sind.",
   "stride": {
@@ -637,22 +637,36 @@
       "boundary": "TB-06",
       "stride": "D",
       "scenario": "Zwei Worker fuehren denselben Job doppelt aus.",
-      "control": "DB-Lease mit Ablauf, monotonem Fencing-Token und eindeutiger Execution-ID.",
+      "control": "DB-Lease mit Ablauf (worker.lease_policy) und monotonem Fencing-Token zusaetzlich zur Advisory-Sperre; Heartbeat verlaengert nur die eigene, gueltige Lease, sonst beendet sich der Worker; jede Systemsitzung prueft das Token vor dem Commit, Webhooks vor dem Versand; eindeutige Execution-ID je Job (job_executions).",
       "package": "B8",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b8_worker_fencing.py",
+        "ares-backend/tests/test_postgres_h226_b8_restore_probe_live.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b8_worker_fencing.py::test_lease_takeover_raises_the_token_and_fences_the_old_holder",
+        "ares-backend/tests/test_h226_b8_worker_fencing.py::test_old_holder_cannot_commit_through_a_system_session",
+        "ares-backend/tests/test_h226_b8_worker_fencing.py::test_an_expired_lease_fences_even_its_own_holder",
+        "ares-backend/tests/test_h226_b8_worker_fencing.py::test_job_executions_record_token_and_outcome",
+        "ares-backend/tests/test_postgres_h226_b8_restore_probe_live.py::test_second_worker_takes_over_only_after_expiry_and_fences_the_first"
+      ]
     },
     {
       "id": "AC-31",
       "boundary": "TB-06",
       "stride": "T",
       "scenario": "Restore mit falschen Schluesseln oder unvollstaendigen Mandanten wird produktiv gesetzt.",
-      "control": "Restore-Probe prueft Schema, RLS, Auditketten, Tenantzaehlung, Schluesselzugriff und Fachhashes isoliert.",
+      "control": "Restore-Probe (scripts/server_restore_probe.py) gegen die wiederhergestellte Datenbank: Schema-Revision, RLS je Mandantentabelle, Auditkette, Mandantenzaehlung, Entpacken jedes Mandantenschluessels, Integritaet der Beratungsentscheide, Loeschjournal; Exit 2 bei jedem Befund.",
       "package": "B8",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_postgres_h226_b8_restore_probe_live.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_postgres_h226_b8_restore_probe_live.py::test_clean_restore_passes_every_check",
+        "ares-backend/tests/test_postgres_h226_b8_restore_probe_live.py::test_tampered_audit_chain_and_broken_tenant_key_fail_the_probe"
+      ]
     },
     {
       "id": "AC-32",
@@ -1084,11 +1098,16 @@
       "boundary": "TB-09",
       "stride": "D",
       "scenario": "Fehlbedienung im Betrieb loescht oder beschaedigt die Datenbank.",
-      "control": "PITR der Plattform und Restore-Probe mit Fachhash-Pruefung.",
+      "control": "PITR betreibt die Plattform des Instituts (ops.service_targets, ops.restore_drill); vor dem Produktivsetzen jeder Wiederherstellung die Restore-Probe mit Fachhash-Pruefung (Auditkette, Beratungsentscheide) und Wiederanwendung der Loeschungen.",
       "package": "B8",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_postgres_h226_b8_restore_probe_live.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_postgres_h226_b8_restore_probe_live.py::test_clean_restore_passes_every_check",
+        "ares-backend/tests/test_postgres_h226_b8_restore_probe_live.py::test_journal_erasure_missing_in_backup_blocks_until_reapplied"
+      ]
     },
     {
       "id": "AC-61",
@@ -1195,11 +1214,19 @@
       "boundary": "TB-06",
       "stride": "I",
       "scenario": "Nach einer Wiederherstellung einer aelteren PostgreSQL-Sicherung sind bereits geloeschte Personendaten wieder lesbar.",
-      "control": "Loeschungen werden nach jeder Wiederherstellung erneut angewendet (Loeschjournal ausserhalb der wiederhergestellten Datenbank, Restore-Probe prueft es). Heute nur fuer SQLite-Dateien umgesetzt (erasure_ledger.jsonl); fuer PostgreSQL offen.",
+      "control": "Loeschjournal im Serverbetrieb in ERASURE_JOURNAL_DIR (Pflicht, ausserhalb der Datenbank und ihrer Sicherungen); Schreibfehler laesst die Loeschung scheitern; die Restore-Probe meldet offene Loeschungen und wendet sie mit --apply-erasures dialektneutral erneut an.",
       "package": "B8",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b8_worker_fencing.py",
+        "ares-backend/tests/test_postgres_h226_b8_restore_probe_live.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b8_worker_fencing.py::test_journal_lives_in_the_configured_directory",
+        "ares-backend/tests/test_h226_b8_worker_fencing.py::test_unwritable_journal_makes_the_erasure_fail",
+        "ares-backend/tests/test_h226_b8_worker_fencing.py::test_restore_reapplies_journal_erasures_dialect_neutrally",
+        "ares-backend/tests/test_postgres_h226_b8_restore_probe_live.py::test_journal_erasure_missing_in_backup_blocks_until_reapplied"
+      ]
     }
   ],
   "admission_gates": [

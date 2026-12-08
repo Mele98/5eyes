@@ -104,7 +104,9 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 # H-226 B6: vier neue Tabellen (import_jobs, import_records,
 # connector_object_versions, sync_cases), 139 Tabellen; ohne sie exakt der
 # B7-Pin 66fa012e...
-GOLDEN_SORTED_TABLES_SHA256 = "01a400368d34171ef597982bab8b1563ccd6bfe083e55f9526bb3e918376fa8c"
+# H-226 B8: zwei neue Systemtabellen (worker_leases, job_executions), 141
+# Tabellen; ohne sie exakt der B6-Pin 01a40036...
+GOLDEN_SORTED_TABLES_SHA256 = "1ccfb1a0e2edbe38e13b50ee19a4bc7db9706dc8d12b8588f6dd33b7b7a60598"
 # N-869-0 (Pruefrunde #869): nachgefuehrt fuer GET /admin/system/audit-log/verify
 # und die Schemas AuditChainGap/AuditChainSection/AuditChainVerification/
 # AuditLegacySection (H-865-2). Kein bestehender Pfad, kein bestehendes Schema

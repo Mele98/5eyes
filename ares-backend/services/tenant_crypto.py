@@ -219,6 +219,12 @@ def _provision_tenant_dek_committed(
         session.close()
 
 
+def check_tenant_dek(tenant: Tenant) -> None:
+    """H-226 B8 (Restore-Probe, AC-31): vorhandenen DEK entpacken und verwerfen.
+    Legt nie einen neuen an; Fehler (Provider, Version, Umschlag) wirft sie."""
+    _unwrap_tenant_dek(tenant)
+
+
 def get_tenant_dek(db: Session, tenant_id: str, *, master_kek: str | bytes | None = None) -> bytes:
     """Return the tenant DEK, provisioning one (committed) if absent."""
 

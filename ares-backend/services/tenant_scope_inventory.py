@@ -243,6 +243,9 @@ SYSTEM_ONLY_TABLES: frozenset[str] = frozenset({
     "machine_rate_windows",
     # H-226 B3a: kurzlebige OIDC-Anmeldevorgaenge (nur Hashes, Benutzer-ID).
     "oidc_login_states",
+    # H-226 B8: Worker-Lease (Fencing) und Job-Ausfuehrungen (keine Personendaten).
+    "worker_leases",
+    "job_executions",
     "market_data_validation_log",
     "tenants",
 })

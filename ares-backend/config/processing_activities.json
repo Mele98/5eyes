@@ -636,6 +636,8 @@
     "jurisdiction_home_bias_defaults": "Jurisdiktions-Referenzdaten",
     "jurisdiction_profiles": "Jurisdiktions-Referenzdaten",
     "machine_dpop_proofs": "Hash verbrauchter DPoP-Nachweise (Wiederholungsschutz), keine Inhalte",
+    "worker_leases": "Lease und Fencing-Token des Workers (Rechnername/Prozess), keine Personendaten",
+    "job_executions": "Ausfuehrungen der Worker-Jobs mit Token und Ergebnis, keine Personendaten",
     "machine_rate_windows": "Zaehler des Rate-Limits je Client/Route bzw. Mandant und Minute, keine Inhalte",
     "oidc_login_states": "Kurzlebige Anmeldevorgaenge des Unternehmens-Logins (Hashes, Nonce, PKCE-Verifier; Benutzer nur als ID)",
     "market_data_cache": "Marktdaten-Zwischenspeicher",

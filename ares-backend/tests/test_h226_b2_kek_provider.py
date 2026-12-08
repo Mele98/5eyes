@@ -160,7 +160,8 @@ def test_server_profile_requires_a_provider():
         _settings(server_profile=True, process_role="web", database_url="postgresql+psycopg://a@127.0.0.1/a",
                   deployment_mode="single_company", db_pool_size=1, db_max_overflow=0,
                   db_connect_timeout_seconds=1, db_statement_timeout_ms=1, db_lock_timeout_ms=1,
-                  db_idle_in_transaction_timeout_ms=1, db_rls_trust_role="ares_runtime")
+                  db_idle_in_transaction_timeout_ms=1, db_rls_trust_role="ares_runtime",
+                  erasure_journal_dir="/var/lib/ares/erasure-journal")
     assert "KEK_PROVIDER_UNDECIDED" in str(exc.value)
 
 

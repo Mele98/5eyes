@@ -225,6 +225,9 @@ def test_worker_entry_runs_and_stops_with_lease(server_db, monkeypatch):
 
     eng = server_db["app_engine"]()
     monkeypatch.setattr(settings, "process_role", "worker")
+    # H-226 B8 (AC-30): ohne worker.lease_policy startet kein Worker.
+    monkeypatch.setattr(settings, "worker_lease_seconds", 60, raising=False)
+    monkeypatch.setattr(settings, "worker_heartbeat_seconds", 15, raising=False)
     monkeypatch.setattr(worker, "engine", eng)
     monkeypatch.setattr(worker, "start_price_scheduler", lambda: None)
     stop = threading.Event()
@@ -237,6 +240,11 @@ def test_worker_entry_runs_and_stops_with_lease(server_db, monkeypatch):
         assert worker.run(stop) == 2
     finally:
         release_worker_lease(held)
+    import database
+
+    assert database.current_worker_fence() == (None, None)  # kein Token bleibt im Prozess
+    monkeypatch.setattr(settings, "worker_lease_seconds", None, raising=False)
+    assert worker.run(stop) == 2  # WORKER_LEASE_POLICY_MISSING
 
 
 def test_expand_probe_old_version_keeps_working_on_expanded_schema(server_db, monkeypatch):

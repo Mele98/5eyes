@@ -15,10 +15,16 @@ Timeouts) prueft ``config._server_profile_problem`` schon beim Laden.
 from __future__ import annotations
 
 import os
+import time
+import uuid
 from dataclasses import dataclass
+from datetime import datetime, timezone
 
 from sqlalchemy import text
 from sqlalchemy.engine import Connection, Engine
+from sqlalchemy.exc import IntegrityError
+
+from core.db_integrity import raise_if_check_violation
 from sqlalchemy.orm import Session
 
 from backup_scheduler import start_backup_scheduler, stop_backup_scheduler
@@ -187,6 +193,87 @@ def acquire_worker_lease(target_engine: Engine) -> Connection:
         conn.close()
         raise ServerProfileError(WORKER_LEASE_HELD, "Ein anderer Worker ist fuer dieses Schema aktiv.")
     return conn
+
+
+WORKER_LEASE_POLICY_MISSING = "WORKER_LEASE_POLICY_MISSING"
+
+
+def worker_lease_policy(cfg) -> tuple[int, int]:
+    """(lease_seconds, heartbeat_seconds) aus worker.lease_policy; der Heartbeat
+    muss mindestens zweimal je Lease-Dauer laufen, sonst Startabbruch."""
+    lease, heartbeat = cfg.worker_lease_seconds, cfg.worker_heartbeat_seconds
+    if not lease or not heartbeat or heartbeat < 1 or heartbeat * 2 > lease:
+        raise ServerProfileError(WORKER_LEASE_POLICY_MISSING,
+                                 "worker_lease_seconds und worker_heartbeat_seconds (Heartbeat <= Lease/2) sind "
+                                 "Institutswerte (worker.lease_policy).")
+    return int(lease), int(heartbeat)
+
+
+def acquire_worker_fence(target_engine: Engine, holder: str, lease_seconds: int, *, now: int | None = None) -> int:
+    """H-226 B8 (AC-30): Lease mit Ablauf uebernehmen und das Fencing-Token
+    erhoehen. Eine noch gueltige Lease eines anderen Halters sperrt."""
+    current = int(time.time()) if now is None else now
+    try:
+        with target_engine.begin() as conn:
+            query = "SELECT fencing_token, holder, expires_at FROM worker_leases WHERE name = :n"
+            if target_engine.dialect.name == "postgresql":
+                query += " FOR UPDATE"
+            row = conn.execute(text(query), {"n": database.WORKER_LEASE_NAME}).first()
+            if row is None:
+                token = 1
+                conn.execute(text("INSERT INTO worker_leases (name, holder, fencing_token, acquired_at, heartbeat_at, "
+                                  "expires_at) VALUES (:n, :h, 1, :now, :now, :exp)"),
+                             {"n": database.WORKER_LEASE_NAME, "h": holder, "now": current,
+                              "exp": current + lease_seconds})
+            elif int(row[2]) > current and row[1] != holder:
+                raise ServerProfileError(WORKER_LEASE_HELD, "Ein anderer Worker haelt die Lease noch.")
+            else:
+                token = int(row[0]) + 1
+                conn.execute(text("UPDATE worker_leases SET holder = :h, fencing_token = :t, acquired_at = :now, "
+                                  "heartbeat_at = :now, expires_at = :exp WHERE name = :n"),
+                             {"n": database.WORKER_LEASE_NAME, "h": holder, "t": token, "now": current,
+                              "exp": current + lease_seconds})
+    except IntegrityError as exc:  # gleichzeitige Erstanlage: der andere war schneller
+        raise_if_check_violation(exc)
+        raise ServerProfileError(WORKER_LEASE_HELD, "Ein anderer Worker hat die Lease soeben uebernommen.") from exc
+    return token
+
+
+def renew_worker_fence(target_engine: Engine, holder: str, token: int, lease_seconds: int, *,
+                       now: int | None = None) -> bool:
+    """Heartbeat: verlaengert nur die eigene, noch gueltige Lease."""
+    current = int(time.time()) if now is None else now
+    with target_engine.begin() as conn:
+        result = conn.execute(text(
+            "UPDATE worker_leases SET heartbeat_at = :now, expires_at = :exp WHERE name = :n AND holder = :h "
+            "AND fencing_token = :t AND expires_at > :now"),
+            {"n": database.WORKER_LEASE_NAME, "h": holder, "t": token, "now": current,
+             "exp": current + lease_seconds})
+    return int(result.rowcount or 0) == 1
+
+
+def run_fenced_job(target_engine: Engine, job_name: str, func) -> str:
+    """Eine Ausfuehrung mit eindeutiger ID und dem aktuellen Fencing-Token
+    protokollieren (``job_executions``). Ergebnis: ok, failed oder fenced."""
+    token, holder = database.current_worker_fence()
+    execution_id = str(uuid.uuid4())
+    started = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+    with target_engine.begin() as conn:
+        conn.execute(text("INSERT INTO job_executions (id, job_name, holder, fencing_token, started_at) "
+                          "VALUES (:id, :job, :h, :t, :s)"),
+                     {"id": execution_id, "job": job_name, "h": holder or "-", "t": token or 0, "s": started})
+    outcome = "ok"
+    try:
+        func()
+    except database.FencingLost:
+        outcome = "fenced"
+    except Exception:  # noqa: BLE001 -- der Aufrufer protokolliert; der Takt laeuft weiter
+        outcome = "failed"
+    finished = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+    with target_engine.begin() as conn:
+        conn.execute(text("UPDATE job_executions SET finished_at = :f, outcome = :o WHERE id = :id"),
+                     {"f": finished, "o": outcome, "id": execution_id})
+    return outcome
 
 
 def release_worker_lease(conn: Connection) -> None:

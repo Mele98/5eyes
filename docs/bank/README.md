@@ -304,6 +304,31 @@ Unter `/api/v1` gilt für alle Antworten:
     im Ledger, ohne Feldwerte, und mit `machine:<client_id>` in der Auditkette
     (AC-32).
 
+**Betrieb: Worker-Koordination und Wiederherstellung (B8):**
+- *Worker-Lease (AC-30):* Höchstens ein Worker arbeitet; zusätzlich zur
+  PostgreSQL-Sperre gilt eine Lease mit Ablauf und steigendem Fencing-Token.
+  - `WORKER_LEASE_SECONDS` und `WORKER_HEARTBEAT_SECONDS` (Heartbeat höchstens
+    Lease/2) sind Institutswerte.
+  - Verliert ein Worker die Lease, beendet er sich. Bis dahin schreibt keine
+    seiner Systemsitzungen mehr fest, und er sendet keine Webhooks mehr.
+  - Jede Job-Ausführung steht mit eindeutiger ID, Token und Ergebnis in
+    `job_executions`.
+- *Löschjournal (AC-68):* `ERASURE_JOURNAL_DIR` ist im Serverprofil Pflicht.
+  Das Verzeichnis liegt auf einem persistenten Volume und **nicht** in den
+  Datenbanksicherungen. Kann das Journal nicht geschrieben werden, scheitert
+  die Löschung.
+- *Restore-Probe (AC-31, AC-60):* `scripts/server_restore_probe.py` prüft eine
+  wiederhergestellte Datenbank, bevor sie produktiv gesetzt wird:
+  - Schema-Revision und RLS;
+  - Auditkette und Mandantenzählung;
+  - Zugriff auf jeden Mandantenschlüssel;
+  - Integrität der Beratungsentscheide;
+  - offene Löschungen aus dem Journal.
+
+  Mit `--apply-erasures` werden offene Löschungen erneut angewendet. Exit 2
+  bedeutet: nicht produktiv setzen. PITR selbst betreibt die Plattform des
+  Instituts.
+
 **Importe aus Fremdsystemen (B6):**
 - *Ablauf* (Scope `clients:write`):
   - `POST /api/v1/imports` nimmt einen Auftrag an

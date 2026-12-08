@@ -29,7 +29,8 @@ COMMON=(--network host --read-only --tmpfs /tmp:rw,size=64m
   -e DB_CONNECT_TIMEOUT_SECONDS=5 -e DB_STATEMENT_TIMEOUT_MS=60000 -e DB_LOCK_TIMEOUT_MS=10000
   -e DB_IDLE_IN_TRANSACTION_TIMEOUT_MS=60000 -e TENANT_MASTER_KEK="${KEK}" -e SECRET_KEY="${SECRET}"
   -e PRICE_SCHEDULER_ENABLED=false -e KEK_PROVIDER=local -e KEK_CURRENT_VERSION=ci1
-  -e KEK_LOCAL_KEYRING="${KEYRING}" -e DB_RLS_TRUST_ROLE=ares_runtime)
+  -e KEK_LOCAL_KEYRING="${KEYRING}" -e DB_RLS_TRUST_ROLE=ares_runtime
+  -e WORKER_LEASE_SECONDS=60 -e WORKER_HEARTBEAT_SECONDS=15 -e ERASURE_JOURNAL_DIR=/tmp/erasure-journal)
 
 echo "::group::Laufzeiteigenschaften"
 docker run --rm --read-only --tmpfs /tmp "${IMAGE}" -c "

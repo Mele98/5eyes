@@ -41,7 +41,7 @@ from sqlalchemy.orm import Session
 
 from config import parse_event_allowlist, parse_event_retry_schedule, settings
 from core.reason_codes import DomainError, ReasonCode
-from database import system_session
+from database import check_worker_fence, system_session
 from models.integration import EventDelivery, EventDeliveryAttempt, EventOutbox, EventSubscription
 from models.machine_auth import MachineClient
 from services.audit import EVENT_TYPES
@@ -271,6 +271,7 @@ def deliver_one(db: Session, delivery: EventDelivery, *, now: int, sender: Calla
         _record(db, delivery, urlsplit(subscription.target_url).hostname or "-", "refused", None, "target_refused")
         set_subscription_status(db, subscription, "disabled", "target_refused")
         return "dead"
+    check_worker_fence(db)  # H-226 B8: nie senden, wenn die Worker-Lease verloren ist
     body = event_body(event)
     timestamp = int(time.time())
     headers = {"content-type": "application/json", "user-agent": _USER_AGENT, "webhook-id": event.id,

@@ -112,6 +112,8 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from fastapi import HTTPException
+
+from config import settings
 from sqlalchemy import inspect as sa_inspect, text
 from sqlalchemy.orm import Session
 
@@ -244,6 +246,11 @@ def _redact(
     return int(result.rowcount or 0)
 
 
+def _configured_journal_dir() -> str | None:
+    value = getattr(settings, "erasure_journal_dir", None)
+    return str(value) if value else None
+
+
 def _ledger_path(db: Session) -> Path:
     """Bestimmt den Ledger-Pfad relativ zur tatsaechlich gebundenen DB-Datei
     dieser Session (nicht relativ zu globalen Settings) -- so landet das
@@ -251,6 +258,9 @@ def _ledger_path(db: Session) -> Path:
     der jeweiligen Test-DB, und in Produktion neben der echten DB-Datei,
     unabhaengig davon, wie ``settings.db_path`` konfiguriert ist.
     """
+    journal_dir = _configured_journal_dir()
+    if journal_dir:  # H-226 B8: Serverbetrieb -- festes Verzeichnis ausserhalb der Datenbank
+        return Path(journal_dir).expanduser() / ERASURE_LEDGER_FILENAME
     bind = db.get_bind()
     url = getattr(bind, "url", None) if bind is not None else None
     # Nur eine SQLite-Datei ist ein lokaler Pfad; ein PostgreSQL-Datenbankname nie.
@@ -260,7 +270,6 @@ def _ledger_path(db: Session) -> Path:
         return Path(db_file).expanduser().resolve().parent / ERASURE_LEDGER_FILENAME
     # Fallback (In-Memory-DB oder PostgreSQL): neben der aktiven SQLite-Datei,
     # sonst im Datenverzeichnis (``DB_PATH``-Ordner, nur als Ablageort).
-    from config import settings
     from database import ActiveDatabaseNotFileBacked, active_sqlite_file, resolve_db_file
 
     try:
@@ -530,6 +539,10 @@ def erase_client_personal_data(
     # Verzeichnis) darf die eigentliche, bereits committete Erasure nicht
     # rueckgaengig machen oder verschlucken -- daher separat abgesichert und
     # NACH dem Flush der eigentlichen Aenderungen.
+    # H-226 B8 (AC-68): Im Serverbetrieb liegt das Journal im festgelegten
+    # Verzeichnis ausserhalb der Datenbank (erasure_journal_dir). Ein
+    # Schreibfehler ist dort ein Fehler der Loeschung (die Transaktion wird
+    # nicht festgeschrieben) -- sonst kaeme der Kunde nach einem Restore zurueck.
     try:
         _append_ledger_entry(
             _ledger_path(db),
@@ -539,7 +552,8 @@ def erase_client_personal_data(
             },
         )
     except OSError:
-        pass
+        if _configured_journal_dir():
+            raise
 
     return {
         "status": "erased",

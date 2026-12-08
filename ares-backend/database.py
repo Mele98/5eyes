@@ -2,6 +2,7 @@ import hashlib
 import logging
 import sqlite3
 import re
+import time as _time
 import sys
 import uuid
 from datetime import datetime, timezone
@@ -435,6 +436,38 @@ event.listen(Base.metadata, "after_create", create_sqlite_guards_after_metadata_
 register_tenant_derivation(Base)
 
 
+# H-226 B8 (AC-30): Fencing der Worker-Lease. Hat dieser Prozess eine Lease
+# (Worker im Serverprofil), prueft jede Systemsitzung vor dem Commit, dass ihr
+# Token noch der aktuelle und die Lease nicht abgelaufen ist; ein Worker, der
+# seine Lease verloren hat (Netzunterbruch, Haenger), schreibt nichts mehr fest.
+WORKER_LEASE_NAME = "ares-worker"
+_WORKER_FENCE: dict[str, Any] = {"token": None, "holder": None}
+
+
+class FencingLost(RuntimeError):
+    """WORKER_FENCED: Lease verloren oder von einem anderen Worker uebernommen."""
+
+    reason_code = "WORKER_FENCED"
+
+
+def set_worker_fence(token: int | None, holder: str | None) -> None:
+    _WORKER_FENCE["token"], _WORKER_FENCE["holder"] = token, holder
+
+
+def current_worker_fence() -> tuple[int | None, str | None]:
+    return _WORKER_FENCE["token"], _WORKER_FENCE["holder"]
+
+
+def check_worker_fence(db: Session) -> None:
+    token, holder = current_worker_fence()
+    if token is None:
+        return
+    row = db.execute(text("SELECT fencing_token, holder, expires_at FROM worker_leases WHERE name = :n"),
+                     {"n": WORKER_LEASE_NAME}).first()
+    if row is None or int(row[0]) != token or row[1] != holder or int(row[2]) <= int(_time.time()):
+        raise FencingLost("WORKER_FENCED: Die Worker-Lease ist verloren; nichts wird festgeschrieben.")
+
+
 @contextmanager
 def system_session() -> Iterator[Session]:
     """H-226 B5f: Sitzung eines Systemprozesses ueber alle Mandanten (Worker-
@@ -442,6 +475,8 @@ def system_session() -> Iterator[Session]:
     Operator-Bypass; unter PostgreSQL wirkt er nur fuer Mitglieder der
     Vertrauensrolle (AC-65). Nie fuer Anfragen von Personen verwenden."""
     db = SessionLocal()
+    if current_worker_fence()[0] is not None:
+        event.listen(db, "before_commit", check_worker_fence)
     try:
         with operator_bypass(db):
             yield db

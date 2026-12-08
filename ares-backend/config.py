@@ -742,6 +742,14 @@ class Settings(BaseSettings):
     # H-226 B7 (ADR-016 E7): Ereignisse an Systeme des Instituts (Outbox,
     # signierte Webhooks). Aus = keine Outbox-Zeilen, keine Zustellung. An nur im
     # Serverprofil und nur mit allen Institutswerten (events.*), sonst Startabbruch.
+    # H-226 B8 (AC-30): Worker-Koordination (worker.lease_policy). Lease-Dauer
+    # und Heartbeat-Intervall in Sekunden; ohne sie startet kein Worker.
+    worker_lease_seconds: int | None = None
+    # H-226 B8 (AC-68): Verzeichnis des DSG-Loeschjournals im Serverbetrieb,
+    # ausserhalb der Datenbank und ihrer Sicherungen (persistentes Volume).
+    # Nach jeder Wiederherstellung wendet die Restore-Probe es erneut an.
+    erasure_journal_dir: str | None = None
+    worker_heartbeat_seconds: int | None = None
     # H-226 B6: Importauftraege aus Fremdsystemen (Staging, Vorschau, Uebernahme).
     # Ohne diese Institutswerte nimmt /api/v1/imports nichts an (fail-closed):
     # import.payload_limits und import.retention_and_deletion.
@@ -1681,6 +1689,9 @@ def _server_profile_problem(cfg: "Settings") -> str | None:
                  if not _ALEMBIC_REVISION_RE.fullmatch(r))
     if bad:
         return "SCHEMA_COMPATIBILITY_INVALID: schema_compatible_revisions enthaelt ungueltige Revisionen."
+    if not str(cfg.erasure_journal_dir or "").strip():
+        return ("ERASURE_JOURNAL_MISSING: erasure_journal_dir (persistentes Verzeichnis ausserhalb der Datenbank "
+                "und ihrer Sicherungen) ist im Serverprofil Pflicht (AC-68).")
     if not cfg.db_rls_trust_role or not _DB_ROLE_RE.fullmatch(cfg.db_rls_trust_role):
         return ("RLS_TRUST_ROLE_MISSING: db_rls_trust_role (Vertrauensrolle <p>_runtime der Rollenmatrix, "
                 "[a-z][a-z0-9_]*) ist im Serverprofil Pflicht (AC-65).")

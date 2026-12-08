@@ -335,3 +335,41 @@ class SyncCase(Base):
         CheckConstraint("case_type IN ('source_deletion')", name="ck_sync_cases_type"),
         CheckConstraint("status IN ('open', 'closed')", name="ck_sync_cases_status"),
     )
+
+
+# --- H-226 B8: Worker-Koordination (AC-30) ----------------------------------------
+
+class WorkerLease(Base):
+    """Lease je Schema mit Ablauf und monotonem Fencing-Token. Ein Worker, der
+    seine Lease verloren hat, darf nichts mehr festschreiben."""
+
+    __tablename__ = "worker_leases"
+
+    name = Column(String, primary_key=True)
+    holder = Column(String, nullable=False)
+    fencing_token = Column(Integer, nullable=False)
+    acquired_at = Column(Integer, nullable=False)
+    heartbeat_at = Column(Integer, nullable=False)
+    expires_at = Column(Integer, nullable=False)
+
+    __table_args__ = (CheckConstraint("fencing_token >= 1", name="ck_worker_leases_token"),)
+
+
+class JobExecution(Base):
+    """Eindeutige Ausfuehrung eines Worker-Jobs mit dem Fencing-Token, unter
+    dem sie lief (Nachweis gegen Doppelausfuehrung)."""
+
+    __tablename__ = "job_executions"
+
+    id = Column(String, primary_key=True)
+    job_name = Column(String, nullable=False)
+    holder = Column(String, nullable=False)
+    fencing_token = Column(Integer, nullable=False)
+    started_at = Column(String, nullable=False)
+    finished_at = Column(String)
+    outcome = Column(String)
+
+    __table_args__ = (
+        CheckConstraint("outcome IS NULL OR outcome IN ('ok', 'failed', 'fenced')", name="ck_job_executions_outcome"),
+        Index("ix_job_executions_job", "job_name", "started_at"),
+    )

@@ -59,51 +59,65 @@ def reapply_erasures_after_restore(
     session_factory = sessionmaker(
         autocommit=False, autoflush=False, expire_on_commit=False, bind=engine
     )
-    seen_client_ids: set[str] = set()
     try:
         with session_factory() as db:
-            for entry in entries:
-                if entry.get("kind"):
-                    # PRIVACY-001: Vorgangs- und Entsorgungseintraege wendet
-                    # services/privacy_erasure.py weiter unten an.
-                    continue
-                client_id = entry.get("client_id")
-                if not client_id or client_id in seen_client_ids:
-                    continue
-                seen_client_ids.add(client_id)
-
-                row = db.execute(
-                    text("SELECT erased_at FROM clients WHERE id = :id"),
-                    {"id": client_id},
-                ).first()
-                if row is None:
-                    summary["skipped_not_found"].append(client_id)
-                    continue
-                if row[0]:
-                    summary["already_erased"].append(client_id)
-                    continue
-
-                original_reason = entry.get("reason", "")
-                reapply_reason = (
-                    "Automatische Wiederanwendung nach Restore eines Backups, "
-                    "das aelter als die urspruengliche DSG-Art.-32-Loeschung "
-                    f"ist (urspruenglicher Grund: {original_reason})"
-                )
-                erase_client_personal_data(
-                    db, client_id, reason=reapply_reason,
-                    # PRIVACY-001: gesperrt aufzubewahrende versiegelte
-                    # Freitexte duerfen auch nach dem Restore nicht vernichtet
-                    # werden. Alt-Eintraege ohne Feld: wie bisher vernichten.
-                    shred_pii_keys=bool(entry.get("pii_keys_shredded", True)),
-                )
-                db.commit()
-                summary["reapplied"].append(client_id)
-
-            # PRIVACY-001: Loeschvorgaenge, Sperrvermerke und spaetere
-            # Schluesselvernichtungen vor der operativen Freigabe herstellen.
-            summary["privacy"] = reapply_ledger_entries(db, entries)
-            db.commit()
+            summary.update(reapply_journal_entries(db, entries))
     finally:
         engine.dispose()
 
     return summary
+
+
+def reapply_journal_entries(db, entries: list[dict[str, Any]]) -> dict[str, Any]:
+    """Dialektneutral: jede protokollierte Loeschung erneut anwenden, deren
+    Kunde nicht (mehr) als geloescht markiert ist; danach die Vorgaenge von
+    PRIVACY-001. Committet je Kunde. Die Sitzung muss alle Mandanten sehen
+    (SQLite-Datei bzw. Operator-Bypass unter PostgreSQL)."""
+    out: dict[str, Any] = {"reapplied": [], "already_erased": [], "skipped_not_found": []}
+    seen_client_ids: set[str] = set()
+    for entry in entries:
+        if entry.get("kind"):
+            # PRIVACY-001: Vorgangs- und Entsorgungseintraege wendet
+            # services/privacy_erasure.py weiter unten an.
+            continue
+        client_id = entry.get("client_id")
+        if not client_id or client_id in seen_client_ids:
+            continue
+        seen_client_ids.add(client_id)
+        row = db.execute(text("SELECT erased_at FROM clients WHERE id = :id"), {"id": client_id}).first()
+        if row is None:
+            out["skipped_not_found"].append(client_id)
+            continue
+        if row[0]:
+            out["already_erased"].append(client_id)
+            continue
+        original_reason = entry.get("reason", "")
+        reapply_reason = (
+            "Automatische Wiederanwendung nach Restore eines Backups, "
+            "das aelter als die urspruengliche DSG-Art.-32-Loeschung "
+            f"ist (urspruenglicher Grund: {original_reason})"
+        )
+        erase_client_personal_data(
+            db, client_id, reason=reapply_reason,
+            # PRIVACY-001: gesperrt aufzubewahrende versiegelte Freitexte duerfen
+            # auch nach dem Restore nicht vernichtet werden. Alt-Eintraege ohne
+            # Feld: wie bisher vernichten.
+            shred_pii_keys=bool(entry.get("pii_keys_shredded", True)),
+        )
+        db.commit()
+        out["reapplied"].append(client_id)
+    out["privacy"] = reapply_ledger_entries(db, entries)
+    db.commit()
+    return out
+
+
+def pending_journal_erasures(db, entries: list[dict[str, Any]]) -> list[str]:
+    """Kunden aus dem Journal, die in dieser Datenbank existieren und noch nicht
+    als geloescht markiert sind (Restore-Probe, ohne Wirkung)."""
+    pending: list[str] = []
+    for client_id in sorted({e.get("client_id") for e in entries if not e.get("kind") and e.get("client_id")}):
+        row = db.execute(text("SELECT erased_at FROM clients WHERE id = :id"), {"id": client_id}).first()
+        if row is not None and not row[0]:
+            pending.append(client_id)
+    return pending
+

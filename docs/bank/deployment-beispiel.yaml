@@ -34,6 +34,9 @@ data:
   DB_IDLE_IN_TRANSACTION_TIMEOUT_MS: "${ARES_DB_IDLE_IN_TRANSACTION_TIMEOUT_MS}"
   SCHEMA_COMPATIBLE_REVISIONS: "${ARES_SCHEMA_COMPATIBLE_REVISIONS}"
   DB_RLS_TRUST_ROLE: "${ARES_DB_RLS_TRUST_ROLE}"  # <p>_runtime der Rollenmatrix (AC-65)
+  WORKER_LEASE_SECONDS: "${ARES_WORKER_LEASE_SECONDS}"  # worker.lease_policy (AC-30)
+  WORKER_HEARTBEAT_SECONDS: "${ARES_WORKER_HEARTBEAT_SECONDS}"
+  ERASURE_JOURNAL_DIR: "/var/lib/ares/erasure-journal"  # persistentes Volume, NICHT im DB-Backup (AC-68)
   KEK_PROVIDER: "pkcs11"  # HSM des Instituts (H-226 B2b); "local" ist in Produktion verboten
   KEK_PKCS11_LIBRARY: "${ARES_PKCS11_LIBRARY}"  # Pfad der Bibliothek des HSM-Herstellers (Volume)
   KEK_PKCS11_TOKEN_LABEL: "${ARES_PKCS11_TOKEN_LABEL}"

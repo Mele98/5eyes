@@ -16,9 +16,12 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import signal
+import socket
 import sys
 import threading
+import uuid
 from pathlib import Path
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
@@ -33,13 +36,17 @@ from config import (  # noqa: E402
     settings,
 )
 from core.logging_setup import configure_logging  # noqa: E402
-from database import engine  # noqa: E402
+from database import engine, set_worker_fence  # noqa: E402
 from price_updater import start_price_scheduler, stop_price_scheduler  # noqa: E402
 from routers.privacy import install_egress_guard, uninstall_egress_guard  # noqa: E402
 from services.server_profile import (  # noqa: E402
     ServerProfileError,
+    acquire_worker_fence,
     acquire_worker_lease,
     release_worker_lease,
+    renew_worker_fence,
+    run_fenced_job,
+    worker_lease_policy,
     require_process_role,
     verify_server_schema,
 )
@@ -56,13 +63,15 @@ def _event_dispatcher(stop: threading.Event) -> None:
     (ohne Inhalte) und im naechsten Takt erneut versucht."""
     from services.event_delivery import run_cycle
 
+    def _cycle() -> None:
+        counts = run_cycle()
+        if any(counts.values()):
+            logger.info("Ereigniszustellung: %s", counts)
+
     while not stop.wait(EVENT_DISPATCH_INTERVAL_SECONDS):
-        try:
-            counts = run_cycle()
-            if any(counts.values()):
-                logger.info("Ereigniszustellung: %s", counts)
-        except Exception:  # noqa: BLE001
-            logger.exception("Ereigniszustellung: Durchlauf fehlgeschlagen")
+        outcome = run_fenced_job(engine, "event_delivery", _cycle)
+        if outcome != "ok":
+            logger.warning("Ereigniszustellung: Durchlauf %s", outcome)
 
 
 IMPORT_PURGE_INTERVAL_SECONDS = 3600
@@ -74,15 +83,31 @@ def _import_staging_purge(stop: threading.Event) -> None:
     from database import system_session
     from services.import_jobs import purge_staging
 
+    def _purge() -> None:
+        with system_session() as db:
+            purged = purge_staging(db)
+            db.commit()
+        if purged:
+            logger.info("Import-Staging bereinigt: %s Saetze", purged)
+
     while not stop.wait(IMPORT_PURGE_INTERVAL_SECONDS):
+        outcome = run_fenced_job(engine, "import_staging_purge", _purge)
+        if outcome != "ok":
+            logger.warning("Import-Staging: Bereinigung %s", outcome)
+
+
+def _lease_heartbeat(stop: threading.Event, holder: str, token: int, lease: int, heartbeat: int) -> None:
+    """H-226 B8 (AC-30): Lease verlaengern; geht sie verloren, beendet sich der
+    Worker (laufende Systemsitzungen schreiben ohnehin nichts mehr fest)."""
+    while not stop.wait(heartbeat):
         try:
-            with system_session() as db:
-                purged = purge_staging(db)
-                db.commit()
-            if purged:
-                logger.info("Import-Staging bereinigt: %s Saetze", purged)
+            alive = renew_worker_fence(engine, holder, token, lease)
         except Exception:  # noqa: BLE001
-            logger.exception("Import-Staging: Bereinigung fehlgeschlagen")
+            alive = False
+        if not alive:
+            logger.critical("Worker-Lease verloren (Token %s); Worker beendet sich.", token)
+            set_worker_fence(None, None)
+            stop.set()
 
 
 def run(stop: threading.Event) -> int:
@@ -92,7 +117,15 @@ def run(stop: threading.Event) -> int:
         ensure_tenant_master_kek(settings)
         require_tenant_master_kek(settings)
         verify_server_schema(engine)
+        lease_seconds, heartbeat_seconds = worker_lease_policy(settings)
         lease = acquire_worker_lease(engine)
+        holder = f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
+        try:
+            token = acquire_worker_fence(engine, holder, lease_seconds)
+        except ServerProfileError:
+            release_worker_lease(lease)
+            raise
+        set_worker_fence(token, holder)
     except ServerProfileError as exc:
         print(json.dumps({"status": "refused", "reason_code": exc.reason_code}), file=sys.stderr)
         return 2
@@ -102,6 +135,8 @@ def run(stop: threading.Event) -> int:
         return 2
     try:
         install_egress_guard()
+        threading.Thread(target=_lease_heartbeat, args=(stop, holder, token, lease_seconds, heartbeat_seconds),
+                         name="ares-lease", daemon=True).start()
         start_price_scheduler()
         threading.Thread(target=_import_staging_purge, args=(stop,), name="ares-import-purge", daemon=True).start()
         if settings.events_enabled:
@@ -112,6 +147,7 @@ def run(stop: threading.Event) -> int:
     finally:
         stop_price_scheduler()
         uninstall_egress_guard()
+        set_worker_fence(None, None)
         release_worker_lease(lease)
         logger.info("Worker beendet")
     return 0
