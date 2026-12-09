@@ -508,21 +508,8 @@ PENDING, COMMITTED, ABORTED = "pending", "committed", "aborted"
 
 
 def _raw_entries(path: Path) -> list[dict[str, Any]]:
-    key = _journal_key()
-    if key is not None:
-        return [record["entry"] for record in _verified_records(path, key)]
-    if not path.exists():
-        return []
-    entries: list[dict[str, Any]] = []
-    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            entries.append(json.loads(line))
-        except json.JSONDecodeError as exc:
-            raise ErasureJournalError("ERASURE_JOURNAL_INVALID", f"Zeile {number} ist unlesbar.") from exc
-    return entries
+    """Alle Zeilen (Absichten und Marker), vollstaendig geprueft."""
+    return _read_ledger_entries(path, authoritative=False)
 
 
 def _markers(entries: list[dict[str, Any]]) -> dict[str, set[str]]:
@@ -668,14 +655,30 @@ def _verified_records(path: Path, key: bytes) -> list[dict[str, Any]]:
     return records
 
 
-def _read_ledger_entries(path: Path) -> list[dict[str, Any]]:
+def _read_ledger_entries(path: Path, *, authoritative: bool = True) -> list[dict[str, Any]]:
     """Liest die verbindlichen Ledger-Eintraege (C-H276-03: nur abgeschlossene
-    Vorgaenge). Mit Journal-Schluessel (Serverbetrieb) vollstaendig geprueft;
-    fehlende Datei/Kopf, unlesbare Zeile, Luecke, Umsortierung oder falsche
-    Signatur -> ``ErasureJournalError``. Ohne Schluessel (Desktop): fehlendes
-    File -> leere Liste (nie eine Loeschung); eine unlesbare Zeile ist ebenfalls
+    Vorgaenge; ``authoritative=False`` liefert alle Zeilen). Mit
+    Journal-Schluessel (Serverbetrieb) vollstaendig geprueft; fehlende
+    Datei/Kopf, unlesbare Zeile, Luecke, Umsortierung oder falsche Signatur ->
+    ``ErasureJournalError``. Ohne Schluessel (Desktop): fehlendes File -> leere
+    Liste (nie eine Loeschung); eine unlesbare Zeile ist ebenfalls
     ``ErasureJournalError``. Ungeklaerte Absicht -> ERASURE_RECONCILIATION_REQUIRED."""
-    return _authoritative_entries(_raw_entries(path))
+    key = _journal_key()
+    if key is not None:
+        entries = [record["entry"] for record in _verified_records(path, key)]
+    elif not path.exists():
+        entries = []
+    else:
+        entries = []
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                entries.append(json.loads(line))
+            except json.JSONDecodeError as exc:
+                raise ErasureJournalError("ERASURE_JOURNAL_INVALID", f"Zeile {number} ist unlesbar.") from exc
+    return _authoritative_entries(entries) if authoritative else entries
 
 
 def erase_client_personal_data(
