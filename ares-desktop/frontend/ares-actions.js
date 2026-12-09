@@ -349,7 +349,7 @@
   // ---- strikter Parser ------------------------------------------------------
   function parse(code){
     var i = 0, s = String(code);
-    function fail(){ throw new Error('ares-actions: ungueltig: ' + s.slice(0, 80)); }
+    function fail(){ throw new Error('ares-actions: ungültig: ' + s.slice(0, 80)); }
     function ws(){ while (i < s.length && /\s/.test(s[i])) i++; }
     function ident(){
       var m = /^[$A-Za-z_][\w$]*(?:\.[A-Za-z_$][\w$]*)*/.exec(s.slice(i));

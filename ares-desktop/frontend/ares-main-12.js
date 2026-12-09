@@ -1632,7 +1632,7 @@ function adminRenderFundSearchTable(products){
       + '<td style="white-space:nowrap">'
       + '<button class="btn" style="font-size:12px;padding:3px 8px" x-click="'+xCall('adminEditFund',pid)+'">Bearbeiten</button> '
       + (draft ? '<button class="btn" style="font-size:12px;padding:3px 8px" x-click="'+xCall('adminOpenFundApproval',pid)+'">Freigeben</button> ' : '')
-      + '<button class="btn" style="font-size:12px;padding:3px 8px;background:var(--bg2);color:var(--n6)" x-click="'+xCall('adminToggleFundActive',pid,(isActive ? 'true' : 'false'))+'">' + (isActive ? 'Deaktivieren' : 'Aktivieren') + '</button>'
+      + '<button class="btn" style="font-size:12px;padding:3px 8px;background:var(--bg2);color:var(--n6)" x-click="'+xCall('adminToggleFundActive',pid,!!isActive)+'">' + (isActive ? 'Deaktivieren' : 'Aktivieren') + '</button>'
       + '</td>'
       + '</tr>';
   });

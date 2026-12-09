@@ -14,7 +14,7 @@ async function provRender(){
     var vvLicensed=!!t.discretionary_management_licensed;
     var vvBadge='<span style="cursor:pointer;text-decoration:underline dotted;color:'+(vvLicensed?'var(--pos)':'var(--n4)')+'" '
       +'title="'+(vvLicensed?'FINIG-Bewilligung/AO-Anschluss bestätigt — darf Vermögensverwaltungsmandate anlegen. Klicken zum Zurückziehen.':'Keine FINIG-Freischaltung — darf nur Anlageberatung anbieten. Klicken zum Freischalten.')+'" '
-      +'x-click="'+xCall('provToggleVvLicense',t.id,(vvLicensed?'true':'false'))+'">VV '+(vvLicensed?'✓':'—')+'</span>';
+      +'x-click="'+xCall('provToggleVvLicense',t.id,!!vvLicensed)+'">VV '+(vvLicensed?'✓':'—')+'</span>';
     return '<div style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--b1);font-size:11px"><span>'+escapeHtml(t.display_name||t.id)+' <span style="color:var(--n4)">('+escapeHtml(t.slug||'')+')</span></span><span style="color:var(--n4)">'+escapeHtml(t.home_jurisdiction||'CH')+' · '+escapeHtml(t.hosting_tier||'')+' · '+escapeHtml(t.license_status||'')+' · '+vvBadge+'</span></div>';
   }).join('')||'<div style="font-size:12px;color:var(--n4)">Noch keine Firmen.</div>';
   var inp='width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid var(--b1);border-radius:6px;font-size:12px;margin-bottom:6px';

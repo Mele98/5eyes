@@ -326,7 +326,7 @@ def test_frontend_vv_badge_is_toggleable_by_super_admin():
     assert "discretionary_management_licensed:next" in body
     # Klickbares Badge in der Liste ruft die Toggle-Funktion mit dem
     # aktuellen Zustand auf.
-    assert "onclick=\\'provToggleVvLicense(" in html or "x-click=\"provToggleVvLicense(" in html or "x-click='provToggleVvLicense(" in html
+    assert "xCall('provToggleVvLicense',t.id,!!vvLicensed)" in html or "x-click=\"provToggleVvLicense(" in html or "x-click='provToggleVvLicense(" in html
 
 
 def test_frontend_provisioning_success_messages_survive_rerender():

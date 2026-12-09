@@ -392,7 +392,7 @@ def test_manual_save_is_a_separate_secondary_action_in_the_one_editor():
     assert "buildManualTargetSaveBoxHtml()" in build
     # Primaer-Aktion des Modals bleibt "Neu berechnen" (applyAllocationBandOverrides).
     assert '<button class="btn-p" x-click="refreshStrategyData(true)">Neu berechnen</button>' in src
-    assert "primary.setAttribute('onclick','applyAllocationBandOverrides()')" in src
+    assert "primary.setAttribute('x-click','applyAllocationBandOverrides()')" in src
 
 
 def test_band_percent_parser_accepts_format_helper_output_and_both_apostrophes():

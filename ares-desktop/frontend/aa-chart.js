@@ -299,7 +299,7 @@ function aaChartQuotaHtml(items){
   var html=rows.map(function(r,i){
     var n=r.subs.length,gk=String(r.groupKey||r.name);
     var head='<button type="button" class="aa-q-row" data-aa-row="'+i+'"'+(n?(' data-allocation-group="'+aaChartEsc(encodeURIComponent(gk))+'" aria-expanded="'+(r.expanded?'true':'false')
-      +'" x-click="$stop();toggleAllocationTableGroup(this.getAttribute(\'data-allocation-group\'))"'):' aria-disabled="true"')
+      +'" x-click="$stop();'+xCall('toggleAllocationTableGroup',gk)+'"'):' aria-disabled="true"')
       +' style="--aa-c:'+aaChartEsc(r.cssColor||r.color)+'"><span class="aa-q-sw" aria-hidden="true"></span>'
       +'<span class="aa-q-main"><span class="aa-q-name">'+aaChartEsc(r.name)+'</span>'
       +(n?'<span class="aa-q-meta">'+n+(n===1?' Subanlageklasse':' Subanlageklassen')+' · Aussenring der Torte</span>':'')+'</span>'

@@ -55,7 +55,7 @@ def test_asset_allocation_expand_click_uses_data_attribute_binding():
 
     assert 'data-allocation-group="' in html
     assert "bindAllocationTableInteractions" in html
-    assert "toggleSubAllocationGroup(decodeURIComponent(" in html
+    assert "xCall('toggleSubAllocationGroup',key)" in html
 
 
 def test_asset_allocation_header_keeps_only_core_actions_visible():

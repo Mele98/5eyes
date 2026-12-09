@@ -220,7 +220,8 @@ def test_quota_rows_band_marker_ring_swatches_and_rounding_note():
     assert 'class="aa-band-range" style="left:60%;width:15%"' in out
     assert 'class="aa-band-mark" style="left:74.77%"' in out
     assert 'data-allocation-group="table%3AAktien" aria-expanded="true"' in out
-    assert "toggleAllocationTableGroup(decodeURIComponent(this.getAttribute(" in out
+    # H-226 B3c: Gruppenschluessel unkodiert im Aufruf-Text (xCall), nicht %3A
+    assert 'x-click="$stop();toggleAllocationTableGroup(&quot;table:Aktien&quot;)"' in out
     # Unterklasse = Segment im Aussenring (gleiche Farbe, gleicher Index).
     assert '<div class="aa-q-sub" data-aa-seg="0">' in out and "33.7 %" in out
     assert "color-mix(in srgb, var(--ac-eq) 50%, var(--surface))" in out

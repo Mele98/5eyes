@@ -25,7 +25,7 @@ def test_jump_function_exists():
 def test_derived_row_is_clickable_when_origin_known():
     html = _html()
     assert "c.origin_position_id" in html
-    assert "x-click=\"jumpToWealthPosition(" in html
+    assert "x-click=\"'+xCall('jumpToWealthPosition',pid)+'\"" in html
 
 
 def test_derived_cashflow_payload_carries_origin_position_id():

@@ -40,6 +40,8 @@ RAW_READ_ALLOWED = {
     "reason_code_contract_support.py",
     # G7 N3: CHF-Guard scannt jede Datei einzeln (ares.html UND jedes Standalone-Modul).
     "currency_literal_scan.py",
+    # H-226 B3c: prueft die ausgelieferte ares.html selbst (kein Inline-Skript, CSP-Meta, Einbindung).
+    "test_h226_b3c_csp.py",
 }
 
 _READ_ATTRS = {"read_text", "read_bytes", "open"}

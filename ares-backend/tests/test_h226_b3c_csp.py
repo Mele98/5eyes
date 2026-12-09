@@ -128,6 +128,17 @@ def test_every_static_handler_text_parses_and_uses_allowed_names():
     assert used <= set(ALLOWED), sorted(used - set(ALLOWED))
 
 
+def test_generated_handler_arguments_keep_their_type():
+    """Frueher ungequotet eingesetzte Wahrheitswerte bleiben Wahrheitswerte
+    (``'false'`` als Text waere wahr), und kodierte Attributwerte werden nicht
+    ungedecodet weitergereicht."""
+    every = "\n".join(text for name, text in _sources().items() if name != "ares-actions.js")
+    assert not re.search(r"xCall\([^)]*\?\s*'(?:true|false)'", every)
+    assert "xCall('provToggleVvLicense',t.id,!!vvLicensed)" in every
+    assert "xCall('adminToggleFundActive',pid,!!isActive)" in every
+    assert "this.getAttribute(\\'data-allocation-group" not in every
+
+
 def test_parser_rejects_foreign_expressions():
     result = _parse_all(['eval("x")+1', "fn(alert(1))", "fn('a\\'b')", "fn(window)", "fn();x=1", "fn(this.foo)",
                          "fn(`x`)", "a.b.c", "fn(document.cookie)"])

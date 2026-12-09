@@ -261,6 +261,10 @@ H-226 B3c (AC-37): alle Inline-Skripte des Monolithen unveraendert in
 gleiche Ausfuehrungsreihenfolge; das wirkungslose Kommentarskript zu Chart.js
 entfaellt). Monolith gesenkt auf 3765/348471; jeder neue Teil hat sein Budget (Stand
 beim Einfuehren, Toleranz 0).
+
+H-226 B3c v2: Inline-Handler als ``x-<ereignis>``-Attribute (Verteiler
+``ares-actions.js``), Intro-Stile als Teil ``intro-screen.css`` (62/6839).
+Monolith gesenkt auf 3703/340939; alle geschrumpften Teile auf den neuen Stand gesenkt.
 """
 from __future__ import annotations
 
@@ -269,42 +273,43 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MONOLITH = REPO_ROOT / "ares-desktop" / "frontend" / "ares.html"
 
-MONOLITH_MAX_LINES = 3765
+MONOLITH_MAX_LINES = 3703
 TOLERANCE_LINES = 0
-MONOLITH_MAX_BYTES = 348471
+MONOLITH_MAX_BYTES = 340939
 TOLERANCE_BYTES = 0
 
 # Ausgelagerte Teile: Dateiname -> (max. Zeilen, max. Bytes LF-normalisiert).
 EXTRACTED_PART_BUDGETS = {
     "ares.css": (1143, 90162),
-    "aa-chart.css": (66, 5978),
+    "aa-chart.css": (66, 5970),
     "ares-main-01.js": (23, 1153),
     "ares-main-02.js": (12, 516),
     "ares-main-03.js": (161, 13326),
-    "ares-main-04.js": (115, 10624),
-    "ares-main-05.js": (95, 8262),
+    "ares-main-04.js": (115, 10597),
+    "ares-main-05.js": (95, 8246),
     "ares-main-06.js": (14, 1152),
     "ares-main-07.js": (96, 7330),
     "ares-main-08.js": (165, 10161),
-    "ares-main-09.js": (4937, 288177),
+    "ares-main-09.js": (4937, 288120),
     "ares-main-10.js": (197, 10354),
     "ares-main-11.js": (29, 1531),
-    "ares-main-12.js": (16612, 912979),
+    "ares-main-12.js": (16612, 912640),
+    "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
-    "aa-chart.js": (316, 20608),
+    "aa-chart.js": (316, 20541),
     "ist-projection-gate.js": (288, 15951),
     "session-boundary.js": (150, 7494),
     "ist-projection-basis.js": (87, 4627),
     "unsaved-changes.js": (82, 4342),
     "goal-review-runtime.js": (1561, 83798),
-    "client-compliance.js": (469, 29971),
-    "kyc-review-policy.js": (427, 25842),
-    "owner-content.js": (336, 21170),
-    "advice-contract.js": (366, 19058),
-    "privacy-governance.js": (500, 35258),
-    "sustainability-preferences.js": (517, 26065),
+    "client-compliance.js": (469, 29956),
+    "kyc-review-policy.js": (427, 25797),
+    "owner-content.js": (336, 21165),
+    "advice-contract.js": (361, 18981),
+    "privacy-governance.js": (500, 35230),
+    "sustainability-preferences.js": (517, 26053),
     "wealth-inflows.js": (282, 16491),
-    "allocation-publication.js": (272, 13780),
+    "allocation-publication.js": (268, 13776),
     "finalize-attestation.js": (24, 1621),
     "fx-rates-editor.js": (97, 5093),
     "mandate-view.js": (604, 35397),
@@ -314,7 +319,7 @@ EXTRACTED_PART_BUDGETS = {
     "p5c-ui.js": (44, 3318),
     "conflict-mitigation.js": (14, 854),
     "ux-step-states.js": (43, 2177),
-    "advisor-guidance.js": (728, 43964),
+    "advisor-guidance.js": (728, 43911),
 }
 
 

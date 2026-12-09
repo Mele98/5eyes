@@ -311,10 +311,16 @@ def _collect_event_handlers(elements: list[Element]) -> list[dict[str, Any]]:
     rows = []
     for el in elements:
         for attr, value in el.attrs.items():
-            if not attr.startswith("on"):
+            # H-226 B3c: Bedienelemente tragen x-<ereignis> (Ereignis-Verteiler
+            # ares-actions.js); fruehere on<ereignis> zaehlen weiter mit.
+            if attr.startswith("x-"):
+                handler = "on" + attr[2:]
+            elif attr.startswith("on"):
+                handler = attr
+            else:
                 continue
             rows.append({
-                "handler": attr,
+                "handler": handler,
                 "tag": el.tag,
                 "id": el.attrs.get("id", ""),
                 "class": el.attrs.get("class", ""),
