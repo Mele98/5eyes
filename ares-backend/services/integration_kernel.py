@@ -394,7 +394,7 @@ def _execute_field_authority(db: Session, request, params: dict) -> dict:
 
 
 dual_control.register_action(dual_control.ActionSpec(
-    name="field_authority", block_reason=ReasonCode.DUAL_CONTROL_POLICY_MISSING,
+    name="field_authority",
     prepare=_prepare_field_authority, execute=_execute_field_authority))
 
 
@@ -449,10 +449,10 @@ def _execute_machine_client_reactivate(db: Session, request, params: dict) -> di
 
 
 dual_control.register_action(dual_control.ActionSpec(
-    name="machine_client_register", block_reason=ReasonCode.DUAL_CONTROL_POLICY_MISSING,
+    name="machine_client_register",
     prepare=_prepare_machine_client_register, execute=_execute_machine_client_register))
 dual_control.register_action(dual_control.ActionSpec(
-    name="machine_client_reactivate", block_reason=ReasonCode.DUAL_CONTROL_POLICY_MISSING,
+    name="machine_client_reactivate",
     prepare=_suspended_client, execute=_execute_machine_client_reactivate))
 
 

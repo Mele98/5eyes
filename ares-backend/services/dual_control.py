@@ -62,7 +62,6 @@ class ActionSpec:
     Prozess mit ``approved_request``."""
 
     name: str
-    block_reason: ReasonCode
     prepare: Callable[[Session, str, dict], tuple[str, dict]]
     execute: Callable[[Session, DualControlRequest, dict], dict] | None
 
@@ -92,12 +91,12 @@ def policy_for(spec: ActionSpec) -> tuple[int, frozenset[str]]:
         ttl = data["request_ttl_seconds"]
         roles = data["roles"][spec.name]
     except (ValueError, TypeError, KeyError) as exc:
-        raise DomainError(spec.block_reason, "Vier-Augen-Regel des Instituts fehlt fuer diese Aktion "
-                          "(governance.dual_control_policy).", http_status=503) from exc
+        raise DomainError(ReasonCode.DUAL_CONTROL_POLICY_MISSING, "Vier-Augen-Regel des Instituts fehlt fuer "
+                          "diese Aktion (governance.dual_control_policy).", http_status=503) from exc
     if (not isinstance(ttl, int) or isinstance(ttl, bool) or ttl < 1 or not isinstance(roles, list) or not roles
             or not all(isinstance(role, str) and role.strip() for role in roles)):
-        raise DomainError(spec.block_reason, "Vier-Augen-Regel des Instituts ist unvollstaendig "
-                          "(governance.dual_control_policy).", http_status=503)
+        raise DomainError(ReasonCode.DUAL_CONTROL_POLICY_MISSING, "Vier-Augen-Regel des Instituts ist "
+                          "unvollstaendig (governance.dual_control_policy).", http_status=503)
     return ttl, frozenset(role.strip() for role in roles)
 
 
@@ -242,6 +241,18 @@ def reject_request(db: Session, user: User, request_id: str) -> DualControlReque
 
 
 def list_requests(db: Session, user: User, status: str | None = None) -> list[DualControlRequest]:
+    """Antraege des eigenen Mandanten -- nur fuer Konten, die fuer mindestens
+    eine Vier-Augen-Aktion zugelassen sind."""
+    roles: set[str] = set()
+    for spec in ACTIONS.values():
+        try:
+            roles |= policy_for(spec)[1]
+        except DomainError:
+            continue
+    if not roles:
+        raise DomainError(ReasonCode.DUAL_CONTROL_POLICY_MISSING, "Vier-Augen-Regel des Instituts fehlt "
+                          "(governance.dual_control_policy).", http_status=503)
+    _actor(db, user.id, user.tenant_id, frozenset(roles))
     query = db.query(DualControlRequest).filter(DualControlRequest.tenant_id == user.tenant_id)
     if status:
         query = query.filter(DualControlRequest.status == status)
