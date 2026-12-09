@@ -381,3 +381,13 @@ def test_pkcs11_library_path_must_be_absolute(tmp_path, monkeypatch):
                   kek_pkcs11_pin="1234", kek_pkcs11_key_label_prefix="ares-", kek_current_version="v1",
                   kek_pkcs11_token_serial="S1", kek_pkcs11_library_sha256="a" * 64)
     assert "absoluten Pfad" in str(exc.value)
+
+
+def test_without_key_dual_control_policy_no_version_can_be_requested(hsm, monkeypatch):
+    """kms.dual_control fehlt -> eigener Sperrcode, kein Antrag."""
+    monkeypatch.setattr(settings, "dual_control_policy",
+                        json.dumps({"request_ttl_seconds": 3600, "roles": {"field_authority": ["admin"]}}),
+                        raising=False)
+    with hsm() as db, pytest.raises(DomainError) as exc:
+        dual_control.create_request(db, db.get(User, "officer-a-t-a"), "kek_version_register", {"version": "v1"})
+    assert _code(exc) == "KEY_DUAL_CONTROL_UNDEFINED" and exc.value.http_status == 503

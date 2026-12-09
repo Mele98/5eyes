@@ -64,6 +64,8 @@ class ActionSpec:
     name: str
     prepare: Callable[[Session, str, dict], tuple[str, dict]]
     execute: Callable[[Session, DualControlRequest, dict], dict] | None
+    # Schluesseladministration (kms.dual_control): eigener Sperrcode.
+    key_administration: bool = False
 
 
 ACTIONS: dict[str, ActionSpec] = {}
@@ -85,7 +87,18 @@ def _spec(action: str) -> ActionSpec:
 
 
 def policy_for(spec: ActionSpec) -> tuple[int, frozenset[str]]:
-    """(Gueltigkeit eines Antrags in Sekunden, zugelassene Rollen) oder Sperre."""
+    """(Gueltigkeit eines Antrags in Sekunden, zugelassene Rollen) oder Sperre;
+    fuer die Schluesseladministration mit ``KEY_DUAL_CONTROL_UNDEFINED``."""
+    try:
+        return _policy(spec)
+    except DomainError:
+        if not spec.key_administration:
+            raise
+        raise DomainError(ReasonCode.KEY_DUAL_CONTROL_UNDEFINED, "Vier-Augen-Regel der Schluesseladministration "
+                          "fehlt (kms.dual_control).", http_status=503) from None
+
+
+def _policy(spec: ActionSpec) -> tuple[int, frozenset[str]]:
     try:
         data = json.loads(settings.dual_control_policy or "")
         ttl = data["request_ttl_seconds"]
@@ -290,5 +303,5 @@ def _prepare_kek_version(db: Session, tenant_id: str, params: dict) -> tuple[str
     return f"kek:{version}", {"version": version}
 
 
-register_action(ActionSpec(name="kek_version_register", block_reason=ReasonCode.KEY_DUAL_CONTROL_UNDEFINED,
-                           prepare=_prepare_kek_version, execute=None))
+register_action(ActionSpec(name="kek_version_register", prepare=_prepare_kek_version, execute=None,
+                           key_administration=True))
