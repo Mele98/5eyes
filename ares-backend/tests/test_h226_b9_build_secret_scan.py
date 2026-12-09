@@ -79,7 +79,8 @@ def _context_repo(tmp_path: Path) -> Path:
                                             encoding="utf-8")
     for rel in ("ares-backend/main.py", "ares-backend/tests/test_x.py", "ares-backend/container/Dockerfile",
                 "ares-backend/.env", "ares-backend/x.db", "other/readme.md", "ares-desktop/frontend/app.js",
-                "ares-desktop/frontend/reporting/node_modules/lib.js", "ares-backend/a/__pycache__/m.pyc"):
+                "ares-desktop/frontend/reporting/node_modules/lib.js", "ares-backend/a/__pycache__/m.pyc",
+                "ares-backend/ci-out/selection/shard-1.txt", "ares-backend/.pytest_cache/v/x"):
         path = tmp_path / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("harmlos", encoding="utf-8")
