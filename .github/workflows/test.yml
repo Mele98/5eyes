@@ -18,6 +18,10 @@ concurrency:
   group: tests-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# H-217 C-G1-04: minimale Rechte explizit im Workflow (nicht nur Repo-Default).
+permissions:
+  contents: read
+
 jobs:
   security-gate:
     # E1 (2026-06-14): Dedizierter, schneller Gate fuer die sicherheitskritischen
@@ -30,24 +34,85 @@ jobs:
     timeout-minutes: 10
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        name: Checkout
+        with:
+          persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
           cache: pip
-          cache-dependency-path: ares-backend/requirements.txt
+          cache-dependency-path: |
+            ares-backend/requirements.txt
+            ares-backend/requirements-dev.txt
 
       - name: Install dependencies
         working-directory: ares-backend
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install -r requirements-dev.txt
 
       - name: Run security gate
         run: python scripts/security_gate.py
+
+  sqlcipher-real-encryption:
+    # SQLCIPHER-ENGINE-POOL-001 (Pruefrunde #861, N-861-6): Der SQLCipher-Pfad
+    # (DB_USE_SQLCIPHER=true, Pflicht fuer production ohne PostgreSQL) startete
+    # mit der gepinnten SQLAlchemy-Version nie (pool_timeout am
+    # SingletonThreadPool; dazu ``PRAGMA key = ?`` im Rohschema-Bootstrap und im
+    # Backup). Die Shards merkten es nicht, weil sqlcipher3 dort nicht installiert
+    # ist und die Tests sich ueberspringen. Dieser Job installiert den gepinnten
+    # Treiber (requirements-sqlcipher.txt, mit Hashes) und erzwingt die Tests
+    # mit ARES_REQUIRE_SQLCIPHER=1 (fehlender Treiber = rot, nie still gruen).
+    # Windows mit dabei: das Release ist Windows-only (BUILD_WITH_SQLCIPHER=1).
+    # Kandidat fuer einen Pflicht-Check.
+    name: SQLCipher (echte Verschluesselung) (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    env:
+      ARES_REQUIRE_SQLCIPHER: "1"
+      ARES_STRICT_LEAK_GUARD: "1"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        name: Checkout
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            ares-backend/requirements.txt
+            ares-backend/requirements-dev.txt
+            ares-backend/requirements-sqlcipher.txt
+
+      - name: Install dependencies (gepinnt, SQLCipher mit Hashes)
+        working-directory: ares-backend
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+          pip install --require-hashes --only-binary=:all: -r requirements-sqlcipher.txt
+          python -c "import sqlalchemy, sqlcipher3; c = sqlcipher3.connect(':memory:'); print('SQLAlchemy', sqlalchemy.__version__, '| SQLCipher', c.execute('PRAGMA cipher_version').fetchone()[0])"
+
+      - name: Run SQLCipher tests (echter Treiber)
+        working-directory: ares-backend
+        shell: bash
+        run: |
+          python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/sqlcipher \
+            --startup-timeout 600 --test-timeout 900 --teardown-timeout 180 --session-timeout 300 \
+            --exit-timeout 90 --grace 15 -- \
+            python -m pytest -p no:cacheprovider -q -rs \
+            tests/test_sqlcipher_engine_roundtrip.py \
+            tests/test_backup_sqlcipher_support.py
 
   engine-line-budget-gate:
     # ENGINE-LINE-BUDGET-RATCHET-001 (Kontrollrunde 2026-09-27): ADR-014
@@ -62,8 +127,10 @@ jobs:
     timeout-minutes: 5
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        name: Checkout
+        with:
+          persist-credentials: false
 
       - name: Check portfolio_engine.py line budget
         run: python3 scripts/check_engine_line_budget.py
@@ -82,8 +149,10 @@ jobs:
     timeout-minutes: 5
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        name: Checkout
+        with:
+          persist-credentials: false
 
       - name: Check repo top-level layout
         run: python3 scripts/check_repo_top_level_layout.py
@@ -126,8 +195,10 @@ jobs:
       MKL_NUM_THREADS: "1"
       OPENBLAS_CORETYPE: "Haswell"
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        name: Checkout
+        with:
+          persist-credentials: false
 
       # W1-803-01: Repo-Struktur-Ratsche VOR jeder Installation/Collection
       # und ohne working-directory. Macht den Guard Teil des Aggregat-
@@ -136,17 +207,19 @@ jobs:
         run: python3 scripts/check_repo_top_level_layout.py
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
           cache: pip
-          cache-dependency-path: ares-backend/requirements.txt
+          cache-dependency-path: |
+            ares-backend/requirements.txt
+            ares-backend/requirements-dev.txt
 
       - name: Install dependencies
         working-directory: ares-backend
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install -r requirements-dev.txt
 
       # F0-6 / A3 P0-5: api/openapi.json muss dem Code entsprechen. Export
       # ohne App-Lifespan (kein init_db, keine Seeds/Scheduler, Wegwerf-
@@ -171,7 +244,7 @@ jobs:
       - name: Upload reference collection
         id: upload_plan
         continue-on-error: true
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: test-plan
           path: ares-backend/ci-collected.txt
@@ -183,7 +256,7 @@ jobs:
 
       - name: Upload reference collection (retry)
         if: always() && steps.upload_plan.outcome == 'failure'
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: test-plan
           path: ares-backend/ci-collected.txt
@@ -238,21 +311,25 @@ jobs:
         --splitting-algorithm duration_based_chunks
         --durations-path .test_durations
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        name: Checkout
+        with:
+          persist-credentials: false
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
           cache: pip
-          cache-dependency-path: ares-backend/requirements.txt
+          cache-dependency-path: |
+            ares-backend/requirements.txt
+            ares-backend/requirements-dev.txt
 
       - name: Install dependencies
         working-directory: ares-backend
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install -r requirements-dev.txt
 
       - name: Record shard selection
         working-directory: ares-backend
@@ -277,7 +354,7 @@ jobs:
         id: upload_shard
         if: always()
         continue-on-error: true
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: test-shard-${{ matrix.group }}
           path: ares-backend/ci-out/
@@ -290,7 +367,7 @@ jobs:
 
       - name: Upload shard results (retry)
         if: always() && steps.upload_shard.outcome == 'failure'
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: test-shard-${{ matrix.group }}
           path: ares-backend/ci-out/
@@ -309,21 +386,25 @@ jobs:
       OPENBLAS_CORETYPE: "Haswell"
       ARES_STRICT_LEAK_GUARD: "1"
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        name: Checkout
+        with:
+          persist-credentials: false
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
           cache: pip
-          cache-dependency-path: ares-backend/requirements.txt
+          cache-dependency-path: |
+            ares-backend/requirements.txt
+            ares-backend/requirements-dev.txt
 
       - name: Install dependencies
         working-directory: ares-backend
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install -r requirements-dev.txt
 
       - name: Record selection
         working-directory: ares-backend
@@ -332,6 +413,27 @@ jobs:
           python -m pytest tests/ --collect-only -q -p no:cacheprovider -m wallclock_budget \
             > ci-out/selection/wallclock.txt
           tail -n 3 ci-out/selection/wallclock.txt
+
+      # F17 (Codex-Entscheid Runde 3, 2026-11-07): definierte Runnerklasse der
+      # Laufzeit-Sentinels = GitHub-gehosteter Standard-Runner ubuntu-latest
+      # (x64; oeffentliches Repo: 4 vCPU / 16 GB laut GitHub-Dokumentation).
+      # Die tatsaechliche Hardware jedes Laufs wird hier festgehalten, damit
+      # Messwerte (JUnit-Property elapsed_ms) vergleichbar bleiben. Kein
+      # Rerun: ein roter Erstlauf bleibt rot (Guard:
+      # tests/test_f17_foundation_runtime_split.py). Ob ein Laufzeitvertrag
+      # (z.B. 15 s Foundation) hart bleibt, entscheidet die Messung auf der
+      # freigegebenen Zielhardware.
+      - name: Record runner class
+        working-directory: ares-backend
+        run: |
+          mkdir -p ci-out
+          {
+            echo "runner_os=$RUNNER_OS runner_arch=$RUNNER_ARCH image=${ImageOS:-n/a}/${ImageVersion:-n/a}"
+            echo "nproc_all=$(nproc --all) (nproc ohne --all folgt OMP_NUM_THREADS=1)"
+            grep -m1 'model name' /proc/cpuinfo || true
+            grep -m1 MemTotal /proc/meminfo || true
+          } | tee ci-out/runner-class.txt
+          { echo '### Wallclock-Runnerklasse'; echo '```'; cat ci-out/runner-class.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Run wallclock-budget tests serially
         working-directory: ares-backend
@@ -342,12 +444,37 @@ jobs:
             python -m pytest tests/ -p no:xdist -m wallclock_budget --tb=short --maxfail=50 \
             -o junit_family=xunit1 --junit-xml=ci-out/junit/wallclock.xml
 
+      # F17 (Pruefrunde H4): Messwerte der Sentinels als Trend in der Job-
+      # Zusammenfassung (und im Artefakt ci-out/junit/wallclock.xml);
+      # Fruehwarnung ab 13000 ms als ::warning:: -- nicht rot, hart bleibt
+      # die Assertion im Test (15000 ms).
+      - name: Report wallclock measurements
+        if: always()
+        working-directory: ares-backend
+        run: |
+          python - <<'PY'
+          import os, xml.etree.ElementTree as ET
+          path = "ci-out/junit/wallclock.xml"
+          if not os.path.exists(path):
+              raise SystemExit(0)
+          lines = ["### Wallclock-Messwerte", "", "| Test | elapsed_ms | verdict |", "|---|---|---|"]
+          for case in ET.parse(path).iter("testcase"):
+              props = {p.get("name"): p.get("value") for p in case.iter("property")}
+              if "elapsed_ms" not in props:
+                  continue
+              lines.append(f"| {case.get('name')} | {props['elapsed_ms']} | {props.get('verdict', '')} |")
+              if int(props["elapsed_ms"]) > 13000:
+                  print(f"::warning::{case.get('name')}: elapsed_ms {props['elapsed_ms']} > 13000 (Fruehwarnung, hart 15000)")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
+              fh.write("\n".join(lines) + "\n")
+          PY
+
       # CI-ARTIFACT-UPLOAD-001: siehe Job backend-test-plan.
       - name: Upload results
         id: upload_wallclock
         if: always()
         continue-on-error: true
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: test-wallclock
           path: ares-backend/ci-out/
@@ -360,7 +487,7 @@ jobs:
 
       - name: Upload results (retry)
         if: always() && steps.upload_wallclock.outcome == 'failure'
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: test-wallclock
           path: ares-backend/ci-out/
@@ -391,19 +518,21 @@ jobs:
           echo "plan=$PLAN shards=$SHARDS wallclock=$WALLCLOCK"
           test "$PLAN" = success && test "$SHARDS" = success && test "$WALLCLOCK" = success
 
-      - name: Checkout
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        name: Checkout
         if: always()
-        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - name: Set up Python ${{ matrix.python-version }}
         if: always()
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: ${{ matrix.python-version }}
 
       - name: Download results
         if: always()
-        uses: actions/download-artifact@v6
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
           path: ci-artifacts
 
@@ -437,7 +566,7 @@ jobs:
         id: upload_gate
         if: always()
         continue-on-error: true
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: test-gate-${{ matrix.python-version }}
           path: ci-gate/
@@ -450,7 +579,7 @@ jobs:
 
       - name: Upload merged junit and measured durations (retry)
         if: always() && steps.upload_gate.outcome == 'failure'
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: test-gate-${{ matrix.python-version }}
           path: ci-gate/
@@ -486,21 +615,25 @@ jobs:
       # 90-min-Timeout (develop-Run 40114563402).
       COVERAGE_CORE: "sysmon"
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        name: Checkout
+        with:
+          persist-credentials: false
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
           cache: pip
-          cache-dependency-path: ares-backend/requirements.txt
+          cache-dependency-path: |
+            ares-backend/requirements.txt
+            ares-backend/requirements-dev.txt
 
       - name: Install dependencies
         working-directory: ares-backend
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install -r requirements-dev.txt
 
       - name: Run pytest shard with coverage
         working-directory: ares-backend
@@ -518,7 +651,7 @@ jobs:
 
       - name: Upload coverage data
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: coverage-data-${{ matrix.group }}
           path: ares-backend/.coverage.shard-${{ matrix.group }}
@@ -534,24 +667,28 @@ jobs:
     timeout-minutes: 20
     continue-on-error: true
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        name: Checkout
+        with:
+          persist-credentials: false
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
           cache: pip
-          cache-dependency-path: ares-backend/requirements.txt
+          cache-dependency-path: |
+            ares-backend/requirements.txt
+            ares-backend/requirements-dev.txt
 
       - name: Install dependencies
         working-directory: ares-backend
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install -r requirements-dev.txt
 
       - name: Download coverage data
-        uses: actions/download-artifact@v6
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
           pattern: coverage-data-*
           path: ares-backend/coverage-data
@@ -567,7 +704,7 @@ jobs:
 
       - name: Upload coverage report
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: coverage-3.12
           path: ares-backend/coverage.xml
@@ -594,26 +731,34 @@ jobs:
           --health-retries 5
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        name: Checkout
+        with:
+          persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
           cache: pip
-          cache-dependency-path: ares-backend/requirements.txt
+          cache-dependency-path: |
+            ares-backend/requirements.txt
+            ares-backend/requirements-dev.txt
+            ares-backend/requirements-sqlcipher.txt
 
       - name: Install dependencies
         working-directory: ares-backend
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install -r requirements-dev.txt
+          # C-H221-01: Umzug einer echten SQLCipher-Quelle im Pflichtjob (kein Skip).
+          pip install --require-hashes --only-binary=:all: -r requirements-sqlcipher.txt
 
       - name: Run Postgres RLS adversarial tests
         working-directory: ares-backend
         env:
           POSTGRES_TEST_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/ares_rls
+          ARES_REQUIRE_SQLCIPHER: '1'
         # RLS-COVERAGE-GUARD-NOT-WIRED-IN-CI-001 (Kontrollrunde 2026-09-27):
         # test_rls_dynamic_table_coverage_guard.py wurde am 2026-08-17 explizit
         # als CI-Guard gebaut ("verhindert, dass eine neue tenant_id-Tabelle
@@ -633,8 +778,266 @@ jobs:
         # durch die gesamte Suite; genau so blieben die drei fehlenden
         # Reporting-Views unbemerkt. Laeuft auf derselben Postgres-Instanz,
         # eigenes Schema pro Lauf.
-        run: python -m pytest tests/test_postgres_rls_adversarial.py tests/test_authten07_login_guard_postgres_ddl.py tests/test_rls_dynamic_table_coverage_guard.py tests/test_postgres_alembic_views_live.py tests/test_postgres_rls_global_reference_rows.py tests/test_postgres_wealth_tenant_boundary_live.py tests/test_postgres_risk_evidence_tenant_boundary_live.py tests/test_portfolio_handoff_db_invariants.py tests/test_postgres_money_bigint_live.py tests/test_postgres_mandate_evidence_tenant_boundary_live.py tests/test_postgres_tenant_direct_followup_live.py -q
+        # W4-d: test_postgres_audit_immutable_function_live.py prueft die
+        # RENAME-Revision der audit_log-Immutability-Funktion (Trigger greifen
+        # vor/nach Upgrade und Downgrade, gleiche OID, No-op wenn schon umbenannt).
+        # N-862-1: test_postgres_audit_chain_multi_entry_live.py prueft die
+        # Hash-Kette bei mehreren Audit-Eintraegen pro Transaktion unter
+        # echter Nebenlaeufigkeit (Row-Lock auf dem Sequenz-Zaehler).
+        # C-890-01: test_postgres_kyc_review_policy_live.py faehrt die Alembic-
+        # Kette bis f4c2e8a6d1b3 und prueft CHECK/UNIQUE, Append-only-Trigger,
+        # fail-closed Downgrade und eine echte Parallelaktivierung (-rs zeigt
+        # jeden Skip im Joblog).
+        # N-869-4: test_postgres_audit_chain_rls_live.py prueft die Kette mit
+        # aktiver RLS-Policy, unprivilegierter Rolle und zwei Tenants sowie
+        # Endpoint/Startpruefung im Operator-Bypass und Alembic c8a2f4e6b0d9.
+        # H-865-3: test_postgres_audit_sequence_unique_live.py prueft
+        # ux_audit_log_sequence (Alembic e2f9a4c7b1d8) inkl. fail-closed
+        # Vorpruefung auf doppelte Sequenzen und Downgrade.
+        # N-868-1: test_postgres_goals_rank_unique_live.py prueft
+        # ux_goals_rank_active + ck_goals_rank_positive (Alembic f8c1d5a3e7b2)
+        # sowie (N-873-08) die PG-Lock-Timeout-Abbildung des Reorders.
+        # H10 (DSG-Technikaudit 2026-11-11): test_postgres_h10_dsg_live.py prueft
+        # die drei Datenschutz-Tabellen unter FORCE RLS (zwei Tenants, NOBYPASSRLS),
+        # Downgrade/Upgrade der H10-Revisionen und den CHECK hohes Risiko -> melden.
+        # H11 (C-890 N-897-19): test_postgres_c890_compromise_audit_live.py nimmt einen
+        # 'COMPROMISE'-Audit-Eintrag nach Alembic head live an (Kette ok, CHECK wirksam).
+        # RC-CH-1 Teil 2b: test_postgres_gate_block_audit_rls_live.py prueft, dass
+        # E2-Gate-Sperren (gate_block_audit) nach dem Rollback den Tenant-Kontext
+        # wiederherstellen (FORCE RLS, unprivilegierte Rolle, Negativkontrolle).
+        # L2d (N-938-02): test_postgres_l2d_query_budget_rls_live.py misst die
+        # Abfragezahl beim Entschluesseln unter FORCE RLS (mit Gegenprobe).
+        # H-208/H-210: test_postgres_h208_reference_packages_live.py -- Alembic a7c3e9f1d2b4 -> e5f1a3c7d9b2
+        # Up/Down/Up, Trigger-Gegenmutationen und paralleler Entscheid (Advisory-Sperre).
+        # C-L2D-01: test_postgres_l2d_key_shred_race_live.py -- Vernichtung wartet auf
+        # aktive Leser (FOR SHARE), danach entschluesselt kein Leser mehr (mit Gegenprobe).
+        # H-223: test_postgres_h223_sqlite_migration_live.py -- Bestandsuebernahme SQLite -> PG
+        # (vollstaendig, Audit-Kette intakt, Probelauf ohne Wirkung, jede fail-closed-Ablehnung).
+        # H-222: test_postgres_h222_unprivileged_boot_live.py -- App-Start mit der vorgeschriebenen
+        # Rolle (nicht Owner): kein DDL wenn eingerichtet, sonst typisiert PostgresSchemaNotProvisioned.
+        # H-219 / C-H219-01: test_postgres_h219_auth_guard_same_database_live.py --
+        # App und Login-Guard auf derselben DB ueber getrennte Engines der normalen
+        # App-Rolle (NOSUPERUSER, NOBYPASSRLS): Login/2FA-Erfolg, Fehlerzaehler und
+        # Sperre persistiert, Refresh-Fehler, Guard-Ausfall => typisiertes 503 ohne Token.
+        # H-226 B1: Serverprofil (Migrator, Web ohne DDL, Worker-Sperre, Timeouts) und
+        # Rollenmatrix (owner/migrator/app/worker, keine Personenrollen) live; H-226 B2: KEK-Umschlag der
+        # Kundenschluessel (Verpacken/Umverpacken, Trigger) live.
+        run: python -m pytest tests/test_postgres_rls_adversarial.py tests/test_authten07_login_guard_postgres_ddl.py tests/test_rls_dynamic_table_coverage_guard.py tests/test_postgres_alembic_views_live.py tests/test_postgres_rls_global_reference_rows.py tests/test_postgres_wealth_tenant_boundary_live.py tests/test_postgres_risk_evidence_tenant_boundary_live.py tests/test_portfolio_handoff_db_invariants.py tests/test_postgres_money_bigint_live.py tests/test_postgres_mandate_evidence_tenant_boundary_live.py tests/test_postgres_tenant_direct_followup_live.py tests/test_postgres_audit_immutable_function_live.py tests/test_postgres_audit_chain_multi_entry_live.py tests/test_postgres_audit_chain_rls_live.py tests/test_postgres_audit_sequence_unique_live.py tests/test_postgres_goals_rank_unique_live.py tests/test_postgres_release_block_audit_rls_live.py tests/test_postgres_gate_block_audit_rls_live.py tests/test_postgres_kyc_review_policy_live.py tests/test_postgres_c890_compromise_audit_live.py tests/test_postgres_h10_dsg_live.py tests/test_postgres_investment_preference_decisions_live.py tests/test_postgres_ccx_p1_envelopes_live.py tests/test_postgres_ccx_p3_valuation_live.py -q tests/test_postgres_ccx_p2_invalidation_live.py tests/test_postgres_ccx_p4_publication_live.py tests/test_postgres_l2d_query_budget_rls_live.py tests/test_postgres_l2d_key_shred_race_live.py tests/test_postgres_c_comp_02_live.py tests/test_postgres_h208_reference_packages_live.py tests/test_kern_integration_n912_05_key_version.py tests/test_postgres_h219_auth_guard_same_database_live.py tests/test_postgres_h222_unprivileged_boot_live.py tests/test_postgres_h223_sqlite_migration_live.py tests/test_postgres_h226_b1_server_roles_live.py tests/test_postgres_h226_b1b_role_matrix_live.py tests/test_postgres_h226_b2_kek_wrap_live.py tests/test_postgres_h226_b4a_machine_live.py tests/test_postgres_h226_b5d_rls_trust_live.py tests/test_postgres_h226_b5e_erasure_live.py tests/test_postgres_h226_b5f_pg002_live.py tests/test_postgres_h226_b7_events_live.py tests/test_postgres_h226_b8_restore_probe_live.py tests/test_postgres_h226_b2c_kek_registry_live.py
 
+      - name: Postgres CHECK-Verstoss -> 422 (RC-CH-1-F1)
+        working-directory: ares-backend
+        env:
+          POSTGRES_TEST_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/ares_rls
+        # N-903-04: echter psycopg-CHECK-Verstoss (SQLSTATE 23514) endet ueber
+        # den zentralen Handler als 422 DB_CHECK_CONSTRAINT_VIOLATION; eigener
+        # Schritt mit -v, damit der Joblog jeden Testfall einzeln belegt.
+        run: python -m pytest tests/test_postgres_check_violation_422_live.py -v -rA
+
+      - name: HSM ueber PKCS#11 (H-226 B2b, SoftHSM)
+        working-directory: ares-backend
+        env:
+          ARES_PKCS11_TEST_REQUIRED: "1"
+          ARES_PKCS11_TEST_TOKEN: ares-ci
+          ARES_PKCS11_TEST_LIBRARY: /usr/lib/softhsm/libsofthsm2.so
+        # Echtes PKCS#11-Token (SoftHSM2): Verpacken im HSM, nicht auslesbarer
+        # Schluessel, exportierbarer Schluessel abgewiesen, falsche PIN typisiert,
+        # Rotation, PII-Tresor und Mandanten-DEK ueber das HSM.
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq softhsm2 >/dev/null
+          d="$(mktemp -d)"; mkdir "$d/tokens"
+          echo "directories.tokendir = $d/tokens" > "$d/softhsm2.conf"
+          export SOFTHSM2_CONF="$d/softhsm2.conf"
+          pin="$(python -c 'import secrets; print(secrets.token_hex(8))')"
+          softhsm2-util --init-token --free --label ares-ci --pin "$pin" --so-pin "$(python -c 'import secrets; print(secrets.token_hex(8))')" >/dev/null
+          python - "$d/hsm.lock" <<'PY'
+          import re, sys
+          text = open("requirements-server.lock", encoding="utf-8").read()
+          blocks = re.findall(r"^(?:python-pkcs11|asn1crypto)==.*?(?=^[^\s#]|\Z)", text, re.M | re.S)
+          assert len(blocks) == 2, blocks
+          open(sys.argv[1], "w", encoding="utf-8").write("".join(blocks))
+          PY
+          pip install -q --require-hashes --no-deps -r "$d/hsm.lock"
+          ARES_PKCS11_TEST_PIN="$pin" python -m pytest tests/test_h226_b2b_pkcs11_hsm_live.py -v -rA -p no:randomly
+
+      - name: PostgreSQL-TLS-Identitaet (H-226 B1, AC-20)
+        working-directory: ares-backend
+        env:
+          POSTGRES_TLS_TEST_REQUIRED: "1"
+          POSTGRES_TLS_TEST_PORT: "5433"
+        # Wegwerf-CA und Serverzertifikat fuer localhost; zweiter PostgreSQL mit
+        # ssl=on. Belegt: verify-full lehnt fremde CA und falschen Hostnamen ab,
+        # require ohne Vertrauensanker verbindet ohne Identitaetspruefung (Grund fuer AC-34).
+        run: |
+          set -euo pipefail
+          d="$(mktemp -d)"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=Ares Test CA" -keyout "$d/ca.key" -out "$d/ca.crt" 2>/dev/null
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=Fremde CA" -keyout "$d/wrong.key" -out "$d/wrong-ca.crt" 2>/dev/null
+          openssl req -newkey rsa:2048 -nodes -subj "/CN=localhost" -keyout "$d/server.key" -out "$d/server.csr" 2>/dev/null
+          echo 'subjectAltName=DNS:localhost' > "$d/ext.cnf"
+          openssl x509 -req -in "$d/server.csr" -CA "$d/ca.crt" -CAkey "$d/ca.key" -CAcreateserial -days 1 -extfile "$d/ext.cnf" -out "$d/server.crt" 2>/dev/null
+          mkdir "$d/srv" && cp "$d/server.crt" "$d/server.key" "$d/srv/"
+          chmod 600 "$d/srv/server.key"
+          sudo chown 999:999 "$d/srv/server.key" "$d/srv/server.crt"
+          docker run -d --name pg-tls -p 5433:5432 -e POSTGRES_PASSWORD=postgres -v "$d/srv:/certs:ro" postgres:16             -c ssl=on -c ssl_cert_file=/certs/server.crt -c ssl_key_file=/certs/server.key
+          for _ in $(seq 1 60); do docker exec pg-tls pg_isready -U postgres -h 127.0.0.1 >/dev/null 2>&1 && break; sleep 2; done
+          POSTGRES_TLS_TEST_CA="$d/ca.crt" POSTGRES_TLS_TEST_WRONG_CA="$d/wrong-ca.crt"             python -m pytest tests/test_postgres_h226_b1_tls_identity_live.py -v -rA
+
+  kern-integration-livetest:
+    # H-167 Runde 2: KN-U gegen das echte integrierte KN-B-Backend, ohne
+    # Route-Stub (eigener Job: das 15-Minuten-Budget von "Frontend Reporting
+    # Tests" ist ausgeschoepft und wird nicht angehoben).
+    name: Kern-Integration Livetest (Playwright Pflicht)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      ARES_STRICT_LEAK_GUARD: "1"
+
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        name: Checkout
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            ares-backend/requirements.txt
+            ares-backend/requirements-dev.txt
+
+      - name: Install backend test dependencies + Playwright + Chromium
+        working-directory: ares-backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt playwright==1.62.0
+          python -m playwright install --with-deps chromium
+
+      - name: Kern-Integration Runde 2 KN-U gegen echtes KN-B-Backend (Playwright Pflicht)
+        working-directory: ares-backend
+        env:
+          ARES_REQUIRE_PLAYWRIGHT: "1"
+        run: |
+          python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/kint-r2             --startup-timeout 300 --test-timeout 900 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_kern_integration_r2.py tests/test_livetest_kern_integration_r3.py -p no:xdist -rs --tb=short
+
+  kn3b-customer-pdf-guard:
+    # KN3-B (H-170): Waechter ueber ALLE Kunden-PDFs (Verzehr-Fall, Umlaute,
+    # Firmenkopf) plus echter App-Neustart nach der Ersteinrichtung
+    # (N-917R2-01). Echter Backend-Prozess, kein Browser. Eigener Job: das
+    # 15-Minuten-Budget von "Frontend Reporting Tests" ist ausgeschoepft.
+    name: KN3-B Kunden-PDF-Waechter
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      ARES_STRICT_LEAK_GUARD: "1"
+
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        name: Checkout
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            ares-backend/requirements.txt
+            ares-backend/requirements-dev.txt
+
+      - name: Install backend test dependencies
+        working-directory: ares-backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: Kunden-PDF-Waechter und Neustart (Pflicht)
+        working-directory: ares-backend
+        env:
+          ARES_KN3_PDF_GUARD: "1"
+        run: |
+          python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/kn3b-pdf             --startup-timeout 300 --test-timeout 600 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_kn3_b_customer_pdf_guard.py -p no:xdist -rs --tb=short
+
+  kn3u-livetest:
+    # KN3-U (Dok. 118, H-167 R2): Classic-Berateroberflaeche gegen das echte
+    # Backend, ohne Route-Stub. Eigener Job: "Frontend Reporting Tests" steht bei
+    # 14m37s von 15 Minuten, das Budget wird nicht angehoben.
+    name: KN3-U Livetest (Playwright Pflicht)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      ARES_STRICT_LEAK_GUARD: "1"
+
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        name: Checkout
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            ares-backend/requirements.txt
+            ares-backend/requirements-dev.txt
+
+      - name: Install backend test dependencies + Playwright + Chromium
+        working-directory: ares-backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt playwright==1.62.0
+          python -m playwright install --with-deps chromium
+
+      - name: KN3-U Livetest gegen echtes Backend (Playwright Pflicht)
+        working-directory: ares-backend
+        env:
+          ARES_REQUIRE_PLAYWRIGHT: "1"
+        run: |
+          python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/kn3u             --startup-timeout 300 --test-timeout 1080 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_kn3_u_ui.py -p no:xdist -rs --tb=short
+
+  kn4u-livetest:
+    # KN4-U (Dok. 119, H-172-Pruefung): Classic-Berateroberflaeche gegen das echte
+    # Backend, ohne Route-Stub. Eigener Job: "Frontend Reporting Tests" steht bei
+    # 14m37s von 15 Minuten, das Budget wird nicht angehoben.
+    name: KN4-U Livetest (Playwright Pflicht)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      ARES_STRICT_LEAK_GUARD: "1"
+
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        name: Checkout
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            ares-backend/requirements.txt
+            ares-backend/requirements-dev.txt
+
+      - name: Install backend test dependencies + Playwright + Chromium
+        working-directory: ares-backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt playwright==1.62.0
+          python -m playwright install --with-deps chromium
+
+      - name: KN4-U Livetest gegen echtes Backend (Playwright Pflicht)
+        working-directory: ares-backend
+        env:
+          ARES_REQUIRE_PLAYWRIGHT: "1"
+        run: |
+          python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/kn4u             --startup-timeout 300 --test-timeout 1080 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_kn4_u_ui.py -p no:xdist -rs --tb=short
   vitest:
     # Sprint U-53 (2026-06-04): Frontend Reporting Sub-App vitest in CI.
     # Pre-U-53 lief vitest nur lokal — Bundle-Size (U-56), Sort-Filter-
@@ -642,16 +1045,22 @@ jobs:
     # CI verifiziert.
     name: Frontend Reporting Tests
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
+    # N-858-4: der Pflicht-Browsertest unten laeuft wie die Backend-Shards
+    # unter dem Supervisor mit scharfem Leak-Guard.
+    env:
+      ARES_STRICT_LEAK_GUARD: "1"
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        name: Checkout
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: '20'
+          node-version: '24'  # H-217: Node 20 ist seit 2026-04 ausser Support; Vite 8 braucht >= 20.19
           cache: npm
           cache-dependency-path: ares-desktop/frontend/reporting/package-lock.json
 
@@ -675,9 +1084,125 @@ jobs:
         working-directory: ares-desktop/frontend/reporting
         run: npx vitest run
 
+      # N-858-4 (Pruefrunde #858): Chart.js-Verhaltenstest der SOLL-Prognose
+      # (Live-Test H5) mit echtem Chromium. In den Backend-Shards fehlt
+      # Playwright, dort waere der Test nur ein Skip; hier ist er Pflicht
+      # (ARES_REQUIRE_PLAYWRIGHT=1: fehlendes Playwright ist rot).
+      - name: Set up Python (Chart.js-Verhaltenstest)
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            ares-backend/requirements.txt
+            ares-backend/requirements-dev.txt
+
+      - name: Install backend test dependencies + Playwright + Chromium
+        working-directory: ares-backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt playwright==1.62.0
+          python -m playwright install --with-deps chromium
+
+      # H9 N-892-06: Verhaltenstest ungesicherte Eingaben (Logout-Dialog,
+      # beforeunload, Hinweis nach Benutzerwechsel) im selben Pflichtlauf.
+      - name: Chart.js-Verhaltenstest SOLL-Faecher (Playwright Pflicht)
+        working-directory: ares-backend
+        env:
+          ARES_REQUIRE_PLAYWRIGHT: "1"
+        run: |
+          python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/chartjs-h5             --startup-timeout 300 --test-timeout 300 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_h5_soll_fan_chart_points_match_axis.py tests/test_e2e_h10_egress_banner_playwright.py tests/test_h9_unsaved_changes_playwright.py tests/test_h11_client_switch_unsaved_playwright.py tests/test_e2e_h11_owner_fields_real_login_playwright.py -p no:xdist -rs --tb=short
+
+      # C-890-01 Nachtrag 1: Maske KYC-Wiedervorlage im echten Browser gegen ein
+      # isoliertes Backend (Erfassen, Selbstfreigabe verweigert, Freigabe durch
+      # die externe Compliance-Rolle -> wirksam). Playwright Pflicht.
+      - name: KYC-Wiedervorlage-Maske (Playwright Pflicht)
+        working-directory: ares-backend
+        env:
+          ARES_REQUIRE_PLAYWRIGHT: "1"
+        run: |
+          python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/c890-ui             --startup-timeout 300 --test-timeout 300 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_c890_kyc_review_policy_ui.py -p no:xdist -rs --tb=short
+
+      # H-210: Arbeitsbereich pro Rolle im echten Browser (PM/CIO sieht
+      # Kapitalmarktannahmen, Jurisdiktionen, IC-Freigabe; Lesend keine
+      # Administration; Admin ohne Betreiber-Schattenvergleich). Playwright Pflicht.
+      - name: Rollen-Arbeitsbereiche (H-210, Playwright Pflicht)
+        working-directory: ares-backend
+        env:
+          ARES_REQUIRE_PLAYWRIGHT: "1"
+        run: |
+          python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/h210-ui             --startup-timeout 300 --test-timeout 300 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_h210_role_workspaces_ui.py -p no:xdist -rs --tb=short
+
+      # H-211: ruhige Oberflaeche im echten Browser (Kontomenue, Schrittnamen,
+      # Ein-Zeilen-Hinweis, keine doppelten Knoepfe, eingeklappte Ablage,
+      # kleine Register, Review ohne leere Kacheln). Playwright Pflicht.
+      - name: Ruhige Oberflaeche (H-211, Playwright Pflicht)
+        working-directory: ares-backend
+        env:
+          ARES_REQUIRE_PLAYWRIGHT: "1"
+        run: |
+          python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/h211-ui             --startup-timeout 300 --test-timeout 300 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_h211_hud_calm_ui.py -p no:xdist -rs --tb=short
+
+      # H-213: Abschlusspflichten des Beraters auf der Seite Portfolio (Art. 15
+      # FIDLEG, Kundenbestaetigung W033) im echten Browser. Playwright Pflicht.
+      - name: Abschlusspflichten Berater (H-213, Playwright Pflicht)
+        working-directory: ares-backend
+        env:
+          ARES_REQUIRE_PLAYWRIGHT: "1"
+        run: |
+          python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/h213-ui             --startup-timeout 300 --test-timeout 300 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_h213_advisor_closing_ui.py -p no:xdist -rs --tb=short
+
+      # H-214: Bereitschaftsanzeige des Produktuniversums (Firma: PM/Admin; Mandat:
+      # Berater auf "Portfolio") im echten Browser. Playwright Pflicht.
+      - name: Bereitschaft Produktuniversum (H-214, Playwright Pflicht)
+        working-directory: ares-backend
+        env:
+          ARES_REQUIRE_PLAYWRIGHT: "1"
+        run: |
+          python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/h214-ui             --startup-timeout 300 --test-timeout 300 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_h214_universe_readiness_ui.py -p no:xdist -rs --tb=short
+
+      # L2b (H-190): Beratungsvertrag in der Classic-Vertragsmaske im echten
+      # Browser (Ort Pflicht, Vorschau als Entwurf, deutsche Sperrgruende,
+      # Rolle Lesend ohne Schreibrecht). Playwright Pflicht.
+      - name: Beratungsvertrag-Maske (L2b, Playwright Pflicht)
+        working-directory: ares-backend
+        env:
+          ARES_REQUIRE_PLAYWRIGHT: "1"
+        run: |
+          python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/l2b-ui             --startup-timeout 300 --test-timeout 300 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_l2b_advice_contract_ui.py -p no:xdist -rs --tb=short
+
+      - name: Nachhaltigkeitspraeferenzen Flow und Strategiebausteine (E2a/E2b, Playwright Pflicht)
+        working-directory: ares-backend
+        env:
+          ARES_REQUIRE_PLAYWRIGHT: "1"
+        run: |
+          python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/e2a-flow             --startup-timeout 300 --test-timeout 300 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_e2a_sustainability_flow.py tests/test_livetest_e2b_strategy_blocks.py tests/test_livetest_h11_exclusion_options_unstubbed.py -p no:xdist -rs --tb=short
+
+      - name: Kernkette CH Berater-Oberflaeche (K2, Playwright Pflicht)
+        working-directory: ares-backend
+        env:
+          ARES_REQUIRE_PLAYWRIGHT: "1"
+        run: |
+          python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/k2-kernkette             --startup-timeout 300 --test-timeout 600 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_k2_kernkette_ui.py -p no:xdist -rs --tb=short
+
+      - name: Kernkette-Nachtrag Berater-Oberflaeche (KN-U, Playwright Pflicht)
+        working-directory: ares-backend
+        env:
+          ARES_REQUIRE_PLAYWRIGHT: "1"
+        run: |
+          python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/kn-u             --startup-timeout 300 --test-timeout 600 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_kn_u_ui.py -p no:xdist -rs --tb=short
+
+      # UX-L0 (UX-CH-02): kein "OK" ohne vollstaendigen Schritt, Intro ohne Statusbehauptung.
+      - name: Wahrheitsgetreue Schrittanzeige (UX-L0, Playwright Pflicht)
+        working-directory: ares-backend
+        env:
+          ARES_REQUIRE_PLAYWRIGHT: "1"
+        run: |
+          python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/ux-l0             --startup-timeout 300 --test-timeout 300 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_ux_l0_step_states.py -p no:xdist -rs --tb=short
+
       - name: Upload vitest log on failure
         if: failure()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: vitest-log
           path: ares-desktop/frontend/reporting/node_modules/.vite/
