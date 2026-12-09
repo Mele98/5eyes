@@ -38,6 +38,7 @@ from services.client_erasure import (  # noqa: E402
     ERASURE_LEDGER_FILENAME,
     ErasureJournalError,
     initialize_erasure_journal,
+    reconcile_erasure_journal,
 )
 from services.pii_vault import rewrap_client_pii_keys  # noqa: E402
 from services.server_profile import ServerProfileError, require_process_role, run_migrator  # noqa: E402
@@ -72,6 +73,11 @@ def main(argv: list[str] | None = None) -> int:
         # Restore-Probe beide.
         journal = Path(str(settings.erasure_journal_dir)).expanduser() / ERASURE_LEDGER_FILENAME
         result["erasure_journal"] = "initialized" if initialize_erasure_journal(journal) else "present"
+        # C-H276-03: ungeklaerte Loeschabsichten gegen diese Datenbank entscheiden.
+        with Session(bind=engine) as db:
+            reconciled = reconcile_erasure_journal(db)
+            db.commit()
+        result["erasure_journal_reconciled"] = {phase: len(ops) for phase, ops in reconciled.items()}
     except ErasureJournalError as exc:
         print(json.dumps({"status": "refused", "reason_code": exc.reason_code}), file=sys.stderr)
         return 2

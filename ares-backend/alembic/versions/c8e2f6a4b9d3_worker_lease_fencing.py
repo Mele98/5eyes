@@ -2,6 +2,8 @@
 
 * ``worker_leases``: eine Zeile je Schema; das Token steigt bei jeder Uebernahme.
 * ``job_executions``: eindeutige Ausfuehrung je Worker-Job mit dem Token.
+* ``erasure_journal_operations``: Operation-ID je Loeschung (C-H276-03), in
+  derselben Transaktion wie die Loeschung; Grundlage des Journal-Abgleichs.
 
 Systemtabellen ohne Mandantenbezug.
 
@@ -47,9 +49,16 @@ def upgrade() -> None:
                            name="ck_job_executions_outcome"),
     )
     op.create_index("ix_job_executions_job", "job_executions", ["job_name", "started_at"])
+    op.create_table(
+        "erasure_journal_operations",
+        sa.Column("op_id", sa.String(), primary_key=True),
+        sa.Column("kind", sa.String(), nullable=False),
+        sa.Column("created_at", sa.String(), nullable=False),
+    )
 
 
 def downgrade() -> None:
+    op.drop_table("erasure_journal_operations")
     op.drop_index("ix_job_executions_job", table_name="job_executions")
     op.drop_table("job_executions")
     op.drop_table("worker_leases")

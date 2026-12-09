@@ -423,6 +423,18 @@ class JobExecution(Base):
     )
 
 
+class ErasureJournalOperation(Base):
+    """C-H276-03: Operation-ID einer Loeschung, in derselben Transaktion wie die
+    Loeschung geschrieben. Der Abgleich des Loeschjournals entscheidet daran,
+    ob eine Absicht festgeschrieben wurde. Keine Personendaten."""
+
+    __tablename__ = "erasure_journal_operations"
+
+    op_id = Column(String, primary_key=True)
+    kind = Column(String, nullable=False)
+    created_at = Column(String, nullable=False)
+
+
 SQLITE_DUAL_CONTROL_TRIGGERS = (
     "CREATE TRIGGER IF NOT EXISTS trg_dual_control_requests_final BEFORE UPDATE ON dual_control_requests "
     "FOR EACH ROW WHEN OLD.status <> 'pending' OR "

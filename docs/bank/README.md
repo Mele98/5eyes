@@ -342,6 +342,12 @@ Unter `/api/v1` gilt für alle Antworten:
     und nach dem Versand; Empfänger deduplizieren über `webhook-id`.
   - Jede Job-Ausführung steht mit eindeutiger ID, Token und Ergebnis in
     `job_executions`.
+  - Geordneter Stopp (C-H276-01): zuerst wird die Lease im Prozess
+    unwiderruflich gesperrt, dann enden alle Jobs (begrenzt,
+    `SHUTDOWN_JOIN_SECONDS`); erst danach wird die Lease freigegeben. Eine
+    verlorene oder geschlossene Lease wird im selben Prozess nie wieder
+    gültig. Läuft ein Job noch, endet der Worker mit Exit 3
+    (`WORKER_SHUTDOWN_TIMEOUT`) und gibt die Lease nicht frei.
 - *Löschjournal (AC-68, C-H272-02):* `ERASURE_JOURNAL_DIR`,
   `ERASURE_JOURNAL_KEY` (Base64, ≥ 32 Byte, aus dem Secret-Speicher) und
   `ERASURE_JOURNAL_HEAD_DIR` (getrennt vom Journal, WORM-geeignet) sind im
@@ -352,7 +358,20 @@ Unter `/api/v1` gilt für alle Antworten:
   Lückenlosigkeit, Reihenfolge, Verkettung, Signaturen und Kopf: fehlend,
   gekürzt, umsortiert, verändert oder unlesbar sperrt Löschung und Restore
   typisiert (`ERASURE_JOURNAL_*`), nie „keine Löschung“. Kann das Journal nicht
-  geschrieben werden, scheitert die Löschung. Aufbewahrung, Rotation und
+  geschrieben werden, scheitert die Löschung.
+  - Jede Fortschreibung (Kunden-Löschung, Privacy-Vorgang, Aufbewahrungsablauf)
+    ist serialisiert: Datei-Sperre neben dem Journal und unter PostgreSQL ein
+    Advisory-Lock (C-H276-02).
+  - Zwei-Phasen-Protokoll (C-H276-03): zuerst die signierte Absicht
+    (`pending`, Operation-ID), dieselbe ID in derselben DB-Transaktion
+    (`erasure_journal_operations`), nach dem Commit `committed`, nach einem
+    Rollback `aborted`. Restore und Probe werten nur abgeschlossene Vorgänge.
+    Fehlt ein Abschluss (Absturz), sperren sie mit
+    `ERASURE_RECONCILIATION_REQUIRED`; der Migrator und jede weitere Löschung
+    gleichen gegen die lebende Datenbank ab. Scheitert der Abschluss nach dem
+    Commit, meldet die API `ERASURE_RECONCILIATION_REQUIRED` (503), nie einen
+    stillen Erfolg.
+  Aufbewahrung, Rotation und
   Sicherung des Journals sind Werte des Instituts
   (`dsg.erasure_journal_retention`); bis dahin wird nichts rotiert.
 - *Restore-Probe (AC-31, AC-60):* `scripts/server_restore_probe.py` prüft eine
