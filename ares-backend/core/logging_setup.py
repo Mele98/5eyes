@@ -63,9 +63,15 @@ _REDACTIONS: tuple[tuple[re.Pattern[str], str], ...] = (
                 r"(\s*[:=]\s*)[^\r\n,;]+"), r"\1\2" + REDACTED),
     (re.compile(r"(?i)\b(bearer|dpop|basic)\s+[A-Za-z0-9._~+/=-]{8,}"), r"\1 " + REDACTED),
     (re.compile(r"([a-zA-Z][a-zA-Z0-9+.-]*://)[^/\s:@]+:[^/\s@]+@"), r"\1" + REDACTED + "@"),
-    (re.compile(r"(?i)([?&#](?:code|state|token|access_token|id_token|refresh_token|password|secret|"
+    (re.compile(r"(?i)([?&#](?:code|token|access_token|id_token|refresh_token|password|secret|"
                 r"login_code|session|key|signature|sig)=)[^&#\s\"']+"), r"\1" + REDACTED),
-    (re.compile(r"(?i)\b(" + _SECRET_KEYS + r")([\"']?\s*[:=]\s*[\"']?)[^\s\"',;&)}\]]+"),
+    # Gequotete Werte (C-H274-01): der ganze Wert bis zum passenden, nicht
+    # maskierten Abschlusszeichen -- mit Leerzeichen, Escapes und
+    # Zeilenumbruechen; ohne Abschlusszeichen bis zum Textende (abgeschnitten).
+    (re.compile(r"(?i)\b(" + _SECRET_KEYS + r")([\"']?\s*[:=]\s*)([\"'])(?:\\.|(?!\3)[^\\])*(?:\3|\Z)"),
+     r"\1\2\3" + REDACTED + r"\3"),
+    # Ungequotete Werte: bis zum naechsten Leerraum oder Trennzeichen.
+    (re.compile(r"(?i)\b(" + _SECRET_KEYS + r")([\"']?\s*[:=]\s*)(?![\"'])[^\s\"',;&)}\]]+"),
      r"\1\2" + REDACTED),
     (re.compile(r"\b756[.\s]?\d{4}[.\s]?\d{4}[.\s]?\d{2}\b"), "[AHV]"),
     (re.compile(r"\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]{4}){3,7}(?:\s?[A-Z0-9]{1,3})?\b"), "[IBAN]"),
@@ -73,10 +79,23 @@ _REDACTIONS: tuple[tuple[re.Pattern[str], str], ...] = (
 )
 
 
+# OAuth-``state`` (C-H274-05) nur in Anmelde-URLs (Pfad mit /auth bzw. /oidc,
+# Callback oder neben ``code=``); ein gleichnamiger Betriebsparameter wie
+# ``/health?state=ready`` bleibt lesbar.
+_URL_WITH_STATE = re.compile(r"\S*[?&#]state=[^\s\"']*")
+_AUTH_URL = re.compile(r"(?i)(/auth|/oidc|callback|[?&#]code=)")
+_STATE_VALUE = re.compile(r"(?i)([?&#]state=)[^&#\s\"']+")
+
+
+def _redact_oauth_state(match: re.Match) -> str:
+    url = match.group(0)
+    return _STATE_VALUE.sub(r"\1" + REDACTED, url) if _AUTH_URL.search(url) else url
+
+
 def redact(text: str) -> str:
     for pattern, replacement in _REDACTIONS:
         text = pattern.sub(replacement, text)
-    return text
+    return _URL_WITH_STATE.sub(_redact_oauth_state, text)
 
 
 def _redact_value(value):
@@ -84,6 +103,7 @@ def _redact_value(value):
 
 
 _BASE_RECORD_FACTORY = logging.getLogRecordFactory()
+_TRACEBACK_FORMATTER = logging.Formatter()
 
 
 def _redact_args_only(record: logging.LogRecord) -> None:
@@ -106,6 +126,14 @@ def _redacting_record_factory(*args, **kwargs):
             record.args = None
         elif isinstance(record.msg, str):
             record.msg = redact(record.msg)
+        # C-H274-02: Traceback und Stack schon beim Erzeugen bereinigt. Jeder
+        # Formatter verwendet ein gesetztes ``exc_text`` statt neu zu
+        # formatieren -- so schuetzt das auch Handler, die erst nach dem
+        # Einrichten dazukommen und keinen redigierenden Formatter haben.
+        if record.exc_info and not record.exc_text:
+            record.exc_text = redact(_TRACEBACK_FORMATTER.formatException(record.exc_info))
+        if record.stack_info:
+            record.stack_info = redact(record.stack_info)
     except Exception:  # noqa: BLE001 -- Logging darf nie an der Redaktion scheitern
         try:
             _redact_args_only(record)
@@ -216,21 +244,49 @@ def _stop_listener() -> None:
         _LISTENER["listener"] = None
 
 
+def _is_test_capture(handler: logging.Handler) -> bool:
+    """Erfassung des Testlaufs (pytest) bleibt synchron am Root-Logger; sie ist
+    keine Ausgabe der Anwendung."""
+    return type(handler).__module__.startswith("_pytest.")
+
+
+def _absorb_into_listener(root_logger: logging.Logger, listener: QueueListener,
+                          handlers: list[logging.Handler]) -> None:
+    for handler in handlers:
+        root_logger.removeHandler(handler)
+    listener.handlers = tuple(listener.handlers) + tuple(handlers)
+
+
 def configure_logging() -> None:
+    """Root-Logger: nur ``BoundedQueueHandler`` (nie blockierend, AC-55).
+
+    C-H274-03: Bereits vorhandene Root-Ausgaben (z. B. aus einer Log-
+    Konfiguration des Servers) bleiben nicht synchron am Root-Logger, sondern
+    werden Ausgaben hinter der Warteschlange (mit redigierendem Formatter).
+    Wiederholter Aufruf: neu hinzugekommene Root-Ausgaben werden ebenso
+    uebernommen."""
     install_log_redaction()
     root_logger = logging.getLogger()
     desired_level = getattr(logging, settings.log_level, logging.INFO)
-
-    if root_logger.handlers:
-        root_logger.setLevel(desired_level)
+    root_logger.setLevel(desired_level)
+    existing = next((h for h in root_logger.handlers if isinstance(h, BoundedQueueHandler)), None)
+    foreign = [h for h in root_logger.handlers
+               if not isinstance(h, BoundedQueueHandler) and not _is_test_capture(h)]
+    if existing is not None:
+        if foreign and existing.listener is not None:
+            _absorb_into_listener(root_logger, existing.listener, foreign)
         return
+    if root_logger.handlers and not foreign:
+        return  # nur Testerfassung: unveraendertes Verhalten im Testlauf
 
     formatter = RedactingFormatter(logging.Formatter('%(asctime)s | %(levelname)s | %(name)s | %(message)s'))
 
     stream_handler = logging.StreamHandler(sys.stdout)
     stream_handler.setFormatter(formatter)
-    sinks: list[logging.Handler] = [stream_handler]
-    root_logger.setLevel(desired_level)
+    for handler in foreign:
+        root_logger.removeHandler(handler)
+    # Vorhandene Ausgaben ersetzen die Konsole (keine Doppelzeilen).
+    sinks: list[logging.Handler] = list(foreign) if foreign else [stream_handler]
 
     # Roadmap #89 (Log-Rotation + LOG_DIR-Prod): LOG_DIR/Rotation koennen in
     # echten Produktivumgebungen an Berechtigungs- oder Volume-Problemen

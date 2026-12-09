@@ -27,7 +27,7 @@ from config import settings
 from services import import_jobs
 from tests.test_h226_b4a_machine_principal import env, keys  # noqa: F401
 from tests.test_h226_b5a_integration_kernel import call, kernel, problem  # noqa: F401
-from tests.test_h226_b5c_client_write import grant
+from tests.test_h226_b5c_client_write import _four_eyes_policy, grant  # noqa: F401 (Vier-Augen-Regel fuer grant)
 
 
 @pytest.fixture()

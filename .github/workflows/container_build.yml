@@ -48,6 +48,13 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Build-Kontext exportieren, an Manifest binden und scannen (AC-63)
+        run: |
+          printf 'FROM scratch\nCOPY . /\n' > "$RUNNER_TEMP/Dockerfile.context"
+          docker buildx build -f "$RUNNER_TEMP/Dockerfile.context" -o "type=local,dest=$RUNNER_TEMP/context" .
+          python3 ares-backend/scripts/build_context_manifest.py --compare "$RUNNER_TEMP/context"
+          python3 ares-backend/scripts/build_context_manifest.py --scan "$RUNNER_TEMP/context"
+
       - name: Image bauen
         run: docker build -f ares-backend/container/Dockerfile -t ares-server:ci .
 

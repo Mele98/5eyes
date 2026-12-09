@@ -30,7 +30,10 @@ from database import get_db
 from config import settings
 from services import event_delivery
 from services import import_jobs
+from models.users import User
+from services import dual_control
 from services import integration_kernel as kernel
+from services.auth import get_current_user
 from services.machine_auth import MachinePrincipal, machine_principal, require_machine_scope
 
 PROBLEM_MEDIA = "application/problem+json"
@@ -179,6 +182,7 @@ async def update_client(
     body = json.loads(raw.decode("utf-8") or "null")
     status, payload, replayed = kernel.run_idempotent(
         db, principal, key=idempotency_key, method="PATCH", path=request.url.path, body=raw,
+        precondition=if_match if if_match is not None else "",
         action=lambda: kernel.update_client(db, principal, ares_id, body, if_match=if_match,
                                             payload_sha256=body_hash,
                                             idempotency_key=(idempotency_key or "").strip()))
@@ -271,3 +275,47 @@ async def apply_import(
         db, principal, key=idempotency_key, method="POST", path=request.url.path, body=raw or b"{}",
         action=lambda: import_jobs.apply(db, principal, job_id, idempotency_key=(idempotency_key or "").strip()))
     return JSONResponse(payload, status_code=status, headers={"Idempotent-Replayed": "true"} if replayed else None)
+
+
+# --- Vier-Augen-Entscheide (C-H260-01) --------------------------------------------
+# Menschen (angemeldet ueber den Identitaetsdienst des Instituts), nicht Machine
+# Principals: Antrag und Entscheid sind zwei getrennte Anfragen zweier
+# verschiedener Personen. Kein Parameter benennt einen Akteur -- es zaehlt nur
+# das angemeldete Konto.
+admin_router = APIRouter(prefix="/admin/dual-control", tags=["Vier-Augen"])
+
+
+class DualControlCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action: str
+    params: dict
+
+
+@admin_router.get("/requests")
+def list_dual_control_requests(status: str | None = None, user: User = Depends(get_current_user),
+                               db: Session = Depends(get_db)) -> dict:
+    return {"items": [dual_control.request_out(r) for r in dual_control.list_requests(db, user, status)]}
+
+
+@admin_router.post("/requests", status_code=201)
+def create_dual_control_request(body: DualControlCreate, user: User = Depends(get_current_user),
+                                db: Session = Depends(get_db)) -> dict:
+    request = dual_control.create_request(db, user, body.action, body.params)
+    db.commit()
+    return dual_control.request_out(request)
+
+
+@admin_router.post("/requests/{request_id}/approve")
+def approve_dual_control_request(request_id: str, user: User = Depends(get_current_user),
+                                 db: Session = Depends(get_db)) -> dict:
+    request, result = dual_control.approve_request(db, user, request_id)
+    db.commit()
+    return {**dual_control.request_out(request), "result": result}
+
+
+@admin_router.post("/requests/{request_id}/reject")
+def reject_dual_control_request(request_id: str, user: User = Depends(get_current_user),
+                                db: Session = Depends(get_db)) -> dict:
+    request = dual_control.reject_request(db, user, request_id)
+    db.commit()
+    return dual_control.request_out(request)

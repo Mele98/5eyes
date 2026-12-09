@@ -753,6 +753,11 @@ class Settings(BaseSettings):
     # ausserhalb der Datenbank und ihrer Sicherungen (persistentes Volume).
     # Nach jeder Wiederherstellung wendet die Restore-Probe es erneut an.
     erasure_journal_dir: str | None = None
+    # C-H272-02: Signatur-Schluessel des Loeschjournals (Base64, >= 32 Byte; nur
+    # aus Secret-Mount/Umgebung, getrennt von Datenbank und ihren Sicherungen)
+    # und Verzeichnis des Journal-Kopfs (getrennt vom Journal, WORM-geeignet).
+    erasure_journal_key: str = Field(default="", repr=False)
+    erasure_journal_head_dir: str | None = None
     worker_heartbeat_seconds: int | None = None
     # H-226 B6: Importauftraege aus Fremdsystemen (Staging, Vorschau, Uebernahme).
     # Ohne diese Institutswerte nimmt /api/v1/imports nichts an (fail-closed):
@@ -821,6 +826,11 @@ class Settings(BaseSettings):
     # bleibt moeglich.
     api_idempotency_retention_seconds: int | None = None
     api_idempotency_max_key_length: int | None = None
+    # C-H260-01: Vier-Augen-Entscheide (governance.dual_control_policy). JSON
+    # {"request_ttl_seconds": <int>, "roles": {"<aktion>": ["<rolle>", ...]}};
+    # Rollen und Gueltigkeit sind Institutswerte. Fehlt eine Aktion, ist sie
+    # gesperrt (fail-closed), z. B. "field_authority".
+    dual_control_policy: str = ""
     # E1 (2026-06-14): Strikte Mandanten-Trennung. Default False = BC (Rows mit
     # tenant_id IS NULL gelten als zum eigenen Tenant gehoerig). True (Multi-Firma/
     # Staging) = NUR exakter Tenant-Match, NULL-Rows sind unsichtbar. Voraussetzung:
@@ -1665,6 +1675,26 @@ def parse_schema_compatible_revisions(raw: str | None) -> frozenset[str]:
 _DB_ROLE_RE = re.compile(r"[a-z][a-z0-9_]{0,62}")
 
 
+def _erasure_journal_problem(cfg: "Settings") -> str | None:
+    """C-H272-02: Signatur-Schluessel und getrennter Kopf des Loeschjournals."""
+    import binascii
+
+    try:
+        key = base64.b64decode(str(cfg.erasure_journal_key or "").strip(), validate=True)
+    except (binascii.Error, ValueError):
+        key = b""
+    if len(key) < 32:
+        return ("ERASURE_JOURNAL_KEY_MISSING: erasure_journal_key (Base64, mindestens 32 Byte, getrennt von "
+                "Datenbank und Sicherungen) ist im Serverprofil Pflicht.")
+    head = str(cfg.erasure_journal_head_dir or "").strip()
+    if not head:
+        return ("ERASURE_JOURNAL_HEAD_MISSING: erasure_journal_head_dir (Kopf des Loeschjournals, getrennt vom "
+                "Journal, WORM-geeignet) ist im Serverprofil Pflicht.")
+    if Path(head).expanduser().resolve() == Path(str(cfg.erasure_journal_dir)).expanduser().resolve():
+        return "ERASURE_JOURNAL_HEAD_MISSING: Der Journal-Kopf muss getrennt vom Journal liegen."
+    return None
+
+
 def _server_profile_problem(cfg: "Settings") -> str | None:
     """H-226 B1 (ADR-016 E1/E2/E14): Pflichten des Serverprofils.
 
@@ -1701,6 +1731,9 @@ def _server_profile_problem(cfg: "Settings") -> str | None:
     if not str(cfg.erasure_journal_dir or "").strip():
         return ("ERASURE_JOURNAL_MISSING: erasure_journal_dir (persistentes Verzeichnis ausserhalb der Datenbank "
                 "und ihrer Sicherungen) ist im Serverprofil Pflicht (AC-68).")
+    journal_problem = _erasure_journal_problem(cfg)
+    if journal_problem:
+        return journal_problem
     if not cfg.db_rls_trust_role or not _DB_ROLE_RE.fullmatch(cfg.db_rls_trust_role):
         return ("RLS_TRUST_ROLE_MISSING: db_rls_trust_role (Vertrauensrolle <p>_runtime der Rollenmatrix, "
                 "[a-z][a-z0-9_]*) ist im Serverprofil Pflicht (AC-65).")

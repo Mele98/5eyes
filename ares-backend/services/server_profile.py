@@ -34,14 +34,12 @@ from price_updater import start_price_scheduler, stop_price_scheduler
 from core.kek_provider import (
     KekProviderError,
     KeyContext,
-    make_check_envelope,
     require_current_provider,
     unwrap_key,
     verify_check_envelope,
     wrap_key,
 )
 from core.reason_codes import ReasonCode
-from models.integration import KekKeyVersion
 from services.postgres_rls import (
     PostgresRlsTrustError,
     preflight_configured_trust_role,
@@ -151,37 +149,15 @@ def verify_kek_versions(db: Session) -> list[str]:
     provider = require_current_provider()
     if not getattr(provider, "requires_registration", False):
         return []
-    rows = db.query(KekKeyVersion).filter(KekKeyVersion.provider_identity == provider.identity).all()
-    if provider.current_version() not in {row.version for row in rows}:
+    rows = db.execute(text("SELECT version, check_envelope, check_digest FROM kek_key_versions "
+                           "WHERE provider_identity = :identity"), {"identity": provider.identity}).all()
+    if provider.current_version() not in {row[0] for row in rows}:
         raise KekProviderError(ReasonCode.KEK_VERSION_UNREGISTERED,
                                "Die aktuelle Schluesselversion ist nicht registriert "
-                               "(scripts/kek_versions.py register, Vier-Augen).")
-    for row in rows:
-        verify_check_envelope(provider, row.version, row.check_envelope, row.check_digest)
-    return sorted(row.version for row in rows)
-
-
-def register_kek_version(db: Session, *, version: str, requested_by: str, approved_by: str) -> KekKeyVersion:
-    """H-226 B2c (AC-51): Schluesselversion des konfigurierten Providers
-    registrieren -- Vier-Augen per CHECK, unveraenderliche Zeile, nur Umschlag
-    und Hash (kein Schluesselmaterial). Committet nicht."""
-    provider = require_current_provider()
-    envelope, digest = make_check_envelope(provider, version)
-    verify_check_envelope(provider, version, envelope, digest)
-    if db.query(KekKeyVersion).filter(KekKeyVersion.provider_identity == provider.identity,
-                                      KekKeyVersion.version == version).first() is not None:
-        raise KekProviderError(ReasonCode.KEK_VERSION_ALREADY_REGISTERED,
-                               f"Schluesselversion {version!r} ist bereits registriert.", http_status=409)
-    row = KekKeyVersion(id=str(uuid.uuid4()), provider_identity=provider.identity, version=version,
-                        check_envelope=envelope, check_digest=digest, requested_by=requested_by.strip(),
-                        approved_by=approved_by.strip(), created_at=datetime.now(timezone.utc).isoformat())
-    db.add(row)
-    try:
-        db.flush()
-    except IntegrityError as exc:
-        raise_if_check_violation(exc)
-        raise
-    return row
+                               "(Vier-Augen-Entscheid kek_version_register, dann scripts/kek_versions.py).")
+    for version, envelope, digest in rows:
+        verify_check_envelope(provider, version, envelope, digest)
+    return sorted(row[0] for row in rows)
 
 
 def probe_kek_provider() -> None:

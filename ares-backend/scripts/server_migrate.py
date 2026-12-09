@@ -34,6 +34,11 @@ from sqlalchemy.orm import Session  # noqa: E402
 
 from core.kek_provider import KekProviderError  # noqa: E402
 from database import engine  # noqa: E402
+from services.client_erasure import (  # noqa: E402
+    ERASURE_LEDGER_FILENAME,
+    ErasureJournalError,
+    initialize_erasure_journal,
+)
 from services.pii_vault import rewrap_client_pii_keys  # noqa: E402
 from services.server_profile import (  # noqa: E402
     ServerProfileError,
@@ -70,6 +75,14 @@ def main(argv: list[str] | None = None) -> int:
             # H-226 B2b: Mandanten-DEKs (Master-KEK -> Provider, Rotation).
             result["tenant_deks"] = rewrap_tenant_deks_to_provider(db, read_scope=operator_bypass)
             db.commit()
+        # C-H272-02: signiertes Loeschjournal samt Kopf bei der Erstinstallation
+        # anlegen (nur wenn beide fehlen); danach verlangen Loeschung und
+        # Restore-Probe beide.
+        journal = Path(str(settings.erasure_journal_dir)).expanduser() / ERASURE_LEDGER_FILENAME
+        result["erasure_journal"] = "initialized" if initialize_erasure_journal(journal) else "present"
+    except ErasureJournalError as exc:
+        print(json.dumps({"status": "refused", "reason_code": exc.reason_code}), file=sys.stderr)
+        return 2
     except KekProviderError as exc:
         print(json.dumps({"status": "refused", "reason_code": str(exc.reason_code)}), file=sys.stderr)
         return 2

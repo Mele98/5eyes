@@ -37,30 +37,51 @@ from tests.test_postgres_h226_b1_server_roles_live import server_db  # noqa: E40
 
 @pytest.fixture()
 def hsm_server(server_db, monkeypatch):  # noqa: F811
+    from models.tenant import Tenant
+    from tests.test_h226_dual_control import NOW, POLICY, ensure_officers
+
     monkeypatch.setattr(kek_provider, "LocalKeyringProvider", _Hsm)
     monkeypatch.setattr(kek_provider, "_CACHE", {})
     monkeypatch.setattr(settings, "server_profile", True, raising=False)
+    monkeypatch.setattr(settings, "dual_control_policy", POLICY, raising=False)
+    with Session(bind=server_db["owner"]) as db:
+        db.execute(text("SELECT set_config('app.rls_bypass', 'on', false)"))
+        db.add(Tenant(id="t-a", display_name="t-a", slug="t-a", hosting_tier="tier1", license_status="active",
+                      max_users=5, is_active=1, created_at=NOW, updated_at=NOW))
+        db.flush()
+        ensure_officers(db)
+        db.commit()
     return server_db
+
+
+def _register(info):
+    """Antrag + Freigabe (zwei Personen), Vollzug als Schema-Owner (Migrator)."""
+    from models.users import User
+    from scripts.kek_versions import register_kek_version
+    from services import dual_control
+
+    with Session(bind=info["owner"]) as db:
+        db.execute(text("SELECT set_config('app.rls_bypass', 'on', false)"))
+        request = dual_control.create_request(db, db.get(User, "officer-a-t-a"), "kek_version_register",
+                                              {"version": settings.kek_current_version})
+        dual_control.approve_request(db, db.get(User, "officer-b-t-a"), request.id)
+        register_kek_version(db, request.id)
+        db.commit()
 
 
 def _insert(conn):
     conn.execute(text(
         "INSERT INTO kek_key_versions (id, provider_identity, version, check_envelope, check_digest, "
-        "requested_by, approved_by, created_at) VALUES ('x', 'pkcs11:TEST-0001', 'v9', 'akw1.local.v9.AAAA', "
-        "'00', 'a', 'b', '2026-12-09')"))
+        "request_id, requested_by, approved_by, created_at) VALUES ('x', 'pkcs11:TEST-0001', 'v9', "
+        "'akw1.local.v9.AAAA', '00', NULL, 'a', 'b', '2026-12-09')"))
 
 
 def test_only_the_schema_owner_registers_and_rows_are_immutable(hsm_server):
-    from services.server_profile import register_kek_version
-
     app = hsm_server["app_engine"]()
     with pytest.raises(DBAPIError) as exc, app.begin() as conn:
         _insert(conn)
     assert "only the schema owner" in str(exc.value)
-    with Session(bind=hsm_server["owner"]) as db:
-        register_kek_version(db, version=settings.kek_current_version, requested_by="person-a",
-                             approved_by="person-b")
-        db.commit()
+    _register(hsm_server)
     with app.connect() as conn:
         assert conn.execute(text("SELECT count(*) FROM kek_key_versions")).scalar() == 1
     for statement in ("UPDATE kek_key_versions SET approved_by = 'x'", "DELETE FROM kek_key_versions"):
@@ -73,21 +94,19 @@ def test_four_eyes_is_enforced_by_the_database(hsm_server):
     with pytest.raises(DBAPIError) as exc, hsm_server["owner"].begin() as conn:
         conn.execute(text(
             "INSERT INTO kek_key_versions (id, provider_identity, version, check_envelope, check_digest, "
-            "requested_by, approved_by, created_at) VALUES ('y', 'p', 'v1', 'e', 'd', 'a', 'a', 'n')"))
+            "request_id, requested_by, approved_by, created_at) VALUES ('y', 'p', 'v1', 'e', 'd', 'r', 'a', 'a', "
+            "'n')"))
     assert "ck_kek_key_versions_four_eyes" in str(exc.value)
 
 
 def test_web_start_needs_a_registered_and_verified_version(hsm_server):
-    from services.server_profile import register_kek_version, verify_server_schema
+    from services.server_profile import verify_server_schema
 
     app = hsm_server["app_engine"]()
     with pytest.raises(KekProviderError) as exc:
         verify_server_schema(app)
     assert str(exc.value.reason_code) == "KEK_VERSION_UNREGISTERED"
-    with Session(bind=hsm_server["owner"]) as db:
-        register_kek_version(db, version=settings.kek_current_version, requested_by="person-a",
-                             approved_by="person-b")
-        db.commit()
+    _register(hsm_server)
     monkeypatch_cache = kek_provider._CACHE
     monkeypatch_cache.clear()  # frischer Prozess: nichts vorab geprueft
     verify_server_schema(app)

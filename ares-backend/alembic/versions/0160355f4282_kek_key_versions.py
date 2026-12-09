@@ -1,7 +1,8 @@
 """Register der Schluesselversionen mit Pruefumschlag (H-226 B2c, AC-50/AC-51).
 
 * ``kek_key_versions``: je Provider-Identitaet und Version ein Pruefumschlag
-  (Zufallswert, vom Provider verpackt) und dessen SHA-256; Vier-Augen-CHECK.
+  (Zufallswert, vom Provider verpackt) und dessen SHA-256; jede Zeile an genau
+  einen freigegebenen Vier-Augen-Antrag gebunden (``request_id``), Vier-Augen-CHECK.
 
 Systemtabelle ohne Mandantenbezug; unveraenderlich, kein DELETE (PG-Funktion
 bzw. SQLite-Trigger, gleich im Modell). Unter PostgreSQL registriert nur der
@@ -56,6 +57,8 @@ def upgrade() -> None:
         sa.Column("version", sa.String(), nullable=False),
         sa.Column("check_envelope", sa.Text(), nullable=False),
         sa.Column("check_digest", sa.String(), nullable=False),
+        sa.Column("request_id", sa.String(), sa.ForeignKey("dual_control_requests.id"), nullable=False,
+                  unique=True),
         sa.Column("requested_by", sa.String(), nullable=False),
         sa.Column("approved_by", sa.String(), nullable=False),
         sa.Column("created_at", sa.String(), nullable=False),

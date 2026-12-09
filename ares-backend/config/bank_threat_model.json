@@ -557,7 +557,7 @@
       "boundary": "TB-08",
       "stride": "I",
       "scenario": "Geheimnisse oder Personendaten erscheinen in Logs, Traces oder Supportpaket.",
-      "control": "Redaktion beim Erzeugen jedes Log-Eintrags (alle Logger inkl. uvicorn, Nachricht und Argumente) und beim Formatieren (inkl. Traceback): JWT, Authorization/DPoP/Cookie, private Schluessel, Zugangsdaten in URLs, sensible Abfrageparameter, Geheimnis-Zuweisungen, AHV-Nummer, IBAN, E-Mail; Kanarientests mit synthetischen Geheimnissen.",
+      "control": "Redaktion beim Erzeugen jedes Log-Eintrags (alle Logger inkl. uvicorn, Nachricht und Argumente) und beim Formatieren; Traceback und Stack schon beim Erzeugen (schuetzt auch spaeter hinzugefuegte Handler); gequotete Werte vollstaendig bis zum Abschlusszeichen; OAuth-state nur in Anmelde-URLs: JWT, Authorization/DPoP/Cookie, private Schluessel, Zugangsdaten in URLs, sensible Abfrageparameter, Geheimnis-Zuweisungen, AHV-Nummer, IBAN, E-Mail; Kanarientests mit synthetischen Geheimnissen.",
       "package": "B9",
       "status": "existing",
       "evidence": [
@@ -567,7 +567,9 @@
         "ares-backend/tests/test_h226_b9_log_redaction.py::test_canaries_never_reach_the_log",
         "ares-backend/tests/test_h226_b9_log_redaction.py::test_traceback_text_is_redacted",
         "ares-backend/tests/test_h226_b9_log_redaction.py::test_uvicorn_access_line_keeps_its_argument_structure",
-        "ares-backend/tests/test_h226_b9_log_redaction.py::test_configure_logging_installs_redaction_for_existing_handlers"
+        "ares-backend/tests/test_h226_b9_log_redaction.py::test_configure_logging_installs_redaction_for_existing_handlers",
+        "ares-backend/tests/test_h226_b9_log_redaction.py::test_multi_part_and_quoted_secrets_are_fully_redacted",
+        "ares-backend/tests/test_h226_b9_log_redaction.py::test_late_plain_handler_cannot_leak_a_traceback_secret"
       ]
     },
     {
@@ -995,7 +997,7 @@
       "boundary": "TB-07",
       "stride": "R",
       "scenario": "Schluesseladministration ist nicht nachvollziehbar.",
-      "control": "Register der Schluesselversionen: Vier-Augen per Datenbank-CHECK, unveraenderlich und ohne Loeschung, nur Umschlag und Hash (kein Schluesselmaterial), Registrierung nur durch den Schema-Owner; Erzeugen, Rotieren und Loeschen der Schluessel im HSM bleibt unter Dual Control des Instituts (Ares administriert im HSM nichts, AC-52).",
+      "control": "Register der Schluesselversionen: Vier-Augen als zwei angemeldete Handlungen (Antrag und Freigabe verschiedener Personen und Unternehmensidentitaeten, dual_control) plus Datenbank-CHECK, jede Zeile an genau einen freigegebenen Antrag gebunden, unveraenderlich und ohne Loeschung, nur Umschlag und Hash (kein Schluesselmaterial), Registrierung nur durch den Schema-Owner; Erzeugen, Rotieren und Loeschen der Schluessel im HSM bleibt unter Dual Control des Instituts (Ares administriert im HSM nichts, AC-52).",
       "package": "B2",
       "status": "existing",
       "evidence": [
@@ -1003,10 +1005,10 @@
         "ares-backend/tests/test_postgres_h226_b2c_kek_registry_live.py"
       ],
       "evidence_tests": [
-        "ares-backend/tests/test_h226_b2c_kek_identity.py::test_registration_requires_two_different_people",
+        "ares-backend/tests/test_h226_b2c_kek_identity.py::test_registration_requires_two_authenticated_people_and_binds_the_request",
         "ares-backend/tests/test_h226_b2c_kek_identity.py::test_registry_rows_are_immutable_and_never_deleted",
         "ares-backend/tests/test_h226_b2c_kek_identity.py::test_registered_and_verified_version_works_and_stores_no_key_material",
-        "ares-backend/tests/test_h226_b2c_kek_identity.py::test_operator_cli_registers_and_lists_without_key_material",
+        "ares-backend/tests/test_h226_b2c_kek_identity.py::test_operator_cli_executes_an_approved_request_and_takes_no_person_claims",
         "ares-backend/tests/test_postgres_h226_b2c_kek_registry_live.py::test_only_the_schema_owner_registers_and_rows_are_immutable",
         "ares-backend/tests/test_postgres_h226_b2c_kek_registry_live.py::test_four_eyes_is_enforced_by_the_database"
       ]
@@ -1055,14 +1057,15 @@
       "boundary": "TB-08",
       "stride": "D",
       "scenario": "Rueckstau oder Ausfall des Telemetrie-Exports blockiert das Fachgeschaeft.",
-      "control": "Log-Ausgabe ueber begrenzte Warteschlange und eigenen Schreib-Thread; bei Rueckstau wird verworfen und gezaehlt, nie gewartet; Export zum SIEM uebernimmt der Log-Collector der Plattform (telemetry.siem_target), eine Sperre des Fachgeschaefts nur per telemetry.export_gate.",
+      "control": "Log-Ausgabe ueber begrenzte Warteschlange und eigenen Schreib-Thread (vorhandene Root-Ausgaben werden dahinter uebernommen, kein synchroner Root-Sink); bei Rueckstau wird verworfen und gezaehlt, nie gewartet; Export zum SIEM uebernimmt der Log-Collector der Plattform (telemetry.siem_target), eine Sperre des Fachgeschaefts nur per telemetry.export_gate.",
       "package": "B9",
       "status": "existing",
       "evidence": [
         "ares-backend/tests/test_h226_b9_log_redaction.py"
       ],
       "evidence_tests": [
-        "ares-backend/tests/test_h226_b9_log_redaction.py::test_a_stalled_log_sink_never_blocks_the_application"
+        "ares-backend/tests/test_h226_b9_log_redaction.py::test_a_stalled_log_sink_never_blocks_the_application",
+        "ares-backend/tests/test_h226_b9_log_redaction.py::test_preconfigured_root_handlers_move_behind_the_bounded_queue"
       ]
     },
     {
@@ -1176,7 +1179,7 @@
       "boundary": "TB-10",
       "stride": "I",
       "scenario": "Geheimnisse gelangen in Build-Metadaten, Image-Layer oder Build-Logs.",
-      "control": "Build-Kontext als Allowlist (.dockerignore), keine geheimnisartigen ARG/ENV, Geheimnis-Scan jeder Datei, die ins Image gelangt (private Schluessel, Zugangsdaten in URLs, Cloud-/GitHub-Schluessel, JWT, eingetragene Geheimniswerte).",
+      "control": "Build-Kontext als Allowlist (.dockerignore), keine geheimnisartigen ARG/ENV, Geheimnis-Scan des tatsaechlichen Build-Kontexts (aus Dateisystem und .dockerignore, auch unversionierte Dateien, Binaer- und ZIP-Formate rekursiv; CI exportiert den Docker-Kontext und bindet das Manifest bytegenau), Platzhalter nur exakt (private Schluessel, Zugangsdaten in URLs, Cloud-/GitHub-Schluessel, JWT, eingetragene Geheimniswerte).",
       "package": "B9",
       "status": "existing",
       "evidence": [
@@ -1184,7 +1187,8 @@
         "ares-backend/tests/test_h226_b1c_container.py"
       ],
       "evidence_tests": [
-        "ares-backend/tests/test_h226_b9_build_secret_scan.py::test_no_secret_in_any_file_that_enters_the_image",
+        "ares-backend/tests/test_h226_b9_build_secret_scan.py::test_no_secret_in_the_build_context",
+        "ares-backend/tests/test_h226_b9_build_secret_scan.py::test_untracked_canary_binary_and_nested_archive_are_found",
         "ares-backend/tests/test_h226_b9_build_secret_scan.py::test_scanner_detects_every_pattern",
         "ares-backend/tests/test_h226_b1c_container.py::test_build_context_is_an_allowlist",
         "ares-backend/tests/test_h226_b1c_container.py::test_no_secret_is_baked_into_the_image"

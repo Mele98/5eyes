@@ -1,6 +1,10 @@
 """H-226 B2c (AC-50/AC-51): Identitaet des Schluesselproviders, Register der
 Schluesselversionen mit Vier-Augen und Pruefumschlag.
 
+Neue Versionen sind ein Vier-Augen-Entscheid zweier angemeldeter Personen
+(``kek_version_register``, services/dual_control); der Migrator vollzieht den
+freigegebenen Antrag genau einmal (``scripts/kek_versions.py``).
+
 Ein umgeleiteter oder gefaelschter Provider (andere HSM-Bibliothek, anderes
 Token, Token ohne den echten Schluessel) erhaelt im Serverbetrieb nie einen
 Klartext-Schluessel: Bibliothek (SHA-256) und Seriennummer sind fest
@@ -29,6 +33,7 @@ from sqlalchemy.orm import sessionmaker
 import models  # noqa: F401  (alle Tabellen registrieren)
 from config import Settings, settings
 from core import kek_provider
+from core.reason_codes import DomainError
 from core.kek_provider import (
     KekProviderError,
     KeyContext,
@@ -40,7 +45,11 @@ from core.kek_provider import (
 )
 from database import Base
 from models.integration import KekKeyVersion
-from services import server_profile
+from models.tenant import Tenant
+from models.users import User
+from scripts import kek_versions
+from services import dual_control, server_profile
+from tests.test_h226_dual_control import NOW, POLICY, add_person, ensure_officers
 
 K1 = base64.b64encode(b"\x01" * 32).decode()
 K2 = base64.b64encode(b"\x02" * 32).decode()
@@ -76,16 +85,37 @@ def hsm(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "kek_local_keyring", json.dumps({"v1": K1, "v2": K2}), raising=False)
     monkeypatch.setattr(settings, "kek_current_version", "v1", raising=False)
     monkeypatch.setattr(settings, "server_profile", True, raising=False)
+    monkeypatch.setattr(settings, "dual_control_policy", POLICY, raising=False)
     engine = create_engine(f"sqlite:///{tmp_path / 'b2c.db'}")
     Base.metadata.create_all(bind=engine)
     factory = sessionmaker(bind=engine, expire_on_commit=False)
+    with factory() as db:
+        db.add(Tenant(id="t-a", display_name="t-a", slug="t-a", hosting_tier="tier1", license_status="active",
+                      max_users=5, is_active=1, created_at=NOW, updated_at=NOW))
+        db.flush()
+        ensure_officers(db)
+        add_person(db, "officer-c-t-a")
+        db.commit()
     yield factory
     engine.dispose()
 
 
-def _register(factory, version="v1", a="person-a", b="person-b"):
+def _request(factory, version="v1", a="officer-a-t-a", b="officer-b-t-a"):
+    """Antrag (Person A) und Freigabe (Person B), zwei Sitzungen."""
     with factory() as db:
-        row = server_profile.register_kek_version(db, version=version, requested_by=a, approved_by=b)
+        request = dual_control.create_request(db, db.get(User, a), "kek_version_register", {"version": version})
+        db.commit()
+        request_id = request.id
+    with factory() as db:
+        dual_control.approve_request(db, db.get(User, b), request_id)
+        db.commit()
+    return request_id
+
+
+def _register(factory, version="v1", a="officer-a-t-a", b="officer-b-t-a"):
+    request_id = _request(factory, version, a, b)
+    with factory() as db:
+        row = kek_versions.register_kek_version(db, request_id)
         db.commit()
         return row
 
@@ -154,22 +184,59 @@ def test_rotation_needs_the_new_version_registered_first(hsm, monkeypatch):
     with hsm() as db, pytest.raises(KekProviderError) as exc:
         server_profile.verify_kek_versions(db)
     assert _code(exc) == "KEK_VERSION_UNREGISTERED"
-    _register(hsm, "v2", a="person-c", b="person-a")
+    _register(hsm, "v2", a="officer-c-t-a", b="officer-a-t-a")
     with hsm() as db:
         assert server_profile.verify_kek_versions(db) == ["v1", "v2"]
 
 
-def test_registration_requires_two_different_people(hsm):
+def test_registration_requires_two_authenticated_people_and_binds_the_request(hsm):
+    """C-H260-01 auch fuer Schluesselversionen: Antrag und Freigabe sind zwei
+    angemeldete Personen; ohne Freigabe nichts; die Zeile bindet Antrag und
+    beide Benutzer; die Datenbank verlangt verschiedene Personen."""
+    with hsm() as db:
+        request = dual_control.create_request(db, db.get(User, "officer-a-t-a"), "kek_version_register",
+                                              {"version": "v1"})
+        db.commit()
+        with pytest.raises(DomainError) as same:
+            dual_control.approve_request(db, db.get(User, "officer-a-t-a"), request.id)
+        assert str(same.value.reason_code) == "DUAL_CONTROL_SAME_PERSON"
+        db.rollback()
+        with pytest.raises(DomainError) as pending:
+            kek_versions.register_kek_version(db, request.id)
+        assert str(pending.value.reason_code) == "DUAL_CONTROL_NOT_APPROVED"
+        db.rollback()
+        dual_control.approve_request(db, db.get(User, "officer-b-t-a"), request.id)
+        db.commit()
+        row = kek_versions.register_kek_version(db, request.id)
+        db.commit()
+        assert (row.request_id, row.requested_by, row.approved_by) == (request.id, "officer-a-t-a",
+                                                                       "officer-b-t-a")
     with hsm() as db, pytest.raises(IntegrityError):
-        server_profile.register_kek_version(db, version="v1", requested_by="person-a", approved_by="person-a")
-    with hsm() as db, pytest.raises(IntegrityError):
-        server_profile.register_kek_version(db, version="v1", requested_by="person-a", approved_by=" ")
+        db.execute(text("INSERT INTO kek_key_versions (id, provider_identity, version, check_envelope, check_digest, "
+                        "request_id, requested_by, approved_by, created_at) VALUES ('x', 'p', 'v9', 'e', 'd', 'r', "
+                        "'a', 'a', 'n')"))
+
+
+def test_a_request_is_executed_once_and_not_after_expiry(hsm, monkeypatch):
+    request_id = _request(hsm)
+    with hsm() as db:
+        kek_versions.register_kek_version(db, request_id)
+        db.commit()
+        with pytest.raises(DomainError) as again:
+            kek_versions.register_kek_version(db, request_id)
+        assert str(again.value.reason_code) == "DUAL_CONTROL_NOT_PENDING"
+    late = _request(hsm, "v2")
+    real = kek_versions.time.time
+    monkeypatch.setattr(kek_versions.time, "time", lambda: real() + 7200)
+    with hsm() as db, pytest.raises(DomainError) as expired:
+        kek_versions.register_kek_version(db, late)
+    assert str(expired.value.reason_code) == "DUAL_CONTROL_EXPIRED"
 
 
 def test_a_version_is_registered_once(hsm):
     _register(hsm)
-    with hsm() as db, pytest.raises(KekProviderError) as exc:
-        server_profile.register_kek_version(db, version="v1", requested_by="person-c", approved_by="person-d")
+    with hsm() as db, pytest.raises(DomainError) as exc:
+        dual_control.create_request(db, db.get(User, "officer-c-t-a"), "kek_version_register", {"version": "v1"})
     assert _code(exc) == "KEK_VERSION_ALREADY_REGISTERED" and exc.value.http_status == 409
 
 
@@ -210,19 +277,20 @@ def test_server_start_verifies_before_the_probe(hsm, monkeypatch):
     assert calls == ["probe"]
 
 
-def test_operator_cli_registers_and_lists_without_key_material(hsm, monkeypatch, capsys):
-    import database
-    from scripts import kek_versions
-
-    monkeypatch.setattr(database, "SessionLocal", hsm)
-    assert kek_versions.main(["register", "--version", "v1", "--requested-by", "a", "--approved-by", "a"]) == 2
-    assert "DB_CHECK_CONSTRAINT_VIOLATION" in capsys.readouterr().out
-    assert kek_versions.main(["register", "--version", "v1", "--requested-by", "a", "--approved-by", "b"]) == 0
+def test_operator_cli_executes_an_approved_request_and_takes_no_person_claims(hsm, monkeypatch, capsys):
+    monkeypatch.setattr(kek_versions, "_session", lambda: hsm())
+    with pytest.raises(SystemExit):
+        kek_versions.main(["register", "--version", "v1", "--requested-by", "a", "--approved-by", "b"])
+    capsys.readouterr()
+    assert kek_versions.main(["register", "--request-id", "erfunden"]) == 2
+    assert "DUAL_CONTROL_REQUEST_UNKNOWN" in capsys.readouterr().out
+    request_id = _request(hsm)
+    assert kek_versions.main(["register", "--request-id", request_id]) == 0
     assert kek_versions.main(["list"]) == 0
     out = capsys.readouterr().out
     assert '"version": "v1"' in out and "akw1." not in out and K1 not in out
-    assert kek_versions.main(["register", "--version", "v1", "--requested-by", "c", "--approved-by", "d"]) == 2
-    assert "KEK_VERSION_ALREADY_REGISTERED" in capsys.readouterr().out
+    assert kek_versions.main(["register", "--request-id", request_id]) == 2
+    assert "DUAL_CONTROL_NOT_PENDING" in capsys.readouterr().out
 
 
 # ---------------------------------------------------------------------------

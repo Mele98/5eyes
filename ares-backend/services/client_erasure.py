@@ -278,36 +278,179 @@ def _ledger_path(db: Session) -> Path:
         return resolve_db_file(settings.db_path).parent / ERASURE_LEDGER_FILENAME
 
 
-def _append_ledger_entry(path: Path, entry: dict[str, Any]) -> None:
-    """Haengt einen Eintrag ans Erasure-Ledger an (JSONL, append-only).
-    Best-effort durable (fsync) -- analog zum Muster in
-    services/backup.py::_write_sidecar_atomically, hier aber bewusst als
-    echtes Append (kein Temp+Replace), da das Ledger ueber die Zeit waechst
-    und jeder frueherer Eintrag erhalten bleiben muss.
-    """
+# --- C-H272-02: signiertes Loeschjournal im Serverbetrieb ----------------------
+# Jede Zeile: {"v": 2, "seq": n, "prev": <mac der Vorzeile>, "entry": {...},
+# "mac": HMAC-SHA256(Journal-Schluessel, kanonisch(v, seq, prev, entry))}.
+# Der Kopf (letzte Sequenz + MAC, selbst per MAC gesichert) liegt in einem
+# getrennten Verzeichnis (``erasure_journal_head_dir``, WORM-geeignet). Lesen
+# prueft Lueckenlosigkeit, Reihenfolge, Verkettung, jede Signatur und den Kopf;
+# jede Abweichung -- auch eine fehlende Datei -- ist ``ErasureJournalError``.
+# Ohne Schluessel (Desktop) bleibt das bisherige JSONL; eine unlesbare Zeile
+# ist auch dort ein Fehler, nie ein stilles Auslassen.
+ERASURE_JOURNAL_HEAD_FILENAME = "erasure_journal_head.json"
+_GENESIS = "0" * 64
+
+
+class ErasureJournalError(RuntimeError):
+    """Loeschjournal fehlt, ist beschaedigt, gekuerzt, umsortiert oder manipuliert."""
+
+    def __init__(self, reason_code: str, message: str) -> None:
+        super().__init__(f"{reason_code}: {message}")
+        self.reason_code = reason_code
+
+
+def _journal_key() -> bytes | None:
+    raw = str(getattr(settings, "erasure_journal_key", "") or "").strip()
+    if not raw:
+        return None
+    import base64
+    import binascii
+
+    try:
+        key = base64.b64decode(raw, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise ErasureJournalError("ERASURE_JOURNAL_KEY_MISSING", "Journal-Schluessel ist kein Base64.") from exc
+    if len(key) < 32:
+        raise ErasureJournalError("ERASURE_JOURNAL_KEY_MISSING", "Journal-Schluessel braucht mindestens 32 Byte.")
+    return key
+
+
+def _journal_head_path() -> Path:
+    head_dir = str(getattr(settings, "erasure_journal_head_dir", "") or "").strip()
+    if not head_dir:
+        raise ErasureJournalError("ERASURE_JOURNAL_HEAD_MISSING", "erasure_journal_head_dir fehlt.")
+    return Path(head_dir).expanduser() / ERASURE_JOURNAL_HEAD_FILENAME
+
+
+def _mac(key: bytes, payload: dict[str, Any]) -> str:
+    import hashlib
+    import hmac
+
+    body = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hmac.new(key, body, hashlib.sha256).hexdigest()
+
+
+def _head_record(key: bytes, seq: int, last_mac: str) -> dict[str, Any]:
+    return {"seq": seq, "mac": last_mac, "head_mac": _mac(key, {"head": True, "seq": seq, "mac": last_mac})}
+
+
+def _write_head(key: bytes, seq: int, last_mac: str) -> None:
+    head = _journal_head_path()
+    head.parent.mkdir(parents=True, exist_ok=True)
+    tmp = head.with_suffix(".tmp")
+    with open(tmp, "w", encoding="utf-8") as fh:
+        fh.write(json.dumps(_head_record(key, seq, last_mac), sort_keys=True))
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.replace(tmp, head)
+
+
+def _read_head(key: bytes) -> tuple[int, str]:
+    head = _journal_head_path()
+    try:
+        data = json.loads(head.read_text(encoding="utf-8"))
+        seq, last_mac = int(data["seq"]), str(data["mac"])
+    except FileNotFoundError as exc:
+        raise ErasureJournalError("ERASURE_JOURNAL_HEAD_MISSING", "Kopf des Loeschjournals fehlt.") from exc
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise ErasureJournalError("ERASURE_JOURNAL_INVALID", "Kopf des Loeschjournals ist unlesbar.") from exc
+    if data != _head_record(key, seq, last_mac):
+        raise ErasureJournalError("ERASURE_JOURNAL_INVALID", "Kopf des Loeschjournals ist nicht authentisch.")
+    return seq, last_mac
+
+
+def initialize_erasure_journal(path: Path) -> bool:
+    """Legt Journal und Kopf (Sequenz 0) an, wenn beide fehlen (Migrator,
+    Erstinstallation). Existiert eines von beiden, wird nichts veraendert.
+    Rueckgabe: neu angelegt."""
+    key = _journal_key()
+    if key is None:
+        raise ErasureJournalError("ERASURE_JOURNAL_KEY_MISSING", "erasure_journal_key fehlt.")
+    if path.exists() or _journal_head_path().exists():
+        return False
     path.parent.mkdir(parents=True, exist_ok=True)
-    line = json.dumps(entry, ensure_ascii=False, sort_keys=True) + "\n"
+    path.touch()
+    _write_head(key, 0, _GENESIS)
+    return True
+
+
+def _append_ledger_entry(path: Path, entry: dict[str, Any]) -> None:
+    """Haengt einen Eintrag ans Erasure-Ledger an (append-only, fsync).
+    Mit Journal-Schluessel: signierte, verkettete Zeile und neuer Kopf; das
+    bestehende Journal wird vorher vollstaendig geprueft."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    key = _journal_key()
+    if key is None:
+        line = json.dumps(entry, ensure_ascii=False, sort_keys=True) + "\n"
+    else:
+        records = _verified_records(path, key)
+        seq = len(records) + 1
+        prev = records[-1]["mac"] if records else _GENESIS
+        signed = {"v": 2, "seq": seq, "prev": prev, "entry": entry}
+        signed["mac"] = _mac(key, signed)
+        line = json.dumps(signed, ensure_ascii=False, sort_keys=True) + "\n"
     with open(path, "a", encoding="utf-8") as fh:
         fh.write(line)
         fh.flush()
         os.fsync(fh.fileno())
+    if key is not None:
+        _write_head(key, seq, signed["mac"])
+
+
+def _parsed_lines(path: Path) -> list[Any]:
+    lines = path.read_text(encoding="utf-8").split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()  # abschliessender Zeilenumbruch
+    out = []
+    for number, line in enumerate(lines, start=1):
+        try:
+            out.append(json.loads(line))
+        except json.JSONDecodeError as exc:
+            raise ErasureJournalError("ERASURE_JOURNAL_INVALID", f"Zeile {number} ist unlesbar.") from exc
+    return out
+
+
+def _verified_records(path: Path, key: bytes) -> list[dict[str, Any]]:
+    head_seq, head_mac = _read_head(key)
+    if not path.exists():
+        raise ErasureJournalError("ERASURE_JOURNAL_MISSING", "Loeschjournal fehlt.")
+    prev = _GENESIS
+    records = _parsed_lines(path)
+    for number, record in enumerate(records, start=1):
+        if not isinstance(record, dict) or set(record) != {"v", "seq", "prev", "entry", "mac"}:
+            raise ErasureJournalError("ERASURE_JOURNAL_INVALID", f"Zeile {number}: unbekanntes Format.")
+        unsigned = {k: record[k] for k in ("v", "seq", "prev", "entry")}
+        if record["v"] != 2 or record["seq"] != number or record["prev"] != prev:
+            raise ErasureJournalError("ERASURE_JOURNAL_INVALID", f"Zeile {number}: Folge oder Verkettung bricht.")
+        if record["mac"] != _mac(key, unsigned):
+            raise ErasureJournalError("ERASURE_JOURNAL_INVALID", f"Zeile {number}: Signatur ungueltig.")
+        prev = record["mac"]
+    if (len(records), prev) != (head_seq, head_mac):
+        raise ErasureJournalError("ERASURE_JOURNAL_INVALID",
+                                  "Journal passt nicht zum Kopf (gekuerzt, ergaenzt oder ersetzt).")
+    return records
 
 
 def _read_ledger_entries(path: Path) -> list[dict[str, Any]]:
-    """Liest alle Ledger-Eintraege. Fehlendes File -> leere Liste (Tier-1-
-    Normalfall). Defensiv gegen kaputte/abgeschnittene Zeilen (werden
-    uebersprungen statt den ganzen Restore-Vorgang zum Absturz zu bringen)."""
+    """Liest alle Ledger-Eintraege. Mit Journal-Schluessel (Serverbetrieb)
+    vollstaendig geprueft; fehlende Datei/Kopf, unlesbare Zeile, Luecke,
+    Umsortierung oder falsche Signatur -> ``ErasureJournalError``. Ohne
+    Schluessel (Desktop): fehlendes File -> leere Liste (nie eine Loeschung);
+    eine unlesbare Zeile ist ebenfalls ``ErasureJournalError``."""
+    key = _journal_key()
+    if key is not None:
+        return [record["entry"] for record in _verified_records(path, key)]
     if not path.exists():
         return []
     entries: list[dict[str, Any]] = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
         line = line.strip()
         if not line:
             continue
         try:
             entries.append(json.loads(line))
-        except json.JSONDecodeError:
-            continue
+        except json.JSONDecodeError as exc:
+            raise ErasureJournalError("ERASURE_JOURNAL_INVALID", f"Zeile {number} ist unlesbar.") from exc
     return entries
 
 
@@ -543,6 +686,9 @@ def erase_client_personal_data(
     # Verzeichnis ausserhalb der Datenbank (erasure_journal_dir). Ein
     # Schreibfehler ist dort ein Fehler der Loeschung (die Transaktion wird
     # nicht festgeschrieben) -- sonst kaeme der Kunde nach einem Restore zurueck.
+    if db.get_bind().dialect.name == "postgresql":
+        # C-H272-02: Replikate haengen nacheinander an (Folge und Kopf bleiben konsistent).
+        db.execute(text("SELECT pg_advisory_xact_lock(hashtext('ares-erasure-journal'))"))
     try:
         _append_ledger_entry(
             _ledger_path(db),

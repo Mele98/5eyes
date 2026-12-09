@@ -1,15 +1,15 @@
 """H-226 B7: Betreiber-CLI fuer Ereignis-Abonnements (Webhook-Ziele).
 
 Ein Abonnement verbindet einen registrierten Integrationsclient mit einer
-Zieladresse und Ereignistypen. Antrag und Freigabe durch zwei Personen
-(Datenbank-CHECK). Die Adresse muss https auf Port 443 sein und einen Host aus
-``events.target_allowlist`` nennen; die Adresspruefung nach der Aufloesung
-erfolgt bei jeder Zustellung. Ausgegeben werden nie Schluessel oder Inhalte.
+Zieladresse und Ereignistypen. Anlegen und Wieder-Aktivieren sind Vier-Augen-
+Entscheide zweier angemeldeter Personen (C-H270-01) ueber
+``/admin/dual-control/requests`` (Aktionen ``webhook_subscribe`` mit
+``source_client_id``, ``target_url``, ``event_types`` bzw.
+``webhook_reactivate`` mit ``subscription_id``). Diese CLI nimmt keine
+Personenangaben entgegen: sie schaltet ab und listet auf. Ausgegeben werden nie
+Schluessel oder Inhalte.
 
-    python scripts/event_subscriptions.py add --tenant t-1 --client-id crm-prod \\
-        --url https://crm.bank.example/ares/events --type client.updated --type mandate.updated \\
-        --requested-by <person-a> --approved-by <person-b>
-    python scripts/event_subscriptions.py status --id <abo-id> --set disabled|active
+    python scripts/event_subscriptions.py status --id <abo-id> --set disabled
     python scripts/event_subscriptions.py list [--tenant t-1]
 """
 from __future__ import annotations
@@ -45,16 +45,9 @@ def _row(sub) -> dict:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
-    add = sub.add_parser("add")
-    add.add_argument("--tenant", required=True)
-    add.add_argument("--client-id", required=True)
-    add.add_argument("--url", required=True)
-    add.add_argument("--type", action="append", required=True)
-    add.add_argument("--requested-by", required=True)
-    add.add_argument("--approved-by", required=True)
     status = sub.add_parser("status")
     status.add_argument("--id", required=True)
-    status.add_argument("--set", required=True, choices=("active", "disabled"))
+    status.add_argument("--set", required=True, choices=("disabled",))
     listing = sub.add_parser("list")
     listing.add_argument("--tenant")
     args = parser.parse_args(argv)
@@ -65,16 +58,12 @@ def main(argv: list[str] | None = None) -> int:
 
     db = _session()
     try:
-        if args.command == "add":
-            out = _row(event_delivery.create_subscription(
-                db, tenant_id=args.tenant, source_client_id=args.client_id, target_url=args.url,
-                event_types=args.type, requested_by=args.requested_by, approved_by=args.approved_by))
-        elif args.command == "status":
+        if args.command == "status":
             row = db.get(EventSubscription, args.id)
             if row is None:
                 print(json.dumps({"error": "SUBSCRIPTION_UNKNOWN"}))
                 return 2
-            event_delivery.set_subscription_status(db, row, args.set, "operator" if args.set == "disabled" else None)
+            event_delivery.set_subscription_status(db, row, "disabled", "operator")
             out = _row(row)
         else:
             query = db.query(EventSubscription)

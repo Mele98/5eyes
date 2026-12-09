@@ -264,6 +264,15 @@
       "evidence_ref": null
     },
     {
+      "id": "governance.dual_control_policy",
+      "package": "B5",
+      "decided_by": "owner_and_institute",
+      "block_reason": "DUAL_CONTROL_POLICY_MISSING",
+      "purpose": "Zugelassene Rollen je Vier-Augen-Aktion (Registrierung/Wieder-Freigabe von Integrationsclients, Feldhoheit, Webhook-Abonnements) und Gueltigkeitsdauer eines Antrags",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
       "id": "api.lifecycle_policy",
       "package": "B5",
       "decided_by": "owner",
@@ -359,6 +368,15 @@
       "decided_by": "institute",
       "block_reason": "RESTORE_DRILL_POLICY_MISSING",
       "purpose": "Haeufigkeit und Abnahme der Restore-Generalprobe",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "dsg.erasure_journal_retention",
+      "package": "B8",
+      "decided_by": "owner_and_institute",
+      "block_reason": "ERASURE_JOURNAL_KEY_MISSING",
+      "purpose": "Signaturschluessel, WORM-Ablage des Kopfs sowie Aufbewahrung, Rotation und Sicherung des Loeschjournals (bis zur Festlegung keine Rotation)",
       "value": null,
       "evidence_ref": null
     },
