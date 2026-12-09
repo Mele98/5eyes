@@ -98,7 +98,9 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 # 129 Tabellen; ohne sie exakt der B3a-Pin f221c6c6...
 # H-226 B5c: zwei neue Tabellen (api_field_authority_events, sync_ledger), 131
 # Tabellen; ohne sie exakt der B5a-Pin 5c01d336...
-GOLDEN_SORTED_TABLES_SHA256 = "9ab8a6e721152d61b099162aa5737e0400253fe1aba29f13c7cd590fbca0faa2"
+# C-H260-01: eine neue Tabelle (dual_control_requests), 132 Tabellen; ohne sie
+# exakt der B5c-Pin 9ab8a6e7...
+GOLDEN_SORTED_TABLES_SHA256 = "0845e3b0beeb379a23130aba65b8a62ebfa0bcda6f88583f214c7ec979f9ffad"
 # N-869-0 (Pruefrunde #869): nachgefuehrt fuer GET /admin/system/audit-log/verify
 # und die Schemas AuditChainGap/AuditChainSection/AuditChainVerification/
 # AuditLegacySection (H-865-2). Kein bestehender Pfad, kein bestehendes Schema
@@ -301,7 +303,10 @@ GOLDEN_SORTED_TABLES_SHA256 = "9ab8a6e721152d61b099162aa5737e0400253fe1aba29f13c
 # Default false); kein Feld entfernt (Feld-Diff: 5 hinzugefuegte, 0 entfernte Zeilen).
 # H-226 B5c: PATCH /api/v1/clients/{ares_id} und GET /api/v1/sync-ledger/{entry_id};
 # kein bestehender Pfad/kein Feld geaendert (Feld-Diff: 111 hinzugefuegte, 0 entfernte Zeilen).
-GOLDEN_OPENAPI_SHA256 = "e462924786ddf63ad43d714a3128fc2a9b0e0e8727ec9e9f6c96f4bfbf444165"
+# C-H260-01: /admin/dual-control/requests (GET, POST) sowie .../approve und
+# .../reject samt Schema DualControlCreate; kein bestehender Pfad/kein Feld
+# geaendert (Feld-Diff: 215 hinzugefuegte, 0 entfernte Zeilen).
+GOLDEN_OPENAPI_SHA256 = "c73f63484e833295dde7b1b14f8c2d7a0fad2969725d27736066c472bd23c301"
 
 _PROBE = """
 import hashlib, json
