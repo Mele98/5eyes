@@ -250,6 +250,8 @@ SYSTEM_ONLY_TABLES: frozenset[str] = frozenset({
     "job_executions",
     # H-226 B2c: Register der Schluesselversionen (nur Umschlag und Hash).
     "kek_key_versions",
+    # C-H276-03: Operation-IDs der Loeschvorgaenge (Journal-Abgleich).
+    "erasure_journal_operations",
     "market_data_validation_log",
     "tenants",
 })

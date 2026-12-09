@@ -924,10 +924,12 @@ _LINE_LEDGER_FIELDS = tuple(column.name for column in PrivacyErasureDisposition.
 
 
 def _write_ledger(db: Session, entry: dict[str, Any]) -> None:
-    from services.client_erasure import _append_ledger_entry, _ledger_path
+    from services.client_erasure import record_pending_erasure_until_committed
 
+    # C-H276-02/03: dieselbe serialisierte Fortschreibung und dasselbe
+    # Pending/Committed-Protokoll wie die Kunden-Loeschung.
     try:
-        _append_ledger_entry(_ledger_path(db), entry)
+        record_pending_erasure_until_committed(db, entry)
     except OSError as exc:
         raise _error(
             503, "PRIVACY_LEDGER_UNAVAILABLE",
