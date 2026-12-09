@@ -254,7 +254,8 @@ session-boundary.js 150/7494.
 H-226 B5g (Vier-Augen-Entscheide): Logik im eigenen Modul ``dual-control.js``
 (haengt sich selbst in die Administration ein); im Monolithen nur die
 Einbindung in der bestehenden Skriptzeile. Eine reine Trennlinie (Kommentar)
-entfernt: Monolith gesenkt auf 26233/1613828.
+gekuerzt -- sie bleibt als Abschnittsmarke (Login-Overlay-Vertrag) erhalten:
+Monolith gesenkt auf 26234/1613844.
 """
 from __future__ import annotations
 
@@ -263,9 +264,9 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MONOLITH = REPO_ROOT / "ares-desktop" / "frontend" / "ares.html"
 
-MONOLITH_MAX_LINES = 26233
+MONOLITH_MAX_LINES = 26234
 TOLERANCE_LINES = 0
-MONOLITH_MAX_BYTES = 1613828
+MONOLITH_MAX_BYTES = 1613844
 TOLERANCE_BYTES = 0
 
 # Ausgelagerte Teile: Dateiname -> (max. Zeilen, max. Bytes LF-normalisiert).

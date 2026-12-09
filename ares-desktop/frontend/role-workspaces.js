@@ -56,6 +56,7 @@
       "sec-firm": {"roles": ["admin"], "endpoints": ["GET /tenants/me", "PUT /tenants/me"], "module": "advisor-guidance.js"},
       "sec-legal-profile": {"roles": ["admin"], "endpoints": ["GET /compliance/legal-profile", "PUT /compliance/legal-profile"], "module": "client-compliance.js"},
       "sec-kyc-review-policy": {"roles": ["admin"], "endpoints": ["GET /compliance/kyc-review-policies", "POST /compliance/kyc-review-policies"], "module": "kyc-review-policy.js"},
+      "sec-dual-control": {"roles": ["admin"], "endpoints": ["GET /admin/dual-control/requests", "POST /admin/dual-control/requests", "POST /admin/dual-control/requests/{request_id}/approve", "POST /admin/dual-control/requests/{request_id}/reject"], "module": "dual-control.js"},
       "sec-owner-content": {"roles": ["admin"], "endpoints": ["GET /compliance/owner-content", "POST /compliance/owner-content"], "module": "owner-content.js"},
       "sec-privacy-gov": {"roles": ["admin"], "endpoints": ["GET /privacy/owner-fields", "GET /privacy/processing-register", "GET /privacy/egress-manifest"], "module": "privacy-governance.js"},
       "sec-product-evidence": {"roles": ["admin"], "endpoints": ["GET /products/evidence/overview", "POST /products/evidence/{evidence_id}/revoke"], "module": "product-evidence.js"}
