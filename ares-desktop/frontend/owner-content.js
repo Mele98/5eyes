@@ -66,7 +66,7 @@
     return '<div style="font-size:12px;color:var(--n5)">Prüfwert: <code id="oc-hash-' + id + '" style="font-size:12px;word-break:break-all">' + esc(item.draft_content_hash) + '</code></div>'
       + '<input class="fi" id="oc-ref-' + id + '" placeholder="Freigabereferenz" style="font-size:12px;width:60%"> '
       + '<label style="font-size:12px"><input type="checkbox" id="oc-ok-' + id + '"> Inhalt und Prüfwert geprüft</label> '
-      + '<button class="btn-p" id="oc-approve-' + id + '" style="font-size:12px;padding:2px 8px" onclick="approveOwnerContent(\'' + id + '\')">Freigeben</button>';
+      + '<button class="btn-p" id="oc-approve-' + id + '" style="font-size:12px;padding:2px 8px" x-click="'+xCall('approveOwnerContent',id)+'">Freigeben</button>';
   }
 
   function itemHtml(item){
@@ -116,11 +116,11 @@
       + '<div style="font-size:12px;color:var(--n5);line-height:1.5">Erfassen Sie den von Geschäftsleitung bzw. Compliance freigegebenen Text der Firma. Ares schlägt keinen Text vor. '
       + 'Erst nach der Freigabe durch eine zweite Person ist die Version wirksam.</div>'
       + '<div style="display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin-top:4px">'
-      + '<div>' + L + 'Inhalt</label><select class="fi" id="oc-key" style="font-size:12px" onchange="ownerContentKeyHint()">' + options + '</select></div>'
+      + '<div>' + L + 'Inhalt</label><select class="fi" id="oc-key" style="font-size:12px" x-change="ownerContentKeyHint()">' + options + '</select></div>'
       + '<div>' + L + 'Quelle (Dokument-ID, Freigabe der Geschäftsleitung)</label><input class="fi" id="oc-source" style="font-size:12px"></div>'
       + '<div id="oc-key-hint" style="grid-column:1/-1;font-size:12px;color:var(--n5);line-height:1.5">' + keyHintHtml(firstKey(data)) + '</div>'
       + '<div style="grid-column:1/-1">' + L + 'Text der Firma bzw. ganze Zahl (Mindesthorizont in Jahren)</label><textarea class="fi" id="oc-text" rows="4" style="font-size:12px"></textarea></div>'
-      + '</div><button class="btn-p" id="btn-oc-create" style="margin-top:4px;font-size:12px;padding:3px 10px" onclick="createOwnerContent()">Version erfassen</button>'
+      + '</div><button class="btn-p" id="btn-oc-create" style="margin-top:4px;font-size:12px;padding:3px 10px" x-click="createOwnerContent()">Version erfassen</button>'
       + '<div style="font-weight:600;font-size:12px;margin-top:12px">Zuwendungen einer Depotbank erfassen</div>'
       + '<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:4px">'
       + '<div>' + L + 'Depotbank (wie im Mandat)</label><input class="fi" id="oc-bank" style="font-size:12px"></div>'
@@ -132,13 +132,13 @@
       + '<div>' + L + 'Gültig ab</label><input class="fi" type="date" id="oc-bank-from" style="font-size:12px"></div>'
       + '<div>' + L + 'Gültig bis (optional)</label><input class="fi" type="date" id="oc-bank-until" style="font-size:12px"></div>'
       + '<div style="grid-column:1/-1">' + L + 'Beleg (Dokument-Referenz)</label><input class="fi" id="oc-bank-evidence" style="font-size:12px"></div>'
-      + '</div><button class="btn btn-sm" id="btn-oc-bank" style="margin-top:4px" onclick="createDepotBankInducement()">Angabe erfassen</button>';
+      + '</div><button class="btn btn-sm" id="btn-oc-bank" style="margin-top:4px" x-click="createDepotBankInducement()">Angabe erfassen</button>';
   }
 
   function mandateHtml(){
     return '<div class="admin-section-title" style="font-size:12px;margin-top:14px">Mandat prüfen</div>'
       + '<div style="display:flex;gap:6px"><input class="fi" id="oc-mandate-id" placeholder="Mandats-ID" style="font-size:12px">'
-      + '<button class="btn btn-sm" id="btn-oc-mandate" onclick="loadContractLayerStatus()">Status laden</button></div>'
+      + '<button class="btn btn-sm" id="btn-oc-mandate" x-click="loadContractLayerStatus()">Status laden</button></div>'
       + '<div id="oc-mandate-body" style="margin-top:6px"></div>';
   }
 
@@ -155,7 +155,7 @@
       html += '<div style="font-weight:600;font-size:12px;margin-top:8px">Gründe der Empfehlung (Art. 15 FIDLEG)</div>'
         + '<div>' + L + 'Bedürfnisse des Kunden</label><textarea class="fi" id="oc-needs" rows="2" style="font-size:12px"></textarea></div>'
         + '<div>' + L + 'Gründe der Empfehlung</label><textarea class="fi" id="oc-reasons" rows="3" style="font-size:12px"></textarea></div>'
-        + '<button class="btn btn-sm" id="btn-oc-rationale" onclick="saveAdviceRationale(\'' + esc(s.latest_run_id) + '\')">Gründe speichern</button>';
+        + '<button class="btn btn-sm" id="btn-oc-rationale" x-click="'+xCall('saveAdviceRationale',s.latest_run_id)+'">Gründe speichern</button>';
     }
     var w = s.w033 || {};
     if (w.assessment_id) {
@@ -163,12 +163,12 @@
       if (w.declaration_text) {
         html += '<div style="font-size:12px">' + esc(w.declaration_text) + '</div>'
           + (w.declaration_confirmed ? '<div style="font-size:12px;color:var(--pos)">bestätigt</div>'
-            : '<button class="btn btn-sm" id="btn-oc-w033-decl" onclick="recordW033Declaration(\'angaben_wahr_meldepflicht\')">Bestätigung des Kunden erfassen</button>');
+            : '<button class="btn btn-sm" id="btn-oc-w033-decl" x-click="recordW033Declaration(\'angaben_wahr_meldepflicht\')">Bestätigung des Kunden erfassen</button>');
       }
       if (w.advice_required && w.advice_text) {
         html += '<div style="font-size:12px;margin-top:4px">' + esc(w.advice_text) + '</div>'
           + (w.advice_confirmed ? '<div style="font-size:12px;color:var(--pos)">bestätigt</div>'
-            : '<button class="btn btn-sm" id="btn-oc-w033-advice" onclick="recordW033Declaration(\'horizont_abraten\')">Bestätigung des Kunden erfassen</button>');
+            : '<button class="btn btn-sm" id="btn-oc-w033-advice" x-click="recordW033Declaration(\'horizont_abraten\')">Bestätigung des Kunden erfassen</button>');
       }
       html += '<div>' + L + 'Kanal der Bestätigung</label><select class="fi" id="oc-w033-channel" style="font-size:12px"><option value="persoenlich_papier">persönlich (Papier)</option><option value="vor_ort">vor Ort</option><option value="kundenportal">Kundenportal</option></select></div>';
     }

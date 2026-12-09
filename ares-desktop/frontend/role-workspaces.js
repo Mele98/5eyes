@@ -117,7 +117,7 @@
       (SECTIONS[id].admin_only_actions || []).forEach(function (n) { names.push(n); });
     });
     return names.map(function (n) {
-      return 'body.ares-ws-limited #m-admin [onclick*="' + n + '"]';
+      return 'body.ares-ws-limited #m-admin [x-click*="' + n + '"]';
     }).join(',\n');
   }
 

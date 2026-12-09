@@ -26,7 +26,7 @@ function renderCalendarFeedIntro(){
   var body=document.getElementById('m-cal-feed-body'); if(!body)return;
   body.innerHTML=''
    +'<div style="font-size:11px;color:var(--n6);line-height:1.6;margin-bottom:12px">Erzeugt eine persönliche Kalender-Adresse mit Ihren fälligen/ausgelösten Review-Terminen (Jahresreview, Bandbreiten-/Ereignis-Trigger). Outlook ruft diese Adresse danach selbstständig alle paar Stunden ab und zeigt neue/verschobene Termine automatisch an — inkl. Erinnerung 14 Tage vor Fälligkeit. Kostenlos, keine Microsoft-Kontoregistrierung nötig.</div>'
-   +'<button class="btn-p" style="width:100%" onclick="doGenerateCalendarFeedToken()">Kalender-Adresse erzeugen</button>';
+   +'<button class="btn-p" style="width:100%" x-click="doGenerateCalendarFeedToken()">Kalender-Adresse erzeugen</button>';
 }
 async function doGenerateCalendarFeedToken(){
   var body=document.getElementById('m-cal-feed-body'); if(!body)return;
@@ -45,11 +45,11 @@ function renderCalendarFeedUrl(url){
   window.__calFeedUrl=url;
   body.innerHTML=''
    +'<div style="font-size:12px;color:var(--pos);margin-bottom:8px">&#10003; Kalender-Adresse erzeugt.</div>'
-   +'<div style="display:flex;gap:6px;align-items:stretch;margin-bottom:4px"><div style="flex:1;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;background:var(--bg);border:1px solid var(--b1);border-radius:6px;padding:8px 10px;word-break:break-all">'+escapeHtml(url)+'</div><button class="btn" type="button" style="font-size:12px;white-space:nowrap" onclick="doCopyCalendarFeedUrl()">Kopieren</button></div>'
+   +'<div style="display:flex;gap:6px;align-items:stretch;margin-bottom:4px"><div style="flex:1;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;background:var(--bg);border:1px solid var(--b1);border-radius:6px;padding:8px 10px;word-break:break-all">'+escapeHtml(url)+'</div><button class="btn" type="button" style="font-size:12px;white-space:nowrap" x-click="doCopyCalendarFeedUrl()">Kopieren</button></div>'
    +'<div id="m-cal-feed-copymsg" style="font-size:12px;min-height:12px;margin-bottom:10px;color:var(--n4)"></div>'
    +'<div style="font-size:12px;color:var(--n6);line-height:1.7;background:var(--bg);border:1px solid var(--b1);border-radius:6px;padding:10px 12px;margin-bottom:12px">In Outlook: <b>Kalender</b> &rarr; <b>Kalender hinzufügen</b> &rarr; <b>Aus dem Internet abonnieren</b> &rarr; obige Adresse einfügen. Die Ares-App muss beim Abruf laufen (lokaler Server) — läuft sie nicht, behält Outlook einfach den zuletzt abgerufenen Stand.</div>'
    +'<div style="font-size:12px;color:var(--n4);line-height:1.6;margin-bottom:10px">Die Adresse enthält ein persönliches Geheimnis — nicht weitergeben. Bei Verdacht auf Missbrauch neu erzeugen (invalidiert die alte Adresse sofort).</div>'
-   +'<div style="display:flex;gap:6px"><button class="btn" style="flex:1" onclick="doGenerateCalendarFeedToken()">Neu erzeugen</button><button class="btn" style="flex:1;color:var(--neg)" onclick="doRevokeCalendarFeedToken()">Widerrufen</button></div>';
+   +'<div style="display:flex;gap:6px"><button class="btn" style="flex:1" x-click="doGenerateCalendarFeedToken()">Neu erzeugen</button><button class="btn" style="flex:1;color:var(--neg)" x-click="doRevokeCalendarFeedToken()">Widerrufen</button></div>';
 }
 function doCopyCalendarFeedUrl(){
   var url=String(window.__calFeedUrl||''); if(!url)return;
@@ -101,23 +101,23 @@ function render2faSetup(secret,uri,forced,qrSvg){
    +'<div style="font-size:12px;color:var(--n6);line-height:1.6;margin-bottom:10px">Scannen Sie den QR-Code mit Ihrer Authenticator-App (Google/Microsoft Authenticator) — oder tragen Sie das Secret manuell ein — und bestätigen Sie mit dem 6-stelligen Code.</div>'
    +qrBlock
    +'<div style="font-size:12px;text-transform:uppercase;letter-spacing:0.06em;color:var(--n4);margin-bottom:2px">Secret</div>'
-   +'<div style="display:flex;gap:6px;align-items:stretch;margin-bottom:4px"><div style="flex:1;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:14px;letter-spacing:2px;background:var(--bg);border:1px solid var(--b1);border-radius:6px;padding:8px 10px;word-break:break-all">'+escapeHtml(secret)+'</div><button class="btn" type="button" style="font-size:12px;white-space:nowrap" onclick="do2faCopySecret()" title="Secret in die Zwischenablage kopieren">Kopieren</button></div>'
+   +'<div style="display:flex;gap:6px;align-items:stretch;margin-bottom:4px"><div style="flex:1;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:14px;letter-spacing:2px;background:var(--bg);border:1px solid var(--b1);border-radius:6px;padding:8px 10px;word-break:break-all">'+escapeHtml(secret)+'</div><button class="btn" type="button" style="font-size:12px;white-space:nowrap" x-click="do2faCopySecret()" title="Secret in die Zwischenablage kopieren">Kopieren</button></div>'
    +'<div id="m-2fa-copymsg" style="font-size:12px;min-height:12px;margin-bottom:8px;color:var(--n4)"></div>'
    +'<div style="font-size:12px;color:var(--n4);margin-bottom:10px;word-break:break-all">otpauth: '+escapeHtml(uri)+'</div>'
    +'<label style="font-size:12px;color:var(--n4);display:block;margin-bottom:4px">Code aus der App</label>'
    +'<input id="m-2fa-code" type="text" inputmode="numeric" maxlength="6" placeholder="6-stellig" style="width:100%;box-sizing:border-box;padding:9px 12px;border:1px solid var(--b1);border-radius:6px;font-size:14px;letter-spacing:4px;margin-bottom:6px">'
    +'<div id="m-2fa-msg" style="font-size:12px;color:var(--neg);min-height:14px;margin-bottom:8px"></div>'
-   +'<button class="btn-p" onclick="do2faEnable()" style="width:100%">2FA aktivieren</button>';
+   +'<button class="btn-p" x-click="do2faEnable()" style="width:100%">2FA aktivieren</button>';
 }
 function render2faEnabled(){
   var body=document.getElementById('m-2fa-body'); if(!body)return;
   body.innerHTML=''
    +'<div style="font-size:12px;color:var(--pos);margin-bottom:10px">&#10003; Zwei-Faktor-Authentifizierung ist aktiv.</div>'
    +'<div style="font-size:12px;color:var(--n6);line-height:1.6;margin-bottom:10px">Authenticator verloren? Erzeuge neue Backup-Codes. Zum Deaktivieren einen aktuellen Code aus der App eingeben.</div>'
-   +'<button class="btn" style="width:100%;margin-bottom:12px" onclick="do2faRecoveryRegenerate()">Backup-Codes neu erzeugen</button>'
+   +'<button class="btn" style="width:100%;margin-bottom:12px" x-click="do2faRecoveryRegenerate()">Backup-Codes neu erzeugen</button>'
    +'<input id="m-2fa-code" type="text" inputmode="numeric" maxlength="6" placeholder="6-stellig" style="width:100%;box-sizing:border-box;padding:9px 12px;border:1px solid var(--b1);border-radius:6px;font-size:14px;letter-spacing:4px;margin-bottom:6px">'
    +'<div id="m-2fa-msg" style="font-size:12px;color:var(--neg);min-height:14px;margin-bottom:8px"></div>'
-   +'<button class="btn" onclick="do2faDisable()" style="width:100%">2FA deaktivieren</button>';
+   +'<button class="btn" x-click="do2faDisable()" style="width:100%">2FA deaktivieren</button>';
 }
 // #25: Backup-/Recovery-Codes EINMALIG anzeigen (Klartext kommt nur jetzt vom Server).
 function render2faRecoveryCodes(codes, intro){
@@ -128,7 +128,7 @@ function render2faRecoveryCodes(codes, intro){
    +'<div style="font-size:12px;color:var(--pos);line-height:1.6;margin-bottom:10px">&#10003; '+escapeHtml(intro||'')+'</div>'
    +'<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:10px">'+list+'</div>'
    +'<div id="m-2fa-copymsg" style="font-size:12px;min-height:12px;margin-bottom:8px;color:var(--n4)"></div>'
-   +'<div style="display:flex;gap:6px"><button class="btn" style="flex:1" onclick="do2faCopyRecovery()">Codes kopieren</button><button class="btn-p" style="flex:1" onclick="cm(\'m-2fa\')">Fertig</button></div>';
+   +'<div style="display:flex;gap:6px"><button class="btn" style="flex:1" x-click="do2faCopyRecovery()">Codes kopieren</button><button class="btn-p" style="flex:1" x-click="cm(\'m-2fa\')">Fertig</button></div>';
 }
 function do2faCopyRecovery(){
   var t=String(window.__recoveryCodes||''); if(!t)return;

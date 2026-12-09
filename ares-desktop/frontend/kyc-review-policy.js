@@ -85,7 +85,7 @@
       + '<div style="font-size:12px;color:var(--n5)">Prüfwert (Hash) dieser Version:<br><code id="krp-hash-' + esc(p.id) + '" style="font-size:12px;word-break:break-all">' + esc(p.policy_hash) + '</code></div>'
       + '<div>' + L + 'Freigabereferenz (z. B. Beschluss oder Vorgabe der Aufsichtsorganisation)</label><input class="fi" id="krp-ref-' + esc(p.id) + '" style="font-size:12px"></div>'
       + '<label style="font-size:12px"><input type="checkbox" id="krp-ok-' + esc(p.id) + '"> Ich habe Fristen, Gültigkeit, Quelle und Prüfwert geprüft und gebe diese Version frei.</label>'
-      + '<div><button class="btn-p" id="krp-approve-' + esc(p.id) + '" style="font-size:12px;padding:3px 10px" onclick="activateKycReviewPolicy(\'' + esc(p.id) + '\')">Freigeben (zweite Person)</button></div>'
+      + '<div><button class="btn-p" id="krp-approve-' + esc(p.id) + '" style="font-size:12px;padding:3px 10px" x-click="'+xCall('activateKycReviewPolicy',p.id)+'">Freigeben (zweite Person)</button></div>'
       + '</div>';
   }
 
@@ -110,7 +110,7 @@
       + '<div>' + L + 'E-Mail</label><input class="fi" id="krp-inv-email" style="font-size:12px"></div>'
       + '<div>' + L + 'Organisation</label><input class="fi" id="krp-inv-org" style="font-size:12px"></div>'
       + '<div style="grid-column:span 2">' + L + 'Referenz / Mandat (z. B. Vertrag mit der externen Stelle)</label><input class="fi" id="krp-inv-ref" style="font-size:12px"></div>'
-      + '</div><button class="btn btn-sm" id="btn-krp-invite" style="margin-top:4px" onclick="inviteKycReviewer()">Einladungslink erzeugen</button>'
+      + '</div><button class="btn btn-sm" id="btn-krp-invite" style="margin-top:4px" x-click="inviteKycReviewer()">Einladungslink erzeugen</button>'
       + '<div id="krp-inv-link" style="font-size:12px;word-break:break-all;margin-top:4px"></div>';
   }
 
@@ -178,7 +178,7 @@
       + '<div>' + L + 'Gültig ab</label><input class="fi" type="date" id="krp-valid-from" style="font-size:12px"></div>'
       + '<div>' + L + 'Gültig bis (optional)</label><input class="fi" type="date" id="krp-valid-until" style="font-size:12px"></div>'
       + '<div style="grid-column:1/-1">' + L + 'Quelle (z. B. Reglement der Aufsichtsorganisation, interne Weisung)</label><input class="fi" id="krp-source" style="font-size:12px"></div>'
-      + '</div><button class="btn-p" id="btn-krp-create" style="margin-top:4px;font-size:12px;padding:3px 10px" onclick="createKycReviewPolicy()">Neue Version erfassen</button>';
+      + '</div><button class="btn-p" id="btn-krp-create" style="margin-top:4px;font-size:12px;padding:3px 10px" x-click="createKycReviewPolicy()">Neue Version erfassen</button>';
   }
 
   function render(host, data){
@@ -211,8 +211,8 @@
       }
       html += '<div>' + L + 'Begründung des Entscheids (Pflicht)</label><input class="fi" id="krp-reason-' + id + '" style="font-size:12px"></div>'
         + '<label><input type="checkbox" id="krp-cok-' + id + '"> Ich habe die Angaben und den Prüfwert geprüft.</label> '
-        + '<button class="btn-p" id="krp-capprove-' + id + '" style="font-size:12px;padding:3px 10px" onclick="decideKycApproval(\'' + id + '\',\'approve\')">Freigeben</button> '
-        + '<button class="btn btn-sm" id="krp-creject-' + id + '" onclick="decideKycApproval(\'' + id + '\',\'reject\')">Ablehnen</button></div>';
+        + '<button class="btn-p" id="krp-capprove-' + id + '" style="font-size:12px;padding:3px 10px" x-click="'+xCall('decideKycApproval',id,'approve')+'">Freigeben</button> '
+        + '<button class="btn btn-sm" id="krp-creject-' + id + '" x-click="'+xCall('decideKycApproval',id,'reject')+'">Ablehnen</button></div>';
     });
     return html;
   }
@@ -381,10 +381,10 @@
     var u = me() || {};
     view.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">'
       + '<div style="font-size:14px;font-weight:700">Ares – Compliance-Freigabe</div>'
-      + '<div style="font-size:12px">' + esc(u.full_name || u.username || '') + ' · <button class="btn btn-sm" id="krp-logout" onclick="kycReviewerLogout()">Abmelden</button></div></div>'
+      + '<div style="font-size:12px">' + esc(u.full_name || u.username || '') + ' · <button class="btn btn-sm" id="krp-logout" x-click="kycReviewerLogout()">Abmelden</button></div></div>'
       + '<div style="font-size:12px;color:var(--n5);margin-bottom:8px">Dieses Konto darf nur als zweite Person freigeben: die KYC-Wiedervorlage-Policy der Firma und offene KYC-Bestätigungen (PEP, erhöhtes Risiko, Herabstufung).</div>'
       + (Number(u.totp_enabled) ? '' : '<div id="krp-2fa-hint" style="font-size:12px;font-weight:600;color:var(--neg);margin-bottom:8px">Vor der ersten Freigabe die Zwei-Faktor-Anmeldung einrichten. '
-        + '<button class="btn btn-sm" onclick="typeof open2faSetup===\'function\'&&open2faSetup(true)">2FA einrichten</button></div>')
+        + '<button class="btn btn-sm" x-click="open2faSetup(true)">2FA einrichten</button></div>')
       + '<div id="krp-reviewer-body" style="display:grid;gap:8px"></div>';
     return loadKycReviewPolicies();
   }

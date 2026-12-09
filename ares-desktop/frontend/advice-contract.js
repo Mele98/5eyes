@@ -98,7 +98,7 @@ async function saveContractDocumentDraft(){
 
   function modalHtml(){
     return '<div class="modal" style="width:620px;max-height:84vh;overflow-y:auto">'
-      + '<div class="mhd"><div class="mtitle">Beratungsvertrag</div><button class="mx" onclick="cm(\'m-advice-contract\')">✕</button></div>'
+      + '<div class="mhd"><div class="mtitle">Beratungsvertrag</div><button class="mx" x-click="cm(\'m-advice-contract\')">✕</button></div>'
       + '<div class="mbody">'
       + '<div id="ac-template" style="background:var(--bg);border:1px solid var(--b1);border-radius:var(--r2);padding:10px;margin-bottom:10px;font-size:12px;color:var(--n6)">Lädt…</div>'
       + '<div id="ac-readonly" style="display:none;font-size:12px;color:var(--warn);margin-bottom:8px">Nur Lesen: Ihre Rolle kann keinen Beratungsvertrag erstellen oder unterzeichnen.</div>'
@@ -109,9 +109,9 @@ async function saveContractDocumentDraft(){
       + '<div id="ac-error" role="alert" style="display:none;white-space:pre-line;font-size:12px;color:var(--neg);margin-top:6px"></div>'
       + '<div id="ac-result" style="display:none;white-space:pre-line;font-size:12px;margin-top:6px"></div>'
       + '</div><div class="mfooter">'
-      + '<button class="btn" onclick="cm(\'m-advice-contract\')">Schliessen</button>'
-      + '<button class="btn-p" id="btn-ac-save" onclick="saveAdviceContract()">Entwurf speichern</button>'
-      + '<button class="btn-g" id="btn-ac-preview" onclick="previewAdviceContract()" disabled>Vorschau (PDF)</button>'
+      + '<button class="btn" x-click="cm(\'m-advice-contract\')">Schliessen</button>'
+      + '<button class="btn-p" id="btn-ac-save" x-click="saveAdviceContract()">Entwurf speichern</button>'
+      + '<button class="btn-g" id="btn-ac-preview" x-click="previewAdviceContract()" disabled>Vorschau (PDF)</button>'
       + '</div></div>';
   }
   function ensureModal(){

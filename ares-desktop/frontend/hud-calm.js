@@ -90,7 +90,7 @@
       + 'body.hc-talk .layout>.sidebar,body.hc-talk #pg-egress-banner,body.hc-talk #btn-user-menu,'
       + 'body.hc-talk #hc-user-menu,body.hc-talk #btn-mask-refresh,body.hc-talk #btn-admin-open,'
       + 'body.hc-talk #btn-team,body.hc-talk #btn-prov,body.hc-talk #btn-publication-inbox,'
-      + 'body.hc-talk #btn-presentation-mode-toggle,body.hc-talk .topbar .tr>button[onclick="om(\'m-nc\')"],'
+      + 'body.hc-talk #btn-presentation-mode-toggle,body.hc-talk .topbar .tr>button[x-click="om(\'m-nc\')"],'
       + 'body.hc-talk .ph-more,body.hc-talk #current-user-label{display:none!important}'
       + 'body.hc-talk .layout{margin-top:48px!important;height:calc(100vh - 48px)!important}'
       + '.app-notice[data-hc-talk-hidden]{display:none!important}'
@@ -286,13 +286,13 @@
       var footer = page.querySelector('.cnav');
       var footerClicks = {};
       if (footer) {
-        Array.prototype.forEach.call(footer.querySelectorAll('button[onclick]'), function (b) {
-          footerClicks[b.getAttribute('onclick')] = true;
+        Array.prototype.forEach.call(footer.querySelectorAll('button[x-click]'), function (b) {
+          footerClicks[b.getAttribute('x-click')] = true;
         });
       }
       Array.prototype.forEach.call(head.children, function (b) {
-        if (!b.matches || !b.matches('button[onclick]')) return;
-        var oc = b.getAttribute('onclick');
+        if (!b.matches || !b.matches('button[x-click]')) return;
+        var oc = b.getAttribute('x-click');
         var dupNext = /^go\(|^goFrom/.test(oc) && footerClicks[oc];
         var dupCapture = page.id === 'page-cf' && (/^openNewCashflow\('(Income|Expense)'\)$/.test(oc) || oc === "om('m-nz')");
         if (dupNext || dupCapture) b.classList.add('hc-dup');

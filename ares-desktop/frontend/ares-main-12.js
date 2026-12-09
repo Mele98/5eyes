@@ -130,7 +130,7 @@ function adminDashboardActionHtml(item) {
   return '<div class="admin-action-row ' + escapeHtml(tone) + '">'
     + '<div><div class="admin-action-title">' + escapeHtml(item.title || '') + '</div>'
     + '<div class="admin-action-meta">' + escapeHtml(item.body || '') + '</div></div>'
-    + '<button class="admin-link-btn" onclick="' + onclick + '">' + escapeHtml(label) + ' &rsaquo;</button>'
+    + '<button class="admin-link-btn" x-click="' + onclick + '">' + escapeHtml(label) + ' &rsaquo;</button>'
     + '</div>';
 }
 function adminBuildActionPlan(ctx) {
@@ -239,9 +239,9 @@ function renderAdminDashboard() {
     + '<div><div class="admin-health-title">Systemzustand</div>'
     + '<div class="admin-health-sub">' + escapeHtml(loadedLabel) + '</div></div>'
     + '<div class="admin-health-actions" style="margin-top:0">'
-    + '<button class="btn-p" style="background:var(--bg2);color:var(--n6)" onclick="adminLoadSystemHealth(true)">Aktualisieren</button>'
-    + '<button class="btn-p" style="background:var(--bg2);color:var(--n6)" onclick="adminShowSection(\'sec-markt\')">Daten</button>'
-    + '<button class="btn-p" style="background:var(--bg2);color:var(--n6)" onclick="adminShowSection(\'sec-db\')">Wartung</button>'
+    + '<button class="btn-p" style="background:var(--bg2);color:var(--n6)" x-click="adminLoadSystemHealth(true)">Aktualisieren</button>'
+    + '<button class="btn-p" style="background:var(--bg2);color:var(--n6)" x-click="adminShowSection(\'sec-markt\')">Daten</button>'
+    + '<button class="btn-p" style="background:var(--bg2);color:var(--n6)" x-click="adminShowSection(\'sec-db\')">Wartung</button>'
     + '</div></div>'
     + '</div>'
     + '<div style="margin-top:10px"><div class="admin-health-k" style="margin-bottom:6px">Nächste Schritte</div>'
@@ -1630,9 +1630,9 @@ function adminRenderFundSearchTable(products){
       + '<td style="font-size:12px;color:var(--n5)">' + escapeHtml(idBits) + '</td>'
       + '<td>' + origin + '</td>'
       + '<td style="white-space:nowrap">'
-      + '<button class="btn" style="font-size:12px;padding:3px 8px" onclick="adminEditFund(\'' + pid + '\')">Bearbeiten</button> '
-      + (draft ? '<button class="btn" style="font-size:12px;padding:3px 8px" onclick="adminOpenFundApproval(\'' + pid + '\')">Freigeben</button> ' : '')
-      + '<button class="btn" style="font-size:12px;padding:3px 8px;background:var(--bg2);color:var(--n6)" onclick="adminToggleFundActive(\'' + pid + '\',' + (isActive ? 'true' : 'false') + ')">' + (isActive ? 'Deaktivieren' : 'Aktivieren') + '</button>'
+      + '<button class="btn" style="font-size:12px;padding:3px 8px" x-click="'+xCall('adminEditFund',pid)+'">Bearbeiten</button> '
+      + (draft ? '<button class="btn" style="font-size:12px;padding:3px 8px" x-click="'+xCall('adminOpenFundApproval',pid)+'">Freigeben</button> ' : '')
+      + '<button class="btn" style="font-size:12px;padding:3px 8px;background:var(--bg2);color:var(--n6)" x-click="'+xCall('adminToggleFundActive',pid,(isActive ? 'true' : 'false'))+'">' + (isActive ? 'Deaktivieren' : 'Aktivieren') + '</button>'
       + '</td>'
       + '</tr>';
   });
@@ -2020,8 +2020,8 @@ function adminRenderProductUniverseTable(){
       + '<td><input class="fi" type="number" min="0" id="pu-ter-' + eid + '" value="' + (entry.override_ter_bps != null ? escapeHtml(entry.override_ter_bps) : '') + '" placeholder="—" style="font-size:12px;width:90px"></td>'
       + '<td style="font-size:12px;color:var(--n5)">' + escapeHtml(adminFormatDateTime ? adminFormatDateTime(entry.created_at) : entry.created_at) + '</td>'
       + '<td style="text-align:right;white-space:nowrap">'
-        + '<button class="admin-icon-btn" onclick="adminUpdateProductUniverseEntry(\'' + jsAttrArg(entry.id) + '\')">Speichern</button> '
-        + '<button class="admin-icon-btn danger" onclick="adminDeleteProductUniverseEntry(\'' + jsAttrArg(entry.id) + '\')">Löschen</button>'
+        + '<button class="admin-icon-btn" x-click="'+xCall('adminUpdateProductUniverseEntry',entry.id)+'">Speichern</button> '
+        + '<button class="admin-icon-btn danger" x-click="'+xCall('adminDeleteProductUniverseEntry',entry.id)+'">Löschen</button>'
       + '</td>'
       + '</tr>';
   });
@@ -2187,9 +2187,9 @@ function adminRenderJurisdictionsTable(){
         + (isCh
             ? '<span class="admin-icon-btn" style="opacity:.5;cursor:not-allowed" title="Schweiz-Jurisdiktion ist gesperrt">Gesperrt</span>'
             : (editing
-                ? ('<button class="admin-icon-btn" onclick="adminSaveJurisdiction(\'' + jsAttrArg(p.code) + '\')">Speichern</button> '
-                   + '<button class="admin-icon-btn" onclick="adminCancelEditJurisdiction()">Abbrechen</button>')
-                : '<button class="admin-icon-btn" onclick="adminEditJurisdiction(\'' + jsAttrArg(p.code) + '\')">Bearbeiten</button>'))
+                ? ('<button class="admin-icon-btn" x-click="'+xCall('adminSaveJurisdiction',p.code)+'">Speichern</button> '
+                   + '<button class="admin-icon-btn" x-click="adminCancelEditJurisdiction()">Abbrechen</button>')
+                : '<button class="admin-icon-btn" x-click="'+xCall('adminEditJurisdiction',p.code)+'">Bearbeiten</button>'))
       + '</td>'
       + '</tr>';
     if (editing) {
@@ -2281,8 +2281,8 @@ function adminRenderHomeBiasDefaultsTable(code){
       + '<td><input class="fi" type="number" min="0" max="10000" id="hbd-split-' + rid + '" value="' + escapeHtml(row.split_bps) + '" style="font-size:12px;width:90px"></td>'
       + '<td>' + (row.is_provisional ? '<span class="admin-badge warn no-dot">provisorisch</span>' : '<span class="admin-badge ok no-dot">final</span>') + '</td>'
       + '<td style="text-align:right;white-space:nowrap">'
-        + '<button class="admin-icon-btn" onclick="adminUpdateHomeBiasDefault(\'' + jsAttrArg(code) + '\',\'' + jsAttrArg(row.id) + '\')">Speichern</button> '
-        + '<button class="admin-icon-btn danger" onclick="adminDeleteHomeBiasDefault(\'' + jsAttrArg(code) + '\',\'' + jsAttrArg(row.id) + '\')">Löschen</button>'
+        + '<button class="admin-icon-btn" x-click="'+xCall('adminUpdateHomeBiasDefault',code,row.id)+'">Speichern</button> '
+        + '<button class="admin-icon-btn danger" x-click="'+xCall('adminDeleteHomeBiasDefault',code,row.id)+'">Löschen</button>'
       + '</td>'
       + '</tr>';
   });
@@ -2416,7 +2416,7 @@ function adminRenderCmaJurisdictionSummary(cma){
     : ('<div class="admin-risk-note warn"><strong>PROVISORISCH</strong> Diese Annahmen sind noch nicht durch das Investment Committee freigegeben (Status: '
         + escapeHtml(cma.status || '-') + ') und dürfen NICHT in finale Kundendokumente einfliessen.</div>');
   var approveBtn = (!isApproved && adminCanManagePortfolioCommittee())
-    ? '<button class="btn-p admin-primary-btn" onclick="adminApproveCma(\'' + jsAttrArg(cma.id) + '\')">Freigeben</button>'
+    ? '<button class="btn-p admin-primary-btn" x-click="'+xCall('adminApproveCma',cma.id)+'">Freigeben</button>'
     : '';
   summary.innerHTML = warn
     + '<div class="admin-summary-panel">'
@@ -2497,12 +2497,12 @@ function adminRenderPolicyList(){
   var rows = adminPolicyState.policies.map(function(p){
     var badge = p.is_current ? '<span style="background:rgba(22,101,52,0.12);color:var(--pos);padding:1px 6px;border-radius:6px;font-size:10px;font-weight:600;margin-left:6px">AKTIV</span>' : '';
     var sel = p.id === adminPolicyState.selectedId ? ';background:var(--bg2);font-weight:600' : '';
-    return '<div onclick="adminPolicyOpen(\''+p.id+'\')" style="cursor:pointer;padding:6px 10px;border:1px solid var(--b1);border-radius:6px;margin-bottom:4px'+sel+'">'
+    return '<div x-click="'+xCall('adminPolicyOpen',p.id)+'" style="cursor:pointer;padding:6px 10px;border:1px solid var(--b1);border-radius:6px;margin-bottom:4px'+sel+'">'
       + escapeHtml(p.policy_name) + ' <span style="color:var(--n5);font-size:10px">v'+p.version+'</span>' + badge
       + '</div>';
   }).join('');
   el.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><div style="font-weight:600">Vorhandene Policies</div>'
-    + '<button class="btn" onclick="adminLoadPolicies(true)" style="font-size:12px">Mit historischen anzeigen</button></div>'
+    + '<button class="btn" x-click="adminLoadPolicies(true)" style="font-size:12px">Mit historischen anzeigen</button></div>'
     + (rows || '<div style="color:var(--n5);font-size:12px">Keine Policies gefunden.</div>');
 }
 
@@ -2722,12 +2722,12 @@ function adminRenderPolicyGrid(){
     return '<td style="'+cell+(extra||'')+'"><input class="fi pol-pct" data-row="'+rowIdx+'" data-field="'+field+'" type="text" inputmode="decimal" autocomplete="off"'
       + ' value="'+escapeHtml(adminPolicyFormatPercentInput(row[field]))+'"'
       + ' aria-label="'+escapeHtml(scoreTxt+' '+label+' in %')+'" aria-describedby="pol-row-status-'+rowIdx+'"'
-      + ' style="'+inp+bold+'" oninput="adminPolicyValidateAll()"></td>';
+      + ' style="'+inp+bold+'" x-input="adminPolicyValidateAll()"></td>';
   }
   adminPolicyState.rows.forEach(function(row, rowIdx){
     html += '<tr>'
       + '<td style="padding:4px;border:1px solid var(--b1);font-weight:600">'+row.score_from+'–'+row.score_to+'</td>'
-      + '<td style="padding:4px;border:1px solid var(--b1)"><input class="fi pol-name" id="pol-name-'+rowIdx+'" data-row="'+rowIdx+'" data-field="profile_name" value="'+escapeHtml(row.profile_name)+'" maxlength="80" aria-label="Score '+row.score_from+'–'+row.score_to+' Profilname" aria-describedby="pol-row-status-'+rowIdx+'" style="font-size:12px;width:100%;border:1px solid transparent" oninput="adminPolicyValidateAll()"></td>';
+      + '<td style="padding:4px;border:1px solid var(--b1)"><input class="fi pol-name" id="pol-name-'+rowIdx+'" data-row="'+rowIdx+'" data-field="profile_name" value="'+escapeHtml(row.profile_name)+'" maxlength="80" aria-label="Score '+row.score_from+'–'+row.score_to+' Profilname" aria-describedby="pol-row-status-'+rowIdx+'" style="font-size:12px;width:100%;border:1px solid transparent" x-input="adminPolicyValidateAll()"></td>';
     ADMIN_POLICY_BUCKETS.forEach(function(b){
       html += input(rowIdx, row, b.key+'_min_bps', b.label+' Minimum');
       html += input(rowIdx, row, b.key+'_target_bps', b.label+' Ziel', ';background:var(--bg)');
@@ -3264,12 +3264,12 @@ function renderBausteineList(){
     var globalTag=isGlobal?' <span style="font-size:10px;color:var(--n4)">(global)</span>':'';
     var catTag=b.category?' <span class="tag tn" style="font-size:10px">'+escapeHtml(b.category)+'</span>':'';
     return '<div style="display:flex;gap:8px;align-items:flex-start;border:1px solid var(--b1);border-radius:6px;padding:8px 10px;margin-bottom:6px" data-baustein-id="'+escapeHtml(b.id)+'">'
-      +'<input type="checkbox" '+(isSelected?'checked':'')+' onchange="toggleBausteinSelection(\''+escapeHtml(b.id)+'\',this.checked)" style="margin-top:3px">'
+      +'<input type="checkbox" '+(isSelected?'checked':'')+' x-change="'+xCall('toggleBausteinSelection',b.id,xCall.ref('this.checked'))+'" style="margin-top:3px">'
       +'<div style="flex:1">'
         +'<div style="font-size:11px;font-weight:600;color:var(--n8)">'+escapeHtml(b.title)+catTag+globalTag+'</div>'
         +'<div style="font-size:12px;color:var(--n6);margin-top:3px;white-space:pre-wrap;max-height:60px;overflow:hidden">'+escapeHtml(b.content_md||'')+'</div>'
       +'</div>'
-      +(isGlobal?'':'<button class="btn-ico d" title="Löschen" onclick="deleteBausteinFromModal(\''+escapeHtml(b.id)+'\')" style="margin-left:4px">&#x2715;</button>')
+      +(isGlobal?'':'<button class="btn-ico d" title="Löschen" x-click="'+xCall('deleteBausteinFromModal',b.id)+'" style="margin-left:4px">&#x2715;</button>')
       +'</div>';
   }).join('');
 }
@@ -3918,7 +3918,7 @@ function btBuildSubAssetGrid(){
       var inputId = 'bt-bm-sub-' + sa.key;
       html += '<div style="display:grid;grid-template-columns:1fr 70px 18px;gap:6px;align-items:center;padding:2px 0">'
         + '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="'+escapeHtml(sa.label)+'">'+escapeHtml(sa.label)+'</span>'
-        + '<input class="fi bt-bm-sub-pct" id="'+inputId+'" data-sa-key="'+sa.key+'" type="number" min="0" max="100" step="0.1" value="0" style="font-size:10.5px;padding:2px 4px;text-align:right" oninput="btUpdateSubAssetSum()">'
+        + '<input class="fi bt-bm-sub-pct" id="'+inputId+'" data-sa-key="'+sa.key+'" type="number" min="0" max="100" step="0.1" value="0" style="font-size:10.5px;padding:2px 4px;text-align:right" x-input="btUpdateSubAssetSum()">'
         + '<span style="color:var(--n5)">%</span>'
         + '</div>';
     });
@@ -4567,13 +4567,13 @@ function adminPolicyEnsureCloneModal(){
   wrap.id = 'm-policy-clone';
   wrap.className = 'overlay';
   wrap.innerHTML = '<div class="modal" role="dialog" aria-modal="true" aria-labelledby="m-policy-clone-title" style="max-width:440px">'
-    + '<div class="mhd"><div class="mtitle" id="m-policy-clone-title">Aktive Policy klonen</div><button class="mx" type="button" aria-label="Schliessen" onclick="cm(\'m-policy-clone\')">&#10005;</button></div>'
+    + '<div class="mhd"><div class="mtitle" id="m-policy-clone-title">Aktive Policy klonen</div><button class="mx" type="button" aria-label="Schliessen" x-click="cm(\'m-policy-clone\')">&#10005;</button></div>'
     + '<div class="mbody">'
     + '<label for="policy-clone-name" style="display:block;font-size:12px;color:var(--n6);margin-bottom:4px">Name der geklonten Variante</label>'
-    + '<input class="fi" id="policy-clone-name" maxlength="120" autocomplete="off" style="width:100%" onkeydown="if(event.key===\'Enter\'){event.preventDefault();adminPolicyCloneConfirm();}">'
+    + '<input class="fi" id="policy-clone-name" maxlength="120" autocomplete="off" style="width:100%" x-keydown="$key(\'Enter\');$prevent();adminPolicyCloneConfirm()">'
     + '<div id="policy-clone-error" role="alert" style="font-size:12px;color:var(--neg);margin-top:6px"></div>'
     + '</div>'
-    + '<div class="mfooter"><button class="btn" type="button" onclick="cm(\'m-policy-clone\')">Abbrechen</button><button class="btn-p" type="button" id="btn-policy-clone-confirm" onclick="adminPolicyCloneConfirm()">Klonen &amp; bearbeiten</button></div>'
+    + '<div class="mfooter"><button class="btn" type="button" x-click="cm(\'m-policy-clone\')">Abbrechen</button><button class="btn-p" type="button" id="btn-policy-clone-confirm" x-click="adminPolicyCloneConfirm()">Klonen &amp; bearbeiten</button></div>'
     + '</div>';
   document.body.appendChild(wrap);
   return wrap;
@@ -6349,7 +6349,7 @@ function renderRiskSummary(result){
       // RISK-OVERRIDE-LEGACY-REMEDIATION-001
       if (riskOverrideIsLegacy(result)) {
         badge.innerHTML += '<div id="overr-legacy-hint" style="margin-top:6px;font-weight:600">Override aus Altbestand – bitte bestätigen. Ohne Decision-Nachweis ist keine Signatur des Risikoprofils möglich.</div>'
-          + '<button type="button" id="btn-overr-legacy-remediate" onclick="openLegacyOverrideRemediation()" style="margin-top:6px;background:var(--chrome-n6);border:none;color:#fff;border-radius:var(--r);font-family:var(--f-s);font-size:12px;font-weight:500;padding:5px 11px;cursor:pointer;">Override bestätigen</button>';
+          + '<button type="button" id="btn-overr-legacy-remediate" x-click="openLegacyOverrideRemediation()" style="margin-top:6px;background:var(--chrome-n6);border:none;color:#fff;border-radius:var(--r);font-family:var(--f-s);font-size:12px;font-weight:500;padding:5px 11px;cursor:pointer;">Override bestätigen</button>';
       }
     }
   }
@@ -6868,7 +6868,7 @@ function adminRenderUserTable() {
       + '<td>' + adminRoleBadge(u.role) + '</td>'
       + '<td>' + statusBadge + '</td>'
       + '<td style="font-size:12px;color:var(--n5)">' + lastLogin + '</td>'
-      + '<td style="text-align:right"><button class="admin-icon-btn" onclick="toggleAdminUserEdit(\'' + sid + '\')">Bearbeiten</button></td>'
+      + '<td style="text-align:right"><button class="admin-icon-btn" x-click="'+xCall('toggleAdminUserEdit',sid)+'">Bearbeiten</button></td>'
       + '</tr>';
     html += '<tr id="ul-edit-' + sid + '" style="display:none"><td colspan="6" style="background:var(--bg2)">'
       + '<div style="display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:8px;align-items:end">'
@@ -6883,14 +6883,14 @@ function adminRenderUserTable() {
       + '<label class="admin-switch" style="padding-bottom:5px"' + (isSelf ? ' title="Eigenes Konto kann nicht deaktiviert werden"' : '') + '><input type="checkbox" id="ul-active-' + sid + '"' + (u.is_active ? ' checked' : '') + (isSelf ? ' disabled' : '') + '><span class="admin-switch-track"></span><span>Aktiv</span></label>'
       + '</div>'
       + '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:8px">'
-      + '<button class="btn-p admin-primary-btn" style="font-size:12px;padding:4px 12px" onclick="saveAdminUser(\'' + sid + '\')">Speichern</button>'
-      + '<button class="admin-icon-btn" onclick="toggleAdminPasswordReset(\'' + sid + '\')">Passwort zurücksetzen</button>'
+      + '<button class="btn-p admin-primary-btn" style="font-size:12px;padding:4px 12px" x-click="'+xCall('saveAdminUser',sid)+'">Speichern</button>'
+      + '<button class="admin-icon-btn" x-click="'+xCall('toggleAdminPasswordReset',sid)+'">Passwort zurücksetzen</button>'
       + '</div>'
       + '<div id="ul-pw-' + sid + '" style="display:none;margin-top:8px">'
       + '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">'
-      + '<input class="fi" id="ul-newpw-' + sid + '" type="password" placeholder="Neues Passwort (min. 10 Zeichen)" style="font-size:12px;flex:1;min-width:180px" oninput="adminPwHint(\'ul-newpw-' + sid + '\',\'ul-pwhint-' + sid + '\')">'
-      + '<button class="admin-icon-btn" type="button" onclick="adminTogglePwVisibility(\'ul-newpw-' + sid + '\',this)">Anzeigen</button>'
-      + '<button class="btn-p" style="font-size:12px;padding:4px 12px" onclick="doAdminPasswordReset(\'' + sid + '\')">Setzen</button>'
+      + '<input class="fi" id="ul-newpw-' + sid + '" type="password" placeholder="Neues Passwort (min. 10 Zeichen)" style="font-size:12px;flex:1;min-width:180px" x-input="'+xCall('adminPwHint',("ul-newpw-"+String(sid)),("ul-pwhint-"+String(sid)))+'">'
+      + '<button class="admin-icon-btn" type="button" x-click="'+xCall('adminTogglePwVisibility',("ul-newpw-"+String(sid)),xCall.ref('this'))+'">Anzeigen</button>'
+      + '<button class="btn-p" style="font-size:12px;padding:4px 12px" x-click="'+xCall('doAdminPasswordReset',sid)+'">Setzen</button>'
       + '</div><div id="ul-pwhint-' + sid + '" style="font-size:12px;margin-top:3px;color:var(--n5)"></div>'
       + '</div>'
       + '<div id="ul-error-' + sid + '" style="color:var(--neg);font-size:12px;margin-top:4px;display:none"></div>'
@@ -7012,10 +7012,10 @@ function renderAdminAuditSummary(data) {
     + '<div class="admin-health-v">' + escapeHtml(data.total != null ? adminFormatCount(data.total) : 'n/a') + '</div>'
     + '<div class="admin-health-sub">' + escapeHtml(latest ? ('Letzter Eintrag: ' + adminFormatDateTime(latest.created_at)) : 'Noch keine Einträge geladen.') + '</div></div>'
     + '<div class="admin-health-actions" style="margin-top:0">'
-    + '<button class="admin-link-btn" onclick="adminSetAuditAction(\'\')">Alle</button>'
-    + '<button class="admin-link-btn" onclick="adminSetAuditAction(\'UPDATE\')">Änderungen</button>'
-    + '<button class="admin-link-btn" onclick="adminSetAuditAction(\'DELETE\')">Löschungen</button>'
-    + '<button class="admin-link-btn" onclick="adminSetAuditAction(\'LOGIN\')">Logins</button>'
+    + '<button class="admin-link-btn" x-click="adminSetAuditAction(\'\')">Alle</button>'
+    + '<button class="admin-link-btn" x-click="adminSetAuditAction(\'UPDATE\')">Änderungen</button>'
+    + '<button class="admin-link-btn" x-click="adminSetAuditAction(\'DELETE\')">Löschungen</button>'
+    + '<button class="admin-link-btn" x-click="adminSetAuditAction(\'LOGIN\')">Logins</button>'
     + '</div></div>'
     + '<div class="admin-health-sub">Diese Seite: CREATE ' + String(counts.CREATE || 0) + ', UPDATE ' + String(counts.UPDATE || 0) + ', DELETE ' + String(counts.DELETE || 0) + '.</div>'
     + '</div>';
@@ -7240,7 +7240,7 @@ function jsAttrArg(value){
 function bindClickHandlers(root, selector, handler){
   if(!root||!selector||typeof handler!=='function')return;
   Array.prototype.forEach.call(root.querySelectorAll(selector), function(el){
-    el.removeAttribute('onclick');
+    el.removeAttribute('x-click');
     el.onclick=function(ev){
       if(ev)ev.preventDefault();
       handler(el, ev);
@@ -7590,7 +7590,7 @@ var liveClientLoadToken=0;
       ev.querySelector('.mbody').appendChild(row);
     }
     var evSave=ev.querySelector('.mfooter .btn-p');
-    if(evSave){evSave.id='btn-ev-save';evSave.setAttribute('onclick','runtimeProtokolliereEreignis()');}
+    if(evSave){evSave.id='btn-ev-save';evSave.setAttribute('x-click','runtimeProtokolliereEreignis()');}
   }
   function bindAdvisoryLogModal(){
     var ne=document.getElementById('m-ne');
@@ -7608,7 +7608,7 @@ var liveClientLoadToken=0;
     }
     ensureModalError('m-ne','ne-error');
     var neSave=ne.querySelector('.mfooter .btn-p');
-    if(neSave){neSave.id='btn-ne-save';neSave.setAttribute('onclick','saveAdvisoryLogEntry()');}
+    if(neSave){neSave.id='btn-ne-save';neSave.setAttribute('x-click','saveAdvisoryLogEntry()');}
   }
   function bindReviewTriggerModal(){
     var nt=document.getElementById('m-nt');
@@ -7619,7 +7619,7 @@ var liveClientLoadToken=0;
     if(ntFields[2])ntFields[2].id='nt-threshold';
     ensureModalError('m-nt','nt-error');
     var ntSave=nt.querySelector('.mfooter .btn-p');
-    if(ntSave){ntSave.id='btn-nt-save';ntSave.setAttribute('onclick','saveReviewTrigger()');}
+    if(ntSave){ntSave.id='btn-nt-save';ntSave.setAttribute('x-click','saveReviewTrigger()');}
   }
   function bindContractDraftModal(){
     var ce=document.getElementById('m-contract-edit');
@@ -7633,9 +7633,9 @@ var liveClientLoadToken=0;
     if(ceFields[5])ceFields[5].id='contract-date';
     ensureModalError('m-contract-edit','contract-error');
     var ceSave=ce.querySelector('.mfooter .btn-p');
-    if(ceSave){ceSave.id='btn-contract-save';ceSave.setAttribute('onclick','saveContractDocumentDraft()');}
+    if(ceSave){ceSave.id='btn-contract-save';ceSave.setAttribute('x-click','saveContractDocumentDraft()');}
     var cePrint=ce.querySelector('.mfooter .btn-g');
-    if(cePrint)cePrint.setAttribute('onclick',"printReport({pages:['rp','ub','al']})");
+    if(cePrint)cePrint.setAttribute('x-click',"printReport({pages:['rp','ub','al']})");
   }
   function bindDecisionTemplateModal(){
     var ed=document.getElementById('m-ed');
@@ -7650,7 +7650,7 @@ var liveClientLoadToken=0;
       card.onclick=function(){selectDecisionOption(key);};
     });
     var edSave=ed.querySelector('.mfooter .btn-p');
-    if(edSave){edSave.id='btn-ed-save';edSave.setAttribute('onclick','documentDecisionTemplate()');}
+    if(edSave){edSave.id='btn-ed-save';edSave.setAttribute('x-click','documentDecisionTemplate()');}
   }
   function bindReviewModals(){
     bindEventCaptureModal();
@@ -7975,7 +7975,7 @@ function resetAdvisoryLogModal(){
         '<div class="wn"><div class="wna">'+escapeHtml(pos.label||'Position')+'</div><div class="wnd">'+escapeHtml(describeWealthPosition(pos))+'</div></div>'+
         '<div class="wa"'+(isLiability?' style="color:var(--neg)"':'')+'>'+amountText+'</div>'+
         '<div class="wt"><span class="tag '+tagClass+'">'+tagLabel+'</span></div>'+
-        '<div><button class="btn-ico e" onclick="openWealthPositionEditor(\''+jsAttrArg(pos.id||'')+'\')" title="Bearbeiten">✎</button><button class="btn-ico" onclick="deleteWealthPositionById(\''+jsAttrArg(pos.id||'')+'\')" title="Löschen">✕</button></div></div>';
+        '<div><button class="btn-ico e" x-click="'+xCall('openWealthPositionEditor',pos.id||'')+'" title="Bearbeiten">✎</button><button class="btn-ico" x-click="'+xCall('deleteWealthPositionById',pos.id||'')+'" title="Löschen">✕</button></div></div>';
     }).join('');
   };
   var renderRowsSafe=function(list,tagClass,tagLabel,isLiability){
@@ -8332,12 +8332,12 @@ function ensureAllocationRuntimePanels(){
       footer.setAttribute('data-bandwired','1');
       var primary=footer.querySelector('.btn-p');
       var secondary=footer.querySelector('.btn');
-      if(primary)primary.setAttribute('onclick','applyAllocationBandOverrides()');
+      if(primary)primary.setAttribute('x-click','applyAllocationBandOverrides()');
       if(secondary&&String(secondary.textContent||'').toLowerCase().indexOf('schliessen')>=0){
         var reset=document.createElement('button');
         reset.className='btn';
         reset.textContent='Zurücksetzen';
-        reset.setAttribute('onclick','resetAllocationBandOverrides()');
+        reset.setAttribute('x-click','resetAllocationBandOverrides()');
         footer.insertBefore(reset,secondary);
       }
     }
@@ -10783,7 +10783,7 @@ function renderSubAllocationGroups(items,buckets){
       var riskValue=item.risky_fraction_bps==null||item.risky_fraction_bps===undefined?'n/a':formatBpsPercent(item.risky_fraction_bps||0);
       return '<div style="display:grid;grid-template-columns:1.6fr 84px;gap:8px;align-items:center;padding:8px 9px;background:#fff;border:1px solid var(--b1);border-radius:var(--r)"><div><div style="font-size:12px;font-weight:600;color:var(--n8)">'+escapeHtml(aresTerm(item.sub_asset_class||item.asset_class||'Baustein'))+'</div><div style="font-size:12px;color:var(--n5);margin-top:3px;line-height:1.55">'+escapeHtml(item.rationale||'Strategischer Baustein innerhalb der Zielallokation.')+'</div><div style="font-size:12px;color:var(--n4);margin-top:5px">Beraterhinweis / Risikoanteil '+escapeHtml(riskValue)+'</div></div><div style="text-align:right"><div style="font-size:12px;color:var(--n4);text-transform:uppercase;letter-spacing:0.06em">Soll</div><div style="font-size:12px;color:var(--n8);font-weight:600;margin-top:2px">'+(_sp[String(item.sub_asset_class)]||formatBpsPercent(item.target_weight_bps||0))+'</div></div></div>';
     }).join(''):'';
-    return '<div style="border:1px solid var(--b1);border-radius:var(--r2);background:var(--bg)"><button type="button" onclick="toggleSubAllocationGroup(decodeURIComponent(\''+encodeURIComponent(key)+'\'))" style="width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 10px;border:none;background:transparent;cursor:pointer"><div style="display:flex;align-items:center;gap:8px"><span style="font-size:12px;color:var(--n5)">'+(isExpanded?'v':'>')+'</span><div><div style="font-size:12px;font-weight:600;color:var(--n8);text-align:left">'+escapeHtml(assetDisplayName(key))+'</div><div style="font-size:12px;color:var(--n5);margin-top:2px;text-align:left">'+String(entries.length)+' strategische Subanlageklasse(n)</div></div></div><div style="display:flex;align-items:center;gap:10px"><span style="font-size:12px;color:var(--n5)">Zielbild</span><span style="font-size:12px;font-weight:600;color:var(--n8)">'+_cp+'</span></div></button>'+(isExpanded?('<div style="display:flex;flex-direction:column;gap:5px;padding:0 10px 10px">'+body+'</div>'):'')+'</div>';
+    return '<div style="border:1px solid var(--b1);border-radius:var(--r2);background:var(--bg)"><button type="button" x-click="'+xCall('toggleSubAllocationGroup',key)+'" style="width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 10px;border:none;background:transparent;cursor:pointer"><div style="display:flex;align-items:center;gap:8px"><span style="font-size:12px;color:var(--n5)">'+(isExpanded?'v':'>')+'</span><div><div style="font-size:12px;font-weight:600;color:var(--n8);text-align:left">'+escapeHtml(assetDisplayName(key))+'</div><div style="font-size:12px;color:var(--n5);margin-top:2px;text-align:left">'+String(entries.length)+' strategische Subanlageklasse(n)</div></div></div><div style="display:flex;align-items:center;gap:10px"><span style="font-size:12px;color:var(--n5)">Zielbild</span><span style="font-size:12px;font-weight:600;color:var(--n8)">'+_cp+'</span></div></button>'+(isExpanded?('<div style="display:flex;flex-direction:column;gap:5px;padding:0 10px 10px">'+body+'</div>'):'')+'</div>';
   }).join('');
 }
 function toggleSubAllocationGroup(assetClass){
@@ -11671,7 +11671,7 @@ function renderPortfolioSections(positions){
       // entfaellt — gehoert in den Depot-Check.
       var displayAmountRappen=targetAmountRappen||marketValue;
       return '<div class="prow'+(isExpanded?' open':'')+'">'
-        + '<div class="prow-main" onclick="togglePortfolioPositionDetail(decodeURIComponent(\''+encodeURIComponent(rowKey)+'\'))">'
+        + '<div class="prow-main" x-click="'+xCall('togglePortfolioPositionDetail',rowKey)+'">'
         + '<div><div class="pname">'+escapeHtml(row.product_name||'Produkt')+'</div><div class="pdet">'+escapeHtml(metaBits.join(' · ')||'Preisstand wird vorbereitet')+'</div></div>'
         + '<div class="pclass"><span class="tag tn">'+escapeHtml(assetDisplayName(row.sub_asset_class||row.asset_class||'Titel'))+'</span></div>'
         + '<div class="pval">'+escapeHtml(formatRappen(displayAmountRappen))+'</div>'
@@ -11682,7 +11682,7 @@ function renderPortfolioSections(positions){
         + '<div class="pdetail-item"><strong>Zielbetrag</strong>'+escapeHtml(formatRappen(displayAmountRappen))+'</div>'
         + '<div class="pdetail-item"><strong>Kosten</strong>TER p.a.: '+escapeHtml(fmtPct((Number(row.ter_bps||0)),2))+'<br>Kosten auf Zielvolumen: '+escapeHtml(formatRappen(Math.round(displayAmountRappen*Number(row.ter_bps||0)/10000)))+' p.a.</div>'
         + '</div>'
-        + '<div style="display:flex;justify-content:flex-end;margin-top:10px"><button class="btn" type="button" onclick="event.stopPropagation();togglePortfolioTechnicalDetail(decodeURIComponent(\''+encodeURIComponent(rowKey)+'\'))">'+(techExpanded?'Technische Details ausblenden':'Technische Details anzeigen')+'</button></div>'
+        + '<div style="display:flex;justify-content:flex-end;margin-top:10px"><button class="btn" type="button" x-click="$stop();'+xCall('togglePortfolioTechnicalDetail',rowKey)+'">'+(techExpanded?'Technische Details ausblenden':'Technische Details anzeigen')+'</button></div>'
         + (techExpanded
           ? ('<div style="margin-top:10px;border-top:1px solid var(--b1);padding-top:10px"><div class="pdetail-grid">'
             + '<div class="pdetail-item"><strong>Produktdaten</strong>ISIN: '+escapeHtml(row.isin||'n/a')+'<br>Symbol: '+escapeHtml(symbolLabel)+'<br>FIGI: '+escapeHtml(row.figi||'n/a')+'</div>'
@@ -11858,7 +11858,7 @@ function renderSrImplementationDecision(entry){
   var meta=document.getElementById('sr-decision-meta');
   if(meta){
     var when=activeEntry?formatDateSwiss(activeEntry.entry_date||activeEntry.created_at||''):'—';
-    meta.innerHTML=(isDiscretionary?'Beratungsprotokoll vom ':'Empfehlung vom ')+'<strong>'+escapeHtml(when)+'</strong>'+(hasTradeList?' · <button class="btn btn-sm" onclick="openTradeList()" style="vertical-align:middle;margin-left:6px">Handelsliste</button>':'');
+    meta.innerHTML=(isDiscretionary?'Beratungsprotokoll vom ':'Empfehlung vom ')+'<strong>'+escapeHtml(when)+'</strong>'+(hasTradeList?' · <button class="btn btn-sm" x-click="openTradeList()" style="vertical-align:middle;margin-left:6px">Handelsliste</button>':'');
   }
 }
 function renderSrApiSummary(risk,allocation,recommendation,cashflow,triggers){
@@ -12217,7 +12217,7 @@ function renderPortfolioHandoffSection(){
     +'</div>'
     +'<textarea id="tl-ho-note" placeholder="Notiz (optional)" style="width:100%;min-height:36px;padding:6px 8px;font-size:12px;margin-bottom:8px"></textarea>'
     +'<div style="display:flex;align-items:center;gap:10px;margin-bottom:12px">'
-    +'<button class="btn-g" id="tl-ho-submit" onclick="submitPortfolioHandoff()">Übermittlung vorbereiten</button>'
+    +'<button class="btn-g" id="tl-ho-submit" x-click="submitPortfolioHandoff()">Übermittlung vorbereiten</button>'
     +'<span id="tl-ho-feedback" style="font-size:12px"></span>'
     +'</div>'
     +'<div id="tl-ho-history" style="font-size:12px;color:var(--n5)">Lade Verlauf…</div>';
@@ -12272,8 +12272,8 @@ function renderPortfolioHandoffHistory(items){
     var when=String(h.created_at||'').slice(0,16).replace('T',' ');
     var actions='';
     if(h.status==='Vorbereitet'||h.status==='Gesendet'){
-      actions='<button class="btn" style="padding:2px 8px;font-size:12px;margin-left:6px" onclick="markPortfolioHandoffExecuted(\''+h.id+'\')">Ausführung bestätigen</button>'
-        +'<button class="btn" style="padding:2px 8px;font-size:12px;margin-left:4px;color:var(--neg)" onclick="cancelPortfolioHandoffPrompt(\''+h.id+'\')">Stornieren</button>';
+      actions='<button class="btn" style="padding:2px 8px;font-size:12px;margin-left:6px" x-click="'+xCall('markPortfolioHandoffExecuted',h.id)+'">Ausführung bestätigen</button>'
+        +'<button class="btn" style="padding:2px 8px;font-size:12px;margin-left:4px;color:var(--neg)" x-click="'+xCall('cancelPortfolioHandoffPrompt',h.id)+'">Stornieren</button>';
     }
     return '<div style="padding:6px 0;border-bottom:1px solid var(--b1)">'
       +'<span style="font-weight:700;color:'+color+'">'+escapeHtml(h.status||'')+'</span>'
@@ -13805,7 +13805,7 @@ function updateCashflowsAndGoalsKpis(summary){
   if(goalCard){
     var goalLabel=goalCard.querySelector('.kl');
     var goalSub=goalCard.querySelector('.ks');
-    goalCard.setAttribute('onclick',"go('cf')");
+    goalCard.setAttribute('x-click',"go('cf')");
     goalCard.setAttribute('title','Zu Cashflows & Ziele');
     if(goalLabel)goalLabel.textContent='Nächstes Ziel';
     if(goalValue)goalValue.textContent=due?due.year:'—';
@@ -14030,7 +14030,7 @@ async function saveCashflow(){
       var detailLabel=cashflowTimingLabel({frequency:payload.frequency,valid_from:validFrom,valid_until:validUntil,timing_precision:payload.timing_precision,notes:cat,gross_amount_rappen:payload.gross_amount_rappen,tax_amount_rappen:payload.tax_amount_rappen});
       row.innerHTML='<div class="cfn"><div class="cfna">'+escapeHtml(label)+'</div><div class="cfnd">'+escapeHtml(detailLabel)+' (Demo)</div></div>'+
         '<div class="cfa '+(isInc?'ci':'co')+'">'+(isInc?'+':'−')+fmtCHF(parseFloat(amount),cashflowCurrency)+'</div>'+
-        '<div><button class="btn-ico" onclick="dcf(this)">&#10005;</button></div>';
+        '<div><button class="btn-ico" x-click="dcf(this)">&#10005;</button></div>';
       var tot=rows.querySelector('.cft');if(tot)rows.insertBefore(row,tot);else rows.appendChild(row);
       setupCashflowDragList(isInc?'zufluss-rows':'abfluss-rows',isInc?'Income':'Expense');
     }
@@ -14181,7 +14181,7 @@ async function refreshCashflowsUI(cid){
       var potTag = asg ? (' <span style="font-size:10px;border-radius:3px;padding:1px 4px;margin-left:4px;letter-spacing:0.04em;vertical-align:middle;'+(isOutsideAdvisory?'background:rgba(176,120,40,0.22);color:#b07828':'background:rgba(120,120,120,0.16);color:var(--g4)')+'" title="Vermögens-Topf der Quelle">'+escapeHtml(potLabel)+'</span>') : '';
       // #53: klickbar wenn Herkunftsposition bekannt -> Sprung zur Vermögensposition.
       var pid=c.origin_position_id?String(c.origin_position_id):'';
-      var attrs=pid?('style="opacity:0.9;cursor:pointer" onclick="jumpToWealthPosition(\''+jsAttrArg(pid)+'\')"'):'style="opacity:0.9"';
+      var attrs=pid?('style="opacity:0.9;cursor:pointer" x-click="'+xCall('jumpToWealthPosition',pid)+'"'):'style="opacity:0.9"';
       var tipTail=pid?' — klicken öffnet die Vermögensposition':' — Betrag im Vermögen bearbeiten, nicht hier.';
       var tipAsg=asg?(' · Topf: '+asg+(isOutsideAdvisory?' (nicht im Beratungsvermögen/keine Allokation)':'')):'';
       return '<div class="cf-row cf-derived" '+attrs+' title="Automatisch aus dem Vermögen abgeleitet'+src+tipAsg+tipTail+'">'+
@@ -14204,7 +14204,7 @@ async function refreshCashflowsUI(cid){
       var row=btn.closest('.cf-row[data-cfid]');
       if(!row)return;
       var cashflowId=row.getAttribute('data-cfid')||'';
-      btn.removeAttribute('onclick');
+      btn.removeAttribute('x-click');
       if(btn.classList.contains('e')){
         btn.onclick=function(ev){
           if(ev)ev.preventDefault();
@@ -14228,7 +14228,7 @@ async function refreshCashflowsUI(cid){
       var row=btn.closest('.cf-row[data-cfid]');
       if(!row)return;
       var cashflowId=row.getAttribute('data-cfid')||'';
-      btn.removeAttribute('onclick');
+      btn.removeAttribute('x-click');
       if(btn.classList.contains('e')){
         btn.onclick=function(ev){
           if(ev)ev.preventDefault();
@@ -14743,7 +14743,7 @@ function renderReviewAlertStrip(triggers){
   strip.innerHTML='<div><div class="st">'+escapeHtml(String(critical.length)+' kritische Trigger gleichzeitig offen')+'</div><div class="ss">'+escapeHtml((first.trigger_name||'Trigger')+' und '+String(critical.length-1)+' weitere')+'</div></div><button class="btn-p" type="button">'+escapeHtml(first.trigger_type==='Markt'?'Entscheidungsvorlage':'Review protokollieren')+'</button>';
   var stripButton=strip.querySelector('.btn-p');
   if(stripButton){
-    stripButton.removeAttribute('onclick');
+    stripButton.removeAttribute('x-click');
     stripButton.onclick=function(ev){
       if(ev)ev.preventDefault();
       if(first.trigger_type==='Markt')openDecisionTemplateModal(first.id||'');
@@ -14972,7 +14972,7 @@ function renderSuitabilityPreflight(state){
   var headline=recent?'Eignung für dieses Meeting bereits dokumentiert.':'Heute zu prüfen vor jeder Empfehlung';
   var note=recent?'Die letzte Eignungsprüfung wurde für das heutige Meeting erfasst.':'Wenn sich hier etwas geändert hat, bitte jetzt die Eignungsprüfung dokumentieren.';
   var questions=[{q:'Finanzielle Situation verändert?',hint:'Einkommen, Vermögen, Verbindlichkeiten'},{q:'Zeithorizont verändert?',hint:'Pensionierung, Zieldatum, Liquiditätsbedarf'},{q:'Risikotoleranz verändert?',hint:'Erfahrung, Stressreaktion, Verlustkapazität'},{q:'Profil weiterhin passend?',hint:'Gesamtbild mit aktuellem Risikoprofil abgestimmt'}];
-  root.innerHTML='<div style="background:'+tone+';border:1px solid '+border+';border-radius:var(--r2);padding:12px 14px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><div style="font-size:10px;font-weight:600;color:var(--n8)">'+escapeHtml(headline)+'</div>'+(recent?'<span class="tag tg">Heute erfasst</span>':'<span class="tag ta">Ausstehend</span>')+'</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px 14px;margin-bottom:10px">'+questions.map(function(q){return '<div style="display:flex;gap:6px;align-items:flex-start"><span style="width:14px;height:14px;border-radius:3px;border:1.5px solid '+(recent?'var(--pos)':'var(--b2)')+';background:'+(recent?'var(--pos)':'transparent')+';display:inline-flex;align-items:center;justify-content:center;font-size:10px;color:#fff;flex-shrink:0;margin-top:1px">'+(recent?'✓':'')+'</span><div><div style="font-size:10px;color:var(--n7)">'+escapeHtml(q.q)+'</div><div style="font-size:10px;color:var(--n4)">'+escapeHtml(q.hint)+'</div></div></div>';}).join('')+'</div><div style="display:flex;justify-content:space-between;gap:10px;align-items:center"><div style="font-size:10px;color:var(--n5)">'+escapeHtml(note)+'</div><button class="btn btn-sm" onclick="om(\'m-new-suitability\')">Eignungsprüfung erfassen</button></div></div>';
+  root.innerHTML='<div style="background:'+tone+';border:1px solid '+border+';border-radius:var(--r2);padding:12px 14px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><div style="font-size:10px;font-weight:600;color:var(--n8)">'+escapeHtml(headline)+'</div>'+(recent?'<span class="tag tg">Heute erfasst</span>':'<span class="tag ta">Ausstehend</span>')+'</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px 14px;margin-bottom:10px">'+questions.map(function(q){return '<div style="display:flex;gap:6px;align-items:flex-start"><span style="width:14px;height:14px;border-radius:3px;border:1.5px solid '+(recent?'var(--pos)':'var(--b2)')+';background:'+(recent?'var(--pos)':'transparent')+';display:inline-flex;align-items:center;justify-content:center;font-size:10px;color:#fff;flex-shrink:0;margin-top:1px">'+(recent?'✓':'')+'</span><div><div style="font-size:10px;color:var(--n7)">'+escapeHtml(q.q)+'</div><div style="font-size:10px;color:var(--n4)">'+escapeHtml(q.hint)+'</div></div></div>';}).join('')+'</div><div style="display:flex;justify-content:space-between;gap:10px;align-items:center"><div style="font-size:10px;color:var(--n5)">'+escapeHtml(note)+'</div><button class="btn btn-sm" x-click="om(\'m-new-suitability\')">Eignungsprüfung erfassen</button></div></div>';
 }
 function renderReviewActionSummary(state){
   var root=document.getElementById('rv-action-summary');
@@ -15000,12 +15000,12 @@ function renderReviewActionSummary(state){
     return String(row&&row.rebalance_action_code||'')!=='HOLD';
   }));
   if(!items.length){
-    root.innerHTML='<div style="background:var(--pos-lt);border:1px solid rgba(14,107,65,0.2);border-radius:var(--r2);padding:12px"><div style="font-size:12px;font-weight:600;color:var(--n8);margin-bottom:4px">Empfehlung heute</div><div style="font-size:12px;color:var(--n7);margin-bottom:8px">Alle Hauptanlageklassen liegen im vereinbarten Band. Heute steht vor allem Governance, Eignung und Dokumentation im Fokus.</div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" onclick="om(\'m-ne\')">Protokoll erfassen</button>'+(hasTradeList?'<button class="btn" onclick="openTradeList()">Handelsliste öffnen</button>':'')+'</div></div>';
+    root.innerHTML='<div style="background:var(--pos-lt);border:1px solid rgba(14,107,65,0.2);border-radius:var(--r2);padding:12px"><div style="font-size:12px;font-weight:600;color:var(--n8);margin-bottom:4px">Empfehlung heute</div><div style="font-size:12px;color:var(--n7);margin-bottom:8px">Alle Hauptanlageklassen liegen im vereinbarten Band. Heute steht vor allem Governance, Eignung und Dokumentation im Fokus.</div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" x-click="om(\'m-ne\')">Protokoll erfassen</button>'+(hasTradeList?'<button class="btn" x-click="openTradeList()">Handelsliste öffnen</button>':'')+'</div></div>';
     return;
   }
   root.innerHTML='<div style="background:var(--bg);border:1px solid var(--b1);border-radius:var(--r2);padding:12px"><div style="font-size:12px;font-weight:600;color:var(--n8);margin-bottom:8px">Empfehlung heute</div><div style="display:flex;flex-direction:column;gap:6px">'+items.map(function(item){
     return '<div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><div style="font-size:12px;color:var(--n7)">• '+escapeHtml(item.assetClass)+': '+escapeHtml(item.meta.action)+'</div><div style="font-size:12px;font-weight:600;color:'+item.meta.tone+'">'+escapeHtml(formatSignedBpsPercent(item.deltaWeightBps))+'</div></div>';
-  }).join('')+'</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn-p btn-sm" onclick="om(\'m-ne\')">Protokoll erfassen</button>'+(hasTradeList?'<button class="btn btn-sm" onclick="openTradeList()">Handelsliste öffnen</button>':'')+'</div></div>';
+  }).join('')+'</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn-p btn-sm" x-click="om(\'m-ne\')">Protokoll erfassen</button>'+(hasTradeList?'<button class="btn btn-sm" x-click="openTradeList()">Handelsliste öffnen</button>':'')+'</div></div>';
 }
 function renderReviewOutputHub(state){
   var root=document.getElementById('rv-output-hub');
@@ -15023,14 +15023,14 @@ function renderReviewOutputHub(state){
     return '<div class="rv-output-item">'
       +'<div><div class="rv-output-title">'+escapeHtml(title)+'</div><div class="rv-output-sub">'+escapeHtml(sub)+'</div></div>'
       +'<div class="rv-output-status">'+statusHtml+'</div>'
-      +'<div class="rv-output-actions"><button class="btn-p btn-sm" onclick="'+primaryAction+'">'+escapeHtml(primaryLabel)+'</button>'+(secondaryHtml||'')+'</div>'
+      +'<div class="rv-output-actions"><button class="btn-p btn-sm" x-click="'+primaryAction+'">'+escapeHtml(primaryLabel)+'</button>'+(secondaryHtml||'')+'</div>'
       +'</div>';
   }
   root.innerHTML='<div class="rv-output-rail">'
     +outputRow('Portfolio-/Umsetzungsplan','SOLL-Allokation, konkrete Produkte und Umsetzung.',statusChip(!!allocation,allocation?'bereit':'Strategie fehlt'),'Portfolio drucken','printPortfolioPlan()','')
     +outputRow('Anlagestrategie / Vertrag','Kundendokument mit Strategie, Eignung und Signatur.',statusChip(!!allocation,allocation?'bereit':'unvollständig')+(signedDocs?statusChip(true,String(signedDocs)+' signiert'):''),'Dokument öffnen','printContractOrStrategy()','')
-    +outputRow('Beratungsprotokoll','Review, Entscheidung, Massnahmen und Abschluss.',statusChip(hasProtocol,hasProtocol?'dokumentiert':'Entscheid offen'),'Protokoll drucken','printAdvisoryProtocol()','<button class="btn btn-sm" onclick="om(\'m-ne\')">Eintrag</button>')
-    +outputRow('Weitere Dokumente','Risikoprofil, Eignung, Override und Sonstiges.',statusChip(!!risk,risk?'Risikoprofil bereit':'Risikoprofil fehlt'),'Risikoprofil',"downloadServerPdf('risikoprofil')",'<button class="btn btn-sm" onclick="om(\'m-rep\')">Sonstiges</button>')
+    +outputRow('Beratungsprotokoll','Review, Entscheidung, Massnahmen und Abschluss.',statusChip(hasProtocol,hasProtocol?'dokumentiert':'Entscheid offen'),'Protokoll drucken','printAdvisoryProtocol()','<button class="btn btn-sm" x-click="om(\'m-ne\')">Eintrag</button>')
+    +outputRow('Weitere Dokumente','Risikoprofil, Eignung, Override und Sonstiges.',statusChip(!!risk,risk?'Risikoprofil bereit':'Risikoprofil fehlt'),'Risikoprofil',"downloadServerPdf('risikoprofil')",'<button class="btn btn-sm" x-click="om(\'m-rep\')">Sonstiges</button>')
     +'</div>';
 }
 // Dokumenten-Archiv Stammdaten (Kundenfeedback 2026-08-20): bewusst KEIN
@@ -15088,7 +15088,7 @@ function renderSdArchiveTypeFilterChips(counts){
   );
   bar.innerHTML=chips.map(function(c){
     var active=sdArchiveFilter.type===c.type;
-    return '<button type="button" class="sd-archive-chip'+(active?' active':'')+'" onclick="setSdArchiveTypeFilter(\''+c.type+'\')">'
+    return '<button type="button" class="sd-archive-chip'+(active?' active':'')+'" x-click="'+xCall('setSdArchiveTypeFilter',c.type)+'">'
       +escapeHtml(c.label)+' <span style="opacity:.75">('+c.count+')</span></button>';
   }).join('');
 }
@@ -15102,7 +15102,7 @@ function renderStammdatenDocumentArchive(documents,options){
     root.innerHTML='<div class="sd-archive-load-error" style="padding:12px;border:1px solid var(--danger,#c0392b);border-radius:var(--r2);background:rgba(192,57,43,.06)">'
       +'<div style="font-weight:600;margin-bottom:6px">Dokumentenarchiv konnte nicht geladen werden.</div>'
       +'<div style="font-size:12px;color:var(--n4);margin-bottom:8px">Bitte erneut versuchen. Die angezeigten Kategorien sind KEINE Aussage darüber, ob Dokumente existieren.</div>'
-      +'<button class="btn btn-sm" onclick="refreshReviewUI(\''+escapeHtml(String(retryMid||''))+'\')">Erneut versuchen</button>'
+      +'<button class="btn btn-sm" x-click="'+xCall('refreshReviewUI',retryMid||'')+'">Erneut versuchen</button>'
       +'</div>';
     return;
   }
@@ -15135,7 +15135,7 @@ function renderStammdatenDocumentArchive(documents,options){
             +'<span class="sd-archive-author">'+escapeHtml(d.created_by_name||'—')+'</span>'
             +'</div>'
             +'<div class="sd-archive-row-actions">'
-            +(canOpen?'<button class="btn btn-sm" onclick="downloadArchivedDocumentPdf(\''+jsAttrArg(d.id)+'\',\''+cat.type+'\')">Öffnen</button>':'<span style="font-size:12px;color:var(--n4)">kein PDF hinterlegt</span>')
+            +(canOpen?'<button class="btn btn-sm" x-click="'+xCall('downloadArchivedDocumentPdf',d.id,cat.type)+'">Öffnen</button>':'<span style="font-size:12px;color:var(--n4)">kein PDF hinterlegt</span>')
             +'</div></div>';
         }).join('')
       : '<div class="sd-archive-empty">Noch keine Version erzeugt.</div>';
@@ -15147,13 +15147,13 @@ function renderStammdatenDocumentArchive(documents,options){
       +'<span class="sd-archive-group-head-main"><span class="sd-archive-group-title">'+escapeHtml(cat.label)+'</span>'
       +'<span class="sd-archive-group-count">'+allVersions.length+(allVersions.length===1?' Version':' Versionen')+'</span>'
       +(latestLabel?'<span class="sd-archive-group-latest">'+latestLabel+'</span>':'')+'</span>'
-      +'<span class="sd-archive-group-actions"><button class="btn btn-sm" onclick="event.preventDefault();event.stopPropagation();'+cat.generateAction+'">'+escapeHtml(cat.generateLabel)+'</button>'
+      +'<span class="sd-archive-group-actions"><button class="btn btn-sm" x-click="$prevent();$stop();'+cat.generateAction+'">'+escapeHtml(cat.generateLabel)+'</button>'
       +'<span class="sd-archive-group-icon" aria-hidden="true">+</span></span>'
       +'</summary>'
       +rowsHtml
       +'</details>';
   }).join('');
-  root.innerHTML=visibleGroupCount?html:'<div class="sd-archive-no-match">Keine Dokumente für diesen Filter. <button class="btn btn-sm" onclick="resetSdArchiveFilters()">Filter zurücksetzen</button></div>';
+  root.innerHTML=visibleGroupCount?html:'<div class="sd-archive-no-match">Keine Dokumente für diesen Filter. <button class="btn btn-sm" x-click="resetSdArchiveFilters()">Filter zurücksetzen</button></div>';
 }
 // DECUM-READINESS-001: Anwendbarkeits-Signal fuer den Verzehr-/Reichweite-Check
 // im Readiness-Checklist. Es gibt (noch) keinen Backend-Contract, der sagt "dieses
@@ -15215,7 +15215,7 @@ function renderReadinessChecklist(state){
   root.innerHTML='<div style="display:flex;flex-direction:column;gap:10px"><div>'+items.map(function(item){
     var dot='<span style="display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;background:'+(item.done?'var(--pos)':'var(--bg2)')+';border:1.5px solid '+(item.done?'var(--pos)':'var(--b2)')+';flex-shrink:0;font-size:12px;color:'+(item.done?'#fff':'var(--n4)')+';">'+(item.done?'✓':'')+'</span>';
     return '<div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--b1)"><div style="display:flex;gap:8px;align-items:flex-start">'+dot+'<div><div style="font-size:11px;font-weight:500;color:var(--n8)">'+escapeHtml(item.label)+'</div><div style="font-size:10px;color:var(--n5);margin-top:3px">'+escapeHtml(item.detail)+'</div></div></div><span class="tag '+(item.done?'tg':'ta')+'">'+(item.done?'Erledigt':'Offen')+'</span></div>';
-  }).join('')+'</div><div style="background:var(--bg);border:1px solid var(--b1);border-radius:var(--r2);padding:10px 12px"><div style="display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:6px"><div style="font-size:12px;font-weight:600;color:var(--n8)">Status</div><div style="font-size:12px;color:var(--n6)">'+String(doneCount)+' / '+String(totalCount)+' erledigt</div></div><div style="height:8px;background:var(--bg2);border-radius:999px;overflow:hidden"><div style="width:'+String(pct)+'%;height:100%;background:'+(doneCount===totalCount?'var(--pos)':'var(--warn)')+'"></div></div><div style="display:flex;justify-content:space-between;gap:8px;align-items:center;margin-top:10px"><div style="font-size:12px;color:var(--n5)">'+escapeHtml(doneCount===totalCount?'Meeting ist bereit für PDF und Signatur.':'Vor Druck bitte die offenen Governance-Punkte prüfen.')+'</div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-sm" onclick="printReport()">Trotzdem drucken</button><button class="'+(doneCount===totalCount?'btn-g':'btn-p')+' btn-sm" onclick="printReport()">'+(doneCount===totalCount?'Alles erledigt → PDF':'PDF vorbereiten')+'</button></div></div></div></div>';
+  }).join('')+'</div><div style="background:var(--bg);border:1px solid var(--b1);border-radius:var(--r2);padding:10px 12px"><div style="display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:6px"><div style="font-size:12px;font-weight:600;color:var(--n8)">Status</div><div style="font-size:12px;color:var(--n6)">'+String(doneCount)+' / '+String(totalCount)+' erledigt</div></div><div style="height:8px;background:var(--bg2);border-radius:999px;overflow:hidden"><div style="width:'+String(pct)+'%;height:100%;background:'+(doneCount===totalCount?'var(--pos)':'var(--warn)')+'"></div></div><div style="display:flex;justify-content:space-between;gap:8px;align-items:center;margin-top:10px"><div style="font-size:12px;color:var(--n5)">'+escapeHtml(doneCount===totalCount?'Meeting ist bereit für PDF und Signatur.':'Vor Druck bitte die offenen Governance-Punkte prüfen.')+'</div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-sm" x-click="printReport()">Trotzdem drucken</button><button class="'+(doneCount===totalCount?'btn-g':'btn-p')+' btn-sm" x-click="printReport()">'+(doneCount===totalCount?'Alles erledigt → PDF':'PDF vorbereiten')+'</button></div></div></div></div>';
 }
 function renderReviewSummaryGrid(triggers){
   var grid=document.getElementById('rv-summary-grid');
@@ -15272,7 +15272,7 @@ function renderTriggerBucket(targetId,triggers,state){
     }
     var actions=status==='Erledigt'
       ? ''
-      : '<div style="display:flex;gap:5px;margin-top:6px"><button onclick="openAdvisoryLogModal(\''+jsAttrArg(trigger.id||'')+'\')" style="font-size:12px;padding:3px 8px;background:'+(critical?'var(--neg)':'none')+';color:'+(critical?'#fff':'var(--n5)')+';border:'+(critical?'none':'1px solid var(--b2)')+';border-radius:var(--r);cursor:pointer;font-family:var(--f-s)">Review protokollieren</button>'+(trigger.trigger_type==='Markt'?'<button onclick="openDecisionTemplateModal(\''+jsAttrArg(trigger.id||'')+'\')" style="font-size:12px;padding:3px 8px;background:none;border:1px solid var(--b2);border-radius:var(--r);cursor:pointer;color:var(--n5);font-family:var(--f-s)">Vorlage öffnen</button>':'')+'</div>';
+      : '<div style="display:flex;gap:5px;margin-top:6px"><button x-click="'+xCall('openAdvisoryLogModal',trigger.id||'')+'" style="font-size:12px;padding:3px 8px;background:'+(critical?'var(--neg)':'none')+';color:'+(critical?'#fff':'var(--n5)')+';border:'+(critical?'none':'1px solid var(--b2)')+';border-radius:var(--r);cursor:pointer;font-family:var(--f-s)">Review protokollieren</button>'+(trigger.trigger_type==='Markt'?'<button x-click="'+xCall('openDecisionTemplateModal',trigger.id||'')+'" style="font-size:12px;padding:3px 8px;background:none;border:1px solid var(--b2);border-radius:var(--r);cursor:pointer;color:var(--n5);font-family:var(--f-s)">Vorlage öffnen</button>':'')+'</div>';
     if(status!=='Erledigt'){
       actions='<div style="display:flex;gap:5px;margin-top:6px"><button type="button" data-trigger-action="review" style="font-size:12px;padding:3px 8px;background:'+(critical?'var(--neg)':'none')+';color:'+(critical?'#fff':'var(--n5)')+';border:'+(critical?'none':'1px solid var(--b2)')+';border-radius:var(--r);cursor:pointer;font-family:var(--f-s)">Review protokollieren</button>'+(trigger.trigger_type==='Markt'?'<button type="button" data-trigger-action="template" style="font-size:12px;padding:3px 8px;background:none;border:1px solid var(--b2);border-radius:var(--r);cursor:pointer;color:var(--n5);font-family:var(--f-s)">Vorlage öffnen</button>':'')+'</div>';
     }
@@ -15313,7 +15313,7 @@ function renderAdvisoryLogList(logs){
     if(!nextStatus)return;
     var btn=card.querySelector('button.btn');
     if(!btn)return;
-    btn.removeAttribute('onclick');
+    btn.removeAttribute('x-click');
     btn.onclick=function(ev){
       if(ev)ev.preventDefault();
       advanceAdvisoryLogStatus(entry.id||'', nextStatus);
@@ -15459,7 +15459,7 @@ function renderDocumentGrid(documents){
   var grid=document.getElementById('rv-doc-grid');
   if(!grid)return;
   var docs=Array.isArray(documents)?documents:[];
-  var createCard='<div class="rv-output-item" style="border-style:dashed"><div><div class="rv-output-title">Neuer Entwurf</div><div class="rv-output-sub">Anlagestrategie oder Beratungsdokument erfassen</div></div><div class="rv-output-status"><span class="tag tn">Neu</span></div><div class="rv-output-actions"><button class="btn-p btn-sm" onclick="om(\'m-contract-edit\')">Entwurf öffnen</button></div></div>';
+  var createCard='<div class="rv-output-item" style="border-style:dashed"><div><div class="rv-output-title">Neuer Entwurf</div><div class="rv-output-sub">Anlagestrategie oder Beratungsdokument erfassen</div></div><div class="rv-output-status"><span class="tag tn">Neu</span></div><div class="rv-output-actions"><button class="btn-p btn-sm" x-click="om(\'m-contract-edit\')">Entwurf öffnen</button></div></div>';
   if(!docs.length){
     grid.innerHTML=createCard+'<div style="border:1px dashed var(--b2);border-radius:var(--r2);padding:12px 14px;font-size:12px;color:var(--n5);line-height:1.6">Noch keine Beratungsdokumente gespeichert. Über den Entwurf kann eine Anlagestrategie als Dokument persistiert werden.</div>';
     return;
@@ -15664,19 +15664,19 @@ function _rvHeroWealthmanagementHtml(rows,violated,tight,allocation){
     summary=top.assetClass+': IST '+aresReviewPct(rows,top.assetKey,'ist')+' / SOLL '+sollPct(top.assetClass,top.targetWeightBps,allocation&&allocation.buckets)+' — ausserhalb der vereinbarten Bandbreite. '+top.meta.action+'.';
     var live=liveRebalancingPayload(allocation);
     var hasTradeList=!!(live&&Array.isArray(live.position_drifts)&&live.position_drifts.some(function(r){return String(r&&r.rebalance_action_code||'')!=='HOLD';}));
-    ctaHtml='<button class="btn-p btn-sm" onclick="openDecisionTemplateModal(\'\')">Entscheidungsvorlage</button>'+(hasTradeList?'<button class="btn btn-sm" onclick="openTradeList()">Handelsliste</button>':'');
+    ctaHtml='<button class="btn-p btn-sm" x-click="openDecisionTemplateModal(\'\')">Entscheidungsvorlage</button>'+(hasTradeList?'<button class="btn btn-sm" x-click="openTradeList()">Handelsliste</button>':'');
   } else if(tight.length>0){
     statusKey='yellow';bg='var(--warn-lt)';borderColor='rgba(122,82,0,0.2)';dotColor='var(--warn)';
     badge='IM BLICK BEHALTEN';
     headline=tight[0].assetClass+' nähert sich der Bandgrenze';
     summary=tight.length+' Anlageklasse'+(tight.length>1?'n nähern sich':' nähert sich')+' der Bandgrenze. Heute empfehlen wir eine Prüfung und Protokollierung.';
-    ctaHtml='<button class="btn-p btn-sm" onclick="om(\'m-ne\')">Entscheid protokollieren</button>';
+    ctaHtml='<button class="btn-p btn-sm" x-click="om(\'m-ne\')">Entscheid protokollieren</button>';
   } else {
     statusKey='green';bg='var(--pos-lt)';borderColor='rgba(14,107,65,0.2)';dotColor='var(--pos)';
     badge='PORTFOLIO IM BAND';
     headline='Ihre Strategie entwickelt sich wie vereinbart';
     summary='Alle '+(rows.length||0)+' Anlageklassen liegen im vereinbarten Band. Heute stehen Umsetzung, Entscheid und Dokumentation im Vordergrund.';
-    ctaHtml='<button class="btn-p btn-sm" onclick="om(\'m-ne\')">Entscheid protokollieren</button>';
+    ctaHtml='<button class="btn-p btn-sm" x-click="om(\'m-ne\')">Entscheid protokollieren</button>';
   }
   var chips=_rvHeroCommonChips(allocation,rows,violated,tight);
   return {bg:bg,borderColor:borderColor,html:
@@ -15727,13 +15727,13 @@ function _rvHeroConsultingHtml(rows,violated,tight,allocation,state){
     +'<div style="font-size:23px;font-weight:700;color:var(--n8);margin-bottom:8px;line-height:1.25">'+escapeHtml(headline)+'</div>'
     +'<div style="font-size:13px;color:var(--n6);line-height:1.65;margin-bottom:14px">'+escapeHtml(summary)+'</div>'
     +_rvHeroChipsHtml(chips)
-    +'<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn-p btn-sm" onclick="om(\'m-ne\')">Empfehlung protokollieren</button></div>'
+    +'<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn-p btn-sm" x-click="om(\'m-ne\')">Empfehlung protokollieren</button></div>'
     +'</div>'
     +'<div style="padding:24px 22px;display:flex;flex-direction:column;gap:8px">'
     +'<div style="font-size:12px;font-weight:800;letter-spacing:0.1em;text-transform:uppercase;color:var(--n4)">Eignungsprüfung</div>'
     +'<div style="font-size:13px;font-weight:600;color:var(--n8)">'+escapeHtml(suitability.headline)+'</div>'
     +'<div style="font-size:12px;color:var(--n6);line-height:1.55">'+escapeHtml(suitability.note)+'</div>'
-    +'<div style="margin-top:auto"><button class="btn btn-sm" onclick="om(\'m-new-suitability\')">Eignungsprüfung erfassen</button></div>'
+    +'<div style="margin-top:auto"><button class="btn btn-sm" x-click="om(\'m-new-suitability\')">Eignungsprüfung erfassen</button></div>'
     +'</div>'
     +'</div>'
   };
@@ -15771,7 +15771,7 @@ function renderReviewHero(state){
       +'</div>'
       +'<div style="font-size:17px;font-weight:700;color:var(--n8);margin-bottom:6px">Noch keine Strategie gespeichert</div>'
       +'<div style="font-size:12px;color:var(--n6);line-height:1.65;margin-bottom:12px">Bitte zuerst eine Asset Allokation generieren, um den Portfolio-Status zu berechnen.</div>'
-      +'<div><button class="btn btn-sm" onclick="go(\'al\')">Zur Asset Allokation</button></div>';
+      +'<div><button class="btn btn-sm" x-click="go(\'al\')">Zur Asset Allokation</button></div>';
     return;
   }
   // 2026-08-06 (User-Direktive: "komplett verschiedene HUDS"): Wealthmanagement

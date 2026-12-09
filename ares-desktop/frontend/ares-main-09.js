@@ -518,7 +518,7 @@ function rebuildSidebar(clients) {
   if (az) {
     az.innerHTML = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ#'.split('').map(L => {
       const on = !!present[L];
-      return '<span class="az'+(on?'':' az-off')+'" data-l="'+L+'"'+(on?' onclick="selectRegisterLetter(\''+L+'\')"':'')+'>'+L+'</span>';
+      return '<span class="az'+(on?'':' az-off')+'" data-l="'+L+'"'+(on?' x-click="'+xCall('selectRegisterLetter',L)+'"':'')+'>'+L+'</span>';
     }).join('');
   }
   sbl.innerHTML = '';
@@ -1439,14 +1439,14 @@ function initDomLayout(){
   var cfHeaderSubtitle=cfPage.querySelector('.ph-s');
   if(cfHeaderSubtitle)cfHeaderSubtitle.textContent='Zahlungsstr\u00f6me ordnen \u00b7 Ziele priorisieren \u00b7 IST-Situation verstehen';
   var cfHeaderNext=cfPage.querySelector('.ph-r .btn-p');
-  if(cfHeaderNext){cfHeaderNext.textContent='Weiter zum Risikoprofil \u2192';cfHeaderNext.setAttribute('onclick',"go('rp')");}
+  if(cfHeaderNext){cfHeaderNext.textContent='Weiter zum Risikoprofil \u2192';cfHeaderNext.setAttribute('x-click',"go('rp')");}
   var cfNavNext=cfPage.querySelector('.cnav .btn-p');
-  if(cfNavNext){cfNavNext.textContent='Weiter zum Risikoprofil \u2192';cfNavNext.setAttribute('onclick',"go('rp')");}
+  if(cfNavNext){cfNavNext.textContent='Weiter zum Risikoprofil \u2192';cfNavNext.setAttribute('x-click',"go('rp')");}
 
   var sdHeaderNext=sdPage.querySelector('.ph-r .btn-p');
-  if(sdHeaderNext){sdHeaderNext.textContent='Vermögen →';sdHeaderNext.setAttribute('onclick',"go('vg')");}
+  if(sdHeaderNext){sdHeaderNext.textContent='Vermögen →';sdHeaderNext.setAttribute('x-click',"go('vg')");}
   var sdNavNext=sdPage.querySelector('.cnav .btn-p');
-  if(sdNavNext){sdNavNext.textContent='Vermögen →';sdNavNext.setAttribute('onclick',"go('vg')");}
+  if(sdNavNext){sdNavNext.textContent='Vermögen →';sdNavNext.setAttribute('x-click',"go('vg')");}
 
   var hiddenGoalsStep=document.querySelector('.tnav .tstep[data-page="ub"]');
   if(hiddenGoalsStep){
@@ -1461,17 +1461,17 @@ function initDomLayout(){
   }
 
   var rpHeaderNext=rpPage.querySelector('.ph-r .btn-p');
-  if(rpHeaderNext){rpHeaderNext.textContent='Weiter zur Asset Allokation →';rpHeaderNext.setAttribute('onclick',"go('al')");}
+  if(rpHeaderNext){rpHeaderNext.textContent='Weiter zur Asset Allokation →';rpHeaderNext.setAttribute('x-click',"go('al')");}
   var rpNavBack=rpPage.querySelector('.cnav .btn');
-  if(rpNavBack)rpNavBack.setAttribute('onclick',"go('cf')");
+  if(rpNavBack)rpNavBack.setAttribute('x-click',"go('cf')");
   var rpNavNext=rpPage.querySelector('.cnav .btn-p');
-  if(rpNavNext){rpNavNext.textContent='Weiter zur Asset Allokation →';rpNavNext.setAttribute('onclick',"go('al')");}
+  if(rpNavNext){rpNavNext.textContent='Weiter zur Asset Allokation →';rpNavNext.setAttribute('x-click',"go('al')");}
   var rpStepHint=rpPage.querySelector('.card .cbody div[style*="margin-bottom:10px"]');
   if(rpStepHint)rpStepHint.innerHTML='Strategische Soll-Quoten und Building Blocks werden in der <strong>Asset Allokation</strong> im nachfolgenden Strategiemodul definiert.';
   var goalProgressValue=document.getElementById('kpi-goal-progress');
   var goalProgressCard=goalProgressValue&&goalProgressValue.closest('.kpi');
   if(goalProgressCard){
-    goalProgressCard.setAttribute('onclick',"go('cf')");
+    goalProgressCard.setAttribute('x-click',"go('cf')");
     goalProgressCard.setAttribute('title','Zu Cashflows, Zielen und Prognose');
   }
   var projectionHeader=combinedSlot?combinedSlot.querySelector('.card.mb .cht'):null;
@@ -1540,10 +1540,10 @@ function uiDialogEnsure(){
   wrap.className='overlay';
   wrap.dataset.locked='1';
   wrap.style.zIndex='9500';
-  wrap.setAttribute('onclick','if(event.target===this)uiDialogCancel();');
-  wrap.setAttribute('onkeydown','uiDialogKeydown(event)');
+  wrap.setAttribute('x-click','$self();uiDialogCancel()');
+  wrap.setAttribute('x-keydown','uiDialogKeydown(event)');
   wrap.innerHTML='<div class="modal" id="m-ui-dialog-box" role="dialog" aria-modal="true" aria-labelledby="m-ui-dialog-title" aria-describedby="m-ui-dialog-msg" style="max-width:460px">'
-    + '<div class="mhd"><div class="mtitle" id="m-ui-dialog-title"></div><button class="mx" type="button" id="m-ui-dialog-x" aria-label="Schliessen" onclick="uiDialogCancel()">&#10005;</button></div>'
+    + '<div class="mhd"><div class="mtitle" id="m-ui-dialog-title"></div><button class="mx" type="button" id="m-ui-dialog-x" aria-label="Schliessen" x-click="uiDialogCancel()">&#10005;</button></div>'
     + '<div class="mbody">'
     + '<div id="m-ui-dialog-msg" style="font-size:12px;color:var(--n7);white-space:pre-wrap;line-height:1.45"></div>'
     + '<div id="m-ui-dialog-input-wrap" style="display:none;margin-top:10px">'
@@ -1551,7 +1551,7 @@ function uiDialogEnsure(){
     + '<div id="m-ui-dialog-error" role="alert" style="display:none;font-size:12px;color:var(--neg);margin-top:6px"></div>'
     + '</div>'
     + '</div>'
-    + '<div class="mfooter"><button class="btn" type="button" id="m-ui-dialog-cancel" onclick="uiDialogCancel()">Abbrechen</button><button class="btn-p" type="button" id="m-ui-dialog-ok" onclick="uiDialogSubmit()">OK</button></div>'
+    + '<div class="mfooter"><button class="btn" type="button" id="m-ui-dialog-cancel" x-click="uiDialogCancel()">Abbrechen</button><button class="btn-p" type="button" id="m-ui-dialog-ok" x-click="uiDialogSubmit()">OK</button></div>'
     + '</div>';
   document.body.appendChild(wrap);
   return wrap;
@@ -2794,7 +2794,7 @@ function buildManualTargetSaveBoxHtml(){
     +'<label for="aa-manual-save-reason" class="qtmanual-label">Begründung der manuellen Soll-Allokation (Pflicht, mind. '+MANUAL_TARGET_REASON_MIN_LENGTH+' Zeichen)</label>'
     +'<textarea id="aa-manual-save-reason" rows="2" maxlength="2000" class="qtmanual-reason" placeholder="Warum wird die Soll-Allokation manuell festgelegt? (z. B. Kundenwunsch nach Gespräch vom …)"></textarea>'
     +'<div id="aa-manual-save-status" class="qtmanual-status" aria-live="polite"></div>'
-    +'<button type="button" class="btn" id="btn-aa-manual-save" onclick="saveManualTargetAllocationFromModal()">Als manuelle Soll-Allokation speichern (ohne Optimierung)</button>'
+    +'<button type="button" class="btn" id="btn-aa-manual-save" x-click="saveManualTargetAllocationFromModal()">Als manuelle Soll-Allokation speichern (ohne Optimierung)</button>'
     +'</div>';
 }
 function currentManualSaveContext(){
@@ -2989,7 +2989,7 @@ function buildCmaCurrencyGuardHtml(guard){
     +'<div style="font-size:12px;font-weight:600;color:#9E4747;margin-bottom:4px">'+(acknowledged?'Währungsbasis bewusst bestätigt':'Strategie nicht freigegeben')+' ['+escapeHtml(guard.reason_code||'')+']</div>'
     +'<div style="font-size:12px;color:var(--n6);line-height:1.5;margin-bottom:6px">'+escapeHtml(guard.message||'')+'</div>'
     +'<label for="aa-cma-currency-reason" style="font-size:12px;text-transform:uppercase;letter-spacing:0.05em;color:var(--n4)">Bewusste Bestätigung (Begründung, wird im Kundendokument ausgewiesen)</label>'
-    +'<textarea id="aa-cma-currency-reason" rows="2" maxlength="2000" onchange="onCmaCurrencyReasonChange()" style="width:100%;box-sizing:border-box;font-size:12px;margin-top:3px" placeholder="Warum soll die Strategie trotz abweichender Währungsbasis freigegeben werden? (mind. 20 Zeichen, keine Floskeln)">'+escapeHtml(reason)+'</textarea>'
+    +'<textarea id="aa-cma-currency-reason" rows="2" maxlength="2000" x-change="onCmaCurrencyReasonChange()" style="width:100%;box-sizing:border-box;font-size:12px;margin-top:3px" placeholder="Warum soll die Strategie trotz abweichender Währungsbasis freigegeben werden? (mind. 20 Zeichen, keine Floskeln)">'+escapeHtml(reason)+'</textarea>'
     +(guard.acknowledgement_error?'<div style="font-size:12px;color:#9E4747;margin-top:3px">'+escapeHtml(guard.acknowledgement_error)+'</div>':'')
     +'<div style="font-size:12px;color:#9E4747;margin-top:3px">'+(acknowledged?'Freigabe möglich; der Hinweis erscheint im Kundendokument.':'Finalisierung und Kundendokumente sind blockiert. Begründung erfassen und Strategie neu berechnen.')+'</div>'
     +'</div>';
@@ -3471,7 +3471,7 @@ function goalRevisionCellHtml(row){
   if(!rev.revision_suggested)return '';
   return '<div class="goal-revision-note" style="font-size:12px;color:var(--n5);margin-top:3px;line-height:1.4">'
     +'Mit den gepr\u00fcften Allokationen nicht mit ausreichender Sicherheit erreicht.'
-    +'<br><button type="button" class="btn-link goal-revision-btn" data-goal-id="'+escapeHtml(String(row.goal_id))+'" onclick="openGoalRevisionDialog(this.getAttribute(\'data-goal-id\'))" style="font-size:12px;padding:0;margin-top:2px;background:none;border:0;color:var(--brand,#8a6d1f);cursor:pointer;text-decoration:underline">Als nachrangiges Wunschziel einstufen\u2026</button>'
+    +'<br><button type="button" class="btn-link goal-revision-btn" data-goal-id="'+escapeHtml(String(row.goal_id))+'" x-click="openGoalRevisionDialog(this.getAttribute(\'data-goal-id\'))" style="font-size:12px;padding:0;margin-top:2px;background:none;border:0;color:var(--brand,#8a6d1f);cursor:pointer;text-decoration:underline">Als nachrangiges Wunschziel einstufen\u2026</button>'
     +'</div>';
 }
 // Gleiche Regeln wie services/override_reason_quality.py (Backend prueft
@@ -4008,7 +4008,7 @@ function fmtCHF(n,ccy){if(n===null||n===undefined)return '–';var c=_ccyArg(arg
           + '<div class="cfn"><div class="cfna">'+escapeHtml(c.label||'Cashflow')+'</div>'
           + '<div class="cfnd">'+escapeHtml(c.frequency||'')+'</div></div>'
           + '<div class="cfa ci">+'+escapeHtml(fmtCHF(c.amount,p.currency))+'</div>'
-          + '<div><button class="btn-ico e" onclick="om(\'m-acf\')">\u270e</button><button class="btn-ico" onclick="dcf(this)">\u2715</button></div></div>';
+          + '<div><button class="btn-ico e" x-click="om(\'m-acf\')">\u270e</button><button class="btn-ico" x-click="dcf(this)">\u2715</button></div></div>';
       }).join('')
       + '<div class="cft"><span>Total Zufl\u00fcsse p.a.</span><span class="ci">+'+escapeHtml(fmtCHF(totalIn,p.currency))+'</span></div>';
   }
@@ -4021,7 +4021,7 @@ function fmtCHF(n,ccy){if(n===null||n===undefined)return '–';var c=_ccyArg(arg
           + '<div class="cfn"><div class="cfna">'+escapeHtml(c.label||'Cashflow')+'</div>'
           + '<div class="cfnd">'+escapeHtml(c.frequency||'')+' \u00b7 '+escapeHtml(c.nature||'')+'</div></div>'
           + '<div class="cfa co">\u2212'+escapeHtml(fmtCHF(c.amount,p.currency))+'</div>'
-          + '<div><button class="btn-ico e" onclick="om(\'m-acf\')">\u270e</button><button class="btn-ico" onclick="dcf(this)">\u2715</button></div></div>';
+          + '<div><button class="btn-ico e" x-click="om(\'m-acf\')">\u270e</button><button class="btn-ico" x-click="dcf(this)">\u2715</button></div></div>';
       }).join('')
       + '<div class="cft"><span>Laufender Netto-Cashflow p.a.</span><span class="'+(Number(p.surplus||0)>=0?'ci':'co')+'">'+(Number(p.surplus||0)>=0?'+':'\u2212')+escapeHtml(fmtCHF(Math.abs(Number(p.surplus||0)),p.currency))+'</span></div>';
   }
@@ -4036,7 +4036,7 @@ function fmtCHF(n,ccy){if(n===null||n===undefined)return '–';var c=_ccyArg(arg
         + '<div class="gd">'+escapeHtml(fmtCHF(g.target,p.currency))+' \u00b7 '+escapeHtml(String(g.horizon||''))+' J. \u00b7 '+escapeHtml(g.type||'')+'</div></div>'
         + '<span class="tag '+tcl+'" title="Zielerreichungs-Score (deterministischer Punkt-Schätzer, nicht MC-Wahrscheinlichkeit)">'+lbl+'</span><div class="gbw"><div class="gp" title="Zielerreichungs-Score in %">'+pct+' %</div>'
         + '<div class="gb"><div class="gf '+gcl+'" style="width:'+pct+'%"></div></div></div>'
-        + '<div><button class="btn-ico e" onclick="om(\'m-nz\')">\u270e</button><button class="btn-ico" onclick="dg(this)">\u2715</button></div></div>';
+        + '<div><button class="btn-ico e" x-click="om(\'m-nz\')">\u270e</button><button class="btn-ico" x-click="dg(this)">\u2715</button></div></div>';
     }).join('');
     setupDrag();
   }
@@ -4163,7 +4163,7 @@ function serializePrintablePage(pageKey){
   var clone=page.cloneNode(true);
   clone.classList.remove('active');
   Array.prototype.forEach.call(clone.querySelectorAll('button,.cnav,.overlay,.mx,.topbar,.sb,.tsteps'),function(node){ node.remove(); });
-  Array.prototype.forEach.call(clone.querySelectorAll('[onclick]'),function(node){ node.removeAttribute('onclick'); });
+  Array.prototype.forEach.call(clone.querySelectorAll('[x-click]'),function(node){ node.removeAttribute('x-click'); });
   Array.prototype.forEach.call(clone.querySelectorAll('canvas'),function(canvas){
     try{
       var img=document.createElement('img');
@@ -4755,11 +4755,11 @@ async function deletePortfolioHolding(){
 
 function bindHonestUiActions(){
   var portfolioBtn=document.getElementById('btn-po-add-position');
-  if(portfolioBtn)portfolioBtn.setAttribute('onclick',"openPortfolioPositionHelper();var d=this.closest('details');if(d)d.removeAttribute('open')");
+  if(portfolioBtn)portfolioBtn.setAttribute('x-click',"openPortfolioPositionHelper();$closeDetails()");
   var reportBtn=document.querySelector('#m-rep .mfooter .btn-p');
   if(reportBtn){
     reportBtn.textContent='Drucken / PDF öffnen';
-    reportBtn.setAttribute('onclick',"cm('m-rep');printReport({source:'modal'})");
+    reportBtn.setAttribute('x-click',"cm('m-rep');printReport({source:'modal'})");
   }
   var reportBody=document.querySelector('#m-rep .mbody');
   if(reportBody && !document.getElementById('report-honesty-note')){
@@ -4768,34 +4768,34 @@ function bindHonestUiActions(){
   var riskPdfBtn=document.querySelector('#m-rp-print .mfooter .btn-p');
   if(riskPdfBtn){
     riskPdfBtn.textContent='PDF erstellen';
-    riskPdfBtn.setAttribute('onclick',"cm('m-rp-print');downloadServerPdf('risikoprofil')");
+    riskPdfBtn.setAttribute('x-click',"cm('m-rp-print');downloadServerPdf('risikoprofil')");
   }
   var riskPdfBody=document.querySelector('#m-rp-print .mbody');
   if(riskPdfBody){
     riskPdfBody.innerHTML='<div style="font-size:12px;color:var(--n6);line-height:1.7">Das Risikoprofil-Dokument wird als serverseitiges PDF mit stabilem FINMA-Layout generiert.</div>';
   }
   var rvHeaderPrint=document.querySelector('#page-rv .ph-r .btn-g');
-  if(rvHeaderPrint)rvHeaderPrint.setAttribute('onclick',"printContractOrStrategy()");
+  if(rvHeaderPrint)rvHeaderPrint.setAttribute('x-click',"printContractOrStrategy()");
   var rvFooterPrint=document.querySelector('#page-rv .cnav .btn-g');
-  if(rvFooterPrint)rvFooterPrint.setAttribute('onclick',"printAdvisoryProtocol()");
+  if(rvFooterPrint)rvFooterPrint.setAttribute('x-click',"printAdvisoryProtocol()");
   var summaryRecipePrint=document.getElementById('sr-recipe-print');
-  if(summaryRecipePrint)summaryRecipePrint.setAttribute('onclick',"printAdvisoryProtocol()");
+  if(summaryRecipePrint)summaryRecipePrint.setAttribute('x-click',"printAdvisoryProtocol()");
   var docCards=document.querySelectorAll('#rv-doc-grid > div');
   if(docCards[0]){
     var contractBtn=docCards[0].querySelector('button');
-    if(contractBtn)contractBtn.setAttribute('onclick',"printContractOrStrategy()");
+    if(contractBtn)contractBtn.setAttribute('x-click',"printContractOrStrategy()");
   }
   if(docCards[1]){
     var strategyBtn=docCards[1].querySelector('button');
-    if(strategyBtn)strategyBtn.setAttribute('onclick',"printReport({pages:['rp','ub','al']})");
+    if(strategyBtn)strategyBtn.setAttribute('x-click',"printReport({pages:['rp','ub','al']})");
   }
   if(docCards[2]){
     var recipeDocBtn=docCards[2].querySelector('button');
-    if(recipeDocBtn)recipeDocBtn.setAttribute('onclick',"printPortfolioPlan()");
+    if(recipeDocBtn)recipeDocBtn.setAttribute('x-click',"printPortfolioPlan()");
   }
   if(docCards[3]){
     var logBtn=docCards[3].querySelector('button');
-    if(logBtn)logBtn.setAttribute('onclick',"printAdvisoryProtocol()");
+    if(logBtn)logBtn.setAttribute('x-click',"printAdvisoryProtocol()");
   }
   var recipeBtn=document.querySelector('#m-ums .mfooter .btn-p');
   if(recipeBtn)recipeBtn.textContent='Finalisieren & drucken';

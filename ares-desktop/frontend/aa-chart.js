@@ -258,8 +258,8 @@ function aaChartPendingHtml(o){
   var title=!o.riskReady?'Risikoprofil fehlt':(o.notice?'Strategie veraltet':'Soll-Allokation noch nicht berechnet');
   var text=!o.riskReady?'Ohne aktuelles Risikoprofil kann keine Soll-Allokation berechnet werden.'
     :(o.notice?String(o.notice):'Die Soll-Allokation erscheint nach der nächsten Berechnung.');
-  var btn=o.riskReady?'<button type="button" class="btn-p" onclick="calculateInvestmentStrategy()">Strategie neu berechnen</button>'
-    :'<button type="button" class="btn" onclick="go(\'rp\')">Zum Risikoprofil</button>';
+  var btn=o.riskReady?'<button type="button" class="btn-p" x-click="calculateInvestmentStrategy()">Strategie neu berechnen</button>'
+    :'<button type="button" class="btn" x-click="go(\'rp\')">Zum Risikoprofil</button>';
   return '<div class="aa-pending" role="status"><div class="aa-pending-t">'+aaChartEsc(title)+'</div>'
     +'<div class="aa-pending-x">'+aaChartEsc(text)+' Strategiebasis aktuell: '+aaChartEsc(o.baseText||'Beratungsvermögen noch offen')+'.</div>'
     +'<div class="aa-pending-a">'+btn+'</div></div>';
@@ -299,7 +299,7 @@ function aaChartQuotaHtml(items){
   var html=rows.map(function(r,i){
     var n=r.subs.length,gk=String(r.groupKey||r.name);
     var head='<button type="button" class="aa-q-row" data-aa-row="'+i+'"'+(n?(' data-allocation-group="'+aaChartEsc(encodeURIComponent(gk))+'" aria-expanded="'+(r.expanded?'true':'false')
-      +'" onclick="event.stopPropagation();toggleAllocationTableGroup(decodeURIComponent(this.getAttribute(\'data-allocation-group\')));"'):' aria-disabled="true"')
+      +'" x-click="$stop();toggleAllocationTableGroup(this.getAttribute(\'data-allocation-group\'))"'):' aria-disabled="true"')
       +' style="--aa-c:'+aaChartEsc(r.cssColor||r.color)+'"><span class="aa-q-sw" aria-hidden="true"></span>'
       +'<span class="aa-q-main"><span class="aa-q-name">'+aaChartEsc(r.name)+'</span>'
       +(n?'<span class="aa-q-meta">'+n+(n===1?' Subanlageklasse':' Subanlageklassen')+' · Aussenring der Torte</span>':'')+'</span>'

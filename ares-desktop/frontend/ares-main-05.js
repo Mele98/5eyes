@@ -26,7 +26,7 @@ async function teamRender(){
     var pend = u.invite_pending ? ' <span style="color:var(--g4)">· Einladung offen</span>' : '';
     var twofa = u.totp_enabled ? ' <span style="color:var(--pos)" title="2FA aktiv">&#128274;</span>' : '';
     var actions = u.invite_pending
-      ? '<div style="margin-top:2px"><button class="btn" style="font-size:12px;padding:2px 6px;margin-right:4px" onclick="teamResend(\''+escapeHtml(u.id)+'\')">Erneut senden</button><button class="btn" style="font-size:12px;padding:2px 6px" onclick="teamRevoke(\''+escapeHtml(u.id)+'\')">Zurückziehen</button></div>'
+      ? '<div style="margin-top:2px"><button class="btn" style="font-size:12px;padding:2px 6px;margin-right:4px" x-click="'+xCall('teamResend',u.id)+'">Erneut senden</button><button class="btn" style="font-size:12px;padding:2px 6px" x-click="'+xCall('teamRevoke',u.id)+'">Zurückziehen</button></div>'
       : '';
     return '<div style="padding:5px 0;border-bottom:1px solid var(--b1);font-size:12px"><div style="display:flex;justify-content:space-between"><span>'+escapeHtml(u.full_name||u.username||'')+twofa+' <span style="color:var(--n4)">('+escapeHtml(u.username||'')+')</span>'+pend+'</span><span style="color:var(--n4)">'+roleLabel(u.role)+(u.is_active?'':' · inaktiv')+'</span></div>'+actions+'</div>';
   }).join('')||'<div style="font-size:12px;color:var(--n4)">Noch keine Mitarbeiter.</div>';
@@ -41,8 +41,8 @@ async function teamRender(){
    +'<input id="team-user" placeholder="Benutzername" style="'+inp+'">'
    +'<input id="team-email" type="email" placeholder="E-Mail (optional — für direkten Versand)" style="'+inp+'">'
    +'<select id="team-role" style="'+inp+'"><option value="advisor">Berater</option><option value="admin">Firmen-Admin</option><option value="portfolio_management">Portfolio Management</option><option value="readonly">Nur-Lesen</option></select>'
-   +'<button class="btn-p" style="width:100%" onclick="teamInvite()">Einladungslink erzeugen</button></div>'
-   +'<div id="team-invite-box" style="display:none;margin-top:10px;padding:8px 10px;border:1px solid var(--g4);border-radius:6px;background:rgba(201,168,76,0.07)"><div style="font-size:10px;text-transform:uppercase;letter-spacing:0.06em;color:var(--n4);margin-bottom:4px">Einladungslink (einmalig kopieren · 7 Tage gültig)</div><div id="team-invite-link" style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:10px;word-break:break-all;color:var(--g3);margin-bottom:6px"></div><button class="btn" style="width:100%" onclick="teamCopyInvite()">Link kopieren</button></div>'
+   +'<button class="btn-p" style="width:100%" x-click="teamInvite()">Einladungslink erzeugen</button></div>'
+   +'<div id="team-invite-box" style="display:none;margin-top:10px;padding:8px 10px;border:1px solid var(--g4);border-radius:6px;background:rgba(201,168,76,0.07)"><div style="font-size:10px;text-transform:uppercase;letter-spacing:0.06em;color:var(--n4);margin-bottom:4px">Einladungslink (einmalig kopieren · 7 Tage gültig)</div><div id="team-invite-link" style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:10px;word-break:break-all;color:var(--g3);margin-bottom:6px"></div><button class="btn" style="width:100%" x-click="teamCopyInvite()">Link kopieren</button></div>'
    +'<div id="team-msg" style="font-size:12px;min-height:14px;margin-top:8px"></div>';
 }
 function teamMsg(t,ok){var m=document.getElementById('team-msg');if(m){m.style.color=ok?'var(--pos)':'var(--neg)';m.textContent=t;}}

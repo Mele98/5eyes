@@ -28,7 +28,7 @@
     'openWealthPositionEditor', 'openWealthInflowEditor', 'openCashflowEditor', 'openGoalsEditor',
     'openProfilingEditor', 'openMandateEditor', 'openCrmEditor', 'openStammdatenModal', "om('m-"
   ].map(function (name) {
-    return 'body.ares-role-readonly [onclick*="' + name.replace(/"/g, '\\"') + '"]';
+    return 'body.ares-role-readonly [x-click*="' + name.replace(/"/g, '\\"') + '"]';
   }).concat(['body.ares-role-readonly .sb-add']).join(',\n');
   var CSS = WRITE_SELECTOR + '{display:none !important;}\n'
     + 'body.ares-role-pm .sidebar, body.ares-role-pm .tnav, body.ares-role-pm main.content .page'

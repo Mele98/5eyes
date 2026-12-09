@@ -75,8 +75,8 @@
       + '<div>Sicherheitsvorfälle: ' + badge(!gate.blocked, 'keine offene Meldepflicht', 'Meldeentscheid/Meldung offen') + '</div>'
       + '<div>Anfragen überfällig: ' + badge(overdue === 0, '0', String(overdue)) + '</div>'
       + '<div>Freigabe: ' + badge(!(reg.approval_reason_codes || []).length, 'wirksam', (reg.approval_reason_codes || []).join(', ') || 'offen') + '</div>'
-      + '<button class="btn-p" ' + BTN + ' onclick="approvePrivacyArtifact(\'processing-register\')">Verzeichnis freigeben</button>'
-      + '<button class="btn-s" ' + BTN + ' onclick="exportProcessingRegister()">Verzeichnis exportieren (JSON)</button>'
+      + '<button class="btn-p" ' + BTN + ' x-click="approvePrivacyArtifact(\'processing-register\')">Verzeichnis freigeben</button>'
+      + '<button class="btn-s" ' + BTN + ' x-click="exportProcessingRegister()">Verzeichnis exportieren (JSON)</button>'
       + '</div>';
   }
 
@@ -88,7 +88,7 @@
         + '<div style="font-size:12px;color:var(--n4)">' + esc(f.key) + ' &middot; ' + esc(blocking) + '</div></td>'
         + TD + badge(f.status === 'CONFIRMED', 'bestätigt (Rev. ' + f.revision + ')', 'offen') + '</td>'
         + TD + '<input class="fi" id="pg-of-' + i + '" value="' + esc(f.value || '') + '" style="font-size:10px;width:100%"></td>'
-        + TD + '<button class="btn-s" ' + BTN + ' onclick="savePrivacyOwnerField(' + i + ')">Speichern</button></td></tr>';
+        + TD + '<button class="btn-s" ' + BTN + ' x-click="savePrivacyOwnerField(' + i + ')">Speichern</button></td></tr>';
     }).join('');
     return '<div class="admin-section-title" style="margin-top:12px">Angaben des Verantwortlichen</div>'
       + '<div style="font-size:12px;color:var(--n4);margin-bottom:4px">Je Zeile den Wert der Firma eintragen und speichern. Jede Änderung wird versioniert und im Audit-Log festgehalten.</div>'
@@ -124,7 +124,7 @@
         box.innerHTML = '<div class="admin-risk-note" ' + FS + '>Neue Fassung freigeben: '
           + esc(kind === 'egress-manifest' ? 'Egress-Manifest' : 'Verzeichnis der Bearbeitungen')
           + '. Neuer Hash je Eintrag (aktuell / bisher freigegeben):</div><table style="font-size:12px">' + approvalRows(kind) + '</table>'
-          + '<button class="btn-p" ' + BTN + ' onclick="approvePrivacyArtifact(\'' + kind + '\', true)">Freigabe bestätigen</button>';
+          + '<button class="btn-p" ' + BTN + ' x-click="'+xCall('approvePrivacyArtifact',kind,true)+'">Freigabe bestätigen</button>';
       }
       return null;  // ohne Bestaetigung nie freigeben
     }
@@ -167,7 +167,7 @@
     var stand = ' <span ' + FS + '>Datenstand Kurse: ' + esc(asOf.product_prices || asOf.asset_class_prices || 'unbekannt') + ' (' + esc(status.market_data_message || 'nicht aktualisiert') + ').'
       + (asOf.fx_message ? ' Devisen: ' + esc(asOf.fx_message) + '.' : '') + '</span>';
     var details = (status.blocked_channels || []).map(function(c){ return '<li>' + esc(c.channel_id) + ' – gesperrt: ' + esc(c.reason || c.reason_code) + ' (' + esc(c.reason_code) + ')</li>'; }).join('');
-    el.innerHTML = '<b>' + lines.map(esc).join(' ') + '</b> ' + (status.is_admin ? '<button class="btn-p" ' + BTN + ' onclick="openPrivacyApproval(\'' + esc(act.field || '') + '\')">' + esc(act.label || 'Jetzt freigeben') + '</button>' : esc(status.advisor_hint || 'Bitte Administrator informieren.'))
+    el.innerHTML = '<b>' + lines.map(esc).join(' ') + '</b> ' + (status.is_admin ? '<button class="btn-p" ' + BTN + ' x-click="'+xCall('openPrivacyApproval',act.field || '')+'">' + esc(act.label || 'Jetzt freigeben') + '</button>' : esc(status.advisor_hint || 'Bitte Administrator informieren.'))
       + stand + (details ? ' <details style="display:inline-block;font-size:12px"><summary style="cursor:pointer">Details</summary><ul style="margin:2px 0 0 14px;padding:0">' + details + '</ul></details>' : '');
     return status;
   }
@@ -194,31 +194,31 @@
     if (r.status === 'RECEIVED' || r.status === 'IDENTITY_FAILED') {
       return '<select class="fsel" id="pg-id-method-' + id + '" ' + FS + '>' + opts(IDENTITY, 'Prüfmethode') + '</select> '
         + '<input class="fi" id="pg-id-ref-' + id + '" placeholder="Nachweis (z. B. Ausweis geprüft, Ablage)" ' + FS + '> '
-        + '<button class="btn-s" ' + BTN + ' onclick="verifySubjectRequestIdentity(\'' + id + '\',\'VERIFIED\')">Identität bestätigt</button> '
-        + '<button class="btn-s" ' + BTN + ' onclick="verifySubjectRequestIdentity(\'' + id + '\',\'FAILED\')">nicht bestätigt</button>'
+        + '<button class="btn-s" ' + BTN + ' x-click="'+xCall('verifySubjectRequestIdentity',id,'VERIFIED')+'">Identität bestätigt</button> '
+        + '<button class="btn-s" ' + BTN + ' x-click="'+xCall('verifySubjectRequestIdentity',id,'FAILED')+'">nicht bestätigt</button>'
         + (r.status === 'IDENTITY_FAILED' ? '<div style="margin-top:3px"><input class="fi" id="pg-dec-reason-' + id + '" placeholder="Begründung der Ablehnung" ' + FS + '> '
-          + '<button class="btn-s" ' + BTN + ' onclick="decideSubjectRequest(\'' + id + '\',\'REFUSE\')">Ablehnen</button></div>' : '');
+          + '<button class="btn-s" ' + BTN + ' x-click="'+xCall('decideSubjectRequest',id,'REFUSE')+'">Ablehnen</button></div>' : '');
     }
     if (r.status === 'IDENTITY_VERIFIED') {
       return '<input class="fi" id="pg-dec-reason-' + id + '" placeholder="Begründung (Pflicht bei Einschränkung/Ablehnung)" ' + FS + '> '
         + '<input class="fi" id="pg-dec-scope-' + id + '" placeholder="Eingeschränkte Sektionen (kommagetrennt)" ' + FS + '> '
-        + '<button class="btn-s" ' + BTN + ' onclick="decideSubjectRequest(\'' + id + '\',\'FULFILL\')">Erfüllen</button> '
-        + '<button class="btn-s" ' + BTN + ' onclick="decideSubjectRequest(\'' + id + '\',\'RESTRICT\')">Einschränken</button> '
-        + '<button class="btn-s" ' + BTN + ' onclick="decideSubjectRequest(\'' + id + '\',\'REFUSE\')">Ablehnen</button>';
+        + '<button class="btn-s" ' + BTN + ' x-click="'+xCall('decideSubjectRequest',id,'FULFILL')+'">Erfüllen</button> '
+        + '<button class="btn-s" ' + BTN + ' x-click="'+xCall('decideSubjectRequest',id,'RESTRICT')+'">Einschränken</button> '
+        + '<button class="btn-s" ' + BTN + ' x-click="'+xCall('decideSubjectRequest',id,'REFUSE')+'">Ablehnen</button>';
     }
     if (r.status === 'DECIDED') {
       var html = '';
       var exportable = (r.request_type === 'ACCESS' || r.request_type === 'PORTABILITY') && r.decision !== 'REFUSE';
       if (exportable) {
-        html += '<button class="btn-s" ' + BTN + ' onclick="exportSubjectRequest(\'' + id + '\')">' + (r.export_sha256 ? 'Export erneut laden' : 'Export erstellen') + '</button> ';
+        html += '<button class="btn-s" ' + BTN + ' x-click="'+xCall('exportSubjectRequest',id)+'">' + (r.export_sha256 ? 'Export erneut laden' : 'Export erstellen') + '</button> ';
       } else if (r.decision === 'FULFILL' && !r.action_completed_at) {
         html += '<input class="fi" id="pg-act-' + id + '" placeholder="' + (r.request_type === 'ERASURE' ? 'ID des ausgeführten Löschvorgangs' : 'Was wurde berichtigt?') + '" ' + FS + '> '
-          + '<button class="btn-s" ' + BTN + ' onclick="recordSubjectRequestAction(\'' + id + '\')">Umsetzung erfassen</button> ';
+          + '<button class="btn-s" ' + BTN + ' x-click="'+xCall('recordSubjectRequestAction',id)+'">Umsetzung erfassen</button> ';
       }
       html += '<div style="margin-top:3px"><input class="fi" type="date" id="pg-del-at-' + id + '" value="' + today() + '" ' + FS + '> '
         + '<select class="fsel" id="pg-del-ch-' + id + '" ' + FS + '>' + opts(CHANNELS, 'Zustellkanal') + '</select> '
         + '<input class="fi" id="pg-del-ref-' + id + '" placeholder="Zustellnachweis (z. B. Einschreiben-Nr.)" ' + FS + '> '
-        + '<button class="btn-p" ' + BTN + ' onclick="deliverSubjectRequest(\'' + id + '\')">Zustellung erfassen</button></div>';
+        + '<button class="btn-p" ' + BTN + ' x-click="'+xCall('deliverSubjectRequest',id)+'">Zustellung erfassen</button></div>';
       return html;
     }
     return '';
@@ -244,7 +244,7 @@
       + '<div>' + L + 'Art</label><select class="fsel" id="pg-new-type" ' + FS + '>' + opts(REQUEST_TYPES) + '</select></div>'
       + '<div>' + L + 'Eingang</label><input class="fi" type="date" id="pg-new-received" value="' + today() + '" ' + FS + '></div>'
       + '<div>' + L + 'Kanal</label><select class="fsel" id="pg-new-channel" ' + FS + '>' + opts(CHANNELS) + '</select></div>'
-      + '<button class="btn-p" ' + BTN + ' onclick="openSubjectRequest()">Anfrage erfassen</button></div>'
+      + '<button class="btn-p" ' + BTN + ' x-click="openSubjectRequest()">Anfrage erfassen</button></div>'
       + '<table id="pg-requests" style="width:100%;border-collapse:collapse;font-size:12px">' + rows + '</table>';
   }
 
@@ -294,34 +294,34 @@
     if (!i.risk_level || i.status === 'ASSESSED' || i.status === 'OPEN') {
       html += '<select class="fsel" id="pg-inc-risk-' + id + '" ' + FS + '>' + opts({LOW: 'kein hohes Risiko', HIGH: 'voraussichtlich hohes Risiko', UNKNOWN: 'noch unbekannt'}, 'Risiko') + '</select> '
         + '<input class="fi" id="pg-inc-rat-' + id + '" placeholder="Begründung" ' + FS + '> '
-        + '<button class="btn-s" ' + BTN + ' onclick="assessSecurityIncident(\'' + id + '\')">Bewerten</button> ';
+        + '<button class="btn-s" ' + BTN + ' x-click="'+xCall('assessSecurityIncident',id)+'">Bewerten</button> ';
     }
     if (i.risk_level && !i.notification_decision) {
       html += '<div style="margin-top:3px"><input class="fi" id="pg-inc-dec-' + id + '" placeholder="Begründung (Pflicht bei keine Meldung)" ' + FS + '> '
-        + '<button class="btn-p" ' + BTN + ' onclick="decideSecurityIncident(\'' + id + '\',\'NOTIFY\')">An EDÖB melden</button> '
-        + (i.risk_level === 'LOW' ? '<button class="btn-s" ' + BTN + ' onclick="decideSecurityIncident(\'' + id + '\',\'NOT_REQUIRED\')">Keine Meldung</button>' : '') + '</div>';
+        + '<button class="btn-p" ' + BTN + ' x-click="'+xCall('decideSecurityIncident',id,'NOTIFY')+'">An EDÖB melden</button> '
+        + (i.risk_level === 'LOW' ? '<button class="btn-s" ' + BTN + ' x-click="'+xCall('decideSecurityIncident',id,'NOT_REQUIRED')+'">Keine Meldung</button>' : '') + '</div>';
     }
     if (i.notification_decision === 'NOTIFY' && !i.edoeb_notified_at) {
       html += '<div style="margin-top:3px"><input class="fi" id="pg-inc-ref-' + id + '" placeholder="Referenz/Quittung der Meldung" ' + FS + '> '
-        + '<button class="btn-p" ' + BTN + ' onclick="recordSecurityIncidentNotification(\'' + id + '\')">Meldung erfolgt</button></div>';
+        + '<button class="btn-p" ' + BTN + ' x-click="'+xCall('recordSecurityIncidentNotification',id)+'">Meldung erfolgt</button></div>';
     }
     if (i.risk_level && (!i.subject_notification_decision || i.subject_notification_decision === 'DEFERRED')) {
       html += '<div style="margin-top:3px"><input class="fi" id="pg-inc-sub-' + id + '" placeholder="Begründung (bei keine/aufgeschoben)" ' + FS + '> '
-        + '<button class="btn-s" ' + BTN + ' onclick="decideSecurityIncidentSubjects(\'' + id + '\',\'NOTIFY\')">Betroffene informieren</button> '
-        + '<button class="btn-s" ' + BTN + ' onclick="decideSecurityIncidentSubjects(\'' + id + '\',\'NOT_REQUIRED\')">Nicht nötig</button> '
-        + '<button class="btn-s" ' + BTN + ' onclick="decideSecurityIncidentSubjects(\'' + id + '\',\'DEFERRED\')">Aufschieben</button></div>';
+        + '<button class="btn-s" ' + BTN + ' x-click="'+xCall('decideSecurityIncidentSubjects',id,'NOTIFY')+'">Betroffene informieren</button> '
+        + '<button class="btn-s" ' + BTN + ' x-click="'+xCall('decideSecurityIncidentSubjects',id,'NOT_REQUIRED')+'">Nicht nötig</button> '
+        + '<button class="btn-s" ' + BTN + ' x-click="'+xCall('decideSecurityIncidentSubjects',id,'DEFERRED')+'">Aufschieben</button></div>';
     }
     if (i.subject_notification_decision === 'NOTIFY' && !i.subjects_notified_at) {
       html += '<div style="margin-top:3px"><select class="fsel" id="pg-inc-sch-' + id + '" ' + FS + '>' + opts(CHANNELS, 'Kanal') + '</select> '
         + '<input class="fi" id="pg-inc-sref-' + id + '" placeholder="Nachweis der Information" ' + FS + '> '
-        + '<button class="btn-s" ' + BTN + ' onclick="recordSecurityIncidentSubjects(\'' + id + '\')">Information erfolgt</button></div>';
+        + '<button class="btn-s" ' + BTN + ' x-click="'+xCall('recordSecurityIncidentSubjects',id)+'">Information erfolgt</button></div>';
     }
     if (i.remediation_status !== 'DONE') {
       html += '<div style="margin-top:3px"><input class="fi" id="pg-inc-rem-' + id + '" placeholder="Behebung/Massnahmen" ' + FS + '> '
-        + '<button class="btn-s" ' + BTN + ' onclick="recordSecurityIncidentRemediation(\'' + id + '\')">Behebung erfasst</button></div>';
+        + '<button class="btn-s" ' + BTN + ' x-click="'+xCall('recordSecurityIncidentRemediation',id)+'">Behebung erfasst</button></div>';
     }
     html += '<div style="margin-top:3px"><input class="fi" id="pg-inc-close-' + id + '" placeholder="Abschlussnotiz" ' + FS + '> '
-      + '<button class="btn-s" ' + BTN + ' onclick="closeSecurityIncident(\'' + id + '\')"' + (i.close_problems && i.close_problems.length ? ' title="' + esc(i.close_problems.join('; ')) + '"' : '') + '>Abschliessen</button></div>';
+      + '<button class="btn-s" ' + BTN + ' x-click="'+xCall('closeSecurityIncident',id)+'"' + (i.close_problems && i.close_problems.length ? ' title="' + esc(i.close_problems.join('; ')) + '"' : '') + '>Abschliessen</button></div>';
     return html;
   }
 
@@ -348,7 +348,7 @@
       + '<div>' + L + 'Entdeckt am</label><input class="fi" type="datetime-local" id="pg-inc-new-at" ' + FS + '></div>'
       + '<div>' + L + 'Art</label><select class="fsel" id="pg-inc-new-type" ' + FS + '>' + opts(INCIDENT_TYPES) + '</select></div>'
       + '<div style="flex:1;min-width:200px">' + L + 'Beschreibung (ohne Personendaten)</label><input class="fi" id="pg-inc-new-desc" style="font-size:12px;width:100%"></div>'
-      + '<button class="btn-p" ' + BTN + ' onclick="recordSecurityIncident()">Vorfall erfassen</button></div>'
+      + '<button class="btn-p" ' + BTN + ' x-click="recordSecurityIncident()">Vorfall erfassen</button></div>'
       + '<table id="pg-incidents" style="width:100%;border-collapse:collapse;font-size:12px">' + rows + '</table>';
   }
 
@@ -387,7 +387,7 @@
     return '<div class="admin-section-title" style="margin-top:12px">Ausgehende Verbindungen</div>'
       + '<div style="font-size:12px;color:var(--n4);margin-bottom:4px">Nur Kanäle aus dem Egress-Manifest sind erlaubt; alles andere wird blockiert. '
       + 'Laufzeitschutz: ' + (runtime.active ? 'aktiv' : '<b style="color:var(--neg)">inaktiv</b>') + '. Jeder Kanal braucht eine freigegebene Fassung. '
-      + '<button class="btn-p" ' + BTN + ' onclick="approvePrivacyArtifact(\'egress-manifest\')">Manifest freigeben</button></div>'
+      + '<button class="btn-p" ' + BTN + ' x-click="approvePrivacyArtifact(\'egress-manifest\')">Manifest freigeben</button></div>'
       + '<table id="pg-egress" style="width:100%;border-collapse:collapse;font-size:12px">' + rows + '</table>'
       + (blocked ? '<div style="font-size:12px;margin-top:4px">Zuletzt blockiert:<ul style="margin:2px 0 0 14px;padding:0">' + blocked + '</ul></div>' : '');
   }
@@ -402,9 +402,9 @@
       : 'Keine Einträge';
     var prevDisabled = _auditLogOffset <= 0;
     var nextDisabled = (_auditLogOffset + _auditLogLimit) >= _auditLogTotal;
-    container.innerHTML = '<button class="btn" style="font-size:12px;padding:2px 8px"' + (prevDisabled ? ' disabled' : '') + ' onclick="loadAdminAuditLog(' + Math.max(0, _auditLogOffset - _auditLogLimit) + ')">&larr; Zurück</button>'
+    container.innerHTML = '<button class="btn" style="font-size:12px;padding:2px 8px"' + (prevDisabled ? ' disabled' : '') + ' x-click="loadAdminAuditLog(' + Math.max(0, _auditLogOffset - _auditLogLimit) + ')">&larr; Zurück</button>'
       + '<span style="padding:0 6px">' + escapeHtml(label) + '</span>'
-      + '<button class="btn" style="font-size:12px;padding:2px 8px"' + (nextDisabled ? ' disabled' : '') + ' onclick="loadAdminAuditLog(' + (_auditLogOffset + _auditLogLimit) + ')">Weiter &rarr;</button>';
+      + '<button class="btn" style="font-size:12px;padding:2px 8px"' + (nextDisabled ? ' disabled' : '') + ' x-click="loadAdminAuditLog(' + (_auditLogOffset + _auditLogLimit) + ')">Weiter &rarr;</button>';
   }
 
   // ── Laden ──

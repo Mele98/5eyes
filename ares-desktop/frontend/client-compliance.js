@@ -112,7 +112,7 @@
       html += cell + '</div>';
     });
     html += '</div><div style="display:flex;gap:8px;align-items:center">'
-      + '<button class="btn-p" id="btn-lp-save" onclick="saveAdminLegalProfile()" style="font-size:12px;padding:3px 10px">Speichern</button>'
+      + '<button class="btn-p" id="btn-lp-save" x-click="saveAdminLegalProfile()" style="font-size:12px;padding:3px 10px">Speichern</button>'
       + '<span style="font-size:12px;color:var(--n4)">Nur Firmen-Admins. Leeres Feld = Angabe entfernen.</span></div>';
     host.innerHTML = html;
   }
@@ -164,7 +164,7 @@
     var doc = status.latest_document;
     var html = '<div style="font-weight:600;font-size:12px;margin-top:10px">Kundeninformation (Art. 8/9 FIDLEG)</div>';
     html += '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:4px 0">'
-      + '<button class="btn btn-sm" onclick="downloadClientInformationPdf()">PDF erstellen</button>';
+      + '<button class="btn btn-sm" x-click="downloadClientInformationPdf()">PDF erstellen</button>';
     if (doc) {
       html += '<span style="font-size:12px;color:var(--n5)">Fassung v' + esc(doc.version) + ' · SHA-256 ' + esc(String(doc.checksum_sha256 || '').slice(0, 12)) + '…'
         + (doc.current ? '' : ' · <span style="color:var(--neg)">veraltet, bitte neu erstellen</span>') + '</span>';
@@ -181,7 +181,7 @@
         + '<div>' + L + 'Kanal</label><select class="fsel" id="ci-channel" style="font-size:12px"><option value="">bitte wählen</option>'
         + '<option value="persoenlich_papier">persönlich (Papier)</option><option value="post">Post</option><option value="email">E-Mail</option><option value="kundenportal">Kundenportal</option></select></div>'
         + '<div style="flex:1;min-width:220px">' + L + 'Begründung (Pflicht, wenn die Übergabe mehr als 24 h zurückliegt)</label><input class="fi" id="ci-backdating" style="font-size:12px"></div>'
-        + '<button class="btn btn-sm" onclick="recordClientInformationDelivery(\'' + esc(doc.id) + '\')">Übergabe erfassen</button></div>';
+        + '<button class="btn btn-sm" x-click="'+xCall('recordClientInformationDelivery',doc.id)+'">Übergabe erfassen</button></div>';
     }
     return html;
   }
@@ -197,7 +197,7 @@
       + '<option value="true"' + (answered && dd.acting_for_own_account === true ? ' selected' : '') + '>ja</option>'
       + '<option value="false"' + (answered && dd.acting_for_own_account === false ? ' selected' : '') + '>nein (Dritter wirtschaftlich berechtigt)</option></select></div>'
       + '<div>' + L + 'Wirtschaftlich berechtigte Person (bei nein)</label><input class="fi" id="kyc-bo-name" value="' + esc(dd && dd.beneficial_owner_name || '') + '" style="font-size:12px"></div>'
-      + '<button class="btn btn-sm" onclick="saveOwnAccountAnswer()">Antwort speichern</button></div>';
+      + '<button class="btn btn-sm" x-click="saveOwnAccountAnswer()">Antwort speichern</button></div>';
     // C-890-01: Wiedervorlage-Policy der Firma (Server berechnet die Obergrenze).
     var rp = status.kyc_review_policy || {}, rpp = rp.policy;
     html += '<div style="font-size:12px;color:var(--n5)" data-kyc-review-status="' + esc(rp.status || '') + '">Wiedervorlage: '
@@ -208,7 +208,7 @@
       html += '<div style="font-size:12px;color:var(--n5)">Letzte Bestätigung: Formular ' + esc(c.form_type) + ' vom ' + esc(c.form_completed_on)
         + ', Referenz ' + esc(c.external_reference) + ', Risiko ' + esc(c.risk_category) + ', PEP ' + (Number(c.is_pep) ? 'ja' : 'nein')
         + ', nächste Aktualisierung ' + esc(c.next_review_due)
-        + (needs ? (c.approval_by ? ' · freigegeben' : ' · <span style="color:var(--neg)">Freigabe durch zweite Person fehlt</span> <button class="btn btn-sm" onclick="approveKycConfirmation(\'' + esc(c.id) + '\')">Freigeben (Admin)</button>') : '')
+        + (needs ? (c.approval_by ? ' · freigegeben' : ' · <span style="color:var(--neg)">Freigabe durch zweite Person fehlt</span> <button class="btn btn-sm" x-click="'+xCall('approveKycConfirmation',c.id)+'">Freigeben (Admin)</button>') : '')
         + '</div>';
     }
     html += '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:4px">'
@@ -220,7 +220,7 @@
       + '<div>' + L + 'Nächste Aktualisierung (Pflicht)</label><input class="fi" type="date" id="kyc-review" style="font-size:12px"></div>'
       + '<div>' + L + 'Identifizierung der Vertragspartei am (GwG Art. 3)</label><input class="fi" type="date" id="kyc-ident-date" style="font-size:12px"></div>'
       + '<div style="grid-column:span 2;font-size:12px;padding-top:12px"><label><input type="checkbox" id="kyc-ident-ok"> Identifizierung der Vertragspartei ist erfolgt (GwG Art. 3)</label></div>'
-      + '</div><button class="btn btn-sm" style="margin-top:4px" onclick="createKycConfirmation()">KYC-Bestätigung erfassen</button>';
+      + '</div><button class="btn btn-sm" style="margin-top:4px" x-click="createKycConfirmation()">KYC-Bestätigung erfassen</button>';
     return html;
   }
 
@@ -230,7 +230,7 @@
       html += '<div style="font-size:12px;color:var(--n5)">' + esc(REP_LABELS[r.representation_type] || r.representation_type) + ': ' + esc(r.representative_name)
         + ' · Umfang ' + esc(r.scope) + ' · Beleg ' + esc(r.evidence_reference)
         + (r.effective_from ? ' · wirksam ab ' + esc(r.effective_from) : '') + (r.disposal_rule ? ' · Verfügung ' + esc(r.disposal_rule) : '')
-        + (r.revoked_at ? ' · <em>widerrufen ' + esc(r.revoked_at.slice(0, 10)) + '</em>' : ' <button class="btn btn-sm" onclick="revokeRepresentation(\'' + esc(r.id) + '\')">Widerrufen</button>')
+        + (r.revoked_at ? ' · <em>widerrufen ' + esc(r.revoked_at.slice(0, 10)) + '</em>' : ' <button class="btn btn-sm" x-click="'+xCall('revokeRepresentation',r.id)+'">Widerrufen</button>')
         + '</div>';
     });
     html += '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:4px">'
@@ -241,7 +241,7 @@
       + '<div>' + L + 'Wirksam ab (Pflicht bei Vorsorgeauftrag/Beistandschaft)</label><input class="fi" type="date" id="rep-from" style="font-size:12px"></div>'
       + '<div>' + L + 'Verfügung (nur Gemeinschaftsdepot)</label><select class="fsel" id="rep-disposal" style="font-size:12px"><option value="">—</option><option value="einzeln">einzeln</option><option value="gemeinsam">gemeinsam</option></select></div>'
       + '<div style="grid-column:1/-1">' + L + 'Widerrufsgrund (für «Widerrufen», mind. 5 Zeichen)</label><input class="fi" id="rep-revoke-reason" style="font-size:12px"></div>'
-      + '</div><button class="btn btn-sm" style="margin-top:4px" onclick="createRepresentation()">Vertretung erfassen</button>';
+      + '</div><button class="btn btn-sm" style="margin-top:4px" x-click="createRepresentation()">Vertretung erfassen</button>';
     return html;
   }
 

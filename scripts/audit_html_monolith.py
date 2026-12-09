@@ -44,6 +44,8 @@ EXTRACTED_MONOLITH_PARTS: tuple[tuple[str, str], ...] = (
     # und in Dokumentreihenfolge ausgelagert (Voraussetzung fuer eine CSP ohne
     # 'unsafe-inline' fuer Skripte).
     ("ares-main-01.js", "js"),
+    # H-226 B3c (AC-37): Stile des Intros, bisher Inline-<style> im <body>.
+    ("intro-screen.css", "css"),
     ("intro-sequence.js", "js"),
     ("aa-chart.js", "js"),
     ("ist-projection-gate.js", "js"),
@@ -143,6 +145,7 @@ EXTRACTED_MONOLITH_PARTS: tuple[tuple[str, str], ...] = (
 STANDALONE_FRONTEND_MODULES: dict[str, str] = {
     "eligibility-overrides.js": "eigenes Modul, test_frontend_eligibility_overrides.py",
     "desktop-api.js": "Desktop-Bridge, test_desktop_bridge_contract.py",
+    "ares-actions.js": "H-226 B3c Ereignis-Verteiler statt Inline-Handlern (AC-37), test_h226_b3c_csp.py",
     "trade-list-preview.js": "eigenes Modul, test_frontend_trade_list_preview.py",
     "goal-analysis-integrity.js": "eigenes Modul, test_frontend_goal_analysis_integrity.py",
     "advisory-log-finma.js": "eigenes Modul, test_monolith_advisory_log_finma_fields.py",

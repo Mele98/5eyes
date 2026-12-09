@@ -14,7 +14,7 @@ async function provRender(){
     var vvLicensed=!!t.discretionary_management_licensed;
     var vvBadge='<span style="cursor:pointer;text-decoration:underline dotted;color:'+(vvLicensed?'var(--pos)':'var(--n4)')+'" '
       +'title="'+(vvLicensed?'FINIG-Bewilligung/AO-Anschluss bestätigt — darf Vermögensverwaltungsmandate anlegen. Klicken zum Zurückziehen.':'Keine FINIG-Freischaltung — darf nur Anlageberatung anbieten. Klicken zum Freischalten.')+'" '
-      +'onclick="provToggleVvLicense(\''+escapeHtml(t.id)+'\','+(vvLicensed?'true':'false')+')">VV '+(vvLicensed?'✓':'—')+'</span>';
+      +'x-click="'+xCall('provToggleVvLicense',t.id,(vvLicensed?'true':'false'))+'">VV '+(vvLicensed?'✓':'—')+'</span>';
     return '<div style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--b1);font-size:11px"><span>'+escapeHtml(t.display_name||t.id)+' <span style="color:var(--n4)">('+escapeHtml(t.slug||'')+')</span></span><span style="color:var(--n4)">'+escapeHtml(t.home_jurisdiction||'CH')+' · '+escapeHtml(t.hosting_tier||'')+' · '+escapeHtml(t.license_status||'')+' · '+vvBadge+'</span></div>';
   }).join('')||'<div style="font-size:12px;color:var(--n4)">Noch keine Firmen.</div>';
   var inp='width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid var(--b1);border-radius:6px;font-size:12px;margin-bottom:6px';
@@ -30,7 +30,7 @@ async function provRender(){
    +'<input type="checkbox" id="prov-t-vv-licensed" style="margin-top:2px">'
    +'<label for="prov-t-vv-licensed" style="font-size:12px;color:var(--n5);line-height:1.5">Firma verfügt über eine <b>FINIG-Bewilligung</b> (Anschluss an eine Aufsichtsorganisation) für diskretionäre Vermögensverwaltung. Nur dann darf sie Mandate mit Typ «Vermögensverwaltung» anlegen — reine Anlageberatung ist immer möglich, unabhängig von dieser Bestätigung.</label>'
    +'</div>'
-   +'<button class="btn-p" style="width:100%" onclick="provCreateTenant()">Firma anlegen</button></div>'
+   +'<button class="btn-p" style="width:100%" x-click="provCreateTenant()">Firma anlegen</button></div>'
    +'<div style="border-top:1px solid var(--b1);padding-top:10px">'
    +'<div style="font-size:12px;text-transform:uppercase;letter-spacing:0.06em;color:var(--n4);margin-bottom:6px">Neuer Mitarbeiter</div>'
    +'<select id="prov-u-tenant" style="'+inp+'"><option value="">— Firma wählen —</option>'+opts+'</select>'
@@ -39,9 +39,9 @@ async function provRender(){
    +'<input id="prov-u-email" type="email" placeholder="E-Mail (optional — für direkten Versand)" style="'+inp+'">'
    +'<input id="prov-u-pw" type="password" placeholder="Initial-Passwort (optional, min. 10 Zeichen)" style="'+inp+'">'
    +'<select id="prov-u-role" style="'+inp+'"><option value="advisor">Berater</option><option value="admin">Firmen-Admin</option></select>'
-   +'<div style="display:flex;gap:6px"><button class="btn-p" style="flex:1" onclick="provCreateEmployee()">Mit Initial-Passwort anlegen</button>'
-   +'<button class="btn" style="flex:1" onclick="provInviteEmployee()" title="Account ohne Passwort — Mitarbeiter setzt es selbst per Link">Einladungslink erzeugen</button></div></div>'
-   +'<div id="prov-invite-box" style="display:none;margin-top:10px;padding:8px 10px;border:1px solid var(--g4);border-radius:6px;background:rgba(201,168,76,0.07)"><div style="font-size:12px;text-transform:uppercase;letter-spacing:0.06em;color:var(--n4);margin-bottom:4px">Einladungslink (einmalig kopieren)</div><div id="prov-invite-link" style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;word-break:break-all;color:var(--g3);margin-bottom:6px"></div><button class="btn" style="width:100%" onclick="provCopyInvite()">Link kopieren</button></div>'
+   +'<div style="display:flex;gap:6px"><button class="btn-p" style="flex:1" x-click="provCreateEmployee()">Mit Initial-Passwort anlegen</button>'
+   +'<button class="btn" style="flex:1" x-click="provInviteEmployee()" title="Account ohne Passwort — Mitarbeiter setzt es selbst per Link">Einladungslink erzeugen</button></div></div>'
+   +'<div id="prov-invite-box" style="display:none;margin-top:10px;padding:8px 10px;border:1px solid var(--g4);border-radius:6px;background:rgba(201,168,76,0.07)"><div style="font-size:12px;text-transform:uppercase;letter-spacing:0.06em;color:var(--n4);margin-bottom:4px">Einladungslink (einmalig kopieren)</div><div id="prov-invite-link" style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;word-break:break-all;color:var(--g3);margin-bottom:6px"></div><button class="btn" style="width:100%" x-click="provCopyInvite()">Link kopieren</button></div>'
    +'<div id="prov-msg" style="font-size:12px;min-height:14px;margin-top:8px"></div>';
 }
 function provMsg(t,ok){var m=document.getElementById('prov-msg');if(m){m.style.color=ok?'var(--pos)':'var(--neg)';m.textContent=t;}}

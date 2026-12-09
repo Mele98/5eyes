@@ -60,7 +60,7 @@ function tradeListAdvisoryDepots(){
   return list.filter(function(p){return p&&p.position_type==='Depot'&&p.assignment==='Beratungsvermögen';});
 }
 function tradeListGuideButton(label,action){
-  return '<button class="btn btn-sm" type="button" onclick="'+action+'">'+escapeHtml(label)+'</button>';
+  return '<button class="btn btn-sm" type="button" x-click="'+action+'">'+escapeHtml(label)+'</button>';
 }
 function renderTradeListUnavailable(body,detail){
   var msg=String(detail.message||'Keine Handelsliste verfügbar.').replace(/\s*\(confirm_no_existing_holdings\)/g,'');
@@ -76,7 +76,7 @@ function renderTradeListUnavailable(body,detail){
         +'<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">'+tradeListGuideButton('Bestand erfassen',"cm('m-tl');openPortfolioPositionHelper()")
         +tradeListGuideButton('Titel ausserhalb der Empfehlung erfassen','openExternalHoldingsEditor()')+'</div>';
     }else{
-      html+='<div style="padding:0 12px 12px"><button class="btn" id="tl-confirm-no-holdings" onclick="confirmNoExistingHoldingsForTradeList()">Kein bestehender Bestand (Neugeld) bestätigen</button></div>';
+      html+='<div style="padding:0 12px 12px"><button class="btn" id="tl-confirm-no-holdings" x-click="confirmNoExistingHoldingsForTradeList()">Kein bestehender Bestand (Neugeld) bestätigen</button></div>';
     }
   }else if(/ausserhalb der Empfehlung/.test(msg)){
     guide='<b>Titel ausserhalb der Empfehlung nicht bewertbar.</b> Ohne Marktwert, Stichtag und Wechselkurs gibt es keine Handelsliste.'

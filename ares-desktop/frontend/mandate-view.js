@@ -303,7 +303,7 @@
           hero.innerHTML = '<div style="font-size:12px;font-weight:800;letter-spacing:0.12em;text-transform:uppercase;color:#9a3412;margin-bottom:10px">STRATEGIE VERALTET</div>'
             + '<div id="rv-stale-cause" style="font-size:15px;font-weight:700;color:var(--n8);margin-bottom:6px">' + esc(c) + '</div>'
             + '<div style="font-size:12px;color:var(--n6);line-height:1.65;margin-bottom:12px">Die publizierte Soll-Allokation ist nicht mehr aktuell. Bitte die Anlagestrategie neu berechnen, finalisieren und publizieren.</div>'
-            + '<div><button class="btn btn-sm" type="button" onclick="go(\'al\')">Zur Asset Allokation</button></div>';
+            + '<div><button class="btn btn-sm" type="button" x-click="go(\'al\')">Zur Asset Allokation</button></div>';
         }
         return r;
       };

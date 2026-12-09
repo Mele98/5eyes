@@ -85,16 +85,16 @@ function eligOverrideItemHtml(item,i,data){
     var pending=rows[pendingIndex];
     html+='<div style="font-size:12px;color:var(--n6)">'+escapeHtml(eligOverrideRowLabel(pending))+'</div>';
     if(String(pending.requested_by)!==String(data.current_user_id)){
-      html+='<button class="btn" style="margin-top:4px" onclick="eligOverrideApprove('+i+','+pendingIndex+')">Override freigeben</button>';
+      html+='<button class="btn" style="margin-top:4px" x-click="eligOverrideApprove('+i+','+pendingIndex+')">Override freigeben</button>';
     }else if(data.current_user_is_sole_approver===true){
-      html+='<button class="btn" style="margin-top:4px" onclick="eligOverrideAttest('+i+','+pendingIndex+')">Allein attestieren</button>';
+      html+='<button class="btn" style="margin-top:4px" x-click="eligOverrideAttest('+i+','+pendingIndex+')">Allein attestieren</button>';
     }else{
       html+='<div style="font-size:12px;color:var(--n5)">Die Freigabe muss eine andere freigabeberechtigte Person erteilen (Vier-Augen-Prinzip).</div>';
     }
     return html+'</div>';
   }
   return html+'<div style="font-size:12px;color:var(--n6)">Die Eignungsregel verlangt einen dokumentierten Override.</div>'
-    +'<button class="btn" style="margin-top:4px" onclick="eligOverrideRequest('+i+')">Override beantragen</button></div>';
+    +'<button class="btn" style="margin-top:4px" x-click="eligOverrideRequest('+i+')">Override beantragen</button></div>';
 }
 
 async function eligOverrideRender(){

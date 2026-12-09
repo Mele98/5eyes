@@ -73,7 +73,7 @@
       + 'Soll-Allokation mit einer kurzen Begründung (mindestens 20 Zeichen); die Freigabe wird als «Einzelfreigabe» gekennzeichnet. '
       + 'Ausgeschaltet gilt das Vier-Augen-Prinzip. Jede Änderung wird im Protokoll festgehalten.</div>'
       + '<div style="color:var(--n5);margin:6px 0 0 24px">' + esc(FIRM_EXPLAIN) + '</div>'
-      + '<div style="margin:10px 0 0 24px"><button class="btn-p" type="button" id="btn-firm-save" onclick="saveAdminFirm()">Speichern</button></div>'
+      + '<div style="margin:10px 0 0 24px"><button class="btn-p" type="button" id="btn-firm-save" x-click="saveAdminFirm()">Speichern</button></div>'
       + '<div id="firm-status" role="status" style="margin:6px 0 0 24px;font-size:12px"></div>'
       + '</fieldset></div></div>';
   }
@@ -250,13 +250,13 @@
     m.className = 'overlay';
     m.id = 'm-fx-quick';
     m.innerHTML = '<div class="modal" role="dialog" aria-modal="true" aria-labelledby="fxq-title" style="max-width:540px">'
-      + '<div class="mhd"><div class="mtitle" id="fxq-title">Wechselkurse erfassen</div><button class="mx" type="button" aria-label="Schliessen" onclick="cm(\'m-fx-quick\')">&#10005;</button></div>'
+      + '<div class="mhd"><div class="mtitle" id="fxq-title">Wechselkurse erfassen</div><button class="mx" type="button" aria-label="Schliessen" x-click="cm(\'m-fx-quick\')">&#10005;</button></div>'
       + '<div class="mbody"><div style="font-size:12px;color:var(--n6);line-height:1.5;margin-bottom:8px">Ein Kurs gilt erst als belegt, wenn Sie ihn erfassen oder als geprüft bestätigen. Ersatzkurse werden nie kundenwirksam verwendet. '
       + 'Dieselben Kurse stehen in der Administration unter Kapitalmarkt-Annahmen › Rendite &amp; Vol. › Wechselkurse.</div>'
       + '<div id="fxq-grid" style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px"></div>'
       + '<div id="fxq-status" role="status" style="font-size:12px;color:var(--n5);margin-top:8px"></div></div>'
-      + '<div class="mfooter"><button class="btn" type="button" onclick="cm(\'m-fx-quick\')">Schliessen</button>'
-      + '<button class="btn-p" type="button" id="btn-fxq-save" onclick="saveFxQuickEditor()">Kurse speichern</button></div></div>';
+      + '<div class="mfooter"><button class="btn" type="button" x-click="cm(\'m-fx-quick\')">Schliessen</button>'
+      + '<button class="btn-p" type="button" id="btn-fxq-save" x-click="saveFxQuickEditor()">Kurse speichern</button></div></div>';
     document.body.appendChild(m);
     return m;
   }
@@ -343,7 +343,7 @@
       body = 'Für jede Fremdwährung braucht die Berechnung einen belegten, aktuellen Kurs. '
         + (ccys.length ? 'Offen: ' + ccys.map(function(c){ return c + ' (' + fxState(c, rows, d.fx_status) + ')'; }).join(', ') + '. ' : '')
         + 'Ersatzkurse werden nie kundenwirksam verwendet.';
-      action = '<button class="btn-g" type="button" id="btn-aa-fx-fix" data-ccy="' + esc(ccys.join(',')) + '" onclick="openFxQuickEditor(this.getAttribute(\'data-ccy\').split(\',\'))">Wechselkurs erfassen</button>';
+      action = '<button class="btn-g" type="button" id="btn-aa-fx-fix" data-ccy="' + esc(ccys.join(',')) + '" x-click="' + xCall('openFxQuickEditor', ccys) + '">Wechselkurs erfassen</button>';
     }
     el.innerHTML = '<div class="al-banner-icon">!</div><div class="al-banner-content"><div class="al-banner-title">' + esc(title)
       + '</div><div class="al-banner-body">' + esc(body) + '</div></div>' + action;
@@ -361,7 +361,7 @@
     if (!row) return;
     var fg = document.createElement('div');
     fg.className = 'fg';
-    fg.innerHTML = '<label class="fl" for="maw-currency">Währung</label><select class="fsel" id="maw-currency" aria-describedby="maw-currency-hint" onchange="syncWealthCurrency(this.value)"></select>'
+    fg.innerHTML = '<label class="fl" for="maw-currency">Währung</label><select class="fsel" id="maw-currency" aria-describedby="maw-currency-hint" x-change="syncWealthCurrency(this.value)"></select>'
       + '<div id="maw-currency-hint" style="font-size:12px;color:var(--n5);margin-top:2px"></div>';
     row.appendChild(fg);
   }
@@ -391,7 +391,7 @@
     var base = typeof mandateCurrency === 'function' ? mandateCurrency() : null;
     if (hint) {
       hint.innerHTML = base && c && c !== base
-        ? 'Betrag in ' + esc(c) + ' erfassen. Umgerechnet wird mit dem belegten Kurs <a href="#" onclick="openFxQuickEditor([\'' + esc(c) + '\']);return false;">(Kurs prüfen)</a>.'
+        ? 'Betrag in ' + esc(c) + ' erfassen. Umgerechnet wird mit dem belegten Kurs <a href="#" x-click="'+xCall('openFxQuickEditor',("['"+String(c)+"']"))+';$prevent()">(Kurs prüfen)</a>.'
         : '';
     }
   }
@@ -472,7 +472,7 @@
     return '<div data-wealth-fx-notice="1" role="status" style="margin-bottom:10px;padding:9px 11px;border:1px solid rgba(194,65,12,0.25);background:#fff7ed;border-radius:var(--r2);font-size:12px;line-height:1.5;color:var(--n7)">'
       + '<b>Positionen in mehreren Währungen (' + esc((mix.currencies || []).filter(function(c){ return c !== '?'; }).join(', ')) + ').</b> '
       + 'Summen und Anteile werden nur in ' + esc(baseCcy()) + ' mit belegten Kursen gezeigt. ' + esc(why) + ' '
-      + '<a href="#" onclick="openFxQuickEditor(' + esc(JSON.stringify(foreign)).replace(/"/g, '&quot;') + ');return false;">Wechselkurs erfassen</a></div>';
+      + '<a href="#" x-click="' + xCall('openFxQuickEditor',foreign) + ';$prevent()">Wechselkurs erfassen</a></div>';
   }
 
   // ---------------------------------------------------------------- Finalisieren (E2E-06)
@@ -630,7 +630,7 @@
     card.innerHTML = '<span style="font-weight:600">Pensionierung:</span> <span id="cf-retirement-text"></span>'
       + '<label for="cf-retirement-year" style="margin-left:auto;font-size:12px;color:var(--n5)">Pensionierungsjahr</label>'
       + '<input class="fi" id="cf-retirement-year" type="number" min="2000" max="2100" placeholder="z.B. 2031" style="width:90px;font-size:12px">'
-      + '<button class="btn btn-sm" type="button" id="btn-cf-retirement-save" onclick="saveRetirementYear()">Speichern</button>';
+      + '<button class="btn btn-sm" type="button" id="btn-cf-retirement-save" x-click="saveRetirementYear()">Speichern</button>';
     pad.insertBefore(card, pad.firstChild);
   }
   function renderRetirementCard(){

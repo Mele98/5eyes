@@ -13,10 +13,10 @@ async function checkInviteParam(){
      +'<input id="inv-pw" type="password" placeholder="Passwort" style="width:100%;box-sizing:border-box;padding:9px 12px;border:1px solid var(--b1);border-radius:6px;font-size:13px;margin-bottom:6px">'
      +'<input id="inv-pw2" type="password" placeholder="Bestätigen" style="width:100%;box-sizing:border-box;padding:9px 12px;border:1px solid var(--b1);border-radius:6px;font-size:13px;margin-bottom:6px">'
      +'<div id="inv-msg" style="font-size:12px;color:var(--neg);min-height:14px;margin-bottom:8px"></div>'
-     +'<button class="btn-p" style="width:100%" onclick="doInviteAccept()">Konto aktivieren</button>';
+     +'<button class="btn-p" style="width:100%" x-click="doInviteAccept()">Konto aktivieren</button>';
   }catch(e){
     var det=String(e.detail||e.message||e);
-    if(body)body.innerHTML='<div style="font-size:12px;color:var(--neg);line-height:1.6">Dieser Einladungslink ist ungültig oder abgelaufen.<br><span style="font-size:12px;color:var(--n4)">'+escapeHtml(det.slice(0,140))+'</span></div><button class="btn" style="width:100%;margin-top:10px" onclick="dismissInvite()">Zum Login</button>';
+    if(body)body.innerHTML='<div style="font-size:12px;color:var(--neg);line-height:1.6">Dieser Einladungslink ist ungültig oder abgelaufen.<br><span style="font-size:12px;color:var(--n4)">'+escapeHtml(det.slice(0,140))+'</span></div><button class="btn" style="width:100%;margin-top:10px" x-click="dismissInvite()">Zum Login</button>';
   }
   window.__inviteToken=token;
   return true;
@@ -55,7 +55,7 @@ function openResetRequest(){
    +'<div style="font-size:12px;color:var(--n6);line-height:1.6;margin-bottom:12px">Geben Sie Ihren Benutzernamen oder Ihre E-Mail-Adresse ein. Falls ein Konto existiert, senden wir einen Link zum Zurücksetzen (gültig 2 Stunden).</div>'
    +'<input id="rst-ident" type="text" placeholder="Benutzername oder E-Mail" style="width:100%;box-sizing:border-box;padding:9px 12px;border:1px solid var(--b1);border-radius:6px;font-size:13px;margin-bottom:6px">'
    +'<div id="rst-msg" style="font-size:12px;color:var(--n5);min-height:14px;margin-bottom:8px"></div>'
-   +'<button class="btn-p" style="width:100%" onclick="doResetRequest()">Link anfordern</button>';
+   +'<button class="btn-p" style="width:100%" x-click="doResetRequest()">Link anfordern</button>';
 }
 async function doResetRequest(){
   var el=document.getElementById('rst-ident'), msg=document.getElementById('rst-msg');
@@ -79,7 +79,7 @@ async function checkResetParam(){
    +'<input id="rst-pw" type="password" placeholder="Neues Passwort" style="width:100%;box-sizing:border-box;padding:9px 12px;border:1px solid var(--b1);border-radius:6px;font-size:13px;margin-bottom:6px">'
    +'<input id="rst-pw2" type="password" placeholder="Bestätigen" style="width:100%;box-sizing:border-box;padding:9px 12px;border:1px solid var(--b1);border-radius:6px;font-size:13px;margin-bottom:6px">'
    +'<div id="rst-msg" style="font-size:12px;color:var(--neg);min-height:14px;margin-bottom:8px"></div>'
-   +'<button class="btn-p" style="width:100%" onclick="doResetConfirm()">Passwort setzen</button>';
+   +'<button class="btn-p" style="width:100%" x-click="doResetConfirm()">Passwort setzen</button>';
   return true;
 }
 async function doResetConfirm(){
