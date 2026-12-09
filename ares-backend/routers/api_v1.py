@@ -33,7 +33,7 @@ from services import import_jobs
 from models.users import User
 from services import dual_control
 from services import integration_kernel as kernel
-from services.auth import get_current_user
+from services.auth import get_current_user, require_admin
 from services.machine_auth import MachinePrincipal, machine_principal, require_machine_scope
 
 PROBLEM_MEDIA = "application/problem+json"
@@ -282,7 +282,9 @@ async def apply_import(
 # Principals: Antrag und Entscheid sind zwei getrennte Anfragen zweier
 # verschiedener Personen. Kein Parameter benennt einen Akteur -- es zaehlt nur
 # das angemeldete Konto.
-admin_router = APIRouter(prefix="/admin/dual-control", tags=["Vier-Augen"])
+# Vorgelagerte Rollensperre (Arbeitsbereich ``sec-dual-control``: Firmen-Admin);
+# die Instituts-Regel kann die zugelassenen Rollen je Aktion nur weiter einengen.
+admin_router = APIRouter(prefix="/admin/dual-control", tags=["Vier-Augen"], dependencies=[Depends(require_admin)])
 
 
 class DualControlCreate(BaseModel):

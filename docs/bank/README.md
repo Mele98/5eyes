@@ -290,7 +290,10 @@ aktuellen Stand erneut und bewirkt die Änderung in derselben Transaktion.
 Zugelassene Rollen und Gültigkeit eines Antrags sind Institutswerte
 (`governance.dual_control_policy`, `DUAL_CONTROL_POLICY` als JSON
 `{"request_ttl_seconds": …, "roles": {"<aktion>": ["<rolle>", …]}}`); fehlt
-eine Aktion, ist sie gesperrt (`DUAL_CONTROL_POLICY_MISSING`). Die CLI
+eine Aktion, ist sie gesperrt (`DUAL_CONTROL_POLICY_MISSING`). Die Endpunkte
+`/admin/dual-control/*` sind dem Firmen-Admin vorbehalten (vorgelagerte
+Rollensperre); die Regel darf deshalb nur `admin` nennen, sonst gilt sie als
+unvollständig. Ohne Regel bleibt die Liste lesbar, Anträge sind gesperrt. Die CLI
 `scripts/machine_clients.py` nimmt keine Personenangaben mehr entgegen (nur
 sperren, widerrufen, auflisten).
 **Rate-Limit (B4b):** `MACHINE_RATE_LIMIT_CLIENT_ROUTE_PER_MINUTE` und

@@ -144,7 +144,7 @@ def test_no_call_accepts_actor_claims(four_eyes):
 
 
 @pytest.mark.parametrize("approver, setup, code", [
-    ("advisor-a", None, "DUAL_CONTROL_ACTOR_NOT_ELIGIBLE"),
+    ("advisor-a", None, None),  # vorgelagerte Rollensperre (nur Firmen-Admin)
     ("officer-b-t-a", "UPDATE users SET compromised_since = '2026-12-01' WHERE id = 'officer-b-t-a'",
      "DUAL_CONTROL_ACTOR_NOT_ELIGIBLE"),
     ("officer-b-t-a", "UPDATE users SET is_active = 0 WHERE id = 'officer-a-t-a'", "DUAL_CONTROL_ACTOR_NOT_ELIGIBLE"),
@@ -161,7 +161,9 @@ def test_ineligible_or_changed_actors_are_refused(four_eyes, approver, setup, co
             db.execute(text(setup))
             db.commit()
     response = _decide(four_eyes, request_id, approver)
-    assert response.status_code == 403 and _reason(response) == code, response.text
+    assert response.status_code == 403, response.text
+    if code is not None:
+        assert _reason(response) == code, response.text
     with four_eyes.factory() as db:
         assert integration_kernel.granted_fields(db, "t-a", "crm-a-write", "client") == set()
 
@@ -191,7 +193,7 @@ def test_foreign_tenant_cannot_see_or_decide(four_eyes):
     own = four_eyes.client.get("/admin/dual-control/requests", headers=token_for("officer-b-t-a"))
     assert [item["id"] for item in own.json()["items"]] == [request_id]
     advisor = four_eyes.client.get("/admin/dual-control/requests", headers=token_for("advisor-a"))
-    assert advisor.status_code == 403 and _reason(advisor) == "DUAL_CONTROL_ACTOR_NOT_ELIGIBLE"
+    assert advisor.status_code == 403
 
 
 def test_same_person_with_a_second_account_is_refused(four_eyes, monkeypatch):
@@ -221,10 +223,28 @@ def test_same_person_with_a_second_account_is_refused(four_eyes, monkeypatch):
 def test_without_institute_policy_every_action_is_blocked(four_eyes, monkeypatch):
     for value in ("", "{}", json.dumps({"request_ttl_seconds": 60, "roles": {}}),
                   json.dumps({"request_ttl_seconds": 0, "roles": {"field_authority": ["admin"]}}),
-                  json.dumps({"request_ttl_seconds": 60, "roles": {"field_authority": []}})):
+                  json.dumps({"request_ttl_seconds": 60, "roles": {"field_authority": []}}),
+                  # andere Rollen als der Firmen-Admin waeren wegen der Rollensperre wirkungslos
+                  json.dumps({"request_ttl_seconds": 60, "roles": {"field_authority": ["admin", "advisor"]}})):
         monkeypatch.setattr(settings, "dual_control_policy", value, raising=False)
         response = _create(four_eyes)
         assert response.status_code == 503 and _reason(response) == "DUAL_CONTROL_POLICY_MISSING", value
+
+
+def test_role_gate_comes_before_the_institute_policy(four_eyes, monkeypatch):
+    """H-212-Matrix: Unberechtigte erhalten 403 auch ohne Instituts-Regel (nie
+    5xx); der Firmen-Admin sieht die Liste weiterhin, Antraege bleiben gesperrt."""
+    monkeypatch.setattr(settings, "dual_control_policy", "", raising=False)
+    for verb, path in (("get", "/admin/dual-control/requests"), ("post", "/admin/dual-control/requests"),
+                       ("post", "/admin/dual-control/requests/x/approve"),
+                       ("post", "/admin/dual-control/requests/x/reject")):
+        response = getattr(four_eyes.client, verb)(path, headers=token_for("advisor-a"),
+                                                    **({"json": {"action": "field_authority", "params": FIELD}}
+                                                       if verb == "post" else {}))
+        assert response.status_code == 403, (path, response.text)
+    listed = four_eyes.client.get("/admin/dual-control/requests", headers=token_for("officer-a-t-a"))
+    assert listed.status_code == 200 and listed.json() == {"items": []}
+    assert _create(four_eyes).status_code == 503
 
 
 def test_expired_request_and_changed_state_are_refused(four_eyes, monkeypatch):
