@@ -57,7 +57,7 @@ def test_cashflow_hud_is_moved_below_chart_and_above_totals():
 def test_goal_create_and_edit_actions_remain_visible_and_functional():
     html = _html()
 
-    assert '<button class="btn" onclick="om(\'m-nz\')">Ziel erfassen</button>' in html
+    assert '<button class="btn" x-click="om(\'m-nz\')">Ziel erfassen</button>' in html
     assert "if(goalAdd){goalAdd.textContent='Ziel erfassen';" in html
     assert "goalAdd.style.removeProperty('display')" in html
     assert 'class="btn btn-sm goal-edit-action" type="button">Bearbeiten</button>' in html

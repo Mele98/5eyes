@@ -48,7 +48,7 @@ def test_all_seven_tsteps_have_tab_role_and_keyboard_semantics():
         assert 'role="tab"' in div, f"missing role=\"tab\" on: {div}"
         assert 'tabindex="0"' in div, f"missing tabindex=\"0\" on: {div}"
         assert 'aria-selected=' in div, f"missing aria-selected on: {div}"
-        assert 'onkeydown="handleTstepKeydown(' in div, (
+        assert 'x-keydown="handleTstepKeydown(' in div, (
             f"missing keyboard activation handler on: {div}"
         )
 

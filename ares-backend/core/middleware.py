@@ -44,8 +44,9 @@ def _loggable_path(path: str) -> str:
 # CSP haertet die Renderer-Surface — verhindert dass injektierte
 # Scripts an den Token kommen.
 #
-# - script-src 'self' 'unsafe-inline' — Tailwind inline + Electron-
-#   Renderer brauchen unsafe-inline; Long-Term: nonce-based CSP.
+# - script-src 'self' — H-226 B3c (AC-37): keine Inline-Skripte und keine
+#   Inline-Handler mehr (ausgelagerte Skripte, Ereignis-Verteiler
+#   ares-actions.js); 'unsafe-inline' entfaellt fuer Skripte.
 # - style-src 'self' 'unsafe-inline' — Tailwind JIT generiert inline-styles
 # - connect-src 'self' http://localhost:* — Vite-Dev-Backend
 # - img-src 'self' data: — base64-Charts (SVG-Foundation)
@@ -54,7 +55,7 @@ def _loggable_path(path: str) -> str:
 # - object-src 'none' — keine Flash/Java-Plugins
 DEFAULT_CSP_POLICY = (
     "default-src 'self' app://. null; "
-    "script-src 'self' 'unsafe-inline' app://. null; "
+    "script-src 'self' app://. null; "
     "style-src 'self' 'unsafe-inline'; "
     "img-src 'self' data:; "
     "connect-src 'self' http://localhost:* http://127.0.0.1:* "
@@ -65,6 +66,29 @@ DEFAULT_CSP_POLICY = (
     "object-src 'none'; "
     "base-uri 'self'"
 )
+
+# H-226 B3c (AC-37): Serverprofil (Browser beim Institut) -- ohne die Ausnahmen
+# der Desktop-Huelle (app://., null, localhost); Skripte nur aus eigenen Dateien.
+SERVER_CSP_POLICY = (
+    "default-src 'self'; "
+    "script-src 'self'; "
+    "style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data:; "
+    "connect-src 'self'; "
+    "font-src 'self' data:; "
+    "frame-ancestors 'none'; "
+    "form-action 'self'; "
+    "object-src 'none'; "
+    "base-uri 'self'"
+)
+
+
+def csp_script_src_is_strict(policy: str) -> bool:
+    """script-src (bzw. default-src als Ersatz) ohne 'unsafe-inline'/'unsafe-eval'."""
+    directives = {part.strip().split(" ", 1)[0]: part.strip() for part in policy.split(";") if part.strip()}
+    script = directives.get("script-src") or directives.get("default-src") or ""
+    return bool(script) and "'unsafe-inline'" not in script and "'unsafe-eval'" not in script
+
 
 # Permissions-Policy: alle Browser-Features default deny.
 # Berater-App braucht keines davon -> Defense-in-Depth gegen
@@ -111,7 +135,8 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
 
         # Sprint U-7 (2026-06-04): CSP + Permissions-Policy.
         if getattr(settings, 'csp_enabled', True):
-            csp = str(getattr(settings, 'csp_policy', '') or '').strip() or DEFAULT_CSP_POLICY
+            default = SERVER_CSP_POLICY if getattr(settings, 'server_profile', False) else DEFAULT_CSP_POLICY
+            csp = str(getattr(settings, 'csp_policy', '') or '').strip() or default
             response.headers['Content-Security-Policy'] = csp
 
         if getattr(settings, 'permissions_policy_enabled', True):

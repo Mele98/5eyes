@@ -21,7 +21,7 @@ def _html() -> str:
 def test_client_register_has_search_input():
     html = _html()
     assert 'id="client-search"' in html
-    assert 'oninput="filterClientRegister(this.value)"' in html
+    assert 'x-input="filterClientRegister(this.value)"' in html
 
 
 def test_client_register_has_az_grouping_logic():

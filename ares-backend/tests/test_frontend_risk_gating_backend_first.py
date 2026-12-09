@@ -116,7 +116,7 @@ def test_message_propagation_uses_backend_message_when_available():
 def test_point_scoring_willingness_questions_have_no_default_selection():
     html = read_monolith_bundle()
     for question_key in ("q9", "q10", "q11"):
-        selected = re.findall(rf'<div class="qopt sel" onclick="sq\(this,\'{question_key}\'\)"', html)
+        selected = re.findall(rf'<div class="qopt sel" x-click="sq\(this,\'{question_key}\'\)"', html)
         assert selected == [], f"{question_key} darf keine Default-Auswahl haben"
 
 

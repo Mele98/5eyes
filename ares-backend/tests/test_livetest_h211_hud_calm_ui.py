@@ -292,11 +292,11 @@ def test_advisor_sees_a_calm_workspace(server):
             _go(page, "cf")
             hidden = page.evaluate(
                 "Array.from(document.querySelectorAll('#page-cf .ph-r > button')).filter(function(b){"
-                "return b.offsetParent===null;}).map(function(b){return b.getAttribute('onclick');})")
+                "return b.offsetParent===null;}).map(function(b){return b.getAttribute('x-click');})")
             for oc in ("openNewCashflow('Income')", "openNewCashflow('Expense')", "om('m-nz')", "go('rp')"):
                 assert oc in hidden, (oc, hidden)
             assert page.evaluate("Array.from(document.querySelectorAll('#page-cf .cnav button')).some(function(b){"
-                                 "return b.getAttribute('onclick')===\"go('rp')\" && b.offsetParent!==null;})")
+                                 "return b.getAttribute('x-click')===\"go('rp')\" && b.offsetParent!==null;})")
 
             # 7. Review ohne Strategie: Hinweis sichtbar, keine leeren Kennzahlen
             _go(page, "rv")

@@ -605,7 +605,7 @@ def test_monolith_no_longer_edits_policy_in_bps():
     grid = _function(src, "function adminRenderPolicyGrid(")
     assert 'type="number"' not in grid and "pol-bps" not in grid
     assert "Werte in bps" not in src
-    assert 'oninput="adminPolicyValidateAll()"' in grid
+    assert 'x-input="adminPolicyValidateAll()"' in grid
     save = _function(src, "async function adminPolicySaveRows(")
     assert "validation.payloadRows" in save
     assert ".pol-pct.is-invalid" in src

@@ -36,6 +36,7 @@ data:
   DB_RLS_TRUST_ROLE: "${ARES_DB_RLS_TRUST_ROLE}"  # <p>_runtime der Rollenmatrix (AC-65)
   WORKER_LEASE_SECONDS: "${ARES_WORKER_LEASE_SECONDS}"  # worker.lease_policy (AC-30)
   WORKER_HEARTBEAT_SECONDS: "${ARES_WORKER_HEARTBEAT_SECONDS}"
+  HSTS_ENABLED: "true"  # TLS am Ingress des Instituts (AC-37)
   ERASURE_JOURNAL_DIR: "/var/lib/ares/erasure-journal"  # persistentes Volume, NICHT im DB-Backup (AC-68)
   ERASURE_JOURNAL_HEAD_DIR: "/var/lib/ares/erasure-head"  # getrennt vom Journal, WORM-geeignet (C-H272-02)
   # ERASURE_JOURNAL_KEY: aus dem Secret-Speicher (Base64, >= 32 Byte), nie im Repository

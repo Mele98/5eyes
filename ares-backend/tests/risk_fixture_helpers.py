@@ -114,7 +114,7 @@ def monolith_risk_questionnaire() -> dict:
     options = {}
     for group in _OPTION_GROUPS:
         found = _re.findall(
-            r"<div class=\"qopt\" onclick=\"sq\(this,'" + _re.escape(group)
+            r"<div class=\"qopt\" x-click=\"sq\(this,'" + _re.escape(group)
             + r"'\)\"><div class=\"qrad\"></div><span class=\"qtxt\">(.*?)</span></div>",
             src,
         )
@@ -122,7 +122,7 @@ def monolith_risk_questionnaire() -> dict:
         options[group] = [_html.unescape(text).strip() for text in found]
     sources = [
         _html.unescape(text).strip()
-        for text in _re.findall(r"<div class=\"qcb\" onclick=\"[^\"]*\"><div class=\"qbox\"></div>(.*?)</div>", src)
+        for text in _re.findall(r"<div class=\"qcb\" x-click=\"[^\"]*\"><div class=\"qbox\"></div>(.*?)</div>", src)
     ]
     points = {}
     for name in ("RISK_INCOME_POINTS", "RISK_OBLIGATIONS_POINTS", "RISK_WEALTH_POINTS", "RISK_SAVINGS_POINTS"):

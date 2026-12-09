@@ -1,7 +1,7 @@
 """Frontend-Contract-Tests fuer jsAttrArg() — sichere String-Embedding in HTML-Attributen.
 
 Behebt den XSS-/JS-Bruch-Bug bei dynamischen onclick-Konstrukten:
-  onclick="foo('" + escapeHtml(value) + "')"
+  x-click="foo('" + escapeHtml(value) + "')"
 funktioniert nicht sicher, weil escapeHtml(value) nur HTML-eskapiert,
 nicht JS-string-literal. Single-Quotes im Wert werden im HTML-Attribute-
 Kontext zurück-decoded und brechen aus dem JS-String aus.

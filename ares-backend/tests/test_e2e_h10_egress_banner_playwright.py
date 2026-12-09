@@ -28,6 +28,8 @@ import pytest
 
 BACKEND = Path(__file__).resolve().parents[1]
 MODULE = BACKEND.parent / "ares-desktop" / "frontend" / "privacy-governance.js"
+# H-226 B3c: erzeugtes HTML nutzt xCall() und x-click (Ereignis-Verteiler der App).
+ACTIONS = BACKEND.parent / "ares-desktop" / "frontend" / "ares-actions.js"
 
 
 def _sync_api():
@@ -114,6 +116,7 @@ var API = {get: function(u){ return call('GET', u); }, post: function(u, b){ ret
 function adminShowSection(id){ var el = document.getElementById(id); if (el) el.style.display = 'block'; }
 function escapeHtml(v){ return String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 </script>
+<script>%(actions)s</script>
 <script>%(module)s</script>
 </body></html>"""
 
@@ -121,7 +124,8 @@ function escapeHtml(v){ return String(v == null ? '' : v).replace(/&/g,'&amp;').
 def test_fresh_instance_banner_then_approval_then_market_data_allowed(backend):
     sync_api = _sync_api()
     base, token = backend["base"], backend["token"]
-    html = SHELL % {"token": json.dumps(token), "module": MODULE.read_text(encoding="utf-8")}
+    html = SHELL % {"token": json.dumps(token), "module": MODULE.read_text(encoding="utf-8"),
+            "actions": ACTIONS.read_text(encoding="utf-8")}
 
     def handle(route):
         url = route.request.url
@@ -170,7 +174,8 @@ def test_missing_owner_values_button_leads_to_the_field(backend):
     echten Backend (Owner-Felder, Panel)."""
     sync_api = _sync_api()
     base, token = backend["base"], backend["token"]
-    html = SHELL % {"token": json.dumps(token), "module": MODULE.read_text(encoding="utf-8")}
+    html = SHELL % {"token": json.dumps(token), "module": MODULE.read_text(encoding="utf-8"),
+            "actions": ACTIONS.read_text(encoding="utf-8")}
     field = "egress.mail.smtp.guarantee"
     status_body = json.dumps({
         "approved": False, "is_admin": True, "plain_summary": [

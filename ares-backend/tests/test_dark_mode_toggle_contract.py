@@ -34,7 +34,7 @@ def test_theme_toggle_button_is_wired_in_topbar():
     html = _html()
 
     assert 'id="btn-theme-toggle"' in html
-    assert 'onclick="toggleTheme()"' in html
+    assert 'x-click="toggleTheme()"' in html
     assert "function updateThemeToggleIcon()" in html
 
 

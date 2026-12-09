@@ -42,8 +42,33 @@ def extract_function(src: str, name: str) -> str:
                 continue
             if ch == in_str:
                 in_str = None
-        elif ch in ("'", '"'):
+        elif ch in ("'", '"', "`"):
             in_str = ch
+        elif ch == "/" and src[j + 1] == "/":  # Zeilenkommentar
+            j = src.index("\n", j)
+            continue
+        elif ch == "/" and src[j + 1] == "*":  # Blockkommentar
+            j = src.index("*/", j) + 2
+            continue
+        elif ch == "/" and (src[:j].rstrip()[-1:] in "(,=:[!&|?{};+" or src[:j].rstrip().endswith("return")):
+            # H-226 B3c: Regex-Literal (z. B. /"/g) ist kein String-Anfang.
+            k, in_class = j + 1, False
+            while True:
+                c = src[k]
+                if c == "\\":
+                    k += 2
+                    continue
+                if c == "[":
+                    in_class = True
+                elif c == "]":
+                    in_class = False
+                elif c == "/" and not in_class:
+                    break
+                elif c == "\n":
+                    break
+                k += 1
+            j = k + 1
+            continue
         elif ch == "{":
             depth += 1
         elif ch == "}":

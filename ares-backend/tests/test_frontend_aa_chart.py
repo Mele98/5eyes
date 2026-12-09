@@ -235,7 +235,7 @@ def test_pending_state_names_reason_and_offers_action_without_auto_run():
     )
     stale = html_lib.unescape(out["stale"])
     assert "Strategie veraltet" in stale and "Eingaben geändert" in stale and "CHF 150'000" in stale
-    assert 'onclick="calculateInvestmentStrategy()"' in stale
+    assert 'x-click="calculateInvestmentStrategy()"' in stale
     assert "noch nicht berechnet" in out["fresh"]
     assert "Risikoprofil fehlt" in out["risk"] and "go(" in out["risk"] and "calculateInvestmentStrategy" not in out["risk"]
     js = MODULE_PATH.read_text(encoding="utf-8")

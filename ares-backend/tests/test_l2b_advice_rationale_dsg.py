@@ -278,7 +278,7 @@ def test_every_catalog_key_names_document_and_section_and_the_form_shows_it():
     vv = gate.owner_catalog_entry("vertrag.vv.rechenschaft")
     assert "Klausel «Rechenschaft»" in vv.visible_in and "Vermögensverwaltung" in vv.visible_in
     js = (Path(__file__).resolve().parents[2] / "ares-desktop" / "frontend" / "owner-content.js").read_text(encoding="utf-8")
-    assert 'id="oc-key-hint"' in js and "onchange=\"ownerContentKeyHint()\"" in js and "Erscheint in:" in js
+    assert 'id="oc-key-hint"' in js and "x-change=\"ownerContentKeyHint()\"" in js and "Erscheint in:" in js
 
 
 def test_catalog_wording_is_not_part_of_the_template_hash(sf, monkeypatch):

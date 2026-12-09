@@ -63,7 +63,7 @@ def test_duplicate_rule_only_hides_buttons_that_exist_twice():
     # die Cashflow-Erfassung bleibt in den Karten erreichbar
     for oc, card_label in (("openNewCashflow('Income')", "+ Zufluss"), ("openNewCashflow('Expense')", "+ Abfluss"),
                            ("om('m-nz')", "+ Ziel")):
-        assert f'onclick="{oc}">{card_label}' in html, oc
+        assert f'x-click="{oc}">{card_label}' in html, oc
 
 
 def test_small_register_threshold_and_empty_search_keep_list_visible():

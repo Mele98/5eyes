@@ -60,4 +60,3 @@
     @media(prefers-reduced-motion:reduce){
       #intro-screen .intro-ticker-track,#intro-screen.intro-ready .intro-skip{animation:none!important;}
     }
-  

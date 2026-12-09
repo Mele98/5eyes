@@ -1675,6 +1675,13 @@ def parse_schema_compatible_revisions(raw: str | None) -> frozenset[str]:
 _DB_ROLE_RE = re.compile(r"[a-z][a-z0-9_]{0,62}")
 
 
+def _csp_script_src_strict(policy: str) -> bool:
+    """H-226 B3c: wie core.middleware.csp_script_src_is_strict (ohne Import-Kante)."""
+    directives = {part.strip().split(" ", 1)[0]: part.strip() for part in policy.split(";") if part.strip()}
+    script = directives.get("script-src") or directives.get("default-src") or ""
+    return bool(script) and "'unsafe-inline'" not in script and "'unsafe-eval'" not in script
+
+
 def _erasure_journal_problem(cfg: "Settings") -> str | None:
     """C-H272-02: Signatur-Schluessel und getrennter Kopf des Loeschjournals."""
     import binascii
@@ -1734,6 +1741,10 @@ def _server_profile_problem(cfg: "Settings") -> str | None:
     journal_problem = _erasure_journal_problem(cfg)
     if journal_problem:
         return journal_problem
+    if not cfg.csp_enabled or (str(cfg.csp_policy or "").strip()
+                               and not _csp_script_src_strict(str(cfg.csp_policy))):
+        return ("SECURITY_HEADERS_WEAKENED: Im Serverprofil ist die Content-Security-Policy Pflicht; script-src "
+                "ohne 'unsafe-inline'/'unsafe-eval' (AC-37).")
     if not cfg.db_rls_trust_role or not _DB_ROLE_RE.fullmatch(cfg.db_rls_trust_role):
         return ("RLS_TRUST_ROLE_MISSING: db_rls_trust_role (Vertrauensrolle <p>_runtime der Rollenmatrix, "
                 "[a-z][a-z0-9_]*) ist im Serverprofil Pflicht (AC-65).")

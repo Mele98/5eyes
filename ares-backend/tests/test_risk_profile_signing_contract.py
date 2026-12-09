@@ -35,7 +35,7 @@ def test_risk_profile_card_present_in_summary():
 def test_risk_profile_sign_button_present():
     html = _html()
     assert 'id="sr-riskprofile-sign-btn"' in html
-    assert 'onclick="signRiskProfile()"' in html
+    assert 'x-click="signRiskProfile()"' in html
     assert '>Signatur erfassen<' in html
 
 

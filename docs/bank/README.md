@@ -187,6 +187,34 @@ Mit Provider ist im Serverprofil keine Master-KEK aus der Umgebung mehr nötig
 - *Rotation:* Zuerst die neue Version registrieren, dann
   `KEK_CURRENT_VERSION` umstellen.
 
+### Browser-Schutz: Content-Security-Policy ohne Inline-Skripte (B3c, AC-37)
+
+- *Keine Inline-Skripte:* Das gesamte JavaScript der Oberfläche liegt in
+  eigenen Dateien (`ares-main-01.js` … und die Fachmodule); `ares.html`
+  enthält kein `<script>` ohne `src` mehr.
+- *Keine Inline-Handler:* Statt `onclick="…"` tragen Bedienelemente
+  `x-<ereignis>="…"` (z. B. `x-click="om('m-ne')"`). Für den Browser ist das
+  ein gewöhnliches Attribut; der Ereignis-Verteiler `ares-actions.js` liest es
+  mit einem strengen Parser ohne `eval` (nur Aufrufe mit Literalen, `this`,
+  `event` und Steuer-Aufrufen wie `$stop()`) und ruft nur Funktionen aus einer
+  erzeugten Positivliste (`scripts/gen_ares_actions_allowlist.py`). Erzeugtes
+  HTML baut den Aufruf-Text mit `xCall()` (Argumente als JSON, HTML-escaped).
+- *Policy:* `script-src 'self'` – ohne `'unsafe-inline'` und ohne
+  `'unsafe-eval'`. Im Serverprofil gilt eine eigene, strengere Policy ohne die
+  Ausnahmen der Desktop-Hülle (`connect-src 'self'`, kein `null`/`app://`).
+  Ist die CSP abgeschaltet oder über `CSP_POLICY` abgeschwächt, startet Ares
+  im Serverprofil nicht (`SECURITY_HEADERS_WEAKENED`). Dazu kommen
+  `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`,
+  `Cache-Control: no-store`, `Permissions-Policy`; `HSTS_ENABLED=true` hinter
+  dem TLS-Ingress des Instituts.
+- *Tokens:* Sitzungstokens nur im Arbeitsspeicher bzw. im
+  `sessionStorage` des Tabs (beim Schliessen weg), nie dauerhaft im Browser.
+- *Nachweis:* Browsertest mit echter App unter der Policy – keine einzige
+  Verletzung; ein injiziertes Skript, ein Inline-Handler und ein nicht
+  erlaubter Name im Verteiler werden blockiert.
+  Styles (`style-src 'unsafe-inline'`) bleiben vorerst erlaubt; sie führen
+  keinen Code aus.
+
 ### Unternehmens-Login (B3a)
 
 Mitarbeitende melden sich über den Identitätsdienst des Instituts an (OIDC

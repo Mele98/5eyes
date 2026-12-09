@@ -49,7 +49,7 @@ def test_admin_open_does_not_dump_update_diagnostics():
     body = html[html.index("async function adminUpdateStatus(quiet)"):]
     body = body[:body.index("\n}\n")]
     assert body.index("if (quiet) return;") < body.index("showAdminResult(lines.join")
-    assert re.search(r'onclick="adminUpdateStatus\(\)"[^>]*>Details<', html)
+    assert re.search(r'x-click="adminUpdateStatus\(\)"[^>]*>Details<', html)
 
 
 def test_system_refresh_skips_drift_when_strategy_is_outdated(session_factory, client, monkeypatch):

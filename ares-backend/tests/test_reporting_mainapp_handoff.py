@@ -124,7 +124,7 @@ def test_mainapp_has_advisory_report_button_in_portfolio_header():
     """
     html = _read_mainapp()
     assert 'id="btn-po-advisory-report"' in html
-    assert 'onclick="openReportingApp()' in html
+    assert 'x-click="openReportingApp()' in html
     # Button muss in der sichtbaren Hauptreihe (`ph-r`) sein, NICHT
     # im versteckten `ph-more-menu`. Test: Adjazenz zum sichtbaren
     # PDF-Button (der ebenfalls direkt in ph-r steht).

@@ -765,11 +765,21 @@
       "boundary": "TB-01",
       "stride": "I",
       "scenario": "Skript im Browser (XSS) liest Kundendaten oder Sitzungstokens.",
-      "control": "Content-Security-Policy ohne Inline-Skripte, Sicherheits-Header im Serverprofil, Tokens nicht dauerhaft im Browser.",
+      "control": "Content-Security-Policy ohne Inline-Skripte: alles JavaScript in eigenen Dateien, keine Inline-Handler (x-<ereignis>-Attribute, Ereignis-Verteiler ares-actions.js mit strengem Parser und Positivliste, ohne eval), script-src 'self' ohne unsafe-inline/unsafe-eval; im Serverprofil strengere Policy und Startsperre bei abgeschwaechter CSP (SECURITY_HEADERS_WEAKENED), Sicherheits-Header; Tokens nur im Arbeitsspeicher bzw. sessionStorage, nie dauerhaft.",
       "package": "B3",
-      "status": "planned",
-      "evidence": [],
-      "evidence_tests": []
+      "status": "existing",
+      "evidence": [
+        "ares-backend/tests/test_h226_b3c_csp.py",
+        "ares-backend/tests/test_livetest_b3c_csp_ui.py"
+      ],
+      "evidence_tests": [
+        "ares-backend/tests/test_h226_b3c_csp.py::test_monolith_has_no_inline_script",
+        "ares-backend/tests/test_h226_b3c_csp.py::test_no_inline_event_handlers_anywhere",
+        "ares-backend/tests/test_h226_b3c_csp.py::test_policies_forbid_inline_and_eval_scripts",
+        "ares-backend/tests/test_h226_b3c_csp.py::test_server_profile_serves_the_strict_policy_and_refuses_a_weakened_one",
+        "ares-backend/tests/test_h226_b3c_csp.py::test_parser_rejects_foreign_expressions",
+        "ares-backend/tests/test_livetest_b3c_csp_ui.py::test_app_works_without_csp_violations"
+      ]
     },
     {
       "id": "AC-38",

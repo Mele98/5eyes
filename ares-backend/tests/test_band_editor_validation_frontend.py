@@ -391,7 +391,7 @@ def test_manual_save_is_a_separate_secondary_action_in_the_one_editor():
     build = _function(src, "function buildQT(")
     assert "buildManualTargetSaveBoxHtml()" in build
     # Primaer-Aktion des Modals bleibt "Neu berechnen" (applyAllocationBandOverrides).
-    assert '<button class="btn-p" onclick="refreshStrategyData(true)">Neu berechnen</button>' in src
+    assert '<button class="btn-p" x-click="refreshStrategyData(true)">Neu berechnen</button>' in src
     assert "primary.setAttribute('onclick','applyAllocationBandOverrides()')" in src
 
 

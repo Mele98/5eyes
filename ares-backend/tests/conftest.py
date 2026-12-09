@@ -41,6 +41,12 @@ from core.db_location import default_db_path, is_live_db_path, sqlite_url_file  
 
 _XDIST_WORKER = os.environ.get("PYTEST_XDIST_WORKER", "")
 
+# H-226 B3c: Node-Testharnesse erhalten xCall() (erzeugtes HTML ruft es; in der
+# App liefert es ares-actions.js).
+_NODE_STUB = Path(__file__).resolve().parent / "ares_actions_node_stub.js"
+if f"--require={_NODE_STUB}" not in os.environ.get("NODE_OPTIONS", ""):
+    os.environ["NODE_OPTIONS"] = (os.environ.get("NODE_OPTIONS", "") + f" --require={_NODE_STUB}").strip()
+
 
 def _worker_db_path(worker: str, inherited: str | None) -> str:
     """Fresh, worker-private throwaway DB path (never the live DB)."""
