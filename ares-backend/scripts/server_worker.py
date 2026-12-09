@@ -10,7 +10,8 @@ Aufruf::
 
     SERVER_PROFILE=true PROCESS_ROLE=worker python scripts/server_worker.py
 
-Exit 0 = sauber beendet, 2 = typisierter Abbruch (z. B. WORKER_LEASE_HELD).
+Exit 0 = sauber beendet, 2 = typisierter Abbruch (z. B. WORKER_LEASE_HELD),
+3 = Stopp mit noch laufenden Jobs (WORKER_SHUTDOWN_TIMEOUT).
 """
 from __future__ import annotations
 
@@ -21,6 +22,7 @@ import signal
 import socket
 import sys
 import threading
+import time
 import uuid
 from pathlib import Path
 
@@ -36,7 +38,7 @@ from config import (  # noqa: E402
     settings,
 )
 from core.logging_setup import configure_logging  # noqa: E402
-from database import engine, mark_worker_fence_lost, set_worker_fence  # noqa: E402
+from database import close_worker_fence, engine, mark_worker_fence_lost, set_worker_fence  # noqa: E402
 from price_updater import start_price_scheduler, stop_price_scheduler  # noqa: E402
 from routers.privacy import install_egress_guard, uninstall_egress_guard  # noqa: E402
 from services.server_profile import (  # noqa: E402
@@ -55,6 +57,9 @@ logger = logging.getLogger("ares.worker")
 
 
 EVENT_DISPATCH_INTERVAL_SECONDS = 15
+# C-H276-01: so lange wartet der Stopp hoechstens auf laufende Jobs; danach ist
+# der Stopp ein harter Fehler (Exit 3, Lease wird nicht freigegeben).
+SHUTDOWN_JOIN_SECONDS = 60
 
 
 def _event_dispatcher(stop: threading.Event) -> None:
@@ -134,24 +139,47 @@ def run(stop: threading.Event) -> int:
         print(json.dumps({"status": "refused", "reason_code": "KEK_REQUIRED", "detail": str(exc)}),
               file=sys.stderr)
         return 2
+    threads: list[threading.Thread] = []
+
+    def _start(target, name: str, *args) -> None:
+        thread = threading.Thread(target=target, args=args, name=name, daemon=True)
+        threads.append(thread)
+        thread.start()
+
+    clean = False
     try:
         install_egress_guard()
-        threading.Thread(target=_lease_heartbeat, args=(stop, holder, token, lease_seconds, heartbeat_seconds),
-                         name="ares-lease", daemon=True).start()
+        _start(_lease_heartbeat, "ares-lease", stop, holder, token, lease_seconds, heartbeat_seconds)
         start_price_scheduler()
-        threading.Thread(target=_import_staging_purge, args=(stop,), name="ares-import-purge", daemon=True).start()
+        _start(_import_staging_purge, "ares-import-purge", stop)
         if settings.events_enabled:
-            threading.Thread(target=_event_dispatcher, args=(stop,), name="ares-events", daemon=True).start()
+            _start(_event_dispatcher, "ares-events", stop)
         logger.info("Worker aktiv (Schema-Sperre gehalten)")
         print(json.dumps({"status": "running"}), flush=True)
         stop.wait()
     finally:
-        stop_price_scheduler()
+        # C-H276-01: zuerst die Lease unwiderruflich sperren (laufende Jobs
+        # schreiben ab jetzt nichts mehr fest), dann alle Jobs begrenzt beenden
+        # und erst danach den Prozess-Fence loesen und die Lease freigeben.
+        close_worker_fence()
+        stop.set()
+        _start(stop_price_scheduler, "ares-scheduler-stop", True)
+        deadline = time.monotonic() + SHUTDOWN_JOIN_SECONDS
+        for thread in threads:
+            thread.join(max(0.0, deadline - time.monotonic()))
+        running = [thread.name for thread in threads if thread.is_alive()]
         uninstall_egress_guard()
-        set_worker_fence(None, None)
-        release_worker_lease(lease)
-        logger.info("Worker beendet")
-    return 0
+        if running:
+            logger.critical("WORKER_SHUTDOWN_TIMEOUT: Jobs laufen noch (%s); Lease bleibt gesperrt.",
+                            ", ".join(running))
+            print(json.dumps({"status": "failed", "reason_code": "WORKER_SHUTDOWN_TIMEOUT",
+                              "running": running}), file=sys.stderr)
+        else:
+            set_worker_fence(None, None)
+            release_worker_lease(lease)
+            clean = True
+            logger.info("Worker beendet")
+    return 0 if clean else 3
 
 
 def main(argv: list[str] | None = None) -> int:

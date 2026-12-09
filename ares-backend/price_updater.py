@@ -1338,9 +1338,11 @@ def _register_market_data_jobs(target_scheduler: Any) -> None:
         )
 
 
-def stop_price_scheduler() -> None:
+def stop_price_scheduler(wait: bool = False) -> None:
+    """``wait=True`` (Worker-Stopp, C-H276-01): wartet, bis laufende Jobs fertig
+    sind; der Aufrufer begrenzt die Wartezeit."""
     global scheduler
 
-    if scheduler and scheduler.running:
-        scheduler.shutdown(wait=False)
-    scheduler = None
+    current, scheduler = scheduler, None
+    if current and current.running:
+        current.shutdown(wait=wait)
