@@ -490,21 +490,29 @@ def test_rfc7638_thumbprint_reference_vector():
     assert machine_auth.jwk_thumbprint(jwk) == "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs"
 
 
-def test_operator_cli_registers_suspends_and_lists_without_secrets(env, monkeypatch, capsys):
+def test_operator_cli_suspends_and_lists_without_secrets(env, monkeypatch, capsys):
+    """Registrieren und Wieder-Freigeben nur als Vier-Augen-Entscheid
+    (C-H260-01, tests/test_h226_dual_control.py); die CLI sperrt, widerruft
+    und listet -- ohne Personenangaben und ohne Geheimnisse."""
     import database
     from scripts import machine_clients as cli
 
     monkeypatch.setattr(database, "SessionLocal", env.factory)
-    assert cli.main(["register", "--tenant", "t-b", "--client-id", "core-b", "--name", "Kern B",
-                     "--scope", "holdings:import", "--requested-by", "ops-2", "--approved-by", "sec-2"]) == 0
-    assert json.loads(capsys.readouterr().out)["tenant_id"] == "t-b"
-    assert cli.main(["status", "--client-id", "core-b", "--set", "suspended"]) == 0
+    with pytest.raises(SystemExit):
+        cli.main(["register", "--tenant", "t-b", "--client-id", "core-b", "--name", "Kern B",
+                  "--scope", "holdings:import", "--requested-by", "ops-2", "--approved-by", "sec-2"])
+    capsys.readouterr()
+    assert cli.main(["status", "--client-id", "crm-b", "--set", "suspended"]) == 0
     assert json.loads(capsys.readouterr().out)["status"] == "suspended"
+    with pytest.raises(SystemExit):
+        cli.main(["status", "--client-id", "crm-b", "--set", "active"])
+    capsys.readouterr()
     assert cli.main(["status", "--client-id", "fehlt", "--set", "revoked"]) == 2
     capsys.readouterr()
     assert cli.main(["list"]) == 0
-    listed = {row["client_id"]: row for row in json.loads(capsys.readouterr().out)}
-    assert set(listed) == {"crm-a", "crm-b", "core-b"} and listed["core-b"]["status"] == "suspended"
-    with pytest.raises(IntegrityError):
-        cli.main(["register", "--tenant", "t-a", "--client-id", "solo", "--name", "x", "--scope", "clients:read",
-                  "--requested-by", "ops-1", "--approved-by", "ops-1"])
+    out = capsys.readouterr().out
+    listed = {row["client_id"]: row for row in json.loads(out)}
+    assert set(listed) == {"crm-a", "crm-b"} and listed["crm-b"]["status"] == "suspended"
+    assert "BEGIN" not in out
+    assert set(listed["crm-b"]) == {"client_id", "tenant_id", "scopes", "status", "tokens_valid_after",
+                                    "dpop_jkt_pins"}
