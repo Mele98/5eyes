@@ -118,7 +118,7 @@ def rounding_module_source() -> str:
     # (ares.html: ccyOf/_ccyArg/appCurrency/mandateCurrency ...). Ohne Waehrung
     # zeigen sie "—". Der Harness simuliert ein geladenes CHF-Mandat (wie nach
     # Kundenwahl); Szenarien koennen ``currentMandateData`` im Prelude ueberschreiben.
-    html = MONOLITH_PATH.read_text(encoding="utf-8")
+    html = read_monolith_bundle()  # B3c: App-Skripte liegen in ausgelagerten Teilen
     lines = ["var currentMandateData={base_currency:'CHF'};"]
     for name in ("function sollPct(", "function syncCcy(", "function ccyOf(", "function sameCcy(", "function _ccyArg(",
                  "function appCurrency(){", "function newRecordCurrency(){", "function mandateCurrency(){", "function wealthSummaryCurrency(){",

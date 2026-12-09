@@ -40,12 +40,27 @@ DEFAULT_OUTPUT = REPO_ROOT / "docs" / "audits" / "2026-06-02-monolith-inventory.
 EXTRACTED_MONOLITH_PARTS: tuple[tuple[str, str], ...] = (
     ("ares.css", "css"),
     ("aa-chart.css", "css"),
+    # H-226 B3c (AC-37): das bisherige Inline-JavaScript des Monolithen, unveraendert
+    # und in Dokumentreihenfolge ausgelagert (Voraussetzung fuer eine CSP ohne
+    # 'unsafe-inline' fuer Skripte).
+    ("ares-main-01.js", "js"),
     ("intro-sequence.js", "js"),
     ("aa-chart.js", "js"),
     ("ist-projection-gate.js", "js"),
     ("session-boundary.js", "js"),
     ("ist-projection-basis.js", "js"),
     ("unsaved-changes.js", "js"),
+    ("ares-main-02.js", "js"),
+    ("ares-main-03.js", "js"),
+    ("ares-main-04.js", "js"),
+    ("ares-main-05.js", "js"),
+    ("ares-main-06.js", "js"),
+    ("ares-main-07.js", "js"),
+    ("ares-main-08.js", "js"),
+    ("ares-main-09.js", "js"),
+    ("ares-main-10.js", "js"),
+    ("ares-main-11.js", "js"),
+    ("ares-main-12.js", "js"),
     ("goal-review-runtime.js", "js"),
     # H8 (Compliance-Audit 2026-11-07): Kundeninformation, KYC-Bestaetigung,
     # Vertretung + Audit-Tabelle (renderAuditLogTable umgezogen, N-873-09).
