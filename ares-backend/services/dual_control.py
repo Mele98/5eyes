@@ -98,6 +98,11 @@ def policy_for(spec: ActionSpec) -> tuple[int, frozenset[str]]:
                           "fehlt (kms.dual_control).", http_status=503) from None
 
 
+# Die Endpunkte sind dem Firmen-Admin vorbehalten (Rollensperre im Router); eine
+# Regel mit anderen Rollen waere wirkungslos und gilt deshalb als unvollstaendig.
+ELIGIBLE_ROLES = frozenset({"admin"})
+
+
 def _policy(spec: ActionSpec) -> tuple[int, frozenset[str]]:
     try:
         data = json.loads(settings.dual_control_policy or "")
@@ -107,7 +112,7 @@ def _policy(spec: ActionSpec) -> tuple[int, frozenset[str]]:
         raise DomainError(ReasonCode.DUAL_CONTROL_POLICY_MISSING, "Vier-Augen-Regel des Instituts fehlt fuer "
                           "diese Aktion (governance.dual_control_policy).", http_status=503) from exc
     if (not isinstance(ttl, int) or isinstance(ttl, bool) or ttl < 1 or not isinstance(roles, list) or not roles
-            or not all(isinstance(role, str) and role.strip() for role in roles)):
+            or not all(isinstance(role, str) and role.strip() in ELIGIBLE_ROLES for role in roles)):
         raise DomainError(ReasonCode.DUAL_CONTROL_POLICY_MISSING, "Vier-Augen-Regel des Instituts ist "
                           "unvollstaendig (governance.dual_control_policy).", http_status=503)
     return ttl, frozenset(role.strip() for role in roles)
@@ -259,18 +264,11 @@ def reject_request(db: Session, user: User, request_id: str) -> DualControlReque
 
 
 def list_requests(db: Session, user: User, status: str | None = None) -> list[DualControlRequest]:
-    """Antraege des eigenen Mandanten -- nur fuer Konten, die fuer mindestens
-    eine Vier-Augen-Aktion zugelassen sind."""
-    roles: set[str] = set()
-    for spec in ACTIONS.values():
-        try:
-            roles |= policy_for(spec)[1]
-        except DomainError:
-            continue
-    if not roles:
-        raise DomainError(ReasonCode.DUAL_CONTROL_POLICY_MISSING, "Vier-Augen-Regel des Instituts fehlt "
-                          "(governance.dual_control_policy).", http_status=503)
-    _actor(db, user.id, user.tenant_id, frozenset(roles))
+    """Antraege des eigenen Mandanten -- nur fuer aktive Firmen-Admins mit
+    Unternehmensidentitaet."""
+    # Lesen braucht keine Instituts-Regel (fehlt sie, sind Antrag und Freigabe
+    # gesperrt; die Liste zeigt dann nur bestehende Antraege).
+    _actor(db, user.id, user.tenant_id, ELIGIBLE_ROLES)
     query = db.query(DualControlRequest).filter(DualControlRequest.tenant_id == user.tenant_id)
     if status:
         query = query.filter(DualControlRequest.status == status)

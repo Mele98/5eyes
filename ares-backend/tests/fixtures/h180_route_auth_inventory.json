@@ -1,14 +1,5 @@
 {
  "handler_checks": {
-  "POST /admin/dual-control/requests": [
-   "_actor"
-  ],
-  "POST /admin/dual-control/requests/{request_id}/approve": [
-   "_actor"
-  ],
-  "POST /admin/dual-control/requests/{request_id}/reject": [
-   "_actor"
-  ],
   "POST /auth/2fa/disable": [],
   "POST /auth/2fa/enable": [],
   "POST /auth/2fa/recovery/regenerate": [],
@@ -99,9 +90,6 @@
   ]
  },
  "identity_only_writes": {
-  "POST /admin/dual-control/requests": "Vier-Augen-Entscheid (C-H260-01): Rollen sind Institutswert (governance.dual_control_policy); der Handler prueft Konto, Mandant, Rolle und Unternehmensidentitaet ueber dual_control._actor.",
-  "POST /admin/dual-control/requests/{request_id}/approve": "Vier-Augen-Entscheid (C-H260-01): Rollen sind Institutswert (governance.dual_control_policy); der Handler prueft Konto, Mandant, Rolle und Unternehmensidentitaet ueber dual_control._actor.",
-  "POST /admin/dual-control/requests/{request_id}/reject": "Vier-Augen-Entscheid (C-H260-01): Rollen sind Institutswert (governance.dual_control_policy); der Handler prueft Konto, Mandant, Rolle und Unternehmensidentitaet ueber dual_control._actor.",
   "POST /auth/2fa/disable": "Selbstbedienung des eigenen Kontos (Logout, Passwort, 2FA); Handler prueft is_self bzw. eigenes Konto.",
   "POST /auth/2fa/enable": "Selbstbedienung des eigenen Kontos (Logout, Passwort, 2FA); Handler prueft is_self bzw. eigenes Konto.",
   "POST /auth/2fa/recovery/regenerate": "Selbstbedienung des eigenen Kontos (Logout, Passwort, 2FA); Handler prueft is_self bzw. eigenes Konto.",
@@ -204,7 +192,8 @@
   ],
   "GET /": [],
   "GET /admin/dual-control/requests": [
-   "get_current_user"
+   "get_current_user",
+   "require_admin"
   ],
   "GET /admin/market-data/status": [
    "get_current_user",
@@ -852,13 +841,16 @@
    "machine_principal"
   ],
   "POST /admin/dual-control/requests": [
-   "get_current_user"
+   "get_current_user",
+   "require_admin"
   ],
   "POST /admin/dual-control/requests/{request_id}/approve": [
-   "get_current_user"
+   "get_current_user",
+   "require_admin"
   ],
   "POST /admin/dual-control/requests/{request_id}/reject": [
-   "get_current_user"
+   "get_current_user",
+   "require_admin"
   ],
   "POST /admin/optimizer-policies": [
    "get_current_user",
@@ -1702,7 +1694,6 @@
   ]
  },
  "weak_reads": {
-  "GET /admin/dual-control/requests": "Liste der Vier-Augen-Antraege nur des eigenen Mandanten; der Handler verlangt eine fuer mindestens eine Aktion zugelassene Rolle (dual_control._actor).",
   "GET /auth/2fa/recovery/status": "Eigenes Konto (Selbstauskunft zur 2FA-Wiederherstellung).",
   "GET /auth/2fa/status": "Eigenes Konto (Selbstauskunft zum 2FA-Status).",
   "GET /auth/me": "Eigenes Konto (Selbstauskunft des angemeldeten Benutzers).",
