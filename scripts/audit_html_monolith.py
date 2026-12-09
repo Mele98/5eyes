@@ -135,6 +135,7 @@ STANDALONE_FRONTEND_MODULES: dict[str, str] = {
     "product-evidence.js": "C-COMP-02 Produktnachweise, test_c_comp_02_frontend.py",
     "presentation-rounding.js": "G7 Rundungsformatter (Policy ares-rounding/1), test_presentation_rounding_parity.py",
     "admin-house-policy.js": "H-206 Gebuehrenvereinbarung + IC-Freigabe (Referenzpakete), test_h206_frontend.py",
+    "dual-control.js": "C-H260-01 Vier-Augen-Entscheide (Administration), test_h226_b5g_dual_control_ui.py",
 }
 
 _JS_PATTERNS = (
