@@ -144,6 +144,11 @@ def _actor(db: Session, user_id: str, tenant_id: str, roles: frozenset[str]) -> 
     return user, person
 
 
+def payload_digest(canonical: dict) -> str:
+    """Pruefwert der kanonischen Antragsparameter (v1)."""
+    return evidence_hash(canonical, scheme=SCHEME_V1)
+
+
 def _payload(request: DualControlRequest) -> dict:
     return json.loads(request.payload)
 
@@ -177,7 +182,7 @@ def create_request(db: Session, user: User, action: str, params: object) -> Dual
     request = DualControlRequest(
         id=str(uuid.uuid4()), tenant_id=actor.tenant_id, action=spec.name, subject_ref=subject_ref,
         payload=json.dumps(canonical, ensure_ascii=False, sort_keys=True),
-        payload_sha256=evidence_hash(canonical, scheme=SCHEME_V1), status="pending",
+        payload_sha256=payload_digest(canonical), status="pending",
         requested_by_user_id=actor.id, requested_person=person, requested_at=_iso_now(),
         expires_at=int(time.time()) + ttl)
     db.add(request)
@@ -226,7 +231,7 @@ def approve_request(db: Session, user: User, request_id: str) -> tuple[DualContr
         raise DomainError(ReasonCode.DUAL_CONTROL_EXPIRED, "Der Antrag ist abgelaufen.", http_status=409)
     params = _payload(request)
     subject_ref, canonical = spec.prepare(db, request.tenant_id, params)
-    if subject_ref != request.subject_ref or evidence_hash(canonical, scheme=SCHEME_V1) != request.payload_sha256:
+    if subject_ref != request.subject_ref or payload_digest(canonical) != request.payload_sha256:
         raise DomainError(ReasonCode.DUAL_CONTROL_STATE_CHANGED,
                           "Der Antrag passt nicht mehr zum aktuellen Stand.", http_status=409)
     request.status = "approved"
