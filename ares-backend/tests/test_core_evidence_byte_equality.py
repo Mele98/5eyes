@@ -527,6 +527,14 @@ SITES: dict[tuple[str, str], tuple[tuple[str, str | None], ...]] = {
     # lesender Ressourcen (v1, keine versiegelten Altbelege).
     ("services/integration_kernel.py", "canonical_body_sha256"): ((EH, SCHEME_V1),),
     ("services/integration_kernel.py", "resource_etag"): ((EH, SCHEME_V1),),
+    # C-H272-02: HMAC je Zeile des Loeschjournals ueber die kanonische v1-Form.
+    ("services/client_erasure.py", "_mac"): ((CJ, SCHEME_V1),),
+
+
+    # C-H260-01/03: Pruefwert der Vier-Augen-Antraege und Befehls-Fingerabdruck
+    # konditionaler Schreibbefehle (Body-Hash + If-Match), v1.
+    ("services/dual_control.py", "payload_digest"): ((EH, SCHEME_V1),),
+    ("services/integration_kernel.py", "command_sha256"): ((EH, SCHEME_V1),),
     ("services/security_incident_register.py", "_artifact_seal"): ((EH, SCHEME_V1),),
     # H8 N-890-10: Siegel der append-only Nachweise (KYC, Abgabe) und
     # Inhalts-Hash der rechtlichen Angaben -- Router schreiben, Gate rechnet nach.

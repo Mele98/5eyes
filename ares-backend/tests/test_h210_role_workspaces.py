@@ -73,10 +73,12 @@ def _guards(route) -> list:
 
 
 def _reviewed_weak_reads() -> set[str]:
-    """GET-Routen nur mit Anmeldung, im H-180-Inventar begruendet geprueft."""
+    """Routen nur mit Anmeldung, im H-180-Inventar begruendet geprueft: GET
+    (weak_reads) und schreibende Routen mit Rollenpruefung im Handler
+    (identity_only_writes, deren Pruefung test_h180 als erreicht belegt)."""
     inventory = json.loads((BACKEND_ROOT / "tests" / "fixtures" / "h180_route_auth_inventory.json")
                            .read_text(encoding="utf-8"))
-    return set(inventory["weak_reads"])
+    return set(inventory["weak_reads"]) | {k for k, v in inventory["handler_checks"].items() if v}
 
 
 def _user(role: str):

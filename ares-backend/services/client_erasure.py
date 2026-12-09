@@ -114,6 +114,7 @@ from typing import Any, Iterable
 from fastapi import HTTPException
 
 from config import settings
+from core.evidence import SCHEME_V1, canonical_json
 from sqlalchemy import inspect as sa_inspect, text
 from sqlalchemy.orm import Session
 
@@ -326,7 +327,7 @@ def _mac(key: bytes, payload: dict[str, Any]) -> str:
     import hashlib
     import hmac
 
-    body = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    body = canonical_json(payload, scheme=SCHEME_V1).encode("utf-8")
     return hmac.new(key, body, hashlib.sha256).hexdigest()
 
 
