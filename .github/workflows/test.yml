@@ -1171,6 +1171,15 @@ jobs:
         run: |
           python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/l2b-ui             --startup-timeout 300 --test-timeout 300 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_l2b_advice_contract_ui.py -p no:xdist -rs --tb=short
 
+      # H-226 B5g: Vier-Augen-Entscheide im echten Browser (Antrag Person A,
+      # Freigabe Person B mit zweistufiger Bestaetigung). Playwright Pflicht.
+      - name: Vier-Augen-Entscheide (B5g, Playwright Pflicht)
+        working-directory: ares-backend
+        env:
+          ARES_REQUIRE_PLAYWRIGHT: "1"
+        run: |
+          python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/b5g-ui             --startup-timeout 300 --test-timeout 300 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_b5g_dual_control_ui.py -p no:xdist -rs --tb=short
+
       - name: Nachhaltigkeitspraeferenzen Flow und Strategiebausteine (E2a/E2b, Playwright Pflicht)
         working-directory: ares-backend
         env:
