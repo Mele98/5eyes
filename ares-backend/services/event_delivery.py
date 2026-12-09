@@ -261,10 +261,10 @@ def _execute_reactivation(db: Session, request, params: dict) -> dict:
 
 
 dual_control.register_action(dual_control.ActionSpec(
-    name="webhook_subscribe", block_reason=ReasonCode.DUAL_CONTROL_POLICY_MISSING,
+    name="webhook_subscribe",
     prepare=_prepare_subscription, execute=_execute_subscription))
 dual_control.register_action(dual_control.ActionSpec(
-    name="webhook_reactivate", block_reason=ReasonCode.DUAL_CONTROL_POLICY_MISSING,
+    name="webhook_reactivate",
     prepare=_prepare_reactivation, execute=_execute_reactivation))
 
 

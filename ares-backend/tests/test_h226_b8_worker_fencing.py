@@ -286,7 +286,7 @@ def test_signed_journal_is_chained_and_verified(signed_journal):
 
 
 @pytest.mark.parametrize("tamper", ["delete", "truncate", "reorder", "edit", "garbage", "head_edit", "head_delete",
-                                    "replace_both"])
+                                    "replace_both", "duplicate_last"])
 def test_missing_or_tampered_journal_blocks_fail_closed(signed_journal, tmp_path, tamper, monkeypatch):
     """C-H272-02: fehlend, gekuerzt, umsortiert, veraendert, unlesbar, falscher
     oder fehlender Kopf -> typisierter Fehler, nie "keine Loeschung"."""
@@ -304,6 +304,8 @@ def test_missing_or_tampered_journal_blocks_fail_closed(signed_journal, tmp_path
         signed_journal.write_text(lines[0].replace("k-1", "k-9") + "\n" + lines[1] + "\n")
     elif tamper == "garbage":
         signed_journal.write_text(lines[0] + "\n{kaputt\n" + lines[1] + "\n")
+    elif tamper == "duplicate_last":  # echte Zeilen, Kopf passt -- nur die Folge verraet es
+        signed_journal.write_text(lines[1] + "\n" + lines[1] + "\n")
     elif tamper == "head_edit":
         data = json.loads(head.read_text())
         data["seq"] = 1
