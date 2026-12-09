@@ -17,7 +17,6 @@ Personen (gleiche Claims wie der Login: ``sub``, ``tid``). Belegt:
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
 
 import pytest
 from sqlalchemy import text
@@ -36,7 +35,7 @@ ACTIONS = ("field_authority", "machine_client_register", "machine_client_reactiv
            "kek_version_register")
 POLICY = json.dumps({"request_ttl_seconds": 3600, "roles": {action: ["admin"] for action in ACTIONS}})
 ISSUER = "https://idp.bank.example"
-NOW = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+NOW = "2026-12-09T08:00:00.000Z"
 
 
 def add_person(db, uid, tenant="t-a", *, role="admin", subject=None, active=1):
@@ -167,12 +166,32 @@ def test_ineligible_or_changed_actors_are_refused(four_eyes, approver, setup, co
         assert integration_kernel.granted_fields(db, "t-a", "crm-a-write", "client") == set()
 
 
+def test_requester_moved_to_another_tenant_blocks_the_approval(four_eyes):
+    """Konten ohne Unternehmensidentitaet (Desktop): wechselt der Antragsteller
+    den Mandanten, ist er fuer den Antrag nicht mehr berechtigt."""
+    with four_eyes.factory() as db:
+        add_person(db, "lokal-a", subject=False)
+        add_person(db, "lokal-b", subject=False)
+        db.commit()
+        request = dual_control.create_request(db, db.get(User, "lokal-a"), "field_authority", FIELD)
+        db.commit()
+        db.execute(text("UPDATE users SET tenant_id = 't-b' WHERE id = 'lokal-a'"))
+        db.commit()
+        with pytest.raises(DomainError) as exc:
+            dual_control.approve_request(db, db.get(User, "lokal-b"), request.id)
+    assert str(exc.value.reason_code) == "DUAL_CONTROL_ACTOR_NOT_ELIGIBLE"
+
+
 def test_foreign_tenant_cannot_see_or_decide(four_eyes):
     request_id = _create(four_eyes).json()["id"]
     response = _decide(four_eyes, request_id, "officer-other", tenant="t-b")
     assert response.status_code == 404 and _reason(response) == "DUAL_CONTROL_REQUEST_UNKNOWN"
     listed = four_eyes.client.get("/admin/dual-control/requests", headers=token_for("officer-other", "t-b"))
     assert listed.status_code == 200 and listed.json()["items"] == []
+    own = four_eyes.client.get("/admin/dual-control/requests", headers=token_for("officer-b-t-a"))
+    assert [item["id"] for item in own.json()["items"]] == [request_id]
+    advisor = four_eyes.client.get("/admin/dual-control/requests", headers=token_for("advisor-a"))
+    assert advisor.status_code == 403 and _reason(advisor) == "DUAL_CONTROL_ACTOR_NOT_ELIGIBLE"
 
 
 def test_same_person_with_a_second_account_is_refused(four_eyes, monkeypatch):
