@@ -230,7 +230,8 @@ def test_restore_backup_reapplies_erasure_after_restoring_pre_erasure_backup(tmp
     # Reapply erneut schreibt.
     ledger_after_restore = ledger_path.read_text(encoding="utf-8")
     assert ledger_after_restore.startswith(ledger_before_restore)
-    assert ledger_after_restore.count("\n") == ledger_before_restore.count("\n") + 1
+    # C-H276-03: ein Vorgang = Absicht (pending) + Abschluss (committed)
+    assert ledger_after_restore.count("\n") == ledger_before_restore.count("\n") + 2
 
 
 def test_restore_backup_skips_already_erased_client_without_error(tmp_path: Path):

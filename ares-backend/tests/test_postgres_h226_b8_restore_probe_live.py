@@ -115,6 +115,64 @@ def test_journal_erasure_missing_in_backup_blocks_until_reapplied(restored):
         assert conn.execute(text("SELECT first_name FROM clients WHERE id = 'k-1'")).scalar() != "Anna"
 
 
+def test_concurrent_erasures_serialize_on_the_journal(restored):
+    """C-H276-02: zwei Sitzungen loeschen gleichzeitig -- der Advisory-Lock
+    ordnet die Fortschreibungen; das signierte Journal bleibt lueckenlos."""
+    import threading
+
+    from services.client_erasure import _ledger_path, _raw_entries, erase_client_personal_data
+    from services.tenant_context import set_operator_bypass
+
+    barrier, errors = threading.Barrier(2), []
+
+    def _erase(cid):
+        try:
+            with Session(bind=restored["owner"]) as db:
+                set_operator_bypass(db, True)
+                barrier.wait(10)
+                erase_client_personal_data(db, cid, reason="DSG Art. 32 Begehren der betroffenen Person")
+                db.commit()
+        except Exception as exc:  # noqa: BLE001
+            errors.append(repr(exc))
+
+    threads = [threading.Thread(target=_erase, args=(cid,)) for cid in ("k-1", "k-2")]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(60)
+    assert errors == []
+    with Session(bind=restored["owner"]) as db:
+        entries = _raw_entries(_ledger_path(db))  # prueft Folge, Verkettung, Signaturen, Kopf
+    pending = {e["op_id"]: e["client_id"] for e in entries if e["phase"] == "pending"}
+    assert sorted(pending.values()) == ["k-1", "k-2"]
+    # Jeder Vorgang ist festgeschrieben; hat der zweite Autor den ersten unter der
+    # Sperre bereits abgeglichen, steht dessen Abschluss doppelt (idempotent).
+    markers = [(e["op_id"], e["phase"]) for e in entries if e["phase"] != "pending"]
+    assert {op for op, _ in markers} == set(pending) and {phase for _, phase in markers} == {"committed"}
+    assert _probe(restored)["status"] == "ok"
+
+
+def test_unresolved_erasure_blocks_the_probe_until_reconciled(restored, monkeypatch):
+    """C-H276-03: Absturz nach dem Commit ohne Abschlussmarker -> die Probe
+    sperrt mit ERASURE_RECONCILIATION_REQUIRED; der Abgleich gegen die
+    lebende Datenbank traegt ``committed`` nach, danach besteht sie."""
+    import services.client_erasure as ce
+    from services.tenant_context import set_operator_bypass
+
+    monkeypatch.setattr(ce, "_write_marker", lambda *a: None)
+    with Session(bind=restored["owner"]) as db:
+        set_operator_bypass(db, True)
+        ce.erase_client_personal_data(db, "k-1", reason="DSG Art. 32 Begehren der betroffenen Person")
+        db.commit()
+    report = _probe(restored)
+    assert report["checks"]["erasures"] == {"ok": False, "reason_code": "ERASURE_RECONCILIATION_REQUIRED"}
+    with Session(bind=restored["owner"]) as db:
+        result = ce.reconcile_erasure_journal(db)
+        db.commit()
+    assert len(result["committed"]) == 1 and result["aborted"] == []
+    assert _probe(restored)["status"] == "ok"
+
+
 @pytest.mark.parametrize("damage", ["delete_journal", "truncate_journal", "delete_head"])
 def test_missing_or_damaged_journal_blocks_the_restore(restored, tmp_path, damage):
     """C-H272-02: ein fehlendes oder gekuerztes Journal bzw. ein fehlender Kopf
