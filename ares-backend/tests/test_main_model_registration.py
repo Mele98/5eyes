@@ -98,13 +98,17 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 # 129 Tabellen; ohne sie exakt der B3a-Pin f221c6c6...
 # H-226 B5c: zwei neue Tabellen (api_field_authority_events, sync_ledger), 131
 # Tabellen; ohne sie exakt der B5a-Pin 5c01d336...
+# C-H260-01: eine neue Tabelle (dual_control_requests), 132 Tabellen; ohne sie
+# exakt der B5c-Pin 9ab8a6e7...
 # H-226 B7: vier neue Tabellen (event_outbox, event_subscriptions,
 # event_deliveries, event_delivery_attempts), 135 Tabellen; ohne sie exakt der
 # B5c-Pin 9ab8a6e7...
+# Merge C-H260-01 + B7: 136 Tabellen (B7-Pin 66fa012e plus dual_control_requests).
 # H-226 B6: vier neue Tabellen (import_jobs, import_records,
 # connector_object_versions, sync_cases), 139 Tabellen; ohne sie exakt der
 # B7-Pin 66fa012e...
-GOLDEN_SORTED_TABLES_SHA256 = "01a400368d34171ef597982bab8b1563ccd6bfe083e55f9526bb3e918376fa8c"
+# Merge Vier-Augen + B7 + B6: B6-Tabellen zusaetzlich zum Merge-Pin von B7.
+GOLDEN_SORTED_TABLES_SHA256 = "98247b9ef6ff105983eaee06fc0a596e83183dbfc7168b0358964572e950f534"
 # N-869-0 (Pruefrunde #869): nachgefuehrt fuer GET /admin/system/audit-log/verify
 # und die Schemas AuditChainGap/AuditChainSection/AuditChainVerification/
 # AuditLegacySection (H-865-2). Kein bestehender Pfad, kein bestehendes Schema
@@ -307,12 +311,17 @@ GOLDEN_SORTED_TABLES_SHA256 = "01a400368d34171ef597982bab8b1563ccd6bfe083e55f952
 # Default false); kein Feld entfernt (Feld-Diff: 5 hinzugefuegte, 0 entfernte Zeilen).
 # H-226 B5c: PATCH /api/v1/clients/{ares_id} und GET /api/v1/sync-ledger/{entry_id};
 # kein bestehender Pfad/kein Feld geaendert (Feld-Diff: 111 hinzugefuegte, 0 entfernte Zeilen).
+# C-H260-01: /admin/dual-control/requests (GET, POST) sowie .../approve und
+# .../reject samt Schema DualControlCreate; kein bestehender Pfad/kein Feld
+# geaendert (Feld-Diff: 215 hinzugefuegte, 0 entfernte Zeilen).
 # H-226 B7: GET /api/v1/events/signing-keys; kein bestehender Pfad/kein Feld
 # geaendert (Feld-Diff: 20 hinzugefuegte, 0 entfernte Zeilen).
+# Merge C-H260-01 + B7: B7-Pin 25665a1c plus /admin/dual-control (wie C-H260-01, 215 Zeilen).
 # H-226 B6: POST /api/v1/imports, GET /api/v1/imports/{job_id},
 # POST /api/v1/imports/{job_id}/apply; kein bestehender Pfad/kein Feld geaendert
 # (Feld-Diff: 145 hinzugefuegte, 0 entfernte Zeilen).
-GOLDEN_OPENAPI_SHA256 = "b32000679f4e4dc51834315acd0103542a25bf65498d8baa01c37d75cb85d504"
+# Merge Vier-Augen + B7 + B6: B6-Routen zusaetzlich zum Merge-Pin von B7.
+GOLDEN_OPENAPI_SHA256 = "9d58faa58a60d2116563f9cd4fdee6d58b6bb5fe0373580c656038a615c34918"
 
 _PROBE = """
 import hashlib, json
