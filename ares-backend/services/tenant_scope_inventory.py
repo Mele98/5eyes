@@ -248,6 +248,7 @@ SYSTEM_ONLY_TABLES: frozenset[str] = frozenset({
     # H-226 B8: Worker-Lease (Fencing) und Job-Ausfuehrungen (keine Personendaten).
     "worker_leases",
     "job_executions",
+    "erasure_journal_operations",
     "market_data_validation_log",
     "tenants",
 })

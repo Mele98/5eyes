@@ -444,7 +444,12 @@ register_tenant_derivation(Base)
 # loescht aber nie die gebundene Referenz -- laufende Sitzungen schreiben danach
 # nichts mehr fest (vorher machte das Loeschen den Guard zum No-op).
 WORKER_LEASE_NAME = "ares-worker"
-_WORKER_FENCE: dict[str, Any] = {"token": None, "holder": None, "lost": False}
+_WORKER_FENCE: dict[str, Any] = {"token": None, "holder": None}
+# C-H276-01: verlorene oder beim Stopp geschlossene Leases bleiben fuer die
+# ganze Lebensdauer des Prozesses gesperrt -- auch nach einem spaeteren
+# set_worker_fence(None, None) oder einer neuen Lease. Eine noch laufende, an
+# die alte Lease gebundene Sitzung kann so nie wieder festschreiben.
+_REVOKED_WORKER_FENCES: set[tuple[int, str | None]] = set()
 _FENCE_INFO_KEY = "worker_fence"
 
 
@@ -455,14 +460,38 @@ class FencingLost(RuntimeError):
 
 
 def set_worker_fence(token: int | None, holder: str | None) -> None:
-    """Neue Lease dieses Prozesses (bzw. Ende nach geordnetem Stopp)."""
-    _WORKER_FENCE["token"], _WORKER_FENCE["holder"], _WORKER_FENCE["lost"] = token, holder, False
+    """Neue Lease dieses Prozesses (bzw. kein Fence nach geordnetem Stopp).
+    Hebt keine Sperre auf: gesperrte (Token, Halter) bleiben gesperrt."""
+    _WORKER_FENCE["token"], _WORKER_FENCE["holder"] = token, holder
+
+
+def _revoke_current_worker_fence() -> None:
+    token, holder = current_worker_fence()
+    if token is not None:
+        _REVOKED_WORKER_FENCES.add((token, holder))
 
 
 def mark_worker_fence_lost() -> None:
-    """Lease-Verlust erkannt: Token/Halter bleiben gebunden, jeder weitere
-    Commit einer Systemsitzung dieses Prozesses scheitert."""
-    _WORKER_FENCE["lost"] = True
+    """Lease-Verlust erkannt: Token/Halter bleiben gebunden und sind ab jetzt
+    unwiderruflich gesperrt; jeder weitere Commit einer Systemsitzung mit
+    dieser Lease scheitert."""
+    _revoke_current_worker_fence()
+
+
+def close_worker_fence() -> None:
+    """Geordneter Stopp beginnt: die aktuelle Lease wird unwiderruflich
+    gesperrt, bevor Jobs beendet und die Lease freigegeben werden."""
+    _revoke_current_worker_fence()
+
+
+def worker_fence_revoked(token: int | None, holder: str | None) -> bool:
+    return token is not None and (token, holder) in _REVOKED_WORKER_FENCES
+
+
+def _reset_worker_fence_for_tests() -> None:
+    """Nur fuer Tests (Prozesszustand zwischen Testfaellen)."""
+    _WORKER_FENCE["token"], _WORKER_FENCE["holder"] = None, None
+    _REVOKED_WORKER_FENCES.clear()
 
 
 def current_worker_fence() -> tuple[int | None, str | None]:
@@ -475,7 +504,7 @@ def check_worker_fence(db: Session) -> None:
     token, holder = bound if bound is not None else current_worker_fence()
     if token is None:
         return
-    if _WORKER_FENCE["lost"] and (token, holder) == current_worker_fence():
+    if worker_fence_revoked(token, holder):
         raise FencingLost("WORKER_FENCED: Die Worker-Lease ist verloren; nichts wird festgeschrieben.")
     row = db.execute(text("SELECT fencing_token, holder, expires_at FROM worker_leases WHERE name = :n"),
                      {"n": WORKER_LEASE_NAME}).first()

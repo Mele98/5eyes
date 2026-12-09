@@ -111,7 +111,8 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 # H-226 B8: zwei neue Systemtabellen (worker_leases, job_executions), 141
 # Tabellen; ohne sie exakt der B6-Pin 01a40036...
 # Merge Vier-Augen + B8: B8-Tabellen zusaetzlich zum Merge-Pin von B6.
-GOLDEN_SORTED_TABLES_SHA256 = "4f28926fcf154936986d5654e61a1e6a1afb48fa390fb6061c02fe4abee56ed3"
+# C-H276-03: neue Systemtabelle erasure_journal_operations (Operation-ID je Loeschung, Journal-Abgleich), 142
+GOLDEN_SORTED_TABLES_SHA256 = "b95bccac0f70eb20ddba58293884fde81e89ee1c4dae2482a0ce23e0deee8940"
 # N-869-0 (Pruefrunde #869): nachgefuehrt fuer GET /admin/system/audit-log/verify
 # und die Schemas AuditChainGap/AuditChainSection/AuditChainVerification/
 # AuditLegacySection (H-865-2). Kein bestehender Pfad, kein bestehendes Schema

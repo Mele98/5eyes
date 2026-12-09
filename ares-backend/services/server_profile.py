@@ -264,6 +264,9 @@ def run_fenced_job(target_engine: Engine, job_name: str, func) -> str:
                      {"id": execution_id, "job": job_name, "h": holder or "-", "t": token or 0, "s": started})
     outcome = "ok"
     try:
+        if token is None or database.worker_fence_revoked(token, holder):
+            # C-H276-01: ohne gueltige Lease (verloren/geschlossen) startet kein Job.
+            raise database.FencingLost("WORKER_FENCED: keine gueltige Worker-Lease.")
         func()
     except database.FencingLost:
         outcome = "fenced"
