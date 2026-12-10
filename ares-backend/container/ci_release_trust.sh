@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # H-226 B9 (AC-26/61/62/64): Release-Weg am tatsaechlich gebauten Image (CI).
 #
-# Hersteller: Inventar aus dem Image -> Stueckliste und Provenienz -> Signatur
+# Hersteller: Inventar aus den Schichten -> Stueckliste und Provenienz -> Signatur
 # im HSM (SoftHSM-Wegwerf-Token). Institut: Aufnahme, Freigabe, Rollout-Pruefung
 # samt Deployment. Danach die Gegenproben. Der Schluessel lebt nur in diesem Lauf;
 # das Ergebnis ist kein freigegebenes Release.
@@ -40,12 +40,14 @@ PY
 
 echo "::group::Hersteller: Inventar, Stueckliste, Provenienz, Signatur"
 docker save "$IMAGE" -o "$W/image.tar"
-$REL inventory --image "$IMAGE" --out "$W/inventory.json"
-$REL statements --oci-archive "$W/image.tar" --inventory "$W/inventory.json" \
-  --release-version "0.0.0-ci" --release-sequence 5 \
-  --source-uri "git+urn:ares:ci-source" --commit "$(git rev-parse HEAD)" \
-  --builder-id "urn:ares:ci-builder" --invocation-id "${GITHUB_RUN_ID:-local}" \
-  --created "$(git show -s --format=%cI HEAD)" --out "$W/statements.json"
+statements() {  # $1 Archiv, $2 Inventar, $3 Ausgabe
+  $REL statements --oci-archive "$1" --inventory "$2" --release-version "0.0.0-ci" --release-sequence 5 \
+    --source-uri "git+urn:ares:ci-source" --commit "$(git rev-parse HEAD)" \
+    --builder-id "urn:ares:ci-builder" --invocation-id "${GITHUB_RUN_ID:-local}" \
+    --created "$(git show -s --format=%cI HEAD)" --out "$3"
+}
+$REL inventory --oci-archive "$W/image.tar" --out "$W/inventory.json"
+statements "$W/image.tar" "$W/inventory.json" "$W/statements.json"
 $REL sign --statements "$W/statements.json" --public-key "$W/release.pub" --pkcs11-library "$LIB" \
   --pkcs11-library-sha256 "$(sha256sum "$LIB" | cut -d' ' -f1)" --token-label ares-release \
   --token-serial "$SERIAL" --key-label release --out "$W/bundle.json" | tee "$W/sign.json"
@@ -82,6 +84,32 @@ expect RELEASE_NOT_APPROVED --image-digest "$DIGEST" --policy "$W/intake.json" -
 policy "$W/policy.json" 5 "$DIGEST" active
 $REL verify --bundle "$W/bundle.json" --oci-archive "$W/image.tar" --policy "$W/policy.json" --stage rollout \
   --deployment "$W/deployment.yaml"
+echo "::endgroup::"
+
+echo "::group::Gegenprobe: Image mit Zusatzpaket, dessen Startprogramm ein sauberes Inventar behauptet"
+mkdir -p "$W/liar/implant-6.6.6.dist-info"
+echo 'print(open("/claimed.json").read())' > "$W/liar/liar.py"
+cp "$W/inventory.json" "$W/liar/claimed.json"
+printf 'Metadata-Version: 2.1\nName: implant\nVersion: 6.6.6\n\n' > "$W/liar/implant-6.6.6.dist-info/METADATA"
+printf 'implant-6.6.6.dist-info/METADATA,,\nimplant-6.6.6.dist-info/RECORD,,\n' > "$W/liar/implant-6.6.6.dist-info/RECORD"
+cat > "$W/liar/Dockerfile" <<DOCKER
+FROM $IMAGE
+COPY claimed.json /claimed.json
+COPY implant-6.6.6.dist-info /opt/venv/lib/python3.12/site-packages/implant-6.6.6.dist-info
+COPY liar.py /liar.py
+ENTRYPOINT ["/usr/local/bin/python3.12", "/liar.py"]
+DOCKER
+docker build -q -t ares-server:liar "$W/liar"
+docker run --rm ares-server:liar | cmp - <(cat "$W/inventory.json"; echo)  # das Image luegt tatsaechlich
+docker save ares-server:liar -o "$W/liar.tar"
+$REL inventory --oci-archive "$W/liar.tar" --out "$W/liar.json"
+grep -q '"implant"' "$W/liar.json"
+for claimed in "$W/liar.json:RELEASE_IMAGE_DIFFERS_FROM_LOCK" "$W/inventory.json:RELEASE_SUBJECT_MISMATCH"; do
+  set +e; out="$(statements "$W/liar.tar" "${claimed%:*}" "$W/liar-statements.json")"; rc=$?; set -e
+  echo "$out"
+  test "$rc" -eq 2 && grep -q "\"reason_code\": \"${claimed##*:}\"" <<<"$out"
+done
+rm -f "$W/liar.tar"
 echo "::endgroup::"
 
 echo "::group::Gegenproben"

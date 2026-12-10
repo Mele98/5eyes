@@ -15,6 +15,7 @@ import base64
 import copy
 import io
 import json
+import re
 import sys
 import tarfile
 from pathlib import Path
@@ -54,15 +55,16 @@ LINUX = {"os_name": "posix", "sys_platform": "linux", "platform_machine": "x86_6
          "platform_version": "", "extra": ""}
 
 
-def _inventory() -> dict:
+def _inventory(digest: str = DIGEST) -> dict:
     lock = cr.locked_python((REPO / cr.LOCKFILES[0]).read_text(encoding="utf-8"), LINUX)
-    return {"format": cr.INVENTORY_FORMAT, "environment": LINUX, "python_version": "3.12.0",
+    return {"format": cr.INVENTORY_FORMAT, "image_digest": digest, "environment": LINUX,
+            "python_version": "3.12.0", "undeclared_files": [],
             "venv": [[n, v] for n, v in sorted(lock.items())] + [["pip", "1.0"]], "base": [["pip", "1.0"]],
             "deb": [["libc6", "2.36-9+deb12u1", "amd64"]]}
 
 
 def _statements(digest: str = DIGEST, sequence: int = 7, **over) -> list[dict]:
-    args = dict(digest=digest, inventory=_inventory(), version="1.2.3", sequence=sequence, source_uri=SOURCE,
+    args = dict(digest=digest, inventory=_inventory(digest), version="1.2.3", sequence=sequence, source_uri=SOURCE,
                 commit="c" * 40, builder_id=BUILDER, invocation_id="run-1", created="2026-12-10T00:00:00Z")
     return cr.build_statements(**{**args, **over})
 
@@ -116,7 +118,7 @@ def test_statements_describe_image_source_and_base_images():
 
 # --- AC-26/AC-64: Herkunft --------------------------------------------------
 
-@pytest.mark.parametrize("change", ["extra", "missing", "version", "empty"])
+@pytest.mark.parametrize("change", ["extra", "missing", "version", "undeclared", "unchecked", "empty"])
 def test_image_that_differs_from_the_lock_gets_no_statement(change):
     inventory = _inventory()
     if change == "extra":
@@ -125,6 +127,10 @@ def test_image_that_differs_from_the_lock_gets_no_statement(change):
         inventory["venv"].pop(0)
     elif change == "version":
         inventory["venv"][0][1] = "0.0.1"
+    elif change == "undeclared":
+        inventory["undeclared_files"] = ["opt/venv/lib/python3.12/site-packages/implant.py"]
+    elif change == "unchecked":
+        del inventory["undeclared_files"]
     else:
         inventory["deb"] = []
     code = "RELEASE_INVENTORY_FAILED" if change == "empty" else "RELEASE_IMAGE_DIFFERS_FROM_LOCK"
@@ -187,6 +193,65 @@ def test_sbom_of_another_build_is_rejected(signer, bundle):
 def test_unapproved_builder_or_source_is_rejected(signer, bundle, field):
     policy = _policy(signer, **{field: ["https://somewhere-else.example.invalid"]})
     _blocked("RELEASE_PROVENANCE_REJECTED", lambda: _verify(bundle, policy))
+
+
+def _with_sbom(signer, edit) -> dict:
+    """Echt signiertes, in sich stimmiges Buendel mit veraenderter Stueckliste."""
+    statements = _statements()
+    edit(statements[0]["predicate"])
+    statements[1]["predicate"]["buildDefinition"]["internalParameters"]["sbomSha256"] = cr._sha256(
+        cr.canonical_json(statements[0]["predicate"]))
+    return cr.sign_statements(statements, signer, signer.pem)
+
+
+@pytest.mark.parametrize("edit", [
+    lambda s: s.update(bomFormat="nicht-CycloneDX"),
+    lambda s: s.update(version="keine-Zahl"),
+    lambda s: s.pop("specVersion"),
+    lambda s: s.update(unbekannt=1),
+    lambda s: s["components"][0].pop("name"),
+    lambda s: s["components"][0].update(type="sonstiges"),
+    lambda s: s["components"][0].update(licenses=[{"license": {"id": "Keine-SPDX-Kennung"}}]),
+    lambda s: s["components"].append(dict(s["components"][0])),
+], ids=["format", "version", "fassung", "feld", "name", "typ", "spdx", "doppelt"])
+def test_signed_but_invalid_cyclonedx_is_rejected(signer, edit):
+    """C-H280-P2-02: eine gueltige Signatur macht aus beliebigem JSON keine Stueckliste."""
+    policy = _policy(signer)
+    assert _verify(_with_sbom(signer, lambda s: None), policy)["status"] == "verified"
+    _blocked("RELEASE_ATTESTATION_INVALID", lambda: _verify(_with_sbom(signer, edit), policy))
+
+
+@pytest.mark.parametrize("name", sorted(cr.SBOM_SCHEMAS))
+@pytest.mark.parametrize("fault", ["weakened", "missing"])
+def test_changed_or_missing_schema_verifies_nothing(signer, bundle, tmp_path, monkeypatch, name, fault):
+    for source in cr.SBOM_SCHEMAS:
+        (tmp_path / source).write_bytes((cr.SBOM_SCHEMA_DIR / source).read_bytes())
+    monkeypatch.setattr(cr, "SBOM_SCHEMA_DIR", tmp_path)
+    assert _verify(bundle, _policy(signer))["status"] == "verified"
+    if fault == "weakened":
+        (tmp_path / name).write_text("{}", encoding="utf-8")
+    else:
+        (tmp_path / name).unlink()
+    _blocked("RELEASE_VERIFIER_INCOMPLETE", lambda: _verify(bundle, _policy(signer)))
+
+
+def test_tool_environment_is_hash_bound_and_audited():
+    """Hersteller, Institut und CI benutzen dieselbe Lock-Datei; gemeinsame Pakete
+    haben dieselbe Fassung wie im Produkt."""
+    def pins(name):
+        return dict(re.findall(r"^([a-z0-9-]+)==([^\s\\;]+)", (REPO / "ares-backend" / name).read_text("utf-8"), re.M))
+
+    tool = pins("requirements-release-tool.lock")
+    assert pins("requirements-release-tool.txt").items() <= tool.items()
+    assert pins("requirements-hsm.txt").items() <= tool.items() and "jsonschema" in tool
+    product = {**pins("requirements-server.lock"), **pins("requirements-release.lock")}
+    assert {n: v for n, v in tool.items() if product.get(n, v) != v} == {}
+    assert pins("requirements-dev.txt")["jsonschema"] == tool["jsonschema"]
+    workflows = REPO / ".github" / "workflows"
+    assert "pip-audit -r ares-backend/requirements-release-tool.lock --require-hashes --disable-pip" in (
+        workflows / "dependency_audit.yml").read_text("utf-8")
+    assert "pip install -q --require-hashes --no-deps -r ares-backend/requirements-release-tool.lock" in (
+        workflows / "container_build.yml").read_text("utf-8")
 
 
 # --- AC-61: Schluesselidentitaet und Widerruf -------------------------------

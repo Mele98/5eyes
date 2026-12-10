@@ -453,14 +453,26 @@ Instituts (`telemetry.siem_target`).
 läuft ausserhalb des Images und ohne Netzwerk. Ein Image bescheinigt seine
 eigene Echtheit nie selbst.
 
-- *Hersteller:* `inventory` liest aus dem gebauten Image, was wirklich darin
-  liegt. `statements` erzeugt daraus die Stückliste (CycloneDX 1.5) und die
+- *Umgebung:* `pip install --require-hashes --no-deps -r
+  ares-backend/requirements-release-tool.lock` (Python 3.12, ausserhalb des
+  Images; `verify` braucht kein HSM).
+- *Hersteller:* `inventory` liest die Schichten des gebauten Images aus dem
+  OCI-Archiv. Jede Schicht wird am Digest geprüft, Code aus dem Image läuft
+  nie. Python-Dateien, die kein Paket aufführt oder die von der Prüfsumme ihres
+  Pakets abweichen, sperren. `statements` erzeugt daraus die Stückliste (CycloneDX 1.5) und die
   Build-Provenienz (SLSA v1), gebunden an den Image-Digest. Weicht das Image
   von der hashgebundenen Lock-Datei ab, entsteht nichts. `sign` signiert beide
   im HSM (PKCS#11, ECDSA P-256, Schlüssel nicht exportierbar). Einen Weg mit
   Schlüsseldatei gibt es nicht.
 - *Institut, Aufnahme:* `verify --stage intake` prüft das Bündel gegen die
-  Freigabedatei des Instituts, bevor jemand entscheidet.
+  Freigabedatei des Instituts, bevor jemand entscheidet. Die Stückliste muss dem
+  offiziellen Schema CycloneDX 1.5 entsprechen; es liegt mit fester Prüfsumme
+  bei (`scripts/schemas/cyclonedx-1.5`).
+- *Grenze:* Das Inventar vergleicht Dateien mit den Angaben im Image selbst
+  (`RECORD`). Es erkennt fremde und veränderte Inhalte, aber keinen Builder, der
+  Paketinhalt und Prüfsumme gemeinsam fälscht, und keinen manipulierten
+  Bytecode in `__pycache__`. Dagegen stehen die zugelassene Build-Umgebung
+  (`allowed_builders`) und ihr Schutz beim Hersteller.
 - *Institut, Rollout:* `verify --stage rollout --deployment <gerendert>.yaml`
   verlangt zusätzlich, dass genau dieser Digest freigegeben ist und jeder
   Container per Digest darauf zeigt. Exit 0 heisst geprüft, Exit 2 gesperrt
