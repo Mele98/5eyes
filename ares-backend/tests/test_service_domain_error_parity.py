@@ -25,6 +25,10 @@ den Kontext-Formen seiner Aufrufer.
 Je Pfad: Status, SHA-256 der rohen Body-Bytes, SHA-256 aller Header (ohne
 ``X-Process-Time-Ms``). ``tests/fixtures/service_domain_error_responses.json``
 wurde auf dem Stand VOR der Umstellung erzeugt und bleibt unveraendert.
+
+Nachtrag H-226 B3c (AC-37): Die Standard-CSP verlor ``'unsafe-inline'`` in
+``script-src``. Nur die Header-Hashes wurden neu erfasst; Status, Reason-Code und
+Body-Hash blieben unveraendert. Gegenprobe: mit der alten CSP passt der alte Stand.
 """
 from __future__ import annotations
 

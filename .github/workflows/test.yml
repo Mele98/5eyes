@@ -714,7 +714,8 @@ jobs:
   postgres-rls:
     name: Postgres RLS Adversarial Tests
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    # 2026-12-09: Job braucht ~11 min (PR 990) und lief auf PR 989 ins Limit 12.
+    timeout-minutes: 25
 
     services:
       postgres:
