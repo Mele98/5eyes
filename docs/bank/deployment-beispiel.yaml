@@ -40,6 +40,8 @@ data:
   ERASURE_JOURNAL_DIR: "/var/lib/ares/erasure-journal"  # persistentes Volume, NICHT im DB-Backup (AC-68)
   ERASURE_JOURNAL_HEAD_DIR: "/var/lib/ares/erasure-head"  # getrennt vom Journal, WORM-geeignet (C-H272-02)
   # ERASURE_JOURNAL_KEY: aus dem Secret-Speicher (Base64, >= 32 Byte), nie im Repository
+  # SIEM-Export (telemetry.siem_target, telemetry.export_gate; AC-53/AC-54): SIEM_EXPORT_ENABLED, SIEM_OTLP_URL,
+  # SIEM_EXPORT_TIMEOUT_SECONDS, SIEM_EXPORT_GATE; SIEM_CA_FILE, SIEM_CLIENT_CERT_FILE, SIEM_CLIENT_KEY_FILE als Secret-Mount
   KEK_PROVIDER: "pkcs11"  # HSM des Instituts (H-226 B2b); "local" ist in Produktion verboten
   KEK_PKCS11_LIBRARY: "${ARES_PKCS11_LIBRARY}"  # Pfad der Bibliothek des HSM-Herstellers (Volume)
   KEK_PKCS11_TOKEN_LABEL: "${ARES_PKCS11_TOKEN_LABEL}"

@@ -765,6 +765,17 @@ class Settings(BaseSettings):
     import_max_payload_bytes: int | None = None
     import_max_records: int | None = None
     import_staging_retention_hours: int | None = None
+    # H-226 B9 (AC-53/AC-54): Export der Auditkette an das SIEM des Instituts
+    # (telemetry.siem_target). CA-Datei des Instituts, Client-Zertifikat und
+    # -Schluessel als Dateien aus dem Secret-Mount. siem_export_gate entscheidet,
+    # ob ein Ausfall das Fachgeschaeft sperrt (telemetry.export_gate).
+    siem_export_enabled: bool = False
+    siem_otlp_url: str = ""
+    siem_ca_file: str = ""
+    siem_client_cert_file: str = ""
+    siem_client_key_file: str = ""
+    siem_export_timeout_seconds: int | None = None
+    siem_export_gate: str = ""
     events_enabled: bool = False
     # Nur "ed25519" (asymmetrisch, Standard-Webhooks "v1a"); bilaterales HMAC ist
     # nicht freigegeben (events.signature_mode).
@@ -1246,6 +1257,14 @@ class Settings(BaseSettings):
             raise ValueError(problem)
         return self
 
+    # H-226 B9: SIEM-Export (nach Serverprofil).
+    @model_validator(mode='after')
+    def validate_siem_export(self):
+        problem = _siem_export_problem(self)
+        if problem:
+            raise ValueError(problem)
+        return self
+
     # H-226 B4a: nach Serverprofil und Schluesselprovider.
     @model_validator(mode='after')
     def validate_machine_access(self):
@@ -1629,6 +1648,34 @@ def _events_problem(cfg: "Settings") -> str | None:
                 "und events_delivery_timeout_seconds (1-60) sind Institutswerte (events.delivery_policy).")
     if not cfg.events_replay_tolerance_seconds or cfg.events_replay_tolerance_seconds < 1:
         return "WEBHOOK_REPLAY_POLICY_MISSING: events_replay_tolerance_seconds ist Pflicht (events.replay_policy)."
+    return None
+
+
+def _siem_export_problem(cfg: "Settings") -> str | None:
+    """H-226 B9: SIEM-Export nur mit gepruefter Zielidentitaet (fail-closed)."""
+    if not cfg.siem_export_enabled:
+        return None
+    if not cfg.server_profile:
+        return "SIEM_EXPORT_REQUIRES_SERVER_PROFILE: siem_export_enabled gilt nur im Serverprofil."
+    from urllib.parse import urlsplit
+
+    try:
+        target = urlsplit(cfg.siem_otlp_url)
+        valid = (target.scheme == "https" and bool(target.hostname) and target.port != 0 and not target.username
+                 and not target.password and not target.query and not target.fragment)
+    except ValueError:
+        valid = False
+    files = (cfg.siem_ca_file, cfg.siem_client_cert_file, cfg.siem_client_key_file)
+    if not valid or not all(str(f or "").strip() for f in files):
+        return ("SIEM_TARGET_UNCONFIGURED: siem_otlp_url (https, ohne Zugangsdaten), siem_ca_file, "
+                "siem_client_cert_file und siem_client_key_file sind Pflicht (telemetry.siem_target).")
+    if not cfg.siem_export_timeout_seconds or not 1 <= cfg.siem_export_timeout_seconds <= 60:
+        return "SIEM_TARGET_UNCONFIGURED: siem_export_timeout_seconds (1-60) ist Pflicht (telemetry.siem_target)."
+    if not cfg.siem_export_gate:
+        return "TELEMETRY_GATE_UNDECIDED: siem_export_gate ist ein Entscheid des Instituts (telemetry.export_gate)."
+    if cfg.siem_export_gate != "continue":
+        return ("TELEMETRY_GATE_NOT_SUPPORTED: In diesem Release ist nur siem_export_gate=continue enthalten "
+                "(ein Ausfall des Ziels sperrt das Fachgeschaeft nicht).")
     return None
 
 

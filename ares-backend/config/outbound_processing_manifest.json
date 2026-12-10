@@ -711,6 +711,33 @@
       "hosts_from_setting": "events_target_allowlist"
     },
     {
+      "id": "operator.siem_export",
+      "class": "operator_infrastructure",
+      "purpose": "SIEM des Instituts (nur im Serverprofil mit siem_export_enabled): Eintraege der Auditkette ohne Inhalte",
+      "personal_data": true,
+      "host_from_setting": "siem_otlp_url",
+      "requires_settings": [
+        "siem_export_enabled",
+        "siem_otlp_url"
+      ],
+      "transmitted_data": "Nummer, Hash und Vorgaenger-Hash der Auditkette, Zeitpunkt, Aktion, Objektart sowie Objekt-, Firmen- und Benutzer-ID; keine Namen, Feldwerte oder IP-Adressen",
+      "destination_country": {
+        "owner_field": "egress.operator.siem_export.destination_country",
+        "label": "Standort des SIEM des Instituts",
+        "kind": "country_list",
+        "blocking": "informational",
+        "channel": "operator.siem_export"
+      },
+      "guarantee": {
+        "status": "OPERATOR_INFRASTRUCTURE",
+        "reason": "Eigene Infrastruktur des Instituts (SIEM); der Standort wird im Register ausgewiesen, blockiert den Betrieb aber nicht"
+      },
+      "enforcement": "python_runtime_guard",
+      "code_references": [
+        "ares-backend/services/siem_export.py"
+      ]
+    },
+    {
       "id": "operator.backup_offsite",
       "class": "operator_infrastructure",
       "purpose": "Offsite-Replikation der verschluesselten Sicherung (rsync ueber SSH), nur wenn aktiviert",

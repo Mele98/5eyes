@@ -79,6 +79,25 @@ def _event_dispatcher(stop: threading.Event) -> None:
             logger.warning("Ereigniszustellung: Durchlauf %s", outcome)
 
 
+SIEM_EXPORT_INTERVAL_SECONDS = 15
+
+
+def _siem_exporter(stop: threading.Event) -> None:
+    """H-226 B9 (AC-53/AC-54): Auditkette an das SIEM. Ein Ausfall des Ziels
+    beendet den Worker nicht; die Position bleibt stehen und holt spaeter auf."""
+    from services.siem_export import SiemDeliveryError, run_cycle
+
+    def _cycle() -> None:
+        try:
+            run_cycle()
+        except SiemDeliveryError as exc:
+            logger.error("SIEM-Export nicht bestaetigt: %s", exc)
+            raise
+
+    while not stop.wait(SIEM_EXPORT_INTERVAL_SECONDS):
+        run_fenced_job(engine, "siem_export", _cycle)
+
+
 IMPORT_PURGE_INTERVAL_SECONDS = 3600
 
 
@@ -154,6 +173,8 @@ def run(stop: threading.Event) -> int:
         _start(_import_staging_purge, "ares-import-purge", stop)
         if settings.events_enabled:
             _start(_event_dispatcher, "ares-events", stop)
+        if settings.siem_export_enabled:
+            _start(_siem_exporter, "ares-siem", stop)
         logger.info("Worker aktiv (Schema-Sperre gehalten)")
         print(json.dumps({"status": "running"}), flush=True)
         stop.wait()

@@ -252,6 +252,8 @@ SYSTEM_ONLY_TABLES: frozenset[str] = frozenset({
     "kek_key_versions",
     # C-H276-03: Operation-IDs der Loeschvorgaenge (Journal-Abgleich).
     "erasure_journal_operations",
+    # H-226 B9: Position des SIEM-Exports (Nummer und Hash der Auditkette).
+    "siem_export_state",
     "market_data_validation_log",
     "tenants",
 })

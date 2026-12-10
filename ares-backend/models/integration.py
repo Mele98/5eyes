@@ -459,6 +459,25 @@ class KekKeyVersion(Base):
 for _ddl in _append_only_triggers(KekKeyVersion.__tablename__):
     event.listen(KekKeyVersion.__table__, "after_create", DDL(_ddl).execute_if(dialect="sqlite"))
 
+# --- H-226 B9: SIEM-Export (AC-53/AC-54) -------------------------------------------
+
+class SiemExportState(Base):
+    """Position des Exports je Ziel (``id`` = SHA-256 der Zieladresse): letzte
+    Nummer der Auditkette, deren Empfang das Ziel bestaetigt hat. Keine Inhalte."""
+
+    __tablename__ = "siem_export_state"
+
+    id = Column(String, primary_key=True)
+    last_sequence = Column(Integer, nullable=False)
+    last_hash = Column(String, nullable=False)
+    consecutive_failures = Column(Integer, nullable=False)
+    last_error = Column(String)
+    last_success_at = Column(String)
+    updated_at = Column(String, nullable=False)
+
+    __table_args__ = (CheckConstraint("last_sequence >= 0", name="ck_siem_export_state_sequence"),)
+
+
 class ErasureJournalOperation(Base):
     """C-H276-03: Operation-ID einer Loeschung, in derselben Transaktion wie die
     Loeschung geschrieben. Der Abgleich des Loeschjournals entscheidet daran,

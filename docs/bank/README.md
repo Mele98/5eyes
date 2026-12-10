@@ -407,8 +407,8 @@ Unter `/api/v1` gilt für alle Antworten:
 - *Log-Ausgabe blockiert nie (AC-55):* Logs laufen über eine begrenzte
   Warteschlange. Vorhandene Root-Ausgaben (z. B. aus einer Log-Konfiguration
   des Servers) werden hinter die Warteschlange verlegt; am Root-Logger bleibt
-  keine synchrone Ausgabe. Bei Rückstau wird verworfen und gezählt. Den Transport zum SIEM
-  übernimmt der Log-Collector der Plattform (`telemetry.siem_target`).
+  keine synchrone Ausgabe. Bei Rückstau wird verworfen und gezählt. Betriebslogs
+  holt der Log-Collector der Plattform.
 - *Kein Herstellerzugang (AC-59):* Menschen kommen nur über den
   Identitätsdienst des Instituts herein. Es gibt keine lokalen Konten und keine
   Datenbankrolle für Personen.
@@ -420,7 +420,34 @@ Unter `/api/v1` gilt für alle Antworten:
   daran gebunden und genau dieser Export gescannt.
 - *Herkunft und Freigabe des Images (AC-26, AC-61, AC-62, AC-64):* siehe
   „Release prüfen und freigeben“.
-- *Offen:* eigener Telemetrie-Export mit TLS-Identität (AC-53, AC-54).
+- *Sicherheitsereignisse an das SIEM (AC-53, AC-54):* siehe „SIEM-Export“.
+
+**SIEM-Export (B9, Teil 2):** Mit `SIEM_EXPORT_ENABLED=true` schickt der Worker
+jeden Eintrag der Auditkette als OTLP/HTTP-Log (JSON) an den Sammelpunkt des
+Instituts (`telemetry.siem_target`).
+
+- *Ziel:* `SIEM_OTLP_URL` (nur `https`), `SIEM_CA_FILE`, `SIEM_CLIENT_CERT_FILE`,
+  `SIEM_CLIENT_KEY_FILE` und `SIEM_EXPORT_TIMEOUT_SECONDS`. Ares vertraut nur der
+  CA-Datei des Instituts und weist sich mit dem Client-Zertifikat aus. Der
+  Sammelpunkt muss Client-Zertifikate verlangen, sonst kann ein Dritter ihm
+  Ereignisse unterschieben.
+- *Inhalt:* Nummer, Hash und Vorgänger-Hash, Zeitpunkt, Aktion, Objektart sowie
+  Objekt-, Firmen- und Benutzer-ID. Nie Namen, Feldwerte, IP-Adressen oder freie
+  Texte; Kennungen, die keine UUID und kein Hash sind, bleiben leer.
+- *Vollständigkeit:* Die Position rückt erst nach bestätigtem Empfang vor.
+  Derselbe Eintrag kann mehrfach ankommen; dedupliziert wird über
+  `ares.audit.id`. Ein neues Ziel erhält die Kette von Anfang an.
+- *Alarm:* `ares.audit.chain_ok=false` (Schweregrad ERROR) heisst, dass vor diesem
+  Eintrag etwas fehlt oder verändert wurde.
+- *Abgleich:* `scripts/siem_export.py reconcile --file <jsonl>` vergleicht die im
+  SIEM angekommenen Einträge mit der Auditkette. Fehlen am Ende der Kette
+  Einträge, zeigt das `status` (`exported_through`). Massgeblich bleibt die
+  Auditkette.
+- *Ausfall:* `SIEM_EXPORT_GATE` ist ein Entscheid des Instituts
+  (`telemetry.export_gate`). Dieses Release enthält nur `continue`: Das
+  Fachgeschäft läuft weiter, der Export holt auf. `block` verweigert den Start.
+- *Betriebslogs* (kein Teil der Auditkette) holt weiterhin der Log-Collector der
+  Plattform.
 
 **Release prüfen und freigeben (B9, Teil 2):** `scripts/container_release.py`
 läuft ausserhalb des Images und ohne Netzwerk. Ein Image bescheinigt seine
