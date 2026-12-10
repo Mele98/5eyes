@@ -77,7 +77,7 @@ def _clean() -> list[list[tuple[str, object]]]:
 
 
 def _archive(path: Path, layers: list, *, env=("PATH=/opt/venv/bin:/usr/bin",), packed=False, config=None,
-             edit=None, media: str = OCI_TAR) -> Path:
+             edit=None, media: str = OCI_TAR, index=None) -> Path:
     blobs: dict[str, bytes] = {}
 
     def add(data: bytes, media_type: str) -> dict:
@@ -94,6 +94,10 @@ def _archive(path: Path, layers: list, *, env=("PATH=/opt/venv/bin:/usr/bin",), 
     if edit:
         edit(manifest, blobs)
     top = add(json.dumps(manifest).encode(), "application/vnd.oci.image.manifest.v1+json")
+    if index is not None:  # wie im containerd-Speicher von Docker: Index um das Manifest
+        manifests = index({**top, "platform": {"architecture": "amd64", "os": "linux"}})
+        top = add(json.dumps({"schemaVersion": 2, "manifests": manifests}).encode(),
+                  "application/vnd.oci.image.index.v1+json")
     rows = [("index.json", json.dumps({"schemaVersion": 2, "manifests": [top]}).encode())]
     path.write_bytes(_tar(rows + [(f"blobs/sha256/{digest}", data) for digest, data in blobs.items()]))
     return path
@@ -122,6 +126,30 @@ def test_inventory_is_read_from_the_layers(inventory, packed):
     provenance = _statements(digest=result["image_digest"], inventory=result)[1]["predicate"]
     internal = provenance["buildDefinition"]["internalParameters"]
     assert internal["inventorySha256"] == cr._sha256(cr.canonical_json(result))
+
+
+ATTACHMENT = {"mediaType": "application/vnd.oci.image.manifest.v1+json", "digest": "sha256:" + "d" * 64, "size": 1,
+              "platform": {"architecture": "unknown", "os": "unknown"}}
+
+
+def test_index_with_one_image_and_builder_attachments(inventory):
+    """Fund aus dem CI-Lauf: Docker legt um das Manifest einen Index. Massgeblich
+    ist dessen Digest, denn darauf zeigt das Deployment."""
+    direct, indexed = inventory(), inventory(index=lambda image: [image, ATTACHMENT])
+    assert {**indexed, "image_digest": direct["image_digest"]} == direct
+    assert indexed["image_digest"] != direct["image_digest"]
+
+
+@pytest.mark.parametrize("index", [
+    lambda image: [image, {**image, "platform": {"architecture": "arm64", "os": "linux"}}],
+    lambda image: [image, {key: value for key, value in ATTACHMENT.items() if key != "platform"}],
+    lambda image: [image, {**ATTACHMENT, "platform": {"architecture": "unknown", "os": "linux"}}],
+    lambda image: [ATTACHMENT],
+    lambda image: [{**image, "size": 1}],
+    lambda image: [{**image, "digest": "sha256:" + "e" * 64}],
+], ids=["zwei-plattformen", "ohne-plattform", "halb-unbekannt", "nur-beilage", "groesse", "fehlt"])
+def test_index_must_name_exactly_one_image(inventory, index):
+    _blocked("RELEASE_INVENTORY_FAILED", lambda: inventory(index=index))
 
 
 def test_inventory_of_another_image_gets_no_statement(inventory):
