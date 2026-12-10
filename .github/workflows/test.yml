@@ -859,7 +859,7 @@ jobs:
           open(sys.argv[1], "w", encoding="utf-8").write("".join(blocks))
           PY
           pip install -q --require-hashes --no-deps -r "$d/hsm.lock"
-          ARES_PKCS11_TEST_PIN="$pin" python -m pytest tests/test_h226_b2b_pkcs11_hsm_live.py -v -rA -p no:randomly
+          ARES_PKCS11_TEST_PIN="$pin" python -m pytest tests/test_h226_b2b_pkcs11_hsm_live.py tests/test_h226_b9b_release_signing_hsm_live.py -v -rA -p no:randomly
 
       - name: PostgreSQL-TLS-Identitaet (H-226 B1, AC-20)
         working-directory: ares-backend

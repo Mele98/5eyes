@@ -415,6 +415,24 @@
       "purpose": "Ob ein Telemetrie-Exportausfall regulatorisch das Fachgeschaeft sperren muss",
       "value": null,
       "evidence_ref": null
+    },
+    {
+      "id": "release.signing_identity",
+      "package": "B9",
+      "decided_by": "owner",
+      "block_reason": "RELEASE_SIGNING_IDENTITY_MISSING",
+      "purpose": "Signierschluessel des Herstellers im HSM und seine veroeffentlichte Identitaet (key_id)",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "release.approval_policy",
+      "package": "B9",
+      "decided_by": "institute",
+      "block_reason": "RELEASE_POLICY_MISSING",
+      "purpose": "Freigabedatei des Instituts: Schluessel, Builder, Quellen, Mindest-Release, freigegebene und gesperrte Digests",
+      "value": null,
+      "evidence_ref": null
     }
   ]
 }

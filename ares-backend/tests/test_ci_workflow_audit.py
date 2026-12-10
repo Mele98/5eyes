@@ -465,5 +465,6 @@ def test_hsm_pkcs11_live_test_is_mandatory_in_ci(workflow_yaml):
     steps = workflow_yaml["jobs"]["postgres-rls"]["steps"]
     step = next(s for s in steps if "tests/test_h226_b2b_pkcs11_hsm_live.py" in s.get("run", ""))
     assert step["env"]["ARES_PKCS11_TEST_REQUIRED"] == "1"
+    assert "tests/test_h226_b9b_release_signing_hsm_live.py" in step["run"]  # B9, AC-61
     assert "softhsm2-util --init-token" in step["run"]
     assert "--require-hashes" in step["run"]

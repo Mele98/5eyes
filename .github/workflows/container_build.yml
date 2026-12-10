@@ -62,3 +62,24 @@ jobs:
         env:
           IMAGE: ares-server:ci
         run: bash ares-backend/container/ci_smoke.sh
+
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+
+      - name: Release-Weg am gebauten Image (AC-26/61/62/64, SoftHSM-Wegwerfschluessel)
+        env:
+          IMAGE: ares-server:ci
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq softhsm2 >/dev/null
+          python - "$RUNNER_TEMP/release-tool.lock" <<'PY'
+          import re, sys
+          names = "python-pkcs11|asn1crypto|cryptography|cffi|pycparser|pyyaml"
+          text = open("ares-backend/requirements-server.lock", encoding="utf-8").read()
+          blocks = re.findall(rf"^(?:{names})==.*?(?=^[^\s#]|\Z)", text, re.M | re.S)
+          assert len(blocks) == 6, len(blocks)
+          open(sys.argv[1], "w", encoding="utf-8").write("".join(blocks))
+          PY
+          pip install -q --require-hashes --no-deps -r "$RUNNER_TEMP/release-tool.lock"
+          bash ares-backend/container/ci_release_trust.sh

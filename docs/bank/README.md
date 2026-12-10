@@ -418,13 +418,46 @@ Unter `/api/v1` gilt für alle Antworten:
   byteweise, ZIP-Formate rekursiv; Platzhalter gelten nur exakt. In der CI
   exportiert Docker den tatsächlichen Kontext; das Manifest wird bytegenau
   daran gebunden und genau dieser Export gescannt.
-- *Offen (brauchen Registry, Signierschlüssel bzw. Freigabeprozess des
-  Instituts):*
-  - signierte Build-Provenienz, SBOM je Release und Prüfung vor dem Rollout
-    (AC-26, AC-64);
-  - Signierschlüssel im HSM (AC-61);
-  - Mindestversion gegen Rollback (AC-62);
-  - eigener Telemetrie-Export mit TLS-Identität (AC-53, AC-54).
+- *Herkunft und Freigabe des Images (AC-26, AC-61, AC-62, AC-64):* siehe
+  „Release prüfen und freigeben“.
+- *Offen:* eigener Telemetrie-Export mit TLS-Identität (AC-53, AC-54).
+
+**Release prüfen und freigeben (B9, Teil 2):** `scripts/container_release.py`
+läuft ausserhalb des Images und ohne Netzwerk. Ein Image bescheinigt seine
+eigene Echtheit nie selbst.
+
+- *Hersteller:* `inventory` liest aus dem gebauten Image, was wirklich darin
+  liegt. `statements` erzeugt daraus die Stückliste (CycloneDX 1.5) und die
+  Build-Provenienz (SLSA v1), gebunden an den Image-Digest. Weicht das Image
+  von der hashgebundenen Lock-Datei ab, entsteht nichts. `sign` signiert beide
+  im HSM (PKCS#11, ECDSA P-256, Schlüssel nicht exportierbar). Einen Weg mit
+  Schlüsseldatei gibt es nicht.
+- *Institut, Aufnahme:* `verify --stage intake` prüft das Bündel gegen die
+  Freigabedatei des Instituts, bevor jemand entscheidet.
+- *Institut, Rollout:* `verify --stage rollout --deployment <gerendert>.yaml`
+  verlangt zusätzlich, dass genau dieser Digest freigegeben ist und jeder
+  Container per Digest darauf zeigt. Exit 0 heisst geprüft, Exit 2 gesperrt
+  (mit Reason-Code). Der Schritt gehört als Pflichttor in die
+  Deployment-Pipeline des Instituts.
+- *Freigabedatei (`ares-release-policy/1`):* Alle Felder sind Pflicht,
+  unbekannte Felder sperren.
+
+  | Feld | Bedeutung |
+  |---|---|
+  | `signing_keys` | `key_id`, `public_key_pem`, `status` (`active` oder `revoked`) |
+  | `allowed_builders`, `allowed_sources` | zugelassene Build-Umgebung und Quelle |
+  | `minimum_release_sequence` | älteste zulässige Release-Nummer (Rollback-Sperre) |
+  | `approved_digests`, `blocked_digests` | freigegebene und gesperrte Images |
+
+- *Widerruf:* `status: revoked` sperrt rückwirkend alles, was mit diesem
+  Schlüssel signiert wurde. Ein Datum im Statement beweist nach einem
+  Schlüsselverlust nichts. Weiter benötigte Releases werden neu signiert.
+- *Nach einer Sicherheitslücke:* Mindest-Release erhöhen. Ältere Images
+  scheitern dann auch, wenn ihr Digest noch freigegeben ist.
+- *Noch zu liefern:* der Signierschlüssel des Herstellers im HSM
+  (`release.signing_identity`) und die Freigabedatei des Instituts
+  (`release.approval_policy`). Die CI belegt den ganzen Weg mit einem
+  Wegwerfschlüssel; das ist kein freigegebenes Release.
 
 **Betrieb: Worker-Koordination und Wiederherstellung (B8):**
 - *Worker-Lease (AC-30):* Höchstens ein Worker arbeitet; zusätzlich zur

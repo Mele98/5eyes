@@ -6,7 +6,7 @@
 # Secrets (DATABASE_URL je Rolle, TENANT_MASTER_KEK, SECRET_KEY) kommen aus dem
 # Secret-Store des Instituts, nie aus dem Image oder aus Argumenten.
 #
-# Reihenfolge je Release:
+# Reihenfolge je Release (0. Pruefung: scripts/container_release.py verify --stage rollout --deployment <diese Datei>):
 #   1. scripts/provision_postgres_roles.py --phase roles   (DBA, einmalig/idempotent)
 #   2. Job ares-migrate                                    (einziger DDL-Pfad)
 #   3. scripts/provision_postgres_roles.py --phase grants  (DBA, idempotent)
