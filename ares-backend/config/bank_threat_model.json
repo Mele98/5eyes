@@ -577,16 +577,20 @@
       "boundary": "TB-10",
       "stride": "T",
       "scenario": "Manipuliertes Container-Image oder Abhaengigkeit wird ausgerollt.",
-      "control": "Basis-Images per Digest, Abhaengigkeiten hashgebunden; Stueckliste und Provenienz entstehen nur, wenn das gebaute Image genau der Lock-Datei entspricht; beide signiert an den Image-Digest gebunden; scripts/container_release.py verify prueft vor dem Rollout gegen die Freigabedatei des Instituts und das gerenderte Deployment.",
+      "control": "Basis-Images per Digest, Abhaengigkeiten hashgebunden; Stueckliste und Provenienz entstehen nur, wenn die von aussen gelesenen Schichten des gebauten Images genau der Lock-Datei entsprechen; beide signiert an den Image-Digest gebunden; scripts/container_release.py verify prueft vor dem Rollout gegen die Freigabedatei des Instituts und das gerenderte Deployment.",
       "package": "B9",
       "status": "existing",
       "evidence": [
-        "ares-backend/tests/test_h226_b9b_container_release.py"
+        "ares-backend/tests/test_h226_b9b_container_release.py",
+        "ares-backend/tests/test_h226_b9b_image_layers.py"
       ],
       "evidence_tests": [
         "ares-backend/tests/test_h226_b9b_container_release.py::test_signed_release_with_sbom_and_provenance_is_accepted",
         "ares-backend/tests/test_h226_b9b_container_release.py::test_image_that_differs_from_the_lock_gets_no_statement",
         "ares-backend/tests/test_h226_b9b_container_release.py::test_manipulated_attestation_is_rejected",
+        "ares-backend/tests/test_h226_b9b_image_layers.py::test_no_code_from_the_image_is_executed",
+        "ares-backend/tests/test_h226_b9b_image_layers.py::test_content_outside_the_lock_is_found",
+        "ares-backend/tests/test_h226_b9b_image_layers.py::test_every_part_is_bound_to_the_digest",
         "ares-backend/tests/test_h226_b9b_container_release.py::test_signature_covers_the_exact_image",
         "ares-backend/tests/test_h226_b9b_container_release.py::test_every_container_must_point_to_the_verified_digest"
       ]
@@ -1233,7 +1237,7 @@
       "boundary": "TB-10",
       "stride": "R",
       "scenario": "Herkunft eines ausgerollten Images ist nicht nachweisbar.",
-      "control": "Signierte SLSA-Provenienz (Quelle, Commit, Builder, Lauf, Basis-Images, Lock-Dateien) und CycloneDX-Stueckliste aus dem gebauten Image je Release; beide sind Pflicht und aneinander gebunden.",
+      "control": "Signierte SLSA-Provenienz (Quelle, Commit, Builder, Lauf, Basis-Images, Lock-Dateien) und CycloneDX-Stueckliste aus den Schichten des gebauten Images je Release; beide sind Pflicht, aneinander gebunden und die Stueckliste ist gegen das gepinnte Schema geprueft.",
       "package": "B9",
       "status": "existing",
       "evidence": [
@@ -1243,6 +1247,7 @@
         "ares-backend/tests/test_h226_b9b_container_release.py::test_statements_describe_image_source_and_base_images",
         "ares-backend/tests/test_h226_b9b_container_release.py::test_both_attestations_are_mandatory",
         "ares-backend/tests/test_h226_b9b_container_release.py::test_sbom_of_another_build_is_rejected",
+        "ares-backend/tests/test_h226_b9b_container_release.py::test_signed_but_invalid_cyclonedx_is_rejected",
         "ares-backend/tests/test_h226_b9b_container_release.py::test_unapproved_builder_or_source_is_rejected"
       ]
     },

@@ -73,15 +73,5 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -qq && sudo apt-get install -y -qq softhsm2 >/dev/null
-          python - "$RUNNER_TEMP/release-tool.lock" <<'PY'
-          import re, sys
-          names = "python-pkcs11|asn1crypto|cryptography|cffi|pycparser|pyyaml"
-          blocks = []
-          for lock, wanted in (("server", names), ("release", "packaging")):
-              text = open(f"ares-backend/requirements-{lock}.lock", encoding="utf-8").read()
-              blocks += re.findall(rf"^(?:{wanted})==.*?(?=^[^\s#]|\Z)", text, re.M | re.S)
-          assert len(blocks) == 7, len(blocks)
-          open(sys.argv[1], "w", encoding="utf-8").write("".join(blocks))
-          PY
-          pip install -q --require-hashes --no-deps -r "$RUNNER_TEMP/release-tool.lock"
+          pip install -q --require-hashes --no-deps -r ares-backend/requirements-release-tool.lock
           bash ares-backend/container/ci_release_trust.sh

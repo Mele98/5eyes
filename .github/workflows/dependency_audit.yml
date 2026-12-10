@@ -67,6 +67,13 @@ jobs:
           echo '## pip-audit ares-backend/requirements-server.lock' >> "$GITHUB_STEP_SUMMARY"
           pip-audit -r ares-backend/requirements-server.lock --require-hashes --disable-pip -f markdown --desc off | tee -a "$GITHUB_STEP_SUMMARY"
 
+      # H-226 B9: Werkzeug fuer Freigabe und Pruefung des Server-Images, hashgebunden.
+      - name: pip-audit requirements-release-tool.lock (blockierend)
+        shell: bash
+        run: |
+          echo '## pip-audit ares-backend/requirements-release-tool.lock' >> "$GITHUB_STEP_SUMMARY"
+          pip-audit -r ares-backend/requirements-release-tool.lock --require-hashes --disable-pip -f markdown --desc off | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: pip-audit requirements-sqlcipher.txt (blockierend)
         shell: bash
         run: |
