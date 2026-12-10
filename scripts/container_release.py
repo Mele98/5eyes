@@ -239,16 +239,28 @@ def _apply_layer(tree: dict[str, Entry], stream: BinaryIO) -> None:
             tree[path] = entry
 
 
+def _image_manifest(archive: tarfile.TarFile, digest: str) -> dict:
+    """Manifest des einen Images unter ``digest``. Ein Index darf daneben nur Beilagen
+    des Builders enthalten: ``unknown/unknown`` startet keine Laufzeitumgebung."""
+    top = strict_json(archive.extractfile(f"blobs/sha256/{digest[7:]}").read(), "RELEASE_INVENTORY_FAILED", "Manifest")
+    if "manifests" not in top:
+        return top
+    images = [row for row in top["manifests"]
+              if row.get("platform") != {"architecture": "unknown", "os": "unknown"}]
+    if len(images) != 1 or "layers" in top:
+        raise _unreadable("Das Archiv enthaelt nicht genau ein Image.")
+    return strict_json(_blob(archive, images[0]).read(), "RELEASE_INVENTORY_FAILED", "Manifest")
+
+
 def read_image(path: Path) -> tuple[str, dict, dict[str, Entry]]:
     """(Digest, Konfiguration, Dateibaum) eines OCI-Archivs; jedes Teil digestgeprueft."""
     digest = oci_archive_digest(path)
     tree: dict[str, Entry] = {}
     try:
         with tarfile.open(path) as archive:
-            manifest = strict_json(archive.extractfile(f"blobs/sha256/{digest[7:]}").read(),
-                                   "RELEASE_INVENTORY_FAILED", "Manifest")
+            manifest = _image_manifest(archive, digest)
             if not isinstance(manifest.get("layers"), list) or not manifest["layers"]:
-                raise _unreadable("Das Archiv enthaelt kein einzelnes Image (Manifest ohne Schichten).")
+                raise _unreadable("Manifest ohne Schichten.")
             config = strict_json(_blob(archive, manifest.get("config")).read(), "RELEASE_INVENTORY_FAILED",
                                  "Konfiguration")
             diff_ids = config["rootfs"]["diff_ids"]
