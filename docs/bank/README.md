@@ -1,0 +1,597 @@
+# Ares im Selbstbetrieb durch ein Institut
+
+Stand: 2026-12-06 (H-226 B0). Dieses Dokument richtet sich an Architektur,
+Informationssicherheit, Betrieb und Compliance eines Instituts, das Ares in
+der eigenen Infrastruktur betreiben und an eigene Systeme anbinden will.
+
+**Status:** Architekturgrundsätze gemäss ADR-016, Umsetzung in Paketen B1–B9.
+Die Verantwortungsmatrix (§4) ist ein **Vorschlag** bis zur Freigabe durch
+Owner und Institut (`governance.responsibility_matrix_approval`).
+
+**Zulassungsgates (ADR-016 E16):** echte Kundendaten eines Instituts erst nach
+abgeschlossenem B5 (Integrationskernel mit Fremdzuordnung und Sync-Ledger),
+Importe aus Fremdsystemen erst nach abgeschlossenem B6. Menschen nur über B3,
+Maschinen nur über B4. Vorher ist der Selbstbetrieb nur mit synthetischen
+Testdaten zulässig.
+
+## 1. Bausteine
+
+| Baustein | Quelle |
+|---|---|
+| Grundsatzentscheide E1–E16 | `docs/adr/ADR-016-bank-selbstbetrieb-integration.md` |
+| Betriebswerte des Instituts | `ares-backend/config/bank_operating_values.json` |
+| Datenhoheit je Feldgruppe | `ares-backend/config/bank_data_authority.json` |
+| Bedrohungsmodell und Missbrauchsfälle | `ares-backend/config/bank_threat_model.json` |
+| Prüfung der Register | `ares-backend/tests/test_h226_b0_bank_foundations.py` |
+
+Die Register sind maschinenlesbar und die einzige Quelle. Dieses Dokument
+erklärt sie, wiederholt aber keine Einzelwerte.
+
+## 2. Zielbild und Vertrauensgrenzen
+
+```text
+ Identitätsdienst ─(TB-02 OIDC)──┐            Verzeichnisdienst ─(TB-03 SCIM)─┐
+                                 v                                            v
+ Mitarbeitende ─(TB-01)──> [ Web-Replikate ]  <──(TB-04 mTLS + OAuth)── CRM / Kernsystem
+                                 │   /api/v1 Command Layer                    ^
+                                 │   Fachservices · Gates · RLS · Audit       │
+                                 v                                            │
+                         [ PostgreSQL ] <─(TB-06)── [ Worker ] ──(TB-05 signierte Webhooks)
+                                 ^                       │
+                         [ Migrator, einmalig ]          │
+                                                         v
+            Schlüsselprovider (TB-07)    SIEM / Telemetrie (TB-08)
+            Betrieb & Support (TB-09)    Build & Registry (TB-10)
+```
+
+Jede Grenze TB-01 bis TB-10 hat im Bedrohungsmodell mindestens einen
+Missbrauchsfall mit Gegenmassnahme und Bau-Paket.
+
+## 3. Prozessarten
+
+| Prozess | Aufgabe | Rechte |
+|---|---|---|
+| Web | Benutzeroberfläche, interne API, `/api/v1` | App-Rolle, kein DDL, keine Scheduler |
+| Worker | Outbox, Importjobs, Betriebsjobs | Worker-Rolle, DB-Lease mit Fencing |
+| Migrator | Schemaänderung pro Release (Expand/Contract) | Migrator-Rolle, nur im Deployment-Job |
+
+### Start im Serverprofil (B1)
+
+Konfiguration ausschliesslich über Umgebung oder Secret-Mount. Gemeinsam für
+alle Prozesse: `SERVER_PROFILE=true`, `DATABASE_URL` (PostgreSQL, entfernt nur
+mit `sslmode=verify-full`), `DEPLOYMENT_MODE`, `DB_POOL_SIZE`,
+`DB_MAX_OVERFLOW`, `DB_CONNECT_TIMEOUT_SECONDS`, `DB_STATEMENT_TIMEOUT_MS`,
+`DB_LOCK_TIMEOUT_MS`, `DB_IDLE_IN_TRANSACTION_TIMEOUT_MS`, `KEK_PROVIDER` (B2). Fehlt einer dieser
+Betriebswerte, startet kein Prozess (Sperrcode aus dem Register).
+
+| Prozess | Start | Verhalten |
+|---|---|---|
+| Migrator | `PROCESS_ROLE=migrator python scripts/server_migrate.py` | einziger DDL-Pfad; Exit 0 mit Revision |
+| Web | `PROCESS_ROLE=web uvicorn main:app` | prüft Schema-Revision und RLS ohne DDL; Rolle mit Ownership, Superuser oder BYPASSRLS wird abgewiesen |
+| Worker | `PROCESS_ROLE=worker python scripts/server_worker.py` | kein HTTP; höchstens ein aktiver Worker je Schema (`WORKER_LEASE_HELD`) |
+
+Während eines Rollouts nennt `SCHEMA_COMPATIBLE_REVISIONS` die zusätzlich
+freigegebenen Schema-Revisionen der laufenden Version (Expand/Contract);
+die Readiness migriert nie selbst.
+
+### Datenbankrollen (B1b)
+
+`scripts/provision_postgres_roles.py` erzeugt das SQL der Rollenmatrix zur
+Prüfung durch die DBA (Standard) oder führt es mit `--apply --admin-env NAME`
+aus. Phase `roles` vor dem Migrator, Phase `grants` nach jedem Migratorlauf.
+
+| Rolle | Anmeldung | Rechte |
+|---|---|---|
+| `<p>_owner` | nie | besitzt Schema und alle Objekte |
+| `<p>_migrator` | ja | Mitglied von owner, arbeitet über `options=-c role=<p>_owner` |
+| `<p>_app` / `<p>_worker` | ja | lesen/schreiben, kein DDL, kein CREATE im Schema |
+| `<p>_runtime` | nie | Vertrauensrolle ohne eigene Rechte; Mitglieder: app, worker, owner |
+
+**Vertrauensrolle (B5d, AC-65):**
+- Die RLS-Policies werten die Sitzungsvariablen `app.tenant_id` und
+  `app.rls_bypass` nur für Mitglieder von `<p>_runtime` aus. Eine andere
+  Datenbankrolle, die das Institut später anlegt und berechtigt (zum Beispiel
+  für Auswertungen), sieht und schreibt in den Tabellen unter RLS nichts, auch
+  wenn sie die Variablen selbst setzt.
+- `DB_RLS_TRUST_ROLE` (Pflicht im Serverprofil) nennt die Rolle. Der Migrator
+  bindet die Prüffunktion daran und bricht ab, wenn die Rolle fehlt
+  (`RLS_TRUST_ROLE_MISSING`) oder er selbst nicht Mitglied ist
+  (`RLS_TRUST_ROLE_NOT_GRANTED`).
+- Web und Worker starten nur mit exakter Bindung (`SERVER_RLS_TRUST_UNBOUND`)
+  und eigener Mitgliedschaft (`SERVER_RLS_TRUST_NOT_GRANTED`).
+- `<p>_runtime` nie an weitere Rollen vergeben.
+- **Update auf ein Release mit B5d:** zuerst Phase `roles` erneut ausführen.
+  Sie legt `<p>_runtime` an und vergibt sie in derselben Transaktion an app,
+  worker und owner. Danach `DB_RLS_TRUST_ROLE` setzen und den Migrator starten.
+  Fehlt die Rolle, bricht der Migrator vor jeder Änderung ab. Bereits laufende
+  Prozesse behalten damit ihren Zugriff, weil ihre Rollen Mitglied sind, bevor
+  die neuen Policies gelten.
+
+Bewusst **keine Datenbankrolle für Personen** (Support, Prüfung, Export).
+Lesen, Prüfen und Exportieren laufen über die App (Rollen und Audit); das
+Betreiberkonto sieht keine Kundeninhalte. Direkte Plattformzugriffe
+protokolliert das Institut (`ops.privileged_read_audit_policy`).
+
+**Mandantentrennung aller Kundentabellen (B5f, AC-66, PG-002):**
+- Die 30 Tabellen mit Kunden- oder Mandatsbezug, die bisher nur über ihre
+  Eltern getrennt waren, tragen jetzt eine eigene `tenant_id` und stehen unter
+  FORCE RLS. Dazu gehören zum Beispiel Ziele, Cashflows, Sorgfaltspflichten,
+  Verträge, Risikoprofile und Empfehlungsläufe.
+- Den Mandanten setzt die Datenbank aus dem Eltern-Datensatz. Ein fremder
+  Eltern-Datensatz oder eine abweichend mitgegebene `tenant_id` wird
+  abgewiesen (`PG002_TENANT_MISMATCH`).
+- Altbestand wird beim Migratorlauf aus den Eltern gefüllt. Zeilen ohne
+  Eltern bleiben gesperrt, das heisst unter RLS für niemanden sichtbar, und
+  der Migrator meldet sie.
+- Systempfade über alle Mandanten (Schlüssel-Umverpackung im Migrator,
+  täglicher Kursabgleich der Positionen im Worker) laufen ausdrücklich im
+  Operator-Bypass.
+
+Alle Rollen sind NOSUPERUSER, NOBYPASSRLS, NOCREATEDB, NOCREATEROLE,
+NOREPLICATION; `PUBLIC` hat keine Rechte. Der Migrator verweigert in
+Staging/Produktion eine Superuser-Anmeldung und arbeitet nur, wenn die
+wirksame Rolle das Schema besitzt. Passwörter oder Zertifikate verwaltet das
+Institut ausserhalb des Skripts.
+
+### Schlüsselprovider (B2)
+
+Im Serverprofil ist ein Schlüsselprovider Pflicht (`KEK_PROVIDER`,
+Institutsentscheid `kms.provider_type`). Verpackt werden die Kundenschlüssel
+des PII-Tresors und die Mandantenschlüssel (TOTP-Geheimnisse,
+Freigabebindung): `akw1.<provider>.<version>.<…>`; die Zusatzdaten binden Zweck,
+Kunde bzw. Mandant, Provider und Version. Der Migrator verpackt Altbestand und
+rotiert auf die aktuelle Version (Zähler im JSON-Ergebnis, ohne
+Schlüsselmaterial). Fällt der Provider aus, sperrt jeder Zugriff typisiert
+(HTTP 503, E13); Web und Worker prüfen ihn beim Start.
+
+| `KEK_PROVIDER` | Einsatz |
+|---|---|
+| `pkcs11` | HSM des Instituts: `KEK_PKCS11_LIBRARY` (Pfad der PKCS#11-Bibliothek, als Volume eingebunden), `KEK_PKCS11_TOKEN_LABEL`, `KEK_PKCS11_PIN` (Secret), `KEK_PKCS11_KEY_LABEL_PREFIX`, `KEK_CURRENT_VERSION`, `KEK_PKCS11_TOKEN_SERIAL`, `KEK_PKCS11_LIBRARY_SHA256` (B2c). Schlüssel je Version heisst `<präfix><version>`, muss AES-256, sensitiv und nicht exportierbar sein (sonst `KEK_KEY_EXPORTABLE`). Ares verschlüsselt und entschlüsselt nur; Erzeugen, Rotieren und Löschen der Schlüssel macht das Institut unter Dual Control. |
+| `local` | Software-Schlüsselbund nur für Entwicklung und Test; in Produktion verboten. |
+| `kmip`, `kms` | in diesem Release nicht enthalten; Start verweigert. |
+
+Mit Provider ist im Serverprofil keine Master-KEK aus der Umgebung mehr nötig
+(nur noch einmalig als Quelle, um Altbestand umzuverpacken).
+
+**Identität des HSM und Register der Schlüsselversionen (B2c, AC-50/AC-51):**
+
+- *Feste Identität:* `KEK_PKCS11_TOKEN_SERIAL` (Seriennummer des Tokens) und
+  `KEK_PKCS11_LIBRARY_SHA256` (SHA-256 der Bibliothek, absoluter Pfad) sind
+  Pflicht. Eine andere Bibliothek wird nicht geladen, ein anderes Token nicht
+  geöffnet (`KEK_PROVIDER_IDENTITY_MISMATCH`).
+- *Register mit Vier-Augen:* Jede Schlüsselversion wird vor dem Gebrauch
+  registriert. Antrag und Freigabe stellen zwei verschiedene, angemeldete
+  Personen als Vier-Augen-Entscheid `kek_version_register` (`{"version": "v1"}`,
+  Rollen: `kms.dual_control` / `governance.dual_control_policy`). Der Migrator
+  vollzieht den freigegebenen Antrag genau einmal und nur bis zu seinem Ablauf;
+  die CLI nimmt keine Personenangaben entgegen:
+
+  ```
+  python scripts/kek_versions.py register --request-id <antrag>
+  python scripts/kek_versions.py list
+  ```
+
+  Dabei verpackt das HSM einen Zufallswert. Gespeichert werden nur der
+  Umschlag und der Hash, nie Schlüsselmaterial.
+- *Wer registriert:* Unter PostgreSQL darf nur der Schema-Owner registrieren,
+  also die Migrator-Verbindung. Web und Worker lesen nur. Die Einträge sind
+  unveränderlich und werden nie gelöscht.
+- *Prüfung vor dem Gebrauch:* Web, Worker und Migrator verwenden eine Version
+  erst, nachdem das HSM ihren Prüfumschlag wieder geöffnet hat. Ein
+  untergeschobenes HSM ohne den echten Schlüssel erhält so nie einen
+  Klartext-Schlüssel (`KEK_VERSION_UNVERIFIED`).
+- *Ohne Registrierung:* Ist die aktuelle Version nicht registriert, sperren
+  Start bzw. Migrator mit `KEK_VERSION_UNREGISTERED`.
+- *Erstinstallation:* Migrator laufen lassen (das Schema entsteht, danach
+  sperrt er), Version registrieren, Migrator erneut starten.
+- *Rotation:* Zuerst die neue Version registrieren, dann
+  `KEK_CURRENT_VERSION` umstellen.
+
+### Unternehmens-Login (B3a)
+
+Mitarbeitende melden sich über den Identitätsdienst des Instituts an (OIDC
+Authorization Code + PKCE, Client-Authentisierung `private_key_jwt`). Ares
+legt bei der ersten Anmeldung das Konto an und verknüpft es nur über
+(Issuer, Subject), nie über die E-Mail. Die Rolle kommt bei jeder Anmeldung
+aus den Gruppen, und zwar nur über stabile Gruppen-IDs. Unbekannte oder
+mehrdeutige Gruppen sperren. Jede Anmeldung steht mit Issuer und Subject in
+der Auditkette.
+
+| Einstellung | Bedeutung |
+|---|---|
+| `OIDC_ENABLED` | `true` nur im Serverprofil. |
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_AUTHORIZATION_ENDPOINT`, `OIDC_TOKEN_ENDPOINT`, `OIDC_JWKS`, `OIDC_CLOCK_SKEW_SECONDS` | Vertrauen in den Identitätsdienst (`idp.oidc_trust`); https Pflicht; JWKS ohne Netzabruf. |
+| `OIDC_CLIENT_PRIVATE_KEY`, `OIDC_CLIENT_KEY_ID` | Schlüssel von Ares für `private_key_jwt` (EC P-256 oder RSA ≥ 2048, Secret-Mount). |
+| `OIDC_TENANT_ID` | Mandant, an den dieser Identitätsdienst gebunden ist. |
+| `OIDC_GROUP_CLAIM`, `OIDC_GROUP_ROLE_MAP` | Gruppen-Claim und Abbildung `{"<Gruppen-ID>": "<Rolle>"}` (admin, advisor, readonly, portfolio_management, compliance_reviewer). |
+| `OIDC_ACCEPTED_ACR` | Authentisierungskontexte mit MFA, die die lokale TOTP-Pflicht ersetzen (`idp.mfa_assurance`). |
+| `OIDC_LOCAL_LOGIN` | `disabled` oder `super_admin_only` (`idp.emergency_accounts`); fehlt der Wert, startet Ares nicht. |
+| `OIDC_POST_LOGIN_PATH` | Pfad der Oberfläche, auf den nach der Anmeldung zurückgeleitet wird. |
+
+Weder der Autorisierungscode noch das ID-Token erscheinen in einer Ares-URL.
+Die Oberfläche erhält einen einmaligen Login-Code (60 s) im URL-Fragment und
+tauscht ihn per `POST /auth/oidc/exchange` gegen die Ares-Sitzung. Der
+Token-Endpunkt ist als ausgehender Kanal `operator.identity_provider`
+registriert.
+
+### Verzeichnisdienst über SCIM (B3b)
+
+Der Verzeichnisdienst des Instituts legt Mitarbeitende über `/scim/v2/Users`
+an und deaktiviert sie (SCIM 2.0, RFC 7643/7644). Er ruft als Machine
+Principal mit dem Scope `identities:provision` auf (Registrierung wie in B4a).
+Sein Mandant muss gleich `OIDC_TENANT_ID` sein. Veröffentlicht unter
+`/scim/v2/ServiceProviderConfig`:
+
+- **Anlegen:** `userName`, `externalId` (= Subject beim Identitätsdienst),
+  `displayName`/`name`, `active`. Die Verknüpfung läuft über Issuer und
+  `externalId`, also dieselbe wie beim Unternehmens-Login.
+- **Ändern:** nur `active` (PATCH). DELETE deaktiviert nur, es wird nichts
+  physisch gelöscht.
+- **Keine Rollen, Gruppen oder Passwörter über SCIM:** Die Rolle kommt
+  ausschliesslich aus der Gruppenabbildung bei der Anmeldung.
+- **Deaktivieren sperrt sofort:** Alle Access- und Refresh-Tokens der Person
+  werden ungültig, auch wenn sie später wieder aktiviert wird.
+- **Schutz vor Massen-Deprovisionierung:** `SCIM_MAX_DEACTIVATIONS_PER_HOUR`
+  (`idp.scim_bulk_change_policy`). Darüber antwortet Ares mit 429
+  `SCIM_BULK_LIMIT_REACHED` und ändert nichts.
+- **Prüfspur:** Jede Änderung steht mit `machine:<client_id>` in der Auditkette.
+
+In der Oberfläche erscheint bei aktivem Unternehmens-Login der Knopf
+**„Mit Firmen-Login anmelden“**; die lokale Ersteinrichtung wird dann nicht
+angeboten. Nach der Rückkehr tauscht die Oberfläche den Einmal-Code aus dem
+URL-Fragment gegen die Sitzung und entfernt ihn sofort aus der Adresszeile.
+Fehler werden verständlich angezeigt (z. B. fehlende Freigabe, fehlender
+zweiter Faktor).
+
+Offen: Rückkanal-Abmeldung und Sitzungsrichtlinie (`idp.session_policy`).
+
+### Maschinenzugänge (B4a)
+
+Integrationssysteme des Instituts (CRM, Kernsystem) melden sich als **Machine
+Principal** an, nie als Benutzer (ADR-016 E3/E17). Ares ist Resource Server:
+Der Autorisierungsserver des Instituts stellt per Client Credentials
+(`private_key_jwt`, ohne Refresh-Token) kurzlebige Access-Tokens im JWT-Profil
+(`typ` `at+jwt`) aus, die per **DPoP** an einen Schlüssel des Clients gebunden
+sind (`cnf.jkt`). Ares nimmt nur `Authorization: DPoP <token>` mit genau einem
+`DPoP`-Nachweis an; `Bearer` wird abgewiesen.
+
+| Einstellung | Bedeutung |
+|---|---|
+| `MACHINE_ACCESS` | `true` schaltet `/api/v1` ein; nur im Serverprofil. |
+| `MACHINE_TOKEN_ISSUER`, `MACHINE_TOKEN_AUDIENCE` | erwartete `iss`/`aud`. |
+| `MACHINE_TOKEN_JWKS` | öffentliche Signaturschlüssel des Autorisierungsservers (`{"keys": […]}`; EC P-256/ES256, RSA ≥ 2048/PS256 oder Ed25519/EdDSA); mehrere `kid` für die Rotation, kein Netzabruf. |
+| `MACHINE_TOKEN_MAX_LIFETIME_SECONDS`, `MACHINE_CLOCK_SKEW_SECONDS` | Institutswerte `machine.token_policy`; fehlen sie, startet Ares nicht (`MACHINE_TOKEN_POLICY_MISSING`). |
+| `MACHINE_SENDER_CONSTRAINT` | `dpop` (enthalten); `mtls` folgt in B4b; leer → `SENDER_CONSTRAINT_PROFILE_MISSING`. |
+| `PUBLIC_BASE_URL` | `https://…`; daraus prüft Ares die URL im DPoP-Nachweis (`htu`), nie aus Host-Headern. |
+
+Jeder Client ist in `machine_clients` registriert (Vier-Augen-Entscheid
+`machine_client_register`, siehe unten): `client_id`, **fester Mandant** (einzige Quelle des Mandanten),
+Scopes (`clients:read`, `clients:write`, `holdings:import`, `advice:read`,
+`documents:read`, `events:manage`; keiner erlaubt Freigaben, Signaturen oder
+Vier-Augen-Entscheide), Status und optional zugelassene DPoP-Schlüssel.
+Sperren oder Widerrufen macht alle bisher ausgestellten Tokens ungültig;
+Widerruf ist endgültig; ein gesperrter Client wird nur per Vier-Augen-Entscheid
+`machine_client_reactivate` wieder aktiv. `GET /api/v1/principal` dient als
+Einrichtungsprobe.
+
+**Vier-Augen-Entscheide (C-H260-01).** Registrieren und Wieder-Freigeben eines
+Integrationsclients sowie Feldhoheit sind nie zwei behauptete Namen in einem
+Aufruf, sondern zwei getrennte Anfragen zweier angemeldeter Personen:
+`POST /admin/dual-control/requests` (`{"action": …, "params": …}`, Person A)
+und `POST /admin/dual-control/requests/{id}/approve` bzw. `/reject` (Person
+B; A kann zurückziehen). Kein Feld benennt einen Akteur, es zählt nur das
+angemeldete Konto. Beide Konten müssen aktiv, nicht kompromittiert, im selben
+Mandanten und mit einer zugelassenen Rolle sein; im Serverprofil braucht jedes
+genau eine Unternehmensidentität (Issuer + Subject) – Antrag und Freigabe
+müssen verschiedene Konten **und** verschiedene Identitäten sein (Datenbank-
+CHECK). Antragsdaten sind unveränderlich, der Status wechselt genau einmal
+(Trigger), nichts wird gelöscht; Freigabe prüft Antragsteller, Ablauf und
+aktuellen Stand erneut und bewirkt die Änderung in derselben Transaktion.
+Zugelassene Rollen und Gültigkeit eines Antrags sind Institutswerte
+(`governance.dual_control_policy`, `DUAL_CONTROL_POLICY` als JSON
+`{"request_ttl_seconds": …, "roles": {"<aktion>": ["<rolle>", …]}}`); fehlt
+eine Aktion, ist sie gesperrt (`DUAL_CONTROL_POLICY_MISSING`). Die Endpunkte
+`/admin/dual-control/*` sind dem Firmen-Admin vorbehalten (vorgelagerte
+Rollensperre); die Regel darf deshalb nur `admin` nennen, sonst gilt sie als
+unvollständig. Ohne Regel bleibt die Liste lesbar, Anträge sind gesperrt. Die CLI
+`scripts/machine_clients.py` nimmt keine Personenangaben mehr entgegen (nur
+sperren, widerrufen, auflisten).
+**Rate-Limit (B4b):** `MACHINE_RATE_LIMIT_CLIENT_ROUTE_PER_MINUTE` und
+`MACHINE_RATE_LIMIT_TENANT_PER_MINUTE` sind Institutswerte (`machine.rate_limits`);
+fehlen sie, startet der Maschinenzugang nicht (`RATE_LIMIT_POLICY_MISSING`).
+Gezählt wird in der Datenbank, also gemeinsam über alle Web-Replikate;
+Überschreitung → HTTP 429 `MACHINE_RATE_LIMITED` mit `Retry-After`. Anfragen
+ohne gültiges Token begrenzt die vorgelagerte Plattform (Ingress/WAF).
+
+Noch offen: mTLS-Profil (DPoP genügt FAPI 2.0) sowie eine
+Verwaltungsoberfläche der Registrierung mit Eintrag in die Auditkette.
+
+### Integrations-API (B5a)
+
+Unter `/api/v1` gilt für alle Antworten:
+
+- **Fehler nach RFC 9457:** Jeder Fehler ist `application/problem+json` mit
+  stabiler `type`-URN (`urn:ares:problem:<REASON_CODE>`), `status`, `detail`,
+  `instance`, `reason_code` und `correlation_id`. Eingabewerte, Pfade oder
+  Schlüssel stehen nie darin.
+- **Schreibbefehle:** Sie verlangen `Idempotency-Key`. Gleicher Key mit
+  gleichem Inhalt liefert das gespeicherte Ergebnis (`Idempotent-Replayed:
+  true`); gleicher Key mit anderem Inhalt liefert 422
+  `IDEMPOTENCY_KEY_REUSED`. Aufbewahrung und maximale Key-Länge sind
+  Institutswerte (`API_IDEMPOTENCY_RETENTION_SECONDS`,
+  `API_IDEMPOTENCY_MAX_KEY_LENGTH`, `api.idempotency_policy`). Ohne sie ist
+  Schreiben gesperrt (`IDEMPOTENCY_POLICY_MISSING`), Lesen bleibt möglich.
+- **Lesende Ressourcen:** Sie tragen `ETag`; `If-None-Match` liefert 304.
+- **Fremdzuordnung** (`POST /api/v1/external-references`,
+  `GET /api/v1/external-references/{object_type}/{external_id}`): Ein
+  Integrationssystem ordnet seine Fremd-ID einem Ares-Objekt seines Mandanten
+  zu. Heute gibt es den Objekttyp `client`. Aufgelöst wird nur für dieselbe
+  Quelle und denselben Mandanten. Zuordnungen sind unveränderlich, eine
+  abweichende zweite Zuordnung sperrt (`SYNC_MAPPING_CONFLICT`). Jede Zuordnung
+  steht in der Auditkette.
+
+- **Kundenstammdaten lesen** (`GET /api/v1/clients/{ares_id}`,
+  `GET /api/v1/clients/by-external-id/{external_id}`, Scope `clients:read`):
+  feste Mindestauswahl (ID, Kundennummer, Name, Geburtsdatum, Sprache,
+  Wohnsitzland, Kundensegment, Änderungszeit) plus die eigenen Fremd-IDs, mit
+  `ETag`. Gelöschte Kunden gelten als nicht vorhanden. Bei eingeschränkter
+  Bearbeitung (Legal Hold, Sperre) wird nichts herausgegeben
+  (`API_EXPORT_RESTRICTED`). Jeder Abruf steht als EXPORT mit
+  `machine:<client_id>` in der Auditkette.
+
+- **Kundenstammdaten schreiben** (`PATCH /api/v1/clients/{ares_id}`, Scope
+  `clients:write`, B5c):
+  - *Feldhoheit:* Ein Integrationssystem schreibt nur Felder, für die ihm das
+    Institut die Feldhoheit erteilt hat (Vier-Augen-Entscheid
+    `field_authority`; jede Erteilung und jeder Entzug ist unveränderlich an
+    den Antrag und beide Benutzer gebunden). Ohne Erteilung: `CONNECTOR_AUTHORITY_UNAPPROVED`.
+  - *Obergrenze:* Erteilbar sind nur Anrede, Vorname, Name, Geburtsdatum,
+    Sprache, Wohnsitzland und Kanton (Feldgruppen `client.identity` und
+    `client.address_and_tax`). Alles andere führt ausschliesslich Ares
+    (`AUTHORITY_ARES_EXCLUSIVE`), insbesondere FIDLEG-Klassifizierung, Opting,
+    Berater, KYC und alle Freigaben (AC-03).
+  - *Idempotenz:* `If-Match` gehört zur Befehlsidentität – gleicher Key mit
+    anderem `If-Match` ist `IDEMPOTENCY_KEY_REUSED`. Identische Befehle laufen
+    nacheinander (PostgreSQL-Sperre vor der Key-Prüfung): genau eine Wirkung,
+    der zweite erhält das Ergebnis des ersten als Replay (C-H260-02/03).
+  - *Verlorene Änderungen:* `If-Match` mit dem `ETag` des letzten Lesens ist
+    Pflicht (`API_PRECONDITION_REQUIRED`, 428). Hat sich der Stand inzwischen
+    geändert, auch durch eine Korrektur in Ares, sperrt der Befehl ohne Wirkung
+    (`API_PRECONDITION_FAILED`, 412; AC-11).
+  - *Serverseitige Prüfung:* Die Werte werden mit denselben Regeln wie in der
+    Oberfläche geprüft (Wertelisten, Geburtsdatum, Kanton; AC-38). Bei eingeschränkter Bearbeitung sperrt der Befehl
+    (`API_PROCESSING_RESTRICTED`).
+  - *Sync-Ledger* (`GET /api/v1/sync-ledger/{id}`, nur eigene Einträge): Jede
+    Fachwirkung (Änderung, Fremdzuordnung) steht unveränderlich mit Quelle,
+    Objekt, Feldnamen, Payload-Hash, Idempotency-Key und `ETag` vorher/nachher
+    im Ledger, ohne Feldwerte, und mit `machine:<client_id>` in der Auditkette
+    (AC-32).
+
+**Betriebssicherheit (B9, Teil 1):**
+- *Logs ohne Geheimnisse und Personendaten (AC-25):* Jeder Log-Eintrag aller
+  Komponenten, auch der Zugriffslogs, wird beim Erzeugen und beim Formatieren
+  bereinigt: Tokens, Schlüssel, Zugangsdaten, sensible Abfrageparameter,
+  AHV-Nummern, IBAN und E-Mail-Adressen. Gequotete Werte werden vollständig
+  bis zum Abschlusszeichen geschwärzt (auch mit Leerzeichen, Escapes und
+  Zeilenumbrüchen). Traceback und Stack werden schon beim Erzeugen bereinigt –
+  das schützt auch Handler, die später dazukommen. Der OAuth-Parameter `state`
+  wird nur in Anmelde-URLs geschwärzt. Kanarientests belegen jedes Muster.
+- *Log-Ausgabe blockiert nie (AC-55):* Logs laufen über eine begrenzte
+  Warteschlange. Vorhandene Root-Ausgaben (z. B. aus einer Log-Konfiguration
+  des Servers) werden hinter die Warteschlange verlegt; am Root-Logger bleibt
+  keine synchrone Ausgabe. Bei Rückstau wird verworfen und gezählt. Den Transport zum SIEM
+  übernimmt der Log-Collector der Plattform (`telemetry.siem_target`).
+- *Kein Herstellerzugang (AC-59):* Menschen kommen nur über den
+  Identitätsdienst des Instituts herein. Es gibt keine lokalen Konten und keine
+  Datenbankrolle für Personen.
+- *Keine Geheimnisse im Image (AC-63):* Der Build-Kontext ist eine Allowlist.
+  `scripts/build_context_manifest.py` bestimmt ihn wie Docker aus Dateisystem
+  und `.dockerignore` (auch unversionierte Dateien) und prüft jede Datei
+  byteweise, ZIP-Formate rekursiv; Platzhalter gelten nur exakt. In der CI
+  exportiert Docker den tatsächlichen Kontext; das Manifest wird bytegenau
+  daran gebunden und genau dieser Export gescannt.
+- *Offen (brauchen Registry, Signierschlüssel bzw. Freigabeprozess des
+  Instituts):*
+  - signierte Build-Provenienz, SBOM je Release und Prüfung vor dem Rollout
+    (AC-26, AC-64);
+  - Signierschlüssel im HSM (AC-61);
+  - Mindestversion gegen Rollback (AC-62);
+  - eigener Telemetrie-Export mit TLS-Identität (AC-53, AC-54).
+
+**Betrieb: Worker-Koordination und Wiederherstellung (B8):**
+- *Worker-Lease (AC-30):* Höchstens ein Worker arbeitet; zusätzlich zur
+  PostgreSQL-Sperre gilt eine Lease mit Ablauf und steigendem Fencing-Token.
+  - `WORKER_LEASE_SECONDS` und `WORKER_HEARTBEAT_SECONDS` (Heartbeat höchstens
+    Lease/2) sind Institutswerte.
+  - Verliert ein Worker die Lease, beendet er sich. Jede Systemsitzung bindet
+    beim Öffnen ihre Lease (Token, Halter) und prüft sie vor jedem Commit gegen
+    die Datenbank; ein erkannter Verlust wird markiert, nie gelöscht – keine
+    laufende Sitzung schreibt danach fest (C-H272-01). Webhooks: Prüfung vor
+    und nach dem Versand; Empfänger deduplizieren über `webhook-id`.
+  - Jede Job-Ausführung steht mit eindeutiger ID, Token und Ergebnis in
+    `job_executions`.
+  - Geordneter Stopp (C-H276-01): zuerst wird die Lease im Prozess
+    unwiderruflich gesperrt, dann enden alle Jobs (begrenzt,
+    `SHUTDOWN_JOIN_SECONDS`); erst danach wird die Lease freigegeben. Eine
+    verlorene oder geschlossene Lease wird im selben Prozess nie wieder
+    gültig. Läuft ein Job noch, endet der Worker mit Exit 3
+    (`WORKER_SHUTDOWN_TIMEOUT`) und gibt die Lease nicht frei.
+- *Löschjournal (AC-68, C-H272-02):* `ERASURE_JOURNAL_DIR`,
+  `ERASURE_JOURNAL_KEY` (Base64, ≥ 32 Byte, aus dem Secret-Speicher) und
+  `ERASURE_JOURNAL_HEAD_DIR` (getrennt vom Journal, WORM-geeignet) sind im
+  Serverprofil Pflicht. Das Journal liegt auf einem persistenten Volume und
+  **nicht** in den Datenbanksicherungen. Jede Zeile trägt Sequenz, Verkettung
+  zur Vorzeile und eine HMAC-Signatur; der Kopf (letzte Sequenz) ist eigens
+  signiert. Der Migrator legt beide bei der Erstinstallation an. Lesen prüft
+  Lückenlosigkeit, Reihenfolge, Verkettung, Signaturen und Kopf: fehlend,
+  gekürzt, umsortiert, verändert oder unlesbar sperrt Löschung und Restore
+  typisiert (`ERASURE_JOURNAL_*`), nie „keine Löschung“. Kann das Journal nicht
+  geschrieben werden, scheitert die Löschung.
+  - Jede Fortschreibung (Kunden-Löschung, Privacy-Vorgang, Aufbewahrungsablauf)
+    ist serialisiert: Datei-Sperre neben dem Journal und unter PostgreSQL ein
+    Advisory-Lock (C-H276-02).
+  - Zwei-Phasen-Protokoll (C-H276-03): zuerst die signierte Absicht
+    (`pending`, Operation-ID), dieselbe ID in derselben DB-Transaktion
+    (`erasure_journal_operations`), nach dem Commit `committed`, nach einem
+    Rollback `aborted`. Restore und Probe werten nur abgeschlossene Vorgänge.
+    Fehlt ein Abschluss (Absturz), sperren sie mit
+    `ERASURE_RECONCILIATION_REQUIRED`; der Migrator und jede weitere Löschung
+    gleichen gegen die lebende Datenbank ab. Scheitert der Abschluss nach dem
+    Commit, meldet die API `ERASURE_RECONCILIATION_REQUIRED` (503), nie einen
+    stillen Erfolg.
+  Aufbewahrung, Rotation und
+  Sicherung des Journals sind Werte des Instituts
+  (`dsg.erasure_journal_retention`); bis dahin wird nichts rotiert.
+- *Restore-Probe (AC-31, AC-60):* `scripts/server_restore_probe.py` prüft eine
+  wiederhergestellte Datenbank, bevor sie produktiv gesetzt wird:
+  - Schema-Revision und RLS;
+  - Auditkette und Mandantenzählung;
+  - Zugriff auf jeden Mandantenschlüssel;
+  - Integrität der Beratungsentscheide;
+  - offene Löschungen aus dem Journal.
+
+  Mit `--apply-erasures` werden offene Löschungen erneut angewendet. Exit 2
+  bedeutet: nicht produktiv setzen. PITR selbst betreibt die Plattform des
+  Instituts.
+
+**Importe aus Fremdsystemen (B6):**
+- *Ablauf* (Scope `clients:write`):
+  - `POST /api/v1/imports` nimmt einen Auftrag an
+    (`{"object_type": "client", "records": [...]}`), nur unkomprimiertes JSON.
+    Grössen- und Satzgrenze legt das Institut fest (`IMPORT_MAX_PAYLOAD_BYTES`,
+    `IMPORT_MAX_RECORDS`).
+  - Der Auftrag wirkt zunächst nicht. Jeder Satz erhält ein geplantes Ergebnis
+    (Vorschau, `GET /api/v1/imports/{id}`, ohne Feldwerte).
+  - Erst `POST /api/v1/imports/{id}/apply` übernimmt. Dabei wird jeder Satz
+    unter Sperre erneut geprüft und über denselben Kernel wie `PATCH` mit
+    Feldhoheit, Audit, Ledger und Ereignis geschrieben.
+- *Regeln je Satz:*
+  - Fremd-ID ohne Zuordnung: Quarantäne. Importe legen nie neue Kunden an.
+  - `source_version` nicht neuer als der zuletzt übernommene Stand: abgewiesen.
+  - Feld ohne Hoheit oder reines Ares-Feld: Quarantäne. Versiegelte und
+    Ares-eigene Stände sind nie Ziel (AC-12).
+  - Lokale Korrektur seit dem letzten Abgleich dieser Quelle: Quarantäne.
+  - Werte mit Formelzeichen am Anfang: abgewiesen (AC-15).
+  - Löschung im Quellsystem: ein Fall in `sync_cases`, nie eine physische
+    Löschung (AC-13).
+- *Datenminimierung:* Gestagte Inhalte werden nach der Übernahme geleert und
+  spätestens nach `IMPORT_STAGING_RETENTION_HOURS` im Worker entfernt.
+- Ohne diese Institutswerte nimmt die Schnittstelle nichts an
+  (`IMPORT_LIMIT_POLICY_MISSING`, `RETENTION_POLICY_MISSING`).
+
+**Ereignisse an Systeme des Instituts (B7, Webhooks):**
+- *Auslöser:* Ereignisse entstehen aus der Fachauditkette, in derselben
+  Transaktion wie die Änderung. Freigegeben sind:
+  - `client.created`, `client.updated`, `client.deleted`, `client.erased`;
+  - `mandate.created`, `mandate.updated`;
+  - `external_reference.created`;
+  - `risk_profile.created`.
+- *Inhalt:* Sie tragen nur Typ, Objekt-ID und Audit-Hash, nie Feldwerte. Das
+  Fremdsystem holt Details über die autorisierte API (AC-18).
+- *Signatur:* nach Standard Webhooks, asymmetrisch (`v1a`, Ed25519), mit den
+  Headern `webhook-id`, `webhook-timestamp` und `webhook-signature`.
+  Öffentliche Schlüssel und Toleranzfenster liefert
+  `GET /api/v1/events/signing-keys` (Scope `events:manage`). Den
+  Replay-Speicher führt der Empfänger (AC-17).
+- *Ziele:*
+  - nur `https` auf Port 443, Host aus `EVENTS_TARGET_ALLOWLIST`;
+  - keine Weiterleitungen;
+  - jede aufgelöste Adresse muss öffentlich routbar sein;
+  - verbunden wird mit der geprüften Adresse, TLS prüft den Hostnamen (AC-16).
+- *Abonnements (C-H270-01):* Anlegen (`webhook_subscribe`) und Wieder-
+  Aktivieren nach einer Abschaltung (`webhook_reactivate`) sind Vier-Augen-
+  Entscheide zweier angemeldeter Personen über `/admin/dual-control/requests`
+  (Rollen: `governance.dual_control_policy`). Abschalten bleibt sofort möglich
+  (`scripts/event_subscriptions.py status --set disabled`); die CLI nimmt keine
+  Personenangaben entgegen.
+- *Deduplizierung beim Empfänger:* `webhook-id` ist die stabile Ereignis-ID.
+  Verliert ein Worker seine Lease während des Versands, wird nichts als
+  zugestellt festgehalten und ein anderer Worker sendet dasselbe Ereignis mit
+  derselben `webhook-id` erneut – Empfänger müssen über diese ID
+  deduplizieren (Vertragsbestandteil).
+- *Zustellung im Worker* (AC-47, AC-48):
+  - Zeitlimit, Wiederholungsplan mit Jitter, danach Dead-Letter;
+  - Abschaltung des Ziels nach N Fehlschlägen in Folge;
+  - jeder Versuch steht unveränderlich im Zustell-Audit.
+- *Institutswerte:* Ohne sie startet Ares mit `EVENTS_ENABLED=true` nicht:
+  - `EVENTS_SIGNATURE_MODE=ed25519`, `EVENTS_SIGNING_KEY` (PEM, Secret) und
+    `EVENTS_SIGNING_KID`;
+  - `EVENTS_TARGET_ALLOWLIST`;
+  - `EVENTS_RETRY_SCHEDULE_SECONDS`, `EVENTS_DISABLE_AFTER_FAILURES` und
+    `EVENTS_DELIVERY_TIMEOUT_SECONDS`;
+  - `EVENTS_REPLAY_TOLERANCE_SECONDS`.
+
+**DSG-Löschung im Serverbetrieb (B5e, AC-67):** Die Anonymisierung eines
+Kunden (Tier A) lief bisher nur auf SQLite und brach auf PostgreSQL an der
+ersten Katalogabfrage ab. Sie arbeitet jetzt datenbankneutral im Firmenkontext.
+Offen ist AC-68 (B8): Nach einer Wiederherstellung einer älteren
+PostgreSQL-Sicherung müssen bereits erfolgte Löschungen erneut angewendet
+werden. Das Löschjournal im Serverbetrieb ist signiert und verkettet (B8).
+
+Offen in B5: Lebenszyklus der API-Versionen (`api.lifecycle_policy`,
+Owner-Entscheid).
+Konfliktfälle von Importen (Quarantäne, `source_version`, Tombstones) folgen
+mit B6.
+
+## 4. Verantwortungen (Vorschlag, nicht freigegeben)
+
+| Thema | Ares-Lieferant | Institut |
+|---|---|---|
+| Fachlogik, Gates, Auditkette, RLS-Richtlinien | verantwortlich | prüft |
+| Container-Image, SBOM, Provenienz, Sicherheitsupdates | verantwortlich | prüft und rollt aus |
+| Infrastruktur, Netz, Cluster, Datenbankplattform | berät | verantwortlich |
+| Backup, PITR, Replikation, Failover | liefert Restore-Probe | verantwortlich |
+| Identitätsdienst, Gruppen, MFA-Richtlinie | liefert Abbildung | verantwortlich |
+| Schlüsselprovider, Schlüsselzeremonie, Dual Control | liefert Schnittstelle | verantwortlich |
+| Betriebswerte im Register | stellt Felder und Sperren | entscheidet und belegt |
+| Rechtliche Einordnung, Aufbewahrung, Auslagerung | – | verantwortlich (mit Rechtsberatung) |
+| Zugriff des Lieferanten auf die Installation | nur nach Freigabe | entscheidet |
+
+Die Zuordnung ist eine vorgeschlagene Betriebsaufteilung, keine Zusage. Sie
+wird erst mit Evidenz zu `governance.responsibility_matrix_approval`
+verbindlich.
+
+## 5. Betriebswerte
+
+Das Register enthält absichtlich keine Werte. Jeder Eintrag nennt, wer
+entscheidet (`institute`, `owner`, `legal`, `owner_and_institute`), wofür
+der Wert dient und welcher Reason-Code sperrt, solange er fehlt. Ein Institut
+liefert die Werte in seiner Installation zusammen mit einer
+Evidenzreferenz (z. B. Richtliniennummer). Ares übernimmt keinen Wert
+stillschweigend.
+
+## 6. Datenhoheit
+
+- `ares_exclusive`: Beratung, Risikoprofil, Planung, KYC-Entscheide,
+  signierte Dokumente, Auditkette, Produktzulassung. Fremdsysteme lesen über
+  den Export, schreiben nie.
+- `external_claim`: KYC-Angaben aus dem Kernsystem werden als Behauptung mit
+  Quelle, Zeitpunkt, Gültigkeit und Evidenz übernommen. Sie ersetzen keine
+  Freigabe in Ares.
+- `connector_matrix`: Stammdaten, Beziehungen, Positionen, Kurse. Je
+  Connector wird pro Feld vereinbart, wer führt. Ohne Freigabe: Quarantäne.
+- Konten/Depots und Transaktionen sind eigene Gruppen mit
+  `model_status=planned`: Das kanonische Modell entsteht in B6; bis dahin
+  sperrt jeder Fremdwert (`IMPORT_MODEL_PENDING`).
+
+Konflikte, Tombstones, veraltete Quellversionen und unbekannte Kombinationen
+haben feste Regeln mit eigenem Reason-Code; die Auffangregel ist immer
+Quarantäne.
+
+## 7. Bedrohungsmodell
+
+STRIDE je Vertrauensgrenze: Jede Grenze deckt alle sechs Klassen ab, entweder
+mit Missbrauchsfällen oder mit einer begründeten Disposition
+(`stride_dispositions`, mit Verweis auf die tragenden Fälle). Status
+`existing` heisst: Gegenmassnahme gebaut und durch die genannten
+Testfunktionen (`evidence_tests`) belegt. Status `planned` heisst: wird im
+genannten Paket mit Negativtest geschlossen. Ein Paket ist erst abgeschlossen,
+wenn alle seine Fälle auf `existing` stehen.
+
+## 8. Was dieses Dokument nicht ist
+
+Keine Rechtsberatung, keine Zusage von Serviceleveln, keine Konformitäts-
+bescheinigung für OIDC, SCIM oder FAPI. Konformität wird erst mit den
+jeweiligen Testberichten in B3, B4 und B9 behauptet.
+
+Technischer RC noch nicht vorbereitet – NO-GO für echte Kunden.
