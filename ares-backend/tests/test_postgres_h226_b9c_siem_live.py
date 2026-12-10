@@ -5,6 +5,8 @@ Migrator-Schema, unprivilegierte Laufzeitrolle (Mitglied der Vertrauensrolle):
 * der Worker exportiert die globale Auditkette lueckenlos, obwohl jede Firma fuer
   sich nur ihre eigenen Eintraege sieht;
 * bleibt die Bestaetigung aus, rueckt die Position nicht vor;
+* steht die Position nach einer Wiederherstellung nicht mehr in der Kette, sperrt
+  der Export; ein Neubeginn waehrend des Versands wird nicht ueberschrieben;
 * geht die Worker-Lease waehrend des Versands verloren, wird nichts
   festgeschrieben -- der naechste Worker sendet dieselben Eintraege erneut.
 
@@ -118,3 +120,50 @@ def test_lost_lease_during_delivery_commits_nothing(siem_db):
     again: list[bytes] = []
     siem.run_cycle(sender=again.append)
     assert again == sent  # byte-gleich: der Empfaenger dedupliziert ueber ares.audit.id
+
+
+@pytest.mark.parametrize("change", [
+    "DELETE FROM audit_log WHERE sequence = (SELECT max(sequence) FROM audit_log)",
+    "UPDATE audit_log SET integrity_hash = repeat('9', 64) WHERE sequence = (SELECT max(sequence) FROM audit_log)",
+])
+def test_restored_database_blocks_until_the_operator_restarts(siem_db, change):
+    """C-H280-P2-01 auf PostgreSQL: aeltere Kette oder neu vergebene Nummer."""
+    from database import system_session
+    from services import siem_export as siem
+
+    for tenant in ("t-a", "t-b", "t-a"):
+        _emit(siem_db, tenant)
+    siem.run_cycle(sender=lambda _body: None)
+    position = _position(siem_db)
+    with siem_db["owner"].begin() as conn:
+        conn.execute(text("SELECT set_config('app.rls_bypass', 'on', true)"))
+        conn.execute(text("SET LOCAL session_replication_role = replica"))  # Unveraenderlichkeits-Trigger aus
+        assert conn.execute(text(change)).rowcount == 1
+    sent: list[bytes] = []
+    with pytest.raises(siem.SiemDeliveryError, match="cursor_not_in_chain"):
+        siem.run_cycle(sender=sent.append)
+    assert sent == [] and _position(siem_db) == position
+    with system_session() as db:
+        assert siem.status(db)["position_valid"] is False
+        siem.restart(db, actor="cli-operator")
+    assert siem.run_cycle(sender=sent.append) >= 3
+    with system_session() as db:
+        status = siem.status(db)
+    assert status["position_valid"] is True and status["pending"] == 0
+
+
+def test_second_worker_or_restart_during_delivery_keeps_the_newer_position(siem_db):
+    from database import system_session
+    from services import siem_export as siem
+
+    _emit(siem_db, "t-a")
+    siem.run_cycle(sender=lambda _body: None)
+    _emit(siem_db, "t-b")
+
+    def restart(_body):
+        with system_session() as other:
+            siem.restart(other, actor="cli-operator")
+
+    with pytest.raises(siem.SiemDeliveryError, match="cursor_changed"):
+        siem.run_cycle(sender=restart)
+    assert _position(siem_db) == 0

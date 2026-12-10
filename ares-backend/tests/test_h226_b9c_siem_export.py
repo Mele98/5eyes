@@ -234,7 +234,8 @@ def test_position_moves_only_after_confirmed_receipt(db, collector, status, answ
     assert siem.export_next(db) == 2  # dieselben Eintraege erneut, nichts uebersprungen
     assert [r["ares.audit.sequence"] for r in item.records()] == ["1", "2"]
     assert siem.status(db) | {"last_success_at": None} == {
-        "exported_through": 2, "pending": 0, "consecutive_failures": 0, "last_error": None, "last_success_at": None}
+        "exported_through": 2, "position_valid": True, "pending": 0, "consecutive_failures": 0, "last_error": None,
+        "last_success_at": None}
 
 
 def test_batches_continue_the_chain(db, collector, monkeypatch):
@@ -266,12 +267,123 @@ def test_a_removed_entry_becomes_an_alarm_not_a_silent_gap(db, collector, repair
         ("1", True, "INFO"), ("3", False, "ERROR"), ("4", True, "INFO")]
 
 
+def _rewrite_chain(db, *statements: str) -> None:
+    """Stellt einen anderen Datenstand her, wie ihn eine Wiederherstellung hinterlaesst."""
+    with db.get_bind().begin() as conn:
+        for (name,) in conn.execute(text("SELECT name FROM sqlite_master WHERE type='trigger' "
+                                         "AND tbl_name='audit_log'")).all():
+            conn.execute(text(f'DROP TRIGGER "{name}"'))
+        for statement in statements:
+            conn.execute(text(statement))
+    db.expire_all()
+
+
+RESTORED = {
+    "Kette kuerzer als die Position": ["DELETE FROM audit_log WHERE sequence > 2"],
+    "Kette leer": ["DELETE FROM audit_log"],
+    "Nummer mit anderem Inhalt": ["UPDATE audit_log SET integrity_hash = 'anders' WHERE sequence = 4"],
+    "Nummer fehlt, spaetere vorhanden": ["UPDATE audit_log SET sequence = 5 WHERE sequence = 4"],
+    "Nummer doppelt": ["UPDATE audit_log SET sequence = 4 WHERE sequence = 3"],
+    "Anfang mit Hash": ["UPDATE siem_export_state SET last_sequence = 0"],
+}
+
+
+@pytest.mark.parametrize("state", sorted(RESTORED))
+def test_position_outside_the_chain_blocks_visibly(db, collector, state):
+    """C-H280-P2-01: nach einer Wiederherstellung wird nie still uebersprungen."""
+    item = collector()
+    _audit(db, 4)
+    siem.export_next(db)
+    assert siem.status(db)["position_valid"] is True
+    item.bodies = []
+    _rewrite_chain(db, *RESTORED[state])
+    for attempt in (1, 2):
+        with pytest.raises(siem.SiemDeliveryError, match="cursor_not_in_chain"):
+            siem.export_next(db)
+        status = siem.status(db)
+        rows = db.execute(text("SELECT count(*) FROM audit_log")).scalar()
+        assert (status["position_valid"], status["last_error"]) == (False, "cursor_not_in_chain")
+        assert (status["consecutive_failures"], status["pending"]) == (attempt, rows)
+    assert item.bodies == []
+
+
+def test_status_reports_a_lost_position_before_the_worker_runs(db, collector):
+    collector()
+    _audit(db, 3)
+    siem.export_next(db)
+    _rewrite_chain(db, "DELETE FROM audit_log WHERE sequence = 3")
+    assert siem.status(db) | {"last_success_at": None} == {
+        "exported_through": 3, "position_valid": False, "pending": 2, "consecutive_failures": 0,
+        "last_error": "cursor_not_in_chain", "last_success_at": None}
+
+
+def test_restart_sends_the_whole_chain_again_and_is_audited(db, collector):
+    item = collector()
+    _audit(db, 4)
+    siem.export_next(db)
+    _rewrite_chain(db, "UPDATE audit_log SET integrity_hash = 'anders' WHERE sequence = 4")
+    item.bodies = []
+    assert siem.restart(db, actor="cli-operator") == {"status": "restarted", "previous_position": 4}
+    assert siem.export_next(db) == 5
+    last = item.records()[-1]
+    assert (last["ares.audit.sequence"], last["ares.audit.object_type"], last["ares.audit.action"]) == (
+        "5", "siem_export_state", "UPDATE")
+    assert siem.status(db)["position_valid"] and siem.status(db)["pending"] == 0
+
+
+def test_restart_during_delivery_is_not_overwritten(db, collector):
+    """Sonst spraenge die Position ueber den Neubeginn hinweg wieder nach vorn."""
+    collector()
+    _audit(db, 2)
+    siem.export_next(db)
+    _audit(db, 1)
+
+    def operator(_body):
+        with Session(bind=db.get_bind()) as other:
+            siem.restart(other, actor="cli-operator")
+
+    with pytest.raises(siem.SiemDeliveryError, match="cursor_changed"):
+        siem.export_next(db, sender=operator)
+    assert siem.status(db)["exported_through"] == 0
+    assert siem.export_next(db) == 4
+
+
+def test_command_line_reports_a_lost_position(db, collector, monkeypatch, capsys):
+    import contextlib
+
+    import database
+    from scripts import siem_export as cli
+
+    collector()
+    _audit(db, 2)
+    siem.export_next(db)
+    monkeypatch.setattr(database, "system_session", lambda: contextlib.nullcontext(db))
+    assert cli.main(["status"]) == 0
+    _rewrite_chain(db, "DELETE FROM audit_log WHERE sequence = 2")
+    assert cli.main(["status"]) == 2
+    assert json.loads(capsys.readouterr().out.splitlines()[-1])["position_valid"] is False
+    assert cli.main(["restart"]) == 0
+    assert cli.main(["status"]) == 0
+
+
 def test_a_new_target_receives_the_whole_chain(db, collector):
     collector()
     _audit(db, 2)
     siem.export_next(db)
     second = collector()
     assert siem.export_next(db) == 2 and len(second.records()) == 2
+
+
+def test_switching_back_continues_where_that_target_stopped(db, collector, monkeypatch):
+    first = collector()
+    _audit(db, 2)
+    siem.export_next(db)
+    collector()
+    _audit(db, 1)
+    assert siem.export_next(db) == 3
+    monkeypatch.setattr(settings, "siem_otlp_url", first.url, raising=False)
+    assert siem.export_next(db) == 1
+    assert [r["ares.audit.sequence"] for r in first.records()] == ["1", "2", "3"]
 
 
 def test_reconciliation_finds_missing_altered_and_injected_entries(db, collector):

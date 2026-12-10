@@ -1075,7 +1075,7 @@
       "boundary": "TB-08",
       "stride": "T",
       "scenario": "Sicherheitsereignisse werden unterwegs veraendert oder gefaelscht eingespielt.",
-      "control": "Beidseitig authentisiertes TLS; jeder Eintrag traegt Nummer, Hash und Vorgaenger-Hash der Auditkette; Position rueckt erst nach bestaetigtem Empfang vor; Luecken werden als Alarm exportiert; der Abgleich (scripts/siem_export.py reconcile) findet fehlende, veraenderte und eingespielte Eintraege; massgeblich bleibt die Fachauditkette.",
+      "control": "Beidseitig authentisiertes TLS; jeder Eintrag traegt Nummer, Hash und Vorgaenger-Hash der Auditkette; Position rueckt erst nach bestaetigtem Empfang vor und muss mit Nummer und Hash in der Auditkette stehen, sonst sperrt der Export sichtbar (Wiederherstellung); Luecken werden als Alarm exportiert; der Abgleich (scripts/siem_export.py reconcile) findet fehlende, veraenderte und eingespielte Eintraege; massgeblich bleibt die Fachauditkette.",
       "package": "B9",
       "status": "existing",
       "evidence": [
@@ -1085,6 +1085,8 @@
       "evidence_tests": [
         "ares-backend/tests/test_h226_b9c_siem_export.py::test_position_moves_only_after_confirmed_receipt",
         "ares-backend/tests/test_h226_b9c_siem_export.py::test_a_removed_entry_becomes_an_alarm_not_a_silent_gap",
+        "ares-backend/tests/test_h226_b9c_siem_export.py::test_position_outside_the_chain_blocks_visibly",
+        "ares-backend/tests/test_postgres_h226_b9c_siem_live.py::test_restored_database_blocks_until_the_operator_restarts",
         "ares-backend/tests/test_h226_b9c_siem_export.py::test_reconciliation_finds_missing_altered_and_injected_entries",
         "ares-backend/tests/test_postgres_h226_b9c_siem_live.py::test_worker_exports_the_global_chain_across_tenants",
         "ares-backend/tests/test_postgres_h226_b9c_siem_live.py::test_lost_lease_during_delivery_commits_nothing"

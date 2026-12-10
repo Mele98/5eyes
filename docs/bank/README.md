@@ -443,6 +443,14 @@ Instituts (`telemetry.siem_target`).
   SIEM angekommenen Einträge mit der Auditkette. Fehlen am Ende der Kette
   Einträge, zeigt das `status` (`exported_through`). Massgeblich bleibt die
   Auditkette.
+- *Nach einer Wiederherstellung:* Steht die gespeicherte Position nicht mehr mit
+  demselben Hash in der Auditkette, sendet Ares nichts mehr. `status` meldet
+  `position_valid: false` und endet mit Exit 2. `scripts/siem_export.py restart`
+  schickt die ganze Kette erneut; der Entscheid wird auditiert. Wurde die
+  Position mit der Datenbank zurückgesetzt, läuft der Export weiter. Einträge,
+  die das SIEM aus der verworfenen Zeit besitzt, meldet `reconcile` als
+  abweichend oder unbekannt. Beides gehört in den Ablauf jeder
+  Wiederherstellung.
 - *Ausfall:* `SIEM_EXPORT_GATE` ist ein Entscheid des Instituts
   (`telemetry.export_gate`). Dieses Release enthält nur `continue`: Das
   Fachgeschäft läuft weiter, der Export holt auf. `block` verweigert den Start.

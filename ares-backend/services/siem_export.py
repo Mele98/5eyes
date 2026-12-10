@@ -12,6 +12,10 @@ als OTLP/HTTP-Log (JSON) an den Sammelpunkt des Instituts:
   deduplizieren ueber ``ares.audit.id``. Nummer, Hash und Vorgaenger-Hash stehen in
   jedem Eintrag: Luecken und Umstellungen sind im SIEM erkennbar. Bricht die
   Kette schon in Ares, traegt der Eintrag ``ares.audit.chain_ok=false`` (ERROR).
+* **Wiederherstellung:** Nummer und Hash der Position muessen in der Auditkette
+  stehen. Fehlt der Eintrag oder traegt die Nummer einen anderen Hash (Datenbank
+  auf aelterem Stand, Nummern neu vergeben), sperrt der Export sichtbar mit
+  ``cursor_not_in_chain``, bis der Betrieb ``restart`` ausfuehrt.
 * **Massgeblich bleibt die Auditkette:** ``reconcile`` vergleicht, was im SIEM
   angekommen ist, mit der Kette und nennt fehlende, veraenderte und erfundene
   Eintraege.
@@ -46,6 +50,7 @@ logger = logging.getLogger("ares.siem")
 BATCH = 500
 MAX_BATCHES_PER_CYCLE = 20
 REPORT_MAX_LISTED = 100
+CURSOR_NOT_IN_CHAIN = "cursor_not_in_chain"
 _USER_AGENT = "Ares-SIEM/1"
 # Nur Kennungen dieser Form verlassen Ares; alles andere (Pfade, Dateinamen,
 # zusammengesetzte Schluessel) koennte Personenbezug tragen.
@@ -178,12 +183,24 @@ def target_id() -> str:
     return hashlib.sha256(settings.siem_otlp_url.encode("utf-8")).hexdigest()
 
 
+def _split_anchor(rows: list[AuditLog], last_sequence: int, last_hash: str) -> list[AuditLog]:
+    """Eintraege nach der Position. Verlangt genau den Eintrag, auf dem sie steht;
+    Position 0 ist der Anfang der Kette und hat keinen (C-H280-P2-01)."""
+    anchors = [row for row in rows if int(row.sequence) <= last_sequence]
+    expected = [last_hash] if last_sequence else []
+    if [str(row.integrity_hash or "") for row in anchors] != expected or (not last_sequence and last_hash):
+        raise SiemDeliveryError(CURSOR_NOT_IN_CHAIN)
+    return rows[len(anchors):]
+
+
 def _next_batch(db: Session, last_sequence: int, last_hash: str) -> list[tuple[dict, bool]]:
     """Naechste Eintraege mit dem Ergebnis der Kettenpruefung zum Vorgaenger. Die
     Nummer wird unter einer Sperre bis zum Commit vergeben; eine Luecke ist daher
-    nie ein noch laufender Vorgang, sondern ein fehlender Eintrag."""
-    rows = db.query(AuditLog).filter(AuditLog.sequence > last_sequence).order_by(
-        AuditLog.sequence).limit(BATCH).all()
+    nie ein noch laufender Vorgang, sondern ein fehlender Eintrag. Position und
+    Folgeeintraege kommen aus EINER Abfrage, also aus demselben Datenstand."""
+    rows = _split_anchor(
+        db.query(AuditLog).filter(AuditLog.sequence >= max(last_sequence, 1)).order_by(
+            AuditLog.sequence).limit(BATCH + 1).all(), last_sequence, last_hash)[:BATCH]
     out = []
     for row in rows:
         attributes = export_attributes(row)
@@ -192,6 +209,13 @@ def _next_batch(db: Session, last_sequence: int, last_hash: str) -> list[tuple[d
         out.append((attributes, chain_ok))
         last_sequence, last_hash = sequence, str(attributes["ares.audit.hash"])
     return out
+
+
+def _record_failure(db: Session, state: SiemExportState, error: SiemDeliveryError) -> None:
+    state.consecutive_failures = int(state.consecutive_failures) + 1
+    state.last_error = str(error)
+    state.updated_at = _iso_now()
+    db.commit()
 
 
 def export_next(db: Session, *, sender: Callable[[bytes], None] = send) -> int:
@@ -204,7 +228,13 @@ def export_next(db: Session, *, sender: Callable[[bytes], None] = send) -> int:
                                 updated_at=_iso_now())
         db.add(state)
         db.flush()
-    batch = _next_batch(db, int(state.last_sequence), str(state.last_hash))
+    position = (int(state.last_sequence), str(state.last_hash))
+    try:
+        batch = _next_batch(db, *position)
+    except SiemDeliveryError as exc:
+        logger.critical("SIEM-Export gesperrt: Position %s steht nicht in der Auditkette", position[0])
+        _record_failure(db, state, exc)
+        raise
     # Waehrend des Netzaufrufs ist keine Transaktion offen; der Commit prueft
     # zugleich die Worker-Lease (nie senden ohne gueltige Lease).
     db.commit()
@@ -215,14 +245,16 @@ def export_next(db: Session, *, sender: Callable[[bytes], None] = send) -> int:
     try:
         sender(payload([log_record(attributes, ok) for attributes, ok in batch]))
     except SiemDeliveryError as exc:
-        state.consecutive_failures = int(state.consecutive_failures) + 1
-        state.last_error = str(exc)
-        state.updated_at = _iso_now()
-        db.commit()
+        _record_failure(db, state, exc)
         raise
     broken = [attributes["ares.audit.sequence"] for attributes, ok in batch if not ok]
     if broken:
         logger.critical("Auditkette beim Export gebrochen (Nummern %s)", broken[:REPORT_MAX_LISTED])
+    # Waehrend des Versands neu gesetzt (restart): die alte Position gilt nicht mehr.
+    db.refresh(state, with_for_update=True)
+    if (int(state.last_sequence), str(state.last_hash)) != position:
+        db.rollback()
+        raise SiemDeliveryError("cursor_changed")
     last = batch[-1][0]
     state.last_sequence, state.last_hash = last["ares.audit.sequence"], last["ares.audit.hash"]
     state.consecutive_failures, state.last_error = 0, None
@@ -248,11 +280,37 @@ def run_cycle(*, sender: Callable[[bytes], None] = send) -> int:
 def status(db: Session) -> dict:
     state = db.get(SiemExportState, target_id())
     exported = int(state.last_sequence) if state else 0
-    pending = db.query(AuditLog.id).filter(AuditLog.sequence > exported).count()
-    return {"exported_through": exported, "pending": pending,
+    last_error = state.last_error if state else None
+    valid = True
+    try:
+        _split_anchor(db.query(AuditLog).filter(AuditLog.sequence == exported).limit(2).all() if exported else [],
+                      exported, str(state.last_hash) if state else "")
+    except SiemDeliveryError as exc:
+        # Was angekommen ist, laesst sich nicht mehr sagen: alles gilt als offen.
+        valid, last_error = False, str(exc)
+    pending = db.query(AuditLog.id).filter(AuditLog.sequence > (exported if valid else 0)).count()
+    return {"exported_through": exported, "position_valid": valid, "pending": pending,
             "consecutive_failures": int(state.consecutive_failures) if state else 0,
-            "last_error": state.last_error if state else None,
+            "last_error": last_error,
             "last_success_at": state.last_success_at if state else None}
+
+
+def restart(db: Session, *, actor: str) -> dict:
+    """Entscheid des Betriebs nach einer Wiederherstellung: die ganze Kette geht
+    erneut an das Ziel (Empfaenger deduplizieren ueber ``ares.audit.id``). Der
+    Entscheid steht selbst in der Auditkette."""
+    from services.audit import log
+
+    state = db.query(SiemExportState).filter(SiemExportState.id == target_id()).with_for_update().one_or_none()
+    previous = int(state.last_sequence) if state else 0
+    if state is not None:
+        state.last_sequence, state.last_hash = 0, ""
+        state.consecutive_failures, state.last_error = 0, None
+        state.updated_at = _iso_now()
+    log(db, user_id=actor, user_name=actor, table_name="siem_export_state", record_id=target_id(), action="UPDATE",
+        field_name="last_sequence", old_value=str(previous), new_value="0")
+    db.commit()
+    return {"status": "restarted", "previous_position": previous}
 
 
 def reconcile(db: Session, received: list[dict]) -> dict:
