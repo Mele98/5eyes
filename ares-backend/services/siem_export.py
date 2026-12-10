@@ -44,6 +44,7 @@ from core.logging_setup import redact
 from database import check_worker_fence, system_session
 from models.integration import SiemExportState
 from models.review import AuditLog
+from services.audit import log
 
 logger = logging.getLogger("ares.siem")
 
@@ -299,8 +300,6 @@ def restart(db: Session, *, actor: str) -> dict:
     """Entscheid des Betriebs nach einer Wiederherstellung: die ganze Kette geht
     erneut an das Ziel (Empfaenger deduplizieren ueber ``ares.audit.id``). Der
     Entscheid steht selbst in der Auditkette."""
-    from services.audit import log
-
     state = db.query(SiemExportState).filter(SiemExportState.id == target_id()).with_for_update().one_or_none()
     previous = int(state.last_sequence) if state else 0
     if state is not None:
