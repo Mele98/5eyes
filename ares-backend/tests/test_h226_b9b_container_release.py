@@ -48,9 +48,15 @@ class SoftSigner:
         return self.key.sign(message, ec.ECDSA(hashes.SHA256()))
 
 
+LINUX = {"os_name": "posix", "sys_platform": "linux", "platform_machine": "x86_64", "platform_system": "Linux",
+         "platform_python_implementation": "CPython", "implementation_name": "cpython", "python_version": "3.12",
+         "python_full_version": "3.12.0", "implementation_version": "3.12.0", "platform_release": "",
+         "platform_version": "", "extra": ""}
+
+
 def _inventory() -> dict:
-    lock = cr.locked_python((REPO / cr.LOCKFILES[0]).read_text(encoding="utf-8"))
-    return {"format": cr.INVENTORY_FORMAT, "python_version": "3.12.0",
+    lock = cr.locked_python((REPO / cr.LOCKFILES[0]).read_text(encoding="utf-8"), LINUX)
+    return {"format": cr.INVENTORY_FORMAT, "environment": LINUX, "python_version": "3.12.0",
             "venv": [[n, v] for n, v in sorted(lock.items())] + [["pip", "1.0"]], "base": [["pip", "1.0"]],
             "deb": [["libc6", "2.36-9+deb12u1", "amd64"]]}
 
@@ -123,6 +129,17 @@ def test_image_that_differs_from_the_lock_gets_no_statement(change):
         inventory["deb"] = []
     code = "RELEASE_INVENTORY_FAILED" if change == "empty" else "RELEASE_IMAGE_DIFFERS_FROM_LOCK"
     _blocked(code, lambda: _statements(inventory=inventory))
+
+
+def test_platform_markers_follow_the_image_not_the_checking_machine():
+    """Fund aus dem CI-Lauf am echten Image: ``colorama`` ist nur fuer Windows gesperrt."""
+    lock = (REPO / cr.LOCKFILES[0]).read_text(encoding="utf-8")
+    linux, windows = cr.locked_python(lock, LINUX), cr.locked_python(lock, {**LINUX, "sys_platform": "win32"})
+    assert "colorama" not in linux and "uvloop" in linux
+    assert "colorama" in windows and "uvloop" not in windows
+    inventory = _inventory()
+    inventory["venv"].append(["colorama", windows["colorama"]])
+    _blocked("RELEASE_IMAGE_DIFFERS_FROM_LOCK", lambda: _statements(inventory=inventory))
 
 
 def _tamper_payload(bundle: dict, index: int, edit) -> dict:

@@ -76,9 +76,11 @@ jobs:
           python - "$RUNNER_TEMP/release-tool.lock" <<'PY'
           import re, sys
           names = "python-pkcs11|asn1crypto|cryptography|cffi|pycparser|pyyaml"
-          text = open("ares-backend/requirements-server.lock", encoding="utf-8").read()
-          blocks = re.findall(rf"^(?:{names})==.*?(?=^[^\s#]|\Z)", text, re.M | re.S)
-          assert len(blocks) == 6, len(blocks)
+          blocks = []
+          for lock, wanted in (("server", names), ("release", "packaging")):
+              text = open(f"ares-backend/requirements-{lock}.lock", encoding="utf-8").read()
+              blocks += re.findall(rf"^(?:{wanted})==.*?(?=^[^\s#]|\Z)", text, re.M | re.S)
+          assert len(blocks) == 7, len(blocks)
           open(sys.argv[1], "w", encoding="utf-8").write("".join(blocks))
           PY
           pip install -q --require-hashes --no-deps -r "$RUNNER_TEMP/release-tool.lock"

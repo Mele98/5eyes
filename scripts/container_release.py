@@ -126,7 +126,7 @@ def _positive_int(value: object) -> bool:
 
 # Laeuft IM Image (dort gibt es keine Shell, nur den Interpreter).
 INVENTORY_CODE = r'''
-import importlib.metadata as m, json, platform, sysconfig
+import importlib.metadata as m, json, os, platform, sys, sysconfig
 def dists(path):
     return sorted({(d.metadata["Name"], d.version) for d in m.distributions(path=[path])})
 venv = sysconfig.get_paths()["purelib"]
@@ -141,14 +141,20 @@ with open("/var/lib/dpkg/status", encoding="utf-8") as fh:
         elif line[0] not in " \t":
             key, _, value = line.partition(":")
             row[key] = value.strip()
-print(json.dumps({"format": "ares-image-inventory/1", "python_version": platform.python_version(),
+environment = {"os_name": os.name, "sys_platform": sys.platform, "platform_machine": platform.machine(),
+               "platform_python_implementation": platform.python_implementation(), "platform_release": "",
+               "platform_system": platform.system(), "platform_version": "", "extra": "",
+               "python_version": ".".join(platform.python_version_tuple()[:2]),
+               "python_full_version": platform.python_version(), "implementation_name": sys.implementation.name,
+               "implementation_version": platform.python_version()}
+print(json.dumps({"format": "ares-image-inventory/1", "environment": environment, "python_version": platform.python_version(),
                   "venv": dists(venv), "base": dists(base), "deb": sorted(deb)}))
 '''
 
 
-def collect_inventory(image: str, docker: str = "docker") -> dict:
+def collect_inventory(image: str) -> dict:
     result = subprocess.run(
-        [docker, "run", "--rm", "--network", "none", "--read-only", "--tmpfs", "/tmp", image, "-c", INVENTORY_CODE],
+        ["docker", "run", "--rm", "--network", "none", "--read-only", "--tmpfs", "/tmp", image, "-c", INVENTORY_CODE],
         capture_output=True, text=True, check=False)
     if result.returncode != 0:
         raise ReleaseBlocked("RELEASE_INVENTORY_FAILED", "Das Image liess sich nicht inventarisieren.")
@@ -159,16 +165,23 @@ def _canonical_name(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
-def locked_python(lock_text: str) -> dict[str, str]:
-    found = re.findall(r"^([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]*\])?==([^\s\\;]+)", lock_text, re.MULTILINE)
-    return {_canonical_name(name): version for name, version in found}
+def locked_python(lock_text: str, environment: dict[str, str]) -> dict[str, str]:
+    """Pakete der Lock-Datei, deren Plattformbedingung in ``environment`` (Umgebung
+    des gebauten Images, nicht des pruefenden Rechners) gilt."""
+    from packaging.markers import Marker
+
+    found = re.findall(r"^([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]*\])?==([^\s\\;]+)(?:[ \t]*;([^\\\n]+))?",
+                       lock_text, re.MULTILINE)
+    return {_canonical_name(name): version for name, version, marker in found
+            if not marker.strip() or Marker(marker.strip()).evaluate(environment)}
 
 
 def check_inventory(inventory: dict, lock_text: str) -> None:
     """Das Image enthaelt genau die gesperrten Python-Pakete -- nicht mehr, nicht weniger."""
-    if inventory.get("format") != INVENTORY_FORMAT or not inventory.get("deb") or not inventory.get("venv"):
+    if inventory.get("format") != INVENTORY_FORMAT or not inventory.get("deb") \
+            or not inventory.get("venv") or not inventory.get("environment"):
         raise ReleaseBlocked("RELEASE_INVENTORY_FAILED", "Inventar ist unvollstaendig.")
-    locked = locked_python(lock_text)
+    locked = locked_python(lock_text, inventory["environment"])
     actual = {_canonical_name(name): version for name, version in inventory["venv"]}
     extra = {n for n in actual if n not in locked} - VENV_BOOTSTRAP
     missing = {n for n in locked if n not in actual}
