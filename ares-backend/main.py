@@ -15,6 +15,7 @@ from core.middleware import (
     DesktopLaunchGuardMiddleware,
     MaxBodySizeMiddleware,
     RequestContextMiddleware,
+    StagedRestoreWriteGate,
     install_exception_handlers,
 )
 from database import TenantDeploymentError, init_db
@@ -230,6 +231,9 @@ install_exception_handlers(app)
 # H11: Referenzdaten-Seeding nach dem Bootstrap-Admin (statt in GET-Pfaden).
 app.state.post_bootstrap_hooks = (seed_reference_data_at_bootstrap,)
 app.add_middleware(RequestContextMiddleware)
+# K-06: vorbereitete Wiederherstellung -> keine Aenderungen bis Neustart/Abbruch
+# (innerhalb von CORS, damit die Ablehnung im Browser lesbar bleibt).
+app.add_middleware(StagedRestoreWriteGate)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,

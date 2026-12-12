@@ -66,6 +66,10 @@ auf einem anderen PC oder Windows-Konto nicht öffnen.
   liegen); bei einer Sicherung von einem anderen PC zusätzlich Wiederherstellungsdatei und Passphrase.
   Ares prüft Prüfsumme, Signatur (falls konfiguriert), Integrität, Einzelfirmen-Regel und ob die
   Schlüssel die geschützten Daten öffnen. Erst beim nächsten Start wird eingespielt.
+  Solange eine Wiederherstellung vorbereitet ist, nimmt Ares keine Änderungen an (Antwort 409,
+  Banner «Eine Wiederherstellung ist vorbereitet. Bitte Ares jetzt neu starten oder die
+  Wiederherstellung abbrechen.»): sie lägen nach dem Neustart nur noch in der Sicherheitskopie.
+  Lesen, Abbrechen sowie An- und Abmelden bleiben möglich.
 - **Sicherheitskopie:** der bisherige Stand (Datenbank und Schlüsselablagen) liegt danach im Ordner
   `pre-restore-<Zeit>` neben der Datenbank und wird nie automatisch gelöscht.
 - **Neuer PC:** Ares installieren, ersten Admin anlegen, dann wie oben wiederherstellen. Nach dem

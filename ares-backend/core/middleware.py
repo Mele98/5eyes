@@ -19,7 +19,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from sqlalchemy.exc import IntegrityError
 
-from config import settings
+from config import restore_is_staged, settings
 from core.db_integrity import check_constraint_label, is_check_constraint_violation
 from core.goal_metric_contract import GoalMetricUncertified
 from core.reason_codes import DomainError, ReasonCode
@@ -260,6 +260,48 @@ class DesktopLaunchGuardMiddleware:
         await send({'type': 'http.response.start', 'status': status,
                     'headers': [(b'content-type', b'application/json'), (b'content-length', str(len(body)).encode())]})
         await send({'type': 'http.response.body', 'body': body})
+
+
+RESTORE_STAGED_CODE = 'RESTORE_STAGED_WRITES_BLOCKED'
+RESTORE_STAGED_MESSAGE = (
+    'Eine Wiederherstellung ist vorbereitet. Bitte Ares jetzt neu starten oder die Wiederherstellung abbrechen.'
+)
+
+
+class StagedRestoreWriteGate:
+    """K-06: solange eine Wiederherstellung vorbereitet ist, keine Aenderungen.
+
+    Beim naechsten Start ersetzt die Sicherung die Datenbank; alles, was bis
+    dahin geschrieben wuerde, laege nur noch in der Sicherheitskopie (stiller
+    Datenverlust). Darum lehnt diese eine Stelle jede zustandsaendernde Anfrage
+    (alles ausser GET/HEAD/OPTIONS) mit 409 ab. Ausgenommen ist nur, was man
+    zum Abbrechen oder Beenden braucht: Verwerfen/erneutes Vorbereiten der
+    Wiederherstellung sowie An-/Abmelden und Sitzungserneuerung (sonst koennte
+    ein abgemeldeter Admin nicht mehr abbrechen). Lesen bleibt moeglich.
+    """
+
+    SAFE_METHODS = frozenset({'GET', 'HEAD', 'OPTIONS'})
+    EXEMPT_PATHS = frozenset({
+        '/admin/system/db/restore',
+        '/admin/system/db/restore/cancel',
+        '/auth/login',
+        '/auth/logout',
+        '/auth/refresh',
+    })
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if (
+            scope['type'] == 'http'
+            and scope.get('method', 'GET').upper() not in self.SAFE_METHODS
+            and scope.get('path', '').rstrip('/') not in self.EXEMPT_PATHS
+            and restore_is_staged(settings)
+        ):
+            await DesktopLaunchGuardMiddleware._reject(send, 409, RESTORE_STAGED_CODE, RESTORE_STAGED_MESSAGE)
+            return
+        await self.app(scope, receive, send)
 
 
 class MaxBodySizeMiddleware:

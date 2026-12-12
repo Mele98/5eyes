@@ -3033,6 +3033,19 @@ def restore_db_file(cfg: "Settings") -> Path | None:
     return Path(str(cfg.db_path)).expanduser()
 
 
+def restore_is_staged(cfg: "Settings") -> bool:
+    """K-06: liegt eine vorbereitete Wiederherstellung vor (Marke vorhanden)?
+
+    Genau diese Marke loest beim naechsten Start ``apply_pending_restore`` aus;
+    bis dahin sperrt ``core.middleware.StagedRestoreWriteGate`` jede Aenderung,
+    weil sie sonst nur in der Sicherheitskopie landen wuerde."""
+    try:
+        db_file = restore_db_file(cfg)
+        return db_file is not None and (db_file.parent / RESTORE_PENDING_DIR / RESTORE_MARKER_FILE).is_file()
+    except (OSError, ValueError):
+        return False
+
+
 def _sha256_of(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as handle:

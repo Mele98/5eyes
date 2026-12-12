@@ -9,6 +9,8 @@
  * GET /admin/system/db/restore/status, POST /admin/system/db/restore[/cancel]).
  * Die Wiederherstellung wird nur geprüft und vorbereitet; eingespielt wird sie
  * beim nächsten Start von Ares (der bisherige Stand bleibt als Sicherheitskopie).
+ * Solange eine Wiederherstellung vorbereitet ist, nimmt der Server keine Änderungen
+ * an (409); das Modul zeigt dann ein dauerhaftes Banner mit Abbrechen-Schaltfläche.
  * Die Oberfläche entsteht nur über createElement/textContent (keine HTML-Senke).
  * Die Passphrase verlässt das Formular nur im Export-Aufruf und wird danach geleert.
  */
@@ -153,6 +155,42 @@
     RESTORE_APPLY_FAILED: 'Die Dateien liessen sich nicht ersetzen.'
   };
   function fileName(path){ return String(path || '').split(/[\\/]/).pop(); }
+  // Solange eine Wiederherstellung vorbereitet ist, lehnt der Server jede Änderung ab
+  // (409 RESTORE_STAGED_WRITES_BLOCKED): dauerhaftes Banner mit demselben Text.
+  var BLOCK_CODE = 'RESTORE_STAGED_WRITES_BLOCKED';
+  var BLOCK_TEXT = 'Eine Wiederherstellung ist vorbereitet. Bitte Ares jetzt neu starten oder die Wiederherstellung abbrechen.';
+  function showBanner(text){
+    if (el('restore-staged-banner') || !document.body) return;
+    var cancel = node('button', {id: 'restore-staged-cancel', cls: 'btn-p', text: 'Wiederherstellung abbrechen',
+      css: 'background:var(--bg2);color:var(--n6);flex:none', attrs: {type: 'button'}});
+    cancel.addEventListener('click', cancelRestore);
+    document.body.appendChild(node('div', {id: 'restore-staged-banner', attrs: {role: 'alert'},
+      css: 'position:fixed;left:0;right:0;bottom:0;z-index:9999;display:flex;gap:12px;align-items:center;'
+        + 'justify-content:center;padding:10px 16px;font-size:13px;line-height:1.4;background:var(--bg1,#fff);'
+        + 'color:var(--neg,#b00020);border-top:2px solid var(--neg,#b00020)'},
+      [node('strong', {text: text || BLOCK_TEXT}), cancel,
+       node('span', {id: 'restore-staged-msg', css: 'color:var(--n6)'})]));
+  }
+  function hideBanner(){
+    var banner = el('restore-staged-banner');
+    if (banner && banner.parentNode) banner.parentNode.removeChild(banner);
+  }
+  function watchRefusedWrites(){
+    if (typeof window.fetch !== 'function' || window.fetch.aresRestoreWatch) return;
+    var original = window.fetch;
+    var watched = function(){
+      var pending = original.apply(this, arguments);
+      pending.then(function(res){
+        if (!res || res.status !== 409 || typeof res.clone !== 'function') return;
+        res.clone().json().then(function(body){
+          if (body && body.detail && body.detail.code === BLOCK_CODE) showBanner(body.detail.message);
+        }).catch(function(){});
+      }).catch(function(){});
+      return pending;
+    };
+    watched.aresRestoreWatch = true;
+    window.fetch = watched;
+  }
   function renderRestore(){
     var box = el('rs-status'), form = el('rs-form');
     if (!box) return;
@@ -167,6 +205,7 @@
       return;
     }
     if (form) form.style.display = 'grid';
+    if (r.pending) showBanner(BLOCK_TEXT); else hideBanner();
     if (r.pending) {
       var cancel = node('button', {id: 'rs-cancel', cls: 'btn-p', text: 'Vorbereitung verwerfen',
         css: 'background:var(--bg2);color:var(--n6);justify-self:start', attrs: {type: 'button'}});
@@ -243,7 +282,12 @@
     try {
       await API.post('/admin/system/db/restore/cancel', {});
       setMessage('rs-msg', 'Die vorbereitete Wiederherstellung wurde verworfen. Es wurde nichts verändert.', false);
-    } catch (e) { setMessage('rs-msg', errorText(e, 'Die Vorbereitung konnte nicht verworfen werden.'), true); }
+      hideBanner();
+    } catch (e) {
+      var failed = errorText(e, 'Die Vorbereitung konnte nicht verworfen werden.');
+      setMessage('rs-msg', failed, true);
+      if (el('restore-staged-msg')) el('restore-staged-msg').textContent = failed;
+    }
     await loadRestore();
   }
   function buildRestoreCard(){
@@ -295,6 +339,7 @@
   }
 
   window.loadBackupRecovery = refresh;
+  if (typeof window !== 'undefined') watchRefusedWrites();
   if (typeof document !== 'undefined' && document.addEventListener) {
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount);
     else mount();

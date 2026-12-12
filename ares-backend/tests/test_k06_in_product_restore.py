@@ -514,8 +514,16 @@ def test_restore_endpoint_stages_audits_and_reports_status(machines, client, ses
     assert status["supported"] is True and status["pending"]["backup_file_name"] == m.backup.name
     assert status["pending"]["requested_by_name"] == "Admin K06"
 
+    # Vorbereitet -> jede andere Aenderung wird abgelehnt (sie laege nach dem
+    # Neustart nur noch in der Sicherheitskopie); Details: test_k06_staged_restore_write_gate.py.
+    blocked = client.post("/clients", json={})
+    assert blocked.status_code == 409
+    assert blocked.json()["detail"]["code"] == "RESTORE_STAGED_WRITES_BLOCKED"
+    assert "neu starten oder die Wiederherstellung abbrechen" in blocked.json()["detail"]["message"]
+
     cancelled = client.post("/admin/system/db/restore/cancel", json={})
     assert cancelled.status_code == 200 and cancelled.json() == {"status": "ok", "cancelled": True}
+    assert client.post("/clients", json={}).status_code == 422      # Sperre aufgehoben: wieder die normale Eingabepruefung
     assert client.get("/admin/system/db/restore/status").json()["pending"] is None
     assert sorted(r.field_name for r in _restore_audits(session_factory)) == ["restore_cancelled", "restore_staged"]
 

@@ -21,7 +21,9 @@ _HARNESS = r"""
 var calls=[], registry={};
 function Element(tag){ this.tag=tag; this.children=[]; this.style={}; this.attrs={}; this.listeners={}; this.value='';
   this._text=''; this.disabled=false; this.checked=false; this.files=[]; }
-Element.prototype.appendChild=function(c){ this.children.push(c); c.parent=this; return c; };
+Element.prototype.appendChild=function(c){ this.children.push(c); c.parent=this; c.parentNode=this; return c; };
+Element.prototype.removeChild=function(c){ this.children=this.children.filter(function(x){return x!==c;});
+  (function drop(n){ if(n._id) delete registry[n._id]; n.children.forEach(drop); })(c); return c; };
 Element.prototype.setAttribute=function(k,v){ this.attrs[k]=v; };
 Element.prototype.addEventListener=function(e,f){ this.listeners[e]=f; };
 Element.prototype.remove=function(){};
@@ -33,7 +35,10 @@ Object.defineProperty(Element.prototype,'textContent',{
 var panel=new Element('div'); panel.id='sec-db'; panel.style.display='none';
 var document={readyState:'complete',addEventListener:function(){},body:new Element('body'),
   getElementById:function(id){ return registry[id]||null; }, createElement:function(t){ return new Element(t); }};
-var window={}; var restoreNow=%(restore)s; var restoreAfter=%(after)s;
+var fetched=%(fetch)s;
+var window={fetch:function(){ return Promise.resolve({status:fetched.status,
+  clone:function(){ return {json:async function(){ return fetched.body; }}; }}); }};
+var restoreNow=%(restore)s; var restoreAfter=%(after)s;
 var API={get:async function(p){ calls.push(['GET',p]);
     if(p==='/admin/system/db/restore/status') return restoreNow;
     if(p==='/admin/system/backups') return {backups:[{backup_file:'C:\\Sicherung\\ares-backup-20261212-030000.db',modified_at:'2026-12-12T02:00:00.000Z'}]};
@@ -46,10 +51,13 @@ function setTimeout(){}
 %(source)s
 (async function(){
   await window.loadBackupRecovery();
+  var bannerBefore=registry['restore-staged-banner'] ? registry['restore-staged-banner'].textContent : null;
   var before=registry['rs-status'].textContent, options=registry['rs-backup'].children.map(function(o){return [o.attrs.value,o.textContent];});
   %(act)s
   process.stdout.write(JSON.stringify({calls:calls, before:before, options:options, form:registry['rs-form'].style.display,
     after:registry['rs-status'].textContent, msg:registry['rs-msg'].textContent,
+    banner:registry['restore-staged-banner'] ? registry['restore-staged-banner'].textContent : null,
+    bannerBefore:bannerBefore,
     values:[registry['rs-pass'].value, registry['rs-password'].value, registry['rs-confirm'].checked]}));
 })();
 """
@@ -74,13 +82,17 @@ def _fill(*, select="", path="", with_file=True, passphrase="Sieben gelbe Kranic
                     "pass": json.dumps(passphrase), "pw": json.dumps(pw), "confirm": "true" if confirm else "false"}
 
 
-def _run(tmp_path, *, act, restore=None, after=None, reject=False, detail="x"):
+BLOCK_TEXT = "Eine Wiederherstellung ist vorbereitet. Bitte Ares jetzt neu starten oder die Wiederherstellung abbrechen."
+
+
+def _run(tmp_path, *, act, restore=None, after=None, reject=False, detail="x", fetch=None):
     if shutil.which("node") is None:
         pytest.fail("node fehlt: der Modulvertrag ist nicht pruefbar")
     script = tmp_path / "h.js"
     script.write_text(_HARNESS % {
         "source": MODULE.read_text("utf-8"), "restore": json.dumps(restore or _IDLE),
         "after": json.dumps(after or _PENDING), "act": act,
+        "fetch": json.dumps(fetch or {"status": 200, "body": {}}),
         "reject": "true" if reject else "false", "detail": json.dumps(detail)}, "utf-8")
     out = subprocess.run(["node", str(script)], capture_output=True, text=True, encoding="utf-8", check=True)
     return json.loads(out.stdout)
@@ -131,6 +143,36 @@ def test_pending_restore_can_be_discarded(tmp_path):
     assert "wird beim nächsten Start von Ares eingespielt" in out["before"]
     assert ["POST", "/admin/system/db/restore/cancel", {}] in out["calls"]
     assert "eingespielt" not in out["after"] and "verworfen" in out["msg"]
+
+
+def test_persistent_banner_while_staged_and_gone_after_cancel(tmp_path):
+    out = _run(tmp_path, restore=_PENDING, after=_IDLE,
+               act="await registry['restore-staged-cancel'].listeners.click();")
+    assert BLOCK_TEXT in out["bannerBefore"] and "Wiederherstellung abbrechen" in out["bannerBefore"]
+    assert ["POST", "/admin/system/db/restore/cancel", {}] in out["calls"]
+    assert out["banner"] is None
+    # Ohne vorbereitete Wiederherstellung kein Banner; nach dem Vorbereiten erscheint es.
+    out = _run(tmp_path, act=_fill(select=SELECTED, with_file=False, passphrase=""))
+    assert out["bannerBefore"] is None and BLOCK_TEXT in out["banner"]
+
+
+def test_refused_write_shows_the_banner_with_the_server_text(tmp_path):
+    """Auch ohne Admin-Maske: lehnt der Server eine Aenderung mit dem Sperrcode ab,
+    erscheint das Banner; andere 409 loesen es nicht aus."""
+    act = "await window.fetch('/clients', {method:'POST'}); await new Promise(function(r){ setImmediate(r); });"
+    blocked = {"status": 409, "body": {"detail": {"code": "RESTORE_STAGED_WRITES_BLOCKED", "message": BLOCK_TEXT}}}
+    assert BLOCK_TEXT in _run(tmp_path, act=act, fetch=blocked)["banner"]
+    other = {"status": 409, "body": {"detail": {"code": "CONFLICT", "message": "x"}}}
+    assert _run(tmp_path, act=act, fetch=other)["banner"] is None
+
+
+def test_banner_text_matches_the_server_message():
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from core.middleware import RESTORE_STAGED_CODE, RESTORE_STAGED_MESSAGE
+    assert RESTORE_STAGED_MESSAGE == BLOCK_TEXT and RESTORE_STAGED_CODE == "RESTORE_STAGED_WRITES_BLOCKED"
+    source = MODULE.read_text("utf-8")
+    assert BLOCK_TEXT in source and RESTORE_STAGED_CODE in source
 
 
 def test_last_result_and_unsupported_mode_are_shown(tmp_path):
