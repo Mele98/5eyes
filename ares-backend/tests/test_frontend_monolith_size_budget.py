@@ -293,7 +293,7 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-09.js": (4937, 288120),
     "ares-main-10.js": (197, 10354),
     "ares-main-11.js": (29, 1531),
-    "ares-main-12.js": (16572, 910540),  # K-40: Inflationsplaner -> fx-rates-editor.js
+    "ares-main-12.js": (16502, 906980),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
     "aa-chart.js": (316, 20541),
@@ -311,7 +311,7 @@ EXTRACTED_PART_BUDGETS = {
     "wealth-inflows.js": (282, 16491),
     "allocation-publication.js": (268, 13776),
     "finalize-attestation.js": (24, 1621),
-    "fx-rates-editor.js": (151, 8512),  # K-40: +Inflationsplaner aus ares-main-12.js (Summe gleich)
+    "fx-rates-editor.js": (238, 13076),  # K-40/K-48: +Inflationsplaner, +Jahresrenditen (Prozent-Eingabe) aus ares-main-12.js
     "mandate-view.js": (604, 35397),
     "kn3-ui.js": (259, 14886),
     "kn4-ui.js": (250, 14025),
