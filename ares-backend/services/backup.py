@@ -33,26 +33,33 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import logging
 import os
 import shutil
 import sqlite3
 import subprocess
+import sys
 import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Callable
 
-from config import settings
-from database import SQLCIPHER_AVAILABLE, _sqlcipher_enabled, sqlcipher3
+from config import guarded_sqlite_connect, refuse_owner_db_file, settings
+from core.reason_codes import ReasonCode
+from database import SQLCIPHER_AVAILABLE, _sqlcipher_enabled, apply_sqlcipher_key, sqlcipher3
+# C-T1-02: aktive Quelle fuer den Scheduler (dort keine neue Import-Kante).
+from database import active_sqlite_file  # noqa: F401
+import database as _database
 
 logger = logging.getLogger(__name__)
 
 
-# Dateinamens-Muster: 5eyes-backup-YYYYMMDD-HHMMSS.db
+# Dateinamens-Muster: ares-backup-YYYYMMDD-HHMMSS.db
 # Strict Format -> Retention / Listing kann zuverlaessig parsen.
-_BACKUP_FILENAME_PATTERN = "5eyes-backup-{ts}.db"
-_BACKUP_FILENAME_GLOB = "5eyes-backup-*.db"
+_BACKUP_FILENAME_PATTERN = "ares-backup-{ts}.db"
+_BACKUP_FILENAME_GLOB = "ares-backup-*.db"
 _TIMESTAMP_FORMAT = "%Y%m%d-%H%M%S"
 
 # AB-1: Temp-Dateien beim atomaren Schreiben. Werden bei Absturz sichtbar
@@ -64,6 +71,13 @@ _PARTIAL_GLOB = "*" + _PARTIAL_SUFFIX
 # damit ein Angreifer, der nur den unkeyed Hash faelscht, nicht versehentlich
 # auch als "authentisch" durchgeht -- die beiden Dateien sind unabhaengig).
 _HMAC_SIDECAR_SUFFIX = ".hmac256"
+
+# F4: Backup-Manifest ("<backup>.json", gleicher Name wie bisher in
+# services/maintenance.py). Signiert per HMAC-SHA256 ueber die kanonischen
+# Felder, wenn backup_hmac_key konfiguriert ist.
+_MANIFEST_SUFFIX = ".json"
+BACKUP_MANIFEST_SCHEME = "ares-backup-manifest-v1"
+_MANIFEST_SIG_PREFIX = "hmac-sha256:"
 
 
 @dataclass(frozen=True)
@@ -80,6 +94,11 @@ class BackupResult:
     # HMAC-Sidecar geschrieben wurde (Authentizitaets-, nicht nur Integritaets-
     # Beweis).
     hmac_signed: bool = False
+    # F4 (Codex-Entscheid Runde 3): Manifest neben jedem Backup mit Kettenkopf
+    # und Bestandssiegel des Snapshots, HMAC-signiert wenn backup_hmac_key
+    # gesetzt ist.
+    manifest_path: Path | None = None
+    audit_anchor: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -115,6 +134,7 @@ def backup_database(
     keep_minimum: int = 3,
     timestamp: datetime | None = None,
     db_key: str | None = None,
+    snapshot_anchor: SnapshotAnchor | None = None,
 ) -> BackupResult:
     """Erzeugt ein atomares Backup der SQLite-DB.
 
@@ -137,6 +157,11 @@ def backup_database(
         Optional -- SQLCipher-Key fuer Source (und damit auch Ziel-Kopie).
         Default: `settings.db_key` (identisch zum laufenden Server).
         Nur relevant wenn `settings.db_use_sqlcipher=True`.
+    snapshot_anchor
+        F4: Funktion, die aus der Backup-Kopie den Audit-Anker (Kettenkopf +
+        Bestandssiegel) bildet; produktiv services.audit.backup_snapshot_anchor.
+        Das Manifest (<backup>.json) entsteht immer; ohne Funktion traegt es
+        ``audit_anchor_error: not_requested``.
 
     Returns
     -------
@@ -180,6 +205,13 @@ def backup_database(
         _write_sidecar_atomically(hmac_sidecar, f"{hmac_hex}  {target.name}\n")
         hmac_signed = True
 
+    # F4: Kettenkopf + Bestandssiegel aus dem SNAPSHOT (nicht aus der Live-DB:
+    # die laeuft weiter) ins signierte Manifest.
+    manifest_path, audit_anchor = _write_backup_manifest(
+        target, sha256=sha, size_bytes=target.stat().st_size, hmac_signed=hmac_signed,
+        timestamp=ts, db_key=db_key, hmac_key=hmac_key, snapshot_anchor=snapshot_anchor,
+    )
+
     pruned = _prune_old_backups(
         target_dir_path,
         retain_days=retain_days,
@@ -208,7 +240,347 @@ def backup_database(
         retained_files=retained,
         pruned_files=pruned,
         hmac_signed=hmac_signed,
+        manifest_path=manifest_path,
+        audit_anchor=audit_anchor,
     )
+
+
+# ---------------------------------------------------------------------------
+# K-11 (Kaeuferpruefung H-282): letzte erfolgreiche Sicherung (Nachholen) und
+# gepruefte Sicherung vor einer Schema-Migration.
+# ---------------------------------------------------------------------------
+
+PRE_MIGRATION_NOT_FILE_BACKED = "not_file_backed"
+PRE_MIGRATION_NO_DATABASE = "no_database"
+PRE_MIGRATION_NO_DATA = "no_data"
+PRE_MIGRATION_CURRENT = "current"
+PRE_MIGRATION_PENDING = "pending"
+
+
+class PreMigrationBackupError(RuntimeError):
+    """Die Sicherung vor der Schema-Migration ist nicht belegt -- der Start
+    bricht ab, die Datenbank bleibt unveraendert (fail-closed)."""
+
+    def __init__(self, detail: str) -> None:
+        super().__init__(detail)
+        self.reason_code = str(ReasonCode.PRE_MIGRATION_BACKUP_FAILED)
+        # Statusdatei fuer die Desktop-Shell (core.startup_status).
+        self.startup_reason_code = self.reason_code
+
+
+def last_successful_backup_at(target_dir: str | Path) -> datetime | None:
+    """Zeitpunkt (UTC) der juengsten vollstaendigen Sicherung im Verzeichnis.
+
+    Vollstaendig heisst: sichtbare Backup-Datei (nie ``*.partial``) MIT
+    SHA256-Sidecar -- beides entsteht erst nach bestandener Integritaets-
+    pruefung. Der Zeitpunkt stammt aus dem Dateinamen (UTC), nicht aus der
+    mtime (die aendert sich beim Kopieren/Zurueckspielen)."""
+    directory = Path(target_dir).expanduser()
+    if not directory.is_dir():
+        return None
+    newest: datetime | None = None
+    for candidate in _list_backup_files(directory):
+        if not candidate.with_suffix(candidate.suffix + ".sha256").is_file():
+            continue
+        try:
+            stamp = datetime.strptime(
+                candidate.name[len("ares-backup-"):-len(".db")], _TIMESTAMP_FORMAT
+            ).replace(tzinfo=timezone.utc)
+        except ValueError:
+            continue
+        if newest is None or stamp > newest:
+            newest = stamp
+    return newest
+
+
+def schema_fingerprint() -> int:
+    """Kennzahl des Schema-/Migrationsstands dieses Programmstands (31 Bit,
+    nie 0), abgelegt in ``PRAGMA user_version`` der Datenbank.
+
+    Eingang: Tabellen/Spalten der ORM-Metadaten, das Rohschema
+    (``ares_schema.sql``), der Quelltext von ``database.py`` (Quellbetrieb)
+    bzw. Groesse und Aenderungszeit der gepackten EXE sowie die
+    Programmversion. Jede Programmaktualisierung und jede Schemaaenderung
+    ergibt damit eine neue Kennzahl -- und genau eine Sicherung vor dem
+    ersten Start mit dem neuen Stand."""
+    digest = hashlib.sha256()
+    digest.update(str(settings.app_version).encode("utf-8"))
+    for table in sorted(_database.Base.metadata.tables.values(), key=lambda t: t.name):
+        digest.update(b"\x00T" + table.name.encode("utf-8"))
+        for column in sorted(table.columns, key=lambda c: c.name):
+            digest.update(b"\x00C" + f"{column.name}:{column.type!r}:{column.nullable}".encode("utf-8"))
+    sources = [_database.resolve_schema_path(), Path(_database.__file__)]
+    for source in sources:
+        try:
+            if source is not None and Path(source).is_file():
+                # Zeilenenden normalisieren: gleicher Stand unter LF und CRLF.
+                digest.update(b"\x00F" + Path(source).read_bytes().replace(b"\r\n", b"\n"))
+        except OSError:
+            continue
+    if getattr(sys, "frozen", False):
+        try:
+            stat = Path(sys.executable).stat()
+            digest.update(f"\x00X{stat.st_size}:{stat.st_mtime_ns}".encode("utf-8"))
+        except OSError:
+            pass
+    return (int(digest.hexdigest()[:8], 16) & 0x7FFFFFFF) or 1
+
+
+def pre_migration_state(
+    db_file: str | Path, *, fingerprint: int | None = None, db_key: str | None = None
+) -> str:
+    """Braucht diese Datenbank vor der Migration eine Sicherung?
+
+    ``no_database`` (keine/leere Datei), ``no_data`` (keine einzige Zeile in
+    irgendeiner Tabelle), ``current`` (Kennzahl entspricht dem Programmstand:
+    keine Migration offen) oder ``pending``. Eine nicht lesbare Datenbank
+    wirft -- der Aufrufer sperrt dann (fail-closed)."""
+    path = Path(db_file)
+    if not path.is_file() or path.stat().st_size == 0:
+        return PRE_MIGRATION_NO_DATABASE
+    expected = schema_fingerprint() if fingerprint is None else fingerprint
+    conn = _open_connection(f"file:{path.as_posix()}?mode=ro", uri=True, db_key=db_key)
+    try:
+        tables = [
+            str(row[0])
+            for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+            ).fetchall()
+        ]
+        has_data = False
+        for name in tables:
+            quoted = '"' + name.replace('"', '""') + '"'
+            if conn.execute(f"SELECT 1 FROM {quoted} LIMIT 1").fetchone() is not None:
+                has_data = True
+                break
+        if not has_data:
+            return PRE_MIGRATION_NO_DATA
+        current = int(conn.execute("PRAGMA user_version").fetchone()[0])
+    finally:
+        conn.close()
+    return PRE_MIGRATION_CURRENT if current == expected else PRE_MIGRATION_PENDING
+
+
+def verify_backup_file(result: BackupResult, *, db_key: str | None = None) -> None:
+    """Belegt eine eben geschriebene Sicherung: Datei vorhanden und nicht
+    leer, Inhalt entspricht Ergebnis-Hash UND Sidecar, ``integrity_check``
+    der Kopie ist ``ok``. Wirft sonst ``PreMigrationBackupError``."""
+    path = Path(result.path)
+    if not path.is_file() or path.stat().st_size == 0:
+        raise PreMigrationBackupError("Sicherungsdatei fehlt oder ist leer.")
+    sidecar = path.with_suffix(path.suffix + ".sha256")
+    if not sidecar.is_file():
+        raise PreMigrationBackupError("Pruefsumme der Sicherung fehlt.")
+    recorded = sidecar.read_text(encoding="utf-8").split()
+    actual = _sha256_file(path)
+    if not recorded or not hmac.compare_digest(recorded[0], actual) or not hmac.compare_digest(result.sha256, actual):
+        raise PreMigrationBackupError("Pruefsumme der Sicherung stimmt nicht.")
+    if not _integrity_check_ok(path, db_key=db_key):
+        raise PreMigrationBackupError("Integritaetspruefung der Sicherung ist fehlgeschlagen.")
+
+
+def ensure_pre_migration_backup(
+    *,
+    timestamp: datetime | None = None,
+    fingerprint: int | None = None,
+    snapshot_anchor: SnapshotAnchor | None = None,
+) -> BackupResult | None:
+    """K-11: gepruefte Sicherung der aktiven SQLite-Datenbank VOR der
+    Schema-Migration -- nur wenn eine Datenbank mit Daten vorliegt, deren
+    Kennzahl nicht dem Programmstand entspricht.
+
+    Fail-closed: laesst sich der Zustand nicht lesen, die Sicherung nicht
+    schreiben oder nicht belegen, wirft die Funktion
+    ``PreMigrationBackupError`` und der Aufrufer migriert NICHT.
+
+    Kein Backup (Rueckgabe ``None``): PostgreSQL/In-Memory (dort gilt das
+    Sicherungsverfahren des Betreibers), keine oder leere Datenbank, keine
+    offene Migration -- oder ``backup_enabled=false`` (bewusste
+    Betreiberentscheidung; wird als Warnung protokolliert)."""
+    try:
+        db_file = _database.active_sqlite_file()
+    except _database.ActiveDatabaseNotFileBacked:
+        logger.info("Sicherung vor Migration entfaellt: aktive Datenbank ist keine SQLite-Datei")
+        return None
+    try:
+        state = pre_migration_state(db_file, fingerprint=fingerprint)
+    except Exception as exc:  # noqa: BLE001 -- nicht lesbar heisst: nicht migrieren
+        raise PreMigrationBackupError(
+            f"Zustand der Datenbank vor der Migration nicht lesbar ({type(exc).__name__})."
+        ) from exc
+    if state != PRE_MIGRATION_PENDING:
+        logger.info("Sicherung vor Migration entfaellt: %s", state)
+        return None
+    if not settings.backup_enabled:
+        logger.warning(
+            "Sicherung vor Migration uebersprungen: backup_enabled=false -- die Migration "
+            "laeuft OHNE vorherige Sicherung."
+        )
+        return None
+    try:
+        result = backup_database(
+            target_dir=settings.backup_dir,
+            source_db_path=db_file,
+            retain_days=settings.backup_retain_days,
+            keep_minimum=settings.backup_keep_minimum,
+            timestamp=timestamp,
+            snapshot_anchor=snapshot_anchor,
+        )
+        verify_backup_file(result)
+    except PreMigrationBackupError:
+        raise
+    except Exception as exc:  # noqa: BLE001 -- jeder Fehler sperrt die Migration
+        raise PreMigrationBackupError(
+            f"Sicherung vor der Migration fehlgeschlagen ({type(exc).__name__})."
+        ) from exc
+    logger.info(
+        "Sicherung vor Migration ok | path=%s bytes=%d sha256=%s",
+        mask_user_path(result.path), result.bytes_written, result.sha256[:16],
+    )
+    return result
+
+
+def mark_schema_migrated(*, fingerprint: int | None = None) -> bool:
+    """Nach erfolgreicher Migration: Kennzahl des Programmstands in die
+    Datenbank schreiben (``PRAGMA user_version``). Ein Fehler hier ist kein
+    Startabbruch -- der naechste Start sichert dann lediglich noch einmal."""
+    try:
+        db_file = _database.active_sqlite_file()
+    except _database.ActiveDatabaseNotFileBacked:
+        return False
+    if not Path(db_file).is_file():
+        return False
+    expected = schema_fingerprint() if fingerprint is None else fingerprint
+    try:
+        conn = _open_connection(str(db_file), uri=False, db_key=None)
+        try:
+            if int(conn.execute("PRAGMA user_version").fetchone()[0]) != expected:
+                conn.execute(f"PRAGMA user_version = {int(expected)}")
+                conn.commit()
+        finally:
+            conn.close()
+    except Exception as exc:  # noqa: BLE001 -- siehe Docstring
+        logger.warning("Schema-Kennzahl nicht geschrieben: %s", type(exc).__name__)
+        return False
+    return True
+
+
+def mask_user_path(path: str | Path) -> str:
+    """N-880-05 (F3/N-867-4): Pfad ohne Benutzerprofil fuer Manifest und
+    Audit. Unter dem Benutzerprofil -> ``%USERPROFILE%/...`` (Windows) bzw.
+    ``~/...``; sonst nur der Dateiname. Der Restore braucht den Pfad nicht
+    (er bekommt die Backup-Datei als Argument, das Manifest liegt daneben)."""
+    p = Path(path)
+    try:
+        rel = p.expanduser().resolve().relative_to(Path.home().resolve())
+    except (ValueError, OSError, RuntimeError):
+        return p.name
+    prefix = "%USERPROFILE%" if os.name == "nt" else "~"
+    return prefix + "/" + rel.as_posix()
+
+
+def _manifest_canonical(manifest: dict) -> bytes:
+    body = {k: v for k, v in manifest.items() if k != "manifest_signature"}
+    return json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+
+
+def _manifest_signature(manifest: dict, key: str) -> str:
+    return _MANIFEST_SIG_PREFIX + hmac.new(
+        key.encode("utf-8"), _manifest_canonical(manifest), hashlib.sha256
+    ).hexdigest()
+
+
+# F4: Signatur der Anker-Funktion -- (fetch(sql) -> Zeilen, Signaturschluessel
+# oder None) -> Anker-Dict. Produktiv: services.audit.backup_snapshot_anchor,
+# uebergeben von Endpoint, Scheduler und CLI (die Engine importiert keine
+# App-Module, Architektur-Ratsche).
+SnapshotAnchor = Callable[[Callable[[str], list], "str | None"], dict]
+ANCHOR_NOT_REQUESTED = "not_requested"
+
+
+def _snapshot_audit_anchor(
+    backup_path: Path, *, db_key: str | None, hmac_key: str, snapshot_anchor: SnapshotAnchor | None
+) -> tuple[dict | None, str | None]:
+    """Anker-Stand (Kettenkopf, Bestandssiegel) der Backup-Kopie. Ein Fehler
+    (z.B. Alt-Datenbank ohne Kette) laesst das Backup gelten; das Manifest
+    nennt dann nur die Fehlerklasse. Ohne Anker-Funktion: Vermerk
+    ``not_requested`` (sichtbar, nie still)."""
+    if snapshot_anchor is None:
+        return None, ANCHOR_NOT_REQUESTED
+    try:
+        conn = _open_connection(f"file:{backup_path.as_posix()}?mode=ro", uri=True, db_key=db_key)
+        try:
+            anchor = snapshot_anchor(lambda sql: conn.execute(sql).fetchall(), hmac_key or None)
+        finally:
+            conn.close()
+    except Exception as exc:  # noqa: BLE001 -- Anker ist Zusatz, Backup bleibt gueltig
+        logger.warning("Audit-Anker fuer Backup nicht ermittelt: %s", type(exc).__name__)
+        return None, type(exc).__name__
+    return anchor, None
+
+
+def _write_backup_manifest(
+    target: Path,
+    *,
+    sha256: str,
+    size_bytes: int,
+    hmac_signed: bool,
+    timestamp: datetime,
+    db_key: str | None,
+    hmac_key: str,
+    snapshot_anchor: SnapshotAnchor | None,
+) -> tuple[Path, dict | None]:
+    audit_anchor, anchor_error = _snapshot_audit_anchor(
+        target, db_key=db_key, hmac_key=hmac_key, snapshot_anchor=snapshot_anchor
+    )
+    manifest = {
+        "scheme": BACKUP_MANIFEST_SCHEME,
+        "created_at": timestamp.strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z",
+        # N-880-05: ohne Benutzerprofil (Manifest kann extern abgelegt werden).
+        "db_file": mask_user_path(target),
+        "db_file_name": target.name,
+        "db_sha256": sha256,
+        "db_size_bytes": int(size_bytes),
+        # SEC-007: True nur wenn backup_hmac_key konfiguriert war.
+        "db_hmac_signed": bool(hmac_signed),
+        "sidecars": [],
+        "audit_anchor": audit_anchor,
+        "audit_anchor_error": anchor_error,
+        "manifest_signature": None,
+    }
+    if hmac_key:
+        manifest["manifest_signature"] = _manifest_signature(manifest, hmac_key)
+    manifest_path = target.with_suffix(target.suffix + _MANIFEST_SUFFIX)
+    _write_sidecar_atomically(manifest_path, json.dumps(manifest, ensure_ascii=False, indent=2))
+    return manifest_path, audit_anchor
+
+
+def verify_backup_manifest(manifest_path: str | Path, *, hmac_key: str | None = None) -> dict:
+    """F4: Manifest pruefen -- Signatur und db_sha256 gegen die Backup-Datei.
+    Gibt den Audit-Anker des Snapshots zurueck. Fail-closed: mit
+    konfiguriertem Schluessel ist ein unsigniertes Manifest nicht ok; ein
+    signiertes Manifest ohne Schluessel ist nicht pruefbar und damit nicht ok."""
+    path = Path(manifest_path).expanduser().resolve()
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    key = (settings.backup_hmac_key if hmac_key is None else hmac_key or "").strip()
+    signature = manifest.get("manifest_signature")
+    if not signature:
+        signature_state = "missing" if key else "none"
+    elif not key:
+        signature_state = "key_missing"
+    else:
+        signature_state = (
+            "valid" if hmac.compare_digest(str(signature), _manifest_signature(manifest, key)) else "invalid"
+        )
+    db_file = path.with_suffix("")
+    db_sha_ok = db_file.exists() and _sha256_file(db_file) == manifest.get("db_sha256")
+    return {
+        "ok": signature_state in ("valid", "none") and bool(db_sha_ok),
+        "signature": signature_state,
+        "db_sha256_ok": bool(db_sha_ok),
+        "audit_anchor": manifest.get("audit_anchor"),
+        "audit_anchor_error": manifest.get("audit_anchor_error"),
+    }
 
 
 def restore_database(
@@ -291,7 +663,12 @@ def restore_database(
             )
         hmac_verified = True
 
+    # H11 N5 (N-907-18): Das Restore-Ziel wird per os.replace ersetzt -- ohne
+    # SQLite-Connect, also ohne Engine-/Roh-Waechter. Owner-Pruefung deshalb
+    # hier, VOR mkdir/Temp-Datei/os.replace (Rohwert und aufgeloestes Ziel).
+    refuse_owner_db_file(str(target_db_path), context="Restore")
     target = Path(target_db_path).expanduser().resolve()
+    refuse_owner_db_file(target, context="Restore")
     target.parent.mkdir(parents=True, exist_ok=True)
     # Einspielen in die produktive DB ebenfalls via Temp+os.replace
     # (inkl. integrity_check der Kopie) — abgebrochener Restore hinterlaesst
@@ -396,14 +773,14 @@ def _open_connection(path_or_uri: str, *, uri: bool, db_key: str | None) -> sqli
                 "installiert -- Backup/Restore einer verschluesselten Datenbank "
                 "ist nicht moeglich. Installiere sqlcipher3-binary oder sqlcipher3."
             )
-        conn = sqlcipher3.connect(path_or_uri, uri=uri)
-        conn.execute("PRAGMA key = ?", [key or ""])
-        conn.execute("PRAGMA cipher_page_size = 4096")
-        conn.execute("PRAGMA kdf_iter = 256000")
-        conn.execute("PRAGMA cipher_hmac_algorithm = HMAC_SHA512")
-        conn.execute("PRAGMA cipher_kdf_algorithm = PBKDF2_HMAC_SHA512")
+        conn = guarded_sqlite_connect(path_or_uri, context='Backup', connector=sqlcipher3.connect, uri=uri)
+        try:
+            apply_sqlcipher_key(conn, key or "")
+        except Exception:
+            conn.close()
+            raise
         return conn
-    return sqlite3.connect(path_or_uri, uri=uri)
+    return guarded_sqlite_connect(path_or_uri, context='Backup', uri=uri)
 
 
 def _integrity_check_ok(db_path: Path, *, db_key: str | None = None) -> bool:
@@ -436,6 +813,8 @@ def _perform_atomic_copy(source: Path, target: Path, *, db_key: str | None = Non
     geoeffnet. Funktioniert mit normalem SQLite und SQLCipher (Bytes 1:1,
     ueber `_open_connection` -- siehe dort).
     """
+    # H11 N5 (N-907-18): zentral fuer jedes Ziel (Backup und Restore), VOR mkdir.
+    refuse_owner_db_file(target, context="Backup/Restore-Ziel")
     target_dir = target.parent
     target_dir.mkdir(parents=True, exist_ok=True)
 
@@ -594,6 +973,9 @@ def _prune_old_backups(
                 hmac_sidecar = f.with_suffix(f.suffix + _HMAC_SIDECAR_SUFFIX)
                 if hmac_sidecar.exists():
                     hmac_sidecar.unlink()
+                manifest = f.with_suffix(f.suffix + _MANIFEST_SUFFIX)
+                if manifest.exists():
+                    manifest.unlink()
                 pruned += 1
             except OSError as exc:
                 logger.warning("Konnte altes Backup nicht loeschen: %s (%s)", f, exc)
@@ -626,7 +1008,7 @@ def replicate_offsite(
         (bei konfiguriertem backup_hmac_key) Authentizitaet unabhaengig
         pruefen kann.
     target
-        rsync-Ziel, z.B. "5eyes-offsite@backup-host.ch:/srv/5eyes-offsite/".
+        rsync-Ziel, z.B. "ares-offsite@backup-host.example:/srv/ares-offsite/".
         Muss auf ein Verzeichnis zeigen (trailing slash empfohlen).
     ssh_key_path
         Optionaler Pfad zu einem privaten SSH-Key. Leer/None -> rsync nutzt
