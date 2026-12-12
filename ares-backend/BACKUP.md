@@ -5,6 +5,32 @@
 
 ---
 
+## Für wen gilt was (K-29)
+
+**Installierte Desktop-Version:** keine `.env`, keine Kommandozeile, kein
+Python. Die Werte unten gelten dort fest mit ihren Standardwerten (täglich
+03:00 Uhr Europe/Zurich – nur wenn Ares dann läuft, eine verpasste Sicherung
+wird nicht nachgeholt; Aufbewahrung 30 Tage, mindestens 3 Sicherungen; Ziel
+`%USERPROFILE%\ares\backups`).
+
+- Sicherung von Hand: System-Administration > Wartung & Betrieb > Datenbank >
+  «Backup erstellen» (`POST /admin/system/db/backup`, wird protokolliert).
+- Stand und Ablageort: derselbe Bereich unter «Speicherorte» sowie die
+  Übersicht.
+- Wiederherstellung: in der installierten Version nicht enthalten (ab Version
+  mit K-05/K-06, in Prüfung). Die Sicherung ist mit dem Schlüssel des
+  Windows-Kontos verschlüsselt und auf einem anderen Gerät oder Konto nicht
+  lesbar. Siehe `docs/handbuch/notfall.md`.
+
+**Start aus dem Quelltext und Kleinserver (SQLite):** der Rest dieses
+Dokuments (`.env`, `scripts/backup_now.py`, Restore per Kommandozeile).
+
+**Serverprofil eines Instituts (PostgreSQL):** Sicherung und
+Wiederherstellung betreibt die Plattform des Instituts; diese Datei gilt dort
+nicht. Siehe `docs/bank/README.md` und `docs/handbuch/notfall.md`, Teil B.
+
+---
+
 ## Architektur (One-Pager)
 
 ```
@@ -12,7 +38,7 @@
                       /
 services/backup.py --+------- scripts/backup_now.py (CLI, on-demand)
         |             \
-        |              \------ Future: HTTP-Endpoint /admin/backup/run (optional)
+        |              \------ POST /admin/system/db/backup (Administration, Knopf "Backup erstellen")
         v
 sqlite3.Connection.backup()  ---> atomic WAL-aware copy
         |
@@ -29,7 +55,7 @@ Retention: aelter als backup_retain_days -> geloescht
 
 ## Konfiguration
 
-Alle Settings in `config.py` (per `.env` ueberschreibbar):
+Alle Settings in `config.py` (nur beim Start aus dem Quelltext bzw. im Serverbetrieb per `.env`/Umgebung ueberschreibbar; die installierte Desktop-Version liest keine `.env`):
 
 | Setting | Default | Bedeutung |
 |---|---|---|
@@ -152,13 +178,13 @@ Im CLI-Pfad:
 
 | Feature | Status | Roadmap |
 |---|---|---|
-| Off-Site-Backup (S3/Azure) | manuell | offen — Punkt zur Aufnahme |
+| Off-Site-Backup | opt-in per `rsync` ueber SSH (`backup_offsite_enabled`, `backup_offsite_target`); in der installierten Desktop-Version nicht einstellbar, dort Kopie von Hand | siehe `docs/deploy/disaster-recovery-plan.md` |
 | Backup-Verschluesselung der Bytes (jenseits SQLCipher) | nicht implementiert | sinnvoll wenn `backup_dir` shared volume |
 | Backup-Monitoring / Alert wenn ausgefallen | nur Log | siehe Punkt 64 (Telemetrie/Sentry) |
 | GFS-Retention (Grandfather-Father-Son) | nicht implementiert | "retain_days + keep_minimum" reichen fuer V1 |
 | Point-in-Time-Recovery via WAL-Replay | nicht implementiert | SQLite ist ein File-DB, kein Replication-Log |
-| HTTP-Endpoint `/admin/backup/run` | nicht implementiert | Berater nutzt CLI + Scheduler |
-| Restore-Endpoint via HTTP | bewusst nicht | Restore erfordert Server-Stop, also Out-of-Band |
+| HTTP-Endpoint fuer die Sicherung | vorhanden: `POST /admin/system/db/backup` (nur Administrator) | Knopf "Backup erstellen" |
+| Restore im Produkt | nicht in dieser Version | ab Version mit K-05/K-06 (in Pruefung); bis dahin nur `scripts/backup_now.py --restore` aus dem Quelltext |
 
 ---
 

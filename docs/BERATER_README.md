@@ -229,14 +229,15 @@ im Entwickler-Log fuer Post-Mortem.
 aktuellen Status. Fallback-Cascade in der Pipeline sorgt dafuer dass
 ein Provider-Ausfall die Beratung nicht blockiert.
 
-**DB-Probleme:** `GET /admin/system/db/integrity` startet einen
-Integritaets-Check. Backup via `POST /admin/system/db/backup` (U-102
-auditiert).
+**DB-Probleme:** System-Administration > Wartung & Betrieb > Datenbank:
+«Integrity Check» (`GET /admin/system/db/integrity`) und «Backup erstellen»
+(`POST /admin/system/db/backup`, U-102 auditiert).
 
-**Notfall-Datenexport:** Wenn das Berater-System ausfaellt, lebt
-die DB als SQLite-File. `python scripts/data_export.py
-{client_id}` produziert einen vollstaendigen Export ohne dass das
-Backend laeuft.
+**Notfall:** Vorgehen bei Ausfall, beschädigter Datenbank oder verlorenem
+Gerät steht im [Notfallhandbuch](handbuch/notfall.md). Die installierte
+Version enthält kein Kommandozeilenwerkzeug; `python scripts/data_export.py
+{client_id}` (Export ohne laufenden Dienst) gibt es nur beim Betrieb aus dem
+Quelltext.
 
 ---
 

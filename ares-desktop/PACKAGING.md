@@ -26,9 +26,11 @@
   Selbsttest.
 - Die gepackte EXE und die installierte Shell lesen keine `.env`-Datei.
   Konfiguration kommt nur aus der Umgebung, die die Shell setzt (Ports,
-  Ablageorte von KEK und Datenbankschluessel, Update-Kanal) und aus geerbten
-  Prozessvariablen (z. B. API-Schluessel von Marktdatenquellen). Die Shell
-  entfernt verbotene Variablen unabhaengig von der Schreibweise.
+  Ablageorte von KEK und Datenbankschluessel, Update-Kanal). Aus der
+  Benutzerumgebung erbt die installierte Version ausschliesslich
+  Betriebssystemvariablen (Positivliste `BACKEND_ENV_INHERITED_ALLOWLIST` in
+  `main.js`); API-Schluessel von Marktdatenquellen oder Proxy-Variablen kommen
+  so NICHT an. Mehrdeutige Schreibweisen werden verworfen.
 
 ## Build-Pipeline (One-Liner)
 

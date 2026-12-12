@@ -48,18 +48,27 @@ in <= 2 Wochen.
 
 **Schritt 1: Installation**
 
-Berater-Installation kommt als Electron-Paket. Bei Erst-Start:
-- Ares-Backend startet automatisch auf `http://127.0.0.1:8000`
-- DB wird angelegt unter `%USERPROFILE%/ares/ares.db` (SQLCipher-
-  verschluesselt)
-- Initialer Admin-User wird beim ersten Login erstellt
+Ares kommt als Installationsdatei für Windows (siehe
+[Installationshandbuch](handbuch/installation.md)). Du brauchst keine
+`.env`-Datei, keine Kommandozeile und kein `git`. Beim ersten Start:
+- der Ares-Dienst startet automatisch und nur auf diesem Gerät
+  (`127.0.0.1`)
+- die verschlüsselte Datenbank wird unter `%USERPROFILE%\ares\ares.db`
+  angelegt; die Schlüssel liegen unter `%APPDATA%\Ares` und sind an dein
+  Windows-Konto gebunden
+- solange noch kein Benutzer existiert, erscheint die Ersteinrichtung für
+  das erste Administratorkonto
 
 **Schritt 2: Erst-Login**
 
-- Username + Passwort gemaess Setup-Anweisung
-- Beim ersten Login: Passwort aendern (PASSWORD_RESET wird auditiert)
-- Token-TTL ist 8h default. Nach 8h Inaktivitaet musst du dich
-  erneut anmelden.
+- Erstes Konto: in der Ersteinrichtung selbst anlegen. Weitere Konten legt
+  die Administratorin oder der Administrator an und teilt dir Benutzername
+  und Passwort mit.
+- Token-TTL ist 8h default; nach 30 Minuten ohne Aktivität meldet Ares dich
+  ab.
+- Sicherung: System-Administration > Wartung & Betrieb > Datenbank >
+  «Backup erstellen». Was eine Sicherung kann und was nicht, steht im
+  [Administrator-Handbuch](handbuch/administrator.md), Abschnitt 6.
 
 **Schritt 3: Master-Daten pruefen**
 

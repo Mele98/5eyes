@@ -1,5 +1,14 @@
 # Tier 1: Self-Hosted Deployment-Recipe
 
+> **Geltung (K-29):** Dieses Rezept beschreibt den Betrieb **aus dem
+> Quelltext** (Entwicklung, Eigenbau). Für die **installierte
+> Desktop-Version** gilt es nicht: Sie liest keine `.env`, erzeugt ihre
+> Schlüssel beim ersten Start selbst, wird über eine neue Installationsdatei
+> aktualisiert (nie über `git pull`) und sichert über System-Administration >
+> Wartung & Betrieb > Datenbank > «Backup erstellen». Massgebend sind dort
+> `docs/handbuch/installation.md`, `docs/handbuch/administrator.md` und
+> `docs/handbuch/notfall.md`.
+
 **Wer:** Berater mit eigener IT-Infrastruktur, hoechste Compliance
 **Hardware:** Berater-eigener PC / NAS / Home-Server
 **Compliance:** FINMA-konform (kein Outsourcing), revDSG-konform
@@ -38,7 +47,7 @@ Keine externen Verbindungen (ausser Markt-Daten-Updates via Cron).
 
 ## Setup
 
-### 1. Backend-Konfiguration
+### 1. Backend-Konfiguration (nur Quelltext-Betrieb)
 
 ```dotenv
 # ares-backend/.env
@@ -75,10 +84,14 @@ Backup-Strategie pflichtig.
 
 ### 3. Backup-Strategie (3-2-1-Regel)
 
-3 Kopien, 2 verschiedene Medien, 1 off-site:
+3 Kopien, 2 verschiedene Medien, 1 off-site. Kopieren Sie die von Ares
+erzeugten Sicherungen (`ares-backup-*.db` samt `.sha256` und `.json` aus dem
+Sicherungsordner), nicht die geöffnete Datenbankdatei: eine Dateikopie der
+laufenden Datenbank kann unvollständig sein. Eine Sicherung ist nur zusammen
+mit dem zugehörigen Schlüssel lesbar.
 
 ```powershell
-# Beispiel-Backup-Script (Windows Task Scheduler taeglich)
+# Beispiel (Quelltext-Betrieb; Ares vorher beenden, sonst die Ares-Sicherungen kopieren)
 $source = "C:\ares-data\production.sqlite"
 $timestamp = Get-Date -Format "yyyy-MM-dd_HH-mm-ss"
 $local_dest = "D:\ares-backups\local\$timestamp.sqlite"
@@ -91,7 +104,11 @@ Copy-Item $source $nas_dest
 # Bitte SEPARATEN Schluessel fuer Off-Site-Verschluesselung!
 ```
 
-### 4. Updates
+### 4. Updates (nur Quelltext-Betrieb)
+
+Installierte Desktop-Version: neue Installationsdatei ausführen, vorher
+«Backup erstellen» – siehe `docs/handbuch/installation.md`, Teil A,
+Abschnitt 4.
 
 ```powershell
 # Vor jedem Update: Backup machen!
