@@ -39,6 +39,7 @@ import os
 import shutil
 import sqlite3
 import subprocess
+import sys
 import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -46,9 +47,11 @@ from pathlib import Path
 from typing import Callable
 
 from config import guarded_sqlite_connect, refuse_owner_db_file, settings
+from core.reason_codes import ReasonCode
 from database import SQLCIPHER_AVAILABLE, _sqlcipher_enabled, apply_sqlcipher_key, sqlcipher3
 # C-T1-02: aktive Quelle fuer den Scheduler (dort keine neue Import-Kante).
 from database import active_sqlite_file  # noqa: F401
+import database as _database
 
 logger = logging.getLogger(__name__)
 
@@ -240,6 +243,226 @@ def backup_database(
         manifest_path=manifest_path,
         audit_anchor=audit_anchor,
     )
+
+
+# ---------------------------------------------------------------------------
+# K-11 (Kaeuferpruefung H-282): letzte erfolgreiche Sicherung (Nachholen) und
+# gepruefte Sicherung vor einer Schema-Migration.
+# ---------------------------------------------------------------------------
+
+PRE_MIGRATION_NOT_FILE_BACKED = "not_file_backed"
+PRE_MIGRATION_NO_DATABASE = "no_database"
+PRE_MIGRATION_NO_DATA = "no_data"
+PRE_MIGRATION_CURRENT = "current"
+PRE_MIGRATION_PENDING = "pending"
+
+
+class PreMigrationBackupError(RuntimeError):
+    """Die Sicherung vor der Schema-Migration ist nicht belegt -- der Start
+    bricht ab, die Datenbank bleibt unveraendert (fail-closed)."""
+
+    def __init__(self, detail: str) -> None:
+        super().__init__(detail)
+        self.reason_code = str(ReasonCode.PRE_MIGRATION_BACKUP_FAILED)
+        # Statusdatei fuer die Desktop-Shell (core.startup_status).
+        self.startup_reason_code = self.reason_code
+
+
+def last_successful_backup_at(target_dir: str | Path) -> datetime | None:
+    """Zeitpunkt (UTC) der juengsten vollstaendigen Sicherung im Verzeichnis.
+
+    Vollstaendig heisst: sichtbare Backup-Datei (nie ``*.partial``) MIT
+    SHA256-Sidecar -- beides entsteht erst nach bestandener Integritaets-
+    pruefung. Der Zeitpunkt stammt aus dem Dateinamen (UTC), nicht aus der
+    mtime (die aendert sich beim Kopieren/Zurueckspielen)."""
+    directory = Path(target_dir).expanduser()
+    if not directory.is_dir():
+        return None
+    newest: datetime | None = None
+    for candidate in _list_backup_files(directory):
+        if not candidate.with_suffix(candidate.suffix + ".sha256").is_file():
+            continue
+        try:
+            stamp = datetime.strptime(
+                candidate.name[len("ares-backup-"):-len(".db")], _TIMESTAMP_FORMAT
+            ).replace(tzinfo=timezone.utc)
+        except ValueError:
+            continue
+        if newest is None or stamp > newest:
+            newest = stamp
+    return newest
+
+
+def schema_fingerprint() -> int:
+    """Kennzahl des Schema-/Migrationsstands dieses Programmstands (31 Bit,
+    nie 0), abgelegt in ``PRAGMA user_version`` der Datenbank.
+
+    Eingang: Tabellen/Spalten der ORM-Metadaten, das Rohschema
+    (``ares_schema.sql``), der Quelltext von ``database.py`` (Quellbetrieb)
+    bzw. Groesse und Aenderungszeit der gepackten EXE sowie die
+    Programmversion. Jede Programmaktualisierung und jede Schemaaenderung
+    ergibt damit eine neue Kennzahl -- und genau eine Sicherung vor dem
+    ersten Start mit dem neuen Stand."""
+    digest = hashlib.sha256()
+    digest.update(str(settings.app_version).encode("utf-8"))
+    for table in sorted(_database.Base.metadata.tables.values(), key=lambda t: t.name):
+        digest.update(b"\x00T" + table.name.encode("utf-8"))
+        for column in sorted(table.columns, key=lambda c: c.name):
+            digest.update(b"\x00C" + f"{column.name}:{column.type!r}:{column.nullable}".encode("utf-8"))
+    sources = [_database.resolve_schema_path(), Path(_database.__file__)]
+    for source in sources:
+        try:
+            if source is not None and Path(source).is_file():
+                # Zeilenenden normalisieren: gleicher Stand unter LF und CRLF.
+                digest.update(b"\x00F" + Path(source).read_bytes().replace(b"\r\n", b"\n"))
+        except OSError:
+            continue
+    if getattr(sys, "frozen", False):
+        try:
+            stat = Path(sys.executable).stat()
+            digest.update(f"\x00X{stat.st_size}:{stat.st_mtime_ns}".encode("utf-8"))
+        except OSError:
+            pass
+    return (int(digest.hexdigest()[:8], 16) & 0x7FFFFFFF) or 1
+
+
+def pre_migration_state(
+    db_file: str | Path, *, fingerprint: int | None = None, db_key: str | None = None
+) -> str:
+    """Braucht diese Datenbank vor der Migration eine Sicherung?
+
+    ``no_database`` (keine/leere Datei), ``no_data`` (keine einzige Zeile in
+    irgendeiner Tabelle), ``current`` (Kennzahl entspricht dem Programmstand:
+    keine Migration offen) oder ``pending``. Eine nicht lesbare Datenbank
+    wirft -- der Aufrufer sperrt dann (fail-closed)."""
+    path = Path(db_file)
+    if not path.is_file() or path.stat().st_size == 0:
+        return PRE_MIGRATION_NO_DATABASE
+    expected = schema_fingerprint() if fingerprint is None else fingerprint
+    conn = _open_connection(f"file:{path.as_posix()}?mode=ro", uri=True, db_key=db_key)
+    try:
+        tables = [
+            str(row[0])
+            for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+            ).fetchall()
+        ]
+        has_data = False
+        for name in tables:
+            quoted = '"' + name.replace('"', '""') + '"'
+            if conn.execute(f"SELECT 1 FROM {quoted} LIMIT 1").fetchone() is not None:
+                has_data = True
+                break
+        if not has_data:
+            return PRE_MIGRATION_NO_DATA
+        current = int(conn.execute("PRAGMA user_version").fetchone()[0])
+    finally:
+        conn.close()
+    return PRE_MIGRATION_CURRENT if current == expected else PRE_MIGRATION_PENDING
+
+
+def verify_backup_file(result: BackupResult, *, db_key: str | None = None) -> None:
+    """Belegt eine eben geschriebene Sicherung: Datei vorhanden und nicht
+    leer, Inhalt entspricht Ergebnis-Hash UND Sidecar, ``integrity_check``
+    der Kopie ist ``ok``. Wirft sonst ``PreMigrationBackupError``."""
+    path = Path(result.path)
+    if not path.is_file() or path.stat().st_size == 0:
+        raise PreMigrationBackupError("Sicherungsdatei fehlt oder ist leer.")
+    sidecar = path.with_suffix(path.suffix + ".sha256")
+    if not sidecar.is_file():
+        raise PreMigrationBackupError("Pruefsumme der Sicherung fehlt.")
+    recorded = sidecar.read_text(encoding="utf-8").split()
+    actual = _sha256_file(path)
+    if not recorded or not hmac.compare_digest(recorded[0], actual) or not hmac.compare_digest(result.sha256, actual):
+        raise PreMigrationBackupError("Pruefsumme der Sicherung stimmt nicht.")
+    if not _integrity_check_ok(path, db_key=db_key):
+        raise PreMigrationBackupError("Integritaetspruefung der Sicherung ist fehlgeschlagen.")
+
+
+def ensure_pre_migration_backup(
+    *,
+    timestamp: datetime | None = None,
+    fingerprint: int | None = None,
+    snapshot_anchor: SnapshotAnchor | None = None,
+) -> BackupResult | None:
+    """K-11: gepruefte Sicherung der aktiven SQLite-Datenbank VOR der
+    Schema-Migration -- nur wenn eine Datenbank mit Daten vorliegt, deren
+    Kennzahl nicht dem Programmstand entspricht.
+
+    Fail-closed: laesst sich der Zustand nicht lesen, die Sicherung nicht
+    schreiben oder nicht belegen, wirft die Funktion
+    ``PreMigrationBackupError`` und der Aufrufer migriert NICHT.
+
+    Kein Backup (Rueckgabe ``None``): PostgreSQL/In-Memory (dort gilt das
+    Sicherungsverfahren des Betreibers), keine oder leere Datenbank, keine
+    offene Migration -- oder ``backup_enabled=false`` (bewusste
+    Betreiberentscheidung; wird als Warnung protokolliert)."""
+    try:
+        db_file = _database.active_sqlite_file()
+    except _database.ActiveDatabaseNotFileBacked:
+        logger.info("Sicherung vor Migration entfaellt: aktive Datenbank ist keine SQLite-Datei")
+        return None
+    try:
+        state = pre_migration_state(db_file, fingerprint=fingerprint)
+    except Exception as exc:  # noqa: BLE001 -- nicht lesbar heisst: nicht migrieren
+        raise PreMigrationBackupError(
+            f"Zustand der Datenbank vor der Migration nicht lesbar ({type(exc).__name__})."
+        ) from exc
+    if state != PRE_MIGRATION_PENDING:
+        logger.info("Sicherung vor Migration entfaellt: %s", state)
+        return None
+    if not settings.backup_enabled:
+        logger.warning(
+            "Sicherung vor Migration uebersprungen: backup_enabled=false -- die Migration "
+            "laeuft OHNE vorherige Sicherung."
+        )
+        return None
+    try:
+        result = backup_database(
+            target_dir=settings.backup_dir,
+            source_db_path=db_file,
+            retain_days=settings.backup_retain_days,
+            keep_minimum=settings.backup_keep_minimum,
+            timestamp=timestamp,
+            snapshot_anchor=snapshot_anchor,
+        )
+        verify_backup_file(result)
+    except PreMigrationBackupError:
+        raise
+    except Exception as exc:  # noqa: BLE001 -- jeder Fehler sperrt die Migration
+        raise PreMigrationBackupError(
+            f"Sicherung vor der Migration fehlgeschlagen ({type(exc).__name__})."
+        ) from exc
+    logger.info(
+        "Sicherung vor Migration ok | path=%s bytes=%d sha256=%s",
+        mask_user_path(result.path), result.bytes_written, result.sha256[:16],
+    )
+    return result
+
+
+def mark_schema_migrated(*, fingerprint: int | None = None) -> bool:
+    """Nach erfolgreicher Migration: Kennzahl des Programmstands in die
+    Datenbank schreiben (``PRAGMA user_version``). Ein Fehler hier ist kein
+    Startabbruch -- der naechste Start sichert dann lediglich noch einmal."""
+    try:
+        db_file = _database.active_sqlite_file()
+    except _database.ActiveDatabaseNotFileBacked:
+        return False
+    if not Path(db_file).is_file():
+        return False
+    expected = schema_fingerprint() if fingerprint is None else fingerprint
+    try:
+        conn = _open_connection(str(db_file), uri=False, db_key=None)
+        try:
+            if int(conn.execute("PRAGMA user_version").fetchone()[0]) != expected:
+                conn.execute(f"PRAGMA user_version = {int(expected)}")
+                conn.commit()
+        finally:
+            conn.close()
+    except Exception as exc:  # noqa: BLE001 -- siehe Docstring
+        logger.warning("Schema-Kennzahl nicht geschrieben: %s", type(exc).__name__)
+        return False
+    return True
 
 
 def mask_user_path(path: str | Path) -> str:

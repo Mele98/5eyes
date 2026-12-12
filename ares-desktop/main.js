@@ -838,6 +838,11 @@ const BACKEND_START_MESSAGES = Object.freeze({
     text: 'Ares konnte den Schutz gegen wiederholte Fehlanmeldungen nicht prüfen und startet deshalb nicht. Es wurden keine Daten verändert.',
     steps: ['Ares schliessen und erneut starten.', 'Prüfen, ob genügend freier Speicherplatz vorhanden ist.', SUPPORT_STEP],
   },
+  PRE_MIGRATION_BACKUP_FAILED: {
+    title: 'Sicherung vor der Aktualisierung fehlgeschlagen',
+    text: 'Ares konnte die Datenbank vor der Aktualisierung des Datenbestands nicht sichern und startet deshalb nicht. Es wurden keine Daten verändert.',
+    steps: ['Prüfen, ob der Sicherungsordner erreichbar ist und genügend freier Speicherplatz vorhanden ist.', 'Ares schliessen und erneut starten.', SUPPORT_STEP],
+  },
   BACKEND_STARTUP_FAILED: {
     title: 'Ares konnte nicht starten',
     text: 'Der lokale Ares-Dienst hat den Start abgebrochen.',
