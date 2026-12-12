@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from tests.monolith_source import read_monolith_bundle  # H3/I-04: inkl. ausgelagerter Teile
 
 FRONTEND_HTML = (
     Path(__file__).resolve().parents[2]
@@ -43,6 +44,10 @@ EXPECTED_SECTIONS = {
     "sec-cma-inf": "asec-cma-inf",
     "sec-cma-sub": "asec-cma-sub",
     "sec-policy": "asec-policy",
+    # H-206: Hauspolitik & Freigaben (IC-Freigabe der Risikoparameter,
+    # Gebuehrenvereinbarung der Firma).
+    "sec-refpkg": "asec-refpkg",
+    "sec-fees": "asec-fees",
     "sec-users": "asec-users",
     "sec-newuser": "asec-newuser",
     "sec-db": "asec-db",
@@ -69,6 +74,8 @@ EXPECTED_CATEGORY_BY_BUTTON = {
     "asec-cma-inf": "annahmen",
     "asec-cma-sub": "annahmen",
     "asec-policy": "annahmen",
+    "asec-refpkg": "freigaben",
+    "asec-fees": "freigaben",
     "asec-users": "zugriff",
     "asec-newuser": "zugriff",
     "asec-db": "wartung",
@@ -82,13 +89,14 @@ EXPECTED_CATEGORY_LABELS = {
     # Rohdaten, nicht das gerenderte DOM.
     "daten": "Daten &amp; Marktdaten",
     "annahmen": "Kapitalmarkt-Annahmen",
+    "freigaben": "Hauspolitik &amp; Freigaben",
     "zugriff": "Benutzer &amp; Zugriff",
     "wartung": "Wartung &amp; Betrieb",
 }
 
 
 def _html() -> str:
-    return FRONTEND_HTML.read_text(encoding="utf-8")
+    return read_monolith_bundle()
 
 
 def _admin_sidebar_block(html: str) -> str:
@@ -98,7 +106,7 @@ def _admin_sidebar_block(html: str) -> str:
     return html[start:end]
 
 
-def test_all_20_sections_still_present():
+def test_all_22_sections_still_present():
     html = _html()
     for sec_id, asec_id in EXPECTED_SECTIONS.items():
         assert f'id="{sec_id}"' in html, f"Sektion {sec_id} fehlt im Admin-Panel"
@@ -106,7 +114,7 @@ def test_all_20_sections_still_present():
         assert f"adminShowSection('{sec_id}')" in html, (
             f"Nav-Button {asec_id} ist nicht mehr an adminShowSection('{sec_id}') gebunden"
         )
-    assert len(EXPECTED_SECTIONS) == 20
+    assert len(EXPECTED_SECTIONS) == 22
 
 
 def test_every_nav_button_has_exactly_one_category():
@@ -144,5 +152,5 @@ def test_category_labels_present_and_grounded_in_real_sections():
 def test_no_orphan_admin_sec_btn_without_category():
     sidebar = _admin_sidebar_block(_html())
     all_buttons = re.findall(r'<button\s+id="(asec-[\w-]+)"', sidebar)
-    assert len(all_buttons) == 20
+    assert len(all_buttons) == 22
     assert set(all_buttons) == set(EXPECTED_CATEGORY_BY_BUTTON)
