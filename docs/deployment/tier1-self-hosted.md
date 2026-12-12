@@ -1,5 +1,14 @@
 # Tier 1: Self-Hosted Deployment-Recipe
 
+> **Geltung (K-29):** Dieses Rezept beschreibt den Betrieb **aus dem
+> Quelltext** (Entwicklung, Eigenbau). Für die **installierte
+> Desktop-Version** gilt es nicht: Sie liest keine `.env`, erzeugt ihre
+> Schlüssel beim ersten Start selbst, wird über eine neue Installationsdatei
+> aktualisiert (nie über `git pull`) und sichert über System-Administration >
+> Wartung & Betrieb > Datenbank > «Backup erstellen». Massgebend sind dort
+> `docs/handbuch/installation.md`, `docs/handbuch/administrator.md` und
+> `docs/handbuch/notfall.md`.
+
 **Wer:** Berater mit eigener IT-Infrastruktur, hoechste Compliance
 **Hardware:** Berater-eigener PC / NAS / Home-Server
 **Compliance:** FINMA-konform (kein Outsourcing), revDSG-konform
@@ -38,7 +47,7 @@ Keine externen Verbindungen (ausser Markt-Daten-Updates via Cron).
 
 ## Setup
 
-### 1. Backend-Konfiguration
+### 1. Backend-Konfiguration (nur Quelltext-Betrieb)
 
 ```dotenv
 # ares-backend/.env
@@ -50,7 +59,7 @@ APP_PORT=8000
 # DB-Verschluesselung
 DB_USE_SQLCIPHER=true
 DB_KEY=<32-byte-hex-key-aus-secrets-manager>
-DB_PATH=C:\5eyes-data\production.sqlite
+DB_PATH=C:\ares-data\production.sqlite
 
 # JWT-Secret (NIE im Repository)
 SECRET_KEY=<lange-zufaellige-string-mind-32-zeichen>
@@ -75,14 +84,18 @@ Backup-Strategie pflichtig.
 
 ### 3. Backup-Strategie (3-2-1-Regel)
 
-3 Kopien, 2 verschiedene Medien, 1 off-site:
+3 Kopien, 2 verschiedene Medien, 1 off-site. Kopieren Sie die von Ares
+erzeugten Sicherungen (`ares-backup-*.db` samt `.sha256` und `.json` aus dem
+Sicherungsordner), nicht die geöffnete Datenbankdatei: eine Dateikopie der
+laufenden Datenbank kann unvollständig sein. Eine Sicherung ist nur zusammen
+mit dem zugehörigen Schlüssel lesbar.
 
 ```powershell
-# Beispiel-Backup-Script (Windows Task Scheduler taeglich)
-$source = "C:\5eyes-data\production.sqlite"
+# Beispiel (Quelltext-Betrieb; Ares vorher beenden, sonst die Ares-Sicherungen kopieren)
+$source = "C:\ares-data\production.sqlite"
 $timestamp = Get-Date -Format "yyyy-MM-dd_HH-mm-ss"
-$local_dest = "D:\5eyes-backups\local\$timestamp.sqlite"
-$nas_dest = "\\nas01\backups\5eyes\$timestamp.sqlite"
+$local_dest = "D:\ares-backups\local\$timestamp.sqlite"
+$nas_dest = "\\nas01\backups\ares\$timestamp.sqlite"
 
 Copy-Item $source $local_dest
 Copy-Item $source $nas_dest
@@ -91,11 +104,15 @@ Copy-Item $source $nas_dest
 # Bitte SEPARATEN Schluessel fuer Off-Site-Verschluesselung!
 ```
 
-### 4. Updates
+### 4. Updates (nur Quelltext-Betrieb)
+
+Installierte Desktop-Version: neue Installationsdatei ausführen, vorher
+«Backup erstellen» – siehe `docs/handbuch/installation.md`, Teil A,
+Abschnitt 4.
 
 ```powershell
 # Vor jedem Update: Backup machen!
-cd C:\5eyes_stage9_release_ready
+cd <Repo-Root>
 git pull origin develop
 cd ares-backend
 pip install -r requirements.txt
@@ -160,7 +177,7 @@ Wenn der Berater spaeter zu Tier 2 wechseln will:
 
 1. Aktuelles Backup machen
 2. SQLite-DB-Export via `services.export.export_mandate_data()`
-3. Bei 5eyes-Operator melden, Tier-2-Tenant wird angelegt
+3. Bei Ares-Operator melden, Tier-2-Tenant wird angelegt
 4. Daten-Import in Tier-2-Postgres
 5. Tier-1-Backend deaktivieren (oder als Read-Only-Archive)
 
@@ -175,6 +192,6 @@ Self-Hosted bedeutet: Berater ist verantwortlich fuer:
 - Sicherheits-Patches
 - Notfall-Wiederherstellung
 
-Empfehlung: **Wartungsvertrag mit 5eyes** kann diese Aufgaben uebernehmen
+Empfehlung: **Wartungsvertrag mit Ares** kann diese Aufgaben uebernehmen
 (monatliche Fee). Vertraglich geregelt, kein FINMA-Outsourcing-Risiko da
 Berater Datenherr bleibt.

@@ -1,7 +1,33 @@
-# 5eyes — DB-Backup-Strategie
+# Ares — DB-Backup-Strategie
 
 > Roadmap-Punkt 8 (2026-05-30): SQLite-Online-Backup via `sqlite3.Connection.backup()`,
 > atomar + WAL-aware, kein Server-Stop notwendig.
+
+---
+
+## Für wen gilt was (K-29)
+
+**Installierte Desktop-Version:** keine `.env`, keine Kommandozeile, kein
+Python. Die Werte unten gelten dort fest mit ihren Standardwerten (täglich
+03:00 Uhr Europe/Zurich – nur wenn Ares dann läuft, eine verpasste Sicherung
+wird nicht nachgeholt; Aufbewahrung 30 Tage, mindestens 3 Sicherungen; Ziel
+`%USERPROFILE%\ares\backups`).
+
+- Sicherung von Hand: System-Administration > Wartung & Betrieb > Datenbank >
+  «Backup erstellen» (`POST /admin/system/db/backup`, wird protokolliert).
+- Stand und Ablageort: derselbe Bereich unter «Speicherorte» sowie die
+  Übersicht.
+- Wiederherstellung: in der installierten Version nicht enthalten (ab Version
+  mit K-05/K-06, in Prüfung). Die Sicherung ist mit dem Schlüssel des
+  Windows-Kontos verschlüsselt und auf einem anderen Gerät oder Konto nicht
+  lesbar. Siehe `docs/handbuch/notfall.md`.
+
+**Start aus dem Quelltext und Kleinserver (SQLite):** der Rest dieses
+Dokuments (`.env`, `scripts/backup_now.py`, Restore per Kommandozeile).
+
+**Serverprofil eines Instituts (PostgreSQL):** Sicherung und
+Wiederherstellung betreibt die Plattform des Instituts; diese Datei gilt dort
+nicht. Siehe `docs/bank/README.md` und `docs/handbuch/notfall.md`, Teil B.
 
 ---
 
@@ -12,13 +38,13 @@
                       /
 services/backup.py --+------- scripts/backup_now.py (CLI, on-demand)
         |             \
-        |              \------ Future: HTTP-Endpoint /admin/backup/run (optional)
+        |              \------ POST /admin/system/db/backup (Administration, Knopf "Backup erstellen")
         v
 sqlite3.Connection.backup()  ---> atomic WAL-aware copy
         |
         v
-{backup_dir}/5eyes-backup-YYYYMMDD-HHMMSS.db
-            + 5eyes-backup-YYYYMMDD-HHMMSS.db.sha256  (Integritaets-Sidecar)
+{backup_dir}/ares-backup-YYYYMMDD-HHMMSS.db
+            + ares-backup-YYYYMMDD-HHMMSS.db.sha256  (Integritaets-Sidecar)
         |
         v
 Retention: aelter als backup_retain_days -> geloescht
@@ -29,12 +55,12 @@ Retention: aelter als backup_retain_days -> geloescht
 
 ## Konfiguration
 
-Alle Settings in `config.py` (per `.env` ueberschreibbar):
+Alle Settings in `config.py` (nur beim Start aus dem Quelltext bzw. im Serverbetrieb per `.env`/Umgebung überschreibbar; die installierte Desktop-Version liest keine `.env`):
 
 | Setting | Default | Bedeutung |
 |---|---|---|
 | `backup_enabled` | `true` | Master-Schalter |
-| `backup_dir` | `~/5eyes/backups` | Zielverzeichnis. **In Production auf separates Volume zeigen.** |
+| `backup_dir` | `~/ares/backups` | Zielverzeichnis. **In Production auf separates Volume zeigen.** |
 | `backup_retain_days` | `30` | Backups aelter werden geloescht. `0` = nie aufraeumen. |
 | `backup_keep_minimum` | `3` | Mindestens N neueste bleiben immer erhalten (Katastrophen-Schutz). |
 | `backup_scheduler_enabled` | `true` | Daily-Cron an/aus |
@@ -46,7 +72,7 @@ Alle Settings in `config.py` (per `.env` ueberschreibbar):
 
 ```bash
 # Production: Backups auf eingehaengte externe Platte
-BACKUP_DIR=/mnt/backup-volume/5eyes
+BACKUP_DIR=/mnt/backup-volume/ares
 BACKUP_RETAIN_DAYS=90
 BACKUP_KEEP_MINIMUM=7
 BACKUP_SCHEDULER_HOUR=2
@@ -62,7 +88,7 @@ Vor jeder Migration / vor jedem Major-Update:
 ```bash
 cd ares-backend
 python scripts/backup_now.py
-# -> BACKUP ok -> ~/5eyes/backups/5eyes-backup-20260530-081920.db
+# -> BACKUP ok -> ~/ares/backups/ares-backup-20260530-081920.db
 #    (1638400 bytes, sha256=64ec6f2a..., retained=1, pruned=0)
 ```
 
@@ -75,7 +101,7 @@ python scripts/backup_now.py --target D:/secure-backups
 Backup-Datei in einer anderen DB testen:
 
 ```bash
-python scripts/backup_now.py --source ~/5eyes/5eyes.db --target /tmp/proben
+python scripts/backup_now.py --source ~/ares/ares.db --target /tmp/proben
 ```
 
 ---
@@ -89,10 +115,12 @@ Ziel-DB waehrend des Restores wuerde die Konsistenz verletzen.
 # Backend stoppen (Strg+C im uvicorn-Terminal, oder Electron-App schliessen)
 
 cd ares-backend
-python scripts/backup_now.py \
-    --restore ~/5eyes/backups/5eyes-backup-20260530-081920.db \
-    --target  ~/5eyes/5eyes.db
-# -> RESTORE ok -> ~/5eyes/5eyes.db (1638400 bytes, hash_verified=True)
+# Owner-DB als Ziel nur mit ausdruecklicher Freigabe (H11); unter Tests/CI
+# wird sie auch damit nie ueberschrieben.
+ARES_OWNER_DB_OPT_IN=1 python scripts/backup_now.py \
+    --restore ~/ares/backups/ares-backup-20260530-081920.db \
+    --target  ~/ares/ares.db
+# -> RESTORE ok -> ~/ares/ares.db (1638400 bytes, hash_verified=True)
 
 # Backend wieder starten
 uvicorn main:app --port 8000
@@ -150,13 +178,13 @@ Im CLI-Pfad:
 
 | Feature | Status | Roadmap |
 |---|---|---|
-| Off-Site-Backup (S3/Azure) | manuell | offen — Punkt zur Aufnahme |
+| Off-Site-Backup | opt-in per `rsync` über SSH (`backup_offsite_enabled`, `backup_offsite_target`); in der installierten Desktop-Version nicht einstellbar, dort Kopie von Hand | siehe `docs/deploy/disaster-recovery-plan.md` |
 | Backup-Verschluesselung der Bytes (jenseits SQLCipher) | nicht implementiert | sinnvoll wenn `backup_dir` shared volume |
 | Backup-Monitoring / Alert wenn ausgefallen | nur Log | siehe Punkt 64 (Telemetrie/Sentry) |
 | GFS-Retention (Grandfather-Father-Son) | nicht implementiert | "retain_days + keep_minimum" reichen fuer V1 |
 | Point-in-Time-Recovery via WAL-Replay | nicht implementiert | SQLite ist ein File-DB, kein Replication-Log |
-| HTTP-Endpoint `/admin/backup/run` | nicht implementiert | Berater nutzt CLI + Scheduler |
-| Restore-Endpoint via HTTP | bewusst nicht | Restore erfordert Server-Stop, also Out-of-Band |
+| HTTP-Endpoint für die Sicherung | vorhanden: `POST /admin/system/db/backup` (nur Administrator) | Knopf "Backup erstellen" |
+| Restore im Produkt | nicht in dieser Version | ab Version mit K-05/K-06 (in Prüfung); bis dahin nur `scripts/backup_now.py --restore` aus dem Quelltext |
 
 ---
 
