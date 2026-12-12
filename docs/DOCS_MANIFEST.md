@@ -182,6 +182,7 @@ derzeit 3 Dateien, deren Pfad einen frueheren Produktnamen enthaelt.
 | `docs/audits/2026-10-05-sub-asset-risk-aggregation-cache-and-replay-integrity-audit.md` | ARCHIVE | Audit-Bericht, historisch |
 | `docs/bank/README.md` | KEEP | Institut: Selbstbetrieb, Vertrauensgrenzen, Verantwortungen (von Test gelesen) |
 | `docs/bank/deployment-beispiel.yaml` | KEEP | Institut: Beispiel-Deployment des Serverprofils (von Test gelesen) |
+| `docs/bank/erstinstallation-schluessel-beispiel.yaml` | KEEP | Institut: Beispiel-Jobs der Schlüssel-Erstregistrierung (K-07, von Test gelesen) |
 | `docs/bugs/Gesamtvermoegen_Depot_komische_Zeichen.png` | ARCHIVE | Bug-Screenshot |
 | `docs/bugs/Neues_Mandat_Anlegen_Button_verbessern.png` | ARCHIVE | Bug-Screenshot |
 | `docs/cma_import_workflow.md` | KEEP | Betreiber/CIO: Quartals-Update der Kapitalmarktannahmen |
