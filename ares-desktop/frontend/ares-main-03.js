@@ -62,7 +62,7 @@ function doCopyCalendarFeedUrl(){
 async function doRevokeCalendarFeedToken(){
   var body=document.getElementById('m-cal-feed-body'); if(!body)return;
   try{
-    await API.delete('/me/calendar-feed-token');
+    await API.del('/me/calendar-feed-token');
     window.__calFeedUrl=null;
     renderCalendarFeedIntro();
   }catch(e){
