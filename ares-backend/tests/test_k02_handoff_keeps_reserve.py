@@ -81,7 +81,7 @@ def test_reserve_inside_the_depot_is_raised_as_its_own_row(session_factory, advi
 
     rows = _rows(handoff)
     assert {k: rows[k]["rebalance_amount_rappen"] for k in "ABC"} == {"A": -100_000, "B": -60_000, "C": -40_000}
-    reserve = rows["Liquiditaetsreserve CHF"]
+    reserve = rows["Liquiditätsreserve CHF"]
     assert reserve["holding_origin"] == "advisory_cash"
     assert (reserve["current_market_value_rappen"], reserve["target_amount_rappen"]) == (0, 200_000)
     assert reserve["rebalance_action_code"] == "BUY"

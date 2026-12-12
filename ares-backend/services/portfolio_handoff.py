@@ -349,7 +349,7 @@ def _with_reserve_targets(entries: list[dict], total: int, reserve: int, currenc
     if not cash_rows:
         reserve_row = {
             "id": "cash-reserve", "wealth_position_id": None, "product_id": None,
-            "product_name": f"Liquiditaetsreserve {currency}", "asset_class": "Liquiditaet",
+            "product_name": f"Liquiditätsreserve {currency}", "asset_class": "Liquiditaet",
             "sub_asset_class": None, "product_currency": currency, "target_weight_bps": 0,
             "target_amount_rappen": 0, "latest_price_rappen": None, "reference_price_rappen": None,
             "holding_present": False, "holding_as_of_date": None, "valuation_basis": "strategy_reserve",

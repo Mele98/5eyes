@@ -33,6 +33,9 @@ LEGACY_CHANNEL_TEST_FILES = frozenset({
     "test_data_classification_gate_coverage_2026_09_21.py",
     "test_handoff_new_product_zero_holding.py",
     "test_handoff_preview_parity_and_cash.py",
+    # K-02 (H-283 §3): prueft die Rechnung der Handelsliste (Reserve), nicht den
+    # Publish-Gate; nutzt die Seeds der beiden Handoff-Altbestandsdateien oben.
+    "test_k02_handoff_keeps_reserve.py",
     "test_portfolio_handoff.py",
     "test_provisional_warning_json_and_client_portal.py",
     "test_runtime_contracts.py",
