@@ -569,7 +569,12 @@ DEPENDENCY_SOURCES: dict[str, DependencySource] = {
     # Cashflows und Vermoegen/Positionen
     "cashflows": DependencySource("cashflows", SCOPE_CLIENT, "client_id"),
     "wealth_inflows": DependencySource("wealth_inflows", SCOPE_CLIENT, "client_id"),
-    "wealth_positions": DependencySource("positions", SCOPE_CLIENT, "client_id"),
+    # K-21 (H-282): eine reine Notiz an der Position ist kein Beratungsinhalt
+    # (die Engine liest sie nicht) und macht die Strategie nicht ungueltig.
+    "wealth_positions": DependencySource(
+        "positions", SCOPE_CLIENT, "client_id",
+        volatile=frozenset({"updated_at", "notes"}) | ADVISORY_TENANT_BOUNDARY_COLUMNS,
+    ),
     "recommendation_holdings": DependencySource("run_holdings", SCOPE_EDGE, "run_id"),
     # Risikoprofil (inkl. Antworten, Override, Freigabe, Plausibilisierung)
     "risk_assessments": DependencySource("risk", SCOPE_MANDATE, "mandate_id"),
