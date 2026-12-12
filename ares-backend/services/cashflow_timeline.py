@@ -101,8 +101,16 @@ def contribution_for_year(
     valid_until: str | None,
     year: int,
     inflation_factor: float = 1.0,
+    not_before: date | None = None,
 ) -> int:
     """Annualisierter Beitrag eines Cashflows fuer ein Ziel-Jahr.
+
+    K-03: ``not_before`` ist der Bewertungsstichtag der Projektion. Das
+    Vermoegen ist per diesem Tag bewertet, Zahlungen davor stecken schon im
+    Bestand und zaehlen nicht nochmals. Ohne Datum (``valid_from`` leer)
+    beginnt die Serie im Stichtagsjahr am Stichtag selbst: eine monatliche
+    Rate zaehlt dann nur die restlichen Monate, ein Jahresbetrag ohne Datum
+    bleibt ganz (sein Termin ist unbekannt).
 
     B1: ``inflation_factor`` skaliert den Periodenbetrag (vom Aufrufer
     berechnet als ``Pi(1+inflation_t)`` fuer is_inflation_linked Cashflows,
@@ -125,6 +133,8 @@ def contribution_for_year(
 
     if frequency_value == "einmalig" or nature_value == "einmalig":
         event_date = event_date_for_cashflow(valid_from, valid_until)
+        if not_before is not None and event_date < not_before:
+            return 0
         return amount if event_date.year == year else 0
 
     if end and end < year_start:
@@ -140,6 +150,9 @@ def contribution_for_year(
     }.get(frequency_value, 12)
 
     anchor = start or year_start
+    cutoff_in_year = not_before is not None and not_before.year == year
+    if start is None and cutoff_in_year:
+        anchor = not_before
     effective_end = min(end or year_end, year_end)
 
     # Occurrences index-basiert vom ANKER berechnen statt 'current' fortlaufend
@@ -152,7 +165,7 @@ def contribution_for_year(
         occ = _add_months(anchor, k * months_per_occurrence)
         if occ > effective_end:
             break
-        if occ >= year_start:
+        if occ >= year_start and (not_before is None or occ >= not_before):
             occurrences += 1
         k += 1
 
@@ -414,6 +427,7 @@ def totals_for_year(
     start_year: int | None = None,
     fx_source=None,
     target_currency: str = "CHF",
+    not_before: date | None = None,
 ) -> dict[str, int]:
     """Aggregiert alle Cashflows fuer ein Ziel-Jahr.
 
@@ -451,6 +465,7 @@ def totals_for_year(
             valid_until=getattr(cf, "valid_until", None),
             year=target_year,
             inflation_factor=cf_factor,
+            not_before=not_before,
         )
         if amount == 0:
             continue
@@ -482,6 +497,16 @@ def totals_for_year(
     }
 
 
+def _projection_cutoff(base_year: int) -> date | None:
+    """K-03: Stichtag, ab dem Zahlungen im ersten Projektionsjahr zaehlen.
+
+    Nur wenn die Serie im Jahr des Bewertungsstichtags beginnt; eine Serie
+    mit anderem Startjahr (Rueckblick, Tests mit festem Jahr) bleibt ganz.
+    """
+    today = valuation_date()
+    return today if int(base_year) == today.year else None
+
+
 def net_cashflow_series(
     cashflows: list,
     years: int,
@@ -495,8 +520,12 @@ def net_cashflow_series(
 
     Sprint B3: Optionaler fx_source aktiviert Multi-Currency-Conversion.
     Backwards-Compat: ohne fx_source bleibt das alte Verhalten unveraendert.
+
+    K-03: Beginnt die Serie im Jahr des Bewertungsstichtags, zaehlen im
+    ersten Jahr nur Zahlungen ab dem Stichtag (siehe ``contribution_for_year``).
     """
     base_year = int(start_year or valuation_date().year)
+    not_before = _projection_cutoff(base_year)
     return [
         totals_for_year(
             cashflows,
@@ -505,6 +534,7 @@ def net_cashflow_series(
             start_year=base_year,
             fx_source=fx_source,
             target_currency=target_currency,
+            not_before=not_before,
         )["net_rappen"]
         for offset in range(max(0, years))
     ]
@@ -519,27 +549,25 @@ def recurring_net_cashflow_series(
     fx_source=None,
     target_currency: str = "CHF",
 ) -> list[int]:
-    """Sprint B3: fx_source + target_currency Backwards-Compat-Passthrough."""
+    """Sprint B3: fx_source + target_currency Backwards-Compat-Passthrough.
+
+    K-03: erstes Jahr ab Bewertungsstichtag wie ``net_cashflow_series``.
+    """
     base_year = int(start_year or valuation_date().year)
-    return [
-        totals_for_year(
+    not_before = _projection_cutoff(base_year)
+    series = []
+    for offset in range(max(0, years)):
+        totals = totals_for_year(
             cashflows,
             base_year + offset,
             inflation_series_bps=inflation_series_bps,
             start_year=base_year,
             fx_source=fx_source,
             target_currency=target_currency,
-        )["recurring_income_rappen"]
-        - totals_for_year(
-            cashflows,
-            base_year + offset,
-            inflation_series_bps=inflation_series_bps,
-            start_year=base_year,
-            fx_source=fx_source,
-            target_currency=target_currency,
-        )["recurring_expense_rappen"]
-        for offset in range(max(0, years))
-    ]
+            not_before=not_before,
+        )
+        series.append(totals["recurring_income_rappen"] - totals["recurring_expense_rappen"])
+    return series
 
 
 def future_value_with_cashflow_series(
