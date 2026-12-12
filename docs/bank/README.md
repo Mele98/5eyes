@@ -70,6 +70,56 @@ Betriebswerte, startet kein Prozess (Sperrcode aus dem Register).
 | Web | `PROCESS_ROLE=web uvicorn main:app` | prüft Schema-Revision und RLS ohne DDL; Rolle mit Ownership, Superuser oder BYPASSRLS wird abgewiesen |
 | Worker | `PROCESS_ROLE=worker python scripts/server_worker.py` | kein HTTP; höchstens ein aktiver Worker je Schema (`WORKER_LEASE_HELD`) |
 
+In Produktion zusätzlich Pflicht (sonst scheitert schon die
+Konfigurationsprüfung beim Start): `CORS_ORIGINS` (JSON-Liste mit genau der
+öffentlichen Adresse, z. B. `["https://ares.bank.example"]`; der
+Entwicklungsstandard mit `localhost` wird abgewiesen),
+`STRICT_TENANT_ISOLATION=true`, `ERASURE_JOURNAL_DIR`,
+`ERASURE_JOURNAL_HEAD_DIR` und `ERASURE_JOURNAL_KEY` (Secret, Base64,
+mindestens 32 Byte), `DB_RLS_TRUST_ROLE` sowie die Werte des
+Schlüsselproviders (B2). `PUBLIC_BASE_URL` nennt dieselbe öffentliche Adresse
+(Links in Einladungen nie aus dem Host-Header). `SERVE_MAIN_FRONTEND=true`
+lässt Web die Oberfläche ausliefern; ohne den Wert bedient Web nur die API.
+
+Das Wurzeldateisystem der Container ist nur lesbar. Drei Volumes sind deshalb
+Pflicht: je ein persistentes, getrenntes Volume für `ERASURE_JOURNAL_DIR` und
+`ERASURE_JOURNAL_HEAD_DIR` (ausserhalb der Datenbank und ihrer Sicherungen, der
+Kopf WORM-geeignet) und ein nur lesbares Volume mit der PKCS#11-Bibliothek des
+HSM-Herstellers (`KEK_PKCS11_LIBRARY` zeigt hinein).
+
+Vorlage: [`deployment-beispiel.yaml`](deployment-beispiel.yaml). Der Test
+`ares-backend/tests/test_k08_bank_deployment_example.py` setzt die Platzhalter
+ein, bildet je Pod die Umgebung und führt damit die Konfigurationsprüfung des
+Servers aus – fehlt in der Vorlage ein Pflichtwert oder ein Volume, ist er rot.
+
+### Erstinstallation Schritt für Schritt
+
+1. **Schlüssel im HSM erzeugen** (Institut, unter eigener Dual Control):
+   AES-256, sensitiv, nicht exportierbar, Label `<präfix><version>`.
+2. **Secrets und Volumes bereitstellen:** Datenbank-URL je Rolle,
+   `TENANT_MASTER_KEK`, `SECRET_KEY`, `KEK_PKCS11_PIN`, `ERASURE_JOURNAL_KEY`;
+   Volumes für Löschjournal, Journalkopf und HSM-Bibliothek.
+3. **Datenbankrollen anlegen:** `scripts/provision_postgres_roles.py --phase roles`.
+4. **Migrator starten** (Job `ares-migrate`). Bei der Erstinstallation legt er
+   das Schema an und endet dann mit `KEK_VERSION_UNREGISTERED` – das ist hier
+   erwartet: Die Schlüsselversion ist noch nicht registriert.
+5. **Rechte vergeben:** `scripts/provision_postgres_roles.py --phase grants`.
+6. **Schlüsselzeremonie** (einmalig, zwei Betriebspersonen, zwei getrennte
+   Jobs): Vorlage
+   [`erstinstallation-schluessel-beispiel.yaml`](erstinstallation-schluessel-beispiel.yaml),
+   Regeln im Abschnitt «Schlüsselprovider (B2)» unter *Erstinstallation
+   (Schlüsselzeremonie)*. Person A stellt den Antrag (`bootstrap-request`,
+   die Ausgabe nennt `request_id`), Person B gibt ihn frei
+   (`bootstrap-approve`). Jede Person legt nur ihr eigenes Code-Secret an.
+7. **Migrator erneut starten:** Er prüft die registrierte Version am HSM,
+   verpackt die Schlüssel und legt das Löschjournal an (Exit 0).
+8. **Web und Worker ausrollen.** Web prüft beim Start Schema, RLS und den
+   Prüfumschlag der Schlüsselversion.
+9. **Aufräumen:** die beiden Jobs der Schlüsselzeremonie, die beiden
+   Code-Secrets und `KEK_BOOTSTRAP_POLICY` entfernen. Die Erstregistrierung
+   ist ab jetzt dauerhaft gesperrt; jede weitere Schlüsselversion (Rotation)
+   braucht den Vier-Augen-Entscheid zweier angemeldeter Personen.
+
 Während eines Rollouts nennt `SCHEMA_COMPATIBLE_REVISIONS` die zusätzlich
 freigegebenen Schema-Revisionen der laufenden Version (Expand/Contract);
 die Readiness migriert nie selbst.

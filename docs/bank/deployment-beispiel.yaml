@@ -3,14 +3,26 @@
 # Vorlage, keine Freigabe. ${...}-Platzhalter sind Werte des Instituts
 # (config/bank_operating_values.json); Ares setzt keine Defaults dafuer.
 # Image immer per Digest des freigegebenen Releases, nie per Tag.
-# Secrets (DATABASE_URL je Rolle, TENANT_MASTER_KEK, SECRET_KEY) kommen aus dem
-# Secret-Store des Instituts, nie aus dem Image oder aus Argumenten.
+# Secrets (DATABASE_URL je Rolle, TENANT_MASTER_KEK, SECRET_KEY, KEK_PKCS11_PIN,
+# ERASURE_JOURNAL_KEY) kommen aus dem Secret-Store des Instituts, nie aus dem
+# Image oder aus Argumenten. Diese Datei enthält keine Geheimnisse, nur
+# Verweise (secretKeyRef).
+#
+# Geprüft: tests/test_k08_bank_deployment_example.py startet die
+# Konfigurationsprüfung des Servers (dieselbe wie beim Prozessstart) mit genau
+# der Umgebung jedes Pods dieser Datei. Fehlt hier ein Pflichtwert, ist der
+# Test rot.
 #
 # Reihenfolge je Release (0. Pruefung: scripts/container_release.py verify --stage rollout --deployment <diese Datei>):
 #   1. scripts/provision_postgres_roles.py --phase roles   (DBA, einmalig/idempotent)
 #   2. Job ares-migrate                                    (einziger DDL-Pfad)
 #   3. scripts/provision_postgres_roles.py --phase grants  (DBA, idempotent)
 #   4. Rollout ares-web und ares-worker
+#
+# Nur bei der Erstinstallation endet Schritt 2 mit KEK_VERSION_UNREGISTERED
+# (das Schema steht dann bereits). Danach einmalig die Schlüsselzeremonie
+# zweier Betriebspersonen (erstinstallation-schluessel-beispiel.yaml), dann
+# Schritt 2 wiederholen. Ablauf: README.md, Abschnitt «Erstinstallation».
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -36,19 +48,63 @@ data:
   DB_RLS_TRUST_ROLE: "${ARES_DB_RLS_TRUST_ROLE}"  # <p>_runtime der Rollenmatrix (AC-65)
   WORKER_LEASE_SECONDS: "${ARES_WORKER_LEASE_SECONDS}"  # worker.lease_policy (AC-30)
   WORKER_HEARTBEAT_SECONDS: "${ARES_WORKER_HEARTBEAT_SECONDS}"
+  # Öffentliche Adresse der Installation (https://<host>, ohne Pfad). CORS nennt
+  # genau diesen Ursprung; ohne den Wert gilt der Entwicklungsstandard
+  # (localhost) und der Start in Produktion scheitert.
+  CORS_ORIGINS: '["${ARES_PUBLIC_ORIGIN}"]'
+  PUBLIC_BASE_URL: "${ARES_PUBLIC_ORIGIN}"  # Links (Einladung, Passwort) nie aus dem Host-Header
+  STRICT_TENANT_ISOLATION: "true"  # Pflicht in Produktion mit PostgreSQL
+  SERVE_MAIN_FRONTEND: "true"  # Web liefert die Oberfläche aus (ein Ursprung für UI und API)
   HSTS_ENABLED: "true"  # TLS am Ingress des Instituts (AC-37)
   ERASURE_JOURNAL_DIR: "/var/lib/ares/erasure-journal"  # persistentes Volume, NICHT im DB-Backup (AC-68)
   ERASURE_JOURNAL_HEAD_DIR: "/var/lib/ares/erasure-head"  # getrennt vom Journal, WORM-geeignet (C-H272-02)
-  # ERASURE_JOURNAL_KEY: aus dem Secret-Speicher (Base64, >= 32 Byte), nie im Repository
+  # ERASURE_JOURNAL_KEY (Base64, >= 32 Byte): Secret ares-keys/erasure-journal-key, siehe env der Pods
   # SIEM-Export (telemetry.siem_target, telemetry.export_gate; AC-53/AC-54): SIEM_EXPORT_ENABLED, SIEM_OTLP_URL,
   # SIEM_EXPORT_TIMEOUT_SECONDS, SIEM_EXPORT_GATE; SIEM_CA_FILE, SIEM_CLIENT_CERT_FILE, SIEM_CLIENT_KEY_FILE als Secret-Mount
   KEK_PROVIDER: "pkcs11"  # HSM des Instituts (H-226 B2b); "local" ist in Produktion verboten
-  KEK_PKCS11_LIBRARY: "${ARES_PKCS11_LIBRARY}"  # Pfad der Bibliothek des HSM-Herstellers (Volume)
+  KEK_PKCS11_LIBRARY: "/opt/hsm/${ARES_PKCS11_LIBRARY_FILE}"  # Bibliothek des HSM-Herstellers im Volume hsm-library
   KEK_PKCS11_TOKEN_LABEL: "${ARES_PKCS11_TOKEN_LABEL}"
   KEK_PKCS11_KEY_LABEL_PREFIX: "${ARES_PKCS11_KEY_LABEL_PREFIX}"
   KEK_CURRENT_VERSION: "${ARES_KEK_CURRENT_VERSION}"
   KEK_PKCS11_TOKEN_SERIAL: "${ARES_PKCS11_TOKEN_SERIAL}"  # B2c: feste Identitaet des Tokens
   KEK_PKCS11_LIBRARY_SHA256: "${ARES_PKCS11_LIBRARY_SHA256}"  # B2c: freigegebene Bibliothek (sha256sum)
+---
+# Löschjournal (AC-68) und sein Kopf (C-H272-02): persistent, ausserhalb der
+# Datenbank und ihrer Sicherungen, auf getrennten Volumes; der Kopf auf
+# WORM-geeignetem Speicher. Migrator, Web-Replikate und Worker binden beide ein
+# (ReadWriteMany). Speicherklasse und Grösse sind Werte des Instituts.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ares-erasure-journal
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: "${ARES_ERASURE_JOURNAL_STORAGE_CLASS}"
+  resources:
+    requests: {storage: "${ARES_ERASURE_JOURNAL_SIZE}"}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ares-erasure-head
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: "${ARES_ERASURE_HEAD_STORAGE_CLASS}"
+  resources:
+    requests: {storage: "${ARES_ERASURE_HEAD_SIZE}"}
+---
+# PKCS#11-Bibliothek des HSM-Herstellers (samt dessen Client-Konfiguration):
+# stellt das Institut bereit, die Pods binden sie nur lesend ein. Ares lädt
+# sie erst nach Prüfung von KEK_PKCS11_LIBRARY_SHA256.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ares-hsm-library
+spec:
+  accessModes: [ReadOnlyMany]
+  storageClassName: "${ARES_HSM_LIBRARY_STORAGE_CLASS}"
+  resources:
+    requests: {storage: "${ARES_HSM_LIBRARY_SIZE}"}
 ---
 apiVersion: batch/v1
 kind: Job
@@ -64,6 +120,7 @@ spec:
         runAsNonRoot: true
         runAsUser: 10001
         runAsGroup: 10001
+        fsGroup: 10001  # Schreibrecht auf den Volumes des Löschjournals
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -82,17 +139,25 @@ spec:
               valueFrom: {secretKeyRef: {name: ares-keys, key: secret-key}}
             - name: KEK_PKCS11_PIN
               valueFrom: {secretKeyRef: {name: ares-hsm, key: user-pin}}
+            - name: ERASURE_JOURNAL_KEY
+              valueFrom: {secretKeyRef: {name: ares-keys, key: erasure-journal-key}}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities: {drop: ["ALL"]}
           volumeMounts:
             - {name: tmp, mountPath: /tmp}
+            - {name: erasure-journal, mountPath: /var/lib/ares/erasure-journal}
+            - {name: erasure-head, mountPath: /var/lib/ares/erasure-head}
+            - {name: hsm-library, mountPath: /opt/hsm, readOnly: true}
           resources:
             requests: {cpu: "${ARES_MIGRATE_CPU}", memory: "${ARES_MIGRATE_MEMORY}"}
             limits: {memory: "${ARES_MIGRATE_MEMORY}"}
       volumes:
         - {name: tmp, emptyDir: {}}
+        - {name: erasure-journal, persistentVolumeClaim: {claimName: ares-erasure-journal}}
+        - {name: erasure-head, persistentVolumeClaim: {claimName: ares-erasure-head}}
+        - {name: hsm-library, persistentVolumeClaim: {claimName: ares-hsm-library, readOnly: true}}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -110,6 +175,7 @@ spec:
         runAsNonRoot: true
         runAsUser: 10001
         runAsGroup: 10001
+        fsGroup: 10001  # Schreibrecht auf den Volumes des Löschjournals
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -127,6 +193,8 @@ spec:
               valueFrom: {secretKeyRef: {name: ares-keys, key: secret-key}}
             - name: KEK_PKCS11_PIN
               valueFrom: {secretKeyRef: {name: ares-hsm, key: user-pin}}
+            - name: ERASURE_JOURNAL_KEY
+              valueFrom: {secretKeyRef: {name: ares-keys, key: erasure-journal-key}}
           ports:
             - {name: http, containerPort: 8000}
           livenessProbe:
@@ -139,11 +207,17 @@ spec:
             capabilities: {drop: ["ALL"]}
           volumeMounts:
             - {name: tmp, mountPath: /tmp}
+            - {name: erasure-journal, mountPath: /var/lib/ares/erasure-journal}
+            - {name: erasure-head, mountPath: /var/lib/ares/erasure-head}
+            - {name: hsm-library, mountPath: /opt/hsm, readOnly: true}
           resources:
             requests: {cpu: "${ARES_WEB_CPU}", memory: "${ARES_WEB_MEMORY}"}
             limits: {memory: "${ARES_WEB_MEMORY}"}
       volumes:
         - {name: tmp, emptyDir: {}}
+        - {name: erasure-journal, persistentVolumeClaim: {claimName: ares-erasure-journal}}
+        - {name: erasure-head, persistentVolumeClaim: {claimName: ares-erasure-head}}
+        - {name: hsm-library, persistentVolumeClaim: {claimName: ares-hsm-library, readOnly: true}}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -162,6 +236,7 @@ spec:
         runAsNonRoot: true
         runAsUser: 10001
         runAsGroup: 10001
+        fsGroup: 10001  # Schreibrecht auf den Volumes des Löschjournals
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -180,17 +255,25 @@ spec:
               valueFrom: {secretKeyRef: {name: ares-keys, key: secret-key}}
             - name: KEK_PKCS11_PIN
               valueFrom: {secretKeyRef: {name: ares-hsm, key: user-pin}}
+            - name: ERASURE_JOURNAL_KEY
+              valueFrom: {secretKeyRef: {name: ares-keys, key: erasure-journal-key}}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities: {drop: ["ALL"]}
           volumeMounts:
             - {name: tmp, mountPath: /tmp}
+            - {name: erasure-journal, mountPath: /var/lib/ares/erasure-journal}
+            - {name: erasure-head, mountPath: /var/lib/ares/erasure-head}
+            - {name: hsm-library, mountPath: /opt/hsm, readOnly: true}
           resources:
             requests: {cpu: "${ARES_WORKER_CPU}", memory: "${ARES_WORKER_MEMORY}"}
             limits: {memory: "${ARES_WORKER_MEMORY}"}
       volumes:
         - {name: tmp, emptyDir: {}}
+        - {name: erasure-journal, persistentVolumeClaim: {claimName: ares-erasure-journal}}
+        - {name: erasure-head, persistentVolumeClaim: {claimName: ares-erasure-head}}
+        - {name: hsm-library, persistentVolumeClaim: {claimName: ares-hsm-library, readOnly: true}}
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget
