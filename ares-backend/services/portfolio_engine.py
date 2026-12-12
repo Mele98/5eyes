@@ -3061,20 +3061,16 @@ def _assert_allocation_has_basis(
 
     Regel:
     - Beratungsvermögen > 0  → erlaubt.
-    - Beratungsvermögen == 0 ABER Cashflows erfasst → erlaubt (Vermögensaufbau via Sparquote,
+    - Beratungsvermögen == 0 ABER Einnahme oder Kapitalzufluss → erlaubt (Vermögensaufbau,
       "Strategie vor Geldfluss").
-    - Weder Beratungsvermögen NOCH Cashflows (gar keine Daten) → ValueError (Endpoint → 409).
+    - Sonst (auch nur Ausgaben/Schulden, K-20) → ValueError (Endpoint → 409).
     """
-    has_cashflow = bool(
-        recurring_income_rappen
-        or recurring_expense_rappen
-        or capital_inflow_rappen
-        or capital_outflow_rappen
-    )
-    if advisory_wealth_rappen <= 0 and not has_cashflow:
+    # K-20 (H-282): nur Ausgaben/Schulden ohne Vermoegen sind keine Basis (sonst
+    # finalisierte Empfehlung ueber CHF 0); Aufbau braucht Einnahme oder Zufluss.
+    if advisory_wealth_rappen <= 0 and int(recurring_income_rappen or 0) <= 0 and int(capital_inflow_rappen or 0) <= 0:
         raise ValueError(
-            "Keine Vermögensbasis: Dieses Mandat hat weder Beratungsvermögen noch Cashflows. "
-            "Bitte zuerst Vermögenspositionen oder Cashflows (Vermögensaufbau) erfassen — "
+            "Keine Vermögensbasis: Dieses Mandat hat weder Beratungsvermögen noch Einnahmen oder Zuflüsse. "
+            "Bitte zuerst Vermögenspositionen oder Einnahmen (Vermögensaufbau) erfassen — "
             "ohne Datenbasis ist keine Asset-Allocation möglich."
         )
 
