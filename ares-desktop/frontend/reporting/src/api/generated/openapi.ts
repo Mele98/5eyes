@@ -6733,7 +6733,7 @@ export interface paths {
         put?: never;
         /**
          * Import Sustainability Attributes Csv
-         * @description CSV-Import (Komma/Semikolon/Tab, UTF-8, Kopfzeile = Spaltennamen des
+         * @description CSV-Import (Komma/Semikolon/Tab, UTF-8/UTF-16/Excel-Windows-1252, Kopfzeile = Spaltennamen des
          *     Exports). Wie der JSON-Import: nur Entwuerfe, Fehler je Zeile.
          */
         post: operations["import_sustainability_attributes_csv_products_sustainability_attributes_import_csv_post"];
