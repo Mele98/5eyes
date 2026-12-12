@@ -55,7 +55,11 @@ from services.auth import (
 # Bugfix 2026-08-07 (CEO/CFO/CIO-Audit): Quell-IP fuer Jurisdiktions-/CMA-Admin-Aktionen.
 from routers.auth import _extract_client_ip
 from services.jurisdiction.exceptions import CMAValidityWindowError
-from services.jurisdiction.resolve import assert_cma_activatable_on
+from services.jurisdiction.resolve import (
+    assert_cma_activatable_on,
+    cma_name_conflict_message,
+    current_cma_name_conflict,
+)
 from services.jurisdiction.data_pipeline import (
     InsufficientYieldCurveDataError,
     NoYieldCurveSourceConfiguredError,
@@ -397,8 +401,19 @@ def approve_capital_market_assumption(
         prev = _current_cma_scope_query(db, cma.jurisdiction, cma.tenant_id).filter(
             CapitalMarketAssumption.id != cma.id,
         ).with_for_update().first()
+        # K-26: eine abgeloeste Version (oder ein Kandidat), deren Name bereits
+        # in einem anderen Geltungsbereich aktuell ist, wuerde ux_cma_one_current
+        # verletzen -- Konflikt statt 500, nichts wird veraendert.
+        if current_cma_name_conflict(
+            db, cma.assumption_set_name, [cma.id, prev.id if prev is not None else None],
+        ) is not None:
+            db.rollback()
+            raise HTTPException(status_code=409, detail=cma_name_conflict_message(cma.assumption_set_name))
         if prev is not None:
             prev.is_current = 0
+            # Gleicher Name wie die Vorgaengerin: erst abloesen, dann aktivieren
+            # (SQLAlchemy ordnet UPDATEs derselben Tabelle nach Primaerschluessel).
+            db.flush()
         cma.is_current = 1
     cma.updated_at = _now()
 

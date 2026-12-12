@@ -101,6 +101,8 @@ from services.jurisdiction.resolve import (
     CMAValidityWindowError,
     JurisdictionReferenceDataMissingError,
     assert_cma_activatable_on,
+    cma_name_conflict_message,
+    current_cma_name_conflict,
     resolve_cma_for_jurisdiction,
 )
 from jurisdictions.resolve import resolve_pack
@@ -881,6 +883,12 @@ def update_cma(
             status_code=422,
             detail={"reason_code": exc.reason_code, "message": exc.message},
         ) from exc
+    # K-26 (Kaeuferpruefung H-282): ux_cma_one_current -- derselbe Name ist
+    # bereits in einem anderen Geltungsbereich aktuell -> Konflikt statt 500.
+    cma_name = merged.get("assumption_set_name") or "Standard"
+    if current_cma_name_conflict(db, cma_name, [prev.id if prev else None]) is not None:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=cma_name_conflict_message(cma_name))
     if prev:
         prev.is_current = 0
     cma = CapitalMarketAssumption(
