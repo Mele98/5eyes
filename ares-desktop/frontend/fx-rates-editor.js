@@ -109,6 +109,13 @@ function adminLastInflationValue(parsed, fallback, year) {
   var prior = Object.keys(known).map(Number).filter(function(y) { return y < Number(year); }).sort(function(a, b) { return a - b; });
   return prior.length ? known[String(prior[prior.length - 1])] : null;
 }
+function adminEl(tag, css, text) {
+  var node = document.createElement(tag);
+  if (css) node.style.cssText = css;
+  if (text != null) node.textContent = String(text);
+  return node;
+}
+// Aufbau per createElement/textContent (keine HTML-Einfuegestelle, H-217).
 function renderAdminInflationPlanner(rawJson) {
   var container = document.getElementById('admin-cma-inflation-grid');
   if (!container) return;
@@ -116,28 +123,27 @@ function renderAdminInflationPlanner(rawJson) {
   var parsed = adminNormalizeInflationPath(rawJson);
   if (parsed === null) parsed = {};
   var fallback = adminDefaultInflationPath(baseYear);
-  var rows = adminInflationRowCount(parsed, baseYear), html = ''; container.setAttribute('data-years', String(rows));
+  var rows = adminInflationRowCount(parsed, baseYear), cells = [], chips = [];
+  container.setAttribute('data-years', String(rows));
   for (var idx = 0; idx < rows; idx += 1) {
     var year = String(baseYear + idx);
     var value = parsed[year];
     if (value == null) value = fallback[year] != null ? fallback[year] : adminLastInflationValue(parsed, fallback, year);
-    html += '<div style="display:grid;grid-template-columns:70px 1fr;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--b1)">'
-      + '<div id="admin-cma-infl-year-' + idx + '" style="font-size:12px;color:var(--n5);font-weight:600">' + escapeHtml(year) + '</div>'
-      + '<input class="fi" id="admin-cma-infl-value-' + idx + '" type="number" step="0.1" value="' + escapeHtml(adminBpsToPercentValue(value)) + '" style="font-size:11px">'
-      + '</div>';
+    var row = adminEl('div', 'display:grid;grid-template-columns:70px 1fr;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--b1)');
+    var label = adminEl('div', 'font-size:12px;color:var(--n5);font-weight:600', year);
+    label.id = 'admin-cma-infl-year-' + idx;
+    var input = adminEl('input', 'font-size:12px');
+    input.className = 'fi'; input.id = 'admin-cma-infl-value-' + idx; input.type = 'number'; input.step = '0.1';
+    input.value = adminBpsToPercentValue(value);
+    row.appendChild(label); row.appendChild(input); cells.push(row);
+    var chip = adminEl('span', 'display:inline-flex;gap:4px;align-items:center;padding:4px 7px;border:1px solid var(--b1);border-radius:999px;background:var(--surface);font-size:12px;color:var(--n6)');
+    chip.appendChild(adminEl('strong', 'color:var(--n8)', year));
+    chip.appendChild(document.createTextNode(adminPercentLabelFromBps(value)));
+    chips.push(chip);
   }
-  container.innerHTML = html;
+  container.replaceChildren.apply(container, cells);
   var preview = document.getElementById('admin-cma-inflation-preview');
-  if (preview) {
-    var values = [];
-    for (var i = 0; i < rows; i += 1) {
-      var yearText = String(baseYear + i);
-      var val = parsed[yearText];
-      if (val == null) val = fallback[yearText] != null ? fallback[yearText] : adminLastInflationValue(parsed, fallback, yearText);
-      values.push('<span style="display:inline-flex;gap:4px;align-items:center;padding:4px 7px;border:1px solid var(--b1);border-radius:999px;background:var(--surface);font-size:12px;color:var(--n6)"><strong style="color:var(--n8)">' + escapeHtml(yearText) + '</strong>' + escapeHtml(adminPercentLabelFromBps(val)) + '</span>');
-    }
-    preview.innerHTML = values.join('');
-  }
+  if (preview) preview.replaceChildren.apply(preview, chips);
 }
 function adminCollectInflationPathJsonFromPlanner() {
   var payload = {}, grid = document.getElementById('admin-cma-inflation-grid'), rows = Number(grid && grid.getAttribute('data-years')) || 5;

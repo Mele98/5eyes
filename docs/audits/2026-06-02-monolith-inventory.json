@@ -3,7 +3,7 @@
     "css_selectors": 1164,
     "event_handlers": 437,
     "ids": 1025,
-    "js_functions": 1770,
+    "js_functions": 1771,
     "modal_structures": 102,
     "script_blocks": 50,
     "style_blocks": 1,
@@ -9511,8 +9511,8 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/fx-rates-editor.js",
-      "sha256": "6546901af420b11122d3706646a087216d2223a30c9f588f90808d6b3eb98548",
-      "size_bytes": 8512
+      "sha256": "10a97a6270dc0321ba66c6da0e6fc46416f890a2d87e2c94131dd64715c3e7f7",
+      "size_bytes": 8667
     },
     {
       "kind": "js",
@@ -24947,8 +24947,14 @@
     },
     {
       "declaration": "function",
-      "line": 142,
+      "line": 148,
       "name": "adminCollectInflationPathJsonFromPlanner",
+      "source": "fx-rates-editor.js"
+    },
+    {
+      "declaration": "function",
+      "line": 112,
+      "name": "adminEl",
       "source": "fx-rates-editor.js"
     },
     {
@@ -24995,7 +25001,7 @@
     },
     {
       "declaration": "function",
-      "line": 112,
+      "line": 119,
       "name": "renderAdminInflationPlanner",
       "source": "fx-rates-editor.js"
     },

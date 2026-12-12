@@ -311,7 +311,7 @@ EXTRACTED_PART_BUDGETS = {
     "wealth-inflows.js": (282, 16491),
     "allocation-publication.js": (268, 13776),
     "finalize-attestation.js": (24, 1621),
-    "fx-rates-editor.js": (151, 8512),  # K-40: +Inflationsplaner aus ares-main-12.js (Summe gleich)
+    "fx-rates-editor.js": (158, 8667),  # K-40: +Inflationsplaner aus ares-main-12.js, per createElement statt innerHTML (H-217)
     "mandate-view.js": (604, 35397),
     "kn3-ui.js": (259, 14886),
     "kn4-ui.js": (250, 14025),

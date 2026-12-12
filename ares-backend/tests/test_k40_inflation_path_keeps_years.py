@@ -20,23 +20,27 @@ FRONT = Path(__file__).resolve().parents[2] / "ares-desktop" / "frontend"
 FUNCS = [
     "adminBpsToPercentValue", "adminPercentInputToBps", "adminPercentLabelFromBps",
     "adminSafeJsonParse", "escapeHtml", "getInputValue", "adminCmaBaseYear",
-    "adminDefaultInflationPath", "adminNormalizeInflationPath", "renderAdminInflationPlanner",
+    "adminDefaultInflationPath", "adminNormalizeInflationPath", "adminEl", "renderAdminInflationPlanner",
     "adminCollectInflationPathJsonFromPlanner",
 ]
 OPTIONAL = ["adminInflationRowCount", "adminLastInflationValue"]
 
 _DOM = r"""
 var els = {};
-function el(id) { if (!els[id]) els[id] = { id: id, value: '', textContent: '', attrs: {},
-  setAttribute: function(k, v) { this.attrs[k] = String(v); }, getAttribute: function(k) { return this.attrs[k] == null ? null : this.attrs[k]; } };
-  return els[id]; }
-var grid = el('admin-cma-inflation-grid');
-Object.defineProperty(grid, 'innerHTML', { set: function(html) {
-  html.replace(/id="(admin-cma-infl-year-\d+)"[^>]*>([^<]*)</g, function(_, id, t) { el(id).textContent = t; });
-  html.replace(/id="(admin-cma-infl-value-\d+)"[^>]*value="([^"]*)"/g, function(_, id, v) { el(id).value = v; });
-} });
-Object.defineProperty(el('admin-cma-inflation-preview'), 'innerHTML', { set: function() {} });
-var document = { getElementById: function(id) { return els[id] || null; } };
+function node(tag) {
+  var n = { tagName: tag, style: {}, attrs: {}, children: [], value: '', textContent: '',
+    setAttribute: function(k, v) { this.attrs[k] = String(v); },
+    getAttribute: function(k) { return this.attrs[k] == null ? null : this.attrs[k]; },
+    appendChild: function(c) { this.children.push(c); return c; },
+    replaceChildren: function() { this.children = Array.prototype.slice.call(arguments); } };
+  Object.defineProperty(n, 'id', { set: function(v) { this._id = v; els[v] = this; }, get: function() { return this._id; } });
+  Object.defineProperty(n, 'innerHTML', { set: function() { throw new Error('innerHTML verwendet (H-217)'); } });
+  return n;
+}
+function el(id) { if (!els[id]) { var n = node('div'); n.id = id; } return els[id]; }
+el('admin-cma-inflation-grid'); el('admin-cma-inflation-preview');
+var document = { getElementById: function(id) { return els[id] || null; }, createElement: node,
+  createTextNode: function(t) { return { textContent: String(t) }; } };
 el('admin-cma-valid-from').value = '2026-01-01';
 """
 
