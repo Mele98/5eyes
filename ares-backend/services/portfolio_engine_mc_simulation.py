@@ -97,6 +97,7 @@ import math
 import random
 import sys
 import threading
+from types import SimpleNamespace
 from dataclasses import fields, is_dataclass
 from datetime import date
 from typing import TYPE_CHECKING
@@ -1242,6 +1243,195 @@ def _year_index_for_goal(goal: Goal, start_year: int, horizon_years: int) -> int
     return max(1, min(int(years or 1), int(horizon_years)))
 
 
+_EXPENSE_GOAL_TYPES = ("Einmalige_Ausgabe", "Wiederkehrende_Ausgabe", "Pensionsausgabe")
+
+
+def _goal_metric_helpers() -> SimpleNamespace:
+    """Ziel-Helfer der Engine, an EINER Stelle lazy importiert (Zirkular-
+    Import-Haertung, siehe Modul-Docstring) -- fuer die Zusammenfassung je Ziel
+    und den Abflussplan der Scope-Pfade (K-01)."""
+    from services.portfolio_engine import (
+        _annualize_goal_amount,
+        _compute_goal_score,
+        _external_assets_inflation_value,
+        _goal_hardness_key,
+        _goal_pension_state_funded,
+        _goal_probability_factor,
+        _goal_reserve_for_goal,
+        _goal_target_wealth_rappen,
+        _goal_uses_total_scope,
+        _norm_text,
+    )
+    from services.portfolio_engine_reserve import _real_expense_value_rappen
+
+    return SimpleNamespace(
+        _annualize_goal_amount=_annualize_goal_amount,
+        _compute_goal_score=_compute_goal_score,
+        _external_assets_inflation_value=_external_assets_inflation_value,
+        _goal_hardness_key=_goal_hardness_key,
+        _goal_pension_state_funded=_goal_pension_state_funded,
+        _goal_probability_factor=_goal_probability_factor,
+        _goal_reserve_for_goal=_goal_reserve_for_goal,
+        _goal_target_wealth_rappen=_goal_target_wealth_rappen,
+        _goal_uses_total_scope=_goal_uses_total_scope,
+        _norm_text=_norm_text,
+        _real_expense_value_rappen=_real_expense_value_rappen,
+    )
+
+
+def _goal_rank(goal: Goal) -> int:
+    """Rang wie ``goal_liabilities._resolve_rank`` (GOAL-FUNDING-PRIORITY-001):
+    ``goal.rank`` als positive Zahl, sonst 1."""
+    try:
+        value = int(getattr(goal, "rank", None))
+    except (TypeError, ValueError):
+        return 1
+    return value if value > 0 else 1
+
+
+def _goal_scope_outflow_plan(
+    goals: list[Goal],
+    *,
+    start_year: int,
+    horizon_years: int,
+    inflation_series_bps: list[int] | None,
+) -> tuple[list[list[int]], dict[str, dict]]:
+    """K-01 (H-282): Zielabfluesse fuer die Erfolgsquote der Simulation.
+
+    Befund: Die Berichtssimulation zog Ausgabenziele nie vom Pfad ab und
+    verglich bei wiederkehrenden Zielen das Endvermoegen OHNE Entnahmen mit
+    der Summe der Raten (1 Mio., 80'000/Jahr, 25 Raten: 84 % statt ~38 %;
+    IST 80 % statt ~22 %). Das Geld frueher Raten verzinste sich weiter, und
+    ein Pfad, der mitten im Strom leer ist, galt als erfolgreich.
+
+    Jetzt wie der Solver (GOAL-ACHIEVABILITY-ATTRIBUTION-001,
+    ``priority_funded``): je Ziel ein Scope aus den Abfluessen aller
+    Ausgabenziele mit Rang <= eigenem Rang (Gleichrang teilt den Scope). Die
+    Simulation fuehrt je eindeutigem Scope einen eigenen Pfad mit denselben
+    Zufallszahlen, Cashflows, Reserve-Freigaben und Rebalancings; das Ziel ist
+    auf einem Pfad erreicht, wenn dieser an jeder eigenen Faelligkeit >= 0 ist
+    (``objective._goal_probability_core``).
+
+    Betraege aus denselben Helfern wie bisher im Bericht: wiederkehrend
+    occurrence-exakt (``_shared_recurring_series``, Wahrscheinlichkeitsfaktor
+    darin), einmalig der Zielbetrag im Faelligkeitsjahr
+    (``_year_index_for_goal``). Bucket ``i`` wird in Spalte ``i + 1``
+    abgezogen (Kalenderjahr ``start_year + i``, wie die Cashflow-Serie).
+
+    Rueckgabe: (Abflussserie je Scope, goal_id -> {scope, due_columns,
+    own_total_rappen}).
+    """
+    helpers = _goal_metric_helpers()
+    horizon = max(1, int(horizon_years))
+    own: list[tuple[Goal, int, list[int]]] = []
+    for goal in goals:
+        goal_type = helpers._norm_text(goal.goal_type)
+        if goal_type not in _EXPENSE_GOAL_TYPES or helpers._goal_pension_state_funded(goal):
+            continue
+        if goal_type in ("Wiederkehrende_Ausgabe", "Pensionsausgabe"):
+            is_real = str(getattr(goal, "value_mode", "") or "").strip().lower() == "real"
+            series = [
+                max(0, int(value))
+                for value in _shared_recurring_series(
+                    goal, start_year, horizon, inflation_series_bps if is_real else None,
+                )[:horizon]
+            ]
+            series += [0] * (horizon - len(series))
+        else:
+            amount = int(
+                helpers._real_expense_value_rappen(goal, helpers._annualize_goal_amount(goal), inflation_series_bps)
+                * helpers._goal_probability_factor(goal)
+            )
+            series = [0] * horizon
+            series[_year_index_for_goal(goal, start_year, horizon) - 1] = max(0, amount)
+        own.append((goal, _goal_rank(goal), series))
+
+    scopes: list[list[int]] = []
+    scope_index: dict[tuple[int, ...], int] = {}
+    plan: dict[str, dict] = {}
+    for goal, rank, series in own:
+        scope = [0] * horizon
+        for _sibling, sibling_rank, sibling_series in own:
+            if sibling_rank <= rank:
+                for i, value in enumerate(sibling_series):
+                    scope[i] += value
+        key = tuple(scope)
+        if key not in scope_index:
+            scope_index[key] = len(scopes)
+            scopes.append(scope)
+        plan[str(goal.id)] = {
+            "scope": scope_index[key],
+            "due_columns": tuple(i + 1 for i, value in enumerate(series) if value > 0),
+            "own_total_rappen": sum(series),
+        }
+    return scopes, plan
+
+
+def _scope_year_step(
+    state: list,
+    year_growth: dict[str, float],
+    cashflow_rappen: int,
+    *,
+    rebalance: tuple | None,
+) -> None:
+    """Ein Jahr eines Scope-Pfads (K-01), Schritt fuer Schritt wie der
+    Hauptpfad in ``_run_allocation_monte_carlo``: Wachstum je Bucket, Cashflow
+    netto (Zufluss tilgt zuerst das Defizit), dann -- nur SOLL -- Rebalancing
+    mit Transaktionskosten. ``state`` = [Bucketwerte, Defizit].
+    ``rebalance`` = (Modus, Ziele, Minima, Maxima, Kosten-bps) oder None."""
+    values = state[0]
+    for key, growth_factor in year_growth.items():
+        values[key] = int(round(max(0, values[key]) * growth_factor))
+    state[1] += _apply_cashflow_to_bucket_values(values, int(cashflow_rappen), state[1])
+    if rebalance is None:
+        return
+    mode, targets, minimums, maximums, transaction_cost_bps = rebalance
+    if mode not in ("bands", "calendar"):
+        return
+    weights = _weights_from_bucket_values(values)
+    breached = [
+        key for key in weights
+        if weights[key] < int(minimums.get(key, 0)) or weights[key] > int(maximums.get(key, 0))
+    ]
+    if mode == "calendar" or breached:
+        values, turnover = _rebalance_bucket_values_to_targets(values, targets)
+        if transaction_cost_bps > 0 and turnover > 0:
+            cost_rappen = int(round(turnover * transaction_cost_bps / 10000))
+            total_after = max(1, sum(values.values()))
+            for key in values:
+                values[key] = max(0, int(round(values[key] * (1 - cost_rappen / total_after))))
+        state[0] = values
+
+
+def _goal_scope_success(
+    plan_entry: dict | None,
+    scope_paths: list[list[list[int]]] | None,
+) -> dict | None:
+    """Erfolg und Deckung eines Ausgabenziels auf seinem Scope-Pfad (K-01).
+
+    ``success``: Anteil der Pfade, die an jeder eigenen Faelligkeit >= 0 sind.
+    ``covered``: je Pfad Scope-Wert an der letzten eigenen Faelligkeit plus
+    eigene Zahlungen -- bei genau einem Einmalziel identisch mit dem bisherigen
+    Vermoegen im Zieljahr; Deckungsgrad und Fehlbetrag lesen diese Groesse.
+    """
+    if not plan_entry or scope_paths is None or not plan_entry["due_columns"]:
+        return None
+    columns = scope_paths[plan_entry["scope"]]
+    due = plan_entry["due_columns"]
+    samples = len(columns[due[-1]])
+    if samples <= 0:
+        return None
+    own_total = int(plan_entry["own_total_rappen"])
+    reached = sum(1 for k in range(samples) if all(columns[c][k] >= 0 for c in due))
+    covered = [int(columns[due[-1]][k]) + own_total for k in range(samples)]
+    return {
+        "success_rate_pct": int(round(reached / samples * 100)),
+        "own_total_rappen": own_total,
+        "covered_p25": _percentile(covered, 0.25),
+        "covered_p50": _percentile(covered, 0.50),
+    }
+
+
 def _recurring_outflow_total_rappen(
     goal: Goal, start_year: int, horizon_years: int,
     inflation_series_bps: list[int] | None = None,
@@ -1318,21 +1508,20 @@ def _monte_carlo_goal_summary(
     start_year: int,
     horizon_years: int,
     policy: OptimizerPolicy,
+    goal_scope: dict | None = None,
 ) -> dict:
-    # Lazy Import (Zirkular-Import-Haertung, siehe Modul-Docstring).
-    from services.portfolio_engine import (
-        _annualize_goal_amount,
-        _compute_goal_score,
-        _external_assets_inflation_value,
-        _goal_hardness_key,
-        _goal_pension_state_funded,
-        _goal_probability_factor,
-        _goal_reserve_for_goal,
-        _goal_target_wealth_rappen,
-        _goal_uses_total_scope,
-        _norm_text,
-    )
-    from services.portfolio_engine_reserve import _real_expense_value_rappen
+    helpers = _goal_metric_helpers()
+    _annualize_goal_amount = helpers._annualize_goal_amount
+    _compute_goal_score = helpers._compute_goal_score
+    _external_assets_inflation_value = helpers._external_assets_inflation_value
+    _goal_hardness_key = helpers._goal_hardness_key
+    _goal_pension_state_funded = helpers._goal_pension_state_funded
+    _goal_probability_factor = helpers._goal_probability_factor
+    _goal_reserve_for_goal = helpers._goal_reserve_for_goal
+    _goal_target_wealth_rappen = helpers._goal_target_wealth_rappen
+    _goal_uses_total_scope = helpers._goal_uses_total_scope
+    _norm_text = helpers._norm_text
+    _real_expense_value_rappen = helpers._real_expense_value_rappen
 
     index = _year_index_for_goal(goal, start_year, horizon_years)
     # Advisory goals use the advised portfolio paths. Total-wealth goals can
@@ -1348,6 +1537,14 @@ def _monte_carlo_goal_summary(
     evaluation_note = None
     target = 0
     outside_simulation_horizon = False
+    # K-01: Erfolg/Deckung eines Ausgabenziels auf seinem Scope-Pfad (mit den
+    # Abfluessen aller Ziele bis und mit eigenem Rang). Fehlt der Scope (direkte
+    # Alt-Aufrufer ohne Plan), gilt die bisherige Rechnung.
+    scope_result = _goal_scope_success(
+        (goal_scope or {}).get("plan", {}).get(str(goal.id)),
+        (goal_scope or {}).get("paths"),
+    )
+    shortfall_p25 = None
     # 2026-07-24 (goals-1, Formel-Audit): siehe Kommentar an der Verzweigung
     # unten -- ein Flag statt der Bedingung zweimal zu wiederholen, weil sie
     # auch den pessimistic_shortfall_rappen-Block betrifft.
@@ -1441,8 +1638,15 @@ def _monte_carlo_goal_summary(
                 # auf die Summe angewandt und mit int() abgeschnitten --
                 # daher die Divergenz 100 vs. 101 Rappen zum Solver.
                 target = max(1, in_horizon_total)
-                success_rate_pct = int(round(sum(1 for value in scaled_values if value >= target) / max(1, len(scaled_values)) * 100))
-                funded_ratio_p50 = round(p50 / target, 4)
+                if scope_result is not None:
+                    # K-01: frueher Endvermoegen OHNE Entnahmen gegen die
+                    # Ratensumme -- jetzt jede Rate auf dem Pfad mit Abfluessen.
+                    success_rate_pct = scope_result["success_rate_pct"]
+                    funded_ratio_p50 = round(scope_result["covered_p50"] / target, 4)
+                    shortfall_p25 = scope_result["covered_p25"]
+                else:
+                    success_rate_pct = int(round(sum(1 for value in scaled_values if value >= target) / max(1, len(scaled_values)) * 100))
+                    funded_ratio_p50 = round(p50 / target, 4)
                 funded_ratio_pct = max(0, min(200, int(round(funded_ratio_p50 * 100))))
                 score = _compute_goal_score(
                     success_rate_pct=success_rate_pct,
@@ -1463,8 +1667,14 @@ def _monte_carlo_goal_summary(
                     )
         else:
             target = max(1, int(target))
-            success_rate_pct = int(round(sum(1 for value in scaled_values if value >= target) / max(1, len(scaled_values)) * 100))
-            funded_ratio_p50 = round(p50 / target, 4)
+            if scope_result is not None:
+                # K-01: Einmalziel nach den Abfluessen hoeher priorisierter Ziele.
+                success_rate_pct = scope_result["success_rate_pct"]
+                funded_ratio_p50 = round(scope_result["covered_p50"] / target, 4)
+                shortfall_p25 = scope_result["covered_p25"]
+            else:
+                success_rate_pct = int(round(sum(1 for value in scaled_values if value >= target) / max(1, len(scaled_values)) * 100))
+                funded_ratio_p50 = round(p50 / target, 4)
             funded_ratio_pct = max(0, min(200, int(round(funded_ratio_p50 * 100))))
             score = _compute_goal_score(
                 success_rate_pct=success_rate_pct,
@@ -1587,7 +1797,7 @@ def _monte_carlo_goal_summary(
         pessimistic_shortfall_rappen = (
             max(0, int(target))
             if outside_simulation_horizon
-            else max(0, int(target) - int(p25))
+            else max(0, int(target) - int(p25 if shortfall_p25 is None else shortfall_p25))
         )
 
     return {
@@ -1917,6 +2127,20 @@ def _run_allocation_monte_carlo(
     # Vermoegens-Erschoepfung (Pfad-Total <= 0) oder None.
     target_depletion_offsets: list[int | None] = []
     current_depletion_offsets: list[int | None] = []
+    # K-01: je eindeutigem Rang-Scope ein Pfad MIT den Zielabfluessen.
+    goal_scope_outflows, goal_scope_plan = _goal_scope_outflow_plan(
+        goals,
+        start_year=start_year,
+        horizon_years=horizon_years,
+        inflation_series_bps=goal_inflation_series_bps,
+    )
+    target_scope_by_year: list[list[list[int]]] = [
+        [[] for _ in range(horizon_years + 1)] for _ in goal_scope_outflows
+    ]
+    current_scope_by_year: list[list[list[int]]] = [
+        [[] for _ in range(horizon_years + 1)] for _ in goal_scope_outflows
+    ]
+    scope_rebalance = (rebalance_mode, targets, minimums, maximums, transaction_cost_bps)
 
     for _simulation_idx in range(simulations):
         current_values = {key: max(0, int(advisory_summary.amounts_rappen.get(key, 0))) for key in BUCKET_FIELDS}
@@ -1975,6 +2199,11 @@ def _run_allocation_monte_carlo(
             total_target_deficit = 0
         current_by_year[0].append(sum(current_values.values()) - current_deficit)
         target_by_year[0].append(sum(target_values.values()) - target_deficit + reserve_balance[0])
+        target_scope_states = [[dict(target_values), target_deficit] for _ in goal_scope_outflows]
+        current_scope_states = [[dict(current_values), current_deficit] for _ in goal_scope_outflows]
+        for scope_idx in range(len(goal_scope_outflows)):
+            target_scope_by_year[scope_idx][0].append(target_by_year[0][-1])
+            current_scope_by_year[scope_idx][0].append(current_by_year[0][-1])
 
         current_start = max(1, sum(current_values.values()))
         target_start = max(1, sum(target_values.values()))
@@ -2144,6 +2373,20 @@ def _run_allocation_monte_carlo(
             target_by_year[year_index].append(
                 sum(target_values.values()) - target_deficit + reserve_balance[year_index]
             )
+            for scope_idx, outflows in enumerate(goal_scope_outflows):
+                outflow = int(outflows[year_index - 1])
+                t_state = target_scope_states[scope_idx]
+                _scope_year_step(
+                    t_state, year_growth,
+                    int(contribution or 0) + reserve_releases[year_index - 1] - outflow,
+                    rebalance=scope_rebalance,
+                )
+                target_scope_by_year[scope_idx][year_index].append(
+                    sum(t_state[0].values()) - t_state[1] + reserve_balance[year_index]
+                )
+                c_state = current_scope_states[scope_idx]
+                _scope_year_step(c_state, year_growth, int(contribution or 0) - outflow, rebalance=None)
+                current_scope_by_year[scope_idx][year_index].append(sum(c_state[0].values()) - c_state[1])
             if total_current_values is not None:
                 total_current_by_year[year_index].append(
                     sum(total_current_values.values())
@@ -2237,6 +2480,7 @@ def _run_allocation_monte_carlo(
             start_year=start_year,
             horizon_years=horizon_years,
             policy=policy,
+            goal_scope={"plan": goal_scope_plan, "paths": target_scope_by_year},
         )
         for goal in goals
     ]
@@ -2254,6 +2498,7 @@ def _run_allocation_monte_carlo(
             start_year=start_year,
             horizon_years=horizon_years,
             policy=policy,
+            goal_scope={"plan": goal_scope_plan, "paths": current_scope_by_year},
         )
         for goal in goals
     ]

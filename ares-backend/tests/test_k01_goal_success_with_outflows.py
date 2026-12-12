@@ -1,0 +1,170 @@
+"""K-01 (H-282): Erfolgsquote von Ausgabenzielen mit den Entnahmen im Pfad.
+
+Befund der Kaeuferpruefung: 1 Mio., 80'000/Jahr, 25 Raten -- angezeigt 84 %
+(IST 80 %), eigene Simulation 38 % (IST 22 %). Die Berichtssimulation zog die
+Ziele nie vom Pfad ab und verglich bei wiederkehrenden Zielen das Endvermoegen
+OHNE Entnahmen mit der Summe der Raten.
+
+Regel jetzt wie im Solver (``priority_funded``): je Ziel ein Pfad mit den
+Abfluessen aller Ziele bis und mit eigenem Rang; erreicht, wenn dieser Pfad an
+jeder eigenen Faelligkeit >= 0 ist.
+"""
+from __future__ import annotations
+
+import math
+import random
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+BACKEND_ROOT = Path(__file__).resolve().parents[1]
+if str(BACKEND_ROOT) not in sys.path:
+    sys.path.insert(0, str(BACKEND_ROOT))
+
+import pytest
+from sqlalchemy.orm import configure_mappers
+from database import Base  # noqa: F401
+from models import (  # noqa: F401
+    allocation, clients, mandates, profiling, review, snapshots, users, wealth,
+)
+configure_mappers()
+
+import services.portfolio_engine as pe
+from models.allocation import CapitalMarketAssumption
+from services.portfolio_engine import BUCKET_FIELDS, PortfolioSummary, _run_allocation_monte_carlo
+
+START_YEAR = 2026
+
+
+def _cma(equity_return_bps: int = 0, equity_vol_bps: int = 0) -> CapitalMarketAssumption:
+    return CapitalMarketAssumption(
+        id="cma-k01", assumption_set_name="K01", version=1, valid_from="2026-01-01", is_current=1,
+        bonds_chf_ig_return_bps=0, bonds_chf_ig_vol_bps=0,
+        bonds_fx_hedged_return_bps=0, bonds_fx_hedged_vol_bps=0,
+        equity_ch_return_bps=equity_return_bps, equity_ch_vol_bps=equity_vol_bps,
+        equity_intl_return_bps=equity_return_bps, equity_intl_vol_bps=equity_vol_bps,
+        real_estate_ch_return_bps=0, real_estate_ch_vol_bps=0,
+        alternatives_gold_return_bps=0, alternatives_gold_vol_bps=0,
+        liquidity_return_bps=0, liquidity_vol_bps=0,
+        correlation_matrix_json="", sub_asset_class_assumptions_json="",
+        created_by="t", created_at="2026-01-01T00:00:00.000Z", updated_at="2026-01-01T00:00:00.000Z",
+    )
+
+
+def _goal(goal_id: str, goal_type: str, amount_rappen: int, *, rank: int = 1, frequency: str = "einmalig",
+          start_date: str | None = None, target_date: str | None = None) -> SimpleNamespace:
+    return SimpleNamespace(
+        id=goal_id, label=goal_id, goal_type=goal_type, goal_family="Cashflow", goal_scope="Beratungsvermögen",
+        rank=rank, weight_bps=5000, hardness="Primär", value_mode="nominal", probability_pct=None,
+        target_amount_rappen=amount_rappen, target_wealth_rappen=0, target_return_bps=0,
+        frequency=frequency, start_date=start_date, target_date=target_date, horizon_years=None, is_ongoing=0,
+    )
+
+
+def _run(*, bucket: str, start_rappen: int, cashflows: list[int], goals: list, cma: CapitalMarketAssumption) -> dict:
+    summary = PortfolioSummary(
+        amounts_rappen={k: (start_rappen if k == bucket else 0) for k in BUCKET_FIELDS},
+        total_rappen=start_rappen,
+    )
+    return _run_allocation_monte_carlo(
+        advisory_summary=summary,
+        cashflow_projection_series_rappen=cashflows,
+        goal_inflation_series_bps=[0] * len(cashflows),
+        targets={k: (10000 if k == bucket else 0) for k in BUCKET_FIELDS},
+        minimums={k: 0 for k in BUCKET_FIELDS},
+        maximums={k: 10000 for k in BUCKET_FIELDS},
+        cma=cma, goals=goals,
+        advisory_wealth_rappen=start_rappen, total_wealth_rappen=start_rappen,
+        policy=None, mandate_id="m-k01",
+        simulation_prefs={"transactionCostBps": 0, "rebalanceMode": "calendar"},
+        start_year=START_YEAR, target_total_rappen=start_rappen,
+    )
+
+
+def _by_id(result: dict, key: str) -> dict:
+    return {row["goal_id"]: row for row in result[key]}
+
+
+def test_late_inflow_does_not_fund_payments_that_were_due_earlier(monkeypatch):
+    """500'000 Vermoegen, 100'000/Jahr 2026-2035, 1 Mio. Zufluss erst 2035.
+    Alt: Vermoegen OHNE Entnahmen im letzten Zahlungsjahr (1.5 Mio.) >= Raten
+    (1 Mio.) -> 100 %. Richtig: ab 2031 ist keine Rate zahlbar -> 0 %."""
+    monkeypatch.setattr(pe, "_monte_carlo_simulations", lambda prefs: 20)
+    goal = _goal("rente", "Wiederkehrende_Ausgabe", 100_000_00, frequency="jährlich",
+                 start_date="2026-01-01", target_date="2035-12-31")
+    cashflows = [0] * 9 + [1_000_000_00]
+    result = _run(bucket="liquidity", start_rappen=500_000_00, cashflows=cashflows, goals=[goal], cma=_cma())
+    for key in ("goal_summaries", "current_goal_summaries"):
+        row = _by_id(result, key)["rente"]
+        assert row["success_rate_pct"] == 0, (key, row)
+        # Deckung: 500'000 Vermoegen + 1 Mio. Zufluss gegen 1 Mio. Raten ->
+        # am Ende 500'000 uebrig, die Raten sind (verspaetet) gedeckt.
+        assert row["funded_ratio_p50"] == pytest.approx(1.5, abs=1e-3), (key, row)
+
+
+def test_lower_ranked_goal_is_funded_after_the_higher_ranked_one(monkeypatch):
+    """1 Mio., zwei Einmalziele 2028: 900'000 (Rang 1), 200'000 (Rang 2).
+    Alt: beide erreicht (je <= 1 Mio.). Richtig: Rang 2 bekommt nur 100'000."""
+    monkeypatch.setattr(pe, "_monte_carlo_simulations", lambda prefs: 20)
+    first = _goal("haus", "Einmalige_Ausgabe", 900_000_00, rank=1, target_date="2028-06-30")
+    second = _goal("boot", "Einmalige_Ausgabe", 200_000_00, rank=2, target_date="2028-06-30")
+    result = _run(bucket="liquidity", start_rappen=1_000_000_00, cashflows=[0] * 5,
+                  goals=[second, first], cma=_cma())
+    rows = _by_id(result, "goal_summaries")
+    assert rows["haus"]["success_rate_pct"] == 100
+    assert rows["boot"]["success_rate_pct"] == 0
+    assert rows["boot"]["funded_ratio_p50"] == pytest.approx(0.5, abs=1e-3)
+    assert rows["boot"]["pessimistic_shortfall_rappen"] == pytest.approx(100_000_00, abs=100)
+    # Rang 1 unveraendert gegenueber der bisherigen Rechnung (einziges Ziel im Scope).
+    assert rows["haus"]["funded_ratio_p50"] == pytest.approx(1_000_000 / 900_000, abs=1e-3)
+
+
+def test_goal_without_others_keeps_the_previous_one_off_figures(monkeypatch):
+    """Ein einzelnes Einmalziel: Scope-Pfad = Pfad minus Zielbetrag; Quote,
+    Deckung und Fehlbetrag bleiben wie bisher."""
+    monkeypatch.setattr(pe, "_monte_carlo_simulations", lambda prefs: 400)
+    goal = _goal("auto", "Einmalige_Ausgabe", 600_000_00, target_date="2030-12-31")
+    result = _run(bucket="equities", start_rappen=500_000_00, cashflows=[0] * 6, goals=[goal],
+                  cma=_cma(500, 1500))
+    row = _by_id(result, "goal_summaries")["auto"]
+    assert 0 < row["success_rate_pct"] < 100
+    # Erfolg <=> Vermoegen im Zieljahr >= Ziel: bei P50 >= Ziel mindestens die Haelfte.
+    assert (row["success_rate_pct"] >= 50) == (row["projected_value_p50_rappen"] >= 600_000_00)
+    assert row["funded_ratio_p50"] == pytest.approx(row["projected_value_p50_rappen"] / 600_000_00, abs=2e-4)
+
+
+def _independent_success(*, start: float, payment: float, payments_from_column: int, columns: int,
+                         mean: float, vol: float, paths: int, seed: int) -> float:
+    """Unabhaengige Nachrechnung: lognormale Jahresrendite mit arithmetischem
+    Mittel ``mean`` und Volatilitaet ``vol``; Zahlung am Jahresende."""
+    sigma2 = math.log(1.0 + (vol / (1.0 + mean)) ** 2)
+    mu, sigma = math.log(1.0 + mean) - sigma2 / 2.0, math.sqrt(sigma2)
+    rng = random.Random(seed)
+    ok = 0
+    for _ in range(paths):
+        wealth, alive = start, True
+        for column in range(1, columns + 1):
+            wealth *= math.exp(mu + sigma * rng.gauss(0.0, 1.0))
+            if column >= payments_from_column:
+                wealth -= payment
+                if wealth < 0:
+                    alive = False
+                    break
+        ok += alive
+    return 100.0 * ok / paths
+
+
+def test_k01_pension_stream_matches_an_independent_simulation(monkeypatch):
+    """Der Fall aus K-01: 1 Mio. in Aktien (5 %/15 %), 80'000/Jahr 2027-2051.
+    Vorher ~85 %; jetzt gleich der unabhaengigen Nachrechnung (+-4 Pp.)."""
+    monkeypatch.setattr(pe, "_monte_carlo_simulations", lambda prefs: 2000)
+    goal = _goal("pension", "Pensionsausgabe", 80_000_00, frequency="jährlich",
+                 start_date="2027-01-01", target_date="2051-12-31")
+    result = _run(bucket="equities", start_rappen=1_000_000_00, cashflows=[0] * 26, goals=[goal],
+                  cma=_cma(500, 1500))
+    expected = _independent_success(start=1_000_000.0, payment=80_000.0, payments_from_column=2, columns=26,
+                                    mean=0.05, vol=0.15, paths=40_000, seed=11)
+    for key in ("goal_summaries", "current_goal_summaries"):
+        row = _by_id(result, key)["pension"]
+        assert abs(row["success_rate_pct"] - expected) <= 4.0, (key, row["success_rate_pct"], expected)
+    assert expected < 60  # Positivkontrolle: weit unter der frueheren Anzeige
