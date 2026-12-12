@@ -3550,10 +3550,7 @@ def import_products_csv(
             )
         chunks.append(chunk)
     raw_bytes = b"".join(chunks)
-    try:
-        text_content = raw_bytes.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        raise HTTPException(status_code=422, detail="CSV-Datei muss UTF-8-kodiert sein")
+    text_content = _decode_csv_upload(raw_bytes)
     try:
         dialect = csv.Sniffer().sniff(text_content[:2048], delimiters=",;\t")
     except csv.Error:
@@ -6059,6 +6056,32 @@ def import_sustainability_attributes(
     return _sustainability_import_response(items)
 
 
+def _decode_csv_upload(raw_bytes: bytes) -> str:
+    """CSV-Upload als Text (H-282 §8: CSV nur UTF-8).
+
+    Excel unter Windows speichert «CSV (Trennzeichen-getrennt)» als
+    Windows-1252, «Unicode-Text» als UTF-16 mit BOM. Reihenfolge: UTF-16 nur
+    mit BOM, sonst UTF-8 (mit/ohne BOM), sonst Windows-1252. Steuerzeichen
+    ausser Tab/Zeilenumbruch nach der Dekodierung gelten als falsche
+    Kodierung (422 statt verstuemmelter Texte).
+    """
+    if raw_bytes.startswith((b"\xff\xfe", b"\xfe\xff")):
+        candidates = ("utf-16",)
+    else:
+        candidates = ("utf-8-sig", "cp1252")
+    for encoding in candidates:
+        try:
+            text = raw_bytes.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+        if not any(ord(ch) < 32 and ch not in "\t\r\n" for ch in text):
+            return text
+    raise HTTPException(
+        status_code=422,
+        detail="CSV-Datei: Kodierung nicht erkannt (erlaubt: UTF-8, UTF-16 mit BOM, Windows-1252/Excel).",
+    )
+
+
 @products_router.post(
     "/sustainability/attributes/import/csv", response_model=ProductSustainabilityImportResponse, status_code=201,
 )
@@ -6067,17 +6090,14 @@ def import_sustainability_attributes_csv(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_admin),
 ):
-    """CSV-Import (Komma/Semikolon/Tab, UTF-8, Kopfzeile = Spaltennamen des
+    """CSV-Import (Komma/Semikolon/Tab, UTF-8/UTF-16/Excel-Windows-1252, Kopfzeile = Spaltennamen des
     Exports). Wie der JSON-Import: nur Entwuerfe, Fehler je Zeile."""
     raw_bytes = file.file.read(_PRODUCT_IMPORT_MAX_FILE_BYTES + 1)
     if len(raw_bytes) > _PRODUCT_IMPORT_MAX_FILE_BYTES:
         raise HTTPException(
             status_code=413, detail=f"CSV-Datei zu gross (max. {_PRODUCT_IMPORT_MAX_FILE_BYTES // 1024} KB)",
         )
-    try:
-        text_content = raw_bytes.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        raise HTTPException(status_code=422, detail="CSV-Datei muss UTF-8-kodiert sein")
+    text_content = _decode_csv_upload(raw_bytes)
     try:
         dialect = csv.Sniffer().sniff(text_content[:2048], delimiters=",;\t")
     except csv.Error:
