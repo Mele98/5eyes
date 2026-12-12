@@ -127,17 +127,15 @@ def test_client_validates_schema_v2_top_level_keys():
 
 def test_client_sends_bearer_token_for_backend_auth():
     """Ares-Backend erwartet Authorization: Bearer <token> (kein Cookie).
-    Token-Quellen-Hierarchie:
-      1. Electron: window.desktop.getAuthToken()
-      2. Browser-Dev: sessionStorage[AUTH_TOKEN_STORAGE_KEY] (kein localStorage)
-      3. Build-Env: VITE_ARES_TOKEN (nur DEV)
-    credentials:'include' bleibt drin, falls Backend später zusätzlich
-    Cookie-Auth unterstützt — kein Regress-Risiko."""
+    H-218 C-G1-14: Token-Quellen nur noch Speicher-Token aus dem Opener-Handoff
+    (session.ts) und VITE_ARES_TOKEN im Dev-Build. Kein window.desktop.getAuthToken,
+    kein sessionStorage/localStorage; im Desktop-Fenster setzt der Main-Prozess
+    die Anmeldung (desktopTransport.ts). credentials:'include' bleibt."""
     content = _read("api/client.ts")
     assert "resolveAuthToken" in content
-    assert "getAuthToken" in content
-    assert "sessionStorage.getItem(AUTH_TOKEN_STORAGE_KEY)" in content
-    assert "localStorage" not in content
+    assert "sessionToken()" in content
+    assert "getAuthToken" not in content
+    assert not re.search(r"(?:session|local)Storage[.](?:get|set)Item", content)
     assert "Authorization" in content
     assert "Bearer ${token}" in content
     assert "credentials: 'include'" in content

@@ -24,10 +24,12 @@ GATE_SCRIPT = REPO_ROOT / "scripts" / "check_repo_top_level_layout.py"
 TEST_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "test.yml"
 
 EXPECTED_TOP_LEVEL = {
+    ".dockerignore",  # H-226 B1c
     ".gitattributes",
     ".github",
     ".gitignore",
     "README.md",
+    "SECURITY.md",  # H-217 C-G1-11
     "api",
     "ares-backend",
     "ares-desktop",
