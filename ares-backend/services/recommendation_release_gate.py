@@ -1605,6 +1605,9 @@ REPORT_ROUTE_CLASSIFICATION: dict[str, tuple[str, str]] = {
     # RC-CH-1 Teil 2a (Integration H4 x C-890-01): F4-Audit-Anker (H4), Admin/Operator.
     "POST /admin/system/audit-log/anchor/export": (REPORT_INTERNAL, (
         "Audit-Anker (Kettenkopf/Bestandssiegel) für die WORM-Ablage, ohne Kundendaten, kein Bericht")),
+    # K-05 (H-282): Wiederherstellungsdatei (Admin), passwortgeschuetzt, kein Kundenbericht.
+    "POST /admin/system/recovery-key/export": (REPORT_INTERNAL, (
+        "Verschlüsselte Wiederherstellungsdatei der Installation (Admin), keine Kundendaten im Klartext, kein Bericht")),
     # RC-CH-1 Teil 2a (Integration H10 x C-890-01): Datenschutz-Exporte (H10).
     "GET /privacy/processing-register/export": (REPORT_INTERNAL, (
         "Verzeichnis der Bearbeitungstätigkeiten der Firma (DSG Art. 12), keine Empfehlung")),
