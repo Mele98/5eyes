@@ -24812,6 +24812,27 @@
         "title": "RecommendationRunResponse",
         "type": "object"
       },
+      "RecoveryKeyExportRequest": {
+        "description": "K-05: Passphrase der Wiederherstellungsdatei und frische Wiederanmeldung.",
+        "properties": {
+          "current_password": {
+            "maxLength": 1024,
+            "title": "Current Password",
+            "type": "string"
+          },
+          "passphrase": {
+            "maxLength": 1024,
+            "title": "Passphrase",
+            "type": "string"
+          }
+        },
+        "required": [
+          "passphrase",
+          "current_password"
+        ],
+        "title": "RecoveryKeyExportRequest",
+        "type": "object"
+      },
       "ReferencePackageApprove": {
         "additionalProperties": false,
         "properties": {
@@ -36200,6 +36221,76 @@
           }
         ],
         "summary": "Cleanup Recommendation Runs Endpoint",
+        "tags": [
+          "System"
+        ]
+      }
+    },
+    "/admin/system/recovery-key/export": {
+      "post": {
+        "description": "K-05: Wiederherstellungsdatei (Datenbankschluessel + Master-KEK, mit der\nPassphrase verschluesselt) fuer den Download. Nur Desktop-Installation, nur\nAdmin, nur mit aktuellem Passwort; der Export wird protokolliert -- ohne\nPassphrase und ohne Schluesselmaterial.",
+        "operationId": "export_recovery_key_endpoint_admin_system_recovery_key_export_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoveryKeyExportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Export Recovery Key Endpoint",
+        "tags": [
+          "System"
+        ]
+      }
+    },
+    "/admin/system/recovery-key/status": {
+      "get": {
+        "description": "K-05: Exportstand des Wiederherstellungsschluessels (ohne Schluesselmaterial).",
+        "operationId": "get_recovery_key_status_admin_system_recovery_key_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Recovery Key Status",
         "tags": [
           "System"
         ]

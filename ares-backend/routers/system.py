@@ -5,6 +5,7 @@ from typing import Optional
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel, Field
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
@@ -47,15 +48,18 @@ from services.auth import (
     get_mandate_for_user_or_404,
 )
 # Bugfix 2026-08-07 (CEO/CFO/CIO-Audit): Quell-IP fuer Admin-Aktionen im Audit-Log.
-from routers.auth import _extract_client_ip
+from routers.auth import _extract_client_ip, _guard_check, _require_current_password
 from services.foundation_example import upsert_foundation_example_case
 from services.foundation_purge import purge_demo_client_data, purge_foundation_example_data
 from services.maintenance import (
+    RecoveryError,
     build_compliance_status,
     create_backup,
     create_support_bundle,
     database_paths,
+    export_recovery_key,
     list_backups,
+    recovery_key_status,
     redact_log_lines,
     run_integrity_check,
     run_optimize,
@@ -411,6 +415,56 @@ def backup_database(
         record_id=Path(str(backup_ref)).name if backup_ref else "backup",
         action="BACKUP",
         new_value=str(result.get("size_bytes") or result.get("bytes") or ""),
+        ip_address=_extract_client_ip(request),
+    )
+    db.commit()
+    return result
+
+
+class RecoveryKeyExportRequest(BaseModel):
+    """K-05: Passphrase der Wiederherstellungsdatei und frische Wiederanmeldung."""
+
+    passphrase: str = Field(max_length=1024)
+    current_password: str = Field(max_length=1024)
+
+
+def _recovery_http_error(exc: RecoveryError) -> HTTPException:
+    return HTTPException(status_code=exc.http_status, detail={"code": exc.code, "message": exc.message})
+
+
+@router.get('/recovery-key/status')
+def get_recovery_key_status(current_user: User = Depends(require_admin)):
+    """K-05: Exportstand des Wiederherstellungsschluessels (ohne Schluesselmaterial)."""
+    return recovery_key_status()
+
+
+@router.post('/recovery-key/export')
+def export_recovery_key_endpoint(
+    body: RecoveryKeyExportRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    """K-05: Wiederherstellungsdatei (Datenbankschluessel + Master-KEK, mit der
+    Passphrase verschluesselt) fuer den Download. Nur Desktop-Installation, nur
+    Admin, nur mit aktuellem Passwort; der Export wird protokolliert -- ohne
+    Passphrase und ohne Schluesselmaterial."""
+    guard_key = "recovery-key:" + str(current_user.id)
+    _guard_check(guard_key)
+    _require_current_password(body.current_password, current_user, guard_key)
+    try:
+        result = export_recovery_key(body.passphrase)
+    except RecoveryError as exc:
+        raise _recovery_http_error(exc) from None
+    audit_log(
+        db,
+        user_id=current_user.id,
+        user_name=getattr(current_user, "full_name", None) or getattr(current_user, "email", "admin"),
+        table_name="recovery_key",
+        record_id=str(result["filename"]),
+        action="EXPORT",
+        field_name="recovery_key_export",
+        new_value="contents=" + ",".join(result["contents"]) + " sha256=" + str(result["sha256"])[:16],
         ip_address=_extract_client_ip(request),
     )
     db.commit()

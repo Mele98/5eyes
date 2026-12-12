@@ -279,6 +279,10 @@
    "get_current_user",
    "require_admin"
   ],
+  "GET /admin/system/recovery-key/status": [
+   "get_current_user",
+   "require_admin"
+  ],
   "GET /admin/system/shadow-comparison-aggregate": [
    "get_current_user",
    "require_super_admin"
@@ -943,6 +947,10 @@
    "require_admin_or_platform_scope_for_global_reference_data"
   ],
   "POST /admin/system/recommendation-runs/cleanup": [
+   "get_current_user",
+   "require_admin"
+  ],
+  "POST /admin/system/recovery-key/export": [
    "get_current_user",
    "require_admin"
   ],

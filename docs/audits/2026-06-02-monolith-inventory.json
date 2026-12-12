@@ -5,7 +5,7 @@
     "ids": 1025,
     "js_functions": 1768,
     "modal_structures": 102,
-    "script_blocks": 50,
+    "script_blocks": 51,
     "style_blocks": 1,
     "sub_sections": 46
   },
@@ -8114,7 +8114,7 @@
       "class": "admin-icon-btn",
       "handler": "onclick",
       "id": "",
-      "line": 3684,
+      "line": 3683,
       "tag": "button",
       "value": "adminUpdateStatus()"
     },
@@ -8122,7 +8122,7 @@
       "class": "btn",
       "handler": "onclick",
       "id": "",
-      "line": 3695,
+      "line": 3694,
       "tag": "button",
       "value": "cm('m-admin')"
     },
@@ -8650,7 +8650,7 @@
       "class": "btn-p",
       "handler": "onclick",
       "id": "btn-check-updates",
-      "line": 3682,
+      "line": 3681,
       "tag": "button",
       "value": "adminCheckUpdates()"
     },
@@ -8706,7 +8706,7 @@
       "class": "btn-p admin-primary-btn",
       "handler": "onclick",
       "id": "btn-install-update",
-      "line": 3683,
+      "line": 3682,
       "tag": "button",
       "value": "adminInstallUpdate()"
     },
@@ -10839,7 +10839,7 @@
     {
       "class": "admin-result-bar",
       "id": "admin-result",
-      "line": 3692,
+      "line": 3691,
       "tag": "div"
     },
     {
@@ -11949,7 +11949,7 @@
     {
       "class": "btn-p",
       "id": "btn-check-updates",
-      "line": 3682,
+      "line": 3681,
       "tag": "button"
     },
     {
@@ -12003,7 +12003,7 @@
     {
       "class": "btn-p admin-primary-btn",
       "id": "btn-install-update",
-      "line": 3683,
+      "line": 3682,
       "tag": "button"
     },
     {
@@ -15387,7 +15387,7 @@
     {
       "class": "admin-sec-panel",
       "id": "sec-update",
-      "line": 3674,
+      "line": 3673,
       "tag": "div"
     },
     {
@@ -15705,7 +15705,7 @@
     {
       "class": "admin-metric-meta",
       "id": "update-status-label",
-      "line": 3681,
+      "line": 3680,
       "tag": "span"
     },
     {
@@ -27049,8 +27049,8 @@
     }
   ],
   "source_path": "ares-desktop/frontend/ares.html",
-  "source_sha256": "baf2b18139c6cc413821e49de603564241cb2c2114c1a25cc5998d5be885787b",
-  "source_size_bytes": 340939,
+  "source_sha256": "9c43b77e3b504cbc7c49cf548f4a188940e69ac1361f6c53526ff7f1a4e40765",
+  "source_size_bytes": 340931,
   "sub_sections": [
     {
       "class": "sbb",
@@ -27319,7 +27319,7 @@
     {
       "class": "admin-sec-panel",
       "id": "sec-update",
-      "line": 3674,
+      "line": 3673,
       "tag": "div"
     },
     {

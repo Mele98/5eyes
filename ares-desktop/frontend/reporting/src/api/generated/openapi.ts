@@ -948,6 +948,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/system/recovery-key/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Export Recovery Key Endpoint
+         * @description K-05: Wiederherstellungsdatei (Datenbankschluessel + Master-KEK, mit der
+         *     Passphrase verschluesselt) fuer den Download. Nur Desktop-Installation, nur
+         *     Admin, nur mit aktuellem Passwort; der Export wird protokolliert -- ohne
+         *     Passphrase und ohne Schluesselmaterial.
+         */
+        post: operations["export_recovery_key_endpoint_admin_system_recovery_key_export_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/system/recovery-key/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Recovery Key Status
+         * @description K-05: Exportstand des Wiederherstellungsschluessels (ohne Schluesselmaterial).
+         */
+        get: operations["get_recovery_key_status_admin_system_recovery_key_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/system/shadow-comparison-aggregate": {
         parameters: {
             query?: never;
@@ -15002,6 +15045,16 @@ export interface components {
             /** Weighting Regime */
             weighting_regime: string | null;
         };
+        /**
+         * RecoveryKeyExportRequest
+         * @description K-05: Passphrase der Wiederherstellungsdatei und frische Wiederanmeldung.
+         */
+        RecoveryKeyExportRequest: {
+            /** Current Password */
+            current_password: string;
+            /** Passphrase */
+            passphrase: string;
+        };
         /** ReferencePackageApprove */
         ReferencePackageApprove: {
             /** Seen Sha256 */
@@ -19074,6 +19127,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_recovery_key_endpoint_admin_system_recovery_key_export_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecoveryKeyExportRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_recovery_key_status_admin_system_recovery_key_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
         };

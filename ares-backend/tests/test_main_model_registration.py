@@ -330,7 +330,10 @@ GOLDEN_SORTED_TABLES_SHA256 = "5c769a82622836c612237d06743ad813177ea0059ff1bc68e
 # (Feld-Diff: 145 hinzugefuegte, 0 entfernte Zeilen).
 # Merge Vier-Augen + B7 + B6: B6-Routen zusaetzlich zum Merge-Pin von B7.
 # Merge Vier-Augen + B8: wie B6-Merge-Pin.
-GOLDEN_OPENAPI_SHA256 = "9d58faa58a60d2116563f9cd4fdee6d58b6bb5fe0373580c656038a615c34918"
+# K-05 (H-282): GET /admin/system/recovery-key/status und
+# POST /admin/system/recovery-key/export samt Schema RecoveryKeyExportRequest;
+# kein bestehender Pfad/kein Feld geaendert (Feld-Diff: 91 hinzugefuegte, 0 entfernte Zeilen).
+GOLDEN_OPENAPI_SHA256 = "6abd65a6e8818a31caa7c0d37db90d45de27713ab79061e4c59b6129df98d2c7"
 
 _PROBE = """
 import hashlib, json
