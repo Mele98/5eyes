@@ -2,7 +2,8 @@
 
 Die Liste steht in ``ares-actions.js`` zwischen ``ALLOWLIST-BEGIN`` und
 ``ALLOWLIST-END``. Quellen (eigenes Frontend, ohne vendor/):
-  * statische ``x-<ereignis>``-Attribute (Aufruf-Texte);
+  * ``x-<ereignis>``-Attribute (Aufruf-Texte), auch mit eingesetzten
+    Argumenten wie ``x-click="fn(' + i + ')"``;
   * ``xCall('name', …)`` in erzeugtem HTML;
   * feste Aufruf-Texte in JS-String-Literalen (z. B. ``'adminBackup()'`` oder
     ``"cm('m-tl');openPortfolioPositionHelper()"``), die als ganzer Handler-Text
@@ -53,9 +54,11 @@ def names() -> list[str]:
     found: set[str] = set()
     for name, text in srcs.items():
         for m in ATTR.finditer(text):
+            # Auch zusammengesetzte Texte (``x-click="fn(' + i + ')"``): der
+            # Funktionsname steht fest im Text, nur die Argumente sind erzeugt.
+            # Frueher uebersprungen -> K-42 (tote Knoepfe).
             code = html.unescape(m.group(2).replace("\\'", "'").replace('\\"', '"'))
-            if not re.search(r"'\s*\+|\"\s*\+|\$\{", code):
-                found.update(_calls(code))
+            found.update(_calls(code))
         found.update(ARES_CALL.findall(text))
         if name.endswith(".js") and name != TARGET.name:
             for m in STRING.finditer(text):
