@@ -66,7 +66,8 @@ from schemas.review import (
     ClientInformationDeliveryCreate, ClientInformationDeliveryResponse,
     ClientOnboardingStatusResponse,
     KycReviewPolicyActivate, KycReviewPolicyCreate, KycReviewPolicyOverview, KycReviewPolicyResponse,
-    ProductEvidenceApprovalRequest, ProductEvidenceItemCreate, ProductEvidenceItemResponse,
+    ProductEvidenceApprovalRequest, ProductEvidenceImportItem, ProductEvidenceImportRequest,
+    ProductEvidenceImportResponse, ProductEvidenceItemCreate, ProductEvidenceItemResponse,
     ProductEvidenceLifecycleRequest, ProductEvidenceOverviewEntry,
 )
 from price_updater import summarize_price_quality
@@ -6898,6 +6899,52 @@ def list_product_evidence(product_id: str, db: Session = Depends(get_db),
 def create_product_evidence(product_id: str, body: ProductEvidenceItemCreate, request: Request,
                             db: Session = Depends(get_db),
                             current_user: User = Depends(require_admin)):
+    row = _create_product_evidence_row(product_id, body, request, db, current_user)
+    _commit_product_evidence(db)
+    db.refresh(row)
+    return row
+
+
+@products_router.post("/evidence/import", response_model=ProductEvidenceImportResponse, status_code=201)
+def import_product_evidence(body: ProductEvidenceImportRequest, request: Request,
+                            db: Session = Depends(get_db),
+                            current_user: User = Depends(require_admin)):
+    """K-28 (H-282): Sammelimport. Jede Zeile in eigenem Savepoint mit denselben
+    Regeln wie der Einzelweg; Fehler werden je Zeile gemeldet, nur Entwuerfe."""
+    created, errors = [], []
+    for index, raw in enumerate(body.items):
+        raw_product = str((raw or {}).get("product_id") or "") or None
+        raw_kind = str((raw or {}).get("evidence_kind") or "") or None
+        savepoint = db.begin_nested()
+        try:
+            item = ProductEvidenceImportItem.model_validate(raw)
+            row = _create_product_evidence_row(
+                item.product_id, ProductEvidenceItemCreate.model_validate(item.model_dump(exclude={"product_id"})),
+                request, db, current_user)
+            db.flush()
+            savepoint.commit()
+            created.append(row)
+        except ValidationError as exc:
+            savepoint.rollback()
+            errors.append({"index": index, "product_id": raw_product, "evidence_kind": raw_kind,
+                           "detail": _format_validation_error(exc)})
+        except HTTPException as exc:
+            savepoint.rollback()
+            errors.append({"index": index, "product_id": raw_product, "evidence_kind": raw_kind, "detail": str(exc.detail)})
+        except DomainError as exc:
+            savepoint.rollback()
+            errors.append({"index": index, "product_id": raw_product, "evidence_kind": raw_kind, "detail": str(exc)})
+        except IntegrityError:
+            savepoint.rollback()
+            errors.append({"index": index, "product_id": raw_product, "evidence_kind": raw_kind,
+                           "detail": "Für diese Nachweislinie besteht bereits ein Nachweis (Konflikt)."})
+    _commit_product_evidence(db)
+    for row in created:
+        db.refresh(row)
+    return {"created": created, "errors": errors}
+
+
+def _create_product_evidence_row(product_id, body, request, db, current_user):
     product = _get_product_or_404(product_id, db, current_user)
     row_tenant = _resolve_tenant_id_for_user(current_user)
     if product.tenant_id is not None and str(product.tenant_id) != str(row_tenant):
@@ -6914,8 +6961,6 @@ def create_product_evidence(product_id: str, body: ProductEvidenceItemCreate, re
     _product_evidence_audit_row(
         db, row, request, current_user, action="CREATE", field_name="product_evidence_draft",
         new_value=f"product={product.id};kind={row.evidence_kind};hash={row.canonical_payload_hash}")
-    _commit_product_evidence(db)
-    db.refresh(row)
     return row
 
 

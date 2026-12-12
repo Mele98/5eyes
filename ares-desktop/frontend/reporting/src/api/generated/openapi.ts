@@ -6410,6 +6410,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/products/evidence/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Product Evidence
+         * @description K-28 (H-282): Sammelimport. Jede Zeile in eigenem Savepoint mit denselben
+         *     Regeln wie der Einzelweg; Fehler werden je Zeile gemeldet, nur Entwuerfe.
+         */
+        post: operations["import_product_evidence_products_evidence_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/products/evidence/overview": {
         parameters: {
             query?: never;
@@ -13256,6 +13277,35 @@ export interface components {
             attestation?: string | null;
             /** Items */
             items: components["schemas"]["ProductEvidenceSeenItem"][];
+        };
+        /** ProductEvidenceImportError */
+        ProductEvidenceImportError: {
+            /** Detail */
+            detail: string;
+            /** Evidence Kind */
+            evidence_kind?: string | null;
+            /** Index */
+            index: number;
+            /** Product Id */
+            product_id?: string | null;
+        };
+        /**
+         * ProductEvidenceImportRequest
+         * @description K-28 (H-282): Sammelimport von Produktnachweisen. Jede Zeile wird
+         *     einzeln geprueft (ProductEvidenceImportItem); fehlerhafte Zeilen
+         *     blockieren die uebrigen nicht. Es entstehen nur Entwuerfe -- die
+         *     Freigabe (Vier Augen) bleibt der eigene Schritt.
+         */
+        ProductEvidenceImportRequest: {
+            /** Items */
+            items: Record<string, unknown>[];
+        };
+        /** ProductEvidenceImportResponse */
+        ProductEvidenceImportResponse: {
+            /** Created */
+            created: components["schemas"]["ProductEvidenceItemResponse"][];
+            /** Errors */
+            errors: components["schemas"]["ProductEvidenceImportError"][];
         };
         /** ProductEvidenceIssue */
         ProductEvidenceIssue: {
@@ -29001,6 +29051,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProductReferencePreviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_product_evidence_products_evidence_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProductEvidenceImportRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductEvidenceImportResponse"];
                 };
             };
             /** @description Validation Error */

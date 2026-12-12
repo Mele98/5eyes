@@ -3169,6 +3169,31 @@ class ProductEvidenceItemCreate(BaseModel):
         return self
 
 
+class ProductEvidenceImportItem(ProductEvidenceItemCreate):
+    """K-28: eine Zeile des Sammelimports = Entwurf wie POST /{product_id}/evidence."""
+    product_id: str = Field(min_length=1, max_length=64)
+
+
+class ProductEvidenceImportRequest(BaseModel):
+    """K-28 (H-282): Sammelimport von Produktnachweisen. Jede Zeile wird
+    einzeln geprueft (ProductEvidenceImportItem); fehlerhafte Zeilen
+    blockieren die uebrigen nicht. Es entstehen nur Entwuerfe -- die
+    Freigabe (Vier Augen) bleibt der eigene Schritt."""
+    items: list[dict[str, Any]] = Field(min_length=1, max_length=500)
+
+
+class ProductEvidenceImportError(BaseModel):
+    index: int
+    product_id: Optional[str] = None
+    evidence_kind: Optional[str] = None
+    detail: str
+
+
+class ProductEvidenceImportResponse(BaseModel):
+    created: list["ProductEvidenceItemResponse"]
+    errors: list[ProductEvidenceImportError]
+
+
 class ProductEvidenceSeenItem(BaseModel):
     """Genau der gesehene Entwurf: ID und Inhalts-Hash."""
     item_id: str = Field(min_length=1, max_length=64)
@@ -3264,3 +3289,6 @@ class W033DeclarationCreate(BaseModel):
     capture_channel: Literal["persoenlich_papier", "vor_ort", "kundenportal"]
     confirmed_at: str = Field(min_length=10, max_length=40)
     content_hash: str = Field(min_length=64, max_length=64, pattern="^[0-9a-f]{64}$")
+
+
+ProductEvidenceImportResponse.model_rebuild()

@@ -1431,6 +1431,10 @@
    "get_current_user",
    "require_admin"
   ],
+  "POST /products/evidence/import": [
+   "get_current_user",
+   "require_admin"
+  ],
   "POST /products/evidence/{evidence_id}/retire": [
    "get_current_user",
    "require_admin"

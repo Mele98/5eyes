@@ -77,7 +77,46 @@
       + '<div style="font-size:12px;color:var(--n5);margin-bottom:8px">Ohne vollständige, freigegebene und gültige Nachweise '
       + 'wird keine Empfehlung mit dem Produkt gespeichert, publiziert oder ausgeliefert.</div>'
       + '<table class="tbl"><thead><tr><th>Anlageklasse</th><th>Produkt</th><th>Status</th><th>Offen</th><th></th></tr></thead><tbody>'
-      + rows.join('') + '</tbody></table></div>';
+      + rows.join('') + '</tbody></table></div>' + importHtml();
+  }
+
+  // K-28 (H-282): Sammelimport. JSON-Datei mit einer Liste von Nachweisen
+  // (Felder wie der Einzelweg; Produkt per product_id oder stable_instrument_id).
+  // Es entstehen nur Entwuerfe; Freigabe bleibt Vier Augen.
+  function importHtml(){
+    if (!isAdmin()) return '';
+    return '<div class="card"><div style="font-weight:600;margin-bottom:6px">Nachweise aus Datei übernehmen</div>'
+      + '<div style="font-size:12px;color:var(--n5);margin-bottom:8px">JSON-Datei mit einer Liste von Nachweisen '
+      + '(je Produkt per product_id oder Identität). Es entstehen nur Entwürfe; fehlerhafte Zeilen werden einzeln gemeldet.</div>'
+      + '<input type="file" id="pe-import-file" accept=".json,application/json"> '
+      + '<button class="btn bs" id="pe-import">Datei übernehmen</button><div id="pe-import-result" style="font-size:12px;margin-top:6px"></div></div>';
+  }
+  function productIdFor(row){
+    if (row && row.product_id) return row.product_id;
+    var hits = state.overview.filter(function(p){
+      return row && p.stable_instrument_id === row.stable_instrument_id && (p.share_class_id || null) === (row.share_class_id || null);
+    });
+    return hits.length === 1 ? hits[0].product_id : null;
+  }
+  function importRows(text){
+    var data = JSON.parse(text);
+    var rows = Array.isArray(data) ? data : (data && Array.isArray(data.items) ? data.items : null);
+    if (!rows) throw new Error('Die Datei enthält keine Liste von Nachweisen.');
+    return rows.map(function(row){ var out = Object.assign({}, row); out.product_id = productIdFor(row); return out; });
+  }
+  async function importFile(){
+    var input = el('pe-import-file'), out = el('pe-import-result');
+    var file = input && input.files && input.files[0];
+    if (!file) { fail(null, 'Bitte zuerst eine Datei wählen.'); return; }
+    var rows;
+    try { rows = importRows(await file.text()); } catch (e) { fail(null, 'Die Datei ist kein gültiges JSON mit einer Liste von Nachweisen.'); return; }
+    try {
+      var res = await API.post('/products/evidence/import', {items: rows});
+      await load();
+      var result = el('pe-import-result') || out;
+      if (result) result.innerHTML = esc(res.created.length + ' Entwürfe angelegt, ' + res.errors.length + ' Zeilen abgewiesen.')
+        + res.errors.map(function(e){ return '<br>Zeile ' + (e.index + 1) + ': ' + esc(e.detail); }).join('');
+    } catch (e) { fail(e, 'Der Import wurde abgelehnt.'); }
   }
 
   function itemHtml(item, i){
@@ -142,6 +181,7 @@
     });
     if (el('pe-approve')) el('pe-approve').addEventListener('click', approve);
     if (el('pe-create')) el('pe-create').addEventListener('click', create);
+    if (el('pe-import')) el('pe-import').addEventListener('click', importFile);
   }
 
   async function load(){
