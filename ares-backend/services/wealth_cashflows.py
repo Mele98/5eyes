@@ -27,6 +27,8 @@ import math
 from dataclasses import dataclass, asdict
 from typing import Optional
 
+from core.property_gate import mortgage_projection_enabled, mortgages_without_interest_rate
+from core.reason_codes import DomainError, ReasonCode
 from services.wealth_position_semantics import (
     is_direct_real_estate_position,
     is_liquidity_position,
@@ -214,7 +216,8 @@ def mortgage_interest_adjustment_series(
     Altsatz stehen, obwohl die Schedule korrekt den Refi-Satz auswies."""
     n = max(0, int(horizon_years or 0))
     adj = [0] * n
-    if n == 0:
+    if n == 0 or not mortgage_projection_enabled():
+        # K1 Property-Gate: keine Refinanzierungs-/Amortisationsprojektion.
         return adj
     for pos in positions or []:
         if getattr(pos, "deleted_at", None):
@@ -257,6 +260,8 @@ def mortgage_amortization_adjustment_series(
     *,
     fx_source=None,
     target_currency: str = "CHF",
+    start_year: int | None = None,
+    retirement_year: int | None = None,
 ) -> list[int]:
     """Correct the recurring direct-amortization cashflow after payoff.
 
@@ -266,9 +271,22 @@ def mortgage_amortization_adjustment_series(
     base cashflow and therefore contains the positive overstatement to reverse.
     Indirect amortization remains a recurring transfer into the pledged-asset
     series and is deliberately not capped here.
+
+    KN-B / E2E2-09 (CTO-Entscheid 2026-11-19) fuer den K1-Modus (Property-Gate,
+    keine Schuldabbau-/Verpfaendungsprojektion):
+
+    * Direkte Amortisation endet, sobald die kumulierte Amortisation die heutige
+      Schuld erreicht; das letzte Jahr wird anteilig gerechnet. Die Schuld
+      sinkt seit K-12 genau um die bezahlten Raten (amortization_balance_series).
+    * Indirekte Amortisation (Nachtrag 1) tilgt die Schuld nicht, sie fliesst in
+      die Saeule 3a: sie laeuft bis und mit dem Pensionierungsjahr des Kunden
+      (Ende der 3a-Einzahlungen) und endet danach. Ohne Pensionierungsjahr
+      (oder ohne Startjahr) gilt die bestehende Horizontregel: sie laeuft ueber
+      den ganzen Projektionshorizont.
     """
     n = max(0, int(horizon_years or 0))
     adjustment = [0] * n
+    k1_payoff_cap = not mortgage_projection_enabled()
     for pos in positions or []:
         if getattr(pos, "deleted_at", None):
             continue
@@ -276,15 +294,22 @@ def mortgage_amortization_adjustment_series(
             continue
         if str(getattr(pos, "position_type", "") or "") != "Hypothek":
             continue
-        if not _is_direct_amortization(
-            getattr(pos, "mortgage_amortization_type", None)
-        ):
+        direct = _is_direct_amortization(getattr(pos, "mortgage_amortization_type", None))
+        if not k1_payoff_cap and not direct:
             continue
         debt = abs(int(getattr(pos, "current_value_rappen", 0) or 0))
         annual = abs(
             int(getattr(pos, "mortgage_amortization_rappen", 0) or 0)
         )
         if annual <= 0:
+            continue
+        if not direct:
+            # Indirekt (K1): bis und mit Pensionierungsjahr, danach keine 3a-Einzahlung.
+            if start_year is None or not retirement_year:
+                continue
+            for index in range(n):
+                if int(start_year) + index > int(retirement_year):
+                    adjustment[index] += _convert_position_rappen(annual, pos, fx_source, target_currency)
             continue
         remaining = debt
         for index in range(n):
@@ -297,6 +322,71 @@ def mortgage_amortization_adjustment_series(
             )
             remaining -= actual_payment
     return adjustment
+
+
+def amortization_balance_series(
+    mode: str,
+    debt_rappen: int,
+    annual_rappen: int,
+    *,
+    horizon: int,
+    start_year: int | None = None,
+    retirement_year: int | None = None,
+) -> tuple[list[int], list[int]]:
+    """K-12 (H-282): Bilanzseite der Amortisation, Index 0..horizon.
+
+    Die Amortisation fliesst als abgeleitete Ausgabe ab
+    (``derive_wealth_cashflows`` + ``mortgage_amortization_adjustment_series``).
+    Ihre Gegenbuchung muss in der Gesamtvermoegens-Sicht genau gleich gross
+    sein, sonst verschwindet Geld: im K1-Modus sank vorher weder die Schuld
+    noch wuchs ein 3a-Gegenwert (10'000/Jahr ueber 15 Jahre = -150'000).
+
+    * direkt: Schuld sinkt um die tatsaechlich bezahlten Raten (gedeckelt
+      bei der heutigen Schuld, wie die Ausgabe).
+    * indirekt: Schuld bleibt, der verpfaendete 3a-Wert waechst um die
+      bezahlten Einzahlungen (0 % Rendite). Im K1-Modus enden sie mit dem
+      Pensionierungsjahr, genau wie die Ausgabe; sonst ungedeckelt
+      (MORTGAGE-INDIRECT-AMORTIZATION-001: cash_out == pledged_increase).
+
+    Unveraendert gesperrt (K1): Wertsteigerung der Liegenschaft,
+    Refinanzierung und Zinsabbau auf der kleineren Schuld.
+    """
+    n = max(0, int(horizon or 0))
+    debt = max(0, int(debt_rappen or 0))
+    annual = max(0, int(annual_rappen or 0))
+    outstanding = [debt] * (n + 1)
+    pledged = [0] * (n + 1)
+    if annual <= 0 or mode not in {"direct", "indirect"}:
+        return outstanding, pledged
+    k1_retirement_cap = (
+        not mortgage_projection_enabled() and start_year is not None and bool(retirement_year)
+    )
+    paid = 0
+    for year in range(1, n + 1):
+        flow_year = year - 1  # Ausgabe im Jahr t wirkt auf den Stand t+1
+        if mode == "direct":
+            paid += min(annual, debt - paid)
+            outstanding[year] = debt - paid
+        else:
+            if not (k1_retirement_cap and int(start_year) + flow_year > int(retirement_year)):
+                paid += annual
+            pledged[year] = paid
+    return outstanding, pledged
+
+
+def require_mortgage_interest_rates(positions: list) -> list:
+    """K1-Nachtrag 1 (N-913-01): vor Generate -- eine Hypothek mit Schuld > 0
+    ohne Zinssatz wuerde still mit 0 % gerechnet. 409 mit Wegweiser statt
+    stillem 0; liefert die Positionen unveraendert zurueck."""
+    missing = mortgages_without_interest_rate(positions)
+    if missing:
+        raise DomainError(
+            ReasonCode.MORTGAGE_INTEREST_RATE_MISSING,
+            "Fuer die Hypothek " + ", ".join(missing) + " ist kein Zinssatz erfasst. Bitte unter "
+            "Vermoegen den Zinssatz der Hypothek nachtragen; ohne Zinssatz wird keine Strategie berechnet.",
+            extra={"positions": missing},
+        )
+    return positions
 
 
 def derive_wealth_cashflows(positions: list) -> list[DerivedCashflow]:
@@ -350,6 +440,8 @@ def derive_wealth_cashflows(positions: list) -> list[DerivedCashflow]:
             ))
 
         if is_mortgage_position(ptype):
+            # K1-Nachtrag 1 (N-913-01): laufende Belastung zum erfassten Satz bzw.
+            # Betrag, konstant (Refinanzierung/Schuldabbau bleiben deaktiviert).
             _mk("mortgage_interest", "Expense",
                 _rate_amount(value, getattr(pos, "mortgage_interest_rate_bps", 0)),
                 f"Hypothekarzins: {label}")
