@@ -47,6 +47,7 @@ from models.users import User
 from models.allocation import OptimizerPolicy
 from models.wealth import WealthInflow, WealthPosition
 from services.fx_basis import FxBasisError, compute_wealth_totals, load_fx_basis, strict_model_fx_source
+from services.portfolio_engine_mc_simulation import _simulation_horizon_derivation  # K-41
 # KN9a / N-934-01..02: eine Integritaetsregel fuer alle Kundenkanaele.
 from services.advisory_log_service import (  # noqa: F401  (Re-Export)
     PROTOCOL_TEXT_TAMPERED, AdvisoryLogIntegrityFailed, advisory_log_integrity_message,
@@ -1386,8 +1387,6 @@ def _derive_investment_horizon(
     # 4. K-41 (H-282): kein erfundener Default (vorher fest 10 Jahre), sondern
     # derselbe Prognosehorizont wie Solver und Zielanalyse (Risikoprofil /
     # Ziele / Lebenserwartung, SIM-HORIZON-FROM-RISK-PROFILE-001).
-    from services.portfolio_engine_mc_simulation import _simulation_horizon_derivation
-
     goals = [g for g in _cached_active_goals(db, mandate) if getattr(g, "deleted_at", None) is None]
     return int(_simulation_horizon_derivation(goals, mandate)["years"])
 
