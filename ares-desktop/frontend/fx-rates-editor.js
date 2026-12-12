@@ -95,3 +95,57 @@ async function saveAdminFxRates(){
     try{if(window.showAppError)showAppError(msg);}catch(noticeErr){}
   }
 }
+
+/* K-40 (H-282): Inflationspfad-Planer der Kapitalmarktannahmen, aus ares-main-12.js hierher verschoben.
+ * Er zeigte und speicherte fest 5 Jahre; ein 15-Jahres-Pfad wurde beim Speichern
+ * still gekuerzt. Jetzt so viele Zeilen wie gespeicherte Jahre ab Basisjahr (mind. 5);
+ * fehlende Jahre uebernehmen den letzten bekannten Wert. */
+function adminInflationRowCount(parsed, baseYear) {
+  var years = Object.keys(parsed || {}).map(Number).filter(function(y) { return y >= baseYear; });
+  return Math.max(5, years.length ? Math.max.apply(null, years) - baseYear + 1 : 0);
+}
+function adminLastInflationValue(parsed, fallback, year) {
+  var known = Object.assign({}, fallback, parsed || {});
+  var prior = Object.keys(known).map(Number).filter(function(y) { return y < Number(year); }).sort(function(a, b) { return a - b; });
+  return prior.length ? known[String(prior[prior.length - 1])] : null;
+}
+function renderAdminInflationPlanner(rawJson) {
+  var container = document.getElementById('admin-cma-inflation-grid');
+  if (!container) return;
+  var baseYear = adminCmaBaseYear();
+  var parsed = adminNormalizeInflationPath(rawJson);
+  if (parsed === null) parsed = {};
+  var fallback = adminDefaultInflationPath(baseYear);
+  var rows = adminInflationRowCount(parsed, baseYear), html = ''; container.setAttribute('data-years', String(rows));
+  for (var idx = 0; idx < rows; idx += 1) {
+    var year = String(baseYear + idx);
+    var value = parsed[year];
+    if (value == null) value = fallback[year] != null ? fallback[year] : adminLastInflationValue(parsed, fallback, year);
+    html += '<div style="display:grid;grid-template-columns:70px 1fr;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--b1)">'
+      + '<div id="admin-cma-infl-year-' + idx + '" style="font-size:12px;color:var(--n5);font-weight:600">' + escapeHtml(year) + '</div>'
+      + '<input class="fi" id="admin-cma-infl-value-' + idx + '" type="number" step="0.1" value="' + escapeHtml(adminBpsToPercentValue(value)) + '" style="font-size:11px">'
+      + '</div>';
+  }
+  container.innerHTML = html;
+  var preview = document.getElementById('admin-cma-inflation-preview');
+  if (preview) {
+    var values = [];
+    for (var i = 0; i < rows; i += 1) {
+      var yearText = String(baseYear + i);
+      var val = parsed[yearText];
+      if (val == null) val = fallback[yearText] != null ? fallback[yearText] : adminLastInflationValue(parsed, fallback, yearText);
+      values.push('<span style="display:inline-flex;gap:4px;align-items:center;padding:4px 7px;border:1px solid var(--b1);border-radius:999px;background:var(--surface);font-size:12px;color:var(--n6)"><strong style="color:var(--n8)">' + escapeHtml(yearText) + '</strong>' + escapeHtml(adminPercentLabelFromBps(val)) + '</span>');
+    }
+    preview.innerHTML = values.join('');
+  }
+}
+function adminCollectInflationPathJsonFromPlanner() {
+  var payload = {}, grid = document.getElementById('admin-cma-inflation-grid'), rows = Number(grid && grid.getAttribute('data-years')) || 5;
+  for (var idx = 0; idx < rows; idx += 1) {
+    var yearEl = document.getElementById('admin-cma-infl-year-' + idx);
+    var year = yearEl ? String(yearEl.textContent || '').trim() : '';
+    var value = adminPercentInputToBps('admin-cma-infl-value-' + idx);
+    if (year && value != null) payload[year] = value;
+  }
+  return Object.keys(payload).length ? JSON.stringify(payload, null, 2) : null;
+}
