@@ -182,9 +182,49 @@ Mit Provider ist im Serverprofil keine Master-KEK aus der Umgebung mehr nötig
   Klartext-Schlüssel (`KEK_VERSION_UNVERIFIED`).
 - *Ohne Registrierung:* Ist die aktuelle Version nicht registriert, sperren
   Start bzw. Migrator mit `KEK_VERSION_UNREGISTERED`.
-- *Erstinstallation:* Migrator laufen lassen (das Schema entsteht, danach
-  sperrt er), Version registrieren, Migrator erneut starten.
-- *Rotation:* Zuerst die neue Version registrieren, dann
+- *Erstinstallation (Schlüsselzeremonie):* Solange keine einzige
+  Schlüsselversion registriert ist, startet Web nicht – es gibt also noch
+  keine angemeldeten Personen für den Vier-Augen-Antrag. Für genau diesen
+  Zustand gibt es die Erstregistrierung über die Migrator-Verbindung, als zwei
+  getrennte Aufrufe zweier Betriebspersonen:
+
+  ```
+  KEK_BOOTSTRAP_CODE=<Code A> python scripts/kek_versions.py bootstrap-request --operator <A>
+  KEK_BOOTSTRAP_CODE=<Code B> python scripts/kek_versions.py bootstrap-approve --request-id <antrag> --operator <B>
+  ```
+
+  - `KEK_BOOTSTRAP_POLICY` ist ein Wert des Instituts (`kms.dual_control`):
+    `{"request_ttl_seconds": 3600, "operators": {"<name>": "<sha256 des Codes>", …}}`
+    mit mindestens zwei Personen und je eigenem Code. Ares setzt keinen
+    Standard; ohne vollständige Regel sperrt die CLI
+    (`KEY_DUAL_CONTROL_UNDEFINED`).
+  - Jede Person erzeugt ihren Code selbst (zufällig, mindestens 32 Zeichen,
+    z. B. `openssl rand -hex 32`), gibt nur den SHA-256 weiter und legt den
+    Code in ein eigenes Secret. Der Code kommt ausschliesslich aus der
+    Umgebung (`KEK_BOOTSTRAP_CODE`, Secret-Mount), nie aus Argumenten; ein
+    Aufruf nimmt genau einen Code entgegen.
+  - Registriert wird die konfigurierte `KEK_CURRENT_VERSION` des
+    konfigurierten Tokens. Das HSM muss den Schlüssel tatsächlich halten
+    (Prüfumschlag); ändern sich Version oder Token zwischen Antrag und
+    Freigabe, sperrt die Freigabe (`DUAL_CONTROL_STATE_CHANGED`).
+  - Dieselbe Person kann nicht freigeben (`DUAL_CONTROL_SAME_PERSON`), ein
+    falscher Code oder unbekannter Name sperrt
+    (`DUAL_CONTROL_ACTOR_NOT_ELIGIBLE`), ein abgelaufener Antrag ebenso
+    (`DUAL_CONTROL_EXPIRED`).
+  - Antrag und Freigabe stehen als Nachweis in `dual_control_requests`
+    (Aktion `kek_version_bootstrap`) und im Audit-Protokoll; Codes und deren
+    Hashes werden nicht gespeichert.
+  - **Einmalig:** Sobald irgendeine Schlüsselversion registriert ist, sperrt
+    die Erstregistrierung dauerhaft (`KEK_VERSION_ALREADY_REGISTERED`).
+    `KEK_BOOTSTRAP_POLICY` und die beiden Code-Secrets danach entfernen.
+    Über die Web-Oberfläche lässt sich diese Aktion weder beantragen noch
+    freigeben.
+
+  Ablauf: Migrator laufen lassen (das Schema entsteht, danach sperrt er mit
+  `KEK_VERSION_UNREGISTERED`), Erstregistrierung durchführen, Migrator erneut
+  starten, dann Web und Worker ausrollen.
+- *Rotation:* Zuerst die neue Version registrieren (immer Vier-Augen-Entscheid
+  zweier angemeldeter Personen, nie die Erstregistrierung), dann
   `KEK_CURRENT_VERSION` umstellen.
 
 ### Browser-Schutz: Content-Security-Policy ohne Inline-Skripte (B3c, AC-37)

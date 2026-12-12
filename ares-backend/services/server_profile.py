@@ -154,7 +154,8 @@ def verify_kek_versions(db: Session) -> list[str]:
     if provider.current_version() not in {row[0] for row in rows}:
         raise KekProviderError(ReasonCode.KEK_VERSION_UNREGISTERED,
                                "Die aktuelle Schluesselversion ist nicht registriert "
-                               "(Vier-Augen-Entscheid kek_version_register, dann scripts/kek_versions.py).")
+                               "(Vier-Augen-Entscheid kek_version_register, dann scripts/kek_versions.py; "
+                               "Erstinstallation: bootstrap-request und bootstrap-approve derselben CLI).")
     for version, envelope, digest in rows:
         verify_check_envelope(provider, version, envelope, digest)
     return sorted(row[0] for row in rows)
