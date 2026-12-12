@@ -1,0 +1,438 @@
+{
+  "schema_version": 1,
+  "register_version": "2026-12-06.3",
+  "title": "Betriebswerte fuer den Selbstbetrieb durch ein Institut (H-226 B0)",
+  "policy": "fail_closed",
+  "notice": "Dieses Register enthaelt bewusst KEINE Werte. Jeder Eintrag ist ein externer Entscheid des Instituts, des Owners oder der Rechtsberatung. Fehlt der Wert in der Installation, sperrt die abhaengige Funktion mit dem angegebenen Reason-Code. Ares setzt keine Defaults mit Fach- oder Sicherheitswirkung.",
+  "decided_by_values": [
+    "institute",
+    "owner",
+    "legal",
+    "owner_and_institute"
+  ],
+  "values": [
+    {
+      "id": "legal.outsourcing_classification",
+      "package": "B0",
+      "decided_by": "legal",
+      "block_reason": "LEGAL_CLASSIFICATION_PENDING",
+      "purpose": "Aufsichtsrechtliche Einordnung des Betriebsmodells (Eigenbetrieb, Auslagerung, Lieferantenzugriff)",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "legal.data_residency",
+      "package": "B0",
+      "decided_by": "owner_and_institute",
+      "block_reason": "DATA_RESIDENCY_UNDECIDED",
+      "purpose": "Zulaessige Speicher- und Verarbeitungsorte fuer Kundendaten, Backups und Telemetrie",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "ops.vendor_support_access",
+      "package": "B0",
+      "decided_by": "owner_and_institute",
+      "block_reason": "SUPPORT_ACCESS_MODEL_UNDECIDED",
+      "purpose": "Ob und wie der Ares-Lieferant auf die Installation zugreifen darf (kein Zugriff, begleitet, zeitlich befristet)",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "governance.responsibility_matrix_approval",
+      "package": "B0",
+      "decided_by": "owner_and_institute",
+      "block_reason": "GOVERNANCE_RESPONSIBILITY_UNAPPROVED",
+      "purpose": "Freigabe der vorgeschlagenen Verantwortungsmatrix zwischen Ares-Lieferant und Institut (docs/bank/README.md §4)",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "ops.deployment_topology",
+      "package": "B1",
+      "decided_by": "owner_and_institute",
+      "block_reason": "BANK_TOPOLOGY_UNDECIDED",
+      "purpose": "multi_tenant oder ausdruecklich genehmigte Single-Company-Topologie",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "db.connection_pool",
+      "package": "B1",
+      "decided_by": "institute",
+      "block_reason": "DB_POOL_POLICY_MISSING",
+      "purpose": "Poolgroesse und Ueberlauf je Prozessart (Web, Worker)",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "db.timeouts",
+      "package": "B1",
+      "decided_by": "institute",
+      "block_reason": "DB_TIMEOUT_POLICY_MISSING",
+      "purpose": "Connect-, Statement-, Lock- und Idle-in-Transaction-Timeout",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "db.ca_bundle_reference",
+      "package": "B1",
+      "decided_by": "institute",
+      "block_reason": "DB_TLS_IDENTITY_REQUIRED",
+      "purpose": "Vertrauensanker fuer sslmode=verify-full (Ablageort, nicht Inhalt)",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "ops.container_resources",
+      "package": "B1",
+      "decided_by": "institute",
+      "block_reason": "CONTAINER_RESOURCE_POLICY_MISSING",
+      "purpose": "CPU-/Speichergrenzen, Replikazahl und Unterbrechungsbudget je Prozessart",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "ops.privileged_read_audit_policy",
+      "package": "B1",
+      "decided_by": "owner_and_institute",
+      "block_reason": "PRIVILEGED_READ_POLICY_MISSING",
+      "purpose": "Freigabe, Umfang und Aufbewahrung der Protokolle privilegierter Lesezugriffe (Support, Betrieb, Break-glass)",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "ops.network_policy",
+      "package": "B1",
+      "decided_by": "institute",
+      "block_reason": "NETWORK_POLICY_UNDEFINED",
+      "purpose": "Erlaubte Ein- und Ausgangswege der Ares-Prozesse (Ingress, Datenbank, Schluesselprovider, DNS)",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "kms.provider_type",
+      "package": "B2",
+      "decided_by": "institute",
+      "block_reason": "KEK_PROVIDER_UNDECIDED",
+      "purpose": "Schluesselprovider: lokales HSM (PKCS#11), KMIP-Dienst oder genehmigter KMS-Adapter",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "kms.rotation_policy",
+      "package": "B2",
+      "decided_by": "institute",
+      "block_reason": "KEK_ROTATION_POLICY_MISSING",
+      "purpose": "Rotationsintervall und Rewrap-Fenster der KEK",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "kms.dual_control",
+      "package": "B2",
+      "decided_by": "institute",
+      "block_reason": "KEY_DUAL_CONTROL_UNDEFINED",
+      "purpose": "Personen-/Rollenpaar fuer Schluesseladministration",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "kms.outage_behaviour",
+      "package": "B2",
+      "decided_by": "institute",
+      "block_reason": "KEK_OUTAGE_POLICY_MISSING",
+      "purpose": "Betriebsablauf bei Ausfall des Schluesselproviders (Alarmierung, Eskalation, Wiederanlauf); der Fachzugriff bleibt waehrend des Ausfalls gesperrt (ADR-016 E13)",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "kms.dek_cache_policy",
+      "package": "B2",
+      "decided_by": "institute",
+      "block_reason": "DEK_CACHE_POLICY_MISSING",
+      "purpose": "Lebensdauer und Groesse des Caches entpackter Daten-Schluessel im Normalbetrieb; bei Ausfall des Schluesselproviders gilt E13 (Fachzugriff gesperrt)",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "idp.oidc_trust",
+      "package": "B3",
+      "decided_by": "institute",
+      "block_reason": "OIDC_TRUST_UNCONFIGURED",
+      "purpose": "Issuer, Audience und erlaubte Signaturalgorithmen des Identitaetsdienstes",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "idp.mfa_assurance",
+      "package": "B3",
+      "decided_by": "institute",
+      "block_reason": "EXTERNAL_MFA_ASSURANCE_INSUFFICIENT",
+      "purpose": "Authentisierungskontext (acr/amr), der die lokale TOTP-Pflicht ersetzen darf",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "idp.session_policy",
+      "package": "B3",
+      "decided_by": "institute",
+      "block_reason": "SESSION_POLICY_MISSING",
+      "purpose": "Zusammenspiel von IdP-Sitzung, Ares-Sitzung, Leerlauf und Abmeldung",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "idp.emergency_accounts",
+      "package": "B3",
+      "decided_by": "owner_and_institute",
+      "block_reason": "EMERGENCY_ACCOUNT_POLICY_MISSING",
+      "purpose": "Ob lokale Notfallkonten existieren, wer sie freigibt und wie oft sie geprueft werden",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "idp.scim_scope",
+      "package": "B3",
+      "decided_by": "owner",
+      "block_reason": "SCIM_SCOPE_UNPUBLISHED",
+      "purpose": "Veroeffentlichter SCIM-Teilumfang (Ressourcen, Attribute, Filter)",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "idp.jwks_cache_policy",
+      "package": "B3",
+      "decided_by": "institute",
+      "block_reason": "JWKS_CACHE_POLICY_MISSING",
+      "purpose": "Cache-Dauer und Rotationsabruf der Signaturschluessel des Identitaetsdienstes; unbekannte oder abgelaufene Schluessel sperren",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "idp.scim_bulk_change_policy",
+      "package": "B3",
+      "decided_by": "institute",
+      "block_reason": "SCIM_BULK_POLICY_MISSING",
+      "purpose": "Schwelle und Freigabe fuer Massenaenderungen ueber SCIM (Deprovisionierung, Gruppenwechsel)",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "machine.token_policy",
+      "package": "B4",
+      "decided_by": "institute",
+      "block_reason": "MACHINE_TOKEN_POLICY_MISSING",
+      "purpose": "Laufzeit von Maschinen-Access-Tokens und Uhrentoleranz",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "machine.sender_constraint_profile",
+      "package": "B4",
+      "decided_by": "institute",
+      "block_reason": "SENDER_CONSTRAINT_PROFILE_MISSING",
+      "purpose": "Deploymentprofil der Senderbindung (mTLS-gebundene Tokens oder gleichwertig freigegebenes Verfahren)",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "machine.rate_limits",
+      "package": "B4",
+      "decided_by": "institute",
+      "block_reason": "RATE_LIMIT_POLICY_MISSING",
+      "purpose": "Grenzwerte je Tenant, Client, Scope und Route",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "machine.credential_rotation_policy",
+      "package": "B4",
+      "decided_by": "institute",
+      "block_reason": "MACHINE_CREDENTIAL_POLICY_MISSING",
+      "purpose": "Rotation, Ablauf und Widerruf von Client-Schluesseln und Zertifikaten der Integrationsclients",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "api.idempotency_policy",
+      "package": "B5",
+      "decided_by": "owner_and_institute",
+      "block_reason": "IDEMPOTENCY_POLICY_MISSING",
+      "purpose": "Aufbewahrungsdauer und maximale Laenge von Idempotency-Keys",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "governance.dual_control_policy",
+      "package": "B5",
+      "decided_by": "owner_and_institute",
+      "block_reason": "DUAL_CONTROL_POLICY_MISSING",
+      "purpose": "Zugelassene Rollen je Vier-Augen-Aktion (Registrierung/Wieder-Freigabe von Integrationsclients, Feldhoheit, Webhook-Abonnements) und Gueltigkeitsdauer eines Antrags",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "api.lifecycle_policy",
+      "package": "B5",
+      "decided_by": "owner",
+      "block_reason": "API_LIFECYCLE_UNDECIDED",
+      "purpose": "Deprecation- und Sunset-Fristen der oeffentlichen API-Hauptversionen",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "import.connector_field_authority",
+      "package": "B6",
+      "decided_by": "owner_and_institute",
+      "block_reason": "CONNECTOR_AUTHORITY_UNAPPROVED",
+      "purpose": "Freigegebene Feldautoritaet je Connector (Vorlage: bank_data_authority.json)",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "import.payload_limits",
+      "package": "B6",
+      "decided_by": "institute",
+      "block_reason": "IMPORT_LIMIT_POLICY_MISSING",
+      "purpose": "Maximale Payloadgroesse und Datensatzzahl je Importjob",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "import.retention_and_deletion",
+      "package": "B6",
+      "decided_by": "legal",
+      "block_reason": "RETENTION_POLICY_MISSING",
+      "purpose": "Aufbewahrung von Staging-Payloads und Umgang mit Loeschungen im Quellsystem",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "events.signature_mode",
+      "package": "B7",
+      "decided_by": "institute",
+      "block_reason": "WEBHOOK_SIGNATURE_MODE_UNAPPROVED",
+      "purpose": "Asymmetrische Signatur (Vorgabe) oder ausdruecklich freigegebenes bilaterales HMAC",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "events.delivery_policy",
+      "package": "B7",
+      "decided_by": "institute",
+      "block_reason": "WEBHOOK_DELIVERY_POLICY_MISSING",
+      "purpose": "Wiederholungsplan, Dead-Letter-Aufbewahrung und Deaktivierungsschwelle",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "events.target_allowlist",
+      "package": "B7",
+      "decided_by": "institute",
+      "block_reason": "WEBHOOK_TARGET_NOT_ALLOWED",
+      "purpose": "Erlaubte Zieladressen fuer Webhook-Zustellung",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "export.document_link_lifetime",
+      "package": "B7",
+      "decided_by": "institute",
+      "block_reason": "DOCUMENT_LINK_POLICY_MISSING",
+      "purpose": "Gueltigkeit kurzlebiger Download-Autorisierungen",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "events.replay_policy",
+      "package": "B7",
+      "decided_by": "institute",
+      "block_reason": "WEBHOOK_REPLAY_POLICY_MISSING",
+      "purpose": "Replay-Fenster, Uhrentoleranz und Rotation der Signaturschluessel der Ereigniszustellung",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "ops.service_targets",
+      "package": "B8",
+      "decided_by": "institute",
+      "block_reason": "SERVICE_TARGETS_MISSING",
+      "purpose": "RPO, RTO und Verfuegbarkeitsziel",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "ops.restore_drill",
+      "package": "B8",
+      "decided_by": "institute",
+      "block_reason": "RESTORE_DRILL_POLICY_MISSING",
+      "purpose": "Haeufigkeit und Abnahme der Restore-Generalprobe",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "dsg.erasure_journal_retention",
+      "package": "B8",
+      "decided_by": "owner_and_institute",
+      "block_reason": "ERASURE_JOURNAL_KEY_MISSING",
+      "purpose": "Signaturschluessel, WORM-Ablage des Kopfs sowie Aufbewahrung, Rotation und Sicherung des Loeschjournals (bis zur Festlegung keine Rotation)",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "worker.lease_policy",
+      "package": "B8",
+      "decided_by": "institute",
+      "block_reason": "WORKER_LEASE_POLICY_MISSING",
+      "purpose": "Lease-Dauer, Heartbeat-Intervall und Ablaufbehandlung der Worker-Koordination",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "telemetry.siem_target",
+      "package": "B9",
+      "decided_by": "institute",
+      "block_reason": "SIEM_TARGET_UNCONFIGURED",
+      "purpose": "Ziel und Format des Sicherheitsereignis-Exports",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "telemetry.log_retention",
+      "package": "B9",
+      "decided_by": "legal",
+      "block_reason": "LOG_RETENTION_POLICY_MISSING",
+      "purpose": "Aufbewahrung von Betriebs- und Sicherheitslogs",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "telemetry.export_gate",
+      "package": "B9",
+      "decided_by": "owner_and_institute",
+      "block_reason": "TELEMETRY_GATE_UNDECIDED",
+      "purpose": "Ob ein Telemetrie-Exportausfall regulatorisch das Fachgeschaeft sperren muss",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "release.signing_identity",
+      "package": "B9",
+      "decided_by": "owner",
+      "block_reason": "RELEASE_SIGNING_IDENTITY_MISSING",
+      "purpose": "Signierschluessel des Herstellers im HSM und seine veroeffentlichte Identitaet (key_id)",
+      "value": null,
+      "evidence_ref": null
+    },
+    {
+      "id": "release.approval_policy",
+      "package": "B9",
+      "decided_by": "institute",
+      "block_reason": "RELEASE_POLICY_MISSING",
+      "purpose": "Freigabedatei des Instituts: Schluessel, Builder, Quellen, Mindest-Release, freigegebene und gesperrte Digests",
+      "value": null,
+      "evidence_ref": null
+    }
+  ]
+}
