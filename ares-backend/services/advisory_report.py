@@ -1358,7 +1358,7 @@ def _derive_investment_horizon(
     2. `PlanningAssumption.retirement_age_primary` + `client.date_of_birth`
        → Pensions-Jahr abgeleitet (Foundation-Case nutzt diesen Pfad)
     3. `mandate.life_expectancy_year` — wenn Pension nicht definiert
-    4. 10 — konservativer Mittelfrist-Default
+    4. Prognosehorizont der Engine (K-41: vorher erfundene 10 Jahre)
 
     Bezug: Live-Smoke 2026-05-28 mit MX-FOUNDATION-01 zeigte Horizont = 10
     statt 14 (Daniel 49 + Pension 63), weil U-P30 nur `Mandate.retirement_year`
@@ -1383,8 +1383,13 @@ def _derive_investment_horizon(
     if life_exp and life_exp > today_year:
         return life_exp - today_year
 
-    # 4. Konservativer Default
-    return 10
+    # 4. K-41 (H-282): kein erfundener Default (vorher fest 10 Jahre), sondern
+    # derselbe Prognosehorizont wie Solver und Zielanalyse (Risikoprofil /
+    # Ziele / Lebenserwartung, SIM-HORIZON-FROM-RISK-PROFILE-001).
+    from services.portfolio_engine_mc_simulation import _simulation_horizon_derivation
+
+    goals = [g for g in _cached_active_goals(db, mandate) if getattr(g, "deleted_at", None) is None]
+    return int(_simulation_horizon_derivation(goals, mandate)["years"])
 
 
 def _retirement_year_from_planning(

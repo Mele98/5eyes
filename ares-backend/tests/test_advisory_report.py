@@ -1840,15 +1840,55 @@ def test_ausgangslage_horizon_falls_back_to_life_expectancy(session_factory):
     assert report["ausgangslage"]["client_info"]["anlagehorizont_jahre"] == 30
 
 
-def test_ausgangslage_horizon_default_is_10_years(session_factory):
-    """Ohne `retirement_year` und ohne `life_expectancy_year` → konservativ 10."""
+def _engine_horizon(s, mandate):
+    from services.portfolio_engine_mc_simulation import _simulation_horizon_derivation
+    from models.wealth import Goal
+
+    goals = s.query(Goal).filter(Goal.mandate_id == mandate.id, Goal.deleted_at.is_(None)).all()
+    return int(_simulation_horizon_derivation(goals, mandate)["years"])
+
+
+def test_ausgangslage_horizon_without_retirement_uses_engine_horizon(session_factory):
+    """K-41 (H-282): ohne `retirement_year` und `life_expectancy_year` zeigte der
+    Report erfundene 10 Jahre. Jetzt derselbe Prognosehorizont wie Solver und
+    Zielanalyse."""
     with session_factory() as s:
         mandate, client, advisor = _seed_minimal_mandate(s)
         mandate.retirement_year = None
         mandate.life_expectancy_year = None
         s.commit()
         report = compute_advisory_report(s, mandate, advisor=advisor)
-    assert report["ausgangslage"]["client_info"]["anlagehorizont_jahre"] == 10
+        expected = _engine_horizon(s, mandate)
+    assert report["ausgangslage"]["client_info"]["anlagehorizont_jahre"] == expected
+
+
+def test_k41_horizon_follows_dated_goal_not_invented_ten_years(session_factory):
+    """K-41 (H-282 §8): ohne Pensionierungsjahr zeigte der Report 10 Jahre,
+    obwohl das Ziel 29 Jahre in der Zukunft liegt (Stammdaten: 29)."""
+    from datetime import date
+
+    from models.wealth import Goal
+
+    target_year = date.today().year + 29
+    with session_factory() as s:
+        mandate, client, advisor = _seed_minimal_mandate(s)
+        mandate.retirement_year = None
+        mandate.life_expectancy_year = None
+        s.add(Goal(
+            id=str(uuid.uuid4()), mandate_id=mandate.id, client_id=client.id,
+            goal_family="Vermoegen", goal_type="Vermoegensziel",
+            label="Ziel in 29 Jahren", rank=1, weight_bps=5000,
+            goal_scope="Beratungsvermögen", value_mode="real",
+            target_wealth_rappen=800_000_00, frequency="einmalig",
+            target_date=f"{target_year}-06-01", is_ongoing=0, hardness="Primaer",
+            is_active=1, created_at=_NOW, updated_at=_NOW,
+        ))
+        s.commit()
+        report = compute_advisory_report(s, mandate, advisor=advisor)
+        expected = _engine_horizon(s, mandate)
+    horizon = report["ausgangslage"]["client_info"]["anlagehorizont_jahre"]
+    assert expected >= 29
+    assert horizon == expected
 
 
 def test_ausgangslage_horizon_derives_from_planning_assumption(session_factory):
@@ -1898,7 +1938,7 @@ def test_ausgangslage_horizon_derives_from_planning_assumption(session_factory):
 
 def test_ausgangslage_horizon_planning_assumption_ignored_without_dob(session_factory):
     """Edge-Case: PlanningAssumption ohne Geburtsdatum → kein Ableitungspfad,
-    fällt auf Default zurück."""
+    fällt auf den Prognosehorizont der Engine zurück (K-41)."""
     from models.wealth import PlanningAssumption
 
     with session_factory() as s:
@@ -1926,7 +1966,8 @@ def test_ausgangslage_horizon_planning_assumption_ignored_without_dob(session_fa
         )
         s.commit()
         report = compute_advisory_report(s, mandate, advisor=advisor)
-    assert report["ausgangslage"]["client_info"]["anlagehorizont_jahre"] == 10
+        expected = _engine_horizon(s, mandate)
+    assert report["ausgangslage"]["client_info"]["anlagehorizont_jahre"] == expected
 
 
 def test_ausgangslage_derives_primary_goal_label_from_lowest_rank(session_factory):
