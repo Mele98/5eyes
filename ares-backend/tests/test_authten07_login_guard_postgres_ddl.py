@@ -105,6 +105,19 @@ def _attach_search_path(engine, schema: str) -> None:
         cursor.close()
 
 
+def _create_guard_tables(conn, schema: str) -> None:
+    """H-219 / C-H219-01: auf PostgreSQL legt ausschliesslich die Migration die
+    Guard-Tabellen an (der Guard selbst fuehrt dort kein DDL mehr aus -- die
+    normale App-Rolle hat kein CREATE-Recht). Diese Tests simulieren das mit
+    derselben ORM-Quelle wie die Alembic-Baseline."""
+    from sqlalchemy import text as _text
+
+    conn.execute(_text(f'SET LOCAL search_path TO "{schema}"'))
+    for table in (LoginAttempt.__table__, LoginLockout.__table__):
+        table.create(conn)
+    conn.execute(_text("RESET search_path"))
+
+
 @pytestmark_pg
 def test_two_workers_share_lockout_on_postgres():
     from sqlalchemy import text
@@ -116,6 +129,7 @@ def test_two_workers_share_lockout_on_postgres():
     admin_engine = create_engine(POSTGRES_URL, future=True)
     with admin_engine.begin() as conn:
         conn.execute(text(f'CREATE SCHEMA "{schema}"'))
+        _create_guard_tables(conn, schema)
 
     try:
         # Zwei unabhaengige Engines/Connections simulieren zwei Worker-
@@ -183,6 +197,7 @@ def test_concurrent_register_failure_does_not_bypass_lockout_on_postgres():
     admin_engine = create_engine(POSTGRES_URL, future=True)
     with admin_engine.begin() as conn:
         conn.execute(text(f'CREATE SCHEMA "{schema}"'))
+        _create_guard_tables(conn, schema)
 
     try:
         from config import settings as _settings
