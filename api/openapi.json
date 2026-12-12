@@ -28848,6 +28848,17 @@
           "monte_carlo": {
             "$ref": "#/components/schemas/MonteCarloResponse"
           },
+          "net_wealth_rappen": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Wealth Rappen"
+          },
           "objective_contract_evidence": {
             "anyOf": [
               {

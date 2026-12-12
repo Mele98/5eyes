@@ -85,3 +85,12 @@ function renderIstProjectionUnavailable(){
   });
   renderCurrentWealthOnlyProjectionSummary({labels:[],projectedRappen:0,expectedReturnBps:0,unavailableReason:istProjectionBasisUnavailableReason()});
 }
+// K-24 (H-282): Anteil Beratungs- am Rein-/Gesamtvermoegen. Ueberschuldung
+// (net_wealth_rappen < 0) wird benannt statt als «kein Vermoegen» gezeigt.
+function aresWealthShareText(r, noun, empty){
+  r = r || {};
+  var net = r.net_wealth_rappen, total = Number(r.total_wealth_rappen || 0) / 100, adv = Number(r.advisory_wealth_rappen || 0) / 100;
+  if (net !== null && net !== undefined && Number(net) < 0) return 'Überschuldet: Reinvermögen ' + formatRappen(Number(net));
+  if (!total) return empty;
+  return AresRounding.formatPercent(adv / Math.max(1, total) * 100, 0, {typography: 'screen'}) + ' des ' + noun;
+}

@@ -2226,7 +2226,8 @@ def _load_allocation_inputs(
         for pos in liability_positions
         if is_mortgage_position(getattr(pos, "position_type", ""))
     )
-    total_wealth_rappen = max(0, total_summary.total_rappen - total_liabilities_rappen)
+    net_wealth_rappen = int(total_summary.total_rappen - total_liabilities_rappen)  # K-24: Anzeige, mit Vorzeichen
+    total_wealth_rappen = max(0, net_wealth_rappen)  # Basis fuer Anteile/Pfade bleibt >= 0
     unlocked_other_assets_rappen = _unlocked_other_assets_rappen(
         all_positions, fx_source=fx_source, target_currency=target_currency,
     )
@@ -2450,7 +2451,7 @@ def _load_allocation_inputs(
         "advisory_summary": advisory_summary,
         "total_summary": total_summary,
         "advisory_wealth_rappen": advisory_wealth_rappen,
-        "total_wealth_rappen": total_wealth_rappen,
+        "total_wealth_rappen": total_wealth_rappen, "net_wealth_rappen": net_wealth_rappen,
         "total_liabilities_rappen": total_liabilities_rappen,
         "mortgage_liabilities_rappen": mortgage_liabilities_rappen,
         "external_foundation_projection": external_foundation_projection,
@@ -4325,7 +4326,7 @@ def generate_target_allocation(
         "advisory_wealth_rappen": advisory_wealth_rappen,
         "investable_advisory_wealth_rappen": investable_advisory_wealth_rappen,
         "strategy_base_rappen": investable_advisory_wealth_rappen,
-        "total_wealth_rappen": total_wealth_rappen,
+        "total_wealth_rappen": total_wealth_rappen, "net_wealth_rappen": int(inputs["net_wealth_rappen"]),
         # Gesamtvermögens-Allokation (IST+SOLL) mit Immobilie als fixem Fundament.
         # Rein additiv/anzeigeseitig — Optimizer/Reserve/Ziele unberührt (2026-07-13).
         "total_allocation": total_allocation_payload,
@@ -5548,7 +5549,8 @@ def build_target_payload_from_allocation(
         for pos in liability_positions
         if is_mortgage_position(getattr(pos, "position_type", ""))
     )
-    total_wealth_rappen = max(0, total_summary.total_rappen - total_liabilities_rappen)
+    net_wealth_rappen = int(total_summary.total_rappen - total_liabilities_rappen)  # K-24: Anzeige, mit Vorzeichen
+    total_wealth_rappen = max(0, net_wealth_rappen)  # Basis fuer Anteile/Pfade bleibt >= 0
     _validate_active_wealth_position_semantics(all_positions)
     # Sprint B2: Anderes-Vermoegen-Schloss-Pool fuer Reserve-Reduktion (rebuild path).
     unlocked_other_assets_rappen = _unlocked_other_assets_rappen(
@@ -6194,7 +6196,7 @@ def build_target_payload_from_allocation(
         "advisory_wealth_rappen": advisory_wealth_rappen,
         "investable_advisory_wealth_rappen": investable_advisory_wealth_rappen,
         "strategy_base_rappen": investable_advisory_wealth_rappen,
-        "total_wealth_rappen": total_wealth_rappen,
+        "total_wealth_rappen": total_wealth_rappen, "net_wealth_rappen": net_wealth_rappen,
         # Gesamtvermögens-Allokation (IST+SOLL) mit Immobilie als fixem Fundament.
         # Rein additiv/anzeigeseitig — Optimizer/Reserve/Ziele unberührt (2026-07-13).
         "total_allocation": total_allocation_payload,

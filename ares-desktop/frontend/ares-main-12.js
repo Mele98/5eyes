@@ -11753,7 +11753,6 @@ function renderStrategySummary(){
   var risk=currentPersistedRiskForMandate(getActiveMandateId());
   var recommendation=strategyState.recommendation||null;
   var advisoryChf=Number(allocation.advisory_wealth_rappen||0)/100;
-  var totalChf=Number(allocation.total_wealth_rappen||0)/100;
   var sim=simulationPayload(allocation);
   var projectedRappen=strategyMedianProjectionRappen(allocation);
   renderSimulationHorizonInfo(allocation);
@@ -11765,7 +11764,7 @@ function renderStrategySummary(){
     if(ovr)ovr.style.display=Number(risk.is_overridden||0)?'block':'none';
   }
   setText('sr-wealth',formatCompactCHF(advisoryChf));
-  setText('sr-wealth-share',totalChf?AresRounding.formatPercent(advisoryChf/Math.max(1,totalChf)*100,0,{typography:'screen'})+' des Reinvermögens':'Kein Gesamtvermögen verfügbar');
+  setText('sr-wealth-share',aresWealthShareText(allocation,'Reinvermögens','Kein Gesamtvermögen verfügbar'));
   setGoalSuccessTile(goalSuccess);
   setText('sr-goal-sub',goalSuccessSubText(goalSuccess));
   setText('kpi-goal-score',goalSuccessTileText(goalSuccess));
@@ -11870,7 +11869,6 @@ function renderSrApiSummary(risk,allocation,recommendation,cashflow,triggers){
     return;
   }
   var advisoryChf=Number(activeAllocation.advisory_wealth_rappen||0)/100;
-  var totalChf=Number(activeAllocation.total_wealth_rappen||0)/100;
   var sim=simulationPayload(activeAllocation);
   var projectedRappen=strategyMedianProjectionRappen(activeAllocation);
   var scoredGoals=Array.isArray(activeAllocation.goal_analysis)?activeAllocation.goal_analysis:[];
@@ -11886,7 +11884,7 @@ if(cashflow&&cashflow.recurring_net_rappen!=null)goalSubParts.push('Laufend '+fo
     if(ovr)ovr.style.display=Number(activeRisk.is_overridden||0)?'block':'none';
   }
   setText('sr-wealth',formatCompactCHF(advisoryChf));
-  setText('sr-wealth-share',totalChf?AresRounding.formatPercent(advisoryChf/Math.max(1,totalChf)*100,0,{typography:'screen'})+' des Reinvermögens':'Kein Gesamtvermögen verfügbar');
+  setText('sr-wealth-share',aresWealthShareText(activeAllocation,'Reinvermögens','Kein Gesamtvermögen verfügbar'));
   setGoalSuccessTile(goalSuccess);
   setText('sr-goal-sub',goalSubParts.join(' · '));
   setText('sr-proj-wealth',formatCompactCHF(projectedRappen/100));

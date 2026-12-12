@@ -16250,6 +16250,8 @@ export interface components {
             /** Model Basis */
             model_basis?: Record<string, unknown>;
             monte_carlo: components["schemas"]["MonteCarloResponse"];
+            /** Net Wealth Rappen */
+            net_wealth_rappen?: number | null;
             /** Objective Contract Evidence */
             objective_contract_evidence?: Record<string, unknown> | null;
             /** Optimizer Constraints */
