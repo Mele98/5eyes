@@ -297,6 +297,9 @@ def recurring_occurrence_series(
 
     base = int(base_year)
     weight = float(probability_factor if probability_factor is not None else 1.0)
+    # K-03: dieselbe Stichtagsgrenze wie net_cashflow_series (ADR-2-Paritaet:
+    # Ziel und gleicher Cashflow belasten dieselben Buckets).
+    not_before = _projection_cutoff(base)
     return [
         int(round(contribution_for_year(
             amount_rappen=amount,
@@ -308,6 +311,7 @@ def recurring_occurrence_series(
             inflation_factor=_compound_inflation_factor(
                 inflation_series_bps, base, base + offset
             ),
+            not_before=not_before,
         ) * weight))
         for offset in range(years)
     ]

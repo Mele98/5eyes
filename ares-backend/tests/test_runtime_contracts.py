@@ -3118,7 +3118,9 @@ def test_generate_target_allocation_uses_dated_cashflow_series(session_factory, 
             )
 
     assert result["annual_net_cashflow_rappen"] == 8400000
-    assert result["cashflow_projection_series_rappen"][:4] == [8400000, 8400000, 43400000, 8400000]
+    # K-03: erstes Jahr ab Stichtag 27.03.: Lohn 01.04.-01.12. = 9 x 12'000,
+    # Lebenshaltung ohne Datum ab 27.03. = 10 x 5'000 -> 58'000 (Jahressumme bleibt 84'000).
+    assert result["cashflow_projection_series_rappen"][:4] == [5800000, 8400000, 43400000, 8400000]
     assert result["cashflow_projection_series_rappen"][7] == -6000000
     assert len(result["cashflow_projection_series_rappen"]) >= 9
 

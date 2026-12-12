@@ -170,10 +170,16 @@ def test_b1_recurring_series_inflates_year_by_year():
         is_inflation_linked=1,
         valid_from="2026-01-01",
     )
-    series = recurring_net_cashflow_series(
-        [lohn], years=4, start_year=2026,
-        inflation_series_bps=[200, 200, 200, 200],
-    )
+    from datetime import date
+
+    from services.valuation_clock import bound_valuation_date
+
+    # K-03: Stichtag 01.01. -> das ganze erste Jahr steht noch aus.
+    with bound_valuation_date(date(2026, 1, 1)):
+        series = recurring_net_cashflow_series(
+            [lohn], years=4, start_year=2026,
+            inflation_series_bps=[200, 200, 200, 200],
+        )
     assert len(series) == 4
     assert series[0] == 100_000_00
     assert series[1] == 102_000_00
