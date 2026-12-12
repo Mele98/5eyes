@@ -80,7 +80,7 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
     )
     bm_summary = _weights_summary(data.benchmark_weights_bps) if data.benchmark_weights_bps else None
     meta_parts = [
-        f'<font name="{FONT_BOLD}">Zeitraum:</font> {data.start_year}–{data.end_year}',
+        f'<font name="{FONT_BOLD}">Zeitraum:</font> {_esc(_period_label(data))}',
         f'<font name="{FONT_BOLD}">Startkapital:</font> {_format_chf(data.initial_value_rappen, ctx.base_currency)}',
         f'<font name="{FONT_BOLD}">SOLL:</font> {_esc(weights_summary)}',
     ]
@@ -99,6 +99,24 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
         # Soll-Pfad. Ein gewaehlter Benchmark-Mix ist von der Soll-Allokation
         # unabhaengig und wird als eigenstaendige Historie gezeigt.
         flowables.extend(_build_hidden_soll_flowables(data, styles, ctx.base_currency))
+        flowables.append(PageBreak())
+        flowables.extend(_build_appendix_flowables(ctx, data, styles, advisory_label))
+        return flowables
+
+    if _has_no_backtest_data(data):
+        # K-23 (Kaeuferpruefung H-282): ohne historische Daten ein klarer
+        # Leerzustand statt "None–None" und dreier leerer Abschnitte.
+        flowables.append(_section_title("Keine historischen Daten verfügbar"))
+        flowables.append(Paragraph(
+            f'<font name="{FONT_DEFAULT}" size="10" color="#334155">{_esc(NO_DATA_TEXT)}</font>',
+            styles["body"],
+        ))
+        for warn in data.warnings:
+            flowables.append(Paragraph(
+                f'<font name="{FONT_DEFAULT}" size="10" color="#334155">'
+                f'<font name="{FONT_BOLD}">Grund:</font> {_esc(str(warn))}</font>',
+                styles["body"],
+            ))
         flowables.append(PageBreak())
         flowables.extend(_build_appendix_flowables(ctx, data, styles, advisory_label))
         return flowables
@@ -225,6 +243,34 @@ def _build_appendix_flowables(ctx, data: BacktestData, styles, advisory_label) -
 
 
 # ===== Helpers =====
+
+NO_PERIOD_LABEL = "keine Daten verfügbar"
+NO_DATA_TEXT = (
+    "Für diesen Backtest stehen keine historischen Daten zur Verfügung. Wealth-Index, "
+    "Drawdown-Verlauf und Kennzahlen entfallen deshalb. Sobald die Voraussetzungen "
+    "erfüllt sind, lässt sich der Backtest erneut erstellen."
+)
+
+
+def _period_label(data: BacktestData) -> str:
+    """Zeitraum der Meta-Zeile. K-23: nie ``None–None`` -- fehlt ein Jahr,
+    steht nur das bekannte, fehlen beide, der Leerzustand."""
+    start, end = data.start_year, data.end_year
+    if start is None and end is None:
+        return NO_PERIOD_LABEL
+    if start is None or end is None or start == end:
+        return str(end if start is None else start)
+    return f"{start}–{end}"
+
+
+def _has_no_backtest_data(data: BacktestData) -> bool:
+    """Weder Zeitraum noch Pfad noch Kennzahlen: es gibt nichts zu zeigen."""
+    return (
+        data.start_year is None and data.end_year is None
+        and not data.soll_wealth_path_rappen
+        and not data.soll_drawdown_path_bps
+        and not data.soll_metrics
+    )
 
 
 def _weights_summary(weights_bps) -> str:
