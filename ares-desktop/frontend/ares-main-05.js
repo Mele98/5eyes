@@ -17,7 +17,7 @@ async function teamRender(){
     var qAtLimit=qCur>=qLim, qWarn=!qAtLimit&&(qCur/qLim)>=0.8;
     var qColor=qAtLimit?'var(--neg)':(qWarn?'var(--warn)':'var(--pos)');
     quotaBar='<div style="margin-bottom:10px;padding:8px 10px;border:1px solid var(--b1);border-radius:6px"><div style="display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:4px"><div style="font-size:12px;text-transform:uppercase;letter-spacing:0.06em;color:var(--n4)">Mitarbeiter-Lizenzen</div><div style="font-size:12px;color:'+qColor+'">'+qCur+' / '+qLim+'</div></div><div style="height:8px;background:var(--bg2);border-radius:999px;overflow:hidden"><div style="width:'+qPct+'%;height:100%;background:'+qColor+'"></div></div>'
-      +(qAtLimit?'<div style="font-size:12px;color:var(--neg);margin-top:4px">Limit erreicht — weitere Mitarbeiter können erst nach Erhöhung durch den Operator angelegt werden.</div>'
+      +(qAtLimit?'<div style="font-size:12px;color:var(--neg);margin-top:4px">Limit erreicht — Benutzerzahl unter Administration › Firma erhöhen (bis zur Lizenzgrenze).</div>'
         :(qWarn?'<div style="font-size:12px;color:var(--warn);margin-top:4px">Fast ausgeschöpft — bitte bei Bedarf frühzeitig den Operator kontaktieren.</div>':''))
       +'</div>';
   }

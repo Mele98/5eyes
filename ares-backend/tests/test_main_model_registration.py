@@ -330,7 +330,11 @@ GOLDEN_SORTED_TABLES_SHA256 = "5c769a82622836c612237d06743ad813177ea0059ff1bc68e
 # (Feld-Diff: 145 hinzugefuegte, 0 entfernte Zeilen).
 # Merge Vier-Augen + B7 + B6: B6-Routen zusaetzlich zum Merge-Pin von B7.
 # Merge Vier-Augen + B8: wie B6-Merge-Pin.
-GOLDEN_OPENAPI_SHA256 = "9d58faa58a60d2116563f9cd4fdee6d58b6bb5fe0373580c656038a615c34918"
+# K-10 (Kaeuferpruefung H-282): TenantSelfServiceUpdate.max_users (optional,
+# >= 1) und TenantSelfResponse.licensed_max_users (optional) neu; Beschreibung
+# von TenantSelfServiceUpdate und PUT /tenants/me angepasst. Kein Pfad neu,
+# kein Feld entfernt (Feld-Diff: 25 hinzugefuegte, 2 ersetzte Zeilen).
+GOLDEN_OPENAPI_SHA256 = "4b82fe07826d17253f3f5e446606569251c0a212c11e9c61ac80e492ce9ef234"
 
 _PROBE = """
 import hashlib, json

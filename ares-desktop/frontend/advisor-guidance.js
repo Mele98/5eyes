@@ -63,6 +63,7 @@
     var lic = t.max_users == null ? 'ohne Begrenzung' : (String(t.max_users) + ' Benutzer');
     host.innerHTML = '<div class="card"><div class="chd"><span class="cht">Firma</span></div><div class="cbody" style="font-size:12px;line-height:1.6">'
       + '<div><b>' + esc(t.display_name || '') + '</b> · Land ' + esc(t.home_jurisdiction || '') + ' · Lizenz ' + esc(lic) + '</div>'
+      + firmUsersBlock(t)
       + '<fieldset style="border:1px solid var(--b1);border-radius:var(--r);padding:10px 12px;margin-top:10px">'
       + '<legend style="font-weight:600;padding:0 4px">Freigabe der Soll-Allokation</legend>'
       + '<label for="firm-single-person" style="display:flex;gap:8px;align-items:flex-start;cursor:pointer">'
@@ -78,6 +79,38 @@
       + '</fieldset></div></div>';
   }
 
+  // K-10: Benutzerzahl bis zur installierten Lizenz selbst anheben (nur Einzelfirmenbetrieb;
+  // licensed_max_users kommt vom Server, der jede Aenderung prueft und protokolliert).
+  function firmUsersBlock(t){
+    var cap = Number(t.licensed_max_users || 0);
+    if (!(cap > 0)) return '';
+    return '<fieldset style="border:1px solid var(--b1);border-radius:var(--r);padding:10px 12px;margin-top:10px">'
+      + '<legend style="font-weight:600;padding:0 4px">Benutzerlizenzen</legend>'
+      + '<label for="firm-max-users">Anzahl Benutzer (aktiv: ' + esc(t.current_users == null ? 0 : t.current_users) + ', Lizenz: höchstens ' + esc(cap) + ')</label> '
+      + '<input type="number" id="firm-max-users" min="1" max="' + esc(cap) + '" step="1" value="' + esc(t.max_users == null ? '' : t.max_users) + '" style="width:70px;margin:0 8px">'
+      + '<button class="btn-p" type="button" id="btn-firm-users-save">Benutzerzahl speichern</button>'
+      + '<div style="color:var(--n6);margin-top:6px">Die externe Prüfperson (Rolle «Compliance-Prüfung») zählt nicht mit. Für mehr als ' + esc(cap) + ' Benutzer ist eine grössere Lizenz nötig. Jede Änderung wird im Protokoll festgehalten.</div>'
+      + '<div id="firm-users-status" role="status" style="margin-top:6px;font-size:12px"></div>'
+      + '</fieldset>';
+  }
+
+  async function saveFirmUserLimit(){
+    var input = byId('firm-max-users');
+    if (!input) return false;
+    var want = Number(input.value);
+    var say = function(text, color){ var s = byId('firm-users-status'); if (s) { s.textContent = text; s.style.color = color; } };
+    if (!Number.isInteger(want) || want < 1) { say('Bitte eine ganze Zahl ab 1 eingeben.', 'var(--neg)'); return false; }
+    try {
+      await API.put('/tenants/me', {max_users: want});
+      await loadAdminFirm();
+      say('Gespeichert: ' + want + ' Benutzer.', 'var(--pos)');
+      return true;
+    } catch(e) {
+      say(errorText(e, 'Die Benutzerzahl konnte nicht gespeichert werden.'), 'var(--neg)');
+      return false;
+    }
+  }
+
   async function loadAdminFirm(){
     var host = byId('sec-firm');
     if (!host) return null;
@@ -85,6 +118,8 @@
     try {
       var t = await API.get('/tenants/me');
       renderFirm(host, t);
+      var usersBtn = byId('btn-firm-users-save');
+      if (usersBtn) usersBtn.addEventListener('click', saveFirmUserLimit);
       return t;
     } catch(e) {
       host.innerHTML = '<div style="color:var(--neg);font-size:12px">' + esc(errorText(e, 'Firmenangaben konnten nicht geladen werden.')) + '</div>';

@@ -265,6 +265,13 @@ beim Einfuehren, Toleranz 0).
 H-226 B3c v2: Inline-Handler als ``x-<ereignis>``-Attribute (Verteiler
 ``ares-actions.js``), Intro-Stile als Teil ``intro-screen.css`` (62/6839).
 Monolith gesenkt auf 3703/340939; alle geschrumpften Teile auf den neuen Stand gesenkt.
+
+K-10 (Kaeuferpruefung H-282): die Benutzerzahl der Firma liess sich im
+Einzelfirmenbetrieb nirgends anheben. Das Eingabefeld samt Speichern steht im
+bestehenden Teil advisor-guidance.js (Administration > Firma): 763/46101
+(+35 Z./+2190 B., Budget auf den neuen Stand). Im Monolithen nichts; in
+ares-main-05.js nur der Hinweistext am Limit ("Operator" -> Administration >
+Firma), dabei 7 Bytes kleiner: 95/8239 (gesenkt).
 """
 from __future__ import annotations
 
@@ -286,7 +293,7 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-02.js": (12, 516),
     "ares-main-03.js": (161, 13326),
     "ares-main-04.js": (115, 10597),
-    "ares-main-05.js": (95, 8246),
+    "ares-main-05.js": (95, 8239),
     "ares-main-06.js": (14, 1152),
     "ares-main-07.js": (96, 7330),
     "ares-main-08.js": (165, 10161),
@@ -319,7 +326,7 @@ EXTRACTED_PART_BUDGETS = {
     "p5c-ui.js": (44, 3318),
     "conflict-mitigation.js": (14, 854),
     "ux-step-states.js": (43, 2177),
-    "advisor-guidance.js": (728, 43911),
+    "advisor-guidance.js": (763, 46101),
 }
 
 

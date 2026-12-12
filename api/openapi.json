@@ -30680,6 +30680,17 @@
             ],
             "title": "License Valid Until"
           },
+          "licensed_max_users": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Licensed Max Users"
+          },
           "manual_valuation_max_age_days": {
             "anyOf": [
               {
@@ -30763,7 +30774,7 @@
         "type": "object"
       },
       "TenantSelfServiceUpdate": {
-        "description": "2026-08-01 (Onboarding): Request-Body fuer PUT /tenants/me.\n\nBewusst SCHMALER als TenantUpdate (kein hosting_tier/license_status/\nmax_users etc.) -- ein normaler Firmen-Admin (nicht super_admin) darf\nNUR die eigene Firmenidentitaet/den eigenen Standort pflegen, keine\nLizenz-/Kapazitaets-Parameter. Funktioniert TIER-UNABHAENGIG (im\nGegensatz zu PUT /tenants/{id}, das in Tier 1/3 per\nsettings.tenant_admin_ui_enabled deaktiviert ist).",
+        "description": "2026-08-01 (Onboarding): Request-Body fuer PUT /tenants/me.\n\nBewusst SCHMALER als TenantUpdate (kein hosting_tier/license_status\netc.) -- ein normaler Firmen-Admin (nicht super_admin) darf NUR die\neigene Firmenidentitaet/den eigenen Standort pflegen. Funktioniert\nTIER-UNABHAENGIG (im Gegensatz zu PUT /tenants/{id}, das in Tier 1/3 per\nsettings.tenant_admin_ui_enabled deaktiviert ist).\n\nK-10: einzige Kapazitaetsangabe ist max_users -- nur im\nEinzelfirmenbetrieb und nur bis zur installierten Lizenz.",
         "properties": {
           "default_presentation_mode": {
             "anyOf": [
@@ -30825,6 +30836,18 @@
               }
             ],
             "title": "Manual Valuation Max Age Days"
+          },
+          "max_users": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Users"
           },
           "single_person_firm": {
             "anyOf": [
@@ -54787,7 +54810,7 @@
         ]
       },
       "put": {
-        "description": "2026-08-01 (Onboarding): erlaubt einem normalen Firmen-Admin (nicht\nsuper_admin), Firmenname/Standort der EIGENEN Firma zu pflegen --\nz.B. nachtraeglich, falls bei der Ersteinrichtung (/auth/bootstrap-admin)\nnichts oder etwas Falsches angegeben wurde. Bewusst schmaleres Schema\n(TenantSelfServiceUpdate) als das super_admin-only PUT /tenants/{id}:\nkein Zugriff auf hosting_tier/license_status/max_users etc.",
+        "description": "2026-08-01 (Onboarding): erlaubt einem normalen Firmen-Admin (nicht\nsuper_admin), Firmenname/Standort der EIGENEN Firma zu pflegen --\nz.B. nachtraeglich, falls bei der Ersteinrichtung (/auth/bootstrap-admin)\nnichts oder etwas Falsches angegeben wurde. Bewusst schmaleres Schema\n(TenantSelfServiceUpdate) als das super_admin-only PUT /tenants/{id}:\nkein Zugriff auf hosting_tier/license_status etc.\n\nK-10 (Kaeuferpruefung H-282): im Einzelfirmenbetrieb hebt der Firmen-Admin\nhier auch die Benutzerzahl (max_users) an -- hoechstens bis zur\ninstallierten Lizenz (GET /tenants/me: licensed_max_users), auditiert.",
         "operationId": "update_my_tenant_tenants_me_put",
         "requestBody": {
           "content": {

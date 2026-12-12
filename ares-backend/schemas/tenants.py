@@ -177,6 +177,10 @@ class TenantSelfResponse(TenantResponse):
 
     current_users: int = 0
     current_mandates: int = 0
+    # K-10 (Kaeuferpruefung H-282): Benutzerzahl, bis zu der der Firmen-Admin
+    # max_users selbst anheben darf (installierte Lizenz, Einzelfirmenbetrieb).
+    # None = keine Selbstbedienung (Mehrfirmenbetrieb: der Betreiber legt fest).
+    licensed_max_users: Optional[int] = None
 
 
 class UserAssignTenantRequest(BaseModel):
@@ -188,12 +192,14 @@ class UserAssignTenantRequest(BaseModel):
 class TenantSelfServiceUpdate(BaseModel):
     """2026-08-01 (Onboarding): Request-Body fuer PUT /tenants/me.
 
-    Bewusst SCHMALER als TenantUpdate (kein hosting_tier/license_status/
-    max_users etc.) -- ein normaler Firmen-Admin (nicht super_admin) darf
-    NUR die eigene Firmenidentitaet/den eigenen Standort pflegen, keine
-    Lizenz-/Kapazitaets-Parameter. Funktioniert TIER-UNABHAENGIG (im
-    Gegensatz zu PUT /tenants/{id}, das in Tier 1/3 per
-    settings.tenant_admin_ui_enabled deaktiviert ist)."""
+    Bewusst SCHMALER als TenantUpdate (kein hosting_tier/license_status
+    etc.) -- ein normaler Firmen-Admin (nicht super_admin) darf NUR die
+    eigene Firmenidentitaet/den eigenen Standort pflegen. Funktioniert
+    TIER-UNABHAENGIG (im Gegensatz zu PUT /tenants/{id}, das in Tier 1/3 per
+    settings.tenant_admin_ui_enabled deaktiviert ist).
+
+    K-10: einzige Kapazitaetsangabe ist max_users -- nur im
+    Einzelfirmenbetrieb und nur bis zur installierten Lizenz."""
 
     display_name: Optional[str] = Field(default=None, min_length=1, max_length=200)
     home_jurisdiction: Optional[str] = None
@@ -208,6 +214,10 @@ class TenantSelfServiceUpdate(BaseModel):
     # CCX-P4 N-910-02: ausdrueckliche Konfiguration "Ein-Personen-Firma"
     # (auditiert); Voraussetzung jeder Einzelfreigabe der Allokations-Publikation.
     single_person_firm: Optional[bool] = None
+    # K-10 (Kaeuferpruefung H-282): Benutzerzahl der eigenen Firma. Nur im
+    # Einzelfirmenbetrieb und nur bis zur installierten Lizenz
+    # (settings.licensed_max_users); die Pruefung liegt im Router.
+    max_users: Optional[int] = Field(default=None, ge=1)
 
     @field_validator("default_presentation_mode")
     @classmethod

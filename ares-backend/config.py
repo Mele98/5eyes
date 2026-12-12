@@ -697,6 +697,14 @@ class Settings(BaseSettings):
     # (audit_log, table_name='deployment_manifest') festgehalten.
     deployment_mode: Literal["single_company", "multi_tenant"] = "single_company"
     deployment_mode_change_confirmation: str = ""
+    # K-10 (Kaeuferpruefung H-282): Benutzerzahl, die die installierte Lizenz
+    # im Einzelfirmenbetrieb hoechstens erlaubt. Die Firma startet mit einem
+    # Benutzer (Tenant.max_users=1); der Firmen-Admin hebt die Grenze selbst
+    # bis zu diesem Wert an (PUT /tenants/me, auditiert). Darueber hinaus nur
+    # mit einer groesseren Lizenz (dieser Wert, vom Betreiber/Installer
+    # gesetzt). Im Mehrfirmenbetrieb unbenutzt: dort setzt der Betreiber
+    # max_users je Firma (PUT /tenants/{id}).
+    licensed_max_users: int = Field(default=5, ge=1)
     # H-226 B1 (ADR-016 E2): Serverprofil fuer den Selbstbetrieb durch ein
     # Institut. Aus (Default) = unveraendertes Desktop-/Kleinserververhalten.
     # An = PostgreSQL-only, getrennte Prozessarten (web/worker/migrator) und
