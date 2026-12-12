@@ -35,7 +35,7 @@
   function formatDate(iso){
     var d = new Date(iso);
     if (!iso || isNaN(d.getTime())) return String(iso || '');
-    return d.toLocaleString('de-CH', {dateStyle: 'medium', timeStyle: 'short'});
+    return new Intl.DateTimeFormat('de-CH', {dateStyle: 'medium', timeStyle: 'short'}).format(d);
   }
   function note(tone, title, text){
     return node('div', {cls: 'admin-risk-note' + (tone ? ' ' + tone : '')},
