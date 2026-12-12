@@ -9469,8 +9469,8 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/kyc-review-policy.js",
-      "sha256": "17fd559582a3a653a4b388f691ddfcae6039b267f164ec03da19c1b07568148f",
-      "size_bytes": 25797
+      "sha256": "d7646d16cc93637b361825bb83504309d7fc0517a261bb899e89cc5bdcae5041",
+      "size_bytes": 25955
     },
     {
       "kind": "js",
@@ -23939,13 +23939,13 @@
     },
     {
       "declaration": "function",
-      "line": 283,
+      "line": 285,
       "name": "activateKycReviewPolicy",
       "source": "kyc-review-policy.js"
     },
     {
       "declaration": "function",
-      "line": 304,
+      "line": 306,
       "name": "adminUpdateNewUserRoleHint",
       "source": "kyc-review-policy.js"
     },
@@ -24017,7 +24017,7 @@
     },
     {
       "declaration": "function",
-      "line": 392,
+      "line": 394,
       "name": "kycReviewerLogout",
       "source": "kyc-review-policy.js"
     },
@@ -24047,19 +24047,19 @@
     },
     {
       "declaration": "function",
-      "line": 346,
+      "line": 348,
       "name": "mountAdminPanel",
       "source": "kyc-review-policy.js"
     },
     {
       "declaration": "function",
-      "line": 409,
+      "line": 411,
       "name": "mountKycReviewPolicy",
       "source": "kyc-review-policy.js"
     },
     {
       "declaration": "function",
-      "line": 314,
+      "line": 316,
       "name": "mountRoles",
       "source": "kyc-review-policy.js"
     },
@@ -24083,13 +24083,13 @@
     },
     {
       "declaration": "function",
-      "line": 310,
+      "line": 312,
       "name": "reviewerOption",
       "source": "kyc-review-policy.js"
     },
     {
       "declaration": "function",
-      "line": 372,
+      "line": 374,
       "name": "showReviewerView",
       "source": "kyc-review-policy.js"
     },
@@ -24113,19 +24113,19 @@
     },
     {
       "declaration": "function",
-      "line": 398,
+      "line": 400,
       "name": "wrapInitApp",
       "source": "kyc-review-policy.js"
     },
     {
       "declaration": "var",
-      "line": 323,
+      "line": 325,
       "name": "wrapped",
       "source": "kyc-review-policy.js"
     },
     {
       "declaration": "var",
-      "line": 401,
+      "line": 403,
       "name": "wrapped",
       "source": "kyc-review-policy.js"
     },

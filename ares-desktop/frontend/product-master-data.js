@@ -15,7 +15,7 @@
   var FLAG = '<option value="">nicht erfasst</option><option value="true">ja</option><option value="false">nein</option>';
   var FIELDS_HTML = ''
     + '<div style="grid-column:1/-1;font-size:12px;font-weight:600;color:var(--n6);margin-top:4px">Produkt-Stammdaten (FIDLEG) – leer lassen = nicht erfasst</div>'
-    + '<div>' + L + 'Domizil (ISO-Land, z.B. IE)</label><input class="fi" id="pf-domicile" maxlength="2" style="font-size:12px"></div>'
+    + '<div>' + L + 'Domizil (ISO-Land, z.B. IE)</label><input class="fi" id="pf-domicile" maxlength="40" placeholder="CH oder Schweiz" style="font-size:12px"></div>'
     + '<div>' + L + 'Valor (optional)</label><input class="fi" id="pf-valor" style="font-size:12px"></div>'
     + '<div>' + L + 'Währungsgesichert</label><select class="fsel" id="pf-is-hedged" style="font-size:12px">' + FLAG + '</select></div>'
     + '<div>' + L + 'Absicherungswährung (nur bei ja)</label><input class="fi" id="pf-hedge-currency" maxlength="3" style="font-size:12px"></div>'
@@ -113,7 +113,9 @@ function adminCollectFundMasterData(payload, editing){
   function val(id){ var el = document.getElementById(id); return el ? String(el.value || '').trim() : ''; }
   function put(field, value){ if (value !== '' && value !== null) payload[field] = value; else if (editing) payload[field] = null; }
   function flag(id){ var v = val(id); return v === 'true' ? true : (v === 'false' ? false : null); }
-  put('domicile', val('pf-domicile').toUpperCase());
+  var domicile = aresCountryCode(val('pf-domicile'));
+  if (domicile.error) return 'Domizil: ' + domicile.error;
+  put('domicile', domicile.code);
   put('valor', val('pf-valor'));
   put('is_hedged', flag('pf-is-hedged'));
   put('hedge_currency', val('pf-hedge-currency').toUpperCase());
@@ -217,4 +219,30 @@ function renderCostRetrocessions(data){
         +'<div style="font-size:12px;color:var(--n5)">'+escapeHtml(String(line.treatment_label||''))+'</div>'
         +'</div>';
     }).join('')+'</div>';
+}
+
+/* H-282 §8 P2: Laenderfelder nahmen nur 2 Zeichen an; "Schweiz" wurde zu "SC"
+ * (Seychellen) gekuerzt und still gespeichert. aresCountryCode nimmt den
+ * ISO-Code (2 Buchstaben) oder einen gaengigen Laendernamen (de/en/fr/it) und
+ * liefert {code} oder {error}; nie eine geratene Kuerzung. */
+var ARES_COUNTRY_NAMES = {
+  schweiz: 'CH', suisse: 'CH', svizzera: 'CH', switzerland: 'CH', liechtenstein: 'LI',
+  deutschland: 'DE', germany: 'DE', allemagne: 'DE', germania: 'DE',
+  oesterreich: 'AT', austria: 'AT', autriche: 'AT', frankreich: 'FR', france: 'FR', francia: 'FR',
+  italien: 'IT', italy: 'IT', italie: 'IT', italia: 'IT', irland: 'IE', ireland: 'IE', irlande: 'IE',
+  luxemburg: 'LU', luxembourg: 'LU', lussemburgo: 'LU', niederlande: 'NL', netherlands: 'NL', holland: 'NL',
+  belgien: 'BE', belgium: 'BE', spanien: 'ES', spain: 'ES', portugal: 'PT', grossbritannien: 'GB',
+  vereinigteskoenigreich: 'GB', unitedkingdom: 'GB', england: 'GB', usa: 'US', vereinigtestaaten: 'US',
+  unitedstates: 'US', kanada: 'CA', canada: 'CA', japan: 'JP', china: 'CN', schweden: 'SE', sweden: 'SE',
+  norwegen: 'NO', norway: 'NO', daenemark: 'DK', denmark: 'DK', finnland: 'FI', finland: 'FI',
+  polen: 'PL', poland: 'PL', jersey: 'JE', guernsey: 'GG', caymaninseln: 'KY', caymanislands: 'KY',
+  singapur: 'SG', singapore: 'SG', hongkong: 'HK', australien: 'AU', australia: 'AU', monaco: 'MC'
+};
+function aresCountryCode(text) {
+  var raw = String(text == null ? '' : text).trim();
+  if (!raw) return { code: '' };
+  if (/^[A-Za-z]{2}$/.test(raw)) return { code: raw.toUpperCase() };
+  var key = raw.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/[^a-z]/g, '');
+  if (ARES_COUNTRY_NAMES[key]) return { code: ARES_COUNTRY_NAMES[key] };
+  return { error: '«' + raw + '» ist kein bekanntes Land. Bitte den ISO-Code mit 2 Buchstaben angeben (z.B. CH, IE, LU).' };
 }
