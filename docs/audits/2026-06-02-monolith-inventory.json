@@ -3,7 +3,7 @@
     "css_selectors": 1164,
     "event_handlers": 437,
     "ids": 1025,
-    "js_functions": 1768,
+    "js_functions": 1770,
     "modal_structures": 102,
     "script_blocks": 50,
     "style_blocks": 1,
@@ -9367,8 +9367,8 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/ist-projection-gate.js",
-      "sha256": "1c975a803e7869af0010ba8ee66fd8c9fb7168f2bd84a5fbf03a7297c313c543",
-      "size_bytes": 15951
+      "sha256": "7bac97c0652275a97c9f1c941c020927ead71dd2082343ccda1cad4272c701c1",
+      "size_bytes": 16350
     },
     {
       "kind": "js",
@@ -16129,6 +16129,18 @@
       "declaration": "function",
       "line": 23,
       "name": "istProjectionStrategyValid",
+      "source": "ist-projection-gate.js"
+    },
+    {
+      "declaration": "function",
+      "line": 289,
+      "name": "istSollSeriesLabel",
+      "source": "ist-projection-gate.js"
+    },
+    {
+      "declaration": "var",
+      "line": 290,
+      "name": "last",
       "source": "ist-projection-gate.js"
     },
     {

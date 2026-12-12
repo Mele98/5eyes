@@ -297,7 +297,7 @@ EXTRACTED_PART_BUDGETS = {
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
     "aa-chart.js": (316, 20541),
-    "ist-projection-gate.js": (288, 15951),
+    "ist-projection-gate.js": (293, 16350),  # K-22: SOLL-Linie nur "verbessert", wenn sie am Ende ueber IST liegt
     "session-boundary.js": (150, 7494),
     "ist-projection-basis.js": (87, 4627),
     "unsaved-changes.js": (82, 4342),
