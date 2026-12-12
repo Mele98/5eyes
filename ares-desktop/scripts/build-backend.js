@@ -245,6 +245,18 @@ const privacyConfigFiles = [
   'config/outbound_processing_manifest.json',
 ];
 
+// K-15 (Kaeuferpruefung H-282): die Freigabedateien der Depotdaten-Policy und
+// der Vor-Ort-Signatur werden zur Laufzeit relativ zum Backend-Root gelesen
+// (services/portfolio_data_policy.py, services/onsite_signature/policy.py).
+// Sie fehlten in der EXE; "nicht ladbar" gilt dort als "nie aktiv" -- die
+// Funktionen blieben im gepackten Produkt unabhaengig vom Freigabestand
+// gesperrt. Jede Datei, die Laufzeitcode ueber einen gepackten Pfad laedt,
+// gehoert in eine dieser Listen (tests/test_k15_packaged_runtime_data_files.py).
+const releasePolicyFiles = [
+  'config/portfolio_data_policy.json',
+  'config/onsite_signature_policy.json',
+];
+
 const pyInstallerArgs = [
   '--noconfirm',
   '--clean',
@@ -268,7 +280,7 @@ for (const manifest of jurisdictionPackManifests) {
   pyInstallerArgs.push('--add-data', isWindows ? `${manifest};${targetDir}` : `${manifest}:${targetDir}`);
 }
 
-for (const file of privacyConfigFiles) {
+for (const file of [...privacyConfigFiles, ...releasePolicyFiles]) {
   pyInstallerArgs.push('--add-data', isWindows ? `${file};config` : `${file}:config`);
 }
 
