@@ -118,14 +118,16 @@ def test_partially_past_monthly_stream_charges_only_remaining_future_years():
     horizon_years = 10
     liability = goal_to_liability(goal, horizon_years=horizon_years)
 
-    remaining_years = date(2028, 12, 31).year - today.year + 1  # 2026..2028 inclusive = 3
-    annual_amount_rappen = 100 * 100 * 12  # CHF 1'200/year in Rappen
-    expected_total = annual_amount_rappen * remaining_years
+    # K-03 (H-282): im laufenden Jahr zaehlen nur Raten ab dem Bewertungsstichtag
+    # (heute); bereits bezahlte Monatsraten sind im Depotwert schon enthalten.
+    months_left_this_year = sum(1 for m in range(1, 13) if date(today.year, m, 1) >= today)
+    remaining_years = (2028 - today.year) + (1 if months_left_this_year else 0)
+    expected_total = 100 * 100 * (12 * (2028 - today.year) + months_left_this_year)
 
     # Documented current (buggy) behaviour: 9 brand-new full years from
     # target_year_index=1, totalling CHF 10'800 instead of CHF 3'600.
     assert liability.target_amount_rappen == expected_total, (
-        f"expected only the {remaining_years} genuinely remaining years "
+        f"expected only the {remaining_years} genuinely remaining calendar years "
         f"({expected_total} Rappen) to be charged, got "
         f"{liability.target_amount_rappen} Rappen -- a fully-elapsed portion "
         "of the stream was resurrected as a future liability"

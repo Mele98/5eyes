@@ -310,7 +310,12 @@ def test_net_cashflow_series_respects_one_off_and_recurring_events():
         _make_cf("Income", 10_000_000, frequency="einmalig", nature="einmalig", valid_from="2029-01-01", valid_until="2029-01-01"),
     ]
 
-    assert net_cashflow_series(cfs, years=4, start_year=2026) == [
+    from services.valuation_clock import bound_valuation_date
+
+    # K-03: Stichtag 01.01. -> das ganze erste Jahr steht noch aus.
+    with bound_valuation_date(date(2026, 1, 1)):
+        series = net_cashflow_series(cfs, years=4, start_year=2026)
+    assert series == [
         -9_300_000,
         -9_300_000,
         -4_300_000,
