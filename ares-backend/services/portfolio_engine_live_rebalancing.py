@@ -37,6 +37,7 @@ in `portfolio_engine.py`, alle in Orchestratoren: `generate_target_allocation`,
 from __future__ import annotations
 
 from collections import defaultdict
+from fractions import Fraction
 from datetime import date
 from typing import TYPE_CHECKING
 
@@ -151,13 +152,13 @@ def _latest_holdings_by_product_for_mandate(
     return holdings
 
 
-def _units_milli_from_amount(amount_rappen: int, reference_price_rappen: int | None) -> int | None:
+def _units_milli_from_amount(amount_rappen: int, reference_price_rappen: int | Fraction | None) -> int | None:
     if amount_rappen <= 0 or not reference_price_rappen or reference_price_rappen <= 0:
         return None
     return int(round(amount_rappen * 1000 / reference_price_rappen))
 
 
-def _value_from_units_milli(units_milli: int | None, price_rappen: int | None, fallback_amount_rappen: int = 0) -> int:
+def _value_from_units_milli(units_milli: int | None, price_rappen: int | Fraction | None, fallback_amount_rappen: int = 0) -> int:
     if not units_milli or not price_rappen or price_rappen <= 0:
         return max(0, int(fallback_amount_rappen or 0))
     return max(0, int(round(units_milli * price_rappen / 1000)))
@@ -199,17 +200,45 @@ def _convert_price_rappen_to_target_currency(
     einen fehlenden Preis (konsistent mit dem bestehenden MISSING_PRICE-Pfad)
     statt einen unbemerkt falschen Wert weiterzureichen.
     """
-    if price_rappen is None or fx_source is None:
-        return price_rappen, False
+    exact, failed = _convert_price_exact(price_rappen, product_currency, fx_source, target_currency)
+    return _display_price_rappen(exact), failed
+
+
+def _convert_price_exact(
+    price_rappen: int | None,
+    product_currency: str | None,
+    fx_source,
+    target_currency: str,
+) -> tuple[Fraction | None, bool]:
+    """K-04 (H-282 P0): umgerechneter Stueckpreis OHNE Rundung.
+
+    Vorher wurde der Fremdwaehrungspreis auf ganze Rappen gerundet und erst
+    danach mit der Stueckzahl multipliziert: 1 Mio. Stueck zu USD 1.05 bei
+    0.8812 ergab 925'000 statt 925'260 CHF (Rundungsfehler je Stueck mal
+    Stueckzahl; SEK-Fall +2.07 %). Bewertung und implizite Stueckzahl rechnen
+    deshalb mit dem exakten Preis; gerundet wird einmal am Ende auf den Wert.
+    Der gerundete Preis bleibt nur Anzeige (``_display_price_rappen``).
+    """
+    if price_rappen is None:
+        return None, False
+    exact = Fraction(int(price_rappen))
+    if fx_source is None:
+        return exact, False
     source_ccy = str(product_currency or "CHF").upper().strip() or "CHF"
     target_ccy = str(target_currency or "CHF").upper().strip() or "CHF"
     if source_ccy == target_ccy:
-        return price_rappen, False
+        return exact, False
     try:
         rate = fx_source.cross_rate(source_ccy, target_ccy)
     except (ValueError, AttributeError):
         return None, True
-    return int(round(price_rappen * float(rate))), False
+    return exact * Fraction(repr(float(rate))), False
+
+
+def _display_price_rappen(price: Fraction | int | None) -> int | None:
+    if price is None:
+        return None
+    return int(round(price))
 
 
 def _canonical_asset_class_label(value: str | None) -> str:
@@ -317,12 +346,15 @@ def _build_live_rebalancing_entry(
     # CHF-angenommene Berater-Eingabe, siehe Docstring von
     # _convert_price_rappen_to_target_currency, und wird bewusst NICHT
     # konvertiert).
-    latest_price_rappen, latest_fx_failed = _convert_price_rappen_to_target_currency(
+    # K-04: Bewertung mit exaktem Preis, Anzeige mit gerundetem.
+    latest_price_exact, latest_fx_failed = _convert_price_exact(
         latest_price_rappen, product.currency, fx_source, target_currency,
     )
-    reference_price_rappen, reference_fx_failed = _convert_price_rappen_to_target_currency(
+    reference_price_exact, reference_fx_failed = _convert_price_exact(
         reference_price_rappen, product.currency, fx_source, target_currency,
     )
+    latest_price_rappen = _display_price_rappen(latest_price_exact)
+    reference_price_rappen = _display_price_rappen(reference_price_exact)
     fx_conversion_failed = latest_fx_failed or reference_fx_failed
     # Kontrollrunde 2026-09-23: fx_converted meldet jetzt eine TATSAECHLICH
     # erfolgreiche Konvertierung, nicht mehr nur "Waehrungen unterscheiden
@@ -367,6 +399,7 @@ def _build_live_rebalancing_entry(
             holding_notes = str(holding.notes or "").strip() or None
             if holding_avg_cost_price_rappen:
                 reference_price_rappen = holding_avg_cost_price_rappen
+                reference_price_exact = Fraction(holding_avg_cost_price_rappen)
                 reference_price_date = holding_as_of_date or reference_price_date
                 reference_recalibrated = False
             if holding_units_milli:
@@ -375,22 +408,22 @@ def _build_live_rebalancing_entry(
             else:
                 current_units_milli = _units_milli_from_amount(
                     holding_market_value_rappen or 0,
-                    latest_price_rappen or reference_price_rappen,
+                    latest_price_exact or reference_price_exact,
                 )
                 # rp-ueberarbeitung: semantisch klarer — die units sind IMPLIED
                 # vom market_value (nicht direkt vom Holding), daher 'implied_'.
                 valuation_basis = "implied_from_holding_market_value"
 
-    implied_units_milli = _units_milli_from_amount(target_amount_rappen, reference_price_rappen)
+    implied_units_milli = _units_milli_from_amount(target_amount_rappen, reference_price_exact)
     if not current_units_milli:
         current_units_milli = implied_units_milli
         if not holding_present:
             valuation_basis = "implied_from_target"
 
-    reference_value_rappen = _value_from_units_milli(current_units_milli, reference_price_rappen, target_amount_rappen)
+    reference_value_rappen = _value_from_units_milli(current_units_milli, reference_price_exact, target_amount_rappen)
     current_market_value_rappen = _value_from_units_milli(
         current_units_milli,
-        latest_price_rappen or reference_price_rappen,
+        latest_price_exact or reference_price_exact,
         holding_market_value_rappen or reference_value_rappen or target_amount_rappen,
     )
 
@@ -854,14 +887,17 @@ def value_mandate_holdings(
         units_milli = int(holding.units_milli or 0) or None
         latest = latest_prices.get(holding.product_id)
         price_rappen = int(latest.price_rappen or 0) if latest else None
+        price_exact = Fraction(price_rappen) if price_rappen is not None else None
         fx_failed = False
         fx_converted = False
         if product is None:
             counts["missing_product_count"] += 1
         else:
-            price_rappen, fx_failed = _convert_price_rappen_to_target_currency(
+            # K-04: Wert aus exaktem Preis, Preis nur zur Anzeige gerundet.
+            price_exact, fx_failed = _convert_price_exact(
                 price_rappen, product.currency, fx_source, target,
             )
+            price_rappen = _display_price_rappen(price_exact)
             fx_converted = bool(
                 fx_source is not None and not fx_failed
                 and str(product.currency or "CHF").upper().strip() != target
@@ -879,7 +915,7 @@ def value_mandate_holdings(
         if not str(holding.as_of_date or "").strip():
             counts["missing_as_of_count"] += 1
         value = (
-            _value_from_units_milli(units_milli, price_rappen)
+            _value_from_units_milli(units_milli, price_exact)
             if units_milli and price_rappen and not fx_failed and product is not None
             else None
         )
