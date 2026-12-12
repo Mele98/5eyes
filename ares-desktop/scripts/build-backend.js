@@ -245,6 +245,40 @@ const privacyConfigFiles = [
   'config/outbound_processing_manifest.json',
 ];
 
+// K-16 (Drittlizenzen): ohne aktuelle Hinweisdatei kein Build. `check` prueft
+// das Inventar gegen die Lockdateien, die Lizenz-Positivliste und dass
+// ares-backend/THIRD_PARTY_NOTICES.md dem Inventar entspricht.
+const noticesTool = path.join(projectRoot, 'scripts', 'generate_third_party_notices.py');
+const noticesFile = path.join(backendRoot, 'THIRD_PARTY_NOTICES.md');
+function runNoticesTool(args) {
+  // Ohne cmd.exe (shell:false): Pfade mit Leerzeichen bleiben ein Argument.
+  const result = spawnSync('python', [noticesTool, ...args], { cwd: backendRoot, encoding: 'utf8', shell: false });
+  if (result.status !== 0) {
+    console.error(String(result.stdout || ''));
+    console.error(String(result.stderr || result.error || ''));
+    console.error(`Drittlizenz-Pruefung fehlgeschlagen: python scripts/generate_third_party_notices.py ${args[0]}`);
+    process.exit(1);
+  }
+  return String(result.stdout || '');
+}
+runNoticesTool(['check']);
+// K-16 (LGPL): die LGPL-Pakete werden NICHT in die Ein-Datei-EXE eingebettet,
+// sondern unveraendert als ersetzbare Dateien nach bundle/backend/lgpl kopiert
+// (landet per extraResources neben ares-api.exe). Die EXE laedt sie ueber
+// packaging_lgpl_rthook.py. `lgpl-export` liefert die Modulnamen, die
+// PyInstaller auslassen muss, und schreibt ares_lgpl_dependencies.py: dessen
+// Importe (Standardbibliothek, Fremdpakete) braucht die EXE weiterhin, obwohl
+// PyInstaller die ausgelagerten Pakete nicht mehr analysiert.
+const lgplDir = path.join(bundleBackendDir, 'lgpl');
+const lgplExport = JSON.parse(
+  runNoticesTool(['lgpl-export', '--dest', lgplDir, '--hook-dir', generatedDir]).trim().split(/\r?\n/).pop()
+);
+if (!Array.isArray(lgplExport.excluded_modules) || lgplExport.excluded_modules.length === 0) {
+  console.error('lgpl-export lieferte keine ausgelagerten Module.');
+  process.exit(1);
+}
+console.log(`LGPL-Pakete als ersetzbare Dateien: ${lgplExport.packages.join(', ')} -> ${lgplDir}`);
+
 const pyInstallerArgs = [
   '--noconfirm',
   '--clean',
@@ -262,7 +296,20 @@ const pyInstallerArgs = [
   isWindows ? 'build/ares-generated/ares_build_info.json;.' : 'build/ares-generated/ares_build_info.json:.',
   '--version-file',
   'build/ares-generated/ares-api-version.txt',
+  // K-16: Hinweise zu Drittkomponenten auch in der EXE selbst.
+  '--add-data',
+  isWindows ? 'THIRD_PARTY_NOTICES.md;.' : 'THIRD_PARTY_NOTICES.md:.',
+  // K-16 (LGPL): Finder fuer den Ordner lgpl, Importe der ausgelagerten Pakete.
+  '--runtime-hook',
+  'packaging_lgpl_rthook.py',
+  '--paths',
+  'build/ares-generated',
+  '--hidden-import',
+  'ares_lgpl_dependencies',
 ];
+for (const mod of lgplExport.excluded_modules) {
+  pyInstallerArgs.push('--exclude-module', mod);
+}
 for (const manifest of jurisdictionPackManifests) {
   const targetDir = path.posix.dirname(manifest);
   pyInstallerArgs.push('--add-data', isWindows ? `${manifest};${targetDir}` : `${manifest}:${targetDir}`);
@@ -339,4 +386,6 @@ copyIfExists(distExe, path.join(bundleBackendDir, 'ares-api.exe'));
 // zusaetzlich als harte Absicherung.
 copyIfExists(path.join(backendRoot, '.env.example'), path.join(bundleBackendDir, '.env.example'));
 copyIfExists(path.join(backendRoot, 'README_price_updater.md'), path.join(bundleBackendDir, 'README_price_updater.md'));
+// K-16: Hinweisdatei lesbar neben der EXE (resources/backend/THIRD_PARTY_NOTICES.md).
+fs.copyFileSync(noticesFile, path.join(bundleBackendDir, 'THIRD_PARTY_NOTICES.md'));
 console.log(`Backend bundle ready at ${path.join(bundleBackendDir, 'ares-api.exe')}`);

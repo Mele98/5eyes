@@ -265,6 +265,11 @@ beim Einfuehren, Toleranz 0).
 H-226 B3c v2: Inline-Handler als ``x-<ereignis>``-Attribute (Verteiler
 ``ares-actions.js``), Intro-Stile als Teil ``intro-screen.css`` (62/6839).
 Monolith gesenkt auf 3703/340939; alle geschrumpften Teile auf den neuen Stand gesenkt.
+
+K-16 (Kaeuferpruefung H-282): Hinweis "Nutzungsrecht der Kursquelle" im Bereich
+Datenpipeline der Administration (renderSourceLicensing/hookMarketDataLicensing) im
+bestehenden Teil privacy-governance.js, der die Freigabe der Datenuebermittlung
+bereits fuehrt; Monolith unveraendert. privacy-governance.js 532/37313.
 """
 from __future__ import annotations
 
@@ -306,7 +311,7 @@ EXTRACTED_PART_BUDGETS = {
     "kyc-review-policy.js": (427, 25797),
     "owner-content.js": (336, 21165),
     "advice-contract.js": (361, 18981),
-    "privacy-governance.js": (500, 35230),
+    "privacy-governance.js": (532, 37313),
     "sustainability-preferences.js": (517, 26053),
     "wealth-inflows.js": (282, 16491),
     "allocation-publication.js": (268, 13776),

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import os
 import pkgutil
 import sys
 
@@ -44,6 +45,12 @@ RUNTIME_MODULES: tuple[str, ...] = (
 # Nur im gepackten Artefakt Pflicht (Quell-/Test-Umgebungen haben den Treiber nicht immer).
 FROZEN_RUNTIME_MODULES: tuple[str, ...] = ("sqlcipher3",)
 
+# K-16: LGPL-Pakete duerfen nicht in der Ein-Datei-EXE stecken (dort koennte man
+# sie nicht ersetzen). Im Artefakt muessen sie aus dem Ordner ``lgpl`` neben der
+# EXE geladen werden (packaging_lgpl_rthook.py); die Paket-Metadaten ebenso.
+LGPL_EXTERNAL_MODULES: tuple[str, ...] = ("frozendict", "psycopg", "psycopg_binary")
+LGPL_EXTERNAL_DISTRIBUTIONS: tuple[str, ...] = ("frozendict", "psycopg", "psycopg-binary")
+
 # Module, die eine optionale, nicht gebuendelte Abhaengigkeit brauchen und das
 # selbst sauber abfangen. Leer: jede Ausnahme braucht eine Begruendung hier.
 OPTIONAL_MODULES: dict[str, str] = {}
@@ -57,6 +64,30 @@ def _own_module_names() -> list[str]:
         for info in pkgutil.walk_packages(module.__path__, package + "."):
             names.append(info.name)
     return names
+
+
+def check_lgpl_external(executable: str | None = None) -> dict[str, str]:
+    """Befunde je LGPL-Paket: leer, wenn jedes aus ``<EXE-Ordner>/lgpl`` kommt."""
+    from importlib import metadata
+
+    base = os.path.join(os.path.dirname(os.path.abspath(executable or sys.executable)), "lgpl")
+    prefix = os.path.normcase(base) + os.sep
+    problems: dict[str, str] = {}
+    for name in LGPL_EXTERNAL_MODULES:
+        try:
+            module = importlib.import_module(name)
+        except BaseException as exc:  # noqa: BLE001 - jede Ausnahme ist ein Befund
+            problems[name] = f"{type(exc).__name__}: {exc}"[:300]
+            continue
+        origin = os.path.normcase(os.path.abspath(getattr(module, "__file__", "") or ""))
+        if not origin.startswith(prefix):
+            problems[name] = "nicht aus dem Ordner lgpl geladen (in der EXE eingebettet?)"
+    for dist in LGPL_EXTERNAL_DISTRIBUTIONS:
+        try:
+            metadata.version(dist)
+        except BaseException as exc:  # noqa: BLE001
+            problems[f"metadata:{dist}"] = f"{type(exc).__name__}: {exc}"[:300]
+    return problems
 
 
 def run_self_test() -> dict:
@@ -78,8 +109,14 @@ def run_self_test() -> dict:
             if name not in OPTIONAL_MODULES:
                 failures[name] = f"{type(exc).__name__}: {exc}"[:300]
     own = sum(1 for n in checked if n.split(".", 1)[0] in OWN_PACKAGES)
+    lgpl_external: list[str] = []
+    if getattr(sys, "frozen", False):
+        for name, problem in check_lgpl_external().items():
+            failures[f"lgpl:{name}"] = problem
+        lgpl_external = list(LGPL_EXTERNAL_MODULES)
     return {"ok": not failures, "checked": len(checked), "own_modules": own,
-            "frozen": bool(getattr(sys, "frozen", False)), "failures": failures}
+            "frozen": bool(getattr(sys, "frozen", False)), "failures": failures,
+            "lgpl_external": lgpl_external}
 
 
 def main() -> int:
