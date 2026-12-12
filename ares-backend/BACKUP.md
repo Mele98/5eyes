@@ -55,7 +55,7 @@ Retention: aelter als backup_retain_days -> geloescht
 
 ## Konfiguration
 
-Alle Settings in `config.py` (nur beim Start aus dem Quelltext bzw. im Serverbetrieb per `.env`/Umgebung ueberschreibbar; die installierte Desktop-Version liest keine `.env`):
+Alle Settings in `config.py` (nur beim Start aus dem Quelltext bzw. im Serverbetrieb per `.env`/Umgebung überschreibbar; die installierte Desktop-Version liest keine `.env`):
 
 | Setting | Default | Bedeutung |
 |---|---|---|
@@ -178,13 +178,13 @@ Im CLI-Pfad:
 
 | Feature | Status | Roadmap |
 |---|---|---|
-| Off-Site-Backup | opt-in per `rsync` ueber SSH (`backup_offsite_enabled`, `backup_offsite_target`); in der installierten Desktop-Version nicht einstellbar, dort Kopie von Hand | siehe `docs/deploy/disaster-recovery-plan.md` |
+| Off-Site-Backup | opt-in per `rsync` über SSH (`backup_offsite_enabled`, `backup_offsite_target`); in der installierten Desktop-Version nicht einstellbar, dort Kopie von Hand | siehe `docs/deploy/disaster-recovery-plan.md` |
 | Backup-Verschluesselung der Bytes (jenseits SQLCipher) | nicht implementiert | sinnvoll wenn `backup_dir` shared volume |
 | Backup-Monitoring / Alert wenn ausgefallen | nur Log | siehe Punkt 64 (Telemetrie/Sentry) |
 | GFS-Retention (Grandfather-Father-Son) | nicht implementiert | "retain_days + keep_minimum" reichen fuer V1 |
 | Point-in-Time-Recovery via WAL-Replay | nicht implementiert | SQLite ist ein File-DB, kein Replication-Log |
-| HTTP-Endpoint fuer die Sicherung | vorhanden: `POST /admin/system/db/backup` (nur Administrator) | Knopf "Backup erstellen" |
-| Restore im Produkt | nicht in dieser Version | ab Version mit K-05/K-06 (in Pruefung); bis dahin nur `scripts/backup_now.py --restore` aus dem Quelltext |
+| HTTP-Endpoint für die Sicherung | vorhanden: `POST /admin/system/db/backup` (nur Administrator) | Knopf "Backup erstellen" |
+| Restore im Produkt | nicht in dieser Version | ab Version mit K-05/K-06 (in Prüfung); bis dahin nur `scripts/backup_now.py --restore` aus dem Quelltext |
 
 ---
 
