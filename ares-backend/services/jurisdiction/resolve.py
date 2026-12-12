@@ -42,6 +42,31 @@ from services.jurisdiction.exceptions import (
 _COMMITTEE_APPROVED_STATUS = "committee_approved"
 
 
+def current_cma_name_conflict(
+    db: Session, assumption_set_name: str | None, exclude_ids: list[str],
+) -> CapitalMarketAssumption | None:
+    """K-26 (Kaeuferpruefung H-282): ``ux_cma_one_current`` erlaubt je
+    Annahmensatz-Namen genau EINE aktuelle Zeile -- ueber alle Jurisdiktionen
+    und Firmen hinweg. Liefert die aktuelle Zeile gleichen Namens, die NICHT in
+    ``exclude_ids`` steht (dort: die Zeile selbst und die Vorgaengerin, die im
+    selben Schritt abgeloest wird). Aufrufer melden 409 statt in die
+    Eindeutigkeitsverletzung (500) zu laufen."""
+    return db.query(CapitalMarketAssumption).filter(
+        CapitalMarketAssumption.assumption_set_name == assumption_set_name,
+        CapitalMarketAssumption.is_current == 1,
+        CapitalMarketAssumption.deleted_at.is_(None),
+        CapitalMarketAssumption.id.notin_([value for value in exclude_ids if value]),
+    ).first()
+
+
+def cma_name_conflict_message(assumption_set_name: str | None) -> str:
+    return (
+        f"Für den Annahmensatz «{assumption_set_name}» ist bereits eine andere Version aktuell. "
+        "Je Name kann nur eine Version aktuell sein: Bitte einen anderen Namen wählen oder "
+        "eine neue Version des aktuellen Annahmensatzes anlegen."
+    )
+
+
 def resolve_mandate_jurisdiction(mandate) -> str:
     """Zentrale CH-Fallback-Formel fuer die Jurisdiktion eines Mandats.
 

@@ -23,6 +23,7 @@ from models.tenant import Tenant
 from models.users import User
 from routers.auth import create_user
 from routers.clients import create_client_login
+from schemas.clients import ClientLoginCreate
 from routers.mandates import create_mandate
 from schemas.mandates import MandateCreate
 from schemas.users import UserCreate
@@ -264,7 +265,7 @@ def test_client_login_at_quota_is_rejected_with_409(session_factory):
         with pytest.raises(HTTPException) as exc:
             create_client_login(
                 client_id="client-a",
-                body={"username": "kunde-a", "password": "password123"},
+                body=ClientLoginCreate(username="kunde-a", password="password123"),  # K-26: typisierter Body
                 db=db,
                 current_user=admin,
             )
@@ -286,7 +287,7 @@ def test_client_login_under_quota_can_be_created(session_factory):
 
         create_client_login(
             client_id="client-a",
-            body={"username": "kunde-a", "password": "password123"},
+            body=ClientLoginCreate(username="kunde-a", password="password123"),  # K-26: typisierter Body
             db=db,
             current_user=admin,
         )
@@ -308,7 +309,7 @@ def test_client_login_counts_toward_advisor_user_quota(session_factory):
 
         create_client_login(
             client_id="client-a",
-            body={"username": "kunde-a", "password": "password123"},
+            body=ClientLoginCreate(username="kunde-a", password="password123"),  # K-26: typisierter Body
             db=db,
             current_user=admin,
         )

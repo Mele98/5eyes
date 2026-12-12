@@ -1,0 +1,26 @@
+# H-226 B1c: Build-Kontext des Server-Images (ares-backend/container/Dockerfile).
+# Erlaubt nur, was das Image braucht; alles andere bleibt draussen.
+**
+!ares-backend/
+!ares-desktop/frontend/
+ares-backend/tests/
+ares-backend/logs/
+ares-backend/container/
+# H-226 B9: erzeugte Pruef- und Laufzeitartefakte gehoeren nie ins Image.
+ares-backend/ci-out/
+**/.pytest_cache/
+**/htmlcov/
+**/.coverage
+ares-desktop/frontend/reporting/node_modules/
+ares-desktop/frontend/reporting/dist/
+**/__pycache__/
+**/*.pyc
+**/.env
+**/.env.*
+**/*.db
+**/*.db-*
+**/*.sqlite
+**/*.sqlite3
+**/*.key
+**/*.pem
+**/node_modules/

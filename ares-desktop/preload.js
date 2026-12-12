@@ -5,7 +5,6 @@ contextBridge.exposeInMainWorld('desktop', {
   getBackendBaseUrl: () => ipcRenderer.invoke('backend:get-base-url'),
   getBackendRuntime: () => ipcRenderer.invoke('backend:get-runtime'),
   checkBackend: () => ipcRenderer.invoke('backend:health'),
-  openExternal: (url) => ipcRenderer.invoke('shell:open-external', url),
   getAuthToken: () => ipcRenderer.invoke('auth:get-token'),
   setAuthToken: (token) => ipcRenderer.invoke('auth:set-token', token),
   clearAuthToken: () => ipcRenderer.invoke('auth:clear-token'),
@@ -16,6 +15,7 @@ contextBridge.exposeInMainWorld('desktop', {
   getUpdateState: () => ipcRenderer.invoke('updates:get-state'),
   checkForUpdates: () => ipcRenderer.invoke('updates:check'),
   installDownloadedUpdate: () => ipcRenderer.invoke('updates:install-downloaded'),
+  clearClipboardIfEquals: (value) => ipcRenderer.invoke('clipboard:clear-if-equals', value),
   onUpdateStateChanged: (callback) => {
     const handler = (_event, state) => callback(state);
     ipcRenderer.on('updates:state-changed', handler);
