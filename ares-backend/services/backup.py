@@ -109,6 +109,16 @@ class RestoreResult:
     hmac_verified: bool = False
 
 
+class BackupVerificationError(ValueError):
+    """K-06: Pruefabbruch beim Restore mit maschinenlesbarem Grund (``reason``),
+    damit die Oberflaeche eine eigene, verstaendliche Meldung zeigen kann.
+    Bleibt ein ``ValueError`` (bestehende Aufrufer und Tests unveraendert)."""
+
+    def __init__(self, reason: str, message: str) -> None:
+        super().__init__(message)
+        self.reason = reason
+
+
 @dataclass(frozen=True)
 class OffsiteReplicationResult:
     """Ergebnis eines Off-Site-Replikations-Versuchs (Roadmap #15).
@@ -367,6 +377,7 @@ def restore_database(
     verify_hash: bool = True,
     verify_hmac: bool = True,
     db_key: str | None = None,
+    hmac_key: str | None = None,
 ) -> RestoreResult:
     """Stellt eine DB aus einem Backup wieder her.
 
@@ -391,6 +402,10 @@ def restore_database(
     db_key
         Optional -- SQLCipher-Key des Backups. Default: `settings.db_key`.
         Nur relevant wenn `settings.db_use_sqlcipher=True`.
+    hmac_key
+        K-06: Signaturschluessel des Backups, wenn er nicht der dieser
+        Installation ist (Wiederherstellung auf einem neuen Rechner aus der
+        Wiederherstellungsdatei). Default: `settings.backup_hmac_key`.
 
     Returns
     -------
@@ -407,25 +422,28 @@ def restore_database(
         # einem unverifizierten (moeglicherweise korrupten) Backup.
         sidecar = src.with_suffix(src.suffix + ".sha256")
         if not sidecar.exists():
-            raise ValueError(
+            raise BackupVerificationError(
+                "sha256_sidecar_missing",
                 f"Kein SHA256-Sidecar fuer {src.name} — Restore mit "
                 f"verify_hash=True abgelehnt (fehlende Integritaetsgarantie)."
             )
         expected = sidecar.read_text(encoding="utf-8").split()[0].strip()
         actual = _sha256_file(src)
         if expected != actual:
-            raise ValueError(
+            raise BackupVerificationError(
+                "sha256_mismatch",
                 f"SHA256-Mismatch fuer {src.name}: "
                 f"expected={expected[:16]}... actual={actual[:16]}..."
             )
         hash_verified = True
 
     hmac_verified = False
-    hmac_key = (settings.backup_hmac_key or "").strip()
+    hmac_key = ((settings.backup_hmac_key if hmac_key is None else hmac_key) or "").strip()
     if verify_hmac and hmac_key:
         hmac_sidecar = src.with_suffix(src.suffix + _HMAC_SIDECAR_SUFFIX)
         if not hmac_sidecar.exists():
-            raise ValueError(
+            raise BackupVerificationError(
+                "hmac_sidecar_missing",
                 f"Kein HMAC-Sidecar fuer {src.name} — backup_hmac_key ist "
                 f"konfiguriert, Restore mit verify_hmac=True abgelehnt "
                 f"(fehlende Authentizitaetsgarantie; ein reiner SHA256-Match "
@@ -434,7 +452,8 @@ def restore_database(
         expected_hmac = hmac_sidecar.read_text(encoding="utf-8").split()[0].strip()
         actual_hmac = _hmac_sha256_file(src, hmac_key)
         if not hmac.compare_digest(expected_hmac, actual_hmac):
-            raise ValueError(
+            raise BackupVerificationError(
+                "hmac_mismatch",
                 f"HMAC-Mismatch fuer {src.name}: Backup ist entweder "
                 f"korrupt oder wurde manipuliert (Authentizitaet verletzt)."
             )
@@ -616,7 +635,8 @@ def _perform_atomic_copy(source: Path, target: Path, *, db_key: str | None = Non
 
         # Integritaet der frisch geschriebenen Kopie verifizieren.
         if not _integrity_check_ok(temp, db_key=db_key):
-            raise ValueError(
+            raise BackupVerificationError(
+                "integrity_check_failed",
                 f"integrity_check fehlgeschlagen fuer Backup-Temp {temp.name}"
             )
 

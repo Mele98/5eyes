@@ -25577,6 +25577,51 @@
         "title": "ReportNotesUpdate",
         "type": "object"
       },
+      "RestoreRequest": {
+        "description": "K-06: Sicherung (Pfad oder Dateiname im Sicherungsordner), optional die\nWiederherstellungsdatei (Inhalt) mit Passphrase, und frische Wiederanmeldung.",
+        "properties": {
+          "backup_file": {
+            "maxLength": 2048,
+            "title": "Backup File",
+            "type": "string"
+          },
+          "current_password": {
+            "maxLength": 1024,
+            "title": "Current Password",
+            "type": "string"
+          },
+          "passphrase": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Passphrase"
+          },
+          "recovery_file": {
+            "anyOf": [
+              {
+                "maxLength": 65536,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recovery File"
+          }
+        },
+        "required": [
+          "backup_file",
+          "current_password"
+        ],
+        "title": "RestoreRequest",
+        "type": "object"
+      },
       "ReviewTriggerCreate": {
         "properties": {
           "frequency": {
@@ -35760,6 +35805,101 @@
           }
         ],
         "summary": "Optimize Database",
+        "tags": [
+          "System"
+        ]
+      }
+    },
+    "/admin/system/db/restore": {
+      "post": {
+        "description": "K-06: Sicherung pruefen und fuer den naechsten Start vorbereiten (die\nlaufende Datenbank bleibt unveraendert; eingespielt wird beim Start, mit\nSicherheitskopie). Nur Admin, nur mit aktuellem Passwort, protokolliert.",
+        "operationId": "restore_database_endpoint_admin_system_db_restore_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Restore Database Endpoint",
+        "tags": [
+          "System"
+        ]
+      }
+    },
+    "/admin/system/db/restore/cancel": {
+      "post": {
+        "description": "K-06: eine vorbereitete, noch nicht eingespielte Wiederherstellung verwerfen.",
+        "operationId": "cancel_restore_endpoint_admin_system_db_restore_cancel_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Cancel Restore Endpoint",
+        "tags": [
+          "System"
+        ]
+      }
+    },
+    "/admin/system/db/restore/status": {
+      "get": {
+        "description": "K-06: vorbereitete und zuletzt eingespielte Wiederherstellung.",
+        "operationId": "get_restore_status_admin_system_db_restore_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Restore Status",
         "tags": [
           "System"
         ]

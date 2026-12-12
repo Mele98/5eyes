@@ -259,6 +259,10 @@
    "get_current_user",
    "require_admin"
   ],
+  "GET /admin/system/db/restore/status": [
+   "get_current_user",
+   "require_admin"
+  ],
   "GET /admin/system/logs/recent": [
    "get_current_user",
    "require_admin"
@@ -919,6 +923,14 @@
    "require_admin"
   ],
   "POST /admin/system/db/optimize": [
+   "get_current_user",
+   "require_admin"
+  ],
+  "POST /admin/system/db/restore": [
+   "get_current_user",
+   "require_admin"
+  ],
+  "POST /admin/system/db/restore/cancel": [
    "get_current_user",
    "require_admin"
   ],

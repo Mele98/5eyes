@@ -2987,6 +2987,245 @@ def require_packaged_secret_key(cfg: "Settings | None" = None, *, packaged: bool
     return str(state["outcome"])
 
 
+
+# ---------------------------------------------------------------------------
+# K-06 (Kaeuferpruefung H-282): vorbereitete Wiederherstellung beim Start
+# einspielen. Die laufende Anwendung kann ihre eigene Datenbank nicht ersetzen
+# (offene Verbindungen; unter Windows schlaegt das Ersetzen fehl) und liest den
+# Datenbankschluessel schon beim Import von ``config``. Der Endpunkt
+# ``POST /admin/system/db/restore`` prueft deshalb alles (Pruefsumme, Signatur,
+# Integritaet, Schluessel) und legt das Ergebnis in ``restore-pending`` neben
+# der Datenbank ab -- Datenbank als gepruefte Kopie, Schluessel nur als neue,
+# DPAPI-geschuetzte Ablagen. Hier, VOR dem Laden der Schluesselablagen und vor
+# jeder Verbindung, werden nur noch Dateien getauscht:
+#   1. Marke ``restore.json`` lesen, jede vorbereitete Datei gegen ihren
+#      SHA-256 pruefen; jede Abweichung -> nichts anfassen (fail-closed).
+#   2. Aktuelle Datenbank (+ -wal/-shm) und aktuelle Schluesselablagen nach
+#      ``pre-restore-<Zeit>`` sichern (Sicherheitskopie, wird nie geloescht).
+#   3. Vorbereitete Dateien einsetzen; bei einem Fehler alles zuruecksetzen.
+# Das Ergebnis steht in ``restore-last.json`` (ohne Schluessel); die Funktion
+# wirft nie -- ein Fehler laesst den bisherigen Stand unveraendert starten.
+# Steht hier und nicht in einem eigenen Modul, weil ``config`` keine weitere
+# Importkante bekommen darf (Architektur-Ratsche) und der Tausch vor
+# ``_apply_packaged_db_key_at_import`` laufen muss.
+# ---------------------------------------------------------------------------
+RESTORE_PENDING_DIR = "restore-pending"
+RESTORE_MARKER_FILE = "restore.json"
+RESTORE_MARKER_SCHEME = "ares-restore-pending/1"
+RESTORE_RESULT_FILE = "restore-last.json"
+RESTORE_RESULT_SCHEME = "ares-restore-result/1"
+RESTORE_STAGED_DB = "database.db"
+RESTORE_SAFETY_PREFIX = "pre-restore-"
+RESTORE_RECOVERY_STATUS_FILE = "recovery-key-status.json"
+# Ziel je vorbereiteter Datei -> Settings-Feld mit dem Ablagepfad (None = Datenbank
+# bzw. Datei neben der Master-KEK-Ablage).
+RESTORE_STORE_TARGETS = {"kek_store": "tenant_master_kek_file", "db_key_store": "db_key_file"}
+
+
+def restore_db_file(cfg: "Settings") -> Path | None:
+    """Datenbankdatei dieser Installation (gleiche Aufloesung wie ``_existing_database``)."""
+    url = str(getattr(cfg, "database_url", None) or "").strip()
+    if url:
+        sqlite_file = _db_location.sqlite_url_file(url)
+        if sqlite_file is None:
+            return None
+        return Path(sqlite_file).expanduser()
+    return Path(str(cfg.db_path)).expanduser()
+
+
+def _sha256_of(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _install_file(source: Path, target: Path) -> None:
+    """``source`` atomar nach ``target`` (auch ueber Laufwerksgrenzen: erst in
+    eine Temp-Datei im Zielordner kopieren, dann ersetzen)."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=target.name + ".", suffix=".restore-tmp", dir=str(target.parent))
+    try:
+        with os.fdopen(fd, "wb") as out, source.open("rb") as src:
+            for chunk in iter(lambda: src.read(1 << 20), b""):
+                out.write(chunk)
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(tmp_name, target)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+def _write_restore_result(db_dir: Path, result: dict) -> None:
+    try:
+        payload = json.dumps({"scheme": RESTORE_RESULT_SCHEME, **result}, ensure_ascii=True, indent=2, sort_keys=True)
+        fd, tmp_name = tempfile.mkstemp(prefix=RESTORE_RESULT_FILE + ".", suffix=".tmp", dir=str(db_dir))
+        with os.fdopen(fd, "w", encoding="ascii") as handle:
+            handle.write(payload + "\n")
+        os.replace(tmp_name, db_dir / RESTORE_RESULT_FILE)
+    except OSError:
+        pass
+
+
+def _restore_targets(cfg: "Settings", db_file: Path, marker: dict, explicit: dict) -> tuple[list, str | None]:
+    """(Liste (vorbereitete Datei, Ziel, Art), Ablehnungsgrund)."""
+    pending = db_file.parent / RESTORE_PENDING_DIR
+    files = marker.get("files")
+    if marker.get("scheme") != RESTORE_MARKER_SCHEME or not isinstance(files, dict) or RESTORE_STAGED_DB not in files:
+        return [], "RESTORE_MARKER_INVALID"
+    plan = []
+    seen: set[str] = set()
+    kek_store = str(getattr(cfg, "tenant_master_kek_file", "") or "").strip()
+    for name, entry in sorted(files.items()):
+        if not isinstance(entry, dict) or Path(name).name != name or name == RESTORE_MARKER_FILE:
+            return [], "RESTORE_MARKER_INVALID"
+        kind = entry.get("target")
+        # Jede Art hoechstens einmal; Datenbank und Exportstand nur unter ihrem festen Namen.
+        if kind in seen or (kind == "database") != (name == RESTORE_STAGED_DB) \
+                or (kind == "recovery_status") != (name == RESTORE_RECOVERY_STATUS_FILE):
+            return [], "RESTORE_MARKER_INVALID"
+        seen.add(kind)
+        if kind == "database":
+            target = db_file
+        elif kind in RESTORE_STORE_TARGETS:
+            raw = str(getattr(cfg, RESTORE_STORE_TARGETS[kind], "") or "").strip()
+            key_name = "tenant_master_kek" if kind == "kek_store" else "db_key"
+            if not raw:
+                return [], "RESTORE_KEY_STORE_NOT_CONFIGURED"
+            if explicit.get(key_name):
+                # Ein ausdruecklich konfigurierter Schluessel widerspraeche der neuen
+                # Ablage; der Start braeche danach ab. Lieber nichts tauschen.
+                return [], "RESTORE_KEY_FROM_CONFIGURATION"
+            target = Path(raw).expanduser()
+        elif kind == "recovery_status" and kek_store:
+            target = Path(kek_store).expanduser().parent / name
+        else:
+            return [], "RESTORE_MARKER_INVALID"
+        staged = pending / name
+        try:
+            if not staged.is_file() or _sha256_of(staged) != str(entry.get("sha256") or ""):
+                return [], "RESTORE_STAGED_FILE_MISMATCH"
+        except OSError:
+            return [], "RESTORE_STAGED_FILE_MISMATCH"
+        plan.append((staged, target, kind))
+    return plan, None
+
+
+def apply_pending_restore(cfg: "Settings | None" = None, *, explicit: dict | None = None,
+                          now: datetime | None = None) -> dict | None:
+    """Spielt eine vorbereitete Wiederherstellung ein (siehe Kommentar oben).
+
+    ``None``: nichts vorbereitet. Sonst das Ergebnis (``status`` = ``applied``
+    oder ``failed`` mit ``reason``), wie es in ``restore-last.json`` steht."""
+    cfg = cfg if cfg is not None else settings
+    explicit = explicit if explicit is not None else {}
+    try:
+        db_file = restore_db_file(cfg)
+        if db_file is None:
+            return None
+        pending = db_file.parent / RESTORE_PENDING_DIR
+        marker_file = pending / RESTORE_MARKER_FILE
+        if not marker_file.is_file():
+            return None
+    except OSError:
+        return None
+    stamp = (now or datetime.now(timezone.utc)).strftime("%Y%m%d-%H%M%S")
+    base = {"at": (now or datetime.now(timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ"), "audit_pending": True}
+    try:
+        marker = json.loads(marker_file.read_text(encoding="utf-8"))
+        if not isinstance(marker, dict):
+            raise ValueError("marker")
+    except (OSError, ValueError):
+        marker = {}
+    for key in ("backup_file_name", "backup_sha256", "requested_by", "requested_by_name", "staged_at",
+                "used_recovery_file", "keys_replaced"):
+        if key in marker:
+            base[key] = marker[key]
+    plan, refusal = _restore_targets(cfg, db_file, marker, explicit)
+    if refusal is None and db_file.exists() and not db_file.is_file():
+        refusal = "RESTORE_TARGET_NOT_A_FILE"
+    if refusal is not None:
+        # Abgelehnte Vorbereitung beiseite legen (nie loeschen, nie erneut versuchen).
+        try:
+            os.replace(pending, db_file.parent / f"restore-rejected-{stamp}")
+        except OSError:
+            pass
+        result = {**base, "status": "failed", "reason": refusal}
+        _write_restore_result(db_file.parent, result)
+        return result
+
+    safety = db_file.parent / f"{RESTORE_SAFETY_PREFIX}{stamp}"
+    moved: list[tuple[Path, Path]] = []      # (Sicherheitskopie, urspruenglicher Ort) -- verschoben
+    replaced: list[tuple[Path, Path | None]] = []  # (Ziel, Sicherheitskopie oder None) -- ersetzt
+    try:
+        safety.mkdir(parents=True, exist_ok=False)
+        # Ablagen und Exportstand zuerst (klein, atomar ersetzt), Datenbank zuletzt.
+        for staged, target, kind in plan:
+            if kind == "database":
+                continue
+            backup_copy = None
+            if target.exists():
+                backup_copy = safety / target.name
+                _install_file(target, backup_copy)
+            _install_file(staged, target)
+            replaced.append((target, backup_copy))
+        # Alte Datenbank samt WAL/SHM vollstaendig in die Sicherheitskopie (ein
+        # altes WAL neben der neuen Datei wuerde sie beschaedigen).
+        for suffix in ("", "-wal", "-shm"):
+            current = db_file.with_name(db_file.name + suffix)
+            if current.exists():
+                os.replace(current, safety / current.name)
+                moved.append((safety / current.name, current))
+        os.replace(pending / RESTORE_STAGED_DB, db_file)
+    except Exception as exc:  # noqa: BLE001 -- jeder Fehler: zuruecksetzen, alter Stand startet
+        for target, backup_copy in reversed(replaced):
+            try:
+                if backup_copy is not None:
+                    _install_file(backup_copy, target)
+                else:
+                    target.unlink()
+            except OSError:
+                pass
+        for safe_copy, original in reversed(moved):
+            try:
+                os.replace(safe_copy, original)
+            except OSError:
+                pass
+        # Wie jede abgelehnte Vorbereitung: beiseite legen, kein stiller zweiter
+        # Versuch bei einem spaeteren Start (der Admin stoesst sie bewusst neu an).
+        try:
+            os.replace(pending, db_file.parent / f"restore-rejected-{stamp}")
+        except OSError:
+            pass
+        result = {**base, "status": "failed", "reason": "RESTORE_APPLY_FAILED", "error_class": type(exc).__name__}
+        _write_restore_result(db_file.parent, result)
+        return result
+    # Eingespielt: Rest der Vorbereitung entfernen (enthaelt nur noch Kopien).
+    try:
+        for leftover in pending.iterdir():
+            leftover.unlink()
+        pending.rmdir()
+    except OSError:
+        pass
+    result = {**base, "status": "applied", "safety_copy": safety.name}
+    _write_restore_result(db_file.parent, result)
+    return result
+
+
+# Ausdruecklich konfigurierte Schluessel (Umgebung/.env), festgehalten BEVOR die
+# Ablagen geladen werden: nur dann ist "leer" gleichbedeutend mit "kommt aus der Ablage".
+EXPLICIT_KEYS_AT_IMPORT = {
+    "tenant_master_kek": bool(str(getattr(settings, "tenant_master_kek", "") or "").strip()),
+    "db_key": bool(str(getattr(settings, "db_key", None) or "").strip()),
+}
+PENDING_RESTORE_RESULT = apply_pending_restore(settings, explicit=EXPLICIT_KEYS_AT_IMPORT)
+
+
 _apply_packaged_db_key_at_import()
 _apply_packaged_secret_key_at_import()
 

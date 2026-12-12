@@ -333,7 +333,10 @@ GOLDEN_SORTED_TABLES_SHA256 = "5c769a82622836c612237d06743ad813177ea0059ff1bc68e
 # K-05 (H-282): GET /admin/system/recovery-key/status und
 # POST /admin/system/recovery-key/export samt Schema RecoveryKeyExportRequest;
 # kein bestehender Pfad/kein Feld geaendert (Feld-Diff: 91 hinzugefuegte, 0 entfernte Zeilen).
-GOLDEN_OPENAPI_SHA256 = "6abd65a6e8818a31caa7c0d37db90d45de27713ab79061e4c59b6129df98d2c7"
+# K-06 (H-282): POST /admin/system/db/restore, GET /admin/system/db/restore/status,
+# POST /admin/system/db/restore/cancel samt Schema RestoreRequest; kein bestehender
+# Pfad/kein Feld geaendert (Feld-Diff: 140 hinzugefuegte, 0 entfernte Zeilen).
+GOLDEN_OPENAPI_SHA256 = "4a51efad24df3c4b71b3170ecab7f1b012b6e0133ecbff4631f9817f6e14e48b"
 
 _PROBE = """
 import hashlib, json

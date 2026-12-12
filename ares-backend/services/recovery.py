@@ -27,9 +27,11 @@ Der Exportstand (Zeitpunkt + gesalzener scrypt-Fingerabdruck des Materials)
 liegt neben den Schluesselablagen; solange er fehlt oder nicht zum aktuellen
 Material passt, warnt die Administration.
 
-Importkanten: nur ``config`` und ``services.erasure_restore`` (die
-Wiederanwendung von Loeschungen nach einem Restore wird hier fuer
+Importkanten: ``config``, ``services.backup`` und ``services.erasure_restore``
+(die Wiederanwendung von Loeschungen nach einem Restore wird hier fuer
 ``services.maintenance`` durchgereicht; Architektur-Ratsche Fan-out).
+
+K-06 (zweiter Teil des Moduls): Bausteine der Wiederherstellung im Produkt.
 """
 from __future__ import annotations
 
@@ -39,17 +41,43 @@ import hmac
 import json
 import os
 import secrets
+import shutil
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from config import settings
-from services.erasure_restore import reapply_erasures_after_restore  # noqa: F401 -- fuer services.maintenance
+from config import (
+    DB_KEY_STORE_ENTROPY,
+    DB_KEY_STORE_MAGIC,
+    EXPLICIT_KEYS_AT_IMPORT,
+    KEK_STORE_ENTROPY,
+    KEK_STORE_MAGIC,
+    PACKAGED_BUILD,
+    RESTORE_MARKER_FILE,
+    RESTORE_MARKER_SCHEME,
+    RESTORE_PENDING_DIR,
+    RESTORE_RECOVERY_STATUS_FILE,
+    RESTORE_RESULT_FILE,
+    RESTORE_STAGED_DB,
+    WindowsDpapi,
+    _is_fernet_key,
+    _read_db_key_store,
+    _read_kek_store,
+    db_key_format_ok,
+    effective_tenant_master_kek,
+    restore_db_file,
+    settings,
+)
+from services import backup as backup_engine
+from services.erasure_restore import (  # noqa: F401 -- reapply_* fuer services.maintenance
+    ERASURE_LEDGER_FILENAME,
+    reapply_erasures_after_restore,
+)
 
 RECOVERY_FORMAT = "ares-recovery-key/1"
 RECOVERY_FILE_SUFFIX = ".ares-recovery.json"
-RECOVERY_STATUS_FILE = "recovery-key-status.json"
+RECOVERY_STATUS_FILE = RESTORE_RECOVERY_STATUS_FILE  # eine Quelle: config (Einspielen beim Start)
 RECOVERY_STATUS_SCHEME = "ares-recovery-key-status/1"
 MIN_PASSPHRASE_LENGTH = 12
 MAX_PASSPHRASE_LENGTH = 1024
@@ -425,3 +453,342 @@ def export_recovery_key(passphrase: Any, *, cfg=None) -> dict[str, Any]:
         "contents": state["contents"],
         "sha256": hashlib.sha256(content).hexdigest(),
     }
+
+
+# ---------------------------------------------------------------------------
+# K-06 (Kaeuferpruefung H-282): Wiederherstellung im Produkt -- Vorbereitung.
+#
+# Die laufende Anwendung ersetzt ihre Datenbank nicht selbst (offene
+# Verbindungen, Schluessel schon beim Import geladen). ``services.maintenance.
+# stage_restore`` prueft die Sicherung mit der bestehenden Restore-Logik
+# (``restore_backup``: Pruefsumme, Signatur, Einzelfirmen-Gate, integrity_check,
+# Loeschjournal) in eine Kopie unter ``restore-pending`` neben der Datenbank;
+# die Bausteine hier pruefen die Schluessel, legen neue DPAPI-Ablagen an und
+# schreiben zuletzt die Marke. Eingespielt wird beim naechsten Start
+# (``config.apply_pending_restore``), mit Sicherheitskopie des bisherigen Stands.
+# ---------------------------------------------------------------------------
+
+MSG_RESTORE_NOT_SUPPORTED = (
+    "Die Wiederherstellung im Produkt gibt es nur in der Einzelfirmen-Installation "
+    "mit lokaler Datenbank. In dieser Betriebsart stellt der Betreiber Sicherungen wieder her."
+)
+MSG_BACKUP_NOT_FOUND = "Die Sicherungsdatei wurde nicht gefunden. Es wurde nichts verändert."
+MSG_BACKUP_IS_LIVE = (
+    "Die gewählte Datei ist die laufende Datenbank, keine Sicherung. Es wurde nichts verändert."
+)
+MSG_CHECKSUM_MISSING = (
+    "Zur Sicherung fehlt die Prüfsummen-Datei (.sha256). Bitte die Sicherung zusammen mit "
+    "ihren Begleitdateien aus demselben Ordner bereitstellen. Es wurde nichts verändert."
+)
+MSG_CHECKSUM_MISMATCH = (
+    "Die Sicherung stimmt nicht mit ihrer Prüfsumme überein: Sie wurde verändert oder ist "
+    "beschädigt. Es wurde nichts verändert."
+)
+MSG_SIGNATURE_INVALID = (
+    "Die Signatur der Sicherung fehlt oder ist ungültig: Die Sicherung wurde verändert oder "
+    "stammt nicht aus dieser Installation. Es wurde nichts verändert."
+)
+MSG_BACKUP_UNREADABLE = (
+    "Die Sicherung lässt sich mit dem vorhandenen Schlüssel nicht öffnen oder ist beschädigt. "
+    "Stammt sie von einem anderen PC oder Windows-Konto, wird die zugehörige "
+    "Wiederherstellungsdatei mit Passphrase benötigt. Es wurde nichts verändert."
+)
+MSG_KEK_MISMATCH = (
+    "Der Schlüssel passt nicht zu dieser Sicherung: Die geschützten Kundendaten liessen sich "
+    "damit nicht lesen. Stammt die Sicherung von einem anderen PC oder Windows-Konto, wird die "
+    "zugehörige Wiederherstellungsdatei mit Passphrase benötigt. Es wurde nichts verändert."
+)
+MSG_PROVIDER_WRAPPED = (
+    "Die Sicherung stammt aus einem Serverbetrieb mit externem Schlüsseldienst und lässt sich "
+    "in der Desktop-Installation nicht wiederherstellen. Es wurde nichts verändert."
+)
+MSG_MODE_MISMATCH = (
+    "Die Wiederherstellungsdatei gehört zu einer Installation mit anderer "
+    "Datenbankverschlüsselung als diese. Es wurde nichts verändert."
+)
+MSG_KEYS_NOT_INSTALLABLE = (
+    "Die Schlüssel aus der Wiederherstellungsdatei weichen von denen dieser Installation ab, "
+    "und diese Installation bezieht ihre Schlüssel aus der Konfiguration statt aus dem "
+    "geschützten Windows-Speicher. Ares kann sie deshalb nicht übernehmen. Es wurde nichts verändert."
+)
+MSG_MULTI_COMPANY = (
+    "Die Sicherung enthält mehr als eine Firma und passt nicht zu dieser "
+    "Einzelfirmen-Installation. Es wurde nichts verändert."
+)
+MSG_STAGING_FAILED = (
+    "Die Wiederherstellung konnte nicht vorbereitet werden. Es wurde nichts verändert."
+)
+MSG_RESTORE_STAGED = (
+    "Die Sicherung wurde geprüft und vorbereitet. Sie wird beim nächsten Start von Ares "
+    "eingespielt; der bisherige Stand bleibt als Sicherheitskopie erhalten. Bitte Ares jetzt "
+    "beenden und neu starten."
+)
+_VERIFY_MESSAGES = {
+    "sha256_sidecar_missing": ("RESTORE_CHECKSUM_MISSING", MSG_CHECKSUM_MISSING),
+    "sha256_mismatch": ("RESTORE_CHECKSUM_MISMATCH", MSG_CHECKSUM_MISMATCH),
+    "hmac_sidecar_missing": ("RESTORE_SIGNATURE_INVALID", MSG_SIGNATURE_INVALID),
+    "hmac_mismatch": ("RESTORE_SIGNATURE_INVALID", MSG_SIGNATURE_INVALID),
+    "integrity_check_failed": ("RESTORE_BACKUP_UNREADABLE", MSG_BACKUP_UNREADABLE),
+}
+
+
+def restore_supported(cfg=None) -> bool:
+    cfg = cfg if cfg is not None else settings
+    if getattr(cfg, "server_profile", False):
+        return False
+    if str(getattr(cfg, "deployment_mode", "single_company")) != "single_company":
+        return False
+    return restore_db_file(cfg) is not None
+
+
+def verification_error(exc: BaseException) -> RecoveryError:
+    """Uebersetzt einen Pruefabbruch der Backup-Engine in die deutsche Meldung."""
+    reason = getattr(exc, "reason", None)
+    if isinstance(exc, FileNotFoundError):
+        return RecoveryError("RESTORE_BACKUP_NOT_FOUND", MSG_BACKUP_NOT_FOUND, 404)
+    code, message = _VERIFY_MESSAGES.get(str(reason), ("RESTORE_BACKUP_UNREADABLE", MSG_BACKUP_UNREADABLE))
+    return RecoveryError(code, message, 422)
+
+
+def resolve_backup_file(raw: Any, *, backup_dir: Path, live_db: Path) -> Path:
+    """Sicherungsdatei aus Pfad oder blossem Dateinamen (im Sicherungsordner)."""
+    text = str(raw or "").strip().strip('"')
+    if not text or "\x00" in text:
+        raise RecoveryError("RESTORE_BACKUP_NOT_FOUND", MSG_BACKUP_NOT_FOUND, 404)
+    candidate = Path(text).expanduser()
+    if not candidate.is_absolute():
+        candidate = backup_dir / candidate.name
+    try:
+        candidate = candidate.resolve()
+        if not candidate.is_file():
+            raise RecoveryError("RESTORE_BACKUP_NOT_FOUND", MSG_BACKUP_NOT_FOUND, 404)
+        if live_db.exists() and candidate.samefile(live_db):
+            raise RecoveryError("RESTORE_BACKUP_IS_LIVE_DB", MSG_BACKUP_IS_LIVE, 422)
+    except OSError as exc:
+        raise RecoveryError("RESTORE_BACKUP_NOT_FOUND", MSG_BACKUP_NOT_FOUND, 404) from exc
+    return candidate
+
+
+def prepare_restore_keys(recovery_document: Any, passphrase: Any, *, cfg=None, packaged: bool | None = None,
+                         explicit: dict | None = None) -> dict[str, Any]:
+    """Schluessel fuer die Sicherung: aus der Wiederherstellungsdatei, sonst die
+    dieser Installation. ``replace`` nennt die Ablagen, die neu anzulegen sind;
+    weicht ein Schluessel ab und laesst sich nicht uebernehmen, wird abgelehnt."""
+    cfg = cfg if cfg is not None else settings
+    packaged = PACKAGED_BUILD if packaged is None else packaged
+    explicit = EXPLICIT_KEYS_AT_IMPORT if explicit is None else explicit
+    current = collect_key_material(cfg)
+    if recovery_document is None or (isinstance(recovery_document, str) and not recovery_document.strip()):
+        return {"material": current, "used_recovery_file": False, "replace": []}
+    recovered = open_recovery_document(recovery_document, passphrase)
+    if not recovered["tenant_master_kek"]:
+        raise RecoveryError("RECOVERY_FILE_INVALID", MSG_FILE_INVALID)
+    if bool(recovered["db_use_sqlcipher"]) != bool(current["db_use_sqlcipher"]):
+        raise RecoveryError("RESTORE_ENCRYPTION_MODE_MISMATCH", MSG_MODE_MISMATCH, 409)
+    stores = _store_paths(cfg)
+    replace: list[str] = []
+    if not hmac.compare_digest(recovered["tenant_master_kek"].encode("utf-8"),
+                               current["tenant_master_kek"].encode("utf-8")):
+        if "tenant_master_kek" not in stores or explicit.get("tenant_master_kek") \
+                or not _is_fernet_key(recovered["tenant_master_kek"]):
+            raise RecoveryError("RESTORE_KEYS_NOT_INSTALLABLE", MSG_KEYS_NOT_INSTALLABLE, 409)
+        replace.append("tenant_master_kek")
+    if recovered["db_use_sqlcipher"] and not hmac.compare_digest(
+            recovered["db_key"].encode("utf-8"), str(current["db_key"]).encode("utf-8")):
+        if "db_key" not in stores or not packaged or explicit.get("db_key") \
+                or not db_key_format_ok(recovered["db_key"]):
+            raise RecoveryError("RESTORE_KEYS_NOT_INSTALLABLE", MSG_KEYS_NOT_INSTALLABLE, 409)
+        replace.append("db_key")
+    material = {
+        "db_use_sqlcipher": bool(recovered["db_use_sqlcipher"]),
+        "db_key": recovered["db_key"] if recovered["db_use_sqlcipher"] else "",
+        "tenant_master_kek": recovered["tenant_master_kek"],
+        # Signaturschluessel der Quelle, sonst der dieser Installation (dann gilt
+        # deren Pflicht zur Signaturpruefung unveraendert).
+        "backup_hmac_key": recovered["backup_hmac_key"] or current["backup_hmac_key"],
+    }
+    return {"material": material, "used_recovery_file": True, "replace": replace}
+
+
+def reset_pending_dir(live_db: Path) -> Path:
+    """Leerer Vorbereitungsordner neben der Datenbank (eine fruehere, nicht
+    eingespielte Vorbereitung wird verworfen -- zuerst ihre Marke)."""
+    pending = live_db.parent / RESTORE_PENDING_DIR
+    discard_pending(pending)
+    pending.mkdir(parents=True, exist_ok=True)
+    return pending
+
+
+def discard_pending(pending: Path) -> bool:
+    if not pending.exists():
+        return False
+    marker = pending / RESTORE_MARKER_FILE
+    if marker.exists():
+        marker.unlink()  # zuerst: ohne Marke wird nie eingespielt
+    for entry in sorted(pending.rglob("*"), reverse=True):
+        if entry.is_dir():
+            entry.rmdir()
+        else:
+            entry.unlink()
+    pending.rmdir()
+    return True
+
+
+def copy_erasure_ledger(live_db: Path, pending: Path) -> None:
+    """PRIV-005: das Loeschjournal liegt neben der Datenbank; fuer die
+    Wiederanwendung in ``restore_backup`` muss es neben der vorbereiteten Kopie liegen."""
+    ledger = live_db.parent / ERASURE_LEDGER_FILENAME
+    if ledger.is_file():
+        shutil.copyfile(ledger, pending / ERASURE_LEDGER_FILENAME)
+
+
+def verify_staged_database(staged_db: Path, material: dict[str, Any]) -> dict[str, Any]:
+    """Die Master-KEK muss die Mandantenschluessel der Sicherung oeffnen --
+    sonst waere die wiederhergestellte Datenbank lesbar, ihre geschuetzten
+    Kundendaten aber nicht (genau der Befund K-05)."""
+    from cryptography.fernet import Fernet
+
+    conn = backup_engine._open_connection(  # noqa: SLF001 -- ein Schluesselpfad fuer Backup und Restore
+        f"file:{staged_db.as_posix()}?mode=ro", uri=True, db_key=material.get("db_key") or None)
+    try:
+        has_tenants = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='tenants'").fetchone() is not None
+        rows = conn.execute(
+            "SELECT id, encrypted_dek, kek_version FROM tenants WHERE encrypted_dek IS NOT NULL AND encrypted_dek != ''"
+        ).fetchall() if has_tenants else []
+    finally:
+        conn.close()
+    kek = str(material.get("tenant_master_kek") or "")
+    checked = 0
+    for _tenant_id, encrypted_dek, kek_version in rows:
+        if kek_version == 3:
+            raise RecoveryError("RESTORE_PROVIDER_WRAPPED", MSG_PROVIDER_WRAPPED, 409)
+        try:
+            Fernet(effective_tenant_master_kek(kek.encode("utf-8"))).decrypt(str(encrypted_dek).encode("utf-8"))
+        except Exception as exc:  # noqa: BLE001 -- InvalidToken, leere/ungueltige KEK: passt nicht
+            raise RecoveryError("RESTORE_KEK_MISMATCH", MSG_KEK_MISMATCH, 422) from exc
+        checked += 1
+    return {"tenant_keys_checked": checked}
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def finish_staging(pending: Path, keys: dict[str, Any], *, backup_file: Path, requested_by: str | None,
+                   requested_by_name: str | None, cfg=None, protector=None) -> dict[str, Any]:
+    """Neue Schluesselablagen (DPAPI) und Exportstand in den Vorbereitungsordner,
+    zuletzt die Marke. Erst die Marke macht die Vorbereitung gueltig."""
+    cfg = cfg if cfg is not None else settings
+    material, replace = keys["material"], list(keys["replace"])
+    files: dict[str, dict[str, str]] = {RESTORE_STAGED_DB: {"target": "database"}}
+    if replace:
+        protector = protector if protector is not None else WindowsDpapi()
+        if not protector.available():
+            raise RecoveryError("RESTORE_KEYS_NOT_INSTALLABLE", MSG_KEYS_NOT_INSTALLABLE, 409)
+        stores = _store_paths(cfg)
+        if "tenant_master_kek" in replace:
+            name = stores["tenant_master_kek"].name
+            (pending / name).write_bytes(
+                KEK_STORE_MAGIC + protector.protect(material["tenant_master_kek"].encode("ascii"), KEK_STORE_ENTROPY))
+            if not hmac.compare_digest(_read_kek_store(pending / name, protector).encode("ascii"),
+                                       material["tenant_master_kek"].encode("ascii")):
+                raise RecoveryError("RESTORE_STAGING_FAILED", MSG_STAGING_FAILED, 500)
+            files[name] = {"target": "kek_store"}
+        if "db_key" in replace:
+            name = stores["db_key"].name
+            (pending / name).write_bytes(
+                DB_KEY_STORE_MAGIC + protector.protect(material["db_key"].encode("ascii"), DB_KEY_STORE_ENTROPY))
+            if not hmac.compare_digest(_read_db_key_store(pending / name, protector).encode("ascii"),
+                                       material["db_key"].encode("ascii")):
+                raise RecoveryError("RESTORE_STAGING_FAILED", MSG_STAGING_FAILED, 500)
+            files[name] = {"target": "db_key_store"}
+    if keys["used_recovery_file"] and "tenant_master_kek" in _store_paths(cfg):
+        # Der Admin hat eben bewiesen, dass er eine passende Wiederherstellungsdatei
+        # samt Passphrase besitzt: Exportstand fuer die Schluessel NACH dem Einspielen.
+        active = {**material, "backup_hmac_key": str(getattr(cfg, "backup_hmac_key", "") or "").strip()}
+        salt = secrets.token_bytes(16)
+        state = {
+            "scheme": RECOVERY_STATUS_SCHEME, "exported_at": _now_iso(), "source": "restore",
+            "contents": _contents(active), "fingerprint_salt": _b64(salt),
+            "fingerprint": material_fingerprint(active, salt),
+        }
+        (pending / RECOVERY_STATUS_FILE).write_bytes(
+            (json.dumps(state, ensure_ascii=True, indent=2, sort_keys=True) + "\n").encode("ascii"))
+        files[RECOVERY_STATUS_FILE] = {"target": "recovery_status"}
+    for name, entry in files.items():
+        entry["sha256"] = _sha256_file(pending / name)
+    marker = {
+        "scheme": RESTORE_MARKER_SCHEME,
+        "staged_at": _now_iso(),
+        "backup_file_name": backup_file.name,
+        "backup_sha256": _sha256_file(backup_file),
+        "requested_by": requested_by,
+        "requested_by_name": requested_by_name,
+        "used_recovery_file": bool(keys["used_recovery_file"]),
+        "keys_replaced": replace,
+        "files": files,
+    }
+    _write_atomic(pending / RESTORE_MARKER_FILE,
+                  (json.dumps(marker, ensure_ascii=True, indent=2, sort_keys=True) + "\n").encode("ascii"))
+    return marker
+
+
+def _read_json(path: Path) -> dict[str, Any] | None:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+_PUBLIC_MARKER_KEYS = ("staged_at", "backup_file_name", "backup_sha256", "requested_by_name",
+                       "used_recovery_file", "keys_replaced")
+_PUBLIC_RESULT_KEYS = _PUBLIC_MARKER_KEYS + ("status", "reason", "at", "safety_copy")
+
+
+def restore_status(cfg=None) -> dict[str, Any]:
+    """Vorbereitete und zuletzt eingespielte Wiederherstellung (ohne Pfade/Schluessel)."""
+    cfg = cfg if cfg is not None else settings
+    db_file = restore_db_file(cfg) if restore_supported(cfg) else None
+    if db_file is None:
+        return {"supported": False, "pending": None, "last": None}
+    marker = _read_json(db_file.parent / RESTORE_PENDING_DIR / RESTORE_MARKER_FILE)
+    last = _read_json(db_file.parent / RESTORE_RESULT_FILE)
+    return {
+        "supported": True,
+        "pending": {k: marker.get(k) for k in _PUBLIC_MARKER_KEYS} if marker else None,
+        "last": {k: last.get(k) for k in _PUBLIC_RESULT_KEYS} if last else None,
+    }
+
+
+def cancel_pending_restore(cfg=None) -> bool:
+    cfg = cfg if cfg is not None else settings
+    db_file = restore_db_file(cfg) if restore_supported(cfg) else None
+    if db_file is None:
+        return False
+    return discard_pending(db_file.parent / RESTORE_PENDING_DIR)
+
+
+def pending_restore_audit(cfg=None) -> dict[str, Any] | None:
+    """Ergebnis des letzten Einspielens, solange es noch nicht protokolliert ist."""
+    cfg = cfg if cfg is not None else settings
+    db_file = restore_db_file(cfg)
+    last = _read_json(db_file.parent / RESTORE_RESULT_FILE) if db_file is not None else None
+    return last if last and last.get("audit_pending") else None
+
+
+def mark_restore_audited(cfg=None) -> None:
+    cfg = cfg if cfg is not None else settings
+    db_file = restore_db_file(cfg)
+    if db_file is None:
+        return
+    path = db_file.parent / RESTORE_RESULT_FILE
+    last = _read_json(path)
+    if last and last.get("audit_pending"):
+        last["audit_pending"] = False
+        _write_atomic(path, (json.dumps(last, ensure_ascii=True, indent=2, sort_keys=True) + "\n").encode("ascii"))

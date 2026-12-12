@@ -10,7 +10,7 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from config import settings
-from database import ActiveDatabaseNotFileBacked, get_db
+from database import ActiveDatabaseNotFileBacked, SessionLocal, get_db
 from models.review import AuditLog
 from models.snapshots import AssetClassAnnualReturn, AssetClassPriceHistory
 from models.users import User
@@ -54,15 +54,20 @@ from services.foundation_purge import purge_demo_client_data, purge_foundation_e
 from services.maintenance import (
     RecoveryError,
     build_compliance_status,
+    cancel_pending_restore,
     create_backup,
     create_support_bundle,
     database_paths,
     export_recovery_key,
     list_backups,
+    mark_restore_audited,
+    pending_restore_audit,
     recovery_key_status,
     redact_log_lines,
+    restore_status,
     run_integrity_check,
     run_optimize,
+    stage_restore,
     tail_app_log,
 )
 from services.shadow_comparison import (
@@ -87,6 +92,8 @@ AUDIT_LOG_VALID_ACTIONS = frozenset(
         'DB_OPTIMIZE',
         'FOUNDATION_EXAMPLE',
         'FOUNDATION_PURGE',
+        # K-06: Wiederherstellung (vorbereitet/verworfen/eingespielt).
+        'REPLACE',
     }
 )
 OPTIMIZER_MODE_VALUES = frozenset({'house_matrix', 'shadow_stochastic', 'stochastic'})
@@ -221,6 +228,9 @@ def run_startup_audit_chain_check() -> dict | None:
     settings.audit_startup_check_max_rows wird das Siegel trotzdem gebildet
     und die Vollpruefung laeuft chunked im Hintergrund (ebenfalls im
     Operator-Bypass)."""
+    # K-06: ein beim Start eingespielter Restore wird zuerst protokolliert,
+    # damit die Kettenpruefung den Eintrag schon mitprueft.
+    record_applied_restore()
     return _run_startup_audit_chain_check(read_scope=operator_bypass)
 
 
@@ -469,6 +479,114 @@ def export_recovery_key_endpoint(
     )
     db.commit()
     return result
+
+
+class RestoreRequest(BaseModel):
+    """K-06: Sicherung (Pfad oder Dateiname im Sicherungsordner), optional die
+    Wiederherstellungsdatei (Inhalt) mit Passphrase, und frische Wiederanmeldung."""
+
+    backup_file: str = Field(max_length=2048)
+    recovery_file: Optional[str] = Field(default=None, max_length=65536)
+    passphrase: Optional[str] = Field(default=None, max_length=1024)
+    current_password: str = Field(max_length=1024)
+
+
+def _restore_audit(db: Session, request: Request | None, user_id, user_name, *, field: str, record: str,
+                   value: str) -> None:
+    audit_log(
+        db,
+        user_id=user_id,
+        user_name=user_name,
+        table_name="system_restore",
+        record_id=record,
+        action="REPLACE",
+        field_name=field,
+        new_value=value,
+        ip_address=_extract_client_ip(request) if request is not None else None,
+    )
+    db.commit()
+
+
+@router.get('/db/restore/status')
+def get_restore_status(current_user: User = Depends(require_admin)):
+    """K-06: vorbereitete und zuletzt eingespielte Wiederherstellung."""
+    return restore_status()
+
+
+@router.post('/db/restore')
+def restore_database_endpoint(
+    body: RestoreRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    """K-06: Sicherung pruefen und fuer den naechsten Start vorbereiten (die
+    laufende Datenbank bleibt unveraendert; eingespielt wird beim Start, mit
+    Sicherheitskopie). Nur Admin, nur mit aktuellem Passwort, protokolliert."""
+    guard_key = "recovery-key:" + str(current_user.id)
+    _guard_check(guard_key)
+    _require_current_password(body.current_password, current_user, guard_key)
+    user_name = getattr(current_user, "full_name", None) or getattr(current_user, "email", "admin")
+    try:
+        result = stage_restore(
+            body.backup_file,
+            recovery_document=body.recovery_file,
+            passphrase=body.passphrase,
+            requested_by=str(current_user.id),
+            requested_by_name=str(user_name),
+        )
+    except RecoveryError as exc:
+        raise _recovery_http_error(exc) from None
+    except ActiveDatabaseNotFileBacked as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    _restore_audit(
+        db, request, current_user.id, user_name, field="restore_staged", record=str(result["backup_file_name"]),
+        value="sha256=" + str(result["backup_sha256"])[:16]
+        + " recovery_file=" + ("ja" if result["used_recovery_file"] else "nein")
+        + " keys_replaced=" + (",".join(result["keys_replaced"]) or "-"),
+    )
+    return result
+
+
+@router.post('/db/restore/cancel')
+def cancel_restore_endpoint(
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    """K-06: eine vorbereitete, noch nicht eingespielte Wiederherstellung verwerfen."""
+    cancelled = cancel_pending_restore()
+    if cancelled:
+        _restore_audit(
+            db, request, current_user.id,
+            getattr(current_user, "full_name", None) or getattr(current_user, "email", "admin"),
+            field="restore_cancelled", record="restore-pending", value="verworfen",
+        )
+    return {"status": "ok", "cancelled": bool(cancelled)}
+
+
+def record_applied_restore() -> None:
+    """K-06: nach einem beim Start eingespielten (oder abgelehnten) Restore den
+    Vorgang in der jetzt aktiven Datenbank protokollieren -- genau einmal. Laeuft
+    in ``run_startup_audit_chain_check`` (main.lifespan, nach init_db); ein
+    Fehler blockiert den Start nie und wird beim naechsten Start nachgeholt."""
+    try:
+        last = pending_restore_audit()
+        if not last:
+            return
+        with SessionLocal() as db:
+            with operator_bypass(db):
+                _restore_audit(
+                    db, None, None, "System (Wiederherstellung)", field="restore_applied",
+                    record=str(last.get("backup_file_name") or "unbekannt"),
+                    value="status=" + str(last.get("status")) + " reason=" + str(last.get("reason") or "-")
+                    + " requested_by=" + str(last.get("requested_by") or "-")
+                    + " sha256=" + str(last.get("backup_sha256") or "")[:16]
+                    + " safety_copy=" + str(last.get("safety_copy") or "-"),
+                )
+        mark_restore_audited()
+    except Exception:  # noqa: BLE001 -- Protokoll wird nachgeholt, Start laeuft weiter
+        logger.exception("Wiederherstellung konnte nicht im Audit-Log vermerkt werden")
 
 
 @router.post('/support-bundle')

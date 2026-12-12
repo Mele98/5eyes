@@ -712,6 +712,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/system/db/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore Database Endpoint
+         * @description K-06: Sicherung pruefen und fuer den naechsten Start vorbereiten (die
+         *     laufende Datenbank bleibt unveraendert; eingespielt wird beim Start, mit
+         *     Sicherheitskopie). Nur Admin, nur mit aktuellem Passwort, protokolliert.
+         */
+        post: operations["restore_database_endpoint_admin_system_db_restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/system/db/restore/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Restore Endpoint
+         * @description K-06: eine vorbereitete, noch nicht eingespielte Wiederherstellung verwerfen.
+         */
+        post: operations["cancel_restore_endpoint_admin_system_db_restore_cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/system/db/restore/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Restore Status
+         * @description K-06: vorbereitete und zuletzt eingespielte Wiederherstellung.
+         */
+        get: operations["get_restore_status_admin_system_db_restore_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/system/foundation-example": {
         parameters: {
             query?: never;
@@ -15268,6 +15330,21 @@ export interface components {
             /** Waehrungen Erklaerung */
             waehrungen_erklaerung?: string | null;
         };
+        /**
+         * RestoreRequest
+         * @description K-06: Sicherung (Pfad oder Dateiname im Sicherungsordner), optional die
+         *     Wiederherstellungsdatei (Inhalt) mit Passphrase, und frische Wiederanmeldung.
+         */
+        RestoreRequest: {
+            /** Backup File */
+            backup_file: string;
+            /** Current Password */
+            current_password: string;
+            /** Passphrase */
+            passphrase?: string | null;
+            /** Recovery File */
+            recovery_file?: string | null;
+        };
         /** ReviewTriggerCreate */
         ReviewTriggerCreate: {
             /** Frequency */
@@ -18780,6 +18857,79 @@ export interface operations {
         };
     };
     optimize_database_admin_system_db_optimize_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    restore_database_endpoint_admin_system_db_restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RestoreRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_restore_endpoint_admin_system_db_restore_cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    get_restore_status_admin_system_db_restore_status_get: {
         parameters: {
             query?: never;
             header?: never;
