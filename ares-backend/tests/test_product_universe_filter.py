@@ -155,7 +155,9 @@ def test_null_jurisdiction_on_mandate_falls_back_to_ch(session_factory):
     assert {p.id for p in result} == {ids[1]}
 
 
-def test_soft_deleted_entries_are_ignored(session_factory):
+def test_soft_deleted_entries_count_as_an_emptied_list(session_factory):
+    """H-212 C-H212-958-01: nur noch entfernte Eintraege = geleerte Positivliste
+    -> leerer Pool (typisierter Block beim Aufrufer), nie mehr der Vollkatalog."""
     ids = _products(session_factory)
     now = _now()
     with session_factory() as s:
@@ -169,7 +171,7 @@ def test_soft_deleted_entries_are_ignored(session_factory):
     with session_factory() as db:
         products = db.query(Product).filter(Product.id.in_(ids)).all()
         result = _filter_products_by_universe(db, mandate, products)
-    assert {p.id for p in result} == set(ids)
+    assert result == []
 
 
 def test_other_tenant_entries_do_not_restrict(session_factory):
