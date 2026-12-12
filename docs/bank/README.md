@@ -207,6 +207,12 @@ Mit Provider ist im Serverprofil keine Master-KEK aus der Umgebung mehr nötig
   `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`,
   `Cache-Control: no-store`, `Permissions-Policy`; `HSTS_ENABLED=true` hinter
   dem TLS-Ingress des Instituts.
+- *Client-Adresse:* Für Anmeldebremse und Auditprotokoll gilt die Gegenstelle
+  der TCP-Verbindung. `X-Forwarded-For` wertet Ares nur aus, wenn diese
+  Gegenstelle in `TRUSTED_PROXIES` steht (kommagetrennte Adressen oder Netze
+  des eigenen Ingress, z. B. `10.0.0.5,10.0.1.0/24`; leer = nie). Die Kette
+  wird von rechts gelesen, der erste Eintrag ausserhalb der Liste ist der
+  Client. Der Webprozess läuft mit `--no-proxy-headers`.
 - *Tokens:* Sitzungstokens nur im Arbeitsspeicher bzw. im
   `sessionStorage` des Tabs (beim Schliessen weg), nie dauerhaft im Browser.
 - *Nachweis:* Browsertest mit echter App unter der Policy – keine einzige

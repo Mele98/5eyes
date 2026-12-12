@@ -3,7 +3,7 @@
 # H-226 B1c: Server-Image fuer den Selbstbetrieb durch ein Institut.
 # Ein Image fuer alle drei Prozessarten (ADR-016 E2); die Rolle waehlt die
 # Umgebung (PROCESS_ROLE) bzw. das Kommando:
-#   Web       python -m uvicorn main:app --host 0.0.0.0 --port 8000   (Standard)
+#   Web       python -m uvicorn main:app --host 0.0.0.0 --port 8000 --no-proxy-headers   (Standard)
 #   Worker    python scripts/server_worker.py
 #   Migrator  python scripts/server_migrate.py                         (Deployment-Job)
 #
@@ -64,4 +64,4 @@ USER 10001:10001
 WORKDIR /app/ares-backend
 EXPOSE 8000
 ENTRYPOINT ["python"]
-CMD ["-m", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["-m", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers"]
