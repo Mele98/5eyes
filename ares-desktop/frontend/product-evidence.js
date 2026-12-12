@@ -114,8 +114,13 @@
       var res = await API.post('/products/evidence/import', {items: rows});
       await load();
       var result = el('pe-import-result') || out;
-      if (result) result.innerHTML = esc(res.created.length + ' Entwürfe angelegt, ' + res.errors.length + ' Zeilen abgewiesen.')
-        + res.errors.map(function(e){ return '<br>Zeile ' + (e.index + 1) + ': ' + esc(e.detail); }).join('');
+      if (result) {
+        // textContent je Zeile statt HTML-Einfuegestelle (H-217).
+        var lines = [res.created.length + ' Entwürfe angelegt, ' + res.errors.length + ' Zeilen abgewiesen.']
+          .concat(res.errors.map(function(e){ return 'Zeile ' + (e.index + 1) + ': ' + e.detail; }));
+        result.textContent = lines.join('\n');
+        result.style.whiteSpace = 'pre-line';
+      }
     } catch (e) { fail(e, 'Der Import wurde abgelehnt.'); }
   }
 

@@ -6934,10 +6934,11 @@ def import_product_evidence(body: ProductEvidenceImportRequest, request: Request
         except DomainError as exc:
             savepoint.rollback()
             errors.append({"index": index, "product_id": raw_product, "evidence_kind": raw_kind, "detail": str(exc)})
-        except IntegrityError:
+        except IntegrityError as exc:
             savepoint.rollback()
-            errors.append({"index": index, "product_id": raw_product, "evidence_kind": raw_kind,
-                           "detail": "Für diese Nachweislinie besteht bereits ein Nachweis (Konflikt)."})
+            detail = ("Ungültiger Wert (Datenbankregel verletzt)." if is_check_constraint_violation(exc)
+                      else "Für diese Nachweislinie besteht bereits ein Nachweis (Konflikt).")
+            errors.append({"index": index, "product_id": raw_product, "evidence_kind": raw_kind, "detail": detail})
     _commit_product_evidence(db)
     for row in created:
         db.refresh(row)
