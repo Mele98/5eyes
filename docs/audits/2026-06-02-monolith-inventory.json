@@ -3,7 +3,7 @@
     "css_selectors": 1164,
     "event_handlers": 437,
     "ids": 1025,
-    "js_functions": 1772,
+    "js_functions": 1773,
     "modal_structures": 102,
     "script_blocks": 50,
     "style_blocks": 1,
@@ -9511,8 +9511,8 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/fx-rates-editor.js",
-      "sha256": "d2c8e91fe6801ddf745253a71dd11d2262ca5e31561c637207c3f6b20adc5b95",
-      "size_bytes": 13076
+      "sha256": "98808c7e389eb86d62b7f735fe6d968affa378d92800cdcbd23d2e7f3ca73936",
+      "size_bytes": 13716
     },
     {
       "kind": "js",
@@ -24935,14 +24935,20 @@
     },
     {
       "declaration": "function",
-      "line": 157,
+      "line": 163,
       "name": "adminAnnualReturnYears",
       "source": "fx-rates-editor.js"
     },
     {
       "declaration": "function",
-      "line": 142,
+      "line": 148,
       "name": "adminCollectInflationPathJsonFromPlanner",
+      "source": "fx-rates-editor.js"
+    },
+    {
+      "declaration": "function",
+      "line": 112,
+      "name": "adminEl",
       "source": "fx-rates-editor.js"
     },
     {
@@ -24965,7 +24971,7 @@
     },
     {
       "declaration": "function",
-      "line": 164,
+      "line": 170,
       "name": "adminPercentTextToBps",
       "source": "fx-rates-editor.js"
     },
@@ -24989,7 +24995,7 @@
     },
     {
       "declaration": "function",
-      "line": 169,
+      "line": 179,
       "name": "loadAdminAnnualReturns",
       "source": "fx-rates-editor.js"
     },
@@ -25001,13 +25007,13 @@
     },
     {
       "declaration": "function",
-      "line": 112,
+      "line": 119,
       "name": "renderAdminInflationPlanner",
       "source": "fx-rates-editor.js"
     },
     {
       "declaration": "function",
-      "line": 203,
+      "line": 217,
       "name": "saveAdminAnnualReturns",
       "source": "fx-rates-editor.js"
     },

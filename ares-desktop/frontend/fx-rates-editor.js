@@ -109,6 +109,13 @@ function adminLastInflationValue(parsed, fallback, year) {
   var prior = Object.keys(known).map(Number).filter(function(y) { return y < Number(year); }).sort(function(a, b) { return a - b; });
   return prior.length ? known[String(prior[prior.length - 1])] : null;
 }
+function adminEl(tag, css, text) {
+  var node = document.createElement(tag);
+  if (css) node.style.cssText = css;
+  if (text != null) node.textContent = String(text);
+  return node;
+}
+// Aufbau per createElement/textContent (keine HTML-Einfuegestelle, H-217).
 function renderAdminInflationPlanner(rawJson) {
   var container = document.getElementById('admin-cma-inflation-grid');
   if (!container) return;
@@ -116,28 +123,27 @@ function renderAdminInflationPlanner(rawJson) {
   var parsed = adminNormalizeInflationPath(rawJson);
   if (parsed === null) parsed = {};
   var fallback = adminDefaultInflationPath(baseYear);
-  var rows = adminInflationRowCount(parsed, baseYear), html = ''; container.setAttribute('data-years', String(rows));
+  var rows = adminInflationRowCount(parsed, baseYear), cells = [], chips = [];
+  container.setAttribute('data-years', String(rows));
   for (var idx = 0; idx < rows; idx += 1) {
     var year = String(baseYear + idx);
     var value = parsed[year];
     if (value == null) value = fallback[year] != null ? fallback[year] : adminLastInflationValue(parsed, fallback, year);
-    html += '<div style="display:grid;grid-template-columns:70px 1fr;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--b1)">'
-      + '<div id="admin-cma-infl-year-' + idx + '" style="font-size:12px;color:var(--n5);font-weight:600">' + escapeHtml(year) + '</div>'
-      + '<input class="fi" id="admin-cma-infl-value-' + idx + '" type="number" step="0.1" value="' + escapeHtml(adminBpsToPercentValue(value)) + '" style="font-size:11px">'
-      + '</div>';
+    var row = adminEl('div', 'display:grid;grid-template-columns:70px 1fr;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--b1)');
+    var label = adminEl('div', 'font-size:12px;color:var(--n5);font-weight:600', year);
+    label.id = 'admin-cma-infl-year-' + idx;
+    var input = adminEl('input', 'font-size:12px');
+    input.className = 'fi'; input.id = 'admin-cma-infl-value-' + idx; input.type = 'number'; input.step = '0.1';
+    input.value = adminBpsToPercentValue(value);
+    row.appendChild(label); row.appendChild(input); cells.push(row);
+    var chip = adminEl('span', 'display:inline-flex;gap:4px;align-items:center;padding:4px 7px;border:1px solid var(--b1);border-radius:999px;background:var(--surface);font-size:12px;color:var(--n6)');
+    chip.appendChild(adminEl('strong', 'color:var(--n8)', year));
+    chip.appendChild(document.createTextNode(adminPercentLabelFromBps(value)));
+    chips.push(chip);
   }
-  container.innerHTML = html;
+  container.replaceChildren.apply(container, cells);
   var preview = document.getElementById('admin-cma-inflation-preview');
-  if (preview) {
-    var values = [];
-    for (var i = 0; i < rows; i += 1) {
-      var yearText = String(baseYear + i);
-      var val = parsed[yearText];
-      if (val == null) val = fallback[yearText] != null ? fallback[yearText] : adminLastInflationValue(parsed, fallback, yearText);
-      values.push('<span style="display:inline-flex;gap:4px;align-items:center;padding:4px 7px;border:1px solid var(--b1);border-radius:999px;background:var(--surface);font-size:12px;color:var(--n6)"><strong style="color:var(--n8)">' + escapeHtml(yearText) + '</strong>' + escapeHtml(adminPercentLabelFromBps(val)) + '</span>');
-    }
-    preview.innerHTML = values.join('');
-  }
+  if (preview) preview.replaceChildren.apply(preview, chips);
 }
 function adminCollectInflationPathJsonFromPlanner() {
   var payload = {}, grid = document.getElementById('admin-cma-inflation-grid'), rows = Number(grid && grid.getAttribute('data-years')) || 5;
@@ -163,40 +169,48 @@ function adminAnnualReturnYears(data, curYear) {
 }
 function adminPercentTextToBps(text) {
   var raw = String(text == null ? '' : text).trim().replace(',', '.');
-  if (!/^-?\d+(\.\d{1,2})?$/.test(raw)) return null;
-  return Math.round(Number(raw) * 100);
+  var m = /^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec(raw);
+  if (!m) return null;
+  // Exakt aus den Ziffern (keine Gleitkomma-Rundung): 12.5 -> 1250, 0.07 -> 7.
+  var bps = Number(m[2]) * 100 + Number(((m[3] || '') + '00').slice(0, 2));
+  return m[1] ? -bps : bps;
 }
+// Aufbau per createElement/textContent (keine HTML-Einfuegestelle, H-217).
 async function loadAdminAnnualReturns() {
   var gridEl = document.getElementById('admin-ar-grid');
   var errEl  = document.getElementById('admin-ar-error');
   if (!gridEl) return;
-  gridEl.innerHTML = '<span style="color:var(--n4);font-size:12px">Wird geladen…</span>';
+  gridEl.replaceChildren(adminEl('span', 'color:var(--n4);font-size:12px', 'Wird geladen…'));
   if (errEl) errEl.style.display = 'none';
   try {
     var data = await API.get('/admin/system/annual-returns');
     var ACS = ['Aktien','Obligationen','Immobilien','Liquiditaet','Alternative'];
     var years = adminAnnualReturnYears(data, new Date().getFullYear());
-    var html = '<table style="border-collapse:collapse;width:100%;">';
-    html += '<thead><tr style="background:var(--bg2);">';
-    html += '<th style="padding:5px 8px;font-size:12px;text-align:left;color:var(--n4);font-weight:600;border-bottom:1px solid var(--b1);">Jahr</th>';
-    ACS.forEach(function(ac) {
-      html += '<th style="padding:5px 8px;font-size:12px;text-align:right;color:var(--n4);font-weight:600;border-bottom:1px solid var(--b1);">' + ac + ' %</th>';
-    });
-    html += '</tr></thead><tbody>';
+    var th = 'padding:5px 8px;font-size:12px;color:var(--n4);font-weight:600;border-bottom:1px solid var(--b1);';
+    var table = adminEl('table', 'border-collapse:collapse;width:100%;');
+    var head = adminEl('tr', 'background:var(--bg2);');
+    head.appendChild(adminEl('th', th + 'text-align:left;', 'Jahr'));
+    var LABEL = {Liquiditaet: 'Liquidität'};
+    ACS.forEach(function(ac) { head.appendChild(adminEl('th', th + 'text-align:right;', (LABEL[ac] || ac) + ' %')); });
+    var thead = adminEl('thead'); thead.appendChild(head); table.appendChild(thead);
+    var tbody = adminEl('tbody');
     years.forEach(function(y) {
-      html += '<tr style="border-bottom:1px solid var(--b1);">';
-      html += '<td style="padding:5px 8px;font-size:12px;color:var(--n5);font-weight:600;">' + y + '</td>';
+      var tr = adminEl('tr', 'border-bottom:1px solid var(--b1);');
+      tr.appendChild(adminEl('td', 'padding:5px 8px;font-size:12px;color:var(--n5);font-weight:600;', y));
       ACS.forEach(function(ac) {
         var cell = data[String(y)] && data[String(y)][ac];
-        var val = (cell && cell.return_bps != null) ? String(Number(cell.return_bps) / 100) : '';
-        html += '<td style="padding:3px 4px;"><input type="text" inputmode="decimal" class="fi" data-ar-year="' + y + '" data-ar-ac="' + ac + '" value="' + val + '" placeholder="%" style="font-size:11px;text-align:right;width:80px;padding:3px 6px;"></td>';
+        var input = adminEl('input', 'font-size:12px;text-align:right;width:80px;padding:3px 6px;');
+        input.type = 'text'; input.inputMode = 'decimal'; input.className = 'fi'; input.placeholder = '%';
+        input.setAttribute('data-ar-year', String(y)); input.setAttribute('data-ar-ac', ac);
+        input.value = (cell && cell.return_bps != null) ? String(Number(cell.return_bps) / 100) : '';
+        var td = adminEl('td', 'padding:3px 4px;'); td.appendChild(input); tr.appendChild(td);
       });
-      html += '</tr>';
+      tbody.appendChild(tr);
     });
-    html += '</tbody></table>';
-    gridEl.innerHTML = html;
+    table.appendChild(tbody);
+    gridEl.replaceChildren(table);
   } catch(e) {
-    gridEl.innerHTML = '';
+    gridEl.replaceChildren();
     if (errEl) { errEl.textContent = 'Fehler: ' + (e.message||e); errEl.style.display='block'; }
   }
 }
