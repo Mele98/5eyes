@@ -128,6 +128,75 @@ def test_every_static_handler_text_parses_and_uses_allowed_names():
     assert used <= set(ALLOWED), sorted(used - set(ALLOWED))
 
 
+_ATTR = re.compile(r"x-(?:click|change|input|keydown|keyup|blur|toggle|submit|focus)=(\\?[\"'])([\s\S]*?)\1")
+_LEADING_CALL = re.compile(r"(?:^|;)\s*([A-Za-z_][\w]*(?:\.[A-Za-z_][\w]*)*)\(")
+
+
+def _names_in_generated_handlers() -> dict[str, str]:
+    """Namen, die erzeugte Handler-Texte aufrufen, unabhaengig vom Generator
+    gelesen: ``x-click="fn(' + i + ')"`` (fester Name, erzeugte Argumente) und
+    ``xCall('fn', …)``."""
+    names: dict[str, str] = {}
+    for file_name, text in _sources().items():
+        if file_name == "ares-actions.js":
+            continue
+        for m in _ATTR.finditer(text):
+            code = m.group(2).replace("\\'", "'").replace('\\"', '"')
+            if not re.search(r"'\s*\+|\"\s*\+|\$\{", code):
+                continue  # statisch: test_every_static_handler_text_parses_and_uses_allowed_names
+            line = text[: m.start()].count("\n") + 1
+            for name in _LEADING_CALL.findall(code):
+                names.setdefault(name, f"{file_name}:{line}")
+        for m in re.finditer(r"xCall\(\s*'([^']+)'", text):
+            names.setdefault(m.group(1), f"{file_name}:{text[: m.start()].count(chr(10)) + 1}")
+    return names
+
+
+def test_every_generated_handler_calls_an_allowed_name():
+    """K-42 (H-282): ``x-click="savePrivacyOwnerField(' + i + ')"`` und die drei
+    Override-Knoepfe fehlten in der Positivliste -- der Verteiler verwarf den
+    Klick still. Jeder Name in erzeugten Handler-Texten muss erlaubt sein."""
+    names = _names_in_generated_handlers()
+    # Positivkontrolle: die vier Faelle aus K-42 werden hier wirklich gelesen.
+    assert {"savePrivacyOwnerField", "eligOverrideRequest", "eligOverrideApprove",
+            "eligOverrideAttest"} <= set(names)
+    missing = {n: where for n, where in names.items() if n not in ALLOWED}
+    assert not missing, missing
+
+
+_NODE_CLICK = r"""
+const calls = [];
+const listeners = {};
+global.window = {console: {error(e){ calls.push(['error', String(e)]); }, warn(){ calls.push(['warn', [...arguments].join(' ')]); }}};
+global.document = {addEventListener(type, fn){ listeners[type] = fn; }};
+require(process.argv[1]);
+const codes = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+for (const code of codes) {
+  const name = code.slice(0, code.indexOf('('));
+  window[name] = function(){ calls.push([name, [...arguments]]); };
+  const el = {nodeType: 1, parentElement: null,
+              hasAttribute(a){ return a === 'x-click'; }, getAttribute(a){ return a === 'x-click' ? code : null; }};
+  listeners.click({type: 'click', target: el, stopPropagation(){}, preventDefault(){}});
+}
+process.stdout.write(JSON.stringify(calls));
+"""
+
+
+def test_k42_buttons_reach_their_function_through_the_dispatcher():
+    """Echter Durchlauf durch den Verteiler: Klick auf die in K-42 toten Knoepfe
+    ruft die Funktion mit den eingesetzten Zahlen auf (keine Warnung
+    «nicht erlaubt»)."""
+    if shutil.which("node") is None:
+        pytest.skip("node nicht verfuegbar")
+    codes = ["savePrivacyOwnerField(3)", "eligOverrideRequest(0)", "eligOverrideApprove(1,2)",
+             "eligOverrideAttest(1,0)"]
+    proc = subprocess.run(["node", "-e", _NODE_CLICK, str(FRONT / "ares-actions.js")], input=json.dumps(codes),
+                          capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(proc.stdout) == [["savePrivacyOwnerField", [3]], ["eligOverrideRequest", [0]],
+                                       ["eligOverrideApprove", [1, 2]], ["eligOverrideAttest", [1, 0]]]
+
+
 def test_generated_handler_arguments_keep_their_type():
     """Frueher ungequotet eingesetzte Wahrheitswerte bleiben Wahrheitswerte
     (``'false'`` als Text waere wahr), und kodierte Attributwerte werden nicht
