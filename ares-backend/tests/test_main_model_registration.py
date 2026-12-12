@@ -330,7 +330,9 @@ GOLDEN_SORTED_TABLES_SHA256 = "5c769a82622836c612237d06743ad813177ea0059ff1bc68e
 # (Feld-Diff: 145 hinzugefuegte, 0 entfernte Zeilen).
 # Merge Vier-Augen + B7 + B6: B6-Routen zusaetzlich zum Merge-Pin von B7.
 # Merge Vier-Augen + B8: wie B6-Merge-Pin.
-GOLDEN_OPENAPI_SHA256 = "9d58faa58a60d2116563f9cd4fdee6d58b6bb5fe0373580c656038a615c34918"
+# K-28 (H-282): POST /products/evidence/import samt Schemas ProductEvidenceImport*;
+# kein bestehender Pfad/kein Feld geaendert (Feld-Diff: 130 hinzugefuegte, 0 entfernte Zeilen).
+GOLDEN_OPENAPI_SHA256 = "bbe04cb5d488145765f1880af6848ee763cc75825c4d17afa97ec1e6b0483760"
 
 _PROBE = """
 import hashlib, json
