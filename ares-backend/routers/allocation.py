@@ -1986,7 +1986,12 @@ def create_optimizer_policy(
     request: Request,
     activate: bool = False,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    # K-14 (Kaeuferpruefung H-282): dieselbe Regel wie Aktivieren, Aendern und
+    # Klonen. Vorher genuegte hier require_admin -- ein Firmen-Admin schaltete
+    # ueber ?activate=true eine Policy fuer ALLE Firmen scharf, obwohl ihm der
+    # direkte Aktivierungsweg gesperrt war. Auch der Entwurf ist eine globale
+    # Zeile (keine tenant_id) und im Mehrfirmenbetrieb Sache des Plattformbetreibers.
+    current_user: User = Depends(require_admin_global_reference_writer),
 ):
     now = _now()
     if activate:

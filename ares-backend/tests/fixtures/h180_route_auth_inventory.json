@@ -854,7 +854,8 @@
   ],
   "POST /admin/optimizer-policies": [
    "get_current_user",
-   "require_admin"
+   "require_admin",
+   "require_admin_global_reference_writer"
   ],
   "POST /admin/optimizer-policies/{policy_id}/activate": [
    "get_current_user",
