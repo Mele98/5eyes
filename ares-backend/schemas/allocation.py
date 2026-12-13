@@ -1862,6 +1862,9 @@ class TargetAllocationGenerateResponse(BaseModel):
     # (= Beratungsvermoegen abzueglich externer Reserve).
     strategy_base_rappen: Optional[int] = None
     total_wealth_rappen: int
+    # K-24 (H-282): Reinvermoegen mit Vorzeichen (Aktiven - alle Verbindlichkeiten);
+    # negativ = ueberschuldet. total_wealth_rappen bleibt die auf >= 0 gekappte Basis.
+    net_wealth_rappen: Optional[int] = None
     recurring_income_rappen: int = 0
     recurring_expense_rappen: int = 0
     capital_inflow_rappen: int = 0
