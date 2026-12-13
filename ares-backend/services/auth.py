@@ -13,6 +13,7 @@ from fastapi import Depends, HTTPException, status, Request
 from core import person_identity as _person_identity
 from core.reason_codes import DomainError, ReasonCode
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 from database import get_db
 from models.clients import Client
@@ -1205,6 +1206,79 @@ def get_accessible_mandate_ids(db: Session, current_user: User) -> list[str]:
 # ---------------------------------------------------------------------------
 # Sprint T2 (2026-06-08): Tenant-Aware Auth-Helpers.
 # ---------------------------------------------------------------------------
+
+
+# Eindeutigkeit von Benutzerkonten -- eine Regel fuer Anlegen, Einladen, Aendern.
+#
+# Befund (Kaeuferpruefung H-282, Nachtrag): ``POST /users`` pruefte den
+# Benutzernamen nur gegen NICHT geloeschte Konten des sichtbaren Mandanten. Die
+# Datenbank verlangt ihn aber systemweit eindeutig (``users.username UNIQUE``,
+# auch fuer geloeschte Zeilen) -- der Name eines zurueckgezogenen oder fremden
+# Kontos lief deshalb als ``IntegrityError`` in einen 500. Die E-Mail-Adresse
+# wurde gar nicht geprueft: zwei Konten derselben Firma konnten dieselbe Adresse
+# tragen; der Passwort-Reset per E-Mail blieb dann fuer beide stumm und jede
+# Vier-Augen-Pruefung hielt sie fuer dieselbe Person.
+#
+# Geltungsbereich, wie Modell und Datenbank ihn festlegen:
+#   * Benutzername: systemweit, einschliesslich geloeschter Konten.
+#   * E-Mail: die Datenbank kennt keine Eindeutigkeit. Geprueft wird innerhalb
+#     der Firma des Kontos (nicht geloeschte Konten, ohne Gross-/Kleinschreibung).
+#     Ueber Firmengrenzen hinweg wird NICHT geprueft -- sonst erfuehre ein
+#     Firmen-Admin, welche Adressen eine andere Firma verwendet.
+USERNAME_TAKEN_MESSAGE = "Benutzername bereits vergeben"
+EMAIL_TAKEN_MESSAGE = (
+    "Diese E-Mail-Adresse wird in Ihrer Firma bereits von einem anderen Benutzerkonto verwendet."
+)
+
+
+def normalize_email(value) -> str:
+    return str(value or "").strip().lower()
+
+
+def username_taken(db: Session, username: str) -> bool:
+    """Systemweit und einschliesslich geloeschter Konten -- genau der
+    Geltungsbereich des UNIQUE-Index. Ausdrueckliche Operator-Abfrage, weil
+    die Mandantensicht (PostgreSQL RLS) fremde Zeilen ausblendet."""
+    with operator_bypass(db):
+        return db.query(User.id).filter(User.username == username).first() is not None
+
+
+def email_taken(db: Session, email, tenant_id: Optional[str], *, strict: bool,
+                exclude_user_id: Optional[str] = None) -> bool:
+    """True, wenn ein anderes, nicht geloeschtes Konto derselben Firma die
+    Adresse traegt. Ohne strikte Mandantentrennung zaehlen -- wie in der
+    Benutzerliste -- auch Konten ohne Firma dazu."""
+    wanted = normalize_email(email)
+    if not wanted:
+        return False
+    tenant = str(tenant_id or "").strip()
+    without_tenant = or_(User.tenant_id.is_(None), func.trim(User.tenant_id) == "")
+    if not tenant:
+        scope = without_tenant
+    elif strict:
+        scope = User.tenant_id == tenant
+    else:
+        scope = or_(User.tenant_id == tenant, without_tenant)
+    query = db.query(User.id).filter(
+        User.deleted_at.is_(None), scope, func.lower(func.trim(User.email)) == wanted,
+    )
+    if exclude_user_id:
+        query = query.filter(User.id != exclude_user_id)
+    # Der Mandantenfilter steht ausdruecklich in der Abfrage (auch fuer ein
+    # Betreiberkonto, das fuer eine andere Firma anlegt).
+    with operator_bypass(db):
+        return query.first() is not None
+
+
+def assert_username_free(db: Session, username: str) -> None:
+    if username_taken(db, username):
+        raise HTTPException(status_code=409, detail=USERNAME_TAKEN_MESSAGE)
+
+
+def assert_email_free(db: Session, email, tenant_id: Optional[str], *, strict: bool,
+                      exclude_user_id: Optional[str] = None) -> None:
+    if email_taken(db, email, tenant_id, strict=strict, exclude_user_id=exclude_user_id):
+        raise HTTPException(status_code=409, detail=EMAIL_TAKEN_MESSAGE)
 
 
 def get_current_tenant_id(
