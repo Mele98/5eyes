@@ -37,6 +37,7 @@ const STARTUP_REASONS = Object.freeze({
   TENANT_KEK_UNAVAILABLE: ['tenant_kek_unavailable', false],
   DEPLOYMENT_MODE_INVALID: ['deployment_mode_invalid', false],
   AUTHENTICATION_GUARD_UNAVAILABLE: ['auth_guard_unavailable', true],
+  PRE_MIGRATION_BACKUP_FAILED: ['pre_migration_backup_failed', true],
   BACKEND_STARTUP_FAILED: ['backend_startup_failed', true],
 });
 

@@ -132,6 +132,30 @@ Wenn `db_use_sqlcipher=true` aktiv ist:
 
 ---
 
+## Nachholen und Sicherung vor einer Migration (K-11)
+
+**Nachholen.** Das taegliche Backup laeuft zur konfigurierten Uhrzeit nur, wenn
+die App dann offen ist. Ein verpasster Termin wird nachgeholt: beim Start und
+danach alle 15 Minuten prueft der Scheduler (`backup_scheduler.run_backup_if_due`),
+ob seit dem juengsten faelligen Termin eine erfolgreiche Sicherung vorliegt
+(Backup-Datei mit SHA256-Sidecar, Zeitpunkt aus dem Dateinamen). Fehlt sie,
+laeuft genau ein Backup; eine Sperre verhindert Doppellaeufe (Takt gegen
+03:00-Job). Schlaegt das Nachholen fehl, wird fruehestens nach einer Stunde
+erneut versucht (ein Alarm je Versuch, nicht je Takt).
+
+**Vor einer Migration.** Beim Desktop-Start wird die SQLite-Datenbank gesichert,
+BEVOR das Schema migriert wird -- wenn sie Daten enthaelt und ihr Schema-Stand
+(`PRAGMA user_version`, gesetzt nach jeder erfolgreichen Migration) nicht dem
+Programmstand entspricht, also beim ersten Start nach einem Update. Die
+Sicherung wird geprueft (Datei, Pruefsumme, `integrity_check`). Laesst sie sich
+nicht schreiben oder nicht belegen, startet Ares nicht und die Datenbank bleibt
+unveraendert (`PRE_MIGRATION_BACKUP_FAILED`, Meldung in der Desktop-App).
+`backup_enabled=false` schaltet auch diese Sicherung ab (Warnung im Log).
+PostgreSQL (Serverprofil): keine Datei -- dort gilt das Sicherungsverfahren des
+Betreibers vor dem Migrator-Lauf.
+
+---
+
 ## Was passiert wenn ein Backup fehlschlaegt
 
 Im Scheduler-Pfad (`backup_scheduler._run_backup_job`):
