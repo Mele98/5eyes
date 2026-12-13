@@ -18669,6 +18669,89 @@
         "title": "ProductEvidenceApprovalRequest",
         "type": "object"
       },
+      "ProductEvidenceImportError": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "evidence_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Kind"
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "product_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Id"
+          }
+        },
+        "required": [
+          "index",
+          "detail"
+        ],
+        "title": "ProductEvidenceImportError",
+        "type": "object"
+      },
+      "ProductEvidenceImportRequest": {
+        "description": "K-28 (H-282): Sammelimport von Produktnachweisen. Jede Zeile wird\neinzeln geprueft (ProductEvidenceImportItem); fehlerhafte Zeilen\nblockieren die uebrigen nicht. Es entstehen nur Entwuerfe -- die\nFreigabe (Vier Augen) bleibt der eigene Schritt.",
+        "properties": {
+          "items": {
+            "items": {
+              "type": "object"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ProductEvidenceImportRequest",
+        "type": "object"
+      },
+      "ProductEvidenceImportResponse": {
+        "properties": {
+          "created": {
+            "items": {
+              "$ref": "#/components/schemas/ProductEvidenceItemResponse"
+            },
+            "title": "Created",
+            "type": "array"
+          },
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/ProductEvidenceImportError"
+            },
+            "title": "Errors",
+            "type": "array"
+          }
+        },
+        "required": [
+          "created",
+          "errors"
+        ],
+        "title": "ProductEvidenceImportResponse",
+        "type": "object"
+      },
       "ProductEvidenceIssue": {
         "properties": {
           "evidence_kind": {
@@ -52327,6 +52410,53 @@
           }
         ],
         "summary": "Resolve Product Reference Data",
+        "tags": [
+          "Produkte"
+        ]
+      }
+    },
+    "/products/evidence/import": {
+      "post": {
+        "description": "K-28 (H-282): Sammelimport. Jede Zeile in eigenem Savepoint mit denselben\nRegeln wie der Einzelweg; Fehler werden je Zeile gemeldet, nur Entwuerfe.",
+        "operationId": "import_product_evidence_products_evidence_import_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductEvidenceImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductEvidenceImportResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Import Product Evidence",
         "tags": [
           "Produkte"
         ]
