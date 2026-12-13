@@ -330,7 +330,10 @@ GOLDEN_SORTED_TABLES_SHA256 = "5c769a82622836c612237d06743ad813177ea0059ff1bc68e
 # (Feld-Diff: 145 hinzugefuegte, 0 entfernte Zeilen).
 # Merge Vier-Augen + B7 + B6: B6-Routen zusaetzlich zum Merge-Pin von B7.
 # Merge Vier-Augen + B8: wie B6-Merge-Pin.
-GOLDEN_OPENAPI_SHA256 = "9d58faa58a60d2116563f9cd4fdee6d58b6bb5fe0373580c656038a615c34918"
+# A-8 (H-283): AllocationSimulationResponse um ``projection_basis`` (optional) und
+# ``goal_outflow_series_rappen`` (Default []) ergaenzt; kein Pfad, kein bestehendes
+# Feld geaendert (Feld-Diff: 18 hinzugefuegte, 0 entfernte Zeilen).
+GOLDEN_OPENAPI_SHA256 = "590b14207cd6c58138dc6990578cfb8a3ee36395a8ade3965e3b9a8040c1c393"
 
 _PROBE = """
 import hashlib, json

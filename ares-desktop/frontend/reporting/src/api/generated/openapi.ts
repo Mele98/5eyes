@@ -8302,10 +8302,14 @@ export interface components {
             downside_series_rappen: number[];
             /** External Reserve Balance Series Rappen */
             external_reserve_balance_series_rappen?: number[];
+            /** Goal Outflow Series Rappen */
+            goal_outflow_series_rappen?: number[];
             /** Horizon Years */
             horizon_years: number;
             /** Inflation Series Bps */
             inflation_series_bps: number[];
+            /** Projection Basis */
+            projection_basis?: string | null;
             /** Real Target Series Rappen */
             real_target_series_rappen: number[];
             /** Rebalance Mode */

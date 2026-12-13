@@ -265,6 +265,12 @@ beim Einfuehren, Toleranz 0).
 H-226 B3c v2: Inline-Handler als ``x-<ereignis>``-Attribute (Verteiler
 ``ares-actions.js``), Intro-Stile als Teil ``intro-screen.css`` (62/6839).
 Monolith gesenkt auf 3703/340939; alle geschrumpften Teile auf den neuen Stand gesenkt.
+
+A-8 (H-283, deterministische Projektion): ``buildCurrentBaselineProjection``
+aus ``ares-main-12.js`` nach ``ist-projection-gate.js`` verlegt und dort um die
+Zielabfluesse des Servers ergaenzt (IST-Vergleichslinie auf derselben Basis wie
+der SOLL-Hauptpfad). ``ares-main-12.js`` gesenkt auf 16590/911310;
+``ist-projection-gate.js`` 332/18567 (verlegte Funktion + 21 Zeilen Logik).
 """
 from __future__ import annotations
 
@@ -293,11 +299,11 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-09.js": (4937, 288120),
     "ares-main-10.js": (197, 10354),
     "ares-main-11.js": (29, 1531),
-    "ares-main-12.js": (16612, 912640),
+    "ares-main-12.js": (16590, 911310),
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
     "aa-chart.js": (316, 20541),
-    "ist-projection-gate.js": (288, 15951),
+    "ist-projection-gate.js": (332, 18567),
     "session-boundary.js": (150, 7494),
     "ist-projection-basis.js": (87, 4627),
     "unsaved-changes.js": (82, 4342),

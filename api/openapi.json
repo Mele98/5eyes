@@ -2516,6 +2516,13 @@
             "title": "External Reserve Balance Series Rappen",
             "type": "array"
           },
+          "goal_outflow_series_rappen": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Goal Outflow Series Rappen",
+            "type": "array"
+          },
           "horizon_years": {
             "title": "Horizon Years",
             "type": "integer"
@@ -2526,6 +2533,17 @@
             },
             "title": "Inflation Series Bps",
             "type": "array"
+          },
+          "projection_basis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Projection Basis"
           },
           "real_target_series_rappen": {
             "items": {

@@ -286,3 +286,47 @@ function renderOverviewProjectionSummary(config){
   }
   // G7 N-894-11: toter Projektions-KPI-Zweig entfernt.
 }
+// A-8: Der SOLL-Hauptpfad des Servers (simulation.target_mix_series_rappen) traegt
+// seit A-8 die Abfluesse aller Ausgabenziele (wie der Faecher der Pfadsimulation).
+// Die IST-Vergleichslinie zieht deshalb dieselben Zielabfluesse je Kalenderjahr ab
+// (simulation.goal_outflow_series_rappen[t] = Jahr start_year+t) -- sonst waere die
+// Differenz SOLL - IST um die Ziele verfaelscht. Aus dem Monolithen hierher verlegt.
+function istBaselineWithGoalOutflows(result,componentSeries,labels){
+  var sim=simulationPayload(result);
+  var out=sim&&Array.isArray(sim.goal_outflow_series_rappen)?sim.goal_outflow_series_rappen:[];
+  var start=Number(sim&&sim.start_year||0);
+  if(!out.length)return componentSeries;
+  return componentSeries.map(function(item,idx){
+    var year=labels&&labels[idx]!=null?Number(labels[idx]):start+idx;
+    var outflow=Number(out[year-start]||0);
+    if(!(outflow>0)||!item)return item;
+    return {
+      recurringNetRappen:Number(item.recurringNetRappen||0),
+      capitalNetRappen:Number(item.capitalNetRappen||0)-outflow,
+      netCashflowRappen:Number(item.netCashflowRappen||0)-outflow
+    };
+  });
+}
+function buildCurrentBaselineProjection(result,preferredYears,preferredLabels){
+  var years=projectionHorizonYears(result,preferredYears);
+  var labels=projectionYearLabels(result,years,preferredLabels);
+  var componentSeries=istBaselineWithGoalOutflows(result,resultCashflowProjectionComponentSeries(result,years,labels),labels);
+  var expectedReturnBps=currentMixExpectedReturnBps(result);
+  var projection=buildBaselineProjectionFromComponentSeries(
+    Number(result&&result.advisory_wealth_rappen||0),
+    componentSeries,
+    expectedReturnBps,
+    labels
+  );
+  projection.recurringNetCashflowRappen=currentRecurringNetCashflowRappen(result);
+  projection.capitalNetCashflowRappen=currentCapitalNetCashflowRappen(result);
+  projection.annualNetCashflowRappen=currentAnnualNetCashflowRappen(result);
+  projection.netCashflowSeriesRappen=componentSeries.map(function(item){return Number(item&&item.netCashflowRappen||0);});
+  projection.cashflowComponentSeries=componentSeries.slice();
+  projection.expectedReturnBps=expectedReturnBps;
+  // G7 N4: Start = Allokations-Beratungsvermoegen (Artefakt-Waehrung); Cashflows aus dem
+  // Engine-Ergebnis, sonst aus der Cashflow-Summary (deren Waehrung) -> nur bei Gleichheit eindeutig.
+  projection.currency=(result&&result.recurring_net_cashflow_rappen!=null)||!(projection.recurringNetCashflowRappen||projection.capitalNetCashflowRappen)
+    ? appCurrency() : sameCcy(appCurrency(),cashflowSummaryCurrency());
+  return projection;
+}

@@ -1504,6 +1504,14 @@ class AllocationSimulationResponse(BaseModel):
     # schlagen external_reserve_rappen dann NICHT erneut auf).
     reserve_accounting_basis: Optional[str] = None
     external_reserve_balance_series_rappen: list[int] = Field(default_factory=list)
+    # A-8: Vertrag der Serien oben. ``plan_scope_goal_outflows_v1``: die
+    # Abfluesse aller Ausgabenziele sind abgezogen (wie im Faecher der
+    # Pfadsimulation); Zusatz ``_after_wealth_tax``: nach modellierter
+    # Vermoegenssteuer. ``goal_outflow_series_rappen[t]`` = abgezogene
+    # Zielabfluesse im Kalenderjahr ``start_year + t`` -- fuer Konsumenten,
+    # die eine eigene Vergleichslinie auf derselben Basis rechnen.
+    projection_basis: Optional[str] = None
+    goal_outflow_series_rappen: list[int] = Field(default_factory=list)
 
 
 class GoalAnalysisResponse(BaseModel):
