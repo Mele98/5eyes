@@ -60,7 +60,7 @@ var API={
 def _run(script: str, extra_modules: tuple = ()) -> dict:
     if shutil.which("node") is None:
         pytest.skip("node binary not available")
-    code = HARNESS + MODULE_PATH.read_text(encoding="utf-8") + "\n" + "".join(
+    code = HARNESS + (FRONTEND / "user-messages.js").read_text(encoding="utf-8") + MODULE_PATH.read_text(encoding="utf-8") + "\n" + "".join(
         m.read_text(encoding="utf-8") + "\n" for m in extra_modules) + (
         "(async function(){\n" + script
         + "\nconsole.log(JSON.stringify({calls:calls,DOM:Object.keys(DOM).reduce(function(a,k){"

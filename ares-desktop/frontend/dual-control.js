@@ -87,9 +87,9 @@
     try {
       var parsed = e && e.body ? JSON.parse(e.body) : null;
       var d = parsed && parsed.detail;
-      if (d && typeof d === 'object' && d.reason_code) return REASONS[d.reason_code] || d.message || d.reason_code;
+      if (d && typeof d === 'object' && d.reason_code) return REASONS[d.reason_code] || AresUserMessages.cleanText(d.message, e.status);
     } catch (ignore) { /* kein JSON */ }
-    return (e && e.detail) || 'Aktion fehlgeschlagen.';
+    return (e && e.detail) || 'Aktion fehlgeschlagen.';  // e.detail: bereits deutsch (API-Schicht)
   }
 
   function setMessage(box, text, ok){

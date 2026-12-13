@@ -98,6 +98,7 @@
       "frontend/product-evidence.js",
       "frontend/admin-house-policy.js",
       "frontend/dual-control.js",
+      "frontend/user-messages.js",
       "frontend/presentation-rounding.js",
       "frontend/vendor/**/*",
       "frontend/reporting/dist/**/*",

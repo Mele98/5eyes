@@ -22,7 +22,7 @@ body{font-family:var(--f-s);}</style>
 <script src="./desktop-api.js"></script><script src="./ares-actions.js"></script>
 <script src="./trade-list-preview.js"></script>
 <script src="./goal-analysis-integrity.js"></script>
-<script src="./advisory-log-finma.js"></script><script src="./product-master-data.js"></script><script src="./product-evidence.js"></script><script src="./presentation-rounding.js"></script>
+<script src="./advisory-log-finma.js"></script><script src="./product-master-data.js"></script><script src="./product-evidence.js"></script><script src="./presentation-rounding.js"></script><script src="./user-messages.js"></script>
 <link rel="stylesheet" href="./ares.css"><link rel="stylesheet" href="./aa-chart.css">
 </head>
 <body>
@@ -1294,8 +1294,6 @@ body{font-family:var(--f-s);}</style>
 
     <!-- PAGE: REVIEW -->
     <div id="page-rv" class="page">
-      <!-- Bug-#13a (2026-06-07): 'Protokoll-Bausteine'-Button im Review-
-           Header oeffnet das Bibliotheks- + Auswahl-Modal. -->
       <div class="ph"><div><div class="ph-t">Review &amp; Abschluss</div><div class="ph-s">Entscheidung absichern &middot; Unterlagen erstellen &middot; Abschluss vorbereiten</div></div><div class="ph-r"><button class="btn-p" x-click="om('m-ne')">Entscheid protokollieren</button><button class="btn-g" x-click="printAnlagestrategie()">Anlagestrategie</button><details class="ph-more"><summary title="Weitere Abschluss-Optionen" aria-label="Weitere Abschluss-Optionen">⋯</summary><div class="ph-more-menu"><button class="btn" x-click="openBausteineModal();$closeDetails()">Protokoll-Bausteine</button><button class="btn" x-click="printAdvisoryProtocol();$closeDetails()">Protokoll drucken</button></div></details></div></div>
       <div class="strip" id="rv-alert-strip" style="display:none"></div>
       <div id="rv-decision-strip" style="display:none"></div>
@@ -3048,12 +3046,12 @@ body{font-family:var(--f-s);}</style>
           <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
             <select id="al-action-filter" class="fsel" style="font-size:12px;padding:3px 6px" x-change="loadAdminAuditLog(0)">
               <option value="">Alle Aktionen</option>
-              <option value="CREATE">CREATE</option>
-              <option value="UPDATE">UPDATE</option>
-              <option value="DELETE">DELETE</option>
-              <option value="LOGIN">LOGIN</option>
-              <option value="PASSWORD_RESET">PASSWORD_RESET</option>
-              <option value="EXPORT">EXPORT</option>
+              <option value="CREATE">Angelegt</option>
+              <option value="UPDATE">Geändert</option>
+              <option value="DELETE">Gelöscht</option>
+              <option value="LOGIN">Anmeldung</option>
+              <option value="PASSWORD_RESET">Passwort zurückgesetzt</option>
+              <option value="EXPORT">Export</option>
             </select>
             <input id="al-q-filter" class="fi" placeholder="Benutzer oder Tabelle suchen…" style="font-size:12px;width:200px" x-input="adminAuditFilterChanged()" x-keydown="$key('Enter');$prevent();loadAdminAuditLog(0)">
             <button class="btn-p" id="btn-al-load" x-click="loadAdminAuditLog(0)" style="font-size:12px;padding:3px 10px">Laden</button>
