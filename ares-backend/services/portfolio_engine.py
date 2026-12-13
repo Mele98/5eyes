@@ -73,7 +73,7 @@ from core.fx_freshness import (  # K1 E2E-03
 )
 from core.property_gate import effective_property_growth_bps, goal_funding_flag_counts, mortgage_projection_enabled, mortgages_without_interest_rate  # K1
 from services.wealth_cashflows import (
-    derive_tax_cashflow,
+    derive_tax_cashflow, report_wealth_tax_contract,  # A-4: ein Steuervertrag
     derive_wealth_cashflows, require_mortgage_interest_rates,  # K1 N-913-01
     mortgage_amortization_adjustment_series,
     mortgage_interest_adjustment_series,
@@ -3927,6 +3927,8 @@ def generate_target_allocation(
         total_liabilities_rappen=total_liabilities_rappen,
         external_foundation_projection=external_foundation_projection,
         reserve_release_series_rappen=reserve_ledger.release_series_rappen,
+        wealth_tax_contract=report_wealth_tax_contract(mandate, current_replaced_tax_series_rappen=initially_replaced_tax_projection,  # A-4
+                                                       target_replaced_tax_series_rappen=effective_tax_projection if initially_replaced_tax_projection else None),
     )
     # RISK-FALLBACK-CONTEXT-001: EIN Wert fuer die Methode, die diese
     # Allokation erzeugt hat -- er geht sowohl in die Modellbasis hier als
@@ -6051,6 +6053,8 @@ def build_target_payload_from_allocation(
         total_liabilities_rappen=total_liabilities_rappen,
         external_foundation_projection=external_foundation_projection,
         reserve_release_series_rappen=reserve_ledger.release_series_rappen,
+        wealth_tax_contract=report_wealth_tax_contract(mandate, target_replaced_tax_series_rappen=rebuild_effective_tax_projection, current_replaced_tax_series_rappen=_project_estimated_wealth_tax_cashflow(  # A-4
+            mandate, _tax_removal_wealth_basis_rappen(advisory_wealth_rappen, total_wealth_rappen), len(cashflow_projection_series_rappen), start_year=cashflow_totals["year"], inflation_series_bps=cf_inflation_series_bps, fx_source=fx_source, target_currency=target_currency)),
     )
     stored_optimizer_mode = str(
         getattr(allocation, "optimization_method", None) or "house_matrix"
