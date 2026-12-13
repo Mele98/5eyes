@@ -1,6 +1,6 @@
 """H-282 P2-6: keine internen Sperrgruende im Kundengespraech.
 
-Befund (Kaeuferpruefung, Beleg C:/tmp/audit-a-ui/shots/talk.png), am aktuellen
+Befund (Kaeuferpruefung, Beleg audit-a-ui/shots/talk.png), am aktuellen
 Stand nachgestellt: im Modus "Gespraech" (hud-calm.js, body.hc-talk) zeigte die
 Stammdatenseite dem Kunden "Gesperrt fuer Finalisierung und
 Vertragsunterzeichnung" mit "Zu tun: Berater: ..." und "Zu tun: Ein Firmen-Admin
