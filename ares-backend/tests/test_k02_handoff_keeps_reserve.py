@@ -112,3 +112,51 @@ def test_preview_equals_snapshot_with_reserve(session_factory, advisor_user, mon
     with session_factory() as session:
         handoff = _create(session, advisor_user)
     _assert_parity(preview, handoff)
+
+
+# -- C-H283-K02-01 (Codex): unbelegte Reserve sperrt statt still 0 --------------
+
+@pytest.mark.parametrize(("payload", "code"), [
+    ({"advisory_wealth_rappen": 100_000_000}, "HANDOFF_RESERVE_BASIS_MISSING"),
+    ({"investable_advisory_wealth_rappen": 75_000_000}, "HANDOFF_RESERVE_BASIS_MISSING"),
+    ({}, "HANDOFF_RESERVE_BASIS_MISSING"),
+    ({"advisory_wealth_rappen": 50_000_000, "investable_advisory_wealth_rappen": 75_000_000}, "HANDOFF_RESERVE_BASIS_INVALID"),
+    ({"advisory_wealth_rappen": -1, "investable_advisory_wealth_rappen": -1}, "HANDOFF_RESERVE_BASIS_INVALID"),
+])
+def test_unproven_reserve_basis_blocks_instead_of_reserve_zero(payload, code):
+    from services.portfolio_handoff import HandoffReserveBasisError, _strategy_reserve_rappen
+
+    with pytest.raises(HandoffReserveBasisError, match=code) as exc:
+        _strategy_reserve_rappen(payload)
+    assert exc.value.reason_code == code
+
+
+def test_proven_reserve_basis_still_yields_the_reserve():
+    from services.portfolio_handoff import _strategy_reserve_rappen
+
+    assert _strategy_reserve_rappen({"advisory_wealth_rappen": 1_000_000, "investable_advisory_wealth_rappen": 770_000}) == 230_000
+    assert _strategy_reserve_rappen({"advisory_wealth_rappen": 1_000_000, "investable_advisory_wealth_rappen": 1_000_000}) == 0
+
+
+@pytest.mark.parametrize("missing", ["advisory_wealth_rappen", "investable_advisory_wealth_rappen"])
+def test_preview_and_creation_refuse_with_typed_409(session_factory, advisor_user, monkeypatch, missing):
+    _seed_mandate_and_run(session_factory, advisor_user)
+    _add_cash(session_factory, value=300_000)
+    payload = _with_reserve(_DEPOT, advisory=1_000_000, investable=770_000)
+    payload.pop(missing)
+    _patch(monkeypatch, payload)
+
+    with session_factory() as session:
+        with pytest.raises(Exception) as previewed:
+            _preview(session, advisor_user)
+    assert getattr(previewed.value, "status_code", None) == 409, previewed.value
+    assert previewed.value.detail["reason_code"] == "HANDOFF_RESERVE_BASIS_MISSING"
+    with session_factory() as session:
+        with pytest.raises(Exception) as created:
+            _create(session, advisor_user)
+    detail = getattr(created.value, "detail", None)
+    assert getattr(created.value, "status_code", None) == 409, created.value
+    assert detail["reason_code"] == "HANDOFF_RESERVE_BASIS_MISSING"
+    with session_factory() as session:
+        from models.portfolio_handoff import PortfolioHandoff
+        assert session.query(PortfolioHandoff).count() == 0
