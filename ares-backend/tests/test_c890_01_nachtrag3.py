@@ -103,7 +103,7 @@ def test_every_client_facing_report_route_blocks_without_policy_binding(client, 
         from models.client_login import ClientLogin
 
         db.add(User(id="cl-1", username="cl-1", password_hash="x", full_name="Kunde", role="client",
-                    is_active=1, tenant_id=TENANT, created_at=NOW, updated_at=NOW))
+                    credentials_set_by="self", is_active=1, tenant_id=TENANT, created_at=NOW, updated_at=NOW))
         db.add(ClientLogin(id="cll-1", user_id="cl-1", client_id="c-1", created_by="adm-1", created_at=NOW,
                            is_active=1))
         db.commit()

@@ -330,7 +330,10 @@ GOLDEN_SORTED_TABLES_SHA256 = "5c769a82622836c612237d06743ad813177ea0059ff1bc68e
 # (Feld-Diff: 145 hinzugefuegte, 0 entfernte Zeilen).
 # Merge Vier-Augen + B7 + B6: B6-Routen zusaetzlich zum Merge-Pin von B7.
 # Merge Vier-Augen + B8: wie B6-Merge-Pin.
-GOLDEN_OPENAPI_SHA256 = "9d58faa58a60d2116563f9cd4fdee6d58b6bb5fe0373580c656038a615c34918"
+# K-27: POST /clients/{client_id}/client-login/activation neu; Beschreibung von
+# POST /clients/{client_id}/client-login ohne Passwortfeld (Body bleibt freies
+# Objekt, kein Schemafeld geaendert). Feld-Diff: 47 hinzugefuegte, 1 entfernte Zeile.
+GOLDEN_OPENAPI_SHA256 = "d96e1b8311282c6e910cbf338d567dc0703b84495e389de901999cb33a3c5999"
 
 _PROBE = """
 import hashlib, json

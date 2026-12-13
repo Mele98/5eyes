@@ -1012,6 +1012,10 @@
    "get_current_user",
    "require_advisor"
   ],
+  "POST /clients/{client_id}/client-login/activation": [
+   "get_current_user",
+   "require_advisor"
+  ],
   "POST /clients/{client_id}/erase": [
    "get_current_user",
    "require_admin"

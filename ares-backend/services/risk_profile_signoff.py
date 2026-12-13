@@ -759,8 +759,13 @@ def record_signoff(
     expected_override_decision_id: str | None = None,
     expect_signoff: bool = False,
     expected_signoff_id: str | None = None,
+    signer_credential: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Erfasst einen RiskProfileSignoffV1 fuer das aktuelle Assessment.
+
+    K-27: eine Portalsignatur (``METHOD_PORTAL``) verlangt ``signer_credential``
+    (Herkunft der Zugangsdaten des Kunden, ``services.client_portal_access``);
+    der Nachweis steht im Audit-Eintrag der Signatur und in der Antwort.
 
     Fail-closed: jede Unstimmigkeit (fremde/fehlende/manipulierte Decision,
     Projektion weicht ab, veraltete Erwartungswerte, paralleler Override)
@@ -774,6 +779,16 @@ def record_signoff(
 
     if method not in EVIDENCE_BY_METHOD:
         raise ValueError(f"Unbekannte Signaturmethode {method!r}")
+    # K-27: fail-closed -- keine Portalsignatur ohne Nachweis, dass der Kunde
+    # sein Passwort selbst gesetzt hat (der Berater es also nicht kennt).
+    if method == METHOD_PORTAL and not (
+        signer_credential and signer_credential.get("credentials_set_by") == "self"
+    ):
+        raise DomainError(
+            "CLIENT_ACTIVATION_REQUIRED",
+            "Portalsignatur nur mit vom Kunden selbst gesetzten Zugangsdaten.",
+            http_status=403,
+        )
     mandate_id = mandate.id
     try:
         ra = _current_risk_assessment_or_none(db, mandate_id, for_update=True)
@@ -952,6 +967,8 @@ def record_signoff(
         )
 
     snapshot = signoff_snapshot(signoff, decision_verified=decision_verified)
+    if method == METHOD_PORTAL:
+        snapshot["signer_credential"] = signer_credential
     advisory_log_id = None
     try:
         db.add(signoff)
@@ -1009,6 +1026,7 @@ def record_signoff(
         "override_decision_verified": decision_verified,
         "previous_signoff_id": previous_signoff_id,
         "advisory_log_id": advisory_log_id,
+        "signer_credential": signer_credential if method == METHOD_PORTAL else None,
     }
 
 

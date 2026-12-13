@@ -33,6 +33,7 @@ from models.users import User
 from services.recommendation_release_gate import assert_contract_layer_release_eligible  # H-179 L2/L3
 from services.audit import release_block_audit
 from services.auth import (
+    client_signer_credential_evidence,
     extract_client_ip,
     get_current_user,
     get_linked_client_for_user_or_404,
@@ -371,7 +372,11 @@ def client_confirm_onsite_signature(
     """Kundeneigener Faktor: der eingeloggte Kunde bestaetigt Code, angezeigten
     Dokument-Hash und Einwilligung auf seinem eigenen Geraet."""
     client = get_linked_client_for_user_or_404(current_user, db)
-    actor = svc.CustomerActor(user_id=current_user.id, role=str(current_user.role), linked_client_id=client.id)
+    # K-27: nur mit selbst gesetzten Zugangsdaten (sonst 403, Code bleibt unverbraucht).
+    actor = svc.CustomerActor(
+        user_id=current_user.id, role=str(current_user.role), linked_client_id=client.id,
+        credential_evidence=client_signer_credential_evidence(current_user),
+    )
     # Fremde Vorgaenge sind fuer den Kunden unsichtbar (kein Leak, und ein
     # Fremder kann den Code des echten Kunden nicht verbrauchen).
     if svc.load_transaction(db, transaction_id).client_id != client.id:
