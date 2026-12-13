@@ -265,6 +265,9 @@ beim Einfuehren, Toleranz 0).
 H-226 B3c v2: Inline-Handler als ``x-<ereignis>``-Attribute (Verteiler
 ``ares-actions.js``), Intro-Stile als Teil ``intro-screen.css`` (62/6839).
 Monolith gesenkt auf 3703/340939; alle geschrumpften Teile auf den neuen Stand gesenkt.
+K-44 (UX-03): Passwort-Hilfe als Ansicht in der Anmeldung im neuen Modul
+``login-password-help.js`` (geladen ueber desktop-api.js); openResetRequest
+delegiert nur noch, doResetRequest entfaellt -> ``ares-main-07.js`` gesenkt auf 78/6001.
 """
 from __future__ import annotations
 
@@ -288,7 +291,7 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-04.js": (115, 10597),
     "ares-main-05.js": (95, 8246),
     "ares-main-06.js": (14, 1152),
-    "ares-main-07.js": (96, 7330),
+    "ares-main-07.js": (78, 6001),
     "ares-main-08.js": (165, 10161),
     "ares-main-09.js": (4937, 288120),
     "ares-main-10.js": (197, 10354),

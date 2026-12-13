@@ -22,7 +22,9 @@ def test_password_reset_link_and_modal():
 
 def test_reset_request_and_confirm_call_backend():
     html = _html()
-    assert "'/auth/password-reset/request'" in html
+    # K-44: die Anfrage sendet die Passwort-Hilfe in der Anmeldung (eigenes Modul).
+    help_view = (HTML_PATH.parent / "login-password-help.js").read_text(encoding="utf-8")
+    assert "'/auth/password-reset/request'" in help_view
     assert "'/auth/password-reset/confirm'" in html
     assert "new_password:pw" in html  # korrektes Feld fuer den Confirm-Endpoint
 
