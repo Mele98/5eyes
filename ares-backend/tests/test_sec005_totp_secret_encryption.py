@@ -245,7 +245,7 @@ def test_full_setup_enable_login_flow_with_tenant_scoped_encrypted_secret(sessio
 
             base_t = time.time()
             code = totp.totp_at(secret, base_t)
-            enable = client.post("/auth/2fa/enable", json={"code": code}, headers=headers)
+            enable = client.post("/auth/2fa/enable", json={"code": code, "current_password": "pw"}, headers=headers)
             assert enable.status_code == 200
 
             # Voller Kreis: erneuter Login MIT 2FA-Code funktioniert -- das
