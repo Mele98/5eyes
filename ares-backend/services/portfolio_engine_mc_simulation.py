@@ -1244,6 +1244,7 @@ def _year_index_for_goal(goal: Goal, start_year: int, horizon_years: int) -> int
 
 
 _EXPENSE_GOAL_TYPES = ("Einmalige_Ausgabe", "Wiederkehrende_Ausgabe", "Pensionsausgabe")
+_WEALTH_GOAL_TYPES = ("Kapitalerhalt", "Vermoegensziel")
 
 
 def _goal_metric_helpers() -> SimpleNamespace:
@@ -1373,6 +1374,28 @@ def _goal_scope_outflow_plan(
             "own_by_column": {i + 1: value for i, value in enumerate(series) if value > 0},
             "rank_by_column": {i + 1: rank_series[i] for i, value in enumerate(series) if value > 0},
         }
+    # A-6: Vermoegensziele (Solver: target_kind "wealth_at_t") auf dem Scope der
+    # Ausgabenziele mit Rang <= eigenem Rang (Gleichrang inklusive), ohne
+    # eigenen Abfluss -- wie ``goal_liabilities.goals_to_liabilities``. Dieser
+    # Scope ist stets der eines Ausgabenziels (kein neuer Pfad); ohne hoeher
+    # oder gleich priorisierte Ausgaben bleibt das Ziel auf dem Hauptpfad.
+    # Rendite- und Maximierungsziele sind scope-unabhaengig (TWR, wie Solver).
+    for goal in goals:
+        if helpers._norm_text(goal.goal_type) not in _WEALTH_GOAL_TYPES:
+            continue
+        rank = _goal_rank(goal)
+        scope = [0] * horizon
+        for _sibling, sibling_rank, sibling_series in own:
+            if sibling_rank <= rank:
+                for i, value in enumerate(sibling_series):
+                    scope[i] += value
+        if not any(scope):
+            continue
+        key = tuple(scope)
+        if key not in scope_index:
+            scope_index[key] = len(scopes)
+            scopes.append(scope)
+        plan[str(goal.id)] = {"scope": scope_index[key], "due_columns": (), "own_total_rappen": 0}
     return scopes, plan
 
 
@@ -1719,7 +1742,16 @@ def _monte_carlo_goal_summary(
                 funded_ratio_pct=funded_ratio_pct,
                 hardness_key=hardness_key,
             )
-    elif goal_type in ("Kapitalerhalt", "Vermoegensziel"):
+    elif goal_type in _WEALTH_GOAL_TYPES:
+        # A-6: Vermoegensziel nach den Abfluessen hoeher (und gleich)
+        # priorisierter Ausgabenziele -- Scope-Pfad statt Hauptpfad, auch fuer
+        # den Gesamtvermoegens-Pfad. Fehlt ein Scope, gilt der Hauptpfad.
+        wealth_scope = (goal_scope or {}).get("plan", {}).get(str(goal.id))
+        if wealth_scope is not None:
+            scaled_values = list(goal_scope["paths"][wealth_scope["scope"]][index])
+            p10, p25, p50, p90 = (_percentile(scaled_values, q) for q in (0.10, 0.25, 0.50, 0.90))
+            if total_path_values_by_year is not None and goal_scope.get("total_paths"):
+                total_path_values_by_year = goal_scope["total_paths"][wealth_scope["scope"]]
         probability_factor = _goal_probability_factor(goal)
         target = int(round(
             _goal_target_wealth_rappen(goal, index, inflation_series_bps)
@@ -2205,6 +2237,15 @@ def _run_allocation_monte_carlo(
         [[] for _ in range(horizon_years + 1)] for _ in goal_scope_outflows
     ]
     scope_rebalance = (rebalance_mode, targets, minimums, maximums, transaction_cost_bps)
+    # A-6: dieselben Scopes auf den Gesamtvermoegens-Pfaden (F23), fuer
+    # Gesamtvermoegensziele und den Gesamtvermoegens-Faecher (Plan-Scope, A-3).
+    total_scope_count = len(goal_scope_outflows) if total_summary is not None else 0
+    total_target_scope_by_year: list[list[list[int]]] = [
+        [[] for _ in range(horizon_years + 1)] for _ in range(total_scope_count)
+    ]
+    total_current_scope_by_year: list[list[list[int]]] = [
+        [[] for _ in range(horizon_years + 1)] for _ in range(total_scope_count)
+    ]
 
     for _simulation_idx in range(simulations):
         current_values = {key: max(0, int(advisory_summary.amounts_rappen.get(key, 0))) for key in BUCKET_FIELDS}
@@ -2268,6 +2309,11 @@ def _run_allocation_monte_carlo(
         for scope_idx in range(len(goal_scope_outflows)):
             target_scope_by_year[scope_idx][0].append(target_by_year[0][-1])
             current_scope_by_year[scope_idx][0].append(current_by_year[0][-1])
+        total_target_scope_states = [[dict(total_target_values), total_target_deficit] for _ in range(total_scope_count)]
+        total_current_scope_states = [[dict(total_current_values), total_current_deficit] for _ in range(total_scope_count)]
+        for scope_idx in range(total_scope_count):
+            total_target_scope_by_year[scope_idx][0].append(total_target_by_year[0][-1])
+            total_current_scope_by_year[scope_idx][0].append(total_current_by_year[0][-1])
 
         current_start = max(1, sum(current_values.values()))
         target_start = max(1, sum(target_values.values()))
@@ -2452,20 +2498,31 @@ def _run_allocation_monte_carlo(
                 _scope_year_step(c_state, year_growth, int(contribution or 0) - outflow, rebalance=None)
                 current_scope_by_year[scope_idx][year_index].append(sum(c_state[0].values()) - c_state[1])
             if total_current_values is not None:
-                total_current_by_year[year_index].append(
-                    sum(total_current_values.values())
-                    - total_current_deficit
-                    + foundation_property_series[year_index]
+                foundation_net = (
+                    foundation_property_series[year_index]
                     + foundation_pledged_asset_series[year_index]
                     - foundation_liability_series[year_index]
+                )
+                total_current_by_year[year_index].append(
+                    sum(total_current_values.values()) - total_current_deficit + foundation_net
                 )
                 total_target_by_year[year_index].append(
-                    sum(total_target_values.values())
-                    - total_target_deficit
-                    + foundation_property_series[year_index]
-                    + foundation_pledged_asset_series[year_index]
-                    - foundation_liability_series[year_index]
+                    sum(total_target_values.values()) - total_target_deficit + foundation_net
                 )
+                # A-6: Gesamtvermoegens-Scope-Pfade wie der Gesamtpfad oben
+                # (Cashflow ohne Reserve-Freigabe, SOLL mit Rebalancing), minus Scope-Abfluss.
+                for scope_idx, outflows in enumerate(goal_scope_outflows):
+                    cashflow = int(contribution or 0) - int(outflows[year_index - 1])
+                    t_state = total_target_scope_states[scope_idx]
+                    _scope_year_step(t_state, year_growth, cashflow, rebalance=scope_rebalance)
+                    total_target_scope_by_year[scope_idx][year_index].append(
+                        sum(t_state[0].values()) - t_state[1] + foundation_net
+                    )
+                    c_state = total_current_scope_states[scope_idx]
+                    _scope_year_step(c_state, year_growth, cashflow, rebalance=None)
+                    total_current_scope_by_year[scope_idx][year_index].append(
+                        sum(c_state[0].values()) - c_state[1] + foundation_net
+                    )
 
         # Sprint U-P1 Fix C1: Pfad-Indizierung explizit via _simulation_idx
         # statt [-1]. Vorher: target_by_year[1][-1] funktionierte zufaellig
@@ -2540,7 +2597,8 @@ def _run_allocation_monte_carlo(
             start_year=start_year,
             horizon_years=horizon_years,
             policy=policy,
-            goal_scope={"plan": goal_scope_plan, "paths": target_scope_by_year},
+            goal_scope={"plan": goal_scope_plan, "paths": target_scope_by_year,
+                        "total_paths": total_target_scope_by_year},
         )
         for goal in goals
     ]
@@ -2558,7 +2616,8 @@ def _run_allocation_monte_carlo(
             start_year=start_year,
             horizon_years=horizon_years,
             policy=policy,
-            goal_scope={"plan": goal_scope_plan, "paths": current_scope_by_year},
+            goal_scope={"plan": goal_scope_plan, "paths": current_scope_by_year,
+                        "total_paths": total_current_scope_by_year},
         )
         for goal in goals
     ]
@@ -2569,10 +2628,15 @@ def _run_allocation_monte_carlo(
     # Pfad ohne Zielabfluesse: ein Ziel konnte 0 % Erfolg und das Mandat
     # zugleich 0 % Verzehrrisiko und einen wachsenden Faecher zeigen.
     target_fan_by_year, current_fan_by_year = target_by_year, current_by_year
+    # A-6: der Gesamtvermoegens-Faecher (F23) folgt derselben Regel.
+    total_target_fan_by_year, total_current_fan_by_year = total_target_by_year, total_current_by_year
     plan_scope = _plan_scope_index(goal_scope_outflows)
     if plan_scope is not None:
         target_fan_by_year = target_scope_by_year[plan_scope]
         current_fan_by_year = current_scope_by_year[plan_scope]
+        if total_scope_count:
+            total_target_fan_by_year = total_target_scope_by_year[plan_scope]
+            total_current_fan_by_year = total_current_scope_by_year[plan_scope]
         target_depletion_offsets = _depletion_offsets_from_columns(target_fan_by_year, target_start_flags)
         current_depletion_offsets = _depletion_offsets_from_columns(current_fan_by_year, current_start_flags)
 
@@ -2610,22 +2674,22 @@ def _run_allocation_monte_carlo(
         # F23: Total-Vermoegen-Pfade (Gesamtvermoegen, Liabilities mit Lebensluecke).
         # Leer wenn der Aufrufer kein total_summary uebergeben hat.
         "total_current_p10_series_rappen": (
-            [_percentile(values, 0.10) for values in total_current_by_year] if has_total_paths else []
+            [_percentile(values, 0.10) for values in total_current_fan_by_year] if has_total_paths else []
         ),
         "total_current_p50_series_rappen": (
-            [_percentile(values, 0.50) for values in total_current_by_year] if has_total_paths else []
+            [_percentile(values, 0.50) for values in total_current_fan_by_year] if has_total_paths else []
         ),
         "total_current_p90_series_rappen": (
-            [_percentile(values, 0.90) for values in total_current_by_year] if has_total_paths else []
+            [_percentile(values, 0.90) for values in total_current_fan_by_year] if has_total_paths else []
         ),
         "total_target_p10_series_rappen": (
-            [_percentile(values, 0.10) for values in total_target_by_year] if has_total_paths else []
+            [_percentile(values, 0.10) for values in total_target_fan_by_year] if has_total_paths else []
         ),
         "total_target_p50_series_rappen": (
-            [_percentile(values, 0.50) for values in total_target_by_year] if has_total_paths else []
+            [_percentile(values, 0.50) for values in total_target_fan_by_year] if has_total_paths else []
         ),
         "total_target_p90_series_rappen": (
-            [_percentile(values, 0.90) for values in total_target_by_year] if has_total_paths else []
+            [_percentile(values, 0.90) for values in total_target_fan_by_year] if has_total_paths else []
         ),
         "current_annualized_return_p50_bps": _percentile(current_annualized_returns, 0.50),
         "target_annualized_return_p50_bps": _percentile(target_annualized_returns, 0.50),
