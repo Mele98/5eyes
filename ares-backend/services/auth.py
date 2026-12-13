@@ -732,9 +732,14 @@ def require_admin(current_user: User = Depends(get_current_user)) -> User:
     (vorher seit Sprint T4 "Erweiterung von Admin"); sie hat ihren eigenen
     Bereich (``require_super_admin``: Provisioning, Schattenvergleich-Aggregat).
     Im Mehrfirmenbetrieb (strict_tenant_isolation) bleibt sie wie bisher
-    zugelassen (Plattformbetreiber fuer installationsweite und globale Daten);
-    die feinere Trennung firmengebundener Endpunkte dort ist ein offener,
-    dokumentierter Punkt des noch nicht freigegebenen Tier-2-Betriebs."""
+    zugelassen (Plattformbetreiber fuer installationsweite und globale Daten).
+
+    K-30: ``require_admin`` allein reicht im Mehrfirmenbetrieb NICHT fuer
+    Funktionen, die die ganze Installation betreffen (Logs, Sicherungen,
+    Datenbank-Wartung, Demo-Systemfall, Marktdaten-Betrieb) -- diese Routen
+    haengen an ``require_installation_operator``. Ob eine ``/admin``-Route
+    firmengebunden oder installationsweit ist, haelt
+    ``tests/fixtures/k30_installation_scope.json`` abschliessend fest."""
     if current_user.role == "admin" or _platform_operator_for_global_data(current_user):
         return current_user
     raise HTTPException(status_code=403, detail="Nur für Administratoren")
@@ -902,6 +907,38 @@ def require_admin_global_reference_writer(
     if getattr(current_user, "role", None) != "super_admin" and _effective_strict_tenant_isolation(_config.settings):
         raise HTTPException(status_code=403, detail="Globale Referenzdaten erfordern den Plattformbetreiber.")
     return _granted_global_writer(db, current_user)
+
+
+INSTALLATION_OPERATOR_REQUIRED_DETAIL = (
+    "Diese Funktion betrifft die ganze Installation und ist im Mehrfirmenbetrieb "
+    "dem Plattformbetreiber vorbehalten."
+)
+
+
+def is_installation_operator(current_user: User) -> bool:
+    """K-30: darf dieses Konto Funktionen der ganzen Installation nutzen?
+
+    Einzelfirmenbetrieb (Tier 1/3, Desktop): der Firmen-Admin betreibt die
+    ganze Installation -- unveraendert. Mehrfirmenbetrieb
+    (strict_tenant_isolation / Tier 2 / tenancy_mode=multi): ausschliesslich
+    der Plattformbetreiber (``super_admin``), nie ein Firmen-Admin."""
+    role = getattr(current_user, "role", None)
+    if _effective_strict_tenant_isolation(_config.settings):
+        return role == "super_admin"
+    return role == "admin"
+
+
+def require_installation_operator(current_user: User = Depends(require_admin)) -> User:
+    """K-30 (Kaeuferpruefung H-282): EINE zentrale Sperre fuer alles, was nicht
+    an eine Firma gebunden ist -- Anwendungs-Logs, Speicherorte, Sicherungen
+    (Liste/Erstellen), Datenbank-Pruefung und -Optimierung, Support-Bundle,
+    Demo-Systemfall (Anlegen/Loeschen) und der Betrieb der Marktdaten-/Preis-
+    Pipeline. Baut auf ``require_admin`` auf (Rolle in Tier 1/3 unveraendert);
+    im Mehrfirmenbetrieb 403 fuer den Firmen-Admin: ein Prozess, eine Logdatei,
+    eine Datenbankdatei und ein Sicherungsordner gehoeren dort allen Firmen."""
+    if not is_installation_operator(current_user):
+        raise HTTPException(status_code=403, detail=INSTALLATION_OPERATOR_REQUIRED_DETAIL)
+    return current_user
 
 
 def require_audit_chain_verifier(current_user: User = Depends(get_current_user)) -> User:

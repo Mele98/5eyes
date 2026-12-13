@@ -197,7 +197,8 @@
   ],
   "GET /admin/market-data/status": [
    "get_current_user",
-   "require_admin"
+   "require_admin",
+   "require_installation_operator"
   ],
   "GET /admin/optimizer-policies": [
    "get_current_user",
@@ -209,11 +210,13 @@
   ],
   "GET /admin/prices/mapping-gaps": [
    "get_current_user",
-   "require_admin"
+   "require_admin",
+   "require_installation_operator"
   ],
   "GET /admin/prices/status": [
    "get_current_user",
-   "require_admin"
+   "require_admin",
+   "require_installation_operator"
   ],
   "GET /admin/reference-packages": [
    "get_current_user",
@@ -249,7 +252,8 @@
   ],
   "GET /admin/system/backups": [
    "get_current_user",
-   "require_admin"
+   "require_admin",
+   "require_installation_operator"
   ],
   "GET /admin/system/compliance": [
    "get_current_user",
@@ -257,19 +261,23 @@
   ],
   "GET /admin/system/db/integrity": [
    "get_current_user",
-   "require_admin"
+   "require_admin",
+   "require_installation_operator"
   ],
   "GET /admin/system/logs/recent": [
    "get_current_user",
-   "require_admin"
+   "require_admin",
+   "require_installation_operator"
   ],
   "GET /admin/system/market-data/provider-health": [
    "get_current_user",
-   "require_admin"
+   "require_admin",
+   "require_installation_operator"
   ],
   "GET /admin/system/market-data/purge-history": [
    "get_current_user",
-   "require_admin"
+   "require_admin",
+   "require_installation_operator"
   ],
   "GET /admin/system/optimizer-mode": [
    "get_current_user",
@@ -277,7 +285,8 @@
   ],
   "GET /admin/system/paths": [
    "get_current_user",
-   "require_admin"
+   "require_admin",
+   "require_installation_operator"
   ],
   "GET /admin/system/shadow-comparison-aggregate": [
    "get_current_user",
@@ -854,7 +863,8 @@
   ],
   "POST /admin/optimizer-policies": [
    "get_current_user",
-   "require_admin"
+   "require_admin",
+   "require_admin_global_reference_writer"
   ],
   "POST /admin/optimizer-policies/{policy_id}/activate": [
    "get_current_user",
@@ -868,7 +878,8 @@
   ],
   "POST /admin/prices/refresh": [
    "get_current_user",
-   "require_admin"
+   "require_admin",
+   "require_installation_operator"
   ],
   "POST /admin/reference-packages/import": [
    "get_current_user",
@@ -908,23 +919,28 @@
   ],
   "POST /admin/system/clients/{client_id}/purge-demo": [
    "get_current_user",
-   "require_admin"
+   "require_admin",
+   "require_installation_operator"
   ],
   "POST /admin/system/db/backup": [
    "get_current_user",
-   "require_admin"
+   "require_admin",
+   "require_installation_operator"
   ],
   "POST /admin/system/db/optimize": [
    "get_current_user",
-   "require_admin"
+   "require_admin",
+   "require_installation_operator"
   ],
   "POST /admin/system/foundation-example": [
    "get_current_user",
-   "require_admin"
+   "require_admin",
+   "require_installation_operator"
   ],
   "POST /admin/system/foundation-example/purge": [
    "get_current_user",
-   "require_admin"
+   "require_admin",
+   "require_installation_operator"
   ],
   "POST /admin/system/fx-rates/refresh-now": [
    "get_current_user",
@@ -948,7 +964,8 @@
   ],
   "POST /admin/system/support-bundle": [
    "get_current_user",
-   "require_admin"
+   "require_admin",
+   "require_installation_operator"
   ],
   "POST /api/v1/external-references": [
    "machine_principal"

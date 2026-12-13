@@ -1986,7 +1986,10 @@ def create_optimizer_policy(
     request: Request,
     activate: bool = False,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    # K-30: Anlegen (mit ``activate=true`` sogar Aktivieren) einer Optimizer-
+    # Policy ist global fuer alle Firmen -> wie die uebrigen Policy-Schreibwege
+    # (H-224) im Mehrfirmenbetrieb nur der Plattformbetreiber.
+    current_user: User = Depends(require_admin_global_reference_writer),
 ):
     now = _now()
     if activate:

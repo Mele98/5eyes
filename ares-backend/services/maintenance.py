@@ -502,7 +502,29 @@ def _audit_verification_warning(status: dict[str, Any]) -> str | None:
     return 'Audit-Kettenprüfung ohne Ergebnis. Integrität nicht bestätigt.'
 
 
-def build_compliance_status(audit_verification: dict[str, Any] | None = None) -> dict[str, Any]:
+def build_compliance_status(
+    audit_verification: dict[str, Any] | None = None,
+    *,
+    installation_details: bool = True,
+) -> dict[str, Any]:
+    """``installation_details=False`` (K-30): Sicht eines Firmen-Admins im
+    Mehrfirmenbetrieb -- nur der Zustand der Audit-Kette, keine Angaben zum
+    Betrieb der Installation."""
+    if not installation_details:
+        summary_status = audit_verification if audit_verification is not None else {
+            'state': 'unknown', 'integrity_confirmed': False,
+        }
+        summary_warning = _audit_verification_warning({**summary_status, 'scope': 'installation_summary'})
+        return {
+            'status': 'ok' if not summary_warning else 'warning',
+            'controls': {
+                'client_scope_enforced': True,
+                'audit_chain_verification_state': summary_status.get('state'),
+                'audit_chain_integrity_confirmed': bool(summary_status.get('integrity_confirmed')),
+                'audit_chain_verification_scope': 'installation_summary',
+            },
+            'warnings': [summary_warning] if summary_warning else [],
+        }
     db_encryption_enabled = bool(settings.db_use_sqlcipher and settings.db_key)
     warnings: list[str] = []
     # F6 (Codex-Entscheid Runde 3): sichtbarer Integritaetsstatus der Audit-

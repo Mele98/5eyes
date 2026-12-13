@@ -71,7 +71,7 @@ from routers.snapshots import router as snapshots_router
 # H-865-2/N-869-4: Startpruefung der Audit-Kette ueber routers.system (das
 # services.audit bereits importiert; dort im Operator-Bypass fuer PG-RLS) --
 # keine neue Modulkante fuer main.
-from routers.system import backup_snapshot_anchor, router as system_router, run_startup_audit_chain_check
+from routers.system import backup_snapshot_anchor, installation_functions_scope, router as system_router, run_startup_audit_chain_check
 from routers.tenants import (  # Sprint T4 (2026-06-08); Tier-1-Einzelfirmen-Gate (27.11.2026)
     enforce_deployment_mode_at_startup,
     router as tenants_router,
@@ -409,7 +409,14 @@ def health():
         "port": settings.app_port,
         "allow_real_client_data": settings.allow_real_client_data,
         # KN-B / E2E2-10: "Foundation Case laden" nur anbieten, wenn verfuegbar.
-        "foundation_example_available": settings.foundation_example_available,
+        # K-30: im Mehrfirmenbetrieb gehoert der Demo-Systemfall dem
+        # Plattformbetreiber -- im Kundenfluss der Firmen nicht anbieten.
+        "foundation_example_available": (
+            settings.foundation_example_available and installation_functions_scope() == "admin"
+        ),
+        # K-30: "operator" = Funktionen der ganzen Installation (Logs,
+        # Sicherungen, Wartung) nur fuer den Plattformbetreiber.
+        "installation_functions": installation_functions_scope(),
     }
 
 
