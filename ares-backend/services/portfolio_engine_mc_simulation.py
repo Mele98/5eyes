@@ -985,7 +985,12 @@ def build_deterministic_projection(
             cashflow_series_rappen=target_cashflows, tax=wealth_tax_contract, tax_paid_out=target_tax_paid,
             **common, **target_mode,
         )
-        result["target"] = [int(value) + balance for value, balance in zip(target_series, reserve_balance)]
+        # A-10: Tranchen ausserhalb des Scopes zaehlen auch vor der Freigabe nicht.
+        pending = _scope_pending_withheld(reserve_releases, scope_release, len(target_series))
+        result["target_ex_reserve"] = [int(value) for value in target_series]
+        result["target"] = [
+            int(value) + balance - held for value, balance, held in zip(target_series, reserve_balance, pending)
+        ]
         if bands:
             for name, stressed in (("downside", downside_returns), ("upside", upside_returns)):
                 series, _ = _simulate_bucket_path(
@@ -1025,7 +1030,8 @@ def build_deterministic_projection(
             total_target = _combine_financial_and_foundation_series(
                 total_target, property_series, liability_series, pledged_asset_series,
             )
-        result["total_current"], result["total_target"] = total_current, total_target
+        result["total_current"] = total_current
+        result["total_target"] = [int(value) - held for value, held in zip(total_target, pending)]
         return result
 
     def _scope_release(excluded: tuple[str, ...]) -> list[int]:
@@ -1048,6 +1054,7 @@ def build_deterministic_projection(
     scope_projection = DeterministicGoalScopeProjection({
         "plan": scope_plan,
         "target": [paths["target"] for paths in scope_paths],
+        "target_ex_reserve": [paths["target_ex_reserve"] for paths in scope_paths],
         "total_target": [paths["total_target"] for paths in scope_paths],
         "base_target": base_paths["target"],
         "base_total_target": base_paths["total_target"],
@@ -1088,7 +1095,8 @@ DETERMINISTIC_PROJECTION_BASIS = "plan_scope_goal_outflows_v1"
 class DeterministicGoalScopeProjection(dict):
     """A-8: deterministische SOLL-Pfade je Prioritaets-Scope (K-01/A-6) fuer
     die Zielanalyse. Schluessel: ``plan`` (wie ``_goal_scope_outflow_plan``),
-    ``target`` / ``total_target`` (Pfad je Scope), ``base_target`` /
+    ``target`` / ``total_target`` (Pfad je Scope), ``target_ex_reserve`` (SOLL-
+    Pfad je Scope ohne Reservekonto, A-10), ``base_target`` /
     ``base_total_target`` (ohne Zielabfluesse)."""
 
     def value(self, goal, column: int, *, total: bool = False) -> int | None:
@@ -1102,6 +1110,10 @@ class DeterministicGoalScopeProjection(dict):
         Pfad ohne Zielabfluesse. None, wenn kein Pfad vorliegt."""
         entry = self["plan"].get(str(getattr(goal, "id", "")))
         key = "total_target" if total else "target"
+        if entry and entry.get("due_columns") and not total:
+            # A-10: ein Ausgabenziel wird nicht aus dem Reservekonto anderer
+            # Quellen finanziert (wie ``_goal_scope_success``).
+            key = "target_ex_reserve"
         series = self[key][entry["scope"]] if entry else self[f"base_{key}"]
         if not 0 <= int(column) < len(series):
             return None
@@ -1488,6 +1500,16 @@ def _goal_release_series(reserve_ledger, horizon_years: int) -> dict[str, list[i
     return by_goal
 
 
+def _scope_pending_withheld(reserve_releases: list[int], scope_release: list[int], columns: int) -> list[int]:
+    """A-10: je Spalte die Summe der noch ausstehenden Freigaben, die ein Scope
+    NICHT erhaelt (Tranchen der Ziele ausserhalb des Scopes, A-7). Der Solver
+    fuehrt diese Tranchen im Scope gar nicht (Start ``A - E``, Freigabe aus dem
+    Cashflow entfernt); im Bericht standen sie bis zum Freigabejahr noch im
+    Reservekonto des Scope-Pfads. Ohne entfallende Freigaben ueberall 0."""
+    withheld = [int(total) - int(kept) for total, kept in zip(reserve_releases, scope_release)]
+    return [sum(withheld[column:]) for column in range(int(columns))]
+
+
 def _scope_year_step(
     state: list,
     year_growth: dict[str, float],
@@ -1573,8 +1595,19 @@ def _deduct_amount_from_bucket_values(values: dict[str, int], amount: int) -> in
 def _goal_scope_success(
     plan_entry: dict | None,
     scope_paths: list[list[list[int]]] | None,
+    scope_reserve_balance: list[list[int]] | None = None,
 ) -> dict | None:
     """Erfolg und Deckung eines Ausgabenziels auf seinem Scope-Pfad (K-01).
+
+    A-10: ``scope_reserve_balance`` = Reservekonto je Scope und Spalte, das im
+    SOLL-Scope-Pfad als wirtschaftlicher Gesamtwert mitgefuehrt ist. Es gehoert
+    anderen Quellen (quellengebundener Ledger: spaetere Abfluesse anderer
+    Ziele, Cashflow-Fehlbetrag, dauerhafter Mindestbestand) und finanziert das
+    Ziel nicht mit -- wie im Solver, der das Ziel auf ``A - E`` plus den
+    freigegebenen Tranchen bewertet. Erfolg, puenktlich bezahlte Summe und
+    Deckung lesen den Pfad deshalb ohne Reservekonto; erst dann ist ein
+    negatives Vorzeichen wieder gleichbedeutend mit einem Defizit
+    (``_paid_on_time_rappen``).
 
     ``success``: Anteil der Pfade, die an jeder eigenen Faelligkeit >= 0 sind.
     ``covered``: je Pfad Scope-Wert an der letzten eigenen Faelligkeit plus
@@ -1584,6 +1617,9 @@ def _goal_scope_success(
     if not plan_entry or scope_paths is None or not plan_entry["due_columns"]:
         return None
     columns = scope_paths[plan_entry["scope"]]
+    balance = scope_reserve_balance[plan_entry["scope"]] if scope_reserve_balance else None
+    if balance and any(balance):
+        columns = [[value - int(balance[c]) for value in column] for c, column in enumerate(columns)]
     due = plan_entry["due_columns"]
     samples = len(columns[due[-1]])
     if samples <= 0:
@@ -1736,6 +1772,7 @@ def _monte_carlo_goal_summary(
     scope_result = _goal_scope_success(
         (goal_scope or {}).get("plan", {}).get(str(goal.id)),
         (goal_scope or {}).get("paths"),
+        (goal_scope or {}).get("reserve_balance"),
     )
     shortfall_p25 = None
     # 2026-07-24 (goals-1, Formel-Audit): siehe Kommentar an der Verzweigung
@@ -2391,6 +2428,14 @@ def _run_allocation_monte_carlo(
         ]
         for excluded in goal_scope_excluded
     ]
+    # A-10: die Tranche eines Ziels ausserhalb des Scopes steht dem Scope auch
+    # VOR ihrer Freigabe nicht zu (Solver: nie im Scope-Vermoegen).
+    scope_pending_withheld = [
+        _scope_pending_withheld(reserve_releases, kept, horizon_years + 1) for kept in scope_releases
+    ]
+    scope_reserve_balance = [
+        [reserve_balance[c] - pending[c] for c in range(horizon_years + 1)] for pending in scope_pending_withheld
+    ]
     target_scope_by_year: list[list[list[int]]] = [
         [[] for _ in range(horizon_years + 1)] for _ in goal_scope_outflows
     ]
@@ -2468,12 +2513,12 @@ def _run_allocation_monte_carlo(
         target_scope_states = [[dict(target_values), target_deficit] for _ in goal_scope_outflows]
         current_scope_states = [[dict(current_values), current_deficit] for _ in goal_scope_outflows]
         for scope_idx in range(len(goal_scope_outflows)):
-            target_scope_by_year[scope_idx][0].append(target_by_year[0][-1])
+            target_scope_by_year[scope_idx][0].append(target_by_year[0][-1] - scope_pending_withheld[scope_idx][0])
             current_scope_by_year[scope_idx][0].append(current_by_year[0][-1])
         total_target_scope_states = [[dict(total_target_values), total_target_deficit] for _ in range(total_scope_count)]
         total_current_scope_states = [[dict(total_current_values), total_current_deficit] for _ in range(total_scope_count)]
         for scope_idx in range(total_scope_count):
-            total_target_scope_by_year[scope_idx][0].append(total_target_by_year[0][-1])
+            total_target_scope_by_year[scope_idx][0].append(total_target_by_year[0][-1] - scope_pending_withheld[scope_idx][0])
             total_current_scope_by_year[scope_idx][0].append(total_current_by_year[0][-1])
 
         current_start = max(1, sum(current_values.values()))
@@ -2682,7 +2727,7 @@ def _run_allocation_monte_carlo(
                     rebalance=scope_rebalance, tax=scope_tax,
                 )
                 target_scope_by_year[scope_idx][year_index].append(
-                    sum(t_state[0].values()) - t_state[1] + reserve_balance[year_index]
+                    sum(t_state[0].values()) - t_state[1] + scope_reserve_balance[scope_idx][year_index]
                 )
                 c_state = current_scope_states[scope_idx]
                 current_scope_tax_paid[scope_idx] = _scope_year_step(
@@ -2721,6 +2766,7 @@ def _run_allocation_monte_carlo(
                     )
                     total_target_scope_by_year[scope_idx][year_index].append(
                         sum(t_state[0].values()) - t_state[1] + foundation_net
+                        - scope_pending_withheld[scope_idx][year_index]  # A-10
                     )
                     c_state = total_current_scope_states[scope_idx]
                     _scope_year_step(
@@ -2805,7 +2851,8 @@ def _run_allocation_monte_carlo(
             horizon_years=horizon_years,
             policy=policy,
             goal_scope={"plan": goal_scope_plan, "paths": target_scope_by_year,
-                        "total_paths": total_target_scope_by_year},
+                        "total_paths": total_target_scope_by_year,
+                        "reserve_balance": scope_reserve_balance},  # A-10
         )
         for goal in goals
     ]
