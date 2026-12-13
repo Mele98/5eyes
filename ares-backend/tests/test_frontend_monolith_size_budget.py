@@ -265,6 +265,11 @@ beim Einfuehren, Toleranz 0).
 H-226 B3c v2: Inline-Handler als ``x-<ereignis>``-Attribute (Verteiler
 ``ares-actions.js``), Intro-Stile als Teil ``intro-screen.css`` (62/6839).
 Monolith gesenkt auf 3703/340939; alle geschrumpften Teile auf den neuen Stand gesenkt.
+
+K-47 (Pflicht-Passwortwechsel): ``initApp`` startet erst nach dem Wechsel
+(Gate in ``ares-main-09.js``, Fortsetzung in ``ares-main-06.js``); eine reine
+Trennlinie und zwei Leerzeilen entfernt, ares-main-06 kompakter: ares-main-09.js
+4936/288118, ares-main-06.js 14/1138 (beide gesenkt).
 """
 from __future__ import annotations
 
@@ -287,10 +292,10 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-03.js": (161, 13326),
     "ares-main-04.js": (115, 10597),
     "ares-main-05.js": (95, 8246),
-    "ares-main-06.js": (14, 1152),
+    "ares-main-06.js": (14, 1138),
     "ares-main-07.js": (96, 7330),
     "ares-main-08.js": (165, 10161),
-    "ares-main-09.js": (4937, 288120),
+    "ares-main-09.js": (4936, 288118),
     "ares-main-10.js": (197, 10354),
     "ares-main-11.js": (29, 1531),
     "ares-main-12.js": (16612, 912640),
