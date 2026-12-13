@@ -330,7 +330,10 @@ GOLDEN_SORTED_TABLES_SHA256 = "5c769a82622836c612237d06743ad813177ea0059ff1bc68e
 # (Feld-Diff: 145 hinzugefuegte, 0 entfernte Zeilen).
 # Merge Vier-Augen + B7 + B6: B6-Routen zusaetzlich zum Merge-Pin von B7.
 # Merge Vier-Augen + B8: wie B6-Merge-Pin.
-GOLDEN_OPENAPI_SHA256 = "9d58faa58a60d2116563f9cd4fdee6d58b6bb5fe0373580c656038a615c34918"
+# K-25a: MonteCarloResponse um target_volatility_1y_bps, current_volatility_1y_bps,
+# risk_free_bps, risk_free_source, risk_free_missing_reason ergaenzt (alle optional);
+# kein bestehender Pfad/kein Feld geaendert (Feld-Diff: 55 hinzugefuegte, 0 entfernte Zeilen).
+GOLDEN_OPENAPI_SHA256 = "f4d38ca8547469c6f4fbb7057cdf18b8f131581ac8bc79d73ab3e3c6e1a5b0eb"
 
 _PROBE = """
 import hashlib, json

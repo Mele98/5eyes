@@ -263,9 +263,12 @@ class AnlagestrategieData:
     wie die App (advisor-guidance.js ``depletionYear``). Dann sind Median-
     Rendite, Drawdown und Sharpe nicht aussagekraeftig (sonst -100 %)."""
 
-    risk_free_bps: int = 80
-    """Sharpe-Ratio-Referenzsatz. Konvention identisch zum Frontend
-    (aaShowProjection() _RF_BPS=80 = liquidity_return_bps-Konvention)."""
+    risk_free_bps: int | None = None
+    """K-25a: risikofreier Satz der Sharpe-Ratio = Liquiditaetsrendite der CMA
+    des Berechnungslaufs (monte_carlo.risk_free_bps). Kein Festwert: ohne Satz
+    weist das PDF keine Sharpe-Ratio aus und nennt den Grund."""
+    risk_free_source: str | None = None
+    risk_free_missing_reason: str | None = None
 
     # ---- BAND-DEVIATION-REASON-REQUIRED-001 ----
     band_house_deviations: list = field(default_factory=list)

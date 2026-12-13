@@ -15714,6 +15714,17 @@
             "title": "Current P90 Series Rappen",
             "type": "array"
           },
+          "current_volatility_1y_bps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Volatility 1Y Bps"
+          },
           "external_reserve_balance_series_rappen": {
             "items": {
               "type": "integer"
@@ -15746,6 +15757,39 @@
               }
             ],
             "title": "Reserve Accounting Basis"
+          },
+          "risk_free_bps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Free Bps"
+          },
+          "risk_free_missing_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Free Missing Reason"
+          },
+          "risk_free_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Free Source"
           },
           "seed": {
             "title": "Seed",
@@ -15831,6 +15875,17 @@
           "target_var_95_1y_bps": {
             "title": "Target Var 95 1Y Bps",
             "type": "integer"
+          },
+          "target_volatility_1y_bps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Volatility 1Y Bps"
           },
           "total_current_p10_series_rappen": {
             "items": {
