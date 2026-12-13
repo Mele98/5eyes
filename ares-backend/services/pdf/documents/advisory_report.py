@@ -1545,6 +1545,15 @@ def _build_goals_flowables(gbi: dict, styles: dict, *, currency: str = "CHF") ->
         ))
         out.append(Spacer(1, 5 * mm))
 
+    if mc.get("tax_disclosure") and (chart is not None or goals):
+        # A-9 (H-283): Steuerbasis von Faecher und Zielerreichung beim Faecher
+        # und vor der Zieltabelle -- derselbe Text wie in der App.
+        out.append(Paragraph(
+            f"<b>Steuerbasis:</b> {_escape(str(mc['tax_disclosure']))}",
+            _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
+        ))
+        out.append(Spacer(1, 4 * mm))
+
     plan = gbi.get("plan_solvency") or None
     if goals and isinstance(plan, dict) and plan.get("probability_bps") is not None:
         # GOAL-ACHIEVABILITY-ATTRIBUTION-001: der gemeinsame Planwert steht

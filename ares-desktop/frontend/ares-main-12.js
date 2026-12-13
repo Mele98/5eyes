@@ -10709,6 +10709,7 @@ function renderAaProjectionEndValues(result){
   paint('aa-proj-p90',tP90,cP90);
   paint('aa-proj-p10',tP10,cP10);
   paint('aa-proj-cagr',tCagr,cCagr);
+  renderProjectionTaxDisclosure('aa-proj-chart-grid',result); // A-9
   return {cut:cut,year:year,targetMedianRappen:tMed,currentMedianRappen:cMed,targetCagrBps:tCagr,currentCagrBps:cCagr};
 }
 function simulationCagrBps(series){
@@ -15521,6 +15522,7 @@ function renderReviewMessageBanner(result){
 function renderReviewGoalAchievability(result){
   var list=document.getElementById('rv-goal-achievability-list');
   if(!list)return;
+  renderProjectionTaxDisclosure('rv-goal-achievability-list',result); // A-9
   var rows=allocationAchievability(result);
   if(!rows.length){
     list.innerHTML='<div style="font-size:12px;color:var(--n4)">Noch keine stochastische Zielerreichung vorhanden.</div>';

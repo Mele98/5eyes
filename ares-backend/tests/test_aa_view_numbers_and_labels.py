@@ -232,6 +232,9 @@ _TABLE_FNS = (
     "aaProjectionHorizonCut",
     "aaSeriesValueAt",
     "aaReserveSockelRappen",
+    # A-9: Steuerbasis beim Faecher (ist-projection-gate.js).
+    "projectionTaxDisclosureText",
+    "renderProjectionTaxDisclosure",
     "renderAaProjectionEndValues",
 )
 

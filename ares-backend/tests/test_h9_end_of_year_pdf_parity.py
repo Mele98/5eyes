@@ -57,7 +57,8 @@ def test_same_case_app_and_pdf_name_the_same_end_year():
     year_labels = list(range(2026, 2042))  # letzter Punkt 2041
     series = [15_000_000 + i * 100_000 for i in range(len(year_labels))]
     app = run_js(
-        ("renderAaProjectionEndValues", "simulationPayload", "monteCarloPayload", "projectionEndOfYearText"),
+        ("renderAaProjectionEndValues", "simulationPayload", "monteCarloPayload", "projectionEndOfYearText",
+         "projectionTaxDisclosureText", "renderProjectionTaxDisclosure"),  # A-9: Steuerbasis beim Faecher
         "var r={monte_carlo:{year_labels:%s,target_p50_series_rappen:%s,current_p50_series_rappen:%s,"
         "target_p90_series_rappen:%s,target_p10_series_rappen:%s,current_p90_series_rappen:%s,current_p10_series_rappen:%s}};"
         "renderAaProjectionEndValues(r);return document.getElementById('aa-proj-lbl-median').textContent;"

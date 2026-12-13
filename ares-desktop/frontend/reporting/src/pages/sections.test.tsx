@@ -464,6 +464,20 @@ describe('Section 11: Goals', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('A-9: zeigt die Steuerbasis der Pfadsimulation beim Fächer (Text vom Server)', () => {
+    const data = makeGoalsWithPaths();
+    const text =
+      'Erfolgsquoten, Deckungsgrad, Vermögensfächer und Verzehr der Pfadsimulation verstehen sich nach der modellierten Vermögenssteuer (CH-ZH, 0.35 % p. a.).';
+    data.monte_carlo_paths = { ...data.monte_carlo_paths, tax_disclosure: text };
+    render(withRouter(<Goals data={data} />));
+    expect(screen.getByTestId('goals-tax-disclosure')).toHaveTextContent(`Steuerbasis: ${text}`);
+  });
+
+  it('A-9: ohne Steuerbasis kein Hinweis', () => {
+    render(withRouter(<Goals data={makeGoalsWithPaths()} />));
+    expect(screen.queryByTestId('goals-tax-disclosure')).not.toBeInTheDocument();
+  });
+
   it('U-12: Goal innerhalb des Horizonts hat sichtbaren Marker', () => {
     render(withRouter(<Goals data={makeGoalsWithPaths()} />));
     // Haus-Umbau: target_date 2030-01-01, time_axis 2026..2041 -> drin

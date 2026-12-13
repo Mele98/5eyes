@@ -159,6 +159,7 @@ function renderIstStrategyOverview(result){
   setText('ub-return-beratung',fmtPct(Number(advisoryCagrBps||0),1));
 }
 function renderIstWithoutStrategy(){
+  clearProjectionTaxDisclosures(); // A-9: kein Steuerhinweis ohne gueltige Strategie
   var c=(typeof charts!=='undefined'&&charts)?charts.ist:null;
   var labels=(c&&c.data&&Array.isArray(c.data.labels))?c.data.labels:[];
   var projection=buildCurrentWealthProjection('total',labels.length?labels.length-1:null,labels.length?labels:null);
@@ -329,4 +330,39 @@ function buildCurrentBaselineProjection(result,preferredYears,preferredLabels){
   projection.currency=(result&&result.recurring_net_cashflow_rappen!=null)||!(projection.recurringNetCashflowRappen||projection.capitalNetCashflowRappen)
     ? appCurrency() : sameCcy(appCurrency(),cashflowSummaryCurrency());
   return projection;
+}
+// A-9 (H-283): Steuerbasis der Pfadsimulation sichtbar machen. Erfolgsquoten,
+// Deckungsgrad, Faecher und Verzehr verstehen sich bei einem Mandat mit Steuersitz
+// nach der modellierten Vermoegenssteuer (A-4); der Text kommt unveraendert vom
+// Server (monte_carlo.model_basis.tax_disclosure) und steht beim Faecher und bei
+// der Zielerreichung. Ohne Steuervertrag bleibt die Anzeige leer und unsichtbar.
+function projectionTaxDisclosureText(result){
+  var basis=result&&result.monte_carlo&&result.monte_carlo.model_basis;
+  return basis&&typeof basis.tax_disclosure==='string'?basis.tax_disclosure.trim():'';
+}
+function renderProjectionTaxDisclosure(anchorId,result){
+  var anchor=document.getElementById(anchorId);
+  if(!anchor||!anchor.parentNode)return null;
+  var id=anchorId+'-tax-disclosure';
+  var el=document.getElementById(id);
+  var text=projectionTaxDisclosureText(result);
+  if(!el){
+    if(!text)return null;
+    el=document.createElement('div');
+    el.id=id;
+    el.className='projection-tax-disclosure';
+    el.setAttribute('role','note');
+    el.style.cssText='font-size:12px;line-height:1.5;color:var(--n6);margin:6px 0';
+    anchor.parentNode.insertBefore(el,anchor.nextSibling);
+  }
+  el.textContent=text?('Steuerbasis: '+text):'';
+  el.style.display=text?'':'none';
+  return el;
+}
+function clearProjectionTaxDisclosures(){
+  if(typeof document==='undefined'||!document.querySelectorAll)return;
+  document.querySelectorAll('.projection-tax-disclosure').forEach(function(el){
+    el.textContent='';
+    el.style.display='none';
+  });
 }
