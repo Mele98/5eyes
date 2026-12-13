@@ -1,7 +1,7 @@
 /**
  * H-282 P2-3: unsichtbare Knopfbeschriftungen in der Reporting-App.
  *
- * Befund (Kaeuferpruefung, Belege C:/tmp/audit-a-ui/shots/sub_crm.png,
+ * Befund (Kaeuferpruefung, Belege audit-a-ui/shots/sub_crm.png,
  * sub_mandat.png, rep_dark.png): Speichern-/Suchen-Knoepfe der Editoren
  * waren ein dunkler Block ohne lesbare Beschriftung, und im Dunkelmodus
  * verschwand der aktive Navigationspunkt.
@@ -57,10 +57,10 @@ function flatten(tree: ColorTree, prefix = ''): Map<string, string> {
 }
 const COLORS = flatten(theme.colors);
 
-function sourceFiles(dir: string): string[] {
+function sourceFiles(folder: string): string[] {
   const out: string[] = [];
-  for (const entry of readdirSync(dir)) {
-    const full = join(dir, entry);
+  for (const entry of readdirSync(folder)) {
+    const full = join(folder, entry);
     if (statSync(full).isDirectory()) {
       if (entry === '__fixtures__' || entry === 'test') continue;
       out.push(...sourceFiles(full));
