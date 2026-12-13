@@ -264,7 +264,7 @@ def test_client_login_at_quota_is_rejected_with_409(session_factory):
         with pytest.raises(HTTPException) as exc:
             create_client_login(
                 client_id="client-a",
-                body={"username": "kunde-a", "password": "password123"},
+                body={"username": "kunde-a"},
                 db=db,
                 current_user=admin,
             )
@@ -286,7 +286,7 @@ def test_client_login_under_quota_can_be_created(session_factory):
 
         create_client_login(
             client_id="client-a",
-            body={"username": "kunde-a", "password": "password123"},
+            body={"username": "kunde-a"},
             db=db,
             current_user=admin,
         )
@@ -308,7 +308,7 @@ def test_client_login_counts_toward_advisor_user_quota(session_factory):
 
         create_client_login(
             client_id="client-a",
-            body={"username": "kunde-a", "password": "password123"},
+            body={"username": "kunde-a"},
             db=db,
             current_user=admin,
         )

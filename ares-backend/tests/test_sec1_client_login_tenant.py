@@ -73,8 +73,9 @@ def _client(cid, advisor_id, tenant_id):
     )
 
 
-def _body(username="kunde1", password="password123"):
-    return {"username": username, "password": password}
+def _body(username="kunde1"):
+    # K-27: kein Passwort -- der Kunde setzt es selbst per Aktivierungslink.
+    return {"username": username}
 
 
 # ── Akzeptanzkriterium 1: Berater-Tenant vererbt ──────────────────────────────
