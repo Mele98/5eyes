@@ -891,6 +891,60 @@ def _is_stale_redundant_fetch(
     return False, age_days
 
 
+_AFFECTED_IN_MESSAGE = 5
+
+
+def apply_refresh_outcome(summary: dict[str, Any]) -> dict[str, Any]:
+    """P2-8 (H-284): Gesamtergebnis eines Kurs-Refreshs ehrlich melden.
+
+    Bisher stand im Ergebnis nur die Zaehlung; die Oberflaeche meldete
+    «Erfolg» auch mit 5 Fehlern. Jetzt: ``status`` = ``ok`` (alle Kurse
+    aktuell), ``partial`` (mindestens einer ohne aktuellen Kurs),
+    ``error`` (kein Produkt mit aktuellem Kurs) oder ``empty`` (nichts zu
+    aktualisieren); ``problem_count`` (fehlgeschlagen + veraltet),
+    ``affected_instruments`` (Name, Symbol, Grund) und eine deutsche
+    ``message`` fuer die Anzeige."""
+    processed = int(summary.get("processed") or 0)
+    problems = int(summary.get("failed") or 0) + int(summary.get("stale") or 0)
+    affected = [
+        {
+            "product_id": item.get("product_id"),
+            "product_name": item.get("product_name") or item.get("product_id"),
+            "lookup_symbol": item.get("lookup_symbol"),
+            "error": item.get("error"),
+        }
+        for item in summary.get("failures") or []
+    ]
+    refreshed = int(summary.get("inserted") or 0) + int(summary.get("updated") or 0)
+    unchanged = int(summary.get("unchanged") or 0)
+    if processed == 0:
+        status = "empty"
+        warnings = summary.get("warnings") or []
+        message = str(warnings[0]) if warnings else "Keine aktiven Produkte zu aktualisieren."
+    elif problems == 0:
+        status = "ok"
+        message = (f"Kurse aktualisiert: {processed} Produkte geprüft, {refreshed} aktualisiert, "
+                   f"{unchanged} unverändert.")
+    else:
+        names = [str(a["product_name"]) + (f" ({a['lookup_symbol']})" if a.get("lookup_symbol") else "")
+                 for a in affected[:_AFFECTED_IN_MESSAGE]]
+        more = len(affected) - len(names)
+        listing = ", ".join(names) + (f" und {more} weitere" if more > 0 else "")
+        if problems >= processed:
+            status = "error"
+            message = (f"Kursaktualisierung fehlgeschlagen: kein Produkt hat einen aktuellen Kurs erhalten "
+                       f"({problems} von {processed} betroffen: {listing}).")
+        else:
+            status = "partial"
+            message = (f"Kurse nur teilweise aktualisiert: {problems} von {processed} Produkten ohne aktuellen "
+                       f"Kurs ({listing}); {refreshed} aktualisiert, {unchanged} unverändert.")
+    summary["status"] = status
+    summary["problem_count"] = problems
+    summary["affected_instruments"] = affected
+    summary["message"] = message
+    return summary
+
+
 def refresh_prices_for_mandate(db: Session, mandate_id: str) -> dict[str, Any]:
     """Sprint U-P11b (2026-05-22): Per-Mandate Live-Preise-Refresh.
 
@@ -933,7 +987,7 @@ def refresh_prices_for_mandate(db: Session, mandate_id: str) -> dict[str, Any]:
             "Kein Recommendation-Run für dieses Mandat — bitte zuerst die "
             "Anlagestrategie berechnen und Portfolio aufbauen."
         )
-        return summary
+        return apply_refresh_outcome(summary)
 
     products = (
         db.query(Product)
@@ -951,7 +1005,7 @@ def refresh_prices_for_mandate(db: Session, mandate_id: str) -> dict[str, Any]:
         summary["warnings"].append(
             "Keine aktiven Produkte im aktuellsten Recommendation-Run."
         )
-        return summary
+        return apply_refresh_outcome(summary)
 
     existing_latest = latest_price_snapshot(db, [product.id for product in products])
     today = date.today()
@@ -1031,7 +1085,7 @@ def refresh_prices_for_mandate(db: Session, mandate_id: str) -> dict[str, Any]:
 
     db.commit()
     summary["finished_at"] = utc_now_iso()
-    return summary
+    return apply_refresh_outcome(summary)
 
 
 def refresh_all_prices(db: Session) -> dict[str, Any]:
@@ -1144,7 +1198,7 @@ def refresh_all_prices(db: Session) -> dict[str, Any]:
     db.commit()
     summary["finished_at"] = utc_now_iso()
     summary["setup"] = get_market_data_setup_status()
-    _last_refresh_summary = summary
+    _last_refresh_summary = apply_refresh_outcome(summary)
     return summary
 
 
