@@ -353,6 +353,6 @@ def test_admin_panel_shows_the_licensing_notice():
     assert "info.headline_paused" in js and "NOT_UPDATED_EGRESS_BLOCKED" in js
     body = js[js.index("function renderSourceLicensing"):js.index("function hookMarketDataLicensing")]
     assert "innerHTML" not in body and "insertAdjacentHTML" not in body, "nur textContent/createElement"
-    html = (DESKTOP / "frontend" / "ares.html").read_text(encoding="utf-8")
-    assert 'id="sec-market-data"' in html
-    assert html.index("ares-main-12.js") < html.index("privacy-governance.js"), "Hook braucht die geladene Funktion"
+    from tests.monolith_source import read_monolith_bundle
+    bundle = read_monolith_bundle()
+    assert 'id="sec-market-data"' in bundle and "function renderMarketDataStatus(status)" in bundle

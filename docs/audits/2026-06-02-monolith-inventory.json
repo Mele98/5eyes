@@ -3,7 +3,7 @@
     "css_selectors": 1164,
     "event_handlers": 437,
     "ids": 1025,
-    "js_functions": 1768,
+    "js_functions": 1772,
     "modal_structures": 102,
     "script_blocks": 50,
     "style_blocks": 1,
@@ -9487,8 +9487,8 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/privacy-governance.js",
-      "sha256": "a9ee2fbc335cdeeb7af789c932169ec37893247b50da2b166a6b03ea226bb960",
-      "size_bytes": 35230
+      "sha256": "088092f6b1cc18174a82e5549fbf88f125b8e1920288b965e89534490bf74d4b",
+      "size_bytes": 37313
     },
     {
       "kind": "js",
@@ -24508,6 +24508,12 @@
       "source": "advice-contract.js"
     },
     {
+      "declaration": "var",
+      "line": 476,
+      "name": "add",
+      "source": "privacy-governance.js"
+    },
+    {
       "declaration": "function",
       "line": 108,
       "name": "approvalRows",
@@ -24593,8 +24599,14 @@
     },
     {
       "declaration": "function",
-      "line": 454,
+      "line": 455,
       "name": "hookInitApp",
+      "source": "privacy-governance.js"
+    },
+    {
+      "declaration": "function",
+      "line": 487,
+      "name": "hookMarketDataLicensing",
       "source": "privacy-governance.js"
     },
     {
@@ -24719,6 +24731,12 @@
     },
     {
       "declaration": "function",
+      "line": 470,
+      "name": "renderSourceLicensing",
+      "source": "privacy-governance.js"
+    },
+    {
+      "declaration": "function",
       "line": 63,
       "name": "renderSummary",
       "source": "privacy-governance.js"
@@ -24737,7 +24755,7 @@
     },
     {
       "declaration": "function",
-      "line": 467,
+      "line": 499,
       "name": "startEgressBanner",
       "source": "privacy-governance.js"
     },
@@ -24761,7 +24779,13 @@
     },
     {
       "declaration": "var",
-      "line": 457,
+      "line": 458,
+      "name": "wrapped",
+      "source": "privacy-governance.js"
+    },
+    {
+      "declaration": "var",
+      "line": 490,
       "name": "wrapped",
       "source": "privacy-governance.js"
     },
