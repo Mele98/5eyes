@@ -265,6 +265,9 @@ beim Einfuehren, Toleranz 0).
 H-226 B3c v2: Inline-Handler als ``x-<ereignis>``-Attribute (Verteiler
 ``ares-actions.js``), Intro-Stile als Teil ``intro-screen.css`` (62/6839).
 Monolith gesenkt auf 3703/340939; alle geschrumpften Teile auf den neuen Stand gesenkt.
+K-45 (UX-04): 2FA-Einrichtung zeigt die Einrichtungsadresse nicht mehr im Klartext,
+der Schluessel steht unter "Manuell einrichten" -> ``ares-main-03.js`` gesenkt auf 161/13244;
+Ersatzcode-Anmeldung im neuen Modul ``twofa-login-backup.js`` (geladen ueber desktop-api.js).
 """
 from __future__ import annotations
 
@@ -284,7 +287,7 @@ EXTRACTED_PART_BUDGETS = {
     "aa-chart.css": (66, 5970),
     "ares-main-01.js": (23, 1153),
     "ares-main-02.js": (12, 516),
-    "ares-main-03.js": (161, 13326),
+    "ares-main-03.js": (161, 13244),
     "ares-main-04.js": (115, 10597),
     "ares-main-05.js": (95, 8246),
     "ares-main-06.js": (14, 1152),

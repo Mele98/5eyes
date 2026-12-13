@@ -94,16 +94,16 @@ function render2faSetup(secret,uri,forced,qrSvg){
   var body=document.getElementById('m-2fa-body'); if(!body)return;
   window.__2faSecret=secret;
   var qrBlock = qrSvg
-    ? '<div style="text-align:center;margin-bottom:12px"><img src="'+escapeHtml(qrSvg)+'" alt="2FA QR-Code" width="180" height="180" style="background:#fff;border:1px solid var(--b1);border-radius:8px;padding:8px"><div style="font-size:12px;color:var(--n4);margin-top:6px">QR scannen oder Secret manuell eintragen</div></div>'
+    ? '<div style="text-align:center;margin-bottom:12px"><img src="'+escapeHtml(qrSvg)+'" alt="2FA QR-Code" width="180" height="180" style="background:#fff;border:1px solid var(--b1);border-radius:8px;padding:8px"><div style="font-size:12px;color:var(--n4);margin-top:6px">QR-Code mit der App scannen</div></div>'
     : '';
   body.innerHTML=''
    +(forced?'<div style="font-size:12px;color:var(--neg);line-height:1.6;margin-bottom:10px;background:rgba(220,60,60,0.08);border:1px solid var(--neg);border-radius:6px;padding:8px 10px">Für den externen Zugriff ist Zwei-Faktor-Authentifizierung <b>verpflichtend</b>. Bitte jetzt einrichten — dieser Schritt kann nicht übersprungen werden.</div>':'')
-   +'<div style="font-size:12px;color:var(--n6);line-height:1.6;margin-bottom:10px">Scannen Sie den QR-Code mit Ihrer Authenticator-App (Google/Microsoft Authenticator) — oder tragen Sie das Secret manuell ein — und bestätigen Sie mit dem 6-stelligen Code.</div>'
+   +'<div style="font-size:12px;color:var(--n6);line-height:1.6;margin-bottom:10px">Scannen Sie den QR-Code mit Ihrer Authenticator-App (Google/Microsoft Authenticator) und bestätigen Sie mit dem 6-stelligen Code.</div>'
    +qrBlock
-   +'<div style="font-size:12px;text-transform:uppercase;letter-spacing:0.06em;color:var(--n4);margin-bottom:2px">Secret</div>'
+   +'<details id="m-2fa-manual"'+(qrSvg?'':' open')+' style="margin-bottom:10px"><summary style="font-size:12px;color:var(--n4);cursor:pointer;margin-bottom:6px">Manuell einrichten (Schlüssel anzeigen)</summary>'
    +'<div style="display:flex;gap:6px;align-items:stretch;margin-bottom:4px"><div style="flex:1;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:14px;letter-spacing:2px;background:var(--bg);border:1px solid var(--b1);border-radius:6px;padding:8px 10px;word-break:break-all">'+escapeHtml(secret)+'</div><button class="btn" type="button" style="font-size:12px;white-space:nowrap" x-click="do2faCopySecret()" title="Secret in die Zwischenablage kopieren">Kopieren</button></div>'
    +'<div id="m-2fa-copymsg" style="font-size:12px;min-height:12px;margin-bottom:8px;color:var(--n4)"></div>'
-   +'<div style="font-size:12px;color:var(--n4);margin-bottom:10px;word-break:break-all">otpauth: '+escapeHtml(uri)+'</div>'
+   +'</details>'
    +'<label style="font-size:12px;color:var(--n4);display:block;margin-bottom:4px">Code aus der App</label>'
    +'<input id="m-2fa-code" type="text" inputmode="numeric" maxlength="6" placeholder="6-stellig" style="width:100%;box-sizing:border-box;padding:9px 12px;border:1px solid var(--b1);border-radius:6px;font-size:14px;letter-spacing:4px;margin-bottom:6px">'
    +'<div id="m-2fa-msg" style="font-size:12px;color:var(--neg);min-height:14px;margin-bottom:8px"></div>'
