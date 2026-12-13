@@ -697,7 +697,10 @@ def assert_client_credentials_self_set(user) -> None:
 
 
 CLIENT_CREDENTIAL_EVIDENCE_SCHEMA = "ClientCredentialEvidenceV1"
-CLIENT_ACTIVATION_AUDIT_ACTION = "CLIENT_ACTIVATION_ISSUED"
+# Bestehende Audit-Aktion (CHECK-Liste von ``audit_log``): die Ausstellung ist
+# eine Einladung; das Feld unterscheidet sie von der Mitarbeiter-Einladung.
+CLIENT_ACTIVATION_AUDIT_ACTION = "INVITE"
+CLIENT_ACTIVATION_AUDIT_FIELD = "client_activation"
 
 
 def client_signer_credential_evidence(user) -> dict:
@@ -720,7 +723,7 @@ def client_signer_credential_evidence(user) -> dict:
         "activated_at": getattr(user, "activated_at", None),
         "activation_audit": {
             "table_name": "users", "record_id": getattr(user, "id", None),
-            "action": CLIENT_ACTIVATION_AUDIT_ACTION,
+            "action": CLIENT_ACTIVATION_AUDIT_ACTION, "field_name": CLIENT_ACTIVATION_AUDIT_FIELD,
         },
         "second_factor_enabled": bool(int(getattr(user, "totp_enabled", 0) or 0)),
         "second_factor_set_by": getattr(user, "totp_set_by", None),

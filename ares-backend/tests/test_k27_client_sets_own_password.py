@@ -110,7 +110,8 @@ def test_create_issues_hashed_short_lived_activation_and_no_password(client, ses
         assert user.credentials_set_by is None and user.activated_at is None and user.invited_by == "adv-1"
         # kein Passwort, das der Berater kennen koennte
         assert not verify_password("", user.password_hash)
-        issued = db.query(AuditLog).filter(AuditLog.action == "CLIENT_ACTIVATION_ISSUED").one()
+        issued = db.query(AuditLog).filter(AuditLog.field_name == "client_activation").one()
+        assert issued.action == "INVITE"
         assert json.loads(issued.new_value)["link_delivery"] == "anzeige"
         assert json.loads(issued.new_value)["recipient"] == "e***@kunde.example"
 
@@ -234,7 +235,8 @@ def test_signature_records_client_set_credential_as_evidence(client, session_fac
     assert evidence["credentials_set_by"] == "self" and evidence["advisor_could_know_password"] is False
     assert evidence["activation_issued_by"] == "adv-1" and evidence["activated_at"]
     assert evidence["activation_audit"] == {
-        "table_name": "users", "record_id": body["user_id"], "action": "CLIENT_ACTIVATION_ISSUED"}
+        "table_name": "users", "record_id": body["user_id"], "action": "INVITE",
+        "field_name": "client_activation"}
     assert evidence["second_factor_enabled"] is False
     with session_factory() as db:
         row = db.query(AuditLog).filter(
