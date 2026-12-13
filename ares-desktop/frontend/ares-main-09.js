@@ -1348,9 +1348,9 @@ function initPrefSummaryText(){
     var prefBody=prefSummary.parentElement;
     var prefHeader=prefBody&&prefBody.previousElementSibling;
     var prefHeaderMeta=prefHeader?prefHeader.querySelector('span[style*="font-size:12px"]'):null;
-    if(prefHeaderMeta)prefHeaderMeta.textContent='Nächster Fachschritt in Asset Allokation';
+    if(prefHeaderMeta)prefHeaderMeta.textContent='Kundenantwort: Schritt 4 · Strategie: Schritt 5';
     var prefCopy=prefSummary.nextElementSibling;
-    if(prefCopy)prefCopy.textContent='ESG, Ausschlüsse, Währung, Tilts und Bandbreiten werden in der Asset Allokation fachlich definiert. Von hier aus gehen Sie direkt zum nächsten Schritt.';
+    if(prefCopy)prefCopy.textContent='Die Nachhaltigkeitsfrage beantwortet der Kunde im Risikoprofil (Schritt 4). Ausschlüsse, Währung, Tilts und Bandbreiten folgen in Schritt 5.';
   }
 }
 

@@ -8797,7 +8797,7 @@ function renderPreferenceChips(targetId,items,variant){
 function renderAllocationPreferenceSummary(prefs){
   if(!prefs)return;
   var esgLabels={
-    none:'Keine ESG-Präferenz',
+    none:'ESG-Filter: keiner',
     esg_integration:'ESG-Integration (SFDR 8/9)',
     best_in_class:'Best-in-Class (SFDR 8/9 + Rating AAA/AA / Score ≥ 71.4)',
     negative_screening:'Negativ-Screening',
