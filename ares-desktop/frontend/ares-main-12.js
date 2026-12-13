@@ -463,7 +463,7 @@ function formatAdminPriceRefresh(payload) {
     'Fehlgeschlagen: ' + String(payload && payload.failed || 0)
   ];
   if (setup && typeof setup === 'object') {
-    lines.push('Backend-.env: ' + (setup.env_file_exists ? 'vorhanden' : 'fehlt'));
+    if (setup.env_file_exists) lines.push('Backend-.env: vorhanden');
     if (Array.isArray(setup.current_missing_requirements) && setup.current_missing_requirements.length) {
       lines.push('Aktive Provider blockiert: ' + setup.current_missing_requirements.map(function(item){
         return String(item.provider_label || item.provider || '?') + ' [' + String(item.role_label || item.role || '?') + ']';
@@ -500,7 +500,7 @@ function formatAdminMarketSummary(priceStatus, productStatus) {
       + '</div>';
   }
   var cards = [
-    statusCard('Aktive Produkte', String(productStatus && productStatus.active_products || quality.active_products_count || 0), 'Backend-.env: ' + (setup.env_file_exists ? 'vorhanden' : 'fehlt')),
+    statusCard('Aktive Produkte', String(productStatus && productStatus.active_products || quality.active_products_count || 0), setup.env_file_exists ? 'Backend-.env: vorhanden' : ''),
     statusCard('Preisruntime', adminProviderName(priceRole.current && priceRole.current.primary), 'Ziel: ' + adminProviderName(priceRole.target && priceRole.target.primary)),
     statusCard('Referenzdaten', adminProviderName(refRole.current && refRole.current.primary), 'Ziel: ' + adminProviderName(refRole.target && refRole.target.primary)),
     statusCard('Identifier-Mapping', adminProviderName(mapRole.current && mapRole.current.primary), 'Ziel: ' + adminProviderName(mapRole.target && mapRole.target.primary)),

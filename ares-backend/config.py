@@ -726,8 +726,9 @@ class Settings(BaseSettings):
     # H-226 B1 (ADR-016 E2): Serverprofil fuer den Selbstbetrieb durch ein
     # Institut. Aus (Default) = unveraendertes Desktop-/Kleinserververhalten.
     # An = PostgreSQL-only, getrennte Prozessarten (web/worker/migrator) und
-    # Pflicht-Betriebswerte aus config/bank_operating_values.json; fehlt einer,
-    # startet Ares nicht (typisierter Grund, kein erfundener Default).
+    # Pflicht-Betriebswerte aus config/bank_operating_values.json; fehlt einer
+    # mit enforcement=startup, startet Ares nicht (typisierter Grund, kein
+    # erfundener Default). Organisatorische Werte sperrt die Software nicht.
     server_profile: bool = False
     process_role: Literal["all", "web", "worker", "migrator"] = "all"
     # Je Rollout freigegebene, zusaetzlich kompatible Alembic-Revisionen
@@ -1636,6 +1637,12 @@ def _oidc_problem(cfg: "Settings") -> str | None:
                 "Institutswert (idp.emergency_accounts).")
     if not str(cfg.oidc_post_login_path).startswith("/") or str(cfg.oidc_post_login_path).startswith("//"):
         return "OIDC_TRUST_UNCONFIGURED: oidc_post_login_path muss ein Pfad dieser Installation sein."
+    # K-29: der Leerlauf der Ares-Sitzung ist mit Unternehmens-Login ein Institutswert
+    # (idp.session_policy) -- der Desktop-Standard (30 Minuten) gilt hier nie stillschweigend.
+    fields_set = getattr(cfg, "model_fields_set", None)
+    if (fields_set is not None and "session_idle_minutes" not in fields_set) or int(cfg.session_idle_minutes or 0) < 1:
+        return ("SESSION_POLICY_MISSING: session_idle_minutes (>= 1, Leerlauf der Ares-Sitzung) muss mit "
+                "Unternehmens-Login ausdruecklich gesetzt sein (idp.session_policy).")
     return None
 
 

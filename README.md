@@ -27,7 +27,7 @@ pip install -r requirements.txt
 python main.py
 ```
 
-Backend lauscht standardmäßig auf `http://127.0.0.1:8000` (siehe `ares-backend/.env`).
+Backend lauscht standardmäßig auf `http://127.0.0.1:8000`. Eine `ares-backend/.env` gilt nur für diesen Start aus dem Quelltext; die installierte Desktop-Version liest keine `.env` (siehe `docs/handbuch/installation.md`).
 
 ## API-Dokumentation (Sprint U-80, 2026-06-05)
 
