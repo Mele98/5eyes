@@ -63,6 +63,9 @@ _TIMESTAMP_FORMAT = "%Y%m%d-%H%M%S"
 # als Ruinen liegen gelassen, aber NIE als reguläres Backup gelistet/gepruned.
 _PARTIAL_SUFFIX = ".partial"
 _PARTIAL_GLOB = "*" + _PARTIAL_SUFFIX
+# E-2 (H-284): Begleitdateien, die ein frueheres Pruef-Oeffnen der Temp-Datei
+# im WAL-Modus neben ihr anlegte und die den Rename ueberlebten.
+_PARTIAL_JOURNAL_GLOBS = ("*" + _PARTIAL_SUFFIX + "-wal", "*" + _PARTIAL_SUFFIX + "-shm")
 
 # SEC-007: separates Sidecar-Suffix fuer die HMAC-Signatur (nicht ".sha256",
 # damit ein Angreifer, der nur den unkeyed Hash faelscht, nicht versehentlich
@@ -285,7 +288,7 @@ def _snapshot_audit_anchor(
     if snapshot_anchor is None:
         return None, ANCHOR_NOT_REQUESTED
     try:
-        conn = _open_connection(f"file:{backup_path.as_posix()}?mode=ro", uri=True, db_key=db_key)
+        conn = _open_connection(_static_file_uri(backup_path), uri=True, db_key=db_key)
         try:
             anchor = snapshot_anchor(lambda sql: conn.execute(sql).fetchall(), hmac_key or None)
         finally:
@@ -450,7 +453,7 @@ def restore_database(
     # Einspielen in die produktive DB ebenfalls via Temp+os.replace
     # (inkl. integrity_check der Kopie) — abgebrochener Restore hinterlaesst
     # die Live-DB unveraendert.
-    _perform_atomic_copy(src, target, db_key=db_key)
+    _perform_atomic_copy(src, target, db_key=db_key, source_is_static=True)
 
     bytes_restored = target.stat().st_size
     logger.info(
@@ -560,11 +563,27 @@ def _open_connection(path_or_uri: str, *, uri: bool, db_key: str | None) -> sqli
     return guarded_sqlite_connect(path_or_uri, context='Backup', uri=uri)
 
 
+def _static_file_uri(db_path: Path) -> str:
+    """URI fuer eine FERTIGE, ruhende Datenbankdatei (Sicherung, Temp-Kopie nach
+    dem Schliessen) -- nie fuer die laufende Datenbank.
+
+    E-2 (H-284): Sicherungen tragen den WAL-Vermerk der Quelle im Dateikopf. Ein
+    Oeffnen nur mit ``mode=ro`` legt deshalb ``-shm``/``-wal`` NEBEN der Datei an:
+    auf einem schreibgeschuetzten Medium (Netzlaufwerk nur lesend, gesperrter
+    Datentraeger) scheitert es mit "unable to open database file", und auf einem
+    beschreibbaren bleiben die Begleitdateien liegen. ``immutable=1`` liest die
+    Datei ohne Sperr- und Begleitdateien; zulaessig, weil eine fertige Sicherung
+    nie ein WAL mit eigenem Inhalt hat (die Kopie wird vor dem Pruefen
+    geschlossen) und waehrenddessen niemand in sie schreibt.
+    """
+    return f"file:{db_path.as_posix()}?mode=ro&immutable=1"
+
+
 def _integrity_check_ok(db_path: Path, *, db_key: str | None = None) -> bool:
     """Oeffnet die (fertig geschriebene) DB read-only und prueft
     `PRAGMA integrity_check`. True nur bei exakt "ok".
     """
-    uri = f"file:{db_path.as_posix()}?mode=ro"
+    uri = _static_file_uri(db_path)
     conn = _open_connection(uri, uri=True, db_key=db_key)
     try:
         rows = conn.execute("PRAGMA integrity_check").fetchall()
@@ -573,7 +592,8 @@ def _integrity_check_ok(db_path: Path, *, db_key: str | None = None) -> bool:
     return len(rows) == 1 and str(rows[0][0]).lower() == "ok"
 
 
-def _perform_atomic_copy(source: Path, target: Path, *, db_key: str | None = None) -> None:
+def _perform_atomic_copy(source: Path, target: Path, *, db_key: str | None = None,
+                         source_is_static: bool = False) -> None:
     """Wirklich atomares Kopieren einer SQLite-DB (AB-1).
 
     Ablauf:
@@ -603,7 +623,10 @@ def _perform_atomic_copy(source: Path, target: Path, *, db_key: str | None = Non
     temp = Path(temp_name)
 
     try:
-        source_uri = f"file:{source.as_posix()}?mode=ro"
+        # E-2 (H-284): eine Sicherung als Quelle (Restore) ist eine ruhende Datei
+        # und wird ohne Begleitdateien gelesen (schreibgeschuetztes Medium); die
+        # laufende Datenbank als Quelle (Backup) bleibt ein normaler Leser.
+        source_uri = _static_file_uri(source) if source_is_static else f"file:{source.as_posix()}?mode=ro"
         src_conn = _open_connection(source_uri, uri=True, db_key=db_key)
         try:
             dst_conn = _open_connection(str(temp), uri=False, db_key=db_key)
@@ -640,8 +663,11 @@ def _remove_orphaned_partials(target_dir: Path) -> int:
     if not target_dir.exists():
         return 0
     removed = 0
-    for f in target_dir.glob(_PARTIAL_GLOB):
+    candidates = [f for pattern in (_PARTIAL_GLOB, *_PARTIAL_JOURNAL_GLOBS) for f in target_dir.glob(pattern)]
+    for f in candidates:
         try:
+            if f.name.endswith("-wal") and f.stat().st_size != 0:
+                continue  # ein WAL mit Inhalt wird nie still verworfen
             f.unlink()
             removed += 1
         except OSError as exc:  # pragma: no cover
@@ -753,6 +779,12 @@ def _prune_old_backups(
                 manifest = f.with_suffix(f.suffix + _MANIFEST_SUFFIX)
                 if manifest.exists():
                     manifest.unlink()
+                # E-2 (H-284): Begleitdateien, die fruehere Versionen beim Pruefen
+                # neben der Sicherung anlegten (leeres WAL, Index) -- mit ihr entfernen.
+                for suffix in ("-wal", "-shm"):
+                    journal = f.with_name(f.name + suffix)
+                    if journal.exists() and (suffix == "-shm" or journal.stat().st_size == 0):
+                        journal.unlink()
                 pruned += 1
             except OSError as exc:
                 logger.warning("Konnte altes Backup nicht loeschen: %s (%s)", f, exc)

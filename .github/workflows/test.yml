@@ -112,7 +112,8 @@ jobs:
             --exit-timeout 90 --grace 15 -- \
             python -m pytest -p no:cacheprovider -q -rs \
             tests/test_sqlcipher_engine_roundtrip.py \
-            tests/test_backup_sqlcipher_support.py
+            tests/test_backup_sqlcipher_support.py \
+            tests/test_e2_backup_static_file_readonly_medium.py
 
   engine-line-budget-gate:
     # ENGINE-LINE-BUDGET-RATCHET-001 (Kontrollrunde 2026-09-27): ADR-014
