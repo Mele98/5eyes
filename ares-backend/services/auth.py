@@ -701,7 +701,7 @@ def assert_client_credentials_self_set(user) -> None:
 
 
 CLIENT_CREDENTIAL_EVIDENCE_SCHEMA = "ClientCredentialEvidenceV1"
-CLIENT_ACTIVATION_AUDIT_ACTION = "CLIENT_ACTIVATION_ISSUED"
+CLIENT_ACTIVATION_AUDIT_ACTION = "INVITE"
 
 
 def client_signer_credential_evidence(user) -> dict:

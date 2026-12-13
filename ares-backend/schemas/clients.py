@@ -252,14 +252,13 @@ class NationalityCreate(BaseModel):
 # einen leeren Vorgabewert, damit die bisherigen Meldungen des Endpunkts
 # (fehlender Benutzername, Passwort-Policy) unveraendert gelten.
 class ClientLoginCreate(BaseModel):
-    """Kundenportal-Zugang: Benutzername und Passwort sind Pflicht, Anzeigename und E-Mail optional."""
+    """Kundenportal-Zugang: Benutzername Pflicht, Anzeigename und E-Mail optional (K-27: kein Passwort)."""
 
     username: str = ""
-    password: str = ""
     full_name: Optional[str] = None
     email: Optional[EmailStr] = None
 
-    @field_validator("username", "password", "full_name", mode="before")
+    @field_validator("username", "full_name", mode="before")
     @classmethod
     def _text_only(cls, value, info: ValidationInfo):
         if value is not None and not isinstance(value, str):

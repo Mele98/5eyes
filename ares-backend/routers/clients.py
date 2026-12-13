@@ -1843,7 +1843,13 @@ def create_client_login(
 
     # K-27: kein Mitarbeitender setzt oder kennt ein Kundenpasswort.
     portal_access.refuse_password_fields(body)
-    username = str(body.get("username") or "").strip()
+    # K-26: Typen wie zuvor ueber das Schema pruefen (422 statt 500).
+    try:
+        body = ClientLoginCreate.model_validate(body)
+    except ValidationError as exc:
+        from fastapi.exceptions import RequestValidationError
+        raise RequestValidationError(exc.errors()) from exc
+    username = body.username.strip()
     if not username:
         raise HTTPException(status_code=422, detail="username erforderlich")
 
