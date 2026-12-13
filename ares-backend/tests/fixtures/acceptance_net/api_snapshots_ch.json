@@ -14,7 +14,7 @@
   "status": 409
  },
  "allocation.generate.no_wealth": {
-  "sha256": "b78f22bd3beede53a0a06ddf1356dc78c34fcc786304fe92cf77d5abcf90c8fc",
+  "sha256": "8797523e045e3680205a733ab8b9cde19eb18943adee9332e4a69ac4244febc0",
   "shape": {
    "detail": "str"
   },
@@ -1474,7 +1474,7 @@
   "status": 409
  },
  "review.recommendation.generate.no_allocation": {
-  "sha256": "b78f22bd3beede53a0a06ddf1356dc78c34fcc786304fe92cf77d5abcf90c8fc",
+  "sha256": "8797523e045e3680205a733ab8b9cde19eb18943adee9332e4a69ac4244febc0",
   "shape": {
    "detail": "str"
   },
