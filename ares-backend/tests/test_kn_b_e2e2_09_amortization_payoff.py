@@ -6,7 +6,7 @@ Restschuld hinaus --, ohne dass die Hypothek sank. Die Prognose lag zu tief.
 
 CTO-Entscheid 2026-11-19: Die Amortisation endet, sobald die kumulierte
 Amortisation die heutige Schuld erreicht; das letzte Jahr anteilig. Die Schuld
-bleibt in der Bilanz konstant (konservativ, bis Property-P1).
+sinkt seit K-12 (H-282) genau um die bezahlte Amortisation (Gegenbuchung).
 
 Gegenprobe: ``k1_payoff_cap`` auf False (bzw. alte Frueh-Rueckgabe im K1-Modus)
 -> die Tests werden rot.
@@ -120,7 +120,10 @@ def test_engine_projection_before_and_after(api, advisor_user, session_factory, 
             mandate = db.query(Mandate).filter(Mandate.id == mandate_id).one()
             inputs = pe._load_allocation_inputs(db, mandate, {})
             liabilities = inputs["external_foundation_projection"]["liability_series_rappen"]
-            assert len(set(liabilities)) == 1  # Schuld in der Bilanz konstant (bis Property-P1)
+            # K-12 (H-282): die Schuld sinkt genau um die gedeckelte Amortisation
+            # (10'000, 10'000, 5'000), danach bleibt sie -- Gegenbuchung zur Ausgabe.
+            steps = [a - b for a, b in zip(liabilities, liabilities[1:])]
+            assert steps[:3] == [10_000_00, 10_000_00, 5_000_00] and not any(steps[3:])
             return [int(v) for v in inputs["cashflow_projection_series_rappen"]]
 
     after = series()
