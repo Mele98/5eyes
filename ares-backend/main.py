@@ -426,6 +426,11 @@ def run() -> None:
         # stdout (-> electron.log). Jede Anfrage protokolliert bereits
         # RequestContextMiddleware -- geschwaerzt und ohne Query.
         access_log=False,
+        # K-13: uvicorn uebernimmt X-Forwarded-For/-Proto in der
+        # Werkseinstellung von jeder lokalen Gegenstelle -- auf dem Desktop ist
+        # das jeder Aufrufer (Login-Bremse umgehbar, Audit-IP faelschbar).
+        # Die Auswertung liegt allein bei services.auth.extract_client_ip.
+        proxy_headers=False,
     )
 
 

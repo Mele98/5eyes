@@ -87,7 +87,7 @@ echo "::endgroup::"
 echo "::group::Zwei Web-Replikate"
 for port in 8001 8002; do
   docker run -d --name "ares-web-${port}" "${COMMON[@]}" -e PROCESS_ROLE=web \
-    -e DATABASE_URL="$(role_url ares_app)" "${IMAGE}" -m uvicorn main:app --host 127.0.0.1 --port "${port}"
+    -e DATABASE_URL="$(role_url ares_app)" "${IMAGE}" -m uvicorn main:app --host 127.0.0.1 --port "${port}" --no-proxy-headers
 done
 for port in 8001 8002; do
   ok=0

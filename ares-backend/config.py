@@ -9,6 +9,7 @@ import ctypes
 import functools
 import hashlib
 import hmac
+import ipaddress
 import json
 import os
 import re
@@ -269,6 +270,21 @@ def validate_objective_mode(raw: str | None) -> str:
     return normalized
 
 
+def parse_trusted_proxies(raw: str | None) -> tuple:
+    """K-13: kommagetrennte Adressen/Netze -> ipaddress-Netze. ValueError bei
+    Unsinn und bei Netzen ohne Praefix (0.0.0.0/0, ::/0 = "jedem vertrauen")."""
+    networks = []
+    for part in str(raw or "").split(","):
+        entry = part.strip()
+        if not entry:
+            continue
+        network = ipaddress.ip_network(entry, strict=False)
+        if network.prefixlen == 0:
+            raise ValueError(f"trusted_proxies: {entry!r} would trust every peer")
+        networks.append(network)
+    return tuple(networks)
+
+
 def packaged_reads_no_env_file() -> bool:
     """N-935-01 (H-187 Fixrunde 1, CTO-Entscheid): die gepackte EXE
     (``sys.frozen``) liest KEINE ``.env``-Datei -- weder neben ``ares-api.exe``
@@ -407,17 +423,19 @@ class Settings(BaseSettings):
     login_long_window_seconds: int = 3600
     login_long_max_attempts: int = 20
     login_long_lockout_seconds: int = 3600
-    # AUTH-03 (Mega-Audit 2026-08-04): X-Forwarded-For wurde bisher IMMER als
-    # Klartext-Wahrheit fuer den Rate-Limit-Guard-Key genommen -- ohne einen
-    # tatsaechlich davorstehenden Reverse-Proxy kann JEDER Client den Header
-    # selbst setzen und bekommt pro Request einen frischen Guard-Key (voller
-    # Rate-Limit-Bypass auf Login/Bootstrap-Admin/Password-Reset/Invite).
-    # trusted_proxy_count = Anzahl der Reverse-Proxy-Hops, denen VOR dieser
-    # Instanz vertraut wird. 0 (Default, Tier-1 ohne Proxy) = XFF komplett
-    # ignorieren, echte TCP-Peer-Adresse (request.client.host) verwenden.
-    # >0 (Tier-2/3 hinter N Reverse-Proxies): Rightmost-Hop-Parsing -- der
-    # N-te Eintrag von RECHTS ist der echte Client, alles rechts davon sind
-    # die eigenen (vertrauenswuerdigen) Proxy-Hops.
+    # K-13 (Kaeuferpruefung H-282): X-Forwarded-For zaehlt NUR, wenn die
+    # TCP-Gegenstelle der Anfrage in trusted_proxies steht (kommagetrennte
+    # Adressen/Netze, z.B. "10.0.0.5,10.0.1.0/24"). Leer (Werkseinstellung,
+    # Desktop und Server ohne Proxy) = Header wird nie ausgewertet, es gilt
+    # die Gegenstelle. Hinter eigenen Proxies wird die Kette von rechts
+    # gelesen; der erste Eintrag, der kein vertrauenswuerdiger Proxy ist, ist
+    # der Client (services.auth.extract_client_ip). uvicorns eigene Header-Auswertung ist
+    # abgeschaltet (main.run, Container-Start).
+    trusted_proxies: str = ''
+    # Abgeloest durch trusted_proxies: das reine Abzaehlen pruefte nie, wer die
+    # Anfrage eingeliefert hat. Ein Wert > 0 ohne trusted_proxies bricht den
+    # Start ab (sonst saehen hinter einem Proxy alle Nutzer wie eine Quelle
+    # aus); mit trusted_proxies ist er wirkungslos.
     trusted_proxy_count: int = 0
 
     # RESOURCE-003 (Codex-Audit 2026-08-27): die zwei schreibenden
@@ -1109,6 +1127,21 @@ class Settings(BaseSettings):
         if value < 0:
             raise ValueError('trusted_proxy_count must be >= 0')
         return value
+
+    @field_validator('trusted_proxies')
+    @classmethod
+    def validate_trusted_proxies(cls, value: str) -> str:
+        parse_trusted_proxies(value)  # ValueError bei Unsinn oder "jedem vertrauen"
+        return ','.join(part.strip() for part in str(value or '').split(',') if part.strip())
+
+    @model_validator(mode='after')
+    def validate_proxy_count_needs_trusted_proxies(self):
+        if self.trusted_proxy_count > 0 and not self.trusted_proxies:
+            raise ValueError(
+                'trusted_proxy_count is superseded: set trusted_proxies to the addresses/networks '
+                'of your reverse proxies (X-Forwarded-For is only honoured from those peers)'
+            )
+        return self
 
     @field_validator('price_scheduler_hour')
     @classmethod
