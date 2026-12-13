@@ -32,7 +32,7 @@ from services.advisory_report import (
 from services.auth import extract_client_ip as _extract_client_ip
 # CCX-P4: der Kunde sieht nie einen Entwurf -- nur die publizierte Strategie.
 from services.allocation_publication_gate import customer_document_watermark, evaluate_channel_envelope
-from services.auth import get_linked_client_for_user_or_404, require_client
+from services.auth import client_signer_credential_evidence, get_linked_client_for_user_or_404, require_client
 # KN9a: gemeinsame Sperre (_block_portal_report) fuer alle Portal-Gates.
 from services.audit import log as audit_log
 from services.recommendation_release_gate import CLIENT_PORTAL_UNAVAILABLE_MESSAGE
@@ -241,6 +241,8 @@ def client_portal_sign_risk_profile(
     from services import risk_profile_signoff as signoff_service
     from services.advisory_report_cache import invalidate_mandate as invalidate_advisory_cache
 
+    # K-27: nur mit selbst gesetzten Zugangsdaten (sonst 403); die Herkunft der
+    # Zugangsdaten geht als Nachweis in den Audit-Eintrag der Signatur.
     result = signoff_service.record_signoff(
         db,
         mandate=mandate,
@@ -248,6 +250,7 @@ def client_portal_sign_risk_profile(
         method=signoff_service.METHOD_PORTAL,
         note=None,
         ip_address=_extract_client_ip(request),
+        signer_credential=client_signer_credential_evidence(current_user),
     )
     invalidate_advisory_cache(mandate_id)
     return result

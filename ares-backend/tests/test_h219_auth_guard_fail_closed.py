@@ -260,6 +260,11 @@ def test_no_setting_path_keeps_its_own_length_number():
     for rel in ("routers/auth.py", "routers/clients.py"):
         src = (BACKEND_ROOT / rel).read_text(encoding="utf-8")
         assert not router_pattern.search(src), rel
+        if rel == "routers/clients.py":
+            # K-27: dieser Router setzt gar kein Passwort mehr (der Kunde setzt es
+            # selbst ueber /auth/invite/accept, dort greift die zentrale Policy).
+            assert "hash_password(" not in src and "password_hash=hash" not in src, rel
+            continue
         assert "password_policy_violation(" in src, rel
     schema = (BACKEND_ROOT / "schemas" / "users.py").read_text(encoding="utf-8")
     bodies = re.findall(r"def validate_password\(cls, value: str\) -> str:\n(.*?)\n\n", schema, re.S)

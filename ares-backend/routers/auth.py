@@ -25,6 +25,7 @@ from services.auth import (
     find_user_for_authentication, any_active_user_exists, bind_session_to_account, set_operator_bypass,
     find_user_for_password_reset, assert_record_tenant, checked_tenant_for_account,
     USERNAME_TAKEN_MESSAGE, assert_email_free, assert_username_free,
+    assert_client_credentials_self_set, CLIENT_ROLE,
     short_user_agent,
     _effective_strict_tenant_isolation, tenant_access_block_reason, tenant_id_for_new_record,
     extract_client_ip as _extract_client_ip,
@@ -495,6 +496,9 @@ def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
         user.password_hash = hash_password(body.password)
     if not user.is_active:
         raise HTTPException(status_code=401, detail="Konto deaktiviert")
+    # K-27: ein Kundenportal-Konto mit vom Berater gesetztem Passwort (Altkonto)
+    # meldet sich nicht mehr an -- es braucht einen neuen Aktivierungslink.
+    assert_client_credentials_self_set(user)
     _refuse_local_human_login(user)
     # 2026-07-25 (Generalaudit, Wave 13): siehe tenant_access_block_reason()
     # in services/auth.py -- ohne diesen Check konnte sich ein User auch
@@ -1492,6 +1496,15 @@ def update_user(
             "message": ("Externe Compliance-Konten: nur Deaktivieren durch Admins; "
                         "neue Konten per Einladung."),
         })
+    # K-27: die E-Mail-Adresse eines Kundenportal-Kontos ist der Zustellweg fuer
+    # Aktivierung und Passwort-Reset. Koennte ein Admin sie umstellen, liesse sich
+    # das Kundenpasswort ueber einen Reset an eine eigene Adresse uebernehmen.
+    if user.role == CLIENT_ROLE and "email" in updates and (updates["email"] or None) != (user.email or None):
+        raise HTTPException(status_code=403, detail={
+            "reason_code": "CLIENT_PASSWORD_NOT_SETTABLE_BY_STAFF",
+            "message": ("Die E-Mail-Adresse eines Kundenportal-Kontos ändert kein Mitarbeitender. "
+                        "Bitte den Zugang deaktivieren und in der Kundenakte neu ausstellen."),
+        })
     # AUTH-TEN-03 (Codex-Audit 2026-08-25): Deaktivierung und Rollenaenderung
     # sind sicherheitsrelevant genau wie ein Passwortwechsel (AUTH-TEN-01) --
     # ohne Session-Widerruf blieb ein bereits ausgestelltes Access-/Refresh-
@@ -1659,6 +1672,13 @@ def reset_user_password(
     # _assert_user_visible_to).
     if not is_self:
         _assert_user_visible_to(current_user, user)
+        # K-27: das Passwort eines Kundenportal-Kontos setzt nie ein Mitarbeitender.
+        if user.role == CLIENT_ROLE:
+            raise HTTPException(status_code=403, detail={
+                "reason_code": "CLIENT_PASSWORD_NOT_SETTABLE_BY_STAFF",
+                "message": ("Das Passwort eines Kundenportal-Kontos setzt nur die Kundin oder der Kunde "
+                            "selbst. Bitte in der Kundenakte einen neuen Aktivierungslink ausstellen."),
+            })
         # N-897-02: das Passwort externer Compliance-Konten setzt nie ein Admin.
         if user.role == COMPLIANCE_REVIEWER_ROLE:
             raise HTTPException(status_code=403, detail={
@@ -1743,6 +1763,11 @@ def resend_invite(
     if not user:
         raise HTTPException(status_code=404, detail="Benutzer nicht gefunden")
     _assert_user_visible_to(current_user, user)
+    # K-27: Kundenportal-Konten haben einen eigenen, kuerzer gueltigen Weg mit
+    # Zustellnachweis (POST /clients/{client_id}/client-login/activation).
+    if user.role == CLIENT_ROLE:
+        raise HTTPException(status_code=409, detail=(
+            "Kundenportal-Konto: den Aktivierungslink bitte in der Kundenakte neu ausstellen."))
     if not getattr(user, "invite_token_hash", None):
         raise HTTPException(status_code=409, detail="Konto ist bereits aktiviert — keine offene Einladung.")
     # E1 (2026-06-14, #107): Resend-Anti-Abuse — pro Ziel-User drosseln (wiederverwendeter

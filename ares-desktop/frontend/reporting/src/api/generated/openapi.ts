@@ -2103,10 +2103,16 @@ export interface paths {
          *
          *     Body (Pflicht):
          *       - username: str
-         *       - password: str (min 8 Zeichen)
          *     Optional:
          *       - full_name: str (Default: Kunde.first_name + last_name)
          *       - email: str
+         *
+         *     K-27: KEIN Passwort. Das Konto entsteht ohne nutzbares Passwort; die Antwort
+         *     enthaelt einen einmaligen Aktivierungslink (72 Stunden gueltig, nur als Hash
+         *     gespeichert), mit dem die Kundin oder der Kunde das Passwort selbst setzt
+         *     (``POST /auth/invite/accept``). Wurde der Link per E-Mail zugestellt, steht
+         *     er NICHT in der Antwort (``link_delivery = "nur_email"``). Ein mitgeschicktes
+         *     Passwortfeld wird mit 422 abgelehnt.
          *
          *     Bedingungen:
          *       - Berater muss den Client besitzen (oder Admin sein)
@@ -2114,6 +2120,32 @@ export interface paths {
          *       - Pro Client darf nur EINE aktive Linkage existieren
          */
         post: operations["create_client_login_clients__client_id__client_login_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{client_id}/client-login/activation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reissue Client Login Activation
+         * @description K-27: stellt fuer den aktiven Portalzugang dieses Kunden einen NEUEN
+         *     einmaligen Aktivierungslink aus (Link verloren oder abgelaufen, Passwort
+         *     vergessen, Altkonto mit vom Berater gesetztem Passwort).
+         *
+         *     Entwertet sofort das bisherige Passwort, einen frueheren Link und alle
+         *     Sitzungen des Kontos; bis zur Aktivierung kann das Konto nichts ansehen und
+         *     nichts signieren. Kein Body: ein Passwort laesst sich hier nicht setzen.
+         */
+        post: operations["reissue_client_login_activation_clients__client_id__client_login_activation_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -21111,6 +21143,37 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reissue_client_login_activation_clients__client_id__client_login_activation_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                client_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

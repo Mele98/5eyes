@@ -579,7 +579,7 @@ def test_portal_signoff_binds_decision_and_counts_as_client_signature(session_fa
         advisor = _seed(session)
         session.add(_assessment("ra-current", advisor.id, version=1, is_current=1))
         cu = User(id="cu-rcp", username="cu-rcp", password_hash="h", full_name="Kunde",
-                  role="client", is_active=1, created_at=NOW, updated_at=NOW)
+                  role="client", is_active=1, credentials_set_by="self", created_at=NOW, updated_at=NOW)
         session.add(cu)
         session.add(ClientLogin(id="lnk-rcp", user_id="cu-rcp", client_id="cl-rcp",
                                 is_active=1, created_by=advisor.id, created_at=NOW))
@@ -625,7 +625,7 @@ def test_signoffs_never_become_the_last_advisory_appointment(session_factory):  
         advisor = _seed(session)
         session.add(_assessment("ra-current", advisor.id, version=1, is_current=1))
         cu = User(id="cu-rcp", username="cu-rcp", password_hash="h", full_name="Kunde",
-                  role="client", is_active=1, created_at=NOW, updated_at=NOW)
+                  role="client", is_active=1, credentials_set_by="self", created_at=NOW, updated_at=NOW)
         session.add(cu)
         session.add(ClientLogin(id="lnk-rcp", user_id="cu-rcp", client_id="cl-rcp",
                                 is_active=1, created_by=advisor.id, created_at=NOW))

@@ -661,6 +661,76 @@ def client_portal_may_call(method: str, path: str, user_id: str | None = None) -
     return any(m in ("*", method) and re.fullmatch(pattern, clean) for m, pattern in _CLIENT_PORTAL_ALLOWED)
 
 
+# K-27 (Kaeuferpruefung H-282): ein Kundenportal-Konto ist erst nutzbar, wenn
+# die Kundin oder der Kunde das Passwort SELBST gesetzt hat (Aktivierungslink
+# oder eigener Passwort-Reset). Ein vom Berater gesetztes Passwort (Altkonten:
+# ``credentials_set_by`` leer oder eine Mitarbeiter-ID) gilt nie -- auch nicht
+# als "aktuelles Passwort" fuer einen Passwortwechsel, denn der Berater kennt
+# es. Solche Konten brauchen einen neuen Aktivierungslink.
+CLIENT_ACTIVATION_REQUIRED = "CLIENT_ACTIVATION_REQUIRED"
+CLIENT_ACTIVATION_REQUIRED_MESSAGE = (
+    "Dieser Portalzugang ist noch nicht aktiviert. Das Passwort setzen Sie selbst "
+    "über Ihren persönlichen Aktivierungslink – bitte fordern Sie bei Ihrer "
+    "Beratungsperson einen neuen Link an."
+)
+_CLIENT_UNACTIVATED_ALLOWED: tuple[tuple[str, str], ...] = (
+    ("GET", "/auth/me"),
+    ("POST", "/auth/logout"),
+)
+
+
+def client_credential_block(user) -> str | None:
+    """None = Zugangsdaten selbst gesetzt; sonst Reason-Code. Andere Rollen: None."""
+    if getattr(user, "role", None) != CLIENT_ROLE:
+        return None
+    if (
+        getattr(user, "credentials_set_by", None) != CREDENTIALS_SET_BY_SELF
+        or getattr(user, "invite_token_hash", None)
+        or int(getattr(user, "must_change_password", 0) or 0)
+    ):
+        return CLIENT_ACTIVATION_REQUIRED
+    return None
+
+
+def assert_client_credentials_self_set(user) -> None:
+    if client_credential_block(user) is not None:
+        raise DomainError(
+            CLIENT_ACTIVATION_REQUIRED, CLIENT_ACTIVATION_REQUIRED_MESSAGE,
+            http_status=status.HTTP_403_FORBIDDEN,
+        )
+
+
+CLIENT_CREDENTIAL_EVIDENCE_SCHEMA = "ClientCredentialEvidenceV1"
+CLIENT_ACTIVATION_AUDIT_ACTION = "CLIENT_ACTIVATION_ISSUED"
+
+
+def client_signer_credential_evidence(user) -> dict:
+    """K-27: Nachweis zur Portalsignatur -- woher die Zugangsdaten des
+    Unterzeichners stammen. Fail-closed: ohne selbst gesetztes Passwort 403
+    statt eines Nachweises.
+
+    ``advisor_could_know_password`` ist False, weil nur das Konto selbst das
+    Passwort gesetzt hat. ``activation_audit`` verweist auf den Audit-Eintrag
+    der Link-Ausstellung (wer, wann, Zustellweg ``nur_email`` oder ``anzeige``
+    -- bei ``anzeige`` hat ein Mitarbeitender den Aktivierungslink gesehen)."""
+    assert_client_credentials_self_set(user)
+    return {
+        "schema": CLIENT_CREDENTIAL_EVIDENCE_SCHEMA,
+        "credentials_set_by": CREDENTIALS_SET_BY_SELF,
+        "credentials_set_at": getattr(user, "credentials_set_at", None),
+        "advisor_could_know_password": False,
+        "activation_issued_by": getattr(user, "invited_by", None),
+        "activation_issued_at": getattr(user, "invited_at", None),
+        "activated_at": getattr(user, "activated_at", None),
+        "activation_audit": {
+            "table_name": "users", "record_id": getattr(user, "id", None),
+            "action": CLIENT_ACTIVATION_AUDIT_ACTION,
+        },
+        "second_factor_enabled": bool(int(getattr(user, "totp_enabled", 0) or 0)),
+        "second_factor_set_by": getattr(user, "totp_set_by", None),
+    }
+
+
 def _enforce_client_portal_scope(user: User, request) -> None:
     if getattr(user, "role", None) != CLIENT_ROLE or request is None:
         return
@@ -671,6 +741,13 @@ def _enforce_client_portal_scope(user: User, request) -> None:
             "Nur fuer Mitarbeitende: ein Kundenportal-Konto hat hier keinen Zugriff.",
             http_status=status.HTTP_403_FORBIDDEN,
         )
+    # K-27: ohne selbst gesetztes Passwort bleibt nur Kontostatus und Abmelden.
+    clean = path.rstrip("/") or "/"
+    if clean.startswith("/api/"):
+        clean = clean[4:]
+    method = str(getattr(request, "method", "GET") or "GET").upper()
+    if (method, clean) not in _CLIENT_UNACTIVATED_ALLOWED:
+        assert_client_credentials_self_set(user)
 
 
 def _enforce_readonly_scope(user: User, request) -> None:

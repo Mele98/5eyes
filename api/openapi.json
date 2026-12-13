@@ -39176,7 +39176,7 @@
     },
     "/clients/{client_id}/client-login": {
       "post": {
-        "description": "Sprint U-36: Erstellt User mit role='client' + ClientLogin-Linkage.\n\nBody (Pflicht):\n  - username: str\n  - password: str (min 8 Zeichen)\nOptional:\n  - full_name: str (Default: Kunde.first_name + last_name)\n  - email: str\n\nBedingungen:\n  - Berater muss den Client besitzen (oder Admin sein)\n  - Username darf nicht vergeben sein\n  - Pro Client darf nur EINE aktive Linkage existieren",
+        "description": "Sprint U-36: Erstellt User mit role='client' + ClientLogin-Linkage.\n\nBody (Pflicht):\n  - username: str\nOptional:\n  - full_name: str (Default: Kunde.first_name + last_name)\n  - email: str\n\nK-27: KEIN Passwort. Das Konto entsteht ohne nutzbares Passwort; die Antwort\nenthaelt einen einmaligen Aktivierungslink (72 Stunden gueltig, nur als Hash\ngespeichert), mit dem die Kundin oder der Kunde das Passwort selbst setzt\n(``POST /auth/invite/accept``). Wurde der Link per E-Mail zugestellt, steht\ner NICHT in der Antwort (``link_delivery = \"nur_email\"``). Ein mitgeschicktes\nPasswortfeld wird mit 422 abgelehnt.\n\nBedingungen:\n  - Berater muss den Client besitzen (oder Admin sein)\n  - Username darf nicht vergeben sein\n  - Pro Client darf nur EINE aktive Linkage existieren",
         "operationId": "create_client_login_clients__client_id__client_login_post",
         "parameters": [
           {
@@ -39225,6 +39225,52 @@
           }
         ],
         "summary": "Create Client Login",
+        "tags": [
+          "Kunden"
+        ]
+      }
+    },
+    "/clients/{client_id}/client-login/activation": {
+      "post": {
+        "description": "K-27: stellt fuer den aktiven Portalzugang dieses Kunden einen NEUEN\neinmaligen Aktivierungslink aus (Link verloren oder abgelaufen, Passwort\nvergessen, Altkonto mit vom Berater gesetztem Passwort).\n\nEntwertet sofort das bisherige Passwort, einen frueheren Link und alle\nSitzungen des Kontos; bis zur Aktivierung kann das Konto nichts ansehen und\nnichts signieren. Kein Body: ein Passwort laesst sich hier nicht setzen.",
+        "operationId": "reissue_client_login_activation_clients__client_id__client_login_activation_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "client_id",
+            "required": true,
+            "schema": {
+              "title": "Client Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Reissue Client Login Activation",
         "tags": [
           "Kunden"
         ]

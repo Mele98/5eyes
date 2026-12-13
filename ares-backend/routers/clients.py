@@ -21,7 +21,6 @@ from models.clients import (
 from models.mandates import Mandate
 from models.wealth import Cashflow, WealthPosition, WealthInflow
 from schemas.clients import (
-    password_policy_violation,
     ClientCreate, ClientUpdate, ClientResponse,
     ClientErasureRequest, ClientErasureResponse,
     ClientLoginCreate, NationalityCreate, NationalityResponse,
@@ -37,15 +36,14 @@ from schemas.clients import (
     WealthSummaryResponse, CashflowSummaryResponse,
     CashflowYearRow, CashflowProjectionResponse,
 )
-from routers.auth import _extract_client_ip
 from services.auth import (
+    extract_client_ip as _extract_client_ip,  # K-27: Router importieren keine Router
     _apply_tenant_filter_to_client_query,
     get_client_for_erasure_or_404 as _get_client_for_erasure_or_404,
     get_client_for_user_or_404,
     get_current_user,
     get_mandate_for_user_or_404,
     has_global_client_access,
-    hash_password,
     _resolve_tenant_id_for_user,
     require_admin,
     require_tenant_for_new_record,
@@ -57,6 +55,7 @@ from services.auth import (
     same_person,
 )
 from services.audit import KYC_REVIEW_BLOCK_AUDIT_FIELD, kyc_review_block_audit_value, log
+from services import client_portal_access as portal_access
 from services.cashflow_timeline import totals_for_year
 from services.data_classification import enforce_data_classification
 from services.planning_horizon import life_expectancy_year_for
@@ -215,7 +214,6 @@ def delete_client(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_advisor)
 ):
-    from routers.auth import _extract_client_ip
     client = _get_client_or_404(client_id, db, current_user)
     client.deleted_at = _now()
     log(db, user_id=current_user.id, user_name=current_user.full_name,
@@ -245,7 +243,6 @@ def erase_client(
     genehmigter Aufbewahrungsmatrix und Legal Hold -> Ausfuehrung). Die
     Ablehnung wird im Audit-Log festgehalten; Daten werden nicht veraendert.
     """
-    from routers.auth import _extract_client_ip
     _get_client_for_erasure_or_404(client_id, db, current_user)
     reason_code = ReasonCode.LEGACY_ERASURE_DISABLED.value
     log(db, user_id=current_user.id, user_name=current_user.full_name,
@@ -1815,7 +1812,8 @@ def cashflow_projection(
 @router.post("/{client_id}/client-login", status_code=201)
 def create_client_login(
     client_id: str,
-    body: ClientLoginCreate,
+    body: dict,
+    request: Request = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_advisor),
 ):
@@ -1823,10 +1821,16 @@ def create_client_login(
 
     Body (Pflicht):
       - username: str
-      - password: str (min 8 Zeichen)
     Optional:
       - full_name: str (Default: Kunde.first_name + last_name)
       - email: str
+
+    K-27: KEIN Passwort. Das Konto entsteht ohne nutzbares Passwort; die Antwort
+    enthaelt einen einmaligen Aktivierungslink (72 Stunden gueltig, nur als Hash
+    gespeichert), mit dem die Kundin oder der Kunde das Passwort selbst setzt
+    (``POST /auth/invite/accept``). Wurde der Link per E-Mail zugestellt, steht
+    er NICHT in der Antwort (``link_delivery = "nur_email"``). Ein mitgeschicktes
+    Passwortfeld wird mit 422 abgelehnt.
 
     Bedingungen:
       - Berater muss den Client besitzen (oder Admin sein)
@@ -1837,14 +1841,11 @@ def create_client_login(
 
     client = _get_client_or_404(client_id, db, current_user)
 
-    username = body.username.strip()
-    password = body.password
+    # K-27: kein Mitarbeitender setzt oder kennt ein Kundenpasswort.
+    portal_access.refuse_password_fields(body)
+    username = str(body.get("username") or "").strip()
     if not username:
         raise HTTPException(status_code=422, detail="username erforderlich")
-    # H-219 C-G1-19: zentrale Passwort-Policy wie beim Anlegen von Konten (inkl. SEC-006).
-    violation = password_policy_violation(password)
-    if violation is not None:
-        raise HTTPException(status_code=422, detail=violation[1])
 
     existing_user = db.query(User).filter(
         User.username == username,
@@ -1894,7 +1895,8 @@ def create_client_login(
     client_user = User(
         id=new_uuid(),
         username=username,
-        password_hash=hash_password(password),
+        # K-27: Platzhalter; issue_activation setzt einen zufaelligen, nie mitgeteilten Hash.
+        password_hash="!",
         full_name=full_name,
         email=email,
         role="client",
@@ -1919,6 +1921,10 @@ def create_client_login(
     log(db, user_id=current_user.id, user_name=current_user.full_name,
         table_name="client_logins", record_id=link.id, action="CREATE",
         new_value=f"client_id={client.id} user_id={client_user.id}")
+    activation = portal_access.issue_activation(
+        db, user=client_user, issued_by=current_user, request=request,
+        client_id=client.id, reason="neuer_zugang", existing_account=False,
+    )
     db.commit()
 
     return {
@@ -1926,7 +1932,41 @@ def create_client_login(
         "user_id": client_user.id,
         "username": client_user.username,
         "client_id": client.id,
-        "status": "created",
+        "status": "activation_pending",
+        **activation,
+    }
+
+
+@router.post("/{client_id}/client-login/activation")
+def reissue_client_login_activation(
+    client_id: str,
+    request: Request = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_advisor),
+):
+    """K-27: stellt fuer den aktiven Portalzugang dieses Kunden einen NEUEN
+    einmaligen Aktivierungslink aus (Link verloren oder abgelaufen, Passwort
+    vergessen, Altkonto mit vom Berater gesetztem Passwort).
+
+    Entwertet sofort das bisherige Passwort, einen frueheren Link und alle
+    Sitzungen des Kontos; bis zur Aktivierung kann das Konto nichts ansehen und
+    nichts signieren. Kein Body: ein Passwort laesst sich hier nicht setzen."""
+    client = _get_client_or_404(client_id, db, current_user)
+    link, client_user = portal_access.active_portal_account(db, client.id)
+    if client_user is None:
+        raise HTTPException(status_code=404, detail="Für diesen Kunden besteht kein aktiver Portalzugang.")
+    activation = portal_access.issue_activation(
+        db, user=client_user, issued_by=current_user, request=request,
+        client_id=client.id, reason="neuer_link", existing_account=True,
+    )
+    db.commit()
+    return {
+        "client_login_id": link.id,
+        "user_id": client_user.id,
+        "username": client_user.username,
+        "client_id": client.id,
+        "status": "activation_pending",
+        **activation,
     }
 
 # ── DSG-Datenexport (Roadmap-Punkt 10) ────────────────────────────────────────
