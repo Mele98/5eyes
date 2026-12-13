@@ -9397,8 +9397,8 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/ares-main-03.js",
-      "sha256": "138dae907525a613d6e04a916987be4df3213857dfac2ef6152567ea79269de3",
-      "size_bytes": 13326
+      "sha256": "5d09ad138d5d0f7ecb5cd2391eea4cabba39145f286d956513e489ef097bc494",
+      "size_bytes": 13323
     },
     {
       "kind": "js",
@@ -9493,8 +9493,8 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/wealth-inflows.js",
-      "sha256": "29cd225c47f0942d748a7f9cb551fc5d89a39e59139d729e25854a30d5e0f488",
-      "size_bytes": 16491
+      "sha256": "4ce23e6765db2977a2642ae9f2015b6b27c4d921dcd455711e44e7daa76954f2",
+      "size_bytes": 16488
     },
     {
       "kind": "js",
