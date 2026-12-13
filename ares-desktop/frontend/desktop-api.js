@@ -169,3 +169,13 @@
   script.defer = true;
   (document.head || document.documentElement).appendChild(script);
 })();
+
+// H-283 UX-05: Risikoseite -- Auswertung unter den Fragebogen, sobald die
+// Inhaltsbreite nicht fuer beide Karten reicht (frontend/risk-page-layout.js).
+(function () {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+  var script = document.createElement('script');
+  script.src = './risk-page-layout.js';
+  script.defer = true;
+  (document.head || document.documentElement).appendChild(script);
+})();
