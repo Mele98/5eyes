@@ -1162,6 +1162,15 @@ jobs:
         run: |
           python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/h214-ui             --startup-timeout 300 --test-timeout 300 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_h214_universe_readiness_ui.py -p no:xdist -rs --tb=short
 
+      # UX-06 (Oberflaechencheck 13.12.2026): Portfolio aus einem Zustand (Kopf,
+      # Mehr-Menue, Statuszeile), kein Lauf beim Seitenbesuch. Playwright Pflicht.
+      - name: Portfolio ein Zustand (UX-06, Playwright Pflicht)
+        working-directory: ares-backend
+        env:
+          ARES_REQUIRE_PLAYWRIGHT: "1"
+        run: |
+          python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/ux06-ui             --startup-timeout 300 --test-timeout 600 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_ux06_portfolio_one_state.py -p no:xdist -rs --tb=short
+
       # L2b (H-190): Beratungsvertrag in der Classic-Vertragsmaske im echten
       # Browser (Ort Pflicht, Vorschau als Entwurf, deutsche Sperrgruende,
       # Rolle Lesend ohne Schreibrecht). Playwright Pflicht.
