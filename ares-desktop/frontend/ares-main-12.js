@@ -1645,7 +1645,7 @@ async function adminSearchFunds(){
   if (tbody) tbody.innerHTML = '<tr><td colspan="6">Suche läuft...</td></tr>';
   var query = (document.getElementById('pf-search-input')||{}).value || '';
   try {
-    var path = '/products' + (query.trim() ? ('?q=' + encodeURIComponent(query.trim())) : '');
+    var path = '/products?include_inactive=true' + (query.trim() ? ('&q=' + encodeURIComponent(query.trim())) : ''); // K-46
     var products = await API.get(path);
     products = Array.isArray(products) ? products : [];
     adminFundSearchState.products = products;
@@ -1701,74 +1701,6 @@ async function adminLoadFundDrafts(){
     adminFundSearchState.soleApprover = !!(res && res.current_user_is_sole_approver);
   } catch(e) {
     // Ohne Entwurfsliste keine Badges/Buttons; das Backend bleibt fail-closed.
-  }
-}
-function adminOpenFundApproval(productId){
-  var draft = adminFundSearchState.drafts[String(productId)];
-  if (!draft) return;
-  var product = adminFundSearchState.products.find(function(p){ return String(p.id) === String(productId); }) || {};
-  adminFundApprovalProductId = String(productId);
-  var nameEl = document.getElementById('m-fund-approve-name');
-  if (nameEl) nameEl.textContent = product.product_name || '';
-  var infoEl = document.getElementById('m-fund-approve-info');
-  var attestWrap = document.getElementById('m-fund-approve-attest-wrap');
-  var attestBox = document.getElementById('m-fund-approve-attest');
-  var reasonEl = document.getElementById('m-fund-approve-reason');
-  var errEl = document.getElementById('m-fund-approve-error');
-  var submit = document.getElementById('m-fund-approve-submit');
-  if (attestBox) attestBox.checked = false;
-  if (reasonEl) reasonEl.value = '';
-  if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
-  var selfAuthored = !!draft.authored_by_current_user;
-  var single = selfAuthored && adminFundSearchState.soleApprover;
-  if (attestWrap) attestWrap.style.display = single ? 'block' : 'none';
-  if (submit) submit.disabled = selfAuthored && !single;
-  if (infoEl) {
-    infoEl.textContent = !selfAuthored
-      ? 'Vier-Augen-Freigabe: Sie geben die von einer anderen Person erfasste Eignungsregel frei. Danach kann der Fonds in Empfehlungen verwendet werden.'
-      : (single
-        ? 'Sie haben diese Regel selbst erfasst und sind die einzige freigabeberechtigte Person. Eine Einzelfreigabe ist nur mit ausdrücklicher Bestätigung und Begründung möglich; sie wird als Einzelfreigabe gekennzeichnet und protokolliert.'
-        : 'Sie haben diese Regel selbst erfasst. Es gibt weitere freigabeberechtigte Personen, deshalb muss eine andere Person freigeben (Vier-Augen-Prinzip).');
-  }
-  om('m-fund-approve');
-}
-async function adminSubmitFundApproval(){
-  var productId = adminFundApprovalProductId;
-  if (!productId) return;
-  var draft = adminFundSearchState.drafts[productId] || {};
-  var errEl = document.getElementById('m-fund-approve-error');
-  if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
-  var body = {};
-  if (draft.authored_by_current_user) {
-    var attestBox = document.getElementById('m-fund-approve-attest');
-    var reason = ((document.getElementById('m-fund-approve-reason') || {}).value || '').trim();
-    if (!attestBox || !attestBox.checked) {
-      if (errEl) { errEl.style.display = 'block'; errEl.textContent = 'Bitte die Einzelfreigabe ausdrücklich bestätigen.'; }
-      return;
-    }
-    if (reason.length < 20) {
-      if (errEl) { errEl.style.display = 'block'; errEl.textContent = 'Bitte eine Begründung mit mindestens 20 Zeichen angeben.'; }
-      return;
-    }
-    body = { single_approver_attestation: true, attestation_reason: reason };
-  }
-  try {
-    await API.post('/products/' + encodeURIComponent(productId) + '/eligibility-rule/approve', body);
-    cm('m-fund-approve');
-    adminFundApprovalProductId = null;
-    adminSearchFunds();
-  } catch(e) {
-    if (errEl) { errEl.style.display = 'block'; errEl.textContent = parseApiError(e, 'Freigabe fehlgeschlagen.'); }
-  }
-}
-async function adminToggleFundActive(productId, currentlyActive){
-  var errBox = document.getElementById('pf-error');
-  if (errBox) { errBox.style.display = 'none'; errBox.textContent = ''; }
-  try {
-    await API.put('/products/' + encodeURIComponent(productId), { is_active: currentlyActive ? 0 : 1 });
-    adminSearchFunds();
-  } catch(e) {
-    if (errBox) { errBox.style.display = 'block'; errBox.textContent = parseApiError(e, 'Status konnte nicht geändert werden.'); }
   }
 }
 function adminResetFundForm(){

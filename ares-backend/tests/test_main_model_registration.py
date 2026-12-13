@@ -330,7 +330,10 @@ GOLDEN_SORTED_TABLES_SHA256 = "5c769a82622836c612237d06743ad813177ea0059ff1bc68e
 # (Feld-Diff: 145 hinzugefuegte, 0 entfernte Zeilen).
 # Merge Vier-Augen + B7 + B6: B6-Routen zusaetzlich zum Merge-Pin von B7.
 # Merge Vier-Augen + B8: wie B6-Merge-Pin.
-GOLDEN_OPENAPI_SHA256 = "9d58faa58a60d2116563f9cd4fdee6d58b6bb5fe0373580c656038a615c34918"
+# K-46: GET /products neuer optionaler Query-Parameter include_inactive (Default
+# false, nur Administration); kein bestehender Pfad/kein Feld geaendert
+# (Feld-Diff: 12 hinzugefuegte, 0 entfernte Zeilen).
+GOLDEN_OPENAPI_SHA256 = "f9ea1ccf040732fedacad8964752ac684a2306a4edd3751444431b4e163c7868"
 
 _PROBE = """
 import hashlib, json

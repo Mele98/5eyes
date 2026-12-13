@@ -28835,6 +28835,8 @@ export interface operations {
                 esg_rating?: string | null;
                 /** @description Freitext-Suche ueber Produktname/Anbieter/ISIN/Symbol (case-insensitive, Substring). Fondsuniversum (2026-08-05). */
                 q?: string | null;
+                /** @description Auch deaktivierte Fonds liefern (is_active=0), damit sie sich wieder aktivieren lassen. Nur fuer die Administration (sonst 403). K-46. */
+                include_inactive?: boolean;
             };
             header?: never;
             path?: never;
