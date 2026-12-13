@@ -101,7 +101,7 @@ def test_enable_rejects_replayed_code_on_second_call(client, session_factory):
     # keine Replay-Pruefung -- derselbe Code loeste ein ZWEITES Mal frische
     # Recovery-Codes aus.
     replay = client.post("/auth/2fa/enable", json={"code": code, "current_password": "pw"}, headers=headers)
-    assert replay.status_code == 401
+    assert replay.status_code == 400  # K-P2: abgelehnte Eingabe, Sitzung bleibt (vorher 401)
     assert "verwendet" in replay.json()["detail"]
 
 
@@ -119,7 +119,7 @@ def test_disable_rejects_code_already_used_for_enable(client, session_factory):
     assert enable.status_code == 200
 
     disable = client.post("/auth/2fa/disable", json={"code": code, "current_password": "pw"}, headers=headers)
-    assert disable.status_code == 401
+    assert disable.status_code == 400  # K-P2: abgelehnte Eingabe, Sitzung bleibt (vorher 401)
     assert "verwendet" in disable.json()["detail"]
 
     # 2FA muss weiterhin aktiv sein -- der Replay durfte nichts bewirken.
