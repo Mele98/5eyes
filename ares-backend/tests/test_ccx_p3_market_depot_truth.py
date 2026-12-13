@@ -70,14 +70,14 @@ def test_multicurrency_vector_is_converted_row_wise_before_addition():
 
 def test_half_minor_unit_boundary_and_negative_amounts_round_half_up_symmetric():
     # 5 * 0.9 = 4.5 -> 5 ; -5 * 0.9 = -4.5 -> -5 (vom Nullpunkt weg, ares-rounding/1)
-    assert convert_storage_amount(5, rate_from_x10000=9000, rate_to_x10000=10000, target_currency="CHF") == 5
-    assert convert_storage_amount(-5, rate_from_x10000=9000, rate_to_x10000=10000, target_currency="CHF") == -5
-    assert convert_storage_amount(4, rate_from_x10000=9000, rate_to_x10000=10000, target_currency="CHF") == 4
+    assert convert_storage_amount(5, rate_from=9000, rate_to=10000, target_currency="CHF") == 5
+    assert convert_storage_amount(-5, rate_from=9000, rate_to=10000, target_currency="CHF") == -5
+    assert convert_storage_amount(4, rate_from=9000, rate_to=10000, target_currency="CHF") == 4
     # JPY: ISO-Exponent 0 -> ganze Yen, gespeichert mit Faktor 100.
-    assert convert_storage_amount(100_00, rate_from_x10000=10000, rate_to_x10000=60, target_currency="JPY") \
+    assert convert_storage_amount(100_00, rate_from=10000, rate_to=60, target_currency="JPY") \
         == 16_667 * 100
     # Kreuzkurs USD->EUR exakt ueber das Verhaeltnis (kein Float).
-    assert convert_storage_amount(1_000_00, rate_from_x10000=8000, rate_to_x10000=12000,
+    assert convert_storage_amount(1_000_00, rate_from=8000, rate_to=12000,
                                   target_currency="EUR") == 66_667
 
 

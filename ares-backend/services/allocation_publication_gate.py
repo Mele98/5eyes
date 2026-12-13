@@ -96,7 +96,7 @@ from services.advisory_decision_envelope import (
 # (Vertrags-Consumer) laeuft ueber diese Fassade mit (pdf_reports ohne neue Kante).
 from services.allocation_concurrency import AllocationVersionConflict, assert_report_allocation_matches
 from services.audit import log
-from services.fx_basis import STATUS_MISMATCH, STATUS_OK, STATUS_STALE, load_fx_basis
+from services.fx_basis import STATUS_MISMATCH, STATUS_OK, STATUS_STALE, bound_quote_rate_e10, load_fx_basis
 from services.portfolio_engine_allocation_integrity import (
     _verified_persisted_allocation_context,
     analysis_integrity_report,
@@ -287,7 +287,7 @@ def _fx_basis_findings(snapshot: Any) -> list[str]:
         return missing
     for quote in quotes:
         if not isinstance(quote, dict) or str(quote.get("source") or "") == FX_DEFAULT_SOURCE \
-                or not isinstance(quote.get("rate_x10000"), int) or quote["rate_x10000"] <= 0:
+                or bound_quote_rate_e10(quote) is None:  # K-25b: exakter Kurs oder Altform
             return missing
     return []
 
@@ -303,7 +303,7 @@ def _current_fx_findings(db: Session, snapshot: Any, tenant_id: str | None) -> l
     gebundene Basis selbst bleibt unveraendert (kein Nachrechnen).
 
     CCX P5 / N-925-01: zusaetzlich muss der heutige Kurs jeder gebundenen
-    Waehrung GLEICH dem versiegelten ``rate_x10000`` sein. Ein neuer, frischer
+    Waehrung GLEICH dem versiegelten Kurs sein (K-25b: exakt x10^10). Ein neuer, frischer
     Kurs mit anderem Wert (USD 0.88 -> 0.93) macht den Entscheid nicht mehr
     auslieferbar (``CCX_FX_BASIS_CHANGED``) -- in Publikation, PDF, Signatur und
     Handoff gleich. Ein Kurs einer nicht gebundenen Waehrung wirkt nicht."""
@@ -317,7 +317,7 @@ def _current_fx_findings(db: Session, snapshot: Any, tenant_id: str | None) -> l
     currencies = sorted(str(c) for c in statuses)
     current = load_fx_basis(db, basis.get("target_currency") or "CHF", currencies, tenant_id=tenant_id)
     bound_rates = {
-        str(q.get("currency") or "").upper(): q.get("rate_x10000")
+        str(q.get("currency") or "").upper(): bound_quote_rate_e10(q)
         for q in (basis.get("quotes") or []) if isinstance(q, dict)
     }
     findings: list[str] = []
@@ -326,7 +326,7 @@ def _current_fx_findings(db: Session, snapshot: Any, tenant_id: str | None) -> l
         if status == STATUS_OK:
             quote = current.quote(currency)
             bound = bound_rates.get(str(currency).upper())
-            if quote is not None and bound is not None and int(quote.rate_x10000) != int(bound):
+            if quote is not None and bound is not None and quote.exact_rate_e10 != int(bound):
                 findings.append(_finding(reason_code=ReasonCode.CCX_FX_BASIS_CHANGED))
             continue
         if status == STATUS_STALE:

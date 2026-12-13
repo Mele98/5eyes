@@ -265,6 +265,10 @@ beim Einfuehren, Toleranz 0).
 H-226 B3c v2: Inline-Handler als ``x-<ereignis>``-Attribute (Verteiler
 ``ares-actions.js``), Intro-Stile als Teil ``intro-screen.css`` (62/6839).
 Monolith gesenkt auf 3703/340939; alle geschrumpften Teile auf den neuen Stand gesenkt.
+
+K-25b (Wechselkurse exakt): die Kurs-Eingaben schneiden nicht mehr auf vier
+Dezimalen ab (``step="any"``, Anzeige ohne ``toFixed(4)``); beide Teile
+schrumpfen: fx-rates-editor.js 97/5082, advisor-guidance.js 728/43903.
 """
 from __future__ import annotations
 
@@ -311,7 +315,7 @@ EXTRACTED_PART_BUDGETS = {
     "wealth-inflows.js": (282, 16491),
     "allocation-publication.js": (268, 13776),
     "finalize-attestation.js": (24, 1621),
-    "fx-rates-editor.js": (97, 5093),
+    "fx-rates-editor.js": (97, 5082),
     "mandate-view.js": (604, 35397),
     "kn3-ui.js": (259, 14886),
     "kn4-ui.js": (250, 14025),
@@ -319,7 +323,7 @@ EXTRACTED_PART_BUDGETS = {
     "p5c-ui.js": (44, 3318),
     "conflict-mitigation.js": (14, 854),
     "ux-step-states.js": (43, 2177),
-    "advisor-guidance.js": (728, 43911),
+    "advisor-guidance.js": (728, 43903),
 }
 
 

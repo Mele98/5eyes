@@ -42,13 +42,13 @@ async function loadAdminFxRates(){
       if(ccy==='CHF')return; // CHF nicht editierbar (immer 1.0)
       var rate=Number(entry.rate||0);
       var substitute=fxIsSubstituteSource(entry.source);
-      var shown=rate>0?rate.toFixed(4):'';
+      var shown=rate>0?String(rate):'';
       var hint=substitute
         ?'<span style="color:var(--neg);font-weight:600">Ersatzkurs – nicht belegt</span>'
         :'<span style="color:var(--n3);font-weight:400">('+escapeHtml(fxSourceText(entry.source))+', '+escapeHtml(String(entry.valid_from||'').slice(0,10))+')</span>';
       var cell=document.createElement('div');
       cell.innerHTML='<label style="font-size:12px;color:var(--n4);display:block;margin-bottom:2px">'+escapeHtml(ccy)+' '+hint+'</label>'+
-        '<input class="fi admin-fx-rate-input" data-currency="'+escapeHtml(ccy)+'" data-original="'+(substitute?'':escapeHtml(shown))+'" type="number" step="0.0001" min="0.0001" '+
+        '<input class="fi admin-fx-rate-input" data-currency="'+escapeHtml(ccy)+'" data-original="'+(substitute?'':escapeHtml(shown))+'" type="number" step="any" min="0" '+
         (substitute?'placeholder="'+escapeHtml(shown)+'" value=""':'value="'+escapeHtml(shown)+'"')+' style="font-size:12px">'+
         '<label style="font-size:12px;color:var(--n4);display:flex;gap:4px;align-items:center;margin-top:2px">'+
         '<input type="checkbox" class="admin-fx-rate-confirm" data-currency="'+escapeHtml(ccy)+'"> Kurs geprüft (Quelle manuell, Datum heute)</label>';

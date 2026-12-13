@@ -23,7 +23,16 @@ from services.audit import log
 from services.advisory_report_cache import clear_all as clear_advisory_report_cache
 from services.auth import extract_client_ip as _extract_client_ip
 from services.auth import get_current_user, require_advisor_or_platform_scope_for_global_reference_data, require_firm_staff
-from services.currency.fx_rates import DEFAULT_FX_RATES, FXRateSource, is_substitute_source, rate_x10000
+from services.currency.fx_rates import (
+    DEFAULT_FX_RATES,
+    RATE_E10_SCALE,
+    FXRateSource,
+    is_substitute_source,
+    legacy_rate_x10000,
+    rate_e10,
+    rate_e10_text,
+    row_rate_e10,
+)
 
 router = APIRouter(tags=["FX Rates"])
 
@@ -61,18 +70,15 @@ class FXRateEntry(BaseModel):
             raise ValueError("rate must be a number, not a boolean")
         return value
 
-    # FX-REF-001: rate wird sowohl VOR als auch NACH der Integer-
-    # Quantisierung geprueft (rate_x10000 = round(rate * 10000) ist der
-    # kanonische, in der DB persistierte Wert). Die alte Pruefung
-    # ("> 0 und <= 1000" auf dem reinen Float) liess z.B. rate=0.00001
-    # durch -- das quantisiert aber zu rate_x10000=0 und wurde bislang mit
-    # HTTP 200 als neue globale Current-Zeile persistiert (der strikte
-    # Solver-Loader blockierte danach global, der aeltere Reporting-Loader
-    # ueberlas dieselbe Nullzeile still und rechnete mit Defaults weiter --
-    # zwei effektive FX-Wahrheiten fuer denselben DB-Stand). NaN/Infinity
-    # bestehen den reinen `<= 0`-Vergleich (Vergleiche mit NaN sind immer
-    # False) und liessen `round()` bislang mit HTTP 500 crashen statt einer
-    # stabilen 422-Domainantwort.
+    # FX-REF-001: NaN/Infinity bestehen den reinen ``<= 0``-Vergleich
+    # (Vergleiche mit NaN sind immer False) und liessen die Quantisierung
+    # frueher mit HTTP 500 crashen statt einer stabilen 422-Domainantwort.
+    #
+    # K-25b (Kaeuferpruefung H-282): der Kurs wird exakt als Ganzzahl x10^10
+    # gespeichert (``fx_rates.rate_e10``). Das fruehere Format x10000 nahm fuer
+    # JPY nur 0.0056 oder 0.0057 an (0.00565 wurde abgelehnt) -- bis 0.9 % neben
+    # dem Kurs. Weiterhin kein stilles Runden: mehr als zehn Dezimalen sind kein
+    # belegter Kurs dieses Speicherformats (422).
     @field_validator("rate")
     @classmethod
     def _validate_rate_domain(cls, value: float) -> float:
@@ -86,20 +92,11 @@ class FXRateEntry(BaseModel):
         # annaehernd in dieser Groessenordnung).
         if value > 1000:
             raise ValueError("rate unplausibel hoch (>1000)")
-        rate_scaled = int(round(value * 10000))
-        if rate_scaled < 1 or rate_scaled > 10_000_000:
-            raise ValueError(
-                "rate quantizes out of the valid domain "
-                f"(rate_x10000={rate_scaled}); must resolve to 1..10000000 "
-                "after *10000 rounding"
-            )
-        # CCX-P3-FX (N-909-08): kein stilles Runden. Mehr als vier Dezimalen
-        # sind in diesem Speicherformat kein belegter Kurs (wie rate_x10000()).
         try:
-            rate_x10000(value, "FX")
+            rate_e10(value, "FX")
         except ValueError as exc:
             raise ValueError(
-                "rate hat mehr als vier Dezimalen; das Speicherformat (x10000) "
+                "rate hat mehr als zehn Dezimalen; das Speicherformat (x10^10) "
                 "wuerde still runden"
             ) from exc
         return value
@@ -110,8 +107,8 @@ class FXRateEntry(BaseModel):
         if ccy == "CHF":
             if abs(self.rate - 1.0) > 1e-6:
                 raise ValueError("CHF rate must be 1.0 (base currency)")
-            if int(round(self.rate * 10000)) != 10000:
-                raise ValueError("CHF rate must quantize to exactly 10000")
+            if rate_e10(self.rate, "CHF") != RATE_E10_SCALE:
+                raise ValueError("CHF rate must be exactly 1.0")
         return self
 
 
@@ -176,9 +173,15 @@ def list_current_fx_rates(
     }
     for r in rows:
         ccy = str(r.currency)
+        value_e10 = row_rate_e10(r)
+        if value_e10 is None:
+            # K-25b: widerspruechliche/ungueltige Zeile ist kein Kurs -- die
+            # Liste zeigt dann den Ersatzkurs (nicht belegt), nie eine Zahl,
+            # mit der nicht gerechnet wird.
+            continue
         by_currency[ccy] = FXRateResponse(
             currency=ccy,
-            rate=float(r.rate_x10000) / 10000.0,
+            rate=value_e10 / RATE_E10_SCALE,
             source=str(r.source or "Manual"),
             valid_from=str(r.valid_from),
             updated_at=str(r.updated_at),
@@ -249,7 +252,7 @@ async def upsert_fx_rates(
             )
         source = str(entry.source or "").strip() or "Manual"
         substitute = is_substitute_source(source)
-        scaled = rate_x10000(float(entry.rate), ccy)
+        scaled = rate_e10(float(entry.rate), ccy)  # K-25b: exakt x10^10
         # 2026-07-25 (Generalaudit, Wave 13): with_for_update() -- zwei nahezu
         # gleichzeitige Upserts fuer dieselbe Waehrung duerfen keine zwei
         # is_current=1-Zeilen erzeugen.
@@ -260,7 +263,7 @@ async def upsert_fx_rates(
         current = old_rows[0] if len(old_rows) == 1 else None
         unchanged = (
             current is not None
-            and int(current.rate_x10000) == scaled
+            and row_rate_e10(current) == scaled
             and str(current.source or "").strip().casefold() == source.casefold()
         )
         if entry.confirm_current and substitute:
@@ -273,7 +276,7 @@ async def upsert_fx_rates(
         default_rate = DEFAULT_FX_RATES.get(ccy)
         if (
             ccy != "CHF" and not substitute and not entry.confirm_current and default_rate is not None
-            and rate_x10000(default_rate, ccy) == scaled
+            and rate_e10(default_rate, ccy) == scaled
         ):
             raise HTTPException(status_code=422, detail=(
                 f"{ccy}: der Kurs entspricht exakt dem Ersatzkurs. Er wird nur "
@@ -285,7 +288,8 @@ async def upsert_fx_rates(
     for entry, ccy, source, scaled, old_rows, unchanged in plan:
         old_rate_display = None
         for old in old_rows:
-            old_rate_display = f"{float(old.rate_x10000) / 10000.0:.4f}"
+            old_e10 = row_rate_e10(old)
+            old_rate_display = rate_e10_text(old_e10) if old_e10 is not None else None
             old.is_current = 0
             old.valid_until = now
             old.updated_at = now
@@ -293,7 +297,8 @@ async def upsert_fx_rates(
         row = FXRate(
             id=new_uuid(),
             currency=ccy,
-            rate_x10000=scaled,
+            rate_x10000=legacy_rate_x10000(scaled),  # gerundeter Altwert
+            rate_e10=scaled,
             valid_from=now,
             valid_until=None,
             is_current=1,
@@ -316,8 +321,8 @@ async def upsert_fx_rates(
             action="APPROVE" if confirmed_only else "UPSERT",
             field_name=ccy, old_value=old_rate_display,
             new_value=(
-                f"{scaled / 10000.0:.4f} geprueft ({source}, {now[:10]})"
-                if entry.confirm_current else f"{scaled / 10000.0:.4f}"
+                f"{rate_e10_text(scaled)} geprueft ({source}, {now[:10]})"
+                if entry.confirm_current else rate_e10_text(scaled)
             ),
             ip_address=_extract_client_ip(request),
         )

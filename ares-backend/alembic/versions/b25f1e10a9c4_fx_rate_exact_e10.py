@@ -1,0 +1,45 @@
+"""Wechselkurse exakt: ``fx_rates.rate_e10`` (Kurs x 10^10 als Ganzzahl).
+
+K-25b (Kaeuferpruefung H-282): Kurse standen nur als ``rate_x10000`` (vier
+Dezimalen) in der DB. Fuer JPY (~0.0057 CHF) sind das zwei gueltige Stellen --
+erfassbar war nur 0.0056 oder 0.0057, bis 0.9 % neben dem Kurs.
+
+Upgrade: neue Spalte ``rate_e10`` (BIGINT, nullable) und verlustfreier
+Backfill ``rate_e10 = rate_x10000 * 10^6`` fuer alle bestehenden Zeilen. Die
+Werte bleiben identisch (ein auf vier Dezimalen erfasster Kurs ist derselbe
+Kurs), bestehende Basis-Hashes aendern nicht. ``rate_x10000`` bleibt als
+gerundeter Altwert bestehen. BIGINT, weil Kurs 1000 x 10^10 = 10^13 nicht in
+32 Bit passt.
+
+Downgrade: Spalte entfernen. Kurse, die feiner als vier Dezimalen erfasst
+wurden, fallen dabei auf ihren gerundeten Altwert ``rate_x10000`` zurueck.
+
+Revision ID: b25f1e10a9c4
+Revises: f4b8d2a6c9e3
+Create Date: 2026-12-13
+"""
+from __future__ import annotations
+
+from typing import Sequence, Union
+
+import sqlalchemy as sa
+from alembic import op
+
+
+revision: str = "b25f1e10a9c4"
+down_revision: Union[str, Sequence[str], None] = "f4b8d2a6c9e3"
+branch_labels: Union[str, Sequence[str], None] = None
+depends_on: Union[str, Sequence[str], None] = None
+
+
+def upgrade() -> None:
+    op.add_column("fx_rates", sa.Column("rate_e10", sa.BigInteger(), nullable=True))
+    op.execute(sa.text(
+        "UPDATE fx_rates SET rate_e10 = CAST(rate_x10000 AS BIGINT) * 1000000 "
+        "WHERE rate_e10 IS NULL"
+    ))
+
+
+def downgrade() -> None:
+    with op.batch_alter_table("fx_rates") as batch:
+        batch.drop_column("rate_e10")
