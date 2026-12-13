@@ -244,11 +244,12 @@ def risk_free_reference_from_cma(cma) -> dict:
     if value is None or isinstance(value, bool):
         return {"risk_free_bps": None, "risk_free_source": None, "risk_free_missing_reason": REASON_NO_VALUE}
     name = str(getattr(cma, "assumption_set_name", "") or "").strip()
-    jurisdiction = str(getattr(cma, "jurisdiction", "") or "CH").strip() or "CH"
+    jurisdiction = str(getattr(cma, "jurisdiction", "") or "").strip()
     source = "Liquiditätsrendite der Kapitalmarktannahmen"
     if name:
         source += f" «{name}»"
-    source += f" ({jurisdiction})"
+    if jurisdiction:
+        source += f" ({jurisdiction})"
     return {"risk_free_bps": int(value), "risk_free_source": source, "risk_free_missing_reason": None}
 
 

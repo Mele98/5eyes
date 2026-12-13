@@ -15,10 +15,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from services.jurisdiction.resolve import (
-    resolve_effective_cma_or_none,
-    resolve_mandate_jurisdiction,
-)
+from jurisdictions.resolve import resolve_pack
+from services.jurisdiction.resolve import resolve_effective_cma_or_none
 from services.return_moments import (  # noqa: F401  (Re-Export)
     REASON_NO_CMA,
     REASON_NO_VALUE,
@@ -31,6 +29,6 @@ from services.return_moments import (  # noqa: F401  (Re-Export)
 
 def resolve_risk_free_reference(db: Any, mandate: Any = None) -> dict:
     """Wirksame CMA des Mandats ueber denselben Resolver wie die Engine."""
-    jurisdiction = resolve_mandate_jurisdiction(mandate) if mandate is not None else None
+    jurisdiction = resolve_pack(mandate).code if mandate is not None else None
     cma = resolve_effective_cma_or_none(db, jurisdiction, getattr(mandate, "tenant_id", None))
     return risk_free_reference_from_cma(cma)
