@@ -84,6 +84,7 @@
       "frontend/ares-actions.js",
       "frontend/build-info.js",
       "frontend/role-ui.js",
+      "frontend/session-security.js",
       "frontend/role-workspaces.js",
       "frontend/hud-calm.js",
       "frontend/advisor-closing.js",
