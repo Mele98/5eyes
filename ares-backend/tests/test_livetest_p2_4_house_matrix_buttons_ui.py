@@ -1,6 +1,6 @@
 """H-282 P2-4: Hausmatrix-Knoepfe innerhalb des sichtbaren Bereichs.
 
-Befund (Kaeuferpruefung, Beleg C:/tmp/audit-a-ui/shots/policy.png): nach
+Befund (Kaeuferpruefung, Beleg audit-a-ui/shots/policy.png): nach
 "Aktive klonen & bearbeiten" lagen "Baender speichern" und "Als aktiv setzen"
 rechts ausserhalb der Administration (bei 1280 px x=1209..1441, Inhaltsbereich
 endet bei 1090). Ursache: ``#sec-policy`` ist ein Grid; dessen Spalte waechst
