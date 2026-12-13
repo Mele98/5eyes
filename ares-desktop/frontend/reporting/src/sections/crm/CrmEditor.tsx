@@ -229,7 +229,7 @@ export function CrmEditor({ initialClientId }: CrmEditorProps) {
           placeholder="Name oder Kundennummer…"
           className="flex-1 rounded border border-rule bg-canvas px-3 py-2 text-body text-ink"
         />
-        <button type="submit" className="rounded bg-ink px-4 py-2 text-caption text-paper">Suchen</button>
+        <button type="submit" className="rounded bg-ink px-4 py-2 text-caption text-canvas-panel">Suchen</button>
       </form>
 
       <p role="status" aria-live="polite" className="mt-2 min-h-[1.25rem] text-caption text-ink-muted">
@@ -391,7 +391,7 @@ export function CrmEditor({ initialClientId }: CrmEditorProps) {
               )}
 
               <div className="col-span-2 flex justify-end">
-                <button type="submit" disabled={saving} className="rounded bg-ink px-4 py-2 text-caption text-paper disabled:opacity-50">
+                <button type="submit" disabled={saving} className="rounded bg-ink px-4 py-2 text-caption text-canvas-panel disabled:opacity-50">
                   {saving ? 'Wird gespeichert…' : 'Stammdaten speichern'}
                 </button>
               </div>
@@ -479,7 +479,7 @@ export function CrmEditor({ initialClientId }: CrmEditorProps) {
                     <button
                       type="submit"
                       disabled={classificationSaving}
-                      className="rounded bg-ink px-4 py-2 text-caption text-paper disabled:opacity-50"
+                      className="rounded bg-ink px-4 py-2 text-caption text-canvas-panel disabled:opacity-50"
                     >
                       {classificationSaving ? 'Wird gespeichert…' : 'Klassifikation speichern'}
                     </button>

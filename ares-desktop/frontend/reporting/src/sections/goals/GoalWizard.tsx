@@ -612,7 +612,7 @@ export function GoalWizard({ open, mandateId, editing, onClose, onSaved }: GoalW
             <button
               type="button"
               onClick={() => setStep((s) => Math.min(2, s + 1))}
-              className="rounded bg-ink px-4 py-2 text-caption text-paper"
+              className="rounded bg-ink px-4 py-2 text-caption text-canvas-panel"
             >
               Weiter
             </button>
@@ -621,7 +621,7 @@ export function GoalWizard({ open, mandateId, editing, onClose, onSaved }: GoalW
               type="button"
               onClick={onSubmit}
               disabled={saving}
-              className="rounded bg-ink px-4 py-2 text-caption text-paper disabled:opacity-50"
+              className="rounded bg-ink px-4 py-2 text-caption text-canvas-panel disabled:opacity-50"
             >
               {saving ? 'Wird gespeichert…' : 'Speichern'}
             </button>

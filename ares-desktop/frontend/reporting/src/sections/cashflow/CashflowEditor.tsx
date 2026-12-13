@@ -99,7 +99,7 @@ export function CashflowEditor({ clientId }: CashflowEditorProps) {
             setEditing(null);
             setFormOpen(true);
           }}
-          className="rounded bg-ink px-4 py-2 text-caption text-paper"
+          className="rounded bg-ink px-4 py-2 text-caption text-canvas-panel"
         >
           Neuer Cashflow
         </button>
@@ -447,7 +447,7 @@ function CashflowFormDrawer({
             type="button"
             onClick={onSubmit}
             disabled={saving}
-            className="rounded bg-ink px-4 py-2 text-caption text-paper disabled:opacity-50"
+            className="rounded bg-ink px-4 py-2 text-caption text-canvas-panel disabled:opacity-50"
           >
             {saving ? 'Wird gespeichert…' : 'Speichern'}
           </button>
