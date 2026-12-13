@@ -51,7 +51,7 @@
       "sec-fees": {"roles": ["admin"], "endpoints": ["GET /admin/optimizer-policies", "PUT /admin/optimizer-policies/{policy_id}"]},
       "sec-users": {"roles": ["admin"], "endpoints": ["GET /users", "PUT /users/{user_id}"]},
       "sec-newuser": {"roles": ["admin"], "endpoints": ["POST /users", "POST /users/invite"]},
-      "sec-db": {"roles": ["admin"], "endpoints": ["GET /admin/system/db/integrity", "POST /admin/system/db/backup", "POST /admin/system/db/optimize", "POST /admin/system/support-bundle", "GET /admin/system/recovery-key/status", "POST /admin/system/recovery-key/export"]},
+      "sec-db": {"roles": ["admin"], "endpoints": ["GET /admin/system/db/integrity", "POST /admin/system/db/backup", "POST /admin/system/db/optimize", "POST /admin/system/support-bundle", "GET /admin/system/recovery-key/status", "POST /admin/system/recovery-key/export", "GET /admin/system/db/restore/status", "POST /admin/system/db/restore", "POST /admin/system/db/restore/cancel"]},
       "sec-update": {"roles": ["admin"], "endpoints": [], "desktop_only": true},
       "sec-firm": {"roles": ["admin"], "endpoints": ["GET /tenants/me", "PUT /tenants/me"], "module": "advisor-guidance.js"},
       "sec-legal-profile": {"roles": ["admin"], "endpoints": ["GET /compliance/legal-profile", "PUT /compliance/legal-profile"], "module": "client-compliance.js"},

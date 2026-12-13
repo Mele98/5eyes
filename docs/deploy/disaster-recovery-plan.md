@@ -51,6 +51,32 @@
 7. Incident schliessen, betroffene Mandantinnen informieren (AVV §4.7 — Meldepflicht
    bei Datensicherheitsverletzung).
 
+## 4a. Desktop-Installation: Wiederherstellungsschlüssel und Wiederherstellung im Produkt (K-05/K-06)
+Die Schlüssel der Desktop-Installation (Datenbankschlüssel, Master-KEK) liegen DPAPI-geschützt im
+Windows-Benutzerprofil. Eine Sicherung allein genügt deshalb nicht: ohne diese Schlüssel lässt sie sich
+auf einem anderen PC oder Windows-Konto nicht öffnen.
+
+- **Einmalig (und nach jedem Schlüsselwechsel):** Administration → Datenbank & Wartung →
+  «Wiederherstellungsschlüssel exportieren». Die Datei (`ares-wiederherstellung-….ares-recovery.json`)
+  enthält die Schlüssel verschlüsselt (scrypt + AES-256-GCM) mit einer frei gewählten Passphrase.
+  Datei getrennt vom PC aufbewahren, Passphrase getrennt von der Datei. Solange kein passender Export
+  vorliegt, warnt die Administration (Compliance-Hinweis an erster Stelle).
+- **Wiederherstellung:** Administration → Datenbank & Wartung → «Wiederherstellung aus Sicherung».
+  Sicherung wählen bzw. Pfad angeben (die Begleitdateien `.sha256`/`.json` müssen im selben Ordner
+  liegen); bei einer Sicherung von einem anderen PC zusätzlich Wiederherstellungsdatei und Passphrase.
+  Ares prüft Prüfsumme, Signatur (falls konfiguriert), Integrität, Einzelfirmen-Regel und ob die
+  Schlüssel die geschützten Daten öffnen. Erst beim nächsten Start wird eingespielt.
+  Solange eine Wiederherstellung vorbereitet ist, nimmt Ares keine Änderungen an (Antwort 409,
+  Banner «Eine Wiederherstellung ist vorbereitet. Bitte Ares jetzt neu starten oder die
+  Wiederherstellung abbrechen.»): sie lägen nach dem Neustart nur noch in der Sicherheitskopie.
+  Lesen, Abbrechen sowie An- und Abmelden bleiben möglich.
+- **Sicherheitskopie:** der bisherige Stand (Datenbank und Schlüsselablagen) liegt danach im Ordner
+  `pre-restore-<Zeit>` neben der Datenbank und wird nie automatisch gelöscht.
+- **Neuer PC:** Ares installieren, ersten Admin anlegen, dann wie oben wiederherstellen. Nach dem
+  Neustart gelten die Konten aus der Sicherung.
+- Technik: `services/recovery.py`, `services/maintenance.py::stage_restore`,
+  `config.py::apply_pending_restore`; Nachweis: `tests/test_k06_in_product_restore.py`.
+
 ## 5. Restore-Drill (PFLICHT, sonst ist das Backup nur eine Hoffnung)
 - **Frequenz:** mindestens quartalsweise + nach jeder grösseren Infra-Änderung.
 - **Ablauf:** Backup in eine **isolierte** Umgebung restoren, Health + Stichprobe,

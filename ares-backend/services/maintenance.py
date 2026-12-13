@@ -31,8 +31,12 @@ from services import backup as backup_engine
 from services import recovery as recovery_service
 from services.recovery import (  # noqa: F401 -- fuer routers.system
     RecoveryError,
+    cancel_pending_restore,
     export_recovery_key,
+    mark_restore_audited,
+    pending_restore_audit,
     recovery_key_status,
+    restore_status,
 )
 
 logger = logging.getLogger(__name__)
@@ -242,6 +246,7 @@ def restore_backup(
     verify_hash: bool = True,
     verify_hmac: bool = True,
     db_key: str | None = None,
+    hmac_key: str | None = None,
 ) -> dict[str, Any]:
     """PRIV-005 (Codex-Audit): Wrapper um backup_engine.restore_database, der
     NACH einem erfolgreichen Restore automatisch das Erasure-Ledger
@@ -277,6 +282,7 @@ def restore_backup(
         verify_hash=verify_hash,
         verify_hmac=verify_hmac,
         db_key=db_key,
+        **({} if hmac_key is None else {"hmac_key": hmac_key}),
     )
     # Zweite Pruefung am wiederhergestellten Ziel, bevor der Dienst die Datei
     # wieder oeffnet (gleiche Regel wie beim Start).
@@ -295,6 +301,84 @@ def restore_backup(
         'hash_verified': result.hash_verified,
         'hmac_verified': result.hmac_verified,
         'erasure_reapply': erasure_reapply,
+    }
+
+
+def stage_restore(
+    backup_file: str | Path,
+    *,
+    recovery_document: Any = None,
+    passphrase: Any = None,
+    requested_by: str | None = None,
+    requested_by_name: str | None = None,
+    protector=None,
+    packaged: bool | None = None,
+    explicit: dict | None = None,
+) -> dict[str, Any]:
+    """K-06: Wiederherstellung im Produkt -- pruefen und fuer den naechsten
+    Start vorbereiten. Die laufende Datenbank bleibt unberuehrt.
+
+    Geprueft wird mit ``restore_backup`` (dieselbe Logik wie scripts/
+    backup_now.py --restore und der Restore-Drill: SHA-256, Signatur,
+    Einzelfirmen-Gate, integrity_check der Kopie, Loeschjournal) -- nur mit
+    dem Vorbereitungsordner als Ziel statt der laufenden Datenbank. Danach:
+    Manifest, Mandantenschluessel gegen die Master-KEK, neue DPAPI-Ablagen,
+    Marke. Eingespielt wird beim Start (``config.apply_pending_restore``).
+    Jeder Abbruch ist ein ``RecoveryError`` mit deutscher Meldung; der
+    Vorbereitungsordner wird dann entfernt (fail-closed)."""
+    if not recovery_service.restore_supported():
+        raise RecoveryError("RESTORE_NOT_SUPPORTED", recovery_service.MSG_RESTORE_NOT_SUPPORTED, 409)
+    live = active_sqlite_file()
+    backup_path = recovery_service.resolve_backup_file(backup_file, backup_dir=ensure_backup_dir(), live_db=live)
+    keys = recovery_service.prepare_restore_keys(recovery_document, passphrase, packaged=packaged, explicit=explicit)
+    material = keys["material"]
+    db_key = material["db_key"] or None
+    pending = recovery_service.reset_pending_dir(live)
+    try:
+        recovery_service.copy_erasure_ledger(live, pending)
+        restored = restore_backup(
+            backup_path,
+            target_db_path=pending / recovery_service.RESTORE_STAGED_DB,
+            db_key=db_key,
+            hmac_key=material["backup_hmac_key"],
+        )
+        manifest_file = backup_path.with_name(backup_path.name + '.json')
+        if manifest_file.exists():
+            manifest = backup_engine.verify_backup_manifest(manifest_file, hmac_key=material["backup_hmac_key"])
+            if not manifest["ok"]:
+                raise RecoveryError("RESTORE_SIGNATURE_INVALID", recovery_service.MSG_SIGNATURE_INVALID)
+        checked = recovery_service.verify_staged_database(pending / recovery_service.RESTORE_STAGED_DB, material)
+        marker = recovery_service.finish_staging(
+            pending, keys, backup_file=backup_path, requested_by=requested_by,
+            requested_by_name=requested_by_name, protector=protector,
+        )
+    except BaseException as exc:
+        try:
+            recovery_service.discard_pending(pending)
+        except OSError:
+            logger.warning("Vorbereitungsordner der Wiederherstellung liess sich nicht entfernen")
+        if isinstance(exc, RecoveryError) or not isinstance(exc, Exception):
+            raise
+        if isinstance(exc, TenantDeploymentError):
+            raise RecoveryError("RESTORE_MULTI_COMPANY", recovery_service.MSG_MULTI_COMPANY, 409) from exc
+        # Fehlerklasse ins Log, nie die Meldung (koennte Pfade enthalten) und nie Schluessel.
+        logger.warning("Wiederherstellung abgelehnt | grund=%s", type(exc).__name__)
+        raise recovery_service.verification_error(exc) from exc
+    logger.info("Wiederherstellung vorbereitet | sicherung=%s schluessel_ersetzt=%s",
+                backup_path.name, ",".join(marker["keys_replaced"]) or "-")
+    return {
+        'status': 'staged',
+        'restart_required': True,
+        'message': recovery_service.MSG_RESTORE_STAGED,
+        'backup_file_name': marker['backup_file_name'],
+        'backup_sha256': marker['backup_sha256'],
+        'staged_at': marker['staged_at'],
+        'used_recovery_file': marker['used_recovery_file'],
+        'keys_replaced': marker['keys_replaced'],
+        'hash_verified': restored['hash_verified'],
+        'hmac_verified': restored['hmac_verified'],
+        'tenant_keys_checked': checked['tenant_keys_checked'],
+        'erasures_reapplied': len(restored['erasure_reapply'].get('reapplied') or []),
     }
 
 
