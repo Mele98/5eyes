@@ -14243,7 +14243,7 @@ async function refreshCashflowsUI(cid){
     // statt die Projektion still ohne Vorsorgebezuege zu zeigen.
     var _ppErr=results[2].status==='rejected'?results[2].reason:null;
     var _ppHost=document.getElementById('pension-payout-rows');
-    if(_ppHost&&_ppErr&&Number(_ppErr.status)===409&&/PENSION_/.test(String(_ppErr.detail||''))){
+    if(_ppHost&&_ppErr&&Number(_ppErr.status)===409&&/PENSION_/.test(_ppErr.reasonCode||'')){
       _ppHost.innerHTML='<div style="font-size:12px;color:var(--neg);line-height:1.5;padding:6px 2px">&#9888; Vorsorgebezüge können nicht projiziert werden: '+escapeHtml(String(_ppErr.detail||''))+'</div>';
       _ppHost.style.display='';
     }

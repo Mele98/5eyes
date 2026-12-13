@@ -173,3 +173,19 @@ def test_module_is_loaded_before_the_api_layer_and_packaged():
     assert html.count(tag) == 1 and html.index(tag) < html.index("const API = {")
     files = json.loads((FRONT.parent / "package.json").read_text(encoding="utf-8"))["build"]["files"]
     assert "frontend/user-messages.js" in files
+
+
+def test_code_based_branches_read_reason_code_not_message():
+    """P2-10: err.detail ist jetzt ein deutscher Satz ohne «[CODE]»; Code-Weichen
+    muessen err.reasonCode lesen (Vorsorgebezuege 409 PENSION_*)."""
+    import re
+    from pathlib import Path
+    front = Path(__file__).resolve().parents[2] / "ares-desktop" / "frontend"
+    offenders = []
+    for js in sorted(front.glob("*.js")):
+        text = js.read_text(encoding="utf-8")
+        for m in re.finditer(r"/[A-Z][A-Z_]{4,}/\.test\(([^)]*)\)", text):
+            if "detail" in m.group(1) or "message" in m.group(1):
+                offenders.append(f"{js.name}: {m.group(0)}")
+    assert offenders == [], offenders
+    assert "/PENSION_/.test(_ppErr.reasonCode||'')" in (front / "ares-main-12.js").read_text(encoding="utf-8")

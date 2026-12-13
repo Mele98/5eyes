@@ -200,7 +200,7 @@ def test_capture_self_approval_refused_reviewer_approves_effective(server):
               const p = o.policies[0];
               try { await API.post('/compliance/kyc-review-policies/' + p.id + '/activate',
                                    {policy_hash: p.policy_hash, approval_reference: 'Selbst'}); return 'ok'; }
-              catch (e) { return String(e.status || '') + ' ' + JSON.stringify(e.detail || ''); }
+              catch (e) { return String(e.status || '') + ' ' + String(e.reasonCode || '') + ' ' + String(e.detail || ''); }
             }""")
             assert refused.startswith("403") and "KYC_REVIEW_POLICY_SAME_PERSON" in refused, refused
             # Einladung der externen Person ueber die Maske (Identitaet, kein Passwort).
@@ -357,7 +357,9 @@ def test_reviewer_approves_product_eligibility_rule_in_browser(server):
 
             page.route("**/eligibility-rule/approve", stale_once)
             page.click(button)
-            page.wait_for_selector("#elig-reviewer-list [role=alert]:has-text('SEEN_VERSION_MISMATCH')")
+            # P2-10: Nutzer sieht den deutschen Satz, nicht den Code.
+            page.wait_for_selector("#elig-reviewer-list [role=alert]:has-text('Testwert geändert')")
+            assert "SEEN_VERSION_MISMATCH" not in page.inner_text("#elig-reviewer-list [role=alert]")
             assert [m for m, _ in calls] == ["POST", "GET"], calls
             assert json.loads(calls[0][1]) == {"seen_rules": [
                 {"rule_id": r["rule_id"], "rule_hash": r["rule_hash"]} for r in shown]}
