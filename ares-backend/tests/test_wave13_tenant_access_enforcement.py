@@ -107,14 +107,65 @@ def test_login_blocked_when_license_suspended(client, session_factory):
     assert "lizenz" in r.json()["detail"].lower()
 
 
-def test_login_blocked_when_license_expired(client, session_factory):
+def test_expired_licence_is_read_and_export_only_never_locked_out(client, session_factory):
+    """H-222 (Owner-Schutzkonzept): abgelaufene Lizenz = Nur-Lesen + Export.
+    Vorher sperrte "expired" wie "suspended" alles -- die Firma kam nicht mehr an
+    ihre aufbewahrungspflichtigen Unterlagen. Jetzt: Anmeldung und jede
+    Lesemethode bleiben moeglich, jede Aenderung (auch Loeschen) ist typisiert
+    gesperrt; nur die Selbstbedienung des eigenen Kontos bleibt (Abmelden)."""
+    from models.clients import Client
+
     with session_factory() as s:
         s.add(_tenant("firm-expired", license_status="expired"))
         s.commit()
     _seed_user(session_factory, "u-expired-tenant", "pw12345678", "firm-expired")
+    with session_factory() as s:
+        s.add(Client(id="c-exp", tenant_id="firm-expired", client_number="K-EXP", first_name="Eva",
+                     last_name="Muster", advisor_id="u-expired-tenant", created_at=_now(), updated_at=_now()))
+        s.commit()
 
     r = client.post("/auth/login", json={"username": "u-expired-tenant", "password": "pw12345678"})
-    assert r.status_code == 403
+    assert r.status_code == 200, r.text
+    headers = {"Authorization": f"Bearer {r.json()['access_token']}"}
+
+    assert client.get("/auth/me", headers=headers).status_code == 200
+    listed = client.get("/clients", headers=headers)
+    assert listed.status_code == 200 and any(c["id"] == "c-exp" for c in listed.json())
+    # Export: der direkte Weg ist (unabhaengig von der Lizenz) auf den DSG-Fall
+    # umgeleitet; dieser Fall bleibt trotz abgelaufener Lizenz erreichbar.
+    direct = client.get("/clients/c-exp/data-export", headers=headers)
+    assert direct.status_code == 409 and "LICENCE_READ_ONLY" not in direct.text
+    case = client.post("/privacy/subject-requests", headers=headers, json={})
+    assert "LICENCE_READ_ONLY" not in case.text, case.text
+
+    for method, path, body in (("PUT", "/clients/c-exp", {"first_name": "Neu"}),
+                               ("DELETE", "/clients/c-exp", None),
+                               ("POST", "/clients", {"first_name": "A", "last_name": "B"})):
+        blocked = client.request(method, path, headers=headers, json=body)
+        assert blocked.status_code == 403, (method, path, blocked.text)
+        assert blocked.json()["detail"]["reason_code"] == "LICENCE_READ_ONLY", blocked.text
+    with session_factory() as s:
+        kept = s.get(Client, "c-exp")
+        assert kept is not None and kept.first_name == "Eva" and kept.deleted_at is None  # nie geloescht
+
+    assert client.post("/auth/logout", headers=headers).status_code == 200
+
+
+def test_active_licence_is_not_read_only(client, session_factory):
+    """Gegenprobe: dieselbe Aenderung ist mit aktiver Lizenz nicht LICENCE_READ_ONLY."""
+    from models.clients import Client
+
+    with session_factory() as s:
+        s.add(_tenant("firm-live"))
+        s.commit()
+    _seed_user(session_factory, "u-live", "pw12345678", "firm-live")
+    with session_factory() as s:
+        s.add(Client(id="c-live", tenant_id="firm-live", client_number="K-LIVE", first_name="Eva",
+                     last_name="Muster", advisor_id="u-live", created_at=_now(), updated_at=_now()))
+        s.commit()
+    token = client.post("/auth/login", json={"username": "u-live", "password": "pw12345678"}).json()["access_token"]
+    r = client.put("/clients/c-live", headers={"Authorization": f"Bearer {token}"}, json={"first_name": "Neu"})
+    assert "LICENCE_READ_ONLY" not in r.text
 
 
 def test_login_succeeds_for_active_tenant(client, session_factory):
@@ -167,3 +218,25 @@ def test_existing_token_rejected_after_tenant_deactivated_mid_session(client, se
 
     resp = client.get("/auth/me", headers=headers)
     assert resp.status_code == 403
+
+
+def test_tenantless_account_inherits_block_and_licence_of_its_working_tenant(client, session_factory):
+    """Ersatzpruefung H-222 P2: ein Konto ohne eigenen Mandanten arbeitet im
+    Default-Mandanten 'main'; dessen Sperre/Lizenz gilt auch fuer dieses Konto."""
+    from models.tenant import DEFAULT_TENANT_ID
+
+    with session_factory() as s:
+        s.add(_tenant(DEFAULT_TENANT_ID, license_status="expired"))
+        s.commit()
+    _seed_user(session_factory, "u-ohne-mandant", "pw12345678", None)
+    r = client.post("/auth/login", json={"username": "u-ohne-mandant", "password": "pw12345678"})
+    assert r.status_code == 200, r.text
+    headers = {"Authorization": f"Bearer {r.json()['access_token']}"}
+    blocked = client.post("/clients", headers=headers, json={"first_name": "A", "last_name": "B"})
+    assert blocked.status_code == 403 and blocked.json()["detail"]["reason_code"] == "LICENCE_READ_ONLY"
+    with session_factory() as s:
+        s.get(Tenant, DEFAULT_TENANT_ID).license_status = "suspended"
+        s.commit()
+    assert client.get("/auth/me", headers=headers).status_code == 403
+    again = client.post("/auth/login", json={"username": "u-ohne-mandant", "password": "pw12345678"})
+    assert again.status_code == 403
