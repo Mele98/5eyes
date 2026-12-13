@@ -221,9 +221,11 @@ def test_all_number_tolocalestring_goes_through_central_helper():
     assert rest == [], rest
     code_lines = [ln for ln in html.splitlines()
                   if "toLocaleString('de-CH'" in ln and not ln.lstrip().startswith("//")]
-    # G7 (H-153 Nachtrag 1): fmtLocaleCH rundet ueber AresRounding (Half-up),
-    # toLocaleString bleibt nur fuer die Datumsanzeige.
-    assert len(code_lines) == 1 and "new Date(" in code_lines[0], code_lines
+    # G7 (H-153 Nachtrag 1): fmtLocaleCH rundet ueber AresRounding (Half-up).
+    # P2-7: auch die letzte Datumsanzeige (formatIsoLocal) laeuft jetzt ueber
+    # AresLocalTime (Europe/Zurich); im Monolithen bleibt kein toLocaleString.
+    assert code_lines == [], code_lines
+    assert "AresLocalTime.dateTime(" in html
     assert "fmtLocaleCH(" in html and "AresRounding.formatDecimal(isFinite(n)?n:0,mx" in html
 
 
