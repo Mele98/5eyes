@@ -1,6 +1,6 @@
 """H-282 P2-5: Knoepfe, die eine Rolle nicht nutzen darf, sind ausgeblendet.
 
-Befund (Kaeuferpruefung, Belege C:/tmp/audit-a-ui/shots/leser_*.png), am
+Befund (Kaeuferpruefung, Belege audit-a-ui/shots/leser_*.png), am
 aktuellen Stand nachgestellt: die Rolle "Lesend" (readonly; Server: jede nicht
 lesende Route 403 READONLY_SCOPE, test_h180_role_rights_matrix) sah u.a.
 "Ziel erfassen", Bearbeiten/Loeschen je Vermoegensposition (Loeschen fuehrte bis
