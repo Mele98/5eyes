@@ -3926,7 +3926,7 @@ def generate_target_allocation(
         total_summary=total_summary,
         total_liabilities_rappen=total_liabilities_rappen,
         external_foundation_projection=external_foundation_projection,
-        reserve_release_series_rappen=reserve_ledger.release_series_rappen,
+        reserve_ledger=reserve_ledger,  # A-7: Freigaben je Ziel fuer die Scope-Pfade
     )
     # RISK-FALLBACK-CONTEXT-001: EIN Wert fuer die Methode, die diese
     # Allokation erzeugt hat -- er geht sowohl in die Modellbasis hier als
@@ -6050,7 +6050,7 @@ def build_target_payload_from_allocation(
         total_summary=total_summary,
         total_liabilities_rappen=total_liabilities_rappen,
         external_foundation_projection=external_foundation_projection,
-        reserve_release_series_rappen=reserve_ledger.release_series_rappen,
+        reserve_ledger=reserve_ledger,  # A-7: Freigaben je Ziel fuer die Scope-Pfade
     )
     stored_optimizer_mode = str(
         getattr(allocation, "optimization_method", None) or "house_matrix"

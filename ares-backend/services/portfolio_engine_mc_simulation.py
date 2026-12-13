@@ -1296,7 +1296,8 @@ def _goal_scope_outflow_plan(
     start_year: int,
     horizon_years: int,
     inflation_series_bps: list[int] | None,
-) -> tuple[list[list[int]], dict[str, dict]]:
+    released_goal_ids: frozenset[str] = frozenset(),
+) -> tuple[list[list[int]], dict[str, dict], list[tuple[str, ...]]]:
     """K-01 (H-282): Zielabfluesse fuer die Erfolgsquote der Simulation.
 
     Befund: Die Berichtssimulation zog Ausgabenziele nie vom Pfad ab und
@@ -1319,8 +1320,15 @@ def _goal_scope_outflow_plan(
     (``_year_index_for_goal``). Bucket ``i`` wird in Spalte ``i + 1``
     abgezogen (Kalenderjahr ``start_year + i``, wie die Cashflow-Serie).
 
+    A-7: wie ``PriorityScopeWealth._scope_key`` gehoeren zum Scope von Rang
+    ``r`` auch die Ziele, deren Reserve-Freigaben er NICHT erhaelt: jedes Ziel
+    mit Rang > ``r``, das Freigaben aus dem Ledger bekommt
+    (``released_goal_ids``). Abfluss und quellengebundene Finanzierung
+    gehoeren zusammen. Ein Scope ist damit (Abflussserie, entfallende
+    Freigaben); ohne Freigaben bleibt alles wie bisher.
+
     Rueckgabe: (Abflussserie je Scope, goal_id -> {scope, due_columns,
-    own_total_rappen}).
+    own_total_rappen}, entfallende Freigabe-Ziel-IDs je Scope).
     """
     helpers = _goal_metric_helpers()
     horizon = max(1, int(horizon_years))
@@ -1348,25 +1356,39 @@ def _goal_scope_outflow_plan(
         own.append((goal, _goal_rank(goal), series))
 
     scopes: list[list[int]] = []
-    scope_index: dict[tuple[int, ...], int] = {}
+    scope_index: dict[tuple, int] = {}
+    scope_excluded: list[tuple[str, ...]] = []
     plan: dict[str, dict] = {}
+
+    def _excluded(rank: int) -> tuple[str, ...]:
+        # PriorityScopeWealth._excluded_ids, gefiltert auf Ziele mit Freigaben.
+        return tuple(sorted({
+            str(other.id) for other in goals
+            if _goal_rank(other) > rank and str(other.id) in released_goal_ids
+        }))
+
+    def _index(scope: list[int], excluded: tuple[str, ...]) -> int:
+        key = (tuple(scope), excluded)
+        if key not in scope_index:
+            scope_index[key] = len(scopes)
+            scopes.append(scope)
+            scope_excluded.append(excluded)
+        return scope_index[key]
+
     for goal, rank, series in own:
         scope = [0] * horizon
         for _sibling, sibling_rank, sibling_series in own:
             if sibling_rank <= rank:
                 for i, value in enumerate(sibling_series):
                     scope[i] += value
-        key = tuple(scope)
-        if key not in scope_index:
-            scope_index[key] = len(scopes)
-            scopes.append(scope)
+        scope_number = _index(scope, _excluded(rank))
         rank_series = [0] * horizon
         for _sibling, sibling_rank, sibling_series in own:
             if sibling_rank == rank:
                 for i, value in enumerate(sibling_series):
                     rank_series[i] += value
         plan[str(goal.id)] = {
-            "scope": scope_index[key],
+            "scope": scope_number,
             "due_columns": tuple(i + 1 for i, value in enumerate(series) if value > 0),
             "own_total_rappen": sum(series),
             # C-H283-K01-01: Betraege je Faelligkeit (Spalte i + 1) fuer die
@@ -1378,7 +1400,8 @@ def _goal_scope_outflow_plan(
     # Ausgabenziele mit Rang <= eigenem Rang (Gleichrang inklusive), ohne
     # eigenen Abfluss -- wie ``goal_liabilities.goals_to_liabilities``. Dieser
     # Scope ist stets der eines Ausgabenziels (kein neuer Pfad); ohne hoeher
-    # oder gleich priorisierte Ausgaben bleibt das Ziel auf dem Hauptpfad.
+    # oder gleich priorisierte Ausgaben bleibt das Ziel auf dem Hauptpfad --
+    # ausser es entfallen Freigaben nachrangiger Ziele (A-7, eigener Pfad).
     # Rendite- und Maximierungsziele sind scope-unabhaengig (TWR, wie Solver).
     for goal in goals:
         if helpers._norm_text(goal.goal_type) not in _WEALTH_GOAL_TYPES:
@@ -1389,14 +1412,23 @@ def _goal_scope_outflow_plan(
             if sibling_rank <= rank:
                 for i, value in enumerate(sibling_series):
                     scope[i] += value
-        if not any(scope):
+        excluded = _excluded(rank)
+        if not any(scope) and not excluded:
             continue
-        key = tuple(scope)
-        if key not in scope_index:
-            scope_index[key] = len(scopes)
-            scopes.append(scope)
-        plan[str(goal.id)] = {"scope": scope_index[key], "due_columns": (), "own_total_rappen": 0}
-    return scopes, plan
+        plan[str(goal.id)] = {"scope": _index(scope, excluded), "due_columns": (), "own_total_rappen": 0}
+    return scopes, plan, scope_excluded
+
+
+def _goal_release_series(reserve_ledger, horizon_years: int) -> dict[str, list[int]]:
+    """A-7: Reserve-Freigaben je Ziel-ID aus dem Ledger, wie
+    ``priority_scope.goal_release_series_from_ledger`` (nur ``goal``-Ziele,
+    Jahresindex im Horizont)."""
+    by_goal: dict[str, list[int]] = {}
+    for release in getattr(reserve_ledger, "releases", ()) or ():
+        index = int(release.year_index)
+        if str(release.destination_kind) == "goal" and 0 <= index < int(horizon_years):
+            by_goal.setdefault(str(release.destination_id), [0] * int(horizon_years))[index] += int(release.amount_rappen)
+    return by_goal
 
 
 def _scope_year_step(
@@ -2057,6 +2089,7 @@ def _run_allocation_monte_carlo(
     total_liabilities_rappen: int = 0,
     external_foundation_projection: dict | None = None,
     reserve_release_series_rappen=None,
+    reserve_ledger=None,
 ) -> dict:
     # Lazy Import (Zirkular-Import-Haertung, siehe Modul-Docstring).
     from services.portfolio_engine import (
@@ -2113,9 +2146,12 @@ def _run_allocation_monte_carlo(
     target_start_total = int(target_total_rappen if target_total_rappen is not None else advisory_summary.total_rappen)
     target_start_values = _target_bucket_values(target_start_total, targets)
     # RESERVE-FUNDING-LEDGER-001: Reservekonto, siehe _external_reserve_account.
+    if reserve_ledger is not None and reserve_release_series_rappen is None:
+        reserve_release_series_rappen = reserve_ledger.release_series_rappen
     reserve_releases, reserve_balance = _external_reserve_account(
         advisory_summary, target_total_rappen, reserve_release_series_rappen, horizon_years,
     )
+    goal_releases = _goal_release_series(reserve_ledger, horizon_years)
     # C3: Sub-Allocation in den MC-Seed aufnehmen, damit Aenderungen der
     # tatsaechlichen Sub-Verteilung (z.B. EM-Tilt aktiviert) zu einer
     # neuen, deterministisch reproduzierbaren Pfadschar fuehren.
@@ -2224,12 +2260,23 @@ def _run_allocation_monte_carlo(
     target_start_flags: list[bool] = []
     current_start_flags: list[bool] = []
     # K-01: je eindeutigem Rang-Scope ein Pfad MIT den Zielabfluessen.
-    goal_scope_outflows, goal_scope_plan = _goal_scope_outflow_plan(
+    goal_scope_outflows, goal_scope_plan, goal_scope_excluded = _goal_scope_outflow_plan(
         goals,
         start_year=start_year,
         horizon_years=horizon_years,
         inflation_series_bps=goal_inflation_series_bps,
+        released_goal_ids=frozenset(goal_id for goal_id, series in goal_releases.items() if any(series)),
     )
+    # A-7: SOLL-Scope-Pfade erhalten wie im Solver (ScopeReplayInputs.
+    # _scope_cashflow) keine Freigaben der Ziele ausserhalb des Scopes;
+    # gedeckelt auf die tatsaechlich freigegebene Jahressumme.
+    scope_releases = [
+        [
+            reserve_releases[t] - min(reserve_releases[t], sum(goal_releases[g][t] for g in excluded))
+            for t in range(horizon_years)
+        ]
+        for excluded in goal_scope_excluded
+    ]
     target_scope_by_year: list[list[list[int]]] = [
         [[] for _ in range(horizon_years + 1)] for _ in goal_scope_outflows
     ]
@@ -2488,7 +2535,7 @@ def _run_allocation_monte_carlo(
                 t_state = target_scope_states[scope_idx]
                 _scope_year_step(
                     t_state, year_growth,
-                    int(contribution or 0) + reserve_releases[year_index - 1] - outflow,
+                    int(contribution or 0) + scope_releases[scope_idx][year_index - 1] - outflow,
                     rebalance=scope_rebalance,
                 )
                 target_scope_by_year[scope_idx][year_index].append(
@@ -2511,10 +2558,14 @@ def _run_allocation_monte_carlo(
                 )
                 # A-6: Gesamtvermoegens-Scope-Pfade wie der Gesamtpfad oben
                 # (Cashflow ohne Reserve-Freigabe, SOLL mit Rebalancing), minus Scope-Abfluss.
+                # A-7: der SOLL-Gesamtpfad haelt die Reserve im Vermoegen; die
+                # Tranche eines Ziels ausserhalb des Scopes verlaesst ihn im
+                # Freigabejahr mit diesem Ziel (wie die entfallende Freigabe im Solver).
                 for scope_idx, outflows in enumerate(goal_scope_outflows):
                     cashflow = int(contribution or 0) - int(outflows[year_index - 1])
+                    withheld = reserve_releases[year_index - 1] - scope_releases[scope_idx][year_index - 1]
                     t_state = total_target_scope_states[scope_idx]
-                    _scope_year_step(t_state, year_growth, cashflow, rebalance=scope_rebalance)
+                    _scope_year_step(t_state, year_growth, cashflow - withheld, rebalance=scope_rebalance)
                     total_target_scope_by_year[scope_idx][year_index].append(
                         sum(t_state[0].values()) - t_state[1] + foundation_net
                     )
