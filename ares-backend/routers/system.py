@@ -1,4 +1,5 @@
 import logging
+from pathlib import Path
 from datetime import datetime, timezone
 from typing import Optional
 from uuid import uuid4
@@ -8,17 +9,43 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from config import settings
-from database import get_db
+from database import ActiveDatabaseNotFileBacked, get_db
 from models.review import AuditLog
 from models.snapshots import AssetClassAnnualReturn, AssetClassPriceHistory
 from models.users import User
-from schemas.review import AuditLogEntry, AuditLogPage
-from services.audit import log as audit_log
+from schemas.review import (
+    AuditAnchorExport,
+    AuditAnchorVerification,
+    AuditAnchorVerifyRequest,
+    AuditChainVerification,
+    AuditChainVerificationStatusOut,
+    AuditLogEntry,
+    AuditLogPage,
+)
+from services.audit import (
+    AuditAnchorError,
+    AuditAnchorNotVerified,
+    audit_log_integrity_report,
+    backup_snapshot_anchor,
+    STATUS_READ_MARKER,
+    export_audit_anchor,
+    format_anchor_text,
+    get_audit_verification_status,
+    log as audit_log,
+    log_anchor_verification,
+    run_startup_audit_chain_check as _run_startup_audit_chain_check,
+    verify_audit_anchor,
+)
 from services.auth import (
+    is_installation_operator,
     require_admin,
     require_admin_or_platform_scope_for_global_reference_data,
     require_advisor,
+    operator_bypass,
+    require_audit_chain_verifier,
+    require_installation_operator,
     require_super_admin,
+    _effective_strict_tenant_isolation,
     get_mandate_for_user_or_404,
 )
 # Bugfix 2026-08-07 (CEO/CFO/CIO-Audit): Quell-IP fuer Admin-Aktionen im Audit-Log.
@@ -63,30 +90,35 @@ AUDIT_LOG_VALID_ACTIONS = frozenset(
 OPTIMIZER_MODE_VALUES = frozenset({'house_matrix', 'shadow_stochastic', 'stochastic'})
 
 
+def installation_functions_scope() -> str:
+    """K-30: wem gehoeren die Funktionen der ganzen Installation? ``operator``
+    im Mehrfirmenbetrieb (nur Plattformbetreiber), sonst ``admin`` (der
+    Firmen-Admin betreibt die Einzelfirmen-/Desktop-Installation). Fuer GET /
+    -- die Oberflaeche blendet danach aus; gesperrt wird immer hier am Server
+    (``require_installation_operator``)."""
+    return 'operator' if _effective_strict_tenant_isolation(settings) else 'admin'
+
+
 @router.get('/paths')
-def get_paths(current_user: User = Depends(require_admin)):
+def get_paths(current_user: User = Depends(require_installation_operator)):
     return database_paths()
 
 
 @router.get('/backups')
-def get_backups(current_user: User = Depends(require_admin)):
+def get_backups(current_user: User = Depends(require_installation_operator)):
     return list_backups()
 
 
 @router.get('/logs/recent')
 def get_recent_logs(
     lines: int = Query(default=120, ge=1, le=500),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_installation_operator),
 ):
-    # Kontrollrunde 2026-09-24: create_support_bundle() (services/
-    # maintenance.py) laesst dieselben tail_app_log()-Zeilen bereits durch
-    # redact_log_lines() (Bearer-Token/API-Key/Passwort-Muster + PRIV-006
-    # Invite-Token-Pfad), bevor sie in ein Bundle gepackt werden -- dieser
-    # Endpoint gab die Rohzeilen bisher UNREDIGIERT zurueck. Nur
-    # require_admin-gated (firmengebunden, nicht super_admin-only), und in
-    # einem Tier-2-Shared-Cloud-Deployment (ein Prozess/eine Logdatei fuer
-    # alle Tenants) haette ein Firmen-Admin damit Bearer-Tokens/Invite-
-    # Tokens auch anderer Tenants aus dem laufenden Log abgreifen koennen.
+    # K-30: die Logdatei gehoert der ganzen Installation (ein Prozess, eine
+    # Datei fuer alle Firmen) -- im Mehrfirmenbetrieb nur der Plattformbetreiber
+    # (require_installation_operator). Zusaetzlich bleiben die Zeilen redigiert
+    # wie im Support-Bundle (Kontrollrunde 2026-09-24: Bearer-Token/API-Key/
+    # Passwort-Muster + PRIV-006 Invite-Token-Pfad).
     payload = tail_app_log(lines=lines)
     payload['lines'] = redact_log_lines(list(payload.get('lines') or []))
     return payload
@@ -122,6 +154,10 @@ def get_audit_log(
         if mids:
             conds.append(AuditLog.mandate_id.in_(mids))
         query = query.filter(or_(*conds))
+    elif getattr(current_user, "role", None) != "super_admin" and _effective_strict_tenant_isolation(settings):
+        # H-224 (Sicherheits-Vollaudit): Firmen-Admin OHNE Firma im
+        # Mehrfirmenbetrieb sah das ganze Audit-Log -- jetzt nur eigene Aktionen.
+        query = query.filter(AuditLog.user_id == current_user.id)
 
     normalized_action = str(action or '').strip().upper()
     if normalized_action in AUDIT_LOG_VALID_ACTIONS:
@@ -157,12 +193,152 @@ def get_audit_log(
     )
 
 
+@router.get('/audit-log/verify', response_model=AuditChainVerification)
+def verify_audit_log_chain(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_audit_chain_verifier),
+):
+    """H-865-2 (Pruefrunde #865): Kettenpruefung des Audit-Logs zur Laufzeit.
+
+    verify_audit_chain() wurde bisher nur in Tests aufgerufen. Der Bericht
+    umfasst die Sequenz-Kette (Brueche, Luecken inkl. abgeschnittenem Ende,
+    Duplikate, Hash-Abweichungen) und die Pruefung pro Zeile fuer Altzeilen
+    ohne sequence. Er enthaelt nur Zaehler, Sequenznummern und Zeilen-IDs,
+    keine Inhalte. Nur lesend; die Kette ist global (alle Tenants), daher
+    require_audit_chain_verifier (siehe services/auth.py).
+
+    N-869-4: unter PostgreSQL steht audit_log unter strikter RLS -- ohne
+    Bypass saehe super_admin (kein Tenant-Kontext) 0 Zeilen, ein Tenant-
+    Admin nur seine eigenen (Scheinluecken). Die Pruefung laeuft deshalb im
+    expliziten Operator-Bypass; zugelassen sind nur die Rollen aus
+    require_audit_chain_verifier, und der Bericht enthaelt keine Inhalte.
+    """
+    with operator_bypass(db):
+        return audit_log_integrity_report(db)
+
+
+def run_startup_audit_chain_check() -> dict | None:
+    """H-865-2/N-869-4: Startpruefung (main.lifespan) im Operator-Bypass,
+    damit sie unter PostgreSQL-RLS alle Zeilen sieht. Blockiert den Start
+    nie (siehe services/audit.py::run_startup_audit_chain_check). F6: ueber
+    settings.audit_startup_check_max_rows wird das Siegel trotzdem gebildet
+    und die Vollpruefung laeuft chunked im Hintergrund (ebenfalls im
+    Operator-Bypass)."""
+    return _run_startup_audit_chain_check(read_scope=operator_bypass)
+
+
+@router.get('/audit-log/verification-status', response_model=AuditChainVerificationStatusOut)
+def get_audit_log_verification_status(
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_audit_chain_verifier),
+):
+    """F6 (Codex-Entscheid Runde 3): sichtbarer Integritaetsstatus der Audit-
+    Kette (pending/running/ok/broken/error, Fortschritt, letzter erfolgreich
+    gepruefter Kopf). integrity_confirmed nur bei 'ok'. Keine Inhalte. Die
+    Admin-Uebersicht zeigt den Status zusaetzlich als Compliance-Warnung
+    (GET /admin/system/compliance). N-880-08: jede Abfrage wird auditiert
+    (CREATE/VERIFICATION_STATUS_READ, Wert = Zustand)."""
+    status = get_audit_verification_status(db)
+    with operator_bypass(db):
+        audit_log(
+            db,
+            user_id=current_user.id,
+            user_name=getattr(current_user, "full_name", None) or getattr(current_user, "email", "admin"),
+            table_name="audit_chain_verification_status",
+            record_id="singleton",
+            action="CREATE",
+            field_name=STATUS_READ_MARKER,
+            new_value=str(status["state"]),
+            ip_address=_extract_client_ip(request),
+        )
+        db.commit()
+    return status
+
+
+@router.post('/audit-log/anchor/export', response_model=AuditAnchorExport)
+def export_audit_log_anchor(
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_audit_chain_verifier),
+):
+    """F4 (Codex-Entscheid Runde 3): Anker exportieren -- Kettenkopf und
+    Bestandssiegel als kurze Quittung ohne Kundendaten, zum Ausdrucken bzw.
+    Ablegen in einer getrennten append-only/WORM- oder Treuhand-Ablage.
+
+    Fail-closed: nur nach erfolgreicher Vollpruefung (409 sonst). Signiert
+    mit backup_hmac_key, falls konfiguriert. Der Export wird auditiert
+    (EXPORT auf audit_anchor). Operator-Bypass wie GET /audit-log/verify:
+    die Kette ist global (alle Tenants)."""
+    with operator_bypass(db):
+        try:
+            anchor = export_audit_anchor(db, key=settings.backup_hmac_key)
+        except AuditAnchorNotVerified as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from None
+        except AuditAnchorError as exc:
+            raise HTTPException(status_code=409, detail=f"Audit-Anker nicht bildbar: {exc}") from None
+        audit_log(
+            db,
+            user_id=current_user.id,
+            user_name=getattr(current_user, "full_name", None) or getattr(current_user, "email", "admin"),
+            table_name="audit_anchor",
+            record_id=str(anchor["fingerprint"]),
+            action="EXPORT",
+            new_value=str(anchor["chain_sequence"]),
+            ip_address=_extract_client_ip(request),
+        )
+        db.commit()
+    return {"anchor": anchor, "text": format_anchor_text(anchor)}
+
+
+@router.post('/audit-log/anchor/verify', response_model=AuditAnchorVerification)
+def verify_audit_log_anchor(
+    payload: AuditAnchorVerifyRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_audit_chain_verifier),
+):
+    """F4: Anker verifizieren -- enthaelt die heutige Kette den Anker-Stand
+    unveraendert (Kette 1..N, Kopf, Bestandssiegel)? Antwort ohne Inhalte.
+    Ein unlesbarer Anker ergibt 422. N-880-08: das Ergebnis wird auditiert
+    (CREATE/ANCHOR_VERIFY mit ok, Fingerabdruck, Sequenzen, Gruenden)."""
+    with operator_bypass(db):
+        try:
+            result = verify_audit_anchor(
+                db, payload.anchor_text, key=settings.backup_hmac_key,
+                allow_unsigned=payload.allow_unsigned,
+            )
+        except AuditAnchorError as exc:
+            raise HTTPException(status_code=422, detail=f"Audit-Anker nicht lesbar: {exc}") from None
+        log_anchor_verification(
+            db, result, user_id=current_user.id,
+            user_name=getattr(current_user, "full_name", None) or getattr(current_user, "email", "admin"),
+            ip_address=_extract_client_ip(request),
+        )
+        db.commit()
+    return result
+
+
 @router.get('/db/integrity')
 def database_integrity(
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_installation_operator),
 ):
+    _require_local_sqlite(db, "Integritaetspruefung")
     return run_integrity_check(db)
+
+
+def _require_local_sqlite(db: Session, what: str) -> None:
+    """H-222 (PostgreSQL-Knopf-Sweep): Integritaetspruefung und VACUUM/ANALYZE
+    dieser Seite sind SQLite-Werkzeuge (PRAGMA) -- auf PostgreSQL brachen sie mit
+    500 ab. Wie das Datei-Backup (C-T1-02) dort typisiert 409: Wartung und
+    Pruefung der PostgreSQL-Datenbank liegen beim Betreiber."""
+    if db.get_bind().dialect.name != "sqlite":
+        raise HTTPException(
+            status_code=409,
+            detail=(f"{what} gilt fuer die lokale SQLite-Datenbank. Die aktive Datenbank ist PostgreSQL; "
+                    "Pruefung und Wartung (z. B. VACUUM/ANALYZE) uebernimmt der Betrieb der Datenbank."),
+        )
 
 
 @router.post('/recommendation-runs/cleanup')
@@ -198,7 +374,7 @@ def cleanup_recommendation_runs_endpoint(
             current_user=current_user,
         )
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     audit_log(
         db,
@@ -224,15 +400,22 @@ def cleanup_recommendation_runs_endpoint(
 def backup_database(
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_installation_operator),
 ):
-    result = create_backup()
+    # F4: Manifest mit Kettenkopf + Bestandssiegel des Snapshots.
+    try:
+        result = create_backup(snapshot_anchor=backup_snapshot_anchor)
+    except ActiveDatabaseNotFileBacked as exc:
+        # C-T1-02: PostgreSQL nie still ueber eine lokale SQLite-Datei sichern.
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    # N-880-05: im Audit nur der Dateiname, kein absoluter Pfad/Benutzerprofil.
+    backup_ref = result.get("backup_file") or result.get("backup_path") or result.get("filename")
     audit_log(
         db,
         user_id=current_user.id,
         user_name=getattr(current_user, "full_name", None) or getattr(current_user, "email", "admin"),
         table_name="system_backups",
-        record_id=str(result.get("backup_path") or result.get("filename") or "backup"),
+        record_id=Path(str(backup_ref)).name if backup_ref else "backup",
         action="BACKUP",
         new_value=str(result.get("size_bytes") or result.get("bytes") or ""),
         ip_address=_extract_client_ip(request),
@@ -245,7 +428,7 @@ def backup_database(
 def create_support_bundle_endpoint(
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_installation_operator),
 ):
     result = create_support_bundle()
     audit_log(
@@ -263,8 +446,31 @@ def create_support_bundle_endpoint(
 
 
 @router.get('/compliance')
-def get_compliance_status(current_user: User = Depends(require_admin)):
-    return build_compliance_status()
+def get_compliance_status(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    # F6: Status der Audit-Kettenpruefung aus derselben Request-Session
+    # (system_only-Tabelle, keine Inhalte).
+    try:
+        audit_status = get_audit_verification_status(db)
+    except Exception:  # noqa: BLE001 -- Compliance-Status darf nie crashen
+        audit_status = {'state': 'unknown', 'integrity_confirmed': False}
+    # N-880-08 / K-30: Kette und Betriebskontrollen sind installationsweit. Ein
+    # Firmen-Admin im Mehrfirmenbetrieb sieht nur den Zustand der Audit-Kette
+    # (als installationsweit gekennzeichnet) -- keine Zaehler und keine Angaben
+    # zum Betrieb der Installation (Umgebung, Schluessel, Verschluesselung,
+    # Sicherungsort).
+    if is_installation_operator(current_user):
+        return build_compliance_status(audit_verification={**audit_status, 'scope': 'installation'})
+    return build_compliance_status(
+        audit_verification={
+            'state': audit_status.get('state'),
+            'integrity_confirmed': bool(audit_status.get('integrity_confirmed')),
+            'scope': 'installation_summary',
+        },
+        installation_details=False,
+    )
 
 
 @router.get('/optimizer-mode')
@@ -341,9 +547,9 @@ def get_shadow_comparison(
     try:
         return build_shadow_comparison_payload(db, mandate_id)
     except ShadowComparisonNotFound as exc:
-        raise HTTPException(status_code=404, detail=str(exc))
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ShadowComparisonMissing as exc:
-        raise HTTPException(status_code=409, detail=str(exc))
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @router.get('/shadow-comparison-aggregate')
@@ -444,9 +650,15 @@ def backfill_annual_returns_endpoint(
     except ProviderConfigurationError as exc:
         raise _market_data_config_http_error(exc, endpoint="annual-returns/backfill", db=db) from None
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-    db.add(AuditLog(
-        id=str(uuid4()),
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    # N-865-2 (Pruefrunde #865): BACKFILL ueberschreibt globale Referenz-
+    # daten, die in CMA/Optimizer/Backtest jedes Tenants einfliessen. Das
+    # hand-gerollte AuditLog(...) liess sequence/previous_hash/integrity_hash
+    # und tenant_id leer -- der Eintrag stand ausserhalb der Hash-Kette, eine
+    # Manipulation waere nicht nachweisbar gewesen. Jetzt ueber log() wie
+    # jede andere Admin-Aktion (siehe tests/test_audit_log_single_writer.py).
+    audit_log(
+        db,
         user_id=current_user.id,
         user_name=getattr(current_user, "full_name", None) or getattr(current_user, "email", "admin"),
         table_name="asset_class_annual_returns",
@@ -454,8 +666,8 @@ def backfill_annual_returns_endpoint(
         action="BACKFILL",
         new_value=f"rows_written={result['summary']['rows_written']} errors={result['summary']['error_count']}",
         ip_address=_extract_client_ip(request),
-        created_at=datetime.utcnow().isoformat(),
-    ))
+        tenant_id=getattr(current_user, "tenant_id", None),
+    )
     db.commit()
     return result
 
@@ -589,9 +801,15 @@ def backfill_asset_class_prices_endpoint(
     except ProviderConfigurationError as exc:
         raise _market_data_config_http_error(exc, endpoint="asset-class-prices/backfill", db=db) from None
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-    db.add(AuditLog(
-        id=str(uuid4()),
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    # N-865-2 (Pruefrunde #865): BACKFILL ueberschreibt globale Referenz-
+    # daten, die in CMA/Optimizer/Backtest jedes Tenants einfliessen. Das
+    # hand-gerollte AuditLog(...) liess sequence/previous_hash/integrity_hash
+    # und tenant_id leer -- der Eintrag stand ausserhalb der Hash-Kette, eine
+    # Manipulation waere nicht nachweisbar gewesen. Jetzt ueber log() wie
+    # jede andere Admin-Aktion (siehe tests/test_audit_log_single_writer.py).
+    audit_log(
+        db,
         user_id=current_user.id,
         user_name=getattr(current_user, "full_name", None) or getattr(current_user, "email", "admin"),
         table_name="asset_class_price_history",
@@ -599,8 +817,8 @@ def backfill_asset_class_prices_endpoint(
         action="BACKFILL",
         new_value=f"rows_written={result['summary']['rows_written']} errors={result['summary']['error_count']}",
         ip_address=_extract_client_ip(request),
-        created_at=datetime.utcnow().isoformat(),
-    ))
+        tenant_id=getattr(current_user, "tenant_id", None),
+    )
     db.commit()
     return result
 
@@ -690,7 +908,7 @@ def refresh_fx_rates_now(
 def get_provider_health_registry(
     limit: int = Query(default=100, ge=1, le=500),
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_installation_operator),
 ):
     _ = current_user
     from services.market_data.provider_health_registry import list_provider_health
@@ -736,7 +954,7 @@ def reset_provider_health_registry(
 def get_market_data_purge_history(
     limit: int = Query(default=20, ge=1, le=200),
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_installation_operator),
 ):
     _ = current_user
     from services.market_data.cache_purge import list_purge_history
@@ -752,7 +970,10 @@ def get_market_data_purge_history(
 def purge_market_data_cache_now(
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_advisor),
+    # H-180 (ROL-02): der Marktdaten-Cache ist global (alle Mandanten). Wie die
+    # uebrigen Marktdaten-Ops-Trigger nur Admin (Tier 1) bzw. Plattform-Rolle;
+    # vorher durfte jede Beraterin den globalen Cache leeren.
+    current_user: User = Depends(require_admin_or_platform_scope_for_global_reference_data),
 ):
     """Manual recovery trigger for the health-aware market-data cache purge."""
     from services.market_data.cache_purge import run_daily_cache_purge
@@ -777,8 +998,9 @@ def purge_market_data_cache_now(
 def optimize_database(
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_installation_operator),
 ):
+    _require_local_sqlite(db, "Die Datenbank-Optimierung")
     result = run_optimize(db)
     # Sprint U-102 (2026-06-05): VACUUM/ANALYZE wird auditiert (Compliance-Spur).
     audit_log(
@@ -799,16 +1021,17 @@ def optimize_database(
 def create_foundation_example(
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_installation_operator),
 ):
     # FINMA-Hygiene (2026-06-15): Demo-/Foundation-Beispieldaten dürfen NIEMALS in einer
     # Produktionsumgebung erzeugt werden — sonst landen synthetische Datensätze zwischen
-    # echten Kundendaten. In Produktion hart sperren.
-    if str(getattr(settings, "app_env", "") or "").strip().lower() == "production":
+    # echten Kundendaten. In Produktion hart sperren. KN-B / E2E2-10: auch in der
+    # gepackten Produktivinstallation (Desktop-EXE), nicht nur bei app_env=production.
+    if not settings.foundation_example_available:
         raise HTTPException(
             status_code=403,
-            detail="Foundation-/Demo-Daten sind in der Produktionsumgebung gesperrt "
-                   "(FINMA: keine synthetischen Datensätze zwischen echten Kundendaten).",
+            detail="Der Demo-Systemfall ist in der Produktivinstallation gesperrt "
+                   "(keine synthetischen Datensätze zwischen echten Kundendaten).",
         )
     payload = upsert_foundation_example_case(db, current_user)
     # Sprint U-102 (2026-06-05): Foundation-Example erzeugt DB-Daten, muss auditiert sein.
@@ -830,7 +1053,7 @@ def create_foundation_example(
 def purge_foundation_example(
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_installation_operator),
 ):
     result = purge_foundation_example_data(db)
     audit_log(
@@ -855,7 +1078,7 @@ def purge_demo_client(
     client_id: str,
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_installation_operator),
 ):
     result = purge_demo_client_data(db, client_id)
     audit_log(
