@@ -4950,7 +4950,7 @@ function renderMarketDataStatus(status) {
           var bits = [];
           if (p.reason) bits.push(escapeHtml(String(p.reason)));
           if (Number(p.consecutive_errors) > 0) bits.push(Number(p.consecutive_errors) + ' Fehler in Folge');
-          if (p.unhealthy_until) bits.push('gesperrt bis ' + escapeHtml(String(p.unhealthy_until).replace('T', ' ').substring(0, 16)));
+          if (p.unhealthy_until) bits.push('gesperrt bis ' + escapeHtml(formatIsoLocal(p.unhealthy_until)));
           if (bits.length) detail = '<div class="admin-metric-meta" style="margin-top:1px">' + bits.join(' · ') + '</div>';
         }
         return '<div style="padding:3px 0"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span>' + escapeHtml(String(p.name || '?')) + '</span>' + dot + '</div>' + detail + '</div>';
@@ -4996,7 +4996,7 @@ function renderMarketDataStatus(status) {
   var jobsHtml = jobs.length === 0
     ? '<div class="admin-metric-meta">Scheduler inaktiv</div>'
     : jobs.map(function(j) {
-        var next = j.next_run_at ? String(j.next_run_at).replace('T', ' ').substring(0, 19) : '—';
+        var next = j.next_run_at ? formatIsoLocal(j.next_run_at) : '—';
         return '<div style="display:flex;justify-content:space-between;padding:1px 0">'
           + '<span>' + escapeHtml(String(j.id || '?')) + '</span>'
           + '<span class="admin-metric-meta" style="margin-top:0">' + escapeHtml(next) + '</span>'
@@ -5032,7 +5032,7 @@ function renderMarketDataStatus(status) {
   }
 
   var meta = document.getElementById('admin-mdata-meta');
-  if (meta) meta.textContent = 'Stand: ' + String(status.generated_at || '').replace('T', ' ').replace('Z', ' UTC');
+  if (meta) meta.textContent = 'Stand: ' + formatIsoLocal(status.generated_at);
 }
 
 async function loadShadowAggregate(showSpinner=true) {
@@ -7303,9 +7303,7 @@ var liveClientLoadToken=0;
   var currentDecisionChoice='option_a';
   function formatDateSwiss(value){
     if(!value)return '—';
-    var txt=String(value).slice(0,10);
-    if(!/^\d{4}-\d{2}-\d{2}$/.test(txt))return String(value);
-    return txt.split('-').reverse().join('.');
+    return AresLocalTime.date(value)||String(value);
   }
   function formatInputPercent(bps){
     if(bps==null||isNaN(Number(bps)))return '';
@@ -12269,7 +12267,7 @@ function renderPortfolioHandoffHistory(items){
   if(!items||!items.length){host.innerHTML='<div style="color:var(--n5)">Noch keine Weiterleitung.</div>';return;}
   host.innerHTML=items.map(function(h){
     var color=_handoffStatusColor(h.status);
-    var when=String(h.created_at||'').slice(0,16).replace('T',' ');
+    var when=formatIsoLocal(h.created_at);
     var actions='';
     if(h.status==='Vorbereitet'||h.status==='Gesendet'){
       actions='<button class="btn" style="padding:2px 8px;font-size:12px;margin-left:6px" x-click="'+xCall('markPortfolioHandoffExecuted',h.id)+'">Ausführung bestätigen</button>'

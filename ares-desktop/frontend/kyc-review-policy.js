@@ -202,7 +202,7 @@
       html += '<div class="krp-approval" data-confirmation-id="' + id + '" style="border:1px solid var(--b1);padding:6px;margin:4px 0;font-size:12px;line-height:1.6">'
         + '<div><b>Kunde ' + esc(i.client_number || '—') + '</b> · Grund: ' + esc((i.approval_reasons || []).map(function(r){ return REASON_LABELS[r] || r; }).join(', ')) + '</div>'
         + '<div>Risikokategorie: ' + esc(i.risk_category_previous || '—') + ' → ' + esc(i.risk_category_new) + ' · PEP: ' + yesNo(i.is_pep_previous) + ' → ' + yesNo(i.is_pep_new) + '</div>'
-        + '<div>Formular ' + esc(i.form_type) + ' · Referenz ' + esc(i.external_reference) + ' · erfasst von ' + esc(i.recorded_by_name || '—') + ' am ' + esc(String(i.recorded_at || '').slice(0, 16).replace('T', ' ')) + '</div>'
+        + '<div>Formular ' + esc(i.form_type) + ' · Referenz ' + esc(i.external_reference) + ' · erfasst von ' + esc(i.recorded_by_name || '—') + ' am ' + esc(AresLocalTime.dateTime(i.recorded_at)||'—') + '</div>'
         + (i.note ? '<div>Bemerkung: ' + esc(i.note) + '</div>' : '')
         + '<div style="color:var(--n5)">Prüfwert (Hash): <code id="krp-chash-' + id + '" style="font-size:12px;word-break:break-all">' + esc(i.confirmation_hash) + '</code></div>';
       if (i.recorded_by_self) {

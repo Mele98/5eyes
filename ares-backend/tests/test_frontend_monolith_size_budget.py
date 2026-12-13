@@ -265,6 +265,8 @@ beim Einfuehren, Toleranz 0).
 H-226 B3c v2: Inline-Handler als ``x-<ereignis>``-Attribute (Verteiler
 ``ares-actions.js``), Intro-Stile als Teil ``intro-screen.css`` (62/6839).
 Monolith gesenkt auf 3703/340939; alle geschrumpften Teile auf den neuen Stand gesenkt.
+P2-7 (H-284, Ortszeit): Formatter im eigenstaendigen Modul ``local-time.js``; Einbindung in
+ares.html durch gekuerzten Kommentar ausgeglichen. Monolith 3699/340656, Teile auf den neuen Stand gesenkt.
 """
 from __future__ import annotations
 
@@ -273,9 +275,9 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MONOLITH = REPO_ROOT / "ares-desktop" / "frontend" / "ares.html"
 
-MONOLITH_MAX_LINES = 3703
+MONOLITH_MAX_LINES = 3699
 TOLERANCE_LINES = 0
-MONOLITH_MAX_BYTES = 340939
+MONOLITH_MAX_BYTES = 340656
 TOLERANCE_BYTES = 0
 
 # Ausgelagerte Teile: Dateiname -> (max. Zeilen, max. Bytes LF-normalisiert).
@@ -290,10 +292,10 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-06.js": (14, 1152),
     "ares-main-07.js": (96, 7330),
     "ares-main-08.js": (165, 10161),
-    "ares-main-09.js": (4937, 288120),
+    "ares-main-09.js": (4933, 287994),
     "ares-main-10.js": (197, 10354),
     "ares-main-11.js": (29, 1531),
-    "ares-main-12.js": (16612, 912640),
+    "ares-main-12.js": (16610, 912429),
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
     "aa-chart.js": (316, 20541),
@@ -302,11 +304,11 @@ EXTRACTED_PART_BUDGETS = {
     "ist-projection-basis.js": (87, 4627),
     "unsaved-changes.js": (82, 4342),
     "goal-review-runtime.js": (1561, 83798),
-    "client-compliance.js": (469, 29956),
-    "kyc-review-policy.js": (427, 25797),
+    "client-compliance.js": (469, 29877),
+    "kyc-review-policy.js": (427, 25783),
     "owner-content.js": (336, 21165),
     "advice-contract.js": (361, 18981),
-    "privacy-governance.js": (500, 35230),
+    "privacy-governance.js": (500, 35229),
     "sustainability-preferences.js": (517, 26053),
     "wealth-inflows.js": (282, 16491),
     "allocation-publication.js": (268, 13776),

@@ -6,6 +6,7 @@ Sprint 11 ersetzt Sprint-5-Default-Disclaimer durch FIDLEG-konformen Text.
 from __future__ import annotations
 
 from datetime import datetime
+from zoneinfo import ZoneInfo
 from typing import TYPE_CHECKING
 
 from reportlab.pdfgen.canvas import Canvas
@@ -113,7 +114,8 @@ def make_footer_callback(ctx: PDFContext, disclaimer: str | None = None):
     )
     audit_label = ctx.audit_hash[:12] if ctx.audit_hash else "n/a"
     decision_label = decision_footer_label(getattr(ctx, "decision_ref", None))
-    generated_at = datetime.now().strftime("%Y-%m-%d %H:%M")
+    # P2-7 (H-284): Erzeugungszeit in Europe/Zurich, nicht in der Zone des Servers.
+    generated_at = datetime.now(ZoneInfo("Europe/Zurich")).strftime("%Y-%m-%d %H:%M")
     date_str = ctx.report_date.strftime("%d.%m.%Y")
 
     def _draw_footer(canvas: Canvas, doc):
