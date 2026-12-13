@@ -18,6 +18,12 @@
  *     nur super_admin). Firmen-Bereiche bleiben beim Firmen-Admin; ob der
  *     Betreiber ueber require_admin weitere Firmen-Pfade braucht, ist eine
  *     eigene Entscheidung (H-210-Vorpruefung P1), hier bewusst nicht geoeffnet.
+ *   - K-30, Mehrfirmenbetrieb: Bereiche mit "installation": true (Systemzustand
+ *     mit Sicherungen und Speicherorten, Datenbank-Wartung und Logs, Preis- und
+ *     Marktdaten-Betrieb) gehoeren der ganzen Installation. Meldet GET /
+ *     "installation_functions": "operator", sieht sie ein Firmen-Admin nicht
+ *     (der Server antwortet dort ohnehin mit 403). Im Einzelfirmenbetrieb
+ *     (Desktop) bleibt fuer den Admin alles wie bisher.
  *   - Berater, Lesend, Pruefperson: keine System-Administration
  *     (Pruefperson: eigene Freigabe-Ansicht aus role-ui.js).
  *
@@ -31,11 +37,11 @@
   var ROLE_WORKSPACES = {
     "schema": "ares-role-workspaces/1",
     "admin_sections": {
-      "sec-health": {"roles": ["admin"], "endpoints": ["GET /admin/system/compliance", "GET /admin/system/backups", "GET /admin/system/paths"]},
+      "sec-health": {"roles": ["admin"], "installation": true, "endpoints": ["GET /admin/system/compliance", "GET /admin/system/backups", "GET /admin/system/paths"]},
       "sec-shadow-comparison-aggregate": {"roles": ["super_admin"], "endpoints": ["GET /admin/system/shadow-comparison-aggregate"]},
       "sec-audit": {"roles": ["admin"], "endpoints": ["GET /admin/system/audit-log"]},
-      "sec-markt": {"roles": ["admin"], "endpoints": ["GET /admin/prices/status", "GET /admin/prices/mapping-gaps", "POST /admin/prices/refresh"]},
-      "sec-market-data": {"roles": ["admin"], "endpoints": ["GET /admin/market-data/status"]},
+      "sec-markt": {"roles": ["admin"], "installation": true, "endpoints": ["GET /admin/prices/status", "GET /admin/prices/mapping-gaps", "POST /admin/prices/refresh"]},
+      "sec-market-data": {"roles": ["admin"], "installation": true, "endpoints": ["GET /admin/market-data/status"]},
       "sec-override": {"roles": ["admin"], "endpoints": ["GET /products", "PUT /products/{product_id}"]},
       "sec-returns": {"roles": ["admin"], "endpoints": ["GET /admin/system/annual-returns", "POST /admin/system/annual-returns/backfill"]},
       "sec-acprices": {"roles": ["admin"], "endpoints": ["GET /admin/system/asset-class-prices/status", "POST /admin/system/asset-class-prices/backfill"]},
@@ -51,7 +57,7 @@
       "sec-fees": {"roles": ["admin"], "endpoints": ["GET /admin/optimizer-policies", "PUT /admin/optimizer-policies/{policy_id}"]},
       "sec-users": {"roles": ["admin"], "endpoints": ["GET /users", "PUT /users/{user_id}"]},
       "sec-newuser": {"roles": ["admin"], "endpoints": ["POST /users", "POST /users/invite"]},
-      "sec-db": {"roles": ["admin"], "endpoints": ["GET /admin/system/db/integrity", "POST /admin/system/db/backup", "POST /admin/system/db/optimize", "POST /admin/system/support-bundle", "GET /admin/system/recovery-key/status", "POST /admin/system/recovery-key/export", "GET /admin/system/db/restore/status", "POST /admin/system/db/restore", "POST /admin/system/db/restore/cancel"]},
+      "sec-db": {"roles": ["admin"], "installation": true, "endpoints": ["GET /admin/system/db/integrity", "POST /admin/system/db/backup", "POST /admin/system/db/optimize", "POST /admin/system/support-bundle", "GET /admin/system/recovery-key/status", "POST /admin/system/recovery-key/export", "GET /admin/system/db/restore/status", "POST /admin/system/db/restore", "POST /admin/system/db/restore/cancel"]},
       "sec-update": {"roles": ["admin"], "endpoints": [], "desktop_only": true},
       "sec-firm": {"roles": ["admin"], "endpoints": ["GET /tenants/me", "PUT /tenants/me"], "module": "advisor-guidance.js"},
       "sec-legal-profile": {"roles": ["admin"], "endpoints": ["GET /compliance/legal-profile", "PUT /compliance/legal-profile"], "module": "client-compliance.js"},
@@ -91,9 +97,44 @@
     }
   }
 
+  /* K-30: gehoeren die Funktionen der ganzen Installation dem
+     Plattformbetreiber (Mehrfirmenbetrieb)? Bis GET / geantwortet hat, gilt
+     der Einzelfirmenbetrieb; gesperrt wird immer auf dem Server. */
+  var installation = { known: false, operatorOnly: false, loading: false, retryAt: 0 };
+
+  function installationHidden(entry, current) {
+    return !!(entry && entry.installation === true && installation.operatorOnly && current === 'admin');
+  }
+
+  function loadInstallationScope() {
+    /* global API */
+    if (installation.known || installation.loading || typeof API === 'undefined') return;
+    if (Date.now() < installation.retryAt) return;
+    installation.loading = true;
+    Promise.resolve().then(function () { return API.get('/'); }).then(function (d) {
+      installation.operatorOnly = !!(d && d.installation_functions === 'operator');
+      installation.known = true;
+    }, function () {
+      installation.retryAt = Date.now() + 15000;
+    }).then(function () {
+      installation.loading = false;
+      if (installation.operatorOnly) leaveHiddenSection();
+      apply();
+    });
+  }
+
+  /* Ist gerade ein jetzt verborgener Bereich offen, den ersten erlaubten zeigen. */
+  function leaveHiddenSection() {
+    var current = role();
+    var active = document.querySelector('#m-admin .admin-sec-btn.admin-active');
+    if (!active || typeof window.adminShowSection !== 'function') return;
+    var secId = 'sec-' + String(active.id || '').replace(/^asec-/, '');
+    if (!allowed(secId, current) && startSection(current)) window.adminShowSection(secId);
+  }
+
   function sectionsFor(current) {
     return Object.keys(SECTIONS).filter(function (id) {
-      return SECTIONS[id].roles.indexOf(current) !== -1;
+      return allowed(id, current);
     });
   }
 
@@ -108,6 +149,7 @@
   function allowed(secId, current) {
     var entry = SECTIONS[secId];
     if (!entry) return current === 'admin';
+    if (installationHidden(entry, current)) return false;
     return entry.roles.indexOf(current) !== -1;
   }
 
@@ -237,10 +279,12 @@
   }
 
   window.AresRoleWorkspaces = {
-    table: ROLE_WORKSPACES, sectionsFor: sectionsFor, startSection: startSection, allowed: allowed, apply: apply
+    table: ROLE_WORKSPACES, sectionsFor: sectionsFor, startSection: startSection, allowed: allowed, apply: apply,
+    installationScope: installation
   };
 
   function tick() {
+    loadInstallationScope();
     wrapShowSection();
     wrapOpenModal();
     observeSidebar();
