@@ -450,7 +450,7 @@ def _recovery_http_error(exc: RecoveryError) -> HTTPException:
 
 
 @router.get('/recovery-key/status')
-def get_recovery_key_status(current_user: User = Depends(require_admin)):
+def get_recovery_key_status(current_user: User = Depends(require_installation_operator)):
     """K-05: Exportstand des Wiederherstellungsschluessels (ohne Schluesselmaterial)."""
     return recovery_key_status()
 
@@ -460,7 +460,7 @@ def export_recovery_key_endpoint(
     body: RecoveryKeyExportRequest,
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_installation_operator),
 ):
     """K-05: Wiederherstellungsdatei (Datenbankschluessel + Master-KEK, mit der
     Passphrase verschluesselt) fuer den Download. Nur Desktop-Installation, nur
@@ -515,7 +515,7 @@ def _restore_audit(db: Session, request: Request | None, user_id, user_name, *, 
 
 
 @router.get('/db/restore/status')
-def get_restore_status(current_user: User = Depends(require_admin)):
+def get_restore_status(current_user: User = Depends(require_installation_operator)):
     """K-06: vorbereitete und zuletzt eingespielte Wiederherstellung."""
     return restore_status()
 
@@ -525,7 +525,7 @@ def restore_database_endpoint(
     body: RestoreRequest,
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_installation_operator),
 ):
     """K-06: Sicherung pruefen und fuer den naechsten Start vorbereiten (die
     laufende Datenbank bleibt unveraendert; eingespielt wird beim Start, mit
@@ -559,7 +559,7 @@ def restore_database_endpoint(
 def cancel_restore_endpoint(
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_installation_operator),
 ):
     """K-06: eine vorbereitete, noch nicht eingespielte Wiederherstellung verwerfen."""
     cancelled = cancel_pending_restore()
