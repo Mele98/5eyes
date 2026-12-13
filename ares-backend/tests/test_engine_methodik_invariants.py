@@ -55,6 +55,13 @@ def test_hauptpfad_liegt_beim_mc_median_nicht_darueber(session_factory):
     darueber). Toleranz grosszuegig gegen MC-Rauschen, aber eng genug, um eine
     Rueckkehr zur 1+r-Linie (die ueber dem Median laege) zu fangen."""
     advisor_id, _cid, mid, _aid, _gid = _seed_realistic_mandate(session_factory, suffix="methodik-ito")
+    # A-3: der MC-Faecher traegt seit A-3 die Zielabfluesse des Plan-Scopes,
+    # der deterministische Hauptpfad nicht. Die Ito-Invariante prueft das
+    # Renditemodell und vergleicht deshalb gleiche Cashflow-Basis: ohne Ziele.
+    from models.wealth import Goal
+    with session_factory() as s:
+        s.query(Goal).filter(Goal.mandate_id == mid).delete()
+        s.commit()
     r = _generate(session_factory, mid, advisor_id)
     det = (r.get("simulation") or {}).get("target_mix_series_rappen") or []
     p50 = (r.get("monte_carlo") or {}).get("target_p50_series_rappen") or []
