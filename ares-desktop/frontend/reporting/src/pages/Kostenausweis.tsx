@@ -17,7 +17,7 @@
  *   Zahlen als vollstaendig/verlaesslich darzustellen
  *   (COST-PUBLICATION-GATE-001).
  */
-import type { CostDisclosureData, CostDisclosureItem } from '@/api/types';
+import type { CostDisclosureData, CostDisclosureItem, CostDisclosureVat } from '@/api/types';
 import { ReportPage } from '@/components/ReportPage';
 import { formatBpsAsPct } from '@/lib/format';
 import { formatStoredAmount } from '@/lib/presentationRounding';
@@ -113,6 +113,8 @@ export function Kostenausweis({ data }: KostenausweisProps) {
             </table>
           )}
 
+          <VatBlock vat={data.vat} currency={currency} />
+
           {warnings.length > 0 ? (
             <div className="mt-block border-l-4 border-accent bg-canvas-subtle px-5 py-4">
               <p className="text-micro uppercase tracking-widest text-ink-subtle">
@@ -133,6 +135,45 @@ export function Kostenausweis({ data }: KostenausweisProps) {
         {data?.source_run_id ? ` · Snapshot ${data.source_run_id}` : ''}
       </p>
     </ReportPage>
+  );
+}
+
+/** K-25c: Netto, MWST und Brutto der Dienstleistungskosten -- nur Anzeige der
+ * Backend-Zahlen (Rappen-genau), nichts wird hier gerechnet. */
+function VatBlock({ vat, currency }: { vat: CostDisclosureVat | null | undefined; currency: string | null }) {
+  if (!vat || vat.rate_bps === null || vat.rate_bps === undefined || !currency) return null;
+  const rows = (
+    [
+      ['Laufend p.a.', vat.annual],
+      ['Einmalig', vat.one_time],
+    ] as const
+  ).filter(([, part]) => part && part.net_rappen > 0);
+  if (rows.length === 0) return null;
+  const money = (rappen: number) => formatStoredAmount(Number(rappen), currency, 2, { typography: 'screen' });
+  return (
+    <table className="mt-block w-full text-caption" aria-label="Mehrwertsteuer auf Dienstleistungskosten">
+      <caption className="pb-2 text-left text-micro font-semibold uppercase tracking-widest text-ink-subtle">
+        Mehrwertsteuer auf Dienstleistungskosten
+      </caption>
+      <thead>
+        <tr className="border-b border-rule">
+          <th scope="col" className="pb-2 pr-3 text-left font-medium uppercase tracking-widest text-micro text-ink-subtle">Dienstleistungskosten</th>
+          <th scope="col" className="pb-2 pr-3 text-right font-medium uppercase tracking-widest text-micro text-ink-subtle">Netto (exkl. MWST)</th>
+          <th scope="col" className="pb-2 pr-3 text-right font-medium uppercase tracking-widest text-micro text-ink-subtle">MWST {formatRate(vat.rate_bps)}</th>
+          <th scope="col" className="pb-2 text-right font-medium uppercase tracking-widest text-micro text-ink-subtle">Brutto (inkl. MWST)</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map(([label, part]) => (
+          <tr key={label} className="border-b border-rule last:border-b-0">
+            <td className="py-2 pr-3 text-ink">{label}</td>
+            <td className="py-2 pr-3 text-right font-mono text-ink">{money(part!.net_rappen)}</td>
+            <td className="py-2 pr-3 text-right font-mono text-ink">{money(part!.vat_rappen)}</td>
+            <td className="py-2 text-right font-mono font-semibold text-ink">{money(part!.gross_rappen)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }
 

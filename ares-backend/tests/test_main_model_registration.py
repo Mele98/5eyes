@@ -330,7 +330,10 @@ GOLDEN_SORTED_TABLES_SHA256 = "5c769a82622836c612237d06743ad813177ea0059ff1bc68e
 # (Feld-Diff: 145 hinzugefuegte, 0 entfernte Zeilen).
 # Merge Vier-Augen + B7 + B6: B6-Routen zusaetzlich zum Merge-Pin von B7.
 # Merge Vier-Augen + B8: wie B6-Merge-Pin.
-GOLDEN_OPENAPI_SHA256 = "9d58faa58a60d2116563f9cd4fdee6d58b6bb5fe0373580c656038a615c34918"
+# K-25c: Tenant-Schemas um vat_liable/vat_rate_bps (MWST-Status der Firma) und
+# CostDisclosureResponse.vat samt CostVat/CostVatAmounts; kein bestehender
+# Pfad/kein Feld geaendert (Feld-Diff: 161 hinzugefuegte, 0 entfernte Zeilen).
+GOLDEN_OPENAPI_SHA256 = "eb2bcad230088664a632ae5310edcd3395182f6fddae0102248ba539a957d2b9"
 
 _PROBE = """
 import hashlib, json

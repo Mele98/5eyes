@@ -192,9 +192,47 @@ function _retroAmount(rappen, currency){
   // G7 N-894-13: gemeinsamer Formatter (Half-up, Rappen-genau, hoechstens ISO-Stellen).
   return AresRounding.formatStoredAmount(Number(rappen || 0), unit, 2, {typography: 'plain'});
 }
+// K-25c: Mehrwertsteuer auf Dienstleistungskosten -- Netto, MWST und Brutto je
+// Turnus aus payload.vat (keine Rechnung hier). Ohne payload.vat (Firma nicht
+// steuerpflichtig) bleibt der Block unsichtbar.
+function costVatRows(data){
+  var vat=data&&data.vat, rows=[];
+  if(!vat||vat.rate_bps==null||data.evidence_status==='blocked') return rows;
+  var currency=String(data.currency||'').toUpperCase().trim();
+  [['annual','Laufend p.a.'],['one_time','Einmalig']].forEach(function(p){
+    var part=vat[p[0]];
+    if(!part||!part.net_rappen) return;
+    rows.push([p[1], _retroAmount(part.net_rappen, currency), _retroAmount(part.vat_rappen, currency), _retroAmount(part.gross_rappen, currency)]);
+  });
+  return rows;
+}
+function renderCostVat(data, anchor){
+  var box=document.getElementById('cd-vat');
+  if(!box){
+    box=document.createElement('div'); box.id='cd-vat'; box.style.cssText='display:none;margin-top:12px;font-size:12px';
+    anchor.parentNode.insertBefore(box, anchor);
+  }
+  var rows=costVatRows(data);
+  box.textContent=''; box.style.display=rows.length?'':'none';
+  if(!rows.length) return;
+  var head=document.createElement('div'); head.style.cssText='font-weight:600;margin-bottom:6px';
+  head.textContent='Mehrwertsteuer auf Dienstleistungskosten';
+  box.appendChild(head);
+  [['Dienstleistungskosten','Netto (exkl. MWST)','MWST '+fmtPct(Number(data.vat.rate_bps),2),'Brutto (inkl. MWST)']].concat(rows).forEach(function(cells, index){
+    var row=document.createElement('div');
+    row.style.cssText='display:grid;grid-template-columns:1.4fr 1fr 1fr 1fr;gap:8px;padding:7px 10px;border-bottom:1px solid var(--b1);'+(index?'':'font-weight:600;color:var(--n5)');
+    cells.forEach(function(text, col){
+      var cell=document.createElement('div'); if(col) cell.style.textAlign='right';
+      cell.textContent=text; row.appendChild(cell);
+    });
+    box.appendChild(row);
+  });
+}
+
 function renderCostRetrocessions(data){
   var box=document.getElementById('cd-retro');
   if(!box) return;
+  renderCostVat(data||{}, box);
   var block=data&&data.product_retrocessions;
   var lines=(block&&Array.isArray(block.lines))?block.lines:[];
   if(!lines.length||data.evidence_status==='blocked'){ box.style.display='none'; box.innerHTML=''; return; }

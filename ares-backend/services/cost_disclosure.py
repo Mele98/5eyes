@@ -682,6 +682,7 @@ def build_cost_disclosure_for_run(
         source_run_status=str(getattr(latest_run, "result_status", "") or ""),
             as_of=str(getattr(latest_run, "created_at", "") or ""),
             currency=currency,
+            vat=tenant_vat_setting(db, getattr(mandate, "tenant_id", None)),
         )
     except CostDisclosureDomainError as exc:
         return _pending_payload(
@@ -706,8 +707,13 @@ def calculate_cost_disclosure(
     source_run_status: str | None = None,
     as_of: str | None = None,
     currency: str = "CHF",
+    vat: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Calculate one-time, annual and first-year cost totals.
+
+    K-25c: ``vat`` ist der MWST-Status der Firma (``{"liable": bool,
+    "rate_bps": int | None}``). Ohne Angabe bzw. nicht steuerpflichtig entsteht
+    keine MWST-Zeile und der Payload bleibt unveraendert.
 
     Product TER is calculated on the invested product volume. Service fees are
     calculated on advisory wealth. Totals are expressed as amounts in
@@ -828,6 +834,10 @@ def calculate_cost_disclosure(
             source="Gebührenmodell der Empfehlung",
             is_estimate=False,
         ))
+
+    # K-25c: MWST auf die Dienstleistungskosten der Firma (Abschnitt am
+    # Dateiende). Hier, solange `items` nur die Dienstleistungszeilen traegt.
+    vat_summary = apply_service_vat(items, warnings, vat)
 
     ter_known_amount = sum(
         item["amount_rappen"]
@@ -1145,10 +1155,12 @@ def calculate_cost_disclosure(
             service_fee_known
             and ter_coverage_bps == 10000 and ter_fully_known
             and (retro_summary is None or bool(retro_summary.get("complete")))
+            and (vat_summary is None or bool(vat_summary.get("complete")))
         ),
         "has_estimates": any(bool(item.get("is_estimate")) for item in items),
         "warnings": warnings,
         **({"product_retrocessions": retro_summary} if retro_summary is not None else {}),
+        **({"vat": vat_summary} if vat_summary is not None else {}),
     }
 
 
@@ -2001,3 +2013,109 @@ def retrocession_finalization_block(db: Session, mandate: Any, run: Any) -> dict
         "unresolved": [line.get("product_id") for line in unresolved],
         "unresolved_items": unresolved_items,
     }
+
+
+# ════════════════════════════════════════════════════════════════════════════
+# K-25c (Kaeuferpruefung H-282): Mehrwertsteuer auf Dienstleistungskosten
+# ════════════════════════════════════════════════════════════════════════════
+# Abgegrenzter Abschnitt. Die MWST war weder erfassbar noch ausgewiesen: eine
+# steuerpflichtige Firma zeigte ihre Honorare ohne Steuer, der Kunde zahlte
+# aber brutto.
+#
+# Regeln:
+# * Der MWST-Status ist eine FIRMENEINSTELLUNG (``tenants.vat_liable``,
+#   ``tenants.vat_rate_bps``). Default: nicht steuerpflichtig -> keine
+#   MWST-Zeile, der Payload bleibt Byte fuer Byte wie zuvor. Es wird nie eine
+#   Steuer angenommen, die die Firma nicht erklaert hat.
+# * Die Saetze der Gebuehrenvereinbarung gelten als NETTO (exkl. MWST). Die
+#   Steuer kommt obendrauf und zaehlt im Total (der Kunde zahlt sie).
+# * Bemessungsgrundlage sind nur die Dienstleistungskosten der Firma
+#   (Kategorien unten). Produktkosten (TER), Transaktionskosten und
+#   Verguetungen Dritter tragen hier keine MWST-Zeile: sie werden nicht von
+#   der Firma in Rechnung gestellt.
+# * Gerundet wird einmal je Turnus auf der Summe (kaufmaennisch, ganze
+#   Rappen, reine Ganzzahlrechnung) -- nicht je Zeile.
+# * Steuerpflichtig ohne verwertbaren Satz: keine geratene Steuer, sondern
+#   Hinweis und ``is_complete=False``.
+
+VAT_MAX_RATE_BPS = 3000
+VAT_SERVICE_CATEGORIES = ("Dienstleistungskosten", "Einmalige Dienstleistungskosten")
+VAT_CATEGORY = "Mehrwertsteuer"
+VAT_NET_BASIS_LABEL = "Dienstleistungskosten netto (exkl. MWST)"
+VAT_RATE_MISSING_NOTE = (
+    "Die Firma ist als mehrwertsteuerpflichtig erfasst, aber ohne gültigen MWST-Satz. "
+    "Die Mehrwertsteuer ist deshalb NICHT ausgewiesen und nicht im Total enthalten "
+    "(MWST-Satz in der Gebührenvereinbarung der Firma erfassen)."
+)
+_VAT_FREQUENCIES = (("jährlich", "annual", "vat_annual"), ("einmalig", "one_time", "vat_one_time"))
+
+
+def valid_vat_rate_bps(value: Any) -> int | None:
+    """Satz in Basispunkten (1..3000) oder None. Bool/Float/0 sind kein Satz."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if 0 < value <= VAT_MAX_RATE_BPS else None
+
+
+def vat_amount_rappen(net_rappen: int, rate_bps: int) -> int:
+    """MWST auf einen Nettobetrag, kaufmaennisch auf ganze Rappen (Ganzzahlen)."""
+    return (int(net_rappen) * int(rate_bps) + 5000) // 10000
+
+
+def vat_rate_text(rate_bps: int) -> str:
+    """810 -> '8.1 %', 2600 -> '26 %', 775 -> '7.75 %'."""
+    whole, rest = divmod(int(rate_bps), 100)
+    return (f"{whole}.{rest:02d}".rstrip("0").rstrip(".") if rest else str(whole)) + " %"
+
+
+def tenant_vat_setting(db: Session, tenant_id: Any) -> dict[str, Any] | None:
+    """MWST-Status der Firma aus ``tenants``; None = nicht steuerpflichtig."""
+    row = db.execute(
+        _sql_text("SELECT vat_liable, vat_rate_bps FROM tenants WHERE id = :t"),
+        {"t": str(tenant_id or "main")},
+    ).first()
+    if row is None or row[0] != 1:
+        return None
+    return {"liable": True, "rate_bps": row[1]}
+
+
+def apply_service_vat(
+    items: list[dict[str, Any]],
+    warnings: list[str],
+    vat: Mapping[str, Any] | None,
+) -> dict[str, Any] | None:
+    """MWST-Zeilen an ``items`` anhaengen; Rueckgabe = Netto/MWST/Brutto-Block.
+
+    None, wenn die Firma nicht steuerpflichtig ist (dann aendert sich nichts).
+    """
+    if not isinstance(vat, Mapping) or vat.get("liable") is not True:
+        return None
+    rate = valid_vat_rate_bps(vat.get("rate_bps"))
+    if rate is None:
+        warnings.append(VAT_RATE_MISSING_NOTE)
+        return {"liable": True, "rate_bps": None, "complete": False}
+    summary: dict[str, Any] = {"liable": True, "rate_bps": rate, "complete": True}
+    for frequency, name, key in _VAT_FREQUENCIES:
+        net = sum(
+            int(item.get("amount_rappen") or 0)
+            for item in items
+            if item.get("category") in VAT_SERVICE_CATEGORIES and item.get("frequency") == frequency
+        )
+        tax = vat_amount_rappen(net, rate) if net > 0 else 0
+        summary[name] = {"net_rappen": net, "vat_rappen": tax, "gross_rappen": net + tax}
+        if net <= 0:
+            continue
+        items.append({
+            "key": key,
+            "label": f"Mehrwertsteuer {vat_rate_text(rate)} auf Dienstleistungskosten",
+            "category": VAT_CATEGORY,
+            "frequency": frequency,
+            "rate_bps": rate,
+            "amount_rappen": tax,
+            "basis_rappen": net,
+            "basis_label": VAT_NET_BASIS_LABEL,
+            "source": "MWST-Status der Firma (Firmeneinstellung)",
+            "is_estimate": False,
+            "included_in_total": True,
+        })
+    return summary
