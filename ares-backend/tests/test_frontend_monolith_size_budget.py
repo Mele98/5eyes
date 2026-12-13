@@ -303,7 +303,7 @@ EXTRACTED_PART_BUDGETS = {
     "unsaved-changes.js": (82, 4342),
     "goal-review-runtime.js": (1561, 83798),
     "client-compliance.js": (469, 29956),
-    "kyc-review-policy.js": (427, 25797),
+    "kyc-review-policy.js": (429, 25955),  # H-282 §8: Land ohne 2-Zeichen-Kuerzung (aresCountryCode)
     "owner-content.js": (336, 21165),
     "advice-contract.js": (361, 18981),
     "privacy-governance.js": (500, 35230),
