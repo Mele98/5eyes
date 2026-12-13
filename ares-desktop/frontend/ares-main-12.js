@@ -7887,24 +7887,24 @@ function resetAdvisoryLogModal(){
         + '</div>'
         + '<div style="display:grid;grid-template-columns:1fr;gap:8px">'
           + buildStatCard('Beratungsvermögen',advisoryChf,advisoryNote,'accent')
-          + buildStatCard('Holistischer Rest',otherGrossChf,otherNote,'default')
+          + buildStatCard('Vermögen ausserhalb der Beratung',otherGrossChf,otherNote,'default')
           + buildStatCard('Verbindlichkeiten',liabilityValue,liabilityNote,'default')
         + '</div>'
       + '</div>'
       + '<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,0.9fr);gap:12px;margin-top:12px">'
         + '<div style="padding:10px 11px;border-radius:var(--r2);border:1px solid var(--b1);background:#fff">'
-          + '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><span style="font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--n4)">Split Bruttovermögen</span><span style="font-size:12px;color:var(--n5)">Beratung vs. Rest</span></div>'
+          + '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><span style="font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--n4)">Split Bruttovermögen</span><span style="font-size:12px;color:var(--n5)">Beratung vs. ausserhalb</span></div>'
           + '<div style="height:12px;border-radius:999px;overflow:hidden;background:var(--bg2);display:flex">'
             + '<div style="width:'+String(advisoryPct)+'%;background:var(--n6)"></div>'
             + '<div style="width:'+String(otherPct)+'%;background:linear-gradient(90deg,#c9a84c 0%,#d6ba67 100%)"></div>'
           + '</div>'
           + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">'
             + '<div style="font-size:12px;color:var(--n6)"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#1f6a3b;margin-right:5px"></span>Beratung '+escapeHtml(fmtCHF(advisoryChf,ccy))+'</div>'
-            + '<div style="font-size:12px;color:var(--n6)"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#c9a84c;margin-right:5px"></span>Rest '+escapeHtml(fmtCHF(otherGrossChf,ccy))+'</div>'
+            + '<div style="font-size:12px;color:var(--n6)"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#c9a84c;margin-right:5px"></span>Ausserhalb der Beratung '+escapeHtml(fmtCHF(otherGrossChf,ccy))+'</div>'
           + '</div>'
         + '</div>'
         + '<div style="padding:10px 11px;border-radius:var(--r2);border:1px solid var(--b1);background:#fff">'
-          + '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><span style="font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--n4)">Netto nach Verbindlichkeiten</span><span style="font-size:12px;color:var(--n5)">Holistische Sicht</span></div>'
+          + '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><span style="font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--n4)">Netto nach Verbindlichkeiten</span><span style="font-size:12px;color:var(--n5)">Gesamtbild</span></div>'
           + '<div style="height:12px;border-radius:999px;overflow:hidden;background:#f3e8e8;position:relative"><div style="width:'+String(netPct)+'%;height:100%;background:linear-gradient(90deg,var(--n8) 0%,#3c4b62 100%)"></div></div>'
           + '<div style="font-size:12px;color:var(--n6);line-height:1.5;margin-top:8px">Das Beratungsvermögen ist der optimierbare Teil. Gesamtvermögen und Verbindlichkeiten bleiben für Tragfähigkeit, Zielplanung und Konzentrationssicht voll sichtbar.</div>'
         + '</div>'
@@ -8006,7 +8006,7 @@ function resetAdvisoryLogModal(){
       '<div style="display:flex;justify-content:space-between;padding:6px 0 0;border-top:1px solid var(--b1);margin-top:2px"><span style="font-size:12px;font-weight:600">Total Beratungsvermögen</span><span style="font-family:var(--f-d);font-size:15px;color:var(--pos)">'+fmtT(advisoryTotal,advisory)+'</span></div>'+
     '</div>'+
     '<div>'+
-      '<div style="font-size:12px;font-weight:600;letter-spacing:0.07em;text-transform:uppercase;color:var(--n4);margin-bottom:5px;padding-bottom:3px;border-bottom:1px solid var(--b1)">Anderes Vermögen (holistischer Überblick)</div>'+
+      '<div style="font-size:12px;font-weight:600;letter-spacing:0.07em;text-transform:uppercase;color:var(--n4);margin-bottom:5px;padding-bottom:3px;border-bottom:1px solid var(--b1)">Anderes Vermögen (ausserhalb der Beratung)</div>'+
       renderRowsSafe(other,'tn','Andere',false)+
       renderRowsSafe(liabilities,'tr2','Verbindl.',true)+
       '<div style="display:flex;justify-content:space-between;padding:6px 0 0;border-top:1px solid var(--b1);margin-top:2px"><span style="font-size:12px;font-weight:600">Total Anderes (netto)</span><span style="font-family:var(--f-d);font-size:15px;color:var(--n8)">'+fmtT(otherTotal,other.concat(liabilities))+'</span></div>'+
@@ -12180,10 +12180,7 @@ function applyRecommendationEngineResult(result){
   var allocationWarnings=strategyState.allocation&&Array.isArray(strategyState.allocation.warnings)?strategyState.allocation.warnings:[];
   renderRecommendationWarnings((result.warnings||[]).concat(allocationWarnings),result.market_data_quality||{},live,result.positions||[]);
   renderPortfolioSections(result.positions||[]);
-  // 2026-05-16: Subtitle-Override entfernt — überschrieb den Customer-UX-Text
-  // 'Umsetzung Ihrer Asset Allokation in konkrete Produkte (ISIN)' mit einer
-  // Spalten-Liste, die ohnehin sichtbar darunter steht. HTML-Static ist
-  // Source-of-Truth.
+  // Untertitel bleibt der statische HTML-Text.
   if(strategyState.allocation){
     renderActionCards(strategyState.allocation.reasoning||[]);
     renderEngineRuntimePanels(strategyState.allocation);

@@ -297,7 +297,39 @@
         var dupCapture = page.id === 'page-cf' && (/^openNewCashflow\('(Income|Expense)'\)$/.test(oc) || oc === "om('m-nz')");
         if (dupNext || dupCapture) b.classList.add('hc-dup');
       });
+      // UX-08: Vermoegen -- ein Einstieg je Aufgabe; der Kartenknopf, der den Kopf-
+      // knopf wiederholt ("+ Position"), entfaellt (der Kopfknopf bleibt).
+      if (page.id === 'page-vg') {
+        var headClicks = {};
+        Array.prototype.forEach.call(head.querySelectorAll('button[x-click]'), function (b) {
+          headClicks[b.getAttribute('x-click')] = true;
+        });
+        Array.prototype.forEach.call(page.querySelectorAll('.pad .card > .chd button[x-click]'), function (b) {
+          if (headClicks[b.getAttribute('x-click')]) b.classList.add('hc-dup');
+        });
+      }
     });
+  }
+
+  // ---------------------------------------------------------------- UX-08 Ansichtsbezeichnung
+  // Schmaler Kopf (wie mandate-view.js: bis 1180 px): kurze, eindeutige Bezeichnung
+  // statt "Wealthmana…"; der zugaengliche Name (aria-label/title) bleibt vollstaendig.
+  var MODE_SHORT = { Wealthmanagement: 'Wealth' };
+  var MODE_FULL = { Wealth: 'Wealthmanagement' };
+  function syncModeLabel() {
+    var btn = byId('btn-presentation-mode-toggle');
+    if (!btn) return;
+    var narrow = !!(window.matchMedia && window.matchMedia('(max-width:1180px)').matches);
+    var t = String(btn.textContent || '').trim();
+    var want = narrow ? (MODE_SHORT[t] || t) : (MODE_FULL[t] || t);
+    if (t !== want) btn.textContent = want;
+  }
+  function hookModeLabel() {
+    var o = window.updatePresentationModeToggleLabel;
+    if (typeof o !== 'function' || o.__hcModeHooked) return;
+    var w = function () { var r = o.apply(this, arguments); try { syncModeLabel(); } catch (e) { /* ohne Kopf */ } return r; };
+    w.__hcModeHooked = true;
+    window.updatePresentationModeToggleLabel = w;
   }
 
   // ---------------------------------------------------------------- 6. Dokumente
@@ -373,6 +405,7 @@
     try { fitSteps(); } catch (e) { /* Kopfzeile noch nicht bereit */ }
     try { bindBanner(); } catch (e) { /* ohne Hinweis */ }
     try { markDuplicates(); } catch (e) { /* Seite laedt */ }
+    try { hookModeLabel(); syncModeLabel(); } catch (e) { /* Kopfzeile noch nicht bereit */ }
     try { bindDocuments(); } catch (e) { /* Stammdaten laden */ }
     try { syncRegister(); } catch (e) { /* Register laedt */ }
   }
@@ -400,7 +433,9 @@
         setTimeout(function () { pending = false; tick(); }, 50);
       }).observe(document.body, { childList: true, subtree: true });
     }
-    window.addEventListener('resize', function () { try { fitSteps(); } catch (e) { /* ohne Leiste */ } });
+    window.addEventListener('resize', function () {
+      try { syncModeLabel(); fitSteps(); } catch (e) { /* ohne Leiste */ }
+    });
     setInterval(tick, 1000);
   }
 
