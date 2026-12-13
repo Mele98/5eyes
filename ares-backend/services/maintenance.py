@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import event, text
 from sqlalchemy.orm import Session
 
 from config import DEFAULT_SECRET_KEY, settings
@@ -301,6 +301,17 @@ def _check_single_company_file(db_file: Path, *, db_key: str | None) -> None:
     url = sqlite_file_database_url(db_file)
     logger.info("Tier-1-Einzelfirmen-Pruefung | datei=%s", resolve_db_file(db_file))
     engine = create_app_engine(db_key=db_key, database_url=url)
+    # E-2 (H-284): scheitert der Verbindungsaufbau NACH dem Oeffnen der Datei
+    # (falscher Schluessel, keine Datenbank), schliesst SQLAlchemy die rohe
+    # Verbindung nicht und engine.dispose() kennt sie nicht. Unter Windows blieb
+    # die Datei dadurch gesperrt. Jede geoeffnete Verbindung wird deshalb hier
+    # vermerkt und am Ende sicher geschlossen.
+    opened: list[Any] = []
+
+    @event.listens_for(engine, "connect", insert=True)
+    def _remember_raw_connection(dbapi_connection, _record):
+        opened.append(dbapi_connection)
+
     try:
         with Session(bind=engine) as db:
             has_tenants = db.execute(text(
@@ -310,6 +321,41 @@ def _check_single_company_file(db_file: Path, *, db_key: str | None) -> None:
                 assert_single_company_database(db, allow_empty=True)
     finally:
         engine.dispose()
+        for raw in opened:
+            try:
+                raw.close()
+            except Exception:  # noqa: BLE001 -- bereits geschlossen
+                pass
+
+
+def _assert_probe_readable(probe: Path, backup_name: str, *, db_key: str | None) -> None:
+    """E-2 (H-284): laesst sich die Arbeitskopie mit dem vorhandenen Schluessel
+    ueberhaupt lesen? Geprueft ueber eine rohe Verbindung, die in jedem Fall
+    geschlossen wird. Nicht lesbar (falscher Schluessel, andere Installation,
+    beschaedigt, keine Datenbank) -> ``ValueError`` wie jeder Pruefabbruch, bevor
+    die Einzelfirmen-Pruefung die Datei ueber die Engine oeffnet."""
+    try:
+        conn = backup_engine._open_connection(  # noqa: SLF001 -- ein Schluesselpfad fuer Backup und Restore
+            f"file:{probe.as_posix()}?mode=ro", uri=True, db_key=db_key)
+        try:
+            conn.execute("SELECT count(*) FROM sqlite_master").fetchone()
+        finally:
+            conn.close()
+    except Exception as exc:  # noqa: BLE001 -- sqlite3 und sqlcipher3 haben getrennte Fehlerklassen
+        if not _is_database_error(exc):
+            raise
+        logger.warning("Restore abgelehnt: Sicherung nicht lesbar | datei=%s grund=%s", backup_name,
+                       type(exc).__name__)
+        # ValueError wie die uebrigen Pruefabbrueche von restore_database.
+        raise ValueError(
+            f"Sicherung {backup_name} laesst sich mit dem vorhandenen Schluessel nicht lesen "
+            "oder ist keine Datenbank; Restore abgelehnt."
+        ) from None
+
+
+def _is_database_error(exc: BaseException) -> bool:
+    """DB-API-Fehler von sqlite3 ODER sqlcipher3 (eigene, gleichnamige Klassen)."""
+    return any(cls.__name__ == "DatabaseError" for cls in type(exc).__mro__)
 
 
 def _assert_restorable_single_company(backup_path: Path, *, db_key: str | None) -> None:
@@ -323,6 +369,7 @@ def _assert_restorable_single_company(backup_path: Path, *, db_key: str | None) 
     with tempfile.TemporaryDirectory(prefix="ares-restore-check-") as tmp:
         probe = Path(tmp) / "probe.db"
         shutil.copyfile(backup_path, probe)
+        _assert_probe_readable(probe, backup_path.name, db_key=db_key)
         try:
             _check_single_company_file(probe, db_key=db_key)
         except TenantDeploymentError:
