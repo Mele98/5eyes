@@ -30,6 +30,26 @@
   Prozessvariablen (z. B. API-Schluessel von Marktdatenquellen). Die Shell
   entfernt verbotene Variablen unabhaengig von der Schreibweise.
 
+## Deinstallation: was entfernt wird und was bleibt (E-1, H-284)
+
+Geprüft am gebauten Installer (stille Installation und Deinstallation, pro Benutzer):
+
+| Ort | Inhalt | Nach der Deinstallation |
+|---|---|---|
+| Installationsordner (gewählt; Standard `%LOCALAPPDATA%\Programs\Ares`) | Programmdateien | entfernt |
+| Desktop- und Startmenü-Verknüpfung «Ares» | Verknüpfungen | entfernt |
+| Registrierung `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\…` und `HKCU\Software\<Kennung>` | Deinstallationseintrag, Installationsort | entfernt |
+| `%LOCALAPPDATA%\ares-desktop-updater` | Kopie des Installers (rund 230 MB) | entfernt (`assets/installer.nsh`, Makro `customUnInstall`; bei einem Update bleibt sie) |
+| `%USERPROFILE%\ares` | Datenbank `ares.db` (verschlüsselt), `backups\`, `logs\`, Löschjournal | **bleibt** |
+| `%APPDATA%\Ares` | Schlüsselablagen `db-key.dpapi`, `tenant-master-kek.dpapi`, `jwt-key.dpapi`, Sitzungsdateien, `logs\` | **bleibt** |
+
+Die Kundendaten bleiben absichtlich liegen (`build.nsis.deleteAppDataOnUninstall` ist
+`false`): eine Neuinstallation findet Datenbank und Schlüssel wieder vor. Wer den
+Rechner vollständig bereinigen will, löscht die beiden Ordner von Hand. Achtung: ohne
+die Schlüsselablagen in `%APPDATA%\Ares` lässt sich weder die Datenbank noch eine
+vorhandene Sicherung wieder öffnen (der Export eines Wiederherstellungsschlüssels
+kommt mit dem Befund K-05 der Käuferprüfung).
+
 ## Build-Pipeline (One-Liner)
 
 ```bash
