@@ -114,7 +114,7 @@ def build_kostenausweis_flowables(
     # AUDIT-2026-11 P1 (L1): Retrozession je Produkt -- eigener Baustein
     # (Abschnitt am Dateiende), rendert nichts ohne
     # payload["product_retrocessions"].
-    out.extend(build_vat_flowables(data, styles, compact=compact))
+    out.extend(build_vat_flowables(data, styles, currency=currency, compact=compact))
     out.extend(build_retrocession_flowables(data, styles, compact=compact))
 
     warnings = [str(item) for item in data.get("warnings") or [] if str(item).strip()]
@@ -570,12 +570,14 @@ def build_vat_flowables(
     data: dict[str, Any] | None,
     styles,
     *,
+    currency: str,
     compact: bool = False,
 ) -> list[Any]:
+    # Waehrung kommt vom Aufrufer (data["currency"] aus mandate.base_currency,
+    # wie Kennzahlen und Kostentabelle) -- kein eigener Vorgabewert.
     vat = (data or {}).get("vat")
     if not isinstance(vat, dict) or vat.get("rate_bps") is None:
         return []
-    currency = str((data or {}).get("currency") or "CHF").upper().strip() or "CHF"
     rows: list[list[Any]] = [[
         _th("Dienstleistungskosten", styles),
         _th("Netto (exkl. MWST)", styles),

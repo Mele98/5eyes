@@ -156,15 +156,15 @@ def test_response_schema_and_pdf_carry_the_three_amounts():
     from services.pdf.components.advisory_palette import make_advisory_styles as build_styles
 
     styles = build_styles()
-    flowables = build_vat_flowables(payload, styles)
+    flowables = build_vat_flowables(payload, styles, currency="CHF")
     table = next(f for f in flowables if hasattr(f, "_cellvalues"))
     text = [[getattr(cell, "text", cell) for cell in row] for row in table._cellvalues]
     assert text[0] == ["Dienstleistungskosten", "Netto (exkl. MWST)", "MWST 8.10 %", "Brutto (inkl. MWST)"]
     flat = " | ".join(str(cell).replace("’", "'").replace(" ", " ").replace(" ", " ") for row in text[1:] for cell in row)
     for expected in ("9'259.26", "750.00", "10'009.26", "6'172.84", "500.00", "6'672.84"):
         assert expected in flat, (expected, flat)
-    assert build_vat_flowables(_calc(), styles) == []
-    assert build_vat_flowables(_calc({"liable": True, "rate_bps": None}), styles) == []
+    assert build_vat_flowables(_calc(), styles, currency="CHF") == []
+    assert build_vat_flowables(_calc({"liable": True, "rate_bps": None}), styles, currency="CHF") == []
 
 
 # --------------------------------------------------- Firmeneinstellung/API ----
