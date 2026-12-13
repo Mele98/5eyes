@@ -169,3 +169,14 @@
   script.defer = true;
   (document.head || document.documentElement).appendChild(script);
 })();
+
+// H-283 UX-02: Review nennt eine Anlagestrategie nur mit passendem Strategie-
+// ergebnis (Status Entwurf/veraltet/freigegeben); Risikoprofil und Planungs-
+// horizont getrennt (frontend/strategy-statement.js), reine Darstellung.
+(function () {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+  var script = document.createElement('script');
+  script.src = './strategy-statement.js';
+  script.defer = true;
+  (document.head || document.documentElement).appendChild(script);
+})();

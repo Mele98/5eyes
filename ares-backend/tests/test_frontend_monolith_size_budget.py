@@ -265,6 +265,10 @@ beim Einfuehren, Toleranz 0).
 H-226 B3c v2: Inline-Handler als ``x-<ereignis>``-Attribute (Verteiler
 ``ares-actions.js``), Intro-Stile als Teil ``intro-screen.css`` (62/6839).
 Monolith gesenkt auf 3703/340939; alle geschrumpften Teile auf den neuen Stand gesenkt.
+
+H-283 UX-02: Strategieaussage im Review im neuen, nachgeladenen Modul
+strategy-statement.js; die Kachel liest den Namen aus dem Ergebnis statt aus
+dem Risikoprofil: ares-main-12.js 912608 B, mandate-view.js 35383 B (gesenkt).
 """
 from __future__ import annotations
 
@@ -293,7 +297,7 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-09.js": (4937, 288120),
     "ares-main-10.js": (197, 10354),
     "ares-main-11.js": (29, 1531),
-    "ares-main-12.js": (16612, 912640),
+    "ares-main-12.js": (16612, 912608),
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
     "aa-chart.js": (316, 20541),
@@ -312,7 +316,7 @@ EXTRACTED_PART_BUDGETS = {
     "allocation-publication.js": (268, 13776),
     "finalize-attestation.js": (24, 1621),
     "fx-rates-editor.js": (97, 5093),
-    "mandate-view.js": (604, 35397),
+    "mandate-view.js": (604, 35383),
     "kn3-ui.js": (259, 14886),
     "kn4-ui.js": (250, 14025),
     "kn5-ui.js": (105, 6960),

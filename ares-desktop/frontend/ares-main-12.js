@@ -11777,7 +11777,7 @@ function renderStrategySummary(){
     srProjValue.previousElementSibling.textContent=(projectionHorizonYearLabel(sim)?('Prognose '+projectionHorizonYearLabel(sim)):'Prognose');
   }
   if(typeof markProjectionDepletion==='function')markProjectionDepletion('sr-proj-wealth',projectedRappen,allocation);
-  setText('sr-strategy-name',risk&&risk.final_profile?risk.final_profile:'Nicht definiert');
+  setText('sr-strategy-name',allocation.house_matrix_profile||'Nicht definiert');
   setText('sr-horizon',risk&&risk.investment_horizon_years?(risk.investment_horizon_years+' Jahre'):'Langfristig');
   var bars=document.getElementById('sr-allocation-bars');
   if(bars){
@@ -11896,7 +11896,7 @@ if(cashflow&&cashflow.recurring_net_rappen!=null)goalSubParts.push('Laufend '+fo
     srProjValue.previousElementSibling.textContent=(projectionHorizonYearLabel(sim)?('Prognose '+projectionHorizonYearLabel(sim)):'Prognose');
   }
   if(typeof markProjectionDepletion==='function')markProjectionDepletion('sr-proj-wealth',projectedRappen,activeAllocation);
-  setText('sr-strategy-name',activeRisk&&activeRisk.final_profile?activeRisk.final_profile:'Nicht definiert');
+  setText('sr-strategy-name',activeAllocation.house_matrix_profile||'Nicht definiert');
   setText('sr-horizon',activeRisk&&activeRisk.investment_horizon_years?(activeRisk.investment_horizon_years+' Jahre'):(sim&&sim.horizon_years?(sim.horizon_years+' Jahre'):'Langfristig'));
   var bars=document.getElementById('sr-allocation-bars');
   if(bars){
@@ -16386,7 +16386,7 @@ function renderHouseholdGridFromCurrentPersona(){
     '<div><div class="psk">Beruf</div><div class="psv">'+escapeHtml(profession)+'</div></div>'+
     '<div><div class="psk">Wohnsitz</div><div class="psv">'+escapeHtml(residence)+'</div></div>'+
     '<div><div class="psk">Zivilstand</div><div class="psv">'+escapeHtml(civilStatus)+'</div></div>'+
-    '<div><div class="psk">Anlagehorizont</div><div class="psv">'+escapeHtml(horizonText)+'</div></div>'+
+    '<div><div class="psk">Planungshorizont</div><div class="psv">'+escapeHtml(horizonText)+'</div></div>'+
     '<div><div class="psk">Horizont-Basis</div><div class="psv">'+escapeHtml(horizonWindow)+'</div></div>'+
     '<div><div class="psk">Mandat</div><div class="psv">'+escapeHtml(mandateType)+'</div></div>'+
     '<div><div class="psk">Sprache / Stil</div><div class="psv">'+escapeHtml(aux1)+'</div></div>'+
