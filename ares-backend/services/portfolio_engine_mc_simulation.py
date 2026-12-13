@@ -1855,6 +1855,30 @@ def _monte_carlo_goal_summary(
     }
 
 
+def _first_depletion_offset(path: list[int], has_start: bool) -> int | None:
+    """#96: erster Jahres-Offset mit aufgezehrtem Vermoegen (Pfad-Total <= 0).
+    H-224: ohne Startbestand ist Offset 0 kein "Aufzehren" (nichts da)."""
+    return next((offset for offset, value in enumerate(path) if value <= 0 and (offset > 0 or has_start)), None)
+
+
+def _plan_scope_index(goal_scope_outflows: list[list[int]]) -> int | None:
+    """A-3: Index des Plan-Scopes (Abfluesse aller Ausgabenziele). Die Scopes
+    sind kumulativ nach Rang, der des niedrigsten Rangs hat die groesste
+    Abflusssumme. None ohne Ausgabenziel mit Abfluss im Horizont."""
+    if not goal_scope_outflows:
+        return None
+    index = max(range(len(goal_scope_outflows)), key=lambda i: sum(goal_scope_outflows[i]))
+    return index if sum(goal_scope_outflows[index]) > 0 else None
+
+
+def _depletion_offsets_from_columns(columns: list[list[int]], start_flags: list[bool]) -> list[int | None]:
+    """A-3: Verzehr-Offsets je Pfad aus spaltenweise gespeicherten Pfadwerten."""
+    return [
+        _first_depletion_offset([column[k] for column in columns if len(column) > k], start_flags[k])
+        for k in range(len(start_flags))
+    ]
+
+
 def _sequence_of_returns_depletion(
     depletion_offsets: list[int | None], start_year: int
 ) -> tuple[int, int | None]:
@@ -2165,6 +2189,8 @@ def _run_allocation_monte_carlo(
     # Vermoegens-Erschoepfung (Pfad-Total <= 0) oder None.
     target_depletion_offsets: list[int | None] = []
     current_depletion_offsets: list[int | None] = []
+    target_start_flags: list[bool] = []
+    current_start_flags: list[bool] = []
     # K-01: je eindeutigem Rang-Scope ein Pfad MIT den Zielabfluessen.
     goal_scope_outflows, goal_scope_plan = _goal_scope_outflow_plan(
         goals,
@@ -2465,10 +2491,8 @@ def _run_allocation_monte_carlo(
         target_market_paths.append(target_market_path)
         # #96: erster Jahres-Offset mit aufgezehrtem Vermoegen (Pfad-Total <= 0).
         # H-224: ohne Startbestand ist Offset 0 kein "Aufzehren" (nichts da).
-        target_depletion_offsets.append(
-            next((offset for offset, value in enumerate(target_path)
-                  if value <= 0 and (offset > 0 or target_has_start)), None)
-        )
+        target_depletion_offsets.append(_first_depletion_offset(target_path, target_has_start))
+        target_start_flags.append(target_has_start)
         if current_year1_market_value is not None:
             c_base, c_value = (
                 (current_start, current_year1_market_value) if current_has_start
@@ -2479,10 +2503,8 @@ def _run_allocation_monte_carlo(
         current_path = [values[_simulation_idx] for values in current_by_year if values]
         # #AA-10: siehe target_market_path oben -- symmetrisch fuer IST.
         current_market_paths.append(current_market_path)
-        current_depletion_offsets.append(
-            next((offset for offset, value in enumerate(current_path)
-                  if value <= 0 and (offset > 0 or current_has_start)), None)
-        )
+        current_depletion_offsets.append(_first_depletion_offset(current_path, current_has_start))
+        current_start_flags.append(current_has_start)
 
     # DRAWDOWN-TIME-GRID-001: Zeitgitter-Verfeinerung des Max-Drawdown.
     #
@@ -2541,6 +2563,19 @@ def _run_allocation_monte_carlo(
         for goal in goals
     ]
 
+    # A-3 (H-283-Antwort, Releaseblocker): Faecher und Verzehr aus demselben
+    # Plan-Scope wie die Zielerreichung -- dem Scope des niedrigsten Rangs, der
+    # die Abfluesse ALLER Ausgabenziele enthaelt. Vorher kamen beide aus dem
+    # Pfad ohne Zielabfluesse: ein Ziel konnte 0 % Erfolg und das Mandat
+    # zugleich 0 % Verzehrrisiko und einen wachsenden Faecher zeigen.
+    target_fan_by_year, current_fan_by_year = target_by_year, current_by_year
+    plan_scope = _plan_scope_index(goal_scope_outflows)
+    if plan_scope is not None:
+        target_fan_by_year = target_scope_by_year[plan_scope]
+        current_fan_by_year = current_scope_by_year[plan_scope]
+        target_depletion_offsets = _depletion_offsets_from_columns(target_fan_by_year, target_start_flags)
+        current_depletion_offsets = _depletion_offsets_from_columns(current_fan_by_year, current_start_flags)
+
     target_terminal_values = target_by_year[-1]
     economic_target_start = target_start_total + reserve_balance[0]
     downside_probability_pct = int(round(sum(1 for value in target_terminal_values if value < economic_target_start) / max(1, len(target_terminal_values)) * 100))
@@ -2560,18 +2595,18 @@ def _run_allocation_monte_carlo(
         "horizon_years": horizon_years,
         "start_year": start_year,
         "year_labels": [start_year + offset for offset in range(horizon_years + 1)],
-        "current_p10_series_rappen": [_percentile(values, 0.10) for values in current_by_year],
-        "current_p50_series_rappen": [_percentile(values, 0.50) for values in current_by_year],
-        "current_p90_series_rappen": [_percentile(values, 0.90) for values in current_by_year],
-        "target_p10_series_rappen": [_percentile(values, 0.10) for values in target_by_year],
-        "target_p50_series_rappen": [_percentile(values, 0.50) for values in target_by_year],
-        "target_p90_series_rappen": [_percentile(values, 0.90) for values in target_by_year],
+        "current_p10_series_rappen": [_percentile(values, 0.10) for values in current_fan_by_year],
+        "current_p50_series_rappen": [_percentile(values, 0.50) for values in current_fan_by_year],
+        "current_p90_series_rappen": [_percentile(values, 0.90) for values in current_fan_by_year],
+        "target_p10_series_rappen": [_percentile(values, 0.10) for values in target_fan_by_year],
+        "target_p50_series_rappen": [_percentile(values, 0.50) for values in target_fan_by_year],
+        "target_p90_series_rappen": [_percentile(values, 0.90) for values in target_fan_by_year],
         # CCX-P3-FX: weitere Quantile DERSELBEN Pfade fuer den Faecher des
         # Beratungsberichts (eine Simulation fuer App und Bericht; keine
         # Methodik-Aenderung, nur zusaetzliche Auswertung).
-        "target_p5_series_rappen": [_percentile(values, 0.05) for values in target_by_year],
-        "target_p25_series_rappen": [_percentile(values, 0.25) for values in target_by_year],
-        "target_p75_series_rappen": [_percentile(values, 0.75) for values in target_by_year],
+        "target_p5_series_rappen": [_percentile(values, 0.05) for values in target_fan_by_year],
+        "target_p25_series_rappen": [_percentile(values, 0.25) for values in target_fan_by_year],
+        "target_p75_series_rappen": [_percentile(values, 0.75) for values in target_fan_by_year],
         # F23: Total-Vermoegen-Pfade (Gesamtvermoegen, Liabilities mit Lebensluecke).
         # Leer wenn der Aufrufer kein total_summary uebergeben hat.
         "total_current_p10_series_rappen": (
