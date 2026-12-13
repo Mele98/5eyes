@@ -679,7 +679,11 @@ def upsert_annual_return(
         raise HTTPException(status_code=400, detail=f"Ungültige Anlageklasse: {asset_class}")
     if 'return_bps' not in body:
         raise HTTPException(status_code=400, detail="return_bps erforderlich")
-    return_bps = int(body['return_bps'])
+    raw_bps = body['return_bps']
+    # K-48 (H-282): 12.5 wurde still zu 12 (int()). Nur ganze BPS annehmen.
+    if isinstance(raw_bps, bool) or not isinstance(raw_bps, (int, float)) or float(raw_bps) != int(raw_bps):
+        raise HTTPException(status_code=422, detail="return_bps muss eine ganze Zahl in BPS sein (100 BPS = 1 %).")
+    return_bps = int(raw_bps)
     # 2026-07-25 (Generalaudit): kein Plausibilitaets-Range-Check -- ein
     # Tippfehler (zusaetzliche/fehlende Null) konnte einen absurden Wert
     # (z.B. -500'000 bps = -5000%) unbemerkt persistieren. Dieser Wert

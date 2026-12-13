@@ -4580,42 +4580,6 @@ async function adminPolicyCloneConfirm(){
   }
 }
 
-async function loadAdminAnnualReturns() {
-  var gridEl = document.getElementById('admin-ar-grid');
-  var errEl  = document.getElementById('admin-ar-error');
-  if (!gridEl) return;
-  gridEl.innerHTML = '<span style="color:var(--n4);font-size:12px">Wird geladen…</span>';
-  if (errEl) errEl.style.display = 'none';
-  try {
-    var data = await API.get('/admin/system/annual-returns');
-    var ACS = ['Aktien','Obligationen','Immobilien','Liquiditaet','Alternative'];
-    var years = Object.keys(data).map(Number).sort(function(a,b){return b-a;});
-    // Add current year if missing
-    var curYear = new Date().getFullYear();
-    if (years.indexOf(curYear) === -1) years.unshift(curYear);
-    var html = '<table style="border-collapse:collapse;width:100%;">';
-    html += '<thead><tr style="background:var(--bg2);">';
-    html += '<th style="padding:5px 8px;font-size:12px;text-align:left;color:var(--n4);font-weight:600;border-bottom:1px solid var(--b1);">Jahr</th>';
-    ACS.forEach(function(ac) {
-      html += '<th style="padding:5px 8px;font-size:12px;text-align:right;color:var(--n4);font-weight:600;border-bottom:1px solid var(--b1);">' + ac + '</th>';
-    });
-    html += '</tr></thead><tbody>';
-    years.forEach(function(y) {
-      html += '<tr style="border-bottom:1px solid var(--b1);">';
-      html += '<td style="padding:5px 8px;font-size:12px;color:var(--n5);font-weight:600;">' + y + '</td>';
-      ACS.forEach(function(ac) {
-        var val = (data[String(y)] && data[String(y)][ac] != null) ? data[String(y)][ac].return_bps : '';
-        html += '<td style="padding:3px 4px;"><input type="number" step="1" class="fi" data-ar-year="' + y + '" data-ar-ac="' + ac + '" value="' + val + '" placeholder="BPS" style="font-size:11px;text-align:right;width:80px;padding:3px 6px;"></td>';
-      });
-      html += '</tr>';
-    });
-    html += '</tbody></table>';
-    gridEl.innerHTML = html;
-  } catch(e) {
-    gridEl.innerHTML = '';
-    if (errEl) { errEl.textContent = 'Fehler: ' + (e.message||e); errEl.style.display='block'; }
-  }
-}
 
 // Sprint U-P11a (2026-05-22): Annual-Returns aus Marktdaten füllen
 async function backfillAdminAnnualReturns() {
@@ -4787,40 +4751,6 @@ async function backfillAdminAssetClassPrices() {
   }
 }
 
-async function saveAdminAnnualReturns() {
-  var btn = document.getElementById('btn-admin-ar-save');
-  var errEl = document.getElementById('admin-ar-error');
-  if (!(await adminConfirmRisk(
-    'Historische Jahresrenditen speichern?',
-    'Diese Werte verändern die theoretische Drift seit Strategie-Snapshot und können historische Review-Ampeln rückwirkend beeinflussen.'
-  ))) return;
-  if (btn) { btn.disabled = true; btn.textContent = 'Speichert…'; }
-  if (errEl) errEl.style.display = 'none';
-  var inputs = document.querySelectorAll('[data-ar-year][data-ar-ac]');
-  var errors = [];
-  var saved = 0;
-  var promises = [];
-  inputs.forEach(function(inp) {
-    var val = inp.value.trim();
-    if (val === '') return;
-    var bps = parseInt(val, 10);
-    if (isNaN(bps)) { errors.push('Ungültiger Wert für ' + inp.dataset.arAc + ' ' + inp.dataset.arYear); return; }
-    var year = inp.dataset.arYear;
-    var ac   = inp.dataset.arAc;
-    promises.push(
-      API.put('/admin/system/annual-returns/' + year + '/' + ac, { return_bps: bps, source: 'admin' })
-        .then(function(){ saved++; })
-        .catch(function(e){ errors.push(ac + ' ' + year + ': ' + (e.message||e)); })
-    );
-  });
-  await Promise.allSettled(promises);
-  if (btn) { btn.disabled = false; btn.textContent = 'Speichern'; }
-  if (errors.length) {
-    if (errEl) { errEl.textContent = errors.join('\n'); errEl.style.display = 'block'; }
-  } else {
-    showAdminResult('\u2713 ' + saved + ' Jahresrenditen gespeichert.', false);
-  }
-}
 
 async function openAdminModal() {
   om('m-admin');

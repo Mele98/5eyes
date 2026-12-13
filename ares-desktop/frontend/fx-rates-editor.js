@@ -155,3 +155,98 @@ function adminCollectInflationPathJsonFromPlanner() {
   }
   return Object.keys(payload).length ? JSON.stringify(payload, null, 2) : null;
 }
+
+/* K-48 (H-282): Historische Jahresrenditen (Admin), aus ares-main-12.js hierher.
+ * Eingabe in Prozent mit hoechstens 2 Dezimalen (12.5 = 1250 BPS); vorher BPS mit
+ * parseInt -> "12.5" wurde still zu 12 BPS. Jedes Jahr vom aeltesten gespeicherten
+ * bis zum laufenden Jahr hat eine Zeile, auch ein noch leeres Vorjahr. */
+function adminAnnualReturnYears(data, curYear) {
+  var years = Object.keys(data || {}).map(Number).filter(function(y) { return Number.isFinite(y); });
+  var oldest = years.length ? Math.min.apply(null, years) : curYear - 1;
+  var out = [];
+  for (var y = curYear; y >= Math.min(oldest, curYear - 1); y -= 1) out.push(y);
+  return out;
+}
+function adminPercentTextToBps(text) {
+  var raw = String(text == null ? '' : text).trim().replace(',', '.');
+  var m = /^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec(raw);
+  if (!m) return null;
+  // Exakt aus den Ziffern (keine Gleitkomma-Rundung): 12.5 -> 1250, 0.07 -> 7.
+  var bps = Number(m[2]) * 100 + Number(((m[3] || '') + '00').slice(0, 2));
+  return m[1] ? -bps : bps;
+}
+// Aufbau per createElement/textContent (keine HTML-Einfuegestelle, H-217).
+async function loadAdminAnnualReturns() {
+  var gridEl = document.getElementById('admin-ar-grid');
+  var errEl  = document.getElementById('admin-ar-error');
+  if (!gridEl) return;
+  gridEl.replaceChildren(adminEl('span', 'color:var(--n4);font-size:12px', 'Wird geladen…'));
+  if (errEl) errEl.style.display = 'none';
+  try {
+    var data = await API.get('/admin/system/annual-returns');
+    var ACS = ['Aktien','Obligationen','Immobilien','Liquiditaet','Alternative'];
+    var years = adminAnnualReturnYears(data, new Date().getFullYear());
+    var th = 'padding:5px 8px;font-size:12px;color:var(--n4);font-weight:600;border-bottom:1px solid var(--b1);';
+    var table = adminEl('table', 'border-collapse:collapse;width:100%;');
+    var head = adminEl('tr', 'background:var(--bg2);');
+    head.appendChild(adminEl('th', th + 'text-align:left;', 'Jahr'));
+    var LABEL = {Liquiditaet: 'Liquidität'};
+    ACS.forEach(function(ac) { head.appendChild(adminEl('th', th + 'text-align:right;', (LABEL[ac] || ac) + ' %')); });
+    var thead = adminEl('thead'); thead.appendChild(head); table.appendChild(thead);
+    var tbody = adminEl('tbody');
+    years.forEach(function(y) {
+      var tr = adminEl('tr', 'border-bottom:1px solid var(--b1);');
+      tr.appendChild(adminEl('td', 'padding:5px 8px;font-size:12px;color:var(--n5);font-weight:600;', y));
+      ACS.forEach(function(ac) {
+        var cell = data[String(y)] && data[String(y)][ac];
+        var input = adminEl('input', 'font-size:12px;text-align:right;width:80px;padding:3px 6px;');
+        input.type = 'text'; input.inputMode = 'decimal'; input.className = 'fi'; input.placeholder = '%';
+        input.setAttribute('data-ar-year', String(y)); input.setAttribute('data-ar-ac', ac);
+        input.value = (cell && cell.return_bps != null) ? String(Number(cell.return_bps) / 100) : '';
+        var td = adminEl('td', 'padding:3px 4px;'); td.appendChild(input); tr.appendChild(td);
+      });
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    gridEl.replaceChildren(table);
+  } catch(e) {
+    gridEl.replaceChildren();
+    if (errEl) { errEl.textContent = 'Fehler: ' + (e.message||e); errEl.style.display='block'; }
+  }
+}
+async function saveAdminAnnualReturns() {
+  var btn = document.getElementById('btn-admin-ar-save');
+  var errEl = document.getElementById('admin-ar-error');
+  var inputs = document.querySelectorAll('[data-ar-year][data-ar-ac]');
+  var errors = [];
+  var rows = [];
+  inputs.forEach(function(inp) {
+    var val = inp.value.trim();
+    if (val === '') return;
+    var bps = adminPercentTextToBps(val);
+    if (bps == null) { errors.push('Ungültiger Wert für ' + inp.dataset.arAc + ' ' + inp.dataset.arYear + ': «' + val + '» (Prozent, höchstens 2 Dezimalen, z.B. 12.5)'); return; }
+    rows.push({ year: inp.dataset.arYear, ac: inp.dataset.arAc, bps: bps });
+  });
+  if (errors.length) {
+    if (errEl) { errEl.textContent = errors.join('\n'); errEl.style.display = 'block'; }
+    return;
+  }
+  if (!(await adminConfirmRisk(
+    'Historische Jahresrenditen speichern?',
+    'Diese Werte verändern die theoretische Drift seit Strategie-Snapshot und können historische Review-Ampeln rückwirkend beeinflussen.'
+  ))) return;
+  if (btn) { btn.disabled = true; btn.textContent = 'Speichert…'; }
+  if (errEl) errEl.style.display = 'none';
+  var saved = 0;
+  await Promise.allSettled(rows.map(function(row) {
+    return API.put('/admin/system/annual-returns/' + row.year + '/' + row.ac, { return_bps: row.bps, source: 'admin' })
+      .then(function(){ saved++; })
+      .catch(function(e){ errors.push(row.ac + ' ' + row.year + ': ' + (e.message||e)); });
+  }));
+  if (btn) { btn.disabled = false; btn.textContent = 'Speichern'; }
+  if (errors.length) {
+    if (errEl) { errEl.textContent = errors.join('\n'); errEl.style.display = 'block'; }
+  } else {
+    showAdminResult('\u2713 ' + saved + ' Jahresrenditen gespeichert.', false);
+  }
+}
