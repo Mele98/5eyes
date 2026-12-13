@@ -84,7 +84,7 @@ function renderIstProjectionChart(targetSeries,advisoryCurrentSeries,simLabels){
       return Math.round(Number(totalSeries[i]||0)+(Number(targetSeries[j]||0)-Number(advisoryCurrentSeries[j]||0)));
     });
     c.data.datasets[1]={
-      label:'Verbesserte Situation (SOLL)',
+      label:istSollSeriesLabel(improved,totalSeries),  // K-22: "verbessert" nur, wenn SOLL am Ende ueber IST liegt
       data:improved,
       aresCurrency:sameCcy(total.currency,appCurrency()),  // G7 N4: nur bei gleicher Waehrung
       borderColor:sollColor(),
@@ -285,4 +285,9 @@ function renderOverviewProjectionSummary(config){
     note.textContent='Bis '+horizonLabel+' zeigt diese Seite die Ist-Situation des Gesamtvermögens aus heutigem Mix und künftigen Netto-Cashflows. Die verbesserte Situation übernimmt nur die optimierte Soll-Allokation auf dem Beratungsvermögen; der holistische Rest bleibt unverändert.';
   }
   // G7 N-894-11: toter Projektions-KPI-Zweig entfernt.
+}
+function istSollSeriesLabel(improved,ist){
+  var last=function(a){for(var k=(a||[]).length-1;k>=0;k-=1){if(a[k]!=null&&isFinite(Number(a[k])))return Number(a[k]);}return null;};
+  var soll=last(improved),now=last(ist);
+  return (soll!=null&&now!=null&&soll>now)?'Verbesserte Situation (SOLL)':'Situation mit SOLL-Strategie';
 }
