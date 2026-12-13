@@ -1,0 +1,143 @@
+# K-07: Schlüsselzeremonie der Erstinstallation (Kubernetes) -- einmalig.
+#
+# Vorlage, keine Freigabe. Nur für den Zustand «noch keine Schlüsselversion
+# registriert»: dann startet ares-web nicht (KEK_VERSION_UNREGISTERED), es gibt
+# also keine angemeldeten Personen für den Vier-Augen-Antrag. Zwei
+# Betriebspersonen registrieren die erste Version in zwei getrennten Jobs.
+# Sobald eine Version registriert ist, sperren beide Jobs dauerhaft
+# (KEK_VERSION_ALREADY_REGISTERED); jede weitere Version braucht den
+# Vier-Augen-Entscheid zweier angemeldeter Personen in der Oberfläche.
+#
+# Voraussetzungen: deployment-beispiel.yaml ist angewendet (ConfigMap
+# ares-server, Volumes) und der Job ares-migrate ist einmal gelaufen (er endet
+# bei der Erstinstallation mit KEK_VERSION_UNREGISTERED; das Schema steht).
+#
+# Ablauf:
+#   1. Person A und Person B erzeugen je einen eigenen Code (zufällig,
+#      mindestens 32 Zeichen) und legen ihn selbst als Secret ab:
+#      ares-kek-bootstrap-a/code bzw. ares-kek-bootstrap-b/code. Niemand kennt
+#      beide Codes. Weitergegeben wird nur der SHA-256 des Codes.
+#   2. ${ARES_KEK_BOOTSTRAP_POLICY} (Wert des Instituts, kms.dual_control):
+#      {"request_ttl_seconds": <Sekunden>, "operators": {"<name-a>": "<sha256>", "<name-b>": "<sha256>"}}
+#      (JSON; beim Einsetzen in diese Datei die Anführungszeichen YAML-gerecht maskieren)
+#   3. Job ares-kek-bootstrap-request anwenden (Person A). Die Ausgabe nennt
+#      request_id.
+#   4. Job ares-kek-bootstrap-approve mit dieser request_id anwenden (Person B).
+#   5. Job ares-migrate erneut starten, dann ares-web und ares-worker ausrollen.
+#   6. Beide Jobs, die beiden Code-Secrets und KEK_BOOTSTRAP_POLICY entfernen.
+#
+# Je Job ist ${ARES_KEK_BOOTSTRAP_OPERATOR} der Name der handelnden Person aus
+# der Regel. Der Code steht nie in Argumenten, nur im Secret.
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ares-kek-bootstrap-request
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      serviceAccountName: ares
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: kek-bootstrap
+          image: "${ARES_IMAGE}@${ARES_IMAGE_DIGEST}"
+          args: ["scripts/kek_versions.py", "bootstrap-request", "--operator", "${ARES_KEK_BOOTSTRAP_OPERATOR}"]
+          envFrom:
+            - configMapRef: {name: ares-server}
+          env:
+            - {name: PROCESS_ROLE, value: migrator}
+            - {name: KEK_BOOTSTRAP_POLICY, value: "${ARES_KEK_BOOTSTRAP_POLICY}"}
+            - name: KEK_BOOTSTRAP_CODE  # Code der Person A, nur sie legt dieses Secret an
+              valueFrom: {secretKeyRef: {name: ares-kek-bootstrap-a, key: code}}
+            - name: DATABASE_URL  # Rolle <p>_migrator mit options=-c role=<p>_owner, sslmode=verify-full
+              valueFrom: {secretKeyRef: {name: ares-db-migrator, key: url}}
+            - name: TENANT_MASTER_KEK
+              valueFrom: {secretKeyRef: {name: ares-keys, key: tenant-master-kek}}
+            - name: SECRET_KEY
+              valueFrom: {secretKeyRef: {name: ares-keys, key: secret-key}}
+            - name: KEK_PKCS11_PIN
+              valueFrom: {secretKeyRef: {name: ares-hsm, key: user-pin}}
+            - name: ERASURE_JOURNAL_KEY
+              valueFrom: {secretKeyRef: {name: ares-keys, key: erasure-journal-key}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: erasure-journal, mountPath: /var/lib/ares/erasure-journal}
+            - {name: erasure-head, mountPath: /var/lib/ares/erasure-head}
+            - {name: hsm-library, mountPath: /opt/hsm, readOnly: true}
+          resources:
+            requests: {cpu: "${ARES_MIGRATE_CPU}", memory: "${ARES_MIGRATE_MEMORY}"}
+            limits: {memory: "${ARES_MIGRATE_MEMORY}"}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+        - {name: erasure-journal, persistentVolumeClaim: {claimName: ares-erasure-journal}}
+        - {name: erasure-head, persistentVolumeClaim: {claimName: ares-erasure-head}}
+        - {name: hsm-library, persistentVolumeClaim: {claimName: ares-hsm-library, readOnly: true}}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ares-kek-bootstrap-approve
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      serviceAccountName: ares
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: kek-bootstrap
+          image: "${ARES_IMAGE}@${ARES_IMAGE_DIGEST}"
+          args: ["scripts/kek_versions.py", "bootstrap-approve", "--request-id", "${ARES_KEK_BOOTSTRAP_REQUEST_ID}",
+                 "--operator", "${ARES_KEK_BOOTSTRAP_OPERATOR}"]
+          envFrom:
+            - configMapRef: {name: ares-server}
+          env:
+            - {name: PROCESS_ROLE, value: migrator}
+            - {name: KEK_BOOTSTRAP_POLICY, value: "${ARES_KEK_BOOTSTRAP_POLICY}"}
+            - name: KEK_BOOTSTRAP_CODE  # Code der Person B, nur sie legt dieses Secret an
+              valueFrom: {secretKeyRef: {name: ares-kek-bootstrap-b, key: code}}
+            - name: DATABASE_URL  # Rolle <p>_migrator mit options=-c role=<p>_owner, sslmode=verify-full
+              valueFrom: {secretKeyRef: {name: ares-db-migrator, key: url}}
+            - name: TENANT_MASTER_KEK
+              valueFrom: {secretKeyRef: {name: ares-keys, key: tenant-master-kek}}
+            - name: SECRET_KEY
+              valueFrom: {secretKeyRef: {name: ares-keys, key: secret-key}}
+            - name: KEK_PKCS11_PIN
+              valueFrom: {secretKeyRef: {name: ares-hsm, key: user-pin}}
+            - name: ERASURE_JOURNAL_KEY
+              valueFrom: {secretKeyRef: {name: ares-keys, key: erasure-journal-key}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: erasure-journal, mountPath: /var/lib/ares/erasure-journal}
+            - {name: erasure-head, mountPath: /var/lib/ares/erasure-head}
+            - {name: hsm-library, mountPath: /opt/hsm, readOnly: true}
+          resources:
+            requests: {cpu: "${ARES_MIGRATE_CPU}", memory: "${ARES_MIGRATE_MEMORY}"}
+            limits: {memory: "${ARES_MIGRATE_MEMORY}"}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+        - {name: erasure-journal, persistentVolumeClaim: {claimName: ares-erasure-journal}}
+        - {name: erasure-head, persistentVolumeClaim: {claimName: ares-erasure-head}}
+        - {name: hsm-library, persistentVolumeClaim: {claimName: ares-hsm-library, readOnly: true}}
