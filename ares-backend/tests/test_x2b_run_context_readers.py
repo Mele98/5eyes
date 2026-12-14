@@ -468,6 +468,7 @@ def _recommendation_run_until_target(monkeypatch, *, mandate, frozen_code):
 
     monkeypatch.setattr(pe, "build_run_context", fake_build)
     monkeypatch.setattr(pe, "ensure_default_products", record_products)
+    monkeypatch.setattr(pe, "firm_has_own_product_universe", lambda *_a: False)  # H285-14: Lauf ohne DB
     monkeypatch.setattr(pe, "ensure_hedged_product_variants", lambda _db: None)
     monkeypatch.setattr(pe, "ensure_runtime_reference_data", record_reference)
     monkeypatch.setattr(pe, "_resolve_jurisdiction_context", lambda *_a: None)

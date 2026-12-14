@@ -1446,7 +1446,7 @@ from services.portfolio_engine_payload import (  # noqa: F401,E402
     _coverage_needed_sub_asset_classes,
     resolve_product_pool,
     _goal_hardness_key,
-    _goal_projection_years, firm_has_own_product_universe,
+    _goal_projection_years,
     _goal_target_wealth_rappen,
     _goal_timing_label,
     _goal_weight,
@@ -1483,7 +1483,7 @@ from services.portfolio_engine_payload import (  # noqa: F401,E402
     _ter_coverage_bps,
     _validate_recommendation_concentration_limits,
 )
-from services.product_eligibility import ensure_demo_product_evidence, run_exclusion_evidence_status  # noqa: E402,F401 (E2 N-901-02, C-COMP-02; Re-Export)
+from services.product_eligibility import ensure_demo_product_evidence, firm_has_own_product_universe, run_exclusion_evidence_status  # noqa: E402,F401 (E2 N-901-02, C-COMP-02; Re-Export)
 
 
 

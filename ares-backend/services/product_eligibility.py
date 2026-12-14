@@ -952,6 +952,26 @@ def mandate_tenant_id(mandate: Mandate) -> str:
     return getattr(mandate, "tenant_id", None) or DEFAULT_TENANT_ID
 
 
+def firm_has_own_product_universe(db: Session, mandate: Mandate) -> bool:
+    """H285-14: fuehrt die Firma des Mandats ein eigenes, belegtes Produktuniversum?
+
+    Ja, sobald mindestens ein eigenes, nicht geloeschtes Produkt einen
+    FREIGEGEBENEN Produktnachweis traegt oder die Firma eine Positivliste
+    fuehrt. Dann legt der Empfehlungslauf im Entwicklungs-/Demobetrieb KEINEN
+    Muster-Fondskatalog an: die globalen «Musterprodukt ...»-Zeilen standen
+    sonst ungefragt und ohne Nachweis neben den eigenen Produkten, und ihre
+    Kuerzel gingen in die Preisabfrage. Ein bloss erfasstes Produkt ohne
+    freigegebenen Nachweis genuegt bewusst nicht (es kann noch keinen Lauf
+    tragen; der Einmal-Seed bleibt dort wie bisher)."""
+    tenant_id = mandate_tenant_id(mandate)
+    evidenced = db.query(Product.id).join(ProductEvidenceItem, ProductEvidenceItem.product_id == Product.id).filter(
+        Product.tenant_id == tenant_id, Product.deleted_at.is_(None), ProductEvidenceItem.status == "approved")
+    if evidenced.first() is not None:
+        return True
+    return db.query(ProductUniverseEntry.id).filter(
+        ProductUniverseEntry.tenant_id == tenant_id, ProductUniverseEntry.deleted_at.is_(None)).first() is not None
+
+
 def is_eligible_candidate(
     db: Session,
     product: Product,

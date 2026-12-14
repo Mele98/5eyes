@@ -291,13 +291,6 @@ def test_foreign_tenant_private_product_not_selected_for_other_tenants_mandate(s
 
 def test_own_tenant_private_product_still_selected(session_factory):
     owner = _seed_mandate(session_factory, suffix="owner", tenant_id="tenant-c")
-    # H285-14: der Lauf legt neben einem eigenen Universum keinen Musterkatalog mehr an;
-    # der globale Katalog besteht hier bereits (wie in einer Installation mit Demo-Daten).
-    from services.portfolio_engine import ensure_default_products, ensure_hedged_product_variants
-    with session_factory() as s:
-        ensure_default_products(s, jurisdiction="CH")
-        ensure_hedged_product_variants(s)
-        s.commit()
     _add_cheap_private_product(session_factory, product_id="prod-tenant-c-private", tenant_id="tenant-c")
 
     used_ids = _run_and_collect_product_ids(session_factory, owner["mandate_id"], owner["advisor_id"])
