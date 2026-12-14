@@ -52,8 +52,26 @@ def parse_iso_ts(value) -> Optional[float]:
     return parsed.timestamp()
 
 
+# E-1 (2026-12-14): Startzeit dieses Backend-Prozesses (ganze Sekunden, weil
+# ``iat`` ganzzahlig ist). Die Desktop-App startet ihr Backend je App-Start neu.
+PROCESS_STARTED_TS = float(int(datetime.now(timezone.utc).timestamp()))
+
+
+def desktop_launch_floor_ts() -> Optional[float]:
+    """E-1: in der Desktop-App (``desktop_launch_token`` gesetzt, je App-Start
+    neu) gilt jedes Token eines frueheren App-Laufs als widerrufen -- Access-
+    (``iat``) wie Refresh-Token (``created_at``). Nach einem Neustart der App
+    ist eine neue Anmeldung noetig; ein Neuladen der Oberflaeche im selben Lauf
+    bleibt angemeldet. Server-/Dev-Betrieb (ohne Launch-Token): keine Grenze."""
+    if not str(getattr(settings, "desktop_launch_token", None) or "").strip():
+        return None
+    return PROCESS_STARTED_TS
+
+
 def global_revoked_before_ts() -> Optional[float]:
-    return parse_iso_ts(getattr(settings, "token_revoked_before", None))
+    candidates = [parse_iso_ts(getattr(settings, "token_revoked_before", None)), desktop_launch_floor_ts()]
+    present = [c for c in candidates if c is not None]
+    return max(present) if present else None
 
 
 def effective_revoked_before_ts(user: User | None) -> Optional[float]:
