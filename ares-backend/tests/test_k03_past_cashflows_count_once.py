@@ -59,11 +59,12 @@ def test_dated_monthly_series_counts_only_remaining_dates():
     assert _series([_cf("Income", 1_000, "monatlich", "2026-01-15")]) == [100_000, 1_200_000, 1_200_000]
 
 
-def test_undated_monthly_counts_from_valuation_date_undated_annual_stays_whole():
+def test_undated_monthly_and_undated_annual_count_the_remaining_share():
     # Befund: Monatsserien ohne Datum zaehlten im ersten Jahr 12 Raten.
     assert _series([_cf("Income", 10_000, "monatlich")]) == [1_000_000, 12_000_000, 12_000_000]
-    # Jahresbetrag ohne Datum: Termin unbekannt, er bleibt ganz (wie bisher).
-    assert _series([_cf("Expense", 8_000, "jährlich")]) == [-800_000, -800_000, -800_000]
+    # H285-01: Jahresbetrag ohne Datum zaehlt denselben Restjahres-Anteil wie
+    # die Monatsrate (10.12. -> 1/12): 8'000 / 12 = 666.67. Vorher blieb er ganz.
+    assert _series([_cf("Expense", 8_000, "jährlich")]) == [-66_667, -800_000, -800_000]
 
 
 def test_recurring_series_uses_the_same_cutoff():

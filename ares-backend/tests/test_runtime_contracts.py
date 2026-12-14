@@ -3125,6 +3125,80 @@ def test_generate_target_allocation_uses_dated_cashflow_series(session_factory, 
     assert len(result["cashflow_projection_series_rappen"]) >= 9
 
 
+def test_h285_01_undated_cashflows_project_the_same_for_every_frequency(session_factory, advisor_user):
+    """H285-01: Depot 500'000, Lohn 120'000, Ausgaben 60'000, keine Daten,
+    Stichtag 14.12.2026. Jaehrlich und monatlich erfasst muessen Zahlungsstrom,
+    Reserve und SOLL-Reihe gleich sein (vorher Jahr 0: +60'000 gegen +5'000).
+    Mit Hypothek 800'000 zu 1.6 % zaehlt der Zins im Stichtagsjahr 1/12."""
+    client_id, mandate_id = seed_client_and_mandate(session_factory, advisor_user)
+    stamp = "2026-12-14T00:00:00.000Z"
+    prefs = {"policy": {}, "tilts": {}, "product": {}, "limits": {}, "geo": {}, "assetClasses": {}}
+
+    def _run(session):
+        mandate = session.query(Mandate).filter(Mandate.id == mandate_id).one()
+        with bound_valuation_date(date(2026, 12, 14)):
+            return generate_target_allocation(db=session, mandate=mandate, user_id=advisor_user.id, preferences=prefs)
+
+    with session_factory() as session:
+        create_risk_assessment(
+            request=_FakeSignRequest(), mandate_id=mandate_id, db=session, current_user=advisor_user,
+            body=RiskAssessmentCreate(
+                q_income_points=4, q_obligations_points=4, q_savings_points=12, q_wealth_points=12,
+                investment_horizon_label="Mehr als 12 Jahre", investment_horizon_years=15,
+                q_investment_goal_points=4, q_risk_preference_points=4, q_risk_behavior_points=4,
+                answers=complete_risk_questionnaire_answers(),
+            ),
+        )
+        session.add(WealthPosition(
+            id="depot-h285", client_id=client_id, label="Depot", position_type="Depot",
+            assignment="Beratungsvermögen", current_value_rappen=50000000, currency="CHF",
+            alloc_equities_bps=5000, alloc_bonds_bps=4000, alloc_real_estate_bps=0,
+            alloc_liquidity_bps=1000, alloc_alternatives_bps=0, is_active=1, created_at=stamp, updated_at=stamp,
+        ))
+        for cf_id, cf_type, annual in (("h285-lohn", "Income", 12000000), ("h285-leben", "Expense", 6000000)):
+            session.add(Cashflow(
+                id=cf_id, client_id=client_id, cashflow_type=cf_type, label=cf_id, amount_rappen=annual,
+                currency="CHF", frequency="jährlich", nature="wiederkehrend", is_inflation_linked=0,
+                is_active=1, created_at=stamp, updated_at=stamp,
+            ))
+        session.commit()
+        yearly = _run(session)
+
+    with session_factory() as session:
+        for row in session.query(Cashflow).filter(Cashflow.client_id == client_id).all():
+            row.frequency = "monatlich"
+            row.amount_rappen = row.amount_rappen // 12
+        session.commit()
+        monthly = _run(session)
+
+    # 60'000 x 1/12 = 5'000 im Stichtagsjahr, danach 60'000 -- fuer beide Frequenzen.
+    assert yearly["cashflow_projection_series_rappen"][:3] == [500000, 6000000, 6000000]
+    assert monthly["cashflow_projection_series_rappen"] == yearly["cashflow_projection_series_rappen"]
+    assert monthly["reserve_needed_rappen"] == yearly["reserve_needed_rappen"]
+    assert monthly["strategy_base_rappen"] == yearly["strategy_base_rappen"]
+    assert monthly["simulation"]["target_mix_series_rappen"] == yearly["simulation"]["target_mix_series_rappen"]
+
+    with session_factory() as session:
+        session.add(WealthPosition(
+            id="haus-h285", client_id=client_id, label="Eigenheim", position_type="Immobilien",
+            assignment="Anderes Vermögen", current_value_rappen=100000000, currency="CHF",
+            property_usage="Selbstgenutzt", is_active=1, created_at=stamp, updated_at=stamp,
+        ))
+        session.add(WealthPosition(
+            id="hypo-h285", client_id=client_id, label="Hypothek", position_type="Hypothek",
+            assignment="Verbindlichkeit", current_value_rappen=80000000, currency="CHF",
+            mortgage_type="Festhypothek", mortgage_interest_rate_bps=160,
+            mortgage_linked_property_id="haus-h285", is_active=1, created_at=stamp, updated_at=stamp,
+        ))
+        session.commit()
+        with_mortgage = _run(session)
+
+    # Zins 12'800 x 1/12 = 1'066.67 -> 5'000 - 1'066.67 = 3'933.33 (vorher -7'800
+    # und Reserve 7'800); Folgejahr 60'000 - 12'800 = 47'200.
+    assert with_mortgage["cashflow_projection_series_rappen"][:2] == [393333, 4720000]
+    assert with_mortgage["reserve_needed_rappen"] == yearly["reserve_needed_rappen"]
+
+
 def test_generate_target_allocation_exposes_simulation_and_asset_assumptions(session_factory, advisor_user):
     client_id, mandate_id = seed_client_and_mandate(session_factory, advisor_user)
 

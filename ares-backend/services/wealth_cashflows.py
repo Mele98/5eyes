@@ -187,6 +187,16 @@ def mortgage_interest_schedule(
     return schedule
 
 
+def _first_year_share(annual_rappen: int, months: int) -> int:
+    """H285-01: ``annual x months / 12``, kaufmaennisch gerundet -- dieselbe
+    Rechnung wie ``cashflow_timeline.valuation_year_share`` (dort zaehlt der
+    abgeleitete Posten selbst; Gleichheit per Test gepinnt). Lokal, weil die
+    Architektur-Ratsche diesem Modul keinen weiteren Projektimport erlaubt."""
+    numerator = int(annual_rappen or 0) * max(0, min(12, int(months)))
+    sign = -1 if numerator < 0 else 1
+    return sign * ((2 * abs(numerator) + 12) // 24)
+
+
 def mortgage_interest_adjustment_series(
     positions: list,
     horizon_years: int,
@@ -194,6 +204,7 @@ def mortgage_interest_adjustment_series(
     *,
     fx_source=None,
     target_currency: str = "CHF",
+    first_year_months: int = 12,
 ) -> list[int]:
     """Jahres-Anpassung der Zinslast für die PROJEKTION (Rappen, additiv auf das
     Netto-Cashflow-Series). Pro Jahr i: Summe über Hypotheken von
@@ -213,7 +224,12 @@ def mortgage_interest_adjustment_series(
     "heute"), waehrend der abgeleitete Basis-Cashflow weiterhin den
     eingegebenen Altsatz zeigt. Mit base=schedule[0] wurde die Korrektur in
     diesem Fall faelschlich 0 und der wirksame Cashflow blieb dauerhaft beim
-    Altsatz stehen, obwohl die Schedule korrekt den Refi-Satz auswies."""
+    Altsatz stehen, obwohl die Schedule korrekt den Refi-Satz auswies.
+
+    H285-01: ``first_year_months`` < 12 (Projektion ab Bewertungsstichtag,
+    ``cashflow_timeline.valuation_year_months``): der abgeleitete Zins zaehlt
+    im Stichtagsjahr nur den Restjahres-Anteil, die Korrektur des ersten
+    Jahres deshalb ebenso. Default 12 (Kalenderjahr-Ansicht): ganzes Jahr."""
     n = max(0, int(horizon_years or 0))
     adj = [0] * n
     if n == 0 or not mortgage_projection_enabled():
@@ -246,7 +262,7 @@ def mortgage_interest_adjustment_series(
         )
         for i in range(n):
             adj[i] += _convert_position_rappen(
-                base - s[i],
+                _first_year_share(base - s[i], first_year_months) if i == 0 else base - s[i],
                 pos,
                 fx_source,
                 target_currency,
@@ -262,6 +278,7 @@ def mortgage_amortization_adjustment_series(
     target_currency: str = "CHF",
     start_year: int | None = None,
     retirement_year: int | None = None,
+    first_year_months: int = 12,
 ) -> list[int]:
     """Correct the recurring direct-amortization cashflow after payoff.
 
@@ -283,6 +300,11 @@ def mortgage_amortization_adjustment_series(
       (Ende der 3a-Einzahlungen) und endet danach. Ohne Pensionierungsjahr
       (oder ohne Startjahr) gilt die bestehende Horizontregel: sie laeuft ueber
       den ganzen Projektionshorizont.
+
+    H285-01: ``first_year_months`` < 12 (Projektion ab Bewertungsstichtag):
+    im Stichtagsjahr ist nur der Restjahres-Anteil der Amortisation faellig
+    (wie beim abgeleiteten Posten selbst); die Restschuld sinkt im ersten Jahr
+    nur um diesen Anteil.
     """
     n = max(0, int(horizon_years or 0))
     adjustment = [0] * n
@@ -309,13 +331,15 @@ def mortgage_amortization_adjustment_series(
                 continue
             for index in range(n):
                 if int(start_year) + index > int(retirement_year):
-                    adjustment[index] += _convert_position_rappen(annual, pos, fx_source, target_currency)
+                    due = _first_year_share(annual, first_year_months) if index == 0 else annual
+                    adjustment[index] += _convert_position_rappen(due, pos, fx_source, target_currency)
             continue
         remaining = debt
         for index in range(n):
-            actual_payment = min(annual, remaining)
+            due = _first_year_share(annual, first_year_months) if index == 0 else annual
+            actual_payment = min(due, remaining)
             adjustment[index] += _convert_position_rappen(
-                annual - actual_payment,
+                due - actual_payment,
                 pos,
                 fx_source,
                 target_currency,

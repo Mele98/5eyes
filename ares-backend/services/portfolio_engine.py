@@ -65,7 +65,7 @@ from services.cashflow_timeline import (
     net_cashflow_series,
     normalize_frequency,
     recurring_net_cashflow_series,
-    totals_for_year,
+    totals_for_year, valuation_year_months,  # H285-01
 )
 from core.fx_freshness import (  # K1 E2E-03
     INPUT_SNAPSHOT_VERSION_FX_EFFECTIVE, fx_freshness_projection_context, predates_fx_effective_hash,
@@ -2395,7 +2395,7 @@ def _load_allocation_inputs(
         projection_years,
         cashflow_totals["year"],
         fx_source=fx_source,
-        target_currency=target_currency,
+        target_currency=target_currency, first_year_months=valuation_year_months(cashflow_totals["year"]),  # H285-01
     )
     if any(_mortgage_interest_adj):
         cashflow_projection_series_rappen = [
@@ -2413,7 +2413,7 @@ def _load_allocation_inputs(
         all_positions,
         projection_years, start_year=cashflow_totals["year"], retirement_year=getattr(mandate, "retirement_year", None),
         fx_source=fx_source,
-        target_currency=target_currency,
+        target_currency=target_currency, first_year_months=valuation_year_months(cashflow_totals["year"]),  # H285-01
     )
     if any(_mortgage_amortization_adj):
         cashflow_projection_series_rappen = [
@@ -5651,7 +5651,7 @@ def build_target_payload_from_allocation(
         projection_years,
         cashflow_totals["year"],
         fx_source=fx_source,
-        target_currency=target_currency,
+        target_currency=target_currency, first_year_months=valuation_year_months(cashflow_totals["year"]),  # H285-01
     )
     if any(_mortgage_interest_adj):
         cashflow_projection_series_rappen = [
@@ -5662,7 +5662,7 @@ def build_target_payload_from_allocation(
         all_positions,
         projection_years, start_year=cashflow_totals["year"], retirement_year=getattr(mandate, "retirement_year", None),
         fx_source=fx_source,
-        target_currency=target_currency,
+        target_currency=target_currency, first_year_months=valuation_year_months(cashflow_totals["year"]),  # H285-01
     )
     if any(_mortgage_amortization_adj):
         cashflow_projection_series_rappen = [

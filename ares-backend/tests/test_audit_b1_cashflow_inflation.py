@@ -205,10 +205,16 @@ def test_b1_net_series_mixed_cashflows():
         is_inflation_linked=0,
         valid_from="2027-01-01",
     )
-    series = net_cashflow_series(
-        [lohn, bonus_2027], years=3, start_year=2026,
-        inflation_series_bps=[200, 200, 200],
-    )
+    from datetime import date
+
+    from services.valuation_clock import bound_valuation_date
+
+    # H285-01: Lohn ohne Startdatum -> Stichtag 01.01., das ganze Jahr steht aus.
+    with bound_valuation_date(date(2026, 1, 1)):
+        series = net_cashflow_series(
+            [lohn, bonus_2027], years=3, start_year=2026,
+            inflation_series_bps=[200, 200, 200],
+        )
     # 2026: 100k Lohn (kein Inflation, t=0)
     assert series[0] == 100_000_00
     # 2027: 102k Lohn (Inflation 1J) + 20k Bonus nominal

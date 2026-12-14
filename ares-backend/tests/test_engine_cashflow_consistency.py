@@ -77,6 +77,20 @@ def test_advisory_report_reserve_recompute_also_feeds_tax_estimate_cashflow():
     )
 
 
+@pytest.fixture()
+def _whole_first_year():
+    """H285-01: Betraege ohne Startdatum zaehlen im Stichtagsjahr nur den
+    Restjahres-Anteil. Diese Tests pruefen die Abgrenzung Solver/Reporting, nicht den Stichtag --
+    der 01.01. laesst das ganze erste Jahr ausstehen (sonst nur im Januar gruen)."""
+    from datetime import date
+
+    from services.valuation_clock import bound_valuation_date
+
+    with bound_valuation_date(date(date.today().year, 1, 1)):
+        yield
+
+
+@pytest.mark.usefixtures("_whole_first_year")
 @pytest.mark.parametrize(
     ("assignment", "expected_solver_interest_bps"),
     [
@@ -154,6 +168,7 @@ def test_liquidity_interest_is_not_double_counted_in_solver_cashflows(
     assert derived_interest.origin_assignment == assignment
 
 
+@pytest.mark.usefixtures("_whole_first_year")
 def test_solver_removes_only_advisory_share_of_total_wealth_tax(
     session_factory,
 ):
