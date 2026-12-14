@@ -282,12 +282,15 @@ def _client_and_mandate(client, advisor, suffix: str) -> tuple[str, str]:
 def test_endpoint_loop_fx_upsert_several_currencies(api):
     client, _advisor, session_local = api
     before = _audit_count(session_local)
-    r = client.put("/fx-rates", json={"rates": [
-        {"currency": "usd", "rate": 0.9, "source": "Manual"},
-        # N-909-11: Werte = Ersatzkurse -> ausdruecklich geprueft.
-        {"currency": "eur", "rate": 0.95, "source": "Manual", "confirm_current": True},
-        {"currency": "gbp", "rate": 1.1, "source": "Manual", "confirm_current": True},
-    ]})
+    from tests.fx_admin_support import as_fx_admin  # H285-10: Kurse aendert ein Admin
+
+    with as_fx_admin():
+        r = client.put("/fx-rates", json={"rates": [
+            {"currency": "usd", "rate": 0.9, "source": "Manual"},
+            # N-909-11: Werte = Ersatzkurse -> ausdruecklich geprueft.
+            {"currency": "eur", "rate": 0.95, "source": "Manual", "confirm_current": True},
+            {"currency": "gbp", "rate": 1.1, "source": "Manual", "confirm_current": True},
+        ]})
     assert r.status_code == 200, r.text
     assert _audit_count(session_local) - before == 3
     _assert_chain(session_local)

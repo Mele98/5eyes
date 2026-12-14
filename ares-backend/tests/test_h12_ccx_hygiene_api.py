@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+from tests.fx_admin_support import fx_put  # H285-10: Testkurse setzt ein Admin
 import ast
 
 import pytest
@@ -108,7 +109,7 @@ def test_empty_or_null_rate_source_is_never_attested(api, session_factory, sourc
     from services.currency.fx_rates import FxBasisError, FXRateSource
     from services.fx_basis import load_fx_basis
 
-    assert api.put("/fx-rates", json={"rates": [{"currency": "USD", "rate": 0.9123}]}).status_code == 200
+    assert fx_put(api, json={"rates": [{"currency": "USD", "rate": 0.9123}]}).status_code == 200
     with session_factory() as db:
         assert load_fx_basis(db, "CHF", ["USD"]).status("USD") == "OK"  # Vorbedingung
         db.execute(text("UPDATE fx_rates SET source = :s WHERE currency = 'USD' AND is_current = 1"), {"s": source})

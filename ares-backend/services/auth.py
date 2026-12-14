@@ -847,7 +847,12 @@ def require_advisor_or_platform_scope_for_global_reference_data(
     Tier-1 (kein strict_tenant_isolation) bleibt komplett unveraendert --
     FX-Pflege bleibt dort explizit eine Berater-Aufgabe (kein taeglicher
     Admin-Login noetig), wie im Modul-Docstring von routers/fx_rates.py
-    dokumentiert."""
+    dokumentiert.
+
+    H285-10: der Berater passiert diese Sperre weiterhin, darf im Handler
+    aber nur einen bestehenden Kurs unveraendert bestaetigen; eine
+    Kursaenderung ist Admin/Portfolio Management vorbehalten
+    (services/currency/fx_rate_change.py)."""
     if current_user.role == "portfolio_management" or _platform_operator_for_global_data(current_user):
         return _granted_global_writer(db, current_user)
     if current_user.role in ("admin", "advisor"):

@@ -13,6 +13,7 @@ Kurse sind synthetische Testvektoren.
 """
 from __future__ import annotations
 
+from tests.fx_admin_support import fx_put  # H285-10: Testkurse setzt ein Admin
 from services.portfolio_engine import fx_freshness_projection_context
 from tests.test_e2e_thierry_goessi_walkthrough import (  # noqa: F401  (Fixtures)
     _seed_cashflows,
@@ -35,7 +36,7 @@ USD_DEPOT = {
 
 
 def _rate(api, currency, rate):
-    resp = api.put("/fx-rates", json={"rates": [{
+    resp = fx_put(api, json={"rates": [{
         "currency": currency, "rate": rate, "source": "Manual", "notes": "Testvektor",
         "confirm_current": True,
     }]})

@@ -15,6 +15,7 @@ Der UI-Weg laeuft ueber die echte Payload-Funktion ``fxRatesSavePayload`` aus
 """
 from __future__ import annotations
 
+from tests.fx_admin_support import fx_put  # H285-10: Testkurse setzt ein Admin
 import json
 import shutil
 import subprocess
@@ -106,7 +107,7 @@ def test_editor_payload_sends_only_changed_or_confirmed_rows():
 
 def test_ui_save_of_usd_does_not_attest_or_refresh_other_currencies(api, session_factory):
     """Prueferfall N-909-11 ueber den echten Speicherweg: nur USD wird geaendert."""
-    api.put("/fx-rates", json={"rates": [
+    fx_put(api, json={"rates": [
         {"currency": "EUR", "rate": 0.9412, "source": "Manual", "notes": "Testvektor"}]})
     eur_stamp = _set_valid_from(session_factory, "EUR", 3)
     eur_rows_before = _rows(session_factory, "EUR")
@@ -117,7 +118,7 @@ def test_ui_save_of_usd_does_not_attest_or_refresh_other_currencies(api, session
             row["value"] = "0.9123"
     payload = _ui_payload(rows)
     assert [e["currency"] for e in payload["rates"]] == ["USD"]
-    resp = api.put("/fx-rates", json=payload)
+    resp = fx_put(api, json=payload)
     assert resp.status_code == 200, resp.text[:300]
 
     after = _current(api)
@@ -138,19 +139,19 @@ def test_ui_save_of_usd_does_not_attest_or_refresh_other_currencies(api, session
 
 
 def test_resend_unchanged_is_noop_and_confirmation_is_audited(api, session_factory):
-    assert api.put("/fx-rates", json={"rates": [{"currency": "USD", "rate": 0.9123}]}).status_code == 200
+    assert fx_put(api, json={"rates": [{"currency": "USD", "rate": 0.9123}]}).status_code == 200
     stamp = _set_valid_from(session_factory, "USD", 4)
     before = _rows(session_factory, "USD")
 
     # Gleicher Kurs, gleiche Quelle, ohne Bestaetigung: keine neue Zeile, Frist bleibt.
     for source in ("Manual", " manual "):
-        resp = api.put("/fx-rates", json={"rates": [{"currency": "USD", "rate": 0.9123, "source": source}]})
+        resp = fx_put(api, json={"rates": [{"currency": "USD", "rate": 0.9123, "source": source}]})
         assert resp.status_code == 200, resp.text[:300]
     assert _rows(session_factory, "USD") == before
     assert _current(api)["USD"]["valid_from"] == stamp
 
     # Bestaetigung ohne Aenderung: neue Beobachtung, eigener Audit-Eintrag.
-    resp = api.put("/fx-rates", json={"rates": [
+    resp = fx_put(api, json={"rates": [
         {"currency": "USD", "rate": 0.9123, "source": "Manual", "confirm_current": True}]})
     assert resp.status_code == 200, resp.text[:300]
     rows = _rows(session_factory, "USD")
@@ -166,21 +167,21 @@ def test_resend_unchanged_is_noop_and_confirmation_is_audited(api, session_facto
 
 
 def test_substitute_value_needs_explicit_confirmation(api):
-    resp = api.put("/fx-rates", json={"rates": [{"currency": "EUR", "rate": 0.95, "source": "Manual"}]})
+    resp = fx_put(api, json={"rates": [{"currency": "EUR", "rate": 0.95, "source": "Manual"}]})
     assert resp.status_code == 422 and "Ersatzkurs" in resp.text, resp.text[:300]
     assert _current(api)["EUR"]["source"] == "Default"
     # Bestaetigung eines Ersatzkurses als Quelle Default ist unzulaessig.
-    resp = api.put("/fx-rates", json={"rates": [
+    resp = fx_put(api, json={"rates": [
         {"currency": "EUR", "rate": 0.95, "source": "Default", "confirm_current": True}]})
     assert resp.status_code == 422, resp.text[:300]
-    resp = api.put("/fx-rates", json={"rates": [
+    resp = fx_put(api, json={"rates": [
         {"currency": "EUR", "rate": 0.95, "source": "Manual", "confirm_current": True}]})
     assert resp.status_code == 200, resp.text[:300]
     assert _current(api)["EUR"]["source"] == "Manual"
 
 
 def test_batch_is_validated_before_any_write(api, session_factory):
-    resp = api.put("/fx-rates", json={"rates": [
+    resp = fx_put(api, json={"rates": [
         {"currency": "USD", "rate": 0.9123, "source": "Manual"},
         {"currency": "EUR", "rate": 0.95, "source": "Manual"}]})  # Ersatzkurs ohne Bestaetigung
     assert resp.status_code == 422
@@ -190,7 +191,7 @@ def test_batch_is_validated_before_any_write(api, session_factory):
 @pytest.mark.parametrize("rate", [0.00584, 0.91234])
 def test_more_than_four_decimals_is_rejected_not_rounded(api, session_factory, rate):
     """N-909-08: kein stilles Runden im Router (Speicherformat x10000)."""
-    resp = api.put("/fx-rates", json={"rates": [{"currency": "JPY", "rate": rate, "source": "Manual"}]})
+    resp = fx_put(api, json={"rates": [{"currency": "JPY", "rate": rate, "source": "Manual"}]})
     assert resp.status_code == 422, resp.text[:300]
     assert _rows(session_factory, "JPY") == []
 
@@ -199,7 +200,7 @@ def test_more_than_four_decimals_is_rejected_not_rounded(api, session_factory, r
 
 @pytest.mark.parametrize("source", ["default", "DEFAULT", " Default", "Default "])
 def test_substitute_source_in_any_spelling_is_missing(api, session_factory, source):
-    resp = api.put("/fx-rates", json={"rates": [{"currency": "USD", "rate": 0.9123, "source": source}]})
+    resp = fx_put(api, json={"rates": [{"currency": "USD", "rate": 0.9123, "source": source}]})
     assert resp.status_code == 200, resp.text[:300]
     with session_factory() as db:
         with pytest.raises(FxBasisError) as exc:
@@ -229,7 +230,7 @@ def test_identity_requires_known_non_empty_code(session_factory):
 # ── N-909-16: Kurs und Status aus denselben Zeilen ───────────────────────────
 
 def test_rate_and_status_come_from_the_same_rows(api, session_factory):
-    assert api.put("/fx-rates", json={"rates": [{"currency": "USD", "rate": 0.9123}]}).status_code == 200
+    assert fx_put(api, json={"rates": [{"currency": "USD", "rate": 0.9123}]}).status_code == 200
     with session_factory() as db:
         strict = FXRateSource.from_db_strict_for_model(db)
         # Paralleler Wechsel NACH dem Laden: die Quelle bleibt bei ihren Zeilen
@@ -256,7 +257,7 @@ def _tenant(session_factory, days):
     (2, 2, "OK"), (2, 3, "STALE"), (10, 10, "OK"), (10, 11, "STALE"), (None, 5, "OK"), (None, 6, "STALE"),
 ])
 def test_tenant_fx_max_age_days_drives_strict_source_and_basis(api, session_factory, max_age, days_old, expected):
-    assert api.put("/fx-rates", json={"rates": [{"currency": "USD", "rate": 0.9123}]}).status_code == 200
+    assert fx_put(api, json={"rates": [{"currency": "USD", "rate": 0.9123}]}).status_code == 200
     _set_valid_from(session_factory, "USD", days_old)
     tenant_id = _tenant(session_factory, max_age) if max_age is not None else None
     with session_factory() as db:

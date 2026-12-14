@@ -10,6 +10,7 @@ Kurse sind synthetische Testvektoren.
 """
 from __future__ import annotations
 
+from tests.fx_admin_support import fx_put  # H285-10: Testkurse setzt ein Admin
 import json
 from types import SimpleNamespace
 
@@ -46,7 +47,7 @@ def _set_usd(api, source):
     row = {"currency": "USD", "rate": 0.88, "source": source, "notes": "Testvektor"}
     if source != "Default":
         row["confirm_current"] = True
-    assert api.put("/fx-rates", json={"rates": [row]}).status_code == 200
+    assert fx_put(api, json={"rates": [row]}).status_code == 200
 
 
 # ── N-913-02 ────────────────────────────────────────────────────────────────

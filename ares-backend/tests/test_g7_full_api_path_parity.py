@@ -15,6 +15,7 @@ N-894-01: JPY-Mandat in korrekter Groessenordnung (Rappen-Felder Faktor 100).
 """
 from __future__ import annotations
 
+from tests.fx_admin_support import fx_put  # H285-10: Testkurse setzt ein Admin
 import html as html_lib
 import io
 import json
@@ -129,7 +130,7 @@ def test_full_api_path_app_and_pdfs_show_identical_numbers(api, advisor_user, cu
     if currency != "CHF":
         # CCX-P3-FX (N-909-01): die CHF-Positionen brauchen einen belegten Kurs
         # der Mandatswaehrung, erfasst wie vom Berater (Testvektor, kein Fachwert).
-        fx = api.put("/fx-rates", json={"rates": [{"currency": currency, "rate": {"EUR": 0.95, "JPY": 0.0063}[currency],
+        fx = fx_put(api, json={"rates": [{"currency": currency, "rate": {"EUR": 0.95, "JPY": 0.0063}[currency],
                                                    "source": "Manual", "notes": "Testvektor",
                                                    "confirm_current": True}]})  # N-909-11
         assert fx.status_code == 200, fx.text[:400]

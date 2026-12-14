@@ -112,13 +112,15 @@ def test_portfolio_management_still_allowed_to_upsert_fx_rates_when_strict_tenan
     assert resp.status_code == 200, resp.text
 
 
-def test_advisor_still_allowed_to_upsert_fx_rates_on_tier1_default(client):
-    """Zero-Regression: Tier-1 (kein strict_tenant_isolation) -- FX-Pflege
-    bleibt Berater-Aufgabe, wie im Modul-Docstring von routers/fx_rates.py
-    dokumentiert."""
+def test_advisor_passes_the_route_gate_but_cannot_change_fx_rates_on_tier1_default(client):
+    """Tier-1 (kein strict_tenant_isolation): die Routensperre laesst den
+    Berater weiterhin durch (Bestaetigung eines bestehenden Kurses, K2
+    E2E-04), eine Kursaenderung -- hier der erste belegte EUR-Kurs anstelle
+    des Ersatzkurses -- ist seit H285-10 aber Admin-Sache (403 im Handler)."""
     _login_as("advisor")
     resp = client.put("/fx-rates", json=_PUT_PAYLOAD)
-    assert resp.status_code == 200, resp.text
+    assert resp.status_code == 403, resp.text
+    assert resp.json()["detail"]["reason_code"] == "FX_RATE_CHANGE_ADMIN_ONLY"
 
 
 def test_admin_still_allowed_to_upsert_fx_rates_on_tier1_default(client):
