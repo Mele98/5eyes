@@ -411,8 +411,8 @@ def get_current_user(
         ):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail=("Bitte zuerst das Passwort ändern; vorher sind keine weiteren "
-                        "Aktionen möglich."),
+                detail=("Passwort muss geändert werden, bevor weitere Aktionen "
+                        "möglich sind (must_change_password)."),
             )
     # AUTH-01 (2026-08-04, Mega-Audit): settings.require_2fa serverseitig
     # erzwingen. Bisher wurde das Flag AUSSCHLIESSLICH fuer die Status-Anzeige
