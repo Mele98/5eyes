@@ -9,7 +9,7 @@ from services.pdf.base import PDFContext, RisikoprofilData
 from services.pdf.components.eignungspruefung import make_eignungspruefung_section
 from services.pdf.components.header import _esc, make_banner_header
 from services.pdf.components.unterschrift import make_signature_block
-from core.customer_terms import customer_reference_text, short_reference
+from core.customer_terms import customer_reference_text, horizon_display_label, short_reference
 from core.presentation_rounding import format_amount_minor
 from services.pdf.styles import (
     COLOR_BORDER,
@@ -133,7 +133,11 @@ def _intro_block(styles) -> Table:
 def _profile_summary_table(data: RisikoprofilData, styles) -> Table:
     page_width, _ = PAGE_SIZE
     table_width = page_width - 24 * mm
-    horizon = f"{data.experience_years} Jahre" if data.experience_years else "Nicht dokumentiert"
+    # H285-04: derselbe Wortlaut wie bei Frage 8, nicht der Matrix-Stuetzwert.
+    horizon = (
+        horizon_display_label(getattr(data, "investment_horizon_label", None))
+        or (f"{data.experience_years} Jahre" if data.experience_years else "Nicht dokumentiert")
+    )
     mandate_type = data.mandate_type or "Nicht dokumentiert"
     override = "Ja" if data.is_overridden else "Nein"
     rows = [

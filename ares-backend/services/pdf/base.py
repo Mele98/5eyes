@@ -542,6 +542,10 @@ class RisikoprofilData:
     knowledge_instruments: Mapping[str, bool] = field(default_factory=dict)
     risk_answers: list = field(default_factory=list)
     experience_years: int = 0
+    # H285-04: gespeichertes Horizont-Label (Frage 8); der Kopf zeigt dessen
+    # Fragebogen-Wortlaut (z. B. «3 bis 5 Jahre»). experience_years ist nur der
+    # Matrix-Stuetzwert (Rueckfall fuer Altaufrufe ohne Label).
+    investment_horizon_label: str | None = None
     suitability_note: str = ""
     is_overridden: bool = False
     override_reason: str | None = None

@@ -190,6 +190,45 @@ def decision_footer_label(decision_ref) -> str:
     return label
 
 
+# --- H285-04: Anlagehorizont im Wortlaut der Fragebogen-Antwort -----------------
+#
+# Frage 8 bietet «3 bis 5 Jahre» und «5 bis 7 Jahre» an; gespeichert wird die
+# kanonische Matrix-Stufe («4 bis 5 Jahre» bzw. «6 bis 7 Jahre»,
+# services.risk_scoring.CANONICAL_HORIZON_LABELS) und der Matrix-Stuetzwert
+# (HORIZON_YEARS, z. B. 4). Beides sind Rechengroessen. Anzeige und Dokumente
+# nennen den Wortlaut der gewaehlten Antwort. Jedes bekannte (auch Alt-)Label
+# fuehrt auf die Antwortoption mit demselben Stuetzwert; Rechenkern und
+# gespeicherte Werte bleiben unveraendert.
+# SYNC: ares-desktop/frontend/ares-main-12.js RISK_HORIZON_CANONICAL_LABELS
+# (Paritaet: tests/test_h285_04_horizon_label.py).
+HORIZON_DISPLAY_LABELS = {
+    "Bis 2 Jahre": "Bis 2 Jahre",
+    "2 bis 3 Jahre": "2 bis 3 Jahre",
+    "3 bis 5 Jahre": "3 bis 5 Jahre",
+    "4 bis 5 Jahre": "3 bis 5 Jahre",
+    "5 bis 7 Jahre": "5 bis 7 Jahre",
+    "6 bis 7 Jahre": "5 bis 7 Jahre",
+    "8 bis 11 Jahre": "8 bis 11 Jahre",
+    "Mehr als 12 Jahre": "Mehr als 12 Jahre",
+    "12 Jahre und mehr": "Mehr als 12 Jahre",
+    "0 bis 4 Jahre": "2 bis 3 Jahre",
+    "1 bis 3 Jahre": "2 bis 3 Jahre",
+    "5 bis 10 Jahre": "5 bis 7 Jahre",
+    "10 Jahre und mehr": "8 bis 11 Jahre",
+}
+
+
+def horizon_display_label(label) -> str:
+    """Wortlaut der Fragebogen-Antwort zu einem gespeicherten Horizont-Label.
+
+    Unbekannte Labels bleiben unveraendert (nichts erfinden); leer bleibt leer.
+    """
+    if not isinstance(label, str):
+        return ""
+    value = label.strip()
+    return HORIZON_DISPLAY_LABELS.get(value, value)
+
+
 # --- Markierungszustand der Kunden-PDFs (Entwurf / Ansicht / final) ---
 WATERMARK_MODES = (
     "none", "entwurf", "vertraulich", "vorvertrag", "unpublished", "vertragsvorlage", "depotbank", "gebuehren",

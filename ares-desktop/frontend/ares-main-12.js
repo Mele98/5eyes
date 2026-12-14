@@ -5323,22 +5323,11 @@ var RISK_HORIZON_CANONICAL_LABELS = {
   'Mehr als 12 Jahre':'Mehr als 12 Jahre',
   '0 bis 4 Jahre':'2 bis 3 Jahre',
   '1 bis 3 Jahre':'2 bis 3 Jahre',
+  '5 bis 10 Jahre':'5 bis 7 Jahre',
   '10 Jahre und mehr':'8 bis 11 Jahre'
 };
-var RISK_HORIZON_DISPLAY_LABELS = {
-  'Bis 2 Jahre':'Bis 2 Jahre',
-  '2 bis 3 Jahre':'2 bis 3 Jahre',
-  '3 bis 5 Jahre':'3 bis 5 Jahre',
-  '4 bis 5 Jahre':'3 bis 5 Jahre',
-  '5 bis 7 Jahre':'5 bis 7 Jahre',
-  '6 bis 7 Jahre':'5 bis 7 Jahre',
-  '8 bis 11 Jahre':'8 bis 11 Jahre',
-  'Mehr als 12 Jahre':'Mehr als 12 Jahre',
-  '0 bis 4 Jahre':'2 bis 3 Jahre',
-  '12 Jahre und mehr':'Mehr als 12 Jahre',
-  '1 bis 3 Jahre':'2 bis 3 Jahre',
-  '10 Jahre und mehr':'8 bis 11 Jahre'
-};
+// H285-04: eine Tabelle fuer Auswahl und Anzeige (SYNC: services/risk_assessment_semantics.py:HORIZON_DISPLAY_LABELS).
+var RISK_HORIZON_DISPLAY_LABELS = RISK_HORIZON_CANONICAL_LABELS;
 var RISK_CAPACITY_BANDS = [
   {min:0, max:2, label:'Risikoarm', band:1},
   {min:3, max:5, label:'Sicherheitsorientiert', band:2},
@@ -6312,7 +6301,7 @@ function renderRiskSummary(result){
     rdims[0].querySelector('.rdl').textContent = 'Risikofähigkeit';
     rdims[0].querySelector('.rsc').innerHTML = makeRiskDots(capDots);
     rdims[0].querySelector('.rval').textContent = normalized.capProfile + ' (' + formatRiskScoreTen(normalized.capScore) + '/10)';
-    rdims[0].querySelector('.rsub').textContent = 'Punkte ' + (normalized.capacityTotal!=null?normalized.capacityTotal:'–') + '/32' + (normalized.horizonLabel ? ' · Horizont ' + normalized.horizonLabel : '');
+    rdims[0].querySelector('.rsub').textContent = 'Punkte ' + (normalized.capacityTotal!=null?normalized.capacityTotal:'–') + '/32' + (normalized.horizonLabel ? ' · Horizont ' + displayRiskHorizonLabel(normalized.horizonLabel) : '');
 
     var willDots = riskScoreDots(normalized.willScore);
     rdims[1].querySelector('.rdl').textContent = 'Risikobereitschaft';

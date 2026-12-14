@@ -265,6 +265,10 @@ beim Einfuehren, Toleranz 0).
 H-226 B3c v2: Inline-Handler als ``x-<ereignis>``-Attribute (Verteiler
 ``ares-actions.js``), Intro-Stile als Teil ``intro-screen.css`` (62/6839).
 Monolith gesenkt auf 3703/340939; alle geschrumpften Teile auf den neuen Stand gesenkt.
+
+H285-04 (Anlagehorizont-Label): die doppelte Anzeige-Tabelle RISK_HORIZON_DISPLAY_LABELS
+entfaellt (ein Verweis auf RISK_HORIZON_CANONICAL_LABELS); die Auswertung nennt den
+Wortlaut der Antwort. ``ares-main-12.js`` gesenkt auf 16601/912409.
 """
 from __future__ import annotations
 
@@ -293,7 +297,7 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-09.js": (4937, 288120),
     "ares-main-10.js": (197, 10354),
     "ares-main-11.js": (29, 1531),
-    "ares-main-12.js": (16612, 912640),
+    "ares-main-12.js": (16601, 912409),
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
     "aa-chart.js": (316, 20541),
