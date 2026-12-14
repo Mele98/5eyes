@@ -395,12 +395,12 @@ def test_bulk_import_isin_conflict_with_other_tenant_fails_row_not_whole_batch(s
     assert created_item["product_name"] == "Unbeteiligter Fonds"
 
 
-def test_bulk_import_duplicate_isin_within_same_batch_same_tenant_collapses_via_upsert(session_factory):
-    """Zwei Zeilen IM SELBEN Import, selber Tenant, dieselbe (neue) ISIN --
-    das ist kein Tenant-Konflikt (siehe die beiden anderen ISIN-Konflikt-
-    Tests), sondern faellt unter dieselbe Upsert-Logik wie ein Re-Upload:
-    die zweite Zeile aktualisiert die von der ersten Zeile soeben
-    angelegte Zeile, statt als Fehler oder Duplikat zu enden."""
+def test_bulk_import_duplicate_isin_within_same_batch_is_an_error_for_both_rows(session_factory):
+    """Zwei Zeilen IM SELBEN Import, selber Tenant, dieselbe (neue) ISIN.
+
+    H285-12: frueher aktualisierte die zweite Zeile still die von der ersten
+    soeben angelegte -- welche der beiden Angaben stimmt, kann der Import nicht
+    wissen. Jetzt sind beide Zeilen Fehler und es wird nichts angelegt."""
     _seed_tenants(session_factory, ["firm-a"])
     try:
         with _client_for(session_factory, user_id="u-a", tenant_id="firm-a") as client:
@@ -414,14 +414,14 @@ def test_bulk_import_duplicate_isin_within_same_batch_same_tenant_collapses_via_
             ]})
             assert resp.status_code == 201, resp.text
             body = resp.json()
+            listed = client.get("/products").json()
     finally:
         app.dependency_overrides.clear()
-    assert body["created"] == 1
-    assert body["updated"] == 1
-    assert body["failed"] == 0
-    assert body["items"][0]["status"] == "created"
-    assert body["items"][1]["status"] == "updated"
-    assert body["items"][1]["product_id"] == body["items"][0]["product_id"]
+    assert (body["created"], body["updated"], body["failed"]) == (0, 0, 2)
+    for item in body["items"]:
+        assert item["status"] == "failed"
+        assert "ISIN CH0DUP000041 kommt in der Datei mehrfach vor (Zeilen 1, 2)" in item["error"]
+    assert not [p for p in listed if p["isin"] == "CH0DUP000041"]
 
 
 def test_bulk_import_json_rejects_invalid_row_at_request_level(session_factory):
@@ -468,7 +468,7 @@ def test_csv_import_creates_listed_and_unlisted_funds(session_factory):
         "product_name,provider,product_type,asset_class,sub_asset_class,currency,"
         "isin,symbol,ter_bps,sfdr_class,esg_rating,liquidity_tier,"
         "suitability_profile_from,suitability_profile_to\n"
-        "Global Equity ETF,Beispiel AM,Fonds,Aktien,Global,CHF,IE00BTEST000,GEQC,25,8,AA,daily,1,10\n"
+        "Global Equity ETF,Beispiel AM,Fonds,Aktien,Aktien Global,CHF,IE00BTEST000,GEQC,25,8,AA,daily,1,10\n"
         "Privatmarktfonds,Beispiel AM,Fonds,Alternative,Private Equity,CHF,,,150,,,illiquid,7,10\n"
     ).encode("utf-8")
     try:
@@ -500,7 +500,7 @@ def test_csv_import_detects_semicolon_delimiter(session_factory):
         "product_name;provider;product_type;asset_class;sub_asset_class;currency;"
         "isin;symbol;ter_bps;sfdr_class;esg_rating;liquidity_tier;"
         "suitability_profile_from;suitability_profile_to\n"
-        "Schweizer Obligationenfonds;Beispiel AM;Fonds;Obligationen;CH-Bonds;CHF;;;45;;;daily;1;10\n"
+        "Schweizer Obligationenfonds;Beispiel AM;Fonds;Obligationen;Obligationen CHF IG;CHF;;;45;;;daily;1;10\n"
     ).encode("utf-8")
     try:
         with _client_for(session_factory, user_id="u-a", tenant_id="firm-a") as client:
@@ -544,7 +544,9 @@ def test_csv_import_partial_failure_reports_row_and_continues(session_factory):
     assert "asset_class" in failed_item["error"]
 
 
-def test_csv_import_ignores_tenant_id_column_spoofing_attempt(session_factory):
+def test_csv_import_rejects_tenant_id_column_spoofing_attempt(session_factory):
+    """H285-12: eine unbekannte Spalte wird nicht mehr still verworfen, sondern
+    die Datei wird abgelehnt -- auch ``tenant_id`` (nie uebernommen)."""
     _seed_tenants(session_factory, ["firm-a", "firm-b"])
     csv_bytes = (
         "product_name,product_type,asset_class,currency,tenant_id,suitability_profile_from,suitability_profile_to\n"
@@ -556,12 +558,14 @@ def test_csv_import_ignores_tenant_id_column_spoofing_attempt(session_factory):
                 "/products/import/csv",
                 files={"file": ("funds.csv", csv_bytes, "text/csv")},
             )
-            assert resp.status_code == 201, resp.text
             listed = client.get("/products").json()
     finally:
         app.dependency_overrides.clear()
-    product = next(p for p in listed if p["product_name"] == "Gespoofter Fonds")
-    assert product["tenant_id"] == "firm-a"
+    assert resp.status_code == 422, resp.text
+    assert "unbekannte Spalten: «tenant_id»" in resp.json()["detail"]
+    assert not [p for p in listed if p["product_name"] == "Gespoofter Fonds"]
+    with session_factory() as s:
+        assert s.query(Product).filter(Product.tenant_id == "firm-b").count() == 0
 
 
 def test_csv_import_rejects_too_many_rows(session_factory):
