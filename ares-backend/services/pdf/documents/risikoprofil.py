@@ -6,7 +6,10 @@ from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Spacer, Table, TableStyle
 
 from services.pdf.base import PDFContext, RisikoprofilData
-from services.pdf.components.eignungspruefung import make_eignungspruefung_section
+from services.pdf.components.eignungspruefung import (
+    make_eignungspruefung_section,
+    suitability_documentation_note,
+)
 from services.pdf.components.header import _esc, make_banner_header
 from services.pdf.components.unterschrift import make_signature_block
 from core.customer_terms import customer_reference_text, short_reference
@@ -61,11 +64,19 @@ def build_risikoprofil_flowables(
         instruments_knowledge=data.knowledge_instruments,
     ))
 
-    if data.suitability_note or data.capacity_plausibility_note:
+    # H285-05: nur behaupten, was erfasst ist -- gleiche Quelle wie die Tabelle.
+    suitability_note = data.suitability_note
+    if not suitability_note and getattr(data, "suitability_note_from_answers", False):
+        suitability_note = suitability_documentation_note(
+            answers=data.risk_answers,
+            services_knowledge=data.knowledge_services,
+            instruments_knowledge=data.knowledge_instruments,
+        )
+    if suitability_note or data.capacity_plausibility_note:
         flowables.append(Spacer(1, 5 * mm))
         flowables.append(_section_title("Beraterdokumentation"))
-        if data.suitability_note:
-            flowables.append(Paragraph(_esc(data.suitability_note), styles["body"]))
+        if suitability_note:
+            flowables.append(Paragraph(_esc(suitability_note), styles["body"]))
         if data.capacity_plausibility_note:
             flowables.append(Paragraph(_esc(data.capacity_plausibility_note), styles["body"]))
 

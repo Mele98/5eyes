@@ -1665,6 +1665,7 @@ def get_risikoprofil_pdf(
     risk_score_x10 = None
     experience_years = 0
     suitability_note = ""
+    suitability_note_from_answers = False
     is_overridden = False
     override_reason = None
     override_client_confirmed = None
@@ -1755,10 +1756,10 @@ def get_risikoprofil_pdf(
                         f" COMPLIANCE-HINWEIS: {quality_exc}"
                     )
             else:
-                suitability_note = (
-                    "Risikofähigkeit, Risikobereitschaft, Anlagehorizont "
-                    "sowie Kenntnisse und Erfahrungen wurden dokumentiert."
-                )
+                # H285-05: kein fester Satz mehr («… Kenntnisse und Erfahrungen
+                # wurden dokumentiert»). Das Dokument leitet den Satz aus den
+                # gedruckten Antworten ab (services/pdf/components/eignungspruefung).
+                suitability_note_from_answers = True
     except Exception as exc:
         logger.warning(
             "PDF data-load section failed for mandate %s: %s",
@@ -1786,6 +1787,7 @@ def get_risikoprofil_pdf(
         risk_answers=risk_answers,
         experience_years=experience_years,
         suitability_note=suitability_note,
+        suitability_note_from_answers=suitability_note_from_answers,
         is_overridden=is_overridden,
         override_reason=override_reason,
         override_client_confirmed=override_client_confirmed,

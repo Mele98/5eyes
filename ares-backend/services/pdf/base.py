@@ -543,6 +543,10 @@ class RisikoprofilData:
     risk_answers: list = field(default_factory=list)
     experience_years: int = 0
     suitability_note: str = ""
+    # H285-05: True = der Satz der Beraterdokumentation wird aus den
+    # gedruckten Antworten abgeleitet (vollstaendig / teilweise / keine Angabe
+    # zu Kenntnissen und Erfahrungen) statt fest behauptet.
+    suitability_note_from_answers: bool = False
     is_overridden: bool = False
     override_reason: str | None = None
     override_client_confirmed: bool | None = None
