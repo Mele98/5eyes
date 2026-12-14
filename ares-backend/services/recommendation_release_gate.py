@@ -34,6 +34,7 @@ import re as _re
 import unicodedata as _unicodedata
 from dataclasses import dataclass as _dataclass
 from datetime import date, date as _date, datetime, timezone
+from zoneinfo import ZoneInfo
 from types import SimpleNamespace
 from typing import Any, Callable, Optional
 
@@ -197,8 +198,11 @@ def _run_allocation(db: Session, mandate: Any, run: Any) -> Any:
     )
 
 
+# H285-17a: Nachweis-Gueltigkeit nach Kalendertag Europe/Zurich (wie die
+# Erfassung «gueltig ab heute»), nicht nach UTC-Datum (00:00-01/02:00 Lokalzeit
+# galt ein Nachweis von heute sonst als noch nicht gueltig).
 def _today_utc() -> str:
-    return datetime.now(timezone.utc).date().isoformat()
+    return datetime.now(ZoneInfo("Europe/Zurich")).date().isoformat()
 
 
 def _evidence_query(db: Session):

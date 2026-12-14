@@ -22,6 +22,7 @@ import json
 import uuid
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import update
 from sqlalchemy.orm import Session
@@ -118,6 +119,13 @@ def parse_utc_timestamp(value) -> datetime | None:
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=timezone.utc)
     return parsed.astimezone(timezone.utc)
+
+
+# H285-17a: "gueltig ab"/"gueltig bis" der Nachweise sind Kalendertage der
+# Erfassung (Europe/Zurich); zwischen 00:00 und 01:00/02:00 Lokalzeit lag das
+# UTC-Datum noch einen Tag zurueck -> Nachweis von heute "noch nicht gueltig".
+def _zurich_today() -> date:
+    return datetime.now(ZoneInfo("Europe/Zurich")).date()
 
 
 def instant_within_validity(valid_from, valid_to, as_of) -> bool:
@@ -479,7 +487,7 @@ def sustainability_attribute_errors(values: dict, *, today: date | None = None) 
     unbekannte Kategorie, Art oder Quelle ist ein Fehler, nie ein Default.
     """
     errors: list[str] = []
-    today = today or datetime.now(timezone.utc).date()
+    today = today or _zurich_today()
     category = values.get("category")
     kind = values.get("kind")
     revenue = values.get("revenue_threshold_bps")
@@ -614,7 +622,7 @@ def evidence_status(attribute, as_of: date | None = None) -> str:
     """Anzeige-Status: draft | retired | not_yet_valid | expired | valid."""
     if attribute.status != "approved":
         return attribute.status
-    as_of = as_of or datetime.now(timezone.utc).date()
+    as_of = as_of or _zurich_today()
     start = _as_date(attribute.as_of)
     end = _as_date(attribute.valid_until)
     if start is None or end is None:
@@ -657,7 +665,7 @@ def approve_sustainability_attribute(
         raise RuleApprovalConflict(f"Nachweis ist nicht im Entwurfsstatus (Status: {attribute.status}).")
     if not approver_id:
         raise RuleApprovalConflict("Genehmiger fehlt.")
-    today = today or datetime.now(timezone.utc).date()
+    today = today or _zurich_today()
     valid_until = _as_date(attribute.valid_until)
     if valid_until is None or valid_until < today:
         raise RuleApprovalConflict("Nachweis ist bereits abgelaufen und kann nicht freigegeben werden.")

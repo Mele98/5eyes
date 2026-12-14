@@ -34,6 +34,7 @@ from core.holdings_rule import ist_partially_derived
 
 import json
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 from typing import Any, Mapping
 
 from sqlalchemy import or_, text as _sql_text
@@ -1579,7 +1580,7 @@ def _build_positionen(db: Session, mandate: Mandate) -> dict[str, Any]:
     ter_terms = bound_rate_terms(
         lambda sql, params: db.execute(_sql_text(sql), params).mappings().all(),
         latest_run.id if latest_run.product_evidence_status else None,
-        today=datetime.now(timezone.utc).date().isoformat(),
+        today=datetime.now(ZoneInfo("Europe/Zurich")).date().isoformat(),  # H285-17a
     )
     groups_by_key = {g["key"]: g for g in groups}
     total_rappen = 0

@@ -7,6 +7,7 @@ silently treated as zero.
 from __future__ import annotations
 
 import datetime
+from zoneinfo import ZoneInfo
 import hashlib
 import json
 import math
@@ -49,8 +50,11 @@ def _evidence_query(db: Session):
     return lambda sql, params: db.execute(_sql_text(sql), params).mappings().all()
 
 
+# H285-17a: Nachweis-Gueltigkeit nach Kalendertag Europe/Zurich (wie die
+# Erfassung «gueltig ab heute»), nicht nach UTC-Datum (00:00-01/02:00 Lokalzeit
+# galt ein Nachweis von heute sonst als noch nicht gueltig).
 def _evidence_today() -> str:
-    return datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+    return datetime.datetime.now(ZoneInfo("Europe/Zurich")).date().isoformat()
 
 
 # Stabile Begruendungscodes -- bewusst Konstanten, damit ein Aufrufer sie

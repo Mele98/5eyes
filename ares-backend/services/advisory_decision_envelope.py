@@ -64,7 +64,9 @@ from core.risk_parameter_set import (
 )
 
 import logging
+from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy import text
@@ -1106,7 +1108,9 @@ def is_legacy_envelope(envelope: Any) -> bool:
 def _product_evidence_state(db: Session, run: RecommendationRun):
     """C-COMP-02: ``(Befund, Payload, Nachweise)`` des gebundenen Evidenzsatzes."""
     return product_evidence.run_evidence_state(
-        lambda sql, params: db.execute(text(sql), params).mappings().all(), str(run.id), today=utc_now()[:10],
+        lambda sql, params: db.execute(text(sql), params).mappings().all(), str(run.id),
+        # H285-17a: Kalendertag Europe/Zurich derselben Uhr (utc_now) wie die Envelope-Metadaten.
+        today=datetime.fromisoformat(utc_now().replace("Z", "+00:00")).astimezone(ZoneInfo("Europe/Zurich")).date().isoformat(),
     )
 
 

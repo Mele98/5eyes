@@ -119,6 +119,7 @@ from core.risk_parameter_set import ParameterSetMissing
 import json
 import logging
 from datetime import date, datetime, timezone
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -1513,10 +1514,10 @@ def _suitability_block_hint(
     required_bucket = min(required_buckets)
     required_score = max(0, required_bucket * 10 - 5)
     return (
-        f"Passendes Produkt im Katalog vorhanden, aber ausserhalb des zugelassenen "
-        f"Risikoprofil-Bands (aktuell Bucket {score_bucket}, benoetigt mind. Bucket "
-        f"{required_bucket}). Nur mit dokumentiertem Risikoprofil-Override "
-        f"(Score >= {required_score}) umsetzbar."
+        f"Passendes Produkt im Katalog vorhanden, aber ausserhalb der für das Risikoprofil "
+        f"zugelassenen Stufe (aktuell Stufe {score_bucket}, nötig mindestens Stufe "
+        f"{required_bucket}). Nur mit dokumentierter Abweichung vom Risikoprofil "
+        f"(Risikopunktzahl mindestens {required_score}) umsetzbar."
     )
 
 
@@ -1608,7 +1609,7 @@ def run_ter_lookup(db, run_or_id):
     terms = bound_rate_terms(
         lambda sql, params: db.execute(text(sql), params).mappings().all(),
         getattr(run_or_id, "id", run_or_id),
-        today=datetime.now(timezone.utc).date().isoformat(),
+        today=datetime.now(ZoneInfo("Europe/Zurich")).date().isoformat(),  # H285-17a
     )
     return lambda product_id: bound_term(terms, product_id, "costs")
 
@@ -1765,10 +1766,19 @@ def _implementation_steps(buckets: list[dict], target_total_rappen: int) -> list
         delta_rappen = amount_delta_rappen(bucket)
         amount = int(round(abs(delta_rappen) / 100))
         direction = "aufbauen" if delta_rappen > 0 else "reduzieren"
-        steps.append(f"{bucket['asset_class']} {direction}: ca. CHF {amount:,.0f}".replace(",", "'"))
+        steps.append(f"{asset_class_display(bucket['asset_class'])} {direction}: ca. CHF {amount:,.0f}".replace(",", "'"))
     if not steps:
         steps.append("Aktuelle Allokation liegt bereits weitgehend in den Zielbandbreiten.")
     return steps
+
+# H285-16: Anlageklassen-Schluessel (Datenwert "Liquiditaet") in Texten an den
+# Berater mit echtem Umlaut; der Schluessel selbst bleibt unveraendert.
+_ASSET_CLASS_DISPLAY = {"Liquiditaet": "Liquidität"}
+
+
+def asset_class_display(name: object) -> str:
+    text = str(name or "")
+    return _ASSET_CLASS_DISPLAY.get(text, text)
 
 
 def _validate_recommendation_concentration_limits(aggregated_positions: dict[str, dict], prefs: dict) -> None:
