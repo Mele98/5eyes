@@ -232,11 +232,10 @@ async def upsert_fx_rates(
     current_user: User = Depends(require_advisor_or_platform_scope_for_global_reference_data),
 ):
     """Upsert mehrere FX-Rates. Alte is_current=1 Werte werden auf
-    is_current=0 + valid_until=now gesetzt (Versionierung).
-
-    H285-10: einen Kurs aendern darf der Berater nicht (nur unveraendert als
-    geprueft bestaetigen); mehr als 10 % Abweichung vom letzten Kurs nur als
-    Vier-Augen-Entscheid ``fx_rate_change`` (services/currency/fx_rate_change.py)."""
+    is_current=0 + valid_until=now gesetzt (Versionierung)."""
+    # H285-10: einen Kurs aendern darf der Berater nicht (nur unveraendert als
+    # geprueft bestaetigen); mehr als 10 % Abweichung vom letzten Kurs nur als
+    # Vier-Augen-Entscheid ``fx_rate_change`` (services/currency/fx_rate_change.py).
     raw_body = await request.body()
     try:
         payload = FXRatesPayload.model_validate_json(raw_body)
