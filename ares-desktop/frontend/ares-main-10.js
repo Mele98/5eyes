@@ -84,7 +84,7 @@ async function openOverrideModal(opts){
   var profile=risk?(risk.override_profile||risk.final_profile||'Nicht definiert'):'Nicht definiert';
   var el=document.getElementById('ov-current-display');
   var btn=document.querySelector('#m-overr .btn-g');
-  if(el)el.textContent=score+'/10 – '+profile+(risk&&Number(risk.is_overridden||0)?' (Override aktiv)':'');
+  if(el)el.textContent=AresRiskScoreDisplay.currentLabel(risk);
   var sl=document.getElementById('ov-sl');if(sl)sl.value=score;
   var re=document.getElementById('ov-reason');if(re)re.value='';
   var er=document.getElementById('ov-error');if(er)er.style.display='none';

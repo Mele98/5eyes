@@ -6232,12 +6232,9 @@ function normalizeRiskResultForView(result){
       capProfile:result.capProfile||'Nicht definiert',
       willScore:Number(result.willScore||0),
       willProfile:result.willProfile||'Nicht definiert',
-      finalScore:Number(result.finalScore||0),
-      finalProfile:result.finalProfile||'Nicht definiert',
       capacityTotal:result.raw&&result.raw.capacityTotal!=null?Number(result.raw.capacityTotal):null,
       willingnessTotal:result.raw&&result.raw.willingnessTotal!=null?Number(result.raw.willingnessTotal):null,
       horizonLabel:result.raw&&result.raw.horizonLabel?result.raw.horizonLabel:'',
-      isOverridden:Number(result.isOverridden||0),
       qIncomePoints:result.payload?Number(result.payload.q_income_points||0):null,
       qObligationsPoints:result.payload?Number(result.payload.q_obligations_points||0):null,
       qSavingsPoints:result.payload?Number(result.payload.q_savings_points||0):null,
@@ -6250,19 +6247,14 @@ function normalizeRiskResultForView(result){
       answers:result.payload&&Array.isArray(result.payload.answers)?result.payload.answers:[]
     };
   }
-  var finalScore = Number(result.override_score_x10!=null?result.override_score_x10:result.final_score_x10||0);
-  var finalProfile = result.override_profile || result.final_profile || 'Nicht definiert';
   return {
     capScore:Number(result.risk_capacity_score_x10||0),
     capProfile:result.risk_capacity_profile||'Nicht definiert',
     willScore:Number(result.risk_willingness_score_x10||0),
     willProfile:result.risk_willingness_profile||'Nicht definiert',
-    finalScore:finalScore,
-    finalProfile:finalProfile,
     capacityTotal:result.risk_capacity_total!=null?Number(result.risk_capacity_total):null,
     willingnessTotal:result.risk_willingness_total!=null?Number(result.risk_willingness_total):null,
     horizonLabel:result.investment_horizon_label||'',
-    isOverridden:Number(result.is_overridden||0),
     qIncomePoints:result.q_income_points!=null?Number(result.q_income_points):null,
     qObligationsPoints:result.q_obligations_points!=null?Number(result.q_obligations_points):null,
     qSavingsPoints:result.q_savings_points!=null?Number(result.q_savings_points):null,
@@ -6320,34 +6312,15 @@ function renderRiskSummary(result){
     rdims[1].querySelector('.rval').textContent = normalized.willProfile + ' (' + formatRiskScoreTen(normalized.willScore) + '/10)';
     rdims[1].querySelector('.rsub').textContent = 'Punkte ' + (normalized.willingnessTotal!=null?normalized.willingnessTotal:'–') + '/12 · schwächstes Glied bleibt bindend';
 
-    var finalDots = riskScoreDots(normalized.finalScore);
-    var mandateType = (currentMandateData && currentMandateData.mandate_type) || (currentPersona && currentPersona.mandate_type) || '';
-    var frameNote = 'MIN aus Fähigkeit und Bereitschaft bestimmt die Leitplanke.';
-    if(String(mandateType).toUpperCase() === 'FZK'){
-      frameNote += ' FZK-Cap aktiv: max. 7.5/10.';
-    }
-    rdims[2].querySelector('.rdl').textContent = 'Finaler Rahmen';
-    rdims[2].querySelector('.rsc').innerHTML = makeRiskDots(finalDots);
-    rdims[2].querySelector('.rval').textContent = normalized.finalProfile + ' (' + formatRiskScoreTen(normalized.finalScore) + '/10)';
-    rdims[2].querySelector('.rsub').textContent = frameNote;
   }
-
-  if (rp) rp.textContent = normalized.finalProfile;
-  if (rd) rd.innerHTML = (RISK_PROFILE_DESCRIPTIONS[normalized.finalProfile] || '')
-    + '<div style="margin-top:6px;font-size:12px;color:var(--n5)">'
-    + 'Risikofähigkeit: <strong>' + formatRiskScoreTen(normalized.capScore) + '/10</strong> &nbsp;·&nbsp; '
-    + 'Risikobereitschaft: <strong>' + formatRiskScoreTen(normalized.willScore) + '/10</strong> &nbsp;·&nbsp; '
-    + 'Finaler Score: <strong>' + formatRiskScoreTen(normalized.finalScore) + '/10</strong></div>'
-    + '<div style="margin-top:6px;font-size:12px;color:var(--n4)">'
-    + 'Wichtig: Final zählt immer der tiefere Wert aus Risikofähigkeit und Risikobereitschaft. Änderungen auf der stärkeren Seite wirken erst auf den Endscore, wenn die bindende Seite ebenfalls steigt.'
-    + '</div>';
-  if (scoreSpan) scoreSpan.innerHTML = 'Berechneter Score: <strong style="color:var(--n8)">' + formatRiskScoreTen(normalized.finalScore) + '/10</strong> <em style="font-size:12px;color:var(--n5)">(' + normalized.finalProfile + ')</em>';
+  // H285-06: berechnet und wirksam getrennt (risk-score-display.js).
+  var shown = window.AresRiskScoreDisplay ? AresRiskScoreDisplay.render(result, {frame:rdims[2], name:rp, desc:rd, score:scoreSpan}) : null;
   if (badge) {
-    badge.style.display = normalized.isOverridden ? 'block' : 'none';
-    if (normalized.isOverridden) {
-      badge.innerHTML = '⚠ Override aktiv – Score: <span id="overr-val">' + formatRiskScoreTen(normalized.finalScore) + '/10</span> – Protokolliert';
+    badge.style.display = shown && shown.overridden ? 'block' : 'none';
+    if (shown && shown.overridden) {
+      badge.innerHTML = '⚠ Override aktiv – Score: <span id="overr-val">' + formatRiskScoreTen(shown.effectiveScore) + '/10</span> – Protokolliert';
       // RISK-OVERRIDE-LEGACY-REMEDIATION-001
-      if (riskOverrideIsLegacy(result)) {
+      if (riskOverrideIsLegacy(shown.saved)) {
         badge.innerHTML += '<div id="overr-legacy-hint" style="margin-top:6px;font-weight:600">Override aus Altbestand – bitte bestätigen. Ohne Decision-Nachweis ist keine Signatur des Risikoprofils möglich.</div>'
           + '<button type="button" id="btn-overr-legacy-remediate" x-click="openLegacyOverrideRemediation()" style="margin-top:6px;background:var(--chrome-n6);border:none;color:#fff;border-radius:var(--r);font-family:var(--f-s);font-size:12px;font-weight:500;padding:5px 11px;cursor:pointer;">Override bestätigen</button>';
       }

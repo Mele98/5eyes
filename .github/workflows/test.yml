@@ -1153,6 +1153,16 @@ jobs:
         run: |
           python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/h213-ui             --startup-timeout 300 --test-timeout 300 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_h213_advisor_closing_ui.py -p no:xdist -rs --tb=short
 
+      # H285-06: Auswertung des Risikoprofils nach einer Uebersteuerung -- berechneter
+      # und uebersteuerter (wirksamer) Wert getrennt und richtig beschriftet, auch
+      # nach Seitenwechsel/Neuladen und neben einer ungespeicherten Vorschau.
+      - name: Risikoprofil berechnet vs. uebersteuert (H285-06, Playwright Pflicht)
+        working-directory: ares-backend
+        env:
+          ARES_REQUIRE_PLAYWRIGHT: "1"
+        run: |
+          python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/h285-06             --startup-timeout 300 --test-timeout 600 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_h285_06_override_score_ui.py -p no:xdist -rs --tb=short
+
       # H-214: Bereitschaftsanzeige des Produktuniversums (Firma: PM/Admin; Mandat:
       # Berater auf "Portfolio") im echten Browser. Playwright Pflicht.
       - name: Bereitschaft Produktuniversum (H-214, Playwright Pflicht)
