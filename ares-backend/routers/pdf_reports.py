@@ -1666,6 +1666,7 @@ def get_risikoprofil_pdf(
     experience_years = 0
     suitability_note = ""
     is_overridden = False
+    calculated_profile_label = None
     override_reason = None
     override_client_confirmed = None
     override_warning_delivered = None
@@ -1725,6 +1726,11 @@ def get_risikoprofil_pdf(
                     "answer_points": int(getattr(a, "answer_points", 0) or 0),
                 })
             if is_overridden:
+                # H285-07: das berechnete Profil bleibt gespeichert (final_profile)
+                # und gehoert neben das uebersteuerte ins Dokument.
+                calculated_profile_label = (
+                    str(getattr(ra, "final_profile", "") or "").strip() or None
+                )
                 override_reason = str(getattr(ra, "override_reason", "") or "").strip() or None
                 override_client_confirmed = bool(getattr(ra, "override_client_confirmed", 0))
                 override_warning_delivered = bool(getattr(ra, "override_warning_delivered", 0))
@@ -1787,6 +1793,7 @@ def get_risikoprofil_pdf(
         experience_years=experience_years,
         suitability_note=suitability_note,
         is_overridden=is_overridden,
+        calculated_profile_label=calculated_profile_label,
         override_reason=override_reason,
         override_client_confirmed=override_client_confirmed,
         override_warning_delivered=override_warning_delivered,

@@ -171,6 +171,16 @@ def _override_documentation(data: RisikoprofilData, styles, *, advisor_annex: bo
     table_width = page_width - 24 * mm
     rows = [
         ["Übersteuerung", "Dokumentierter Stand"],
+        # H285-07: berechnet und wirksam nebeneinander (nur Profilnamen; interne
+        # Punktewerte stehen bewusst nicht im Kundendokument).
+        [
+            "Berechnetes Risikoprofil (gemäss Fragebogen)",
+            getattr(data, "calculated_profile_label", None) or "Nicht dokumentiert",
+        ],
+        [
+            "Übersteuertes Risikoprofil (wirksam)",
+            data.risk_profile_label or "Nicht definiert",
+        ],
         ["Begründung", data.override_reason or "Nicht dokumentiert"],
         [
             "Kundenbestätigung",
