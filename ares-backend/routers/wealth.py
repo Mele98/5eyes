@@ -42,6 +42,8 @@ from services.calendar_horizon import calendar_years_until
 from services.wealth_position_semantics import (
     WealthPositionSemanticsError,
     is_direct_real_estate_position,
+    require_goal_horizon_in_range,
+    require_known_currency,
     require_plausible_property_expected_return,
     require_supported_mortgage_amortization,
     require_supported_position_assignment,
@@ -85,6 +87,15 @@ def _validate_position_projection_or_422(
         require_plausible_property_expected_return(
             position_type, asset_expected_return_bps,
         )
+    except WealthPositionSemanticsError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+def _require_known_currency_or_422(db: Session, currency) -> None:
+    """H285-15: nur Waehrungen, die die Oberflaeche anbietet (Ersatzkurs oder
+    erfasster Kurs); nur beim Schreiben."""
+    try:
+        require_known_currency(db, currency)
     except WealthPositionSemanticsError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -447,6 +458,14 @@ def _normalize_goal_payload(data: dict, existing: Goal | None = None) -> dict:
                 "entweder laufend ohne Enddatum oder endlich mit Enddatum."
             ),
         )
+    # H285-15: ein aus dem Zieldatum abgeleiteter Horizont ueber 100 Jahre
+    # scheiterte erst am DB-CHECK (generische Datenbankmeldung). Nur geprueft,
+    # wenn sich der Horizont mit diesem Schreibvorgang aendert.
+    if payload["horizon_years"] != getattr(existing, "horizon_years", None):
+        try:
+            require_goal_horizon_in_range(payload["horizon_years"])
+        except WealthPositionSemanticsError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     payload["start_date"] = start_date
     payload["target_date"] = target_date
     _validate_goal_payload_semantics(payload, existing)
@@ -1067,6 +1086,7 @@ def create_wealth_position(
     require_property_write_allowed(data.get("position_type"), data)
     require_mortgage_type_allowed(data.get("position_type"), data.get("mortgage_type"))
     client = get_client_for_user_or_404(client_id, db, current_user)
+    _require_known_currency_or_422(db, data.get("currency"))
     now = _now()
     # Convert booleans to integers for SQLite
     for bool_field in ("pension_wef_possible", "is_available_for_goal_funding"):
@@ -1119,6 +1139,8 @@ def update_wealth_position(
     ).first()
     if not wp:
         raise HTTPException(status_code=404, detail="Vermögensposition nicht gefunden")
+    if "currency" in updates:
+        _require_known_currency_or_422(db, updates["currency"])
     _validate_position_projection_or_422(
         wp.position_type,
         updates.get("assignment", wp.assignment),
@@ -1257,6 +1279,7 @@ def create_cashflow(
     payload = body.model_dump()
     enforce_data_classification(payload.pop("data_classification", None))
     client = get_client_for_user_or_404(client_id, db, current_user)
+    _require_known_currency_or_422(db, payload.get("currency"))
     now = _now()
     data = _normalize_cashflow_payload(payload)
     _validate_no_mortgage_amortization_double_count(client_id, data, db)
@@ -1316,6 +1339,8 @@ def update_cashflow(
     ).first()
     if not cf:
         raise HTTPException(status_code=404, detail="Cashflow nicht gefunden")
+    if "currency" in updates:
+        _require_known_currency_or_422(db, updates["currency"])
     updates = _normalize_cashflow_payload(updates, cf)
     _validate_no_mortgage_amortization_double_count(client_id, updates, db, existing=cf)
     for field, value in updates.items():

@@ -10,6 +10,11 @@ same time.
 from __future__ import annotations
 
 import unicodedata
+from datetime import date
+
+from sqlalchemy import text
+
+from services.currency.fx_rates import DEFAULT_FX_RATES
 
 
 DIRECT_REAL_ESTATE_POSITION_TYPE = "Immobilien"
@@ -226,3 +231,114 @@ def require_supported_position_assignment(position_type, assignment) -> None:
         raise WealthPositionSemanticsError(
             "Hypotheken müssen als 'Verbindlichkeit' geführt werden."
         )
+
+
+# --- H285-15: Eingabepruefung beim Schreiben (nicht beim Lesen) ---------------
+# Gleiche Regeln fuer Vermoegenspositionen, Zahlungsstroeme und Ziele; alte
+# Zeilen mit solchen Werten bleiben lesbar (Response-Schemas pruefen nicht).
+
+# Hoechstbetrag je Betrag (CHF 100 Mia.) -- dieselbe Grenze wie
+# current_value_rappen der Vermoegensposition (Tippfehler mit Zusatznullen).
+MAX_INPUT_AMOUNT_RAPPEN = 10_000_000_000_000
+# Hypothekarzins hoechstens 15 % p.a. (gleiche Obergrenze wie der Zins der
+# Vorsorgeposition, pension_interest_rate_bps).
+MAX_MORTGAGE_INTEREST_RATE_BPS = 1_500
+# Renditeziel hoechstens 20 % p.a.; kein Anlagemix der Hausmatrix erwartet
+# auch nur annaehernd so viel.
+MAX_TARGET_RETURN_BPS = 2_000
+# Zeithorizont eines Ziels: DB-CHECK goals.horizon_years BETWEEN 0 AND 100.
+MAX_GOAL_HORIZON_YEARS = 100
+
+
+def require_label(value, *, required: bool = True):
+    """Bezeichnung ohne Leerraum am Rand; leer ist nicht zulaessig."""
+    if value is None and not required:
+        return None
+    text = str(value or "").strip()
+    if not text:
+        raise WealthPositionSemanticsError("Bitte eine Bezeichnung eingeben.")
+    return text
+
+
+def require_currency_format(value):
+    """Dreistelliger ISO-Waehrungscode in Grossbuchstaben (wie die Auswahl der
+    Oberflaeche); ``None`` bleibt ``None`` (Teil-Update)."""
+    if value is None:
+        return None
+    text = str(value)
+    if len(text) != 3 or not ("A" <= text[0] <= "Z" and "A" <= text[1] <= "Z" and "A" <= text[2] <= "Z"):
+        raise WealthPositionSemanticsError(
+            f"Ungültige Währung {value!r}: bitte einen dreistelligen ISO-Code in Grossbuchstaben "
+            "angeben (z. B. CHF, EUR, USD)."
+        )
+    return text
+
+
+def require_known_currency(db, value) -> None:
+    """Waehrung muss eine der Waehrungen sein, die die Oberflaeche anbietet:
+    die Waehrungen mit Ersatzkurs (``DEFAULT_FX_RATES``) und jede Waehrung mit
+    aktuell erfasstem Kurs (``GET /fx-rates/current``)."""
+    if value is None:
+        return
+    code = require_currency_format(value)
+    if code in DEFAULT_FX_RATES:
+        return
+    found = db.execute(
+        text("SELECT 1 FROM fx_rates WHERE currency = :c AND is_current = 1 LIMIT 1"), {"c": code},
+    ).first()
+    if found is None:
+        raise WealthPositionSemanticsError(
+            f"Die Währung {code} ist in Ares nicht erfasst. Bitte eine angebotene Währung wählen "
+            "oder zuerst einen Wechselkurs für diese Währung erfassen lassen."
+        )
+
+
+def require_amount_in_range(value, *, label: str = "Der Betrag"):
+    if value is None:
+        return None
+    if int(value) > MAX_INPUT_AMOUNT_RAPPEN:
+        raise WealthPositionSemanticsError(f"{label} darf höchstens 100 Milliarden betragen.")
+    return value
+
+
+def require_valuation_date_not_future(value):
+    """Bewertungsdatum (ISO) darf nicht nach heute (Prozess-Kalendertag) liegen."""
+    if value in (None, ""):
+        return value
+    try:
+        parsed = date.fromisoformat(str(value)[:10])
+    except ValueError:
+        return value  # Formatfehler meldet der ISO-Datumsvalidator
+    if parsed > date.today():
+        raise WealthPositionSemanticsError("Das Bewertungsdatum darf nicht in der Zukunft liegen.")
+    return value
+
+
+def require_mortgage_rate_in_range(value):
+    if value is None:
+        return None
+    if int(value) > MAX_MORTGAGE_INTEREST_RATE_BPS:
+        raise WealthPositionSemanticsError(
+            f"Der Hypothekarzins darf höchstens {MAX_MORTGAGE_INTEREST_RATE_BPS // 100} % p.a. betragen."
+        )
+    return value
+
+
+def require_target_return_in_range(value):
+    if value is None:
+        return None
+    if int(value) > MAX_TARGET_RETURN_BPS:
+        raise WealthPositionSemanticsError(
+            f"Die Zielrendite darf höchstens {MAX_TARGET_RETURN_BPS // 100} % p.a. betragen."
+        )
+    return value
+
+
+def require_goal_horizon_in_range(value):
+    if value is None:
+        return None
+    if int(value) > MAX_GOAL_HORIZON_YEARS:
+        raise WealthPositionSemanticsError(
+            f"Der Zeithorizont darf höchstens {MAX_GOAL_HORIZON_YEARS} Jahre betragen."
+        )
+    return value
