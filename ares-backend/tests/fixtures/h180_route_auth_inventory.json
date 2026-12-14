@@ -161,7 +161,7 @@
   ],
   "DELETE /product-universe/{entry_id}": [
    "get_current_user",
-   "require_admin"
+   "require_product_data_manager"
   ],
   "DELETE /products/sustainability/attributes/{attribute_id}": [
    "get_current_user",
@@ -209,11 +209,11 @@
   ],
   "GET /admin/prices/mapping-gaps": [
    "get_current_user",
-   "require_admin"
+   "require_product_data_manager"
   ],
   "GET /admin/prices/status": [
    "get_current_user",
-   "require_admin"
+   "require_product_data_manager"
   ],
   "GET /admin/reference-packages": [
    "get_current_user",
@@ -733,7 +733,7 @@
   ],
   "GET /product-universe": [
    "get_current_user",
-   "require_admin"
+   "require_product_data_manager"
   ],
   "GET /product-universe/readiness": [
    "get_current_user",
@@ -741,7 +741,7 @@
   ],
   "GET /products": [
    "get_current_user",
-   "require_client_flow_reader"
+   "require_product_catalog_reader"
   ],
   "GET /products/eligibility-drafts": [
    "get_current_user",
@@ -749,19 +749,19 @@
   ],
   "GET /products/evidence/overview": [
    "get_current_user",
-   "require_admin"
+   "require_product_data_manager"
   ],
   "GET /products/export/csv": [
    "get_current_user",
-   "require_admin"
+   "require_product_data_manager"
   ],
   "GET /products/import/csv/template": [
    "get_current_user",
-   "require_admin"
+   "require_product_data_manager"
   ],
   "GET /products/market-data/status": [
    "get_current_user",
-   "require_admin"
+   "require_product_data_manager"
   ],
   "GET /products/sustainability/attributes": [
    "get_current_user",
@@ -868,7 +868,7 @@
   ],
   "POST /admin/prices/refresh": [
    "get_current_user",
-   "require_admin"
+   "require_product_data_manager"
   ],
   "POST /admin/reference-packages/import": [
    "get_current_user",
@@ -1413,23 +1413,23 @@
   ],
   "POST /product-universe": [
    "get_current_user",
-   "require_admin"
+   "require_product_data_manager"
   ],
   "POST /products": [
    "get_current_user",
-   "require_admin"
+   "require_product_data_manager"
   ],
   "POST /products/eodhd/apply": [
    "get_current_user",
-   "require_admin"
+   "require_product_data_manager"
   ],
   "POST /products/eodhd/auto-apply": [
    "get_current_user",
-   "require_admin"
+   "require_product_data_manager"
   ],
   "POST /products/eodhd/resolve": [
    "get_current_user",
-   "require_admin"
+   "require_product_data_manager"
   ],
   "POST /products/evidence/{evidence_id}/retire": [
    "get_current_user",
@@ -1441,23 +1441,23 @@
   ],
   "POST /products/import": [
    "get_current_user",
-   "require_admin"
+   "require_product_data_manager"
   ],
   "POST /products/import/csv": [
    "get_current_user",
-   "require_admin"
+   "require_product_data_manager"
   ],
   "POST /products/openfigi/apply": [
    "get_current_user",
-   "require_admin"
+   "require_product_data_manager"
   ],
   "POST /products/openfigi/auto-apply": [
    "get_current_user",
-   "require_admin"
+   "require_product_data_manager"
   ],
   "POST /products/openfigi/resolve": [
    "get_current_user",
-   "require_admin"
+   "require_product_data_manager"
   ],
   "POST /products/sustainability/attributes/approve": [
    "get_current_user",
@@ -1489,7 +1489,7 @@
   ],
   "POST /products/{product_id}/evidence": [
    "get_current_user",
-   "require_admin"
+   "require_product_data_manager"
   ],
   "POST /products/{product_id}/evidence/approve": [
    "get_current_user",
@@ -1647,7 +1647,7 @@
   ],
   "PUT /product-universe/{entry_id}": [
    "get_current_user",
-   "require_admin"
+   "require_product_data_manager"
   ],
   "PUT /products/sustainability/standards/{category}": [
    "get_current_user",
@@ -1655,11 +1655,11 @@
   ],
   "PUT /products/{product_id}": [
    "get_current_user",
-   "require_admin"
+   "require_product_data_manager"
   ],
   "PUT /products/{product_id}/market-override": [
    "get_current_user",
-   "require_admin"
+   "require_product_data_manager"
   ],
   "PUT /protocol-bausteine/{baustein_id}": [
    "get_current_user",

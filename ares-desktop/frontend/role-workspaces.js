@@ -14,6 +14,11 @@
  *   - portfolio_management (PM/CIO): Kapitalmarktannahmen, Jurisdiktionen
  *     (lesen, CMA-Kandidat berechnen und freigeben) und IC-Freigabe der
  *     Referenzpakete (vorbereiten, einreichen, als zweite Person freigeben).
+ *     H285-11 (Owner-Entscheid): dazu die Pflege der Produktdaten -- Kurse &
+ *     Mapping, Override, Fonds-Universum und Produktnachweise (Entwuerfe
+ *     erfassen). Freigaben (Eignung, Nachweise) und das Schliessen
+ *     freigegebener Nachweise bleiben beim Admin bzw. der Pruefperson
+ *     ("admin_only_endpoints": die Oberflaeche bietet sie dem PM nicht an).
  *   - super_admin (Plattform-Betreiber): genau der Schattenvergleich (Server:
  *     nur super_admin). Firmen-Bereiche bleiben beim Firmen-Admin; ob der
  *     Betreiber ueber require_admin weitere Firmen-Pfade braucht, ist eine
@@ -34,12 +39,12 @@
       "sec-health": {"roles": ["admin"], "endpoints": ["GET /admin/system/compliance", "GET /admin/system/backups", "GET /admin/system/paths"]},
       "sec-shadow-comparison-aggregate": {"roles": ["super_admin"], "endpoints": ["GET /admin/system/shadow-comparison-aggregate"]},
       "sec-audit": {"roles": ["admin"], "endpoints": ["GET /admin/system/audit-log"]},
-      "sec-markt": {"roles": ["admin"], "endpoints": ["GET /admin/prices/status", "GET /admin/prices/mapping-gaps", "POST /admin/prices/refresh"]},
+      "sec-markt": {"roles": ["admin", "portfolio_management"], "endpoints": ["GET /admin/prices/status", "GET /admin/prices/mapping-gaps", "POST /admin/prices/refresh", "GET /products/market-data/status"]},
       "sec-market-data": {"roles": ["admin"], "endpoints": ["GET /admin/market-data/status"]},
-      "sec-override": {"roles": ["admin"], "endpoints": ["GET /products", "PUT /products/{product_id}"]},
+      "sec-override": {"roles": ["admin", "portfolio_management"], "endpoints": ["GET /products", "PUT /products/{product_id}", "PUT /products/{product_id}/market-override"]},
       "sec-returns": {"roles": ["admin"], "endpoints": ["GET /admin/system/annual-returns", "POST /admin/system/annual-returns/backfill"]},
       "sec-acprices": {"roles": ["admin"], "endpoints": ["GET /admin/system/asset-class-prices/status", "POST /admin/system/asset-class-prices/backfill"]},
-      "sec-product-universe": {"roles": ["admin"], "endpoints": ["GET /product-universe", "POST /product-universe", "GET /products"]},
+      "sec-product-universe": {"roles": ["admin", "portfolio_management"], "endpoints": ["GET /product-universe", "POST /product-universe", "PUT /product-universe/{entry_id}", "DELETE /product-universe/{entry_id}", "GET /products", "POST /products", "PUT /products/{product_id}", "POST /products/import/csv", "GET /products/import/csv/template", "GET /products/export/csv"], "admin_only_endpoints": ["GET /products/eligibility-drafts", "POST /products/{product_id}/eligibility-rule/approve"]},
       "sec-jurisdictions": {"roles": ["admin", "portfolio_management"], "endpoints": ["GET /jurisdictions", "GET /jurisdictions/{code}", "POST /jurisdictions/{code}/cma/compute-candidate"], "admin_only_actions": ["adminEditJurisdiction", "adminSaveJurisdiction", "adminCancelEditJurisdiction"]},
       "sec-home-bias-defaults": {"roles": ["admin"], "endpoints": ["GET /jurisdictions/{code}/home-bias-defaults", "POST /jurisdictions/{code}/home-bias-defaults"]},
       "sec-cma": {"roles": ["admin", "portfolio_management"], "endpoints": ["GET /capital-market-assumptions/current", "PUT /capital-market-assumptions", "POST /capital-market-assumptions/{id}/approve", "GET /jurisdictions"]},
@@ -59,7 +64,7 @@
       "sec-dual-control": {"roles": ["admin"], "endpoints": ["GET /admin/dual-control/requests", "POST /admin/dual-control/requests", "POST /admin/dual-control/requests/{request_id}/approve", "POST /admin/dual-control/requests/{request_id}/reject"], "module": "dual-control.js"},
       "sec-owner-content": {"roles": ["admin"], "endpoints": ["GET /compliance/owner-content", "POST /compliance/owner-content"], "module": "owner-content.js"},
       "sec-privacy-gov": {"roles": ["admin"], "endpoints": ["GET /privacy/owner-fields", "GET /privacy/processing-register", "GET /privacy/egress-manifest"], "module": "privacy-governance.js"},
-      "sec-product-evidence": {"roles": ["admin"], "endpoints": ["GET /products/evidence/overview", "POST /products/evidence/{evidence_id}/revoke"], "module": "product-evidence.js"}
+      "sec-product-evidence": {"roles": ["admin", "portfolio_management"], "endpoints": ["GET /products/evidence/overview", "POST /products/{product_id}/evidence"], "admin_only_endpoints": ["POST /products/{product_id}/evidence/approve", "POST /products/evidence/{evidence_id}/retire", "POST /products/evidence/{evidence_id}/revoke"], "module": "product-evidence.js"}
     },
     "runtime_access": {
       "GET /products": {"roles": ["advisor", "readonly"], "kind": "runtime_read", "reason": "Produktauswahl, Portfolio und Kundendokumente im Beratungsfluss (wirksamer Katalog, keine Verwaltung)"},
@@ -75,7 +80,7 @@
     },
     "start_sections": {"admin": "sec-health", "portfolio_management": "sec-cma", "super_admin": "sec-shadow-comparison-aggregate"},
     "role_notes": {
-      "portfolio_management": "Portfolio Management: Kapitalmarktannahmen, Jurisdiktionen und IC-Freigabe finden Sie in der System-Administration (Zahnrad oben rechts). Diese Rolle hat keine Kundensicht."
+      "portfolio_management": "Portfolio Management: Kapitalmarktannahmen, Jurisdiktionen, IC-Freigabe sowie Produkte, Produktnachweise und Kurse finden Sie in der System-Administration (Zahnrad oben rechts). Diese Rolle hat keine Kundensicht."
     }
   };
   /* ROLE-WORKSPACES-END */

@@ -168,8 +168,40 @@ def _visible(role: str) -> set[str]:
 
 
 def test_portfolio_management_reaches_its_reference_data_work():
+    # H285-11: dazu die Pflege der Produktdaten (Kurse & Mapping, Override, Fonds-Universum, Produktnachweise).
     assert _visible("portfolio_management") == {
-        "sec-cma", "sec-cma-rv", "sec-cma-inf", "sec-cma-sub", "sec-jurisdictions", "sec-refpkg"}
+        "sec-cma", "sec-cma-rv", "sec-cma-inf", "sec-cma-sub", "sec-jurisdictions", "sec-refpkg",
+        "sec-markt", "sec-override", "sec-product-universe", "sec-product-evidence"}
+    for sec in ("sec-users", "sec-newuser", "sec-firm", "sec-fees", "sec-policy", "sec-db", "sec-audit",
+                "sec-market-data", "sec-dual-control"):
+        assert sec not in _visible("portfolio_management"), sec
+
+
+def test_h285_11_admin_only_endpoints_of_shared_product_sections_stay_refused_for_portfolio_management():
+    """Freigaben und das Schliessen freigegebener Nachweise: der Server laesst das
+    Portfolio Management nicht durch; die Tabelle weist sie als admin-only aus."""
+    routes = _routes()
+    sections = _table()["admin_sections"]
+    listed = {sec: sections[sec]["admin_only_endpoints"] for sec in ("sec-product-universe", "sec-product-evidence")}
+    assert "POST /products/{product_id}/evidence/approve" in listed["sec-product-evidence"]
+    assert "POST /products/evidence/{evidence_id}/revoke" in listed["sec-product-evidence"]
+    assert "POST /products/{product_id}/eligibility-rule/approve" in listed["sec-product-universe"]
+    for sec, endpoints in listed.items():
+        for endpoint in endpoints:
+            guards = _guards(routes[endpoint])
+            assert guards, endpoint
+            assert not all(_admits(g, "portfolio_management") for g in guards), (sec, endpoint)
+            assert all(_admits(g, "admin") for g in guards), (sec, endpoint)
+            assert endpoint not in sections[sec]["endpoints"], (sec, endpoint)
+
+
+def test_h285_11_product_evidence_module_offers_approval_only_to_approvers():
+    source = (FRONTEND / "product-evidence.js").read_text(encoding="utf-8")
+    assert "function canDraft(){ var u = user(); return isAdmin() || !!(u && u.role === 'portfolio_management'); }" in source
+    assert "function canApprove(){ return isAdmin() || isReviewer(); }" in source
+    assert "if (!canDraft()) return '';" in source
+    assert "if (item.status === 'approved' && isAdmin())" in source  # Stilllegen/Widerrufen nur Admin
+    assert source.count("id=\"pe-approve\"") == 1 and "(canApprove()" in source
 
 
 @pytest.mark.parametrize("role", ["advisor", "readonly", "compliance_reviewer", "client"])

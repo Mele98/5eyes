@@ -54,6 +54,9 @@
   function user(){ return (typeof currentUser !== 'undefined' && currentUser) ? currentUser : null; }
   function isReviewer(){ var u = user(); return !!(u && u.role === 'compliance_reviewer'); }
   function isAdmin(){ var u = user(); return !!(u && (u.role === 'admin' || u.role === 'super_admin')); }
+  // H285-11: Portfolio Management erfasst Entwuerfe; Freigabe und Schliessen bleiben bei Admin/Pruefperson.
+  function canDraft(){ var u = user(); return isAdmin() || !!(u && u.role === 'portfolio_management'); }
+  function canApprove(){ return isAdmin() || isReviewer(); }
   function body(){ return el('pe-reviewer-body') || el('sec-product-evidence'); }
   function kindLabel(kind){
     for (var i = 0; i < KINDS.length; i++) if (KINDS[i][0] === kind) return KINDS[i][1];
@@ -82,7 +85,7 @@
 
   function itemHtml(item, i){
     var actions = '';
-    if (item.status === 'draft') actions = '<input type="checkbox" data-pe-seen="' + i + '" aria-label="Gesehen">';
+    if (item.status === 'draft' && canApprove()) actions = '<input type="checkbox" data-pe-seen="' + i + '" aria-label="Gesehen">';
     if (item.status === 'approved' && isAdmin()) {
       actions = '<button class="btn bs" data-pe-close="retire:' + i + '">Stilllegen</button> '
         + '<button class="btn bs" data-pe-close="revoke:' + i + '">Widerrufen</button>';
@@ -100,7 +103,7 @@
   }
 
   function formHtml(){
-    if (!isAdmin()) return '';
+    if (!canDraft()) return '';
     return '<div class="card"><div style="font-weight:600;margin-bottom:6px">Nachweis als Entwurf erfassen</div>'
       + '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">'
       + '<div><label style="font-size:12px;color:var(--n4);display:block" for="pe-kind">Nachweisart</label><select class="fsel" id="pe-kind">'
@@ -123,8 +126,11 @@
       + '<div style="font-size:12px;color:var(--n5)">Identität: ' + esc(state.product.stable_instrument_id) + ' / Anteilsklasse: '
       + esc(state.product.share_class_id || 'keine') + '</div><table class="tbl"><thead><tr><th>Art</th><th>Status</th><th>Gültig</th>'
       + '<th>Quelle</th><th>Inhalt</th><th></th></tr></thead><tbody>' + state.items.map(itemHtml).join('') + '</tbody></table>'
-      + field('pe-attestation', 'Begründung nur bei Einzelfreigabe (genau eine freigabeberechtigte Person)')
-      + '<button class="btn bp" id="pe-approve" style="margin-top:8px">Angekreuzte Entwürfe freigeben</button></div>' + formHtml();
+      + (canApprove()
+        ? field('pe-attestation', 'Begründung nur bei Einzelfreigabe (genau eine freigabeberechtigte Person)')
+          + '<button class="btn bp" id="pe-approve" style="margin-top:8px">Angekreuzte Entwürfe freigeben</button>'
+        : '<div style="font-size:12px;color:var(--n5);margin-top:8px">Entwürfe gibt eine zweite Person frei (Administration oder Prüfperson).</div>')
+      + '</div>' + formHtml();
   }
 
   function render(){

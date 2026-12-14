@@ -32,7 +32,9 @@ import pytest
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 PW = "Testpasswort-H210-1"
 PW_FIRST = "Testpasswort-H210-Erst-1"
-PM_SECTIONS = ["asec-jurisdictions", "asec-cma", "asec-cma-rv", "asec-cma-inf", "asec-cma-sub", "asec-refpkg"]
+PM_SECTIONS = ["asec-jurisdictions", "asec-cma", "asec-cma-rv", "asec-cma-inf", "asec-cma-sub", "asec-refpkg",
+               # H285-11: Pflege der Produktdaten (asec-product-evidence haengt das Modul product-evidence.js ein)
+               "asec-markt", "asec-override", "asec-product-universe", "asec-product-evidence"]
 
 
 def _playwright_sync_api():
