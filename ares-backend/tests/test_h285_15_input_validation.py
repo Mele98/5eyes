@@ -1,16 +1,15 @@
 """H285-15: Eingabepruefung beim Schreiben von Vermoegen, Zahlungsstroemen und Zielen.
 
-Im Audit angenommen (HTTP 201): Waehrung "XXX"/"chf", Bewertungsdatum 2030,
-leere Bezeichnung, Hypothek mit 100 % Zins, Zahlungsstrom 10^16 Rappen,
-Renditeziel 500 %, Ziel-Horizont 500 Jahre (generische Datenbankmeldung).
-Jetzt: 422 mit deutscher Meldung. Alte Zeilen mit solchen Werten bleiben
+Im Audit angenommen (HTTP 201): Waehrung "XXX"/"chf", leere Bezeichnung,
+Zahlungsstrom 10^16 Rappen, Renditeziel 500 %, Ziel-Horizont 500 Jahre
+(generische Datenbankmeldung). Jetzt: 422 mit deutscher Meldung. Zukuenftiges
+Bewertungsdatum und Hypothekarzins bis 100 % bleiben zulaessig (bestehende
+Fachentscheide PROPERTY-VALUATION-001 / MORTGAGE-TERMS-001, User 2026-09-16). Alte Zeilen mit solchen Werten bleiben
 lesbar und bearbeitbar (Pruefung nur auf den gesendeten Feldern).
 
 Alle Werte sind synthetische Testwerte.
 """
 from __future__ import annotations
-
-from datetime import date, timedelta
 
 from models.wealth import Cashflow, Goal, WealthPosition
 from tests.test_e2e_thierry_goessi_walkthrough import (  # noqa: F401  (Fixtures)
@@ -73,6 +72,14 @@ def test_position_currency_must_be_offered_iso_code(api, advisor_user):
                 "nicht erfasst")
 
 
+def test_currency_without_recorded_rate_outside_iso_table_is_rejected(api, advisor_user):
+    """SGD hat nur einen Ersatzkurs (kein belegter Kurs, nicht in der
+    Rundungstabelle) -> erst nach Erfassung eines Kurses zulaessig."""
+    client_id, _ = _ids(api, advisor_user)
+    _assert_422(api.post(f"/clients/{client_id}/wealth-positions", json={**DEPOT, "currency": "SGD"}),
+                "nicht erfasst")
+
+
 def test_currency_with_recorded_rate_is_accepted(api, advisor_user, session_factory):
     from models.fx_rate import FXRate
 
@@ -83,20 +90,6 @@ def test_currency_with_recorded_rate_is_accepted(api, advisor_user, session_fact
     client_id, _ = _ids(api, advisor_user)
     resp = api.post(f"/clients/{client_id}/wealth-positions", json={**DEPOT, "currency": "ZAR"})
     assert resp.status_code == 201, resp.text[:300]
-
-
-def test_valuation_date_in_future_is_rejected(api, advisor_user):
-    client_id, _ = _ids(api, advisor_user)
-    future = (date.today() + timedelta(days=1)).isoformat()
-    body = {**DEPOT, "valuation_date": future}
-    _assert_422(api.post(f"/clients/{client_id}/wealth-positions", json=body),
-                "Das Bewertungsdatum darf nicht in der Zukunft liegen.")
-    _assert_422(api.post(f"/clients/{client_id}/wealth-positions", json={**DEPOT, "valuation_date": "2030-01-01"}),
-                "Zukunft")
-    today = api.post(f"/clients/{client_id}/wealth-positions", json={**DEPOT, "valuation_date": date.today().isoformat()})
-    assert today.status_code == 201, today.text[:300]
-    _assert_422(api.put(f"/clients/{client_id}/wealth-positions/{today.json()['id']}",
-                        json={"valuation_date": "2030-01-01"}), "Zukunft")
 
 
 def test_empty_label_is_rejected_everywhere(api, advisor_user):
@@ -111,15 +104,6 @@ def test_empty_label_is_rejected_everywhere(api, advisor_user):
     assert pos.status_code == 201 and pos.json()["label"] == "Depot B", pos.text[:300]
     _assert_422(api.put(f"/clients/{client_id}/wealth-positions/{pos.json()['id']}", json={"label": ""}),
                 "Bezeichnung")
-
-
-def test_mortgage_interest_rate_upper_bound(api, advisor_user):
-    client_id, _ = _ids(api, advisor_user)
-    _assert_422(api.post(f"/clients/{client_id}/wealth-positions",
-                         json={**MORTGAGE, "mortgage_interest_rate_bps": 10_000}),
-                "Der Hypothekarzins darf höchstens 15 % p.a. betragen.")
-    ok = api.post(f"/clients/{client_id}/wealth-positions", json={**MORTGAGE, "mortgage_interest_rate_bps": 1_500})
-    assert ok.status_code == 201, ok.text[:300]
 
 
 def test_cashflow_amount_currency_and_label(api, advisor_user):
@@ -158,7 +142,7 @@ def test_legacy_rows_with_such_values_still_load_and_stay_editable(api, advisor_
         db.add(WealthPosition(
             id="wp-legacy", client_id=client_id, label="", position_type="Hypothek",
             assignment="Verbindlichkeit", current_value_rappen=100_000_00, currency="XXX",
-            valuation_date="2030-01-01", mortgage_interest_rate_bps=10_000, is_active=1,
+            is_active=1,
             created_at=NOW, updated_at=NOW,
         ))
         db.add(Cashflow(

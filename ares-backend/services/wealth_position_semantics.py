@@ -10,11 +10,10 @@ same time.
 from __future__ import annotations
 
 import unicodedata
-from datetime import date
 
 from sqlalchemy import text
 
-from services.currency.fx_rates import DEFAULT_FX_RATES
+from core.presentation_rounding import CURRENCY_EXPONENTS
 
 
 DIRECT_REAL_ESTATE_POSITION_TYPE = "Immobilien"
@@ -240,9 +239,6 @@ def require_supported_position_assignment(position_type, assignment) -> None:
 # Hoechstbetrag je Betrag (CHF 100 Mia.) -- dieselbe Grenze wie
 # current_value_rappen der Vermoegensposition (Tippfehler mit Zusatznullen).
 MAX_INPUT_AMOUNT_RAPPEN = 10_000_000_000_000
-# Hypothekarzins hoechstens 15 % p.a. (gleiche Obergrenze wie der Zins der
-# Vorsorgeposition, pension_interest_rate_bps).
-MAX_MORTGAGE_INTEREST_RATE_BPS = 1_500
 # Renditeziel hoechstens 20 % p.a.; kein Anlagemix der Hausmatrix erwartet
 # auch nur annaehernd so viel.
 MAX_TARGET_RETURN_BPS = 2_000
@@ -275,13 +271,14 @@ def require_currency_format(value):
 
 
 def require_known_currency(db, value) -> None:
-    """Waehrung muss eine der Waehrungen sein, die die Oberflaeche anbietet:
-    die Waehrungen mit Ersatzkurs (``DEFAULT_FX_RATES``) und jede Waehrung mit
-    aktuell erfasstem Kurs (``GET /fx-rates/current``)."""
+    """Waehrung muss eine von Ares gefuehrte Waehrung sein: eine ISO-Waehrung
+    der Rundungstabelle (``CURRENCY_EXPONENTS``) oder eine Waehrung mit aktuell
+    erfasstem Kurs. Bewusst nicht die Ersatzkurse (``DEFAULT_FX_RATES``):
+    lenient FX bleibt auf Nicht-Kundenmodule beschraenkt (N-909-01)."""
     if value is None:
         return
     code = require_currency_format(value)
-    if code in DEFAULT_FX_RATES:
+    if code in CURRENCY_EXPONENTS:
         return
     found = db.execute(
         text("SELECT 1 FROM fx_rates WHERE currency = :c AND is_current = 1 LIMIT 1"), {"c": code},
@@ -298,29 +295,6 @@ def require_amount_in_range(value, *, label: str = "Der Betrag"):
         return None
     if int(value) > MAX_INPUT_AMOUNT_RAPPEN:
         raise WealthPositionSemanticsError(f"{label} darf höchstens 100 Milliarden betragen.")
-    return value
-
-
-def require_valuation_date_not_future(value):
-    """Bewertungsdatum (ISO) darf nicht nach heute (Prozess-Kalendertag) liegen."""
-    if value in (None, ""):
-        return value
-    try:
-        parsed = date.fromisoformat(str(value)[:10])
-    except ValueError:
-        return value  # Formatfehler meldet der ISO-Datumsvalidator
-    if parsed > date.today():
-        raise WealthPositionSemanticsError("Das Bewertungsdatum darf nicht in der Zukunft liegen.")
-    return value
-
-
-def require_mortgage_rate_in_range(value):
-    if value is None:
-        return None
-    if int(value) > MAX_MORTGAGE_INTEREST_RATE_BPS:
-        raise WealthPositionSemanticsError(
-            f"Der Hypothekarzins darf höchstens {MAX_MORTGAGE_INTEREST_RATE_BPS // 100} % p.a. betragen."
-        )
     return value
 
 

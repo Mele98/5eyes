@@ -24,12 +24,10 @@ from services.wealth_position_semantics import (
     require_currency_format,
     require_goal_horizon_in_range,
     require_label,
-    require_mortgage_rate_in_range,
     require_supported_mortgage_amortization,
     require_supported_position_assignment,
     require_plausible_property_expected_return,
     require_target_return_in_range,
-    require_valuation_date_not_future,
 )
 
 
@@ -250,10 +248,9 @@ class WealthPositionCreate(BaseModel):
     @field_validator("valuation_date")
     @classmethod
     def validate_valuation_date(cls, value):
-        value = _require_valid_iso_date_or_none(value, field_name="valuation_date")
-        return _input_rule(require_valuation_date_not_future, value)
+        return _require_valid_iso_date_or_none(value, field_name="valuation_date")
 
-    # H285-15: Bezeichnung, Waehrung, Hypothekarzins.
+    # H285-15: Bezeichnung, Waehrung.
     @field_validator("label")
     @classmethod
     def validate_label(cls, value):
@@ -263,11 +260,6 @@ class WealthPositionCreate(BaseModel):
     @classmethod
     def validate_currency(cls, value):
         return _input_rule(require_currency_format, value)
-
-    @field_validator("mortgage_interest_rate_bps")
-    @classmethod
-    def validate_mortgage_rate(cls, value):
-        return _input_rule(require_mortgage_rate_in_range, value)
 
     @model_validator(mode="after")
     def validate_depot_alloc(self):
@@ -483,10 +475,9 @@ class WealthPositionUpdate(BaseModel):
     @field_validator("valuation_date")
     @classmethod
     def validate_valuation_date(cls, value):
-        value = _require_valid_iso_date_or_none(value, field_name="valuation_date")
-        return _input_rule(require_valuation_date_not_future, value)
+        return _require_valid_iso_date_or_none(value, field_name="valuation_date")
 
-    # H285-15: Bezeichnung, Waehrung, Hypothekarzins.
+    # H285-15: Bezeichnung, Waehrung.
     @field_validator("label")
     @classmethod
     def validate_label(cls, value):
@@ -496,11 +487,6 @@ class WealthPositionUpdate(BaseModel):
     @classmethod
     def validate_currency(cls, value):
         return _input_rule(require_currency_format, value)
-
-    @field_validator("mortgage_interest_rate_bps")
-    @classmethod
-    def validate_mortgage_rate(cls, value):
-        return _input_rule(require_mortgage_rate_in_range, value)
 
 
 class WealthPositionResponse(BaseResponse):
