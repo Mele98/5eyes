@@ -30,6 +30,9 @@ CONFLICT_GOAL_INCOMPATIBLE = "CONFLICT_GOAL_INCOMPATIBLE"
 # Mehrzielkonflikt zwischen unabhaengigen Ursachen.
 CONFLICT_SHARED_BOTTLENECK = "CONFLICT_SHARED_BOTTLENECK"
 CONFLICT_DATA_INSUFFICIENT = "CONFLICT_DATA_INSUFFICIENT"
+# H285-02: die Liquiditaetsreserve beansprucht das ganze Beratungsvermoegen
+# (Strategiebasis 0). Ursache ist die Reserve, nicht ein Ziel.
+CONFLICT_RESERVE_EXCEEDS_WEALTH = "CONFLICT_RESERVE_EXCEEDS_WEALTH"
 WARN_FALLBACK = "WARN_FALLBACK"
 WARN_OVERRIDE = "WARN_OVERRIDE"
 WARN_BAND_OUTSIDE_HOUSE_MATRIX = "WARN_BAND_OUTSIDE_HOUSE_MATRIX"
@@ -59,6 +62,7 @@ ALL_CODES: tuple[str, ...] = (
     CONFLICT_GOAL_INCOMPATIBLE,
     CONFLICT_SHARED_BOTTLENECK,
     CONFLICT_DATA_INSUFFICIENT,
+    CONFLICT_RESERVE_EXCEEDS_WEALTH,
     WARN_FALLBACK,
     WARN_OVERRIDE,
     WARN_BAND_OUTSIDE_HOUSE_MATRIX,
@@ -177,6 +181,25 @@ MESSAGE_TEMPLATES: dict[str, dict[str, Any]] = {
             "Zeitrahmen."
         ),
         "actions": ("increase_savings", "extend_horizon", "adjust_goal"),
+    },
+    CONFLICT_RESERVE_EXCEEDS_WEALTH: {
+        "severity": SEVERITY_CONFLICT,
+        "title": "Liquiditätsreserve übersteigt das Beratungsvermögen",
+        "body_advisor": (
+            "Die erforderliche Liquiditätsreserve ({reserve}) ist nicht kleiner als "
+            "das Beratungsvermögen ({wealth}). Es bleibt keine investierbare "
+            "Strategiebasis: alle Soll-Beträge sind 0, und die Ziele lassen sich "
+            "deshalb nicht aus dem Anlagevermögen decken. Ursache ist die Reserve, "
+            "nicht ein einzelnes Ziel. Bitte Mindestreserve und Zielreserve in den "
+            "Strategie-Vorgaben, den kurzfristigen Liquiditätsbedarf sowie das "
+            "erfasste Beratungsvermögen prüfen."
+        ),
+        "body_client": (
+            "Die vorgesehene Liquiditätsreserve ist höher als das Vermögen, das wir "
+            "für Sie anlegen. Es bleibt deshalb kein Betrag zum Anlegen. Wir sollten "
+            "gemeinsam die Höhe der Reserve prüfen."
+        ),
+        "actions": ("review_constraints",),
     },
     WARN_FALLBACK: {
         "severity": SEVERITY_WARNING,
@@ -404,8 +427,12 @@ def classify_messages(
     Dadurch kann /current/payload ohne neuen Solver-Lauf dieselben Messages
     rekonstruieren.
     """
-    del mandate  # reserved for later mandate-level data checks
     messages: list[dict[str, Any]] = []
+    # H285-02: Reserve >= Beratungsvermoegen -> Strategiebasis 0. Diese Meldung
+    # steht vor allen Zielmeldungen (das Banner zeigt den ersten Konflikt).
+    reserve_message = _reserve_exceeds_wealth_message(allocation, mandate)
+    if reserve_message is not None:
+        messages.append(reserve_message)
     status = str(optimization_status or _get(allocation, "optimization_status") or "")
     limiting_factor = str(_get(allocation, "limiting_factor") or "")
     if status == "fallback_house_matrix":
@@ -483,6 +510,11 @@ def classify_messages(
         row for row in priority_rows
         if str(row.get("status") or "") == "nicht_erreichbar"
     ]
+    if reserve_message is not None and not_reachable:
+        # H285-02: ohne Strategiebasis sind die Ziele wegen der Reserve nicht
+        # erreichbar. Eine Zielmeldung ("Zielbetrag, Sparrate, Zeitrahmen")
+        # wuerde die falsche Ursache nennen.
+        return _dedupe_messages(messages)
     tight_rows = [
         row for row in priority_rows
         if str(row.get("status") or "") == "knapp"
@@ -536,6 +568,39 @@ def classify_messages(
         messages.append(format_message(OK_COMFORTABLE))
 
     return _dedupe_messages(messages)
+
+
+def _reserve_exceeds_wealth_message(allocation: Any, mandate: Any) -> dict[str, Any] | None:
+    """H285-02: Konfliktmeldung, wenn die Reserve die Strategiebasis auf 0 setzt.
+
+    Liest nur persistierte Werte der Allokation (``*_at_generation_rappen``):
+    Strategiebasis = Beratungsvermoegen - Reserve ausserhalb der Allokation.
+    Fehlt einer der Werte (Altbestand, Schattenlauf), gibt es keine Meldung.
+    """
+    wealth = _int_or_none(_get(allocation, "advisory_wealth_at_generation_rappen"))
+    external = _int_or_none(_get(allocation, "external_reserve_at_generation_rappen"))
+    if wealth is None or external is None or wealth <= 0 or external < wealth:
+        return None
+    needed = _int_or_none(_get(allocation, "reserve_needed_at_generation_rappen"))
+    currency = str(_get(mandate, "base_currency") or "CHF").strip().upper() or "CHF"
+    return format_message(
+        CONFLICT_RESERVE_EXCEEDS_WEALTH,
+        reserve=_format_amount(max(external, needed or 0), currency),
+        wealth=_format_amount(wealth, currency),
+    )
+
+
+def _int_or_none(value: Any) -> int | None:
+    try:
+        return None if value is None else int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _format_amount(rappen: int, currency: str) -> str:
+    """Ganzer Betrag mit Tausender-Apostroph, z.B. ``CHF 1'097'000``."""
+    whole = (2 * abs(int(rappen)) + 100) // 200
+    return f"{currency} " + f"{whole:,}".replace(",", "'")
 
 
 def _single_shared_failure_event(rows: list[dict]) -> str | None:
