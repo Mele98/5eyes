@@ -1446,7 +1446,7 @@ from services.portfolio_engine_payload import (  # noqa: F401,E402
     _coverage_needed_sub_asset_classes,
     resolve_product_pool,
     _goal_hardness_key,
-    _goal_projection_years,
+    _goal_projection_years, firm_has_own_product_universe,
     _goal_target_wealth_rappen,
     _goal_timing_label,
     _goal_weight,
@@ -6614,14 +6614,16 @@ def generate_recommendation_run(
     # WP2 (Engine-Wiring Jurisdiktion, 2026-07-31): einmal pro Lauf aufgeloest.
     run_context = build_run_context(mandate)  # X2b: einmal pro Lauf
     jurisdiction = run_context.jurisdiction
-    if not settings.production_mode:  # EXE-P (H-187): kein Muster-Fondskatalog in Produktion/EXE
+    # EXE-P (H-187): kein Muster-Fondskatalog in Produktion/EXE; H285-14: nie neben einem eigenen Universum
+    seed_samples = not settings.production_mode and not firm_has_own_product_universe(db, mandate)
+    if seed_samples:
         ensure_default_products(db, jurisdiction=jurisdiction)
     # 2026-08-22 (hedgingRequired-Katalogluecke): additiver Backfill, laeuft
     # unabhaengig davon ob ensure_default_products() oben tatsaechlich
     # geseedet hat (der ist idempotent pro-Produkt, nicht "Katalog leer?").
     # Gleiche Jurisdiktions-Gate wie ensure_default_products() -- die
     # HEDGED_PRODUCT_VARIANTS sind CH-spezifische Sub-Asset-Class-Namen.
-    if jurisdiction in (None, "CH") and not settings.production_mode:
+    if jurisdiction in (None, "CH") and seed_samples:
         ensure_hedged_product_variants(db)
     _normalize_preferences(preferences)  # fail-fast Vokabular; wirksam: TA-Snapshot unten
     policy, cma = ensure_runtime_reference_data(

@@ -116,7 +116,7 @@ from services.portfolio_engine import (
     _tenant_visible_products_query,
     eligible_slot_products,
     resolve_recommendation_preferences,
-    slot_choice,
+    slot_choice, firm_has_own_product_universe,
 )
 from services.product_market_data import (
     currency_mismatch_warning,
@@ -1959,6 +1959,8 @@ def _keep_default_catalog_after_evidence_block(db: Session, mandate, exc: Domain
     ginge mit der Sperre verloren -- dann liesse sich nie ein Nachweis erfassen.
     Reine Referenzdaten, kein Lauf; nie in der Produktivinstallation (H-187)."""
     if settings.production_mode or not str(exc.reason_code).startswith("PRODUCT_EVIDENCE_"):
+        return
+    if firm_has_own_product_universe(db, mandate):  # H285-14: nie Musterprodukte neben eigenen
         return
     ensure_default_products(db, jurisdiction=build_run_context(mandate).jurisdiction)
     db.commit()

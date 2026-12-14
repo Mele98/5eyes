@@ -128,6 +128,7 @@ from core import sustainability_preference as _sustainability
 from core.product_evidence import bound_rate_terms, bound_term
 from models.mandates import Mandate
 from models.review import Product, ProductUniverseEntry
+from models.tenant import DEFAULT_TENANT_ID
 from models.wealth import Goal
 from services.calendar_horizon import calendar_years_until
 from services.cashflow_timeline import future_value_with_cashflow_series, normalize_frequency
@@ -1840,6 +1841,22 @@ def _tenant_visible_products_query(db: Session, mandate: Mandate):
         Product.is_active == 1,
         (Product.tenant_id.is_(None)) | (Product.tenant_id == tenant_id),
     )
+
+
+def firm_has_own_product_universe(db: Session, mandate: Mandate) -> bool:
+    """H285-14: fuehrt die Firma des Mandats ein eigenes Produktuniversum?
+
+    Ja, sobald sie mindestens ein eigenes Produkt erfasst hat (auch inaktiv:
+    eine bewusste Pflegeentscheidung) oder eine Positivliste fuehrt. Dann legt
+    der Empfehlungslauf im Entwicklungs-/Demobetrieb KEINEN Muster-Fondskatalog
+    an: die globalen «Musterprodukt ...»-Zeilen standen sonst ungefragt und
+    ohne Nachweis neben den eigenen Produkten, und ihre Kuerzel gingen in die
+    Preisabfrage. Gleiche Mandanten-Aufloesung wie die Positivliste."""
+    tenant_id = getattr(mandate, "tenant_id", None) or DEFAULT_TENANT_ID
+    if db.query(Product.id).filter(Product.tenant_id == tenant_id, Product.deleted_at.is_(None)).first() is not None:
+        return True
+    return db.query(ProductUniverseEntry.id).filter(
+        ProductUniverseEntry.tenant_id == tenant_id, ProductUniverseEntry.deleted_at.is_(None)).first() is not None
 
 
 def _filter_products_by_universe(
