@@ -1,5 +1,5 @@
 from pathlib import Path
-from tests.monolith_source import read_frontend_sources, read_monolith_bundle  # H3/I-04: inkl. ausgelagerter Teile
+from tests.monolith_source import read_monolith_bundle  # H3/I-04: inkl. ausgelagerter Teile
 
 
 HTML_PATH = Path(__file__).resolve().parents[2] / "ares-desktop" / "frontend" / "ares.html"
@@ -36,8 +36,8 @@ def test_risk_answer_options_do_not_expose_points_to_clients():
 def test_risk_summary_and_override_controls_remain_visible():
     html = read_monolith_bundle()
 
-    # H285-06: der Satz liegt im eigenstaendigen Modul risk-score-display.js.
-    assert "Final zählt immer der tiefere Wert" in read_frontend_sources()
+    # H285-06: der Satz liegt im Modul risk-score-display.js (Lader: desktop-api.js).
+    assert "Final zählt immer der tiefere Wert" in (HTML_PATH.parent / "risk-score-display.js").read_text(encoding="utf-8")
     assert 'id="overr-badge"' in html
     assert "Risikoprofil speichern" in html
     assert "Empfohlene Anlagestrategie" in html

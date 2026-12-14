@@ -87,6 +87,20 @@ def test_module_is_presentation_only():
     assert "Math." not in code and "toFixed" not in code
 
 
+def test_module_meets_the_global_frontend_rules():
+    """Das Modul wird ueber desktop-api.js geladen (nicht ueber ares.html) und liegt
+    damit ausserhalb der Bundle-Waechter -- deren Regeln gelten hier direkt."""
+    import re
+
+    code = _code()
+    assert not re.search(r"\b(alert|confirm|prompt)\s*\(", code)  # keine nativen Dialoge
+    assert "CHF" not in code and "EUR" not in code  # keine Waehrungsliterale
+    # echte Umlaute in sichtbaren Texten (keine Umschrift)
+    assert not re.search(r"(ueber|fuer|Faehig|faehig|zaehl|gewaehl|Aenderung|bestaetig)", code), code
+    # keine Schrift unter 12px
+    assert all(int(size) >= 12 for size in re.findall(r"font-size:(\d+)px", code))
+
+
 def test_monolith_no_longer_labels_the_override_as_calculated():
     bundle = read_monolith_bundle()
     assert "AresRiskScoreDisplay.render(result" in bundle
