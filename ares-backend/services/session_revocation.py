@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from sqlalchemy import or_, select, update
@@ -151,3 +151,117 @@ def revoke_all_sessions(
     # Identity-Map nachziehen (Core-UPDATE aktualisiert geladene Objekte nicht).
     db.expire_all()
     return outcome
+
+# ---------------------------------------------------------------------------
+# C-H225-03: serverseitige Leerlaufgrenze einer Anmeldesitzung (ASVS V3.3.2 L2).
+#
+# Vorher galt die 30-Minuten-Grenze nur in der Oberflaeche (session-security.js);
+# ein gestohlenes Token oder ein manipulierter Client umging sie, und ein
+# fehlgeschlagener Logout-Aufruf liess die Sitzung serverseitig weiterleben.
+#
+# Sitzung = Refresh-Token-Familie. Das Access-Token traegt deren ID im Claim
+# ``sid``. Massgeblich ist die aktive (nicht widerrufene) Zeile der Familie:
+#
+# * letzte Aktivitaet = ``last_activity_at`` (sonst ``created_at``);
+# * aelter als ``settings.session_idle_minutes`` -> Familie widerrufen, 401;
+# * Familie widerrufen/abgelaufen (Logout, Passwortwechsel, 12-h-Obergrenze) -> 401;
+# * sonst wird die Aktivitaet hoechstens alle ``session_activity_write_seconds``
+#   atomar fortgeschrieben (begrenzte Schreibfrequenz).
+#
+# Eine Token-Erneuerung (Refresh) zaehlt NICHT als Aktivitaet: der Nachfolger
+# uebernimmt den Aktivitaetszeitpunkt seines Vorgaengers (services/refresh_tokens.py).
+#
+# Access-Tokens ohne ``sid`` (Altbestand, Fehlpfad bei der Familienausstellung)
+# koennen nicht verlaengert werden: sie gelten hoechstens die Leerlauffrist ab
+# Ausstellung (``iat``).
+# ---------------------------------------------------------------------------
+
+SESSION_IDLE_EXPIRED = "SESSION_IDLE_EXPIRED"
+SESSION_ENDED = "SESSION_ENDED"
+
+
+def _iso(moment: datetime) -> str:
+    return moment.isoformat().replace("+00:00", "Z")
+
+
+def _parse(value) -> datetime | None:
+    ts = parse_iso_ts(value)
+    return datetime.fromtimestamp(ts, tz=timezone.utc) if ts is not None else None
+
+
+def idle_limit() -> timedelta:
+    return timedelta(minutes=max(1, int(settings.session_idle_minutes)))
+
+
+def last_activity(row: RefreshToken) -> datetime | None:
+    return _parse(row.last_activity_at) or _parse(row.created_at)
+
+
+def is_idle(row: RefreshToken, now: datetime | None = None) -> bool:
+    seen = last_activity(row)
+    if seen is None:
+        return True
+    return (now or datetime.now(timezone.utc)) - seen > idle_limit()
+
+
+def check_unbound_token(iat_ts) -> str | None:
+    """Token ohne Sitzungsbindung: hoechstens die Leerlauffrist ab Ausstellung."""
+    try:
+        issued = datetime.fromtimestamp(float(iat_ts), tz=timezone.utc)
+    except (TypeError, ValueError, OverflowError, OSError):
+        return SESSION_ENDED
+    if datetime.now(timezone.utc) - issued > idle_limit():
+        return SESSION_IDLE_EXPIRED
+    return None
+
+
+def check_and_touch(db: Session, user_id: str, session_id: str) -> str | None:
+    """None = Sitzung aktiv (Aktivitaet ggf. fortgeschrieben), sonst Reason-Code.
+
+    Laeuft nach der Kontobindung der Session (RLS-Kontext des Kontos)."""
+    now = datetime.now(timezone.utc)
+    row = (
+        db.query(RefreshToken)
+        .filter(
+            RefreshToken.family_id == str(session_id),
+            RefreshToken.user_id == str(user_id),
+            RefreshToken.revoked_at.is_(None),
+        )
+        .order_by(RefreshToken.created_at.desc())
+        .first()
+    )
+    if row is None:
+        return SESSION_ENDED
+    expires = _parse(row.expires_at)
+    if expires is not None and expires <= now:
+        return SESSION_ENDED
+    if is_idle(row, now):
+        revoke_session_family(db, row.family_id)
+        db.commit()
+        return SESSION_IDLE_EXPIRED
+    seen = last_activity(row)
+    write_every = timedelta(seconds=max(1, int(settings.session_activity_write_seconds)))
+    if seen is not None and now - seen >= write_every:
+        threshold = _iso(now - write_every)
+        db.execute(
+            update(RefreshToken)
+            .where(
+                RefreshToken.id == row.id,
+                RefreshToken.revoked_at.is_(None),
+                or_(RefreshToken.last_activity_at.is_(None), RefreshToken.last_activity_at < threshold),
+            )
+            .values(last_activity_at=_iso(now))
+            .execution_options(synchronize_session=False)
+        )
+        db.commit()
+    return None
+
+def revoke_session_family(db: Session, family_id: str) -> int:
+    """Alle noch aktiven Tokens einer Sitzung (Familie) widerrufen."""
+    result = db.execute(
+        update(RefreshToken)
+        .where(RefreshToken.family_id == str(family_id), RefreshToken.revoked_at.is_(None))
+        .values(revoked_at=_iso(datetime.now(timezone.utc)))
+        .execution_options(synchronize_session="fetch")
+    )
+    return int(result.rowcount or 0)
