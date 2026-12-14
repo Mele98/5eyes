@@ -61,8 +61,10 @@
       + (data.positive_list ? ' · Positivliste: ' + data.positive_list_active_entries + ' aktive Einträge' : ' · keine Positivliste')));
     (data.coverage || []).forEach(function (c) {
       if (c.verified_products) return;
-      body.appendChild(el('div', { style: 'color:var(--neg)' },
-        '• ' + c.sub_asset_class + ': ' + (c.products ? c.products + ' Produkt(e), ohne vollständigen Nachweis' : 'kein Produkt')));
+      var optional = c.required === false; /* H285-08: nur auf Kundenwunsch benoetigt, kein Sperrgrund */
+      body.appendChild(el('div', { style: 'color:' + (optional ? 'var(--n5)' : 'var(--neg)') },
+        '• ' + c.sub_asset_class + ': ' + (c.products ? c.products + ' Produkt(e), ohne vollständigen Nachweis' : 'kein Produkt')
+        + (optional ? ' (optional – nur nötig, wenn ein Kunde diesen Baustein wählt)' : '')));
     });
     (data.invalid_references || []).forEach(function (r) {
       body.appendChild(el('div', { style: 'color:var(--neg)' }, '• Ungültiger Eintrag der Positivliste: ' + (REASON[r.reason] || r.reason)));
