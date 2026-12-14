@@ -154,6 +154,7 @@ STANDALONE_FRONTEND_MODULES: dict[str, str] = {
     "presentation-rounding.js": "G7 Rundungsformatter (Policy ares-rounding/1), test_presentation_rounding_parity.py",
     "admin-house-policy.js": "H-206 Gebuehrenvereinbarung + IC-Freigabe (Referenzpakete), test_h206_frontend.py",
     "dual-control.js": "C-H260-01 Vier-Augen-Entscheide (Administration), test_h226_b5g_dual_control_ui.py",
+    "risk-score-display.js": "H285-06 Auswertung Risikoprofil: berechnet/uebersteuert getrennt (Lader: desktop-api.js), test_h285_06_override_score_display.py",
 }
 
 _JS_PATTERNS = (
