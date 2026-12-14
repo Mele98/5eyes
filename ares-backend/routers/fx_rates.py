@@ -281,6 +281,12 @@ async def upsert_fx_rates(
             ))
         if unchanged and not entry.confirm_current:
             continue  # No-op: kein neuer Beobachtungszeitpunkt ohne Bestaetigung
+        # H285-10: gleicher Wert wie die aktuelle Zeile = Bestaetigung, sonst
+        # eine Kursaenderung (auch der erste belegte Kurs statt Ersatzkurs).
+        # Die Rollenpruefung steht vor jeder fachlichen Pruefung.
+        value_unchanged = current is not None and int(current.rate_x10000) == scaled
+        if not value_unchanged and current_user.role == "advisor":
+            raise advisor_change_error(ccy)
         default_rate = DEFAULT_FX_RATES.get(ccy)
         if (
             ccy != "CHF" and not substitute and not entry.confirm_current and default_rate is not None
@@ -291,12 +297,7 @@ async def upsert_fx_rates(
                 "mit ausdruecklicher Bestaetigung 'Kurs geprueft' "
                 "(confirm_current) als belegt angenommen."
             ))
-        # H285-10: gleicher Wert wie die aktuelle Zeile = Bestaetigung, sonst
-        # eine Kursaenderung (auch der erste belegte Kurs statt Ersatzkurs).
-        value_unchanged = current is not None and int(current.rate_x10000) == scaled
         if not value_unchanged:
-            if current_user.role == "advisor":
-                raise advisor_change_error(ccy)
             reference = reference_rate_x10000(current, ccy)
             if exceeds_band(reference, scaled):
                 raise large_change_error(ccy, reference, scaled)

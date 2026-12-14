@@ -16,7 +16,6 @@ Kurse sind synthetische Testvektoren, Personen fiktiv.
 """
 from __future__ import annotations
 
-import datetime
 import json
 import sys
 from pathlib import Path
@@ -38,7 +37,7 @@ from models.review import AuditLog  # noqa: E402
 from models.users import User  # noqa: E402
 from services.auth import get_current_user  # noqa: E402
 
-NOW = datetime.datetime.now(datetime.UTC).isoformat().replace("+00:00", "Z")
+NOW = "2026-12-14T08:00:00.000Z"
 POLICY = json.dumps({"request_ttl_seconds": 3600, "roles": {"fx_rate_change": ["admin"]}})
 PEOPLE = {
     "adm-a": "admin", "adm-b": "admin", "adv": "advisor",
@@ -143,11 +142,14 @@ def test_admin_large_jump_needs_four_eyes(env):
     assert _reason(_put(call, "adm-a", "USD", 0.8711, confirm=False)) == "FX_RATE_DUAL_CONTROL_REQUIRED"
 
 
-def test_large_jump_from_substitute_rate_is_also_bounded(env):
+def test_first_attested_rate_has_no_band_but_the_next_jump_is_bounded(env):
     call, factory = env
-    # Ohne DB-Zeile gilt der Ersatzkurs USD 0.88 als letzter Kurs.
+    # Ein Ersatzkurs ist kein belegter Kurs und kein Massstab (N-909-01); den
+    # ersten belegten Kurs erfasst nur ein Admin (auditiert).
+    assert _put(call, "adm-a", "USD", 0.80).status_code == 200
+    assert _current(factory, "USD") == [8000]
     assert _reason(_put(call, "adm-a", "USD", 0.44)) == "FX_RATE_DUAL_CONTROL_REQUIRED"
-    assert _current(factory, "USD") == []
+    assert _current(factory, "USD") == [8000]
 
 
 def test_four_eyes_request_and_approval_apply_the_rate(env):

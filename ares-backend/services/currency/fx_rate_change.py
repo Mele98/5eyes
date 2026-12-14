@@ -14,7 +14,7 @@ Regeln (``PUT /fx-rates``):
   bestehenden Kurs nur mit unveraendertem Wert als geprueft bestaetigen
   (Frist erneuern, K2 E2E-04), sonst ``FX_RATE_CHANGE_ADMIN_ONLY`` (403).
 * Weicht der neue Kurs um mehr als ``FX_PLAUSIBILITY_BAND_BPS`` (10 %) vom
-  letzten Kurs ab (aktuelle Zeile, ohne Zeile der Ersatzkurs), ist er nur als
+  letzten Kurs ab (aktuelle belegte Zeile; ohne sie kein Massstab), ist er nur als
   Vier-Augen-Entscheid ``fx_rate_change`` (services.dual_control) moeglich:
   Antrag eines Admins, Freigabe durch einen zweiten. Der direkte Aufruf
   antwortet ``FX_RATE_DUAL_CONTROL_REQUIRED`` (409).
@@ -45,7 +45,7 @@ from services import dual_control
 from services.advisory_report_cache import clear_all as clear_advisory_report_cache
 from services.audit import log
 from services.auth import _effective_strict_tenant_isolation
-from services.currency.fx_rates import DEFAULT_FX_RATES, is_substitute_source, rate_x10000
+from services.currency.fx_rates import is_substitute_source, rate_x10000
 from services.tenant_context import grant_global_reference_write
 
 # Plausibilitaetsgrenze in Basispunkten (1000 = 10 %) relativ zum letzten Kurs.
@@ -63,11 +63,11 @@ def _fmt(scaled: int | None) -> str:
 
 
 def reference_rate_x10000(current: FXRate | None, currency: str) -> int | None:
-    """Letzter Kurs: aktuelle DB-Zeile, sonst der Ersatzkurs (falls vorhanden)."""
-    if current is not None:
-        return int(current.rate_x10000)
-    default = DEFAULT_FX_RATES.get(currency)
-    return rate_x10000(default, currency) if default is not None else None
+    """Letzter belegter Kurs: die aktuelle DB-Zeile. Ein Ersatzkurs ist kein
+    belegter Kurs (N-909-01: keine nachsichtigen Kurse ausserhalb der
+    Modellpfade) und deshalb kein Massstab; der erste belegte Kurs einer
+    Waehrung wird nur von einem Admin erfasst und auditiert."""
+    return int(current.rate_x10000) if current is not None else None
 
 
 def exceeds_band(reference: int | None, scaled: int) -> bool:

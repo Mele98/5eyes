@@ -58,7 +58,7 @@
       label: 'Wechselkurs ändern (mehr als 10 % Abweichung, wirkt firmenweit)',
       fields: [
         ['currency', 'Währung (z. B. USD)', 'text'],
-        ['rate', 'Neuer Kurs (CHF je Einheit, höchstens vier Dezimalen)', 'text'],
+        ['rate', 'Neuer Kurs in der Basiswährung je Einheit (höchstens vier Dezimalen)', 'text'],
         ['source', 'Quelle (z. B. Manual, Bank)', 'text'],
         ['notes', 'Begründung (optional)', 'text']
       ]
