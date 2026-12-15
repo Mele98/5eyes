@@ -14,20 +14,44 @@
 
   var PW_ID = 'm-2fa-pw';
 
+  // K-45 / UX-04: Passwort und Code je als Einheit (Label mit for/id direkt
+  // ueber seinem Feld). Vorher landete das Passwortfeld zwischen der
+  // Code-Beschriftung und dem Codefeld.
+  function unit(id, labelEl, input) {
+    var box = document.createElement('div');
+    box.id = id;
+    box.style.cssText = 'margin-bottom:8px';
+    labelEl.setAttribute('for', input.id);
+    labelEl.style.cssText = 'font-size:12px;color:var(--n4);display:block;margin-bottom:4px';
+    box.appendChild(labelEl);
+    box.appendChild(input);
+    return box;
+  }
+
   function addPasswordField() {
     var code = document.getElementById('m-2fa-code');
     if (!code || document.getElementById(PW_ID)) return;
+    var codeLabel = code.previousElementSibling;
+    if (!codeLabel || codeLabel.tagName !== 'LABEL') {
+      codeLabel = document.createElement('label');
+      codeLabel.textContent = 'Code aus der App (6-stellig)';
+    }
+    var parent = code.parentNode;
+    var anchor = document.createElement('span');
+    parent.insertBefore(anchor, codeLabel.parentNode === parent ? codeLabel : code);
+    var codeUnit = unit('m-2fa-code-unit', codeLabel, code);
+    code.style.marginBottom = '0';
     var label = document.createElement('label');
-    label.setAttribute('for', PW_ID);
     label.textContent = 'Aktuelles Passwort (zur Bestätigung)';
-    label.style.cssText = 'font-size:12px;color:var(--n4);display:block;margin-bottom:4px';
     var input = document.createElement('input');
     input.id = PW_ID;
     input.type = 'password';
     input.autocomplete = 'current-password';
-    input.style.cssText = 'width:100%;box-sizing:border-box;padding:9px 12px;border:1px solid var(--b1);border-radius:6px;font-size:14px;margin-bottom:8px';
-    code.parentNode.insertBefore(label, code);
-    code.parentNode.insertBefore(input, code);
+    input.style.cssText = 'width:100%;box-sizing:border-box;padding:9px 12px;border:1px solid var(--b1);border-radius:6px;font-size:14px';
+    var pwUnit = unit('m-2fa-pw-unit', label, input);
+    parent.insertBefore(pwUnit, anchor);
+    parent.insertBefore(codeUnit, anchor);
+    parent.removeChild(anchor);
   }
 
   function fields() {

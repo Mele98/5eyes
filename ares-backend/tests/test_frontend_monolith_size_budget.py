@@ -285,6 +285,10 @@ Trennlinie und zwei Leerzeilen entfernt, ares-main-06 kompakter: ares-main-09.js
 H-283 UX-01: Kundenantwort Nachhaltigkeit im neuen, nachgeladenen Modul
 esg-answer-summary.js; nur Texte korrigiert: ares-main-09.js 288115 B,
 ares-main-12.js 912638 B (gesenkt).
+
+K-45 (UX-04): 2FA-Einrichtung zeigt die Einrichtungsadresse nicht mehr im Klartext,
+der Schluessel steht unter "Manuell einrichten" -> ``ares-main-03.js`` gesenkt auf 161/13244;
+Ersatzcode-Anmeldung im neuen Modul ``twofa-login-backup.js`` (geladen ueber desktop-api.js).
 """
 from __future__ import annotations
 
@@ -304,7 +308,7 @@ EXTRACTED_PART_BUDGETS = {
     "aa-chart.css": (66, 5970),
     "ares-main-01.js": (23, 1153),
     "ares-main-02.js": (12, 516),
-    "ares-main-03.js": (161, 13323),
+    "ares-main-03.js": (161, 13241),
     "ares-main-04.js": (115, 10597),
     "ares-main-05.js": (95, 8239),
     "ares-main-06.js": (14, 1138),
