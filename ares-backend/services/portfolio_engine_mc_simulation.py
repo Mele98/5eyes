@@ -1405,15 +1405,19 @@ def _scope_year_step(
     cashflow_rappen: int,
     *,
     rebalance: tuple | None,
+    tax: tuple | None = None,
 ) -> None:
     """Ein Jahr eines Scope-Pfads (K-01), Schritt fuer Schritt wie der
-    Hauptpfad in ``_run_allocation_monte_carlo``: Wachstum je Bucket, Cashflow
+    Hauptpfad in ``_run_allocation_monte_carlo``: Wachstum je Bucket, Steuer
+    (A-4, ``tax`` = (Steuervertrag, Jahresindex) oder None), Cashflow
     netto (Zufluss tilgt zuerst das Defizit), dann -- nur SOLL -- Rebalancing
     mit Transaktionskosten. ``state`` = [Bucketwerte, Defizit].
     ``rebalance`` = (Modus, Ziele, Minima, Maxima, Kosten-bps) oder None."""
     values = state[0]
     for key, growth_factor in year_growth.items():
         values[key] = int(round(max(0, values[key]) * growth_factor))
+    if tax is not None:
+        _deduct_path_wealth_tax(values, state[1], tax[0], tax[1])
     state[1] += _apply_cashflow_to_bucket_values(values, int(cashflow_rappen), state[1])
     if rebalance is None:
         return
@@ -1433,6 +1437,42 @@ def _scope_year_step(
             for key in values:
                 values[key] = max(0, int(round(values[key] * (1 - cost_rappen / total_after))))
         state[0] = values
+
+
+def _deduct_path_wealth_tax(values: dict[str, int], deficit: int, tax, year_index: int) -> int:
+    """A-4 (H-283 §3): Steuer eines Pfads nach dem Wachstum, vor dem Cashflow
+    -- wie ``scenario_engine.simulate_wealth_paths`` (nur positives
+    Pfadvermoegen, Satz am eigenen Pfadvermoegen, siehe
+    ``wealth_cashflows.ReportWealthTaxContract``). Der Abzug wirkt
+    multiplikativ auf jeden Bucket (wie ``grown * drag`` im Solver), die
+    Zusammensetzung des Pfads bleibt erhalten. Gibt den abgezogenen Betrag
+    zurueck."""
+    gross = sum(values.values())
+    wealth = gross - max(0, int(deficit or 0))
+    if gross <= 0 or wealth <= 0:
+        return 0
+    amount = float(tax.annual_tax_rappen(year_index, values, wealth))
+    if amount <= 0:
+        return 0
+    factor = 1.0 - amount / gross
+    for key in values:
+        values[key] = int(round(max(0, values[key]) * factor))
+    return gross - sum(values.values())
+
+
+def _deduct_amount_from_bucket_values(values: dict[str, int], amount: int) -> int:
+    """A-4: Betrag anteilig von allen Buckets abziehen (Gesamtvermoegens-Pfad
+    traegt die Steuer seines Beratungs-Pfads). Rueckgabe: nicht gedeckter
+    Rest fuer das Defizit des Pfads."""
+    amount = max(0, int(amount))
+    gross = sum(values.values())
+    if amount <= 0 or gross <= 0:
+        return amount
+    take = min(amount, gross)
+    factor = 1.0 - take / gross
+    for key in values:
+        values[key] = int(round(max(0, values[key]) * factor))
+    return amount - (gross - sum(values.values()))
 
 
 def _goal_scope_success(
@@ -2057,7 +2097,18 @@ def _run_allocation_monte_carlo(
     total_liabilities_rappen: int = 0,
     external_foundation_projection: dict | None = None,
     reserve_release_series_rappen=None,
+    wealth_tax_contract=None,
 ) -> dict:
+    """``wealth_tax_contract`` (A-4, H-283 §3): ``wealth_cashflows.
+    ReportWealthTaxContract`` -- dieselbe Steuer wie im Optimierer (nach dem
+    Wachstum, vor dem Cashflow, nur auf positivem Pfadvermoegen) auf SOLL-,
+    IST- und Ziel-Scope-Pfaden; die Gesamtvermoegens-Pfade tragen den Betrag
+    ihres Beratungs-Pfads. Die ersetzte statische Steuerscheibe wird aus dem
+    Cashflow genommen wie in der Solver-Serie. ``None`` (kein Steuersitz bzw.
+    keine effektive Steuer): bitidentisch wie bisher, keine zusaetzliche
+    Zufallszahl. Marktkennzahlen (TWR, VaR/CVaR, Verlustwahrscheinlichkeit,
+    Max Drawdown) bleiben Marktgroessen vor Steuern, wie sie vor Cashflows
+    gemessen werden."""
     # Lazy Import (Zirkular-Import-Haertung, siehe Modul-Docstring).
     from services.portfolio_engine import (
         BUCKET_FIELDS,
@@ -2426,25 +2477,48 @@ def _run_allocation_monte_carlo(
                 target_year1_factor = target_factor
                 current_year1_factor = current_factor
 
+            # A-4: Steuer nach dem Wachstum, vor dem Cashflow (Solver-Reihenfolge).
+            target_replaced_tax = current_replaced_tax = 0
+            if wealth_tax_contract is not None:
+                tax_year = year_index - 1
+                target_tax_paid = _deduct_path_wealth_tax(
+                    target_values, target_deficit, wealth_tax_contract, tax_year,
+                )
+                current_tax_paid = _deduct_path_wealth_tax(
+                    current_values, current_deficit, wealth_tax_contract, tax_year,
+                )
+                if total_current_values is not None:
+                    total_current_deficit += _deduct_amount_from_bucket_values(
+                        total_current_values, current_tax_paid,
+                    )
+                    total_target_deficit += _deduct_amount_from_bucket_values(
+                        total_target_values, target_tax_paid,
+                    )
+                target_replaced_tax = wealth_tax_contract.replaced_tax_rappen(tax_year, current=False)
+                current_replaced_tax = wealth_tax_contract.replaced_tax_rappen(tax_year, current=True)
+
             # DECUM-DEFICIT-001: each path passes its OWN outstanding deficit
             # counter so a positive contribution nets against it debt-first,
             # matching the deterministic _simulate_bucket_path convention.
             # The four counters never cross-contaminate: each is threaded
             # through independently for its own values dict.
+            # A-4: die ersetzte statische Steuerscheibe raus wie in der
+            # Solver-Serie (``int(total) - int(tax_component)``); ohne
+            # Steuervertrag ist sie 0 und jede Zahl bitidentisch.
             current_deficit += _apply_cashflow_to_bucket_values(
-                current_values, int(contribution or 0), current_deficit
+                current_values, int(contribution or 0) - current_replaced_tax, current_deficit
             )
             target_deficit += _apply_cashflow_to_bucket_values(
                 target_values,
-                int(contribution or 0) + reserve_releases[year_index - 1],
+                int(contribution or 0) - target_replaced_tax + reserve_releases[year_index - 1],
                 target_deficit,
             )
             if total_current_values is not None:
                 total_current_deficit += _apply_cashflow_to_bucket_values(
-                    total_current_values, int(contribution or 0), total_current_deficit
+                    total_current_values, int(contribution or 0) - current_replaced_tax, total_current_deficit
                 )
                 total_target_deficit += _apply_cashflow_to_bucket_values(
-                    total_target_values, int(contribution or 0), total_target_deficit
+                    total_target_values, int(contribution or 0) - target_replaced_tax, total_target_deficit
                 )
 
             if rebalance_mode in ("bands", "calendar"):
@@ -2488,14 +2562,19 @@ def _run_allocation_monte_carlo(
                 t_state = target_scope_states[scope_idx]
                 _scope_year_step(
                     t_state, year_growth,
-                    int(contribution or 0) + reserve_releases[year_index - 1] - outflow,
+                    int(contribution or 0) - target_replaced_tax + reserve_releases[year_index - 1] - outflow,
                     rebalance=scope_rebalance,
+                    tax=None if wealth_tax_contract is None else (wealth_tax_contract, year_index - 1),
                 )
                 target_scope_by_year[scope_idx][year_index].append(
                     sum(t_state[0].values()) - t_state[1] + reserve_balance[year_index]
                 )
                 c_state = current_scope_states[scope_idx]
-                _scope_year_step(c_state, year_growth, int(contribution or 0) - outflow, rebalance=None)
+                _scope_year_step(
+                    c_state, year_growth, int(contribution or 0) - current_replaced_tax - outflow,
+                    rebalance=None,
+                    tax=None if wealth_tax_contract is None else (wealth_tax_contract, year_index - 1),
+                )
                 current_scope_by_year[scope_idx][year_index].append(sum(c_state[0].values()) - c_state[1])
             if total_current_values is not None:
                 foundation_net = (
@@ -2741,4 +2820,13 @@ def _run_allocation_monte_carlo(
         "current_goal_summaries": current_goal_summaries,
         "reserve_accounting_basis": RESERVE_ACCOUNTING_BASIS,
         "external_reserve_balance_series_rappen": reserve_balance,
+        # A-4: Steuerbasis der Zahlen oben (nur mit Steuervertrag -- ohne
+        # bleibt das Ergebnis Schluessel fuer Schluessel wie bisher).
+        **(
+            {
+                "wealth_tax_basis": wealth_tax_contract.basis_id(),
+                "wealth_tax_disclosure": wealth_tax_contract.disclosure(),
+            }
+            if wealth_tax_contract is not None else {}
+        ),
     }
