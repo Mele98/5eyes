@@ -323,7 +323,7 @@ def test_stolen_bearer_alone_cannot_rotate_recovery_codes(client, session_factor
     assert client.post("/auth/2fa/recovery/regenerate", headers=headers).status_code == 422
     wrong = client.post("/auth/2fa/recovery/regenerate", headers=headers,
                         json={"code": code, "current_password": "geraten-geraten"})
-    assert wrong.status_code == 401
+    assert wrong.status_code == 400  # K-P2: abgelehnte Eingabe, Sitzung bleibt (vorher 401)
     with session_factory() as s:
         before = s.get(User, "dieb").totp_recovery_codes
     ok = client.post("/auth/2fa/recovery/regenerate", headers=headers,
@@ -331,7 +331,7 @@ def test_stolen_bearer_alone_cannot_rotate_recovery_codes(client, session_factor
     assert ok.status_code == 200 and set(ok.json()["recovery_codes"]).isdisjoint(codes)
     replay = client.post("/auth/2fa/recovery/regenerate", headers=headers,
                          json={"code": code, "current_password": "Passwort-H219-1"})
-    assert replay.status_code == 401  # derselbe Code: hoechstens eine Rotation
+    assert replay.status_code == 400  # derselbe Code: hoechstens eine Rotation
     with session_factory() as s:
         assert s.get(User, "dieb").totp_recovery_codes != before
 
@@ -343,13 +343,13 @@ def test_enable_and_disable_require_current_password(client, session_factory, mo
     secret = client.post("/auth/2fa/setup", headers=headers).json()["secret"]
     no_pw = client.post("/auth/2fa/enable", headers=headers,
                         json={"code": totp.totp_at(secret, time.time()), "current_password": "falsch-falsch"})
-    assert no_pw.status_code == 401
+    assert no_pw.status_code == 400  # K-P2: abgelehnte Eingabe, Sitzung bleibt (vorher 401)
     headers, secret, _codes = _enable_2fa(client, "faktor")
     later = time.time() + 60
     monkeypatch.setattr(time, "time", lambda: later)
     denied = client.post("/auth/2fa/disable", headers=headers,
                          json={"code": totp.totp_at(secret, time.time()), "current_password": "falsch-falsch"})
-    assert denied.status_code == 401
+    assert denied.status_code == 400  # K-P2: abgelehnte Eingabe, Sitzung bleibt (vorher 401)
     with session_factory() as s:
         assert s.get(User, "faktor").totp_enabled
 

@@ -213,13 +213,13 @@ def test_enable_locks_out_after_repeated_wrong_codes(session_factory, monkeypatc
         db.commit()
         twofa_setup(db=db, current_user=u)
 
-        # 3 Fehlversuche (login_max_attempts=3) werden noch je mit 401
+        # 3 Fehlversuche (login_max_attempts=3) werden noch je mit 400 (K-P2, vorher 401)
         # beantwortet -- der 3. setzt den Lockout, sichtbar erst beim NAECHSTEN
         # Aufruf (check() greift vor totp_verify, analog /auth/login).
         for _ in range(3):
             with pytest.raises(Exception) as exc:
                 twofa_enable(_TwoFAReauthRequest(current_password="pw", code="000000"), db=db, current_user=u)
-            assert exc.value.status_code == 401
+            assert exc.value.status_code == 400  # K-P2: abgelehnte Eingabe (vorher 401)
 
         with pytest.raises(Exception) as exc:
             twofa_enable(_TwoFAReauthRequest(current_password="pw", code="000000"), db=db, current_user=u)
@@ -255,7 +255,7 @@ def test_disable_locks_out_after_repeated_wrong_codes(session_factory, monkeypat
         for _ in range(3):
             with pytest.raises(Exception) as exc:
                 twofa_disable(_TwoFAReauthRequest(current_password="pw", code="000000"), db=db, current_user=u)
-            assert exc.value.status_code == 401
+            assert exc.value.status_code == 400  # K-P2: abgelehnte Eingabe (vorher 401)
 
         with pytest.raises(Exception) as exc:
             twofa_disable(_TwoFAReauthRequest(current_password="pw", code="000000"), db=db, current_user=u)

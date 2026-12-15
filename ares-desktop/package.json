@@ -92,6 +92,7 @@
       "frontend/twofa-reauth.js",
       "frontend/login-password-help.js",
       "frontend/twofa-login-backup.js",
+      "frontend/password-change.js",
       "frontend/subapp-handoff.js",
       "frontend/esg-answer-summary.js",
       "frontend/strategy-statement.js",

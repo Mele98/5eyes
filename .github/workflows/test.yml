@@ -1236,6 +1236,15 @@ jobs:
         run: |
           python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/e2a-flow             --startup-timeout 300 --test-timeout 300 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_e2a_sustainability_flow.py tests/test_livetest_e2b_strategy_blocks.py tests/test_livetest_h11_exclusion_options_unstubbed.py -p no:xdist -rs --tb=short
 
+      # K-P2 (H-282): falscher 2FA-Code meldet nicht ab; freiwilliger
+      # Passwortwechsel im Kontomenue (echter Browser).
+      - name: 2FA-Fehlcode ohne Abmeldung und Passwortwechsel (K-P2, Playwright Pflicht)
+        working-directory: ares-backend
+        env:
+          ARES_REQUIRE_PLAYWRIGHT: "1"
+        run: |
+          python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/kp2-ui             --startup-timeout 300 --test-timeout 300 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_kp2_2fa_and_password_change_ui.py -p no:xdist -rs --tb=short
+
       - name: Kernkette CH Berater-Oberflaeche (K2, Playwright Pflicht)
         working-directory: ares-backend
         env:
