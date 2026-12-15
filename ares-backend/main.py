@@ -17,7 +17,7 @@ from core.middleware import (
     RequestContextMiddleware,
     install_exception_handlers,
 )
-from database import TenantDeploymentError, init_db
+from database import TenantDeploymentError, init_db, warn_if_idle_in_transaction_timeout_too_low
 from services.server_profile import http_startup_plan, start_background_jobs, stop_background_jobs, verify_server_schema
 
 # Import all models so SQLAlchemy registers them
@@ -146,6 +146,9 @@ async def lifespan(app: FastAPI):
         init_db()
     else:
         verify_server_schema()
+    # E4-7 (Audit H-284): Warnzeile, wenn PostgreSQL Verbindungen "idle in
+    # transaction" frueher beendet, als ein Generate rechnet (kein Abbruch).
+    warn_if_idle_in_transaction_timeout_too_low()
     # Tier-1-Einzelfirmen-Gate: nach Schema/Seed und vor jedem Dienst. Moduswechsel
     # nur bestaetigt und auditiert; im Modus single_company genau eine Firma
     # (count der Tenants) -- sonst bricht der Start hier ab (fail-closed).

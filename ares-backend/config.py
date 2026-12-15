@@ -709,6 +709,10 @@ class Settings(BaseSettings):
     schema_compatible_revisions: str = ""
     db_pool_size: int | None = None
     db_max_overflow: int | None = None
+    # E4-7 (Audit H-284, Lastprobe E-4): Wartezeit auf eine freie Verbindung
+    # des Pools, bevor die Anfrage mit einem Fehler endet. 30 = bisheriger fester Wert;
+    # die Betriebsdoku (docs/bank/README.md) empfiehlt fuer PostgreSQL 10.
+    db_pool_timeout_seconds: int = 30
     db_connect_timeout_seconds: int | None = None
     db_statement_timeout_ms: int | None = None
     db_lock_timeout_ms: int | None = None
@@ -1077,6 +1081,7 @@ class Settings(BaseSettings):
         return value.strip().lower().replace('-', '_').replace(' ', '_')
 
     @field_validator(
+        'db_pool_timeout_seconds',
         'log_max_bytes',
         'log_backup_count',
         'access_token_expire_minutes',

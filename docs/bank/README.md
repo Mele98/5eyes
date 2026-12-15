@@ -74,6 +74,87 @@ Während eines Rollouts nennt `SCHEMA_COMPATIBLE_REVISIONS` die zusätzlich
 freigegebenen Schema-Revisionen der laufenden Version (Expand/Contract);
 die Readiness migriert nie selbst.
 
+### Dimensionierung: Web-Prozesse, Verbindungspool und PostgreSQL (E-4)
+
+Grundlage ist die Lastprobe E-4 (Audit H-284, 15.12.2026): PostgreSQL 16 mit
+FORCE RLS, ein Web-Prozess, 2 Firmen mit je 20 Mandaten. Gemessen wurde auf
+einem Arbeitsplatzrechner. Die Zahlen sind Richtwerte, keine Serverwerte.
+
+**Was die Probe gezeigt hat**
+
+- *Generate ist Rechenzeit in einem Prozess.* Soll-Allokation und Empfehlung
+  rechnen unter der Python-Prozesssperre. Ein Web-Prozess schafft rund
+  0,12 Generates pro Sekunde, gleich ob 1 oder 4 Anfragen parallel laufen.
+  Mehr parallele Anfragen verlängern nur die Antwortzeit (Soll-Allokation
+  einzeln rund 8 s, bei 4 parallelen 35–50 s). Mehr Durchsatz gibt es nur
+  über mehrere Web-Prozesse.
+- *Generate hält seine Datenbank-Transaktion während der ganzen Rechenzeit
+  offen.* PostgreSQL führt die Verbindung so lange als «idle in transaction»
+  (gemessen bis 62 s). Beendet PostgreSQL solche Verbindungen früher, endet
+  die Anfrage mit einem Serverfehler (500). Mit einem Wert von 20 s
+  scheiterten 7 von 8 parallelen Generates; einzeln (5 s Rechenzeit) liefen
+  sie durch.
+- *Die Solver-Schranke zählt je Prozess.* `SOLVER_MAX_CONCURRENT` (Standard 4)
+  begrenzt die gleichzeitigen Berechnungen der Soll-Allokation in einem
+  Web-Prozess. Darüber antwortet Ares mit 429 und `Retry-After`.
+
+**Empfohlene Werte**
+
+| Grösse | Empfehlung | Wo einstellen |
+|---|---|---|
+| Web-Prozesse | einer je Kern, den die Berechnung nutzen darf; je Prozess 0,5–0,9 GB Arbeitsspeicher | Anzahl Web-Replikate bzw. `uvicorn --workers` |
+| Verbindungspool je Web-Prozess | 10 + 10 Überlauf | `DB_POOL_SIZE=10`, `DB_MAX_OVERFLOW=10` |
+| Wartezeit auf eine freie Verbindung | 10 s (Standard 30 s) | `DB_POOL_TIMEOUT_SECONDS=10` |
+| `max_connections` in PostgreSQL | mindestens Web-Prozesse × 20 + 10 | `postgresql.conf` |
+| Solver-Schranke bei mehreren Web-Prozessen | 1–2 je Web-Prozess | `SOLVER_MAX_CONCURRENT` |
+| `idle_in_transaction_session_timeout` | mindestens 120 s, oder für die App-Rolle abgeschaltet (0) | `DB_IDLE_IN_TRANSACTION_TIMEOUT_MS` bzw. Rolle in PostgreSQL |
+
+Erläuterungen:
+
+- **Web-Prozesse:** Gemeint sind die HTTP-Prozesse (`PROCESS_ROLE=web`),
+  nicht der Worker für Hintergrundjobs. Davon läuft weiterhin höchstens einer
+  je Schema.
+- **Pool 10 + 10:** deckt 4 gleichzeitige Generates und daneben
+  Empfehlungsläufe und PDFs mit Reserve. Eine Anfrage belegt zeitweise mehr
+  als eine Verbindung (gemessen 13–14 Verbindungen bei 8 Clients).
+  `DB_POOL_SIZE` und `DB_MAX_OVERFLOW` wirken nur im Serverprofil; ohne
+  Serverprofil gilt der feste Standardpool 5 + 10.
+- **Wartezeit 10 s:** Ist der Pool erschöpft, wartet eine Anfrage diese Zeit
+  und endet dann mit einem Fehler. Mit 10 s kommt die Antwort zeitnah; der
+  Client kann erneut anfragen.
+- **`max_connections`:** 20 je Web-Prozess ist der volle Pool. Die 10 sind
+  Reserve für Anmeldesperre, Migrator und Betrieb. Beispiel: 4 Web-Prozesse
+  ergeben 90, gerundet 100.
+- **Solver-Schranke:** Bei 4 Web-Prozessen mit dem Standardwert 4 dürften
+  16 Berechnungen gleichzeitig laufen. Das sind mehr, als Kerne vorhanden
+  sind, und die Antwortzeit steigt wie gemessen. Deshalb je Web-Prozess 1–2.
+- **`idle_in_transaction_session_timeout`:**
+  - Im Serverprofil setzt Ares den Wert aus
+    `DB_IDLE_IN_TRANSACTION_TIMEOUT_MS` auf jeder Verbindung:
+    `DB_IDLE_IN_TRANSACTION_TIMEOUT_MS=120000` oder höher. Der Wert 0 ist im
+    Serverprofil nicht zulässig.
+  - Ohne Serverprofil gilt die Vorgabe von PostgreSQL (Instanz, Datenbank
+    oder Rolle). Für die App-Rolle lässt sie sich anheben oder abschalten:
+    `ALTER ROLE <p>_app SET idle_in_transaction_session_timeout = '120s';`
+    bzw. `= 0`.
+  - `statement_timeout` ist dafür unkritisch: Die Probe hat keine lange
+    Einzelabfrage gemessen.
+
+**Warnung beim Start**
+
+Der Web-Prozess liest beim Start den wirksamen Wert von
+`idle_in_transaction_session_timeout` auf einer eigenen Verbindung. Ist er
+grösser als 0 und kleiner als 120 s, steht eine Warnzeile im Log
+(«Betriebswert pruefen: idle_in_transaction_session_timeout ist … ms»). Der
+Start läuft weiter; der Wert bleibt ein Betriebswert des Instituts.
+
+**Nicht gemessen**
+
+- Mehrere Web-Prozesse und ein Reverse-Proxy davor. Die Faustregeln je
+  Prozess stammen aus der Messung mit einem Prozess.
+- Dauerlast über Stunden, echte Marktdaten und Mandate mit mehr als
+  20 Positionen.
+
 ### Datenbankrollen (B1b)
 
 `scripts/provision_postgres_roles.py` erzeugt das SQL der Rollenmatrix zur
