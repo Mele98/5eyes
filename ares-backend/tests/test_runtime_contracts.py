@@ -1100,7 +1100,11 @@ def test_foundation_example_case_is_generation_ready_and_idempotent(session_fact
     assert first["house_matrix_profile"] == "Wachstumsorientiert"
     assert first["monte_carlo_simulations"] >= 250
     assert 0 <= first["target_downside_probability_pct"] <= 100
-    assert first["target_terminal_p50_rappen"] > 0
+    # A-3: der Faecher laeuft auf dem Plan-Scope (mit Zielabfluessen). Im Demo-
+    # Fall sind die Ziele finanziert (Ferienhaus 100 %, Pensionsbruecke 84 %),
+    # danach zehren die laufenden Ausgabenueberschuesse das Vermoegen im Median
+    # bis 2049 auf -- der Endwert ist deshalb negativ und kein Vertragsbruch.
+    assert isinstance(first["target_terminal_p50_rappen"], int)
     assert first["goal_score_weighted_pct"] > 0
     assert first["projection_end_year"] >= date.today().year
     assert 0 <= first["market_data_fresh_coverage_pct"] <= 100

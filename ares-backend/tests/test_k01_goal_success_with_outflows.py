@@ -97,9 +97,10 @@ def test_late_inflow_does_not_fund_payments_that_were_due_earlier(monkeypatch):
     for key in ("goal_summaries", "current_goal_summaries"):
         row = _by_id(result, key)["rente"]
         assert row["success_rate_pct"] == 0, (key, row)
-        # Deckung: 500'000 Vermoegen + 1 Mio. Zufluss gegen 1 Mio. Raten ->
-        # am Ende 500'000 uebrig, die Raten sind (verspaetet) gedeckt.
-        assert row["funded_ratio_p50"] == pytest.approx(1.5, abs=1e-3), (key, row)
+        # C-H283-K01-01 (Codex): Deckung = bei Faelligkeit bezahlt / faellig.
+        # 2026-2030 aus dem Vermoegen, 2035 aus dem Zufluss desselben Jahres,
+        # 2031-2034 verpasst -> 6/10. Vorher 1.5 (Endwert + Raten / Raten).
+        assert row["funded_ratio_p50"] == pytest.approx(0.6, abs=1e-3), (key, row)
 
 
 def test_lower_ranked_goal_is_funded_after_the_higher_ranked_one(monkeypatch):
