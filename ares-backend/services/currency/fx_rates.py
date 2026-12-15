@@ -141,20 +141,38 @@ def tenant_fx_max_age_days(db, tenant_id) -> int:
 
 
 def fx_rates_changed_since(db, currencies, since) -> list[str]:
-    """K1 / E2E-03: verwendete Waehrungen, deren aktuelle Kurszeile nach
-    ``since`` erfasst/bestaetigt wurde -- benennt die wahre Ursache einer
-    Veraltung ("Wechselkurs CCY geaendert")."""
+    """K1 / E2E-03: verwendete Waehrungen, deren aktueller Kurs sich seit
+    ``since`` geaendert hat -- benennt die wahre Ursache einer Veraltung
+    ("Wechselkurs CCY geaendert").
+
+    H285-03: eine nach ``since`` erfasste Zeile mit demselben Kurswert wie die
+    zu ``since`` gueltige Zeile (Bestaetigung "Kurs geprueft", Rueckkehr auf
+    den alten Wert) ist keine Kursaenderung; der Allokations-Pruefwert bindet
+    nur den effektiven Kurs. Ohne Zeile zu ``since`` (vorher Ersatzkurs) bleibt
+    eine neue Zeile eine Aenderung."""
     wanted = sorted({str(c or "").upper().strip() for c in currencies or []} - {"", "CHF"})
     if not wanted or not since:
         return []
+    since_text = str(since)
     rows = db.execute(text(
-        "SELECT currency, created_at, valid_from FROM fx_rates "
-        "WHERE is_current = 1 AND valid_until IS NULL"
+        "SELECT currency, created_at, valid_from, rate_x10000, is_current, valid_until FROM fx_rates"
     )).fetchall()
-    return sorted({
-        str(row[0]).upper() for row in rows
-        if str(row[0]).upper() in wanted and str(row[1] or row[2] or "") > str(since)
-    })
+    current: dict[str, tuple[str, int]] = {}
+    baseline: dict[str, tuple[str, int]] = {}
+    for row in rows:
+        code = str(row[0] or "").upper()
+        if code not in wanted:
+            continue
+        stamp = str(row[1] or row[2] or "")
+        rate = int(row[3]) if row[3] is not None else None
+        if row[4] == 1 and row[5] is None:
+            current[code] = (stamp, rate)
+        if stamp <= since_text and (code not in baseline or stamp > baseline[code][0]):
+            baseline[code] = (stamp, rate)
+    return sorted(
+        code for code, (stamp, rate) in current.items()
+        if stamp > since_text and (code not in baseline or baseline[code][1] != rate)
+    )
 
 
 def is_substitute_source(source) -> bool:
