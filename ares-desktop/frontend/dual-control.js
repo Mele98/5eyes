@@ -53,6 +53,15 @@
     kek_version_register: {
       label: 'Neue Schlüsselversion (HSM) registrieren',
       fields: [['version', 'Schlüsselversion', 'text']]
+    },
+    fx_rate_change: {
+      label: 'Wechselkurs ändern (mehr als 10 % Abweichung, wirkt firmenweit)',
+      fields: [
+        ['currency', 'Währung (z. B. USD)', 'text'],
+        ['rate', 'Neuer Kurs in der Basiswährung je Einheit (höchstens vier Dezimalen)', 'text'],
+        ['source', 'Quelle (z. B. Manual, Bank)', 'text'],
+        ['notes', 'Begründung (optional)', 'text']
+      ]
     }
   };
   var STATUS = {pending: 'wartet auf zweite Person', approved: 'freigegeben', rejected: 'abgelehnt/zurückgezogen'};
@@ -76,6 +85,7 @@
     MACHINE_SCOPE_NOT_ALLOWED: 'Unbekannter oder fehlender Scope.',
     WEBHOOK_TARGET_NOT_ALLOWED: 'Zieladresse ist nicht zugelassen.',
     KEK_VERSION_ALREADY_REGISTERED: 'Diese Schlüsselversion ist bereits registriert.',
+    FX_RATE_CHANGE_ADMIN_ONLY: 'Wechselkurse ändert nur ein Firmen-Admin.',
     API_BODY_INVALID: 'Eingaben unvollständig oder ungültig.'
   };
 

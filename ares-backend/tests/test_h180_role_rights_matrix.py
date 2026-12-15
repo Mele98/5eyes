@@ -133,6 +133,13 @@ MATRIX: list[tuple[str, str, str, object, bool, str]] = [
      "A - - - - A - - A -"),
     ("FX-Kurse pflegen (Tier 1)", "PUT", "/fx-rates", {}, False,
      "A A A - A - - - A A"),
+    # H285-10: die Routensperre laesst den Berater durch (Bestaetigung eines
+    # bestehenden Kurses), eine Kursaenderung ist Admin/PM vorbehalten. Der
+    # Body aendert nie den Stand: Berater 403 (Rolle, vor jeder Fachpruefung),
+    # Admin/PM 422 (Wert = Ersatzkurs ohne Bestaetigung "Kurs geprueft").
+    ("FX-Kurs ändern (Tier 1)", "PUT", "/fx-rates",
+     {"rates": [{"currency": "USD", "rate": 0.88, "source": "Manual"}]}, False,
+     "A - - - A - - - A -"),
     ("CMA aendern (Tier 1)", "PUT", "/capital-market-assumptions", {}, False,
      "A - - - A - - - A -"),
     # H-210: Jurisdiktionsprofile = globale Referenzdaten; PM liest sie fuer

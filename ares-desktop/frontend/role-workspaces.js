@@ -74,7 +74,7 @@
       "GET /jurisdictions/{code}/home-bias-defaults": {"roles": ["advisor"], "kind": "runtime_read", "reason": "Heimmarkt-Vorgabe der Asset Allokation"},
       "GET /capital-market-assumptions/current": {"roles": ["advisor"], "kind": "runtime_read", "reason": "wirksame Kapitalmarktannahmen fuer Strategie und Prognose (Anzeige, keine Pflege)"},
       "GET /fx-rates/current": {"roles": ["advisor", "readonly"], "kind": "runtime_read", "reason": "Umrechnung der Vermoegenspositionen in die Mandatswaehrung"},
-      "PUT /fx-rates": {"roles": ["advisor"], "kind": "runtime_write", "reason": "Einzelfirmenbetrieb: fehlender Kurs wird im Beratungsfluss aus der Sperre erfasst (K2 E2E-04); im Mehrfirmenbetrieb gesperrt"},
+      "PUT /fx-rates": {"roles": ["advisor"], "kind": "runtime_write", "reason": "Einzelfirmenbetrieb: bestehender Kurs wird im Beratungsfluss unveraendert als geprueft bestaetigt (K2 E2E-04); aendern nur Admin (H285-10); im Mehrfirmenbetrieb gesperrt"},
       "GET /compliance/legal-profile": {"roles": ["advisor", "readonly"], "kind": "runtime_read", "reason": "Pflichtangaben der Firma fuer die Kundeninformation (Art. 8/9 FIDLEG)"},
       "GET /compliance/kyc-review-policies": {"roles": ["advisor", "readonly", "compliance_reviewer"], "kind": "runtime_read", "reason": "wirksame KYC-Wiedervorlage im Kundenfluss; Pruefperson gibt frei"},
       "GET /compliance/owner-content": {"roles": ["advisor", "readonly", "compliance_reviewer"], "kind": "runtime_read", "reason": "freigegebene Owner-Inhalte der Kundendokumente; Pruefperson gibt frei"}

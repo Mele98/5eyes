@@ -1,0 +1,240 @@
+"""H285-10: Aenderung firmenweiter Wechselkurse -- wer, wie weit, mit wem.
+
+Ein Kurs in ``fx_rates`` wirkt auf alle Kunden (kein ``tenant_id``). Im Audit
+H285-10 setzte ein einzelner Berater USD 0.88 -> 0.44 (HTTP 200); das
+Beratungsvermoegen eines Kunden fiel dadurch um CHF 88'000 und alle
+Strategien mit USD wurden veraltet.
+
+Regeln (``PUT /fx-rates``):
+
+* Einen Kurs **aendern** (neuer Wert, erster belegter Kurs anstelle des
+  Ersatzkurses) duerfen nur die Schreiber globaler Referenzdaten ausser dem
+  Berater: Firmen-Admin bzw. Portfolio Management (Einzelfirmenbetrieb) und
+  die bisherigen Rollen im Mehrfirmenbetrieb. Ein Berater darf einen
+  bestehenden Kurs nur mit unveraendertem Wert als geprueft bestaetigen
+  (Frist erneuern, K2 E2E-04), sonst ``FX_RATE_CHANGE_ADMIN_ONLY`` (403).
+* Weicht der neue Kurs um mehr als ``FX_PLAUSIBILITY_BAND_BPS`` (10 %) vom
+  letzten Kurs ab (aktuelle belegte Zeile; ohne sie kein Massstab), ist er nur als
+  Vier-Augen-Entscheid ``fx_rate_change`` (services.dual_control) moeglich:
+  Antrag eines Admins, Freigabe durch einen zweiten. Der direkte Aufruf
+  antwortet ``FX_RATE_DUAL_CONTROL_REQUIRED`` (409).
+* Jede Aenderung bleibt im zentralen Audit-Log mit altem und neuem Wert und
+  der handelnden Person; beim Vier-Augen-Entscheid mit Antrag-ID und
+  antragstellender Person.
+
+Im Mehrfirmenbetrieb (strikte Mandantentrennung) pflegt der Plattformbetrieb
+bzw. Portfolio Management die globalen Kurse; der Vier-Augen-Entscheid ist
+mandantengebunden (Firmen-Admins) und deshalb dort fuer globale Kurse
+gesperrt -- eine grosse Aenderung ist im Mehrfirmenbetrieb so nicht moeglich
+(offener Owner-Entscheid, siehe PR H285-10).
+"""
+from __future__ import annotations
+
+import math
+import re
+from datetime import datetime, timezone
+
+from sqlalchemy.orm import Session
+
+from config import settings
+from core.reason_codes import DomainError, ReasonCode
+from database import new_uuid
+from models.fx_rate import FXRate
+from models.users import User
+from services import dual_control
+from services.advisory_report_cache import clear_all as clear_advisory_report_cache
+from services.audit import log
+from services.auth import _effective_strict_tenant_isolation
+from services.currency.fx_rates import is_substitute_source, rate_x10000
+from services.tenant_context import grant_global_reference_write
+
+# Plausibilitaetsgrenze in Basispunkten (1000 = 10 %) relativ zum letzten Kurs.
+FX_PLAUSIBILITY_BAND_BPS = 1000
+FX_RATE_CHANGE_ACTION = "fx_rate_change"
+_CURRENCY = re.compile(r"[A-Z]{3}")
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+
+
+def _fmt(scaled: int | None) -> str:
+    return "–" if scaled is None else f"{scaled / 10000.0:.4f}"
+
+
+def reference_rate_x10000(current: FXRate | None, currency: str) -> int | None:
+    """Letzter belegter Kurs: die aktuelle DB-Zeile. Ein Ersatzkurs ist kein
+    belegter Kurs (N-909-01: keine nachsichtigen Kurse ausserhalb der
+    Modellpfade) und deshalb kein Massstab; der erste belegte Kurs einer
+    Waehrung wird nur von einem Admin erfasst und auditiert."""
+    return int(current.rate_x10000) if current is not None else None
+
+
+def exceeds_band(reference: int | None, scaled: int) -> bool:
+    """Mehr als ``FX_PLAUSIBILITY_BAND_BPS`` Abweichung (exakt, ganzzahlig)."""
+    if not reference:
+        return False
+    return abs(int(scaled) - int(reference)) * 10_000 > FX_PLAUSIBILITY_BAND_BPS * int(reference)
+
+
+def deviation_percent_text(reference: int, scaled: int) -> str:
+    return f"{abs(int(scaled) - int(reference)) * 100 / int(reference):.1f}".replace(".", ",")
+
+
+def advisor_change_error(currency: str) -> DomainError:
+    return DomainError(
+        ReasonCode.FX_RATE_CHANGE_ADMIN_ONLY,
+        f"{currency}: Wechselkurse wirken firmenweit auf alle Kunden und werden nur von einem "
+        "Firmen-Admin geändert. Als Beraterin oder Berater können Sie einen bestehenden Kurs nur "
+        "unverändert als geprüft bestätigen. Bitte wenden Sie sich an Ihren Admin.",
+        http_status=403, extra={"currency": currency},
+    )
+
+
+def large_change_error(currency: str, reference: int, scaled: int) -> DomainError:
+    band = FX_PLAUSIBILITY_BAND_BPS // 100
+    return DomainError(
+        ReasonCode.FX_RATE_DUAL_CONTROL_REQUIRED,
+        f"{currency}: Der neue Kurs {_fmt(scaled)} weicht um {deviation_percent_text(reference, scaled)} % "
+        f"vom letzten Kurs {_fmt(reference)} ab (Plausibilitätsgrenze {band} %). Eine so grosse Änderung "
+        "braucht einen Vier-Augen-Entscheid: Administration › Vier-Augen › «Wechselkurs ändern» "
+        "beantragen; ein zweiter Admin gibt frei.",
+        http_status=409,
+        extra={"currency": currency, "previous_rate": _fmt(reference), "rate": _fmt(scaled),
+               "band_percent": band, "dual_control_action": FX_RATE_CHANGE_ACTION},
+    )
+
+
+def apply_fx_rate_plan(db: Session, plan, *, user_id: str, user_name: str | None,
+                       ip_address: str | None, now: str, via_request: str | None = None) -> set[str]:
+    """Schreibt geplante Kurse (Versionierung + zentraler Audit-Log).
+
+    ``plan``: Folge von ``(ccy, source, scaled, notes, confirm_current,
+    old_rows, unchanged)``. Committet nicht."""
+    affected: set[str] = set()
+    for ccy, source, scaled, notes, confirm_current, old_rows, unchanged in plan:
+        old_rate_display = None
+        for old in old_rows:
+            old_rate_display = _fmt(int(old.rate_x10000))
+            old.is_current = 0
+            old.valid_until = now
+            old.updated_at = now
+        row = FXRate(
+            id=new_uuid(), currency=ccy, rate_x10000=scaled, valid_from=now, valid_until=None,
+            is_current=1, source=source, notes=notes, created_at=now, updated_at=now,
+            created_by=str(user_id or ""),
+        )
+        db.add(row)
+        affected.add(ccy)
+        # 2026-07-24 (Generalaudit): FX-Rate-Aenderungen wirken global auf
+        # ALLE Tenants (kein tenant_id auf FXRate) -> zentraler AuditLog.
+        # CCX-P3-FX (N-909-11): eine Bestaetigung ohne Kursaenderung ist ein
+        # eigener, auditierter Vorgang (APPROVE), keine stille Neubeobachtung.
+        confirmed_only = unchanged and confirm_current
+        new_value = (f"{_fmt(scaled)} geprueft ({source}, {now[:10]})" if confirm_current else _fmt(scaled))
+        if via_request:
+            new_value += f" (Vier-Augen {via_request})"
+        log(
+            db, user_id=user_id, user_name=user_name, table_name="fx_rates", record_id=row.id,
+            action="APPROVE" if confirmed_only else "UPSERT", field_name=ccy,
+            old_value=old_rate_display, new_value=new_value, ip_address=ip_address,
+        )
+    return affected
+
+
+# --- Vier-Augen-Aktion ``fx_rate_change`` -------------------------------------------
+
+def _refuse_in_multi_firm() -> None:
+    if _effective_strict_tenant_isolation(settings):
+        raise DomainError(
+            ReasonCode.DUAL_CONTROL_ACTOR_NOT_ELIGIBLE,
+            "Im Mehrfirmenbetrieb pflegen Plattformbetrieb bzw. Portfolio Management die globalen "
+            "Wechselkurse; ein Vier-Augen-Entscheid einer Firma ist dafür nicht zulässig.",
+            http_status=403,
+        )
+
+
+def _invalid(message: str) -> DomainError:
+    return DomainError(ReasonCode.API_BODY_INVALID, message, http_status=422)
+
+
+def _parse_rate(value: object, currency: str) -> int:
+    if isinstance(value, bool):
+        raise _invalid("rate muss eine Zahl sein.")
+    try:
+        number = float(value)  # Zahl oder Zahl als Text aus der Maske
+    except (TypeError, ValueError):
+        raise _invalid("rate muss eine Zahl sein.") from None
+    if not math.isfinite(number) or number <= 0 or number > 1000:
+        raise _invalid("rate muss eine positive Zahl bis 1000 sein.")
+    try:
+        scaled = rate_x10000(number, currency)
+    except ValueError:
+        raise _invalid("rate hat mehr als vier Dezimalen.") from None
+    if not 1 <= scaled <= 10_000_000:
+        raise _invalid("rate liegt ausserhalb des gültigen Bereichs.")
+    return scaled
+
+
+def _current_rows(db: Session, currency: str, *, lock: bool) -> list[FXRate]:
+    query = db.query(FXRate).filter(FXRate.currency == currency, FXRate.is_current == 1)
+    return (query.with_for_update() if lock else query).all()
+
+
+def _prepare_fx_rate_change(db: Session, tenant_id: str, params: dict) -> tuple[str, dict]:
+    _refuse_in_multi_firm()
+    # Antrag: {currency, rate, source?, notes?}; bei der Freigabe prueft
+    # dual_control die gespeicherte kanonische Form erneut (rate_x10000 und
+    # der Kurs zum Antragszeitpunkt previous_rate_x10000).
+    canonical_form = "rate_x10000" in params
+    allowed = ({"currency", "rate_x10000", "source", "notes", "previous_rate_x10000"} if canonical_form
+               else {"currency", "rate", "source", "notes"})
+    if set(params) - allowed:
+        raise _invalid("Erwartet: currency, rate, optional source und notes.")
+    currency = str(params.get("currency") or "").upper().strip()
+    if not _CURRENCY.fullmatch(currency) or currency == "CHF":
+        raise _invalid("currency muss ein dreistelliger Währungscode ausser CHF sein.")
+    if canonical_form:
+        scaled = params["rate_x10000"]
+        if isinstance(scaled, bool) or not isinstance(scaled, int) or not 1 <= scaled <= 10_000_000:
+            raise _invalid("rate liegt ausserhalb des gültigen Bereichs.")
+    else:
+        scaled = _parse_rate(params.get("rate"), currency)
+    source = str(params.get("source") or "").strip() or "Manual"
+    if is_substitute_source(source):
+        raise _invalid("Ein Ersatzkurs (Quelle Default) ist kein belegter Kurs.")
+    notes = params.get("notes")
+    notes = None if notes in (None, "") else str(notes).strip()[:500]
+    rows = _current_rows(db, currency, lock=False)
+    if len(rows) > 1:
+        raise DomainError(ReasonCode.DUAL_CONTROL_STATE_CHANGED,
+                          f"{currency}: mehrere aktuelle Kurszeilen.", http_status=409)
+    previous = int(rows[0].rate_x10000) if rows else None
+    if previous == scaled:
+        raise _invalid(f"{currency}: Der Kurs ist unverändert; eine Bestätigung braucht keinen Vier-Augen-Entscheid.")
+    canonical = {"currency": currency, "rate_x10000": scaled, "source": source, "notes": notes,
+                 "previous_rate_x10000": previous}
+    return f"fx_rate:{currency}", canonical
+
+
+def _execute_fx_rate_change(db: Session, request, payload: dict) -> dict:
+    grant_global_reference_write(db)
+    currency = payload["currency"]
+    old_rows = _current_rows(db, currency, lock=True)
+    approver = db.query(User).filter(User.id == request.decided_by_user_id).one_or_none()
+    plan = [(currency, payload["source"], int(payload["rate_x10000"]), payload["notes"], False, old_rows, False)]
+    apply_fx_rate_plan(
+        db, plan, user_id=request.decided_by_user_id,
+        user_name=getattr(approver, "full_name", None) or getattr(approver, "username", None),
+        ip_address=None, now=_now_iso(),
+        via_request=f"{request.id}, beantragt von {request.requested_by_user_id}",
+    )
+    db.flush()
+    # CCX-P3-FX (N-909-05): Kurse sind global -> gecachte Berichte neu berechnen.
+    clear_advisory_report_cache()
+    return {"currency": currency, "rate": _fmt(int(payload["rate_x10000"])),
+            "previous_rate": _fmt(payload.get("previous_rate_x10000"))}
+
+
+dual_control.register_action(dual_control.ActionSpec(
+    name=FX_RATE_CHANGE_ACTION, prepare=_prepare_fx_rate_change, execute=_execute_fx_rate_change))

@@ -1095,7 +1095,9 @@ def test_fx_upsert_clears_the_report_cache(monkeypatch):
     cleared = []
     monkeypatch.setattr(fx_router, "clear_advisory_report_cache", lambda: cleared.append(1) or 0)
     monkeypatch.setattr(fx_router, "list_current_fx_rates", lambda **_kw: [])
-    monkeypatch.setattr(fx_router, "log", lambda *a, **k: None)
+    import services.currency.fx_rate_change as fx_change  # H285-10: Schreiblogik dort
+
+    monkeypatch.setattr(fx_change, "log", lambda *a, **k: None)
 
     class _Query:
         def filter(self, *a, **k):
@@ -1121,7 +1123,7 @@ def test_fx_upsert_clears_the_report_cache(monkeypatch):
         return b'{"rates":[{"currency":"USD","rate":0.8812,"source":"Manual"}]}'
 
     request = SimpleNamespace(body=body, headers={}, client=SimpleNamespace(host="127.0.0.1"))
-    user = SimpleNamespace(id="u", full_name="U")
+    user = SimpleNamespace(id="u", full_name="U", role="admin")  # H285-10: Kurse aendert ein Admin
     asyncio.run(fx_router.upsert_fx_rates(request=request, db=_Db(), current_user=user))
     assert cleared == [1]
 
