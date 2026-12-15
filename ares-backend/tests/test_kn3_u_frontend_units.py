@@ -344,7 +344,9 @@ def test_e2e3_12_and_e2e3_08_static_contracts():
     hook = kn3[kn3.index("function hookSidebarSearch()"):kn3.index("// ------------------------------------------------------------ KYC-Formular")]
     assert "wrap('createNewMandate'" in hook and "el.dataset.search" in hook and "el.dataset.letter" in hook and "'sb-prompt'" in hook
     assert "automatisch 60% Aktien" not in html and "alle Felder auf 0 lassen" not in html
-    assert "replace(/^Value error,\\s*/, '')" in html
+    # P2-10: Pydantic-Praefix entfernt jetzt der zentrale Fehlertext (user-messages.js).
+    assert "replace(/^(Value error|Assertion failed),\\s*/i, '')" in (FRONTEND_DIR / "user-messages.js").read_text(
+        encoding="utf-8")
     assert "wrap('pensionTransferGuardMessage'" in kn3 and "wrap('createKycConfirmation'" in kn3
 
 

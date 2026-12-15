@@ -1814,8 +1814,7 @@ async function adminImportFundsCsv(){
     var parsed = null;
     try { parsed = JSON.parse(txt); } catch(e) {}
     if (!res.ok) {
-      var detail = (parsed && parsed.detail) ? (typeof parsed.detail === 'string' ? parsed.detail : JSON.stringify(parsed.detail)) : txt;
-      throw new Error(detail || ('HTTP ' + res.status));
+      throw new Error(AresUserMessages.apiErrorText(res.status, txt));
     }
     adminRenderFundImportResult(parsed);
     fileInput.value = '';
@@ -6839,7 +6838,7 @@ function renderAdminAuditSummary(data) {
     + '<button class="admin-link-btn" x-click="adminSetAuditAction(\'DELETE\')">Löschungen</button>'
     + '<button class="admin-link-btn" x-click="adminSetAuditAction(\'LOGIN\')">Logins</button>'
     + '</div></div>'
-    + '<div class="admin-health-sub">Diese Seite: CREATE ' + String(counts.CREATE || 0) + ', UPDATE ' + String(counts.UPDATE || 0) + ', DELETE ' + String(counts.DELETE || 0) + '.</div>'
+    + '<div class="admin-health-sub">Diese Seite: angelegt ' + String(counts.CREATE || 0) + ', geändert ' + String(counts.UPDATE || 0) + ', gelöscht ' + String(counts.DELETE || 0) + '.</div>'
     + '</div>';
   normalizeVisibleMojibake(box);
 }
@@ -12575,19 +12574,8 @@ async function _fetchAndSavePdf(path, filenamePrefix){
       }
     }
     if(!res.ok){
-      var msg='PDF-Generierung fehlgeschlagen (HTTP '+res.status+')';
-      try{
-        var detailText=await res.text();
-        if(detailText){
-          try{
-            var parsed=JSON.parse(detailText);
-            if(parsed&&parsed.detail){
-              detailText=typeof parsed.detail==='string'?parsed.detail:(parsed.detail.message||JSON.stringify(parsed.detail));
-            }
-          }catch(parseErr){}
-          msg+=': '+detailText.slice(0,500);
-        }
-      }catch(readErr){}
+      // P2-10: deutscher Satz statt HTTP-Code/JSON (user-messages.js).
+      var msg='PDF-Erstellung fehlgeschlagen: '+AresUserMessages.apiErrorText(res.status,await res.text().catch(function(){return '';}));
       if(window.showAppError){showAppError(msg);}else{uiAlert({level:'error',message:msg});}
       return {status:'failed', reason:msg};
     }
@@ -14066,7 +14054,7 @@ async function refreshCashflowsUI(cid){
     // statt die Projektion still ohne Vorsorgebezuege zu zeigen.
     var _ppErr=results[2].status==='rejected'?results[2].reason:null;
     var _ppHost=document.getElementById('pension-payout-rows');
-    if(_ppHost&&_ppErr&&Number(_ppErr.status)===409&&/PENSION_/.test(String(_ppErr.detail||''))){
+    if(_ppHost&&_ppErr&&Number(_ppErr.status)===409&&/PENSION_/.test(_ppErr.reasonCode||'')){
       _ppHost.innerHTML='<div style="font-size:12px;color:var(--neg);line-height:1.5;padding:6px 2px">&#9888; Vorsorgebezüge können nicht projiziert werden: '+escapeHtml(String(_ppErr.detail||''))+'</div>';
       _ppHost.style.display='';
     }

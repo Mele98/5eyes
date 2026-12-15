@@ -72,7 +72,7 @@
     }
     return '<div id="krp-banner" data-status="' + esc(data.status) + '" style="font-size:12px;font-weight:700;color:var(--neg)">'
       + 'Keine wirksame Frist – Kundenfreigaben gesperrt.</div>'
-      + '<div style="font-size:12px;color:var(--n5)">Grund: ' + esc(data.reason_code || data.status) + '. Ares setzt keine eigene Frist; '
+      + '<div style="font-size:12px;color:var(--n5)">Grund: ' + esc(AresUserMessages.reasonText(data.reason_code)) + '. Ares setzt keine eigene Frist; '
       + 'KYC-Bestätigungen, Finalisierung, Unterzeichnung, Weiterleitung und Kundendokumente bleiben gesperrt, bis eine Version erfasst und von einer zweiten Person freigegeben ist.</div>';
   }
 
@@ -301,8 +301,7 @@
     await loadKycReviewPolicies();
   }
 
-  // Zeigt die Rechte der gewaehlten Rolle live unter dem Rollen-Select
-  // (aus ares.html hierher umgezogen, Monolith-Budget).
+  // Rechte der gewaehlten Rolle live unter dem Rollen-Select (aus ares.html).
   function adminUpdateNewUserRoleHint(){
     var role = (document.getElementById('nu-role')||{value:'advisor'}).value;
     var hint = document.getElementById('nu-role-hint');

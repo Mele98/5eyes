@@ -68,9 +68,7 @@
   function val(id){ var el = document.getElementById(id); return el ? String(el.value || '').trim() : ''; }
   var L = '<label style="font-size:12px;color:var(--n4);display:block;margin-bottom:2px">';
 
-  // -------------------------------------------------------------------------
-  // Administration > Rechtliche Angaben (Kundeninformation FIDLEG)
-  // -------------------------------------------------------------------------
+  // ---- Administration > Rechtliche Angaben (Kundeninformation FIDLEG) ----
   var LEGAL_FIELDS = [
     ['legal_name', 'text'], ['address_street', 'text'], ['address_postal_code', 'text'],
     ['address_city', 'text'], ['address_country', 'text'], ['business_activity', 'textarea'],
@@ -459,7 +457,7 @@ function renderAuditLogTable(entries, container) {
       + '<td style="padding:3px 6px;color:var(--n5)">' + escapeHtml(ts) + '</td>'
       + '<td style="padding:3px 6px">' + escapeHtml(entry.user_name || '—') + '</td>'
       + '<td style="padding:3px 6px;color:var(--n4)">' + escapeHtml(entry.table_name || '—') + '</td>'
-      + '<td style="padding:3px 6px;font-weight:500;color:' + actionColor + '">' + escapeHtml(entry.action || '—') + '</td>'
+      + '<td style="padding:3px 6px;font-weight:500;color:' + actionColor + '">' + escapeHtml(AresUserMessages.auditActionLabel(entry.action)) + '</td>'
       + '<td style="padding:3px 6px;color:var(--n4);font-family:monospace">' + shortId + '</td>'
       + '<td style="padding:3px 6px;color:var(--n4)">' + fieldVal + '</td>'
       + '</tr>';

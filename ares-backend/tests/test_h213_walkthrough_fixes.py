@@ -19,7 +19,9 @@ def test_pdf_error_prefers_the_readable_server_message():
     html = read_monolith_bundle()
     start = html.index("async function _fetchAndSavePdf(")
     body = html[start:html.index("var blob=await res.blob();", start)]
-    assert "parsed.detail.message||JSON.stringify(parsed.detail)" in body
+    # P2-10 (H-284): ueber den deutschen Fehlertext (user-messages.js), nie rohes JSON.
+    assert "AresUserMessages.apiErrorText(res.status," in body
+    assert "JSON.stringify(parsed.detail)" not in body
 
 
 # 2. Kundeninformation nur als Entwurf (keine vereinbarte Dienstleistungsgebuehr):
