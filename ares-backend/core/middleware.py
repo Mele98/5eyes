@@ -18,6 +18,7 @@ from starlette.responses import Response
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 from config import settings
 from core.db_integrity import check_constraint_label, is_check_constraint_violation
@@ -456,9 +457,44 @@ async def http_exception_with_typed_cause_handler(request: Request, exc: Starlet
     return await http_exception_handler(request, exc)
 
 
+# ---------------------------------------------------------------------------
+# E-4 (Audit H-284, Lastprobe): erschoepfter Verbindungspool nie als 500
+# ---------------------------------------------------------------------------
+# Sind alle Verbindungen des Pools belegt (viele gleichzeitige Anfragen, eine
+# haengende Datenbank), wartet SQLAlchemy ``pool_timeout`` Sekunden und wirft
+# dann ``sqlalchemy.exc.TimeoutError``. Unbehandelt war das ein 500 "Interner
+# Serverfehler" samt Traceback im Log -- fuer den Berater nicht von einem
+# Programmfehler zu unterscheiden, fuer einen Client ohne Hinweis auf einen
+# spaeteren Versuch. Es ist eine voruebergehende Ueberlast: 503 mit
+# Retry-After und klarer Meldung. Die Antwort nennt weder Poolgroesse noch
+# Verbindungsdaten; das Log haelt genau eine Warnzeile ohne Traceback.
+DB_POOL_EXHAUSTED_REASON = "DB_POOL_EXHAUSTED"
+DB_POOL_EXHAUSTED_MESSAGE = (
+    "Der Server ist vorübergehend ausgelastet. Bitte in einigen Sekunden erneut versuchen."
+)
+DB_POOL_EXHAUSTED_RETRY_AFTER_SECONDS = 5
+
+
+async def db_pool_exhausted_handler(request: Request, exc: PoolTimeoutError) -> Response:
+    _ = exc  # der Text der Ausnahme nennt Poolgroesse und Ueberlauf -- nicht nach aussen
+    logger.warning(
+        "Verbindungspool erschoepft, als 503 beantwortet | request_id=%s method=%s path=%s",
+        getattr(request.state, "request_id", None), request.method, _loggable_path(request.url.path),
+    )
+    return JSONResponse(
+        status_code=503,
+        content={
+            "detail": {"reason_code": DB_POOL_EXHAUSTED_REASON, "message": DB_POOL_EXHAUSTED_MESSAGE},
+            "request_id": getattr(request.state, "request_id", None),
+        },
+        headers={"Retry-After": str(DB_POOL_EXHAUSTED_RETRY_AFTER_SECONDS)},
+    )
+
+
 def install_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(DomainError, domain_error_handler)
     app.add_exception_handler(IntegrityError, integrity_error_handler)
+    app.add_exception_handler(PoolTimeoutError, db_pool_exhausted_handler)
     app.add_exception_handler(ParameterSetMissing, typed_engine_error_handler)
     app.add_exception_handler(GoalMetricUncertified, typed_engine_error_handler)
     app.add_exception_handler(ReferenceDataPackageMissing, typed_engine_error_handler)
