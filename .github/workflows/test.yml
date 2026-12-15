@@ -1193,6 +1193,15 @@ jobs:
         run: |
           python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/h213-ui             --startup-timeout 300 --test-timeout 300 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_h213_advisor_closing_ui.py -p no:xdist -rs --tb=short
 
+      # UX-08 (Oberflaechencheck 13.12.2026): ein Einstieg "+ Position", Klartext
+      # statt "Holistischer Rest", kurze Ansichtsbezeichnung bei 1024 px. Playwright Pflicht.
+      - name: Vermoegen ein Einstieg (UX-08, Playwright Pflicht)
+        working-directory: ares-backend
+        env:
+          ARES_REQUIRE_PLAYWRIGHT: "1"
+        run: |
+          python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/ux08-ui             --startup-timeout 300 --test-timeout 600 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_ux08_wealth_one_add_entry.py -p no:xdist -rs --tb=short
+
       # H-214: Bereitschaftsanzeige des Produktuniversums (Firma: PM/Admin; Mandat:
       # Berater auf "Portfolio") im echten Browser. Playwright Pflicht.
       - name: Bereitschaft Produktuniversum (H-214, Playwright Pflicht)
