@@ -583,4 +583,15 @@ def report_fan_from_artifact(payload: Mapping[str, Any]) -> dict[str, Any]:
         "estimand": ARTIFACT_ESTIMAND,
         "artifact_hash": strategy_mc_artifact_hash(monte_carlo, reserve),
         "source": "allocation_payload.monte_carlo",
+        **report_tax_disclosure(monte_carlo),
     }
+
+
+def report_tax_disclosure(monte_carlo: Mapping[str, Any]) -> dict[str, str]:
+    """A-9 (H-283): Steuerbasis der Pfadsimulation fuer Berater und Kunde --
+    ``reporting.tax_disclosure`` der Modellbasis (A-4,
+    ``portfolio_engine_model_basis``), also genau der Text zu den Zahlen
+    dieses Artefakts. Ohne Steuervertrag kein Schluessel (Bericht wie bisher)."""
+    basis = monte_carlo.get("model_basis")
+    text = str((basis.get("tax_disclosure") if isinstance(basis, Mapping) else None) or "").strip()
+    return {"tax_disclosure": text} if text else {}

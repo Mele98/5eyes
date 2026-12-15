@@ -340,8 +340,15 @@ def _digest(result: dict) -> str:
     return hashlib.sha256(json.dumps(result, sort_keys=True, default=str).encode()).hexdigest()
 
 
-# sha256 des Ergebnisses VOR A-4 (Commit ad4e9bc9, gleiche Eingaben).
-PRE_A4_DIGEST = "1153897d487abd5aecc8cdeea871bba0f3f115f5a6a2b3c7a73464ad0e85b44d"
+# sha256 des Ergebnisses OHNE A-4 auf der gestapelten Basis (Commit 2ef03591 =
+# K-01 + A-3 + A-6 + A-7, gleiche Eingaben). Auf ad4e9bc9 (nur K-01) war es
+# 1153897d...0e85b44d; der Fall hat zwei Ausgabenziele, darum aendern A-3
+# (Faecher p5..p90 und Verzehr aus dem Plan-Scope; Digest danach e6f9852d...)
+# und A-6 (Gesamtvermoegens-Faecher aus dem Plan-Scope) genau diese Schluessel
+# -- gewollt und in deren PRs belegt. A-7 aendert hier nichts (keine
+# Freigaben). Nachgerechnet per ``git archive <sha>`` je Stufe; der Merge mit
+# A-4 liefert ohne Steuervertrag exakt den Wert von 2ef03591.
+PRE_A4_DIGEST = "613390a54b0fbd01917a17d828db5d3f1feb3577ddffe0b2ac334b0c5472033f"
 
 
 def test_without_contract_results_are_bit_identical_to_before():
