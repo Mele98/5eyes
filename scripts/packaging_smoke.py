@@ -284,7 +284,27 @@ def check_asar_frontend_resources(asar: Path) -> None:
     missing = [ref for ref in local if f'frontend/{ref}' not in packed]
     if missing:
         fail(f'Frontend-Ressourcen fehlen im app.asar: {missing}')
-    log(f'OK Frontend-Ressourcen im app.asar: ares.html + {len(local)} lokale Referenzen')
+    # E-1 (H-284): Module, die ein Skript zur Laufzeit nachlaedt (``script.src =
+    # './name.js'`` in desktop-api.js u.a.), stehen nicht in ares.html. Fehlt eines
+    # im Paket, laeuft die App ohne es weiter (net::ERR_FILE_NOT_FOUND nur in der
+    # Konsole) -- so fehlte der Sitzungsschutz session-security.js in jeder EXE.
+    dynamic = dynamic_frontend_script_refs(REPO_ROOT / 'ares-desktop' / 'frontend')
+    missing_dynamic = sorted(ref for ref in dynamic if f'frontend/{ref}' not in packed)
+    if missing_dynamic:
+        fail(f'Nachgeladene Frontend-Module fehlen im app.asar: {missing_dynamic}')
+    log(f'OK Frontend-Ressourcen im app.asar: ares.html + {len(local)} lokale Referenzen, '
+        f'{len(dynamic)} nachgeladene Module')
+
+
+DYNAMIC_SCRIPT_RE = re.compile(r"""\.src\s*=\s*['"]\./([A-Za-z0-9_.\-/]+\.js)['"]""")
+
+
+def dynamic_frontend_script_refs(frontend_dir: Path) -> set[str]:
+    """Skripte, die ein Frontend-Modul per ``script.src = './name.js'`` nachlaedt."""
+    refs: set[str] = set()
+    for source in sorted(frontend_dir.glob('*.js')):
+        refs.update(DYNAMIC_SCRIPT_RE.findall(source.read_text(encoding='utf-8')))
+    return refs
 
 
 # ---------------------------------------------------------------------------

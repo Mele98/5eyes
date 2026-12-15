@@ -42,6 +42,9 @@ RAW_READ_ALLOWED = {
     "currency_literal_scan.py",
     # H-226 B3c: prueft die ausgelieferte ares.html selbst (kein Inline-Skript, CSP-Meta, Einbindung).
     "test_h226_b3c_csp.py",
+    # E-1 (H-284): Einbindungsvertrag des Desktop-Pakets -- listet nur die DateiNAMEN unter
+    # frontend/ (gegen build.files), liest keinen Inhalt der Oberflaeche.
+    "test_e1_packaged_frontend_files.py",
 }
 
 _READ_ATTRS = {"read_text", "read_bytes", "open"}
