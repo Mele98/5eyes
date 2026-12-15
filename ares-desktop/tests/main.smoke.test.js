@@ -2,8 +2,8 @@
  * Leichtgewichtiger Smoke-/Verhaltenstest für main.js ohne echtes Electron.
  *
  * Stubt `electron` + `electron-updater` via Module._load und lädt main.js, um die
- * Hardening-Fixes EM-2 (file:save-pdf try/catch + Base64-Validierung) und EM-5
- * (Token-Datei nicht löschen wenn Encryption nur unavailable) real auszuführen.
+ * Hardening-Fixes EM-2 (file:save-pdf try/catch + Base64-Validierung) und E-1
+ * (Token nur im Speicher des laufenden App-Starts, keine Wiederherstellung nach Neustart) real auszuführen.
  *
  * Lauf: `node tests/main.smoke.test.js` (Exit 0 = grün).
  */
@@ -73,6 +73,11 @@ Module._load = function (request, parent, isMain) {
   if (request === 'electron-updater') return updaterStub;
   return originalLoad.call(this, request, parent, isMain);
 };
+
+// E-1: Sitzungsdateien eines frueheren App-Laufs (alte Versionen schrieben
+// Access-/Refresh-Token verschluesselt ins Profil) liegen VOR dem Start vor.
+fs.writeFileSync(path.join(tmpUserData, 'auth-token.bin'), Buffer.from('enc:previous-run-access', 'utf8'));
+fs.writeFileSync(path.join(tmpUserData, 'refresh-token.bin'), Buffer.from('enc:previous-run-refresh', 'utf8'));
 
 // main.js laden (registriert ipc-Handler in unseren Stub).
 const mainExports = require(path.join(__dirname, '..', 'main.js'));
@@ -144,47 +149,45 @@ function check(name, fn) {
     assert.strictEqual(fs.readFileSync(out, 'utf8'), '%PDF-1.4 hello');
   });
 
-  // EM-5: Encryption unavailable -> Token nicht zurückgeben UND Datei NICHT löschen
+  // E-1 (2026-12-14): Anmeldung gilt nur fuer den laufenden App-Start. Token
+  // liegen nur im Speicher des Hauptprozesses; Dateien eines frueheren Laufs
+  // werden beim Start geloescht und nie gelesen (vorher: Sitzung nach dem
+  // Neustart ohne Anmeldung wiederhergestellt).
   const getToken = ipcHandlers['auth:get-token'];
   const setToken = ipcHandlers['auth:set-token'];
+  const clearToken = ipcHandlers['auth:clear-token'];
   const tokenFile = path.join(tmpUserData, 'auth-token.bin');
-
-  await check('EM-5 Encryption unavailable -> null + Datei bleibt erhalten', async () => {
-    state.encryptionAvailable = true;
-    assert.strictEqual(setToken(trustedEvent, 'secret-123'), true);
-    assert.ok(fs.existsSync(tokenFile), 'Token-Datei sollte nach set existieren');
-
-    state.encryptionAvailable = false;          // Encryption „temporär" weg
-    const t = getToken(trustedEvent);
-    assert.strictEqual(t, null, 'kein Klartext-Token zurückgeben');
-    assert.ok(fs.existsSync(tokenFile), 'EM-5: Datei darf NICHT gelöscht werden');
-
-    state.encryptionAvailable = true;            // Recovery
-    assert.strictEqual(getToken(trustedEvent), 'secret-123', 'Token nach Recovery wieder lesbar');
-  });
-
-  // Roadmap #28 (2026-08-09 Frontend-Wiring): Refresh-Token bekommt eine
-  // EIGENE Datei, unabhaengig vom Access-Token (unterschiedliche Lebensdauer,
-  // unabhaengige Rotation).
   const getRefreshToken = ipcHandlers['auth:get-refresh-token'];
   const setRefreshToken = ipcHandlers['auth:set-refresh-token'];
   const clearRefreshToken = ipcHandlers['auth:clear-refresh-token'];
   const refreshTokenFile = path.join(tmpUserData, 'refresh-token.bin');
 
-  await check('Refresh-Token: eigener Speicherplatz, getrennt vom Access-Token', async () => {
-    state.encryptionAvailable = true;
+  await check('E-1 Token eines frueheren App-Laufs werden beim Start verworfen (neue Anmeldung noetig)', async () => {
+    assert.strictEqual(getToken(trustedEvent), null, 'kein Access-Token aus dem frueheren Lauf');
+    assert.strictEqual(getRefreshToken(trustedEvent), null, 'kein Refresh-Token aus dem frueheren Lauf');
+    assert.strictEqual(fs.existsSync(tokenFile), false, 'auth-token.bin des frueheren Laufs geloescht');
+    assert.strictEqual(fs.existsSync(refreshTokenFile), false, 'refresh-token.bin des frueheren Laufs geloescht');
+  });
+
+  await check('E-1 Anmeldung bleibt im selben Lauf erhalten (Neuladen), aber nie auf Disk', async () => {
     assert.strictEqual(setToken(trustedEvent, 'access-secret'), true);
     assert.strictEqual(setRefreshToken(trustedEvent, 'refresh-secret'), true);
-    assert.ok(fs.existsSync(refreshTokenFile), 'Refresh-Token-Datei sollte nach set existieren');
-    assert.notStrictEqual(refreshTokenFile, tokenFile, 'muss eine andere Datei als der Access-Token sein');
-
     assert.strictEqual(getToken(trustedEvent), 'access-secret');
     assert.strictEqual(getRefreshToken(trustedEvent), 'refresh-secret');
+    assert.strictEqual(fs.existsSync(tokenFile), false, 'Access-Token darf nicht ins Profil geschrieben werden');
+    assert.strictEqual(fs.existsSync(refreshTokenFile), false, 'Refresh-Token darf nicht ins Profil geschrieben werden');
+    const leaked = fs.readdirSync(tmpUserData, { recursive: true })
+      .filter((name) => fs.statSync(path.join(tmpUserData, String(name))).isFile())
+      .filter((name) => /secret/.test(fs.readFileSync(path.join(tmpUserData, String(name)), 'utf8')));
+    assert.deepStrictEqual(leaked, [], 'kein Token in irgendeiner Profildatei');
+  });
 
+  await check('Refresh-Token: eigener Speicherplatz, getrennt vom Access-Token', async () => {
     clearRefreshToken(trustedEvent);
-    assert.strictEqual(fs.existsSync(refreshTokenFile), false, 'clear muss nur die Refresh-Token-Datei loeschen');
-    assert.ok(fs.existsSync(tokenFile), 'Access-Token-Datei bleibt beim Refresh-Token-Clear unangetastet');
+    assert.strictEqual(getRefreshToken(trustedEvent), null);
     assert.strictEqual(getToken(trustedEvent), 'access-secret', 'Access-Token unveraendert nach Refresh-Token-Clear');
+    clearToken(trustedEvent);
+    assert.strictEqual(getToken(trustedEvent), null, 'Abmelden leert den Access-Token');
   });
 
   // EM-2 (Review-LOW): Base64 mit Whitespace/Newlines (tolerant dekodiert) muss
@@ -284,54 +287,6 @@ function check(name, fn) {
       electronStub.app.isPackaged = false;
       await new Promise((resolve) => fakeServer.close(resolve));
     }
-  });
-
-  // ── DESK-003 (Codex-Audit 2026-08-26): safeStorage.isEncryptionAvailable()
-  // kann unter Linux `true` liefern, obwohl das gewaehlte Backend `basic_text`
-  // ist (kein GNOME-Keyring/KWallet -> Klartext-Speicherung). Der geschaerfte
-  // Gate `_isStrongEncryptionAvailable()` muss das als "nicht verfuegbar"
-  // werten, waehrend starke Backends (dpapi/keychain_access/gnome_libsecret/
-  // kwallet*) weiterhin durchgehen. ─────────────────────────────────────────
-  await check('DESK-003 _isStrongEncryptionAvailable exportiert', () => {
-    assert.strictEqual(typeof mainExports._isStrongEncryptionAvailable, 'function');
-  });
-
-  await check('DESK-003 starke Backends (dpapi/keychain_access/gnome_libsecret/kwallet*) gelten als verfuegbar', () => {
-    state.encryptionAvailable = true;
-    for (const backend of ['dpapi', 'keychain_access', 'gnome_libsecret', 'kwallet', 'kwallet5', 'kwallet6']) {
-      state.storageBackend = backend;
-      assert.strictEqual(mainExports._isStrongEncryptionAvailable(), true, `Backend ${backend} sollte als stark gelten`);
-    }
-    state.storageBackend = 'dpapi';
-  });
-
-  await check('DESK-003 basic_text/unknown gelten NICHT als verfuegbar (Linux-Fallback ohne Keyring)', () => {
-    state.encryptionAvailable = true;
-    for (const backend of ['basic_text', 'unknown']) {
-      state.storageBackend = backend;
-      assert.strictEqual(mainExports._isStrongEncryptionAvailable(), false, `Backend ${backend} sollte NICHT als stark gelten`);
-    }
-    state.storageBackend = 'dpapi';
-  });
-
-  await check('DESK-003 isEncryptionAvailable=false bleibt fuehrend, egal welches Backend gemeldet wird', () => {
-    state.encryptionAvailable = false;
-    state.storageBackend = 'gnome_libsecret';
-    assert.strictEqual(mainExports._isStrongEncryptionAvailable(), false);
-    state.encryptionAvailable = true;
-    state.storageBackend = 'dpapi';
-  });
-
-  await check('DESK-003 basic_text-Backend blockiert Token-Persistierung wie "encryption unavailable"', async () => {
-    state.encryptionAvailable = true;
-    state.storageBackend = 'basic_text';
-    const tokenFile2 = path.join(tmpUserData, 'auth-token.bin');
-    fs.rmSync(tokenFile2, { force: true });
-    const ok = setToken(trustedEvent, 'weak-backend-secret');
-    assert.strictEqual(ok, false, 'Schreiben mit basic_text-Backend muss abgelehnt werden');
-    assert.strictEqual(fs.existsSync(tokenFile2), false, 'Es darf keine Klartext-Datei entstehen');
-    assert.strictEqual(getToken(trustedEvent), null, 'Kein Secret verfuegbar, solange nur basic_text vorliegt');
-    state.storageBackend = 'dpapi';
   });
 
   // ── W2-804-03: Ares ist Windows-only. Der Packaged-Resolver bricht auf jeder

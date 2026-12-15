@@ -1,4 +1,4 @@
-const { app, BrowserWindow, clipboard, dialog, ipcMain, safeStorage, shell } = require('electron');
+const { app, BrowserWindow, clipboard, dialog, ipcMain, shell } = require('electron');
 // UPDATE-001: electron-updater wird erst geladen, wenn das Build-Gate in der
 // gepackten package.json offen ist (siehe update-gate.js); sonst nie.
 const { evaluateEgressApproval, evaluateRuntimeUpdateGate } = require('./update-gate');
@@ -289,74 +289,11 @@ async function checkForUpdates() {
   }
 }
 
+// E-1 (2026-12-14): frueher lagen Access- und Refresh-Token verschluesselt
+// (safeStorage/DPAPI) in diesen beiden Dateien im Profil. Sie werden nicht mehr
+// geschrieben und beim Start geloescht (siehe sessionSecrets unten).
 const AUTH_TOKEN_STORE_FILE = path.join(app.getPath('userData'), 'auth-token.bin');
-// Roadmap #28 (2026-08-08 Backend, 2026-08-09 Frontend): Refresh-Token
-// bekommt eine EIGENE, vom Access-Token getrennte Datei -- beide sind
-// unterschiedlich langlebige Secrets (Access-Token Minuten/Stunden,
-// Refresh-Token Tage) und werden unabhaengig voneinander rotiert/geleert
-// (z.B. Logout loescht beide, aber ein abgelaufener Access-Token allein
-// loescht den Refresh-Token NICHT -- der wird ja gerade benutzt, um einen
-// neuen Access-Token zu holen).
 const REFRESH_TOKEN_STORE_FILE = path.join(app.getPath('userData'), 'refresh-token.bin');
-
-// DESK-003 (Codex-Audit 2026-08-26): safeStorage.isEncryptionAvailable() liefert
-// unter Linux bereits `true`, wenn Electron mangels GNOME-Keyring/KWallet auf das
-// `basic_text`-Backend zurueckfaellt -- das ist KEINE echte Verschluesselung,
-// sondern Klartext-Speicherung, die nur so aussieht. getSelectedStorageBackend()
-// (Electron >= 32, hier ^33.2.1 vorhanden) verraet das tatsaechlich gewaehlte
-// Backend und erlaubt es, `basic_text`/`unknown` als "nicht verfuegbar" zu werten.
-// Unter Windows (dpapi) und macOS (keychain_access) aendert sich dadurch nichts.
-function _isStrongEncryptionAvailable() {
-  if (!safeStorage.isEncryptionAvailable()) return false;
-  if (typeof safeStorage.getSelectedStorageBackend !== 'function') return true;
-  const backend = safeStorage.getSelectedStorageBackend();
-  return backend !== 'basic_text' && backend !== 'unknown';
-}
-
-// Generische, dateibasierte Secret-Ablage (OS-Keychain/DPAPI via safeStorage)
-// -- extrahiert aus der urspruenglichen Access-Token-Implementierung, damit
-// der Refresh-Token denselben, bereits gehaerteten Mechanismus 1:1 wiederverwenden
-// kann statt ihn zu duplizieren (EM-5-Fix unten gilt dann fuer beide Secrets).
-function readStoredSecret(storeFile, label) {
-  try {
-    if (!fs.existsSync(storeFile)) return null;
-    const raw = fs.readFileSync(storeFile);
-    if (!raw || raw.length === 0) return null;
-    if (_isStrongEncryptionAvailable()) {
-      return safeStorage.decryptString(raw);
-    }
-    // EM-5: Encryption nur *vorübergehend* nicht verfügbar (z.B. Keychain/DPAPI noch
-    // nicht bereit). writeStoredSecret persistiert NIE Klartext, die Datei ist also
-    // immer ein gültiges Ciphertext. Datei daher NICHT löschen — nur ignorieren und
-    // re-login erzwingen; sobald safeStorage wieder verfügbar ist, lässt sie sich
-    // erneut entschlüsseln. (Vorher: clearStoredSecret() verwarf das Secret unnötig.)
-    logLine(`WARNING: safeStorage encryption not available — stored ${label} will not be used this session. User must log in again.`);
-    return null;
-  } catch (error) {
-    // Echte Entschlüsselungs-/Lesefehler eines vorhandenen Ciphertext: Datei ist
-    // korrupt/fremd -> bereinigen, damit sie nicht bei jedem Start erneut scheitert.
-    logLine(`Failed to read stored ${label} (clearing corrupt file): ${error.message || error}`);
-    clearStoredSecret(storeFile, label);
-    return null;
-  }
-}
-
-function writeStoredSecret(storeFile, value, label) {
-  try {
-    if (!_isStrongEncryptionAvailable()) {
-      // Refuse to persist secret as plaintext — user will need to log in each session.
-      logLine(`WARNING: safeStorage encryption not available — ${label} will not be persisted to disk.`);
-      return false;
-    }
-    fs.mkdirSync(path.dirname(storeFile), { recursive: true });
-    const payload = safeStorage.encryptString(String(value || ''));
-    fs.writeFileSync(storeFile, payload);
-    return true;
-  } catch (error) {
-    logLine(`Failed to store ${label}: ${error.message || error}`);
-    return false;
-  }
-}
 
 function clearStoredSecret(storeFile, label) {
   try {
@@ -368,12 +305,29 @@ function clearStoredSecret(storeFile, label) {
   }
 }
 
-function readStoredToken() { return readStoredSecret(AUTH_TOKEN_STORE_FILE, 'token'); }
-function writeStoredToken(token) { return writeStoredSecret(AUTH_TOKEN_STORE_FILE, token, 'token'); }
-function clearStoredToken() { return clearStoredSecret(AUTH_TOKEN_STORE_FILE, 'token'); }
-function readStoredRefreshToken() { return readStoredSecret(REFRESH_TOKEN_STORE_FILE, 'refresh token'); }
-function writeStoredRefreshToken(token) { return writeStoredSecret(REFRESH_TOKEN_STORE_FILE, token, 'refresh token'); }
-function clearStoredRefreshToken() { return clearStoredSecret(REFRESH_TOKEN_STORE_FILE, 'refresh token'); }
+// E-1 (2026-12-14, Bank-Default): Anmeldung gilt nur fuer den laufenden
+// App-Start. Access- und Refresh-Token liegen ausschliesslich im Speicher des
+// Hauptprozesses -- ein Neuladen der Oberflaeche im selben Lauf bleibt
+// angemeldet, nach einem Neustart der App ist eine neue Anmeldung noetig.
+// Vorher lagen beide verschluesselt in auth-token.bin/refresh-token.bin im
+// Profil und stellten die Sitzung nach dem Neustart ohne Anmeldung wieder her.
+// Eine Option «angemeldet bleiben» gibt es nicht. Dateien frueherer Versionen
+// werden beim Start geloescht und nie mehr gelesen; zusaetzlich lehnt das
+// Backend jedes Token eines frueheren App-Laufs ab
+// (services/session_revocation.desktop_launch_floor_ts).
+const sessionSecrets = { token: null, refreshToken: null };
+function _memorySecret(value) { return value ? String(value) : null; }
+function readStoredToken() { return sessionSecrets.token; }
+function writeStoredToken(token) { sessionSecrets.token = _memorySecret(token); return true; }
+function clearStoredToken() { sessionSecrets.token = null; return true; }
+function readStoredRefreshToken() { return sessionSecrets.refreshToken; }
+function writeStoredRefreshToken(token) { sessionSecrets.refreshToken = _memorySecret(token); return true; }
+function clearStoredRefreshToken() { sessionSecrets.refreshToken = null; return true; }
+function discardPersistedSessionFiles() {
+  clearStoredSecret(AUTH_TOKEN_STORE_FILE, 'token');
+  clearStoredSecret(REFRESH_TOKEN_STORE_FILE, 'refresh token');
+}
+discardPersistedSessionFiles();
 
 // H-180 (EXE-02): vorlaeufige App-ID ohne Altnamen -- identisch mit
 // package.json build.appId (tests/user-data-identity.test.js). Finale App-ID
@@ -1285,10 +1239,6 @@ if (typeof module !== 'undefined' && module.exports) {
   module.exports._backendHeadersForTest = backendHeaders;
   module.exports._clearClipboardIfEqualsForTest = clearClipboardIfEquals;
   module.exports.EXPECTED_BACKEND_APP = EXPECTED_BACKEND_APP;
-  // DESK-003: erlaubt das deterministische Pruefen, dass ein `basic_text`/
-  // `unknown` safeStorage-Backend (Linux ohne Keyring/KWallet) NICHT als
-  // echte Verschluesselung durchgeht.
-  module.exports._isStrongEncryptionAvailable = _isStrongEncryptionAvailable;
   // A3 P2-5: IPC-Absender-Pruefung und Push-Kanal deterministisch testbar.
   module.exports.resolveFrontendPath = resolveFrontendPath;
   // W2-804-03: Windows-only-Vertrag des gepackten Backend-Resolvers testbar.
