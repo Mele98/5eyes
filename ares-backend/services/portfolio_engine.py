@@ -1462,7 +1462,7 @@ from services.portfolio_engine_payload import (  # noqa: F401,E402
     _ter_coverage_bps,
     _validate_recommendation_concentration_limits,
 )
-from services.product_eligibility import ensure_demo_product_evidence, run_exclusion_evidence_status  # noqa: E402,F401 (E2 N-901-02, C-COMP-02; Re-Export)
+from services.product_eligibility import ensure_demo_product_evidence, firm_has_own_product_universe, run_exclusion_evidence_status  # noqa: E402,F401 (E2 N-901-02, C-COMP-02; Re-Export)
 
 
 
@@ -6589,14 +6589,16 @@ def generate_recommendation_run(
     # WP2 (Engine-Wiring Jurisdiktion, 2026-07-31): einmal pro Lauf aufgeloest.
     run_context = build_run_context(mandate)  # X2b: einmal pro Lauf
     jurisdiction = run_context.jurisdiction
-    if not settings.production_mode:  # EXE-P (H-187): kein Muster-Fondskatalog in Produktion/EXE
+    # EXE-P (H-187): kein Muster-Fondskatalog in Produktion/EXE; H285-14: nie neben einem eigenen Universum
+    seed_samples = not settings.production_mode and not firm_has_own_product_universe(db, mandate)
+    if seed_samples:
         ensure_default_products(db, jurisdiction=jurisdiction)
     # 2026-08-22 (hedgingRequired-Katalogluecke): additiver Backfill, laeuft
     # unabhaengig davon ob ensure_default_products() oben tatsaechlich
     # geseedet hat (der ist idempotent pro-Produkt, nicht "Katalog leer?").
     # Gleiche Jurisdiktions-Gate wie ensure_default_products() -- die
     # HEDGED_PRODUCT_VARIANTS sind CH-spezifische Sub-Asset-Class-Namen.
-    if jurisdiction in (None, "CH") and not settings.production_mode:
+    if jurisdiction in (None, "CH") and seed_samples:
         ensure_hedged_product_variants(db)
     _normalize_preferences(preferences)  # fail-fast Vokabular; wirksam: TA-Snapshot unten
     policy, cma = ensure_runtime_reference_data(
