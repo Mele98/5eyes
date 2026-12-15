@@ -3902,7 +3902,7 @@ def generate_target_allocation(
         total_summary=total_summary,
         total_liabilities_rappen=total_liabilities_rappen,
         external_foundation_projection=external_foundation_projection,
-        reserve_release_series_rappen=reserve_ledger.release_series_rappen,
+        reserve_ledger=reserve_ledger,  # A-7: Freigaben je Ziel fuer die Scope-Pfade
         wealth_tax_contract=report_wealth_tax_contract(mandate, current_replaced_tax_series_rappen=initially_replaced_tax_projection,  # A-4
                                                        target_replaced_tax_series_rappen=effective_tax_projection if initially_replaced_tax_projection else None),
     )
@@ -6029,7 +6029,7 @@ def build_target_payload_from_allocation(
         total_summary=total_summary,
         total_liabilities_rappen=total_liabilities_rappen,
         external_foundation_projection=external_foundation_projection,
-        reserve_release_series_rappen=reserve_ledger.release_series_rappen,
+        reserve_ledger=reserve_ledger,  # A-7: Freigaben je Ziel fuer die Scope-Pfade
         wealth_tax_contract=report_wealth_tax_contract(mandate, target_replaced_tax_series_rappen=rebuild_effective_tax_projection, current_replaced_tax_series_rappen=_project_estimated_wealth_tax_cashflow(  # A-4
             mandate, _tax_removal_wealth_basis_rappen(advisory_wealth_rappen, total_wealth_rappen), len(cashflow_projection_series_rappen), start_year=cashflow_totals["year"], inflation_series_bps=cf_inflation_series_bps, fx_source=fx_source, target_currency=target_currency)),
     )
