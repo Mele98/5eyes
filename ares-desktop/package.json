@@ -96,6 +96,7 @@
       "frontend/subapp-handoff.js",
       "frontend/esg-answer-summary.js",
       "frontend/strategy-statement.js",
+      "frontend/risk-page-layout.js",
       "frontend/trade-list-preview.js",
       "frontend/goal-analysis-integrity.js",
       "frontend/advisory-log-finma.js",
