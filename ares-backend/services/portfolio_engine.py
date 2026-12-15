@@ -4010,6 +4010,8 @@ def generate_target_allocation(
         optimization_status=optimization_status_for_limits,
         risky_fraction_bps_at_generation=risky_fraction_total_bps,
         risk_budget_bps_at_generation=risk_budget_bps,
+        advisory_wealth_at_generation_rappen=advisory_wealth_rappen, reserve_needed_at_generation_rappen=reserve_needed_rappen,  # H285-02
+        external_reserve_at_generation_rappen=external_reserve_rappen,
     )
     messages = classify_messages(
         message_context,
