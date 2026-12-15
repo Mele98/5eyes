@@ -342,7 +342,12 @@ GOLDEN_SORTED_TABLES_SHA256 = "5c769a82622836c612237d06743ad813177ea0059ff1bc68e
 # Abfrageparameter dry_run und all_or_nothing; ProductImportResponse die Felder
 # dry_run, all_or_nothing, written. Kein bestehender Pfad/kein Feld geaendert
 # (Feld-Diff: 67 hinzugefuegte, 0 entfernte Zeilen).
-GOLDEN_OPENAPI_SHA256 = "03b5d8b019a547dc79220154fc29aa4be434d2ff9b69e0208894ff2163ad2592"
+# Probe-Stand tester/2026-12-15 (H-286): Pin des Gesamtstands aus #993-#1074, aus dem
+# zusammengefuehrten Code neu erzeugt (api/openapi.json + Reporting-Typen). Kein PR-Pin
+# passt auf den Gesamtstand; beim echten Merge je PR neu pinnen. Enthaelt auch die
+# Nachfuehrung der Basis: POST Kundenportal-Zugang nimmt seit der Zusammenfuehrung
+# K-26 x K-27 einen untypisierten Body (Schema ClientLoginCreate nicht mehr im Vertrag).
+GOLDEN_OPENAPI_SHA256 = "27c5a6eedc0789efd60097f66da035a33ca1201d66fd0f22ced0b6e41454b8b3"
 
 _PROBE = """
 import hashlib, json
