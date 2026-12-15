@@ -22,14 +22,30 @@
   'use strict';
   if (typeof document === 'undefined') return;
 
+  // H-282 P2-5: die Sperre muss JEDE Seitenregel schlagen. Seitenregeln wie
+  // "#page-cf .cashflow-lists .cf-goals-card .chd .btn-p{display:inline-flex!important}"
+  // (1,4,0) ueberstimmten "body.ares-role-readonly [x-click*=..]" (0,2,1): "Ziel
+  // erfassen" blieb fuer Lesend sichtbar. Zwei :not(#id) heben die Regel auf (2,2,1).
+  var RO = 'body.ares-role-readonly:not(#ares-ro-a):not(#ares-ro-b) ';
   var WRITE_SELECTOR = [
     'save', 'delete', 'create', 'submit', 'sign', 'publish', 'finaliz', 'openNew', 'calculateInvestmentStrategy',
     'refreshPortfolioFromStoredState', 'openPortfolioUmsetzenModal', 'markPortfolioHandoffExecuted',
     'openWealthPositionEditor', 'openWealthInflowEditor', 'openCashflowEditor', 'openGoalsEditor',
-    'openProfilingEditor', 'openMandateEditor', 'openCrmEditor', 'openStammdatenModal', "om('m-"
+    'openProfilingEditor', 'openMandateEditor', 'openCrmEditor', 'openStammdatenModal', "om('m-",
+    // H-282 P2-5: Einstiege in Schreibwege, die vorher fehlten (Risikoprofil
+    // ueberschreiben, Mandat-Einstellungen, Live-Preise abrufen, Bestand erfassen).
+    'openOverrideModal', 'applyOv', 'openMandateSettingsModal', 'refreshLivePricesForMandate',
+    'openPortfolioPositionHelper'
   ].map(function (name) {
-    return 'body.ares-role-readonly [x-click*="' + name.replace(/"/g, '\\"') + '"]';
-  }).concat(['body.ares-role-readonly .sb-add']).join(',\n');
+    return RO + '[x-click*="' + name.replace(/"/g, '\\"') + '"]';
+  }).concat([
+    '.sb-add',
+    // H-282 P2-5: Knoepfe mit per JS gebundenem Handler (kein x-click): Bearbeiten/
+    // Loeschen je Vermoegens- und Cashflow-Zeile, Ein-/Ausschliessen eines Cashflows,
+    // "Position loeschen" im Positionsdialog, Finalisieren samt Vorstufen-Hinweis.
+    '.wr[data-posid] .btn-ico', '.cf-row[data-cfid] .btn-ico', '.cf-row[data-cfid] .inc-switch',
+    '#btn-maw-delete', '#btn-po-finalize', '#po-finalize-hint', '#btn-po-live-prices'
+  ].map(function (sel) { return RO + sel; })).join(',\n');
   var CSS = WRITE_SELECTOR + '{display:none !important;}\n'
     + 'body.ares-role-pm .sidebar, body.ares-role-pm .tnav, body.ares-role-pm main.content .page'
     + '{display:none !important;}\n'
