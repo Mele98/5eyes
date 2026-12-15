@@ -27,6 +27,9 @@
  *     Kunden!), interne Hinweise, Konto/Administration und Werkzeugmenues.
  *     Schritte, Seitenkopf (mit dem eigenen Mandat) und Inhalte bleiben.
  *     Nie gespeichert: jede Sitzung startet im normalen Arbeitsmodus.
+ *     H-282 P2-6: interne Sperrgruende (Pruefbefunde mit "Zu tun", Reason-Codes,
+ *     Einrichtungshinweise, rohe Fehlermeldungen) werden im Gespraech durch einen
+ *     ruhigen Satz ersetzt; im Arbeitsmodus bleiben sie fuer den Berater sichtbar.
  *
  * Fachliche Inhalte (Risikoprofil-Fragen, Kundenmaske, Zahlen) bleiben
  * unveraendert. Der Server sperrt unabhaengig von dieser Darstellung.
@@ -100,7 +103,15 @@
       + '.app-notice[data-hc-talk-hidden]{display:none!important}'
       + '#btn-client-talk.hc-on{background:var(--g4)!important;color:var(--chrome-n8)!important}'
       // 4. doppelte Knoepfe
-      + '.hc-dup{display:none!important}';
+      + '.hc-dup{display:none!important}'
+      // 8b. Kundengespraech ohne interne Sperrgruende (H-282 P2-6)
+      + 'body.hc-talk #sd-client-compliance>ul:has(>li[data-reason-code]),'
+      + 'body.hc-talk #sd-client-compliance>div:has(+ul>li[data-reason-code]),'
+      + 'body.hc-talk [data-reason-code],body.hc-talk #ur-mandate-card,'
+      + 'body.hc-talk #sd-client-compliance [data-kyc-review-status]:has(span[style*="--neg"]),'
+      + 'body.hc-talk #po-status[style*="neg-lt"]{display:none!important}'
+      + '.hc-talk-calm{display:none}'
+      + 'body.hc-talk .hc-talk-calm:not([hidden]){display:block;font-size:12px;color:var(--n6);margin:4px 0 8px}';
     document.head.appendChild(st);
   }
 
@@ -305,6 +316,64 @@
     }, true);
   }
 
+  // ------------------------------------------- 8b. Kundengespraech: keine internen Sperrgruende
+  // H-282 P2-6: im Gespraech sah der Kunde Pruefbefunde mit "Zu tun: Berater: ..."
+  // und "Ein Firmen-Admin ergaenzt ...", Sperren mit Reason-Code ("Strategie nicht
+  // freigegeben [CODE]"), den Einrichtungshinweis zum Produktuniversum und rohe
+  // Fehlermeldungen der Portfolio-Erstellung. Im Gespraech stehen dafuer ruhige
+  // Saetze; im Arbeitsmodus bleibt alles unveraendert (Detail fuer den Berater).
+  // Die Ausblendung selbst ist CSS (siehe css(), kein Aufflackern nach Neuaufbau);
+  // hier nur die ruhigen Ersatzsaetze.
+  var TALK_CALM = [
+    { id: 'hc-calm-compliance', text: 'Vor dem Vertragsabschluss ergänzen wir gemeinsam noch einige Angaben.',
+      source: function () {
+        var li = document.querySelector('#sd-client-compliance > ul > li[data-reason-code]');
+        return li && li.parentNode;
+      } },
+    { id: 'hc-calm-strategy', text: 'Die Anlagestrategie wird vor der Freigabe noch abschliessend geprüft.',
+      source: function () { return byId('aa-cma-currency-guard'); } },
+    { id: 'hc-calm-calc', text: 'Die Anlagestrategie wird noch berechnet.',
+      source: function () { return byId('aa-calc-blocker'); } },
+    { id: 'hc-calm-universe', text: 'Die Produktauswahl für Ihr Portfolio wird noch vorbereitet.',
+      source: function () { return byId('ur-mandate-card'); } },
+    { id: 'hc-calm-portfolio', text: 'Der Portfoliovorschlag wird noch vorbereitet.',
+      source: function () {
+        var s = byId('po-status');
+        return s && /neg-lt/.test(s.getAttribute('style') || '') ? s : null;
+      } }
+  ];
+  var CODE_RE = /\s*\[[A-Z][A-Z0-9_]{2,}\]/g;
+
+  function shownInWorkMode(el) {
+    return !!el && el.style.display !== 'none' && !el.hidden && !!String(el.textContent || '').trim();
+  }
+
+  function calmTalk() {
+    TALK_CALM.forEach(function (c) {
+      var src = c.source();
+      var note = byId(c.id);
+      if (!shownInWorkMode(src)) { if (note) note.hidden = true; return; }
+      if (!note) {
+        note = document.createElement('div');
+        note.id = c.id;
+        note.className = 'hc-talk-calm';
+        note.setAttribute('role', 'status');
+        note.textContent = c.text;
+      }
+      if (note.previousElementSibling !== src) src.parentNode.insertBefore(note, src.nextSibling);
+      note.hidden = false;
+    });
+    if (!document.body.classList.contains('hc-talk')) return;
+    // Meldungen waehrend des Gespraechs: Klartext bleibt, technische Codes entfallen.
+    Array.prototype.forEach.call(document.querySelectorAll('#app-notice-stack .app-notice'), function (n) {
+      var walker = document.createTreeWalker(n, 4, null);
+      for (var t = walker.nextNode(); t; t = walker.nextNode()) {
+        if (CODE_RE.test(t.nodeValue)) t.nodeValue = t.nodeValue.replace(CODE_RE, '');
+        CODE_RE.lastIndex = 0;
+      }
+    });
+  }
+
   // ---------------------------------------------------------------- 4. Doppelte Knoepfe
   function markDuplicates() {
     Array.prototype.forEach.call(document.querySelectorAll('.page'), function (page) {
@@ -435,6 +504,7 @@
     try { hookModeLabel(); syncModeLabel(); } catch (e) { /* Kopfzeile noch nicht bereit */ }
     try { bindDocuments(); } catch (e) { /* Stammdaten laden */ }
     try { syncRegister(); } catch (e) { /* Register laedt */ }
+    try { calmTalk(); } catch (e) { /* Seite laedt */ }
   }
 
   function start() {

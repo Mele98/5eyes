@@ -1312,6 +1312,14 @@ jobs:
         run: |
           python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/p25-ui             --startup-timeout 300 --test-timeout 600 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_p2_5_readonly_no_write_controls_ui.py -p no:xdist -rs --tb=short
 
+      # H-282 P2-6: im Kundengespraech keine internen Sperrgruende, ruhige Saetze statt Befunde.
+      - name: Gespraech ohne interne Sperrgruende (P2-6, Playwright Pflicht)
+        working-directory: ares-backend
+        env:
+          ARES_REQUIRE_PLAYWRIGHT: "1"
+        run: |
+          python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/p26-ui             --startup-timeout 300 --test-timeout 300 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_p2_6_talk_mode_calm_reasons_ui.py -p no:xdist -rs --tb=short
+
       # UX-L0 (UX-CH-02): kein "OK" ohne vollstaendigen Schritt, Intro ohne Statusbehauptung.
       - name: Wahrheitsgetreue Schrittanzeige (UX-L0, Playwright Pflicht)
         working-directory: ares-backend
