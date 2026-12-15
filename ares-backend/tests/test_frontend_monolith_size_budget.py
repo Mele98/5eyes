@@ -272,6 +272,10 @@ bestehenden Teil advisor-guidance.js (Administration > Firma): 763/46101
 (+35 Z./+2190 B., Budget auf den neuen Stand). Im Monolithen nichts; in
 ares-main-05.js nur der Hinweistext am Limit ("Operator" -> Administration >
 Firma), dabei 7 Bytes kleiner: 95/8239 (gesenkt).
+
+K-44 (UX-03): Passwort-Hilfe als Ansicht in der Anmeldung im neuen Modul
+``login-password-help.js`` (geladen ueber desktop-api.js); openResetRequest
+delegiert nur noch, doResetRequest entfaellt -> ``ares-main-07.js`` gesenkt auf 78/6001.
 """
 from __future__ import annotations
 
@@ -280,9 +284,9 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MONOLITH = REPO_ROOT / "ares-desktop" / "frontend" / "ares.html"
 
-MONOLITH_MAX_LINES = 3703
+MONOLITH_MAX_LINES = 3702
 TOLERANCE_LINES = 0
-MONOLITH_MAX_BYTES = 340939
+MONOLITH_MAX_BYTES = 340928
 TOLERANCE_BYTES = 0
 
 # Ausgelagerte Teile: Dateiname -> (max. Zeilen, max. Bytes LF-normalisiert).
@@ -291,22 +295,22 @@ EXTRACTED_PART_BUDGETS = {
     "aa-chart.css": (66, 5970),
     "ares-main-01.js": (23, 1153),
     "ares-main-02.js": (12, 516),
-    "ares-main-03.js": (161, 13326),
+    "ares-main-03.js": (161, 13323),
     "ares-main-04.js": (115, 10597),
     "ares-main-05.js": (95, 8239),
     "ares-main-06.js": (14, 1152),
-    "ares-main-07.js": (96, 7330),
+    "ares-main-07.js": (78, 6001),
     "ares-main-08.js": (165, 10161),
-    "ares-main-09.js": (4937, 288120),
+    "ares-main-09.js": (4936, 287987),
     "ares-main-10.js": (197, 10354),
     "ares-main-11.js": (29, 1531),
-    "ares-main-12.js": (16502, 906980),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
+    "ares-main-12.js": (16500, 906688),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
     "aa-chart.js": (316, 20541),
     "ist-projection-gate.js": (293, 16350),  # K-22: SOLL-Linie nur "verbessert", wenn sie am Ende ueber IST liegt
     "session-boundary.js": (150, 7494),
-    "ist-projection-basis.js": (87, 4627),
+    "ist-projection-basis.js": (96, 5247),
     "unsaved-changes.js": (82, 4342),
     "goal-review-runtime.js": (1561, 83798),
     "client-compliance.js": (469, 29956),
@@ -315,10 +319,10 @@ EXTRACTED_PART_BUDGETS = {
     "advice-contract.js": (361, 18981),
     "privacy-governance.js": (500, 35230),
     "sustainability-preferences.js": (517, 26053),
-    "wealth-inflows.js": (282, 16491),
+    "wealth-inflows.js": (282, 16488),
     "allocation-publication.js": (268, 13776),
     "finalize-attestation.js": (24, 1621),
-    "fx-rates-editor.js": (253, 13716),  # K-40/K-48: +Inflationsplaner, +Jahresrenditen aus ares-main-12.js, per createElement (H-217)
+    "fx-rates-editor.js": (252, 13716),  # K-40/K-48: +Inflationsplaner, +Jahresrenditen aus ares-main-12.js, per createElement (H-217)
     "mandate-view.js": (604, 35397),
     "kn3-ui.js": (259, 14886),
     "kn4-ui.js": (250, 14025),

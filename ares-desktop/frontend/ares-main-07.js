@@ -48,26 +48,8 @@ function _stripResetParam(){
   try{ var u=new URL(window.location.href); u.searchParams.delete('reset'); window.history.replaceState({},document.title,u.pathname+u.search+u.hash); }catch(e){}
 }
 function dismissReset(){ try{cm('m-reset');}catch(e){} _stripResetParam(); }
-function openResetRequest(){
-  try{ om('m-reset'); }catch(e){}
-  var body=document.getElementById('m-reset-body'); if(!body)return;
-  body.innerHTML=''
-   +'<div style="font-size:12px;color:var(--n6);line-height:1.6;margin-bottom:12px">Geben Sie Ihren Benutzernamen oder Ihre E-Mail-Adresse ein. Falls ein Konto existiert, senden wir einen Link zum Zurücksetzen (gültig 2 Stunden).</div>'
-   +'<input id="rst-ident" type="text" placeholder="Benutzername oder E-Mail" style="width:100%;box-sizing:border-box;padding:9px 12px;border:1px solid var(--b1);border-radius:6px;font-size:13px;margin-bottom:6px">'
-   +'<div id="rst-msg" style="font-size:12px;color:var(--n5);min-height:14px;margin-bottom:8px"></div>'
-   +'<button class="btn-p" style="width:100%" x-click="doResetRequest()">Link anfordern</button>';
-}
-async function doResetRequest(){
-  var el=document.getElementById('rst-ident'), msg=document.getElementById('rst-msg');
-  var ident=String((el&&el.value)||'').trim();
-  if(!ident){ if(msg){msg.style.color='var(--neg)';msg.textContent='Bitte Benutzername oder E-Mail eingeben.';} return; }
-  var generic='Falls ein Konto existiert, wurde eine Reset-Anleitung an die hinterlegte E-Mail gesendet.';
-  try{
-    var payload = ident.indexOf('@')>=0 ? {email:ident} : {username:ident};
-    var res=await API.post('/auth/password-reset/request', payload);
-    if(msg){msg.style.color='var(--pos)';msg.textContent=(res&&res.message)||generic;}
-  }catch(e){ if(msg){msg.style.color='var(--pos)';msg.textContent=generic;} }
-}
+// K-44: Passwort-Hilfe als Ansicht in der Anmeldung (login-password-help.js), nicht hinter ihr.
+function openResetRequest(){ if(window.AresLoginPasswordHelp) window.AresLoginPasswordHelp.open(); }
 async function checkResetParam(){
   var token=_getQueryParam('reset');
   if(!token) return false;
