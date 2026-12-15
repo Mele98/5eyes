@@ -716,8 +716,9 @@ def test_k2_flow_guidance_without_dead_ends(server):
     assert re.match(r"Punkte \d+/12", rsub[1]), rsub
     assert "nicht erfasst" in ret_before
     assert mandate_after["retirement_year"] == 2041
-    assert finalize_btn["text"] == "Empfehlung finalisieren" and finalize_btn["visible"] is True, finalize_btn
-    assert finalize_btn["disabled"] is True and finalize_btn["hint"] is True and "Anlagestrategie berechnen" in finalize_btn["hintText"]
+    # UX-06: ohne Strategie kein Finalisieren-Knopf, nur der Wegweiser "Zur Anlagestrategie".
+    assert finalize_btn["text"] == "Empfehlung prüfen und finalisieren" and finalize_btn["visible"] is False, finalize_btn
+    assert finalize_btn["disabled"] is True and finalize_btn["hint"] is True and "Anlagestrategie" in finalize_btn["hintText"]
     assert shortcut["shown"] is True and shortcut["visible"] is True
     assert "Portfolio › Empfehlung finalisieren" in shortcut["reason"]
     assert jumped_po is True and hidden_when_published == "none"

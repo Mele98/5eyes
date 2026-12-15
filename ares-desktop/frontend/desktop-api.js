@@ -143,6 +143,16 @@
   (document.head || document.documentElement).appendChild(script);
 })();
 
+// UX-06: Portfolio aus einem Zustand (Kopf, Mehr-Menue, Hinweis); ein Seitenbesuch
+// liest nur, ein Lauf startet nur auf den Klick "Portfolio generieren".
+(function () {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+  var script = document.createElement('script');
+  script.src = './portfolio-state.js';
+  script.defer = true;
+  (document.head || document.documentElement).appendChild(script);
+})();
+
 // H-215: Vorabpruefung "Vertretung erfassen" (deutsche Meldung statt 422).
 (function () {
   if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;

@@ -9433,7 +9433,7 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/ares-main-09.js",
-      "sha256": "186f8ad20978a4ebc916bc2b21938da9361be2e125b3c7d8124cabc7060a6aeb",
+      "sha256": "98288360edfe7d11546c11a69a2e07b3c3cd99e400672273dee8fd1728543e70",
       "size_bytes": 287980
     },
     {
@@ -9451,8 +9451,8 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/ares-main-12.js",
-      "sha256": "08a3c83672168404f530f755d84bb5ff5cfeef1b8658c51e121cf7386d13f0a2",
-      "size_bytes": 902992
+      "sha256": "963ab093574673278491146544ac1601a6105b45e8d75f9e38e0ede4167eb46c",
+      "size_bytes": 902963
     },
     {
       "kind": "js",
@@ -9517,8 +9517,8 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/advisor-guidance.js",
-      "sha256": "265dba981a5eebbbd4a4b52fbdc9b5b9ab58aa0a60a6b8cedf23e20cca008ad9",
-      "size_bytes": 46101
+      "sha256": "8d0c9a099bec89b0272f32ffce5c8916c55d11b0d899b48e1f7c260b199a3b5c",
+      "size_bytes": 45893
     },
     {
       "kind": "js",
@@ -25025,7 +25025,7 @@
     },
     {
       "declaration": "function",
-      "line": 579,
+      "line": 575,
       "name": "add",
       "source": "advisor-guidance.js"
     },
@@ -25055,13 +25055,13 @@
     },
     {
       "declaration": "function",
-      "line": 624,
+      "line": 620,
       "name": "depletionPhrase",
       "source": "advisor-guidance.js"
     },
     {
       "declaration": "function",
-      "line": 619,
+      "line": 615,
       "name": "depletionYear",
       "source": "advisor-guidance.js"
     },
@@ -25103,7 +25103,7 @@
     },
     {
       "declaration": "function",
-      "line": 629,
+      "line": 625,
       "name": "fanDepletionSentence",
       "source": "advisor-guidance.js"
     },
@@ -25157,13 +25157,13 @@
     },
     {
       "declaration": "function",
-      "line": 547,
+      "line": 543,
       "name": "goFinalize",
       "source": "advisor-guidance.js"
     },
     {
       "declaration": "function",
-      "line": 708,
+      "line": 704,
       "name": "hookGo",
       "source": "advisor-guidance.js"
     },
@@ -25187,7 +25187,7 @@
     },
     {
       "declaration": "function",
-      "line": 589,
+      "line": 585,
       "name": "isSampleProduct",
       "source": "advisor-guidance.js"
     },
@@ -25205,7 +25205,7 @@
     },
     {
       "declaration": "function",
-      "line": 643,
+      "line": 639,
       "name": "markProjectionDepletion",
       "source": "advisor-guidance.js"
     },
@@ -25217,7 +25217,7 @@
     },
     {
       "declaration": "function",
-      "line": 721,
+      "line": 717,
       "name": "mountAll",
       "source": "advisor-guidance.js"
     },
@@ -25229,7 +25229,7 @@
     },
     {
       "declaration": "function",
-      "line": 657,
+      "line": 653,
       "name": "mountRetirementCard",
       "source": "advisor-guidance.js"
     },
@@ -25265,7 +25265,7 @@
     },
     {
       "declaration": "function",
-      "line": 574,
+      "line": 570,
       "name": "populateRecipeDepotBanks",
       "source": "advisor-guidance.js"
     },
@@ -25283,13 +25283,13 @@
     },
     {
       "declaration": "function",
-      "line": 671,
+      "line": 667,
       "name": "renderRetirementCard",
       "source": "advisor-guidance.js"
     },
     {
       "declaration": "function",
-      "line": 597,
+      "line": 593,
       "name": "renderSampleProductWarning",
       "source": "advisor-guidance.js"
     },
@@ -25301,7 +25301,7 @@
     },
     {
       "declaration": "function",
-      "line": 590,
+      "line": 586,
       "name": "sampleProductText",
       "source": "advisor-guidance.js"
     },
@@ -25325,7 +25325,7 @@
     },
     {
       "declaration": "function",
-      "line": 689,
+      "line": 685,
       "name": "saveRetirementYear",
       "source": "advisor-guidance.js"
     },
@@ -25355,7 +25355,7 @@
     },
     {
       "declaration": "function",
-      "line": 552,
+      "line": 548,
       "name": "syncFinalizeShortcut",
       "source": "advisor-guidance.js"
     },
@@ -25421,7 +25421,7 @@
     },
     {
       "declaration": "var",
-      "line": 711,
+      "line": 707,
       "name": "wrapped",
       "source": "advisor-guidance.js"
     },

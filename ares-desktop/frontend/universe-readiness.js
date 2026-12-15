@@ -20,7 +20,8 @@
     PRODUCT_UNIVERSE_INCOMPLETE: 'Unvollständig'
   };
   var REASON = { fremd: 'Produkt einer anderen Firma', fehlt: 'Produkt existiert nicht', inaktiv: 'Produkt inaktiv', geloescht: 'Produkt gelöscht' };
-  var state = { firmKey: '', mandateKey: '', firm: null, mandate: null };
+  // UX-06: mandateFor = Mandat, fuer das die Antwort (oder ihr Fehlen) gilt.
+  var state = { firmKey: '', mandateKey: '', firm: null, mandate: null, mandateFor: '' };
 
   function byId(id) { return document.getElementById(id); }
   function user() {
@@ -119,10 +120,20 @@
     if (!u || (u.role !== 'advisor' && u.role !== 'admin') || !id || !active || typeof API === 'undefined') {
       mandateCard(null); return;
     }
+    state.mandate = null; state.mandateFor = '';
     try {
       var data = await API.get('/mandates/' + encodeURIComponent(id) + '/product-universe/readiness');
-      if (mandateId() === id) mandateCard(data);
-    } catch (e) { mandateCard(null); }
+      if (mandateId() === id) { state.mandate = data; state.mandateFor = String(id); mandateCard(data); }
+    } catch (e) { if (mandateId() === id) { state.mandate = null; state.mandateFor = String(id); } mandateCard(null); }
+    if (window.AresPortfolioState) { try { window.AresPortfolioState.render(); } catch (e) { /* Seite laedt */ } }
+  }
+  // UX-06: Antwort fuer das Portfolio (portfolio-state.js). undefined = fuer dieses
+  // Mandat noch offen; null = keine Aussage (Rolle, Fehler) -> der Lauf sperrt selbst.
+  function mandateReadiness(id) {
+    var u = user();
+    if (!u || (u.role !== 'advisor' && u.role !== 'admin') || !id) return null;
+    if (state.mandateFor !== String(id)) return undefined;
+    return state.mandate;
   }
 
   function tick() {
@@ -130,7 +141,8 @@
     try { loadMandate(); } catch (e) { /* Seite laedt */ }
   }
 
-  window.AresUniverseReadiness = { refresh: function () { state.firmKey = ''; state.mandateKey = ''; tick(); } };
+  window.AresUniverseReadiness = { refresh: function () { state.firmKey = ''; state.mandateKey = ''; tick(); },
+    mandate: mandateReadiness };
   setInterval(tick, 1000);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', tick); else tick();
 })();
