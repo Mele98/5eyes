@@ -53,6 +53,11 @@ FIXTURE = BACKEND_ROOT / "tests" / "fixtures" / "k30_installation_scope.json"
 FRONTEND = BACKEND_ROOT.parent / "ares-desktop" / "frontend"
 MODULE = FRONTEND / "role-workspaces.js"
 CENTRAL_GUARD = "require_installation_operator"
+# Integration K-30 x H285-11: die Preis-Pipeline hat eine eigene Installations-
+# Sperre (im Einzelfirmenbetrieb auch Portfolio Management, im Mehrfirmenbetrieb
+# wie CENTRAL_GUARD nur der Plattformbetreiber).
+PRICE_PIPELINE_GUARD = "require_price_pipeline_operator"
+INSTALLATION_GUARDS = {CENTRAL_GUARD, PRICE_PIPELINE_GUARD}
 PLATFORM_GUARDS = {
     "require_super_admin",
     "require_audit_chain_verifier",
@@ -187,7 +192,7 @@ def test_every_admin_route_is_classified():
     assert table["schema"] == "ares-k30-installation-scope/1"
     routes = _routes()
     expected = {key for key, route in routes.items()
-                if route.path.startswith("/admin/") or CENTRAL_GUARD in _guard_names(route)}
+                if route.path.startswith("/admin/") or _guard_names(route) & INSTALLATION_GUARDS}
     classified = set(table["routes"])
     assert expected == classified, {"nicht eingeordnet": sorted(expected - classified),
                                     "gibt es nicht mehr": sorted(classified - expected)}
@@ -200,7 +205,9 @@ def test_every_admin_route_is_classified():
 def test_installation_routes_use_the_one_central_guard():
     routes = _routes()
     table = _scope_table()["routes"]
-    with_guard = {key for key, route in routes.items() if CENTRAL_GUARD in _guard_names(route)}
+    with_guard = {key for key, route in routes.items() if _guard_names(route) & INSTALLATION_GUARDS}
+    price_pipeline = {key for key, route in routes.items() if PRICE_PIPELINE_GUARD in _guard_names(route)}
+    assert price_pipeline == {"GET /admin/prices/status", "GET /admin/prices/mapping-gaps", "POST /admin/prices/refresh"}
     installation = {key for key, entry in table.items() if entry["scope"] == "installation"}
     assert with_guard == installation
     # Der Befund selbst: Logs, Sicherungen (Liste/Erstellen), Speicherorte, Demo-Loeschung, Wartung.
@@ -214,7 +221,7 @@ def test_installation_routes_use_the_one_central_guard():
         if entry["scope"] == "platform":
             assert _guard_names(routes[key]) & PLATFORM_GUARDS, key
         if entry["scope"] in ("tenant", "shared_read"):
-            assert not (_guard_names(routes[key]) & (PLATFORM_GUARDS | {CENTRAL_GUARD})), key
+            assert not (_guard_names(routes[key]) & (PLATFORM_GUARDS | INSTALLATION_GUARDS)), key
 
 
 def test_no_backup_download_or_restore_route_exists():
@@ -484,8 +491,17 @@ def test_ui_keeps_every_section_for_the_single_company_admin(tmp_path):
 
 
 def test_ui_does_not_change_other_roles(tmp_path):
+    # H285-11: das Portfolio Management pflegt zusaetzlich Produktdaten; der
+    # Preis-Betrieb (sec-markt, Installation) bleibt ihm im Mehrfirmenbetrieb
+    # verborgen wie dem Firmen-Admin, im Einzelfirmenbetrieb sieht es ihn.
+    sections = _workspace_table()["admin_sections"]
+    pm_all = {sec for sec, entry in sections.items() if "portfolio_management" in entry["roles"]}
+    pm_installation = {sec for sec in pm_all if sections[sec].get("installation") is True}
+    assert pm_installation == {"sec-markt"}
+    assert {"sec-cma", "sec-cma-rv", "sec-cma-inf", "sec-cma-sub", "sec-jurisdictions", "sec-refpkg"} <= pm_all
     pm = _run_module("operator", "portfolio_management", tmp_path)
-    assert set(pm["sections"]) == {"sec-cma", "sec-cma-rv", "sec-cma-inf", "sec-cma-sub", "sec-jurisdictions",
-                                   "sec-refpkg"}
+    assert set(pm["sections"]) == pm_all - pm_installation
+    pm_single = _run_module("admin", "portfolio_management", tmp_path)
+    assert set(pm_single["sections"]) == pm_all
     operator = _run_module("operator", "super_admin", tmp_path)
     assert operator["sections"] == ["sec-shadow-comparison-aggregate"]

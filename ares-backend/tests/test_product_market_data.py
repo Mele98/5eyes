@@ -18,7 +18,7 @@ from database import Base, get_db
 from main import app
 from models.review import Product
 from models.users import User
-from services.auth import require_admin
+from services.auth import require_admin, require_product_data_manager  # H285-11: Waechter der Produktpflege
 from services.product_market_data import lookup_symbol_for_provider, resolve_market_profile
 
 
@@ -68,6 +68,7 @@ def admin_client(session_factory, admin_user):
 
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[require_admin] = lambda: admin_user
+    app.dependency_overrides[require_product_data_manager] = lambda: admin_user
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
@@ -84,6 +85,7 @@ def forbidden_client(session_factory):
 
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[require_admin] = deny_admin
+    app.dependency_overrides[require_product_data_manager] = deny_admin
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()

@@ -74,6 +74,7 @@ from schemas.review import (
 from price_updater import summarize_price_quality
 from services import advisory_log_service as _advisory_log
 from services.auth import COMPLIANCE_APPROVER_ROLES, get_accessible_client_ids, get_accessible_mandate_ids, get_client_for_user_or_404, get_current_user, get_mandate_for_user_or_404, has_global_client_access, require_advisor, require_admin, require_client_flow_reader, require_compliance_approver, require_reference_package_reader, require_staff, same_person, COMPLIANCE_REVIEWER_ROLE, READONLY_ROLE, assert_compliance_reviewer_ready, short_user_agent, _resolve_tenant_id_for_user, _effective_strict_tenant_isolation, set_tenant_context, operator_bypass, bind_session_to_account, require_tenant_for_new_record, grant_global_reference_write
+from services.auth import require_product_catalog_reader, require_product_data_manager  # H285-11
 from services.recommendation_release_gate import assert_contract_layer_release_eligible  # H-179 L2/L3
 from services.audit import gate_block_audit, log, release_block_audit, restore_tenant_after_rollback
 # Bugfix 2026-08-07 (CEO/CFO/CIO-Audit): Quell-IP fuer Review-/Suitability-/
@@ -3091,7 +3092,7 @@ def list_products(
         ),
     ),
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_client_flow_reader)
+    current_user: User = Depends(require_product_catalog_reader)
 ):
     """Sprint U-95 (2026-06-05): ESG/SFDR-Filter ergaenzt.
     Fondsuniversum (2026-08-05): Freitext-Suche (q) + Tenant-Scoping ergaenzt
@@ -3147,7 +3148,7 @@ def list_products(
 def create_product(
     body: ProductCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin)
+    current_user: User = Depends(require_product_data_manager)
 ):
     """Fondsuniversum (2026-08-05, User-Direktive): manuell erfasste Fonds
     (kotiert MIT isin/symbol, oder nicht-kotiert OHNE -- beide Felder sind
@@ -3634,7 +3635,7 @@ def import_products_bulk(
     all_or_nothing: bool = Query(default=False, description=_IMPORT_ALL_OR_NOTHING_DOC),
     response: Response = None,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_product_data_manager),
 ):
     """Fondsuniversum Bulk-API-Import: fuer externe Asset-Manager-Systeme,
     die ihren Fondskatalog programmatisch pushen wollen. Nutzt dieselbe
@@ -3657,7 +3658,7 @@ def import_products_csv(
     all_or_nothing: bool = Query(default=False, description=_IMPORT_ALL_OR_NOTHING_DOC),
     response: Response = None,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_product_data_manager),
 ):
     """Fondsuniversum CSV-Import: erlaubt einem Asset Manager, seinen
     Fondskatalog per Datei-Upload statt Einzel-Erfassung einzuspielen.
@@ -3711,7 +3712,7 @@ def import_products_csv(
 
 @products_router.get("/import/csv/template")
 def download_products_csv_template(
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_product_data_manager),
 ):
     """CSV-Vorlage mit den vom Import erwarteten Spaltennamen -- je ein
     Beispiel fuer einen kotierten (mit ISIN/Symbol) und einen
@@ -3778,7 +3779,7 @@ def _csv_unescape_cell(value: str) -> str:
 @products_router.get("/export/csv")
 def export_products_csv(
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_product_data_manager),
 ):
     """AUDIT-2026-11 P1 (PO-6): Export der fuer diesen Tenant sichtbaren,
     aktiven Fonds im Spaltenformat des CSV-Imports (globaler Katalog plus
@@ -3864,7 +3865,7 @@ def update_product(
     product_id: str,
     body: ProductUpdate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_product_data_manager),
 ):
     """Sprint U-P10: Admin editiert Produkt-Metadaten + Diversifikations-Tiefe.
 
@@ -4152,7 +4153,7 @@ def set_product_market_override(
     product_id: str,
     body: ProductMarketOverrideRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_product_data_manager),
 ):
     product = _get_product_for_write_or_404(product_id, db, current_user)
     product.lookup_mode_override = body.lookup_mode_override or None
@@ -4182,7 +4183,7 @@ def set_product_market_override(
 @products_router.get("/market-data/status")
 def get_product_market_data_status(
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_product_data_manager),
 ):
     return _collect_product_market_data_status(db, tenant_id=_resolve_tenant_id_for_user(current_user))
 
@@ -4191,7 +4192,7 @@ def get_product_market_data_status(
 def resolve_product_id_mapping(
     body: ProductIdMappingPreviewRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_product_data_manager),
 ):
     product = _get_product_or_404(body.product_id, db, current_user) if body.product_id else None
     return _preview_openfigi_or_raise(
@@ -4208,7 +4209,7 @@ def resolve_product_id_mapping(
 def apply_product_id_mapping(
     body: ProductIdMappingApplyRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_product_data_manager),
 ):
     product = _get_product_for_write_or_404(body.product_id, db, current_user)
     preview = _preview_openfigi_or_raise(
@@ -4263,7 +4264,7 @@ def apply_product_id_mapping(
 def auto_apply_product_id_mappings(
     body: ProductIdMappingBatchApplyRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_product_data_manager),
 ):
     products = (
         _writable_products_query(db, current_user)
@@ -4416,7 +4417,7 @@ def auto_apply_product_id_mappings(
 def resolve_product_reference_data(
     body: ProductReferencePreviewRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_product_data_manager),
 ):
     product = _get_product_or_404(body.product_id, db, current_user) if body.product_id else None
     return _preview_eodhd_or_raise(
@@ -4433,7 +4434,7 @@ def resolve_product_reference_data(
 def apply_product_reference_data(
     body: ProductReferenceApplyRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_product_data_manager),
 ):
     product = _get_product_for_write_or_404(body.product_id, db, current_user)
     preview = _preview_eodhd_or_raise(
@@ -4481,7 +4482,7 @@ def apply_product_reference_data(
 def auto_apply_product_reference_data(
     body: ProductReferenceBatchApplyRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_product_data_manager),
 ):
     products = (
         _writable_products_query(db, current_user)
@@ -4798,7 +4799,7 @@ def get_mandate_product_universe_readiness(
 def list_product_universe_entries(
     jurisdiction: str | None = Query(default=None),
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_product_data_manager),
 ):
     tenant_id = _effective_tenant_id(current_user)
     q = db.query(ProductUniverseEntry).filter(
@@ -4815,7 +4816,7 @@ def list_product_universe_entries(
 def create_product_universe_entry(
     body: ProductUniverseEntryCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_product_data_manager),
 ):
     tenant_id = _effective_tenant_id(current_user)
     # AUTH-TEN-05 (Codex-Audit 2026-08-25): dieselbe zentrale, tenant-aware
@@ -4871,7 +4872,7 @@ def update_product_universe_entry(
     entry_id: str,
     body: ProductUniverseEntryUpdate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_product_data_manager),
 ):
     entry = _get_product_universe_entry_or_404(entry_id, _effective_tenant_id(current_user), db)
     entry.override_ter_bps = body.override_ter_bps
@@ -4888,7 +4889,7 @@ def update_product_universe_entry(
 def delete_product_universe_entry(
     entry_id: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_product_data_manager),
 ):
     entry = _get_product_universe_entry_or_404(entry_id, _effective_tenant_id(current_user), db)
     entry.deleted_at = _now()
@@ -7046,7 +7047,7 @@ def _commit_product_evidence(db):
 @products_router.get("/evidence/overview", response_model=list[ProductEvidenceOverviewEntry])
 def get_product_evidence_overview(jurisdiction: str = Query(default="CH", pattern="^[A-Z]{2,8}$"),
                                   db: Session = Depends(get_db),
-                                  current_user: User = Depends(require_admin)):
+                                  current_user: User = Depends(require_product_data_manager)):
     """Je aktivem Produkt: vollständig belegt oder welche Nachweise fehlen."""
     products = _active_products_query(db, _resolve_tenant_id_for_user(current_user)).order_by(
         Product.sub_asset_class, Product.product_name, Product.id).all()
@@ -7067,7 +7068,7 @@ def list_product_evidence(product_id: str, db: Session = Depends(get_db),
 @products_router.post("/{product_id}/evidence", response_model=ProductEvidenceItemResponse, status_code=201)
 def create_product_evidence(product_id: str, body: ProductEvidenceItemCreate, request: Request,
                             db: Session = Depends(get_db),
-                            current_user: User = Depends(require_admin)):
+                            current_user: User = Depends(require_product_data_manager)):
     row = _create_product_evidence_row(product_id, body, request, db, current_user)
     _commit_product_evidence(db)
     db.refresh(row)

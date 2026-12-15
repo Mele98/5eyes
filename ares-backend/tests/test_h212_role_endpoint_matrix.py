@@ -111,5 +111,6 @@ def test_portfolio_management_runs_no_global_backfill(client):
 
 def test_product_evidence_overview_answers_without_server_error(client):
     assert _call(client, "admin", "GET /products/evidence/overview").status_code == 200
-    for role_key in ("advisor", "readonly", "pm", "reviewer", "super_admin"):
+    assert _call(client, "pm", "GET /products/evidence/overview").status_code == 200  # H285-11
+    for role_key in ("advisor", "readonly", "reviewer", "super_admin"):
         assert _call(client, role_key, "GET /products/evidence/overview").status_code in {401, 403}, role_key
