@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import re
 from datetime import date, datetime, timezone
 
 from sqlalchemy.orm import Session
 
+from core.customer_terms import customer_term
+from core.reason_codes import DomainError, ReasonCode
 from database import new_uuid, validity_day
 from models.allocation import TargetAllocation
 from models.clients import Client, ClientNationality, ClientOptHistory
@@ -37,6 +40,39 @@ from services.risk_scoring import compute_scores
 
 FOUNDATION_CLIENT_NUMBER = "EX-FOUNDATION-01"
 FOUNDATION_MANDATE_NUMBER = "MX-FOUNDATION-01"
+
+
+# K-49 (H-282 §8): die Produktauswahl meldet ein Universum, das die Strategie
+# nicht deckt, als ValueError mit der Liste der Sub-Klassen (portfolio_engine,
+# "Produktselektion unvollstaendig"). Der Demo-Fall laesst das Universum der
+# Firma bewusst unangetastet (kein Reaktivieren, Gate unveraendert, C-COMP-02);
+# statt eines 500 kommt eine typisierte 409 mit deutscher Meldung.
+_MISSING_SUB_CLASSES = re.compile(
+    r"kein passendes Produkt fuer \d+ Sub-Klassen \((?P<items>.+?)\)\. Gesamt-Luecke: (?P<gap>[\d.]+)%"
+)
+
+
+def foundation_example_incomplete_error(exc: ValueError) -> DomainError:
+    """Typisierte 409 fuer einen Demo-Fall, dessen Grundlagen fehlen."""
+    cause = str(exc)
+    match = _MISSING_SUB_CLASSES.search(cause)
+    if match:
+        missing = (
+            "Das Produktuniversum deckt die Strategie des Demo-Falls nicht ab. "
+            f"Kein aktives Produkt für: {customer_term(match.group('items'))}; Lücke gesamt {match.group('gap')} %. "
+            "Bitte unter Administration › Fondsuniversum die fehlenden Fonds erfassen "
+            "oder deaktivierte Fonds wieder aktivieren."
+        )
+    else:
+        missing = (
+            "Eine Grundlage des Demo-Falls fehlt (Produktuniversum oder Referenzdaten der "
+            "Administration); die Ursache steht im Feld «cause»."
+        )
+    return DomainError(
+        ReasonCode.FOUNDATION_EXAMPLE_INCOMPLETE,
+        f"Der Demo-Fall kann nicht geladen werden: {missing}",
+        extra={"cause": cause},
+    )
 
 
 def _now() -> str:
@@ -214,6 +250,17 @@ def _build_foundation_summary(db: Session, user: User, client: Client, mandate: 
 
 
 def upsert_foundation_example_case(db: Session, user: User) -> dict:
+    try:
+        return _upsert_foundation_example_case(db, user)
+    except DomainError:
+        raise
+    except ValueError as exc:
+        # Nichts vom Demo-Fall bleibt halb angelegt zurueck.
+        db.rollback()
+        raise foundation_example_incomplete_error(exc) from exc
+
+
+def _upsert_foundation_example_case(db: Session, user: User) -> dict:
     now = _now()
     today = _today()
 
