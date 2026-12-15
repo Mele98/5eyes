@@ -693,8 +693,8 @@ class Settings(BaseSettings):
     # mit mehr als einer Firma startet nicht (TENANT_COUNT_INVALID). Der Modus
     # ist nach dem ersten Start unveraenderlich: ein Wechsel verlangt die
     # Bestaetigung deployment_mode_change_confirmation="<alt>-><neu>" und wird
-    # als DEPLOYMENT_MODE_CHANGED im hash-verketteten Audit-Manifest
-    # (audit_log, table_name='deployment_manifest') festgehalten.
+    # im hash-verketteten Audit-Manifest (audit_log,
+    # table_name='deployment_manifest', field_name='deployment_mode') festgehalten.
     deployment_mode: Literal["single_company", "multi_tenant"] = "single_company"
     deployment_mode_change_confirmation: str = ""
     # H-226 B1 (ADR-016 E2): Serverprofil fuer den Selbstbetrieb durch ein

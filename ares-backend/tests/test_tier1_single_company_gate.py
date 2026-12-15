@@ -22,6 +22,7 @@ import models.tenant  # noqa: F401
 from config import Settings, settings
 from database import (
     DEPLOYMENT_MANIFEST_TABLE,
+    DEPLOYMENT_MANIFEST_ACTION,
     DEPLOYMENT_MODE_CHANGED,
     SECOND_TENANT_FORBIDDEN,
     TENANT_COUNT_INVALID,
@@ -205,7 +206,8 @@ def _manifest_rows(engine):
             (r.old_value, r.new_value)
             for r in db.query(AuditLog).filter(
                 AuditLog.table_name == DEPLOYMENT_MANIFEST_TABLE,
-                AuditLog.action == DEPLOYMENT_MODE_CHANGED,
+                AuditLog.action == DEPLOYMENT_MANIFEST_ACTION,
+                AuditLog.field_name == "deployment_mode",
             ).order_by(AuditLog.created_at).all()
         ]
 
