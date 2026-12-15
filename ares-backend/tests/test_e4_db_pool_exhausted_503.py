@@ -87,10 +87,7 @@ def test_exhausted_pool_is_a_503_with_retry_after_and_german_message(api, tiny_p
     assert response.status_code == 503, response.text  # vor dem Fix: 500
     assert response.headers["Retry-After"] == "5"
     body = response.json()
-    assert body["detail"] == {
-        "reason_code": "DB_POOL_EXHAUSTED",
-        "message": "Der Server ist vorübergehend ausgelastet. Bitte in einigen Sekunden erneut versuchen.",
-    }
+    assert body["detail"] == "Der Server ist vorübergehend ausgelastet. Bitte in einigen Sekunden erneut versuchen."
     assert body["request_id"] == response.headers["X-Request-ID"]
     # Keine Interna nach aussen (SQLAlchemy nennt Poolgroesse und Ueberlauf im Fehlertext).
     assert "QueuePool" not in response.text and "overflow" not in response.text

@@ -468,7 +468,6 @@ async def http_exception_with_typed_cause_handler(request: Request, exc: Starlet
 # spaeteren Versuch. Es ist eine voruebergehende Ueberlast: 503 mit
 # Retry-After und klarer Meldung. Die Antwort nennt weder Poolgroesse noch
 # Verbindungsdaten; das Log haelt genau eine Warnzeile ohne Traceback.
-DB_POOL_EXHAUSTED_REASON = "DB_POOL_EXHAUSTED"
 DB_POOL_EXHAUSTED_MESSAGE = (
     "Der Server ist vorübergehend ausgelastet. Bitte in einigen Sekunden erneut versuchen."
 )
@@ -484,7 +483,7 @@ async def db_pool_exhausted_handler(request: Request, exc: PoolTimeoutError) -> 
     return JSONResponse(
         status_code=503,
         content={
-            "detail": {"reason_code": DB_POOL_EXHAUSTED_REASON, "message": DB_POOL_EXHAUSTED_MESSAGE},
+            "detail": DB_POOL_EXHAUSTED_MESSAGE,
             "request_id": getattr(request.state, "request_id", None),
         },
         headers={"Retry-After": str(DB_POOL_EXHAUSTED_RETRY_AFTER_SECONDS)},
