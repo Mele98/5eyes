@@ -352,7 +352,7 @@ EXTRACTED_PART_BUDGETS = {
     "privacy-governance.js": (500, 35229),
     "sustainability-preferences.js": (517, 26053),
     "wealth-inflows.js": (282, 16488),
-    "allocation-publication.js": (268, 13776),
+    "allocation-publication.js": (268, 13775),
     "finalize-attestation.js": (24, 1621),
     "fx-rates-editor.js": (252, 13716),  # K-40/K-48: +Inflationsplaner, +Jahresrenditen aus ares-main-12.js, per createElement (H-217)
     "mandate-view.js": (604, 35383),

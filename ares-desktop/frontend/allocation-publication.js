@@ -179,7 +179,7 @@ var ALLOCATION_PUBLICATION_REASON_TEXT={
   CCX_ALLOCATION_CONTEXT_INVALID:'Strategiedaten nicht konsistent – bitte neu berechnen',
   CCX_ENVELOPE_HASH_MISMATCH:'Beratungsentscheid nicht integer – bitte neu finalisieren',
   CLIENT_ONBOARDING_INCOMPLETE:'Kundeninformation oder KYC offen',
-  FOUR_EYES_REQUIRED:'Freigabe durch eine zweite Person oder Einzelfreigabe als Ein-Personen-Firma nötig'
+  FOUR_EYES_REQUIRED:'Zweite Person oder Ein-Personen-Firma nötig (Administration › Firma, nur Admin)'
 };
 function allocationPublicationReason(code){
   if(!code)return '';

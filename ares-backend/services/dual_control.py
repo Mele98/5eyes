@@ -94,9 +94,19 @@ def policy_for(spec: ActionSpec) -> tuple[int, frozenset[str]]:
     except DomainError:
         if not spec.key_administration:
             raise
-        raise DomainError(ReasonCode.KEY_DUAL_CONTROL_UNDEFINED, "Vier-Augen-Regel der Schluesseladministration "
-                          "fehlt (kms.dual_control).", http_status=503) from None
+        raise DomainError(ReasonCode.KEY_DUAL_CONTROL_UNDEFINED, "Vier-Augen-Regel der Schlüsseladministration "
+                          f"fehlt (kms.dual_control, Aktion «{spec.name}»). " + POLICY_LOCATION_HINT,
+                          http_status=503) from None
 
+
+# P2-9 (H-284): Die Sperre nennt, wo die Regel gesetzt wird und wer sie aendern
+# darf. Sie ist kein Wert der Oberflaeche, sondern Serverkonfiguration
+# (config.Settings.dual_control_policy, Umgebungsvariable DUAL_CONTROL_POLICY,
+# beim Start gelesen).
+POLICY_LOCATION_HINT = ("Gesetzt wird sie in der Serverkonfiguration als DUAL_CONTROL_POLICY (Rollen je Aktion und "
+                        "Gültigkeit eines Antrags); ändern kann sie nur der Betrieb des Instituts mit Zugriff auf "
+                        "die Serverkonfiguration, wirksam nach einem Neustart. In Ares selbst kann keine Rolle sie "
+                        "ändern.")
 
 # Die Endpunkte sind dem Firmen-Admin vorbehalten (Rollensperre im Router); eine
 # Regel mit anderen Rollen waere wirkungslos und gilt deshalb als unvollstaendig.
@@ -109,12 +119,15 @@ def _policy(spec: ActionSpec) -> tuple[int, frozenset[str]]:
         ttl = data["request_ttl_seconds"]
         roles = data["roles"][spec.name]
     except (ValueError, TypeError, KeyError) as exc:
-        raise DomainError(ReasonCode.DUAL_CONTROL_POLICY_MISSING, "Vier-Augen-Regel des Instituts fehlt fuer "
-                          "diese Aktion (governance.dual_control_policy).", http_status=503) from exc
+        raise DomainError(ReasonCode.DUAL_CONTROL_POLICY_MISSING, "Vier-Augen-Regel des Instituts fehlt für "
+                          f"die Aktion «{spec.name}» (governance.dual_control_policy). " + POLICY_LOCATION_HINT,
+                          http_status=503) from exc
     if (not isinstance(ttl, int) or isinstance(ttl, bool) or ttl < 1 or not isinstance(roles, list) or not roles
             or not all(isinstance(role, str) and role.strip() in ELIGIBLE_ROLES for role in roles)):
         raise DomainError(ReasonCode.DUAL_CONTROL_POLICY_MISSING, "Vier-Augen-Regel des Instituts ist "
-                          "unvollstaendig (governance.dual_control_policy).", http_status=503)
+                          f"unvollständig für die Aktion «{spec.name}» (governance.dual_control_policy; nur Rolle "
+                          "«admin» und eine Gültigkeit in Sekunden sind zulässig). " + POLICY_LOCATION_HINT,
+                          http_status=503)
     return ttl, frozenset(role.strip() for role in roles)
 
 
