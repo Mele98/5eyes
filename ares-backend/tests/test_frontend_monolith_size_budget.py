@@ -276,6 +276,11 @@ Firma), dabei 7 Bytes kleiner: 95/8239 (gesenkt).
 K-44 (UX-03): Passwort-Hilfe als Ansicht in der Anmeldung im neuen Modul
 ``login-password-help.js`` (geladen ueber desktop-api.js); openResetRequest
 delegiert nur noch, doResetRequest entfaellt -> ``ares-main-07.js`` gesenkt auf 78/6001.
+
+K-47 (Pflicht-Passwortwechsel): ``initApp`` startet erst nach dem Wechsel
+(Gate in ``ares-main-09.js``, Fortsetzung in ``ares-main-06.js``); eine reine
+Trennlinie und zwei Leerzeilen entfernt, ares-main-06 kompakter: ares-main-09.js
+4936/288118, ares-main-06.js 14/1138 (beide gesenkt).
 """
 from __future__ import annotations
 
@@ -298,10 +303,10 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-03.js": (161, 13323),
     "ares-main-04.js": (115, 10597),
     "ares-main-05.js": (95, 8239),
-    "ares-main-06.js": (14, 1152),
+    "ares-main-06.js": (14, 1138),
     "ares-main-07.js": (78, 6001),
     "ares-main-08.js": (165, 10161),
-    "ares-main-09.js": (4936, 287987),
+    "ares-main-09.js": (4935, 287985),
     "ares-main-10.js": (197, 10354),
     "ares-main-11.js": (29, 1531),
     "ares-main-12.js": (16500, 906688),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
