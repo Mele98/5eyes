@@ -326,6 +326,11 @@ dem Stand vor A-8 (16612/912640).
 H285-04 (Anlagehorizont-Label): die doppelte Anzeige-Tabelle RISK_HORIZON_DISPLAY_LABELS
 entfaellt (ein Verweis auf RISK_HORIZON_CANONICAL_LABELS); die Auswertung nennt den
 Wortlaut der Antwort. ``ares-main-12.js`` gesenkt auf 16601/912409.
+
+H285-06 (Auswertung Risikoprofil): Finaler Rahmen, Profilname, Beschreibung und
+Score-Zeile nach ``risk-score-display.js`` verlegt (eigenstaendiges Modul, berechnet und
+uebersteuert getrennt); ``ares-main-12.js`` gesenkt auf 16585/910613, ``ares-main-10.js``
+(Dialogfeld «Aktueller Score (berechnet)») auf 197/10308.
 """
 from __future__ import annotations
 
@@ -352,9 +357,9 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-07.js": (78, 6001),
     "ares-main-08.js": (165, 10161),
     "ares-main-09.js": (4915, 287157),
-    "ares-main-10.js": (197, 10354),
+    "ares-main-10.js": (197, 10308),
     "ares-main-11.js": (29, 1531),
-    "ares-main-12.js": (16380, 900608),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
+    "ares-main-12.js": (16353, 898581),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
     "aa-chart.js": (316, 20541),
