@@ -1980,6 +1980,27 @@ def _coverage_needed_sub_asset_classes(db: Session, mandate: Mandate, products: 
     return sorted(needed.items())
 
 
+# H285-08: Liquiditaetsbaustein, den die Hausmatrix ohne Kundenwahl in jede
+# Soll-Allokation setzt (portfolio_engine_house_matrix: ``liquidityInstrument``
+# leer -> Geldmarktfonds; ebenso beim Umschichten gedeckelter illiquider Anlagen).
+DEFAULT_LIQUIDITY_SUB_ASSET_CLASS = "Geldmarktfonds"
+
+
+def firm_liquidity_slots(blocks) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
+    """Firmenebene: ``(Pflicht, optional)`` der Liquiditaetsbausteine. Pflicht
+    ist der Standardbaustein jeder Soll-Allokation; die uebrigen aktiven
+    Liquiditaetsbausteine waehlt nur ein Kunde (Anlagepraeferenz) und sind
+    darum kein Sperrgrund fuer die Firma. Der Lauf verlangt fuer jeden
+    gewaehlten Baustein ein belegtes Produkt (Mandatsebene prueft exakt)."""
+    liquidity = sorted({(str(b.sub_asset_class), str(b.asset_class)) for b in blocks
+                        if str(b.asset_class or "").strip() in _COVERAGE_EXEMPT_ASSET_CLASSES
+                        and str(b.sub_asset_class or "").strip()})
+    required = [slot for slot in liquidity if slot[0] == DEFAULT_LIQUIDITY_SUB_ASSET_CLASS]
+    if not required and blocks:
+        required = [(DEFAULT_LIQUIDITY_SUB_ASSET_CLASS, "Liquiditaet")]
+    return required, [slot for slot in liquidity if slot not in required]
+
+
 def slot_exact(products: list, sub_asset_class) -> list:
     """Slot-Regel des Produktlaufs (N-901-05, eine Quelle): exakt die
     Sub-Anlageklasse des Slots."""
