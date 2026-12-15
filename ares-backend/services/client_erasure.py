@@ -10,10 +10,12 @@ NICHT absolut: es steht zurueck, wo eine gesetzliche Aufbewahrungspflicht
 entgegensteht. Fuer Ares als Vermoegensverwaltungs-/Beratungs-Software
 sind das insbesondere:
 
-- FIDLEG Art. 11/12/16/19/21 (Dokumentationspflicht Beratung, Eignungs-
-  pruefung, Kostenoffenlegung) -- i.d.R. 10 Jahre.
-- GwG Art. 7 (Sorgfaltspflicht-Belege) -- i.d.R. 10 Jahre.
-- OR Art. 962 (kaufmaennische Buchfuehrung/Aufbewahrung) -- 10 Jahre.
+- FIDLEG Art. 15 (Dokumentationspflicht Beratung, Eignungspruefung,
+  Kostenoffenlegung) -- keine eigene Frist; 10 Jahre aus Beweissicherung
+  (OR Art. 127) ab Mandatsende.
+- GwG Art. 7 Abs. 3 (Sorgfaltspflicht-Belege) -- mindestens 10 Jahre nach
+  Ende der Geschaeftsbeziehung.
+- OR Art. 958f (Buecher und Buchungsbelege) -- 10 Jahre.
 
 Die bestehende, bereits vor diesem Sprint gepflegte Aufstellung in
 ``services/data_export.py::RETENTION_NOTES`` dokumentiert diese Fristen
@@ -24,7 +26,7 @@ Design-Entscheidung: Zwei-Stufen-Modell statt Alles-oder-Nichts
 -----------------------------------------------------------------
 Ein voller Hard-Delete des gesamten Kunden-Fussabdrucks wuerde die oben
 genannten 10-Jahres-Pflichten verletzen, solange die Frist laeuft
-(genau das ist die "Retention-Abwaegung FIDLEG 10 Jahre vs. OR 962", die
+(genau das ist die "Retention-Abwaegung FIDLEG 10 Jahre vs. OR 962" (heute: OR 958f), die
 in docs/planning/2026-08-03-launch-readiness-update.md als offener
 Punkt gelistet ist). Ein reiner Soft-Delete (nur ``deleted_at`` setzen,
 wie der bestehende ``DELETE /clients/{id}``) loescht dagegen faktisch
@@ -104,13 +106,21 @@ Was dieser Service NICHT tut
 from __future__ import annotations
 
 import json
+import logging
 import os
+import threading
+import time
+import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Iterable, Iterator
 
 from fastapi import HTTPException
-from sqlalchemy import text
+
+from config import settings
+from core.evidence import SCHEME_V1, canonical_json
+from sqlalchemy import event, inspect as sa_inspect, text
 from sqlalchemy.orm import Session
 
 
@@ -145,17 +155,16 @@ def _now() -> str:
 
 
 def _table_exists(db: Session, table: str) -> bool:
-    row = db.execute(
-        text("SELECT 1 FROM sqlite_master WHERE type='table' AND name=:table"),
-        {"table": table},
-    ).first()
-    return row is not None
+    """H-226 B5e: dialektneutral ueber die Verbindung der Session (gleiche
+    Transaktion, gleicher Suchpfad). Vorher ``sqlite_master`` -- unter
+    PostgreSQL brach jede DSG-Loeschung mit UndefinedTable ab."""
+    return bool(sa_inspect(db.connection()).has_table(table))
 
 
 def _columns(db: Session, table: str) -> set[str]:
     if not _table_exists(db, table):
         return set()
-    return {str(row[1]) for row in db.execute(text(f"PRAGMA table_info({_quote_ident(table)})")).all()}
+    return {str(column["name"]) for column in sa_inspect(db.connection()).get_columns(table)}
 
 
 def _quote_ident(identifier: str) -> str:
@@ -167,6 +176,39 @@ def _quote_ident(identifier: str) -> str:
 def _in_params(prefix: str, values: list[str]) -> tuple[str, dict[str, str]]:
     params = {f"{prefix}_{i}": value for i, value in enumerate(values)}
     return ", ".join(f":{key}" for key in params), params
+
+
+def _redact_external_holding_labels(db: Session, client_id: str) -> int:
+    """K3 / N-937-05: ``wealth_positions.external_holdings_json`` behaelt seine
+    Struktur (ISIN, Anlageklasse, Waehrung, Marktwert, Stichtag = RECORD); die
+    freie Bezeichnung je Titel wird durch den Marker ersetzt. Unlesbarer Inhalt
+    wird ganz markiert (kein Freitext bleibt stehen). Returns Anzahl Zeilen."""
+    if "external_holdings_json" not in _columns(db, "wealth_positions"):
+        return 0
+    rows = db.execute(
+        text("SELECT id, external_holdings_json FROM wealth_positions "
+             "WHERE client_id = :cid AND external_holdings_json IS NOT NULL"),
+        {"cid": client_id},
+    ).all()
+    count = 0
+    for row_id, raw in rows:
+        try:
+            items = json.loads(raw)
+        except (TypeError, ValueError):
+            items = None
+        if isinstance(items, list):
+            redacted_items = [
+                {**item, "label": REDACTION_MARKER} if isinstance(item, dict) else REDACTION_MARKER
+                for item in items
+            ]
+            new_raw = json.dumps(redacted_items, ensure_ascii=False, sort_keys=True)
+        else:
+            new_raw = REDACTION_MARKER
+        if new_raw != raw:
+            db.execute(text("UPDATE wealth_positions SET external_holdings_json = :v WHERE id = :id"),
+                       {"v": new_raw, "id": row_id})
+            count += 1
+    return count
 
 
 def _redact(
@@ -210,6 +252,11 @@ def _redact(
     return int(result.rowcount or 0)
 
 
+def _configured_journal_dir() -> str | None:
+    value = getattr(settings, "erasure_journal_dir", None)
+    return str(value) if value else None
+
+
 def _ledger_path(db: Session) -> Path:
     """Bestimmt den Ledger-Pfad relativ zur tatsaechlich gebundenen DB-Datei
     dieser Session (nicht relativ zu globalen Settings) -- so landet das
@@ -217,49 +264,421 @@ def _ledger_path(db: Session) -> Path:
     der jeweiligen Test-DB, und in Produktion neben der echten DB-Datei,
     unabhaengig davon, wie ``settings.db_path`` konfiguriert ist.
     """
+    journal_dir = _configured_journal_dir()
+    if journal_dir:  # H-226 B8: Serverbetrieb -- festes Verzeichnis ausserhalb der Datenbank
+        return Path(journal_dir).expanduser() / ERASURE_LEDGER_FILENAME
     bind = db.get_bind()
-    db_file = getattr(getattr(bind, "url", None), "database", None) if bind is not None else None
-    if db_file:
+    url = getattr(bind, "url", None) if bind is not None else None
+    # Nur eine SQLite-Datei ist ein lokaler Pfad; ein PostgreSQL-Datenbankname nie.
+    is_sqlite = bool(url is not None and str(url.drivername).startswith("sqlite"))
+    db_file = url.database if is_sqlite else None
+    if db_file and db_file != ":memory:":
         return Path(db_file).expanduser().resolve().parent / ERASURE_LEDGER_FILENAME
-    # Fallback (z.B. In-Memory-DB ohne eigene Datei) -- Settings-Pfad als
-    # Referenz, analog zu services/maintenance.py::database_paths().
-    from config import settings
-    from database import resolve_db_file
+    # Fallback (In-Memory-DB oder PostgreSQL): neben der aktiven SQLite-Datei,
+    # sonst im Datenverzeichnis (``DB_PATH``-Ordner, nur als Ablageort).
+    from database import ActiveDatabaseNotFileBacked, active_sqlite_file, resolve_db_file
 
-    return resolve_db_file(settings.db_path).parent / ERASURE_LEDGER_FILENAME
+    try:
+        return active_sqlite_file().parent / ERASURE_LEDGER_FILENAME
+    except ActiveDatabaseNotFileBacked:
+        return resolve_db_file(settings.db_path).parent / ERASURE_LEDGER_FILENAME
 
 
-def _append_ledger_entry(path: Path, entry: dict[str, Any]) -> None:
-    """Haengt einen Eintrag ans Erasure-Ledger an (JSONL, append-only).
-    Best-effort durable (fsync) -- analog zum Muster in
-    services/backup.py::_write_sidecar_atomically, hier aber bewusst als
-    echtes Append (kein Temp+Replace), da das Ledger ueber die Zeit waechst
-    und jeder frueherer Eintrag erhalten bleiben muss.
-    """
+# --- C-H272-02: signiertes Loeschjournal im Serverbetrieb ----------------------
+# Jede Zeile: {"v": 2, "seq": n, "prev": <mac der Vorzeile>, "entry": {...},
+# "mac": HMAC-SHA256(Journal-Schluessel, kanonisch(v, seq, prev, entry))}.
+# Der Kopf (letzte Sequenz + MAC, selbst per MAC gesichert) liegt in einem
+# getrennten Verzeichnis (``erasure_journal_head_dir``, WORM-geeignet). Lesen
+# prueft Lueckenlosigkeit, Reihenfolge, Verkettung, jede Signatur und den Kopf;
+# jede Abweichung -- auch eine fehlende Datei -- ist ``ErasureJournalError``.
+# Ohne Schluessel (Desktop) bleibt das bisherige JSONL; eine unlesbare Zeile
+# ist auch dort ein Fehler, nie ein stilles Auslassen.
+ERASURE_JOURNAL_HEAD_FILENAME = "erasure_journal_head.json"
+_GENESIS = "0" * 64
+
+
+class ErasureJournalError(RuntimeError):
+    """Loeschjournal fehlt, ist beschaedigt, gekuerzt, umsortiert oder manipuliert."""
+
+    def __init__(self, reason_code: str, message: str) -> None:
+        super().__init__(f"{reason_code}: {message}")
+        self.reason_code = reason_code
+
+
+def _journal_key() -> bytes | None:
+    raw = str(getattr(settings, "erasure_journal_key", "") or "").strip()
+    if not raw:
+        return None
+    import base64
+    import binascii
+
+    try:
+        key = base64.b64decode(raw, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise ErasureJournalError("ERASURE_JOURNAL_KEY_MISSING", "Journal-Schluessel ist kein Base64.") from exc
+    if len(key) < 32:
+        raise ErasureJournalError("ERASURE_JOURNAL_KEY_MISSING", "Journal-Schluessel braucht mindestens 32 Byte.")
+    return key
+
+
+def _journal_head_path() -> Path:
+    head_dir = str(getattr(settings, "erasure_journal_head_dir", "") or "").strip()
+    if not head_dir:
+        raise ErasureJournalError("ERASURE_JOURNAL_HEAD_MISSING", "erasure_journal_head_dir fehlt.")
+    return Path(head_dir).expanduser() / ERASURE_JOURNAL_HEAD_FILENAME
+
+
+def _mac(key: bytes, payload: dict[str, Any]) -> str:
+    import hashlib
+    import hmac
+
+    body = canonical_json(payload, scheme=SCHEME_V1).encode("utf-8")
+    return hmac.new(key, body, hashlib.sha256).hexdigest()
+
+
+def _head_record(key: bytes, seq: int, last_mac: str) -> dict[str, Any]:
+    return {"seq": seq, "mac": last_mac, "head_mac": _mac(key, {"head": True, "seq": seq, "mac": last_mac})}
+
+
+def _write_head(key: bytes, seq: int, last_mac: str) -> None:
+    head = _journal_head_path()
+    head.parent.mkdir(parents=True, exist_ok=True)
+    tmp = head.with_suffix(".tmp")
+    with open(tmp, "w", encoding="utf-8") as fh:
+        fh.write(json.dumps(_head_record(key, seq, last_mac), sort_keys=True))
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.replace(tmp, head)
+
+
+def _read_head(key: bytes) -> tuple[int, str]:
+    head = _journal_head_path()
+    try:
+        data = json.loads(head.read_text(encoding="utf-8"))
+        seq, last_mac = int(data["seq"]), str(data["mac"])
+    except FileNotFoundError as exc:
+        raise ErasureJournalError("ERASURE_JOURNAL_HEAD_MISSING", "Kopf des Loeschjournals fehlt.") from exc
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise ErasureJournalError("ERASURE_JOURNAL_INVALID", "Kopf des Loeschjournals ist unlesbar.") from exc
+    if data != _head_record(key, seq, last_mac):
+        raise ErasureJournalError("ERASURE_JOURNAL_INVALID", "Kopf des Loeschjournals ist nicht authentisch.")
+    return seq, last_mac
+
+
+def initialize_erasure_journal(path: Path) -> bool:
+    """Legt Journal und Kopf (Sequenz 0) an, wenn beide fehlen (Migrator,
+    Erstinstallation). Existiert eines von beiden, wird nichts veraendert.
+    Rueckgabe: neu angelegt."""
+    key = _journal_key()
+    if key is None:
+        raise ErasureJournalError("ERASURE_JOURNAL_KEY_MISSING", "erasure_journal_key fehlt.")
+    if path.exists() or _journal_head_path().exists():
+        return False
     path.parent.mkdir(parents=True, exist_ok=True)
-    line = json.dumps(entry, ensure_ascii=False, sort_keys=True) + "\n"
+    path.touch()
+    _write_head(key, 0, _GENESIS)
+    return True
+
+
+# C-H276-02: jede Fortschreibung des Journals ist prozess- und
+# rechneruebergreifend serialisiert -- fuer ALLE Aufrufer (Kunden-Loeschung,
+# Privacy-Vorgang, Aufbewahrungsablauf, Marker). Datei-Lock neben dem Journal
+# (mehrere Prozesse, auch Desktop) und unter PostgreSQL derselbe Advisory-Lock
+# (mehrere Rechner): in einer Transaktion transaktionslokal, sonst fuer die
+# Dauer der Fortschreibung auf einer eigenen Verbindung.
+ERASURE_JOURNAL_LOCK_FILENAME = "erasure_ledger.lock"
+JOURNAL_LOCK_TIMEOUT_SECONDS = 30
+_PG_JOURNAL_LOCK_KEY = "hashtext('ares-erasure-journal')"
+_THREAD_LOCK = threading.Lock()
+logger = logging.getLogger("ares.erasure_journal")
+
+
+@contextmanager
+def _journal_file_lock(path: Path) -> Iterator[None]:
+    """Exklusiver OS-Lock auf ``erasure_ledger.lock``; Zeitueberschreitung ist
+    ein Schreibfehler (OSError), nie ein ungesperrtes Weiterschreiben."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    deadline = time.monotonic() + JOURNAL_LOCK_TIMEOUT_SECONDS
+    if not _THREAD_LOCK.acquire(timeout=JOURNAL_LOCK_TIMEOUT_SECONDS):
+        raise OSError("Loeschjournal: Sperre nicht erhalten (Zeitueberschreitung).")
+    try:
+        with open(path.with_name(ERASURE_JOURNAL_LOCK_FILENAME), "a+b") as fh:
+            while True:
+                try:
+                    if os.name == "nt":
+                        import msvcrt
+
+                        fh.seek(0)
+                        msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+                    else:
+                        import fcntl
+
+                        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except OSError:
+                    if time.monotonic() >= deadline:
+                        raise
+                    time.sleep(0.05)
+            try:
+                yield
+            finally:
+                if os.name == "nt":
+                    fh.seek(0)
+                    msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+    finally:
+        _THREAD_LOCK.release()
+
+
+def _is_postgres(bind: Any) -> bool:
+    return bind is not None and getattr(getattr(bind, "dialect", None), "name", "") == "postgresql"
+
+
+def _pg_journal_xact_lock(db: Session) -> None:
+    """Transaktionslokal (bis Commit/Rollback der Sitzung) -- reentrant."""
+    if _is_postgres(db.get_bind()):
+        db.execute(text(f"SELECT pg_advisory_xact_lock({_PG_JOURNAL_LOCK_KEY})"))
+
+
+@contextmanager
+def _journal_serialization_lock(path: Path, *, db: Session | None = None, bind: Any = None) -> Iterator[None]:
+    """C-H276-02: Sperre fuer jede Fortschreibung (siehe oben)."""
+    connection = None
+    if db is not None:
+        _pg_journal_xact_lock(db)
+    elif _is_postgres(bind):
+        engine = getattr(bind, "engine", bind)
+        connection = engine.connect()
+        connection.execute(text(f"SELECT pg_advisory_lock({_PG_JOURNAL_LOCK_KEY})"))
+    try:
+        with _journal_file_lock(path):
+            yield
+    finally:
+        if connection is not None:
+            try:
+                connection.execute(text(f"SELECT pg_advisory_unlock({_PG_JOURNAL_LOCK_KEY})"))
+            finally:
+                connection.close()
+
+
+def _append_unlocked(path: Path, entry: dict[str, Any]) -> None:
+    """Nur unter ``_journal_serialization_lock`` aufrufen."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    key = _journal_key()
+    if key is None:
+        line = json.dumps(entry, ensure_ascii=False, sort_keys=True) + "\n"
+    else:
+        records = _verified_records(path, key)
+        seq = len(records) + 1
+        prev = records[-1]["mac"] if records else _GENESIS
+        signed = {"v": 2, "seq": seq, "prev": prev, "entry": entry}
+        signed["mac"] = _mac(key, signed)
+        line = json.dumps(signed, ensure_ascii=False, sort_keys=True) + "\n"
     with open(path, "a", encoding="utf-8") as fh:
         fh.write(line)
         fh.flush()
         os.fsync(fh.fileno())
+    if key is not None:
+        _write_head(key, seq, signed["mac"])
 
 
-def _read_ledger_entries(path: Path) -> list[dict[str, Any]]:
-    """Liest alle Ledger-Eintraege. Fehlendes File -> leere Liste (Tier-1-
-    Normalfall). Defensiv gegen kaputte/abgeschnittene Zeilen (werden
-    uebersprungen statt den ganzen Restore-Vorgang zum Absturz zu bringen)."""
-    if not path.exists():
-        return []
-    entries: list[dict[str, Any]] = []
-    for line in path.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line:
-            continue
+def _append_ledger_entry(path: Path, entry: dict[str, Any], *, db: Session | None = None,
+                         bind: Any = None) -> None:
+    """Haengt einen Eintrag ans Erasure-Ledger an (append-only, fsync).
+    Mit Journal-Schluessel: signierte, verkettete Zeile und neuer Kopf; das
+    bestehende Journal wird vorher vollstaendig geprueft. C-H276-02: immer
+    unter der zentralen Serialisierungssperre."""
+    with _journal_serialization_lock(path, db=db, bind=bind):
+        _append_unlocked(path, entry)
+
+
+# --- C-H276-03: Pending/Committed-Protokoll ------------------------------------
+# Eine Loeschung schreibt zuerst eine signierte Absicht ``phase=pending`` mit
+# eindeutiger ``op_id``; dieselbe op_id steht in derselben DB-Transaktion in
+# ``erasure_journal_operations``. Nach dem Commit folgt ``phase=committed``,
+# nach einem Rollback ``phase=aborted``. Fehlt der Marker (Absturz, Schreib-
+# fehler), entscheidet der Abgleich deterministisch anhand der DB-Zeile -- unter
+# derselben Schreibsperre, unter der jede noch laufende Loeschung ihre Absicht
+# geschrieben hat (PostgreSQL: Advisory-Lock bis Transaktionsende; SQLite:
+# Schreibsperre der Datenbank). Restore und Probe werten nur ``committed``
+# (bzw. Eintraege ohne Phase aus der Zeit vor dem Protokoll); eine ungeklaerte
+# Absicht sperrt mit ERASURE_RECONCILIATION_REQUIRED.
+PENDING, COMMITTED, ABORTED = "pending", "committed", "aborted"
+
+
+def _raw_entries(path: Path) -> list[dict[str, Any]]:
+    """Alle Zeilen (Absichten und Marker), vollstaendig geprueft."""
+    return _read_ledger_entries(path, authoritative=False)
+
+
+def _markers(entries: list[dict[str, Any]]) -> dict[str, set[str]]:
+    markers: dict[str, set[str]] = {}
+    for entry in entries:
+        if entry.get("phase") in (COMMITTED, ABORTED) and entry.get("op_id"):
+            markers.setdefault(str(entry["op_id"]), set()).add(entry["phase"])
+    return markers
+
+
+def _unresolved_operations(entries: list[dict[str, Any]]) -> list[str]:
+    markers = _markers(entries)
+    return [str(e["op_id"]) for e in entries
+            if e.get("phase") == PENDING and len(markers.get(str(e.get("op_id")), set())) != 1]
+
+
+def _reconcile_unlocked(db: Session, path: Path) -> dict[str, list[str]]:
+    """Nur unter Journal-Sperre UND Schreibsperre der Datenbank aufrufen."""
+    out: dict[str, list[str]] = {COMMITTED: [], ABORTED: []}
+    entries = _raw_entries(path)
+    markers = _markers(entries)
+    for op_id in _unresolved_operations(entries):
+        if len(markers.get(op_id, set())) > 1:
+            raise ErasureJournalError("ERASURE_RECONCILIATION_REQUIRED",
+                                      f"Loeschvorgang {op_id}: widerspruechliche Marker.")
+        bound = db.execute(text("SELECT 1 FROM erasure_journal_operations WHERE op_id = :id"),
+                           {"id": op_id}).first()
+        phase = COMMITTED if bound is not None else ABORTED
+        _append_unlocked(path, {"op_id": op_id, "phase": phase, "reconciled": True})
+        out[phase].append(op_id)
+    return out
+
+
+def _db_write_lock(db: Session) -> None:
+    """Schreibsperre, unter der keine andere Loeschung mehr offen ist."""
+    _pg_journal_xact_lock(db)
+    # SQLite: jede schreibende Anweisung erwirbt die (exklusive) Schreibsperre.
+    db.execute(text("UPDATE erasure_journal_operations SET kind = kind WHERE op_id = ''"))
+
+
+def reconcile_erasure_journal(db: Session) -> dict[str, list[str]]:
+    """Ungeklaerte Absichten gegen DIESE (lebende) Datenbank entscheiden und
+    die Marker nachtragen (Migrator, vor einem Restore). Der Aufrufer committet."""
+    path = _ledger_path(db)
+    _db_write_lock(db)
+    with _journal_file_lock(path):
+        return _reconcile_unlocked(db, path)
+
+
+def _write_marker(path: Path, bind: Any, op_id: str, phase: str) -> None:
+    try:
+        _append_ledger_entry(path, {"op_id": op_id, "phase": phase}, bind=bind)
+    except (OSError, ErasureJournalError):
+        logger.critical("Loeschjournal: Marker %s fuer Vorgang %s nicht geschrieben; Abgleich noetig.",
+                        phase, op_id)
+        if phase == COMMITTED:
+            from core.reason_codes import DomainError, ReasonCode
+
+            raise DomainError(ReasonCode.ERASURE_RECONCILIATION_REQUIRED,
+                              "Loeschung festgeschrieben, Journal-Abschluss fehlt; Abgleich erforderlich.",
+                              http_status=503, extra={"operation_id": op_id}) from None
+
+
+def record_pending_erasure_until_committed(db: Session, entry: dict[str, Any]) -> str:
+    """C-H276-03: Absicht (pending) schreiben, op_id in derselben DB-Transaktion
+    binden; nach Commit ``committed``, nach Rollback ``aborted``."""
+    path = _ledger_path(db)
+    op_id = str(uuid.uuid4())
+    _pg_journal_xact_lock(db)
+    db.execute(text("INSERT INTO erasure_journal_operations (op_id, kind, created_at) VALUES (:id, :kind, :at)"),
+               {"id": op_id, "kind": str(entry.get("kind") or "client_erasure"), "at": _now()})
+    with _journal_serialization_lock(path, db=db):
+        _reconcile_unlocked(db, path)  # Altlasten (Absturz) vor der eigenen Absicht klaeren
+        _append_unlocked(path, {**entry, "op_id": op_id, "phase": PENDING})
+    bind = db.get_bind()
+    done: list[str] = []
+
+    def _finish(phase: str) -> None:
+        if done:
+            return
+        done.append(phase)  # der jeweils andere Listener bleibt danach wirkungslos
+        _write_marker(path, bind, op_id, phase)
+
+    def _committed(_session: Session) -> None:
+        _finish(COMMITTED)
+
+    def _aborted(_session: Session) -> None:
+        _finish(ABORTED)
+
+    event.listen(db, "after_commit", _committed, once=True)
+    event.listen(db, "after_rollback", _aborted, once=True)
+    return op_id
+
+
+def _authoritative_entries(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    unresolved = _unresolved_operations(entries)
+    if unresolved:
+        raise ErasureJournalError("ERASURE_RECONCILIATION_REQUIRED",
+                                  f"{len(unresolved)} Loeschvorgang/-vorgaenge ohne Abschluss im Journal; "
+                                  "zuerst gegen die lebende Datenbank abgleichen.")
+    markers = _markers(entries)
+    out: list[dict[str, Any]] = []
+    for entry in entries:
+        phase = entry.get("phase")
+        if phase is None:  # Eintraege aus der Zeit vor dem Protokoll
+            out.append(entry)
+        elif phase == PENDING and markers.get(str(entry.get("op_id"))) == {COMMITTED}:
+            out.append({k: v for k, v in entry.items() if k not in ("op_id", "phase")})
+    return out
+
+
+def _parsed_lines(path: Path) -> list[Any]:
+    lines = path.read_text(encoding="utf-8").split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()  # abschliessender Zeilenumbruch
+    out = []
+    for number, line in enumerate(lines, start=1):
         try:
-            entries.append(json.loads(line))
-        except json.JSONDecodeError:
-            continue
-    return entries
+            out.append(json.loads(line))
+        except json.JSONDecodeError as exc:
+            raise ErasureJournalError("ERASURE_JOURNAL_INVALID", f"Zeile {number} ist unlesbar.") from exc
+    return out
+
+
+def _verified_records(path: Path, key: bytes) -> list[dict[str, Any]]:
+    head_seq, head_mac = _read_head(key)
+    if not path.exists():
+        raise ErasureJournalError("ERASURE_JOURNAL_MISSING", "Loeschjournal fehlt.")
+    prev = _GENESIS
+    records = _parsed_lines(path)
+    for number, record in enumerate(records, start=1):
+        if not isinstance(record, dict) or set(record) != {"v", "seq", "prev", "entry", "mac"}:
+            raise ErasureJournalError("ERASURE_JOURNAL_INVALID", f"Zeile {number}: unbekanntes Format.")
+        unsigned = {k: record[k] for k in ("v", "seq", "prev", "entry")}
+        if record["v"] != 2 or record["seq"] != number or record["prev"] != prev:
+            raise ErasureJournalError("ERASURE_JOURNAL_INVALID", f"Zeile {number}: Folge oder Verkettung bricht.")
+        if record["mac"] != _mac(key, unsigned):
+            raise ErasureJournalError("ERASURE_JOURNAL_INVALID", f"Zeile {number}: Signatur ungueltig.")
+        prev = record["mac"]
+    if (len(records), prev) != (head_seq, head_mac):
+        raise ErasureJournalError("ERASURE_JOURNAL_INVALID",
+                                  "Journal passt nicht zum Kopf (gekuerzt, ergaenzt oder ersetzt).")
+    return records
+
+
+def _read_ledger_entries(path: Path, *, authoritative: bool = True) -> list[dict[str, Any]]:
+    """Liest die verbindlichen Ledger-Eintraege (C-H276-03: nur abgeschlossene
+    Vorgaenge; ``authoritative=False`` liefert alle Zeilen). Mit
+    Journal-Schluessel (Serverbetrieb) vollstaendig geprueft; fehlende
+    Datei/Kopf, unlesbare Zeile, Luecke, Umsortierung oder falsche Signatur ->
+    ``ErasureJournalError``. Ohne Schluessel (Desktop): fehlendes File -> leere
+    Liste (nie eine Loeschung); eine unlesbare Zeile ist ebenfalls
+    ``ErasureJournalError``. Ungeklaerte Absicht -> ERASURE_RECONCILIATION_REQUIRED."""
+    key = _journal_key()
+    if key is not None:
+        entries = [record["entry"] for record in _verified_records(path, key)]
+    elif not path.exists():
+        entries = []
+    else:
+        entries = []
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                entries.append(json.loads(line))
+            except json.JSONDecodeError as exc:
+                raise ErasureJournalError("ERASURE_JOURNAL_INVALID", f"Zeile {number} ist unlesbar.") from exc
+    return _authoritative_entries(entries) if authoritative else entries
 
 
 def erase_client_personal_data(
@@ -344,6 +763,17 @@ def erase_client_personal_data(
         ],
     )
     _apply("client_tax_residencies", "client_id", [client_id], null_columns=["tax_id_number"])
+    # H8 N-890-09: KYC-Bestaetigungen bleiben als Nachweis erhalten (append-only,
+    # Trigger erlauben nur diese Redaktion); Freitexte werden markiert.
+    _apply("kyc_confirmations", "client_id", [client_id],
+           marker_columns=["external_reference", "note"])
+    _apply("kyc_confirmation_approvals", "client_id", [client_id], marker_columns=["note"])
+    _apply("kyc_confirmation_rejections", "client_id", [client_id], marker_columns=["reason"])
+    # H8 N-890-09: Vertretung -- Name der vertretenden Person (Dritter) und
+    # Freitexte redigiert; Art, Wirksamkeit und Widerruf bleiben als Nachweis.
+    _apply("client_representations", "client_id", [client_id],
+           marker_columns=["representative_name", "scope", "evidence_reference"],
+           null_columns=["note", "revocation_reason"])
 
     # --- Mandat: redundante PII-Kopien + Bankverbindung ---
     if mandate_ids:
@@ -361,6 +791,11 @@ def erase_client_personal_data(
             "depot_account_number", "mortgage_bank", "notes",
         ],
     )
+    # K3 / N-937-05: Bezeichnungen der Titel ausserhalb der Empfehlung sind
+    # Freitext in einer RECORD-Spalte -- nur ``label`` wird geschwaerzt.
+    n_external = _redact_external_holding_labels(db, client_id)
+    if n_external:
+        redacted["wealth_positions.external_holdings_json"] = n_external
     _apply("cashflows", "client_id", [client_id], marker_columns=["notes"])
     _apply("wealth_inflows", "client_id", [client_id], marker_columns=["notes"])
     if mandate_ids:
@@ -378,6 +813,11 @@ def erase_client_personal_data(
                 "signature_client_image", "signature_client_signer_name",
                 "signature_client_ip",
             ],
+            # Vollaudit H-224 (DSG Art. 32): die archivierten PDF-Bytes tragen
+            # denselben Inhalt wie content_json (Name, Vertrag, Risikoprofil)
+            # und blieben vorher lesbar, obwohl der Beleg APPLIED meldete.
+            # NULL statt Marker: alle Leser pruefen ``pdf_base64`` vor dem Dekodieren.
+            null_columns=["pdf_base64"],
         )
 
     # --- DSG-ERASURE-APPEND-ONLY-001: Freitexte der Risikoprofil-Evidence ---
@@ -465,20 +905,26 @@ def erase_client_personal_data(
     # PRIV-005: Ledger-Eintrag NEBEN der DB-Datei, damit die Erasure einen
     # Restore einer aelteren DB-Sicherung ueberlebt (siehe Modul-Docstring
     # von ERASURE_LEDGER_FILENAME oben und reapply_erasures_after_restore()).
-    # Best-effort: ein Ledger-Schreibfehler (z.B. schreibgeschuetztes
-    # Verzeichnis) darf die eigentliche, bereits committete Erasure nicht
-    # rueckgaengig machen oder verschlucken -- daher separat abgesichert und
-    # NACH dem Flush der eigentlichen Aenderungen.
+    # Desktop: ein Ledger-Schreibfehler (z.B. schreibgeschuetztes Verzeichnis)
+    # bricht die Loeschung nicht ab (best-effort, wie bisher).
+    # H-226 B8 (AC-68): Im Serverbetrieb liegt das Journal im festgelegten
+    # Verzeichnis ausserhalb der Datenbank (erasure_journal_dir). Ein
+    # Schreibfehler ist dort ein Fehler der Loeschung (die Transaktion wird
+    # nicht festgeschrieben) -- sonst kaeme der Kunde nach einem Restore zurueck.
+    # C-H276-02/03: zentrale, serialisierte Fortschreibung; das Journal haelt
+    # zuerst nur die Absicht (pending), die DB-Transaktion bindet dieselbe
+    # op_id, committed/aborted folgt nach dem Commit des Aufrufers.
     try:
-        _append_ledger_entry(
-            _ledger_path(db),
+        record_pending_erasure_until_committed(
+            db,
             {
                 "client_id": client_id, "reason": reason, "erased_at": now,
                 "pii_keys_shredded": bool(shred_pii_keys),
             },
         )
     except OSError:
-        pass
+        if _configured_journal_dir():
+            raise
 
     return {
         "status": "erased",
