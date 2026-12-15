@@ -332,6 +332,9 @@ GOLDEN_SORTED_TABLES_SHA256 = "5c769a82622836c612237d06743ad813177ea0059ff1bc68e
 # Merge Vier-Augen + B8: wie B6-Merge-Pin.
 # CSV-Excel-Kodierung (H-282): nur Beschreibungstext des Nachhaltigkeits-CSV-Imports;
 # kein Pfad/kein Feld geaendert (Feld-Diff: 1 geaenderte Zeile).
+# K-46: GET /products neuer optionaler Query-Parameter include_inactive (Default
+# false, nur Administration); kein bestehender Pfad/kein Feld geaendert
+# (Feld-Diff: 12 hinzugefuegte, 0 entfernte Zeilen).
 GOLDEN_OPENAPI_SHA256 = "03b5d8b019a547dc79220154fc29aa4be434d2ff9b69e0208894ff2163ad2592"
 
 _PROBE = """

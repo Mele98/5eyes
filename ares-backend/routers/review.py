@@ -670,13 +670,17 @@ def _validate_recommendation_for_finalization(db: Session, mandate: Mandate, run
     return errors, warnings
 
 
-def _active_products_query(db: Session, tenant_id: str | None = None):
+def _active_products_query(db: Session, tenant_id: str | None = None, include_inactive: bool = False):
     """Fondsuniversum (2026-08-05): zeigt den globalen/geteilten Katalog
     (Product.tenant_id IS NULL) plus die privaten Fonds des UEBERGEBENEN
     Tenants -- NIE die privaten Fonds anderer Tenants. tenant_id=None
     (Default) zeigt NUR den globalen Katalog, unveraendert wie vor dieser
-    Aenderung (Backwards-Compat fuer Aufrufer ohne User-Kontext)."""
-    q = db.query(Product).filter(Product.deleted_at.is_(None), Product.is_active == 1)
+    Aenderung (Backwards-Compat fuer Aufrufer ohne User-Kontext).
+    K-46: include_inactive=True laesst deaktivierte Fonds mit drin (nur die
+    Fondssuche der Administration, zum Wiederaktivieren)."""
+    q = db.query(Product).filter(Product.deleted_at.is_(None))
+    if not include_inactive:
+        q = q.filter(Product.is_active == 1)
     if tenant_id:
         q = q.filter(or_(Product.tenant_id.is_(None), Product.tenant_id == tenant_id))
     else:
@@ -3070,6 +3074,13 @@ def list_products(
             "(case-insensitive, Substring). Fondsuniversum (2026-08-05)."
         ),
     ),
+    include_inactive: bool = Query(
+        default=False,
+        description=(
+            "Auch deaktivierte Fonds liefern (is_active=0), damit sie sich wieder "
+            "aktivieren lassen. Nur fuer die Administration (sonst 403). K-46."
+        ),
+    ),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_client_flow_reader)
 ):
@@ -3082,7 +3093,12 @@ def list_products(
     filtern um Anlageprodukte zu finden die zu den ESG-Preferences des
     Kunden passen. Filter sind additiv (AND-Verknuepfung).
     """
-    query = _active_products_query(db, tenant_id=_resolve_tenant_id_for_user(current_user))
+    if include_inactive:
+        # K-46: gleiche Rollenpruefung wie das Wiederaktivieren (PUT /products/{id}).
+        require_admin(current_user)
+    query = _active_products_query(
+        db, tenant_id=_resolve_tenant_id_for_user(current_user), include_inactive=include_inactive,
+    )
     if asset_class:
         query = query.filter(Product.asset_class == asset_class)
     if sfdr_class is not None:
