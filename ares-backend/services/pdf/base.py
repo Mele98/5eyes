@@ -552,6 +552,9 @@ class RisikoprofilData:
     # zu Kenntnissen und Erfahrungen) statt fest behauptet.
     suitability_note_from_answers: bool = False
     is_overridden: bool = False
+    # H285-07: bei einer Uebersteuerung das aus dem Fragebogen BERECHNETE Profil
+    # (final_profile); risk_profile_label ist dann das uebersteuerte, wirksame.
+    calculated_profile_label: str | None = None
     override_reason: str | None = None
     override_client_confirmed: bool | None = None
     override_warning_delivered: bool | None = None
