@@ -2,7 +2,7 @@ import re
 import json
 import re
 from datetime import date, datetime
-from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, computed_field, field_validator, model_validator
 from typing import Any, Optional, Literal
 from schemas.common import BaseResponse, PERSISTABLE_INT_MAX
 from schemas.allocation import AllocationPreferencesPayload, LiveRebalancingResponse
@@ -990,6 +990,120 @@ def normalize_currency_code(value: Any, *, field_name: str) -> Optional[str]:
     return normalized
 
 
+# H285-09: aktive Codes nach ISO 4217 (Waehrungen, ohne Edelmetall-/Testcodes).
+# Die reine Formpruefung (3 Buchstaben) liess "XYZ" durch; ein unbekannter Code
+# scheiterte erst an der Datenbank und brach den ganzen Import ab.
+ISO_4217_CODES: frozenset[str] = frozenset((
+    "AED AFN ALL AMD ANG AOA ARS AUD AWG AZN BAM BBD BDT BGN BHD BIF BMD BND BOB BRL BSD BTN BWP BYN BZD "
+    "CAD CDF CHF CLP CNY COP CRC CUP CVE CZK DJF DKK DOP DZD EGP ERN ETB EUR FJD FKP GBP GEL GHS GIP GMD "
+    "GNF GTQ GYD HKD HNL HTG HUF IDR ILS INR IQD IRR ISK JMD JOD JPY KES KGS KHR KMF KPW KRW KWD KYD KZT "
+    "LAK LBP LKR LRD LSL LYD MAD MDL MGA MKD MMK MNT MOP MRU MUR MVR MWK MXN MYR MZN NAD NGN NIO NOK NPR "
+    "NZD OMR PAB PEN PGK PHP PKR PLN PYG QAR RON RSD RUB RWF SAR SBD SCR SDG SEK SGD SHP SLE SOS SRD SSP "
+    "STN SVC SYP SZL THB TJS TMT TND TOP TRY TTD TWD TZS UAH UGX USD UYU UZS VED VES VND VUV WST XAF XCD "
+    "XCG XOF XPF YER ZAR ZMW ZWG"
+).split())
+
+
+def normalize_iso_currency(value: Any, *, field_name: str) -> Any:
+    """Waehrung eines Produkts: getrimmt, gross geschrieben, bekannter ISO-4217-Code.
+    ``None``/kein Text bleibt unveraendert (die Typpruefung des Felds meldet es)."""
+    if not isinstance(value, str):
+        return value
+    normalized = value.strip().upper()
+    if normalized not in ISO_4217_CODES:
+        raise ValueError(
+            f"«{value.strip()}» ist kein gültiger Währungscode. Erwartet wird ein Code nach ISO 4217 "
+            "mit drei Buchstaben, zum Beispiel CHF, EUR oder USD."
+        )
+    return normalized
+
+
+_VALIDATION_MESSAGES_DE: dict[str, str] = {
+    "missing": "Pflichtfeld fehlt",
+    "int_parsing": "muss eine ganze Zahl sein",
+    "int_type": "muss eine ganze Zahl sein",
+    "int_from_float": "muss eine ganze Zahl sein",
+    "float_parsing": "muss eine Zahl sein",
+    "bool_parsing": "muss ja oder nein sein",
+    "bool_type": "muss ja oder nein sein",
+    "string_type": "muss ein Text sein",
+    "list_type": "muss eine Liste sein",
+    "greater_than_equal": "muss mindestens {ge} sein",
+    "greater_than": "muss grösser als {gt} sein",
+    "less_than_equal": "darf höchstens {le} sein",
+    "less_than": "muss kleiner als {lt} sein",
+    "string_too_long": "darf höchstens {max_length} Zeichen lang sein",
+    "string_too_short": "muss mindestens {min_length} Zeichen lang sein",
+}
+
+
+def format_validation_error_de(exc: ValidationError) -> str:
+    """H285-12: Feldfehler eines Schemas als deutsche Meldung ``Feld: Grund``
+    (eigene Pruefmeldungen unveraendert, Standardmeldungen uebersetzt)."""
+    parts = []
+    for err in exc.errors():
+        loc = ".".join(str(p) for p in err.get("loc", ()))
+        kind, ctx = str(err.get("type") or ""), dict(err.get("ctx") or {})
+        if kind == "value_error":
+            msg = str(ctx.get("error") or err.get("msg") or "ungültiger Wert")
+            msg = msg[len("Value error, "):] if msg.startswith("Value error, ") else msg
+        elif err.get("input") is None and kind != "missing":
+            msg = "Wert fehlt"
+        elif kind == "literal_error":
+            msg = "ungültiger Wert; erlaubt: " + str(ctx.get("expected", "")).replace(" or ", " oder ")
+        elif kind in _VALIDATION_MESSAGES_DE:
+            try:
+                msg = _VALIDATION_MESSAGES_DE[kind].format(**ctx)
+            except (KeyError, IndexError):
+                msg = "ungültiger Wert"
+        else:
+            msg = "ungültiger Wert"
+        parts.append(f"{loc}: {msg}" if loc else msg)
+    return "; ".join(parts) or "Validierungsfehler"
+
+
+_CSV_SWISS_DATE = re.compile(r"^(\d{1,2})\.(\d{1,2})\.(\d{4})$")
+_CSV_PERCENT = re.compile(r"^(\d+(?:[.,]\d+)?)\s*%$")
+_CSV_INTEGER = re.compile(r"^[+-]?\d+$")
+CSV_IMPORT_DATE_FIELDS = ("ter_as_of", "nav_as_of")
+CSV_IMPORT_BPS_FIELDS = ("ter_bps", "retrocession_bps", "suitability_max_position_bps")
+
+
+def normalize_csv_import_formats(row: dict) -> list[str]:
+    """H285-12: Schweizer Schreibweisen einer CSV-Zeile vereinheitlichen (in place).
+
+    - Datum ``31.10.2026`` -> ``2026-10-31`` (ISO bleibt gueltig);
+    - Basispunkt-Felder: ``0.20%`` bzw. ``0,20 %`` -> 20. Eine Zahl ohne
+      Prozentzeichen ist bereits in Basispunkten und muss ganzzahlig sein.
+    Liefert deutsche Fehlermeldungen; ein fehlerhafter Wert wird entfernt."""
+    errors: list[str] = []
+    for field in CSV_IMPORT_DATE_FIELDS:
+        value = row.get(field)
+        match = _CSV_SWISS_DATE.match(value) if isinstance(value, str) else None
+        if match:
+            day, month, year = (int(part) for part in match.groups())
+            try:
+                row[field] = date(year, month, day).isoformat()
+            except ValueError:
+                errors.append(f"{field}: «{value}» ist kein gültiges Datum (TT.MM.JJJJ oder JJJJ-MM-TT)")
+                row.pop(field)
+    for field in CSV_IMPORT_BPS_FIELDS:
+        value = row.get(field)
+        if not isinstance(value, str) or _CSV_INTEGER.match(value):
+            continue
+        match = _CSV_PERCENT.match(value)
+        bps = round(float(match.group(1).replace(",", ".")) * 100, 6) if match else None
+        if bps is not None and bps == int(bps):
+            row[field] = int(bps)
+            continue
+        errors.append(
+            f"{field}: «{value}» ist nicht lesbar. Erwartet werden ganze Basispunkte (20 = 0.20 %) "
+            "oder ein Prozentwert mit Prozentzeichen (0.20%), höchstens zwei Nachkommastellen."
+        )
+        row.pop(field)
+    return errors
+
+
 _VALOR_SHAPE = re.compile(r"^[0-9]{1,12}$")
 
 
@@ -1443,6 +1557,11 @@ class ProductCreate(_ProductMasterDataFields):
     def _validate_theme_tags_field(cls, v):
         return _normalize_theme_tags(v)
 
+    @field_validator("currency", mode="before")
+    @classmethod
+    def _validate_currency_field(cls, v):
+        return normalize_iso_currency(v, field_name="currency")
+
     @field_validator("isin", mode="before")
     @classmethod
     def _validate_isin_field(cls, v):
@@ -1510,6 +1629,11 @@ class ProductUpdate(_ProductMasterDataFields):
     # is_active ist auf Product ein 0/1-Flag (models/review.py Column,
     # nullable=False, default=1), kein beliebiger Integer.
     is_active: Optional[int] = Field(default=None, ge=0, le=1)
+
+    @field_validator("currency", mode="before")
+    @classmethod
+    def _validate_currency_field(cls, v):
+        return normalize_iso_currency(v, field_name="currency")
 
     @field_validator("country_exposure_json", "sector_exposure_json", "currency_exposure_json")
     @classmethod
@@ -1689,6 +1813,12 @@ class ProductImportResponse(BaseModel):
     updated: int
     failed: int
     items: list[ProductImportResultItem] = Field(default_factory=list)
+    # H285-09/12: Probelauf (nichts gespeichert) bzw. "alles oder nichts".
+    # ``written`` sagt, ob dieser Aufruf Produkte gespeichert hat; bei
+    # ``false`` sind created/updated die Zahlen, die ein Import ergaebe.
+    dry_run: bool = False
+    all_or_nothing: bool = False
+    written: bool = True
 
 
 # AUDIT-FIX Fondsuniversum R5/F5 (2026-11): offiziell zugewiesene Codes nach

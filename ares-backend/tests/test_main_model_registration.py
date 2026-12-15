@@ -338,6 +338,10 @@ GOLDEN_SORTED_TABLES_SHA256 = "5c769a82622836c612237d06743ad813177ea0059ff1bc68e
 # A-8 (H-283): AllocationSimulationResponse um ``projection_basis`` (optional) und
 # ``goal_outflow_series_rappen`` (Default []) ergaenzt; kein Pfad, kein bestehendes
 # Feld geaendert (Feld-Diff: 18 hinzugefuegte, 0 entfernte Zeilen).
+# H285-09/12: POST /products/import und /products/import/csv erhalten die
+# Abfrageparameter dry_run und all_or_nothing; ProductImportResponse die Felder
+# dry_run, all_or_nothing, written. Kein bestehender Pfad/kein Feld geaendert
+# (Feld-Diff: 67 hinzugefuegte, 0 entfernte Zeilen).
 GOLDEN_OPENAPI_SHA256 = "03b5d8b019a547dc79220154fc29aa4be434d2ff9b69e0208894ff2163ad2592"
 
 _PROBE = """

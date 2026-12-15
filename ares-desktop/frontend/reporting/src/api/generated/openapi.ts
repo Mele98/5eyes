@@ -13784,8 +13784,18 @@ export interface components {
         };
         /** ProductImportResponse */
         ProductImportResponse: {
+            /**
+             * All Or Nothing
+             * @default false
+             */
+            all_or_nothing?: boolean;
             /** Created */
             created: number;
+            /**
+             * Dry Run
+             * @default false
+             */
+            dry_run?: boolean;
             /** Failed */
             failed: number;
             /** Items */
@@ -13794,6 +13804,11 @@ export interface components {
             processed: number;
             /** Updated */
             updated: number;
+            /**
+             * Written
+             * @default true
+             */
+            written?: boolean;
         };
         /** ProductImportResultItem */
         ProductImportResultItem: {
@@ -29577,7 +29592,12 @@ export interface operations {
     };
     import_products_bulk_products_import_post: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Probelauf: alle Zeilen werden vollständig geprüft, es wird nichts gespeichert (Antwort 200 mit dry_run=true, written=false). */
+                dry_run?: boolean;
+                /** @description Alles oder nichts: gespeichert wird nur, wenn keine Zeile fehlerhaft ist (sonst Antwort 200 mit written=false). Standard: fehlerfreie Zeilen werden importiert, fehlerhafte je Zeile gemeldet. */
+                all_or_nothing?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -29610,7 +29630,12 @@ export interface operations {
     };
     import_products_csv_products_import_csv_post: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Probelauf: alle Zeilen werden vollständig geprüft, es wird nichts gespeichert (Antwort 200 mit dry_run=true, written=false). */
+                dry_run?: boolean;
+                /** @description Alles oder nichts: gespeichert wird nur, wenn keine Zeile fehlerhaft ist (sonst Antwort 200 mit written=false). Standard: fehlerfreie Zeilen werden importiert, fehlerhafte je Zeile gemeldet. */
+                all_or_nothing?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
