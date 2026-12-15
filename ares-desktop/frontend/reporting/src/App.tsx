@@ -262,7 +262,7 @@ function ReportShell({ sectionId }: { sectionId: ReportSectionId }) {
       {/* Sprint U-90: Skip-Link fuer Tastatur-Nutzer + Screen-Reader. */}
       <a
         href="#report-main-content"
-        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded focus:bg-ink focus:px-4 focus:py-2 focus:text-paper"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded focus:bg-ink focus:px-4 focus:py-2 focus:text-canvas-panel"
       >
         Direkt zum Hauptinhalt
       </a>

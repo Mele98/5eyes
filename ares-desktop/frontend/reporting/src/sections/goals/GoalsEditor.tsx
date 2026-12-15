@@ -139,7 +139,7 @@ export function GoalsEditor({ mandateId }: GoalsEditorProps) {
         <button
           type="button"
           onClick={openCreate}
-          className="rounded bg-ink px-4 py-2 text-caption text-paper"
+          className="rounded bg-ink px-4 py-2 text-caption text-canvas-panel"
         >
           Neues Ziel
         </button>

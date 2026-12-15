@@ -129,7 +129,7 @@ export function MaxPensionSpendingPanel({
         type="button"
         onClick={onCalculate}
         disabled={status === 'loading'}
-        className="mt-block rounded bg-ink px-4 py-2 text-caption text-paper disabled:opacity-50"
+        className="mt-block rounded bg-ink px-4 py-2 text-caption text-canvas-panel disabled:opacity-50"
       >
         {status === 'loading' ? 'Berechne…' : 'Berechnen'}
       </button>

@@ -125,7 +125,7 @@ export function WealthInflowEditor({ clientId }: WealthInflowEditorProps) {
             setEditing(null);
             setFormOpen(true);
           }}
-          className="rounded bg-ink px-4 py-2 text-caption text-paper"
+          className="rounded bg-ink px-4 py-2 text-caption text-canvas-panel"
         >
           Neuer Zufluss
         </button>
@@ -361,7 +361,7 @@ function WealthInflowFormDrawer({ open, clientId, editing, onClose, onSaved }: D
 
         <div className="mt-block flex justify-end gap-2">
           <button type="button" onClick={onClose} className="rounded border border-rule px-4 py-2 text-caption text-ink">Abbrechen</button>
-          <button type="button" onClick={onSubmit} disabled={saving} className="rounded bg-ink px-4 py-2 text-caption text-paper disabled:opacity-50">
+          <button type="button" onClick={onSubmit} disabled={saving} className="rounded bg-ink px-4 py-2 text-caption text-canvas-panel disabled:opacity-50">
             {saving ? 'Wird gespeichert…' : 'Speichern'}
           </button>
         </div>
