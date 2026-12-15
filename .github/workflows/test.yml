@@ -834,6 +834,15 @@ jobs:
         # Schritt mit -v, damit der Joblog jeden Testfall einzeln belegt.
         run: python -m pytest tests/test_postgres_check_violation_422_live.py -v -rA
 
+      - name: Pool-Timeout ohne zweites Warten beim Aufraeumen (E4-6)
+        working-directory: ares-backend
+        env:
+          POSTGRES_TEST_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/ares_rls
+        # E4-6 (Audit H-284): get_db holt im Aufraeumpfad keine Verbindung mehr;
+        # auf echtem PostgreSQL bleibt nach dem Request kein Mandantenkontext
+        # auf der wiederverwendeten Poolverbindung.
+        run: python -m pytest tests/test_e4_6_pool_timeout_cleanup_no_second_wait.py -v -rA
+
       - name: HSM ueber PKCS#11 (H-226 B2b, SoftHSM)
         working-directory: ares-backend
         env:

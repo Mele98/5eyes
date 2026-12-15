@@ -101,12 +101,44 @@ def set_tenant_context(session: Session, tenant_id: str | None) -> None:
     session.info["rls_bypass"] = False
 
 
-def reset_tenant_context(session: Session) -> None:
-    """Clear tenant and operator-bypass context on a SQLAlchemy session."""
+# E4-6 (Audit H-284): Wurzel-Transaktion der Session, fuer die tatsaechlich
+# eine Verbindung aus dem Pool geholt wurde (after_begin feuert erst danach).
+_BOUND_TRANSACTION_KEY = "_ares_connection_bound_transaction"
+
+
+def _note_connection_bound(session: Session, transaction, _connection) -> None:
+    while transaction.parent is not None:
+        transaction = transaction.parent
+    session.info[_BOUND_TRANSACTION_KEY] = transaction
+
+
+def session_holds_connection(session: Session) -> bool:
+    """True, wenn die laufende Transaktion der Session eine Verbindung haelt.
+
+    ``Session.in_transaction()`` reicht dafuer nicht: nach einem Pool-Timeout
+    ist die Transaktion begonnen (autobegin), hat aber keine Verbindung."""
+
+    current = session.get_transaction()
+    return current is not None and session.info.get(_BOUND_TRANSACTION_KEY) is current
+
+
+def reset_tenant_context(session: Session, *, acquire_connection: bool = True) -> None:
+    """Clear tenant and operator-bypass context on a SQLAlchemy session.
+
+    ``acquire_connection=False`` (E4-6, Aufraeumpfad von ``get_db``): die GUCs
+    werden nur auf einer Verbindung zurueckgesetzt, die die Session bereits
+    haelt. Haelt sie keine, gibt es nichts zurueckzusetzen -- jede Verbindung
+    im Pool wurde beim Zurueckgeben bereinigt (``attach_tenant_context_reset``,
+    checkin und checkout). Ein ``session.execute`` wuerde dann nur eine neue
+    Verbindung holen und bei erschoepftem Pool ein zweites Mal ``pool_timeout``
+    Sekunden warten.
+    """
 
     session.info.pop("tenant_id", None)
     session.info.pop("rls_bypass", None)
     if not is_postgres_bind(session):
+        return
+    if not acquire_connection and not session_holds_connection(session):
         return
     session.execute(text(f"RESET {TENANT_GUC}"))
     session.execute(text(f"RESET {BYPASS_GUC}"))
@@ -170,6 +202,7 @@ def _reapply_context_after_begin(session: Session, _transaction, connection) -> 
 
 
 event.listen(Session, "after_begin", _reapply_context_after_begin)
+event.listen(Session, "after_begin", _note_connection_bound)
 
 
 # ── H-222 (PostgreSQL-Knopf-Sweep): autorisierte Schreibzugriffe auf globale Referenzzeilen ──
