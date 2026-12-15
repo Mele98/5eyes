@@ -290,6 +290,20 @@ def goal_revision_hash_part(goal: Any) -> dict[str, str]:
     }
 
 
+# H285-17c: ab dieser Snapshot-Version ist die Ziel-Bezeichnung kein Rechen-
+# Input der Strategie (reine Anzeige, wie bei Positionen und Zahlungsstroemen):
+# ein Umbenennen macht die Soll-Allokation nicht mehr veraltet. Die Engine
+# akzeptiert den v5-Pruefwert (mit Bezeichnung) bestehender Allokationen weiter.
+INPUT_SNAPSHOT_VERSION_GOAL_LABEL_FREE = "strategy_inputs_v6_goal_label_free"
+
+
+def goal_hash_items(items: Iterable[Any], snapshot_version: str | None) -> list:
+    """Kodierte Ziele fuer den Input-Hash; in v6 ohne ``label``."""
+    if snapshot_version != INPUT_SNAPSHOT_VERSION_GOAL_LABEL_FREE:
+        return list(items)
+    return [{key: value for key, value in item.items() if key != "label"} for item in items]
+
+
 def included_goals_with_revisions(db, goals: list) -> list:
     """CASHFLOW-GOAL-INCLUDE-TOGGLE-001 (nur einbezogene Ziele) +
     GOAL-REVISION-DECISION-001 (Decision am Ziel)."""

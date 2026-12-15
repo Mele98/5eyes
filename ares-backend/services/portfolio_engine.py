@@ -53,7 +53,7 @@ from services.preference_snapshot import (
     inherit_current_allocation_preferences,
     resolve_recommendation_preferences,
 )
-from services.goal_revision_decision import goal_revision_hash_part, included_goals_with_revisions
+from services.goal_revision_decision import INPUT_SNAPSHOT_VERSION_GOAL_LABEL_FREE as _V6_GOALS, goal_hash_items, goal_revision_hash_part, included_goals_with_revisions
 from services.goal_semantics import (
     GoalInputError,
     validate_active_goal_inputs as _validate_active_goal_inputs,
@@ -2813,23 +2813,23 @@ def _compute_input_snapshot_hash(
     has_projection_context = use_v2 and projection_context is not None
     effective_snapshot_version = snapshot_version
     if has_projection_context and effective_snapshot_version is None:
-        # K1 / E2E-03: v5 -- FX nur ueber die effektiven Kurse (core.fx_freshness).
-        effective_snapshot_version = INPUT_SNAPSHOT_VERSION_FX_EFFECTIVE
+        # K1 / E2E-03: v5 -- FX nur ueber die effektiven Kurse; H285-17c: v6 zusaetzlich ohne Ziel-Bezeichnung.
+        effective_snapshot_version = _V6_GOALS
     if effective_snapshot_version is not None and (
         not has_projection_context
         or effective_snapshot_version
         not in {
             "strategy_inputs_v3_projection_context",
             "strategy_inputs_v4_complete_goals",
-            INPUT_SNAPSHOT_VERSION_FX_EFFECTIVE,
+            INPUT_SNAPSHOT_VERSION_FX_EFFECTIVE, _V6_GOALS,
         }
     ):
         raise ValueError("Unbekannte oder unvollstaendige Snapshot-Version.")
-    if effective_snapshot_version == INPUT_SNAPSHOT_VERSION_FX_EFFECTIVE:
+    if effective_snapshot_version in (INPUT_SNAPSHOT_VERSION_FX_EFFECTIVE, _V6_GOALS):
         projection_context = fx_freshness_projection_context(projection_context)
     goal_encoder = (
         _goal_v4
-        if effective_snapshot_version in {"strategy_inputs_v4_complete_goals", INPUT_SNAPSHOT_VERSION_FX_EFFECTIVE}
+        if effective_snapshot_version in {"strategy_inputs_v4_complete_goals", INPUT_SNAPSHOT_VERSION_FX_EFFECTIVE, _V6_GOALS}
         else (_goal_v2 if use_v2 else _goal_v1)
     )
 
@@ -2839,7 +2839,7 @@ def _compute_input_snapshot_hash(
             "positions": sorted(position_encoder(p) for p in positions),
             "cashflows": sorted(cashflow_encoder(c) for c in cashflows),
             "goals": sorted(
-                (goal_encoder(g) for g in goals),
+                goal_hash_items((goal_encoder(g) for g in goals), effective_snapshot_version),
                 key=(
                     (lambda item: (str(item.get("id") or ""), json.dumps(item, sort_keys=True)))
                     if goal_encoder is _goal_v4
@@ -5901,6 +5901,9 @@ def build_target_payload_from_allocation(
             "external_reserve_rappen": int(external_reserve_rappen), "reserve_funding_ledger": reserve_ledger, "reserve_split": live_reserve_breakdown["reserve_split"],
             "external_foundation_projection": external_foundation_projection,
         }
+    current_v5_snapshot_hash = _compute_input_snapshot_hash(  # H285-17c: v5 (mit Ziel-Bezeichnung) bleibt akzeptiert
+        advisory_positions=advisory_positions, all_positions=all_positions, cashflows=cashflows, goals=goals, advisory_wealth_rappen=advisory_wealth_rappen, total_wealth_rappen=total_wealth_rappen,
+        wealth_inflows=rebuild_wealth_inflows, projection_context=current_projection_context, snapshot_version=INPUT_SNAPSHOT_VERSION_FX_EFFECTIVE)
     # K1 / E2E-03: v4-Hash (voller Kontext inkl. basis_id) des Bestands bleibt akzeptiert.
     current_v4_snapshot_hash = _compute_input_snapshot_hash(
         advisory_positions=advisory_positions, all_positions=all_positions, cashflows=cashflows, goals=goals,
@@ -5937,7 +5940,7 @@ def build_target_payload_from_allocation(
         total_wealth_rappen=total_wealth_rappen,
     )
     accepted_current_snapshot_hashes = (
-        current_snapshot_hash,
+        current_snapshot_hash, current_v5_snapshot_hash,
         current_v4_snapshot_hash,
         current_projection_v3_snapshot_hash,
         current_foundation_snapshot_hash,
@@ -6820,7 +6823,7 @@ def generate_recommendation_run(
         )
         theme_gap_hint = None if exact else theme_diag.hint(sub)  # THEME-MISSINGNESS-001
         if not candidates:
-            warnings.append(f"Kein passendes Produkt fuer {sub['sub_asset_class']} gefunden." + (f" {esg_gap_hint}." if esg_gap_hint else ""))
+            warnings.append(f"Kein passendes Produkt für {sub['sub_asset_class']} gefunden." + (f" {esg_gap_hint}." if esg_gap_hint else ""))
             missing_sub_classes.append({
                 "sub_asset_class": str(sub["sub_asset_class"]),
                 "asset_class": str(sub["asset_class"]),
@@ -6837,12 +6840,12 @@ def generate_recommendation_run(
             rationale = rationale + f"; Fallback aus {sub['sub_asset_class']}, da keine geeignete exakte Produktabdeckung verfuegbar war"
             if suitability_block_hint:
                 rationale = rationale + f"; {suitability_block_hint}"
-                warnings.append(f"{sub['sub_asset_class']}: exakte Produktumsetzung nicht moeglich. {suitability_block_hint}")
+                warnings.append(f"{sub['sub_asset_class']}: exakte Produktumsetzung nicht möglich. {suitability_block_hint}")
             elif esg_gap_hint:
                 rationale = rationale + f"; {esg_gap_hint}"
-                warnings.append(f"{sub['sub_asset_class']}: exakte Produktumsetzung nicht moeglich, Ersatz aus der Anlageklasse verwendet. {esg_gap_hint}.")
+                warnings.append(f"{sub['sub_asset_class']}: exakte Produktumsetzung nicht möglich, Ersatz aus der Anlageklasse verwendet. {esg_gap_hint}.")
             else:
-                warnings.append(f"{sub['sub_asset_class']}: exakte Produktumsetzung nicht moeglich, Core-Fallback verwendet.")
+                warnings.append(f"{sub['sub_asset_class']}: exakte Produktumsetzung nicht möglich, Ersatz aus dem Kernuniversum verwendet.")
         if depot_bank:
             rationale = rationale + f"; Umsetzung ueber {depot_bank}"
         existing = aggregated_positions.get(best.id)

@@ -229,7 +229,7 @@ def test_setup_endpoint_returns_503_and_persists_nothing_on_encrypt_failure(clie
     monkeypatch.setattr(storage_mod, "encrypt_for_tenant", _boom)
     r = client.post("/auth/2fa/setup", headers=headers)
     assert r.status_code == 503, r.text
-    assert "Schluesselkonfiguration" in r.json()["detail"]
+    assert "Schlüsselkonfiguration" in r.json()["detail"]
     assert r.headers.get("X-2FA-Error") == REASON_ENCRYPT_FAILED
     assert "secret" not in r.json()
     with session_factory() as db:
@@ -254,7 +254,7 @@ def test_login_with_corrupt_enc_secret_returns_clear_error_and_no_token(client, 
     )
     assert r.status_code == 503, r.text
     assert "access_token" not in r.json()
-    assert "Schluesselkonfiguration" in r.json()["detail"]
+    assert "Schlüsselkonfiguration" in r.json()["detail"]
     assert r.headers.get("X-2FA-Error") == REASON_DECRYPT_FAILED
 
 

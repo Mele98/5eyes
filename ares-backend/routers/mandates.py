@@ -39,6 +39,21 @@ def _get_mandate_or_404(mandate_id: str, db: Session, current_user: User) -> Man
     return get_mandate_for_user_or_404(mandate_id, db, current_user)
 
 
+# H285-17b: Mandatsnummern bleiben auf Lebenszeit eindeutig -- auch nach dem
+# Loeschen eines Kunden oder Mandats. Der Kunde wird nur weich geloescht
+# (deleted_at), seine Mandate, Beratungsprotokolle und archivierten
+# Kundendokumente (Aufbewahrung, u. a. GwG Art. 7 Abs. 3) tragen die Nummer
+# weiter; die Datenbank erzwingt die Eindeutigkeit (UNIQUE mandate_number,
+# models/mandates.py). Eine Wiederverwendung wuerde aufbewahrte Unterlagen
+# mehrdeutig machen -- deshalb bleibt die Sperre, die Meldung erklaert sie
+# (ohne zu verraten, wem die Nummer gehoert).
+MANDATE_NUMBER_TAKEN_MESSAGE = (
+    "Mandatsnummer bereits vergeben. Mandatsnummern werden auch nach dem Löschen eines "
+    "Kunden oder Mandats nicht wieder vergeben, weil aufbewahrte Beratungsunterlagen sie "
+    "tragen. Bitte eine neue Mandatsnummer wählen."
+)
+
+
 @router.get("/clients/{client_id}/mandates", response_model=list[MandateResponse])
 def list_mandates(
     client_id: str,
@@ -61,12 +76,12 @@ def create_mandate(
 ):
     enforce_data_classification(body.data_classification)
     client = get_client_for_user_or_404(client_id, db, current_user)
+    # H285-17b: auch geloeschte Mandate halten ihre Nummer (siehe oben).
     existing = db.query(Mandate).filter(
         Mandate.mandate_number == body.mandate_number,
-        Mandate.deleted_at.is_(None)
     ).first()
     if existing:
-        raise HTTPException(status_code=409, detail="Mandatsnummer bereits vergeben")
+        raise HTTPException(status_code=409, detail=MANDATE_NUMBER_TAKEN_MESSAGE)
     now = _now()
     # E1 (2026-06-12): tenant_id vom Parent-Client vererben (Fallback: Tenant des
     # anlegenden Users). Damit neue Mandate NIE NULL-tenant_id haben -> Vorbe-
@@ -146,7 +161,7 @@ def create_mandate(
         db.rollback()
         # RC-CH-1-F1: CHECK-Verstoss -> zentraler Handler (422), kein Konflikt.
         raise_if_check_violation(exc)
-        raise HTTPException(status_code=409, detail="Mandatsnummer bereits vergeben")
+        raise HTTPException(status_code=409, detail=MANDATE_NUMBER_TAKEN_MESSAGE)
     db.refresh(mandate)
     return mandate
 

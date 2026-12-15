@@ -246,8 +246,8 @@ def tenant_access_block_reason(db: Session, tenant_id: Optional[str]) -> Optiona
 
 LICENCE_READ_ONLY = "LICENCE_READ_ONLY"
 _LICENCE_READ_ONLY_MESSAGE = (
-    "Die Lizenz Ihrer Firma ist abgelaufen: Lesen und Export bleiben moeglich, "
-    "Aenderungen nicht. Bitte kontaktieren Sie Ihren Administrator."
+    "Die Lizenz Ihrer Firma ist abgelaufen: Lesen und Export bleiben möglich, "
+    "Änderungen nicht. Bitte kontaktieren Sie Ihren Administrator."
 )
 
 
@@ -415,8 +415,8 @@ def get_current_user(
         ):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail=("Passwort muss geaendert werden, bevor weitere Aktionen "
-                        "moeglich sind (must_change_password)."),
+                detail=("Passwort muss geändert werden, bevor weitere Aktionen "
+                        "möglich sind (must_change_password)."),
             )
     # AUTH-01 (2026-08-04, Mega-Audit): settings.require_2fa serverseitig
     # erzwingen. Bisher wurde das Flag AUSSCHLIESSLICH fuer die Status-Anzeige
@@ -596,7 +596,7 @@ def assert_compliance_reviewer_ready(user: User) -> None:
             "Zwei-Faktor-Anmeldung (2FA) selbst einrichten."), http_status=status.HTTP_403_FORBIDDEN)
     if code is not None:
         raise DomainError(code, (
-            "Dieses Freigabekonto ist nicht ueber eine Einladung mit selbst gesetztem "
+            "Dieses Freigabekonto ist nicht über eine Einladung mit selbst gesetztem "
             "Passwort aktiviert und darf nicht freigeben."), http_status=status.HTTP_403_FORBIDDEN)
 
 
@@ -738,7 +738,7 @@ def _enforce_client_portal_scope(user: User, request) -> None:
     if not client_portal_may_call(getattr(request, "method", "GET"), path, str(getattr(user, "id", "") or "")):
         raise DomainError(
             CLIENT_PORTAL_SCOPE,
-            "Nur fuer Mitarbeitende: ein Kundenportal-Konto hat hier keinen Zugriff.",
+            "Nur für Mitarbeitende: ein Kundenportal-Konto hat hier keinen Zugriff.",
             http_status=status.HTTP_403_FORBIDDEN,
         )
     # K-27: ohne selbst gesetztes Passwort bleibt nur Kontostatus und Abmelden.
@@ -757,7 +757,7 @@ def _enforce_readonly_scope(user: User, request) -> None:
     if not readonly_may_call(getattr(request, "method", "GET"), path, str(getattr(user, "id", "") or "")):
         raise DomainError(
             READONLY_SCOPE,
-            "Dieses Konto hat nur Lesezugriff und darf keine Daten aendern.",
+            "Dieses Konto hat nur Lesezugriff und darf keine Daten ändern.",
             http_status=status.HTTP_403_FORBIDDEN,
         )
 
@@ -770,7 +770,7 @@ STAFF_ROLES: tuple[str, ...] = (
 def require_staff(current_user: User = Depends(get_current_user)) -> User:
     """N-897-09: nur Personal-Rollen -- nie Kunden-Logins (Rolle ``client``)."""
     if current_user.role not in STAFF_ROLES:
-        raise HTTPException(status_code=403, detail="Nur fuer Mitarbeitende")
+        raise HTTPException(status_code=403, detail="Nur für Mitarbeitende.")
     return current_user
 
 
@@ -793,7 +793,7 @@ def _enforce_compliance_reviewer_scope(user: User, request) -> None:
     if not compliance_reviewer_may_call(getattr(request, "method", "GET"), path):
         raise DomainError(
             COMPLIANCE_REVIEWER_SCOPE,
-            "Dieses Konto ist nur fuer die Freigabe der KYC-Wiedervorlage-Policy berechtigt.",
+            "Dieses Konto ist nur für die Freigabe der KYC-Wiedervorlage-Regel berechtigt.",
             http_status=status.HTTP_403_FORBIDDEN,
         )
 
@@ -802,7 +802,7 @@ def require_compliance_approver(current_user: User = Depends(get_current_user)) 
     """Zweite Person fuer Compliance-Freigaben: Firmen-Admin oder die schmale
     Rolle ``compliance_reviewer`` (externe Compliance-Person)."""
     if current_user.role not in COMPLIANCE_APPROVER_ROLES:
-        raise HTTPException(status_code=403, detail="Nur fuer Administratoren oder Compliance-Freigabe")
+        raise HTTPException(status_code=403, detail="Nur für Administratoren oder die Compliance-Freigabe.")
     return current_user
 
 
@@ -840,7 +840,7 @@ def require_client_flow_reader(current_user: User = Depends(get_current_user)) -
     Nicht: Portfolio Management (keine Kundensicht); die Plattformrolle nur im
     Mehrfirmenbetrieb."""
     if current_user.role not in CLIENT_FLOW_READER_ROLES and not _platform_operator_for_global_data(current_user):
-        raise HTTPException(status_code=403, detail="Nur fuer den Kundenfluss der Firma")
+        raise HTTPException(status_code=403, detail="Nur für den Kundenfluss der Firma.")
     return current_user
 
 
@@ -878,7 +878,7 @@ def require_firm_staff(current_user: User = Depends(get_current_user)) -> User:
     FX-Kurse u. a.) -- Personal einer Firma, nie Kunden-Logins; die
     Plattformrolle nur im Mehrfirmenbetrieb."""
     if current_user.role not in FIRM_STAFF_ROLES and not _platform_operator_for_global_data(current_user):
-        raise HTTPException(status_code=403, detail="Nur fuer Mitarbeitende einer Firma")
+        raise HTTPException(status_code=403, detail="Nur für Mitarbeitende einer Firma.")
     return current_user
 
 
@@ -892,7 +892,7 @@ def require_super_admin(current_user: User = Depends(get_current_user)) -> User:
     if current_user.role != "super_admin":
         raise HTTPException(
             status_code=403,
-            detail="Nur fuer Super-Administratoren (Tier-2-Operator)",
+            detail="Nur für Super-Administratoren des Plattformbetriebs.",
         )
     return current_user
 
@@ -1098,7 +1098,7 @@ def require_audit_chain_verifier(current_user: User = Depends(get_current_user))
             return current_user
         raise HTTPException(
             status_code=403,
-            detail="Die Audit-Kettenpruefung umfasst alle Mandanten und erfordert Super-Admin.",
+            detail="Die Prüfung der Audit-Kette umfasst alle Mandanten und erfordert Super-Admin.",
         )
     raise HTTPException(status_code=403, detail="Nur für Administratoren")
 
@@ -1117,7 +1117,7 @@ def require_reference_data_reader(current_user: User = Depends(get_current_user)
     # H-212 C-H212-956-01: Plattformrolle nur im Mehrfirmenbetrieb
     if current_user.role in ("admin", "advisor", "portfolio_management") or _platform_operator_for_global_data(current_user):
         return current_user
-    raise HTTPException(status_code=403, detail="Keine Leseberechtigung fuer Referenzdaten")
+    raise HTTPException(status_code=403, detail="Keine Leseberechtigung für Referenzdaten.")
 
 
 def require_reference_package_reader(current_user: User = Depends(get_current_user)) -> User:
@@ -1126,7 +1126,7 @@ def require_reference_package_reader(current_user: User = Depends(get_current_us
     Laufzeitdaten (Policy/CMA), nicht die Paketverwaltung."""
     if current_user.role in ("admin", "portfolio_management") or _platform_operator_for_global_data(current_user):
         return current_user
-    raise HTTPException(status_code=403, detail="Nur fuer Portfolio Management / Administratoren")
+    raise HTTPException(status_code=403, detail="Nur für Portfolio Management oder Administratoren.")
 
 
 def _platform_operator_for_global_data(current_user: User) -> bool:
@@ -1526,7 +1526,7 @@ def require_client(current_user: User = Depends(get_current_user)) -> User:
     if current_user.role != "client":
         raise HTTPException(
             status_code=403,
-            detail="Dieser Endpoint ist nur fuer Kunden-Logins erreichbar.",
+            detail="Diese Funktion ist nur für Kunden-Logins erreichbar.",
         )
     return current_user
 

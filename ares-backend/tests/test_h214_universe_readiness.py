@@ -222,7 +222,7 @@ def test_h215_case_x_evidenced_but_unsuitable_product_is_not_ready(session_facto
     assert after["state"] == "PRODUCT_UNIVERSE_INCOMPLETE" and sub in after["missing_sub_asset_classes"], after
     fu._as(m["advisor_id"], "advisor", TENANT)
     run = _generate(client, m["mandate_id"])
-    assert not (run.status_code == 200 and f"Kein passendes Produkt fuer {sub}" not in run.text), run.text[:400]
+    assert not (run.status_code == 200 and f"Kein passendes Produkt für {sub}" not in run.text), run.text[:400]
 
 
 def test_h215_case_y_fallback_is_ready_exactly_like_the_run(session_factory, client, monkeypatch):
@@ -245,7 +245,7 @@ def test_h215_case_y_fallback_is_ready_exactly_like_the_run(session_factory, cli
     fu._as(m["advisor_id"], "advisor", TENANT)
     run = _generate(client, m["mandate_id"])
     assert run.status_code == 200, run.text[:400]
-    assert f"{sub}: exakte Produktumsetzung nicht moeglich" in run.text, "Lauf muss denselben Fallback verwenden"
+    assert f"{sub}: exakte Produktumsetzung nicht möglich" in run.text, "Lauf muss denselben Fallback verwenden"
 
 
 def test_h215_mandate_readiness_with_strategy_writes_nothing(session_factory, client):

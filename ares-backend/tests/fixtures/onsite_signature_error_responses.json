@@ -63,9 +63,9 @@
     "status": 409
   },
   "control_confirm_advisor_forbidden": {
-    "body_len": 67,
-    "body_sha256": "413965dcc1d2c78fa9decacd827105ecce9a5c1b4a60e8376e2c71e1bec83536",
-    "headers_sha256": "1a4d0e0910979734a31bf519437a72825fd83a3a076c27f7e512283c5abf099b",
+    "body_len": 66,
+    "body_sha256": "40bcb5b4dc4c971f4eb4f446ed9534b384cf1c71b6a3714c71ffa4113c50c866",
+    "headers_sha256": "2d494ca44a16d05bd0f955907000f9e9b3e858cd05ad6a0f1b800e6b2464b845",
     "reason_code": null,
     "status": 403
   },

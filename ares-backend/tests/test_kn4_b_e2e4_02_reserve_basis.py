@@ -73,7 +73,7 @@ def test_implementation_steps_follow_the_franc_direction():
 
     steps = _implementation_steps(list(_rows().values()), BASE)
     assert any(step.startswith("Obligationen reduzieren") for step in steps), steps
-    assert any(step.startswith("Liquiditaet aufbauen") for step in steps), steps
+    assert any(step.startswith("Liquidität aufbauen") for step in steps), steps
 
 
 def test_without_reserve_nothing_changes():
