@@ -306,6 +306,8 @@ ares.html durch gekuerzten Kommentar ausgeglichen. Monolith 3699/340656, Teile a
 H-282 P2-4 (Hausmatrix-Knoepfe im Bild): ``#admin-policy-detail`` erhaelt
 ``min-width:0`` statt des doppelten Abstands ``margin-top:8px`` (Grid-Abstand
 14px bleibt). Monolith gesenkt auf 3703/340936.
+
+P2-8 (H-284): Live-Preis-Meldung nutzt Status/Meldung des Servers; ares-main-12.js 16608/912490.
 """
 from __future__ import annotations
 
@@ -334,7 +336,7 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-09.js": (4931, 287854),
     "ares-main-10.js": (197, 10354),
     "ares-main-11.js": (29, 1531),
-    "ares-main-12.js": (16427, 902579),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
+    "ares-main-12.js": (16423, 902429),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
     "aa-chart.js": (316, 20541),
