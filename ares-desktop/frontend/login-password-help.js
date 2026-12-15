@@ -33,7 +33,15 @@
 
   function el(tag, props, style) {
     var node = document.createElement(tag);
-    Object.keys(props || {}).forEach(function (k) { node[k] = props[k]; });
+    // K-42 (A-5): feste Eigenschaften statt node[k] = props[k] -- kein berechneter
+    // Schluessel, ueber den ein Handler (onclick usw.) gesetzt werden koennte.
+    props = props || {};
+    if (props.id != null) node.id = props.id;
+    if (props.textContent != null) node.textContent = props.textContent;
+    if (props.type != null) node.type = props.type;
+    if (props.placeholder != null) node.placeholder = props.placeholder;
+    if (props.autocomplete != null) node.autocomplete = props.autocomplete;
+    if (props.noValidate != null) node.noValidate = props.noValidate;
     if (style) node.style.cssText = style;
     return node;
   }

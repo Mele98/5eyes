@@ -67,6 +67,12 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "Verteiler prueft das x-<ereignis>-Attribut, schreibt keins.",
     ("hud-calm.js", "COMPUTED_HANDLER_KEY", "footerClicks[b.getAttribute('x-click')] = true;"):
         "Liest den x-click-Text nur als Schluessel einer lokalen Zaehltabelle (Doppelknopf-Erkennung), schreibt keinen Handler.",
+    # Probe-Stand 2026-12-15 (A-5 x K-05 / A-5 x UX-08): Stellen aus PRs, die den Waechter noch nicht kannten.
+    ("backup-recovery.js", "DYNAMIC_ATTR_NAME", "n.setAttribute(k, opts.attrs[k]);"):
+        "Hilfsfunktion node(tag, opts, children): alle elf Aufrufer geben attrs als Objektliteral mit den "
+        "Schluesseln type/autocomplete/role/value/placeholder/accept (am Code geprueft), kein Handler.",
+    ("hud-calm.js", "COMPUTED_HANDLER_KEY", "headClicks[b.getAttribute('x-click')] = true;"):
+        "UX-08: liest den x-click-Text nur als Schluessel einer lokalen Tabelle (doppelter Kartenknopf), schreibt keinen Handler.",
     ("ares-main-12.js", "COMPUTED_ELEMENT_PROPERTY", "if(res[key]!=null)target[key]=res[key];"):
         "target ist ein Risikoprofil-Datensatz (strategyState.currentRisk/.risk), key aus fester Liste von Signatur-Feldern.",
 }
