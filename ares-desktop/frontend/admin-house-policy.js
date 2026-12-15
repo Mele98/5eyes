@@ -1,0 +1,341 @@
+/**
+ * Hauspolitik & Freigaben (H-206 S1/S2/S3) -- Gebuehrenvereinbarung und
+ * IC-Freigabe der Risikoparameter ueber Referenzpakete.
+ *
+ * Eigenes Modul neben dem Monolithen (Monolith-Budget, Toleranz 0). Die
+ * Eingabefelder der Gebuehrenvereinbarung stehen in ares.html (sec-fees);
+ * dieses Modul ergaenzt je Feld «nicht anwendbar» und die Prozentanzeige,
+ * laedt/speichert ueber die bestehenden Policy-Endpunkte und fuellt sec-refpkg.
+ *
+ * Regeln (vom Server durchgesetzt, hier nur gespiegelt):
+ * - Gebuehren in ganzen Basispunkten 0..10000; leer = nicht erfasst; 0 = bewusst
+ *   keine Gebuehr; «nicht anwendbar» ausdruecklich. Keine vorbelegten Werte.
+ * - Speichern erzeugt/aendert nur einen Entwurf; wirksam erst nach Aktivieren.
+ * - Referenzpakete: Datei per Auswahl lesen (kein Pfad), Entwurf -> Einreichen ->
+ *   Freigabe durch eine ZWEITE berechtigte Person -> Policy-Version aktivieren.
+ */
+(function(){
+  'use strict';
+
+  var FEES = [
+    ['default_advisory_fee_bps', 'fee-default-advisory-bps'],
+    ['management_fee_bps', 'fee-management-bps'],
+    ['custody_fee_bps', 'fee-custody-bps'],
+    ['platform_fee_bps', 'fee-platform-bps'],
+    ['onboarding_fee_bps', 'fee-onboarding-bps'],
+    ['entry_fee_bps', 'fee-entry-bps']
+  ];
+  var ANNUAL = ['default_advisory_fee_bps', 'management_fee_bps', 'custody_fee_bps', 'platform_fee_bps'];
+  var STATUS = {DRAFT: 'Entwurf', SUBMITTED: 'eingereicht – wartet auf zweite Person', RELEASED: 'freigegeben',
+    REJECTED: 'abgelehnt', REVOKED: 'widerrufen', SUPERSEDED: 'durch neuere Fassung ersetzt'};
+  var REASONS = {
+    IC_FOUR_EYES_REQUIRED: 'Die Freigabe braucht eine zweite berechtigte Person (nicht wer vorbereitet oder eingereicht hat).',
+    REFERENCE_PACKAGE_HASH_MISMATCH: 'Der Prüfwert passt nicht – bitte neu laden.',
+    REFERENCE_PACKAGE_STATE_INVALID: 'In diesem Zustand nicht möglich – bitte neu laden.',
+    REFERENCE_PACKAGE_CONFLICT: 'Konflikt mit einer bestehenden Fassung.',
+    REFERENCE_DATA_PACKAGE_INVALID: 'Das Paket ist ungültig.',
+    IC_RELEASE_REVOKED: 'Die IC-Freigabe wurde widerrufen.',
+    IC_RELEASE_SUPERSEDED: 'Die IC-Freigabe ist durch eine neuere Fassung ersetzt.',
+    FEE_AGREEMENT_INCOMPLETE: 'Die Gebührenvereinbarung ist unvollständig.',
+    FEE_AGREEMENT_INVALID: 'Die Gebührenvereinbarung ist ungültig.'
+  };
+  var state = {policies: [], target: null, packages: [], open: {}};
+
+  function el(id){ return document.getElementById(id); }
+  function esc(v){
+    if (typeof escapeHtml === 'function') return escapeHtml(String(v == null ? '' : v));
+    return String(v == null ? '' : v).replace(/[&<>"']/g, function(c){
+      return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+    });
+  }
+  function errorText(e, fallback){
+    var d = e && e.detail;
+    // API.fetch liefert ``detail`` als Text; Reason-Code und Befundliste stehen im Rohtext.
+    try {
+      var parsed = e && e.body ? JSON.parse(e.body) : null;
+      if (parsed && parsed.detail && typeof parsed.detail === 'object') d = parsed.detail;
+    } catch (ignore) { /* Rohtext ist kein JSON: Text-Detail verwenden */ }
+    if (d && typeof d === 'object') {
+      var head = REASONS[d.reason_code] || d.message || fallback;
+      var more = Array.isArray(d.problems) ? d.problems : (Array.isArray(d) ? d.map(function(x){ return x && x.msg; }) : []);
+      if (d.message && REASONS[d.reason_code] && d.message !== head) more = [d.message].concat(more);
+      return head + (more.length ? ' – ' + more.filter(Boolean).slice(0, 8).join(' · ') : '');
+    }
+    return (typeof parseApiError === 'function') ? parseApiError(e, fallback) : String(fallback);
+  }
+  function fail(e, fallback, target){
+    var text = errorText(e, fallback);
+    if (target) { target.textContent = text; target.style.color = 'var(--neg)'; }
+    if (typeof showAppError === 'function') showAppError(text);
+  }
+  function ok(text){ if (typeof showAppSuccess === 'function') showAppSuccess(text); }
+  async function confirmRisk(title, body){
+    if (typeof adminConfirmRisk === 'function') return adminConfirmRisk(title, body);
+    return false;
+  }
+  function pct(bps){
+    if (bps === '' || bps == null || isNaN(Number(bps))) return '';
+    // Gemeinsamer Prozent-Formatter des Monolithen (Rundungs-Policy, keine eigene Rundungsstelle).
+    return (typeof fmtPct === 'function') ? fmtPct(Number(bps), 2) : String(bps) + ' bps';
+  }
+
+  // ---------------------------------------------------------------- Gebuehren
+  function decorateFeeInputs(){
+    FEES.forEach(function(f){
+      var input = el(f[1]);
+      if (!input || el(f[1] + '-na')) return;
+      var row = document.createElement('div');
+      row.style.cssText = 'display:flex;gap:10px;align-items:center;font-size:12px;color:var(--n5);margin-top:4px';
+      row.innerHTML = '<span id="' + f[1] + '-pct"></span>'
+        + '<label style="display:flex;gap:4px;align-items:center"><input type="checkbox" id="' + f[1] + '-na"> nicht anwendbar</label>';
+      input.parentNode.appendChild(row);
+      input.addEventListener('input', refreshFeeHints);
+      el(f[1] + '-na').addEventListener('change', refreshFeeHints);
+    });
+    if (el('btn-fee-save')) el('btn-fee-save').addEventListener('click', saveFees);
+    if (el('btn-fee-activate')) el('btn-fee-activate').addEventListener('click', activateTarget);
+  }
+  function readFees(){
+    var body = {not_applicable: []}, errors = [];
+    FEES.forEach(function(f){
+      var raw = String((el(f[1]) || {}).value || '').trim();
+      var na = !!(el(f[1] + '-na') || {}).checked;
+      if (na && raw !== '') errors.push('Ein Satz kann nicht zugleich einen Wert haben und «nicht anwendbar» sein.');
+      if (na) { body.not_applicable.push(f[0]); return; }
+      if (raw === '') return;
+      if (!/^\d+$/.test(raw) || Number(raw) > 10000) { errors.push('Nur ganze Basispunkte von 0 bis 10000.'); return; }
+      body[f[0]] = Number(raw);
+    });
+    return {body: body, errors: errors};
+  }
+  function feeGaps(body){
+    var gaps = [];
+    FEES.forEach(function(f){
+      if (body[f[0]] === undefined && body.not_applicable.indexOf(f[0]) < 0) gaps.push(f[0]);
+    });
+    var annual = FEES.some(function(f){ return ANNUAL.indexOf(f[0]) >= 0 && body[f[0]] !== undefined; });
+    return {missing: gaps, annual: annual};
+  }
+  function refreshFeeHints(){
+    FEES.forEach(function(f){
+      var input = el(f[1]), na = el(f[1] + '-na'), out = el(f[1] + '-pct');
+      if (!input) return;
+      input.disabled = !!(na && na.checked);
+      if (out) out.textContent = (na && na.checked) ? '' : (input.value === '' ? 'nicht erfasst' : '= ' + pct(input.value));
+    });
+    var read = readFees(), node = el('fee-gaps');
+    if (!node) return;
+    if (read.errors.length) { node.textContent = read.errors[0]; node.style.color = 'var(--neg)'; return; }
+    var gaps = feeGaps(read.body);
+    var missingLabels = gaps.missing.length ? gaps.missing.length + ' Satz/Sätze weder erfasst noch «nicht anwendbar»' : '';
+    var text = [missingLabels, gaps.annual ? '' : 'mindestens ein jährlicher Satz braucht einen Wert (0 ist zulässig)']
+      .filter(Boolean).join(' · ');
+    node.textContent = text ? 'Für die Aktivierung in der Produktivinstallation noch offen: ' + text + '.' : 'Vollständig erfasst.';
+    node.style.color = text ? 'var(--n6)' : 'var(--pos)';
+  }
+  function pickTarget(){
+    var current = state.policies.filter(function(p){ return p.is_current; })[0] || null;
+    var newer = state.policies.filter(function(p){
+      return !p.is_current && (!current || String(p.created_at) > String(current.created_at));
+    }).sort(function(a, b){ return String(b.created_at).localeCompare(String(a.created_at)); })[0] || null;
+    return {current: current, target: newer || current};
+  }
+  function fillFees(policy){
+    var agreement = (policy && policy.fee_agreement) || {rates: {}, not_applicable: []};
+    FEES.forEach(function(f){
+      var input = el(f[1]), na = el(f[1] + '-na');
+      if (input) input.value = agreement.rates && agreement.rates[f[0]] != null ? String(agreement.rates[f[0]]) : '';
+      if (na) na.checked = (agreement.not_applicable || []).indexOf(f[0]) >= 0;
+    });
+    refreshFeeHints();
+  }
+  async function loadFees(){
+    var status = el('fee-status');
+    try {
+      state.policies = await API.get('/admin/optimizer-policies?include_historic=true') || [];
+    } catch (e) { fail(e, 'Policies konnten nicht geladen werden.', status); return; }
+    var pick = pickTarget();
+    state.target = pick.target;
+    var save = el('btn-fee-save'), act = el('btn-fee-activate');
+    if (!pick.target) {
+      if (status) status.innerHTML = '<strong>Noch keine Hauspolitik</strong> Zuerst unter «IC-Freigabe» ein Referenzpaket importieren '
+        + 'und durch eine zweite Person freigeben lassen; danach hier die Gebühren erfassen.';
+      if (save) save.disabled = true;
+      if (act) act.style.display = 'none';
+      fillFees(null);
+      return;
+    }
+    if (save) save.disabled = false;
+    var t = pick.target, isDraft = !t.is_current;
+    var bound = t.ic_release_ref ? 'IC-freigegebene Risikoparameter' : 'Risikoparameter nicht IC-freigegeben';
+    if (status) status.innerHTML = '<strong>' + esc(t.policy_name) + ' v' + esc(t.version) + (isDraft ? ' – Entwurf' : ' – aktiv') + '</strong> '
+      + esc(bound) + (t.fee_agreement_error ? ' · Gespeicherte Vereinbarung unlesbar: ' + esc(t.fee_agreement_error) : '')
+      + (isDraft ? ' · Noch nicht wirksam: nach Prüfung «Entwurf aktivieren».' : ' · Änderungen werden als neue Entwurfsversion gespeichert.');
+    if (act) act.style.display = isDraft ? '' : 'none';
+    fillFees(t);
+  }
+  async function saveFees(){
+    if (!state.target) return;
+    var read = readFees(), status = el('fee-status');
+    if (read.errors.length) { fail({message: read.errors[0]}, read.errors[0], el('fee-gaps')); return; }
+    try {
+      var saved = await API.put('/admin/optimizer-policies/' + encodeURIComponent(state.target.id), {fee_agreement: read.body});
+      ok('Gebührenvereinbarung als Entwurf v' + saved.version + ' gespeichert – noch nicht wirksam.');
+    } catch (e) { fail(e, 'Speichern fehlgeschlagen.', status); return; }
+    await loadFees();
+  }
+  async function activatePolicy(policyId, label){
+    if (!(await confirmRisk('Policy-Version aktivieren?', 'Die bisher aktive Version wird historisch. Neue Strategien nutzen ab sofort '
+      + label + '. Bestehende Allokationen behalten ihren Stand.'))) return false;
+    await API.post('/admin/optimizer-policies/' + encodeURIComponent(policyId) + '/activate', {});
+    ok('Policy-Version aktiviert.');
+    return true;
+  }
+  async function activateTarget(){
+    if (!state.target || state.target.is_current) return;
+    try {
+      await activatePolicy(state.target.id, 'diese Gebührenvereinbarung');
+    } catch (e) { fail(e, 'Aktivierung fehlgeschlagen.', el('fee-status')); }
+    await loadFees();
+  }
+
+  // ------------------------------------------------------------ Referenzpakete
+  function panel(){ return el('sec-refpkg'); }
+  function renderPackages(){
+    var root = panel();
+    if (!root) return;
+    var rows = state.packages.map(function(p, i){
+      var s = p.summary || {}, pol = s.policy || {};
+      var actions = [];
+      if (p.status === 'DRAFT') actions.push(['submit', 'Zur Freigabe einreichen'], ['reject', 'Verwerfen']);
+      if (p.status === 'SUBMITTED') actions.push(['approve', 'Freigeben (zweite Person)'], ['reject', 'Ablehnen']);
+      if (p.status === 'RELEASED' || p.status === 'SUPERSEDED') actions.push(['revoke', 'Freigabe widerrufen']);
+      if (p.status === 'RELEASED' && p.materialized_policy_id) actions.push(['activate', 'Policy-Version aktivieren']);
+      var evidence = (s.source_evidence || []).map(function(x){ return esc(x.title) + ' (' + esc(x.reference) + ')'; }).join('; ');
+      var reason = p.revocation_reason || p.rejection_reason;
+      return '<div style="border:1px solid var(--b1);border-radius:6px;padding:10px;display:grid;gap:6px">'
+        + '<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><strong>' + esc(p.package_id) + ' v' + esc(p.package_version)
+        + '</strong><span class="admin-badge ' + (p.status === 'RELEASED' ? 'ok' : (p.status === 'REVOKED' || p.status === 'REJECTED') ? 'danger' : 'info')
+        + ' no-dot">' + esc(STATUS[p.status] || p.status) + '</span></div>'
+        + '<div style="font-size:12px;color:var(--n6)">Prüfwert <code>' + esc(String(p.content_sha256).slice(0, 16)) + '…</code> · '
+        + esc(pol.policy_name || '') + ' · max. Immobilien ' + pct(pol.max_real_estate_bps) + ' · max. Alternative ' + pct(pol.max_alternatives_bps)
+        + ' · ' + esc(s.house_matrix_rows) + ' Profilzeilen · ' + esc(s.building_blocks) + ' Bausteine</div>'
+        + '<div style="font-size:12px;color:var(--n5)">Profile: ' + esc((s.profiles || []).join(', ')) + '</div>'
+        + '<div style="font-size:12px;color:var(--n5)">Quellen: ' + evidence + '</div>'
+        + (reason ? '<div style="font-size:12px;color:var(--neg)">Begründung: ' + esc(reason) + '</div>' : '')
+        + '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">'
+        + actions.map(function(a){ return '<button class="btn" data-rp-act="' + a[0] + '" data-rp-i="' + i + '">' + esc(a[1]) + '</button>'; }).join('')
+        + '</div><div id="rp-extra-' + i + '"></div></div>';
+    }).join('');
+    root.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap"><div>'
+      + '<div class="admin-section-title">IC-Freigabe der Risikoparameter</div>'
+      + '<div class="admin-section-sub">Hausmatrix, Obergrenzen und Risikoanteile je Baustein kommen nur aus einem Referenzpaket, '
+      + 'das eine zweite berechtigte Person freigibt. Ohne Freigabe rechnet die Produktivinstallation keine Allokation. '
+      + 'Die Kapitalmarktannahmen haben ihren eigenen Freigabeweg.</div></div>'
+      + '<div style="display:flex;gap:6px"><button class="btn" id="rp-template">Vorlage herunterladen</button>'
+      + '<label class="btn-p admin-primary-btn" style="cursor:pointer">Paket importieren<input type="file" id="rp-file" accept=".json,application/json" style="display:none"></label></div></div>'
+      + '<div class="admin-risk-note warn"><strong>Hinweis zur Vorlage</strong> Die Vorlage enthält die Vorlagewerte dieser Ares-Version. '
+      + 'Sie sind nicht vom Anlagekomitee geprüft. Erst Ihr Anlagekomitee entscheidet, ob es sie übernimmt oder eigene Werte einträgt. '
+      + 'Vor dem Einreichen unter «source_evidence» die Quelle des Anlagekomitees eintragen – als Kennung wie «ic-protokoll:IC-2026-11», '
+      + '«dokument:&lt;Kennung&gt;» oder eine https-Adresse, nie einen Dateipfad – und «package_version» erhöhen. '
+      + 'Mit dem Platzhalter der Vorlage lässt sich ein Paket nicht einreichen.</div>'
+      + '<div id="rp-status" style="font-size:12px"></div>'
+      + (rows || '<div style="color:var(--n5);font-size:12px">Noch kein Referenzpaket importiert.</div>');
+    el('rp-template').addEventListener('click', downloadTemplate);
+    el('rp-file').addEventListener('change', importFile);
+    Array.prototype.forEach.call(root.querySelectorAll('[data-rp-act]'), function(btn){
+      btn.addEventListener('click', function(){ act(btn.getAttribute('data-rp-act'), Number(btn.getAttribute('data-rp-i'))); });
+    });
+  }
+  async function loadPackages(){
+    try {
+      state.packages = await API.get('/admin/reference-packages') || [];
+    } catch (e) { state.packages = []; renderPackages(); fail(e, 'Referenzpakete konnten nicht geladen werden.', el('rp-status')); return; }
+    renderPackages();
+  }
+  async function downloadTemplate(){
+    try {
+      var payload = await API.get('/admin/reference-packages/template');
+      var blob = new Blob([JSON.stringify(payload, null, 2)], {type: 'application/json'});
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'ares-referenzpaket-vorlage.json';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function(){ URL.revokeObjectURL(a.href); }, 1000);
+    } catch (e) { fail(e, 'Vorlage konnte nicht geladen werden.', el('rp-status')); }
+  }
+  function importFile(ev){
+    var file = ev.target.files && ev.target.files[0];
+    if (!file) return;
+    if (file.size > 1000000) { fail({message: 'Die Datei ist grösser als 1 MB.'}, 'Die Datei ist grösser als 1 MB.', el('rp-status')); return; }
+    var reader = new FileReader();
+    reader.onload = async function(){
+      try {
+        var res = await API.post('/admin/reference-packages/import', {filename: file.name, content: String(reader.result || '')});
+        ok(res.created ? 'Referenzpaket als Entwurf importiert.' : 'Dieses Paket war bereits importiert.');
+      } catch (e) { fail(e, 'Import fehlgeschlagen.', el('rp-status')); }
+      await loadPackages();
+    };
+    reader.readAsText(file, 'utf-8');
+  }
+  function reasonForm(i, kind){
+    var box = el('rp-extra-' + i);
+    if (!box) return;
+    box.innerHTML = '<div style="display:grid;gap:6px;margin-top:6px"><textarea class="fi" id="rp-reason-' + i + '" rows="2" '
+      + 'placeholder="Begründung (mindestens 10 Zeichen)"></textarea><div><button class="btn" id="rp-reason-go-' + i + '">'
+      + (kind === 'revoke' ? 'Widerruf bestätigen' : 'Ablehnung bestätigen') + '</button></div></div>';
+    el('rp-reason-go-' + i).addEventListener('click', async function(){
+      var reason = String(el('rp-reason-' + i).value || '').trim();
+      var p = state.packages[i];
+      try {
+        var res = await API.post('/admin/reference-packages/' + encodeURIComponent(p.id) + '/' + kind, {reason: reason});
+        ok(kind === 'revoke' ? 'Freigabe widerrufen. Betroffene Policy-Versionen rechnen nicht mehr.' : 'Paket abgelehnt.');
+        if (kind === 'revoke' && res && res.unbound_policy_ids && res.unbound_policy_ids.length) loadFees();
+      } catch (e) { fail(e, 'Aktion fehlgeschlagen.', el('rp-status')); }
+      await loadPackages();
+    });
+  }
+  async function act(kind, i){
+    var p = state.packages[i];
+    if (!p) return;
+    if (kind === 'reject' || kind === 'revoke') { reasonForm(i, kind); return; }
+    try {
+      if (kind === 'submit') {
+        await API.post('/admin/reference-packages/' + encodeURIComponent(p.id) + '/submit', {});
+        ok('Eingereicht. Jetzt muss eine zweite berechtigte Person freigeben.');
+      } else if (kind === 'approve') {
+        if (!(await confirmRisk('Referenzpaket freigeben?', 'Sie geben als zweite Person genau diesen Inhalt frei (Prüfwert '
+          + String(p.content_sha256).slice(0, 16) + '…). Daraus entsteht eine neue, noch nicht aktive Policy-Version.'))) return;
+        var res = await API.post('/admin/reference-packages/' + encodeURIComponent(p.id) + '/approve', {seen_sha256: p.content_sha256});
+        ok('Freigegeben. Policy-Version v' + res.policy_version + ' angelegt – Gebühren prüfen und dann aktivieren.');
+        loadFees();
+      } else if (kind === 'activate') {
+        if (await activatePolicy(p.materialized_policy_id, 'die freigegebenen Risikoparameter')) loadFees();
+      }
+    } catch (e) { fail(e, 'Aktion fehlgeschlagen.', el('rp-status')); }
+    await loadPackages();
+  }
+
+  // ------------------------------------------------------------------ Einbau
+  function mount(){
+    decorateFeeInputs();
+    if (typeof window.adminShowSection === 'function' && !window.adminShowSection.__hp) {
+      var original = window.adminShowSection;
+      var wrapped = function(secId){
+        var result = original.apply(this, arguments);
+        if (secId === 'sec-fees') loadFees();
+        if (secId === 'sec-refpkg') loadPackages();
+        return result;
+      };
+      wrapped.__hp = true;
+      window.adminShowSection = wrapped;
+    }
+  }
+
+  window.loadAdminFeeAgreement = loadFees;
+  window.loadAdminReferencePackages = loadPackages;
+  if (typeof document !== 'undefined' && document.addEventListener) {
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount);
+    else mount();
+  }
+})();
