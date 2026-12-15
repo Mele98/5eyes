@@ -22,7 +22,7 @@ body{font-family:var(--f-s);}</style>
 <script src="./desktop-api.js"></script><script src="./ares-actions.js"></script>
 <script src="./trade-list-preview.js"></script>
 <script src="./goal-analysis-integrity.js"></script>
-<script src="./advisory-log-finma.js"></script><script src="./product-master-data.js"></script><script src="./product-evidence.js"></script><script src="./backup-recovery.js"></script><script src="./presentation-rounding.js"></script>
+<script src="./advisory-log-finma.js"></script><script src="./product-master-data.js"></script><script src="./product-evidence.js"></script><script src="./backup-recovery.js"></script><script src="./presentation-rounding.js"></script><script src="./local-time.js"></script>
 <link rel="stylesheet" href="./ares.css"><link rel="stylesheet" href="./aa-chart.css">
 </head>
 <body>
@@ -2926,12 +2926,8 @@ body{font-family:var(--f-s);}</style>
 
       <!-- ─── SIDEBAR ─── -->
       <!-- Roadmap #76 (2026-07-23): 17 Sektionen in 6 fachliche Ober-Kategorien
-           gruppiert statt vorheriger Status/Audit/Daten/Annahmen/Zugriff/Wartung-
-           Aufteilung mit isoliertem Audit-Eintrag. Shadow-Aggregat + Protokoll
-           bilden neu "Compliance" (beide dienen fachlich der Aufsichts-/Nachweis-
-           pflicht: Shadow-Aggregat speist das Compliance-Template, Protokoll ist
-           das Audit-Trail). data-admin-category dient nur der Navigation/Tests —
-           adminShowSection() bleibt unveraendert id-basiert (keine Fachlogik). -->
+           (Compliance = Schattenvergleich + Protokoll/Audit-Trail). data-admin-category
+           dient nur der Navigation/Tests; adminShowSection() bleibt id-basiert. -->
       <div class="admin-sidebar">
 
         <div class="admin-nav-label" data-admin-category="dashboard">Dashboard</div>

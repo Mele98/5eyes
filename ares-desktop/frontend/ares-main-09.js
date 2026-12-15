@@ -3034,11 +3034,7 @@ function resetAllocationBandOverrides(){
 }
 function formatIsoLocal(value){
   if(!value)return 'Nicht verfügbar';
-  try{
-    return new Date(value).toLocaleString('de-CH',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});
-  }catch(e){
-    return String(value);
-  }
+  return AresLocalTime.dateTime(value)||String(value);
 }
 function engineRuntimeInfoBox(text){
   return '<div style="font-size:12px;color:var(--n4)">'+escapeHtml(text||'Keine Daten vorhanden.')+'</div>';
