@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import random
+import threading
 import time
 from io import StringIO
 from dataclasses import dataclass
@@ -447,7 +448,66 @@ def _fetch_fallback_symbol_points(
     return {}, {symbol: f"Fallback-Provider {provider} ist nicht implementiert." for symbol in symbols}
 
 
+# H285-13: Zeitlimit je Anbieteraufruf und fuer den ganzen Abruf.
+PROVIDER_TIMEOUT_PREFIX = "Zeitlimit:"
+
+
+def _provider_timeout_message(provider: str, seconds: float) -> str:
+    return (
+        f"{PROVIDER_TIMEOUT_PREFIX} Kursanbieter {_normalized_provider(provider) or 'unbekannt'} hat nicht "
+        f"innerhalb von {max(0, int(round(seconds)))} s geantwortet; kein Kurs abgerufen."
+    )
+
+
+def _call_provider_with_deadline(fetch, symbols: list[str], *, provider: str, deadline: float, **kwargs):
+    """H285-13: Anbieteraufruf mit Zeitlimit (min(Anbieterlimit, Restzeit)).
+
+    Der Aufruf laeuft in einem Daemon-Thread; ueberschreitet er das Limit,
+    antwortet der Refresh sofort mit "Zeitlimit" fuer alle Symbole dieses
+    Aufrufs. Der Thread beruehrt keine DB-Session (reine Netzabrufe) und
+    endet spaeter von selbst; sein Ergebnis wird verworfen."""
+    budget = min(float(settings.price_refresh_provider_timeout_seconds), deadline - time.monotonic())
+    if budget <= 0:
+        return {}, {symbol: _provider_timeout_message(provider, 0) for symbol in symbols}
+    outcome: dict[str, Any] = {}
+
+    def _run() -> None:
+        try:
+            outcome["value"] = fetch(symbols, **kwargs)
+        except Exception as exc:  # noqa: BLE001 - wie die Provider selbst: Fehler je Symbol
+            outcome["error"] = exc
+
+    worker = threading.Thread(target=_run, name=f"price-provider-{provider}", daemon=True)
+    worker.start()
+    worker.join(budget)
+    if worker.is_alive():
+        logger.warning("Price provider %s exceeded %.1fs for %d symbols", provider, budget, len(symbols))
+        return {}, {symbol: _provider_timeout_message(provider, budget) for symbol in symbols}
+    if "error" in outcome:
+        return {}, {symbol: str(outcome["error"]) for symbol in symbols}
+    return outcome["value"]
+
+
+def is_timeout_failure(failure: dict[str, Any] | None) -> bool:
+    return str((failure or {}).get("error") or "").startswith(PROVIDER_TIMEOUT_PREFIX)
+
+
+def apply_timeout_summary(summary: dict[str, Any]) -> dict[str, Any]:
+    """H285-13: Zeitlimit-Ausfaelle zaehlen und deutsch melden."""
+    timed_out = sum(1 for item in summary.get("failures") or [] if is_timeout_failure(item))
+    summary["timed_out"] = timed_out
+    summary["deadline_seconds"] = float(settings.price_refresh_deadline_seconds)
+    if timed_out:
+        summary.setdefault("warnings", []).append(
+            f"Kursaktualisierung nach höchstens {int(settings.price_refresh_deadline_seconds)} s beendet: "
+            f"{timed_out} Produkte ohne Antwort des Kursanbieters (Zeitlimit). Bitte Netzwerk bzw. "
+            "Anbieter prüfen und später erneut aktualisieren; bestehende Kurse bleiben unverändert."
+        )
+    return summary
+
+
 def fetch_latest_prices_batch(products: list[Product]) -> tuple[dict[str, PricePoint], dict[str, dict[str, Any]]]:
+    deadline = time.monotonic() + float(settings.price_refresh_deadline_seconds)
     resolved_points: dict[str, PricePoint] = {}
     failures: dict[str, dict[str, Any]] = {}
     primary_symbols: dict[str, list[Product]] = {}
@@ -491,7 +551,10 @@ def fetch_latest_prices_batch(products: list[Product]) -> tuple[dict[str, PriceP
         return resolved_points, failures
 
     symbols = sorted(primary_symbols.keys())
-    symbol_points, symbol_errors = _fetch_primary_symbol_points(symbols, product_by_symbol=primary_symbols)
+    symbol_points, symbol_errors = _call_provider_with_deadline(
+        _fetch_primary_symbol_points, symbols, provider=PRICE_SOURCE, deadline=deadline,
+        product_by_symbol=primary_symbols,
+    )
     primary_errors = dict(symbol_errors)
     fallback_allowed = primary_allows_fallback()
 
@@ -523,7 +586,10 @@ def fetch_latest_prices_batch(products: list[Product]) -> tuple[dict[str, PriceP
     fallback_points: dict[str, tuple[str, int, str]] = {}
     fallback_errors: dict[str, str] = {}
     if fallback_symbols:
-        fallback_points, fallback_errors = _fetch_fallback_symbol_points(sorted(fallback_symbols.keys()), product_by_symbol=fallback_symbols)
+        fallback_points, fallback_errors = _call_provider_with_deadline(
+            _fetch_fallback_symbol_points, sorted(fallback_symbols.keys()), provider=FALLBACK_PRICE_SOURCE,
+            deadline=deadline, product_by_symbol=fallback_symbols,
+        )
         for symbol, payload in fallback_points.items():
             symbol_points[symbol] = payload
             symbol_errors.pop(symbol, None)
@@ -1084,6 +1150,7 @@ def refresh_prices_for_mandate(db: Session, mandate_id: str) -> dict[str, Any]:
             summary["unchanged"] += 1
 
     db.commit()
+    apply_timeout_summary(summary)  # H285-13
     summary["finished_at"] = utc_now_iso()
     return apply_refresh_outcome(summary)
 
@@ -1196,6 +1263,7 @@ def refresh_all_prices(db: Session) -> dict[str, Any]:
             summary["unchanged"] += 1
 
     db.commit()
+    apply_timeout_summary(summary)  # H285-13
     summary["finished_at"] = utc_now_iso()
     summary["setup"] = get_market_data_setup_status()
     _last_refresh_summary = apply_refresh_outcome(summary)
