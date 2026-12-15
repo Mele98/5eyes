@@ -177,6 +177,11 @@ def _now() -> str:
     return validity_instant()
 
 
+_GENERATE_CONFLICT_DETAIL = (
+    "Eine andere Soll-Allokation wurde gleichzeitig generiert -- bitte Seite neu laden und erneut versuchen."
+)
+
+
 def _get_mandate_or_404(mandate_id: str, db: Session, current_user: User) -> Mandate:
     return get_mandate_for_user_or_404(mandate_id, db, current_user)
 
@@ -1023,6 +1028,18 @@ def generate_target_allocation_endpoint(
             # REFERENCE_DATA_PACKAGE_MISSING, CCX_PARAMETER_SET_MISSING) behalten
             # ihren Reason-Code (core.middleware, nur __cause__).
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except IntegrityError as exc:
+            # E-4 (Audit H-284, Lastprobe auf PostgreSQL): zwei gleichzeitige
+            # Generates fuer ein Mandat OHNE bisherige Soll-Allokation. Die
+            # Zeilensperre (FOR UPDATE auf der bisherigen aktuellen Zeile) greift
+            # dann nicht -- es gibt keine Zeile. Der Verlierer scheitert am
+            # Unique-Index ux_target_alloc_one_current schon beim flush() im
+            # Service, also VOR dem try-Block unten: live 6 von 6 Versuchen 500.
+            # Gleiche Antwort wie beim spaeten Konflikt (CON-001).
+            db.rollback()
+            # RC-CH-1-F1: CHECK-Verstoss -> zentraler Handler (422), kein Konflikt.
+            raise_if_check_violation(exc)
+            raise HTTPException(status_code=409, detail=_GENERATE_CONFLICT_DETAIL) from exc
         # CON-001 (Codex-Audit 2026-08-25): siehe create_target_allocation oben --
         # derselbe Partial-Unique-Index-Race, mit demselben SQLite-Luecken-Risiko.
         # refresh_system_review_triggers()/log() fuehren eigene Queries aus, die
@@ -1064,10 +1081,7 @@ def generate_target_allocation_endpoint(
             db.rollback()
             # RC-CH-1-F1: CHECK-Verstoss -> zentraler Handler (422), kein Konflikt.
             raise_if_check_violation(exc)
-            raise HTTPException(
-                status_code=409,
-                detail="Eine andere Soll-Allokation wurde gleichzeitig generiert -- bitte Seite neu laden und erneut versuchen.",
-            )
+            raise HTTPException(status_code=409, detail=_GENERATE_CONFLICT_DETAIL)
         except ReviewAnchorDataError as exc:
             # REVIEW-STATE-001 (Codex-Audit 2026-08-27): fail-closed statt
             # eines stillen today()-Fallbacks bei beschaedigtem/mehrdeutigem
