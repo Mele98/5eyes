@@ -281,6 +281,10 @@ K-47 (Pflicht-Passwortwechsel): ``initApp`` startet erst nach dem Wechsel
 (Gate in ``ares-main-09.js``, Fortsetzung in ``ares-main-06.js``); eine reine
 Trennlinie und zwei Leerzeilen entfernt, ares-main-06 kompakter: ares-main-09.js
 4936/288118, ares-main-06.js 14/1138 (beide gesenkt).
+
+H-283 UX-01: Kundenantwort Nachhaltigkeit im neuen, nachgeladenen Modul
+esg-answer-summary.js; nur Texte korrigiert: ares-main-09.js 288115 B,
+ares-main-12.js 912638 B (gesenkt).
 """
 from __future__ import annotations
 
@@ -306,10 +310,10 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-06.js": (14, 1138),
     "ares-main-07.js": (78, 6001),
     "ares-main-08.js": (165, 10161),
-    "ares-main-09.js": (4935, 287985),
+    "ares-main-09.js": (4935, 287980),
     "ares-main-10.js": (197, 10354),
     "ares-main-11.js": (29, 1531),
-    "ares-main-12.js": (16500, 906688),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
+    "ares-main-12.js": (16500, 906686),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
     "aa-chart.js": (316, 20541),
