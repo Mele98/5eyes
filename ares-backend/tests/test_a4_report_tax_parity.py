@@ -47,6 +47,20 @@ from services.wealth_cashflows import ReportWealthTaxContract, report_wealth_tax
 START = 100_000_000  # 1'000'000 CHF in Rappen
 ZH = CHTaxRegime.for_canton("ZH")
 
+@pytest.fixture(autouse=True)
+def _valuation_date_start_of_2026():
+    """Integration K-03 (#995): die Faelle hier rechnen mit festem Startjahr 2026
+    und Raten ab 2026-01-01. Seit K-03 zaehlen im Stichtagsjahr nur Zahlungen ab
+    dem Bewertungsstichtag; ohne gebundenen Stichtag fiele die Rate 2026 an jedem
+    Tag nach dem 1.1.2026 weg (Wanduhr). Stichtag = Beginn der Projektion."""
+    from datetime import date as _date
+
+    from services.valuation_clock import bound_valuation_date
+
+    with bound_valuation_date(_date(2026, 1, 1)):
+        yield
+
+
 
 def _cma(*, bonds_return_bps: int = 0, vol_bps: int = 0, cma_id: str = "cma-a4") -> CapitalMarketAssumption:
     values = {}

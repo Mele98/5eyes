@@ -60,6 +60,20 @@ from services.reserve_funding_ledger import ReserveFundingLedgerV1  # noqa: E402
 
 LATE = 5  # Freigabe im Jahr 2031 (Index 5) -- nach der Faelligkeit 2028
 
+@pytest.fixture(autouse=True)
+def _valuation_date_start_of_2026():
+    """Integration K-03 (#995): die Faelle hier rechnen mit festem Startjahr 2026
+    und Raten ab 2026-01-01. Seit K-03 zaehlen im Stichtagsjahr nur Zahlungen ab
+    dem Bewertungsstichtag; ohne gebundenen Stichtag fiele die Rate 2026 an jedem
+    Tag nach dem 1.1.2026 weg (Wanduhr). Stichtag = Beginn der Projektion."""
+    from datetime import date as _date
+
+    from services.valuation_clock import bound_valuation_date
+
+    with bound_valuation_date(_date(2026, 1, 1)):
+        yield
+
+
 
 def _b_late(rank=2):
     return _goal("b", "Einmalige_Ausgabe", rank=rank, amount=300_000_00, target_date="2031-06-30")
@@ -85,7 +99,9 @@ def _solver(goals, goal_id, *, releases, external=0):
     from services.optimizer.priority_scope import PriorityScopeWealth, ScopeReplayInputs, release_mapping
     from services.optimizer.scenario_engine import N_BUCKETS, simulate_wealth_paths
 
-    liabilities = goals_to_liabilities(goals, horizon_years=HORIZON, as_of=date(2026, 1, 15),
+    # Integration K-03 (#995): Stichtag = Projektionsbeginn wie im Bericht (Fixture oben);
+    # mit dem 15.1. laege die Rate vom 1.1.2026 vor dem Stichtag und fiele im Solver weg.
+    liabilities = goals_to_liabilities(goals, horizon_years=HORIZON, as_of=date(2026, 1, 1),
                                        external_wealth_rappen=external)
     goal = next(liab for liab in liabilities if liab.goal_id == goal_id)
     weights = np.full(N_BUCKETS, 1.0 / N_BUCKETS, dtype=np.float64)

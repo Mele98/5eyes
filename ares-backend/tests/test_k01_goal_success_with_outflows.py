@@ -35,6 +35,20 @@ from services.portfolio_engine import BUCKET_FIELDS, PortfolioSummary, _run_allo
 
 START_YEAR = 2026
 
+@pytest.fixture(autouse=True)
+def _valuation_date_start_of_2026():
+    """Integration K-03 (#995): die Faelle hier rechnen mit festem Startjahr 2026
+    und Raten ab 2026-01-01. Seit K-03 zaehlen im Stichtagsjahr nur Zahlungen ab
+    dem Bewertungsstichtag; ohne gebundenen Stichtag fiele die Rate 2026 an jedem
+    Tag nach dem 1.1.2026 weg (Wanduhr). Stichtag = Beginn der Projektion."""
+    from datetime import date as _date
+
+    from services.valuation_clock import bound_valuation_date
+
+    with bound_valuation_date(_date(2026, 1, 1)):
+        yield
+
+
 
 def _cma(equity_return_bps: int = 0, equity_vol_bps: int = 0) -> CapitalMarketAssumption:
     return CapitalMarketAssumption(
