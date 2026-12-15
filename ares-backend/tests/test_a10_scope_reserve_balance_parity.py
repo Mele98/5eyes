@@ -26,16 +26,17 @@ Geprueft und entschieden:
     den Scope von Anfang an (Beratungs- und Gesamtvermoegens-Scope).
 
 (c) Vermoegensziel und Reserve INNERHALB des Scopes (Policy-Floor, Tranchen
-    der Ziele im Scope) -- hier weicht der Solver ab, und der Bericht bleibt:
-    die Reserve ist laut Ledger-Vertrag weiterhin Geld des Kunden («Was nicht
-    freigegeben wird, bleibt als Reservekonto beim Kunden und erscheint im
-    Reporting im wirtschaftlichen Gesamtwert»). Ein Vermoegensziel fragt nach
-    dem Vermoegen des Kunden im Zieljahr; der Solver misst es auf ``A - E``
-    und unterschaetzt es um das Reservekonto (zudem laege SOLL sonst um ``E``
-    unter IST, das die Reserve mitsimuliert -- die kuenstliche Differenz, die
-    RESERVE-FUNDING-LEDGER-001 beseitigt hat). Der Solver wird hier NICHT
-    geaendert; ``test_wealth_goal_counts_in_scope_reserve_solver_does_not``
-    pinnt die Differenz.
+    der Ziele im Scope) -- der Bericht bleibt: die Reserve ist laut
+    Ledger-Vertrag weiterhin Geld des Kunden («Was nicht freigegeben wird,
+    bleibt als Reservekonto beim Kunden und erscheint im Reporting im
+    wirtschaftlichen Gesamtwert»). Ein Vermoegensziel fragt nach dem
+    Vermoegen des Kunden im Zieljahr. Bis A-11 (H-284) mass der Solver es auf
+    ``A - E`` und unterschaetzte es um das Reservekonto; die Differenz war
+    hier gepinnt. Seit A-11 zaehlt der Solver das Reservekonto des Scopes bei
+    Vermoegenszielen mit (``PriorityScopeWealth.for_goal``);
+    ``test_wealth_goal_counts_in_scope_reserve_in_solver_and_report`` ist der
+    Paritaetstest (ohne den A-11-Fix rot). Nachrechnungen:
+    ``tests/test_a11_solver_wealth_goal_scope_reserve.py``.
 
 Fall: 1 Mio. Liquiditaet, davon 200'000 externe Reserve (SOLL investiert
 800'000), 0 % Rendite, 10 Jahre.
@@ -78,8 +79,10 @@ def _floor_ledger():
     )
 
 
-def _solver(goals, goal_id, *, releases, external=0):
-    """Solver-Sicht: Start ``A - E``, Freigaben im Cashflow, direkter Scope-Replay."""
+def _solver(goals, goal_id, *, releases, external=0, ledger=None):
+    """Solver-Sicht: Start ``A - E``, Freigaben im Cashflow, direkter Scope-Replay.
+    ``ledger``: Reservekonto fuer Vermoegensziele (A-11), wie die Engine es
+    dem Solver uebergibt (``ReserveFundingLedgerV1.balance_series``)."""
     from services.optimizer.goal_liabilities import goals_to_liabilities
     from services.optimizer.objective import goal_probability_per_path
     from services.optimizer.priority_scope import PriorityScopeWealth, ScopeReplayInputs, release_mapping
@@ -103,6 +106,7 @@ def _solver(goals, goal_id, *, releases, external=0):
         initial_wealth_rappen=initial, weights=weights, return_paths=return_paths,
         cashflow_series_rappen=tuple(cashflow), joint_liability_path_rappen=joint,
         goal_reserve_release_series_rappen=release_mapping(releases),
+        reserve_balance_series_rappen=() if ledger is None else ledger.balance_series(HORIZON),
     )
     scopes = PriorityScopeWealth(joint=wealth_paths, liabilities=list(liabilities), replay=replay)
     pct = 100 * float(goal_probability_per_path(wealth_paths, goal, initial, scope_wealth=scopes).mean())
@@ -173,7 +177,8 @@ def test_wealth_goal_before_the_release_of_a_lower_ranked_tranche():
     (Rang 2, Freigabe 2031). Solver: 800'000 -> 0 %. Bericht vorher 1 Mio."""
     goals = [_wealth_2028(), _b_late()]
     ledger = _ledger(year_index=LATE)
-    solver_pct, path, liability = _solver(goals, "familie", releases={"b": list(ledger.release_series_rappen)})
+    solver_pct, path, liability = _solver(goals, "familie", releases={"b": list(ledger.release_series_rappen)},
+                                          ledger=ledger)
     assert solver_pct == 0.0 and int(path[liability.target_year_index]) == 800_000_00
     result = _run(goals, ledger=ledger)
     row = _row(result, "familie")
@@ -193,7 +198,7 @@ def test_total_wealth_goal_before_the_release_of_a_lower_ranked_tranche():
     goals = [_wealth_2028(wealth=1_400_000_00, scope="Gesamtvermögen"), _b_late()]
     ledger = _ledger(year_index=LATE)
     solver_pct, _path, liability = _solver(goals, "familie", releases={"b": list(ledger.release_series_rappen)},
-                                           external=500_000_00)
+                                           external=500_000_00, ledger=ledger)
     assert liability.target_amount_rappen == 900_000_00 and solver_pct == 0.0
     row = _row(_run(goals, ledger=ledger, total_extra=500_000_00), "familie")
     assert row["success_rate_pct"] == solver_pct, row  # vorher 100
@@ -201,27 +206,28 @@ def test_total_wealth_goal_before_the_release_of_a_lower_ranked_tranche():
 
 
 # ---------------------------------------------------------------------------
-# (c) Gepinnte Differenz: Reserve im Scope ist Vermoegen des Kunden
+# (c) Paritaet (A-11): Reserve im Scope ist Vermoegen des Kunden
 # ---------------------------------------------------------------------------
 
 
-def test_wealth_goal_counts_in_scope_reserve_solver_does_not():
+def test_wealth_goal_counts_in_scope_reserve_in_solver_and_report():
     """Vermoegensziel 900'000 Ende 2028, 200'000 dauerhafter Mindestbestand.
     Bericht: 800'000 investiert + 200'000 Reservekonto = 1 Mio. -> erreicht.
-    Solver: misst auf ``A - E`` = 800'000 -> nicht erreicht. Bewusst NICHT
-    angeglichen (siehe Modul-Docstring, Punkt c); dieser Test haelt die
-    Differenz fest, bis der Solver-Vertrag entschieden ist."""
+    Solver (seit A-11): Scope-Pfad 800'000 + Reservekonto des Scopes 200'000
+    = 1 Mio. -> erreicht. Vor A-11 mass der Solver 800'000 -> 0 %; dieser
+    Test pinnte damals die Differenz und ist ohne den Fix rot."""
     goals = [_wealth_2028()]
     ledger = _floor_ledger()
-    solver_pct, path, liability = _solver(goals, "familie", releases={})
-    assert solver_pct == 0.0 and int(path[liability.target_year_index]) == 800_000_00
+    solver_pct, path, liability = _solver(goals, "familie", releases={}, ledger=ledger)
     result = _run(goals, ledger=ledger)
     row = _row(result, "familie")
     assert row["success_rate_pct"] == 100
     assert row["projected_value_p50_rappen"] == START
     # IST simuliert die Reserve mit: gleiche wirtschaftliche Basis wie SOLL.
     assert _row(result, "familie", "current_goal_summaries")["projected_value_p50_rappen"] == START
-    assert row["projected_value_p50_rappen"] - int(path[liability.target_year_index]) == RESERVE
+    # Solver = Bericht: Erreichung und Vermoegen im Zieljahr.
+    assert solver_pct == row["success_rate_pct"] == 100.0
+    assert int(path[liability.target_year_index]) == row["projected_value_p50_rappen"] == START
 
 
 def test_without_external_reserve_nothing_changes():
