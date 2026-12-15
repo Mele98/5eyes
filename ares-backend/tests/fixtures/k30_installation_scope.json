@@ -76,6 +76,10 @@
    "scope": "installation",
    "why": "Integritaetspruefung der ganzen Datenbankdatei"
   },
+  "GET /admin/system/db/restore/status": {
+   "scope": "installation",
+   "why": "K-06: vorbereitete und zuletzt eingespielte Wiederherstellung der einen Datenbankdatei (alle Firmen)"
+  },
   "GET /admin/system/logs/recent": {
    "scope": "installation",
    "why": "Anwendungs-Log des einen Prozesses fuer alle Firmen"
@@ -95,6 +99,10 @@
   "GET /admin/system/paths": {
    "scope": "installation",
    "why": "Speicherorte der Installation (Datenbank, Sicherungen, Logs) im Dateisystem des Servers"
+  },
+  "GET /admin/system/recovery-key/status": {
+   "scope": "installation",
+   "why": "K-05: Exportstand des Wiederherstellungsschluessels der Installation (ein Schluessel fuer alle Firmen)"
   },
   "GET /admin/system/shadow-comparison-aggregate": {
    "scope": "platform",
@@ -180,6 +188,14 @@
    "scope": "installation",
    "why": "VACUUM/ANALYZE der ganzen Datenbank"
   },
+  "POST /admin/system/db/restore": {
+   "scope": "installation",
+   "why": "K-06: bereitet das Einspielen einer Sicherung der ganzen Datenbank vor (ersetzt die Daten aller Firmen)"
+  },
+  "POST /admin/system/db/restore/cancel": {
+   "scope": "installation",
+   "why": "K-06: verwirft die vorbereitete Wiederherstellung der ganzen Datenbank"
+  },
   "POST /admin/system/foundation-example": {
    "scope": "installation",
    "why": "Demo-Systemfall: ein Datensatz je Installation (feste Kundennummer, nicht je Firma)"
@@ -207,6 +223,10 @@
   "POST /admin/system/recommendation-runs/cleanup": {
    "scope": "tenant",
    "why": "loescht nur Laeufe sichtbarer Kunden der eigenen Firma"
+  },
+  "POST /admin/system/recovery-key/export": {
+   "scope": "installation",
+   "why": "K-05: Wiederherstellungsdatei mit Datenbankschluessel und Master-KEK der ganzen Installation"
   },
   "POST /admin/system/support-bundle": {
    "scope": "installation",
