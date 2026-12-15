@@ -1175,6 +1175,15 @@ jobs:
         run: |
           python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/h283-ux05             --startup-timeout 300 --test-timeout 600 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_h283_ux05_risk_page_width_ui.py -p no:xdist -rs --tb=short
 
+      # UX-07 (Oberflaechencheck 13.12.2026): Stammdaten -- eigene Aufgaben zuerst,
+      # Administration getrennt, Gruende einmal, Datenhinweis mit Details. Playwright Pflicht.
+      - name: Stammdaten Aufgaben zuerst (UX-07, Playwright Pflicht)
+        working-directory: ares-backend
+        env:
+          ARES_REQUIRE_PLAYWRIGHT: "1"
+        run: |
+          python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/ux07-ui             --startup-timeout 300 --test-timeout 600 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_ux07_stammdaten_tasks.py -p no:xdist -rs --tb=short
+
       # H-213: Abschlusspflichten des Beraters auf der Seite Portfolio (Art. 15
       # FIDLEG, Kundenbestaetigung W033) im echten Browser. Playwright Pflicht.
       - name: Abschlusspflichten Berater (H-213, Playwright Pflicht)

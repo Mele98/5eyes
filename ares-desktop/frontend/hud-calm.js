@@ -75,6 +75,10 @@
       // 3. Ein-Zeilen-Hinweis
       + '#pg-egress-banner:not(.hc-open){white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;max-height:30px}'
       + '#pg-egress-banner.hc-open{white-space:normal}'
+      // UX-07: rechts fest reservierter Knopf "Details" (nie mit dem Text abgeschnitten)
+      + '#pg-egress-banner{padding-right:104px!important}'
+      + '#hc-egress-toggle{position:absolute;top:4px;right:10px;font-size:12px;line-height:1.3;padding:2px 10px;'
+      + 'border:1px solid currentColor;border-radius:999px;background:var(--surface,#fff);color:inherit;cursor:pointer;white-space:nowrap}'
       // 5. leere Kennzahlen im Review ohne Strategie
       + '#page-rv:has(#rv-hero[data-rv-mask="none"]) .rv-cockpit-grid,'
       + '#page-rv:has(#rv-hero[data-rv-mask="none"]) .rv-cockpit-tile:has(#rv-goal-achievability-list),'
@@ -261,8 +265,30 @@
   }
 
   // ---------------------------------------------------------------- 3. Hinweis
+  // UX-07: eigener Knopf, nach jedem Neuaufbau des Hinweises wieder eingesetzt.
+  function syncBannerToggle(b) {
+    var t = byId('hc-egress-toggle');
+    if (!t || t.parentNode !== b) {
+      t = document.createElement('button');
+      t.type = 'button';
+      t.id = 'hc-egress-toggle';
+      t.setAttribute('aria-controls', 'pg-egress-banner');
+      t.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        var host = byId('pg-egress-banner');
+        if (host) { host.classList.toggle('hc-open'); syncBannerToggle(host); }
+      });
+      b.appendChild(t);
+    }
+    var open = b.classList.contains('hc-open');
+    var text = open ? 'Weniger' : 'Details';
+    if (t.textContent !== text) t.textContent = text;
+    t.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+
   function bindBanner() {
     var b = byId('pg-egress-banner');
+    if (b) syncBannerToggle(b);
     if (!b || b.getAttribute('data-hc') === '1') return;
     b.setAttribute('data-hc', '1');
     b.title = 'Klicken für alle Angaben';
@@ -270,11 +296,12 @@
       var t = ev.target;
       if (t && t.closest && (t.closest('button') || t.closest('summary'))) return;
       b.classList.toggle('hc-open');
+      syncBannerToggle(b);
     });
     // "Details" aufgeklappt (Klick oder DOM): ganzer Hinweis klappt mit auf,
     // damit die technischen Angaben nie abgeschnitten sind.
     b.addEventListener('toggle', function (ev) {
-      if (ev.target && ev.target.open) b.classList.add('hc-open');
+      if (ev.target && ev.target.open) { b.classList.add('hc-open'); syncBannerToggle(b); }
     }, true);
   }
 
