@@ -529,7 +529,7 @@ def test_restore_endpoint_stages_audits_and_reports_status(machines, client, ses
 
 
 @pytest.mark.parametrize("change,status_code,code", [
-    ({"current_password": "falsch"}, 401, None),
+    ({"current_password": "falsch"}, 400, None),  # Integration K-P2 (#1037): 400 statt 401, keine Abmeldung
     ({"passphrase": "falsche Passphrase 123"}, 422, "RECOVERY_FILE_UNDECRYPTABLE"),
     ({"backup_file": "gibt-es-nicht.db"}, 404, "RESTORE_BACKUP_NOT_FOUND"),
 ])
