@@ -36,6 +36,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -45,6 +46,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
+from urllib.parse import quote
 
 from config import guarded_sqlite_connect, refuse_owner_db_file, settings
 from core.reason_codes import ReasonCode
@@ -789,6 +791,16 @@ def _open_connection(path_or_uri: str, *, uri: bool, db_key: str | None) -> sqli
     `Connection.backup()` verschluesselte Seiten 1:1 kopieren kann.
     Ohne SQLCipher: unveraendertes Verhalten (stdlib sqlite3).
     """
+    # E-2 (Abnahme 15.12.2026): der Pfadteil einer ``file:``-URI kommt von den
+    # Aufrufern ROH (``Path.as_posix()``) und wird genau hier, an der einzigen
+    # Oeffnungsstelle, maskiert; danach wird geprueft, welche Datei SQLite
+    # tatsaechlich geoeffnet hat.
+    expected_file: Path | None = None
+    if uri:
+        path_or_uri, expected_file = _escape_file_uri(path_or_uri)
+        # Owner-Schutz auf dem Klartextpfad (zusaetzlich zur Pruefung der URI
+        # in guarded_sqlite_connect): beide meinen dieselbe Datei.
+        refuse_owner_db_file(expected_file, context='Backup')
     key = db_key if db_key is not None else settings.db_key
     if _sqlcipher_enabled(db_key=key):
         if not SQLCIPHER_AVAILABLE:
@@ -800,11 +812,95 @@ def _open_connection(path_or_uri: str, *, uri: bool, db_key: str | None) -> sqli
         conn = guarded_sqlite_connect(path_or_uri, context='Backup', connector=sqlcipher3.connect, uri=uri)
         try:
             apply_sqlcipher_key(conn, key or "")
+            _assert_opened_file(conn, expected_file)
         except Exception:
             conn.close()
             raise
         return conn
-    return guarded_sqlite_connect(path_or_uri, context='Backup', uri=uri)
+    conn = guarded_sqlite_connect(path_or_uri, context='Backup', uri=uri)
+    try:
+        _assert_opened_file(conn, expected_file)
+    except Exception:
+        conn.close()
+        raise
+    return conn
+
+
+# Nur die von diesem Code angehaengten Parameter (``?mode=ro``,
+# ``?mode=ro&immutable=1``) gelten als Abfrageteil; alles davor ist Pfad.
+_URI_QUERY_TAIL = re.compile(r"\?[a-z_]+=[A-Za-z0-9_]+(?:&[a-z_]+=[A-Za-z0-9_]+)*$")
+_WINDOWS_DRIVE = re.compile(r"^[A-Za-z]:")
+
+
+def sqlite_file_uri(path: str | Path, *, query: str = "mode=ro") -> str:
+    """Dateipfad -> ``file:``-URI fuer SQLite (``uri=True``), Pfad maskiert.
+
+    Unmaskiert schneidet SQLite den Pfad am ersten ``#`` (Fragment) bzw. ``?``
+    (Abfrage) ab -- samt ``mode=ro``; geoeffnet (und neu angelegt) wurde dann
+    eine ANDERE, leere Datei. ``%41`` wurde als ``A`` gelesen. UNC-Pfade
+    (``//server/freigabe/...``) brauchen die Form ``file:////server/...``, sonst
+    liest SQLite den Servernamen als URI-Autoritaet und bricht ab.
+    """
+    posix = path.as_posix() if isinstance(path, Path) else str(path).replace("\\", "/")
+    quoted = quote(posix, safe="/:")
+    if posix.startswith("/"):
+        # POSIX absolut: file:///pfad -- UNC: file:////server/freigabe/pfad
+        uri = "file://" + quoted
+    elif _WINDOWS_DRIVE.match(posix):
+        uri = "file:///" + quoted
+    else:
+        uri = "file:" + quoted
+    return f"{uri}?{query}" if query else uri
+
+
+def _escape_file_uri(raw_uri: str) -> tuple[str, Path]:
+    """``file:<roher Pfad>[?parameter]`` -> (maskierte URI, erwartete Datei)."""
+    text = str(raw_uri)
+    if not text.startswith("file:"):
+        raise ValueError("SQLite-URI muss mit 'file:' beginnen.")
+    body = text[len("file:"):]
+    match = _URI_QUERY_TAIL.search(body)
+    path_text = body[:match.start()] if match else body
+    query = match.group(0)[1:] if match else ""
+    # Auch die ausgeschriebenen Formen ``file:///C:/x``, ``file:///abs/x`` und
+    # ``file://localhost/C:/x`` bezeichnen einen lokalen Pfad (leere bzw. lokale
+    # Autoritaet). Alles andere mit ``//`` ist ein roher UNC-Pfad.
+    lowered = path_text.lower()
+    if lowered.startswith("//localhost/") and _WINDOWS_DRIVE.match(path_text[len("//localhost/"):]):
+        path_text = path_text[len("//localhost/"):]
+    elif path_text.startswith("///"):
+        path_text = path_text[2:]
+    if path_text.startswith("/") and _WINDOWS_DRIVE.match(path_text[1:]):
+        path_text = path_text[1:]
+    if not path_text:
+        raise ValueError("SQLite-URI ohne Dateipfad.")
+    return sqlite_file_uri(path_text, query=query), Path(path_text)
+
+
+def _assert_opened_file(conn: sqlite3.Connection, expected: Path | None) -> None:
+    """Zweite Sicherung nach dem Oeffnen: SQLite muss genau die erwartete Datei
+    geoeffnet haben (``PRAGMA database_list``). Sonst wuerde eine fremde (leere)
+    Datei gesichert, geprueft oder ueber die produktive Datenbank kopiert."""
+    if expected is None:
+        return
+    opened = ""
+    for row in conn.execute("PRAGMA database_list").fetchall():
+        if str(row[1]) == "main":
+            opened = str(row[2] or "")
+            break
+    same = False
+    if opened:
+        try:
+            same = os.path.samefile(opened, expected)
+        except OSError:
+            same = os.path.normcase(os.path.realpath(opened)) == os.path.normcase(os.path.realpath(expected))
+    if not same:
+        raise RuntimeError(
+            f"Datenbankdatei {expected.name} konnte nicht eindeutig geöffnet werden: "
+            f"SQLite hat eine andere Datei geöffnet als verlangt. Der Vorgang wurde "
+            f"abgebrochen, es wurde nichts überschrieben. Bitte den Ordner der Sicherung "
+            f"ohne Sonderzeichen (#, %, ?) umbenennen und erneut versuchen."
+        )
 
 
 def _static_file_uri(db_path: Path) -> str:
@@ -906,6 +1002,13 @@ def _perform_atomic_copy(source: Path, target: Path, *, db_key: str | None = Non
             dst_conn = _open_connection(str(temp), uri=False, db_key=db_key)
             try:
                 src_conn.backup(dst_conn)
+                # E-2 (Abnahme 15.12.2026): eine Kopie ohne ein einziges
+                # Datenbankobjekt wird nie eingespielt bzw. als Sicherung abgelegt.
+                if dst_conn.execute("SELECT count(*) FROM sqlite_master").fetchone()[0] == 0:
+                    raise ValueError(
+                        f"Die Quelle {source.name} enthält keine Tabellen (leere Datenbank). "
+                        f"Der Vorgang wurde abgebrochen, das Ziel bleibt unverändert."
+                    )
             finally:
                 dst_conn.close()
         finally:
