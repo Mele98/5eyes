@@ -108,6 +108,23 @@ class ProductRetrocessionDisclosure(BaseModel):
     legal_reference: str = ""
 
 
+class CostVatAmounts(BaseModel):
+    net_rappen: int = 0
+    vat_rappen: int = 0
+    gross_rappen: int = 0
+
+
+class CostVat(BaseModel):
+    """K-25c: Mehrwertsteuer auf die Dienstleistungskosten der Firma. Fehlt,
+    wenn die Firma nicht steuerpflichtig ist (Default) und bei Nachweisen, die
+    vorher eingefroren wurden."""
+    liable: bool = True
+    rate_bps: Optional[int] = Field(None, description="MWST-Satz in Basispunkten; None = Satz fehlt")
+    complete: bool = False
+    annual: Optional[CostVatAmounts] = None
+    one_time: Optional[CostVatAmounts] = None
+
+
 class CostTotals(BaseModel):
     one_time_rappen: int = 0
     one_time_bps: Optional[int] = None
@@ -203,6 +220,13 @@ class CostDisclosureResponse(BaseModel):
         description=(
             "Retrozession je empfohlenem Produkt (AUDIT-2026-11 P1). None, wenn der "
             "Ausweis ohne Produktbezug entstand oder vor P1 eingefroren wurde."
+        ),
+    )
+    vat: Optional[CostVat] = Field(
+        None,
+        description=(
+            "Mehrwertsteuer auf die Dienstleistungskosten (K-25c): Netto, MWST und "
+            "Brutto je Turnus. None, wenn die Firma nicht steuerpflichtig ist."
         ),
     )
 

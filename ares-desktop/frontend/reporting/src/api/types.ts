@@ -1056,7 +1056,25 @@ export interface CostDisclosureTotals {
   first_year_bps: number | null;
 }
 
+/** K-25c: Mehrwertsteuer auf die Dienstleistungskosten der Firma (Rappen). */
+export interface CostDisclosureVatAmounts {
+  net_rappen: number;
+  vat_rappen: number;
+  gross_rappen: number;
+}
+
+export interface CostDisclosureVat {
+  liable: boolean;
+  /** null = steuerpflichtig, aber ohne gueltigen Satz (keine MWST-Zeile). */
+  rate_bps: number | null;
+  complete: boolean;
+  annual?: CostDisclosureVatAmounts | null;
+  one_time?: CostDisclosureVatAmounts | null;
+}
+
 export interface CostDisclosureData {
+  /** Fehlt, wenn die Firma nicht mehrwertsteuerpflichtig ist. */
+  vat?: CostDisclosureVat | null;
   data_pending: boolean;
   /** ISO-4217, aus mandate.base_currency -- NIE hartkodiert als "CHF"
    * annehmen (COST-RENDER-SEMANTICS-001). */

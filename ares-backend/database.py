@@ -2135,6 +2135,10 @@ def ensure_runtime_columns(target_engine: Engine | None = None) -> None:
             # (Admin-Einstellung mit Audit); nur dann ist eine Einzelfreigabe
             # der Allokations-Publikation zulaessig. Default 0.
             ('single_person_firm', 'INTEGER', 0),
+            # K-25c: MWST-Status der Firma (Alembic c25e7a3d9b16). Default 0 =
+            # nicht steuerpflichtig; Satz nur bei vat_liable=1.
+            ('vat_liable', 'INTEGER', 0),
+            ('vat_rate_bps', 'INTEGER'),
         ],
         # H12 N-910-14: Schluesselversion des Approval-Bindings (Alembic
         # b3f1c9d2e4a7). Nullable, kein Backfill: Altpublikationen gelten als

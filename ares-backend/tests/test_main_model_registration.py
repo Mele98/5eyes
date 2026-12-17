@@ -350,6 +350,9 @@ GOLDEN_SORTED_TABLES_SHA256 = "5c769a82622836c612237d06743ad813177ea0059ff1bc68e
 # K-25a: MonteCarloResponse um target_volatility_1y_bps, current_volatility_1y_bps,
 # risk_free_bps, risk_free_source, risk_free_missing_reason ergaenzt (alle optional);
 # kein bestehender Pfad/kein Feld geaendert (Feld-Diff: 55 hinzugefuegte, 0 entfernte Zeilen).
+# K-25c: Tenant-Schemas um vat_liable/vat_rate_bps (MWST-Status der Firma) und
+# CostDisclosureResponse.vat samt CostVat/CostVatAmounts; kein bestehender
+# Pfad/kein Feld geaendert (Feld-Diff: 161 hinzugefuegte, 0 entfernte Zeilen).
 GOLDEN_OPENAPI_SHA256 = "27c5a6eedc0789efd60097f66da035a33ca1201d66fd0f22ced0b6e41454b8b3"
 
 _PROBE = """

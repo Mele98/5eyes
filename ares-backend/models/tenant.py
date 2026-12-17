@@ -54,6 +54,12 @@ ALLOWED_LICENSE_STATUS = (
 
 # Default-Tenant-Marker (verwendet in Tier 1 + 3 — single-Row-Setup)
 DEFAULT_TENANT_ID = "main"
+# K-25c: Normalsatz der Schweizer MWST seit 1.1.2024 (Art. 25 Abs. 1 MWSTG),
+# in Basispunkten. Gilt nur als Vorschlag, wenn eine SCHWEIZER Firma
+# (``home_jurisdiction``) sich als steuerpflichtig erklaert und keinen eigenen
+# Satz erfasst. Fuer jedes andere Land und ohne Landangabe: kein Vorschlag.
+VAT_DEFAULT_RATE_BPS_CH = 810
+VAT_DEFAULT_RATE_BPS_BY_JURISDICTION = {"CH": VAT_DEFAULT_RATE_BPS_CH}
 
 # Presentation-Mode (HUD-Polish, 2026-08-02): rein UI-seitige "Maske" der
 # App -- Wealthmanagement zeigt zusaetzliche Depotueberwachungs-Funktionen
@@ -156,6 +162,11 @@ class Tenant(Base):
     # Zeitpunkt genau ein aktiver Benutzer mit Publish-Recht existiert -- ist
     # eine Einzelfreigabe der Allokations-Publikation zulaessig.
     single_person_firm = Column(Integer, nullable=False, default=0, server_default=text("0"))
+    # K-25c: MWST-Status der Firma (Admin-Einstellung, auditiert). Default 0 =
+    # nicht steuerpflichtig -> der Kostenausweis zeigt keine MWST-Zeile. Der
+    # Satz in Basispunkten ist nur bei vat_liable=1 gesetzt.
+    vat_liable = Column(Integer, nullable=False, default=0, server_default=text("0"))
+    vat_rate_bps = Column(Integer)
 
     is_active = Column(Integer, nullable=False, default=1)
     created_at = Column(String, nullable=False)
