@@ -33,6 +33,7 @@ from models.users import User
 from services.audit import log
 from services.auth import (
     CLIENT_ACTIVATION_AUDIT_ACTION,
+    CLIENT_ACTIVATION_AUDIT_FIELD,
     _effective_strict_tenant_isolation,
     hash_password,
 )
@@ -42,7 +43,7 @@ from services.refresh_tokens import revoke_all_for_user
 # Kurzlebig: der Link gilt 72 Stunden (Mitarbeiter-Einladung: 7 Tage).
 CLIENT_ACTIVATION_TTL_HOURS = 72
 ACTIVATION_AUDIT_ACTION = CLIENT_ACTIVATION_AUDIT_ACTION
-ACTIVATION_AUDIT_FIELD = "client_activation"
+ACTIVATION_AUDIT_FIELD = CLIENT_ACTIVATION_AUDIT_FIELD
 DELIVERY_EMAIL_ONLY = "nur_email"
 DELIVERY_DISPLAY = "anzeige"
 
