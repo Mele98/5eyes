@@ -34,6 +34,19 @@ from services.portfolio_engine import BUCKET_FIELDS, PortfolioSummary, _run_allo
 from services.portfolio_engine_mc_simulation import _paid_on_time_rappen  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _valuation_date_first_of_january():
+    """Auflage Abnahme 15.12.: die Szenarien rechnen ``start_year=2026`` als
+    volles Jahr. Ohne gebundenen Stichtag kuerzt K-03/H285-01 (#995/#1069) das
+    laufende Jahr nach der Wanduhr (z.B. 0.2778 statt 0.25)."""
+    from datetime import date
+
+    from services.valuation_clock import bound_valuation_date
+
+    with bound_valuation_date(date(2026, 1, 1)):
+        yield
+
+
 def _cma() -> CapitalMarketAssumption:
     zero = {f"{k}_{m}_bps": 0 for k in (
         "bonds_chf_ig", "bonds_fx_hedged", "equity_ch", "equity_intl",
