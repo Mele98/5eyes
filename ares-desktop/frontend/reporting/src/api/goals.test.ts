@@ -6,6 +6,7 @@
  * AbortError-Durchreichung und den Bearer-Header.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setSessionToken } from './session';
 import { ApiError } from './client';
 import {
   calculateMaxPensionSpending,
@@ -17,7 +18,6 @@ import {
 import type { GoalCreatePayload, GoalRecord } from './types';
 
 const fetchMock = vi.fn();
-const STORAGE_KEY = 'ares.token';
 
 function jsonResponse(body: unknown, init: { ok?: boolean; status?: number } = {}): Response {
   return {
@@ -39,6 +39,7 @@ beforeEach(() => {
   fetchMock.mockReset();
   vi.stubGlobal('fetch', fetchMock);
   window.sessionStorage.clear();
+  setSessionToken(null);
   window.localStorage.clear();
   delete (window as { desktop?: unknown }).desktop;
 });
@@ -46,6 +47,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   window.sessionStorage.clear();
+  setSessionToken(null);
 });
 
 describe('fetchGoals', () => {
@@ -62,8 +64,8 @@ describe('fetchGoals', () => {
     expect(await fetchGoals('m1')).toEqual([]);
   });
 
-  it('setzt den Bearer-Header aus sessionStorage', async () => {
-    window.sessionStorage.setItem(STORAGE_KEY, 'jwt-123');
+  it('setzt den Bearer-Header aus dem Speicher-Token', async () => {
+    setSessionToken('jwt-123');
     fetchMock.mockResolvedValue(jsonResponse([]));
     await fetchGoals('m1');
     const headers = fetchMock.mock.calls[0][1].headers as Record<string, string>;
