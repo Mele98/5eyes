@@ -150,3 +150,16 @@ def test_recommendation_and_solver_limits_are_independent(monkeypatch):
         with pytest.raises(HTTPException) as excinfo:
             _call_endpoint()
         assert excinfo.value.status_code == 429
+
+
+def test_rate_limit_error_is_an_explicit_part_of_the_eodhd_client_interface():
+    """Auflage der Abnahme vom 15.12.2026: ``routers.review`` faengt
+    ``RateLimitError`` ueber ``services.eodhd_client``. Das ist ein
+    ausdruecklicher Re-Export (``__all__``), dieselbe Klasse wie im
+    Marktdaten-Paket -- kein zufaelliger Mitimport, der still verschwinden kann."""
+    import services.eodhd_client as eodhd_client
+    from services.market_data.exceptions import RateLimitError
+
+    assert "RateLimitError" in eodhd_client.__all__
+    assert eodhd_client.RateLimitError is RateLimitError
+    assert review_router.RateLimitError is RateLimitError
