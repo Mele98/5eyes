@@ -63,14 +63,14 @@ process.stdout.write(JSON.stringify(out));
 """
 
 
-def _run(tz: str) -> dict:
+def _run(tz: str, dates: list[str] | None = None) -> dict:
     if shutil.which("node") is None:
         pytest.skip("node nicht verfuegbar")
     env = dict(os.environ, TZ=tz)
     proc = subprocess.run(
         ["node", "-e", _NODE, str(FRONT / "local-time.js"), str(FRONT / "ares-main-09.js"),
          str(FRONT / "ares-main-12.js")],
-        input=json.dumps({"dt": list(DATETIME_CASES), "d": list(DATE_CASES)}),
+        input=json.dumps({"dt": list(DATETIME_CASES), "d": list(DATE_CASES) if dates is None else dates}),
         capture_output=True, text=True, encoding="utf-8", timeout=60, env=env)
     assert proc.returncode == 0, proc.stderr
     return json.loads(proc.stdout)
@@ -147,3 +147,116 @@ def test_module_is_loaded_and_packaged():
     assert '<script src="./local-time.js"></script>' in head
     files = json.loads((REPO / "ares-desktop" / "package.json").read_text(encoding="utf-8"))["build"]["files"]
     assert "frontend/local-time.js" in files
+
+
+# ---------------------------------------------------------------------------
+# Auflage unabhaengige Abnahme 15.12.: der echte Datenpfad.
+#
+# ``entry_date`` ist ein reines Kalenderdatum. Ohne Angabe des Clients wurde es
+# als ``entry_datetime[:10]`` gespeichert, also als UTC-Tag: ein Gespraech am
+# 14.12. um 00:30 (Zuerich) = 2026-12-13T23:30Z stand in Maske und PDF als
+# 13.12. Die Formatierer verschieben ein reines Datum bewusst nicht -- der
+# Fehler lag beim Speichern. Der Test geht ueber API -> gespeicherte Zeile ->
+# Maske (formatDateSwiss) und gerendertes Beratungsprotokoll-PDF.
+# ---------------------------------------------------------------------------
+
+from tests.test_advisory_log_endpoints import (  # noqa: E402,F401  (Fixtures)
+    _valid_payload,
+    http_client,
+    session_factory,
+)
+
+_MIDNIGHT_UTC = "2026-12-13T23:30:00.000Z"  # Zuerich: 14.12.2026 00:30
+
+
+def _post_entry(client, mandate, **overrides) -> dict:
+    payload = _valid_payload()
+    payload.pop("entry_date", None)
+    payload["entry_datetime"] = _MIDNIGHT_UTC
+    payload.update(overrides)
+    resp = client.post(f"/mandates/{mandate.id}/advisory-log", json=payload)
+    assert resp.status_code == 201, resp.text
+    return resp.json()
+
+
+def _protocol_pdf_text(mandate, session) -> str:
+    import datetime as _dt
+    import io
+
+    from routers.pdf_reports import _build_protokoll_data
+    from services.pdf.base import PDFContext
+    from services.pdf.reportlab_renderer import ReportLabRenderer
+
+    pypdf = pytest.importorskip("pypdf")
+    data = _build_protokoll_data(mandate, session)
+    ctx = PDFContext(mandate_name="Daniel Beispiel", advisor_name="Anna Beispiel",
+                     report_date=_dt.date(2026, 12, 15), base_currency="CHF")
+    pdf_bytes = ReportLabRenderer().render_protokoll(ctx, data)
+    return "\n".join(page.extract_text() or "" for page in pypdf.PdfReader(io.BytesIO(pdf_bytes)).pages)
+
+
+def test_entry_without_date_is_stored_and_shown_as_zurich_day(http_client):
+    from models.review import AdvisoryLog
+
+    client, _advisor, mandate, session = http_client
+    body = _post_entry(client, mandate)
+
+    # API-Antwort und gespeicherte Zeile: Zuercher Kalendertag, Zeitpunkt bleibt UTC.
+    assert body["entry_date"] == "2026-12-14"
+    assert body["entry_datetime"] == _MIDNIGHT_UTC
+    session.expire_all()
+    row = session.query(AdvisoryLog).filter(AdvisoryLog.id == body["id"]).one()
+    assert row.entry_date == "2026-12-14"
+    assert row.entry_datetime == _MIDNIGHT_UTC
+
+    # Liste (Quelle der Maske) -> Anzeige wie ares-main-12.js / advisory-log-finma.js.
+    listed = client.get(f"/mandates/{mandate.id}/advisory-log").json()
+    assert [item["entry_date"] for item in listed] == ["2026-12-14"]
+    shown = _run("UTC", dates=[listed[0]["entry_date"]])
+    assert shown["d"] == {"2026-12-14": "14.12.2026"}
+
+    # Gerendertes Beratungsprotokoll-PDF.
+    text = _protocol_pdf_text(mandate, session)
+    assert "14.12.2026" in text
+    assert "13.12.2026" not in text
+
+
+def test_client_supplied_plain_date_is_kept(http_client):
+    """Die Erfassungsmaske sendet das eingetippte Datum mit -- es bleibt, wie
+    es ist (auch wenn es vom Zuercher Tag des Zeitpunkts abweicht)."""
+    client, _advisor, mandate, session = http_client
+    body = _post_entry(client, mandate, entry_date="2026-12-13")
+    assert body["entry_date"] == "2026-12-13"
+    text = _protocol_pdf_text(mandate, session)
+    assert "13.12.2026" in text
+    assert "14.12.2026" not in text
+
+
+@pytest.mark.parametrize("raw, expected", [
+    ("2026-12-13T23:30:00.000Z", "2026-12-14"),   # Winterzeit, Tageswechsel
+    ("2026-06-30T22:15:00.000Z", "2026-07-01"),   # Sommerzeit, Monatswechsel
+    ("2026-12-31T23:00:00Z", "2027-01-01"),       # Jahreswechsel
+    ("2026-12-13T22:59:59.000Z", "2026-12-13"),   # letzte Sekunde vor Mitternacht
+    ("2026-12-14T00:30:00+01:00", "2026-12-14"),  # Zonenangabe des Clients
+    ("2026-07-01 23:10:00", "2026-07-02"),        # ohne Zone = UTC
+    ("2026-12-13", "2026-12-13"),                 # reines Datum bleibt
+    ("", ""),
+    (None, ""),
+])
+def test_zurich_calendar_day(raw, expected):
+    from services.advisory_log_service import zurich_calendar_day
+
+    assert zurich_calendar_day(raw) == expected
+
+
+def test_auto_entry_title_and_report_use_zurich_day():
+    """Automatischer Eintrag (Report-Erzeugung) und «letztes Gespraech» im
+    Advisory-Report schnitten ebenfalls den UTC-Text ab."""
+    from services import advisory_log_service as svc
+
+    src = (REPO / "ares-backend" / "services" / "advisory_log_service.py").read_text(encoding="utf-8")
+    assert "entry_datetime[:10]" not in src
+    assert svc._entry_label({"entry_datetime": _MIDNIGHT_UTC, "title": "x"}).startswith(
+        "des Beratungsprotokoll-Eintrags vom 14.12.2026")
+    report = (REPO / "ares-backend" / "services" / "advisory_report.py").read_text(encoding="utf-8")
+    assert 'zurich_calendar_day(latest.entry_datetime) or latest.entry_date' in report

@@ -3595,6 +3595,7 @@ def _build_beratungsprotokoll(db: Session, mandate: Mandate) -> dict[str, Any]:
         evaluate_suitability_mismatches,
         get_latest_active_entry,
         serialize_response,
+        zurich_calendar_day,
     )
 
     total_active = count_active_entries(db, mandate_id=mandate.id)
@@ -3607,7 +3608,7 @@ def _build_beratungsprotokoll(db: Session, mandate: Mandate) -> dict[str, Any]:
     days_since: int | None = None
     if latest is not None:
         last_review_date = (
-            (latest.entry_datetime or "")[:10] or latest.entry_date or None
+            zurich_calendar_day(latest.entry_datetime) or latest.entry_date or None
         )
         if last_review_date:
             try:
