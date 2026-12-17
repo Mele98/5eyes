@@ -433,7 +433,15 @@ def _digest(result: dict) -> str:
 # -- gewollt und in deren PRs belegt. A-7 aendert hier nichts (keine
 # Freigaben). Nachgerechnet per ``git archive <sha>`` je Stufe; der Merge mit
 # A-4 liefert ohne Steuervertrag exakt den Wert von 2ef03591.
-PRE_A4_DIGEST = "613390a54b0fbd01917a17d828db5d3f1feb3577ddffe0b2ac334b0c5472033f"
+# Auflage Abnahme 15.12. (A-3, #1034): das Verlustrisiko
+# (``target_downside_probability_pct``) liest jetzt den Plan-Scope wie Faecher
+# und Verzehrrisiko. Der Fall hat zwei Ausgabenziele, darum aendert sich genau
+# dieser eine Schluessel (613390a5...5472033f -> c4edcfdb...a2a45473);
+# nachgerechnet: mit der alten Zeile (Endwerte des Pfads ohne Zielabfluesse)
+# liefert derselbe Stand wieder 613390a5.... Die K-01-Auflage (#993,
+# Einmalziele) und die A-4-Auflage (Reservekonto) aendern hier nichts (keine
+# Einmalziele, kein Steuervertrag).
+PRE_A4_DIGEST = "c4edcfdb848b08bf5b04eeda1979ddbbb7389ff1e69643950030b0a1d2a45473"
 
 
 def test_without_contract_results_are_bit_identical_to_before():
