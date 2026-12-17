@@ -15,6 +15,7 @@ Lesezugriff; der Unique-Index und der ``flush()`` sind echt.
 """
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -106,3 +107,159 @@ def test_losing_parallel_first_generate_is_a_409_not_a_500(api, advisor_user, se
     again = api.post(f"/mandates/{mandate_id}/target-allocation/generate", json={})
     assert again.status_code == 200, again.text
     assert len(_current_rows(session_factory, mandate_id)) == 1
+
+
+# ---------------------------------------------------------------------------
+# Auflage der unabhaengigen Abnahme vom 15.12.2026: der Zweig meldete JEDEN
+# IntegrityError aus dem Service als "gleichzeitig generiert" (409), ohne
+# Logzeile. Reviewer-Reproducer test_rv_g4_1077_mask.py.
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("message", [
+    "FOREIGN KEY constraint failed",
+    "NOT NULL constraint failed: target_allocations.created_by",
+    "UNIQUE constraint failed: audit_log.sequence",
+    "UNIQUE constraint failed: target_allocations.id",
+    "UNIQUE constraint failed: target_allocations.mandate_id, target_allocations.version",
+])
+def test_other_integrity_errors_are_not_reported_as_parallel_generate(
+        api, advisor_user, session_factory, monkeypatch, caplog, message):
+    import logging
+    import sqlite3
+
+    from sqlalchemy.exc import IntegrityError
+
+    import routers.allocation as allocation
+
+    client_id, mandate_id = _create_client_and_mandate(api, advisor_user)
+    _seed_cashflows(api, client_id)
+    _seed_wealth(api, client_id)
+    _seed_goals(api, mandate_id)
+    _seed_risk_profile(api, mandate_id)
+
+    def broken(**_kwargs):
+        raise IntegrityError("INSERT ...", {"geheim": "Zeilenwert-4711"}, sqlite3.IntegrityError(message))
+
+    monkeypatch.setattr(allocation, "generate_target_allocation", broken)
+    with caplog.at_level(logging.WARNING, logger="routers.allocation"):
+        response = api.post(f"/mandates/{mandate_id}/target-allocation/generate", json={})
+
+    # Wie vor E-4: ein Programm-/Datenfehler ist ein 500, kein Konflikt.
+    assert response.status_code == 500, response.text
+    assert CONFLICT not in response.text
+    causes = [r.getMessage() for r in caplog.records if r.name == "routers.allocation" and message in r.getMessage()]
+    assert len(causes) == 1, [r.getMessage() for r in caplog.records]
+    assert mandate_id in causes[0]
+    assert "Zeilenwert-4711" not in causes[0]  # die neue Logzeile nennt die Ursache ohne Zeilenwerte
+
+
+def test_only_the_one_current_index_counts_as_parallel_generate():
+    import sqlite3
+
+    from sqlalchemy.exc import IntegrityError
+
+    from routers.allocation import _integrity_error_label, _is_one_current_allocation_conflict as is_conflict
+
+    def sqlite_error(message):
+        return IntegrityError("INSERT ...", {}, sqlite3.IntegrityError(message))
+
+    assert is_conflict(sqlite_error("UNIQUE constraint failed: target_allocations.mandate_id"))
+    assert is_conflict(sqlite_error("UNIQUE constraint failed: index 'ux_target_alloc_one_current'"))
+    for other in ("UNIQUE constraint failed: target_allocations.mandate_id, target_allocations.version",
+                  "UNIQUE constraint failed: mandates.mandate_id",
+                  "UNIQUE constraint failed: index 'ux_goals_rank'",
+                  "NOT NULL constraint failed: target_allocations.mandate_id",
+                  "FOREIGN KEY constraint failed"):
+        assert not is_conflict(sqlite_error(other)), other
+
+    class _Diag:
+        def __init__(self, constraint_name, table_name="target_allocations"):
+            self.constraint_name, self.table_name, self.column_name = constraint_name, table_name, None
+
+    class _PgError(Exception):
+        def __init__(self, sqlstate, constraint_name):
+            super().__init__("duplicate key value violates unique constraint\nDETAIL: Key (mandate_id)=(geheim-4711) already exists.")
+            self.sqlstate, self.diag = sqlstate, _Diag(constraint_name)
+
+    def pg_error(sqlstate, constraint_name):
+        return IntegrityError("INSERT ...", {}, _PgError(sqlstate, constraint_name))
+
+    assert is_conflict(pg_error("23505", "ux_target_alloc_one_current"))
+    assert not is_conflict(pg_error("23505", "uq_audit_log_sequence"))
+    assert not is_conflict(pg_error("23503", "ux_target_alloc_one_current"))  # FK
+    assert not is_conflict(pg_error("23502", None))  # NOT NULL
+    label = _integrity_error_label(pg_error("23505", "uq_audit_log_sequence"))
+    assert label == "23505 target_allocations.uq_audit_log_sequence"
+    assert "geheim-4711" not in label
+
+
+_INDEX_PROBE_DDL = (
+    "CREATE TABLE target_allocations (id text PRIMARY KEY, mandate_id text NOT NULL, is_current integer, deleted_at text)",
+    "CREATE UNIQUE INDEX ux_target_alloc_one_current ON target_allocations (mandate_id) "
+    "WHERE is_current = 1 AND deleted_at IS NULL",
+)
+
+
+def test_index_probe_matches_the_model_definition():
+    """Die Probe-Tabelle unten bildet den echten Index nach (Name, Spalte, Bedingung)."""
+    from models.allocation import TargetAllocation
+
+    index = next(i for i in TargetAllocation.__table__.indexes if i.name == "ux_target_alloc_one_current")
+    assert index.unique and [c.name for c in index.columns] == ["mandate_id"]
+    assert str(index.dialect_options["sqlite"]["where"]) == "is_current = 1 AND deleted_at IS NULL"
+    assert str(index.dialect_options["postgresql"]["where"]) == "is_current = 1 AND deleted_at IS NULL"
+
+
+def test_real_index_violation_is_recognised_on_sqlite():
+    """Der echte Treiberfehler des Partial-Unique-Index (nicht nachgestellt);
+    ein Verstoss gegen den Primaerschluessel derselben Tabelle zaehlt nicht."""
+    from sqlalchemy import create_engine
+    from sqlalchemy.exc import IntegrityError
+
+    from routers.allocation import _is_one_current_allocation_conflict
+
+    engine = create_engine("sqlite://")
+    try:
+        with engine.begin() as conn:
+            for ddl in _INDEX_PROBE_DDL:
+                conn.execute(text(ddl))
+            conn.execute(text("INSERT INTO target_allocations VALUES ('a', 'm', 1, NULL)"))
+        with pytest.raises(IntegrityError) as own, engine.begin() as conn:
+            conn.execute(text("INSERT INTO target_allocations VALUES ('b', 'm', 1, NULL)"))
+        with pytest.raises(IntegrityError) as foreign, engine.begin() as conn:
+            conn.execute(text("INSERT INTO target_allocations VALUES ('a', 'm2', 0, NULL)"))
+    finally:
+        engine.dispose()
+    assert _is_one_current_allocation_conflict(own.value), str(own.value.orig)
+    assert not _is_one_current_allocation_conflict(foreign.value), str(foreign.value.orig)
+
+
+@pytest.mark.skipif(not os.getenv("POSTGRES_TEST_DATABASE_URL"), reason="POSTGRES_TEST_DATABASE_URL nicht gesetzt")
+def test_real_index_violation_is_recognised_on_postgres():
+    """PostgreSQL meldet bei einem Unique-INDEX dessen Namen in
+    ``diag.constraint_name`` (SQLSTATE 23505); ein fremder Index zaehlt nicht."""
+    import uuid
+
+    from sqlalchemy import create_engine
+    from sqlalchemy.exc import IntegrityError
+
+    from routers.allocation import _is_one_current_allocation_conflict
+
+    schema = f"e4c_{uuid.uuid4().hex[:10]}"
+    engine = create_engine(os.environ["POSTGRES_TEST_DATABASE_URL"], future=True)
+    try:
+        with engine.begin() as conn:
+            conn.execute(text(f'CREATE SCHEMA "{schema}"'))
+            conn.execute(text(f'SET LOCAL search_path TO "{schema}"'))
+            for ddl in _INDEX_PROBE_DDL:
+                conn.execute(text(ddl))
+            conn.execute(text(f'INSERT INTO "{schema}".target_allocations VALUES (\'a\', \'m\', 1, NULL)'))
+        with pytest.raises(IntegrityError) as own, engine.begin() as conn:
+            conn.execute(text(f'INSERT INTO "{schema}".target_allocations VALUES (\'b\', \'m\', 1, NULL)'))
+        with pytest.raises(IntegrityError) as foreign, engine.begin() as conn:
+            conn.execute(text(f'INSERT INTO "{schema}".target_allocations VALUES (\'a\', \'m2\', 0, NULL)'))
+        assert _is_one_current_allocation_conflict(own.value)
+        assert not _is_one_current_allocation_conflict(foreign.value)  # Primaerschluessel
+    finally:
+        with engine.begin() as conn:
+            conn.execute(text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
+        engine.dispose()
