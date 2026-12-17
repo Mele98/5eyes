@@ -9511,14 +9511,14 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/fx-rates-editor.js",
-      "sha256": "98808c7e389eb86d62b7f735fe6d968affa378d92800cdcbd23d2e7f3ca73936",
-      "size_bytes": 13716
+      "sha256": "62446970bafb73a9dfebe4f5020ccf21140911fc55eba00537f550fd8f7330ad",
+      "size_bytes": 13705
     },
     {
       "kind": "js",
       "path": "ares-desktop/frontend/advisor-guidance.js",
-      "sha256": "8d0c9a099bec89b0272f32ffce5c8916c55d11b0d899b48e1f7c260b199a3b5c",
-      "size_bytes": 45893
+      "sha256": "e448298be0be0ff8d4ccc3d5532cde27fcf90cf8741a3dc4f2ed360f9c633264",
+      "size_bytes": 45885
     },
     {
       "kind": "js",

@@ -45,7 +45,16 @@ from services import dual_control
 from services.advisory_report_cache import clear_all as clear_advisory_report_cache
 from services.audit import log
 from services.auth import _effective_strict_tenant_isolation
-from services.currency.fx_rates import is_substitute_source, rate_x10000
+from services.currency.fx_rates import (
+    LEGACY_RATE_STEP,
+    MAX_RATE_E10,
+    canonical_rate_fields,
+    is_substitute_source,
+    legacy_rate_x10000,
+    rate_e10,
+    rate_e10_text,
+    row_rate_e10,
+)
 from services.tenant_context import grant_global_reference_write
 
 # Plausibilitaetsgrenze in Basispunkten (1000 = 10 %) relativ zum letzten Kurs.
@@ -59,15 +68,16 @@ def _now_iso() -> str:
 
 
 def _fmt(scaled: int | None) -> str:
-    return "–" if scaled is None else f"{scaled / 10000.0:.4f}"
+    # K-25b: alle Kurse hier sind exakte Ganzzahlen x10^10 (mind. vier Dezimalen im Text).
+    return "–" if scaled is None else rate_e10_text(scaled)
 
 
-def reference_rate_x10000(current: FXRate | None, currency: str) -> int | None:
-    """Letzter belegter Kurs: die aktuelle DB-Zeile. Ein Ersatzkurs ist kein
+def reference_rate_e10(current: FXRate | None, currency: str) -> int | None:
+    """Letzter belegter Kurs (x10^10): die aktuelle DB-Zeile. Ein Ersatzkurs ist kein
     belegter Kurs (N-909-01: keine nachsichtigen Kurse ausserhalb der
     Modellpfade) und deshalb kein Massstab; der erste belegte Kurs einer
     Waehrung wird nur von einem Admin erfasst und auditiert."""
-    return int(current.rate_x10000) if current is not None else None
+    return row_rate_e10(current) if current is not None else None
 
 
 def exceeds_band(reference: int | None, scaled: int) -> bool:
@@ -110,17 +120,20 @@ def apply_fx_rate_plan(db: Session, plan, *, user_id: str, user_name: str | None
     """Schreibt geplante Kurse (Versionierung + zentraler Audit-Log).
 
     ``plan``: Folge von ``(ccy, source, scaled, notes, confirm_current,
-    old_rows, unchanged)``. Committet nicht."""
+    old_rows, unchanged)``; ``scaled`` ist der exakte Kurs x10^10 (K-25b).
+    Committet nicht."""
     affected: set[str] = set()
     for ccy, source, scaled, notes, confirm_current, old_rows, unchanged in plan:
         old_rate_display = None
         for old in old_rows:
-            old_rate_display = _fmt(int(old.rate_x10000))
+            old_e10 = row_rate_e10(old)
+            old_rate_display = _fmt(old_e10) if old_e10 is not None else None
             old.is_current = 0
             old.valid_until = now
             old.updated_at = now
         row = FXRate(
-            id=new_uuid(), currency=ccy, rate_x10000=scaled, valid_from=now, valid_until=None,
+            id=new_uuid(), currency=ccy, rate_x10000=legacy_rate_x10000(scaled), rate_e10=scaled,
+            valid_from=now, valid_until=None,
             is_current=1, source=source, notes=notes, created_at=now, updated_at=now,
             created_by=str(user_id or ""),
         )
@@ -168,10 +181,25 @@ def _parse_rate(value: object, currency: str) -> int:
     if not math.isfinite(number) or number <= 0 or number > 1000:
         raise _invalid("rate muss eine positive Zahl bis 1000 sein.")
     try:
-        scaled = rate_x10000(number, currency)
+        scaled = rate_e10(number, currency)
     except ValueError:
-        raise _invalid("rate hat mehr als vier Dezimalen.") from None
-    if not 1 <= scaled <= 10_000_000:
+        raise _invalid("rate hat mehr als zehn Dezimalen.") from None
+    if not 1 <= scaled <= MAX_RATE_E10:
+        raise _invalid("rate liegt ausserhalb des gültigen Bereichs.")
+    return scaled
+
+
+def _canonical_e10(payload: dict, prefix: str = "") -> int | None:
+    """Exakter Kurs x10^10 aus der kanonischen Form (``canonical_rate_fields``):
+    ``rate_e10`` ist massgebend und muss zum gerundeten ``rate_x10000`` passen."""
+    legacy, precise = payload.get(prefix + "rate_x10000"), payload.get(prefix + "rate_e10")
+    if prefix and legacy is None and precise is None:
+        return None
+    for value in (legacy, precise):
+        if value is not None and (isinstance(value, bool) or not isinstance(value, int)):
+            raise _invalid("rate liegt ausserhalb des gültigen Bereichs.")
+    scaled = precise if precise is not None else (legacy * LEGACY_RATE_STEP if legacy is not None else 0)
+    if not 1 <= scaled <= MAX_RATE_E10 or legacy != legacy_rate_x10000(scaled):
         raise _invalid("rate liegt ausserhalb des gültigen Bereichs.")
     return scaled
 
@@ -185,9 +213,11 @@ def _prepare_fx_rate_change(db: Session, tenant_id: str, params: dict) -> tuple[
     _refuse_in_multi_firm()
     # Antrag: {currency, rate, source?, notes?}; bei der Freigabe prueft
     # dual_control die gespeicherte kanonische Form erneut (rate_x10000 und
-    # der Kurs zum Antragszeitpunkt previous_rate_x10000).
+    # der Kurs zum Antragszeitpunkt previous_rate_x10000; K-25b: ein feinerer
+    # Kurs traegt zusaetzlich den exakten Wert rate_e10 / previous_rate_e10).
     canonical_form = "rate_x10000" in params
-    allowed = ({"currency", "rate_x10000", "source", "notes", "previous_rate_x10000"} if canonical_form
+    allowed = ({"currency", "rate_x10000", "rate_e10", "source", "notes",
+                "previous_rate_x10000", "previous_rate_e10"} if canonical_form
                else {"currency", "rate", "source", "notes"})
     if set(params) - allowed:
         raise _invalid("Erwartet: currency, rate, optional source und notes.")
@@ -195,9 +225,7 @@ def _prepare_fx_rate_change(db: Session, tenant_id: str, params: dict) -> tuple[
     if not _CURRENCY.fullmatch(currency) or currency == "CHF":
         raise _invalid("currency muss ein dreistelliger Währungscode ausser CHF sein.")
     if canonical_form:
-        scaled = params["rate_x10000"]
-        if isinstance(scaled, bool) or not isinstance(scaled, int) or not 1 <= scaled <= 10_000_000:
-            raise _invalid("rate liegt ausserhalb des gültigen Bereichs.")
+        scaled = _canonical_e10(params)
     else:
         scaled = _parse_rate(params.get("rate"), currency)
     source = str(params.get("source") or "").strip() or "Manual"
@@ -209,11 +237,13 @@ def _prepare_fx_rate_change(db: Session, tenant_id: str, params: dict) -> tuple[
     if len(rows) > 1:
         raise DomainError(ReasonCode.DUAL_CONTROL_STATE_CHANGED,
                           f"{currency}: mehrere aktuelle Kurszeilen.", http_status=409)
-    previous = int(rows[0].rate_x10000) if rows else None
+    previous = row_rate_e10(rows[0]) if rows else None
     if previous == scaled:
         raise _invalid(f"{currency}: Der Kurs ist unverändert; eine Bestätigung braucht keinen Vier-Augen-Entscheid.")
-    canonical = {"currency": currency, "rate_x10000": scaled, "source": source, "notes": notes,
-                 "previous_rate_x10000": previous}
+    canonical = {"currency": currency, **canonical_rate_fields(scaled), "source": source, "notes": notes,
+                 "previous_rate_x10000": None if previous is None else legacy_rate_x10000(previous)}
+    if previous is not None and previous % LEGACY_RATE_STEP:
+        canonical["previous_rate_e10"] = previous
     return f"fx_rate:{currency}", canonical
 
 
@@ -222,7 +252,8 @@ def _execute_fx_rate_change(db: Session, request, payload: dict) -> dict:
     currency = payload["currency"]
     old_rows = _current_rows(db, currency, lock=True)
     approver = db.query(User).filter(User.id == request.decided_by_user_id).one_or_none()
-    plan = [(currency, payload["source"], int(payload["rate_x10000"]), payload["notes"], False, old_rows, False)]
+    scaled = _canonical_e10(payload)
+    plan = [(currency, payload["source"], scaled, payload["notes"], False, old_rows, False)]
     apply_fx_rate_plan(
         db, plan, user_id=request.decided_by_user_id,
         user_name=getattr(approver, "full_name", None) or getattr(approver, "username", None),
@@ -232,8 +263,8 @@ def _execute_fx_rate_change(db: Session, request, payload: dict) -> dict:
     db.flush()
     # CCX-P3-FX (N-909-05): Kurse sind global -> gecachte Berichte neu berechnen.
     clear_advisory_report_cache()
-    return {"currency": currency, "rate": _fmt(int(payload["rate_x10000"])),
-            "previous_rate": _fmt(payload.get("previous_rate_x10000"))}
+    return {"currency": currency, "rate": _fmt(scaled),
+            "previous_rate": _fmt(_canonical_e10(payload, "previous_"))}
 
 
 dual_control.register_action(dual_control.ActionSpec(
