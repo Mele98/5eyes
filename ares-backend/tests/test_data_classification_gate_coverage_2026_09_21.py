@@ -377,6 +377,9 @@ def _patch_handoff_engine(monkeypatch, *, rebalance_amount_rappen=50_000, total_
     from test_portfolio_handoff import _full_valuation_coverage
 
     payload = {
+        # C-H283-K02-01: echte Nutzlasten tragen beide Basisangaben (hier ohne Reserve).
+        "advisory_wealth_rappen": total_value_rappen,
+        "investable_advisory_wealth_rappen": total_value_rappen,
         "live_rebalancing": {
             "live_total_value_rappen": total_value_rappen,
             # HANDOFF-VALUATION-001: vollstaendige Bewertungsabdeckung.

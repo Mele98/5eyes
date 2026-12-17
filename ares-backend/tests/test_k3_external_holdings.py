@@ -358,7 +358,9 @@ def test_snapshot_handoff_keeps_small_external_rows_and_blocks_unvalued(session_
     _adv, mid, _aid, run_id = _finalizable_run(session_factory, "k3ho")
     live = _live([_product_row("a", 1_000_000_00)])
     monkeypatch.setattr(ph, "build_recommendation_payload_from_run",
-                        lambda **_kw: {"live_rebalancing": {**live, "live_total_value_rappen": 1_000_000_00}})
+                        lambda **_kw: {"advisory_wealth_rappen": 1_000_000_00,  # C-H283-K02-01
+                                       "investable_advisory_wealth_rappen": 1_000_000_00,
+                                       "live_rebalancing": {**live, "live_total_value_rappen": 1_000_000_00}})
     monkeypatch.setattr(lr, "holdings_not_carried_over", lambda *_a, **_k: [])
     monkeypatch.setattr(ph, "advisory_cash_entries", lambda *_a, **_k: [])
     _set_external(session_factory, mid, [_item("gross", value=995_000_00), _item("klein", value=1_000_00)])

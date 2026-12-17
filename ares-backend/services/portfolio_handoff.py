@@ -472,15 +472,44 @@ def snapshot_handoff(
     return trades, total_value_rappen, holdings_basis
 
 
+REASON_RESERVE_BASIS_MISSING = "HANDOFF_RESERVE_BASIS_MISSING"
+REASON_RESERVE_BASIS_INVALID = "HANDOFF_RESERVE_BASIS_INVALID"
+
+
+class HandoffReserveBasisError(HoldingsValuationIncompleteError):
+    """C-H283-K02-01: die Reserve des Laufs ist nicht belegt -- keine
+    ausfuehrungsnahe Handelsliste (sonst wuerde die Liquiditaet investiert)."""
+
+
 def _strategy_reserve_rappen(payload: dict) -> int:
     """K-02: Liquiditaetsreserve des Laufs = Beratungsvermoegen minus
-    investierbare Strategiebasis (N-858-11). Fehlt eine Angabe (Altbestand),
-    gibt es keine belegte Reserve -> 0 (bisheriges Verhalten)."""
+    investierbare Strategiebasis (N-858-11).
+
+    C-H283-K02-01 (Codex): fail-closed. Fehlt eine der beiden Angaben, ist die
+    Reserve unbekannt -- frueher galt still 0, und die Handelsliste konnte die
+    gesamte Liquiditaet wieder investieren. Es gibt keine versionierte
+    Lauf-Semantik, die "keine Reserve" belegt; deshalb sperrt auch das Fehlen
+    beider Angaben. Inkonsistente Werte (negativ, investierbar > Beratung)
+    sperren ebenso. Ein neuer Lauf der Strategie traegt beide Angaben.
+    """
     advisory = payload.get("advisory_wealth_rappen")
     investable = payload.get("investable_advisory_wealth_rappen")
     if advisory is None or investable is None:
-        return 0
-    return max(0, int(advisory) - int(investable))
+        raise HandoffReserveBasisError(
+            f"{REASON_RESERVE_BASIS_MISSING}: Die Liquiditätsreserve dieses Laufs ist nicht belegt "
+            "(Beratungsvermögen oder investierbare Basis fehlt). Bitte die Anlagestrategie neu "
+            "berechnen und publizieren.",
+            reason_code=REASON_RESERVE_BASIS_MISSING,
+        )
+    advisory, investable = int(advisory), int(investable)
+    if advisory < 0 or investable < 0 or investable > advisory:
+        raise HandoffReserveBasisError(
+            f"{REASON_RESERVE_BASIS_INVALID}: Die Angaben zur Liquiditätsreserve sind widersprüchlich "
+            "(investierbare Basis grösser als das Beratungsvermögen oder negativ). Bitte die "
+            "Anlagestrategie neu berechnen und publizieren.",
+            reason_code=REASON_RESERVE_BASIS_INVALID,
+        )
+    return advisory - investable
 
 
 def snapshot_json_and_sha256(trades: list[dict]) -> tuple[str, str]:

@@ -170,7 +170,10 @@ def _full_valuation_coverage(position_count: int) -> dict:
 
 
 def _fake_payload(drifts: list[dict], total_value_rappen: int) -> dict:
-    return {"live_rebalancing": {
+    # C-H283-K02-01: echte Nutzlasten tragen beide Basisangaben (hier ohne Reserve).
+    return {"advisory_wealth_rappen": total_value_rappen,
+            "investable_advisory_wealth_rappen": total_value_rappen,
+            "live_rebalancing": {
         "live_total_value_rappen": total_value_rappen,
         "position_drifts": drifts,
         **_full_valuation_coverage(len(drifts)),

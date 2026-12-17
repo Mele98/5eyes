@@ -51,6 +51,7 @@ from services.allocation_publication_gate import (
 )
 from services.auth import get_current_user, get_mandate_for_user_or_404, require_advisor, set_tenant_context
 from services.portfolio_handoff import (
+    HandoffReserveBasisError,
     HoldingsValuationIncompleteError,
     NoTradeListAvailableError,
     handoff_business_key_hash,
@@ -346,6 +347,9 @@ def create_portfolio_handoff(
         )
     except NoTradeListAvailableError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except HandoffReserveBasisError as exc:
+        # C-H283-K02-01: typisiert wie in der Vorschau.
+        raise HTTPException(status_code=409, detail={"reason_code": exc.reason_code, "message": str(exc)}) from exc
     except ValueError as exc:
         # z.B. fehlendes Risikoprofil/Soll-Allokation -- dieselbe Fehlerklasse
         # wie routers/review.py::get_recommendation_payload.
