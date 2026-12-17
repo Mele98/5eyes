@@ -90,9 +90,12 @@ from services.advisory_finalization import (
 )
 from services.advisory_report_cache import invalidate_mandate as invalidate_advisory_cache
 from services.data_classification import enforce_data_classification
-# RateLimitError ueber den Client, der ihn wirft (dieselbe Klasse wie in
-# services.market_data.exceptions): eine Modulkante weniger, die E4-5 fuer
-# services.solver_admission braucht (Fan-out-Ratsche bleibt bei 43).
+# RateLimitError ueber den Client, der ihn wirft: ausdruecklicher Re-Export
+# (``services.eodhd_client.__all__``), dieselbe Klasse wie in
+# services.market_data.exceptions. Offen benannt: das spart die direkte
+# Modulkante, die E4-5 fuer services.solver_admission braucht (Fan-out bleibt
+# 43, Basis nicht angehoben); die fachliche Abhaengigkeit von der Ausnahme
+# besteht weiter. Begruendung und gepruefte Alternativen im PR-Text (#1081).
 from services.eodhd_client import RateLimitError, preview_eodhd_reference
 from services.solver_admission import admit_recommendation as _admit_recommendation_slot  # E4-5
 from services.openfigi_client import map_openfigi_exchange_code, preview_openfigi_mapping
