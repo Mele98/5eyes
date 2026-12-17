@@ -316,3 +316,39 @@ def require_goal_horizon_in_range(value):
             f"Der Zeithorizont darf höchstens {MAX_GOAL_HORIZON_YEARS} Jahre betragen."
         )
     return value
+
+
+# Auflage der unabhaengigen Abnahme 15.12.2026: die Masken senden beim
+# Speichern immer alle Felder (auch unveraenderte). Eine Update-Route prueft
+# die Eingaberegeln deshalb nur fuer Felder, deren Wert sich gegenueber der
+# gespeicherten Zeile aendert -- ein unveraenderter Altwert (z. B. Waehrung
+# HKD ohne erfassten Kurs) sperrt das Bearbeiten der uebrigen Felder nicht.
+_CHANGED_INPUT_RULES = {
+    "position": {},
+    "cashflow": {
+        "amount_rappen": require_amount_in_range,
+        "gross_amount_rappen": require_amount_in_range,
+        "tax_amount_rappen": require_amount_in_range,
+    },
+    "goal": {
+        "target_return_bps": require_target_return_in_range,
+        "horizon_years": require_goal_horizon_in_range,
+    },
+}
+
+
+def require_valid_changed_inputs(db, existing, updates: dict, *, kind: str) -> None:
+    """Eingaberegeln eines Updates (``kind``: position, cashflow, goal) nur auf
+    den Feldern, die sich gegenueber ``existing`` aendern."""
+    def changed(field: str) -> bool:
+        return updates.get(field) is not None and updates[field] != getattr(existing, field, None)
+
+    if updates.get("label") is not None and (
+        str(updates["label"]).strip() != str(getattr(existing, "label", None) or "").strip()
+    ):
+        require_label(updates["label"])
+    if kind != "goal" and changed("currency"):
+        require_known_currency(db, updates["currency"])
+    for field, rule in _CHANGED_INPUT_RULES[kind].items():
+        if changed(field):
+            rule(updates[field])
