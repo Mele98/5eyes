@@ -200,6 +200,8 @@ def test_admin_single_approval_stays_available_with_a_reviewer(elig):
     pid = _fund(api)
     plain = _approve(api, "admin", pid)
     assert plain.status_code == 409  # eigene Regel ohne Bestaetigung: Vier Augen
+    # P2-9 (Auflage 15.12.): die Sperre nennt beide freigabeberechtigten Rollen.
+    assert "Rolle «Admin» oder «Prüfperson»" in plain.text, plain.text
     attested = _approve(api, "admin", pid, {
         "single_approver_attestation": True,
         "attestation_reason": "Einzelfirma, Pruefperson nicht verfuegbar (Testwert).",
