@@ -12455,6 +12455,8 @@ export interface components {
             current_p50_series_rappen: number[];
             /** Current P90 Series Rappen */
             current_p90_series_rappen: number[];
+            /** Current Volatility 1Y Bps */
+            current_volatility_1y_bps?: number | null;
             /** External Reserve Balance Series Rappen */
             external_reserve_balance_series_rappen?: number[];
             /** Goal Summaries */
@@ -12465,6 +12467,12 @@ export interface components {
             model_basis?: Record<string, unknown>;
             /** Reserve Accounting Basis */
             reserve_accounting_basis?: string | null;
+            /** Risk Free Bps */
+            risk_free_bps?: number | null;
+            /** Risk Free Missing Reason */
+            risk_free_missing_reason?: string | null;
+            /** Risk Free Source */
+            risk_free_source?: string | null;
             /** Seed */
             seed: number;
             /** Simulations */
@@ -12495,6 +12503,8 @@ export interface components {
             target_p90_series_rappen: number[];
             /** Target Var 95 1Y Bps */
             target_var_95_1y_bps: number;
+            /** Target Volatility 1Y Bps */
+            target_volatility_1y_bps?: number | null;
             /** Total Current P10 Series Rappen */
             total_current_p10_series_rappen?: number[];
             /** Total Current P50 Series Rappen */

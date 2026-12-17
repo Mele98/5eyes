@@ -3582,7 +3582,7 @@ function abRenderRiskMetrics(a, b, diff){
   el.innerHTML = '<div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:8px">'
     + abMetricBox('Expected Return (netto)', ret_a, ret_b, dRetText, dRetColor)
     + abMetricBox('Erwartete Volatilität', vol_a, vol_b, dVolText, dVolColor)
-    + abMetricBox('Sharpe-Ratio', sh_a, sh_b, dShText, dShColor)
+    + abMetricBox(aaSharpeLabel(a), sh_a, sh_b, dShText, dShColor)
     + abMetricBox('Gewichtete TER', ter_a, ter_b, dTerText, dTerColor)
     + '</div>';
 }
@@ -4149,7 +4149,7 @@ function btRenderMetricsTable(data, showRebal, showNoRebal){
     {label:'Total-Return',  fn: function(m){ return btSignedPctBps(m.total_return_bps); }, hi:'pos_neg'},
     {label:'CAGR (annualisiert)', fn: function(m){ return btSignedPctBps(m.cagr_bps, 1); }, hi:'pos_neg'},
     {label:'Volatilität (annualisiert)', fn: function(m){ return btFormatPctBps(m.vol_bps, 1); }},
-    {label:'Sharpe-Ratio', fn: function(m){ return fmtSharpe(m.sharpe_x100/100); }},
+    {label:aaSharpeLabel(data), fn: function(m){ return m.sharpe_x100==null?'—':fmtSharpe(m.sharpe_x100/100); }},
     {label:'Max Drawdown', fn: function(m){ return fmtPct(-Math.abs(Number(m.max_drawdown_bps||0)), 1); }, neg:true},
     {label:'Bestes Jahr', fn: function(m){ return btSignedPctBps(m.best_year_bps) + (m.best_year_label ? ' (' + m.best_year_label + ')' : ''); }, hi:'pos'},
     {label:'Schlechtestes Jahr', fn: function(m){ return btSignedPctBps(m.worst_year_bps) + (m.worst_year_label ? ' (' + m.worst_year_label + ')' : ''); }, hi:'neg'},
@@ -11873,14 +11873,8 @@ function applyAllocationEngineResult(result){
   setText('aa-proj-depletion',_fmtDepletion(mc&&mc.target_depletion_probability_pct, mc&&mc.target_depletion_median_year));
   setText('aa-proj-current-depletion',_fmtDepletion(mc&&mc.current_depletion_probability_pct, mc&&mc.current_depletion_median_year));
   // 2026-06-15 (#37): Endwerte P90/P10 SOLL vs IST -> renderAaProjectionEndValues.
-  // 2026-06-15 (#35): Sharpe (Rendite/Risiko) = (Median-Rendite − risk-free) / Vola.
-  // risk-free = 80 bps (= liquidity_return_bps, Backend-Konvention portfolio_engine).
-  var _RF_BPS=80;
-  var _sharpe=function(retBps,volBps){var r=Number(retBps),v=Number(volBps);return (isFinite(r)&&isFinite(v)&&v>0)?((r-_RF_BPS)/v):null;};
-  var _shT=_sharpe(mc&&mc.target_annualized_return_p50_bps,_tVol);
-  var _shC=_sharpe(mc&&mc.current_annualized_return_p50_bps,mc&&mc.current_volatility_1y_bps);
-  setText('aa-proj-sharpe', _shT==null?'—':fmtSharpe(_shT));
-  setText('aa-proj-current-sharpe', _shC==null?'—':fmtSharpe(_shC));
+  // K-25a: Sharpe mit dem risikofreien Satz des Laufs (aa-chart.js), kein Festwert.
+  var _sh=aaSharpeApply(mc,_tVol),_shT=_sh[0],_shC=_sh[1];
   // 2026-06-14 (#98): SOLL-Zelle einfärben — grün=besser als IST, warn=schlechter.
   // Ertrag: höher=besser; Risiko: tiefer=besser. Gleichstand/fehlend -> neutral.
   var _colorBetter=function(id,sollVal,istVal,higherBetter){

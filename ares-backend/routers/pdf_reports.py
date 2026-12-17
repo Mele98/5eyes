@@ -1259,8 +1259,14 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
     current_vol_1y_bps = None
     projection_end_year_label = None
     target_depletion_note = current_depletion_note = None
+    risk_free_bps = risk_free_source = risk_free_missing_reason = None  # K-25a
     if engine_payload is not None:
         mc = engine_payload.get("monte_carlo") or {}
+        if mc.get("risk_free_bps") is not None and not isinstance(mc.get("risk_free_bps"), bool):
+            risk_free_bps = int(mc["risk_free_bps"])
+            risk_free_source = mc.get("risk_free_source")
+        else:
+            risk_free_missing_reason = mc.get("risk_free_missing_reason")
         _mc_labels = mc.get("year_labels")
         if isinstance(_mc_labels, list) and _mc_labels:
             projection_end_year_label = str(_mc_labels[-1])
@@ -1394,6 +1400,9 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
         projection_end_year_label=projection_end_year_label,
         target_depletion_note=target_depletion_note,
         current_depletion_note=current_depletion_note,
+        risk_free_bps=risk_free_bps,
+        risk_free_source=risk_free_source,
+        risk_free_missing_reason=risk_free_missing_reason,
         band_house_deviations=list(band_disclosure["deviations"]),
         band_house_profile=band_disclosure["profile"],
         band_deviation_reason=band_disclosure["reason"],

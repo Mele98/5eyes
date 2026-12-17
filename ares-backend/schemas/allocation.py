@@ -1603,6 +1603,15 @@ class MonteCarloResponse(BaseModel):
     target_max_drawdown_p50_bps: int
     target_max_drawdown_p95_bps: int
     target_downside_probability_pct: int
+    # K-25a: 1-Jahres-Volatilitaet der Simulation (Nenner der Sharpe-Ratio wie
+    # im PDF) und risikofreier Satz aus der CMA des Laufs samt Quelle. Fehlt
+    # der Satz, weist die Anzeige keine Sharpe-Ratio aus (Grund im Feld
+    # risk_free_missing_reason); es gibt keinen Ersatzwert.
+    target_volatility_1y_bps: Optional[int] = None
+    current_volatility_1y_bps: Optional[int] = None
+    risk_free_bps: Optional[int] = None
+    risk_free_source: Optional[str] = None
+    risk_free_missing_reason: Optional[str] = None
     # DECUM-DEPLETION-001: #96 Verzehr-/Sequence-of-Returns-Kennzahl. Die Engine
     # (services/portfolio_engine_mc_simulation.py::_sequence_of_returns_depletion)
     # liefert diese vier Felder immer im Rohdict, aber pydantic v2's Default

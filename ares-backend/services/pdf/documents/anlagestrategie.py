@@ -595,6 +595,8 @@ def _build_anlagestrategie_flowables_template_order(
         target_volatility_1y_bps=data.target_volatility_1y_bps,
         current_volatility_1y_bps=data.current_volatility_1y_bps,
         risk_free_bps=data.risk_free_bps,
+        risk_free_source=getattr(data, "risk_free_source", None),
+        risk_free_missing_reason=getattr(data, "risk_free_missing_reason", None),
         currency=ctx.base_currency,
         end_year_label=getattr(data, "projection_end_year_label", None),
         target_depletion_note=getattr(data, "target_depletion_note", None),

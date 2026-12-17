@@ -331,6 +331,12 @@ H285-06 (Auswertung Risikoprofil): Finaler Rahmen, Profilname, Beschreibung und
 Score-Zeile nach ``risk-score-display.js`` verlegt (eigenstaendiges Modul, berechnet und
 uebersteuert getrennt); ``ares-main-12.js`` gesenkt auf 16585/910613, ``ares-main-10.js``
 (Dialogfeld «Aktueller Score (berechnet)») auf 197/10308.
+
+K-25a (Sharpe-Ratio, risikofreier Satz aus der CMA): die Sharpe-Rechnung der
+Projektion (fester Satz 80 bps) aus ``ares-main-12.js`` nach ``aa-chart.js``
+verlegt und dort um Satz, Quelle und Begruendung ergaenzt. ares-main-12.js
+gesenkt auf 16606/912189, Monolith auf 340934 Bytes (Festwert aus dem Hinweistext
+entfernt); ``aa-chart.js`` 352/22673 (neue Fachlogik im ausgelagerten Teil).
 """
 from __future__ import annotations
 
@@ -341,7 +347,7 @@ MONOLITH = REPO_ROOT / "ares-desktop" / "frontend" / "ares.html"
 
 MONOLITH_MAX_LINES = 3695
 TOLERANCE_LINES = 0
-MONOLITH_MAX_BYTES = 340508
+MONOLITH_MAX_BYTES = 340503
 TOLERANCE_BYTES = 0
 
 # Ausgelagerte Teile: Dateiname -> (max. Zeilen, max. Bytes LF-normalisiert).
@@ -359,10 +365,10 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-09.js": (4915, 287157),
     "ares-main-10.js": (197, 10308),
     "ares-main-11.js": (29, 1531),
-    "ares-main-12.js": (16353, 898581),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
+    "ares-main-12.js": (16347, 898130),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
-    "aa-chart.js": (316, 20541),
+    "aa-chart.js": (352, 22673),
     "ist-projection-gate.js": (373, 20611),  # K-22: SOLL-Linie nur "verbessert", wenn sie am Ende ueber IST liegt
     "session-boundary.js": (150, 7494),
     "ist-projection-basis.js": (96, 5247),

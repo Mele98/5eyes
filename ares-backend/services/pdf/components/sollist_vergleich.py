@@ -49,16 +49,39 @@ from core.depletion_display import (  # noqa: E402,F401  (Re-Export fuer bestehe
 )
 
 
-def _sharpe_ratio(cagr_bps: int | None, vol_bps: int | None, risk_free_bps: int) -> float | None:
+def _sharpe_ratio(cagr_bps: int | None, vol_bps: int | None, risk_free_bps: int | None) -> float | None:
     """(Median-Rendite - risikofrei) / Volatilitaet.
 
-    Identisch zur Frontend-Formel (ares.html, aaShowProjection()
-    `_sharpe`) -- gleiche Konvention (risk_free_bps=80 Default =
-    liquidity_return_bps), damit Bildschirm und PDF nicht divergieren.
+    K-25a: der risikofreie Satz ist die Liquiditaetsrendite der CMA des Laufs
+    (kein Festwert); fehlt er, gibt es keine Sharpe-Ratio. Gleiche Formel wie
+    in der App (aa-chart.js ``aaSharpeRatio``) und in
+    ``services.return_moments.sharpe_ratio`` (hier ohne Import, Fan-out-Ratsche).
     """
-    if cagr_bps is None or vol_bps is None or vol_bps <= 0:
+    if cagr_bps is None or vol_bps is None or risk_free_bps is None or vol_bps <= 0:
         return None
     return (cagr_bps - risk_free_bps) / vol_bps
+
+
+# Wortgleich zu services.return_moments.REASON_NOT_IN_RUN (Test haelt beide gleich).
+_REASON_NOT_IN_RUN = (
+    "Der Berechnungslauf enthält keinen risikofreien Satz; bitte die Strategie "
+    "neu berechnen. Ohne ihn wird keine Sharpe-Ratio ausgewiesen."
+)
+
+
+def _sharpe_label(risk_free_bps: int | None) -> str:
+    if risk_free_bps is None:
+        return "Rendite/Risiko (Sharpe)"
+    return f"Rendite/Risiko (Sharpe, risikofrei {format_bps_as_pct(risk_free_bps, decimals=2)})"
+
+
+def _sharpe_note(risk_free_bps: int | None, source: str | None, missing_reason: str | None) -> str:
+    if risk_free_bps is None:
+        return f"Sharpe-Ratio nicht ausgewiesen: {missing_reason or _REASON_NOT_IN_RUN}"
+    return (
+        f"Sharpe-Ratio = (Median-Rendite − risikofreier Satz) / Volatilität. Risikofreier Satz "
+        f"{format_bps_as_pct(risk_free_bps, decimals=2)}: {source or 'Liquiditätsrendite der Kapitalmarktannahmen'}."
+    )
 
 
 def _fmt_sharpe(value: float | None) -> str:
@@ -86,7 +109,9 @@ def make_sollist_kennzahlen_table(
     current_cagr_bps: int | None,
     target_volatility_1y_bps: int | None,
     current_volatility_1y_bps: int | None,
-    risk_free_bps: int = 80,
+    risk_free_bps: int | None = None,
+    risk_free_source: str | None = None,
+    risk_free_missing_reason: str | None = None,
     currency: str = "CHF",
     end_year_label: object = None,
     target_depletion_note: str | None = None,
@@ -149,8 +174,7 @@ def make_sollist_kennzahlen_table(
     ])
     rows.append([
         Paragraph(
-            f'<font color="#475569">Rendite/Risiko (Sharpe, risikofrei '
-            f'{format_bps_as_pct(risk_free_bps, decimals=1)})</font>', cell_style,
+            f'<font color="#475569">{_esc(_sharpe_label(risk_free_bps))}</font>', cell_style,
         ),
         Paragraph(_esc(target_na if target_depleted else _fmt_sharpe(sharpe_target)), cell_style),
         Paragraph(_esc(current_na if current_depleted else _fmt_sharpe(sharpe_current)), cell_style),
@@ -179,8 +203,14 @@ def make_sollist_kennzahlen_table(
         ("LEFTPADDING", (0, 0), (-1, -1), 6),
         ("RIGHTPADDING", (0, 0), (-1, -1), 6),
     ]))
+    # K-25a: verwendeter Satz und seine Quelle bzw. der Grund, warum keine
+    # Sharpe-Ratio ausgewiesen wird.
+    rate_note = Paragraph(
+        f'<font color="#475569">{_esc(_sharpe_note(risk_free_bps, risk_free_source, risk_free_missing_reason))}</font>',
+        cell_style,
+    )
     if not (target_depleted or current_depleted):
-        return [table]
+        return [table, rate_note]
     # E2E2-03: Endwerte unter null sind die Finanzierungsluecke (wie in der App).
     notes = [f"{side}: {note}" for side, note in (("SOLL-Strategie", target_depletion_note),
                                                   ("IST-Portfolio", current_depletion_note)) if note]
@@ -188,7 +218,7 @@ def make_sollist_kennzahlen_table(
         "Werte unter null zeigen die Finanzierungslücke. Rendite, Drawdown und Sharpe-Ratio "
         "sind bei aufgebrauchtem Vermögen nicht aussagekräftig."
     )
-    return [table, Paragraph(f'<font color="#7c2d12">{_esc(hint)}</font>', cell_style)]
+    return [table, rate_note, Paragraph(f'<font color="#7c2d12">{_esc(hint)}</font>', cell_style)]
 
 
 def make_sollist_goal_comparison_table(

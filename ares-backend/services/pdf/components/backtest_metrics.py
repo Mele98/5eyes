@@ -97,8 +97,14 @@ def make_backtest_metrics_table(
             lambda m: _fmt_signed_pct_bps(int(m.get("cagr_bps", 0) or 0), decimals=2))
     add_row("Volatilität (annualisiert)",
             lambda m: _fmt_pct_bps(int(m.get("vol_bps", 0) or 0), decimals=2))
-    add_row("Sharpe-Ratio",
-            lambda m: format_minor_number(int(m.get("sharpe_x100", 0) or 0), decimals=2))
+    # K-25a: verwendeter risikofreier Satz (Liquiditaetsrendite der wirksamen
+    # Kapitalmarktannahmen) im Zeilentitel; ohne Satz keine Sharpe-Ratio.
+    risk_free_bps = soll_metrics.get("risk_free_bps")
+    add_row("Sharpe-Ratio" if risk_free_bps is None else (
+                f"Sharpe-Ratio (risikofrei {format_bps_as_pct(int(risk_free_bps), decimals=2)}, "
+                "Liquiditätsrendite der Kapitalmarktannahmen)"),
+            lambda m: "—" if m.get("sharpe_x100", 0) is None
+            else format_minor_number(int(m.get("sharpe_x100", 0) or 0), decimals=2))
     add_row("Max Drawdown",
             lambda m: "-" + _fmt_pct_bps(int(m.get("max_drawdown_bps", 0) or 0)),
             neg_color=True)

@@ -347,6 +347,9 @@ GOLDEN_SORTED_TABLES_SHA256 = "5c769a82622836c612237d06743ad813177ea0059ff1bc68e
 # passt auf den Gesamtstand; beim echten Merge je PR neu pinnen. Enthaelt auch die
 # Nachfuehrung der Basis: POST Kundenportal-Zugang nimmt seit der Zusammenfuehrung
 # K-26 x K-27 einen untypisierten Body (Schema ClientLoginCreate nicht mehr im Vertrag).
+# K-25a: MonteCarloResponse um target_volatility_1y_bps, current_volatility_1y_bps,
+# risk_free_bps, risk_free_source, risk_free_missing_reason ergaenzt (alle optional);
+# kein bestehender Pfad/kein Feld geaendert (Feld-Diff: 55 hinzugefuegte, 0 entfernte Zeilen).
 GOLDEN_OPENAPI_SHA256 = "27c5a6eedc0789efd60097f66da035a33ca1201d66fd0f22ced0b6e41454b8b3"
 
 _PROBE = """

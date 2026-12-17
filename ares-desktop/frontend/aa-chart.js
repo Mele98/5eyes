@@ -314,3 +314,39 @@ function aaChartQuotaHtml(items){
   }).join('');
   return html;
 }
+// K-25a: Sharpe-Ratio = (Rendite − risikofrei) / Volatilität. Der risikofreie Satz
+// ist die Liquiditätsrendite der Kapitalmarktannahmen des Laufs (risk_free_bps aus
+// der Engine), nie ein Festwert; fehlt er, wird keine Sharpe-Ratio ausgewiesen.
+function aaSharpeRatio(retBps,volBps,rfBps){
+  if(retBps==null||volBps==null||rfBps==null)return null;
+  var r=Number(retBps),v=Number(volBps),f=Number(rfBps);
+  return (isFinite(r)&&isFinite(v)&&isFinite(f)&&v>0)?((r-f)/v):null;
+}
+function aaSharpeRate(src){
+  var f=src&&src.risk_free_bps;
+  return (f==null||!isFinite(Number(f)))?null:AresRounding.formatPercentBps(Number(f),2,{typography:'screen'});
+}
+function aaSharpeNote(src){
+  var t=aaSharpeRate(src);
+  if(t==null)return 'Sharpe-Ratio nicht ausgewiesen: '+((src&&src.risk_free_missing_reason)||'Der Berechnungslauf enthält keinen risikofreien Satz; bitte die Strategie neu berechnen.');
+  return 'Risikofreier Satz '+t+': '+(src.risk_free_source||'Liquiditätsrendite der Kapitalmarktannahmen')+'.';
+}
+function aaSharpeLabel(src){
+  var t=aaSharpeRate(src);
+  return t==null?'Sharpe-Ratio':'Sharpe-Ratio (risikofrei '+t+'; '+(src.risk_free_source||'Liquiditätsrendite der Kapitalmarktannahmen')+')';
+}
+// Projektion SOLL/IST: Werte, Satz und Quelle (bzw. Grund) unter der Zeilenbezeichnung.
+function aaSharpeApply(mc,tVol){
+  var f=mc&&mc.risk_free_bps;
+  var t=aaSharpeRatio(mc&&mc.target_annualized_return_p50_bps,tVol,f);
+  var c=aaSharpeRatio(mc&&mc.current_annualized_return_p50_bps,mc&&mc.current_volatility_1y_bps,f);
+  var show=function(id,x){var el=document.getElementById(id);if(el)el.textContent=x==null?'—':AresRounding.formatDecimal(x,2,{typography:'screen'});return el;};
+  var cell=show('aa-proj-sharpe',t);show('aa-proj-current-sharpe',c);
+  var head=cell&&cell.parentNode&&cell.parentNode.firstElementChild;
+  if(head){
+    var note=document.getElementById('aa-proj-sharpe-rate');
+    if(!note){note=document.createElement('div');note.id='aa-proj-sharpe-rate';note.style.cssText='font-size:12px;color:var(--n5)';head.appendChild(note);}
+    note.textContent=aaSharpeNote(mc);
+  }
+  return [t,c];
+}
