@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from config import settings
 from models.refresh_token import RefreshToken
 from models.users import User
+from services.session_revocation import effective_revoked_before_ts, is_idle, last_activity, note_token_issued, parse_iso_ts
 
 
 def _now() -> str:
@@ -80,12 +81,15 @@ def issue_refresh_token(
     family_start = _family_started_at(db, family_id) if family_id else None
     absolute_end = (family_start or now) + timedelta(hours=max(1, int(settings.refresh_token_absolute_hours)))
     expires = min(expires, absolute_end)
+    created_at = _now()
+    # E-1: ein in diesem Prozess ausgestellter Token liegt nie unter der Prozessgrenze.
+    note_token_issued(parse_iso_ts(created_at))
     row = RefreshToken(
         id=str(uuid.uuid4()),
         user_id=user.id,
         token_hash=_sha256(raw),
         family_id=family_id or str(uuid.uuid4()),
-        created_at=_now(),
+        created_at=created_at,
         expires_at=expires.isoformat().replace("+00:00", "Z"),
         created_ip=ip,
     )
@@ -139,7 +143,6 @@ def rotate_refresh_token(
     # lesen wie bisher ueber die Session.
     # C-H225-03: eine Erneuerung belebt keine ruhende Sitzung -- nach der
     # Leerlauffrist wird die Familie widerrufen (401, Neuanmeldung).
-    from services.session_revocation import effective_revoked_before_ts, is_idle, last_activity, parse_iso_ts
     if is_idle(row):
         revoke_family(db, row.family_id)
         db.commit()

@@ -9,7 +9,7 @@ Lokale Beratungssoftware für Schweizer Vermögensberater (Electron + FastAPI).
 | **Backend** | `ares-backend/` | FastAPI + SQLite/SQLCipher (Berater-Workflow, Aggregator, PDF-Rendering) |
 | **Hauptapp** | `ares-desktop/frontend/ares.html` | Monolithische Electron-App (Kunden/Mandat/SAA/Reports) |
 | **Reporting Sub-App** | `ares-desktop/frontend/reporting/` | React/Vite — Advisory-Report-Anzeige (Vite-Dev → :5173) |
-| **Electron-Shell** | `ares-desktop/main.js` | Wrapper + safeStorage-Token + Backend-Spawn |
+| **Electron-Shell** | `ares-desktop/main.js` | Wrapper + Sitzungstoken nur im Arbeitsspeicher (keine Ablage auf der Festplatte) + Backend-Spawn |
 
 ## Branch-Strategie
 

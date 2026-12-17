@@ -19,6 +19,8 @@ erhalten) und schreibt einen Audit-Eintrag. Commit macht der Aufrufer.
 from __future__ import annotations
 
 import json
+import math
+import threading
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -26,6 +28,7 @@ from typing import Optional
 from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
 
+import config as _config
 from config import settings
 from models.refresh_token import RefreshToken
 from models.users import User
@@ -54,7 +57,32 @@ def parse_iso_ts(value) -> Optional[float]:
 
 # E-1 (2026-12-14): Startzeit dieses Backend-Prozesses (ganze Sekunden, weil
 # ``iat`` ganzzahlig ist). Die Desktop-App startet ihr Backend je App-Start neu.
-PROCESS_STARTED_TS = float(int(datetime.now(timezone.utc).timestamp()))
+#
+# Nachtrag 15.12.2026 (unabhaengige Abnahme): der Wert stammt aus
+# ``config.PROCESS_STARTED_AT_TS`` (beim Prozessstart festgehalten, abgerundet)
+# und NICHT aus dem Zeitpunkt, zu dem dieses Modul zum ersten Mal geladen wird.
+# Vorher wurde das Modul erst beim ersten authentifizierten Request NACH der
+# Anmeldung geladen; lag dazwischen eine Sekundengrenze, war das eben
+# ausgestellte Token "aelter als der Prozess" und damit widerrufen.
+PROCESS_STARTED_TS = float(math.floor(_config.PROCESS_STARTED_AT_TS))
+_PROCESS_FLOOR_LOCK = threading.Lock()
+
+
+def note_token_issued(issued_at) -> None:
+    """Ein in DIESEM Prozess ausgestelltes Token liegt nie unter der
+    Prozessgrenze: faellt sein (abgerundeter) Ausstellzeitpunkt unter die
+    Grenze -- nur moeglich, wenn die Systemuhr nach dem Start zurueckgestellt
+    wurde --, wird die Grenze auf diesen Zeitpunkt gesenkt. Sie wird nie
+    angehoben. ``issued_at``: ``datetime`` oder Epoch-Sekunden."""
+    global PROCESS_STARTED_TS
+    try:
+        ts = issued_at.timestamp() if isinstance(issued_at, datetime) else float(issued_at)
+        floored = float(math.floor(ts))
+    except (TypeError, ValueError, OverflowError, OSError):
+        return
+    with _PROCESS_FLOOR_LOCK:
+        if floored < PROCESS_STARTED_TS:
+            PROCESS_STARTED_TS = floored
 
 
 def desktop_launch_floor_ts() -> Optional[float]:
@@ -65,7 +93,9 @@ def desktop_launch_floor_ts() -> Optional[float]:
     bleibt angemeldet. Server-/Dev-Betrieb (ohne Launch-Token): keine Grenze."""
     if not str(getattr(settings, "desktop_launch_token", None) or "").strip():
         return None
-    return PROCESS_STARTED_TS
+    # Abgerundet: Vergleich ist ``iat < Grenze``; ein Token aus der Startsekunde
+    # selbst (gleiche Sekunde) gilt als in diesem Lauf ausgestellt.
+    return float(math.floor(PROCESS_STARTED_TS))
 
 
 def global_revoked_before_ts() -> Optional[float]:

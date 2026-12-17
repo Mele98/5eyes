@@ -28,6 +28,9 @@ from config import settings
 # globalen Audit-Logs im expliziten Operator-Kontext) -- vermeidet eine neue
 # Modulkante routers.system -> services.tenant_context.
 from services.tenant_context import grant_global_reference_write, is_postgres_bind, operator_bypass, set_operator_bypass, set_tenant_context  # noqa: F401
+# E-1 (Nachtrag 15.12.2026): auf Modulebene, damit die Prozessgrenze der
+# Desktop-Sitzung beim Start geladen ist und nicht erst beim ersten Request.
+from services.session_revocation import check_and_touch, check_unbound_token, effective_revoked_before_ts, note_token_issued
 
 bearer_scheme = HTTPBearer()
 
@@ -59,6 +62,7 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -
     )
     to_encode["exp"] = expire
     to_encode["iat"] = now
+    note_token_issued(now)  # E-1: eigenes Token liegt nie unter der Prozessgrenze
     # AF-6 (2026-10-23): Bindung an diese Installation (iss/aud) und an die
     # Schluesselversion (kid im Header). Ueberschreibt allfaellige Werte des
     # Aufrufers bewusst.
@@ -352,7 +356,6 @@ def get_current_user(
     # AF-6 (2026-10-23): effektive Untergrenze = max(je Benutzer, global
     # settings.token_revoked_before). iat ist seit AF-6 Pflicht-Claim; ein
     # unlesbares iat gilt bei gesetzter Untergrenze als widerrufen.
-    from services.session_revocation import check_and_touch, check_unbound_token, effective_revoked_before_ts
     revoked_before_ts = effective_revoked_before_ts(user)
     if revoked_before_ts is not None:
         try:

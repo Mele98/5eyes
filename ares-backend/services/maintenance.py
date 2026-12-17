@@ -711,7 +711,7 @@ def build_compliance_status(
             'support_bundle_redacts_settings': True,
             'support_bundle_redacts_logs': True,
             'browser_token_fallback_storage': 'sessionStorage',
-            'electron_token_storage': 'safeStorage',
+            'electron_token_storage': 'process_memory',
             'backups_colocated_with_db': backups_colocated,
             'audit_chain_verification_state': audit_status.get('state'),
             'audit_chain_integrity_confirmed': bool(audit_status.get('integrity_confirmed')),
