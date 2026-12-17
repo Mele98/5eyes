@@ -640,6 +640,8 @@ def restore_database(
     src = Path(backup_path).expanduser().resolve()
     if not src.exists():
         raise FileNotFoundError(f"Backup nicht gefunden: {src}")
+    # E-2, Auflage der Abnahme vom 15.12.2026: vor jeder weiteren Pruefung.
+    _refuse_pending_wal(src)
 
     hash_verified = False
     if verify_hash:
@@ -817,8 +819,38 @@ def _static_file_uri(db_path: Path) -> str:
     Datei ohne Sperr- und Begleitdateien; zulaessig, weil eine fertige Sicherung
     nie ein WAL mit eigenem Inhalt hat (die Kopie wird vor dem Pruefen
     geschlossen) und waehrenddessen niemand in sie schreibt.
+
+    Auflage der Abnahme vom 15.12.2026: ``immutable=1`` liest die Datei OHNE ihr
+    WAL. Liegt doch eines mit Inhalt daneben (Rohkopie einer laufenden
+    Datenbank), wird hier abgelehnt -- fuer jede Stelle, die so oeffnet.
     """
+    _refuse_pending_wal(db_path)
     return f"file:{db_path.as_posix()}?mode=ro&immutable=1"
+
+
+def _refuse_pending_wal(db_path: Path) -> None:
+    """Lehnt eine "fertige" Datenbankdatei ab, neben der ein ``-wal`` mit Inhalt
+    liegt. Eine von Ares erzeugte Sicherung hat nie eines; eine Rohkopie von
+    ``ares.db`` + ``ares.db-wal`` einer laufenden Installation schon. Ohne das
+    WAL gelesen fehlten deren letzte Transaktionen -- der Restore haette einen
+    aelteren (oder leeren) Stand eingespielt und Erfolg gemeldet. Ein leeres
+    ``-wal`` (Altbestand) ist unschaedlich."""
+    wal = db_path.with_name(db_path.name + "-wal")
+    try:
+        wal_bytes = wal.stat().st_size
+    except OSError:
+        return
+    if wal_bytes <= 0:
+        return
+    raise ValueError(
+        f"Wiederherstellung abgelehnt: neben {db_path.name} liegt die Protokolldatei "
+        f"{wal.name} mit Inhalt ({wal_bytes} Byte). Die Datei ist eine Rohkopie einer "
+        f"laufenden Datenbank und ohne dieses Protokoll unvollständig; es würde ein "
+        f"älterer Stand eingespielt. Lösung: die Sicherung zuerst mit Ares erstellen "
+        f"(Sicherung in der Anwendung oder scripts/backup_now.py) oder das Protokoll "
+        f"zusammenführen (Datenbank samt {wal.name} mit SQLite öffnen und "
+        f"«PRAGMA wal_checkpoint(TRUNCATE)» ausführen), danach erneut wiederherstellen."
+    )
 
 
 def _integrity_check_ok(db_path: Path, *, db_key: str | None = None) -> bool:
