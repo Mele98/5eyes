@@ -90,8 +90,11 @@ from services.advisory_finalization import (
 )
 from services.advisory_report_cache import invalidate_mandate as invalidate_advisory_cache
 from services.data_classification import enforce_data_classification
-from services.eodhd_client import preview_eodhd_reference
-from services.market_data.exceptions import RateLimitError
+# RateLimitError ueber den Client, der ihn wirft (dieselbe Klasse wie in
+# services.market_data.exceptions): eine Modulkante weniger, die E4-5 fuer
+# services.solver_admission braucht (Fan-out-Ratsche bleibt bei 43).
+from services.eodhd_client import RateLimitError, preview_eodhd_reference
+from services.solver_admission import admit_recommendation as _admit_recommendation_slot  # E4-5
 from services.openfigi_client import map_openfigi_exchange_code, preview_openfigi_mapping
 from services.preference_snapshot import (
     ReasonCodedConflictError,
@@ -5076,6 +5079,20 @@ def generate_recommendation_run_endpoint(
     request: Request,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_advisor)
+):
+    # E4-5 (Audit H-284): Zulassungsschranke VOR jedem Datenladen, wie bei
+    # target-allocation/generate (RESOURCE-003). Ueber der Grenze 429 mit
+    # Retry-After statt eines Laufs, der den Verbindungspool mitbelegt.
+    with _admit_recommendation_slot():
+        return _generate_recommendation_run_admitted(mandate_id, body, request, db, current_user)
+
+
+def _generate_recommendation_run_admitted(
+    mandate_id: str,
+    body: RecommendationGenerateRequest,
+    request: Request,
+    db: Session,
+    current_user: User,
 ):
     mandate = _get_mandate_or_404(mandate_id, db, current_user)
     # Mega-Audit (2026-08-04): dieser Endpoint hatte bisher UEBERHAUPT
