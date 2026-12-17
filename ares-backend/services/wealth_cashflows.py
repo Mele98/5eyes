@@ -150,6 +150,7 @@ def mortgage_interest_schedule(
     start_year: int,
     refinance_rate_bps: int = REFINANCE_RATE_BPS,
     saron_fixed_years: int = SARON_FIXED_YEARS,
+    first_year_months: int = 12,
 ) -> list[int]:
     """Jahres-Hypothekarzins (Rappen) über ``horizon_years`` ab ``start_year``.
 
@@ -174,8 +175,10 @@ def mortgage_interest_schedule(
     schedule: list[int] = []
     for i in range(n):
         year = int(start_year) + i
-        # Schuld zu Jahresbeginn (direkte Amortisation reduziert linear, Floor 0).
-        debt_i = max(0, debt0 - amort * i)
+        # Schuld zu Jahresbeginn (direkte Amortisation reduziert linear, Floor 0;
+        # im Stichtagsjahr nur um den Restjahres-Anteil, siehe
+        # ``amortized_principal_rappen``).
+        debt_i = max(0, debt0 - amortized_principal_rappen(amort, i, first_year_months))
         # Zinssatz dieses Jahres.
         if saron:
             rate_i = base_rate if i < int(saron_fixed_years) else int(refinance_rate_bps)
@@ -195,6 +198,20 @@ def _first_year_share(annual_rappen: int, months: int) -> int:
     numerator = int(annual_rappen or 0) * max(0, min(12, int(months)))
     sign = -1 if numerator < 0 else 1
     return sign * ((2 * abs(numerator) + 12) // 24)
+
+
+def amortized_principal_rappen(annual_rappen: int, years: int, first_year_months: int = 12) -> int:
+    """H285-01 (Auflage Abnahme 15.12.): nach ``years`` Projektionsjahren
+    kumuliert bezahlte Amortisation. Im Stichtagsjahr ist nur der
+    Restjahres-Anteil faellig (``first_year_months`` / 12, wie beim Cashflow
+    und beim Zins), danach der volle Jahresbetrag. Vorher sank die Schuld im
+    Stichtagsjahr um das volle Jahr (12'000), bezahlt wurde 1/12 (1'000):
+    11'000 Phantomvermoegen. Default 12: ``annual x years`` wie bisher."""
+    years = int(years or 0)
+    if years <= 0:
+        return 0
+    annual = abs(int(annual_rappen or 0))
+    return _first_year_share(annual, first_year_months) + annual * (years - 1)
 
 
 def mortgage_interest_adjustment_series(
@@ -249,7 +266,7 @@ def mortgage_interest_adjustment_series(
             amortization_type=getattr(pos, "mortgage_amortization_type", None),
             mortgage_type=getattr(pos, "mortgage_type", None),
             maturity_date=getattr(pos, "mortgage_maturity_date", None),
-            horizon_years=n, start_year=start_year,
+            horizon_years=n, start_year=start_year, first_year_months=first_year_months,
         )
         if not s:
             continue

@@ -76,7 +76,7 @@ from services.wealth_cashflows import (
     derive_tax_cashflow,
     derive_wealth_cashflows, require_mortgage_interest_rates,  # K1 N-913-01
     mortgage_amortization_adjustment_series,
-    mortgage_interest_adjustment_series,
+    mortgage_interest_adjustment_series, amortized_principal_rappen,  # H285-01 Auflage 15.12.
 )
 from services.wealth_position_semantics import (
     WealthPositionSemanticsError,
@@ -1035,7 +1035,7 @@ def _build_external_foundation_projection(
             )
         for year in range(horizon + 1):
             if amortization_mode == "direct":
-                outstanding = max(0, value - amortization * year)
+                outstanding = max(0, value - amortized_principal_rappen(amortization, year, valuation_year_months(start_year)))  # H285-01: Stichtagsjahr anteilig
             else:
                 outstanding = value
             liability_series[year] += outstanding
@@ -1056,7 +1056,7 @@ def _build_external_foundation_projection(
                 # from the balance sheet. The pledged asset must grow exactly
                 # as far as the cash that funds it, with no artificial cap, so
                 # cash_out == pledged_asset_increase holds for every year.
-                pledged_asset_series[year] += amortization * year
+                pledged_asset_series[year] += amortized_principal_rappen(amortization, year, valuation_year_months(start_year))  # H285-01
 
     return {
         "property_series_rappen": property_series,
