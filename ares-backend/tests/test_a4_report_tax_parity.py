@@ -48,6 +48,19 @@ START = 100_000_000  # 1'000'000 CHF in Rappen
 ZH = CHTaxRegime.for_canton("ZH")
 
 
+@pytest.fixture(autouse=True)
+def _valuation_date_first_of_january():
+    """Auflage Abnahme 15.12.: die Szenarien rechnen ``start_year=2026`` als
+    volles Jahr. Ohne gebundenen Stichtag kuerzt K-03/H285-01 (#995/#1069) das
+    laufende Jahr nach der Wanduhr (z.B. 0.2778 statt 0.25)."""
+    from datetime import date
+
+    from services.valuation_clock import bound_valuation_date
+
+    with bound_valuation_date(date(2026, 1, 1)):
+        yield
+
+
 def _cma(*, bonds_return_bps: int = 0, vol_bps: int = 0, cma_id: str = "cma-a4") -> CapitalMarketAssumption:
     values = {}
     for key in ("bonds_chf_ig", "bonds_fx_hedged", "equity_ch", "equity_intl",
@@ -82,7 +95,7 @@ def _stream(goal_id: str, amount: int, *, end="2035-12-31"):
 
 
 def _run(*, bucket="liquidity", cashflows=None, goals=(), contract=None, cma=None, sims=20,
-         total_summary=None, total_wealth=START, simulation_prefs=None):
+         total_summary=None, total_wealth=START, simulation_prefs=None, reserve=0, reserve_releases=None):
     cashflows = list(cashflows if cashflows is not None else [0] * 10)
     summary = PortfolioSummary(
         amounts_rappen={key: (START if key == bucket else 0) for key in BUCKET_FIELDS}, total_rappen=START,
@@ -98,8 +111,10 @@ def _run(*, bucket="liquidity", cashflows=None, goals=(), contract=None, cma=Non
             cma=cma or _cma(), goals=list(goals), advisory_wealth_rappen=START, total_wealth_rappen=total_wealth,
             policy=None, mandate_id="m-a4",
             simulation_prefs=simulation_prefs or {"transactionCostBps": 0, "rebalanceMode": "calendar"},
-            start_year=2026, target_total_rappen=START, total_summary=total_summary,
+            start_year=2026, target_total_rappen=START - reserve, total_summary=total_summary,
         )
+        if reserve_releases is not None:
+            kwargs["reserve_release_series_rappen"] = list(reserve_releases)
         if contract is not None:
             kwargs["wealth_tax_contract"] = contract
         return _run_allocation_monte_carlo(**kwargs)
@@ -307,6 +322,62 @@ def test_target_and_current_slices_are_separate():
     assert result["target_p50_series_rappen"] == _iterated(START, 35.0, 10, cashflow=-50_000)
 
 
+# ---------------------------------------------------------------------------
+# Auflage Abnahme 15.12.: Reservekonto mit derselben Steuerbasis in SOLL und IST
+# ---------------------------------------------------------------------------
+
+RESERVE = 20_000_000  # 200'000 CHF externe Reserve, SOLL investiert 800'000
+
+
+def test_reserve_account_is_taxed_in_target_like_in_current_without_static_slice():
+    """Reproducer H3: 1 Mio., davon 200'000 dauerhaftes Reservekonto, ZH
+    35 bps, Rendite 0, keine Steuerschaetzung im Cashflow.
+
+    Von Hand, Jahr 1:  IST  1'000'000 x 0.9965                     = 996'500.00
+                       SOLL 800'000 x 0.9965 - 200'000 x 0.0035
+                            = 797'200 - 700 = 796'500, + Konto 200'000 = 996'500.00
+              Jahr 2:  IST  996'500 x 0.9965                       = 993'012.25
+                       SOLL 796'500 x 0.9965 - 700 + 200'000       = 993'012.25
+    Vorher SOLL 997'200.00 / 994'409.80 (Reservekonto unversteuert)."""
+    result = _run(contract=_contract(), reserve=RESERVE)
+    assert result["current_p50_series_rappen"][:3] == [100_000_000, 99_650_000, 99_301_225]
+    assert result["target_p50_series_rappen"][:3] == [100_000_000, 99_650_000, 99_301_225]
+    assert result["target_p50_series_rappen"] == result["current_p50_series_rappen"] == _iterated(START, 35.0, 10)
+
+
+def test_reserve_account_tax_replaces_the_static_reserve_slice():
+    """Steuerschaetzung im Cashflow aktiv: -3'500 auf 1 Mio. Der Solver-Stand
+    ersetzt im SOLL nur die Scheibe des investierten Vermoegens (-2'800), die
+    -700 auf die Reserve blieben statisch. Jetzt ersetzt der SOLL-Pfad wie der
+    IST-Pfad die ganze Scheibe und versteuert den Kontostand dynamisch --
+    nicht doppelt."""
+    static = [-350_000] * 10
+    result = _run(cashflows=static, reserve=RESERVE,
+                  contract=_contract(target_slice=[-280_000] * 10, current_slice=static))
+    assert result["target_p50_series_rappen"] == result["current_p50_series_rappen"] == _iterated(START, 35.0, 10)
+
+
+def test_released_reserve_is_taxed_exactly_once():
+    """Freigabe der ganzen Reserve im Jahr 2027 (Index 1): bis dahin Steuer
+    auf den Kontostand, danach liegt das Geld im Pfad und wird dort versteuert.
+    SOLL bleibt in jedem Jahr gleich IST."""
+    result = _run(contract=_contract(), reserve=RESERVE, reserve_releases=[0, RESERVE] + [0] * 8)
+    assert result["external_reserve_balance_series_rappen"][:3] == [RESERVE, RESERVE, 0]
+    assert result["target_p50_series_rappen"] == result["current_p50_series_rappen"] == _iterated(START, 35.0, 10)
+
+
+def test_reserve_account_tax_helper_by_hand():
+    contract = _contract()
+    assert contract.reserve_account_tax_rappen(0, RESERVE) == 70_000  # 200'000 x 0.35 % = 700 CHF
+    assert contract.reserve_account_tax_rappen(3, 0) == 0
+    assert contract.replaced_tax_rappen(0, current=False, reserve_rappen=0) == 0
+    # ersetzte Scheibe des ganzen Beratungsvermoegens (negativ) + Steuer auf das Konto
+    sliced = _contract(target_slice=[-280_000] * 10, current_slice=[-350_000] * 10)
+    assert sliced.replaced_tax_rappen(0, current=False) == -280_000
+    assert sliced.replaced_tax_rappen(0, current=False, reserve_rappen=RESERVE) == -350_000 + 70_000
+    assert sliced.replaced_tax_rappen(0, current=True, reserve_rappen=RESERVE) == -350_000
+
+
 def test_total_paths_carry_the_advisory_tax_amount():
     total = PortfolioSummary(
         amounts_rappen={key: (2 * START if key == "liquidity" else 0) for key in BUCKET_FIELDS}, total_rappen=2 * START,
@@ -348,7 +419,15 @@ def _digest(result: dict) -> str:
 # -- gewollt und in deren PRs belegt. A-7 aendert hier nichts (keine
 # Freigaben). Nachgerechnet per ``git archive <sha>`` je Stufe; der Merge mit
 # A-4 liefert ohne Steuervertrag exakt den Wert von 2ef03591.
-PRE_A4_DIGEST = "613390a54b0fbd01917a17d828db5d3f1feb3577ddffe0b2ac334b0c5472033f"
+# Auflage Abnahme 15.12. (A-3, #1034): das Verlustrisiko
+# (``target_downside_probability_pct``) liest jetzt den Plan-Scope wie Faecher
+# und Verzehrrisiko. Der Fall hat zwei Ausgabenziele, darum aendert sich genau
+# dieser eine Schluessel (613390a5...5472033f -> c4edcfdb...a2a45473);
+# nachgerechnet: mit der alten Zeile (Endwerte des Pfads ohne Zielabfluesse)
+# liefert derselbe Stand wieder 613390a5.... Die K-01-Auflage (#993,
+# Einmalziele) und die A-4-Auflage (Reservekonto) aendern hier nichts (keine
+# Einmalziele, kein Steuervertrag).
+PRE_A4_DIGEST = "c4edcfdb848b08bf5b04eeda1979ddbbb7389ff1e69643950030b0a1d2a45473"
 
 
 def test_without_contract_results_are_bit_identical_to_before():

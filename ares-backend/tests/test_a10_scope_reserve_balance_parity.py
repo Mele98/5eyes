@@ -62,6 +62,19 @@ from services.reserve_funding_ledger import ReserveFundingLedgerV1  # noqa: E402
 LATE = 5  # Freigabe im Jahr 2031 (Index 5) -- nach der Faelligkeit 2028
 
 
+@pytest.fixture(autouse=True)
+def _valuation_date_first_of_january():
+    """Auflage Abnahme 15.12.: die Szenarien rechnen ``start_year=2026`` als
+    volles Jahr. Ohne gebundenen Stichtag kuerzt K-03/H285-01 (#995/#1069) das
+    laufende Jahr nach der Wanduhr (z.B. 0.2778 statt 0.25)."""
+    from datetime import date
+
+    from services.valuation_clock import bound_valuation_date
+
+    with bound_valuation_date(date(2026, 1, 1)):
+        yield
+
+
 def _b_late(rank=2):
     return _goal("b", "Einmalige_Ausgabe", rank=rank, amount=300_000_00, target_date="2031-06-30")
 
@@ -164,7 +177,9 @@ def test_own_tranche_released_at_the_due_date_still_funds_the_goal():
     solver_pct, _path, _liab = _solver([_haus()], "haus", releases={"haus": list(ledger.release_series_rappen)})
     row = _row(_run([_haus()], ledger=ledger), "haus")
     assert row["success_rate_pct"] == solver_pct == 100.0
-    assert row["funded_ratio_p50"] == pytest.approx(1_000_000 / 900_000, abs=1e-4)
+    # K-01-Auflage Abnahme 15.12.: Deckungsgrad = bezahlt / faellig, voll bezahlt
+    # ist genau 100 % (vorher 1'000'000 / 900'000 = 1.1111).
+    assert row["funded_ratio_p50"] == pytest.approx(1.0)
 
 
 # ---------------------------------------------------------------------------
@@ -234,3 +249,23 @@ def test_without_external_reserve_nothing_changes():
     goals = [_haus(), _b_late(), _wealth_2028(rank=3)]
     empty = ReserveFundingLedgerV1(**{**_ledger(amount=0).__dict__, "releases": ()})
     assert _run(goals, ledger=empty, reserve=0) == _run(goals, reserve=0)
+
+
+def test_reserve_account_tax_basis_is_the_same_in_target_and_current_and_in_both_engines():
+    """Auflage Abnahme 15.12. (Reproducer H3): 1 Mio., davon 200'000
+    dauerhaftes Reservekonto, ZH 35 bps, Rendite 0, keine Steuerschaetzung im
+    Cashflow. Von Hand: Jahr 1 IST 1'000'000 x 0.9965 = 996'500.00; SOLL
+    800'000 x 0.9965 - 200'000 x 0.0035 + 200'000 = 996'500.00; Jahr 2 beide
+    993'012.25. Vorher SOLL 997'200.00 / 994'409.80 -- in der Pfadsimulation
+    und in der deterministischen Projektion."""
+    from test_a4_report_tax_parity import _contract
+    from test_a8_deterministic_projection_parity import _both
+
+    sim, _scopes, mc = _both([], contract=_contract(), ledger=_floor_ledger(), target_total=START - RESERVE)
+    expected = [100_000_000, 99_650_000, 99_301_225]
+    assert mc["current_p50_series_rappen"][:3] == expected
+    assert mc["target_p50_series_rappen"][:3] == expected
+    assert sim["current_mix_series_rappen"][:3] == expected
+    assert sim["target_mix_series_rappen"][:3] == expected
+    assert mc["target_p50_series_rappen"] == mc["current_p50_series_rappen"]
+    assert sim["target_mix_series_rappen"] == sim["current_mix_series_rappen"] == mc["target_p50_series_rappen"]

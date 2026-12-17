@@ -623,9 +623,11 @@ def _simulate_bucket_path(
         for key in BUCKET_FIELDS:
             mn = int(minimums.get(key, 0))
             mx = int(maximums.get(key, 0))
-            # Zero bands = Bucket nicht aktiv konfiguriert -> keine Breach-Pruefung.
-            if mn == 0 and mx == 0:
-                continue
+            # Auflage Abnahme 15.12. (Hinweis H8): dieselbe Bandregel wie die
+            # Pfadsimulation und ``core/band_rule`` (KN3-B): Band 0/0 mit
+            # Bestand > 0 ist verletzt. Die alte Ausnahme "0/0 = keine Grenze"
+            # liess Zufluesse in einem 0/0-Bucket unverzinst liegen (nach 10
+            # Jahren 2'218 statt 2'313 Tausend gegenueber dem MC-Median).
             if weights[key] < mn or weights[key] > mx:
                 breached.append(BUCKET_LABELS[key])
         should_rebalance = False
@@ -907,8 +909,12 @@ def build_deterministic_projection(
     plan_scope = _plan_scope_index(scope_outflows)
     base_cashflows = [int(value or 0) for value in cashflow_projection_series_rappen]
     tax_years = range(len(base_cashflows))  # leere Serie: kein Projektionsjahr (wie bisher)
+    # Auflage Abnahme 15.12.: SOLL mit derselben Steuerbasis wie IST -- inklusive
+    # Reservekonto (Kontostand zu Jahresbeginn), wie in der Pfadsimulation.
     target_replaced = [
-        0 if wealth_tax_contract is None else wealth_tax_contract.replaced_tax_rappen(t, current=False) for t in tax_years
+        0 if wealth_tax_contract is None else wealth_tax_contract.replaced_tax_rappen(
+            t, current=False, reserve_rappen=reserve_balance[min(t, len(reserve_balance) - 1)],
+        ) for t in tax_years
     ]
     current_replaced = [
         0 if wealth_tax_contract is None else wealth_tax_contract.replaced_tax_rappen(t, current=True) for t in tax_years
@@ -1610,9 +1616,11 @@ def _goal_scope_success(
     (``_paid_on_time_rappen``).
 
     ``success``: Anteil der Pfade, die an jeder eigenen Faelligkeit >= 0 sind.
-    ``covered``: je Pfad Scope-Wert an der letzten eigenen Faelligkeit plus
-    eigene Zahlungen -- bei genau einem Einmalziel identisch mit dem bisherigen
-    Vermoegen im Zieljahr; Deckungsgrad und Fehlbetrag lesen diese Groesse.
+    ``paid_on_time``: je Pfad der bei Faelligkeit bezahlte Betrag
+    (``_paid_on_time_rappen``), 0 .. eigener Gesamtbetrag. Deckungsgrad und
+    Fehlbetrag lesen diese Groesse -- fuer Zahlungsstroeme UND Einmalziele
+    (Auflage Abnahme 15.12.: ein Einmalziel ist ein Strom mit einer Rate; der
+    fruehere Scope-Wert plus eigene Zahlung wurde bei einem Defizit negativ).
     """
     if not plan_entry or scope_paths is None or not plan_entry["due_columns"]:
         return None
@@ -1626,13 +1634,10 @@ def _goal_scope_success(
         return None
     own_total = int(plan_entry["own_total_rappen"])
     reached = sum(1 for k in range(samples) if all(columns[c][k] >= 0 for c in due))
-    covered = [int(columns[due[-1]][k]) + own_total for k in range(samples)]
     paid = [_paid_on_time_rappen(plan_entry, columns, k) for k in range(samples)]
     return {
         "success_rate_pct": int(round(reached / samples * 100)),
         "own_total_rappen": own_total,
-        "covered_p25": _percentile(covered, 0.25),
-        "covered_p50": _percentile(covered, 0.50),
         "paid_on_time_p25": _percentile(paid, 0.25),
         "paid_on_time_p50": _percentile(paid, 0.50),
     }
@@ -1879,7 +1884,7 @@ def _monte_carlo_goal_summary(
                     shortfall_p25 = scope_result["paid_on_time_p25"]
                 else:
                     success_rate_pct = int(round(sum(1 for value in scaled_values if value >= target) / max(1, len(scaled_values)) * 100))
-                    funded_ratio_p50 = round(p50 / target, 4)
+                    funded_ratio_p50 = round(max(0.0, p50 / target), 4)
                 funded_ratio_pct = max(0, min(200, int(round(funded_ratio_p50 * 100))))
                 score = _compute_goal_score(
                     success_rate_pct=success_rate_pct,
@@ -1902,12 +1907,17 @@ def _monte_carlo_goal_summary(
             target = max(1, int(target))
             if scope_result is not None:
                 # K-01: Einmalziel nach den Abfluessen hoeher priorisierter Ziele.
+                # Auflage Abnahme 15.12.: Deckungsgrad wie beim Zahlungsstrom
+                # = bei Faelligkeit bezahlt / faellig (0..100 %). Vorher
+                # Scope-Wert plus eigene Zahlung: bei einem Defizit aus
+                # anderen Abfluessen negativ (-2.67) und der Fehlbetrag
+                # groesser als das Ziel (1.1 Mio. bei 300'000).
                 success_rate_pct = scope_result["success_rate_pct"]
-                funded_ratio_p50 = round(scope_result["covered_p50"] / target, 4)
-                shortfall_p25 = scope_result["covered_p25"]
+                funded_ratio_p50 = round(min(1.0, scope_result["paid_on_time_p50"] / target), 4)
+                shortfall_p25 = scope_result["paid_on_time_p25"]
             else:
                 success_rate_pct = int(round(sum(1 for value in scaled_values if value >= target) / max(1, len(scaled_values)) * 100))
-                funded_ratio_p50 = round(p50 / target, 4)
+                funded_ratio_p50 = round(max(0.0, p50 / target), 4)
             funded_ratio_pct = max(0, min(200, int(round(funded_ratio_p50 * 100))))
             score = _compute_goal_score(
                 success_rate_pct=success_rate_pct,
@@ -2041,6 +2051,9 @@ def _monte_carlo_goal_summary(
             if outside_simulation_horizon
             else max(0, int(target) - int(p25 if shortfall_p25 is None else shortfall_p25))
         )
+        if goal_type in ("Einmalige_Ausgabe", "Wiederkehrende_Ausgabe", "Pensionsausgabe"):
+            # Ein Ausgabenziel kann hoechstens um den faelligen Betrag verfehlt werden.
+            pessimistic_shortfall_rappen = min(max(0, int(target)), pessimistic_shortfall_rappen)
 
     return {
         "goal_id": goal.id,
@@ -2649,7 +2662,11 @@ def _run_allocation_monte_carlo(
                     total_target_deficit += _deduct_amount_from_bucket_values(
                         total_target_values, target_tax_paid,
                     )
-                target_replaced_tax = wealth_tax_contract.replaced_tax_rappen(tax_year, current=False)
+                # Auflage Abnahme 15.12.: SOLL mit derselben Steuerbasis wie
+                # IST -- inklusive Reservekonto (Kontostand zu Jahresbeginn).
+                target_replaced_tax = wealth_tax_contract.replaced_tax_rappen(
+                    tax_year, current=False, reserve_rappen=reserve_balance[tax_year],
+                )
                 current_replaced_tax = wealth_tax_contract.replaced_tax_rappen(tax_year, current=True)
 
             # DECUM-DEFICIT-001: each path passes its OWN outstanding deficit
@@ -2894,7 +2911,11 @@ def _run_allocation_monte_carlo(
         target_depletion_offsets = _depletion_offsets_from_columns(target_fan_by_year, target_start_flags)
         current_depletion_offsets = _depletion_offsets_from_columns(current_fan_by_year, current_start_flags)
 
-    target_terminal_values = target_by_year[-1]
+    # Auflage Abnahme 15.12.: das Verlustrisiko ("Anteil der Verlaeufe unter
+    # Startwert") liest denselben Plan-Scope wie Faecher und Verzehrrisiko.
+    # Vorher der Pfad ohne Zielabfluesse: 0 % Verlustrisiko bei einem Faecher,
+    # der auf -200'000 endet.
+    target_terminal_values = target_fan_by_year[-1]
     economic_target_start = target_start_total + reserve_balance[0]
     downside_probability_pct = int(round(sum(1 for value in target_terminal_values if value < economic_target_start) / max(1, len(target_terminal_values)) * 100))
 
