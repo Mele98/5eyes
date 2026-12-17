@@ -218,3 +218,62 @@ def test_mortgage_correction_uses_the_same_rounding_as_the_cashflow_share():
         assert valuation_year_months(2026) == 1
         assert valuation_year_months(2027) == 12
         assert valuation_year_months(None) == 12
+
+
+# ---------------------------------------------------------------------------
+# Auflage Abnahme 15.12.: Hypothekenschuld sinkt im Stichtagsjahr nur um den
+# bezahlten Anteil (Immobilien-Gate eingeschaltet)
+# ---------------------------------------------------------------------------
+
+
+def _foundation(position, monkeypatch, *, stichtag=STICHTAG, start_year=2026, years=3):
+    import core.property_gate as gate
+    import services.portfolio_engine as pe
+
+    monkeypatch.setattr(gate, "PROPERTY_ADVANCED_FEATURES_ENABLED", True)
+    with bound_valuation_date(stichtag):
+        return pe._build_external_foundation_projection([position], horizon_years=years, start_year=start_year)
+
+
+def test_direct_amortization_lowers_the_debt_by_the_paid_share_in_the_valuation_year(monkeypatch):
+    # Hypothek 800'000, direkte Amortisation 12'000/Jahr, Stichtag 14.12.2026:
+    # bezahlt wird 2026 nur 12'000 x 1/12 = 1'000 -> Schuld Ende 2026 799'000,
+    # danach 12'000 je Jahr. Vorher 788'000: 11'000 Phantomvermoegen.
+    position = _mortgage(800_000, amortization_chf=12_000, amortization_type="Direkt")
+    foundation = _foundation(position, monkeypatch)
+    assert foundation["liability_series_rappen"] == [80_000_000, 79_900_000, 78_700_000, 77_500_000]
+    # Cashflow und Schuldabbau sind deckungsgleich: Tilgung ist vermoegensneutral.
+    paid = [-value for value in _series(derive_wealth_cashflows([position]), 3)]
+    debt = foundation["liability_series_rappen"]
+    assert paid == [debt[i] - debt[i + 1] for i in range(3)] == [100_000, 1_200_000, 1_200_000]
+
+
+def test_direct_amortization_on_the_first_of_january_and_without_start_year_is_a_full_year(monkeypatch):
+    position = _mortgage(800_000, amortization_chf=12_000, amortization_type="Direkt")
+    full = [80_000_000, 78_800_000, 77_600_000, 76_400_000]
+    assert _foundation(position, monkeypatch, stichtag=date(2026, 1, 1))["liability_series_rappen"] == full
+    # Projektion ab einem Folgejahr / Kalenderjahr-Ansicht ohne Startjahr: volle Jahre.
+    assert _foundation(position, monkeypatch, start_year=2027)["liability_series_rappen"] == full
+    assert _foundation(position, monkeypatch, start_year=None)["liability_series_rappen"] == full
+
+
+def test_indirect_amortization_grows_the_pledged_asset_by_the_paid_share(monkeypatch):
+    # Indirekt: die Schuld bleibt, das verpfaendete Vorsorgeguthaben waechst um
+    # genau das, was als Cashflow abfliesst (1'000 im Stichtagsjahr, dann 12'000).
+    position = _mortgage(800_000, amortization_chf=12_000, amortization_type="Indirekt (Säule 3a)")
+    foundation = _foundation(position, monkeypatch)
+    assert foundation["liability_series_rappen"] == [80_000_000] * 4
+    assert foundation["pledged_asset_series_rappen"] == [0, 100_000, 1_300_000, 2_500_000]
+
+
+def test_interest_schedule_uses_the_debt_after_the_pro_rata_amortization():
+    from services.wealth_cashflows import amortized_principal_rappen, mortgage_interest_schedule
+
+    assert [amortized_principal_rappen(1_200_000, y, 1) for y in range(4)] == [0, 100_000, 1_300_000, 2_500_000]
+    assert [amortized_principal_rappen(1_200_000, y) for y in range(3)] == [0, 1_200_000, 2_400_000]
+    common = dict(debt_rappen=80_000_000, rate_bps=160, amortization_rappen=1_200_000,
+                  amortization_type="Direkt", horizon_years=3, start_year=2026)
+    # Schuld zu Jahresbeginn 800'000 / 799'000 / 787'000 -> Zins 12'800 / 12'784 / 12'592.
+    assert mortgage_interest_schedule(**common, first_year_months=1) == [1_280_000, 1_278_400, 1_259_200]
+    # Kalenderjahr-Ansicht unveraendert: 800'000 / 788'000 / 776'000.
+    assert mortgage_interest_schedule(**common) == [1_280_000, 1_260_800, 1_241_600]

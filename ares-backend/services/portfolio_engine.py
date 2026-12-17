@@ -1032,6 +1032,7 @@ def _build_external_foundation_projection(
         outstanding, pledged = amortization_balance_series(
             amortization_mode, value, amortization, horizon=horizon,
             start_year=start_year, retirement_year=getattr(mandate, "retirement_year", None),
+            first_year_months=valuation_year_months(start_year),  # H285-01: Stichtagsjahr anteilig
         )
         for year in range(horizon + 1):
             liability_series[year] += outstanding[year]

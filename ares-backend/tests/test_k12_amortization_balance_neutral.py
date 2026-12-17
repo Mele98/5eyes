@@ -33,10 +33,17 @@ def _mortgage(amort_type, debt=60_000_00, annual=10_000_00):
 
 def _cash_out(position, horizon, start_year, retirement_year):
     base = sum(d.amount_rappen for d in derive_wealth_cashflows([position]) if d.label.startswith("Amortisation"))
+    # Integration K-12 x H285-01: im Stichtagsjahr fliesst nur der Restjahres-Anteil ab
+    # (Posten und Korrekturserie); die Bilanzseite muss genau diesem Abfluss entsprechen.
+    from services.cashflow_timeline import valuation_year_months
+    from services.wealth_cashflows import _first_year_share
+
+    months = valuation_year_months(start_year)
     adj = mortgage_amortization_adjustment_series(
         [position], horizon, start_year=start_year, retirement_year=retirement_year,
+        first_year_months=months,
     )
-    return [base - a for a in adj]
+    return [(_first_year_share(base, months) if i == 0 else base) - a for i, a in enumerate(adj)]
 
 
 @pytest.mark.parametrize(
