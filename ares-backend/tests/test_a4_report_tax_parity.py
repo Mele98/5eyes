@@ -441,7 +441,12 @@ def _digest(result: dict) -> str:
 # liefert derselbe Stand wieder 613390a5.... Die K-01-Auflage (#993,
 # Einmalziele) und die A-4-Auflage (Reservekonto) aendern hier nichts (keine
 # Einmalziele, kein Steuervertrag).
-PRE_A4_DIGEST = "c4edcfdb848b08bf5b04eeda1979ddbbb7389ff1e69643950030b0a1d2a45473"
+# Integration K-25a (#1023) x A-4: K-25a weist den risikofreien Satz der Sharpe-Ratio aus
+# und fuegt dem Ergebnis genau zwei Schluessel hinzu (``risk_free_bps``,
+# ``risk_free_source``); sonst ist das Ergebnis schluesselgleich (Vergleich der Ergebnisse
+# vor/nach dem Merge von #1023 und am Kopf: nur diese zwei, danach nur
+# ``target_downside_probability_pct`` aus der A-3-Auflage). PR-Kette allein: c4edcfdb...a2a45473.
+PRE_A4_DIGEST = "37fc4acf74478926e1f6ecfe8bf1f564ce60c86b754fe9b85885c68a6e4c4b79"
 
 
 def test_without_contract_results_are_bit_identical_to_before():
