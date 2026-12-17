@@ -244,7 +244,7 @@ def test_probe_is_handed_over_raw_and_masked_at_the_single_opening_site():
     assert 'backup_engine._open_connection(' in source
     assert 'f"file:{probe.as_posix()}?mode=ro", uri=True' in source
     assert "_escape_file_uri(path_or_uri)" in inspect.getsource(backup_mod._open_connection)
-    raw = "file:C:/Users/x/Temp #1/ares-restore-check-ab/probe.db?mode=ro"
+    raw = "file:C:/a/Temp #1/ares-restore-check-ab/probe.db?mode=ro"
     escaped, expected = backup_mod._escape_file_uri(raw)
-    assert escaped == "file:///C:/Users/x/Temp%20%231/ares-restore-check-ab/probe.db?mode=ro"
-    assert expected == Path("C:/Users/x/Temp #1/ares-restore-check-ab/probe.db")
+    assert escaped == "file:///C:/a/Temp%20%231/ares-restore-check-ab/probe.db?mode=ro"
+    assert expected == Path("C:/a/Temp #1/ares-restore-check-ab/probe.db")
