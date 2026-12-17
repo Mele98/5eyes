@@ -351,3 +351,173 @@ def test_optimizer_context_evaluates_a_wealth_goal_with_the_reserve_account():
 
     assert probability(None) == 0.0
     assert probability(_floor_ledger().balance_series(HORIZON)) == 1.0
+
+
+# ---------------------------------------------------------------------------
+# Auflage unabhaengige Abnahme 15.12.: Screen, Zertifikat und Zielfunktion
+# lesen dieselbe Groesse (REJECTED-Befund zu A-11)
+# ---------------------------------------------------------------------------
+
+
+def _screen_case(target=990_000_00, **extra):
+    """800'000 investiert + 200'000 dauerhaftes Reservekonto, einziges Ziel
+    Vermoegen Ende 2028, kein Ausgabenziel: Scope = gemeinsamer Pfad
+    (``_scope_differs`` False). 100 % Liquiditaet (0.5 % Rendite/Vola) ergibt
+    rund 1 Mio. >= 990'000 auf jedem Pfad; ohne Reservekonto rund 800'000."""
+    from mortality.test_optimizer_context import _MockCMA, _MockHouseMatrixRow
+    from services.optimizer import solver
+
+    context = solver.build_optimizer_context(
+        cma=_MockCMA(), goals=[_wealth_2028(wealth=target)], house_matrix_row=_MockHouseMatrixRow(),
+        score_x10=50, advisory_wealth_rappen=START - RESERVE, cashflow_series_rappen=[0] * HORIZON,
+        horizon_years=HORIZON, n_paths=200, seed=42,
+        reserve_balance_series_rappen=_floor_ledger().balance_series(HORIZON), **extra,
+    )
+    liquidity = solver._weights_bps_to_array(
+        {bucket: (10_000 if bucket == "liquidity" else 0) for bucket in solver.BUCKET_ORDER}
+    )
+    return solver, context, liquidity
+
+
+def test_reachability_screen_reads_the_same_wealth_as_the_objective():
+    """Reproducer der Abnahme: Zielfunktion 1.0, Screen vorher 0.28 /
+    ``reachable`` False / «Revision empfohlen»."""
+    from services.optimizer.goal_reachability import goal_reachability_screen
+    from services.optimizer.objective import goal_probability_per_path
+    from services.optimizer.priority_scope import _scope_differs
+
+    solver, context, liquidity = _screen_case()
+    goal = context.liabilities[0]
+    assert not _scope_differs(goal)
+    wealth, scopes = solver._simulate_context_scope_wealth(context, liquidity)
+    objective = float(goal_probability_per_path(
+        wealth, goal, context.advisory_wealth_rappen, scope_wealth=scopes,
+    ).mean())
+    assert objective == 1.0
+    from services.optimizer.goal_reachability import _build_screening_context
+
+    screening_context, _seed, _hash = _build_screening_context(context)
+    for row in (goal_reachability_screen(context)["goals"][0], context.goal_reachability["goals"][0]):
+        assert row["reachable"] is True and row["tau_reachable"] is True, row  # vorher False
+        assert row["revision_suggested"] is False, row  # vorher True
+        assert row["status"] != "not_found_reachable_in_screen_set", row
+        # Screen = Zielfunktion am selben Punkt des Screening-Wuerfels (der
+        # Screen bricht ab, sobald tau erreicht ist; vorher hoechstens 0.28).
+        best = np.asarray(row["best_candidate_bps"], dtype=np.float64) / 10000.0
+        s_wealth, s_scopes = solver._simulate_context_scope_wealth(screening_context, best)
+        at_best = float(goal_probability_per_path(
+            s_wealth, goal, screening_context.advisory_wealth_rappen, scope_wealth=s_scopes,
+        ).mean())
+        assert row["max_probability"] == pytest.approx(at_best, abs=1e-12), row
+        assert row["max_probability"] >= 0.8, row
+
+
+def test_reachability_certificate_reads_the_same_wealth_as_the_objective():
+    """Das Zertifikat (lokale Suche) bewertet denselben Punkt auf dem
+    Screening-Wuerfel wie die Zielfunktion: mit Reservekonto 1.0, vorher der
+    rohe Pfad ohne Reservekonto (0.0 an diesem Punkt)."""
+    from services.optimizer.goal_reachability import _build_screening_context, certify_goal_reachability
+    from services.optimizer.objective import goal_probability_per_path
+
+    solver, context, liquidity = _screen_case()
+    goal = context.liabilities[0]
+    screening_context, _seed, cube_hash = _build_screening_context(context)
+    wealth, scopes = solver._simulate_context_scope_wealth(screening_context, liquidity)
+    objective = float(goal_probability_per_path(
+        wealth, goal, screening_context.advisory_wealth_rappen, scope_wealth=scopes,
+    ).mean())
+    certificate = certify_goal_reachability(
+        context, screening_context, goal, [liquidity], tau=0.8, cube_hash=cube_hash,
+    )
+    assert objective == 1.0
+    assert certificate["max_probability"] == objective
+    assert certificate["status"] == "reachable"
+
+
+def test_screen_without_reserve_account_is_unchanged_and_still_unreachable():
+    """Gegenprobe: dasselbe Ziel ohne Reservekonto bleibt am 100-%-Liquiditaet-
+    Punkt unerreicht -- der Fix zaehlt nur, was da ist."""
+    from mortality.test_optimizer_context import _MockCMA, _MockHouseMatrixRow
+    from services.optimizer import solver
+    from services.optimizer.objective import goal_probability_per_path
+
+    context = solver.build_optimizer_context(
+        cma=_MockCMA(), goals=[_wealth_2028(wealth=990_000_00)], house_matrix_row=_MockHouseMatrixRow(),
+        score_x10=50, advisory_wealth_rappen=START - RESERVE, cashflow_series_rappen=[0] * HORIZON,
+        horizon_years=HORIZON, n_paths=200, seed=42,
+    )
+    liquidity = solver._weights_bps_to_array(
+        {bucket: (10_000 if bucket == "liquidity" else 0) for bucket in solver.BUCKET_ORDER}
+    )
+    wealth, scopes = solver._simulate_context_scope_wealth(context, liquidity)
+    goal = context.liabilities[0]
+    assert float(goal_probability_per_path(
+        wealth, goal, context.advisory_wealth_rappen, scope_wealth=scopes,
+    ).mean()) == 0.0
+    assert scopes.for_goal(goal) is wealth  # kein Reservekonto: dasselbe Pfad-Objekt
+
+
+def test_priority_protected_wealth_paths_counts_the_reserve_account_without_a_scope():
+    from services.optimizer.objective import _priority_protected_wealth_paths
+
+    goal = _liability("wealth_at_t")
+    joint, scopes = _scopes([goal], balance=(200, 200, 200, 200))
+    paths, replayed = _priority_protected_wealth_paths(joint, goal, scope_wealth=scopes)
+    assert replayed is False
+    assert np.array_equal(paths, np.asarray(joint) + 200)
+    assert paths is scopes.for_goal(goal)
+    # Ohne Kontext bleibt es der uebergebene Pfad.
+    plain = np.ones((2, 4))
+    assert _priority_protected_wealth_paths(plain, goal)[0] is plain
+
+
+# ---------------------------------------------------------------------------
+# Auflage Abnahme 15.12. (A-4): Reservekonto mit derselben Steuerbasis im Solver
+# ---------------------------------------------------------------------------
+
+
+def test_solver_charges_the_reserve_account_tax_like_the_report():
+    """ZH 35 bps, 800'000 investiert + 200'000 dauerhaftes Reservekonto,
+    Rendite 0. Von Hand wie im Bericht (#1040):
+    Jahr 1: 800'000 x 0.9965 - 200'000 x 0.0035 = 797'200 - 700 = 796'500,
+            + Konto 200'000 = 996'500.00
+    Jahr 2: 796'500 x 0.9965 - 700 + 200'000 = 993'012.25
+    Vorher 997'200.00 / 994'409.80 (Reservekonto unversteuert)."""
+    from mortality.test_optimizer_context import _MockCMA, _MockHouseMatrixRow
+    from services.optimizer import solver
+    from services.optimizer.scenario_engine import reserve_account_tax_series_rappen, simulate_wealth_paths
+    from services.tax.regimes.ch import CHTaxRegime
+    from test_a4_report_tax_parity import _contract
+
+    zh = CHTaxRegime.for_canton("ZH")
+    balance = _floor_ledger().balance_series(HORIZON)
+    tax_kwargs = dict(tax_regime=zh, base_calendar_year=2026, mandate_age_at_start=60)
+    series = reserve_account_tax_series_rappen(balance, horizon_years=HORIZON, **tax_kwargs)
+    assert series == [70_000] * HORIZON  # 200'000 x 0.35 % = 700 CHF je Jahr
+    # dieselbe Rechnung wie der Steuervertrag des Berichts
+    assert series == [_contract().reserve_account_tax_rappen(t, balance[t]) for t in range(HORIZON)]
+    assert reserve_account_tax_series_rappen(balance, horizon_years=HORIZON) == [0] * HORIZON
+    assert reserve_account_tax_series_rappen((), horizon_years=HORIZON, **tax_kwargs) == [0] * HORIZON
+
+    # Verdrahtung: der Solver-Kontext traegt die Steuer als Abfluss.
+    common = dict(
+        cma=_MockCMA(), goals=[_wealth_2028(wealth=990_000_00)], house_matrix_row=_MockHouseMatrixRow(),
+        score_x10=50, advisory_wealth_rappen=START - RESERVE, cashflow_series_rappen=[0] * HORIZON,
+        horizon_years=HORIZON, n_paths=50, seed=42,
+    )
+    taxed = solver.build_optimizer_context(**common, reserve_balance_series_rappen=balance, **tax_kwargs)
+    assert list(taxed.cashflow_series_rappen) == [-70_000] * HORIZON
+    assert list(solver.build_optimizer_context(**common, **tax_kwargs).cashflow_series_rappen) == [0] * HORIZON
+    assert list(solver.build_optimizer_context(
+        **common, reserve_balance_series_rappen=balance).cashflow_series_rappen) == [0] * HORIZON
+
+    # Nachrechnung auf dem Solver-Kern (Rendite 0) mit genau dieser Serie.
+    weights = np.full(N_BUCKETS, 1.0 / N_BUCKETS)
+    returns = np.ones((1, HORIZON, N_BUCKETS))
+    wealth = simulate_wealth_paths(
+        initial_wealth_rappen=START - RESERVE, weights=weights, return_paths=returns,
+        cashflow_series_rappen=list(taxed.cashflow_series_rappen), tax_regime=zh,
+        base_calendar_year=2026, mandate_age_at_start=60,
+    )
+    economic = [float(wealth[0, c]) + balance[c] for c in range(3)]
+    assert economic == pytest.approx([100_000_000, 99_650_000, 99_301_225], abs=1)
