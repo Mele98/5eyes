@@ -47,6 +47,7 @@ from services.wealth_position_semantics import (
     require_plausible_property_expected_return,
     require_supported_mortgage_amortization,
     require_supported_position_assignment,
+    require_valid_changed_inputs,
 )
 
 router = APIRouter(tags=["Vermögen & Ziele"])
@@ -92,10 +93,22 @@ def _validate_position_projection_or_422(
 
 
 def _require_known_currency_or_422(db: Session, currency) -> None:
-    """H285-15: nur Waehrungen, die die Oberflaeche anbietet (Ersatzkurs oder
-    erfasster Kurs); nur beim Schreiben."""
+    """H285-15: nur von Ares gefuehrte Waehrungen (ISO-Waehrung der
+    Rundungstabelle oder aktuell erfasster Kurs; ein blosser Ersatzkurs genuegt
+    nicht, siehe require_known_currency). Beim Anlegen immer, beim Update nur
+    bei geaenderter Waehrung (_require_valid_changed_inputs_or_422)."""
     try:
         require_known_currency(db, currency)
+    except WealthPositionSemanticsError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+def _require_valid_changed_inputs_or_422(db: Session, existing, updates: dict, kind: str) -> None:
+    """H285-15 (Auflage 15.12.): Eingaberegeln beim Update nur fuer Felder, die
+    sich gegenueber der gespeicherten Zeile aendern -- die Maske sendet immer
+    alle Felder; ein unveraenderter Altwert sperrt nicht."""
+    try:
+        require_valid_changed_inputs(db, existing, updates, kind=kind)
     except WealthPositionSemanticsError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -1139,8 +1152,7 @@ def update_wealth_position(
     ).first()
     if not wp:
         raise HTTPException(status_code=404, detail="Vermögensposition nicht gefunden")
-    if "currency" in updates:
-        _require_known_currency_or_422(db, updates["currency"])
+    _require_valid_changed_inputs_or_422(db, wp, updates, "position")
     _validate_position_projection_or_422(
         wp.position_type,
         updates.get("assignment", wp.assignment),
@@ -1339,8 +1351,7 @@ def update_cashflow(
     ).first()
     if not cf:
         raise HTTPException(status_code=404, detail="Cashflow nicht gefunden")
-    if "currency" in updates:
-        _require_known_currency_or_422(db, updates["currency"])
+    _require_valid_changed_inputs_or_422(db, cf, updates, "cashflow")
     updates = _normalize_cashflow_payload(updates, cf)
     _validate_no_mortgage_amortization_double_count(client_id, updates, db, existing=cf)
     for field, value in updates.items():
@@ -1558,6 +1569,7 @@ def update_goal(
     ).first()
     if not goal:
         raise HTTPException(status_code=404, detail="Ziel nicht gefunden")
+    _require_valid_changed_inputs_or_422(db, goal, updates, "goal")
     updates = _normalize_goal_payload(updates, goal)
     _validate_goal_link(mandate.client_id, updates, db)
     new_rank = updates.get("rank")

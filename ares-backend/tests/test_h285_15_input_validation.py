@@ -5,7 +5,9 @@ Zahlungsstrom 10^16 Rappen, Renditeziel 500 %, Ziel-Horizont 500 Jahre
 (generische Datenbankmeldung). Jetzt: 422 mit deutscher Meldung. Zukuenftiges
 Bewertungsdatum und Hypothekarzins bis 100 % bleiben zulaessig (bestehende
 Fachentscheide PROPERTY-VALUATION-001 / MORTGAGE-TERMS-001, User 2026-09-16). Alte Zeilen mit solchen Werten bleiben
-lesbar und bearbeitbar (Pruefung nur auf den gesendeten Feldern).
+lesbar und bearbeitbar: ein Update prueft die Regeln nur auf Feldern, deren
+Wert sich gegenueber der gespeicherten Zeile aendert -- die Masken senden beim
+Speichern immer alle Felder (Auflage der unabhaengigen Abnahme 15.12.2026).
 
 Alle Werte sind synthetische Testwerte.
 """
@@ -171,3 +173,93 @@ def test_legacy_rows_with_such_values_still_load_and_stay_editable(api, advisor_
     assert renamed.status_code == 200, renamed.text[:300]
     relabeled = api.put(f"/clients/{client_id}/wealth-positions/wp-legacy", json={"label": "Hypothek alt"})
     assert relabeled.status_code == 200, relabeled.text[:300]
+
+
+def _legacy_rows(session_factory, client_id, mandate_id):
+    with session_factory() as db:
+        db.add(WealthPosition(
+            id="wp-hkd", client_id=client_id, label="Depot HK", position_type="Depot",
+            assignment="Anderes Vermögen", current_value_rappen=100_000_00, currency="HKD",
+            is_active=1, created_at=NOW, updated_at=NOW,
+        ))
+        db.add(WealthPosition(
+            id="wp-cny", client_id=client_id, label="", position_type="Depot",
+            assignment="Anderes Vermögen", current_value_rappen=50_000_00, currency="CNY",
+            is_active=1, created_at=NOW, updated_at=NOW,
+        ))
+        db.add(Cashflow(
+            id="cf-sgd", client_id=client_id, cashflow_type="Income", label="Miete SG",
+            amount_rappen=10_000_00, currency="SGD", frequency="jährlich", nature="wiederkehrend",
+            is_active=1, created_at=NOW, updated_at=NOW,
+        ))
+        db.add(Cashflow(
+            id="cf-huge", client_id=client_id, cashflow_type="Income", label="Altbetrag",
+            amount_rappen=10 ** 16, currency="chf", frequency="jährlich", nature="wiederkehrend",
+            is_active=1, created_at=NOW, updated_at=NOW,
+        ))
+        db.add(Goal(
+            id="goal-legacy", mandate_id=mandate_id, client_id=client_id, goal_family="Rendite",
+            goal_type="Renditeziel", label="Altziel", rank=5, target_return_bps=50_000,
+            horizon_years=20, hardness="Primär", goal_scope="Beratungsvermögen", value_mode="nominal",
+            is_active=1, is_ongoing=0, probability_pct=100, created_at=NOW, updated_at=NOW,
+        ))
+        db.commit()
+
+
+def test_mask_payload_with_unchanged_legacy_currency_saves(api, advisor_user, session_factory):
+    """Reproducer der Abnahme: die Maske sendet die (unveraenderte) Waehrung
+    der Altzeile bei jedem Speichern mit -- neuer Betrag ergibt 200, nicht 422."""
+    client_id, mandate_id = _ids(api, advisor_user)
+    _legacy_rows(session_factory, client_id, mandate_id)
+    position = api.put(f"/clients/{client_id}/wealth-positions/wp-hkd", json={
+        "label": "Depot HK", "position_type": "Depot", "assignment": "Anderes Vermögen",
+        "currency": "HKD", "current_value_rappen": 120_000_00, "notes": None})
+    assert position.status_code == 200, position.text[:400]
+    assert (position.json()["currency"], position.json()["current_value_rappen"]) == ("HKD", 120_000_00)
+    cashflow = api.put(f"/clients/{client_id}/cashflows/cf-sgd", json={
+        "cashflow_type": "Income", "label": "Miete SG", "amount_rappen": 11_000_00,
+        "gross_amount_rappen": None, "tax_amount_rappen": None, "currency": "SGD",
+        "frequency": "jährlich", "nature": "wiederkehrend", "valid_from": None, "valid_until": None})
+    assert cashflow.status_code == 200, cashflow.text[:400]
+    assert (cashflow.json()["currency"], cashflow.json()["amount_rappen"]) == ("SGD", 11_000_00)
+    # Leere Alt-Bezeichnung plus Altwaehrung: nur der Betrag aendert.
+    unnamed = api.put(f"/clients/{client_id}/wealth-positions/wp-cny", json={
+        "label": "", "currency": "CNY", "current_value_rappen": 60_000_00})
+    assert unnamed.status_code == 200, unnamed.text[:400]
+
+
+def test_mask_payload_with_other_unchanged_legacy_values_saves(api, advisor_user, session_factory):
+    """Gleiches Muster fuer die uebrigen Regeln dieses PR: Altbetrag, Altschreibweise
+    der Waehrung und Alt-Zielrendite sperren nicht, solange sie unveraendert mitkommen."""
+    client_id, mandate_id = _ids(api, advisor_user)
+    _legacy_rows(session_factory, client_id, mandate_id)
+    cashflow = api.put(f"/clients/{client_id}/cashflows/cf-huge", json={
+        "cashflow_type": "Income", "label": "Altbetrag umbenannt", "amount_rappen": 10 ** 16,
+        "currency": "chf", "frequency": "jährlich", "nature": "wiederkehrend"})
+    assert cashflow.status_code == 200, cashflow.text[:400]
+    assert cashflow.json()["label"] == "Altbetrag umbenannt"
+    goal = api.put(f"/mandates/{mandate_id}/goals/goal-legacy", json={
+        "goal_family": "Rendite", "goal_type": "Renditeziel", "label": "Altziel neu",
+        "target_return_bps": 50_000, "horizon_years": 20, "hardness": "Primär"})
+    assert goal.status_code == 200, goal.text[:400]
+    assert (goal.json()["label"], goal.json()["target_return_bps"]) == ("Altziel neu", 50_000)
+
+
+def test_changed_values_on_legacy_rows_are_still_checked(api, advisor_user, session_factory):
+    """Die Lockerung gilt nur fuer unveraenderte Werte: jede Aenderung auf einen
+    unzulaessigen Wert bleibt gesperrt (auch von einem Altwert aus)."""
+    client_id, mandate_id = _ids(api, advisor_user)
+    _legacy_rows(session_factory, client_id, mandate_id)
+    _assert_422(api.put(f"/clients/{client_id}/wealth-positions/wp-hkd", json={"currency": "SGD"}), "nicht erfasst")
+    _assert_422(api.put(f"/clients/{client_id}/wealth-positions/wp-hkd", json={"currency": "hkd"}), "Grossbuchstaben")
+    _assert_422(api.put(f"/clients/{client_id}/wealth-positions/wp-hkd", json={"label": "  "}), "Bezeichnung")
+    _assert_422(api.put(f"/clients/{client_id}/cashflows/cf-sgd", json={"currency": "HKD"}), "nicht erfasst")
+    _assert_422(api.put(f"/clients/{client_id}/cashflows/cf-sgd", json={"label": ""}), "Bezeichnung")
+    _assert_422(api.put(f"/clients/{client_id}/cashflows/cf-huge", json={"amount_rappen": 10 ** 16 + 1}),
+                "100 Milliarden")
+    _assert_422(api.put(f"/clients/{client_id}/cashflows/cf-huge", json={"currency": "Chf"}), "Grossbuchstaben")
+    _assert_422(api.put(f"/mandates/{mandate_id}/goals/goal-legacy", json={"target_return_bps": 60_000}), "20 %")
+    _assert_422(api.put(f"/mandates/{mandate_id}/goals/goal-legacy", json={"horizon_years": 500}), "100 Jahre")
+    _assert_422(api.put(f"/mandates/{mandate_id}/goals/goal-legacy", json={"label": " "}), "Bezeichnung")
+    # Wechsel auf eine gefuehrte Waehrung bleibt moeglich.
+    assert api.put(f"/clients/{client_id}/wealth-positions/wp-hkd", json={"currency": "USD"}).status_code == 200
