@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import logging
 import sys
+import threading
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -24,6 +26,26 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 
 logger = logging.getLogger(__name__)
+
+# E-4 (Audit H-284, Lastprobe): ReportLab ist nicht threadsicher. Die
+# registrierten TrueType-Schriften sind prozessweit EIN Objekt je Schrift; beim
+# Einbetten (``TTFontFile.makeSubset`` am Ende von ``doc.build``) liest jedes
+# Dokument die Glyphen ueber denselben Lesezeiger (``_pos``) dieses Objekts.
+# Zwei PDF-Anfragen in zwei Threads des Webservers verstellten sich den Zeiger
+# gegenseitig: live ein 500 (``IndexError`` in ``makeSubset``) bei 8
+# gleichzeitigen Beratungsberichten -- oder, ohne Fehler, eine eingebettete
+# Schrift mit Glyphen von der falschen Stelle der Schriftdatei. Jeder
+# ReportLab-Bau laeuft deshalb unter dieser einen Sperre. Der Bau ist reine
+# Python-Rechenzeit (GIL), die Sperre kostet keinen Durchsatz. RLock: ein Bau
+# darf im selben Thread einen weiteren ausloesen.
+_PDF_BUILD_LOCK = threading.RLock()
+
+
+@contextmanager
+def exclusive_pdf_build():
+    """Hoechstens ein ReportLab-Dokumentenbau gleichzeitig je Prozess."""
+    with _PDF_BUILD_LOCK:
+        yield
 
 
 FONT_DIR_RELATIVE = Path("assets") / "fonts"
