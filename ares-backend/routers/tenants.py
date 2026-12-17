@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 
 from config import settings
 from database import (
+    DEPLOYMENT_MANIFEST_ACTION,
     DEPLOYMENT_MANIFEST_TABLE,
     DEPLOYMENT_MODE_CHANGED,
     TenantDeploymentError,
@@ -36,7 +37,7 @@ from database import (
     current_deployment_mode,
     get_db,
     new_uuid,
-    session_for_engine,
+    operator_session_for_engine,
 )
 from models.client_login import ClientLogin
 from models.clients import Client
@@ -540,7 +541,10 @@ def assign_user_to_tenant(
 # ohnehin importiert) haelt der Start den Modus unveraenderlich: ein Wechsel von
 # deployment_mode verlangt deployment_mode_change_confirmation="<alt>-><neu>" und
 # wird im hash-verketteten Audit-Manifest (audit_log, table_name=
-# 'deployment_manifest') als DEPLOYMENT_MODE_CHANGED festgehalten.
+# 'deployment_manifest', field_name='deployment_mode') festgehalten.
+# E-4 (Audit H-284): Aktion des Eintrags ist DEPLOYMENT_MANIFEST_ACTION
+# ('UPDATE'); DEPLOYMENT_MODE_CHANGED bleibt der Sperrcode des Startabbruchs.
+# Gelesen und geschrieben wird im Operator-Bypass (Start ohne Benutzer).
 _startup_logger = logging.getLogger(__name__)
 
 
@@ -549,10 +553,11 @@ def recorded_deployment_mode(db: Session) -> str | None:
     die Instanz laeuft seit Beginn im Default single_company)."""
     row = db.execute(
         text(
-            "SELECT new_value FROM audit_log WHERE table_name = :t AND action = :a "
-            "ORDER BY created_at DESC, id DESC LIMIT 1"
+            "SELECT new_value FROM audit_log WHERE table_name = :t AND field_name = 'deployment_mode' "
+            "AND action IN (:a, :legacy) ORDER BY created_at DESC, id DESC LIMIT 1"
         ),
-        {"t": DEPLOYMENT_MANIFEST_TABLE, "a": DEPLOYMENT_MODE_CHANGED},
+        # :legacy -- Datenbanken ohne CHECK (nur Tests mit create_all) trugen den Sperrcode als Aktion.
+        {"t": DEPLOYMENT_MANIFEST_TABLE, "a": DEPLOYMENT_MANIFEST_ACTION, "legacy": DEPLOYMENT_MODE_CHANGED},
     ).first()
     return row[0] if row is not None else None
 
@@ -562,7 +567,7 @@ def enforce_deployment_mode_at_startup(target_engine: Engine | None = None) -> N
     Bestaetigung und Audit-Eintrag, danach Firmenzahl pruefen. Jeder Verstoss
     bricht den Start mit typisiertem Fehler ab."""
     mode = current_deployment_mode()
-    with session_for_engine(target_engine) as db:
+    with operator_session_for_engine(target_engine) as db:
         recorded = recorded_deployment_mode(db) or "single_company"
         if mode != recorded:
             expected = f"{recorded}->{mode}"
@@ -582,7 +587,7 @@ def enforce_deployment_mode_at_startup(target_engine: Engine | None = None) -> N
                 user_name="System (Start)",
                 table_name=DEPLOYMENT_MANIFEST_TABLE,
                 record_id="deployment_mode",
-                action=DEPLOYMENT_MODE_CHANGED,
+                action=DEPLOYMENT_MANIFEST_ACTION,
                 field_name="deployment_mode",
                 old_value=recorded,
                 new_value=mode,

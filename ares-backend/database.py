@@ -530,6 +530,20 @@ def system_session() -> Iterator[Session]:
         db.close()
 
 
+@contextmanager
+def operator_session_for_engine(target_engine: Engine | None = None) -> Iterator[Session]:
+    """E-4 (Audit H-284): Sitzung eines Startschritts ohne Benutzer auf derselben
+    Engine wie ``init_db`` -- ausdruecklich im Operator-Bypass. Unter PostgreSQL
+    mit FORCE RLS saehe der Start sonst keine Zeile des Audit-Manifests und
+    duerfte keine schreiben. Nie fuer Anfragen von Personen verwenden."""
+    db = session_for_engine(target_engine)
+    try:
+        with operator_bypass(db):
+            yield db
+    finally:
+        db.close()
+
+
 def get_db() -> Generator[Session, None, None]:
     db = SessionLocal()
     try:
@@ -3899,6 +3913,13 @@ SECOND_TENANT_FORBIDDEN = "SECOND_TENANT_FORBIDDEN"
 TENANT_COUNT_INVALID = "TENANT_COUNT_INVALID"
 DEPLOYMENT_MODE_CHANGED = "DEPLOYMENT_MODE_CHANGED"
 DEPLOYMENT_MANIFEST_TABLE = "deployment_manifest"
+# E-4 (Audit H-284): Aktion des Manifest-Eintrags. Der Sperrcode
+# DEPLOYMENT_MODE_CHANGED steht in keiner der drei CHECK-Listen von
+# audit_log.action (Rohschema, SQLite-Neuaufbau, PostgreSQL); als Aktion
+# brach der bestaetigte Wechsel auf jeder echten Installation mit einem
+# CHECK-Verstoss ab. 'UPDATE' ist ueberall erlaubt; der Eintrag bleibt ueber
+# table_name='deployment_manifest' und field_name='deployment_mode' eindeutig.
+DEPLOYMENT_MANIFEST_ACTION = "UPDATE"
 DEPLOYMENT_MODES = ("single_company", "multi_tenant")
 
 
