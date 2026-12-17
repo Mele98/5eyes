@@ -8,9 +8,8 @@
  *
  * Auth wie reportNotes.ts: Bearer aus Electron / SessionStorage / Vite-Env.
  */
-import { ApiError, apiErrorFromResponse } from './client';
+import { ApiError, apiErrorFromResponse, resolveAuthToken } from './client';
 import type { BeratungsprotokollEntry } from './types';
-import { AUTH_TOKEN_STORAGE_KEY } from './tokenKey';
 
 export type CommunicationChannel =
   | 'persoenlich'
@@ -68,34 +67,6 @@ export interface AdvisoryLogCreatePayload {
   conflict_disclosure_ids?: string[];
   suitability_check_id?: string | null;
   status?: AdvisoryLogStatus;
-}
-
-declare global {
-  interface Window {
-    desktop?: {
-      getAuthToken?: () => Promise<string | null>;
-    };
-  }
-}
-
-async function resolveAuthToken(): Promise<string | null> {
-  if (typeof window === 'undefined') return null;
-  try {
-    const t = await window.desktop?.getAuthToken?.();
-    if (t) return t;
-  } catch {
-    /* dev fallback */
-  }
-  try {
-    const t = window.sessionStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
-    if (t) return t;
-  } catch {
-    /* hardened */
-  }
-  if (import.meta.env.DEV && import.meta.env.VITE_ARES_TOKEN) {
-    return import.meta.env.VITE_ARES_TOKEN;
-  }
-  return null;
 }
 
 async function authHeaders(): Promise<HeadersInit> {
