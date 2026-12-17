@@ -106,6 +106,10 @@ EXE_NAME = 'ares-api.exe'
 
 # Archivnamen innerhalb der PyInstaller-EXE (siehe ares-desktop/scripts/build-backend.js).
 ARCHIVE_SCHEMA = 'ares_schema.sql'
+# K-16: Hinweise zu Drittkomponenten (in der EXE und daneben) und die LGPL-Pakete,
+# die NICHT in der EXE stecken duerfen (ersetzbar im Ordner lgpl).
+THIRD_PARTY_NOTICES_NAME = 'THIRD_PARTY_NOTICES.md'
+LGPL_EXTERNAL_PACKAGES = ('frozendict', 'psycopg', 'psycopg_binary')
 ARCHIVE_FONT_PREFIX = 'assets/fonts/'
 ARCHIVE_REPORTING_INDEX = 'reporting_dist/index.html'
 JURISDICTIONS_ROOT = BACKEND_ROOT / 'jurisdictions'
@@ -217,6 +221,28 @@ def check_digests(exe: Path, unpacked_dir: Path | None) -> None:
     log(f'DIGEST sha256 {sha256_file(shells[0])}  <win-unpacked>/<productName>.exe')
     check_asar_frontend_resources(asar)
     check_no_source_exposure_unpacked(unpacked_dir, _asar_file_paths(asar))
+    check_third_party_notices_unpacked(unpacked_dir)
+
+
+def check_third_party_notices_unpacked(unpacked_dir: Path) -> None:
+    """K-16: Hinweise zu Drittkomponenten und ersetzbare LGPL-Pakete im Electron-Paket."""
+    backend = unpacked_dir / 'resources' / 'backend'
+    notices = backend / THIRD_PARTY_NOTICES_NAME
+    if not notices.is_file() or sha256_file(notices) != sha256_file(BACKEND_ROOT / THIRD_PARTY_NOTICES_NAME):
+        fail(f'{THIRD_PARTY_NOTICES_NAME} fehlt neben der Backend-EXE oder weicht von der Quelle ab.')
+    for name in ('LICENSE.electron.txt', 'LICENSES.chromium.html'):
+        if not (unpacked_dir / name).is_file():
+            fail(f'Lizenzhinweise der Laufzeit fehlen im Electron-Paket: {name}')
+    lgpl = backend / 'lgpl'
+    for name in LGPL_EXTERNAL_PACKAGES:
+        if not (lgpl / name / '__init__.py').is_file():
+            fail(f'LGPL-Paket fehlt als ersetzbare Datei: resources/backend/lgpl/{name}')
+    for name in ('LIESMICH.txt', 'LIZENZEN/GPL-3.0.txt'):
+        if not (lgpl / name).is_file():
+            fail(f'resources/backend/lgpl/{name} fehlt.')
+    log(f'OK K-16 Drittlizenzen im Electron-Paket: {THIRD_PARTY_NOTICES_NAME} identisch mit Quelle, '
+        f'Laufzeit-Lizenzdateien vorhanden, LGPL-Pakete ersetzbar unter resources/backend/lgpl '
+        f'({", ".join(LGPL_EXTERNAL_PACKAGES)})')
 
 
 def _asar_file_paths(asar: Path) -> set[str]:
@@ -325,6 +351,17 @@ def check_archive(exe: Path) -> None:
     if hashlib.sha256(schema_bytes).hexdigest() != sha256_file(SCHEMA_SQL):
         fail(f'{ARCHIVE_SCHEMA} im Paket weicht vom Quellstand ab.')
     log(f'OK Schema im Paket: {ARCHIVE_SCHEMA} ({len(schema_bytes)} bytes, identisch mit Quelle)')
+
+    if THIRD_PARTY_NOTICES_NAME not in normalized:
+        fail(f'{THIRD_PARTY_NOTICES_NAME} fehlt im Paket (K-16).')
+    notices_bytes = archive.extract(normalized[THIRD_PARTY_NOTICES_NAME])
+    if hashlib.sha256(notices_bytes).hexdigest() != sha256_file(BACKEND_ROOT / THIRD_PARTY_NOTICES_NAME):
+        fail(f'{THIRD_PARTY_NOTICES_NAME} im Paket weicht vom Quellstand ab.')
+    embedded_lgpl = sorted(n for n in normalized
+                           if n.split('/', 1)[0].split('.', 1)[0] in LGPL_EXTERNAL_PACKAGES)
+    if embedded_lgpl:
+        fail(f'LGPL-Paket in der EXE eingebettet (muss ersetzbar im Ordner lgpl liegen): {embedded_lgpl[:10]}')
+    log(f'OK K-16 {THIRD_PARTY_NOTICES_NAME} im Paket identisch mit Quelle; keine LGPL-Paketdateien in der EXE')
 
     source_fonts = sorted(FONT_DIR.glob('*.ttf'))
     if not source_fonts:
@@ -1449,6 +1486,11 @@ def run_start_smoke(exe: Path, timeout: float, grace: float, keep: bool) -> None
         shutil.copy2(exe, exe_copy)
         if sha256_file(exe_copy) != sha256_file(exe):
             fail('Kopie der Backend-EXE ist nicht byte-identisch.')
+        # K-16: die LGPL-Pakete liegen als ersetzbare Dateien im Ordner lgpl neben
+        # der EXE (nicht in der EXE) und gehoeren zum Artefakt.
+        if not (exe.parent / 'lgpl').is_dir():
+            fail(f'Ordner lgpl neben der Backend-EXE fehlt ({exe.parent}).')
+        shutil.copytree(exe.parent / 'lgpl', run_dir / 'lgpl')
         db_path = root / 'data' / 'smoke.db'
         env = isolated_env(root, port, db_path)
         assert_not_live(db_path)

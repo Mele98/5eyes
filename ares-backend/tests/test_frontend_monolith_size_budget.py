@@ -337,6 +337,11 @@ Projektion (fester Satz 80 bps) aus ``ares-main-12.js`` nach ``aa-chart.js``
 verlegt und dort um Satz, Quelle und Begruendung ergaenzt. ares-main-12.js
 gesenkt auf 16606/912189, Monolith auf 340934 Bytes (Festwert aus dem Hinweistext
 entfernt); ``aa-chart.js`` 352/22673 (neue Fachlogik im ausgelagerten Teil).
+
+K-16 (Kaeuferpruefung H-282): Hinweis "Nutzungsrecht der Kursquelle" im Bereich
+Datenpipeline der Administration (renderSourceLicensing/hookMarketDataLicensing) im
+bestehenden Teil privacy-governance.js, der die Freigabe der Datenuebermittlung
+bereits fuehrt; Monolith unveraendert. privacy-governance.js 532/37313.
 """
 from __future__ import annotations
 
@@ -378,7 +383,7 @@ EXTRACTED_PART_BUDGETS = {
     "kyc-review-policy.js": (428, 25905),  # H-282 §8: Land ohne 2-Zeichen-Kuerzung (aresCountryCode)
     "owner-content.js": (336, 21165),
     "advice-contract.js": (361, 18904),
-    "privacy-governance.js": (500, 35229),
+    "privacy-governance.js": (532, 37312),
     "sustainability-preferences.js": (517, 26053),
     "wealth-inflows.js": (282, 16488),
     "allocation-publication.js": (268, 13775),
