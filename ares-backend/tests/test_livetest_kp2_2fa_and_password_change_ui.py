@@ -140,3 +140,59 @@ def test_wrong_2fa_code_keeps_session_and_password_change_works(server):
             assert errors == []
         finally:
             browser.close()
+
+
+@pytest.fixture()
+def fresh_server():
+    _sync_api()
+    with _backend(frozen=False) as srv:
+        yield srv
+
+
+def test_closing_dialog_after_successful_change_leads_to_login(fresh_server):
+    """Auflage unabhaengige Abnahme 15.12.: nach dem erfolgreichen Wechsel sind
+    die Tokens geraeumt. Schloss man den Dialog ueber das X statt ueber «Zur
+    Anmeldung», blieb die App ohne Token offen: keine Anmeldeaufforderung
+    (``API.fetch`` zeigt sie nur bei 401 MIT Token), jeder Aufruf scheiterte.
+    Das X fuehrt nach dem Wechsel ebenfalls zur Anmeldung; vor dem Wechsel
+    schliesst es wie bisher nur den Dialog."""
+    sync_api = _sync_api()
+    _Api(fresh_server["base"]).login()
+    with sync_api.sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=True)
+        try:
+            page = browser.new_page(viewport={"width": 1366, "height": 900})
+            _open(page, fresh_server["base"], sync_api)
+            _login_form(page, PWD)
+            page.wait_for_function(LOGGED_IN, timeout=30000)
+            page.wait_for_timeout(1000)
+            close_all = "document.querySelectorAll('.overlay.open').forEach(function(o){o.classList.remove('open');})"
+            page.evaluate(close_all)
+
+            # Gegenprobe: vor dem Wechsel schliesst das X nur den Dialog.
+            page.evaluate("AresPasswordChange.open()")
+            page.wait_for_selector("#m-change-pw.open", timeout=5000)
+            page.click("#m-change-pw .mx")
+            page.wait_for_timeout(800)
+            assert not page.evaluate("document.getElementById('m-change-pw').classList.contains('open')")
+            assert page.evaluate(LOGIN_HIDDEN) and page.evaluate(LOGGED_IN)
+
+            # Erfolgreicher Wechsel, dann X statt «Zur Anmeldung».
+            page.evaluate("AresPasswordChange.open()")
+            page.wait_for_selector("#m-change-pw.open", timeout=5000)
+            page.fill("#cpw-current", PWD)
+            page.fill("#cpw-new", NEW_PWD)
+            page.fill("#cpw-confirm", NEW_PWD)
+            page.click("#cpw-submit")
+            page.wait_for_function("() => document.getElementById('cpw-submit').textContent === 'Zur Anmeldung'", timeout=10000)
+            page.evaluate("window.__kp2SamePage = true")
+            page.click("#m-change-pw .mx")
+            # Neustart der Seite (harte Sitzungsgrenze) -> Anmeldung sichtbar.
+            page.wait_for_function("() => !window.__kp2SamePage", timeout=15000)
+            page.wait_for_load_state("domcontentloaded")
+            page.evaluate("document.getElementById('intro-screen')&&document.getElementById('intro-screen').remove()")
+            page.wait_for_selector("#login-username", state="visible", timeout=30000)
+            assert not page.evaluate(LOGIN_HIDDEN), "keine Anmeldeaufforderung nach X"
+            assert not page.evaluate(LOGGED_IN)
+        finally:
+            browser.close()
