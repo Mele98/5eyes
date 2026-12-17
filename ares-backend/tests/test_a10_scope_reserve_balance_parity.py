@@ -115,9 +115,7 @@ def _solver(goals, goal_id, *, releases, external=0, ledger=None):
     from services.optimizer.priority_scope import PriorityScopeWealth, ScopeReplayInputs, release_mapping
     from services.optimizer.scenario_engine import N_BUCKETS, simulate_wealth_paths
 
-    # Integration K-03 (#995): Stichtag = Projektionsbeginn wie im Bericht (Fixture oben);
-    # mit dem 15.1. laege die Rate vom 1.1.2026 vor dem Stichtag und fiele im Solver weg.
-    liabilities = goals_to_liabilities(goals, horizon_years=HORIZON, as_of=date(2026, 1, 1),
+    liabilities = goals_to_liabilities(goals, horizon_years=HORIZON, as_of=date(2026, 1, 1),  # Stichtag 01.01. wie die Fixture
                                        external_wealth_rappen=external)
     goal = next(liab for liab in liabilities if liab.goal_id == goal_id)
     weights = np.full(N_BUCKETS, 1.0 / N_BUCKETS, dtype=np.float64)
