@@ -2583,7 +2583,11 @@ def _run_allocation_monte_carlo(
         target_depletion_offsets = _depletion_offsets_from_columns(target_fan_by_year, target_start_flags)
         current_depletion_offsets = _depletion_offsets_from_columns(current_fan_by_year, current_start_flags)
 
-    target_terminal_values = target_by_year[-1]
+    # Auflage Abnahme 15.12.: das Verlustrisiko ("Anteil der Verlaeufe unter
+    # Startwert") liest denselben Plan-Scope wie Faecher und Verzehrrisiko.
+    # Vorher der Pfad ohne Zielabfluesse: 0 % Verlustrisiko bei einem Faecher,
+    # der auf -200'000 endet.
+    target_terminal_values = target_fan_by_year[-1]
     economic_target_start = target_start_total + reserve_balance[0]
     downside_probability_pct = int(round(sum(1 for value in target_terminal_values if value < economic_target_start) / max(1, len(target_terminal_values)) * 100))
 

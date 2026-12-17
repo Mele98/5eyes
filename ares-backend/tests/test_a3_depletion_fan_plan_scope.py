@@ -22,6 +22,19 @@ import services.portfolio_engine as pe  # noqa: E402
 from services.portfolio_engine import BUCKET_FIELDS, PortfolioSummary, _run_allocation_monte_carlo  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _valuation_date_first_of_january():
+    """Auflage Abnahme 15.12.: die Szenarien rechnen ``start_year=2026`` als
+    volles Jahr. Ohne gebundenen Stichtag kuerzt K-03/H285-01 (#995/#1069) das
+    laufende Jahr nach der Wanduhr (z.B. 0.2778 statt 0.25)."""
+    from datetime import date
+
+    from services.valuation_clock import bound_valuation_date
+
+    with bound_valuation_date(date(2026, 1, 1)):
+        yield
+
+
 def _run(goals, *, start: int, cashflows: list[int]) -> dict:
     summary = PortfolioSummary(
         amounts_rappen={key: (start if key == "liquidity" else 0) for key in BUCKET_FIELDS}, total_rappen=start,
@@ -64,3 +77,29 @@ def test_without_expense_goals_the_fan_is_unchanged():
     result = _run([], start=50_000_000, cashflows=[0] * 9 + [100_000_000])
     assert result["target_p50_series_rappen"][-1] == 150_000_000
     assert result["target_depletion_probability_pct"] == 0
+
+
+def test_downside_probability_reads_the_same_plan_scope_as_the_fan():
+    """Auflage Abnahme 15.12. (Reproducer H1): 1 Mio., drei Raten 400'000 in
+    2027-2029, Rendite 0. Von Hand: 1'000 -> 1'000 -> 600 -> 200 -> -200
+    (Tausend). Jeder Verlauf endet unter dem Startwert: Verlustrisiko 100 %.
+    Vorher 0 % (Pfad ohne Zielabfluesse, endet bei 1 Mio.)."""
+    result = _run([_stream("rente", 40_000_000, start="2027-01-01", end="2029-12-31")],
+                  start=100_000_000, cashflows=[0] * 10)
+    assert result["target_p50_series_rappen"][-1] == -20_000_000
+    assert result["target_depletion_probability_pct"] == 100
+    assert result["target_downside_probability_pct"] == 100
+
+
+def test_downside_probability_counts_a_planned_drawdown_as_below_start():
+    """2 Mio., zehn Raten 100'000: der Faecher endet bei 1 Mio. -- unter dem
+    Startwert (Verlustrisiko 100 %), aber ohne Verzehr (0 %). Beide Kennzahlen
+    lesen denselben Pfad und sagen Verschiedenes."""
+    result = _run([_stream("rich", 10_000_000)], start=200_000_000, cashflows=[0] * 10)
+    assert result["target_downside_probability_pct"] == 100
+    assert result["target_depletion_probability_pct"] == 0
+
+
+def test_downside_probability_without_expense_goals_is_unchanged():
+    result = _run([], start=50_000_000, cashflows=[0] * 10)
+    assert result["target_downside_probability_pct"] == 0
