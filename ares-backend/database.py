@@ -599,7 +599,11 @@ def get_db() -> Generator[Session, None, None]:
         yield db
     finally:
         try:
-            reset_tenant_context(db)
+            # E4-6 (Audit H-284): im Aufraeumpfad nie auf eine Verbindung
+            # warten. Nach einem Pool-Timeout haelt die Session keine; das
+            # RESET holte sich eine neue und wartete erneut ``pool_timeout``
+            # Sekunden (die 503 kam erst nach bis zu 2 x 30 s).
+            reset_tenant_context(db, acquire_connection=False)
         except Exception:
             pass
         db.close()
