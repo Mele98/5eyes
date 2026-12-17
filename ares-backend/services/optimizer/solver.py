@@ -597,6 +597,11 @@ class OptimizerContext:
     # Scopes entfernt sie zusammen mit den Abfluessen der Ziele ausserhalb
     # des Scopes (``priority_scope``).
     reserve_goal_release_series_rappen: tuple[tuple[str, tuple[int, ...]], ...] = ()
+    # A-11 (H-284): Stand des externen Reservekontos je Vermoegensspalte
+    # (``ReserveFundingLedgerV1.balance_series``). Vermoegensziele werden auf
+    # Scope-Pfad + Reservekonto des Scopes bewertet (``priority_scope``), wie
+    # im Bericht. Leer = kein Reservekonto (Bewertung auf dem Pfad allein).
+    reserve_balance_series_rappen: tuple[int, ...] = ()
     # DYNAMIC-RETIREMENT-PHASE-001: Ruhestandsstatus je Simulationsjahr
     # (services.retirement_phase). None = statisches ``is_retired`` fuer alle
     # Jahre (Vor-Verhalten; kein Pensionierungsjahr bekannt).
@@ -771,6 +776,7 @@ def _context_replay_inputs(
         is_retired_series=context.is_retired_series,
         portfolio_factors=portfolio_factors,
         goal_reserve_release_series_rappen=context.reserve_goal_release_series_rappen,
+        reserve_balance_series_rappen=context.reserve_balance_series_rappen,
     )
 
 
@@ -895,6 +901,8 @@ def build_optimizer_context(
     # GOAL-ATTRIBUTION-CASHFLOW-INVERSION-001: Reserve-Freigaben je Ziel
     # (bereits in ``cashflow_series_rappen`` enthalten).
     reserve_goal_release_series_rappen=None,
+    # A-11: Stand des Reservekontos je Vermoegensspalte (Vermoegensziele).
+    reserve_balance_series_rappen=None,
 ) -> OptimizerContext:
     """Baut den Solver-Context (Scenarios, Liabilities, Bounds, Constraints).
 
@@ -1237,6 +1245,9 @@ def build_optimizer_context(
         ),
         reserve_goal_release_series_rappen=release_mapping(
             reserve_goal_release_series_rappen
+        ),
+        reserve_balance_series_rappen=tuple(
+            int(v) for v in (reserve_balance_series_rappen or ())
         ),
     )
     # GOAL-REACHABILITY-SCREEN-001: einmal je Context, nur Offenlegung auf
@@ -2405,6 +2416,7 @@ def run_solver(
     resampling: ResamplingConfig | None = None,
     # GOAL-ATTRIBUTION-CASHFLOW-INVERSION-001: an build_optimizer_context.
     reserve_goal_release_series_rappen=None,
+    reserve_balance_series_rappen=None,  # A-11, an build_optimizer_context
 ) -> OptimizerResult:
     """Mulvey-Light SLSQP Optimizer mit Resampled Efficiency.
 
@@ -2456,6 +2468,7 @@ def run_solver(
             preference_penalty_lambda=preference_penalty_lambda,
             objective_contract=objective_contract,
             reserve_goal_release_series_rappen=reserve_goal_release_series_rappen,
+            reserve_balance_series_rappen=reserve_balance_series_rappen,
         )
     elif not isinstance(context, OptimizerContext):
         raise OptimizerInputError(
