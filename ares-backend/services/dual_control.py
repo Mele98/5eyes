@@ -12,7 +12,10 @@ nicht geloescht und nicht als kompromittiert markiert, gehoert zum Mandanten
 des Antrags und hat eine fuer diese Aktion zugelassene Rolle. Die zulaessigen
 Rollen und die Gueltigkeitsdauer eines Antrags sind Werte des Instituts
 (``governance.dual_control_policy``, ``DUAL_CONTROL_POLICY``); ohne sie ist
-jede Aktion gesperrt (fail-closed).
+jede Aktion gesperrt (fail-closed) -- ausser eine Aktion bringt ausdruecklich
+einen eingebauten Standard mit (``ActionSpec.default_roles``; heute nur
+``fx_rate_change``: Rolle ``admin``), der gilt, wenn die Regel die Aktion
+nicht nennt.
 
 Personenreferenz: im Serverprofil Issuer+Subject des Identitaetsdienstes
 (``user_identities``) -- zwei Ares-Konten mit derselben Unternehmensidentitaet
@@ -66,6 +69,13 @@ class ActionSpec:
     execute: Callable[[Session, DualControlRequest, dict], dict] | None
     # Schluesseladministration (kms.dual_control): eigener Sperrcode.
     key_administration: bool = False
+    # Eingebauter Standard NUR fuer Aktionen, die ihn ausdruecklich setzen
+    # (heute: fx_rate_change): gilt, wenn die Installationsregel die Aktion
+    # nicht nennt. Ohne diese Werte bleibt die Aktion ohne Regel gesperrt.
+    default_roles: frozenset[str] = frozenset()
+    default_ttl_seconds: int | None = None
+    # Zusatz zur Sperrmeldung der Selbstfreigabe (Weg zur zweiten Person).
+    same_person_hint: str | None = None
 
 
 ACTIONS: dict[str, ActionSpec] = {}
@@ -104,6 +114,9 @@ ELIGIBLE_ROLES = frozenset({"admin"})
 
 
 def _policy(spec: ActionSpec) -> tuple[int, frozenset[str]]:
+    builtin = _builtin_policy(spec)
+    if builtin is not None:
+        return builtin
     try:
         data = json.loads(settings.dual_control_policy or "")
         ttl = data["request_ttl_seconds"]
@@ -116,6 +129,31 @@ def _policy(spec: ActionSpec) -> tuple[int, frozenset[str]]:
         raise DomainError(ReasonCode.DUAL_CONTROL_POLICY_MISSING, "Vier-Augen-Regel des Instituts ist "
                           "unvollstaendig (governance.dual_control_policy).", http_status=503)
     return ttl, frozenset(role.strip() for role in roles)
+
+
+def _builtin_policy(spec: ActionSpec) -> tuple[int, frozenset[str]] | None:
+    """Eingebauter Standard einer Aktion (``ActionSpec.default_roles``), wenn
+    die Installationsregel leer ist oder die Aktion nicht nennt; sonst None
+    (dann gilt allein die Regel, fail-closed). Eine gesetzte Gueltigkeit des
+    Instituts gilt auch fuer den Standard; eine unlesbare Regel oder eine
+    unbrauchbare Gueltigkeit sperrt."""
+    def valid_ttl(value: object) -> bool:
+        return isinstance(value, int) and not isinstance(value, bool) and value >= 1
+
+    if not spec.default_roles or not valid_ttl(spec.default_ttl_seconds):
+        return None
+    raw = str(settings.dual_control_policy or "").strip()
+    if not raw:
+        return int(spec.default_ttl_seconds), frozenset(spec.default_roles)
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return None
+    roles_map = data.get("roles", {}) if isinstance(data, dict) else None
+    if not isinstance(roles_map, dict) or spec.name in roles_map:
+        return None
+    ttl = data.get("request_ttl_seconds", spec.default_ttl_seconds)
+    return (ttl, frozenset(spec.default_roles)) if valid_ttl(ttl) else None
 
 
 def person_reference(db: Session, user: User) -> str | None:
@@ -227,8 +265,10 @@ def approve_request(db: Session, user: User, request_id: str) -> tuple[DualContr
     approver, approver_person = _actor(db, user.id, request.tenant_id, roles)
     _requester, requester_person = _actor(db, request.requested_by_user_id, request.tenant_id, roles)
     if approver.id == request.requested_by_user_id or approver_person == requester_person:
+        hint = f" {spec.same_person_hint}" if spec.same_person_hint else ""
         raise DomainError(ReasonCode.DUAL_CONTROL_SAME_PERSON,
-                          "Antrag und Freigabe muessen von zwei verschiedenen Personen stammen.", http_status=403)
+                          "Antrag und Freigabe müssen von zwei verschiedenen Personen stammen." + hint,
+                          http_status=403)
     if requester_person != request.requested_person:
         raise DomainError(ReasonCode.DUAL_CONTROL_ACTOR_NOT_ELIGIBLE,
                           "Die Unternehmensidentitaet des Antragstellers hat sich geaendert.", http_status=403)
@@ -285,6 +325,16 @@ def approved_request(db: Session, request_id: str, action: str) -> DualControlRe
         raise DomainError(ReasonCode.DUAL_CONTROL_NOT_APPROVED, "Der Antrag ist nicht freigegeben.",
                           http_status=409)
     return request
+
+
+def latest_approved_at(db: Session, action: str, subject_ref: str) -> str | None:
+    """Zeitpunkt der juengsten Freigabe (``decided_at``) fuer Aktion und
+    Gegenstand, sonst None."""
+    row = (db.query(DualControlRequest.decided_at)
+           .filter(DualControlRequest.action == action, DualControlRequest.subject_ref == subject_ref,
+                   DualControlRequest.status == "approved")
+           .order_by(DualControlRequest.decided_at.desc()).first())
+    return row[0] if row else None
 
 
 # --- Aktion ohne Fachwirkung im Web-Prozess: Schluesselversion (H-226 B2c) ------

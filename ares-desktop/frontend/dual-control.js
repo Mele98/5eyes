@@ -97,6 +97,8 @@
     try {
       var parsed = e && e.body ? JSON.parse(e.body) : null;
       var d = parsed && parsed.detail;
+      // H285-10: die Sperre der Selbstfreigabe nennt je Aktion den Weg zur zweiten Person (Servertext).
+      if (d && d.reason_code === 'DUAL_CONTROL_SAME_PERSON' && d.message) return d.message;
       if (d && typeof d === 'object' && d.reason_code) return REASONS[d.reason_code] || d.message || d.reason_code;
     } catch (ignore) { /* kein JSON */ }
     return (e && e.detail) || 'Aktion fehlgeschlagen.';
