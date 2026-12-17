@@ -615,6 +615,17 @@ class ReportWealthTaxContract:
     Die Steuer auf nicht simuliertes (externes) Vermoegen bleibt genau wie im
     Solver als Cashflow stehen.
 
+    Reservekonto (Auflage Abnahme 15.12.): die externe Reserve ``E`` liegt
+    neben dem SOLL-Pfad (``A - E`` investiert), ist aber Kundengeld und im
+    IST-Pfad mitsimuliert und mitversteuert. Fuer den SOLL-Pfad gilt deshalb
+    dieselbe Steuerbasis: die statische Scheibe wird wie im IST fuer das ganze
+    Beratungsvermoegen ersetzt, und die Vermoegenssteuer auf den Kontostand
+    (``reserve_account_tax_rappen``) geht als Abfluss zulasten des
+    investierten Pfads -- siehe ``replaced_tax_rappen(reserve_rappen=...)``.
+    Vorher blieb das Reservekonto ohne aktivierte Steuerschaetzung im
+    Cashflow unversteuert (ZH 35 bps, 200'000 Reserve: SOLL 997'200 gegen
+    IST 996'500 nach einem Jahr).
+
     Satz-Naeherung: der Solver bestimmt je Jahr EINEN Satz am Median der
     positiven Pfade (``tax_mode="median"``, Performance-Vereinfachung fuer
     zehntausende Zielfunktions-Auswertungen); der Bericht bestimmt den Satz
@@ -649,12 +660,31 @@ class ReportWealthTaxContract:
             is_retired=retired,
         )
 
-    def replaced_tax_rappen(self, year_index: int, *, current: bool) -> int:
+    def replaced_tax_rappen(self, year_index: int, *, current: bool, reserve_rappen: int = 0) -> int:
+        """Was der Pfad im Jahr ``year_index`` vom Cashflow abzieht
+        (``Cashflow - Rueckgabe``): die ersetzte statische Scheibe (negativ,
+        wird also zurueckgegeben).
+
+        ``reserve_rappen`` > 0 (nur SOLL: Kontostand des Reservekontos zu
+        Jahresbeginn): Steuerbasis wie im IST -- die Scheibe des ganzen
+        Beratungsvermoegens wird ersetzt und die Vermoegenssteuer auf den
+        Kontostand kommt als Abfluss dazu. Ohne Reservekonto unveraendert."""
+        if not current and int(reserve_rappen or 0) > 0:
+            return self.replaced_tax_rappen(year_index, current=True) + (
+                self.reserve_account_tax_rappen(year_index, reserve_rappen)
+            )
         series = (
             self.current_replaced_tax_series_rappen if current
             else self.target_replaced_tax_series_rappen
         )
         return int(series[year_index]) if 0 <= year_index < len(series) else 0
+
+    def reserve_account_tax_rappen(self, year_index: int, reserve_rappen: int) -> int:
+        """Vermoegenssteuer des Jahres ``year_index`` auf den Kontostand des
+        Reservekontos (Bargeld ohne Ertrag: keine Dividendensteuer)."""
+        return reserve_account_wealth_tax_rappen(
+            self.tax_regime, self.tax_context(year_index, max(0, int(reserve_rappen or 0))), reserve_rappen,
+        )
 
     def annual_tax_rappen(self, year_index: int, bucket_values: dict, wealth_rappen: float) -> float:
         """Steuer eines Pfads im Jahr ``year_index`` (Wachstum schon gebucht,
@@ -707,6 +737,21 @@ class ReportWealthTaxContract:
             "die Strategie optimiert wurde. Die Steuer auf Vermögen ausserhalb "
             "der Simulation bleibt als Ausgabe im Cashflow."
         )
+
+
+def reserve_account_wealth_tax_rappen(tax_regime, tax_context, reserve_rappen: int) -> int:
+    """Vermoegenssteuer auf den Kontostand des externen Reservekontos.
+
+    EINE Rechnung fuer Berichtssimulation, deterministische Projektion und
+    Optimierer: Satz des Regimes im gegebenen ``TaxContext`` mal Kontostand,
+    kaufmaennisch auf Rappen gerundet. Der Satz wird am Kontostand selbst
+    bestimmt; fuer die ausgelieferten Pauschal-Regime ist er
+    vermoegensunabhaengig (siehe ``ReportWealthTaxContract``)."""
+    reserve = max(0, int(reserve_rappen or 0))
+    if reserve <= 0 or tax_regime is None or not getattr(tax_regime, "supports_wealth_tax", False):
+        return 0
+    rate_bps = float(tax_regime.annual_wealth_tax(tax_context).effective_bps)
+    return int(round(reserve * rate_bps / 10000.0)) if rate_bps > 0 else 0
 
 
 def report_wealth_tax_contract(

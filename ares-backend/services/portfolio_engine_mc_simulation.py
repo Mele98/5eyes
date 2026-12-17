@@ -2657,7 +2657,11 @@ def _run_allocation_monte_carlo(
                     total_target_deficit += _deduct_amount_from_bucket_values(
                         total_target_values, target_tax_paid,
                     )
-                target_replaced_tax = wealth_tax_contract.replaced_tax_rappen(tax_year, current=False)
+                # Auflage Abnahme 15.12.: SOLL mit derselben Steuerbasis wie
+                # IST -- inklusive Reservekonto (Kontostand zu Jahresbeginn).
+                target_replaced_tax = wealth_tax_contract.replaced_tax_rappen(
+                    tax_year, current=False, reserve_rappen=reserve_balance[tax_year],
+                )
                 current_replaced_tax = wealth_tax_contract.replaced_tax_rappen(tax_year, current=True)
 
             # DECUM-DEFICIT-001: each path passes its OWN outstanding deficit
