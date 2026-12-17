@@ -182,6 +182,58 @@ def _now() -> str:
 _GENERATE_CONFLICT_DETAIL = (
     "Eine andere Soll-Allokation wurde gleichzeitig generiert -- bitte Seite neu laden und erneut versuchen."
 )
+logger = logging.getLogger(__name__)
+
+
+_ONE_CURRENT_INDEX = "ux_target_alloc_one_current"
+_ONE_CURRENT_SQLITE_COLUMNS = ("target_allocations.mandate_id",)
+_PG_UNIQUE_VIOLATION_SQLSTATE = "23505"
+
+
+def _is_one_current_allocation_conflict(exc: BaseException) -> bool:
+    """Verstoss gegen den Unique-Index ``ux_target_alloc_one_current`` (eine
+    aktuelle Soll-Allokation je Mandat) -- und nur dieser.
+
+    E-4 (Abnahme 15.12.2026): FK-, NOT-NULL- und fremde Unique-Fehler sind
+    Programm- oder Datenfehler, kein Parallel-Konflikt.
+
+    * PostgreSQL: SQLSTATE 23505 UND ``diag.constraint_name`` (bei einem
+      Unique-Index der Indexname).
+    * SQLite/SQLCipher: "UNIQUE constraint failed: target_allocations.mandate_id"
+      (SQLite nennt die Spalten des Index, nicht seinen Namen) bzw.
+      "... failed: index '<name>'".
+    """
+    orig = getattr(exc, "orig", None)
+    sqlstate = getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
+    if sqlstate is not None:
+        if sqlstate != _PG_UNIQUE_VIOLATION_SQLSTATE:
+            return False
+        return getattr(getattr(orig, "diag", None), "constraint_name", None) == _ONE_CURRENT_INDEX
+    lines = str(orig if orig is not None else exc).splitlines()
+    first = lines[0].strip() if lines else ""
+    prefix = "UNIQUE constraint failed:"
+    if not first.startswith(prefix):
+        return False
+    failed = first[len(prefix):].strip()
+    if failed == f"index '{_ONE_CURRENT_INDEX}'":
+        return True
+    return tuple(part.strip() for part in failed.split(",")) == _ONE_CURRENT_SQLITE_COLUMNS
+
+
+def _integrity_error_label(exc: BaseException) -> str:
+    """Log-taugliche Ursache eines Integritaetsfehlers, NIE Zeilenwerte.
+    PostgreSQL: ``SQLSTATE tabelle.constraint`` aus ``diag`` (ohne ``DETAIL``).
+    SQLite: erste Zeile der Treibermeldung (Tabelle/Spalte bzw. Constraint,
+    keine Werte), auf 200 Zeichen gekuerzt."""
+    orig = getattr(exc, "orig", None)
+    sqlstate = getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
+    if sqlstate is not None:
+        diag = getattr(orig, "diag", None)
+        table = getattr(diag, "table_name", None)
+        name = getattr(diag, "constraint_name", None) or getattr(diag, "column_name", None)
+        return f"{sqlstate} {table or '?'}.{name or '?'}"
+    lines = str(orig if orig is not None else exc).splitlines()
+    return (lines[0].strip() if lines else "?")[:200] or "?"
 
 
 def _get_mandate_or_404(mandate_id: str, db: Session, current_user: User) -> Mandate:
@@ -1047,6 +1099,17 @@ def generate_target_allocation_endpoint(
             db.rollback()
             # RC-CH-1-F1: CHECK-Verstoss -> zentraler Handler (422), kein Konflikt.
             raise_if_check_violation(exc)
+            # Auflage der Abnahme vom 15.12.2026: NUR der Verstoss gegen den
+            # Unique-Index "eine aktuelle Soll-Allokation je Mandat" ist dieser
+            # Konflikt. FK-, NOT-NULL- und fremde Unique-Fehler aus dem Service
+            # sind Programm-/Datenfehler: wie vor E-4 weiterwerfen (500), mit
+            # Ursache im Log (ohne Zeilenwerte).
+            if not _is_one_current_allocation_conflict(exc):
+                logger.error(
+                    "Generate Soll-Allokation: Integritaetsfehler, kein Parallel-Konflikt | mandate_id=%s ursache=%s",
+                    mandate_id, _integrity_error_label(exc),
+                )
+                raise
             raise HTTPException(status_code=409, detail=_GENERATE_CONFLICT_DETAIL) from exc
         # CON-001 (Codex-Audit 2026-08-25): siehe create_target_allocation oben --
         # derselbe Partial-Unique-Index-Race, mit demselben SQLite-Luecken-Risiko.
@@ -1089,6 +1152,13 @@ def generate_target_allocation_endpoint(
             db.rollback()
             # RC-CH-1-F1: CHECK-Verstoss -> zentraler Handler (422), kein Konflikt.
             raise_if_check_violation(exc)
+            # Bisherige Behandlung (409) bleibt; die Ursache steht neu im Log,
+            # wenn es NICHT der Parallel-Konflikt war (Abnahme 15.12.2026).
+            if not _is_one_current_allocation_conflict(exc):
+                logger.warning(
+                    "Generate Soll-Allokation: Integritaetsfehler als Konflikt beantwortet | mandate_id=%s ursache=%s",
+                    mandate_id, _integrity_error_label(exc),
+                )
             raise HTTPException(status_code=409, detail=_GENERATE_CONFLICT_DETAIL)
         except ReviewAnchorDataError as exc:
             # REVIEW-STATE-001 (Codex-Audit 2026-08-27): fail-closed statt
