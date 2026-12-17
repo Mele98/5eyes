@@ -36,6 +36,19 @@ from services.portfolio_engine import BUCKET_FIELDS, PortfolioSummary, _run_allo
 START_YEAR = 2026
 
 
+@pytest.fixture(autouse=True)
+def _valuation_date_first_of_january():
+    """Auflage Abnahme 15.12.: die Szenarien rechnen ``start_year=2026`` als
+    volles Jahr. Ohne gebundenen Stichtag kuerzt K-03/H285-01 (#995/#1069) das
+    laufende Jahr nach der Wanduhr (z.B. 0.2778 statt 0.25)."""
+    from datetime import date
+
+    from services.valuation_clock import bound_valuation_date
+
+    with bound_valuation_date(date(2026, 1, 1)):
+        yield
+
+
 def _cma(equity_return_bps: int = 0, equity_vol_bps: int = 0) -> CapitalMarketAssumption:
     return CapitalMarketAssumption(
         id="cma-k01", assumption_set_name="K01", version=1, valid_from="2026-01-01", is_current=1,
@@ -116,13 +129,61 @@ def test_lower_ranked_goal_is_funded_after_the_higher_ranked_one(monkeypatch):
     assert rows["boot"]["success_rate_pct"] == 0
     assert rows["boot"]["funded_ratio_p50"] == pytest.approx(0.5, abs=1e-3)
     assert rows["boot"]["pessimistic_shortfall_rappen"] == pytest.approx(100_000_00, abs=100)
-    # Rang 1 unveraendert gegenueber der bisherigen Rechnung (einziges Ziel im Scope).
-    assert rows["haus"]["funded_ratio_p50"] == pytest.approx(1_000_000 / 900_000, abs=1e-3)
+    # Rang 1 voll bezahlt: genau 100 %, kein Fehlbetrag (Auflage Abnahme 15.12.:
+    # Deckungsgrad = bezahlt / faellig, vorher 1'000'000 / 900'000 = 1.1111).
+    assert rows["haus"]["funded_ratio_p50"] == pytest.approx(1.0)
+    assert rows["haus"]["pessimistic_shortfall_rappen"] == 0
+
+
+def test_one_off_goal_behind_a_deficit_is_zero_funded_and_misses_at_most_its_amount(monkeypatch):
+    """Auflage Abnahme 15.12. (Reproducer H6): 1 Mio., Cashflow -600'000 in
+    2026-2028, Einmalziel 300'000 in 2028. Von Hand: Ende 2026 400'000, Ende
+    2027 -200'000, 2028 nochmals -600'000 und das Ziel -> -1'100'000. Am
+    Faelligkeitstag ist nichts da: bezahlt 0 von 300'000.
+    Vorher: Deckungsgrad -2.6667, Fehlbetrag 1'100'000 bei einem Ziel von 300'000."""
+    monkeypatch.setattr(pe, "_monte_carlo_simulations", lambda prefs: 20)
+    goal = _goal("x", "Einmalige_Ausgabe", 300_000_00, target_date="2028-06-30")
+    result = _run(bucket="liquidity", start_rappen=1_000_000_00,
+                  cashflows=[-600_000_00] * 3 + [0] * 7, goals=[goal], cma=_cma())
+    for key in ("goal_summaries", "current_goal_summaries"):
+        row = _by_id(result, key)["x"]
+        assert row["success_rate_pct"] == 0, (key, row)
+        assert row["funded_ratio_p50"] == 0.0, (key, row)
+        assert row["median_achievement_pct"] == 0, (key, row)
+        assert row["pessimistic_shortfall_rappen"] == 300_000_00, (key, row)
+
+
+def test_one_off_goal_partially_paid_counts_the_paid_part(monkeypatch):
+    """500'000, Einmalziel 800'000 in 2027: bezahlt 500'000 von 800'000 =
+    0.625, Fehlbetrag 300'000 (unveraendert gegenueber der bisherigen Rechnung)."""
+    monkeypatch.setattr(pe, "_monte_carlo_simulations", lambda prefs: 20)
+    goal = _goal("x", "Einmalige_Ausgabe", 800_000_00, target_date="2027-06-30")
+    result = _run(bucket="liquidity", start_rappen=500_000_00, cashflows=[0] * 5, goals=[goal], cma=_cma())
+    row = _by_id(result, "goal_summaries")["x"]
+    assert row["funded_ratio_p50"] == pytest.approx(0.625)
+    assert row["pessimistic_shortfall_rappen"] == 300_000_00
+
+
+def test_equal_rank_one_off_goals_share_a_shortfall_like_streams(monkeypatch):
+    """400'000, zwei gleichrangige Einmalziele je 300'000 in 2027: 400'000 von
+    600'000 faellig sind da, je Ziel anteilig 200'000 von 300'000 = 0.6667,
+    Fehlbetrag je 100'000. Vorher je 100'000 / 300'000 = 0.3333 (jedes Ziel
+    rechnete, als waere es als letztes an der Reihe) -- zusammen nur 200'000
+    von 400'000 vorhandenen Franken gedeckt."""
+    monkeypatch.setattr(pe, "_monte_carlo_simulations", lambda prefs: 20)
+    goals = [_goal(g, "Einmalige_Ausgabe", 300_000_00, target_date="2027-06-30") for g in ("a", "b")]
+    result = _run(bucket="liquidity", start_rappen=400_000_00, cashflows=[0] * 5, goals=goals, cma=_cma())
+    rows = _by_id(result, "goal_summaries")
+    for gid in ("a", "b"):
+        assert rows[gid]["success_rate_pct"] == 0
+        assert rows[gid]["funded_ratio_p50"] == pytest.approx(2 / 3, abs=1e-4), rows[gid]
+        assert rows[gid]["pessimistic_shortfall_rappen"] == 100_000_00, rows[gid]
 
 
 def test_goal_without_others_keeps_the_previous_one_off_figures(monkeypatch):
-    """Ein einzelnes Einmalziel: Scope-Pfad = Pfad minus Zielbetrag; Quote,
-    Deckung und Fehlbetrag bleiben wie bisher."""
+    """Ein einzelnes Einmalziel: Scope-Pfad = Pfad minus Zielbetrag; die Quote
+    bleibt wie bisher, die Deckung ist das Vermoegen im Zieljahr / Ziel,
+    begrenzt auf 0..100 % (Auflage Abnahme 15.12.)."""
     monkeypatch.setattr(pe, "_monte_carlo_simulations", lambda prefs: 400)
     goal = _goal("auto", "Einmalige_Ausgabe", 600_000_00, target_date="2030-12-31")
     result = _run(bucket="equities", start_rappen=500_000_00, cashflows=[0] * 6, goals=[goal],
@@ -131,7 +192,11 @@ def test_goal_without_others_keeps_the_previous_one_off_figures(monkeypatch):
     assert 0 < row["success_rate_pct"] < 100
     # Erfolg <=> Vermoegen im Zieljahr >= Ziel: bei P50 >= Ziel mindestens die Haelfte.
     assert (row["success_rate_pct"] >= 50) == (row["projected_value_p50_rappen"] >= 600_000_00)
-    assert row["funded_ratio_p50"] == pytest.approx(row["projected_value_p50_rappen"] / 600_000_00, abs=2e-4)
+    assert row["funded_ratio_p50"] == pytest.approx(
+        min(1.0, max(0.0, row["projected_value_p50_rappen"] / 600_000_00)), abs=2e-4)
+    assert 0.0 <= row["funded_ratio_p50"] <= 1.0
+    assert row["pessimistic_shortfall_rappen"] == max(
+        0, 600_000_00 - max(0, row["projected_value_p25_rappen"]))
 
 
 def _independent_success(*, start: float, payment: float, payments_from_column: int, columns: int,
