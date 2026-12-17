@@ -322,6 +322,21 @@ def _feasible_set_center(candidates: list[np.ndarray], context) -> np.ndarray | 
     return _solver._project_onto_feasible_set(center, context)
 
 
+def _reads_scope_wealth(context, goals) -> bool:
+    """Braucht die Zielbewertung den Replay-Kontext (``_context_scope_wealth``)?
+
+    Ja, wenn ein Scope vom gemeinsamen Pfad abweicht (Engine v10) oder der
+    Kontext ein Reservekonto fuehrt (A-11: ``PriorityScopeWealth.for_goal``
+    zaehlt es bei Vermoegenszielen). Sonst ist der gemeinsame Pfad bereits
+    die Groesse, die Zielfunktion und Publikation lesen.
+    """
+    from .priority_scope import _scope_differs
+
+    if any(getattr(context, "reserve_balance_series_rappen", None) or ()):
+        return True
+    return any(_scope_differs(goal) for goal in goals)
+
+
 def certify_goal_reachability(
     context,
     screening_context,
@@ -361,9 +376,10 @@ def certify_goal_reachability(
         "max_probability": 0.0, "best_w": None, "n_evaluations": 0,
     }
 
-    from .priority_scope import _scope_differs
-
-    scoped_goal = _scope_differs(goal)
+    # A-11 (Auflage Abnahme 15.12.): auch ohne abweichenden Scope ueber
+    # ``for_goal``, sobald der Kontext ein Reservekonto fuehrt -- ein
+    # Vermoegensziel liest dann Pfad plus Reservekonto wie die Zielfunktion.
+    scoped_goal = _reads_scope_wealth(screening_context, (goal,))
 
     def evaluate(w: np.ndarray, *, feasible: bool) -> np.ndarray | None:
         wealth = _solver._simulate_context_wealth(screening_context, w)
@@ -501,9 +517,9 @@ def goal_reachability_screen(context) -> dict | None:
     }
     mode = objective_contract_of(context).objective_mode
     risk_variant = mode != OBJECTIVE_GOAL_SHORTFALL
-    from .priority_scope import _scope_differs, scope_wealth_for
+    from .priority_scope import scope_wealth_for
 
-    any_scoped = any(_scope_differs(goal) for goal in validation_context.liabilities)
+    any_scoped = _reads_scope_wealth(validation_context, validation_context.liabilities)
     evaluated = 0
     for w in candidates:
         # Default: Entscheid an tau/2 genuegt. Risikomass-Variante: ein Ziel
@@ -517,7 +533,12 @@ def goal_reachability_screen(context) -> dict | None:
         evaluated += 1
         wealth = _solver._simulate_context_wealth(validation_context, w)
         # Engine v10: jedes Ziel auf seinem priorisierten Scope (direkter
-        # Replay, nur wenn ein Scope vom gemeinsamen Pfad abweicht).
+        # Replay, nur wenn ein Scope vom gemeinsamen Pfad abweicht). A-11
+        # (Auflage Abnahme 15.12.): auch dann, wenn der Kontext ein
+        # Reservekonto fuehrt -- nur der Replay-Kontext kennt es. Vorher
+        # entstand ohne abweichenden Scope ein kontextloser Wrapper: der
+        # Screen bewertete ein Vermoegensziel ohne Reservekonto (0.28, "nicht
+        # erreichbar"), die Zielfunktion mit (1.0).
         scopes = (
             _solver._context_scope_wealth(validation_context, w, wealth)
             if any_scoped
