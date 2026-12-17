@@ -37,7 +37,7 @@ from database import (
     current_deployment_mode,
     get_db,
     new_uuid,
-    operator_session_for_engine,
+    tenant_session_for_engine,
 )
 from models.client_login import ClientLogin
 from models.clients import Client
@@ -544,7 +544,10 @@ def assign_user_to_tenant(
 # 'deployment_manifest', field_name='deployment_mode') festgehalten.
 # E-4 (Audit H-284): Aktion des Eintrags ist DEPLOYMENT_MANIFEST_ACTION
 # ('UPDATE'); DEPLOYMENT_MODE_CHANGED bleibt der Sperrcode des Startabbruchs.
-# Gelesen und geschrieben wird im Operator-Bypass (Start ohne Benutzer).
+# Gelesen und geschrieben wird im Mandantenkontext 'main' (Start ohne Benutzer,
+# kein Operator-Bypass): der Manifest-Eintrag traegt immer tenant_id='main',
+# die Hashkette laeuft ueber die Zaehlerzeile, die Firmenzahl (tenants) ist
+# nicht mandantengebunden.
 _startup_logger = logging.getLogger(__name__)
 
 
@@ -567,7 +570,7 @@ def enforce_deployment_mode_at_startup(target_engine: Engine | None = None) -> N
     Bestaetigung und Audit-Eintrag, danach Firmenzahl pruefen. Jeder Verstoss
     bricht den Start mit typisiertem Fehler ab."""
     mode = current_deployment_mode()
-    with operator_session_for_engine(target_engine) as db:
+    with tenant_session_for_engine(DEFAULT_TENANT_ID, target_engine) as db:
         recorded = recorded_deployment_mode(db) or "single_company"
         if mode != recorded:
             expected = f"{recorded}->{mode}"

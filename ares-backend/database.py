@@ -45,7 +45,7 @@ from core.mandate_evidence_tenant_boundary import (
     ensure_sqlite_pg002_tenant_direct,
     register_tenant_derivation,
 )
-from services.tenant_context import attach_tenant_context_reset, operator_bypass, reset_tenant_context
+from services.tenant_context import attach_tenant_context_reset, operator_bypass, reset_tenant_context, set_tenant_context
 
 try:
     import sqlcipher3  # type: ignore
@@ -580,16 +580,27 @@ def system_session() -> Iterator[Session]:
 
 
 @contextmanager
-def operator_session_for_engine(target_engine: Engine | None = None) -> Iterator[Session]:
+def tenant_session_for_engine(tenant_id: str, target_engine: Engine | None = None) -> Iterator[Session]:
     """E-4 (Audit H-284): Sitzung eines Startschritts ohne Benutzer auf derselben
-    Engine wie ``init_db`` -- ausdruecklich im Operator-Bypass. Unter PostgreSQL
-    mit FORCE RLS saehe der Start sonst keine Zeile des Audit-Manifests und
-    duerfte keine schreiben. Nie fuer Anfragen von Personen verwenden."""
+    Engine wie ``init_db``, im Kontext GENAU EINES Mandanten. Unter PostgreSQL
+    mit FORCE RLS saehe der Start ohne Kontext keine Zeile des Audit-Manifests
+    und duerfte keine schreiben.
+
+    Auflage der Abnahme vom 15.12.2026 (geringstes Recht): KEIN Operator-Bypass.
+    Der Bypass haette fuer die Dauer des Startschritts alle Mandanten geoeffnet;
+    noetig ist nur der Mandant, dessen Zeilen der Schritt liest und schreibt.
+    Nie fuer Anfragen von Personen verwenden."""
     db = session_for_engine(target_engine)
     try:
-        with operator_bypass(db):
-            yield db
+        set_tenant_context(db, tenant_id)
+        yield db
     finally:
+        try:
+            # Laeuft auch auf einer abgebrochenen Transaktion sauber durch.
+            db.rollback()
+            reset_tenant_context(db)
+        except Exception:  # noqa: BLE001 -- Aufraeumen darf die Ursache nicht ueberdecken
+            pass
         db.close()
 
 

@@ -96,6 +96,26 @@ def test_manifest_entry_keeps_the_audit_chain_intact(real_install, monkeypatch):
     assert result["ok"] is True, result
 
 
+def test_startup_step_uses_tenant_context_main_and_no_operator_bypass(real_install, monkeypatch):
+    """Auflage der Abnahme vom 15.12.2026: der Startschritt traegt den
+    Mandantenkontext 'main' und nie den Operator-Bypass (Session.info ist die
+    Quelle, aus der jede neue Transaktion den Kontext uebernimmt)."""
+    import routers.tenants as tenants_router
+
+    seen: list[tuple[object, object]] = []
+    real_log = tenants_router.log
+
+    def log_spy(db, **kwargs):
+        seen.append((db.info.get("tenant_id"), db.info.get("rls_bypass")))
+        return real_log(db, **kwargs)
+
+    monkeypatch.setattr(tenants_router, "log", log_spy)
+    monkeypatch.setattr(settings, "deployment_mode", "multi_tenant", raising=False)
+    monkeypatch.setattr(settings, "deployment_mode_change_confirmation", "single_company->multi_tenant", raising=False)
+    enforce_deployment_mode_at_startup(real_install)
+    assert seen == [("main", False)]
+
+
 def test_manifest_action_is_allowed_by_every_check_list():
     from tests.test_c890_01_audit_action_drift import postgres_actions, rebuilt_actions, schema_actions
 

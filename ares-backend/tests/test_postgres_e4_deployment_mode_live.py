@@ -106,7 +106,7 @@ def _manifest(owner) -> list[tuple[str, str, str, str]]:
 
 def test_app_role_is_bound_by_rls(provisioned):
     """Gegenprobe: ohne Kontext sieht die App-Rolle keine Audit-Zeile und darf
-    keine schreiben -- der Start braucht also wirklich den Operator-Bypass."""
+    keine schreiben -- der Start braucht also wirklich einen Kontext (Mandant 'main')."""
     _owner, app = provisioned
     with app.connect() as conn:
         assert conn.execute(text("SELECT current_setting('is_superuser')")).scalar() == "off"
@@ -135,12 +135,62 @@ def test_confirmed_mode_change_starts_with_the_app_role(provisioned, monkeypatch
     assert len(_manifest(owner)) == 1
 
 
-def test_startup_session_leaves_no_bypass_on_the_pooled_connection(provisioned, monkeypatch):
-    """Der Bypass des Startschritts darf nicht an spaetere Anfragen vererbt werden."""
+def test_startup_step_runs_in_tenant_context_main_without_operator_bypass(provisioned, monkeypatch):
+    """Auflage der Abnahme vom 15.12.2026 (geringstes Recht): der Startschritt
+    liest und schreibt im Mandantenkontext 'main'; der Operator-Bypass ist zu
+    keinem Zeitpunkt an (vor dem Lesen, beim Schreiben)."""
+    import routers.tenants as tenants_router
+
+    owner, app = provisioned
+    seen: list[tuple[str, str, str]] = []
+
+    def _probe(db, where):
+        row = db.execute(text(
+            "SELECT coalesce(current_setting('app.tenant_id', true), ''), "
+            "coalesce(current_setting('app.rls_bypass', true), '')")).one()
+        seen.append((where, row[0], row[1]))
+
+    real_recorded, real_log = tenants_router.recorded_deployment_mode, tenants_router.log
+
+    def recorded_spy(db):
+        _probe(db, "read")
+        return real_recorded(db)
+
+    def log_spy(db, **kwargs):
+        _probe(db, "write")
+        return real_log(db, **kwargs)
+
+    monkeypatch.setattr(tenants_router, "recorded_deployment_mode", recorded_spy)
+    monkeypatch.setattr(tenants_router, "log", log_spy)
+    monkeypatch.setattr(settings, "deployment_mode", "multi_tenant", raising=False)
+    monkeypatch.setattr(settings, "deployment_mode_change_confirmation", "single_company->multi_tenant", raising=False)
+    enforce_deployment_mode_at_startup(app)
+
+    assert [where for where, _t, _b in seen] == ["read", "write"]
+    assert all(tenant == "main" and bypass in ("", "off") for _w, tenant, bypass in seen), seen
+    assert _manifest(owner) == [(DEPLOYMENT_MANIFEST_ACTION, "single_company", "multi_tenant", "main")]
+
+
+def test_single_company_gate_counts_every_company_without_bypass(provisioned, monkeypatch):
+    """Ohne Bypass darf die Firmenzahl nicht auf den eigenen Mandanten schrumpfen:
+    zwei Firmen im Modus single_company brechen den Start weiterhin ab."""
+    from database import TENANT_COUNT_INVALID
+
+    _owner, app = provisioned
+    monkeypatch.setattr(settings, "deployment_mode", "single_company", raising=False)
+    monkeypatch.setattr(settings, "deployment_mode_change_confirmation", "", raising=False)
+    with pytest.raises(TenantDeploymentError) as exc:
+        enforce_deployment_mode_at_startup(app)
+    assert exc.value.code == TENANT_COUNT_INVALID
+
+
+def test_startup_session_leaves_no_context_on_the_pooled_connection(provisioned, monkeypatch):
+    """Der Kontext des Startschritts darf nicht an spaetere Anfragen vererbt werden."""
     _owner, app = provisioned
     monkeypatch.setattr(settings, "deployment_mode", "multi_tenant", raising=False)
     monkeypatch.setattr(settings, "deployment_mode_change_confirmation", "single_company->multi_tenant", raising=False)
     enforce_deployment_mode_at_startup(app)
     with app.connect() as conn:
         assert (conn.execute(text("SELECT current_setting('app.rls_bypass', true)")).scalar() or "") in ("", "off")
+        assert (conn.execute(text("SELECT current_setting('app.tenant_id', true)")).scalar() or "") == ""
         assert conn.execute(text("SELECT COUNT(*) FROM audit_log")).scalar() == 0
