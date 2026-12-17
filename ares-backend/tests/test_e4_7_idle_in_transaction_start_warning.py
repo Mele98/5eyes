@@ -226,3 +226,23 @@ def test_postgres_server_profile_operating_value_is_seen(monkeypatch, timeout_ms
     finally:
         engine.dispose()
     assert bool(message) is warns
+
+
+def test_container_smoke_follows_the_documented_minimum():
+    """Auflage der Abnahme vom 15.12.2026: der Container-Smoke setzte 60000 ms,
+    loeste damit bei jedem Lauf die neue Startwarnung aus und widersprach der
+    Betriebsdoku. Jede Stelle im Repo, die den Wert fest setzt, haelt die
+    Untergrenze ein (0 = abgeschaltet waere im Serverprofil unzulaessig)."""
+    import re
+    from pathlib import Path as _Path
+
+    import database as db_module
+
+    repo = _Path(__file__).resolve().parents[2]
+    smoke = (repo / "ares-backend" / "container" / "ci_smoke.sh").read_text(encoding="utf-8")
+    values = [int(v) for v in re.findall(r"DB_IDLE_IN_TRANSACTION_TIMEOUT_MS=(\d+)", smoke)]
+    assert values, "ci_smoke.sh setzt DB_IDLE_IN_TRANSACTION_TIMEOUT_MS nicht mehr"
+    assert all(v >= db_module.GENERATE_MIN_IDLE_IN_TRANSACTION_MS for v in values), values
+    readme = (repo / "docs" / "bank" / "README.md").read_text(encoding="utf-8")
+    documented = [int(v) for v in re.findall(r"DB_IDLE_IN_TRANSACTION_TIMEOUT_MS=(\d+)", readme)]
+    assert documented and all(v >= db_module.GENERATE_MIN_IDLE_IN_TRANSACTION_MS for v in documented), documented
