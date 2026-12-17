@@ -41,7 +41,7 @@ Geprüft am gebauten Installer (stille Installation und Deinstallation, pro Benu
 | Registrierung `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\…` und `HKCU\Software\<Kennung>` | Deinstallationseintrag, Installationsort | entfernt |
 | `%LOCALAPPDATA%\ares-desktop-updater` | Kopie des Installers (rund 230 MB) | entfernt (`assets/installer.nsh`, Makro `customUnInstall`; bei einem Update bleibt sie) |
 | `%USERPROFILE%\ares` | Datenbank `ares.db` (verschlüsselt), `backups\`, `logs\`, Löschjournal | **bleibt** |
-| `%APPDATA%\Ares` | Schlüsselablagen `db-key.dpapi`, `tenant-master-kek.dpapi`, `jwt-key.dpapi`, Sitzungsdateien, `logs\` | **bleibt** |
+| `%APPDATA%\Ares` | Schlüsselablagen `db-key.dpapi`, `tenant-master-kek.dpapi`, `jwt-key.dpapi`, `logs\`; nur bei Versionen vor E-1 «Anmeldung je App-Start» zusätzlich die Token-Dateien `auth-token.bin` und `refresh-token.bin` (seither liegen Anmeldetoken nur im Arbeitsspeicher, alte Dateien löscht die App beim Start) | **bleibt** |
 
 Die Kundendaten bleiben absichtlich liegen (`build.nsis.deleteAppDataOnUninstall` ist
 `false`): eine Neuinstallation findet Datenbank und Schlüssel wieder vor. Wer den
