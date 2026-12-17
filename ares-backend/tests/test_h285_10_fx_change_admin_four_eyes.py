@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -40,7 +41,7 @@ from services.auth import get_current_user  # noqa: E402
 NOW = "2026-12-14T08:00:00.000Z"
 POLICY = json.dumps({"request_ttl_seconds": 3600, "roles": {"fx_rate_change": ["admin"]}})
 PEOPLE = {
-    "adm-a": "admin", "adm-b": "admin", "adv": "advisor",
+    "adm-a": "admin", "adm-b": "admin", "adv": "advisor", "pm": "portfolio_management",
 }
 
 
@@ -193,10 +194,138 @@ def test_advisor_cannot_file_a_four_eyes_request(env):
     assert response.status_code == 403
 
 
-def test_without_institute_rule_the_four_eyes_path_is_closed(env, monkeypatch):
+# --- Auflagen der unabhaengigen Abnahme 15.12.2026 ---------------------------------
+
+
+def _history(factory, currency, scaled, *, ended_days_ago, source="Manual"):
+    """Fruehere (nicht aktuelle) Kurszeile, die vor ``ended_days_ago`` Tagen abgeloest wurde."""
+    end = datetime.now(timezone.utc) - timedelta(days=ended_days_ago)
+    stamp = lambda moment: moment.strftime("%Y-%m-%dT%H:%M:%S.000Z")  # noqa: E731
+    with factory() as db:
+        db.add(FXRate(id=f"hist-{currency}-{scaled}-{ended_days_ago}", currency=currency, rate_x10000=scaled,
+                      valid_from=stamp(end - timedelta(days=5)), valid_until=stamp(end), is_current=0,
+                      source=source, created_at=stamp(end), updated_at=stamp(end), created_by="adm-a"))
+        db.commit()
+
+
+@pytest.mark.parametrize("actor", ["adm-a", "pm"])
+def test_band_cannot_be_walked_in_steps_by_one_person(env, actor):
+    """Reproducer der Abnahme: 0.88 -> 0.44 in 7 Schritten von je <= 10 %."""
     call, factory = env
-    monkeypatch.setattr(settings, "dual_control_policy", "", raising=False)
-    response = call("adm-a", "POST", "/admin/dual-control/requests", {
+    assert _put(call, "adm-a", "USD", 0.88).status_code == 200
+    rate, statuses = 8800, []
+    while rate > 4400:
+        rate = max(4400, rate - rate // 10)
+        response = _put(call, actor, "USD", rate / 10000, confirm=False)
+        statuses.append(response.status_code)
+        if response.status_code != 200:
+            break
+    # Schritt 1 (0.7920 = exakt 10 %) ist zulaessig, Schritt 2 (0.7128) liegt
+    # 19 % unter dem belegten Kurs 0.8800 der letzten 30 Tage.
+    assert statuses == [200, 409], statuses
+    detail = response.json()["detail"]
+    assert detail["reason_code"] == "FX_RATE_DUAL_CONTROL_REQUIRED"
+    assert detail["previous_rate"] == "0.8800" and detail["rate"] == "0.7128"
+    assert "weicht um 19,0 % vom belegten Kurs 0.8800 der letzten 30 Tage ab" in detail["message"]
+    assert _current(factory, "USD") == [7920]
+    # auch der Weg zurueck nach oben ist an beide Massstaebe gebunden
+    assert _put(call, actor, "USD", 0.87, confirm=False).status_code == 200      # +9.8 % / -1.1 %
+    assert _put(call, actor, "USD", 0.80, confirm=False).status_code == 200      # alle drei Massstaebe <= 10 %
+    assert _reason(_put(call, actor, "USD", 0.96, confirm=False)) == "FX_RATE_DUAL_CONTROL_REQUIRED"  # +21 % zu 0.7920
+
+
+def test_band_reference_window_is_thirty_days_and_ignores_substitute_rows(env):
+    call, factory = env
+    _history(factory, "USD", 5000, ended_days_ago=40)                    # belegt, aber aelter als 30 Tage
+    _history(factory, "USD", 6000, ended_days_ago=10, source="Default")  # Ersatzkurs: kein Massstab
+    assert _put(call, "adm-a", "USD", 0.88).status_code == 200  # keine aktuelle Zeile, kein Massstab im Fenster
+    assert _put(call, "adm-a", "USD", 0.95, confirm=False).status_code == 200
+    _history(factory, "EUR", 8000, ended_days_ago=29)                    # belegt, im Fenster
+    with factory() as db:
+        db.add(FXRate(id="eur-now", currency="EUR", rate_x10000=8800, valid_from=NOW, is_current=1,
+                      source="Manual", created_at=NOW, updated_at=NOW, created_by="adm-a"))
+        db.commit()
+    blocked = _put(call, "adm-a", "EUR", 0.94, confirm=False)  # +6.8 % zu 0.88, +17.5 % zu 0.80
+    assert blocked.status_code == 409 and blocked.json()["detail"]["previous_rate"] == "0.8000"
+    assert _put(call, "adm-a", "EUR", 0.87, confirm=False).status_code == 200  # +8.75 % / -1.1 %
+
+
+def test_four_eyes_decision_resets_the_reference(env):
+    call, factory = env
+    assert _put(call, "adm-a", "USD", 0.88).status_code == 200
+    created = call("adm-a", "POST", "/admin/dual-control/requests", {
         "action": "fx_rate_change", "params": {"currency": "USD", "rate": 0.44}})
-    assert response.status_code == 503 and _reason(response) == "DUAL_CONTROL_POLICY_MISSING"
+    assert call("adm-b", "POST", f"/admin/dual-control/requests/{created.json()['id']}/approve").status_code == 200
+    # Zwei Personen haben 0.44 bestaetigt: 0.88 ist kein Massstab mehr.
+    assert _put(call, "adm-a", "USD", 0.45, confirm=False).status_code == 200
+    assert _reason(_put(call, "adm-a", "USD", 0.50, confirm=False)) == "FX_RATE_DUAL_CONTROL_REQUIRED"  # 0.44 zaehlt
+    assert _reason(_put(call, "adm-a", "USD", 0.87, confirm=False)) == "FX_RATE_DUAL_CONTROL_REQUIRED"
+
+
+def test_advisor_cannot_rewrite_the_source_of_an_attested_rate(env):
+    """Reproducer der Abnahme: gleicher Wert, andere Quelle."""
+    call, factory = env
+    assert _put(call, "adm-a", "USD", 0.80).status_code == 200  # belegt, Quelle Manual
+    for source, confirm in (("Default", False), ("Irgendwas", False), ("Irgendwas", True), ("Default", True)):
+        body = {"currency": "USD", "rate": 0.80, "source": source}
+        if confirm:
+            body["confirm_current"] = True
+        response = call("adv", "PUT", "/fx-rates", {"rates": [body]})
+        assert response.status_code == 403, (source, confirm, response.text)
+        assert _reason(response) == "FX_RATE_CHANGE_ADMIN_ONLY"
+        assert "gleicher Wert, gleiche Quelle" in response.json()["detail"]["message"]
+    with factory() as db:
+        rows = db.query(FXRate).filter(FXRate.currency == "USD").all()
+    assert [(r.source, r.created_by, r.is_current) for r in rows] == [("Manual", "adm-a", 1)]
+    # Bestaetigen mit gleicher Quelle bleibt moeglich; die Quelle wird zeichengleich fortgeschrieben.
+    confirmed = call("adv", "PUT", "/fx-rates", {"rates": [
+        {"currency": "USD", "rate": 0.80, "source": " manual ", "confirm_current": True}]})
+    assert confirmed.status_code == 200, confirmed.text
+    with factory() as db:
+        row = db.query(FXRate).filter(FXRate.currency == "USD", FXRate.is_current == 1).one()
+    assert (row.source, row.created_by, row.rate_x10000) == ("Manual", "adv", 8000)
+
+
+@pytest.mark.parametrize("policy", ["", json.dumps({"request_ttl_seconds": 600, "roles": {"field_authority": ["admin"]}})])
+def test_built_in_rule_applies_when_the_institute_rule_does_not_name_the_action(env, monkeypatch, policy):
+    """Auslieferungszustand: ohne Installationsregel ist ein Sprung ueber 10 %
+    mit zwei Admins moeglich; die Selbstfreigabe bleibt gesperrt."""
+    call, factory = env
+    monkeypatch.setattr(settings, "dual_control_policy", policy, raising=False)
+    assert _put(call, "adm-a", "USD", 0.88).status_code == 200
+    blocked = _put(call, "adm-a", "USD", 0.44)
+    assert blocked.status_code == 409
+    assert "zweites Admin-Konto für eine zweite Person" in blocked.json()["detail"]["message"]
+    created = call("adm-a", "POST", "/admin/dual-control/requests", {
+        "action": "fx_rate_change", "params": {"currency": "USD", "rate": 0.44}})
+    assert created.status_code == 201, created.text
+    request_id = created.json()["id"]
+    same = call("adm-a", "POST", f"/admin/dual-control/requests/{request_id}/approve")
+    assert same.status_code == 403 and _reason(same) == "DUAL_CONTROL_SAME_PERSON"
+    assert "Administration › Benutzer & Zugriff › Neuer Benutzer ein zweites Admin-Konto" in same.json()["detail"]["message"]
+    assert call("adv", "POST", f"/admin/dual-control/requests/{request_id}/approve").status_code == 403
+    assert _current(factory, "USD") == [8800]
+    approved = call("adm-b", "POST", f"/admin/dual-control/requests/{request_id}/approve")
+    assert approved.status_code == 200, approved.text
+    assert _current(factory, "USD") == [4400]
+
+
+def test_built_in_rule_is_limited_to_the_fx_action_and_stays_fail_closed(env, monkeypatch):
+    call, factory = env
+    # Andere Vier-Augen-Aktionen bleiben ohne Regel gesperrt.
+    monkeypatch.setattr(settings, "dual_control_policy", "", raising=False)
+    for action in ("webhook_reactivate", "machine_client_register", "machine_client_reactivate", "webhook_subscribe"):
+        other = call("adm-a", "POST", "/admin/dual-control/requests", {"action": action, "params": {}})
+        assert other.status_code == 503 and _reason(other) == "DUAL_CONTROL_POLICY_MISSING", other.text
+    key = call("adm-a", "POST", "/admin/dual-control/requests", {"action": "kek_version_register", "params": {}})
+    assert key.status_code == 503 and _reason(key) == "KEY_DUAL_CONTROL_UNDEFINED", key.text
+    # Eine unlesbare Regel, eine unbrauchbare Gueltigkeit oder eine fuer die
+    # Aktion unzulaessige Rolle sperren auch den Wechselkurs.
+    for broken in ("{kein json", json.dumps({"request_ttl_seconds": 0, "roles": {}}),
+                   json.dumps({"request_ttl_seconds": 600, "roles": {"fx_rate_change": ["advisor"]}}),
+                   json.dumps({"request_ttl_seconds": 600, "roles": {"fx_rate_change": []}})):
+        monkeypatch.setattr(settings, "dual_control_policy", broken, raising=False)
+        response = call("adm-a", "POST", "/admin/dual-control/requests", {
+            "action": "fx_rate_change", "params": {"currency": "USD", "rate": 0.44}})
+        assert response.status_code == 503 and _reason(response) == "DUAL_CONTROL_POLICY_MISSING", broken
     assert _current(factory, "USD") == []

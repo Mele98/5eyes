@@ -11,13 +11,25 @@ Regeln (``PUT /fx-rates``):
   Ersatzkurses) duerfen nur die Schreiber globaler Referenzdaten ausser dem
   Berater: Firmen-Admin bzw. Portfolio Management (Einzelfirmenbetrieb) und
   die bisherigen Rollen im Mehrfirmenbetrieb. Ein Berater darf einen
-  bestehenden Kurs nur mit unveraendertem Wert als geprueft bestaetigen
-  (Frist erneuern, K2 E2E-04), sonst ``FX_RATE_CHANGE_ADMIN_ONLY`` (403).
-* Weicht der neue Kurs um mehr als ``FX_PLAUSIBILITY_BAND_BPS`` (10 %) vom
-  letzten Kurs ab (aktuelle belegte Zeile; ohne sie kein Massstab), ist er nur als
-  Vier-Augen-Entscheid ``fx_rate_change`` (services.dual_control) moeglich:
-  Antrag eines Admins, Freigabe durch einen zweiten. Der direkte Aufruf
-  antwortet ``FX_RATE_DUAL_CONTROL_REQUIRED`` (409).
+  bestehenden Kurs nur mit unveraendertem Wert UND unveraenderter Quelle als
+  geprueft bestaetigen (Frist erneuern, K2 E2E-04), sonst
+  ``FX_RATE_CHANGE_ADMIN_ONLY`` (403).
+* Weicht der neue Kurs um mehr als ``FX_PLAUSIBILITY_BAND_BPS`` (10 %) von
+  IRGENDEINEM Massstab ab, ist er nur als Vier-Augen-Entscheid
+  ``fx_rate_change`` (services.dual_control) moeglich: Antrag eines Admins,
+  Freigabe durch einen zweiten. Der direkte Aufruf antwortet
+  ``FX_RATE_DUAL_CONTROL_REQUIRED`` (409). Massstab sind die aktuelle Zeile
+  und alle belegten Kurse der Waehrung, die in den letzten
+  ``FX_REFERENCE_WINDOW_DAYS`` (30) Tagen gegolten haben -- so laesst sich
+  die Grenze nicht in Schritten von je hoechstens 10 % umgehen (Auflage der
+  unabhaengigen Abnahme 15.12.2026). Ohne Zeile gibt es keinen Massstab.
+  Gilt fuer Admin und Portfolio Management gleich.
+* Die Aktion ``fx_rate_change`` hat einen eingebauten Standard (Rolle
+  ``admin``, Antrag 24 h gueltig), wenn die Installationsregel
+  ``governance.dual_control_policy`` sie nicht nennt; alle anderen
+  Vier-Augen-Aktionen bleiben ohne Regel gesperrt. Die Selbstfreigabe bleibt
+  gesperrt: eine Firma mit nur einem Admin-Konto braucht fuer Spruenge ueber
+  10 % ein zweites Admin-Konto einer zweiten Person.
 * Jede Aenderung bleibt im zentralen Audit-Log mit altem und neuem Wert und
   der handelnden Person; beim Vier-Augen-Entscheid mit Antrag-ID und
   antragstellender Person.
@@ -32,8 +44,9 @@ from __future__ import annotations
 
 import math
 import re
-from datetime import datetime, timezone
+from datetime import date, timedelta, datetime, timezone
 
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from config import settings
@@ -59,7 +72,17 @@ from services.tenant_context import grant_global_reference_write
 
 # Plausibilitaetsgrenze in Basispunkten (1000 = 10 %) relativ zum letzten Kurs.
 FX_PLAUSIBILITY_BAND_BPS = 1000
+# Massstab-Fenster: alle belegten Kurse, die in den letzten 30 Tagen galten.
+FX_REFERENCE_WINDOW_DAYS = 30
 FX_RATE_CHANGE_ACTION = "fx_rate_change"
+# Eingebauter Standard der Vier-Augen-Regel fuer diese eine Aktion, falls die
+# Installationsregel sie nicht nennt (Owner-Entscheid 15.12.2026).
+FX_RATE_CHANGE_DEFAULT_ROLES = frozenset({"admin"})
+FX_RATE_CHANGE_DEFAULT_TTL_SECONDS = 24 * 3600
+SECOND_ADMIN_HINT = (
+    "Die eigene Freigabe ist gesperrt. Gibt es in Ihrer Firma nur ein Admin-Konto, legen Sie zuerst unter "
+    "Administration › Benutzer & Zugriff › Neuer Benutzer ein zweites Admin-Konto für eine zweite Person an."
+)
 _CURRENCY = re.compile(r"[A-Z]{3}")
 
 
@@ -72,12 +95,45 @@ def _fmt(scaled: int | None) -> str:
     return "–" if scaled is None else rate_e10_text(scaled)
 
 
-def reference_rate_e10(current: FXRate | None, currency: str) -> int | None:
-    """Letzter belegter Kurs (x10^10): die aktuelle DB-Zeile. Ein Ersatzkurs ist kein
-    belegter Kurs (N-909-01: keine nachsichtigen Kurse ausserhalb der
-    Modellpfade) und deshalb kein Massstab; der erste belegte Kurs einer
-    Waehrung wird nur von einem Admin erfasst und auditiert."""
-    return row_rate_e10(current) if current is not None else None
+def reference_rates_e10(db: Session, currency: str, now: str) -> list[int]:
+    """Massstaebe der Plausibilitaetsgrenze (exakt x10^10, K-25b), aktueller Kurs zuerst.
+
+    * die aktuelle(n) DB-Zeile(n) der Waehrung (wie bisher, jede Quelle);
+    * dazu alle BELEGTEN frueheren Kurse, die in den letzten
+      ``FX_REFERENCE_WINDOW_DAYS`` Tagen noch galten (``valid_until`` im
+      Fenster). Eine fruehere Zeile mit Ersatzquelle ist kein belegter Kurs
+      und kein Massstab (N-909-01), ebenso wenig der Ersatzkurs ohne Zeile.
+
+    Ohne Kurs im Fenster bleibt damit die aktuelle Zeile der Massstab; ohne
+    Zeile gibt es keinen (der erste belegte Kurs wird nur von einem Admin
+    erfasst und auditiert). Das Fenster rechnet tagesgenau (ganzer erster
+    Tag zaehlt mit).
+
+    Ein freigegebener Vier-Augen-Entscheid ``fx_rate_change`` setzt den
+    Massstab neu: Kurse, die er abgeloest hat (``valid_until`` <= Zeitpunkt
+    der Freigabe), zaehlen nicht mehr -- zwei Personen haben das neue Niveau
+    bestaetigt. Sonst braeuchte nach einer freigegebenen Korrektur (z. B.
+    Tippfehler 8.8 statt 0.88) jede weitere Aenderung 30 Tage lang erneut
+    einen Vier-Augen-Entscheid."""
+    cutoff_day = (date.fromisoformat(str(now)[:10]) - timedelta(days=FX_REFERENCE_WINDOW_DAYS)).isoformat()
+    reset_at = dual_control.latest_approved_at(db, FX_RATE_CHANGE_ACTION, _subject_ref(currency))
+    rows = (db.query(FXRate)
+            .filter(FXRate.currency == currency,
+                    or_(FXRate.is_current == 1, FXRate.valid_until.is_(None), FXRate.valid_until >= cutoff_day))
+            .order_by(FXRate.is_current.desc(), FXRate.valid_from.desc()).all())
+    references: list[int] = []
+    for row in rows:
+        if not row.is_current and (is_substitute_source(row.source)
+                                   or (reset_at and row.valid_until and str(row.valid_until) <= str(reset_at))):
+            continue
+        value = row_rate_e10(row)  # K-25b: der eine Leser; ungueltige Zeile = kein Massstab
+        if value and value not in references:
+            references.append(value)
+    return references
+
+
+def _subject_ref(currency: str) -> str:
+    return f"fx_rate:{currency}"
 
 
 def exceeds_band(reference: int | None, scaled: int) -> bool:
@@ -85,6 +141,14 @@ def exceeds_band(reference: int | None, scaled: int) -> bool:
     if not reference:
         return False
     return abs(int(scaled) - int(reference)) * 10_000 > FX_PLAUSIBILITY_BAND_BPS * int(reference)
+
+
+def band_violation(references: list[int], scaled: int) -> int | None:
+    """Der Massstab mit der groessten Abweichung ueber der Grenze, sonst None."""
+    over = [ref for ref in references if exceeds_band(ref, scaled)]
+    if not over:
+        return None
+    return max(over, key=lambda ref: abs(int(scaled) - ref) / ref)
 
 
 def deviation_percent_text(reference: int, scaled: int) -> str:
@@ -96,22 +160,28 @@ def advisor_change_error(currency: str) -> DomainError:
         ReasonCode.FX_RATE_CHANGE_ADMIN_ONLY,
         f"{currency}: Wechselkurse wirken firmenweit auf alle Kunden und werden nur von einem "
         "Firmen-Admin geändert. Als Beraterin oder Berater können Sie einen bestehenden Kurs nur "
-        "unverändert als geprüft bestätigen. Bitte wenden Sie sich an Ihren Admin.",
+        "unverändert (gleicher Wert, gleiche Quelle) als geprüft bestätigen. Bitte wenden Sie sich an "
+        "Ihren Admin.",
         http_status=403, extra={"currency": currency},
     )
 
 
-def large_change_error(currency: str, reference: int, scaled: int) -> DomainError:
+def large_change_error(currency: str, reference: int, scaled: int, *, current: int | None = None) -> DomainError:
+    """``reference``: der verletzte Massstab; ``current``: der aktuelle Kurs
+    (weicht er ab, nennt die Meldung den frueheren Kurs als Massstab)."""
     band = FX_PLAUSIBILITY_BAND_BPS // 100
+    measure = (f"vom letzten Kurs {_fmt(reference)}" if current is None or int(current) == int(reference)
+               else f"vom belegten Kurs {_fmt(reference)} der letzten {FX_REFERENCE_WINDOW_DAYS} Tage")
     return DomainError(
         ReasonCode.FX_RATE_DUAL_CONTROL_REQUIRED,
         f"{currency}: Der neue Kurs {_fmt(scaled)} weicht um {deviation_percent_text(reference, scaled)} % "
-        f"vom letzten Kurs {_fmt(reference)} ab (Plausibilitätsgrenze {band} %). Eine so grosse Änderung "
+        f"{measure} ab (Plausibilitätsgrenze {band} %). Eine so grosse Änderung "
         "braucht einen Vier-Augen-Entscheid: Administration › Vier-Augen › «Wechselkurs ändern» "
-        "beantragen; ein zweiter Admin gibt frei.",
+        f"beantragen; ein zweiter Admin gibt frei. {SECOND_ADMIN_HINT}",
         http_status=409,
         extra={"currency": currency, "previous_rate": _fmt(reference), "rate": _fmt(scaled),
-               "band_percent": band, "dual_control_action": FX_RATE_CHANGE_ACTION},
+               "band_percent": band, "reference_window_days": FX_REFERENCE_WINDOW_DAYS,
+               "dual_control_action": FX_RATE_CHANGE_ACTION},
     )
 
 
@@ -244,7 +314,7 @@ def _prepare_fx_rate_change(db: Session, tenant_id: str, params: dict) -> tuple[
                  "previous_rate_x10000": None if previous is None else legacy_rate_x10000(previous)}
     if previous is not None and previous % LEGACY_RATE_STEP:
         canonical["previous_rate_e10"] = previous
-    return f"fx_rate:{currency}", canonical
+    return _subject_ref(currency), canonical
 
 
 def _execute_fx_rate_change(db: Session, request, payload: dict) -> dict:
@@ -257,7 +327,9 @@ def _execute_fx_rate_change(db: Session, request, payload: dict) -> dict:
     apply_fx_rate_plan(
         db, plan, user_id=request.decided_by_user_id,
         user_name=getattr(approver, "full_name", None) or getattr(approver, "username", None),
-        ip_address=None, now=_now_iso(),
+        # Zeitpunkt der Freigabe: die abgeloeste Zeile endet exakt dort und
+        # zaehlt danach nicht mehr als Massstab (reference_rates_e10).
+        ip_address=None, now=request.decided_at or _now_iso(),
         via_request=f"{request.id}, beantragt von {request.requested_by_user_id}",
     )
     db.flush()
@@ -268,4 +340,6 @@ def _execute_fx_rate_change(db: Session, request, payload: dict) -> dict:
 
 
 dual_control.register_action(dual_control.ActionSpec(
-    name=FX_RATE_CHANGE_ACTION, prepare=_prepare_fx_rate_change, execute=_execute_fx_rate_change))
+    name=FX_RATE_CHANGE_ACTION, prepare=_prepare_fx_rate_change, execute=_execute_fx_rate_change,
+    default_roles=FX_RATE_CHANGE_DEFAULT_ROLES, default_ttl_seconds=FX_RATE_CHANGE_DEFAULT_TTL_SECONDS,
+    same_person_hint=SECOND_ADMIN_HINT))

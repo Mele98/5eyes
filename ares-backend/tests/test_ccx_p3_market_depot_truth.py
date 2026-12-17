@@ -1106,6 +1106,12 @@ def test_fx_upsert_clears_the_report_cache(monkeypatch):
         def with_for_update(self):
             return self
 
+        def order_by(self, *a, **k):  # H285-10: Massstab-Abfrage (30-Tage-Fenster)
+            return self
+
+        def first(self):
+            return None
+
         def all(self):
             return []
 

@@ -28,10 +28,10 @@ from services.auth import get_current_user, require_advisor_or_platform_scope_fo
 from services.currency.fx_rate_change import (
     advisor_change_error,
     apply_fx_rate_plan,
+    band_violation,
     clear_advisory_report_cache,
-    exceeds_band,
     large_change_error,
-    reference_rate_e10,
+    reference_rates_e10,
 )
 from services.currency.fx_rates import (
     DEFAULT_FX_RATES,
@@ -235,7 +235,8 @@ async def upsert_fx_rates(
     """Upsert mehrere FX-Rates. Alte is_current=1 Werte werden auf
     is_current=0 + valid_until=now gesetzt (Versionierung)."""
     # H285-10: einen Kurs aendern darf der Berater nicht (nur unveraendert als
-    # geprueft bestaetigen); mehr als 10 % Abweichung vom letzten Kurs nur als
+    # geprueft bestaetigen); mehr als 10 % Abweichung von der aktuellen Zeile
+    # oder einem belegten Kurs der letzten 30 Tage nur als
     # Vier-Augen-Entscheid ``fx_rate_change`` (services/currency/fx_rate_change.py).
     raw_body = await request.body()
     try:
@@ -275,6 +276,12 @@ async def upsert_fx_rates(
             and row_rate_e10(current) == scaled
             and str(current.source or "").strip().casefold() == source.casefold()
         )
+        # H285-10 (Auflage 15.12.): der Berater darf nur bestaetigen -- gleicher
+        # Wert UND gleiche Quelle; jede Abweichung (auch nur die Quelle, z. B.
+        # ein belegter Kurs als "Default") ist eine Aenderung. Die
+        # Rollenpruefung steht vor jeder fachlichen Pruefung.
+        if not unchanged and current_user.role == "advisor":
+            raise advisor_change_error(ccy)
         if entry.confirm_current and substitute:
             raise HTTPException(status_code=422, detail=(
                 f"{ccy}: ein Ersatzkurs (Quelle Default) kann nicht als geprueft "
@@ -284,10 +291,9 @@ async def upsert_fx_rates(
             continue  # No-op: kein neuer Beobachtungszeitpunkt ohne Bestaetigung
         # H285-10: gleicher Wert wie die aktuelle Zeile = Bestaetigung, sonst
         # eine Kursaenderung (auch der erste belegte Kurs statt Ersatzkurs).
-        # Die Rollenpruefung steht vor jeder fachlichen Pruefung.
         value_unchanged = current is not None and row_rate_e10(current) == scaled
-        if not value_unchanged and current_user.role == "advisor":
-            raise advisor_change_error(ccy)
+        if unchanged and current_user.role == "advisor":
+            source = str(current.source)  # Bestaetigung schreibt die Quelle zeichengleich fort
         default_rate = DEFAULT_FX_RATES.get(ccy)
         if (
             ccy != "CHF" and not substitute and not entry.confirm_current and default_rate is not None
@@ -299,9 +305,12 @@ async def upsert_fx_rates(
                 "(confirm_current) als belegt angenommen."
             ))
         if not value_unchanged:
-            reference = reference_rate_e10(current, ccy)
-            if exceeds_band(reference, scaled):
-                raise large_change_error(ccy, reference, scaled)
+            # Massstab: aktuelle Zeile und alle belegten Kurse der letzten
+            # 30 Tage (keine Umgehung in Schritten von je <= 10 %).
+            violated = band_violation(reference_rates_e10(db, ccy, now), scaled)
+            if violated is not None:
+                raise large_change_error(
+                    ccy, violated, scaled, current=row_rate_e10(current) if current is not None else None)
         plan.append((ccy, source, scaled, entry.notes, entry.confirm_current, old_rows, unchanged))
 
     apply_fx_rate_plan(
