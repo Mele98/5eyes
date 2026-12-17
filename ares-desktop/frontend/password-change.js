@@ -123,6 +123,9 @@
   }
 
   function close() {
+    // Nach dem Wechsel sind die Tokens geraeumt: Schliessen (X) darf die App
+    // nicht ohne Sitzung offen lassen, es fuehrt wie der Knopf zur Anmeldung.
+    if (done) { relogin(); return; }
     var overlay = byId(DLG);
     if (overlay) overlay.classList.remove('open');
     var btn = byId(BTN);
