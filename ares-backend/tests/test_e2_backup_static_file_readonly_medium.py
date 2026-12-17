@@ -156,6 +156,70 @@ def test_integrity_check_of_legacy_backup_with_stale_journal_files(tmp_path: Pat
     assert wal.read_bytes() == b"" and shm.read_bytes() == b"\x00" * 32768
 
 
+def _raw_copy_with_pending_wal(tmp_path: Path, rows: int = 50) -> Path:
+    """Rohkopie einer laufenden WAL-Datenbank: Tabelle in der Hauptdatei, alle
+    Zeilen noch im ``-wal`` (Reviewer-Reproducer probe_1054_wal_and_uri.py)."""
+    live = tmp_path / "live-raw" / "ares.db"
+    live.parent.mkdir(parents=True)
+    conn = sqlite3.connect(str(live))
+    try:
+        conn.execute("PRAGMA journal_mode = WAL")
+        conn.execute("PRAGMA wal_autocheckpoint = 0")
+        conn.execute("CREATE TABLE clients (id INTEGER PRIMARY KEY, name TEXT NOT NULL)")
+        conn.commit()
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        conn.executemany("INSERT INTO clients (id, name) VALUES (?, ?)", [(i, "k") for i in range(rows)])
+        conn.commit()
+        raw = tmp_path / "raw"
+        raw.mkdir()
+        (raw / "copy.db").write_bytes(live.read_bytes())
+        (raw / "copy.db-wal").write_bytes(Path(str(live) + "-wal").read_bytes())
+    finally:
+        conn.close()
+    assert (raw / "copy.db-wal").stat().st_size > 0
+    return raw / "copy.db"
+
+
+def test_restore_refuses_source_with_non_empty_wal(tmp_path: Path):
+    """Auflage der Abnahme vom 15.12.2026: ``immutable=1`` liest ohne WAL. Vorher
+    spielte der Restore 0 von 50 Zeilen ein und meldete Erfolg."""
+    source = _raw_copy_with_pending_wal(tmp_path)
+    target = tmp_path / "pc2" / "ares.db"
+    _seed_wal_db(target, rows=7)
+    before = target.read_bytes()
+
+    with pytest.raises(ValueError) as excinfo:
+        restore_database(source, target_db_path=target, verify_hash=False, verify_hmac=False)
+
+    message = str(excinfo.value)
+    assert "copy.db-wal" in message and "Lösung" in message
+    assert "mit Ares erstellen" in message and "zusammenführen" in message
+    assert target.read_bytes() == before  # Ziel unberuehrt
+    assert _names(source.parent) == ["copy.db", "copy.db-wal"]  # nichts neben der Quelle
+
+
+def test_restore_after_wal_was_merged_restores_all_rows(tmp_path: Path):
+    """Der in der Meldung genannte Ausweg funktioniert: WAL zusammenfuehren, dann
+    stellt der Restore alle 50 Zeilen wieder her."""
+    source = _raw_copy_with_pending_wal(tmp_path)
+    conn = sqlite3.connect(str(source))
+    try:
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    finally:
+        conn.close()
+    target = tmp_path / "pc2" / "ares.db"
+    restore_database(source, target_db_path=target, verify_hash=False, verify_hmac=False)
+    assert _count(target) == 50
+
+
+def test_static_read_refuses_non_empty_wal_everywhere(tmp_path: Path):
+    """Jede Stelle, die eine ruhende Datei mit ``immutable=1`` liest, lehnt ab --
+    auch die Integritaetspruefung meldet nicht "ok" fuer den Stand ohne WAL."""
+    source = _raw_copy_with_pending_wal(tmp_path)
+    with pytest.raises(ValueError, match="Protokolldatei"):
+        backup_mod._integrity_check_ok(source)
+
+
 def test_next_backup_removes_orphaned_partial_journal_files(tmp_path: Path):
     src = tmp_path / "live" / "ares.db"
     _seed_wal_db(src)
