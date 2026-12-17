@@ -182,6 +182,11 @@ def _go(page, step: str) -> None:
     page.evaluate(CLOSE)
 
 
+def _open_findings(page) -> None:
+    # UX-07: die Befundliste liegt in einem aufklappbaren <details> ("Alle Gruende anzeigen").
+    page.evaluate("(function(){var d=document.getElementById('sd-findings-details'); if(d) d.open=true;})()")
+
+
 def _page_text(page) -> str:
     # innerText liefert nur Gerendertes (display:none / hidden zaehlen nicht).
     return page.evaluate("document.querySelector('main.content .page.active').innerText")
@@ -218,6 +223,8 @@ def test_talk_mode_shows_calm_text_instead_of_internal_block_reasons(server):
             work = {}
             for step in STEPS:
                 _go(page, step)
+                if step == "sd":
+                    _open_findings(page)
                 work[step] = _page_text(page)
             assert "Zu tun:" in work["sd"] and "Gesperrt für Finalisierung" in work["sd"], work["sd"][:800]
             assert "Administration" in work["po"], work["po"][:800]
@@ -226,12 +233,15 @@ def test_talk_mode_shows_calm_text_instead_of_internal_block_reasons(server):
             leaks, talk = [], {}
             for step in STEPS:
                 _go(page, step)
+                if step == "sd":
+                    _open_findings(page)  # auch aufgeklappt darf im Gespraech nichts Internes stehen
                 text = _page_text(page)
                 leaks += [f"{step}: {line.strip()[:160]}" for line in text.split("\n") if INTERNAL.search(line)]
                 talk[step] = text
             assert not leaks, "Im Gespraech sichtbar:\n" + "\n".join(leaks)
             assert "Vor dem Vertragsabschluss ergänzen wir gemeinsam noch einige Angaben." in talk["sd"], talk["sd"][:800]
             assert "Gesperrt für Finalisierung" not in talk["sd"]
+            assert "Alle Gründe anzeigen" not in talk["sd"], talk["sd"][:800]
             assert "Die Produktauswahl für Ihr Portfolio wird noch vorbereitet." in talk["po"], talk["po"][:800]
 
             # Meldung waehrend des Gespraechs: Klartext ja, Code nein.
@@ -245,6 +255,7 @@ def test_talk_mode_shows_calm_text_instead_of_internal_block_reasons(server):
             # Zurueck im Arbeitsmodus: Details wieder da, ruhige Saetze weg.
             _set_talk(page, False)
             _go(page, "sd")
+            _open_findings(page)
             text = _page_text(page)
             assert "Zu tun:" in text and "Vor dem Vertragsabschluss ergänzen wir" not in text, text[:800]
         finally:

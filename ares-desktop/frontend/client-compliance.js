@@ -151,7 +151,7 @@
     if (!findings.length) {
       return '<div class="tag tn" style="display:inline-block">Kundeninformation und KYC: bereit für Vertragsabschluss</div>';
     }
-    var html = '<div style="font-size:12px;color:var(--neg);font-weight:600;margin-bottom:4px">Gesperrt für Finalisierung und Vertragsunterzeichnung</div><ul style="margin:0;padding-left:16px;font-size:12px;line-height:1.6">';
+    var html = '<div data-internal-block="lock" style="font-size:12px;color:var(--neg);font-weight:600;margin-bottom:4px">Gesperrt für Finalisierung und Vertragsunterzeichnung</div><ul data-internal-block="findings" style="margin:0;padding-left:16px;font-size:12px;line-height:1.6">';
     findings.forEach(function(f){
       html += '<li data-reason-code="' + esc(f.reason_code) + '">' + esc(f.message) + '<br><span style="color:var(--n5)">Zu tun: ' + esc(f.owner_action) + '</span></li>';
     });
@@ -197,9 +197,9 @@
       + '<div>' + L + 'Wirtschaftlich berechtigte Person (bei nein)</label><input class="fi" id="kyc-bo-name" value="' + esc(dd && dd.beneficial_owner_name || '') + '" style="font-size:12px"></div>'
       + '<button class="btn btn-sm" x-click="saveOwnAccountAnswer()">Antwort speichern</button></div>';
     // C-890-01: Wiedervorlage-Policy der Firma (Server berechnet die Obergrenze).
-    var rp = status.kyc_review_policy || {}, rpp = rp.policy;
-    html += '<div style="font-size:12px;color:var(--n5)" data-kyc-review-status="' + esc(rp.status || '') + '">Wiedervorlage: '
-      + (rpp && rp.policy_status === 'effective' ? 'Policy ' + esc(rpp.policy_id) + ' v' + esc(rpp.version) + ', nächste Aktualisierung höchstens ' + esc(rpp.normal_max_months) + ' Monate (PEP/erhöht ' + esc(rpp.elevated_max_months == null ? rpp.normal_max_months : rpp.elevated_max_months) + ') nach dem Formulardatum'
+    var rp = status.kyc_review_policy || {}, rpp = rp.policy, rpOk = !!(rpp && rp.policy_status === 'effective');
+    html += '<div style="font-size:12px;color:var(--n5)" data-kyc-review-status="' + esc(rp.status || '') + '"' + (rpOk ? '' : ' data-internal-block="kyc-policy"') + '>Wiedervorlage: '
+      + (rpOk ? 'Policy ' + esc(rpp.policy_id) + ' v' + esc(rpp.version) + ', nächste Aktualisierung höchstens ' + esc(rpp.normal_max_months) + ' Monate (PEP/erhöht ' + esc(rpp.elevated_max_months == null ? rpp.normal_max_months : rpp.elevated_max_months) + ') nach dem Formulardatum'
         : '<span style="color:var(--neg)">keine wirksame, freigegebene Policy der Firma – Erfassung gesperrt</span>') + '</div>';
     if (c) {
       var needs = status.kyc_requires_second_approval;

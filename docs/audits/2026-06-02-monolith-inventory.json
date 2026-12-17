@@ -9463,8 +9463,8 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/client-compliance.js",
-      "sha256": "d8d07f791cc52a32b4320e466770ca32ba57bb3f229fef4d038e91ad8f2e82b5",
-      "size_bytes": 29755
+      "sha256": "73332f2c25f29f4b3edc6d164ba0773c3d2e2a2f5096b62543acfae1fb9ecf1d",
+      "size_bytes": 29887
     },
     {
       "kind": "js",
