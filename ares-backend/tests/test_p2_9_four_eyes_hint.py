@@ -100,11 +100,46 @@ def test_override_self_approval_names_roles_and_where_they_are_set():
 
 
 def test_rule_and_evidence_four_eyes_blocks_name_where_approvers_come_from():
-    from services.product_eligibility_governance import APPROVER_LOCATION_HINT
+    from services.product_eligibility_governance import APPROVER_LOCATION_HINT, RULE_APPROVER_HINT
 
-    assert "Rolle «Admin»" in APPROVER_LOCATION_HINT
+    assert "Rolle «Admin»" in APPROVER_LOCATION_HINT and "Prüfperson" not in APPROVER_LOCATION_HINT
     assert "Administration › Benutzer & Zugriff › Benutzerliste" in APPROVER_LOCATION_HINT
+    # Auflage der unabhaengigen Abnahme 15.12.: Eignungsregeln gibt auch die Pruefperson frei.
+    assert "Rolle «Admin» oder «Prüfperson»" in RULE_APPROVER_HINT
+    assert "Administration › Benutzer & Zugriff › Benutzerliste" in RULE_APPROVER_HINT
+    assert "nur, wenn genau ein Admin-Konto aktiv ist" in RULE_APPROVER_HINT
     src = (REPO / "ares-backend" / "services" / "product_eligibility_governance.py").read_text(encoding="utf-8")
-    # Regel, Regel-Einzelfreigabe, Nachhaltigkeitsnachweis (2x), Lockerung (2x)
-    assert src.count("APPROVER_LOCATION_HINT") == 1 + 6
+    # Regel, Regel-Einzelfreigabe | Nachhaltigkeitsnachweis (2x), Lockerung (2x)
+    assert src.count("RULE_APPROVER_HINT") == 1 + 2
+    assert src.count("APPROVER_LOCATION_HINT") == 1 + 4
     assert "zulaessig, wenn die Verwaltung" not in src
+
+
+def test_hints_name_exactly_the_roles_the_routes_admit():
+    """Positivkontrolle am Code: wer die jeweilige Freigabe wirklich erteilen darf."""
+    import re
+
+    from services.auth import COMPLIANCE_APPROVER_ROLES
+    from services.product_eligibility_governance import APPROVER_ROLES
+
+    assert set(COMPLIANCE_APPROVER_ROLES) == {"admin", "super_admin", "compliance_reviewer"}
+    assert set(APPROVER_ROLES) == {"admin", "super_admin"}  # Einzelfreigabe zaehlt nur Admin-Konten
+    review = (REPO / "ares-backend" / "routers" / "review.py").read_text(encoding="utf-8")
+
+    def dependency(route: str) -> str:
+        body = review.split(route, 1)[1].split('"""', 1)[0]
+        return re.search(r"current_user: User = Depends\((\w+)\)", body).group(1)
+
+    assert dependency('"/{product_id}/eligibility-rule/approve"') == "require_compliance_approver"
+    assert dependency('"/sustainability/attributes/{attribute_id}/approve"') == "require_admin"
+    assert dependency('"/sustainability/attributes/approve"') == "require_admin"
+    assert dependency('"/sustainability/standards/{category}/approve"') == "require_admin"
+    labels = (FRONT / "hud-calm.js").read_text(encoding="utf-8")
+    assert "compliance_reviewer: 'Prüfperson'" in labels  # Rollenname der Oberflaeche
+
+
+def test_rule_approval_uses_the_rule_hint_only():
+    src = (REPO / "ares-backend" / "services" / "product_eligibility_governance.py").read_text(encoding="utf-8")
+    rule_fn = src.split("def approve_rule(", 1)[1].split("\ndef ", 1)[0]
+    assert rule_fn.count("RULE_APPROVER_HINT") == 2 and "APPROVER_LOCATION_HINT" not in rule_fn
+    assert "Hier sind es" in rule_fn and "aktives Admin-Konto" in rule_fn
