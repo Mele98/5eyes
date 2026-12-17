@@ -19,7 +19,7 @@ This note summarizes where Ares currently stores and processes customer data in 
 ## 3. Authentication And Session Handling
 
 - Backend access tokens are signed with `SECRET_KEY`.
-- Electron stores tokens via `safeStorage` where available.
+- Electron keeps access and refresh tokens only in the memory of the main process for the current app run; nothing is written to disk. Token files of earlier versions (`auth-token.bin`, `refresh-token.bin`) are deleted at start. After a restart of the app a new login is required; the backend rejects tokens issued before its own process start.
 - Browser/dev fallback stores tokens only in `sessionStorage`, not `localStorage`.
 - Relevant files:
   - `ares-backend\services\auth.py`
