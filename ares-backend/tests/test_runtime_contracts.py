@@ -1103,8 +1103,19 @@ def test_foundation_example_case_is_generation_ready_and_idempotent(session_fact
     # A-3: der Faecher laeuft auf dem Plan-Scope (mit Zielabfluessen). Im Demo-
     # Fall sind die Ziele finanziert (Ferienhaus 100 %, Pensionsbruecke 84 %),
     # danach zehren die laufenden Ausgabenueberschuesse das Vermoegen im Median
-    # bis 2049 auf -- der Endwert ist deshalb negativ und kein Vertragsbruch.
-    assert isinstance(first["target_terminal_p50_rappen"], int)
+    # bis 2049 auf -- der Endwert darf deshalb negativ sein (vorher ``> 0``).
+    # Auflage Abnahme 15.12.: statt des Typs wird der Wert geprueft. Endwert
+    # (Median des Faechers) und Verlustrisiko (Anteil der Verlaeufe unter dem
+    # Startwert) stammen aus denselben Pfaden: liegt der Median unter dem
+    # Startwert, liegt mindestens die Haelfte der Verlaeufe darunter -- und
+    # umgekehrt. Vorher las das Verlustrisiko den Pfad ohne Zielabfluesse.
+    terminal_p50 = first["target_terminal_p50_rappen"]
+    start_wealth = first["advisory_wealth_rappen"]
+    assert -20 * start_wealth < terminal_p50 < 200 * start_wealth
+    if terminal_p50 < start_wealth:
+        assert first["target_downside_probability_pct"] >= 50, first
+    else:
+        assert first["target_downside_probability_pct"] <= 50, first
     assert first["goal_score_weighted_pct"] > 0
     assert first["projection_end_year"] >= date.today().year
     assert 0 <= first["market_data_fresh_coverage_pct"] <= 100
