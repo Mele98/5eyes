@@ -57,8 +57,22 @@ ADVISOR_SEES = {
     "cf": ["[x-click=\"om('m-nz')\"]", ".cf-row[data-cfid] .btn-ico.e"],
     "rp": ["[x-click*='openOverrideModal']"],
     "al": ["[x-click*='openMandateSettingsModal']"],
-    "po": ["#btn-po-finalize", "#btn-po-live-prices"],
+    # UX-06: "Finalisieren" erscheint nur im Zustand Entwurf (portfolio-state.js);
+    # ohne Entwurf steht der Knopf fuer niemanden da -> eigene Probe FINALIZE_AS_IN_DRAFT.
+    "po": ["#btn-po-live-prices"],
 }
+# portfolio-state.js zeigt den Knopf im Entwurf ueber style.display = ''. Genau das
+# stellt die Probe in einem Schritt nach (kein Neuaufbau dazwischen): der Berater
+# sieht ihn dann, "Lesend" wegen der Rollenregel (display:none !important) nicht.
+FINALIZE_AS_IN_DRAFT = """(() => {
+  const b = document.querySelector('main.content .page.active #btn-po-finalize');
+  if (!b) return null;
+  const before = b.style.display;
+  b.style.display = '';
+  const shown = b.getClientRects().length > 0 && getComputedStyle(b).visibility !== 'hidden';
+  b.style.display = before;
+  return shown;
+})()"""
 STEPS = ["sd", "vg", "cf", "rp", "al", "po", "rv"]
 
 
@@ -271,6 +285,9 @@ def test_readonly_is_offered_no_write_control(server):
                 _go(page, step)
                 missing += [f"{step}: {s}" for s in selectors if not _visible(page, s)]
             assert not missing, "Berater sieht erwartete Knoepfe nicht:\n" + "\n".join(missing)
+            _go(page, "po")
+            assert not _visible(page, "#btn-po-finalize"), "Finalisieren ohne Entwurf sichtbar (UX-06)"
+            assert page.evaluate(FINALIZE_AS_IN_DRAFT) is True, "Berater saehe Finalisieren im Entwurf nicht"
             page.close()
 
             page = browser.new_page(viewport={"width": 1280, "height": 800})
@@ -283,6 +300,8 @@ def test_readonly_is_offered_no_write_control(server):
                 _go(page, step)
                 shown += [f"{step}: {s}" for s in selectors if _visible(page, s)]
             assert not shown, "Lesend sieht Schreibknoepfe:\n" + "\n".join(shown)
+            _go(page, "po")
+            assert page.evaluate(FINALIZE_AS_IN_DRAFT) is False, "Lesend saehe Finalisieren im Entwurf"
             # (b) Orakel: kein sichtbarer Knopf loest einen Schreibaufruf aus.
             writes = []
             clicked = 0
