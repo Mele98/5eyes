@@ -623,9 +623,11 @@ def _simulate_bucket_path(
         for key in BUCKET_FIELDS:
             mn = int(minimums.get(key, 0))
             mx = int(maximums.get(key, 0))
-            # Zero bands = Bucket nicht aktiv konfiguriert -> keine Breach-Pruefung.
-            if mn == 0 and mx == 0:
-                continue
+            # Auflage Abnahme 15.12. (Hinweis H8): dieselbe Bandregel wie die
+            # Pfadsimulation und ``core/band_rule`` (KN3-B): Band 0/0 mit
+            # Bestand > 0 ist verletzt. Die alte Ausnahme "0/0 = keine Grenze"
+            # liess Zufluesse in einem 0/0-Bucket unverzinst liegen (nach 10
+            # Jahren 2'218 statt 2'313 Tausend gegenueber dem MC-Median).
             if weights[key] < mn or weights[key] > mx:
                 breached.append(BUCKET_LABELS[key])
         should_rebalance = False
@@ -907,8 +909,12 @@ def build_deterministic_projection(
     plan_scope = _plan_scope_index(scope_outflows)
     base_cashflows = [int(value or 0) for value in cashflow_projection_series_rappen]
     tax_years = range(len(base_cashflows))  # leere Serie: kein Projektionsjahr (wie bisher)
+    # Auflage Abnahme 15.12.: SOLL mit derselben Steuerbasis wie IST -- inklusive
+    # Reservekonto (Kontostand zu Jahresbeginn), wie in der Pfadsimulation.
     target_replaced = [
-        0 if wealth_tax_contract is None else wealth_tax_contract.replaced_tax_rappen(t, current=False) for t in tax_years
+        0 if wealth_tax_contract is None else wealth_tax_contract.replaced_tax_rappen(
+            t, current=False, reserve_rappen=reserve_balance[min(t, len(reserve_balance) - 1)],
+        ) for t in tax_years
     ]
     current_replaced = [
         0 if wealth_tax_contract is None else wealth_tax_contract.replaced_tax_rappen(t, current=True) for t in tax_years

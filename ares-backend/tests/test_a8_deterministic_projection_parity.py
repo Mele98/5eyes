@@ -157,6 +157,29 @@ def test_a7_main_line_uses_the_releases_of_the_plan_scope():
     assert simulation["target_mix_series_rappen"][-1] == 0  # 1 Mio. - 300'000 - 700'000
 
 
+def test_bands_mode_rebalances_a_zero_band_bucket_like_the_fan(monkeypatch):
+    """Auflage Abnahme 15.12. (Hinweis H8): Bandbreiten-Rebalancing,
+    Obligationen 2 % (Volatilitaet 0), Liquiditaet Band 0/0, Zufluss
+    100'000/Jahr. Der Zufluss landet in der Liquiditaet; Band 0/0 mit Bestand
+    ist verletzt (``core/band_rule``), also wird wie in der Pfadsimulation
+    zurueck auf 100 % Obligationen gestellt.
+    Von Hand: W1 = 1'000'000 x 1.02 + 100'000 = 1'120'000;
+              W2 = 1'120'000 x 1.02 + 100'000 = 1'242'400.
+    Vorher blieb der Zufluss unverzinst liegen: 1'000'000 x 1.02^2 + 200'000
+    = 1'240'400, nach 10 Jahren 2'218 statt 2'313 Tausend."""
+    monkeypatch.setitem(PREFS, "rebalanceMode", "bands")
+    kwargs = _inputs(bucket="bonds", cma=_cma(200), cashflows=[100_000_00] * HORIZON)
+    kwargs["maximums"] = {key: (10_000 if key == "bonds" else 0) for key in BUCKET_FIELDS}
+    sim, _ = build_deterministic_projection(**kwargs, goals=[], goal_inflation_series_bps=[0] * HORIZON)
+    monkeypatch.setattr(pe, "_monte_carlo_simulations", lambda prefs: 20)
+    mc = _run_allocation_monte_carlo(
+        **kwargs, goals=[], goal_inflation_series_bps=[0] * HORIZON,
+        advisory_wealth_rappen=START, total_wealth_rappen=START, policy=None, mandate_id="m-a8",
+    )
+    assert sim["target_mix_series_rappen"][:3] == [100_000_000, 112_000_000, 124_240_000]
+    assert sim["target_mix_series_rappen"] == mc["target_p50_series_rappen"]
+
+
 def test_without_expense_goals_and_tax_nothing_changes():
     kwargs = _inputs(bucket="bonds", cma=_cma(200), cashflows=[1_000_000] * HORIZON, total_extra=500_000_00)
     legacy = _build_simulation_payload(**kwargs)
