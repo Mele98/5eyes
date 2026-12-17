@@ -3224,11 +3224,11 @@ def generate_target_allocation(
     )
     investable_advisory_wealth_rappen = _investable_advisory_wealth_rappen(advisory_wealth_rappen, external_reserve_rappen)
 
-    # `_load_allocation_inputs` initially replaces the dynamic-tax slice for
-    # the full advisory pool. A reserve outside the SAA is not part of the
-    # simulated initial wealth, so its tax must remain in the cashflow series
-    # just like tax on other external assets. Rebase the removed slice to the
-    # exact investable amount before the stochastic context is built.
+    # `_load_allocation_inputs` replaces the dynamic-tax slice for the full
+    # advisory pool. A-4/A-11 (Auflage Abnahme 15.12.): das bleibt so -- die
+    # Steuer auf die Reserve ausserhalb der SAA rechnet der Solver dynamisch
+    # am Kontostand (``reserve_account_tax_series_rappen``), wie der Bericht.
+    # Vorher wurde die Scheibe auf das investierbare Vermoegen zurueckgestellt.
     initially_replaced_tax_projection = list(
         inputs.get("optimizer_replaced_tax_projection_series_rappen") or []
     )
@@ -3236,7 +3236,7 @@ def generate_target_allocation(
         effective_tax_projection = _project_estimated_wealth_tax_cashflow(
             mandate,
             _tax_removal_wealth_basis_rappen(
-                investable_advisory_wealth_rappen, total_wealth_rappen
+                advisory_wealth_rappen, total_wealth_rappen  # ganze Beratungsbasis
             ),
             len(optimizer_cashflow_projection_series_rappen),
             start_year=cashflow_totals["year"],
@@ -5035,8 +5035,8 @@ def evaluate_goal_sensitivity(
             return list(cashflow_projection_series_rappen)
         effective_sensitivity_tax = _project_estimated_wealth_tax_cashflow(
             mandate,
-            _tax_removal_wealth_basis_rappen(
-                start_wealth, int(inputs["total_wealth_rappen"])
+            _tax_removal_wealth_basis_rappen(  # A-4/A-11: ganze Beratungsbasis, Reserve dynamisch
+                int(inputs["advisory_wealth_rappen"]), int(inputs["total_wealth_rappen"])
             ),
             len(cashflow_projection_series_rappen),
             start_year=cashflow_totals["year"],
@@ -5807,7 +5807,7 @@ def build_target_payload_from_allocation(
     rebuild_effective_tax_projection = _project_estimated_wealth_tax_cashflow(
         mandate,
         _tax_removal_wealth_basis_rappen(
-            investable_advisory_wealth_rappen, total_wealth_rappen
+            advisory_wealth_rappen, total_wealth_rappen  # A-4/A-11: ganze Beratungsbasis
         ),
         len(cashflow_projection_series_rappen),
         start_year=cashflow_totals["year"],

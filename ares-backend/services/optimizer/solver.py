@@ -177,6 +177,7 @@ from .scenario_engine import (
     N_BUCKETS,
     ScenarioInputs,
     build_scenario_paths,
+    reserve_account_tax_series_rappen,
     scenario_inputs_from_cma,
     simulate_wealth_paths,
 )
@@ -1190,13 +1191,26 @@ def build_optimizer_context(
             )
             death_indices = np.full(int(n_paths), fixed_index, dtype=np.int32)
 
+    # A-4/A-11 (Auflage Abnahme 15.12.): Steuerbasis wie der Bericht -- die
+    # Vermoegenssteuer auf das Reservekonto (liegt neben ``A - E``) geht als
+    # Abfluss zulasten des investierten Pfads. Ohne Reservekonto oder ohne
+    # Steuerregime bleibt die Serie unveraendert.
+    context_cashflows = list(cashflow_series_rappen)
+    if tax_regime is not None and any(reserve_balance_series_rappen or ()):
+        reserve_tax = reserve_account_tax_series_rappen(
+            reserve_balance_series_rappen, horizon_years=len(context_cashflows),
+            tax_regime=tax_regime, base_calendar_year=int(base_calendar_year),
+            mandate_age_at_start=mandate_age_at_start, is_retired=bool(is_retired),
+            is_retired_series=is_retired_series,
+        )
+        context_cashflows = [int(value) - tax for value, tax in zip(context_cashflows, reserve_tax)]
     context = OptimizerContext(
         cma_id=cma_id_for_cache,
         seed=int(seed),
         horizon_years=int(horizon_years),
         n_paths=int(n_paths),
         advisory_wealth_rappen=int(advisory_wealth_rappen or 0),
-        cashflow_series_rappen=list(cashflow_series_rappen),
+        cashflow_series_rappen=context_cashflows,
         return_paths=return_paths,
         liabilities=list(liabilities),
         aggregated_liability_path=aggregated_liability,
