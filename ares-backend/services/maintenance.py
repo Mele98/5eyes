@@ -335,6 +335,9 @@ def _assert_probe_readable(probe: Path, backup_name: str, *, db_key: str | None)
     beschaedigt, keine Datenbank) -> ``ValueError`` wie jeder Pruefabbruch, bevor
     die Einzelfirmen-Pruefung die Datei ueber die Engine oeffnet."""
     try:
+        # Der Pfad geht ROH hinein: _open_connection maskiert ihn (``#``, ``?``, ``%``,
+        # UNC) und prueft, dass SQLite genau diese Datei geoeffnet hat. Hier nicht
+        # zusaetzlich maskieren (sonst doppelt).
         conn = backup_engine._open_connection(  # noqa: SLF001 -- ein Schluesselpfad fuer Backup und Restore
             f"file:{probe.as_posix()}?mode=ro", uri=True, db_key=db_key)
         try:
