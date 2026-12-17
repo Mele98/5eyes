@@ -200,7 +200,7 @@ def test_more_than_ten_decimals_is_rejected_not_rounded(api, session_factory, ra
 @pytest.mark.parametrize("rate,exact", [(0.00584, 58_400_000), (0.91234, 9_123_400_000)])
 def test_up_to_ten_decimals_is_stored_exactly(api, session_factory, rate, exact):
     """K-25b: frueher abgelehnte Kurse (mehr als vier Dezimalen) werden exakt gespeichert."""
-    resp = api.put("/fx-rates", json={"rates": [{"currency": "JPY", "rate": rate, "source": "Manual"}]})
+    resp = fx_put(api, json={"rates": [{"currency": "JPY", "rate": rate, "source": "Manual"}]})
     assert resp.status_code == 200, resp.text[:300]
     with session_factory() as db:
         row = db.execute(text("SELECT rate_e10 FROM fx_rates WHERE currency = 'JPY' AND is_current = 1")).one()

@@ -73,7 +73,8 @@ def session_factory(tmp_path):
 
 @pytest.fixture()
 def client(session_factory):
-    user = User(id="adv-k25b", username="adv-k25b", password_hash="h", full_name="Adv", role="advisor",
+    # Integration K-25b x H285-10: einen Kurs aendert nur ein Admin (FX_RATE_CHANGE_ADMIN_ONLY).
+    user = User(id="adm-k25b", username="adm-k25b", password_hash="h", full_name="Adm", role="admin",
                 is_active=1, created_at=_now(), updated_at=_now())
 
     def override_db():

@@ -71,6 +71,9 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("backup-recovery.js", "DYNAMIC_ATTR_NAME", "n.setAttribute(k, opts.attrs[k]);"):
         "Hilfsfunktion node(tag, opts, children): alle elf Aufrufer geben attrs als Objektliteral mit den "
         "Schluesseln type/autocomplete/role/value/placeholder/accept (am Code geprueft), kein Handler.",
+    ("admin-house-policy.js", "DYNAMIC_ATTR_NAME", "else n.setAttribute(key, props[key]); }"):
+        "K-25c (A-5 x K-25c): Hilfsfunktion node(tag, props, children) der MWST-Karte; die Aufrufer geben props als "
+        "Objektliteral (ein x-*/on*-Schluessel darin wird von OBJECT_LITERAL_HANDLER_KEY gemeldet).",
     ("hud-calm.js", "COMPUTED_HANDLER_KEY", "headClicks[b.getAttribute('x-click')] = true;"):
         "UX-08: liest den x-click-Text nur als Schluessel einer lokalen Tabelle (doppelter Kartenknopf), schreibt keinen Handler.",
     ("ares-main-12.js", "COMPUTED_ELEMENT_PROPERTY", "if(res[key]!=null)target[key]=res[key];"):
