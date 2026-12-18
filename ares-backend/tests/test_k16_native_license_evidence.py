@@ -81,8 +81,14 @@ def test_every_native_file_of_every_bound_artifact_is_attributed(state, rows):
     assert gen.attribute_native(*state)[1] == []
     assert gen.check_native(state[0], state[1]) == []
     wheels = {(a["filename"], a["sha256"]) for c in state[0]["components"] if c["ecosystem"] == "pypi"
-              for a in c["artifacts"]}
-    assert {(a["filename"], a["sha256"]) for a in state[2]["artifacts"]} == wheels
+              for a in c["artifacts"] if a["filename"].endswith(".whl")}
+    scanned = {(a["filename"], a["sha256"]) for a in state[2]["artifacts"]}
+    assert wheels <= scanned
+    # Jedes weitere erfasste Wheel ist in einer Lockdatei per Hash gebunden (pip darf es waehlen).
+    locked = gen.shipped_python()
+    assert all(a["sha256"] in locked[a["name"]]["hashes"] for a in state[2]["artifacts"])
+    variants = {a["filename"] for a in state[2]["artifacts"] if a["name"] == "bcrypt" and a["target"] == "linux"}
+    assert len(variants) >= 2, "alle gebundenen Linux-Wheels muessen erfasst sein (Image waehlt nach glibc)"
     assert len(rows) == sum(len(a["files"]) for a in state[2]["artifacts"]) >= 400, "still leere Pruefung"
     for row in rows:
         assert re.fullmatch(r"[0-9a-f]{64}", row["sha256"]) and row["version"] and row["library"] and row["license"]
@@ -179,6 +185,11 @@ def test_stale_rule_double_match_and_unscanned_artifact_are_reported(state):
         native["artifacts"] = [a for a in native["artifacts"] if a["name"] != "numpy"]
     assert any(p.startswith("native Dateien nicht erfasst: numpy") for p in _problems(state, unscanned))
 
+    def unbound(_i, _t, native, _a):
+        native["artifacts"].append({"name": "numpy", "version": "2.5.2", "target": "linux", "sha256": "5" * 64,
+                                    "filename": "numpy-2.5.2-cp312-cp312-manylinux_2_99_x86_64.whl", "files": []})
+    assert any(p.startswith("native Dateien eines nicht per Hash gebundenen Artefakts: numpy") for p in _problems(state, unbound))
+
 
 # --- tatsaechlich Ausgeliefertes gegen den Nachweis ---------------------------------
 def test_delivered_files_are_matched_by_path_and_checksum(rows):
@@ -271,18 +282,38 @@ def _desktop(tmp_path, smoke, *, license_text="Python\nMicrosoft Distributable C
 
 
 def _findings(smoke, runtime, bundle, natives):
-    return smoke.native_license_findings(natives, bundle / "lgpl", runtime, bundle / smoke.PYTHON_RUNTIME_LICENSE_NAME)
+    return smoke.native_license_findings(natives, bundle / "lgpl", runtime, bundle / smoke.PYTHON_RUNTIME_LICENSE_NAME,
+                                         system_dirs=[runtime.parent / "System32"])
 
 
 def test_desktop_runtime_files_need_origin_and_runtime_license(tmp_path, smoke):
     assert smoke.PYTHON_RUNTIME_LICENSE_NAME == gen.RUNTIME_LICENSE_NAME
     runtime, bundle, natives = _desktop(tmp_path, smoke)
     problems, summary = _findings(smoke, runtime, bundle, natives)
-    assert problems == [] and summary == {"exe_wheel": 0, "exe_runtime": 3, "lgpl": 0}
+    assert problems == [] and summary == {"exe_wheel": 0, "exe_runtime": 3, "exe_windows_crt": 0, "lgpl": 0}
     problems, _ = _findings(smoke, runtime, bundle, {**natives, "fremd.dll": b"?"})
     assert problems == ["native Datei ohne Herkunftsnachweis (weder gebundenes Wheel noch Python-Laufzeit des Builds): fremd.dll"]
     problems, _ = _findings(smoke, runtime, bundle, {**natives, "_ssl.pyd": b"anderes Binary"})
     assert len(problems) == 1 and "_ssl.pyd" in problems[0]
+
+
+def test_desktop_windows_c_runtime_needs_a_byte_identical_system_file(tmp_path, smoke):
+    """Die C-Laufzeit von Microsoft kommt aus dem Windows des Build-Rechners: nur mit
+    byte-gleicher Systemdatei und nur fuer die bekannten Dateinamen."""
+    runtime, bundle, natives = _desktop(tmp_path, smoke)
+    system = tmp_path / "System32"
+    system.mkdir()
+    name = "api-ms-win-crt-runtime-l1-1-0.dll"
+    (system / name).write_bytes(b"ucrt")
+    (system / "fremd.dll").write_bytes(b"?")
+    problems, summary = _findings(smoke, runtime, bundle, {**natives, name: b"ucrt"})
+    assert problems == [] and summary["exe_windows_crt"] == 1 and summary["exe_runtime"] == 3
+    assert len(_findings(smoke, runtime, bundle, {**natives, name: b"anderes Binary"})[0]) == 1
+    assert len(_findings(smoke, runtime, bundle, {**natives, "fremd.dll": b"?"})[0]) == 1
+    (runtime / "LICENSE.txt").write_text("Python\n", encoding="utf-8")
+    (bundle / smoke.PYTHON_RUNTIME_LICENSE_NAME).write_text("Python\n", encoding="utf-8")
+    problems, _ = _findings(smoke, runtime, bundle, {"python312.dll": b"laufzeit", name: b"ucrt"})
+    assert problems == ["LICENSE.python.txt: Abschnitt «Microsoft Distributable Code» fehlt."]
 
 
 def test_desktop_wheel_files_are_checked_by_checksum_and_folder_lgpl(tmp_path, smoke, rows):

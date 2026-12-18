@@ -261,8 +261,21 @@ def _notices_tool():
     return sys.modules[name]
 
 
+# Universal C Runtime von Microsoft: PyInstaller legt die Dateien aus dem Windows des
+# Build-Rechners bei (fuer aeltere Windows-Fassungen). Herkunft gilt nur als belegt, wenn
+# eine byte-gleiche Datei im Windows-Verzeichnis des Build-Rechners liegt.
+UCRT_FILE = re.compile(r'(?i)^(api-ms-win-(core|crt|eventing|security)-[a-z0-9-]+\.dll|ucrtbase\.dll)$')
+
+
+def _windows_system_dirs() -> list[Path]:
+    root = os.environ.get('SystemRoot') or os.environ.get('WINDIR')
+    if not root:
+        return []
+    return [Path(root) / 'System32', Path(root) / 'System32' / 'downlevel']
+
+
 def native_license_findings(exe_natives: dict[str, bytes], lgpl_dir: Path, runtime_dir: Path,
-                            runtime_license: Path) -> tuple[list[str], dict]:
+                            runtime_license: Path, system_dirs: list[Path] | None = None) -> tuple[list[str], dict]:
     """K-16 (Codex H-287): Liefernachweis der nativen Dateien der Desktop-Auslieferung.
 
     Jede .pyd/.dll/.exe in der EXE und im Ordner lgpl muss entweder mit Pfad und
@@ -293,11 +306,19 @@ def native_license_findings(exe_natives: dict[str, bytes], lgpl_dir: Path, runti
             for path in directory.iterdir():
                 if path.is_file():
                     runtime_files.setdefault(path.name.lower(), path)
+    system_dirs = _windows_system_dirs() if system_dirs is None else system_dirs
+    from_system = []
     for name, digest in from_runtime:
         source = runtime_files.get(name.lower())
-        if '/' in name or source is None or sha256_file(source) != digest:
-            problems.append(f'native Datei ohne Herkunftsnachweis (weder gebundenes Wheel noch Python-Laufzeit des Builds): {name}')
-    markers = {tool.RUNTIME_LICENSE_MARKER} if any(n.lower().startswith('vcruntime') for n, _d in from_runtime) else set()
+        if '/' not in name and source is not None and sha256_file(source) == digest:
+            continue
+        if '/' not in name and UCRT_FILE.match(name) and any(
+                (directory / name).is_file() and sha256_file(directory / name) == digest for directory in system_dirs):
+            from_system.append(name)
+            continue
+        problems.append(f'native Datei ohne Herkunftsnachweis (weder gebundenes Wheel noch Python-Laufzeit des Builds): {name}')
+    markers = {tool.RUNTIME_LICENSE_MARKER} if from_system or any(
+        n.lower().startswith('vcruntime') for n, _d in from_runtime) else set()
     for name, _digest in from_wheels + lgpl_files:
         row = wheel_paths[name.lower()] if name.lower() in wheel_paths else None
         if row and row.get('text_kind') == 'python-runtime':
@@ -312,7 +333,8 @@ def native_license_findings(exe_natives: dict[str, bytes], lgpl_dir: Path, runti
                 problems.append(f'{runtime_license.name} ist nicht das Lizenzdokument der Python-Laufzeit des Builds ({source}).')
             problems += [f'{runtime_license.name}: Abschnitt «{marker}» fehlt.' for marker in sorted(markers)
                          if not re.search(marker, text)]
-    summary = {'exe_wheel': len(from_wheels), 'exe_runtime': len(from_runtime), 'lgpl': len(lgpl_files)}
+    summary = {'exe_wheel': len(from_wheels), 'exe_runtime': len(from_runtime) - len(from_system),
+               'exe_windows_crt': len(from_system), 'lgpl': len(lgpl_files)}
     return problems, summary
 
 
@@ -321,10 +343,12 @@ def check_native_license_evidence(exe: Path, exe_natives: dict[str, bytes]) -> N
     problems, summary = native_license_findings(exe_natives, exe.parent / 'lgpl', Path(sys.base_prefix),
                                                 exe.parent / tool.RUNTIME_LICENSE_NAME)
     if problems:
-        fail('K-16 Liefernachweis nativer Dateien: ' + '; '.join(problems[:15])
-             + (f' (+{len(problems) - 15} weitere)' if len(problems) > 15 else ''))
+        for problem in problems:
+            log(f'K-16 Liefernachweis: {problem}')
+        fail(f'K-16 Liefernachweis nativer Dateien: {len(problems)} Befund(e), erster: {problems[0]}')
     log(f"OK K-16 Liefernachweis nativer Dateien: {summary['exe_wheel']} aus gebundenen Wheels (Pfad und Prüfsumme), "
-        f"{summary['exe_runtime']} aus der Python-Laufzeit des Builds, {summary['lgpl']} im Ordner lgpl; "
+        f"{summary['exe_runtime']} aus der Python-Laufzeit des Builds, {summary['exe_windows_crt']} C-Laufzeit von "
+        f"Microsoft aus dem Windows des Build-Rechners, {summary['lgpl']} im Ordner lgpl; "
         f"Lizenzdokument der Laufzeit neben der EXE")
 
 

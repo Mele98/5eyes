@@ -51,11 +51,12 @@ gibt es je nativer Datei einen Nachweis:
 
 - `scripts/third_party/native_files.json` (erzeugt von `collect` bzw.
   `collect-native`): jede `.pyd`, `.dll`, `.exe` (Windows) und `.so` (Linux) der
-  per Hash gebundenen Wheels mit Pfad und Prüfsumme. Stand: 462 Dateien in 39
-  Wheels.
+  per Hash gebundenen Wheels mit Pfad und Prüfsumme, und zwar aller Wheels, die
+  die Lockdatei für die Plattform bindet (welches `pip` im Image wählt, hängt
+  vom Zielsystem ab). Stand: 474 Dateien in 49 Wheels.
 - `scripts/third_party/native_attribution.json` (von Hand geprüft): ordnet jede
   fremde Bibliothek einer Bezeichnung, einer Lizenz, ihrer Herkunft und dem
-  mitgelieferten Lizenztext zu. Eigene Erweiterungsmodule (403 Dateien) fallen
+  mitgelieferten Lizenztext zu. Eigene Erweiterungsmodule (415 Dateien) fallen
   unter die Lizenz ihres Pakets; alles in einem Ordner `*.libs` und jede lose
   DLL oder EXE braucht eine ausdrückliche Regel (59 Dateien).
 - Zulässige Textquellen, sonst keine: (a) eine Lizenzdatei im Paket selbst, mit
@@ -73,7 +74,7 @@ Was die Prüfungen rot macht:
 | Prüfung | Wo | Rot, wenn |
 |---|---|---|
 | `check` und `tests/test_k16_native_license_evidence.py` | CI, Desktop-Build | native Datei ohne Zuordnung; Regel ohne Datei; Textverweis ohne Beleg; offene Beilage ausserhalb des Server-Images; Liste der offenen Beilagen ändert sich |
-| `scripts/packaging_smoke.py` | gepackte EXE (CI-Job Packaging Smoke) | eine `.pyd`/`.dll` in der EXE oder im Ordner `lgpl` stammt weder mit Pfad und Prüfsumme aus einem gebundenen Wheel noch byte-gleich aus der Python-Laufzeit des Builds; `LICENSE.python.txt` fehlt, ist verändert oder nennt die C/C++-Laufzeit von Microsoft nicht; offene Beilage in der Desktop-Auslieferung |
+| `scripts/packaging_smoke.py` | gepackte EXE (CI-Job Packaging Smoke) | eine `.pyd`/`.dll` in der EXE oder im Ordner `lgpl` stammt weder mit Pfad und Prüfsumme aus einem gebundenen Wheel noch byte-gleich aus der Python-Laufzeit des Builds (für die C-Laufzeit von Microsoft, `api-ms-win-*` und `ucrtbase`: byte-gleich aus dem Windows-Verzeichnis des Build-Rechners); `LICENSE.python.txt` fehlt, ist verändert oder nennt die C/C++-Laufzeit von Microsoft nicht; offene Beilage in der Desktop-Auslieferung |
 | `scripts/container_release.py` (Inventar aus den Schichten) | gebautes Server-Image (CI-Job Container Build), jedes Release | eine `.so` der Laufzeitumgebung steht nicht mit Pfad und Prüfsumme im Nachweis; Hinweisdatei im Image fehlt oder weicht vom Quellstand ab; `/usr/share/common-licenses/LGPL-2.1` fehlt. Sperre: `RELEASE_NATIVE_LICENSE_MISSING` |
 
 Nicht Teil dieses Nachweises: Bibliotheken, die statisch in ein
@@ -147,7 +148,7 @@ ersetzen; es ist nichts weiter nötig.
 | R-6 | `passlib` nennt für mitgelieferte Wortlisten nur «Creative Commons License» mit Verweis; die genaue Lizenzfassung steht nicht im Paket. | Text unverändert wiedergegeben; Ares nutzt die Wortlisten nicht. |
 | R-7 | Laufzeit der Oberfläche und Basis-Image: Ares gibt die vom jeweiligen Hersteller erzeugten Lizenzdateien unverändert weiter und prüft nur, dass sie im Paket liegen. | Packaging-Smoke prüft das Vorhandensein. |
 | R-8 | Nutzungsrecht der Kursquelle (Abschnitt 6). | Owner-Entscheid. |
-| R-9 | `numpy` und `pandas` legen im Windows-Paket die C++-Laufzeitbibliothek von Microsoft bei (`msvcp140`), die Python-Laufzeit `vcruntime140`. Microsoft gibt dafür keinen eigenen Lizenztext zum Beilegen heraus; die Bedingungen für die Weitergabe stehen im Lizenzdokument der Python-Laufzeit («Microsoft Distributable Code»). Genügt dieser Hinweis auch für die von `numpy` und `pandas` beigelegte Datei? | `LICENSE.python.txt` liegt unverändert neben der EXE; der Packaging-Smoke prüft Vorhandensein, Herkunft und den Abschnitt. |
+| R-9 | `numpy` und `pandas` legen im Windows-Paket die C++-Laufzeitbibliothek von Microsoft bei (`msvcp140`), die Python-Laufzeit `vcruntime140`; der Paketierer legt zusätzlich die C-Laufzeit aus dem Windows des Build-Rechners bei (`api-ms-win-*`, `ucrtbase`). Microsoft gibt dafür keinen eigenen Lizenztext zum Beilegen heraus; die Bedingungen für die Weitergabe stehen im Lizenzdokument der Python-Laufzeit («Microsoft Distributable Code»). Genügt dieser Hinweis auch für die von `numpy`, `pandas` und dem Paketierer beigelegten Dateien, oder sollen die Dateien der C-Laufzeit aus der EXE genommen werden (ab Windows 10 Teil des Betriebssystems)? | `LICENSE.python.txt` liegt unverändert neben der EXE; der Packaging-Smoke prüft Vorhandensein, Herkunft und den Abschnitt. |
 | R-10 | Für OpenSSL in `psycopg-binary` verweist der Nachweis auf den OpenSSL-Text im Lizenzdokument der Python-Laufzeit (Apache-2.0, gleicher Wortlaut); die genaue OpenSSL-Fassung im Paket ist nicht aus dem Paket belegt. | Text im Anhang der Hinweisdatei. |
 
 ## 6. Kursquelle ohne Nutzungsrecht für den kommerziellen Einsatz

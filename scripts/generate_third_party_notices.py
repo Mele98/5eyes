@@ -661,20 +661,28 @@ def collect_native(cache: Path) -> None:
     """Liest aus GENAU den im Inventar per Hash gebundenen Python-Artefakten die nativen
     Dateien samt Pruefsumme (``native_files.json``). Quelltext-Archive enthalten keine."""
     inventory, _texts = load_inventory()
+    locked = shipped_python()
     artifacts = []
     for component in inventory["components"]:
         if component["ecosystem"] != "pypi":
             continue
         index = json.loads(_fetch(f"https://pypi.org/pypi/{component['name']}/{component['version']}/json", cache))
-        for artifact in component["artifacts"]:
-            url = next(u for u in index["urls"] if u["digests"]["sha256"] == artifact["sha256"])
-            data = _fetch(url["url"], cache)
-            if hashlib.sha256(data).hexdigest() != artifact["sha256"]:
-                raise SystemExit(f"{component['name']}: Hash-Abweichung bei {artifact['filename']}")
-            artifacts.append({"name": component["name"], "version": component["version"],
-                              "target": artifact["target"], "filename": artifact["filename"],
-                              "sha256": artifact["sha256"],
-                              "files": native_members(artifact["filename"], data, artifact["target"])})
+        hashes = set(locked[component["name"]]["hashes"])
+        # Die Lockdatei bindet je Plattform mehrere Wheels (z. B. manylinux_2_28 und
+        # manylinux_2_34); welches pip waehlt, haengt vom Zielsystem ab. Der Nachweis
+        # erfasst darum JEDES gebundene Wheel der Plattform, nicht nur das im Inventar.
+        for target in sorted({a["target"] for a in component["artifacts"]}):
+            for url in sorted(index["urls"], key=lambda u: u["filename"]):
+                digest = url["digests"]["sha256"]
+                if digest not in hashes or not url["filename"].endswith(".whl") \
+                        or _wheel_rank(url["filename"], target) is None:
+                    continue
+                data = _fetch(url["url"], cache)
+                if hashlib.sha256(data).hexdigest() != digest:
+                    raise SystemExit(f"{component['name']}: Hash-Abweichung bei {url['filename']}")
+                artifacts.append({"name": component["name"], "version": component["version"], "target": target,
+                                  "filename": url["filename"], "sha256": digest,
+                                  "files": native_members(url["filename"], data, target)})
     artifacts.sort(key=lambda a: (a["name"], a["target"], a["filename"]))
     _write(NATIVE_FILES, json.dumps({"schema": 1, "artifacts": artifacts}, ensure_ascii=False, indent=1, sort_keys=True) + "\n")
 
@@ -982,12 +990,16 @@ def attribute_native(inventory: dict, texts: dict[str, str], native: dict, attri
     rows: list[dict] = []
     components = {(c["name"], c["version"]): c for c in inventory["components"] if c["ecosystem"] == "pypi"}
     expected = {(c["name"], c["version"], a["target"], a["filename"], a["sha256"])
-                for c in components.values() for a in c["artifacts"]}
+                for c in components.values() for a in c["artifacts"] if a["filename"].endswith(".whl")}
     actual = {(a["name"], a["version"], a["target"], a["filename"], a["sha256"]) for a in native.get("artifacts", [])}
     for key in sorted(expected - actual):
         problems.append(f"native Dateien nicht erfasst: {key[0]} {key[1]} {key[3]} (collect-native neu ausführen)")
+    locked = shipped_python()
     for key in sorted(actual - expected):
-        problems.append(f"native Dateien eines nicht mehr gelieferten Artefakts: {key[0]} {key[1]} {key[3]}")
+        # Weitere Wheels derselben Plattform sind zulaessig, wenn die Lockdatei sie per Hash bindet.
+        entry = locked.get(key[0])
+        if entry is None or entry["version"] != key[1] or key[4] not in entry["hashes"]:
+            problems.append(f"native Dateien eines nicht per Hash gebundenen Artefakts: {key[0]} {key[1]} {key[3]}")
     static_files = _static_text_files()
     rules = attribution.get("rules", [])
     used = [0] * len(rules)
@@ -1123,11 +1135,11 @@ def _native_section(inventory: dict, texts: dict[str, str]) -> list[str]:
         "Python-Pakete: Paket und Version, enthaltene Bibliothek, Lizenz und der mitgelieferte Lizenztext. "
         "Grundlage: `scripts/third_party/native_files.json` (Prüfsumme je Datei) und "
         "`scripts/third_party/native_attribution.json`.\n")
-    own: dict[tuple[str, str, str], int] = {}
+    own_paths: dict[tuple[str, str, str], set[str]] = {}
     for row in rows:
-        if row["kind"] == "own":
-            key = (row["package"], row["version"], row["target"])
-            own[key] = own.get(key, 0) + 1
+        if row["kind"] == "own":  # je Plattform koennen mehrere gebundene Wheels dieselbe Datei tragen
+            own_paths.setdefault((row["package"], row["version"], row["target"]), set()).add(row["path"])
+    own = {key: len(paths) for key, paths in own_paths.items()}
     add("### 5.1 Eigene Erweiterungsmodule der Pakete\n")
     add("Aus dem Quelltext des jeweiligen Pakets gebaut; es gelten Lizenz und Lizenztexte des Pakets (Abschnitt 4).\n")
     add("| Paket | Version | Plattform | Dateien |")
@@ -1138,7 +1150,8 @@ def _native_section(inventory: dict, texts: dict[str, str]) -> list[str]:
     add("### 5.2 Mitgelieferte fremde Bibliotheken\n")
     add("| Paket | Version | Plattform | Datei | Bibliothek | Lizenz | Herkunft | Lizenztext |")
     add("|---|---|---|---|---|---|---|---|")
-    for row in sorted((r for r in rows if r["kind"] == "bundled"), key=lambda r: (r["package"], r["target"], r["path"])):
+    bundled = {(r["package"], r["target"], r["path"]): r for r in rows if r["kind"] == "bundled"}
+    for _key, row in sorted(bundled.items()):
         text = row["text"] if row["status"] == "ok" else f"**offen** ({row['text']})"
         add(f"| `{row['package']}` | {row['version']} | {_TARGET_LABEL[row['target']]} | `{row['path']}` | "
             f"{row['library']} | {row['license']} | {row['origin']} | {text} |")

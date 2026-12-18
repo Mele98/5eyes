@@ -1267,8 +1267,8 @@ Aus dem Quelltext des jeweiligen Pakets gebaut; es gelten Lizenz und Lizenztexte
 | `bcrypt` | 5.1.0 | Windows (Desktop) | 1 |
 | `cffi` | 2.1.1 | Linux (Server-Image) | 1 |
 | `cffi` | 2.1.1 | Windows (Desktop) | 1 |
-| `charset-normalizer` | 3.5.3 | Linux (Server-Image) | 2 |
-| `charset-normalizer` | 3.5.3 | Windows (Desktop) | 2 |
+| `charset-normalizer` | 3.5.3 | Linux (Server-Image) | 4 |
+| `charset-normalizer` | 3.5.3 | Windows (Desktop) | 4 |
 | `cryptography` | 50.0.2 | Linux (Server-Image) | 1 |
 | `cryptography` | 50.0.2 | Windows (Desktop) | 1 |
 | `greenlet` | 3.5.6 | Linux (Server-Image) | 3 |
