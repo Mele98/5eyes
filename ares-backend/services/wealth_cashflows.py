@@ -619,6 +619,23 @@ class ReportWealthTaxContract:
     # Dividendenrendite je Bucket in bps -- nur wenn der Solver-Kontext sie
     # fuehrt (heute setzt der Produktionspfad keine, dann None).
     dividend_yield_bps_per_bucket: tuple[tuple[str, float], ...] | None = None
+    # B3 (Codex H-285/H-287): Restmonate des Bewertungsjahres (Stichtagsmonat
+    # inklusive), derselbe Wert wie im Solver-Kontext
+    # (``tax_kwargs["first_year_tax_months"]``) und wie in der statischen
+    # Steuerscheibe (H285-01). Im Jahr t = 0 traegt der dynamische Abzug --
+    # Pfadsteuer und Steuer auf das Reservekonto -- nur diesen Anteil. 12 =
+    # volles Jahr (Stichtag im Januar, Bestand): bitidentisch wie bisher.
+    first_year_tax_months: int = 12
+
+    def first_year_tax_share(self, year_index: int) -> float:
+        """Zeitanteil des dynamischen Steuerabzugs: Restmonate/12 im Jahr
+        t = 0, sonst 1. Planungsannahme, keine Steuerveranlagung."""
+        if int(year_index) != 0:
+            return 1.0
+        months = self.first_year_tax_months
+        if isinstance(months, bool) or not isinstance(months, int) or not 0 <= months <= 12:
+            raise ValueError(f"first_year_tax_months must be an integer 0..12, got {months!r}")
+        return months / 12.0
 
     def tax_context(self, year_index: int, wealth_rappen: float):
         series = self.is_retired_series
@@ -656,9 +673,12 @@ class ReportWealthTaxContract:
     def reserve_account_tax_rappen(self, year_index: int, reserve_rappen: int) -> int:
         """Vermoegenssteuer des Jahres ``year_index`` auf den Kontostand des
         Reservekontos (Bargeld ohne Ertrag: keine Dividendensteuer)."""
-        return reserve_account_wealth_tax_rappen(
+        full = reserve_account_wealth_tax_rappen(
             self.tax_regime, self.tax_context(year_index, max(0, int(reserve_rappen or 0))), reserve_rappen,
         )
+        share = self.first_year_tax_share(year_index)
+        # B3: im Stichtagsjahr derselbe Zeitanteil wie die Pfadsteuer.
+        return full if share == 1.0 else int(round(full * share))
 
     def annual_tax_rappen(self, year_index: int, bucket_values: dict, wealth_rappen: float) -> float:
         """Steuer eines Pfads im Jahr ``year_index`` (Wachstum schon gebucht,
@@ -686,7 +706,10 @@ class ReportWealthTaxContract:
             rate_bps = float(regime.annual_wealth_tax(self.tax_context(year_index, remaining)).effective_bps)
             if rate_bps > 0:
                 remaining *= 1.0 - rate_bps / 10000.0
-        return wealth - remaining
+        # B3: im Stichtagsjahr nur der Restjahres-Anteil -- dieselbe Formel
+        # wie ``scenario_engine.simulate_wealth_paths`` (grown_before_tax -
+        # (grown_before_tax - grown) * Anteil).
+        return (wealth - remaining) * self.first_year_tax_share(year_index)
 
     # Probe-Vermoegen (Rappen) fuer ``rate_is_wealth_independent``: 100'000,
     # 1 Mio., 10 Mio., 100 Mio., 1 Mrd. -- der Bereich, in dem ein Tarif
@@ -745,6 +768,14 @@ class ReportWealthTaxContract:
             "jeweiligen Pfads abgezogen"
         )
         tail = " Die Steuer auf Vermögen ausserhalb der Simulation bleibt als Ausgabe im Cashflow."
+        if self.first_year_tax_share(0) != 1.0:
+            # B3: der Zeitanteil ist eine Projektion, keine Veranlagung.
+            tail += (
+                " Im laufenden Jahr ist die Steuer anteilig für die verbleibenden "
+                f"{int(self.first_year_tax_months)} von 12 Monaten angesetzt – in der "
+                "Steuerschätzung des Cashflows und in der Simulation gleich. Das ist "
+                "eine Planungsannahme, keine Steuerveranlagung."
+            )
         if self.rate_is_wealth_independent():
             return f"{head} – mit derselben Steuerbasis, unter der die Strategie optimiert wurde.{tail}"
         # Progressiver Tarif: keine Identitaetsaussage (Auflage Codex, A-9).
@@ -826,4 +857,7 @@ def report_wealth_tax_contract(
                       (float(v) for v in dividend_yields)))
             if has_dividend_yields else None
         ),
+        # B3: derselbe Wert, den der Solver liest (ein Zeitanteil fuer
+        # statische Scheibe, Solver und Bericht).
+        first_year_tax_months=int(tax_kwargs.get("first_year_tax_months", 12)),
     )
