@@ -309,7 +309,7 @@ EXTRACTED_PART_BUDGETS = {
     "privacy-governance.js": (500, 35230),
     "sustainability-preferences.js": (517, 26053),
     "wealth-inflows.js": (282, 16491),
-    "allocation-publication.js": (268, 13776),
+    "allocation-publication.js": (274, 14303),  # H-287: kein Sperrgrund im Kundengespraech (+6 Z./+527 B)
     "finalize-attestation.js": (24, 1621),
     "fx-rates-editor.js": (97, 5093),
     "mandate-view.js": (604, 35397),

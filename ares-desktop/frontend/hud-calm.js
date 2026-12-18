@@ -239,6 +239,8 @@
     }
     document.body.classList.toggle('hc-talk', !!on);
     try { fitSteps(); } catch (e) { /* ohne Leiste */ }
+    // Statuszeile der Publikation ohne bzw. wieder mit internem Sperrgrund (allocation-publication.js)
+    try { if (typeof window.renderAllocationPublication === 'function') window.renderAllocationPublication(); } catch (e) { /* ohne Strategie */ }
     var btn = byId('btn-client-talk');
     if (!btn) return;
     btn.classList.toggle('hc-on', !!on);

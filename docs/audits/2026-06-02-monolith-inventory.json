@@ -3,7 +3,7 @@
     "css_selectors": 1164,
     "event_handlers": 437,
     "ids": 1025,
-    "js_functions": 1768,
+    "js_functions": 1769,
     "modal_structures": 102,
     "script_blocks": 50,
     "style_blocks": 1,
@@ -9499,8 +9499,8 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/allocation-publication.js",
-      "sha256": "23d199dd2fac79d233dd8520a971318097758a5eddf08e7815122cd778f724cf",
-      "size_bytes": 13776
+      "sha256": "badd2440127e05ce6bf8cd8cec5c8d7e2550a2e01e63d407c1170d5f427a0925",
+      "size_bytes": 14303
     },
     {
       "kind": "js",
@@ -24863,7 +24863,7 @@
     },
     {
       "declaration": "function",
-      "line": 241,
+      "line": 247,
       "name": "allocationPublicationErrorCode",
       "source": "allocation-publication.js"
     },
@@ -24881,7 +24881,13 @@
     },
     {
       "declaration": "function",
-      "line": 262,
+      "line": 200,
+      "name": "allocationPublicationTalkMode",
+      "source": "allocation-publication.js"
+    },
+    {
+      "declaration": "function",
+      "line": 268,
       "name": "applyPortfolioUmsetzenVisibility",
       "source": "allocation-publication.js"
     },
@@ -24917,19 +24923,19 @@
     },
     {
       "declaration": "function",
-      "line": 244,
+      "line": 250,
       "name": "publishAllocation",
       "source": "allocation-publication.js"
     },
     {
       "declaration": "function",
-      "line": 223,
+      "line": 229,
       "name": "refreshAllocationPublication",
       "source": "allocation-publication.js"
     },
     {
       "declaration": "function",
-      "line": 198,
+      "line": 203,
       "name": "renderAllocationPublication",
       "source": "allocation-publication.js"
     },

@@ -211,6 +211,28 @@ def _open_findings(page) -> None:
     page.wait_for_timeout(400)  # hud-calm.js zieht den ruhigen Satz nach (MutationObserver)
 
 
+# Codex H-287 (#1051 x #1052): Vier-Augen-Hinweis in der Statuszeile der Publikation.
+# Der Zustand "Entwurf, gesperrt wegen FOUR_EYES_REQUIRED" wird gesetzt, wie ihn
+# GET /allocation-publication liefert (TESTWERT, ohne Strategie-Lauf).
+CHIP_BLOCKED = """(() => {
+  window.__p26TaId = window.__p26TaId || allocationPublicationTaId;
+  allocationPublicationTaId = function(){ return 'ta-p26-test'; };
+  allocationPublicationState = {publication_status: 'DRAFT', can_publish: false,
+    target_allocation_id: 'ta-p26-test', blocker_codes: ['FOUR_EYES_REQUIRED']};
+  renderAllocationPublication();
+  const chip = document.getElementById('aa-publication-status');
+  const btn = document.getElementById('btn-aa-publish');
+  return {chip: chip.getClientRects().length ? chip.innerText : '', title: btn ? btn.title : ''};
+})()"""
+CHIP_NOW = """(() => {
+  const chip = document.getElementById('aa-publication-status');
+  const btn = document.getElementById('btn-aa-publish');
+  return {chip: chip.getClientRects().length ? chip.innerText : '', title: btn ? btn.title : ''};
+})()"""
+CHIP_RESTORE = "(() => { if (window.__p26TaId) { allocationPublicationTaId = window.__p26TaId; } allocationPublicationState = null; renderAllocationPublication(); })()"
+FOUR_EYES = re.compile(r"[Zz]weite Person|Ein-Personen-Firma|Administration|Admin")
+
+
 def _page_text(page) -> str:
     # innerText liefert nur Gerendertes (display:none / hidden zaehlen nicht).
     return page.evaluate("document.querySelector('main.content .page.active').innerText")
@@ -253,6 +275,23 @@ def test_talk_mode_shows_calm_text_instead_of_internal_block_reasons(server):
             assert "Zu tun:" in work["sd"] and "Gesperrt für Finalisierung" in work["sd"], work["sd"][:800]
             assert "Administration" in work["po"], work["po"][:800]
 
+            # Statuszeile der Publikation: im Arbeitsmodus mit Grund (Gegenprobe) ...
+            _go(page, "al")
+            blocked = page.evaluate(CHIP_BLOCKED)
+            assert blocked["chip"].startswith("Entwurf") and FOUR_EYES.search(blocked["chip"]), blocked
+            assert FOUR_EYES.search(blocked["title"]), blocked
+            # ... beim Umschalten ins Gespraech ohne Grund (Neuzeichnen durch hud-calm.js) ...
+            _set_talk(page, True)
+            switched = page.evaluate(CHIP_NOW)
+            assert switched == {"chip": "Entwurf", "title": "Noch nicht publizierbar"}, switched
+            # ... und ebenso, wenn der Zustand waehrend des Gespraechs neu eintrifft.
+            arrived = page.evaluate(CHIP_BLOCKED)
+            assert arrived == {"chip": "Entwurf", "title": "Noch nicht publizierbar"}, arrived
+            page.evaluate(CHIP_RESTORE)
+            _set_talk(page, False)
+
+            _set_talk(page, True)
+            leaks, talk = [], {}
             _set_talk(page, True)
             leaks, talk = [], {}
             for step in STEPS:

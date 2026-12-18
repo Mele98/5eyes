@@ -110,7 +110,7 @@ async function eligOverrideRender(){
   eligOverrideState.data=data;
   var items=Array.isArray(data&&data.items)?data.items:[];
   if(!items.length){panel.innerHTML='';return;}
-  panel.innerHTML='<div style="border:1px solid var(--b1);border-radius:var(--r);padding:8px 10px">'
+  panel.innerHTML='<div data-internal-block="product-override" style="border:1px solid var(--b1);border-radius:var(--r);padding:8px 10px">'
     +'<div style="font-size:12px;font-weight:600;color:var(--n8);margin-bottom:2px">Produkt-Override erforderlich</div>'
     +'<div style="font-size:12px;color:var(--n5);margin-bottom:4px">Danach das Rezept erneut finalisieren.</div>'
     +items.map(function(item,i){return eligOverrideItemHtml(item,i,data);}).join('')
