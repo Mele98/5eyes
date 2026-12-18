@@ -333,3 +333,16 @@ def test_build_smoke_and_release_use_the_evidence():
     assert "check_native_license_evidence(exe," in smoke_source
     release = (ROOT / "scripts" / "container_release.py").read_text(encoding="utf-8")
     assert '"native_license_gaps": native_gaps' in release and "RELEASE_NATIVE_LICENSE_MISSING" in release
+
+
+def test_check_and_build_gate_include_the_native_evidence(state, monkeypatch):
+    """``check`` (CI und Desktop-Build) wird rot, sobald eine Zuordnung fehlt."""
+    inventory, texts, native, attribution = state
+    assert gen.check(inventory, texts) == []
+    broken = copy.deepcopy(attribution)
+    broken["rules"].remove(_rule(broken, "psycopg-binary", "linux", "libsasl2"))
+    monkeypatch.setattr(gen, "load_native", lambda: (native, broken))
+    problems = gen.check(inventory, texts)
+    assert any("ohne Zuordnung" in p and "libsasl2" in p for p in problems), problems
+    monkeypatch.setattr(gen, "load_native", lambda: (_ for _ in ()).throw(FileNotFoundError("weg")))
+    assert any(p.startswith("Liefernachweis nativer Dateien fehlt") for p in gen.check(inventory, texts))
