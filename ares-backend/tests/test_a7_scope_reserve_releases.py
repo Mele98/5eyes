@@ -209,7 +209,9 @@ def test_total_scope_expense_goal_is_evaluated_like_the_solver():
     for extra in (None, 500_000_00):
         result = _run([total_haus, _b()], ledger=_ledger(), total_extra=extra)
         advisory = _run([_haus(), _b()], ledger=_ledger(), total_extra=extra)
-        assert _row(result, "haus") == _row(advisory, "haus")
+        # Zahlen identisch; nur der Hinweis zur Bewertungsbasis unterscheidet
+        # die Zeilen (Auflage Codex H-287, eigener Test unten).
+        assert {**_row(result, "haus"), "evaluation_note": None} == _row(advisory, "haus")
         assert _row(result, "haus")["success_rate_pct"] == 0
     solver_pct, liability = _solver_pct([total_haus, _b()], "haus", releases={"b": list(_ledger().release_series_rappen)})
     assert liability.target_kind == "cashflow_in_year"
@@ -242,3 +244,21 @@ def test_total_wealth_goal_scope_loses_the_tranche_of_a_lower_ranked_goal():
                      scope="Gesamtvermögen")
     solver_pct, _ = _solver_pct(goals, "familie", releases=releases, external=500_000_00)
     assert _row(_run(goals, ledger=_ledger(), total_extra=500_000_00), "familie")["success_rate_pct"] == solver_pct == 100.0
+
+
+def test_total_scope_expense_goal_states_its_advisory_basis():
+    """Auflage Codex H-287 (#1050): der Bezug "Gesamtvermoegen" eines
+    Ausgabenziels wird nicht still uebergangen -- die Zeile nennt die
+    Bewertungsbasis. Ziele mit Beratungsbezug und Vermoegensziele mit
+    Gesamtbezug tragen den Hinweis nicht; die Zahlen bleiben gleich."""
+    from services.portfolio_engine_mc_simulation import EXPENSE_GOAL_ADVISORY_BASIS_NOTE
+
+    assert "Beratungsvermögen" in EXPENSE_GOAL_ADVISORY_BASIS_NOTE
+    assert "Gesamtvermögen" in EXPENSE_GOAL_ADVISORY_BASIS_NOTE
+    total = _row(_run([_haus(scope="Gesamtvermögen"), _b()], ledger=_ledger(), total_extra=500_000_00), "haus")
+    advisory = _row(_run([_haus(), _b()], ledger=_ledger(), total_extra=500_000_00), "haus")
+    assert total["evaluation_note"] == EXPENSE_GOAL_ADVISORY_BASIS_NOTE
+    assert advisory["evaluation_note"] is None
+    assert {k: v for k, v in total.items() if k != "evaluation_note"} == {
+        k: v for k, v in advisory.items() if k != "evaluation_note"
+    }

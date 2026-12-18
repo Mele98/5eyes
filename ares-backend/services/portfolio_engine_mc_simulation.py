@@ -1244,6 +1244,11 @@ def _year_index_for_goal(goal: Goal, start_year: int, horizon_years: int) -> int
 
 
 _EXPENSE_GOAL_TYPES = ("Einmalige_Ausgabe", "Wiederkehrende_Ausgabe", "Pensionsausgabe")
+# A-7 Auflage (Codex H-287): Hinweis an Ausgabenzielen mit Bezug Gesamtvermoegen.
+EXPENSE_GOAL_ADVISORY_BASIS_NOTE = (
+    "Ausgabenziel: bewertet auf dem Beratungsvermögen, nicht auf dem Gesamtvermögen. "
+    "Vermögen ausserhalb des Beratungsportfolios deckt diese Ausgabe in der Rechnung nicht."
+)
 _WEALTH_GOAL_TYPES = ("Kapitalerhalt", "Vermoegensziel")
 
 
@@ -1972,6 +1977,17 @@ def _monte_carlo_goal_summary(
             # Ein Ausgabenziel kann hoechstens um den faelligen Betrag verfehlt werden.
             pessimistic_shortfall_rappen = min(max(0, int(target)), pessimistic_shortfall_rappen)
 
+    # A-7 Auflage (Codex H-287, #1050): ein Ausgabenziel mit Bezug
+    # "Gesamtvermoegen" wird -- wie im Solver -- auf dem Beratungsvermoegen
+    # bewertet; externes Vermoegen deckt keine Ausgabe des Beratungsportfolios.
+    # Die Zeile sagt das ausdruecklich, statt den gewaehlten Bezug still zu
+    # uebergehen. Zahlen unveraendert.
+    if (
+        goal_type in _EXPENSE_GOAL_TYPES
+        and _goal_uses_total_scope(goal)
+        and not helpers._goal_pension_state_funded(goal)
+    ):
+        evaluation_note = " ".join(part for part in (evaluation_note, EXPENSE_GOAL_ADVISORY_BASIS_NOTE) if part)
     return {
         "goal_id": goal.id,
         "label": goal.label,
