@@ -103,3 +103,50 @@ def test_downside_probability_counts_a_planned_drawdown_as_below_start():
 def test_downside_probability_without_expense_goals_is_unchanged():
     result = _run([], start=50_000_000, cashflows=[0] * 10)
     assert result["target_downside_probability_pct"] == 0
+
+
+# ---------------------------------------------------------------------------
+# Auflage Codex H-284 / H-287: Kalenderkonvention des Verzehrjahrs, explizit.
+# ---------------------------------------------------------------------------
+
+
+def test_depletion_year_is_the_first_calendar_year_that_starts_depleted():
+    """Codex H-287, Methodik Fall 1 (ohne Reservekonto): 800'000, drei Raten
+    400'000 in 2026-2028, Rendite 0. Von Hand: 800 -> 400 -> 0 -> -400
+    (Tausend, Stand je Jahresende). Ende 2027 ist das Vermoegen genau
+    aufgebraucht (zwei Raten bezahlt): ausgewiesen wird 2028 = das erste Jahr,
+    das ohne Vermoegen BEGINNT. Die Rate 2028 ist ungedeckt (Deckung 2/3)."""
+    from services.portfolio_engine_mc_simulation import DEPLETION_YEAR_CONVENTION
+
+    assert DEPLETION_YEAR_CONVENTION == "first_calendar_year_starting_depleted"
+    result = _run([_stream("rente", 40_000_000, end="2028-12-31")], start=80_000_000, cashflows=[0] * 3)
+    assert result["target_p50_series_rappen"] == [80_000_000, 40_000_000, 0, -40_000_000]
+    assert result["target_depletion_probability_pct"] == 100
+    assert result["target_depletion_median_year"] == 2028  # Spalte 2 = Stand Ende 2027
+    assert result["target_downside_probability_pct"] == 100  # Fall 1: vorher 0 %
+    row = next(r for r in result["goal_summaries"] if r["goal_id"] == "rente")
+    assert row["funded_ratio_p50"] == pytest.approx(2 / 3, abs=0.0001)
+
+
+def test_depletion_year_when_the_payment_of_the_previous_year_is_only_partly_covered():
+    """1 Mio., drei Raten 400'000 in 2026-2028: 1'000 -> 600 -> 200 -> -200.
+    Erste Spalte <= 0 ist Spalte 3 (Stand Ende 2028): ausgewiesen 2029. Die
+    Rate 2028 ist nur zur Haelfte bezahlt -- 2029 ist NICHT das Jahr des
+    letzten bezahlten Abflusses, sondern das erste Jahr ohne Vermoegen."""
+    result = _run([_stream("rente", 40_000_000, end="2028-12-31")], start=100_000_000, cashflows=[0] * 3)
+    assert result["target_p50_series_rappen"] == [100_000_000, 60_000_000, 20_000_000, -20_000_000]
+    assert result["target_depletion_median_year"] == 2029
+    row = next(r for r in result["goal_summaries"] if r["goal_id"] == "rente")
+    assert row["funded_ratio_p50"] == pytest.approx(10 / 12, abs=0.0001)
+    assert row["pessimistic_shortfall_rappen"] == 20_000_000
+
+
+def test_surface_states_the_calendar_convention_of_the_depletion_year():
+    """Die Oberflaeche nennt die Konvention: Zelle "(ab Anfang JJJJ)" und die
+    Erklaerung an der Zeile «Verzehr-Risiko»."""
+    from tests.monolith_source import read_monolith_bundle
+
+    bundle = read_monolith_bundle()
+    assert "' (ab Anfang '+year+')'" in bundle
+    assert "' (ab '+year+')'" not in bundle
+    assert "«ab Anfang JJJJ»: im Median dieser Pfade ist es Anfang JJJJ aufgebraucht; der letzte Abfluss fällt ins Vorjahr" in bundle

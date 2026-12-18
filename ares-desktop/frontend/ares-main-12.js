@@ -12087,13 +12087,13 @@ function applyAllocationEngineResult(result){
   // DECUM-DEPLETION-001: fehlend (null/undefined, z.B. altes Backend ohne die
   // vier depletion-Felder) MUSS sich von einem echten, berechneten 0% Verzehr-
   // Risiko unterscheiden lassen -- sonst liest der Berater ein stilles
-  // "kein Risiko" statt "nicht berechnet". Nur ein tatsaechliches 0/0.0 zeigt "0%".
+  // "kein Risiko" statt "nicht berechnet". Nur ein tatsaechliches 0/0.0 zeigt "0%". Jahr=Start
   var _fmtDepletion=function(pct,year){
-    if(pct===null||pct===undefined||pct==='')return 'n/a';
+    if(pct==null||pct==='')return 'n/a';
     var p=Number(pct);
     if(!isFinite(p))return 'n/a';
     if(p<=0)return fmtProbPct(0);
-    return fmtProbPct(p)+(year?(' (ab '+year+')'):'');
+    return fmtProbPct(p)+(year?(' (ab Anfang '+year+')'):'');
   };
   setText('aa-proj-depletion',_fmtDepletion(mc&&mc.target_depletion_probability_pct, mc&&mc.target_depletion_median_year));
   setText('aa-proj-current-depletion',_fmtDepletion(mc&&mc.current_depletion_probability_pct, mc&&mc.current_depletion_median_year));

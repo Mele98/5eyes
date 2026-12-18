@@ -1319,6 +1319,11 @@ def _year_index_for_goal(goal: Goal, start_year: int, horizon_years: int) -> int
 
 
 _EXPENSE_GOAL_TYPES = ("Einmalige_Ausgabe", "Wiederkehrende_Ausgabe", "Pensionsausgabe")
+# A-7 Auflage (Codex H-287): Hinweis an Ausgabenzielen mit Bezug Gesamtvermoegen.
+EXPENSE_GOAL_ADVISORY_BASIS_NOTE = (
+    "Ausgabenziel: bewertet auf dem Beratungsvermögen, nicht auf dem Gesamtvermögen. "
+    "Vermögen ausserhalb des Beratungsportfolios deckt diese Ausgabe in der Rechnung nicht."
+)
 _WEALTH_GOAL_TYPES = ("Kapitalerhalt", "Vermoegensziel")
 
 
@@ -2118,6 +2123,17 @@ def _monte_carlo_goal_summary(
             # Ein Ausgabenziel kann hoechstens um den faelligen Betrag verfehlt werden.
             pessimistic_shortfall_rappen = min(max(0, int(target)), pessimistic_shortfall_rappen)
 
+    # A-7 Auflage (Codex H-287, #1050): ein Ausgabenziel mit Bezug
+    # "Gesamtvermoegen" wird -- wie im Solver -- auf dem Beratungsvermoegen
+    # bewertet; externes Vermoegen deckt keine Ausgabe des Beratungsportfolios.
+    # Die Zeile sagt das ausdruecklich, statt den gewaehlten Bezug still zu
+    # uebergehen. Zahlen unveraendert.
+    if (
+        goal_type in _EXPENSE_GOAL_TYPES
+        and _goal_uses_total_scope(goal)
+        and not helpers._goal_pension_state_funded(goal)
+    ):
+        evaluation_note = " ".join(part for part in (evaluation_note, EXPENSE_GOAL_ADVISORY_BASIS_NOTE) if part)
     return {
         "goal_id": goal.id,
         "label": goal.label,
@@ -2159,6 +2175,19 @@ def _depletion_offsets_from_columns(columns: list[list[int]], start_flags: list[
     ]
 
 
+# A-3-Auflage (Codex H-284 / H-287): Kalenderkonvention des Verzehrjahrs,
+# ausdruecklich. Spalte ``c`` eines Pfads ist der Stand NACH Wertentwicklung
+# und Zahlungen des Kalenderjahres ``start_year + c - 1`` (Spalte 0 = Stand am
+# Stichtag). Der Offset ist die erste Spalte mit Pfad-Total <= 0; ausgewiesen
+# wird ``start_year + Offset`` = das erste Kalenderjahr, zu dessen BEGINN das
+# Vermoegen aufgebraucht ist. Der Abfluss, der es aufbraucht, faellt ins
+# Vorjahr -- und ist dort nur dann ganz bezahlt, wenn der Pfad genau bei 0
+# endet (5 Raten aus 500'000 -> 2031, alle bezahlt; 3 x 400'000 aus 800'000 ->
+# 2029, die Rate 2028 ist ungedeckt). Das Jahr ist kein weiterer bezahlter
+# Jahresabfluss. Oberflaeche: "(ab Anfang JJJJ)".
+DEPLETION_YEAR_CONVENTION = "first_calendar_year_starting_depleted"
+
+
 def _sequence_of_returns_depletion(
     depletion_offsets: list[int | None], start_year: int
 ) -> tuple[int, int | None]:
@@ -2169,7 +2198,11 @@ def _sequence_of_returns_depletion(
     schneller auf. In der Akkumulation (keine Netto-Entnahmen) ist die Quote ~0%.
 
     depletion_offsets: pro Simulation der Jahres-Offset der ersten Erschoepfung
-    (Pfad-Total <= 0) oder None, wenn der Pfad nie erschoepft."""
+    (Pfad-Total <= 0) oder None, wenn der Pfad nie erschoepft.
+
+    Jahr nach ``DEPLETION_YEAR_CONVENTION``: ``start_year + Offset`` ist das
+    erste Kalenderjahr, zu dessen Beginn das Vermoegen aufgebraucht ist (Stand
+    Ende Vorjahr <= 0) -- nicht das Jahr des letzten Abflusses."""
     n = max(1, len(depletion_offsets))
     depleted = sorted(offset for offset in depletion_offsets if offset is not None)
     probability_pct = int(round(len(depleted) / n * 100))
