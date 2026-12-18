@@ -160,3 +160,86 @@ def test_preview_and_creation_refuse_with_typed_409(session_factory, advisor_use
     with session_factory() as session:
         from models.portfolio_handoff import PortfolioHandoff
         assert session.query(PortfolioHandoff).count() == 0
+
+
+# -- S-01 (Codex H-284/H-287): Betraege nicht ueber int() reparieren -------------
+
+_S01_BAD_VALUES = [True, False, 70.0, 70.5, "70", "abc", "", [70], float("nan")]
+
+
+@pytest.mark.parametrize("field", ["advisory_wealth_rappen", "investable_advisory_wealth_rappen"])
+@pytest.mark.parametrize("bad", _S01_BAD_VALUES, ids=repr)
+def test_s01_non_integer_amounts_block_typed_instead_of_being_repaired(field, bad):
+    """Codex: Beratung=100, investierbar=True ergab 99 statt INVALID; spiegelbildlich
+    belegte eine korrupte Beratungsbasis (True=1, "100") eine Reserve."""
+    from services.portfolio_handoff import HandoffReserveBasisError, _strategy_reserve_rappen
+
+    # Gegenwert so, dass int()-Reparatur KEINE Bereichsverletzung ergaebe
+    # (sonst sperrte schon die alte Bereichspruefung aus dem falschen Grund).
+    other = 0 if field == "advisory_wealth_rappen" else 100
+    payload = {"advisory_wealth_rappen": other, "investable_advisory_wealth_rappen": other}
+    payload[field] = bad
+    with pytest.raises(HandoffReserveBasisError, match="HANDOFF_RESERVE_BASIS_INVALID") as exc:
+        _strategy_reserve_rappen(payload)
+    assert exc.value.reason_code == "HANDOFF_RESERVE_BASIS_INVALID"
+
+
+def test_s01_positive_control_and_boundaries():
+    from services.portfolio_handoff import _strategy_reserve_rappen
+
+    assert _strategy_reserve_rappen({"advisory_wealth_rappen": 100, "investable_advisory_wealth_rappen": 70}) == 30
+    assert _strategy_reserve_rappen({"advisory_wealth_rappen": 100, "investable_advisory_wealth_rappen": 0}) == 100
+    assert _strategy_reserve_rappen({"advisory_wealth_rappen": 0, "investable_advisory_wealth_rappen": 0}) == 0
+
+
+def test_s01_real_payload_writer_emits_plain_ints():
+    """Begruendung der strikten Typpruefung: der einzige Schreiber des Payloads
+    legt beide Felder als ``int`` ab -- ein Float ist kein Bestandsformat."""
+    import inspect
+
+    from services import portfolio_engine
+    from services.portfolio_engine_payload import resolve_investable_wealth_rappen
+
+    source = inspect.getsource(portfolio_engine.build_recommendation_payload_from_run)
+    assert 'advisory_wealth_rappen = int(target_payload["advisory_wealth_rappen"] or 0)' in source
+    assert ("investable_advisory_wealth_rappen = resolve_investable_wealth_rappen("
+            "target_payload, advisory_wealth_rappen)") in source
+    assert type(resolve_investable_wealth_rappen({}, 100)) is int
+    assert type(resolve_investable_wealth_rappen({"investable_advisory_wealth_rappen": 70}, 100)) is int
+
+
+def _refused(call, session_factory, advisor_user):
+    with session_factory() as session:
+        with pytest.raises(Exception) as raised:
+            call(session, advisor_user)
+    assert getattr(raised.value, "status_code", None) == 409, raised.value
+    return raised.value.detail["reason_code"]
+
+
+@pytest.mark.parametrize(("change", "code"), [
+    ({"advisory_wealth_rappen": None, "investable_advisory_wealth_rappen": None}, "HANDOFF_RESERVE_BASIS_MISSING"),
+    ({"advisory_wealth_rappen": None}, "HANDOFF_RESERVE_BASIS_MISSING"),
+    ({"investable_advisory_wealth_rappen": None}, "HANDOFF_RESERVE_BASIS_MISSING"),
+    ({"investable_advisory_wealth_rappen": True}, "HANDOFF_RESERVE_BASIS_INVALID"),
+    ({"advisory_wealth_rappen": True, "investable_advisory_wealth_rappen": 0}, "HANDOFF_RESERVE_BASIS_INVALID"),
+    ({"investable_advisory_wealth_rappen": 770_000.5}, "HANDOFF_RESERVE_BASIS_INVALID"),
+    ({"investable_advisory_wealth_rappen": "770000"}, "HANDOFF_RESERVE_BASIS_INVALID"),
+    ({"advisory_wealth_rappen": "abc"}, "HANDOFF_RESERVE_BASIS_INVALID"),
+], ids=["both-missing", "advisory-missing", "investable-missing", "investable-bool", "advisory-bool",
+        "investable-fraction", "investable-text", "advisory-unreadable"])
+def test_s01_preview_and_creation_refuse_typed(session_factory, advisor_user, monkeypatch, change, code):
+    _seed_mandate_and_run(session_factory, advisor_user)
+    _add_cash(session_factory, value=300_000)
+    payload = _with_reserve(_DEPOT, advisory=1_000_000, investable=770_000)
+    for key, value in change.items():
+        if value is None:
+            payload.pop(key)
+        else:
+            payload[key] = value
+    _patch(monkeypatch, payload)
+
+    assert _refused(_preview, session_factory, advisor_user) == code
+    assert _refused(_create, session_factory, advisor_user) == code
+    with session_factory() as session:
+        from models.portfolio_handoff import PortfolioHandoff
+        assert session.query(PortfolioHandoff).count() == 0

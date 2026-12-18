@@ -491,6 +491,14 @@ def _strategy_reserve_rappen(payload: dict) -> int:
     Lauf-Semantik, die "keine Reserve" belegt; deshalb sperrt auch das Fehlen
     beider Angaben. Inkonsistente Werte (negativ, investierbar > Beratung)
     sperren ebenso. Ein neuer Lauf der Strategie traegt beide Angaben.
+
+    S-01 (Codex H-284/H-287): Geldbetraege werden nicht ueber ``int()``
+    repariert. ``int(True)`` ist 1 (100 - True ergab 99 Rappen Reserve),
+    ``int(70.9)`` schneidet ab, ``int("70")`` liest Text. Beide Felder muessen
+    exakt ``int`` sein (``bool`` ausgeschlossen) -- so schreibt sie
+    ``build_recommendation_payload_from_run`` im selben Prozess; der Payload
+    wird nie aus JSON gelesen, ein ganzzahliger Float ist dort kein
+    Bestandsformat und sperrt deshalb ebenfalls typisiert.
     """
     advisory = payload.get("advisory_wealth_rappen")
     investable = payload.get("investable_advisory_wealth_rappen")
@@ -501,12 +509,14 @@ def _strategy_reserve_rappen(payload: dict) -> int:
             "berechnen und publizieren.",
             reason_code=REASON_RESERVE_BASIS_MISSING,
         )
-    advisory, investable = int(advisory), int(investable)
-    if advisory < 0 or investable < 0 or investable > advisory:
+    if (
+        type(advisory) is not int or type(investable) is not int
+        or advisory < 0 or investable < 0 or investable > advisory
+    ):
         raise HandoffReserveBasisError(
-            f"{REASON_RESERVE_BASIS_INVALID}: Die Angaben zur Liquiditätsreserve sind widersprüchlich "
-            "(investierbare Basis grösser als das Beratungsvermögen oder negativ). Bitte die "
-            "Anlagestrategie neu berechnen und publizieren.",
+            f"{REASON_RESERVE_BASIS_INVALID}: Die Angaben zur Liquiditätsreserve sind nicht verwertbar "
+            "(kein ganzer, nicht negativer Rappenbetrag oder investierbare Basis grösser als das "
+            "Beratungsvermögen). Bitte die Anlagestrategie neu berechnen und publizieren.",
             reason_code=REASON_RESERVE_BASIS_INVALID,
         )
     return advisory - investable
