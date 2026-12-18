@@ -325,8 +325,8 @@ unvollständig. Ohne Regel bleibt die Liste lesbar, Anträge sind gesperrt. Die 
 `scripts/machine_clients.py` nimmt keine Personenangaben mehr entgegen (nur
 sperren, widerrufen, auflisten).
 **Wechselkurse (H285-10): eingebauter Standard für `fx_rate_change`.** Firmenweite
-Wechselkurse ändert ein Admin (im Einzelfirmenbetrieb auch Portfolio Management)
-direkt, solange der neue Kurs höchstens 10 % von der aktuellen Zeile **und** von
+Wechselkurse ändert ein Admin direkt (dem Portfolio Management bleiben
+Wechselkurse in jeder Betriebsart gesperrt), solange der neue Kurs höchstens 10 % von der aktuellen Zeile **und** von
 jedem belegten Kurs abweicht, der in den letzten 30 Tagen gegolten hat (keine
 Umgehung in Schritten von je höchstens 10 %; Ersatzkurse sind kein Massstab).
 Jede grössere Änderung ist nur als Vier-Augen-Entscheid `fx_rate_change`
@@ -343,8 +343,8 @@ Kurssprünge über 10 % ein zweites Admin-Konto einer zweiten Person**
 (Administration › Benutzer & Zugriff › Neuer Benutzer); eine Einzelfreigabe mit
 Begründung gibt es hier bewusst nicht. Im Mehrfirmenbetrieb (strikte
 Mandantentrennung) ist die Aktion gesperrt, weil der Entscheid mandantengebunden
-ist, die Kurse aber für alle Firmen gelten; dort pflegen Plattformbetrieb bzw.
-Portfolio Management die Kurse innerhalb der 10-%-Grenze.
+ist, die Kurse aber für alle Firmen gelten; dort pflegt der Plattformbetrieb
+die Kurse innerhalb der 10-%-Grenze.
 **Rate-Limit (B4b):** `MACHINE_RATE_LIMIT_CLIENT_ROUTE_PER_MINUTE` und
 `MACHINE_RATE_LIMIT_TENANT_PER_MINUTE` sind Institutswerte (`machine.rate_limits`);
 fehlen sie, startet der Maschinenzugang nicht (`RATE_LIMIT_POLICY_MISSING`).

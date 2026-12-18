@@ -2,7 +2,7 @@
 
 Spec: docs/planning/2026-05-17-sprint-9-multi-currency.md Phase 2
 
-H285-10: Kurse aendert ein Admin (bzw. Portfolio Management); der Berater
+H285-10: Kurse aendert ein Admin (Portfolio Management nie, Codex H-287 B9); der Berater
 bestaetigt nur einen bestehenden Kurs unveraendert. Mehr als 10 % Abweichung
 vom letzten Kurs nur als Vier-Augen-Entscheid (services/currency/fx_rate_change.py).
 """
@@ -25,12 +25,14 @@ from models.users import User
 # (wirken global auf ALLE Tenants).
 from services.auth import extract_client_ip as _extract_client_ip
 from services.auth import get_current_user, require_advisor_or_platform_scope_for_global_reference_data, require_firm_staff
+from services.auth import require_fx_rate_writer_role
 from services.currency.fx_rate_change import (
     advisor_change_error,
     apply_fx_rate_plan,
     band_violation,
     clear_advisory_report_cache,
     large_change_error,
+    lock_currency,
     reference_rates_x10000,
 )
 from services.currency.fx_rates import DEFAULT_FX_RATES, FXRateSource, is_substitute_source, rate_x10000
@@ -225,7 +227,8 @@ def _sanitized_validation_detail(exc: ValidationError) -> list[dict]:
     ]
 
 
-@router.put("/fx-rates", response_model=list[FXRateResponse])
+# Codex H-287 (B9): Portfolio Management aendert keine Wechselkurse.
+@router.put("/fx-rates", response_model=list[FXRateResponse], dependencies=[Depends(require_fx_rate_writer_role)])
 async def upsert_fx_rates(
     request: Request,
     db: Session = Depends(get_db),
@@ -253,6 +256,13 @@ async def upsert_fx_rates(
     # bewusst erfasst oder bestaetigt hat. Pass 1 entscheidet je Zeile und
     # prueft den ganzen Batch, BEVOR irgendetwas geschrieben wird.
     plan: list[tuple] = []
+    # Codex H-287 (B6): Waehrungssperre VOR dem Lesen von Vorgaenger und
+    # Massstab, in sortierter Reihenfolge (keine gegenseitige Blockade zweier
+    # Sammelaufrufe). Sie haelt bis zum Commit; auch der Ersteintrag ist so
+    # serialisiert.
+    for locked_ccy in sorted({str(e.currency).upper().strip() for e in payload.rates}):
+        if len(locked_ccy) == 3:
+            lock_currency(db, locked_ccy)
     for entry in payload.rates:
         ccy = entry.currency.upper().strip()
         if len(ccy) != 3:
@@ -268,7 +278,7 @@ async def upsert_fx_rates(
         old_rows = db.query(FXRate).filter(
             FXRate.currency == ccy,
             FXRate.is_current == 1,
-        ).with_for_update().all()
+        ).populate_existing().with_for_update().all()
         current = old_rows[0] if len(old_rows) == 1 else None
         unchanged = (
             current is not None

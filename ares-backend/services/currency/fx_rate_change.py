@@ -8,9 +8,10 @@ Strategien mit USD wurden veraltet.
 Regeln (``PUT /fx-rates``):
 
 * Einen Kurs **aendern** (neuer Wert, erster belegter Kurs anstelle des
-  Ersatzkurses) duerfen nur die Schreiber globaler Referenzdaten ausser dem
-  Berater: Firmen-Admin bzw. Portfolio Management (Einzelfirmenbetrieb) und
-  die bisherigen Rollen im Mehrfirmenbetrieb. Ein Berater darf einen
+  Ersatzkurses) darf nur der Firmen-Admin (Mehrfirmenbetrieb: der
+  Plattformbetrieb). Dem Portfolio Management bleiben Wechselkurse in jeder
+  Betriebsart gesperrt (Codex H-287 B9: strengere Matrix der Masterliste bis
+  zum schriftlichen Owner-Entscheid; ``require_fx_rate_writer_role``). Ein Berater darf einen
   bestehenden Kurs nur mit unveraendertem Wert UND unveraenderter Quelle als
   geprueft bestaetigen (Frist erneuern, K2 E2E-04), sonst
   ``FX_RATE_CHANGE_ADMIN_ONLY`` (403).
@@ -23,7 +24,6 @@ Regeln (``PUT /fx-rates``):
   ``FX_REFERENCE_WINDOW_DAYS`` (30) Tagen gegolten haben -- so laesst sich
   die Grenze nicht in Schritten von je hoechstens 10 % umgehen (Auflage der
   unabhaengigen Abnahme 15.12.2026). Ohne Zeile gibt es keinen Massstab.
-  Gilt fuer Admin und Portfolio Management gleich.
 * Die Aktion ``fx_rate_change`` hat einen eingebauten Standard (Rolle
   ``admin``, Antrag 24 h gueltig), wenn die Installationsregel
   ``governance.dual_control_policy`` sie nicht nennt; alle anderen
@@ -34,8 +34,15 @@ Regeln (``PUT /fx-rates``):
   der handelnden Person; beim Vier-Augen-Entscheid mit Antrag-ID und
   antragstellender Person.
 
+* Waehrungssperre (Codex H-287, B6): jede Aenderung liest ihren Vorgaenger
+  und ihre Massstaebe erst NACH ``lock_currency`` und schreibt unter
+  derselben Sperre; die Freigabe eines Antrags vergleicht den gesperrten
+  Vorgaenger erneut mit dem Kurs zum Antragszeitpunkt. Niemand aendert oder
+  genehmigt auf einem ueberholten Bezugsstand -- auch nicht beim Ersteintrag,
+  wo es noch keine Zeile fuer ``FOR UPDATE`` gibt.
+
 Im Mehrfirmenbetrieb (strikte Mandantentrennung) pflegt der Plattformbetrieb
-bzw. Portfolio Management die globalen Kurse; der Vier-Augen-Entscheid ist
+die globalen Kurse; der Vier-Augen-Entscheid ist
 mandantengebunden (Firmen-Admins) und deshalb dort fuer globale Kurse
 gesperrt -- eine grosse Aenderung ist im Mehrfirmenbetrieb so nicht moeglich
 (offener Owner-Entscheid, siehe PR H285-10).
@@ -46,7 +53,7 @@ import math
 import re
 from datetime import date, timedelta, datetime, timezone
 
-from sqlalchemy import or_
+from sqlalchemy import or_, text
 from sqlalchemy.orm import Session
 
 from config import settings
@@ -120,6 +127,37 @@ def reference_rates_x10000(db: Session, currency: str, now: str) -> list[int]:
         if value > 0 and value not in references:
             references.append(value)
     return references
+
+
+def lock_currency(db: Session, currency: str) -> None:
+    """Bestaendige Sperre je Waehrung bis zum Ende der Transaktion.
+
+    Zwischen dem Lesen des Vorgaengers (Massstab, Antragsbindung) und dem
+    Schreiben darf kein zweiter Schreiber dieselbe Waehrung aendern. Eine
+    Zeilensperre (``FOR UPDATE``) reicht dafuer nicht: beim Ersteintrag gibt
+    es keine Zeile, und unter PostgreSQL sieht ein Wartender nach der Freigabe
+    der Zeilensperre die inzwischen abgeloeste Zeile nicht mehr als aktuell
+    (leeres Ergebnis = vermeintlicher Ersteintrag ohne Massstab).
+
+    * PostgreSQL: ``pg_advisory_xact_lock`` auf den Schluessel der Waehrung;
+      die naechste Anweisung liest den dann festgeschriebenen Stand.
+    * SQLite: eine Schreibanweisung ohne Treffer eroeffnet die
+      Schreibtransaktion der Datenbank (ein Schreiber je Datei); ein zweiter
+      Schreiber wartet (busy_timeout) und liest danach den neuen Stand.
+
+    Mehrere Waehrungen immer in sortierter Reihenfolge sperren."""
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+                   {"key": _subject_ref(currency)})
+    else:
+        db.execute(text("UPDATE fx_rates SET updated_at = updated_at WHERE 1 = 0"))
+
+
+def _state_changed(currency: str) -> DomainError:
+    return DomainError(
+        ReasonCode.DUAL_CONTROL_STATE_CHANGED,
+        f"{currency}: Der Kurs hat sich seit dem Antrag geändert. Der Antrag passt nicht mehr zum "
+        "aktuellen Stand; bitte neu beantragen.", http_status=409, extra={"currency": currency})
 
 
 def _subject_ref(currency: str) -> str:
@@ -218,7 +256,7 @@ def _refuse_in_multi_firm() -> None:
     if _effective_strict_tenant_isolation(settings):
         raise DomainError(
             ReasonCode.DUAL_CONTROL_ACTOR_NOT_ELIGIBLE,
-            "Im Mehrfirmenbetrieb pflegen Plattformbetrieb bzw. Portfolio Management die globalen "
+            "Im Mehrfirmenbetrieb pflegt der Plattformbetrieb die globalen "
             "Wechselkurse; ein Vier-Augen-Entscheid einer Firma ist dafür nicht zulässig.",
             http_status=403,
         )
@@ -246,9 +284,14 @@ def _parse_rate(value: object, currency: str) -> int:
     return scaled
 
 
-def _current_rows(db: Session, currency: str, *, lock: bool) -> list[FXRate]:
-    query = db.query(FXRate).filter(FXRate.currency == currency, FXRate.is_current == 1)
-    return (query.with_for_update() if lock else query).all()
+def _current_rows(db: Session, currency: str, *, row_lock: bool) -> list[FXRate]:
+    """Aktuelle Zeile(n) unter der Waehrungssperre, frisch aus der Datenbank.
+
+    ``row_lock``: zusaetzlich ``FOR UPDATE`` (nur beim Schreiben; das reine
+    Vorbereiten eines Antrags hat noch kein globales Schreibrecht)."""
+    lock_currency(db, currency)
+    query = db.query(FXRate).filter(FXRate.currency == currency, FXRate.is_current == 1).populate_existing()
+    return (query.with_for_update() if row_lock else query).all()
 
 
 def _prepare_fx_rate_change(db: Session, tenant_id: str, params: dict) -> tuple[str, dict]:
@@ -275,7 +318,9 @@ def _prepare_fx_rate_change(db: Session, tenant_id: str, params: dict) -> tuple[
         raise _invalid("Ein Ersatzkurs (Quelle Default) ist kein belegter Kurs.")
     notes = params.get("notes")
     notes = None if notes in (None, "") else str(notes).strip()[:500]
-    rows = _current_rows(db, currency, lock=False)
+    # B6: schon der Antrag und die erneute Pruefung bei der Freigabe lesen
+    # unter der Waehrungssperre (bei der Freigabe haelt sie bis zum Schreiben).
+    rows = _current_rows(db, currency, row_lock=False)
     if len(rows) > 1:
         raise DomainError(ReasonCode.DUAL_CONTROL_STATE_CHANGED,
                           f"{currency}: mehrere aktuelle Kurszeilen.", http_status=409)
@@ -290,7 +335,13 @@ def _prepare_fx_rate_change(db: Session, tenant_id: str, params: dict) -> tuple[
 def _execute_fx_rate_change(db: Session, request, payload: dict) -> dict:
     grant_global_reference_write(db)
     currency = payload["currency"]
-    old_rows = _current_rows(db, currency, lock=True)
+    # B6: Vorgaenger NACH Erwerb der Sperre erneut mit dem Kurs zum
+    # Antragszeitpunkt vergleichen (auch Ersteintrag: None == keine Zeile) und
+    # unter derselben Sperre verbuchen.
+    old_rows = _current_rows(db, currency, row_lock=True)
+    locked_previous = int(old_rows[0].rate_x10000) if len(old_rows) == 1 else None
+    if len(old_rows) > 1 or locked_previous != payload.get("previous_rate_x10000"):
+        raise _state_changed(currency)
     approver = db.query(User).filter(User.id == request.decided_by_user_id).one_or_none()
     plan = [(currency, payload["source"], int(payload["rate_x10000"]), payload["notes"], False, old_rows, False)]
     apply_fx_rate_plan(

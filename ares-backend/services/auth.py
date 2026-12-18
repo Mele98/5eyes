@@ -851,7 +851,8 @@ def require_advisor_or_platform_scope_for_global_reference_data(
 
     H285-10: der Berater passiert diese Sperre weiterhin, darf im Handler
     aber nur einen bestehenden Kurs unveraendert bestaetigen; eine
-    Kursaenderung ist Admin/Portfolio Management vorbehalten
+    Kursaenderung ist dem Admin vorbehalten (Portfolio Management: gesperrt,
+    ``require_fx_rate_writer_role``)
     (services/currency/fx_rate_change.py)."""
     if current_user.role == "portfolio_management" or _platform_operator_for_global_data(current_user):
         return _granted_global_writer(db, current_user)
@@ -864,6 +865,22 @@ def require_advisor_or_platform_scope_for_global_reference_data(
             detail="Globale FX-Kurse erfordern Super-Admin oder Portfolio Management.",
         )
     raise HTTPException(status_code=403, detail="Keine Schreibberechtigung")
+
+
+def require_fx_rate_writer_role(current_user: User = Depends(get_current_user)) -> User:
+    """Codex H-287 (B9): Wechselkurse bleiben dem Portfolio Management
+    gesperrt -- in jeder Betriebsart. Die Masterliste (H-284 G) verlangt
+    "FX gesperrt"; bis zu einem schriftlichen Owner-Entscheid gilt die
+    strengere Matrix. Kurse aendert der Firmen-Admin (Mehrfirmenbetrieb: der
+    Plattformbetrieb); die Beratung bestaetigt nur. Zusaetzliche Sperre VOR
+    ``require_advisor_or_platform_scope_for_global_reference_data``."""
+    if current_user.role == "portfolio_management":
+        raise HTTPException(
+            status_code=403,
+            detail=("Wechselkurse ändert die Administration. Das Portfolio Management pflegt Produktdaten "
+                    "und Preise, aber keine Wechselkurse."),
+        )
+    return current_user
 
 
 def require_admin_or_platform_scope_for_global_reference_data(

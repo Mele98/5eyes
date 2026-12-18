@@ -43,7 +43,7 @@
       "sec-jurisdictions": {"roles": ["admin", "portfolio_management"], "endpoints": ["GET /jurisdictions", "GET /jurisdictions/{code}", "POST /jurisdictions/{code}/cma/compute-candidate"], "admin_only_actions": ["adminEditJurisdiction", "adminSaveJurisdiction", "adminCancelEditJurisdiction"]},
       "sec-home-bias-defaults": {"roles": ["admin"], "endpoints": ["GET /jurisdictions/{code}/home-bias-defaults", "POST /jurisdictions/{code}/home-bias-defaults"]},
       "sec-cma": {"roles": ["admin", "portfolio_management"], "endpoints": ["GET /capital-market-assumptions/current", "PUT /capital-market-assumptions", "POST /capital-market-assumptions/{id}/approve", "GET /jurisdictions"]},
-      "sec-cma-rv": {"roles": ["admin", "portfolio_management"], "endpoints": ["GET /capital-market-assumptions/current", "PUT /capital-market-assumptions", "GET /fx-rates/current", "PUT /fx-rates"]},
+      "sec-cma-rv": {"roles": ["admin", "portfolio_management"], "endpoints": ["GET /capital-market-assumptions/current", "PUT /capital-market-assumptions", "GET /fx-rates/current"], "admin_only_endpoints": ["PUT /fx-rates"], "admin_only_actions": ["saveAdminFxRates"]},
       "sec-cma-inf": {"roles": ["admin", "portfolio_management"], "endpoints": ["GET /capital-market-assumptions/current", "PUT /capital-market-assumptions"]},
       "sec-cma-sub": {"roles": ["admin", "portfolio_management"], "endpoints": ["GET /capital-market-assumptions/current", "PUT /capital-market-assumptions"]},
       "sec-policy": {"roles": ["admin"], "endpoints": ["GET /admin/optimizer-policies", "PUT /admin/optimizer-policies/{policy_id}/house-matrix", "POST /admin/optimizer-policies/{policy_id}/activate"]},

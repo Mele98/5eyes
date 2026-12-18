@@ -208,8 +208,24 @@ def _history(factory, currency, scaled, *, ended_days_ago, source="Manual"):
         db.commit()
 
 
-@pytest.mark.parametrize("actor", ["adm-a", "pm"])
-def test_band_cannot_be_walked_in_steps_by_one_person(env, actor):
+def test_portfolio_management_cannot_change_or_confirm_a_rate(env):
+    """Codex H-287 (B9): FX bleibt dem Portfolio Management gesperrt (vorher:
+    Aenderungen bis 10 % wie ein Admin)."""
+    call, factory = env
+    assert _put(call, "adm-a", "USD", 0.88).status_code == 200
+    for rate, confirm in ((0.90, False), (0.88, True), (0.44, False)):
+        response = _put(call, "pm", "USD", rate, confirm=confirm)
+        assert response.status_code == 403, response.text
+        assert "Portfolio Management" in response.json()["detail"]
+    assert _put(call, "pm", "EUR", 0.93).status_code == 403  # auch kein Ersteintrag
+    assert call("pm", "POST", "/admin/dual-control/requests", {
+        "action": "fx_rate_change", "params": {"currency": "USD", "rate": 0.44}}).status_code == 403
+    assert _current(factory, "USD") == [8800] and _current(factory, "EUR") == []
+    with factory() as db:
+        assert db.query(AuditLog).filter(AuditLog.table_name == "fx_rates", AuditLog.user_id == "pm").count() == 0
+
+
+def test_band_cannot_be_walked_in_steps_by_one_person(env, actor="adm-a"):
     """Reproducer der Abnahme: 0.88 -> 0.44 in 7 Schritten von je <= 10 %."""
     call, factory = env
     assert _put(call, "adm-a", "USD", 0.88).status_code == 200
@@ -329,3 +345,124 @@ def test_built_in_rule_is_limited_to_the_fx_action_and_stays_fail_closed(env, mo
             "action": "fx_rate_change", "params": {"currency": "USD", "rate": 0.44}})
         assert response.status_code == 503 and _reason(response) == "DUAL_CONTROL_POLICY_MISSING", broken
     assert _current(factory, "USD") == []
+
+
+# --- Codex H-287 (17.12.2026), B6: Vergleich nach Erwerb der Kurssperre ------------
+
+
+def _fx_request(db, previous, *, rate=4400):
+    from models.integration import DualControlRequest
+    payload = {"currency": "USD", "rate_x10000": rate, "source": "Manual", "notes": None,
+               "previous_rate_x10000": previous}
+    return DualControlRequest(
+        id="req-b6", tenant_id="t-a", action="fx_rate_change", subject_ref="fx_rate:USD",
+        payload=json.dumps(payload), payload_sha256="0" * 64, status="approved",
+        requested_by_user_id="adm-a", requested_person="a", requested_at=NOW, expires_at=2_000_000_000,
+        decided_by_user_id="adm-b", decided_person="b", decided_at="2026-12-14T09:00:00.000Z"), payload
+
+
+@pytest.mark.parametrize("stored, bound", [(9000, 8800), (9000, None), (None, 8800)])
+def test_execution_compares_the_locked_predecessor_with_the_request(env, stored, bound):
+    """Zeitfenster zwischen erneuter Antragspruefung und Schreiben: die
+    Ausfuehrung selbst vergleicht den gesperrten Vorgaenger (auch Ersteintrag
+    und inzwischen entstandene Zeile) und schreibt sonst nichts."""
+    from core.reason_codes import DomainError
+    from services.currency import fx_rate_change
+
+    call, factory = env
+    if stored is not None:
+        assert _put(call, "adm-a", "USD", stored / 10000).status_code == 200
+    with factory() as db:
+        request, payload = _fx_request(db, bound)
+        with pytest.raises(DomainError) as caught:
+            fx_rate_change._execute_fx_rate_change(db, request, payload)
+        db.rollback()
+    assert str(caught.value.reason_code) == "DUAL_CONTROL_STATE_CHANGED" and caught.value.http_status == 409
+    assert _current(factory, "USD") == ([stored] if stored is not None else [])
+
+
+@pytest.mark.parametrize("stored", [8800, None])
+def test_execution_applies_when_the_locked_predecessor_still_matches(env, stored):
+    from services.currency import fx_rate_change
+
+    call, factory = env
+    if stored is not None:
+        assert _put(call, "adm-a", "USD", stored / 10000).status_code == 200
+    with factory() as db:
+        request, payload = _fx_request(db, stored)
+        fx_rate_change._execute_fx_rate_change(db, request, payload)
+        db.commit()
+    assert _current(factory, "USD") == [4400]
+
+
+def test_every_writer_takes_the_currency_lock_before_reading(env, monkeypatch):
+    """Direkte Aenderung, Antrag und Freigabe sperren die Waehrung, BEVOR sie
+    den Vorgaenger lesen; ein Sammelaufruf sperrt sortiert."""
+    from sqlalchemy import event
+    from services.currency import fx_rate_change
+    import routers.fx_rates as fx_router
+
+    call, factory = env
+    trace: list[str] = []
+    real_lock = fx_rate_change.lock_currency
+
+    def spy(db, currency):
+        trace.append(f"lock:{currency}")
+        real_lock(db, currency)
+
+    monkeypatch.setattr(fx_rate_change, "lock_currency", spy)
+    monkeypatch.setattr(fx_router, "lock_currency", spy)
+
+    def on_sql(_conn, _cursor, statement, *_rest):
+        if statement.lstrip().upper().startswith("SELECT") and "FROM FX_RATES" in statement.upper():
+            trace.append("read")
+
+    engine = factory.kw["bind"]
+    event.listen(engine, "before_cursor_execute", on_sql)
+    try:
+        batch = call("adm-a", "PUT", "/fx-rates", {"rates": [
+            {"currency": "USD", "rate": 0.88, "source": "Manual", "confirm_current": True},
+            {"currency": "EUR", "rate": 0.95, "source": "Manual", "confirm_current": True}]})
+        assert batch.status_code == 200, batch.text
+        first_read = trace.index("read")
+        assert trace[:first_read] == ["lock:EUR", "lock:USD"]
+        del trace[:]
+        created = call("adm-a", "POST", "/admin/dual-control/requests", {
+            "action": "fx_rate_change", "params": {"currency": "USD", "rate": 0.44}})
+        assert created.status_code == 201, created.text
+        assert trace[0] == "lock:USD" and "read" in trace
+        del trace[:]
+        approved = call("adm-b", "POST", f"/admin/dual-control/requests/{created.json()['id']}/approve")
+        assert approved.status_code == 200, approved.text
+        assert trace[0] == "lock:USD" and trace.count("lock:USD") >= 2 and "read" in trace
+    finally:
+        event.remove(engine, "before_cursor_execute", on_sql)
+
+
+def test_currency_lock_blocks_a_second_writer_until_commit(tmp_path):
+    """SQLite-Datei, zwei Verbindungen: solange A die Waehrungssperre haelt,
+    bekommt B sie nicht (auch ohne bestehende Zeile -- Ersteintrag); nach A's
+    Commit liest B unter der Sperre den neuen Stand."""
+    from sqlalchemy.exc import OperationalError
+    from services.currency import fx_rate_change
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'lock.db'}", connect_args={"timeout": 0.2})
+    factory = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    FXRate.__table__.create(bind=engine)
+    a, b = factory(), factory()
+    try:
+        assert b.query(FXRate).count() == 0  # B hat schon gelesen (ueberholter Stand)
+        b.rollback()
+        fx_rate_change.lock_currency(a, "USD")
+        with pytest.raises(OperationalError):
+            fx_rate_change.lock_currency(b, "USD")
+        b.rollback()
+        a.add(FXRate(id="r1", currency="USD", rate_x10000=8800, valid_from=NOW, is_current=1, source="Manual",
+                     created_at=NOW, updated_at=NOW, created_by="adm-a"))
+        a.commit()
+        fx_rate_change.lock_currency(b, "USD")
+        assert [r.rate_x10000 for r in fx_rate_change._current_rows(b, "USD", row_lock=True)] == [8800]
+    finally:
+        a.close()
+        b.close()
+        engine.dispose()
