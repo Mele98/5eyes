@@ -59,6 +59,33 @@ def current_cma_name_conflict(
     ).first()
 
 
+_CMA_ONE_CURRENT_INDEX = "ux_cma_one_current"
+_PG_UNIQUE_VIOLATION_SQLSTATE = "23505"
+_SQLITE_CMA_ONE_CURRENT_MESSAGE = "UNIQUE constraint failed: capital_market_assumptions.assumption_set_name"
+
+
+def is_current_cma_name_violation(exc: BaseException) -> bool:
+    """K-26 / Codex H-287: ist dieser Integritaetsfehler GENAU die Verletzung
+    von ``ux_cma_one_current``?
+
+    Die Vorpruefung (``current_cma_name_conflict``) schliesst zwei Faelle nicht
+    aus: zwei gleichzeitige Freigaben (beide lesen «frei», die zweite scheitert
+    am Commit) und eine aktuelle Zeile gleichen Namens, die die Sitzung nicht
+    sieht (PostgreSQL-RLS: andere Firma). Dann meldet erst der Index den
+    Konflikt. Jeder ANDERE Integritaetsfehler (Fremdschluessel, NOT NULL,
+    andere Eindeutigkeit) ist kein Namenskonflikt und liefert ``False``.
+
+    PostgreSQL: SQLSTATE 23505 und Constraint-Name aus ``diag``. SQLite: die
+    Meldung nennt bei einem Teilindex die Spalte, nicht den Indexnamen."""
+    orig = getattr(exc, "orig", None)
+    sqlstate = getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
+    if sqlstate is not None:
+        constraint = getattr(getattr(orig, "diag", None), "constraint_name", None)
+        return sqlstate == _PG_UNIQUE_VIOLATION_SQLSTATE and constraint == _CMA_ONE_CURRENT_INDEX
+    lines = str(orig if orig is not None else exc).splitlines()
+    return bool(lines) and lines[0].strip() == _SQLITE_CMA_ONE_CURRENT_MESSAGE
+
+
 def cma_name_conflict_message(assumption_set_name: str | None) -> str:
     return (
         f"Für den Annahmensatz «{assumption_set_name}» ist bereits eine andere Version aktuell. "

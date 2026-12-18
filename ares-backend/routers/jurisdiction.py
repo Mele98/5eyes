@@ -31,8 +31,10 @@ from __future__ import annotations
 from datetime import date, datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from core.db_integrity import raise_if_check_violation
 from database import get_db, new_uuid
 from models.allocation import CapitalMarketAssumption
 from models.jurisdiction import JurisdictionHomeBiasDefault, JurisdictionProfile
@@ -59,6 +61,7 @@ from services.jurisdiction.resolve import (
     assert_cma_activatable_on,
     cma_name_conflict_message,
     current_cma_name_conflict,
+    is_current_cma_name_violation,
 )
 from services.jurisdiction.data_pipeline import (
     InsufficientYieldCurveDataError,
@@ -397,7 +400,8 @@ def approve_capital_market_assumption(
                 detail={"reason_code": exc.reason_code, "message": exc.message},
             ) from exc
     cma.status = _COMMITTEE_APPROVED_STATUS
-    if not cma.is_current:
+    activate, prev = not cma.is_current, None
+    if activate:
         prev = _current_cma_scope_query(db, cma.jurisdiction, cma.tenant_id).filter(
             CapitalMarketAssumption.id != cma.id,
         ).with_for_update().first()
@@ -409,17 +413,29 @@ def approve_capital_market_assumption(
         ) is not None:
             db.rollback()
             raise HTTPException(status_code=409, detail=cma_name_conflict_message(cma.assumption_set_name))
-        if prev is not None:
-            prev.is_current = 0
-            # Gleicher Name wie die Vorgaengerin: erst abloesen, dann aktivieren
-            # (SQLAlchemy ordnet UPDATEs derselben Tabelle nach Primaerschluessel).
-            db.flush()
-        cma.is_current = 1
-    cma.updated_at = _now()
+    conflict_name = cma.assumption_set_name
+    # Codex H-287: die Vorpruefung schliesst weder eine gleichzeitige zweite
+    # Freigabe noch eine fuer diese Sitzung unsichtbare Zeile (PostgreSQL-RLS)
+    # aus -- dann meldet erst der Index den Konflikt (am Flush oder am Commit).
+    try:
+        if activate:
+            if prev is not None:
+                prev.is_current = 0
+                # Gleicher Name wie die Vorgaengerin: erst abloesen, dann aktivieren
+                # (SQLAlchemy ordnet UPDATEs derselben Tabelle nach Primaerschluessel).
+                db.flush()
+            cma.is_current = 1
+        cma.updated_at = _now()
 
-    log(db, user_id=current_user.id, user_name=current_user.full_name,
-        table_name="capital_market_assumptions", record_id=cma.id, action="APPROVE",
-        ip_address=_extract_client_ip(request))
-    db.commit()
+        log(db, user_id=current_user.id, user_name=current_user.full_name,
+            table_name="capital_market_assumptions", record_id=cma.id, action="APPROVE",
+            ip_address=_extract_client_ip(request))
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise_if_check_violation(exc)
+        if not is_current_cma_name_violation(exc):
+            raise
+        raise HTTPException(status_code=409, detail=cma_name_conflict_message(conflict_name)) from exc
     db.refresh(cma)
     return cma

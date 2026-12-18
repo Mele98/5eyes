@@ -224,6 +224,104 @@ def test_new_assumption_set_with_a_name_current_elsewhere_is_a_conflict(client, 
     assert own_name.status_code == 200, own_name.text
 
 
+# Codex H-287 (17.12.): die Vorpruefung schliesst das Rennen und eine fuer die
+# Sitzung unsichtbare Zeile (PostgreSQL-RLS) nicht aus. ``_blind_precheck``
+# stellt genau diesen Zustand her: die kollidierende aktuelle Zeile existiert,
+# die Vorpruefung sieht sie nicht -- erst der Index meldet den Konflikt.
+# Echtes Rennen auf PostgreSQL: test_postgres_k26_cma_name_conflict_live.py.
+
+def _blind_precheck(monkeypatch):
+    import routers.allocation as allocation_router
+    import routers.jurisdiction as jurisdiction_router
+
+    for module in (allocation_router, jurisdiction_router):
+        monkeypatch.setattr(module, "current_cma_name_conflict", lambda *args, **kwargs: None)
+
+
+def test_name_conflict_found_only_by_the_index_is_a_conflict_on_create(client, session_factory, monkeypatch):
+    seeded = _seed_house_assumptions(client, session_factory)
+    before = _current_cma_ids(session_factory)
+    _blind_precheck(monkeypatch)
+    response = client.put(
+        "/capital-market-assumptions", params={"jurisdiction": "DE"},
+        json={"assumption_set_name": seeded["assumption_set_name"], "valid_from": seeded["valid_from"],
+              "equity_intl_return_bps": 500},
+    )
+    assert response.status_code == 409, response.text
+    assert "bereits eine andere Version aktuell" in response.json()["detail"]
+    assert "UNIQUE" not in response.text and seeded["id"] not in response.text
+    assert _current_cma_ids(session_factory) == before
+
+
+def test_name_conflict_found_only_by_the_index_is_a_conflict_on_approve(client, session_factory, monkeypatch):
+    v1 = _seed_house_assumptions(client, session_factory)
+    v2 = client.put("/capital-market-assumptions", json={"valid_from": v1["valid_from"]})
+    assert v2.status_code == 200, v2.text
+    _blind_precheck(monkeypatch)
+    response = client.post(f"/capital-market-assumptions/{v1['id']}/approve")
+    assert response.status_code == 409, response.text
+    assert "bereits eine andere Version aktuell" in response.json()["detail"]
+    assert _current_cma_ids(session_factory) == [v2.json()["id"]]
+    # Nichts halb geschrieben: die alte Version ist weder aktuell noch freigegeben.
+    with session_factory() as session:
+        old = session.get(CapitalMarketAssumption, v1["id"])
+        assert old.is_current == 0 and old.status == v1["status"]
+
+
+@pytest.mark.parametrize("path", ["create", "approve"])
+def test_other_integrity_errors_are_not_reported_as_a_name_conflict(client, session_factory, monkeypatch, path):
+    """Nur ``ux_cma_one_current`` wird zum 409. Ein anderer Integritaetsfehler
+    (hier: Fremdschluessel des Protokolleintrags) bleibt ein Serverfehler und
+    wird nicht als Namenskonflikt ausgegeben."""
+    from sqlalchemy.exc import IntegrityError
+
+    import routers.allocation as allocation_router
+    import routers.jurisdiction as jurisdiction_router
+
+    seeded = _seed_house_assumptions(client, session_factory)
+
+    def broken_log(*args, **kwargs):
+        raise IntegrityError("INSERT INTO audit_log", {}, Exception("FOREIGN KEY constraint failed"))
+
+    monkeypatch.setattr(allocation_router, "log", broken_log)
+    monkeypatch.setattr(jurisdiction_router, "log", broken_log)
+    if path == "create":
+        response = client.put("/capital-market-assumptions", json={"valid_from": seeded["valid_from"]})
+    else:
+        response = client.post(f"/capital-market-assumptions/{seeded['id']}/approve")
+    assert response.status_code == 500, response.text
+    assert "bereits eine andere Version aktuell" not in response.text
+
+
+@pytest.mark.parametrize("message, sqlstate, constraint, expected", [
+    ("UNIQUE constraint failed: capital_market_assumptions.assumption_set_name", None, None, True),
+    ("UNIQUE constraint failed: capital_market_assumptions.id", None, None, False),
+    ("UNIQUE constraint failed: capital_market_assumptions.assumption_set_name, "
+     "capital_market_assumptions.version", None, None, False),
+    ("FOREIGN KEY constraint failed", None, None, False),
+    ("NOT NULL constraint failed: capital_market_assumptions.valid_from", None, None, False),
+    ("duplicate key value violates unique constraint", "23505", "ux_cma_one_current", True),
+    ("duplicate key value violates unique constraint", "23505", "capital_market_assumptions_pkey", False),
+    ("violates foreign key constraint", "23503", "ux_cma_one_current", False),
+    ("violates check constraint", "23514", None, False),
+])
+def test_only_the_one_current_index_counts_as_a_name_conflict(message, sqlstate, constraint, expected):
+    from sqlalchemy.exc import IntegrityError
+
+    from services.jurisdiction.resolve import is_current_cma_name_violation
+
+    class _Diag:
+        constraint_name = constraint
+
+    class _Orig(Exception):
+        pass
+
+    orig = _Orig(message)
+    if sqlstate is not None:
+        orig.sqlstate, orig.diag = sqlstate, _Diag()
+    assert is_current_cma_name_violation(IntegrityError("stmt", {}, orig)) is expected
+
+
 # -- (d) Demo-Systemfall ------------------------------------------------------
 
 def _load_demo_case(client) -> dict:
