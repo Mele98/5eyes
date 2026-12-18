@@ -154,4 +154,79 @@ def test_engine_reports_the_reserve_when_min_reserve_exceeds_advisory_wealth(ses
     assert all("Pensionierung" not in m["body_advisor"] for m in conflicts)
 
 
+# -- B7 (Codex H-285/H-287): Gleichstand ist kein "uebersteigt" ----------------
+
+CONFLICT_RESERVE_BINDS_ALL_WEALTH = "CONFLICT_RESERVE_BINDS_ALL_WEALTH"
+_STRICT_WORDS = ("übersteigt", "höher als", "grösser als", "mehr als")
+
+
+def _reserve_case(reserve_rappen, *, needed=..., wealth=1_000_000, mandate=_MANDATE):
+    allocation = _allocation(
+        advisory_wealth_at_generation_rappen=wealth,
+        external_reserve_at_generation_rappen=min(reserve_rappen, wealth),
+        reserve_needed_at_generation_rappen=reserve_rappen if needed is ... else needed,
+    )
+    return classify_messages(allocation, [_goal()], "converged", mandate, _ASSESSMENT)[0]
+
+
+def test_b7_equal_reserve_binds_all_wealth_and_claims_no_excess():
+    """Codex-Probe: Reserve = Vermoegen = CHF 10'000. Basis 0 bleibt gemeldet,
+    aber weder Code noch Titel noch Texte behaupten "hoeher"."""
+    message = _reserve_case(1_000_000)
+    assert message["code"] == CONFLICT_RESERVE_BINDS_ALL_WEALTH
+    assert message["severity"] == "conflict"
+    assert message["title"] == "Liquiditätsreserve bindet das gesamte Beratungsvermögen"
+    assert "bindet das gesamte Vermögen" in message["body_client"]
+    assert "kein Betrag zum Anlegen" in message["body_client"]
+    assert message["body_advisor"].count("CHF 10'000") == 2
+    assert "Ursache ist die Reserve" in message["body_advisor"]
+    for text in (message["title"], message["body_advisor"], message["body_client"]):
+        for word in _STRICT_WORDS:
+            assert word not in text, (word, text)
+        assert "Pensionierung" not in text
+
+
+def test_b7_boundary_one_rappen_below_equal_and_above():
+    # Darunter (Basis 1 Rappen): keine Reserve-Meldung, Zielmeldung wie bisher.
+    assert _reserve_case(999_999)["code"] == CONFLICT_DATA_INSUFFICIENT
+    assert _reserve_case(1_000_000)["code"] == CONFLICT_RESERVE_BINDS_ALL_WEALTH
+    above = _reserve_case(1_000_001)
+    assert above["code"] == CONFLICT_RESERVE_EXCEEDS_WEALTH
+    assert above["title"] == "Liquiditätsreserve übersteigt das Beratungsvermögen"
+    assert "höher als" in above["body_client"] and "höher als" in above["body_advisor"]
+    assert "bindet" not in above["title"] + above["body_client"]
+
+
+def test_b7_wording_follows_the_displayed_reserve_not_the_capped_one():
+    # Die Reserve ausserhalb der Allokation ist auf das Vermoegen gedeckelt;
+    # verglichen wird der ANGEZEIGTE Betrag (Bedarf 20'000 > Vermoegen 10'000).
+    assert _reserve_case(1_000_000, needed=2_000_000)["code"] == CONFLICT_RESERVE_EXCEEDS_WEALTH
+    # Bedarf unbekannt oder kleiner: angezeigt wird die gebundene Reserve = Vermoegen.
+    for needed in (None, 0, 400_000):
+        assert _reserve_case(1_000_000, needed=needed)["code"] == CONFLICT_RESERVE_BINDS_ALL_WEALTH
+
+
+def test_b7_both_templates_are_registered_and_parallel():
+    for code in (CONFLICT_RESERVE_EXCEEDS_WEALTH, CONFLICT_RESERVE_BINDS_ALL_WEALTH):
+        assert code in ALL_CODES
+        assert MESSAGE_TEMPLATES[code]["severity"] == "conflict"
+        assert MESSAGE_TEMPLATES[code]["actions"] == ("review_constraints",)
+    exceeds = MESSAGE_TEMPLATES[CONFLICT_RESERVE_EXCEEDS_WEALTH]
+    assert "nicht kleiner als" not in exceeds["body_advisor"]
+    assert "höher als" in exceeds["body_advisor"] and "höher als" in exceeds["body_client"]
+
+
+def test_b7_no_invented_currency_for_legacy_mandates():
+    for legacy in (SimpleNamespace(base_currency=None), SimpleNamespace(base_currency=" "),
+                   SimpleNamespace(), None):
+        for reserve in (1_000_000, 2_000_000):
+            message = _reserve_case(reserve, mandate=legacy)
+            assert "CHF" not in message["body_advisor"], message["body_advisor"]
+            assert "(10'000)" in message["body_advisor"]
+    assert "(20'000)" in _reserve_case(2_000_000, mandate=None)["body_advisor"]
+    # Vorhandene Mandatswaehrung bleibt stehen (normalisiert).
+    eur = _reserve_case(1_000_000, mandate=SimpleNamespace(base_currency=" eur "))
+    assert eur["body_advisor"].count("EUR 10'000") == 2
+
+
 from tests.test_runtime_contracts import advisor_user, session_factory  # noqa: E402,F401
