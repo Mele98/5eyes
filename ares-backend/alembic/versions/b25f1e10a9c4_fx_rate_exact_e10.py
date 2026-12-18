@@ -11,8 +11,12 @@ Kurs), bestehende Basis-Hashes aendern nicht. ``rate_x10000`` bleibt als
 gerundeter Altwert bestehen. BIGINT, weil Kurs 1000 x 10^10 = 10^13 nicht in
 32 Bit passt.
 
-Downgrade: Spalte entfernen. Kurse, die feiner als vier Dezimalen erfasst
-wurden, fallen dabei auf ihren gerundeten Altwert ``rate_x10000`` zurueck.
+Downgrade: Spalte entfernen -- NUR, wenn dabei kein Kurs verloren geht
+(S14-01, Codex H-287). Steht in irgendeiner Zeile ein Kurs, der sich aus
+``rate_x10000`` nicht exakt zurueckrechnen laesst (feiner als vier Dezimalen
+erfasst oder widerspruechliche Spalten), bricht das Downgrade vor jeder
+Aenderung ab. Ein stilles Zurueckfallen auf den gerundeten Altwert gibt es
+nicht; der Weg zurueck ist dann die Sicherung von vor dem Upgrade.
 
 Revision ID: b25f1e10a9c4
 Revises: f4b8d2a6c9e3
@@ -40,6 +44,20 @@ def upgrade() -> None:
     ))
 
 
+LOSSY_DOWNGRADE_CODE = "FX_RATE_DOWNGRADE_WOULD_LOSE_PRECISION"
+
+
 def downgrade() -> None:
+    lossy = op.get_bind().execute(sa.text(
+        "SELECT COUNT(*) FROM fx_rates WHERE rate_e10 IS NOT NULL "
+        "AND rate_e10 <> CAST(rate_x10000 AS BIGINT) * 1000000"
+    )).scalar() or 0
+    if lossy:
+        raise RuntimeError(
+            f"{LOSSY_DOWNGRADE_CODE}: {int(lossy)} Wechselkurs-Zeile(n) tragen einen Kurs, "
+            "der im Altformat (vier Dezimalen) nicht exakt darstellbar ist. Das Downgrade "
+            "wuerde ihn runden und wird deshalb nicht ausgefuehrt. Stellen Sie die "
+            "Sicherung von vor dem Upgrade wieder her."
+        )
     with op.batch_alter_table("fx_rates") as batch:
         batch.drop_column("rate_e10")

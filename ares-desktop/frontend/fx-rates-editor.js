@@ -6,22 +6,22 @@ function fxSourceText(s){s=String(s==null?'':s);return s.toLowerCase()==='manual
 function fxIsSubstituteSource(source){
   return String(source==null?'':source).trim().toLowerCase()==='default'||String(source==null?'':source).trim()==='';
 }
-// Reine Funktion: Zeilen {currency,value,original,confirmed} -> PUT-Payload.
-// Unveraenderte, nicht bestaetigte Zeilen werden nie gesendet.
+// Rein: Zeilen {currency,value,original,confirmed} -> PUT-Payload; nur geaenderte
+// oder bestaetigte. S14-01: Kurs exakt als Text
 function fxRatesSavePayload(rows){
   var out=[];
   (rows||[]).forEach(function(row){
     var ccy=String(row&&row.currency||'').toUpperCase().trim();
     if(!ccy||ccy==='CHF')return;
     var raw=String(row.value==null?'':row.value).trim();
-    if(!raw)return; // Platzhalter (Ersatzkurs) ohne Eingabe: nichts senden
+    if(!raw)return; // Platzhalter ohne Eingabe: nichts
     var rate=Number(raw);
     if(!isFinite(rate)||rate<=0)return;
     var original=String(row.original==null?'':row.original).trim();
     var changed=!original||Number(original)!==rate;
     var confirmed=row.confirmed===true;
     if(!changed&&!confirmed)return;
-    var entry={currency:ccy,rate:rate,source:'Manual'};
+    var entry={currency:ccy,rate:/^\d+(\.\d+)?$/.test(raw)?raw:rate,source:'Manual'};
     if(confirmed)entry.confirm_current=true;
     out.push(entry);
   });

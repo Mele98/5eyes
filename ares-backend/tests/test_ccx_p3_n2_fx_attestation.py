@@ -99,8 +99,9 @@ def test_editor_payload_sends_only_changed_or_confirmed_rows():
         {"currency": "CAD", "value": "", "original": "", "confirmed": True},             # nichts zu bestaetigen
     ]
     assert _ui_payload(rows) == {"rates": [
-        {"currency": "USD", "rate": 0.9123, "source": "Manual"},
-        {"currency": "JPY", "rate": 0.0063, "source": "Manual", "confirm_current": True},
+        # S14-01: der eingegebene Dezimaltext, nicht dessen Gleitkommazahl
+        {"currency": "USD", "rate": "0.9123", "source": "Manual"},
+        {"currency": "JPY", "rate": "0.0063", "source": "Manual", "confirm_current": True},
     ]}
 
 
