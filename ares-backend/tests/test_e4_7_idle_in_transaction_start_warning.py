@@ -246,3 +246,27 @@ def test_container_smoke_follows_the_documented_minimum():
     readme = (repo / "docs" / "bank" / "README.md").read_text(encoding="utf-8")
     documented = [int(v) for v in re.findall(r"DB_IDLE_IN_TRANSACTION_TIMEOUT_MS=(\d+)", readme)]
     assert documented and all(v >= db_module.GENERATE_MIN_IDLE_IN_TRANSACTION_MS for v in documented), documented
+
+
+def test_bank_readme_marks_120_seconds_as_temporary_aid_not_a_release():
+    """Bank-Gate (Codex H-287, 17.12.2026): 120 s sind eine befristete
+    Betriebshilfe, ausdruecklich KEINE Produktionsfreigabe; die Bedingungen
+    vor dem ersten Bankkunden stehen dabei."""
+    text = BANK_README.read_text(encoding="utf-8")
+    start = text.index("### Dimensionierung: Web-Prozesse, Verbindungspool und PostgreSQL (E-4)")
+    section = text[start:text.index("### Datenbankrollen (B1b)")]
+    flat = " ".join(section.split())
+    for needle in (
+        "Einordnung der 120 s: befristete Betriebshilfe, keine Produktionsfreigabe",
+        "ist eine befristete Betriebshilfe",
+        "Er ist keine Produktionsfreigabe",
+        "Vor dem ersten Bankkunden muss nachgewiesen sein",
+        "beendet danach die Lesetransaktion",
+        "typisierten Konflikt",
+        "getrennte Budgets",
+        "mehrere Web-Prozesse, Dauerlast",
+        "keine Zusage für ein Service-Level",
+    ):
+        assert needle in flat, needle
+    # Die Einordnung steht VOR der Startwarnung, nicht in einer Fussnote.
+    assert flat.index("Er ist keine Produktionsfreigabe") < flat.index("Warnung beim Start")

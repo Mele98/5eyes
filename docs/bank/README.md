@@ -140,6 +140,34 @@ Erläuterungen:
   - `statement_timeout` ist dafür unkritisch: Die Probe hat keine lange
     Einzelabfrage gemessen.
 
+**Einordnung der 120 s: befristete Betriebshilfe, keine Produktionsfreigabe**
+
+Der Wert 120 s für `idle_in_transaction_session_timeout` ist eine befristete
+Betriebshilfe. Er ist keine Produktionsfreigabe und keine Zusage einer
+Antwortzeit. Er überbrückt, dass Generate seine Transaktion heute während
+der ganzen Rechenzeit offen hält. Die Ursache behebt er nicht: Eine
+Verbindung, die so lange «idle in transaction» steht, hält ihren Snapshot
+und ihre Sperren, und PostgreSQL kann in dieser Zeit weniger aufräumen.
+
+Die Betriebshilfe gilt, bis Generate ohne offene Transaktion rechnet. Vor
+dem ersten Bankkunden muss nachgewiesen sein:
+
+- Generate liest einen konsistenten Stand mit Mandant, Berechtigung,
+  Fachversionen und Hash und beendet danach die Lesetransaktion.
+- Gerechnet wird nur auf unveränderlichen Daten, ohne offene Transaktion.
+- Beim Schreiben prüft eine kurze Transaktion Rechte, Version, Aktualität
+  und Idempotenz erneut. Hat sich etwas geändert, antwortet Ares mit einem
+  typisierten Konflikt und veröffentlicht nichts.
+- API, Hintergrundjobs, Administration mit Reserve und Datenbank haben
+  getrennte Budgets.
+- Belegt sind: mehrere Web-Prozesse, Dauerlast, ein Ausfall zwischen
+  Berechnung und Schreiben, die Cache-Invalidierung und die einmalige
+  Ausführung der geplanten Jobs.
+
+Ist das umgesetzt, wird der Richtwert neu festgelegt und dieser Abschnitt
+ersetzt. Die Lastprobe lief mit einem Web-Prozess auf einem
+Arbeitsplatzrechner. Aus ihr folgt keine Zusage für ein Service-Level.
+
 **Warnung beim Start**
 
 Der Web-Prozess liest beim Start den wirksamen Wert von
