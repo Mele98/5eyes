@@ -163,3 +163,83 @@ def test_rate_limit_error_is_an_explicit_part_of_the_eodhd_client_interface():
     assert "RateLimitError" in eodhd_client.__all__
     assert eodhd_client.RateLimitError is RateLimitError
     assert review_router.RateLimitError is RateLimitError
+
+
+# ---------------------------------------------------------------------------
+# Codex H-287 (17.12.2026), Auflage: "Schranke vor Fachladen, nicht vor
+# Auth-Dependencies". Geprueft und bewusst so belassen (Begruendung im PR-Text):
+# Anmeldung und Rolle werden VOR der Schranke geprueft, damit
+#   * ein unangemeldeter Aufruf nie einen Slot belegt oder am 429 die Auslastung
+#     abliest (401 geht vor 429),
+#   * eine Rolle ohne Berechtigung 403 erhaelt statt "bitte erneut versuchen".
+# Der abgewiesene Aufruf kostet genau die Lesezugriffe der Anmeldung und keine
+# einzige Fachabfrage; seine Verbindung ist mit der Antwort zurueck im Pool.
+# Die folgenden Tests halten diese Reihenfolge ueber den echten HTTP-Weg fest.
+# ---------------------------------------------------------------------------
+from sqlalchemy import event  # noqa: E402
+
+from tests.test_jwt_claims_and_mass_revoke import _login, _seed_user, client, session_factory  # noqa: E402,F401
+
+GENERATE_URL = "/mandates/mandate-e45/recommendations/generate"
+AUTH_TABLES = ("users", "refresh_tokens", "tenants", "user_sessions", "auth_sessions", "audit_log")
+
+
+def _statements_during(session_factory, call):  # noqa: F811
+    engine = session_factory.kw["bind"]
+    seen: list[str] = []
+
+    def _record(_conn, _cursor, statement, *_rest):
+        seen.append(" ".join(str(statement).split()))
+
+    event.listen(engine, "before_cursor_execute", _record)
+    try:
+        response = call()
+    finally:
+        event.remove(engine, "before_cursor_execute", _record)
+    return response, seen
+
+
+def test_full_barrier_answers_unauthenticated_with_401_not_429(client, session_factory, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(settings, "recommendation_max_concurrent", 1)
+    solver_admission._recommendation_in_flight = 1  # Grenze erreicht
+
+    response = client.post(GENERATE_URL, json={})
+
+    assert response.status_code in (401, 403), response.text  # nie 429: keine Auskunft ueber die Auslastung
+    assert "Retry-After" not in response.headers
+    assert solver_admission._recommendation_in_flight == 1
+
+
+def test_full_barrier_answers_role_without_right_with_403_not_429(client, session_factory, monkeypatch):  # noqa: F811
+    _seed_user(session_factory, "e45-kunde", role="client")
+    access, _refresh = _login(client, "e45-kunde")
+    monkeypatch.setattr(settings, "recommendation_max_concurrent", 1)
+    solver_admission._recommendation_in_flight = 1
+
+    response = client.post(GENERATE_URL, json={}, headers={"Authorization": f"Bearer {access}"})
+
+    assert response.status_code == 403, response.text
+    assert solver_admission._recommendation_in_flight == 1
+
+
+def test_rejected_run_costs_only_the_login_reads_and_returns_its_connection(client, session_factory, monkeypatch):  # noqa: F811
+    _seed_user(session_factory, "e45-berater", role="advisor")
+    access, _refresh = _login(client, "e45-berater")
+    monkeypatch.setattr(settings, "recommendation_max_concurrent", 1)
+    solver_admission._recommendation_in_flight = 1
+    engine = session_factory.kw["bind"]
+
+    response, statements = _statements_during(
+        session_factory,
+        lambda: client.post(GENERATE_URL, json={}, headers={"Authorization": f"Bearer {access}"}),
+    )
+
+    assert response.status_code == 429, response.text
+    assert response.headers["Retry-After"] == "5"
+    domain = [s for s in statements
+              if s.upper().startswith(("SELECT", "INSERT", "UPDATE", "DELETE"))
+              and not any(f" {table}" in s.lower() or f'"{table}"' in s.lower() for table in AUTH_TABLES)]
+    assert domain == [], domain  # keine Fachabfrage (Mandat, Empfehlung, Produkte ...)
+    assert 0 < len(statements) <= 12, statements  # nur die Anmeldung, grob begrenzt
+    assert engine.pool.checkedout() == 0  # Verbindung mit der Antwort zurueck
+    assert solver_admission._recommendation_in_flight == 1
