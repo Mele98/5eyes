@@ -83,6 +83,7 @@
   // licensed_max_users kommt vom Server, der jede Aenderung prueft und protokolliert).
   function firmUsersBlock(t){
     var cap = Number(t.licensed_max_users || 0);
+    if (t.user_limit_block === 'LICENSE_USER_LIMIT_UNCONFIGURED') return '<div id="firm-users-unconfigured" role="note" style="color:var(--n6);margin-top:10px">Benutzerlizenzen: Für diese Installation ist keine Benutzerlizenz hinterlegt. Die Benutzerzahl kann erst geändert werden, wenn der Betreiber den Lizenzwert gesetzt hat.</div>';
     if (!(cap > 0)) return '';
     return '<fieldset style="border:1px solid var(--b1);border-radius:var(--r);padding:10px 12px;margin-top:10px">'
       + '<legend style="font-weight:600;padding:0 4px">Benutzerlizenzen</legend>'

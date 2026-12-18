@@ -181,6 +181,10 @@ class TenantSelfResponse(TenantResponse):
     # max_users selbst anheben darf (installierte Lizenz, Einzelfirmenbetrieb).
     # None = keine Selbstbedienung (Mehrfirmenbetrieb: der Betreiber legt fest).
     licensed_max_users: Optional[int] = None
+    # Codex H-287 (C-H283-13-02): typisierter Sperrgrund, wenn im
+    # Einzelfirmenbetrieb kein Lizenzwert gesetzt ist
+    # ("LICENSE_USER_LIMIT_UNCONFIGURED"); sonst None.
+    user_limit_block: Optional[str] = None
 
 
 class UserAssignTenantRequest(BaseModel):

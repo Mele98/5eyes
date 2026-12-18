@@ -33,6 +33,7 @@ from models.users import User  # noqa: E402
 from services.auth import get_current_user  # noqa: E402
 
 LICENSED = 3
+FRONTEND = BACKEND_ROOT.parent / "ares-desktop" / "frontend"
 PASSWORD = "Sicheres-Passwort-2026!"
 
 
@@ -233,16 +234,135 @@ def test_licence_setting_defaults_and_bounds():
     from config import Settings
 
     field = Settings.model_fields["licensed_max_users"]
-    assert field.default == 5
+    # Codex H-287 (C-H283-13-02): kein erfundener Zahlenwert als Default.
+    assert field.default is None
     with pytest.raises(Exception):
         Settings(licensed_max_users=0)
+    assert Settings(licensed_max_users=7).licensed_max_users == 7
+
+
+# ---------------------------------------------------------------------------
+# Codex H-287 (C-H283-13-02): ohne Lizenzwert typisiert gesperrt (fail-closed)
+# ---------------------------------------------------------------------------
+
+BLOCK = "LICENSE_USER_LIMIT_UNCONFIGURED"
+
+
+@pytest.fixture()
+def unlicensed(client, firm, monkeypatch):
+    """Einzelfirmenbetrieb, der Betreiber hat keinen Lizenzwert gesetzt."""
+    monkeypatch.setattr(settings, "licensed_max_users", None, raising=False)
+    return client
+
+
+def test_unconfigured_licence_reports_the_typed_block_and_no_number(unlicensed, firm):
+    me = unlicensed.get("/tenants/me")
+    assert me.status_code == 200, me.text
+    body = me.json()
+    assert body["licensed_max_users"] is None
+    assert body["user_limit_block"] == BLOCK
+    assert (body["max_users"], body["current_users"]) == (1, 1)
+
+
+@pytest.mark.parametrize("wanted", [1, 2, 5, 6])
+def test_unconfigured_licence_blocks_every_limit_change(unlicensed, firm, wanted):
+    response = unlicensed.put("/tenants/me", json={"max_users": wanted})
+    assert response.status_code == 409, response.text
+    detail = response.json()["detail"]
+    assert detail["code"] == BLOCK
+    assert "keine Benutzerlizenz hinterlegt" in detail["message"]
+    assert _max_users(firm) == 1
+    with firm() as db:
+        assert db.query(AuditLog).filter(AuditLog.field_name == "tenant.max_users").count() == 0
+    # Die bestehende Grenze gilt weiter hart.
+    assert _create_user(unlicensed, "berater1").status_code == 409
+
+
+@pytest.mark.parametrize("junk", [0, -3, True, "5", 2.0])
+def test_non_integer_licence_values_count_as_unconfigured(client, firm, monkeypatch, junk):
+    monkeypatch.setattr(settings, "licensed_max_users", junk, raising=False)
+    assert client.get("/tenants/me").json()["user_limit_block"] == BLOCK
+    assert client.put("/tenants/me", json={"max_users": 2}).status_code == 409
+    assert _max_users(firm) == 1
+
+
+def test_unconfigured_licence_leaves_other_firm_fields_editable(unlicensed, firm):
+    response = unlicensed.put("/tenants/me", json={"display_name": "Muster Vermögen AG"})
+    assert response.status_code == 200, response.text
+    assert response.json()["display_name"] == "Muster Vermögen AG"
+    assert unlicensed.put("/tenants/me", json={"max_users": None}).status_code == 200
+
+
+def test_configured_licence_reports_no_block(client, firm):
+    body = client.get("/tenants/me").json()
+    assert body["licensed_max_users"] == LICENSED and body["user_limit_block"] is None
+
+
+def test_multi_tenant_reports_no_licence_block(client, firm, monkeypatch):
+    monkeypatch.setattr(settings, "deployment_mode", "multi_tenant", raising=False)
+    monkeypatch.setattr(settings, "licensed_max_users", None, raising=False)
+    assert client.get("/tenants/me").json()["user_limit_block"] is None
+    assert client.put("/tenants/me", json={"max_users": 2}).status_code == 403
+
+
+def test_first_start_works_without_a_licence_value(session_factory, monkeypatch):
+    """Erststart: der erste Admin entsteht auch ohne Lizenzwert; die Firma
+    bleibt bei einem Benutzer, das Anheben ist typisiert gesperrt."""
+    monkeypatch.setattr(settings, "deployment_mode", "single_company", raising=False)
+    monkeypatch.setattr(settings, "licensed_max_users", None, raising=False)
+    now = _now()
+    with session_factory() as db:
+        db.add(Tenant(
+            id=DEFAULT_TENANT_ID, display_name="Default Tenant", slug="main",
+            hosting_tier="tier1", license_status="active", max_users=1,
+            is_active=1, created_at=now, updated_at=now,
+        ))
+        db.commit()
+
+    def override_db():
+        with session_factory() as s:
+            yield s
+
+    app.dependency_overrides[get_db] = override_db
+    try:
+        with TestClient(app) as c:
+            created = c.post("/auth/bootstrap-admin", json={
+                "username": "ersteradmin", "password": PASSWORD, "full_name": "Erster Admin",
+                "company_name": "Muster & Partner AG",
+            })
+            assert created.status_code == 201, created.text
+            with session_factory() as db:
+                admin = db.query(User).filter(User.username == "ersteradmin").one()
+                assert admin.role == "admin" and admin.is_active == 1
+                admin_id = admin.id
+
+            def current_admin():
+                with session_factory() as s:
+                    return s.get(User, admin_id)
+
+            app.dependency_overrides[get_current_user] = current_admin
+            me = c.get("/tenants/me")
+            assert me.status_code == 200, me.text
+            assert me.json()["user_limit_block"] == BLOCK and me.json()["current_users"] == 1
+            blocked = c.put("/tenants/me", json={"max_users": 2})
+            assert blocked.status_code == 409 and blocked.json()["detail"]["code"] == BLOCK
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_firm_panel_explains_the_missing_licence_value():
+    source = (FRONTEND / "advisor-guidance.js").read_text(encoding="utf-8")
+    assert "t.user_limit_block === 'LICENSE_USER_LIMIT_UNCONFIGURED'" in source
+    assert "keine Benutzerlizenz hinterlegt" in source
+    # Kein Zahlenwert als Ersatz im Frontend.
+    block = source.split("function firmUsersBlock", 1)[1].split("async function saveFirmUserLimit", 1)[0]
+    assert "|| 5" not in block and "|| 1)" not in block
 
 
 # ---------------------------------------------------------------------------
 # Oberflaeche (statisch): der Weg ist in Administration > Firma erreichbar
 # ---------------------------------------------------------------------------
 
-FRONTEND = BACKEND_ROOT.parent / "ares-desktop" / "frontend"
 
 
 def test_firm_panel_offers_the_user_limit_up_to_the_licence():

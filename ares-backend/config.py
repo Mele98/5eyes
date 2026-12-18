@@ -704,7 +704,12 @@ class Settings(BaseSettings):
     # mit einer groesseren Lizenz (dieser Wert, vom Betreiber/Installer
     # gesetzt). Im Mehrfirmenbetrieb unbenutzt: dort setzt der Betreiber
     # max_users je Firma (PUT /tenants/{id}).
-    licensed_max_users: int = Field(default=5, ge=1)
+    # Codex H-287 (C-H283-13-02): bewusst KEIN Zahlen-Default. Die
+    # Lizenzgrenze ist ein Vertragswert des Betreibers/Owners
+    # (LICENSED_MAX_USERS), kein Produktwert. Ohne Wert bleibt die Firma bei
+    # ihrem Bestand (Ersteinrichtung: ein Benutzer) und das Anheben ist mit
+    # LICENSE_USER_LIMIT_UNCONFIGURED gesperrt (routers/tenants.py).
+    licensed_max_users: int | None = Field(default=None, ge=1)
     # H-226 B1 (ADR-016 E2): Serverprofil fuer den Selbstbetrieb durch ein
     # Institut. Aus (Default) = unveraendertes Desktop-/Kleinserververhalten.
     # An = PostgreSQL-only, getrennte Prozessarten (web/worker/migrator) und

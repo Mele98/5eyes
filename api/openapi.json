@@ -30758,6 +30758,17 @@
           "updated_at": {
             "title": "Updated At",
             "type": "string"
+          },
+          "user_limit_block": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Limit Block"
           }
         },
         "required": [

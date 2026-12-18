@@ -272,6 +272,11 @@ bestehenden Teil advisor-guidance.js (Administration > Firma): 763/46101
 (+35 Z./+2190 B., Budget auf den neuen Stand). Im Monolithen nichts; in
 ares-main-05.js nur der Hinweistext am Limit ("Operator" -> Administration >
 Firma), dabei 7 Bytes kleiner: 95/8239 (gesenkt).
+
+Codex H-287 (C-H283-13-02): ohne gesetzten Lizenzwert zeigt Administration >
+Firma statt des Eingabefelds einen Hinweis (typisierter Block
+LICENSE_USER_LIMIT_UNCONFIGURED vom Server): advisor-guidance.js 764/46440
+(+1 Z./+339 B., Budget auf den neuen Stand). Monolith und ares-main unveraendert.
 """
 from __future__ import annotations
 
@@ -326,7 +331,7 @@ EXTRACTED_PART_BUDGETS = {
     "p5c-ui.js": (44, 3318),
     "conflict-mitigation.js": (14, 854),
     "ux-step-states.js": (43, 2177),
-    "advisor-guidance.js": (763, 46101),
+    "advisor-guidance.js": (764, 46440),
 }
 
 

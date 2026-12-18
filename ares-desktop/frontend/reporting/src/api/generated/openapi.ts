@@ -16857,6 +16857,8 @@ export interface components {
             sustainability_review_months?: number | null;
             /** Updated At */
             updated_at: string;
+            /** User Limit Block */
+            user_limit_block?: string | null;
         };
         /**
          * TenantSelfServiceUpdate

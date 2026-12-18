@@ -109,16 +109,35 @@ def get_my_tenant(
     payload = TenantResponse.model_validate(tenant).model_dump()
     payload.update(usage)
     payload["licensed_max_users"] = _self_service_user_limit()
+    payload["user_limit_block"] = _user_limit_block()
     return TenantSelfResponse(**payload)
+
+
+LICENSE_USER_LIMIT_UNCONFIGURED = "LICENSE_USER_LIMIT_UNCONFIGURED"
 
 
 def _self_service_user_limit() -> int | None:
     """K-10: Benutzerzahl, bis zu der der Firmen-Admin die Grenze selbst
     anheben darf -- die installierte Lizenz im Einzelfirmenbetrieb. ``None`` im
-    Mehrfirmenbetrieb (dort legt der Betreiber max_users je Firma fest)."""
+    Mehrfirmenbetrieb (dort legt der Betreiber max_users je Firma fest) und
+    solange kein Lizenzwert gesetzt ist (Codex H-287, C-H283-13-02: kein
+    erfundener Zahlenwert; siehe ``_user_limit_block``)."""
     if current_deployment_mode() != "single_company":
         return None
-    return max(1, int(getattr(settings, "licensed_max_users", 1) or 1))
+    raw = getattr(settings, "licensed_max_users", None)
+    # Strikt: nur eine echte ganze Zahl >= 1 ist ein Lizenzwert. bool, 0,
+    # negative Werte und alles andere gelten als "nicht gesetzt".
+    if isinstance(raw, bool) or not isinstance(raw, int) or raw < 1:
+        return None
+    return raw
+
+
+def _user_limit_block() -> str | None:
+    """Typisierter Sperrgrund der Selbstbedienung: im Einzelfirmenbetrieb
+    ohne gesetzten Lizenzwert ``LICENSE_USER_LIMIT_UNCONFIGURED``."""
+    if current_deployment_mode() != "single_company":
+        return None
+    return None if _self_service_user_limit() is not None else LICENSE_USER_LIMIT_UNCONFIGURED
 
 
 def _user_limit_change(db: Session, tenant: Tenant, updates: dict) -> tuple[int | None, int] | None:
@@ -129,17 +148,32 @@ def _user_limit_change(db: Session, tenant: Tenant, updates: dict) -> tuple[int 
 
     Regeln, alle VOR jeder Aenderung geprueft:
     * nur im Einzelfirmenbetrieb (sonst 403: der Betreiber legt fest);
+    * nur mit gesetztem Lizenzwert (sonst 409 LICENSE_USER_LIMIT_UNCONFIGURED);
     * hoechstens die installierte Lizenz (409);
     * nie unter die Zahl der bereits aktiven Benutzer (409)."""
     if updates.get("max_users") is None:
         updates.pop("max_users", None)
         return None
     new = int(updates["max_users"])
-    licensed = _self_service_user_limit()
-    if licensed is None:
+    if current_deployment_mode() != "single_company":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Im Mehrfirmenbetrieb legt der Betreiber die Benutzerzahl der Firma fest.",
+        )
+    licensed = _self_service_user_limit()
+    if licensed is None:
+        # Codex H-287 (C-H283-13-02): fail-closed, auch fuer ein Senken oder
+        # denselben Wert -- ohne Lizenzwert gibt es keine Selbstbedienung.
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": LICENSE_USER_LIMIT_UNCONFIGURED,
+                "message": (
+                    "Für diese Installation ist keine Benutzerlizenz hinterlegt. "
+                    "Die Benutzerzahl kann erst geändert werden, wenn der Betreiber "
+                    "den Lizenzwert gesetzt hat (Einstellung LICENSED_MAX_USERS)."
+                ),
+            },
         )
     if new > licensed:
         raise HTTPException(

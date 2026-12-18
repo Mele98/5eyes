@@ -334,7 +334,10 @@ GOLDEN_SORTED_TABLES_SHA256 = "5c769a82622836c612237d06743ad813177ea0059ff1bc68e
 # >= 1) und TenantSelfResponse.licensed_max_users (optional) neu; Beschreibung
 # von TenantSelfServiceUpdate und PUT /tenants/me angepasst. Kein Pfad neu,
 # kein Feld entfernt (Feld-Diff: 25 hinzugefuegte, 2 ersetzte Zeilen).
-GOLDEN_OPENAPI_SHA256 = "4b82fe07826d17253f3f5e446606569251c0a212c11e9c61ac80e492ce9ef234"
+# Codex H-287 (C-H283-13-02): TenantSelfResponse.user_limit_block (optional,
+# typisierter Sperrgrund LICENSE_USER_LIMIT_UNCONFIGURED) neu. Kein Pfad neu,
+# kein Feld entfernt (Feld-Diff: 11 hinzugefuegte, 0 entfernte Zeilen).
+GOLDEN_OPENAPI_SHA256 = "867b74c8cdca0f87bde981b2ea79d73c43259a593305e3fe05bf147e661e582f"
 
 _PROBE = """
 import hashlib, json
