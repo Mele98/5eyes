@@ -92,7 +92,12 @@
       return fxOpenText();
     }
     if (kind === 'advisory') return s.advisoryRappen ? formatAmount(s.advisoryRappen, s.wealthCurrency) : 'Noch kein Beratungsvermögen erfasst';
-    return s.totalNetRappen ? formatAmount(s.totalNetRappen, s.wealthCurrency) : 'Noch keine Vermögensbasis';
+    return netOf(s).empty ? 'Noch keine Vermögensbasis' : formatAmount(netOf(s).net, s.wealthCurrency);
+  }
+  // K-24 (H-287): Reinvermoegen mit Vorzeichen; «keine Basis» nur ohne jede Position.
+  function netOf(s){
+    var net = Number(s.totalNetRappen || 0);
+    return {net: net, empty: !net && !Number(s.totalGrossRappen || 0) && !Number(s.liabilitiesRappen || 0)};
   }
   // N-917-08: Gruppensummen ueber mehrere Waehrungen nie als "--".
   function aresCcySum(fmt, sum, list, sign){
@@ -360,15 +365,17 @@
   function clearStrategySummaryForDirtyState(){
     var snapF = g('currentAllocationInputSnapshot');
     var snap = snapF ? (safe(snapF) || {}) : {};
-    var advisory = Number(snap.advisoryRappen || 0), total = Number(snap.totalNetRappen || 0);
+    var advisory = Number(snap.advisoryRappen || 0), n = netOf(snap), total = n.net;
     if (snap.fxOpen) {
       var items = positions(), mix = mixOf(items), known = advisoryWhenBlocked(items, mix);
       txt('sr-wealth', known ? formatAmount(known.rappen, known.currency) : 'Umrechnung offen');
       txt('sr-wealth-share', 'Kein Anteil: ' + fxOpenText(mix));
     } else {
       txt('sr-wealth', advisory && g('formatCompactCHF') ? formatCompactCHF(advisory / 100, snap.wealthCurrency) : DASH);
-      txt('sr-wealth-share', total && advisory && typeof AresRounding !== 'undefined'
-        ? AresRounding.formatPercent(advisory / Math.max(1, total) * 100, 0, {typography: 'screen'}) + ' des Reinvermögens' : 'Strategie ausstehend');
+      txt('sr-wealth-share', total < 0 ? 'Überschuldet: Reinvermögen ' + formatAmount(total, snap.wealthCurrency)
+        : total > 0 && advisory && typeof AresRounding !== 'undefined'
+        ? AresRounding.formatPercent(advisory / total * 100, 0, {typography: 'screen'}) + ' des Reinvermögens'
+        : total || n.empty ? 'Strategie ausstehend' : 'Kein Anteil: Reinvermögen ' + formatAmount(0, snap.wealthCurrency));
     }
     if (g('setGoalSuccessTile')) setGoalSuccessTile(null); else txt('sr-goal-score', DASH);
     txt('sr-goal-sub', 'Bitte Strategie neu berechnen.');

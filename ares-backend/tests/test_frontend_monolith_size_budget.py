@@ -290,7 +290,7 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-06.js": (14, 1152),
     "ares-main-07.js": (96, 7330),
     "ares-main-08.js": (165, 10161),
-    "ares-main-09.js": (4936, 287987),  # K-24: Anteilstext nach ist-projection-basis.js
+    "ares-main-09.js": (4936, 287985),  # K-24: Anteilstext nach ist-projection-basis.js; H-287: Snapshot signiert
     "ares-main-10.js": (197, 10354),
     "ares-main-11.js": (29, 1531),
     "ares-main-12.js": (16610, 912374),  # K-24: Anteilstext nach ist-projection-basis.js
@@ -312,7 +312,7 @@ EXTRACTED_PART_BUDGETS = {
     "allocation-publication.js": (268, 13776),
     "finalize-attestation.js": (24, 1621),
     "fx-rates-editor.js": (97, 5093),
-    "mandate-view.js": (604, 35397),
+    "mandate-view.js": (611, 35835),  # K-24/H-287: netOf (signiertes Reinvermoegen vor der Strategie)
     "kn3-ui.js": (259, 14886),
     "kn4-ui.js": (250, 14025),
     "kn5-ui.js": (105, 6960),

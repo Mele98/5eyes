@@ -1914,7 +1914,7 @@ function currentAllocationInputSnapshot(){
     cashflowCurrency:summary?ccyOf(summary.amount_currency):null,
     totalGrossRappen:totalGrossRappen,
     liabilitiesRappen:liabilitiesRappen,
-    totalNetRappen:Math.max(0,totalGrossRappen-liabilitiesRappen),
+    totalNetRappen:totalGrossRappen-liabilitiesRappen,
     goalCount:goalCount,
     cashflowCount:cashflowCount,
     netCashflowRappen:recurringNetCashflowRappen,
@@ -3686,7 +3686,7 @@ function syncAllocationDonutFromStrategyState(){
   var hasStrategy=!!(strategyState&&strategyState.allocation&&Array.isArray(strategyState.allocation.buckets)&&strategyState.allocation.buckets.length);
   if(typeof aaChartApplyDonut==='function')aaChartApplyDonut(charts.dn,hasStrategy);
   // Referenzmethodik-treu: Torte = umschichtbares Beratungsvermögen; Reinvermögen (inkl.
-  // Eigenheim-Fundament) als Kontext daneben ausweisen (Etappe 2, total_allocation).
+  // Eigenheim-Fundament) als Kontext daneben; K-24: negativ signiert.
   var _rc=document.getElementById('alloc-rein-context');
   if(_rc){
     var _a=strategyState&&strategyState.allocation;
@@ -3701,7 +3701,7 @@ function syncAllocationDonutFromStrategyState(){
       var _uncovered=Math.max(0,Number(_ta.uncovered_liabilities_rappen||0));
       var _ber=Number(_a.advisory_wealth_rappen||0), _rbx=allocationReserveBreakdown(_a);
       var _f=aaChartMoney;
-      _rc.innerHTML=aaChartContextHtml({rein:_rein,found:_found,nonPos:_nonPos,uncovered:_uncovered,ber:_ber,base:_rbx.strategyBaseRappen,reserve:_rbx.reserveRappen},_f);
+      _rc.innerHTML=aaChartContextHtml({rein:_rein,net:_a.net_wealth_rappen,found:_found,nonPos:_nonPos,uncovered:_uncovered,ber:_ber,base:_rbx.strategyBaseRappen,reserve:_rbx.reserveRappen},_f);
       _rc.style.display='';
     }else{
       _rc.style.display='none';

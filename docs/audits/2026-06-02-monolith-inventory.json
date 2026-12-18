@@ -3,7 +3,7 @@
     "css_selectors": 1164,
     "event_handlers": 437,
     "ids": 1025,
-    "js_functions": 1769,
+    "js_functions": 1770,
     "modal_structures": 102,
     "script_blocks": 50,
     "style_blocks": 1,
@@ -9361,7 +9361,7 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/aa-chart.js",
-      "sha256": "a112f67f2e3ecc4bc111fa8ba9e52a8af4c0525dea072e58241339bbd2d93ad0",
+      "sha256": "9fabd568d7874a00fe03c6bfa2b40b28702f0f56090734eb557bdf48fda2b912",
       "size_bytes": 20541
     },
     {
@@ -9433,8 +9433,8 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/ares-main-09.js",
-      "sha256": "2a6f9ecdb3d4e650bbd53fd6ce540f6c3e4a2f261484ac5d573b9b69face1d11",
-      "size_bytes": 287987
+      "sha256": "57498917a633e8e67919414609433fb1933a7bbe1b9cacabfce1fd2971fab7fb",
+      "size_bytes": 287985
     },
     {
       "kind": "js",
@@ -9523,8 +9523,8 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/mandate-view.js",
-      "sha256": "0258aebae23335f82c7e678b7347899033a867f8c8a7bc6f2d211ee40e4da992",
-      "size_bytes": 35397
+      "sha256": "1aeaff4d4598b5c8029a930b108f1f49d1698eabfd8f5712976099a2fd3e4dfa",
+      "size_bytes": 35835
     },
     {
       "kind": "js",
@@ -25409,7 +25409,7 @@
     },
     {
       "declaration": "function",
-      "line": 184,
+      "line": 189,
       "name": "applyStale",
       "source": "mandate-view.js"
     },
@@ -25421,13 +25421,13 @@
     },
     {
       "declaration": "function",
-      "line": 98,
+      "line": 103,
       "name": "aresCcySum",
       "source": "mandate-view.js"
     },
     {
       "declaration": "function",
-      "line": 441,
+      "line": 448,
       "name": "aresResetMandateView",
       "source": "mandate-view.js"
     },
@@ -25439,7 +25439,7 @@
     },
     {
       "declaration": "function",
-      "line": 175,
+      "line": 180,
       "name": "bannerText",
       "source": "mandate-view.js"
     },
@@ -25457,49 +25457,49 @@
     },
     {
       "declaration": "function",
-      "line": 147,
+      "line": 152,
       "name": "causeText",
       "source": "mandate-view.js"
     },
     {
       "declaration": "function",
-      "line": 177,
+      "line": 182,
       "name": "clearStale",
       "source": "mandate-view.js"
     },
     {
       "declaration": "function",
-      "line": 360,
+      "line": 365,
       "name": "clearStrategySummaryForDirtyState",
       "source": "mandate-view.js"
     },
     {
       "declaration": "function",
-      "line": 338,
+      "line": 343,
       "name": "closeMandateOverlays",
       "source": "mandate-view.js"
     },
     {
       "declaration": "function",
-      "line": 132,
+      "line": 137,
       "name": "deAscii",
       "source": "mandate-view.js"
     },
     {
       "declaration": "function",
-      "line": 483,
+      "line": 490,
       "name": "depletionInfo",
       "source": "mandate-view.js"
     },
     {
       "declaration": "function",
-      "line": 492,
+      "line": 499,
       "name": "depletionTile",
       "source": "mandate-view.js"
     },
     {
       "declaration": "function",
-      "line": 178,
+      "line": 183,
       "name": "errText",
       "source": "mandate-view.js"
     },
@@ -25529,43 +25529,43 @@
     },
     {
       "declaration": "function",
-      "line": 554,
+      "line": 561,
       "name": "hookFoundationButton",
       "source": "mandate-view.js"
     },
     {
       "declaration": "function",
-      "line": 539,
+      "line": 546,
       "name": "hookGo",
       "source": "mandate-view.js"
     },
     {
       "declaration": "function",
-      "line": 103,
+      "line": 108,
       "name": "hookMixedTotals",
       "source": "mandate-view.js"
     },
     {
       "declaration": "function",
-      "line": 448,
+      "line": 455,
       "name": "hookReview",
       "source": "mandate-view.js"
     },
     {
       "declaration": "function",
-      "line": 229,
+      "line": 234,
       "name": "hookStale",
       "source": "mandate-view.js"
     },
     {
       "declaration": "function",
-      "line": 571,
+      "line": 578,
       "name": "hookWealth",
       "source": "mandate-view.js"
     },
     {
       "declaration": "function",
-      "line": 224,
+      "line": 229,
       "name": "loadStatusCause",
       "source": "mandate-view.js"
     },
@@ -25577,14 +25577,20 @@
     },
     {
       "declaration": "function",
-      "line": 576,
+      "line": 583,
       "name": "mountAll",
       "source": "mandate-view.js"
     },
     {
       "declaration": "function",
-      "line": 507,
+      "line": 514,
       "name": "mountBannerLayout",
+      "source": "mandate-view.js"
+    },
+    {
+      "declaration": "function",
+      "line": 98,
+      "name": "netOf",
       "source": "mandate-view.js"
     },
     {
@@ -25595,37 +25601,37 @@
     },
     {
       "declaration": "function",
-      "line": 325,
+      "line": 330,
       "name": "refreshFxQuickEditor",
       "source": "mandate-view.js"
     },
     {
       "declaration": "function",
-      "line": 551,
+      "line": 558,
       "name": "removeFoundationButton",
       "source": "mandate-view.js"
     },
     {
       "declaration": "function",
-      "line": 422,
+      "line": 429,
       "name": "resetDom",
       "source": "mandate-view.js"
     },
     {
       "declaration": "function",
-      "line": 387,
+      "line": 394,
       "name": "resetGlobals",
       "source": "mandate-view.js"
     },
     {
       "declaration": "function",
-      "line": 403,
+      "line": 410,
       "name": "resetOutputs",
       "source": "mandate-view.js"
     },
     {
       "declaration": "function",
-      "line": 207,
+      "line": 212,
       "name": "revalidateActiveAllocation",
       "source": "mandate-view.js"
     },
@@ -25643,25 +25649,25 @@
     },
     {
       "declaration": "function",
-      "line": 346,
+      "line": 351,
       "name": "setRiskTiles",
       "source": "mandate-view.js"
     },
     {
       "declaration": "function",
-      "line": 173,
+      "line": 178,
       "name": "staleCause",
       "source": "mandate-view.js"
     },
     {
       "declaration": "function",
-      "line": 153,
+      "line": 158,
       "name": "staleCauseFromStatus",
       "source": "mandate-view.js"
     },
     {
       "declaration": "function",
-      "line": 134,
+      "line": 139,
       "name": "staleCauseFromText",
       "source": "mandate-view.js"
     },
@@ -25673,25 +25679,25 @@
     },
     {
       "declaration": "function",
-      "line": 174,
+      "line": 179,
       "name": "statusCauseFor",
       "source": "mandate-view.js"
     },
     {
       "declaration": "function",
-      "line": 176,
+      "line": 181,
       "name": "statusText",
       "source": "mandate-view.js"
     },
     {
       "declaration": "function",
-      "line": 526,
+      "line": 533,
       "name": "sync",
       "source": "mandate-view.js"
     },
     {
       "declaration": "function",
-      "line": 116,
+      "line": 121,
       "name": "syncAdvisoryKpi",
       "source": "mandate-view.js"
     },
@@ -25715,7 +25721,7 @@
     },
     {
       "declaration": "var",
-      "line": 556,
+      "line": 563,
       "name": "wrapped",
       "source": "mandate-view.js"
     },

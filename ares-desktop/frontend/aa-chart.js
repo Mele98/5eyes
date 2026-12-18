@@ -264,13 +264,13 @@ function aaChartPendingHtml(o){
     +'<div class="aa-pending-x">'+aaChartEsc(text)+' Strategiebasis aktuell: '+aaChartEsc(o.baseText||'Beratungsvermögen noch offen')+'.</div>'
     +'<div class="aa-pending-a">'+btn+'</div></div>';
 }
-// Kennzahlen-Karte unter der Legende (Zeilen).
-// o: Rappen-Werte {rein, found, nonPos, uncovered, ber, base, reserve}; f: Formatter.
+// Kennzahlen-Karte unter der Legende.
+// o: Rappen {rein, net (signiert), found, nonPos, uncovered, ber, base, reserve}
 function aaChartContextHtml(o,f){
   var row=function(label,value,sub){
     return '<div class="aa-ctx-row'+(sub?' aa-ctx-sub':'')+'"><span>'+aaChartEsc(label)+'</span><strong>'+aaChartEsc(f(value))+'</strong></div>';
   };
-  var html=row('Reinvermögen (gesamt, netto aller Verbindlichkeiten)',o.rein,false)
+  var html=row('Reinvermögen (gesamt, netto aller Verbindlichkeiten)',o.net<0?o.net:o.rein,false)
     +(o.found>0?row('davon Eigenheim-Fundament',o.found,true):'');
   if(o.nonPos||o.uncovered>0){
     html+='<div class="aa-ctx-warn">Verbindlichkeiten übersteigen die Aktiven'
