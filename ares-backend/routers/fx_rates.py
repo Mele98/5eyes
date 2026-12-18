@@ -1,6 +1,10 @@
-"""FX-Rates-Endpoints — Berater pflegt Wechselkurse zu CHF.
+"""FX-Rates-Endpoints — Wechselkurse zu CHF (firmenweit).
 
 Spec: docs/planning/2026-05-17-sprint-9-multi-currency.md Phase 2
+
+H285-10: Kurse aendert ein Admin (Portfolio Management nie, Codex H-287 B9); der Berater
+bestaetigt nur einen bestehenden Kurs unveraendert. Mehr als 10 % Abweichung
+vom letzten Kurs nur als Vier-Augen-Entscheid (services/currency/fx_rate_change.py).
 """
 from __future__ import annotations
 
@@ -11,17 +15,27 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ValidationError, field_validator, model_validator
 from sqlalchemy.exc import IntegrityError
+from core.db_integrity import raise_if_check_violation
 from sqlalchemy.orm import Session
 
-from database import get_db, new_uuid
+from database import get_db
 from models.fx_rate import FXRate
 from models.users import User
-from services.audit import log
 # Bugfix 2026-08-07 (CEO/CFO/CIO-Audit): Quell-IP fuer FX-Rate-Aenderungen
 # (wirken global auf ALLE Tenants).
-from routers.auth import _extract_client_ip
-from services.auth import get_current_user, require_advisor_or_platform_scope_for_global_reference_data
-from services.currency.fx_rates import DEFAULT_FX_RATES, FXRateSource
+from services.auth import extract_client_ip as _extract_client_ip
+from services.auth import get_current_user, require_advisor_or_platform_scope_for_global_reference_data, require_firm_staff
+from services.auth import require_fx_rate_writer_role
+from services.currency.fx_rate_change import (
+    advisor_change_error,
+    apply_fx_rate_plan,
+    band_violation,
+    clear_advisory_report_cache,
+    large_change_error,
+    lock_currency,
+    reference_rates_x10000,
+)
+from services.currency.fx_rates import DEFAULT_FX_RATES, FXRateSource, is_substitute_source, rate_x10000
 
 router = APIRouter(tags=["FX Rates"])
 
@@ -35,6 +49,17 @@ class FXRateEntry(BaseModel):
     rate: float  # rate-to-CHF (1 unit currency = rate CHF)
     source: Optional[str] = "Manual"
     notes: Optional[str] = None
+    # CCX-P3-FX (N-909-11): ausdrueckliche Bestaetigung "Kurs geprueft" je
+    # Zeile. Noetig, um einen unveraenderten Kurs neu zu beobachten (Frist)
+    # oder einen Kurs anzunehmen, der exakt dem Ersatzkurs entspricht.
+    confirm_current: bool = False
+
+    @field_validator("confirm_current", mode="before")
+    @classmethod
+    def _strict_confirm_flag(cls, value: object) -> object:
+        if not isinstance(value, bool):
+            raise ValueError("confirm_current must be a boolean")
+        return value
 
     # FX-REF-001 (2026-09-04, Marktpreis-/FX-Referenzintegritaetsaudit):
     # Pydantics laxe float-Koerzion akzeptiert `rate: true` unbemerkt als
@@ -73,13 +98,22 @@ class FXRateEntry(BaseModel):
         # annaehernd in dieser Groessenordnung).
         if value > 1000:
             raise ValueError("rate unplausibel hoch (>1000)")
-        rate_x10000 = int(round(value * 10000))
-        if rate_x10000 < 1 or rate_x10000 > 10_000_000:
+        rate_scaled = int(round(value * 10000))
+        if rate_scaled < 1 or rate_scaled > 10_000_000:
             raise ValueError(
                 "rate quantizes out of the valid domain "
-                f"(rate_x10000={rate_x10000}); must resolve to 1..10000000 "
+                f"(rate_x10000={rate_scaled}); must resolve to 1..10000000 "
                 "after *10000 rounding"
             )
+        # CCX-P3-FX (N-909-08): kein stilles Runden. Mehr als vier Dezimalen
+        # sind in diesem Speicherformat kein belegter Kurs (wie rate_x10000()).
+        try:
+            rate_x10000(value, "FX")
+        except ValueError as exc:
+            raise ValueError(
+                "rate hat mehr als vier Dezimalen; das Speicherformat (x10000) "
+                "wuerde still runden"
+            ) from exc
         return value
 
     @model_validator(mode="after")
@@ -124,7 +158,7 @@ class FXRateResponse(BaseModel):
 @router.get("/fx-rates/current", response_model=list[FXRateResponse])
 def list_current_fx_rates(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_firm_staff),  # H-212: Laufzeitdaten nur fuer Firmenpersonal
 ):
     """Listet alle aktuellen FX-Rates: DB-gepflegte Kurse (is_current=1) je
     Waehrung, ergaenzt um Default-Kurse fuer jede Waehrung, die (noch) keine
@@ -193,7 +227,8 @@ def _sanitized_validation_detail(exc: ValidationError) -> list[dict]:
     ]
 
 
-@router.put("/fx-rates", response_model=list[FXRateResponse])
+# Codex H-287 (B9): Portfolio Management aendert keine Wechselkurse.
+@router.put("/fx-rates", response_model=list[FXRateResponse], dependencies=[Depends(require_fx_rate_writer_role)])
 async def upsert_fx_rates(
     request: Request,
     db: Session = Depends(get_db),
@@ -201,75 +236,96 @@ async def upsert_fx_rates(
 ):
     """Upsert mehrere FX-Rates. Alte is_current=1 Werte werden auf
     is_current=0 + valid_until=now gesetzt (Versionierung)."""
+    # H285-10: einen Kurs aendern darf der Berater nicht (nur unveraendert als
+    # geprueft bestaetigen); mehr als 10 % Abweichung von der aktuellen Zeile
+    # oder einem belegten Kurs der letzten 30 Tage nur als
+    # Vier-Augen-Entscheid ``fx_rate_change`` (services/currency/fx_rate_change.py).
     raw_body = await request.body()
     try:
         payload = FXRatesPayload.model_validate_json(raw_body)
     except ValidationError as exc:
         raise HTTPException(
             status_code=422, detail=_sanitized_validation_detail(exc)
-        )
+        ) from exc
     if not payload.rates:
         raise HTTPException(status_code=400, detail="No rates provided")
 
     now = _now_iso()
-    affected_currencies: set[str] = set()
 
-    # FX-REF-001: rate-Domain (Bool/NaN/Infinity/Bounds/Quantisierung) und
-    # CHF-Identitaet werden jetzt vollstaendig in FXRateEntry validiert
-    # (siehe Pydantic-Validatoren oben) -- bevor dieser Endpoint-Body je
-    # ausgefuehrt wird. Nur die Currency-Code-Form bleibt hier, weil sie
-    # reine String-Hygiene ist, keine Kurs-Domain.
+    # CCX-P3-FX (N-909-11): ein Kurs gilt nur als belegt, wenn ihn jemand
+    # bewusst erfasst oder bestaetigt hat. Pass 1 entscheidet je Zeile und
+    # prueft den ganzen Batch, BEVOR irgendetwas geschrieben wird.
+    plan: list[tuple] = []
+    # Codex H-287 (B6): Waehrungssperre VOR dem Lesen von Vorgaenger und
+    # Massstab, in sortierter Reihenfolge (keine gegenseitige Blockade zweier
+    # Sammelaufrufe). Sie haelt bis zum Commit; auch der Ersteintrag ist so
+    # serialisiert.
+    for locked_ccy in sorted({str(e.currency).upper().strip() for e in payload.rates}):
+        if len(locked_ccy) == 3:
+            lock_currency(db, locked_ccy)
     for entry in payload.rates:
         ccy = entry.currency.upper().strip()
         if len(ccy) != 3:
             raise HTTPException(
                 status_code=422, detail=f"Invalid currency '{entry.currency}'"
             )
-
-        # Alte is_current=1 invalidieren
-        # 2026-07-25 (Generalaudit, Wave 13): with_for_update() ergaenzt --
-        # gleiches Race-Condition-Muster wie der in Wave 11 gefixte
-        # update_cma-Fund. Zwei nahezu gleichzeitige Upserts fuer dieselbe
-        # Waehrung haetten zwei is_current=1-Zeilen erzeugen koennen.
+        source = str(entry.source or "").strip() or "Manual"
+        substitute = is_substitute_source(source)
+        scaled = rate_x10000(float(entry.rate), ccy)
+        # 2026-07-25 (Generalaudit, Wave 13): with_for_update() -- zwei nahezu
+        # gleichzeitige Upserts fuer dieselbe Waehrung duerfen keine zwei
+        # is_current=1-Zeilen erzeugen.
         old_rows = db.query(FXRate).filter(
             FXRate.currency == ccy,
             FXRate.is_current == 1,
-        ).with_for_update().all()
-        old_rate_display = None
-        for old in old_rows:
-            old_rate_display = f"{float(old.rate_x10000) / 10000.0:.4f}"
-            old.is_current = 0
-            old.valid_until = now
-            old.updated_at = now
+        ).populate_existing().with_for_update().all()
+        current = old_rows[0] if len(old_rows) == 1 else None
+        unchanged = (
+            current is not None
+            and int(current.rate_x10000) == scaled
+            and str(current.source or "").strip().casefold() == source.casefold()
+        )
+        # H285-10 (Auflage 15.12.): der Berater darf nur bestaetigen -- gleicher
+        # Wert UND gleiche Quelle; jede Abweichung (auch nur die Quelle, z. B.
+        # ein belegter Kurs als "Default") ist eine Aenderung. Die
+        # Rollenpruefung steht vor jeder fachlichen Pruefung.
+        if not unchanged and current_user.role == "advisor":
+            raise advisor_change_error(ccy)
+        if entry.confirm_current and substitute:
+            raise HTTPException(status_code=422, detail=(
+                f"{ccy}: ein Ersatzkurs (Quelle Default) kann nicht als geprueft "
+                "bestaetigt werden."
+            ))
+        if unchanged and not entry.confirm_current:
+            continue  # No-op: kein neuer Beobachtungszeitpunkt ohne Bestaetigung
+        # H285-10: gleicher Wert wie die aktuelle Zeile = Bestaetigung, sonst
+        # eine Kursaenderung (auch der erste belegte Kurs statt Ersatzkurs).
+        value_unchanged = current is not None and int(current.rate_x10000) == scaled
+        if unchanged and current_user.role == "advisor":
+            source = str(current.source)  # Bestaetigung schreibt die Quelle zeichengleich fort
+        default_rate = DEFAULT_FX_RATES.get(ccy)
+        if (
+            ccy != "CHF" and not substitute and not entry.confirm_current and default_rate is not None
+            and rate_x10000(default_rate, ccy) == scaled
+        ):
+            raise HTTPException(status_code=422, detail=(
+                f"{ccy}: der Kurs entspricht exakt dem Ersatzkurs. Er wird nur "
+                "mit ausdruecklicher Bestaetigung 'Kurs geprueft' "
+                "(confirm_current) als belegt angenommen."
+            ))
+        if not value_unchanged:
+            # Massstab: aktuelle Zeile und alle belegten Kurse der letzten
+            # 30 Tage (keine Umgehung in Schritten von je <= 10 %).
+            violated = band_violation(reference_rates_x10000(db, ccy, now), scaled)
+            if violated is not None:
+                raise large_change_error(
+                    ccy, violated, scaled, current=int(current.rate_x10000) if current is not None else None)
+        plan.append((ccy, source, scaled, entry.notes, entry.confirm_current, old_rows, unchanged))
 
-        # Neue Zeile
-        row = FXRate(
-            id=new_uuid(),
-            currency=ccy,
-            rate_x10000=int(round(float(entry.rate) * 10000)),
-            valid_from=now,
-            valid_until=None,
-            is_current=1,
-            source=str(entry.source or "Manual"),
-            notes=entry.notes,
-            created_at=now,
-            updated_at=now,
-            created_by=str(getattr(current_user, "id", None) or ""),
-        )
-        db.add(row)
-        affected_currencies.add(ccy)
-        # 2026-07-24 (Generalaudit): FX-Rate-Aenderungen wirken global auf
-        # ALLE Tenants (kein tenant_id auf FXRate) und verzerren sonst
-        # unbemerkt Fremdwaehrungs-Betraege in Beratungsdokumenten -- bisher
-        # nicht im zentralen AuditLog nachvollziehbar (nur die versionierte
-        # FXRate-Tabelle selbst zeigt den neuen Wert, kein "wer/wann").
-        log(
-            db, user_id=current_user.id, user_name=current_user.full_name,
-            table_name="fx_rates", record_id=row.id, action="UPSERT",
-            field_name=ccy, old_value=old_rate_display,
-            new_value=f"{float(entry.rate):.4f}",
-            ip_address=_extract_client_ip(request),
-        )
+    apply_fx_rate_plan(
+        db, plan, user_id=current_user.id, user_name=current_user.full_name,
+        ip_address=_extract_client_ip(request), now=now,
+    )
 
     # FX-REF-001: ``ux_fx_rate_one_current`` (models/fx_rate.py) macht das
     # "hoechstens eine Current-Zeile pro Waehrung"-Invariant jetzt DB-seitig
@@ -281,8 +337,10 @@ async def upsert_fx_rates(
     # 409 statt eines rohen 500 oder zweier effektiver Current-Zeilen.
     try:
         db.commit()
-    except IntegrityError:
+    except IntegrityError as exc:
         db.rollback()
+        # RC-CH-1-F1: CHECK-Verstoss -> zentraler Handler (422), kein Konflikt.
+        raise_if_check_violation(exc)
         raise HTTPException(
             status_code=409,
             detail=(
@@ -290,4 +348,7 @@ async def upsert_fx_rates(
                 "requested currencies; please retry."
             ),
         )
+    # CCX-P3-FX (N-909-05): Kurse sind global; jeder gecachte Bericht traegt
+    # eine FX-Basis -> nach einem Kurswechsel alle Berichte neu berechnen.
+    clear_advisory_report_cache()
     return list_current_fx_rates(db=db, current_user=current_user)
