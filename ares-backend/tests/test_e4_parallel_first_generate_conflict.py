@@ -36,6 +36,7 @@ from tests.test_e2e_thierry_goessi_walkthrough import (  # noqa: E402,F401  (Fix
     session_factory,
 )
 
+WINNER_ID_HEADER = "X-Ares-Current-Target-Allocation-Id"
 CONFLICT = "Eine andere Soll-Allokation wurde gleichzeitig generiert -- bitte Seite neu laden und erneut versuchen."
 
 
@@ -101,6 +102,16 @@ def test_losing_parallel_first_generate_is_a_409_not_a_500(api, advisor_user, se
 
     # Der Stand des Gewinners ist unveraendert, es gibt genau eine aktuelle Zeile.
     assert _current_rows(session_factory, mandate_id) == before
+
+    # Codex H-287 (17.12.2026): der 409 nennt die Gewinner-Allokation eindeutig
+    # und den Ort, an dem sie in der Form der Generate-Antwort nachzuladen ist.
+    winner_id = winner.json()["target_allocation"]["id"]
+    assert loser.headers[WINNER_ID_HEADER] == winner_id == before[0][0]
+    assert loser.headers["location"] == f"/mandates/{mandate_id}/target-allocation/current/payload"
+    reloaded = api.get(loser.headers["location"])
+    assert reloaded.status_code == 200, reloaded.text
+    assert reloaded.json()["target_allocation"]["id"] == winner_id
+    assert set(reloaded.json()) == set(winner.json())  # gleiches Antwortmodell wie Generate
 
     # Danach laeuft ein normaler Lauf wieder (keine vergiftete Sitzung, kein Rest).
     monkeypatch.setattr(engine, "_current_target_allocation_or_none", original)
@@ -263,3 +274,82 @@ def test_real_index_violation_is_recognised_on_postgres():
         with engine.begin() as conn:
             conn.execute(text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
         engine.dispose()
+
+
+# ---------------------------------------------------------------------------
+# Codex H-287 (17.12.2026): der SPAETE Zweig (Trigger, Audit, Evidenz, Commit
+# nach dem Service) meldete weiterhin jeden IntegrityError als "gleichzeitig
+# generiert". Gegenprobe h285_independent.py first_generate (FK -> != 409).
+# ---------------------------------------------------------------------------
+def _seeded_mandate(api, advisor_user) -> str:
+    client_id, mandate_id = _create_client_and_mandate(api, advisor_user)
+    _seed_cashflows(api, client_id)
+    _seed_wealth(api, client_id)
+    _seed_goals(api, mandate_id)
+    _seed_risk_profile(api, mandate_id)
+    return mandate_id
+
+
+def _late_failure(monkeypatch, message: str) -> None:
+    import sqlite3
+
+    from sqlalchemy.exc import IntegrityError
+
+    import routers.allocation as allocation
+
+    def broken(*_args, **_kwargs):
+        raise IntegrityError("INSERT ...", {"geheim": "Zeilenwert-4711"}, sqlite3.IntegrityError(message))
+
+    monkeypatch.setattr(allocation, "refresh_system_review_triggers", broken)
+
+
+@pytest.mark.parametrize("message", [
+    "FOREIGN KEY constraint failed",
+    "NOT NULL constraint failed: audit_log.user_id",
+    "UNIQUE constraint failed: audit_log.sequence",
+])
+def test_late_integrity_errors_are_not_reported_as_parallel_generate(
+        api, advisor_user, session_factory, monkeypatch, caplog, message):
+    import logging
+
+    mandate_id = _seeded_mandate(api, advisor_user)
+    _late_failure(monkeypatch, message)
+    with caplog.at_level(logging.WARNING, logger="routers.allocation"):
+        response = api.post(f"/mandates/{mandate_id}/target-allocation/generate", json={})
+
+    assert response.status_code == 500, response.text  # vor dem Fix: 409 "gleichzeitig generiert"
+    assert CONFLICT not in response.text
+    assert WINNER_ID_HEADER not in response.headers
+    causes = [r.getMessage() for r in caplog.records if r.name == "routers.allocation" and message in r.getMessage()]
+    assert len(causes) == 1, [r.getMessage() for r in caplog.records]
+    assert mandate_id in causes[0] and "Zeilenwert-4711" not in causes[0]
+    assert _current_rows(session_factory, mandate_id) == []  # nichts halb gespeichert
+
+
+def test_late_one_current_conflict_stays_409_and_names_the_winner(api, advisor_user, session_factory, monkeypatch):
+    mandate_id = _seeded_mandate(api, advisor_user)
+    winner = api.post(f"/mandates/{mandate_id}/target-allocation/generate", json={})
+    assert winner.status_code == 200, winner.text
+    before = _current_rows(session_factory, mandate_id)
+
+    _late_failure(monkeypatch, "UNIQUE constraint failed: target_allocations.mandate_id")
+    loser = api.post(f"/mandates/{mandate_id}/target-allocation/generate", json={})
+
+    assert loser.status_code == 409, loser.text
+    assert loser.json()["detail"] == CONFLICT
+    assert _current_rows(session_factory, mandate_id) == before
+    assert loser.headers[WINNER_ID_HEADER] == winner.json()["target_allocation"]["id"]
+    assert loser.headers["location"] == f"/mandates/{mandate_id}/target-allocation/current/payload"
+
+
+def test_conflict_without_a_readable_winner_never_guesses_an_id(api, advisor_user, session_factory, monkeypatch):
+    """Keine aktuelle Zeile nach dem Rollback (z. B. Gewinner selbst gescheitert):
+    der 409 nennt den Ort, aber keine ID."""
+    mandate_id = _seeded_mandate(api, advisor_user)
+    _late_failure(monkeypatch, "UNIQUE constraint failed: target_allocations.mandate_id")
+    loser = api.post(f"/mandates/{mandate_id}/target-allocation/generate", json={})
+
+    assert loser.status_code == 409, loser.text
+    assert WINNER_ID_HEADER not in loser.headers
+    assert loser.headers["location"] == f"/mandates/{mandate_id}/target-allocation/current/payload"
+    assert api.get(loser.headers["location"]).status_code == 404

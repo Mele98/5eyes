@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 from sqlalchemy import or_, text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from core.db_integrity import raise_if_check_violation
 import logging
 from datetime import date, datetime, timezone
@@ -216,6 +216,35 @@ def _is_one_current_allocation_conflict(exc: BaseException) -> bool:
     if failed == f"index '{_ONE_CURRENT_INDEX}'":
         return True
     return tuple(part.strip() for part in failed.split(",")) == _ONE_CURRENT_SQLITE_COLUMNS
+
+
+_WINNER_ID_HEADER = "X-Ares-Current-Target-Allocation-Id"
+
+
+def _generate_conflict(db: Session, mandate_id: str, request: Request) -> HTTPException:
+    """409 des Verlierers eines parallelen Generates (Codex H-287, 17.12.2026).
+
+    Der Text bleibt; neu sagt die Antwort eindeutig, WELCHE Soll-Allokation
+    gewonnen hat und wo sie in derselben Form wie die Generate-Antwort liegt:
+    ``Location`` = ``.../target-allocation/current/payload`` (gleiches
+    Response-Modell), ``X-Ares-Current-Target-Allocation-Id`` = ID der nach dem
+    Rollback aktuellen Zeile. Stimmt die ID der nachgeladenen Antwort nicht mit
+    dem Header ueberein, hat inzwischen ein weiterer Lauf gespeichert. Ist die
+    aktuelle Zeile nicht eindeutig lesbar, fehlt der ID-Header (nie geraten).
+    """
+    path = request.url.path
+    suffix = "/generate"
+    base = path[:-len(suffix)] if path.endswith(suffix) else f"/mandates/{mandate_id}/target-allocation"
+    headers = {"Location": f"{base}/current/payload"}
+    try:
+        winner = _current_target_allocation_or_none(db, mandate_id)
+    except (SQLAlchemyError, ValueError):
+        db.rollback()
+        winner = None
+        logger.warning("Generate-Konflikt: aktuelle Soll-Allokation nicht eindeutig lesbar | mandate_id=%s", mandate_id)
+    if winner is not None:
+        headers[_WINNER_ID_HEADER] = str(winner.id)
+    return HTTPException(status_code=409, detail=_GENERATE_CONFLICT_DETAIL, headers=headers)
 
 
 def _integrity_error_label(exc: BaseException) -> str:
@@ -1102,7 +1131,7 @@ def generate_target_allocation_endpoint(
                     mandate_id, _integrity_error_label(exc),
                 )
                 raise
-            raise HTTPException(status_code=409, detail=_GENERATE_CONFLICT_DETAIL) from exc
+            raise _generate_conflict(db, mandate_id, request) from exc
         # CON-001 (Codex-Audit 2026-08-25): siehe create_target_allocation oben --
         # derselbe Partial-Unique-Index-Race, mit demselben SQLite-Luecken-Risiko.
         # refresh_system_review_triggers()/log() fuehren eigene Queries aus, die
@@ -1144,14 +1173,17 @@ def generate_target_allocation_endpoint(
             db.rollback()
             # RC-CH-1-F1: CHECK-Verstoss -> zentraler Handler (422), kein Konflikt.
             raise_if_check_violation(exc)
-            # Bisherige Behandlung (409) bleibt; die Ursache steht neu im Log,
-            # wenn es NICHT der Parallel-Konflikt war (Abnahme 15.12.2026).
+            # Codex H-287 (17.12.2026): auch hier ist NUR der Index "eine aktuelle
+            # Soll-Allokation je Mandat" der Parallel-Konflikt. FK-, NOT-NULL- und
+            # fremde Unique-Fehler (z. B. Audit, Evidenz) sind Programm-/Datenfehler
+            # und werden nicht mehr als "gleichzeitig generiert" gemeldet (500).
             if not _is_one_current_allocation_conflict(exc):
-                logger.warning(
-                    "Generate Soll-Allokation: Integritaetsfehler als Konflikt beantwortet | mandate_id=%s ursache=%s",
+                logger.error(
+                    "Generate Soll-Allokation: Integritaetsfehler, kein Parallel-Konflikt | mandate_id=%s ursache=%s",
                     mandate_id, _integrity_error_label(exc),
                 )
-            raise HTTPException(status_code=409, detail=_GENERATE_CONFLICT_DETAIL)
+                raise
+            raise _generate_conflict(db, mandate_id, request) from exc
         except ReviewAnchorDataError as exc:
             # REVIEW-STATE-001 (Codex-Audit 2026-08-27): fail-closed statt
             # eines stillen today()-Fallbacks bei beschaedigtem/mehrdeutigem
