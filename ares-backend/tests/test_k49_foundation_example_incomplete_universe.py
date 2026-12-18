@@ -79,3 +79,74 @@ def test_complete_catalog_still_loads_the_demo_case(session_factory, monkeypatch
     response = _post(session_factory, monkeypatch)
     assert response.status_code == 200, response.text
     assert response.json()["client_number"] == FOUNDATION_CLIENT_NUMBER
+
+
+# ---------------------------------------------------------------------------
+# Codex H-287 (Auflage #1030): nur der bekannte Domaenenfehler wird uebersetzt
+# ---------------------------------------------------------------------------
+
+import pytest  # noqa: E402
+
+import services.foundation_example as foundation_example  # noqa: E402
+from core.reason_codes import DomainError  # noqa: E402
+
+KNOWN = (
+    "Produktselektion unvollstaendig: kein passendes Produkt fuer 1 Sub-Klassen "
+    "(Aktien Schwellenlaender (5.0%)). Gesamt-Luecke: 5.0%. Bitte Produktuniversum erweitern."
+)
+
+
+@pytest.mark.parametrize("internal", [
+    ValueError("invalid literal for int() with base 10: 'abc'"),
+    ValueError("'Wachstum' is not a valid RiskBand"),
+    ValueError(""),
+    # sieht nur aehnlich aus: Muster mitten in einer fremden Meldung
+    ValueError("Interner Zustand: kein passendes Produkt fuer 1 Sub-Klassen (x (1.0%)). Gesamt-Luecke: 1.0%"),
+    # bekannter Praefix ohne die Liste der Sub-Klassen
+    ValueError("Produktselektion unvollstaendig: unbekannte Ursache"),
+    UnicodeDecodeError("utf-8", b"\xff", 0, 1, "Produktselektion unvollstaendig"),
+])
+def test_internal_value_errors_are_not_translated(internal):
+    assert foundation_example.foundation_example_incomplete_error(internal) is None
+
+
+def test_known_domain_error_is_translated():
+    typed = foundation_example.foundation_example_incomplete_error(ValueError(KNOWN))
+    assert isinstance(typed, DomainError)
+    assert typed.extra["cause"] == KNOWN and "Schwellenländer" in typed.message
+
+
+def test_internal_programming_error_stays_a_500_and_leaves_nothing(session_factory, monkeypatch):
+    """Ein ValueError aus einem Programmfehler im Aufbau darf nicht als
+    Konfigurationsmangel (409 FOUNDATION_EXAMPLE_INCOMPLETE) erscheinen."""
+    original = foundation_example._build_foundation_summary
+
+    def broken(db, user, client, mandate):
+        original  # der Demo-Fall ist bis hier vollstaendig angelegt (ungespeichert)
+        return {"positions": int("abc")}
+
+    monkeypatch.setattr(foundation_example, "_build_foundation_summary", broken)
+    response = _post(session_factory, monkeypatch)
+    assert response.status_code == 500, response.text
+    assert "FOUNDATION_EXAMPLE_INCOMPLETE" not in response.text
+    assert "Demo-Fall" not in response.text and "Produktuniversum" not in response.text
+    with session_factory() as s:
+        assert s.query(Client).filter(Client.client_number == FOUNDATION_CLIENT_NUMBER).count() == 0
+
+
+def test_internal_error_is_reraised_unchanged_after_rollback(session_factory, monkeypatch):
+    boom = ValueError("invalid literal for int() with base 10: 'abc'")
+    calls = []
+
+    def broken(db, user):
+        raise boom
+
+    class _Db:
+        def rollback(self):
+            calls.append("rollback")
+
+    monkeypatch.setattr(foundation_example, "_upsert_foundation_example_case", broken)
+    with pytest.raises(ValueError) as caught:
+        foundation_example.upsert_foundation_example_case(_Db(), object())
+    assert caught.value is boom and not isinstance(caught.value, DomainError)
+    assert calls == ["rollback"]

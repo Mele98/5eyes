@@ -52,22 +52,25 @@ _MISSING_SUB_CLASSES = re.compile(
 )
 
 
-def foundation_example_incomplete_error(exc: ValueError) -> DomainError:
-    """Typisierte 409 fuer einen Demo-Fall, dessen Grundlagen fehlen."""
+def foundation_example_incomplete_error(exc: ValueError) -> DomainError | None:
+    """Typisierte 409 fuer den EINEN bekannten Domaenenfehler dieses Aufbaus:
+    die Produktauswahl deckt die Strategie nicht ("Produktselektion
+    unvollstaendig", ``portfolio_engine``).
+
+    Codex H-287 (Auflage #1030): jeder andere ``ValueError`` ist ein interner
+    Programmfehler (z. B. ``int("abc")``, ein falscher Enum-Wert) und wird
+    NICHT als Konfigurationsmangel gemeldet -- dann ``None``, der Aufrufer
+    reicht die Ausnahme unveraendert weiter (500, mit Stacktrace im Log)."""
     cause = str(exc)
     match = _MISSING_SUB_CLASSES.search(cause)
-    if match:
-        missing = (
-            "Das Produktuniversum deckt die Strategie des Demo-Falls nicht ab. "
-            f"Kein aktives Produkt für: {customer_term(match.group('items'))}; Lücke gesamt {match.group('gap')} %. "
-            "Bitte unter Administration › Fondsuniversum die fehlenden Fonds erfassen "
-            "oder deaktivierte Fonds wieder aktivieren."
-        )
-    else:
-        missing = (
-            "Eine Grundlage des Demo-Falls fehlt (Produktuniversum oder Referenzdaten der "
-            "Administration); die Ursache steht im Feld «cause»."
-        )
+    if type(exc) is not ValueError or not cause.startswith("Produktselektion unvollstaendig: ") or not match:
+        return None
+    missing = (
+        "Das Produktuniversum deckt die Strategie des Demo-Falls nicht ab. "
+        f"Kein aktives Produkt für: {customer_term(match.group('items'))}; Lücke gesamt {match.group('gap')} %. "
+        "Bitte unter Administration › Fondsuniversum die fehlenden Fonds erfassen "
+        "oder deaktivierte Fonds wieder aktivieren."
+    )
     return DomainError(
         ReasonCode.FOUNDATION_EXAMPLE_INCOMPLETE,
         f"Der Demo-Fall kann nicht geladen werden: {missing}",
@@ -241,9 +244,14 @@ def upsert_foundation_example_case(db: Session, user: User) -> dict:
     except DomainError:
         raise
     except ValueError as exc:
-        # Nichts vom Demo-Fall bleibt halb angelegt zurueck.
+        # Nichts vom Demo-Fall bleibt halb angelegt zurueck -- in beiden Faellen.
         db.rollback()
-        raise foundation_example_incomplete_error(exc) from exc
+        typed = foundation_example_incomplete_error(exc)
+        if typed is None:
+            # Kein bekannter Domaenenfehler: interner Fehler bleibt ein
+            # interner Fehler (kein "Konfiguration unvollstaendig").
+            raise
+        raise typed from exc
 
 
 def _upsert_foundation_example_case(db: Session, user: User) -> dict:
