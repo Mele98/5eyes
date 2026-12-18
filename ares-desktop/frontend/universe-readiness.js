@@ -84,7 +84,7 @@
       var pad = page.querySelector('.pad') || page;
       pad.insertBefore(card, pad.firstChild);
     }
-    if (!data || data.state === 'READY') { card.style.display = 'none'; return; }
+    if (!data || data.state === 'READY' || data.state === 'UNKNOWN') { card.style.display = 'none'; return; }
     card.textContent = '';
     card.style.display = '';
     var head = el('div', { class: 'chd' });
@@ -124,17 +124,25 @@
     try {
       var data = await API.get('/mandates/' + encodeURIComponent(id) + '/product-universe/readiness');
       if (mandateId() === id) { state.mandate = data; state.mandateFor = String(id); mandateCard(data); }
-    } catch (e) { if (mandateId() === id) { state.mandate = null; state.mandateFor = String(id); } mandateCard(null); }
+    } catch (e) {
+      // R2-02 (Codex H-284/H-287): Ladefehler ist "unbekannt", nicht "bereit".
+      if (mandateId() === id) { state.mandate = { state: 'UNKNOWN', reason: 'error' }; state.mandateFor = String(id); }
+      mandateCard(null);
+    }
     if (window.AresPortfolioState) { try { window.AresPortfolioState.render(); } catch (e) { /* Seite laedt */ } }
   }
   // UX-06: Antwort fuer das Portfolio (portfolio-state.js). undefined = fuer dieses
-  // Mandat noch offen; null = keine Aussage (Rolle, Fehler) -> der Lauf sperrt selbst.
+  // Mandat noch offen. R2-02: "keine Aussage" ist ein eigener Zustand UNKNOWN
+  // (reason 'error' = Abfrage fehlgeschlagen, 'role' = Rolle fragt nicht ab) und
+  // nie gleichbedeutend mit READY; die Abfrage laesst sich lesend wiederholen.
   function mandateReadiness(id) {
     var u = user();
-    if (!u || (u.role !== 'advisor' && u.role !== 'admin') || !id) return null;
+    if (!u || !id) return { state: 'UNKNOWN', reason: 'role' };
+    if (u.role !== 'advisor' && u.role !== 'admin') return { state: 'UNKNOWN', reason: 'role' };
     if (state.mandateFor !== String(id)) return undefined;
-    return state.mandate;
+    return state.mandate || { state: 'UNKNOWN', reason: 'error' };
   }
+  function retryMandate() { state.mandateKey = ''; return loadMandate(); }
 
   function tick() {
     try { loadFirm(false); } catch (e) { /* Admin noch nicht bereit */ }
@@ -142,7 +150,7 @@
   }
 
   window.AresUniverseReadiness = { refresh: function () { state.firmKey = ''; state.mandateKey = ''; tick(); },
-    mandate: mandateReadiness };
+    mandate: mandateReadiness, retryMandate: retryMandate };
   setInterval(tick, 1000);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', tick); else tick();
 })();

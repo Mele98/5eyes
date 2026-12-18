@@ -139,6 +139,61 @@ def test_ux06_portfolio_one_state_and_no_run_on_navigation(server):
             draft_again = _po(page)
             runs_after_nav = len(runs)
 
+            # R2-02 (Codex H-284/H-287): gespeicherter Lauf -> Eingabeaenderung -> veraltet ->
+            # bewusste Neuberechnung -> genau ein neuer Lauf. Dazwischen schlaegt die
+            # Bereitschaftsabfrage fehl und das Mandat wechselt: kein Lauf, kein "bereit".
+            failing = {"on": True, "hits": 0}
+
+            def _readiness(route):
+                if failing["on"] and "/mandates/" in route.request.url:
+                    failing["hits"] += 1
+                    route.abort()
+                else:
+                    route.continue_()
+
+            page.route("**/product-universe/readiness*", _readiness)
+            draft_get_failed = _po(page)                       # Entwurf bleibt trotz fehlgeschlagener Abfrage
+            st2, body2 = api("POST", f"/clients/{b_cid}/wealth-positions", dict(depot[0], label="Depot Zusatz (fiktiv)",
+                                                                              current_value_rappen=5_000_000))
+            assert st2 in (200, 201), body2
+            _load(page, b_cid, "po")                           # Eingabe geaendert
+            page.wait_for_timeout(2500)
+            stale = page.evaluate(STATE)
+            _load(page, a_cid, "po")                           # Mandatswechsel hin ...
+            page.wait_for_timeout(1500)
+            _load(page, b_cid, "po")                           # ... und zurueck
+            page.wait_for_timeout(2500)
+            stale_again = page.evaluate(STATE)
+            st2, body2 = api("POST", f"/mandates/{b_mid}/target-allocation/generate", {"preferences": {}})
+            assert st2 in (200, 201), body2                    # bewusste Neuberechnung der Strategie
+            _load(page, b_cid, "po")
+            page.wait_for_timeout(3000)
+            unknown = page.evaluate(STATE)
+            unknown_retry = page.evaluate("(function(){var b=document.getElementById('po-readiness-retry');"
+                                          "return !!(b&&b.getClientRects().length>0);})()")
+            _shot(page, "ux06_6_bereitschaft_unbekannt.png")
+            hits_before_retry = failing["hits"]
+            page.click("#po-readiness-retry")                  # lesender Wiederholversuch, schlaegt wieder fehl
+            page.wait_for_timeout(2500)
+            unknown_after_retry = page.evaluate(STATE)
+            hits_after_retry = failing["hits"]
+            runs_while_unknown = len(runs)
+            failing["on"] = False
+            page.click("#po-readiness-retry")                  # Abfrage gelingt
+            page.wait_for_function("() => document.getElementById('page-po').getAttribute('data-po-state') === 'ready'",
+                                   timeout=20000)
+            ready_again = page.evaluate(STATE)
+            ready_retry_visible = page.evaluate("(function(){var b=document.getElementById('po-readiness-retry');"
+                                                "return !!(b&&b.getClientRects().length>0);})()")
+            runs_before_second_click = len(runs)
+            page.click("#btn-po-refresh")
+            page.wait_for_function("() => document.getElementById('page-po').getAttribute('data-po-state') === 'draft'"
+                                   " && !strategyState.loading", timeout=240000)
+            page.wait_for_timeout(1500)
+            page.evaluate(CLOSE)
+            runs_after_second_click = len(runs)
+            page.unroute("**/product-universe/readiness*")
+
             # 4) Mandatswechsel zurueck zum Kunden ohne Strategie
             _load(page, a_cid, "po")
             page.wait_for_timeout(2500)
@@ -176,6 +231,18 @@ def test_ux06_portfolio_one_state_and_no_run_on_navigation(server):
     assert draft["primaries"] == ["Empfehlung prüfen und finalisieren"], draft
     assert not draft["menuDisabled"] and not draft["next"], draft
     assert draft_again["state"] == "draft" and runs_after_nav == 1, (draft_again, runs)
+    # R2-02: unbekannt ist nicht bereit
+    assert draft_get_failed["state"] == "draft" and draft_get_failed["finalize"], draft_get_failed
+    for seen in (stale, stale_again):
+        assert seen["state"] == "outdated" and not seen["refresh"] and not seen["finalize"], seen
+    assert unknown["state"] == "readiness_unknown", unknown
+    assert not unknown["refresh"] and not unknown["finalize"] and unknown["primaries"] == [], unknown
+    assert unknown["note"] == "Produktbereitschaft nicht feststellbar" and unknown_retry, unknown
+    assert "nicht feststellen" in unknown["rows"] and unknown["menuDisabled"], unknown
+    assert unknown_after_retry["state"] == "readiness_unknown" and hits_after_retry > hits_before_retry >= 1
+    assert runs_while_unknown == 1 and runs_before_second_click == 1, runs  # kein Lauf ohne Klick auf "generieren"
+    assert ready_again["state"] == "ready" and ready_again["refresh"] and not ready_retry_visible, ready_again
+    assert runs_after_second_click == 2, runs  # genau ein neuer Lauf
     # Mandatswechsel
     assert back["state"] == "no_strategy" and back_rec is False, (back, back_rec)
     assert "CHF 0" not in back["rows"], back

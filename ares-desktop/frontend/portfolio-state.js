@@ -8,6 +8,8 @@
  *   no_strategy  keine Soll-Allokation      -> "Zur Anlagestrategie"
  *   outdated     Server meldet "veraltet"   -> "Anlagestrategie neu berechnen"
  *   no_products  Universum nicht bereit     -> Ursache + "Administration informieren"
+ *   readiness_unknown  Bereitschaft nicht feststellbar (Abfrage fehlgeschlagen,
+ *                keine Aussage)             -> Hinweis + "Erneut pruefen" (nur GET)
  *   ready        Strategie, kein Entwurf    -> "Portfolio generieren"
  *   draft        Entwurf zur Strategie      -> "Empfehlung pruefen und finalisieren"
  *   final        freigegebener Vorschlag    -> Hinweis, weiter zum Review
@@ -35,6 +37,11 @@
     no_products: { note: 'Produkte fehlen – Administration informieren', row: ['Noch kein Portfolio',
       'Für die Anlagestrategie fehlen freigegebene Produkte. Die Administration ergänzt das Produktuniversum; Kundenrestriktionen zu lockern hilft nicht.'],
       menu: 'Ohne passende freigegebene Produkte gibt es nichts zu finalisieren.' },
+    // R2-02 (Codex H-284/H-287): unbekannt ist nicht bereit. Kein "Portfolio generieren";
+    // der Wiederholversuch liest nur (GET), ein gespeicherter Entwurf bleibt bestehen.
+    readiness_unknown: { note: 'Produktbereitschaft nicht feststellbar', row: ['Noch kein Portfolio',
+      'Ob für die Anlagestrategie freigegebene Produkte bereitstehen, liess sich nicht feststellen. «Erneut prüfen» fragt nur den Stand ab; ein Portfolio wird dabei nicht generiert.'],
+      menu: 'Die Produktbereitschaft ist nicht feststellbar: zuerst erneut prüfen.' },
     ready: { row: ['Noch kein Portfolio', 'Die Anlagestrategie ist berechnet. «Portfolio generieren» bildet daraus den Vorschlag.'],
       menu: 'Zuerst «Portfolio generieren»; finalisiert wird der angezeigte Entwurf.' },
     draft: { menu: '' },
@@ -55,7 +62,8 @@
 
   // ------------------------------------------------------------ eine Regel
   // i: {mid, allocationId, recommendation:{status, allocationId}|null, loading, staleCause,
-  //     universe: undefined (noch offen) | null (keine Aussage) | {state, message}}
+  //     universe: undefined (noch offen) | {state, message} | null/{state:'UNKNOWN', reason}
+  //     (keine Aussage). Nur ein nachgewiesenes READY ergibt "ready".
   function derive(i) {
     i = i || {};
     if (!i.mid) return { key: 'no_strategy' };
@@ -67,9 +75,11 @@
     if (rec && rec.status === 'Final') return { key: 'final' };
     if (rec && rec.status === 'Draft') return { key: 'draft' };
     if (i.universe === undefined) return { key: 'loading' };
-    if (i.universe && i.universe.state && i.universe.state !== 'READY') {
-      return { key: 'no_products', message: String(i.universe.message || '') };
+    var state = i.universe && typeof i.universe.state === 'string' ? i.universe.state : '';
+    if (!state || state === 'UNKNOWN') {
+      return { key: 'readiness_unknown', retry: !(i.universe && i.universe.reason === 'role') };
     }
+    if (state !== 'READY') return { key: 'no_products', message: String(i.universe.message || '') };
     return { key: 'ready' };
   }
 
@@ -109,6 +119,28 @@
     return note;
   }
 
+  // Lesender Wiederholversuch der Bereitschaftsabfrage (GET); startet nie einen Lauf.
+  function retryReadiness() {
+    var u = window.AresUniverseReadiness;
+    if (u && typeof u.retryMandate === 'function') safe(function () { return u.retryMandate(); });
+    safe(render);
+  }
+  function ensureRetry(after) {
+    var b = byId('po-readiness-retry');
+    if (!b && after && after.parentNode) {
+      b = document.createElement('button');
+      b.type = 'button';
+      b.id = 'po-readiness-retry';
+      b.className = 'btn';
+      b.style.display = 'none';
+      b.textContent = 'Erneut prüfen';
+      b.title = 'Fragt nur die Produktbereitschaft ab; es wird nichts generiert.';
+      b.addEventListener('click', retryReadiness);
+      after.parentNode.insertBefore(b, after.nextSibling);
+    }
+    return b;
+  }
+
   function render() {
     var page = byId('page-po');
     var refresh = byId('btn-po-refresh'), fin = byId('btn-po-finalize'), next = byId('po-finalize-hint');
@@ -136,6 +168,7 @@
       setText(note, t.note || '');
       note.title = st.key === 'no_products' ? (st.message || '') : '';
     }
+    show(ensureRetry(note || next || fin || refresh), st.key === 'readiness_unknown' && st.retry !== false);
     var menu = document.querySelector('#page-po .ph-more-menu button[x-click^="openImplementationRecipe"]');
     if (menu) {
       menu.disabled = st.key !== 'draft';
