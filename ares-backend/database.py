@@ -28,6 +28,9 @@ from config import (
     sqlite_url_file,
 )
 from core import property_gate  # K1 Property-Gate (Stdlib-Blatt)
+from core.db_integrity import (  # H-287 (Stdlib-Blatt)
+    BACKFILL_USERS_SQL, USERS_EMAIL_INDEX_PARTS, UserEmailConflictError, ensure_sqlite_users_email_firm_index,
+)
 # L2c: reines Modul ohne Projekt-Importe (Hash-Vertrag + Altbestand-Versiegelung).
 from services import advisory_log_integrity as _advisory_log_integrity
 from core.product_evidence import (
@@ -4185,12 +4188,14 @@ def ensure_tenant_backfill(engine_to_use=None) -> None:
     for table in ("users", "clients", "mandates", "protocol_bausteine"):
         try:
             with eng.begin() as conn:
-                conn.execute(
-                    text(
-                        f"UPDATE {table} SET tenant_id = :tid WHERE tenant_id IS NULL"
-                    ),
-                    {"tid": DEFAULT_TENANT_ID},
+                # Codex H-287 («K-users-E-Mail»): ein firmenloses Konto, dessen
+                # Adresse in 'main' schon aktiv ist, bleibt firmenlos (keine
+                # automatische Zusammenlegung, kein Startabbruch am Index).
+                statement = (
+                    BACKFILL_USERS_SQL if table == "users"
+                    else f"UPDATE {table} SET tenant_id = :tid WHERE tenant_id IS NULL"
                 )
+                conn.execute(text(statement), {"tid": DEFAULT_TENANT_ID})
         except Exception as exc:  # noqa: BLE001 - gezielt in _handle_startup_step_error
             # Tabelle/Spalte (noch) nicht vorhanden -> ueberspringen; sonst Abbruch.
             _handle_startup_step_error(f"ensure_tenant_backfill[{table}]", exc)
@@ -4580,6 +4585,12 @@ def init_db(target_engine: Engine | None = None) -> None:
     # E1 (2026-06-12): Bestands-Rows ohne tenant_id dem 'main'-Tenant zuweisen.
     ensure_tenant_backfill(eng)
     if is_sqlite_database_url(active_url):
+        # Codex H-287 («K-users-E-Mail»): E-Mail je Firma eindeutig; ersetzt
+        # den globalen Index des Auslieferungsschemas. Nach dem Backfill, weil
+        # der Firmenschluessel tenant_id ist.
+        _email_conflicts = ensure_sqlite_users_email_firm_index(eng)
+        if _email_conflicts:
+            logger.error("%s", UserEmailConflictError(_email_conflicts))
         # PG-002: Vermoegens-Tenant erst NACH dem Client-Backfill nachziehen.
         from services.wealth_tenant_boundary import ensure_sqlite_wealth_tenant_boundary
 

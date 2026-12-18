@@ -1221,8 +1221,11 @@ def get_accessible_mandate_ids(db: Session, current_user: User) -> list[str]:
 #
 # Geltungsbereich, wie Modell und Datenbank ihn festlegen:
 #   * Benutzername: systemweit, einschliesslich geloeschter Konten.
-#   * E-Mail: die Datenbank kennt keine Eindeutigkeit. Geprueft wird innerhalb
-#     der Firma des Kontos (nicht geloeschte Konten, ohne Gross-/Kleinschreibung).
+#   * E-Mail: innerhalb der Firma des Kontos (nicht geloeschte Konten, ohne
+#     Gross-/Kleinschreibung und Rand-Leerzeichen). Codex H-287: derselbe
+#     Vertrag steht als Index ux_users_email_firm_active in allen drei
+#     Schemaquellen (core/db_integrity.py); der fruehere globale
+#     SQLite-Index widersprach dem.
 #     Ueber Firmengrenzen hinweg wird NICHT geprueft -- sonst erfuehre ein
 #     Firmen-Admin, welche Adressen eine andere Firma verwendet.
 USERNAME_TAKEN_MESSAGE = "Benutzername bereits vergeben"
@@ -1253,7 +1256,12 @@ def email_taken(db: Session, email, tenant_id: Optional[str], *, strict: bool,
         return False
     tenant = str(tenant_id or "").strip()
     without_tenant = or_(User.tenant_id.is_(None), func.trim(User.tenant_id) == "")
-    if not tenant:
+    if not tenant and not strict:
+        # Ohne strikte Trennung zieht der Start firmenlose Konten nach 'main'
+        # (ensure_tenant_backfill) -- die Adresse muss auch dort frei sein.
+        # _resolve_tenant_id_for_user(None) = Standardfirma ('main').
+        scope = or_(without_tenant, User.tenant_id == _resolve_tenant_id_for_user(None))
+    elif not tenant:
         scope = without_tenant
     elif strict:
         scope = User.tenant_id == tenant

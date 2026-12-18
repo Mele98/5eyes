@@ -24,7 +24,7 @@ from services.auth import (
     get_current_account, get_current_user, require_admin, COMPLIANCE_REVIEWER_ROLE, CREDENTIALS_SET_BY_SELF,
     find_user_for_authentication, any_active_user_exists, bind_session_to_account, set_operator_bypass,
     find_user_for_password_reset, assert_record_tenant, checked_tenant_for_account,
-    USERNAME_TAKEN_MESSAGE, assert_email_free, assert_username_free,
+    USERNAME_TAKEN_MESSAGE, EMAIL_TAKEN_MESSAGE, assert_email_free, assert_username_free,
     short_user_agent,
     _effective_strict_tenant_isolation, tenant_access_block_reason, tenant_id_for_new_record,
     extract_client_ip as _extract_client_ip,
@@ -51,7 +51,7 @@ from services.account_recovery import (
 )
 from sqlalchemy import Integer as _sa_Integer, cast as _sa_cast, or_, update as _sa_update
 from sqlalchemy.exc import IntegrityError
-from core.db_integrity import raise_if_check_violation
+from core.db_integrity import is_user_email_unique_violation, raise_if_check_violation
 from pydantic import BaseModel as _BaseModel
 
 
@@ -1230,13 +1230,30 @@ def create_user(
 
 def _commit_new_user(db: Session) -> None:
     """Zwei gleichzeitige Anlagen mit demselben Benutzernamen bestehen beide die
-    Vorpruefung; die zweite scheitert am UNIQUE-Index -> 409 statt 500."""
+    Vorpruefung; die zweite scheitert am UNIQUE-Index -> 409 statt 500.
+    Codex H-287: dasselbe fuer die E-Mail je Firma -- mit der richtigen Meldung."""
     try:
         db.commit()
     except IntegrityError as exc:
         db.rollback()
         raise_if_check_violation(exc)
+        if is_user_email_unique_violation(exc):
+            raise HTTPException(status_code=409, detail=EMAIL_TAKEN_MESSAGE) from exc
         raise HTTPException(status_code=409, detail=USERNAME_TAKEN_MESSAGE) from exc
+
+
+def _commit_user_update(db: Session) -> None:
+    """Codex H-287: zwei gleichzeitige Adressaenderungen auf dieselbe Adresse
+    bestehen beide die Vorpruefung; die zweite scheitert am Firmen-Index ->
+    409 mit der E-Mail-Meldung. Jede andere Verletzung bleibt ein Fehler."""
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise_if_check_violation(exc)
+        if is_user_email_unique_violation(exc):
+            raise HTTPException(status_code=409, detail=EMAIL_TAKEN_MESSAGE) from exc
+        raise
 
 
 def _hash_invite_token(token: str) -> str:
@@ -1546,7 +1563,7 @@ def update_user(
         log(db, user_id=current_user.id, user_name=current_user.full_name,
             table_name="users", record_id=user_id, action="UPDATE", field_name="email",
             old_value=_mask_email_for_audit(old_email), new_value=_mask_email_for_audit(updates["email"]))
-    db.commit()
+    _commit_user_update(db)
     db.refresh(user)
     return user
 
