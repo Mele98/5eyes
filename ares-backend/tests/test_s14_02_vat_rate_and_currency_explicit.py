@@ -29,7 +29,6 @@ from services import cost_disclosure
 from services.cost_disclosure import (
     build_cost_disclosure,
     build_cost_disclosure_for_run,
-    mandate_currency,
     tenant_vat_setting,
 )
 from tests.monolith_source import FRONTEND_DIR
@@ -129,6 +128,11 @@ def test_editor_never_sends_an_activation_without_an_entered_rate():
 
 
 # ------------------------------------------------------ Mandatswaehrung ----
+
+
+def mandate_currency(*args):
+    # spaet aufgeloest: gegen den Stand ohne Fix laufen die uebrigen Tests trotzdem
+    return cost_disclosure.mandate_currency(*args)
 
 
 @pytest.mark.parametrize("value", [None, "", "   ", "CH", "CHFX", "12A", 756, "C F", "ÄÖÜ"])
