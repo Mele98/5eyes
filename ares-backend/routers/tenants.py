@@ -40,7 +40,7 @@ from database import (
 )
 from models.client_login import ClientLogin
 from models.clients import Client
-from models.tenant import DEFAULT_TENANT_ID, VAT_DEFAULT_RATE_BPS_BY_JURISDICTION, Tenant
+from models.tenant import DEFAULT_TENANT_ID, Tenant
 from models.users import User
 from schemas.tenants import (
     TenantCreate,
@@ -136,12 +136,19 @@ def _single_person_firm_change(db: Session, tenant: Tenant, updates: dict) -> tu
     return (old, new) if old != new else None
 
 
+VAT_RATE_REQUIRED = "VAT_RATE_REQUIRED"
+
+
 def _apply_vat_setting(db: Session, user: User, tenant: Tenant, request: Request, updates: dict) -> None:
     """K-25c: MWST-Status der Firma setzen (auditiert, alt -> neu).
 
-    Nicht steuerpflichtig -> kein Satz. Steuerpflichtig ohne Satz: der
-    Schweizer Normalsatz nur fuer eine Schweizer Firma; sonst 422 -- ein Satz
-    wird nie fuer ein anderes Land angenommen."""
+    Nicht steuerpflichtig -> kein Satz. Steuerpflichtig: der Satz kommt aus
+    DIESER Anfrage oder ist der bereits ausdruecklich erfasste Satz der Firma.
+
+    S14-02 (Codex H-287): fehlt beides, antwortet der Pfad 422
+    ``VAT_RATE_REQUIRED`` -- fuer kein Land (auch nicht die Schweiz) wird ein
+    Satz eingesetzt. Ein erfasster Satz bleibt bei Aenderungen stehen, die die
+    MWST nicht betreffen; eingefrorene Kostenausweise rechnet nichts neu."""
     liable_in, rate_in = updates.pop("vat_liable", None), updates.pop("vat_rate_bps", None)
     if liable_in is None and rate_in is None:
         return
@@ -149,11 +156,16 @@ def _apply_vat_setting(db: Session, user: User, tenant: Tenant, request: Request
     liable = old[0] == 1 if liable_in is None else bool(liable_in)
     rate = None
     if liable:
-        rate = rate_in if rate_in is not None else old[1]
+        rate = rate_in if rate_in is not None else (old[1] if old[0] == 1 else None)
         if rate is None:
-            rate = VAT_DEFAULT_RATE_BPS_BY_JURISDICTION.get(str(getattr(tenant, "home_jurisdiction", None) or "").upper())
-        if rate is None:
-            raise HTTPException(status_code=422, detail="MWST-Satz fehlt: für eine Firma ausserhalb der Schweiz wird kein Satz angenommen.")
+            raise HTTPException(status_code=422, detail={
+                "reason_code": VAT_RATE_REQUIRED,
+                "message": (
+                    "MWST-Satz fehlt: Bitte erfassen Sie den Satz Ihrer Firma in "
+                    "Basispunkten (vat_rate_bps). Ares setzt keinen Satz ein."
+                ),
+                "field": "vat_rate_bps",
+            })
     elif rate_in is not None:
         raise HTTPException(status_code=422, detail="Ein MWST-Satz ist nur für eine mehrwertsteuerpflichtige Firma zulässig.")
     new = (1 if liable else 0, rate)

@@ -109,7 +109,7 @@ class TenantUpdate(BaseModel):
     # (auditiert); Voraussetzung jeder Einzelfreigabe der Allokations-Publikation.
     single_person_firm: Optional[bool] = None
     # K-25c: MWST-Status der Firma (auditiert). vat_rate_bps in Basispunkten;
-    # ohne Angabe gilt beim Einschalten der Schweizer Normalsatz (nur CH).
+    # beim Einschalten ausdruecklich anzugeben (S14-02: kein eingebauter Satz).
     vat_liable: Optional[bool] = None
     vat_rate_bps: Optional[int] = Field(default=None, ge=1, le=3000)
 
@@ -215,7 +215,7 @@ class TenantSelfServiceUpdate(BaseModel):
     # (auditiert); Voraussetzung jeder Einzelfreigabe der Allokations-Publikation.
     single_person_firm: Optional[bool] = None
     # K-25c: MWST-Status der Firma (auditiert). vat_rate_bps in Basispunkten;
-    # ohne Angabe gilt beim Einschalten der Schweizer Normalsatz (nur CH).
+    # beim Einschalten ausdruecklich anzugeben (S14-02: kein eingebauter Satz).
     vat_liable: Optional[bool] = None
     vat_rate_bps: Optional[int] = Field(default=None, ge=1, le=3000)
 

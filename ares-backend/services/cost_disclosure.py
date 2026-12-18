@@ -17,6 +17,7 @@ from sqlalchemy import text as _sql_text
 from sqlalchemy.orm import Session
 
 from core import product_evidence
+from core.reason_codes import DomainError, ReasonCode
 
 
 DEFAULT_TRANSACTION_COST_BPS = 15
@@ -270,6 +271,27 @@ def _current_target_allocation_id(db: Session, mandate: Any) -> tuple[Any, str |
     return (rows[0][0] if rows else None), None
 
 
+def mandate_currency(mandate: Any, explicit: str | None = None) -> str:
+    """Waehrung des Kostenausweises: die ausdruecklich uebergebene, sonst
+    ``mandate.base_currency``.
+
+    S14-02 (Codex H-287): fehlt sie oder ist sie kein dreistelliger
+    Waehrungscode, gibt es KEINEN Kostenausweis (typisierter Block
+    ``COST_DISCLOSURE_CURRENCY_MISSING``). Frueher wurde dann still "CHF"
+    eingesetzt -- Betraege in unbekannter Waehrung standen als Franken da.
+    """
+    raw = explicit if explicit is not None else getattr(mandate, "base_currency", None)
+    code = raw.strip().upper() if isinstance(raw, str) else ""
+    if len(code) != 3 or not code.isascii() or not code.isalpha():
+        raise DomainError(
+            ReasonCode.COST_DISCLOSURE_CURRENCY_MISSING,
+            "Kostenausweis nicht möglich: Für dieses Mandat ist keine gültige "
+            "Mandatswährung erfasst. Es wird keine Währung angenommen.",
+            http_status=409,
+        )
+    return code
+
+
 def build_cost_disclosure(
     db: Session,
     mandate: Any,
@@ -295,7 +317,7 @@ def build_cost_disclosure(
         resolve_current_recommendation_run,
     )
 
-    currency = str(getattr(mandate, "base_currency", None) or "CHF").upper().strip() or "CHF"
+    currency = mandate_currency(mandate)
 
     if target_allocation_id is _CURRENT_TA_UNSET:
         target_allocation_id, ta_problem = _current_target_allocation_id(db, mandate)
@@ -443,9 +465,7 @@ def build_cost_disclosure_for_run(
         RecommendationHolding, RecommendationPosition, RecommendationRun,
     )
 
-    currency = str(
-        currency or getattr(mandate, "base_currency", None) or "CHF"
-    ).upper().strip() or "CHF"
+    currency = mandate_currency(mandate, currency)
     latest_run = run
 
     fee_model = _parse_fee_model(getattr(latest_run, "fee_assumptions_json", None))

@@ -136,7 +136,7 @@
     var on = !!(el('fee-vat-liable') || {}).checked, rate = el('fee-vat-rate'), out = el('fee-vat-pct');
     if (!rate) return;
     rate.disabled = !on;
-    if (out) out.textContent = !on ? 'keine Mehrwertsteuer im Kostenausweis' : (rate.value === '' ? 'leer = Schweizer Normalsatz 8.1 % (810), nur für Firmen in der Schweiz' : '= ' + pct(rate.value));
+    if (out) out.textContent = !on ? 'keine Mehrwertsteuer im Kostenausweis' : (rate.value === '' ? 'Bitte den Satz Ihrer Firma erfassen – Ares setzt keinen Satz ein.' : '= ' + pct(rate.value));
   }
   function fillVat(t){
     if (!el('fee-vat-liable')) return;
@@ -148,16 +148,24 @@
     try { fillVat(await API.get('/tenants/me')); }
     catch (e) { fail(e, 'MWST-Status konnte nicht geladen werden.', el('fee-vat-status')); }
   }
+  // S14-02: eingeschaltet wird nur mit ausdruecklich erfasstem Satz gesendet --
+  // weder Maske noch Server setzen einen Satz ein. Reine Funktion (Test).
+  function vatSaveBody(on, rawRate){
+    var raw = String(rawRate == null ? '' : rawRate).trim();
+    if (!on) return {body: {vat_liable: false}};
+    if (raw === '') return {error: 'MWST-Satz fehlt: Bitte erfassen Sie den Satz Ihrer Firma in Basispunkten. Ares setzt keinen Satz ein.'};
+    if (!/^\d+$/.test(raw) || Number(raw) < 1 || Number(raw) > 3000) return {error: 'MWST-Satz: nur ganze Basispunkte von 1 bis 3000.'};
+    return {body: {vat_liable: true, vat_rate_bps: Number(raw)}};
+  }
+  window.adminVatSaveBody = vatSaveBody;
   async function saveVat(){
-    var on = el('fee-vat-liable').checked === true, raw = String(el('fee-vat-rate').value || '').trim(), status = el('fee-vat-status');
-    if (on && raw !== '' && (!/^\d+$/.test(raw) || Number(raw) < 1 || Number(raw) > 3000)) {
-      fail({message: 'MWST-Satz: nur ganze Basispunkte von 1 bis 3000.'}, 'MWST-Satz ungültig.', status); return;
-    }
+    var on = el('fee-vat-liable').checked === true, status = el('fee-vat-status');
+    var plan = vatSaveBody(on, el('fee-vat-rate').value);
+    if (plan.error) { fail({message: plan.error}, 'MWST-Satz ungültig.', status); return; }
     if (!(await confirmRisk(on ? 'Firma als mehrwertsteuerpflichtig erfassen?' : 'Mehrwertsteuer ausschalten?', on
-      ? 'Sie bestätigen, dass Ihre Firma mehrwertsteuerpflichtig ist. Neue Kostenausweise zeigen die Dienstleistungskosten netto, die Mehrwertsteuer und den Bruttobetrag. Bereits freigegebene Kostenausweise bleiben unverändert.'
+      ? 'Sie bestätigen, dass Ihre Firma mehrwertsteuerpflichtig ist und der Satz ' + pct(plan.body.vat_rate_bps) + ' (' + plan.body.vat_rate_bps + ' Basispunkte) gilt. Neue Kostenausweise zeigen die Dienstleistungskosten netto, die Mehrwertsteuer und den Bruttobetrag. Bereits freigegebene Kostenausweise bleiben unverändert.'
       : 'Neue Kostenausweise zeigen keine Mehrwertsteuer mehr. Bereits freigegebene Kostenausweise bleiben unverändert.'))) { await loadVat(); return; }
-    var body = {vat_liable: on};
-    if (on && raw !== '') body.vat_rate_bps = Number(raw);
+    var body = plan.body;
     try {
       fillVat(await API.put('/tenants/me', body));
       if (status) { status.textContent = on ? 'Gespeichert: mehrwertsteuerpflichtig.' : 'Gespeichert: nicht mehrwertsteuerpflichtig.'; status.style.color = 'var(--pos)'; }

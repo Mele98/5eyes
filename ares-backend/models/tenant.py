@@ -54,12 +54,10 @@ ALLOWED_LICENSE_STATUS = (
 
 # Default-Tenant-Marker (verwendet in Tier 1 + 3 — single-Row-Setup)
 DEFAULT_TENANT_ID = "main"
-# K-25c: Normalsatz der Schweizer MWST seit 1.1.2024 (Art. 25 Abs. 1 MWSTG),
-# in Basispunkten. Gilt nur als Vorschlag, wenn eine SCHWEIZER Firma
-# (``home_jurisdiction``) sich als steuerpflichtig erklaert und keinen eigenen
-# Satz erfasst. Fuer jedes andere Land und ohne Landangabe: kein Vorschlag.
-VAT_DEFAULT_RATE_BPS_CH = 810
-VAT_DEFAULT_RATE_BPS_BY_JURISDICTION = {"CH": VAT_DEFAULT_RATE_BPS_CH}
+# K-25c / S14-02 (Codex H-287): Ares kennt KEINEN MWST-Satz. Der Satz ist ein
+# Wert der Firma und wird nur gespeichert, wenn ihn ein Admin ausdruecklich
+# erfasst (``vat_rate_bps``); es gibt keinen eingebauten Landes- oder
+# Normalsatz und keinen Vorschlag, der ohne Eingabe uebernommen wuerde.
 
 # Presentation-Mode (HUD-Polish, 2026-08-02): rein UI-seitige "Maske" der
 # App -- Wealthmanagement zeigt zusaetzliche Depotueberwachungs-Funktionen
@@ -164,7 +162,8 @@ class Tenant(Base):
     single_person_firm = Column(Integer, nullable=False, default=0, server_default=text("0"))
     # K-25c: MWST-Status der Firma (Admin-Einstellung, auditiert). Default 0 =
     # nicht steuerpflichtig -> der Kostenausweis zeigt keine MWST-Zeile. Der
-    # Satz in Basispunkten ist nur bei vat_liable=1 gesetzt.
+    # Satz in Basispunkten ist nur bei vat_liable=1 gesetzt und stammt immer
+    # aus einer ausdruecklichen Admin-Eingabe (S14-02).
     vat_liable = Column(Integer, nullable=False, default=0, server_default=text("0"))
     vat_rate_bps = Column(Integer)
 

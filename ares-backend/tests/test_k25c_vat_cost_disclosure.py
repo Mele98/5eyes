@@ -33,7 +33,7 @@ from database import Base, get_db  # noqa: E402
 from main import app  # noqa: E402,F401 -- registriert alle ORM-Modelle
 from models.mandates import Mandate  # noqa: E402
 from models.review import AuditLog, RecommendationRun  # noqa: E402
-from models.tenant import VAT_DEFAULT_RATE_BPS_CH, Tenant  # noqa: E402
+from models.tenant import Tenant  # noqa: E402
 from models.users import User  # noqa: E402
 from schemas.cost_disclosure import CostDisclosureResponse  # noqa: E402
 from services.auth import get_current_user  # noqa: E402
@@ -208,9 +208,10 @@ def test_default_is_not_liable_and_the_setting_is_audited(api):
         assert tenant_vat_setting(s, None) is None
         assert tenant_vat_setting(s, "gibt-es-nicht") is None
 
-    resp = client.put("/tenants/me", json={"vat_liable": True})
+    # S14-02 (Codex H-287): der Satz wird ausdruecklich erfasst (synthetisch 810).
+    resp = client.put("/tenants/me", json={"vat_liable": True, "vat_rate_bps": 810})
     assert resp.status_code == 200, resp.text
-    assert (resp.json()["vat_liable"], resp.json()["vat_rate_bps"]) == (1, VAT_DEFAULT_RATE_BPS_CH) == (1, 810)
+    assert (resp.json()["vat_liable"], resp.json()["vat_rate_bps"]) == (1, 810)
     with factory() as s:
         assert tenant_vat_setting(s, "main") == {"liable": True, "rate_bps": 810}
         entry = s.query(AuditLog).filter(AuditLog.field_name == "tenant.vat").one()
@@ -229,7 +230,8 @@ def test_invalid_vat_settings_are_rejected(api):
     for body in ({"vat_rate_bps": 810}, {"vat_liable": False, "vat_rate_bps": 810},
                  {"vat_liable": True, "vat_rate_bps": 0}, {"vat_liable": True, "vat_rate_bps": 3001}):
         assert client.put("/tenants/me", json=body).status_code == 422, body
-    # Firma ausserhalb der Schweiz: kein angenommener Satz.
+    # Kein angenommener Satz, weder fuer die Schweizer noch fuer eine andere Firma.
+    assert client.put("/tenants/me", json={"vat_liable": True}).status_code == 422
     user.tenant_id = "t-de"
     assert client.put("/tenants/me", json={"vat_liable": True}).status_code == 422
     ok = client.put("/tenants/me", json={"vat_liable": True, "vat_rate_bps": 1900})
@@ -342,6 +344,6 @@ def test_app_and_report_show_the_vat_block_and_the_firm_setting():
         assert text in master
     policy = (FRONTEND_DIR / "admin-house-policy.js").read_text(encoding="utf-8")
     assert "Unsere Firma ist mehrwertsteuerpflichtig" in policy
-    assert "API.put('/tenants/me', body)" in policy and "vat_liable: on" in policy
+    assert "API.put('/tenants/me', body)" in policy and "vat_liable: true, vat_rate_bps: Number(raw)" in policy
     page = (FRONTEND_DIR / "reporting" / "src" / "pages" / "Kostenausweis.tsx").read_text(encoding="utf-8")
     assert "<VatBlock vat={data.vat} currency={currency} />" in page
