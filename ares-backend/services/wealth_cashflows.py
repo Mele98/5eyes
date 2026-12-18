@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, asdict
-from typing import Optional
+from typing import ClassVar, Optional
 
 from core.property_gate import mortgage_projection_enabled, mortgages_without_interest_rate
 from core.reason_codes import DomainError, ReasonCode
@@ -557,9 +557,16 @@ class ReportWealthTaxContract:
     zehntausende Zielfunktions-Auswertungen); der Bericht bestimmt den Satz
     je Pfad am eigenen Pfadvermoegen (exakt, ~1.6 us je Aufruf). Fuer die
     ausgelieferten Pauschal-Regime (CH-Kantone, DE, Generic) ist der Satz
-    vermoegensunabhaengig -- beide Wege sind dann identisch; erst ein
-    progressives Plugin-Regime liesse sie auseinanderlaufen, und dann ist der
-    Pfad-Satz der genauere.
+    vermoegensunabhaengig -- beide Wege sind dann identisch.
+
+    Progressives Regime (Auflage Codex H-284 / H-287, A-9): haengt der Satz
+    vom Vermoegen ab, weichen Median und Quantile des Berichts von der
+    Steuerrechnung des Solvers ab. Der Vertrag weist das dann NICHT als
+    solveridentisch aus: ``rate_is_wealth_independent()`` prueft das Regime
+    selbst (kein Vertrauen in einen Klassennamen), ``basis_id()`` traegt den
+    Zusatz ``_rate_differs_from_optimizer`` und ``disclosure()`` nennt die
+    Abweichung statt «mit derselben Steuerbasis». Ein gemeinsames Verfahren
+    fuer progressive Tarife ist nicht vereinbart.
     """
 
     tax_regime: object
@@ -640,8 +647,43 @@ class ReportWealthTaxContract:
                 remaining *= 1.0 - rate_bps / 10000.0
         return wealth - remaining
 
+    # Probe-Vermoegen (Rappen) fuer ``rate_is_wealth_independent``: 100'000,
+    # 1 Mio., 10 Mio., 100 Mio., 1 Mrd. -- der Bereich, in dem ein Tarif
+    # Stufen haben kann.
+    _RATE_PROBE_WEALTH_RAPPEN: ClassVar[tuple[int, ...]] = (
+        10_000_000, 100_000_000, 1_000_000_000, 10_000_000_000, 100_000_000_000,
+    )
+
+    def rate_is_wealth_independent(self) -> bool:
+        """Ist der Vermoegenssteuersatz des Regimes in jedem Jahr des Vertrags
+        vom Vermoegen unabhaengig (Pauschalsatz)? Nur dann rechnen Bericht
+        (Satz je Pfad) und Solver (ein Satz am Median) dieselbe Steuer.
+
+        Geprueft am Regime selbst, je Jahr der Ruhestandsserie bzw. der
+        Steuerscheiben, an fuenf Vermoegen. Jeder Fehler der Probe und jede
+        Abweichung heisst ``False`` (fail-closed: keine Identitaetsaussage)."""
+        regime = self.tax_regime
+        if not getattr(regime, "supports_wealth_tax", False):
+            return True
+        years = max(
+            1, len(self.is_retired_series),
+            len(self.target_replaced_tax_series_rappen), len(self.current_replaced_tax_series_rappen),
+        )
+        try:
+            for year_index in range(years):
+                rates = {
+                    round(float(regime.annual_wealth_tax(self.tax_context(year_index, wealth)).effective_bps), 9)
+                    for wealth in self._RATE_PROBE_WEALTH_RAPPEN
+                }
+                if len(rates) != 1:
+                    return False
+        except Exception:  # noqa: BLE001 -- unpruefbar ist nicht identisch
+            return False
+        return True
+
     def basis_id(self) -> str:
-        return f"per_path_rate_{type(self.tax_regime).__name__}"
+        base = f"per_path_rate_{type(self.tax_regime).__name__}"
+        return base if self.rate_is_wealth_independent() else f"{base}_rate_differs_from_optimizer"
 
     def disclosure(self) -> str:
         # Steuersitz-Kennung und Pauschalsatz statt display_name (der ist
@@ -654,14 +696,24 @@ class ReportWealthTaxContract:
                 f"{float(rate) / 100:.2f} % p. a." if isinstance(rate, (int, float)) and rate > 0 else "",
             ) if part
         )
-        return (
+        head = (
             "Erfolgsquoten, Deckungsgrad, Vermögensfächer und Verzehr der "
             "Pfadsimulation verstehen sich nach der modellierten "
             f"Vermögenssteuer{f' ({detail})' if detail else ''}: sie wird jedes "
             "Jahr nach der Wertentwicklung auf dem positiven Vermögen des "
-            "jeweiligen Pfads abgezogen – mit derselben Steuerbasis, unter der "
-            "die Strategie optimiert wurde. Die Steuer auf Vermögen ausserhalb "
-            "der Simulation bleibt als Ausgabe im Cashflow."
+            "jeweiligen Pfads abgezogen"
+        )
+        tail = " Die Steuer auf Vermögen ausserhalb der Simulation bleibt als Ausgabe im Cashflow."
+        if self.rate_is_wealth_independent():
+            return f"{head} – mit derselben Steuerbasis, unter der die Strategie optimiert wurde.{tail}"
+        # Progressiver Tarif: keine Identitaetsaussage (Auflage Codex, A-9).
+        return (
+            f"{head}. Der Steuersatz dieses Tarifs hängt vom Vermögen ab: die "
+            "Pfadsimulation bestimmt ihn je Pfad, die Optimierung der Strategie "
+            "je Jahr einheitlich am mittleren Pfad. Die Steuerrechnung der "
+            "Pfadsimulation ist deshalb nicht mit jener der Optimierung "
+            "identisch; Median und Bandbreiten können abweichen."
+            f"{tail}"
         )
 
 
