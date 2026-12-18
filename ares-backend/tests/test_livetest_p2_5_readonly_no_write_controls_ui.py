@@ -57,8 +57,46 @@ ADVISOR_SEES = {
     "cf": ["[x-click=\"om('m-nz')\"]", ".cf-row[data-cfid] .btn-ico.e"],
     "rp": ["[x-click*='openOverrideModal']"],
     "al": ["[x-click*='openMandateSettingsModal']"],
-    "po": ["#btn-po-finalize", "#btn-po-live-prices"],
+    # UX-06 (#1043): "Finalisieren" erscheint nur im Zustand Entwurf (portfolio-state.js);
+    # im kombinierten Stand steht der Knopf ohne Entwurf fuer niemanden da. Darum hier
+    # die eigene Probe FINALIZE_AS_IN_DRAFT, die in beiden Staenden gilt (Codex H-287).
+    "po": ["#btn-po-live-prices"],
 }
+# portfolio-state.js zeigt den Knopf im Entwurf ueber style.display = ''. Genau das
+# stellt die Probe in einem Schritt nach (kein Neuaufbau dazwischen): der Berater
+# sieht ihn dann, "Lesend" wegen der Rollenregel (display:none !important) nicht.
+FINALIZE_AS_IN_DRAFT = """(() => {
+  const b = document.querySelector('main.content .page.active #btn-po-finalize');
+  if (!b) return null;
+  const before = b.style.display;
+  b.style.display = '';
+  const shown = b.getClientRects().length > 0 && getComputedStyle(b).visibility !== 'hidden';
+  b.style.display = before;
+  return shown;
+})()"""
+# Codex H-287 (#1043 x #1046 x #1047): neu eingefuegte und nachgeladene Knoepfe. Die
+# Rollenregel ist eine CSS-Regel und muss darum auch Knoepfe treffen, die erst nach
+# dem Rollenwechsel in die Seite kommen (Neuaufbau einer Liste, Aufgabenblock,
+# spaeter geladenes Modul). Die Probe haengt solche Knoepfe an die aktive Seite,
+# meldet die sichtbaren und raeumt wieder auf. Kein Klick, kein Schreibaufruf.
+LATE_BUTTONS = """(() => {
+  const host = document.querySelector('main.content .page.active');
+  const box = document.createElement('div');
+  box.id = 'p25-late-box';
+  const add = (label, build) => { const b = build(); b.setAttribute('data-p25-late', label); box.appendChild(b); };
+  const btn = (text) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-p'; b.textContent = text; return b; };
+  add('x-click save', () => { const b = btn('Speichern'); b.setAttribute('x-click', 'saveLateProbe()'); return b; });
+  add('x-click om', () => { const b = btn('Erfassen'); b.setAttribute('x-click', "om('m-nz')"); return b; });
+  add('zeile bearbeiten', () => { const r = document.createElement('div'); r.className = 'wr'; r.setAttribute('data-posid', 'late');
+    const b = btn('B'); b.className = 'btn-ico e'; r.appendChild(b); return r; });
+  add('neutral', () => btn('Ansehen'));
+  host.appendChild(box);
+  const seen = Array.from(box.querySelectorAll('button')).filter((b) => b.getClientRects().length > 0
+    && getComputedStyle(b).visibility !== 'hidden').map((b) => (b.closest('[data-p25-late]')).getAttribute('data-p25-late'));
+  box.remove();
+  return seen;
+})()"""
+LATE_WRITE = ["x-click save", "x-click om", "zeile bearbeiten"]
 STEPS = ["sd", "vg", "cf", "rp", "al", "po", "rv"]
 
 
@@ -271,6 +309,9 @@ def test_readonly_is_offered_no_write_control(server):
                 _go(page, step)
                 missing += [f"{step}: {s}" for s in selectors if not _visible(page, s)]
             assert not missing, "Berater sieht erwartete Knoepfe nicht:\n" + "\n".join(missing)
+            _go(page, "po")
+            assert page.evaluate(FINALIZE_AS_IN_DRAFT) is True, "Berater saehe Finalisieren im Entwurf nicht"
+            assert page.evaluate(LATE_BUTTONS) == LATE_WRITE + ["neutral"], "Gegenprobe nachgeladene Knoepfe"
             page.close()
 
             page = browser.new_page(viewport={"width": 1280, "height": 800})
@@ -283,6 +324,12 @@ def test_readonly_is_offered_no_write_control(server):
                 _go(page, step)
                 shown += [f"{step}: {s}" for s in selectors if _visible(page, s)]
             assert not shown, "Lesend sieht Schreibknoepfe:\n" + "\n".join(shown)
+            for step in ("po", "vg", "sd"):
+                _go(page, step)
+                if step == "po":
+                    assert page.evaluate(FINALIZE_AS_IN_DRAFT) is False, "Lesend saehe Finalisieren im Entwurf"
+                # nachgeladene Schreibknoepfe bleiben verborgen, der neutrale Knopf sichtbar
+                assert page.evaluate(LATE_BUTTONS) == ["neutral"], f"Lesend sieht nachgeladene Schreibknoepfe ({step})"
             # (b) Orakel: kein sichtbarer Knopf loest einen Schreibaufruf aus.
             writes = []
             clicked = 0
