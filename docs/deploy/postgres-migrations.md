@@ -71,3 +71,9 @@ ALEMBIC_DATABASE_URL_OVERRIDE="postgresql://user:pw@host/db" python -m alembic c
 `ALEMBIC_DATABASE_URL_OVERRIDE` ist nur zum gezielten Überschreiben da (Tests,
 Diagnose gegen eine andere Instanz als die konfigurierte). Im normalen
 Produktionsbetrieb läuft alles automatisch über `init_db()` beim App-Start.
+
+**Serverprofil (Selbstbetrieb durch ein Institut, H-226 B1):** Mit
+`SERVER_PROFILE=true` migriert der App-Start nie. Die Migration läuft
+ausschliesslich als eigener Deployment-Job `scripts/server_migrate.py`
+(`PROCESS_ROLE=migrator`, Owner-/Migrator-Verbindung); Web und Worker prüfen
+nur. Details: `docs/bank/README.md`.
