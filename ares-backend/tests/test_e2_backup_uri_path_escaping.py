@@ -94,13 +94,17 @@ def test_live_database_in_folder_with_hash_is_backed_up(tmp_path: Path):
 
 
 @pytest.mark.skipif(os.name == "nt", reason="'?' ist unter Windows in Dateinamen nicht erlaubt")
-def test_question_mark_in_the_path(tmp_path: Path):
+def test_question_mark_in_the_path_stays_refused_by_the_owner_guard(tmp_path: Path):
+    """Ein ``?`` im Pfad verweigert der Owner-Schutz grundsaetzlich (Geraete-
+    Namensraum, fail-closed) -- schon vor jedem Oeffnen. Die Maskierung aendert
+    daran nichts; die URI-Form fuer ``?`` prueft ``test_uri_builder_...``."""
+    from core.db_location import OwnerDatabaseRefused
+
     src = tmp_path / "live" / "ares.db"
     _seed(src, 5)
-    result = backup_database(tmp_path / "wo?mode=rwc", source_db_path=src)
-    target = tmp_path / "pc2" / "ares.db"
-    restore_database(result.path, target_db_path=target)
-    assert _count(target) == 5
+    with pytest.raises(OwnerDatabaseRefused):
+        backup_database(tmp_path / "wo?mode=rwc", source_db_path=src)
+    assert _count(src) == 5
 
 
 def test_uri_builder_escapes_and_handles_unc():
