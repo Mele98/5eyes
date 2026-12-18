@@ -59,3 +59,37 @@ def admit():
     finally:
         with _lock:
             _in_flight -= 1
+
+
+# E4-5 (Audit H-284, Lastprobe E-4): recommendations/generate ist ebenfalls
+# reine Rechenzeit unter dem GIL und haelt seine DB-Verbindung waehrend des
+# ganzen Laufs. Ohne Schranke belegten 16 parallele Laeufe den ganzen
+# Verbindungspool (p95 61 s). Gleicher Mechanismus, aber EIGENER Zaehler und
+# eigene Grenze (settings.recommendation_max_concurrent): ein voller
+# Solver sperrt keine Empfehlungslaeufe aus und umgekehrt.
+_recommendation_in_flight = 0
+
+
+@contextmanager
+def admit_recommendation():
+    """Reserviert einen Slot fuer einen Empfehlungslauf oder lehnt mit 429 ab.
+
+    Wie admit(): als ALLERERSTES im Endpoint, vor jedem Datenladen.
+    """
+    global _recommendation_in_flight
+    with _lock:
+        if _recommendation_in_flight >= max(settings.recommendation_max_concurrent, 1):
+            raise HTTPException(
+                status_code=429,
+                detail=(
+                    "Zu viele gleichzeitige Empfehlungsläufe – bitte kurz "
+                    "warten und erneut versuchen."
+                ),
+                headers={"Retry-After": str(_RETRY_AFTER_SECONDS)},
+            )
+        _recommendation_in_flight += 1
+    try:
+        yield
+    finally:
+        with _lock:
+            _recommendation_in_flight -= 1
