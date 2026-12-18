@@ -52,7 +52,13 @@ for _path in (str(BACKEND_ROOT), str(BACKEND_ROOT / "tests")):
 from tests.test_postgres_mandate_evidence_tenant_boundary_live import _qi, _scoped_url  # noqa: E402
 
 NOW = "2026-12-18T09:00:00.000Z"
-TODAY = date.today().isoformat()
+
+
+def _today() -> str:
+    """Heute -- die Freigabe verlangt einen heute wirksamen Annahmensatz."""
+    return date.today().isoformat()
+
+
 ADMIN = "k26-pg-admin"
 INDEX_SQL = (
     "CREATE UNIQUE INDEX IF NOT EXISTS ux_cma_one_current "
@@ -129,7 +135,7 @@ def _race(pg, request, *, name: str, winner_commits: bool):
     winner = engine.connect()
     try:
         transaction = winner.begin()
-        winner.execute(INSERT_CMA, {"id": winner_id, "name": name, "valid_from": TODAY, "is_current": 1,
+        winner.execute(INSERT_CMA, {"id": winner_id, "name": name, "valid_from": _today(), "is_current": 1,
                                     "jurisdiction": "AT", "created_by": ADMIN, "now": NOW})
         worker = threading.Thread(target=lambda: result.update(response=request()), daemon=True)
         worker.start()
@@ -159,7 +165,7 @@ def test_real_postgres_reports_the_index_by_name(pg):
     from services.jurisdiction.resolve import is_current_cma_name_violation
 
     engine = pg["engine"]
-    row = {"name": "K26 Doppelt", "valid_from": TODAY, "is_current": 1, "jurisdiction": "AT",
+    row = {"name": "K26 Doppelt", "valid_from": _today(), "is_current": 1, "jurisdiction": "AT",
            "created_by": ADMIN, "now": NOW}
     with engine.begin() as conn:
         conn.execute(INSERT_CMA, {"id": "k26-a", **row})
@@ -181,7 +187,7 @@ def test_parallel_new_assumption_set_with_the_same_name_is_a_conflict(pg):
     client, name = pg["client"], "K26 Rennen neu"
     response, winner_id = _race(pg, lambda: client.put(
         "/capital-market-assumptions", params={"jurisdiction": "DE"},
-        json={"assumption_set_name": name, "valid_from": TODAY, "equity_intl_return_bps": 500},
+        json={"assumption_set_name": name, "valid_from": _today(), "equity_intl_return_bps": 500},
     ), name=name, winner_commits=True)
     assert response.status_code == 409, response.text
     assert "bereits eine andere Version aktuell" in response.json()["detail"]
@@ -192,7 +198,7 @@ def test_parallel_new_assumption_set_with_the_same_name_is_a_conflict(pg):
 def test_parallel_approval_of_a_candidate_with_the_same_name_is_a_conflict(pg):
     client, name = pg["client"], "K26 Rennen Freigabe"
     with pg["engine"].begin() as conn:
-        conn.execute(INSERT_CMA, {"id": "k26-kandidat", "name": name, "valid_from": TODAY, "is_current": 0,
+        conn.execute(INSERT_CMA, {"id": "k26-kandidat", "name": name, "valid_from": _today(), "is_current": 0,
                                   "jurisdiction": "DE", "created_by": ADMIN, "now": NOW})
     response, winner_id = _race(
         pg, lambda: client.post("/capital-market-assumptions/k26-kandidat/approve"),
@@ -212,7 +218,7 @@ def test_request_succeeds_when_the_other_transaction_rolls_back(pg):
     client, name = pg["client"], "K26 Rennen abgebrochen"
     response, winner_id = _race(pg, lambda: client.put(
         "/capital-market-assumptions", params={"jurisdiction": "DE"},
-        json={"assumption_set_name": name, "valid_from": TODAY, "equity_intl_return_bps": 500},
+        json={"assumption_set_name": name, "valid_from": _today(), "equity_intl_return_bps": 500},
     ), name=name, winner_commits=False)
     assert response.status_code == 200, response.text
     assert _current(pg["engine"], name) == [response.json()["id"]]
