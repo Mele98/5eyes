@@ -34,8 +34,9 @@ Geprueft und entschieden:
     und unterschaetzt es um das Reservekonto (zudem laege SOLL sonst um ``E``
     unter IST, das die Reserve mitsimuliert -- die kuenstliche Differenz, die
     RESERVE-FUNDING-LEDGER-001 beseitigt hat). Der Solver wird hier NICHT
-    geaendert; ``test_wealth_goal_counts_in_scope_reserve_solver_does_not``
-    pinnt die Differenz.
+    geaendert. B2 (Codex H-285/H-287): die Differenz ist ein offener Defekt,
+    kein Sollzustand -- ``test_wealth_goal_counts_in_scope_reserve_in_solver_and_report``
+    behauptet die Paritaet und ist bis A-11 (PR #1082) ``xfail(strict)``.
 
 Fall: 1 Mio. Liquiditaet, davon 200'000 externe Reserve (SOLL investiert
 800'000), 0 % Rendite, 10 Jahre.
@@ -220,23 +221,45 @@ def test_total_wealth_goal_before_the_release_of_a_lower_ranked_tranche():
 # ---------------------------------------------------------------------------
 
 
-def test_wealth_goal_counts_in_scope_reserve_solver_does_not():
+@pytest.mark.xfail(
+    strict=True,
+    reason="B2 (Codex H-285/H-287): Solver misst das Vermoegensziel auf A - E ohne das Reservekonto "
+    "des eigenen Scopes (0 %), der Bericht mit (100 %). Offener Defekt, kein Sollzustand; "
+    "behoben in A-11 (PR #1082) -- dort faellt diese Markierung weg.",
+)
+def test_wealth_goal_counts_in_scope_reserve_in_solver_and_report():
     """Vermoegensziel 900'000 Ende 2028, 200'000 dauerhafter Mindestbestand.
     Bericht: 800'000 investiert + 200'000 Reservekonto = 1 Mio. -> erreicht.
-    Solver: misst auf ``A - E`` = 800'000 -> nicht erreicht. Bewusst NICHT
-    angeglichen (siehe Modul-Docstring, Punkt c); dieser Test haelt die
-    Differenz fest, bis der Solver-Vertrag entschieden ist."""
+    Soll: Solver und Bericht urteilen gleich. Am Stand dieses PR misst der
+    Solver ``A - E`` = 800'000 -> 0 %.
+
+    B2 (Codex H-285/H-287): frueher pinnte dieser Test die Differenz
+    (Bericht 100 %, Solver 0 %) als gruenen Zustand und konservierte damit
+    den Widerspruch. Jetzt behauptet er die Paritaet und ist als erwarteter
+    Fehlschlag markiert (strict: wird der Solver angeglichen, ohne die
+    Markierung zu entfernen, ist der Test rot)."""
     goals = [_wealth_2028()]
     ledger = _floor_ledger()
     solver_pct, path, liability = _solver(goals, "familie", releases={})
-    assert solver_pct == 0.0 and int(path[liability.target_year_index]) == 800_000_00
     result = _run(goals, ledger=ledger)
     row = _row(result, "familie")
+    # Berichtsseite (unabhaengig vom Solver, weiterhin hart geprueft):
     assert row["success_rate_pct"] == 100
     assert row["projected_value_p50_rappen"] == START
     # IST simuliert die Reserve mit: gleiche wirtschaftliche Basis wie SOLL.
     assert _row(result, "familie", "current_goal_summaries")["projected_value_p50_rappen"] == START
-    assert row["projected_value_p50_rappen"] - int(path[liability.target_year_index]) == RESERVE
+    # Paritaet Solver = Bericht: Erreichung und Vermoegen im Zieljahr.
+    assert solver_pct == row["success_rate_pct"]
+    assert int(path[liability.target_year_index]) == row["projected_value_p50_rappen"]
+
+
+def test_report_side_of_the_in_scope_reserve_case_is_checked_without_the_solver():
+    """Die Berichtswerte des B2-Falls haengen nicht an der xfail-Markierung."""
+    result = _run([_wealth_2028()], ledger=_floor_ledger())
+    row = _row(result, "familie")
+    assert row["success_rate_pct"] == 100
+    assert row["projected_value_p50_rappen"] == START
+    assert _row(result, "familie", "current_goal_summaries")["projected_value_p50_rappen"] == START
 
 
 def test_without_external_reserve_nothing_changes():
