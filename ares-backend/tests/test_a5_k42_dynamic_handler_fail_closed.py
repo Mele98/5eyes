@@ -19,7 +19,12 @@ beweisen kann:
 * berechnete Zuweisungen ``el[ausdruck] = …``, wenn der Schluessel ``on*``/``x-*``
   ist oder enthaelt, oder der Wert eine Funktion (Funktionsausdruck, Pfeil,
   Name einer Funktion der Positivliste, Name nach Handler-Art) ist,
-  oder das Ziel nach DOM-Element benannt ist (``el``, ``btn``, ``…El`` …);
+  oder das Ziel nach DOM-Element benannt ist (``el``, ``btn``, ``…El`` …),
+  oder -- R2-01 -- das Ziel nicht nachweislich ein Datenobjekt ist: bewiesen ist
+  nur ein einfacher Name, der im selben Geltungsbereich als Objekt-/Array-Literal
+  angelegt, nie Parameter und nie anders belegt ist, oder ein Wert, der keine
+  Funktion und kein Text sein kann (Literal ``{``/``[``, Zahl, ``true``/``false``/
+  ``null``, ``!…``, ``Math.…``/``Number(…)``). Der Variablenname spielt keine Rolle;
 * ``.on<ereignis> = 'text'`` (Text-Handler, von der CSP blockiert);
 * ``Reflect.set``/``Reflect.defineProperty``/``Object.defineProperty``/
   ``__defineSetter__`` mit nicht-literalem oder ``on*``/``x-*``-Schluessel,
@@ -29,8 +34,12 @@ beweisen kann:
 * String-Bausteine, die einen Attributnamen ``x-…``/``on…`` erst zusammensetzen
   (``'x-' + typ``, ```x-${typ}```).
 
-Was davon bewusst so ist, steht in ``ALLOWLIST`` mit Begruendung; ein Eintrag,
-der keine Stelle mehr trifft, laesst den Test ebenfalls scheitern.
+Was davon bewusst so ist, steht in ``ALLOWLIST`` mit Begruendung. Jede Ausnahme
+ist an Datei, umschliessende Funktion, Regel, den exakten Wortlaut der Zeile und
+die erwartete Trefferzahl gebunden (R2-01): dieselbe Zeile an einer zweiten
+Stelle -- in einer anderen Funktion oder ein zweites Mal in derselben -- ist nicht
+gedeckt, und ein Eintrag, der seine Trefferzahl nicht mehr erreicht, laesst den
+Test ebenfalls scheitern.
 Positivkontrollen beweisen fuer jede Form, dass der Scanner sie meldet.
 """
 from __future__ import annotations
@@ -50,25 +59,106 @@ DISPATCHER = (FRONT / "ares-actions.js").read_text(encoding="utf-8")
 ALLOWED = set(re.findall(r'^    "([^"]+)"', DISPATCHER, re.M))
 
 HANDLER_NAME = re.compile(r"^(?:on[a-z]|x-)", re.I)
-# Ausnahmen: (Datei, Regel, Textausschnitt der Fundzeile) -> Begruendung.
-ALLOWLIST: dict[tuple[str, str, str], str] = {
-    ("advisor-closing.js", "DYNAMIC_ATTR_NAME", "else node.setAttribute(k, attrs[k]);"):
-        "Hilfsfunktion el(tag, attrs): Schluessel kommen aus Objektliteralen der Aufrufer; "
-        "ein x-*/on*-Schluessel in einem Objektliteral wird von OBJECT_LITERAL_HANDLER_KEY gemeldet.",
-    ("dual-control.js", "DYNAMIC_ATTR_NAME", "node.setAttribute(k, attrs[k]);"):
-        "Hilfsfunktion el(tag, text, attrs): wie advisor-closing.js.",
-    ("universe-readiness.js", "DYNAMIC_ATTR_NAME", "else node.setAttribute(k, attrs[k]);"):
-        "Hilfsfunktion el(tag, attrs, text): wie advisor-closing.js.",
-    ("ares-actions.js", "DYNAMIC_ATTR_NAME_IN_STRING", "el['on' + type]"):
-        "Verteiler liest (typeof-Pruefung), schreibt keinen Handler.",
-    ("ares-actions.js", "DYNAMIC_ATTR_NAME_IN_STRING", "el.getAttribute('x-' + type)"):
-        "Verteiler liest das x-<ereignis>-Attribut, schreibt keins.",
-    ("ares-actions.js", "DYNAMIC_ATTR_NAME_IN_STRING", "el.hasAttribute('x-' + ev.type)"):
-        "Verteiler prueft das x-<ereignis>-Attribut, schreibt keins.",
-    ("hud-calm.js", "COMPUTED_HANDLER_KEY", "footerClicks[b.getAttribute('x-click')] = true;"):
-        "Liest den x-click-Text nur als Schluessel einer lokalen Zaehltabelle (Doppelknopf-Erkennung), schreibt keinen Handler.",
-    ("ares-main-12.js", "COMPUTED_ELEMENT_PROPERTY", "if(res[key]!=null)target[key]=res[key];"):
-        "target ist ein Risikoprofil-Datensatz (strategyState.currentRisk/.risk), key aus fester Liste von Signatur-Feldern.",
+# Ausnahmen: (Datei, Funktion, Regel, exakte Fundzeile) -> (erwartete Trefferzahl, Begruendung).
+# Funktion = innerste benannte Funktion um die Fundstelle ("<Datei>" auf oberster Ebene);
+# Fundzeile = ganze Quellzeile, Leerraum zusammengezogen (Gleichheit, kein Teiltext).
+ALLOWLIST: dict[tuple[str, str, str, str], tuple[int, str]] = {
+    ('advisor-closing.js', 'el', 'DYNAMIC_ATTR_NAME',
+     "else node.setAttribute(k, attrs[k]);"):
+        (1, "Hilfsfunktion el(tag, attrs): Schluessel kommen aus Objektliteralen der Aufrufer; ein x-*/on*-Schluessel in einem Objektliteral wird von OBJECT_LITERAL_HANDLER_KEY gemeldet."),
+    ('dual-control.js', 'el', 'DYNAMIC_ATTR_NAME',
+     "Object.keys(attrs || {}).forEach(function(k){ node.setAttribute(k, attrs[k]); });"):
+        (1, "Hilfsfunktion el(tag, text, attrs): wie advisor-closing.js."),
+    ('universe-readiness.js', 'el', 'DYNAMIC_ATTR_NAME',
+     "if (k === 'style') node.style.cssText = attrs[k]; else node.setAttribute(k, attrs[k]);"):
+        (1, "Hilfsfunktion el(tag, attrs, text): wie advisor-closing.js."),
+    ('ares-actions.js', 'run', 'DYNAMIC_ATTR_NAME_IN_STRING',
+     "if (typeof el['on' + type] === 'function') return false;"):
+        (1, "Verteiler liest (typeof-Pruefung), schreibt keinen Handler."),
+    ('ares-actions.js', 'run', 'DYNAMIC_ATTR_NAME_IN_STRING',
+     "var code = el.getAttribute('x-' + type);"):
+        (1, "Verteiler liest das x-<ereignis>-Attribut, schreibt keins."),
+    ('ares-actions.js', 'onBubbling', 'DYNAMIC_ATTR_NAME_IN_STRING',
+     "if (el.hasAttribute('x-' + ev.type) && run(el, ev.type, ev)) break;"):
+        (1, "Verteiler prueft das x-<ereignis>-Attribut, schreibt keins."),
+    ('ares-actions.js', 'onTargetOnly', 'DYNAMIC_ATTR_NAME_IN_STRING',
+     "if (el && el.nodeType === 1 && el.hasAttribute('x-' + ev.type)) run(el, ev.type, ev);"):
+        (1, "Verteiler prueft das x-<ereignis>-Attribut, schreibt keins."),
+    ('hud-calm.js', 'markDuplicates', 'COMPUTED_HANDLER_KEY',
+     "footerClicks[b.getAttribute('x-click')] = true;"):
+        (1, "Liest den x-click-Text nur als Schluessel einer lokalen Zaehltabelle (Doppelknopf-Erkennung), schreibt keinen Handler."),
+    ('ares-main-12.js', 'signRiskProfile', 'COMPUTED_ELEMENT_PROPERTY',
+     "if(res[key]!=null)target[key]=res[key];"):
+        (1, "target ist ein Risikoprofil-Datensatz (strategyState.currentRisk/.risk), key aus fester Liste von Signatur-Feldern."),
+    ('ares-main-09.js', 'buildQT', 'COMPUTED_WRITE_UNPROVEN_TARGET',
+     "allocationBandBaseline[bucket]=baseline;"):
+        (1, "allocationBandBaseline ist eine Modulvariable, die nur mit {} belegt wird (Bandbreiten-Ausgangswerte je Anlageklasse); baseline ist ein Zahlen-Datensatz."),
+    ('ares-main-09.js', 'buildQT', 'COMPUTED_WRITE_UNPROVEN_TARGET',
+     "if(Object.keys(override).length)allocationBandStoredOverrides[bucket]=override;"):
+        (1, "allocationBandStoredOverrides ist eine Modulvariable, die nur mit {} belegt wird; override ist ein Datensatz aus min/target/max."),
+    ('ares-main-09.js', 'computeBandEditorValidation', 'COMPUTED_WRITE_UNPROVEN_TARGET',
+     "rows[bucket].shown[field]=parsed;"):
+        (1, "rows ist das lokale Objektliteral der Pruefung (var rows={}), .shown ein dort angelegtes Objektliteral; parsed ist eine Zahl."),
+    ('ares-main-09.js', 'computeManualTargetSaveValidation', 'COMPUTED_WRITE_UNPROVEN_TARGET',
+     "values[bucket][field]=parsed;"):
+        (1, "values ist das lokale Objektliteral (var values={}), values[bucket] wird unmittelbar davor als {} angelegt; parsed ist eine Zahl."),
+    ('ares-main-09.js', 'bandHouseDeviationsFromModal', 'COMPUTED_WRITE_UNPROVEN_TARGET',
+     "values[bucket][field]=parseBandPercentInput(input.value);"):
+        (1, "values ist ein lokales Objektliteral, values[bucket] wird unmittelbar davor als {} angelegt; der Wert ist eine geparste Zahl."),
+    ('ares-main-12.js', 'adminIsPSD', 'COMPUTED_WRITE_UNPROVEN_TARGET',
+     "L[i][j] = (L[j][j] > 1e-12) ? sum / L[j][j] : 0;"):
+        (1, "L ist die lokale Zahlenmatrix der Cholesky-Zerlegung (Korrelationspruefung), i/j sind Schleifenzaehler."),
+    ('ares-main-12.js', 'adminLoadFundDrafts', 'COMPUTED_WRITE_UNPROVEN_TARGET',
+     "adminFundSearchState.drafts[String(d.product_id)] = d;"):
+        (1, "adminFundSearchState.drafts ist ein Objektliteral des Modulzustands (Entwuerfe je Produkt-ID); d ist eine Zeile der API-Antwort."),
+    ('ares-main-12.js', 'computeAdminPolicyValidation', 'COMPUTED_WRITE_UNPROVEN_TARGET',
+     "if(parsed.ok) r.bps[f.field] = parsed.bps;"):
+        (1, "r ist das lokale Ergebnisliteral je Zeile ({bps:{}, fieldErrors:{} ...}); der Wert ist eine Zahl."),
+    ('ares-main-12.js', 'computeAdminPolicyValidation', 'COMPUTED_WRITE_UNPROVEN_TARGET',
+     "r.fieldErrors[bk.key+'_max_bps'] = 'Maximum unter dem Minimum.';"):
+        (1, "r.fieldErrors ist ein Objektliteral des lokalen Ergebnisses; der Wert ist ein Anzeigetext der Pruefung, kein Attribut."),
+    ('ares-main-12.js', 'computeAdminPolicyValidation', 'COMPUTED_WRITE_UNPROVEN_TARGET',
+     "if(!r.fieldErrors[bk.key+'_target_bps']) r.fieldErrors[bk.key+'_target_bps'] = 'Summe der Ziele ≠ 100 %.';"):
+        (1, "r.fieldErrors ist ein Objektliteral des lokalen Ergebnisses; der Wert ist ein Anzeigetext der Pruefung, kein Attribut."),
+    ('ares-main-12.js', 'err', 'COMPUTED_WRITE_UNPROVEN_TARGET',
+     "r.fieldErrors[field] = r.fieldErrors[field] ? r.fieldErrors[field] + ' ' + msg : msg;"):
+        (1, "Lokale Hilfsfunktion err(field, msg) in computeAdminPolicyValidation: schreibt Anzeigetexte in das Ergebnisliteral r.fieldErrors."),
+    ('ares-main-12.js', 'collectKeTable', 'COMPUTED_WRITE_UNPROVEN_TARGET',
+     "result[row][col]=cb.checked?1:0;"):
+        (1, "result ist die lokale Zahlenmatrix der Kenntnis-/Erfahrungstabelle; der Wert ist 0 oder 1."),
+    ('ares-main-12.js', 'mergeAllocationPreferences', 'COMPUTED_WRITE_UNPROVEN_TARGET',
+     "merged[section]=Object.assign({},merged[section]||{},incoming[section]);"):
+        (1, "merged ist eine JSON-Kopie der Praeferenzen (cloneJSON); der Wert ist ein frisches Objektliteral."),
+    ('ares-main-12.js', 'collectBandOverridesFromModal', 'COMPUTED_WRITE_UNPROVEN_TARGET',
+     "overrides[bucket][field]=parsed;"):
+        (1, "overrides ist ein lokales Objektliteral (var overrides={}), overrides[bucket] wird davor als {} angelegt; parsed ist eine Zahl."),
+    ('ares-main-12.js', 'fanSpreadLabelYs', 'COMPUTED_WRITE_UNPROVEN_TARGET',
+     "for(k=0;k<out.length;k++){out[k]=(k===0)?Math.max(out[k],top):Math.max(out[k],out[k-1]+gap);}"):
+        (1, "out ist ein lokales Zahlen-Array (Beschriftungshoehen des Faecherdiagramms), k ein Schleifenzaehler."),
+    ('ares-main-12.js', 'fanSpreadLabelYs', 'COMPUTED_WRITE_UNPROVEN_TARGET',
+     "for(k=out.length-1;k>=0;k--){out[k]=(k===out.length-1)?Math.min(out[k],bottom):Math.min(out[k],out[k+1]-gap);}"):
+        (1, "out ist ein lokales Zahlen-Array (Beschriftungshoehen des Faecherdiagramms), k ein Schleifenzaehler."),
+    ('kn3-ui.js', 'wrap', 'COMPUTED_WRITE_UNPROVEN_TARGET',
+     "window[name] = w;"):
+        (1, "Umhuellt eine vorhandene globale Funktion (typeof-Pruefung, Hook-Marke) unter demselben Namen; die Namen stehen als Literale in den Aufrufen von wrap() in kn3-ui.js, kein DOM-Ziel und kein neuer Handler-Name."),
+    ('kn4-ui.js', 'wrap', 'COMPUTED_WRITE_UNPROVEN_TARGET',
+     "window[name] = w;"):
+        (1, "Umhuellt eine vorhandene globale Funktion (typeof-Pruefung, Hook-Marke) unter demselben Namen; die Namen stehen als Literale in den Aufrufen von wrap() in kn4-ui.js, kein DOM-Ziel und kein neuer Handler-Name."),
+    ('kn5-ui.js', 'wrap', 'COMPUTED_WRITE_UNPROVEN_TARGET',
+     "window[name] = w;"):
+        (1, "Umhuellt eine vorhandene globale Funktion (typeof-Pruefung, Hook-Marke) unter demselben Namen; die Namen stehen als Literale in den Aufrufen von wrap() in kn5-ui.js, kein DOM-Ziel und kein neuer Handler-Name."),
+    ('mandate-view.js', 'wrap', 'COMPUTED_WRITE_UNPROVEN_TARGET',
+     "window[name] = w;"):
+        (1, "Umhuellt eine vorhandene globale Funktion (typeof-Pruefung, Hook-Marke) unter demselben Namen; die Namen stehen als Literale in den Aufrufen von wrap() in mandate-view.js, kein DOM-Ziel und kein neuer Handler-Name."),
+    ('twofa-reauth.js', 'wrapRender', 'COMPUTED_WRITE_UNPROVEN_TARGET',
+     "window[name] = wrapped;"):
+        (1, "Umhuellt eine vorhandene globale Funktion (typeof-Pruefung, Hook-Marke) unter demselben Namen; die Namen stehen als Literale in den Aufrufen von wrapRender() in twofa-reauth.js, kein DOM-Ziel und kein neuer Handler-Name."),
+    ('product-master-data.js', 'put', 'COMPUTED_WRITE_UNPROVEN_TARGET',
+     "function put(field, value){ if (value !== '' && value !== null) payload[field] = value; else if (editing) payload[field] = null; }"):
+        (1, "payload ist der Anfragekoerper der Produkt-Stammdaten (Parameter, Objekt fuer API.post/put); field sind feste Feldnamen der Aufrufer."),
+    ('product-master-data.js', 'adminCollectFundMasterData', 'COMPUTED_WRITE_UNPROVEN_TARGET',
+     "payload[dayFields[i][1]] = days;"):
+        (1, "payload ist der Anfragekoerper der Produkt-Stammdaten; der Schluessel stammt aus der festen Liste dayFields, days ist eine Zahl."),
 }
 
 
@@ -186,6 +276,130 @@ def _handler_value_is_proven(expr: str) -> bool:
     return set(_calls(value.strip())) <= ALLOWED
 
 
+def mask_strings(text: str) -> str:
+    """Inhalt von Strings, Template-Strings und Regex-Literalen durch Leerzeichen
+    ersetzen (Laenge und Zeilen bleiben), damit Klammern zaehlbar sind."""
+    out, i, n, prev = [], 0, len(text), ""
+    while i < n:
+        c = text[i]
+        if c in "'\"`":
+            j = i + 1
+            while j < n and text[j] != c:
+                j += 2 if text[j] == "\\" else 1
+            j = min(j, n - 1)
+            out.append(c + re.sub(r"[^\n]", " ", text[i + 1:j]) + (text[j] if j > i else ""))
+            i = j + 1
+            prev = c
+            continue
+        if c == "/" and (prev == "" or prev in "(,=:[!&|?{};+-*%<>~^"):
+            j, in_class = i + 1, False
+            while j < n and text[j] != "\n":
+                if text[j] == "\\":
+                    j += 2
+                    continue
+                if text[j] == "[":
+                    in_class = True
+                elif text[j] == "]":
+                    in_class = False
+                elif text[j] == "/" and not in_class:
+                    break
+                j += 1
+            j = min(j, n - 1)
+            out.append("/" + " " * (j - i - 1) + ("/" if j > i else ""))
+            i = j + 1
+            prev = "/"
+            continue
+        out.append(c)
+        if not c.isspace():
+            prev = c
+        i += 1
+    return "".join(out)
+
+
+_IDENT = r"[A-Za-z_$][\w$]*"
+_FUNCTION_RE = re.compile(
+    r"(?:(?P<fbind>%(i)s)\s*[=:]\s*)?(?:async\s+)?function\s*\*?\s*(?P<fname>%(i)s)?\s*\((?P<fparams>[^()]*)\)\s*\{" % {"i": _IDENT})
+_ARROW_RE = re.compile(
+    r"(?:(?P<abind>%(i)s)\s*[=:]\s*)?(?:async\s*)?(?:\((?P<aparams>[^()]*)\)|(?P<aparam>%(i)s))\s*=>\s*(?P<abrace>\{)?"
+    % {"i": _IDENT})
+_METHOD_RE = re.compile(
+    r"(?<![\w$.])(?!(?:if|for|while|switch|catch|function|return|with|do|else)\b)(?P<mname>%(i)s)\s*\((?P<mparams>[^()]*)\)\s*\{"
+    % {"i": _IDENT})
+
+
+def _close_of(masked: str, open_at: int) -> int:
+    depth = 0
+    for i in range(open_at, len(masked)):
+        c = masked[i]
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+            if depth == 0:
+                return i
+    return len(masked) - 1
+
+
+def _functions(masked: str) -> list[tuple[int, int, str | None, set[str]]]:
+    """``(start, ende, name, parameter)`` jeder Funktion (auch verschachtelt)."""
+    out: list[tuple[int, int, str | None, set[str]]] = []
+
+    def params(text: str | None) -> set[str]:
+        return set(re.findall(_IDENT, re.sub(r"=[^,]*", "", text or "")))
+
+    for m in _FUNCTION_RE.finditer(masked):
+        out.append((m.end() - 1, _close_of(masked, m.end() - 1), m.group("fname") or m.group("fbind"),
+                    params(m.group("fparams"))))
+    for m in _ARROW_RE.finditer(masked):
+        if m.group("abrace"):
+            start, end = m.end() - 1, _close_of(masked, m.end() - 1)
+        else:  # Ausdrucks-Pfeil: bis zum Zeilenende
+            start = m.end()
+            end = masked.find("\n", start)
+            end = len(masked) if end < 0 else end
+        out.append((start, end, m.group("abind"),
+                    params(m.group("aparams") if m.group("aparams") is not None else m.group("aparam"))))
+    for m in _METHOD_RE.finditer(masked):
+        out.append((m.end() - 1, _close_of(masked, m.end() - 1), m.group("mname"), params(m.group("mparams"))))
+    return out
+
+
+def _enclosing(funcs, pos: int):
+    """Umschliessende Funktionen von innen nach aussen."""
+    return sorted((f for f in funcs if f[0] < pos <= f[1]), key=lambda f: f[1] - f[0])
+
+
+def _function_name(funcs, pos: int) -> str:
+    return next((f[2] for f in _enclosing(funcs, pos) if f[2]), "<Datei>")
+
+
+_DATA_INIT = (r"(?:\{|\[|Object\.create\(|new\s+(?:Map|Set|Object|Array)\b|JSON\.parse\(|Object\.assign\(\s*\{|"
+              r"\(?\s*%s\s*\|\|\s*[{\[])")
+# Wert, der weder Funktion noch Text sein kann.
+_INERT_VALUE_RE = re.compile(r"\s*(?:\{|\[|(?:true|false|null)\b|-?\d|!|Math\.|Number\(|parseInt\(|parseFloat\()")
+
+
+def _target_is_data(masked: str, funcs, pos: int, name: str) -> bool:
+    """R2-01: True nur, wenn ``name`` im innersten Geltungsbereich, der ihn belegt,
+    per ``var``/``let``/``const`` angelegt und AUSSCHLIESSLICH mit Objekt-/Array-
+    Literalen (bzw. ``Object.create``/``JSON.parse``/``name || {}``) belegt wird und
+    auf dem Weg dorthin nie Parameter ist. ``document.createElement(...)``, ein
+    Funktionsergebnis, ein Parameter oder ein nirgends angelegter Name beweisen nichts."""
+    chain = _enclosing(funcs, pos) + [(0, len(masked), None, set())]
+    assign = re.compile(r"(?<![\w$.])%s\s*=(?![=>])\s*" % re.escape(name))
+    declared = re.compile(r"(?<![\w$.])(?:var|let|const)\b[^;]*?(?<![\w$.])%s\s*=(?![=>])" % re.escape(name))
+    data = re.compile(_DATA_INIT % re.escape(name))
+    for start, end, _name, parameters in chain:
+        if name in parameters:
+            return False
+        span = masked[start:end]
+        assigns = list(assign.finditer(span))
+        if not assigns:
+            continue
+        return bool(declared.search(span)) and all(data.match(span, a.end()) for a in assigns)
+    return False
+
+
 CALL_RE = re.compile(r"(?:\.\s*\b(setAttribute|setAttributeNS|toggleAttribute|setAttributeNode|__defineSetter__|"
                      r"createAttribute)|(?<![\w$.])(Reflect\.set|Reflect\.defineProperty|Object\.defineProperty|"
                      r"Object\.defineProperties|Object\.assign))\s*\(")
@@ -202,15 +416,18 @@ LITERAL_KEY_RE = re.compile(r"""(?:^|[{,]\s*)(['"])((?:on[a-z]+|x-[a-z]+))\1\s*:
 FUNC_VALUE_RE = re.compile(r"\s*(?:async\s+)?(?:function\b|\(?\s*[\w$,\s]*\)?\s*=>)")
 
 
-def scan(src: str) -> list[tuple[int, str, str]]:
-    """Fundstellen ``(zeile, regel, zeilentext)`` in einem JS-Quelltext."""
+def scan(src: str) -> list[tuple[int, str, str, str]]:
+    """Fundstellen ``(zeile, regel, zeilentext, funktion)`` in einem JS-Quelltext."""
     text = strip_comments(src)
+    masked = mask_strings(text)
+    funcs = _functions(masked)
     lines = src.splitlines()
-    found: list[tuple[int, str, str]] = []
+    found: list[tuple[int, str, str, str]] = []
 
     def add(pos: int, rule: str) -> None:
         line_no = text.count("\n", 0, pos) + 1
-        found.append((line_no, rule, lines[line_no - 1].strip() if line_no <= len(lines) else ""))
+        line = " ".join(lines[line_no - 1].split()) if line_no <= len(lines) else ""
+        found.append((line_no, rule, line, _function_name(funcs, pos)))
 
     for m in CALL_RE.finditer(text):
         name = m.group(1) or m.group(2)
@@ -270,12 +487,22 @@ def scan(src: str) -> list[tuple[int, str, str]]:
             add(m.start(), "COMPUTED_HANDLER_KEY")
         elif FUNC_VALUE_RE.match(rhs) or HANDLERISH_VALUE_RE.match(rhs):
             add(m.start(), "COMPUTED_FUNCTION_ASSIGN")
-        elif ELEMENT_TARGET_RE.search(text[max(0, j - 60):j]):
-            add(m.start(), "COMPUTED_ELEMENT_PROPERTY")
         else:
             ident = re.match(r"\s*([A-Za-z_$][\w$]*)\s*(?:[;,)\n}]|$)", rhs)
             if ident and ident.group(1) in ALLOWED:
                 add(m.start(), "COMPUTED_FUNCTION_ASSIGN")
+                continue
+            # R2-01: unbekanntes Ziel konservativ melden. Bewiesen ist nur ein Ziel
+            # nachweislicher Datenherkunft oder ein Wert, der kein Handler sein kann.
+            target = re.search(r"(?<![\w$.\]])(%s)\s*$" % _IDENT, masked[max(0, j - 80):j])
+            proven = (bool(target) and _target_is_data(masked, funcs, j, target.group(1))) \
+                or bool(_INERT_VALUE_RE.match(masked[m.end():m.end() + 120]))
+            if proven:
+                continue
+            if ELEMENT_TARGET_RE.search(text[max(0, j - 60):j]):
+                add(m.start(), "COMPUTED_ELEMENT_PROPERTY")
+            else:
+                add(m.start(), "COMPUTED_WRITE_UNPROVEN_TARGET")
 
     for m in HANDLER_PROP_STRING_RE.finditer(text):
         add(m.start(), "STRING_HANDLER_PROPERTY")
@@ -293,32 +520,44 @@ def scan(src: str) -> list[tuple[int, str, str]]:
     return found
 
 
-def _findings() -> list[tuple[str, int, str, str]]:
+def _findings(front: Path = FRONT) -> list[tuple[str, int, str, str, str]]:
     out = []
-    for p in sorted(FRONT.glob("*.js")):
-        for line_no, rule, line in scan(p.read_text(encoding="utf-8")):
-            out.append((p.name, line_no, rule, line))
+    for p in sorted(front.glob("*.js")):
+        for line_no, rule, line, func in scan(p.read_text(encoding="utf-8")):
+            out.append((p.name, line_no, rule, line, func))
     return out
 
 
-def _allowed(finding: tuple[str, int, str, str]) -> bool:
-    name, _line, rule, text = finding
-    return any(f == name and r == rule and snippet in text for (f, r, snippet) in ALLOWLIST)
+def _key(finding: tuple[str, int, str, str, str]) -> tuple[str, str, str, str]:
+    name, _line_no, rule, line, func = finding
+    return (name, func, rule, line)
+
+
+def _judge(findings, allowlist) -> tuple[list[str], list[str]]:
+    """``(ungedeckt, abweichende Trefferzahl)``: eine Fundstelle ist nur gedeckt, wenn
+    Datei, Funktion, Regel und Zeile exakt stimmen UND die Trefferzahl dem Eintrag entspricht."""
+    counts: dict[tuple[str, str, str, str], int] = {}
+    for f in findings:
+        counts[_key(f)] = counts.get(_key(f), 0) + 1
+    unproven = [f"{n}:{ln}: {func}(): {r}: {t[:160]}" for (n, ln, r, t, func) in findings
+                if (n, func, r, t) not in allowlist]
+    miscount = [f"{key}: erwartet {allowlist[key][0]}, gefunden {counts.get(key, 0)}"
+                for key in allowlist if counts.get(key, 0) != allowlist[key][0]]
+    return unproven, miscount
 
 
 def test_no_unproven_dynamic_handler_form_in_frontend():
-    unproven = [f"{n}:{ln}: {r}: {t[:140]}" for (n, ln, r, t) in _findings() if not _allowed((n, ln, r, t))]
+    unproven, _miscount = _judge(_findings(), ALLOWLIST)
     assert not unproven, ("Dynamische Handler-Form, die der K-42-Waechter nicht beweisen kann. Statisch "
-                          "schreiben (x-click=\"fn(...)\"/xCall) oder in ALLOWLIST mit Begruendung:\n"
-                          + "\n".join(unproven))
+                          "schreiben (x-click=\"fn(...)\"/xCall), das Ziel als Datenobjekt im selben "
+                          "Geltungsbereich anlegen oder in ALLOWLIST mit Funktion, Zeile, Trefferzahl und "
+                          "Begruendung eintragen:\n" + "\n".join(unproven))
 
 
-def test_every_allowlist_entry_still_matches_and_has_a_reason():
-    findings = _findings()
-    stale = [key for key in ALLOWLIST
-             if not any(f == key[0] and r == key[1] and key[2] in t for (f, _l, r, t) in findings)]
-    assert not stale, stale
-    assert all(len(reason) > 20 for reason in ALLOWLIST.values())
+def test_every_allowlist_entry_matches_exactly_its_expected_count_and_has_a_reason():
+    _unproven, miscount = _judge(_findings(), ALLOWLIST)
+    assert not miscount, "\n".join(miscount)
+    assert all(count >= 1 and len(reason) > 20 for (count, reason) in ALLOWLIST.values())
 
 
 POSITIVE = {
@@ -360,13 +599,13 @@ POSITIVE = {
 
 @pytest.mark.parametrize("snippet,rule", sorted(POSITIVE.items()))
 def test_positive_control_each_dynamic_form_is_caught(snippet, rule):
-    assert rule in {r for (_l, r, _t) in scan(snippet)}, scan(snippet)
+    assert rule in {r for (_l, r, _t, _f) in scan(snippet)}, scan(snippet)
 
 
 def test_positive_control_function_name_assignment_is_caught():
     # Name einer Handler-Funktion (Positivliste) als Wert einer berechneten Zuweisung.
     assert "savePrivacyOwnerField" in ALLOWED
-    assert "COMPUTED_FUNCTION_ASSIGN" in {r for (_l, r, _t) in scan("cfg[k] = savePrivacyOwnerField;")}
+    assert "COMPUTED_FUNCTION_ASSIGN" in {r for (_l, r, _t, _f) in scan("cfg[k] = savePrivacyOwnerField;")}
 
 
 def test_negative_control_provable_forms_are_not_flagged():
@@ -374,8 +613,10 @@ def test_negative_control_provable_forms_are_not_flagged():
         "el.setAttribute('x-click', \"go('rp')\");",
         "el.setAttribute('aria-label', label);",
         "el.setAttribute('data-id', String(id));",
-        "map[key] = value;",
-        "rows[i] = row;",
+        "var map = {}; map[key] = value;",
+        "var rows = []; rows[i] = row;",
+        "var seen = {}; list.forEach(function (x) { seen[x.id] = x; });",
+        "counts[k] = 0; flags[k] = true; grid[r] = {}; matrix[i] = Math.sqrt(2);",
         "var [a, b] = pair;",
         "el.onclick = function(){ go(1); };",
         "Object.assign({}, base, {level: 'info'});",
@@ -384,6 +625,83 @@ def test_negative_control_provable_forms_are_not_flagged():
     ])
     assert "go" in ALLOWED
     assert scan(safe) == []
+
+
+# ---------------------------------------------------------------------------
+# R2-01 (Codex H-284 Runde 2 / H-287)
+# ---------------------------------------------------------------------------
+
+R2_01_UNPROVEN = [
+    # Reproducer h284_r2_controls.py: erzeugter Knopf, neutraler Name, berechnete Eigenschaft
+    "const widget = document.createElement('button'); widget[key] = action;",
+    "var thing = makeThing(); thing[k] = v;",                      # Funktionsergebnis beweist nichts
+    "function f(o, k, v){ o[k] = v; }",                            # Parameter
+    "function f(k, v){ undeclared[k] = v; }",                      # nirgends angelegt
+    "var box = {}; function f(box, k, v){ box[k] = v; }",          # Parameter verdeckt das Datenobjekt
+    "var box = {}; box = document.createElement('div'); box[k] = v;",  # spaeter anders belegt
+    "var cfg = {}; cfg.node[k] = v;",                              # Kette: Mitglied ist nicht bewiesen
+    "var a = {}; list.forEach(function (a) { a[k] = v; });",       # Rueckruf-Parameter verdeckt
+    "var x = document.querySelector('#b'); x[prop] = 'go(1)';",    # Text als Wert
+]
+
+
+@pytest.mark.parametrize("snippet", R2_01_UNPROVEN)
+def test_r2_01_computed_write_to_unproven_target_is_reported_whatever_the_name(snippet):
+    rules = {r for (_l, r, _t, _f) in scan(snippet)}
+    assert rules & {"COMPUTED_WRITE_UNPROVEN_TARGET", "COMPUTED_ELEMENT_PROPERTY"}, (snippet, scan(snippet))
+
+
+def test_r2_01_harmless_write_into_a_proven_data_object_is_not_reported():
+    safe = "\n".join([
+        "function tally(list){ var counts = {}; list.forEach(function (x) { counts[x.kind] = x; }); return counts; }",
+        "function index(rows){ const byId = Object.create(null); for (const r of rows) { byId[r.id] = r; } return byId; }",
+        "function copy(src){ let out = src || {}; out = out || {}; return out; }",
+        "var cache = {}; function remember(key, value){ cache[key] = value; }",
+        "function grid(n){ var g = []; for (var i = 0; i < n; i++) { g[i] = []; } return g; }",
+    ])
+    assert scan(safe) == [], scan(safe)
+
+
+def test_r2_01_exception_is_bound_to_function_exact_line_and_count():
+    src = "\n".join([
+        "function first(o, k, v){",
+        "  o[k] = v;",
+        "}",
+        "function second(o, k, v){",
+        "  o[k] = v;",
+        "}",
+    ])
+    findings = [("probe.js", ln, r, t, f) for (ln, r, t, f) in scan(src)]
+    assert [(f[1], f[4]) for f in findings] == [(2, "first"), (5, "second")], findings
+    allow = {("probe.js", "first", "COMPUTED_WRITE_UNPROVEN_TARGET", "o[k] = v;"): (1, "Begruendung der Probe (Testwert)")}
+    unproven, miscount = _judge(findings, allow)
+    # identische Zeile in einer anderen Funktion derselben Datei ist NICHT gedeckt
+    assert len(unproven) == 1 and "probe.js:5: second()" in unproven[0] and miscount == [], (unproven, miscount)
+    # dieselbe Zeile ein zweites Mal in derselben Funktion: Trefferzahl stimmt nicht mehr
+    twice = "function first(o, k, v){\n  o[k] = v;\n  o[k] = v;\n}"
+    unproven, miscount = _judge([("probe.js", ln, r, t, f) for (ln, r, t, f) in scan(twice)], allow)
+    assert unproven == [] and len(miscount) == 1 and "erwartet 1, gefunden 2" in miscount[0], (unproven, miscount)
+    # Teiltext reicht nicht: die Zeile muss exakt stimmen
+    longer = "function first(o, k, v){\n  if (v) o[k] = v;\n}"
+    unproven, miscount = _judge([("probe.js", ln, r, t, f) for (ln, r, t, f) in scan(longer)], allow)
+    assert len(unproven) == 1 and len(miscount) == 1, (unproven, miscount)
+    # andere Datei, andere Regel: nicht gedeckt
+    other = [("other.js", 2, "COMPUTED_WRITE_UNPROVEN_TARGET", "o[k] = v;", "first"),
+             ("probe.js", 2, "COMPUTED_ELEMENT_PROPERTY", "o[k] = v;", "first")]
+    unproven, _ = _judge(other, allow)
+    assert len(unproven) == 2, unproven
+
+
+def test_r2_01_function_names_are_resolved_for_the_common_forms():
+    src = "\n".join([
+        "function plain(o,k,v){ o[k] = v; }",
+        "var bound = function(o,k,v){ o[k] = v; };",
+        "const arrow = (o,k,v) => { o[k] = v; };",
+        "var api = { method: function(o,k,v){ o[k] = v; }, short(o,k,v){ o[k] = v; } };",
+        "function outer(o,k,v){ [1].forEach(function(){ o[k] = v; }); }",
+        "top[k] = v;",
+    ])
+    assert [f for (_l, _r, _t, f) in scan(src)] == ["plain", "bound", "arrow", "method", "short", "outer", "<Datei>"]
 
 
 def test_comment_stripper_keeps_strings_and_lines():
