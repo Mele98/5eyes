@@ -19,7 +19,9 @@ erhalten) und schreibt einen Audit-Eintrag. Commit macht der Aufrufer.
 from __future__ import annotations
 
 import json
+import hmac
 import math
+import secrets
 import threading
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -96,6 +98,53 @@ def desktop_launch_floor_ts() -> Optional[float]:
     # Abgerundet: Vergleich ist ``iat < Grenze``; ein Token aus der Startsekunde
     # selbst (gleiche Sekunde) gilt als in diesem Lauf ausgestellt.
     return float(math.floor(PROCESS_STARTED_TS))
+
+
+# B4 (Codex H-285/H-287, 17.12.2026): die Zeitgrenze oben trennt zwei
+# Prozessgenerationen nicht, wenn Ausstellung (alter Lauf) und Neustart in
+# DIESELBE Sekunde fallen (``iat`` ganzzahlig, Vergleich ``iat < Grenze``; ein
+# ``<=`` wuerde eigene Tokens der Startsekunde treffen). Deshalb zusaetzlich
+# eine Bindung an die Startgeneration, ganz ohne Uhr:
+#
+# * Access-Token: Claim ``dgen`` = Zufallswert dieses Prozesses.
+# * Refresh-Token: der Hash jedes in diesem Prozess ausgestellten Tokens steht
+#   in einer Menge im Arbeitsspeicher (kein Schema, nichts auf der Platte).
+#
+# Nur in der Desktop-App (Launch-Token gesetzt). Server-/Dev-Betrieb: kein
+# Claim, keine Pruefung -- mehrere Webprozesse teilen keinen Arbeitsspeicher.
+PROCESS_GENERATION = secrets.token_urlsafe(16)
+_GENERATION_REFRESH_HASHES: set[str] = set()
+
+
+def desktop_generation() -> Optional[str]:
+    """Startgeneration dieses Prozesses in der Desktop-App, sonst ``None``."""
+    if not str(getattr(settings, "desktop_launch_token", None) or "").strip():
+        return None
+    return PROCESS_GENERATION
+
+
+def access_token_generation_ok(claim) -> bool:
+    """Desktop: nur ein Access-Token DIESER Startgeneration gilt (fehlender
+    oder fremder Claim -> abgelehnt). Server-/Dev-Betrieb: immer ``True``."""
+    generation = desktop_generation()
+    if generation is None:
+        return True
+    return isinstance(claim, str) and hmac.compare_digest(claim.encode("utf-8"), generation.encode("utf-8"))
+
+
+def note_refresh_token_issued(token_hash: str) -> None:
+    if desktop_generation() is not None and token_hash:
+        with _PROCESS_FLOOR_LOCK:
+            _GENERATION_REFRESH_HASHES.add(str(token_hash))
+
+
+def refresh_token_generation_ok(token_hash: str) -> bool:
+    """Desktop: nur ein in DIESER Startgeneration ausgestellter Refresh-Token
+    gilt. Server-/Dev-Betrieb: immer ``True``."""
+    if desktop_generation() is None:
+        return True
+    with _PROCESS_FLOOR_LOCK:
+        return str(token_hash) in _GENERATION_REFRESH_HASHES
 
 
 def global_revoked_before_ts() -> Optional[float]:

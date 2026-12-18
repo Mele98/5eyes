@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from config import settings
 from models.refresh_token import RefreshToken
 from models.users import User
-from services.session_revocation import effective_revoked_before_ts, is_idle, last_activity, note_token_issued, parse_iso_ts
+from services.session_revocation import effective_revoked_before_ts, is_idle, last_activity, note_refresh_token_issued, note_token_issued, parse_iso_ts, refresh_token_generation_ok
 
 
 def _now() -> str:
@@ -84,10 +84,12 @@ def issue_refresh_token(
     created_at = _now()
     # E-1: ein in diesem Prozess ausgestellter Token liegt nie unter der Prozessgrenze.
     note_token_issued(parse_iso_ts(created_at))
+    token_hash = _sha256(raw)
+    note_refresh_token_issued(token_hash)  # B4: Bindung an die Startgeneration (Desktop)
     row = RefreshToken(
         id=str(uuid.uuid4()),
         user_id=user.id,
-        token_hash=_sha256(raw),
+        token_hash=token_hash,
         family_id=family_id or str(uuid.uuid4()),
         created_at=created_at,
         expires_at=expires.isoformat().replace("+00:00", "Z"),
@@ -157,6 +159,10 @@ def rotate_refresh_token(
     # token_revoked_before bzw. users.token_revoked_before) gilt auch fuer
     # Refresh-Tokens: vor der Untergrenze ausgestellt -> ungueltig. Kein
     # Reuse-Signal (der Token wurde nie verbraucht), daher nur None -> 401.
+    # B4 (Codex H-287): Desktop -- Refresh-Token einer frueheren Startgeneration
+    # gilt nicht, auch bei gleicher Sekunde von Ausstellung und Neustart.
+    if not refresh_token_generation_ok(row.token_hash):
+        return None
     floor_ts = effective_revoked_before_ts(user)
     if floor_ts is not None:
         created_ts = parse_iso_ts(row.created_at)
