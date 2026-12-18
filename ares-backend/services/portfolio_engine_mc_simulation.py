@@ -1458,10 +1458,13 @@ def _goal_scope_outflow_plan(
                     scope[i] += value
         scope_number = _index(scope, _excluded(rank))
         rank_series = [0] * horizon
-        for _sibling, sibling_rank, sibling_series in own:
+        rank_members: list[list[tuple[tuple, int]]] = [[] for _ in range(horizon)]
+        for sibling, sibling_rank, sibling_series in own:
             if sibling_rank == rank:
                 for i, value in enumerate(sibling_series):
                     rank_series[i] += value
+                    if value > 0:
+                        rank_members[i].append((_rank_member_key(sibling.id), value))
         plan[str(goal.id)] = {
             "scope": scope_number,
             "due_columns": tuple(i + 1 for i, value in enumerate(series) if value > 0),
@@ -1470,6 +1473,13 @@ def _goal_scope_outflow_plan(
             # puenktlich gedeckte Summe; Gleichrang teilt einen Fehlbetrag anteilig.
             "own_by_column": {i + 1: value for i, value in enumerate(series) if value > 0},
             "rank_by_column": {i + 1: rank_series[i] for i, value in enumerate(series) if value > 0},
+            # S-02 (Codex H-284/H-287): alle gleichrangigen Faelligkeiten je
+            # Spalte, stabil sortiert -- der Fehlbetrag wird EINMAL je Gruppe
+            # ganzzahlig verteilt, nicht je Ziel einzeln abgerundet.
+            "member_key": _rank_member_key(goal.id),
+            "rank_members_by_column": {
+                i + 1: tuple(sorted(rank_members[i])) for i, value in enumerate(series) if value > 0
+            },
         }
     # A-6: Vermoegensziele (Solver: target_kind "wealth_at_t") auf dem Scope der
     # Ausgabenziele mit Rang <= eigenem Rang (Gleichrang inklusive), ohne
@@ -1643,6 +1653,44 @@ def _goal_scope_success(
     }
 
 
+def _rank_member_key(goal_id) -> tuple:
+    """Stabiler Sortierschluessel eines Ziels in seiner Ranggruppe (S-02):
+    unabhaengig von der Eingabereihenfolge; numerische IDs numerisch."""
+    text = str(goal_id)
+    try:
+        return (0, int(text), text)
+    except (TypeError, ValueError):
+        return (1, 0, text)
+
+
+def _allocate_rank_unpaid_rappen(unpaid_rappen: int, members) -> dict:
+    """S-02 (Codex H-284/H-287): unbezahlten Betrag einer Ranggruppe EINMAL
+    ganzzahlig auf die gleichrangigen Faelligkeiten verteilen.
+
+    ``members``: (Schluessel, faelliger Betrag) je Ziel der Gruppe. Verteilt
+    wird proportional zum faelligen Betrag (abgerundet); die Restrappen gehen
+    einzeln an die groessten Bruchteile, bei Gleichstand an den hoeheren
+    Schluessel (das spaeter erfasste Ziel traegt den Restrappen). Invarianten:
+    Summe der Anteile = min(unbezahlt, Gruppenfaelligkeit); 0 <= Anteil <=
+    eigene Faelligkeit; Ergebnis unabhaengig von der Reihenfolge von
+    ``members``. Die fruehere Einzelrechnung ``unbezahlt * eigen // Gruppe``
+    rundete bei 2 x 1 Rp und 1 Rp Fehlbetrag beide Anteile auf 0 ab und
+    meldete 2 Rp bezahlt bei 1 Rp verfuegbar."""
+    ordered = sorted((key, int(due)) for key, due in members)
+    group_due = sum(due for _key, due in ordered)
+    unpaid = max(0, min(int(unpaid_rappen), group_due))
+    if unpaid <= 0 or group_due <= 0:
+        return {key: 0 for key, _due in ordered}
+    shares = {key: unpaid * due // group_due for key, due in ordered}
+    rest = unpaid - sum(shares.values())
+    # Groesster Bruchteil zuerst; Gleichstand: hoeherer Schluessel zuerst.
+    by_remainder = sorted(ordered, key=lambda item: item[0], reverse=True)
+    by_remainder.sort(key=lambda item: unpaid * item[1] % group_due, reverse=True)
+    for key, _due in by_remainder[:rest]:
+        shares[key] += 1
+    return shares
+
+
 def _paid_on_time_rappen(plan_entry: dict, columns: list[list[int]], k: int) -> int:
     """C-H283-K01-01 (Codex): bei Faelligkeit bezahlter Betrag eines
     Zahlungsstroms auf Pfad ``k``.
@@ -1652,17 +1700,32 @@ def _paid_on_time_rappen(plan_entry: dict, columns: list[list[int]], k: int) -> 
     unbezahlt ist in Spalte ``c`` nur der Zuwachs des Defizits gegenueber der
     Vorspalte -- ein spaeterer Zufluss tilgt das Defizit, bezahlt aber keine
     verpasste Rate rueckwirkend. Der Fehlbetrag trifft zuerst den eigenen Rang
-    (hoeher priorisierte Ziele im Scope gehen vor) und verteilt sich dort
-    anteilig auf gleichrangige Faelligkeiten; je Rate gedeckelt auf ihren
-    Betrag. Ergebnis 0 .. eigener Gesamtbetrag."""
+    (hoeher priorisierte Ziele im Scope gehen vor) und wird dort EINMAL je
+    Ranggruppe, Faelligkeit und Pfad ganzzahlig auf die gleichrangigen
+    Faelligkeiten verteilt (S-02, ``_allocate_rank_unpaid_rappen``): die Summe
+    der Einzelzahlungen ist der tatsaechlich bezahlte Gruppenbetrag. Ergebnis
+    0 .. eigener Gesamtbetrag."""
     paid = 0
+    own_key = plan_entry.get("member_key")
+    members_by_column = plan_entry.get("rank_members_by_column") or {}
     for column, own_due in plan_entry["own_by_column"].items():
+        own_due = int(own_due)
         deficit_now = max(0, -int(columns[column][k]))
         deficit_before = max(0, -int(columns[column - 1][k])) if column - 1 >= 0 else 0
         new_unpaid = max(0, deficit_now - deficit_before)
-        rank_due = max(int(own_due), int(plan_entry["rank_by_column"].get(column) or own_due))
-        own_unpaid = min(int(own_due), new_unpaid * int(own_due) // rank_due)
-        paid += int(own_due) - own_unpaid
+        if new_unpaid <= 0:
+            paid += own_due
+            continue
+        members = members_by_column.get(column)
+        if members is None:
+            rank_due = max(own_due, int(plan_entry["rank_by_column"].get(column) or own_due))
+            if rank_due != own_due:
+                # Fail-closed: ohne Gruppenmitglieder ist der Restrappen nicht
+                # eindeutig zuteilbar (keine stille Einzelabrundung mehr).
+                raise ValueError("rank_members_by_column fehlt fuer eine geteilte Ranggruppe")
+            members = ((own_key, own_due),)
+        own_unpaid = _allocate_rank_unpaid_rappen(new_unpaid, members)[own_key]
+        paid += own_due - own_unpaid
     return paid
 
 
