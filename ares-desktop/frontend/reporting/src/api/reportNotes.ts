@@ -6,11 +6,10 @@
  * `ReportNotesResponse`. Felder sind alle optional — leere Strings
  * bedeuten „Auto-Default greift wieder".
  *
- * Auth: gleicher Bearer-Token-Mechanismus wie `client.ts` (Electron →
- * sessionStorage → Vite-Env-Fallback).
+ * Auth: zentral ueber `client.ts::resolveAuthToken` (H-218 C-G1-14: Desktop
+ * ohne Renderer-Token, Browser nur Speicher-Token).
  */
-import { ApiError, apiErrorFromResponse } from './client';
-import { AUTH_TOKEN_STORAGE_KEY } from './tokenKey';
+import { ApiError, apiErrorFromResponse, resolveAuthToken } from './client';
 
 /** Welche Sektion ein Override-Feld betrifft. */
 export type NotesField =
@@ -53,34 +52,6 @@ export interface ReportNotesUpdate {
   vorgehen_naechster_termin?: string | null;
   vorgehen_todos?: string[];
   vorgehen_dokumente?: string[];
-}
-
-declare global {
-  interface Window {
-    desktop?: {
-      getAuthToken?: () => Promise<string | null>;
-    };
-  }
-}
-
-async function resolveAuthToken(): Promise<string | null> {
-  if (typeof window === 'undefined') return null;
-  try {
-    const desktopToken = await window.desktop?.getAuthToken?.();
-    if (desktopToken) return desktopToken;
-  } catch {
-    // Browser-dev fallback
-  }
-  try {
-    const sessionToken = window.sessionStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
-    if (sessionToken) return sessionToken;
-  } catch {
-    /* hardened browser context */
-  }
-  if (import.meta.env.DEV && import.meta.env.VITE_ARES_TOKEN) {
-    return import.meta.env.VITE_ARES_TOKEN;
-  }
-  return null;
 }
 
 function endpoint(mandateId: string, baseUrl: string): string {
