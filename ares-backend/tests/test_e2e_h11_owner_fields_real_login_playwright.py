@@ -11,6 +11,15 @@ Ablauf: frische Instanz (Wegwerf-DB/-HOME, Wegwerf-KEK, SMTP aktiv ohne
 Owner-Angaben), Manifest per API freigegeben, echter Login ueber die Maske von
 ``/app/ares.html``, echter Status vom Server, externe Ressourcen blockiert.
 Pflichtlauf im CI-Job "Frontend Reporting Tests" (ARES_REQUIRE_PLAYWRIGHT=1).
+
+Nachtrag (wackeliger Lauf, etwa 1 von 10): Der Test meldete sich hinter dem
+Startbild an und klickte, sobald das Banner erschien. Lag die Anmeldung um den
+1,5-s-Starttimer des Banners, wurde es kurz nacheinander zweimal aufgebaut
+(Timer, dann App-Start); der Klick traf ueber ein vorher aufgeloestes Handle den
+gerade ersetzten Knopf und blieb wirkungslos. Der Test geht jetzt den Weg, den
+der Nutzer sieht: Startbild abwarten und per Klick verlassen, anmelden, die
+Erststart-Frage "Arbeiten Sie allein?" schliessen (sie liegt zuoberst und nimmt
+den Fokus), dann klicken -- der Klick sucht den Knopf im selben Schritt.
 """
 from __future__ import annotations
 
@@ -19,6 +28,7 @@ import os
 import subprocess
 import sys
 import time
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -50,15 +60,21 @@ def mail_app(tmp_path_factory):
     )
     base = f"http://127.0.0.1:{port}"
     try:
-        for _ in range(120):
+        # Harte Frist ueber die Wanduhr: _call wartet je Versuch bis 60 s, 120 Versuche
+        # konnten sich so auf rund zwei Stunden strecken. Ein beendeter Prozess ist sofort rot.
+        deadline = time.monotonic() + 120
+        while True:
+            if proc.poll() is not None:
+                pytest.fail(f"Backend beendet sich beim Start (Exit {proc.returncode})")
             try:
-                if _call(base, "GET", "/health")[0] == 200:
-                    break
+                with urllib.request.urlopen(base + "/health", timeout=5) as resp:
+                    if resp.status == 200:
+                        break
             except OSError:
                 pass
+            if time.monotonic() > deadline:
+                pytest.fail("Backend startet nicht innert 120 s")
             time.sleep(1)
-        else:
-            pytest.fail("Backend startet nicht")
         status, raw = _call(base, "POST", "/auth/bootstrap-admin", {"username": USER, "password": PWD,
                                                                      "full_name": "E2E H11 Admin"})
         assert status == 201, raw
@@ -81,6 +97,15 @@ OBSERVE = """() => { window.__h11Seen = []; const b = document.getElementById('p
   .observe(b, {subtree: true, childList: true, characterData: true, attributes: true}); }"""
 FOCUSED = ("() => !!(document.activeElement && document.activeElement.closest"
            "('[data-owner-field=\"" + FIELD + "\"]'))")
+BUTTON_STATE = ("() => { const k = document.querySelector('#pg-egress-banner button');"
+                " return k ? [k.textContent, k.disabled] : null; }")
+# Klick und Zustand in einem Schritt im Dokument: Der Knopf wird erst beim Klick gesucht,
+# ein inzwischen neu aufgebautes Banner kann den Klick nicht mehr ins Leere laufen lassen.
+CLICK = ("() => { const k = document.querySelector('#pg-egress-banner button'); k.click();"
+         " return [k.isConnected, k.textContent, k.disabled]; }")
+# Was der Nutzer sieht: Das Feld mit dem Fokus liegt zuoberst (kein Dialog darueber).
+ON_TOP = ("() => { const a = document.activeElement, r = a.getBoundingClientRect();"
+          " return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === a; }")
 
 
 def _wait_until(page, js: str, timeout_s: float = 30) -> None:
@@ -104,26 +129,35 @@ def test_add_details_shows_loading_hint_then_focuses_the_field_after_real_login(
             page.route("**/*", lambda route: route.continue_() if route.request.url.startswith(mail_app)
                        else route.abort())
             page.goto(f"{mail_app}/app/ares.html")
+            # Startbild: liegt ueber der Anmeldung, bis es bereit ist und angeklickt wird.
+            page.get_by_role("button", name="KLICKEN ZUM STARTEN").click(timeout=30000)
+            page.locator("#intro-screen").wait_for(state="detached", timeout=15000)
             page.locator("#login-username").wait_for(state="visible", timeout=30000)
             page.fill("#login-username", USER)
             page.fill("#login-password", PWD)
             page.press("#login-password", "Enter")
+            # Erststart (Lizenz fuer einen Benutzer): Die Frage erscheint nach dem App-Start
+            # zuoberst und nimmt den Fokus. "Schliessen" = spaeter entscheiden, nichts gespeichert.
+            firm_question = page.locator("#m-firm-question")
+            firm_question.wait_for(state="visible", timeout=30000)
+            assert "Arbeiten Sie allein?" in firm_question.inner_text()
+            page.locator("#firmq-later").click()
+            firm_question.wait_for(state="detached", timeout=15000)
             banner = page.locator("#pg-egress-banner")
             banner.wait_for(state="visible", timeout=15000)
             assert "Für E-Mail fehlen noch Angaben (Land/Garantie des Anbieters)." in banner.inner_text()
-            button = banner.get_by_role("button", name="Angaben ergänzen")
+            banner.get_by_role("button", name="Angaben ergänzen").wait_for(state="visible", timeout=15000)
             page.evaluate(OBSERVE)
             # Sticky Banner: Klick per DOM (wie im H10-Realtest), danach sofort Ladehinweis.
-            button.evaluate("b => b.click()")
-            immediate = page.evaluate("() => { const k = document.querySelector('#pg-egress-banner button');"
-                                      " return k ? [k.textContent, k.disabled] : null; }")
+            immediate = page.evaluate(CLICK)
             _wait_until(page, FOCUSED)
+            on_top = page.evaluate(ON_TOP)
             seen = page.evaluate("() => window.__h11Seen")
-            final = page.evaluate("() => { const k = document.querySelector('#pg-egress-banner button');"
-                                  " return k ? [k.textContent, k.disabled] : null; }")
+            final = page.evaluate(BUTTON_STATE)
         finally:
             browser.close()
-    assert immediate == ["Wird geladen …", True], immediate
+    assert immediate == [True, "Wird geladen …", True], immediate
+    assert on_top, "Das Feld hat den Fokus, ist aber verdeckt"
     assert ["Wird geladen …", True] in seen, seen
     assert final in (["Angaben ergänzen", False], None), final  # danach wieder bedienbar (oder Banner neu)
     assert not errors, errors
