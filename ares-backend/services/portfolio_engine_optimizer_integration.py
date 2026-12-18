@@ -370,9 +370,13 @@ def _build_tax_solver_kwargs(mandate) -> dict:
         # TAX-2 / GOAL-AXIS-VALUATION-YEAR-001: Steuerjahr t = 0 ist das Jahr
         # des gebundenen Bewertungsstichtags (eine Uhr mit Cashflow-, Ziel-,
         # Alters- und Mortalitaetsachse), nicht das Eroeffnungsjahr.
-        from services.mortality.horizon import mandate_reference_year
+        from services.mortality.horizon import mandate_reference_year, mandate_reference_year_remaining_months
         current_year = mandate_reference_year(mandate)
         tax_kwargs["base_calendar_year"] = current_year
+        # B3 (Codex H-285/H-287): im Stichtagsjahr traegt der dynamische
+        # Steuerabzug denselben Restjahres-Anteil wie die statische
+        # Steuerschaetzung, die er ersetzt (H285-01: undatierter Jahresposten).
+        tax_kwargs["first_year_tax_months"] = mandate_reference_year_remaining_months(mandate)
         cby = int(getattr(mandate, "client_birth_year", 0) or 0)
         if cby:
             tax_kwargs["mandate_age_at_start"] = max(0, current_year - cby)
