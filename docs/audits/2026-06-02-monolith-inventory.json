@@ -3,7 +3,7 @@
     "css_selectors": 1164,
     "event_handlers": 437,
     "ids": 1025,
-    "js_functions": 1789,
+    "js_functions": 1790,
     "modal_structures": 102,
     "script_blocks": 54,
     "style_blocks": 1,
@@ -9517,8 +9517,8 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/advisor-guidance.js",
-      "sha256": "e448298be0be0ff8d4ccc3d5532cde27fcf90cf8741a3dc4f2ed360f9c633264",
-      "size_bytes": 45885
+      "sha256": "67a1eeed6ba57d155ea5766098828b9f02495cdf1e2e2439c3db9265a82b8667",
+      "size_bytes": 45878
     },
     {
       "kind": "js",
@@ -25103,19 +25103,19 @@
     },
     {
       "declaration": "function",
-      "line": 575,
+      "line": 573,
       "name": "add",
       "source": "advisor-guidance.js"
     },
     {
       "declaration": "function",
-      "line": 203,
+      "line": 200,
       "name": "askSinglePersonFirmAfterBootstrap",
       "source": "advisor-guidance.js"
     },
     {
       "declaration": "function",
-      "line": 217,
+      "line": 214,
       "name": "askSinglePersonFirmIfOpen",
       "source": "advisor-guidance.js"
     },
@@ -25133,13 +25133,13 @@
     },
     {
       "declaration": "function",
-      "line": 620,
+      "line": 618,
       "name": "depletionPhrase",
       "source": "advisor-guidance.js"
     },
     {
       "declaration": "function",
-      "line": 615,
+      "line": 613,
       "name": "depletionYear",
       "source": "advisor-guidance.js"
     },
@@ -25151,19 +25151,19 @@
     },
     {
       "declaration": "function",
-      "line": 192,
+      "line": 189,
       "name": "done",
       "source": "advisor-guidance.js"
     },
     {
       "declaration": "function",
-      "line": 351,
+      "line": 348,
       "name": "ensureBlocker",
       "source": "advisor-guidance.js"
     },
     {
       "declaration": "function",
-      "line": 281,
+      "line": 278,
       "name": "ensureFxModal",
       "source": "advisor-guidance.js"
     },
@@ -25181,31 +25181,31 @@
     },
     {
       "declaration": "function",
-      "line": 625,
+      "line": 623,
       "name": "fanDepletionSentence",
       "source": "advisor-guidance.js"
     },
     {
       "declaration": "function",
-      "line": 403,
+      "line": 401,
       "name": "fillCurrencyOptions",
       "source": "advisor-guidance.js"
     },
     {
       "declaration": "function",
-      "line": 172,
+      "line": 169,
       "name": "firmQuestionAnswered",
       "source": "advisor-guidance.js"
     },
     {
       "declaration": "function",
-      "line": 174,
+      "line": 171,
       "name": "firmQuestionDialog",
       "source": "advisor-guidance.js"
     },
     {
       "declaration": "function",
-      "line": 171,
+      "line": 168,
       "name": "firmQuestionKey",
       "source": "advisor-guidance.js"
     },
@@ -25217,43 +25217,49 @@
     },
     {
       "declaration": "function",
-      "line": 270,
+      "line": 389,
+      "name": "fxAccepted",
+      "source": "advisor-guidance.js"
+    },
+    {
+      "declaration": "function",
+      "line": 267,
       "name": "fxIsUnit",
       "source": "advisor-guidance.js"
     },
     {
       "declaration": "function",
-      "line": 265,
+      "line": 262,
       "name": "fxRates",
       "source": "advisor-guidance.js"
     },
     {
       "declaration": "function",
-      "line": 273,
+      "line": 270,
       "name": "fxState",
       "source": "advisor-guidance.js"
     },
     {
       "declaration": "function",
-      "line": 543,
+      "line": 541,
       "name": "goFinalize",
       "source": "advisor-guidance.js"
     },
     {
       "declaration": "function",
-      "line": 704,
+      "line": 702,
       "name": "hookGo",
       "source": "advisor-guidance.js"
     },
     {
       "declaration": "function",
-      "line": 224,
+      "line": 221,
       "name": "hookInitApp",
       "source": "advisor-guidance.js"
     },
     {
       "declaration": "function",
-      "line": 482,
+      "line": 480,
       "name": "hookIstReason",
       "source": "advisor-guidance.js"
     },
@@ -25265,7 +25271,7 @@
     },
     {
       "declaration": "function",
-      "line": 585,
+      "line": 583,
       "name": "isSampleProduct",
       "source": "advisor-guidance.js"
     },
@@ -25277,13 +25283,13 @@
     },
     {
       "declaration": "function",
-      "line": 173,
+      "line": 170,
       "name": "markFirmQuestionAnswered",
       "source": "advisor-guidance.js"
     },
     {
       "declaration": "function",
-      "line": 639,
+      "line": 637,
       "name": "markProjectionDepletion",
       "source": "advisor-guidance.js"
     },
@@ -25295,25 +25301,25 @@
     },
     {
       "declaration": "function",
-      "line": 717,
+      "line": 715,
       "name": "mountAll",
       "source": "advisor-guidance.js"
     },
     {
       "declaration": "function",
-      "line": 515,
+      "line": 513,
       "name": "mountFinalizeButton",
       "source": "advisor-guidance.js"
     },
     {
       "declaration": "function",
-      "line": 653,
+      "line": 651,
       "name": "mountRetirementCard",
       "source": "advisor-guidance.js"
     },
     {
       "declaration": "function",
-      "line": 392,
+      "line": 390,
       "name": "mountWealthCurrency",
       "source": "advisor-guidance.js"
     },
@@ -25325,7 +25331,7 @@
     },
     {
       "declaration": "function",
-      "line": 193,
+      "line": 190,
       "name": "onKey",
       "source": "advisor-guidance.js"
     },
@@ -25337,19 +25343,19 @@
     },
     {
       "declaration": "function",
-      "line": 299,
+      "line": 296,
       "name": "openFxQuickEditor",
       "source": "advisor-guidance.js"
     },
     {
       "declaration": "function",
-      "line": 570,
+      "line": 568,
       "name": "populateRecipeDepotBanks",
       "source": "advisor-guidance.js"
     },
     {
       "declaration": "function",
-      "line": 237,
+      "line": 234,
       "name": "publishFourEyesFlow",
       "source": "advisor-guidance.js"
     },
@@ -25361,25 +25367,25 @@
     },
     {
       "declaration": "function",
-      "line": 667,
+      "line": 665,
       "name": "renderRetirementCard",
       "source": "advisor-guidance.js"
     },
     {
       "declaration": "function",
-      "line": 593,
+      "line": 591,
       "name": "renderSampleProductWarning",
       "source": "advisor-guidance.js"
     },
     {
       "declaration": "function",
-      "line": 443,
+      "line": 441,
       "name": "resetWealthSummaryCache",
       "source": "advisor-guidance.js"
     },
     {
       "declaration": "function",
-      "line": 586,
+      "line": 584,
       "name": "sampleProductText",
       "source": "advisor-guidance.js"
     },
@@ -25397,13 +25403,13 @@
     },
     {
       "declaration": "function",
-      "line": 323,
+      "line": 320,
       "name": "saveFxQuickEditor",
       "source": "advisor-guidance.js"
     },
     {
       "declaration": "function",
-      "line": 685,
+      "line": 683,
       "name": "saveRetirementYear",
       "source": "advisor-guidance.js"
     },
@@ -25415,31 +25421,31 @@
     },
     {
       "declaration": "function",
-      "line": 409,
+      "line": 407,
       "name": "setWealthCurrency",
       "source": "advisor-guidance.js"
     },
     {
       "declaration": "function",
-      "line": 367,
+      "line": 364,
       "name": "showStrategyBlocker",
       "source": "advisor-guidance.js"
     },
     {
       "declaration": "function",
-      "line": 537,
+      "line": 535,
       "name": "syncFinalizeButton",
       "source": "advisor-guidance.js"
     },
     {
       "declaration": "function",
-      "line": 548,
+      "line": 546,
       "name": "syncFinalizeShortcut",
       "source": "advisor-guidance.js"
     },
     {
       "declaration": "function",
-      "line": 422,
+      "line": 420,
       "name": "syncWealthCurrency",
       "source": "advisor-guidance.js"
     },
@@ -25451,55 +25457,55 @@
     },
     {
       "declaration": "function",
-      "line": 493,
+      "line": 491,
       "name": "wealthBlockText",
       "source": "advisor-guidance.js"
     },
     {
       "declaration": "function",
-      "line": 444,
+      "line": 442,
       "name": "wealthCurrencies",
       "source": "advisor-guidance.js"
     },
     {
       "declaration": "function",
-      "line": 475,
+      "line": 473,
       "name": "wealthFxOpenReason",
       "source": "advisor-guidance.js"
     },
     {
       "declaration": "function",
-      "line": 499,
+      "line": 497,
       "name": "wealthMixedNotice",
       "source": "advisor-guidance.js"
     },
     {
       "declaration": "function",
-      "line": 449,
+      "line": 447,
       "name": "wealthMixedTotals",
       "source": "advisor-guidance.js"
     },
     {
       "declaration": "function",
-      "line": 439,
+      "line": 437,
       "name": "wealthSummaryUrl",
       "source": "advisor-guidance.js"
     },
     {
       "declaration": "var",
-      "line": 227,
+      "line": 224,
       "name": "wrapped",
       "source": "advisor-guidance.js"
     },
     {
       "declaration": "var",
-      "line": 485,
+      "line": 483,
       "name": "wrapped",
       "source": "advisor-guidance.js"
     },
     {
       "declaration": "var",
-      "line": 707,
+      "line": 705,
       "name": "wrapped",
       "source": "advisor-guidance.js"
     },

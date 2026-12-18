@@ -6,7 +6,7 @@
  *
  * E2E-02/13  Administration > Firma: Schalter "Ein-Personen-Firma" (PUT /tenants/me,
  *            serverseitig auditiert); Vier-Augen-Sperre nennt beide Wege.
- * E2E-01     Waehrung je Vermoegensposition (Liste der Kurstabelle des Servers).
+ * E2E-01     Waehrung je Vermoegensposition (nur vom Server angenommene).
  * E2E-04     Sichtbare Sperre bei fehlendem/abgelaufenem Kurs + Kurseditor im Ablauf.
  * E2E-05     Vermoegenssummen bei Fremdwaehrung nur umgerechnet (Server), sonst
  *            gekennzeichnet; nie Anteile aus gemischten Waehrungen.
@@ -162,11 +162,8 @@
     return loadAdminFirm();
   }
 
-  // Erst-Einrichtung: bei einer Lizenz fuer genau einen Benutzer wird die Frage
-  // ausdruecklich gestellt (Ja/Nein, beide Antworten gehen ueber PUT /tenants/me
-  // und damit ins Protokoll). Nie still gesetzt.
-  // N-915-08: eigener Dialog mit drei Ausgaengen -- Ja, Nein, Schliessen/Esc (= spaeter,
-  // nichts gespeichert, die Frage bleibt offen und kommt beim naechsten Start wieder).
+  // Erst-Einrichtung (Lizenz fuer genau einen Benutzer), N-915-08: eigener Dialog mit drei
+  // Ausgaengen -- Ja, Nein, Schliessen/Esc (= spaeter, nichts gespeichert, Frage kommt wieder).
   var firmAskedThisSession = false;
   function firmQuestionKey(t){ return 'ares.firmQuestionAnswered.' + String((t && t.id) || 'main'); }
   function firmQuestionAnswered(t){ try { return localStorage.getItem(firmQuestionKey(t)) === '1'; } catch(_) { return false; } }
@@ -388,7 +385,8 @@
     return code;
   }
 
-  // Waehrungsfeld der Vermoegensposition.
+  // Waehrungsfeld der Vermoegensposition. H285-15: nur was der Server annimmt (require_known_currency).
+  function fxAccepted(r){ return up(r.currency) in AresRounding.CURRENCY_EXPONENTS || !fxIsSubstituteSource(r.source); }
   function mountWealthCurrency(){
     var cat = byId('maw-cat');
     if (!cat || byId('maw-currency')) return;
@@ -415,7 +413,7 @@
     syncWealthCurrency(want);
     fxRates(false).then(function(rows){
       if (sel.value !== want) return;
-      fillCurrencyOptions(sel, rows.map(function(r){ return r.currency; }), want);
+      fillCurrencyOptions(sel, rows.filter(fxAccepted).map(function(r){ return r.currency; }), want);
     });
     return want;
   }
