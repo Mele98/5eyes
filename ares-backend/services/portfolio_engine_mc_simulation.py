@@ -1949,6 +1949,19 @@ def _depletion_offsets_from_columns(columns: list[list[int]], start_flags: list[
     ]
 
 
+# A-3-Auflage (Codex H-284 / H-287): Kalenderkonvention des Verzehrjahrs,
+# ausdruecklich. Spalte ``c`` eines Pfads ist der Stand NACH Wertentwicklung
+# und Zahlungen des Kalenderjahres ``start_year + c - 1`` (Spalte 0 = Stand am
+# Stichtag). Der Offset ist die erste Spalte mit Pfad-Total <= 0; ausgewiesen
+# wird ``start_year + Offset`` = das erste Kalenderjahr, zu dessen BEGINN das
+# Vermoegen aufgebraucht ist. Der Abfluss, der es aufbraucht, faellt ins
+# Vorjahr -- und ist dort nur dann ganz bezahlt, wenn der Pfad genau bei 0
+# endet (5 Raten aus 500'000 -> 2031, alle bezahlt; 3 x 400'000 aus 800'000 ->
+# 2029, die Rate 2028 ist ungedeckt). Das Jahr ist kein weiterer bezahlter
+# Jahresabfluss. Oberflaeche: "(ab Anfang JJJJ)".
+DEPLETION_YEAR_CONVENTION = "first_calendar_year_starting_depleted"
+
+
 def _sequence_of_returns_depletion(
     depletion_offsets: list[int | None], start_year: int
 ) -> tuple[int, int | None]:
@@ -1959,7 +1972,11 @@ def _sequence_of_returns_depletion(
     schneller auf. In der Akkumulation (keine Netto-Entnahmen) ist die Quote ~0%.
 
     depletion_offsets: pro Simulation der Jahres-Offset der ersten Erschoepfung
-    (Pfad-Total <= 0) oder None, wenn der Pfad nie erschoepft."""
+    (Pfad-Total <= 0) oder None, wenn der Pfad nie erschoepft.
+
+    Jahr nach ``DEPLETION_YEAR_CONVENTION``: ``start_year + Offset`` ist das
+    erste Kalenderjahr, zu dessen Beginn das Vermoegen aufgebraucht ist (Stand
+    Ende Vorjahr <= 0) -- nicht das Jahr des letzten Abflusses."""
     n = max(1, len(depletion_offsets))
     depleted = sorted(offset for offset in depletion_offsets if offset is not None)
     probability_pct = int(round(len(depleted) / n * 100))
