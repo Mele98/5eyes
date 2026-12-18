@@ -126,3 +126,105 @@ def test_helper_never_exceeds_own_due_or_goes_negative():
     plan = {"own_by_column": {1: 100, 2: 100}, "rank_by_column": {1: 100, 2: 100}}
     columns = [[0], [-500], [-50]]  # Defizit groesser als die Rate, dann teilweise getilgt
     assert _paid_on_time_rappen(plan, columns, 0) == 100  # Spalte 1: 0 bezahlt, Spalte 2: Tilgung = 100 bezahlt
+
+
+# ---------------------------------------------------------------------------
+# S-02 (Codex H-284 / H-287): Rappen bei gleichem Rang nur einmal verteilen.
+# ---------------------------------------------------------------------------
+from services.portfolio_engine_mc_simulation import (  # noqa: E402
+    _allocate_rank_unpaid_rappen,
+    _goal_scope_outflow_plan,
+)
+
+
+def _group_paid(goals, *, deficit: int, order=None) -> dict[str, int]:
+    """Bezahlter Betrag je Ziel einer Gleichrang-Gruppe im Jahr 2026, wenn der
+    Scope-Pfad nach der Faelligkeit ``deficit`` Rappen im Minus steht."""
+    ordered = list(goals) if order is None else [goals[i] for i in order]
+    _scopes, plan = _goal_scope_outflow_plan(
+        ordered, start_year=2026, horizon_years=1, inflation_series_bps=[0],
+    )
+    columns = [[0], [-deficit]]
+    return {goal.id: _paid_on_time_rappen(plan[goal.id], columns, 0) for goal in goals}
+
+
+@pytest.mark.parametrize(
+    "due, deficit",
+    [
+        (1, 1),        # Codex: 2 x 1 Rp, 1 Rp fehlt -> vorher 2 Rp bezahlt bei 1 Rp verfuegbar
+        (10_001, 1),   # Codex: 2 x 10'001 Rp, 1 Rp fehlt -> vorher 1 Rp zu viel bezahlt
+        (10_001, 3),
+        (100, 50),     # Kontrolle: glatt teilbar
+        (100, 200),    # Fehlbetrag = ganze Gruppe
+        (100, 999),    # Fehlbetrag groesser als die Gruppe (hoeherer Rang betroffen)
+    ],
+)
+def test_equal_rank_payments_sum_to_the_amount_actually_available(due, deficit):
+    goals = [_stream("a", due, end="2026-12-31"), _stream("b", due, end="2026-12-31")]
+    paid = _group_paid(goals, deficit=deficit)
+    available = max(0, 2 * due - deficit)
+    assert sum(paid.values()) == available, (paid, available)
+    assert all(0 <= value <= due for value in paid.values()), paid
+
+
+def test_equal_rank_single_rappen_goes_to_exactly_one_goal_independent_of_input_order():
+    goals = [_stream("a", 1, end="2026-12-31"), _stream("b", 1, end="2026-12-31")]
+    forward = _group_paid(goals, deficit=1)
+    backward = _group_paid(goals, deficit=1, order=[1, 0])
+    assert forward == backward  # stabile Restverteilung
+    assert sorted(forward.values()) == [0, 1], forward
+    # Gleichstand: das spaetere Ziel (hoeherer Schluessel) traegt den Restrappen.
+    assert forward == {"a": 1, "b": 0}
+
+
+def test_equal_rank_three_unequal_goals_conserve_every_rappen_in_any_order():
+    import itertools
+
+    dues = {"x": 3, "y": 10_001, "z": 77_777}
+    goals = [_stream(name, due, end="2026-12-31") for name, due in dues.items()]
+    for deficit in (1, 2, 5, 9_999, 44_444, 87_780, 87_781):
+        reference = _group_paid(goals, deficit=deficit)
+        assert sum(reference.values()) == sum(dues.values()) - deficit, (deficit, reference)
+        for name, value in reference.items():
+            assert 0 <= value <= dues[name]
+            # hoechstens 1 Rp neben dem exakten proportionalen Anteil
+            exact_unpaid = deficit * dues[name] / sum(dues.values())
+            assert abs((dues[name] - value) - exact_unpaid) < 1, (deficit, name, value)
+        for order in itertools.permutations(range(3)):
+            assert _group_paid(goals, deficit=deficit, order=list(order)) == reference
+
+
+def test_allocation_helper_invariants_exhaustive_small_cases():
+    for due_a in range(0, 6):
+        for due_b in range(0, 6):
+            for due_c in range(0, 4):
+                members = [((0, 1, "1"), due_a), ((0, 2, "2"), due_b), ((0, 10, "10"), due_c)]
+                group = due_a + due_b + due_c
+                for unpaid in range(0, group + 3):
+                    shares = _allocate_rank_unpaid_rappen(unpaid, members)
+                    assert sum(shares.values()) == min(unpaid, group)
+                    for key, due in members:
+                        assert 0 <= shares[key] <= due
+                    assert shares == _allocate_rank_unpaid_rappen(unpaid, list(reversed(members)))
+
+
+def test_numeric_goal_ids_break_ties_numerically_not_lexically():
+    # IDs 2 und 10: numerisch ist 10 das spaetere Ziel und traegt den Restrappen.
+    shares = _allocate_rank_unpaid_rappen(1, [((0, 2, "2"), 1), ((0, 10, "10"), 1)])
+    assert shares == {(0, 2, "2"): 0, (0, 10, "10"): 1}
+
+
+def test_shared_rank_without_member_list_fails_closed():
+    plan = {"own_by_column": {1: 1}, "rank_by_column": {1: 2}}
+    with pytest.raises(ValueError):
+        _paid_on_time_rappen(plan, [[0], [-1]], 0)
+
+
+def test_equal_rank_report_rows_conserve_the_single_missing_rappen():
+    # Durch die Berichtssimulation: 2 x 10'001 Rp faellig 2026, Start 20'001 Rp.
+    rows = _summaries(
+        [_stream("a", 10_001, end="2026-12-31"), _stream("b", 10_001, end="2026-12-31")],
+        start=20_001, cashflows=[0],
+    )
+    shortfalls = sorted(int(rows[name]["pessimistic_shortfall_rappen"]) for name in ("a", "b"))
+    assert shortfalls == [0, 1], rows
