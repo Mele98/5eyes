@@ -210,6 +210,7 @@
     });
     var det = el('details');
     det.id = 'sd-findings-details';
+    det.setAttribute('data-internal-block', 'findings'); // im Kundengespraech ausgeblendet (hud-calm.js)
     var sum = el('summary', 'Alle Gründe anzeigen (' + list.querySelectorAll('li').length + ')', 'cursor:pointer;font-size:12px;color:var(--n6);margin:2px 0 4px');
     det.appendChild(sum);
     list.parentNode.insertBefore(det, list);

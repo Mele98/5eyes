@@ -31,6 +31,15 @@ def test_tasks_use_the_footer_rule_and_scope_split():
     assert "body.hc-talk #sd-next-tasks{display:none!important}" in SRC  # nicht im Kundengespraech
 
 
+def test_findings_details_are_marked_internal_for_talk_mode():
+    # Codex H-287 (#1046 x #1051): das <details> mit "Alle Gruende anzeigen" hebelte die
+    # lageabhaengigen Ausblend-Selektoren des Kundengespraechs aus. Die Liste traegt
+    # deshalb das Attribut, nach dem hud-calm.js (P2-6) im Gespraech ausblendet.
+    assert SRC.count("det.setAttribute('data-internal-block', 'findings');") == 1
+    wrap = SRC[SRC.index("det.id = 'sd-findings-details';"):SRC.index("det.appendChild(list);")]
+    assert "data-internal-block" in wrap  # vor dem Einhaengen der Liste gesetzt
+
+
 def test_egress_banner_reserves_a_details_button():
     assert "#pg-egress-banner{padding-right:104px!important}" in HUD
     assert "t.id = 'hc-egress-toggle';" in HUD and "position:absolute;top:4px;right:10px" in HUD
