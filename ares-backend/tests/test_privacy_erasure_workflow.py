@@ -332,7 +332,7 @@ def test_unwritable_ledger_aborts_execution(session, monkeypatch):
     def _fail(*_args, **_kwargs):
         raise OSError("read-only")
 
-    monkeypatch.setattr(ce, "_append_ledger_entry", _fail)
+    monkeypatch.setattr(ce, "_append_unlocked", _fail)  # C-H276-02: zentraler Schreiber
     with pytest.raises(HTTPException) as exc:
         pe.execute_erasure_case(session, case_id=case.id, executed_by="admin-a", now=NOW)
     assert exc.value.status_code == 503
