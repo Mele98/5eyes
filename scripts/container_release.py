@@ -144,7 +144,10 @@ class Entry(NamedTuple):
 
 
 VENV = "opt/venv"
-_HASHED = ("opt/venv/", "usr/local/lib/python", "usr/local/include/python", "var/lib/dpkg/")
+# K-16 (Codex H-287): Hinweisdatei mit den Lizenztexten der Drittkomponenten im Image.
+NOTICES_IN_IMAGE = "app/ares-backend/THIRD_PARTY_NOTICES.md"
+_NATIVE_LIBRARY = re.compile(r"\.so(\.[0-9]+)*$")
+_HASHED = ("opt/venv/", "usr/local/lib/python", "usr/local/include/python", "var/lib/dpkg/", NOTICES_IN_IMAGE)
 _KEPT = re.compile(r"(?:^|/)(?:METADATA|PKG-INFO|RECORD|[^/]+\.egg-info|patchlevel\.h|pyvenv\.cfg|status)$")
 _LAYER_TYPES = {
     "application/vnd.oci.image.layer.v1.tar": False,
@@ -331,6 +334,52 @@ def _undeclared_files(tree: dict[str, Entry], site: str, distributions: dict[str
     return sorted(changed | unowned)
 
 
+def _notices_tool():
+    """``generate_third_party_notices.py`` (liegt neben diesem Skript) als Modul."""
+    import importlib.util
+    name = "ares_generate_third_party_notices"
+    if name not in sys.modules:
+        spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().parent / "generate_third_party_notices.py")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+    return sys.modules[name]
+
+
+def _native_license_state(tree: dict[str, Entry], site: str) -> tuple[list[str], list[str]]:
+    """(Luecken, offene Beilagen) der nativen Bibliotheken im Image (K-16, Codex H-287).
+
+    Jede ``.so`` der Laufzeitumgebung muss mit Pfad UND Pruefsumme im Liefernachweis
+    stehen (``scripts/third_party/native_files.json``: Dateien der per Hash gebundenen
+    Wheels) und einer Bibliothek samt mitgeliefertem Lizenztext zugeordnet sein. Die
+    Hinweisdatei im Image muss dem Quellstand entsprechen; Volltexte, auf die der
+    Nachweis im Basis-Image verweist, muessen dort liegen. Offene Beilagen (kein Text
+    im Binaerpaket) sind keine Luecke des Nachweises, werden aber ausgewiesen."""
+    tool = _notices_tool()
+    try:
+        components, texts = tool.load_inventory()
+        rows, gaps = tool.attribute_native(components, texts, *tool.load_native())
+    except (OSError, ValueError, KeyError) as exc:
+        return [f"Liefernachweis nativer Dateien nicht lesbar: {type(exc).__name__}"], []
+    prefix = site + "/"
+    files = [(path[len(prefix):], entry.sha256) for path, entry in tree.items()
+             if path.startswith(prefix) and entry.kind == "file" and _NATIVE_LIBRARY.search(path)]
+    problems, pending = tool.verify_delivered_native(files, "linux", rows)
+    gaps = [*gaps, *problems]
+    present = {path for path, _digest in files}
+    needed = {row["image_path"] for row in rows
+              if row["target"] == "linux" and row.get("image_path") and row["path"] in present}
+    for path in sorted(needed):
+        if getattr(tree.get(path), "kind", None) != "file":
+            gaps.append(f"Lizenztext fehlt im Image: /{path}")
+    notices = tree.get(NOTICES_IN_IMAGE)
+    if notices is None or notices.kind != "file":
+        gaps.append(f"Hinweisdatei fehlt im Image: /{NOTICES_IN_IMAGE}")
+    elif notices.sha256 != _sha256(tool.NOTICES.read_bytes()):
+        gaps.append(f"Hinweisdatei im Image weicht vom Quellstand ab: /{NOTICES_IN_IMAGE}")
+    return sorted(gaps), sorted(pending)
+
+
 def _debian_packages(status: str) -> list[list[str]]:
     out, row = [], {}
     for line in [*status.split("\n"), ""]:
@@ -373,12 +422,14 @@ def collect_inventory(archive: Path) -> dict:
         environment = _runtime_environment(config, tree)
         lib = f"lib/python{environment['python_version']}/site-packages"
         venv = _distributions(tree, f"{VENV}/{lib}")
+        native_gaps, native_open = _native_license_state(tree, f"{VENV}/{lib}")
         return {"format": INVENTORY_FORMAT, "image_digest": digest, "environment": environment,
                 "python_version": environment["python_full_version"],
                 "venv": sorted(map(list, venv.values())),
                 "base": sorted(map(list, _distributions(tree, f"usr/local/{lib}").values())),
                 "deb": _debian_packages(_metadata(tree, "var/lib/dpkg/status")),
-                "undeclared_files": _undeclared_files(tree, f"{VENV}/{lib}", venv)}
+                "undeclared_files": _undeclared_files(tree, f"{VENV}/{lib}", venv),
+                "native_license_gaps": native_gaps, "native_license_open": native_open}
     except (KeyError, IndexError, TypeError, ValueError, AttributeError, csv.Error) as exc:
         raise _unreadable("Paketmetadaten im Image sind nicht lesbar.") from exc
 
@@ -416,6 +467,12 @@ def check_inventory(inventory: dict, lock_text: str) -> None:
     if undeclared != []:
         raise ReleaseBlocked("RELEASE_IMAGE_DIFFERS_FROM_LOCK",
                              f"Dateien ohne Paket oder mit abweichender Pruefsumme: {(undeclared or ['unbekannt'])[:10]}")
+    native_gaps = inventory.get("native_license_gaps")
+    if native_gaps != [] or not isinstance(inventory.get("native_license_open"), list):
+        # K-16 (Codex H-287): native Bibliothek ohne Zuordnung zu Paket, Herkunft und
+        # mitgeliefertem Lizenztext -> kein Release. Ein Inventar ohne diese Pruefung ebenso.
+        raise ReleaseBlocked("RELEASE_NATIVE_LICENSE_MISSING",
+                             f"Native Bibliotheken ohne Lizenznachweis: {(native_gaps or ['ungeprueft'])[:10]}")
 
 
 def npm_components(lockfile: Path) -> list[dict]:
@@ -847,7 +904,9 @@ def run(args) -> dict:
     if args.command == "inventory":
         inventory = collect_inventory(args.oci_archive)
         _write(args.out, inventory)
-        return {"status": "inventory", "image_digest": inventory["image_digest"]}
+        return {"status": "inventory", "image_digest": inventory["image_digest"],
+                "native_license_gaps": inventory["native_license_gaps"],
+                "native_license_open": inventory["native_license_open"]}
     if args.command == "statements":
         inventory = strict_json(_read(args.inventory, "RELEASE_INVENTORY_FAILED", "Inventar"),
                                 "RELEASE_INVENTORY_FAILED", "Inventar")

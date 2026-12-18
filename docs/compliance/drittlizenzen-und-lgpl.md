@@ -1,6 +1,6 @@
 # Drittlizenzen, LGPL-Austauschweg und Nutzungsrecht der Kursquelle (K-16)
 
-Stand: 12.12.2026. Gilt für die Desktop-Auslieferung (Installationsprogramm mit
+Stand: 18.12.2026. Gilt für die Desktop-Auslieferung (Installationsprogramm mit
 `ares-api.exe`) und das Server-Image. Keine Rechtsberatung: Abschnitt 5 nennt,
 was der Owner rechtlich bestätigen lassen muss.
 
@@ -8,8 +8,8 @@ was der Owner rechtlich bestätigen lassen muss.
 
 | Auslieferung | Hinweisdatei | Lizenztexte |
 |---|---|---|
-| Desktop | `resources/backend/THIRD_PARTY_NOTICES.md` (lesbar neben der EXE) und dieselbe Datei in `ares-api.exe` | in der Hinweisdatei; Laufzeit der Oberfläche: `LICENSE.electron.txt` und `LICENSES.chromium.html` im Installationsordner |
-| Server-Image | `/app/ares-backend/THIRD_PARTY_NOTICES.md` | in der Hinweisdatei; Betriebssystem-Pakete: `/usr/share/doc/<Paket>/copyright` im Image |
+| Desktop | `resources/backend/THIRD_PARTY_NOTICES.md` (lesbar neben der EXE) und dieselbe Datei in `ares-api.exe` | in der Hinweisdatei; Python-Laufzeit und C/C++-Laufzeit von Microsoft: `resources/backend/LICENSE.python.txt`; Laufzeit der Oberfläche: `LICENSE.electron.txt` und `LICENSES.chromium.html` im Installationsordner |
+| Server-Image | `/app/ares-backend/THIRD_PARTY_NOTICES.md` | in der Hinweisdatei; Betriebssystem-Pakete: `/usr/share/doc/<Paket>/copyright` und `/usr/share/common-licenses` im Image |
 
 Die Hinweisdatei nennt je Komponente Paket, Version, Lizenz (SPDX), Quelle und
 den vollständigen Lizenztext aus dem Artefakt.
@@ -43,6 +43,43 @@ Quelle der Wahrheit sind die Lockdateien:
 Nach jeder Änderung an einer Lockdatei: `collect` und `render` neu ausführen
 und das Ergebnis einchecken. Der Test ist sonst rot.
 
+## 2a. Liefernachweis der nativen Bibliotheken
+
+Binärpakete bringen neben ihren eigenen Erweiterungsmodulen fremde Bibliotheken
+mit (Ordner `<Paket>.libs`). Die Lizenz des Pakets deckt diese nicht ab. Darum
+gibt es je nativer Datei einen Nachweis:
+
+- `scripts/third_party/native_files.json` (erzeugt von `collect` bzw.
+  `collect-native`): jede `.pyd`, `.dll`, `.exe` (Windows) und `.so` (Linux) der
+  per Hash gebundenen Wheels mit Pfad und Prüfsumme. Stand: 462 Dateien in 39
+  Wheels.
+- `scripts/third_party/native_attribution.json` (von Hand geprüft): ordnet jede
+  fremde Bibliothek einer Bezeichnung, einer Lizenz, ihrer Herkunft und dem
+  mitgelieferten Lizenztext zu. Eigene Erweiterungsmodule (403 Dateien) fallen
+  unter die Lizenz ihres Pakets; alles in einem Ordner `*.libs` und jede lose
+  DLL oder EXE braucht eine ausdrückliche Regel (59 Dateien).
+- Zulässige Textquellen, sonst keine: (a) eine Lizenzdatei im Paket selbst, mit
+  einem Merkmal, das im Text stehen muss; (b) eine Datei aus dem Anhang der
+  Hinweisdatei; (c) für die Desktop-Auslieferung das Lizenzdokument der
+  Python-Laufzeit des Builds, unverändert kopiert nach `LICENSE.python.txt`;
+  (d) für das Server-Image eine Datei des Basis-Images (nur der Volltext der
+  LGPL-2.1 für `libquadmath`, deren Hinweis in der Lizenzdatei des Pakets steht).
+- **Es wird kein Lizenztext erfunden oder nachgebaut.** Liefert ein Paket für
+  eine Bibliothek keinen Text mit, steht sie als offene Beilage im Nachweis
+  (Hinweisdatei, Abschnitt 5.3; unten R-3).
+
+Was die Prüfungen rot macht:
+
+| Prüfung | Wo | Rot, wenn |
+|---|---|---|
+| `check` und `tests/test_k16_native_license_evidence.py` | CI, Desktop-Build | native Datei ohne Zuordnung; Regel ohne Datei; Textverweis ohne Beleg; offene Beilage ausserhalb des Server-Images; Liste der offenen Beilagen ändert sich |
+| `scripts/packaging_smoke.py` | gepackte EXE (CI-Job Packaging Smoke) | eine `.pyd`/`.dll` in der EXE oder im Ordner `lgpl` stammt weder mit Pfad und Prüfsumme aus einem gebundenen Wheel noch byte-gleich aus der Python-Laufzeit des Builds; `LICENSE.python.txt` fehlt, ist verändert oder nennt die C/C++-Laufzeit von Microsoft nicht; offene Beilage in der Desktop-Auslieferung |
+| `scripts/container_release.py` (Inventar aus den Schichten) | gebautes Server-Image (CI-Job Container Build), jedes Release | eine `.so` der Laufzeitumgebung steht nicht mit Pfad und Prüfsumme im Nachweis; Hinweisdatei im Image fehlt oder weicht vom Quellstand ab; `/usr/share/common-licenses/LGPL-2.1` fehlt. Sperre: `RELEASE_NATIVE_LICENSE_MISSING` |
+
+Nicht Teil dieses Nachweises: Bibliotheken, die statisch in ein
+Erweiterungsmodul eingebaut sind (siehe R-4, R-5), die Laufzeit der Oberfläche
+(R-7) und die Betriebssystem-Pakete des Basis-Images (R-7).
+
 ## 3. Lizenz-Positivliste
 
 - **Freizügig** (Weitergabe mit Urheber- und Lizenzhinweis): MIT, BSD, ISC,
@@ -58,6 +95,9 @@ und das Ergebnis einchecken. Der Test ist sonst rot.
   die GCC-Laufzeitbibliothek steht unter GPL mit GCC-Laufzeitausnahme
   (zulässig). `libquadmath` (LGPL) kommt nur im Linux-Paket vor und liegt dort
   als eigene, ersetzbare Datei; im Windows-Paket wäre sie ein Fehler (Test).
+  Das Paket nennt für `libquadmath` nur den Lizenzhinweis; der Volltext der
+  LGPL-2.1 liegt im Server-Image unter `/usr/share/common-licenses/LGPL-2.1`
+  (am gebauten Image geprüft).
 
 Ein neues Paket mit unbekannter oder nicht freigegebener Lizenz, mit fehlendem
 Lizenztext oder mit einem Lizenztext, der (L)GPL ohne geprüfte Einordnung
@@ -101,12 +141,14 @@ ersetzen; es ist nichts weiter nötig.
 |---|---|---|
 | R-1 | Genügt der Austauschweg aus Abschnitt 4 den Pflichten der LGPL-3.0 (Ziffer 4 d und e)? Insbesondere: Sind «Installationsinformationen» geschuldet, und genügt der Verweis auf die öffentlichen Quelltext-Adressen oder braucht es ein eigenes schriftliches Quelltext-Angebot? | Technisch umgesetzt; Quelltext-Adressen in `LIESMICH.txt` und der Hinweisdatei. |
 | R-2 | Die ausgelagerten Dateien (`.pyd`, `.dll`, `.py`) sind nicht Teil der signierten EXE. Soll der Hersteller sie mit signieren, und wie verträgt sich das mit dem Austauschrecht? | Nicht signiert; der Hash-Nachweis der Auslieferung erfasst sie als Dateien des Pakets. |
-| R-3 | `psycopg-binary` bringt eigene Systembibliotheken mit (Windows: libpq, OpenSSL; Linux zusätzlich Kerberos-, LDAP-, SASL-Bibliotheken, libkeyutils, libcrypt), liefert deren Lizenztexte aber nicht mit. Die Texte für libpq (PostgreSQL-Lizenz) und OpenSSL sind in der Hinweisdatei; für die übrigen Linux-Bibliotheken fehlen sie. | Im Server-Image einzeln ersetzbare Dateien; Texte nachzuliefern oder auf einen Treiber ohne diese Beigaben zu wechseln. |
+| R-3 | **Auflage, Server-Image nicht an Dritte weitergeben, solange offen.** Das Linux-Paket `psycopg-binary` bringt in `psycopg_binary.libs` 14 fremde Bibliotheken mit. Für `libpq` (PostgreSQL-Lizenz) und OpenSSL (`libcrypto`, `libssl`) stehen die Texte im Anhang der Hinweisdatei. Für elf Dateien liefert das Paket keinen Lizenztext: MIT Kerberos (`libgssapi_krb5`, `libkrb5`, `libk5crypto`, `libkrb5support`, `libcom_err` in zwei Fassungen), OpenLDAP (`libldap`, `liblber`), Cyrus SASL (`libsasl2`), `libkeyutils`, `libcrypt`. Ares erfindet diese Texte nicht. Zu entscheiden: (a) die Texte der genauen Fassungen aus den Quelltext-Archiven der Hersteller beilegen (Fassung je Bibliothek belegen; aus den Dateien ablesbar sind nur Kerberos 1.22.2, keyutils 1.5.8 und Cyrus SASL 2.1.26) oder (b) auf einen Treiber ohne diese Beigaben wechseln (reines Python-Paket `psycopg` mit `libpq` aus dem Betriebssystem; verlangt eine Paketinstallation im Laufzeit-Image, die das Image heute bewusst nicht hat). | Jede der elf Dateien steht mit Prüfsumme im Nachweis und in der Hinweisdatei (Abschnitt 5.3); die Liste ist per Test festgeschrieben. Das Release-Inventar weist sie als `native_license_open` aus. Die Desktop-Auslieferung enthält keine dieser Dateien (Windows-Paket: nur `libpq` und OpenSSL). |
 | R-4 | `sqlcipher3` enthält SQLCipher und OpenSSL statisch, ohne deren Lizenztexte. Die Hinweisdatei führt beide mit Text; die genaue SQLCipher-Version steht nur im Build-Protokoll. | Text aus dem Quelltext-Repository des Herstellers übernommen. |
 | R-5 | `pillow` enthält FreeType (wahlweise FreeType-Lizenz oder GPLv2). Ares stützt sich auf die FreeType-Lizenz; sie verlangt eine Nennung in der Dokumentation. | Nennung in der Hinweisdatei. |
 | R-6 | `passlib` nennt für mitgelieferte Wortlisten nur «Creative Commons License» mit Verweis; die genaue Lizenzfassung steht nicht im Paket. | Text unverändert wiedergegeben; Ares nutzt die Wortlisten nicht. |
 | R-7 | Laufzeit der Oberfläche und Basis-Image: Ares gibt die vom jeweiligen Hersteller erzeugten Lizenzdateien unverändert weiter und prüft nur, dass sie im Paket liegen. | Packaging-Smoke prüft das Vorhandensein. |
 | R-8 | Nutzungsrecht der Kursquelle (Abschnitt 6). | Owner-Entscheid. |
+| R-9 | `numpy` und `pandas` legen im Windows-Paket die C++-Laufzeitbibliothek von Microsoft bei (`msvcp140`), die Python-Laufzeit `vcruntime140`. Microsoft gibt dafür keinen eigenen Lizenztext zum Beilegen heraus; die Bedingungen für die Weitergabe stehen im Lizenzdokument der Python-Laufzeit («Microsoft Distributable Code»). Genügt dieser Hinweis auch für die von `numpy` und `pandas` beigelegte Datei? | `LICENSE.python.txt` liegt unverändert neben der EXE; der Packaging-Smoke prüft Vorhandensein, Herkunft und den Abschnitt. |
+| R-10 | Für OpenSSL in `psycopg-binary` verweist der Nachweis auf den OpenSSL-Text im Lizenzdokument der Python-Laufzeit (Apache-2.0, gleicher Wortlaut); die genaue OpenSSL-Fassung im Paket ist nicht aus dem Paket belegt. | Text im Anhang der Hinweisdatei. |
 
 ## 6. Kursquelle ohne Nutzungsrecht für den kommerziellen Einsatz
 

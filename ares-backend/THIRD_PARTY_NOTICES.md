@@ -1253,7 +1253,135 @@ Die folgenden Bibliotheken stehen unter der GNU Lesser General Public License. S
 - Lizenztext `package/lib-vendor/d3-voronoi/LICENSE`: Anhang T-ad6cf5764838
 - Lizenztext `package/lib-vendor/internmap/LICENSE`: Anhang T-9ea8903938da
 
-## 5. Anhang: Lizenztexte
+## 5. Native Bibliotheken in Binärpaketen
+
+Liefernachweis je nativer Datei (Windows: `.pyd`, `.dll`, `.exe`; Linux: `.so`) der per Hash gebundenen Python-Pakete: Paket und Version, enthaltene Bibliothek, Lizenz und der mitgelieferte Lizenztext. Grundlage: `scripts/third_party/native_files.json` (Prüfsumme je Datei) und `scripts/third_party/native_attribution.json`.
+
+### 5.1 Eigene Erweiterungsmodule der Pakete
+
+Aus dem Quelltext des jeweiligen Pakets gebaut; es gelten Lizenz und Lizenztexte des Pakets (Abschnitt 4).
+
+| Paket | Version | Plattform | Dateien |
+|---|---|---|---|
+| `bcrypt` | 5.1.0 | Linux (Server-Image) | 1 |
+| `bcrypt` | 5.1.0 | Windows (Desktop) | 1 |
+| `cffi` | 2.1.1 | Linux (Server-Image) | 1 |
+| `cffi` | 2.1.1 | Windows (Desktop) | 1 |
+| `charset-normalizer` | 3.5.3 | Linux (Server-Image) | 2 |
+| `charset-normalizer` | 3.5.3 | Windows (Desktop) | 2 |
+| `cryptography` | 50.0.2 | Linux (Server-Image) | 1 |
+| `cryptography` | 50.0.2 | Windows (Desktop) | 1 |
+| `greenlet` | 3.5.6 | Linux (Server-Image) | 3 |
+| `greenlet` | 3.5.6 | Windows (Desktop) | 3 |
+| `httptools` | 0.9.0 | Linux (Server-Image) | 2 |
+| `httptools` | 0.9.0 | Windows (Desktop) | 2 |
+| `markupsafe` | 3.0.4 | Linux (Server-Image) | 1 |
+| `markupsafe` | 3.0.4 | Windows (Desktop) | 1 |
+| `numpy` | 2.5.2 | Linux (Server-Image) | 19 |
+| `numpy` | 2.5.2 | Windows (Desktop) | 19 |
+| `pandas` | 3.1.2 | Linux (Server-Image) | 45 |
+| `pandas` | 3.1.2 | Windows (Desktop) | 45 |
+| `pillow` | 13.0.0 | Linux (Server-Image) | 8 |
+| `pillow` | 13.0.0 | Windows (Desktop) | 8 |
+| `psycopg-binary` | 3.3.9 | Linux (Server-Image) | 2 |
+| `psycopg-binary` | 3.3.9 | Windows (Desktop) | 2 |
+| `pydantic-core` | 2.23.4 | Linux (Server-Image) | 1 |
+| `pydantic-core` | 2.23.4 | Windows (Desktop) | 1 |
+| `python-pkcs11` | 0.10.1 | Linux (Server-Image) | 1 |
+| `pyyaml` | 6.0.2 | Linux (Server-Image) | 1 |
+| `pyyaml` | 6.0.2 | Windows (Desktop) | 1 |
+| `scipy` | 1.18.0 | Linux (Server-Image) | 106 |
+| `scipy` | 1.18.0 | Windows (Desktop) | 106 |
+| `sqlalchemy` | 2.0.35 | Linux (Server-Image) | 5 |
+| `sqlalchemy` | 2.0.35 | Windows (Desktop) | 5 |
+| `sqlcipher3` | 0.6.4 | Windows (Desktop) | 1 |
+| `uvloop` | 0.23.0 | Linux (Server-Image) | 1 |
+| `watchfiles` | 1.3.0 | Linux (Server-Image) | 1 |
+| `watchfiles` | 1.3.0 | Windows (Desktop) | 1 |
+| `websockets` | 17.4 | Linux (Server-Image) | 1 |
+| `websockets` | 17.4 | Windows (Desktop) | 1 |
+
+### 5.2 Mitgelieferte fremde Bibliotheken
+
+| Paket | Version | Plattform | Datei | Bibliothek | Lizenz | Herkunft | Lizenztext |
+|---|---|---|---|---|---|---|---|
+| `numpy` | 2.5.2 | Linux (Server-Image) | `numpy.libs/libgfortran-83c28eba-468e71e5.so.5.0.0` | libgfortran (GCC-Laufzeit) | GPL-3.0-or-later WITH GCC-exception-3.1 | https://gcc.gnu.org/ (Abschnitt der Lizenzdatei des Pakets) | Lizenztexte des Pakets (Abschnitt 4) |
+| `numpy` | 2.5.2 | Linux (Server-Image) | `numpy.libs/libquadmath-2284e583-a9307bba.so.0.0.0` | libquadmath (GCC) | LGPL-2.1-or-later | https://gcc.gnu.org/ (Abschnitt der Lizenzdatei des Pakets) | Hinweis in der Lizenzdatei des Pakets (Abschnitt 4); Volltext im Server-Image: /usr/share/common-licenses/LGPL-2.1 |
+| `numpy` | 2.5.2 | Linux (Server-Image) | `numpy.libs/libscipy_openblas64_-61654e39.so` | OpenBLAS mit LAPACK | BSD-3-Clause AND BSD-3-Clause-Open-MPI | https://github.com/OpenMathLib/OpenBLAS (Abschnitt «Name: OpenBLAS» der Lizenzdatei des Pakets) | Lizenztexte des Pakets (Abschnitt 4) |
+| `numpy` | 2.5.2 | Windows (Desktop) | `numpy.libs/libscipy_openblas64_-327b2e0bcffce2882e0dc04cdeb4eaa6.dll` | OpenBLAS mit LAPACK, GCC-Laufzeit statisch enthalten | BSD-3-Clause AND BSD-3-Clause-Open-MPI AND GPL-3.0-or-later WITH GCC-exception-3.1 | https://github.com/OpenMathLib/OpenBLAS (Abschnitt «Name: OpenBLAS» der Lizenzdatei des Pakets) | Lizenztexte des Pakets (Abschnitt 4) |
+| `numpy` | 2.5.2 | Windows (Desktop) | `numpy.libs/msvcp140-a4c2229bdc2a2a630acdc095b4d86008.dll` | Microsoft Visual C++ Laufzeitbibliothek (msvcp140) | LicenseRef-Microsoft-Distributable-Code | Microsoft Visual C++ Redistributable (vom Paket über delvewheel beigelegt) | LICENSE.python.txt neben der EXE (Lizenzdokument der Python-Laufzeit des Builds) |
+| `pandas` | 3.1.2 | Windows (Desktop) | `pandas.libs/msvcp140-a4c2229bdc2a2a630acdc095b4d86008.dll` | Microsoft Visual C++ Laufzeitbibliothek (msvcp140) | LicenseRef-Microsoft-Distributable-Code | Microsoft Visual C++ Redistributable (vom Paket über delvewheel beigelegt) | LICENSE.python.txt neben der EXE (Lizenzdokument der Python-Laufzeit des Builds) |
+| `pillow` | 13.0.0 | Linux (Server-Image) | `pillow.libs/libXau-154567c4.so.6.0.0` | libXau | MIT-open-group | Abschnitt «XAU» der Lizenzdatei des Pakets | Lizenztexte des Pakets (Abschnitt 4) |
+| `pillow` | 13.0.0 | Linux (Server-Image) | `pillow.libs/libavif-c6062d5f.so.16.4.2` | libavif | BSD-2-Clause | Abschnitt «LIBAVIF» der Lizenzdatei des Pakets | Lizenztexte des Pakets (Abschnitt 4) |
+| `pillow` | 13.0.0 | Linux (Server-Image) | `pillow.libs/libbrotlicommon-53534446.so.1.2.0` | Brotli | MIT | Abschnitt «BROTLI» der Lizenzdatei des Pakets | Lizenztexte des Pakets (Abschnitt 4) |
+| `pillow` | 13.0.0 | Linux (Server-Image) | `pillow.libs/libbrotlidec-7e5462ba.so.1.2.0` | Brotli | MIT | Abschnitt «BROTLI» der Lizenzdatei des Pakets | Lizenztexte des Pakets (Abschnitt 4) |
+| `pillow` | 13.0.0 | Linux (Server-Image) | `pillow.libs/libfreetype-57f805ba.so.6.20.6` | FreeType | FTL | Abschnitt «FREETYPE2» der Lizenzdatei des Pakets | Lizenztexte des Pakets (Abschnitt 4) |
+| `pillow` | 13.0.0 | Linux (Server-Image) | `pillow.libs/libharfbuzz-fb49c9fc.so.0.61450.0` | HarfBuzz | MIT-Modern-Variant | Abschnitt «HARFBUZZ» der Lizenzdatei des Pakets | Lizenztexte des Pakets (Abschnitt 4) |
+| `pillow` | 13.0.0 | Linux (Server-Image) | `pillow.libs/libjpeg-6dc8d115.so.62.4.0` | libjpeg-turbo | IJG AND BSD-3-Clause | Abschnitt «LIBJPEG» der Lizenzdatei des Pakets | Lizenztexte des Pakets (Abschnitt 4) |
+| `pillow` | 13.0.0 | Linux (Server-Image) | `pillow.libs/liblcms2-88eaba2f.so.2.0.19` | Little CMS | MIT | Abschnitt «LCMS2» der Lizenzdatei des Pakets | Lizenztexte des Pakets (Abschnitt 4) |
+| `pillow` | 13.0.0 | Linux (Server-Image) | `pillow.libs/liblzma-de26b416.so.5.8.4` | XZ Utils (liblzma) | 0BSD | Abschnitt «LIBLZMA» der Lizenzdatei des Pakets | Lizenztexte des Pakets (Abschnitt 4) |
+| `pillow` | 13.0.0 | Linux (Server-Image) | `pillow.libs/libopenjp2-e530e1bf.so.2.5.4` | OpenJPEG | BSD-2-Clause | Abschnitt «OPENJPEG» der Lizenzdatei des Pakets | Lizenztexte des Pakets (Abschnitt 4) |
+| `pillow` | 13.0.0 | Linux (Server-Image) | `pillow.libs/libpng16-1d1ba958.so.16.58.0` | libpng | libpng-2.0 | Abschnitt «LIBPNG» der Lizenzdatei des Pakets | Lizenztexte des Pakets (Abschnitt 4) |
+| `pillow` | 13.0.0 | Linux (Server-Image) | `pillow.libs/libsharpyuv-0066295b.so.0.1.2` | libwebp (sharpyuv) | BSD-3-Clause | Abschnitt «LIBWEBP» der Lizenzdatei des Pakets | Lizenztexte des Pakets (Abschnitt 4) |
+| `pillow` | 13.0.0 | Linux (Server-Image) | `pillow.libs/libtiff-20b7e810.so.6.3.0` | LibTIFF | libtiff | Abschnitt «LIBTIFF» der Lizenzdatei des Pakets | Lizenztexte des Pakets (Abschnitt 4) |
+| `pillow` | 13.0.0 | Linux (Server-Image) | `pillow.libs/libwebp-51b0b3f7.so.7.2.0` | libwebp | BSD-3-Clause | Abschnitt «LIBWEBP» der Lizenzdatei des Pakets | Lizenztexte des Pakets (Abschnitt 4) |
+| `pillow` | 13.0.0 | Linux (Server-Image) | `pillow.libs/libwebpdemux-9fe2abcc.so.2.0.17` | libwebp | BSD-3-Clause | Abschnitt «LIBWEBP» der Lizenzdatei des Pakets | Lizenztexte des Pakets (Abschnitt 4) |
+| `pillow` | 13.0.0 | Linux (Server-Image) | `pillow.libs/libwebpmux-8fb1c9f6.so.3.1.2` | libwebp | BSD-3-Clause | Abschnitt «LIBWEBP» der Lizenzdatei des Pakets | Lizenztexte des Pakets (Abschnitt 4) |
+| `pillow` | 13.0.0 | Linux (Server-Image) | `pillow.libs/libxcb-9065bb12.so.1.1.0` | libxcb | X11 | Abschnitt «XCB» der Lizenzdatei des Pakets | Lizenztexte des Pakets (Abschnitt 4) |
+| `pillow` | 13.0.0 | Linux (Server-Image) | `pillow.libs/libzstd-40ad5e7e.so.1.5.7` | Zstandard | BSD-3-Clause | Abschnitt «ZSTD» der Lizenzdatei des Pakets | Lizenztexte des Pakets (Abschnitt 4) |
+| `psycopg-binary` | 3.3.9 | Linux (Server-Image) | `psycopg_binary.libs/libcom_err-2abe824b.so.2.1` | libcom_err (Systembibliothek der Build-Umgebung) | nicht belegt (kein Lizenztext im Paket) | Version nicht aus der Datei ablesbar | **offen** (fehlt: psycopg-binary liefert für diese Bibliothek keinen Lizenztext mit (im Paket liegt nur LICENSE.txt, LGPL-3.0 des Treibers)) |
+| `psycopg-binary` | 3.3.9 | Linux (Server-Image) | `psycopg_binary.libs/libcom_err-55c5739a.so.3.0` | MIT Kerberos (libcom_err) | nicht belegt (kein Lizenztext im Paket) | MIT Kerberos (Kennung in libkrb5: «krb5-1.22.2-final») | **offen** (fehlt: psycopg-binary liefert für diese Bibliothek keinen Lizenztext mit (im Paket liegt nur LICENSE.txt, LGPL-3.0 des Treibers)) |
+| `psycopg-binary` | 3.3.9 | Linux (Server-Image) | `psycopg_binary.libs/libcrypt-bc2db45e.so.1` | libcrypt (Systembibliothek der Build-Umgebung) | nicht belegt (kein Lizenztext im Paket) | Version nicht aus der Datei ablesbar | **offen** (fehlt: psycopg-binary liefert für diese Bibliothek keinen Lizenztext mit (im Paket liegt nur LICENSE.txt, LGPL-3.0 des Treibers)) |
+| `psycopg-binary` | 3.3.9 | Linux (Server-Image) | `psycopg_binary.libs/libcrypto-3a0647ea.so.3` | OpenSSL 3 | Apache-2.0 | https://www.openssl.org/ | Anhang: python-3.12-LICENSE.txt |
+| `psycopg-binary` | 3.3.9 | Linux (Server-Image) | `psycopg_binary.libs/libgssapi_krb5-923083ce.so.2.2` | MIT Kerberos (libgssapi_krb5) | nicht belegt (kein Lizenztext im Paket) | MIT Kerberos (Kennung in libkrb5: «krb5-1.22.2-final») | **offen** (fehlt: psycopg-binary liefert für diese Bibliothek keinen Lizenztext mit (im Paket liegt nur LICENSE.txt, LGPL-3.0 des Treibers)) |
+| `psycopg-binary` | 3.3.9 | Linux (Server-Image) | `psycopg_binary.libs/libk5crypto-459efceb.so.3.1` | MIT Kerberos (libk5crypto) | nicht belegt (kein Lizenztext im Paket) | MIT Kerberos (Kennung in libkrb5: «krb5-1.22.2-final») | **offen** (fehlt: psycopg-binary liefert für diese Bibliothek keinen Lizenztext mit (im Paket liegt nur LICENSE.txt, LGPL-3.0 des Treibers)) |
+| `psycopg-binary` | 3.3.9 | Linux (Server-Image) | `psycopg_binary.libs/libkeyutils-dfe70bd6.so.1.5` | libkeyutils | nicht belegt (kein Lizenztext im Paket) | Kennung in der Datei: «keyutils-1.5.8» | **offen** (fehlt: psycopg-binary liefert für diese Bibliothek keinen Lizenztext mit (im Paket liegt nur LICENSE.txt, LGPL-3.0 des Treibers)) |
+| `psycopg-binary` | 3.3.9 | Linux (Server-Image) | `psycopg_binary.libs/libkrb5-f18b4d11.so.3.3` | MIT Kerberos (libkrb5) | nicht belegt (kein Lizenztext im Paket) | MIT Kerberos (Kennung in libkrb5: «krb5-1.22.2-final») | **offen** (fehlt: psycopg-binary liefert für diese Bibliothek keinen Lizenztext mit (im Paket liegt nur LICENSE.txt, LGPL-3.0 des Treibers)) |
+| `psycopg-binary` | 3.3.9 | Linux (Server-Image) | `psycopg_binary.libs/libkrb5support-93fbab13.so.0.1` | MIT Kerberos (libkrb5support) | nicht belegt (kein Lizenztext im Paket) | MIT Kerberos (Kennung in libkrb5: «krb5-1.22.2-final») | **offen** (fehlt: psycopg-binary liefert für diese Bibliothek keinen Lizenztext mit (im Paket liegt nur LICENSE.txt, LGPL-3.0 des Treibers)) |
+| `psycopg-binary` | 3.3.9 | Linux (Server-Image) | `psycopg_binary.libs/liblber-7b3e3cc5.so.2.0.200` | OpenLDAP-Clientbibliotheken | nicht belegt (kein Lizenztext im Paket) | Version nicht aus der Datei ablesbar (Bibliotheksversion 2.0.200) | **offen** (fehlt: psycopg-binary liefert für diese Bibliothek keinen Lizenztext mit (im Paket liegt nur LICENSE.txt, LGPL-3.0 des Treibers)) |
+| `psycopg-binary` | 3.3.9 | Linux (Server-Image) | `psycopg_binary.libs/libldap-fb847fea.so.2.0.200` | OpenLDAP-Clientbibliotheken | nicht belegt (kein Lizenztext im Paket) | Version nicht aus der Datei ablesbar (Bibliotheksversion 2.0.200) | **offen** (fehlt: psycopg-binary liefert für diese Bibliothek keinen Lizenztext mit (im Paket liegt nur LICENSE.txt, LGPL-3.0 des Treibers)) |
+| `psycopg-binary` | 3.3.9 | Linux (Server-Image) | `psycopg_binary.libs/libpq-e9b5c9ac.so.5.18` | libpq (PostgreSQL-Clientbibliothek) | PostgreSQL | https://www.postgresql.org/ (Version laut Dateiname und Paketbeschreibung) | Anhang: postgresql-COPYRIGHT.txt |
+| `psycopg-binary` | 3.3.9 | Linux (Server-Image) | `psycopg_binary.libs/libsasl2-84219a89.so.3.0.0` | Cyrus SASL | nicht belegt (kein Lizenztext im Paket) | Kennung in der Datei: «Cyrus SASL», «2.1.26» | **offen** (fehlt: psycopg-binary liefert für diese Bibliothek keinen Lizenztext mit (im Paket liegt nur LICENSE.txt, LGPL-3.0 des Treibers)) |
+| `psycopg-binary` | 3.3.9 | Linux (Server-Image) | `psycopg_binary.libs/libssl-6a9b88ec.so.3` | OpenSSL 3 | Apache-2.0 | https://www.openssl.org/ | Anhang: python-3.12-LICENSE.txt |
+| `psycopg-binary` | 3.3.9 | Windows (Desktop) | `psycopg_binary.libs/libcrypto-3-x64-2e8f488bea4cd837057b41d4992de8ca.dll` | OpenSSL 3 | Apache-2.0 | https://www.openssl.org/ | Anhang: python-3.12-LICENSE.txt |
+| `psycopg-binary` | 3.3.9 | Windows (Desktop) | `psycopg_binary.libs/libpq-b5fba87b7d467685822e9fec10022db9.dll` | libpq (PostgreSQL-Clientbibliothek) | PostgreSQL | https://www.postgresql.org/ (Version laut Dateiname und Paketbeschreibung) | Anhang: postgresql-COPYRIGHT.txt |
+| `psycopg-binary` | 3.3.9 | Windows (Desktop) | `psycopg_binary.libs/libssl-3-x64-d878e6db8e3f85ffea8dd83cd38f1e97.dll` | OpenSSL 3 | Apache-2.0 | https://www.openssl.org/ | Anhang: python-3.12-LICENSE.txt |
+| `pyinstaller` | 6.16.0 | Windows (Desktop) | `PyInstaller/bootloader/Windows-64bit-intel/run.exe` | PyInstaller-Bootloader | GPL-2.0-or-later WITH Bootloader-exception | https://github.com/pyinstaller/pyinstaller (Teil des Pakets) | Lizenztexte des Pakets (Abschnitt 4) |
+| `pyinstaller` | 6.16.0 | Windows (Desktop) | `PyInstaller/bootloader/Windows-64bit-intel/run_d.exe` | PyInstaller-Bootloader | GPL-2.0-or-later WITH Bootloader-exception | https://github.com/pyinstaller/pyinstaller (Teil des Pakets) | Lizenztexte des Pakets (Abschnitt 4) |
+| `pyinstaller` | 6.16.0 | Windows (Desktop) | `PyInstaller/bootloader/Windows-64bit-intel/runw.exe` | PyInstaller-Bootloader | GPL-2.0-or-later WITH Bootloader-exception | https://github.com/pyinstaller/pyinstaller (Teil des Pakets) | Lizenztexte des Pakets (Abschnitt 4) |
+| `pyinstaller` | 6.16.0 | Windows (Desktop) | `PyInstaller/bootloader/Windows-64bit-intel/runw_d.exe` | PyInstaller-Bootloader | GPL-2.0-or-later WITH Bootloader-exception | https://github.com/pyinstaller/pyinstaller (Teil des Pakets) | Lizenztexte des Pakets (Abschnitt 4) |
+| `scipy` | 1.18.0 | Linux (Server-Image) | `scipy.libs/libgfortran-040039e1-0352e75f.so.5.0.0` | libgfortran (GCC-Laufzeit) | GPL-3.0-or-later WITH GCC-exception-3.1 | https://gcc.gnu.org/ (Abschnitt der Lizenzdatei des Pakets) | Lizenztexte des Pakets (Abschnitt 4) |
+| `scipy` | 1.18.0 | Linux (Server-Image) | `scipy.libs/libgfortran-83c28eba.so.5.0.0` | libgfortran (GCC-Laufzeit) | GPL-3.0-or-later WITH GCC-exception-3.1 | https://gcc.gnu.org/ (Abschnitt der Lizenzdatei des Pakets) | Lizenztexte des Pakets (Abschnitt 4) |
+| `scipy` | 1.18.0 | Linux (Server-Image) | `scipy.libs/libquadmath-2284e583.so.0.0.0` | libquadmath (GCC) | LGPL-2.1-or-later | https://gcc.gnu.org/ (Abschnitt der Lizenzdatei des Pakets) | Hinweis in der Lizenzdatei des Pakets (Abschnitt 4); Volltext im Server-Image: /usr/share/common-licenses/LGPL-2.1 |
+| `scipy` | 1.18.0 | Linux (Server-Image) | `scipy.libs/libquadmath-96973f99-934c22de.so.0.0.0` | libquadmath (GCC) | LGPL-2.1-or-later | https://gcc.gnu.org/ (Abschnitt der Lizenzdatei des Pakets) | Hinweis in der Lizenzdatei des Pakets (Abschnitt 4); Volltext im Server-Image: /usr/share/common-licenses/LGPL-2.1 |
+| `scipy` | 1.18.0 | Linux (Server-Image) | `scipy.libs/libscipy_openblas-5f890258.so` | OpenBLAS mit LAPACK | BSD-3-Clause AND BSD-3-Clause-Open-MPI | https://github.com/OpenMathLib/OpenBLAS (Abschnitt «Name: OpenBLAS» der Lizenzdatei des Pakets) | Lizenztexte des Pakets (Abschnitt 4) |
+| `scipy` | 1.18.0 | Windows (Desktop) | `scipy.libs/libscipy_openblas-197ee2fc9b4d071f7e048078cac74115.dll` | OpenBLAS mit LAPACK, GCC-Laufzeit statisch enthalten | BSD-3-Clause AND BSD-3-Clause-Open-MPI AND GPL-3.0-or-later WITH GCC-exception-3.1 | https://github.com/OpenMathLib/OpenBLAS (Abschnitt «Name: OpenBLAS» der Lizenzdatei des Pakets) | Lizenztexte des Pakets (Abschnitt 4) |
+| `setuptools` | 84.2.1 | Windows (Desktop) | `setuptools/cli-32.exe` | Startprogramme von setuptools (nicht in der EXE) | MIT | https://github.com/pypa/setuptools (Teil des Pakets) | Lizenztexte des Pakets (Abschnitt 4) |
+| `setuptools` | 84.2.1 | Windows (Desktop) | `setuptools/cli-64.exe` | Startprogramme von setuptools (nicht in der EXE) | MIT | https://github.com/pypa/setuptools (Teil des Pakets) | Lizenztexte des Pakets (Abschnitt 4) |
+| `setuptools` | 84.2.1 | Windows (Desktop) | `setuptools/cli-arm64.exe` | Startprogramme von setuptools (nicht in der EXE) | MIT | https://github.com/pypa/setuptools (Teil des Pakets) | Lizenztexte des Pakets (Abschnitt 4) |
+| `setuptools` | 84.2.1 | Windows (Desktop) | `setuptools/cli.exe` | Startprogramme von setuptools (nicht in der EXE) | MIT | https://github.com/pypa/setuptools (Teil des Pakets) | Lizenztexte des Pakets (Abschnitt 4) |
+| `setuptools` | 84.2.1 | Windows (Desktop) | `setuptools/gui-32.exe` | Startprogramme von setuptools (nicht in der EXE) | MIT | https://github.com/pypa/setuptools (Teil des Pakets) | Lizenztexte des Pakets (Abschnitt 4) |
+| `setuptools` | 84.2.1 | Windows (Desktop) | `setuptools/gui-64.exe` | Startprogramme von setuptools (nicht in der EXE) | MIT | https://github.com/pypa/setuptools (Teil des Pakets) | Lizenztexte des Pakets (Abschnitt 4) |
+| `setuptools` | 84.2.1 | Windows (Desktop) | `setuptools/gui-arm64.exe` | Startprogramme von setuptools (nicht in der EXE) | MIT | https://github.com/pypa/setuptools (Teil des Pakets) | Lizenztexte des Pakets (Abschnitt 4) |
+| `setuptools` | 84.2.1 | Windows (Desktop) | `setuptools/gui.exe` | Startprogramme von setuptools (nicht in der EXE) | MIT | https://github.com/pypa/setuptools (Teil des Pakets) | Lizenztexte des Pakets (Abschnitt 4) |
+
+### 5.3 Offene Lizenzbeilagen
+
+Für 11 Dateien des Server-Images liefert das Binärpaket keinen Lizenztext mit. Ares erfindet keine Lizenztexte und übernimmt sie nicht ungeprüft aus anderen Quellen. Bis die Texte beiliegen oder die Bibliotheken aus dem Lieferumfang genommen sind, darf das Server-Image nicht an Dritte weitergegeben werden (Auflage R-3 in `docs/compliance/drittlizenzen-und-lgpl.md`). Die Desktop-Auslieferung enthält keine dieser Dateien.
+
+- `psycopg_binary.libs/libcom_err-2abe824b.so.2.1` (libcom_err (Systembibliothek der Build-Umgebung), nicht belegt (kein Lizenztext im Paket))
+- `psycopg_binary.libs/libcom_err-55c5739a.so.3.0` (MIT Kerberos (libcom_err), nicht belegt (kein Lizenztext im Paket))
+- `psycopg_binary.libs/libcrypt-bc2db45e.so.1` (libcrypt (Systembibliothek der Build-Umgebung), nicht belegt (kein Lizenztext im Paket))
+- `psycopg_binary.libs/libgssapi_krb5-923083ce.so.2.2` (MIT Kerberos (libgssapi_krb5), nicht belegt (kein Lizenztext im Paket))
+- `psycopg_binary.libs/libk5crypto-459efceb.so.3.1` (MIT Kerberos (libk5crypto), nicht belegt (kein Lizenztext im Paket))
+- `psycopg_binary.libs/libkeyutils-dfe70bd6.so.1.5` (libkeyutils, nicht belegt (kein Lizenztext im Paket))
+- `psycopg_binary.libs/libkrb5-f18b4d11.so.3.3` (MIT Kerberos (libkrb5), nicht belegt (kein Lizenztext im Paket))
+- `psycopg_binary.libs/libkrb5support-93fbab13.so.0.1` (MIT Kerberos (libkrb5support), nicht belegt (kein Lizenztext im Paket))
+- `psycopg_binary.libs/liblber-7b3e3cc5.so.2.0.200` (OpenLDAP-Clientbibliotheken, nicht belegt (kein Lizenztext im Paket))
+- `psycopg_binary.libs/libldap-fb847fea.so.2.0.200` (OpenLDAP-Clientbibliotheken, nicht belegt (kein Lizenztext im Paket))
+- `psycopg_binary.libs/libsasl2-84219a89.so.3.0.0` (Cyrus SASL, nicht belegt (kein Lizenztext im Paket))
+
+## 6. Anhang: Lizenztexte
 
 Jeder Text steht einmal; die Kennung ist der Anfang seiner SHA-256-Prüfsumme.
 

@@ -388,4 +388,8 @@ copyIfExists(path.join(backendRoot, '.env.example'), path.join(bundleBackendDir,
 copyIfExists(path.join(backendRoot, 'README_price_updater.md'), path.join(bundleBackendDir, 'README_price_updater.md'));
 // K-16: Hinweisdatei lesbar neben der EXE (resources/backend/THIRD_PARTY_NOTICES.md).
 fs.copyFileSync(noticesFile, path.join(bundleBackendDir, 'THIRD_PARTY_NOTICES.md'));
+// K-16 (Codex H-287): Lizenzdokument der Python-Laufzeit dieses Builds unveraendert neben
+// die EXE (LICENSE.python.txt). Es deckt die eingebetteten Dateien der Laufzeit und die
+// C/C++-Laufzeit von Microsoft ab; fehlt es in der Build-Umgebung, bricht der Build ab.
+runNoticesTool(['runtime-license', '--dest', bundleBackendDir]);
 console.log(`Backend bundle ready at ${path.join(bundleBackendDir, 'ares-api.exe')}`);

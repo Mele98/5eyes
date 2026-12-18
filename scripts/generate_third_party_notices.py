@@ -58,6 +58,15 @@ TEXTS = DATA_DIR / "license_texts.json"
 PYTHON_LICENSE = DATA_DIR / "python-3.12-LICENSE.txt"  # CPython v3.12.10, Doc/license.rst
 GPL3_TEXT = DATA_DIR / "GPL-3.0.txt"  # Bezugstext der LGPL-3.0 (gnu.org/licenses/gpl-3.0.txt)
 NOTICES = BACKEND / "THIRD_PARTY_NOTICES.md"
+# Liefernachweis nativer Dateien (Codex H-287): jede .pyd/.dll/.exe (Windows) bzw. .so
+# (Linux) der per Hash gebundenen Wheels mit Pruefsumme, dazu die gepruefte Zuordnung
+# zu Bibliothek, Lizenz und mitgeliefertem Lizenztext.
+NATIVE_FILES = DATA_DIR / "native_files.json"
+NATIVE_ATTRIBUTION = DATA_DIR / "native_attribution.json"
+NATIVE_PATTERNS = {"windows": re.compile(r"(?i)\.(pyd|dll|exe)$"), "linux": re.compile(r"\.so(\.[0-9]+)*$")}
+# Lizenzdokument der Python-Laufzeit des Builds (Desktop): wird beim Build unveraendert
+# aus der Build-Umgebung neben die EXE kopiert (``runtime-license``).
+RUNTIME_LICENSE_NAME = "LICENSE.python.txt"
 
 PYTHON_LOCKS = (
     # (Datei, Lieferumfang)
@@ -645,6 +654,39 @@ def collect(cache: Path) -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     _write(INVENTORY, json.dumps({"schema": 1, "components": components}, ensure_ascii=False, indent=1, sort_keys=True) + "\n")
     _write(TEXTS, json.dumps(dict(sorted(texts.items())), ensure_ascii=False, indent=0, sort_keys=True) + "\n")
+    collect_native(cache)
+
+
+def collect_native(cache: Path) -> None:
+    """Liest aus GENAU den im Inventar per Hash gebundenen Python-Artefakten die nativen
+    Dateien samt Pruefsumme (``native_files.json``). Quelltext-Archive enthalten keine."""
+    inventory, _texts = load_inventory()
+    artifacts = []
+    for component in inventory["components"]:
+        if component["ecosystem"] != "pypi":
+            continue
+        index = json.loads(_fetch(f"https://pypi.org/pypi/{component['name']}/{component['version']}/json", cache))
+        for artifact in component["artifacts"]:
+            url = next(u for u in index["urls"] if u["digests"]["sha256"] == artifact["sha256"])
+            data = _fetch(url["url"], cache)
+            if hashlib.sha256(data).hexdigest() != artifact["sha256"]:
+                raise SystemExit(f"{component['name']}: Hash-Abweichung bei {artifact['filename']}")
+            artifacts.append({"name": component["name"], "version": component["version"],
+                              "target": artifact["target"], "filename": artifact["filename"],
+                              "sha256": artifact["sha256"],
+                              "files": native_members(artifact["filename"], data, artifact["target"])})
+    artifacts.sort(key=lambda a: (a["name"], a["target"], a["filename"]))
+    _write(NATIVE_FILES, json.dumps({"schema": 1, "artifacts": artifacts}, ensure_ascii=False, indent=1, sort_keys=True) + "\n")
+
+
+def native_members(filename: str, data: bytes, target: str) -> list[dict]:
+    if not filename.endswith(".whl"):
+        return []
+    pattern = NATIVE_PATTERNS[target]
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        return [{"path": info.filename, "sha256": hashlib.sha256(archive.read(info.filename)).hexdigest()}
+                for info in sorted(archive.infolist(), key=lambda i: i.filename)
+                if not info.is_dir() and pattern.search(info.filename)]
 
 
 def _write(path: Path, content: str) -> None:
@@ -655,6 +697,11 @@ def _write(path: Path, content: str) -> None:
 
 def load_inventory() -> tuple[dict, dict[str, str]]:
     return (json.loads(INVENTORY.read_text(encoding="utf-8")), json.loads(TEXTS.read_text(encoding="utf-8")))
+
+
+def load_native() -> tuple[dict, dict]:
+    return (json.loads(NATIVE_FILES.read_text(encoding="utf-8")),
+            json.loads(NATIVE_ATTRIBUTION.read_text(encoding="utf-8")))
 
 
 # --- Zusatzkomponenten ohne Paketmanager ---------------------------------------
@@ -827,7 +874,8 @@ def render(inventory: dict, texts: dict[str, str]) -> str:
                     " (nur " + ", ".join({"windows": "Windows-Paket", "linux": "Linux-Paket"}[t] for t in ref["targets"]) + ")")
                 add(f"- Lizenztext `{ref['path']}`{platforms}: Anhang {_anchor(ref['id'])}")
         add("")
-    add("## 5. Anhang: Lizenztexte\n")
+    out.extend(_native_section(inventory, texts))
+    add("## 6. Anhang: Lizenztexte\n")
     add("Jeder Text steht einmal; die Kennung ist der Anfang seiner SHA-256-Prüfsumme.\n")
     for item in statics:
         for path in item["text_files"]:
@@ -899,7 +947,216 @@ def check(inventory: dict, texts: dict[str, str]) -> list[str]:
         current = ""
     if current != render(inventory, texts):
         problems.append(f"{NOTICES.relative_to(REPO).as_posix()} ist nicht aktuell (render neu ausführen)")
+    problems.extend(check_native(inventory, texts))
     return problems
+
+
+# --- Native Dateien: Zuordnung zu Bibliothek, Lizenz und Lizenztext ----------------
+# Eigenes Erweiterungsmodul eines Pakets (aus dessen Quelltext gebaut): es gilt die
+# Lizenz des Pakets. Alles andere (Ordner ``*.libs``, lose DLL/EXE) ist eine fremde
+# Bibliothek und braucht eine ausdrueckliche Regel in ``native_attribution.json``.
+_OWN_EXTENSION = re.compile(r"(?i)(\.pyd|\.cpython-[0-9a-z_-]+\.so|\.abi3\.so)$")
+_VENDORED_DIR = re.compile(r"(^|/)[^/]+\.libs/")
+# image: Hinweis im Paket, der Volltext der Lizenz liegt als Datei des Basis-Images im
+# Server-Image (Pfad wird am gebauten Image geprueft, scripts/container_release.py).
+NATIVE_TEXT_KINDS = ("package", "repo", "python-runtime", "image", "open")
+_TARGET_SCOPE = {"windows": "desktop", "linux": "server"}
+_TARGET_LABEL = {"windows": "Windows (Desktop)", "linux": "Linux (Server-Image)"}
+
+
+def _static_text_files() -> dict[str, Path]:
+    return {path.name: path for item in static_components() for path in item["text_files"]}
+
+
+def _missing_markers(markers: list[str], candidates: list[str]) -> list[str]:
+    return [m for m in markers if not any(re.search(m, text, re.M) for text in candidates)]
+
+
+def attribute_native(inventory: dict, texts: dict[str, str], native: dict, attribution: dict) -> tuple[list[dict], list[str]]:
+    """(Zeilen, Probleme): je nativer Datei Paket, Version, Herkunft, Lizenz und Lizenztext.
+
+    Fail-closed: eine Datei ohne Zuordnung, eine Regel ohne Datei, eine doppelte
+    Zuordnung, ein Verweis auf einen Text, der nicht mitgeliefert wird, oder eine
+    offene Beilage ausserhalb des Server-Images ist ein Problem."""
+    problems: list[str] = []
+    rows: list[dict] = []
+    components = {(c["name"], c["version"]): c for c in inventory["components"] if c["ecosystem"] == "pypi"}
+    expected = {(c["name"], c["version"], a["target"], a["filename"], a["sha256"])
+                for c in components.values() for a in c["artifacts"]}
+    actual = {(a["name"], a["version"], a["target"], a["filename"], a["sha256"]) for a in native.get("artifacts", [])}
+    for key in sorted(expected - actual):
+        problems.append(f"native Dateien nicht erfasst: {key[0]} {key[1]} {key[3]} (collect-native neu ausführen)")
+    for key in sorted(actual - expected):
+        problems.append(f"native Dateien eines nicht mehr gelieferten Artefakts: {key[0]} {key[1]} {key[3]}")
+    static_files = _static_text_files()
+    rules = attribution.get("rules", [])
+    used = [0] * len(rules)
+    for index, rule in enumerate(rules):
+        kind = (rule.get("text") or {}).get("kind")
+        label = f"Regel {rule.get('package')}/{rule.get('target')}/{rule.get('match')}"
+        if kind not in NATIVE_TEXT_KINDS or rule.get("target") not in NATIVE_PATTERNS \
+                or not all(str(rule.get(k) or "").strip() for k in ("package", "match", "library", "license", "origin")):
+            problems.append(f"{label}: unvollständig (Paket, Muster, Bibliothek, Lizenz, Herkunft, Textquelle)")
+        if kind == "open" and not str(rule["text"].get("reason") or "").strip():
+            problems.append(f"{label}: offene Beilage ohne Begründung")
+        if kind == "open" and rule.get("target") != "linux":
+            problems.append(f"{label}: offene Lizenzbeilage ist nur im Server-Image als Auflage zulässig")
+        if kind == "image" and (rule.get("target") != "linux" or not str(rule["text"].get("path") or "").strip()):
+            problems.append(f"{label}: Text aus dem Basis-Image braucht einen Pfad und gilt nur für das Server-Image")
+        if kind in ("package", "repo", "python-runtime", "image") and not rule["text"].get("markers"):
+            problems.append(f"{label}: Textverweis ohne Merkmal")
+        if kind == "python-runtime" and rule.get("target") != "windows":
+            problems.append(f"{label}: Lizenzdokument der Build-Laufzeit gilt nur für die Desktop-Auslieferung")
+        if kind == "repo":
+            path = static_files.get(str(rule["text"].get("file")))
+            if path is None or not path.is_file():
+                problems.append(f"{label}: Textdatei {rule['text'].get('file')} wird nicht mitgeliefert")
+            else:
+                for marker in _missing_markers(rule["text"].get("markers") or [], [normalize_text(path.read_bytes())]):
+                    problems.append(f"{label}: Merkmal «{marker}» fehlt in {path.name}")
+    for artifact in native.get("artifacts", []):
+        component = components.get((artifact["name"], artifact["version"]))
+        if component is None:
+            continue
+        target = artifact["target"]
+        delivered = bool(component.get("shipped", True)) and _TARGET_SCOPE[target] in component["scopes"]
+        own_texts = [texts[ref["id"]] for ref in component["texts"] if target in ref["targets"] and ref["id"] in texts]
+        for entry in artifact["files"]:
+            label = f"{artifact['name']} {artifact['version']} ({target}): {entry['path']}"
+            hits = [i for i, rule in enumerate(rules) if rule.get("package") == artifact["name"]
+                    and rule.get("target") == target and re.fullmatch(str(rule.get("match")), entry["path"])]
+            row = {"package": artifact["name"], "version": artifact["version"], "target": target,
+                   "artifact": artifact["filename"], "path": entry["path"], "sha256": entry["sha256"],
+                   "delivered": delivered}
+            if len(hits) > 1:
+                problems.append(f"native Datei mehrfach zugeordnet: {label}")
+                continue
+            if not hits:
+                if _VENDORED_DIR.search(entry["path"]) or not _OWN_EXTENSION.search(entry["path"]):
+                    problems.append(f"native Datei ohne Zuordnung zu Bibliothek und Lizenztext: {label}")
+                    continue
+                if not own_texts:
+                    problems.append(f"native Datei ohne Lizenztext des Pakets: {label}")
+                    continue
+                rows.append({**row, "kind": "own", "library": f"{artifact['name']} (eigenes Erweiterungsmodul)",
+                             "license": component["spdx"], "origin": component["package_url"],
+                             "text": "Lizenztexte des Pakets (Abschnitt 4)", "status": "ok"})
+                continue
+            rule = rules[hits[0]]
+            used[hits[0]] += 1
+            source = rule.get("text") or {}
+            kind = source.get("kind")
+            status, text = "ok", ""
+            if kind in ("package", "image"):
+                for marker in _missing_markers(source.get("markers") or [], own_texts):
+                    problems.append(f"Lizenztext nicht im Paket belegt (Merkmal «{marker}»): {label}")
+                text = "Lizenztexte des Pakets (Abschnitt 4)"
+                if kind == "image":
+                    text = f"Hinweis in der Lizenzdatei des Pakets (Abschnitt 4); Volltext im Server-Image: /{source.get('path')}"
+            elif kind == "repo":
+                text = f"Anhang: {source.get('file')}"
+            elif kind == "python-runtime":
+                text = f"{RUNTIME_LICENSE_NAME} neben der EXE (Lizenzdokument der Python-Laufzeit des Builds)"
+            elif kind == "open":
+                status, text = "open", f"fehlt: {source.get('reason')}"
+            rows.append({**row, "kind": "bundled", "library": rule.get("library"), "license": rule.get("license"),
+                         "origin": rule.get("origin"), "text": text, "status": status,
+                         "text_kind": kind, "markers": list(source.get("markers") or []),
+                         "image_path": source.get("path") if kind == "image" else None})
+    for index, rule in enumerate(rules):
+        if not used[index]:
+            problems.append(f"Regel ohne Datei (veraltet): {rule.get('package')}/{rule.get('target')}/{rule.get('match')}")
+    return rows, problems
+
+
+def open_native(rows: list[dict]) -> list[dict]:
+    return [row for row in rows if row["status"] == "open"]
+
+
+def verify_delivered_native(files, target: str, rows: list[dict]) -> tuple[list[str], list[str]]:
+    """Gleicht TATSAECHLICH ausgelieferte native Dateien ``(Pfad, sha256)`` gegen den
+    Liefernachweis ab. (Probleme, offene Beilagen). Unbekannte Datei oder andere
+    Pruefsumme = Problem: was nicht aus einem per Hash gebundenen Artefakt stammt, hat
+    keinen belegten Lizenztext."""
+    fold = (lambda value: value.lower()) if target == "windows" else (lambda value: value)
+    known: dict[str, list[dict]] = {}
+    for row in rows:
+        if row["target"] == target:
+            known.setdefault(fold(row["path"]), []).append(row)
+    problems, pending = [], []
+    for path, digest in sorted(files):
+        candidates = known.get(fold(path.replace("\\", "/")))
+        if not candidates:
+            problems.append(f"native Datei nicht im Liefernachweis: {path}")
+            continue
+        match = [row for row in candidates if row["sha256"] == digest]
+        if not match:
+            problems.append(f"native Datei weicht vom per Hash gebundenen Artefakt ab: {path}")
+        elif match[0]["status"] == "open":
+            pending.append(path)
+    return problems, pending
+
+
+def check_native(inventory: dict, texts: dict[str, str], native: dict | None = None,
+                 attribution: dict | None = None) -> list[str]:
+    if native is None or attribution is None:
+        try:
+            loaded = load_native()
+        except (OSError, ValueError) as exc:
+            return [f"Liefernachweis nativer Dateien fehlt oder ist nicht lesbar: {exc}"]
+        native, attribution = native or loaded[0], attribution or loaded[1]
+    return attribute_native(inventory, texts, native, attribution)[1]
+
+
+def _native_section(inventory: dict, texts: dict[str, str]) -> list[str]:
+    """Abschnitt der Hinweisdatei: mitgelieferte native Bibliotheken je Plattform."""
+    try:
+        native, attribution = load_native()
+    except (OSError, ValueError):
+        return []
+    rows, _problems = attribute_native(inventory, texts, native, attribution)
+    rows = [row for row in rows if row["delivered"]]
+    out: list[str] = []
+    add = out.append
+    add("## 5. Native Bibliotheken in Binärpaketen\n")
+    add("Liefernachweis je nativer Datei (Windows: `.pyd`, `.dll`, `.exe`; Linux: `.so`) der per Hash gebundenen "
+        "Python-Pakete: Paket und Version, enthaltene Bibliothek, Lizenz und der mitgelieferte Lizenztext. "
+        "Grundlage: `scripts/third_party/native_files.json` (Prüfsumme je Datei) und "
+        "`scripts/third_party/native_attribution.json`.\n")
+    own: dict[tuple[str, str, str], int] = {}
+    for row in rows:
+        if row["kind"] == "own":
+            key = (row["package"], row["version"], row["target"])
+            own[key] = own.get(key, 0) + 1
+    add("### 5.1 Eigene Erweiterungsmodule der Pakete\n")
+    add("Aus dem Quelltext des jeweiligen Pakets gebaut; es gelten Lizenz und Lizenztexte des Pakets (Abschnitt 4).\n")
+    add("| Paket | Version | Plattform | Dateien |")
+    add("|---|---|---|---|")
+    for (name, version, target), count in sorted(own.items()):
+        add(f"| `{name}` | {version} | {_TARGET_LABEL[target]} | {count} |")
+    add("")
+    add("### 5.2 Mitgelieferte fremde Bibliotheken\n")
+    add("| Paket | Version | Plattform | Datei | Bibliothek | Lizenz | Herkunft | Lizenztext |")
+    add("|---|---|---|---|---|---|---|---|")
+    for row in sorted((r for r in rows if r["kind"] == "bundled"), key=lambda r: (r["package"], r["target"], r["path"])):
+        text = row["text"] if row["status"] == "ok" else f"**offen** ({row['text']})"
+        add(f"| `{row['package']}` | {row['version']} | {_TARGET_LABEL[row['target']]} | `{row['path']}` | "
+            f"{row['library']} | {row['license']} | {row['origin']} | {text} |")
+    add("")
+    pending = open_native(rows)
+    add("### 5.3 Offene Lizenzbeilagen\n")
+    if pending:
+        add(f"Für {len(pending)} Dateien des Server-Images liefert das Binärpaket keinen Lizenztext mit. Ares erfindet "
+            "keine Lizenztexte und übernimmt sie nicht ungeprüft aus anderen Quellen. Bis die Texte beiliegen oder "
+            "die Bibliotheken aus dem Lieferumfang genommen sind, darf das Server-Image nicht an Dritte "
+            f"weitergegeben werden (Auflage R-3 in `{LGPL_COMPLIANCE_DOC}`). Die Desktop-Auslieferung enthält "
+            "keine dieser Dateien.\n")
+        for row in pending:
+            add(f"- `{row['path']}` ({row['library']}, {row['license']})")
+    else:
+        add("Keine.")
+    add("")
+    return out
 
 
 # --- LGPL-Pakete als ersetzbare Dateien (Desktop) --------------------------------
@@ -987,6 +1244,29 @@ def lgpl_export(dest: Path, hook_dir: Path) -> dict:
     return {"excluded_modules": sorted(set(excluded)), "packages": [c["name"] for c in lgpl_python_components(inventory)]}
 
 
+RUNTIME_LICENSE_MARKER = "Microsoft Distributable Code"
+
+
+def runtime_license_source() -> Path:
+    return Path(sys.base_prefix) / "LICENSE.txt"
+
+
+def export_runtime_license(dest: Path) -> dict:
+    """Kopiert das Lizenzdokument der Python-Laufzeit des Builds unveraendert nach
+    ``dest`` (neben die EXE). Es gehoert zur installierten Laufzeit und nennt deren
+    eingebaute Bibliotheken; unter Windows auch die Bedingungen fuer die C/C++-Laufzeit
+    von Microsoft. Fehlt es, bricht der Build ab (kein erfundener Ersatztext)."""
+    source = runtime_license_source()
+    if not source.is_file():
+        raise SystemExit(f"Lizenzdokument der Python-Laufzeit fehlt: {source}")
+    data = source.read_bytes()
+    if sys.platform == "win32" and RUNTIME_LICENSE_MARKER.encode() not in data:
+        raise SystemExit(f"{source}: Abschnitt «{RUNTIME_LICENSE_MARKER}» fehlt (C/C++-Laufzeit von Microsoft)")
+    dest.mkdir(parents=True, exist_ok=True)
+    (dest / RUNTIME_LICENSE_NAME).write_bytes(data)
+    return {"file": RUNTIME_LICENSE_NAME, "sha256": hashlib.sha256(data).hexdigest(), "source": str(source)}
+
+
 LGPL_README = """Ares: Bibliotheken unter der GNU Lesser General Public License (LGPL)
 =====================================================================
 
@@ -1022,6 +1302,12 @@ def main(argv: list[str] | None = None) -> int:
     p_collect.add_argument("--cache", type=Path, required=True, help="Ablage fuer heruntergeladene Artefakte")
     sub.add_parser("render")
     sub.add_parser("check")
+    p_native = sub.add_parser("collect-native")
+    p_native.add_argument("--cache", type=Path, required=True, help="Ablage fuer heruntergeladene Artefakte")
+    p_report = sub.add_parser("native-report")
+    p_report.add_argument("--json", action="store_true")
+    p_runtime = sub.add_parser("runtime-license")
+    p_runtime.add_argument("--dest", type=Path, required=True)
     p_export = sub.add_parser("lgpl-export")
     p_export.add_argument("--dest", type=Path, required=True)
     p_export.add_argument("--hook-dir", type=Path, required=True)
@@ -1030,6 +1316,27 @@ def main(argv: list[str] | None = None) -> int:
     if command == "collect":
         collect(args.cache)
         command = "render"
+    if command == "collect-native":
+        collect_native(args.cache)
+        command = "render"
+    if command == "runtime-license":
+        print(json.dumps(export_runtime_license(args.dest)))
+        return 0
+    if command == "native-report":
+        inventory, texts = load_inventory()
+        rows, problems = attribute_native(inventory, texts, *load_native())
+        if args.json:
+            print(json.dumps({"rows": rows, "problems": problems}, ensure_ascii=False, indent=1))
+        else:
+            for row in rows:
+                if row["kind"] == "bundled":
+                    print(f"{row['target']:8} {row['package']:16} {row['path']:70} {row['library']} | {row['license']} | {row['status']}")
+            own = sum(1 for row in rows if row["kind"] == "own")
+            print(f"{len(rows)} native Dateien, davon {own} eigene Erweiterungsmodule, "
+                  f"{len(open_native(rows))} offene Beilagen, {len(problems)} Problem(e)")
+            for problem in problems:
+                print(problem)
+        return 1 if problems else 0
     if command == "lgpl-export":
         print(json.dumps(lgpl_export(args.dest, args.hook_dir)))
         return 0

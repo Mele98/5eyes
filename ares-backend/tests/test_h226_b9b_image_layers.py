@@ -65,7 +65,10 @@ def _clean() -> list[list[tuple[str, object]]]:
     status = ("Package: libc6\nStatus: install ok installed\nArchitecture: amd64\nVersion: 2.36-9\n"
               "Description: eins\n Version: gehoert zur Beschreibung\n\n"
               "Package: entfernt\nStatus: deinstall ok config-files\nArchitecture: amd64\nVersion: 1\n").encode()
+    # K-16: Hinweisdatei mit den Lizenztexten liegt im Image und entspricht dem Quellstand.
+    notices = (REPO / "ares-backend" / "THIRD_PARTY_NOTICES.md").read_bytes()
     system = [("./", DIR), ("bin", (LINK, "usr/bin")), ("var/lib/dpkg/status", status),
+              (cr.NOTICES_IN_IMAGE, notices),
               ("usr/local/include/python3.12/patchlevel.h", b'#define PY_VERSION      \t"3.12.0"\n'),
               *_package("pip", "24", BASE)]
     python = [(SITE, DIR), ("opt/venv/pyvenv.cfg", b"home = /usr/local/bin\nversion = 3.12.0\n"),
@@ -123,6 +126,7 @@ def test_inventory_is_read_from_the_layers(inventory, packed):
     assert dict(map(tuple, result["venv"])) == {**_locked(), "pip": "24"}
     assert (result["base"], result["deb"]) == ([["pip", "24"]], [["libc6", "2.36-9", "amd64"]])
     assert result["environment"] == LINUX and result["undeclared_files"] == []
+    assert result["native_license_gaps"] == [] and result["native_license_open"] == []
     provenance = _statements(digest=result["image_digest"], inventory=result)[1]["predicate"]
     internal = provenance["buildDefinition"]["internalParameters"]
     assert internal["inventorySha256"] == cr._sha256(cr.canonical_json(result))

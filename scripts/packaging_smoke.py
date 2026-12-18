@@ -109,6 +109,8 @@ ARCHIVE_SCHEMA = 'ares_schema.sql'
 # K-16: Hinweise zu Drittkomponenten (in der EXE und daneben) und die LGPL-Pakete,
 # die NICHT in der EXE stecken duerfen (ersetzbar im Ordner lgpl).
 THIRD_PARTY_NOTICES_NAME = 'THIRD_PARTY_NOTICES.md'
+NATIVE_FILE = re.compile(r'(?i)\.(pyd|dll|exe)$')
+PYTHON_RUNTIME_LICENSE_NAME = 'LICENSE.python.txt'
 LGPL_EXTERNAL_PACKAGES = ('frozendict', 'psycopg', 'psycopg_binary')
 ARCHIVE_FONT_PREFIX = 'assets/fonts/'
 ARCHIVE_REPORTING_INDEX = 'reporting_dist/index.html'
@@ -230,6 +232,8 @@ def check_third_party_notices_unpacked(unpacked_dir: Path) -> None:
     notices = backend / THIRD_PARTY_NOTICES_NAME
     if not notices.is_file() or sha256_file(notices) != sha256_file(BACKEND_ROOT / THIRD_PARTY_NOTICES_NAME):
         fail(f'{THIRD_PARTY_NOTICES_NAME} fehlt neben der Backend-EXE oder weicht von der Quelle ab.')
+    if not (backend / PYTHON_RUNTIME_LICENSE_NAME).is_file():
+        fail(f'{PYTHON_RUNTIME_LICENSE_NAME} fehlt neben der Backend-EXE (Lizenzdokument der Python-Laufzeit).')
     for name in ('LICENSE.electron.txt', 'LICENSES.chromium.html'):
         if not (unpacked_dir / name).is_file():
             fail(f'Lizenzhinweise der Laufzeit fehlen im Electron-Paket: {name}')
@@ -243,6 +247,85 @@ def check_third_party_notices_unpacked(unpacked_dir: Path) -> None:
     log(f'OK K-16 Drittlizenzen im Electron-Paket: {THIRD_PARTY_NOTICES_NAME} identisch mit Quelle, '
         f'Laufzeit-Lizenzdateien vorhanden, LGPL-Pakete ersetzbar unter resources/backend/lgpl '
         f'({", ".join(LGPL_EXTERNAL_PACKAGES)})')
+
+
+def _notices_tool():
+    """scripts/generate_third_party_notices.py als Modul (liegt neben diesem Skript)."""
+    import importlib.util
+    name = 'ares_generate_third_party_notices'
+    if name not in sys.modules:
+        spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().parent / 'generate_third_party_notices.py')
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+    return sys.modules[name]
+
+
+def native_license_findings(exe_natives: dict[str, bytes], lgpl_dir: Path, runtime_dir: Path,
+                            runtime_license: Path) -> tuple[list[str], dict]:
+    """K-16 (Codex H-287): Liefernachweis der nativen Dateien der Desktop-Auslieferung.
+
+    Jede .pyd/.dll/.exe in der EXE und im Ordner lgpl muss entweder mit Pfad und
+    Pruefsumme aus einem per Hash gebundenen Wheel stammen (dort ist sie einer
+    Bibliothek und einem mitgelieferten Lizenztext zugeordnet) oder byte-gleich eine
+    Datei der Python-Laufzeit des Builds sein. Fuer die Laufzeit und die C/C++-Laufzeit
+    von Microsoft muss deren Lizenzdokument unveraendert neben der EXE liegen. Offene
+    Beilagen sind in der Desktop-Auslieferung nicht zulaessig."""
+    tool = _notices_tool()
+    inventory, texts = tool.load_inventory()
+    rows, problems = tool.attribute_native(inventory, texts, *tool.load_native())
+    problems = list(problems)
+    wheel_paths = {row['path'].lower(): row for row in rows if row['target'] == 'windows'}
+    from_wheels, from_runtime = [], []
+    for name, data in sorted(exe_natives.items()):
+        target = from_wheels if name.lower() in wheel_paths else from_runtime
+        target.append((name, hashlib.sha256(data).hexdigest()))
+    lgpl_files = []
+    if lgpl_dir.is_dir():
+        lgpl_files = [(path.relative_to(lgpl_dir).as_posix(), sha256_file(path))
+                      for path in sorted(lgpl_dir.rglob('*')) if path.is_file() and NATIVE_FILE.search(path.name)]
+    found, pending = tool.verify_delivered_native(from_wheels + lgpl_files, 'windows', rows)
+    problems += found
+    problems += [f'offene Lizenzbeilage in der Desktop-Auslieferung: {path}' for path in pending]
+    runtime_files = {}
+    for directory in (runtime_dir, runtime_dir / 'DLLs'):
+        if directory.is_dir():
+            for path in directory.iterdir():
+                if path.is_file():
+                    runtime_files.setdefault(path.name.lower(), path)
+    for name, digest in from_runtime:
+        source = runtime_files.get(name.lower())
+        if '/' in name or source is None or sha256_file(source) != digest:
+            problems.append(f'native Datei ohne Herkunftsnachweis (weder gebundenes Wheel noch Python-Laufzeit des Builds): {name}')
+    markers = {tool.RUNTIME_LICENSE_MARKER} if any(n.lower().startswith('vcruntime') for n, _d in from_runtime) else set()
+    for name, _digest in from_wheels + lgpl_files:
+        row = wheel_paths[name.lower()] if name.lower() in wheel_paths else None
+        if row and row.get('text_kind') == 'python-runtime':
+            markers.update(row['markers'])
+    if from_runtime or markers:
+        source = runtime_dir / 'LICENSE.txt'
+        if not runtime_license.is_file():
+            problems.append(f'{runtime_license.name} fehlt neben der EXE (Lizenzdokument der Python-Laufzeit des Builds).')
+        else:
+            text = runtime_license.read_text(encoding='utf-8', errors='replace')
+            if not source.is_file() or sha256_file(source) != sha256_file(runtime_license):
+                problems.append(f'{runtime_license.name} ist nicht das Lizenzdokument der Python-Laufzeit des Builds ({source}).')
+            problems += [f'{runtime_license.name}: Abschnitt «{marker}» fehlt.' for marker in sorted(markers)
+                         if not re.search(marker, text)]
+    summary = {'exe_wheel': len(from_wheels), 'exe_runtime': len(from_runtime), 'lgpl': len(lgpl_files)}
+    return problems, summary
+
+
+def check_native_license_evidence(exe: Path, exe_natives: dict[str, bytes]) -> None:
+    tool = _notices_tool()
+    problems, summary = native_license_findings(exe_natives, exe.parent / 'lgpl', Path(sys.base_prefix),
+                                                exe.parent / tool.RUNTIME_LICENSE_NAME)
+    if problems:
+        fail('K-16 Liefernachweis nativer Dateien: ' + '; '.join(problems[:15])
+             + (f' (+{len(problems) - 15} weitere)' if len(problems) > 15 else ''))
+    log(f"OK K-16 Liefernachweis nativer Dateien: {summary['exe_wheel']} aus gebundenen Wheels (Pfad und Prüfsumme), "
+        f"{summary['exe_runtime']} aus der Python-Laufzeit des Builds, {summary['lgpl']} im Ordner lgpl; "
+        f"Lizenzdokument der Laufzeit neben der EXE")
 
 
 def _asar_file_paths(asar: Path) -> set[str]:
@@ -342,6 +425,8 @@ def check_archive(exe: Path) -> None:
     if embedded_lgpl:
         fail(f'LGPL-Paket in der EXE eingebettet (muss ersetzbar im Ordner lgpl liegen): {embedded_lgpl[:10]}')
     log(f'OK K-16 {THIRD_PARTY_NOTICES_NAME} im Paket identisch mit Quelle; keine LGPL-Paketdateien in der EXE')
+    check_native_license_evidence(exe, {name: archive.extract(original) for name, original in normalized.items()
+                                        if NATIVE_FILE.search(name)})
 
     source_fonts = sorted(FONT_DIR.glob('*.ttf'))
     if not source_fonts:
