@@ -300,3 +300,60 @@ def test_sqlcipher_restore_from_write_protected_medium(tmp_path: Path, monkeypat
         assert restored.execute("SELECT count(*) FROM clients").fetchone()[0] == 11
     finally:
         restored.close()
+
+
+# ---------------------------------------------------------------------------
+# Codex H-287 (17.12.2026), B1: ``_static_file_uri`` baute die URI ohne
+# Pfadmaskierung; unter ``Projekt#1`` las SQLite eine ANDERE (leere) Datei
+# (h285_independent.py ``backup``: "no such table: marker"). Die Maskierung
+# kommt aus r5/e2-backup-uri-path-escaping (hier als Merge enthalten) und greift
+# an der einzigen Oeffnungsstelle ``_open_connection`` -- auch fuer die
+# statische Form ``?mode=ro&immutable=1``. Diese Tests binden beide Zusagen
+# aneinander: Sonderzeichen im Pfad UND keine Nachbardatei, auch auf dem
+# schreibgeschuetzten Medium.
+# ---------------------------------------------------------------------------
+SPECIAL_FOLDERS = ["Projekt#1", "Stand 100%41", "Kunde & Söhne (alt)", "a#b%23c d"]
+
+
+def _special_medium(tmp_path: Path, folder: str, rows: int):
+    src = tmp_path / "live" / "ares.db"
+    _seed_wal_db(src, rows=rows)
+    result = backup_database(tmp_path / "backups", source_db_path=src)
+    medium = tmp_path / folder
+    medium.mkdir()
+    for f in result.path.parent.iterdir():
+        if f.name.startswith(result.path.name) and f.name.endswith(ALLOWED_SUFFIXES):
+            (medium / f.name).write_bytes(f.read_bytes())
+    return medium, medium / result.path.name
+
+
+@pytest.mark.parametrize("folder", SPECIAL_FOLDERS)
+def test_static_read_opens_exactly_the_named_file(tmp_path: Path, folder: str):
+    """Codex-Probe ``backup`` am echten Oeffnungsweg: exakter Marker, keine neue Datei."""
+    medium, backup_file = _special_medium(tmp_path, folder, rows=42)
+    before_medium, before_parent = _names(medium), _names(tmp_path)
+
+    conn = backup_mod._open_connection(backup_mod._static_file_uri(backup_file), uri=True, db_key=None)
+    try:
+        assert conn.execute("SELECT count(*) FROM clients").fetchone() == (42,)
+        opened = [row[2] for row in conn.execute("PRAGMA database_list") if row[1] == "main"][0]
+        assert os.path.samefile(opened, backup_file)
+    finally:
+        conn.close()
+
+    assert _names(medium) == before_medium
+    assert _names(tmp_path) == before_parent  # keine abgeschnittene Nachbardatei ("Projekt")
+
+
+@pytest.mark.parametrize("folder", SPECIAL_FOLDERS)
+def test_restore_from_write_protected_medium_with_special_characters(tmp_path: Path, folder: str):
+    medium, backup_file = _special_medium(tmp_path, folder, rows=31)
+    target = tmp_path / "pc2" / "ares.db"
+    before_parent = _names(tmp_path)
+
+    with _WriteProtected(medium):
+        outcome = restore_database(backup_file, target_db_path=target)
+
+    assert outcome.hash_verified is True
+    assert _count(target) == 31
+    assert [n for n in _names(tmp_path) if n not in before_parent] == ["pc2"]
