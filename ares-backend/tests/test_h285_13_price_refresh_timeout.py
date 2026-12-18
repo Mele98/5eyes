@@ -42,6 +42,16 @@ def limits(monkeypatch):
     release = threading.Event()
     yield release
     release.set()  # haengende Attrappen-Threads freigeben
+    _wait_until_idle()
+
+
+def _wait_until_idle(seconds: float = 3.0) -> None:
+    """Codex H-287 (B5): je Anbieter lebt hoechstens ein Arbeits-Thread; der
+    naechste Test darf erst starten, wenn er beendet ist."""
+    count = getattr(price_updater, "provider_inflight_count", lambda: 0)
+    end = time.monotonic() + seconds
+    while (count() or _live_workers()) and time.monotonic() < end:
+        time.sleep(0.01)
 
 
 def test_hanging_providers_end_within_the_deadline_with_german_reason(monkeypatch, limits):
@@ -102,3 +112,112 @@ def test_summary_counts_timeouts_and_explains_in_german():
 def test_defaults_bound_the_request_to_about_a_minute():
     assert settings.price_refresh_deadline_seconds == 60.0
     assert 0 < settings.price_refresh_provider_timeout_seconds <= settings.price_refresh_deadline_seconds
+
+
+# --- Codex H-287 (17.12.), B5: das Zeitlimit begrenzt auch die Arbeit ---------
+
+def _live_workers() -> list[threading.Thread]:
+    return [t for t in threading.enumerate() if t.name.startswith("price-provider-") and t.is_alive()]
+
+
+def test_repeated_timeouts_keep_one_worker_per_provider_and_recover(limits):
+    """Codex-Gegenprobe ``bounded``: ein haengender Anbieter, drei Folgeaufrufe.
+
+    Ohne Begrenzung leben danach drei Arbeits-Threads. Jetzt: einer; die
+    Folgeaufrufe bekommen sofort einen lesbaren Teilfehler; nach dem Ende
+    des haengenden Aufrufs liefert derselbe Anbieter wieder Kurse."""
+    started: list[str] = []
+
+    def stalled(symbols, **_kwargs):
+        started.append(threading.current_thread().name)
+        limits.wait(HANG_SECONDS)
+        return {}, {}
+
+    call = price_updater._call_provider_with_deadline
+    results = []
+    durations = []
+    for _ in range(3):
+        t0 = time.monotonic()
+        results.append(call(stalled, ["S"], provider="synthetic", deadline=time.monotonic() + 0.3))
+        durations.append(time.monotonic() - t0)
+
+    assert len(started) == 1, f"{len(started)} Anbieteraufrufe gestartet statt 1"
+    assert len(_live_workers()) == 1
+    assert price_updater.provider_inflight_count() == 1
+    for points, errors in results:
+        assert points == {} and set(errors) == {"S"}
+        assert errors["S"].startswith(price_updater.PROVIDER_TIMEOUT_PREFIX)
+    assert "hat nicht innerhalb von" in results[0][1]["S"]
+    for _points, errors in results[1:]:
+        assert "früheren Abruf" in errors["S"] and "kein weiterer Abruf gestartet" in errors["S"]
+    assert max(durations[1:]) < 0.2, f"Folgeaufruf wartete {max(durations[1:]):.2f} s"
+
+    # Erholung: der haengende Aufruf endet, der Anbieter ist wieder frei.
+    limits.set()
+    _wait_until_idle()
+    assert price_updater.provider_inflight_count() == 0 and _live_workers() == []
+    assert call(lambda symbols: ({"S": 1}, {}), ["S"], provider="synthetic", deadline=time.monotonic() + 1) == ({"S": 1}, {})
+    assert price_updater.provider_inflight_count() == 0
+
+
+def test_other_provider_is_not_blocked_by_a_stalled_one(limits):
+    call = price_updater._call_provider_with_deadline
+
+    def stalled(symbols, **_kwargs):
+        limits.wait(HANG_SECONDS)
+        return {}, {}
+
+    assert call(stalled, ["S"], provider="yfinance", deadline=time.monotonic() + 0.2)[0] == {}
+    assert call(lambda symbols: ({"S": 2}, {}), ["S"], provider="stooq", deadline=time.monotonic() + 1) == ({"S": 2}, {})
+    assert price_updater.provider_inflight_count() == 1
+
+
+def test_parallel_refresh_waits_for_a_running_call_instead_of_stacking(limits):
+    """Zwei Refreshes zur selben Zeit: der zweite wartet auf den laufenden
+    Aufruf (innerhalb seines Budgets) und startet erst dann seinen eigenen."""
+    peak = {"now": 0, "max": 0}
+    lock = threading.Lock()
+
+    def slow(symbols, **_kwargs):
+        with lock:
+            peak["now"] += 1
+            peak["max"] = max(peak["max"], peak["now"])
+        time.sleep(0.15)
+        with lock:
+            peak["now"] -= 1
+        return {s: 7 for s in symbols}, {}
+
+    out: list = []
+    threads = [
+        threading.Thread(target=lambda: out.append(
+            price_updater._call_provider_with_deadline(slow, ["S"], provider="synthetic", deadline=time.monotonic() + 0.8)
+        ))
+        for _ in range(3)
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(3)
+    assert peak["max"] == 1, f"{peak['max']} gleichzeitige Aufrufe desselben Anbieters"
+    assert out == [({"S": 7}, {})] * 3
+
+
+def test_abandoned_stooq_batch_stops_before_the_next_symbol(monkeypatch, limits):
+    """Nach dem Zeitlimit macht die Stooq-Schleife keine weiteren Abrufe."""
+    monkeypatch.setattr(settings, "stooq_batch_throttle_seconds", 0)
+    fetched: list[str] = []
+
+    def fetch_one(symbol, *, currency=None):
+        fetched.append(symbol)
+        limits.wait(HANG_SECONDS)
+        raise RuntimeError("keine Antwort")
+
+    monkeypatch.setattr(price_updater, "fetch_stooq_price", fetch_one)
+    _points, errors = price_updater._call_provider_with_deadline(
+        price_updater._fetch_stooq_symbol_points, ["A", "B", "C"], provider="stooq",
+        deadline=time.monotonic() + 0.2, product_by_symbol={},
+    )
+    assert set(errors) == {"A", "B", "C"}
+    limits.set()
+    _wait_until_idle()
+    assert fetched == ["A"], f"nach dem Zeitlimit weiter abgerufen: {fetched}"
