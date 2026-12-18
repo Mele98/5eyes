@@ -68,3 +68,104 @@
     },
   };
 })();
+
+// H-180 (EXE-03): Version/Build-Kennung im Anmeldefenster. Eigenes Modul
+// (frontend/build-info.js), nachgeladen statt im Monolithen eingebunden
+// (Groessenbudget von ares.html).
+(function () {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+  var script = document.createElement('script');
+  script.src = './build-info.js';
+  script.defer = true;
+  (document.head || document.documentElement).appendChild(script);
+})();
+
+// H-180 Paket ROL (ROL-04/-05/-06): Rollenanzeige (Lesend ohne Schreibknoepfe,
+// Portfolio Management ohne Kundenmaske, Freigabe-Inbox fuer Admin/Pruefperson).
+// Eigenes Modul (frontend/role-ui.js), nachgeladen wie build-info.js.
+(function () {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+  var script = document.createElement('script');
+  script.src = './role-ui.js';
+  script.defer = true;
+  (document.head || document.documentElement).appendChild(script);
+})();
+
+// H-224: Sitzungsschutz (Rolle "Lesend" sendet keine Schreibaufrufe; Leerlauf-
+// Sperre nach 30 Minuten). Eigenes Modul (frontend/session-security.js).
+(function () {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+  var script = document.createElement('script');
+  script.src = './session-security.js';
+  script.defer = true;
+  (document.head || document.documentElement).appendChild(script);
+})();
+
+// H-210: Arbeitsbereich pro Rolle in der System-Administration (PM/CIO sieht
+// Kapitalmarktannahmen, Jurisdiktionen und IC-Freigabe). Eigenes Modul
+// (frontend/role-workspaces.js); der Server sperrt unabhaengig davon.
+(function () {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+  var script = document.createElement('script');
+  script.src = './role-workspaces.js';
+  script.defer = true;
+  (document.head || document.documentElement).appendChild(script);
+})();
+
+// H-211: ruhige Oberflaeche (Kontomenue, Schrittnamen, Ein-Zeilen-Hinweis,
+// keine doppelten Knoepfe, eingeklappte Ablage). Eigenes Modul
+// (frontend/hud-calm.js); reine Darstellung, keine Fachlogik.
+(function () {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+  var script = document.createElement('script');
+  script.src = './hud-calm.js';
+  script.defer = true;
+  (document.head || document.documentElement).appendChild(script);
+})();
+
+// H-213: Abschlusspflichten des Beraters (Art. 15 FIDLEG, Kundenbestaetigung W033)
+// direkt auf der Seite Portfolio statt nur in der Administration.
+(function () {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+  var script = document.createElement('script');
+  script.src = './advisor-closing.js';
+  script.defer = true;
+  (document.head || document.documentElement).appendChild(script);
+})();
+
+// H-214: nur lesende Bereitschaftsanzeige des Produktuniversums (Firma: Admin/PM;
+// Mandat: Karte auf "Portfolio", wenn nicht bereit).
+(function () {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+  var script = document.createElement('script');
+  script.src = './universe-readiness.js';
+  script.defer = true;
+  (document.head || document.documentElement).appendChild(script);
+})();
+
+// H-215: Vorabpruefung "Vertretung erfassen" (deutsche Meldung statt 422).
+(function () {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+  var script = document.createElement('script');
+  script.src = './representation-form-check.js';
+  script.defer = true;
+  (document.head || document.documentElement).appendChild(script);
+})();
+
+// H-219 C-G1-20: 2FA-Verwaltung nur mit aktuellem Passwort (frische Wiederanmeldung).
+(function () {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+  var script = document.createElement('script');
+  script.src = './twofa-reauth.js';
+  script.defer = true;
+  (document.head || document.documentElement).appendChild(script);
+})();
+
+// H-218 C-G1-14: Reporting-/Editor-Ansichten ohne Token in der URL oeffnen.
+(function () {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+  var script = document.createElement('script');
+  script.src = './subapp-handoff.js';
+  script.defer = true;
+  (document.head || document.documentElement).appendChild(script);
+})();
