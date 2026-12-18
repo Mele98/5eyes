@@ -150,3 +150,21 @@ def test_internal_error_is_reraised_unchanged_after_rollback(session_factory, mo
         foundation_example.upsert_foundation_example_case(_Db(), object())
     assert caught.value is boom and not isinstance(caught.value, DomainError)
     assert calls == ["rollback"]
+
+
+def test_already_typed_conflict_keeps_its_own_reason_code(session_factory, monkeypatch):
+    """ReasonCodedConflictError ist eine ValueError-Unterklasse mit eigenem
+    Code: weder als FOUNDATION_EXAMPLE_INCOMPLETE umetikettiert noch 500."""
+    from services.preference_snapshot import PreferenceSnapshotMismatchError
+
+    def conflict(db, user, client, mandate):
+        raise PreferenceSnapshotMismatchError(["esg"])
+
+    monkeypatch.setattr(foundation_example, "_build_foundation_summary", conflict)
+    response = _post(session_factory, monkeypatch)
+    assert response.status_code == 409, response.text
+    detail = response.json()["detail"]
+    assert detail["reason_code"] == PreferenceSnapshotMismatchError.reason_code
+    assert detail["reason_code"] != "FOUNDATION_EXAMPLE_INCOMPLETE" and "esg" in detail["message"]
+    with session_factory() as s:
+        assert s.query(Client).filter(Client.client_number == FOUNDATION_CLIENT_NUMBER).count() == 0

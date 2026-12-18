@@ -244,8 +244,16 @@ def upsert_foundation_example_case(db: Session, user: User) -> dict:
     except DomainError:
         raise
     except ValueError as exc:
-        # Nichts vom Demo-Fall bleibt halb angelegt zurueck -- in beiden Faellen.
+        # Nichts vom Demo-Fall bleibt halb angelegt zurueck -- in allen Faellen.
         db.rollback()
+        if callable(getattr(exc, "http_detail", None)):
+            # Bereits typisierter Fachkonflikt (ReasonCodedConflictError aus
+            # services.preference_snapshot, eine ValueError-Unterklasse, z. B.
+            # fehlende Themenklassifikation): eigener Code und eigene Meldung
+            # bleiben erhalten, 409 wie in den Empfehlungs-Routen. Am Vertrag
+            # http_detail() erkannt statt per Import (Fan-out-Ratsche).
+            detail = exc.http_detail()
+            raise DomainError(str(detail["reason_code"]), str(detail["message"])) from exc
         typed = foundation_example_incomplete_error(exc)
         if typed is None:
             # Kein bekannter Domaenenfehler: interner Fehler bleibt ein
