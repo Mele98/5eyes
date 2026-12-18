@@ -182,6 +182,35 @@ def _go(page, step: str) -> None:
     page.evaluate(CLOSE)
 
 
+WRAP_FINDINGS = """(function(){
+  var d = document.getElementById('sd-findings-details');
+  if (!d) {
+    var li = document.querySelector('#sd-client-compliance li[data-reason-code]');
+    if (!li) return false;
+    var list = li.parentNode;
+    d = document.createElement('details');
+    d.id = 'sd-findings-details';
+    d.setAttribute('data-internal-block', 'findings');
+    var s = document.createElement('summary');
+    s.textContent = 'Alle Gründe anzeigen (' + list.querySelectorAll('li').length + ')';
+    d.appendChild(s);
+    list.parentNode.insertBefore(d, list);
+    d.appendChild(list);
+  }
+  d.open = true;
+  return true;
+})()"""
+
+
+def _open_findings(page) -> None:
+    # UX-07 (#1046) legt die Befundliste in ein aufklappbares <details> ("Alle Gruende
+    # anzeigen"). Fehlt stammdaten-tasks.js in diesem Stand, stellt die Probe dieselbe
+    # DOM-Lage nach (Codex H-287, #1046 x #1051): das Ausblenden darf nicht an der Lage
+    # der Liste haengen, sondern am Attribut data-internal-block.
+    assert page.evaluate(WRAP_FINDINGS) is True, "Befundliste der Stammdaten fehlt"
+    page.wait_for_timeout(400)  # hud-calm.js zieht den ruhigen Satz nach (MutationObserver)
+
+
 def _page_text(page) -> str:
     # innerText liefert nur Gerendertes (display:none / hidden zaehlen nicht).
     return page.evaluate("document.querySelector('main.content .page.active').innerText")
@@ -218,6 +247,8 @@ def test_talk_mode_shows_calm_text_instead_of_internal_block_reasons(server):
             work = {}
             for step in STEPS:
                 _go(page, step)
+                if step == "sd":
+                    _open_findings(page)
                 work[step] = _page_text(page)
             assert "Zu tun:" in work["sd"] and "Gesperrt für Finalisierung" in work["sd"], work["sd"][:800]
             assert "Administration" in work["po"], work["po"][:800]
@@ -226,13 +257,29 @@ def test_talk_mode_shows_calm_text_instead_of_internal_block_reasons(server):
             leaks, talk = [], {}
             for step in STEPS:
                 _go(page, step)
+                if step == "sd":
+                    _open_findings(page)  # auch aufgeklappt darf im Gespraech nichts Internes stehen
                 text = _page_text(page)
                 leaks += [f"{step}: {line.strip()[:160]}" for line in text.split("\n") if INTERNAL.search(line)]
                 talk[step] = text
             assert not leaks, "Im Gespraech sichtbar:\n" + "\n".join(leaks)
             assert "Vor dem Vertragsabschluss ergänzen wir gemeinsam noch einige Angaben." in talk["sd"], talk["sd"][:800]
             assert "Gesperrt für Finalisierung" not in talk["sd"]
+            assert "Alle Gründe anzeigen" not in talk["sd"], talk["sd"][:800]
             assert "Die Produktauswahl für Ihr Portfolio wird noch vorbereitet." in talk["po"], talk["po"][:800]
+
+            # Codex H-287: Kundenwechsel bzw. Neuaufbau waehrend des Gespraechs. Die frisch
+            # eingefuegten Befunde tragen das Attribut und bleiben unsichtbar.
+            page.evaluate(f"loadClientById('{cid}')")
+            page.wait_for_timeout(2500)
+            page.evaluate(CLOSE)
+            _go(page, "sd")
+            _open_findings(page)
+            text = _page_text(page)
+            again = [line.strip()[:160] for line in text.split("\n") if INTERNAL.search(line)]
+            assert not again, "Nach Kundenwechsel im Gespraech sichtbar:\n" + "\n".join(again)
+            assert "Gesperrt für Finalisierung" not in text and "Alle Gründe anzeigen" not in text, text[:800]
+            assert "Vor dem Vertragsabschluss ergänzen wir gemeinsam noch einige Angaben." in text, text[:800]
 
             # Meldung waehrend des Gespraechs: Klartext ja, Code nein.
             page.evaluate("showAppNotice({level: 'error', message: 'Speichern abgelehnt (Testwert) [READONLY_SCOPE]'})")
@@ -245,6 +292,7 @@ def test_talk_mode_shows_calm_text_instead_of_internal_block_reasons(server):
             # Zurueck im Arbeitsmodus: Details wieder da, ruhige Saetze weg.
             _set_talk(page, False)
             _go(page, "sd")
+            _open_findings(page)
             text = _page_text(page)
             assert "Zu tun:" in text and "Vor dem Vertragsabschluss ergänzen wir" not in text, text[:800]
         finally:

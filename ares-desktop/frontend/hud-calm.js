@@ -101,10 +101,10 @@
       // 4. doppelte Knoepfe
       + '.hc-dup{display:none!important}'
       // 8b. Kundengespraech ohne interne Sperrgruende (H-282 P2-6)
-      + 'body.hc-talk #sd-client-compliance>ul:has(>li[data-reason-code]),'
-      + 'body.hc-talk #sd-client-compliance>div:has(+ul>li[data-reason-code]),'
+      // Interne Sperrtexte tragen data-internal-block (client-compliance.js,
+      // stammdaten-tasks.js): unabhaengig von Inline-Stil und DOM-Lage (<details>).
+      + 'body.hc-talk [data-internal-block],'
       + 'body.hc-talk [data-reason-code],body.hc-talk #ur-mandate-card,'
-      + 'body.hc-talk #sd-client-compliance [data-kyc-review-status]:has(span[style*="--neg"]),'
       + 'body.hc-talk #po-status[style*="neg-lt"]{display:none!important}'
       + '.hc-talk-calm{display:none}'
       + 'body.hc-talk .hc-talk-calm:not([hidden]){display:block;font-size:12px;color:var(--n6);margin:4px 0 8px}';
@@ -300,8 +300,8 @@
   var TALK_CALM = [
     { id: 'hc-calm-compliance', text: 'Vor dem Vertragsabschluss ergänzen wir gemeinsam noch einige Angaben.',
       source: function () {
-        var li = document.querySelector('#sd-client-compliance > ul > li[data-reason-code]');
-        return li && li.parentNode;
+        // Sperrkopf statt Liste: die Liste kann in <details> liegen (UX-07).
+        return document.querySelector('#sd-client-compliance [data-internal-block="lock"]');
       } },
     { id: 'hc-calm-strategy', text: 'Die Anlagestrategie wird vor der Freigabe noch abschliessend geprüft.',
       source: function () { return byId('aa-cma-currency-guard'); } },

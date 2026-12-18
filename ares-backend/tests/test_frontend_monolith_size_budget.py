@@ -302,7 +302,7 @@ EXTRACTED_PART_BUDGETS = {
     "ist-projection-basis.js": (87, 4627),
     "unsaved-changes.js": (82, 4342),
     "goal-review-runtime.js": (1561, 83798),
-    "client-compliance.js": (469, 29956),
+    "client-compliance.js": (469, 30088),  # H-287: data-internal-block (+132 B, #1046 x #1051)
     "kyc-review-policy.js": (427, 25797),
     "owner-content.js": (336, 21165),
     "advice-contract.js": (361, 18981),
