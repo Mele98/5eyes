@@ -890,6 +890,22 @@ def require_advisor_or_platform_scope_for_global_reference_data(
     raise HTTPException(status_code=403, detail="Keine Schreibberechtigung")
 
 
+def require_fx_rate_writer_role(current_user: User = Depends(get_current_user)) -> User:
+    """Codex H-287 (B9): Wechselkurse bleiben dem Portfolio Management
+    gesperrt -- in jeder Betriebsart. Die Masterliste (H-284 G) verlangt
+    "FX gesperrt"; bis zu einem schriftlichen Owner-Entscheid gilt die
+    strengere Matrix. Kurse aendert der Firmen-Admin (Mehrfirmenbetrieb: der
+    Plattformbetrieb); die Beratung bestaetigt nur. Zusaetzliche Sperre VOR
+    ``require_advisor_or_platform_scope_for_global_reference_data``."""
+    if current_user.role == "portfolio_management":
+        raise HTTPException(
+            status_code=403,
+            detail=("Wechselkurse ändert die Administration. Das Portfolio Management pflegt Produktdaten "
+                    "und Preise, aber keine Wechselkurse."),
+        )
+    return current_user
+
+
 def require_admin_or_platform_scope_for_global_reference_data(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),

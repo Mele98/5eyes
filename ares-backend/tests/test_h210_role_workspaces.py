@@ -243,3 +243,17 @@ def test_module_is_loaded_and_packaged():
     source = MODULE.read_text(encoding="utf-8")
     # nur ausblenden, nie selbst entscheiden: keine eigenen API-Aufrufe im Modul
     assert "API." not in source and "fetch(" not in source
+
+
+def test_h287_b9_fx_write_is_admin_only_in_the_shared_reference_section():
+    """Codex H-287 (B9): der Bereich Kapitalmarktannahmen/Wechselkurse ist fuer
+    Admin und Portfolio Management sichtbar; Wechselkurse speichern bietet die
+    Oberflaeche dem Portfolio Management nicht an, und der Server lehnt ab."""
+    entry = _table()["admin_sections"]["sec-cma-rv"]
+    assert "PUT /fx-rates" in entry["admin_only_endpoints"] and "PUT /fx-rates" not in entry["endpoints"]
+    assert "GET /fx-rates/current" in entry["endpoints"]
+    assert entry["admin_only_actions"] == ["saveAdminFxRates"]
+    guards = _guards(_routes()["PUT /fx-rates"])
+    assert not all(_admits(g, "portfolio_management") for g in guards)
+    assert all(_admits(g, "admin") for g in guards)
+    assert 'x-click="saveAdminFxRates()"' in read_monolith_bundle()

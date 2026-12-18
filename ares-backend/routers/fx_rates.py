@@ -23,6 +23,7 @@ from services.audit import log
 from services.advisory_report_cache import clear_all as clear_advisory_report_cache
 from services.auth import extract_client_ip as _extract_client_ip
 from services.auth import get_current_user, require_advisor_or_platform_scope_for_global_reference_data, require_firm_staff
+from services.auth import require_fx_rate_writer_role
 from services.currency.fx_rates import DEFAULT_FX_RATES, FXRateSource, is_substitute_source, rate_x10000
 
 router = APIRouter(tags=["FX Rates"])
@@ -215,7 +216,8 @@ def _sanitized_validation_detail(exc: ValidationError) -> list[dict]:
     ]
 
 
-@router.put("/fx-rates", response_model=list[FXRateResponse])
+# Codex H-287 (B9): Portfolio Management aendert keine Wechselkurse.
+@router.put("/fx-rates", response_model=list[FXRateResponse], dependencies=[Depends(require_fx_rate_writer_role)])
 async def upsert_fx_rates(
     request: Request,
     db: Session = Depends(get_db),

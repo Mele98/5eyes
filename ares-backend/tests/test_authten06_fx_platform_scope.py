@@ -104,12 +104,21 @@ def test_super_admin_still_allowed_to_upsert_fx_rates_when_strict_tenant_isolati
     assert resp.status_code == 200, resp.text
 
 
-def test_portfolio_management_still_allowed_to_upsert_fx_rates_when_strict_tenant_isolation(client, monkeypatch):
+@pytest.mark.parametrize("strict", [True, False])
+def test_portfolio_management_never_upserts_fx_rates(client, monkeypatch, strict):
+    """Codex H-287 (B9): FX bleibt dem Portfolio Management gesperrt -- in
+    beiden Betriebsarten (strengere Matrix bis zum schriftlichen
+    Owner-Entscheid; vorher im Mehrfirmenbetrieb 200)."""
     from config import settings
-    monkeypatch.setattr(settings, "strict_tenant_isolation", True)
+    from models.fx_rate import FXRate
+    monkeypatch.setattr(settings, "strict_tenant_isolation", strict)
     _login_as("portfolio_management")
     resp = client.put("/fx-rates", json=_PUT_PAYLOAD)
-    assert resp.status_code == 200, resp.text
+    assert resp.status_code == 403, resp.text
+    assert "Portfolio Management" in resp.json()["detail"]
+    override = app.dependency_overrides[get_db]
+    db = next(override())
+    assert db.query(FXRate).count() == 0
 
 
 def test_advisor_still_allowed_to_upsert_fx_rates_on_tier1_default(client):

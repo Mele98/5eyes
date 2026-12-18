@@ -113,3 +113,86 @@ def test_other_roles_stay_locked_out_of_product_maintenance(session_factory, rol
         app.dependency_overrides.clear()
     with session_factory() as db:
         assert db.query(Product).filter(Product.tenant_id == FIRM).count() == 0
+
+
+# --- Codex H-287 (17.12.2026), B9 --------------------------------------------------
+# (a) "FX bleibt gesperrt" war am Kopf nicht wahr; (b) der Einfirmentest belegte
+# die Mehrfirmensicht nicht. Gleiche Matrix fuer eigene und fremde synthetische
+# Produkte, je Betriebsart und Leserecht.
+
+OTHER = "firm-h285-11-b"
+FOREIGN = {**PRODUCT, "product_name": "Hausfonds Fremdfirma", "isin": "ZZ000H285133"}
+FOREIGN_CSV = ("product_name,product_type,asset_class,currency,isin,ter_bps,suitability_profile_from,"
+               "suitability_profile_to\nUebernahmeversuch,Fonds,Aktien,CHF,ZZ000H285133,99,1,10\n").encode("utf-8")
+
+
+@pytest.mark.parametrize("strict", [False, True])
+def test_portfolio_management_cannot_change_fx_rates(session_factory, monkeypatch, strict):
+    from config import settings
+    from models.fx_rate import FXRate
+
+    monkeypatch.setattr(settings, "strict_tenant_isolation", strict)
+    _seed_tenants(session_factory, [FIRM])
+    body = {"rates": [{"currency": "USD", "rate": 0.91, "source": "Manual", "confirm_current": True}]}
+    try:
+        with _client_for(session_factory, user_id="u-pm", tenant_id=FIRM, role=PM) as client:
+            response = client.put("/fx-rates", json=body)
+            assert response.status_code == 403, response.text
+            assert "Portfolio Management" in response.json()["detail"]
+            assert client.post("/admin/dual-control/requests", json={
+                "action": "fx_rate_change", "params": {"currency": "USD", "rate": 0.5}}).status_code in (403, 404, 422)
+    finally:
+        app.dependency_overrides.clear()
+    with session_factory() as db:
+        assert db.query(FXRate).count() == 0
+
+
+def _ids(response):
+    assert response.status_code == 200, response.text
+    return {row["id"] for row in response.json()}
+
+
+@pytest.mark.parametrize("strict", [False, True])
+def test_two_firms_product_matrix_for_own_foreign_and_global_products(session_factory, monkeypatch, strict):
+    from config import settings
+    from test_products_fund_universe import _add_product
+
+    monkeypatch.setattr(settings, "strict_tenant_isolation", strict)
+    _seed_tenants(session_factory, [FIRM, OTHER])
+    global_id = _add_product(session_factory, product_name="Katalogfonds global (Test)", tenant_id=None)
+    try:
+        with _client_for(session_factory, user_id="u-pm-b", tenant_id=OTHER, role=PM) as client:
+            foreign_id = client.post("/products", json=FOREIGN).json()["id"]
+        with _client_for(session_factory, user_id="u-pm", tenant_id=FIRM, role=PM) as client:
+            own_id = client.post("/products", json=PRODUCT).json()["id"]
+            # Sicht: eigene und globale Produkte, nie die der anderen Firma.
+            assert _ids(client.get("/products")) == {own_id, global_id}
+            overview = client.get("/products/evidence/overview")
+            assert overview.status_code == 200 and foreign_id not in overview.text
+            # Fremdes Produkt: per Import nie zu uebernehmen. Aendern und Nachweis erfassen
+            # lehnt der Mehrfirmenbetrieb mit 404 ab; der Einzelfirmenbetrieb kennt keine
+            # zweite Firma (AUTH-TEN-05, unveraendert) und wird hier nicht beschrieben.
+            if strict:
+                assert client.put(f"/products/{foreign_id}", json={"ter_bps": 99}).status_code == 404
+                assert client.post(f"/products/{foreign_id}/evidence",
+                                   json=_evidence_body(session_factory, foreign_id)).status_code == 404
+            imported = client.post("/products/import/csv", files={"file": ("f.csv", FOREIGN_CSV, "text/csv")})
+            assert imported.status_code in (200, 201), imported.text
+            assert (imported.json()["created"], imported.json()["updated"], imported.json()["failed"]) == (0, 0, 1)
+            # Globaler Katalog: im Mehrfirmenbetrieb nur der Plattformbetrieb.
+            changed_global = client.put(f"/products/{global_id}", json={"ter_bps": 77})
+            assert changed_global.status_code == (403 if strict else 200), changed_global.text
+        # Leserechte der eigenen Firma: Beratung und Lesende sehen dieselbe Menge, die andere Firma ihre.
+        for role in ("admin", "advisor", "readonly"):
+            with _client_for(session_factory, user_id=f"u-{role}", tenant_id=FIRM, role=role) as client:
+                assert _ids(client.get("/products")) == {own_id, global_id}, role
+        with _client_for(session_factory, user_id="u-pm-b", tenant_id=OTHER, role=PM) as client:
+            assert _ids(client.get("/products")) == {foreign_id, global_id}
+            if strict:
+                assert client.put(f"/products/{own_id}", json={"ter_bps": 98}).status_code == 404
+    finally:
+        app.dependency_overrides.clear()
+    with session_factory() as db:
+        assert db.get(Product, foreign_id).ter_bps == 25 and db.get(Product, foreign_id).tenant_id == OTHER
+        assert db.get(Product, own_id).ter_bps == 25
+        assert db.query(Product).filter(Product.isin == "ZZ000H285133").count() == 1
