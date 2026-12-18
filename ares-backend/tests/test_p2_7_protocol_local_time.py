@@ -28,8 +28,8 @@ FRONT = REPO / "ares-desktop" / "frontend"
 DATETIME_CASES = {
     "2026-03-29T00:59:00Z": "29.03.2026, 01:59",   # letzte Minute Winterzeit (UTC+1)
     "2026-03-29T01:00:00Z": "29.03.2026, 03:00",   # erste Minute Sommerzeit (UTC+2)
-    "2026-10-25T00:59:00.000Z": "25.10.2026, 02:59",  # letzte Minute Sommerzeit
-    "2026-10-25T01:00:00.000Z": "25.10.2026, 02:00",  # erste Minute Winterzeit
+    "2026-10-25T00:59:00.000Z": "25.10.2026, 02:59 (UTC+2)",  # letzte Minute Sommerzeit
+    "2026-10-25T01:00:00.000Z": "25.10.2026, 02:00 (UTC+1)",  # erste Minute Winterzeit
     "2026-07-01 10:00:00": "01.07.2026, 12:00",    # aeltere Zeile ohne Zone = UTC
     "2026-12-13T23:30:00.000Z": "14.12.2026, 00:30",  # Tageswechsel
     "2026-12-13T10:00:00+00:00": "13.12.2026, 11:00",
@@ -87,6 +87,36 @@ def test_protocol_datetime_is_zurich_local_regardless_of_machine_zone(tz):
 def test_advisory_log_date_is_zurich_calendar_day(tz):
     out = _run(tz)
     assert out["d"] == DATE_CASES
+
+
+@pytest.mark.parametrize("tz", ["UTC", "America/New_York", "Europe/Zurich"])
+def test_h287_repeated_hour_at_end_of_summer_time_stays_distinguishable(tz):
+    """Codex H-284 Runde 2 / H-287 (Auflage): am 25.10.2026 tragen 00:30Z und 01:30Z
+    beide die Ortszeit 02:30. Die Anzeige nennt genau in dieser Stunde den Abstand zu
+    UTC; ausserhalb bleibt sie unveraendert. UTC und Abstand sind abrufbar."""
+    if shutil.which("node") is None:
+        pytest.skip("node nicht verfuegbar")
+    values = ["2026-10-25T00:30:00Z", "2026-10-25T01:30:00Z", "2026-10-24T23:59:00Z", "2026-10-25T02:00:00Z",
+              "2026-03-29T00:59:00Z", "2026-03-29T01:00:00Z", "2026-12-13T23:30:00Z", "2026-10-25 00:30:00"]
+    script = (
+        "global.window=global;require(process.argv[1]);const v=" + json.dumps(values) + ";"
+        "process.stdout.write(JSON.stringify({dt:v.map((x)=>AresLocalTime.dateTime(x)),"
+        "detail:v.map((x)=>AresLocalTime.utcDetail(x)),bad:AresLocalTime.utcDetail('x')}))"
+    )
+    proc = subprocess.run(["node", "-e", script, str(FRONT / "local-time.js")], capture_output=True, text=True,
+                          encoding="utf-8", timeout=60, env=dict(os.environ, TZ=tz))
+    assert proc.returncode == 0, proc.stderr
+    out = json.loads(proc.stdout)
+    assert out["dt"] == [
+        "25.10.2026, 02:30 (UTC+2)", "25.10.2026, 02:30 (UTC+1)",   # doppelte Stunde: unterscheidbar
+        "25.10.2026, 01:59", "25.10.2026, 03:00",                   # davor und danach unveraendert
+        "29.03.2026, 01:59", "29.03.2026, 03:00",                   # Vorstellung im Fruehling: keine doppelte Stunde
+        "14.12.2026, 00:30", "25.10.2026, 02:30 (UTC+2)",           # aelteres Format ohne Zonenangabe
+    ], out
+    assert out["dt"][0] != out["dt"][1]
+    assert out["detail"][0] == {"utc": "2026-10-25T00:30:00Z", "offset": "UTC+2"}
+    assert out["detail"][1] == {"utc": "2026-10-25T01:30:00Z", "offset": "UTC+1"}
+    assert out["detail"][6] == {"utc": "2026-12-13T23:30:00Z", "offset": "UTC+1"} and out["bad"] is None
 
 
 def test_unreadable_values_are_shown_as_given():
