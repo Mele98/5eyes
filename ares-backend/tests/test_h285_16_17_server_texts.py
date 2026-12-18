@@ -78,6 +78,100 @@ def test_server_messages_use_real_umlauts(path):
     assert not bad, bad
 
 
+# Codex H-287 (17.12.): routers/privacy.py:782 und routers/system.py:332 trugen noch
+# "fuer". Die Wortliste oben kennt nur einzelne Staemme ("verfuegbar", "verknuepft",
+# "zustaendig" fehlten). Fuer die beiden Dateien und die bisherigen vier gilt darum
+# zusaetzlich die allgemeine Regel: ae/oe/ue nach einem Konsonanten oder am Wortanfang
+# ist ein umschriebener Umlaut, ausser das Wort steht in der Ausnahmeliste.
+GENERIC_ASCII_UMLAUT = re.compile(r"\b\w*(?:(?<![aeiouqAEIOUQ])(?:ae|oe|ue)|\b[AOU]e)\w*\b")
+NOT_AN_UMLAUT = re.compile(
+    r"(?i)zuerst|aktuell|manuell|neue|treue|dauer|steuer|genaue|quelle|request|true|value|queue|unique|"
+    r"individuell|eventuell|koeffizient|query|issue|virtuell|strukturell|punktuell|visuell|continue|due")
+FULL_TEXT_FILES = ("routers/privacy.py", "routers/system.py")
+# Nicht an die Oberflaeche: Docstrings, OpenAPI-Beschreibungen, Protokollzeilen, Audit-Werte.
+_NOT_SHOWN_KEYWORDS = {"description", "summary", "new_value", "old_value", "field_name", "table_name"}
+_LOG_METHODS = {"debug", "info", "warning", "error", "exception", "critical"}
+
+
+def _ascii_umlaut_words(text: str) -> list[str]:
+    return [m.group(0) for m in GENERIC_ASCII_UMLAUT.finditer(text) if not NOT_AN_UMLAUT.search(m.group(0))]
+
+
+def _shown_strings(path: str):
+    """Alle Satz-Literale einer Datei, die an die Oberflaeche gehen koennen."""
+    tree = ast.parse((BACKEND / path).read_text(encoding="utf-8"))
+    skip: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Module)):
+            first = node.body[0] if node.body else None
+            if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant):
+                skip.add(id(first.value))
+        if isinstance(node, ast.Call):
+            hidden = [kw.value for kw in node.keywords if kw.arg in _NOT_SHOWN_KEYWORDS]
+            if isinstance(node.func, ast.Attribute) and node.func.attr in _LOG_METHODS:
+                hidden += list(node.args)
+            for value in hidden:
+                skip.update(id(sub) for sub in ast.walk(value))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in skip:
+            if " " in node.value.strip():
+                yield node.lineno, node.value
+
+
+@pytest.mark.parametrize("path", FULL_TEXT_FILES)
+def test_h287_shown_texts_of_privacy_and_system_have_real_umlauts(path):
+    bad = [(line, _ascii_umlaut_words(text), text[:80]) for line, text in _shown_strings(path)
+           if _ascii_umlaut_words(text)]
+    assert not bad, bad
+
+
+@pytest.mark.parametrize("path", CHECKED_FILES + FULL_TEXT_FILES)
+def test_h287_error_messages_pass_the_generic_umlaut_rule(path):
+    bad = [(line, _ascii_umlaut_words(text), text[:80]) for line, text in _message_strings(path)
+           if _ascii_umlaut_words(text) and not text.isupper()]
+    assert not bad, bad
+
+
+def test_h287_generic_rule_detects_and_spares():
+    assert _ascii_umlaut_words("Nur fuer Mitarbeitende") == ["fuer"]
+    assert _ascii_umlaut_words("Pruefung und Wartung uebernimmt der Betrieb") == ["Pruefung", "uebernimmt"]
+    assert _ascii_umlaut_words("nicht mehr verfuegbar, zustaendig, Aenderung") == ["verfuegbar", "zustaendig", "Aenderung"]
+    assert not _ascii_umlaut_words("Bitte zuerst die aktuelle Steuer neu erfassen; manuelle Quelle, neue Dauer")
+    assert not _ascii_umlaut_words("Nur für Mitarbeitende")
+
+
+def test_h287_db_maintenance_answer_separates_diagnosis_from_user_text(caplog):
+    import logging
+    import types
+
+    from fastapi import HTTPException
+
+    from routers.system import _require_local_sqlite
+
+    db = types.SimpleNamespace(get_bind=lambda: types.SimpleNamespace(dialect=types.SimpleNamespace(name="postgresql")))
+    with caplog.at_level(logging.INFO, logger="routers.system"):
+        with pytest.raises(HTTPException) as exc:
+            _require_local_sqlite(db, "Die Integritätsprüfung")
+    detail = exc.value.detail
+    assert exc.value.status_code == 409
+    assert detail.startswith("Die Integritätsprüfung steht nur bei lokal geführter Datenbank zur Verfügung.")
+    assert "Prüfung und Wartung übernimmt der Betrieb der Datenbank." in detail
+    assert not re.search(r"SQLite|PostgreSQL|VACUUM|ANALYZE|PRAGMA|postgresql", detail), detail
+    assert not _ascii_umlaut_words(detail)
+    assert any("postgresql" in rec.getMessage() and "SQLite-Werkzeug" in rec.getMessage() for rec in caplog.records)
+
+
+def test_h287_staff_only_message_has_umlaut():
+    from fastapi import HTTPException
+
+    from routers.privacy import _require_staff
+
+    with pytest.raises(HTTPException) as exc:
+        _require_staff(SimpleNamespace(role="client"))
+    assert exc.value.status_code == 403 and exc.value.detail == "Nur für Mitarbeitende"
+    _require_staff(SimpleNamespace(role="advisor"))
+
+
 def test_server_messages_have_no_table_or_column_names():
     bad = [(path, line, text) for path in CHECKED_FILES for line, text in _message_strings(path)
            if TECHNICAL.search(text)]

@@ -1303,7 +1303,7 @@ def get_linked_client_for_user_or_404(user: User, db: Session) -> Client:
     if not link:
         raise HTTPException(
             status_code=404,
-            detail="Kein Kunden-Datensatz mit diesem Login verknuepft.",
+            detail="Kein Kunden-Datensatz mit diesem Login verknüpft.",
         )
     client = (
         db.query(Client)
@@ -1316,7 +1316,7 @@ def get_linked_client_for_user_or_404(user: User, db: Session) -> Client:
     if not client:
         raise HTTPException(
             status_code=404,
-            detail="Kunden-Datensatz nicht mehr verfuegbar.",
+            detail="Kunden-Datensatz nicht mehr verfügbar.",
         )
     # E1 (2026-06-14): Defense-in-depth — die 1:1-Linkage allein darf NICHT
     # genuegen. Wenn die tenant_id des Client-Users und des Clients beide
@@ -1328,7 +1328,7 @@ def get_linked_client_for_user_or_404(user: User, db: Session) -> Client:
     _utid_s = str(_utid).strip() if _utid is not None else ""
     _ctid_s = str(_ctid).strip() if _ctid is not None else ""
     if _utid_s and _ctid_s and _utid_s != _ctid_s:
-        raise HTTPException(status_code=404, detail="Kunden-Datensatz nicht verfuegbar.")
+        raise HTTPException(status_code=404, detail="Kunden-Datensatz nicht verfügbar.")
     try:
         from config import settings as _settings
         if _effective_strict_tenant_isolation(_settings):
@@ -1339,7 +1339,7 @@ def get_linked_client_for_user_or_404(user: User, db: Session) -> Client:
             # Fail-closed: im Strict-Modus verlangt jede Linkage eine
             # uebereinstimmende, nicht-leere tenant_id auf BEIDEN Seiten.
             if not _utid_s or not _ctid_s or _utid_s != _ctid_s:
-                raise HTTPException(status_code=404, detail="Kunden-Datensatz nicht verfuegbar.")
+                raise HTTPException(status_code=404, detail="Kunden-Datensatz nicht verfügbar.")
     except HTTPException:
         raise
     except Exception:
