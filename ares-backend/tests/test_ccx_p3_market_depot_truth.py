@@ -1106,6 +1106,9 @@ def test_fx_upsert_clears_the_report_cache(monkeypatch):
         def with_for_update(self):
             return self
 
+        def populate_existing(self):  # B6: frischer Stand nach der Waehrungssperre
+            return self
+
         def order_by(self, *a, **k):  # H285-10: Massstab-Abfrage (30-Tage-Fenster)
             return self
 
@@ -1124,6 +1127,14 @@ def test_fx_upsert_clears_the_report_cache(monkeypatch):
 
         def commit(self):
             pass
+
+        # H285-10/B6: lock_currency sperrt die Waehrung vor dem Lesen des
+        # Vorgaengers (SQLite: leere Schreibanweisung) -- Fake ohne Wirkung.
+        def get_bind(self):
+            return SimpleNamespace(dialect=SimpleNamespace(name="sqlite"))
+
+        def execute(self, *_a, **_k):
+            return None
 
     async def body():
         return b'{"rates":[{"currency":"USD","rate":0.8812,"source":"Manual"}]}'
