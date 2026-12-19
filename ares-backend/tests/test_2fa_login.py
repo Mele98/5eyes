@@ -114,7 +114,7 @@ def test_login_2fa_requires_code(client, session_factory):
     _seed_user(session_factory, "u2", "pw", totp_secret=secret, totp_enabled=1)
     r = client.post("/auth/login", json={"username": "u2", "password": "pw"})
     assert r.status_code == 401
-    assert "2FA" in r.json()["detail"]
+    assert "2FA" in r.json()["detail"]["message"] and r.json()["detail"]["reason_code"] == "TOTP_CODE_REQUIRED"
     assert r.headers.get("X-2FA-Required") == "1"
 
 

@@ -57,6 +57,39 @@
     PASSWORD_RESET: 'Passwort zurückgesetzt', EXPORT: 'Export'};
   var CODE = /\s*\[[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+\]/g;
 
+  // R2-03 (Codex H-284/H-287): eine Meldung in fremder Sprache (z. B. eine Ausnahme
+  // einer Bibliothek) geht nicht an die Oberflaeche; das Original bleibt in err.body.
+  // Reine Darstellungsregel -- fachliche Weichen lesen err.reasonCode / err.status.
+  var GERMAN_MARK = /[äöüÄÖÜß]|(^|[^A-Za-z])(der|die|das|den|dem|des|ein|eine|einen|einem|kein|keine|keinen|nicht|ist|sind|wird|wurde|werden|kann|bitte|und|oder|mit|ohne|zu|von|bei|nach|vor|noch|bereits|fehlt|fehlen|erforderlich|falsch|gesperrt|gefunden|erneut|zuerst|nur|auf|aus|im|am|als|es|sie|wir|diese|dieser|dieses|diesem)(?![A-Za-z])/;
+  var ENGLISH_MARK = /(^|[^A-Za-z])(the|is|are|was|were|not|cannot|must|should|failed|failure|error|invalid|unavailable|required|missing|found|unexpected|exception|denied|allowed|unable|does|already|exists|expired|timeout|while|with|for|of|this|that|please|could|has|have|been)(?![A-Za-z])/i;
+  var LOGIN_FACTOR = {TOTP_CODE_REQUIRED: 'required', TOTP_CODE_INVALID: 'retry', TOTP_CODE_REPLAYED: 'retry'};
+
+  function isForeignText(text){
+    var t = String(text == null ? '' : text);
+    return ENGLISH_MARK.test(t) && !GERMAN_MARK.test(t);
+  }
+
+  // Transportfehler (keine HTTP-Antwort): am Fehlerobjekt markiert, wo fetch() scheitert.
+  function markNetworkError(e){
+    if (e && typeof e === 'object' && e.name !== 'AbortError' && !e.status) {
+      try { e.isNetworkError = true; } catch (ignore) { /* eingefrorenes Objekt */ }
+    }
+    return e;
+  }
+  function isNetworkError(e){
+    if (!e || e.status) return false;
+    if (e.isNetworkError === true) return true;
+    return typeof navigator !== 'undefined' && navigator.onLine === false;
+  }
+  // Laufzeit-Ueberlauf (Rekursion): Fehlerklasse statt englischem Laufzeittext.
+  function isRuntimeOverflow(e){
+    return !!e && !e.status && (e instanceof RangeError || e.name === 'RangeError' || e.name === 'InternalError');
+  }
+  // Anmeldung: Zustand des zweiten Faktors aus dem Reason-Code der 401-Antwort.
+  function loginFactorState(reasonCode){
+    return Object.prototype.hasOwnProperty.call(LOGIN_FACTOR, String(reasonCode || '')) ? LOGIN_FACTOR[reasonCode] : 'none';
+  }
+
   function statusText(status){
     var n = Number(status);
     if (STATUS[n]) return STATUS[n];
@@ -67,7 +100,7 @@
   // englische Standardtexte durch den Status-Text ersetzen.
   function cleanText(text, status){
     var t = String(text == null ? '' : text).replace(CODE, '').replace(/^(Value error|Assertion failed),\s*/i, '').trim();
-    if (!t || ENGLISH_DEFAULTS.test(t) || /^\s*</.test(t) || /^[\[{]/.test(t)) return statusText(status);
+    if (!t || ENGLISH_DEFAULTS.test(t) || /^\s*</.test(t) || /^[\[{]/.test(t) || isForeignText(t)) return statusText(status);
     return t;
   }
 
@@ -91,6 +124,8 @@
     if (typeof d === 'string') return cleanText(d, status);
     if (Array.isArray(d)) return validationText(d, status);
     if (d && typeof d === 'object') {
+      // bekannter Code -> eigener Satz; sonst Servertext (deutsch) bzw. neutraler Status-Satz
+      if (d.reason_code && REASONS[d.reason_code] && (!d.message || isForeignText(d.message))) return REASONS[d.reason_code];
       if (d.message) return cleanText(d.message, status);
       if (d.reason_code && REASONS[d.reason_code]) return REASONS[d.reason_code];
     }
@@ -107,5 +142,7 @@
   }
 
   window.AresUserMessages = {statusText: statusText, cleanText: cleanText, apiErrorText: apiErrorText,
-    reasonText: reasonText, auditActionLabel: auditActionLabel};
+    reasonText: reasonText, auditActionLabel: auditActionLabel, isForeignText: isForeignText,
+    markNetworkError: markNetworkError, isNetworkError: isNetworkError, isRuntimeOverflow: isRuntimeOverflow,
+    loginFactorState: loginFactorState};
 })();

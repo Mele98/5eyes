@@ -112,6 +112,7 @@ const API = {
         timeoutError.detail = 'Zeitüberschreitung — bitte versuche es erneut.';
         throw timeoutError;
       }
+      AresUserMessages.markNetworkError(err); // R2-03: Klasse am Transport, nicht am Browsertext
       throw err;
     } finally {
       clearTimeout(timeoutId);
@@ -359,14 +360,14 @@ async function doLogin() {
         return;
       }
     } else if (e.status === 401) {
-      var __det = String(e.detail || '');
+      var __factor = AresUserMessages.loginFactorState(e.reasonCode); // R2-03: Code, nie Meldungstext
       var __row = document.getElementById('login-2fa-row');
       var __t = document.getElementById('login-totp');
-      if (__det.indexOf('2FA-Code erforderlich') >= 0) {
+      if (__factor === 'required') {
         if (__row) __row.style.display = '';
         if (errEl) errEl.textContent = 'Bitte 2FA-Code aus Ihrem Authenticator eingeben.';
         if (__t) __t.focus();
-      } else if (__det.indexOf('2FA') >= 0) {
+      } else if (__factor === 'retry') {
         if (__row) __row.style.display = '';
         if (errEl) errEl.textContent = '2FA-Code falsch. Bitte erneut versuchen.';
         if (__t) { __t.value = ''; __t.focus(); }
@@ -377,7 +378,7 @@ async function doLogin() {
       }
     } else if (e.status === 403) {
       if (errEl) errEl.textContent = 'Konto deaktiviert.';
-    } else if ((e.message || '').includes('Failed to fetch')) {
+    } else if (AresUserMessages.isNetworkError(e)) {
       if (errEl) errEl.textContent = 'Backend nicht erreichbar. Bitte App neu starten.';
     } else {
       if (errEl) errEl.textContent = 'Anmeldung fehlgeschlagen: ' + String(e.detail || e.message || e).slice(0, 120);
@@ -442,12 +443,7 @@ async function loadClients(selectFirst = true) {
   } catch(e) {
     // isNet: only true for real network failures (no TCP connection).
     // 4xx/5xx API errors have e.status set — those are not network failures.
-    var isNet = !e.status && (
-      (e.message||'').includes('Failed to fetch') ||
-      (e.message||'').includes('NetworkError') ||
-      (e.message||'').includes('Load failed') ||
-      !navigator.onLine
-    );
+    var isNet = AresUserMessages.isNetworkError(e);
     if (isNet) {
       console.warn('Demo-Modus:', e.message);
       liveClients = PERSONAS.map(function(p){ return {id:p.id,client_number:p.id,first_name:p.name.split(' ')[0],last_name:p.name.split(' ').slice(1).join(' '),household_type:p.household,_persona:p}; });
@@ -768,11 +764,7 @@ async function loadClientById(clientId) {
     }
   } catch(e) {
     if (loadToken !== liveClientLoadToken || currentClientId !== clientId) return;
-    var isNet2 = !e.status && (
-      (e.message||'').includes('Failed to fetch') ||
-      (e.message||'').includes('NetworkError') ||
-      !navigator.onLine
-    );
+    var isNet2 = AresUserMessages.isNetworkError(e);
     if(isNet2&&clientRef&&clientRef._persona)loadPersona(clientId);
     else console.error('loadClientById error:',e.status,e.message);
   }

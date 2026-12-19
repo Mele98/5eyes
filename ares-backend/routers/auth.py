@@ -51,6 +51,7 @@ from services.account_recovery import (
 from sqlalchemy import Integer as _sa_Integer, cast as _sa_cast, or_, update as _sa_update
 from sqlalchemy.exc import IntegrityError
 from core.db_integrity import raise_if_check_violation
+from core.reason_codes import ReasonCode
 from pydantic import BaseModel as _BaseModel
 
 
@@ -507,8 +508,11 @@ def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
     if getattr(user, "totp_enabled", 0):
         code = (body.totp_code or "").strip()
         if not code:
+            # R2-03 (Codex H-284/H-287): typisierter Faktorstatus; die Anmeldemaske
+            # verzweigt auf reason_code, nie auf den Meldungstext.
             raise HTTPException(
-                status_code=401, detail="2FA-Code erforderlich",
+                status_code=401,
+                detail={"reason_code": ReasonCode.TOTP_CODE_REQUIRED, "message": "2FA-Code erforderlich"},
                 headers={"X-2FA-Required": "1"},
             )
         secret_error: TotpSecretStorageError | None = None
@@ -537,7 +541,9 @@ def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
                         detail=_TOTP_VERIFY_UNAVAILABLE_DETAIL, request=request,
                     )
                 headers = {"Retry-After": str(retry_after)} if retry_after else None
-                raise HTTPException(status_code=401, detail="2FA-Code falsch", headers=headers)
+                raise HTTPException(
+                    status_code=401, headers=headers,
+                    detail={"reason_code": ReasonCode.TOTP_CODE_INVALID, "message": "2FA-Code falsch"})
         else:
             # AUTH-06: gueltiger TOTP-Code — aber schon in diesem/einem
             # frueheren Zeitschritt verwendet (Replay, z.B. mitgelesener Code)?
@@ -545,7 +551,9 @@ def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
                 db.commit()  # H-219: App-Transaktion (Replay-Eintrag) vor dem Guard abschliessen -- SQLite haelt sonst die Schreibsperre.
                 retry_after = _guard_failure_all(buckets)
                 headers = {"Retry-After": str(retry_after)} if retry_after else None
-                raise HTTPException(status_code=401, detail="2FA-Code bereits verwendet", headers=headers)
+                raise HTTPException(
+                    status_code=401, headers=headers,
+                    detail={"reason_code": ReasonCode.TOTP_CODE_REPLAYED, "message": "2FA-Code bereits verwendet"})
 
     # H-219 C-G1-17: nur der eigene Identitaets-Bucket; ein Guard-Fehler wirft
     # LoginGuardUnavailable (503) VOR jeder Tokenausgabe.

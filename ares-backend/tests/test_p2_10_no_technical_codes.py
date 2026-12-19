@@ -246,3 +246,189 @@ def test_readonly_block_reaches_the_user_without_technical_code():
     assert out["shown"] == ["Vorschau nicht erstellt: " + text, text, text, text]
     for shown in out["shown"]:
         assert not re.search(r"\[[A-Z][A-Z0-9_]+\]|\bAPI \d{3}\b|[{}<>]", shown), shown
+
+
+# ---------------------------------------------------------------------------
+# R2-03 (Codex H-284 Runde 2 / H-287): Fehlerdaten und Anzeigetext getrennt.
+# Fachliche Weichen lesen Code, Status oder Fehlerklasse -- nie den Wortlaut.
+# ---------------------------------------------------------------------------
+
+_R2_03_NODE = r"""
+const fs = require('fs');
+const [msgFile, mainNine, mainTwelve, eligFile] = process.argv.slice(1);
+global.window = global;
+require(msgFile);
+const src = fs.readFileSync(mainNine, 'utf8');
+const start = src.indexOf('const API = {');
+const end = src.indexOf('\n};', start);
+global.localStorage = global.sessionStorage = {getItem(){ return null; }, setItem(){}, removeItem(){}};
+window.AresAPI = {resolveBaseUrl: async () => 'http://ares.test'};
+let next = null;
+global.fetch = async () => { if (next instanceof Error) throw next; return next; };
+eval(src.slice(start, end + 3).replace('const API', 'global.API'));
+
+// Der 401-Zweig der Anmeldung, wie er im Produkt steht.
+const a = src.indexOf('} else if (e.status === 401) {');
+const b = src.indexOf('} else if (e.status === 403) {', a);
+const branch = src.slice(a + '} else if (e.status === 401) {'.length, b);
+function login401(e) {
+  const els = {'login-2fa-row': {style: {display: 'none'}}, 'login-totp': {value: '123456', focused: false, focus(){ this.focused = true; }}};
+  const document = {getElementById: (id) => els[id]};
+  const errEl = {textContent: ''};
+  eval(branch);
+  return {row: els['login-2fa-row'].style.display, code: els['login-totp'].value, text: errEl.textContent};
+}
+async function apiError(status, body) {
+  next = {ok: false, status, headers: {get(){ return null; }}, text: async () => body};
+  try { await API.fetch('/auth/login'); } catch (e) { return e; }
+  return null;
+}
+const elig = fs.readFileSync(eligFile, 'utf8');
+const ea = elig.indexOf('function eligOverrideIsBlocked(e){');
+const eb = elig.indexOf('\n}\n', ea) + 2;
+eval("var ELIG_OVERRIDE_MISSING_CODE='OVERRIDE_EVIDENCE_MISSING';" + elig.slice(ea, eb) + ';global.blocked=eligOverrideIsBlocked;');
+
+(async () => {
+  const out = {};
+  const j = JSON.stringify;
+  const cases = {
+    required_a: [401, j({detail: {reason_code: 'TOTP_CODE_REQUIRED', message: '2FA-Code erforderlich'}})],
+    required_b: [401, j({detail: {reason_code: 'TOTP_CODE_REQUIRED', message: 'Zweiter Faktor erforderlich'}})],
+    invalid_a: [401, j({detail: {reason_code: 'TOTP_CODE_INVALID', message: '2FA-Code falsch'}})],
+    invalid_b: [401, j({detail: {reason_code: 'TOTP_CODE_INVALID', message: 'Der Code des zweiten Faktors stimmt nicht'}})],
+    replayed: [401, j({detail: {reason_code: 'TOTP_CODE_REPLAYED', message: '2FA-Code bereits verwendet'}})],
+    text_only_required: [401, j({detail: '2FA-Code erforderlich'})],
+    text_other_code: [401, j({detail: {reason_code: 'SOMETHING_ELSE', message: '2FA-Code erforderlich'}})],
+    password: [401, j({detail: 'Benutzername oder Passwort falsch'})],
+  };
+  out.login = {};
+  for (const k of Object.keys(cases)) out.login[k] = login401(await apiError(cases[k][0], cases[k][1]));
+
+  // Transport: Klasse am Fehlerobjekt, unabhaengig vom Browsertext.
+  out.net = [];
+  for (const text of ['Failed to fetch', 'NetworkError when attempting to fetch resource.', 'Load failed', 'Verbindung getrennt (Testwert)']) {
+    next = new TypeError(text);
+    try { await API.fetch('/x'); } catch (e) { out.net.push(AresUserMessages.isNetworkError(e)); }
+  }
+  const abort = new Error('aborted'); abort.name = 'AbortError'; next = abort;
+  try { await API.fetch('/x'); } catch (e) { out.abort = {net: AresUserMessages.isNetworkError(e), status: e.status}; }
+  const http = await apiError(500, j({detail: 'Failed to fetch'}));
+  out.httpWithNetworkWording = AresUserMessages.isNetworkError(http);
+  out.plainWithNetworkWording = AresUserMessages.isNetworkError(new Error('Failed to fetch'));
+
+  // Laufzeit-Ueberlauf: Klasse, nicht Wortlaut.
+  out.overflow = [AresUserMessages.isRuntimeOverflow(new RangeError('zu tiefe Verschachtelung')),
+    AresUserMessages.isRuntimeOverflow(new Error('Maximum call stack size exceeded')),
+    AresUserMessages.isRuntimeOverflow(Object.assign(new Error('too much recursion'), {status: 500}))];
+
+  // Anzeige: fremdsprachige Meldung nie an die Oberflaeche, Original bleibt am Objekt.
+  const syn = await apiError(409, j({detail: {reason_code: 'SYNTHETIC', message: 'Synthetic fixture unavailable'}}));
+  out.synthetic = {detail: syn.detail, message: syn.message, code: syn.reasonCode, bodyKeepsOriginal: syn.body.indexOf('Synthetic fixture unavailable') >= 0};
+  const known = await apiError(409, j({detail: {reason_code: 'KYC_REVIEW_POLICY_EXPIRED', message: 'Policy window has expired'}}));
+  out.knownCode = known.detail;
+  const german = await apiError(409, j({detail: {reason_code: 'SYNTHETIC', message: 'Die Vorgabe ist für dieses Mandat nicht zulässig.'}}));
+  out.german = german.detail;
+  out.short = (await apiError(403, j({detail: 'Konto deaktiviert.'}))).detail;
+
+  // Produkt-Override: Code-Feld bzw. Code-Marke, nie Wortlaut.
+  out.elig = [
+    blocked({status: 422, body: j({detail: 'Produkteignung Fonds Alpha: Override fehlt [OVERRIDE_EVIDENCE_MISSING].'})}),
+    blocked({status: 422, body: j({detail: 'Anderer Wortlaut, gleicher Befund [OVERRIDE_EVIDENCE_MISSING]; weiterer Satz.'})}),
+    blocked({status: 422, body: j({detail: {reason_code: 'X', positions: [{reason_codes: ['OVERRIDE_EVIDENCE_MISSING']}]}})}),
+    blocked({status: 422, body: j({detail: 'Produkteignung Fonds Beta: ausserhalb des Risikobands; Override fehlt [RISK_BAND_MISMATCH, OVERRIDE_EVIDENCE_MISSING].'})}),
+    blocked({status: 422, body: j({detail: 'Der Nachweis OVERRIDE_EVIDENCE_MISSING wird im Text nur erwähnt.'}), detail: 'OVERRIDE_EVIDENCE_MISSING'}),
+    blocked({status: 422, body: j({detail: 'Produkteignung: Override fehlt [OVERRIDE_EVIDENCE_MISSING_ELSEWHERE].'})}),
+    blocked({status: 422, body: j({detail: 'Produkteignung: zwei Befunde [RISK_BAND_MISMATCH, OVERRIDE_EVIDENCE_MISSING_ELSEWHERE].'})}),
+    blocked({status: 422, reasonCode: 'OVERRIDE_EVIDENCE_MISSING', body: j({detail: 'Override fehlt'})}),
+  ];
+  process.stdout.write(JSON.stringify(out));
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+def _r2_03():
+    if shutil.which("node") is None:
+        pytest.skip("node nicht verfuegbar")
+    proc = subprocess.run(
+        ["node", "-e", _R2_03_NODE, str(FRONT / "user-messages.js"), str(FRONT / "ares-main-09.js"),
+         str(FRONT / "ares-main-12.js"), str(FRONT / "eligibility-overrides.js")],
+        capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert proc.returncode == 0, proc.stderr
+    return json.loads(proc.stdout)
+
+
+def test_r2_03_login_factor_follows_the_code_not_the_wording():
+    login = _r2_03()["login"]
+    required = {"row": "", "code": "123456", "text": "Bitte 2FA-Code aus Ihrem Authenticator eingeben."}
+    retry = {"row": "", "code": "", "text": "2FA-Code falsch. Bitte erneut versuchen."}
+    hidden = {"row": "none", "code": "", "text": "Benutzername oder Passwort falsch."}
+    # gleicher Code, zwei Wortlaute -> identischer Ablauf
+    assert login["required_a"] == login["required_b"] == required, login
+    assert login["invalid_a"] == login["invalid_b"] == login["replayed"] == retry, login
+    # gleicher Wortlaut, kein bzw. anderer Code -> keine Aktion wegen des Textes
+    assert login["text_only_required"] == login["text_other_code"] == login["password"] == hidden, login
+
+
+def test_r2_03_transport_and_runtime_errors_are_classified_by_type():
+    out = _r2_03()
+    assert out["net"] == [True, True, True, True], out  # jeder Wortlaut eines gescheiterten fetch()
+    assert out["abort"] == {"net": False, "status": 408}, out
+    assert out["httpWithNetworkWording"] is False and out["plainWithNetworkWording"] is False, out
+    assert out["overflow"] == [True, False, False], out
+
+
+def test_r2_03_foreign_server_text_never_reaches_the_user():
+    out = _r2_03()
+    neutral = "Die Aktion ist im aktuellen Zustand nicht möglich."
+    assert out["synthetic"] == {"detail": neutral, "message": neutral, "code": "SYNTHETIC", "bodyKeepsOriginal": True}, out
+    assert out["knownCode"] == "Frist abgelaufen", out          # bekannter Code -> eigener Satz
+    assert out["german"] == "Die Vorgabe ist für dieses Mandat nicht zulässig.", out
+    assert out["short"] == "Konto deaktiviert.", out             # kurzer deutscher Satz bleibt
+
+
+def test_r2_03_product_override_block_reads_code_fields_only():
+    assert _r2_03()["elig"] == [True, True, True, True, False, False, False, False]
+
+
+def test_r2_03_guard_no_error_branch_on_message_wording():
+    """Kein Modul verzweigt mehr auf den Wortlaut einer Fehlermeldung."""
+    pattern = re.compile(
+        r"(?:\b(?:e|err|error|ex|ce|me|fe)\b\s*(?:&&\s*\w+\s*)?\.(?:detail|message)\b[^;\n]{0,24}"
+        r"|\b(?:detail|__det|__m|errDetail|reason)\b\)?(?:\.toLowerCase\(\))?)\.(?:indexOf|includes|match|search|startsWith)\(")
+    offenders = []
+    for js in sorted(FRONT.glob("*.js")):
+        for no, line in enumerate(js.read_text(encoding="utf-8").splitlines(), 1):
+            if pattern.search(line) or re.search(r"/[^/\n]*(?:Failed to fetch|NetworkError|call stack)[^/\n]*/i?\.test\(", line):
+                offenders.append(f"{js.name}:{no}: {line.strip()[:120]}")
+    assert offenders == [], offenders
+    twelve = (FRONT / "ares-main-12.js").read_text(encoding="utf-8")
+    nine = (FRONT / "ares-main-09.js").read_text(encoding="utf-8")
+    for needle in ("Failed to fetch", "'NetworkError'", "NetworkError|", "Load failed", "'Maximum call'", "'call stack'", "indexOf('Bandbreiten')"):
+        assert needle not in twelve and needle not in nine, needle
+    # kein persistenter Reset der Bandvorgaben im Fehlerzweig der Strategieberechnung
+    assert "retriedAfterBandReset&&" not in twelve and "prefs.bands={};\n      persistAllocationPreferences(prefs);" not in twelve
+    assert "Diagnose Stack-Overflow" not in twelve and "Stack-Overflow — Zyklus" not in twelve  # keine Frames im Kundenmodus
+    assert twelve.count("AresUserMessages.isRuntimeOverflow(e)") == 2
+
+
+@pytest.mark.parametrize("snippet", [
+    "if (e.detail.indexOf('2FA') >= 0) {",
+    "if((e.message||'').includes('Failed to fetch')){",
+    "if(detail.indexOf('Bandbreiten')>=0){",
+    "var x = String(err.message).match(/NetworkError/);",
+    "if(__m.indexOf('call stack')>=0||__m.toLowerCase().indexOf('recursion')>=0){",
+])
+def test_r2_03_guard_positive_controls(snippet):
+    pattern = re.compile(
+        r"(?:\b(?:e|err|error|ex|ce|me|fe)\b\s*(?:&&\s*\w+\s*)?\.(?:detail|message)\b[^;\n]{0,24}"
+        r"|\b(?:detail|__det|__m|errDetail|reason)\b\)?(?:\.toLowerCase\(\))?)\.(?:indexOf|includes|match|search|startsWith)\(")
+    assert pattern.search(snippet), snippet
+
+
+def test_r2_03_server_sends_typed_second_factor_status():
+    from core.reason_codes import ReasonCode
+
+    source = (Path(__file__).resolve().parents[1] / "routers" / "auth.py").read_text(encoding="utf-8")
+    for code in ("TOTP_CODE_REQUIRED", "TOTP_CODE_INVALID", "TOTP_CODE_REPLAYED"):
+        assert ReasonCode(code).value == code
+        assert f'"reason_code": ReasonCode.{code},' in source
