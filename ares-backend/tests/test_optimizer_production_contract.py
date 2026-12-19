@@ -887,6 +887,21 @@ def test_advisory_direct_real_estate_fails_closed_before_solver(
         ).count() == 0
 
 
+@pytest.fixture()
+def _whole_first_year():
+    """H285-01: Betraege ohne Startdatum zaehlen im Stichtagsjahr nur den
+    Restjahres-Anteil. Diese Tests pruefen die Abgrenzung Solver/Reporting,
+    nicht den Stichtag -- der 01.01. laesst das ganze erste Jahr ausstehen
+    (sonst nur im Januar gruen)."""
+    from datetime import date
+
+    from services.valuation_clock import bound_valuation_date
+
+    with bound_valuation_date(date(date.today().year, 1, 1)):
+        yield
+
+
+@pytest.mark.usefixtures("_whole_first_year")
 def test_external_direct_property_rent_remains_reporting_and_solver_cashflow(
     session_factory,
 ):
@@ -954,6 +969,7 @@ def test_external_direct_property_rent_remains_reporting_and_solver_cashflow(
     assert derived_rent.amount_rappen == annual_rent_rappen
 
 
+@pytest.mark.usefixtures("_whole_first_year")
 def test_external_reserve_tax_remains_in_solver_cashflow_after_advisory_carve_out(
     session_factory,
     monkeypatch,

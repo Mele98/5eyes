@@ -177,6 +177,7 @@ from .scenario_engine import (
     BUCKET_ORDER,
     N_BUCKETS,
     ScenarioInputs,
+    first_year_tax_share_of,
     build_scenario_paths,
     reserve_account_tax_series_rappen,
     scenario_inputs_from_cma,
@@ -526,6 +527,9 @@ class OptimizerContext:
     base_calendar_year: int = 2026
     mandate_age_at_start: int | None = None
     is_retired: bool = False
+    # B3 (Codex H-285/H-287): Zeitanteil des Steuerabzugs im Stichtagsjahr
+    # (Restmonate; ``scenario_engine.simulate_wealth_paths``).
+    first_year_tax_months: int = 12
     # Bugfix 2026-08-07 (CEO/CFO/CIO-Audit): siehe constraints.bounds_collapse_warnings
     # -- nicht-leer, wenn eine House-Matrix-Bandbreite durch einen globalen
     # Cap/Floor stillschweigend auf einen Punkt kollabiert wurde.
@@ -700,6 +704,7 @@ def _simulate_context_wealth(
         base_calendar_year=context.base_calendar_year,
         mandate_age_at_start=context.mandate_age_at_start,
         is_retired=context.is_retired,
+        first_year_tax_months=context.first_year_tax_months,
         is_retired_series=context.is_retired_series,
         # Explizite Replays (inkl. Reserve-Freigaben) statt festgehaltenem Kontext.
         retain_scope_context=False,
@@ -775,6 +780,7 @@ def _context_replay_inputs(
         base_calendar_year=context.base_calendar_year,
         mandate_age_at_start=context.mandate_age_at_start,
         is_retired=context.is_retired,
+        first_year_tax_months=context.first_year_tax_months,
         is_retired_series=context.is_retired_series,
         portfolio_factors=portfolio_factors,
         goal_reserve_release_series_rappen=context.reserve_goal_release_series_rappen,
@@ -888,6 +894,7 @@ def build_optimizer_context(
     base_calendar_year: int = 2026,
     mandate_age_at_start: int | None = None,
     is_retired: bool = False,
+    first_year_tax_months: int = 12,
     # DYNAMIC-RETIREMENT-PHASE-001: Pensionierungs-Kalenderjahr; daraus wird
     # mit ``base_calendar_year`` die Jahresserie ``is_retired_series``.
     retirement_calendar_year: int | None = None,
@@ -1239,6 +1246,7 @@ def build_optimizer_context(
         base_calendar_year=int(base_calendar_year),
         mandate_age_at_start=mandate_age_at_start,
         is_retired=bool(is_retired),
+        first_year_tax_months=int(round(first_year_tax_share_of(first_year_tax_months) * 12)),
         is_retired_series=is_retired_series,
         bounds_collapse_warnings=tuple(collapse_warnings),
         preferred_target_bps=validated_preferred_target_bps,
@@ -2408,6 +2416,7 @@ def run_solver(
     base_calendar_year: int = 2026,
     mandate_age_at_start: int | None = None,
     is_retired: bool = False,
+    first_year_tax_months: int = 12,
     retirement_calendar_year: int | None = None,
     # Sprint B1 (2026-06-07): Sub-Allocation-Aware Bucket-Returns
     sub_allocations: list[dict] | None = None,
@@ -2486,6 +2495,7 @@ def run_solver(
             base_calendar_year=base_calendar_year,
             mandate_age_at_start=mandate_age_at_start,
             is_retired=is_retired,
+            first_year_tax_months=first_year_tax_months,
             retirement_calendar_year=retirement_calendar_year,
             # Sprint B1 (2026-06-07): Sub-Allocation
             sub_allocations=sub_allocations,

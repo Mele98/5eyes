@@ -168,6 +168,7 @@ class ScopeReplayInputs:
     base_calendar_year: int = 2026
     mandate_age_at_start: int | None = None
     is_retired: bool = False
+    first_year_tax_months: int = 12  # B3: Zeitanteil des Steuerabzugs in t = 0
     portfolio_factors: np.ndarray | None = None
     goal_reserve_release_series_rappen: tuple[tuple[str, tuple[int, ...]], ...] = ()
     # DYNAMIC-RETIREMENT-PHASE-001: derselbe Jahres-Status wie im gemeinsamen Pfad.
@@ -406,6 +407,7 @@ class ScopeReplayInputs:
             base_calendar_year=self.base_calendar_year,
             mandate_age_at_start=self.mandate_age_at_start,
             is_retired=self.is_retired,
+            first_year_tax_months=self.first_year_tax_months,
             is_retired_series=self.is_retired_series,
             death_year_index_per_path=self.death_year_index_per_path,
             portfolio_factors=self.portfolio_factors,
@@ -436,6 +438,7 @@ def retained_replay_inputs(wealth_paths: np.ndarray) -> ScopeReplayInputs | None
         base_calendar_year=context["base_calendar_year"],
         mandate_age_at_start=context["mandate_age_at_start"],
         is_retired=context["is_retired"],
+        first_year_tax_months=context["first_year_tax_months"],
         portfolio_factors=context["portfolio_factors"],
         is_retired_series=context["is_retired_series"],
     )

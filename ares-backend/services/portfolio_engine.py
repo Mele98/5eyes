@@ -65,7 +65,7 @@ from services.cashflow_timeline import (
     net_cashflow_series,
     normalize_frequency,
     recurring_net_cashflow_series,
-    totals_for_year,
+    totals_for_year, valuation_year_months,  # H285-01
 )
 from core.fx_freshness import (  # K1 E2E-03
     INPUT_SNAPSHOT_VERSION_FX_EFFECTIVE, fx_freshness_projection_context, predates_fx_effective_hash,
@@ -76,7 +76,7 @@ from services.wealth_cashflows import (
     derive_tax_cashflow, report_wealth_tax_contract,  # A-4: ein Steuervertrag
     derive_wealth_cashflows, require_mortgage_interest_rates,  # K1 N-913-01
     mortgage_amortization_adjustment_series,
-    mortgage_interest_adjustment_series,
+    mortgage_interest_adjustment_series, amortized_principal_rappen,  # H285-01 Auflage 15.12.
 )
 from services.wealth_position_semantics import (
     WealthPositionSemanticsError,
@@ -1035,7 +1035,7 @@ def _build_external_foundation_projection(
             )
         for year in range(horizon + 1):
             if amortization_mode == "direct":
-                outstanding = max(0, value - amortization * year)
+                outstanding = max(0, value - amortized_principal_rappen(amortization, year, valuation_year_months(start_year)))  # H285-01: Stichtagsjahr anteilig
             else:
                 outstanding = value
             liability_series[year] += outstanding
@@ -1056,7 +1056,7 @@ def _build_external_foundation_projection(
                 # from the balance sheet. The pledged asset must grow exactly
                 # as far as the cash that funds it, with no artificial cap, so
                 # cash_out == pledged_asset_increase holds for every year.
-                pledged_asset_series[year] += amortization * year
+                pledged_asset_series[year] += amortized_principal_rappen(amortization, year, valuation_year_months(start_year))  # H285-01
 
     return {
         "property_series_rappen": property_series,
@@ -2395,7 +2395,7 @@ def _load_allocation_inputs(
         projection_years,
         cashflow_totals["year"],
         fx_source=fx_source,
-        target_currency=target_currency,
+        target_currency=target_currency, first_year_months=valuation_year_months(cashflow_totals["year"]),  # H285-01
     )
     if any(_mortgage_interest_adj):
         cashflow_projection_series_rappen = [
@@ -2413,7 +2413,7 @@ def _load_allocation_inputs(
         all_positions,
         projection_years, start_year=cashflow_totals["year"], retirement_year=getattr(mandate, "retirement_year", None),
         fx_source=fx_source,
-        target_currency=target_currency,
+        target_currency=target_currency, first_year_months=valuation_year_months(cashflow_totals["year"]),  # H285-01
     )
     if any(_mortgage_amortization_adj):
         cashflow_projection_series_rappen = [
@@ -5650,7 +5650,7 @@ def build_target_payload_from_allocation(
         projection_years,
         cashflow_totals["year"],
         fx_source=fx_source,
-        target_currency=target_currency,
+        target_currency=target_currency, first_year_months=valuation_year_months(cashflow_totals["year"]),  # H285-01
     )
     if any(_mortgage_interest_adj):
         cashflow_projection_series_rappen = [
@@ -5661,7 +5661,7 @@ def build_target_payload_from_allocation(
         all_positions,
         projection_years, start_year=cashflow_totals["year"], retirement_year=getattr(mandate, "retirement_year", None),
         fx_source=fx_source,
-        target_currency=target_currency,
+        target_currency=target_currency, first_year_months=valuation_year_months(cashflow_totals["year"]),  # H285-01
     )
     if any(_mortgage_amortization_adj):
         cashflow_projection_series_rappen = [

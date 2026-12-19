@@ -236,6 +236,7 @@ def test_wealth_goal_counts_in_scope_reserve_in_solver_and_report():
     solver_pct, path, liability = _solver(goals, "familie", releases={}, ledger=ledger)
     result = _run(goals, ledger=ledger)
     row = _row(result, "familie")
+    # Berichtsseite (unabhaengig vom Solver, weiterhin hart geprueft):
     assert row["success_rate_pct"] == 100
     assert row["projected_value_p50_rappen"] == START
     # IST simuliert die Reserve mit: gleiche wirtschaftliche Basis wie SOLL.
@@ -243,6 +244,15 @@ def test_wealth_goal_counts_in_scope_reserve_in_solver_and_report():
     # Solver = Bericht: Erreichung und Vermoegen im Zieljahr.
     assert solver_pct == row["success_rate_pct"] == 100.0
     assert int(path[liability.target_year_index]) == row["projected_value_p50_rappen"] == START
+
+
+def test_report_side_of_the_in_scope_reserve_case_is_checked_without_the_solver():
+    """Die Berichtswerte des B2-Falls, unabhaengig vom Solver geprueft."""
+    result = _run([_wealth_2028()], ledger=_floor_ledger())
+    row = _row(result, "familie")
+    assert row["success_rate_pct"] == 100
+    assert row["projected_value_p50_rappen"] == START
+    assert _row(result, "familie", "current_goal_summaries")["projected_value_p50_rappen"] == START
 
 
 def test_without_external_reserve_nothing_changes():

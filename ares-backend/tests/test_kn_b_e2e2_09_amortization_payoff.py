@@ -115,8 +115,16 @@ def test_engine_projection_before_and_after(api, advisor_user, session_factory, 
     generated = api.post(f"/mandates/{mandate_id}/target-allocation/generate", json={"preferences": {}})
     assert generated.status_code in (200, 201), generated.text[:300]
 
+    import datetime
+
+    from services.valuation_clock import bound_valuation_date
+
+    # H285-01: im Stichtagsjahr ist nur der Restjahres-Anteil der Amortisation
+    # faellig. Stichtag 01.01. -> volle Jahre (sonst nur im Januar gruen).
+    january_first = datetime.date(datetime.date.today().year, 1, 1)
+
     def series():
-        with session_factory() as db:
+        with session_factory() as db, bound_valuation_date(january_first):
             mandate = db.query(Mandate).filter(Mandate.id == mandate_id).one()
             inputs = pe._load_allocation_inputs(db, mandate, {})
             liabilities = inputs["external_foundation_projection"]["liability_series_rappen"]

@@ -470,6 +470,77 @@ def test_reporting_tax_basis_and_customer_disclosure():
 
 
 # ---------------------------------------------------------------------------
+# Auflage Codex H-284 / H-287 (A-9): progressives Regime nicht als
+# solveridentisch ausweisen
+# ---------------------------------------------------------------------------
+
+
+class _ProgressiveRegime:
+    """Synthetischer Stufentarif (kein echter Steuersatz): 10 bps bis
+    1 Mio., darueber 50 bps auf das ganze Vermoegen."""
+
+    id = "TEST-PROGRESSIV"
+    supports_wealth_tax = True
+
+    def annual_wealth_tax(self, ctx):
+        bps = 10.0 if float(ctx.wealth_rappen) <= 100_000_000 else 50.0
+        return SimpleNamespace(effective_bps=bps, amount_rappen=float(ctx.wealth_rappen) * bps / 10000.0)
+
+    def dividend_tax(self, ctx, income):
+        return SimpleNamespace(effective_bps=0.0, amount_rappen=0.0)
+
+
+def test_flat_regime_is_declared_identical_to_the_optimizer():
+    contract = _contract()
+    assert contract.rate_is_wealth_independent() is True
+    assert contract.basis_id() == "per_path_rate_CHTaxRegime"
+    assert "mit derselben Steuerbasis, unter der die Strategie optimiert wurde" in contract.disclosure()
+
+
+def test_progressive_regime_is_not_declared_identical_to_the_optimizer():
+    contract = _contract(regime=_ProgressiveRegime())
+    assert contract.rate_is_wealth_independent() is False
+    assert contract.basis_id() == "per_path_rate__ProgressiveRegime_rate_differs_from_optimizer"
+    text = contract.disclosure()
+    assert "derselben Steuerbasis" not in text
+    assert "nicht mit jener der Optimierung identisch" in text
+    assert "Median und Bandbreiten können abweichen" in text
+    assert "nach der modellierten Vermögenssteuer (TEST-PROGRESSIV)" in text
+    for ascii_form in ("Vermoegen", "haengt", "koennen"):
+        assert ascii_form not in text
+
+
+def test_progressive_regime_really_differs_between_path_rate_and_median_rate():
+    """Nachrechnung, warum die Aussage nicht gilt: drei Pfade 0.5 / 0.9 / 2 Mio.
+    Bericht (Satz je Pfad): 500 + 900 + 10'000 = 11'400. Solver (ein Satz am
+    Median 0.9 Mio. = 10 bps): 500 + 900 + 2'000 = 3'400."""
+    contract = _contract(regime=_ProgressiveRegime())
+    wealth = [50_000_000, 90_000_000, 200_000_000]
+    per_path = [round(contract.annual_tax_rappen(0, {}, w)) for w in wealth]
+    assert per_path == [50_000, 90_000, 1_000_000]
+    median_bps = _ProgressiveRegime().annual_wealth_tax(contract.tax_context(0, 90_000_000)).effective_bps
+    at_median_rate = [round(w * median_bps / 10000) for w in wealth]
+    assert at_median_rate == [50_000, 90_000, 200_000]
+    assert sum(per_path) != sum(at_median_rate)
+
+
+def test_unprobeable_regime_is_not_declared_identical():
+    class _Broken(_ProgressiveRegime):
+        def annual_wealth_tax(self, ctx):
+            raise RuntimeError("keine Parameter")
+
+    contract = _contract(regime=_Broken())
+    assert contract.rate_is_wealth_independent() is False
+    assert contract.basis_id().endswith("_rate_differs_from_optimizer")
+
+
+def test_progressive_basis_reaches_the_report_model_basis():
+    taxed = _run(contract=_contract(regime=_ProgressiveRegime()))
+    assert _reporting_tax_basis(taxed, False) == "per_path_rate__ProgressiveRegime_rate_differs_from_optimizer"
+    assert "nicht mit jener der Optimierung identisch" in taxed["wealth_tax_disclosure"]
+
+
+# ---------------------------------------------------------------------------
 # Produktionspfad: Generierung und Reload tragen denselben Steuervertrag
 # ---------------------------------------------------------------------------
 
