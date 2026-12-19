@@ -18,12 +18,14 @@ from sqlalchemy.pool import QueuePool
 
 from config import (
     DB_KEY_FORMAT_MESSAGE,
+    assert_restore_writes_allowed,
     db_key_format_ok,
     guarded_sqlite_connect,
     owner_db_refusal,
     parse_schema_compatible_revisions,
     packaged_plaintext_connection_refused,
     refuse_owner_db_file,
+    restore_statement_is_read_only,
     settings,
     sqlite_url_file,
 )
@@ -430,6 +432,19 @@ class Base(DeclarativeBase):
 # Mandats-Evidenz (core/mandate_evidence_tenant_boundary.py). Metadata-Hook:
 # laeuft nach create_all, wenn mandates und alle Evidenztabellen existieren.
 event.listen(Base.metadata, "after_create", create_sqlite_guards_after_metadata_create)
+
+
+def _restore_write_fence(conn, cursor, statement, parameters, context, executemany) -> None:
+    """K-06 (Codex H-287): waehrend einer vorbereiteten Wiederherstellung fuehrt
+    KEINE Engine dieses Prozesses eine schreibende Anweisung aus -- nicht nur
+    HTTP (``StagedRestoreWriteGate``), auch Scheduler, Worker, Anmeldung und
+    Audit. Lesen bleibt moeglich. Ohne Marke kostet es einen Regex-Vergleich
+    je Anweisung und einen Dateistatus je schreibender Anweisung."""
+    if not restore_statement_is_read_only(statement):
+        assert_restore_writes_allowed("sql")
+
+
+event.listen(Engine, "before_cursor_execute", _restore_write_fence)
 # H-226 B5f (AC-66): tenant_id der 30 bisher abgeleiteten Tabellen aus dem
 # Eltern-Datensatz (ORM beider Dialekte; Funktion und Trigger bei create_all
 # auf PostgreSQL). An der Basisklasse, gilt auch fuer spaeter gemappte Modelle.

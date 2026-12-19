@@ -314,6 +314,7 @@ def stage_restore(
     protector=None,
     packaged: bool | None = None,
     explicit: dict | None = None,
+    before_marker=None,
 ) -> dict[str, Any]:
     """K-06: Wiederherstellung im Produkt -- pruefen und fuer den naechsten
     Start vorbereiten. Die laufende Datenbank bleibt unberuehrt.
@@ -350,7 +351,7 @@ def stage_restore(
         checked = recovery_service.verify_staged_database(pending / recovery_service.RESTORE_STAGED_DB, material)
         marker = recovery_service.finish_staging(
             pending, keys, backup_file=backup_path, requested_by=requested_by,
-            requested_by_name=requested_by_name, protector=protector,
+            requested_by_name=requested_by_name, protector=protector, before_marker=before_marker,
         )
     except BaseException as exc:
         try:

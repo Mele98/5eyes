@@ -3046,6 +3046,61 @@ def restore_is_staged(cfg: "Settings") -> bool:
         return False
 
 
+RESTORE_STAGED_CODE = "RESTORE_STAGED_WRITES_BLOCKED"
+RESTORE_STAGED_MESSAGE = (
+    "Eine Wiederherstellung ist vorbereitet. Bitte Ares jetzt neu starten oder die Wiederherstellung abbrechen."
+)
+
+
+class RestoreStagedWritesBlocked(RuntimeError):
+    """K-06 (Codex H-287): ein Schreibversuch waehrend einer vorbereiteten
+    Wiederherstellung. Derselbe typisierte Code fuer HTTP, Anmeldung,
+    Hintergrundjobs und Worker; HTTP bildet ihn zentral auf 409 ab."""
+
+    code = RESTORE_STAGED_CODE
+    http_status = 409
+
+    def __init__(self, origin: str = "") -> None:
+        super().__init__(f"{RESTORE_STAGED_CODE}: {RESTORE_STAGED_MESSAGE}")
+        self.origin = origin
+        self.message = RESTORE_STAGED_MESSAGE
+
+
+# Anweisungen, die den Datenbestand nicht aendern. Alles andere (INSERT, UPDATE,
+# DELETE, REPLACE, DDL, VACUUM, ATTACH, Unbekanntes) gilt als Schreiben
+# (fail-closed). ``WITH`` zaehlt nur ohne schreibendes Schluesselwort als Lesen.
+_RESTORE_READ_STATEMENT = re.compile(
+    r"^(?:\s+|--[^\n]*(?:\n|$)|/\*.*?\*/|\()*"
+    r"(SELECT|WITH|VALUES|EXPLAIN|PRAGMA|BEGIN|COMMIT|END|ROLLBACK|SAVEPOINT|RELEASE)\b",
+    re.IGNORECASE | re.DOTALL,
+)
+_RESTORE_WRITE_KEYWORD = re.compile(r"\b(INSERT|UPDATE|DELETE|REPLACE)\b", re.IGNORECASE)
+
+
+def restore_statement_is_read_only(statement: object) -> bool:
+    """K-06: aendert diese SQL-Anweisung den Datenbestand sicher nicht?"""
+    if not isinstance(statement, str):
+        return False
+    match = _RESTORE_READ_STATEMENT.match(statement)
+    if match is None:
+        return False
+    if match.group(1).upper() in ("WITH", "EXPLAIN"):
+        return _RESTORE_WRITE_KEYWORD.search(statement) is None
+    return True
+
+
+def assert_restore_writes_allowed(origin: str = "", cfg: "Settings | None" = None) -> None:
+    """K-06 (Codex H-287): die eine Schranke fuer jeden Schreiber.
+
+    ``database`` haengt sie vor jede schreibende SQL-Anweisung (HTTP,
+    Anmeldung, Scheduler, Worker, Skripte im selben Prozess); Job-Einstiege
+    rufen sie zusaetzlich vor der ersten Aussenwirkung. Nichts wird
+    geschrieben, solange die Marke liegt; Abbrechen entfernt die Marke und
+    hebt die Sperre damit auf."""
+    if restore_is_staged(cfg if cfg is not None else settings):
+        raise RestoreStagedWritesBlocked(origin)
+
+
 def _sha256_of(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as handle:
@@ -3129,6 +3184,20 @@ def _restore_targets(cfg: "Settings", db_file: Path, marker: dict, explicit: dic
     return plan, None
 
 
+def _set_aside_rejected_restore(pending: Path, target: Path) -> None:
+    """Abgelehnte Vorbereitung beiseite legen. Gelingt das nicht, wenigstens
+    die Marke entfernen (Codex H-287): mit liegender Marke bliebe der alte
+    Stand nach dem Start dauerhaft schreibgesperrt und jeder Start versuchte
+    dieselbe abgelehnte Wiederherstellung erneut."""
+    try:
+        os.replace(pending, target)
+    except OSError:
+        try:
+            (pending / RESTORE_MARKER_FILE).unlink()
+        except OSError:
+            pass
+
+
 def apply_pending_restore(cfg: "Settings | None" = None, *, explicit: dict | None = None,
                           now: datetime | None = None) -> dict | None:
     """Spielt eine vorbereitete Wiederherstellung ein (siehe Kommentar oben).
@@ -3164,10 +3233,7 @@ def apply_pending_restore(cfg: "Settings | None" = None, *, explicit: dict | Non
         refusal = "RESTORE_TARGET_NOT_A_FILE"
     if refusal is not None:
         # Abgelehnte Vorbereitung beiseite legen (nie loeschen, nie erneut versuchen).
-        try:
-            os.replace(pending, db_file.parent / f"restore-rejected-{stamp}")
-        except OSError:
-            pass
+        _set_aside_rejected_restore(pending, db_file.parent / f"restore-rejected-{stamp}")
         result = {**base, "status": "failed", "reason": refusal}
         _write_restore_result(db_file.parent, result)
         return result
@@ -3211,10 +3277,7 @@ def apply_pending_restore(cfg: "Settings | None" = None, *, explicit: dict | Non
                 pass
         # Wie jede abgelehnte Vorbereitung: beiseite legen, kein stiller zweiter
         # Versuch bei einem spaeteren Start (der Admin stoesst sie bewusst neu an).
-        try:
-            os.replace(pending, db_file.parent / f"restore-rejected-{stamp}")
-        except OSError:
-            pass
+        _set_aside_rejected_restore(pending, db_file.parent / f"restore-rejected-{stamp}")
         result = {**base, "status": "failed", "reason": "RESTORE_APPLY_FAILED", "error_class": type(exc).__name__}
         _write_restore_result(db_file.parent, result)
         return result

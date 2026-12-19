@@ -4,8 +4,9 @@ Beim naechsten Start ersetzt die Sicherung die Datenbank. Alles, was zwischen
 Vorbereiten und Neustart geschrieben wuerde, laege nur noch in der
 Sicherheitskopie -- stiller Datenverlust. ``core.middleware.StagedRestoreWriteGate``
 lehnt darum an einer einzigen Stelle jede zustandsaendernde Anfrage mit 409 ab,
-bis neu gestartet oder abgebrochen wurde. Lesen, Abbrechen, An-/Abmelden bleiben
-moeglich.
+bis neu gestartet oder abgebrochen wurde. Lesen und Abbrechen bleiben moeglich.
+Codex H-287: An-/Abmelden sind nicht mehr ausgenommen, und die Sperre gilt an
+der Datenbankgrenze fuer jeden Schreiber (test_k06_restore_write_fence.py).
 
 Die Marke ist dieselbe Datei, die ``config.apply_pending_restore`` beim Start
 auswertet (``restore-pending/restore.json`` neben der Datenbank). Der Weg
@@ -108,13 +109,12 @@ def test_write_is_refused_while_staged_and_works_again_after_cancel(auth_client,
 @pytest.mark.parametrize("method,path", [
     ("POST", "/admin/system/db/restore/cancel"),
     ("POST", "/admin/system/db/restore"),
-    ("POST", "/auth/login"),
-    ("POST", "/auth/logout"),
-    ("POST", "/auth/refresh"),
 ])
-def test_cancel_restage_and_session_requests_pass_the_gate(auth_client, marker, method, path):  # noqa: F811
-    """Was man zum Abbrechen oder Beenden braucht, erreicht den Endpunkt (dessen
-    eigene Pruefungen -- Rolle, Passwort, Eingabe -- gelten unveraendert)."""
+def test_cancel_and_restage_requests_pass_the_gate(auth_client, marker, method, path):  # noqa: F811
+    """Was man zum Abbrechen braucht, erreicht den Endpunkt (dessen eigene
+    Pruefungen -- Rolle, Passwort, Eingabe -- gelten unveraendert). An-/Abmelden
+    und Sitzungserneuerung gehoeren seit Codex H-287 nicht mehr dazu: sie
+    schreiben (test_k06_restore_write_fence.py)."""
     _stage(marker)
     response = auth_client.request(method, path, json={})
     body = response.json() if response.headers.get("content-type", "").startswith("application/json") else {}
@@ -123,7 +123,7 @@ def test_cancel_restage_and_session_requests_pass_the_gate(auth_client, marker, 
 
 
 @pytest.mark.parametrize("path", [
-    "/auth/change-password", "/auth/2fa/setup", "/admin/system/backup", "/admin/system/recovery-key/export",
+    "/auth/login", "/auth/logout", "/auth/refresh", "/auth/change-password", "/auth/2fa/setup", "/admin/system/backup", "/admin/system/recovery-key/export",
     "/admin/system/db/restore/cancel/x", "/gibt-es-nicht",
 ])
 def test_every_other_write_is_refused_before_routing(auth_client, marker, path):  # noqa: F811
@@ -135,8 +135,7 @@ def test_every_other_write_is_refused_before_routing(auth_client, marker, path):
 
 def test_exemptions_are_exactly_the_documented_ones():
     assert StagedRestoreWriteGate.EXEMPT_PATHS == frozenset({
-        "/admin/system/db/restore", "/admin/system/db/restore/cancel",
-        "/auth/login", "/auth/logout", "/auth/refresh"})
+        "/admin/system/db/restore", "/admin/system/db/restore/cancel"})
     assert StagedRestoreWriteGate.SAFE_METHODS == frozenset({"GET", "HEAD", "OPTIONS"})
     # Die Ausnahmen sind echte Routen (kein toter Eintrag nach einer Umbenennung).
     routes = {getattr(route, "path", "") for route in app.routes}

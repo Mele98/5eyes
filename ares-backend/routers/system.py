@@ -527,25 +527,33 @@ def restore_database_endpoint(
     _guard_check(guard_key)
     _require_current_password(body.current_password, current_user, guard_key)
     user_name = getattr(current_user, "full_name", None) or getattr(current_user, "email", "admin")
+
+    def _audit_before_marker(marker: dict) -> None:
+        # Codex H-287: das Protokoll ist der letzte Schreibzugriff auf die
+        # laufende Datenbank -- VOR der Marke. Ab der Marke schreibt nichts mehr
+        # (database._restore_write_fence); scheitert das Protokoll, wird nicht
+        # vorbereitet.
+        _restore_audit(
+            db, request, current_user.id, user_name, field="restore_staged",
+            record=str(marker["backup_file_name"]),
+            value="sha256=" + str(marker["backup_sha256"])[:16]
+            + " recovery_file=" + ("ja" if marker["used_recovery_file"] else "nein")
+            + " keys_replaced=" + (",".join(marker["keys_replaced"]) or "-"),
+        )
+
     try:
-        result = stage_restore(
+        return stage_restore(
             body.backup_file,
             recovery_document=body.recovery_file,
             passphrase=body.passphrase,
             requested_by=str(current_user.id),
             requested_by_name=str(user_name),
+            before_marker=_audit_before_marker,
         )
     except RecoveryError as exc:
         raise _recovery_http_error(exc) from None
     except ActiveDatabaseNotFileBacked as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
-    _restore_audit(
-        db, request, current_user.id, user_name, field="restore_staged", record=str(result["backup_file_name"]),
-        value="sha256=" + str(result["backup_sha256"])[:16]
-        + " recovery_file=" + ("ja" if result["used_recovery_file"] else "nein")
-        + " keys_replaced=" + (",".join(result["keys_replaced"]) or "-"),
-    )
-    return result
 
 
 @router.post('/db/restore/cancel')

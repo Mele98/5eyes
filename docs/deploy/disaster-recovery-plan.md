@@ -69,7 +69,14 @@ auf einem anderen PC oder Windows-Konto nicht öffnen.
   Solange eine Wiederherstellung vorbereitet ist, nimmt Ares keine Änderungen an (Antwort 409,
   Banner «Eine Wiederherstellung ist vorbereitet. Bitte Ares jetzt neu starten oder die
   Wiederherstellung abbrechen.»): sie lägen nach dem Neustart nur noch in der Sicherheitskopie.
-  Lesen, Abbrechen sowie An- und Abmelden bleiben möglich.
+  Lesen und Abbrechen bleiben möglich. Die Sperre gilt an der Datenbankgrenze für jeden Schreiber
+  dieser Installation: Anfragen, Kurs- und Marktdatenjobs, Ereigniszustellung sowie An- und Abmelden
+  und Sitzungserneuerung (sie schreiben Sitzungs- und Protokollzeilen). Das Protokoll «vorbereitet»
+  wird unmittelbar vor der Sperre geschrieben, das Protokoll «abgebrochen» unmittelbar danach.
+  Abbrechen kann darum nur, wer noch als Administrator angemeldet ist. Wer nicht mehr angemeldet ist,
+  hat zwei Wege: Ares neu starten (die Wiederherstellung wird eingespielt, der bisherige Stand liegt
+  in der Sicherheitskopie) oder Ares beenden und den Ordner `restore-pending` neben der Datenbank
+  vor dem nächsten Start entfernen (die Wiederherstellung ist damit verworfen, nichts wird eingespielt).
 - **Sicherheitskopie:** der bisherige Stand (Datenbank und Schlüsselablagen) liegt danach im Ordner
   `pre-restore-<Zeit>` neben der Datenbank und wird nie automatisch gelöscht.
 - **Neuer PC:** Ares installieren, ersten Admin anlegen, dann wie oben wiederherstellen. Nach dem

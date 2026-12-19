@@ -680,9 +680,15 @@ def _sha256_file(path: Path) -> str:
 
 
 def finish_staging(pending: Path, keys: dict[str, Any], *, backup_file: Path, requested_by: str | None,
-                   requested_by_name: str | None, cfg=None, protector=None) -> dict[str, Any]:
+                   requested_by_name: str | None, cfg=None, protector=None,
+                   before_marker=None) -> dict[str, Any]:
     """Neue Schluesselablagen (DPAPI) und Exportstand in den Vorbereitungsordner,
-    zuletzt die Marke. Erst die Marke macht die Vorbereitung gueltig."""
+    zuletzt die Marke. Erst die Marke macht die Vorbereitung gueltig.
+
+    ``before_marker(marker)`` (Codex H-287): letzter Schreibzugriff auf die
+    laufende Datenbank (Protokoll) -- unmittelbar VOR der Marke, denn ab der
+    Marke sperrt ``database._restore_write_fence`` jeden Schreiber. Scheitert
+    er, entsteht keine Marke (der Aufrufer verwirft die Vorbereitung)."""
     cfg = cfg if cfg is not None else settings
     material, replace = keys["material"], list(keys["replace"])
     files: dict[str, dict[str, str]] = {RESTORE_STAGED_DB: {"target": "database"}}
@@ -733,6 +739,8 @@ def finish_staging(pending: Path, keys: dict[str, Any], *, backup_file: Path, re
         "keys_replaced": replace,
         "files": files,
     }
+    if before_marker is not None:
+        before_marker(marker)
     _write_atomic(pending / RESTORE_MARKER_FILE,
                   (json.dumps(marker, ensure_ascii=True, indent=2, sort_keys=True) + "\n").encode("ascii"))
     return marker
