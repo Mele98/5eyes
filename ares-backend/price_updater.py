@@ -16,7 +16,7 @@ import re
 
 from sqlalchemy.orm import Session
 
-from config import RestoreStagedWritesBlocked, assert_restore_writes_allowed, settings
+from config import RESTORE_STAGED_CODE, RestoreStagedWritesBlocked, assert_restore_writes_allowed, settings
 from database import SessionLocal, new_uuid, system_session
 from models.review import PriceHistory, Product
 from services.market_data_stack import get_market_data_provider_roles, get_market_data_setup_status
@@ -1155,8 +1155,8 @@ def _restore_staged_skip(job: str) -> dict[str, Any] | None:
     try:
         assert_restore_writes_allowed(job)
     except RestoreStagedWritesBlocked as blocked:
-        logger.warning("Job uebersprungen: Wiederherstellung vorbereitet | job=%s code=%s", job, blocked.code)
-        return {"status": "skipped", "reason_code": blocked.code, "message": blocked.message}
+        logger.warning("Job uebersprungen: Wiederherstellung vorbereitet | job=%s code=%s", job, RESTORE_STAGED_CODE)
+        return {"status": "skipped", "reason_code": RESTORE_STAGED_CODE, "message": blocked.message}
     return None
 
 
