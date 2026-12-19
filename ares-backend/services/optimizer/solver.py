@@ -160,6 +160,7 @@ from .goal_reachability import (
     annotate_rows as annotate_reachability_rows,
     goal_reachability_screen,
     reachability_reasoning,
+    with_published_witness,
 )
 from .importance_sampling import (
     IS_DEFENSIVE_MIXTURE_ALPHA,
@@ -1668,7 +1669,18 @@ OPTIMIZER_SEED_SCHEME = "content_seed_v2"
 # Bewertungsstichtags statt im Eroeffnungsjahr des Mandats (eine Uhr mit der
 # Cashflow-/Zielachse, ADR-2). Rechenwirksam nur fuer Mandate aus Vorjahren mit
 # Steuerbasis, Pensionierungsjahr oder Mortalitaets-Simulation.
-OPTIMIZER_ENGINE_VERSION = "saa_resampled_v18"
+#
+# v19 (2026-12-19, A-11, Codex-Entscheid H-287): ein Vermoegensziel liest im
+# Solver den Scope-Pfad PLUS das Reservekonto des eigenen Scopes (wie der
+# Bericht; Scope-Vertrag ``direct_crn_replay_per_rank_v2``), die
+# Vermoegenssteuer auf das Reservekonto belastet den Solver-Pfad, im
+# Stichtagsjahr traegt der dynamische Steuerabzug den Restjahres-Anteil (B3),
+# und der Screen beruecksichtigt die publizierte Allokation als Zeugen.
+# Bewertungsvertrag und Engine-ID bestimmen referenzierte Semantik, Zertifikat
+# und reproduzierbare Modelle: gespeicherte Entscheide bleiben unter v18
+# lesbar und werden unveraendert replayt (Nachweis aus gespeicherten Feldern);
+# eine Neuberechnung traegt v19 und einen neuen fachlichen Hash.
+OPTIMIZER_ENGINE_VERSION = "saa_resampled_v19"
 
 # AUDIT-2026-11 D3 + Pruefrunde #859 H-859-8: Schema des Ziel-Fingerabdrucks.
 # v2 kanonisiert den Haertegrad ("Primaer", "primary", None und unbekannte
@@ -3229,9 +3241,11 @@ def _house_midpoint_fallback_result(
         "Alle Solver-Multi-Starts divergierten und GA-Fallback ebenso. "
         "Fallback auf House-Matrix-Mittelwert (siehe OWNER-DECISION OD-5)."
     ] + list(context.bounds_collapse_warnings) + list(extra_reasoning or [])
-    fallback_reasoning.extend(reachability_reasoning(context.goal_reachability))
+    # A-11 (Codex H-287): Screen inklusive publiziertem Zeugen.
+    published_screen = with_published_witness(context, context.goal_reachability, midpoint_w)
+    fallback_reasoning.extend(reachability_reasoning(published_screen))
     goal_achievability = annotate_reachability_rows(
-        goal_achievability, context.goal_reachability,
+        goal_achievability, published_screen,
     )
     if fallback_preference_deviation is not None:
         # CERT-ALLOCATION-INTENT-001 (spec Sec. 8): a Soft Preference is
@@ -3267,7 +3281,7 @@ def _house_midpoint_fallback_result(
         preference_deviation_bps=fallback_preference_deviation,
         resampling=resampling_payload,
         importance_sampling=context.importance_sampling_audit,
-        goal_reachability=context.goal_reachability,
+        goal_reachability=published_screen,
         context=context,
     )
 
@@ -3502,9 +3516,11 @@ def _finalize_solver_result(
     reasoning.extend(extra_reasoning or [])
     # Sprint P1 (2026-06-06): IS-Status im Audit-Trail
     reasoning.append(_importance_sampling_reasoning(context))
-    reasoning.extend(reachability_reasoning(context.goal_reachability))
+    # A-11 (Codex H-287): Screen inklusive publiziertem Zeugen.
+    published_screen = with_published_witness(context, context.goal_reachability, rounded_w)
+    reasoning.extend(reachability_reasoning(published_screen))
     goal_achievability = annotate_reachability_rows(
-        goal_achievability, context.goal_reachability,
+        goal_achievability, published_screen,
     )
     # OPTIMIZER-OBJECTIVE-VARIANTS-001: der Modus `max_drawdown` optimiert auf
     # dem JAHRESGITTER -- die Bruecken-Verfeinerung aus DRAWDOWN-TIME-GRID-001
@@ -3635,7 +3651,7 @@ def _finalize_solver_result(
         resampling=resampling_payload,
         drawdown_certification=drawdown_certification,
         importance_sampling=context.importance_sampling_audit,
-        goal_reachability=context.goal_reachability,
+        goal_reachability=published_screen,
         context=context,
     )
 

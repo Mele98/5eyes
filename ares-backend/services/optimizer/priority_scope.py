@@ -70,7 +70,13 @@ from .goal_liabilities import GoalLiability
 from .retained_simulation_context import retained as _retained_context
 from .scenario_engine import simulate_wealth_paths
 
-PRIORITY_SCOPE_POLICY_VERSION = "direct_crn_replay_per_rank_v1"
+# v2 (A-11, Codex-Entscheid H-287): ``for_goal`` liefert einem Vermoegensziel
+# den Scope-Pfad plus das Reservekonto des eigenen Scopes; Ausgabenziele lesen
+# weiter nur freigegebene Tranchen. v1 mass Vermoegensziele auf ``A - E``.
+# Die Kennung steht im Zielfunktionsvertrag (``goal_scope_replay_policy``) und
+# in der Attribution; Nachweise mit v1 bleiben aus ihren gespeicherten Feldern
+# pruefbar (``verify_objective_contract_evidence``).
+PRIORITY_SCOPE_POLICY_VERSION = "direct_crn_replay_per_rank_v2"
 
 
 # Vorbereitete Scope-Eingaben je Plan-Signatur (Inhalt der Cashflows, des

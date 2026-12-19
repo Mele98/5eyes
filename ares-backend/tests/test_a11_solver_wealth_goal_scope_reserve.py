@@ -521,3 +521,232 @@ def test_solver_charges_the_reserve_account_tax_like_the_report():
     )
     economic = [float(wealth[0, c]) + balance[c] for c in range(3)]
     assert economic == pytest.approx([100_000_000, 99_650_000, 99_301_225], abs=1)
+
+
+# ---------------------------------------------------------------------------
+# Codex H-287 (17.12.): der Screen beruecksichtigt mindestens den gefundenen
+# zulaessigen Zeugen; Zielzeile und Zertifikat nennen dieselbe Bewertungsbasis
+# ---------------------------------------------------------------------------
+
+
+def _missed(screen):
+    """Der von Codex beobachtete Zustand (Screen 28 %, lokale Suche 28.5 %,
+    Revision empfohlen) als Screen-Objekt: was die endliche Pruefmenge
+    meldet, wenn sie den Zeugen nicht enthaelt."""
+    import copy
+
+    out = copy.deepcopy(screen)
+    row = out["goals"][0]
+    row.update(
+        max_probability=0.28, max_upper_bound=0.35, reachable=False, tau_reachable=False,
+        status="not_found_reachable_in_screen_set", revision_suggested=True, witness=None,
+        certificate={"status": "not_found_reachable_locally", "max_probability": 0.285,
+                     "max_upper_bound": 0.352},
+    )
+    gid = row["goal_id"]
+    out["unreachable_goal_ids"] = [gid]
+    out["not_found_reachable_goal_ids"] = [gid]
+    out["revision_suggested_goal_ids"] = [gid]
+    return out
+
+
+def _on_screening_cube(solver, context, weights):
+    from services.optimizer.goal_reachability import _build_screening_context
+    from services.optimizer.objective import goal_probability_per_path
+
+    screening_context, _seed, _hash = _build_screening_context(context)
+    wealth, scopes = solver._simulate_context_scope_wealth(screening_context, weights)
+    goal = screening_context.liabilities[0]
+    return float(goal_probability_per_path(
+        wealth, goal, screening_context.advisory_wealth_rappen, scope_wealth=scopes,
+    ).mean())
+
+
+def test_published_witness_overrules_a_screen_that_missed_it():
+    """Codex-Fall: zulaessiges 100-%-Liquiditaet-Portfolio erreicht das
+    Bestandsziel (1.0), der Screen meldet 28 % und empfiehlt die Revision.
+    Mit dem Zeugen: gefunden, keine Revision, kein Beraterhinweis -- und die
+    Zahl des Zeugen ist die der Zielfunktion am selben Punkt."""
+    from services.optimizer import goal_reachability as reachability
+
+    solver, context, liquidity = _screen_case()
+    missed = _missed(context.goal_reachability)
+    assert reachability.reachability_reasoning(missed)  # Vorher: Hinweis "nicht erreicht"
+    assert "28.5 %" in reachability.reachability_reasoning(missed)[0]
+
+    folded = reachability.with_published_witness(context, missed, liquidity)
+    row = folded["goals"][0]
+    objective = _on_screening_cube(solver, context, liquidity)
+    assert objective == 1.0
+    assert row["witness"]["kind"] == "published_allocation"
+    assert row["witness"]["probability"] == row["max_probability"] == objective
+    assert row["witness"]["bps"] == row["best_candidate_bps"] == [
+        int(round(x * 10000.0)) for x in liquidity
+    ]
+    assert row["witness"]["screening_cube_hash"] == folded["screening_cube_hash"]
+    assert row["reachable"] is True and row["tau_reachable"] is True
+    assert row["revision_suggested"] is False
+    assert row["status"] == "found_reachable_in_screen_set"
+    assert folded["unreachable_goal_ids"] == []
+    assert folded["not_found_reachable_goal_ids"] == []
+    assert folded["revision_suggested_goal_ids"] == []
+    assert reachability.reachability_reasoning(folded) == []
+    # Der Screen des Kontexts (Suchbudget, Inhalts-Hash) bleibt unberuehrt.
+    assert missed["goals"][0]["witness"] is None and missed["revision_suggested_goal_ids"]
+
+    published = reachability.annotate_rows(
+        [{"goal_id": row["goal_id"], "probability": 1.0}], folded,
+    )[0]
+    assert published["screen_upper_bound_meets_half_tau"] is True
+    assert published["goal_revision"]["status"] == "found_reachable_in_screen_set"
+    assert published["goal_revision"]["revision_suggested"] is False
+    assert published["goal_revision"]["best_probability"] == objective
+    assert published["goal_revision"]["witness_kind"] == "published_allocation"
+
+
+def test_witness_that_is_not_better_or_not_feasible_changes_nothing():
+    """Gegenproben: (a) Screen ohne offenes Ziel, (b) Zeuge schlechter als das
+    schon Gefundene, (c) unzulaessige Gewichte, (d) fremder Wuerfel --
+    jeweils dasselbe Screen-Objekt, keine Zahl bewegt sich."""
+    from services.optimizer import goal_reachability as reachability
+
+    solver, context, liquidity = _screen_case()
+    found = context.goal_reachability
+    assert reachability.with_published_witness(context, found, liquidity) is found  # (a)
+    assert reachability.with_published_witness(context, None, liquidity) is None
+
+    better = _missed(found)
+    better["goals"][0]["certificate"]["max_probability"] = 1.0
+    assert reachability.with_published_witness(context, better, liquidity) is better  # (b)
+
+    missed = _missed(found)
+    assert reachability.with_published_witness(context, missed, liquidity * 1.5) is missed  # (c) Summe 150 %
+    assert reachability.with_published_witness(context, missed, None) is missed
+    foreign = _missed(found)
+    foreign["screening_cube_hash"] = "0" * 64
+    assert reachability.with_published_witness(context, foreign, liquidity) is foreign  # (d)
+
+
+def test_weak_witness_raises_the_best_found_figure_but_not_the_verdict():
+    """Ohne Reservekonto erreicht derselbe Punkt das Ziel auf keinem Pfad;
+    ein Zeuge mit kleiner Wahrscheinlichkeit hebt nur die ausgewiesene beste
+    gefundene Zahl -- das Urteil «nicht gefunden» und der Vorschlag bleiben."""
+    from mortality.test_optimizer_context import _MockCMA, _MockHouseMatrixRow
+    from services.optimizer import goal_reachability as reachability
+    from services.optimizer import solver
+    from services.optimizer.goal_reachability import _build_screening_context
+
+    def build(target):
+        return solver.build_optimizer_context(
+            cma=_MockCMA(), goals=[_wealth_2028(wealth=target)], house_matrix_row=_MockHouseMatrixRow(),
+            score_x10=50, advisory_wealth_rappen=START - RESERVE, cashflow_series_rappen=[0] * HORIZON,
+            horizon_years=HORIZON, n_paths=200, seed=42,
+            reserve_balance_series_rappen=_floor_ledger().balance_series(HORIZON),
+        )
+
+    liquidity = solver._weights_bps_to_array(
+        {bucket: (10_000 if bucket == "liquidity" else 0) for bucket in solver.BUCKET_ORDER}
+    )
+    probe = build(990_000_00)
+    screening_context, _seed, _hash = _build_screening_context(probe)
+    column = probe.liabilities[0].target_year_index
+    wealth = solver._simulate_context_wealth(screening_context, liquidity)[:, column] + RESERVE
+    # Ziel knapp unter dem 3.-groessten Pfad: rund 1.5 % der Pfade erreichen es.
+    target = int(np.sort(wealth)[-3])
+    context = build(target)
+    probability = _on_screening_cube(solver, context, liquidity)
+    assert 0.0 < probability < 0.1, probability
+
+    missed = _missed(context.goal_reachability)
+    missed["goals"][0].update(max_probability=0.0, max_upper_bound=0.0)
+    missed["goals"][0]["certificate"].update(max_probability=0.0, max_upper_bound=0.0)
+    folded = reachability.with_published_witness(context, missed, liquidity)
+    row = folded["goals"][0]
+    assert row["witness"]["probability"] == row["max_probability"] == probability
+    assert row["witness"]["upper_bound"] < 0.5 * row["tau"]
+    assert row["reachable"] is False and row["revision_suggested"] is True
+    assert row["status"] == "not_found_reachable_in_screen_set"
+    assert folded["revision_suggested_goal_ids"] == missed["revision_suggested_goal_ids"]
+    hint = reachability.reachability_reasoning(folded)[0]
+    assert f"{100.0 * probability:.1f} %" in hint  # beste gefundene Allokation = Zeuge
+
+
+def test_screen_certificate_and_goal_row_name_the_same_evaluation_basis():
+    """Zielzeile, Screen und Zertifikat kennen dieselbe Bewertungsbasis: den
+    Scope-Vertrag der Zielfunktion (``goal_scope_replay_policy``)."""
+    from services.optimizer import goal_reachability as reachability
+    from services.optimizer.goal_reachability import _build_screening_context, certify_goal_reachability
+    from services.optimizer.objective_contract import resolve_objective_contract
+    from services.optimizer.priority_scope import PRIORITY_SCOPE_POLICY_VERSION
+
+    solver, context, liquidity = _screen_case()
+    basis = resolve_objective_contract().as_evidence()["goal_scope_replay_policy"]
+    assert basis == PRIORITY_SCOPE_POLICY_VERSION == "direct_crn_replay_per_rank_v2"
+    screen = context.goal_reachability
+    assert screen["evaluation_basis"] == basis
+    screening_context, _seed, cube_hash = _build_screening_context(context)
+    certificate = certify_goal_reachability(
+        context, screening_context, context.liabilities[0], [liquidity], tau=0.8, cube_hash=cube_hash,
+    )
+    assert certificate["evaluation_basis"] == basis
+    row = reachability.annotate_rows([{"goal_id": screen["goals"][0]["goal_id"]}], screen)[0]
+    assert row["goal_revision"]["evaluation_basis"] == basis
+    folded = reachability.with_published_witness(context, _missed(screen), liquidity)
+    assert folded["goals"][0]["witness"]["evaluation_basis"] == basis
+
+
+def test_solver_result_publishes_the_screen_with_its_witness_basis():
+    """Ganzer Solver-Lauf: das publizierte Screen-Objekt traegt Version v7,
+    Bewertungsbasis und Engine-ID v19."""
+    from mortality.test_optimizer_context import _MockCMA, _MockHouseMatrixRow
+    from services.optimizer import solver
+
+    result = solver.run_solver(
+        cma=_MockCMA(), goals=[_wealth_2028(wealth=990_000_00)], house_matrix_row=_MockHouseMatrixRow(),
+        score_x10=50, advisory_wealth_rappen=START - RESERVE, cashflow_series_rappen=[0] * HORIZON,
+        horizon_years=HORIZON, n_paths=200, seed=42,
+        reserve_balance_series_rappen=_floor_ledger().balance_series(HORIZON),
+    )
+    assert result.goal_reachability["version"].endswith("published_witness")
+    assert result.goal_reachability["revision_suggested_goal_ids"] == []
+    assert result.goal_reachability["goals"][0]["witness"] is None
+    row = next(r for r in result.goal_achievability if r.get("goal_revision"))
+    assert row["goal_revision"]["evaluation_basis"] == "direct_crn_replay_per_rank_v2"
+    assert row["goal_revision"]["engine_version"] == "saa_resampled_v19"
+
+
+def test_solver_folds_its_published_allocation_into_a_screen_that_missed_it(monkeypatch):
+    """Verdrahtung im ganzen Solver-Lauf: meldet der Screen vor dem Solve das
+    Ziel als nicht gefunden (Codex-Zustand 28 %), publiziert der Solver den
+    Screen mit seiner eigenen zulaessigen Allokation als Zeugen -- Zielzeile,
+    Begruendung und Screen-Objekt sagen dasselbe; der Kontext-Screen
+    (Suchbudget) bleibt der vor dem Solve."""
+    from mortality.test_optimizer_context import _MockCMA, _MockHouseMatrixRow
+    from services.optimizer import goal_reachability as reachability
+    from services.optimizer import solver
+
+    original = solver.goal_reachability_screen
+    seen = []
+
+    def missed_screen(context):
+        screen = _missed(original(context))
+        seen.append(screen)
+        return screen
+
+    monkeypatch.setattr(solver, "goal_reachability_screen", missed_screen)
+    result = solver.run_solver(
+        cma=_MockCMA(), goals=[_wealth_2028(wealth=990_000_00)], house_matrix_row=_MockHouseMatrixRow(),
+        score_x10=50, advisory_wealth_rappen=START - RESERVE, cashflow_series_rappen=[0] * HORIZON,
+        horizon_years=HORIZON, n_paths=200, seed=42,
+        reserve_balance_series_rappen=_floor_ledger().balance_series(HORIZON),
+    )
+    assert seen and all(s["revision_suggested_goal_ids"] for s in seen)  # Kontext unveraendert
+    published = result.goal_reachability
+    row = published["goals"][0]
+    assert row["witness"]["kind"] == "published_allocation", row
+    assert row["witness"]["bps"] == [int(round(x * 10000.0)) for x in solver._weights_bps_to_array(result.weights_bps)]
+    assert row["revision_suggested"] is False and published["revision_suggested_goal_ids"] == []
+    assert not any("nicht" in line and "erreicht" in line for line in reachability.reachability_reasoning(published))
+    goal_row = next(r for r in result.goal_achievability if r.get("goal_revision"))
+    assert goal_row["goal_revision"]["witness_kind"] == "published_allocation"
+    assert goal_row["goal_revision"]["revision_suggested"] is False

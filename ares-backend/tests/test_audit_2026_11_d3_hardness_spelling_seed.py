@@ -89,7 +89,7 @@ def test_fingerprint_scheme_marks_the_canonicalization_without_reseeding():
     from services.optimizer import resampling, solver
 
     assert solver.GOAL_FINGERPRINT_SCHEME == "goal_economic_fingerprint_v2_hardness_canonical"
-    assert solver.OPTIMIZER_ENGINE_VERSION == "saa_resampled_v18"
+    assert solver.OPTIMIZER_ENGINE_VERSION == "saa_resampled_v19"
     assert "goal_fingerprint_scheme" in resampling._MODEL_BASIS_FIELDS
     seed_source = inspect.getsource(solver.optimizer_content_seed)
     assert "GOAL_FINGERPRINT_SCHEME" not in seed_source

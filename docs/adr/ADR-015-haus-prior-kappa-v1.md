@@ -119,7 +119,11 @@ liefert die Zeilen `HOUSE_PRIOR_KAPPA` und `..._CALIBRATION_STATUS`.
   - R2 (nicht dominiert gegen 100/1000): erfüllt.
   - Entscheid: `confirmed`.
 - **Engine-Stand:** Tuning und Holdout liefen auf `saa_resampled_v5` bzw.
-  `saa_resampled_v7`. Produktiv läuft `saa_resampled_v18` (`OPTIMIZER_ENGINE_VERSION`).
+  `saa_resampled_v7`. Produktiv lief beim Bestätigungs-Holdout `saa_resampled_v18`;
+  seit A-11 (PR #1082, Codex-Entscheid H-287) ist es `saa_resampled_v19`
+  (`OPTIMIZER_ENGINE_VERSION`: Reserve im Vermögensziel, Steuer-Zeitanteil im
+  Stichtagsjahr). `house_prior.py` ist dabei unverändert; ein Holdout auf v19
+  liegt nicht vor.
   Dazwischen hat unter anderem #737 die Zielhierarchie im Default geändert. Nach
   dem eigenen Release-Gate verlangt das einen neuen Holdout.
 - **Bestätigungs-Holdout auf v18** (2026-11-03, vorbereitet durch Claude,

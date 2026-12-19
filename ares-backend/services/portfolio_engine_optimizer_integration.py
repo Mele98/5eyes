@@ -886,10 +886,12 @@ def _synchronize_fallback_optimizer_result(
             scope_wealth=scope_wealth,
         )
         # GOAL-REACHABILITY-SCREEN-001: dieselbe Offenlegung wie im Solver.
-        from services.optimizer.goal_reachability import annotate_rows
+        # A-11 (Codex H-287): inklusive der aktiven Allokation als Zeuge.
+        from services.optimizer.goal_reachability import annotate_rows, with_published_witness
 
         achievability = annotate_rows(
-            achievability, getattr(context, "goal_reachability", None)
+            achievability,
+            with_published_witness(context, getattr(context, "goal_reachability", None), active_array),
         )
         stress_evaluations = None
         try:
