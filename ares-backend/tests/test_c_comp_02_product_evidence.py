@@ -42,7 +42,10 @@ def _now() -> str:
 
 
 def _today(offset: int = 0) -> str:
-    return (datetime.now(timezone.utc).date() + timedelta(days=offset)).isoformat()
+    # H-287: derselbe Kalendertag wie die Produktregel (Europe/Zurich, H285-17a).
+    # Mit dem UTC-Tag war der Test zwischen 00:00 und 01:00/02:00 Ortszeit rot
+    # (CI-Lauf 23:50 UTC: "heute" des Tests lag einen Tag hinter der Regel).
+    return (datetime.now(ZoneInfo("Europe/Zurich")).date() + timedelta(days=offset)).isoformat()
 
 
 @pytest.fixture()
@@ -275,8 +278,8 @@ def test_each_mandatory_kind_has_exactly_its_missing_code(db, kind):
 @pytest.mark.parametrize("offset_from,offset_until,expected", [
     (0, 0, "verified"), (-5, 0, "verified"), (-5, -1, "stale"), (1, None, "stale"), (0, None, "verified"),
 ])
-def test_validity_is_inclusive_on_the_utc_day(db, offset_from, offset_until, expected):
-    """Regression 3: gueltig bis einschliesslich heute, ab morgen UTC veraltet."""
+def test_validity_is_inclusive_on_the_zurich_day(db, offset_from, offset_until, expected):
+    """Regression 3: gueltig bis einschliesslich heute, ab morgen (Europe/Zurich) veraltet."""
     product = _product()
     db.add(product)
     until = None if offset_until is None else _today(offset_until)
