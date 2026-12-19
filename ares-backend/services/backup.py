@@ -46,6 +46,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
+from sqlalchemy import inspect, text
+
 from config import guarded_sqlite_connect, refuse_owner_db_file, settings
 from core.reason_codes import ReasonCode
 from database import SQLCIPHER_AVAILABLE, _sqlcipher_enabled, apply_sqlcipher_key, sqlcipher3
@@ -379,29 +381,166 @@ def verify_backup_file(result: BackupResult, *, db_key: str | None = None) -> No
         raise PreMigrationBackupError("Integritaetspruefung der Sicherung ist fehlgeschlagen.")
 
 
+PRE_MIGRATION_EVIDENCE_ENV = "PRE_MIGRATION_BACKUP_EVIDENCE"
+_EVIDENCE_FIELDS = ("backup_reference", "database", "schema_revision", "taken_at", "restore_verified_at")
+
+
+def _migration_target(target_engine) -> tuple[str, object]:
+    """Welche Datenbank migriert dieser Lauf? ``('sqlite', Path)``,
+    ``('memory', None)`` oder ``('postgresql', Engine)``. Jede andere Form
+    (fremdes Backend, nicht aufloesbare SQLite-URI) wirft -- fail-closed."""
+    if target_engine is None:
+        url = _database.active_database_url()
+    else:
+        url = target_engine.url.render_as_string(hide_password=False)
+    if _database.is_postgres_database_url(url):
+        return "postgresql", (target_engine if target_engine is not None else _database.engine)
+    try:
+        db_file = _database.sqlite_file_from_url(url)
+    except _database.ActiveDatabaseNotFileBacked as exc:
+        raise PreMigrationBackupError(
+            f"Zieldatenbank der Migration nicht bestimmbar ({exc})."
+        ) from exc
+    if db_file is None:
+        return "memory", None
+    return "sqlite", db_file
+
+
+def postgres_migration_state(target_engine) -> tuple[str, str]:
+    """(Zustand, angewendete Revision) einer PostgreSQL-Datenbank vor der
+    Migration: ``no_database`` (keine einzige Tabelle im Schema), ``current``
+    (``alembic_version`` entspricht dem Kopf der Migrationskette) oder
+    ``pending``. Tabellen ohne ``alembic_version`` gelten als ``pending``
+    (Revision ``none``)."""
+    with target_engine.connect() as conn:
+        tables = set(inspect(conn).get_table_names())
+        if not tables:
+            return PRE_MIGRATION_NO_DATABASE, "none"
+        if "alembic_version" not in tables:
+            return PRE_MIGRATION_PENDING, "none"
+        applied = conn.execute(text("SELECT version_num FROM alembic_version")).scalar()
+    applied = str(applied) if applied else "none"
+    if applied == _database._expected_alembic_head():
+        return PRE_MIGRATION_CURRENT, applied
+    return PRE_MIGRATION_PENDING, applied
+
+
+def _parse_evidence_time(value: object, field: str) -> datetime:
+    try:
+        moment = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise PreMigrationBackupError(f"Sicherungsnachweis: {field} ist kein ISO-Zeitpunkt.") from exc
+    if moment.tzinfo is None:
+        raise PreMigrationBackupError(f"Sicherungsnachweis: {field} braucht eine Zeitzone.")
+    return moment.astimezone(timezone.utc)
+
+
+def verify_external_backup_evidence(
+    raw: str | None, *, database: str, schema_revision: str, now: datetime | None = None
+) -> dict[str, str]:
+    """Typisierter Nachweis einer externen Sicherung samt Restore-Probe fuer
+    PostgreSQL (dort sichert der Betreiber, nicht Ares).
+
+    Der Nachweis ist ein JSON-Objekt mit genau diesen Feldern:
+    ``backup_reference`` (Kennung der Sicherung beim Betreiber), ``database``
+    (Name der Zieldatenbank), ``schema_revision`` (``alembic_version`` der
+    gesicherten Datenbank), ``taken_at`` und ``restore_verified_at`` (ISO mit
+    Zeitzone). Er gilt nur fuer genau diese Datenbank im genau jetzt
+    vorliegenden Schema-Stand: nach der Migration passt die Revision nicht
+    mehr, ein alter Nachweis laesst sich nicht wiederverwenden. Fehlt etwas
+    oder passt etwas nicht, wirft die Funktion ``PreMigrationBackupError``."""
+    if not raw or not str(raw).strip():
+        raise PreMigrationBackupError(
+            f"Sicherungsnachweis fehlt ({PRE_MIGRATION_EVIDENCE_ENV}): vor der Migration einer "
+            "PostgreSQL-Datenbank mit Bestand ist eine Sicherung mit Restore-Probe zu belegen."
+        )
+    try:
+        data = json.loads(raw)
+    except ValueError as exc:
+        raise PreMigrationBackupError("Sicherungsnachweis ist kein gueltiges JSON.") from exc
+    if not isinstance(data, dict) or set(data) != set(_EVIDENCE_FIELDS):
+        raise PreMigrationBackupError(
+            "Sicherungsnachweis braucht genau die Felder " + ", ".join(_EVIDENCE_FIELDS) + "."
+        )
+    reference = data["backup_reference"]
+    if not isinstance(reference, str) or not reference.strip():
+        raise PreMigrationBackupError("Sicherungsnachweis: backup_reference ist leer.")
+    if data["database"] != database:
+        raise PreMigrationBackupError("Sicherungsnachweis gilt fuer eine andere Datenbank.")
+    if data["schema_revision"] != schema_revision:
+        raise PreMigrationBackupError(
+            "Sicherungsnachweis gilt fuer einen anderen Schema-Stand als den jetzt vorliegenden."
+        )
+    moment = now or datetime.now(timezone.utc)
+    taken_at = _parse_evidence_time(data["taken_at"], "taken_at")
+    restored_at = _parse_evidence_time(data["restore_verified_at"], "restore_verified_at")
+    if taken_at > moment or restored_at > moment:
+        raise PreMigrationBackupError("Sicherungsnachweis liegt in der Zukunft.")
+    if restored_at < taken_at:
+        raise PreMigrationBackupError("Sicherungsnachweis: Restore-Probe liegt vor der Sicherung.")
+    return {
+        "backup_reference": reference.strip(),
+        "database": database,
+        "schema_revision": schema_revision,
+        "taken_at": taken_at.isoformat(),
+        "restore_verified_at": restored_at.isoformat(),
+    }
+
+
+def _ensure_external_backup_evidence(target_engine) -> dict[str, str] | None:
+    try:
+        state, revision = postgres_migration_state(target_engine)
+    except Exception as exc:  # noqa: BLE001 -- nicht lesbar heisst: nicht migrieren
+        raise PreMigrationBackupError(
+            f"Zustand der Datenbank vor der Migration nicht lesbar ({type(exc).__name__})."
+        ) from exc
+    if state != PRE_MIGRATION_PENDING:
+        logger.info("Sicherungsnachweis vor Migration entfaellt: %s", state)
+        return None
+    evidence = verify_external_backup_evidence(
+        getattr(settings, "pre_migration_backup_evidence", None),
+        database=str(target_engine.url.database or ""),
+        schema_revision=revision,
+    )
+    # Nachvollziehbarkeit: der angenommene Nachweis steht im Protokoll des
+    # Migrationslaufs (und im JSON-Ergebnis des Migrator-Jobs).
+    logger.warning(
+        "Migration mit externem Sicherungsnachweis | reference=%s database=%s revision=%s "
+        "taken_at=%s restore_verified_at=%s",
+        evidence["backup_reference"], evidence["database"], evidence["schema_revision"],
+        evidence["taken_at"], evidence["restore_verified_at"],
+    )
+    return evidence
+
+
 def ensure_pre_migration_backup(
+    target_engine=None,
     *,
     timestamp: datetime | None = None,
     fingerprint: int | None = None,
     snapshot_anchor: SnapshotAnchor | None = None,
-) -> BackupResult | None:
-    """K-11: gepruefte Sicherung der aktiven SQLite-Datenbank VOR der
-    Schema-Migration -- nur wenn eine Datenbank mit Daten vorliegt, deren
-    Kennzahl nicht dem Programmstand entspricht.
+) -> BackupResult | dict[str, str] | None:
+    """K-11: die EINE Vorbedingung jeder Schema-Migration -- App-Start,
+    ``setup.py``, Server-Migrator und Demo-Seed rufen sie vor ``init_db``.
 
-    Fail-closed: laesst sich der Zustand nicht lesen, die Sicherung nicht
-    schreiben oder nicht belegen, wirft die Funktion
-    ``PreMigrationBackupError`` und der Aufrufer migriert NICHT.
+    * SQLite-Datei mit Daten, deren Kennzahl nicht dem Programmstand
+      entspricht: gepruefte Sicherung (Rueckgabe ``BackupResult``). Das gilt
+      auch bei ``backup_enabled=false`` -- der Schalter steuert nur den
+      Zeitplan, die Pflicht vor einer Migration laesst sich nicht abschalten.
+    * PostgreSQL mit Bestand und offener Migration: typisierter externer
+      Sicherungs-/Restore-Nachweis (``verify_external_backup_evidence``).
+    * In-Memory, keine/leere Datenbank, keine offene Migration: ``None``.
 
-    Kein Backup (Rueckgabe ``None``): PostgreSQL/In-Memory (dort gilt das
-    Sicherungsverfahren des Betreibers), keine oder leere Datenbank, keine
-    offene Migration -- oder ``backup_enabled=false`` (bewusste
-    Betreiberentscheidung; wird als Warnung protokolliert)."""
-    try:
-        db_file = _database.active_sqlite_file()
-    except _database.ActiveDatabaseNotFileBacked:
-        logger.info("Sicherung vor Migration entfaellt: aktive Datenbank ist keine SQLite-Datei")
+    Fail-closed: laesst sich das Ziel nicht bestimmen, der Zustand nicht
+    lesen, die Sicherung nicht schreiben oder nicht belegen, wirft die
+    Funktion ``PreMigrationBackupError`` und der Aufrufer migriert NICHT."""
+    kind, target = _migration_target(target_engine)
+    if kind == "memory":
+        logger.info("Sicherung vor Migration entfaellt: In-Memory-Datenbank")
         return None
+    if kind == "postgresql":
+        return _ensure_external_backup_evidence(target)
+    db_file = target
     try:
         state = pre_migration_state(db_file, fingerprint=fingerprint)
     except Exception as exc:  # noqa: BLE001 -- nicht lesbar heisst: nicht migrieren
@@ -413,10 +552,9 @@ def ensure_pre_migration_backup(
         return None
     if not settings.backup_enabled:
         logger.warning(
-            "Sicherung vor Migration uebersprungen: backup_enabled=false -- die Migration "
-            "laeuft OHNE vorherige Sicherung."
+            "backup_enabled=false gilt nur fuer den Zeitplan: die Sicherung vor der "
+            "Migration laeuft trotzdem."
         )
-        return None
     try:
         result = backup_database(
             target_dir=settings.backup_dir,
@@ -440,15 +578,15 @@ def ensure_pre_migration_backup(
     return result
 
 
-def mark_schema_migrated(*, fingerprint: int | None = None) -> bool:
+def mark_schema_migrated(target_engine=None, *, fingerprint: int | None = None) -> bool:
     """Nach erfolgreicher Migration: Kennzahl des Programmstands in die
     Datenbank schreiben (``PRAGMA user_version``). Ein Fehler hier ist kein
     Startabbruch -- der naechste Start sichert dann lediglich noch einmal."""
     try:
-        db_file = _database.active_sqlite_file()
-    except _database.ActiveDatabaseNotFileBacked:
+        kind, db_file = _migration_target(target_engine)
+    except PreMigrationBackupError:
         return False
-    if not Path(db_file).is_file():
+    if kind != "sqlite" or not Path(db_file).is_file():
         return False
     expected = schema_fingerprint() if fingerprint is None else fingerprint
     try:

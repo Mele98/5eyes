@@ -75,6 +75,8 @@ _WORKER_UNLOCK_SQL = text("SELECT pg_advisory_unlock(hashtext(current_schema() |
 
 logger = logging.getLogger(__name__)
 
+PRE_MIGRATION_BACKUP_FAILED = "PRE_MIGRATION_BACKUP_FAILED"
+
 
 class ServerProfileError(RuntimeError):
     """Typisierter Startabbruch im Serverprofil."""
@@ -107,15 +109,17 @@ def http_startup_plan(cfg) -> StartupPlan:
     return WEB_PLAN
 
 
-def backup_before_schema_migration() -> None:
-    """K-11 (Kaeuferpruefung H-282): gepruefte Sicherung VOR der
-    Schema-Migration des Desktop-Starts. Schlaegt sie fehl, wirft der Aufruf
-    (``PRE_MIGRATION_BACKUP_FAILED``) und der Start bricht ab, bevor
+def backup_before_schema_migration(target_engine=None):
+    """K-11 (Kaeuferpruefung H-282): die eine Vorbedingung JEDER
+    Schema-Migration -- App-Start, ``setup.py``, Server-Migrator, Demo-Seed.
+    SQLite-Datei: gepruefte Sicherung; PostgreSQL: typisierter externer
+    Sicherungsnachweis. Schlaegt sie fehl, wirft der Aufruf
+    (``PRE_MIGRATION_BACKUP_FAILED``) und der Aufrufer bricht ab, bevor
     ``init_db`` laeuft. Nach erfolgreicher Migration haelt
     ``mark_schema_migrated`` den Schema-Stand fest, damit der naechste Start
     ohne offene Migration nicht erneut sichert."""
     try:
-        run_pre_migration_backup()
+        return run_pre_migration_backup(target_engine)
     except Exception as exc:
         logger.critical('Start abgebrochen: Sicherung vor der Migration nicht belegt (%s)', exc)
         raise
@@ -222,13 +226,23 @@ def run_migrator(target_engine: Engine) -> dict[str, str]:
     )
     try:
         preflight_configured_trust_role(target_engine)  # H-226 B5d: vor Alembic, vor jeder Aenderung
+        # K-11: ohne belegte Sicherung keine Migration (typisierter Abbruch).
+        evidence = backup_before_schema_migration(target_engine)
         init_db(target_engine)
+        mark_schema_migrated(target_engine)
     except PostgresRlsTrustError as exc:  # H-226 B5d: Vertrauensrolle fehlt/nicht gewaehrt
         raise ServerProfileError(exc.reason_code, str(exc)) from exc
+    except Exception as exc:
+        if getattr(exc, "reason_code", None) != PRE_MIGRATION_BACKUP_FAILED:
+            raise
+        raise ServerProfileError(PRE_MIGRATION_BACKUP_FAILED, str(exc)) from exc
     with Session(bind=target_engine) as db:
         database_healthcheck(db)
         revision = db.execute(text("SELECT version_num FROM alembic_version")).scalar()
-    return {"status": "migrated", "revision": str(revision)}
+    result = {"status": "migrated", "revision": str(revision)}
+    if isinstance(evidence, dict):
+        result["pre_migration_backup"] = evidence["backup_reference"]
+    return result
 
 
 def acquire_worker_lease(target_engine: Engine) -> Connection:

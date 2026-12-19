@@ -33,7 +33,7 @@ if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
 from sqlalchemy.orm import configure_mappers  # noqa: E402
-from database import init_db, SessionLocal  # noqa: E402
+from database import init_db_with_backup, SessionLocal  # noqa: E402
 from config import demo_password  # noqa: E402  (erst nach DB_PATH)
 # Alle Modelle registrieren (Client<->WealthPosition-Relationships), sonst scheitert
 # die Mapper-Konfiguration.
@@ -76,7 +76,8 @@ USERS = [
 
 def main() -> int:
     print(f"Staging-DB: {_db_path}")
-    init_db()
+    # K-11: auch dieser Einstieg migriert nie ohne gepruefte Sicherung.
+    init_db_with_backup()
     created_t, created_u = 0, 0
     with SessionLocal() as s:
         existing_t = {t.id for t in s.query(Tenant).all()}

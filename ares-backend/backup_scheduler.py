@@ -214,16 +214,16 @@ def run_backup_if_due(now: datetime | None = None) -> bool:
         _backup_run_lock.release()
 
 
-def run_pre_migration_backup():
+def run_pre_migration_backup(target_engine=None):
     """K-11: gepruefte Sicherung vor der Schema-Migration (fail-closed,
     services.backup.ensure_pre_migration_backup). Durchgereicht, weil der
     Startpfad (services.server_profile) dieses Modul bereits kennt."""
-    return _backup_api().ensure_pre_migration_backup()
+    return _backup_api().ensure_pre_migration_backup(target_engine)
 
 
-def mark_schema_migrated() -> bool:
+def mark_schema_migrated(target_engine=None) -> bool:
     """K-11: Schema-Kennzahl nach erfolgreicher Migration festhalten."""
-    return _backup_api().mark_schema_migrated()
+    return _backup_api().mark_schema_migrated(target_engine)
 
 
 def start_backup_scheduler(snapshot_anchor=None) -> None:

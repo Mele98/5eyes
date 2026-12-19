@@ -396,19 +396,35 @@ def test_missing_or_empty_database_migrates_without_backup(env):
     assert _user_version(db) == backup_service.schema_fingerprint()
 
 
-def test_backup_disabled_by_operator_does_not_block_the_migration(env, monkeypatch, caplog):
+def test_backup_disabled_does_not_switch_off_the_pre_migration_backup(env, monkeypatch):
+    """Codex H-287: ``backup_enabled=false`` steuert nur den Zeitplan -- die
+    Pflicht vor einer Migration wird nicht still zur Warnung."""
     db, backups = env
     monkeypatch.setattr(settings, "backup_enabled", False, raising=False)
-    migrated = []
-    with caplog.at_level("WARNING", logger="services.backup"):
-        _desktop_start(lambda: migrated.append(1))
-    assert migrated == [1] and _backups(backups) == []
-    assert any("OHNE vorherige Sicherung" in r.getMessage() for r in caplog.records)
+    seen: list = []
+    _desktop_start(_migration(db, backups, seen))
+    assert len(_backups(backups)) == 1
+    assert seen and seen[0] and seen[0][0][1] is True and seen[0][0][2] is True
 
 
-def test_non_file_database_skips_the_backup(env, monkeypatch):
+def test_unreachable_postgres_blocks_the_migration(env, monkeypatch):
+    """PostgreSQL ist kein Freipass mehr: laesst sich der Zustand nicht
+    lesen, wird nicht migriert."""
     _, backups = env
     monkeypatch.setattr(settings, "database_url", "postgresql://ares@127.0.0.1:1/ares_k11", raising=False)
+    monkeypatch.setattr(
+        backup_service, "postgres_migration_state",
+        lambda engine: (_ for _ in ()).throw(ConnectionError("down")),
+    )
+    migrated = []
+    with pytest.raises(backup_service.PreMigrationBackupError):
+        _desktop_start(lambda: migrated.append(1))
+    assert migrated == [] and _backups(backups) == []
+
+
+def test_in_memory_database_skips_the_backup(env, monkeypatch):
+    _, backups = env
+    monkeypatch.setattr(settings, "database_url", "sqlite:///:memory:", raising=False)
     migrated = []
     _desktop_start(lambda: migrated.append(1))
     assert migrated == [1] and _backups(backups) == []

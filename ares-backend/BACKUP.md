@@ -143,16 +143,41 @@ laeuft genau ein Backup; eine Sperre verhindert Doppellaeufe (Takt gegen
 03:00-Job). Schlaegt das Nachholen fehl, wird fruehestens nach einer Stunde
 erneut versucht (ein Alarm je Versuch, nicht je Takt).
 
-**Vor einer Migration.** Beim Desktop-Start wird die SQLite-Datenbank gesichert,
-BEVOR das Schema migriert wird -- wenn sie Daten enthaelt und ihr Schema-Stand
-(`PRAGMA user_version`, gesetzt nach jeder erfolgreichen Migration) nicht dem
-Programmstand entspricht, also beim ersten Start nach einem Update. Die
-Sicherung wird geprueft (Datei, Pruefsumme, `integrity_check`). Laesst sie sich
-nicht schreiben oder nicht belegen, startet Ares nicht und die Datenbank bleibt
-unveraendert (`PRE_MIGRATION_BACKUP_FAILED`, Meldung in der Desktop-App).
-`backup_enabled=false` schaltet auch diese Sicherung ab (Warnung im Log).
-PostgreSQL (Serverprofil): keine Datei -- dort gilt das Sicherungsverfahren des
-Betreibers vor dem Migrator-Lauf.
+**Vor einer Migration.** Jeder Einstieg, der das Schema migriert, hat dieselbe
+Vorbedingung (`services.backup.ensure_pre_migration_backup`): der App-Start,
+`setup.py`, der Server-Migrator (`scripts/server_migrate.py`) und der Demo-Seed.
+Ohne belegte Sicherung läuft keine Migration (`PRE_MIGRATION_BACKUP_FAILED`), die
+Datenbank bleibt unverändert.
+
+- **SQLite-Datei:** Sie wird gesichert, BEVOR das Schema migriert wird, wenn sie
+  Daten enthält und ihr Schema-Stand (`PRAGMA user_version`, gesetzt nach jeder
+  erfolgreichen Migration) nicht dem Programmstand entspricht, also beim ersten
+  Start nach einem Update. Die Sicherung wird geprüft (Datei, Prüfsumme,
+  `integrity_check`). Gesichert wird die Datenbank, die migriert wird (beim
+  Migrator die Ziel-Engine). `backup_enabled=false` schaltet nur den Zeitplan
+  ab, nicht diese Sicherung. Eine Übersteuerung gibt es nicht.
+- **PostgreSQL:** Dort sichert der Betreiber. Hat die Datenbank Bestand und ist
+  eine Migration offen (`alembic_version` entspricht nicht dem Kopf), verlangt
+  Ares vor der Migration einen Nachweis in der Umgebungsvariable
+  `PRE_MIGRATION_BACKUP_EVIDENCE` (JSON, genau diese Felder):
+
+  ```json
+  {"backup_reference": "<Kennung der Sicherung beim Betreiber>",
+   "database": "<Name der Zieldatenbank>",
+   "schema_revision": "<alembic_version der gesicherten Datenbank>",
+   "taken_at": "2026-12-18T08:30:00+00:00",
+   "restore_verified_at": "2026-12-18T08:55:00+00:00"}
+  ```
+
+  Der Nachweis gilt nur für genau diese Datenbank im jetzt vorliegenden
+  Schema-Stand. Nach der Migration passt `schema_revision` nicht mehr, ein
+  alter Nachweis lässt sich nicht wiederverwenden. Zeitpunkte brauchen eine
+  Zeitzone, liegen nicht in der Zukunft, und die Restore-Probe liegt nicht vor
+  der Sicherung. Der angenommene Nachweis steht im Protokoll des Laufs und im
+  JSON-Ergebnis des Migrators (`pre_migration_backup`). Ares prüft die Form
+  und die Bindung des Nachweises, nicht die Sicherung selbst: Für ihren Inhalt
+  bürgt der Betreiber. Eine leere Datenbank und ein Lauf ohne offene Migration
+  brauchen keinen Nachweis.
 
 ---
 

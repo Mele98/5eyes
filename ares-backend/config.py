@@ -571,6 +571,10 @@ class Settings(BaseSettings):
 
     # U-8 — DB-Backup-Strategie (PR #106).
     backup_enabled: bool = True
+    # K-11 (Codex H-287): typisierter Nachweis einer externen Sicherung samt
+    # Restore-Probe vor der Migration einer PostgreSQL-Datenbank mit Bestand
+    # (JSON, Umgebung PRE_MIGRATION_BACKUP_EVIDENCE; Felder: BACKUP.md).
+    pre_migration_backup_evidence: str = Field(default='', repr=False)
     backup_dir: str = str(Path.home() / 'ares' / 'backups')
     backup_retain_days: int = 30
     backup_keep_minimum: int = 3

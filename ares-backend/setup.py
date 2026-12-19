@@ -40,7 +40,7 @@ def main():
             SessionLocal,
             active_database_url,
             bootstrap_sqlite_schema,
-            init_db,
+            init_db_with_backup,
             is_sqlite_database_url,
             new_uuid,
             sqlite_file_from_url,
@@ -80,11 +80,18 @@ def main():
     sqlite_file = sqlite_file_from_url(active_url) if is_sqlite_database_url(active_url) else None
     print(f'\nDatenbank: {sqlite_file or make_url(active_url).render_as_string(hide_password=True)}')
     try:
-        if sqlite_file is not None:
-            bootstrap_sqlite_schema(db_path=sqlite_file, db_key=getattr(settings, 'db_key', None))
-        init_db()
+        # K-11: gepruefte Sicherung, bevor das Schema angefasst wird (auch vor
+        # dem Rohschema); ohne Sicherung keine Migration.
+        def raw_schema():
+            if sqlite_file is not None:
+                bootstrap_sqlite_schema(db_path=sqlite_file, db_key=getattr(settings, 'db_key', None))
+
+        init_db_with_backup(before_init=raw_schema)
         print('✓ Datenbank initialisiert')
     except Exception as e:
+        if getattr(e, 'reason_code', None) == 'PRE_MIGRATION_BACKUP_FAILED':
+            print(f'✗ Sicherung vor der Migration nicht belegt – die Datenbank bleibt unverändert: {e}')
+            sys.exit(1)
         print(f'✗ Datenbank-Initialisierung fehlgeschlagen: {e}')
         sys.exit(1)
 
