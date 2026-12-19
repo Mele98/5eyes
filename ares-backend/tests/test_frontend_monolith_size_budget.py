@@ -312,7 +312,7 @@ EXTRACTED_PART_BUDGETS = {
     "allocation-publication.js": (268, 13776),
     "finalize-attestation.js": (24, 1621),
     "fx-rates-editor.js": (97, 5093),
-    "mandate-view.js": (611, 35835),  # K-24/H-287: netOf (signiertes Reinvermoegen vor der Strategie)
+    "mandate-view.js": (604, 35151),  # K-24/H-287: netOf signiert; Budget gehalten (Kommentare gekuerzt), Bytes gesenkt
     "kn3-ui.js": (259, 14886),
     "kn4-ui.js": (250, 14025),
     "kn5-ui.js": (105, 6960),
