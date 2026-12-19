@@ -73,7 +73,7 @@ def session_factory(tmp_path):
 def advisor_user():
     return User(
         id="advisor-fxref001", username="advisor-fxref001", password_hash="h",
-        full_name="FX-REF-001 Advisor", role="advisor", is_active=1,
+        full_name="FX-REF-001 Advisor", role="admin", is_active=1,  # H285-10: Kurse aendert ein Admin
         created_at=_now_iso(), updated_at=_now_iso(),
     )
 
@@ -123,12 +123,15 @@ def test_rate_that_quantizes_to_zero_is_rejected_not_persisted(auth_client, sess
 
 def test_smallest_valid_quantized_rate_is_accepted(auth_client, session_factory):
     """Regressionsgrenze: rate_x10000=1 (kleinstmoeglicher gueltiger Wert)
-    darf weiterhin durchgehen -- die neue Pruefung darf nicht ueberschiessen."""
-    resp = auth_client.put("/fx-rates", json={"rates": [{"currency": "jpy", "rate": 0.0001}]})
+    darf weiterhin durchgehen -- die neue Pruefung darf nicht ueberschiessen.
+    H285-10: THB statt JPY -- ohne Ersatzkurs gibt es keinen letzten Kurs, an
+    dem die 10-%-Plausibilitaetsgrenze messen wuerde (JPY 0.0063 -> 0.0001
+    braeuchte einen Vier-Augen-Entscheid)."""
+    resp = auth_client.put("/fx-rates", json={"rates": [{"currency": "thb", "rate": 0.0001}]})
     assert resp.status_code == 200, resp.text
 
     with session_factory() as s:
-        row = s.query(FXRate).filter(FXRate.currency == "JPY", FXRate.is_current == 1).one()
+        row = s.query(FXRate).filter(FXRate.currency == "THB", FXRate.is_current == 1).one()
         assert row.rate_x10000 == 1
 
 
@@ -203,7 +206,9 @@ def test_chf_rate_must_quantize_to_exactly_10000(auth_client, session_factory):
 # ── Normaler Berater-Workflow bleibt unveraendert (Regression) ─────────────
 
 def test_normal_rollover_still_produces_exactly_one_current_row(auth_client, session_factory):
-    auth_client.put("/fx-rates", json={"rates": [{"currency": "eur", "rate": 0.95}]})
+    # N-909-11: 0.95 = Ersatzkurs -> nur mit ausdruecklicher Bestaetigung belegt.
+    first = auth_client.put("/fx-rates", json={"rates": [{"currency": "eur", "rate": 0.95, "confirm_current": True}]})
+    assert first.status_code == 200, first.text
     resp = auth_client.put("/fx-rates", json={"rates": [{"currency": "eur", "rate": 0.97}]})
     assert resp.status_code == 200, resp.text
 
