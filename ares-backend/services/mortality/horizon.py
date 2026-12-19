@@ -93,9 +93,28 @@ def mandate_reference_year(mandate) -> int:
     Alter und Sterbe-Cutoff um (Bewertungsjahr - Eroeffnungsjahr) Jahre
     versetzt zur Spalte t. ``mandate`` bleibt Parameter der Aufrufer-Signatur.
     """
+    return _bound_valuation_date().year
+
+
+def _bound_valuation_date():
+    """Der gebundene Bewertungsstichtag -- die eine Uhr dieses Moduls."""
     from services.valuation_clock import valuation_date
 
-    return valuation_date().year
+    return valuation_date()
+
+
+def mandate_reference_year_remaining_months(mandate) -> int:
+    """B3 (Codex H-285/H-287): Restmonate des Bewertungsjahres, Stichtagsmonat
+    mitgezaehlt (14.12. -> 1, 27.03. -> 10, 01.01. -> 12).
+
+    Dieselbe Uhr wie ``mandate_reference_year`` und dieselbe Zahl wie
+    ``cashflow_timeline.valuation_year_months(Bewertungsjahr)`` (H285-01,
+    Budgetkonvention fuer undatierte Jahresposten; Gleichheit fuer jeden
+    Kalendertag per Test gepinnt). Der Steuerkontext des Solvers liest sie als
+    Zeitanteil des dynamischen Steuerabzugs im Jahr t = 0. Hier statt als
+    Import von ``cashflow_timeline``, weil die Architektur-Ratsche dem
+    Aufrufer keinen weiteren Projektimport erlaubt."""
+    return 13 - int(_bound_valuation_date().month)
 
 
 def _normalize_bfs_sex(value: Any) -> str | None:
