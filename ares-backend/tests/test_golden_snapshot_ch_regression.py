@@ -370,6 +370,21 @@ Engine-Versionssprung: ein Sprung auf v19 haette jeden Lauf neu gewuerfelt
 seiner Toleranz). Die Golden-Vermoegensziele sind "Hart"/"Primaer" und
 damit unveraendert gegenueber dem D3-Nachtrag; alle sechs Fixtures
 unveraendert.
+
+Nachtrag (2026-12-19, A-11, Codex-Entscheid H-287, Engine
+``saa_resampled_v19``): Bewertungsvertrag und Engine-ID angehoben; die
+Engine-ID steht im Inhalts-Seed, jeder Lauf wuerfelt neu. Rechen-Effekt auf
+den Golden-Mandaten null: am Merge-Kopf mit erzwungenem v18-Seed sind
+bucket7/bucket9 byte-identisch zu den bisherigen Fixtures (Windows, Threads
+= 1, Haswell). Seed-Effekt v18 -> v19 (Haswell = Nehalem byte-identisch):
+Score 7 6753/1652/201/806/588 -> 6767/1618/201/813/601
+(Aktien/Obligationen/Liquiditaet/Immobilien/Alternative; Rendite 527 ->
+528, Vola 1074 -> 1077, Risikoanteil 64.34 -> 64.52 %); Score 9
+7907/810/201/699/383 -> 7918/801/201/703/377 (Rendite 578, Vola 1246 ->
+1248, Risikoanteil 69.10 -> 69.14 %). Vorher ausserhalb der Toleranz
+(Obligationen-Schritt CHF 67'789 -> 69'481, 1'692 > 1'500). Score 3 und
+alle drei Score-5-Varianten seed-unabhaengig, unveraendert. Toleranz nicht
+angehoben.
 """
 from __future__ import annotations
 
