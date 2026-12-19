@@ -278,6 +278,12 @@ def test_four_eyes_rejects_second_account_with_same_email(session_factory):
     advisor_id, mid, _aid, _run = _finalized(session_factory, "email")
     twin = _second_approver(session_factory, advisor_id)
     with session_factory() as db:
+        # H-287 (K-users-E-Mail): Altbestand ohne Firmen-Index (Dubletten
+        # verhinderten ihn; init_db protokolliert und startet weiter). Dort
+        # bleibt die Pruefung ueber die normalisierte E-Mail die einzige Sperre.
+        from core.db_integrity import INDEX_NAME
+
+        db.execute(text(f"DROP INDEX IF EXISTS {INDEX_NAME}"))
         email = db.query(User).filter(User.id == advisor_id).one().email or f"{advisor_id}@example.invalid"
         db.query(User).filter(User.id == advisor_id).update({"email": email})
         db.query(User).filter(User.id == twin).update({"email": "  " + email.upper() + " "})

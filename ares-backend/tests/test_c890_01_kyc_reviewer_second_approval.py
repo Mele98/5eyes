@@ -28,6 +28,7 @@ from models.clients import KycConfirmation, KycConfirmationApproval, KycConfirma
 from models.mandates import Mandate  # noqa: E402
 from models.review import AuditLog  # noqa: E402
 from models.users import User  # noqa: E402
+from core.db_integrity import INDEX_NAME as USERS_EMAIL_INDEX  # noqa: E402
 from schemas.clients import KYC_PENDING_APPROVAL_FIELDS  # noqa: E402
 from services import recommendation_release_gate as gate  # noqa: E402
 from services.auth import COMPLIANCE_APPROVER_ROLES, COMPLIANCE_REVIEWER_SCOPE, hash_password  # noqa: E402
@@ -50,6 +51,10 @@ def _iso(days: int) -> str:
 def seeded(session_factory):
     with session_factory() as db:
         ensure_test_kyc_review_policy(db, TENANT, actor_id="adm-1")
+        # H-287 (K-users-E-Mail): Altbestand ohne Firmen-Index (Dubletten
+        # verhinderten ihn; init_db protokolliert und startet weiter). Dort
+        # bleibt die Pruefung ueber die normalisierte E-Mail die einzige Sperre.
+        db.execute(text(f"DROP INDEX IF EXISTS {USERS_EMAIL_INDEX}"))
         db.query(User).filter(User.id == "adv-1").update({"email": "berater@example.invalid"})
         db.add(User(id="adm-dup", username="adm-dup", password_hash=hash_password(PW), full_name="Zweitkonto",
                     role="admin", is_active=1, tenant_id=TENANT, email="BERATER@example.invalid",
