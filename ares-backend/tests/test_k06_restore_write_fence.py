@@ -129,6 +129,26 @@ def test_everything_else_counts_as_a_write(statement):
     assert config.restore_statement_is_read_only(statement) is False
 
 
+@pytest.mark.parametrize("statement, expected", [
+    # 25 Zeichen: mit dem alten Muster rund 5 s je Fall (endlich, also als
+    # Rotbeleg brauchbar); jedes weitere Zeichen verdoppelt die Zeit.
+    ("\n" + " " * 24 + "INSERT INTO clients (id) VALUES ('x')", False),
+    ("\n" + " " * 24 + "SELECT 1", True),
+    ("(" + " " * 24 + "DELETE FROM clients", False),
+    (" \t\n" * 8 + " UPDATE clients SET first_name = 'x'", False),
+])
+def test_classification_is_linear_for_long_leading_whitespace(statement, expected):
+    """Eingerueckte Anweisungen (``text(\"\"\"\n    INSERT ...\"\"\")``) duerfen die
+    Klassifikation nicht exponentiell verlangsamen: frueher ``(?:\\s+|...)*``
+    -- 24 Leerzeichen vor einem INSERT kosteten 2,7 s, 40 haetten den Prozess
+    praktisch angehalten."""
+    import time
+
+    started = time.perf_counter()
+    assert config.restore_statement_is_read_only(statement) is expected
+    assert time.perf_counter() - started < 0.5
+
+
 # --- Schreiber ausserhalb von HTTP ------------------------------------------------
 
 def test_acceptance_no_writer_changes_the_database_while_staged(installation, monkeypatch):

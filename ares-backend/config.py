@@ -3069,8 +3069,12 @@ class RestoreStagedWritesBlocked(RuntimeError):
 # Anweisungen, die den Datenbestand nicht aendern. Alles andere (INSERT, UPDATE,
 # DELETE, REPLACE, DDL, VACUUM, ATTACH, Unbekanntes) gilt als Schreiben
 # (fail-closed). ``WITH`` zaehlt nur ohne schreibendes Schluesselwort als Lesen.
+# Praefix je Zeichen (``\s``, nicht ``\s+``): eine Wiederholung von ``\s+`` in
+# ``(...)*`` backtrackt exponentiell, sobald nach langem Leerraum kein lesendes
+# Schluesselwort folgt -- jede eingerueckte ``text("""\n    INSERT ...""")``-Anweisung
+# haette den Prozess angehalten (CI Security Gate, 19.12.).
 _RESTORE_READ_STATEMENT = re.compile(
-    r"^(?:\s+|--[^\n]*(?:\n|$)|/\*.*?\*/|\()*"
+    r"^(?:\s|--[^\n]*(?:\n|$)|/\*.*?\*/|\()*"
     r"(SELECT|WITH|VALUES|EXPLAIN|PRAGMA|BEGIN|COMMIT|END|ROLLBACK|SAVEPOINT|RELEASE)\b",
     re.IGNORECASE | re.DOTALL,
 )
