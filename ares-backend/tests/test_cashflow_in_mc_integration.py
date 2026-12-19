@@ -34,6 +34,19 @@ from services.optimizer.scenario_engine import (
 )
 
 
+@pytest.fixture(autouse=True)
+def _whole_first_year():
+    """H285-01: Betraege ohne Startdatum zaehlen im Stichtagsjahr nur den
+    Restjahres-Anteil. Diese Tests pruefen Inflation und FX, nicht den Stichtag --
+    der 01.01. laesst das ganze erste Jahr ausstehen (sonst nur im Januar gruen)."""
+    from datetime import date
+
+    from services.valuation_clock import bound_valuation_date
+
+    with bound_valuation_date(date(date.today().year, 1, 1)):
+        yield
+
+
 # ===========================================================================
 # Test-Helpers
 # ===========================================================================
