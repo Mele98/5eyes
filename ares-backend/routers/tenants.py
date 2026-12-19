@@ -136,9 +136,6 @@ def _single_person_firm_change(db: Session, tenant: Tenant, updates: dict) -> tu
     return (old, new) if old != new else None
 
 
-VAT_RATE_REQUIRED = "VAT_RATE_REQUIRED"
-
-
 def _apply_vat_setting(db: Session, user: User, tenant: Tenant, request: Request, updates: dict) -> None:
     """K-25c: MWST-Status der Firma setzen (auditiert, alt -> neu).
 
@@ -159,7 +156,7 @@ def _apply_vat_setting(db: Session, user: User, tenant: Tenant, request: Request
         rate = rate_in if rate_in is not None else (old[1] if old[0] == 1 else None)
         if rate is None:
             raise HTTPException(status_code=422, detail={
-                "reason_code": VAT_RATE_REQUIRED,
+                "reason_code": ReasonCode.VAT_RATE_REQUIRED.value,
                 "message": (
                     "MWST-Satz fehlt: Bitte erfassen Sie den Satz Ihrer Firma in "
                     "Basispunkten (vat_rate_bps). Ares setzt keinen Satz ein."
