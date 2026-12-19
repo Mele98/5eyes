@@ -5,21 +5,22 @@ Wichtig: das aendert NUR die Grafik-Laenge (gleicher client-Override wie die
 Cashflow-Seite -> Projektion neu laden + Charts neu zeichnen), NICHT die SAA/Renditen.
 """
 from pathlib import Path
+from tests.monolith_source import read_monolith_bundle  # H3/I-04: inkl. ausgelagerter Teile
 
 HTML_PATH = Path(__file__).resolve().parents[2] / "ares-desktop" / "frontend" / "ares.html"
 
 
 def _html() -> str:
-    return HTML_PATH.read_text(encoding="utf-8")
+    return read_monolith_bundle()
 
 
 def test_horizon_control_present_at_charts():
     html = _html()
     for el in ("aa-horizon-mode", "aa-horizon-age", "aa-horizon-endyear", "aa-horizon-years", "aa-horizon-eff"):
         assert f'id="{el}"' in html, f"Horizont-Control-Element {el} fehlt"
-    assert 'onchange="setAaHorizonMode(this.value)"' in html
-    assert 'onchange="applyIstHorizonAge(this.value)"' in html
-    assert 'onchange="applyAaHorizonEndYear(this.value)"' in html
+    assert 'x-change="setAaHorizonMode(this.value)"' in html
+    assert 'x-change="applyIstHorizonAge(this.value)"' in html
+    assert 'x-change="applyAaHorizonEndYear(this.value)"' in html
 
 
 def test_reassurance_text_returns_unchanged():
@@ -43,7 +44,7 @@ def test_save_button_truncates_synchronously_then_async_reload():
     passiert SOFORT/synchron (X-Achse reagiert unmittelbar) — der Backend-Reload
     laeuft async hinterher und blockiert NICHT. Sandbox-verifiziert: opt 60->11."""
     html = _html()
-    assert 'onclick="saveAaHorizon()"' in html, "Speichern-Button fehlt"
+    assert 'x-click="saveAaHorizon()"' in html, "Speichern-Button fehlt"
     assert ">Speichern<" in html
     start = html.find("function saveAaHorizon(")
     assert start != -1
