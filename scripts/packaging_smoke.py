@@ -261,9 +261,10 @@ def _notices_tool():
     return sys.modules[name]
 
 
-# Universal C Runtime von Microsoft: PyInstaller legt die Dateien aus dem Windows des
-# Build-Rechners bei (fuer aeltere Windows-Fassungen). Herkunft gilt nur als belegt, wenn
-# eine byte-gleiche Datei im Windows-Verzeichnis des Build-Rechners liegt.
+# Universal C Runtime von Microsoft: PyInstaller legt die Dateien vom Build-Rechner bei
+# (fuer aeltere Windows-Fassungen); es nimmt die erste Fundstelle im Suchpfad. Herkunft
+# gilt nur als belegt, wenn eine byte-gleiche Datei im Windows-Verzeichnis, im Windows-Kit
+# oder im Suchpfad des Build-Rechners liegt; die Fundstellen stehen im Protokoll.
 UCRT_FILE = re.compile(r'(?i)^(api-ms-win-(core|crt|eventing|security)-[a-z0-9-]+\.dll|ucrtbase\.dll)$')
 
 
@@ -271,7 +272,18 @@ def _windows_system_dirs() -> list[Path]:
     root = os.environ.get('SystemRoot') or os.environ.get('WINDIR')
     if not root:
         return []
-    return [Path(root) / 'System32', Path(root) / 'System32' / 'downlevel']
+    dirs = [Path(root) / 'System32', Path(root) / 'System32' / 'downlevel']
+    for base in (os.environ.get('ProgramFiles(x86)'), os.environ.get('ProgramFiles')):
+        if base:
+            dirs += sorted((Path(base) / 'Windows Kits' / '10' / 'Redist').glob('**/ucrt/DLLs/x64'))
+    dirs += [Path(entry) for entry in os.environ.get('PATH', '').split(os.pathsep) if entry.strip()]
+    seen, unique = set(), []
+    for directory in dirs:
+        key = os.path.normcase(str(directory))
+        if key not in seen:
+            seen.add(key)
+            unique.append(directory)
+    return unique
 
 
 def native_license_findings(exe_natives: dict[str, bytes], lgpl_dir: Path, runtime_dir: Path,
@@ -308,14 +320,18 @@ def native_license_findings(exe_natives: dict[str, bytes], lgpl_dir: Path, runti
                     runtime_files.setdefault(path.name.lower(), path)
     system_dirs = _windows_system_dirs() if system_dirs is None else system_dirs
     from_system = []
+    system_origins: set[str] = set()
     for name, digest in from_runtime:
         source = runtime_files.get(name.lower())
         if '/' not in name and source is not None and sha256_file(source) == digest:
             continue
-        if '/' not in name and UCRT_FILE.match(name) and any(
-                (directory / name).is_file() and sha256_file(directory / name) == digest for directory in system_dirs):
-            from_system.append(name)
-            continue
+        if '/' not in name and UCRT_FILE.match(name):
+            origin = next((directory for directory in system_dirs
+                           if (directory / name).is_file() and sha256_file(directory / name) == digest), None)
+            if origin is not None:
+                from_system.append(name)
+                system_origins.add(str(origin))
+                continue
         problems.append(f'native Datei ohne Herkunftsnachweis (weder gebundenes Wheel noch Python-Laufzeit des Builds): {name}')
     markers = {tool.RUNTIME_LICENSE_MARKER} if from_system or any(
         n.lower().startswith('vcruntime') for n, _d in from_runtime) else set()
@@ -335,6 +351,8 @@ def native_license_findings(exe_natives: dict[str, bytes], lgpl_dir: Path, runti
                          if not re.search(marker, text)]
     summary = {'exe_wheel': len(from_wheels), 'exe_runtime': len(from_runtime) - len(from_system),
                'exe_windows_crt': len(from_system), 'lgpl': len(lgpl_files)}
+    if system_origins:
+        summary['windows_crt_origins'] = sorted(system_origins)
     return problems, summary
 
 
@@ -348,7 +366,8 @@ def check_native_license_evidence(exe: Path, exe_natives: dict[str, bytes]) -> N
         fail(f'K-16 Liefernachweis nativer Dateien: {len(problems)} Befund(e), erster: {problems[0]}')
     log(f"OK K-16 Liefernachweis nativer Dateien: {summary['exe_wheel']} aus gebundenen Wheels (Pfad und Prüfsumme), "
         f"{summary['exe_runtime']} aus der Python-Laufzeit des Builds, {summary['exe_windows_crt']} C-Laufzeit von "
-        f"Microsoft aus dem Windows des Build-Rechners, {summary['lgpl']} im Ordner lgpl; "
+        f"Microsoft vom Build-Rechner (Fundstellen: {', '.join(summary.get('windows_crt_origins', [])) or 'keine'}), "
+        f"{summary['lgpl']} im Ordner lgpl; "
         f"Lizenzdokument der Laufzeit neben der EXE")
 
 

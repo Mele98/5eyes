@@ -308,6 +308,7 @@ def test_desktop_windows_c_runtime_needs_a_byte_identical_system_file(tmp_path, 
     (system / "fremd.dll").write_bytes(b"?")
     problems, summary = _findings(smoke, runtime, bundle, {**natives, name: b"ucrt"})
     assert problems == [] and summary["exe_windows_crt"] == 1 and summary["exe_runtime"] == 3
+    assert summary["windows_crt_origins"] == [str(system)]
     assert len(_findings(smoke, runtime, bundle, {**natives, name: b"anderes Binary"})[0]) == 1
     assert len(_findings(smoke, runtime, bundle, {**natives, "fremd.dll": b"?"})[0]) == 1
     (runtime / "LICENSE.txt").write_text("Python\n", encoding="utf-8")
