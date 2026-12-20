@@ -23,6 +23,8 @@ class ClientLogin(Base):
     aus dieser Tabelle.
     """
     __tablename__ = "client_logins"
+    # H-226 B5f (AC-66): Mandant aus dem Eltern-Datensatz (core/mandate_evidence_tenant_boundary.py, PG002_TABLES).
+    tenant_id = Column(String, index=True)
     __table_args__ = (
         UniqueConstraint("user_id", name="uq_client_logins_user_id"),
         UniqueConstraint("client_id", name="uq_client_logins_client_id"),

@@ -49,6 +49,10 @@ class RefreshToken(Base):
     # Zeigt auf den Nachfolger-Token nach einer Rotation (Audit-Trail der Kette).
     replaced_by_id = Column(String)
     created_ip = Column(String)
+    # C-H225-03: letzte Benutzeraktivitaet der Sitzung (Familie) fuer die
+    # serverseitige Leerlaufgrenze (services/session_revocation.py). NULL = seit
+    # Ausstellung keine fortgeschriebene Aktivitaet (created_at gilt).
+    last_activity_at = Column(String)
 
     # family_id hat bereits ueber Column(index=True) einen Index -- ein
     # zweiter expliziter Index mit demselben auto-generierten Namen

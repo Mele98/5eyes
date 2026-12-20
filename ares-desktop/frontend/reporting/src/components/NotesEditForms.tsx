@@ -226,7 +226,7 @@ function DynList({ label, items, onChange, placeholder }: DynListProps) {
           onClick={add}
           className="
             text-caption text-accent underline-offset-4
-            hover:underline
+            hover:underline dark:text-accent-subtle
           "
         >
           + Eintrag hinzufügen

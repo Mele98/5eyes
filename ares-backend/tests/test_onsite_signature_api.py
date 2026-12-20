@@ -154,6 +154,12 @@ def test_full_flow_over_the_endpoints(db):
         db=db, runtime=runtime, current_user=customer,
     )
     assert confirmed["state"] == "FACTOR_VERIFIED"
+    # K-27: das Faktor-Ereignis haelt fest, dass der Kunde sein Passwort selbst gesetzt hat.
+    from models.onsite_signature import OnsiteSignatureEvent
+    import json as _json
+    verified = db.query(OnsiteSignatureEvent).filter_by(transaction_id=tx_id, event_type="FACTOR_VERIFIED").one()
+    credential = _json.loads(verified.payload_json)["signer_credential"]
+    assert credential["credentials_set_by"] == "self" and credential["advisor_could_know_password"] is False
     api.onsite_witness(
         mandate_id=MID, transaction_id=tx_id,
         body=api.WitnessRequest(statement_version="TEST-W1", statement_hash=text_hash(TEST_WITNESS_TEXT),
