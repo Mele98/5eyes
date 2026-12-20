@@ -1814,8 +1814,7 @@ async function adminImportFundsCsv(){
     var parsed = null;
     try { parsed = JSON.parse(txt); } catch(e) {}
     if (!res.ok) {
-      var detail = (parsed && parsed.detail) ? (typeof parsed.detail === 'string' ? parsed.detail : JSON.stringify(parsed.detail)) : txt;
-      throw new Error(detail || ('HTTP ' + res.status));
+      throw new Error(AresUserMessages.apiErrorText(res.status, txt));
     }
     adminRenderFundImportResult(parsed);
     fileInput.value = '';
@@ -6381,12 +6380,7 @@ async function createNewMandate() {
 
   // Echter Netzwerkausfall vs. API-Fehler (4xx/5xx)
   function isNetworkDown(e) {
-    return !e.status && (
-      (e.message||'').includes('Failed to fetch') ||
-      (e.message||'').includes('NetworkError') ||
-      (e.message||'').includes('Load failed') ||
-      !navigator.onLine
-    );
+    return AresUserMessages.isNetworkError(e);
   }
 
   function showErr(msg) {
@@ -6839,7 +6833,7 @@ function renderAdminAuditSummary(data) {
     + '<button class="admin-link-btn" x-click="adminSetAuditAction(\'DELETE\')">Löschungen</button>'
     + '<button class="admin-link-btn" x-click="adminSetAuditAction(\'LOGIN\')">Logins</button>'
     + '</div></div>'
-    + '<div class="admin-health-sub">Diese Seite: CREATE ' + String(counts.CREATE || 0) + ', UPDATE ' + String(counts.UPDATE || 0) + ', DELETE ' + String(counts.DELETE || 0) + '.</div>'
+    + '<div class="admin-health-sub">Diese Seite: angelegt ' + String(counts.CREATE || 0) + ', geändert ' + String(counts.UPDATE || 0) + ', gelöscht ' + String(counts.DELETE || 0) + '.</div>'
     + '</div>';
   normalizeVisibleMojibake(box);
 }
@@ -11078,14 +11072,13 @@ async function calculateInvestmentStrategy(){
     // Catch! Der Crash surfaced hier via applyBufferedStrategyOutputs). Zeigt die
     // haeufigsten Stack-Frames = den rekursiven Zyklus (oft Chart.js-intern).
     try{
-      var __m=String(errDetail||'');
-      if(__m.indexOf('call stack')>=0||__m.indexOf('Maximum call')>=0||__m.toLowerCase().indexOf('recursion')>=0){
+      if(AresUserMessages.isRuntimeOverflow(e)){
         var __st=String(e&&e.stack||'');
         var __fr=__st.split('\n').map(function(l){var m=l.match(/at\s+([A-Za-z0-9_$.<>]+)/);return m?m[1]:null;}).filter(Boolean);
         var __fq={};__fr.forEach(function(f){__fq[f]=(__fq[f]||0)+1;});
         var __cyc=Object.keys(__fq).sort(function(a,b){return __fq[b]-__fq[a];}).slice(0,8).map(function(f){return f+'×'+__fq[f];}).join('  ·  ');
         try{console.error('STRATEGY_STACK_OVERFLOW — Zyklus:',__cyc,'\n',__st);}catch(_e){}
-        errDetail='Stack-Overflow — Zyklus: '+(__cyc||'unbekannt');
+        errDetail='interner Fehler; die Einzelheiten stehen im Protokoll.';
       }
     }catch(_diag){}
     updateStrategyStatus('Strategie konnte nicht berechnet werden: '+errDetail,true);
@@ -12367,25 +12360,18 @@ async function refreshStrategyData(force,includeRecommendation,retriedAfterBandR
     return true;
   }catch(e){
     var detail=String(e.detail||e.message||'?');
-    if(detail.indexOf('call stack')>=0||detail.indexOf('Maximum call')>=0||detail.toLowerCase().indexOf('recursion')>=0){
+    if(AresUserMessages.isRuntimeOverflow(e)){
       var __st=String(e&&e.stack||'');
       var __frames=__st.split('\n').map(function(l){var m=l.match(/at\s+([A-Za-z0-9_$.<>]+)/);return m?m[1]:null;}).filter(Boolean);
       var __freq={};__frames.forEach(function(f){__freq[f]=(__freq[f]||0)+1;});
       var __cyc=Object.keys(__freq).sort(function(a,b){return __freq[b]-__freq[a];}).slice(0,6).map(function(f){return f+'×'+__freq[f];}).join('  ·  ');
       try{console.error('STRATEGY_STACK_OVERFLOW — Zyklus:',__cyc,'\n',__st);}catch(_e){}
-      updateStrategyStatus('Diagnose Stack-Overflow — rekursiver Zyklus (häufigste Frames): '+(__cyc||'unbekannt'),true);
+      updateStrategyStatus('Die Strategie konnte wegen eines internen Fehlers nicht berechnet werden. Die Einzelheiten stehen im Protokoll.',true);
       strategyState.loading=false;
       return false;
     }
-    var prefs=loadAllocationPreferences();
-    if(!retriedAfterBandReset&&detail.indexOf('Bandbreiten')>=0){
-      prefs=mergeAllocationPreferences(buildDefaultAllocationPreferences(),prefs);
-      prefs.bands={};
-      persistAllocationPreferences(prefs);
-      strategyState.loading=false;
-      updateStrategyStatus('Ungültige lokale Bandbreiten wurden zurückgesetzt. Strategie wird neu berechnet...',false);
-      return refreshStrategyData(true,wantsRecommendation,true);
-    }
+    // R2-03 (Codex H-284/H-287): gespeicherte Bandbreiten werden nie wegen eines Meldungstexts
+    // zurueckgesetzt; die Meldung des Servers nennt die Vorgabe, der Berater aendert sie selbst.
     if((String(e&&e.status||'')==='404'||String(e&&e.status||'')==='409')&&!hasVisibleStrategyOutputs()){
       invalidateStrategyOutputs();
     }
@@ -12552,7 +12538,7 @@ async function _fetchAndSavePdf(path, filenamePrefix){
       var controller=(typeof AbortController!=='undefined')?new AbortController():null;
       var timeoutId=controller?setTimeout(function(){controller.abort();},60000):null;
       try{
-        return await fetch(baseUrl+path,{headers:headers,signal:controller?controller.signal:undefined});
+        try{return await fetch(baseUrl+path,{headers:headers,signal:controller?controller.signal:undefined});}catch(fe){throw AresUserMessages.markNetworkError(fe);}
       }finally{
         if(timeoutId)clearTimeout(timeoutId);
       }
@@ -12575,19 +12561,8 @@ async function _fetchAndSavePdf(path, filenamePrefix){
       }
     }
     if(!res.ok){
-      var msg='PDF-Generierung fehlgeschlagen (HTTP '+res.status+')';
-      try{
-        var detailText=await res.text();
-        if(detailText){
-          try{
-            var parsed=JSON.parse(detailText);
-            if(parsed&&parsed.detail){
-              detailText=typeof parsed.detail==='string'?parsed.detail:(parsed.detail.message||JSON.stringify(parsed.detail));
-            }
-          }catch(parseErr){}
-          msg+=': '+detailText.slice(0,500);
-        }
-      }catch(readErr){}
+      // P2-10: deutscher Satz statt HTTP-Code/JSON (user-messages.js).
+      var msg='PDF-Erstellung fehlgeschlagen: '+AresUserMessages.apiErrorText(res.status,await res.text().catch(function(){return '';}));
       if(window.showAppError){showAppError(msg);}else{uiAlert({level:'error',message:msg});}
       return {status:'failed', reason:msg};
     }
@@ -12647,7 +12622,7 @@ async function _fetchAndSavePdf(path, filenamePrefix){
   }catch(err){
     console.error('downloadServerPdf failed:',err);
     var reason=(err&&err.name==='AbortError')?'Zeitüberschreitung beim PDF-Download.':(err&&err.message||'unbekannter Fehler');
-    if(String(reason).match(/Failed to fetch|NetworkError|Verbindung|refused|ECONNREFUSED/i)){
+    if(AresUserMessages.isNetworkError(err)){
       reason='Backend nicht erreichbar. Bitte App neu starten oder kurz warten und erneut versuchen.';
     }
     var emsg='PDF-Generierung fehlgeschlagen: '+reason;
@@ -14066,7 +14041,7 @@ async function refreshCashflowsUI(cid){
     // statt die Projektion still ohne Vorsorgebezuege zu zeigen.
     var _ppErr=results[2].status==='rejected'?results[2].reason:null;
     var _ppHost=document.getElementById('pension-payout-rows');
-    if(_ppHost&&_ppErr&&Number(_ppErr.status)===409&&/PENSION_/.test(String(_ppErr.detail||''))){
+    if(_ppHost&&_ppErr&&Number(_ppErr.status)===409&&/PENSION_/.test(_ppErr.reasonCode||'')){
       _ppHost.innerHTML='<div style="font-size:12px;color:var(--neg);line-height:1.5;padding:6px 2px">&#9888; Vorsorgebezüge können nicht projiziert werden: '+escapeHtml(String(_ppErr.detail||''))+'</div>';
       _ppHost.style.display='';
     }

@@ -112,6 +112,7 @@ const API = {
         timeoutError.detail = 'Zeitüberschreitung — bitte versuche es erneut.';
         throw timeoutError;
       }
+      AresUserMessages.markNetworkError(err); // R2-03: Klasse am Transport, nicht am Browsertext
       throw err;
     } finally {
       clearTimeout(timeoutId);
@@ -142,27 +143,11 @@ const API = {
     }
     if (!res.ok) {
       const txt = await res.text();
-      let detail = txt;
-      try {
-        const parsed = JSON.parse(txt);
-        if (parsed && typeof parsed === 'object' && parsed.detail) {
-          if (typeof parsed.detail === 'string') detail = parsed.detail;
-          else if (parsed.detail.reason_code && parsed.detail.message) {
-            // ESG-P0-3/P0-5: strukturierte 409 (reason_code/message/positions).
-            detail = parsed.detail.message + ' [' + parsed.detail.reason_code + ']';
-          }
-          else if (Array.isArray(parsed.detail)) {
-            detail = parsed.detail.map(function(item){
-              // E2E3-08: Servermeldung ohne Pydantic-Praefix "Value error, " anzeigen.
-              if (item && typeof item === 'object') return String(item.msg || item.message || JSON.stringify(item)).replace(/^Value error,\s*/, '');
-              return String(item);
-            }).join(' | ');
-          } else {
-            detail = JSON.stringify(parsed.detail);
-          }
-        }
-      } catch(e) {}
-      const err = new Error('API '+res.status+': '+detail);
+      // P2-10: deutscher Satz statt «Text [CODE]»/Rohtext/JSON (user-messages.js);
+      // der Reason-Code bleibt maschinenlesbar in err.reasonCode und err.body.
+      const detail = AresUserMessages.apiErrorText(res.status, txt);
+      const err = new Error(detail);
+      try { err.reasonCode = JSON.parse(txt).detail.reason_code || null; } catch(e) { err.reasonCode = null; }
       err.status = res.status;
       err.detail = detail;
       err.retryAfter = retryAfter;
@@ -375,14 +360,14 @@ async function doLogin() {
         return;
       }
     } else if (e.status === 401) {
-      var __det = String(e.detail || '');
+      var __factor = AresUserMessages.loginFactorState(e.reasonCode); // R2-03: Code, nie Meldungstext
       var __row = document.getElementById('login-2fa-row');
       var __t = document.getElementById('login-totp');
-      if (__det.indexOf('2FA-Code erforderlich') >= 0) {
+      if (__factor === 'required') {
         if (__row) __row.style.display = '';
         if (errEl) errEl.textContent = 'Bitte 2FA-Code aus Ihrem Authenticator eingeben.';
         if (__t) __t.focus();
-      } else if (__det.indexOf('2FA') >= 0) {
+      } else if (__factor === 'retry') {
         if (__row) __row.style.display = '';
         if (errEl) errEl.textContent = '2FA-Code falsch. Bitte erneut versuchen.';
         if (__t) { __t.value = ''; __t.focus(); }
@@ -393,7 +378,7 @@ async function doLogin() {
       }
     } else if (e.status === 403) {
       if (errEl) errEl.textContent = 'Konto deaktiviert.';
-    } else if ((e.message || '').includes('Failed to fetch')) {
+    } else if (AresUserMessages.isNetworkError(e)) {
       if (errEl) errEl.textContent = 'Backend nicht erreichbar. Bitte App neu starten.';
     } else {
       if (errEl) errEl.textContent = 'Anmeldung fehlgeschlagen: ' + String(e.detail || e.message || e).slice(0, 120);
@@ -458,12 +443,7 @@ async function loadClients(selectFirst = true) {
   } catch(e) {
     // isNet: only true for real network failures (no TCP connection).
     // 4xx/5xx API errors have e.status set — those are not network failures.
-    var isNet = !e.status && (
-      (e.message||'').includes('Failed to fetch') ||
-      (e.message||'').includes('NetworkError') ||
-      (e.message||'').includes('Load failed') ||
-      !navigator.onLine
-    );
+    var isNet = AresUserMessages.isNetworkError(e);
     if (isNet) {
       console.warn('Demo-Modus:', e.message);
       liveClients = PERSONAS.map(function(p){ return {id:p.id,client_number:p.id,first_name:p.name.split(' ')[0],last_name:p.name.split(' ').slice(1).join(' '),household_type:p.household,_persona:p}; });
@@ -784,11 +764,7 @@ async function loadClientById(clientId) {
     }
   } catch(e) {
     if (loadToken !== liveClientLoadToken || currentClientId !== clientId) return;
-    var isNet2 = !e.status && (
-      (e.message||'').includes('Failed to fetch') ||
-      (e.message||'').includes('NetworkError') ||
-      !navigator.onLine
-    );
+    var isNet2 = AresUserMessages.isNetworkError(e);
     if(isNet2&&clientRef&&clientRef._persona)loadPersona(clientId);
     else console.error('loadClientById error:',e.status,e.message);
   }
@@ -3492,7 +3468,7 @@ function goalRevisionReasonIssue(text){
 function goalRevisionErrorText(e){
   var detail=e&&e.detail;
   if(detail&&typeof detail==='object'&&detail.message){
-    return String(detail.message)+(detail.reason_code?' ['+detail.reason_code+']':'');
+    return AresUserMessages.cleanText(detail.message);
   }
   return parseApiError(e,'Die Einstufung konnte nicht erfasst werden.');
 }

@@ -27,8 +27,29 @@ function eligOverrideErrorText(e,fallback){
 }
 
 function eligOverrideIsBlocked(e){
-  var text=String((e&&e.body)||'')+' '+String((e&&e.detail)||'')+' '+String((e&&e.message)||'');
-  return text.indexOf(ELIG_OVERRIDE_MISSING_CODE)>=0;
+  // R2-03 (Codex H-284/H-287): nur Code-Felder der Antwort (reason_code, reason_codes,
+  // auch je Position), keine Suche im Meldungstext.
+  var parsed=null;
+  try{parsed=JSON.parse(String((e&&e.body)||''));}catch(ignore){parsed=null;}
+  function has(node,depth){
+    if(!node||typeof node!=='object'||depth>6)return false;
+    if(Array.isArray(node))return node.some(function(n){return has(n,depth+1);});
+    return Object.keys(node).some(function(k){
+      var v=node[k];
+      if(/^(reason_code|code)$/.test(k))return v===ELIG_OVERRIDE_MISSING_CODE;
+      if(/^(reason_codes|codes|blocker_codes)$/.test(k))return Array.isArray(v)&&v.indexOf(ELIG_OVERRIDE_MISSING_CODE)>=0;
+      return has(v,depth+1);
+    });
+  }
+  var d=parsed&&parsed.detail;
+  // Die Finalisierung liefert ihre Befunde als Saetze mit Code-Marke «[A, B]»
+  // (services/product_eligibility_finalization.py): nur die Codes der Marke zaehlen,
+  // jeder ganz, nie der umgebende Wortlaut.
+  var raw=typeof d==='string'?d:(d&&typeof d==='object'&&typeof d.message==='string'?d.message:'');
+  var marks=raw.match(/\[[A-Z][A-Z0-9_]*(?:\s*,\s*[A-Z][A-Z0-9_]*)*\]/g)||[];
+  var codes=[];
+  marks.forEach(function(m){m.slice(1,-1).split(',').forEach(function(c){codes.push(c.trim());});});
+  return codes.indexOf(ELIG_OVERRIDE_MISSING_CODE)>=0||has(d,0);
 }
 
 function eligOverridePanel(){

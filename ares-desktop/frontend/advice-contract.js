@@ -79,13 +79,13 @@ async function saveContractDocumentDraft(){
   function today(){ return new Date().toISOString().slice(0, 10); }
   function apiError(e, fallback){ return (typeof parseApiError === 'function') ? parseApiError(e, fallback) : fallback; }
 
-  // Deutsche Ursache eines strukturierten Fehlers (detail.reason_code/findings).
+  // Deutsche Ursache eines strukturierten Fehlers (Code/findings).
   function parsedDetail(e){
     try { var p = e && e.body ? JSON.parse(e.body) : null; return p && p.detail; } catch(x) { return null; }
   }
   function findingLines(findings){
     return (findings || []).map(function(f){
-      var text = f.message || CODE_TEXT[f.reason_code] || f.reason_code;
+      var text = f.message || CODE_TEXT[f.reason_code] || 'Voraussetzung offen';
       return '• ' + text + (f.owner_action ? ' (' + f.owner_action + ')' : '');
     });
   }
@@ -260,8 +260,8 @@ async function saveContractDocumentDraft(){
       if (!res.ok) {
         var body = await res.text();
         var text = contractErrorText({ body: body });
-        try { var d = JSON.parse(body).detail; text = text || (typeof d === 'string' ? d : (d && d.message) || body); } catch(x) { text = text || body; }
-        show('ac-error', 'Vorschau nicht erstellt (HTTP ' + res.status + '): ' + String(text).slice(0, 800));
+        text = text || AresUserMessages.apiErrorText(res.status, body);
+        show('ac-error', 'Vorschau nicht erstellt: ' + String(text).slice(0, 800));
         return;
       }
       var draft = res.headers.get('X-Ares-Draft');
@@ -275,7 +275,7 @@ async function saveContractDocumentDraft(){
         var byCode = {};
         ((state.layer && state.layer.findings) || []).forEach(function(f){ byCode[f.reason_code] = f.message; });
         if (!reasons.length) reasons = Object.keys(byCode);
-        var lines = reasons.map(function(c){ return '• ' + (CODE_TEXT[c] || byCode[c] || c); });
+        var lines = reasons.map(function(c){ return '• ' + (CODE_TEXT[c] || byCode[c] || 'Voraussetzung offen'); });
         show('ac-result', (sum || draft ? 'Entwurf (Wasserzeichen «Entwurf»): nicht signierbar, nicht archiviert.'
           : 'Nicht prüfbar; massgebend ist die Dokumentliste.') + (lines.length ? '\n' + lines.join('\n') : ''), 'var(--warn)');
       } else {
@@ -293,7 +293,7 @@ async function saveContractDocumentDraft(){
     state.mandateId = mid();
     var res = await pdfFetch('/documents/' + encodeURIComponent(docId) + '/pdf');
     if (res.ok) await savePdf(res, await res.blob());
-    else if (typeof showAppError === 'function') showAppError('Archivierter Vertrag nicht geöffnet (HTTP ' + res.status + ').');
+    else if (typeof showAppError === 'function') showAppError('Archivierter Vertrag nicht geöffnet: ' + AresUserMessages.statusText(res.status));
   }
 
   // Dokumente-Karte: Einstieg "Beratungsvertrag", Vorschau je Entwurf.

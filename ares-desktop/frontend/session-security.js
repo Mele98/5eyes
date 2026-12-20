@@ -20,7 +20,9 @@
 
   var IDLE_LIMIT_MS = 30 * 60 * 1000;
   var CHECK_EVERY_MS = 30 * 1000;
-  var READONLY_MESSAGE = 'Dieses Konto hat nur Lesezugriff und darf keine Daten ändern. [READONLY_SCOPE]';
+  // P2-10: Meldung ohne technischen Code; der Code steht maschinenlesbar am Fehlerobjekt.
+  var READONLY_MESSAGE = 'Dieses Konto hat nur Lesezugriff und darf keine Daten ändern.';
+  var READONLY_REASON = 'READONLY_SCOPE';
   var IDLE_MESSAGE = 'Aus Sicherheitsgründen nach 30 Minuten ohne Aktivität abgemeldet. Bitte erneut anmelden.';
 
   function user() {
@@ -51,9 +53,10 @@
     var original = api.fetch;
     api.fetch = function (path, options) {
       if (blockedForReadonly(path, options || {})) {
-        var err = new Error('API 403: ' + READONLY_MESSAGE);
+        var err = new Error(READONLY_MESSAGE);
         err.status = 403;
         err.detail = READONLY_MESSAGE;
+        err.reasonCode = READONLY_REASON;
         err.readonlyScope = true;
         return Promise.reject(err);
       }
