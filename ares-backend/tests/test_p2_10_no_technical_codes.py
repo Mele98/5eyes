@@ -545,3 +545,54 @@ def test_h291_currency_guard_banner_shows_no_code_mark():
     assert "Strategie nicht freigegeben" in guard["visible"], guard
     assert "CMA_CURRENCY_MISMATCH" not in guard["visible"], guard
     assert guard["attr"] is True  # Code bleibt maschinenlesbar am Element
+
+
+_H291_FINALIZE_NODE = r"""
+const fs = require('fs');
+const [msgFile, eligFile] = process.argv.slice(1);
+global.window = global;
+require(msgFile);
+const elig = fs.readFileSync(eligFile, 'utf8');
+const ea = elig.indexOf('function eligOverrideIsBlocked(e){');
+const eb = elig.indexOf('\n}\n', ea) + 2;
+eval("var ELIG_OVERRIDE_MISSING_CODE='OVERRIDE_EVIDENCE_MISSING';" + elig.slice(ea, eb) + ';global.blocked=eligOverrideIsBlocked;');
+const msgs = JSON.parse(fs.readFileSync(0, 'utf8'));
+process.stdout.write(JSON.stringify(msgs.map((m) => {
+  const body = JSON.stringify({detail: m});
+  return {shown: AresUserMessages.apiErrorText(422, body), blocked: blocked({status: 422, body})};
+})));
+"""
+
+
+def test_h291_real_finalization_findings_show_text_and_keep_codes_apart():
+    """#1053 x #1074: die Finalisierung meldet ihre Befunde als «Text; Text [A, B].»
+    (services/product_eligibility_finalization.py). Mit den echten Texten und Codes:
+    der Anzeigetext enthaelt die deutschen Saetze und keinen Code; die
+    Override-Weiche erkennt den Code weiterhin aus der Antwort."""
+    from services import product_eligibility_finalization as fin
+
+    source = Path(fin.__file__).read_text(encoding="utf-8")
+    fmt = """errors.append(f"Produkteignung {name}: {texts} [{', '.join(dict.fromkeys(blocking))}].")"""
+    assert fmt in source  # Format der Serverantwort, wie unten nachgebildet
+
+    override = "OVERRIDE_EVIDENCE_MISSING"
+    codes = [c for c in fin._REASON_TEXT if c not in fin.WARNING_ONLY_REASON_CODES and c != override]
+    assert len(codes) >= 3
+    cases = []
+    for first, second in zip(codes, codes[1:] + codes[:1]):
+        blocking = [first, second, override] if first == codes[0] else [first, second]
+        texts = "; ".join(fin._REASON_TEXT.get(c, c) for c in blocking)
+        cases.append((f"Produkteignung Fonds Alpha: {texts} [{', '.join(blocking)}].",
+                      f"Produkteignung Fonds Alpha: {texts}.", override in blocking))
+    if shutil.which("node") is None:
+        pytest.skip("node nicht verfuegbar")
+    proc = subprocess.run(["node", "-e", _H291_FINALIZE_NODE, str(FRONT / "user-messages.js"),
+                           str(FRONT / "eligibility-overrides.js")],
+                          input=json.dumps([m for m, _s, _b in cases]), capture_output=True, text=True,
+                          encoding="utf-8", timeout=60)
+    assert proc.returncode == 0, proc.stderr
+    out = json.loads(proc.stdout)
+    assert [o["shown"] for o in out] == [s for _m, s, _b in cases]
+    assert [o["blocked"] for o in out] == [b for _m, _s, b in cases]
+    for o in out:
+        assert not re.search(r"\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b", o["shown"]), o
