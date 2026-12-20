@@ -877,6 +877,8 @@ if (window.desktop && typeof window.desktop.onUpdateStateChanged === 'function')
 // ─────────────────────────────────────────────────────────────────────────────
 async function initApp() {
   var step='Grundlayout';
+  // K-47: offener Pflicht-Passwortwechsel -> Server sperrt alles (403); geladen wird erst danach (ares-main-06.js).
+  if (currentUser && currentUser.must_change_password) { openForcePasswordChange(); return; }
   try {
     updateThemeToggleIcon(); // Roadmap #74: Icon passend zur (frueh via Inline-Script gesetzten) Theme-Praeferenz
     initPresentationModeFromLogin(); // HUD-Polish: Wealthmanagement/Consulting-Maske, Firmen-Default bzw. Session-Override
@@ -905,9 +907,6 @@ async function initApp() {
     throw error;
   }
 }
-// ─────────────────────────────────────────────────────────────────────
-
-
 
 // ─── LIVE PRICES (Yahoo Finance via allorigins proxy) ───
 // ─── PRINT / PDF REPORT ───
