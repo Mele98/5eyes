@@ -350,7 +350,13 @@ def test_build_sub_allocations_renormalizes_alternative_splits_after_filtering()
     assert sum(alt_weights.values()) == 600
 
 
-def test_simulate_bucket_path_uses_geometric_growth_and_ignores_zero_bands():
+def test_simulate_bucket_path_uses_geometric_growth_and_treats_zero_bands_as_limits():
+    """A-8 Auflage Abnahme 15.12. (Hinweis H8): Band 0/0 heisst auch in der
+    deterministischen Projektion "Obergrenze 0" (``core/band_rule``, KN3-B),
+    wie in der Pfadsimulation. Vorher pinnte dieser Test das Gegenteil
+    ("ignores_zero_bands") mit einer Soll-Allokation (Aktien 100 % bei Band
+    0/0), die der DB-CHECK band_min <= target <= band_max nicht zulaesst.
+    Jetzt: Aktien 0..100 %, alle anderen 0/0 und leer -> kein Ereignis."""
     totals, events = _simulate_bucket_path(
         start_values={
             "equities": 100000,
@@ -389,7 +395,7 @@ def test_simulate_bucket_path_uses_geometric_growth_and_ignores_zero_bands():
             "liquidity": 0,
         },
         maximums={
-            "equities": 0,
+            "equities": 10000,
             "bonds": 0,
             "real_estate": 0,
             "alternatives": 0,
@@ -411,6 +417,19 @@ def test_simulate_bucket_path_uses_geometric_growth_and_ignores_zero_bands():
     expected_total = int(round(100000 * math.exp(log_location)))
     assert totals == [100000, expected_total]
     assert events == []
+
+    # Bestand in einem 0/0-Bucket (Zufluss landet in der Liquiditaet) ist eine
+    # Bandverletzung und wird zurueck auf die Sollgewichte gestellt.
+    flat = {key: 0 for key in ("equities", "bonds", "real_estate", "alternatives", "liquidity")}
+    totals, events = _simulate_bucket_path(
+        start_values={**flat, "equities": 100000}, returns_by_asset=dict(flat),
+        cashflow_series_rappen=[10000], targets={**flat, "equities": 10000},
+        minimums=dict(flat), maximums={**flat, "equities": 10000},
+        start_year=2026, rebalance_mode="bands", transaction_cost_bps=0,
+    )
+    assert totals == [100000, 110000]
+    assert len(events) == 1 and len(events[0]["breached_buckets"]) == 1
+    assert events[0]["turnover_rappen"] > 0
 
 
 def test_build_live_bucket_drifts_zero_band_is_upper_limit_zero():

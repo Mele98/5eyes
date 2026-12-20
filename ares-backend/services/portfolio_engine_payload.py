@@ -527,6 +527,7 @@ def _build_goal_analysis(
     advisory_path_series_rappen: list[int] | None = None,
     total_path_series_rappen: list[int] | None = None,
     reserve_ledger=None,
+    scope_projection=None,
 ) -> list[dict]:
     """Sprint U-P5 Fix H12: expected_death_year_offset (Years from today)
     schneidet die contribution_series so dass keine Cashflows nach dem
@@ -540,6 +541,15 @@ def _build_goal_analysis(
     Reserve gemaess Ledger-Release (dieselbe Serie wie Solver/MC) in die
     Projektion zurueck; der nicht freigegebene Rest bleibt als Bargeld
     Kundenvermoegen. Ohne Ledger: Altverhalten (nur A - E).
+
+    A-8 (H-283): mit ``scope_projection`` (aus
+    ``build_deterministic_projection``) liest jedes Ziel seinen
+    deterministischen Wert auf dem EIGENEN Prioritaets-Scope wie in der
+    Berichtssimulation -- nach den Abfluessen der Ausgabenziele mit Rang <=
+    eigenem Rang und nach dem Steuervertrag, ohne den eigenen Abfluss doppelt
+    zu zaehlen (``DeterministicGoalScopeProjection.value``). Vorher: Formelwert ohne
+    jeden Zielabfluss und ohne Steuer. Die Formel bleibt nur der Rueckfall fuer
+    direkte Aufrufer ohne Projektion bzw. jenseits des Projektionshorizonts.
     """
     # Lazy Import (Zirkular-Import-Haertung, siehe Modul-Docstring).
     from services.portfolio_engine import (
@@ -586,6 +596,9 @@ def _build_goal_analysis(
             [int(value) + released for value, released in zip(contribution_series, reserve_release)],
             expected_return_bps,
         ) + max(0, reserve_external - sum(reserve_release))
+        scope_advisory = scope_projection.value(goal, projection_years) if scope_projection is not None else None
+        if scope_advisory is not None:
+            projected_rappen = scope_advisory
         target_rappen = 0
         goal_type = _norm_text(goal.goal_type)
         hardness_key = _goal_hardness_key(goal)
@@ -611,7 +624,10 @@ def _build_goal_analysis(
             # Total-scope reporting consumes the exact deterministic total
             # path already used by the visible projection. Expected-funding
             # semantics remain advisory + p * external versus p * target.
-            if _goal_uses_total_scope(goal):
+            scope_total = scope_projection.value(goal, projection_years, total=True) if scope_projection is not None else None
+            if _goal_uses_total_scope(goal) and scope_advisory is not None and scope_total is not None:
+                projected_rappen = int(round(scope_advisory + probability_factor * (scope_total - scope_advisory)))
+            elif _goal_uses_total_scope(goal):
                 exact_path_available = (
                     advisory_path_series_rappen is not None
                     and total_path_series_rappen is not None

@@ -9615,6 +9615,7 @@ function currentMixExpectedReturnBps(result){
     var firstCashflow=Array.isArray(result&&result.cashflow_projection_series_rappen)&&result.cashflow_projection_series_rappen.length
       ? Number(result.cashflow_projection_series_rappen[0]||0)
       : currentAnnualNetCashflowRappen(result);
+    firstCashflow-=Number((sim.goal_outflow_series_rappen||[])[0]||0); // A-8: Serie traegt die Zielabfluesse
     if(start>0)return Math.round((((next-firstCashflow)-start)/start)*10000);
   }
   return Number(result&&result.expected_return_bps||0);
@@ -9744,29 +9745,6 @@ function applyDepletionMarkerToDataset(dataset,projection){
   dataset.__depletionIndex=di;
   dataset.__depletionLabel=projection.depletionLabel||null;
   dataset.__depletionAtSockel=!!projection.depletionAtSockel;
-}
-function buildCurrentBaselineProjection(result,preferredYears,preferredLabels){
-  var years=projectionHorizonYears(result,preferredYears);
-  var labels=projectionYearLabels(result,years,preferredLabels);
-  var componentSeries=resultCashflowProjectionComponentSeries(result,years,labels);
-  var expectedReturnBps=currentMixExpectedReturnBps(result);
-  var projection=buildBaselineProjectionFromComponentSeries(
-    Number(result&&result.advisory_wealth_rappen||0),
-    componentSeries,
-    expectedReturnBps,
-    labels
-  );
-  projection.recurringNetCashflowRappen=currentRecurringNetCashflowRappen(result);
-  projection.capitalNetCashflowRappen=currentCapitalNetCashflowRappen(result);
-  projection.annualNetCashflowRappen=currentAnnualNetCashflowRappen(result);
-  projection.netCashflowSeriesRappen=componentSeries.map(function(item){return Number(item&&item.netCashflowRappen||0);});
-  projection.cashflowComponentSeries=componentSeries.slice();
-  projection.expectedReturnBps=expectedReturnBps;
-  // G7 N4: Start = Allokations-Beratungsvermoegen (Artefakt-Waehrung); Cashflows aus dem
-  // Engine-Ergebnis, sonst aus der Cashflow-Summary (deren Waehrung) -> nur bei Gleichheit eindeutig.
-  projection.currency=(result&&result.recurring_net_cashflow_rappen!=null)||!(projection.recurringNetCashflowRappen||projection.capitalNetCashflowRappen)
-    ? appCurrency() : sameCcy(appCurrency(),cashflowSummaryCurrency());
-  return projection;
 }
 function buildImprovedTotalProjectionFromStrategy(result,preferredYears,preferredLabels){
   var totalProjection=buildCurrentWealthProjection('total',preferredYears,preferredLabels);
@@ -10545,6 +10523,7 @@ function renderAaProjectionEndValues(result){
   paint('aa-proj-p90',tP90,cP90);
   paint('aa-proj-p10',tP10,cP10);
   paint('aa-proj-cagr',tCagr,cCagr);
+  renderProjectionTaxDisclosure('aa-proj-chart-grid',result); // A-9
   return {cut:cut,year:year,targetMedianRappen:tMed,currentMedianRappen:cMed,targetCagrBps:tCagr,currentCagrBps:cCagr};
 }
 function simulationCagrBps(series){
@@ -15329,6 +15308,7 @@ function renderReviewMessageBanner(result){
 function renderReviewGoalAchievability(result){
   var list=document.getElementById('rv-goal-achievability-list');
   if(!list)return;
+  renderProjectionTaxDisclosure('rv-goal-achievability-list',result); // A-9
   var rows=allocationAchievability(result);
   if(!rows.length){
     list.innerHTML='<div style="font-size:12px;color:var(--n4)">Noch keine stochastische Zielerreichung vorhanden.</div>';

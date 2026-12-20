@@ -108,9 +108,18 @@ def contribution_for_year(
     K-03: ``not_before`` ist der Bewertungsstichtag der Projektion. Das
     Vermoegen ist per diesem Tag bewertet, Zahlungen davor stecken schon im
     Bestand und zaehlen nicht nochmals. Ohne Datum (``valid_from`` leer)
-    beginnt die Serie im Stichtagsjahr am Stichtag selbst: eine monatliche
-    Rate zaehlt dann nur die restlichen Monate, ein Jahresbetrag ohne Datum
-    bleibt ganz (sein Termin ist unbekannt).
+    beginnt die Serie im Stichtagsjahr am Stichtag selbst.
+
+    H285-01: Ein wiederkehrender Betrag OHNE Startdatum zaehlt im
+    Stichtagsjahr fuer JEDE Frequenz denselben Anteil seines Jahresbetrags:
+    ``Jahresbetrag x Restmonate / 12`` (kaufmaennisch auf Rappen gerundet).
+    Restmonate = Monate vom Stichtagsmonat (mitgezaehlt) bis Dezember bzw.
+    bis ``valid_until`` (``remaining_months_from``); das ist dieselbe
+    Monatszaehlung, die eine am Stichtag beginnende, datierte Monatsrate
+    ergibt. Ein Termin ist ohne Datum nicht bekannt -- vorher blieb ein
+    Jahresbetrag deshalb ganz (60'000 am 14.12.), dieselbe Zahlung als
+    Monatsrate zaehlte 5'000. Ab dem Folgejahr zaehlt das volle Jahr.
+    Datierte Serien bleiben terminscharf (Faelligkeiten ab Stichtag).
 
     B1: ``inflation_factor`` skaliert den Periodenbetrag (vom Aufrufer
     berechnet als ``Pi(1+inflation_t)`` fuer is_inflation_linked Cashflows,
@@ -150,10 +159,13 @@ def contribution_for_year(
     }.get(frequency_value, 12)
 
     anchor = start or year_start
-    cutoff_in_year = not_before is not None and not_before.year == year
-    if start is None and cutoff_in_year:
-        anchor = not_before
     effective_end = min(end or year_end, year_end)
+    if start is None and not_before is not None and not_before.year == year:
+        # H285-01: frequenzunabhaengiger Restjahres-Anteil (siehe Docstring).
+        return valuation_year_share(
+            amount * (12 // months_per_occurrence),
+            remaining_months_from(not_before, effective_end),
+        )
 
     # Occurrences index-basiert vom ANKER berechnen statt 'current' fortlaufend
     # driften zu lassen: _add_months klemmt den Tag in kurzen Monaten (z.B. 31->28),
@@ -170,6 +182,40 @@ def contribution_for_year(
         k += 1
 
     return amount * occurrences
+
+
+def remaining_months_from(not_before: date, until: date | None = None) -> int:
+    """H285-01: Restmonate des Stichtagsjahres, Stichtagsmonat mitgezaehlt.
+
+    Gezaehlt werden die Monatstermine ab ``not_before`` (Tag des Stichtags,
+    in kurzen Monaten geklemmt) bis Jahresende bzw. ``until``: 14.12. -> 1,
+    27.03. -> 10, 01.01. -> 12.
+    """
+    limit = date(not_before.year, 12, 31)
+    if until is not None and until < limit:
+        limit = until
+    months = 0
+    while months < 12 and _add_months(not_before, months) <= limit:
+        months += 1
+    return months
+
+
+def valuation_year_share(annual_rappen: int, months: int) -> int:
+    """H285-01: ``annual_rappen x months / 12``, kaufmaennisch gerundet."""
+    numerator = int(annual_rappen or 0) * max(0, min(12, int(months)))
+    sign = -1 if numerator < 0 else 1
+    return sign * ((2 * abs(numerator) + 12) // 24)
+
+
+def valuation_year_months(base_year: int | None) -> int:
+    """H285-01: Restmonate des ersten Projektionsjahres (12 ausserhalb des
+    Stichtagsjahres). Fuer Serien, die einen undatierten Jahresposten
+    korrigieren (Hypothekarzins/Amortisation) und im Stichtagsjahr denselben
+    Anteil brauchen wie der Posten selbst."""
+    if base_year is None:
+        return 12
+    cutoff = _projection_cutoff(int(base_year))
+    return 12 if cutoff is None else remaining_months_from(cutoff)
 
 
 def _is_one_off_flow(frequency: str | None, nature: str | None) -> bool:

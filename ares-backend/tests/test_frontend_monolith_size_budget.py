@@ -321,6 +321,17 @@ P2-8 (H-284): Live-Preis-Meldung nutzt Status/Meldung des Servers; ares-main-12.
 
 P2-10 (H-284): Fehlertexte ueber das eigenstaendige Modul ``user-messages.js``; Einbindung durch
 entfernten Kommentar ausgeglichen. Monolith 3701/340864, Teile auf den neuen Stand gesenkt.
+
+A-8 (H-283, deterministische Projektion): ``buildCurrentBaselineProjection``
+aus ``ares-main-12.js`` nach ``ist-projection-gate.js`` verlegt und dort um die
+Zielabfluesse des Servers ergaenzt (IST-Vergleichslinie auf derselben Basis wie
+der SOLL-Hauptpfad). ``ares-main-12.js`` gesenkt auf 16590/911310;
+``ist-projection-gate.js`` 332/18567 (verlegte Funktion + 21 Zeilen Logik).
+
+A-9 (H-283, Steuerbasis sichtbar): Hinweis ``Steuerbasis: ...`` beim Faecher und
+bei der Zielerreichung; Logik in ``ist-projection-gate.js`` (368/20212), im
+Monolithen nur zwei Aufrufe -- ``ares-main-12.js`` 16592/911456, weiterhin unter
+dem Stand vor A-8 (16612/912640).
 """
 from __future__ import annotations
 
@@ -349,11 +360,11 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-09.js": (4907, 287003),  # K-24: Anteilstext nach ist-projection-basis.js; H-287: Snapshot signiert
     "ares-main-10.js": (197, 10354),
     "ares-main-11.js": (29, 1531),
-    "ares-main-12.js": (16398, 901426),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
+    "ares-main-12.js": (16378, 900242),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
     "aa-chart.js": (316, 20541),
-    "ist-projection-gate.js": (293, 16350),  # K-22: SOLL-Linie nur "verbessert", wenn sie am Ende ueber IST liegt
+    "ist-projection-gate.js": (373, 20611),  # K-22: SOLL-Linie nur "verbessert", wenn sie am Ende ueber IST liegt
     "session-boundary.js": (150, 7494),
     "ist-projection-basis.js": (96, 5247),  # K-24: aresWealthShareText (aus main-09/12)
     "unsaved-changes.js": (82, 4342),

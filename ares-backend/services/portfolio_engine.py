@@ -65,7 +65,7 @@ from services.cashflow_timeline import (
     net_cashflow_series,
     normalize_frequency,
     recurring_net_cashflow_series,
-    totals_for_year,
+    totals_for_year, valuation_year_months,  # H285-01
 )
 from core.fx_freshness import (  # K1 E2E-03
     INPUT_SNAPSHOT_VERSION_FX_EFFECTIVE, fx_freshness_projection_context, predates_fx_effective_hash,
@@ -77,7 +77,7 @@ from services.wealth_cashflows import (
     derive_wealth_cashflows, require_mortgage_interest_rates,  # K1 N-913-01
     amortization_balance_series,
     mortgage_amortization_adjustment_series,
-    mortgage_interest_adjustment_series,
+    mortgage_interest_adjustment_series, amortized_principal_rappen,  # H285-01 Auflage 15.12.
 )
 from services.wealth_position_semantics import (
     WealthPositionSemanticsError,
@@ -1032,6 +1032,7 @@ def _build_external_foundation_projection(
         outstanding, pledged = amortization_balance_series(
             amortization_mode, value, amortization, horizon=horizon,
             start_year=start_year, retirement_year=getattr(mandate, "retirement_year", None),
+            first_year_months=valuation_year_months(start_year),  # H285-01: Stichtagsjahr anteilig
         )
         for year in range(horizon + 1):
             liability_series[year] += outstanding[year]
@@ -1571,7 +1572,7 @@ from services.portfolio_engine_cma import (  # noqa: F401,E402
 from services.portfolio_engine_mc_simulation import (  # noqa: F401,E402
     _annualized_return_bps,
     _apply_cashflow_to_bucket_values,
-    _build_simulation_payload,
+    _build_simulation_payload, build_deterministic_projection,  # A-8
     _conditional_percentile_average,
     _goal_duration_years,
     dated_goal_calendar_buckets,
@@ -2375,7 +2376,7 @@ def _load_allocation_inputs(
         projection_years,
         cashflow_totals["year"],
         fx_source=fx_source,
-        target_currency=target_currency,
+        target_currency=target_currency, first_year_months=valuation_year_months(cashflow_totals["year"]),  # H285-01
     )
     if any(_mortgage_interest_adj):
         cashflow_projection_series_rappen = [
@@ -2393,7 +2394,7 @@ def _load_allocation_inputs(
         all_positions,
         projection_years, start_year=cashflow_totals["year"], retirement_year=getattr(mandate, "retirement_year", None),
         fx_source=fx_source,
-        target_currency=target_currency,
+        target_currency=target_currency, first_year_months=valuation_year_months(cashflow_totals["year"]),  # H285-01
     )
     if any(_mortgage_amortization_adj):
         cashflow_projection_series_rappen = [
@@ -3847,7 +3848,9 @@ def generate_target_allocation(
         sub_allocations,
         cma, reasoning,
     )
-    simulation = _build_simulation_payload(
+    wealth_tax_contract = report_wealth_tax_contract(mandate, current_replaced_tax_series_rappen=initially_replaced_tax_projection,  # A-4
+                                                     target_replaced_tax_series_rappen=effective_tax_projection if initially_replaced_tax_projection else None)
+    simulation, goal_scope_projection = build_deterministic_projection(  # A-8: Hauptpfad = Plan-Scope + Steuer
         advisory_summary=advisory_summary,
         cashflow_projection_series_rappen=cashflow_projection_series_rappen,
         cma=cma,
@@ -3861,7 +3864,7 @@ def generate_target_allocation(
         total_summary=total_summary,
         total_liabilities_rappen=total_liabilities_rappen,
         external_foundation_projection=external_foundation_projection,
-        reserve_release_series_rappen=reserve_ledger.release_series_rappen,
+        reserve_ledger=reserve_ledger, goals=goals, goal_inflation_series_bps=goal_inflation_series_bps, wealth_tax_contract=wealth_tax_contract,
     )
     goal_analysis = _build_goal_analysis(
         goals=goals,
@@ -3876,11 +3879,7 @@ def generate_target_allocation(
         expected_death_year_offset=_expected_death_year_offset_from_mandate(
             mandate, run_context=run_context,
         ),
-        advisory_path_series_rappen=simulation["target_mix_series_rappen"],
-        total_path_series_rappen=simulation[
-            "total_mix_target_series_rappen"
-        ],
-        reserve_ledger=reserve_ledger,
+        scope_projection=goal_scope_projection, reserve_ledger=reserve_ledger,  # A-8: Ziel auf seinem Prioritaets-Scope
     )
     monte_carlo = memoized_allocation_monte_carlo(  # CCX-P3-FX: ein Lauf je Eingabestand
         advisory_summary=advisory_summary,
@@ -3902,9 +3901,8 @@ def generate_target_allocation(
         total_summary=total_summary,
         total_liabilities_rappen=total_liabilities_rappen,
         external_foundation_projection=external_foundation_projection,
-        reserve_release_series_rappen=reserve_ledger.release_series_rappen,
-        wealth_tax_contract=report_wealth_tax_contract(mandate, current_replaced_tax_series_rappen=initially_replaced_tax_projection,  # A-4
-                                                       target_replaced_tax_series_rappen=effective_tax_projection if initially_replaced_tax_projection else None),
+        reserve_ledger=reserve_ledger,  # A-7: Freigaben je Ziel fuer die Scope-Pfade
+        wealth_tax_contract=wealth_tax_contract,
     )
     # RISK-FALLBACK-CONTEXT-001: EIN Wert fuer die Methode, die diese
     # Allokation erzeugt hat -- er geht sowohl in die Modellbasis hier als
@@ -5630,7 +5628,7 @@ def build_target_payload_from_allocation(
         projection_years,
         cashflow_totals["year"],
         fx_source=fx_source,
-        target_currency=target_currency,
+        target_currency=target_currency, first_year_months=valuation_year_months(cashflow_totals["year"]),  # H285-01
     )
     if any(_mortgage_interest_adj):
         cashflow_projection_series_rappen = [
@@ -5641,7 +5639,7 @@ def build_target_payload_from_allocation(
         all_positions,
         projection_years, start_year=cashflow_totals["year"], retirement_year=getattr(mandate, "retirement_year", None),
         fx_source=fx_source,
-        target_currency=target_currency,
+        target_currency=target_currency, first_year_months=valuation_year_months(cashflow_totals["year"]),  # H285-01
     )
     if any(_mortgage_amortization_adj):
         cashflow_projection_series_rappen = [
@@ -5974,7 +5972,9 @@ def build_target_payload_from_allocation(
         sub_allocations,
         cma,
     )
-    simulation = _build_simulation_payload(
+    wealth_tax_contract = report_wealth_tax_contract(mandate, target_replaced_tax_series_rappen=rebuild_effective_tax_projection, current_replaced_tax_series_rappen=_project_estimated_wealth_tax_cashflow(  # A-4
+        mandate, _tax_removal_wealth_basis_rappen(advisory_wealth_rappen, total_wealth_rappen), len(cashflow_projection_series_rappen), start_year=cashflow_totals["year"], inflation_series_bps=cf_inflation_series_bps, fx_source=fx_source, target_currency=target_currency))
+    simulation, goal_scope_projection = build_deterministic_projection(  # A-8: Hauptpfad = Plan-Scope + Steuer
         advisory_summary=advisory_summary,
         cashflow_projection_series_rappen=cashflow_projection_series_rappen,
         cma=cma,
@@ -5988,7 +5988,7 @@ def build_target_payload_from_allocation(
         total_summary=total_summary,
         total_liabilities_rappen=total_liabilities_rappen,
         external_foundation_projection=external_foundation_projection,
-        reserve_release_series_rappen=reserve_ledger.release_series_rappen,
+        reserve_ledger=reserve_ledger, goals=goals, goal_inflation_series_bps=goal_inflation_series_bps, wealth_tax_contract=wealth_tax_contract,
     )
     goal_analysis = _build_goal_analysis(
         goals=goals,
@@ -6003,11 +6003,7 @@ def build_target_payload_from_allocation(
         expected_death_year_offset=_expected_death_year_offset_from_mandate(
             mandate
         ),
-        advisory_path_series_rappen=simulation["target_mix_series_rappen"],
-        total_path_series_rappen=simulation[
-            "total_mix_target_series_rappen"
-        ],
-        reserve_ledger=reserve_ledger,
+        scope_projection=goal_scope_projection, reserve_ledger=reserve_ledger,  # A-8: Ziel auf seinem Prioritaets-Scope
     )
     monte_carlo = memoized_allocation_monte_carlo(  # CCX-P3-FX: ein Lauf je Eingabestand
         advisory_summary=advisory_summary,
@@ -6029,9 +6025,8 @@ def build_target_payload_from_allocation(
         total_summary=total_summary,
         total_liabilities_rappen=total_liabilities_rappen,
         external_foundation_projection=external_foundation_projection,
-        reserve_release_series_rappen=reserve_ledger.release_series_rappen,
-        wealth_tax_contract=report_wealth_tax_contract(mandate, target_replaced_tax_series_rappen=rebuild_effective_tax_projection, current_replaced_tax_series_rappen=_project_estimated_wealth_tax_cashflow(  # A-4
-            mandate, _tax_removal_wealth_basis_rappen(advisory_wealth_rappen, total_wealth_rappen), len(cashflow_projection_series_rappen), start_year=cashflow_totals["year"], inflation_series_bps=cf_inflation_series_bps, fx_source=fx_source, target_currency=target_currency)),
+        reserve_ledger=reserve_ledger,  # A-7: Freigaben je Ziel fuer die Scope-Pfade
+        wealth_tax_contract=wealth_tax_contract,
     )
     stored_optimizer_mode = str(
         getattr(allocation, "optimization_method", None) or "house_matrix"

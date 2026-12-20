@@ -141,7 +141,7 @@ def _group_paid(goals, *, deficit: int, order=None) -> dict[str, int]:
     """Bezahlter Betrag je Ziel einer Gleichrang-Gruppe im Jahr 2026, wenn der
     Scope-Pfad nach der Faelligkeit ``deficit`` Rappen im Minus steht."""
     ordered = list(goals) if order is None else [goals[i] for i in order]
-    _scopes, plan = _goal_scope_outflow_plan(
+    _scopes, plan, *_excluded = _goal_scope_outflow_plan(  # A-7: dritter Rueckgabewert
         ordered, start_year=2026, horizon_years=1, inflation_series_bps=[0],
     )
     columns = [[0], [-deficit]]

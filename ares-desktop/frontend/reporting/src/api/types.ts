@@ -539,6 +539,12 @@ export interface MonteCarloPaths {
   /** SIM-HORIZON-FROM-RISK-PROFILE-001: bestimmende Groesse des Horizonts. */
   horizon_note?: string;
   /**
+   * A-9 (H-283): Steuerbasis der Pfadsimulation (reporting.tax_disclosure der
+   * Modellbasis). Nur gesetzt, wenn Faecher und Zielerreichung nach der
+   * modellierten Vermoegenssteuer gerechnet sind.
+   */
+  tax_disclosure?: string;
+  /**
    * G7 N4: Waehrung der Pfadwerte. Startvermoegen und Netto-Cashflow sind
    * Rohsummen ohne FX; nur bei einheitlicher Datensatzwaehrung gesetzt, sonst null.
    */
