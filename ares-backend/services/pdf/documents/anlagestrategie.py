@@ -6,11 +6,11 @@ Spec: docs/planning/2026-05-17-sprint-11-pdf-replikation.md
 from __future__ import annotations
 
 from reportlab.lib.units import mm
-from reportlab.platypus import PageBreak, Paragraph, Spacer, Table, TableStyle
+from reportlab.platypus import KeepTogether, PageBreak, Paragraph, Spacer, Table, TableStyle
 
 from services.pdf.base import AnlagestrategieData, PDFContext
 from services.pdf.provisional_notice import make_provisional_notice_flowables
-from services.pdf.styles import PAGE_SIZE
+from services.pdf.styles import FONT_BOLD, FONT_DEFAULT, PAGE_SIZE
 from services.pdf.components.band_deviation import make_band_deviation_section
 from services.pdf.components.cover import make_cover_page, make_section_cover
 from services.pdf.components.effektives_portfolio import make_effektives_portfolio_section
@@ -20,7 +20,7 @@ from services.pdf.components.goal_achievability import (
     make_plan_solvency_line,
     make_limiting_factor_line,
 )
-from services.pdf.components.header import make_banner_header
+from services.pdf.components.header import _esc, make_banner_header
 from services.pdf.components.produkte import make_produkte_section
 from services.pdf.components.risiko_metriken import make_risiko_metriken_section
 from services.pdf.components.risikoprofil_box import make_risikoprofil_box
@@ -619,7 +619,7 @@ def _build_anlagestrategie_flowables_template_order(
             flowables.append(make_sollist_section_title())
             flowables.extend(sollist_goals)
     else:
-        empty_section("Zielerreichung", "Noch keine Zielerreichungsanalyse gespeichert.")
+        flowables.append(_goal_analysis_unavailable_section(styles))
     flowables.extend(_make_strategy_reasoning_section(data, styles))
     flowables.append(PageBreak())
 
@@ -990,6 +990,38 @@ def _preference_cell_style(is_header: bool):
         leading=max(size + 3, 10),
         spaceAfter=0,
     )
+
+
+# H-291 §4 (Codex, pdf_reports.py:1209-1250): der Bericht hat fuer die
+# Zielanalyse keine persistierte Quelle mit Fehlbetrag, Waehrung, Stand und
+# Bezugsgroesse (GOAL-ANALYSIS-PDF-DEAD-SOURCE-001; goal_achievability_json
+# traegt keinen Fehlbetrag). Eine leere Zielanalyse ist weder "Fehlbetrag 0"
+# noch "gedeckt" -- sie wird offen als nicht verfuegbar ausgewiesen, statt
+# auf eine Neuberechnung zu verweisen, die den Abschnitt nie fuellt.
+GOAL_ANALYSIS_UNAVAILABLE_TITLE = "Zielanalyse in diesem Bericht nicht verfügbar"
+GOAL_ANALYSIS_UNAVAILABLE_REASON = (
+    "Für diesen Bericht ist keine Zielanalyse mit Fehlbetrag, Währung, Stand "
+    "und Bezugsgrösse gespeichert. Der Bericht weist deshalb weder einen "
+    "Fehlbetrag noch eine Deckung der Ziele aus; das Fehlen dieser Angabe "
+    "bedeutet nicht, dass die Ziele erreicht werden."
+)
+
+
+def _goal_analysis_unavailable_section(styles):
+    """Abschnitt "Zielerreichung" ohne Zielanalyse: offen, nicht als Nullwert."""
+    return KeepTogether([
+        Paragraph(
+            f'<font color="#475569" size="9"><b>{_esc("Zielerreichung").upper()}</b></font>',
+            styles["section_title"],
+        ),
+        Paragraph(
+            f'<font name="{FONT_BOLD}" size="9" color="#0f172a">'
+            f'{_esc(GOAL_ANALYSIS_UNAVAILABLE_TITLE)}.</font> '
+            f'<font name="{FONT_DEFAULT}" size="9" color="#334155">'
+            f'{_esc(GOAL_ANALYSIS_UNAVAILABLE_REASON)}</font>',
+            styles["body"],
+        ),
+    ])
 
 
 def _section_title_with_fallback(title: str, fallback_text: str, styles):
