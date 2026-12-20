@@ -31,7 +31,7 @@ Idempotent: ein vorhandener gleichnamiger Index (z.B. die fruehere globale
 Definition) wird ersetzt, nicht doppelt angelegt.
 
 Revision ID: a8c4e1f7d2b9
-Revises: f4b8d2a6c9e3
+Revises: c25e7a3d9b16
 Create Date: 2026-12-20
 """
 from __future__ import annotations
@@ -45,7 +45,7 @@ from services.tenant_context import BYPASS_GUC
 
 
 revision: str = "a8c4e1f7d2b9"
-down_revision: Union[str, Sequence[str], None] = "f4b8d2a6c9e3"
+down_revision: Union[str, Sequence[str], None] = "c25e7a3d9b16"  # Integration: hinter K-25c
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

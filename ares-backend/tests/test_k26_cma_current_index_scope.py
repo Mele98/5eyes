@@ -39,7 +39,7 @@ from h10_support import alembic_cfg, assert_single_head_contains  # noqa: E402
 from services.jurisdiction.resolve import is_current_cma_name_violation  # noqa: E402
 
 REVISION = "a8c4e1f7d2b9"
-PREVIOUS = "f4b8d2a6c9e3"
+PREVIOUS = "c25e7a3d9b16"  # Integration: hinter K-25c (MWST-Status der Firma)
 TABLE = "capital_market_assumptions"
 NOW = "2026-12-20T10:00:00.000Z"
 LIVE = "is_current = 1 AND deleted_at IS NULL"

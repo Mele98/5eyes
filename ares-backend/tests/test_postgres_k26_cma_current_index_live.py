@@ -51,7 +51,7 @@ if str(BACKEND_ROOT) not in sys.path:
 from services.jurisdiction.resolve import is_current_cma_name_violation  # noqa: E402
 
 REVISION = "a8c4e1f7d2b9"
-PREVIOUS = "f4b8d2a6c9e3"
+PREVIOUS = "c25e7a3d9b16"  # Integration: hinter K-25c (MWST-Status der Firma)
 TABLE = "capital_market_assumptions"
 GLOBAL_INDEX = "ux_cma_one_current"
 TENANT_INDEX = "ux_cma_one_current_tenant"
