@@ -265,6 +265,11 @@ beim Einfuehren, Toleranz 0).
 H-226 B3c v2: Inline-Handler als ``x-<ereignis>``-Attribute (Verteiler
 ``ares-actions.js``), Intro-Stile als Teil ``intro-screen.css`` (62/6839).
 Monolith gesenkt auf 3703/340939; alle geschrumpften Teile auf den neuen Stand gesenkt.
+
+H-292 (Owner 2026-12-21): Cashflow-Schritt ohne SOLL-Kurve und SOLL-Kennzahlen
+(Kacheln Verbessert/CAGR Zielpfad/Mehrwert und Zeile optimierte Renditen
+entfernt). Monolith gesenkt auf 3693/339248; ist-projection-gate.js 164/8996,
+ist-projection-basis.js 86/4570, ares-main-12.js 16611/912567 (gemessen).
 """
 from __future__ import annotations
 
@@ -273,9 +278,9 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MONOLITH = REPO_ROOT / "ares-desktop" / "frontend" / "ares.html"
 
-MONOLITH_MAX_LINES = 3703
+MONOLITH_MAX_LINES = 3693
 TOLERANCE_LINES = 0
-MONOLITH_MAX_BYTES = 340939
+MONOLITH_MAX_BYTES = 339248
 TOLERANCE_BYTES = 0
 
 # Ausgelagerte Teile: Dateiname -> (max. Zeilen, max. Bytes LF-normalisiert).
@@ -293,13 +298,13 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-09.js": (4937, 288120),
     "ares-main-10.js": (197, 10354),
     "ares-main-11.js": (29, 1531),
-    "ares-main-12.js": (16612, 912640),
+    "ares-main-12.js": (16611, 912567),
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
     "aa-chart.js": (316, 20541),
-    "ist-projection-gate.js": (288, 15951),
+    "ist-projection-gate.js": (164, 8996),
     "session-boundary.js": (150, 7494),
-    "ist-projection-basis.js": (87, 4627),
+    "ist-projection-basis.js": (86, 4570),
     "unsaved-changes.js": (82, 4342),
     "goal-review-runtime.js": (1561, 83798),
     "client-compliance.js": (469, 29956),

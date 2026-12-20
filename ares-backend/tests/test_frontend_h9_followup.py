@@ -159,23 +159,25 @@ def _n():
     return "charts.ist.data.datasets.length"
 
 
-def test_server_rejects_strategy_changed_elsewhere_curve_disappears():
+def test_server_rejects_strategy_changed_elsewhere_marks_it_stale():
     out = _gate(
         "updateProjectionChartsFromSimulation(ALLOC);var before=" + _n() + ";"
         "SERVER.mode='409';var p=recheckIstProjectionWithServer();var during=" + _n() + ";"
         "return p.then(function(r){return {before:before,during:during,result:r,after:" + _n() + ","
         "dirty:calls.dirty.length,valid:istProjectionStrategyValid()};});"
     )
-    assert out == {"before": 2, "during": 1, "result": "invalid", "after": 1, "dirty": 1, "valid": False}
+    # H-292: der Cashflow-Schritt zeigt ohnehin nur IST (vorher before=2).
+    assert out == {"before": 1, "during": 1, "result": "invalid", "after": 1, "dirty": 1, "valid": False}
 
 
-def test_server_confirms_same_strategy_curve_returns_after_check():
+def test_server_confirms_same_strategy_and_chart_stays_ist_only():
     out = _gate(
         "updateProjectionChartsFromSimulation(ALLOC);"
         "var p=recheckIstProjectionWithServer();var during=" + _n() + ";"
-        "return p.then(function(r){return {during:during,result:r,after:" + _n() + "};});"
+        "return p.then(function(r){return {during:during,result:r,after:" + _n() + ",valid:istProjectionStrategyValid()};});"
     )
-    assert out == {"during": 1, "result": "ok", "after": 2}
+    # H-292: auch nach bestaetigter Strategie keine SOLL-Linie (vorher after=2).
+    assert out == {"during": 1, "result": "ok", "after": 1, "valid": True}
 
 
 def test_network_or_server_error_fails_closed_without_marking_dirty():
@@ -229,15 +231,15 @@ def test_init_charts_has_no_invented_ist_path():
 # N-892-04: IST-Horizont unabhaengig vom Strategie-Zustand
 # ---------------------------------------------------------------------------
 
-def test_ist_line_keeps_full_ist_horizon_with_strategy_and_soll_ends_with_simulation():
+def test_ist_line_keeps_full_ist_horizon_with_strategy_and_no_soll_line():
     out = _gate(
         "IST_LABELS=['2026','2027','2028','2029','2030','2031'];"
         "updateProjectionChartsFromSimulation(ALLOC);var c=charts.ist.data;"
-        "return {labels:c.labels,ist:c.datasets[0].data.length,soll:c.datasets[1].data};"
+        "return {labels:c.labels,ist:c.datasets[0].data.length,series:c.datasets.length};"
     )
     assert out["labels"] == ["2026", "2027", "2028", "2029", "2030", "2031"]
     assert out["ist"] == 6
-    assert out["soll"][:4] == [100400, 106404, 112408, 118412] and out["soll"][4:] == [None, None]
+    assert out["series"] == 1  # H-292: keine SOLL-Linie im Cashflow-Schritt
 
 
 def test_ist_horizon_identical_without_and_with_strategy():
@@ -252,21 +254,13 @@ def test_ist_horizon_identical_without_and_with_strategy():
     assert out["without"] == out["with"] == ["2026", "2027", "2028", "2029", "2030", "2031"]
 
 
-def test_tiles_name_their_year_and_ist_tile_is_stable():
-    out = _gate(
-        "IST_LABELS=['2026','2027','2028','2029','2030','2031'];"
-        "renderIstStrategyOverview(ALLOC);"
-        "var t=function(id){return document.getElementById(id).textContent;};"
-        "var withS={ist:t('ub-ist-terminal'),optL:t('ub-opt-terminal-label'),"
-        "deltaL:t('ub-delta-terminal-label'),note:t('ub-projection-note')};"
-        "strategyState.risk=null;charts.ist.data.labels=IST_LABELS.slice();renderIstStrategyOverview(ALLOC);"
-        "return {withS:withS,optL:t('ub-opt-terminal-label')};"
-    )
-    w = out["withS"]
-    assert w["ist"] == "CHF 525'000"  # IST am IST-Horizontende (2031 = Ende 2030), nicht am Simulationsende
-    assert w["optL"] == "Verbessert Ende 2028" and w["deltaL"] == "Mehrwert Ende 2028"
-    assert w["note"].startswith("Bis Ende 2030 ") and "bis Ende 2028" in w["note"]
-    assert out["optL"] == "Verbessert"
+def test_cashflow_tiles_are_ist_only():
+    """H-292: im Cashflow-Schritt nur IST-Kacheln (Ist Terminal, Ø Rendite
+    Mix); Verbessert/Mehrwert/CAGR Zielpfad entfallen samt Beschriftungslogik."""
+    src = html()
+    assert 'id="ub-ist-terminal"' in src and 'id="ub-cagr-ist"' in src
+    for gone in ('id="ub-opt-terminal', 'id="ub-delta-terminal', 'id="ub-cagr-opt"', "function setIstTileLabels("):
+        assert gone not in src, gone
 
 
 def test_note_names_last_cashflow_year_not_the_valuation_label():

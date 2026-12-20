@@ -740,7 +740,7 @@ body{font-family:var(--f-s);}</style>
           <div>
             <div class="card mb">
               <div class="chd" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
-                <div><span class="cht">Vermögensentwicklung</span><span style="font-size:12px;color:var(--n4);margin-left:8px">Ist-Situation vs. verbesserte Situation</span></div>
+                <div><span class="cht">Vermögensentwicklung</span><span style="font-size:12px;color:var(--n4);margin-left:8px">Ist-Situation ohne Optimierung</span></div>
                 <!-- Sprint 2026-06-09: Berater-Override fuer Projektions-Horizont.
                      Default Auto = projectionHorizonYears Cascade (Sim>Risk>40).
                      Bei Override wird Cashflow-Projection neu mit dem Wert geladen
@@ -778,21 +778,11 @@ body{font-family:var(--f-s);}</style>
                 </div>
               </div>
               <div class="cbody">
-                <div id="ub-projection-note" style="font-size:12px;color:var(--warn);background:var(--warn-lt);border:1px solid rgba(146,64,14,0.12);border-radius:var(--r);padding:7px 9px;margin-bottom:10px">Ist-Situation ohne Optimierung. Sobald eine Strategie berechnet ist, wird hier direkt der verbesserte Zielpfad gegenübergestellt.</div>
-                <div class="chart-lg"><canvas id="ch-ist" role="img" aria-label="Vermögensentwicklung Gesamtvermögen: IST-Situation; verbesserte Situation erst mit gültiger Anlagestrategie"></canvas></div>
-                <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:9px;padding-top:10px;border-top:1px solid var(--b1);margin-top:10px">
+                <div id="ub-projection-note" style="font-size:12px;color:var(--warn);background:var(--warn-lt);border:1px solid rgba(146,64,14,0.12);border-radius:var(--r);padding:7px 9px;margin-bottom:10px">Ist-Situation ohne Optimierung. Die Anlagestrategie wird erst in der Asset Allokation hergeleitet und dort mit dieser Ausgangslage verglichen.</div>
+                <div class="chart-lg"><canvas id="ch-ist" role="img" aria-label="Vermögensentwicklung Gesamtvermögen: IST-Situation ohne Optimierung"></canvas></div>
+                <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:9px;padding-top:10px;border-top:1px solid var(--b1);margin-top:10px">
                   <div><div style="font-size:12px;text-transform:uppercase;letter-spacing:0.07em;color:var(--n4);margin-bottom:2px" id="ub-ist-terminal-label">Ist Terminal</div><div id="ub-ist-terminal" style="font-family:var(--f-d);font-size:15px;color:var(--warn)">—</div></div>
-                  <div><div style="font-size:12px;text-transform:uppercase;letter-spacing:0.07em;color:var(--n4);margin-bottom:2px" id="ub-opt-terminal-label">Verbessert</div><div id="ub-opt-terminal" style="font-family:var(--f-d);font-size:15px;color:var(--pos)">—</div></div>
                   <div><div style="font-size:12px;text-transform:uppercase;letter-spacing:0.07em;color:var(--n4);margin-bottom:2px">Ø Rendite Mix</div><div id="ub-cagr-ist" style="font-family:var(--f-d);font-size:15px">—</div></div>
-                  <div><div style="font-size:12px;text-transform:uppercase;letter-spacing:0.07em;color:var(--n4);margin-bottom:2px">CAGR Zielpfad</div><div id="ub-cagr-opt" style="font-family:var(--f-d);font-size:15px">—</div></div>
-                  <div><div style="font-size:12px;text-transform:uppercase;letter-spacing:0.07em;color:var(--n4);margin-bottom:2px" id="ub-delta-terminal-label">Mehrwert</div><div id="ub-delta-terminal" style="font-family:var(--f-d);font-size:15px;color:var(--pos)">—</div></div>
-                </div>
-                <!-- Referenz-Paritaet: beide Kurven zeigen Gesamtvermoegen; die Optimierung
-                     wirkt auf den Beratungsteil. Hier die zwei Renditesaetze explizit. -->
-                <div style="margin-top:9px;padding-top:9px;border-top:1px solid var(--b1);font-size:12px;color:var(--n5);display:flex;gap:18px;flex-wrap:wrap;align-items:baseline">
-                  <span style="text-transform:uppercase;letter-spacing:0.06em;color:var(--n4);font-size:12px">Erwartete Rendite p.a.</span>
-                  <span><strong id="ub-return-rein" style="font-family:var(--f-d);font-size:13px;color:var(--n8)">–</strong> Reinvermögen (gesamt)</span>
-                  <span><strong id="ub-return-beratung" style="font-family:var(--f-d);font-size:13px;color:var(--pos)">–</strong> Beratungsvermögen (optimiert)</span>
                 </div>
               </div>
             </div>

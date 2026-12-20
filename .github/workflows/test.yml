@@ -1219,6 +1219,15 @@ jobs:
         run: |
           python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/ux-l0             --startup-timeout 300 --test-timeout 300 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_ux_l0_step_states.py -p no:xdist -rs --tb=short
 
+      # H-292 (Owner 2026-12-21): «Cashflow & Ziele» zeigt nur die IST-Situation,
+      # auch mit gueltiger Strategie (SOLL erst in der Asset Allokation).
+      - name: Cashflow-Schritt nur IST (H-292, Playwright Pflicht)
+        working-directory: ares-backend
+        env:
+          ARES_REQUIRE_PLAYWRIGHT: "1"
+        run: |
+          python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/h292-cf             --startup-timeout 300 --test-timeout 300 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_h292_cf_ist_only_ui.py -p no:xdist -rs --tb=short
+
       - name: Upload vitest log on failure
         if: failure()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

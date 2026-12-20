@@ -43,7 +43,6 @@ function istProjectionRerender(){
   if(typeof refreshBaselineChartFromClientDataForced==='function')refreshBaselineChartFromClientDataForced();
   if(typeof istProjectionStrategyValid==='function'&&istProjectionStrategyValid()&&typeof strategyState!=='undefined'&&strategyState){
     updateProjectionChartsFromSimulation(strategyState.allocation);
-    renderIstStrategyOverview(strategyState.allocation);
   }
 }
 async function ensureIstProjectionBasis(){

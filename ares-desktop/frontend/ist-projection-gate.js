@@ -1,14 +1,14 @@
-// H9 (Owner-UX 2026-11-08): Vermoegensentwicklung "heute" (Cashflow-Schritt,
-// Grafik #ch-ist) zeigt die verbesserte/optimierte Kurve NUR, wenn fuer das
-// Mandat eine gueltige, nicht veraltete Strategie existiert:
-//   - berechnete Soll-Allokation mit Simulation (strategyState.allocation),
-//   - aktuelles, strategietaugliches Risikoprofil (strategyState.risk),
-//   - kein offener Stale-Hinweis (dirty + staleNotice wie das AA-Badge),
-//   - H9 Nachtrag N-892-01: der Server bestaetigt beim Oeffnen der Seite und
-//     beim Zurueckkehren ins Fenster, dass genau diese Soll-Allokation noch
-//     die aktuelle ist (waehrend der Pruefung und bei Fehler: nur IST).
-// Ohne Strategie nur die IST-Entwicklung; keine Annahmen erfinden (kein
-// Default-Profil, keine pauschale Mehrrendite). Ausgelagerter Monolith-Teil
+// H9 (Owner-UX 2026-11-08) / H-292 (Owner 2026-12-21): Vermoegensentwicklung
+// "heute" (Cashflow-Schritt, Grafik #ch-ist) zeigt NUR die IST-Situation:
+// wie sich das Gesamtvermoegen ohne Optimierung entwickelt (Ausgangslage).
+// Methodik (Kundenreise Stammdaten -> Cashflows & Ziele -> Risikoprofil ->
+// Asset Allokation -> Portfolio): die SOLL-Situation wird erst in der Asset
+// Allokation hergeleitet und dort verglichen -- im Cashflow-Schritt also keine
+// SOLL-/verbesserte Kurve, keine SOLL-Legende und keine SOLL-Kennzahl, auch
+// nicht mit gueltiger Strategie (H9 zeigte sie dann noch; vom Owner verworfen).
+// Die Strategie-Gueltigkeit (H9 N-892-01: Server bestaetigt die Soll-Allokation
+// beim Oeffnen der Seite und beim Zurueckkehren ins Fenster) bleibt fuer die
+// Projektionen der Asset Allokation erhalten. Ausgelagerter Monolith-Teil
 // (Bundle, Budget, Verbots-Guards); nutzt die globalen Helfer des Monolithen,
 // die erst beim Aufruf aufgeloest werden.
 var istServerCheck={mid:null,pending:false,invalidId:null,seq:0};
@@ -48,10 +48,9 @@ function projectionEndOfYearText(label){
   return isFinite(year)?'Ende '+String(year-1):String(label==null?'':label);
 }
 // H9 Nachtrag N-892-04: die IST-Linie folgt immer dem IST-Horizont
-// (Lebensende bzw. letzter Cashflow, Berater-Override vorrangig) -- mit und
-// ohne Strategie gleich. Die verbesserte Linie existiert nur, soweit die
-// Strategie-Simulation reicht; danach endet sie (keine Extrapolation).
-function renderIstProjectionChart(targetSeries,advisoryCurrentSeries,simLabels){
+// (Lebensende bzw. letzter Cashflow, Berater-Override vorrangig).
+// H-292: nur die IST-Linie; eine SOLL-/verbesserte Linie gibt es hier nicht.
+function renderIstProjectionChart(){
   var c=(typeof charts!=='undefined'&&charts)?charts.ist:null;
   if(!c||!c.data)return;
   if(typeof ensureIstProjectionBasis==='function')ensureIstProjectionBasis(); // H9 Nachtrag 2
@@ -73,125 +72,30 @@ function renderIstProjectionChart(targetSeries,advisoryCurrentSeries,simLabels){
   ds.aresCurrency=total.currency;  // G7 N4 (RC-CH-1 Teil 2b): Tooltip-Waehrung je Reihe
   ds.tension=0;
   ds.stepped=false;
-  // "verbesserte Situation" = Gesamt_IST(t) + (advisory_SOLL(t) - advisory_IST(t))
-  // auf DERSELBEN Gesamtvermoegens-Basis (bei t=0 identisch).
-  if(Array.isArray(targetSeries)&&targetSeries.length&&Array.isArray(advisoryCurrentSeries)&&advisoryCurrentSeries.length&&istProjectionStrategyValid()){
-    var simIndex={};
-    (Array.isArray(simLabels)?simLabels:[]).forEach(function(l,i){simIndex[String(l)]=i;});
-    var improved=labels.map(function(l,i){
-      var j=Object.prototype.hasOwnProperty.call(simIndex,String(l))?simIndex[String(l)]:(Array.isArray(simLabels)&&simLabels.length?-1:i);
-      if(j<0||j>=targetSeries.length||j>=advisoryCurrentSeries.length||i>=totalSeries.length)return null;
-      return Math.round(Number(totalSeries[i]||0)+(Number(targetSeries[j]||0)-Number(advisoryCurrentSeries[j]||0)));
-    });
-    c.data.datasets[1]={
-      label:'Verbesserte Situation (SOLL)',
-      data:improved,
-      aresCurrency:sameCcy(total.currency,appCurrency()),  // G7 N4: nur bei gleicher Waehrung
-      borderColor:sollColor(),
-      backgroundColor:sollColor(0.06),
-      _sollTone:{border:null,bg:0.06},
-      borderWidth:2,
-      borderDash:[5,4],
-      pointRadius:0,
-      pointHoverRadius:4,
-      fill:false,
-      spanGaps:false,
-      tension:0,
-      stepped:false
-    };
-    if(c.options&&c.options.plugins&&c.options.plugins.legend){
-      c.options.plugins.legend.display=true;
-      if(!c.options.plugins.legend.labels)c.options.plugins.legend.labels={};
-      c.options.plugins.legend.labels.boxWidth=18;
-      c.options.plugins.legend.labels.font={size:9};
-    }
-  }
+  if(c.options&&c.options.plugins&&c.options.plugins.legend)c.options.plugins.legend.display=false;
   applyDepletionMarkerToDataset(ds,total);
   syncIstProjectionAxisScale();
   refreshIstGoalMarkers();
   c.update();
-}
-// Die IST-Kachel behaelt ihre Beschriftung (Cashflow-Layout: "Aktuelle
-// Prognose"); ihr Jahr nennt der Hinweis ("Bis Ende ..."). Verbessert/Mehrwert
-// nennen das Vergleichsjahr, weil es vom IST-Horizontende abweichen kann.
-function setIstTileLabels(cmpEnd){
-  setText('ub-opt-terminal-label',cmpEnd?'Verbessert '+cmpEnd:'Verbessert');
-  setText('ub-delta-terminal-label',cmpEnd?'Mehrwert '+cmpEnd:'Mehrwert');
-}
-// Kennzahlen unter der Grafik (Reinvermoegen/Beratungsvermoegen optimiert) und
-// die Uebersichts-Kachel "Strategie-Mehrwert" -- nur mit gueltiger Strategie.
-// "Ist" bezieht sich wie die Linie immer auf das IST-Horizontende; "Verbessert"
-// und "Mehrwert" vergleichen am Ende der Strategie-Simulation (gleiches Jahr).
-function renderIstStrategyOverview(result){
-  if(!istProjectionStrategyValid()||!result){
-    renderIstWithoutStrategy();
-    return;
-  }
-  var full=buildCurrentWealthProjection('total',null,null);
-  if(full.unavailable){renderIstWithoutStrategy();return;}
-  var sim=simulationPayload(result);
-  var years=sim&&sim.year_labels?sim.year_labels.length-1:null;
-  var labels=sim&&sim.year_labels;
-  var base=buildCurrentWealthProjection('total',years,labels);
-  var improved=buildImprovedTotalProjectionFromStrategy(result,years,labels);
-  var advisoryCagrBps=sim?simulationCagrBps(sim.target_mix_series_rappen):Number(result.expected_return_bps||0);
-  renderOverviewProjectionSummary({
-    currentCurrency:base.currency,
-    targetCurrency:improved.currency,
-    currentProjectedRappen:base.projectedRappen,
-    targetProjectedRappen:improved.projectedRappen,
-    currentRecurringNetCashflowRappen:base.recurringNetCashflowRappen,
-    currentCapitalNetCashflowRappen:base.capitalNetCashflowRappen,
-    currentAnnualNetCashflowRappen:base.annualNetCashflowRappen,
-    currentMixReturnBps:base.expectedReturnBps,
-    currentCagrBps:base.cagrBps,
-    targetCagrBps:improved.cagrBps,
-    horizonLabel:projectionHorizonYearLabel(sim)
-  });
-  var fullLabels=full.labels||[];
-  var istEnd=fullLabels.length?projectionEndOfYearText(fullLabels[fullLabels.length-1]):'';
-  var cmpEnd=projectionHorizonYearLabel(sim);
-  setText('ub-ist-terminal',formatCompactCHF(Number(full.projectedRappen||0)/100,full.currency));
-  setIstTileLabels(cmpEnd);
-  var note=document.getElementById('ub-projection-note');
-  if(note)note.textContent='Bis '+istEnd+' zeigt diese Seite die Ist-Situation des Gesamtvermögens aus heutigem Mix und künftigen Netto-Cashflows. Die verbesserte Situation reicht bis '+cmpEnd+' (Horizont der Strategie-Simulation) und übernimmt nur die optimierte Soll-Allokation auf dem Beratungsvermögen; der holistische Rest bleibt unverändert.';
-  setText('ub-return-rein',fmtPct(Number(improved.cagrBps||0),1));
-  setText('ub-return-beratung',fmtPct(Number(advisoryCagrBps||0),1));
 }
 function renderIstWithoutStrategy(){
   var c=(typeof charts!=='undefined'&&charts)?charts.ist:null;
   var labels=(c&&c.data&&Array.isArray(c.data.labels))?c.data.labels:[];
   var projection=buildCurrentWealthProjection('total',labels.length?labels.length-1:null,labels.length?labels:null);
   renderCurrentWealthOnlyProjectionSummary(projection);
-  setIstTileLabels('');
 }
 // Nach jedem Wechsel des Strategie-Status (syncStrategyStaleView, Hydration,
-// Server-Pruefung): veraltet/fehlend -> Overlay weg + reine IST-Kennzahlen;
-// wieder gueltig -> Overlay und Kennzahlen aus der bestehenden Strategie.
+// Server-Pruefung): die Grafik bleibt IST-only (H-292; eine allenfalls noch
+// vorhandene zweite Reihe wird entfernt) und die Kennzahlen sind IMMER die der
+// IST-Situation (C-892-01/N-892-05: auch ohne bzw. mit neu aufgebauter Grafik).
 function syncIstProjectionStrategyGate(){
   var c=(typeof charts!=='undefined'&&charts)?charts.ist:null;
-  var valid=istProjectionStrategyValid();
-  // N-892-05: auch ohne Grafik (noch nicht/neu aufgebaut) duerfen alte
-  // Strategie-Kennzahlen im ungueltigen Zustand nicht stehen bleiben.
-  if(!c||!c.data){
-    if(!valid)renderIstWithoutStrategy();
-    return;
+  if(istProjectionHasOverlay()){
+    c.data.datasets=c.data.datasets.slice(0,1);
+    if(c.options&&c.options.plugins&&c.options.plugins.legend)c.options.plugins.legend.display=false;
+    c.update();
   }
-  var shown=istProjectionHasOverlay();
-  if(valid&&!shown){
-    updateProjectionChartsFromSimulation(strategyState.allocation);
-    renderIstStrategyOverview(strategyState.allocation);
-  }else if(!valid){
-    // C-892-01 (Codex 61d8d69d): ungueltig -> Kennzahlen/Hinweis IMMER auf
-    // IST zuruecksetzen, auch wenn die Grafik schon kein Overlay mehr hat
-    // (neu aufgebaut, Mandatswechsel); nur das Kuerzen haengt von `shown` ab.
-    if(shown){
-      c.data.datasets=c.data.datasets.slice(0,1);
-      if(c.options&&c.options.plugins&&c.options.plugins.legend)c.options.plugins.legend.display=false;
-      c.update();
-    }
-    renderIstWithoutStrategy();
-  }
+  renderIstWithoutStrategy();
 }
 // H9 Nachtrag N-892-01: Server-Wahrheit statt nur Sitzungs-dirty. Aenderungen
 // ueber einen anderen Kanal (zweiter Berater, anderer Tab, API) machen die
@@ -248,41 +152,13 @@ function renderCurrentWealthOnlyProjectionSummary(projection){
   var horizonLabel=(safeProjection.labels&&safeProjection.labels.length)?projectionEndOfYearText(safeProjection.labels[safeProjection.labels.length-1]):'';
   var unavailableReason=safeProjection.unavailableReason||(safeProjection.unavailable?istProjectionBasisUnavailableReason():'');
   setText('ub-ist-terminal',unavailableReason?'—':formatCompactCHF(Number(safeProjection.projectedRappen||0)/100,safeProjection.currency));
-  setText('ub-opt-terminal','—');
   setText('ub-cagr-ist',unavailableReason?'—':fmtPct((Number(safeProjection.expectedReturnBps||safeProjection.cagrBps||0)),1));
-  setText('ub-cagr-opt','—');
-  setText('ub-delta-terminal','—');
   var note=document.getElementById('ub-projection-note');
   if(note){
     note.style.color='var(--n6)';
     note.style.background='var(--bg)';
     note.style.borderColor='rgba(90,104,120,0.12)';
-    note.textContent=unavailableReason?unavailableReason:(horizonLabel?'Bis '+horizonLabel+' zeigt':'Sobald Vermögen oder Cashflows erfasst sind, zeigt')+' diese Seite die Ist-Situation des Gesamtvermögens aus heutigem Mix und künftigen Netto-Cashflows. Die verbesserte Situation erscheint erst mit gültigem Risikoprofil und berechneter Anlagestrategie.';
+    note.textContent=unavailableReason?unavailableReason:(horizonLabel?'Bis '+horizonLabel+' zeigt':'Sobald Vermögen oder Cashflows erfasst sind, zeigt')+' diese Seite die Ist-Situation des Gesamtvermögens aus heutigem Mix und künftigen Netto-Cashflows, ohne Optimierung. Die Anlagestrategie wird erst in der Asset Allokation hergeleitet und dort mit dieser Ausgangslage verglichen.';
   }
-  setText('ub-return-rein','–');setText('ub-return-beratung','–'); // H9: ohne Strategie keine optimierten Renditen
   // G7 N-894-11: toter Projektions-KPI-Zweig (Uebersichtskachel) entfernt.
-}
-function renderOverviewProjectionSummary(config){
-  var currentProjectedRappen=Number(config&&config.currentProjectedRappen||0);
-  var targetProjectedRappen=Number(config&&config.targetProjectedRappen||0);
-  var currentCagrBps=Number(config&&config.currentCagrBps||0);
-  var targetCagrBps=Number(config&&config.targetCagrBps||0);
-  var currentAnnualNetCashflowRappen=Number(config&&config.currentAnnualNetCashflowRappen||0);
-  var currentMixReturnBps=Number(config&&config.currentMixReturnBps||0);
-  var horizonLabel=String(config&&config.horizonLabel||'Horizontende');
-  // G7 N4: IST/SOLL je in der Waehrung ihrer Quelle; Differenz nur bei gleicher Waehrung.
-  var curCcy=ccyOf(config&&config.currentCurrency),tgtCcy=ccyOf(config&&config.targetCurrency);
-  setText('ub-ist-terminal',formatCompactCHF(currentProjectedRappen/100,curCcy));
-  setText('ub-opt-terminal',formatCompactCHF(targetProjectedRappen/100,tgtCcy));
-  setText('ub-cagr-ist',fmtPct((currentMixReturnBps||currentCagrBps||0),1));
-  setText('ub-cagr-opt',fmtPct((targetCagrBps||0),1));
-  setText('ub-delta-terminal',formatSignedRappen(targetProjectedRappen-currentProjectedRappen,sameCcy(curCcy,tgtCcy)));
-  var note=document.getElementById('ub-projection-note');
-  if(note){
-    note.style.color='var(--n6)';
-    note.style.background='var(--bg)';
-    note.style.borderColor='rgba(90,104,120,0.12)';
-    note.textContent='Bis '+horizonLabel+' zeigt diese Seite die Ist-Situation des Gesamtvermögens aus heutigem Mix und künftigen Netto-Cashflows. Die verbesserte Situation übernimmt nur die optimierte Soll-Allokation auf dem Beratungsvermögen; der holistische Rest bleibt unverändert.';
-  }
-  // G7 N-894-11: toter Projektions-KPI-Zweig entfernt.
 }

@@ -80,11 +80,12 @@ def test_current_charts_always_updated_with_deterministic_series():
     assert pos_advisory >= 0
     # H9 Nachtrag 1 (N-892-04): die Gesamtvermoegens-IST-Linie baut
     # renderIstProjectionChart (ausgelagerter Teil) immer auf dem IST-Horizont,
-    # ebenfalls ohne Pruefung auf sim.
-    assert "renderIstProjectionChart(targetSeries,advisoryCurrentSeries,labels)" in body
+    # ebenfalls ohne Pruefung auf sim. H-292: ohne SOLL-Reihen als Eingabe.
+    assert "renderIstProjectionChart();" in body
     ist = _ist_chart_block()
     assert "var total=buildCurrentWealthProjection('total',null,null);" in ist
-    assert ist.index("ds.data=totalSeries;") < ist.index("istProjectionStrategyValid()")
+    assert "ds.data=totalSeries;" in ist
+    assert "istProjectionStrategyValid()" not in ist and "datasets[1]" not in ist
 
 
 def _ist_chart_block() -> str:
