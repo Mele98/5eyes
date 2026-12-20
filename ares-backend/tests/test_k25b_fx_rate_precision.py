@@ -73,7 +73,8 @@ def session_factory(tmp_path):
 
 @pytest.fixture()
 def client(session_factory):
-    user = User(id="adv-k25b", username="adv-k25b", password_hash="h", full_name="Adv", role="advisor",
+    # Integration K-25b x H285-10: einen Kurs aendert nur ein Admin (FX_RATE_CHANGE_ADMIN_ONLY).
+    user = User(id="adm-k25b", username="adm-k25b", password_hash="h", full_name="Adm", role="admin",
                 is_active=1, created_at=_now(), updated_at=_now())
 
     def override_db():
@@ -259,7 +260,8 @@ def test_migration_adds_exact_column_and_backfills_losslessly(tmp_path):
     spec = importlib.util.spec_from_file_location("k25b_migration", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    assert (module.revision, module.down_revision) == ("b25f1e10a9c4", "f4b8d2a6c9e3")
+    # Integration #1024 x #1027: K-25b haengt hinter a24e1f7c5b90 (E-Mail je Firma eindeutig).
+    assert (module.revision, module.down_revision) == ("b25f1e10a9c4", "a24e1f7c5b90")
 
     engine = create_engine(f"sqlite:///{tmp_path / 'mig.db'}")
     with engine.begin() as conn:
