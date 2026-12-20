@@ -81,8 +81,9 @@ def _advisor(uid="adv"):
 
 
 def _client_user(uid, tid=None):
+    # K-27: Portalsignatur nur mit vom Kunden selbst gesetzten Zugangsdaten.
     return User(id=uid, username=uid, password_hash="h", full_name="Kunde", role="client",
-                is_active=1, tenant_id=tid, created_at=_now(), updated_at=_now())
+                credentials_set_by="self", is_active=1, tenant_id=tid, created_at=_now(), updated_at=_now())
 
 
 def _client(cid, advisor_id="adv", tid=None):

@@ -23,10 +23,13 @@ CH-Zahlen fuer ein anderes Land weiterzurechnen.
 """
 from __future__ import annotations
 
+import logging
 from datetime import date
 
 from sqlalchemy.orm import Session
 from sqlalchemy import or_
+
+logger = logging.getLogger(__name__)
 
 from models.allocation import BuildingBlock, CapitalMarketAssumption
 from models.jurisdiction import JurisdictionHomeBiasDefault
@@ -40,6 +43,58 @@ from services.jurisdiction.exceptions import (
 # Governance-Status, der fuer require_committee_approved=True Pflicht ist
 # (siehe models/allocation.py::CapitalMarketAssumption.status Docstring).
 _COMMITTEE_APPROVED_STATUS = "committee_approved"
+
+
+def current_cma_name_conflict(
+    db: Session, assumption_set_name: str | None, exclude_ids: list[str],
+) -> CapitalMarketAssumption | None:
+    """K-26 (Kaeuferpruefung H-282): ``ux_cma_one_current`` erlaubt je
+    Annahmensatz-Namen genau EINE aktuelle Zeile -- ueber alle Jurisdiktionen
+    und Firmen hinweg. Liefert die aktuelle Zeile gleichen Namens, die NICHT in
+    ``exclude_ids`` steht (dort: die Zeile selbst und die Vorgaengerin, die im
+    selben Schritt abgeloest wird). Aufrufer melden 409 statt in die
+    Eindeutigkeitsverletzung (500) zu laufen."""
+    return db.query(CapitalMarketAssumption).filter(
+        CapitalMarketAssumption.assumption_set_name == assumption_set_name,
+        CapitalMarketAssumption.is_current == 1,
+        CapitalMarketAssumption.deleted_at.is_(None),
+        CapitalMarketAssumption.id.notin_([value for value in exclude_ids if value]),
+    ).first()
+
+
+_CMA_ONE_CURRENT_INDEX = "ux_cma_one_current"
+_PG_UNIQUE_VIOLATION_SQLSTATE = "23505"
+_SQLITE_CMA_ONE_CURRENT_MESSAGE = "UNIQUE constraint failed: capital_market_assumptions.assumption_set_name"
+
+
+def is_current_cma_name_violation(exc: BaseException) -> bool:
+    """K-26 / Codex H-287: ist dieser Integritaetsfehler GENAU die Verletzung
+    von ``ux_cma_one_current``?
+
+    Die Vorpruefung (``current_cma_name_conflict``) schliesst zwei Faelle nicht
+    aus: zwei gleichzeitige Freigaben (beide lesen «frei», die zweite scheitert
+    am Commit) und eine aktuelle Zeile gleichen Namens, die die Sitzung nicht
+    sieht (PostgreSQL-RLS: andere Firma). Dann meldet erst der Index den
+    Konflikt. Jeder ANDERE Integritaetsfehler (Fremdschluessel, NOT NULL,
+    andere Eindeutigkeit) ist kein Namenskonflikt und liefert ``False``.
+
+    PostgreSQL: SQLSTATE 23505 und Constraint-Name aus ``diag``. SQLite: die
+    Meldung nennt bei einem Teilindex die Spalte, nicht den Indexnamen."""
+    orig = getattr(exc, "orig", None)
+    sqlstate = getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
+    if sqlstate is not None:
+        constraint = getattr(getattr(orig, "diag", None), "constraint_name", None)
+        return sqlstate == _PG_UNIQUE_VIOLATION_SQLSTATE and constraint == _CMA_ONE_CURRENT_INDEX
+    lines = str(orig if orig is not None else exc).splitlines()
+    return bool(lines) and lines[0].strip() == _SQLITE_CMA_ONE_CURRENT_MESSAGE
+
+
+def cma_name_conflict_message(assumption_set_name: str | None) -> str:
+    return (
+        f"Für den Annahmensatz «{assumption_set_name}» ist bereits eine andere Version aktuell. "
+        "Je Name kann nur eine Version aktuell sein: Bitte einen anderen Namen wählen oder "
+        "eine neue Version des aktuellen Annahmensatzes anlegen."
+    )
 
 
 def resolve_mandate_jurisdiction(mandate) -> str:
@@ -227,20 +282,24 @@ def resolve_cma_for_jurisdiction(
             cma = firmwide_candidates[0] if firmwide_candidates else None
 
     if cma is None:
+        # H285-16: technische Einzelheiten nur ins Protokoll, die Meldung an
+        # den Berater ist Klartext.
+        logger.info(
+            "CMA reference row missing | jurisdiction=%s tenant=%s effective=%s "
+            "(is_current=1, deleted_at IS NULL)", label, tenant_id or "-", effective_date.isoformat(),
+        )
         raise JurisdictionReferenceDataMissingError(
-            f"Keine aktuelle CapitalMarketAssumption-Referenzzeile fuer Jurisdiktion "
-            f"'{label}' gefunden (is_current=1, deleted_at IS NULL, "
-            f"gueltig am {effective_date.isoformat()}"
-            + ("" if jurisdiction in (None, "CH") else f", jurisdiction='{jurisdiction}'")
-            + (f", tenant_id='{tenant_id}' oder firmenweit" if tenant_id and jurisdiction not in (None, "CH") else "")
-            + "). Es wird bewusst keine erfundene Zahl zurueckgegeben."
+            f"Für das Land «{label}» sind noch keine gültigen Kapitalmarktannahmen "
+            f"(Stand {effective_date.strftime('%d.%m.%Y')}) hinterlegt. Ohne sie berechnet Ares "
+            "keine Anlagestrategie und setzt keine Ersatzwerte ein. Bitte Portfolio Management "
+            "oder Admin informieren (Administration › Kapitalmarktannahmen)."
         )
 
     if require_committee_approved and cma.status != _COMMITTEE_APPROVED_STATUS:
+        logger.info("CMA not committee approved | jurisdiction=%s status=%s", label, cma.status)
         raise JurisdictionNotApprovedError(
-            f"CapitalMarketAssumption fuer Jurisdiktion '{label}' hat Status "
-            f"'{cma.status}', nicht '{_COMMITTEE_APPROVED_STATUS}' -- ohne IC-Freigabe "
-            f"darf sie nicht verwendet werden (require_committee_approved=True)."
+            f"Die Kapitalmarktannahmen für das Land «{label}» sind noch nicht vom "
+            "Anlagekomitee freigegeben und dürfen deshalb nicht verwendet werden."
         )
 
     return cma
@@ -269,10 +328,10 @@ def _ch_building_block_rows(
     if universe:
         rows = base_query.filter(BuildingBlock.universe == universe).all()
         if not rows:
+            logger.info("BuildingBlock rows missing | universe=%s jurisdiction=CH policy=%s", universe, policy_id)
             raise JurisdictionReferenceDataMissingError(
-                "Keine aktiven BuildingBlock-Referenzzeilen fuer das explizit "
-                f"gewaehlte Universum '{universe}' und Jurisdiktion 'CH' "
-                f"(policy_id='{policy_id}') gefunden."
+                f"Für das gewählte Anlageuniversum «{universe}» (Land CH) sind keine aktiven "
+                "Strategiebausteine hinterlegt."
             )
     else:
         rows = base_query.all()
@@ -358,10 +417,11 @@ def resolve_building_blocks_for_jurisdiction(
     if universe:
         rows = base_query.filter(BuildingBlock.universe == universe).all()
         if not rows:
+            logger.info("BuildingBlock rows missing | universe=%s jurisdiction=%s policy=%s",
+                        universe, jurisdiction, policy_id)
             raise JurisdictionReferenceDataMissingError(
-                "Keine aktiven BuildingBlock-Referenzzeilen fuer das explizit "
-                f"gewaehlte Universum '{universe}' und Jurisdiktion "
-                f"'{jurisdiction}' (policy_id='{policy_id}') gefunden."
+                f"Für das gewählte Anlageuniversum «{universe}» (Land {jurisdiction}) sind keine "
+                "aktiven Strategiebausteine hinterlegt."
             )
     else:
         rows = base_query.all()
@@ -369,10 +429,10 @@ def resolve_building_blocks_for_jurisdiction(
     if not rows or not any(
         getattr(row, "jurisdiction", None) == jurisdiction for row in rows
     ):
+        logger.info("BuildingBlock rows missing | jurisdiction=%s policy=%s", jurisdiction, policy_id)
         raise JurisdictionReferenceDataMissingError(
-            f"Keine aktiven BuildingBlock-Referenzzeilen fuer Jurisdiktion "
-            f"'{jurisdiction}' (policy_id='{policy_id}') gefunden. Es wird bewusst "
-            f"keine erfundene Zusammensetzung zurueckgegeben."
+            f"Für das Land «{jurisdiction}» sind keine aktiven Strategiebausteine hinterlegt. "
+            "Ares setzt keine erfundene Zusammensetzung ein; bitte Portfolio Management oder Admin informieren."
         )
     return _prefer_exact_jurisdiction_rows(rows, jurisdiction)
 
@@ -421,9 +481,10 @@ def resolve_home_bias_defaults(
         .all()
     )
     if not rows:
+        logger.info("Home-bias defaults missing | jurisdiction=%s key=%s value=%s",
+                    jurisdiction, preference_key, preference_value)
         raise JurisdictionReferenceDataMissingError(
-            f"Keine Home-Bias-Default-Zeilen fuer Jurisdiktion '{jurisdiction}' "
-            f"(preference_key='{preference_key}', preference_value='{preference_value}') "
-            f"gefunden. Es wird bewusst keine erfundene Zusammensetzung zurueckgegeben."
+            f"Für das Land «{jurisdiction}» ist zur gewählten Heimmarkt-Vorgabe keine Aufteilung "
+            "hinterlegt. Ares setzt keine erfundene Zusammensetzung ein."
         )
     return [(row.sub_asset_class, row.split_bps, row.rationale_text or "") for row in rows]

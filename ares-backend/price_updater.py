@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import random
+import threading
 import time
 from io import StringIO
 from dataclasses import dataclass
@@ -12,11 +13,12 @@ from urllib.parse import quote
 from urllib.request import urlopen
 
 import csv
+import re
 
 from sqlalchemy.orm import Session
 
-from config import settings
-from database import SessionLocal, new_uuid
+from config import RESTORE_STAGED_CODE, RestoreStagedWritesBlocked, assert_restore_writes_allowed, settings
+from database import SessionLocal, new_uuid, system_session
 from models.review import PriceHistory, Product
 from services.market_data_stack import get_market_data_provider_roles, get_market_data_setup_status
 from services.product_market_data import (
@@ -26,7 +28,11 @@ from services.product_market_data import (
     resolve_market_profile,
 )
 from services.twelvedata_client import fetch_twelvedata_latest_prices
-from services.market_data.legacy_compat import fetch_latest_prices_via_aggregator
+from services.market_data.legacy_compat import (
+    AGGREGATOR_CONFIGURATION_INVALID,
+    AUTHORITATIVE_FAILURE_MARKER,
+    fetch_latest_prices_via_aggregator,
+)
 
 try:
     import yfinance as yf
@@ -54,6 +60,42 @@ class PricePoint:
     price_rappen: int
     currency: str
     source: str = PRICE_SOURCE
+    # BBG-1 / Audit P2: gesetzt, wenn der Kurs NICHT vom Primaerprovider kommt,
+    # sondern vom (erlaubten) Fallback. ``source`` nennt dann die tatsaechliche
+    # Quelle, ``fallback_reason`` den Grund. None = Primaerquelle.
+    fallback_reason: str | None = None
+
+
+# BBG-1 / Audit 2026-11/06 P2: Nur diese Primaerprovider sind im Preis-Updater
+# implementiert UND frei austauschbar. Steht der Primaerprovider auf einer
+# lizenzierten bzw. massgeblichen Quelle (Bloomberg) oder auf einem unbekannten
+# Namen, springt der konfigurierte Fallback NICHT ein: die Kurse duerfen nicht
+# still von einer Gratisquelle kommen. Ein Tenant-konfigurierter, markierter
+# Fallback fuer lizenzierte Quellen folgt mit der Tenant-Konfiguration (BBG-2).
+FREE_PRICE_PROVIDERS = frozenset({"yfinance", "twelvedata", "stooq", "aggregator"})
+LICENSED_PRICE_PROVIDERS = frozenset({"bloomberg"})
+PRICE_PROVIDER_NOT_IMPLEMENTED = "PRICE_PROVIDER_NOT_IMPLEMENTED"
+_ERROR_CODE_PATTERN = re.compile(r"\[([A-Z][A-Z0-9_]+)\]")
+
+
+def _normalized_provider(value: Any) -> str:
+    return str(value or "").strip().lower()
+
+
+def primary_allows_fallback(provider: Any = None) -> bool:
+    """True nur fuer freie, implementierte Primaerprovider."""
+    name = _normalized_provider(PRICE_SOURCE if provider is None else provider)
+    return name in FREE_PRICE_PROVIDERS and name not in LICENSED_PRICE_PROVIDERS
+
+
+def _fallback_configured() -> bool:
+    fallback = _normalized_provider(FALLBACK_PRICE_SOURCE)
+    return bool(fallback) and fallback != _normalized_provider(PRICE_SOURCE)
+
+
+def _error_code(message: Any) -> str | None:
+    match = _ERROR_CODE_PATTERN.search(str(message or ""))
+    return match.group(1) if match else None
 
 
 def utc_now_iso() -> str:
@@ -261,6 +303,12 @@ def _fetch_stooq_symbol_points(
     symbol_points: dict[str, tuple[str, int, str]] = {}
     symbol_errors: dict[str, str] = {}
     for index, symbol in enumerate(symbols):
+        if provider_call_abandoned():
+            # Codex H-287 (B5): Aufrufer hat das Zeitlimit gemeldet -> keine
+            # weiteren Netzabrufe fuer ein verworfenes Ergebnis.
+            for rest in symbols[index:]:
+                symbol_errors[rest] = _provider_timeout_message("stooq", 0)
+            break
         # Mega-Audit (2026-08-04): ohne diese Pause feuert dieser Loop eine
         # ungebremste Serie von HTTP-GETs gegen Stooq ab -- am staerksten
         # genau dann, wenn der PRIMARY-Provider bereits ausfaellt und ALLE
@@ -338,6 +386,20 @@ def _fetch_aggregator_symbol_points(symbols: list[str]) -> tuple[dict[str, tuple
     return symbol_points, symbol_errors
 
 
+def _fetch_bloomberg_symbol_points(symbols: list[str]) -> tuple[dict[str, tuple[str, int, str]], dict[str, str]]:
+    """BBG-1 / Audit P2: Der Preis-Updater hat (noch) keinen Bloomberg-Abruf.
+
+    Der Request-Aufbau folgt in BBG-3; bis dahin meldet jeder Kurs
+    eindeutig "nicht verfuegbar" mit Code. Ohne Kurs springt wegen
+    LICENSED_PRICE_PROVIDERS auch kein Gratis-Fallback ein.
+    """
+    message = (
+        "Preisprovider bloomberg nicht verfügbar [BLOOMBERG_REQUEST_NOT_IMPLEMENTED]: "
+        "Kursabruf ueber Bloomberg ist noch nicht implementiert (BBG-3)."
+    )
+    return {}, {symbol: message for symbol in symbols}
+
+
 def _append_market_warning(message: str | None, *warnings: str | None) -> str:
     base = str(message or "").strip() or "Unbekannter Preisfehler"
     seen = {base}
@@ -365,7 +427,12 @@ def _fetch_primary_symbol_points(
         return _fetch_stooq_symbol_points(symbols, product_by_symbol=product_by_symbol)
     if provider == "aggregator":
         return _fetch_aggregator_symbol_points(symbols)
-    return {}, {symbol: f"Preisprovider {provider or 'unbekannt'} ist nicht implementiert." for symbol in symbols}
+    if provider == "bloomberg":
+        return _fetch_bloomberg_symbol_points(symbols)
+    return {}, {
+        symbol: f"Preisprovider {provider or 'unbekannt'} ist nicht implementiert [{PRICE_PROVIDER_NOT_IMPLEMENTED}]."
+        for symbol in symbols
+    }
 
 
 def _fetch_fallback_symbol_points(
@@ -387,7 +454,137 @@ def _fetch_fallback_symbol_points(
     return {}, {symbol: f"Fallback-Provider {provider} ist nicht implementiert." for symbol in symbols}
 
 
+# H285-13: Zeitlimit je Anbieteraufruf und fuer den ganzen Abruf.
+PROVIDER_TIMEOUT_PREFIX = "Zeitlimit:"
+
+
+def _provider_timeout_message(provider: str, seconds: float) -> str:
+    return (
+        f"{PROVIDER_TIMEOUT_PREFIX} Kursanbieter {_normalized_provider(provider) or 'unbekannt'} hat nicht "
+        f"innerhalb von {max(0, int(round(seconds)))} s geantwortet; kein Kurs abgerufen."
+    )
+
+
+def _provider_busy_message(provider: str, seconds: float) -> str:
+    return (
+        f"{PROVIDER_TIMEOUT_PREFIX} Kursanbieter {_normalized_provider(provider) or 'unbekannt'} arbeitet seit "
+        f"{max(0, int(round(seconds)))} s an einem früheren Abruf, der noch nicht beendet ist; "
+        "kein weiterer Abruf gestartet, kein Kurs abgerufen. Bitte später erneut aktualisieren."
+    )
+
+
+class _ProviderCall:
+    """Ein laufender Anbieteraufruf (hoechstens einer je Anbieter)."""
+
+    def __init__(self) -> None:
+        self.started = time.monotonic()
+        self.abandoned = threading.Event()  # Aufrufer hat das Warten aufgegeben
+        self.outcome: dict[str, Any] = {}
+        self.thread: threading.Thread | None = None
+
+
+# Codex H-287 (B5): das Zeitlimit beendete nur das Warten. Jeder weitere
+# Refresh startete einen neuen Thread, waehrend die alten weiterliefen. Jetzt
+# gibt es je Anbieter hoechstens EINEN Arbeits-Thread: solange er lebt, startet
+# kein zweiter (keine Warteschlange von Threads).
+_PROVIDER_INFLIGHT_LOCK = threading.Lock()
+_PROVIDER_INFLIGHT: dict[str, _ProviderCall] = {}
+_PROVIDER_CALL_LOCAL = threading.local()
+
+
+def provider_call_abandoned() -> bool:
+    """True im Arbeits-Thread, sobald sein Aufrufer das Zeitlimit gemeldet hat.
+
+    Anbieter-Schleifen fragen das zwischen zwei Symbolen ab und hoeren auf,
+    statt fuer ein verworfenes Ergebnis weiter Netzabrufe zu machen."""
+    call = getattr(_PROVIDER_CALL_LOCAL, "call", None)
+    return bool(call is not None and call.abandoned.is_set())
+
+
+def provider_inflight_count() -> int:
+    with _PROVIDER_INFLIGHT_LOCK:
+        return sum(1 for call in _PROVIDER_INFLIGHT.values() if call.thread is not None and call.thread.is_alive())
+
+
+def _call_provider_with_deadline(fetch, symbols: list[str], *, provider: str, deadline: float, **kwargs):
+    """H285-13: Anbieteraufruf mit Zeitlimit (min(Anbieterlimit, Restzeit)).
+
+    Der Aufruf laeuft in einem Daemon-Thread; ueberschreitet er das Limit,
+    antwortet der Refresh sofort mit "Zeitlimit" fuer alle Symbole dieses
+    Aufrufs. Der Thread beruehrt keine DB-Session (reine Netzabrufe); sein
+    Ergebnis wird verworfen, und er bekommt das Abbruchsignal
+    (provider_call_abandoned).
+
+    Codex H-287 (B5): je Anbieter laeuft hoechstens ein Arbeits-Thread.
+    - Laeuft ein frueherer, bereits aufgegebener Aufruf noch: sofort ein
+      lesbarer Teilfehler, kein neuer Thread.
+    - Laeuft ein frueherer Aufruf noch innerhalb seines Limits (zweiter
+      Refresh zur selben Zeit): dieser Aufruf wartet hoechstens sein eigenes
+      Budget auf das Ende und startet erst dann; sonst Teilfehler.
+    Sobald der Arbeits-Thread endet, ist der Anbieter wieder frei."""
+    key = _normalized_provider(provider) or "unbekannt"
+    call = _ProviderCall()
+    while True:
+        budget = min(float(settings.price_refresh_provider_timeout_seconds), deadline - time.monotonic())
+        if budget <= 0:
+            return {}, {symbol: _provider_timeout_message(provider, 0) for symbol in symbols}
+        with _PROVIDER_INFLIGHT_LOCK:
+            running = _PROVIDER_INFLIGHT.get(key)
+            if running is None or running.thread is None or not running.thread.is_alive():
+                def _run(call: _ProviderCall = call) -> None:
+                    _PROVIDER_CALL_LOCAL.call = call
+                    try:
+                        call.outcome["value"] = fetch(symbols, **kwargs)
+                    except Exception as exc:  # noqa: BLE001 - wie die Provider selbst: Fehler je Symbol
+                        call.outcome["error"] = exc
+                    finally:
+                        with _PROVIDER_INFLIGHT_LOCK:
+                            if _PROVIDER_INFLIGHT.get(key) is call:
+                                del _PROVIDER_INFLIGHT[key]
+
+                call.thread = threading.Thread(target=_run, name=f"price-provider-{key}", daemon=True)
+                call.started = time.monotonic()
+                _PROVIDER_INFLIGHT[key] = call
+                call.thread.start()
+                break
+        if not running.abandoned.is_set():
+            running.thread.join(budget)  # begrenzt durch das eigene Budget
+            if not running.thread.is_alive():
+                continue
+        busy_for = time.monotonic() - running.started
+        logger.warning("Price provider %s still busy after %.1fs; no new call for %d symbols", key, busy_for, len(symbols))
+        return {}, {symbol: _provider_busy_message(provider, busy_for) for symbol in symbols}
+
+    call.thread.join(budget)
+    if call.thread.is_alive():
+        call.abandoned.set()
+        logger.warning("Price provider %s exceeded %.1fs for %d symbols", provider, budget, len(symbols))
+        return {}, {symbol: _provider_timeout_message(provider, budget) for symbol in symbols}
+    if "error" in call.outcome:
+        return {}, {symbol: str(call.outcome["error"]) for symbol in symbols}
+    return call.outcome["value"]
+
+
+def is_timeout_failure(failure: dict[str, Any] | None) -> bool:
+    return str((failure or {}).get("error") or "").startswith(PROVIDER_TIMEOUT_PREFIX)
+
+
+def apply_timeout_summary(summary: dict[str, Any]) -> dict[str, Any]:
+    """H285-13: Zeitlimit-Ausfaelle zaehlen und deutsch melden."""
+    timed_out = sum(1 for item in summary.get("failures") or [] if is_timeout_failure(item))
+    summary["timed_out"] = timed_out
+    summary["deadline_seconds"] = float(settings.price_refresh_deadline_seconds)
+    if timed_out:
+        summary.setdefault("warnings", []).append(
+            f"Kursaktualisierung nach höchstens {int(settings.price_refresh_deadline_seconds)} s beendet: "
+            f"{timed_out} Produkte ohne Antwort des Kursanbieters (Zeitlimit). Bitte Netzwerk bzw. "
+            "Anbieter prüfen und später erneut aktualisieren; bestehende Kurse bleiben unverändert."
+        )
+    return summary
+
+
 def fetch_latest_prices_batch(products: list[Product]) -> tuple[dict[str, PricePoint], dict[str, dict[str, Any]]]:
+    deadline = time.monotonic() + float(settings.price_refresh_deadline_seconds)
     resolved_points: dict[str, PricePoint] = {}
     failures: dict[str, dict[str, Any]] = {}
     primary_symbols: dict[str, list[Product]] = {}
@@ -431,11 +628,26 @@ def fetch_latest_prices_batch(products: list[Product]) -> tuple[dict[str, PriceP
         return resolved_points, failures
 
     symbols = sorted(primary_symbols.keys())
-    symbol_points, symbol_errors = _fetch_primary_symbol_points(symbols, product_by_symbol=primary_symbols)
+    symbol_points, symbol_errors = _call_provider_with_deadline(
+        _fetch_primary_symbol_points, symbols, provider=PRICE_SOURCE, deadline=deadline,
+        product_by_symbol=primary_symbols,
+    )
+    primary_errors = dict(symbol_errors)
+    fallback_allowed = primary_allows_fallback()
+
+    # N-862-4: Auch wenn der Primaerpfad frei ist ("aggregator"), darf fuer ein
+    # Symbol kein Fallback greifen, wenn der Aggregator wegen seiner
+    # massgeblichen Quelle abgebrochen hat.
+    blocked_symbols = {
+        symbol for symbol, message in primary_errors.items() if AUTHORITATIVE_FAILURE_MARKER in str(message)
+    }
+
+    def _fallback_allowed_for(symbol: str) -> bool:
+        return fallback_allowed and symbol not in blocked_symbols
 
     unresolved_products: list[tuple[Product, str]] = []
     for primary_symbol, mapped_products in primary_symbols.items():
-        if primary_symbol in symbol_points:
+        if primary_symbol in symbol_points or not _fallback_allowed_for(primary_symbol):
             continue
         for product in mapped_products:
             unresolved_products.append((product, primary_symbol))
@@ -451,7 +663,10 @@ def fetch_latest_prices_batch(products: list[Product]) -> tuple[dict[str, PriceP
     fallback_points: dict[str, tuple[str, int, str]] = {}
     fallback_errors: dict[str, str] = {}
     if fallback_symbols:
-        fallback_points, fallback_errors = _fetch_fallback_symbol_points(sorted(fallback_symbols.keys()), product_by_symbol=fallback_symbols)
+        fallback_points, fallback_errors = _call_provider_with_deadline(
+            _fetch_fallback_symbol_points, sorted(fallback_symbols.keys()), provider=FALLBACK_PRICE_SOURCE,
+            deadline=deadline, product_by_symbol=fallback_symbols,
+        )
         for symbol, payload in fallback_points.items():
             symbol_points[symbol] = payload
             symbol_errors.pop(symbol, None)
@@ -484,32 +699,107 @@ def fetch_latest_prices_batch(products: list[Product]) -> tuple[dict[str, PriceP
 
         for product in mapped_products:
             fallback_lookup_symbol = str(fallback_symbol_by_product_id.get(product.id) or "").strip() or None
-            if fallback_lookup_symbol and fallback_lookup_symbol in fallback_points:
+            symbol_fallback_allowed = _fallback_allowed_for(primary_symbol)
+            if symbol_fallback_allowed and fallback_lookup_symbol and fallback_lookup_symbol in fallback_points:
                 price_date, price_rappen, price_source = fallback_points[fallback_lookup_symbol]
+                primary_reason = primary_errors.get(primary_symbol) or f"kein Kurs fuer {primary_symbol}"
                 resolved_points[product.id] = PricePoint(
                     price_date=price_date,
                     price_rappen=price_rappen,
                     currency=(product.currency or "CHF"),
                     source=price_source,
+                    fallback_reason=f"Primaerquelle {_normalized_provider(PRICE_SOURCE)}: {primary_reason}",
                 )
                 continue
 
+            primary_error = primary_errors.get(primary_symbol)
             error = symbol_errors.get(primary_symbol)
-            if fallback_lookup_symbol:
+            if symbol_fallback_allowed and fallback_lookup_symbol:
                 error = error or fallback_errors.get(fallback_lookup_symbol)
+            # N-862-7: Der interne Steuermarker gehoert nicht in die
+            # Betreibermeldung (er steuert nur den Fallback-Entscheid).
+            if error:
+                error = str(error).replace(f"{AUTHORITATIVE_FAILURE_MARKER} ", "").replace(
+                    AUTHORITATIVE_FAILURE_MARKER, ""
+                )
+            if not symbol_fallback_allowed and _fallback_configured():
+                if _error_code(str(primary_error or "").replace(AUTHORITATIVE_FAILURE_MARKER, "")) == (
+                    AGGREGATOR_CONFIGURATION_INVALID
+                ):
+                    # Bei ungueltiger Konfiguration ist gar keine massgebliche
+                    # Quelle wirksam; der Grund ist die Konfiguration selbst.
+                    fallback_reason = "Marktdaten-Konfiguration ungueltig, bitte MARKET_DATA_PROVIDERS korrigieren"
+                else:
+                    fallback_reason = (
+                        f"massgebliche bzw. nicht freigegebene Primaerquelle {_normalized_provider(PRICE_SOURCE)}"
+                    )
+                error = (
+                    f"{error or f'Kein Batch-Ergebnis fuer {primary_symbol}'} "
+                    f"(kein Fallback auf {_normalized_provider(FALLBACK_PRICE_SOURCE)}: {fallback_reason})"
+                )
             error = _append_market_warning(
                 error or f"Kein Batch-Ergebnis fuer {primary_symbol}",
                 provider_market_warning(PRICE_SOURCE, getattr(product, "exchange_code", None)),
-                provider_market_warning(FALLBACK_PRICE_SOURCE, getattr(product, "exchange_code", None)),
+                provider_market_warning(FALLBACK_PRICE_SOURCE, getattr(product, "exchange_code", None)) if symbol_fallback_allowed else None,
             )
             failures[product.id] = {
                 "product": product,
                 "lookup_mode": resolve_market_profile(product).get("lookup_mode"),
-                "lookup_symbol": fallback_lookup_symbol or primary_symbol,
+                "lookup_symbol": (fallback_lookup_symbol if symbol_fallback_allowed else None) or primary_symbol,
                 "error": error,
             }
+            provider_code = _error_code(str(primary_error or "").replace(AUTHORITATIVE_FAILURE_MARKER, ""))
+            if provider_code:
+                failures[product.id]["provider_code"] = provider_code
 
     return resolved_points, failures
+
+
+def primary_provider_status(
+    points: dict[str, PricePoint],
+    failures: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    """BBG-1 / Audit P2: tatsaechlicher Zustand des Primaerproviders im Lauf.
+
+    ``status``: ``verfuegbar`` (alle Marktkurse von der Primaerquelle),
+    ``teilweise`` (Fallback-Kurse oder Providerfehler neben Primaerkursen),
+    ``nicht_verfuegbar`` (kein einziger Primaerkurs, Fehler vorhanden),
+    ``keine_abfrage`` (nichts abzufragen).
+    """
+    market_points = [p for p in points.values() if p.source != "synthetic_par"]
+    primary_hits = sum(1 for p in market_points if not p.fallback_reason)
+    fallback_hits = sum(1 for p in market_points if p.fallback_reason)
+    codes = sorted({str(f["provider_code"]) for f in failures.values() if f.get("provider_code")})
+    if codes and not primary_hits:
+        status = "nicht_verfuegbar"
+    elif fallback_hits or codes:
+        status = "teilweise"
+    elif primary_hits:
+        status = "verfuegbar"
+    elif failures:
+        status = "nicht_verfuegbar"
+    else:
+        status = "keine_abfrage"
+    return {
+        "provider": _normalized_provider(PRICE_SOURCE),
+        "status": status,
+        "code": codes[0] if len(codes) == 1 else (",".join(codes) if codes else None),
+        "fallback_provider": _normalized_provider(FALLBACK_PRICE_SOURCE) or None,
+        "fallback_allowed": bool(primary_allows_fallback() and _fallback_configured()),
+        "primary_prices": primary_hits,
+        "fallback_prices": fallback_hits,
+    }
+
+
+def _record_price_source(summary: dict[str, Any], product: Product, price_point: PricePoint) -> None:
+    """Tatsaechliche Quelle je gespeichertem Kurs im Laufstatus festhalten."""
+    summary["prices"].append({
+        "product_id": product.id,
+        "source": price_point.source,
+        "fallback_reason": price_point.fallback_reason,
+    })
+    sources = summary["price_sources"]
+    sources[price_point.source] = int(sources.get(price_point.source, 0)) + 1
 
 
 def upsert_price_history(db: Session, product: Product, price_point: PricePoint) -> tuple[PriceHistory, str]:
@@ -744,6 +1034,60 @@ def _is_stale_redundant_fetch(
     return False, age_days
 
 
+_AFFECTED_IN_MESSAGE = 5
+
+
+def apply_refresh_outcome(summary: dict[str, Any]) -> dict[str, Any]:
+    """P2-8 (H-284): Gesamtergebnis eines Kurs-Refreshs ehrlich melden.
+
+    Bisher stand im Ergebnis nur die Zaehlung; die Oberflaeche meldete
+    «Erfolg» auch mit 5 Fehlern. Jetzt: ``status`` = ``ok`` (alle Kurse
+    aktuell), ``partial`` (mindestens einer ohne aktuellen Kurs),
+    ``error`` (kein Produkt mit aktuellem Kurs) oder ``empty`` (nichts zu
+    aktualisieren); ``problem_count`` (fehlgeschlagen + veraltet),
+    ``affected_instruments`` (Name, Symbol, Grund) und eine deutsche
+    ``message`` fuer die Anzeige."""
+    processed = int(summary.get("processed") or 0)
+    problems = int(summary.get("failed") or 0) + int(summary.get("stale") or 0)
+    affected = [
+        {
+            "product_id": item.get("product_id"),
+            "product_name": item.get("product_name") or item.get("product_id"),
+            "lookup_symbol": item.get("lookup_symbol"),
+            "error": item.get("error"),
+        }
+        for item in summary.get("failures") or []
+    ]
+    refreshed = int(summary.get("inserted") or 0) + int(summary.get("updated") or 0)
+    unchanged = int(summary.get("unchanged") or 0)
+    if processed == 0:
+        status = "empty"
+        warnings = summary.get("warnings") or []
+        message = str(warnings[0]) if warnings else "Keine aktiven Produkte zu aktualisieren."
+    elif problems == 0:
+        status = "ok"
+        message = (f"Kurse aktualisiert: {processed} Produkte geprüft, {refreshed} aktualisiert, "
+                   f"{unchanged} unverändert.")
+    else:
+        names = [str(a["product_name"]) + (f" ({a['lookup_symbol']})" if a.get("lookup_symbol") else "")
+                 for a in affected[:_AFFECTED_IN_MESSAGE]]
+        more = len(affected) - len(names)
+        listing = ", ".join(names) + (f" und {more} weitere" if more > 0 else "")
+        if problems >= processed:
+            status = "error"
+            message = (f"Kursaktualisierung fehlgeschlagen: kein Produkt hat einen aktuellen Kurs erhalten "
+                       f"({problems} von {processed} betroffen: {listing}).")
+        else:
+            status = "partial"
+            message = (f"Kurse nur teilweise aktualisiert: {problems} von {processed} Produkten ohne aktuellen "
+                       f"Kurs ({listing}); {refreshed} aktualisiert, {unchanged} unverändert.")
+    summary["status"] = status
+    summary["problem_count"] = problems
+    summary["affected_instruments"] = affected
+    summary["message"] = message
+    return summary
+
+
 def refresh_prices_for_mandate(db: Session, mandate_id: str) -> dict[str, Any]:
     """Sprint U-P11b (2026-05-22): Per-Mandate Live-Preise-Refresh.
 
@@ -776,6 +1120,9 @@ def refresh_prices_for_mandate(db: Session, mandate_id: str) -> dict[str, Any]:
         "provider": PRICE_SOURCE,
         "fallback_provider": FALLBACK_PRICE_SOURCE,
         "warnings": [],
+        "prices": [],
+        "price_sources": {},
+        "primary_provider_status": None,
     }
     if not product_ids:
         summary["finished_at"] = utc_now_iso()
@@ -783,7 +1130,7 @@ def refresh_prices_for_mandate(db: Session, mandate_id: str) -> dict[str, Any]:
             "Kein Recommendation-Run für dieses Mandat — bitte zuerst die "
             "Anlagestrategie berechnen und Portfolio aufbauen."
         )
-        return summary
+        return apply_refresh_outcome(summary)
 
     products = (
         db.query(Product)
@@ -801,12 +1148,13 @@ def refresh_prices_for_mandate(db: Session, mandate_id: str) -> dict[str, Any]:
         summary["warnings"].append(
             "Keine aktiven Produkte im aktuellsten Recommendation-Run."
         )
-        return summary
+        return apply_refresh_outcome(summary)
 
     existing_latest = latest_price_snapshot(db, [product.id for product in products])
     today = date.today()
     stale_after_days = 5
     points, failures = fetch_latest_prices_batch(products)
+    summary["primary_provider_status"] = primary_provider_status(points, failures)
 
     for product in products:
         price_point = points.get(product.id)
@@ -870,6 +1218,7 @@ def refresh_prices_for_mandate(db: Session, mandate_id: str) -> dict[str, Any]:
             })
             continue
 
+        _record_price_source(summary, product, price_point)
         if outcome == "inserted":
             summary["inserted"] += 1
         elif outcome == "updated":
@@ -878,8 +1227,9 @@ def refresh_prices_for_mandate(db: Session, mandate_id: str) -> dict[str, Any]:
             summary["unchanged"] += 1
 
     db.commit()
+    apply_timeout_summary(summary)  # H285-13
     summary["finished_at"] = utc_now_iso()
-    return summary
+    return apply_refresh_outcome(summary)
 
 
 def refresh_all_prices(db: Session) -> dict[str, Any]:
@@ -904,6 +1254,9 @@ def refresh_all_prices(db: Session) -> dict[str, Any]:
         "started_at": utc_now_iso(),
         "provider": PRICE_SOURCE,
         "fallback_provider": FALLBACK_PRICE_SOURCE,
+        "prices": [],
+        "price_sources": {},
+        "primary_provider_status": None,
     }
 
     summary["processed"] = len(products)
@@ -911,6 +1264,7 @@ def refresh_all_prices(db: Session) -> dict[str, Any]:
     today = date.today()
     stale_after_days = 5
     points, failures = fetch_latest_prices_batch(products)
+    summary["primary_provider_status"] = primary_provider_status(points, failures)
 
     for product in products:
         price_point = points.get(product.id)
@@ -977,6 +1331,7 @@ def refresh_all_prices(db: Session) -> dict[str, Any]:
             })
             continue
 
+        _record_price_source(summary, product, price_point)
         if outcome == "inserted":
             summary["inserted"] += 1
         elif outcome == "updated":
@@ -985,13 +1340,29 @@ def refresh_all_prices(db: Session) -> dict[str, Any]:
             summary["unchanged"] += 1
 
     db.commit()
+    apply_timeout_summary(summary)  # H285-13
     summary["finished_at"] = utc_now_iso()
     summary["setup"] = get_market_data_setup_status()
-    _last_refresh_summary = summary
+    _last_refresh_summary = apply_refresh_outcome(summary)
     return summary
 
 
+def _restore_staged_skip(job: str) -> dict[str, Any] | None:
+    """K-06 (Codex H-287): waehrend einer vorbereiteten Wiederherstellung laeuft
+    kein Kurs-/Marktdatenjob -- kein Anbieterabruf, kein Schreibversuch. Die
+    Datenbankgrenze (``database._restore_write_fence``) sperrt zusaetzlich."""
+    try:
+        assert_restore_writes_allowed(job)
+    except RestoreStagedWritesBlocked as blocked:
+        logger.warning("Job uebersprungen: Wiederherstellung vorbereitet | job=%s code=%s", job, RESTORE_STAGED_CODE)
+        return {"status": "skipped", "reason_code": RESTORE_STAGED_CODE, "message": blocked.message}
+    return None
+
+
 def scheduler_job() -> dict[str, Any]:
+    skipped = _restore_staged_skip("daily_price_refresh")
+    if skipped is not None:
+        return skipped
     logger.info("Starting scheduled price refresh job")
     with SessionLocal() as db:
         return refresh_all_prices(db)
@@ -1009,6 +1380,10 @@ def get_price_runtime_status(db: Session | None = None) -> dict[str, Any]:
         "scheduler_enabled": settings.price_scheduler_enabled,
         "scheduler_running": is_running,
         "provider": PRICE_SOURCE,
+        # BBG-1 / Audit P2: konfigurierter Provider != tatsaechliche Quelle.
+        # Hier stehen die Quellen der zuletzt gespeicherten Kurse.
+        "effective_price_sources": dict((_last_refresh_summary or {}).get("price_sources") or {}),
+        "primary_provider_status": (_last_refresh_summary or {}).get("primary_provider_status"),
         "provider_roles": provider_roles,
         "setup": get_market_data_setup_status(provider_roles),
         "client_library_available": yf is not None,
@@ -1067,6 +1442,8 @@ def start_price_scheduler() -> None:
 def _daily_cache_purge_wrapper() -> int:
     """Wrapper fuer APScheduler, importiert spaet damit ImportError nicht
     den ganzen Scheduler killt."""
+    if _restore_staged_skip("daily_cache_purge") is not None:
+        return 0
     try:
         from services.market_data import daily_cache_purge_job
         return daily_cache_purge_job(SessionLocal)
@@ -1077,6 +1454,8 @@ def _daily_cache_purge_wrapper() -> int:
 
 def _weekly_validation_wrapper() -> tuple[int, int]:
     """Wrapper fuer APScheduler."""
+    if _restore_staged_skip("weekly_validation") is not None:
+        return (0, 0)
     try:
         from services.market_data import weekly_validation_job
         raw = str(settings.market_data_validation_symbols or "").strip()
@@ -1098,9 +1477,14 @@ def _weekly_validation_wrapper() -> tuple[int, int]:
 
 def _daily_market_data_refresh_wrapper() -> dict[str, Any]:
     """Wrapper fuer den taeglichen U-31 Marktdaten-Refresh."""
+    skipped = _restore_staged_skip("daily_market_data_refresh")
+    if skipped is not None:
+        return skipped
     try:
         from services.market_data_daily_refresh import run_daily_market_data_refresh
-        with SessionLocal() as db:
+        # H-226 B5f: Systemjob ueber alle Mandanten (Referenzkurse der
+        # Positionen); recommendation_positions steht unter RLS.
+        with system_session() as db:
             return run_daily_market_data_refresh(db)
     except Exception:  # noqa: BLE001
         logger.exception("daily_market_data_refresh failed")
@@ -1175,9 +1559,11 @@ def _register_market_data_jobs(target_scheduler: Any) -> None:
         )
 
 
-def stop_price_scheduler() -> None:
+def stop_price_scheduler(wait: bool = False) -> None:
+    """``wait=True`` (Worker-Stopp, C-H276-01): wartet, bis laufende Jobs fertig
+    sind; der Aufrufer begrenzt die Wartezeit."""
     global scheduler
 
-    if scheduler and scheduler.running:
-        scheduler.shutdown(wait=False)
-    scheduler = None
+    current, scheduler = scheduler, None
+    if current and current.running:
+        current.shutdown(wait=wait)

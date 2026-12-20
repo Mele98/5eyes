@@ -137,7 +137,7 @@ def test_compute_metrics_constant_growth_8pct():
     """3-Jahre konstantes 8% Wachstum -> CAGR 800, Vol 0, MaxDD 0, WinRate 100%."""
     path = [(2019, 100_000_00), (2020, 108_000_00), (2021, 116_640_00), (2022, 125_971_20)]
     rets = [800, 800, 800]
-    m = compute_metrics(path, rets)
+    m = compute_metrics(path, rets, risk_free_bps=80)
     assert m["cagr_bps"] == 800
     assert m["vol_bps"] == 0
     assert m["max_drawdown_bps"] == 0
@@ -156,7 +156,7 @@ def test_compute_metrics_max_drawdown_after_crash():
     """Path: 100 -> 110 -> 70 -> 90 -> Peak war 110, Tief 70 -> DD = (110-70)/110 = 36.36%."""
     path = [(2019, 100_000_00), (2020, 110_000_00), (2021, 70_000_00), (2022, 90_000_00)]
     rets = [1000, -3636, 2857]
-    m = compute_metrics(path, rets)
+    m = compute_metrics(path, rets, risk_free_bps=80)
     assert m["max_drawdown_bps"] == 3636
     assert m["best_year_label"] == 2022
     assert m["worst_year_label"] == 2021
@@ -166,7 +166,7 @@ def test_compute_metrics_max_drawdown_after_crash():
 
 
 def test_compute_metrics_empty_input():
-    m = compute_metrics([], [])
+    m = compute_metrics([], [], risk_free_bps=80)
     assert m["cagr_bps"] == 0
     assert m["years_count"] == 0
     assert m["best_year_label"] is None
@@ -181,7 +181,7 @@ def test_compute_metrics_sharpe_with_vol():
     end_val = int(round(100_000_00 * (1.08 ** n)))
     path = [(2019 + i, 100_000_00) for i in range(n+1)]
     path[-1] = (path[-1][0], end_val)
-    m = compute_metrics(path, rets)
+    m = compute_metrics(path, rets, risk_free_bps=80)
     assert m["vol_bps"] > 0
     assert m["sharpe_x100"] != 0  # nicht zero division
 
@@ -566,7 +566,7 @@ def test_compute_metrics_daily_vol_annualized_sqrt252():
     import statistics as _stats
     rets = [120, -80, 100, -60, 140, -100] * 5  # 30 Tages-Returns
     path = [(2020.0, 100_000_00), (2021.0, 112_000_00)]
-    m = compute_metrics_daily(path, rets)
+    m = compute_metrics_daily(path, rets, risk_free_bps=80)
     expected_vol = int(round(_stats.stdev(rets) * _math.sqrt(252)))
     assert m["vol_bps"] == expected_vol
 
@@ -789,7 +789,7 @@ def test_daily_returns_fx_forward_fill_when_fx_day_missing(session_factory):
 def test_resolve_risk_free_bps_from_cma(session_factory):
     now = _now()
     with session_factory() as s:
-        assert _resolve_risk_free_bps(s) == 80  # keine CMA -> Fallback
+        assert _resolve_risk_free_bps(s) is None  # K-25a: keine CMA -> kein Ersatzwert
         s.add(CapitalMarketAssumption(id=str(uuid.uuid4()), valid_from=now,
               is_current=1, liquidity_return_bps=150, created_by="t",
               created_at=now, updated_at=now))
@@ -826,7 +826,8 @@ def test_daily_pipeline_against_real_market_data(session_factory):
 
         w = {"equities": 6000, "bonds": 4000, "real_estate": 0, "alternatives": 0, "liquidity": 0}
         path = compound_daily_path(1_000_000_00, w, anchor, series, rebalance=True)
-        m = compute_metrics_daily(path["wealth_path_rappen"], path["annual_returns_bps"])
+        m = compute_metrics_daily(
+            path["wealth_path_rappen"], path["annual_returns_bps"], risk_free_bps=80)
         assert m["years_count"] == 3
         assert m["vol_bps"] > 0
         assert m["max_drawdown_bps"] > 1000  # 2022-Einbruch in Tagesauflösung sichtbar

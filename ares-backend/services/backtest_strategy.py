@@ -31,6 +31,7 @@ Pipeline) — dieselbe Endpoint-Signatur, dann nur intern andere Datenquelle.
 from __future__ import annotations
 
 import math
+import sys
 from bisect import bisect_right
 from typing import Any, Iterable, Mapping
 
@@ -38,6 +39,8 @@ from sqlalchemy.orm import Session
 
 from datetime import date as Date
 
+from core.reason_codes import DomainError, ReasonCode
+from core.risk_parameter_set import ReferenceDataPackageMissing
 from models.allocation import TargetAllocation
 from models.mandates import Mandate
 from models.snapshots import AssetClassAnnualReturn, AssetClassFxHistory, AssetClassPriceHistory
@@ -71,7 +74,9 @@ BUCKET_LABELS_DE = {
 # ---------------------------------------------------------------------------
 
 
-def load_annual_returns_matrix(db: Session) -> dict[int, dict[str, int]]:
+def load_annual_returns_matrix(
+    db: Session, *, production_mode: bool | None = None,
+) -> dict[int, dict[str, int]]:
     """Lädt die annual_returns-Tabelle und liefert {year: {bucket_en: bps}}.
 
     Nur Jahre, in denen ALLE 5 Asset-Klassen gepflegt sind, werden
@@ -80,13 +85,17 @@ def load_annual_returns_matrix(db: Session) -> dict[int, dict[str, int]]:
 
     Phase 3 Sub-Asset (2026-06-09): Filter sub_asset_class IS NULL, damit
     Top-Level-Aggregate getrennt von Sub-Asset-Returns bleiben.
+
+    N-935R-03 (ROL-b): in Produktion/EXE zaehlen Zeilen mit ``source='seed'``
+    (Start-Seeding des Quellbetriebs, keine freigegebenen Daten) nie -- auch
+    nicht aus einer uebernommenen Bestands-DB.
     """
-    rows = (
-        db.query(AssetClassAnnualReturn)
-        .filter(AssetClassAnnualReturn.sub_asset_class.is_(None))
-        .order_by(AssetClassAnnualReturn.year, AssetClassAnnualReturn.asset_class)
-        .all()
-    )
+    if production_mode is None:
+        production_mode = bool(getattr(sys, "frozen", False))
+    query = db.query(AssetClassAnnualReturn).filter(AssetClassAnnualReturn.sub_asset_class.is_(None))
+    if production_mode:
+        query = query.filter(_released_annual_return_source())
+    rows = query.order_by(AssetClassAnnualReturn.year, AssetClassAnnualReturn.asset_class).all()
     by_year: dict[int, dict[str, int]] = {}
     for row in rows:
         bucket_en = ASSET_CLASS_DE_TO_EN.get(str(row.asset_class or "").strip())
@@ -99,11 +108,23 @@ def load_annual_returns_matrix(db: Session) -> dict[int, dict[str, int]]:
             continue
         by_year.setdefault(year, {})[bucket_en] = bps
     # Filter: nur vollständige Jahre (alle 5 Buckets vorhanden)
-    return {
+    complete = {
         y: m
         for y, m in by_year.items()
         if all(b in m for b in BUCKETS)
     }
+    # N-935-05 (H-187): in Produktion bzw. der gepackten EXE gibt es kein
+    # Start-Seeding der Jahresrenditen; ohne freigegebene Daten typisierte
+    # Ablehnung (REFERENCE_DATA_PACKAGE_MISSING, 409) statt eines leeren Backtests.
+    # ``production_mode`` reicht der Aufrufer herein (``settings.production_mode``);
+    # ohne Angabe gilt die gepackte EXE (``sys.frozen``) immer als Produktion.
+    if not complete and production_mode:
+        raise ReferenceDataPackageMissing(
+            "Es fehlen freigegebene historische Jahresrenditen (Backtest). Die installierte "
+            "Version legt keine Referenzdaten automatisch an; sie kommen nur aus einem "
+            "freigegebenen Paket."
+        )
+    return complete
 
 
 # ---------------------------------------------------------------------------
@@ -111,7 +132,18 @@ def load_annual_returns_matrix(db: Session) -> dict[int, dict[str, int]]:
 # ---------------------------------------------------------------------------
 
 
-def load_sub_asset_annual_returns_matrix(db: Session) -> dict[int, dict[str, int]]:
+SEED_ANNUAL_RETURN_SOURCE = "seed"
+
+
+def _released_annual_return_source():
+    """N-935R-03: Filter "nicht aus dem Start-Seeding" (NULL-Quelle zaehlt
+    als nicht geseedet, wie bisher manuell erfasste Zeilen)."""
+    return (AssetClassAnnualReturn.source.is_(None)) | (AssetClassAnnualReturn.source != SEED_ANNUAL_RETURN_SOURCE)
+
+
+def load_sub_asset_annual_returns_matrix(
+    db: Session, *, production_mode: bool | None = None,
+) -> dict[int, dict[str, int]]:
     """Laedt Sub-Asset-Annual-Returns -> {year: {sub_asset_key: bps}}.
 
     Im Unterschied zu load_annual_returns_matrix:
@@ -121,13 +153,14 @@ def load_sub_asset_annual_returns_matrix(db: Session) -> dict[int, dict[str, int
       1988, EM ab 1988, Bonds ab 2007 etc.)
     - Caller (compute_sub_asset_portfolio_returns) entscheidet pro
       Benchmark welche Sub-Assets gebraucht sind und welche Jahre nutzbar.
+    - N-935R-03: in Produktion/EXE ohne ``source='seed'``-Zeilen.
     """
-    rows = (
-        db.query(AssetClassAnnualReturn)
-        .filter(AssetClassAnnualReturn.sub_asset_class.isnot(None))
-        .order_by(AssetClassAnnualReturn.year, AssetClassAnnualReturn.sub_asset_class)
-        .all()
-    )
+    if production_mode is None:
+        production_mode = bool(getattr(sys, "frozen", False))
+    query = db.query(AssetClassAnnualReturn).filter(AssetClassAnnualReturn.sub_asset_class.isnot(None))
+    if production_mode:
+        query = query.filter(_released_annual_return_source())
+    rows = query.order_by(AssetClassAnnualReturn.year, AssetClassAnnualReturn.sub_asset_class).all()
     by_year: dict[int, dict[str, int]] = {}
     for row in rows:
         sub_key = str(row.sub_asset_class or "").strip()
@@ -410,11 +443,20 @@ def compound_wealth_path(
 # ---------------------------------------------------------------------------
 
 
+def _sharpe_x100(cagr_bps: int, vol_bps: int, risk_free_bps: int | None) -> int | None:
+    """Sharpe x100; None ohne risikofreien Satz (K-25a), 0 ohne Streuung."""
+    if risk_free_bps is None:
+        return None
+    if vol_bps <= 0:
+        return 0
+    return int(round((cagr_bps - int(risk_free_bps)) / vol_bps * 100))
+
+
 def compute_metrics(
     wealth_path_rappen: list[tuple[int, int]],
     annual_returns_bps: list[int],
     *,
-    risk_free_bps: int = 80,
+    risk_free_bps: int | None,
 ) -> dict:
     """Klassische Asset-Manager-Backtest-Metriken.
 
@@ -423,7 +465,9 @@ def compute_metrics(
             (also len == n_years + 1)
         annual_returns_bps: jährliche Portfolio-Returns in bps
             (len == n_years)
-        risk_free_bps: Annualisierte risikolose Rate für Sharpe (default 80)
+        risk_free_bps: Annualisierte risikolose Rate für Sharpe (K-25a:
+            Liquiditätsrendite der wirksamen CMA, kein Festwert). None =
+            kein Satz verfügbar -> sharpe_x100 ist None (keine Sharpe-Ratio).
 
     Returns:
         Alle Werte als Integer (bps oder x100 wo dezimale Präzision nötig):
@@ -462,12 +506,8 @@ def compute_metrics(
     else:
         vol_bps = 0
 
-    # Sharpe (annualisiert)
-    if vol_bps > 0:
-        sharpe = (cagr_bps - int(risk_free_bps)) / vol_bps
-        sharpe_x100 = int(round(sharpe * 100))
-    else:
-        sharpe_x100 = 0
+    # Sharpe (annualisiert); ohne risikofreien Satz keine Kennzahl (K-25a).
+    sharpe_x100 = _sharpe_x100(cagr_bps, vol_bps, risk_free_bps)
 
     # Max-Drawdown über den Wealth-Pfad
     peak = 0
@@ -503,6 +543,7 @@ def compute_metrics(
         "cagr_bps": cagr_bps,
         "vol_bps": vol_bps,
         "sharpe_x100": sharpe_x100,
+        "risk_free_bps": risk_free_bps,
         "max_drawdown_bps": max_dd_bps,
         "best_year_bps": int(annual_returns_bps[best_idx]),
         "best_year_label": best_year_label,
@@ -762,7 +803,7 @@ def compute_metrics_daily(
     wealth_path_rappen: list[tuple[float, int]],
     period_returns_bps: list[int],
     *,
-    risk_free_bps: int = 80,
+    risk_free_bps: int | None,
     periods_per_year: int = DAILY_PERIODS_PER_YEAR,
 ) -> dict:
     """Asset-Manager-Metriken für den täglichen Pfad.
@@ -803,7 +844,7 @@ def compute_metrics_daily(
     else:
         vol_bps = 0
 
-    sharpe_x100 = int(round((cagr_bps - int(risk_free_bps)) / vol_bps * 100)) if vol_bps > 0 else 0
+    sharpe_x100 = _sharpe_x100(cagr_bps, vol_bps, risk_free_bps)
 
     # Max-Drawdown über täglichen Pfad
     peak = 0
@@ -846,6 +887,7 @@ def compute_metrics_daily(
         "cagr_bps": cagr_bps,
         "vol_bps": vol_bps,
         "sharpe_x100": sharpe_x100,
+        "risk_free_bps": risk_free_bps,
         "max_drawdown_bps": max_dd_bps,
         "best_year_bps": best_year_bps,
         "best_year_label": best_year_label,
@@ -900,7 +942,7 @@ def _build_daily_path_views(
     weights_bps: Mapping[str, int],
     anchor_date: Date,
     series: list[tuple[Date, Mapping[str, int]]],
-    risk_free_bps: int,
+    risk_free_bps: int | None,
 ) -> dict:
     """Rebal- + No-Rebal-Pfad für den Daily-Modus inkl. Metriken (Vollpfad)
     und downgesampelten Chart-Pfaden."""
@@ -957,21 +999,33 @@ def _resolve_initial_value_rappen(db: Session, mandate: Mandate, ta: TargetAlloc
         )
         .all()
     )
+    # N-913-04 (K1-Nachtrag 1): nie eine nominale Summe ueber Waehrungen. Der
+    # Fallback (nur Alt-Allokationen ohne Snapshot) summiert ausschliesslich
+    # Positionen in der Mandatswaehrung; jede andere Waehrung sperrt typisiert
+    # (die strikte Umrechnung liegt im Generate-Pfad, der den Snapshot setzt).
+    base = str(getattr(mandate, "base_currency", None) or "CHF").upper()
+    foreign = sorted({str(getattr(r, "currency", None) or "").upper() for r in rows} - {base})
+    if foreign:
+        raise DomainError(
+            ReasonCode.CCX_FX_BASIS_MISMATCH,
+            "Der Backtest-Startwert ist ohne Strategie-Snapshot nicht ohne Umrechnung bestimmbar "
+            f"(Positionen in {', '.join(foreign) or 'unbekannter Waehrung'}). Bitte Strategie neu berechnen.",
+            extra={"currencies": foreign},
+        )
     return sum(int(getattr(r, "current_value_rappen", 0) or 0) for r in rows)
 
 
-def _resolve_risk_free_bps(db: Session, default_bps: int = 80) -> int:
-    """Risk-free-Rate für Sharpe aus der aktuellen CMA (Geldmarkt-Rendite
-    `liquidity_return_bps`). Fallback: konservative 80 bps, wenn keine CMA
-    oder kein Wert gepflegt ist."""
-    # CMA-EFFECTIVE-DATE-001: wirksame CH-CMA ueber denselben Resolver.
-    from services.jurisdiction.resolve import resolve_effective_cma_or_none
-    cma = resolve_effective_cma_or_none(db, "CH")
-    if cma is not None:
-        rf = getattr(cma, "liquidity_return_bps", None)
-        if rf is not None and int(rf) >= 0:
-            return int(rf)
-    return default_bps
+def _resolve_risk_free_bps(db: Session, mandate: Mandate | None = None) -> int | None:
+    return _resolve_risk_free_reference(db, mandate)["risk_free_bps"]
+
+
+def _resolve_risk_free_reference(db: Session, mandate: Mandate | None = None) -> dict:
+    """K-25a: risikofreier Satz der Sharpe-Ratio aus der wirksamen CMA des
+    Mandats (Geldmarkt-Rendite `liquidity_return_bps`, derselbe Resolver wie
+    die Engine). Kein Ersatzwert: ohne CMA oder Wert ist `risk_free_bps` None
+    und es wird keine Sharpe-Ratio ausgewiesen (Grund im Ergebnis)."""
+    from services.sharpe_reference import resolve_risk_free_reference
+    return resolve_risk_free_reference(db, mandate)
 
 
 def _normalize_benchmark_weights(weights: Mapping[str, int] | None) -> dict[str, int] | None:
@@ -1001,7 +1055,7 @@ def _build_path_views(
     initial_value_rappen: int,
     weights_bps: Mapping[str, int],
     years_data: list[tuple[int, Mapping[str, int]]],
-    risk_free_bps: int,
+    risk_free_bps: int | None,
     fee_bps_per_year: int = 0,
 ) -> dict:
     """Erzeugt sowohl Rebal als auch No-Rebal Pfad + Metriken + Drawdown-Pfad.
@@ -1054,7 +1108,7 @@ def _build_sub_asset_path_views(
     initial_value_rappen: int,
     sub_weights_bps: Mapping[str, int],
     sub_years_data: list[tuple[int, Mapping[str, int]]],
-    risk_free_bps: int,
+    risk_free_bps: int | None,
     fee_bps_per_year: int = 0,
 ) -> dict:
     """Sub-Asset-Variante von _build_path_views.
@@ -1125,6 +1179,7 @@ def _run_strategy_backtest(
     benchmark_fee_bps: int | None = None,
     benchmark_sub_weights_bps: Mapping[str, int] | None = None,
     projection_gate: Any = None,
+    production_mode: bool | None = None,
 ) -> dict:
     """Master-Service: führt den SOLL-Strategie-Backtest für das Mandat aus.
 
@@ -1199,7 +1254,10 @@ def _run_strategy_backtest(
         )
 
     # U-P19b: Risk-free für Sharpe aus aktueller CMA (Geldmarkt-Rendite), nicht fix.
-    risk_free_bps = _resolve_risk_free_bps(db)
+    risk_free_reference = _resolve_risk_free_reference(db, mandate)
+    risk_free_bps = risk_free_reference["risk_free_bps"]
+    if risk_free_bps is None:
+        warnings.append(risk_free_reference["risk_free_missing_reason"])
 
     # --- Daily-Modus (U-P19): persistierte tägliche Serie, sonst Fallback ---
     if requested_resolution == "daily":
@@ -1220,7 +1278,7 @@ def _run_strategy_backtest(
                 "available_years": daily_years,
                 "start_year": daily_years[0],
                 "end_year": daily_years[-1],
-                "risk_free_bps": risk_free_bps,
+                **risk_free_reference,
                 "soll": (
                     None if soll_hidden else
                     _build_daily_path_views(initial_value, soll_weights, anchor, daily_series, risk_free_bps)
@@ -1248,7 +1306,7 @@ def _run_strategy_backtest(
     # und liefern einen parallelen benchmark-Block. Die SOLL-Strategie bleibt
     # auf Top-Level (5 Buckets), weil TargetAllocation aktuell nur Top-Level-
     # Gewichte kennt. Sub-Asset-SOLL ist eine spaetere Sprint-Erweiterung.
-    matrix = load_annual_returns_matrix(db)
+    matrix = load_annual_returns_matrix(db, production_mode=production_mode)
     available_years_all = sorted(matrix.keys())
     if not available_years_all:
         return {
@@ -1300,7 +1358,7 @@ def _run_strategy_backtest(
     sub_normalized = _normalize_sub_asset_weights(benchmark_sub_weights_bps)
     sub_benchmark_meta: dict | None = None
     if sub_normalized is not None:
-        sub_matrix = load_sub_asset_annual_returns_matrix(db)
+        sub_matrix = load_sub_asset_annual_returns_matrix(db, production_mode=production_mode)
         sub_keys_used = list(sub_normalized.keys())
         sub_years_available = _years_with_all_sub_assets(sub_matrix, sub_keys_used)
         # Schnittmenge mit start_year/end_year
@@ -1339,7 +1397,7 @@ def _run_strategy_backtest(
         "available_years": available_years_all,
         "start_year": years_in_range[0],
         "end_year": years_in_range[-1],
-        "risk_free_bps": risk_free_bps,
+        **risk_free_reference,
         "strategy_fee_bps": strategy_fee_used,
         "benchmark_fee_bps": benchmark_fee_used,
         "soll": soll_view,
@@ -1371,6 +1429,7 @@ def run_strategy_backtest(
     benchmark_fee_bps: int | None = None,
     benchmark_sub_weights_bps: Mapping[str, int] | None = None,
     projection_gate: Any = None,
+    production_mode: bool | None = None,
 ) -> dict:
     """Oeffentlicher Einstieg; siehe ``_run_strategy_backtest``.
 
@@ -1387,6 +1446,7 @@ def run_strategy_backtest(
         benchmark_fee_bps=benchmark_fee_bps,
         benchmark_sub_weights_bps=benchmark_sub_weights_bps,
         projection_gate=projection_gate,
+        production_mode=production_mode,
     )
     if projection_gate is not None:
         result["projection_gate"] = projection_gate.to_payload()
