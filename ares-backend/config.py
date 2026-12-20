@@ -509,6 +509,13 @@ class Settings(BaseSettings):
     # Stooq zurueckfallen. Kleine feste Pause zwischen Requests, Default
     # konservativ (nicht gemessen, siehe PR-Kommentar).
     stooq_batch_throttle_seconds: float = 0.3
+    # H285-13: ohne erreichbaren Anbieter blockierte POST /admin/prices/refresh
+    # 449 s. Jeder Anbieteraufruf (Primaer, Fallback) bekommt hoechstens
+    # price_refresh_provider_timeout_seconds, der ganze Abruf hoechstens
+    # price_refresh_deadline_seconds; danach gelten die offenen Kurse als
+    # "Zeitlimit" (Teil-/Totalausfall, kein stiller Erfolg).
+    price_refresh_provider_timeout_seconds: float = 30.0
+    price_refresh_deadline_seconds: float = 60.0
 
     # Market data provider strategy
     price_refresh_primary_provider: str = 'yfinance'

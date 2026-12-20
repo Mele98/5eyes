@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import random
+import threading
 import time
 from io import StringIO
 from dataclasses import dataclass
@@ -302,6 +303,12 @@ def _fetch_stooq_symbol_points(
     symbol_points: dict[str, tuple[str, int, str]] = {}
     symbol_errors: dict[str, str] = {}
     for index, symbol in enumerate(symbols):
+        if provider_call_abandoned():
+            # Codex H-287 (B5): Aufrufer hat das Zeitlimit gemeldet -> keine
+            # weiteren Netzabrufe fuer ein verworfenes Ergebnis.
+            for rest in symbols[index:]:
+                symbol_errors[rest] = _provider_timeout_message("stooq", 0)
+            break
         # Mega-Audit (2026-08-04): ohne diese Pause feuert dieser Loop eine
         # ungebremste Serie von HTTP-GETs gegen Stooq ab -- am staerksten
         # genau dann, wenn der PRIMARY-Provider bereits ausfaellt und ALLE
@@ -447,7 +454,137 @@ def _fetch_fallback_symbol_points(
     return {}, {symbol: f"Fallback-Provider {provider} ist nicht implementiert." for symbol in symbols}
 
 
+# H285-13: Zeitlimit je Anbieteraufruf und fuer den ganzen Abruf.
+PROVIDER_TIMEOUT_PREFIX = "Zeitlimit:"
+
+
+def _provider_timeout_message(provider: str, seconds: float) -> str:
+    return (
+        f"{PROVIDER_TIMEOUT_PREFIX} Kursanbieter {_normalized_provider(provider) or 'unbekannt'} hat nicht "
+        f"innerhalb von {max(0, int(round(seconds)))} s geantwortet; kein Kurs abgerufen."
+    )
+
+
+def _provider_busy_message(provider: str, seconds: float) -> str:
+    return (
+        f"{PROVIDER_TIMEOUT_PREFIX} Kursanbieter {_normalized_provider(provider) or 'unbekannt'} arbeitet seit "
+        f"{max(0, int(round(seconds)))} s an einem früheren Abruf, der noch nicht beendet ist; "
+        "kein weiterer Abruf gestartet, kein Kurs abgerufen. Bitte später erneut aktualisieren."
+    )
+
+
+class _ProviderCall:
+    """Ein laufender Anbieteraufruf (hoechstens einer je Anbieter)."""
+
+    def __init__(self) -> None:
+        self.started = time.monotonic()
+        self.abandoned = threading.Event()  # Aufrufer hat das Warten aufgegeben
+        self.outcome: dict[str, Any] = {}
+        self.thread: threading.Thread | None = None
+
+
+# Codex H-287 (B5): das Zeitlimit beendete nur das Warten. Jeder weitere
+# Refresh startete einen neuen Thread, waehrend die alten weiterliefen. Jetzt
+# gibt es je Anbieter hoechstens EINEN Arbeits-Thread: solange er lebt, startet
+# kein zweiter (keine Warteschlange von Threads).
+_PROVIDER_INFLIGHT_LOCK = threading.Lock()
+_PROVIDER_INFLIGHT: dict[str, _ProviderCall] = {}
+_PROVIDER_CALL_LOCAL = threading.local()
+
+
+def provider_call_abandoned() -> bool:
+    """True im Arbeits-Thread, sobald sein Aufrufer das Zeitlimit gemeldet hat.
+
+    Anbieter-Schleifen fragen das zwischen zwei Symbolen ab und hoeren auf,
+    statt fuer ein verworfenes Ergebnis weiter Netzabrufe zu machen."""
+    call = getattr(_PROVIDER_CALL_LOCAL, "call", None)
+    return bool(call is not None and call.abandoned.is_set())
+
+
+def provider_inflight_count() -> int:
+    with _PROVIDER_INFLIGHT_LOCK:
+        return sum(1 for call in _PROVIDER_INFLIGHT.values() if call.thread is not None and call.thread.is_alive())
+
+
+def _call_provider_with_deadline(fetch, symbols: list[str], *, provider: str, deadline: float, **kwargs):
+    """H285-13: Anbieteraufruf mit Zeitlimit (min(Anbieterlimit, Restzeit)).
+
+    Der Aufruf laeuft in einem Daemon-Thread; ueberschreitet er das Limit,
+    antwortet der Refresh sofort mit "Zeitlimit" fuer alle Symbole dieses
+    Aufrufs. Der Thread beruehrt keine DB-Session (reine Netzabrufe); sein
+    Ergebnis wird verworfen, und er bekommt das Abbruchsignal
+    (provider_call_abandoned).
+
+    Codex H-287 (B5): je Anbieter laeuft hoechstens ein Arbeits-Thread.
+    - Laeuft ein frueherer, bereits aufgegebener Aufruf noch: sofort ein
+      lesbarer Teilfehler, kein neuer Thread.
+    - Laeuft ein frueherer Aufruf noch innerhalb seines Limits (zweiter
+      Refresh zur selben Zeit): dieser Aufruf wartet hoechstens sein eigenes
+      Budget auf das Ende und startet erst dann; sonst Teilfehler.
+    Sobald der Arbeits-Thread endet, ist der Anbieter wieder frei."""
+    key = _normalized_provider(provider) or "unbekannt"
+    call = _ProviderCall()
+    while True:
+        budget = min(float(settings.price_refresh_provider_timeout_seconds), deadline - time.monotonic())
+        if budget <= 0:
+            return {}, {symbol: _provider_timeout_message(provider, 0) for symbol in symbols}
+        with _PROVIDER_INFLIGHT_LOCK:
+            running = _PROVIDER_INFLIGHT.get(key)
+            if running is None or running.thread is None or not running.thread.is_alive():
+                def _run(call: _ProviderCall = call) -> None:
+                    _PROVIDER_CALL_LOCAL.call = call
+                    try:
+                        call.outcome["value"] = fetch(symbols, **kwargs)
+                    except Exception as exc:  # noqa: BLE001 - wie die Provider selbst: Fehler je Symbol
+                        call.outcome["error"] = exc
+                    finally:
+                        with _PROVIDER_INFLIGHT_LOCK:
+                            if _PROVIDER_INFLIGHT.get(key) is call:
+                                del _PROVIDER_INFLIGHT[key]
+
+                call.thread = threading.Thread(target=_run, name=f"price-provider-{key}", daemon=True)
+                call.started = time.monotonic()
+                _PROVIDER_INFLIGHT[key] = call
+                call.thread.start()
+                break
+        if not running.abandoned.is_set():
+            running.thread.join(budget)  # begrenzt durch das eigene Budget
+            if not running.thread.is_alive():
+                continue
+        busy_for = time.monotonic() - running.started
+        logger.warning("Price provider %s still busy after %.1fs; no new call for %d symbols", key, busy_for, len(symbols))
+        return {}, {symbol: _provider_busy_message(provider, busy_for) for symbol in symbols}
+
+    call.thread.join(budget)
+    if call.thread.is_alive():
+        call.abandoned.set()
+        logger.warning("Price provider %s exceeded %.1fs for %d symbols", provider, budget, len(symbols))
+        return {}, {symbol: _provider_timeout_message(provider, budget) for symbol in symbols}
+    if "error" in call.outcome:
+        return {}, {symbol: str(call.outcome["error"]) for symbol in symbols}
+    return call.outcome["value"]
+
+
+def is_timeout_failure(failure: dict[str, Any] | None) -> bool:
+    return str((failure or {}).get("error") or "").startswith(PROVIDER_TIMEOUT_PREFIX)
+
+
+def apply_timeout_summary(summary: dict[str, Any]) -> dict[str, Any]:
+    """H285-13: Zeitlimit-Ausfaelle zaehlen und deutsch melden."""
+    timed_out = sum(1 for item in summary.get("failures") or [] if is_timeout_failure(item))
+    summary["timed_out"] = timed_out
+    summary["deadline_seconds"] = float(settings.price_refresh_deadline_seconds)
+    if timed_out:
+        summary.setdefault("warnings", []).append(
+            f"Kursaktualisierung nach höchstens {int(settings.price_refresh_deadline_seconds)} s beendet: "
+            f"{timed_out} Produkte ohne Antwort des Kursanbieters (Zeitlimit). Bitte Netzwerk bzw. "
+            "Anbieter prüfen und später erneut aktualisieren; bestehende Kurse bleiben unverändert."
+        )
+    return summary
+
+
 def fetch_latest_prices_batch(products: list[Product]) -> tuple[dict[str, PricePoint], dict[str, dict[str, Any]]]:
+    deadline = time.monotonic() + float(settings.price_refresh_deadline_seconds)
     resolved_points: dict[str, PricePoint] = {}
     failures: dict[str, dict[str, Any]] = {}
     primary_symbols: dict[str, list[Product]] = {}
@@ -491,7 +628,10 @@ def fetch_latest_prices_batch(products: list[Product]) -> tuple[dict[str, PriceP
         return resolved_points, failures
 
     symbols = sorted(primary_symbols.keys())
-    symbol_points, symbol_errors = _fetch_primary_symbol_points(symbols, product_by_symbol=primary_symbols)
+    symbol_points, symbol_errors = _call_provider_with_deadline(
+        _fetch_primary_symbol_points, symbols, provider=PRICE_SOURCE, deadline=deadline,
+        product_by_symbol=primary_symbols,
+    )
     primary_errors = dict(symbol_errors)
     fallback_allowed = primary_allows_fallback()
 
@@ -523,7 +663,10 @@ def fetch_latest_prices_batch(products: list[Product]) -> tuple[dict[str, PriceP
     fallback_points: dict[str, tuple[str, int, str]] = {}
     fallback_errors: dict[str, str] = {}
     if fallback_symbols:
-        fallback_points, fallback_errors = _fetch_fallback_symbol_points(sorted(fallback_symbols.keys()), product_by_symbol=fallback_symbols)
+        fallback_points, fallback_errors = _call_provider_with_deadline(
+            _fetch_fallback_symbol_points, sorted(fallback_symbols.keys()), provider=FALLBACK_PRICE_SOURCE,
+            deadline=deadline, product_by_symbol=fallback_symbols,
+        )
         for symbol, payload in fallback_points.items():
             symbol_points[symbol] = payload
             symbol_errors.pop(symbol, None)
@@ -1084,6 +1227,7 @@ def refresh_prices_for_mandate(db: Session, mandate_id: str) -> dict[str, Any]:
             summary["unchanged"] += 1
 
     db.commit()
+    apply_timeout_summary(summary)  # H285-13
     summary["finished_at"] = utc_now_iso()
     return apply_refresh_outcome(summary)
 
@@ -1196,6 +1340,7 @@ def refresh_all_prices(db: Session) -> dict[str, Any]:
             summary["unchanged"] += 1
 
     db.commit()
+    apply_timeout_summary(summary)  # H285-13
     summary["finished_at"] = utc_now_iso()
     summary["setup"] = get_market_data_setup_status()
     _last_refresh_summary = apply_refresh_outcome(summary)
