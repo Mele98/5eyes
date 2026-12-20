@@ -6,6 +6,7 @@ from datetime import date
 from reportlab.lib.units import mm
 from reportlab.platypus import PageBreak, Paragraph, Spacer
 
+from core.fee_agreement import FEE_SCOPE_NOTE
 from services.backtest_stress import STRESS_REPLAY_SCOPE_LABEL
 from services.pdf.base import DepotCheckData, PDFContext
 from services.pdf.components.backtest_metrics import make_backtest_metrics_table
@@ -136,6 +137,10 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
         "der Zielstruktur; sie sind keine Garantie für künftige Ergebnisse.",
     )
     flowables.append(make_risk_kpis(data.risk_profile_label, data.risk_metrics))
+    # H-291 §4 (Codex): erwartete Rendite/Modellwerte ohne Gebuehrenabzug --
+    # kein Nettoergebnis. Werte unveraendert, Kostenbasis offen.
+    flowables.append(Spacer(1, 2 * mm))
+    flowables.append(_fallback(FEE_SCOPE_NOTE))
     flowables.append(Spacer(1, 6 * mm))
     flowables.append(_section_title("Historische Stress-Szenarien"))
     if data.stress_scenarios:

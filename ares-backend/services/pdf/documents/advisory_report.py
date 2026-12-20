@@ -19,6 +19,7 @@ from __future__ import annotations
 from core.customer_terms import (
     READONLY_VIEW_MODE, customer_term, decision_footer_label, is_final_document, normalize_mode, short_reference,
 )
+from core.fee_agreement import FORECAST_FEE_SCOPE_NOTE
 from core.goal_metric_contract import GOAL_STATUS_LEGACY, goal_status_display, goal_status_fields
 import logging
 import time
@@ -756,6 +757,13 @@ def _build_ausgangslage_flowables(
         ))
         out.append(Spacer(1, 3 * mm))
     out.append(_build_key_metrics_row(metrics, styles, depletion=depletion))
+    # H-291 §4 (Codex): "Eine Prognose ohne Gebuehren darf nicht als
+    # Nettoergebnis erscheinen." Kennzahlen unveraendert, Kostenbasis offen.
+    out.append(Spacer(1, 2 * mm))
+    out.append(Paragraph(
+        _escape(FORECAST_FEE_SCOPE_NOTE),
+        _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
+    ))
     return out
 
 
@@ -1580,6 +1588,12 @@ def _build_goals_flowables(gbi: dict, styles: dict, *, currency: str = "CHF") ->
         ))
         out.extend(_goal_evaluation_note_flowables(goals, styles))
         out.extend(_failure_cause_flowables(goals, styles))
+        # H-291 §4 (Codex): Kostenbasis von Simulation und Erfolgswahrscheinlichkeit.
+        out.append(Spacer(1, 2 * mm))
+        out.append(Paragraph(
+            _escape(FORECAST_FEE_SCOPE_NOTE),
+            _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
+        ))
     else:
         out.append(Paragraph(
             "<i>Keine Ziele erfasst.</i>",

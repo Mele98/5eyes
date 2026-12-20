@@ -22,7 +22,7 @@ from services.pdf.components.goal_achievability import (
 )
 from services.pdf.components.header import _esc, make_banner_header
 from services.pdf.components.produkte import make_produkte_section
-from services.pdf.components.risiko_metriken import make_risiko_metriken_section
+from services.pdf.components.risiko_metriken import make_forecast_fee_scope_note, make_risiko_metriken_section
 from services.pdf.components.risikoprofil_box import make_risikoprofil_box
 from services.pdf.components.sollist_vergleich import (
     make_sollist_goal_comparison_table,
@@ -623,6 +623,15 @@ def _build_anlagestrategie_flowables_template_order(
     else:
         flowables.append(_goal_analysis_unavailable_section(styles))
     flowables.extend(_make_strategy_reasoning_section(data, styles))
+    if (
+        has_metrics or sollist_kennzahlen or data.goal_analysis
+        or getattr(data, "goal_achievability", None)
+    ):
+        # H-291 §4 (Codex): "Eine Prognose ohne Gebuehren darf nicht als
+        # Nettoergebnis erscheinen." Kostenbasis von Simulation und
+        # Erfolgswahrscheinlichkeit offen ausweisen; Zahlen unveraendert.
+        flowables.append(Spacer(1, 3 * mm))
+        flowables.append(make_forecast_fee_scope_note())
     flowables.append(PageBreak())
 
     # 16-17 Kennzahlen

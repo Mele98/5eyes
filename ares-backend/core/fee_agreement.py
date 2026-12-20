@@ -48,6 +48,31 @@ NOT_APPLICABLE_KEY = "not_applicable"
 MAX_BPS = 10_000
 
 
+# H-291 §4 (Codex): "Eine Prognose ohne Gebuehren darf nicht als Nettoergebnis
+# erscheinen." Kostenbasis der Kundenprognosen, solange Gebuehren nicht
+# modelliert sind (reine Transparenz, keine Rechenaenderung):
+# * Monte-Carlo-Simulation (Endwerte, Median-Rendite, Erfolgswahrscheinlichkeit)
+#   und Zielbewertung des Optimizers rechnen mit den Renditen der
+#   Kapitalmarktannahmen: weder Gebuehren noch Produktkosten (TER) abgezogen.
+# * Die erwartete Rendite p.a. (services/portfolio_engine_cma._expected_metrics)
+#   ist nach TER, aber vor Gebuehren.
+# Die App fuehrt denselben Wortlaut (ares-desktop/frontend/
+# goal-analysis-integrity.js); test_h291_forecast_fee_scope haelt beide gleich.
+FORECAST_FEE_SCOPE_NOTE = (
+    "Kosten in der Prognose: Mandats- und Beratungsgebühren sowie Produktkosten "
+    "(TER) sind in Simulation, Endwerten und Erfolgswahrscheinlichkeit nicht "
+    "abgezogen. Die Werte sind kein Ergebnis nach Abzug aller Kosten."
+)
+EXPECTED_RETURN_FEE_SCOPE_NOTE = (
+    "Erwartete Rendite nach Produktkosten (TER), vor Mandats- und "
+    "Beratungsgebühren; kein Ergebnis nach Abzug aller Kosten."
+)
+FEE_SCOPE_NOTE = (
+    "Mandats- und Beratungsgebühren sind nicht abgezogen; die Werte sind kein "
+    "Ergebnis nach Abzug aller Kosten."
+)
+
+
 class FeeAgreementInvalid(ValueError):
     reason_code = "FEE_AGREEMENT_INVALID"
 
@@ -160,6 +185,9 @@ __all__ = [
     "ANNUAL_FEE_KEYS",
     "FEE_FIELDS",
     "FEE_KEYS",
+    "EXPECTED_RETURN_FEE_SCOPE_NOTE",
+    "FEE_SCOPE_NOTE",
+    "FORECAST_FEE_SCOPE_NOTE",
     "FeeAgreementInvalid",
     "LEGACY_ALIASES",
     "NOT_APPLICABLE_KEY",

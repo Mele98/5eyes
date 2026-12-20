@@ -10,6 +10,47 @@
 // werden erst beim Aufruf aufgeloest.
 var GOAL_ANALYSIS_INTEGRITY_BOX_ID='aa-goal-integrity';
 
+// H-291 §4 (Codex): "Eine Prognose ohne Gebuehren darf nicht als Nettoergebnis
+// erscheinen." Simulation, Endwerte und Erfolgswahrscheinlichkeit rechnen ohne
+// Mandats-/Beratungsgebuehren und ohne Produktkosten (TER); die erwartete
+// Rendite p.a. ist nach TER, aber vor Gebuehren. Reiner Hinweis, keine
+// Rechenaenderung. Wortlaut wie core/fee_agreement.py (Test haelt beide gleich).
+// Hier statt im Monolithen (Budget Toleranz 0); Hinweise per textContent neben
+// bestehende Anker, keine neue HTML-Senke.
+var FORECAST_FEE_SCOPE_NOTE='Kosten in der Prognose: Mandats- und Beratungsgebühren sowie Produktkosten (TER) sind in Simulation, Endwerten und Erfolgswahrscheinlichkeit nicht abgezogen. Die Werte sind kein Ergebnis nach Abzug aller Kosten.';
+var FEE_SCOPE_NOTE='Mandats- und Beratungsgebühren sind nicht abgezogen; die Werte sind kein Ergebnis nach Abzug aller Kosten.';
+// [Anker-ID, Ebenen bis zum Block, Hinweis-ID, Text]
+var FORECAST_FEE_SCOPE_PLACEMENTS=[
+  ['aa-proj-median',3,'aa-fee-scope-projection',FORECAST_FEE_SCOPE_NOTE], // td > tr > tbody > table
+  ['ub-return-rein',2,'ub-fee-scope',FEE_SCOPE_NOTE] // strong > span > div "Erwartete Rendite p.a."
+];
+
+function _feeScopeNoteAfter(anchorId,levelsUp,noteId,text){
+  var node=document.getElementById(anchorId);
+  for(var i=0;i<levelsUp&&node;i++)node=node.parentNode;
+  if(!node||!node.parentNode||typeof document.createElement!=='function')return null;
+  var note=document.getElementById(noteId);
+  if(!note){
+    note=document.createElement('div');
+    note.id=noteId;
+    note.setAttribute('data-fee-scope','1');
+    note.style.margin='6px 0 0';
+    note.style.fontSize='12px';
+    note.style.color='var(--n5)';
+    node.parentNode.insertBefore(note,node.nextSibling||null);
+  }
+  note.textContent=text;
+  return note;
+}
+
+function renderForecastFeeScopeNotes(){
+  FORECAST_FEE_SCOPE_PLACEMENTS.forEach(function(p){ _feeScopeNoteAfter(p[0],p[1],p[2],p[3]); });
+}
+
+if(typeof document!=='undefined'&&document.readyState==='loading'&&typeof document.addEventListener==='function'){
+  document.addEventListener('DOMContentLoaded',renderForecastFeeScopeNotes);
+}
+
 function _goalAnalysisIntegrityBox(){
   var box=document.getElementById(GOAL_ANALYSIS_INTEGRITY_BOX_ID);
   if(box)return box;
@@ -64,6 +105,7 @@ async function refreshGoalAnalysisIntegrity(mid){
 // (SOLL) + result.current_goal_analysis (IST, vom Backend deterministisch). Graceful:
 // bleibt versteckt, solange das IST-Payload fehlt (kein Regress fuer Alt-Berechnungen).
 function renderGoalAchievementSollIst(result){
+  renderForecastFeeScopeNotes();
   var el=document.getElementById('aa-goal-sollist'); if(!el)return;
   var soll=(result&&Array.isArray(result.goal_analysis))?result.goal_analysis:[];
   var ist=(result&&Array.isArray(result.current_goal_analysis))?result.current_goal_analysis:[];
@@ -101,5 +143,6 @@ function renderGoalAchievementSollIst(result){
     +'<th style="text-align:right;padding:5px 8px;font-size:12px;text-transform:uppercase;color:var(--n4)" title="Erreichungsgrad im mittleren Szenario (Median), SOLL / IST">Erreichungsgrad (Median) S/I</th>'
     +'<th style="text-align:right;padding:5px 8px;font-size:12px;text-transform:uppercase;color:var(--n4)" title="Fehlbetrag im ung\u00fcnstigen Szenario (P25), SOLL / IST">Fehlbetrag ung\u00fcnstig (P25) S/I</th></tr>'
     +'</thead><tbody style="font-family:var(--f-d)">'+rows+'</tbody></table>'
-    +'<div style="padding:4px 8px 6px">'+goalAmpelLegendHtml()+'</div></div>';
+    +'<div style="padding:4px 8px 6px">'+goalAmpelLegendHtml()+'</div>'
+    +'<div data-fee-scope="1" style="padding:0 8px 6px;font-size:12px;color:var(--n5)">'+escapeHtml(FORECAST_FEE_SCOPE_NOTE)+'</div></div>';
 }
