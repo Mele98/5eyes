@@ -282,6 +282,10 @@ K-05 (H-282): Wiederherstellungsschluessel als eigenes Modul ``backup-recovery.j
 (haengt sich selbst in Administration > Datenbank ein); im Monolithen nur die
 Einbindung in der bestehenden Skriptzeile. Eine reine Trennlinie (Kommentar)
 entfernt: Monolith gesenkt auf 3702/340931.
+
+K-44 (UX-03): Passwort-Hilfe als Ansicht in der Anmeldung im neuen Modul
+``login-password-help.js`` (geladen ueber desktop-api.js); openResetRequest
+delegiert nur noch, doResetRequest entfaellt -> ``ares-main-07.js`` gesenkt auf 78/6001.
 """
 from __future__ import annotations
 
@@ -305,7 +309,7 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-04.js": (115, 10597),
     "ares-main-05.js": (95, 8239),
     "ares-main-06.js": (14, 1152),
-    "ares-main-07.js": (96, 7330),
+    "ares-main-07.js": (78, 6001),
     "ares-main-08.js": (165, 10161),
     "ares-main-09.js": (4936, 287985),  # K-24: Anteilstext nach ist-projection-basis.js; H-287: Snapshot signiert
     "ares-main-10.js": (197, 10354),

@@ -150,7 +150,6 @@
     "doLogin",
     "doLogout",
     "doResetConfirm",
-    "doResetRequest",
     "doRevokeCalendarFeedToken",
     "documentDecisionTemplate",
     "downloadArchivedDocumentPdf",

@@ -3,7 +3,7 @@
     "css_selectors": 1164,
     "event_handlers": 437,
     "ids": 1025,
-    "js_functions": 1780,
+    "js_functions": 1779,
     "modal_structures": 102,
     "script_blocks": 51,
     "style_blocks": 1,
@@ -9421,8 +9421,8 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/ares-main-07.js",
-      "sha256": "4426f4136a849419a1ba7ee52623794a32cb5ad5c05d4f2119d7c444e0e39d91",
-      "size_bytes": 7330
+      "sha256": "9293e4d47bff75b6a6b8101f3b45af2ede6a1f9e88b2083631196c7612447f7f",
+      "size_bytes": 6001
     },
     {
       "kind": "js",
@@ -16619,7 +16619,7 @@
     },
     {
       "declaration": "function",
-      "line": 71,
+      "line": 53,
       "name": "checkResetParam",
       "source": "ares-main-07.js"
     },
@@ -16643,19 +16643,13 @@
     },
     {
       "declaration": "function",
-      "line": 85,
+      "line": 67,
       "name": "doResetConfirm",
       "source": "ares-main-07.js"
     },
     {
       "declaration": "function",
-      "line": 60,
-      "name": "doResetRequest",
-      "source": "ares-main-07.js"
-    },
-    {
-      "declaration": "function",
-      "line": 51,
+      "line": 52,
       "name": "openResetRequest",
       "source": "ares-main-07.js"
     },
