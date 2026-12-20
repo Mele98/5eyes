@@ -26,7 +26,14 @@ from database import (
     sqlite_file_database_url,
 )
 from services import backup as backup_engine
-from services import erasure_restore
+# K-05: Wiederherstellungsschluessel; reicht auch die Erasure-Wiederanwendung
+# durch (eine Importkante statt zwei, Architektur-Ratsche Fan-out).
+from services import recovery as recovery_service
+from services.recovery import (  # noqa: F401 -- fuer routers.system
+    RecoveryError,
+    export_recovery_key,
+    recovery_key_status,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -274,7 +281,7 @@ def restore_backup(
     # Zweite Pruefung am wiederhergestellten Ziel, bevor der Dienst die Datei
     # wieder oeffnet (gleiche Regel wie beim Start).
     _check_single_company_file(Path(target), db_key=db_key)
-    erasure_reapply = erasure_restore.reapply_erasures_after_restore(target, db_key=db_key)
+    erasure_reapply = recovery_service.reapply_erasures_after_restore(target, db_key=db_key)
     if erasure_reapply.get("reapplied"):
         logger.info(
             "PRIV-005: Erasure-Ledger nach Restore erneut angewendet | target=%s clients=%s",
@@ -518,6 +525,15 @@ def build_compliance_status(audit_verification: dict[str, Any] | None = None) ->
     audit_warning = _audit_verification_warning(audit_status)
     if audit_warning and audit_status.get('state') == 'broken':
         warnings.append(audit_warning)
+    # K-05: ohne exportierten Wiederherstellungsschluessel ist die Sicherung der
+    # Desktop-Installation nach Verlust von PC/Windows-Konto nicht oeffenbar.
+    # Steht vorn, weil die Admin-Uebersicht die erste Warnung zeigt.
+    try:
+        recovery_warning = recovery_key_status().get('warning')
+    except Exception:  # noqa: BLE001 -- Compliance-Status darf nie crashen
+        recovery_warning = recovery_service.WARNING_STATUS_UNREADABLE
+    if recovery_warning:
+        warnings.append(recovery_warning)
     if settings.secret_key == DEFAULT_SECRET_KEY:
         warnings.append('secret_key ist noch auf dem Defaultwert und muss ausserhalb von Development/Test ersetzt werden.')
     if not db_encryption_enabled:

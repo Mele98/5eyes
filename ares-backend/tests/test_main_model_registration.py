@@ -346,6 +346,9 @@ GOLDEN_SORTED_TABLES_SHA256 = "5c769a82622836c612237d06743ad813177ea0059ff1bc68e
 # K-26: POST /clients/{client_id}/client-login nimmt statt eines freien Objekts
 # das Schema ClientLoginCreate (username, password, full_name, email) entgegen;
 # kein Pfad und kein Antwortfeld geaendert (Feld-Diff: 41 hinzugefuegte, 2 entfernte Zeilen).
+# K-05 (H-282): GET /admin/system/recovery-key/status und
+# POST /admin/system/recovery-key/export samt Schema RecoveryKeyExportRequest;
+# kein bestehender Pfad/kein Feld geaendert (Feld-Diff: 91 hinzugefuegte, 0 entfernte Zeilen).
 GOLDEN_OPENAPI_SHA256 = "03b5d8b019a547dc79220154fc29aa4be434d2ff9b69e0208894ff2163ad2592"
 
 _PROBE = """

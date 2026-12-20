@@ -277,6 +277,11 @@ Codex H-287 (C-H283-13-02): ohne gesetzten Lizenzwert zeigt Administration >
 Firma statt des Eingabefelds einen Hinweis (typisierter Block
 LICENSE_USER_LIMIT_UNCONFIGURED vom Server): advisor-guidance.js 764/46440
 (+1 Z./+339 B., Budget auf den neuen Stand). Monolith und ares-main unveraendert.
+
+K-05 (H-282): Wiederherstellungsschluessel als eigenes Modul ``backup-recovery.js``
+(haengt sich selbst in Administration > Datenbank ein); im Monolithen nur die
+Einbindung in der bestehenden Skriptzeile. Eine reine Trennlinie (Kommentar)
+entfernt: Monolith gesenkt auf 3702/340931.
 """
 from __future__ import annotations
 
@@ -285,9 +290,9 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MONOLITH = REPO_ROOT / "ares-desktop" / "frontend" / "ares.html"
 
-MONOLITH_MAX_LINES = 3703
+MONOLITH_MAX_LINES = 3702
 TOLERANCE_LINES = 0
-MONOLITH_MAX_BYTES = 340936
+MONOLITH_MAX_BYTES = 340928
 TOLERANCE_BYTES = 0
 
 # Ausgelagerte Teile: Dateiname -> (max. Zeilen, max. Bytes LF-normalisiert).
