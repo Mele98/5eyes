@@ -332,6 +332,10 @@ A-9 (H-283, Steuerbasis sichtbar): Hinweis ``Steuerbasis: ...`` beim Faecher und
 bei der Zielerreichung; Logik in ``ist-projection-gate.js`` (368/20212), im
 Monolithen nur zwei Aufrufe -- ``ares-main-12.js`` 16592/911456, weiterhin unter
 dem Stand vor A-8 (16612/912640).
+
+H285-04 (Anlagehorizont-Label): die doppelte Anzeige-Tabelle RISK_HORIZON_DISPLAY_LABELS
+entfaellt (ein Verweis auf RISK_HORIZON_CANONICAL_LABELS); die Auswertung nennt den
+Wortlaut der Antwort. ``ares-main-12.js`` gesenkt auf 16601/912409.
 """
 from __future__ import annotations
 
@@ -360,7 +364,7 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-09.js": (4907, 287003),  # K-24: Anteilstext nach ist-projection-basis.js; H-287: Snapshot signiert
     "ares-main-10.js": (197, 10354),
     "ares-main-11.js": (29, 1531),
-    "ares-main-12.js": (16378, 900242),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
+    "ares-main-12.js": (16367, 900011),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
     "aa-chart.js": (316, 20541),

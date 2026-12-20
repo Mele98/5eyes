@@ -1664,6 +1664,7 @@ def get_risikoprofil_pdf(
     risk_tolerance = 0
     risk_score_x10 = None
     experience_years = 0
+    investment_horizon_label = None
     suitability_note = ""
     is_overridden = False
     override_reason = None
@@ -1710,6 +1711,8 @@ def get_risikoprofil_pdf(
             risk_capacity = int(getattr(ra, "risk_capacity_score_x10", 0) or 0)
             risk_tolerance = int(getattr(ra, "risk_willingness_score_x10", 0) or 0)
             experience_years = int(getattr(ra, "investment_horizon_years", 0) or 0)
+            # H285-04: gespeichertes Label; den Wortlaut der Antwort bildet das Dokument.
+            investment_horizon_label = getattr(ra, "investment_horizon_label", None)
             knowledge_services = _knowledge_map_from_json(getattr(ra, "knowledge_services_json", None))
             knowledge_instruments = _knowledge_map_from_json(getattr(ra, "knowledge_instruments_json", None))
             for a in (
@@ -1785,6 +1788,7 @@ def get_risikoprofil_pdf(
         knowledge_instruments=knowledge_instruments,
         risk_answers=risk_answers,
         experience_years=experience_years,
+        investment_horizon_label=investment_horizon_label,
         suitability_note=suitability_note,
         is_overridden=is_overridden,
         override_reason=override_reason,
