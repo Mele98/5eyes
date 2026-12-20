@@ -71,7 +71,7 @@ def test_manual_save_without_any_basis_is_rejected_like_generate(SF):
         assert exc.value.status_code == 409
         detail = str(exc.value.detail)
         assert detail.startswith("Keine Vermögensbasis"), detail
-        assert "weder Beratungsvermögen noch Cashflows" in detail
+        assert "weder Beratungsvermögen noch Einnahmen oder Zuflüsse" in detail
 
         s.rollback()
         assert _current(s, mandate.id).id == engine_id
