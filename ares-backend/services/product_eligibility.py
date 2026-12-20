@@ -889,9 +889,11 @@ def evaluate_product_eligibility(
     if not rules:
         # Codex H-291 3.1: wesentlich geaenderte Produktdaten wirken in keinem
         # Kundenpfad, bevor eine zweite Person sie erneut freigegeben hat.
-        reason_codes.append(
-            ReasonCode.PRODUCT_DATA_REAPPROVAL_REQUIRED.value if awaiting_reapproval else "NO_GOVERNED_RULE"
-        )
+        # NO_GOVERNED_RULE bleibt der Befund (keine wirksame Regel); der
+        # typisierte Grund steht zusaetzlich dahinter.
+        reason_codes.append("NO_GOVERNED_RULE")
+        if awaiting_reapproval:
+            reason_codes.append(ReasonCode.PRODUCT_DATA_REAPPROVAL_REQUIRED.value)
         return ProductEligibilityDecisionV1(
             product_id=product.id,
             aggregated_weight_bps=aggregated_weight_bps,

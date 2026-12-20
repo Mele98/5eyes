@@ -178,7 +178,7 @@ def test_material_change_in_a_partial_import_needs_a_new_four_eyes_approval(sess
     # Codex H-291 3.1: die alte Freigabe gilt NICHT fuer die neuen Daten. Zeile 1
     # (wesentlich) ist gesperrt, Zeile 2 (nur Stichtag) unveraendert wirksam.
     assert _decisions(session_factory) == {
-        "Testfonds 1": ["PRODUCT_DATA_REAPPROVAL_REQUIRED"], "Testfonds 2": []}
+        "Testfonds 1": ["NO_GOVERNED_RULE", "PRODUCT_DATA_REAPPROVAL_REQUIRED"], "Testfonds 2": []}
     # derselbe Import noch einmal: der offene Entwurf genuegt, kein zweiter
     again = _import_as(session_factory, role, _csv([_row(1, ter_bps="35")])).json()
     assert again["updated"] == 1 and len(_rules(session_factory)) == 3

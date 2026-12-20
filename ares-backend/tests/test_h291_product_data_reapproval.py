@@ -146,7 +146,7 @@ def test_put_material_change_blocks_every_rule_path_until_a_second_person_approv
 
     # 1. Sperre: keine Regel gilt, typisierter Grund; Generate waehlt das Produkt nicht.
     blocked = _decision(factory, pid)
-    assert (blocked.decision, blocked.reason_codes, blocked.matched_rule_id) == ("indeterminate", [CODE], None)
+    assert (blocked.decision, blocked.reason_codes, blocked.matched_rule_id) == ("indeterminate", ["NO_GOVERNED_RULE", CODE], None)
     assert _eligible_candidate(factory, pid) is False
     rules = {rule.status: rule for rule in _rules(factory, pid)}
     assert rules["approved"].id == approved.id and rules["approved"].valid_to is not None
@@ -157,7 +157,7 @@ def test_put_material_change_blocks_every_rule_path_until_a_second_person_approv
     # Vier Augen: die aendernde Person gibt die Wirkung ihrer Aenderung nicht frei.
     own = _approve(api, "admin", pid)
     assert own.status_code == 409 and "Vier-Augen" in own.text, own.text
-    assert _decision(factory, pid).reason_codes == [CODE]
+    assert _decision(factory, pid).reason_codes == ["NO_GOVERNED_RULE", CODE]
 
     # 4. Archiv-Replay: vor der Aenderung galt exakt die alte Regel mit gleichem Hash.
     assert _replay(factory, pid, approved_at) == [(approved.id, approved.rule_hash)]
@@ -195,7 +195,7 @@ def test_second_material_change_before_approval_replaces_the_draft_and_keeps_the
     assert [r.valid_to for r in approved] == [first_end]  # Sperre ab der ersten Aenderung
     assert [r.status for r in _rules(factory, pid)].count("retired") == 1  # erster Entwurf ersetzt
     assert len([r for r in _rules(factory, pid) if r.status == "draft"]) == 1
-    assert _decision(factory, pid).reason_codes == [CODE]
+    assert _decision(factory, pid).reason_codes == ["NO_GOVERNED_RULE", CODE]
 
 
 def test_material_change_by_another_person_replaces_their_open_draft(elig):
@@ -241,7 +241,7 @@ def test_material_change_between_reviewer_read_and_claim_is_refused(elig, monkey
     resp = _approve(api, "reviewer", pid, seen)
     assert resp.status_code == 409 and MISMATCH in resp.text, resp.text
     # Die ungesehene Fassung ist nicht freigegeben: weiter gesperrt, neuer Entwurf offen.
-    assert _decision(factory, pid).reason_codes == [CODE]
+    assert _decision(factory, pid).reason_codes == ["NO_GOVERNED_RULE", CODE]
     with factory() as db:
         assert db.get(Product, pid).ter_bps == 90
     assert [r.status for r in _rules(factory, pid)].count("draft") == 1
@@ -269,7 +269,7 @@ def test_material_change_between_admin_read_and_approval_is_refused(elig, monkey
     monkeypatch.setattr(review, "same_person", change_once)
     resp = api.post(f"/products/{pid}/eligibility-rule/approve", headers=_token(factory, approver), json={})
     assert fired and resp.status_code == 409 and MISMATCH in resp.text, resp.text
-    assert _decision(factory, pid).reason_codes == [CODE]
+    assert _decision(factory, pid).reason_codes == ["NO_GOVERNED_RULE", CODE]
     assert "approved" not in {r.status for r in _rules(factory, pid) if r.valid_to is None}
 
 
@@ -309,7 +309,7 @@ def test_product_data_is_locked_while_the_approval_runs(elig, monkeypatch):
     assert _decision(factory, pid).decision == "eligible"
     # Danach: eine erneute wesentliche Aenderung sperrt wieder (kein Durchrutschen).
     assert api.put(f"/products/{pid}", headers=_h("admin"), json={"ter_bps": 90}).status_code == 200
-    assert _decision(factory, pid).reason_codes == [CODE]
+    assert _decision(factory, pid).reason_codes == ["NO_GOVERNED_RULE", CODE]
 
 
 # --------------------------------- Finalisierung, PDF, Signatur, Handoff, Publikation
@@ -419,7 +419,7 @@ def test_portfolio_management_change_needs_another_persons_approval(elig):
     pm = _clone_user(factory, "rolb-adm", "portfolio_management")
     resp = api.put(f"/products/{pid}", headers=_token(factory, pm), json={"ter_bps": 45})
     assert resp.status_code == 200, resp.text
-    assert _decision(factory, pid).reason_codes == [CODE]
+    assert _decision(factory, pid).reason_codes == ["NO_GOVERNED_RULE", CODE]
     (draft,) = [r for r in _rules(factory, pid) if r.status == "draft"]
     assert draft.created_by == pm
     assert api.post(f"/products/{pid}/eligibility-rule/approve", headers=_token(factory, pm),

@@ -260,8 +260,10 @@ def _assert_product_data_release(db: Session, mandate: Any, run_ids: list[str], 
     zweite Person die Aenderung freigegeben hat. Massgebend ist die fuer das
     Mandat sichtbare, ausgesetzte Eignungsregel des Produkts (Status
     ``approved`` mit ``valid_to``: services.product_eligibility_governance.
-    rule_awaits_product_reapproval) in der Mandatsjurisdiktion -- dieselbe
-    Sicht wie Generate und Finalisierung.
+    rule_awaits_product_reapproval). Die Aussetzung erfasst jede
+    Jurisdiktion des Produkts (suspend_rules_for_material_change); das Gate
+    sperrt deshalb jurisdiktionsunabhaengig (kein eigener Jurisdiktions-
+    Fallback neben resolve_pack).
 
     PostgreSQL: die Produktzeilen werden bis zum Ende der Kanal-Transaktion
     geteilt gesperrt; eine gleichzeitige Produktdatenaenderung (Zeilensperre
@@ -272,7 +274,6 @@ def _assert_product_data_release(db: Session, mandate: Any, run_ids: list[str], 
     params = {
         "run_ids": list(run_ids),
         "tenant": str(getattr(mandate, "tenant_id", None) or _DEFAULT_TENANT_ID),
-        "jurisdiction": str(getattr(mandate, "jurisdiction", None) or "CH"),
     }
     products_of_runs = "SELECT rp.product_id FROM recommendation_positions rp WHERE rp.run_id IN :run_ids"
     if str(db.get_bind().dialect.name).startswith("postgresql"):
@@ -286,7 +287,7 @@ def _assert_product_data_release(db: Session, mandate: Any, run_ids: list[str], 
     rows = db.execute(text(
         "SELECT DISTINCT r.product_id FROM product_eligibility_rules r "
         "JOIN product_eligibility_rule_sets s ON s.id = r.rule_set_id "
-        "WHERE r.status = 'approved' AND r.valid_to IS NOT NULL AND r.jurisdiction = :jurisdiction "
+        "WHERE r.status = 'approved' AND r.valid_to IS NOT NULL "
         f"AND r.product_id IN ({products_of_runs}) "
         f"AND {visible.format(a='r')} AND {visible.format(a='s')} ORDER BY r.product_id"
     ).bindparams(bindparam("run_ids", expanding=True)), params).all()
