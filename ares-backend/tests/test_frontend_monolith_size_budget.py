@@ -265,6 +265,10 @@ beim Einfuehren, Toleranz 0).
 H-226 B3c v2: Inline-Handler als ``x-<ereignis>``-Attribute (Verteiler
 ``ares-actions.js``), Intro-Stile als Teil ``intro-screen.css`` (62/6839).
 Monolith gesenkt auf 3703/340939; alle geschrumpften Teile auf den neuen Stand gesenkt.
+
+H-292 BT-19 (Entscheid D7): neutrale Bezeichnungen statt Indexnamen Dritter in der
+Backtest-Benchmark-Auswahl (kuerzer als zuvor): Monolith auf den gemessenen Stand
+gesenkt 3703/340907; ares-main-12.js 16612/912608.
 """
 from __future__ import annotations
 
@@ -275,7 +279,7 @@ MONOLITH = REPO_ROOT / "ares-desktop" / "frontend" / "ares.html"
 
 MONOLITH_MAX_LINES = 3703
 TOLERANCE_LINES = 0
-MONOLITH_MAX_BYTES = 340939
+MONOLITH_MAX_BYTES = 340907
 TOLERANCE_BYTES = 0
 
 # Ausgelagerte Teile: Dateiname -> (max. Zeilen, max. Bytes LF-normalisiert).
@@ -293,7 +297,7 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-09.js": (4937, 288120),
     "ares-main-10.js": (197, 10354),
     "ares-main-11.js": (29, 1531),
-    "ares-main-12.js": (16612, 912640),
+    "ares-main-12.js": (16612, 912608),
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
     "aa-chart.js": (316, 20541),

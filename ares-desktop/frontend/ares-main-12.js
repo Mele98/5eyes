@@ -3875,13 +3875,13 @@ document.addEventListener('input', function(e){
 // dieser Frontend-Mirror wird beim Catalog-Update mitgezogen.
 var BT_SUB_ASSET_CATALOG = [
   // Aktien (7)
-  { key: 'Aktien_CH_Large',        top: 'Aktien',        label: 'Aktien CH Large Cap (SMI)' },
-  { key: 'Aktien_CH_SmallMid',     top: 'Aktien',        label: 'Aktien CH Small/Mid Cap (SPI Extra)' },
-  { key: 'Aktien_EU_Large',        top: 'Aktien',        label: 'Aktien EU Large Cap (Stoxx 600)' },
-  { key: 'Aktien_US_Large',        top: 'Aktien',        label: 'Aktien US Large Cap (S&P 500)' },
-  { key: 'Aktien_US_Small',        top: 'Aktien',        label: 'Aktien US Small Cap (Russell 2000)' },
+  { key: 'Aktien_CH_Large',        top: 'Aktien',        label: 'Aktien CH gross (Proxy)' },
+  { key: 'Aktien_CH_SmallMid',     top: 'Aktien',        label: 'Aktien CH klein/mittel (Proxy)' },
+  { key: 'Aktien_EU_Large',        top: 'Aktien',        label: 'Aktien Europa gross (Proxy)' },
+  { key: 'Aktien_US_Large',        top: 'Aktien',        label: 'Aktien USA gross (Proxy)' },
+  { key: 'Aktien_US_Small',        top: 'Aktien',        label: 'Aktien USA klein (Proxy)' },
   { key: 'Aktien_EM',              top: 'Aktien',        label: 'Aktien Emerging Markets' },
-  { key: 'Aktien_Welt',            top: 'Aktien',        label: 'Aktien Welt (MSCI World)' },
+  { key: 'Aktien_Welt',            top: 'Aktien',        label: 'Aktien Welt (Proxy)' },
   // Obligationen (4)
   { key: 'Obligationen_CH_IG',              top: 'Obligationen', label: 'Obligationen CH Investment Grade' },
   { key: 'Obligationen_Welt_IG_HedgedCHF',  top: 'Obligationen', label: 'Obligationen Welt IG (CHF gehedgt)' },
@@ -3895,7 +3895,7 @@ var BT_SUB_ASSET_CATALOG = [
   { key: 'Alternative_Krypto',        top: 'Alternative', label: 'Krypto (Bitcoin)' },
   { key: 'Alternative_PrivateEquity', top: 'Alternative', label: 'Private Equity (Listed)' },
   // Liquiditaet (2)
-  { key: 'Liquiditaet_CHF',        top: 'Liquiditaet',   label: 'Liquidität CHF (SARON)' },
+  { key: 'Liquiditaet_CHF',        top: 'Liquiditaet',   label: 'Liquidität CHF (Proxy)' },
   { key: 'Liquiditaet_USD',        top: 'Liquiditaet',   label: 'Liquidität USD (T-Bill)' },
 ];
 
@@ -3983,7 +3983,7 @@ function btSetSubAssetPreset(preset){
     var el = document.getElementById('bt-bm-sub-' + key);
     if(el) el.value = String(pct);
   }
-  if(preset === 'smi100'){
+  if(preset === 'ch100'){
     set('Aktien_CH_Large', 100);
   } else if(preset === 'world_split'){
     set('Aktien_Welt', 60);

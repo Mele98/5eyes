@@ -7436,7 +7436,7 @@
       "id": "",
       "line": 1898,
       "tag": "button",
-      "value": "btSetSubAssetPreset('smi100')"
+      "value": "btSetSubAssetPreset('ch100')"
     },
     {
       "class": "btn",
@@ -9451,8 +9451,8 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/ares-main-12.js",
-      "sha256": "625f37d9ad4dd2fb5da536dbf6f97b52e2f3c4fcdfa1270e843ef146c79ad6e9",
-      "size_bytes": 912640
+      "sha256": "6d84e712dc337db60b1cf48c23a3a9c521ee2da1f564d7c058b3ad77a7ce5408",
+      "size_bytes": 912608
     },
     {
       "kind": "js",
@@ -27049,8 +27049,8 @@
     }
   ],
   "source_path": "ares-desktop/frontend/ares.html",
-  "source_sha256": "baf2b18139c6cc413821e49de603564241cb2c2114c1a25cc5998d5be885787b",
-  "source_size_bytes": 340939,
+  "source_sha256": "66bb225bf19be1216eb205162c3f93471c1682a22a3c2de939ea234f2a3574e7",
+  "source_size_bytes": 340907,
   "sub_sections": [
     {
       "class": "sbb",

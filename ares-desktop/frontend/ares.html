@@ -1348,7 +1348,7 @@ body{font-family:var(--f-s);}</style>
         </div>
 
         <!-- Bug-#11 (2026-06-07): 'Strategie-Spiegel'-Card entfernt.
-             Zeigte eine theoretische SPI-Proxy-Vergleichsrendite seit
+             Zeigte eine theoretische Proxy-Vergleichsrendite seit
              Strategiefestlegung. Im Beratungsprozess unklar (Vergleich
              gegen welchen Index, welche Periode), und widerspricht der
              Anlagephilosophie 'Strategietreue, kein Markt-Vergleich'.
@@ -1823,7 +1823,7 @@ body{font-family:var(--f-s);}</style>
         <!-- Phase 4 (2026-06-09): Horizont-Presets fuer schnellen Zugriff
              auf typische Backtest-Zeitraeume. -->
         <div style="display:flex;gap:4px;margin-top:6px;flex-wrap:wrap">
-          <button class="btn" type="button" style="font-size:12px;padding:2px 6px" x-click="btSetHorizonPreset('1988')" title="SMI-Einführung 1988">Seit 1988</button>
+          <button class="btn" type="button" style="font-size:12px;padding:2px 6px" x-click="btSetHorizonPreset('1988')" title="Datenbeginn Aktien CH">Seit 1988</button>
           <button class="btn" type="button" style="font-size:12px;padding:2px 6px" x-click="btSetHorizonPreset('2000')" title="Dotcom-Crash + nach 2000er-Boom">Seit 2000</button>
           <button class="btn" type="button" style="font-size:12px;padding:2px 6px" x-click="btSetHorizonPreset('2008')" title="Globale Finanzkrise + Recovery">Seit 2008</button>
           <button class="btn" type="button" style="font-size:12px;padding:2px 6px" x-click="btSetHorizonPreset('max')" title="Max verfügbarer Zeitraum">Maximum</button>
@@ -1895,8 +1895,8 @@ body{font-family:var(--f-s);}</style>
                Catalog (services/market_data/symbol_catalog.py) gespiegelt. -->
           <div id="bt-bm-sub-controls" style="display:none">
             <div style="display:flex;gap:6px;margin-bottom:6px;flex-wrap:wrap">
-              <button class="btn" type="button" style="font-size:12px;padding:3px 8px" x-click="btSetSubAssetPreset('smi100')">100% SMI</button>
-              <button class="btn" type="button" style="font-size:12px;padding:3px 8px" x-click="btSetSubAssetPreset('world_split')">Welt 60/40 (URTH/AGG)</button>
+              <button class="btn" type="button" style="font-size:12px;padding:3px 8px" x-click="btSetSubAssetPreset('ch100')">100 % Aktien CH</button>
+              <button class="btn" type="button" style="font-size:12px;padding:3px 8px" x-click="btSetSubAssetPreset('world_split')">Welt 60/40</button>
               <button class="btn" type="button" style="font-size:12px;padding:3px 8px" x-click="btSetSubAssetPreset('ch_classic')">CH Klassik 50/30/20</button>
               <button class="btn" type="button" style="font-size:12px;padding:3px 8px" x-click="btSetSubAssetPreset('clear')">Leer</button>
             </div>
@@ -1907,7 +1907,7 @@ body{font-family:var(--f-s);}</style>
           </div>
           <!-- Bug-#8a UI: Benchmark-Kosten p.a. kontextuell hier beim Benchmark. -->
           <div style="margin-top:10px;padding-top:8px;border-top:1px dashed var(--b1);display:flex;align-items:center;gap:8px">
-            <div title="ETF-Kosten der Benchmark (z.B. SMI/MSCI-World-ETF-TER)" style="font-size:12px;color:var(--n8);font-weight:700;text-transform:uppercase;letter-spacing:0.06em;white-space:nowrap">Benchmark-Kosten p.a.</div>
+            <div title="ETF-Kosten der Benchmark (TER)" style="font-size:12px;color:var(--n8);font-weight:700;text-transform:uppercase;letter-spacing:0.06em;white-space:nowrap">Benchmark-Kosten p.a.</div>
             <div style="display:flex;align-items:center;gap:2px;max-width:110px"><input class="fi" id="bt-fee-benchmark" type="number" min="0" max="500" step="0.01" value="0" style="font-size:11px;padding:3px 5px;width:100%" x-input="btUpdateFeeSum()"><span style="font-size:10px;color:var(--n6)">%</span></div>
           </div>
         </div>
