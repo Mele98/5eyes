@@ -282,7 +282,7 @@ def create_app_engine(
     connect_args = build_connect_args(db_key=db_key, database_url=database_url)
     kwargs: dict[str, Any] = {
         'echo': settings.db_echo if echo is None else echo,
-        'pool_timeout': 30,
+        'pool_timeout': settings.db_pool_timeout_seconds,
     }
     if connect_args:
         kwargs['connect_args'] = connect_args
@@ -340,6 +340,55 @@ def attach_server_session_timeouts(target_engine: Engine) -> None:
         finally:
             cursor.close()
         dbapi_connection.commit()
+
+
+# E4-7 (Audit H-284, Lastprobe E-4): recommendations/generate und
+# target-allocation/generate halten ihre Transaktion waehrend der ganzen
+# Berechnung offen (gemessen bis 62 s "idle in transaction"). Ein kuerzeres
+# idle_in_transaction_session_timeout beendet die Verbindung mitten im Lauf;
+# die Anfrage endet mit 500 (Probe: 20 s -> 7 von 8 parallelen Laeufen).
+GENERATE_MIN_IDLE_IN_TRANSACTION_MS = 120_000
+
+
+def idle_in_transaction_timeout_warning(target_engine: Engine | None = None) -> str | None:
+    """Warntext, wenn das wirksame ``idle_in_transaction_session_timeout`` einer
+    App-Verbindung groesser 0 und kleiner 120 s ist; sonst ``None``.
+
+    Gelesen wird der Wert der Sitzung (``pg_settings``, immer Millisekunden):
+    er enthaelt den Betriebswert des Serverprofils ebenso wie eine Vorgabe an
+    Rolle, Datenbank oder Instanz. 0 = abgeschaltet. Nur PostgreSQL."""
+    target_engine = target_engine if target_engine is not None else engine
+    if not target_engine.dialect.name.startswith('postgresql'):
+        return None
+    with target_engine.connect() as conn:
+        raw = conn.execute(text(
+            "SELECT setting FROM pg_settings WHERE name = 'idle_in_transaction_session_timeout'"
+        )).scalar()
+    value_ms = int(raw or 0)
+    if value_ms <= 0 or value_ms >= GENERATE_MIN_IDLE_IN_TRANSACTION_MS:
+        return None
+    return (
+        f'idle_in_transaction_session_timeout ist {value_ms} ms und damit kleiner als '
+        f'{GENERATE_MIN_IDLE_IN_TRANSACTION_MS} ms (120 s). Die Berechnung von Soll-Allokation '
+        'und Empfehlung haelt ihre Transaktion waehrend der ganzen Rechenzeit offen; bei '
+        'parallelen Laeufen bricht PostgreSQL die Verbindung ab und die Anfrage endet mit 500. '
+        'Den Wert auf mindestens 120 s setzen oder fuer die App-Rolle abschalten (0), '
+        'siehe docs/bank/README.md, Abschnitt Dimensionierung.'
+    )
+
+
+def warn_if_idle_in_transaction_timeout_too_low(target_engine: Engine | None = None) -> str | None:
+    """Startpruefung: eine Warnzeile im Log, nie ein Startabbruch (der Wert ist
+    ein Betriebswert des Instituts). Ein Lesefehler wird nur vermerkt."""
+    try:
+        message = idle_in_transaction_timeout_warning(target_engine)
+    except Exception as exc:  # noqa: BLE001 - reine Diagnose, darf den Start nicht stoppen
+        logging.getLogger(__name__).info(
+            'idle_in_transaction_session_timeout nicht pruefbar: %s', type(exc).__name__)
+        return None
+    if message:
+        logging.getLogger(__name__).warning('Betriebswert pruefen: %s', message)
+    return message
 
 
 engine = create_app_engine(db_path=settings.db_path, db_key=getattr(settings, 'db_key', None))
