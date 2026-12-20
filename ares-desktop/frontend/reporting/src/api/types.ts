@@ -457,6 +457,12 @@ export interface GoalEntry {
    * bewertet" von "bewertet und aussichtslos" nicht unterscheidbar.
    */
   outside_simulation_horizon: boolean;
+  /**
+   * A-7 Auflage (Codex H-291, #1050): Hinweis zur Bewertungsbasis, z. B.
+   * Ausgabenziel mit Bezug Gesamtvermögen, bewertet auf dem Beratungsvermögen.
+   * `null`/fehlend = kein Hinweis.
+   */
+  evaluation_note?: string | null;
   /** GOAL-ACHIEVABILITY-ATTRIBUTION-001: Bedeutung von `probability_bps`. */
   evaluation_scope: GoalEvaluationScope;
   /** Kanonischer Funding-Rang (1 = zuerst finanziert); null = unbekannt. */

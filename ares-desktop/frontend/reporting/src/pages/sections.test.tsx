@@ -568,6 +568,25 @@ describe('Section 11: Goals', () => {
     });
   });
 
+  describe('A-7 Auflage (Codex H-291, #1050): Hinweis zur Bewertungsbasis', () => {
+    const note =
+      'Ausgabenziel: bewertet auf dem Beratungsvermögen, nicht auf dem Gesamtvermögen. ' +
+      'Vermögen ausserhalb des Beratungsportfolios deckt diese Ausgabe in der Rechnung nicht.';
+
+    it('zeigt den Hinweis je betroffenem Ziel', () => {
+      const data = makeGoals();
+      data.goals = [{ ...data.goals[0], evaluation_note: note }, { ...data.goals[1], evaluation_note: null }];
+      render(withRouter(<Goals data={data} />));
+      expect(screen.getByTestId('goal-evaluation-note-g1')).toHaveTextContent(`Frühpension mit 60: ${note}`);
+      expect(screen.queryByTestId('goal-evaluation-note-g2')).not.toBeInTheDocument();
+    });
+
+    it('ohne Hinweis (Altbestand) nichts', () => {
+      render(withRouter(<Goals data={makeGoals()} />));
+      expect(screen.queryByTestId('goal-evaluation-notes')).not.toBeInTheDocument();
+    });
+  });
+
   it('U-12: Goal jenseits Horizont hat KEINEN Marker', () => {
     const data = makeGoalsWithPaths();
     // Pension (g1): target_date 2042-09-18, time_axis endet 2041 -> beyond

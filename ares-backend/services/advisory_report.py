@@ -49,6 +49,9 @@ from models.allocation import OptimizerPolicy
 from models.wealth import WealthInflow, WealthPosition
 from services.fx_basis import FxBasisError, compute_wealth_totals, load_fx_basis, strict_model_fx_source
 from services.portfolio_engine_mc_simulation import _simulation_horizon_derivation  # K-41
+# A-7 Auflage (Codex H-291, #1050): Bewertungsbasis eines Ausgabenziels mit
+# Bezug Gesamtvermoegen -- dieselbe Regel wie die Zielzeile der Simulation.
+from services.portfolio_engine_mc_simulation import expense_goal_advisory_basis_note
 # KN9a / N-934-01..02: eine Integritaetsregel fuer alle Kundenkanaele.
 from services.advisory_log_service import (  # noqa: F401  (Re-Export)
     PROTOCOL_TEXT_TAMPERED, AdvisoryLogIntegrityFailed, advisory_log_integrity_message,
@@ -2838,6 +2841,7 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
                 # Rueckgabeformen auseinander, laeuft ein Konsument genau im
                 # Datenlueckenfall in einen KeyError.
                 "outside_simulation_horizon": False,
+                "evaluation_note": expense_goal_advisory_basis_note(meta),
                 "evaluation_scope": "data_pending",
                 "funding_rank": None,
                 "failure_event_id": None,
@@ -2892,6 +2896,12 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
             # "bewertet und aussichtslos" nicht unterscheidbar.
             "outside_simulation_horizon": bool(
                 r.get("outside_simulation_horizon") or False
+            ),
+            # A-7 Auflage (Codex H-291, #1050): der Hinweis zur Bewertungsbasis
+            # steht im konsumierten Kundenkanal (Bericht/PDF), nicht nur im
+            # Engine-Payload. Zahlen unveraendert.
+            "evaluation_note": (
+                expense_goal_advisory_basis_note(meta) if meta is not None else None
             ),
             # GOAL-ACHIEVABILITY-ATTRIBUTION-001: was die Zahl bedeutet.
             # `priority_funded` = Zielerreichung nach Prioritaet;

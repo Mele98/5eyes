@@ -123,6 +123,7 @@ export function Goals({ data, projectionGate, mandateId }: GoalsProps) {
             Ein Ziel gilt als erreicht, wenn es nach allen höher priorisierten
             Zielen vollständig finanziert ist.
           </p>
+          <GoalEvaluationNotes goals={goals} />
           {data.target_allocation_stale ? null : <FailureCauses goals={goals} />}
         </section>
       )}
@@ -299,6 +300,24 @@ const FAILURE_CAUSE_INTRO =
 const FAILURE_CAUSE_NOTE =
   'Anteile der verfehlten Verläufe nach dem ersten eingetretenen Ereignis; ' +
   'beschreibt den Verlauf, keine Ursache im engeren Sinn.';
+
+/**
+ * A-7 Auflage (Codex H-291, #1050): Hinweis zur Bewertungsbasis je Ziel im
+ * Bericht (nicht nur im Payload), z. B. Ausgabenziel mit Bezug Gesamtvermögen.
+ */
+function GoalEvaluationNotes({ goals }: { goals: GoalEntry[] }) {
+  const rows = goals.filter((g) => typeof g.evaluation_note === 'string' && g.evaluation_note.trim());
+  if (rows.length === 0) return null;
+  return (
+    <ul className="mt-3 space-y-1 text-caption text-ink-muted" data-testid="goal-evaluation-notes">
+      {rows.map((g) => (
+        <li key={g.goal_id || g.label} data-testid={`goal-evaluation-note-${g.goal_id}`}>
+          <span className="font-semibold text-ink">{g.label || 'Ziel'}:</span> {g.evaluation_note}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 function FailureCauses({ goals }: { goals: GoalEntry[] }) {
   const rows = goals.filter(
