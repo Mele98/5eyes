@@ -39,11 +39,11 @@ FRONTEND = REPO_ROOT / "ares-desktop" / "frontend"
 FORECAST_NOTE = (
     "Kosten in der Prognose: Mandats- und Beratungsgebühren sowie Produktkosten (TER) "
     "sind in Simulation, Endwerten und Erfolgswahrscheinlichkeit nicht abgezogen. "
-    "Die Werte sind kein Nettoergebnis nach Kosten."
+    "Die Werte sind kein Ergebnis nach Abzug aller Kosten."
 )
 GENERIC_NOTE = (
     "Mandats- und Beratungsgebühren sind nicht abgezogen; die Werte sind kein "
-    "Nettoergebnis nach Kosten."
+    "Ergebnis nach Abzug aller Kosten."
 )
 
 

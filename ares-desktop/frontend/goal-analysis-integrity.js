@@ -17,8 +17,8 @@ var GOAL_ANALYSIS_INTEGRITY_BOX_ID='aa-goal-integrity';
 // Rechenaenderung. Wortlaut wie core/fee_agreement.py (Test haelt beide gleich).
 // Hier statt im Monolithen (Budget Toleranz 0); Hinweise per textContent neben
 // bestehende Anker, keine neue HTML-Senke.
-var FORECAST_FEE_SCOPE_NOTE='Kosten in der Prognose: Mandats- und Beratungsgebühren sowie Produktkosten (TER) sind in Simulation, Endwerten und Erfolgswahrscheinlichkeit nicht abgezogen. Die Werte sind kein Nettoergebnis nach Kosten.';
-var FEE_SCOPE_NOTE='Mandats- und Beratungsgebühren sind nicht abgezogen; die Werte sind kein Nettoergebnis nach Kosten.';
+var FORECAST_FEE_SCOPE_NOTE='Kosten in der Prognose: Mandats- und Beratungsgebühren sowie Produktkosten (TER) sind in Simulation, Endwerten und Erfolgswahrscheinlichkeit nicht abgezogen. Die Werte sind kein Ergebnis nach Abzug aller Kosten.';
+var FEE_SCOPE_NOTE='Mandats- und Beratungsgebühren sind nicht abgezogen; die Werte sind kein Ergebnis nach Abzug aller Kosten.';
 // [Anker-ID, Ebenen bis zum Block, Hinweis-ID, Text]
 var FORECAST_FEE_SCOPE_PLACEMENTS=[
   ['aa-proj-median',3,'aa-fee-scope-projection',FORECAST_FEE_SCOPE_NOTE], // td > tr > tbody > table
