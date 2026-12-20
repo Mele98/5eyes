@@ -116,7 +116,7 @@
     }).join('');
   }
 
-  // Zweistufig: erst Hash-Uebersicht, dann Bestaetigung (keine nativen Dialoge).
+  // Zweistufig: Hash-Uebersicht, dann Bestaetigung (keine nativen Dialoge).
   async function approvePrivacyArtifact(kind, confirmed){
     if (!confirmed) {
       var box = document.getElementById('pg-approve-confirm');
@@ -333,7 +333,7 @@
     }).join('');
     var rows = state.incidents.map(function(i){
       return '<tr data-incident="' + esc(i.id) + '">' + TD + esc(i.reference)
-        + '<div style="font-size:12px;color:var(--n4)">' + esc(INCIDENT_TYPES[i.incident_type] || i.incident_type) + ' &middot; ' + esc(String(i.discovered_at || '').slice(0, 16)) + '</div></td>'
+        + '<div style="font-size:12px;color:var(--n4)">' + esc(INCIDENT_TYPES[i.incident_type] || i.incident_type) + ' &middot; ' + esc(AresLocalTime.dateTime(i.discovered_at)||'—') + '</div></td>'
         + TD + esc(i.description) + '</td>'
         + TD + esc(STATUS[i.status] || i.status) + (i.risk_level ? ' &middot; Risiko ' + esc({HIGH: 'hoch', UNKNOWN: 'unbekannt', LOW: 'nicht hoch'}[i.risk_level] || i.risk_level) : '') + '</td>'
         + TD + incidentActions(i) + '</td></tr>';

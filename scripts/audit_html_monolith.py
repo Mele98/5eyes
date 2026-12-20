@@ -156,6 +156,7 @@ STANDALONE_FRONTEND_MODULES: dict[str, str] = {
     "dual-control.js": "C-H260-01 Vier-Augen-Entscheide (Administration), test_h226_b5g_dual_control_ui.py",
     "backup-recovery.js": "K-05 Wiederherstellungsschluessel (Administration), test_k05_frontend_backup_recovery.py",
     "fund-universe-admin.js": "K-46 Fondsuniversum: Freigabe-Dialog, Deaktivieren/Aktivieren, test_k46_fund_approve_deactivate.py",
+    "local-time.js": "P2-7 Ortszeit Europe/Zurich fuer Zeitpunkte, test_p2_7_protocol_local_time.py",
 }
 
 _JS_PATTERNS = (

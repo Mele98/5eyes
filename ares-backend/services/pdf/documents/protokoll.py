@@ -6,6 +6,8 @@ Entscheide, Empfehlung, Status und Unterschrift.
 from __future__ import annotations
 
 import re
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Spacer, Table, TableStyle
@@ -326,10 +328,25 @@ def _format_amount(rappen: int, currency: str = "CHF") -> str:
     return format_amount_minor(rappen, currency or "CHF")
 
 
+_SWISS_TZ = ZoneInfo("Europe/Zurich")
+
+
 def _format_date(raw: str) -> str:
+    """P2-7 (H-284): Gespraechszeitpunkt (UTC gespeichert) als Datum in
+    Europe/Zurich -- 2026-12-13T23:30Z ist der 14.12.2026. Ein reines
+    Kalenderdatum (JJJJ-MM-TT) bleibt unveraendert; ohne Zone gilt UTC."""
     if not raw:
         return "-"
     s = str(raw).strip()
+    if len(s) > 10 and s[4] == "-" and s[7] == "-" and s[10] in "T ":
+        try:
+            parsed = datetime.fromisoformat(s.replace("Z", "+00:00"))
+        except ValueError:
+            parsed = None
+        if parsed is not None:
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=timezone.utc)
+            return parsed.astimezone(_SWISS_TZ).strftime("%d.%m.%Y")
     if len(s) >= 10 and s[4] == "-" and s[7] == "-":
         return f"{s[8:10]}.{s[5:7]}.{s[0:4]}"
     return s

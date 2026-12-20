@@ -2704,7 +2704,7 @@ def _build_protokoll_data(
                 getattr(latest_run, "objective_summary", None)
             ) or (
                 "Finalisierte Empfehlung vom "
-                f"{str(getattr(latest_run, 'updated_at', '') or '')[:10]}"
+                f"{_generation_date_label(getattr(latest_run, 'updated_at', None))}"
             ).strip()
     except AdvisoryLogIntegrityFailed:
         raise

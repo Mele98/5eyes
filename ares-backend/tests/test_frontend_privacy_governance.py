@@ -88,7 +88,7 @@ def _run(script: str) -> dict:
     if shutil.which("node") is None:
         pytest.skip("node binary not available")
     # EXE-08 (H-187): das Banner fragt erst nach der Anmeldung; der Harness ist angemeldet.
-    code = HARNESS + "var currentUser = {id: 'u-harness'};\n" + MODULE_PATH.read_text(encoding="utf-8") + "\n" + (
+    code = HARNESS + "var currentUser = {id: 'u-harness'};\n" + (MODULE_PATH.parent / "local-time.js").read_text(encoding="utf-8") + MODULE_PATH.read_text(encoding="utf-8") + "\n" + (
         "(async function(){\n" + script
         + "\nconsole.log(JSON.stringify({calls:calls,DOM:Object.keys(DOM).reduce(function(a,k){"
         "a[k]={innerHTML:DOM[k].innerHTML,attrs:DOM[k].attrs};return a;},{})}));})()"

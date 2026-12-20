@@ -448,7 +448,7 @@ function renderAuditLogTable(entries, container) {
     + '</tr></thead><tbody>';
   entries.forEach(function(entry) {
     var rawTs = String(entry.created_at || '');
-    var ts = rawTs ? (typeof formatIsoLocal === 'function' ? formatIsoLocal(rawTs) : rawTs.slice(0, 16).replace('T', ' ')) : '—';
+    var ts = AresLocalTime.dateTime(rawTs) || '—';
     var rawId = String(entry.record_id || '');
     var shortId = escapeHtml(rawId.slice(0, 8)) + (rawId.length > 8 ? '…' : '');
     var fieldVal = entry.field_name

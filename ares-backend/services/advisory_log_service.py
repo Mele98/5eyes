@@ -18,6 +18,7 @@ import json
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import text as _sql_text
 from sqlalchemy.orm import Session, object_session
@@ -51,6 +52,27 @@ _LIST_FIELDS = (
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+
+
+_SWISS_TZ = ZoneInfo("Europe/Zurich")
+
+
+def zurich_calendar_day(raw: Any) -> str:
+    """P2-7 (Auflage 15.12.): Kalendertag (JJJJ-MM-TT) eines Zeitpunkts in
+    Europe/Zurich. ``2026-12-13T23:30:00.000Z`` ist der 14.12., nicht der
+    abgeschnittene UTC-Tag 13.12. Ohne Zonenangabe gilt UTC (so wird
+    gespeichert). Ein reines Kalenderdatum bleibt unveraendert; nicht lesbare
+    Werte fallen auf die ersten zehn Zeichen zurueck (bisheriges Verhalten)."""
+    s = str(raw or "").strip()
+    if len(s) > 10 and s[10] in "T ":
+        try:
+            parsed = datetime.fromisoformat(s.replace("Z", "+00:00"))
+        except ValueError:
+            return s[:10]
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone(_SWISS_TZ).strftime("%Y-%m-%d")
+    return s[:10]
 
 
 def _dump_json(value: Any) -> str | None:
@@ -615,7 +637,10 @@ def create_advisory_log(
     """
     now = _now_iso()
     entry_datetime = payload.entry_datetime
-    entry_date = payload.entry_date or entry_datetime[:10]
+    # P2-7 (Auflage 15.12.): ohne Datum vom Client gilt der Zuercher
+    # Kalendertag des Gespraechs, nicht der abgeschnittene UTC-Tag. Ein vom
+    # Client gesetztes reines Datum bleibt unveraendert.
+    entry_date = payload.entry_date or zurich_calendar_day(entry_datetime)
     cost_disclosure_snapshot_json = None
     if payload.cost_disclosure_given:
         named_run_id = getattr(payload, "recommendation_run_id", None)
@@ -945,10 +970,10 @@ def build_auto_log_payload(
 
     return {
         "entry_type": "Jahresreview",
-        "title": f"Beratungsprotokoll {entry_datetime[:10]}",
+        "title": f"Beratungsprotokoll {zurich_calendar_day(entry_datetime)}",
         "description": (
             f"Auto-generiertes Beratungsprotokoll auf Basis des Advisory-"
-            f"Reports vom {entry_datetime[:10]}. Bitte vom Berater "
+            f"Reports vom {zurich_calendar_day(entry_datetime)}. Bitte vom Berater "
             "individuell ergaenzen / korrigieren (Mindestlaenge 30 Zeichen)."
         ),
         "decision": None,
@@ -1053,7 +1078,7 @@ def entry_integrity_failed(entry: Any, reader: pii_vault.KeyReader | None = None
 
 def _entry_label(entry: Any) -> str:
     get = entry.get if isinstance(entry, dict) else (lambda key: getattr(entry, key, None))
-    raw_date = str(get("entry_datetime") or get("entry_date") or "")[:10]
+    raw_date = zurich_calendar_day(get("entry_datetime") or get("entry_date"))
     try:
         shown = datetime.strptime(raw_date, "%Y-%m-%d").strftime("%d.%m.%Y")
     except ValueError:

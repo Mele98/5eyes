@@ -309,6 +309,9 @@ K-46 (Fondsuniversum): Freigabe-Dialog, Deaktivieren/Aktivieren aus
 verlegt (Rueckfrage beim Deaktivieren, Dialog ueber der Administration); im
 Monolithen nur die Einbindung, ein Kommentar entfaellt: Monolith 3702/340897,
 ``ares-main-12.js`` 16544/908978 (beide gesenkt).
+
+P2-7 (H-284, Ortszeit): Formatter im eigenstaendigen Modul ``local-time.js``; Einbindung in
+ares.html durch gekuerzten Kommentar ausgeglichen. Monolith 3699/340656, Teile auf den neuen Stand gesenkt.
 """
 from __future__ import annotations
 
@@ -317,9 +320,9 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MONOLITH = REPO_ROOT / "ares-desktop" / "frontend" / "ares.html"
 
-MONOLITH_MAX_LINES = 3701
+MONOLITH_MAX_LINES = 3697
 TOLERANCE_LINES = 0
-MONOLITH_MAX_BYTES = 340886
+MONOLITH_MAX_BYTES = 340603
 TOLERANCE_BYTES = 0
 
 # Ausgelagerte Teile: Dateiname -> (max. Zeilen, max. Bytes LF-normalisiert).
@@ -334,10 +337,10 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-06.js": (14, 1138),
     "ares-main-07.js": (78, 6001),
     "ares-main-08.js": (165, 10161),
-    "ares-main-09.js": (4935, 287978),  # K-24: Anteilstext nach ist-projection-basis.js; H-287: Snapshot signiert
+    "ares-main-09.js": (4931, 287852),  # K-24: Anteilstext nach ist-projection-basis.js; H-287: Snapshot signiert
     "ares-main-10.js": (197, 10354),
     "ares-main-11.js": (29, 1531),
-    "ares-main-12.js": (16432, 902963),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
+    "ares-main-12.js": (16430, 902752),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
     "aa-chart.js": (316, 20541),
@@ -346,11 +349,11 @@ EXTRACTED_PART_BUDGETS = {
     "ist-projection-basis.js": (96, 5247),  # K-24: aresWealthShareText (aus main-09/12)
     "unsaved-changes.js": (82, 4342),
     "goal-review-runtime.js": (1561, 83798),
-    "client-compliance.js": (469, 29956),
-    "kyc-review-policy.js": (429, 25955),  # H-282 §8: Land ohne 2-Zeichen-Kuerzung (aresCountryCode)
+    "client-compliance.js": (469, 29877),
+    "kyc-review-policy.js": (429, 25941),  # H-282 §8: Land ohne 2-Zeichen-Kuerzung (aresCountryCode)
     "owner-content.js": (336, 21165),
     "advice-contract.js": (361, 18981),
-    "privacy-governance.js": (500, 35230),
+    "privacy-governance.js": (500, 35229),
     "sustainability-preferences.js": (517, 26053),
     "wealth-inflows.js": (282, 16488),
     "allocation-publication.js": (268, 13776),
