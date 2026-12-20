@@ -45,6 +45,7 @@ from typing import Callable
 import numpy as np
 from sqlalchemy.orm import Session
 
+from core.reason_codes import DomainError, ReasonCode
 from models.allocation import CapitalMarketAssumption
 from services.equity_valuation.mean_reversion import KGVMeanReversionModel
 from services.market_data.macro import ECBMacroProvider, FREDMacroProvider
@@ -151,8 +152,24 @@ _LOOKBACK_DAYS = 30
 
 def _build_fred_provider() -> FREDMacroProvider:
     """Factory fuer den FRED-Provider (in Tests via monkeypatch ersetzbar,
-    analog zum Mock-Session-Muster in tests/test_market_data_macro.py)."""
-    return FREDMacroProvider(api_key=os.environ.get("FRED_API_KEY"))
+    analog zum Mock-Session-Muster in tests/test_market_data_macro.py).
+
+    H-292: ohne Schluessel endete die US-CMA frueher mit HTTP 500 (roher
+    ProviderError aus dem ersten Serienabruf). Jetzt fail-closed VOR jedem
+    Abruf mit typisiertem Grund (503, Konfiguration fehlt).
+    """
+    api_key = (os.environ.get("FRED_API_KEY") or "").strip()
+    if not api_key:
+        raise DomainError(
+            ReasonCode.MARKET_DATA_SOURCE_NOT_CONFIGURED,
+            "Datenquelle nicht konfiguriert: FRED_API_KEY fehlt. Für die US-Zinskurve "
+            "braucht Ares einen API-Schlüssel der Datenquelle FRED. Bitte FRED_API_KEY "
+            "als Umgebungsvariable des Ares-Dienstes setzen und Ares neu starten. "
+            "Es wurde kein Kandidat erzeugt.",
+            http_status=503,
+            extra={"data_source": "fred", "missing_setting": "FRED_API_KEY"},
+        )
+    return FREDMacroProvider(api_key=api_key)
 
 
 def _build_ecb_provider() -> ECBMacroProvider:
