@@ -33,3 +33,34 @@ zuletzt freigegebene Version. Ältere Versionen erhalten keine Sicherheitskorrek
 - Keine Kundendaten in Meldungen, Logs, Tickets oder Testfällen.
 - Fehlende sicherheitsrelevante Angaben führen zu einem typisierten,
   fail-closed Abbruch – nie zu einem stillen Ersatzwert.
+
+## Ausnahmen bei Abhängigkeits-Schwachstellen
+
+Der Job «npm audit» prüft jedes Node-Verzeichnis vollständig (inkl. Build- und
+Dev-Abhängigkeiten) über `scripts/dependency_audit_gate.py`. Funde mit
+Schweregrad `high`/`critical` sind rot, ausser eine gültige Ausnahme in
+`.github/dependency-exceptions.json` (CODEOWNERS-pflichtig) deckt sie.
+
+Eine Ausnahme ist an das tatsächlich Geprüfte gebunden, nicht nur an eine Frist:
+
+- `directory`, `package`: Verzeichnis und Paket.
+- `installed`: jeder betroffene Installationsort im `package-lock.json` mit der
+  exakten Version, z. B. `{"node_modules/tar": "7.5.24"}` – keine
+  Versionsbereiche. Eine andere Version oder eine zusätzliche Kopie ist rot.
+- `advisories`: die geprüften GHSA-/CVE-Kennungen. Meldet `npm audit` für das
+  Paket eine Kennung, die nicht in der Liste steht, ist der Job rot – auch wenn
+  das Paket bereits ausgenommen ist. Neue Meldungen fallen nie automatisch unter
+  eine alte Freigabe.
+- `owner`: die verantwortliche Rolle (z. B. «Release-Verantwortlicher»), keine
+  Personennamen und keine E-Mail-Adressen.
+- `reviewed`: Datum der Prüfung (nicht in der Zukunft, nicht nach Ablauf).
+- `expires`: Ablaufdatum; danach ist der Job rot.
+- `reason`, `exposure`, `compensation`, `upgrade_path`: Begründung,
+  Exposition, Kompensation und Weg zur Behebung.
+
+Fehlt ein Feld oder stimmt eine Bindung nicht, ist der Job rot (fail-closed).
+Ausnahmen im alten Format ohne `installed`/`advisories`/`reviewed` gelten als
+unvollständig. Beim Erneuern einer Ausnahme werden Version und Kennungen aus
+`npm audit --json` und dem Lockfile neu erhoben (ohne `npm audit fix`). Nicht
+mehr gemeldete Kennungen und nicht mehr benötigte Ausnahmen meldet das Gate
+zum Aufräumen.

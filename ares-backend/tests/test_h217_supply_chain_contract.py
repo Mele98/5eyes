@@ -104,18 +104,42 @@ def test_registered_exceptions_are_complete():
     entries = json.loads((ROOT / ".github" / "dependency-exceptions.json").read_text(encoding="utf-8"))
     for entry in entries:
         assert all(str(entry.get(key) or "").strip() for key in gate.REQUIRED), entry
-        dt.date.fromisoformat(entry["expires"])
+        assert all(entry.get(key) for key in gate.BOUND), entry
+        assert dt.date.fromisoformat(entry["reviewed"]) <= dt.date.fromisoformat(entry["expires"])
+        assert "@" not in entry["owner"], "Rolle statt Person/E-Mail"
+        assert all(gate.ADVISORY_ID.fullmatch(a) for a in entry["advisories"]), entry["advisories"]
+
+
+def test_h291_registered_exceptions_match_the_lockfile():
+    """H-291 §3.3: jede Ausnahme belegt exakt die im Lockfile installierte Version."""
+    entries = json.loads((ROOT / ".github" / "dependency-exceptions.json").read_text(encoding="utf-8"))
+    for entry in entries:
+        lock = json.loads((ROOT / entry["directory"] / "package-lock.json").read_text(encoding="utf-8"))
+        copies = {path: meta["version"] for path, meta in lock["packages"].items()
+                  if path.endswith("node_modules/" + entry["package"])}
+        assert copies == entry["installed"], (entry["package"], copies)
 
 
 # ------------------------------------------------------------------ Gate
 
 TODAY = dt.date(2026, 12, 3)
+GHSA_A, GHSA_B, GHSA_NEW = "GHSA-aaaa-bbbb-cccc", "GHSA-2222-3333-4444", "GHSA-9999-8888-7777"
 EXC = {"directory": "app", "package": "lib", "reason": "r", "exposure": "e", "compensation": "c",
-       "owner": "o", "expires": "2026-12-17", "upgrade_path": "u"}
+       "owner": "Release-Verantwortlicher", "reviewed": "2026-12-02", "expires": "2026-12-17", "upgrade_path": "u",
+       "installed": {"node_modules/lib": "1.2.3"}, "advisories": [GHSA_A, GHSA_B]}
+LOCK = {"lockfileVersion": 3, "packages": {"": {}, "node_modules/lib": {"version": "1.2.3"},
+                                           "node_modules/x/node_modules/lib": {"version": "1.2.4"}}}
 
 
-def _report(**vulns):
-    return {"vulnerabilities": {name: {"severity": sev} for name, sev in vulns.items()}, "metadata": {"vulnerabilities": {}}}
+def _adv(ghsa, sev="high"):
+    return {"source": 1, "name": "lib", "url": f"https://github.com/advisories/{ghsa}", "severity": sev}
+
+
+def _report(nodes=None, via=None, **vulns):
+    return {"vulnerabilities": {name: {"severity": sev, "nodes": nodes or [f"node_modules/{name}"],
+                                       "via": via if via is not None else [_adv(GHSA_A), _adv(GHSA_B, "moderate")]}
+                                for name, sev in vulns.items()},
+            "metadata": {"vulnerabilities": {}}}
 
 
 @pytest.mark.parametrize("report,exceptions,red", [
@@ -131,21 +155,80 @@ def _report(**vulns):
     ("kein json", [], True),
 ])
 def test_gate_is_fail_closed(report, exceptions, red):
-    errors, _notes = gate.evaluate(report, exceptions, "app", TODAY)
+    errors, _notes = gate.evaluate(report, exceptions, "app", TODAY, LOCK)
     assert bool(errors) is red, errors
 
 
+def _without(key):
+    return {k: v for k, v in EXC.items() if k != key}
+
+
+@pytest.mark.parametrize("case,report,exceptions,lock", [
+    # andere installierte Version als die gepruefte
+    ("version", _report(lib="high"), [{**EXC, "installed": {"node_modules/lib": "1.2.2"}}], LOCK),
+    ("version-lock", _report(lib="high"), [EXC],
+     {"packages": {"node_modules/lib": {"version": "1.2.5"}}}),
+    # Bereich statt installierter Version (der Befund an #1085)
+    ("range", _report(lib="high"), [{**EXC, "installed": {"node_modules/lib": "^1.2.3"}}], LOCK),
+    # zusaetzliche, nicht gepruefte Kopie
+    ("extra-copy", _report(nodes=["node_modules/lib", "node_modules/x/node_modules/lib"], lib="high"), [EXC], LOCK),
+    # Installationsort fehlt im Lockfile / kein Lockfile
+    ("no-node", _report(nodes=["node_modules/y/node_modules/lib"], lib="high"), [EXC], LOCK),
+    ("no-lock", _report(lib="high"), [EXC], None),
+    # neue Advisory, obwohl das Paket ausgenommen ist
+    ("new-advisory", _report(via=[_adv(GHSA_A), _adv(GHSA_B), _adv(GHSA_NEW, "moderate")], lib="high"), [EXC], LOCK),
+    ("unidentified", _report(via=[_adv(GHSA_A), {"source": 7, "url": "", "severity": "high"}], lib="high"),
+     [EXC], LOCK),
+    # fehlende Pflichtfelder (alte Form ohne Bindung eingeschlossen)
+    ("no-installed", _report(lib="high"), [_without("installed")], LOCK),
+    ("no-advisories", _report(lib="high"), [_without("advisories")], LOCK),
+    ("empty-advisories", _report(lib="high"), [{**EXC, "advisories": []}], LOCK),
+    ("bad-advisory-id", _report(lib="high"), [{**EXC, "advisories": [GHSA_A, GHSA_B, "irgendwas"]}], LOCK),
+    ("no-reviewed", _report(lib="high"), [_without("reviewed")], LOCK),
+    ("no-owner", _report(lib="high"), [_without("owner")], LOCK),
+    ("owner-email", _report(lib="high"), [{**EXC, "owner": "jemand@example.org"}], LOCK),
+    ("reviewed-future", _report(lib="high"), [{**EXC, "reviewed": "2026-12-04"}], LOCK),
+    ("legacy-format", _report(lib="high"), [{k: EXC[k] for k in ("directory", "package", "reason", "exposure",
+                                                                  "compensation", "owner", "expires",
+                                                                  "upgrade_path")}], LOCK),
+    # abgelaufen bleibt rot, auch wenn alles andere passt
+    ("expired", _report(lib="high"), [{**EXC, "expires": "2026-12-02"}], LOCK),
+])
+def test_h291_exception_is_bound_to_version_and_advisories(case, report, exceptions, lock):
+    errors, _notes = gate.evaluate(report, exceptions, "app", TODAY, lock)
+    assert errors, case
+
+
+def test_h291_exact_match_stays_green_and_reports_stale_advisories():
+    errors, notes = gate.evaluate(_report(lib="high"), [EXC], "app", TODAY, LOCK)
+    assert errors == [] and any("gedeckt" in n for n in notes)
+    errors, notes = gate.evaluate(_report(via=[_adv(GHSA_A)], lib="high"), [EXC], "app", TODAY, LOCK)
+    assert errors == [] and any("nicht mehr gemeldet" in n and GHSA_B in n for n in notes)
+
+
 def test_gate_reports_unused_exceptions_without_failing():
-    errors, notes = gate.evaluate(_report(), [EXC], "app", TODAY)
+    errors, notes = gate.evaluate(_report(), [EXC], "app", TODAY, LOCK)
     assert errors == [] and any("nicht mehr benoetigt" in n for n in notes)
 
 
 def test_gate_cli_exit_codes(tmp_path):
-    report, exc = tmp_path / "r.json", tmp_path / "e.json"
+    report, exc, lock = tmp_path / "r.json", tmp_path / "e.json", tmp_path / "package-lock.json"
     report.write_text(json.dumps(_report(lib="high")), encoding="utf-8")
     exc.write_text(json.dumps([EXC]), encoding="utf-8")
-    args = ["--report", str(report), "--exceptions", str(exc), "--directory", "app", "--today", "2026-12-03"]
+    lock.write_text(json.dumps(LOCK), encoding="utf-8")
+    base = ["--report", str(report), "--exceptions", str(exc), "--directory", "app"]
+    args = base + ["--lockfile", str(lock), "--today", "2026-12-03"]
     assert gate.main(args) == 0
     assert gate.main(args[:-1] + ["2026-12-18"]) == 1
+    assert gate.main(base + ["--lockfile", str(tmp_path / "fehlt.json"), "--today", "2026-12-03"]) == 1
+    lock.write_text(json.dumps({"packages": {"node_modules/lib": {"version": "1.2.4"}}}), encoding="utf-8")
+    assert gate.main(args) == 1
+    lock.write_text(json.dumps(LOCK), encoding="utf-8")
     report.write_text("{kaputt", encoding="utf-8")
     assert gate.main(args) == 1
+
+
+def test_h291_workflow_passes_the_directory_lockfile():
+    """Der Job liest das Lockfile des geprueften Verzeichnisses (Standard des Gates)."""
+    text = (ROOT / ".github" / "workflows" / "dependency_audit.yml").read_text(encoding="utf-8")
+    assert '--directory "${{ matrix.dir }}"' in text and "--lockfile" not in text
