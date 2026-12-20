@@ -9451,8 +9451,8 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/ares-main-12.js",
-      "sha256": "4b5590802b8b5ff193453276c2a063124bf6cef852765723e1a06580c84b0719",
-      "size_bytes": 901432
+      "sha256": "086263cf28765e0e7693e99d07dbc7e6db025e8a3e2fd44fac2b43a27ad7be02",
+      "size_bytes": 901426
     },
     {
       "kind": "js",
@@ -27109,7 +27109,7 @@
     }
   ],
   "source_path": "ares-desktop/frontend/ares.html",
-  "source_sha256": "549248d399d520a7ebd2a65461c8cdd138b9820990896638bf18e9068888a912",
+  "source_sha256": "65184e7730963641651db91f9904ddbe2c87d1f7055657dd04a31af5b0f1b598",
   "source_size_bytes": 340508,
   "sub_sections": [
     {
