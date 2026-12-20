@@ -36,7 +36,8 @@ def test_risk_answer_options_do_not_expose_points_to_clients():
 def test_risk_summary_and_override_controls_remain_visible():
     html = read_monolith_bundle()
 
-    assert "Final zählt immer der tiefere Wert" in html
+    # H285-06: der Satz liegt im Modul risk-score-display.js (Lader: desktop-api.js).
+    assert "Final zählt immer der tiefere Wert" in (HTML_PATH.parent / "risk-score-display.js").read_text(encoding="utf-8")
     assert 'id="overr-badge"' in html
     assert "Risikoprofil speichern" in html
     assert "Empfohlene Anlagestrategie" in html

@@ -87,6 +87,7 @@
       "frontend/session-security.js",
       "frontend/role-workspaces.js",
       "frontend/hud-calm.js",
+      "frontend/risk-score-display.js",
       "frontend/advisor-closing.js",
       "frontend/universe-readiness.js",
       "frontend/portfolio-state.js",
