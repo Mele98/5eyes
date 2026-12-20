@@ -1159,6 +1159,16 @@ jobs:
         run: |
           python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/h283-ux01             --startup-timeout 300 --test-timeout 300 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_h283_ux01_esg_answer_ui.py -p no:xdist -rs --tb=short
 
+      # H-283 UX-02: Review nennt eine Anlagestrategie nur mit passendem Ergebnis
+      # (Entwurf/veraltet/freigegeben), Risikoprofil und Planungshorizont getrennt,
+      # auch in der Gespraechsansicht. Playwright Pflicht.
+      - name: Risikoprofil ist keine Strategie (H-283 UX-02, Playwright Pflicht)
+        working-directory: ares-backend
+        env:
+          ARES_REQUIRE_PLAYWRIGHT: "1"
+        run: |
+          python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/h283-ux02             --startup-timeout 300 --test-timeout 600 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_h283_ux02_strategy_statement_ui.py -p no:xdist -rs --tb=short
+
       # H-213: Abschlusspflichten des Beraters auf der Seite Portfolio (Art. 15
       # FIDLEG, Kundenbestaetigung W033) im echten Browser. Playwright Pflicht.
       - name: Abschlusspflichten Berater (H-213, Playwright Pflicht)

@@ -299,6 +299,10 @@ ares-main-12.js 912638 B (gesenkt).
 K-45 (UX-04): 2FA-Einrichtung zeigt die Einrichtungsadresse nicht mehr im Klartext,
 der Schluessel steht unter "Manuell einrichten" -> ``ares-main-03.js`` gesenkt auf 161/13244;
 Ersatzcode-Anmeldung im neuen Modul ``twofa-login-backup.js`` (geladen ueber desktop-api.js).
+
+H-283 UX-02: Strategieaussage im Review im neuen, nachgeladenen Modul
+strategy-statement.js; die Kachel liest den Namen aus dem Ergebnis statt aus
+dem Risikoprofil: ares-main-12.js 912608 B, mandate-view.js 35383 B (gesenkt).
 """
 from __future__ import annotations
 
@@ -327,7 +331,7 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-09.js": (4935, 287978),  # K-24: Anteilstext nach ist-projection-basis.js; H-287: Snapshot signiert
     "ares-main-10.js": (197, 10354),
     "ares-main-11.js": (29, 1531),
-    "ares-main-12.js": (16500, 906686),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
+    "ares-main-12.js": (16500, 906654),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
     "aa-chart.js": (316, 20541),
@@ -346,7 +350,7 @@ EXTRACTED_PART_BUDGETS = {
     "allocation-publication.js": (268, 13776),
     "finalize-attestation.js": (24, 1621),
     "fx-rates-editor.js": (252, 13716),  # K-40: +Inflationsplaner aus ares-main-12.js, per createElement statt innerHTML (H-217)
-    "mandate-view.js": (604, 35151),  # K-24/H-287: netOf signiert; Budget gehalten (Kommentare gekuerzt), Bytes gesenkt
+    "mandate-view.js": (604, 35137),  # K-24/H-287: netOf signiert; Budget gehalten (Kommentare gekuerzt), Bytes gesenkt
     "kn3-ui.js": (259, 14886),
     "kn4-ui.js": (250, 14025),
     "kn5-ui.js": (105, 6960),

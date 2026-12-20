@@ -351,7 +351,7 @@
     txt('sr-risk-profile', risk && risk.final_profile ? risk.final_profile : 'Risikoprofil noch nicht erfasst');
     var ovr = byId('sr-ovr-badge');
     if (ovr) ovr.style.display = risk && Number(risk.is_overridden || 0) ? 'block' : 'none';
-    txt('sr-strategy-name', risk && risk.final_profile ? risk.final_profile : 'Nicht definiert');
+    txt('sr-strategy-name', 'Nicht definiert'); // UX-02: kein Profil als Strategie
     txt('sr-horizon', risk && risk.investment_horizon_years ? risk.investment_horizon_years + ' Jahre' : DASH);
     return risk;
   }
