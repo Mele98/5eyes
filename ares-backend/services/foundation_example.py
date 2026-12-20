@@ -257,6 +257,11 @@ def upsert_foundation_example_case(db: Session, user: User) -> dict:
         return _upsert_foundation_example_case(db, user)
     except DomainError:
         raise
+    except FoundationExampleOutdated:
+        # Integration K-26 x K-49: der bearbeitete Demo-Fall (K-26) ist ein eigener
+        # Konflikt mit eigener Handlungsanweisung (routers/system.py, 409) und keine
+        # fehlende Grundlage; nicht in FOUNDATION_EXAMPLE_INCOMPLETE umdeuten.
+        raise
     except ValueError as exc:
         # Nichts vom Demo-Fall bleibt halb angelegt zurueck -- in allen Faellen.
         db.rollback()

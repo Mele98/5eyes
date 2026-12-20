@@ -321,7 +321,9 @@ def test_export_endpoint_returns_file_logs_audit_and_clears_warning(client, sess
 def test_export_endpoint_requires_the_current_password(client, session_factory):  # noqa: F811
     response = client.post("/admin/system/recovery-key/export",
                            json={"passphrase": PASSPHRASE, "current_password": "falsch"})
-    assert response.status_code == 401
+    # Integration K-P2 (#1037): falsches aktuelles Passwort einer gueltigen Sitzung ist 400
+    # (abgelehnte Eingabe), nicht 401 -- sonst meldet die Oberflaeche den Admin ab.
+    assert response.status_code == 400
     assert "content" not in response.text
     assert _audit_rows(session_factory) == []
     assert client.get("/admin/system/recovery-key/status").json()["exported"] is False
