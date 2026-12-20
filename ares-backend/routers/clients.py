@@ -4,7 +4,7 @@ from pydantic import ValidationError
 from core.reason_codes import DomainError, ReasonCode
 from typing import Annotated, Optional
 from sqlalchemy.orm import Session
-from sqlalchemy import text
+from sqlalchemy import func, text
 from sqlalchemy.exc import IntegrityError
 from datetime import datetime, timezone
 import json
@@ -24,7 +24,7 @@ from schemas.clients import (
     password_policy_violation,
     ClientCreate, ClientUpdate, ClientResponse,
     ClientErasureRequest, ClientErasureResponse,
-    NationalityCreate, NationalityResponse,
+    ClientLoginCreate, NationalityCreate, NationalityResponse,
     OptHistoryCreate, OptHistoryResponse,
     ClientDueDiligenceCreate, ClientDueDiligenceUpdate, ClientDueDiligenceResponse,
     ClientRepresentationCreate, ClientRepresentationResponse, ClientRepresentationRevoke,
@@ -284,6 +284,9 @@ def list_nationalities(
     ).order_by(ClientNationality.is_primary.desc(), ClientNationality.created_at).all()
 
 
+_NATIONALITY_DUPLICATE_DETAIL = "Diese Nationalität ist für den Kunden bereits erfasst."
+
+
 @router.post("/{client_id}/nationalities", response_model=NationalityResponse, status_code=201)
 def add_nationality(
     client_id: str,
@@ -293,6 +296,13 @@ def add_nationality(
 ):
     enforce_data_classification(body.data_classification)
     _get_client_or_404(client_id, db, current_user)
+    # K-26 (Kaeuferpruefung H-282): UNIQUE(client_id, country_code) -- dieselbe
+    # Nationalitaet ein zweites Mal endete als 500 statt als Konflikt.
+    if db.query(ClientNationality.id).filter(
+        ClientNationality.client_id == client_id,
+        ClientNationality.country_code == body.country_code,
+    ).first():
+        raise HTTPException(status_code=409, detail=_NATIONALITY_DUPLICATE_DETAIL)
     if body.is_primary:
         # Clear existing primary
         db.query(ClientNationality).filter(
@@ -306,10 +316,17 @@ def add_nationality(
         created_at=_now()
     )
     db.add(nat)
-    log(db, user_id=current_user.id, user_name=current_user.full_name,
-        table_name="client_nationalities", record_id=nat.id, action="CREATE",
-        client_id=client_id)
-    db.commit()
+    try:
+        log(db, user_id=current_user.id, user_name=current_user.full_name,
+            table_name="client_nationalities", record_id=nat.id, action="CREATE",
+            client_id=client_id)
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        # CHECK (Laenge des Laendercodes) -> zentraler Handler (422); sonst hat
+        # eine gleichzeitige Anfrage dieselbe Nationalitaet zuerst gespeichert.
+        raise_if_check_violation(exc)
+        raise HTTPException(status_code=409, detail=_NATIONALITY_DUPLICATE_DETAIL) from exc
     db.refresh(nat)
     return nat
 
@@ -1798,7 +1815,7 @@ def cashflow_projection(
 @router.post("/{client_id}/client-login", status_code=201)
 def create_client_login(
     client_id: str,
-    body: dict,
+    body: ClientLoginCreate,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_advisor),
 ):
@@ -1820,8 +1837,8 @@ def create_client_login(
 
     client = _get_client_or_404(client_id, db, current_user)
 
-    username = str(body.get("username") or "").strip()
-    password = str(body.get("password") or "")
+    username = body.username.strip()
+    password = body.password
     if not username:
         raise HTTPException(status_code=422, detail="username erforderlich")
     # H-219 C-G1-19: zentrale Passwort-Policy wie beim Anlegen von Konten (inkl. SEC-006).
@@ -1844,8 +1861,14 @@ def create_client_login(
         raise HTTPException(status_code=409, detail="Fuer diesen Kunden existiert bereits ein aktiver Login")
 
     now = _now()
-    full_name = str(body.get("full_name") or "").strip() or f"{client.first_name} {client.last_name}".strip()
-    email = body.get("email")
+    full_name = (body.full_name or "").strip() or f"{client.first_name} {client.last_name}".strip()
+    email = str(body.email) if body.email else None
+    # K-26: ux_users_email_active -- eine bereits vergebene E-Mail ist ein
+    # Konflikt, kein Serverfehler.
+    if email and db.query(User.id).filter(
+        func.lower(User.email) == email.lower(), User.deleted_at.is_(None),
+    ).first():
+        raise HTTPException(status_code=409, detail="E-Mail-Adresse bereits vergeben")
     # SEC-1 (2026-07-04): Client-Login-User erbt tenant_id vom Parent-Client
     # (Fallback: Tenant des anlegenden Beraters), analog create_mandate. Damit
     # entstehen keine "herrenlosen" NULL-Tenant-Client-User mehr (harte Mandanten-

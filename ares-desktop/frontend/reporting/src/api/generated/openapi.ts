@@ -9580,6 +9580,26 @@ export interface components {
             /** Template Version */
             template_version: string;
         };
+        /**
+         * ClientLoginCreate
+         * @description Kundenportal-Zugang: Benutzername und Passwort sind Pflicht, Anzeigename und E-Mail optional.
+         */
+        ClientLoginCreate: {
+            /** Email */
+            email?: string | null;
+            /** Full Name */
+            full_name?: string | null;
+            /**
+             * Password
+             * @default
+             */
+            password?: string;
+            /**
+             * Username
+             * @default
+             */
+            username?: string;
+        };
         /** ClientOnboardingFinding */
         ClientOnboardingFinding: {
             /** Binding Defect */
@@ -20767,7 +20787,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": Record<string, unknown>;
+                "application/json": components["schemas"]["ClientLoginCreate"];
             };
         };
         responses: {

@@ -48,7 +48,7 @@ from services.auth import (
 )
 # Bugfix 2026-08-07 (CEO/CFO/CIO-Audit): Quell-IP fuer Admin-Aktionen im Audit-Log.
 from routers.auth import _extract_client_ip
-from services.foundation_example import upsert_foundation_example_case
+from services.foundation_example import FoundationExampleOutdated, upsert_foundation_example_case
 from services.foundation_purge import purge_demo_client_data, purge_foundation_example_data
 from services.maintenance import (
     build_compliance_status,
@@ -1025,7 +1025,19 @@ def create_foundation_example(
             detail="Der Demo-Systemfall ist in der Produktivinstallation gesperrt "
                    "(keine synthetischen Datensätze zwischen echten Kundendaten).",
         )
-    payload = upsert_foundation_example_case(db, current_user)
+    try:
+        payload = upsert_foundation_example_case(db, current_user)
+    except FoundationExampleOutdated as exc:
+        # K-26: bearbeiteter Demo-Systemfall -> Konflikt mit Handlungsanweisung, kein 500.
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Der vorhandene Demo-Systemfall wurde bearbeitet und passt nicht mehr zu seiner "
+                f"gespeicherten Strategie: {exc} Bitte die Strategie im Demo-Mandat neu berechnen "
+                "oder den Demo-Systemfall löschen und neu laden."
+            ),
+        ) from exc
     # Sprint U-102 (2026-06-05): Foundation-Example erzeugt DB-Daten, muss auditiert sein.
     audit_log(
         db,

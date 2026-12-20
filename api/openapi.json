@@ -6860,6 +6860,46 @@
         "title": "ClientInformationDeliveryResponse",
         "type": "object"
       },
+      "ClientLoginCreate": {
+        "description": "Kundenportal-Zugang: Benutzername und Passwort sind Pflicht, Anzeigename und E-Mail optional.",
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "format": "email",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "full_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Full Name"
+          },
+          "password": {
+            "default": "",
+            "title": "Password",
+            "type": "string"
+          },
+          "username": {
+            "default": "",
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "title": "ClientLoginCreate",
+        "type": "object"
+      },
       "ClientOnboardingFinding": {
         "properties": {
           "binding_defect": {
@@ -38805,8 +38845,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "title": "Body",
-                "type": "object"
+                "$ref": "#/components/schemas/ClientLoginCreate"
               }
             }
           },

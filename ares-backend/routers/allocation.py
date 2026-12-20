@@ -101,6 +101,9 @@ from services.jurisdiction.resolve import (
     CMAValidityWindowError,
     JurisdictionReferenceDataMissingError,
     assert_cma_activatable_on,
+    cma_name_conflict_message,
+    current_cma_name_conflict,
+    is_current_cma_name_violation,
     resolve_cma_for_jurisdiction,
 )
 from jurisdictions.resolve import resolve_pack
@@ -881,6 +884,12 @@ def update_cma(
             status_code=422,
             detail={"reason_code": exc.reason_code, "message": exc.message},
         ) from exc
+    # K-26 (Kaeuferpruefung H-282): ux_cma_one_current -- derselbe Name ist
+    # bereits in einem anderen Geltungsbereich aktuell -> Konflikt statt 500.
+    cma_name = merged.get("assumption_set_name") or "Standard"
+    if current_cma_name_conflict(db, cma_name, [prev.id if prev else None]) is not None:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=cma_name_conflict_message(cma_name))
     if prev:
         prev.is_current = 0
     cma = CapitalMarketAssumption(
@@ -898,11 +907,21 @@ def update_cma(
     else:
         cma.jurisdiction = jur
         cma.tenant_id = tenant_id or None
-    db.add(cma)
-    log(db, user_id=current_user.id, user_name=current_user.full_name,
-        table_name="capital_market_assumptions", record_id=cma.id, action="CREATE",
-        ip_address=_extract_client_ip(request))
-    db.commit()
+    # Codex H-287: die Vorpruefung oben schliesst weder eine gleichzeitige
+    # zweite Freigabe noch eine fuer diese Sitzung unsichtbare Zeile
+    # (PostgreSQL-RLS) aus -- dann meldet erst der Index den Konflikt.
+    try:
+        db.add(cma)
+        log(db, user_id=current_user.id, user_name=current_user.full_name,
+            table_name="capital_market_assumptions", record_id=cma.id, action="CREATE",
+            ip_address=_extract_client_ip(request))
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise_if_check_violation(exc)
+        if not is_current_cma_name_violation(exc):
+            raise
+        raise HTTPException(status_code=409, detail=cma_name_conflict_message(cma_name)) from exc
     db.refresh(cma)
     return cma
 
