@@ -14,6 +14,7 @@ Vermoegensangabe des Mandats.
 """
 from __future__ import annotations
 
+from tests.fx_admin_support import fx_put  # H285-10: Testkurse setzt ein Admin
 import io
 import re
 
@@ -44,7 +45,7 @@ def _set_usd(api, source):
     rate = {"currency": "USD", "rate": 0.88, "source": source, "notes": "Testvektor"}
     if source != "Default":
         rate["confirm_current"] = True  # 0.88 entspricht dem Ersatzkurs -> ausdruecklich geprueft
-    resp = api.put("/fx-rates", json={"rates": [rate]})
+    resp = fx_put(api, json={"rates": [rate]})
     assert resp.status_code == 200, resp.text[:300]
 
 

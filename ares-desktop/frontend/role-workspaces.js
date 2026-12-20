@@ -49,7 +49,7 @@
       "sec-jurisdictions": {"roles": ["admin", "portfolio_management"], "endpoints": ["GET /jurisdictions", "GET /jurisdictions/{code}", "POST /jurisdictions/{code}/cma/compute-candidate"], "admin_only_actions": ["adminEditJurisdiction", "adminSaveJurisdiction", "adminCancelEditJurisdiction"]},
       "sec-home-bias-defaults": {"roles": ["admin"], "endpoints": ["GET /jurisdictions/{code}/home-bias-defaults", "POST /jurisdictions/{code}/home-bias-defaults"]},
       "sec-cma": {"roles": ["admin", "portfolio_management"], "endpoints": ["GET /capital-market-assumptions/current", "PUT /capital-market-assumptions", "POST /capital-market-assumptions/{id}/approve", "GET /jurisdictions"]},
-      "sec-cma-rv": {"roles": ["admin", "portfolio_management"], "endpoints": ["GET /capital-market-assumptions/current", "PUT /capital-market-assumptions", "GET /fx-rates/current", "PUT /fx-rates"]},
+      "sec-cma-rv": {"roles": ["admin", "portfolio_management"], "endpoints": ["GET /capital-market-assumptions/current", "PUT /capital-market-assumptions", "GET /fx-rates/current"], "admin_only_endpoints": ["PUT /fx-rates"], "admin_only_actions": ["saveAdminFxRates"]},
       "sec-cma-inf": {"roles": ["admin", "portfolio_management"], "endpoints": ["GET /capital-market-assumptions/current", "PUT /capital-market-assumptions"]},
       "sec-cma-sub": {"roles": ["admin", "portfolio_management"], "endpoints": ["GET /capital-market-assumptions/current", "PUT /capital-market-assumptions"]},
       "sec-policy": {"roles": ["admin"], "endpoints": ["GET /admin/optimizer-policies", "PUT /admin/optimizer-policies/{policy_id}/house-matrix", "POST /admin/optimizer-policies/{policy_id}/activate"]},
@@ -74,7 +74,7 @@
       "GET /jurisdictions/{code}/home-bias-defaults": {"roles": ["advisor"], "kind": "runtime_read", "reason": "Heimmarkt-Vorgabe der Asset Allokation"},
       "GET /capital-market-assumptions/current": {"roles": ["advisor"], "kind": "runtime_read", "reason": "wirksame Kapitalmarktannahmen fuer Strategie und Prognose (Anzeige, keine Pflege)"},
       "GET /fx-rates/current": {"roles": ["advisor", "readonly"], "kind": "runtime_read", "reason": "Umrechnung der Vermoegenspositionen in die Mandatswaehrung"},
-      "PUT /fx-rates": {"roles": ["advisor"], "kind": "runtime_write", "reason": "Einzelfirmenbetrieb: fehlender Kurs wird im Beratungsfluss aus der Sperre erfasst (K2 E2E-04); im Mehrfirmenbetrieb gesperrt"},
+      "PUT /fx-rates": {"roles": ["advisor"], "kind": "runtime_write", "reason": "Einzelfirmenbetrieb: bestehender Kurs wird im Beratungsfluss unveraendert als geprueft bestaetigt (K2 E2E-04); aendern nur Admin (H285-10); im Mehrfirmenbetrieb gesperrt"},
       "GET /compliance/legal-profile": {"roles": ["advisor", "readonly"], "kind": "runtime_read", "reason": "Pflichtangaben der Firma fuer die Kundeninformation (Art. 8/9 FIDLEG)"},
       "GET /compliance/kyc-review-policies": {"roles": ["advisor", "readonly", "compliance_reviewer"], "kind": "runtime_read", "reason": "wirksame KYC-Wiedervorlage im Kundenfluss; Pruefperson gibt frei"},
       "GET /compliance/owner-content": {"roles": ["advisor", "readonly", "compliance_reviewer"], "kind": "runtime_read", "reason": "freigegebene Owner-Inhalte der Kundendokumente; Pruefperson gibt frei"}

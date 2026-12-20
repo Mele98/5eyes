@@ -840,6 +840,14 @@ jobs:
         # Schritt mit -v, damit der Joblog jeden Testfall einzeln belegt.
         run: python -m pytest tests/test_postgres_check_violation_422_live.py -v -rA
 
+      - name: Postgres Waehrungssperre der Wechselkurse (Codex H-287 B6)
+        working-directory: ares-backend
+        env:
+          POSTGRES_TEST_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/ares_rls
+        # Zwei Verbindungen, echtes Warten: Ersteintrag und Freigabe eines
+        # Vier-Augen-Antrags waehrend einer laufenden Kursaenderung.
+        run: python -m pytest tests/test_postgres_h287_b6_fx_currency_lock_live.py -v -rA
+
       - name: HSM ueber PKCS#11 (H-226 B2b, SoftHSM)
         working-directory: ares-backend
         env:

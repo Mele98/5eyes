@@ -53,6 +53,15 @@
     kek_version_register: {
       label: 'Neue Schlüsselversion (HSM) registrieren',
       fields: [['version', 'Schlüsselversion', 'text']]
+    },
+    fx_rate_change: {
+      label: 'Wechselkurs ändern (mehr als 10 % Abweichung, wirkt firmenweit)',
+      fields: [
+        ['currency', 'Währung (z. B. USD)', 'text'],
+        ['rate', 'Neuer Kurs in der Basiswährung je Einheit (höchstens vier Dezimalen)', 'text'],
+        ['source', 'Quelle (z. B. Manual, Bank)', 'text'],
+        ['notes', 'Begründung (optional)', 'text']
+      ]
     }
   };
   var STATUS = {pending: 'wartet auf zweite Person', approved: 'freigegeben', rejected: 'abgelehnt/zurückgezogen'};
@@ -76,6 +85,7 @@
     MACHINE_SCOPE_NOT_ALLOWED: 'Unbekannter oder fehlender Scope.',
     WEBHOOK_TARGET_NOT_ALLOWED: 'Zieladresse ist nicht zugelassen.',
     KEK_VERSION_ALREADY_REGISTERED: 'Diese Schlüsselversion ist bereits registriert.',
+    FX_RATE_CHANGE_ADMIN_ONLY: 'Wechselkurse ändert nur ein Firmen-Admin.',
     API_BODY_INVALID: 'Eingaben unvollständig oder ungültig.'
   };
 
@@ -90,6 +100,8 @@
     try {
       var parsed = e && e.body ? JSON.parse(e.body) : null;
       var d = parsed && parsed.detail;
+      // H285-10: die Sperre der Selbstfreigabe nennt je Aktion den Weg zur zweiten Person (Servertext).
+      if (d && d.reason_code === 'DUAL_CONTROL_SAME_PERSON' && d.message) return d.message;
       if (d && typeof d === 'object' && d.reason_code) return REASONS[d.reason_code] || AresUserMessages.cleanText(d.message, e.status);
     } catch (ignore) { /* kein JSON */ }
     return (e && e.detail) || 'Aktion fehlgeschlagen.';  // e.detail: bereits deutsch (API-Schicht)

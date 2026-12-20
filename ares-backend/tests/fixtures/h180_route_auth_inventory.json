@@ -1626,7 +1626,8 @@
   ],
   "PUT /fx-rates": [
    "get_current_user",
-   "require_advisor_or_platform_scope_for_global_reference_data"
+   "require_advisor_or_platform_scope_for_global_reference_data",
+   "require_fx_rate_writer_role"
   ],
   "PUT /jurisdictions/{code}": [
    "get_current_user",

@@ -11,6 +11,7 @@ Die Kurse sind synthetische Testvektoren, keine Fachwerte.
 """
 from __future__ import annotations
 
+from tests.fx_admin_support import fx_put  # H285-10: Testkurse setzt ein Admin
 from types import SimpleNamespace
 
 import pytest
@@ -46,7 +47,7 @@ def _set_usd(api, source: str, rate: float = 0.88) -> None:
     row = {"currency": "USD", "rate": rate, "source": source, "notes": "Synthetischer Testvektor"}
     if source != "Default":
         row["confirm_current"] = True
-    resp = api.put("/fx-rates", json={"rates": [row]})
+    resp = fx_put(api, json={"rates": [row]})
     assert resp.status_code == 200, resp.text[:300]
 
 
