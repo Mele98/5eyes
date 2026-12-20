@@ -534,16 +534,12 @@
     btn.parentNode.insertBefore(hint, btn.nextSibling);
     syncFinalizeButton();
   }
-  // N-915-11: "Empfehlung finalisieren" nur mit einer Soll-Allokation (sonst Wegweiser).
+  // UX-06: Kopf und Mehr-Menue aus einem Zustand (portfolio-state.js); ohne Modul gesperrt.
   function syncFinalizeButton(){
-    var btn = byId('btn-po-finalize'), hint = byId('po-finalize-hint');
-    if (!btn) return false;
-    var a = typeof strategyState !== 'undefined' && strategyState ? strategyState.allocation : null;
-    var ready = !!(a && a.target_allocation && a.target_allocation.id);
-    btn.disabled = !ready;
-    btn.setAttribute('aria-disabled', ready ? 'false' : 'true');
-    if (hint) hint.style.display = ready ? 'none' : '';
-    return ready;
+    if (window.AresPortfolioState) return window.AresPortfolioState.render() === 'draft';
+    var btn = byId('btn-po-finalize');
+    if (btn) { btn.disabled = true; btn.setAttribute('aria-disabled', 'true'); }
+    return false;
   }
   function goFinalize(){
     if (typeof go === 'function') go('po');

@@ -1093,7 +1093,7 @@ async function go(p,b){
     }
     refreshStrategyData(false,false);
   },120);
-  if(p==='po')setTimeout(function(){refreshPortfolioFromStoredState();},140);
+  if(p==='po')setTimeout(function(){window.aresPoVisit&&aresPoVisit();},140);
   if(p==='rv')setTimeout(function(){refreshReviewUI(currentMandateId||null);loadReviewSpiegel(currentMandateId||null);loadSrPage();},120);
   setTimeout(function(){normalizeVisibleMojibake(pg||document.body);},30);
 }

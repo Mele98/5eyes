@@ -337,7 +337,7 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-09.js": (4935, 287978),  # K-24: Anteilstext nach ist-projection-basis.js; H-287: Snapshot signiert
     "ares-main-10.js": (197, 10354),
     "ares-main-11.js": (29, 1531),
-    "ares-main-12.js": (16432, 902992),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
+    "ares-main-12.js": (16432, 902963),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
     "aa-chart.js": (316, 20541),
@@ -363,7 +363,7 @@ EXTRACTED_PART_BUDGETS = {
     "p5c-ui.js": (44, 3318),
     "conflict-mitigation.js": (14, 854),
     "ux-step-states.js": (43, 2177),
-    "advisor-guidance.js": (764, 46440),
+    "advisor-guidance.js": (760, 46232),
 }
 
 

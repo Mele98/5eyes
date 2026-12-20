@@ -11445,7 +11445,7 @@ function renderPortfolioSections(positions){
     portfolioExpandedRows={};
     portfolioTechnicalExpandedRows={};
     // Bug-#5 (2026-06-07): Leerzustand-Zelle in 4-Spalten-Grid (ohne Massnahme).
-    wrap.innerHTML='<div class="ps"><div class="prow"><div class="prow-main" style="cursor:default"><div><div class="pname">Noch keine Produktempfehlungen</div><div class="pdet">Bitte Strategie berechnen.</div></div><div class="pclass"><span class="tag tn">Leer</span></div><div class="pval">'+escapeHtml(formatRappen(0))+'</div><div class="pval">0%</div></div></div></div>';
+    wrap.innerHTML='<div class="ps"><div class="prow"><div class="prow-main" style="cursor:default"><div><div class="pname" id="po-empty-t">Noch kein Portfolio</div><div class="pdet" id="po-empty-hint"></div></div><div class="pclass"><span class="tag tn">Leer</span></div><div class="pval">—</div><div class="pval">—</div></div></div></div>';
     return;
   }
   var totalPortfolio=items.reduce(function(sum,row){return sum+portfolioMarketValueRappen(row);},0);
