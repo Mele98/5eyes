@@ -48,6 +48,7 @@ from models.review import Product, ProductUniverseEntry, RecommendationPosition
 from core.db_integrity import raise_if_check_violation
 from services.product_eligibility_governance import TENANT_PRODUCT_RULE_SOURCE as _TENANT_PRODUCT_RULE_SOURCE
 from services.product_eligibility_governance import parse_utc_timestamp
+from services.product_eligibility_governance import rule_awaits_product_reapproval
 from services.product_eligibility_governance import effective_sustainability_threshold, evaluate_criterion
 from schemas.product_eligibility import (
     DimensionStatus,
@@ -161,6 +162,20 @@ def resolve_active_rules_for_product(
     tenant_id: str | None,
     as_of: str | None = None,
 ) -> list[ProductEligibilityRule]:
+    """Wirksame Regeln (siehe ``_resolve_rules``). Codex H-291 3.1: wartet
+    das Produkt nach einer wesentlichen Datenaenderung auf die erneute
+    Freigabe, gilt keine Regel -- auch keine Kategorie-Regel."""
+    return _resolve_rules(db, product, jurisdiction=jurisdiction, tenant_id=tenant_id, as_of=as_of)[0]
+
+
+def _resolve_rules(
+    db: Session,
+    product: Product,
+    *,
+    jurisdiction: str,
+    tenant_id: str | None,
+    as_of: str | None = None,
+) -> tuple[list[ProductEligibilityRule], bool]:
     """Section 4.3/11 -- only `approved` rules inside an `approved`,
     currently valid RuleSet, visible to `tenant_id` and matching this
     product exactly, apply.
@@ -183,6 +198,13 @@ def resolve_active_rules_for_product(
     wins over a category-level one. Several rules at the same level are
     returned together; `evaluate_product_eligibility()` narrows them by risk
     band and otherwise reports `AMBIGUOUS_RULE_MATCH`.
+
+    Codex H-291 3.1 (#1072 x #1073): zweiter Rueckgabewert True, wenn eine
+    sichtbare exakte Regel des Produkts wegen einer wesentlichen
+    Produktdatenaenderung ausgesetzt ist (``rule_awaits_product_reapproval``);
+    dann gilt bis zur erneuten Vier-Augen-Freigabe keine Regel. Der
+    Point-in-Time-Pfad (``as_of``) kennt diese Sperre nicht: die ausgesetzte
+    Regel galt bis zur Aenderung unveraendert (Archiv-Replay gleicher Hash).
     """
     from services.product_eligibility_governance import (
         instant_within_validity,
@@ -215,6 +237,12 @@ def resolve_active_rules_for_product(
             .order_by(ProductEligibilityRule.profile_from, ProductEligibilityRule.id)
             .all()
         )
+        if any(
+            rule.product_id == product.id and rule_awaits_product_reapproval(rule)
+            and rule_visible_to_tenant(rule, rule_set, tenant_id)
+            for rule, rule_set in candidates
+        ):
+            return [], True
         rows = [
             (rule, rule_set) for rule, rule_set in candidates
             if instant_within_validity(rule.valid_from, rule.valid_to, as_of)
@@ -258,12 +286,12 @@ def resolve_active_rules_for_product(
     ]
     exact_matches = [rule for rule in visible if rule.product_id == product.id]
     if exact_matches:
-        return exact_matches
+        return exact_matches, False
     return [
         rule for rule in visible
         if rule.product_id is None
         and selector_matches_product(rule.product_category_selector, product)
-    ]
+    ], False
 
 
 # -- Default-catalog bootstrap rules (2026-10-09) -----------------------------
@@ -609,12 +637,18 @@ def author_tenant_product_rule(
     becomes effective only after a different principal approves it via
     POST /products/{id}/eligibility-rule/approve (409 for the author).
     Until then the product stays `indeterminate` (fail-closed).
+
+    Codex H-291 3.1: ein globaler Katalogfonds (``tenant_id`` NULL, nur mit
+    Plattform-Recht aenderbar) bekommt nach einer wesentlichen Aenderung einen
+    globalen Entwurf -- ein Tenant-Entwurf ohne Tenant waere fuer niemanden
+    sichtbar und damit nie freigebbar.
     """
+    scope = "tenant" if product.tenant_id is not None else "global"
     rule_set = ensure_rule_set(
         db,
         jurisdiction=jurisdiction,
         authored_by=created_by_user_id,
-        tenant_scope="tenant",
+        tenant_scope=scope,
         tenant_id=product.tenant_id,
         now=now,
         approved_by=None,
@@ -629,7 +663,7 @@ def author_tenant_product_rule(
         max_position_bps=max_position_bps,
         requires_appropriateness=requires_appropriateness,
         requires_override=requires_override,
-        tenant_scope="tenant",
+        tenant_scope=scope,
         authored_by=created_by_user_id,
         source_label=TENANT_PRODUCT_RULE_SOURCE,
         now=now,
@@ -663,6 +697,86 @@ def _rule_policy_view(rule: ProductEligibilityRule) -> dict:
     }
 
 
+# Codex H-291 3.1 (#1072 x #1073): welche Produktdaten bei einer Aenderung
+# eine erneute Vier-Augen-Freigabe verlangen. Geschlossen ueber alle Spalten
+# von ``products`` (test_h291_product_data_reapproval prueft die Zerlegung):
+#
+# * NICHT wesentlich: Bezeichnung, Herkunft und Stichtag eines Belegs,
+#   interne Ordnungsnummern (wie bisher im Import, Codex H-287).
+# * Verwaltung/Kennungsabgleich: technische Spalten und die Zuordnung zu
+#   Datenanbietern (FIGI, Boersencode, Wertpapierart). Die Identitaet des
+#   Instruments bindet der Produktnachweis (core.product_evidence:
+#   Anteilsklasse/Identitaet), nicht die Eignungsregel.
+# * Alles andere ist wesentlich (Kosten, Waehrung, Anlageklasse, Risiko-,
+#   Liquiditaets-, Nachhaltigkeits- und Rechtsmerkmale, Symbol, ISIN, ...).
+PRODUCT_DATA_NON_MATERIAL_FIELDS = frozenset({
+    "product_name", "provider", "ter_source", "ter_as_of", "retrocession_source", "price_source", "nav_as_of",
+    "internal_product_id", "valor",
+})
+PRODUCT_DATA_ADMINISTRATIVE_FIELDS = frozenset({
+    "id", "tenant_id", "created_at", "updated_at", "deleted_at", "is_active",
+    "lookup_mode_override", "lookup_symbol_override", "figi", "composite_figi", "share_class_figi",
+    "exchange_code", "market_sector", "security_type", "security_type2", "mapping_provider",
+    "mapping_resolved_at", "reference_data_provider", "reference_data_refreshed_at",
+})
+PRODUCT_DATA_MATERIAL_FIELDS = tuple(
+    column.name for column in Product.__table__.columns
+    if column.name not in PRODUCT_DATA_NON_MATERIAL_FIELDS | PRODUCT_DATA_ADMINISTRATIVE_FIELDS
+)
+
+
+def material_product_view(product: Product) -> dict:
+    """Die wesentlichen Produktdaten (Vergleichsbasis vor einer Aenderung)."""
+    return {field: getattr(product, field, None) for field in PRODUCT_DATA_MATERIAL_FIELDS}
+
+
+def material_product_changes(before: dict, product: Product) -> list[str]:
+    """Wesentliche Felder, die sich seit ``before`` geaendert haben."""
+    return sorted(field for field, value in material_product_view(product).items() if before.get(field) != value)
+
+
+def suspend_rules_for_material_change(
+    db: Session, product: Product, *, now: str | None = None,
+) -> list[ProductEligibilityRule]:
+    """Codex H-291 3.1 (#1072 x #1073): wesentlich geaenderte Produktdaten
+    wirken nicht vor ihrer Freigabe. Jede freigegebene exakte Regel des
+    Produkts (jede Jurisdiktion) wird ab ``now`` ausgesetzt: ``valid_to`` =
+    Zeitpunkt der Aenderung, Status bleibt ``approved``. Damit gilt fuer das
+    Produkt keine Regel mehr (Empfehlung, Finalisierung) und die
+    Freigabekanaele sperren typisiert (PRODUCT_DATA_REAPPROVAL_REQUIRED).
+    Erst die Freigabe der Folgeregel (``approve_rule``) loest die Sperre.
+
+    Bereits ausgesetzte Regeln behalten ihren ersten Aenderungszeitpunkt.
+    Gibt die neu ausgesetzten Regeln zurueck."""
+    now = now or _now_iso()
+    suspended = []
+    for rule in (
+        db.query(ProductEligibilityRule)
+        .filter(ProductEligibilityRule.product_id == product.id, ProductEligibilityRule.status == "approved")
+        .order_by(ProductEligibilityRule.created_at, ProductEligibilityRule.id)
+        .all()
+    ):
+        if rule.valid_to is None:
+            rule.valid_to = now
+            rule.updated_at = now
+            suspended.append(rule)
+    return suspended
+
+
+def reapproval_jurisdictions(db: Session, product: Product) -> list[str]:
+    """Jurisdiktionen, in denen das Produkt nach einer wesentlichen Aenderung
+    einen neuen Entwurf braucht: jede ausgesetzte Regel und jeder offene
+    Entwurf (dessen Freigabe sonst die Aenderung einer anderen Person
+    mitfreigaebe)."""
+    rows = db.query(ProductEligibilityRule).filter(
+        ProductEligibilityRule.product_id == product.id,
+        ProductEligibilityRule.status.in_(("draft", "approved")),
+    ).all()
+    return sorted({
+        rule.jurisdiction for rule in rows if rule.status == "draft" or rule_awaits_product_reapproval(rule)
+    })
+
+
 def reauthor_tenant_product_rule_on_import(
     db: Session,
     *,
@@ -689,10 +803,15 @@ def reauthor_tenant_product_rule_on_import(
     Gibt (neuer Entwurf oder None, IDs der zurueckgezogenen Entwuerfe)
     zurueck; der Aufrufer protokolliert beides im Audit-Log (N-855-4).
 
-    ``force_reapproval`` (Codex H-287): der Import hat wesentliche Stammdaten
-    des Produkts geaendert. Gibt es keinen offenen Entwurf, entsteht auch bei
-    unveraenderter Eignung ein Entwurf, der die freigegebene Regel abloest --
-    die Aenderung bleibt nicht ohne nachtraegliche Vier-Augen-Freigabe."""
+    ``force_reapproval`` (Codex H-287, H-291 3.1): wesentliche Produktdaten
+    wurden geaendert. Es entsteht IMMER ein neuer Entwurf der aendernden
+    Person (offene Entwuerfe werden zurueckgezogen), auch bei unveraenderter
+    Eignung: so gibt nie die Person, die die Aenderung gemacht hat, deren
+    Wirkung frei (Vier Augen gegen den Entwurfsautor in ``approve_rule``), und
+    eine Freigabe der vorher gesehenen Fassung trifft den neuen Stand nie
+    (neue Regel-ID: SEEN_VERSION_MISMATCH bzw. frisch gelesene Menge).
+    Die freigegebene Regel ist bereits ausgesetzt
+    (``suspend_rules_for_material_change``)."""
     rules = (
         db.query(ProductEligibilityRule)
         .filter(
@@ -719,7 +838,7 @@ def reauthor_tenant_product_rule_on_import(
         desired["service_modes"] = []
     elif not desired["service_modes"]:
         desired["service_modes"] = sorted(row.get("suitability_service_modes") or [])
-    if current is not None and desired == current and not (force_reapproval and not drafts):
+    if current is not None and desired == current and not force_reapproval:
         return None, []
     for draft in drafts:
         draft.status = "retired"
@@ -763,12 +882,16 @@ def evaluate_product_eligibility(
     ELIG-DEFAULT-001).
     """
     reason_codes: list[str] = []
-    rules = resolve_active_rules_for_product(
+    rules, awaiting_reapproval = _resolve_rules(
         db, product, jurisdiction=jurisdiction, tenant_id=tenant_id,
     )
 
     if not rules:
-        reason_codes.append("NO_GOVERNED_RULE")
+        # Codex H-291 3.1: wesentlich geaenderte Produktdaten wirken in keinem
+        # Kundenpfad, bevor eine zweite Person sie erneut freigegeben hat.
+        reason_codes.append(
+            ReasonCode.PRODUCT_DATA_REAPPROVAL_REQUIRED.value if awaiting_reapproval else "NO_GOVERNED_RULE"
+        )
         return ProductEligibilityDecisionV1(
             product_id=product.id,
             aggregated_weight_bps=aggregated_weight_bps,
