@@ -178,3 +178,13 @@
   script.defer = true;
   (document.head || document.documentElement).appendChild(script);
 })();
+
+// H-283 UX-01: Stammdaten zeigen die Nachhaltigkeits-Kundenantwort getrennt von
+// den Strategie-Voreinstellungen (frontend/esg-answer-summary.js), nur lesend.
+(function () {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+  var script = document.createElement('script');
+  script.src = './esg-answer-summary.js';
+  script.defer = true;
+  (document.head || document.documentElement).appendChild(script);
+})();
