@@ -858,6 +858,35 @@ def require_client_flow_reader(current_user: User = Depends(get_current_user)) -
     return current_user
 
 
+PRODUCT_DATA_MANAGER_ROLES: tuple[str, ...] = ("admin", "portfolio_management")
+
+
+def require_product_data_manager(current_user: User = Depends(get_current_user)) -> User:
+    """H285-11 (Owner-Entscheid): Produktdaten der Firma pflegen -- Produkte
+    erfassen/importieren/aendern, Positivliste, Kennungs-Mapping, Nachweis-
+    ENTWUERFE erfassen und Preise aktualisieren. Firmen-Admin und Portfolio
+    Management (im Mehrfirmenbetrieb zusaetzlich die Plattformrolle, wie bei
+    ``require_admin``).
+
+    Nicht hierueber: jede Freigabe (Eignungsregel, Produktnachweis -- weiter
+    ``require_compliance_approver`` mit Vier-Augen-Regel), das Schliessen
+    freigegebener Nachweise, Firmeneinstellungen, Benutzer, Schluessel, FX und
+    globale Backfills (weiter ``require_admin`` bzw. die bisherigen Waechter).
+    Globale Katalogzeilen bleiben im Mehrfirmenbetrieb dem Plattformbetreiber
+    vorbehalten (``routers.review._may_write_global_catalog``)."""
+    if current_user.role in PRODUCT_DATA_MANAGER_ROLES or _platform_operator_for_global_data(current_user):
+        return current_user
+    raise HTTPException(status_code=403, detail="Nur für Portfolio Management / Administratoren")
+
+
+def require_product_catalog_reader(current_user: User = Depends(get_current_user)) -> User:
+    """H285-11: Produktkatalog lesen -- der Kundenfluss (``require_client_flow_reader``)
+    und neu das Portfolio Management, das den Katalog pflegt (weiter ohne Kundensicht)."""
+    if current_user.role == "portfolio_management":
+        return current_user
+    return require_client_flow_reader(current_user)
+
+
 def require_firm_staff(current_user: User = Depends(get_current_user)) -> User:
     """H-212 C-H212-956-01/-05: Lesen firmengebundener Laufzeitdaten (wirksame
     FX-Kurse u. a.) -- Personal einer Firma, nie Kunden-Logins; die
@@ -1054,6 +1083,29 @@ def require_installation_operator(current_user: User = Depends(require_admin)) -
     im Mehrfirmenbetrieb 403 fuer den Firmen-Admin: ein Prozess, eine Logdatei,
     eine Datenbankdatei und ein Sicherungsordner gehoeren dort allen Firmen."""
     if not is_installation_operator(current_user):
+        raise HTTPException(status_code=403, detail=INSTALLATION_OPERATOR_REQUIRED_DETAIL)
+    return current_user
+
+
+def require_price_pipeline_operator(current_user: User = Depends(require_product_data_manager)) -> User:
+    """Integration K-30 x H285-11: Betrieb der Preis-Pipeline (Status,
+    Zuordnungsluecken, Aktualisierung). Beide Pruefungen gelten zusammen:
+
+    - H285-11 (Owner-Entscheid): im Einzelfirmenbetrieb pflegen Firmen-Admin
+      UND Portfolio Management die Preise selbst.
+    - K-30: die Pipeline liest und schreibt ohne Firmenfilter (Produkte aller
+      Firmen, ein Scheduler). Im Mehrfirmenbetrieb darum ausschliesslich der
+      Plattformbetreiber -- weder Firmen-Admin noch Portfolio Management.
+
+    Zweite zentrale Installations-Sperre neben ``require_installation_operator``
+    (dieselbe Meldung, dieselbe Einordnung ``installation`` in
+    ``tests/fixtures/k30_installation_scope.json``)."""
+    role = getattr(current_user, "role", None)
+    if _effective_strict_tenant_isolation(_config.settings):
+        allowed = is_installation_operator(current_user)
+    else:
+        allowed = role in PRODUCT_DATA_MANAGER_ROLES
+    if not allowed:
         raise HTTPException(status_code=403, detail=INSTALLATION_OPERATOR_REQUIRED_DETAIL)
     return current_user
 

@@ -86,8 +86,11 @@ DEPOT = {"label": "Depot CHF (fiktiv)", "position_type": "Depot", "assignment": 
 # (Aktion, Methode, Pfad, Body, scoped, Erwartung je Spalte in COLUMNS-Reihenfolge)
 # H-212 C-H212-956-01/-02/-03: im Einzelfirmenbetrieb (diese Matrix) erbt die
 # Plattformrolle (sa) keine Firmen-Admin-/Firmen-Leserechte mehr; Portfolio
-# Management (pm) liest keine Kundenfluss-Daten (Produkte, rechtliche Angaben)
+# Management (pm) liest keine Kundendaten und keine rechtlichen Angaben
 # und loest keine globalen Ops-/Backfill-Trigger aus.
+# H285-11 (Owner-Entscheid): pm pflegt die Produktdaten der Firma (Produkte
+# lesen/anlegen/importieren/aendern, Positivliste, Nachweis-ENTWUERFE, Preise);
+# jede Freigabe und das Schliessen freigegebener Nachweise bleiben wie bisher.
 #               admin adv adv2 ro  pm  rev  sa  cl  admB advB
 MATRIX: list[tuple[str, str, str, object, bool, str]] = [
     # ROL-03: Kundenportal-Token auf Mitarbeiter-Routern 403 (statt 200 leer).
@@ -150,11 +153,41 @@ MATRIX: list[tuple[str, str, str, object, bool, str]] = [
     ("Optimizer-Policies lesen", "GET", "/optimizer-policies", None, False,
      "A A A - A - - - A A"),
     ("Produkte lesen", "GET", "/products", None, False,
-     "A A A A - - - - A A"),
+     "A A A A A - - - A A"),
     ("Produkt anlegen", "POST", "/products", {}, False,
-     "A - - - - - - - A -"),
+     "A - - - A - - - A -"),
     ("Produkt aendern", "PUT", "/products/p-x", {}, False,
+     "A - - - A - - - A -"),
+    # H285-11: Import, Vorlage, Export, Positivliste, Lookup-Override, Nachweis-Entwurf, Preise.
+    ("Produkte importieren (JSON)", "POST", "/products/import", {}, False,
+     "A - - - A - - - A -"),
+    ("Produkte importieren (CSV)", "POST", "/products/import/csv", {}, False,
+     "A - - - A - - - A -"),
+    ("Import-Vorlage laden", "GET", "/products/import/csv/template", None, False,
+     "A - - - A - - - A -"),
+    ("Produkte exportieren", "GET", "/products/export/csv", None, False,
+     "A - - - A - - - A -"),
+    ("Positivliste lesen", "GET", "/product-universe", None, False,
+     "A - - - A - - - A -"),
+    ("Positivliste ergaenzen", "POST", "/product-universe", {}, False,
+     "A - - - A - - - A -"),
+    ("Lookup-Override setzen", "PUT", "/products/p-x/market-override", {}, False,
+     "A - - - A - - - A -"),
+    ("Nachweis-Uebersicht lesen", "GET", "/products/evidence/overview", None, False,
+     "A - - - A - - - A -"),
+    ("Nachweis-Entwurf erfassen", "POST", "/products/p-x/evidence", {}, False,
+     "A - - - A - - - A -"),
+    ("Preisstatus lesen", "GET", "/admin/prices/status", None, False,
+     "A - - - A - - - A -"),
+    # Freigabe und Schliessen: unveraendert ohne Portfolio Management (Vier-Augen-Regel im Handler).
+    ("Nachweis freigeben", "POST", "/products/p-x/evidence/approve", {}, False,
+     "A - - - - A A - A -"),
+    ("Nachweis stilllegen", "POST", "/products/evidence/e-x/retire", {}, False,
      "A - - - - - - - A -"),
+    ("Nachweis widerrufen", "POST", "/products/evidence/e-x/revoke", {}, False,
+     "A - - - - - - - A -"),
+    ("Eignungsregel freigeben", "POST", "/products/p-x/eligibility-rule/approve", {}, False,
+     "A - - - - A A - A -"),
     # ROL-b (CTO-Entscheid H-187 Nachtrag 3): die Pruefperson liest die offenen
     # Eignungsregeln und gibt sie als zweite Person frei, erfasst/aendert aber nie.
     ("Offene Eignungsregeln lesen", "GET", "/products/eligibility-drafts", None, False,
