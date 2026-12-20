@@ -159,6 +159,26 @@ ALLOWLIST: dict[tuple[str, str, str, str], tuple[int, str]] = {
     ('product-master-data.js', 'adminCollectFundMasterData', 'COMPUTED_WRITE_UNPROVEN_TARGET',
      "payload[dayFields[i][1]] = days;"):
         (1, "payload ist der Anfragekoerper der Produkt-Stammdaten; der Schluessel stammt aus der festen Liste dayFields, days ist eine Zahl."),
+    # Integration tester/2026-12-20 (A-5 zuletzt gemergt): Stellen aus PRs, die den Waechter noch nicht kannten;
+    # Aufrufer am Code geprueft (wie cd09b0a8 im Stand 15.12.).
+    ('backup-recovery.js', 'node', 'DYNAMIC_ATTR_NAME',
+     "if (opts.attrs) Object.keys(opts.attrs).forEach(function(k){ n.setAttribute(k, opts.attrs[k]); });"):
+        (1, "Integration A-5 x K-05: Hilfsfunktion node(tag, opts, children); alle Aufrufer geben attrs als Objektliteral mit den Schluesseln type/autocomplete/role/value/placeholder/accept (am Code geprueft), kein Handler."),
+    ('admin-house-policy.js', 'node', 'DYNAMIC_ATTR_NAME',
+     "for (key in (props || {})) { if (key === 'style') n.style.cssText = props[key]; else if (key === 'text') n.textContent = props[key]; else n.setAttribute(key, props[key]); }"):
+        (1, "Integration A-5 x K-25c: Hilfsfunktion node(tag, props, children) der MWST-Karte; die Aufrufer geben props als Objektliteral (ein x-*/on*-Schluessel darin wird von OBJECT_LITERAL_HANDLER_KEY gemeldet)."),
+    ('hud-calm.js', 'markDuplicates', 'COMPUTED_HANDLER_KEY',
+     "headClicks[b.getAttribute('x-click')] = true;"):
+        (1, "Integration A-5 x UX-08: liest den x-click-Text nur als Schluessel einer lokalen Tabelle (doppelter Kartenknopf), schreibt keinen Handler."),
+    ('esg-answer-summary.js', 'wrap', 'COMPUTED_WRITE_UNPROVEN_TARGET',
+     "window[name] = w;"):
+        (1, "Integration A-5 x UX-01: umhuellt eine vorhandene globale Funktion (typeof-Pruefung, Hook-Marke) unter demselben Namen; die Namen stehen als Literale in den Aufrufen von wrap() in esg-answer-summary.js, kein DOM-Ziel und kein neuer Handler-Name."),
+    ('portfolio-state.js', 'wrap', 'COMPUTED_WRITE_UNPROVEN_TARGET',
+     "window[name] = w;"):
+        (1, "Integration A-5 x UX-06: umhuellt eine vorhandene globale Funktion (typeof-Pruefung, Hook-Marke) unter demselben Namen; die Namen stehen als Literale in den Aufrufen von wrap() in portfolio-state.js, kein DOM-Ziel und kein neuer Handler-Name."),
+    ('strategy-statement.js', 'wrap', 'COMPUTED_WRITE_UNPROVEN_TARGET',
+     "window[name] = w;"):
+        (1, "Integration A-5 x UX-02: umhuellt eine vorhandene globale Funktion (typeof-Pruefung, Hook-Marke) unter demselben Namen; die Namen stehen als Literale in den Aufrufen von wrap() in strategy-statement.js, kein DOM-Ziel und kein neuer Handler-Name."),
 }
 
 
