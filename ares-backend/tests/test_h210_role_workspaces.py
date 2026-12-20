@@ -209,5 +209,7 @@ def test_module_is_loaded_and_packaged():
     package = json.loads((BACKEND_ROOT.parent / "ares-desktop" / "package.json").read_text(encoding="utf-8"))
     assert "frontend/role-workspaces.js" in package["build"]["files"]
     source = MODULE.read_text(encoding="utf-8")
-    # nur ausblenden, nie selbst entscheiden: keine eigenen API-Aufrufe im Modul
-    assert "API." not in source and "fetch(" not in source
+    # nur ausblenden, nie selbst entscheiden: keine eigenen API-Aufrufe im Modul --
+    # einzige Ausnahme (K-30) ist das Lesen des oeffentlichen GET / (Betriebsart:
+    # wem gehoeren die Funktionen der ganzen Installation).
+    assert source.count("API.") == 1 and "API.get('/')" in source and "fetch(" not in source

@@ -38,11 +38,13 @@ from services.audit import (
     verify_audit_anchor,
 )
 from services.auth import (
+    is_installation_operator,
     require_admin,
     require_admin_or_platform_scope_for_global_reference_data,
     require_advisor,
     operator_bypass,
     require_audit_chain_verifier,
+    require_installation_operator,
     require_super_admin,
     _effective_strict_tenant_isolation,
     get_mandate_for_user_or_404,
@@ -99,30 +101,35 @@ AUDIT_LOG_VALID_ACTIONS = frozenset(
 OPTIMIZER_MODE_VALUES = frozenset({'house_matrix', 'shadow_stochastic', 'stochastic'})
 
 
+def installation_functions_scope() -> str:
+    """K-30: wem gehoeren die Funktionen der ganzen Installation? ``operator``
+    im Mehrfirmenbetrieb (nur Plattformbetreiber), sonst ``admin`` (der
+    Firmen-Admin betreibt die Einzelfirmen-/Desktop-Installation). Fuer GET /
+    -- die Oberflaeche blendet danach aus; gesperrt wird immer hier am Server
+    (``require_installation_operator``)."""
+    return 'operator' if _effective_strict_tenant_isolation(settings) else 'admin'
+
+
 @router.get('/paths')
-def get_paths(current_user: User = Depends(require_admin)):
+def get_paths(current_user: User = Depends(require_installation_operator)):
     return database_paths()
 
 
 @router.get('/backups')
-def get_backups(current_user: User = Depends(require_admin)):
+def get_backups(current_user: User = Depends(require_installation_operator)):
     return list_backups()
 
 
 @router.get('/logs/recent')
 def get_recent_logs(
     lines: int = Query(default=120, ge=1, le=500),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_installation_operator),
 ):
-    # Kontrollrunde 2026-09-24: create_support_bundle() (services/
-    # maintenance.py) laesst dieselben tail_app_log()-Zeilen bereits durch
-    # redact_log_lines() (Bearer-Token/API-Key/Passwort-Muster + PRIV-006
-    # Invite-Token-Pfad), bevor sie in ein Bundle gepackt werden -- dieser
-    # Endpoint gab die Rohzeilen bisher UNREDIGIERT zurueck. Nur
-    # require_admin-gated (firmengebunden, nicht super_admin-only), und in
-    # einem Tier-2-Shared-Cloud-Deployment (ein Prozess/eine Logdatei fuer
-    # alle Tenants) haette ein Firmen-Admin damit Bearer-Tokens/Invite-
-    # Tokens auch anderer Tenants aus dem laufenden Log abgreifen koennen.
+    # K-30: die Logdatei gehoert der ganzen Installation (ein Prozess, eine
+    # Datei fuer alle Firmen) -- im Mehrfirmenbetrieb nur der Plattformbetreiber
+    # (require_installation_operator). Zusaetzlich bleiben die Zeilen redigiert
+    # wie im Support-Bundle (Kontrollrunde 2026-09-24: Bearer-Token/API-Key/
+    # Passwort-Muster + PRIV-006 Invite-Token-Pfad).
     payload = tail_app_log(lines=lines)
     payload['lines'] = redact_log_lines(list(payload.get('lines') or []))
     return payload
@@ -329,7 +336,7 @@ def verify_audit_log_anchor(
 @router.get('/db/integrity')
 def database_integrity(
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_installation_operator),
 ):
     _require_local_sqlite(db, "Integritaetspruefung")
     return run_integrity_check(db)
@@ -407,7 +414,7 @@ def cleanup_recommendation_runs_endpoint(
 def backup_database(
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_installation_operator),
 ):
     # F4: Manifest mit Kettenkopf + Bestandssiegel des Snapshots.
     try:
@@ -601,7 +608,7 @@ def record_applied_restore() -> None:
 def create_support_bundle_endpoint(
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_installation_operator),
 ):
     result = create_support_bundle()
     audit_log(
@@ -629,20 +636,21 @@ def get_compliance_status(
         audit_status = get_audit_verification_status(db)
     except Exception:  # noqa: BLE001 -- Compliance-Status darf nie crashen
         audit_status = {'state': 'unknown', 'integrity_confirmed': False}
-    # N-880-08: Die Kette ist installationsweit. Wer sie nicht pruefen darf
-    # (Firmen-Admin in einer mandantenfaehigen Installation), sieht nur den
-    # Zustand, keine installationsweiten Zaehler -- als installationsweit
-    # gekennzeichnet.
-    try:
-        require_audit_chain_verifier(current_user)
-        audit_status = {**audit_status, 'scope': 'installation'}
-    except HTTPException:
-        audit_status = {
+    # N-880-08 / K-30: Kette und Betriebskontrollen sind installationsweit. Ein
+    # Firmen-Admin im Mehrfirmenbetrieb sieht nur den Zustand der Audit-Kette
+    # (als installationsweit gekennzeichnet) -- keine Zaehler und keine Angaben
+    # zum Betrieb der Installation (Umgebung, Schluessel, Verschluesselung,
+    # Sicherungsort).
+    if is_installation_operator(current_user):
+        return build_compliance_status(audit_verification={**audit_status, 'scope': 'installation'})
+    return build_compliance_status(
+        audit_verification={
             'state': audit_status.get('state'),
             'integrity_confirmed': bool(audit_status.get('integrity_confirmed')),
             'scope': 'installation_summary',
-        }
-    return build_compliance_status(audit_verification=audit_status)
+        },
+        installation_details=False,
+    )
 
 
 @router.get('/optimizer-mode')
@@ -1084,7 +1092,7 @@ def refresh_fx_rates_now(
 def get_provider_health_registry(
     limit: int = Query(default=100, ge=1, le=500),
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_installation_operator),
 ):
     _ = current_user
     from services.market_data.provider_health_registry import list_provider_health
@@ -1130,7 +1138,7 @@ def reset_provider_health_registry(
 def get_market_data_purge_history(
     limit: int = Query(default=20, ge=1, le=200),
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_installation_operator),
 ):
     _ = current_user
     from services.market_data.cache_purge import list_purge_history
@@ -1174,7 +1182,7 @@ def purge_market_data_cache_now(
 def optimize_database(
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_installation_operator),
 ):
     _require_local_sqlite(db, "Die Datenbank-Optimierung")
     result = run_optimize(db)
@@ -1197,7 +1205,7 @@ def optimize_database(
 def create_foundation_example(
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_installation_operator),
 ):
     # FINMA-Hygiene (2026-06-15): Demo-/Foundation-Beispieldaten dürfen NIEMALS in einer
     # Produktionsumgebung erzeugt werden — sonst landen synthetische Datensätze zwischen
@@ -1241,7 +1249,7 @@ def create_foundation_example(
 def purge_foundation_example(
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_installation_operator),
 ):
     result = purge_foundation_example_data(db)
     audit_log(
@@ -1266,7 +1274,7 @@ def purge_demo_client(
     client_id: str,
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_installation_operator),
 ):
     result = purge_demo_client_data(db, client_id)
     audit_log(

@@ -18,7 +18,7 @@ from main import app
 from models.review import PriceHistory, Product
 from models.users import User
 from price_updater import PricePoint, fetch_latest_prices_batch, refresh_all_prices
-from routers.prices import require_admin
+from services.auth import require_admin  # K-30: routers.prices haengt an require_installation_operator (baut auf require_admin auf)
 from services.product_market_data import lookup_symbol_for_provider, resolve_market_profile
 
 

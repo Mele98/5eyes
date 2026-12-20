@@ -67,7 +67,8 @@ def admin_client(session_factory):
         finally:
             db.close()
 
-    admin = SimpleNamespace(id="admin-purge", full_name="Admin Purge", email="admin@example.test")
+    # K-30: die Demo-Loeschung haengt an require_installation_operator -> der Ersatz-Admin braucht seine Rolle.
+    admin = SimpleNamespace(id="admin-purge", full_name="Admin Purge", email="admin@example.test", role="admin")
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[require_admin] = lambda: admin
     with TestClient(app) as client:
