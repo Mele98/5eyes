@@ -65,6 +65,11 @@ def _demo_evidence_approver(db: Session, mandate: Mandate) -> User:
     return approver
 
 
+class FoundationExampleOutdated(ValueError):
+    """Der vorhandene Demo-Systemfall wurde bearbeitet; seine gespeicherte
+    Strategie passt nicht mehr zu den Eingaben."""
+
+
 def _delete_foundation_example_if_present(db: Session) -> None:
     from services.foundation_purge import purge_foundation_example_data
 
@@ -114,15 +119,24 @@ def _build_foundation_summary(db: Session, user: User, client: Client, mandate: 
         TargetAllocation.deleted_at.is_(None),
     ).first()
     if allocation:
-        allocation_result = build_target_payload_from_allocation(
-            db=db,
-            mandate=mandate,
-            allocation=allocation,
-            policy=policy,
-            cma=cma,
-            assessment=assessment,
-            preferences=None,
-        )
+        try:
+            allocation_result = build_target_payload_from_allocation(
+                db=db,
+                mandate=mandate,
+                allocation=allocation,
+                policy=policy,
+                cma=cma,
+                assessment=assessment,
+                preferences=None,
+            )
+        except ValueError as exc:
+            # K-26 (Kaeuferpruefung H-282): die Engine lehnt eine gespeicherte
+            # Strategie mit ValueError ab, wenn sie nicht mehr zu den Eingaben
+            # passt (Vermoegen/Cashflows/Ziele geaendert, Risikoprofil
+            # uebersteuert). Beim bereits vorhandenen, inzwischen bearbeiteten
+            # Demo-Systemfall endete das als 500. Typisiert weiterreichen
+            # (gleiche Abbildung wie GET .../target-allocation: 409).
+            raise FoundationExampleOutdated(str(exc)) from exc
     else:
         allocation_result = generate_target_allocation(db=db, mandate=mandate, user_id=user.id, preferences=None)
         allocation = allocation_result["target_allocation"]

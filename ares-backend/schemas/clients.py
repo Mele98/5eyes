@@ -1,6 +1,6 @@
 import re
 from datetime import date as _date
-from pydantic import BaseModel, ValidationInfo, field_validator, model_validator
+from pydantic import BaseModel, EmailStr, ValidationError, ValidationInfo, field_validator, model_validator
 from pydantic_core import PydanticCustomError
 from typing import Optional, Literal
 from core.reason_codes import ReasonCode
@@ -244,6 +244,43 @@ class NationalityCreate(BaseModel):
     # Phase-0-Gate fehlte fuer Client-Nationalitaeten -- echte Personendaten,
     # identisches Muster wie create_client/create_knowledge.
     data_classification: Literal["synthetic", "real"] = "synthetic"
+
+
+# K-26 (Kaeuferpruefung H-282): der Kundenportal-Zugang nahm ein ungeprueftes
+# ``dict`` entgegen -- eine E-Mail vom falschen Typ (z.B. ein Objekt) lief bis
+# in die Datenbank-Bindung und endete als 500. ``username``/``password`` haben
+# einen leeren Vorgabewert, damit die bisherigen Meldungen des Endpunkts
+# (fehlender Benutzername, Passwort-Policy) unveraendert gelten.
+class ClientLoginCreate(BaseModel):
+    """Kundenportal-Zugang: Benutzername und Passwort sind Pflicht, Anzeigename und E-Mail optional."""
+
+    username: str = ""
+    password: str = ""
+    full_name: Optional[str] = None
+    email: Optional[EmailStr] = None
+
+    @field_validator("username", "password", "full_name", mode="before")
+    @classmethod
+    def _text_only(cls, value, info: ValidationInfo):
+        if value is not None and not isinstance(value, str):
+            raise PydanticCustomError(
+                "text_expected", "Das Feld «{field}» muss ein Text sein.", {"field": info.field_name},
+            )
+        return value
+
+    @field_validator("email", mode="wrap")
+    @classmethod
+    def _german_email_error(cls, value, handler):
+        if value is not None and not isinstance(value, str):
+            raise PydanticCustomError("text_expected", "Das Feld «{field}» muss ein Text sein.", {"field": "email"})
+        if value is None or not value.strip():
+            return None  # leer = keine E-Mail hinterlegt
+        try:
+            return handler(value)
+        except ValidationError as exc:
+            raise PydanticCustomError(
+                "email_invalid", "Bitte eine gültige E-Mail-Adresse angeben (z. B. name@firma.ch).",
+            ) from exc
 
 
 class NationalityResponse(BaseResponse):
