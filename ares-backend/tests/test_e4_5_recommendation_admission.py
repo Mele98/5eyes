@@ -176,7 +176,7 @@ def test_rate_limit_error_is_an_explicit_part_of_the_eodhd_client_interface():
 # einzige Fachabfrage; seine Verbindung ist mit der Antwort zurueck im Pool.
 # Die folgenden Tests halten diese Reihenfolge ueber den echten HTTP-Weg fest.
 # ---------------------------------------------------------------------------
-from sqlalchemy import event  # noqa: E402
+from sqlalchemy import text, event  # noqa: E402
 
 from tests.test_jwt_claims_and_mass_revoke import _login, _seed_user, client, session_factory  # noqa: E402,F401
 
@@ -212,6 +212,11 @@ def test_full_barrier_answers_unauthenticated_with_401_not_429(client, session_f
 
 def test_full_barrier_answers_role_without_right_with_403_not_429(client, session_factory, monkeypatch):  # noqa: F811
     _seed_user(session_factory, "e45-kunde", role="client")
+    # Integration E4-5 (#1081) x K-27 (#1022): ein Kundenkonto meldet sich erst an,
+    # wenn es sein Passwort selbst gesetzt hat (CLIENT_ACTIVATION_REQUIRED).
+    with session_factory() as db:
+        db.execute(text("UPDATE users SET credentials_set_by = 'self' WHERE username = 'e45-kunde'"))
+        db.commit()
     access, _refresh = _login(client, "e45-kunde")
     monkeypatch.setattr(settings, "recommendation_max_concurrent", 1)
     solver_admission._recommendation_in_flight = 1
