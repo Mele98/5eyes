@@ -132,7 +132,7 @@ def test_pdf_fee_block_renderbar_wenn_strategy_fee_gesetzt():
     )
     flow = build_backtest_flowables(ctx, data)
     blob = _flowable_text_blob(flow)
-    assert "Brutto vs. Netto" in blob
+    assert "Brutto und netto nach Kosten" in blob
     # Strategie-Zeile vorhanden
     assert "Strategie (SOLL)" in blob
     # Fee-pct formatiert (1.00%)

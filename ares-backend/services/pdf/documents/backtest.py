@@ -146,7 +146,7 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
     fee_block = _make_fee_comparison_block(data, styles, ctx.base_currency)
     if fee_block:
         flowables.append(Spacer(1, 4 * mm))
-        flowables.append(_section_title("Brutto vs. Netto (Bug-#8b)"))
+        flowables.append(_section_title("Brutto und netto nach Kosten"))
         flowables.extend(fee_block)
 
     flowables.append(PageBreak())
@@ -289,8 +289,8 @@ def _make_fee_comparison_block(data, styles, currency: str) -> list:
 
     header = (
         f'<font name="{FONT_BOLD}" size="9" color="#0f172a">'
-        f'Pfad &nbsp;&middot;&nbsp; Fee p.a. &nbsp;&middot;&nbsp; Brutto-Endwert &nbsp;&middot;&nbsp; '
-        f'Netto-Endwert &nbsp;&middot;&nbsp; Fee-Drag total</font>'
+        f'Pfad &nbsp;&middot;&nbsp; Kosten p.a. &nbsp;&middot;&nbsp; Endwert brutto &nbsp;&middot;&nbsp; '
+        f'Endwert netto &nbsp;&middot;&nbsp; Kostenwirkung gesamt</font>'
     )
     body_lines = [header] + rows
     paragraph = Paragraph(
@@ -301,8 +301,8 @@ def _make_fee_comparison_block(data, styles, currency: str) -> list:
     )
     note = Paragraph(
         f'<font name="{FONT_DEFAULT}" size="8" color="#64748b"><i>'
-        f'Geometrischer Fee-Abzug pro Jahr nach Bucket-Update. Der Brutto-'
-        f'Indexvergleich ist nicht direkt investierbar; die Netto-Reihe '
+        f'Geometrischer Kostenabzug pro Jahr nach der Jahresrendite je '
+        f'Anlageklasse. Der Indexvergleich brutto ist nicht direkt investierbar; die Reihe netto '
         f'spiegelt eine realistisch geführte Strategie inkl. TER, Depot- '
         f'und Beratungsgebühren.</i></font>',
         styles["small_muted"],
