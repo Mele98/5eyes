@@ -16,6 +16,7 @@ import re
 import secrets
 import sys
 import tempfile
+import time
 import weakref
 
 from pydantic import Field, field_validator, model_validator
@@ -24,6 +25,12 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 import core.db_location as _db_location
 from core import startup_status as _startup_status
 from core.product_evidence import configure_synthetic_evidence
+
+# E-1 (Nachtrag 15.12.2026): Startzeit dieses Prozesses in ganzen Sekunden,
+# ABGERUNDET (``iat`` eines JWT ist ganzzahlig und ebenfalls abgerundet). Hier
+# festgehalten, weil ``config`` das erste Projektmodul ist, das ``main`` laedt --
+# nicht beim ersten (spaeten) Import von ``services.session_revocation``.
+PROCESS_STARTED_AT_TS: float = float(int(time.time()))
 
 OwnerDatabaseRefused = _db_location.OwnerDatabaseRefused
 # Ein Parser fuer SQLite-URLs inkl. file:-URI (Owner-Schutz und aktive DB, C-T1-02).

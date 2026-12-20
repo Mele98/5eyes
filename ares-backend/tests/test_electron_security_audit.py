@@ -237,12 +237,16 @@ def test_single_instance_lock(main_source):
     assert "requestSingleInstanceLock" in main_source
 
 
-def test_token_storage_uses_safe_storage(main_source):
-    """Token darf nicht als Klartext auf Disk landen — safeStorage
-    (OS-Keychain) Pflicht."""
-    assert "safeStorage.isEncryptionAvailable" in main_source
-    assert "safeStorage.encryptString" in main_source
-    assert "safeStorage.decryptString" in main_source
+def test_tokens_never_land_on_disk(main_source):
+    """Token duerfen nicht auf Disk landen. E-1 (2026-12-14): Access- und
+    Refresh-Token liegen nur im Speicher des Hauptprozesses (Anmeldung je
+    App-Start); Dateien frueherer Versionen werden beim Start geloescht.
+    Verhalten: ares-desktop/tests/main.smoke.test.js."""
+    assert "const sessionSecrets = { token: null, refreshToken: null };" in main_source
+    assert "discardPersistedSessionFiles();" in main_source
+    assert "safeStorage.encryptString" not in main_source
+    assert "writeFileSync(AUTH_TOKEN_STORE_FILE" not in main_source
+    assert "writeFileSync(REFRESH_TOKEN_STORE_FILE" not in main_source
 
 
 # ---------------------------------------------------------------------------
