@@ -974,12 +974,14 @@ def test_external_reserve_tax_remains_in_solver_cashflow_after_advisory_carve_ou
     session_factory,
     monkeypatch,
 ):
-    """Only tax on the actually invested advisory pool is solver-dynamic.
+    """Tax on the carved-out reserve stays in the solver, once.
 
-    The reserve carved out before the SAA is economically external to the
-    solver, just like ``Anderes Vermoegen``.  Both slices therefore have to
-    remain in the solver cashflow while reporting still carries tax on total
-    wealth.
+    ``Anderes Vermoegen`` keeps its static slice in the solver cashflow. The
+    reserve carved out before the SAA is taxed too -- since the A-4/A-11
+    acceptance condition (15.12.) dynamically on the reserve-account balance
+    (``reserve_account_tax_series_rappen``), exactly like the report, instead
+    of a static slice on the start reserve that kept running after the
+    release (released money was then taxed twice: in the path and statically).
     """
     monkeypatch.setattr(pe.settings, "optimizer_mode", "stochastic")
     advisor_id, client_id, mandate_id, _assessment_id, _goal_id = (
@@ -1069,8 +1071,9 @@ def test_external_reserve_tax_remains_in_solver_cashflow_after_advisory_carve_ou
     ]
 
     # CH default wealth-tax estimate is 40 bps: reporting sees 1.0m total;
-    # the solver dynamically replaces only 400k investable advisory wealth.
-    # Tax on 100k carved-out reserve + 500k Other Wealth therefore remains.
+    # the solver dynamically replaces the whole 500k advisory wealth: 400k
+    # in the path, the 100k reserve on its account balance. The static slice
+    # on 500k Other Wealth (200_000 Rappen) remains.
     assert reporting_delta and set(reporting_delta) == {-400_000}
     # RESERVE-DOUBLE-COUNT-001: on top of the tax slice, the carved-out
     # reserve re-enters the solver as cash in the years outflows fall due
@@ -1078,8 +1081,22 @@ def test_external_reserve_tax_remains_in_solver_cashflow_after_advisory_carve_ou
     # contract is unchanged.
     # RESERVE-FUNDING-LEDGER-001: the release is exactly the published,
     # source-bound ledger series (a pure floor share is never released).
-    reserve_release = [delta + 240_000 for delta in solver_delta]
+    reserve_release = [delta + 200_000 for delta in solver_delta]
     ledger = generated["reserve_funding_ledger"]
+    from services.optimizer.scenario_engine import reserve_account_tax_series_rappen
+
+    balance = list(solver_kwargs["reserve_balance_series_rappen"])
+    assert balance[0] == external_reserve_rappen
+    reserve_tax = reserve_account_tax_series_rappen(
+        balance, horizon_years=len(solver_delta), tax_regime=solver_kwargs["tax_regime"],
+        base_calendar_year=solver_kwargs["base_calendar_year"],
+        mandate_age_at_start=solver_kwargs.get("mandate_age_at_start"),
+        is_retired=bool(solver_kwargs.get("is_retired")),
+        is_retired_series=solver_kwargs.get("is_retired_series"),
+    )
+    # 40 bps on the balance still on the account; nothing after the release.
+    assert reserve_tax == [int(round(value * 0.004)) for value in balance[: len(reserve_tax)]]
+    assert reserve_tax[0] == 40_000
     assert reserve_release == list(ledger["release_series_rappen"])[: len(reserve_release)]
     assert all(released >= 0 for released in reserve_release)
     assert sum(reserve_release) <= external_reserve_rappen

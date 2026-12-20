@@ -578,6 +578,9 @@ def _run_stochastic_optimizer_pass(
     from services.optimizer.priority_scope import goal_release_series_from_ledger
 
     reserve_goal_releases = goal_release_series_from_ledger(reserve_ledger, horizon)
+    # A-11: Reservekonto je Vermoegensspalte -- ein Vermoegensziel zaehlt die
+    # noch nicht freigegebene Reserve seines Scopes mit, wie der Bericht.
+    reserve_balance = () if reserve_ledger is None else reserve_ledger.balance_series(horizon)
 
     optimizer_context = None
     try:
@@ -600,6 +603,7 @@ def _run_stochastic_optimizer_pass(
             effective_bounds_bps=effective_bounds_bps,
             preferred_target_bps=preferred_target_bps,
             reserve_goal_release_series_rappen=reserve_goal_releases,
+            reserve_balance_series_rappen=reserve_balance,
             **mortality_kwargs,
             **tax_kwargs,
         )
@@ -886,10 +890,12 @@ def _synchronize_fallback_optimizer_result(
             scope_wealth=scope_wealth,
         )
         # GOAL-REACHABILITY-SCREEN-001: dieselbe Offenlegung wie im Solver.
-        from services.optimizer.goal_reachability import annotate_rows
+        # A-11 (Codex H-287): inklusive der aktiven Allokation als Zeuge.
+        from services.optimizer.goal_reachability import annotate_rows, with_published_witness
 
         achievability = annotate_rows(
-            achievability, getattr(context, "goal_reachability", None)
+            achievability,
+            with_published_witness(context, getattr(context, "goal_reachability", None), active_array),
         )
         stress_evaluations = None
         try:

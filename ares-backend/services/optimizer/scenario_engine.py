@@ -550,6 +550,55 @@ def _compute_per_path_wealth_tax_drag(
     return drag
 
 
+def reserve_account_tax_series_rappen(
+    reserve_balance_series_rappen: Iterable[int] | None,
+    *,
+    horizon_years: int,
+    tax_regime=None,
+    base_calendar_year: int = 2026,
+    mandate_age_at_start: int | None = None,
+    is_retired: bool = False,
+    is_retired_series: Iterable[bool] | None = None,
+) -> list[int]:
+    """A-4/A-11 (Auflage Abnahme 15.12.): Vermoegenssteuer je Jahr auf das
+    externe Reservekonto.
+
+    Der Solver simuliert ``A - E``; die Reserve ``E`` liegt daneben, ist aber
+    Kundengeld und im IST-Pfad des Berichts mitversteuert. Ihre Steuer geht
+    hier als Abfluss zulasten des investierten Pfads -- dieselbe Rechnung wie
+    ``wealth_cashflows.reserve_account_wealth_tax_rappen`` (Bericht): Satz des
+    Regimes im ``TaxContext`` des Jahres (derselbe wie in
+    ``simulate_wealth_paths``), bestimmt am Kontostand zu Jahresbeginn, mal
+    Kontostand, auf Rappen gerundet. Ohne Regime, ohne Vermoegenssteuer oder
+    ohne Reservekonto: lauter Nullen.
+    """
+    horizon = max(0, int(horizon_years))
+    series = [0] * horizon
+    balance = [int(v) for v in (reserve_balance_series_rappen or ())]
+    if (
+        not any(balance) or tax_regime is None
+        or not getattr(tax_regime, "supports_wealth_tax", False)
+    ):
+        return series
+    for t in range(horizon):
+        reserve = balance[min(t, len(balance) - 1)]
+        if reserve <= 0:
+            continue
+        drag = _compute_per_path_wealth_tax_drag(
+            np.asarray([float(reserve)], dtype=np.float64),
+            tax_regime=tax_regime,
+            ctx_template_kwargs=dict(
+                year_index=t,
+                calendar_year=base_calendar_year + t,
+                age=(mandate_age_at_start + t) if mandate_age_at_start is not None else None,
+                is_retired=is_retired_in_year(is_retired_series, t, default=is_retired),
+            ),
+            tax_mode="median",
+        )
+        series[t] = int(round(reserve * (1.0 - float(drag[0]))))
+    return series
+
+
 def simulate_wealth_paths(
     *,
     initial_wealth_rappen: int,
