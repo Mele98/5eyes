@@ -36,6 +36,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -45,6 +46,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
+from urllib.parse import quote
 
 from sqlalchemy import inspect, text
 
@@ -68,6 +70,9 @@ _TIMESTAMP_FORMAT = "%Y%m%d-%H%M%S"
 # als Ruinen liegen gelassen, aber NIE als reguläres Backup gelistet/gepruned.
 _PARTIAL_SUFFIX = ".partial"
 _PARTIAL_GLOB = "*" + _PARTIAL_SUFFIX
+# E-2 (H-284): Begleitdateien, die ein frueheres Pruef-Oeffnen der Temp-Datei
+# im WAL-Modus neben ihr anlegte und die den Rename ueberlebten.
+_PARTIAL_JOURNAL_GLOBS = ("*" + _PARTIAL_SUFFIX + "-wal", "*" + _PARTIAL_SUFFIX + "-shm")
 
 # SEC-007: separates Sidecar-Suffix fuer die HMAC-Signatur (nicht ".sha256",
 # damit ein Angreifer, der nur den unkeyed Hash faelscht, nicht versehentlich
@@ -656,7 +661,7 @@ def _snapshot_audit_anchor(
     if snapshot_anchor is None:
         return None, ANCHOR_NOT_REQUESTED
     try:
-        conn = _open_connection(f"file:{backup_path.as_posix()}?mode=ro", uri=True, db_key=db_key)
+        conn = _open_connection(_static_file_uri(backup_path), uri=True, db_key=db_key)
         try:
             anchor = snapshot_anchor(lambda sql: conn.execute(sql).fetchall(), hmac_key or None)
         finally:
@@ -775,6 +780,8 @@ def restore_database(
     src = Path(backup_path).expanduser().resolve()
     if not src.exists():
         raise FileNotFoundError(f"Backup nicht gefunden: {src}")
+    # E-2, Auflage der Abnahme vom 15.12.2026: vor jeder weiteren Pruefung.
+    _refuse_pending_wal(src)
 
     hash_verified = False
     if verify_hash:
@@ -830,7 +837,7 @@ def restore_database(
     # Einspielen in die produktive DB ebenfalls via Temp+os.replace
     # (inkl. integrity_check der Kopie) — abgebrochener Restore hinterlaesst
     # die Live-DB unveraendert.
-    _perform_atomic_copy(src, target, db_key=db_key)
+    _perform_atomic_copy(src, target, db_key=db_key, source_is_static=True)
 
     bytes_restored = target.stat().st_size
     logger.info(
@@ -922,6 +929,16 @@ def _open_connection(path_or_uri: str, *, uri: bool, db_key: str | None) -> sqli
     `Connection.backup()` verschluesselte Seiten 1:1 kopieren kann.
     Ohne SQLCipher: unveraendertes Verhalten (stdlib sqlite3).
     """
+    # E-2 (Abnahme 15.12.2026): der Pfadteil einer ``file:``-URI kommt von den
+    # Aufrufern ROH (``Path.as_posix()``) und wird genau hier, an der einzigen
+    # Oeffnungsstelle, maskiert; danach wird geprueft, welche Datei SQLite
+    # tatsaechlich geoeffnet hat.
+    expected_file: Path | None = None
+    if uri:
+        path_or_uri, expected_file = _escape_file_uri(path_or_uri)
+        # Owner-Schutz auf dem Klartextpfad (zusaetzlich zur Pruefung der URI
+        # in guarded_sqlite_connect): beide meinen dieselbe Datei.
+        refuse_owner_db_file(expected_file, context='Backup')
     key = db_key if db_key is not None else settings.db_key
     if _sqlcipher_enabled(db_key=key):
         if not SQLCIPHER_AVAILABLE:
@@ -933,18 +950,148 @@ def _open_connection(path_or_uri: str, *, uri: bool, db_key: str | None) -> sqli
         conn = guarded_sqlite_connect(path_or_uri, context='Backup', connector=sqlcipher3.connect, uri=uri)
         try:
             apply_sqlcipher_key(conn, key or "")
+            _assert_opened_file(conn, expected_file)
         except Exception:
             conn.close()
             raise
         return conn
-    return guarded_sqlite_connect(path_or_uri, context='Backup', uri=uri)
+    conn = guarded_sqlite_connect(path_or_uri, context='Backup', uri=uri)
+    try:
+        _assert_opened_file(conn, expected_file)
+    except Exception:
+        conn.close()
+        raise
+    return conn
+
+
+# Nur die von diesem Code angehaengten Parameter (``?mode=ro``,
+# ``?mode=ro&immutable=1``) gelten als Abfrageteil; alles davor ist Pfad.
+_URI_QUERY_TAIL = re.compile(r"\?[a-z_]+=[A-Za-z0-9_]+(?:&[a-z_]+=[A-Za-z0-9_]+)*$")
+_WINDOWS_DRIVE = re.compile(r"^[A-Za-z]:")
+
+
+def sqlite_file_uri(path: str | Path, *, query: str = "mode=ro") -> str:
+    """Dateipfad -> ``file:``-URI fuer SQLite (``uri=True``), Pfad maskiert.
+
+    Unmaskiert schneidet SQLite den Pfad am ersten ``#`` (Fragment) bzw. ``?``
+    (Abfrage) ab -- samt ``mode=ro``; geoeffnet (und neu angelegt) wurde dann
+    eine ANDERE, leere Datei. ``%41`` wurde als ``A`` gelesen. UNC-Pfade
+    (``//server/freigabe/...``) brauchen die Form ``file:////server/...``, sonst
+    liest SQLite den Servernamen als URI-Autoritaet und bricht ab.
+    """
+    posix = path.as_posix() if isinstance(path, Path) else str(path).replace("\\", "/")
+    quoted = quote(posix, safe="/:")
+    if posix.startswith("/"):
+        # POSIX absolut: file:///pfad -- UNC: file:////server/freigabe/pfad
+        uri = "file://" + quoted
+    elif _WINDOWS_DRIVE.match(posix):
+        uri = "file:///" + quoted
+    else:
+        uri = "file:" + quoted
+    return f"{uri}?{query}" if query else uri
+
+
+def _escape_file_uri(raw_uri: str) -> tuple[str, Path]:
+    """``file:<roher Pfad>[?parameter]`` -> (maskierte URI, erwartete Datei)."""
+    text = str(raw_uri)
+    if not text.startswith("file:"):
+        raise ValueError("SQLite-URI muss mit 'file:' beginnen.")
+    body = text[len("file:"):]
+    match = _URI_QUERY_TAIL.search(body)
+    path_text = body[:match.start()] if match else body
+    query = match.group(0)[1:] if match else ""
+    # Auch die ausgeschriebenen Formen ``file:///C:/x``, ``file:///abs/x`` und
+    # ``file://localhost/C:/x`` bezeichnen einen lokalen Pfad (leere bzw. lokale
+    # Autoritaet). Alles andere mit ``//`` ist ein roher UNC-Pfad.
+    lowered = path_text.lower()
+    if lowered.startswith("//localhost/") and _WINDOWS_DRIVE.match(path_text[len("//localhost/"):]):
+        path_text = path_text[len("//localhost/"):]
+    elif path_text.startswith("///"):
+        path_text = path_text[2:]
+    if path_text.startswith("/") and _WINDOWS_DRIVE.match(path_text[1:]):
+        path_text = path_text[1:]
+    if not path_text:
+        raise ValueError("SQLite-URI ohne Dateipfad.")
+    return sqlite_file_uri(path_text, query=query), Path(path_text)
+
+
+def _assert_opened_file(conn: sqlite3.Connection, expected: Path | None) -> None:
+    """Zweite Sicherung nach dem Oeffnen: SQLite muss genau die erwartete Datei
+    geoeffnet haben (``PRAGMA database_list``). Sonst wuerde eine fremde (leere)
+    Datei gesichert, geprueft oder ueber die produktive Datenbank kopiert."""
+    if expected is None:
+        return
+    opened = ""
+    for row in conn.execute("PRAGMA database_list").fetchall():
+        if str(row[1]) == "main":
+            opened = str(row[2] or "")
+            break
+    same = False
+    if opened:
+        try:
+            same = os.path.samefile(opened, expected)
+        except OSError:
+            same = os.path.normcase(os.path.realpath(opened)) == os.path.normcase(os.path.realpath(expected))
+    if not same:
+        raise RuntimeError(
+            f"Datenbankdatei {expected.name} konnte nicht eindeutig geöffnet werden: "
+            f"SQLite hat eine andere Datei geöffnet als verlangt. Der Vorgang wurde "
+            f"abgebrochen, es wurde nichts überschrieben. Bitte den Ordner der Sicherung "
+            f"ohne Sonderzeichen (#, %, ?) umbenennen und erneut versuchen."
+        )
+
+
+def _static_file_uri(db_path: Path) -> str:
+    """URI fuer eine FERTIGE, ruhende Datenbankdatei (Sicherung, Temp-Kopie nach
+    dem Schliessen) -- nie fuer die laufende Datenbank.
+
+    E-2 (H-284): Sicherungen tragen den WAL-Vermerk der Quelle im Dateikopf. Ein
+    Oeffnen nur mit ``mode=ro`` legt deshalb ``-shm``/``-wal`` NEBEN der Datei an:
+    auf einem schreibgeschuetzten Medium (Netzlaufwerk nur lesend, gesperrter
+    Datentraeger) scheitert es mit "unable to open database file", und auf einem
+    beschreibbaren bleiben die Begleitdateien liegen. ``immutable=1`` liest die
+    Datei ohne Sperr- und Begleitdateien; zulaessig, weil eine fertige Sicherung
+    nie ein WAL mit eigenem Inhalt hat (die Kopie wird vor dem Pruefen
+    geschlossen) und waehrenddessen niemand in sie schreibt.
+
+    Auflage der Abnahme vom 15.12.2026: ``immutable=1`` liest die Datei OHNE ihr
+    WAL. Liegt doch eines mit Inhalt daneben (Rohkopie einer laufenden
+    Datenbank), wird hier abgelehnt -- fuer jede Stelle, die so oeffnet.
+    """
+    _refuse_pending_wal(db_path)
+    return f"file:{db_path.as_posix()}?mode=ro&immutable=1"
+
+
+def _refuse_pending_wal(db_path: Path) -> None:
+    """Lehnt eine "fertige" Datenbankdatei ab, neben der ein ``-wal`` mit Inhalt
+    liegt. Eine von Ares erzeugte Sicherung hat nie eines; eine Rohkopie von
+    ``ares.db`` + ``ares.db-wal`` einer laufenden Installation schon. Ohne das
+    WAL gelesen fehlten deren letzte Transaktionen -- der Restore haette einen
+    aelteren (oder leeren) Stand eingespielt und Erfolg gemeldet. Ein leeres
+    ``-wal`` (Altbestand) ist unschaedlich."""
+    wal = db_path.with_name(db_path.name + "-wal")
+    try:
+        wal_bytes = wal.stat().st_size
+    except OSError:
+        return
+    if wal_bytes <= 0:
+        return
+    raise ValueError(
+        f"Wiederherstellung abgelehnt: neben {db_path.name} liegt die Protokolldatei "
+        f"{wal.name} mit Inhalt ({wal_bytes} Byte). Die Datei ist eine Rohkopie einer "
+        f"laufenden Datenbank und ohne dieses Protokoll unvollständig; es würde ein "
+        f"älterer Stand eingespielt. Lösung: die Sicherung zuerst mit Ares erstellen "
+        f"(Sicherung in der Anwendung oder scripts/backup_now.py) oder das Protokoll "
+        f"zusammenführen (Datenbank samt {wal.name} mit SQLite öffnen und "
+        f"«PRAGMA wal_checkpoint(TRUNCATE)» ausführen), danach erneut wiederherstellen."
+    )
 
 
 def _integrity_check_ok(db_path: Path, *, db_key: str | None = None) -> bool:
     """Oeffnet die (fertig geschriebene) DB read-only und prueft
     `PRAGMA integrity_check`. True nur bei exakt "ok".
     """
-    uri = f"file:{db_path.as_posix()}?mode=ro"
+    uri = _static_file_uri(db_path)
     conn = _open_connection(uri, uri=True, db_key=db_key)
     try:
         rows = conn.execute("PRAGMA integrity_check").fetchall()
@@ -953,7 +1100,8 @@ def _integrity_check_ok(db_path: Path, *, db_key: str | None = None) -> bool:
     return len(rows) == 1 and str(rows[0][0]).lower() == "ok"
 
 
-def _perform_atomic_copy(source: Path, target: Path, *, db_key: str | None = None) -> None:
+def _perform_atomic_copy(source: Path, target: Path, *, db_key: str | None = None,
+                         source_is_static: bool = False) -> None:
     """Wirklich atomares Kopieren einer SQLite-DB (AB-1).
 
     Ablauf:
@@ -983,12 +1131,22 @@ def _perform_atomic_copy(source: Path, target: Path, *, db_key: str | None = Non
     temp = Path(temp_name)
 
     try:
-        source_uri = f"file:{source.as_posix()}?mode=ro"
+        # E-2 (H-284): eine Sicherung als Quelle (Restore) ist eine ruhende Datei
+        # und wird ohne Begleitdateien gelesen (schreibgeschuetztes Medium); die
+        # laufende Datenbank als Quelle (Backup) bleibt ein normaler Leser.
+        source_uri = _static_file_uri(source) if source_is_static else f"file:{source.as_posix()}?mode=ro"
         src_conn = _open_connection(source_uri, uri=True, db_key=db_key)
         try:
             dst_conn = _open_connection(str(temp), uri=False, db_key=db_key)
             try:
                 src_conn.backup(dst_conn)
+                # E-2 (Abnahme 15.12.2026): eine Kopie ohne ein einziges
+                # Datenbankobjekt wird nie eingespielt bzw. als Sicherung abgelegt.
+                if dst_conn.execute("SELECT count(*) FROM sqlite_master").fetchone()[0] == 0:
+                    raise ValueError(
+                        f"Die Quelle {source.name} enthält keine Tabellen (leere Datenbank). "
+                        f"Der Vorgang wurde abgebrochen, das Ziel bleibt unverändert."
+                    )
             finally:
                 dst_conn.close()
         finally:
@@ -1021,8 +1179,11 @@ def _remove_orphaned_partials(target_dir: Path) -> int:
     if not target_dir.exists():
         return 0
     removed = 0
-    for f in target_dir.glob(_PARTIAL_GLOB):
+    candidates = [f for pattern in (_PARTIAL_GLOB, *_PARTIAL_JOURNAL_GLOBS) for f in target_dir.glob(pattern)]
+    for f in candidates:
         try:
+            if f.name.endswith("-wal") and f.stat().st_size != 0:
+                continue  # ein WAL mit Inhalt wird nie still verworfen
             f.unlink()
             removed += 1
         except OSError as exc:  # pragma: no cover
@@ -1134,6 +1295,12 @@ def _prune_old_backups(
                 manifest = f.with_suffix(f.suffix + _MANIFEST_SUFFIX)
                 if manifest.exists():
                     manifest.unlink()
+                # E-2 (H-284): Begleitdateien, die fruehere Versionen beim Pruefen
+                # neben der Sicherung anlegten (leeres WAL, Index) -- mit ihr entfernen.
+                for suffix in ("-wal", "-shm"):
+                    journal = f.with_name(f.name + suffix)
+                    if journal.exists() and (suffix == "-shm" or journal.stat().st_size == 0):
+                        journal.unlink()
                 pruned += 1
             except OSError as exc:
                 logger.warning("Konnte altes Backup nicht loeschen: %s (%s)", f, exc)
