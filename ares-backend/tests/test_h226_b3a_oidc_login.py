@@ -386,13 +386,19 @@ def test_startup_configuration_matrix(idp):
                 oidc_authorization_endpoint=AUTH_ENDPOINT, oidc_token_endpoint=TOKEN_ENDPOINT, oidc_jwks=idp.jwks,
                 oidc_client_private_key="pem", oidc_client_key_id="k", oidc_clock_skew_seconds=30,
                 oidc_tenant_id="t-a", oidc_group_claim="groups", oidc_group_role_map=json.dumps(GROUPS),
-                oidc_accepted_acr=ACR, oidc_local_login="disabled", oidc_post_login_path="/", public_base_url=BASE_URL)
+                oidc_accepted_acr=ACR, oidc_local_login="disabled", oidc_post_login_path="/", public_base_url=BASE_URL,
+                session_idle_minutes=15)
     assert _oidc_problem(SimpleNamespace(**base)) is None
+    # K-29 (idp.session_policy): der Leerlauf muss ausdruecklich gesetzt sein, nicht der Desktop-Standard.
+    assert _oidc_problem(SimpleNamespace(**base, model_fields_set={"oidc_enabled", "session_idle_minutes"})) is None
+    assert str(_oidc_problem(SimpleNamespace(**base, model_fields_set={"oidc_enabled"}))).startswith(
+        "SESSION_POLICY_MISSING")
     cases = {
         "OIDC_REQUIRES_SERVER_PROFILE": {"server_profile": False},
         "OIDC_TRUST_UNCONFIGURED": {"oidc_issuer": ""},
         "EXTERNAL_MFA_ASSURANCE_INSUFFICIENT": {"oidc_accepted_acr": " , "},
         "EMERGENCY_ACCOUNT_POLICY_MISSING": {"oidc_local_login": ""},
+        "SESSION_POLICY_MISSING": {"session_idle_minutes": 0},
     }
     for code, over in cases.items():
         assert str(_oidc_problem(SimpleNamespace(**{**base, **over}))).startswith(code), code

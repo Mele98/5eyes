@@ -331,6 +331,7 @@ der Auditkette.
 | `OIDC_ACCEPTED_ACR` | Authentisierungskontexte mit MFA, die die lokale TOTP-Pflicht ersetzen (`idp.mfa_assurance`). |
 | `OIDC_LOCAL_LOGIN` | `disabled` oder `super_admin_only` (`idp.emergency_accounts`); fehlt der Wert, startet Ares nicht. |
 | `OIDC_POST_LOGIN_PATH` | Pfad der Oberfläche, auf den nach der Anmeldung zurückgeleitet wird. |
+| `SESSION_IDLE_MINUTES` | Leerlauf der Ares-Sitzung in Minuten (`idp.session_policy`); muss mit `OIDC_ENABLED=true` ausdrücklich gesetzt sein, sonst startet Ares nicht (`SESSION_POLICY_MISSING`). |
 
 Weder der Autorisierungscode noch das ID-Token erscheinen in einer Ares-URL.
 Die Oberfläche erhält einen einmaligen Login-Code (60 s) im URL-Fragment und
@@ -747,7 +748,7 @@ mit B6.
 | Backup, PITR, Replikation, Failover | liefert Restore-Probe | verantwortlich |
 | Identitätsdienst, Gruppen, MFA-Richtlinie | liefert Abbildung | verantwortlich |
 | Schlüsselprovider, Schlüsselzeremonie, Dual Control | liefert Schnittstelle | verantwortlich |
-| Betriebswerte im Register | stellt Felder und Sperren | entscheidet und belegt |
+| Betriebswerte im Register | stellt Felder und, wo im Register ausgewiesen, Sperren | entscheidet und belegt |
 | Rechtliche Einordnung, Aufbewahrung, Auslagerung | – | verantwortlich (mit Rechtsberatung) |
 | Zugriff des Lieferanten auf die Installation | nur nach Freigabe | entscheidet |
 
@@ -759,8 +760,22 @@ verbindlich.
 
 Das Register enthält absichtlich keine Werte. Jeder Eintrag nennt, wer
 entscheidet (`institute`, `owner`, `legal`, `owner_and_institute`), wofür
-der Wert dient und welcher Reason-Code sperrt, solange er fehlt. Ein Institut
-liefert die Werte in seiner Installation zusammen mit einer
+der Wert dient und – im Feld `enforcement` – ob und wo Ares einen fehlenden
+Wert technisch sperrt:
+
+| `enforcement` | Bedeutung |
+|---|---|
+| `startup` | Der Prozess startet nicht und nennt `block_reason` (bei Wahlfunktionen, sobald ihr Schalter gesetzt ist). |
+| `runtime` | Der Prozess läuft; die betroffene Funktion lehnt mit `block_reason` ab. |
+| `release_tool` | `scripts/container_release.py` bricht ab; das laufende Produkt prüft das nicht. |
+| `organizational` | Keine Software-Sperre. Ares kann den Entscheid nicht prüfen; das Institut weist ihn in seiner Abnahme nach. `block_reason` ist hier nur ein Kennzeichen für die Abnahmeliste. |
+
+`enforced_in` nennt die Quelldateien der Sperre, `enforcement_note` die
+Bedingung und die Grenze. `tests/test_k29_operating_register_truth.py`
+vergleicht jede Angabe mit dem Quelltext (in beide Richtungen). Die Übersicht
+je Wert steht in `docs/handbuch/installation.md`, Teil B, Abschnitt 3.4.
+
+Ein Institut liefert die Werte in seiner Installation zusammen mit einer
 Evidenzreferenz (z. B. Richtliniennummer). Ares übernimmt keinen Wert
 stillschweigend.
 
