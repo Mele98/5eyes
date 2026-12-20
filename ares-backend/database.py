@@ -4400,6 +4400,23 @@ _SQLITE_CURRENT_ANCHOR_INDEXES: tuple[tuple[str, str, str, str], ...] = (
         "linked_position_id IS NOT NULL AND is_active = 1 AND deleted_at IS NULL",
     ),
     (
+        # K-26 / PG-Paritaet (2026-12-20): eine aktuelle CMA-Version je
+        # Annahmensatz-Name und Firma, siehe models/allocation.py::
+        # CapitalMarketAssumption. Ersetzt den frueheren Index gleichen Namens
+        # ueber alle Firmen (Rohschema); doppelte aktuelle Versionen lassen den
+        # Aufbau laut scheitern, es wird nie eine Zeile still abgeloest.
+        "ux_cma_one_current",
+        "capital_market_assumptions",
+        "assumption_set_name",
+        "is_current = 1 AND deleted_at IS NULL AND tenant_id IS NULL",
+    ),
+    (
+        "ux_cma_one_current_tenant",
+        "capital_market_assumptions",
+        "tenant_id, assumption_set_name",
+        "is_current = 1 AND deleted_at IS NULL AND tenant_id IS NOT NULL",
+    ),
+    (
         # ELIG-GOVERNANCE-001 (2026-10-21): find-or-create-Schluessel der
         # Produkt-Eignungs-RuleSets, siehe models/product_eligibility.py.
         "ux_product_eligibility_rule_sets_lineage_tenant",
@@ -4420,6 +4437,26 @@ def _canonical_sqlite_ddl(value: str | None) -> str:
     canonical = re.sub(r'["`\[\]]', "", str(value or "").lower())
     canonical = re.sub(r"\s+", " ", canonical).strip().rstrip(";")
     return canonical.replace(" (", "(").replace("( ", "(").replace(" )", ")")
+
+
+def _raise_on_duplicate_current_cma(conn, predicate: str) -> None:
+    """K-26: doppelte aktuelle CMA-Versionen je (Firma, Name) -> klare
+    Meldung statt rohem IntegrityError; nichts wird veraendert."""
+    rows = conn.execute(text(
+        "SELECT COALESCE(tenant_id, '(global)'), assumption_set_name, count(*) "
+        f"FROM capital_market_assumptions WHERE {predicate} "
+        "GROUP BY tenant_id, assumption_set_name HAVING count(*) > 1 "
+        "ORDER BY 1, 2 LIMIT 50"
+    )).all()
+    if rows:
+        raise RuntimeError(
+            "CMA-Index ux_cma_one_current kann nicht angelegt werden: mehrere aktuelle "
+            "Versionen je Firma und Annahmensatz (Firma/Name/Anzahl): "
+            + ", ".join(f"{tenant}/{name}/{int(n)}" for tenant, name, n in rows)
+            + ". Bitte je Annahmensatz genau eine Version als aktuell belassen "
+            "(PUT /capital-market-assumptions bzw. Freigabe) und neu starten. "
+            "Keine stille Abloesung."
+        )
 
 
 def ensure_current_anchor_unique_indexes(engine_to_use=None) -> None:
@@ -4456,6 +4493,8 @@ def ensure_current_anchor_unique_indexes(engine_to_use=None) -> None:
             ).scalar_one_or_none()
             if _canonical_sqlite_ddl(existing) == _canonical_sqlite_ddl(expected):
                 continue
+            if table_name == "capital_market_assumptions":
+                _raise_on_duplicate_current_cma(conn, predicate)
             if existing is not None:
                 conn.execute(text(f"DROP INDEX {index_name}"))
             conn.execute(text(expected))

@@ -13,10 +13,11 @@ sie in der Vorpruefung nicht (READ COMMITTED), ihr Schreibzugriff wartet am
 Index; nach dem Commit der zweiten Verbindung meldet PostgreSQL 23505.
 Gegenprobe: bricht die zweite Verbindung ab, gelingt die Anfrage (200).
 
-Der Index steht im SQLite-Auslieferungsschema (``ares_schema.sql``); die
-Alembic-Kette legt ihn auf PostgreSQL nicht an. Der Test legt ihn deshalb mit
-derselben Definition im Wegwerf-Schema an (``IF NOT EXISTS``) und prueft die
-Fehlerabbildung an der echten psycopg-Meldung.
+Den Index legt seit a8c4e1f7d2b9 die Alembic-Kette an (je Firma; globale
+Zeilen mit ``tenant_id IS NULL`` ueber ``ux_cma_one_current``). Der Test
+verlangt ihn aus der Migration und prueft die Fehlerabbildung an der echten
+psycopg-Meldung; Geltungsbereich und Migration selbst:
+test_postgres_k26_cma_current_index_live.py.
 
 Ohne ``POSTGRES_TEST_DATABASE_URL`` uebersprungen; im CI-Job ``postgres-rls``
 Pflicht.
@@ -60,10 +61,6 @@ def _today() -> str:
 
 
 ADMIN = "k26-pg-admin"
-INDEX_SQL = (
-    "CREATE UNIQUE INDEX IF NOT EXISTS ux_cma_one_current "
-    "ON capital_market_assumptions(assumption_set_name) WHERE is_current = 1 AND deleted_at IS NULL"
-)
 INSERT_CMA = text(
     "INSERT INTO capital_market_assumptions "
     "(id, assumption_set_name, version, valid_from, is_current, jurisdiction, equity_intl_return_bps, "
@@ -90,8 +87,10 @@ def pg(monkeypatch):
     monkeypatch.setattr(db_module, "engine", engine)
     try:
         init_db(engine)
-        with engine.begin() as conn:
-            conn.execute(text(INDEX_SQL))
+        with engine.connect() as conn:
+            assert conn.execute(text(
+                "SELECT count(*) FROM pg_indexes WHERE schemaname = :s AND indexname = 'ux_cma_one_current'"
+            ), {"s": schema}).scalar() == 1, "ux_cma_one_current fehlt nach alembic upgrade head"
         factory = sessionmaker(autocommit=False, autoflush=False, expire_on_commit=False, bind=engine)
         with factory() as session:
             session.add(User(id=ADMIN, username=ADMIN, password_hash="x", full_name="K26 PG Admin",
