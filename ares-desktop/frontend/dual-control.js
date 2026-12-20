@@ -56,9 +56,12 @@
     }
   };
   var STATUS = {pending: 'wartet auf zweite Person', approved: 'freigegeben', rejected: 'abgelehnt/zurückgezogen'};
+  var POLICY_WHERE = 'Gesetzt wird sie in der Serverkonfiguration als DUAL_CONTROL_POLICY; ändern kann sie nur der '
+    + 'Betrieb des Instituts mit Zugriff auf die Serverkonfiguration (wirksam nach einem Neustart), keine Rolle in Ares.';
   var REASONS = {
-    DUAL_CONTROL_POLICY_MISSING: 'Die Vier-Augen-Regel des Instituts fehlt (Rollen und Gültigkeit).',
-    KEY_DUAL_CONTROL_UNDEFINED: 'Die Vier-Augen-Regel der Schlüsseladministration fehlt.',
+    // P2-9 (H-284): wo die Regel gesetzt wird und wer sie ändert.
+    DUAL_CONTROL_POLICY_MISSING: 'Die Vier-Augen-Regel des Instituts fehlt für diese Aktion (Rollen und Gültigkeit). ' + POLICY_WHERE,
+    KEY_DUAL_CONTROL_UNDEFINED: 'Die Vier-Augen-Regel der Schlüsseladministration fehlt. ' + POLICY_WHERE,
     DUAL_CONTROL_SAME_PERSON: 'Antrag und Freigabe müssen von zwei verschiedenen Personen stammen.',
     DUAL_CONTROL_ACTOR_NOT_ELIGIBLE: 'Dieses Konto ist für diese Aktion nicht berechtigt.',
     DUAL_CONTROL_NOT_PENDING: 'Über diesen Antrag wurde bereits entschieden.',

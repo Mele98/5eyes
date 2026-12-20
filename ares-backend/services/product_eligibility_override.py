@@ -77,6 +77,12 @@ OVERRIDE_MISSING_CODE = "OVERRIDE_EVIDENCE_MISSING"
 APPROVAL_PREFIX = "approval_of:"
 # Roles admitted by services.auth.require_advisor, i.e. who may approve.
 OVERRIDE_APPROVER_ROLES: tuple[str, ...] = ("admin", "advisor")
+# P2-9 (H-284): wie APPROVER_LOCATION_HINT, mit den Override-Rollen.
+OVERRIDE_APPROVER_HINT = (
+    " Freigabeberechtigt sind aktive Konten mit Rolle «Admin» oder «Berater»; Rollen vergibt ein Admin unter "
+    "Administration › Benutzer & Zugriff › Benutzerliste. Allein attestieren ist nur möglich, wenn genau eine "
+    "Person freigabeberechtigt ist."
+)
 
 
 class OverrideConflict(Exception):
@@ -307,7 +313,8 @@ def _approval_mode(db: Session, ctx: DecisionContext, *, approver_id: str, reque
     if not single_approver_attestation:
         raise OverrideConflict(
             "FOUR_EYES_REQUIRED",
-            "Vier-Augen-Prinzip: Der Override muss von einer anderen Person freigegeben werden.",
+            "Vier-Augen-Prinzip: Der Override muss von einer anderen Person freigegeben werden."
+            + OVERRIDE_APPROVER_HINT,
         )
     if len((attestation_reason or "").strip()) < MIN_ATTESTATION_REASON_LENGTH:
         raise OverrideConflict(
@@ -318,9 +325,9 @@ def _approval_mode(db: Session, ctx: DecisionContext, *, approver_id: str, reque
     if approvers != [approver_id]:
         raise OverrideConflict(
             "FOUR_EYES_REQUIRED",
-            "Einzelfreigabe ist nur zulaessig, wenn die Verwaltung genau eine freigabeberechtigte "
-            f"Person hat. Hier sind {len(approvers)} freigabeberechtigt -- bitte eine andere "
-            "Person freigeben lassen.",
+            "Einzelfreigabe ist nur zulässig, wenn die Verwaltung genau eine freigabeberechtigte "
+            f"Person hat. Hier sind {len(approvers)} freigabeberechtigt – bitte eine andere "
+            "Person freigeben lassen." + OVERRIDE_APPROVER_HINT,
         )
     return APPROVAL_MODE_SINGLE_APPROVER_ATTESTED
 

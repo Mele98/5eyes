@@ -9499,8 +9499,8 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/allocation-publication.js",
-      "sha256": "badd2440127e05ce6bf8cd8cec5c8d7e2550a2e01e63d407c1170d5f427a0925",
-      "size_bytes": 14303
+      "sha256": "c59456dfc5d17b4f207144b06627b0150d0a1b8258a804d2e4cc44367dedb1d3",
+      "size_bytes": 14302
     },
     {
       "kind": "js",

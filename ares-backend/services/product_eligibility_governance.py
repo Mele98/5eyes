@@ -239,6 +239,23 @@ def _new_id() -> str:
 APPROVAL_MODE_FOUR_EYES = "four_eyes"
 APPROVAL_MODE_SINGLE_APPROVER_ATTESTED = "single_approver_attested"
 APPROVER_ROLES: tuple[str, ...] = ("admin", "super_admin")
+# P2-9 (H-284): Vier-Augen-Sperren nennen, woraus sich die Freigabeberechtigung
+# ergibt und wer sie aendert (Rollen in der Benutzerverwaltung, nur Admin).
+# Eignungsregeln gibt als zweite Person auch die Pruefperson frei
+# (routers/review.py: require_compliance_approver); die Einzelfreigabe zaehlt
+# dagegen nur die Admin-Konten (tenant_approver_ids, APPROVER_ROLES).
+RULE_APPROVER_HINT = (
+    " Freigabeberechtigt sind aktive Konten mit Rolle «Admin» oder «Prüfperson»; Rollen vergibt ein Admin unter "
+    "Administration › Benutzer & Zugriff › Benutzerliste. Eine Einzelfreigabe mit Begründung ist nur einem Admin "
+    "möglich und nur, wenn genau ein Admin-Konto aktiv ist."
+)
+# Nachhaltigkeitsnachweise und Lockerungen des Hausstandards gibt nur ein Admin
+# frei (require_admin).
+APPROVER_LOCATION_HINT = (
+    " Freigabeberechtigt sind aktive Konten mit Rolle «Admin»; Rollen vergibt ein Admin unter "
+    "Administration › Benutzer & Zugriff › Benutzerliste. Eine Einzelfreigabe mit Begründung ist nur möglich, "
+    "wenn genau eine Person freigabeberechtigt ist."
+)
 MIN_ATTESTATION_REASON_LENGTH = 20
 
 
@@ -327,7 +344,7 @@ def approve_rule(
         if not single_approver_attestation:
             raise RuleApprovalConflict(
                 "Vier-Augen-Prinzip: Die Eignungsregel muss von einer anderen Person "
-                "genehmigt werden als von ihrem Autor."
+                "genehmigt werden als von ihrem Autor." + RULE_APPROVER_HINT
             )
         if len((attestation_reason or "").strip()) < MIN_ATTESTATION_REASON_LENGTH:
             raise RuleApprovalConflict(
@@ -337,10 +354,10 @@ def approve_rule(
         approvers = tenant_approver_ids(db, tenant_id)
         if approvers != [approver_id]:
             raise RuleApprovalConflict(
-                "Einzelfreigabe ist nur zulaessig, wenn die Verwaltung genau eine "
-                "freigabeberechtigte Person hat. Hier sind "
-                f"{len(approvers)} freigabeberechtigt -- bitte eine andere Person "
-                "freigeben lassen."
+                "Einzelfreigabe ist nur zulässig, wenn die Verwaltung genau ein "
+                "aktives Admin-Konto hat. Hier sind es "
+                f"{len(approvers)} – bitte eine andere Person "
+                "freigeben lassen." + RULE_APPROVER_HINT
             )
         approval_mode = APPROVAL_MODE_SINGLE_APPROVER_ATTESTED
     now = now or _now_iso()
@@ -667,7 +684,7 @@ def approve_sustainability_attribute(
         if not single_approver_attestation:
             raise RuleApprovalConflict(
                 "Vier-Augen-Prinzip: Der Nachhaltigkeitsnachweis muss von einer anderen Person "
-                "freigegeben werden als von der Person, die ihn erfasst hat."
+                "freigegeben werden als von der Person, die ihn erfasst hat." + APPROVER_LOCATION_HINT
             )
         if len((attestation_reason or "").strip()) < MIN_ATTESTATION_REASON_LENGTH:
             raise RuleApprovalConflict(
@@ -675,8 +692,8 @@ def approve_sustainability_attribute(
             )
         if attribute.tenant_id is None or tenant_approver_ids(db, attribute.tenant_id) != [approver_id]:
             raise RuleApprovalConflict(
-                "Einzelfreigabe ist nur fuer Tenant-Nachweise zulaessig, wenn die Verwaltung genau eine "
-                "freigabeberechtigte Person hat -- bitte eine andere Person freigeben lassen."
+                "Einzelfreigabe ist nur für Nachweise der eigenen Firma zulässig, wenn die Verwaltung genau eine "
+                "freigabeberechtigte Person hat – bitte eine andere Person freigeben lassen." + APPROVER_LOCATION_HINT
             )
         approval_mode = APPROVAL_MODE_SINGLE_APPROVER_ATTESTED
     query = db.query(ProductSustainabilityAttribute).filter(
@@ -950,6 +967,7 @@ def approve_sustainability_standard(
         if not single_approver_attestation:
             raise RuleApprovalConflict(
                 "Vier-Augen-Prinzip: Eine Lockerung des Hausstandards muss eine andere Person freigeben."
+                + APPROVER_LOCATION_HINT
             )
         if len((attestation_reason or "").strip()) < MIN_ATTESTATION_REASON_LENGTH:
             raise RuleApprovalConflict(
@@ -957,7 +975,8 @@ def approve_sustainability_standard(
             )
         if tenant_approver_ids(db, tenant_id) != [approver_id]:
             raise RuleApprovalConflict(
-                "Einzelfreigabe ist nur zulaessig, wenn die Verwaltung genau eine freigabeberechtigte Person hat."
+                "Einzelfreigabe ist nur zulässig, wenn die Verwaltung genau eine freigabeberechtigte Person hat."
+                + APPROVER_LOCATION_HINT
             )
         mode = APPROVAL_MODE_SINGLE_APPROVER_ATTESTED
     now = now or _now_iso()

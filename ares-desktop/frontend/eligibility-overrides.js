@@ -89,7 +89,7 @@ function eligOverrideItemHtml(item,i,data){
     }else if(data.current_user_is_sole_approver===true){
       html+='<button class="btn" style="margin-top:4px" x-click="eligOverrideAttest('+i+','+pendingIndex+')">Allein attestieren</button>';
     }else{
-      html+='<div style="font-size:12px;color:var(--n5)">Die Freigabe muss eine andere freigabeberechtigte Person erteilen (Vier-Augen-Prinzip).</div>';
+      html+='<div style="font-size:12px;color:var(--n5)">Die Freigabe muss eine andere freigabeberechtigte Person erteilen (Vier-Augen-Prinzip). Freigabeberechtigt sind Konten mit Rolle «Admin» oder «Berater»; Rollen vergibt ein Admin unter Administration › Benutzer &amp; Zugriff › Benutzerliste.</div>';
     }
     return html+'</div>';
   }

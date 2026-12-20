@@ -137,6 +137,15 @@ VALIDATION_REJECTED = "REJECTED"
 APPROVAL_APPROVED = "APPROVED"
 
 
+# P2-9 (H-284): nennt, wo die Einzelfreigabe eingestellt wird und wer sie aendert
+# (advisor-guidance.js: Administration > Benutzer & Zugriff > Firma; PUT
+# /tenants/me = require_admin).
+FOUR_EYES_PUBLICATION_MESSAGE = (
+    "Vier-Augen-Prinzip: die Freigabe muss eine zweite Person erteilen (Admin oder zuständiger Berater). "
+    "Arbeitet die Firma allein, lässt sich unter Administration › Benutzer & Zugriff › Firma "
+    "«Ein-Personen-Firma (Einzelfreigabe mit Begründung)» einschalten; ändern darf das ein Admin der Firma."
+)
+
 def is_publishable(validation: Any, approval: Any) -> bool:
     """CCX-04: publizierbar nur, wenn die Pruefung bestanden UND die Freigabe
     erteilt ist. Alles andere -- abgelehnt, Entwurf, unbekannt, leer -- ist
@@ -650,7 +659,7 @@ def publish_allocation(
     if not is_publishable(evaluation.validation_status, approval):
         raise _reject(db, code=ReasonCode.CCX_APPROVAL_BINDING_MISSING,
                       blockers=(ReasonCode.FOUR_EYES_REQUIRED.value,),
-                      message="Vier-Augen-Prinzip: die Freigabe muss eine zweite Person erteilen.", **common)
+                      message=FOUR_EYES_PUBLICATION_MESSAGE, **common)
     now = _now()
     sequence = _next_sequence(db, evaluation.mandate_id)
     try:
