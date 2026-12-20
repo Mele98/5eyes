@@ -869,46 +869,6 @@ function setAdminCmaError(message) {
   el.style.display = message ? 'block' : 'none';
   el.textContent = message || '';
 }
-function renderAdminInflationPlanner(rawJson) {
-  var container = document.getElementById('admin-cma-inflation-grid');
-  if (!container) return;
-  var baseYear = adminCmaBaseYear();
-  var parsed = adminNormalizeInflationPath(rawJson);
-  if (parsed === null) parsed = {};
-  var fallback = adminDefaultInflationPath(baseYear);
-  var html = '';
-  for (var idx = 0; idx < 5; idx += 1) {
-    var year = String(baseYear + idx);
-    var value = parsed[year];
-    if (value == null) value = fallback[year];
-    html += '<div style="display:grid;grid-template-columns:70px 1fr;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--b1)">'
-      + '<div id="admin-cma-infl-year-' + idx + '" style="font-size:12px;color:var(--n5);font-weight:600">' + escapeHtml(year) + '</div>'
-      + '<input class="fi" id="admin-cma-infl-value-' + idx + '" type="number" step="0.1" value="' + escapeHtml(adminBpsToPercentValue(value)) + '" style="font-size:11px">'
-      + '</div>';
-  }
-  container.innerHTML = html;
-  var preview = document.getElementById('admin-cma-inflation-preview');
-  if (preview) {
-    var values = [];
-    for (var i = 0; i < 5; i += 1) {
-      var yearText = String(baseYear + i);
-      var val = parsed[yearText];
-      if (val == null) val = fallback[yearText];
-      values.push('<span style="display:inline-flex;gap:4px;align-items:center;padding:4px 7px;border:1px solid var(--b1);border-radius:999px;background:var(--surface);font-size:12px;color:var(--n6)"><strong style="color:var(--n8)">' + escapeHtml(yearText) + '</strong>' + escapeHtml(adminPercentLabelFromBps(val)) + '</span>');
-    }
-    preview.innerHTML = values.join('');
-  }
-}
-function adminCollectInflationPathJsonFromPlanner() {
-  var payload = {};
-  for (var idx = 0; idx < 5; idx += 1) {
-    var yearEl = document.getElementById('admin-cma-infl-year-' + idx);
-    var year = yearEl ? String(yearEl.textContent || '').trim() : '';
-    var value = adminPercentInputToBps('admin-cma-infl-value-' + idx);
-    if (year && value != null) payload[year] = value;
-  }
-  return Object.keys(payload).length ? JSON.stringify(payload, null, 2) : null;
-}
 function renderAdminSubAssetEditor(rawJson) {
   var container = document.getElementById('admin-cma-subasset-grid');
   if (!container) return;
@@ -1120,7 +1080,7 @@ function ensureAdminCapitalMarketBindings() {
           var remapped = {};
           var baseYear = adminCmaBaseYear();
           var fallback = adminDefaultInflationPath(baseYear);
-          for (var i = 0; i < 5; i += 1) remapped[String(baseYear + i)] = orderedValues[i] != null ? orderedValues[i] : fallback[String(baseYear + i)];
+          for (var i = 0; i < Math.max(5, orderedValues.length); i += 1) remapped[String(baseYear + i)] = orderedValues[i] != null ? orderedValues[i] : fallback[String(baseYear + i)];
           setInputValue('admin-cma-inflation', JSON.stringify(remapped, null, 2));
         }
         renderAdminInflationPlanner(getInputValue('admin-cma-inflation'));
