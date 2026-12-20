@@ -44,9 +44,16 @@ Production-Release ohne Suffix: `v1.4.0`.
 
 ### Backend-Frontend-Synchronisation
 
-**Pflicht-Pattern:** Backend `app_version` und Electron `package.json.version` müssen bei jedem Release übereinstimmen.
+**Quelle der Wahrheit:** `ares-desktop/package.json` → `version`. Daraus entstehen Installer-Name, die Version der Desktop-App, die in die Backend-EXE eingebettete Build-Kennung und deren Windows-Dateieigenschaften.
 
-Sprint U-78 macht diese Konsistenz testbar (siehe `tests/test_release_version_consistency.py`).
+Jede weitere Angabe ist eine Kopie und muss jederzeit (nicht erst beim Release) gleich lauten:
+
+- `ares-desktop/package-lock.json` (zweimal im Kopf)
+- `ares-desktop/frontend/reporting/package.json` und `package-lock.json`
+- `ares-backend/config.py` → `app_version`
+- `api/openapi.json` → `info.version` (erzeugt aus `app_version`)
+
+`tests/test_k09_single_version_source.py` prüft alle Stellen und nennt bei einer Abweichung jede mit ihrem Wert (K-09, Käuferprüfung H-282: vorher meldete das Backend 1.3.0 und die Desktop-App 0.4.0).
 
 ---
 
@@ -86,9 +93,9 @@ Compliance-Review: {Compliance-Officer-Name}, YYYY-MM-DD
 
 1. **Branch-Wahl:** Production-Release auf `main`. RC auf `release/vX.Y.Z`.
 2. **Version-Bumps:**
-   - `ares-backend/config.py` → `app_version`
-   - `ares-desktop/package.json` → `version`
-   - Sind via `tests/test_release_version_consistency.py` validiert.
+   - `ares-desktop/package.json` → `version` (Quelle der Wahrheit)
+   - alle Kopien nachziehen (Liste oben), danach `api/openapi.json` neu erzeugen
+   - Validiert durch `tests/test_k09_single_version_source.py`.
 3. **CHANGELOG.md** Eintrag (Template siehe `docs/CHANGELOG_TEMPLATE.md`)
 4. **Smoke-Test:**
    - Backend startet (`pytest ares-backend/tests/`)
@@ -130,7 +137,7 @@ Stand 2026-06-04: **keine Production-Tags vorhanden**. U-78 etabliert die Discip
 
 ## Verwandte Specs
 
-- `ares-backend/config.py` — `app_version` Source-of-Truth Backend
-- `ares-desktop/package.json` — `version` Source-of-Truth Electron
+- `ares-desktop/package.json` — `version`, Quelle der Wahrheit der Produktversion
+- `ares-backend/config.py` — `app_version`, Kopie (per Test gleich)
 - `ares-desktop/PACKAGING.md` — Build-Pipeline-Doku
 - `docs/CHANGELOG_TEMPLATE.md` — Changelog-Format
