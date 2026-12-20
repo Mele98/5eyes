@@ -45,6 +45,7 @@ from typing import Callable
 import numpy as np
 from sqlalchemy.orm import Session
 
+from core.reason_codes import DomainError, ReasonCode
 from models.allocation import CapitalMarketAssumption
 from services.equity_valuation.mean_reversion import KGVMeanReversionModel
 from services.market_data.macro import ECBMacroProvider, FREDMacroProvider
@@ -54,8 +55,11 @@ logger = logging.getLogger(__name__)
 
 
 COMPUTED_BY = "system:cma_data_pipeline"
-"""Wert fuer CapitalMarketAssumption.computed_by / .created_by auf von
-diesem Modul erzeugten Kandidaten-Zeilen."""
+"""Wert fuer CapitalMarketAssumption.computed_by (Herkunft, kein Fremdschluessel)
+auf von diesem Modul erzeugten Kandidaten-Zeilen. created_by ist dagegen ein
+NOT-NULL-Fremdschluessel auf users.id und traegt den ausloesenden Benutzer
+(SEED-FK-HYGIENE 2026-11-05: frueher stand die Pseudo-Kennung auch dort, womit
+jedes INSERT unter PRAGMA foreign_keys=ON scheiterte)."""
 
 
 class JurisdictionDataPipelineError(Exception):
@@ -148,8 +152,24 @@ _LOOKBACK_DAYS = 30
 
 def _build_fred_provider() -> FREDMacroProvider:
     """Factory fuer den FRED-Provider (in Tests via monkeypatch ersetzbar,
-    analog zum Mock-Session-Muster in tests/test_market_data_macro.py)."""
-    return FREDMacroProvider(api_key=os.environ.get("FRED_API_KEY"))
+    analog zum Mock-Session-Muster in tests/test_market_data_macro.py).
+
+    H-292: ohne Schluessel endete die US-CMA frueher mit HTTP 500 (roher
+    ProviderError aus dem ersten Serienabruf). Jetzt fail-closed VOR jedem
+    Abruf mit typisiertem Grund (503, Konfiguration fehlt).
+    """
+    api_key = (os.environ.get("FRED_API_KEY") or "").strip()
+    if not api_key:
+        raise DomainError(
+            ReasonCode.MARKET_DATA_SOURCE_NOT_CONFIGURED,
+            "Datenquelle nicht konfiguriert: FRED_API_KEY fehlt. Für die US-Zinskurve "
+            "braucht Ares einen API-Schlüssel der Datenquelle FRED. Bitte FRED_API_KEY "
+            "als Umgebungsvariable des Ares-Dienstes setzen und Ares neu starten. "
+            "Es wurde kein Kandidat erzeugt.",
+            http_status=503,
+            extra={"data_source": "fred", "missing_setting": "FRED_API_KEY"},
+        )
+    return FREDMacroProvider(api_key=api_key)
 
 
 def _build_ecb_provider() -> ECBMacroProvider:
@@ -339,6 +359,8 @@ def compute_cma_candidate_for_jurisdiction(
     db: Session,
     jurisdiction: str,
     as_of_date: str,
+    *,
+    created_by_user_id: str,
 ) -> CapitalMarketAssumption:
     """Orchestriert fetch_yield_curve_for_jurisdiction() +
     fetch_equity_pe_proxy_for_jurisdiction() zu einem NEUEN, INAKTIVEN
@@ -484,7 +506,7 @@ def compute_cma_candidate_for_jurisdiction(
         computed_by=COMPUTED_BY,
         bonds_home_ig_return_bps=bonds_home_ig_return_bps,
         equity_home_return_bps=equity_home_return_bps,
-        created_by=COMPUTED_BY,
+        created_by=created_by_user_id,
         created_at=now_iso,
         updated_at=now_iso,
     )
