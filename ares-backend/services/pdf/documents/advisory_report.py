@@ -1566,6 +1566,7 @@ def _build_goals_flowables(gbi: dict, styles: dict, *, currency: str = "CHF") ->
             "gemeinsam finanziert sind.",
             _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
         ))
+        out.extend(_goal_evaluation_note_flowables(goals, styles))
         out.extend(_failure_cause_flowables(goals, styles))
     else:
         out.append(Paragraph(
@@ -1655,6 +1656,23 @@ def _achievement_score_kpi(score_bps: int, styles: dict):
         ("LINEBEFORE", (0, 0), (0, -1), 2.5, COLOR_ACCENT),
     ]))
     return card
+
+
+def _goal_evaluation_note_flowables(goals: list[dict], styles: dict) -> list[Any]:
+    """A-7 Auflage (Codex H-291, #1050): Hinweis zur Bewertungsbasis je Ziel
+    (z. B. Ausgabenziel mit Bezug Gesamtvermoegen, bewertet auf dem
+    Beratungsvermoegen) im Kundenkanal, nicht nur im Payload."""
+    out: list[Any] = []
+    for goal in goals:
+        note = str(goal.get("evaluation_note") or "").strip()
+        if not note:
+            continue
+        out.append(Spacer(1, 1.5 * mm))
+        out.append(Paragraph(
+            f"<b>{_escape(_safe_string(goal.get('label')) or 'Ziel')}:</b> {_escape(note)}",
+            _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
+        ))
+    return out
 
 
 def _goals_table(

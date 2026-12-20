@@ -1252,6 +1252,23 @@ EXPENSE_GOAL_ADVISORY_BASIS_NOTE = (
 _WEALTH_GOAL_TYPES = ("Kapitalerhalt", "Vermoegensziel")
 
 
+def expense_goal_advisory_basis_note(goal: Goal) -> str | None:
+    """Hinweis zur Bewertungsbasis eines Ausgabenziels mit Bezug Gesamtvermoegen.
+
+    A-7 Auflage (Codex H-287/H-291, #1050): EINE Regel fuer die Zielzeile der
+    Simulation und die Kundenkanaele (Beratungsbericht/PDF), damit der Hinweis
+    nicht nur im Payload steht. ``None`` fuer Ziele mit Beratungsbezug,
+    Vermoegensziele und durch Vorsorge gedeckte Pensionsausgaben."""
+    helpers = _goal_metric_helpers()
+    if (
+        helpers._norm_text(getattr(goal, "goal_type", None)) in _EXPENSE_GOAL_TYPES
+        and helpers._goal_uses_total_scope(goal)
+        and not helpers._goal_pension_state_funded(goal)
+    ):
+        return EXPENSE_GOAL_ADVISORY_BASIS_NOTE
+    return None
+
+
 def _goal_metric_helpers() -> SimpleNamespace:
     """Ziel-Helfer der Engine, an EINER Stelle lazy importiert (Zirkular-
     Import-Haertung, siehe Modul-Docstring) -- fuer die Zusammenfassung je Ziel
@@ -1982,12 +1999,9 @@ def _monte_carlo_goal_summary(
     # bewertet; externes Vermoegen deckt keine Ausgabe des Beratungsportfolios.
     # Die Zeile sagt das ausdruecklich, statt den gewaehlten Bezug still zu
     # uebergehen. Zahlen unveraendert.
-    if (
-        goal_type in _EXPENSE_GOAL_TYPES
-        and _goal_uses_total_scope(goal)
-        and not helpers._goal_pension_state_funded(goal)
-    ):
-        evaluation_note = " ".join(part for part in (evaluation_note, EXPENSE_GOAL_ADVISORY_BASIS_NOTE) if part)
+    basis_note = expense_goal_advisory_basis_note(goal)
+    if basis_note:
+        evaluation_note = " ".join(part for part in (evaluation_note, basis_note) if part)
     return {
         "goal_id": goal.id,
         "label": goal.label,

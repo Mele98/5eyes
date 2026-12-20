@@ -81,7 +81,10 @@ function renderGoalAchievementSollIst(result){
   var rows=soll.map(function(g){
     var i=istById[String(g.goal_id)]||{};
     return '<tr style="border-bottom:1px solid var(--bg2)">'
-      +'<td style="padding:6px 8px;font-family:var(--f);color:var(--n7)">'+escapeHtml(g.label||'Ziel')+'</td>'
+      // A-7 Auflage (Codex H-291, #1050): Hinweis zur Bewertungsbasis (z. B. Ausgabenziel
+      // mit Bezug Gesamtvermoegen) sichtbar in der Zeile, nicht nur im Payload.
+      +'<td style="padding:6px 8px;font-family:var(--f);color:var(--n7)">'+escapeHtml(g.label||'Ziel')
+      +(g.evaluation_note?'<div data-evaluation-note="1" style="font-size:11px;color:var(--n5);margin-top:2px;line-height:1.4">'+escapeHtml(String(g.evaluation_note))+'</div>':'')+'</td>'
       +successCell(successOf(g),true,goalStatusView(g).tone)
       +successCell(successOf(i),false)
       +'<td style="text-align:right;padding:6px 8px;color:var(--n6)" title="Erreichungsgrad im mittleren Szenario (Median), SOLL / IST">'+pct(g.median_achievement_pct)+' / '+pct(i.median_achievement_pct)+'</td>'
