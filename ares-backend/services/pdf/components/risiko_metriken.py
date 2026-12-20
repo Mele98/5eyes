@@ -12,6 +12,7 @@ from __future__ import annotations
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Table, TableStyle
 
+from core.fee_agreement import FORECAST_FEE_SCOPE_NOTE
 from services.pdf.components.header import _esc
 from services.pdf.components.sollist_vergleich import NOT_MEANINGFUL, depleted
 from core.presentation_rounding import format_bps_as_pct
@@ -50,7 +51,8 @@ def make_risiko_metriken_section(
     na_sub = depletion_note or "Vermögen aufgebraucht"
 
     boxes = [
-        ("Erwartete Rendite", _fmt_pct(expected_return_bps), "p.a. langfristig", COLOR_BORDER),
+        # H-291 §4 (Codex): nach TER, vor Gebuehren -- kein Nettoergebnis.
+        ("Erwartete Rendite", _fmt_pct(expected_return_bps), "p.a., nach TER, vor Gebühren", COLOR_BORDER),
         ("Median CAGR", na_text, na_sub, COLOR_BORDER) if depleted_mc
         else ("Median CAGR", _fmt_mc_pct(median_cagr_bps), "geometrisch", COLOR_BORDER),
         # Live-Test 2026-11 M8: Modell-Volatilitaet sqrt(w'Sigma w) der SAA --
@@ -90,6 +92,16 @@ def make_risiko_metriken_section(
     ]))
     flowables.append(metric_table)
     return flowables
+
+
+def make_forecast_fee_scope_note() -> Paragraph:
+    """H-291 §4 (Codex): "Eine Prognose ohne Gebuehren darf nicht als
+    Nettoergebnis erscheinen." Kostenbasis von Simulation und
+    Erfolgswahrscheinlichkeit (Wortlaut core.fee_agreement); Zahlen unveraendert."""
+    return Paragraph(
+        f'<font size="8" color="#334155">{_esc(FORECAST_FEE_SCOPE_NOTE)}</font>',
+        make_paragraph_styles()["body"],
+    )
 
 
 def _make_single_metric_with_sub(label: str, value: str, subtitle: str, border_color):

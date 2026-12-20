@@ -3689,7 +3689,7 @@ function abRenderRiskMetrics(a, b, diff){
   var dTerColor = dTer<0 ? 'var(--pos)' : (dTer>0 ? 'var(--neg)' : 'var(--n5)');
 
   el.innerHTML = '<div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:8px">'
-    + abMetricBox('Expected Return (netto)', ret_a, ret_b, dRetText, dRetColor)
+    + abMetricBox('Erw. Rendite (nach TER)', ret_a, ret_b, dRetText, dRetColor)
     + abMetricBox('Erwartete Volatilität', vol_a, vol_b, dVolText, dVolColor)
     + abMetricBox('Sharpe-Ratio', sh_a, sh_b, dShText, dShColor)
     + abMetricBox('Gewichtete TER', ter_a, ter_b, dTerText, dTerColor)
