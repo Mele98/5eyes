@@ -454,6 +454,13 @@ class Settings(BaseSettings):
     # per-Tenant-faire) Anzahl gleichzeitig laufender Solver-Aufrufe; darueber
     # hinausgehende Requests werden VOR dem Datenladen mit 429 abgelehnt.
     solver_max_concurrent: int = 4
+    # E4-5 (Audit H-284, Lastprobe E-4): recommendations/generate hatte keine
+    # Zulassungsschranke -- 16 parallele Laeufe belegten den ganzen
+    # Verbindungspool (5 + 10) ueber 60 s, p95 61 s. Eigene prozessweite Grenze
+    # (eigener Zaehler, gleicher Mechanismus wie solver_max_concurrent). Default
+    # 4: bis 4 parallel blieb die Probe bei p95 rund 15 s, und 4 Empfehlungs-
+    # laeufe plus 4 Solver-Laeufe passen mit Reserve in den Standardpool.
+    recommendation_max_concurrent: int = 4
 
     # CORS / Electron
     cors_origins: list[str] = Field(
@@ -1142,6 +1149,7 @@ class Settings(BaseSettings):
         'recent_log_lines_max',
         'market_data_daily_refresh_max_symbols',
         'solver_max_concurrent',
+        'recommendation_max_concurrent',
         'max_request_body_bytes',
     )
     @classmethod
