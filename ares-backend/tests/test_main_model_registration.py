@@ -371,7 +371,9 @@ GOLDEN_SORTED_TABLES_SHA256 = "5c769a82622836c612237d06743ad813177ea0059ff1bc68e
 # K-25c: Tenant-Schemas um vat_liable/vat_rate_bps (MWST-Status der Firma) und
 # CostDisclosureResponse.vat samt CostVat/CostVatAmounts; kein bestehender
 # Pfad/kein Feld geaendert (Feld-Diff: 161 hinzugefuegte, 0 entfernte Zeilen).
-GOLDEN_OPENAPI_SHA256 = "03b5d8b019a547dc79220154fc29aa4be434d2ff9b69e0208894ff2163ad2592"
+# Integration tester/2026-12-20: Gesamtstand aller PR-Koepfe (H-289); nur
+# Vereinigung der Einzel-Aenderungen oben, api/openapi.json neu exportiert.
+GOLDEN_OPENAPI_SHA256 = "4854915a55f24c3308db7cbdf0a47d53b6999f88fa801eabf05047466282916b"
 
 _PROBE = """
 import hashlib, json

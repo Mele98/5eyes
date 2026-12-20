@@ -147,6 +147,10 @@ einem Arbeitsplatzrechner. Die Zahlen sind Richtwerte, keine Serverwerte.
 - *Die Solver-Schranke zählt je Prozess.* `SOLVER_MAX_CONCURRENT` (Standard 4)
   begrenzt die gleichzeitigen Berechnungen der Soll-Allokation in einem
   Web-Prozess. Darüber antwortet Ares mit 429 und `Retry-After`.
+- *Die Empfehlungs-Schranke zählt ebenfalls je Prozess.* `RECOMMENDATION_MAX_CONCURRENT`
+  (Standard 4) begrenzt die gleichzeitigen Empfehlungs-Generates (Produktumsetzung)
+  in einem Web-Prozess, getrennt von der Solver-Schranke. Darüber antwortet Ares
+  ebenfalls mit 429 und `Retry-After`.
 
 **Empfohlene Werte**
 
@@ -157,6 +161,7 @@ einem Arbeitsplatzrechner. Die Zahlen sind Richtwerte, keine Serverwerte.
 | Wartezeit auf eine freie Verbindung | 10 s (Standard 30 s) | `DB_POOL_TIMEOUT_SECONDS=10` |
 | `max_connections` in PostgreSQL | mindestens Web-Prozesse × 20 + 10 | `postgresql.conf` |
 | Solver-Schranke bei mehreren Web-Prozessen | 1–2 je Web-Prozess | `SOLVER_MAX_CONCURRENT` |
+| Empfehlungs-Schranke bei mehreren Web-Prozessen | 1–2 je Web-Prozess | `RECOMMENDATION_MAX_CONCURRENT` |
 | `idle_in_transaction_session_timeout` | mindestens 120 s, oder für die App-Rolle abgeschaltet (0) | `DB_IDLE_IN_TRANSACTION_TIMEOUT_MS` bzw. Rolle in PostgreSQL |
 
 Erläuterungen:

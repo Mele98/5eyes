@@ -6878,46 +6878,6 @@
         "title": "ClientInformationDeliveryResponse",
         "type": "object"
       },
-      "ClientLoginCreate": {
-        "description": "Kundenportal-Zugang: Benutzername und Passwort sind Pflicht, Anzeigename und E-Mail optional.",
-        "properties": {
-          "email": {
-            "anyOf": [
-              {
-                "format": "email",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Email"
-          },
-          "full_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Full Name"
-          },
-          "password": {
-            "default": "",
-            "title": "Password",
-            "type": "string"
-          },
-          "username": {
-            "default": "",
-            "title": "Username",
-            "type": "string"
-          }
-        },
-        "title": "ClientLoginCreate",
-        "type": "object"
-      },
       "ClientOnboardingFinding": {
         "properties": {
           "binding_defect": {
@@ -9643,6 +9603,17 @@
           "totals": {
             "$ref": "#/components/schemas/CostTotals"
           },
+          "vat": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CostVat"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Mehrwertsteuer auf die Dienstleistungskosten (K-25c): Netto, MWST und Brutto je Turnus. None, wenn die Firma nicht steuerpflichtig ist."
+          },
           "warnings": {
             "items": {
               "type": "string"
@@ -9789,6 +9760,76 @@
           }
         },
         "title": "CostTotals",
+        "type": "object"
+      },
+      "CostVat": {
+        "description": "K-25c: Mehrwertsteuer auf die Dienstleistungskosten der Firma. Fehlt,\nwenn die Firma nicht steuerpflichtig ist (Default) und bei Nachweisen, die\nvorher eingefroren wurden.",
+        "properties": {
+          "annual": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CostVatAmounts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "complete": {
+            "default": false,
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "liable": {
+            "default": true,
+            "title": "Liable",
+            "type": "boolean"
+          },
+          "one_time": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CostVatAmounts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rate_bps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "MWST-Satz in Basispunkten; None = Satz fehlt",
+            "title": "Rate Bps"
+          }
+        },
+        "title": "CostVat",
+        "type": "object"
+      },
+      "CostVatAmounts": {
+        "properties": {
+          "gross_rappen": {
+            "default": 0,
+            "title": "Gross Rappen",
+            "type": "integer"
+          },
+          "net_rappen": {
+            "default": 0,
+            "title": "Net Rappen",
+            "type": "integer"
+          },
+          "vat_rappen": {
+            "default": 0,
+            "title": "Vat Rappen",
+            "type": "integer"
+          }
+        },
+        "title": "CostVatAmounts",
         "type": "object"
       },
       "CustomerConfirmRequest": {
@@ -30840,6 +30881,22 @@
           "updated_at": {
             "title": "Updated At",
             "type": "string"
+          },
+          "vat_liable": {
+            "default": 0,
+            "title": "Vat Liable",
+            "type": "integer"
+          },
+          "vat_rate_bps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vat Rate Bps"
           }
         },
         "required": [
@@ -31057,6 +31114,22 @@
               }
             ],
             "title": "User Limit Block"
+          },
+          "vat_liable": {
+            "default": 0,
+            "title": "Vat Liable",
+            "type": "integer"
+          },
+          "vat_rate_bps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vat Rate Bps"
           }
         },
         "required": [
@@ -31171,6 +31244,30 @@
               }
             ],
             "title": "Sustainability Review Months"
+          },
+          "vat_liable": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vat Liable"
+          },
+          "vat_rate_bps": {
+            "anyOf": [
+              {
+                "maximum": 3000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vat Rate Bps"
           }
         },
         "title": "TenantSelfServiceUpdate",
@@ -31389,6 +31486,30 @@
               }
             ],
             "title": "Sustainability Review Months"
+          },
+          "vat_liable": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vat Liable"
+          },
+          "vat_rate_bps": {
+            "anyOf": [
+              {
+                "maximum": 3000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vat Rate Bps"
           }
         },
         "title": "TenantUpdate",
@@ -39292,7 +39413,8 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ClientLoginCreate"
+                "title": "Body",
+                "type": "object"
               }
             }
           },

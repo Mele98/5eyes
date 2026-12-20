@@ -9746,26 +9746,6 @@ export interface components {
             /** Template Version */
             template_version: string;
         };
-        /**
-         * ClientLoginCreate
-         * @description Kundenportal-Zugang: Benutzername und Passwort sind Pflicht, Anzeigename und E-Mail optional.
-         */
-        ClientLoginCreate: {
-            /** Email */
-            email?: string | null;
-            /** Full Name */
-            full_name?: string | null;
-            /**
-             * Password
-             * @default
-             */
-            password?: string;
-            /**
-             * Username
-             * @default
-             */
-            username?: string;
-        };
         /** ClientOnboardingFinding */
         ClientOnboardingFinding: {
             /** Binding Defect */
@@ -10552,6 +10532,8 @@ export interface components {
              */
             source_run_status?: string | null;
             totals: components["schemas"]["CostTotals"];
+            /** @description Mehrwertsteuer auf die Dienstleistungskosten (K-25c): Netto, MWST und Brutto je Turnus. None, wenn die Firma nicht steuerpflichtig ist. */
+            vat?: components["schemas"]["CostVat"] | null;
             /** Warnings */
             warnings?: string[];
         };
@@ -10624,6 +10606,49 @@ export interface components {
              * @default 0
              */
             one_time_rappen?: number;
+        };
+        /**
+         * CostVat
+         * @description K-25c: Mehrwertsteuer auf die Dienstleistungskosten der Firma. Fehlt,
+         *     wenn die Firma nicht steuerpflichtig ist (Default) und bei Nachweisen, die
+         *     vorher eingefroren wurden.
+         */
+        CostVat: {
+            annual?: components["schemas"]["CostVatAmounts"] | null;
+            /**
+             * Complete
+             * @default false
+             */
+            complete?: boolean;
+            /**
+             * Liable
+             * @default true
+             */
+            liable?: boolean;
+            one_time?: components["schemas"]["CostVatAmounts"] | null;
+            /**
+             * Rate Bps
+             * @description MWST-Satz in Basispunkten; None = Satz fehlt
+             */
+            rate_bps?: number | null;
+        };
+        /** CostVatAmounts */
+        CostVatAmounts: {
+            /**
+             * Gross Rappen
+             * @default 0
+             */
+            gross_rappen?: number;
+            /**
+             * Net Rappen
+             * @default 0
+             */
+            net_rappen?: number;
+            /**
+             * Vat Rappen
+             * @default 0
+             */
+            vat_rappen?: number;
         };
         /** CustomerConfirmRequest */
         CustomerConfirmRequest: {
@@ -17043,6 +17068,13 @@ export interface components {
             sustainability_review_months?: number | null;
             /** Updated At */
             updated_at: string;
+            /**
+             * Vat Liable
+             * @default 0
+             */
+            vat_liable?: number;
+            /** Vat Rate Bps */
+            vat_rate_bps?: number | null;
         };
         /**
          * TenantSelfResponse
@@ -17122,6 +17154,13 @@ export interface components {
             updated_at: string;
             /** User Limit Block */
             user_limit_block?: string | null;
+            /**
+             * Vat Liable
+             * @default 0
+             */
+            vat_liable?: number;
+            /** Vat Rate Bps */
+            vat_rate_bps?: number | null;
         };
         /**
          * TenantSelfServiceUpdate
@@ -17153,6 +17192,10 @@ export interface components {
             single_person_firm?: boolean | null;
             /** Sustainability Review Months */
             sustainability_review_months?: number | null;
+            /** Vat Liable */
+            vat_liable?: boolean | null;
+            /** Vat Rate Bps */
+            vat_rate_bps?: number | null;
         };
         /**
          * TenantUpdate
@@ -17195,6 +17238,10 @@ export interface components {
             storage_quota_mb?: number | null;
             /** Sustainability Review Months */
             sustainability_review_months?: number | null;
+            /** Vat Liable */
+            vat_liable?: boolean | null;
+            /** Vat Rate Bps */
+            vat_rate_bps?: number | null;
         };
         /** TokenResponse */
         TokenResponse: {
@@ -21168,7 +21215,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ClientLoginCreate"];
+                "application/json": Record<string, unknown>;
             };
         };
         responses: {
