@@ -812,6 +812,16 @@ def twofa_setup(db: Session = Depends(get_db), current_user: User = Depends(get_
     return {"secret": secret, "otpauth_uri": uri, "qr_svg": qr_svg_data_uri(uri)}
 
 
+# K-P2 (H-282, "falscher 2FA-Code meldet ab"): ein falscher Code oder ein
+# falsches aktuelles Passwort bei der 2FA-Verwaltung einer GUELTIGEN Sitzung ist
+# kein Authentifizierungsfehler der Anfrage (das Token ist gueltig), sondern
+# eine abgelehnte Eingabe -- wie bei /auth/change-password (400). Mit 401
+# hielt die Oberflaeche die Sitzung fuer abgelaufen: stiller Refresh, zweiter
+# Versuch mit demselben falschen Code (zaehlte doppelt auf den Guard), dann
+# Abmeldung. Die Fehlversuchszaehler und die 429-Sperre bleiben unveraendert.
+_FACTOR_FAILURE_STATUS = 400
+
+
 def _twofa_mgmt_guard_key(user_id: str) -> str:
     """2026-07-25 (Generalaudit): Guard-Key fuer /2fa/enable + /2fa/disable,
     keyed nach user_id (nicht IP) -- das relevante Angriffsszenario ist ein
@@ -827,7 +837,7 @@ def _require_current_password(current_password: str | None, user: User, guard_ke
     if not verify_password(current_password or "", user.password_hash or ""):
         failure = login_attempt_guard.register_failure(guard_key)
         headers = {"Retry-After": str(failure.retry_after_seconds)} if failure.retry_after_seconds else None
-        raise HTTPException(status_code=401, detail="Aktuelles Passwort ist falsch.", headers=headers)
+        raise HTTPException(status_code=_FACTOR_FAILURE_STATUS, detail="Aktuelles Passwort ist falsch.", headers=headers)
 
 
 def _guard_check(guard_key: str) -> None:
@@ -860,7 +870,7 @@ def twofa_enable(body: _TwoFAReauthRequest, db: Session = Depends(get_db),
     if code_counter is None:
         failure = login_attempt_guard.register_failure(guard_key)
         headers = {"Retry-After": str(failure.retry_after_seconds)} if failure.retry_after_seconds else None
-        raise HTTPException(status_code=401, detail="2FA-Code falsch", headers=headers)
+        raise HTTPException(status_code=_FACTOR_FAILURE_STATUS, detail="2FA-Code falsch", headers=headers)
     # Kontrollrunde 2026-09-21: anders als /auth/login (AUTH-06) rief dieser
     # Endpoint _totp_replay_check_and_record() bisher NICHT auf -- ein
     # mitgelesener/geleakter Code konnte innerhalb des +/-1-Drift-Fensters
@@ -869,7 +879,7 @@ def twofa_enable(body: _TwoFAReauthRequest, db: Session = Depends(get_db),
         db.commit()  # H-219: App-Transaktion (Replay-Eintrag) vor dem Guard abschliessen -- SQLite haelt sonst die Schreibsperre.
         failure = login_attempt_guard.register_failure(guard_key)
         headers = {"Retry-After": str(failure.retry_after_seconds)} if failure.retry_after_seconds else None
-        raise HTTPException(status_code=401, detail="2FA-Code bereits verwendet", headers=headers)
+        raise HTTPException(status_code=_FACTOR_FAILURE_STATUS, detail="2FA-Code bereits verwendet", headers=headers)
     db.commit()  # H-219: App-Transaktion (Replay-Eintrag) vor dem Guard abschliessen -- SQLite haelt sonst die Schreibsperre.
     login_attempt_guard.register_success(guard_key)
     current_user.totp_enabled = 1
@@ -910,13 +920,13 @@ def twofa_disable(body: _TwoFAReauthRequest, db: Session = Depends(get_db),
     if code_counter is None:
         failure = login_attempt_guard.register_failure(guard_key)
         headers = {"Retry-After": str(failure.retry_after_seconds)} if failure.retry_after_seconds else None
-        raise HTTPException(status_code=401, detail="2FA-Code falsch", headers=headers)
+        raise HTTPException(status_code=_FACTOR_FAILURE_STATUS, detail="2FA-Code falsch", headers=headers)
     # Kontrollrunde 2026-09-21: siehe /2fa/enable -- dieselbe Replay-Luecke.
     if _totp_replay_check_and_record(db, current_user, body.code, code_counter):
         db.commit()  # H-219: App-Transaktion (Replay-Eintrag) vor dem Guard abschliessen -- SQLite haelt sonst die Schreibsperre.
         failure = login_attempt_guard.register_failure(guard_key)
         headers = {"Retry-After": str(failure.retry_after_seconds)} if failure.retry_after_seconds else None
-        raise HTTPException(status_code=401, detail="2FA-Code bereits verwendet", headers=headers)
+        raise HTTPException(status_code=_FACTOR_FAILURE_STATUS, detail="2FA-Code bereits verwendet", headers=headers)
     db.commit()  # H-219: App-Transaktion (Replay-Eintrag) vor dem Guard abschliessen -- SQLite haelt sonst die Schreibsperre.
     login_attempt_guard.register_success(guard_key)
     current_user.totp_enabled = 0
@@ -964,12 +974,12 @@ def twofa_recovery_regenerate(body: _TwoFAReauthRequest, db: Session = Depends(g
     if code_counter is None:
         failure = login_attempt_guard.register_failure(guard_key)
         headers = {"Retry-After": str(failure.retry_after_seconds)} if failure.retry_after_seconds else None
-        raise HTTPException(status_code=401, detail="2FA-Code falsch", headers=headers)
+        raise HTTPException(status_code=_FACTOR_FAILURE_STATUS, detail="2FA-Code falsch", headers=headers)
     if _totp_replay_check_and_record(db, current_user, body.code, code_counter):
         db.commit()  # H-219: App-Transaktion (Replay-Eintrag) vor dem Guard abschliessen -- SQLite haelt sonst die Schreibsperre.
         failure = login_attempt_guard.register_failure(guard_key)
         headers = {"Retry-After": str(failure.retry_after_seconds)} if failure.retry_after_seconds else None
-        raise HTTPException(status_code=401, detail="2FA-Code bereits verwendet", headers=headers)
+        raise HTTPException(status_code=_FACTOR_FAILURE_STATUS, detail="2FA-Code bereits verwendet", headers=headers)
     db.commit()  # H-219: App-Transaktion (Replay-Eintrag) vor dem Guard abschliessen -- SQLite haelt sonst die Schreibsperre.
     login_attempt_guard.register_success(guard_key)
     ensure_account_recovery_columns(db)
