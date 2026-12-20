@@ -356,6 +356,8 @@ bereits fuehrt; Monolith unveraendert. privacy-governance.js 532/37313.
 K-25b (Wechselkurse exakt): die Kurs-Eingaben schneiden nicht mehr auf vier
 Dezimalen ab (``step="any"``, Anzeige ohne ``toFixed(4)``); beide Teile
 schrumpfen: fx-rates-editor.js 97/5082, advisor-guidance.js 728/43903.
+H-291 (#1053): Code-Marke im Waehrungsbasis-Banner entfernt (Code bleibt in data-reason-code);
+ares-main-09.js auf den gemessenen Stand gesenkt 4907/286963 (auf der Integration).
 """
 from __future__ import annotations
 
@@ -381,7 +383,7 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-06.js": (14, 1138),
     "ares-main-07.js": (78, 6001),
     "ares-main-08.js": (165, 10161),
-    "ares-main-09.js": (4907, 287003),  # K-24: Anteilstext nach ist-projection-basis.js; H-287: Snapshot signiert
+    "ares-main-09.js": (4907, 286963),  # K-24: Anteilstext nach ist-projection-basis.js; H-287: Snapshot signiert
     "ares-main-10.js": (197, 10308),
     "ares-main-11.js": (29, 1531),
     "ares-main-12.js": (16334, 897533),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
