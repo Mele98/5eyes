@@ -454,7 +454,7 @@ function formatAdminProductBatch(label, payload) {
 function formatAdminPriceRefresh(payload) {
   var setup = payload && payload.setup || {};
   var lines = [
-    'Preisrefresh',
+    String(payload && payload.message || 'Preisrefresh'),
     'Provider: ' + String(payload && payload.provider || '?') + (payload && payload.fallback_provider ? ' -> Fallback ' + String(payload.fallback_provider) : ''),
     'Verarbeitet: ' + String(payload && payload.processed || 0),
     'Neu: ' + String(payload && payload.inserted || 0),
@@ -1459,7 +1459,7 @@ async function adminRefreshPricesNow() {
   if (btn) { btn.disabled = true; btn.textContent = 'Aktualisiert...'; }
   try {
     var payload = await API.post('/admin/prices/refresh', {});
-    showAdminResult(formatAdminPriceRefresh(payload), false);
+    showAdminResult(formatAdminPriceRefresh(payload), /^(partial|error)$/.test(payload && payload.status));
     await adminRefreshMarketStatus(false);
   } catch(e) {
     showAdminResult('Warnung: ' + parseApiError(e, 'Preisrefresh fehlgeschlagen.'), true);
@@ -11288,15 +11288,11 @@ async function refreshLivePricesForMandate(){
   if(btn){btn.disabled=true; btn.textContent='Lade Preise…';}
   try{
     var summary=await API.post('/mandates/'+encodeURIComponent(mid)+'/portfolio/refresh-prices',{});
-    var processed=Number(summary&&summary.processed||0);
-    var updated=Number(summary&&summary.updated||0)+Number(summary&&summary.inserted||0);
-    var unchanged=Number(summary&&summary.unchanged||0);
-    var failed=Number(summary&&summary.failed||0);
-    var msg='Live-Preise: '+processed+' Produkte geprüft, '+updated+' aktualisiert, '+unchanged+' unverändert';
-    if(failed) msg+=', '+failed+' Fehler';
-    if(summary&&summary.warnings&&summary.warnings.length) msg+=' · '+summary.warnings[0];
-    if(window.showAppSuccess) showAppSuccess(msg, {title:'Marktdaten'});
-    else updateStrategyStatus(msg, false);
+    // P2-8: Teil-/Totalausfall nie als Erfolg melden (status vom Server).
+    var st=summary&&summary.status,msg='Live-Preise: '+(summary&&summary.message||'');
+    var show={ok:window.showAppSuccess,partial:window.showAppWarn}[st]||window.showAppError;
+    if(show) show(msg, {title:st==='ok'?'Marktdaten':'Marktdaten unvollständig'});
+    else updateStrategyStatus(msg, st!=='ok');
     // Portfolio neu laden, damit die neuen Preise im Bestand sichtbar werden
     await refreshPortfolioFromStoredState();
     return true;
