@@ -459,6 +459,15 @@ def test_every_postgres_live_test_is_wired_into_the_postgres_job(workflow_yaml):
     assert not missing, missing
 
 
+def test_e4_postgres_index_conflict_case_is_wired_into_the_postgres_job(workflow_yaml):
+    """E-4: der PG-Fall steht nicht in einer test_postgres_*live*-Datei und wird ohne
+    POSTGRES_TEST_DATABASE_URL uebersprungen; der Waechter oben sieht ihn deshalb nicht."""
+    node = "tests/test_e4_parallel_first_generate_conflict.py::test_real_index_violation_is_recognised_on_postgres"
+    assert node in _postgres_rls_run_command(workflow_yaml)
+    source = (BACKEND_ROOT / "tests" / "test_e4_parallel_first_generate_conflict.py").read_text(encoding="utf-8")
+    assert "def test_real_index_violation_is_recognised_on_postgres(" in source
+
+
 def test_hsm_pkcs11_live_test_is_mandatory_in_ci(workflow_yaml):
     """H-226 B2b: der HSM-Test laeuft ohne Bibliothek nur als Skip; in CI ist er
     Pflicht (SoftHSM2-Token, ARES_PKCS11_TEST_REQUIRED=1)."""

@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 from sqlalchemy import or_, text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from core.db_integrity import raise_if_check_violation
 import logging
 from datetime import date, datetime, timezone
@@ -178,6 +178,92 @@ _bootstrap_logger = logging.getLogger(__name__)
 
 def _now() -> str:
     return validity_instant()
+
+
+_GENERATE_CONFLICT_DETAIL = (
+    "Eine andere Soll-Allokation wurde gleichzeitig generiert -- bitte Seite neu laden und erneut versuchen."
+)
+logger = logging.getLogger(__name__)
+
+
+_ONE_CURRENT_INDEX = "ux_target_alloc_one_current"
+_ONE_CURRENT_SQLITE_COLUMNS = ("target_allocations.mandate_id",)
+_PG_UNIQUE_VIOLATION_SQLSTATE = "23505"
+
+
+def _is_one_current_allocation_conflict(exc: BaseException) -> bool:
+    """Verstoss gegen den Unique-Index ``ux_target_alloc_one_current`` (eine
+    aktuelle Soll-Allokation je Mandat) -- und nur dieser.
+
+    E-4 (Abnahme 15.12.2026): FK-, NOT-NULL- und fremde Unique-Fehler sind
+    Programm- oder Datenfehler, kein Parallel-Konflikt.
+
+    * PostgreSQL: SQLSTATE 23505 UND ``diag.constraint_name`` (bei einem
+      Unique-Index der Indexname).
+    * SQLite/SQLCipher: "UNIQUE constraint failed: target_allocations.mandate_id"
+      (SQLite nennt die Spalten des Index, nicht seinen Namen) bzw.
+      "... failed: index '<name>'".
+    """
+    orig = getattr(exc, "orig", None)
+    sqlstate = getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
+    if sqlstate is not None:
+        if sqlstate != _PG_UNIQUE_VIOLATION_SQLSTATE:
+            return False
+        return getattr(getattr(orig, "diag", None), "constraint_name", None) == _ONE_CURRENT_INDEX
+    lines = str(orig if orig is not None else exc).splitlines()
+    first = lines[0].strip() if lines else ""
+    prefix = "UNIQUE constraint failed:"
+    if not first.startswith(prefix):
+        return False
+    failed = first[len(prefix):].strip()
+    if failed == f"index '{_ONE_CURRENT_INDEX}'":
+        return True
+    return tuple(part.strip() for part in failed.split(",")) == _ONE_CURRENT_SQLITE_COLUMNS
+
+
+_WINNER_ID_HEADER = "X-Ares-Current-Target-Allocation-Id"
+
+
+def _generate_conflict(db: Session, mandate_id: str, request: Request) -> HTTPException:
+    """409 des Verlierers eines parallelen Generates (Codex H-287, 17.12.2026).
+
+    Der Text bleibt; neu sagt die Antwort eindeutig, WELCHE Soll-Allokation
+    gewonnen hat und wo sie in derselben Form wie die Generate-Antwort liegt:
+    ``Location`` = ``.../target-allocation/current/payload`` (gleiches
+    Response-Modell), ``X-Ares-Current-Target-Allocation-Id`` = ID der nach dem
+    Rollback aktuellen Zeile. Stimmt die ID der nachgeladenen Antwort nicht mit
+    dem Header ueberein, hat inzwischen ein weiterer Lauf gespeichert. Ist die
+    aktuelle Zeile nicht eindeutig lesbar, fehlt der ID-Header (nie geraten).
+    """
+    path = request.url.path
+    suffix = "/generate"
+    base = path[:-len(suffix)] if path.endswith(suffix) else f"/mandates/{mandate_id}/target-allocation"
+    headers = {"Location": f"{base}/current/payload"}
+    try:
+        winner = _current_target_allocation_or_none(db, mandate_id)
+    except (SQLAlchemyError, ValueError):
+        db.rollback()
+        winner = None
+        logger.warning("Generate-Konflikt: aktuelle Soll-Allokation nicht eindeutig lesbar | mandate_id=%s", mandate_id)
+    if winner is not None:
+        headers[_WINNER_ID_HEADER] = str(winner.id)
+    return HTTPException(status_code=409, detail=_GENERATE_CONFLICT_DETAIL, headers=headers)
+
+
+def _integrity_error_label(exc: BaseException) -> str:
+    """Log-taugliche Ursache eines Integritaetsfehlers, NIE Zeilenwerte.
+    PostgreSQL: ``SQLSTATE tabelle.constraint`` aus ``diag`` (ohne ``DETAIL``).
+    SQLite: erste Zeile der Treibermeldung (Tabelle/Spalte bzw. Constraint,
+    keine Werte), auf 200 Zeichen gekuerzt."""
+    orig = getattr(exc, "orig", None)
+    sqlstate = getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
+    if sqlstate is not None:
+        diag = getattr(orig, "diag", None)
+        table = getattr(diag, "table_name", None)
+        name = getattr(diag, "constraint_name", None) or getattr(diag, "column_name", None)
+        return f"{sqlstate} {table or '?'}.{name or '?'}"
+    lines = str(orig if orig is not None else exc).splitlines()
+    return (lines[0].strip() if lines else "?")[:200] or "?"
 
 
 def _get_mandate_or_404(mandate_id: str, db: Session, current_user: User) -> Mandate:
@@ -1042,6 +1128,29 @@ def generate_target_allocation_endpoint(
             # REFERENCE_DATA_PACKAGE_MISSING, CCX_PARAMETER_SET_MISSING) behalten
             # ihren Reason-Code (core.middleware, nur __cause__).
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except IntegrityError as exc:
+            # E-4 (Audit H-284, Lastprobe auf PostgreSQL): zwei gleichzeitige
+            # Generates fuer ein Mandat OHNE bisherige Soll-Allokation. Die
+            # Zeilensperre (FOR UPDATE auf der bisherigen aktuellen Zeile) greift
+            # dann nicht -- es gibt keine Zeile. Der Verlierer scheitert am
+            # Unique-Index ux_target_alloc_one_current schon beim flush() im
+            # Service, also VOR dem try-Block unten: live 6 von 6 Versuchen 500.
+            # Gleiche Antwort wie beim spaeten Konflikt (CON-001).
+            db.rollback()
+            # RC-CH-1-F1: CHECK-Verstoss -> zentraler Handler (422), kein Konflikt.
+            raise_if_check_violation(exc)
+            # Auflage der Abnahme vom 15.12.2026: NUR der Verstoss gegen den
+            # Unique-Index "eine aktuelle Soll-Allokation je Mandat" ist dieser
+            # Konflikt. FK-, NOT-NULL- und fremde Unique-Fehler aus dem Service
+            # sind Programm-/Datenfehler: wie vor E-4 weiterwerfen (500), mit
+            # Ursache im Log (ohne Zeilenwerte).
+            if not _is_one_current_allocation_conflict(exc):
+                logger.error(
+                    "Generate Soll-Allokation: Integritaetsfehler, kein Parallel-Konflikt | mandate_id=%s ursache=%s",
+                    mandate_id, _integrity_error_label(exc),
+                )
+                raise
+            raise _generate_conflict(db, mandate_id, request) from exc
         # CON-001 (Codex-Audit 2026-08-25): siehe create_target_allocation oben --
         # derselbe Partial-Unique-Index-Race, mit demselben SQLite-Luecken-Risiko.
         # refresh_system_review_triggers()/log() fuehren eigene Queries aus, die
@@ -1083,10 +1192,17 @@ def generate_target_allocation_endpoint(
             db.rollback()
             # RC-CH-1-F1: CHECK-Verstoss -> zentraler Handler (422), kein Konflikt.
             raise_if_check_violation(exc)
-            raise HTTPException(
-                status_code=409,
-                detail="Eine andere Soll-Allokation wurde gleichzeitig generiert -- bitte Seite neu laden und erneut versuchen.",
-            )
+            # Codex H-287 (17.12.2026): auch hier ist NUR der Index "eine aktuelle
+            # Soll-Allokation je Mandat" der Parallel-Konflikt. FK-, NOT-NULL- und
+            # fremde Unique-Fehler (z. B. Audit, Evidenz) sind Programm-/Datenfehler
+            # und werden nicht mehr als "gleichzeitig generiert" gemeldet (500).
+            if not _is_one_current_allocation_conflict(exc):
+                logger.error(
+                    "Generate Soll-Allokation: Integritaetsfehler, kein Parallel-Konflikt | mandate_id=%s ursache=%s",
+                    mandate_id, _integrity_error_label(exc),
+                )
+                raise
+            raise _generate_conflict(db, mandate_id, request) from exc
         except ReviewAnchorDataError as exc:
             # REVIEW-STATE-001 (Codex-Audit 2026-08-27): fail-closed statt
             # eines stillen today()-Fallbacks bei beschaedigtem/mehrdeutigem
