@@ -1,0 +1,64 @@
+name: Container Build
+
+# H-226 B1c: baut das Server-Image (ares-backend/container/Dockerfile) auf einem
+# frischen Checkout und prueft es Ende-zu-Ende gegen einen Wegwerf-PostgreSQL:
+# unprivilegierter Benutzer, keine Shell, read-only Root-Dateisystem, Sperre
+# ohne Betriebswerte, Rollenmatrix, Migrator als Owner-Rolle, zwei
+# Web-Replikate bereit, hoechstens ein Worker (ares-backend/container/ci_smoke.sh).
+
+on:
+  push:
+    branches:
+      - develop
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - develop
+      - main
+
+concurrency:
+  group: container-build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  container-build:
+    name: Container Build (Server-Image)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        name: Checkout
+        with:
+          persist-credentials: false
+
+      - name: Build-Kontext exportieren, an Manifest binden und scannen (AC-63)
+        run: |
+          printf 'FROM scratch\nCOPY . /\n' > "$RUNNER_TEMP/Dockerfile.context"
+          docker buildx build -f "$RUNNER_TEMP/Dockerfile.context" -o "type=local,dest=$RUNNER_TEMP/context" .
+          python3 ares-backend/scripts/build_context_manifest.py --compare "$RUNNER_TEMP/context"
+          python3 ares-backend/scripts/build_context_manifest.py --scan "$RUNNER_TEMP/context"
+
+      - name: Image bauen
+        run: docker build -f ares-backend/container/Dockerfile -t ares-server:ci .
+
+      - name: Ende-zu-Ende-Probe
+        env:
+          IMAGE: ares-server:ci
+        run: bash ares-backend/container/ci_smoke.sh

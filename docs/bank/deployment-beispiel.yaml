@@ -1,0 +1,219 @@
+# H-226 B1c: Beispiel-Deployment des Ares-Serverprofils (Kubernetes).
+#
+# Vorlage, keine Freigabe. ${...}-Platzhalter sind Werte des Instituts
+# (config/bank_operating_values.json); Ares setzt keine Defaults dafuer.
+# Image immer per Digest des freigegebenen Releases, nie per Tag.
+# Secrets (DATABASE_URL je Rolle, TENANT_MASTER_KEK, SECRET_KEY) kommen aus dem
+# Secret-Store des Instituts, nie aus dem Image oder aus Argumenten.
+#
+# Reihenfolge je Release:
+#   1. scripts/provision_postgres_roles.py --phase roles   (DBA, einmalig/idempotent)
+#   2. Job ares-migrate                                    (einziger DDL-Pfad)
+#   3. scripts/provision_postgres_roles.py --phase grants  (DBA, idempotent)
+#   4. Rollout ares-web und ares-worker
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ares
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ares-server
+data:
+  SERVER_PROFILE: "true"
+  APP_ENV: "production"
+  DEPLOYMENT_MODE: "${ARES_DEPLOYMENT_MODE}"
+  DB_POOL_SIZE: "${ARES_DB_POOL_SIZE}"
+  DB_MAX_OVERFLOW: "${ARES_DB_MAX_OVERFLOW}"
+  DB_CONNECT_TIMEOUT_SECONDS: "${ARES_DB_CONNECT_TIMEOUT_SECONDS}"
+  DB_STATEMENT_TIMEOUT_MS: "${ARES_DB_STATEMENT_TIMEOUT_MS}"
+  DB_LOCK_TIMEOUT_MS: "${ARES_DB_LOCK_TIMEOUT_MS}"
+  DB_IDLE_IN_TRANSACTION_TIMEOUT_MS: "${ARES_DB_IDLE_IN_TRANSACTION_TIMEOUT_MS}"
+  SCHEMA_COMPATIBLE_REVISIONS: "${ARES_SCHEMA_COMPATIBLE_REVISIONS}"
+  DB_RLS_TRUST_ROLE: "${ARES_DB_RLS_TRUST_ROLE}"  # <p>_runtime der Rollenmatrix (AC-65)
+  WORKER_LEASE_SECONDS: "${ARES_WORKER_LEASE_SECONDS}"  # worker.lease_policy (AC-30)
+  WORKER_HEARTBEAT_SECONDS: "${ARES_WORKER_HEARTBEAT_SECONDS}"
+  HSTS_ENABLED: "true"  # TLS am Ingress des Instituts (AC-37)
+  ERASURE_JOURNAL_DIR: "/var/lib/ares/erasure-journal"  # persistentes Volume, NICHT im DB-Backup (AC-68)
+  ERASURE_JOURNAL_HEAD_DIR: "/var/lib/ares/erasure-head"  # getrennt vom Journal, WORM-geeignet (C-H272-02)
+  # ERASURE_JOURNAL_KEY: aus dem Secret-Speicher (Base64, >= 32 Byte), nie im Repository
+  KEK_PROVIDER: "pkcs11"  # HSM des Instituts (H-226 B2b); "local" ist in Produktion verboten
+  KEK_PKCS11_LIBRARY: "${ARES_PKCS11_LIBRARY}"  # Pfad der Bibliothek des HSM-Herstellers (Volume)
+  KEK_PKCS11_TOKEN_LABEL: "${ARES_PKCS11_TOKEN_LABEL}"
+  KEK_PKCS11_KEY_LABEL_PREFIX: "${ARES_PKCS11_KEY_LABEL_PREFIX}"
+  KEK_CURRENT_VERSION: "${ARES_KEK_CURRENT_VERSION}"
+  KEK_PKCS11_TOKEN_SERIAL: "${ARES_PKCS11_TOKEN_SERIAL}"  # B2c: feste Identitaet des Tokens
+  KEK_PKCS11_LIBRARY_SHA256: "${ARES_PKCS11_LIBRARY_SHA256}"  # B2c: freigegebene Bibliothek (sha256sum)
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ares-migrate
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      serviceAccountName: ares
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migrate
+          image: "${ARES_IMAGE}@${ARES_IMAGE_DIGEST}"
+          args: ["scripts/server_migrate.py"]
+          envFrom:
+            - configMapRef: {name: ares-server}
+          env:
+            - {name: PROCESS_ROLE, value: migrator}
+            - name: DATABASE_URL  # Rolle <p>_migrator mit options=-c role=<p>_owner, sslmode=verify-full
+              valueFrom: {secretKeyRef: {name: ares-db-migrator, key: url}}
+            - name: TENANT_MASTER_KEK
+              valueFrom: {secretKeyRef: {name: ares-keys, key: tenant-master-kek}}
+            - name: SECRET_KEY
+              valueFrom: {secretKeyRef: {name: ares-keys, key: secret-key}}
+            - name: KEK_PKCS11_PIN
+              valueFrom: {secretKeyRef: {name: ares-hsm, key: user-pin}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+          resources:
+            requests: {cpu: "${ARES_MIGRATE_CPU}", memory: "${ARES_MIGRATE_MEMORY}"}
+            limits: {memory: "${ARES_MIGRATE_MEMORY}"}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ares-web
+spec:
+  replicas: ${ARES_WEB_REPLICAS}
+  selector: {matchLabels: {app: ares, role: web}}
+  template:
+    metadata:
+      labels: {app: ares, role: web}
+    spec:
+      serviceAccountName: ares
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: web
+          image: "${ARES_IMAGE}@${ARES_IMAGE_DIGEST}"
+          envFrom:
+            - configMapRef: {name: ares-server}
+          env:
+            - {name: PROCESS_ROLE, value: web}
+            - name: DATABASE_URL  # Rolle <p>_app, sslmode=verify-full
+              valueFrom: {secretKeyRef: {name: ares-db-app, key: url}}
+            - name: TENANT_MASTER_KEK
+              valueFrom: {secretKeyRef: {name: ares-keys, key: tenant-master-kek}}
+            - name: SECRET_KEY
+              valueFrom: {secretKeyRef: {name: ares-keys, key: secret-key}}
+            - name: KEK_PKCS11_PIN
+              valueFrom: {secretKeyRef: {name: ares-hsm, key: user-pin}}
+          ports:
+            - {name: http, containerPort: 8000}
+          livenessProbe:
+            httpGet: {path: /health/live, port: http}
+          readinessProbe:
+            httpGet: {path: /health/ready, port: http}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+          resources:
+            requests: {cpu: "${ARES_WEB_CPU}", memory: "${ARES_WEB_MEMORY}"}
+            limits: {memory: "${ARES_WEB_MEMORY}"}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ares-worker
+spec:
+  replicas: 1  # hoechstens ein aktiver Worker je Schema (WORKER_LEASE_HELD); B8 bringt Fencing
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: ares, role: worker}}
+  template:
+    metadata:
+      labels: {app: ares, role: worker}
+    spec:
+      serviceAccountName: ares
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: "${ARES_IMAGE}@${ARES_IMAGE_DIGEST}"
+          args: ["scripts/server_worker.py"]
+          envFrom:
+            - configMapRef: {name: ares-server}
+          env:
+            - {name: PROCESS_ROLE, value: worker}
+            - name: DATABASE_URL  # Rolle <p>_worker, sslmode=verify-full
+              valueFrom: {secretKeyRef: {name: ares-db-worker, key: url}}
+            - name: TENANT_MASTER_KEK
+              valueFrom: {secretKeyRef: {name: ares-keys, key: tenant-master-kek}}
+            - name: SECRET_KEY
+              valueFrom: {secretKeyRef: {name: ares-keys, key: secret-key}}
+            - name: KEK_PKCS11_PIN
+              valueFrom: {secretKeyRef: {name: ares-hsm, key: user-pin}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+          resources:
+            requests: {cpu: "${ARES_WORKER_CPU}", memory: "${ARES_WORKER_MEMORY}"}
+            limits: {memory: "${ARES_WORKER_MEMORY}"}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: ares-web
+spec:
+  minAvailable: ${ARES_WEB_MIN_AVAILABLE}
+  selector: {matchLabels: {app: ares, role: web}}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ares-default-deny
+spec:
+  podSelector: {matchLabels: {app: ares}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {ingress: "${ARES_INGRESS_LABEL}"}}
+      ports:
+        - {port: 8000}
+  egress:
+    - to:
+        - ipBlock: {cidr: "${ARES_DATABASE_CIDR}"}
+      ports:
+        - {port: 5432}
+    # Weitere Ziele (Schluesselprovider, Marktdaten gemaess Egress-Manifest,
+    # DNS) ergaenzt das Institut ausdruecklich; Standard ist Verweigerung.
