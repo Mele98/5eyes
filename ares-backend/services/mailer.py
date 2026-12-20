@@ -124,6 +124,37 @@ def _build_invite_message(to_email: str, full_name: str, invite_link: str) -> Em
     return msg
 
 
+def _build_client_activation_message(to_email: str, full_name: str, link: str, ttl_hours: int) -> EmailMessage:
+    msg = EmailMessage()
+    msg["Subject"] = "Ihr Kundenportal bei Ares — Zugang aktivieren"
+    msg["From"] = settings.smtp_from
+    msg["To"] = to_email
+    greeting = (full_name or "").strip() or "Guten Tag"
+    msg.set_content(
+        f"Guten Tag {greeting},\n\n"
+        "für Sie wurde ein Zugang zum Kundenportal eingerichtet. Bitte aktivieren Sie "
+        "ihn über den folgenden Link und setzen Sie dabei Ihr persönliches Passwort. "
+        "Nur Sie kennen dieses Passwort – auch Ihre Beratungsperson nicht.\n\n"
+        f"{link}\n\n"
+        f"Der Link ist {ttl_hours} Stunden gültig und nur einmal verwendbar. Geben Sie ihn "
+        "nicht weiter.\n\n"
+        "Falls Sie diesen Zugang nicht erwartet haben, ignorieren Sie diese E-Mail.\n\n"
+        "— Ares"
+    )
+    return msg
+
+
+def send_client_activation_email(to_email: str | None, full_name: str, link: str, ttl_hours: int) -> bool:
+    """K-27: Aktivierungslink des Kundenportals direkt an die Kundin oder den
+    Kunden. True nur bei tatsaechlichem Versand (sonst zeigt der Aufrufer den Link)."""
+    if _not_configured():
+        return False
+    to_email = (to_email or "").strip()
+    if not to_email or not _is_safe_single_recipient(to_email):
+        return False
+    return _send(_build_client_activation_message(to_email, full_name, link, ttl_hours))
+
+
 def send_invite_email(to_email: str | None, full_name: str, invite_link: str) -> bool:
     """Versendet die Einladung. Liefert True nur bei tatsaechlichem Versand,
     sonst False (nicht konfiguriert, keine Adresse, oder Versandfehler) —

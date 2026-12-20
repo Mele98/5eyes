@@ -130,6 +130,8 @@ class CustomerActor:
     user_id: str
     role: str
     linked_client_id: str | None
+    # K-27: Herkunft der Zugangsdaten (selbst gesetzt) -- Nachweis im Faktor-Ereignis.
+    credential_evidence: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -620,7 +622,9 @@ def verify_customer_factor(
         reading=reading, challenge_id=challenge.id,
         payload={"factor_kind": policy.factor_kind, "binding_hash": challenge.binding_hash,
                  "channel": challenge.delivery_channel,
-                 "consent_text_hash": tx.opened["consent_text_hash"]},
+                 "consent_text_hash": tx.opened["consent_text_hash"],
+                 **({"signer_credential": dict(actor.credential_evidence)}
+                    if actor.credential_evidence else {})},
     ))
     return load_transaction(db, transaction_id)
 

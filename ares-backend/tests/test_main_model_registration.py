@@ -352,6 +352,9 @@ GOLDEN_SORTED_TABLES_SHA256 = "5c769a82622836c612237d06743ad813177ea0059ff1bc68e
 # K-06 (H-282): POST /admin/system/db/restore, GET /admin/system/db/restore/status,
 # POST /admin/system/db/restore/cancel samt Schema RestoreRequest; kein bestehender
 # Pfad/kein Feld geaendert (Feld-Diff: 140 hinzugefuegte, 0 entfernte Zeilen).
+# K-27: POST /clients/{client_id}/client-login/activation neu; Beschreibung von
+# POST /clients/{client_id}/client-login ohne Passwortfeld (Body bleibt freies
+# Objekt, kein Schemafeld geaendert). Feld-Diff: 47 hinzugefuegte, 1 entfernte Zeile.
 GOLDEN_OPENAPI_SHA256 = "03b5d8b019a547dc79220154fc29aa4be434d2ff9b69e0208894ff2163ad2592"
 
 _PROBE = """

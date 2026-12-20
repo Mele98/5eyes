@@ -66,7 +66,9 @@ CONSENT_HASH = text_hash(TEST_CONSENT_TEXT)
 
 
 def _user(uid, role, totp=1):
+    # K-27: ein Kundenportal-Konto bestaetigt nur mit selbst gesetzten Zugangsdaten.
     return User(id=uid, username=uid, password_hash="x", full_name=uid, role=role,
+                credentials_set_by="self" if role == "client" else None,
                 is_active=1, totp_enabled=totp, created_at=NOW, updated_at=NOW)
 
 
