@@ -17,7 +17,7 @@ from services.pdf.base import (
     PDFContext,
     RisikoprofilData,
 )
-from services.pdf.fonts import register_editorial_fonts
+from services.pdf.fonts import exclusive_pdf_build, register_editorial_fonts
 from services.pdf.styles import (
     MARGIN_BOTTOM,
     MARGIN_LEFT,
@@ -172,10 +172,12 @@ class ReportLabRenderer:
         # byte-unterschiedliches PDF, was die Checksum-Deduplizierung in
         # services/document_archive.py (jede Version nur einmal archivieren)
         # unwirksam machen wuerde.
-        doc.build(
-            build_flowables(),
-            onFirstPage=footer_cb,
-            onLaterPages=footer_cb,
-            canvasmaker=partial(Canvas, invariant=1),
-        )
+        flowables = build_flowables()
+        with exclusive_pdf_build():  # E-4: ReportLab ist nicht threadsicher (services/pdf/fonts.py)
+            doc.build(
+                flowables,
+                onFirstPage=footer_cb,
+                onLaterPages=footer_cb,
+                canvasmaker=partial(Canvas, invariant=1),
+            )
         return buffer.getvalue()

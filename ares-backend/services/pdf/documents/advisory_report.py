@@ -47,7 +47,7 @@ from services.advisory_report import (  # noqa: F401  (Re-Export fuer routers.pd
     AdvisoryLogIntegrityFailed, _build_suitability_compliance, advisory_log_integrity_message,
     assert_report_advisory_log_integrity, assert_shown_entries_intact, compute_advisory_report,
     conflict_text_view, customer_protocol_entry, PROTOCOL_TEXT_TAMPERED, ProtocolReader)
-from services.pdf.fonts import register_editorial_fonts
+from services.pdf.fonts import exclusive_pdf_build, register_editorial_fonts
 from services.pdf.components.advisory_page_chrome import (
     AdvisoryNumberedCanvas,
     _format_swiss_datetime,
@@ -276,38 +276,41 @@ def render_advisory_report_pdf_from_payload(
     # H-193 Fixrunde 1 (N-939-01): Markierungszustand fuer Unterschriftsblock
     # (nur final) und Wasserzeichen (jede Seite).
     document_state = SimpleNamespace(watermark_mode=watermark_mode, view_reason=view_reason)
-    _scratch_buf, scratch_doc = _new_doc()
-    counter = _PageCounter()
-    toc_collector = TocCollector()
-    scratch_doc.build(
-        _build_all_flowables(payload, styles, toc_collector=toc_collector, document_state=document_state),
-        onFirstPage=counter, onLaterPages=counter,
-    )
-    total_pages = counter.page_count or 1
-    toc_page_numbers = toc_collector.page_numbers_by_title()
-    # Roadmap #71/#72: same collector also carries the bookmark key per
-    # section, so the Pass-2 TOC table can render real internal hyperlinks
-    # (not just page numbers) — see `make_toc_table` / `TocSectionAnchor`.
-    toc_section_ids = toc_collector.section_ids_by_title()
+    # E-4: beide Durchgaenge unter der Bau-Sperre (ReportLab ist nicht threadsicher,
+    # siehe services/pdf/fonts.py::exclusive_pdf_build).
+    with exclusive_pdf_build():
+        _scratch_buf, scratch_doc = _new_doc()
+        counter = _PageCounter()
+        toc_collector = TocCollector()
+        scratch_doc.build(
+            _build_all_flowables(payload, styles, toc_collector=toc_collector, document_state=document_state),
+            onFirstPage=counter, onLaterPages=counter,
+        )
+        total_pages = counter.page_count or 1
+        toc_page_numbers = toc_collector.page_numbers_by_title()
+        # Roadmap #71/#72: same collector also carries the bookmark key per
+        # section, so the Pass-2 TOC table can render real internal hyperlinks
+        # (not just page numbers) — see `make_toc_table` / `TocSectionAnchor`.
+        toc_section_ids = toc_collector.section_ids_by_title()
 
-    out_buf, out_doc = _new_doc()
-    chrome = make_advisory_page_chrome(
-        mandate_number=mandate_number,
-        generated_at_iso=generated_at,
-        total_pages_hint=total_pages,
-        decision_label=decision_footer_label(decision_ref),  # CCX P5
-        watermark_mode=document_state.watermark_mode,
-        view_reason=view_reason,
-    )
-    out_doc.build(
-        _build_all_flowables(
-            payload, styles,
-            toc_page_numbers=toc_page_numbers,
-            toc_section_ids=toc_section_ids,
-            document_state=document_state,
-        ),
-        onFirstPage=chrome, onLaterPages=chrome,
-    )
+        out_buf, out_doc = _new_doc()
+        chrome = make_advisory_page_chrome(
+            mandate_number=mandate_number,
+            generated_at_iso=generated_at,
+            total_pages_hint=total_pages,
+            decision_label=decision_footer_label(decision_ref),  # CCX P5
+            watermark_mode=document_state.watermark_mode,
+            view_reason=view_reason,
+        )
+        out_doc.build(
+            _build_all_flowables(
+                payload, styles,
+                toc_page_numbers=toc_page_numbers,
+                toc_section_ids=toc_section_ids,
+                document_state=document_state,
+            ),
+            onFirstPage=chrome, onLaterPages=chrome,
+        )
     elapsed = time.perf_counter() - started
     logger.info("advisory_report_pdf_render_seconds=%.3f mode=two_pass", elapsed)
     return out_buf.getvalue()
