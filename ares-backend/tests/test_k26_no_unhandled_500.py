@@ -127,12 +127,12 @@ def test_same_nationality_twice_is_a_conflict_not_a_server_error(client, session
 @pytest.mark.parametrize(
     ("body", "message"),
     [
-        ({"username": "z1x", "password": PW, "email": {"a": 1}}, "Das Feld «email» muss ein Text sein."),
-        ({"username": "z1x", "password": PW, "email": ["a@b.ch"]}, "Das Feld «email» muss ein Text sein."),
-        ({"username": "z1x", "password": PW, "email": "kein-at-zeichen"},
+        ({"username": "z1x", "email": {"a": 1}}, "Das Feld «email» muss ein Text sein."),
+        ({"username": "z1x", "email": ["a@b.ch"]}, "Das Feld «email» muss ein Text sein."),
+        ({"username": "z1x", "email": "kein-at-zeichen"},
          "Bitte eine gültige E-Mail-Adresse angeben (z. B. name@firma.ch)."),
-        ({"username": {"a": 1}, "password": PW}, "Das Feld «username» muss ein Text sein."),
-        ({"username": "z1x", "password": PW, "full_name": 7}, "Das Feld «full_name» muss ein Text sein."),
+        ({"username": {"a": 1}}, "Das Feld «username» muss ein Text sein."),
+        ({"username": "z1x", "full_name": 7}, "Das Feld «full_name» muss ein Text sein."),
     ],
 )
 def test_client_login_with_wrongly_typed_field_is_a_validation_error(client, session_factory, body, message):
@@ -150,17 +150,17 @@ def test_client_login_keeps_working_and_reports_duplicate_email_as_conflict(clie
     assert (missing.status_code, missing.json()["detail"]) == (422, "username erforderlich")
 
     created = client.post(f"/clients/{first_id}/client-login",
-                          json={"username": "kunde-1", "password": PW, "email": "Kunde@Firma.ch"})
+                          json={"username": "kunde-1", "email": "Kunde@Firma.ch"})
     assert created.status_code == 201, created.text
     assert _scalar(session_factory, "SELECT email FROM users WHERE username = 'kunde-1'") == "Kunde@firma.ch"
 
     duplicate = client.post(f"/clients/{second_id}/client-login",
-                            json={"username": "kunde-2", "password": PW, "email": "KUNDE@firma.ch"})
+                            json={"username": "kunde-2", "email": "KUNDE@firma.ch"})
     assert duplicate.status_code == 409, duplicate.text
     assert duplicate.json()["detail"] == "E-Mail-Adresse bereits vergeben"
 
     without_email = client.post(f"/clients/{second_id}/client-login",
-                                json={"username": "kunde-2", "password": PW, "email": "  "})
+                                json={"username": "kunde-2", "email": "  "})
     assert without_email.status_code == 201, without_email.text
     assert _scalar(session_factory, "SELECT email FROM users WHERE username = 'kunde-2'") is None
 
