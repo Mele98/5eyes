@@ -89,7 +89,9 @@ def _payload(entries: list[dict], *, investable_rappen: int = 1_000_000, **cover
         "fx_conversion_failed_count": 0,
     }
     live.update(coverage)
-    return {"investable_advisory_wealth_rappen": investable_rappen, "live_rebalancing": live}
+    # C-H283-K02-01: wie die echte Nutzlast mit beiden Basisangaben (ohne Reserve).
+    return {"advisory_wealth_rappen": investable_rappen,
+            "investable_advisory_wealth_rappen": investable_rappen, "live_rebalancing": live}
 
 
 def _patch(monkeypatch, payload: dict) -> None:

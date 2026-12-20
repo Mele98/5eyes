@@ -19,10 +19,11 @@ from core.evidence import SCHEME_V1_STR_DEFAULT, evidence_hash
 from models.mandates import Mandate
 from models.review import Product, RecommendationRun
 from models.wealth import WealthPosition
-from services.portfolio_engine import build_recommendation_payload_from_run
+from services.portfolio_engine import _amount_from_weight_bps, build_recommendation_payload_from_run
 from services.portfolio_engine_live_rebalancing import _build_live_position_drifts
 from core.external_holdings_rule import ORIGIN_EXTERNAL
 from services.portfolio_handoff_cash import (
+    HOLDING_ORIGIN_ADVISORY_CASH,
     AdvisoryCashValuationError,
     advisory_cash_entries,
     external_handoff_entries,
@@ -182,6 +183,8 @@ def resolve_handoff_holdings_basis(
     investable_wealth_rappen: int | None = None,
     advisory_cash: list[dict] | None = None,
     external_holdings: list[dict] | None = None,
+    reserve_rappen: int = 0,
+    reserve_currency: str = "CHF",
 ) -> tuple[list[dict], int, str]:
     """Liefert (position_drifts, Basis-Total, holdings_basis) fuer den Snapshot.
 
@@ -212,8 +215,18 @@ def resolve_handoff_holdings_basis(
     K3 / N-915-06: bewerteter Fremdbestand (``external_holdings``, Titel
     ausserhalb der Empfehlung) ist erfasster Depotbestand -- auch ohne einen
     einzigen Titel der Empfehlung. Jede Zeile hat IST = Wert und SOLL = 0; die
-    Aktion ist nur ein Vorschlag (``REVIEW``), nie ein Verkaufsauftrag."""
+    Aktion ist nur ein Vorschlag (``REVIEW``), nie ein Verkaufsauftrag.
+
+    K-02 (H-282): bei erfasstem Depot bleibt die Liquiditaetsreserve der
+    Strategie (``reserve_rappen`` = Beratungsvermoegen - investierbare Basis des
+    Laufs) Liquiditaet. Die Produkte des Laufs beziehen ihr Gewicht auf die
+    Basis OHNE Reserve; die Liquiditaetszeilen tragen die Reserve als SOLL
+    (vorher 0 -- Depot 700'000, Konto 300'000, Reserve 250'000: Kaeufe 295'200
+    statt rund 45'000). Ohne Liquiditaetsposition entsteht eine eigene Zeile
+    "Liquiditaetsreserve" mit IST 0. Beim bestaetigten Neugeld ist die Basis
+    bereits das investierbare Vermoegen."""
     external = list(external_holdings or [])
+    reserve = max(0, int(reserve_rappen or 0))
     counts = _coverage_counts(live)
     held_count = counts["holding_positions_count"]
     if external and confirm_no_existing_holdings:
@@ -264,7 +277,8 @@ def resolve_handoff_holdings_basis(
         basis = HOLDINGS_BASIS_CONFIRMED_NO_HOLDINGS
 
     cash = list(advisory_cash or []) if basis == HOLDINGS_BASIS_RECORDED_DEPOT else []
-    if counts["implied_positions_count"] == 0 and basis == HOLDINGS_BASIS_RECORDED_DEPOT and not cash             and not external:
+    if counts["implied_positions_count"] == 0 and basis == HOLDINGS_BASIS_RECORDED_DEPOT and not cash \
+            and not external and not reserve:
         # Alles gehalten: unveraenderte Live-Zeilen, nur die Herkunft markiert.
         return (
             [{**entry, "holding_origin": HOLDING_ORIGIN_HELD} for entry in drifts],
@@ -320,7 +334,48 @@ def resolve_handoff_holdings_basis(
         entries.append(row)
     entries.extend(dict(entry) for entry in cash)
     entries.extend(dict(entry) for entry in external)
+    if basis == HOLDINGS_BASIS_RECORDED_DEPOT and reserve:
+        entries = _with_reserve_targets(entries, total, reserve, reserve_currency)
     return with_external_actions(with_cash_actions(_build_live_position_drifts(entries, total))), total, basis
+
+
+def _with_reserve_targets(entries: list[dict], total: int, reserve: int, currency: str) -> list[dict]:
+    """K-02: feste SOLL-Betraege auf der Handoff-Basis -- Produkte
+    Gewicht x (Basis - Reserve), Fremdtitel 0, Liquiditaet den Rest (= Reserve,
+    nimmt die Rundung der Produktzeilen auf), verteilt nach IST-Anteil."""
+    reserve = min(max(0, int(reserve)), max(0, int(total)))
+    product_basis = int(total) - reserve
+    cash_rows = [e for e in entries if e.get("holding_origin") == HOLDING_ORIGIN_ADVISORY_CASH]
+    if not cash_rows:
+        reserve_row = {
+            "id": "cash-reserve", "wealth_position_id": None, "product_id": None,
+            "product_name": f"Liquiditätsreserve {currency}", "asset_class": "Liquiditaet",
+            "sub_asset_class": None, "product_currency": currency, "target_weight_bps": 0,
+            "target_amount_rappen": 0, "latest_price_rappen": None, "reference_price_rappen": None,
+            "holding_present": False, "holding_as_of_date": None, "valuation_basis": "strategy_reserve",
+            "current_market_value_rappen": 0, "holding_origin": HOLDING_ORIGIN_ADVISORY_CASH,
+        }
+        entries = [*entries, reserve_row]
+        cash_rows = [reserve_row]
+    product_total = 0
+    for entry in entries:
+        origin = entry.get("holding_origin")
+        if origin == HOLDING_ORIGIN_ADVISORY_CASH:
+            continue
+        if origin == ORIGIN_EXTERNAL:
+            entry["basis_target_amount_rappen"] = 0
+            continue
+        amount = _amount_from_weight_bps(product_basis, int(entry.get("target_weight_bps") or 0))
+        entry["basis_target_amount_rappen"] = amount
+        product_total += amount
+    cash_target = int(total) - product_total
+    held = [max(0, int(e.get("current_market_value_rappen") or 0)) for e in cash_rows]
+    held_sum = sum(held)
+    shares = [(cash_target * h // held_sum) if held_sum else 0 for h in held]
+    shares[0] += cash_target - sum(shares)
+    for entry, share in zip(cash_rows, shares):
+        entry["basis_target_amount_rappen"] = share
+    return entries
 
 
 def _advisory_depot_recorded(db: Session, mandate: Mandate) -> bool:
@@ -395,6 +450,8 @@ def snapshot_handoff(
         investable_wealth_rappen=payload.get("investable_advisory_wealth_rappen"),
         advisory_cash=advisory_cash,
         external_holdings=external,
+        reserve_rappen=_strategy_reserve_rappen(payload),
+        reserve_currency=str(getattr(mandate, "base_currency", "") or "CHF").upper().strip(),
     )
 
     threshold_rappen = round(total_value_rappen * _MIN_TRADE_SHARE)
@@ -413,6 +470,56 @@ def snapshot_handoff(
         )
     trades.sort(key=lambda item: abs(int(item.get("rebalance_amount_rappen") or 0)), reverse=True)
     return trades, total_value_rappen, holdings_basis
+
+
+REASON_RESERVE_BASIS_MISSING = "HANDOFF_RESERVE_BASIS_MISSING"
+REASON_RESERVE_BASIS_INVALID = "HANDOFF_RESERVE_BASIS_INVALID"
+
+
+class HandoffReserveBasisError(HoldingsValuationIncompleteError):
+    """C-H283-K02-01: die Reserve des Laufs ist nicht belegt -- keine
+    ausfuehrungsnahe Handelsliste (sonst wuerde die Liquiditaet investiert)."""
+
+
+def _strategy_reserve_rappen(payload: dict) -> int:
+    """K-02: Liquiditaetsreserve des Laufs = Beratungsvermoegen minus
+    investierbare Strategiebasis (N-858-11).
+
+    C-H283-K02-01 (Codex): fail-closed. Fehlt eine der beiden Angaben, ist die
+    Reserve unbekannt -- frueher galt still 0, und die Handelsliste konnte die
+    gesamte Liquiditaet wieder investieren. Es gibt keine versionierte
+    Lauf-Semantik, die "keine Reserve" belegt; deshalb sperrt auch das Fehlen
+    beider Angaben. Inkonsistente Werte (negativ, investierbar > Beratung)
+    sperren ebenso. Ein neuer Lauf der Strategie traegt beide Angaben.
+
+    S-01 (Codex H-284/H-287): Geldbetraege werden nicht ueber ``int()``
+    repariert. ``int(True)`` ist 1 (100 - True ergab 99 Rappen Reserve),
+    ``int(70.9)`` schneidet ab, ``int("70")`` liest Text. Beide Felder muessen
+    exakt ``int`` sein (``bool`` ausgeschlossen) -- so schreibt sie
+    ``build_recommendation_payload_from_run`` im selben Prozess; der Payload
+    wird nie aus JSON gelesen, ein ganzzahliger Float ist dort kein
+    Bestandsformat und sperrt deshalb ebenfalls typisiert.
+    """
+    advisory = payload.get("advisory_wealth_rappen")
+    investable = payload.get("investable_advisory_wealth_rappen")
+    if advisory is None or investable is None:
+        raise HandoffReserveBasisError(
+            f"{REASON_RESERVE_BASIS_MISSING}: Die Liquiditätsreserve dieses Laufs ist nicht belegt "
+            "(Beratungsvermögen oder investierbare Basis fehlt). Bitte die Anlagestrategie neu "
+            "berechnen und publizieren.",
+            reason_code=REASON_RESERVE_BASIS_MISSING,
+        )
+    if (
+        type(advisory) is not int or type(investable) is not int
+        or advisory < 0 or investable < 0 or investable > advisory
+    ):
+        raise HandoffReserveBasisError(
+            f"{REASON_RESERVE_BASIS_INVALID}: Die Angaben zur Liquiditätsreserve sind nicht verwertbar "
+            "(kein ganzer, nicht negativer Rappenbetrag oder investierbare Basis grösser als das "
+            "Beratungsvermögen). Bitte die Anlagestrategie neu berechnen und publizieren.",
+            reason_code=REASON_RESERVE_BASIS_INVALID,
+        )
+    return advisory - investable
 
 
 def snapshot_json_and_sha256(trades: list[dict]) -> tuple[str, str]:
