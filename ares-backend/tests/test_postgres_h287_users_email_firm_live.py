@@ -60,14 +60,17 @@ def pg(request):
     engine = create_engine(url, future=True)
     try:
         command.upgrade(cfg, BEFORE)
-        from sqlalchemy.orm import Session
-
-        from models.tenant import Tenant
-
-        with Session(engine) as db:
+        # Firmen mit den Spalten DIESER Revision anlegen, nicht ueber das
+        # ORM-Modell: das Modell folgt dem Migrationskopf und kennt Spalten,
+        # die es bei BEFORE noch nicht gibt (z.B. tenants.vat_liable, K-25c).
+        with engine.begin() as conn:
             for tid in ("t-a", "t-b"):
-                db.add(Tenant(id=tid, display_name=tid, slug=f"{tid}-{schema}", created_at=NOW, updated_at=NOW))
-            db.commit()
+                conn.execute(text(
+                    "INSERT INTO tenants (id, display_name, slug, hosting_tier, license_status, "
+                    "default_retrocession_reimbursement, discretionary_management_licensed, is_active, "
+                    "created_at, updated_at) "
+                    "VALUES (:i, :i, :s, 'tier1', 'trial', 0, 1, 1, :n, :n)"),
+                    {"i": tid, "s": f"{tid}-{schema}", "n": NOW})
         yield {"engine": engine, "cfg": cfg, "schema": schema, "upgrade": lambda: command.upgrade(cfg, REVISION),
                "downgrade": lambda: command.downgrade(cfg, BEFORE)}
     finally:
