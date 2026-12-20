@@ -336,6 +336,13 @@ GOLDEN_SORTED_TABLES_SHA256 = "5c769a82622836c612237d06743ad813177ea0059ff1bc68e
 # kein bestehender Pfad/kein Feld geaendert (Feld-Diff: 130 hinzugefuegte, 0 entfernte Zeilen).
 # K-24 (H-282): optionales Feld net_wealth_rappen in TargetAllocationGenerateResponse;
 # kein bestehender Pfad/kein Feld geaendert (Feld-Diff: 11 hinzugefuegte, 0 entfernte Zeilen).
+# K-10 (Kaeuferpruefung H-282): TenantSelfServiceUpdate.max_users (optional,
+# >= 1) und TenantSelfResponse.licensed_max_users (optional) neu; Beschreibung
+# von TenantSelfServiceUpdate und PUT /tenants/me angepasst. Kein Pfad neu,
+# kein Feld entfernt (Feld-Diff: 25 hinzugefuegte, 2 ersetzte Zeilen).
+# Codex H-287 (C-H283-13-02): TenantSelfResponse.user_limit_block (optional,
+# typisierter Sperrgrund LICENSE_USER_LIMIT_UNCONFIGURED) neu. Kein Pfad neu,
+# kein Feld entfernt (Feld-Diff: 11 hinzugefuegte, 0 entfernte Zeilen).
 GOLDEN_OPENAPI_SHA256 = "03b5d8b019a547dc79220154fc29aa4be434d2ff9b69e0208894ff2163ad2592"
 
 _PROBE = """

@@ -108,7 +108,104 @@ def get_my_tenant(
     usage = compute_tenant_usage(db, tenant_id)
     payload = TenantResponse.model_validate(tenant).model_dump()
     payload.update(usage)
+    payload["licensed_max_users"] = _self_service_user_limit()
+    payload["user_limit_block"] = _user_limit_block()
     return TenantSelfResponse(**payload)
+
+
+LICENSE_USER_LIMIT_UNCONFIGURED = "LICENSE_USER_LIMIT_UNCONFIGURED"
+
+
+def _self_service_user_limit() -> int | None:
+    """K-10: Benutzerzahl, bis zu der der Firmen-Admin die Grenze selbst
+    anheben darf -- die installierte Lizenz im Einzelfirmenbetrieb. ``None`` im
+    Mehrfirmenbetrieb (dort legt der Betreiber max_users je Firma fest) und
+    solange kein Lizenzwert gesetzt ist (Codex H-287, C-H283-13-02: kein
+    erfundener Zahlenwert; siehe ``_user_limit_block``)."""
+    if current_deployment_mode() != "single_company":
+        return None
+    raw = getattr(settings, "licensed_max_users", None)
+    # Strikt: nur eine echte ganze Zahl >= 1 ist ein Lizenzwert. bool, 0,
+    # negative Werte und alles andere gelten als "nicht gesetzt".
+    if isinstance(raw, bool) or not isinstance(raw, int) or raw < 1:
+        return None
+    return raw
+
+
+def _user_limit_block() -> str | None:
+    """Typisierter Sperrgrund der Selbstbedienung: im Einzelfirmenbetrieb
+    ohne gesetzten Lizenzwert ``LICENSE_USER_LIMIT_UNCONFIGURED``."""
+    if current_deployment_mode() != "single_company":
+        return None
+    return None if _self_service_user_limit() is not None else LICENSE_USER_LIMIT_UNCONFIGURED
+
+
+def _user_limit_change(db: Session, tenant: Tenant, updates: dict) -> tuple[int | None, int] | None:
+    """K-10 (Kaeuferpruefung H-282): (alt, neu) der Benutzergrenze, falls der
+    Firmen-Admin sie aendert. Vorher war eine neue Firma fest auf einen
+    Benutzer begrenzt und im Einzelfirmenbetrieb konnte niemand die Grenze
+    anheben (PUT /tenants/{id} ist dort abgeschaltet).
+
+    Regeln, alle VOR jeder Aenderung geprueft:
+    * nur im Einzelfirmenbetrieb (sonst 403: der Betreiber legt fest);
+    * nur mit gesetztem Lizenzwert (sonst 409 LICENSE_USER_LIMIT_UNCONFIGURED);
+    * hoechstens die installierte Lizenz (409);
+    * nie unter die Zahl der bereits aktiven Benutzer (409)."""
+    if updates.get("max_users") is None:
+        updates.pop("max_users", None)
+        return None
+    new = int(updates["max_users"])
+    if current_deployment_mode() != "single_company":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Im Mehrfirmenbetrieb legt der Betreiber die Benutzerzahl der Firma fest.",
+        )
+    licensed = _self_service_user_limit()
+    if licensed is None:
+        # Codex H-287 (C-H283-13-02): fail-closed, auch fuer ein Senken oder
+        # denselben Wert -- ohne Lizenzwert gibt es keine Selbstbedienung.
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": LICENSE_USER_LIMIT_UNCONFIGURED,
+                "message": (
+                    "Für diese Installation ist keine Benutzerlizenz hinterlegt. "
+                    "Die Benutzerzahl kann erst geändert werden, wenn der Betreiber "
+                    "den Lizenzwert gesetzt hat (Einstellung LICENSED_MAX_USERS)."
+                ),
+            },
+        )
+    if new > licensed:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"Die installierte Lizenz erlaubt höchstens {licensed} Benutzer "
+                f"(gewünscht: {new}). Für mehr Benutzer ist eine grössere Lizenz nötig."
+            ),
+        )
+    current = compute_tenant_usage(db, tenant.id)["current_users"]
+    if new < current:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"Die Benutzerzahl kann nicht unter die Zahl der aktiven Benutzer "
+                f"gesenkt werden (aktiv: {current}, gewünscht: {new})."
+            ),
+        )
+    raw_old = getattr(tenant, "max_users", None)
+    old = int(raw_old) if raw_old is not None else None
+    return (old, new) if old != new else None
+
+
+def _audit_user_limit(db: Session, user: User, tenant: Tenant, request: Request,
+                      old: int | None, new: int) -> None:
+    """Eigener Audit-Eintrag mit altem und neuem Wert (Lizenzumfang)."""
+    log(
+        db, user_id=user.id, user_name=user.full_name, table_name="tenants", record_id=tenant.id,
+        action="UPDATE", field_name="tenant.max_users",
+        old_value="unbegrenzt" if old is None else str(old), new_value=str(new),
+        ip_address=_extract_client_ip(request), tenant_id=tenant.id,
+    )
 
 
 def _single_person_firm_change(db: Session, tenant: Tenant, updates: dict) -> tuple[int, int] | None:
@@ -159,7 +256,11 @@ def update_my_tenant(
     z.B. nachtraeglich, falls bei der Ersteinrichtung (/auth/bootstrap-admin)
     nichts oder etwas Falsches angegeben wurde. Bewusst schmaleres Schema
     (TenantSelfServiceUpdate) als das super_admin-only PUT /tenants/{id}:
-    kein Zugriff auf hosting_tier/license_status/max_users etc."""
+    kein Zugriff auf hosting_tier/license_status etc.
+
+    K-10 (Kaeuferpruefung H-282): im Einzelfirmenbetrieb hebt der Firmen-Admin
+    hier auch die Benutzerzahl (max_users) an -- hoechstens bis zur
+    installierten Lizenz (GET /tenants/me: licensed_max_users), auditiert."""
     tenant_id = getattr(current_user, "tenant_id", None) or DEFAULT_TENANT_ID
     tenant = db.query(Tenant).filter(
         Tenant.id == tenant_id, Tenant.deleted_at.is_(None),
@@ -168,11 +269,14 @@ def update_my_tenant(
         raise HTTPException(status_code=404, detail="Eigene Firma nicht gefunden")
     updates = body.model_dump(exclude_unset=True)
     single_person_change = _single_person_firm_change(db, tenant, updates)
+    user_limit_change = _user_limit_change(db, tenant, updates)
     for field, value in updates.items():
         setattr(tenant, field, int(value) if field == "single_person_firm" else value)
     tenant.updated_at = _now_iso()
     if single_person_change is not None:
         _audit_single_person_firm(db, current_user, tenant, request, *single_person_change)
+    if user_limit_change is not None:
+        _audit_user_limit(db, current_user, tenant, request, *user_limit_change)
     log(
         db, user_id=current_user.id, user_name=current_user.full_name,
         table_name="tenants", record_id=tenant.id, action="UPDATE",

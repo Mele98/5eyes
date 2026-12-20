@@ -7337,7 +7337,11 @@ export interface paths {
          *     z.B. nachtraeglich, falls bei der Ersteinrichtung (/auth/bootstrap-admin)
          *     nichts oder etwas Falsches angegeben wurde. Bewusst schmaleres Schema
          *     (TenantSelfServiceUpdate) als das super_admin-only PUT /tenants/{id}:
-         *     kein Zugriff auf hosting_tier/license_status/max_users etc.
+         *     kein Zugriff auf hosting_tier/license_status etc.
+         *
+         *     K-10 (Kaeuferpruefung H-282): im Einzelfirmenbetrieb hebt der Firmen-Admin
+         *     hier auch die Benutzerzahl (max_users) an -- hoechstens bis zur
+         *     installierten Lizenz (GET /tenants/me: licensed_max_users), auditiert.
          */
         put: operations["update_my_tenant_tenants_me_put"];
         post?: never;
@@ -16884,6 +16888,8 @@ export interface components {
             license_status: string;
             /** License Valid Until */
             license_valid_until?: string | null;
+            /** Licensed Max Users */
+            licensed_max_users?: number | null;
             /** Manual Valuation Max Age Days */
             manual_valuation_max_age_days?: number | null;
             /** Max Mandates */
@@ -16903,17 +16909,21 @@ export interface components {
             sustainability_review_months?: number | null;
             /** Updated At */
             updated_at: string;
+            /** User Limit Block */
+            user_limit_block?: string | null;
         };
         /**
          * TenantSelfServiceUpdate
          * @description 2026-08-01 (Onboarding): Request-Body fuer PUT /tenants/me.
          *
-         *     Bewusst SCHMALER als TenantUpdate (kein hosting_tier/license_status/
-         *     max_users etc.) -- ein normaler Firmen-Admin (nicht super_admin) darf
-         *     NUR die eigene Firmenidentitaet/den eigenen Standort pflegen, keine
-         *     Lizenz-/Kapazitaets-Parameter. Funktioniert TIER-UNABHAENGIG (im
-         *     Gegensatz zu PUT /tenants/{id}, das in Tier 1/3 per
+         *     Bewusst SCHMALER als TenantUpdate (kein hosting_tier/license_status
+         *     etc.) -- ein normaler Firmen-Admin (nicht super_admin) darf NUR die
+         *     eigene Firmenidentitaet/den eigenen Standort pflegen. Funktioniert
+         *     TIER-UNABHAENGIG (im Gegensatz zu PUT /tenants/{id}, das in Tier 1/3 per
          *     settings.tenant_admin_ui_enabled deaktiviert ist).
+         *
+         *     K-10: einzige Kapazitaetsangabe ist max_users -- nur im
+         *     Einzelfirmenbetrieb und nur bis zur installierten Lizenz.
          */
         TenantSelfServiceUpdate: {
             /** Default Presentation Mode */
@@ -16926,6 +16936,8 @@ export interface components {
             home_jurisdiction?: string | null;
             /** Manual Valuation Max Age Days */
             manual_valuation_max_age_days?: number | null;
+            /** Max Users */
+            max_users?: number | null;
             /** Single Person Firm */
             single_person_firm?: boolean | null;
             /** Sustainability Review Months */
