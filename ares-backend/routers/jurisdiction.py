@@ -410,6 +410,7 @@ def approve_capital_market_assumption(
         # verletzen -- Konflikt statt 500, nichts wird veraendert.
         if current_cma_name_conflict(
             db, cma.assumption_set_name, [cma.id, prev.id if prev is not None else None],
+            cma.tenant_id,
         ) is not None:
             db.rollback()
             raise HTTPException(status_code=409, detail=cma_name_conflict_message(cma.assumption_set_name))

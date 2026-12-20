@@ -46,47 +46,61 @@ _COMMITTEE_APPROVED_STATUS = "committee_approved"
 
 
 def current_cma_name_conflict(
-    db: Session, assumption_set_name: str | None, exclude_ids: list[str],
+    db: Session, assumption_set_name: str | None, exclude_ids: list[str], tenant_id: str | None,
 ) -> CapitalMarketAssumption | None:
-    """K-26 (Kaeuferpruefung H-282): ``ux_cma_one_current`` erlaubt je
-    Annahmensatz-Namen genau EINE aktuelle Zeile -- ueber alle Jurisdiktionen
-    und Firmen hinweg. Liefert die aktuelle Zeile gleichen Namens, die NICHT in
-    ``exclude_ids`` steht (dort: die Zeile selbst und die Vorgaengerin, die im
-    selben Schritt abgeloest wird). Aufrufer melden 409 statt in die
-    Eindeutigkeitsverletzung (500) zu laufen."""
-    return db.query(CapitalMarketAssumption).filter(
+    """K-26 (Kaeuferpruefung H-282): je Annahmensatz-Name und Firma ist genau
+    EINE Zeile aktuell (``ux_cma_one_current`` fuer globale Zeilen mit
+    ``tenant_id IS NULL``, ``ux_cma_one_current_tenant`` je Firma) -- ueber
+    alle Jurisdiktionen hinweg. Liefert die aktuelle Zeile gleichen Namens im
+    Geltungsbereich ``tenant_id`` der neuen Zeile, die NICHT in ``exclude_ids``
+    steht (dort: die Zeile selbst und die Vorgaengerin, die im selben Schritt
+    abgeloest wird). Aufrufer melden 409 statt in die Eindeutigkeitsverletzung
+    (500) zu laufen. Zeilen einer anderen Firma zaehlen nie: sie kollidieren
+    nicht, und unter PostgreSQL-RLS waeren sie ohnehin unsichtbar."""
+    query = db.query(CapitalMarketAssumption).filter(
         CapitalMarketAssumption.assumption_set_name == assumption_set_name,
         CapitalMarketAssumption.is_current == 1,
         CapitalMarketAssumption.deleted_at.is_(None),
         CapitalMarketAssumption.id.notin_([value for value in exclude_ids if value]),
-    ).first()
+    )
+    query = query.filter(
+        CapitalMarketAssumption.tenant_id.is_(None)
+        if tenant_id is None
+        else CapitalMarketAssumption.tenant_id == tenant_id
+    )
+    return query.first()
 
 
-_CMA_ONE_CURRENT_INDEX = "ux_cma_one_current"
+_CMA_ONE_CURRENT_INDEXES = frozenset({"ux_cma_one_current", "ux_cma_one_current_tenant"})
 _PG_UNIQUE_VIOLATION_SQLSTATE = "23505"
-_SQLITE_CMA_ONE_CURRENT_MESSAGE = "UNIQUE constraint failed: capital_market_assumptions.assumption_set_name"
+_SQLITE_CMA_ONE_CURRENT_MESSAGES = frozenset({
+    # ux_cma_one_current (globale Zeilen)
+    "UNIQUE constraint failed: capital_market_assumptions.assumption_set_name",
+    # ux_cma_one_current_tenant (je Firma)
+    "UNIQUE constraint failed: capital_market_assumptions.tenant_id, "
+    "capital_market_assumptions.assumption_set_name",
+})
 
 
 def is_current_cma_name_violation(exc: BaseException) -> bool:
     """K-26 / Codex H-287: ist dieser Integritaetsfehler GENAU die Verletzung
-    von ``ux_cma_one_current``?
+    von ``ux_cma_one_current`` bzw. ``ux_cma_one_current_tenant``?
 
-    Die Vorpruefung (``current_cma_name_conflict``) schliesst zwei Faelle nicht
+    Die Vorpruefung (``current_cma_name_conflict``) schliesst ein Rennen nicht
     aus: zwei gleichzeitige Freigaben (beide lesen «frei», die zweite scheitert
-    am Commit) und eine aktuelle Zeile gleichen Namens, die die Sitzung nicht
-    sieht (PostgreSQL-RLS: andere Firma). Dann meldet erst der Index den
-    Konflikt. Jeder ANDERE Integritaetsfehler (Fremdschluessel, NOT NULL,
-    andere Eindeutigkeit) ist kein Namenskonflikt und liefert ``False``.
+    am Commit). Dann meldet erst der Index den Konflikt. Jeder ANDERE
+    Integritaetsfehler (Fremdschluessel, NOT NULL, andere Eindeutigkeit) ist
+    kein Namenskonflikt und liefert ``False``.
 
     PostgreSQL: SQLSTATE 23505 und Constraint-Name aus ``diag``. SQLite: die
-    Meldung nennt bei einem Teilindex die Spalte, nicht den Indexnamen."""
+    Meldung nennt bei einem Teilindex die Spalten, nicht den Indexnamen."""
     orig = getattr(exc, "orig", None)
     sqlstate = getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
     if sqlstate is not None:
         constraint = getattr(getattr(orig, "diag", None), "constraint_name", None)
-        return sqlstate == _PG_UNIQUE_VIOLATION_SQLSTATE and constraint == _CMA_ONE_CURRENT_INDEX
+        return sqlstate == _PG_UNIQUE_VIOLATION_SQLSTATE and constraint in _CMA_ONE_CURRENT_INDEXES
     lines = str(orig if orig is not None else exc).splitlines()
-    return bool(lines) and lines[0].strip() == _SQLITE_CMA_ONE_CURRENT_MESSAGE
+    return bool(lines) and lines[0].strip() in _SQLITE_CMA_ONE_CURRENT_MESSAGES
 
 
 def cma_name_conflict_message(assumption_set_name: str | None) -> str:

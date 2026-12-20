@@ -1424,8 +1424,12 @@ CREATE TABLE IF NOT EXISTS capital_market_assumptions (
     deleted_at                  TEXT,
     CHECK(valid_until IS NULL OR valid_until >= valid_from)
 );
-CREATE UNIQUE INDEX IF NOT EXISTS ux_cma_one_current
-    ON capital_market_assumptions(assumption_set_name) WHERE is_current = 1 AND deleted_at IS NULL;
+-- K-26 / PG-Paritaet (2026-12-20): hoechstens eine aktuelle Version je
+-- Annahmensatz-Name und Firma -- ux_cma_one_current (tenant_id IS NULL,
+-- globale Referenzzeilen) und ux_cma_one_current_tenant (tenant_id, Name).
+-- Beide brauchen tenant_id, das erst ensure_runtime_columns() ergaenzt; sie
+-- entstehen deshalb in database.py::ensure_current_anchor_unique_indexes()
+-- (ersetzt dort auch den frueheren Index ueber alle Firmen).
 
 -- ============================================================
 -- 16. BUILDING BLOCKS & HOUSE MATRIX

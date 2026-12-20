@@ -918,6 +918,8 @@ def update_cma(
         CapitalMarketAssumption.is_current == 1,
         CapitalMarketAssumption.deleted_at.is_(None)
     )
+    # Firma der neuen Zeile = Geltungsbereich von ux_cma_one_current(_tenant).
+    cma_tenant = None
     if jur == "CH":
         prev_query = prev_query.filter(
             or_(
@@ -927,6 +929,7 @@ def update_cma(
             CapitalMarketAssumption.tenant_id.is_(None),
         )
     else:
+        cma_tenant = tenant_id or None
         prev_query = prev_query.filter(CapitalMarketAssumption.jurisdiction == jur)
         prev_query = prev_query.filter(
             CapitalMarketAssumption.tenant_id.is_(None)
@@ -973,7 +976,7 @@ def update_cma(
     # K-26 (Kaeuferpruefung H-282): ux_cma_one_current -- derselbe Name ist
     # bereits in einem anderen Geltungsbereich aktuell -> Konflikt statt 500.
     cma_name = merged.get("assumption_set_name") or "Standard"
-    if current_cma_name_conflict(db, cma_name, [prev.id if prev else None]) is not None:
+    if current_cma_name_conflict(db, cma_name, [prev.id if prev else None], cma_tenant) is not None:
         db.rollback()
         raise HTTPException(status_code=409, detail=cma_name_conflict_message(cma_name))
     if prev:
@@ -992,7 +995,7 @@ def update_cma(
         cma.tenant_id = None
     else:
         cma.jurisdiction = jur
-        cma.tenant_id = tenant_id or None
+        cma.tenant_id = cma_tenant
     # Codex H-287: die Vorpruefung oben schliesst weder eine gleichzeitige
     # zweite Freigabe noch eine fuer diese Sitzung unsichtbare Zeile
     # (PostgreSQL-RLS) aus -- dann meldet erst der Index den Konflikt.

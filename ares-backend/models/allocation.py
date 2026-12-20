@@ -295,6 +295,12 @@ class CapitalMarketAssumption(Base):
     """
 
     __tablename__ = "capital_market_assumptions"
+    # K-26 / PG-Paritaet (2026-12-20): hoechstens EINE aktuelle Version je
+    # Annahmensatz-Name und Firma -- ux_cma_one_current (tenant_id IS NULL)
+    # und ux_cma_one_current_tenant (tenant_id, Name). Bewusst NICHT hier
+    # deklariert (Muster ux_goals_rank_active): PostgreSQL erhaelt sie ueber
+    # Alembic a8c4e1f7d2b9, SQLite ueber database.py::
+    # ensure_current_anchor_unique_indexes (beide bei jedem init_db).
 
     id = Column(String, primary_key=True)
     assumption_set_name = Column(String, nullable=False, default="Standard")
