@@ -162,6 +162,16 @@
   (document.head || document.documentElement).appendChild(script);
 })();
 
+// UX-07: Stammdaten -- eigene Aufgaben zuerst, Administration getrennt, Gruende
+// genau einmal (frontend/stammdaten-tasks.js); nur lesend.
+(function () {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+  var script = document.createElement('script');
+  script.src = './stammdaten-tasks.js';
+  script.defer = true;
+  (document.head || document.documentElement).appendChild(script);
+})();
+
 // H-219 C-G1-20: 2FA-Verwaltung nur mit aktuellem Passwort (frische Wiederanmeldung).
 (function () {
   if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;

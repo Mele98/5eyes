@@ -90,6 +90,7 @@
       "frontend/universe-readiness.js",
       "frontend/portfolio-state.js",
       "frontend/representation-form-check.js",
+      "frontend/stammdaten-tasks.js",
       "frontend/twofa-reauth.js",
       "frontend/login-password-help.js",
       "frontend/twofa-login-backup.js",
