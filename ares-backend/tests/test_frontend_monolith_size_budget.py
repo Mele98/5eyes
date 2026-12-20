@@ -284,7 +284,7 @@ EXTRACTED_PART_BUDGETS = {
     "aa-chart.css": (66, 5970),
     "ares-main-01.js": (23, 1153),
     "ares-main-02.js": (12, 516),
-    "ares-main-03.js": (161, 13326),
+    "ares-main-03.js": (161, 13323),
     "ares-main-04.js": (115, 10597),
     "ares-main-05.js": (95, 8246),
     "ares-main-06.js": (14, 1152),
@@ -308,7 +308,7 @@ EXTRACTED_PART_BUDGETS = {
     "advice-contract.js": (361, 18981),
     "privacy-governance.js": (500, 35230),
     "sustainability-preferences.js": (517, 26053),
-    "wealth-inflows.js": (282, 16491),
+    "wealth-inflows.js": (282, 16488),
     "allocation-publication.js": (268, 13776),
     "finalize-attestation.js": (24, 1621),
     "fx-rates-editor.js": (157, 8667),  # K-40: +Inflationsplaner aus ares-main-12.js, per createElement statt innerHTML (H-217)

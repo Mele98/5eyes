@@ -210,7 +210,7 @@ function releaseGateMessage(e){
 async function deleteInflow(inflowId){
   if(!inflowId)return;
   try{
-    await API.delete('/wealth-inflows/'+inflowId);
+    await API.del('/wealth-inflows/'+inflowId);
     var cid=getActiveClientId();
     await refreshInflowsUI(cid);
     refreshIstGoalMarkers();
