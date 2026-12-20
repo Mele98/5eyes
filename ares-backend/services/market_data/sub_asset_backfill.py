@@ -18,27 +18,39 @@ Persistenz:
 - asset_class_annual_returns mit sub_asset_class != NULL
 - source-Format: 'backfill:<provider>:<symbol>' bzw.
   'backfill:<provider>:<symbol>+div_estimate_<bps>bps' bei TR-Approximation
+  bzw. 'backfill:<provider>:<symbol>:price_return' bei reiner Kursrendite
+- H-292 BT-12: return_currency = Waehrung des Sub-Assets (Katalog),
+  return_basis = TR (Gesamtrendite-Symbol) | TR_EST (Kursrendite +
+  Dividendenschaetzung) | PR (Kursrendite ohne Dividenden)
 """
 from __future__ import annotations
 
 from datetime import date as Date, datetime
 from decimal import Decimal
-from typing import Iterable, Mapping, Optional
+from typing import TYPE_CHECKING, Iterable, Mapping, Optional
 from uuid import uuid4
 
 from sqlalchemy.orm import Session
 
 from models.snapshots import AssetClassAnnualReturn
-from services.market_data.aggregator import MarketDataAggregator
 from services.market_data.annual_returns_backfill import _year_end_prices, _compute_annual_return_bps
-from services.market_data.base import MarketDataProvider
 from services.market_data.exceptions import MarketDataError
+from services.market_data.return_provenance import (
+    PRICE_RETURN_SOURCE_SUFFIX,
+    RETURN_BASIS_PR,
+    RETURN_BASIS_TR,
+    RETURN_BASIS_TR_EST,
+)
 from services.market_data.symbol_catalog import (
     SUB_ASSET_CATALOG,
     ProviderSymbol,
     SubAssetClass,
     get_sub_asset,
 )
+
+if TYPE_CHECKING:  # nur Typannotationen
+    from services.market_data.aggregator import MarketDataAggregator
+    from services.market_data.base import MarketDataProvider
 
 
 def _provider_by_name(
@@ -118,6 +130,8 @@ def _upsert_sub_asset_return(
     return_bps: int,
     source: str,
     overwrite: bool,
+    return_currency: str | None = None,
+    return_basis: str | None = None,
 ) -> tuple[bool, str]:
     """Schreibt Sub-Asset-Annual-Return-Row.
 
@@ -141,6 +155,8 @@ def _upsert_sub_asset_return(
             return (False, "skipped_exists")
         existing.return_bps = return_bps
         existing.source = source
+        existing.return_currency = return_currency
+        existing.return_basis = return_basis
         existing.updated_at = now
         return (True, "updated")
     db.add(AssetClassAnnualReturn(
@@ -149,6 +165,8 @@ def _upsert_sub_asset_return(
         asset_class=asset_class,
         return_bps=return_bps,
         source=source,
+        return_currency=return_currency,
+        return_basis=return_basis,
         created_at=now,
         updated_at=now,
         sub_asset_class=sub_asset_class,
@@ -374,6 +392,13 @@ def backfill_sub_asset_annual_returns(
             source_label = f"backfill:{chosen.provider}:{chosen.symbol}"
             if tr_adjusted:
                 source_label += f"+div_estimate_{sub_asset.pre_tr_dividend_yield_bps}bps"
+                return_basis = RETURN_BASIS_TR_EST
+            elif chosen.is_total_return:
+                return_basis = RETURN_BASIS_TR
+            else:
+                # BT-12: Kursrendite ohne Dividenden sichtbar kennzeichnen.
+                return_basis = RETURN_BASIS_PR
+                source_label += PRICE_RETURN_SOURCE_SUFFIX
             if dry_run:
                 processed.append({
                     "year": year,
@@ -384,6 +409,8 @@ def backfill_sub_asset_annual_returns(
                     "return_bps": adjusted_bps,
                     "tr_adjusted": tr_adjusted,
                     "source": source_label,
+                    "return_currency": sub_asset.currency,
+                    "return_basis": return_basis,
                     "action": "dry_run",
                     "written": False,
                 })
@@ -396,6 +423,8 @@ def backfill_sub_asset_annual_returns(
                     return_bps=adjusted_bps,
                     source=source_label,
                     overwrite=overwrite,
+                    return_currency=sub_asset.currency,
+                    return_basis=return_basis,
                 )
                 processed.append({
                     "year": year,
@@ -406,6 +435,8 @@ def backfill_sub_asset_annual_returns(
                     "return_bps": adjusted_bps,
                     "tr_adjusted": tr_adjusted,
                     "source": source_label,
+                    "return_currency": sub_asset.currency,
+                    "return_basis": return_basis,
                     "action": action,
                     "written": written,
                 })

@@ -13,6 +13,11 @@ from database import ActiveDatabaseNotFileBacked, get_db
 from models.review import AuditLog
 from models.snapshots import AssetClassAnnualReturn, AssetClassPriceHistory
 from models.users import User
+from services.market_data.annual_returns_backfill import (
+    RETURN_BASIS_VALUES,
+    normalize_basis,
+    normalize_currency,
+)
 from schemas.review import (
     AuditAnchorExport,
     AuditAnchorVerification,
@@ -578,6 +583,9 @@ def get_annual_returns(
         result.setdefault(str(row.year), {})[row.asset_class] = {
             'return_bps': row.return_bps,
             'source': row.source or '',
+            # H-292 BT-12: Waehrung und Renditebasis (TR/PR/TR_EST, NULL = unbekannt).
+            'return_currency': row.return_currency,
+            'return_basis': row.return_basis,
         }
     return result
 
@@ -693,16 +701,46 @@ def upsert_annual_return(
                    "entspricht -100% bis +1000%).",
         )
     source = str(body.get('source') or 'admin')
+    # H-292 BT-12: Waehrung und Renditebasis gehoeren zum Wert. Optional
+    # (bestehende Maske sendet sie nicht); fehlen sie, bleibt die Zeile
+    # unbelegt (NULL) und Verbraucher behandeln sie fail-closed -- nie
+    # still als CHF bzw. Gesamtrendite.
+    raw_currency = body.get('return_currency')
+    return_currency = normalize_currency(raw_currency)
+    if raw_currency not in (None, '') and return_currency is None:
+        raise HTTPException(status_code=422, detail="return_currency muss ein ISO-3-Währungscode sein.")
+    raw_basis = body.get('return_basis')
+    return_basis = normalize_basis(raw_basis)
+    if raw_basis not in (None, '') and return_basis is None:
+        raise HTTPException(
+            status_code=422,
+            detail=f"return_basis muss einer der Werte {sorted(RETURN_BASIS_VALUES)} sein.",
+        )
     now = datetime.utcnow().isoformat()
     existing = (
         db.query(AssetClassAnnualReturn)
         .filter_by(year=year, asset_class=asset_class)
         .first()
     )
+    if (
+        existing is not None
+        and existing.return_bps == return_bps
+        and return_currency is None
+        and return_basis is None
+    ):
+        # H-292 BT-12: Die Admin-Maske speichert jede ausgefuellte Zelle neu.
+        # Ein unveraenderter Wert ohne Provenienzangabe ist kein neuer Wert:
+        # Quelle, Waehrung und Renditebasis bleiben erhalten (kein stilles
+        # Ueberschreiben, kein Audit-Eintrag ohne Aenderung).
+        return {'year': year, 'asset_class': asset_class, 'return_bps': return_bps,
+                'return_currency': existing.return_currency,
+                'return_basis': existing.return_basis, 'unchanged': True}
     if existing:
         old_bps = existing.return_bps
         existing.return_bps = return_bps
         existing.source = source
+        existing.return_currency = return_currency
+        existing.return_basis = return_basis
         existing.updated_at = now
         action = "UPDATE"
         old_value = str(old_bps)
@@ -710,6 +748,7 @@ def upsert_annual_return(
         db.add(AssetClassAnnualReturn(
             id=str(uuid4()), year=year, asset_class=asset_class,
             return_bps=return_bps, source=source, created_at=now, updated_at=now,
+            return_currency=return_currency, return_basis=return_basis,
         ))
         action = "CREATE"
         old_value = None
@@ -727,7 +766,8 @@ def upsert_annual_return(
         ip_address=_extract_client_ip(request),
     )
     db.commit()
-    return {'year': year, 'asset_class': asset_class, 'return_bps': return_bps}
+    return {'year': year, 'asset_class': asset_class, 'return_bps': return_bps,
+            'return_currency': return_currency, 'return_basis': return_basis}
 
 
 @router.get('/asset-class-prices/status')
