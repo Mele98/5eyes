@@ -1914,7 +1914,7 @@ function currentAllocationInputSnapshot(){
     cashflowCurrency:summary?ccyOf(summary.amount_currency):null,
     totalGrossRappen:totalGrossRappen,
     liabilitiesRappen:liabilitiesRappen,
-    totalNetRappen:Math.max(0,totalGrossRappen-liabilitiesRappen),
+    totalNetRappen:totalGrossRappen-liabilitiesRappen,
     goalCount:goalCount,
     cashflowCount:cashflowCount,
     netCashflowRappen:recurringNetCashflowRappen,
@@ -3105,14 +3105,13 @@ function engineRebalanceModeLabel(mode){
 }
 function buildEngineSummaryCards(result, sim, mc){
   var advisoryChf=Number(result.advisory_wealth_rappen||0)/100;
-  var totalChf=Number(result.total_wealth_rappen||0)/100;
   var rebalanceCount=sim&&Array.isArray(sim.rebalancing_events)?sim.rebalancing_events.length:0;
   return [
     {label:'House Matrix',value:(result.house_matrix_profile||'n/a')+' / Score '+String(result.score_bucket||'-'),sub:'Risikoprofil setzt das Maximalbudget'},
     {label:'Risikobudget',value:formatBpsPercent(result.risk_budget_bps||0),sub:'Erlaubter Anteil risikobehafteter Anlagen'},
     {label:'Risikobehafteter Anteil',value:formatBpsPercent(result.risky_fraction_total_bps||0),sub:'Spielraum bis Risikobudget '+formatBpsPercent(result.risky_fraction_headroom_bps||0)},
     {label:'Liquiditätsbedarf',value:formatRappen(result.reserve_needed_rappen||0),sub:'Laufend '+formatRappen(result.recurring_net_cashflow_rappen!=null?result.recurring_net_cashflow_rappen:result.annual_net_cashflow_rappen||0)+' · Kapital '+formatRappen(result.capital_net_cashflow_rappen||0)},
-    {label:'Beratungsvermögen',value:formatCompactCHF(advisoryChf),sub:totalChf?AresRounding.formatPercent(advisoryChf/Math.max(1,totalChf)*100,0,{typography:'screen'})+' des Gesamtvermögens':'Kein Gesamtvermögen'},
+    {label:'Beratungsvermögen',value:formatCompactCHF(advisoryChf),sub:aresWealthShareText(result,'Gesamtvermögens','Kein Gesamtvermögen')},
     {label:'Rendite / Volatilität',value:(fmtPct(Number(result.expected_return_bps||0),1))+' / '+(fmtPct(Number(result.expected_volatility_bps||0),1)),sub:engineProjectionHorizonSub(result,sim)},
     {label:'Aktiengewicht',value:formatBpsPercent((result.asset_class_risky_weights_bps||{}).equities||0),sub:'Risikobehafteter Anteil aus Aktien'},
     {label:'Rebalancing',value:rebalanceCount?String(rebalanceCount)+(rebalanceCount===1?' Anpassung':' Anpassungen'):'Innerhalb Bandbreiten',sub:sim?('Modus: '+engineRebalanceModeLabel(sim.rebalance_mode)):'Noch keine Simulation'},
@@ -3687,7 +3686,7 @@ function syncAllocationDonutFromStrategyState(){
   var hasStrategy=!!(strategyState&&strategyState.allocation&&Array.isArray(strategyState.allocation.buckets)&&strategyState.allocation.buckets.length);
   if(typeof aaChartApplyDonut==='function')aaChartApplyDonut(charts.dn,hasStrategy);
   // Referenzmethodik-treu: Torte = umschichtbares Beratungsvermögen; Reinvermögen (inkl.
-  // Eigenheim-Fundament) als Kontext daneben ausweisen (Etappe 2, total_allocation).
+  // Eigenheim-Fundament) als Kontext daneben; K-24: negativ signiert.
   var _rc=document.getElementById('alloc-rein-context');
   if(_rc){
     var _a=strategyState&&strategyState.allocation;
@@ -3702,7 +3701,7 @@ function syncAllocationDonutFromStrategyState(){
       var _uncovered=Math.max(0,Number(_ta.uncovered_liabilities_rappen||0));
       var _ber=Number(_a.advisory_wealth_rappen||0), _rbx=allocationReserveBreakdown(_a);
       var _f=aaChartMoney;
-      _rc.innerHTML=aaChartContextHtml({rein:_rein,found:_found,nonPos:_nonPos,uncovered:_uncovered,ber:_ber,base:_rbx.strategyBaseRappen,reserve:_rbx.reserveRappen},_f);
+      _rc.innerHTML=aaChartContextHtml({rein:_rein,net:_a.net_wealth_rappen,found:_found,nonPos:_nonPos,uncovered:_uncovered,ber:_ber,base:_rbx.strategyBaseRappen,reserve:_rbx.reserveRappen},_f);
       _rc.style.display='';
     }else{
       _rc.style.display='none';

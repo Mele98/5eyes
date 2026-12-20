@@ -53,7 +53,7 @@ def test_review_first_call_shows_apportioned_soll_without_global_state():
     """N-894-09: Harness belegt strategyState.allocation NICHT vor -- wie beim ersten Aufruf nach
     Kundenwahl. Aktien 69.33 % muss 69.4 % zeigen (wie PDF/AA-Seite), nicht 69.3 %."""
     out = run_js(
-        ("renderSrApiSummary", "assetDisplayName", "formatBpsPercent", "fmtPct", "fmtNumber", "formatRappen",
+        ("renderSrApiSummary", "aresWealthShareText", "assetDisplayName", "formatBpsPercent", "fmtPct", "fmtNumber", "formatRappen",
          "formatCompactCHFAmount", "formatCompactCHF", "fmtProbPct"),
         "renderSrApiSummary({final_profile:'Ausgewogen'},{buckets:" + json.dumps(BUCKETS)
         + ",advisory_wealth_rappen:53000000,total_wealth_rappen:60000000},null,null,[]);"

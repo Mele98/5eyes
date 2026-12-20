@@ -1,7 +1,6 @@
 /* Ares -- Mandatsgebundene Anzeigen der Berateroberflaeche (KN-U, Dok. 117).
- * Teil des Monolith-Bundles (eigenes Budget). Haengt sich selbst ein und nutzt
- * die globalen Helfer des Monolithen erst beim Aufruf. Keine Fachlogik: Zahlen,
- * Freigaben und Umrechnungen bleiben Serverwahrheit.
+ * Teil des Monolith-Bundles (eigenes Budget); nutzt die globalen Helfer erst beim
+ * Aufruf. Keine Fachlogik: Zahlen, Freigaben und Umrechnungen bleiben Serverwahrheit.
  *
  * E2E2-01  Mandatswechsel bzw. keine Allokation: alle mandatsbezogenen Kacheln,
  *          HUDs, offenen Dialoge und Zwischenstaende werden zurueckgesetzt.
@@ -37,7 +36,7 @@
   }
   function safe(f){ try { return f(); } catch(e){ try { console.warn('mandate-view', e); } catch(_){} return null; } }
 
-  // ------------------------------------------------------------ Umrechnung offen (E2E2-07, N-917-03/-08)
+  // --- Umrechnung offen (E2E2-07, N-917-03/-08)
   var FX_CAUSE = {CCX_FX_BASIS_MISSING: 'fehlt oder nur Ersatzkurs', CCX_FX_BASIS_STALE: 'abgelaufen', CCX_FX_BASIS_MISMATCH: 'Währungsbasis nicht eindeutig'};
   function positions(){ var f = g('activeClientWealthPositions'); return f ? (f() || []) : []; }
   function mixOf(items){ var f = g('wealthMixedTotals'); return f ? f(items) : null; }
@@ -50,9 +49,8 @@
     if (m.pending) return 'Umrechnung wird geprüft …';
     return 'Umrechnung offen – Kurs ' + (ccys.length ? ccys.join(', ') + ' ' : '') + (FX_CAUSE[e.reason_code] || 'fehlt oder nur Ersatzkurs');
   }
-  // Summe einer Positionsgruppe ohne Umrechnung: nur wenn alle Positionen in der
-  // Basiswaehrung des Mandats liegen (gleiche Regel wie das PDF: belegt sind die
-  // Kurse der eigenen Waehrungen; Basiswaehrung braucht keinen Kurs). Sonst null.
+  // Summe einer Positionsgruppe ohne Umrechnung: nur wenn alle Positionen in der Basiswaehrung
+  // des Mandats liegen (Regel wie im PDF: Basiswaehrung braucht keinen Kurs). Sonst null.
   function sameCurrencySum(list){
     var base = baseCcy();
     if (!base) return null;
@@ -67,8 +65,7 @@
     return {rappen: sum, currency: base};
   }
   function advisoryOf(items){ return (items || []).filter(function(p){ return p && p.assignment === 'Beratungsvermögen'; }); }
-  // N-917-03: Beratungsvermoegen trotz offener Kundensumme. Vorrang hat ein
-  // kuenftiges Serverfeld (advisory_wealth_rappen neben amount_block_*, Annahme).
+  // N-917-03: Beratungsvermoegen trotz offener Kundensumme; Vorrang hat ein Serverfeld (Annahme).
   function advisoryWhenBlocked(items, mix){
     if (mix && mix.srvAdvisoryRappen != null) return {rappen: Number(mix.srvAdvisoryRappen), currency: up(mix.srvAdvisoryCurrency) || baseCcy()};
     return sameCurrencySum(advisoryOf(items));
@@ -92,8 +89,10 @@
       return fxOpenText();
     }
     if (kind === 'advisory') return s.advisoryRappen ? formatAmount(s.advisoryRappen, s.wealthCurrency) : 'Noch kein Beratungsvermögen erfasst';
-    return s.totalNetRappen ? formatAmount(s.totalNetRappen, s.wealthCurrency) : 'Noch keine Vermögensbasis';
+    var n = netOf(s); return n.empty ? 'Noch keine Vermögensbasis' : formatAmount(n.net, s.wealthCurrency);
   }
+  // K-24: Reinvermoegen signiert; leer nur ohne jede Position.
+  function netOf(s){ var n = Number(s.totalNetRappen || 0); return {net: n, empty: !n && !+s.totalGrossRappen && !+s.liabilitiesRappen}; }
   // N-917-08: Gruppensummen ueber mehrere Waehrungen nie als "--".
   function aresCcySum(fmt, sum, list, sign){
     var f = g('positionsCurrency');
@@ -126,7 +125,7 @@
     if (sub) sub.textContent = known ? 'Beratungsvermögen belegt; Gesamtvermögen offen – ' + fxOpenText(mix).replace(/^Umrechnung offen – /, '') : fxOpenText(mix);
   }
 
-  // ------------------------------------------------------------ Veraltete Strategie (E2E2-05)
+  // --- Veraltete Strategie (E2E2-05)
   var stale = {mid: '', cause: '', src: ''}; // N-917R2-06/E2E3-06: src 'status' (freshness.causes) vor '409' (Rueckfall)
   var ASCII = [[/geaendert/g, 'geändert'], [/Vermoegen/g, 'Vermögen'], [/Waehrung/g, 'Währung'], [/fuer/g, 'für'], [/ueber/g, 'über']];
   function deAscii(t){ ASCII.forEach(function(p){ t = t.replace(p[0], p[1]); }); return t; }
@@ -321,7 +320,7 @@
     });
   }
 
-  // ------------------------------------------------------------ Schnelleditor nach dem Speichern (E2E2-15)
+  // --- Schnelleditor nach dem Speichern (E2E2-15)
   async function refreshFxQuickEditor(){
     var status = byId('fxq-status');
     var msg = status ? status.textContent : '', color = status ? status.style.color : '';
@@ -331,7 +330,7 @@
     if (status) { status.textContent = msg; status.style.color = color; }
   }
 
-  // ------------------------------------------------------------ Mandatswechsel (E2E2-01)
+  // --- Mandatswechsel (E2E2-01)
   // Diese Dialoge sind nicht mandatsgebunden (bzw. steuern den Wechsel selbst).
   var KEEP = {'m-nc': 1, 'm-admin': 1, 'm-2fa': 1, 'm-force-pw': 1, 'm-team': 1, 'm-invite': 1, 'm-reset': 1,
     'm-cal-feed': 1, 'm-fund-approve': 1, 'm-prov': 1, 'm-ui-dialog': 1, 'm-firm-question': 1, 'm-strategy-calc': 1};
@@ -360,15 +359,16 @@
   function clearStrategySummaryForDirtyState(){
     var snapF = g('currentAllocationInputSnapshot');
     var snap = snapF ? (safe(snapF) || {}) : {};
-    var advisory = Number(snap.advisoryRappen || 0), total = Number(snap.totalNetRappen || 0);
+    var advisory = Number(snap.advisoryRappen || 0), n = netOf(snap), total = n.net;
     if (snap.fxOpen) {
       var items = positions(), mix = mixOf(items), known = advisoryWhenBlocked(items, mix);
       txt('sr-wealth', known ? formatAmount(known.rappen, known.currency) : 'Umrechnung offen');
       txt('sr-wealth-share', 'Kein Anteil: ' + fxOpenText(mix));
     } else {
       txt('sr-wealth', advisory && g('formatCompactCHF') ? formatCompactCHF(advisory / 100, snap.wealthCurrency) : DASH);
-      txt('sr-wealth-share', total && advisory && typeof AresRounding !== 'undefined'
-        ? AresRounding.formatPercent(advisory / Math.max(1, total) * 100, 0, {typography: 'screen'}) + ' des Reinvermögens' : 'Strategie ausstehend');
+      txt('sr-wealth-share', total <= 0 && !n.empty ? (total ? 'Überschuldet' : 'Kein Anteil') + ': Reinvermögen ' + formatAmount(total, snap.wealthCurrency)
+        : advisory && total && typeof AresRounding !== 'undefined'
+        ? AresRounding.formatPercent(advisory / total * 100, 0, {typography: 'screen'}) + ' des Reinvermögens' : 'Strategie ausstehend');
     }
     if (g('setGoalSuccessTile')) setGoalSuccessTile(null); else txt('sr-goal-score', DASH);
     txt('sr-goal-sub', 'Bitte Strategie neu berechnen.');
@@ -479,7 +479,7 @@
     });
   }
 
-  // ------------------------------------------------------------ Verzehr in der Review-Kachel (E2E-12)
+  // --- Verzehr in der Review-Kachel (E2E-12)
   function depletionInfo(a){
     var mc = g('monteCarloPayload') ? monteCarloPayload(a) : null;
     var sim = g('simulationPayload') ? simulationPayload(a) : null;
@@ -503,7 +503,7 @@
     return info.year;
   }
 
-  // ------------------------------------------------------------ Banner unter der Kopfzeile (E2E2-02)
+  // --- Banner unter der Kopfzeile (E2E2-02)
   function mountBannerLayout(){
     if (byId('knu-banner-css') || !document.head) return;
     var st = document.createElement('style');
@@ -535,7 +535,7 @@
     sync();
   }
 
-  // ------------------------------------------------------------ Einhaengen
+  // --- Einhaengen
   function hookGo(){
     wrap('go', function(orig){
       return async function(p){

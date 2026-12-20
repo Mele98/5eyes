@@ -290,16 +290,16 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-06.js": (14, 1152),
     "ares-main-07.js": (96, 7330),
     "ares-main-08.js": (165, 10161),
-    "ares-main-09.js": (4937, 288120),
+    "ares-main-09.js": (4936, 287985),  # K-24: Anteilstext nach ist-projection-basis.js; H-287: Snapshot signiert
     "ares-main-10.js": (197, 10354),
     "ares-main-11.js": (29, 1531),
-    "ares-main-12.js": (16502, 906980),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
+    "ares-main-12.js": (16500, 906714),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
     "aa-chart.js": (316, 20541),
     "ist-projection-gate.js": (293, 16350),  # K-22: SOLL-Linie nur "verbessert", wenn sie am Ende ueber IST liegt
     "session-boundary.js": (150, 7494),
-    "ist-projection-basis.js": (87, 4627),
+    "ist-projection-basis.js": (96, 5247),  # K-24: aresWealthShareText (aus main-09/12)
     "unsaved-changes.js": (82, 4342),
     "goal-review-runtime.js": (1561, 83798),
     "client-compliance.js": (469, 29956),
@@ -312,7 +312,7 @@ EXTRACTED_PART_BUDGETS = {
     "allocation-publication.js": (268, 13776),
     "finalize-attestation.js": (24, 1621),
     "fx-rates-editor.js": (252, 13716),  # K-40: +Inflationsplaner aus ares-main-12.js, per createElement statt innerHTML (H-217)
-    "mandate-view.js": (604, 35397),
+    "mandate-view.js": (604, 35151),  # K-24/H-287: netOf signiert; Budget gehalten (Kommentare gekuerzt), Bytes gesenkt
     "kn3-ui.js": (259, 14886),
     "kn4-ui.js": (250, 14025),
     "kn5-ui.js": (105, 6960),
