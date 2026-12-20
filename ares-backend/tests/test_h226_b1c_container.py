@@ -68,7 +68,7 @@ def test_runtime_stage_is_minimal_and_unprivileged(dockerfile):
     for shell in ("/usr/bin/sh", "/usr/bin/bash", "/usr/bin/dash", "/bin/sh", "/bin/bash"):
         assert f'"{shell}"' in removed
     assert runtime[-2:] == ['ENTRYPOINT ["python"]',
-                            'CMD ["-m", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]']
+                            'CMD ["-m", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers"]']
 
 
 def test_no_secret_is_baked_into_the_image(dockerfile):

@@ -1,7 +1,10 @@
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 import bcrypt as _bcrypt
+import ipaddress
+import logging
 import re
+from functools import lru_cache
 # Migration jose -> PyJWT (2026-07-18): python-jose 3.3.0 ist unmaintained und
 # CVE-behaftet (Algorithm-Confusion). PyJWT verlangt algorithms= beim decode
 # (bereits vorhanden) und schliesst damit alg-Confusion. Nur HS256 (symmetrisch),
@@ -1350,29 +1353,87 @@ def get_linked_client_for_user_or_404(user: User, db: Session) -> Client:
 # Aus routers/auth.py bzw. routers/clients.py hierher verschoben (Architektur-
 # Ratsche: Router importieren keine Router); dort unter dem alten Namen
 # weiter importiert.
+# K-13 (Kaeuferpruefung H-282): die EINE Stelle, die die Client-IP bestimmt.
+# Massgeblich ist die Gegenstelle der TCP-Verbindung. X-Forwarded-For zaehlt
+# nur, wenn genau diese Gegenstelle in settings.trusted_proxies steht
+# (Werkseinstellung leer: Desktop und Server ohne Proxy vertrauen dem Header
+# nie). Vorher galt der Header in zwei Faellen ungeprueft:
+# - uvicorn uebernimmt ihn in der Werkseinstellung (proxy_headers an,
+#   forwarded_allow_ips=127.0.0.1) von jeder lokalen Gegenstelle direkt in
+#   scope["client"] -- auf dem Desktop ist JEDE Gegenstelle lokal;
+# - trusted_proxy_count zaehlte nur Eintraege ab, ohne zu pruefen, WER die
+#   Anfrage eingeliefert hat.
+# Ersatzwert bei nicht belegbarer Gegenstelle: bewusst EIN fester Wert -- alle
+# solchen Anfragen teilen sich einen Drossel-Schluessel (schliessend), niemand
+# waehlt sich einen eigenen.
+UNVERIFIED_PEER = "unverifiziert"
+_client_ip_logger = logging.getLogger(__name__)
+
+
+@lru_cache(maxsize=8)
+def _trusted_proxy_networks(raw: str) -> tuple:
+    try:
+        return _config.parse_trusted_proxies(raw)
+    except ValueError:
+        # Beim Start validiert; zur Laufzeit untergeschobener Unsinn vertraut niemandem.
+        return ()
+
+
+def _parse_ip(value: str | None):
+    text = str(value or "").strip()
+    if not text:
+        return None
+    if text.startswith("["):  # "[2001:db8::1]:443"
+        text = text[1:].split("]", 1)[0]
+    elif text.count(":") == 1:  # "203.0.113.7:51234"
+        text = text.split(":", 1)[0]
+    try:
+        address = ipaddress.ip_address(text)
+    except ValueError:
+        return None
+    mapped = getattr(address, "ipv4_mapped", None)
+    return mapped if mapped is not None else address
+
+
+def _is_trusted_proxy(address, networks: tuple) -> bool:
+    return any(address.version == network.version and address in network for network in networks)
+
+
 def extract_client_ip(request: Request) -> str:
-    """AUTH-03 (Mega-Audit 2026-08-04): liefert die vertrauenswuerdige
-    Client-IP fuer Rate-Limit-Guard-Keys. Ohne konfigurierten Reverse-Proxy
-    (trusted_proxy_count=0, Default) wird X-Forwarded-For komplett ignoriert
-    -- der Header ist sonst clientseitig frei waehlbar und erlaubt jedem
-    Angreifer, sich pro Request einen frischen Guard-Key zu erschleichen
-    (voller Rate-Limit-Bypass). Bei trusted_proxy_count=N (Tier-2/3 hinter N
-    eigenen Reverse-Proxies) wird der N-te Hop von RECHTS genommen -- alles
-    rechts davon haben die eigenen, vertrauenswuerdigen Proxies angehaengt.
-    """
-    _settings = _config.settings
-    proxy_count = int(getattr(_settings, "trusted_proxy_count", 0) or 0)
-    if proxy_count > 0:
-        forwarded_for = str(request.headers.get("x-forwarded-for") or "").strip()
-        if forwarded_for:
-            hops = [h.strip() for h in forwarded_for.split(",") if h.strip()]
-            if len(hops) >= proxy_count:
-                candidate = hops[-proxy_count]
-                if candidate:
-                    return candidate
-    if request.client and request.client.host:
-        return str(request.client.host)
-    return ""
+    """Vertrauenswuerdige Client-IP fuer Drossel-Schluessel und Auditprotokoll.
+
+    Hinter konfigurierten Proxies wird X-Forwarded-For von rechts gelesen und
+    der erste Eintrag genommen, der KEIN vertrauenswuerdiger Proxy ist: alles
+    links davon kann der Aufrufer frei erfinden."""
+    client = getattr(request, "client", None)
+    peer_host = str(getattr(client, "host", "") or "")
+    if not peer_host:
+        return ""
+    if getattr(client, "port", None) == 0:
+        # Kein TCP-Verbindungspartner hat Quellport 0. uvicorns
+        # ProxyHeadersMiddleware setzt ihn, wenn sie scope["client"] aus
+        # X-Forwarded-For ueberschrieben hat (Start ohne --no-proxy-headers):
+        # die Adresse stammt dann aus dem Header, die echte Gegenstelle ist
+        # verloren. Nie als IP weiterreichen.
+        _client_ip_logger.warning(
+            "Client-IP nicht belegbar: Proxy-Header wurden vor der Anwendung ausgewertet "
+            "(uvicorn ohne --no-proxy-headers gestartet?)."
+        )
+        return UNVERIFIED_PEER
+    networks = _trusted_proxy_networks(str(getattr(_config.settings, "trusted_proxies", "") or ""))
+    peer = _parse_ip(peer_host)
+    if not networks or peer is None or not _is_trusted_proxy(peer, networks):
+        return peer_host
+    forwarded_for = str(request.headers.get("x-forwarded-for") or "")
+    for hop in reversed([h.strip() for h in forwarded_for.split(",") if h.strip()]):
+        address = _parse_ip(hop)
+        if address is None:
+            # Vom vertrauenswuerdigen Proxy angehaengt waere es eine Adresse;
+            # Unlesbares nicht ins Auditprotokoll uebernehmen.
+            return peer_host
+        if not _is_trusted_proxy(address, networks):
+            return str(address)
+    return peer_host
 
 
 def get_client_for_erasure_or_404(client_id: str, db: Session, current_user: User) -> Client:
