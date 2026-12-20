@@ -1,4 +1,5 @@
 import csv
+import difflib
 import hashlib
 import io
 import json
@@ -35,7 +36,7 @@ from models.tenant import (
 )
 from schemas.review import (
     StrategyOptionCoverageResponse,
-    master_data_consistency_errors,
+    master_data_consistency_errors, format_validation_error_de, normalize_csv_import_formats,
     ReviewTriggerCreate, ReviewTriggerResolve, ReviewTriggerResponse,
     ReviewTriggerFrequencyUpdate, CalendarFeedTokenResponse,
     normalize_trigger_frequency, trigger_frequency_months,
@@ -100,7 +101,7 @@ from services.portfolio_engine import (
     _current_target_allocation_or_none,
     run_ter_lookup,
     ensure_default_products,
-    _norm_text,
+    _norm_text, _reference_template_values,
     _normalize_preferences,
     _resolve_jurisdiction_context,
     _risk_score_bucket,
@@ -3293,19 +3294,167 @@ _PRODUCT_IMPORT_MAX_ROWS = 1000
 _PRODUCT_IMPORT_MAX_FILE_BYTES = 2 * 1024 * 1024
 
 
-def _format_validation_error(exc: ValidationError) -> str:
-    parts = []
-    for err in exc.errors():
-        loc = ".".join(str(p) for p in err.get("loc", ()))
-        msg = err.get("msg", "ungueltig")
-        parts.append(f"{loc}: {msg}" if loc else msg)
-    return "; ".join(parts) or "Validierungsfehler"
+_format_validation_error = format_validation_error_de  # H285-12: deutsche Feldmeldungen
+_IMPORT_FORMAT_ERRORS_KEY = "__format_errors__"
+
+
+def _unknown_csv_columns_detail(fieldnames) -> str | None:
+    """H285-12: eine unbekannte Spalte (z. B. «TER» statt ``ter_bps``) wurde
+    still verworfen -- die Werte fehlten dann ohne Hinweis. Jetzt wird die
+    Datei abgelehnt und die Spalte genannt (auch ``tenant_id``: nie uebernommen)."""
+    unknown = [str(name).strip() for name in fieldnames
+               if name is not None and str(name).strip() and str(name).strip().lower() not in _PRODUCT_IMPORT_CSV_FIELDS]
+    if not unknown:
+        return None
+    hints = []
+    for name in unknown:
+        close = difflib.get_close_matches(name.lower(), _PRODUCT_IMPORT_CSV_FIELDS, n=1, cutoff=0.6) or [
+            field for field in _PRODUCT_IMPORT_CSV_FIELDS if name.lower() in field.split("_")][:1]
+        hints.append(f"«{name}»" + (f" (gemeint ist vermutlich «{close[0]}»)" if close else ""))
+    return ("Die CSV-Datei enthält unbekannte Spalten: " + ", ".join(hints) + ". Es wurde nichts importiert. "
+            "Bitte die Spaltennamen der Vorlage verwenden: " + ", ".join(_PRODUCT_IMPORT_CSV_FIELDS) + ".")
+
+
+def _canonical_sub_asset_classes(db: Session) -> dict[str, dict[str, str]]:
+    """H285-12: zulaessige Anlagebausteine je Anlageklasse -- die aktiven
+    Strategiebausteine der aktuellen Hauspolitik (ohne Hauspolitik: die der
+    Referenzvorlage). ``{norm(Anlageklasse): {norm(Baustein): Baustein}}``."""
+    policy = db.query(OptimizerPolicy).filter(OptimizerPolicy.is_current == 1).first()
+    pairs = [(b.asset_class, b.sub_asset_class) for b in db.query(BuildingBlock).filter(
+        BuildingBlock.policy_id == policy.id, BuildingBlock.is_active == 1).all()] if policy is not None else []
+    if not pairs:
+        pairs = [(asset, sub) for asset, sub, _cap in _reference_template_values()[1]]
+    allowed: dict[str, dict[str, str]] = {}
+    for asset, sub in pairs:
+        if asset and sub:
+            allowed.setdefault(_norm_text(asset).casefold(), {})[_norm_text(sub).casefold()] = str(sub)
+    return allowed
+
+
+def _import_row_key(raw: dict) -> tuple[str, str] | None:
+    """Abgleichsschluessel einer Importzeile -- dieselbe Reihenfolge wie der Upsert."""
+    for label, field in (("ISIN", "isin"), ("Symbol", "symbol"), ("interne Produkt-ID", "internal_product_id"),
+                         ("Produktname", "product_name")):
+        value = str(raw.get(field) or "").strip()
+        if value:
+            return label, value.upper() if field == "isin" else value
+    return None
+
+
+def _duplicate_import_rows(rows: list[dict]) -> dict[int, str]:
+    """H285-12: derselbe Schluessel mehrfach in einer Datei -- bisher ueberschrieb
+    die spaetere Zeile die fruehere still. Jetzt sind alle betroffenen Zeilen Fehler."""
+    seen: dict[tuple[str, str], list[int]] = {}
+    for idx, raw in enumerate(rows, start=1):
+        key = _import_row_key(raw)
+        if key is not None:
+            seen.setdefault(key, []).append(idx)
+    return {idx: f"{label} {value} kommt in der Datei mehrfach vor (Zeilen {', '.join(map(str, lines))}). "
+                 "Jedes Produkt darf nur einmal enthalten sein."
+            for (label, value), lines in seen.items() if len(lines) > 1 for idx in lines}
+
+
+_IMPORT_IDENTIFIER_LABELS = {"isin": "ISIN", "symbol": "Symbol", "internal_product_id": "interne Produkt-ID",
+                             "product_name": "Produktname ohne ISIN und Symbol"}
+
+
+def _import_lookup_key(payload: dict) -> tuple[str, str]:
+    """Schluessel, mit dem der Upsert sein Ziel sucht (eine Kennung, feste Reihenfolge)."""
+    for field in ("isin", "symbol", "internal_product_id"):
+        if payload.get(field):
+            return field, str(payload[field])
+    return "product_name", str(payload.get("product_name") or "")
+
+
+def _import_identifiers(payload: dict) -> set[tuple[str, str]]:
+    """Alle Kennungen, unter denen das Ziel dieser Zeile NACH dem Schreiben
+    auffindbar ist (der Name nur fuer Produkte ohne ISIN und Symbol)."""
+    found = {(field, str(payload[field])) for field in ("isin", "symbol", "internal_product_id") if payload.get(field)}
+    if not payload.get("isin") and not payload.get("symbol") and payload.get("product_name"):
+        found.add(("product_name", str(payload["product_name"])))
+    return found
+
+
+def _import_target(db: Session, tenant_id, payload: dict) -> Product | None:
+    """Bestehendes Ziel einer Importzeile im Katalog der Firma (sonst None =
+    Neuanlage). Strikt tenant-gescoped; wird fuer ALLE Zeilen bestimmt, bevor
+    irgendetwas geschrieben wird (Codex H-287, B8)."""
+    field, value = _import_lookup_key(payload)
+    query = db.query(Product).filter(Product.tenant_id == tenant_id, Product.deleted_at.is_(None))
+    if field == "product_name":
+        # 2026-08-05 (Live-Smoketest-Fund): ein nicht-kotierter Fonds hat weder
+        # ISIN noch Symbol -- Abgleich ueber den Namen, bewusst nur gegen
+        # ebenfalls nicht-kotierte Zeilen desselben Tenants.
+        query = query.filter(Product.product_name == value, Product.isin.is_(None), Product.symbol.is_(None))
+    else:
+        query = query.filter(getattr(Product, field) == value)
+    return query.order_by(Product.created_at, Product.id).first()
+
+
+def _import_target_collisions(resolved: dict[int, tuple[dict, str | None]]) -> dict[int, str]:
+    """Codex H-287 (B8): verschiedene Kennungen duerfen denselben
+    Katalogdatensatz nicht zweimal treffen (z. B. Zeile 1 mit ISIN + Symbol,
+    Zeile 2 nur mit demselben Symbol).
+
+    ``resolved``: Zeile -> (geprueftes Payload, ID des bestehenden Ziels oder
+    None). Zwei Zeilen kollidieren, wenn sie dasselbe bestehende Ziel haben
+    oder wenn der Suchschluessel der einen eine Kennung ist, die die andere
+    auf ihr Ziel schreibt. Die Regel haengt nicht von der Zeilenreihenfolge ab;
+    ALLE beteiligten Zeilen werden abgelehnt."""
+    groups: dict[tuple[str, str], set[int]] = {}
+    keys: dict[int, tuple[str, str]] = {}
+    for idx, (payload, target_id) in resolved.items():
+        keys[idx] = _import_lookup_key(payload)
+        if target_id is not None:
+            groups.setdefault(("target", target_id), set()).add(idx)
+        for identifier in _import_identifiers(payload) | {keys[idx]}:
+            groups.setdefault(identifier, set()).add(idx)
+    partners: dict[int, set[int]] = {}
+    reasons: dict[int, tuple[str, str]] = {}
+    for group_key, members in groups.items():
+        if len(members) < 2:
+            continue
+        # Eine gemeinsame Kennung zaehlt nur, wenn sie fuer mindestens eine
+        # der Zeilen der Suchschluessel ist (zwei Anteilsklassen mit gleichem
+        # Symbol und verschiedener ISIN bleiben zwei Produkte).
+        if group_key[0] != "target" and not any(keys[idx] == group_key for idx in members):
+            continue
+        for idx in members:
+            partners.setdefault(idx, set()).update(members)
+            reasons.setdefault(idx, group_key)
+    messages: dict[int, str] = {}
+    for idx, rows in partners.items():
+        kind, value = reasons[idx]
+        what = ("denselben bestehenden Katalogeintrag" if kind == "target"
+                else f"dasselbe Produkt ({_IMPORT_IDENTIFIER_LABELS[kind]}: {value})")
+        messages[idx] = (f"Die Zeilen {', '.join(map(str, sorted(rows)))} treffen {what}. Jedes Produkt darf in der "
+                         "Datei nur einmal enthalten sein; keine dieser Zeilen wurde übernommen.")
+    return messages
+
+
+# Codex H-287 (#1072 x #1073): Stammdaten, deren Aenderung an einem
+# bestehenden Produkt KEINE erneute Freigabe braucht (Bezeichnung, Herkunft und
+# Stichtag eines Belegs, interne Ordnungsnummern). Jedes andere geaenderte
+# Stammdatenfeld gilt als wesentliche Produktaenderung.
+_IMPORT_NON_MATERIAL_FIELDS = frozenset({
+    "product_name", "provider", "ter_source", "ter_as_of", "retrocession_source", "price_source", "nav_as_of",
+    "internal_product_id", "valor",
+})
+
+
+def _import_material_changes(existing: Product, columns: dict, explicit_fields: set[str]) -> list[str]:
+    return sorted(
+        field for field, value in columns.items()
+        if field in explicit_fields and value is not None and field not in _IMPORT_NON_MATERIAL_FIELDS
+        and getattr(existing, field, None) != value
+    )
 
 
 def _normalize_csv_import_row(raw: dict) -> dict:
     """CSV-Header werden case-insensitiv auf die ProductCreate-Feldnamen
-    gemappt; unbekannte Spalten (z.B. ein Spoofing-Versuch per
-    'tenant_id'-Spalte) werden stillschweigend verworfen -- dieselbe
+    gemappt. Unbekannte Spalten lehnt import_products_csv() vorab ab
+    (H285-12); hier werden sie weiterhin nie uebernommen (z.B. ein
+    Spoofing-Versuch per 'tenant_id'-Spalte) -- dieselbe
     Anti-Spoofing-Logik wie bei ProductCreate (siehe create_product),
     nur eine Ebene frueher. Leere Zellen werden zu None (sonst wuerde
     z.B. ein leeres ter_bps-Feld als leerer String statt als 'nicht
@@ -3327,10 +3476,14 @@ def _normalize_csv_import_row(raw: dict) -> dict:
             # siehe import_products_csv() -- trotzdem unterstuetzt).
             value = [part.strip() for part in value.replace(";", ",").split(",") if part.strip()]
         normalized[field] = value if value else None
+    format_errors = normalize_csv_import_formats(normalized)  # H285-12: 31.10.2026, 0.20%
+    if format_errors:
+        normalized[_IMPORT_FORMAT_ERRORS_KEY] = format_errors
     return normalized
 
 
-def _import_products(rows: list[dict], db: Session, current_user: User) -> ProductImportResponse:
+def _import_products(rows: list[dict], db: Session, current_user: User, *, dry_run: bool = False,
+                     all_or_nothing: bool = False) -> ProductImportResponse:
     """Gemeinsame Import-Logik fuer CSV- und JSON-Bulk-Import (Fondsuniversum,
     2026-08-05, User-Direktive: "Schnittstelle machen ... damit jedes
     Assetmanagement seine eigene Fonds der Software fuettern kann").
@@ -3353,6 +3506,11 @@ def _import_products(rows: list[dict], db: Session, current_user: User) -> Produ
       success) -- die Fehlermeldung landet stattdessen im Item-Report,
       damit ein Asset Manager mit 300 Fonds nicht wegen einer einzigen
       Tippfehler-Zeile neu anfangen muss.
+    - H285-09/12: ``dry_run`` prueft alle Zeilen und speichert nichts;
+      ``all_or_nothing`` speichert nur, wenn keine Zeile fehlerhaft ist.
+      Jede Zeile wird vollstaendig geprueft (Waehrung nach ISO 4217,
+      Anlagebaustein aus den Strategiebausteinen, Schluessel nur einmal je
+      Datei), bevor etwas geschrieben wird.
     """
     # CERT-PRODUCT-ELIGIBILITY-001 (2026-10-09): siehe create_product();
     # R7/F3: reauthor_tenant_product_rule_on_import fuer den Upsert-Pfad.
@@ -3364,52 +3522,49 @@ def _import_products(rows: list[dict], db: Session, current_user: User) -> Produ
     items: list[ProductImportResultItem] = []
     created = 0
     updated = 0
+    duplicates = _duplicate_import_rows(rows)
+    sub_classes = _canonical_sub_asset_classes(db)
+    failed_items: dict[int, ProductImportResultItem] = {}
+    prepared: dict[int, tuple] = {}
     for idx, raw in enumerate(rows, start=1):
+        raw = dict(raw)
         name_hint = str(raw.get("product_name") or "").strip() or None
+        row_errors = list(raw.pop(_IMPORT_FORMAT_ERRORS_KEY, None) or [])
+        body = None
         try:
             body = ProductCreate(**raw)
         except ValidationError as exc:
-            items.append(ProductImportResultItem(
-                row=idx, status="failed", product_name=name_hint,
-                error=_format_validation_error(exc),
-            ))
+            row_errors.append(_format_validation_error(exc))
+        sub_name = str(raw.get("sub_asset_class") or "").strip()
+        if sub_name:
+            allowed = sub_classes.get(_norm_text(raw.get("asset_class") or "").casefold(), {})
+            canonical = allowed.get(_norm_text(sub_name).casefold())
+            if canonical is None and allowed:
+                row_errors.append(
+                    f"sub_asset_class: «{sub_name}» ist kein Anlagebaustein der Anlageklasse "
+                    f"{raw.get('asset_class')}. Erlaubt: " + ", ".join(sorted(allowed.values())) + ".")
+            elif canonical is None and body is not None:
+                row_errors.append(f"sub_asset_class: «{sub_name}» ist kein bekannter Anlagebaustein.")
+        if idx in duplicates:
+            row_errors.append(duplicates[idx])
+        if row_errors or body is None:
+            failed_items[idx] = ProductImportResultItem(
+                row=idx, status="failed", product_name=name_hint, error="; ".join(row_errors),
+            )
             continue
         payload = body.model_dump()
+        if sub_name:
+            payload["sub_asset_class"] = canonical  # kanonische Schreibweise des Bausteins
         suitability = {k: payload.pop(k) for k in _PRODUCT_IMPORT_SUITABILITY_FIELDS}
-        existing = None
-        if payload.get("isin"):
-            existing = db.query(Product).filter(
-                Product.tenant_id == tenant_id, Product.isin == payload["isin"],
-                Product.deleted_at.is_(None),
-            ).first()
-        elif payload.get("symbol"):
-            existing = db.query(Product).filter(
-                Product.tenant_id == tenant_id, Product.symbol == payload["symbol"],
-                Product.deleted_at.is_(None),
-            ).first()
-        elif payload.get("internal_product_id"):
-            # Owner-Anforderung P1: eigener (nicht kotierter) Fonds ohne
-            # ISIN/Symbol -- Abgleich ueber die tenant-eindeutige interne ID.
-            existing = db.query(Product).filter(
-                Product.tenant_id == tenant_id,
-                Product.internal_product_id == payload["internal_product_id"],
-                Product.deleted_at.is_(None),
-            ).first()
-        else:
-            # 2026-08-05 (Live-Smoketest-Fund): ein nicht-kotierter Fonds hat
-            # weder ISIN noch Symbol als Abgleichs-Schluessel -- ohne diesen
-            # Fallback wuerde JEDER Re-Upload eines Private-Markets-Katalogs
-            # (genau die Fondsklasse, fuer die dieser Import extra gebaut
-            # wurde) den nicht-kotierten Fonds duplizieren statt zu
-            # aktualisieren. Name ist der einzig sinnvolle Ersatz-Schluessel;
-            # bewusst nur gegen ANDERE ebenfalls-nicht-kotierte Zeilen
-            # desselben Tenants gematcht, damit ein gleichnamiger, aber
-            # bereits kotierter Fonds nie versehentlich ueberschrieben wird.
-            existing = db.query(Product).filter(
-                Product.tenant_id == tenant_id, Product.product_name == payload["product_name"],
-                Product.isin.is_(None), Product.symbol.is_(None),
-                Product.deleted_at.is_(None),
-            ).first()
+        # Codex H-287 (B8): stabiles Ziel je Zeile VOR dem ersten Schreiben.
+        prepared[idx] = (body, payload, suitability, name_hint, _import_target(db, tenant_id, payload))
+    collisions = _import_target_collisions({
+        idx: (entry[1], entry[4].id if entry[4] is not None else None) for idx, entry in prepared.items()})
+    for idx, message in collisions.items():
+        failed_items[idx] = ProductImportResultItem(
+            row=idx, status="failed", product_name=prepared.pop(idx)[3], error=message)
+
+    def _apply_row(idx: int, body, payload: dict, suitability: dict, name_hint, existing) -> ProductImportResultItem:
         if existing is not None:
             # AUDIT-FIX Fondsuniversum R7/F3 (2026-11): nur explizit gelieferte,
             # nicht leere Felder ueberschreiben. Vorher setzte der Upsert JEDES
@@ -3419,22 +3574,26 @@ def _import_products(rows: list[dict], db: Session, current_user: User) -> Produ
             if payload.get("internal_product_id") and _internal_product_id_taken(
                 db, tenant_id, payload["internal_product_id"], exclude_product_id=existing.id,
             ):
-                items.append(ProductImportResultItem(
+                return ProductImportResultItem(
                     row=idx, status="failed", product_name=name_hint,
                     error=f"Interne Produkt-ID {payload['internal_product_id']} ist bereits vergeben.",
-                ))
-                continue
+                )
             merged_errors = _merged_master_data_errors(existing, {
                 field: value for field, value in payload.items()
                 if field in body.model_fields_set and value is not None
             })
             if merged_errors:
-                items.append(ProductImportResultItem(
+                return ProductImportResultItem(
                     row=idx, status="failed", product_name=name_hint,
                     error="; ".join(merged_errors),
-                ))
-                continue
-            for field, value in _product_master_data_columns(payload).items():
+                )
+            columns = _product_master_data_columns(payload)
+            # Codex H-287 (#1072 x #1073): eine wesentliche Stammdatenaenderung
+            # an einem bestehenden Produkt verlangt eine erneute
+            # Vier-Augen-Freigabe -- auch im Teilimport und auch, wenn die
+            # Eignungsfelder selbst gleich bleiben.
+            material_changes = _import_material_changes(existing, columns, set(body.model_fields_set))
+            for field, value in columns.items():
                 if field in body.model_fields_set and value is not None:
                     setattr(existing, field, value)
             existing.updated_at = now
@@ -3442,6 +3601,7 @@ def _import_products(rows: list[dict], db: Session, current_user: User) -> Produ
                 db, product=existing, jurisdiction=_product_rule_jurisdiction(existing),
                 created_by_user_id=current_user.id,
                 row={**payload, **suitability}, explicit_fields=set(body.model_fields_set), now=now,
+                force_reapproval=bool(material_changes),
             )
             # N-855-4: Zurueckziehen und neuer Entwurf je eigener Audit-Eintrag.
             for retired_id in retired_draft_ids:
@@ -3453,15 +3613,17 @@ def _import_products(rows: list[dict], db: Session, current_user: User) -> Produ
                 log(db, user_id=current_user.id, user_name=current_user.full_name,
                     table_name="product_eligibility_rules", record_id=eligibility_draft.id, action="CREATE",
                     new_value=(f"draft;reason=reimport_eligibility_change;product={existing.id};"
-                               f"supersedes={eligibility_draft.supersedes_id or ''}"))
-            items.append(ProductImportResultItem(
+                               f"supersedes={eligibility_draft.supersedes_id or ''}"
+                               + (f";material_fields={','.join(material_changes)}" if material_changes else "")))
+            note = ("Geaenderte Eignung als Entwurf angelegt; die bisherige Regel gilt bis zur "
+                    "Vier-Augen-Freigabe weiter." if eligibility_draft is not None else None)
+            if material_changes:
+                note = (f"Wesentliche Stammdaten geändert ({', '.join(material_changes)}): Das Produkt braucht eine "
+                        "erneute Vier-Augen-Freigabe (Entwurf offen); die bisherige Regel gilt bis dahin weiter.")
+            return ProductImportResultItem(
                 row=idx, status="updated", product_id=existing.id, product_name=existing.product_name,
-                eligibility_note=(
-                    "Geaenderte Eignung als Entwurf angelegt; die bisherige Regel gilt bis zur "
-                    "Vier-Augen-Freigabe weiter." if eligibility_draft is not None else None
-                ),
-            ))
-            updated += 1
+                eligibility_note=note,
+            )
         else:
             # 2026-08-05 (Live-Smoketest-Fund): products.isin ist GLOBAL
             # eindeutig (ux_products_isin_active, siehe create_product) --
@@ -3472,21 +3634,19 @@ def _import_products(rows: list[dict], db: Session, current_user: User) -> Produ
             # Ende des gesamten Batches passiert) den KOMPLETTEN Import
             # ruinieren statt nur diese eine Zeile als Fehler zu melden.
             if _internal_product_id_taken(db, tenant_id, payload.get("internal_product_id")):
-                items.append(ProductImportResultItem(
+                return ProductImportResultItem(
                     row=idx, status="failed", product_name=name_hint,
                     error=f"Interne Produkt-ID {payload['internal_product_id']} ist bereits vergeben.",
-                ))
-                continue
+                )
             if payload.get("isin"):
                 global_conflict = db.query(Product).filter(
                     Product.isin == payload["isin"], Product.deleted_at.is_(None),
                 ).first()
                 if global_conflict is not None:
-                    items.append(ProductImportResultItem(
+                    return ProductImportResultItem(
                         row=idx, status="failed", product_name=name_hint,
                         error=f"ISIN {payload['isin']} ist bereits einem Fonds zugeordnet.",
-                    ))
-                    continue
+                    )
             product = Product(
                 id=new_uuid(), is_active=1, tenant_id=tenant_id,
                 created_at=now, updated_at=now, **_product_master_data_columns(payload),
@@ -3510,22 +3670,83 @@ def _import_products(rows: list[dict], db: Session, current_user: User) -> Produ
                 requires_override=suitability["suitability_requires_override"],
                 now=now,
             )
-            items.append(ProductImportResultItem(
+            return ProductImportResultItem(
                 row=idx, status="created", product_id=product.id, product_name=product.product_name,
-            ))
-            created += 1
-    if created or updated:
+            )
+
+    if db.get_bind().dialect.name == "sqlite":
+        # SQLite-Treiber eroeffnen die Transaktion erst mit der ersten
+        # Schreibanweisung. Ohne offene Transaktion wuerde die Freigabe des
+        # ersten Savepoints dessen Zeile sofort festschreiben -- Probelauf und
+        # "alles oder nichts" koennten sie nicht mehr verwerfen. Eine
+        # Schreibanweisung ohne Treffer eroeffnet die Transaktion vorab.
+        db.execute(text("UPDATE products SET updated_at = updated_at WHERE 1 = 0"))
+    for idx in range(1, len(rows) + 1):
+        if idx in failed_items:
+            items.append(failed_items[idx])
+            continue
+        body, payload, suitability, name_hint, existing = prepared[idx]
+        # Codex H-287 (B8): jede Zeile in ihrem eigenen Savepoint. Ein
+        # Datenbankfehler (z. B. ein gleichzeitig angelegtes Produkt mit
+        # derselben Kennung) verwirft nur diese Zeile; die Vorabpruefung
+        # ersetzt keine Transaktionsgrenze.
+        savepoint = db.begin_nested()
+        try:
+            item = _apply_row(idx, body, payload, suitability, name_hint, existing)
+            if item.status == "failed":
+                savepoint.rollback()
+            else:
+                db.flush()
+                savepoint.commit()
+        except IntegrityError as exc:
+            savepoint.rollback()
+            item = ProductImportResultItem(
+                row=idx, status="failed", product_name=name_hint,
+                error=("Ein Wert liegt ausserhalb des zulässigen Wertebereichs."
+                       if is_check_constraint_violation(exc)
+                       else "Die Zeile widerspricht einem bereits vorhandenen Produkt (Kennung schon vergeben); "
+                            "sie wurde nicht übernommen."),
+            )
+        items.append(item)
+        created += item.status == "created"
+        updated += item.status == "updated"
+    failed = len(rows) - created - updated
+    written = bool(created or updated) and not dry_run and not (all_or_nothing and failed)
+    if written:
         log(db, user_id=current_user.id, user_name=current_user.full_name,
             table_name="products", record_id="bulk-import", action="CREATE",
             new_value=f"{created} erstellt, {updated} aktualisiert")
         db.commit()
-    failed = len(rows) - created - updated
-    return ProductImportResponse(processed=len(rows), created=created, updated=updated, failed=failed, items=items)
+    else:
+        # Probelauf bzw. "alles oder nichts" mit Fehlern: jede geflushte Zeile verwerfen.
+        db.rollback()
+        for item in items:
+            item.product_id = None if item.status == "created" else item.product_id
+    return ProductImportResponse(processed=len(rows), created=created, updated=updated, failed=failed, items=items,
+                                 dry_run=dry_run, all_or_nothing=all_or_nothing, written=written)
+
+
+_IMPORT_DRY_RUN_DOC = ("Probelauf: alle Zeilen werden vollständig geprüft, es wird nichts gespeichert "
+                       "(Antwort 200 mit dry_run=true, written=false).")
+_IMPORT_ALL_OR_NOTHING_DOC = ("Alles oder nichts: gespeichert wird nur, wenn keine Zeile fehlerhaft ist "
+                              "(sonst Antwort 200 mit written=false). Standard: fehlerfreie Zeilen werden "
+                              "importiert, fehlerhafte je Zeile gemeldet.")
+
+
+def _import_result(response: Response | None, result: ProductImportResponse) -> ProductImportResponse:
+    """201 nur, wenn gespeichert wurde oder nichts zu speichern war (bisheriges
+    Verhalten); Probelauf und verworfener Alles-oder-nichts-Import antworten 200."""
+    if response is not None and (result.dry_run or (result.all_or_nothing and not result.written and result.failed)):
+        response.status_code = 200
+    return result
 
 
 @products_router.post("/import", response_model=ProductImportResponse, status_code=201)
 def import_products_bulk(
     body: ProductBulkImportRequest,
+    dry_run: bool = Query(default=False, description=_IMPORT_DRY_RUN_DOC),
+    all_or_nothing: bool = Query(default=False, description=_IMPORT_ALL_OR_NOTHING_DOC),
+    response: Response = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_admin),
 ):
@@ -3539,12 +3760,16 @@ def import_products_bulk(
     # R7/F3: exclude_unset, damit _import_products nicht gelieferte Felder
     # von gelieferten unterscheiden kann (Upsert ueberschreibt nur diese).
     rows = [p.model_dump(exclude_unset=True) for p in body.products]
-    return _import_products(rows, db, current_user)
+    return _import_result(response, _import_products(
+        rows, db, current_user, dry_run=dry_run, all_or_nothing=all_or_nothing))
 
 
 @products_router.post("/import/csv", response_model=ProductImportResponse, status_code=201)
 def import_products_csv(
     file: UploadFile = File(...),
+    dry_run: bool = Query(default=False, description=_IMPORT_DRY_RUN_DOC),
+    all_or_nothing: bool = Query(default=False, description=_IMPORT_ALL_OR_NOTHING_DOC),
+    response: Response = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_admin),
 ):
@@ -3583,15 +3808,19 @@ def import_products_csv(
     reader = csv.DictReader(io.StringIO(text_content), dialect=dialect)
     if not reader.fieldnames:
         raise HTTPException(status_code=422, detail="CSV-Datei hat keine Kopfzeile")
+    unknown_columns = _unknown_csv_columns_detail(reader.fieldnames)
+    if unknown_columns:
+        raise HTTPException(status_code=422, detail=unknown_columns)
     rows = [_normalize_csv_import_row(raw) for raw in reader]
     if not rows:
-        raise HTTPException(status_code=422, detail="CSV-Datei enthaelt keine Datenzeilen")
+        raise HTTPException(status_code=422, detail="CSV-Datei enthält keine Datenzeilen")
     if len(rows) > _PRODUCT_IMPORT_MAX_ROWS:
         raise HTTPException(
             status_code=422,
             detail=f"Maximal {_PRODUCT_IMPORT_MAX_ROWS} Fonds pro Import (erhalten: {len(rows)})",
         )
-    return _import_products(rows, db, current_user)
+    return _import_result(response, _import_products(
+        rows, db, current_user, dry_run=dry_run, all_or_nothing=all_or_nothing))
 
 
 @products_router.get("/import/csv/template")
@@ -3610,10 +3839,10 @@ def download_products_csv_template(
     # (= unbekannt; das Produkt gilt dann NICHT als retrozessionsfrei).
     example_listed = (
         "Global Equity UCITS ETF,Beispiel Asset Management,Fonds,Aktien,"
-        "Global,CHF,ZZEXAMPLE019,GEQC,25,8,AA,daily,"
+        "Aktien Global,CHF,ZZEXAMPLE019,GEQC,25,8,AA,daily,"
         "4,10,investment_advice;portfolio_management,false,false,false,2500,"
         "720,PAB,,"
-        "IE,ja,CHF,Basisinformationsblatt,2026-01-31,0,Bestaetigung Anbieter,nein,"
+        "IE,ja,CHF,Basisinformationsblatt,2026-01-31,0,Bestätigung Anbieter,nein,"
         "accumulating,,,"
         "listed,,market,daily,,,,,"
     )
@@ -3624,7 +3853,7 @@ def download_products_csv_template(
         ",,,"
         "CH,nein,,Factsheet,2026-01-31,,,ja,"
         "accumulating,,10000000,"
-        "unlisted,PM-ANST-01,manual_nav,quarterly,2026-09-30,30,90,ja,Ruecknahmen je Quartal begrenzbar"
+        "unlisted,PM-ANST-01,manual_nav,quarterly,2026-09-30,30,90,ja,Rücknahmen je Quartal begrenzbar"
     )
     csv_content = "\n".join([header, example_listed, example_unlisted]) + "\n"
     return Response(

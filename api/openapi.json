@@ -19859,9 +19859,19 @@
       },
       "ProductImportResponse": {
         "properties": {
+          "all_or_nothing": {
+            "default": false,
+            "title": "All Or Nothing",
+            "type": "boolean"
+          },
           "created": {
             "title": "Created",
             "type": "integer"
+          },
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
           },
           "failed": {
             "title": "Failed",
@@ -19881,6 +19891,11 @@
           "updated": {
             "title": "Updated",
             "type": "integer"
+          },
+          "written": {
+            "default": true,
+            "title": "Written",
+            "type": "boolean"
           }
         },
         "required": [
@@ -53050,6 +53065,32 @@
       "post": {
         "description": "Fondsuniversum Bulk-API-Import: fuer externe Asset-Manager-Systeme,\ndie ihren Fondskatalog programmatisch pushen wollen. Nutzt dieselbe\nBearer-Token-Authentifizierung wie jeder andere Endpoint (kein\nseparates API-Key-System noetig) -- ein Asset Manager erhaelt einen\nTenant-User-Account, meldet sich ueber POST /auth/login an und ruft\ndiesen Endpoint mit dem erhaltenen Token auf. Siehe _import_products\nfuer die Upsert-/Isolationslogik.",
         "operationId": "import_products_bulk_products_import_post",
+        "parameters": [
+          {
+            "description": "Probelauf: alle Zeilen werden vollständig geprüft, es wird nichts gespeichert (Antwort 200 mit dry_run=true, written=false).",
+            "in": "query",
+            "name": "dry_run",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Probelauf: alle Zeilen werden vollständig geprüft, es wird nichts gespeichert (Antwort 200 mit dry_run=true, written=false).",
+              "title": "Dry Run",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Alles oder nichts: gespeichert wird nur, wenn keine Zeile fehlerhaft ist (sonst Antwort 200 mit written=false). Standard: fehlerfreie Zeilen werden importiert, fehlerhafte je Zeile gemeldet.",
+            "in": "query",
+            "name": "all_or_nothing",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Alles oder nichts: gespeichert wird nur, wenn keine Zeile fehlerhaft ist (sonst Antwort 200 mit written=false). Standard: fehlerfreie Zeilen werden importiert, fehlerhafte je Zeile gemeldet.",
+              "title": "All Or Nothing",
+              "type": "boolean"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -53097,6 +53138,32 @@
       "post": {
         "description": "Fondsuniversum CSV-Import: erlaubt einem Asset Manager, seinen\nFondskatalog per Datei-Upload statt Einzel-Erfassung einzuspielen.\nSpalten-Reihenfolge ist egal (Header-basiertes Mapping), Trennzeichen\nwird automatisch erkannt (Komma oder Semikolon -- Schweizer/deutsches\nExcel exportiert standardmaessig mit Semikolon). Siehe\n/products/import/csv/template fuer die erwarteten Spaltennamen.",
         "operationId": "import_products_csv_products_import_csv_post",
+        "parameters": [
+          {
+            "description": "Probelauf: alle Zeilen werden vollständig geprüft, es wird nichts gespeichert (Antwort 200 mit dry_run=true, written=false).",
+            "in": "query",
+            "name": "dry_run",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Probelauf: alle Zeilen werden vollständig geprüft, es wird nichts gespeichert (Antwort 200 mit dry_run=true, written=false).",
+              "title": "Dry Run",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Alles oder nichts: gespeichert wird nur, wenn keine Zeile fehlerhaft ist (sonst Antwort 200 mit written=false). Standard: fehlerfreie Zeilen werden importiert, fehlerhafte je Zeile gemeldet.",
+            "in": "query",
+            "name": "all_or_nothing",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Alles oder nichts: gespeichert wird nur, wenn keine Zeile fehlerhaft ist (sonst Antwort 200 mit written=false). Standard: fehlerfreie Zeilen werden importiert, fehlerhafte je Zeile gemeldet.",
+              "title": "All Or Nothing",
+              "type": "boolean"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "multipart/form-data": {

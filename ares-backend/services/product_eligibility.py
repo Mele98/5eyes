@@ -672,6 +672,7 @@ def reauthor_tenant_product_rule_on_import(
     row: dict,
     explicit_fields: set[str],
     now: str | None = None,
+    force_reapproval: bool = False,
 ) -> tuple[ProductEligibilityRule | None, list[str]]:
     """AUDIT-FIX Fondsuniversum R7/F3 (2026-11): ein Re-Import (Upsert) hat
     die Eignungsfelder bisher still verworfen -- eine verschaerfte Eignung im
@@ -686,7 +687,12 @@ def reauthor_tenant_product_rule_on_import(
     offener, noch nie wirksamer Vorgaenger-Entwurf wird zurueckgezogen.
     Nicht gelieferte bzw. leere Eignungsfelder gelten als "unveraendert".
     Gibt (neuer Entwurf oder None, IDs der zurueckgezogenen Entwuerfe)
-    zurueck; der Aufrufer protokolliert beides im Audit-Log (N-855-4)."""
+    zurueck; der Aufrufer protokolliert beides im Audit-Log (N-855-4).
+
+    ``force_reapproval`` (Codex H-287): der Import hat wesentliche Stammdaten
+    des Produkts geaendert. Gibt es keinen offenen Entwurf, entsteht auch bei
+    unveraenderter Eignung ein Entwurf, der die freigegebene Regel abloest --
+    die Aenderung bleibt nicht ohne nachtraegliche Vier-Augen-Freigabe."""
     rules = (
         db.query(ProductEligibilityRule)
         .filter(
@@ -713,7 +719,7 @@ def reauthor_tenant_product_rule_on_import(
         desired["service_modes"] = []
     elif not desired["service_modes"]:
         desired["service_modes"] = sorted(row.get("suitability_service_modes") or [])
-    if current is not None and desired == current:
+    if current is not None and desired == current and not (force_reapproval and not drafts):
         return None, []
     for draft in drafts:
         draft.status = "retired"
