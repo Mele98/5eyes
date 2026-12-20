@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, asdict
-from typing import Optional
+from typing import ClassVar, Optional
 
 from core.property_gate import mortgage_projection_enabled, mortgages_without_interest_rate
 from core.reason_codes import DomainError, ReasonCode
@@ -503,17 +503,13 @@ def derive_tax_cashflow(mandate, total_wealth_rappen: int) -> list[DerivedCashfl
         return []
     # Resolve the activated tax basis before wealth-dependent early returns.
     # Zero wealth must not hide a persisted, unusable opt-in configuration.
-    from services.portfolio_engine_optimizer_integration import _build_tax_solver_kwargs
-
-    tax_kwargs = _build_tax_solver_kwargs(mandate)
+    tax_kwargs = _mandate_tax_kwargs(mandate)
     wealth = int(total_wealth_rappen or 0)
     if wealth <= 0:
         return []
     regime = tax_kwargs.get("tax_regime")
     if regime is None or not getattr(regime, "supports_wealth_tax", False):
         return []
-    from services.tax.base import TaxContext
-
     # TAX-CONTEXT-PARITY-001: mirror ALL context fields the solver path
     # (services.optimizer.scenario_engine) derives from the same tax_kwargs,
     # not just calendar_year -- the docstring above promises this path and
@@ -522,7 +518,7 @@ def derive_tax_cashflow(mandate, total_wealth_rappen: int) -> list[DerivedCashfl
     # shipped regime currently branches on them, but leaving them at their
     # dataclass defaults here would silently diverge the moment one does.
     mandate_age_at_start = tax_kwargs.get("mandate_age_at_start")
-    ctx = TaxContext(
+    ctx = _tax_context(
         year_index=0,
         calendar_year=int(tax_kwargs.get("base_calendar_year", 0)) or 2026,
         wealth_rappen=float(wealth),
@@ -550,3 +546,293 @@ def derive_tax_cashflow(mandate, total_wealth_rappen: int) -> list[DerivedCashfl
             "Kann von der tatsaechlichen Steuerrechnung abweichen."
         ),
     )]
+
+
+def _mandate_tax_kwargs(mandate) -> dict:
+    """Die EINE Steuerbasis des Mandats -- derselbe Resolver wie der Solver
+    (``_build_tax_solver_kwargs``; fail-closed bei nicht aufloesbarer Basis)."""
+    from services.portfolio_engine_optimizer_integration import _build_tax_solver_kwargs
+
+    return _build_tax_solver_kwargs(mandate)
+
+
+def _tax_context(**fields):
+    from services.tax.base import TaxContext
+
+    return TaxContext(**fields)
+
+
+@dataclass(frozen=True)
+class ReportWealthTaxContract:
+    """A-4 (H-283 §3): EIN Steuervertrag fuer Optimierer und Berichts-MC.
+
+    Der Optimierer (``scenario_engine.simulate_wealth_paths``) zieht je Jahr
+    nach dem Wachstum und vor dem Cashflow die Dividendensteuer auf den
+    Ertragsanteil und die Vermoegenssteuer auf das positive Pfadvermoegen ab
+    und ersetzt dafuer die statische Steuerschaetzung im Cashflow
+    (``derive_tax_cashflow``) fuer das simulierte Vermoegen. Die
+    Berichtssimulation (``_run_allocation_monte_carlo``) rechnete bisher ohne
+    diese Steuer: Allokation nach Steuern gewaehlt, Erfolgsquote, Deckungsgrad,
+    Faecher und Verzehr vor Steuern ausgewiesen.
+
+    Dieser Vertrag traegt dieselbe Regime-Instanz und dieselben
+    ``TaxContext``-Felder wie der Solver (``year_index = t``,
+    ``calendar_year = base_calendar_year + t``, ``age = Alter_0 + t``,
+    ``is_retired`` je Jahr nach ``retirement_status_series``) sowie die
+    statischen Steuerscheiben, die der dynamische Abzug je Pfadfamilie
+    ersetzt:
+
+    * ``target_replaced_tax_series_rappen`` -- SOLL-Pfad: dieselbe Scheibe wie
+      in der Solver-Serie (investierbares Beratungsvermoegen, ohne externe
+      Reserve; TAX-DEDUP-CLAMP-001 auf das Gesamtvermoegen begrenzt);
+    * ``current_replaced_tax_series_rappen`` -- IST-Pfad: Scheibe auf dem
+      gesamten Beratungsvermoegen (der IST-Pfad simuliert auch die Reserve).
+
+    Die Steuer auf nicht simuliertes (externes) Vermoegen bleibt genau wie im
+    Solver als Cashflow stehen.
+
+    Reservekonto (Auflage Abnahme 15.12.): die externe Reserve ``E`` liegt
+    neben dem SOLL-Pfad (``A - E`` investiert), ist aber Kundengeld und im
+    IST-Pfad mitsimuliert und mitversteuert. Fuer den SOLL-Pfad gilt deshalb
+    dieselbe Steuerbasis: die statische Scheibe wird wie im IST fuer das ganze
+    Beratungsvermoegen ersetzt, und die Vermoegenssteuer auf den Kontostand
+    (``reserve_account_tax_rappen``) geht als Abfluss zulasten des
+    investierten Pfads -- siehe ``replaced_tax_rappen(reserve_rappen=...)``.
+    Vorher blieb das Reservekonto ohne aktivierte Steuerschaetzung im
+    Cashflow unversteuert (ZH 35 bps, 200'000 Reserve: SOLL 997'200 gegen
+    IST 996'500 nach einem Jahr).
+
+    Satz-Naeherung: der Solver bestimmt je Jahr EINEN Satz am Median der
+    positiven Pfade (``tax_mode="median"``, Performance-Vereinfachung fuer
+    zehntausende Zielfunktions-Auswertungen); der Bericht bestimmt den Satz
+    je Pfad am eigenen Pfadvermoegen (exakt, ~1.6 us je Aufruf). Fuer die
+    ausgelieferten Pauschal-Regime (CH-Kantone, DE, Generic) ist der Satz
+    vermoegensunabhaengig -- beide Wege sind dann identisch.
+
+    Progressives Regime (Auflage Codex H-284 / H-287, A-9): haengt der Satz
+    vom Vermoegen ab, weichen Median und Quantile des Berichts von der
+    Steuerrechnung des Solvers ab. Der Vertrag weist das dann NICHT als
+    solveridentisch aus: ``rate_is_wealth_independent()`` prueft das Regime
+    selbst (kein Vertrauen in einen Klassennamen), ``basis_id()`` traegt den
+    Zusatz ``_rate_differs_from_optimizer`` und ``disclosure()`` nennt die
+    Abweichung statt «mit derselben Steuerbasis». Ein gemeinsames Verfahren
+    fuer progressive Tarife ist nicht vereinbart.
+    """
+
+    tax_regime: object
+    base_calendar_year: int
+    mandate_age_at_start: int | None
+    is_retired_series: tuple[bool, ...]
+    target_replaced_tax_series_rappen: tuple[int, ...]
+    current_replaced_tax_series_rappen: tuple[int, ...]
+    # Dividendenrendite je Bucket in bps -- nur wenn der Solver-Kontext sie
+    # fuehrt (heute setzt der Produktionspfad keine, dann None).
+    dividend_yield_bps_per_bucket: tuple[tuple[str, float], ...] | None = None
+
+    def tax_context(self, year_index: int, wealth_rappen: float):
+        series = self.is_retired_series
+        retired = bool(series[min(max(0, int(year_index)), len(series) - 1)]) if series else False
+        return _tax_context(
+            year_index=int(year_index),
+            calendar_year=int(self.base_calendar_year) + int(year_index),
+            wealth_rappen=float(wealth_rappen),
+            age=(
+                int(self.mandate_age_at_start) + int(year_index)
+                if self.mandate_age_at_start is not None else None
+            ),
+            is_retired=retired,
+        )
+
+    def replaced_tax_rappen(self, year_index: int, *, current: bool, reserve_rappen: int = 0) -> int:
+        """Was der Pfad im Jahr ``year_index`` vom Cashflow abzieht
+        (``Cashflow - Rueckgabe``): die ersetzte statische Scheibe (negativ,
+        wird also zurueckgegeben).
+
+        ``reserve_rappen`` > 0 (nur SOLL: Kontostand des Reservekontos zu
+        Jahresbeginn): Steuerbasis wie im IST -- die Scheibe des ganzen
+        Beratungsvermoegens wird ersetzt und die Vermoegenssteuer auf den
+        Kontostand kommt als Abfluss dazu. Ohne Reservekonto unveraendert."""
+        if not current and int(reserve_rappen or 0) > 0:
+            return self.replaced_tax_rappen(year_index, current=True) + (
+                self.reserve_account_tax_rappen(year_index, reserve_rappen)
+            )
+        series = (
+            self.current_replaced_tax_series_rappen if current
+            else self.target_replaced_tax_series_rappen
+        )
+        return int(series[year_index]) if 0 <= year_index < len(series) else 0
+
+    def reserve_account_tax_rappen(self, year_index: int, reserve_rappen: int) -> int:
+        """Vermoegenssteuer des Jahres ``year_index`` auf den Kontostand des
+        Reservekontos (Bargeld ohne Ertrag: keine Dividendensteuer)."""
+        return reserve_account_wealth_tax_rappen(
+            self.tax_regime, self.tax_context(year_index, max(0, int(reserve_rappen or 0))), reserve_rappen,
+        )
+
+    def annual_tax_rappen(self, year_index: int, bucket_values: dict, wealth_rappen: float) -> float:
+        """Steuer eines Pfads im Jahr ``year_index`` (Wachstum schon gebucht,
+        Cashflow noch nicht), Reihenfolge wie im Solver: Dividendensteuer auf
+        den Ertragsanteil, dann Vermoegenssteuer auf das Vermoegen danach.
+        Nur positives Vermoegen wird besteuert."""
+        wealth = float(wealth_rappen)
+        if wealth <= 0:
+            return 0.0
+        regime = self.tax_regime
+        remaining = wealth
+        if self.dividend_yield_bps_per_bucket:
+            gross = float(sum(max(0, int(v)) for v in bucket_values.values()))
+            yields = dict(self.dividend_yield_bps_per_bucket)
+            weighted_yield_bps = (
+                sum(max(0, int(bucket_values.get(k, 0))) * float(y) for k, y in yields.items()) / gross
+                if gross > 0 else 0.0
+            )
+            if weighted_yield_bps > 0:
+                ctx = self.tax_context(year_index, remaining)
+                income = remaining * weighted_yield_bps / 10000.0
+                div_bps = float(regime.dividend_tax(ctx, income).effective_bps)
+                remaining *= 1.0 - (div_bps * weighted_yield_bps / 10000.0) / 10000.0
+        if getattr(regime, "supports_wealth_tax", False):
+            rate_bps = float(regime.annual_wealth_tax(self.tax_context(year_index, remaining)).effective_bps)
+            if rate_bps > 0:
+                remaining *= 1.0 - rate_bps / 10000.0
+        return wealth - remaining
+
+    # Probe-Vermoegen (Rappen) fuer ``rate_is_wealth_independent``: 100'000,
+    # 1 Mio., 10 Mio., 100 Mio., 1 Mrd. -- der Bereich, in dem ein Tarif
+    # Stufen haben kann.
+    _RATE_PROBE_WEALTH_RAPPEN: ClassVar[tuple[int, ...]] = (
+        10_000_000, 100_000_000, 1_000_000_000, 10_000_000_000, 100_000_000_000,
+    )
+
+    def rate_is_wealth_independent(self) -> bool:
+        """Ist der Vermoegenssteuersatz des Regimes in jedem Jahr des Vertrags
+        vom Vermoegen unabhaengig (Pauschalsatz)? Nur dann rechnen Bericht
+        (Satz je Pfad) und Solver (ein Satz am Median) dieselbe Steuer.
+
+        Geprueft am Regime selbst, je Jahr der Ruhestandsserie bzw. der
+        Steuerscheiben, an fuenf Vermoegen. Jeder Fehler der Probe und jede
+        Abweichung heisst ``False`` (fail-closed: keine Identitaetsaussage)."""
+        regime = self.tax_regime
+        if not getattr(regime, "supports_wealth_tax", False):
+            return True
+        years = max(
+            1, len(self.is_retired_series),
+            len(self.target_replaced_tax_series_rappen), len(self.current_replaced_tax_series_rappen),
+        )
+        try:
+            for year_index in range(years):
+                rates = {
+                    round(float(regime.annual_wealth_tax(self.tax_context(year_index, wealth)).effective_bps), 9)
+                    for wealth in self._RATE_PROBE_WEALTH_RAPPEN
+                }
+                if len(rates) != 1:
+                    return False
+        except Exception:  # noqa: BLE001 -- unpruefbar ist nicht identisch
+            return False
+        return True
+
+    def basis_id(self) -> str:
+        base = f"per_path_rate_{type(self.tax_regime).__name__}"
+        return base if self.rate_is_wealth_independent() else f"{base}_rate_differs_from_optimizer"
+
+    def disclosure(self) -> str:
+        # Steuersitz-Kennung und Pauschalsatz statt display_name (der ist
+        # ASCII-transkribiert, z. B. "Zuerich", und gehoert nicht in Kundentext).
+        regime_id = str(getattr(self.tax_regime, "id", "") or "")
+        rate = getattr(self.tax_regime, "wealth_tax_bps_pa", None)
+        detail = ", ".join(
+            part for part in (
+                regime_id,
+                f"{float(rate) / 100:.2f} % p. a." if isinstance(rate, (int, float)) and rate > 0 else "",
+            ) if part
+        )
+        head = (
+            "Erfolgsquoten, Deckungsgrad, Vermögensfächer und Verzehr der "
+            "Pfadsimulation verstehen sich nach der modellierten "
+            f"Vermögenssteuer{f' ({detail})' if detail else ''}: sie wird jedes "
+            "Jahr nach der Wertentwicklung auf dem positiven Vermögen des "
+            "jeweiligen Pfads abgezogen"
+        )
+        tail = " Die Steuer auf Vermögen ausserhalb der Simulation bleibt als Ausgabe im Cashflow."
+        if self.rate_is_wealth_independent():
+            return f"{head} – mit derselben Steuerbasis, unter der die Strategie optimiert wurde.{tail}"
+        # Progressiver Tarif: keine Identitaetsaussage (Auflage Codex, A-9).
+        return (
+            f"{head}. Der Steuersatz dieses Tarifs hängt vom Vermögen ab: die "
+            "Pfadsimulation bestimmt ihn je Pfad, die Optimierung der Strategie "
+            "je Jahr einheitlich am mittleren Pfad. Die Steuerrechnung der "
+            "Pfadsimulation ist deshalb nicht mit jener der Optimierung "
+            "identisch; Median und Bandbreiten können abweichen."
+            f"{tail}"
+        )
+
+
+def reserve_account_wealth_tax_rappen(tax_regime, tax_context, reserve_rappen: int) -> int:
+    """Vermoegenssteuer auf den Kontostand des externen Reservekontos.
+
+    EINE Rechnung fuer Berichtssimulation, deterministische Projektion und
+    Optimierer: Satz des Regimes im gegebenen ``TaxContext`` mal Kontostand,
+    kaufmaennisch auf Rappen gerundet. Der Satz wird am Kontostand selbst
+    bestimmt; fuer die ausgelieferten Pauschal-Regime ist er
+    vermoegensunabhaengig (siehe ``ReportWealthTaxContract``)."""
+    reserve = max(0, int(reserve_rappen or 0))
+    if reserve <= 0 or tax_regime is None or not getattr(tax_regime, "supports_wealth_tax", False):
+        return 0
+    rate_bps = float(tax_regime.annual_wealth_tax(tax_context).effective_bps)
+    return int(round(reserve * rate_bps / 10000.0)) if rate_bps > 0 else 0
+
+
+def report_wealth_tax_contract(
+    mandate,
+    *,
+    target_replaced_tax_series_rappen,
+    current_replaced_tax_series_rappen,
+) -> ReportWealthTaxContract | None:
+    """Steuervertrag der Berichtssimulation aus derselben Steuerbasis wie der
+    Solver (``_build_tax_solver_kwargs``); ``None`` ohne effektive Steuer --
+    dann rechnet die Berichtssimulation bitidentisch wie bisher.
+
+    Die Scheiben sind die Serien, die der Aufrufer schon fuer den Solver
+    gerechnet hat (``_project_estimated_wealth_tax_cashflow``); ``None`` heisst
+    keine Scheibe (Steuerschaetzung im Cashflow nicht aktiviert).
+    """
+    if mandate is None:
+        return None
+    tax_kwargs = _mandate_tax_kwargs(mandate)
+    regime = tax_kwargs.get("tax_regime")
+    dividend_yields = tax_kwargs.get("dividend_yield_bps_per_bucket")
+    has_dividend_yields = bool(
+        dividend_yields is not None and any(float(v or 0) != 0.0 for v in dividend_yields)
+    )
+    if regime is None or not (getattr(regime, "supports_wealth_tax", False) or has_dividend_yields):
+        return None
+    target_slice = tuple(int(v) for v in (target_replaced_tax_series_rappen or ()))
+    current_slice = tuple(int(v) for v in (current_replaced_tax_series_rappen or ()))
+    horizon = max(len(target_slice), len(current_slice))
+    base_year = int(tax_kwargs.get("base_calendar_year", 2026))
+    retirement_year = tax_kwargs.get("retirement_calendar_year")
+    # Solver: build_optimizer_context -> retirement_status_series(base, H,
+    # Pensionierungsjahr); ohne Pensionierungsjahr der statische Startstatus.
+    # Gleiche Regel ``base + t >= Pensionierungsjahr`` (Paritaetstest
+    # test_a4_report_tax_parity). Laenge mindestens 1 -- jenseits der Serie
+    # gilt wie in ``is_retired_in_year`` der letzte Wert.
+    if retirement_year is not None:
+        retired_series = tuple(
+            base_year + t >= int(retirement_year) for t in range(max(1, horizon))
+        )
+    else:
+        retired_series = (bool(tax_kwargs.get("is_retired", False)),)
+    age = tax_kwargs.get("mandate_age_at_start")
+    return ReportWealthTaxContract(
+        tax_regime=regime,
+        base_calendar_year=base_year,
+        mandate_age_at_start=int(age) if age is not None else None,
+        is_retired_series=retired_series,
+        target_replaced_tax_series_rappen=target_slice,
+        current_replaced_tax_series_rappen=current_slice,
+        dividend_yield_bps_per_bucket=(
+            tuple(zip(("equities", "bonds", "real_estate", "alternatives", "liquidity"),
+                      (float(v) for v in dividend_yields)))
+            if has_dividend_yields else None
+        ),
+    )
