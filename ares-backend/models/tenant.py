@@ -54,6 +54,10 @@ ALLOWED_LICENSE_STATUS = (
 
 # Default-Tenant-Marker (verwendet in Tier 1 + 3 — single-Row-Setup)
 DEFAULT_TENANT_ID = "main"
+# K-25c / S14-02 (Codex H-287): Ares kennt KEINEN MWST-Satz. Der Satz ist ein
+# Wert der Firma und wird nur gespeichert, wenn ihn ein Admin ausdruecklich
+# erfasst (``vat_rate_bps``); es gibt keinen eingebauten Landes- oder
+# Normalsatz und keinen Vorschlag, der ohne Eingabe uebernommen wuerde.
 
 # Presentation-Mode (HUD-Polish, 2026-08-02): rein UI-seitige "Maske" der
 # App -- Wealthmanagement zeigt zusaetzliche Depotueberwachungs-Funktionen
@@ -156,6 +160,12 @@ class Tenant(Base):
     # Zeitpunkt genau ein aktiver Benutzer mit Publish-Recht existiert -- ist
     # eine Einzelfreigabe der Allokations-Publikation zulaessig.
     single_person_firm = Column(Integer, nullable=False, default=0, server_default=text("0"))
+    # K-25c: MWST-Status der Firma (Admin-Einstellung, auditiert). Default 0 =
+    # nicht steuerpflichtig -> der Kostenausweis zeigt keine MWST-Zeile. Der
+    # Satz in Basispunkten ist nur bei vat_liable=1 gesetzt und stammt immer
+    # aus einer ausdruecklichen Admin-Eingabe (S14-02).
+    vat_liable = Column(Integer, nullable=False, default=0, server_default=text("0"))
+    vat_rate_bps = Column(Integer)
 
     is_active = Column(Integer, nullable=False, default=1)
     created_at = Column(String, nullable=False)

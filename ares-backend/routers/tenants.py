@@ -233,6 +233,47 @@ def _single_person_firm_change(db: Session, tenant: Tenant, updates: dict) -> tu
     return (old, new) if old != new else None
 
 
+def _apply_vat_setting(db: Session, user: User, tenant: Tenant, request: Request, updates: dict) -> None:
+    """K-25c: MWST-Status der Firma setzen (auditiert, alt -> neu).
+
+    Nicht steuerpflichtig -> kein Satz. Steuerpflichtig: der Satz kommt aus
+    DIESER Anfrage oder ist der bereits ausdruecklich erfasste Satz der Firma.
+
+    S14-02 (Codex H-287): fehlt beides, antwortet der Pfad 422
+    ``VAT_RATE_REQUIRED`` -- fuer kein Land (auch nicht die Schweiz) wird ein
+    Satz eingesetzt. Ein erfasster Satz bleibt bei Aenderungen stehen, die die
+    MWST nicht betreffen; eingefrorene Kostenausweise rechnet nichts neu."""
+    liable_in, rate_in = updates.pop("vat_liable", None), updates.pop("vat_rate_bps", None)
+    if liable_in is None and rate_in is None:
+        return
+    old = (int(getattr(tenant, "vat_liable", 0) or 0), getattr(tenant, "vat_rate_bps", None))
+    liable = old[0] == 1 if liable_in is None else bool(liable_in)
+    rate = None
+    if liable:
+        rate = rate_in if rate_in is not None else (old[1] if old[0] == 1 else None)
+        if rate is None:
+            raise HTTPException(status_code=422, detail={
+                "reason_code": ReasonCode.VAT_RATE_REQUIRED.value,
+                "message": (
+                    "MWST-Satz fehlt: Bitte erfassen Sie den Satz Ihrer Firma in "
+                    "Basispunkten (vat_rate_bps). Ares setzt keinen Satz ein."
+                ),
+                "field": "vat_rate_bps",
+            })
+    elif rate_in is not None:
+        raise HTTPException(status_code=422, detail="Ein MWST-Satz ist nur für eine mehrwertsteuerpflichtige Firma zulässig.")
+    new = (1 if liable else 0, rate)
+    if new == old:
+        return
+    tenant.vat_liable, tenant.vat_rate_bps = new
+    log(
+        db, user_id=user.id, user_name=user.full_name, table_name="tenants", record_id=tenant.id,
+        action="UPDATE", field_name="tenant.vat", old_value=f"liable={old[0]};rate_bps={old[1]}",
+        new_value=f"liable={new[0]};rate_bps={new[1]}",
+        ip_address=_extract_client_ip(request), tenant_id=tenant.id,
+    )
+
+
 def _audit_single_person_firm(db: Session, user: User, tenant: Tenant, request: Request,
                               old: int, new: int) -> None:
     """Eigener Audit-Eintrag mit altem und neuem Wert (Governance der
@@ -270,6 +311,7 @@ def update_my_tenant(
     updates = body.model_dump(exclude_unset=True)
     single_person_change = _single_person_firm_change(db, tenant, updates)
     user_limit_change = _user_limit_change(db, tenant, updates)
+    _apply_vat_setting(db, current_user, tenant, request, updates)
     for field, value in updates.items():
         setattr(tenant, field, int(value) if field == "single_person_firm" else value)
     tenant.updated_at = _now_iso()
@@ -423,6 +465,7 @@ def update_tenant(
         )
     updates = body.model_dump(exclude_unset=True)
     single_person_change = _single_person_firm_change(db, tenant, updates)
+    _apply_vat_setting(db, current_user, tenant, request, updates)
     for field, value in updates.items():
         setattr(tenant, field, int(value) if field == "single_person_firm" else value)
     tenant.updated_at = _now_iso()

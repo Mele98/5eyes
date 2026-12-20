@@ -1,5 +1,5 @@
 {
- "dump_sha256": "5e8a797960fb00a5d12e4d1b51a4df9ba036793320620228e62b40e144ebcae4",
+ "dump_sha256": "72dca6aa3093821a48fde77dcbf56e60019bbb643bf26540a9a5d1a61c68c39f",
  "tables": {
   "asset_class_annual_returns": {
    "columns": [
@@ -660,11 +660,13 @@
     "slug",
     "storage_quota_mb",
     "sustainability_review_months",
-    "updated_at"
+    "updated_at",
+    "vat_liable",
+    "vat_rate_bps"
    ],
    "row_count": 1,
    "row_sha256": [
-    "b9ea9380d4c5449c2275c965ff3b3d86"
+    "7bb02c5d0372ebe8ca6c94d7043cc1b2"
    ]
   },
   "users": {

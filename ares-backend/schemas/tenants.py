@@ -108,6 +108,10 @@ class TenantUpdate(BaseModel):
     # CCX-P4 N-910-02: ausdrueckliche Konfiguration "Ein-Personen-Firma"
     # (auditiert); Voraussetzung jeder Einzelfreigabe der Allokations-Publikation.
     single_person_firm: Optional[bool] = None
+    # K-25c: MWST-Status der Firma (auditiert). vat_rate_bps in Basispunkten;
+    # beim Einschalten ausdruecklich anzugeben (S14-02: kein eingebauter Satz).
+    vat_liable: Optional[bool] = None
+    vat_rate_bps: Optional[int] = Field(default=None, ge=1, le=3000)
 
     @field_validator("hosting_tier")
     @classmethod
@@ -161,6 +165,8 @@ class TenantResponse(BaseModel):
     fx_max_age_days: Optional[int] = None
     manual_valuation_max_age_days: Optional[int] = None
     single_person_firm: int = 0
+    vat_liable: int = 0
+    vat_rate_bps: Optional[int] = None
     is_active: int
     created_at: str
     updated_at: str
@@ -222,6 +228,10 @@ class TenantSelfServiceUpdate(BaseModel):
     # Einzelfirmenbetrieb und nur bis zur installierten Lizenz
     # (settings.licensed_max_users); die Pruefung liegt im Router.
     max_users: Optional[int] = Field(default=None, ge=1)
+    # K-25c: MWST-Status der Firma (auditiert). vat_rate_bps in Basispunkten;
+    # beim Einschalten ausdruecklich anzugeben (S14-02: kein eingebauter Satz).
+    vat_liable: Optional[bool] = None
+    vat_rate_bps: Optional[int] = Field(default=None, ge=1, le=3000)
 
     @field_validator("default_presentation_mode")
     @classmethod

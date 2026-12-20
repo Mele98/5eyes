@@ -12,6 +12,13 @@ Evidenzsatz, daher keine Evidenzabfrage -> 4 SELECTs. Jede zusaetzliche Abfrage 
 zweite Holding-Abfrage wie in der N-856-3-Fassung) macht diesen Test rot und
 muss bewusst begruendet werden; das Report-Gesamtbudget pinnt
 tests/test_aggregator_n1_baseline.py.
+
+K-25c (13.12.2026): +1 SELECT, bewusst. Der MWST-Status der Firma
+(``tenants.vat_liable``/``vat_rate_bps``) ist ein neuer Eingang des
+Kostenausweises und wird je Aufruf genau einmal gelesen (eine Zeile ueber den
+Primaerschluessel, unabhaengig von der Zahl der Positionen -- kein N+1). Er
+steht in keiner der vier bisherigen Abfragen; ihn in eine davon zu falten
+haette eine fachfremde Verknuepfung erzwungen. -> 5 SELECTs.
 """
 from __future__ import annotations
 
@@ -26,7 +33,7 @@ from models.review import Product, RecommendationHolding, RecommendationPosition
 from services.cost_disclosure import build_cost_disclosure_for_run
 
 NOW = "2026-11-02T00:00:00"
-COST_DISCLOSURE_SELECT_BUDGET = 4
+COST_DISCLOSURE_SELECT_BUDGET = 5  # 4 + MWST-Status der Firma (K-25c)
 
 
 @pytest.fixture()
@@ -102,3 +109,7 @@ def test_cost_disclosure_select_count_is_pinned(engine_and_session):
     item = next(i for i in result["cost_items"] if i["key"] == "initial_transaction_costs")
     assert item["basis_rappen"] == 7_000_000
     assert len(statements) == COST_DISCLOSURE_SELECT_BUDGET, "\n---\n".join(statements)
+    # K-25c: die zusaetzliche Abfrage ist genau die eine Zeile der Firma.
+    assert [st for st in statements if "FROM tenants" in st] == [
+        "SELECT vat_liable, vat_rate_bps FROM tenants WHERE id = ?"
+    ]

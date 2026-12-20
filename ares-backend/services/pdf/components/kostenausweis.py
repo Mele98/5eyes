@@ -114,6 +114,7 @@ def build_kostenausweis_flowables(
     # AUDIT-2026-11 P1 (L1): Retrozession je Produkt -- eigener Baustein
     # (Abschnitt am Dateiende), rendert nichts ohne
     # payload["product_retrocessions"].
+    out.extend(build_vat_flowables(data, styles, currency=currency, compact=compact))
     out.extend(build_retrocession_flowables(data, styles, compact=compact))
 
     warnings = [str(item) for item in data.get("warnings") or [] if str(item).strip()]
@@ -556,3 +557,74 @@ def _retro_style(base: ParagraphStyle, *, font: str | None = None, color=None) -
         spaceBefore=0,
         spaceAfter=0,
     )
+
+
+# ── K-25c: Mehrwertsteuer auf Dienstleistungskosten (netto / MWST / brutto) ──
+# Rendert nichts ohne payload["vat"] (Firma nicht steuerpflichtig). Rechnet
+# nichts neu: die Betraege kommen aus services.cost_disclosure.
+
+VAT_TITLE = "Mehrwertsteuer auf Dienstleistungskosten"
+
+
+def build_vat_flowables(
+    data: dict[str, Any] | None,
+    styles,
+    *,
+    currency: str,
+    compact: bool = False,
+) -> list[Any]:
+    # Waehrung kommt vom Aufrufer (data["currency"] aus mandate.base_currency,
+    # wie Kennzahlen und Kostentabelle) -- kein eigener Vorgabewert.
+    vat = (data or {}).get("vat")
+    if not isinstance(vat, dict) or vat.get("rate_bps") is None:
+        return []
+    rows: list[list[Any]] = [[
+        _th("Dienstleistungskosten", styles),
+        _th("Netto (exkl. MWST)", styles),
+        _th("MWST " + format_bps_as_pct(vat.get("rate_bps"), decimals=2), styles),
+        _th("Brutto (inkl. MWST)", styles),
+    ]]
+    for key, label in (("annual", "Laufend p.a."), ("one_time", "Einmalig")):
+        part = vat.get(key)
+        if not isinstance(part, dict) or not part.get("net_rappen"):
+            continue
+        rows.append([
+            Paragraph(_escape(label), _retro_style(styles["caption"], color=COLOR_INK)),
+            *[
+                Paragraph(
+                    _escape(_retro_amount(part.get(field), currency=currency)),
+                    _retro_style(styles["caption_mono"], color=COLOR_INK),
+                )
+                for field in ("net_rappen", "vat_rappen", "gross_rappen")
+            ],
+        ])
+    if len(rows) == 1:
+        return []
+    width = _inner_width()
+    table = Table(rows, colWidths=[width * 0.31, width * 0.23, width * 0.23, width * 0.23], repeatRows=1)
+    table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), COLOR_INK),
+        ("LINEBELOW", (0, 1), (-1, -1), 0.3, COLOR_RULE),
+        ("ALIGN", (1, 1), (3, -1), "RIGHT"),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 6),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+        ("TOPPADDING", (0, 0), (-1, -1), 3 if compact else 5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 3 if compact else 5),
+    ]))
+    note = (
+        "Die Gebührensätze Ihres Finanzdienstleisters verstehen sich ohne Mehrwertsteuer. "
+        "Die Mehrwertsteuer ist oben als eigene Zeile ausgewiesen und in den Totalen enthalten. "
+        "Produktkosten (TER) und Transaktionskosten sind hier nicht Bemessungsgrundlage."
+    )
+    return [
+        Spacer(1, (2 if compact else 4) * mm),
+        Paragraph(
+            _escape(VAT_TITLE.upper()),
+            _retro_style(styles["micro"], font=FONT_SANS_BOLD, color=COLOR_INK_SUBTLE),
+        ),
+        Spacer(1, 1.5 * mm),
+        table,
+        Spacer(1, 1.5 * mm),
+        Paragraph(_escape(note), _retro_style(styles["micro"], color=COLOR_INK_MUTED)),
+    ]

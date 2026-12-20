@@ -94,6 +94,82 @@
     });
     if (el('btn-fee-save')) el('btn-fee-save').addEventListener('click', saveFees);
     if (el('btn-fee-activate')) el('btn-fee-activate').addEventListener('click', activateTarget);
+    mountVat();
+  }
+
+  // ------------------------------------------------- Mehrwertsteuer (K-25c)
+  // MWST-Status der Firma (PUT /tenants/me, protokolliert). Ausgeschaltet zeigt
+  // der Kostenausweis keine MWST; eingeschaltet Netto, MWST und Brutto.
+  function node(tag, props, children){
+    var n = document.createElement(tag), key;
+    for (key in (props || {})) { if (key === 'style') n.style.cssText = props[key]; else if (key === 'text') n.textContent = props[key]; else n.setAttribute(key, props[key]); }
+    (children || []).forEach(function(c){ n.appendChild(c); });
+    return n;
+  }
+  function mountVat(){
+    var gaps = el('fee-gaps');
+    if (!gaps || el('fee-vat')) return;
+    var box = node('fieldset', {id: 'fee-vat', style: 'border:1px solid var(--b1);border-radius:var(--r);padding:10px 12px;font-size:12px;line-height:1.6'}, [
+      node('legend', {style: 'font-weight:600;padding:0 4px', text: 'Mehrwertsteuer'}),
+      node('label', {'for': 'fee-vat-liable', style: 'display:flex;gap:8px;align-items:flex-start;cursor:pointer'}, [
+        node('input', {type: 'checkbox', id: 'fee-vat-liable', 'aria-describedby': 'fee-vat-help'}),
+        node('span', {style: 'font-weight:600', text: 'Unsere Firma ist mehrwertsteuerpflichtig'})
+      ]),
+      node('div', {id: 'fee-vat-help', style: 'color:var(--n6);margin:6px 0 0 24px', text:
+        'Nur einschalten, wenn Ihre Firma im MWST-Register eingetragen ist. Die Gebührensätze oben gelten dann als Nettosätze; '
+        + 'der Kostenausweis zeigt die Dienstleistungskosten netto, die Mehrwertsteuer und den Bruttobetrag getrennt. '
+        + 'Ausgeschaltet wird keine Mehrwertsteuer ausgewiesen. Jede Änderung wird im Protokoll festgehalten.'}),
+      node('div', {style: 'display:flex;gap:10px;align-items:center;margin:8px 0 0 24px;flex-wrap:wrap'}, [
+        node('label', {'for': 'fee-vat-rate', text: 'MWST-Satz in Basispunkten'}),
+        node('input', {'class': 'fi', id: 'fee-vat-rate', type: 'number', min: '1', max: '3000', step: '1', inputmode: 'numeric', style: 'width:110px'}),
+        node('span', {id: 'fee-vat-pct', style: 'color:var(--n5)'}),
+        node('button', {'class': 'btn', type: 'button', id: 'btn-fee-vat-save', text: 'MWST-Status speichern'})
+      ]),
+      node('div', {id: 'fee-vat-status', role: 'status', style: 'margin:6px 0 0 24px'})
+    ]);
+    gaps.parentNode.insertBefore(box, gaps);
+    el('fee-vat-liable').addEventListener('change', refreshVat);
+    el('fee-vat-rate').addEventListener('input', refreshVat);
+    el('btn-fee-vat-save').addEventListener('click', saveVat);
+  }
+  function refreshVat(){
+    var on = !!(el('fee-vat-liable') || {}).checked, rate = el('fee-vat-rate'), out = el('fee-vat-pct');
+    if (!rate) return;
+    rate.disabled = !on;
+    if (out) out.textContent = !on ? 'keine Mehrwertsteuer im Kostenausweis' : (rate.value === '' ? 'Bitte den Satz Ihrer Firma erfassen – Ares setzt keinen Satz ein.' : '= ' + pct(rate.value));
+  }
+  function fillVat(t){
+    if (!el('fee-vat-liable')) return;
+    el('fee-vat-liable').checked = Number((t || {}).vat_liable || 0) === 1;
+    el('fee-vat-rate').value = (t && t.vat_rate_bps != null) ? String(t.vat_rate_bps) : '';
+    refreshVat();
+  }
+  async function loadVat(){
+    try { fillVat(await API.get('/tenants/me')); }
+    catch (e) { fail(e, 'MWST-Status konnte nicht geladen werden.', el('fee-vat-status')); }
+  }
+  // S14-02: eingeschaltet wird nur mit ausdruecklich erfasstem Satz gesendet --
+  // weder Maske noch Server setzen einen Satz ein. Reine Funktion (Test).
+  function vatSaveBody(on, rawRate){
+    var raw = String(rawRate == null ? '' : rawRate).trim();
+    if (!on) return {body: {vat_liable: false}};
+    if (raw === '') return {error: 'MWST-Satz fehlt: Bitte erfassen Sie den Satz Ihrer Firma in Basispunkten. Ares setzt keinen Satz ein.'};
+    if (!/^\d+$/.test(raw) || Number(raw) < 1 || Number(raw) > 3000) return {error: 'MWST-Satz: nur ganze Basispunkte von 1 bis 3000.'};
+    return {body: {vat_liable: true, vat_rate_bps: Number(raw)}};
+  }
+  window.adminVatSaveBody = vatSaveBody;
+  async function saveVat(){
+    var on = el('fee-vat-liable').checked === true, status = el('fee-vat-status');
+    var plan = vatSaveBody(on, el('fee-vat-rate').value);
+    if (plan.error) { fail({message: plan.error}, 'MWST-Satz ungültig.', status); return; }
+    if (!(await confirmRisk(on ? 'Firma als mehrwertsteuerpflichtig erfassen?' : 'Mehrwertsteuer ausschalten?', on
+      ? 'Sie bestätigen, dass Ihre Firma mehrwertsteuerpflichtig ist und der Satz ' + pct(plan.body.vat_rate_bps) + ' (' + plan.body.vat_rate_bps + ' Basispunkte) gilt. Neue Kostenausweise zeigen die Dienstleistungskosten netto, die Mehrwertsteuer und den Bruttobetrag. Bereits freigegebene Kostenausweise bleiben unverändert.'
+      : 'Neue Kostenausweise zeigen keine Mehrwertsteuer mehr. Bereits freigegebene Kostenausweise bleiben unverändert.'))) { await loadVat(); return; }
+    var body = plan.body;
+    try {
+      fillVat(await API.put('/tenants/me', body));
+      if (status) { status.textContent = on ? 'Gespeichert: mehrwertsteuerpflichtig.' : 'Gespeichert: nicht mehrwertsteuerpflichtig.'; status.style.color = 'var(--pos)'; }
+    } catch (e) { fail(e, 'MWST-Status konnte nicht gespeichert werden.', status); }
   }
   function readFees(){
     var body = {not_applicable: []}, errors = [];
@@ -151,6 +227,7 @@
   }
   async function loadFees(){
     var status = el('fee-status');
+    loadVat();
     try {
       state.policies = await API.get('/admin/optimizer-policies?include_historic=true') || [];
     } catch (e) { fail(e, 'Policies konnten nicht geladen werden.', status); return; }
