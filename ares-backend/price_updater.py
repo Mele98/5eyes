@@ -16,7 +16,7 @@ import re
 
 from sqlalchemy.orm import Session
 
-from config import settings
+from config import RESTORE_STAGED_CODE, RestoreStagedWritesBlocked, assert_restore_writes_allowed, settings
 from database import SessionLocal, new_uuid, system_session
 from models.review import PriceHistory, Product
 from services.market_data_stack import get_market_data_provider_roles, get_market_data_setup_status
@@ -1148,7 +1148,22 @@ def refresh_all_prices(db: Session) -> dict[str, Any]:
     return summary
 
 
+def _restore_staged_skip(job: str) -> dict[str, Any] | None:
+    """K-06 (Codex H-287): waehrend einer vorbereiteten Wiederherstellung laeuft
+    kein Kurs-/Marktdatenjob -- kein Anbieterabruf, kein Schreibversuch. Die
+    Datenbankgrenze (``database._restore_write_fence``) sperrt zusaetzlich."""
+    try:
+        assert_restore_writes_allowed(job)
+    except RestoreStagedWritesBlocked as blocked:
+        logger.warning("Job uebersprungen: Wiederherstellung vorbereitet | job=%s code=%s", job, RESTORE_STAGED_CODE)
+        return {"status": "skipped", "reason_code": RESTORE_STAGED_CODE, "message": blocked.message}
+    return None
+
+
 def scheduler_job() -> dict[str, Any]:
+    skipped = _restore_staged_skip("daily_price_refresh")
+    if skipped is not None:
+        return skipped
     logger.info("Starting scheduled price refresh job")
     with SessionLocal() as db:
         return refresh_all_prices(db)
@@ -1228,6 +1243,8 @@ def start_price_scheduler() -> None:
 def _daily_cache_purge_wrapper() -> int:
     """Wrapper fuer APScheduler, importiert spaet damit ImportError nicht
     den ganzen Scheduler killt."""
+    if _restore_staged_skip("daily_cache_purge") is not None:
+        return 0
     try:
         from services.market_data import daily_cache_purge_job
         return daily_cache_purge_job(SessionLocal)
@@ -1238,6 +1255,8 @@ def _daily_cache_purge_wrapper() -> int:
 
 def _weekly_validation_wrapper() -> tuple[int, int]:
     """Wrapper fuer APScheduler."""
+    if _restore_staged_skip("weekly_validation") is not None:
+        return (0, 0)
     try:
         from services.market_data import weekly_validation_job
         raw = str(settings.market_data_validation_symbols or "").strip()
@@ -1259,6 +1278,9 @@ def _weekly_validation_wrapper() -> tuple[int, int]:
 
 def _daily_market_data_refresh_wrapper() -> dict[str, Any]:
     """Wrapper fuer den taeglichen U-31 Marktdaten-Refresh."""
+    skipped = _restore_staged_skip("daily_market_data_refresh")
+    if skipped is not None:
+        return skipped
     try:
         from services.market_data_daily_refresh import run_daily_market_data_refresh
         # H-226 B5f: Systemjob ueber alle Mandanten (Referenzkurse der

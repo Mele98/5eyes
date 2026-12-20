@@ -19,7 +19,13 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from sqlalchemy.exc import IntegrityError
 
-from config import settings
+from config import (
+    RESTORE_STAGED_CODE,
+    RESTORE_STAGED_MESSAGE,
+    RestoreStagedWritesBlocked,
+    restore_is_staged,
+    settings,
+)
 from core.db_integrity import check_constraint_label, is_check_constraint_violation
 from core.goal_metric_contract import GoalMetricUncertified
 from core.reason_codes import DomainError, ReasonCode
@@ -262,6 +268,47 @@ class DesktopLaunchGuardMiddleware:
         await send({'type': 'http.response.body', 'body': body})
 
 
+class StagedRestoreWriteGate:
+    """K-06: solange eine Wiederherstellung vorbereitet ist, keine Aenderungen.
+
+    Beim naechsten Start ersetzt die Sicherung die Datenbank; alles, was bis
+    dahin geschrieben wuerde, laege nur noch in der Sicherheitskopie (stiller
+    Datenverlust). Darum lehnt diese eine Stelle jede zustandsaendernde Anfrage
+    (alles ausser GET/HEAD/OPTIONS) mit 409 ab. Ausgenommen ist nur das
+    Verwerfen/erneute Vorbereiten der Wiederherstellung; beide schreiben erst,
+    nachdem die Marke entfernt ist bzw. bevor sie gesetzt wird. Lesen bleibt
+    moeglich.
+
+    Codex H-287: An-/Abmelden und Sitzungserneuerung sind NICHT mehr
+    ausgenommen -- sie schreiben Sitzungs-, Sperr- und Audit-Zeilen, die der
+    Neustart verwerfen wuerde. Diese Middleware ist nur die fruehe, lesbare
+    Ablehnung; die eigentliche Schranke sitzt an der Datenbankgrenze
+    (``database._restore_write_fence``) und gilt auch fuer Scheduler, Worker
+    und jeden Schreibversuch innerhalb einer lesenden Anfrage
+    (``restore_staged_write_handler``).
+    """
+
+    SAFE_METHODS = frozenset({'GET', 'HEAD', 'OPTIONS'})
+    EXEMPT_PATHS = frozenset({
+        '/admin/system/db/restore',
+        '/admin/system/db/restore/cancel',
+    })
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if (
+            scope['type'] == 'http'
+            and scope.get('method', 'GET').upper() not in self.SAFE_METHODS
+            and scope.get('path', '').rstrip('/') not in self.EXEMPT_PATHS
+            and restore_is_staged(settings)
+        ):
+            await DesktopLaunchGuardMiddleware._reject(send, 409, RESTORE_STAGED_CODE, RESTORE_STAGED_MESSAGE)
+            return
+        await self.app(scope, receive, send)
+
+
 class MaxBodySizeMiddleware:
     """Globale Obergrenze fuer eingehende HTTP-Request-Bodies (RESOURCE-001).
 
@@ -456,7 +503,14 @@ async def http_exception_with_typed_cause_handler(request: Request, exc: Starlet
     return await http_exception_handler(request, exc)
 
 
+async def restore_staged_write_handler(request: Request, exc: RestoreStagedWritesBlocked) -> Response:
+    """K-06 (Codex H-287): Schreibversuch an der Datenbankgrenze abgelehnt --
+    dieselbe Antwort wie ``StagedRestoreWriteGate`` (409, typisierter Code)."""
+    return JSONResponse(status_code=409, content={'detail': {'code': exc.code, 'message': exc.message}})
+
+
 def install_exception_handlers(app: FastAPI) -> None:
+    app.add_exception_handler(RestoreStagedWritesBlocked, restore_staged_write_handler)
     app.add_exception_handler(DomainError, domain_error_handler)
     app.add_exception_handler(IntegrityError, integrity_error_handler)
     app.add_exception_handler(ParameterSetMissing, typed_engine_error_handler)

@@ -39,7 +39,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from sqlalchemy.orm import Session
 
-from config import parse_event_allowlist, parse_event_retry_schedule, settings
+from config import assert_restore_writes_allowed, parse_event_allowlist, parse_event_retry_schedule, settings
 from core.reason_codes import DomainError, ReasonCode
 from database import check_worker_fence, system_session
 from models.integration import EventDelivery, EventDeliveryAttempt, EventOutbox, EventSubscription
@@ -400,6 +400,9 @@ def dispatch_due(db: Session, *, now: int | None = None, sender: Callable = send
 
 def run_cycle() -> dict[str, int]:
     """Ein Worker-Durchlauf ueber alle Mandanten (Systemsitzung, AC-65)."""
+    # K-06 (Codex H-287): keine Planung/Zustellung, solange eine
+    # Wiederherstellung vorbereitet ist (typisiert, vor jeder Aussenwirkung).
+    assert_restore_writes_allowed("event_delivery")
     with system_session() as db:
         planned = plan_deliveries(db)
         db.commit()
