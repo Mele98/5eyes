@@ -170,6 +170,15 @@
   (document.head || document.documentElement).appendChild(script);
 })();
 
+// K-45 / UX-04: Anmeldung mit Ersatzcode (Backup-Code, 11 Zeichen).
+(function () {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+  var script = document.createElement('script');
+  script.src = './twofa-login-backup.js';
+  script.defer = true;
+  (document.head || document.documentElement).appendChild(script);
+})();
+
 // H-218 C-G1-14: Reporting-/Editor-Ansichten ohne Token in der URL oeffnen.
 (function () {
   if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;

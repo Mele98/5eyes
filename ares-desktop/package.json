@@ -91,6 +91,7 @@
       "frontend/representation-form-check.js",
       "frontend/twofa-reauth.js",
       "frontend/login-password-help.js",
+      "frontend/twofa-login-backup.js",
       "frontend/subapp-handoff.js",
       "frontend/esg-answer-summary.js",
       "frontend/trade-list-preview.js",

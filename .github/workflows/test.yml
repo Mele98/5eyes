@@ -1214,6 +1214,15 @@ jobs:
         run: |
           python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/b5g-ui             --startup-timeout 300 --test-timeout 300 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_b5g_dual_control_ui.py -p no:xdist -rs --tb=short
 
+      # K-45 / UX-04: Ersatzcode bei der Anmeldung (11 Zeichen) und
+      # Feldreihenfolge der 2FA-Einrichtung im echten Browser.
+      - name: Ersatzcode-Anmeldung und 2FA-Einrichtung (K-45, Playwright Pflicht)
+        working-directory: ares-backend
+        env:
+          ARES_REQUIRE_PLAYWRIGHT: "1"
+        run: |
+          python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/k45-ui             --startup-timeout 300 --test-timeout 300 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_k45_backup_code_login_ui.py -p no:xdist -rs --tb=short
+
       - name: Nachhaltigkeitspraeferenzen Flow und Strategiebausteine (E2a/E2b, Playwright Pflicht)
         working-directory: ares-backend
         env:
