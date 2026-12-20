@@ -326,7 +326,7 @@ MONOLITH = REPO_ROOT / "ares-desktop" / "frontend" / "ares.html"
 
 MONOLITH_MAX_LINES = 3697
 TOLERANCE_LINES = 0
-MONOLITH_MAX_BYTES = 340600
+MONOLITH_MAX_BYTES = 340583
 TOLERANCE_BYTES = 0
 
 # Ausgelagerte Teile: Dateiname -> (max. Zeilen, max. Bytes LF-normalisiert).
@@ -344,7 +344,7 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-09.js": (4931, 287852),  # K-24: Anteilstext nach ist-projection-basis.js; H-287: Snapshot signiert
     "ares-main-10.js": (197, 10354),
     "ares-main-11.js": (29, 1531),
-    "ares-main-12.js": (16430, 902752),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
+    "ares-main-12.js": (16427, 902579),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
     "aa-chart.js": (316, 20541),
