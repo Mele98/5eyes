@@ -267,6 +267,8 @@ H-226 B3c v2: Inline-Handler als ``x-<ereignis>``-Attribute (Verteiler
 Monolith gesenkt auf 3703/340939; alle geschrumpften Teile auf den neuen Stand gesenkt.
 P2-10 (H-284): Fehlertexte ueber das eigenstaendige Modul ``user-messages.js``; Einbindung durch
 entfernten Kommentar ausgeglichen. Monolith 3701/340864, Teile auf den neuen Stand gesenkt.
+H-291 (#1053): Code-Marke im Waehrungsbasis-Banner entfernt (Code bleibt in data-reason-code);
+ares-main-09.js auf den gemessenen Stand gesenkt 4913/287231.
 """
 from __future__ import annotations
 
@@ -292,7 +294,7 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-06.js": (14, 1152),
     "ares-main-07.js": (96, 7330),
     "ares-main-08.js": (165, 10161),
-    "ares-main-09.js": (4913, 287271),
+    "ares-main-09.js": (4913, 287231),
     "ares-main-10.js": (197, 10354),
     "ares-main-11.js": (29, 1531),
     "ares-main-12.js": (16587, 911643),

@@ -55,7 +55,22 @@
   };
   var ACTIONS = {CREATE: 'Angelegt', UPDATE: 'Geändert', DELETE: 'Gelöscht', LOGIN: 'Anmeldung',
     PASSWORD_RESET: 'Passwort zurückgesetzt', EXPORT: 'Export'};
-  var CODE = /\s*\[[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+\]/g;
+  // Code-Marke «[A]» bzw. «[A, B]» (H-291 #1053: auch mehrere Codes, mit/ohne
+  // Leerzeichen, vor/nach dem Satzpunkt). Eine Marke gilt als Code, wenn jedes
+  // Glied ein Code-Wort ist und mindestens eines einen Unterstrich traegt; die
+  // Codes selbst bleiben in err.body/err.reasonCode fuer die Programmweichen.
+  var CODE = /([.!?:;])?\s*\[\s*([A-Za-z][A-Za-z0-9_]*(?:\s*,\s*[A-Za-z][A-Za-z0-9_]*)*)\s*\](\.)?/g;
+  var CODE_WORD = /^(?:[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+|[A-Z][A-Z0-9]*)$/;
+  function isCodeMark(inner){
+    var parts = inner.split(',').map(function(c){ return c.trim(); });
+    return parts.every(function(c){ return CODE_WORD.test(c); }) && parts.some(function(c){ return c.indexOf('_') > 0; });
+  }
+  function stripCodes(text){
+    return text.replace(CODE, function(m, before, inner, after){
+      if (!isCodeMark(inner)) return m;
+      return before || after || '';
+    });
+  }
 
   // R2-03 (Codex H-284/H-287): eine Meldung in fremder Sprache (z. B. eine Ausnahme
   // einer Bibliothek) geht nicht an die Oberflaeche; das Original bleibt in err.body.
@@ -99,7 +114,7 @@
   // Freitext des Servers: Reason-Code-Klammern und Pydantic-Praefix entfernen;
   // englische Standardtexte durch den Status-Text ersetzen.
   function cleanText(text, status){
-    var t = String(text == null ? '' : text).replace(CODE, '').replace(/^(Value error|Assertion failed),\s*/i, '').trim();
+    var t = stripCodes(String(text == null ? '' : text)).replace(/^(Value error|Assertion failed),\s*/i, '').trim();
     if (!t || ENGLISH_DEFAULTS.test(t) || /^\s*</.test(t) || /^[\[{]/.test(t) || isForeignText(t)) return statusText(status);
     return t;
   }

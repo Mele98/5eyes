@@ -2962,7 +2962,7 @@ function buildCmaCurrencyGuardHtml(guard){
   var prefs=loadAllocationPreferences();
   var reason=prefs&&typeof prefs.cmaCurrencyMismatchReason==='string'?prefs.cmaCurrencyMismatchReason:'';
   return '<div id="aa-cma-currency-guard" data-reason-code="'+escapeHtml(guard.reason_code||'')+'" style="margin-bottom:8px;padding:8px 10px;border:1px solid #9E4747;border-left:3px solid #9E4747;border-radius:var(--r);background:#F0D9D9">'
-    +'<div style="font-size:12px;font-weight:600;color:#9E4747;margin-bottom:4px">'+(acknowledged?'Währungsbasis bewusst bestätigt':'Strategie nicht freigegeben')+' ['+escapeHtml(guard.reason_code||'')+']</div>'
+    +'<div style="font-size:12px;font-weight:600;color:#9E4747;margin-bottom:4px">'+(acknowledged?'Währungsbasis bewusst bestätigt':'Strategie nicht freigegeben')+'</div>'
     +'<div style="font-size:12px;color:var(--n6);line-height:1.5;margin-bottom:6px">'+escapeHtml(guard.message||'')+'</div>'
     +'<label for="aa-cma-currency-reason" style="font-size:12px;text-transform:uppercase;letter-spacing:0.05em;color:var(--n4)">Bewusste Bestätigung (Begründung, wird im Kundendokument ausgewiesen)</label>'
     +'<textarea id="aa-cma-currency-reason" rows="2" maxlength="2000" x-change="onCmaCurrencyReasonChange()" style="width:100%;box-sizing:border-box;font-size:12px;margin-top:3px" placeholder="Warum soll die Strategie trotz abweichender Währungsbasis freigegeben werden? (mind. 20 Zeichen, keine Floskeln)">'+escapeHtml(reason)+'</textarea>'

@@ -111,9 +111,12 @@ def test_other_surfaces_map_codes_to_german():
 
 # Waechter: neue Code-/Rohtext-Formen in den beruehrten Oberflaechen scheitern.
 SURFACES = ("ares-main-09.js", "ares-main-12.js", "dual-control.js", "advice-contract.js", "kyc-review-policy.js",
-            "client-compliance.js", "user-messages.js", "session-security.js", "advisor-closing.js")
+            "client-compliance.js", "user-messages.js", "session-security.js", "advisor-closing.js",
+            "eligibility-overrides.js")
 FORBIDDEN = {
-    "Reason-Code in Klammern an Text gehaengt": re.compile(r"""['"] ?\[['"]\s*\+\s*[\w.]*reason_code"""),
+    # H-291: auch hinter einer Escape-Funktion (ares-main-09.js: «' ['+escapeHtml(guard.reason_code…»)
+    "Reason-Code in Klammern an Text gehaengt": re.compile(
+        r"""['"] ?\[['"]\s*\+\s*(?:[\w.]+\(\s*)?[\w.]*reason_code"""),
     "Reason-Code als Fallback-Text": re.compile(r"\|\|\s*[\w.]*\b(?:d|f|detail|data|item)\.reason_code\s*[;)]"),
     "Rohes JSON der Serverantwort als Text": re.compile(r"JSON\.stringify\(\s*[\w.]*detail\b"),
     "HTTP-Status im Nutzertext": re.compile(r"""['"]API ['"]\s*\+\s*res\.status|\(HTTP ['"]\s*\+\s*res\.status"""),
@@ -145,6 +148,8 @@ def test_guard_no_raw_codes_or_raw_server_text_in_touched_surfaces():
     "return String(item.msg || item.message || JSON.stringify(item));",
     "var err = new Error('API 403: ' + READONLY_MESSAGE);",
     "var READONLY_MESSAGE = 'Dieses Konto hat nur Lesezugriff. [READONLY_SCOPE]';",
+    "+'Strategie nicht freigegeben')+' ['+escapeHtml(guard.reason_code||'')+']</div>'",
+    "html += ' [' + esc(item.reason_code) + ']';",
 ])
 def test_guard_positive_controls(snippet):
     assert any(rx.search(snippet) for rx in FORBIDDEN.values()), snippet
@@ -432,3 +437,111 @@ def test_r2_03_server_sends_typed_second_factor_status():
     for code in ("TOTP_CODE_REQUIRED", "TOTP_CODE_INVALID", "TOTP_CODE_REPLAYED"):
         assert ReasonCode(code).value == code
         assert f'"reason_code": ReasonCode.{code},' in source
+
+
+# ---------------------------------------------------------------------------
+# H-291 (Codex 20.12., #1053 x #1074): Code-Marke mit mehreren Codes.
+# Am Release-Kopf blieb «Bitte warten. [SYNTH_ONE, SYNTH_TWO]» sichtbar, weil die
+# Anzeige nur Marken mit genau einem Code entfernte. Soll: jede Code-Marke
+# verschwindet aus dem Text; die Codes bleiben strukturiert am Fehlerobjekt
+# (err.body/err.reasonCode) und steuern weiter die Programmweichen.
+# ---------------------------------------------------------------------------
+
+_H291_NODE = r"""
+const fs = require('fs');
+const [msgFile, mainNine, eligFile] = process.argv.slice(1);
+global.window = global;
+require(msgFile);
+const src = fs.readFileSync(mainNine, 'utf8');
+const start = src.indexOf('const API = {');
+const end = src.indexOf('\n};', start);
+global.localStorage = global.sessionStorage = {getItem(){ return null; }, setItem(){}, removeItem(){}};
+window.AresAPI = {resolveBaseUrl: async () => 'http://ares.test'};
+let next = null;
+global.fetch = async () => next;
+eval(src.slice(start, end + 3).replace('const API', 'global.API'));
+const elig = fs.readFileSync(eligFile, 'utf8');
+const ea = elig.indexOf('function eligOverrideIsBlocked(e){');
+const eb = elig.indexOf('\n}\n', ea) + 2;
+eval("var ELIG_OVERRIDE_MISSING_CODE='OVERRIDE_EVIDENCE_MISSING';" + elig.slice(ea, eb) + ';global.blocked=eligOverrideIsBlocked;');
+// Waehrungsbasis-Banner, wie er im Produkt steht.
+const ga = src.indexOf('function buildCmaCurrencyGuardHtml(guard){');
+const gb = src.indexOf('\n}\n', ga) + 2;
+global.escapeHtml = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+global.loadAllocationPreferences = () => ({});
+eval(src.slice(ga, gb) + ';global.guardHtml=buildCmaCurrencyGuardHtml;');
+
+const texts = JSON.parse(fs.readFileSync(0, 'utf8'));
+(async () => {
+  const out = {display: texts.map((t) => AresUserMessages.apiErrorText(409, JSON.stringify({detail: t})))};
+  out.objects = texts.map((t) => AresUserMessages.apiErrorText(409, JSON.stringify({detail: {reason_code: 'SYNTH_ONE', message: t}})));
+  const body = JSON.stringify({detail: {reason_code: 'OVERRIDE_EVIDENCE_MISSING',
+    message: 'Produkteignung Fonds Beta: Override fehlt [RISK_BAND_MISMATCH, OVERRIDE_EVIDENCE_MISSING].'}});
+  next = {ok: false, status: 422, headers: {get(){ return null; }}, text: async () => body};
+  let e = null;
+  try { await API.fetch('/x'); } catch (err) { e = err; }
+  out.err = {detail: e.detail, message: e.message, reasonCode: e.reasonCode, bodyKeepsCodes: e.body === body};
+  const multi = JSON.stringify({detail: 'Produkteignung Fonds Beta: Override fehlt [RISK_BAND_MISMATCH,OVERRIDE_EVIDENCE_MISSING].'});
+  next = {ok: false, status: 422, headers: {get(){ return null; }}, text: async () => multi};
+  let e2 = null;
+  try { await API.fetch('/x'); } catch (err) { e2 = err; }
+  out.multi = {detail: e2.detail, blocked: blocked(e2)};
+  const html = guardHtml({reason_code: 'CMA_CURRENCY_MISMATCH', status: 'blocked', message: 'Die Basiswährung weicht ab.'});
+  out.guard = {visible: html.replace(/<[^>]*>/g, ' '), attr: html.indexOf('data-reason-code="CMA_CURRENCY_MISMATCH"') >= 0};
+  process.stdout.write(JSON.stringify(out));
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+H291_DISPLAY = [
+    ("Bitte warten. [SYNTH_ONE]", "Bitte warten."),                       # Einzelcode-Kontrolle
+    ("Bitte warten. [SYNTH_ONE, SYNTH_TWO]", "Bitte warten."),            # Codex-Fall
+    ("Bitte warten. [SYNTH_ONE,SYNTH_TWO]", "Bitte warten."),             # ohne Leerzeichen
+    ("Bitte warten [SYNTH_ONE , SYNTH_TWO , SYNTH_THREE].", "Bitte warten."),  # Punkt nach der Marke
+    ("Bitte warten.[SYNTH_ONE, SYNTH_TWO]", "Bitte warten."),             # Punkt vor der Marke
+    ("Bitte warten. [SYNTH_ONE, SYNTH_TWO].", "Bitte warten."),           # Punkt vor und nach der Marke
+    ("[SYNTH_ONE, SYNTH_TWO] Bitte warten.", "Bitte warten."),            # Marke am Satzanfang
+    ("Produkteignung Fonds Beta: Override fehlt [RISK_BAND_MISMATCH, OVERRIDE_EVIDENCE_MISSING]; weiterer Satz.",
+     "Produkteignung Fonds Beta: Override fehlt; weiterer Satz."),
+    ("Bitte neu laden [allocation_version_conflict, allocation_version_missing].", "Bitte neu laden."),
+    # keine Code-Marke: bleibt unveraendert
+    ("Korrelation ausserhalb des Bereichs [-1, 1] – bitte prüfen.",
+     "Korrelation ausserhalb des Bereichs [-1, 1] – bitte prüfen."),
+    ("Wert [1, 2] bleibt.", "Wert [1, 2] bleibt."),
+    ("Zulässige Währungen [CHF, EUR].", "Zulässige Währungen [CHF, EUR]."),  # Abkürzungen ohne Code-Wort
+]
+
+
+def _h291():
+    if shutil.which("node") is None:
+        pytest.skip("node nicht verfuegbar")
+    proc = subprocess.run(
+        ["node", "-e", _H291_NODE, str(FRONT / "user-messages.js"), str(FRONT / "ares-main-09.js"),
+         str(FRONT / "eligibility-overrides.js")],
+        input=json.dumps([t for t, _e in H291_DISPLAY]), capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert proc.returncode == 0, proc.stderr
+    return json.loads(proc.stdout)
+
+
+def test_h291_code_marks_with_several_codes_leave_the_readable_text():
+    out = _h291()
+    expected = [e for _t, e in H291_DISPLAY]
+    assert out["display"] == expected, out["display"]
+    assert out["objects"] == expected, out["objects"]  # Meldung im Objekt detail.message gleich behandelt
+    for shown in out["display"] + out["objects"]:
+        assert not re.search(r"\[\s*[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]*\s*(?:,|\])", shown), shown
+
+
+def test_h291_structured_codes_stay_available_for_program_branches():
+    out = _h291()
+    text = "Produkteignung Fonds Beta: Override fehlt."
+    assert out["err"] == {"detail": text, "message": text, "reasonCode": "OVERRIDE_EVIDENCE_MISSING",
+                          "bodyKeepsCodes": True}, out["err"]
+    # Override-Weiche liest die Marke aus err.body, die Anzeige ist ohne Codes.
+    assert out["multi"] == {"detail": text, "blocked": True}, out["multi"]
+
+
+def test_h291_currency_guard_banner_shows_no_code_mark():
+    guard = _h291()["guard"]
+    assert "Strategie nicht freigegeben" in guard["visible"], guard
+    assert "CMA_CURRENCY_MISMATCH" not in guard["visible"], guard
+    assert guard["attr"] is True  # Code bleibt maschinenlesbar am Element
