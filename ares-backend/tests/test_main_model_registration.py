@@ -365,6 +365,9 @@ GOLDEN_SORTED_TABLES_SHA256 = "5c769a82622836c612237d06743ad813177ea0059ff1bc68e
 # Abfrageparameter dry_run und all_or_nothing; ProductImportResponse die Felder
 # dry_run, all_or_nothing, written. Kein bestehender Pfad/kein Feld geaendert
 # (Feld-Diff: 67 hinzugefuegte, 0 entfernte Zeilen).
+# K-25a: MonteCarloResponse um target_volatility_1y_bps, current_volatility_1y_bps,
+# risk_free_bps, risk_free_source, risk_free_missing_reason ergaenzt (alle optional);
+# kein bestehender Pfad/kein Feld geaendert (Feld-Diff: 55 hinzugefuegte, 0 entfernte Zeilen).
 GOLDEN_OPENAPI_SHA256 = "03b5d8b019a547dc79220154fc29aa4be434d2ff9b69e0208894ff2163ad2592"
 
 _PROBE = """

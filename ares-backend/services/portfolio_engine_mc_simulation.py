@@ -117,6 +117,7 @@ from services.reserve_funding_ledger import RESERVE_ACCOUNTING_BASIS
 from services.return_moments import (
     arithmetic_moments_to_log_parameters,
     bounded_cornish_fisher,
+    risk_free_reference_from_cma,
 )
 
 if TYPE_CHECKING:
@@ -3082,6 +3083,9 @@ def _run_allocation_monte_carlo(
         "current_max_drawdown_p50_bps": _percentile(current_max_drawdowns, 0.50),
         "target_volatility_1y_bps": _stddev_bps(target_year_one_returns),
         "current_volatility_1y_bps": _stddev_bps(current_year_one_returns),
+        # K-25a: risikofreier Satz der Sharpe-Ratio = Liquiditaetsrendite der
+        # CMA dieses Laufs (kein Festwert), samt Quelle fuer App und PDF.
+        **risk_free_reference_from_cma(cma),
         "target_max_drawdown_p95_bps": _percentile(target_max_drawdowns, 0.95),
         # DRAWDOWN-TIME-GRID-001 Nachweis: Methodenkennung, Teilschrittzahl und
         # die Kennzahl auf dem alten Jahresgitter. Damit ist fuer jeden Lauf
