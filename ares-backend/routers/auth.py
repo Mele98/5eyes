@@ -24,6 +24,7 @@ from services.auth import (
     get_current_account, get_current_user, require_admin, COMPLIANCE_REVIEWER_ROLE, CREDENTIALS_SET_BY_SELF,
     find_user_for_authentication, any_active_user_exists, bind_session_to_account, set_operator_bypass,
     find_user_for_password_reset, assert_record_tenant, checked_tenant_for_account,
+    USERNAME_TAKEN_MESSAGE, EMAIL_TAKEN_MESSAGE, assert_email_free, assert_username_free,
     short_user_agent,
     _effective_strict_tenant_isolation, tenant_access_block_reason, tenant_id_for_new_record,
     extract_client_ip as _extract_client_ip,
@@ -50,7 +51,7 @@ from services.account_recovery import (
 )
 from sqlalchemy import Integer as _sa_Integer, cast as _sa_cast, or_, update as _sa_update
 from sqlalchemy.exc import IntegrityError
-from core.db_integrity import raise_if_check_violation
+from core.db_integrity import is_user_email_unique_violation, raise_if_check_violation
 from pydantic import BaseModel as _BaseModel
 
 
@@ -1168,12 +1169,8 @@ def create_user(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_admin)
 ):
-    existing = db.query(User).filter(
-        User.username == body.username,
-        User.deleted_at.is_(None)
-    ).first()
-    if existing:
-        raise HTTPException(status_code=409, detail="Benutzername bereits vergeben")
+    # Systemweit und inkl. geloeschter Konten (UNIQUE-Index) -- sonst 500 statt 409.
+    assert_username_free(db, body.username)
     # N-897-02: Konten externer Compliance-Personen nur per Einladung -- die
     # Person setzt ihr Passwort selbst, ein Admin kennt es nie.
     if body.role == COMPLIANCE_REVIEWER_ROLE:
@@ -1199,6 +1196,7 @@ def create_user(
     # (Betreiberkonten super_admin haben bewusst keinen Mandanten).
     if body.role != "super_admin":
         assert_record_tenant(tenant_id, "Ein Benutzerkonto")
+    assert_email_free(db, body.email, tenant_id, strict=_effective_strict_tenant_isolation(_cfg))
     assert_within_quota(db, tenant_id, "users", role=body.role)
     user = User(
         id=new_uuid(),
@@ -1225,9 +1223,37 @@ def create_user(
     log(db, user_id=current_user.id, user_name=current_user.full_name,
         table_name="users", record_id=user.id, action="CREATE",
         field_name="role", new_value=user.role)
-    db.commit()
+    _commit_new_user(db)
     db.refresh(user)
     return user
+
+
+def _commit_new_user(db: Session) -> None:
+    """Zwei gleichzeitige Anlagen mit demselben Benutzernamen bestehen beide die
+    Vorpruefung; die zweite scheitert am UNIQUE-Index -> 409 statt 500.
+    Codex H-287: dasselbe fuer die E-Mail je Firma -- mit der richtigen Meldung."""
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise_if_check_violation(exc)
+        if is_user_email_unique_violation(exc):
+            raise HTTPException(status_code=409, detail=EMAIL_TAKEN_MESSAGE) from exc
+        raise HTTPException(status_code=409, detail=USERNAME_TAKEN_MESSAGE) from exc
+
+
+def _commit_user_update(db: Session) -> None:
+    """Codex H-287: zwei gleichzeitige Adressaenderungen auf dieselbe Adresse
+    bestehen beide die Vorpruefung; die zweite scheitert am Firmen-Index ->
+    409 mit der E-Mail-Meldung. Jede andere Verletzung bleibt ein Fehler."""
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise_if_check_violation(exc)
+        if is_user_email_unique_violation(exc):
+            raise HTTPException(status_code=409, detail=EMAIL_TAKEN_MESSAGE) from exc
+        raise
 
 
 def _hash_invite_token(token: str) -> str:
@@ -1276,12 +1302,7 @@ def invite_user(
     Der Klartext-Token wird NUR EINMAL zurueckgegeben (gespeichert wird nur der Hash).
     Nach Annahme erzwingt das 2FA-Hard-Gate beim ersten Login das Enrollment.
     """
-    existing = db.query(User).filter(
-        User.username == body.username,
-        User.deleted_at.is_(None),
-    ).first()
-    if existing:
-        raise HTTPException(status_code=409, detail="Benutzername bereits vergeben")
+    assert_username_free(db, body.username)
     now = _now()
     tenant_id = getattr(current_user, "tenant_id", None)
     # 2026-08-09: siehe identischer Kommentar in create_user() oben.
@@ -1291,6 +1312,7 @@ def invite_user(
     # (Betreiberkonten super_admin haben bewusst keinen Mandanten).
     if body.role != "super_admin":
         assert_record_tenant(tenant_id, "Ein Benutzerkonto")
+    assert_email_free(db, body.email, tenant_id, strict=_effective_strict_tenant_isolation(_cfg))
     assert_within_quota(db, tenant_id, "users", role=body.role)
     token = secrets.token_urlsafe(32)
     expires_at = (datetime.now(timezone.utc) + timedelta(days=_INVITE_TTL_DAYS)).strftime(
@@ -1321,7 +1343,7 @@ def invite_user(
         table_name="users", record_id=user.id, action="INVITE",
         field_name="role", new_value=f"{user.role}; ua={short_user_agent(request)}",
         ip_address=_extract_client_ip(request))
-    db.commit()
+    _commit_new_user(db)
     db.refresh(user)
     # E-Mail-Versand (best effort, config-gated) — bei Fehlschlag/aus: Link-Copy.
     # RECOV-001 (Codex-Audit 2026-08-27): _invite_link_for gibt None zurueck,
@@ -1508,6 +1530,9 @@ def update_user(
     # protokollieren -- vorher stand nur "UPDATE users" ohne Feld im Audit.
     old_email = user.email
     is_email_changing = "email" in updates and (updates["email"] or None) != (old_email or None)
+    if is_email_changing:
+        assert_email_free(db, updates["email"], user.tenant_id,
+                          strict=_effective_strict_tenant_isolation(_cfg), exclude_user_id=user.id)
 
     for field, value in updates.items():
         if field == "is_active":
@@ -1538,7 +1563,7 @@ def update_user(
         log(db, user_id=current_user.id, user_name=current_user.full_name,
             table_name="users", record_id=user_id, action="UPDATE", field_name="email",
             old_value=_mask_email_for_audit(old_email), new_value=_mask_email_for_audit(updates["email"]))
-    db.commit()
+    _commit_user_update(db)
     db.refresh(user)
     return user
 

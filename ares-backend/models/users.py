@@ -1,10 +1,24 @@
-from sqlalchemy import Column, String, Integer, ForeignKey
+from sqlalchemy import Column, String, Integer, ForeignKey, Index, text
 from sqlalchemy.orm import relationship
+import database as _database
 from database import Base
+
+# Textgleich zum SQLite-Bestandsindex und zu Alembic a24e1f7c5b90: die SQL-Teile
+# stehen einmal in core/db_integrity.py (ueber database erreichbar).
+_EMAIL_INDEX = _database.USERS_EMAIL_INDEX_PARTS
 
 
 class User(Base):
     __tablename__ = "users"
+    # Codex H-287 («K-users-E-Mail»): aktive, normalisierte E-Mail je Firma
+    # eindeutig -- derselbe Index in ares_schema.sql-Bestand und Alembic.
+    __table_args__ = (
+        Index(
+            _EMAIL_INDEX["name"], text(_EMAIL_INDEX["firm_key"]), text(_EMAIL_INDEX["email_key"]),
+            unique=True, sqlite_where=text(_EMAIL_INDEX["predicate"]),
+            postgresql_where=text(_EMAIL_INDEX["predicate"]),
+        ),
+    )
 
     id = Column(String, primary_key=True)
     # Sprint T1 (2026-06-08): tenant_id fuer 3-Tier-Architektur.

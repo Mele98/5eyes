@@ -56,8 +56,11 @@ CREATE TABLE IF NOT EXISTS users (
 
 CREATE UNIQUE INDEX IF NOT EXISTS ux_users_username_active
     ON users(username) WHERE deleted_at IS NULL;
-CREATE UNIQUE INDEX IF NOT EXISTS ux_users_email_active
-    ON users(email) WHERE email IS NOT NULL AND deleted_at IS NULL;
+-- Codex H-287 («K-users-E-Mail»): KEIN globaler E-Mail-Index mehr. Die Adresse
+-- ist je Firma eindeutig (ux_users_email_firm_active ueber tenant_id und die
+-- normalisierte Adresse). tenant_id kommt erst nach diesem Bootstrap dazu;
+-- der Index entsteht deshalb in core/db_integrity.py (SQLite,
+-- nach dem Mandanten-Backfill) bzw. per Alembic a24e1f7c5b90 (PostgreSQL).
 
 -- Berater-Registrierung (FIDLEG: Beraterregister, Ombudsstelle)
 CREATE TABLE IF NOT EXISTS adviser_registrations (

@@ -278,6 +278,12 @@ def test_four_eyes_rejects_second_account_with_same_email(session_factory):
     advisor_id, mid, _aid, _run = _finalized(session_factory, "email")
     twin = _second_approver(session_factory, advisor_id)
     with session_factory() as db:
+        # H-287 (K-users-E-Mail): Altbestand ohne Firmen-Index (Dubletten
+        # verhinderten ihn; init_db protokolliert und startet weiter). Dort
+        # bleibt die Pruefung ueber die normalisierte E-Mail die einzige Sperre.
+        from core.db_integrity import INDEX_NAME
+
+        db.execute(text(f"DROP INDEX IF EXISTS {INDEX_NAME}"))
         email = db.query(User).filter(User.id == advisor_id).one().email or f"{advisor_id}@example.invalid"
         db.query(User).filter(User.id == advisor_id).update({"email": email})
         db.query(User).filter(User.id == twin).update({"email": "  " + email.upper() + " "})
@@ -634,7 +640,7 @@ def test_alembic_single_head_p4_and_upgrade_downgrade_upgrade(tmp_path):
     # (b3f1c9d2e4a7, Schluesselversion), H12 hinter P4: genau ein Head.
     # CCX-P5 (c2546c196134) haengt hinter K1, CCX-P5b (74e3e973ea09) dahinter.
     # H-179 L2/L3: c7e1a9d3f5b2 (Vertragsschicht) haengt hinter CCX-P5b.
-    assert script.get_heads() == ["f4b8d2a6c9e3"]  # H-226 B5a Integrationskernel hinter H-226 B3a OIDC hinter H-226 B4b Rate-Limit hinter H-226 B4a Machine Principals hinter H-226 B2 KEK-Umschlag hinter C-H225-03 Leerlauf hinter H-222 Seed-BIGINT hinter H-208-Haertung hinter H-206 Referenzpakete hinter C-COMP-02 V2 (6.1/6.3/6.4) hinter C-COMP-02 hinter K3
+    assert script.get_heads() == ["a24e1f7c5b90"]  # E-Mail je Firma eindeutig (H-287) hinter H-226 B5a Integrationskernel hinter H-226 B3a OIDC hinter H-226 B4b Rate-Limit hinter H-226 B4a Machine Principals hinter H-226 B2 KEK-Umschlag hinter C-H225-03 Leerlauf hinter H-222 Seed-BIGINT hinter H-208-Haertung hinter H-206 Referenzpakete hinter C-COMP-02 V2 (6.1/6.3/6.4) hinter C-COMP-02 hinter K3
     assert script.get_revision("c7e1a9d3f5b2").down_revision == "74e3e973ea09"
     assert script.get_revision("74e3e973ea09").down_revision == "c2546c196134"
     assert script.get_revision("c2546c196134").down_revision == K1_REV

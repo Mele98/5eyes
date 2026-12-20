@@ -65,6 +65,10 @@ def seed_user(session_factory, *, password: str = "Password123!", **overrides) -
         "deleted_at": None,
     }
     payload.update(overrides)
+    if "email" not in overrides:
+        # H-287 (K-users-E-Mail): aktive Adresse je Firma eindeutig -- jedes
+        # Testkonto bekommt seine eigene Adresse statt derselben Vorgabe.
+        payload["email"] = f"{payload['username']}@example.com"
     with session_factory() as session:
         session.add(User(**payload))
         session.commit()
