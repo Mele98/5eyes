@@ -312,6 +312,10 @@ Monolithen nur die Einbindung, ein Kommentar entfaellt: Monolith 3702/340897,
 
 P2-7 (H-284, Ortszeit): Formatter im eigenstaendigen Modul ``local-time.js``; Einbindung in
 ares.html durch gekuerzten Kommentar ausgeglichen. Monolith 3699/340656, Teile auf den neuen Stand gesenkt.
+
+H-282 P2-4 (Hausmatrix-Knoepfe im Bild): ``#admin-policy-detail`` erhaelt
+``min-width:0`` statt des doppelten Abstands ``margin-top:8px`` (Grid-Abstand
+14px bleibt). Monolith gesenkt auf 3703/340936.
 """
 from __future__ import annotations
 
@@ -322,7 +326,7 @@ MONOLITH = REPO_ROOT / "ares-desktop" / "frontend" / "ares.html"
 
 MONOLITH_MAX_LINES = 3697
 TOLERANCE_LINES = 0
-MONOLITH_MAX_BYTES = 340603
+MONOLITH_MAX_BYTES = 340600
 TOLERANCE_BYTES = 0
 
 # Ausgelagerte Teile: Dateiname -> (max. Zeilen, max. Bytes LF-normalisiert).
