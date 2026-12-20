@@ -195,18 +195,24 @@ function allocationPublicationTaId(){
 }
 // P5b/N-925-04: Pruefnummer+Fassung (Server).
 function allocationEnvelopeReferenceText(r){return !r?'':r.state==='deliverable'&&r.pruefnummer?' · Prüfnummer '+r.pruefnummer+' · Fassung '+r.fassung:r.state==='sealed_not_deliverable'?' · versiegelt, nicht auslieferbar':'';}
+// P2-6 (Codex H-287): im Kundengespraech (hud-calm.js, body.hc-talk) kein interner Sperrgrund
+// in Statuszeile, Tooltip und Meldung; hud-calm.js zeichnet beim Umschalten neu.
+function allocationPublicationTalkMode(){
+  return typeof document!=='undefined'&&!!(document.body&&document.body.classList&&document.body.classList.contains&&document.body.classList.contains('hc-talk'));
+}
 function renderAllocationPublication(){
   var chip=document.getElementById('aa-publication-status');
   var btn=document.getElementById('btn-aa-publish');
   var s=allocationPublicationState;
   var hasTa=!!allocationPublicationTaId();
+  var talk=allocationPublicationTalkMode();
   if(chip){
     if(!hasTa||!s){chip.textContent='';chip.style.display='none';}
     else{
       var published=s.publication_status==='PUBLISHED';
       var reason=published?'':allocationPublicationReason((s.blocker_codes||[])[0]||(s.active_publication&&s.active_publication.reason_code));
       var single=published&&s.active_publication&&s.active_publication.approval_mode==='single_approver_attested';
-      chip.textContent=(published?('Publiziert'+(single?' · '+(s.active_publication.approval_mode_label||'Einzelfreigabe (eine berechtigte Person)'):'')):('Entwurf'+(reason&&!s.can_publish?' · '+reason:'')))+allocationEnvelopeReferenceText(s.decision_envelope);
+      chip.textContent=(published?('Publiziert'+(single?' · '+(s.active_publication.approval_mode_label||'Einzelfreigabe (eine berechtigte Person)'):'')):('Entwurf'+(reason&&!s.can_publish&&!talk?' · '+reason:'')))+allocationEnvelopeReferenceText(s.decision_envelope);
       chip.title=published?'Diese Soll-Allokation ist freigegeben und publiziert.':'Diese Soll-Allokation ist ein Entwurf und noch nicht kundenwirksam.';
       chip.style.display='';
     }
@@ -215,8 +221,8 @@ function renderAllocationPublication(){
     var canPublish=!!(hasTa&&s&&s.can_publish&&s.target_allocation_id===allocationPublicationTaId()&&!(strategyState&&strategyState.dirty));
     btn.style.display=hasTa&&s&&s.publication_status!=='PUBLISHED'?'':'none';
     btn.disabled=!canPublish;
-    btn.title=canPublish?'Soll-Allokation freigeben und publizieren':allocationPublicationReason((s&&s.blocker_codes||[])[0])||'Noch nicht publizierbar';
-    if(canPublish&&s.prepared_by&&typeof currentUser!=='undefined'&&currentUser&&String(s.prepared_by)===String(currentUser.id))btn.title='Sie haben selbst finalisiert: Freigabe durch eine zweite Person oder, als Ein-Personen-Firma, Einzelfreigabe mit Begründung';
+    btn.title=canPublish?'Soll-Allokation freigeben und publizieren':(!talk&&allocationPublicationReason((s&&s.blocker_codes||[])[0]))||'Noch nicht publizierbar';
+    if(!talk&&canPublish&&s.prepared_by&&typeof currentUser!=='undefined'&&currentUser&&String(s.prepared_by)===String(currentUser.id))btn.title='Sie haben selbst finalisiert: Freigabe durch eine zweite Person oder, als Ein-Personen-Firma, Einzelfreigabe mit Begründung';
   }
   if(typeof syncFinalizeShortcut==='function')syncFinalizeShortcut(hasTa?s:null);
 }
@@ -254,7 +260,7 @@ async function publishAllocation(){
       // K2/E2E-02: beide Wege nennen (zweite Person oder Ein-Personen-Firma), advisor-guidance.js.
       await publishFourEyesFlow(mid);
     }else{
-      uiAlert({level:'warn',message:'Publizieren nicht möglich: '+allocationPublicationReason(allocationPublicationErrorCode(e))});
+      uiAlert({level:'warn',message:allocationPublicationTalkMode()?'Publizieren ist im Moment nicht möglich.':'Publizieren nicht möglich: '+allocationPublicationReason(allocationPublicationErrorCode(e))});
     }
   }
   await refreshAllocationPublication(true);

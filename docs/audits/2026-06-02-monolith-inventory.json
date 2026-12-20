@@ -3,7 +3,7 @@
     "css_selectors": 1164,
     "event_handlers": 437,
     "ids": 1025,
-    "js_functions": 1777,
+    "js_functions": 1778,
     "modal_structures": 102,
     "script_blocks": 53,
     "style_blocks": 1,
@@ -9463,8 +9463,8 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/client-compliance.js",
-      "sha256": "6645a187cc70ef723dd1886f40154f7800ec9ca6f3e0e3b47d48e6f33cb2350a",
-      "size_bytes": 29877
+      "sha256": "aa04e6930d14fb103df34136e41abc9c53f3bd0a79f7cf03ca09ea59a7623328",
+      "size_bytes": 30009
     },
     {
       "kind": "js",
@@ -9499,8 +9499,8 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/allocation-publication.js",
-      "sha256": "23d199dd2fac79d233dd8520a971318097758a5eddf08e7815122cd778f724cf",
-      "size_bytes": 13776
+      "sha256": "badd2440127e05ce6bf8cd8cec5c8d7e2550a2e01e63d407c1170d5f427a0925",
+      "size_bytes": 14303
     },
     {
       "kind": "js",
@@ -24839,7 +24839,7 @@
     },
     {
       "declaration": "function",
-      "line": 241,
+      "line": 247,
       "name": "allocationPublicationErrorCode",
       "source": "allocation-publication.js"
     },
@@ -24857,7 +24857,13 @@
     },
     {
       "declaration": "function",
-      "line": 262,
+      "line": 200,
+      "name": "allocationPublicationTalkMode",
+      "source": "allocation-publication.js"
+    },
+    {
+      "declaration": "function",
+      "line": 268,
       "name": "applyPortfolioUmsetzenVisibility",
       "source": "allocation-publication.js"
     },
@@ -24893,19 +24899,19 @@
     },
     {
       "declaration": "function",
-      "line": 244,
+      "line": 250,
       "name": "publishAllocation",
       "source": "allocation-publication.js"
     },
     {
       "declaration": "function",
-      "line": 223,
+      "line": 229,
       "name": "refreshAllocationPublication",
       "source": "allocation-publication.js"
     },
     {
       "declaration": "function",
-      "line": 198,
+      "line": 203,
       "name": "renderAllocationPublication",
       "source": "allocation-publication.js"
     },
