@@ -283,8 +283,11 @@ def test_packaged_exe_does_not_seed_demo_product_catalog():
     import services.portfolio_engine as pe
 
     source = inspect.getsource(pe.generate_recommendation_run)
-    guard = source.index("if not settings.production_mode:  # EXE-P")
-    assert source[guard:].split("\n")[1].strip().startswith("ensure_default_products(db")
+    # H285-14: dieselbe Sperre, zusaetzlich nie neben einem eigenen, belegten Universum.
+    guard = source.index("seed_samples = not settings.production_mode and ")
+    lines = [line.strip() for line in source[guard:].split("\n")]
+    assert lines[1] == "if seed_samples:" and lines[2].startswith("ensure_default_products(db")
+    assert "and seed_samples:\n        ensure_hedged_product_variants(db)" in source
 
 
 # --------------------------------------------------------------------------- A3
