@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
-from tests.monolith_source import read_monolith_bundle  # H3/I-04: inkl. ausgelagerter Teile
+from tests.monolith_source import read_frontend_sources  # K-46: inkl. fund-universe-admin.js
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 if str(BACKEND_ROOT) not in sys.path:
@@ -26,7 +26,9 @@ HTML_PATH = BACKEND_ROOT.parent / "ares-desktop" / "frontend" / "ares.html"
 
 
 def _html() -> str:
-    return read_monolith_bundle()
+    # K-46: Freigabe/Deaktivieren liegen im eigenstaendigen Modul
+    # fund-universe-admin.js (Monolith-Bundle zuerst, dann die Module).
+    return read_frontend_sources()
 
 
 def test_actions_column_exists_in_fund_table_header():

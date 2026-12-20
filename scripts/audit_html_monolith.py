@@ -155,6 +155,7 @@ STANDALONE_FRONTEND_MODULES: dict[str, str] = {
     "admin-house-policy.js": "H-206 Gebuehrenvereinbarung + IC-Freigabe (Referenzpakete), test_h206_frontend.py",
     "dual-control.js": "C-H260-01 Vier-Augen-Entscheide (Administration), test_h226_b5g_dual_control_ui.py",
     "backup-recovery.js": "K-05 Wiederherstellungsschluessel (Administration), test_k05_frontend_backup_recovery.py",
+    "fund-universe-admin.js": "K-46 Fondsuniversum: Freigabe-Dialog, Deaktivieren/Aktivieren, test_k46_fund_approve_deactivate.py",
 }
 
 _JS_PATTERNS = (
