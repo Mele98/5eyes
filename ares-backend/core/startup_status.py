@@ -37,6 +37,7 @@ STARTUP_REASONS: dict[str, tuple[str, bool]] = {
     "TENANT_KEK_UNAVAILABLE": ("tenant_kek_unavailable", False),
     "DEPLOYMENT_MODE_INVALID": ("deployment_mode_invalid", False),
     "AUTHENTICATION_GUARD_UNAVAILABLE": ("auth_guard_unavailable", True),
+    "PRE_MIGRATION_BACKUP_FAILED": ("pre_migration_backup_failed", True),
     "BACKEND_STARTUP_FAILED": ("backend_startup_failed", True),
 }
 

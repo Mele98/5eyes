@@ -280,3 +280,59 @@ def test_expand_probe_old_version_keeps_working_on_expanded_schema(server_db, mo
     finally:
         with server_db["owner"].begin() as conn:
             conn.execute(text("UPDATE alembic_version SET version_num = :h"), {"h": head})
+
+
+# ---------------------------------------------------------------------------
+# K-11 / Codex H-287: Migrator nie ohne belegte Sicherung
+# ---------------------------------------------------------------------------
+
+def _k11_evidence(database: str, revision: str) -> str:
+    import json
+    from datetime import datetime, timedelta, timezone
+
+    now = datetime.now(timezone.utc)
+    return json.dumps({
+        "backup_reference": "k11-live-probe",
+        "database": database,
+        "schema_revision": revision,
+        "taken_at": (now - timedelta(minutes=20)).isoformat(),
+        "restore_verified_at": (now - timedelta(minutes=2)).isoformat(),
+    })
+
+
+def test_migrator_at_head_needs_no_backup_evidence(server_db, monkeypatch):
+    monkeypatch.setattr(settings, "pre_migration_backup_evidence", "", raising=False)
+    monkeypatch.setattr(settings, "process_role", "migrator")
+    assert run_migrator(server_db["owner"])["status"] == "migrated"
+
+
+def test_migrator_with_pending_migration_requires_matching_backup_evidence(server_db, monkeypatch):
+    from services import backup as backup_service
+    from services.server_profile import backup_before_schema_migration
+
+    owner = server_db["owner"]
+    database = make_url(POSTGRES_URL).database
+    head = _expected_alembic_head()
+    monkeypatch.setattr(settings, "process_role", "migrator")
+    monkeypatch.setattr(settings, "pre_migration_backup_evidence", "", raising=False)
+    with owner.begin() as conn:  # Bestand auf einem aelteren Stand: Migration offen
+        conn.execute(text("UPDATE alembic_version SET version_num = 'k11_vorher'"))
+    try:
+        assert backup_service.postgres_migration_state(owner) == ("pending", "k11_vorher")
+        # Ohne Nachweis: typisierter Abbruch, nichts wird migriert.
+        with pytest.raises(ServerProfileError) as err:
+            run_migrator(owner)
+        assert err.value.reason_code == "PRE_MIGRATION_BACKUP_FAILED"
+        with owner.connect() as conn:
+            assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "k11_vorher"
+        # Nachweis einer anderen Datenbank bzw. eines anderen Stands gilt nicht.
+        for wrong in (_k11_evidence("andere_db", "k11_vorher"), _k11_evidence(database, head)):
+            monkeypatch.setattr(settings, "pre_migration_backup_evidence", wrong, raising=False)
+            with pytest.raises(backup_service.PreMigrationBackupError):
+                backup_before_schema_migration(owner)
+        # Passender Nachweis: die Vorbedingung ist erfuellt.
+        monkeypatch.setattr(settings, "pre_migration_backup_evidence", _k11_evidence(database, "k11_vorher"), raising=False)
+        assert backup_before_schema_migration(owner)["backup_reference"] == "k11-live-probe"
+    finally:
+        with owner.begin() as conn:
+            conn.execute(text("UPDATE alembic_version SET version_num = :head"), {"head": head})

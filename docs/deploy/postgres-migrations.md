@@ -77,3 +77,9 @@ Produktionsbetrieb läuft alles automatisch über `init_db()` beim App-Start.
 ausschliesslich als eigener Deployment-Job `scripts/server_migrate.py`
 (`PROCESS_ROLE=migrator`, Owner-/Migrator-Verbindung); Web und Worker prüfen
 nur. Details: `docs/bank/README.md`.
+
+**Sicherung vor der Migration (K-11):** Hat die Datenbank Bestand und ist eine
+Migration offen, bricht der Migrator ohne Sicherungsnachweis mit
+`PRE_MIGRATION_BACKUP_FAILED` ab (Exit 2), bevor Alembic läuft. Der Nachweis
+steht in `PRE_MIGRATION_BACKUP_EVIDENCE`; Felder und Regeln:
+`ares-backend/BACKUP.md`, Abschnitt «Vor einer Migration».

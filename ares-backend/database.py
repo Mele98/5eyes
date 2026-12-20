@@ -4525,6 +4525,24 @@ def _run_sqlite_legacy_schema_maintenance(target_engine: Engine | None = None) -
     ensure_audit_log_triggers(eng)
 
 
+def init_db_with_backup(target_engine: Engine | None = None, *, before_init=None) -> None:
+    """K-11 (Codex H-287): Schema-Migration fuer Einstiege ausserhalb des
+    App-Starts (``setup.py``, Demo-Seed) -- nie ohne die Vorbedingung.
+
+    Reihenfolge: belegte Sicherung (``services.backup.
+    ensure_pre_migration_backup``; wirft ``PRE_MIGRATION_BACKUP_FAILED`` und
+    nichts wird angefasst), dann ``before_init`` (z. B. Rohschema), dann
+    ``init_db``, dann die Schema-Kennzahl."""
+    from services.sqlite_check_constraint_upgrade import pre_migration_backup_contract
+
+    ensure_pre_migration_backup, mark_schema_migrated = pre_migration_backup_contract()
+    ensure_pre_migration_backup(target_engine)
+    if before_init is not None:
+        before_init()
+    init_db(target_engine)
+    mark_schema_migrated(target_engine)
+
+
 def init_db(target_engine: Engine | None = None) -> None:
     """Schema anlegen/migrieren und Stammdaten sicherstellen.
 

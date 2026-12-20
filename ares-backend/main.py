@@ -18,7 +18,10 @@ from core.middleware import (
     install_exception_handlers,
 )
 from database import TenantDeploymentError, init_db
-from services.server_profile import http_startup_plan, start_background_jobs, stop_background_jobs, verify_server_schema
+from services.server_profile import (
+    backup_before_schema_migration, http_startup_plan, mark_schema_migrated, start_background_jobs,
+    stop_background_jobs, verify_server_schema,
+)
 
 # Import all models so SQLAlchemy registers them
 import models.allocation  # noqa
@@ -143,7 +146,11 @@ async def lifespan(app: FastAPI):
         logger.critical('Start abgebrochen: %s', exc)
         raise
     if plan.migrate_schema:
+        # K-11: gepruefte Sicherung vor der Migration; ohne Sicherung keine
+        # Migration (PRE_MIGRATION_BACKUP_FAILED, Statusdatei fuer die Shell).
+        backup_before_schema_migration()
         init_db()
+        mark_schema_migrated()
     else:
         verify_server_schema()
     # Tier-1-Einzelfirmen-Gate: nach Schema/Seed und vor jedem Dienst. Moduswechsel

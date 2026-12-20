@@ -417,9 +417,7 @@ def _integrity(conn) -> set[str]:
 
 
 def _baseline(db_file: Path, db_key: str | None, tables: list[str]) -> _Baseline:
-    from services.backup import _open_connection
-
-    conn = _open_connection(str(db_file), uri=False, db_key=db_key)
+    conn = _backup_api()._open_connection(str(db_file), uri=False, db_key=db_key)
     try:
         return _Baseline(frozenset(_integrity(conn)), frozenset(_fk_violations(conn, tables)))
     finally:
@@ -931,3 +929,19 @@ def ensure_sqlite_check_in_lists_current(
     if result.outcome is CheckUpgradeOutcome.APPLIED_VERIFIED:
         return dict(result.added)
     return {}
+
+
+def pre_migration_backup_contract():
+    """K-11 (Codex H-287): Vorbedingung und Abschluss jeder Schema-Migration
+    (``services.backup``), erreichbar ueber die bestehende Kante database ->
+    dieses Modul -> services.backup. Rueckgabe: ``(ensure_pre_migration_backup,
+    mark_schema_migrated)``."""
+    backup_api = _backup_api()
+    return backup_api.ensure_pre_migration_backup, backup_api.mark_schema_migrated
+
+
+def _backup_api():
+    """Lazy (services.backup importiert database)."""
+    import services.backup as backup_api
+
+    return backup_api
