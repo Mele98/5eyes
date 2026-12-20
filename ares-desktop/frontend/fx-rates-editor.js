@@ -6,22 +6,22 @@ function fxSourceText(s){s=String(s==null?'':s);return s.toLowerCase()==='manual
 function fxIsSubstituteSource(source){
   return String(source==null?'':source).trim().toLowerCase()==='default'||String(source==null?'':source).trim()==='';
 }
-// Reine Funktion: Zeilen {currency,value,original,confirmed} -> PUT-Payload.
-// Unveraenderte, nicht bestaetigte Zeilen werden nie gesendet.
+// Rein: Zeilen {currency,value,original,confirmed} -> PUT-Payload; nur geaenderte
+// oder bestaetigte. S14-01: Kurs exakt als Text
 function fxRatesSavePayload(rows){
   var out=[];
   (rows||[]).forEach(function(row){
     var ccy=String(row&&row.currency||'').toUpperCase().trim();
     if(!ccy||ccy==='CHF')return;
     var raw=String(row.value==null?'':row.value).trim();
-    if(!raw)return; // Platzhalter (Ersatzkurs) ohne Eingabe: nichts senden
+    if(!raw)return; // Platzhalter ohne Eingabe: nichts
     var rate=Number(raw);
     if(!isFinite(rate)||rate<=0)return;
     var original=String(row.original==null?'':row.original).trim();
     var changed=!original||Number(original)!==rate;
     var confirmed=row.confirmed===true;
     if(!changed&&!confirmed)return;
-    var entry={currency:ccy,rate:rate,source:'Manual'};
+    var entry={currency:ccy,rate:/^\d+(\.\d+)?$/.test(raw)?raw:rate,source:'Manual'};
     if(confirmed)entry.confirm_current=true;
     out.push(entry);
   });
@@ -42,13 +42,13 @@ async function loadAdminFxRates(){
       if(ccy==='CHF')return; // CHF nicht editierbar (immer 1.0)
       var rate=Number(entry.rate||0);
       var substitute=fxIsSubstituteSource(entry.source);
-      var shown=rate>0?rate.toFixed(4):'';
+      var shown=rate>0?String(rate):'';
       var hint=substitute
         ?'<span style="color:var(--neg);font-weight:600">Ersatzkurs – nicht belegt</span>'
         :'<span style="color:var(--n3);font-weight:400">('+escapeHtml(fxSourceText(entry.source))+', '+escapeHtml(String(entry.valid_from||'').slice(0,10))+')</span>';
       var cell=document.createElement('div');
       cell.innerHTML='<label style="font-size:12px;color:var(--n4);display:block;margin-bottom:2px">'+escapeHtml(ccy)+' '+hint+'</label>'+
-        '<input class="fi admin-fx-rate-input" data-currency="'+escapeHtml(ccy)+'" data-original="'+(substitute?'':escapeHtml(shown))+'" type="number" step="0.0001" min="0.0001" '+
+        '<input class="fi admin-fx-rate-input" data-currency="'+escapeHtml(ccy)+'" data-original="'+(substitute?'':escapeHtml(shown))+'" type="number" step="any" min="0" '+
         (substitute?'placeholder="'+escapeHtml(shown)+'" value=""':'value="'+escapeHtml(shown)+'"')+' style="font-size:12px">'+
         '<label style="font-size:12px;color:var(--n4);display:flex;gap:4px;align-items:center;margin-top:2px">'+
         '<input type="checkbox" class="admin-fx-rate-confirm" data-currency="'+escapeHtml(ccy)+'"> Kurs geprüft (Quelle manuell, Datum heute)</label>';

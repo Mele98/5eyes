@@ -72,30 +72,100 @@ def currency_exponent(currency: str) -> int:
     return CURRENCY_EXPONENTS[code]
 
 
+# K-25b: Speichermassstab der Kurse. Ein Kurs ist eine exakte Ganzzahl in
+# Einheiten von 10^-10 CHF je Einheit Fremdwaehrung (wie Betraege in Rappen:
+# Ganzzahl, kein Float). Zehn Dezimalen geben auch fuer JPY (~0.0057) acht
+# gueltige Stellen. Das fruehere Format x10000 (vier Dezimalen) liess fuer JPY
+# nur 0.0056 oder 0.0057 zu -- bis 0.9 % neben dem Kurs.
+RATE_E10_SCALE = 10 ** 10
+LEGACY_RATE_STEP = RATE_E10_SCALE // RATE_SCALE  # 10^6: ein Schritt des Altformats
+MAX_RATE_X10000 = 10_000_000  # API-Vertrag: Kurs <= 1000
+MAX_RATE_E10 = MAX_RATE_X10000 * LEGACY_RATE_STEP
+
+
 def convert_storage_amount(
-    amount_minor: int, *, rate_from_x10000: int, rate_to_x10000: int, target_currency: str,
+    amount_minor: int, *, rate_from: int, rate_to: int, target_currency: str,
 ) -> int:
     """CCX-P3-FX: Speicherbetrag (Faktor 100) -> Speicherbetrag der Zielwaehrung.
 
-    Exakt ueber das ganzzahlige Kursverhaeltnis (x10000 zu CHF); Zielwert in
+    Exakt ueber das ganzzahlige Kursverhaeltnis ``rate_from / rate_to`` (beide
+    Kurse zu CHF im SELBEN ganzzahligen Massstab, K-25b: 10^10); Zielwert in
     ISO-Minor-Units = amount/100 * rate_from/rate_to * 10^e, gerundet nach
     ``ares-rounding/1`` (half-up symmetrisch), dann zurueck auf Exponent 2.
     """
     if isinstance(amount_minor, bool) or not isinstance(amount_minor, int):
         raise ValueError("amount_minor must be an int")
     exponent = currency_exponent(target_currency)
-    numerator = int(amount_minor) * int(rate_from_x10000) * 10 ** exponent
-    denominator = 10 ** STORAGE_EXPONENT * int(rate_to_x10000)
+    numerator = int(amount_minor) * int(rate_from) * 10 ** exponent
+    denominator = 10 ** STORAGE_EXPONENT * int(rate_to)
     return half_up_div(numerator, denominator) * 10 ** (STORAGE_EXPONENT - exponent)
 
 
 def rate_x10000(rate: float, currency: str) -> int:
-    """Kurs (CHF je Einheit) als exakte Ganzzahl x10000; mehr als vier
-    Dezimalen sind kein belegter Kurs dieser Quelle."""
+    """Altformat: Kurs als exakte Ganzzahl x10000 (nur fuer Kurse, die auf vier
+    Dezimalen belegt sind; sonst ValueError). Neue Leser: ``rate_e10``."""
     from_text = Decimal(repr(float(rate))) * RATE_SCALE
     if from_text != from_text.to_integral_value() or from_text <= 0:
         raise ValueError(f"FX-Kurs fuer {currency} ist nicht auf vier Dezimalen belegt: {rate!r}")
     return int(from_text)
+
+
+def rate_e10(rate: float, currency: str) -> int:
+    """K-25b: Kurs (CHF je Einheit) als exakte Ganzzahl x10^10. Kein stilles
+    Runden: mehr als zehn Dezimalen sind in diesem Speicherformat kein
+    belegter Kurs (ValueError)."""
+    from_text = Decimal(repr(float(rate))) * RATE_E10_SCALE
+    if from_text != from_text.to_integral_value() or from_text <= 0:
+        raise ValueError(f"FX-Kurs fuer {currency} ist nicht auf zehn Dezimalen belegt: {rate!r}")
+    return int(from_text)
+
+
+def legacy_rate_x10000(value_e10: int) -> int:
+    """Gerundeter Altwert (vier Dezimalen, half-up) eines exakten Kurses,
+    mindestens 1: eine Nullzeile wird nie gespeichert (FX-REF-001)."""
+    return max(1, half_up_div(int(value_e10), LEGACY_RATE_STEP))
+
+
+def rate_e10_text(value_e10: int) -> str:
+    """Exakter Dezimaltext eines Kurses, mindestens vier Dezimalen
+    (56780000 -> "0.005678", 8800000000 -> "0.8800")."""
+    whole, frac = divmod(int(value_e10), RATE_E10_SCALE)
+    digits = f"{frac:010d}".rstrip("0")
+    return f"{whole}.{digits.ljust(4, '0')}"
+
+
+def row_rate_e10(row) -> int | None:
+    """K-25b: der EINE Leser einer ``fx_rates``-Zeile. Exakter Kurs x10^10 oder
+    ``None``, wenn die Zeile kein gueltiger Kurs ist.
+
+    - ``rate_e10`` gesetzt: massgebend. Der Altwert ``rate_x10000`` muss dazu
+      passen (gerundet); widersprechen sich die Spalten (z. B. ein Altschreiber
+      hat nur ``rate_x10000`` geaendert), ist die Zeile kein Kurs.
+    - ``rate_e10`` leer (Altzeile): ``rate_x10000 * 10^6``.
+    """
+    legacy = getattr(row, "rate_x10000", None)
+    precise = getattr(row, "rate_e10", None)
+    legacy_is_int = isinstance(legacy, int) and not isinstance(legacy, bool)
+    if precise is None:
+        if not legacy_is_int or legacy <= 0 or legacy > MAX_RATE_X10000:
+            return None
+        return legacy * LEGACY_RATE_STEP
+    if isinstance(precise, bool) or not isinstance(precise, int) or precise <= 0 or precise > MAX_RATE_E10:
+        return None
+    if not legacy_is_int or legacy != legacy_rate_x10000(precise):
+        return None
+    return precise
+
+
+def canonical_rate_fields(value_e10: int) -> dict[str, int]:
+    """Kursfelder fuer Hash-/Nachweis-Payloads. Ein Kurs, der auf vier
+    Dezimalen belegt ist, behaelt die fruehere Form ``{"rate_x10000": n}`` --
+    bestehende Basis-Hashes (versiegelte Strategien) bleiben gueltig. Ein
+    feinerer Kurs traegt zusaetzlich den exakten Wert ``rate_e10``."""
+    fields = {"rate_x10000": legacy_rate_x10000(value_e10)}
+    if int(value_e10) % LEGACY_RATE_STEP:
+        fields["rate_e10"] = int(value_e10)
+    return fields
 
 
 # CCX-P3-FX (N-909-07): Frische eines Kurses. Default 5 Kalendertage, dieselbe
@@ -435,8 +505,8 @@ class FXRateSource:
             return amount
         return convert_storage_amount(
             amount,
-            rate_from_x10000=rate_x10000(self.rate_to_chf(source), source),
-            rate_to_x10000=rate_x10000(self.rate_to_chf(target), target),
+            rate_from=rate_e10(self.rate_to_chf(source), source),
+            rate_to=rate_e10(self.rate_to_chf(target), target),
             target_currency=target,
         )
 
@@ -518,14 +588,11 @@ class FXRateSource:
         canonical_rows: list[dict[str, object]] = []
         for row in rows:
             ccy = str(getattr(row, "currency", "") or "").upper().strip()
-            raw_rate = getattr(row, "rate_x10000", None)
+            raw_rate = row_rate_e10(row)  # K-25b: exakt x10^10, API-Vertrag Kurs <= 1000
             if (
                 len(ccy) != 3
-                or isinstance(raw_rate, bool)
-                or not isinstance(raw_rate, int)
-                or raw_rate <= 0
-                or raw_rate > 10_000_000  # API contract: rate <= 1000
-                or (ccy == "CHF" and raw_rate != 10_000)
+                or raw_rate is None
+                or (ccy == "CHF" and raw_rate != RATE_E10_SCALE)
             ):
                 raise FXRateLoadError(
                     "Eine aktive FX-Rate ist ungueltig; die Modellrechnung "
@@ -537,12 +604,12 @@ class FXRateSource:
                     "Modellbasis ist nicht eindeutig."
                 )
             seen.add(ccy)
-            rates[ccy] = raw_rate / 10000.0
+            rates[ccy] = raw_rate / RATE_E10_SCALE
             canonical_rows.append(
                 {
                     "id": str(getattr(row, "id", "") or ""),
                     "currency": ccy,
-                    "rate_x10000": raw_rate,
+                    **canonical_rate_fields(raw_rate),
                     "valid_from": str(getattr(row, "valid_from", "") or ""),
                     "source": str(getattr(row, "source", "") or ""),
                 }
@@ -601,10 +668,10 @@ class FXRateSource:
                 ccy = str(getattr(row, "currency", "") or "").upper().strip()
                 if len(ccy) != 3:
                     continue
-                rate_x10000 = int(getattr(row, "rate_x10000", 0) or 0)
-                if rate_x10000 <= 0:
+                value_e10 = row_rate_e10(row)
+                if value_e10 is None:
                     continue
-                rates[ccy] = float(rate_x10000) / 10000.0
+                rates[ccy] = value_e10 / RATE_E10_SCALE
             # CHF muss 1.0 bleiben (auch wenn Berater es ueberschrieben hat)
             rates["CHF"] = 1.0
             return cls(rates_in_chf=rates)

@@ -2162,6 +2162,11 @@ def ensure_runtime_columns(target_engine: Engine | None = None) -> None:
         ],
         # CERT-HANDOFF-EXECUTION-001 (2026-10-25): siehe models/portfolio_handoff.py
         # und Alembic c7e4a19b3d52. Nullable, kein Backfill.
+        # K-25b: exakter Wechselkurs x10^10 (Alembic b25f1e10a9c4). Nullable; eine
+        # Altzeile ohne Wert gilt als rate_x10000 * 10^6 (row_rate_e10).
+        'fx_rates': [
+            ('rate_e10', 'INTEGER'),
+        ],
         'portfolio_handoffs': [
             ('snapshot_sha256', 'TEXT'),
             ('business_key_hash', 'TEXT'),

@@ -100,8 +100,9 @@ def test_editor_payload_sends_only_changed_or_confirmed_rows():
         {"currency": "CAD", "value": "", "original": "", "confirmed": True},             # nichts zu bestaetigen
     ]
     assert _ui_payload(rows) == {"rates": [
-        {"currency": "USD", "rate": 0.9123, "source": "Manual"},
-        {"currency": "JPY", "rate": 0.0063, "source": "Manual", "confirm_current": True},
+        # S14-01: der eingegebene Dezimaltext, nicht dessen Gleitkommazahl
+        {"currency": "USD", "rate": "0.9123", "source": "Manual"},
+        {"currency": "JPY", "rate": "0.0063", "source": "Manual", "confirm_current": True},
     ]}
 
 
@@ -188,12 +189,23 @@ def test_batch_is_validated_before_any_write(api, session_factory):
     assert _rows(session_factory, "USD") == []
 
 
-@pytest.mark.parametrize("rate", [0.00584, 0.91234])
-def test_more_than_four_decimals_is_rejected_not_rounded(api, session_factory, rate):
-    """N-909-08: kein stilles Runden im Router (Speicherformat x10000)."""
+@pytest.mark.parametrize("rate", [0.00584123456789, 0.91234567891])
+def test_more_than_ten_decimals_is_rejected_not_rounded(api, session_factory, rate):
+    """N-909-08: kein stilles Runden im Router. K-25b: das Speicherformat ist
+    x10^10 -- die Grenze liegt bei zehn statt vier Dezimalen."""
     resp = fx_put(api, json={"rates": [{"currency": "JPY", "rate": rate, "source": "Manual"}]})
     assert resp.status_code == 422, resp.text[:300]
     assert _rows(session_factory, "JPY") == []
+
+
+@pytest.mark.parametrize("rate,exact", [(0.00584, 58_400_000), (0.91234, 9_123_400_000)])
+def test_up_to_ten_decimals_is_stored_exactly(api, session_factory, rate, exact):
+    """K-25b: frueher abgelehnte Kurse (mehr als vier Dezimalen) werden exakt gespeichert."""
+    resp = fx_put(api, json={"rates": [{"currency": "JPY", "rate": rate, "source": "Manual"}]})
+    assert resp.status_code == 200, resp.text[:300]
+    with session_factory() as db:
+        row = db.execute(text("SELECT rate_e10 FROM fx_rates WHERE currency = 'JPY' AND is_current = 1")).one()
+    assert row[0] == exact
 
 
 # ── N-909-14: Quelle normalisiert ────────────────────────────────────────────

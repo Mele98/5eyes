@@ -8,12 +8,15 @@ vom letzten Kurs nur als Vier-Augen-Entscheid (services/currency/fx_rate_change.
 """
 from __future__ import annotations
 
+import json
 import math
+import re
 from datetime import datetime, timezone
+from decimal import Decimal
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, ValidationError, field_validator, model_validator
+from pydantic import BaseModel, PrivateAttr, ValidationError, field_validator, model_validator
 from sqlalchemy.exc import IntegrityError
 from core.db_integrity import raise_if_check_violation
 from sqlalchemy.orm import Session
@@ -33,26 +36,126 @@ from services.currency.fx_rate_change import (
     clear_advisory_report_cache,
     large_change_error,
     lock_currency,
-    reference_rates_x10000,
+    reference_rates_e10,
 )
-from services.currency.fx_rates import DEFAULT_FX_RATES, FXRateSource, is_substitute_source, rate_x10000
+from services.currency.fx_rates import (
+    DEFAULT_FX_RATES,
+    RATE_E10_SCALE,
+    FXRateSource,
+    is_substitute_source,
+    rate_e10,
+    row_rate_e10,
+)
 
 router = APIRouter(tags=["FX Rates"])
+RATE_E10_DIGITS = 10
+assert 10 ** RATE_E10_DIGITS == RATE_E10_SCALE
 
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
 
 
-class FXRateEntry(BaseModel):
+# S14-01 (Codex H-287): ein JSON-Zahlentoken wird sonst als float gelesen,
+# BEVOR die zehn Dezimalen geprueft werden -- ``0.0056780000000000001`` kam als
+# 0.005678 an und wurde angenommen. Darum liest dieses Modul den Rohtext selbst
+# und behaelt jede Ziffer des Tokens (``Decimal``); geprueft wird der Wert, der
+# gesendet wurde, nicht seine naechste Gleitkommazahl.
+_EXACT_DECIMAL_TEXT = re.compile(r"[0-9]+(?:\.[0-9]+)?")
+
+
+def _reject_json_constant(token: str) -> object:
+    raise ValueError(f"rate must be a finite number (no NaN/Infinity): {token}")
+
+
+def _loads_exact(raw: bytes | bytearray | str) -> object:
+    """JSON lesen, ohne eine Ziffer eines Zahlentokens zu verlieren."""
+    return json.loads(raw, parse_float=Decimal, parse_constant=_reject_json_constant)
+
+
+class _ExactJsonModel(BaseModel):
+    """``model_validate_json`` mit erhaltener Originalpraezision der Zahlen."""
+
+    @classmethod
+    def model_validate_json(cls, json_data, *, strict=None, context=None):  # type: ignore[override]
+        try:
+            data = _loads_exact(json_data)
+        except (ValueError, RecursionError) as exc:
+            raise ValidationError.from_exception_data(cls.__name__, [{
+                "type": "value_error", "loc": (), "input": None,
+                "ctx": {"error": ValueError(f"Invalid JSON: {exc}")},
+            }]) from exc
+        return cls.model_validate(data, strict=strict, context=context)
+
+
+def _exact_rate(value: object) -> Decimal:
+    """Der gesendete Kurs als exakte Dezimalzahl. Erlaubt: JSON-Zahl (ueber
+    ``_loads_exact`` als ``Decimal``), Ganzzahl, exakter Dezimaltext
+    ("0.005678") oder ein Python-``float`` aus internem Aufruf (dessen
+    kuerzeste Darstellung)."""
+    if isinstance(value, bool):
+        raise ValueError("rate must be a number, not a boolean")
+    if isinstance(value, Decimal):
+        exact = value
+    elif isinstance(value, int):
+        exact = Decimal(value)
+    elif isinstance(value, float):
+        if not math.isfinite(value):
+            raise ValueError("rate must be a finite number (no NaN/Infinity)")
+        exact = Decimal(repr(value))
+    elif isinstance(value, str):
+        text = value.strip()
+        if not _EXACT_DECIMAL_TEXT.fullmatch(text):
+            raise ValueError("rate must be a number or an exact decimal string")
+        exact = Decimal(text)
+    else:
+        raise ValueError("rate must be a number or an exact decimal string")
+    if not exact.is_finite():
+        raise ValueError("rate must be a finite number (no NaN/Infinity)")
+    return exact
+
+
+def _exact_rate_e10(exact: Decimal) -> int:
+    if exact <= 0:
+        raise ValueError("rate must be > 0")
+    # 2026-07-25 (Generalaudit, Wave 13): keine Obergrenze -- ein
+    # Tippfehler wirkt global auf ALLE Tenants/Mandate (kein tenant_id
+    # auf FXRate). Bounds grosszuegig (kein reales Waehrungspaar liegt
+    # annaehernd in dieser Groessenordnung).
+    if exact > 1000:
+        raise ValueError("rate unplausibel hoch (>1000)")
+    # Ziffernweise statt ``exact * 10**10``: die Decimal-Arithmetik rundet auf
+    # 28 Stellen und wuerde eine 30. Dezimale wieder still verlieren.
+    _sign, digits, exponent = exact.as_tuple()
+    shift = int(exponent) + RATE_E10_DIGITS
+    if shift >= 0:
+        return int("".join(map(str, digits))) * 10 ** shift
+    kept, dropped = digits[:shift], digits[shift:]
+    if any(dropped):
+        raise ValueError(
+            "rate hat mehr als zehn Dezimalen; das Speicherformat (x10^10) "
+            "wuerde still runden"
+        )
+    return int("".join(map(str, kept)) or "0")
+
+
+class FXRateEntry(_ExactJsonModel):
     currency: str
-    rate: float  # rate-to-CHF (1 unit currency = rate CHF)
+    # rate-to-CHF (1 unit currency = rate CHF). Massgebend ist ``rate_e10``
+    # (exakt aus dem gesendeten Wert); ``rate`` ist nur dessen float-Ansicht.
+    rate: float
     source: Optional[str] = "Manual"
     notes: Optional[str] = None
     # CCX-P3-FX (N-909-11): ausdrueckliche Bestaetigung "Kurs geprueft" je
     # Zeile. Noetig, um einen unveraenderten Kurs neu zu beobachten (Frist)
     # oder einen Kurs anzunehmen, der exakt dem Ersatzkurs entspricht.
     confirm_current: bool = False
+    _rate_e10: int = PrivateAttr(default=0)
+
+    @property
+    def rate_e10(self) -> int:
+        """Exakter Kurs x10^10, aus dem gesendeten Wert (nie aus dem float)."""
+        return self._rate_e10
 
     @field_validator("confirm_current", mode="before")
     @classmethod
@@ -61,73 +164,31 @@ class FXRateEntry(BaseModel):
             raise ValueError("confirm_current must be a boolean")
         return value
 
-    # FX-REF-001 (2026-09-04, Marktpreis-/FX-Referenzintegritaetsaudit):
-    # Pydantics laxe float-Koerzion akzeptiert `rate: true` unbemerkt als
-    # 1.0 -- ein Bool traegt keine Kurs-Semantik. Muss mode="before" laufen,
-    # weil der urspruengliche Typ nach der eingebauten Koerzion bereits
-    # verloren ist.
-    @field_validator("rate", mode="before")
+    # FX-REF-001 (2026-09-04): ``rate: true`` traegt keine Kurs-Semantik;
+    # NaN/Infinity und Unlesbares sind eine stabile 422-Domainantwort.
+    #
+    # K-25b (Kaeuferpruefung H-282): der Kurs wird exakt als Ganzzahl x10^10
+    # gespeichert (``fx_rates.rate_e10``). Kein stilles Runden: mehr als zehn
+    # Dezimalen sind kein belegter Kurs dieses Speicherformats (422).
+    #
+    # S14-01: die Pruefung laeuft auf dem gesendeten Wert (mode="wrap", vor
+    # jeder float-Koerzion); das Ergebnis haengt als ``rate_e10`` am Eintrag.
+    @model_validator(mode="wrap")
     @classmethod
-    def _reject_bool_rate(cls, value: object) -> object:
-        if isinstance(value, bool):
-            raise ValueError("rate must be a number, not a boolean")
-        return value
-
-    # FX-REF-001: rate wird sowohl VOR als auch NACH der Integer-
-    # Quantisierung geprueft (rate_x10000 = round(rate * 10000) ist der
-    # kanonische, in der DB persistierte Wert). Die alte Pruefung
-    # ("> 0 und <= 1000" auf dem reinen Float) liess z.B. rate=0.00001
-    # durch -- das quantisiert aber zu rate_x10000=0 und wurde bislang mit
-    # HTTP 200 als neue globale Current-Zeile persistiert (der strikte
-    # Solver-Loader blockierte danach global, der aeltere Reporting-Loader
-    # ueberlas dieselbe Nullzeile still und rechnete mit Defaults weiter --
-    # zwei effektive FX-Wahrheiten fuer denselben DB-Stand). NaN/Infinity
-    # bestehen den reinen `<= 0`-Vergleich (Vergleiche mit NaN sind immer
-    # False) und liessen `round()` bislang mit HTTP 500 crashen statt einer
-    # stabilen 422-Domainantwort.
-    @field_validator("rate")
-    @classmethod
-    def _validate_rate_domain(cls, value: float) -> float:
-        if not math.isfinite(value):
-            raise ValueError("rate must be a finite number (no NaN/Infinity)")
-        if value <= 0:
-            raise ValueError("rate must be > 0")
-        # 2026-07-25 (Generalaudit, Wave 13): keine Obergrenze -- ein
-        # Tippfehler wirkt global auf ALLE Tenants/Mandate (kein tenant_id
-        # auf FXRate). Bounds grosszuegig (kein reales Waehrungspaar liegt
-        # annaehernd in dieser Groessenordnung).
-        if value > 1000:
-            raise ValueError("rate unplausibel hoch (>1000)")
-        rate_scaled = int(round(value * 10000))
-        if rate_scaled < 1 or rate_scaled > 10_000_000:
-            raise ValueError(
-                "rate quantizes out of the valid domain "
-                f"(rate_x10000={rate_scaled}); must resolve to 1..10000000 "
-                "after *10000 rounding"
-            )
-        # CCX-P3-FX (N-909-08): kein stilles Runden. Mehr als vier Dezimalen
-        # sind in diesem Speicherformat kein belegter Kurs (wie rate_x10000()).
-        try:
-            rate_x10000(value, "FX")
-        except ValueError as exc:
-            raise ValueError(
-                "rate hat mehr als vier Dezimalen; das Speicherformat (x10000) "
-                "wuerde still runden"
-            ) from exc
-        return value
-
-    @model_validator(mode="after")
-    def _validate_chf_identity(self) -> "FXRateEntry":
-        ccy = self.currency.upper().strip()
-        if ccy == "CHF":
-            if abs(self.rate - 1.0) > 1e-6:
-                raise ValueError("CHF rate must be 1.0 (base currency)")
-            if int(round(self.rate * 10000)) != 10000:
-                raise ValueError("CHF rate must quantize to exactly 10000")
-        return self
+    def _bind_exact_rate(cls, data: object, handler) -> "FXRateEntry":
+        if isinstance(data, FXRateEntry):
+            return data
+        if not isinstance(data, dict) or "rate" not in data:
+            return handler(data)  # Standardfehler (Feld fehlt / kein Objekt)
+        scaled = _exact_rate_e10(_exact_rate(data["rate"]))
+        entry = handler({**data, "rate": scaled / RATE_E10_SCALE})
+        entry._rate_e10 = scaled
+        if entry.currency.upper().strip() == "CHF" and scaled != RATE_E10_SCALE:
+            raise ValueError("CHF rate must be exactly 1.0 (base currency)")
+        return entry
 
 
-class FXRatesPayload(BaseModel):
+class FXRatesPayload(_ExactJsonModel):
     rates: list[FXRateEntry]
 
     # FX-REF-001: doppelte Waehrungen im selben Batch duerfen nicht still
@@ -188,9 +249,15 @@ def list_current_fx_rates(
     }
     for r in rows:
         ccy = str(r.currency)
+        value_e10 = row_rate_e10(r)
+        if value_e10 is None:
+            # K-25b: widerspruechliche/ungueltige Zeile ist kein Kurs -- die
+            # Liste zeigt dann den Ersatzkurs (nicht belegt), nie eine Zahl,
+            # mit der nicht gerechnet wird.
+            continue
         by_currency[ccy] = FXRateResponse(
             currency=ccy,
-            rate=float(r.rate_x10000) / 10000.0,
+            rate=value_e10 / RATE_E10_SCALE,
             source=str(r.source or "Manual"),
             valid_from=str(r.valid_from),
             updated_at=str(r.updated_at),
@@ -271,7 +338,7 @@ async def upsert_fx_rates(
             )
         source = str(entry.source or "").strip() or "Manual"
         substitute = is_substitute_source(source)
-        scaled = rate_x10000(float(entry.rate), ccy)
+        scaled = entry.rate_e10  # K-25b/S14-01: exakt x10^10 aus dem gesendeten Wert
         # 2026-07-25 (Generalaudit, Wave 13): with_for_update() -- zwei nahezu
         # gleichzeitige Upserts fuer dieselbe Waehrung duerfen keine zwei
         # is_current=1-Zeilen erzeugen.
@@ -282,7 +349,7 @@ async def upsert_fx_rates(
         current = old_rows[0] if len(old_rows) == 1 else None
         unchanged = (
             current is not None
-            and int(current.rate_x10000) == scaled
+            and row_rate_e10(current) == scaled
             and str(current.source or "").strip().casefold() == source.casefold()
         )
         # H285-10 (Auflage 15.12.): der Berater darf nur bestaetigen -- gleicher
@@ -300,13 +367,13 @@ async def upsert_fx_rates(
             continue  # No-op: kein neuer Beobachtungszeitpunkt ohne Bestaetigung
         # H285-10: gleicher Wert wie die aktuelle Zeile = Bestaetigung, sonst
         # eine Kursaenderung (auch der erste belegte Kurs statt Ersatzkurs).
-        value_unchanged = current is not None and int(current.rate_x10000) == scaled
+        value_unchanged = current is not None and row_rate_e10(current) == scaled
         if unchanged and current_user.role == "advisor":
             source = str(current.source)  # Bestaetigung schreibt die Quelle zeichengleich fort
         default_rate = DEFAULT_FX_RATES.get(ccy)
         if (
             ccy != "CHF" and not substitute and not entry.confirm_current and default_rate is not None
-            and rate_x10000(default_rate, ccy) == scaled
+            and rate_e10(default_rate, ccy) == scaled
         ):
             raise HTTPException(status_code=422, detail=(
                 f"{ccy}: der Kurs entspricht exakt dem Ersatzkurs. Er wird nur "
@@ -316,10 +383,10 @@ async def upsert_fx_rates(
         if not value_unchanged:
             # Massstab: aktuelle Zeile und alle belegten Kurse der letzten
             # 30 Tage (keine Umgehung in Schritten von je <= 10 %).
-            violated = band_violation(reference_rates_x10000(db, ccy, now), scaled)
+            violated = band_violation(reference_rates_e10(db, ccy, now), scaled)
             if violated is not None:
                 raise large_change_error(
-                    ccy, violated, scaled, current=int(current.rate_x10000) if current is not None else None)
+                    ccy, violated, scaled, current=row_rate_e10(current) if current is not None else None)
         plan.append((ccy, source, scaled, entry.notes, entry.confirm_current, old_rows, unchanged))
 
     apply_fx_rate_plan(

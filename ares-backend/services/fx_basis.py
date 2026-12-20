@@ -7,7 +7,7 @@ Grundregeln
   Minor-Unit-Werten derselben Basis (``FxBasis.convert``) -- nie vor der
   Konversion.
 * Die Basis ist unveraenderlich: Zielwaehrung, Bewertungsstichtag und je
-  benoetigter Waehrung Kurs (``rate_x10000`` zu CHF), Quelle, Beobachtungs-
+  benoetigter Waehrung Kurs (exakt x10^10 zu CHF, K-25b), Quelle, Beobachtungs-
   zeitpunkt und Kurs-ID. ``fx_basis_hash`` ist der domaenenseparierte
   Kind-Hash (``.../fx-basis``) ueber genau diese Felder.
 * Fehlend ist fehlend: keine aktive Zeile **oder** eine Zeile mit Quelle
@@ -18,7 +18,7 @@ Grundregeln
   ``MARKET_DATA_STALE_AFTER_DAYS`` Kalendertage vor dem Stichtag ist,
   ist abgelaufen (``CCX_FX_BASIS_STALE``).
 * Konversion exakt mit Ganzzahl-Arithmetik ueber das rationale
-  Kursverhaeltnis ``rate_from / rate_to`` (beide x10000 zu CHF, also
+  Kursverhaeltnis ``rate_from / rate_to`` (beide x10^10 zu CHF, also
   verlustfrei aus der DB), Rundung nach ``ares-rounding/1`` (half-up,
   symmetrisch vom Nullpunkt weg) auf den ISO-Exponenten der Zielwaehrung
   (JPY 0, sonst 2) und Rueckskalierung auf den Speicher-Exponenten 2.
@@ -41,16 +41,20 @@ from services.currency.fx_rates import (
     DEFAULT_FX_MAX_AGE_DAYS,
     FxBasisError,
     FXRateSource,
+    LEGACY_RATE_STEP,
+    MAX_RATE_E10,
+    RATE_E10_SCALE,
     convert_storage_amount,
     half_up_div,
+    legacy_rate_x10000,
     quote_status,
+    row_rate_e10,
     tenant_fx_max_age_days,
 )
 
 FX_BASIS_KIND = "fx-basis"
 FX_BASIS_SCHEMA = "ares/fx-basis/1"
 FX_BASE_CURRENCY = "CHF"
-CHF_UNIT_X10000 = 10_000
 DEFAULT_SOURCE = "Default"
 
 # Dieselbe Frischeregel wie fuer Marktpreise (price_updater.summarize_price_quality,
@@ -113,22 +117,79 @@ def _date_part(value: Any) -> date | None:
 
 @dataclass(frozen=True)
 class FxQuote:
-    """Ein beobachteter Kurs: 1 Einheit ``currency`` = rate_x10000/10000 CHF."""
+    """Ein beobachteter Kurs: 1 Einheit ``currency`` = ``exact_rate_e10``/10^10 CHF.
+
+    K-25b: ``rate_x10000`` ist der Altwert auf vier Dezimalen. Ist der Kurs
+    feiner belegt, traegt ``rate_e10`` den exakten Wert (x10^10) und
+    ``rate_x10000`` dessen Rundung. Ein auf vier Dezimalen belegter Kurs hat
+    ``rate_e10 = None`` und exakt die fruehere Form -- Basis-Hashes bereits
+    versiegelter Strategien bleiben unveraendert.
+    """
 
     currency: str
     rate_x10000: int
     source: str
     observed_at: str
     rate_id: str
+    rate_e10: int | None = None
+
+    def __post_init__(self) -> None:
+        precise = self.rate_e10
+        if precise is None:
+            return
+        if isinstance(precise, bool) or not isinstance(precise, int) or precise <= 0:
+            raise ValueError("FxQuote.rate_e10 muss eine positive Ganzzahl sein")
+        if int(self.rate_x10000) != legacy_rate_x10000(precise):
+            raise ValueError("FxQuote: rate_x10000 passt nicht zum exakten Kurs rate_e10")
+        if precise % LEGACY_RATE_STEP == 0:
+            object.__setattr__(self, "rate_e10", None)  # kanonische Form
+
+    @classmethod
+    def from_rate_e10(cls, currency: str, value_e10: int, source: str, observed_at: str, rate_id: str) -> "FxQuote":
+        return cls(currency, legacy_rate_x10000(value_e10), source, observed_at, rate_id, int(value_e10))
+
+    @property
+    def exact_rate_e10(self) -> int:
+        """Der Kurs, mit dem gerechnet wird (x10^10, exakt)."""
+        if self.rate_e10 is not None:
+            return int(self.rate_e10)
+        return int(self.rate_x10000) * LEGACY_RATE_STEP
 
     def as_dict(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "currency": self.currency,
             "rate_x10000": int(self.rate_x10000),
             "source": self.source,
             "observed_at": self.observed_at,
             "rate_id": self.rate_id,
         }
+        if self.rate_e10 is not None:
+            out["rate_e10"] = int(self.rate_e10)
+        return out
+
+
+def bound_quote_rate_e10(quote: Any) -> int | None:
+    """Exakter Kurs (x10^10) aus einem gespeicherten Quote-Dict einer gebundenen
+    Basis (``fx_basis_json``); ``None``, wenn kein gueltiger Kurs. Alt-Basen
+    tragen nur ``rate_x10000``."""
+    if not isinstance(quote, Mapping):
+        return None
+    legacy, precise = quote.get("rate_x10000"), quote.get("rate_e10")
+    if isinstance(legacy, bool) or not isinstance(legacy, int) or legacy <= 0:
+        return None
+    if precise is None:
+        return legacy * LEGACY_RATE_STEP
+    if isinstance(precise, bool) or not isinstance(precise, int) or not 0 < precise <= MAX_RATE_E10:
+        return None
+    return precise if legacy == legacy_rate_x10000(precise) else None
+
+
+def _ratio_terms(rate_from: int, rate_to: int) -> tuple[int, int]:
+    """Kursverhaeltnis fuer den Nachweistext: sind beide Kurse auf vier
+    Dezimalen belegt, in der frueheren Form x10000 (unveraenderte Nachweise)."""
+    if rate_from % LEGACY_RATE_STEP == 0 and rate_to % LEGACY_RATE_STEP == 0:
+        return rate_from // LEGACY_RATE_STEP, rate_to // LEGACY_RATE_STEP
+    return rate_from, rate_to
 
 
 @dataclass(frozen=True)
@@ -204,9 +265,10 @@ class FxBasis:
             return STATUS_OK  # nur Basiswaehrung im Spiel: kein Kurs noetig
         return self.statuses.get(code, STATUS_MISSING)
 
-    def _rate_x10000(self, currency: str) -> int:
+    def _rate_e10(self, currency: str) -> int:
+        """Exakter Kurs x10^10 zu CHF (K-25b)."""
         if currency == FX_BASE_CURRENCY:
-            return CHF_UNIT_X10000
+            return RATE_E10_SCALE
         quote = self.quote(currency)
         if quote is None:
             raise FxBasisError(
@@ -214,7 +276,7 @@ class FxBasis:
                 f"Fuer {currency} liegt kein belegter Kurs vor; ohne Kurs wird nicht addiert.",
                 extra={"currencies": [currency], "fx_basis_hash": self.fx_basis_hash},
             )
-        return int(quote.rate_x10000)
+        return quote.exact_rate_e10
 
     def convert(self, amount_minor: int, source_currency: Any) -> ConversionLine:
         """Konvertiert genau einen Originalbetrag in die Zielwaehrung (fail-closed)."""
@@ -247,10 +309,10 @@ class FxBasis:
                 f"Der Kurs der Zielwaehrung {target} ist nicht verwendbar ({pivot}).",
                 extra={"currencies": [target], "fx_basis_hash": self.fx_basis_hash},
             )
-        rate_from = self._rate_x10000(source)
-        rate_to = self._rate_x10000(target)
+        rate_from = self._rate_e10(source)
+        rate_to = self._rate_e10(target)
         converted = convert_storage_amount(
-            amount, rate_from_x10000=rate_from, rate_to_x10000=rate_to, target_currency=target,
+            amount, rate_from=rate_from, rate_to=rate_to, target_currency=target,
         )
         quotes = [q for q in (self.quote(source), self.quote(target)) if q is not None]
         observed = min(q.observed_at for q in quotes) if quotes else None
@@ -260,7 +322,7 @@ class FxBasis:
             target_currency=target,
             converted_amount_minor=converted,
             fx_rate=_rate_text(rate_from, rate_to),
-            fx_rate_ratio=f"{rate_from}/{rate_to}",
+            fx_rate_ratio="{}/{}".format(*_ratio_terms(rate_from, rate_to)),
             fx_rate_ppm=half_up_div(rate_from * 1_000_000, rate_to),
             fx_source=",".join(sorted({q.source for q in quotes})) or "identity",
             source_observed_at=observed,
@@ -299,7 +361,7 @@ class FxBasis:
             return 1.0
         if code != self.target_currency and self.status(code) != STATUS_OK:
             raise ValueError(f"Kein verwendbarer Kurs fuer {code} ({self.status(code)}).")
-        return self._rate_x10000(code) / CHF_UNIT_X10000
+        return self._rate_e10(code) / RATE_E10_SCALE
 
     def cross_rate(self, from_currency: str, to_currency: str) -> float:
         return self.rate_to_chf(from_currency) / self.rate_to_chf(to_currency)
@@ -322,7 +384,7 @@ class FxBasis:
             self.require_convertible([currency, target])
             effective.append([
                 currency,
-                half_up_div(self._rate_x10000(currency) * 100_000_000, self._rate_x10000(target)),
+                half_up_div(self._rate_e10(currency) * 100_000_000, self._rate_e10(target)),
             ])
         return {
             "basis_id": f"ccx_fx_basis:{self.fx_basis_hash}",
@@ -415,7 +477,7 @@ def load_quotes(db: Any, currencies: Iterable[Any]) -> dict[str, FxQuote | None]
     seen: set[str] = set()
     for row in rows:
         currency = normalize_currency(row.currency)
-        rate = getattr(row, "rate_x10000", None)
+        rate = row_rate_e10(row)  # K-25b: exakt x10^10; ungueltig/widerspruechlich -> None
         if currency in seen:
             raise FxBasisError(
                 ReasonCode.CCX_FX_BASIS_MISMATCH,
@@ -423,14 +485,14 @@ def load_quotes(db: Any, currencies: Iterable[Any]) -> dict[str, FxQuote | None]
                 extra={"currencies": [currency]},
             )
         seen.add(currency)
-        if isinstance(rate, bool) or not isinstance(rate, int) or rate <= 0:
+        if rate is None:
             continue
-        out[currency] = FxQuote(
-            currency=currency,
-            rate_x10000=int(rate),
-            source=str(getattr(row, "source", "") or DEFAULT_SOURCE),
-            observed_at=str(getattr(row, "valid_from", "") or ""),
-            rate_id=str(getattr(row, "id", "") or ""),
+        out[currency] = FxQuote.from_rate_e10(
+            currency,
+            rate,
+            str(getattr(row, "source", "") or DEFAULT_SOURCE),
+            str(getattr(row, "valid_from", "") or ""),
+            str(getattr(row, "id", "") or ""),
         )
     return out
 

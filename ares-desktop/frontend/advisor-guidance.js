@@ -310,7 +310,7 @@
       var shown = Number(r.rate) > 0 ? String(Number(r.rate)) : '';
       return '<div><label class="fl" for="fxq-rate-' + esc(ccy) + '">1 ' + esc(ccy) + (unit ? ' in ' + esc(unit) : '') + ' · '
         + (sub ? '<span style="color:var(--neg);font-weight:600">Ersatzkurs – nicht belegt</span>' : esc(fxSourceText(r.source) + ', ' + String(r.valid_from || '').slice(0, 10))) + '</label>'
-        + '<input class="fi fxq-input" id="fxq-rate-' + esc(ccy) + '" type="number" step="0.0001" min="0.0001" data-currency="' + esc(ccy) + '" data-original="' + (sub ? '' : esc(shown)) + '"'
+        + '<input class="fi fxq-input" id="fxq-rate-' + esc(ccy) + '" type="number" step="any" min="0" data-currency="' + esc(ccy) + '" data-original="' + (sub ? '' : esc(shown)) + '"'
         + (sub ? ' placeholder="' + esc(shown) + '" value=""' : ' value="' + esc(shown) + '"') + '>'
         + '<label style="font-size:12px;color:var(--n5);display:flex;gap:4px;align-items:center;margin-top:3px"><input type="checkbox" class="fxq-confirm" data-currency="' + esc(ccy) + '"> Kurs geprüft (Quelle manuell, Datum heute)</label></div>';
     }).join('');

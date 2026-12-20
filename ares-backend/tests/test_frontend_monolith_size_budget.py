@@ -352,6 +352,10 @@ K-16 (Kaeuferpruefung H-282): Hinweis "Nutzungsrecht der Kursquelle" im Bereich
 Datenpipeline der Administration (renderSourceLicensing/hookMarketDataLicensing) im
 bestehenden Teil privacy-governance.js, der die Freigabe der Datenuebermittlung
 bereits fuehrt; Monolith unveraendert. privacy-governance.js 532/37313.
+
+K-25b (Wechselkurse exakt): die Kurs-Eingaben schneiden nicht mehr auf vier
+Dezimalen ab (``step="any"``, Anzeige ohne ``toFixed(4)``); beide Teile
+schrumpfen: fx-rates-editor.js 97/5082, advisor-guidance.js 728/43903.
 """
 from __future__ import annotations
 
@@ -398,7 +402,7 @@ EXTRACTED_PART_BUDGETS = {
     "wealth-inflows.js": (282, 16488),
     "allocation-publication.js": (274, 14302),  # H-287: kein Sperrgrund im Kundengespraech (+6 Z./+527 B)
     "finalize-attestation.js": (24, 1621),
-    "fx-rates-editor.js": (252, 13716),  # K-40: +Inflationsplaner aus ares-main-12.js, per createElement statt innerHTML (H-217)
+    "fx-rates-editor.js": (252, 13705),  # K-40: +Inflationsplaner aus ares-main-12.js, per createElement statt innerHTML (H-217)
     "mandate-view.js": (604, 35137),  # K-24/H-287: netOf signiert; Budget gehalten (Kommentare gekuerzt), Bytes gesenkt
     "kn3-ui.js": (259, 14886),
     "kn4-ui.js": (250, 14025),
@@ -406,7 +410,7 @@ EXTRACTED_PART_BUDGETS = {
     "p5c-ui.js": (44, 3318),
     "conflict-mitigation.js": (14, 854),
     "ux-step-states.js": (43, 2177),
-    "advisor-guidance.js": (758, 46225),
+    "advisor-guidance.js": (758, 46217),
 }
 
 

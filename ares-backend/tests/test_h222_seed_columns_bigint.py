@@ -47,7 +47,8 @@ def test_seed_migration_covers_the_columns_and_is_the_head():
     script = ScriptDirectory.from_config(cfg)
     # C-H225-03: Leerlauf-Spalte (a9c4e2f7b1d3) folgt direkt auf diese Revision;
     # H-226 B2: KEK-Umschlag (f1e7c3a9b5d4) folgt darauf, danach B4a (c4b8e2a6d1f9).
-    assert script.get_heads() == ["a24e1f7c5b90"]  # E-Mail je Firma eindeutig (H-287) hinter B2c Register hinter B8 Worker-Fencing hinter B6
+    assert script.get_heads() == ["b25f1e10a9c4"]  # K-25b exakter Wechselkurs hinter E-Mail je Firma eindeutig (H-287) hinter B2c Register hinter B8 Worker-Fencing hinter B6
+    assert script.get_revision("b25f1e10a9c4").down_revision == "a24e1f7c5b90"  # K-25b exakter Wechselkurs
     assert script.get_revision("a24e1f7c5b90").down_revision == "f4b8d2a6c9e3"  # E-Mail je Firma eindeutig (H-287)
     assert script.get_revision("f4b8d2a6c9e3").down_revision == "0160355f4282"  # SIEM-Export
     assert script.get_revision("0160355f4282").down_revision == "c8e2f6a4b9d3"

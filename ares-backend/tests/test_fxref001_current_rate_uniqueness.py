@@ -111,14 +111,27 @@ def _fx_row(row_id: str, *, currency: str, rate_x10000: int, is_current: int = 1
 # ── Rot->Gruen: positiver Float quantisiert zu einer ungueltigen Nullzeile ──
 
 def test_rate_that_quantizes_to_zero_is_rejected_not_persisted(auth_client, session_factory):
-    """Kernreproduktion des Audits: rate=0.00001 ist > 0 und <= 1000, aber
-    round(0.00001 * 10000) == 0. Muss VOR der Persistenz scheitern, nicht als
-    HTTP 200 mit einer rate_x10000=0-Zeile enden."""
-    resp = auth_client.put("/fx-rates", json={"rates": [{"currency": "jpy", "rate": 0.00001}]})
+    """Kernreproduktion des Audits: ein positiver Kurs, der im Speicherformat
+    zu 0 wuerde, muss VOR der Persistenz scheitern, nicht als HTTP 200 mit einer
+    Nullzeile enden. K-25b: das Speicherformat ist x10^10 -- die Grenze liegt
+    jetzt bei elf Dezimalen (0.00000000001), nicht mehr bei fuenf."""
+    resp = auth_client.put("/fx-rates", json={"rates": [{"currency": "jpy", "rate": 0.00000000001}]})
     assert resp.status_code == 422, resp.text
 
     with session_factory() as s:
         assert s.query(FXRate).filter(FXRate.currency == "JPY").count() == 0
+
+
+def test_formerly_zero_quantized_rate_is_stored_exactly_never_as_zero_row(auth_client, session_factory):
+    """K-25b: 0.00001 ist jetzt exakt speicherbar (rate_e10 = 100000). Die
+    Altspalte bleibt dabei >= 1 -- eine rate_x10000=0-Zeile entsteht nie."""
+    resp = auth_client.put("/fx-rates", json={"rates": [{"currency": "jpy", "rate": 0.00001}]})
+    assert resp.status_code == 200, resp.text
+
+    with session_factory() as s:
+        row = s.query(FXRate).filter(FXRate.currency == "JPY", FXRate.is_current == 1).one()
+        assert row.rate_e10 == 100_000
+        assert row.rate_x10000 == 1
 
 
 def test_smallest_valid_quantized_rate_is_accepted(auth_client, session_factory):
