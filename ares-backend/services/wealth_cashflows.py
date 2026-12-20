@@ -277,7 +277,7 @@ def mortgage_amortization_adjustment_series(
 
     * Direkte Amortisation endet, sobald die kumulierte Amortisation die heutige
       Schuld erreicht; das letzte Jahr wird anteilig gerechnet. Die Schuld
-      bleibt in der Bilanz konstant (konservativ, bis Property-P1).
+      sinkt seit K-12 genau um die bezahlten Raten (amortization_balance_series).
     * Indirekte Amortisation (Nachtrag 1) tilgt die Schuld nicht, sie fliesst in
       die Saeule 3a: sie laeuft bis und mit dem Pensionierungsjahr des Kunden
       (Ende der 3a-Einzahlungen) und endet danach. Ohne Pensionierungsjahr
@@ -322,6 +322,56 @@ def mortgage_amortization_adjustment_series(
             )
             remaining -= actual_payment
     return adjustment
+
+
+def amortization_balance_series(
+    mode: str,
+    debt_rappen: int,
+    annual_rappen: int,
+    *,
+    horizon: int,
+    start_year: int | None = None,
+    retirement_year: int | None = None,
+) -> tuple[list[int], list[int]]:
+    """K-12 (H-282): Bilanzseite der Amortisation, Index 0..horizon.
+
+    Die Amortisation fliesst als abgeleitete Ausgabe ab
+    (``derive_wealth_cashflows`` + ``mortgage_amortization_adjustment_series``).
+    Ihre Gegenbuchung muss in der Gesamtvermoegens-Sicht genau gleich gross
+    sein, sonst verschwindet Geld: im K1-Modus sank vorher weder die Schuld
+    noch wuchs ein 3a-Gegenwert (10'000/Jahr ueber 15 Jahre = -150'000).
+
+    * direkt: Schuld sinkt um die tatsaechlich bezahlten Raten (gedeckelt
+      bei der heutigen Schuld, wie die Ausgabe).
+    * indirekt: Schuld bleibt, der verpfaendete 3a-Wert waechst um die
+      bezahlten Einzahlungen (0 % Rendite). Im K1-Modus enden sie mit dem
+      Pensionierungsjahr, genau wie die Ausgabe; sonst ungedeckelt
+      (MORTGAGE-INDIRECT-AMORTIZATION-001: cash_out == pledged_increase).
+
+    Unveraendert gesperrt (K1): Wertsteigerung der Liegenschaft,
+    Refinanzierung und Zinsabbau auf der kleineren Schuld.
+    """
+    n = max(0, int(horizon or 0))
+    debt = max(0, int(debt_rappen or 0))
+    annual = max(0, int(annual_rappen or 0))
+    outstanding = [debt] * (n + 1)
+    pledged = [0] * (n + 1)
+    if annual <= 0 or mode not in {"direct", "indirect"}:
+        return outstanding, pledged
+    k1_retirement_cap = (
+        not mortgage_projection_enabled() and start_year is not None and bool(retirement_year)
+    )
+    paid = 0
+    for year in range(1, n + 1):
+        flow_year = year - 1  # Ausgabe im Jahr t wirkt auf den Stand t+1
+        if mode == "direct":
+            paid += min(annual, debt - paid)
+            outstanding[year] = debt - paid
+        else:
+            if not (k1_retirement_cap and int(start_year) + flow_year > int(retirement_year)):
+                paid += annual
+            pledged[year] = paid
+    return outstanding, pledged
 
 
 def require_mortgage_interest_rates(positions: list) -> list:

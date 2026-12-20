@@ -71,10 +71,11 @@ from core.fx_freshness import (  # K1 E2E-03
     INPUT_SNAPSHOT_VERSION_FX_EFFECTIVE, fx_freshness_projection_context, predates_fx_effective_hash,
     stale_allocation_message, used_foreign_currencies,
 )
-from core.property_gate import effective_property_growth_bps, goal_funding_flag_counts, mortgage_projection_enabled, mortgages_without_interest_rate  # K1
+from core.property_gate import effective_property_growth_bps, goal_funding_flag_counts, mortgages_without_interest_rate  # K1
 from services.wealth_cashflows import (
     derive_tax_cashflow,
     derive_wealth_cashflows, require_mortgage_interest_rates,  # K1 N-913-01
+    amortization_balance_series,
     mortgage_amortization_adjustment_series,
     mortgage_interest_adjustment_series,
 )
@@ -1012,18 +1013,12 @@ def _build_external_foundation_projection(
         if not is_liability_assignment(assignment):
             continue
         is_mortgage = is_mortgage_position(position_type)
-        amortization_type = getattr(
-            position,
-            "mortgage_amortization_type",
-            None,
-        )
         amortization_mode = (
-            mortgage_amortization_mode(amortization_type)
-            if is_mortgage and mortgage_projection_enabled()
-            else "none"  # K1 Property-Gate: keine Amortisationsprojektion
+            mortgage_amortization_mode(getattr(position, "mortgage_amortization_type", None))
+            if is_mortgage else "none"
         )
         amortization = 0
-        if is_mortgage and amortization_mode in {"direct", "indirect"}:
+        if amortization_mode in {"direct", "indirect"}:
             amortization = max(
                 0,
                 _convert_position_value_to_target_currency(
@@ -1033,30 +1028,14 @@ def _build_external_foundation_projection(
                     target_currency,
                 ),
             )
+        # K-12: Gegenbuchung der Amortisation (Schuld bzw. 3a) zur Ausgabe.
+        outstanding, pledged = amortization_balance_series(
+            amortization_mode, value, amortization, horizon=horizon,
+            start_year=start_year, retirement_year=getattr(mandate, "retirement_year", None),
+        )
         for year in range(horizon + 1):
-            if amortization_mode == "direct":
-                outstanding = max(0, value - amortization * year)
-            else:
-                outstanding = value
-            liability_series[year] += outstanding
-            if amortization_mode == "indirect":
-                # Indirect amortization transfers advisory cash into a pledged
-                # pension asset. It does not reduce the mortgage, but it is not
-                # consumption in the total-wealth view either.
-                #
-                # MORTGAGE-INDIRECT-AMORTIZATION-001 (Audit 2026-09-14): the
-                # recurring derived amortization expense (wealth_cashflows.
-                # derive_wealth_cashflows) is deliberately NOT capped at the
-                # mortgage principal -- indirect amortization is an ongoing
-                # pension contribution, not debt repayment (see
-                # mortgage_amortization_adjustment_series docstring). Capping
-                # this pledged-asset series at `value` therefore made cash
-                # keep leaving the total-wealth view after the cap while its
-                # pledged counter-asset stopped growing, i.e. money vanished
-                # from the balance sheet. The pledged asset must grow exactly
-                # as far as the cash that funds it, with no artificial cap, so
-                # cash_out == pledged_asset_increase holds for every year.
-                pledged_asset_series[year] += amortization * year
+            liability_series[year] += outstanding[year]
+            pledged_asset_series[year] += pledged[year]
 
     return {
         "property_series_rappen": property_series,

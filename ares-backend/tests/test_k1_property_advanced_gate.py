@@ -291,10 +291,12 @@ def test_engine_ignores_collateral_growth_debt_reduction_and_refinancing():
                    current_value_rappen=30_000_00, is_available_for_goal_funding=1)
     # Collateral: nur die liquide Position speist den Pool.
     assert pe._unlocked_other_assets_rappen([home, mortgage, savings]) == 30_000_00
-    # Foundation: Immobilie flach, Schuld konstant, keine verpfaendete Serie.
+    # Foundation: Immobilie flach, keine verpfaendete Serie. K-12 (H-282): die
+    # Schuld sinkt genau um die abfliessende direkte Amortisation (Gegenbuchung,
+    # sonst verschwindet Geld aus dem Gesamtvermoegen); Zins bleibt unten konstant.
     foundation = pe._build_external_foundation_projection([home, mortgage], horizon_years=5)
     assert foundation["property_series_rappen"] == [1_000_000_00] * 6
-    assert foundation["liability_series_rappen"] == [400_000_00] * 6
+    assert foundation["liability_series_rappen"] == [400_000_00 - 10_000_00 * y for y in range(6)]
     assert foundation["pledged_asset_series_rappen"] == [0] * 6
     # Cashflows: laufende Belastung konstant abgeleitet (N-913-01), keine
     # Refinanzierungs- und keine Schuldabbau-Korrektur des Zinses.
