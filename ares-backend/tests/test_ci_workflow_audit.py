@@ -288,6 +288,37 @@ def test_vitest_job_timeout(workflow_yaml):
     # 25 -- der Job lief mit den Pflicht-Browsertests 14-15 min und wurde nach
     # gruenen Schritten am 15-min-Limit abgebrochen (ROL-b, C-COMP-02 #947/#948).
     assert workflow_yaml["jobs"]["vitest"].get("timeout-minutes") == 25
+    assert workflow_yaml["jobs"]["vitest-browser-2"].get("timeout-minutes") == 25
+
+
+def test_frontend_required_check_aggregates_both_frontend_jobs(workflow_yaml):
+    """CI-Fix Release-PR #1086: die Browser-Pflichttests laufen in zwei Jobs;
+    der Pflicht-Check "Frontend Reporting Tests" (Branch-Schutz develop) ist
+    der Aggregat-Job und nur gruen, wenn beide Teiljobs gruen sind."""
+    jobs = workflow_yaml["jobs"]
+    names = [job.get("name") for job in jobs.values()]
+    assert names.count("Frontend Reporting Tests") == 1
+    gate = jobs["vitest-gate"]
+    assert gate["name"] == "Frontend Reporting Tests"
+    assert set(gate["needs"]) == {"vitest", "vitest-browser-2"}
+    assert gate["if"] == "always()"
+    run = " ".join(s.get("run", "") for s in gate["steps"])
+    assert 'test "$PART1" = success' in run and 'test "$PART2" = success' in run
+
+
+def test_every_frontend_playwright_step_sits_in_a_gated_job(workflow_yaml):
+    """Jeder Playwright-Pflichtschritt der beiden Frontend-Teiljobs bleibt
+    hinter dem Pflicht-Check (kein Schritt in einen ungegateten Job verschoben)."""
+    jobs = workflow_yaml["jobs"]
+    gated = set(jobs["vitest-gate"]["needs"])
+    for job_id, job in jobs.items():
+        if not str(job.get("name", "")).startswith("Frontend Reporting Tests ("):
+            continue
+        assert job_id in gated, job_id
+    steps = [s for j in gated for s in jobs[j]["steps"] if "Playwright Pflicht)" in s.get("name", "")]
+    assert len(steps) >= 26  # Stand 2026-12-20 (Integration #1086)
+    for step in steps:
+        assert step.get("env", {}).get("ARES_REQUIRE_PLAYWRIGHT") == "1", step["name"]
 
 
 # ---------------------------------------------------------------------------

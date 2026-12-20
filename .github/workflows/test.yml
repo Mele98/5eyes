@@ -1080,7 +1080,13 @@ jobs:
     # Pre-U-53 lief vitest nur lokal — Bundle-Size (U-56), Sort-Filter-
     # Logic (U-48/U-49), Keyboard-Shortcuts (U-51) etc. wurden nicht in
     # CI verifiziert.
-    name: Frontend Reporting Tests
+    # CI-Fix Release-PR #1086 (2026-12-20): die Browser-Pflichttests sind auf
+    # zwei Jobs verteilt (dieser + vitest-browser-2), der Pflicht-Check
+    # "Frontend Reporting Tests" ist der Aggregat-Job vitest-gate am Dateiende.
+    # Grund: auf der Integration (93 PRs) brauchten die Schritte nacheinander
+    # gemessen ~30 min (22 min bis KN-U, KN-U ~4 min, P2-4/5/6 + UX-L0 ~3.5 min)
+    # und brachen am 25-min-Limit ab, ohne Haenger.
+    name: Frontend Reporting Tests (vitest + Browser 1/2)
     runs-on: ubuntu-latest
     timeout-minutes: 25
     # N-858-4: der Pflicht-Browsertest unten laeuft wie die Backend-Shards
@@ -1284,6 +1290,46 @@ jobs:
         run: |
           python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/b3c-csp             --startup-timeout 300 --test-timeout 300 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_b3c_csp_ui.py -p no:xdist -rs --tb=short
 
+      - name: Upload vitest log on failure
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: vitest-log
+          path: ares-desktop/frontend/reporting/node_modules/.vite/
+          retention-days: 7
+
+  vitest-browser-2:
+    # Zweite Haelfte der Browser-Pflichttests aus "Frontend Reporting Tests"
+    # (Begruendung beim Job vitest). Kein Node/vitest noetig: die Tests starten
+    # ein echtes Backend mit der Classic-Oberflaeche.
+    name: Frontend Reporting Tests (Browser 2/2)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      ARES_STRICT_LEAK_GUARD: "1"
+
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        name: Checkout
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            ares-backend/requirements.txt
+            ares-backend/requirements-dev.txt
+
+      - name: Install backend test dependencies + Playwright + Chromium
+        working-directory: ares-backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt playwright==1.62.0
+          python -m playwright install --with-deps chromium
+
       # K-44 / UX-03: "Passwort vergessen?" als anklickbare Ansicht in der
       # Anmeldung (Fokus, Tab, Escape, leere Eingabe, genau eine Anfrage).
       - name: Passwort-Hilfe in der Anmeldung (K-44, Playwright Pflicht)
@@ -1373,10 +1419,19 @@ jobs:
         run: |
           python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/ux-l0             --startup-timeout 300 --test-timeout 300 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_ux_l0_step_states.py -p no:xdist -rs --tb=short
 
-      - name: Upload vitest log on failure
-        if: failure()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with:
-          name: vitest-log
-          path: ares-desktop/frontend/reporting/node_modules/.vite/
-          retention-days: 7
+  vitest-gate:
+    # Pflicht-Check "Frontend Reporting Tests" (Branch-Schutz develop): gruen
+    # nur, wenn beide Teiljobs gruen sind; abgebrochen/uebersprungen = rot.
+    name: Frontend Reporting Tests
+    needs: [vitest, vitest-browser-2]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Both frontend jobs succeeded
+        env:
+          PART1: ${{ needs.vitest.result }}
+          PART2: ${{ needs.vitest-browser-2.result }}
+        run: |
+          echo "vitest+browser-1=$PART1 browser-2=$PART2"
+          test "$PART1" = success && test "$PART2" = success
