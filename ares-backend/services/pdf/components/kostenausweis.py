@@ -1,6 +1,8 @@
 """Editorial ex-ante cost disclosure for the Advisory-Report PDF."""
 from __future__ import annotations
 
+import re
+
 from core.customer_terms import customer_term
 from typing import Any
 
@@ -50,7 +52,9 @@ def build_kostenausweis_flowables(
     # Fliesstext damit den (bereits korrekt dynamischen) Zahlen weiter unten.
     # _currency_intro_phrase() ist dieselbe Quelle wie _summary_metrics/
     # _cost_table (data["currency"]), kein zweiter Berechnungsweg.
-    currency_for_intro = str((data or {}).get("currency") or "CHF").upper().strip() or "CHF"
+    # H-291 §4 (Codex): fehlt die Waehrung oder ist sie kein ISO-Code, wird
+    # daraus NICHT mehr still "CHF" -- Einleitung neutral, Betraege gesperrt.
+    currency_for_intro = payload_currency(data)
     out: list[Any] = [
         Paragraph("FIDLEG KOSTENTRANSPARENZ", styles["kicker"]),
         Paragraph("Kostenausweis ex-ante", styles["h1"]),
@@ -99,7 +103,21 @@ def build_kostenausweis_flowables(
     # services.cost_disclosure aus mandate.base_currency berechnet -- vorher
     # ignoriert, format_chf_rappen() zeigte fuer EUR-/USD-Mandate faelschlich
     # immer "CHF" im FIDLEG-Pflichtdokument.
-    currency = str(data.get("currency") or "CHF").upper().strip() or "CHF"
+    # H-291 §4 (Codex, kostenausweis.py:102): unbekannte oder fehlende
+    # Waehrung ist ein offen ausgewiesener Fehler, nie ein CHF-Vorgabewert.
+    currency = payload_currency(data)
+    if currency is None:
+        out.extend([
+            _status_panel(
+                CURRENCY_UNKNOWN_TITLE,
+                CURRENCY_UNKNOWN_BODY,
+                styles,
+                color=COLOR_STATUS_ROT,
+            ),
+            Spacer(1, 5 * mm),
+            _legal_note(styles),
+        ])
+        return out
     totals = data.get("totals") or {}
     out.append(_summary_metrics(data, totals, styles, currency=currency, compact=compact))
     out.append(Spacer(1, (3 if compact else 5) * mm))
@@ -366,7 +384,32 @@ _CURRENCY_NAMES_DE: dict[str, str] = {
 }
 
 
-def _currency_intro_phrase(currency: str) -> str:
+_ISO_CURRENCY = re.compile(r"[A-Z]{3}")
+
+CURRENCY_UNKNOWN_TITLE = "Währung unbekannt"
+CURRENCY_UNKNOWN_BODY = (
+    "Für diesen Kostenausweis ist keine gültige Währung hinterlegt. "
+    "Ohne bekannte Währung werden keine Beträge ausgewiesen."
+)
+
+
+def payload_currency(data: dict[str, Any] | None) -> str | None:
+    """ISO-Waehrung des Kostennachweises oder ``None`` (unbekannt/fehlend).
+
+    H-291 §4: kein stiller CHF-Vorgabewert. Der Nachweis traegt die
+    Mandatswaehrung (services.cost_disclosure); fehlt sie, wird sie hier nicht
+    erfunden.
+    """
+    raw = (data or {}).get("currency")
+    if raw is None or isinstance(raw, bool):
+        return None
+    text = str(raw).upper().strip()
+    return text if _ISO_CURRENCY.fullmatch(text) else None
+
+
+def _currency_intro_phrase(currency: str | None) -> str:
+    if currency is None:
+        return "in der Mandatswährung"
     name = _CURRENCY_NAMES_DE.get(currency)
     if name:
         return f"in {name}"
@@ -445,7 +488,16 @@ def build_retrocession_flowables(
     lines = [line for line in disclosure.get("lines") or [] if isinstance(line, dict)]
     if not lines:
         return []
-    currency = str((data or {}).get("currency") or "CHF").upper().strip() or "CHF"
+    currency = payload_currency(data)
+    if currency is None:
+        # H-291 §4: Retrozessionsbetraege nie in einer erfundenen Waehrung.
+        return [
+            Spacer(1, (2 if compact else 4) * mm),
+            Paragraph(
+                _escape(f"{RETROCESSION_TITLE}: {CURRENCY_UNKNOWN_TITLE}. {CURRENCY_UNKNOWN_BODY}"),
+                _retro_style(styles["micro"], color=COLOR_INK_MUTED),
+            ),
+        ]
 
     rows: list[list[Any]] = [[
         _th("Produkt", styles),
