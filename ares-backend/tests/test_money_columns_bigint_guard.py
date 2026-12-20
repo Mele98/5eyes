@@ -177,7 +177,12 @@ def test_cashflow_amount_beyond_64_bit_is_rejected(field):
         CashflowCreate(**_cashflow(**{field: _TOO_LARGE}))
     with pytest.raises(ValidationError):
         CashflowUpdate(**{field: _TOO_LARGE})
-    CashflowCreate(**_cashflow(**{field: _LARGEST}))
+    # H285-15: fachliche Obergrenze (CHF 100 Mia.) liegt weit unter 2^63-1.
+    from services.wealth_position_semantics import MAX_INPUT_AMOUNT_RAPPEN  # noqa: PLC0415
+
+    with pytest.raises(ValidationError):
+        CashflowCreate(**_cashflow(**{field: _LARGEST}))
+    CashflowCreate(**_cashflow(**{field: MAX_INPUT_AMOUNT_RAPPEN}))
 
 
 def test_wealth_inflow_amount_beyond_64_bit_is_rejected():

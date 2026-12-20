@@ -19,10 +19,25 @@ from core.goal_vocabulary import (
     goal_type_key as _goal_type_key,
 )
 from services.wealth_position_semantics import (
+    WealthPositionSemanticsError,
+    require_amount_in_range,
+    require_currency_format,
+    require_goal_horizon_in_range,
+    require_label,
     require_supported_mortgage_amortization,
     require_supported_position_assignment,
     require_plausible_property_expected_return,
+    require_target_return_in_range,
 )
+
+
+def _input_rule(rule, value, **kwargs):
+    """H285-15: Eingaberegel mit deutscher Meldung ohne technisches Praefix
+    ("Value error, ...") -- gilt nur beim Schreiben (Create/Update-Schemas)."""
+    try:
+        return rule(value, **kwargs)
+    except WealthPositionSemanticsError as exc:
+        raise PydanticCustomError("input_rule", str(exc).replace("{", "(").replace("}", ")")) from exc
 
 
 def _require_valid_iso_date_or_none(value: Optional[str], *, field_name: str) -> Optional[str]:
@@ -234,6 +249,17 @@ class WealthPositionCreate(BaseModel):
     @classmethod
     def validate_valuation_date(cls, value):
         return _require_valid_iso_date_or_none(value, field_name="valuation_date")
+
+    # H285-15: Bezeichnung, Waehrung.
+    @field_validator("label")
+    @classmethod
+    def validate_label(cls, value):
+        return _input_rule(require_label, value, required=False)
+
+    @field_validator("currency")
+    @classmethod
+    def validate_currency(cls, value):
+        return _input_rule(require_currency_format, value)
 
     @model_validator(mode="after")
     def validate_depot_alloc(self):
@@ -451,6 +477,16 @@ class WealthPositionUpdate(BaseModel):
     def validate_valuation_date(cls, value):
         return _require_valid_iso_date_or_none(value, field_name="valuation_date")
 
+    # H285-15: Bezeichnung ohne Leerraum am Rand. Wert-Regeln (Bezeichnung
+    # nicht leer, Waehrung) prueft die Update-Route nur fuer Felder, die sich
+    # gegenueber der gespeicherten Zeile aendern (require_valid_changed_inputs):
+    # die Maske sendet beim Speichern immer alle Felder, ein unveraenderter
+    # Altwert darf die Zeile nicht sperren.
+    @field_validator("label")
+    @classmethod
+    def validate_label(cls, value):
+        return value if value is None else str(value).strip()
+
 
 class WealthPositionResponse(BaseResponse):
     id: str
@@ -592,6 +628,22 @@ class CashflowCreate(BaseModel):
         _validate_frequency_field(self.frequency)
         return self
 
+    # H285-15: Bezeichnung, Waehrung, Betragsobergrenze.
+    @field_validator("label")
+    @classmethod
+    def validate_label(cls, value):
+        return _input_rule(require_label, value, required=False)
+
+    @field_validator("currency")
+    @classmethod
+    def validate_currency(cls, value):
+        return _input_rule(require_currency_format, value)
+
+    @field_validator("amount_rappen", "gross_amount_rappen", "tax_amount_rappen")
+    @classmethod
+    def validate_amount_range(cls, value):
+        return _input_rule(require_amount_in_range, value)
+
 
 class CashflowUpdate(BaseModel):
     cashflow_type: Optional[Literal["Income", "Expense"]] = None
@@ -627,6 +679,16 @@ class CashflowUpdate(BaseModel):
         if self.frequency is not None:
             _validate_frequency_field(self.frequency)
         return self
+
+    # H285-15: Bezeichnung ohne Leerraum am Rand. Wert-Regeln (Bezeichnung
+    # nicht leer, Waehrung, Betragsobergrenze) prueft die Update-Route nur fuer Felder, die sich
+    # gegenueber der gespeicherten Zeile aendern (require_valid_changed_inputs):
+    # die Maske sendet beim Speichern immer alle Felder, ein unveraenderter
+    # Altwert darf die Zeile nicht sperren.
+    @field_validator("label")
+    @classmethod
+    def validate_label(cls, value):
+        return value if value is None else str(value).strip()
 
 
 class CashflowResponse(BaseResponse):
@@ -931,6 +993,22 @@ class GoalCreate(BaseModel):
     notes: Optional[str] = None
     data_classification: Literal["synthetic", "real"] = "synthetic"
 
+    # H285-15: Bezeichnung, Zielrendite, Zeithorizont.
+    @field_validator("label")
+    @classmethod
+    def validate_label(cls, value):
+        return _input_rule(require_label, value, required=False)
+
+    @field_validator("target_return_bps")
+    @classmethod
+    def validate_target_return(cls, value):
+        return _input_rule(require_target_return_in_range, value)
+
+    @field_validator("horizon_years")
+    @classmethod
+    def validate_horizon(cls, value):
+        return _input_rule(require_goal_horizon_in_range, value)
+
     @model_validator(mode="before")
     @classmethod
     def _canonicalize(cls, data):
@@ -986,6 +1064,16 @@ class GoalUpdate(BaseModel):
     # CASHFLOW-GOAL-INCLUDE-TOGGLE-001: siehe models/wealth.py::Goal.is_included.
     is_included: Optional[bool] = None
     data_classification: Optional[Literal["synthetic", "real"]] = None
+
+    # H285-15: Bezeichnung ohne Leerraum am Rand. Wert-Regeln (Bezeichnung
+    # nicht leer, Zielrendite, Zeithorizont) prueft die Update-Route nur fuer Felder, die sich
+    # gegenueber der gespeicherten Zeile aendern (require_valid_changed_inputs):
+    # die Maske sendet beim Speichern immer alle Felder, ein unveraenderter
+    # Altwert darf die Zeile nicht sperren.
+    @field_validator("label")
+    @classmethod
+    def validate_label(cls, value):
+        return value if value is None else str(value).strip()
 
     @model_validator(mode="before")
     @classmethod

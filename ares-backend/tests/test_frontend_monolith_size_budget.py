@@ -395,7 +395,7 @@ EXTRACTED_PART_BUDGETS = {
     "p5c-ui.js": (44, 3318),
     "conflict-mitigation.js": (14, 854),
     "ux-step-states.js": (43, 2177),
-    "advisor-guidance.js": (760, 46232),
+    "advisor-guidance.js": (758, 46225),
 }
 
 
