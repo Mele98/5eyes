@@ -573,8 +573,13 @@ def get_annual_returns(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_admin),
 ):
+    # H-292 BT-10: nur Top-Level-Zeilen (sub_asset_class IS NULL). Vorher
+    # landeten Sub-Asset-Zeilen unter demselben Schluessel (asset_class) und
+    # verdeckten je nach Reihenfolge die Top-Level-Zeile in der Admin-Maske,
+    # die nur die fuenf Anlageklassen pflegt.
     rows = (
         db.query(AssetClassAnnualReturn)
+        .filter(AssetClassAnnualReturn.sub_asset_class.is_(None))
         .order_by(AssetClassAnnualReturn.year, AssetClassAnnualReturn.asset_class)
         .all()
     )
@@ -717,9 +722,15 @@ def upsert_annual_return(
             detail=f"return_basis muss einer der Werte {sorted(RETURN_BASIS_VALUES)} sein.",
         )
     now = datetime.utcnow().isoformat()
+    # H-292 BT-10: Admin-PUT pflegt nur die Top-Level-Zeile; Sub-Asset-Zeilen
+    # derselben Klasse bleiben unberuehrt.
     existing = (
         db.query(AssetClassAnnualReturn)
-        .filter_by(year=year, asset_class=asset_class)
+        .filter(
+            AssetClassAnnualReturn.year == year,
+            AssetClassAnnualReturn.asset_class == asset_class,
+            AssetClassAnnualReturn.sub_asset_class.is_(None),
+        )
         .first()
     )
     if (
