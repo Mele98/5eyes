@@ -8,6 +8,8 @@ in einem eigenen Savepoint.
 
 #1072 x #1073: eine wesentliche Stammdatenaenderung an einem bestehenden
 Produkt bleibt auch im Teilimport nicht ohne nachtraegliche Vier-Augen-Freigabe.
+Codex H-291 3.1: und sie wirkt nicht vorher -- die alte Freigabe ist ab der
+Aenderung ausgesetzt (tests/test_h291_product_data_reapproval.py: alle Kanaele).
 Alle Namen und Kennungen sind TESTWERTE.
 """
 from __future__ import annotations
@@ -133,6 +135,20 @@ def _rules(session_factory):
                 .order_by(ProductEligibilityRule.created_at, ProductEligibilityRule.id).all()]
 
 
+def _decisions(session_factory):
+    from models.review import Product
+    from services.product_eligibility import evaluate_product_eligibility
+
+    with session_factory() as s:
+        return {
+            product.product_name: evaluate_product_eligibility(
+                s, product=product, service_mode="investment_advice", score_bucket=5, aggregated_weight_bps=0,
+                source_sub_allocations=[], jurisdiction="CH", tenant_id=FIRM,
+            ).reason_codes
+            for product in s.query(Product).filter(Product.tenant_id == FIRM).all()
+        }
+
+
 @pytest.mark.parametrize("role", ["admin", "portfolio_management"])
 def test_material_change_in_a_partial_import_needs_a_new_four_eyes_approval(session_factory, role):
     if role == "portfolio_management" and not hasattr(auth, "require_product_data_manager"):
@@ -141,6 +157,7 @@ def test_material_change_in_a_partial_import_needs_a_new_four_eyes_approval(sess
     with session_factory() as s:  # beide Regeln gelten als freigegeben (Vier-Augen bereits erfolgt)
         for rule in s.query(ProductEligibilityRule).all():
             rule.status = "approved"
+            rule.rule_set.status = "approved"  # H-291 3.1: damit die Regel auch wirkt (Kontrolle Zeile 2)
         s.commit()
     approved = {rule_id for rule_id, *_ in _rules(session_factory)}
     # Teilimport: Zeile 1 aendert die Kosten (wesentlich), Zeile 2 nur den Stichtag des Belegs,
@@ -150,13 +167,18 @@ def test_material_change_in_a_partial_import_needs_a_new_four_eyes_approval(sess
     body = resp.json()
     assert (body["updated"], body["failed"], body["written"]) == (2, 1, True), body
     note = body["items"][0]["eligibility_note"]
-    assert note.startswith("Wesentliche Stammdaten geändert (ter_bps): Das Produkt braucht eine erneute "
-                           "Vier-Augen-Freigabe"), note
+    assert note == ("Wesentliche Produktdaten geändert (ter_bps): Das Produkt ist bis zur erneuten "
+                    "Vier-Augen-Freigabe für Empfehlung, Finalisierung, PDF, Signatur und Handoff gesperrt "
+                    "(Entwurf offen)."), note
     assert body["items"][1]["eligibility_note"] is None
     rules = _rules(session_factory)
     drafts = [rule for rule in rules if rule[1] == "draft"]
     assert len(drafts) == 1 and drafts[0][2] in approved and drafts[0][3] == f"u-{role}"
     assert sorted(rule[1] for rule in rules) == ["approved", "approved", "draft"]
+    # Codex H-291 3.1: die alte Freigabe gilt NICHT fuer die neuen Daten. Zeile 1
+    # (wesentlich) ist gesperrt, Zeile 2 (nur Stichtag) unveraendert wirksam.
+    assert _decisions(session_factory) == {
+        "Testfonds 1": ["NO_GOVERNED_RULE", "PRODUCT_DATA_REAPPROVAL_REQUIRED"], "Testfonds 2": []}
     # derselbe Import noch einmal: der offene Entwurf genuegt, kein zweiter
     again = _import_as(session_factory, role, _csv([_row(1, ter_bps="35")])).json()
     assert again["updated"] == 1 and len(_rules(session_factory)) == 3

@@ -210,6 +210,16 @@ def selector_matches_product(selector: str | None, product) -> bool:
     return True
 
 
+def rule_awaits_product_reapproval(rule) -> bool:
+    """Codex H-291 3.1 (#1072 x #1073): eine freigegebene Regel, deren
+    Produkt seit der Freigabe wesentlich geaendert wurde, ist ab diesem
+    Zeitpunkt ausgesetzt: Status bleibt ``approved`` (fuer die Abloesekette
+    und den Archiv-Replay), ``valid_to`` ist der Zeitpunkt der Aenderung.
+    Eine freigegebene Regel traegt sonst nie ein ``valid_to`` (die Abloesung
+    setzt es zusammen mit ``retired``)."""
+    return getattr(rule, "status", None) == "approved" and getattr(rule, "valid_to", None) is not None
+
+
 def rule_visible_to_tenant(
     rule: ProductEligibilityRule,
     rule_set: ProductEligibilityRuleSet,
@@ -419,7 +429,10 @@ def approve_rule(
     # rule_hash der alten Regel bleibt daher nachrechenbar.
     if previous is not None:
         previous.status = "retired"
-        previous.valid_to = now
+        # Codex H-291 3.1: eine wegen wesentlicher Produktaenderung bereits
+        # ausgesetzte Regel endete mit der Aenderung, nicht erst mit dieser
+        # Freigabe -- dazwischen galt keine Regel (Sperre). Ihr Ende bleibt.
+        previous.valid_to = previous.valid_to or now
         previous.updated_at = now
         # N-855-10: Konsistenzguard der Abloesekette (fail-closed, 409).
         violations = supersession_chain_violations(db, rule)
@@ -1309,6 +1322,9 @@ def supersession_chain_violations(db: Session, rule: ProductEligibilityRule) -> 
 
     * jede Folgeregel mit freigegebenem Vorgaenger:
       previous.valid_to == successor.valid_from == successor.approved_at;
+      Codex H-291 3.1: previous.valid_to darf frueher liegen, wenn die
+      Altregel wegen einer wesentlichen Produktaenderung ausgesetzt wurde
+      (Luecke = keine wirksame Regel, nie eine Ueberlappung);
     * keine zwei je wirksam gewesenen Regeln (approved, oder retired mit
       approved_at und valid_to) mit ueberlappenden halboffenen Intervallen
       [valid_from, valid_to).
@@ -1340,7 +1356,10 @@ def supersession_chain_violations(db: Session, rule: ProductEligibilityRule) -> 
             parse_utc_timestamp(row.valid_from),
             parse_utc_timestamp(row.approved_at),
         )
-        if None in stamps or len(set(stamps)) != 1:
+        # Codex H-291 3.1: eine Luecke (Altregel endete mit einer wesentlichen
+        # Produktaenderung vor der Folgefreigabe) ist zulaessig -- in ihr gilt
+        # keine Regel (fail-closed). Eine Ueberlappung nie.
+        if None in stamps or stamps[1] != stamps[2] or stamps[0] > stamps[1]:
             violations.append(
                 f"{previous.id}.valid_to/{row.id}.valid_from/{row.id}.approved_at ungleich"
             )

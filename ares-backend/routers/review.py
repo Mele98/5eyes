@@ -198,6 +198,13 @@ from services.product_eligibility import (
     PRODUCT_UNIVERSE_NOT_CONFIGURED_MESSAGE,
     require_product_in_pool,
     snapshot_run_product_evidence,
+    # Codex H-291 3.1: wesentliche Produktaenderung -> Sperre bis Freigabe.
+    PRODUCT_DATA_NON_MATERIAL_FIELDS,
+    material_product_changes,
+    material_product_view,
+    reapproval_jurisdictions,
+    reauthor_tenant_product_rule_on_import,
+    suspend_rules_for_material_change,
 )
 from services.review_calendar_feed import (
     build_ics_feed,
@@ -955,7 +962,12 @@ def _commit_product_batch_update(
 ) -> str | None:
     try:
         with db.begin_nested():
+            # Codex H-291 3.1: auch eine uebernommene Referenzdaten-Aenderung
+            # (Waehrung, Symbol, ISIN) wirkt erst nach erneuter Freigabe.
+            _lock_product_for_change(db, product)
+            before = material_product_view(product)
             changes = apply_change()
+            _require_product_reapproval(db, product, before, current_user, _now())
             if isinstance(changes, list):
                 # OF-1: Aenderungen je Feld mit Altwert protokollieren.
                 _log_field_changes(db, product=product, current_user=current_user, changes=changes)
@@ -3233,6 +3245,77 @@ def _product_rule_jurisdiction(product: Product) -> str:
     return product.jurisdiction or "CH"
 
 
+def _lock_product_for_change(db: Session, product: Product) -> None:
+    """Codex H-291 3.1: Produktdaten-Aenderung und Freigabe der Eignungsregel
+    desselben Produkts laufen nacheinander, nie verschraenkt. PostgreSQL:
+    Zeilensperre auf dem Produkt bis zum Commit (frisch gelesen). SQLite:
+    Schreibsperre der Datenbank ab hier (ein Schreibbefehl ohne Wirkung), dann
+    frisch lesen -- ab dann kann keine andere Verbindung committen."""
+    if db.get_bind().dialect.name == "sqlite":
+        db.execute(text("UPDATE products SET updated_at = updated_at WHERE id = :id"), {"id": product.id})
+        db.refresh(product)
+    else:
+        db.query(Product).filter(Product.id == product.id).with_for_update().populate_existing().first()
+
+
+def _require_product_reapproval(
+    db: Session, product: Product, before: dict, current_user: User, now: str, *,
+    skip_jurisdiction: str | None = None,
+) -> list[str]:
+    """Codex H-291 3.1 (#1072 x #1073): wesentlich geaenderte Produktdaten
+    wirken erst nach erneuter Vier-Augen-Freigabe. Vergleicht die
+    wesentlichen Felder mit ``before``; bei einer Aenderung:
+
+    1. jede freigegebene Regel des Produkts wird ausgesetzt -- ab sofort sperren
+       Empfehlung, Finalisierung, PDF, Signatur und Handoff typisiert
+       (PRODUCT_DATA_REAPPROVAL_REQUIRED);
+    2. je betroffene Jurisdiktion entsteht ein neuer Entwurf der aendernden
+       Person (offene Entwuerfe anderer werden zurueckgezogen): die Freigabe
+       muss eine andere Person geben (Vier Augen gegen den Autor).
+
+    ``skip_jurisdiction``: dort legt der Aufrufer (Import) den Entwurf selbst an.
+    Gibt die geaenderten wesentlichen Felder zurueck (leer = nichts zu tun)."""
+    changes = material_product_changes(before, product)
+    if not changes:
+        return []
+    for rule in suspend_rules_for_material_change(db, product, now=now):
+        log(db, user_id=current_user.id, user_name=current_user.full_name,
+            table_name="product_eligibility_rules", record_id=rule.id, action="UPDATE",
+            field_name="valid_to", old_value=None,
+            new_value=(f"suspended;reason=material_product_change;product={product.id};"
+                       f"material_fields={','.join(changes)};valid_to={rule.valid_to}"))
+    db.flush()
+    for jurisdiction in reapproval_jurisdictions(db, product):
+        if jurisdiction == skip_jurisdiction:
+            continue
+        draft, retired_ids = reauthor_tenant_product_rule_on_import(
+            db, product=product, jurisdiction=jurisdiction, created_by_user_id=current_user.id,
+            row={}, explicit_fields=set(), now=now, force_reapproval=True,
+        )
+        _log_reapproval_draft(db, product, current_user, draft, retired_ids, changes)
+        db.flush()
+    return changes
+
+
+def _log_reapproval_draft(db: Session, product: Product, current_user: User, draft, retired_ids, changes) -> None:
+    for retired_id in retired_ids:
+        log(db, user_id=current_user.id, user_name=current_user.full_name,
+            table_name="product_eligibility_rules", record_id=retired_id, action="UPDATE",
+            field_name="status", old_value="draft",
+            new_value=f"retired;reason=material_product_change;product={product.id}")
+    if draft is not None:
+        log(db, user_id=current_user.id, user_name=current_user.full_name,
+            table_name="product_eligibility_rules", record_id=draft.id, action="CREATE",
+            new_value=(f"draft;reason=material_product_change;product={product.id};"
+                       f"supersedes={draft.supersedes_id or ''};material_fields={','.join(changes)}"))
+
+
+PRODUCT_REAPPROVAL_NOTE = (
+    "Wesentliche Produktdaten geändert ({fields}): Das Produkt ist bis zur erneuten Vier-Augen-Freigabe "
+    "für Empfehlung, Finalisierung, PDF, Signatur und Handoff gesperrt (Entwurf offen)."
+)
+
+
 # AUDIT-2026-11 P1 (PO-6): Ja/Nein-Stammdaten liegen als 0/1-Integer in der
 # DB (gleiches Muster wie is_active). Ein Python-bool direkt an eine
 # INTEGER-Spalte zu binden funktioniert unter SQLite, nicht aber unter
@@ -3443,10 +3526,9 @@ def _import_target_collisions(resolved: dict[int, tuple[dict, str | None]]) -> d
 # bestehenden Produkt KEINE erneute Freigabe braucht (Bezeichnung, Herkunft und
 # Stichtag eines Belegs, interne Ordnungsnummern). Jedes andere geaenderte
 # Stammdatenfeld gilt als wesentliche Produktaenderung.
-_IMPORT_NON_MATERIAL_FIELDS = frozenset({
-    "product_name", "provider", "ter_source", "ter_as_of", "retrocession_source", "price_source", "nav_as_of",
-    "internal_product_id", "valor",
-})
+# Codex H-291 3.1: eine Quelle (services.product_eligibility), auch fuer
+# Bearbeiten und Referenzdaten-Uebernahme.
+_IMPORT_NON_MATERIAL_FIELDS = PRODUCT_DATA_NON_MATERIAL_FIELDS
 
 
 def _import_material_changes(existing: Product, columns: dict, explicit_fields: set[str]) -> list[str]:
@@ -3520,8 +3602,8 @@ def _import_products(rows: list[dict], db: Session, current_user: User, *, dry_r
       Datei), bevor etwas geschrieben wird.
     """
     # CERT-PRODUCT-ELIGIBILITY-001 (2026-10-09): siehe create_product();
-    # R7/F3: reauthor_tenant_product_rule_on_import fuer den Upsert-Pfad.
-    from services.product_eligibility import author_tenant_product_rule, reauthor_tenant_product_rule_on_import
+    # R7/F3: reauthor_tenant_product_rule_on_import fuer den Upsert-Pfad (Modulebene).
+    from services.product_eligibility import author_tenant_product_rule
 
     # Ersatzpruefung H-222 P2: kein stilles Ausweichen auf 'main' im Mehrmandanten-Betrieb.
     tenant_id = require_tenant_for_new_record(current_user, "Ein Produktimport")
@@ -3573,6 +3655,8 @@ def _import_products(rows: list[dict], db: Session, current_user: User, *, dry_r
 
     def _apply_row(idx: int, body, payload: dict, suitability: dict, name_hint, existing) -> ProductImportResultItem:
         if existing is not None:
+            # Codex H-291 3.1: gesperrt und frisch gelesen (keine verschraenkte Freigabe).
+            _lock_product_for_change(db, existing)
             # AUDIT-FIX Fondsuniversum R7/F3 (2026-11): nur explizit gelieferte,
             # nicht leere Felder ueberschreiben. Vorher setzte der Upsert JEDES
             # Feld aus model_dump() -- auch nicht gelieferte (None) --, und ein
@@ -3599,13 +3683,20 @@ def _import_products(rows: list[dict], db: Session, current_user: User, *, dry_r
             # an einem bestehenden Produkt verlangt eine erneute
             # Vier-Augen-Freigabe -- auch im Teilimport und auch, wenn die
             # Eignungsfelder selbst gleich bleiben.
+            # Codex H-291 3.1: und sie wirkt nicht vorher -- die freigegebene
+            # Regel ist ab dieser Zeile ausgesetzt (_require_product_reapproval).
             material_changes = _import_material_changes(existing, columns, set(body.model_fields_set))
+            before = material_product_view(existing)
             for field, value in columns.items():
                 if field in body.model_fields_set and value is not None:
                     setattr(existing, field, value)
             existing.updated_at = now
+            primary_jurisdiction = _product_rule_jurisdiction(existing)
+            if material_changes:
+                _require_product_reapproval(db, existing, before, current_user, now,
+                                            skip_jurisdiction=primary_jurisdiction)
             eligibility_draft, retired_draft_ids = reauthor_tenant_product_rule_on_import(
-                db, product=existing, jurisdiction=_product_rule_jurisdiction(existing),
+                db, product=existing, jurisdiction=primary_jurisdiction,
                 created_by_user_id=current_user.id,
                 row={**payload, **suitability}, explicit_fields=set(body.model_fields_set), now=now,
                 force_reapproval=bool(material_changes),
@@ -3625,8 +3716,7 @@ def _import_products(rows: list[dict], db: Session, current_user: User, *, dry_r
             note = ("Geaenderte Eignung als Entwurf angelegt; die bisherige Regel gilt bis zur "
                     "Vier-Augen-Freigabe weiter." if eligibility_draft is not None else None)
             if material_changes:
-                note = (f"Wesentliche Stammdaten geändert ({', '.join(material_changes)}): Das Produkt braucht eine "
-                        "erneute Vier-Augen-Freigabe (Entwurf offen); die bisherige Regel gilt bis dahin weiter.")
+                note = PRODUCT_REAPPROVAL_NOTE.format(fields=", ".join(material_changes))
             return ProductImportResultItem(
                 row=idx, status="updated", product_id=existing.id, product_name=existing.product_name,
                 eligibility_note=note,
@@ -4010,6 +4100,8 @@ def update_product(
                 "koennen nach dem Erfassen nicht geaendert werden; die Aenderung wurde nicht gespeichert."
             ),
         )
+    # Codex H-291 3.1: gesperrt und frisch gelesen, bevor verglichen wird.
+    _lock_product_for_change(db, product)
     payload = body.model_dump(exclude_none=True, exclude=set(_PRODUCT_IMMUTABLE_FIELDS))
     # ESG-PREMIUM-CRITERIA-001 (Self-Review 2026-10-18): ESG-Nachweisfelder
     # lassen sich per explizitem null wieder entfernen. Sonst blieb z.B. ein
@@ -4031,12 +4123,18 @@ def update_product(
             status_code=409,
             detail=f"Interne Produkt-ID {payload['internal_product_id']} ist in Ihrer Verwaltung bereits vergeben.",
         )
+    before = material_product_view(product)
     for field, value in _product_master_data_columns(payload).items():
         setattr(product, field, value)
-    product.updated_at = _now()
+    now = _now()
+    product.updated_at = now
     log(db, user_id=current_user.id, user_name=current_user.full_name,
         table_name="products", record_id=product_id, action="UPDATE",
         new_value=", ".join(f"{k}" for k in payload.keys()))
+    # Codex H-291 3.1: dieselbe Regel wie der Import -- eine wesentliche
+    # Aenderung wirkt erst nach erneuter Vier-Augen-Freigabe (vorher legte
+    # PUT keinen Entwurf an und die alte Freigabe galt fuer die neuen Daten).
+    _require_product_reapproval(db, product, before, current_user, now)
     db.commit()
     db.refresh(product)
     return product
@@ -4220,6 +4318,18 @@ def approve_product_eligibility_rule(
     modes: set[str] = set()
     now = _now()
     try:
+        # Codex H-291 3.1: keine Produktdaten-Aenderung zwischen Lesen und
+        # Freigabe. Unter der Produktsperre wird die offene Menge frisch
+        # gelesen; hat eine wesentliche Aenderung den gelesenen Entwurf
+        # inzwischen ersetzt, gibt diese Freigabe nichts frei (409) -- die
+        # neue Fassung braucht ihre eigene Freigabe.
+        _lock_product_for_change(db, product)
+        if seen is None:
+            current_drafts = open_draft_rules(db, product.id, refresh=True)
+            if is_reviewer:
+                current_drafts = [(r, rs) for r, rs in current_drafts if rule_visible_to_tenant(r, rs, tenant_id)]
+            if sorted(rule.id for rule, _rule_set in current_drafts) != sorted(draft_ids):
+                raise SeenRulesMismatch
         if seen is not None:  # Sperre und Vergleich in derselben Transaktion wie Freigabe und Audit
             draft_ids = claim_seen_rules(db, product_id=product.id, tenant_id=tenant_id, pairs=seen, now=now)
         for rule_id in draft_ids:
@@ -4360,6 +4470,8 @@ def apply_product_id_mapping(
         empty_detail="Kein Mapping-Kandidat gefunden",
     )
     now = _now()
+    _lock_product_for_change(db, product)  # Codex H-291 3.1
+    before = material_product_view(product)
     try:
         changes = _apply_openfigi_candidate(
             product=product,
@@ -4371,6 +4483,7 @@ def apply_product_id_mapping(
         db.rollback()
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     _log_field_changes(db, product=product, current_user=current_user, changes=changes)
+    _require_product_reapproval(db, product, before, current_user, now)
     db.commit()
     db.refresh(product)
     return {
@@ -4571,6 +4684,8 @@ def apply_product_reference_data(
         empty_detail="Kein Referenzdaten-Kandidat gefunden",
     )
     now = _now()
+    _lock_product_for_change(db, product)  # Codex H-291 3.1
+    before = material_product_view(product)
     _apply_reference_candidate(
         product=product,
         candidate=selected,
@@ -4589,6 +4704,7 @@ def apply_product_reference_data(
         field_name="reference_data_provider",
         new_value="eodhd",
     )
+    _require_product_reapproval(db, product, before, current_user, now)
     db.commit()
     db.refresh(product)
     return {

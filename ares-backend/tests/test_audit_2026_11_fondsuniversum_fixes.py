@@ -281,6 +281,10 @@ def _r7_rules(session_factory, pid):
 
 
 def _r7_create_and_maintain(client):
+    """Codex H-291 3.1: die Pflege per PUT ist eine wesentliche Aenderung
+    (Exposure, Liquiditaet, Rating). Der Erfassungs-Entwurf wird dabei durch
+    einen Entwurf derselben Person ersetzt (zurueckgezogen + neu, gleiche
+    Eignung 3-10): danach ist genau EIN Entwurf offen."""
     r1 = client.post("/products/import", json={"products": [_R7_ROW]}).json()
     pid = r1["items"][0]["product_id"]
     client.put(f"/products/{pid}", json={"country_exposure_json": '{"CH": 10000}', "liquidity_tier": "daily",
@@ -302,7 +306,8 @@ def test_r7_reimport_keeps_maintained_fields_and_reports_new_eligibility(session
     assert item["eligibility_note"] and "Freigabe" in item["eligibility_note"]
     bands, _ = _r7_rules(session_factory, pid)
     # Der nie freigegebene Erst-Entwurf wird zurueckgezogen, die neue Eignung ist der offene Entwurf.
-    assert bands == [(3, 10, "retired"), (7, 10, "draft")]
+    # (H-291 3.1: dazu der bei der Pflege ersetzte Erfassungs-Entwurf.)
+    assert bands == [(3, 10, "retired"), (3, 10, "retired"), (7, 10, "draft")]
 
 
 def test_r7_csv_reimport_with_empty_cells_keeps_fields(session_factory, client):
@@ -317,7 +322,8 @@ def test_r7_csv_reimport_with_empty_cells_keeps_fields(session_factory, client):
         p = s.get(Product, pid)
         assert (p.ter_bps, p.liquidity_tier, p.credit_rating, p.sub_asset_class) == (40, "daily", "AA", "Aktien Schweiz")
     bands, _ = _r7_rules(session_factory, pid)
-    assert bands == [(3, 10, "draft")], "unveraenderte Eignung erzeugt keinen neuen Entwurf"
+    # H-291 3.1: der zurueckgezogene ist der bei der Pflege ersetzte Erfassungs-Entwurf.
+    assert bands == [(3, 10, "draft"), (3, 10, "retired")], "unveraenderte Eignung erzeugt keinen neuen Entwurf"
 
 
 def test_r7_changed_eligibility_supersedes_approved_rule_only_after_four_eyes(session_factory, client):
@@ -326,20 +332,21 @@ def test_r7_changed_eligibility_supersedes_approved_rule_only_after_four_eyes(se
     _as("admin-m", "admin", "main")
     pid = _r7_create_and_maintain(client)
     with session_factory() as s:
-        (rule,) = s.query(ProductEligibilityRule).filter(ProductEligibilityRule.product_id == pid).all()
+        (rule,) = s.query(ProductEligibilityRule).filter(ProductEligibilityRule.product_id == pid,
+                                                          ProductEligibilityRule.status == "draft").all()
         approve_rule(s, rule_id=rule.id, approver_id="zweite-person", tenant_id="main")
         s.commit()
         first_rule_id = rule.id
     r2 = client.post("/products/import", json={"products": [dict(_R7_ROW, suitability_profile_from=7)]}).json()
     assert r2["items"][0]["eligibility_note"]
     bands, supersedes = _r7_rules(session_factory, pid)
-    assert bands == [(3, 10, "approved"), (7, 10, "draft")], "alte Regel gilt bis zur Freigabe"
+    assert bands == [(3, 10, "approved"), (3, 10, "retired"), (7, 10, "draft")], "alte Regel gilt bis zur Freigabe"
     new_id = next(rid for rid, sup in supersedes.items() if sup == first_rule_id)
     with session_factory() as s:
         approve_rule(s, rule_id=new_id, approver_id="zweite-person", tenant_id="main")
         s.commit()
     bands, _ = _r7_rules(session_factory, pid)
-    assert bands == [(3, 10, "retired"), (7, 10, "approved")]
+    assert bands == [(3, 10, "retired"), (3, 10, "retired"), (7, 10, "approved")]
     with session_factory() as s:
         from services.product_eligibility import resolve_active_rules_for_product
         active = resolve_active_rules_for_product(s, s.get(Product, pid), jurisdiction="CH", tenant_id="main")
@@ -356,7 +363,8 @@ def test_r7_supersession_is_point_in_time_correct(session_factory, client):
     _as("admin-m", "admin", "main")
     pid = _r7_create_and_maintain(client)
     with session_factory() as s:
-        (rule,) = s.query(ProductEligibilityRule).filter(ProductEligibilityRule.product_id == pid).all()
+        (rule,) = s.query(ProductEligibilityRule).filter(ProductEligibilityRule.product_id == pid,
+                                                          ProductEligibilityRule.status == "draft").all()
         approve_rule(s, rule_id=rule.id, approver_id="zweite-person", tenant_id="main")
         s.commit()
         old_id, old_hash = rule.id, rule.rule_hash
@@ -432,7 +440,7 @@ def test_n855_7_every_stored_rule_reproduces_its_rule_hash(session_factory, clie
     with session_factory() as s:
         rules = s.query(ProductEligibilityRule).all()
         statuses = sorted(r.status for r in rules if r.product_id == pid)
-        assert statuses == ["approved", "retired", "retired"]
+        assert statuses == ["approved", "retired", "retired", "retired"]  # H-291 3.1: + Pflege-Ersatz
         assert any(r.valid_to for r in rules if r.product_id == pid), "Abloesung mit valid_to vorhanden"
         assert len(rules) > 30, "Standardkatalog-Regeln mitgeprueft"
         for rule in rules:
@@ -480,7 +488,9 @@ def _rule_audit(session_factory):
 def test_n855_4_reimport_logs_retired_draft_and_new_draft(session_factory, client):
     _as("admin-m", "admin", "main")
     pid = _r7_create_and_maintain(client)
-    (first_draft_id,) = [rid for rid, _ in _r7_rules(session_factory, pid)[1].items()]
+    with session_factory() as s:  # H-291 3.1: der offene (nach der Pflege ersetzte) Entwurf
+        (first_draft_id,) = [r.id for r in s.query(ProductEligibilityRule).filter(
+            ProductEligibilityRule.product_id == pid, ProductEligibilityRule.status == "draft")]
     client.post("/products/import", json={"products": [dict(_R7_ROW, suitability_profile_from=7)]})
     audit = _rule_audit(session_factory)
     retired = [a for a in audit if a[0] == first_draft_id and a[2] == "status"]
@@ -495,7 +505,8 @@ def test_n855_4_approval_logs_superseded_rule(session_factory, client):
     _as("admin-m", "admin", "main")
     pid = _r7_create_and_maintain(client)
     with session_factory() as s:
-        (rule,) = s.query(ProductEligibilityRule).filter(ProductEligibilityRule.product_id == pid).all()
+        (rule,) = s.query(ProductEligibilityRule).filter(ProductEligibilityRule.product_id == pid,
+                                                          ProductEligibilityRule.status == "draft").all()
         approve_rule(s, rule_id=rule.id, approver_id="zweite-person", tenant_id="main")
         s.commit()
         old_id = rule.id

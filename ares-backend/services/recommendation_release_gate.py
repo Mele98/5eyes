@@ -38,7 +38,7 @@ from zoneinfo import ZoneInfo
 from types import SimpleNamespace
 from typing import Any, Callable, Optional
 
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 from sqlalchemy import text as _sql_text
 from sqlalchemy.orm import Session
 
@@ -250,6 +250,70 @@ def _evidence_run_ids(db: Session, mandate: Any, allocation: Any, run: Any) -> l
     return [str(row[0]) for row in rows]
 
 
+PRODUCT_DATA_REAPPROVAL_MESSAGE = (
+    "Wesentliche Produktdaten wurden geändert und sind noch nicht erneut freigegeben "
+    "(Vier-Augen-Freigabe der Eignungsregel ausstehend). Bitte die Freigabe einholen "
+    "und die Empfehlung danach neu berechnen."
+)
+
+
+def _assert_product_data_release(db: Session, mandate: Any, run_ids: list[str], *, channel: str,
+                                 audit=None) -> None:
+    """Codex H-291 3.1 (#1072 x #1073): ein Produkt, dessen wesentliche Daten
+    seit der Freigabe geaendert wurden, wirkt in keinem Kundenkanal, bevor eine
+    zweite Person die Aenderung freigegeben hat. Massgebend ist die fuer das
+    Mandat sichtbare, ausgesetzte Eignungsregel des Produkts (Status
+    ``approved`` mit ``valid_to``: services.product_eligibility_governance.
+    rule_awaits_product_reapproval). Die Aussetzung erfasst jede
+    Jurisdiktion des Produkts (suspend_rules_for_material_change); das Gate
+    sperrt deshalb jurisdiktionsunabhaengig (kein eigener Jurisdiktions-
+    Fallback neben resolve_pack).
+
+    PostgreSQL: die Produktzeilen werden bis zum Ende der Kanal-Transaktion
+    geteilt gesperrt; eine gleichzeitige Produktdatenaenderung (Zeilensperre
+    ``FOR UPDATE``) wartet, bis der Kanal abgeschlossen ist, und ein Kanal
+    nach ihr sieht die Sperre."""
+    if not run_ids:
+        return
+    params = {
+        "run_ids": list(run_ids),
+        "tenant": str(getattr(mandate, "tenant_id", None) or _DEFAULT_TENANT_ID),
+    }
+    products_of_runs = "SELECT rp.product_id FROM recommendation_positions rp WHERE rp.run_id IN :run_ids"
+    if str(db.get_bind().dialect.name).startswith("postgresql"):
+        db.execute(text(
+            f"SELECT p.id FROM products p WHERE p.id IN ({products_of_runs}) ORDER BY p.id FOR SHARE"
+        ).bindparams(bindparam("run_ids", expanding=True)), {"run_ids": params["run_ids"]}).all()
+    visible = (
+        "(({a}.tenant_scope = 'global' AND {a}.tenant_id IS NULL) "
+        "OR ({a}.tenant_scope IN ('global', 'tenant') AND {a}.tenant_id = :tenant))"
+    )
+    rows = db.execute(text(
+        "SELECT DISTINCT r.product_id FROM product_eligibility_rules r "
+        "JOIN product_eligibility_rule_sets s ON s.id = r.rule_set_id "
+        "WHERE r.status = 'approved' AND r.valid_to IS NOT NULL "
+        f"AND r.product_id IN ({products_of_runs}) "
+        f"AND {visible.format(a='r')} AND {visible.format(a='s')} ORDER BY r.product_id"
+    ).bindparams(bindparam("run_ids", expanding=True)), params).all()
+    product_ids = [str(row[0]) for row in rows]
+    if not product_ids:
+        return
+    if audit is not None:
+        audit(json.dumps({
+            "event": "product_data_reapproval_blocked", "code": ReasonCode.PRODUCT_DATA_REAPPROVAL_REQUIRED.value,
+            "channel": channel, "run_ids": sorted(run_ids), "product_ids": product_ids,
+        }, sort_keys=True), {
+            "decision_id": sorted(run_ids)[0], "audit_table": "product_eligibility_rules",
+            "audit_field": "product_data_reapproval_blocked",
+        })
+    raise DomainError(
+        ReasonCode.PRODUCT_DATA_REAPPROVAL_REQUIRED,
+        f"{_CHANNEL_LABELS.get(channel, 'Freigabe nicht möglich')}: {PRODUCT_DATA_REAPPROVAL_MESSAGE}",
+        http_status=409,
+        extra={"channel": channel, "product_ids": product_ids},
+    )
+
+
 def assert_recommendation_release_eligible(
     db: Session,
     mandate: Any,
@@ -289,6 +353,11 @@ def assert_recommendation_release_eligible(
         allocation = _current_allocation(db, mandate)
         if allocation is None:
             return
+    # Codex H-291 3.1: wesentlich geaenderte, noch nicht erneut freigegebene
+    # Produktdaten sperren PDF, Signatur, Handoff und Publikation typisiert.
+    _assert_product_data_release(
+        db, mandate, _evidence_run_ids(db, mandate, allocation, run), channel=channel, audit=audit,
+    )
     # E2b / N-888-01: Kundenausschluesse (Nachhaltigkeitspraeferenz) als
     # Untergrenze -- dieselbe Pruefung wie Produktlauf und Finalize.
     assert_sustainability_preference_floor(

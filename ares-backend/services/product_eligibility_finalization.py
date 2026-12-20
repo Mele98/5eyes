@@ -62,6 +62,10 @@ WARNING_ONLY_REASON_CODES = frozenset({"POSITION_LIMIT_EXCEEDED", "KNOWLEDGE_COV
 
 _REASON_TEXT = {
     "NO_GOVERNED_RULE": "keine freigegebene Eignungsregel",
+    # Codex H-291 3.1
+    "PRODUCT_DATA_REAPPROVAL_REQUIRED": (
+        "wesentliche Produktdaten geändert, erneute Vier-Augen-Freigabe ausstehend"
+    ),
     "AMBIGUOUS_RULE_MATCH": "mehrdeutige Eignungsregeln",
     "PRODUCT_PROHIBITED": "Produkt ist gesperrt",
     "RISK_BAND_MISMATCH": "ausserhalb des Risikobands der Eignungsregel",
