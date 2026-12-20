@@ -171,7 +171,7 @@
       + 'Die Frist zählt in ganzen Monaten ab dem Datum des KYC-Formulars. Die Frist für PEP/erhöhtes Risiko darf nicht länger sein als die Normalfrist; leer = gleiche Frist. '
       + 'Erst nach der Freigabe durch eine zweite Person ist die Version wirksam.</div>'
       + '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:4px">'
-      + '<div>' + L + 'Land (Sitz der Firma)</label><input class="fi" id="krp-jurisdiction" value="' + esc(data.jurisdiction || '') + '" maxlength="2" style="font-size:12px"></div>'
+      + '<div>' + L + 'Land (Sitz der Firma)</label><input class="fi" id="krp-jurisdiction" value="' + esc(data.jurisdiction || '') + '" maxlength="40" placeholder="CH oder Schweiz" style="font-size:12px"></div>'
       + '<div>' + L + 'Policy-ID (Ihre Bezeichnung)</label><input class="fi" id="krp-policy-id" style="font-size:12px"></div>'
       + '<div>' + L + 'Normalfrist (Monate)</label><input class="fi" type="number" min="1" step="1" id="krp-normal" style="font-size:11px"></div>'
       + '<div>' + L + 'Frist PEP/erhöhtes Risiko (Monate, optional)</label><input class="fi" type="number" min="1" step="1" id="krp-elevated" style="font-size:11px"></div>'
@@ -260,8 +260,10 @@
 
   async function createKycReviewPolicy(){
     var normal = val('krp-normal'), elevated = val('krp-elevated');
+    var country = aresCountryCode(val('krp-jurisdiction'));
+    if (country.error) { notify('error', 'Land: ' + country.error); return; }
     var body = {
-      jurisdiction: val('krp-jurisdiction'), policy_id: val('krp-policy-id'),
+      jurisdiction: country.code, policy_id: val('krp-policy-id'),
       normal_max_months: normal === '' ? null : Number(normal),
       elevated_max_months: elevated === '' ? null : Number(elevated),
       valid_from: val('krp-valid-from'), valid_until: val('krp-valid-until') || null,
