@@ -23,10 +23,13 @@ CH-Zahlen fuer ein anderes Land weiterzurechnen.
 """
 from __future__ import annotations
 
+import logging
 from datetime import date
 
 from sqlalchemy.orm import Session
 from sqlalchemy import or_
+
+logger = logging.getLogger(__name__)
 
 from models.allocation import BuildingBlock, CapitalMarketAssumption
 from models.jurisdiction import JurisdictionHomeBiasDefault
@@ -279,20 +282,24 @@ def resolve_cma_for_jurisdiction(
             cma = firmwide_candidates[0] if firmwide_candidates else None
 
     if cma is None:
+        # H285-16: technische Einzelheiten nur ins Protokoll, die Meldung an
+        # den Berater ist Klartext.
+        logger.info(
+            "CMA reference row missing | jurisdiction=%s tenant=%s effective=%s "
+            "(is_current=1, deleted_at IS NULL)", label, tenant_id or "-", effective_date.isoformat(),
+        )
         raise JurisdictionReferenceDataMissingError(
-            f"Keine aktuelle CapitalMarketAssumption-Referenzzeile fuer Jurisdiktion "
-            f"'{label}' gefunden (is_current=1, deleted_at IS NULL, "
-            f"gueltig am {effective_date.isoformat()}"
-            + ("" if jurisdiction in (None, "CH") else f", jurisdiction='{jurisdiction}'")
-            + (f", tenant_id='{tenant_id}' oder firmenweit" if tenant_id and jurisdiction not in (None, "CH") else "")
-            + "). Es wird bewusst keine erfundene Zahl zurueckgegeben."
+            f"Für das Land «{label}» sind noch keine gültigen Kapitalmarktannahmen "
+            f"(Stand {effective_date.strftime('%d.%m.%Y')}) hinterlegt. Ohne sie berechnet Ares "
+            "keine Anlagestrategie und setzt keine Ersatzwerte ein. Bitte Portfolio Management "
+            "oder Admin informieren (Administration › Kapitalmarktannahmen)."
         )
 
     if require_committee_approved and cma.status != _COMMITTEE_APPROVED_STATUS:
+        logger.info("CMA not committee approved | jurisdiction=%s status=%s", label, cma.status)
         raise JurisdictionNotApprovedError(
-            f"CapitalMarketAssumption fuer Jurisdiktion '{label}' hat Status "
-            f"'{cma.status}', nicht '{_COMMITTEE_APPROVED_STATUS}' -- ohne IC-Freigabe "
-            f"darf sie nicht verwendet werden (require_committee_approved=True)."
+            f"Die Kapitalmarktannahmen für das Land «{label}» sind noch nicht vom "
+            "Anlagekomitee freigegeben und dürfen deshalb nicht verwendet werden."
         )
 
     return cma
@@ -321,10 +328,10 @@ def _ch_building_block_rows(
     if universe:
         rows = base_query.filter(BuildingBlock.universe == universe).all()
         if not rows:
+            logger.info("BuildingBlock rows missing | universe=%s jurisdiction=CH policy=%s", universe, policy_id)
             raise JurisdictionReferenceDataMissingError(
-                "Keine aktiven BuildingBlock-Referenzzeilen fuer das explizit "
-                f"gewaehlte Universum '{universe}' und Jurisdiktion 'CH' "
-                f"(policy_id='{policy_id}') gefunden."
+                f"Für das gewählte Anlageuniversum «{universe}» (Land CH) sind keine aktiven "
+                "Strategiebausteine hinterlegt."
             )
     else:
         rows = base_query.all()
@@ -410,10 +417,11 @@ def resolve_building_blocks_for_jurisdiction(
     if universe:
         rows = base_query.filter(BuildingBlock.universe == universe).all()
         if not rows:
+            logger.info("BuildingBlock rows missing | universe=%s jurisdiction=%s policy=%s",
+                        universe, jurisdiction, policy_id)
             raise JurisdictionReferenceDataMissingError(
-                "Keine aktiven BuildingBlock-Referenzzeilen fuer das explizit "
-                f"gewaehlte Universum '{universe}' und Jurisdiktion "
-                f"'{jurisdiction}' (policy_id='{policy_id}') gefunden."
+                f"Für das gewählte Anlageuniversum «{universe}» (Land {jurisdiction}) sind keine "
+                "aktiven Strategiebausteine hinterlegt."
             )
     else:
         rows = base_query.all()
@@ -421,10 +429,10 @@ def resolve_building_blocks_for_jurisdiction(
     if not rows or not any(
         getattr(row, "jurisdiction", None) == jurisdiction for row in rows
     ):
+        logger.info("BuildingBlock rows missing | jurisdiction=%s policy=%s", jurisdiction, policy_id)
         raise JurisdictionReferenceDataMissingError(
-            f"Keine aktiven BuildingBlock-Referenzzeilen fuer Jurisdiktion "
-            f"'{jurisdiction}' (policy_id='{policy_id}') gefunden. Es wird bewusst "
-            f"keine erfundene Zusammensetzung zurueckgegeben."
+            f"Für das Land «{jurisdiction}» sind keine aktiven Strategiebausteine hinterlegt. "
+            "Ares setzt keine erfundene Zusammensetzung ein; bitte Portfolio Management oder Admin informieren."
         )
     return _prefer_exact_jurisdiction_rows(rows, jurisdiction)
 
@@ -473,9 +481,10 @@ def resolve_home_bias_defaults(
         .all()
     )
     if not rows:
+        logger.info("Home-bias defaults missing | jurisdiction=%s key=%s value=%s",
+                    jurisdiction, preference_key, preference_value)
         raise JurisdictionReferenceDataMissingError(
-            f"Keine Home-Bias-Default-Zeilen fuer Jurisdiktion '{jurisdiction}' "
-            f"(preference_key='{preference_key}', preference_value='{preference_value}') "
-            f"gefunden. Es wird bewusst keine erfundene Zusammensetzung zurueckgegeben."
+            f"Für das Land «{jurisdiction}» ist zur gewählten Heimmarkt-Vorgabe keine Aufteilung "
+            "hinterlegt. Ares setzt keine erfundene Zusammensetzung ein."
         )
     return [(row.sub_asset_class, row.split_bps, row.rationale_text or "") for row in rows]

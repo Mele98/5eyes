@@ -608,6 +608,15 @@ def _build_live_position_drifts(entries: list[dict], live_total_value_rappen: in
         )
     return sorted(position_drifts, key=lambda item: abs(int(item["rebalance_amount_rappen"] or 0)), reverse=True)
 
+# H285-16: Anlageklassen-Schluessel (Datenwert "Liquiditaet") in Texten an den
+# Berater mit echtem Umlaut; der Schluessel selbst bleibt unveraendert.
+_ASSET_CLASS_DISPLAY = {"Liquiditaet": "Liquidität"}
+
+
+def asset_class_display(name: object) -> str:
+    text = str(name or "")
+    return _ASSET_CLASS_DISPLAY.get(text, text)
+
 
 def _build_live_action_summary(bucket_drifts: list[dict]) -> list[str]:
     action_summary = []
@@ -618,7 +627,7 @@ def _build_live_action_summary(bucket_drifts: list[dict]) -> list[str]:
         amount_chf = int(round(abs(int(bucket["rebalance_amount_rappen"])) / 100))
         band_note = " / Band verletzt" if bucket["breached"] else ""
         action_summary.append(
-            f"{bucket['asset_class']} {direction}: ca. CHF {amount_chf:,.0f}{band_note}".replace(",", "'")
+            f"{asset_class_display(bucket['asset_class'])} {direction}: ca. CHF {amount_chf:,.0f}{band_note}".replace(",", "'")
         )
     if not action_summary:
         action_summary.append("Live-Bewertung liegt aktuell innerhalb der strategischen Zielbandbreiten.")

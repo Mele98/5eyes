@@ -338,7 +338,7 @@ def database_integrity(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_installation_operator),
 ):
-    _require_local_sqlite(db, "Integritaetspruefung")
+    _require_local_sqlite(db, "Die Integritätsprüfung")
     return run_integrity_check(db)
 
 
@@ -347,11 +347,16 @@ def _require_local_sqlite(db: Session, what: str) -> None:
     dieser Seite sind SQLite-Werkzeuge (PRAGMA) -- auf PostgreSQL brachen sie mit
     500 ab. Wie das Datei-Backup (C-T1-02) dort typisiert 409: Wartung und
     Pruefung der PostgreSQL-Datenbank liegen beim Betreiber."""
-    if db.get_bind().dialect.name != "sqlite":
+    dialect = db.get_bind().dialect.name
+    if dialect != "sqlite":
+        # Codex H-287 (#1074): die technische Diagnose (Dialekt, SQLite-Werkzeug) steht
+        # im Server-Protokoll, die Antwort an die Oberflaeche nennt nur Folge und Zustaendigkeit.
+        logger.info("DB-Wartung abgelehnt: SQLite-Werkzeug (PRAGMA/VACUUM/ANALYZE) auf Dialekt %s | aktion=%s",
+                    dialect, what)
         raise HTTPException(
             status_code=409,
-            detail=(f"{what} gilt fuer die lokale SQLite-Datenbank. Die aktive Datenbank ist PostgreSQL; "
-                    "Pruefung und Wartung (z. B. VACUUM/ANALYZE) uebernimmt der Betrieb der Datenbank."),
+            detail=(f"{what} steht nur bei lokal geführter Datenbank zur Verfügung. Diese Installation "
+                    "nutzt eine zentrale Datenbank; Prüfung und Wartung übernimmt der Betrieb der Datenbank."),
         )
 
 
@@ -773,8 +778,8 @@ def get_annual_returns(
 logger = logging.getLogger(__name__)
 
 _MARKET_DATA_CONFIG_UNAVAILABLE_DETAIL = (
-    "Marktdaten-Backfill derzeit nicht moeglich: die Marktdaten-Provider-"
-    "Konfiguration ist nicht erfuellbar (Administrator kontaktieren; Details im Server-Log)."
+    "Marktdaten-Backfill derzeit nicht möglich: die Marktdaten-Provider-"
+    "Konfiguration ist nicht erfüllbar (Administrator kontaktieren; Details im Server-Log)."
 )
 
 

@@ -9,8 +9,9 @@ from __future__ import annotations
 import io
 import json
 import sqlite3
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 
 import pytest
 from pydantic import ValidationError
@@ -41,7 +42,10 @@ def _now() -> str:
 
 
 def _today(offset: int = 0) -> str:
-    return (datetime.now(timezone.utc).date() + timedelta(days=offset)).isoformat()
+    # H-287: derselbe Kalendertag wie die Produktregel (Europe/Zurich, H285-17a).
+    # Mit dem UTC-Tag war der Test zwischen 00:00 und 01:00/02:00 Ortszeit rot
+    # (CI-Lauf 23:50 UTC: "heute" des Tests lag einen Tag hinter der Regel).
+    return (datetime.now(ZoneInfo("Europe/Zurich")).date() + timedelta(days=offset)).isoformat()
 
 
 @pytest.fixture()
@@ -274,8 +278,8 @@ def test_each_mandatory_kind_has_exactly_its_missing_code(db, kind):
 @pytest.mark.parametrize("offset_from,offset_until,expected", [
     (0, 0, "verified"), (-5, 0, "verified"), (-5, -1, "stale"), (1, None, "stale"), (0, None, "verified"),
 ])
-def test_validity_is_inclusive_on_the_utc_day(db, offset_from, offset_until, expected):
-    """Regression 3: gueltig bis einschliesslich heute, ab morgen UTC veraltet."""
+def test_validity_is_inclusive_on_the_zurich_day(db, offset_from, offset_until, expected):
+    """Regression 3: gueltig bis einschliesslich heute, ab morgen (Europe/Zurich) veraltet."""
     product = _product()
     db.add(product)
     until = None if offset_until is None else _today(offset_until)
@@ -283,15 +287,19 @@ def test_validity_is_inclusive_on_the_utc_day(db, offset_from, offset_until, exp
     assert evidence.evaluate_product_evidence(db, _mandate_view(), product)["status"] == expected
 
 
-def test_expiry_boundary_uses_the_utc_clock_before_and_after_midnight(db, monkeypatch):
+def test_expiry_boundary_uses_the_zurich_calendar_day_before_and_after_midnight(db, monkeypatch):
+    """H285-17a: massgeblich ist der Kalendertag Europe/Zurich (wie die
+    Erfassung «gueltig ab/bis heute»), nicht das UTC-Datum."""
+    zurich = ZoneInfo("Europe/Zurich")
+    day = datetime.now(zurich).date()
     product = _product()
     db.add(product)
-    _complete(db, product, overrides={"costs": {"valid_until": _today()}})
+    _complete(db, product, overrides={"costs": {"valid_until": day.isoformat()}})
     run, mandate = _run(db, product)
     evidence.snapshot_run_product_evidence(db, mandate, run)
 
     class _Clock(datetime):
-        instant = datetime.fromisoformat(_today() + "T23:59:59.999999+00:00")
+        instant = datetime.combine(day, time(23, 59, 59, 999999), zurich)
 
         @classmethod
         def now(cls, tz=None):
@@ -299,12 +307,12 @@ def test_expiry_boundary_uses_the_utc_clock_before_and_after_midnight(db, monkey
 
     monkeypatch.setattr(evidence, "datetime", _Clock)
     assert evidence.assert_run_product_evidence(db, mandate, run, channel="t")
-    _Clock.instant = datetime.fromisoformat(_today(1) + "T00:00:00+00:00")
+    # Lokale Mitternacht Zuerich: UTC zeigt noch denselben Tag, der Nachweis
+    # ist trotzdem abgelaufen.
+    _Clock.instant = datetime.combine(day + timedelta(days=1), time(0, 0), zurich)
+    assert _Clock.instant.astimezone(timezone.utc).date() == day
     assert _code(lambda: evidence.assert_run_product_evidence(db, mandate, run, channel="t")) == (
         "PRODUCT_EVIDENCE_STALE")
-    # Lokale Zeit Zuerich (schon naechster Tag) aendert nichts: massgeblich ist UTC.
-    _Clock.instant = datetime.fromisoformat(_today(1) + "T00:30:00+02:00")
-    assert evidence.assert_run_product_evidence(db, mandate, run, channel="t")
 
 
 def test_tenant_overlay_precedence_and_foreign_tenant_isolation(db):

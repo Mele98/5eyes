@@ -26,6 +26,7 @@ import hashlib
 import json
 import unicodedata
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 from decimal import Decimal
 from typing import Sequence
 
@@ -1080,9 +1081,16 @@ def _evidence_row_view(row: ProductEvidenceItem) -> dict:
     return {name: getattr(row, name) for name in _EVIDENCE_ITEM_COLUMNS}
 
 
+# H285-17a: Nachweis-Gueltigkeit nach Kalendertag Europe/Zurich (wie die
+# Erfassung «gueltig ab heute»), nicht nach UTC-Datum (00:00-01/02:00 Lokalzeit
+# galt ein Nachweis von heute sonst als noch nicht gueltig).
+EVIDENCE_TIMEZONE = ZoneInfo("Europe/Zurich")
+
+
 def evidence_today() -> str:
-    """Heutiges Datum in UTC -- die eine Grenze fuer gueltig-ab/gueltig-bis."""
-    return datetime.now(timezone.utc).date().isoformat()
+    """Heutiger Kalendertag in Europe/Zurich -- die eine Grenze fuer
+    gueltig-ab/gueltig-bis der Produktnachweise."""
+    return datetime.now(EVIDENCE_TIMEZONE).date().isoformat()
 
 
 def _mandate_jurisdiction(mandate) -> str:
@@ -1883,7 +1891,7 @@ def customer_exclusion_evidence(db: Session, mandate: Mandate, as_of: str | None
     if not themes:
         return None
     return CustomerExclusionEvidence(
-        db, mandate, decision, themes, as_of or datetime.now(timezone.utc).date().isoformat(),
+        db, mandate, decision, themes, as_of or evidence_today(),
     )
 
 
