@@ -113,6 +113,7 @@ from services.portfolio_engine import (
     ensure_runtime_reference_data,
     resolve_product_pool,
     _coverage_needed_sub_asset_classes,
+    firm_liquidity_slots,
     _current_risk_assessment_or_none,
     _tenant_visible_products_query,
     eligible_slot_products,
@@ -1946,6 +1947,9 @@ def _product_evidence_block(db: Session, current_user, mandate, request, *, chan
     def _audit(exc: DomainError) -> None:
         if not str(exc.reason_code).startswith("PRODUCT_EVIDENCE_"):
             return
+        # H285-08: Name/ISIN VOR dem Rollback lesen (ein im Lauf angelegtes Produkt waere danach weg).
+        named = db.get(Product, exc.extra["product_id"]) if exc.extra.get("product_id") else None
+        label = None if named is None else f"«{named.product_name}»" + (f" (ISIN {named.isin})" if named.isin else "")
         gate_block_audit(
             db, user=current_user, mandate=mandate,
             ip_address=_extract_client_ip(request) if request is not None else None,
@@ -1955,6 +1959,8 @@ def _product_evidence_block(db: Session, current_user, mandate, request, *, chan
             "reason_code": exc.reason_code, "channel": channel, "run_id": run_id,
             "product_id": exc.extra.get("product_id"), "evidence_kind": exc.extra.get("evidence_kind"),
         }, sort_keys=True), {"decision_id": run_id})
+        if label is not None:  # die Meldung nennt das Produkt, nicht nur die interne Kennung
+            exc.message = f"{exc.message} Betroffenes Produkt: {label}."
 
     return _audit
 
@@ -4550,7 +4556,7 @@ def _mandate_slot_basis(db: Session, mandate, run_context, pool: list):
 
 
 def _universe_readiness(db: Session, scope, *, tenant_id: str, jurisdiction: str, needed, run_context=None,
-                        detail: bool = True, mandate_basis=None) -> dict:
+                        detail: bool = True, mandate_basis=None, optional=None) -> dict:
     visible = _tenant_visible_products_query(db, scope).all()
     pool = resolve_product_pool(db, scope, run_context=run_context)
     rows = db.query(ProductUniverseEntry).filter(
@@ -4576,13 +4582,17 @@ def _universe_readiness(db: Session, scope, *, tenant_id: str, jurisdiction: str
         slots, eligible = needed, pool
         verified = lambda product: str(product.id) in verified_ids  # noqa: E731
     coverage = []
-    for sub, asset in slots:
+    firm_level, optional = optional is not None, list(optional or ())
+    for sub, asset in list(slots) + optional:
         # H-215 C-H215-960-01: dieselbe Slot-Regel wie der Lauf (exakt, sonst Fallback der
         # Anlageklasse); der Lauf waehlt belegte Kandidaten zuerst und sperrt ohne belegten.
         _exact, candidates, used_fallback = slot_choice(eligible, sub, asset, _norm_text)
         coverage.append({"sub_asset_class": sub, "asset_class": asset, "products": len(candidates),
-                         "verified_products": sum(1 for p in candidates if verified(p)), "fallback": used_fallback})
-    missing = [item["sub_asset_class"] for item in coverage if not item["verified_products"]]
+                         "verified_products": sum(1 for p in candidates if verified(p)), "fallback": used_fallback,
+                         "required": (sub, asset) not in optional})
+    missing = [item["sub_asset_class"] for item in coverage if item["required"] and not item["verified_products"]]
+    optional_missing = [item["sub_asset_class"] for item in coverage
+                        if not item["required"] and not item["verified_products"]]
     exclusion_message = None
     if basis is not None and basis["exclusion"] is not None and not missing:
         try:
@@ -4612,6 +4622,8 @@ def _universe_readiness(db: Session, scope, *, tenant_id: str, jurisdiction: str
         state, code, message = UNIVERSE_READY, None, "Das Produktuniversum deckt alle benötigten Anlagebausteine mit belegten Produkten ab."
     out = {"jurisdiction": jurisdiction, "state": state, "reason_code": code, "message": message,
            "missing_sub_asset_classes": missing, "basis": "mandate" if basis is not None else "firm"}
+    if firm_level:  # H285-08: nur auf Kundenwunsch benoetigte Bausteine (kein Sperrgrund der Firma)
+        out["optional_missing_sub_asset_classes"] = optional_missing
     if detail:
         out.update({
             "visible_products": len(visible), "pool_products": len(pool), "positive_list": bool(rows),
@@ -4638,8 +4650,12 @@ def get_product_universe_readiness(
     ).all() if policy is not None else []
     needed = _coverage_needed_sub_asset_classes(db, SimpleNamespace(id=None), [
         SimpleNamespace(sub_asset_class=b.sub_asset_class, asset_class=b.asset_class) for b in blocks])
+    # H285-08: der Liquiditaetsbaustein der Hausmatrix steht in jeder Soll-Allokation und
+    # braucht im Lauf ein belegtes Produkt; vom Kunden waehlbare Alternativen sind optional.
+    required_liquidity, optional = firm_liquidity_slots(blocks)
     scope = SimpleNamespace(id=None, tenant_id=tenant_id, jurisdiction=jurisdiction)
-    return _universe_readiness(db, scope, tenant_id=tenant_id, jurisdiction=jurisdiction, needed=needed)
+    return _universe_readiness(db, scope, tenant_id=tenant_id, jurisdiction=jurisdiction,
+                               needed=needed + required_liquidity, optional=optional)
 
 
 @recommendations_router.get("/mandates/{mandate_id}/product-universe/readiness")
