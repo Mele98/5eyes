@@ -265,6 +265,9 @@ beim Einfuehren, Toleranz 0).
 H-226 B3c v2: Inline-Handler als ``x-<ereignis>``-Attribute (Verteiler
 ``ares-actions.js``), Intro-Stile als Teil ``intro-screen.css`` (62/6839).
 Monolith gesenkt auf 3703/340939; alle geschrumpften Teile auf den neuen Stand gesenkt.
+
+H-292 (Owner 2026-12-21): SOLL-Quoten klappen nur noch ueber den Listener auf
+#at auf (doppeltes x-click entfernt); aa-chart.js gesenkt auf 315/20476 (gemessen).
 """
 from __future__ import annotations
 
@@ -296,7 +299,7 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-12.js": (16612, 912640),
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
-    "aa-chart.js": (316, 20541),
+    "aa-chart.js": (315, 20476),
     "ist-projection-gate.js": (288, 15951),
     "session-boundary.js": (150, 7494),
     "ist-projection-basis.js": (87, 4627),

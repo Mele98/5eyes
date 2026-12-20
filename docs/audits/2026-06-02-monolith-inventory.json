@@ -9361,8 +9361,8 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/aa-chart.js",
-      "sha256": "a112f67f2e3ecc4bc111fa8ba9e52a8af4c0525dea072e58241339bbd2d93ad0",
-      "size_bytes": 20541
+      "sha256": "3594b52e1b8256856df707e675feed9dc0ec98b97e3f92ef267612d4d8be988d",
+      "size_bytes": 20476
     },
     {
       "kind": "js",
