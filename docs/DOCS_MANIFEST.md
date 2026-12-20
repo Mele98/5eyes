@@ -46,6 +46,7 @@ derzeit 3 Dateien, deren Pfad einen frueheren Produktnamen enthaelt.
 | `ares-backend/BACKUP.md` | KEEP | Betreiber: Backup- und Restore-Ablauf des Backends |
 | `ares-backend/DSG_EXPORT.md` | KEEP | Betreiber/Berater: DSG-Datenexport (Auskunftsrecht) |
 | `ares-backend/README_price_updater.md` | KEEP | Entwickler/Betreiber: Kursaktualisierung |
+| `ares-backend/THIRD_PARTY_NOTICES.md` | KEEP | Auslieferung: Hinweise und Lizenztexte der Drittkomponenten (erzeugt, K-16) |
 | `ares-backend/tests/test_archived_docs_contract.py` | ARCHIVE | Drift-Tests auf ARCHIVE-Dokumente; laufen nur im Archiv-Repo |
 | `ares-desktop/PACKAGING.md` | KEEP | Entwickler: Packaging der Desktop-App |
 | `ares-desktop/README.md` | KEEP | Entwickler: Start und Aufbau der Desktop-Shell |
@@ -194,6 +195,7 @@ derzeit 3 Dateien, deren Pfad einen frueheren Produktnamen enthaelt.
 | `docs/codex_briefs_archive/README.md` | ARCHIVE | Agenten-Material |
 | `docs/compliance/2026-10-05-trust-compliance-accessibility-readiness-plan.md` | ARCHIVE | Readiness-Plan, historisch |
 | `docs/compliance/avv-template.md` | KEEP | Betreiber: Vorlage Auftragsverarbeitungsvertrag |
+| `docs/compliance/drittlizenzen-und-lgpl.md` | KEEP | Betreiber/Entwickler: Drittlizenzen, LGPL-Austauschweg, Kursquellen-Nutzungsrecht (K-16) |
 | `docs/compliance/dsfa-datenschutz-folgenabschaetzung.md` | KEEP | Betreiber: Vorlage Datenschutz-Folgenabschaetzung |
 | `docs/compliance/finma-outsourcing-anzeige.md` | KEEP | Betreiber: FINMA-Outsourcing-Pruefung und Anzeige-Vorlage |
 | `docs/compliance/shadow-vergleich-2026-08-05-gesamt.md` | ARCHIVE | Einmaliger Shadow-Report vom 2026-08-05 |

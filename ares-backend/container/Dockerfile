@@ -51,6 +51,9 @@ ENV PATH=/opt/venv/bin:$PATH \
 RUN groupadd --system --gid 10001 ares \
     && useradd --system --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin ares
 COPY --from=python-deps /opt/venv /opt/venv
+# K-16: ares-backend/ enthaelt THIRD_PARTY_NOTICES.md (Hinweise und Lizenztexte der
+# Drittkomponenten) -> /app/ares-backend/THIRD_PARTY_NOTICES.md. Die Python-Pakete
+# (auch die unter LGPL) liegen als einzelne Dateien in /opt/venv und bleiben ersetzbar.
 COPY ares-backend/ /app/ares-backend/
 COPY ares-desktop/frontend/ /app/ares-desktop/frontend/
 COPY --from=reporting /src/reporting/dist /app/ares-desktop/frontend/reporting/dist

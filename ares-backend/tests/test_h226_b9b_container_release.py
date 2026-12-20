@@ -59,6 +59,7 @@ def _inventory(digest: str = DIGEST) -> dict:
     lock = cr.locked_python((REPO / cr.LOCKFILES[0]).read_text(encoding="utf-8"), LINUX)
     return {"format": cr.INVENTORY_FORMAT, "image_digest": digest, "environment": LINUX,
             "python_version": "3.12.0", "undeclared_files": [],
+            "native_license_gaps": [], "native_license_open": [],
             "venv": [[n, v] for n, v in sorted(lock.items())] + [["pip", "1.0"]], "base": [["pip", "1.0"]],
             "deb": [["libc6", "2.36-9+deb12u1", "amd64"]]}
 

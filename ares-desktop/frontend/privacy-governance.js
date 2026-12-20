@@ -427,6 +427,7 @@
   }
 
   function mountPrivacyGovernance(){
+    hookMarketDataLicensing();
     var anchorBtn = document.getElementById('asec-audit');
     if (anchorBtn && !document.getElementById('asec-privacy-gov')) {
       var btn = document.createElement('button');
@@ -463,6 +464,37 @@
     window.initApp = wrapped;
   }
   hookInitApp();
+
+  // K-16: Nutzungsrecht der Kursquelle im Bereich "Datenpipeline". Der Abruf bleibt
+  // unveraendert (pausiert bis zur Freigabe); hier steht, warum und was zu tun ist.
+  function renderSourceLicensing(status, egress){
+    var panel = document.getElementById('sec-market-data'), info = status && status.source_licensing;
+    if (!panel || !info) return;
+    var box = document.getElementById('admin-mdata-licensing');
+    if (!box) { box = document.createElement('div'); box.id = 'admin-mdata-licensing'; panel.insertBefore(box, panel.children[1] || null); }
+    while (box.firstChild) box.removeChild(box.firstChild);
+    var add = function(tag, text, parent){ var n = document.createElement(tag); n.textContent = text; (parent || box).appendChild(n); return n; };
+    var state = egress && egress.market_data_status;
+    box.className = 'admin-risk-note ' + (info.commercial_use_cleared ? 'warn' : 'danger');
+    add('strong', state === 'NOT_UPDATED_EGRESS_BLOCKED' ? info.headline_paused : (state === 'EGRESS_APPROVED' ? info.headline_active : info.headline));
+    (info.sources || []).forEach(function(src){ add('div', src.role + ' «' + src.name + '»: ' + src.text); });
+    if ((info.required_actions || []).length) {
+      add('div', 'Was die Administration tun muss:').style.marginTop = '6px';
+      var list = add('ol', ''); list.style.cssText = 'margin:2px 0 0 18px;padding:0';
+      info.required_actions.forEach(function(action){ add('li', action, list); });
+    }
+  }
+  function hookMarketDataLicensing(){
+    var original = (typeof window !== 'undefined') ? window.renderMarketDataStatus : null;
+    if (typeof original !== 'function' || original.__licensingHooked) return;
+    var wrapped = function(status){
+      var result = original.apply(this, arguments);
+      API.get('/privacy/egress-status').then(function(egress){ renderSourceLicensing(status, egress); }, function(){ renderSourceLicensing(status, null); });
+      return result;
+    };
+    wrapped.__licensingHooked = true;
+    window.renderMarketDataStatus = wrapped;
+  }
 
   function startEgressBanner(){
     refreshEgressBanner();
