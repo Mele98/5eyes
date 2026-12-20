@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import re
 from datetime import date, datetime, timezone
 
 from sqlalchemy.orm import Session
 
+from core.customer_terms import customer_term
+from core.reason_codes import DomainError, ReasonCode
 from database import new_uuid, validity_day
 from models.allocation import TargetAllocation
 from models.clients import Client, ClientNationality, ClientOptHistory
@@ -37,6 +40,42 @@ from services.risk_scoring import compute_scores
 
 FOUNDATION_CLIENT_NUMBER = "EX-FOUNDATION-01"
 FOUNDATION_MANDATE_NUMBER = "MX-FOUNDATION-01"
+
+
+# K-49 (H-282 §8): die Produktauswahl meldet ein Universum, das die Strategie
+# nicht deckt, als ValueError mit der Liste der Sub-Klassen (portfolio_engine,
+# "Produktselektion unvollstaendig"). Der Demo-Fall laesst das Universum der
+# Firma bewusst unangetastet (kein Reaktivieren, Gate unveraendert, C-COMP-02);
+# statt eines 500 kommt eine typisierte 409 mit deutscher Meldung.
+_MISSING_SUB_CLASSES = re.compile(
+    r"kein passendes Produkt fuer \d+ Sub-Klassen \((?P<items>.+?)\)\. Gesamt-Luecke: (?P<gap>[\d.]+)%"
+)
+
+
+def foundation_example_incomplete_error(exc: ValueError) -> DomainError | None:
+    """Typisierte 409 fuer den EINEN bekannten Domaenenfehler dieses Aufbaus:
+    die Produktauswahl deckt die Strategie nicht ("Produktselektion
+    unvollstaendig", ``portfolio_engine``).
+
+    Codex H-287 (Auflage #1030): jeder andere ``ValueError`` ist ein interner
+    Programmfehler (z. B. ``int("abc")``, ein falscher Enum-Wert) und wird
+    NICHT als Konfigurationsmangel gemeldet -- dann ``None``, der Aufrufer
+    reicht die Ausnahme unveraendert weiter (500, mit Stacktrace im Log)."""
+    cause = str(exc)
+    match = _MISSING_SUB_CLASSES.search(cause)
+    if type(exc) is not ValueError or not cause.startswith("Produktselektion unvollstaendig: ") or not match:
+        return None
+    missing = (
+        "Das Produktuniversum deckt die Strategie des Demo-Falls nicht ab. "
+        f"Kein aktives Produkt für: {customer_term(match.group('items'))}; Lücke gesamt {match.group('gap')} %. "
+        "Bitte unter Administration › Fondsuniversum die fehlenden Fonds erfassen "
+        "oder deaktivierte Fonds wieder aktivieren."
+    )
+    return DomainError(
+        ReasonCode.FOUNDATION_EXAMPLE_INCOMPLETE,
+        f"Der Demo-Fall kann nicht geladen werden: {missing}",
+        extra={"cause": cause},
+    )
 
 
 def _now() -> str:
@@ -214,6 +253,30 @@ def _build_foundation_summary(db: Session, user: User, client: Client, mandate: 
 
 
 def upsert_foundation_example_case(db: Session, user: User) -> dict:
+    try:
+        return _upsert_foundation_example_case(db, user)
+    except DomainError:
+        raise
+    except ValueError as exc:
+        # Nichts vom Demo-Fall bleibt halb angelegt zurueck -- in allen Faellen.
+        db.rollback()
+        if callable(getattr(exc, "http_detail", None)):
+            # Bereits typisierter Fachkonflikt (ReasonCodedConflictError aus
+            # services.preference_snapshot, eine ValueError-Unterklasse, z. B.
+            # fehlende Themenklassifikation): eigener Code und eigene Meldung
+            # bleiben erhalten, 409 wie in den Empfehlungs-Routen. Am Vertrag
+            # http_detail() erkannt statt per Import (Fan-out-Ratsche).
+            detail = exc.http_detail()
+            raise DomainError(str(detail["reason_code"]), str(detail["message"])) from exc
+        typed = foundation_example_incomplete_error(exc)
+        if typed is None:
+            # Kein bekannter Domaenenfehler: interner Fehler bleibt ein
+            # interner Fehler (kein "Konfiguration unvollstaendig").
+            raise
+        raise typed from exc
+
+
+def _upsert_foundation_example_case(db: Session, user: User) -> dict:
     now = _now()
     today = _today()
 

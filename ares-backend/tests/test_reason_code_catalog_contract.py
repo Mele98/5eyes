@@ -185,6 +185,10 @@ KNOWN_UNRESOLVED: dict[tuple[str, str, str], int] = {
     # C-890-01 Nachtrag 3: Kundenportal protokolliert den ersten Finding-Code
     # der Wiedervorlage-Sperre (Wertebereich wie oben, geschlossen).
     ('routers/client_portal.py', '_assert_portal_report_releasable', "str(detail['finding_codes'][0])"): 1,
+    # K-49 (Codex H-287): der Demo-Fall reicht den Code eines bereits typisierten
+    # Fachkonflikts (ReasonCodedConflictError.http_detail(), Codes an ihren
+    # Erzeugungsstellen in services/preference_snapshot katalogisiert) unveraendert weiter.
+    ('services/foundation_example.py', 'upsert_foundation_example_case', "str(detail['reason_code'])"): 1,
 }
 
 
