@@ -14,6 +14,7 @@ from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import pytest
+import time_machine
 from pydantic import ValidationError
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.exc import DatabaseError, IntegrityError
@@ -349,6 +350,26 @@ def test_two_effective_items_of_one_line_are_a_conflict(db):
     _complete(db, product)
     _raw_item(db, product, "kid", as_of=_today(-1), valid_from=_today(-1))
     assert _codes(evidence.evaluate_product_evidence(db, _mandate_view(), product)) == {"PRODUCT_EVIDENCE_CONFLICT"}
+
+
+@pytest.mark.parametrize("instant", [
+    "2026-12-21T23:30:00+00:00",  # Winter: Zuerich schon 22.12. (UTC+1)
+    "2026-07-21T22:30:00+00:00",  # Sommer: Zuerich schon 22.07. (UTC+2)
+    "2026-12-21T12:00:00+00:00",  # Kontrolle: gleicher Tag
+])
+def test_helper_today_is_the_zurich_day_between_utc_and_local_midnight(db, instant):
+    """H-292 (Codex H-291 #1074): zwischen 23:00 und 24:00 UTC war der Test rot,
+    weil «heute» des Tests (Zuerich) und der Testhilfe (UTC) auseinanderlagen.
+    Testhilfe, Test und Produktregel rechnen jetzt denselben Zuercher Tag."""
+    with time_machine.travel(instant, tick=True):
+        assert synthetic_values(_product(), "kid")["valid_from"] == _today() == evidence.evidence_today()
+        product = _product()
+        db.add(product)
+        _complete(db, product)
+        assert evidence.evaluate_product_evidence(db, _mandate_view(), product)["status"] == "verified"
+        _raw_item(db, product, "kid", as_of=_today(-1), valid_from=_today(-1))
+        assert _codes(evidence.evaluate_product_evidence(db, _mandate_view(), product)) == {
+            "PRODUCT_EVIDENCE_CONFLICT"}
 
 
 def test_jurisdiction_is_part_of_the_line(db):

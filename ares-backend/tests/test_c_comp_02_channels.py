@@ -7,7 +7,7 @@ echten Entwurfs-/Freigabeweg (``SYNTHETIC_EVIDENCE_MODULES``).
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import text
@@ -171,7 +171,7 @@ def test_expiry_without_mutation_is_stale_with_cause(session_factory, monkeypatc
     def with_expiry(db, product, **kw):
         for item_id, _hash in kw["seen"]:
             db.get(ProductEvidenceItem, item_id).valid_until = (
-                datetime.now(timezone.utc).date() + timedelta(days=1)).isoformat()
+                date.fromisoformat(evidence.evidence_today()) + timedelta(days=1)).isoformat()  # H-292: Zuercher Tag
         db.flush()
         return real(db, product, **kw)
 

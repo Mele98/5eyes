@@ -34,6 +34,7 @@ from services.product_eligibility import (
     close_product_evidence_item,
     create_product_evidence_draft,
     evidence_product_view,
+    evidence_today,
     mandate_tenant_id,
     snapshot_run_product_evidence,
 )
@@ -46,7 +47,11 @@ def synthetic_values(product, kind: str, *, jurisdiction: str = "CH", today: str
     """Erfassungswerte eines synthetischen Nachweises. ``costs`` folgt dem
     Stammdatenfeld; eine fehlende TER wird NIE zu 0 (dann kein Kostenwert)."""
     now = datetime.now(timezone.utc)
-    today = today or now.date().isoformat()
+    # H-292: «heute» ist der Kalendertag der Produktregel (Europe/Zurich,
+    # evidence_today, H285-17a) -- nicht das UTC-Datum. Sonst lag zwischen
+    # 23:00 und 24:00 UTC (= naechster Tag in Zuerich) «heute» der Hilfe einen
+    # Tag hinter dem Test und der Regel.
+    today = today or evidence_today()
     stable, share_class = product_identity(evidence_product_view(product))
     payload = {"classification": SOURCE_TYPE, "evidence_kind": kind, "status": "synthetic"}
     if kind == "kid":
