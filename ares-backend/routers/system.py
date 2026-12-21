@@ -590,7 +590,7 @@ def get_annual_returns(
         result.setdefault(str(row.year), {})[row.asset_class] = {
             'return_bps': row.return_bps,
             'source': row.source or '',
-            # H-292 BT-12: Waehrung und Renditebasis (TR/PR/TR_EST, NULL = unbekannt).
+            # H-292 BT-12: Waehrung und Renditebasis (TR/PR/TR_EST/MODEL_ACCRUAL, NULL = unbekannt).
             'return_currency': row.return_currency,
             'return_basis': row.return_basis,
         }

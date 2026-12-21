@@ -7,9 +7,11 @@ Jede Zeile in ``asset_class_annual_returns`` traegt (ab dieser Revision):
   (z. B. ``"USD"`` fuer die USD-Proxys des Standard-Backfills); ein
   unbekannter Code ist keine belegte Waehrung (C297-04).
 - ``return_basis``: ``"TR"`` (Gesamtrendite inkl. Ausschuettungen),
-  ``"PR"`` (Kursrendite, ohne Dividenden) oder ``"TR_EST"`` (Kursrendite plus
+  ``"PR"`` (Kursrendite, ohne Dividenden), ``"TR_EST"`` (Kursrendite plus
   geschaetzte Dividendenrendite, Naeherung fuer Jahre vor einem
-  Gesamtrendite-Index).
+  Gesamtrendite-Index) oder ``"MODEL_ACCRUAL"`` (modellierte Wiederanlage
+  einer Zinssatzreihe nach dokumentierter Quotierung, C297-05; keine
+  beobachtete Gesamtrendite).
 
 ``NULL`` bedeutet: Altbestand, nicht belegbar. Verbraucher, die eine
 Gesamtrendite bzw. eine bekannte Waehrung brauchen, behandeln ``NULL``
@@ -29,12 +31,18 @@ from services.market_data.symbol_catalog import SUB_ASSET_CATALOG, yield_series_
 RETURN_BASIS_TR = "TR"
 RETURN_BASIS_PR = "PR"
 RETURN_BASIS_TR_EST = "TR_EST"
+# Codex H-297 / C297-05: modellierter Ertrag aus einer Zinssatzreihe
+# (Wiederanlage zum beobachteten Satz nach dokumentierter Quotierung). Kein
+# beobachteter Gesamtertrag eines konkreten Instruments, also nie ``TR``.
+RETURN_BASIS_MODEL_ACCRUAL = "MODEL_ACCRUAL"
 RETURN_BASIS_VALUES: frozenset[str] = frozenset(
-    {RETURN_BASIS_TR, RETURN_BASIS_PR, RETURN_BASIS_TR_EST}
+    {RETURN_BASIS_TR, RETURN_BASIS_PR, RETURN_BASIS_TR_EST, RETURN_BASIS_MODEL_ACCRUAL}
 )
 
 # Kennzeichen in der Quellenangabe: Kursrendite ohne Dividenden.
 PRICE_RETURN_SOURCE_SUFFIX = ":price_return"
+# Kennzeichen in der Quellenangabe: Modellertrag aus einer Zinssatzreihe (BT-18).
+YIELD_ACCRUAL_SOURCE_SUFFIX = ":yield_accrual"
 
 # Proxy-Symbole des Standard-Backfills (annual_returns_backfill.DEFAULT_SYMBOL_MAP)
 # und ihre Notierungswaehrung. Nur diese Symbole sind fuer den Altbestand
@@ -94,6 +102,9 @@ def _derive_from_source(source: str, sub_asset_class: Optional[str]) -> tuple[Op
     if rest.endswith(PRICE_RETURN_SOURCE_SUFFIX):
         basis = RETURN_BASIS_PR
         rest = rest[: -len(PRICE_RETURN_SOURCE_SUFFIX)]
+    elif rest.endswith(YIELD_ACCRUAL_SOURCE_SUFFIX):
+        basis = RETURN_BASIS_MODEL_ACCRUAL
+        rest = rest[: -len(YIELD_ACCRUAL_SOURCE_SUFFIX)]
     if sub_asset_class:
         # Sub-Asset-Backfill: backfill:<provider>:<symbol>[+div_estimate_<n>bps]
         sub = SUB_ASSET_CATALOG.get(sub_asset_class)

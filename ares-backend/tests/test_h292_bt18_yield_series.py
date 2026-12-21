@@ -86,7 +86,8 @@ def test_dense_yield_series_is_converted_by_accrual(sf):
     # 3 % p.a. act/360 ueber 364 Tage, woechentlich zusammengesetzt: ca. +3.08 %
     assert 300 <= row.return_bps <= 310, row.return_bps
     assert row.source == "backfill:yfinance:^IRX:yield_accrual"
-    assert (row.return_currency, row.return_basis) == ("USD", "TR")
+    # C297-05: modellierte Wiederanlage, keine beobachtete Gesamtrendite.
+    assert (row.return_currency, row.return_basis) == ("USD", "MODEL_ACCRUAL")
 
 
 def test_sparse_yield_series_writes_nothing(sf):
