@@ -134,9 +134,16 @@ def _derive_from_source(source: str, sub_asset_class: Optional[str]) -> tuple[Op
 
 def resolve_row_provenance(row: Any) -> tuple[Optional[str], Optional[str]]:
     """(return_currency, return_basis) einer Zeile; explizite Spalten gehen vor,
-    sonst eindeutige Ableitung aus ``source``; sonst ``None``."""
+    sonst eindeutige Ableitung aus ``source``; sonst ``None``.
+
+    Ausnahme (Codex H-297 / C297-05): eine Zeile aus einer Zinssatzreihe
+    (Quelle ``...:yield_accrual``) ist immer ein Modellertrag. Der Vorgaengerstand
+    dieser Revision speicherte dafuer ``return_basis = TR``; diese Spalte
+    wird nicht als belegte Gesamtrendite uebernommen."""
     currency = normalize_currency(getattr(row, "return_currency", None))
     basis = normalize_basis(getattr(row, "return_basis", None))
+    if str(getattr(row, "source", None) or "").strip().endswith(YIELD_ACCRUAL_SOURCE_SUFFIX):
+        basis = RETURN_BASIS_MODEL_ACCRUAL
     if currency is not None and basis is not None:
         return (currency, basis)
     derived_currency, derived_basis = _derive_from_source(

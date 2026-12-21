@@ -143,6 +143,20 @@ def test_legacy_row_without_columns_resolves_to_model_accrual():
     assert resolve_row_provenance(row) == ("USD", RETURN_BASIS_MODEL_ACCRUAL)
 
 
+def test_row_stored_as_tr_by_the_previous_yield_code_resolves_to_model_accrual():
+    """Vorgaengerstand 90a2b242 speicherte die Zinsabgrenzung mit return_basis = TR
+    (z. B. in Test-/Integrationsbestaenden). Die Quelle ``:yield_accrual``
+    belegt einen Modellertrag; die TR-Spalte gilt nicht als Gesamtrendite."""
+    row = SimpleNamespace(source="backfill:yfinance:^IRX:yield_accrual", sub_asset_class="Liquiditaet_USD",
+                          return_currency="USD", return_basis="TR")
+    assert resolve_row_provenance(row) == ("USD", RETURN_BASIS_MODEL_ACCRUAL)
+    assert not is_total_return_basis(resolve_row_provenance(row)[1])
+    # Kontrolle: eine belegte Gesamtrendite ohne Zinsreihen-Quelle bleibt TR.
+    control = SimpleNamespace(source="backfill:yfinance:BIL", sub_asset_class="Liquiditaet_USD",
+                              return_currency="USD", return_basis="TR")
+    assert resolve_row_provenance(control) == ("USD", "TR")
+
+
 # -- Katalog: Quotierung je Quelle ---------------------------------------------
 
 def _yield_symbols():
