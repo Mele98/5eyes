@@ -310,6 +310,26 @@ def _assert_product_data_release(db: Session, mandate: Any, run_ids: list[str], 
     )
 
 
+def assert_client_output_product_release(db: Session, mandate: Any, *, channel: str, audit=None) -> None:
+    """Codex H-297b F1/F2 (zu H-291 3.1): das EINE Vorgate der Produktfreigabe
+    fuer jede kundenwirksame Ausgabe ausserhalb des zentralen Gates --
+    Kunden-PDFs (Anlagestrategie, Asset Allocation, Anlagerezept, Protokoll,
+    Kostenausweis, Beratungsentscheid, Depotcheck), React-Beratungsbericht,
+    Kundenportal und die finale Archivablage (``_archive_final``). Geprueft
+    werden dieselben Laeufe wie im zentralen Gate (der gezeigte und der finale
+    Lauf der aktuellen Soll-Allokation, ``_evidence_run_ids``) mit derselben
+    Logik (``_assert_product_data_release``); ohne Soll-Allokation zeigt die
+    Ausgabe keine empfohlenen Produkte. VOR jedem Rendern/Archivieren.
+    tests/test_h297b_client_output_product_gate.py prueft statisch, dass jede
+    kundenwirksame Route (REPORT_ROUTE_CLASSIFICATION) dieses Vorgate ruft."""
+    allocation = _current_allocation(db, mandate)
+    if allocation is None:
+        return
+    _assert_product_data_release(
+        db, mandate, _evidence_run_ids(db, mandate, allocation, None), channel=channel, audit=audit,
+    )
+
+
 def assert_recommendation_release_eligible(
     db: Session,
     mandate: Any,

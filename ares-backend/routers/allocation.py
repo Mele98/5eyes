@@ -52,7 +52,8 @@ from services.auth import (
 )
 from services.audit import gate_block_audit, log, release_block_audit
 from services.recommendation_release_gate import (
-    CHANNEL_CLIENT_PDF, KYC_DRAFT_NOTICE, assert_kyc_review_release_eligible, kyc_release_is_draft,
+    CHANNEL_CLIENT_PDF, KYC_DRAFT_NOTICE, assert_client_output_product_release, assert_kyc_review_release_eligible,
+    kyc_release_is_draft,
 )
 from services.optimizer_policy_lifecycle import (
     REASON_CODE_HOUSE_MATRIX_INCOMPLETE,
@@ -1464,6 +1465,15 @@ def get_advisory_report(
         on_block=release_block_audit(
             db, user=current_user, ip_address=None, mandate_id=mandate.id,
             field_name="client_report_blocked", set_tenant_context=set_tenant_context,
+        ),
+    )
+    # Codex H-297b F1: dasselbe Produktfreigabe-Vorgate wie die Kunden-PDFs.
+    assert_client_output_product_release(
+        db, mandate, channel=CHANNEL_CLIENT_PDF,
+        audit=gate_block_audit(
+            db, user=current_user, mandate=mandate, ip_address=None,
+            table_name="product_eligibility_rules", field_name="product_data_reapproval_blocked",
+            set_tenant_context=set_tenant_context,
         ),
     )
     report = cached_compute_advisory_report(db, mandate, advisor=current_user)
