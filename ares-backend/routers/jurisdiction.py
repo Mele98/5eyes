@@ -35,7 +35,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from core.db_integrity import raise_if_check_violation
-from database import get_db, new_uuid
+from database import get_db, new_uuid, settings  # H-292: settings ueber bestehende Kante (kein neuer Fan-out)
 from models.allocation import CapitalMarketAssumption
 from models.jurisdiction import JurisdictionHomeBiasDefault, JurisdictionProfile
 from models.users import User
@@ -294,6 +294,8 @@ def compute_cma_candidate(
     try:
         cma = compute_cma_candidate_for_jurisdiction(
             db, code, date.today().isoformat(), created_by_user_id=current_user.id,
+            # H-292: derselbe Schluessel wie in der Admin-Uebersicht (settings inkl. .env).
+            fred_api_key=settings.fred_api_key,
         )
     except (NoYieldCurveSourceConfiguredError, InsufficientYieldCurveDataError) as exc:
         # Harte Vorgabe: NIEMALS eine erfundene Zahl als Fallback -- der

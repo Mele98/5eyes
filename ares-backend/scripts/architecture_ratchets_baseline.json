@@ -521,7 +521,6 @@
   "env_readers": {
     "make_demo_accounts_easy.py": {"count": 2, "keys": ["APP_ENV", "DB_PATH"]},
     "seed_external_demo.py": {"count": 2, "keys": ["APP_ENV", "DB_PATH"]},
-    "services/jurisdiction/data_pipeline.py": {"count": 1, "keys": ["FRED_API_KEY"]},
     "services/optimizer/objective.py": {"count": 1, "keys": ["OPTIMIZER_GOAL_WEIGHTING"]},
     "services/optimizer/objective_variants.py": {"count": 1, "keys": ["OPTIMIZER_OBJECTIVE"]},
     "services/portfolio_engine_reserve.py": {"count": 2, "keys": ["RESERVE_BUCKET_MODE", "RESERVE_DECAY_MODE"]},
