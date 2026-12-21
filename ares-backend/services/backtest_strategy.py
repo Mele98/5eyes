@@ -1485,7 +1485,9 @@ def run_strategy_backtest(
 # umdefiniert.
 # H-294 (D10): v2 bindet zusaetzlich die Methodenversion und liefert einen
 # getrennten Parameter-Hash (Datenkorrektur vs. andere Eingaben).
-BACKTEST_INPUT_EVIDENCE_KIND = "ares.backtest.input.v2"
+# v3 (22.12.): + Kostenbasis (fee_basis/benchmark_fee_basis, Vertrag mit der
+# Engine H-292 BT-02/D2) -- neues Format, neue Kennung.
+BACKTEST_INPUT_EVIDENCE_KIND = "ares.backtest.input.v3"
 BACKTEST_METHOD_VERSION = "ares.backtest.method.2026-12-21"
 BACKTEST_INPUT_EVIDENCE_HASH_SCHEME = SCHEME_V1_STR_DEFAULT  # Inventar: test_core_evidence_byte_equality
 
