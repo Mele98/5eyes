@@ -151,9 +151,17 @@ def _upsert_annual_return(
     ihm geschrieben (beim Ueberschreiben ersetzt, nie vom Vorwert geerbt).
     """
     now = datetime.utcnow().isoformat()
+    # H-292 BT-10: nur die Top-Level-Zeile (sub_asset_class IS NULL) ist
+    # gemeint. Ohne Filter traf das Update eine Sub-Asset-Zeile derselben
+    # Klasse (z. B. Aktien_CH_Large) und ueberschrieb sie; die Top-Level-Zeile
+    # entstand nie, das Jahr galt als unvollstaendig.
     existing = (
         db.query(AssetClassAnnualReturn)
-        .filter_by(year=year, asset_class=asset_class)
+        .filter(
+            AssetClassAnnualReturn.year == year,
+            AssetClassAnnualReturn.asset_class == asset_class,
+            AssetClassAnnualReturn.sub_asset_class.is_(None),
+        )
         .first()
     )
     if existing:
