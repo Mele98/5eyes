@@ -4162,7 +4162,8 @@ function btRender(data){
           .map(function(b){ return fmtPct(soll[b], 0); }).join(' / ')
       : 'ausgeblendet';
     // D2: Netto nur mit fee_basis
-    var stratFee=parseInt(data.strategy_fee_bps||0,10), bmFee=parseInt(data.benchmark_fee_bps||0,10);
+    var stratFee=parseInt(data.strategy_fee_bps||0,10);
+    var bmFee=parseInt(data.benchmark_fee_bps||0,10);
     var feeNote='';
     if(stratFee>0||bmFee>0){
       var parts=[];
