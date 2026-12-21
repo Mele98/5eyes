@@ -503,11 +503,15 @@ H291_DISPLAY = [
     ("Produkteignung Fonds Beta: Override fehlt [RISK_BAND_MISMATCH, OVERRIDE_EVIDENCE_MISSING]; weiterer Satz.",
      "Produkteignung Fonds Beta: Override fehlt; weiterer Satz."),
     ("Bitte neu laden [allocation_version_conflict, allocation_version_missing].", "Bitte neu laden."),
+    # Codex H-297b F7: Semikolon als Trenner
+    ("Bitte warten. [SYNTH_ONE; SYNTH_TWO]", "Bitte warten."),
+    ("Bitte warten [SYNTH_ONE;SYNTH_TWO, SYNTH_THREE].", "Bitte warten."),
     # keine Code-Marke: bleibt unveraendert
     ("Korrelation ausserhalb des Bereichs [-1, 1] – bitte prüfen.",
      "Korrelation ausserhalb des Bereichs [-1, 1] – bitte prüfen."),
     ("Wert [1, 2] bleibt.", "Wert [1, 2] bleibt."),
     ("Zulässige Währungen [CHF, EUR].", "Zulässige Währungen [CHF, EUR]."),  # Abkürzungen ohne Code-Wort
+    ("Bereich [1; 2] bleibt.", "Bereich [1; 2] bleibt."),                    # Semikolon ohne Code-Wort
 ]
 
 
@@ -528,7 +532,7 @@ def test_h291_code_marks_with_several_codes_leave_the_readable_text():
     assert out["display"] == expected, out["display"]
     assert out["objects"] == expected, out["objects"]  # Meldung im Objekt detail.message gleich behandelt
     for shown in out["display"] + out["objects"]:
-        assert not re.search(r"\[\s*[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]*\s*(?:,|\])", shown), shown
+        assert not re.search(r"\[\s*[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]*\s*(?:[,;]|\])", shown), shown
 
 
 def test_h291_structured_codes_stay_available_for_program_branches():

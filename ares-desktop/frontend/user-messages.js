@@ -56,13 +56,14 @@
   var ACTIONS = {CREATE: 'Angelegt', UPDATE: 'Geändert', DELETE: 'Gelöscht', LOGIN: 'Anmeldung',
     PASSWORD_RESET: 'Passwort zurückgesetzt', EXPORT: 'Export'};
   // Code-Marke «[A]» bzw. «[A, B]» (H-291 #1053: auch mehrere Codes, mit/ohne
-  // Leerzeichen, vor/nach dem Satzpunkt). Eine Marke gilt als Code, wenn jedes
-  // Glied ein Code-Wort ist und mindestens eines einen Unterstrich traegt; die
-  // Codes selbst bleiben in err.body/err.reasonCode fuer die Programmweichen.
-  var CODE = /([.!?:;])?\s*\[\s*([A-Za-z][A-Za-z0-9_]*(?:\s*,\s*[A-Za-z][A-Za-z0-9_]*)*)\s*\](\.)?/g;
+  // Leerzeichen, vor/nach dem Satzpunkt; Codex H-297b F7: auch «[A; B]»). Eine
+  // Marke gilt als Code, wenn jedes Glied ein Code-Wort ist und mindestens eines
+  // einen Unterstrich traegt; die Codes selbst bleiben in err.body/err.reasonCode
+  // fuer die Programmweichen.
+  var CODE = /([.!?:;])?\s*\[\s*([A-Za-z][A-Za-z0-9_]*(?:\s*[,;]\s*[A-Za-z][A-Za-z0-9_]*)*)\s*\](\.)?/g;
   var CODE_WORD = /^(?:[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+|[A-Z][A-Z0-9]*)$/;
   function isCodeMark(inner){
-    var parts = inner.split(',').map(function(c){ return c.trim(); });
+    var parts = inner.split(/[,;]/).map(function(c){ return c.trim(); });
     return parts.every(function(c){ return CODE_WORD.test(c); }) && parts.some(function(c){ return c.indexOf('_') > 0; });
   }
   function stripCodes(text){
