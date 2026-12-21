@@ -330,7 +330,10 @@ GOLDEN_SORTED_TABLES_SHA256 = "5c769a82622836c612237d06743ad813177ea0059ff1bc68e
 # (Feld-Diff: 145 hinzugefuegte, 0 entfernte Zeilen).
 # Merge Vier-Augen + B7 + B6: B6-Routen zusaetzlich zum Merge-Pin von B7.
 # Merge Vier-Augen + B8: wie B6-Merge-Pin.
-GOLDEN_OPENAPI_SHA256 = "9d58faa58a60d2116563f9cd4fdee6d58b6bb5fe0373580c656038a615c34918"
+# H300-01: CashflowProjectionResponse + valuation_date/first_year_months
+# (optional, Default None/12); kein bestehendes Feld geaendert (Feld-Diff
+# api/openapi.json: 16 hinzugefuegte, 0 entfernte Zeilen, export_openapi.py).
+GOLDEN_OPENAPI_SHA256 = "828c1f5b0724a3faef99ca02badfa49e31ddf589766e66d63c8622c69c273888"
 
 _PROBE = """
 import hashlib, json

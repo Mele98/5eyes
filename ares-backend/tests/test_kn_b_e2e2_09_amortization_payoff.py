@@ -31,6 +31,20 @@ from tests.test_e2e_thierry_goessi_walkthrough import (  # noqa: F401  (Fixtures
 from tests.test_g7_full_api_path_parity import _create_client_and_mandate
 
 
+
+@pytest.fixture(autouse=True)
+def _whole_first_year(monkeypatch):
+    """H300-01: die Cashflow-Projektion zaehlt im Stichtagsjahr nur Zahlungen ab
+    dem Bewertungsstichtag (wie die Engine, K-03/H285-01). Diese Tests pruefen
+    Jahressummen, nicht den Stichtag -- der 01.01. laesst das ganze erste Jahr
+    ausstehen (sonst nur im Januar gruen). Stichtagsgrenze:
+    tests/test_h300_first_year_cutoff.py."""
+    import datetime as _dt
+
+    import services.cashflow_timeline as _timeline
+
+    monkeypatch.setattr(_timeline, "valuation_date", lambda: _dt.date(_dt.date.today().year, 1, 1))
+
 def _hyp(**kw):
     base = dict(position_type="Hypothek", is_active=1, deleted_at=None, current_value_rappen=25_000_00,
                 mortgage_interest_rate_bps=150, mortgage_amortization_rappen=10_000_00,
