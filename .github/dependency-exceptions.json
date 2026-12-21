@@ -5,6 +5,7 @@
     "installed": {
       "node_modules/tar": "7.5.24"
     },
+    "severity": "high",
     "advisories": [
       "GHSA-25mm-r35j-6hgm",
       "GHSA-343g-5v7x-x325",

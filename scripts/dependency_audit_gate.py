@@ -17,7 +17,9 @@ nicht an eine Frist allein. Sie deckt nur, wenn
 - jede vom Bericht fuer das Paket gemeldete Advisory-Kennung in ``advisories``
   steht (neue Meldung -> rot, auch wenn das Paket ausgenommen ist);
 - ``owner`` eine Rolle ist (keine E-Mail-Adresse) und ``reviewed`` ein gueltiges
-  Pruefdatum vor ``expires`` und nicht in der Zukunft ist.
+  Pruefdatum vor ``expires`` und nicht in der Zukunft ist;
+- der gemeldete Schweregrad des Pakets nicht ueber dem geprueften ``severity``
+  liegt (Codex H-297b F8: high -> critical bei gleichen Kennungen ist rot).
 Alte Felder bleiben lesbar; eine Ausnahme im alten Format ist unvollstaendig und
 damit rot. Nicht mehr benoetigte Ausnahmen oder Kennungen werden gemeldet
 (Aufraeumen), aber nicht rot.
@@ -35,7 +37,8 @@ from pathlib import Path
 BLOCKING = ("high", "critical")
 REQUIRED = ("directory", "package", "reason", "exposure", "compensation", "owner", "reviewed", "expires",
             "upgrade_path")
-BOUND = ("installed", "advisories")
+BOUND = ("installed", "advisories", "severity")
+SEVERITY_RANK = {"info": 0, "low": 1, "moderate": 2, "high": 3, "critical": 4}
 ADVISORY_ID = re.compile(r"(GHSA(?:-[0-9a-z]{4}){3}|CVE-\d{4}-\d{4,})")
 
 
@@ -64,6 +67,8 @@ def _check_binding(name: str, item: dict, entry: dict, lockfile: dict | None, to
     if not isinstance(advisories, list) or not advisories or not all(
             isinstance(a, str) and ADVISORY_ID.fullmatch(a) for a in advisories):
         problems.append("advisories (Liste von GHSA-/CVE-Kennungen) fehlt oder ist ungueltig")
+    if entry.get("severity") not in BLOCKING:
+        problems.append(f"severity (gepruefter Schweregrad: {'/'.join(BLOCKING)}) fehlt oder ist ungueltig")
     if "@" in str(entry.get("owner") or ""):
         problems.append("owner muss eine Rolle sein, keine E-Mail-Adresse")
     try:
@@ -92,6 +97,10 @@ def _check_binding(name: str, item: dict, entry: dict, lockfile: dict | None, to
     if actual != installed:
         problems.append(f"installiert {json.dumps(actual, sort_keys=True)} != geprueft "
                         f"{json.dumps(installed, sort_keys=True)}")
+
+    reported_severity = str(item.get("severity") or "")
+    if SEVERITY_RANK.get(reported_severity, len(SEVERITY_RANK)) > SEVERITY_RANK[entry["severity"]]:
+        problems.append(f"Schweregrad gestiegen: gemeldet {reported_severity or '?'}, geprueft {entry['severity']}")
 
     reported, unknown = _advisory_ids(item)
     if unknown:
