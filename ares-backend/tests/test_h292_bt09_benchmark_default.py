@@ -80,9 +80,9 @@ def _seed(SF, weights=CONSERVATIVE) -> str:
         for y in range(2015, 2020):
             for de in DE:
                 s.add(AssetClassAnnualReturn(id=str(uuid.uuid4()), year=y, asset_class=de,
-                                             return_bps=400, source="test", created_at=t, updated_at=t))
+                                             return_bps=400, source="seed", created_at=t, updated_at=t))
             s.add(AssetClassAnnualReturn(id=str(uuid.uuid4()), year=y, asset_class="Aktien",
-                                         sub_asset_class="Aktien_Welt", return_bps=500, source="test",
+                                         sub_asset_class="Aktien_Welt", return_bps=500, source="seed",
                                          created_at=t, updated_at=t))
         s.commit()
     return mid
