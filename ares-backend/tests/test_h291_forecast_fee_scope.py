@@ -242,7 +242,9 @@ def test_fee_scope_anchors_exist_in_the_app_page():
     block = block[: block.index("];")]
     anchors = re.findall(r"\[\s*'([^']+)'\s*,\s*\d+", block)
     assert anchors, block
-    page = (FRONTEND / "ares.html").read_text(encoding="utf-8")
+    from monolith_source import read_monolith_bundle
+
+    page = read_monolith_bundle()
     for anchor in anchors:
         assert f'id="{anchor}"' in page, anchor
 
