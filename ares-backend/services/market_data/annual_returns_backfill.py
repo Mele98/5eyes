@@ -46,6 +46,7 @@ from services.market_data.return_provenance import (  # noqa: F401 - Datenschich
     RETURN_BASIS_PR,
     RETURN_BASIS_TR,
     RETURN_BASIS_VALUES,
+    is_yield_series_symbol,
     normalize_basis,
     normalize_currency,
 )
@@ -287,6 +288,17 @@ def backfill_annual_returns(
     years_to_fetch = list(range(from_year - 1, to_year + 1))
 
     for asset_class, symbol in smap.items():
+        if is_yield_series_symbol(symbol):
+            # H-292 BT-18: ein Zinssatz ist kein Kurs; das Verhaeltnis zweier
+            # Zinssaetze ist keine Rendite. Zinsreihen nur ueber den
+            # Sub-Asset-Backfill (Zinsabgrenzung).
+            errors.append({
+                "asset_class": asset_class,
+                "symbol": symbol,
+                "code": "YIELD_SERIES_NOT_A_PRICE",
+                "reason": "Zinssatzreihe ist keine Kursreihe; keine Jahresrendite daraus berechnet.",
+            })
+            continue
         try:
             bars = aggregator.get_history(symbol, fetch_start, fetch_end)
         except MarketDataError as exc:

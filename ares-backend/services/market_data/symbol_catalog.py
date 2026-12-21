@@ -39,11 +39,17 @@ class ProviderSymbol:
     `is_total_return` = True wenn das Symbol Total-Return (inkl.
     Dividenden) liefert. False = nur Price-Index, dann braucht der
     Backfill-Service den pre_tr_dividend_yield_bps aus der SubAssetClass.
+
+    `is_yield` (H-292 BT-18) = True, wenn die Reihe ein ZINSSATZ in Prozent
+    p.a. ist (z. B. T-Bill-Rendite), kein Kurs. Das Verhaeltnis zweier
+    Zinssaetze ist keine Rendite (2.2 % -> 3.9 % ergab +77 %); der Backfill
+    rechnet solche Reihen ueber die Zinsabgrenzung in einen Periodenertrag um.
     """
     provider: str  # "yfinance" | "stooq" | "alphavantage" | "twelvedata" | "bloomberg"
     symbol: str
     data_starts: Optional[int] = None
     is_total_return: bool = True
+    is_yield: bool = False
 
 
 @dataclass(frozen=True)
@@ -341,8 +347,10 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         tr_start_year=1999,
         pre_tr_dividend_yield_bps=0,
         provider_symbols=(
-            ProviderSymbol("bloomberg", "SSARON Index", data_starts=2017, is_total_return=True),
-            ProviderSymbol("bloomberg", "SF0001M Index", data_starts=1989, is_total_return=True),
+            ProviderSymbol("bloomberg", "SSARON Index", data_starts=2017, is_total_return=True,
+                           is_yield=True),
+            ProviderSymbol("bloomberg", "SF0001M Index", data_starts=1989, is_total_return=True,
+                           is_yield=True),
         ),
         notes="SARON ab 2017. Vor-2017 SAR-LIBOR (Bloomberg SF0001M). "
               "yfinance hat keine direkte CHF-Money-Market-Serie.",
@@ -357,14 +365,26 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         pre_tr_dividend_yield_bps=0,
         provider_symbols=(
             ProviderSymbol("yfinance", "BIL", data_starts=2007, is_total_return=True),
-            ProviderSymbol("yfinance", "^IRX", data_starts=1960, is_total_return=False),
-            ProviderSymbol("bloomberg", "USGG3M Index", data_starts=1954, is_total_return=False),
+            ProviderSymbol("yfinance", "^IRX", data_starts=1960, is_total_return=False,
+                           is_yield=True),
+            ProviderSymbol("bloomberg", "USGG3M Index", data_starts=1954, is_total_return=False,
+                           is_yield=True),
         ),
     ),
 }
 
 
 # ---------- Helper-API ----------
+
+def yield_series_symbols() -> frozenset[tuple[str, str]]:
+    """(provider, symbol) aller Zinssatzreihen im Katalog (H-292 BT-18)."""
+    return frozenset(
+        (ps.provider, ps.symbol)
+        for sub in SUB_ASSET_CATALOG.values()
+        for ps in sub.provider_symbols
+        if ps.is_yield
+    )
+
 
 def get_sub_asset(key: str) -> SubAssetClass:
     """Hebt SubAssetClass nach Schluessel heraus. KeyError wenn unbekannt."""

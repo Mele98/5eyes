@@ -102,6 +102,24 @@ class AssetClassAnnualReturn(Base):
     return_basis = Column(String, nullable=True)
 
 
+class AssetClassAnnualReturnQuarantine(Base):
+    """H-292 BT-18: aus ``asset_class_annual_returns`` entfernte, fachlich
+    falsche Zeilen (z. B. Zinssatzreihe als Kurs gerechnet). Nichts wird still
+    geloescht: die Originalzeile steht vollstaendig (``row_json``) mit Grund
+    und Zeitpunkt hier. Append-only (nur INSERT durch die Reparatur)."""
+    __tablename__ = "asset_class_annual_return_quarantine"
+    id = Column(String, primary_key=True)
+    original_id = Column(String, nullable=False)
+    year = Column(Integer, nullable=False)
+    asset_class = Column(String, nullable=False)
+    sub_asset_class = Column(String, nullable=True)
+    return_bps = Column(Integer, nullable=False)
+    source = Column(String, nullable=True)
+    row_json = Column(String, nullable=False)
+    reason_code = Column(String, nullable=False)
+    quarantined_at = Column(String, nullable=False)
+
+
 class AssetClassPriceHistory(Base):
     """Sprint U-P19 (2026-05-22): Tägliche EOD-Index-Serie je Asset-Klasse.
 
