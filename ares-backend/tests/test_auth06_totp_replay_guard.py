@@ -95,7 +95,7 @@ def test_totp_code_reuse_is_rejected_on_second_login(client, session_factory):
         "username": "auth06-u1", "password": "pw", "totp_code": code,
     })
     assert second.status_code == 401
-    assert "verwendet" in second.json()["detail"]
+    assert second.json()["detail"]["reason_code"] == "TOTP_CODE_REPLAYED" and "verwendet" in second.json()["detail"]["message"]
 
 
 def test_totp_reuse_rejected_even_with_multiple_replay_attempts(client, session_factory):
@@ -193,7 +193,7 @@ def test_totp_same_code_rejected_across_window_boundary_within_tolerance(
         "username": "auth06-u5", "password": "pw", "totp_code": code,
     })
     assert replay.status_code == 401
-    assert "verwendet" in replay.json()["detail"]
+    assert replay.json()["detail"]["reason_code"] == "TOTP_CODE_REPLAYED" and "verwendet" in replay.json()["detail"]["message"]
 
 
 def test_totp_replay_rejected_after_intervening_login_with_clock_skew(
@@ -225,7 +225,7 @@ def test_totp_replay_rejected_after_intervening_login_with_clock_skew(
     assert totp.verify(secret, code_x, (s + 1) * totp._PERIOD + 10) is True
     replay = _login_at(s + 1, code_x)
     assert replay.status_code == 401
-    assert "verwendet" in replay.json()["detail"]
+    assert replay.json()["detail"]["reason_code"] == "TOTP_CODE_REPLAYED" and "verwendet" in replay.json()["detail"]["message"]
 
 
 def test_totp_fresh_next_step_code_accepted_within_same_server_step(
