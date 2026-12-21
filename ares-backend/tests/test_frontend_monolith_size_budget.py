@@ -365,6 +365,9 @@ H-292 (#1107, Owner 2026-12-21): Cashflow-Schritt ohne SOLL-Kurve und SOLL-Kennz
 K-22-Beschriftung istSollSeriesLabel entfaellt mangels SOLL-Linie. Auf der Integration
 gemessen: Monolith 3685/338812, ist-projection-gate.js 244/13257,
 ist-projection-basis.js 95/5190, ares-main-12.js 16334/897460 (alle gesenkt).
+H-292 (#1118, Umlaute in den SOLL-Quoten): aa-chart.js und kn3-ui.js zeigen
+Unterklassen und Begruendungen ueber aresTerm; auf der Integration gemessen: aa-chart.js 349/22541,
+kn3-ui.js 258/14883 (beide gesenkt).
 """
 from __future__ import annotations
 
@@ -396,7 +399,7 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-12.js": (16334, 897460),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
-    "aa-chart.js": (351, 22608),
+    "aa-chart.js": (349, 22541),
     "ist-projection-gate.js": (244, 13257),  # H-292: IST-only (SOLL-Kurve und K-22-Beschriftung entfallen)
     "session-boundary.js": (150, 7494),
     "ist-projection-basis.js": (95, 5190),  # K-24: aresWealthShareText (aus main-09/12)
@@ -413,7 +416,7 @@ EXTRACTED_PART_BUDGETS = {
     "finalize-attestation.js": (24, 1621),
     "fx-rates-editor.js": (252, 13705),  # K-40: +Inflationsplaner aus ares-main-12.js, per createElement statt innerHTML (H-217)
     "mandate-view.js": (604, 35137),  # K-24/H-287: netOf signiert; Budget gehalten (Kommentare gekuerzt), Bytes gesenkt
-    "kn3-ui.js": (259, 14886),
+    "kn3-ui.js": (258, 14883),
     "kn4-ui.js": (250, 14025),
     "kn5-ui.js": (105, 6960),
     "p5c-ui.js": (44, 3318),

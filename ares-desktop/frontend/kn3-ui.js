@@ -20,9 +20,8 @@
  * E2E3-12  Neu angelegtes Mandat sofort ueber Suche und Buchstaben auffindbar.
  * E2E3-13  Automatische Amortisation mit Ende statt "unbefristet".
  * E2E3-14  Ohne je berechnete Strategie (Server 404) kein "Strategie veraltet".
- * Umgezogen aus mandate-view.js (Budget): aresTerm (E2E2-14), Cashflow-HUD
- * ohne Cashflows (N-918-04). KN4-U: reviewBandVisualHtml entfernt (seit dem Rebrand ohne Aufrufer,
- * die Review hat keine Bandgrafik); Kunden-Abgleich nach jedem await (N-917R3-01). */
+ * Aus mandate-view.js: aresTerm (E2E2-14; H-292 auch Baustein-Begruendungen), Cashflow-HUD
+ * ohne Cashflows (N-918-04). KN4-U: Kunden-Abgleich nach jedem await (N-917R3-01). */
 
 function aresBandOf(minBps,maxBps){
   if(minBps==null||maxBps==null||minBps===''||maxBps==='')return null;
@@ -73,14 +72,14 @@ function derivedAmortizationEndLabel(cashflow){
   function state(){ return typeof strategyState !== 'undefined' && strategyState ? strategyState : null; }
   function alloc(){ var s = state(); return s ? s.allocation || null : null; }
 
-  // ------------------------------------------------------------ Fachbegriffe (E2E2-14, aus mandate-view.js)
+  // ------------------------------------------------------------ Fachbegriffe (E2E2-14)
   function aresTerm(name){
     return String(name == null ? '' : name)
       .replace(/\s*\(CHF gehedgt\)|\s*_?Hedged\s*CHF\b/g, function(m){ var p = m.indexOf('(') >= 0; return (p ? ' (' : ' ') + 'währungsgesichert in CHF' + (p ? ')' : ''); })
-      .replace(/\bHedged\b/g, 'währungsgesichert')
-      .replace(/\bgehedgt\b/g, 'währungsgesichert')
+      .replace(/\b(?:Hedged|gehedgt)\b/g, 'währungsgesichert')
       .replace(/\bIG\b/g, 'Investment Grade')
-      .replace(/Gluecksspiel/g, 'Glücksspiel').replace(/laender/g, 'länder').replace(/Laender/g, 'Länder');
+      .replace(/Gluecksspiel/g, 'Glücksspiel').replace(/laender/g, 'länder').replace(/Laender/g, 'Länder')
+      .replace(/\bgemaess\b/g, 'gemäss').replace(/\bfuer\b/g, 'für').replace(/Ergaenzend/g, 'Ergänzend').replace(/Qualitaet/g, 'Qualität');
   }
 
   // ------------------------------------------------------------ Cashflow-HUD ohne Cashflows (N-918-04, aus mandate-view.js)
