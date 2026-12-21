@@ -29,7 +29,7 @@ passlib[bcrypt]==1.7.4
 python-multipart==0.0.32
 aiofiles==24.1.0
 apscheduler==3.10.4
-yfinance==1.9.0
+yfinance==0.2.54
 # numpy/scipy: EXAKT gepinnt seit 2026-08-19 (vorher offene Ranges
 # >=1.26,<3 / >=1.11,<2). Grund: der Golden-Snapshot-Regressionstest
 # (test_golden_snapshot_ch_regression.py) verglich exakte CHF-Betraege

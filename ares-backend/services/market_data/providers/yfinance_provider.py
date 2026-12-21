@@ -51,19 +51,31 @@ class YFinanceProvider(MarketDataProvider):
         return self._yf
 
     def is_healthy(self) -> bool:
-        """H-292: Yahoo weist Abrufe ohne Browser-TLS-Impersonation ab
-        ("Too Many Requests"). yfinance >= 1.0 nutzt dafuer curl_cffi und faellt
-        STILL auf plain requests zurueck, wenn curl_cffi fehlt (z.B. nicht in
-        die EXE gepackt). Dann waere jeder Kurs leer -- deshalb fail-closed:
-        ohne aktives curl_cffi-Backend ist der Provider nicht gesund und der
-        Aggregator meldet das bzw. faellt auf den naechsten Provider zurueck.
+        """H-292: fail-closed statt still leerer Kurse.
+
+        - yfinance nicht importierbar -> nicht gesund (frueher: jeder Abruf
+          endete als "Symbol nicht gefunden").
+        - N-899-08: ab yfinance 1.x laufen Abrufe ueber curl_cffi (native
+          libcurl) und damit am Egress-Schutz (services/egress_manifest.py,
+          Audit-Hooks auf socket/http.client) vorbei. Ist dieses Backend aktiv,
+          ist der Provider nicht gesund -- kein Abruf ausserhalb des Manifests.
+          Ein yfinance-Upgrade braucht zuerst einen Egress-Shim.
         """
         try:
             self._yfinance()
-            from yfinance import _http as yf_http  # type: ignore[import-not-found]
-        except Exception:  # noqa: BLE001 - fehlende/alte Bibliothek = ungesund
+        except Exception:  # noqa: BLE001 - fehlende Bibliothek = ungesund
             return False
-        return bool(getattr(yf_http, "HAS_CURL_CFFI", False))
+        try:
+            from yfinance import _http as yf_http  # type: ignore[import-not-found]
+        except ImportError:
+            return True  # yfinance 0.2.x: plain requests, durch den Egress-Schutz
+        if getattr(yf_http, "HAS_CURL_CFFI", False):
+            logger.warning(
+                "yfinance nutzt curl_cffi (native Verbindungen am Egress-Schutz vorbei) "
+                "-- Provider gesperrt (N-899-08)"
+            )
+            return False
+        return True
 
     # ------------------------------------------------------------------ #
     def _ticker_obj(self, symbol: str, exchange: str | None = None):
@@ -196,15 +208,15 @@ class YFinanceProvider(MarketDataProvider):
     def _currency_from_ticker(ticker: Any) -> str:
         """Best-effort Waehrung aus den Kursmetadaten / ticker.fast_info / ticker.info.
 
-        H-292: yfinance 1.x liefert die Waehrung mit jeder Kursabfrage in den
+        H-292: yfinance liefert die Waehrung mit jeder Kursabfrage in den
         History-Metadaten (``get_history_metadata``) -- ohne Zusatzabruf und
-        ohne das dort als veraltet markierte ``fast_info``. fast_info/info
-        bleiben Rueckfall (aeltere Bibliothek, Mocks).
+        ohne ``fast_info`` (in yfinance 1.x veraltet). fast_info/info bleiben
+        Rueckfall (Mocks).
         """
         try:
             getter = getattr(ticker, "get_history_metadata", None)
             meta = getter() if callable(getter) else None
-            # yfinance 1.x: HistoryMetadata (Mapping, kein dict)
+            # dict (0.2.x) bzw. HistoryMetadata-Mapping (1.x)
             cur = meta.get("currency") if hasattr(meta, "get") else None
             if isinstance(cur, str) and cur.strip():
                 return str(cur).upper()

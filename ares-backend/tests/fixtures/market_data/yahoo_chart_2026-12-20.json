@@ -1,5 +1,5 @@
 {
- "_comment": "H-292: unveraenderte Antworten von query2.finance.yahoo.com/v8/finance/chart, aufgezeichnet am 2026-12-20 mit yfinance 1.9.0 + curl_cffi 0.17.1 (Browser-Impersonation). Nur Kursdaten, kein Crumb/Cookie. Contract-Test ohne Netz: tests/test_h292_yfinance_contract.py.",
+ "_comment": "H-292: unveraenderte Antworten von query2.finance.yahoo.com/v8/finance/chart (Rohformat der Chart-API, unabhaengig von der yfinance-Version), aufgezeichnet am 2026-12-20. Nur Kursdaten, kein Crumb/Cookie. Contract-Test ohne Netz: tests/test_h292_yfinance_contract.py (gegen die gepinnte yfinance 0.2.54).",
  "charts": {
   "UBSG.SW": {
    "chart": {

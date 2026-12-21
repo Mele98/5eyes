@@ -119,12 +119,6 @@ const hiddenImports = [
   'apscheduler.triggers.cron',
   'aiofiles',
   'yfinance',
-  // H-292: yfinance >= 1.0 importiert curl_cffi in try/except ImportError und
-  // faellt ohne es still auf plain requests zurueck (Yahoo: "Too Many Requests").
-  // curl_cffi._wrapper laedt die native libcurl-impersonate-DLL aus curl_cffi.libs.
-  'curl_cffi',
-  'curl_cffi.requests',
-  'curl_cffi._wrapper',
   'pandas',
   'numpy',
   'requests',
@@ -173,7 +167,6 @@ const collectSubmodules = [
   'sqlalchemy',
   'apscheduler',
   'yfinance',
-  'curl_cffi',
   'pydantic',
   'pydantic_core',
   'pydantic_settings',
@@ -269,14 +262,6 @@ const pyInstallerArgs = [
   isWindows ? 'build/ares-generated/ares_build_info.json;.' : 'build/ares-generated/ares_build_info.json:.',
   '--version-file',
   'build/ares-generated/ares-api-version.txt',
-  // H-292: eigene Hooks (curl_cffi: native DLL aus curl_cffi.libs, delvewheel).
-  '--additional-hooks-dir',
-  'scripts/pyinstaller_hooks',
-  // H-292: yfinance >= 1.0 zieht lxml als Pflichtabhaengigkeit, nutzt es aber nie
-  // (yfinance, justetf, swissfunddata parsen mit "html.parser"). Das Windows-Wheel
-  // von lxml bindet libiconv (LGPL-2.1) statisch ein -- nicht in die EXE packen.
-  '--exclude-module',
-  'lxml',
 ];
 for (const manifest of jurisdictionPackManifests) {
   const targetDir = path.posix.dirname(manifest);
@@ -303,7 +288,6 @@ for (const pkg of [
   'passlib',
   'apscheduler',
   'yfinance',
-  'curl_cffi',
   'pandas',
   'numpy',
   'requests',

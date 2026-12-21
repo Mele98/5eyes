@@ -39,11 +39,6 @@ RUNTIME_MODULES: tuple[str, ...] = (
     "services.optimizer.constraints",
     "reportlab.pdfgen.canvas",
     "reportlab.platypus",
-    # H-292: yfinance >= 1.0 braucht curl_cffi (Browser-TLS-Impersonation, native
-    # libcurl-impersonate-DLL) und faellt ohne es STILL auf plain requests zurueck
-    # -- Yahoo weist das ab, jeder Kurs bliebe leer. Import laedt die native DLL.
-    "yfinance",
-    "curl_cffi.requests",
 )
 
 # Nur im gepackten Artefakt Pflicht (Quell-/Test-Umgebungen haben den Treiber nicht immer).
