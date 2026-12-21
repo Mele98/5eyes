@@ -8,7 +8,7 @@ from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Table, TableStyle
 
 from services.pdf.components.header import _esc
-from core.customer_terms import STRESS_RECOVERY_LABEL
+from core.customer_terms import STRESS_RECOVERY_DETAIL, STRESS_RECOVERY_LABEL, stress_recovery_text
 from core.presentation_rounding import format_bps_as_pct
 from services.pdf.styles import (
     COLOR_BORDER,
@@ -29,19 +29,18 @@ def make_stress_table(scenarios: list) -> Table:
     # H-292 BT-15 / D6: die Erholungsdauer ist ein Marktwert des
     # Referenzereignisses, kein Portfoliowert -- Kopf als umbrechender Absatz.
     rows = [["Szenario", "Zeitraum", "Rendite kumuliert", "Max. Verlust",
-             Paragraph(_esc(STRESS_RECOVERY_LABEL), _para_header())]]
+             Paragraph(f"{_esc(STRESS_RECOVERY_LABEL)}<br/>"
+                       f'<font size="7">{_esc(STRESS_RECOVERY_DETAIL)}</font>', _para_header())]]
     for s in scenarios:
         label = str(s.get("label", "—") or "—")
         period = str(s.get("period", "") or "—")
         cumul_bps = int(s.get("cumulative_return_bps", 0) or 0)
         max_dd_bps = int(s.get("max_drawdown_bps", 0) or 0)
-        recovery = s.get("recovery_months")
 
         cumul_color = "#166534" if cumul_bps >= 0 else "#7f1d1d"
         cumul_sign = "+" if cumul_bps >= 0 else ""
-        recovery_text = (
-            f"{int(recovery)} Mt." if recovery is not None and int(recovery) > 0 else "—"
-        )
+        # H-294 (D6): nie «0 Mt.» -- «nicht anwendbar» / «bis Stichtag nicht erholt».
+        recovery_text = stress_recovery_text(s)
 
         rows.append([
             Paragraph(f'<font name="{FONT_BOLD}">{_esc(label)}</font>', _para_compact()),

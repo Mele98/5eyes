@@ -3520,11 +3520,11 @@ function dcRenderStressReplays(stress){
       + '<td style="padding:4px;border:1px solid var(--b1);color:var(--n6);font-size:12px">'+escapeHtml(s.period)+'</td>'
       + '<td style="padding:4px;border:1px solid var(--b1);text-align:right;color:'+(ret<0?'var(--neg)':'var(--pos)')+';font-weight:600">'+fmtSignedPct(ret*100,1)+'</td>'
       + '<td style="padding:4px;border:1px solid var(--b1);text-align:right;color:var(--neg);font-weight:600">'+fmtPct(-Math.abs(dd*100),1)+'</td>'
-      + '<td style="padding:4px;border:1px solid var(--b1);text-align:right;color:var(--n6)">'+(s.recovery_months ? s.recovery_months + ' Mt.' : '—')+'</td>'
+      + '<td style="padding:4px;border:1px solid var(--b1);text-align:right;color:var(--n6)">'+escapeHtml(s.recovery_text||'—')+'</td>'
       + '</tr>';
   });
   html += '</tbody></table>';
-  html += '<div style="font-size:12px;color:var(--n5);margin-top:4px">' + escapeHtml((stress && stress.scope_label) || 'Stress-Replay der empfohlenen SOLL-Allokation (nicht des aktuellen Depots)') + ': historische Renditen je Anlageklasse, gewichtet mit der SOLL-Quote. Ohne Bestandspositionen.</div>';
+  html += '<div style="font-size:12px;color:var(--n5);margin-top:4px">' + escapeHtml((stress && stress.scope_label) || 'Stress-Replay der empfohlenen SOLL-Allokation (nicht des aktuellen Depots)') + ': historische Renditen je Anlageklasse, SOLL-gewichtet, ohne Bestand. ' + escapeHtml(stress.recovery_detail||'') + '</div>';
   el.innerHTML = html;
 }
 
