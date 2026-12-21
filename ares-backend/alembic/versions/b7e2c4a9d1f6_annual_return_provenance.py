@@ -10,7 +10,7 @@ Spalten). Renditewerte bleiben unveraendert.
 Integration: bei der Zusammenfuehrung hinter ``a8c4e1f7d2b9`` (#1087) haengen.
 
 Revision ID: b7e2c4a9d1f6
-Revises: f4b8d2a6c9e3
+Revises: a8c4e1f7d2b9
 Create Date: 2026-12-21
 """
 from __future__ import annotations
@@ -22,7 +22,7 @@ from alembic import op
 
 
 revision: str = "b7e2c4a9d1f6"
-down_revision: Union[str, Sequence[str], None] = "f4b8d2a6c9e3"
+down_revision: Union[str, Sequence[str], None] = "a8c4e1f7d2b9"  # Integration: hinter K-26 (#1087)
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
