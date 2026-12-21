@@ -9850,7 +9850,7 @@ function buildBaselineProjectionFromComponentSeries(startRappen,componentSeries,
   var years=rows.length;
   var labels=projectionYearLabels(null,years,preferredLabels);
   var total0=Math.max(0,Math.round(Number(startRappen||0)));
-  // Sockel-Modell: der Sockel (Immobilien, abzgl. Hypothek) bleibt als Boden und (Details: Git-Historie)
+  // Sockel (Immobilie netto Hypothek) = Boden (Details: Git-Historie)
   var hasMortgageSeries=Array.isArray(sockelOpts&&sockelOpts.mortgageLiabilityYearSeriesRappen)
     &&Array.isArray(sockelOpts&&sockelOpts.mortgagePledgedYearSeriesRappen);
   var sockelGross=hasMortgageSeries
@@ -9862,22 +9862,23 @@ function buildBaselineProjectionFromComponentSeries(startRappen,componentSeries,
         +Number(sockelOpts.mortgagePledgedYearSeriesRappen[0]||0))
     : Math.max(0,Math.min(total0,Math.round(Number(sockelOpts&&sockelOpts.sockelRappen||0))));
   var sockelRate=Number(sockelOpts&&sockelOpts.sockelIndexBps||0)/10000;
-  // Rendite des verzehrbaren Teils: bevorzugt die finanz-spezifische Rendite,
-  // sonst die Gesamt-Rendite (Backwards-Compat ohne Sockel).
+  // Rendite: finanz-spezifisch, sonst gesamt.
   var rate=Number((sockelOpts&&sockelOpts.consumableReturnBps!=null?sockelOpts.consumableReturnBps:expectedReturnBps)||0)/10000;
-  var consumable=Math.max(0,total0-sockel);
+  // H-299: Vorsorge als eigene gebundene Serie.
+  var pens=Array.isArray(sockelOpts&&sockelOpts.pensionYearSeriesRappen)?sockelOpts.pensionYearSeriesRappen:[];
+  var pScale=Number(pens[0]||0)>0?Math.min(1,Math.max(0,total0-sockel)/Number(pens[0])):0;
+  var pensAt=function(i){return Math.round(Number(pens[i]||0)*pScale);};
+  var consumable=Math.max(0,total0-sockel-pensAt(0));
   var consumableStart0=consumable;
-  var depletionIndex=-1;  // Jahr, in dem das verzehrbare Finanzvermoegen erschoepft ist
-  var seriesRappen=[Math.max(0,Math.round(consumable+sockel))];
+  var depletionIndex=-1;  // Jahr der Erschoepfung des Finanzvermoegens
+  var seriesRappen=[Math.max(0,Math.round(consumable+sockel+pensAt(0)))];
   for(var idx=0;idx<years;idx++){
     var recurringNet=Number(rows[idx]&&rows[idx].recurringNetRappen||0);
     var capitalNet=Number(rows[idx]&&rows[idx].capitalNetRappen||0);
-    // verzehrbares Finanzvermoegen: Rendite, dann Netto-Cashflow (Konsum zehrt ab)
     consumable=Math.round(Math.max(0,consumable)*(1+rate));
     consumable=Math.max(0,Math.round(consumable+recurringNet+capitalNet));
     if(hasMortgageSeries){
-      // Immobilie waechst brutto (indexiert); Schuld/Pledged folgen der
-      // jahresabhaengigen Tilgungsformel, unabhaengig vom Immobilien-Index.
+      // Immobilie brutto indexiert; Schuld/Pledged nach Tilgungsformel.
       var yearIndex=idx+1;
       sockelGross=Math.max(0,Math.round(sockelGross*(1+sockelRate)));
       var liabilityThisYear=Number(sockelOpts.mortgageLiabilityYearSeriesRappen[yearIndex]!=null
@@ -9888,13 +9889,12 @@ function buildBaselineProjectionFromComponentSeries(startRappen,componentSeries,
         :sockelOpts.mortgagePledgedYearSeriesRappen[sockelOpts.mortgagePledgedYearSeriesRappen.length-1]||0);
       sockel=Math.max(0,sockelGross-liabilityThisYear+pledgedThisYear);
     }else{
-      // Sockel bleibt (optional indexiert) — nicht verzehrt (Backwards-Compat).
+      // Sockel bleibt (optional indexiert), nicht verzehrt.
       sockel=Math.max(0,Math.round(sockel*(1+sockelRate)));
     }
-    // Erschoepfungspunkt: Finanzvermoegen erstmals auf 0 -> Kurve schlaegt auf
-    // dem Sockel (Immobilie) bzw. 0 auf; Marker fuer den Berater.
+    // Erschoepfungspunkt-Marker: Finanzvermoegen erstmals 0.
     if(depletionIndex<0&&consumableStart0>0&&consumable<=0){depletionIndex=idx+1;}
-    seriesRappen.push(Math.max(0,Math.round(consumable+sockel)));
+    seriesRappen.push(Math.max(0,Math.round(consumable+sockel+pensAt(idx+1))));
   }
   return {
     years:years,
