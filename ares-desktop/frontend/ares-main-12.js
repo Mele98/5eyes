@@ -9873,13 +9873,14 @@ function buildBaselineProjectionFromComponentSeries(startRappen,componentSeries,
     var recurringNet=Number(rows[idx]&&rows[idx].recurringNetRappen||0);
     var capitalNet=Number(rows[idx]&&rows[idx].capitalNetRappen||0);
     // verzehrbares Finanzvermoegen: Rendite, dann Netto-Cashflow (Konsum zehrt ab)
-    consumable=Math.round(Math.max(0,consumable)*(1+rate));
+    var stub=idx===0?Number(sockelOpts&&sockelOpts.firstYearMonths!=null?sockelOpts.firstYearMonths:12)/12:1;  // H300-01
+    consumable=Math.round(Math.max(0,consumable)*Math.pow(1+rate,stub));
     consumable=Math.max(0,Math.round(consumable+recurringNet+capitalNet));
     if(hasMortgageSeries){
       // Immobilie waechst brutto (indexiert); Schuld/Pledged folgen der
       // jahresabhaengigen Tilgungsformel, unabhaengig vom Immobilien-Index.
       var yearIndex=idx+1;
-      sockelGross=Math.max(0,Math.round(sockelGross*(1+sockelRate)));
+      sockelGross=Math.max(0,Math.round(sockelGross*Math.pow(1+sockelRate,stub)));
       var liabilityThisYear=Number(sockelOpts.mortgageLiabilityYearSeriesRappen[yearIndex]!=null
         ?sockelOpts.mortgageLiabilityYearSeriesRappen[yearIndex]
         :sockelOpts.mortgageLiabilityYearSeriesRappen[sockelOpts.mortgageLiabilityYearSeriesRappen.length-1]||0);
@@ -9889,7 +9890,7 @@ function buildBaselineProjectionFromComponentSeries(startRappen,componentSeries,
       sockel=Math.max(0,sockelGross-liabilityThisYear+pledgedThisYear);
     }else{
       // Sockel bleibt (optional indexiert) — nicht verzehrt (Backwards-Compat).
-      sockel=Math.max(0,Math.round(sockel*(1+sockelRate)));
+      sockel=Math.max(0,Math.round(sockel*Math.pow(1+sockelRate,stub)));
     }
     // Erschoepfungspunkt: Finanzvermoegen erstmals auf 0 -> Kurve schlaegt auf
     // dem Sockel (Immobilie) bzw. 0 auf; Marker fuer den Berater.
@@ -11512,16 +11513,7 @@ function toggleCashflowIncluded(input,cid){
   if(row)row.classList.toggle('is-excluded',!included);
   if(isDemo)return;
   if(!activeCid){console.error('toggleCashflowIncluded PUT skipped: no active client id');return;}
-  // RACE-FIX (2026-10-08, Nutzer-Meldung "kann nicht sauber ein-/ausschalten"):
-  // waehrend PUT+Refresh laufen (refreshCashflowsUI macht mehrere sequentielle
-  // API-Calls + Chart-Rebuild, kann spuerbar dauern) wird der Switch disabled,
-  // damit ein zweiter, ungeduldiger Klick in dieser Zeit NICHT den gerade
-  // gesendeten Toggle wieder rueckgaengig macht -- genau dieses Muster (zwei
-  // PUTs <1s auseinander, die sich gegenseitig aufheben) wurde live in den
-  // Backend-Logs beobachtet. Erfolgsfall: refreshCashflowsUI ersetzt die
-  // ganze Zeile inkl. Input durch ein frisches, automatisch enabled Element
-  // -- kein explizites Re-Enable noetig. Fehlerfall: dasselbe Input bleibt
-  // bestehen, muss explizit wieder enabled werden.
+  // RACE-FIX (2026-10-08): Switch waehrend PUT+Refresh disabled; Fehlerfall re-enable (Details: Git-Historie).
   input.disabled=true;
   API.put('/clients/'+activeCid+'/cashflows/'+cfId,{is_included:included})
     .then(function(){

@@ -858,3 +858,8 @@ class CashflowProjectionResponse(BaseModel):
     pension_ledger_hash: str | None = None
     # G7 N4: Waehrung aller *_rappen-Jahreswerte (target_currency der Projektion).
     amount_currency: str = "CHF"
+    # H300-01: Bewertungsstichtag des Ausgangsvermoegens und Restmonate des
+    # ersten Jahres. Zahlungen vor dem Stichtag stecken schon im Bestand und
+    # zaehlen im ersten Jahr nicht nochmals (gleiche Grenze wie die Engine).
+    valuation_date: str | None = None
+    first_year_months: int = 12
