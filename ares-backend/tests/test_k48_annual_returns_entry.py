@@ -78,16 +78,16 @@ def test_every_year_up_to_now_has_a_row_including_an_empty_previous_year():
 def test_server_rejects_fractional_bps_instead_of_truncating(session_factory):
     try:
         with _client(session_factory) as client:
-            bad = client.put("/admin/system/annual-returns/2035/Aktien", json={"return_bps": 12.5, "source": "test"})
+            bad = client.put("/admin/system/annual-returns/2019/Aktien", json={"return_bps": 12.5, "source": "test"})
             assert bad.status_code == 422, bad.text
-            ok = client.put("/admin/system/annual-returns/2035/Aktien", json={"return_bps": 1250, "source": "test"})
+            ok = client.put("/admin/system/annual-returns/2019/Aktien", json={"return_bps": 1250, "source": "test"})
             assert ok.status_code == 200, ok.text
     finally:
         app.dependency_overrides.clear()
     with session_factory() as s:
         from models.snapshots import AssetClassAnnualReturn
 
-        row = s.query(AssetClassAnnualReturn).filter_by(year=2035, asset_class="Aktien").one()
+        row = s.query(AssetClassAnnualReturn).filter_by(year=2019, asset_class="Aktien").one()
         assert row.return_bps == 1250
 
 
