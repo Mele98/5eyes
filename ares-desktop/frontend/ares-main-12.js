@@ -9867,11 +9867,11 @@ function buildBaselineProjectionFromComponentSeries(startRappen,componentSeries,
   // H-299: Vorsorge als eigene gebundene Serie.
   var pens=Array.isArray(sockelOpts&&sockelOpts.pensionYearSeriesRappen)?sockelOpts.pensionYearSeriesRappen:[];
   var pScale=Number(pens[0]||0)>0?Math.min(1,Math.max(0,total0-sockel)/Number(pens[0])):0;
-  var pensAt=function(i){return Math.round(Number(pens[i]||0)*pScale);};
-  var consumable=Math.max(0,total0-sockel-pensAt(0));
+  var pensV=pens.map(function(v){return Math.round(Number(v||0)*pScale);});
+  var consumable=Math.max(0,total0-sockel-(pensV[0]||0));
   var consumableStart0=consumable;
   var depletionIndex=-1;  // Jahr der Erschoepfung des Finanzvermoegens
-  var seriesRappen=[Math.max(0,Math.round(consumable+sockel+pensAt(0)))];
+  var seriesRappen=[Math.max(0,Math.round(consumable+sockel+(pensV[0]||0)))];
   for(var idx=0;idx<years;idx++){
     var recurringNet=Number(rows[idx]&&rows[idx].recurringNetRappen||0);
     var capitalNet=Number(rows[idx]&&rows[idx].capitalNetRappen||0);
@@ -9894,7 +9894,7 @@ function buildBaselineProjectionFromComponentSeries(startRappen,componentSeries,
     }
     // Erschoepfungspunkt-Marker: Finanzvermoegen erstmals 0.
     if(depletionIndex<0&&consumableStart0>0&&consumable<=0){depletionIndex=idx+1;}
-    seriesRappen.push(Math.max(0,Math.round(consumable+sockel+pensAt(idx+1))));
+    seriesRappen.push(Math.max(0,Math.round(consumable+sockel+(pensV[idx+1]||0))));
   }
   return {
     years:years,

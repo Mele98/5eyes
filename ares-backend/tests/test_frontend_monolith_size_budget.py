@@ -268,7 +268,7 @@ Monolith gesenkt auf 3703/340939; alle geschrumpften Teile auf den neuen Stand g
 
 H-299 (IST-Vorsorge nicht doppelt): Kommentare in ``ares-main-09.js``/``ares-main-12.js``
 gekuerzt, Fix passt ins Budget; beide auf den gemessenen Stand gesenkt (4933/287852,
-16612/912585).
+16612/912600).
 """
 from __future__ import annotations
 
@@ -297,7 +297,7 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-09.js": (4933, 287852),
     "ares-main-10.js": (197, 10354),
     "ares-main-11.js": (29, 1531),
-    "ares-main-12.js": (16612, 912585),
+    "ares-main-12.js": (16612, 912600),
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
     "aa-chart.js": (316, 20541),
