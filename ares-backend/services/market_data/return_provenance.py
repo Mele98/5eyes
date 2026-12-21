@@ -2,12 +2,16 @@
 
 Jede Zeile in ``asset_class_annual_returns`` traegt (ab dieser Revision):
 
-- ``return_currency``: ISO-3-Waehrung, in der die Rendite gemessen wurde
-  (z. B. ``"USD"`` fuer die USD-Proxys des Standard-Backfills).
+- ``return_currency``: ISO-4217-Waehrung aus dem Waehrungskatalog
+  (``KNOWN_RETURN_CURRENCIES``), in der die Rendite gemessen wurde
+  (z. B. ``"USD"`` fuer die USD-Proxys des Standard-Backfills); ein
+  unbekannter Code ist keine belegte Waehrung (C297-04).
 - ``return_basis``: ``"TR"`` (Gesamtrendite inkl. Ausschuettungen),
-  ``"PR"`` (Kursrendite, ohne Dividenden) oder ``"TR_EST"`` (Kursrendite plus
+  ``"PR"`` (Kursrendite, ohne Dividenden), ``"TR_EST"`` (Kursrendite plus
   geschaetzte Dividendenrendite, Naeherung fuer Jahre vor einem
-  Gesamtrendite-Index).
+  Gesamtrendite-Index) oder ``"MODEL_ACCRUAL"`` (modellierte Wiederanlage
+  einer Zinssatzreihe nach dokumentierter Quotierung, C297-05; keine
+  beobachtete Gesamtrendite).
 
 ``NULL`` bedeutet: Altbestand, nicht belegbar. Verbraucher, die eine
 Gesamtrendite bzw. eine bekannte Waehrung brauchen, behandeln ``NULL``
@@ -21,17 +25,24 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from services.market_data.symbol_catalog import SUB_ASSET_CATALOG
+from core.presentation_rounding import CURRENCY_EXPONENTS
+from services.market_data.symbol_catalog import SUB_ASSET_CATALOG, yield_series_symbols
 
 RETURN_BASIS_TR = "TR"
 RETURN_BASIS_PR = "PR"
 RETURN_BASIS_TR_EST = "TR_EST"
+# Codex H-297 / C297-05: modellierter Ertrag aus einer Zinssatzreihe
+# (Wiederanlage zum beobachteten Satz nach dokumentierter Quotierung). Kein
+# beobachteter Gesamtertrag eines konkreten Instruments, also nie ``TR``.
+RETURN_BASIS_MODEL_ACCRUAL = "MODEL_ACCRUAL"
 RETURN_BASIS_VALUES: frozenset[str] = frozenset(
-    {RETURN_BASIS_TR, RETURN_BASIS_PR, RETURN_BASIS_TR_EST}
+    {RETURN_BASIS_TR, RETURN_BASIS_PR, RETURN_BASIS_TR_EST, RETURN_BASIS_MODEL_ACCRUAL}
 )
 
 # Kennzeichen in der Quellenangabe: Kursrendite ohne Dividenden.
 PRICE_RETURN_SOURCE_SUFFIX = ":price_return"
+# Kennzeichen in der Quellenangabe: Modellertrag aus einer Zinssatzreihe (BT-18).
+YIELD_ACCRUAL_SOURCE_SUFFIX = ":yield_accrual"
 
 # Proxy-Symbole des Standard-Backfills (annual_returns_backfill.DEFAULT_SYMBOL_MAP)
 # und ihre Notierungswaehrung. Nur diese Symbole sind fuer den Altbestand
@@ -50,9 +61,23 @@ SEED_SOURCE = "seed"
 SEED_CURRENCY = "CHF"
 
 
+def is_yield_series_symbol(symbol: str) -> bool:
+    """H-292 BT-18: Symbol einer Zinssatzreihe (kein Kurs), providerunabhaengig."""
+    return any(sym == symbol for _provider, sym in yield_series_symbols())
+
+
+# Codex H-297 / C297-04: drei Buchstaben sind noch keine Waehrung ("ZZZ").
+# Belegt ist nur, was der Waehrungskatalog von Ares kennt (ISO-4217-Tabelle
+# ``CURRENCY_EXPONENTS``, dieselbe Quelle wie Rundung und FX-Basis): nur in
+# diesen Waehrungen kann eine Rendite ueberhaupt umgerechnet werden. Alles
+# andere bleibt unbekannt (None) -- Verbraucher sperren fail-closed, der
+# Admin-PUT antwortet 422.
+KNOWN_RETURN_CURRENCIES: frozenset[str] = frozenset(CURRENCY_EXPONENTS)
+
+
 def normalize_currency(value: Any) -> Optional[str]:
     text = str(value or "").strip().upper()
-    if len(text) == 3 and text.isalpha():
+    if text in KNOWN_RETURN_CURRENCIES:
         return text
     return None
 
@@ -77,6 +102,9 @@ def _derive_from_source(source: str, sub_asset_class: Optional[str]) -> tuple[Op
     if rest.endswith(PRICE_RETURN_SOURCE_SUFFIX):
         basis = RETURN_BASIS_PR
         rest = rest[: -len(PRICE_RETURN_SOURCE_SUFFIX)]
+    elif rest.endswith(YIELD_ACCRUAL_SOURCE_SUFFIX):
+        basis = RETURN_BASIS_MODEL_ACCRUAL
+        rest = rest[: -len(YIELD_ACCRUAL_SOURCE_SUFFIX)]
     if sub_asset_class:
         # Sub-Asset-Backfill: backfill:<provider>:<symbol>[+div_estimate_<n>bps]
         sub = SUB_ASSET_CATALOG.get(sub_asset_class)

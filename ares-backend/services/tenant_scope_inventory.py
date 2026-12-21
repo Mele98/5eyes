@@ -210,6 +210,8 @@ GLOBAL_REFERENCE_TENANT_TABLES: frozenset[str] = frozenset({
 # Shared reference data without any tenant column.
 GLOBAL_REFERENCE_PLAIN_TABLES: frozenset[str] = frozenset({
     "asset_class_annual_returns",
+    # H-292 BT-18: Quarantaene falscher Jahresrenditen (global wie die Quelle).
+    "asset_class_annual_return_quarantine",
     "asset_class_fx_history",
     "asset_class_price_history",
     "building_blocks",
