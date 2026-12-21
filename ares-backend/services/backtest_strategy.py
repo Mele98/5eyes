@@ -98,20 +98,22 @@ def _normalize_sub_asset_weights(
         return None
     if total == 10000:
         return raw
-    scaled: dict[str, int] = {}
-    allocated = 0
-    for k, v in raw.items():
-        share = v / total
-        scaled[k] = int(round(share * 10000))
-        allocated += scaled[k]
-    diff = 10000 - allocated
-    if diff != 0:
-        # Korrektur auf ersten Schluessel mit positivem Gewicht
-        for k in scaled:
-            if scaled[k] > 0:
-                scaled[k] += diff
-                break
-    return scaled
+    return _largest_remainder_bps(raw)
+
+
+def _largest_remainder_bps(raw: Mapping[str, int]) -> dict[str, int]:
+    """H-294 C294-07: auf 10000 bps skalieren, ohne negative Gewichte.
+    Abgerundete Anteile, der Rest geht in bps-Schritten an die POSITIVEN
+    Komponenten mit dem groessten Nachkommaanteil (Gleichstand: Reihenfolge).
+    Ein Nullgewicht bleibt null."""
+    total = sum(raw.values())
+    exact = {k: v * 10000 / total for k, v in raw.items()}
+    out = {k: int(math.floor(x)) for k, x in exact.items()}
+    rest = 10000 - sum(out.values())
+    order = sorted((k for k in raw if raw[k] > 0), key=lambda k: -(exact[k] - out[k]))
+    for k in order[:rest]:
+        out[k] += 1
+    return out
 
 
 def compound_sub_asset_wealth_path(
@@ -892,7 +894,8 @@ def _resolve_risk_free_bps(db: Session, default_bps: int = 80) -> int:
 def _normalize_benchmark_weights(weights: Mapping[str, int] | None) -> dict[str, int] | None:
     """Konvertiert Benchmark-Mix in normalisierte Gewichte (Summe 10000).
 
-    None wenn weights leer ist oder Summe 0. Rest-bps gehen auf liquidity.
+    None wenn weights leer ist oder Summe 0. Rest-bps nach groesstem
+    Nachkommaanteil auf positive Klassen (C294-07).
     """
     if not weights:
         return None
@@ -900,16 +903,9 @@ def _normalize_benchmark_weights(weights: Mapping[str, int] | None) -> dict[str,
     total = sum(raw.values())
     if total <= 0:
         return None
-    # Normalisieren auf 10000 (User-Input kann 9999 oder 10001 sein)
-    scaled: dict[str, int] = {}
-    allocated = 0
-    for b in BUCKETS:
-        share = raw[b] / total
-        scaled[b] = int(round(share * 10000))
-        allocated += scaled[b]
-    # Korrekturbps auf liquidity, damit Summe exakt 10000
-    scaled["liquidity"] += 10000 - allocated
-    return scaled
+    # Normalisieren auf 10000; Rundungsrest nach groesstem Nachkommaanteil auf
+    # positive Klassen (H-294 C294-07: nie negative Liquiditaet).
+    return _largest_remainder_bps(raw)
 
 
 def _build_path_views(
