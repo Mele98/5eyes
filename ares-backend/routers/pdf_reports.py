@@ -1460,6 +1460,11 @@ def _archive_final(ctx: PDFContext, db: Session, **kwargs):
     naechsten Erzeugen eine neue, finale Fassung."""
     if _ctx_mode(ctx) != "none":
         return None
+    mandate = db.get(Mandate, kwargs["mandate_id"])
+    # Codex H-297b F2: eine Fassung mit nicht (erneut) freigegebenen
+    # Produktdaten wird nie als finale (signierbare) Archivversion abgelegt --
+    # dasselbe Vorgate wie vor dem Rendern (Defense in Depth).
+    _assert_client_pdf_product_data(db, mandate, kwargs["current_user"], ip_address=kwargs.get("ip_address"))
     # CCX-P2 (Dokumentarchiv) / N-908-01: ein Dokument zur Soll-Allokation eines
     # versiegelten, aber nicht FRESHen Beratungsentscheids wird nicht als finale
     # (signierbare) Fassung abgelegt. Geprueft wird nicht nur der gespeicherte
@@ -1467,7 +1472,6 @@ def _archive_final(ctx: PDFContext, db: Session, **kwargs):
     # Reason-Code, Audit mit Tenant-Kontext nach Rollback, danach wird eine
     # gefundene Abweichung als Ereignis + STALE festgehalten. Kein Fallback.
     target_allocation_id = (kwargs.get("binding") or {}).get("target_allocation_id")
-    mandate = db.get(Mandate, kwargs["mandate_id"])
     blocked, envelope, drift = decision_freshness_for_allocation(
         db, mandate=mandate, target_allocation_id=target_allocation_id,
     )

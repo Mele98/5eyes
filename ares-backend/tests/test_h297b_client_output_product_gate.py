@@ -11,11 +11,13 @@ legte sie als neue finale Archivfassung ab.
 Jetzt: EIN Vorgate (``assert_client_output_product_release``) vor jedem
 Rendern/Archivieren. Der statische Teil prueft ueber die echte
 Routentabelle: jede kundenwirksame Route (REPORT_ROUTE_CLASSIFICATION) ruft
-das Vorgate, Ausnahmen nur mit Begruendung. Alle Werte sind fiktive Testwerte.
+das Vorgate, Ausnahmen nur mit Begruendung; jede finale Archivablage laeuft
+ueber eine gepruefte Funktion (F2). Alle Werte sind fiktive Testwerte.
 """
 from __future__ import annotations
 
 import ast
+import hashlib
 import inspect
 import textwrap
 
@@ -45,6 +47,14 @@ EXEMPT_CLIENT_ROUTES: dict[str, str] = {
     "GET /mandates/{mandate_id}/reports/backtest.pdf": (
         "Backtest auf den Anlageklassen-Gewichten der Soll-Allokation, liest keine Produktdaten"),
 }
+# F2: jede Funktion, die ein PDF als Archivfassung ablegt (archive_generated_pdf).
+ARCHIVE_WRITERS: dict[str, str] = {
+    "_archive_final": "gated",  # ruft das Vorgate selbst (Defense in Depth)
+    "_archive_final_unbound": "Risikoprofil ohne Allokationsbindung, keine Produkte (Bindung unzulaessig)",
+    "get_vertrag_pdf": "Vertragsdokument ohne Produktdaten (Vertragsvorlage)",
+    "get_kundeninformation_pdf": "Kundeninformation Art. 8/9 FIDLEG, intern klassifiziert, keine Empfehlung",
+}
+
 
 def _calls(func) -> set[str]:
     tree = ast.parse(textwrap.dedent(inspect.getsource(func)))
@@ -92,6 +102,24 @@ def test_portal_and_react_report_gate_before_rendering():
     for wrapper in PRE_GATE_WRAPPERS:
         assert _calls(getattr(portal, wrapper)) & PRE_GATES, wrapper
     assert "assert_client_output_product_release" in _calls(allocation.get_advisory_report)
+
+
+def test_every_archive_writer_is_gated_or_justified():
+    import pkgutil
+
+    import routers
+
+    writers = {}
+    for module_info in pkgutil.iter_modules(routers.__path__):
+        module = __import__(f"routers.{module_info.name}", fromlist=["_"])
+        for name, func in inspect.getmembers(module, inspect.isfunction):
+            if func.__module__ == module.__name__ and "archive_generated_pdf" in _calls(func):
+                writers[name] = func
+    assert set(writers) == set(ARCHIVE_WRITERS), sorted(writers)
+    for name, func in writers.items():
+        assert ARCHIVE_WRITERS[name].strip(), name
+        if ARCHIVE_WRITERS[name] == "gated":
+            assert _calls(func) & PRE_GATES, f"{name} legt finale Fassungen ohne Produktfreigabe-Vorgate ab"
 
 
 def test_pre_gate_uses_the_single_product_release_logic():
@@ -154,3 +182,34 @@ def test_client_portal_refuses_unapproved_product_data_neutrally(session_factory
         codes = [row.new_value for row in db.query(AuditLog).filter_by(
             record_id=mid, field_name="client_portal_report_blocked").all()]
     assert codes == [CODE], codes
+
+
+def test_final_archive_refuses_a_version_with_unapproved_product_data(session_factory):
+    """F2: auch wenn ein Aufrufer das Vorgate vor dem Rendern verpasst, legt
+    ``_archive_final`` keine neue finale (signierbare) Fassung ab."""
+    import routers.pdf_reports as pdf
+    from models.review import ContractDocument
+
+    advisor_id, _approver, mid, _aid, run_id, _decision = _published(session_factory, "h297b-archive")
+
+    def versions():
+        with session_factory() as db:
+            return db.query(ContractDocument).filter_by(mandate_id=mid, document_type="Anlagerezept").count()
+
+    with session_factory() as db:
+        pdf.get_portfolio_pdf(mandate_id=mid, request=_FakeRequest(), db=db, current_user=_user(db, advisor_id))
+    before = versions()
+    assert before == 1
+    _change_product_of_run(session_factory, run_id, advisor_id, currency="EUR")
+    with session_factory() as db:
+        mandate, user = _mandate(db, mid), _user(db, advisor_id)
+        ctx = pdf._build_pdf_context(mandate, user, db, document="Portfolio")
+        assert pdf._ctx_mode(ctx) == "none"
+        with pytest.raises(DomainError) as exc:
+            pdf._archive_final(
+                ctx, db, mandate_id=mid, document_type="Anlagerezept", title="Portfolio-/Umsetzungsplan",
+                pdf_bytes=b"%PDF-1.4 H297B", content_hash=hashlib.sha256(b"h297b-unapproved").hexdigest(), current_user=user,
+                ip_address=None, binding=pdf._document_binding(db, mandate),
+            )
+    assert exc.value.reason_code == CODE, exc.value.as_detail()
+    assert versions() == before
