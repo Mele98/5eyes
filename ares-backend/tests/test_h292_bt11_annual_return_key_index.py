@@ -132,3 +132,20 @@ def test_alembic_emits_postgres_ddl_for_the_key():
     ddl = out.getvalue().lower()
     assert "create unique index uq_acr_year_class_sub on asset_class_annual_returns " \
            "(year, asset_class, coalesce(sub_asset_class, ''))" in ddl
+
+
+def test_alembic_refuses_duplicates_without_deleting(tmp_path):
+    from alembic import command
+
+    url = f"sqlite:///{tmp_path / 'alembic_dups.db'}"
+    command.upgrade(_alembic_cfg(url), "b7e2c4a9d1f6")
+    engine = create_engine(url)
+    with engine.begin() as c:
+        _insert(c, "d1", 2019, "Aktien", 100)
+        _insert(c, "d2", 2019, "Aktien", 200)
+    with pytest.raises(RuntimeError, match="doppelte Zeilen"):
+        command.upgrade(_alembic_cfg(url), "head")
+    with engine.begin() as c:
+        ids = c.execute(text("SELECT id FROM asset_class_annual_returns ORDER BY id")).scalars().all()
+    engine.dispose()
+    assert ids == ["d1", "d2"]

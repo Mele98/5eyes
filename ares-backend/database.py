@@ -3660,7 +3660,7 @@ def _annual_return_key_duplicates(conn) -> list[tuple]:
     return [
         tuple(row)
         for row in conn.execute(text(
-            "SELECT year, asset_class, sub_asset_class, COUNT(*) AS n, "
+            "SELECT year, asset_class, COALESCE(sub_asset_class, '') AS sub_key, COUNT(*) AS n, "
             "GROUP_CONCAT(id) AS ids FROM asset_class_annual_returns "
             "GROUP BY year, asset_class, COALESCE(sub_asset_class, '') "
             "HAVING COUNT(*) > 1 ORDER BY year, asset_class"
