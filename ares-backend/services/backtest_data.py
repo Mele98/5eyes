@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from core.reason_codes import DomainError, ReasonCode
 from core.risk_parameter_set import ReferenceDataPackageMissing
 from models.snapshots import AssetClassAnnualReturn, AssetClassFxHistory, AssetClassPriceHistory
-from services.market_data.return_provenance import resolve_row_provenance
+from services.market_data.return_provenance import RETURN_BASIS_MODEL_ACCRUAL, resolve_row_provenance
 from services.market_data.symbol_catalog import SUB_ASSET_CATALOG
 
 
@@ -168,9 +168,11 @@ def convert_annual_returns(
     years, keys = list(years), list(keys)
     currencies: set[str] = set()
     bases: set[str | None] = set()
+    bases_by_key: dict[str, set[str | None]] = {k: set() for k in keys}
     for y in years:
         for k in keys:
             cell = rows_by_year[y][k]
+            bases_by_key[k].add(cell["basis"])
             if not cell["currency"]:
                 raise BacktestBlocked(
                     ReasonCode.BACKTEST_RETURN_CURRENCY_UNKNOWN,
@@ -205,13 +207,43 @@ def convert_annual_returns(
         "converted_currencies": sorted(currencies - {ref}),
         "fx_method": "year_end",
         "return_basis": _aggregate_basis(bases),
+        # Codex H-297 / C297-05: Basis je Reihe; MODEL_ACCRUAL (modellierter
+        # Zinsertrag einer Zinssatzreihe) ist keine belegte Gesamtrendite und
+        # wird ausgewiesen, nie als «TR» zusammengefasst.
+        "return_basis_by_series": {k: _aggregate_basis(b) for k, b in bases_by_key.items()},
+        "model_accrual_series": sorted(
+            k for k, b in bases_by_key.items() if RETURN_BASIS_MODEL_ACCRUAL in b
+        ),
     }
     return out, meta
 
 
+def model_accrual_note(
+    meta: Mapping[str, Any], weights: Mapping[str, Any] | None = None,
+) -> str | None:
+    """C297-05: Hinweis, welche gewichteten Reihen modellierten Zinsertrag
+    statt einer beobachteten Gesamtrendite enthalten (``None`` = keine).
+    ``weights``: nur Reihen mit Gewicht > 0 zaehlen (ohne Angabe alle)."""
+    keys = [
+        k for k in (meta.get("model_accrual_series") or ())
+        if weights is None or int(weights.get(k) or 0) > 0
+    ]
+    if not keys:
+        return None
+    labels = ", ".join(
+        BUCKET_LABELS_DE.get(k) or k.replace("Liquiditaet", "Liquidität").replace("_", " ")
+        for k in keys
+    )
+    return (
+        f"{labels}: modellierter Zinsertrag aus einer Zinssatzreihe (Wiederanlage zum "
+        "beobachteten Satz), keine beobachtete Gesamtrendite eines Instruments."
+    )
+
+
 def _aggregate_basis(bases: set[str | None]) -> str | None:
-    """TR/PR, wenn alle Zeilen dieselbe bekannte Basis haben; sonst
-    ``gemischt`` bzw. None (Basis nicht hinterlegt)."""
+    """TR/PR/TR_EST/MODEL_ACCRUAL, wenn alle Zeilen dieselbe bekannte Basis
+    haben; sonst ``gemischt`` bzw. None (Basis nicht hinterlegt). «TR» nur,
+    wenn wirklich jede Zeile eine belegte Gesamtrendite ist."""
     if not bases or None in bases:
         return None
     return next(iter(bases)) if len(bases) == 1 else "gemischt"
