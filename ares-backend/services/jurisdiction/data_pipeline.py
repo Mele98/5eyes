@@ -44,10 +44,11 @@ from typing import Callable
 import numpy as np
 from sqlalchemy.orm import Session
 
+from core.reason_codes import DomainError, ReasonCode
 from models.allocation import CapitalMarketAssumption
 from services.equity_valuation.mean_reversion import KGVMeanReversionModel
 from services.market_data.macro import ECBMacroProvider, FREDMacroProvider
-from services.rates.nelson_siegel import fit_nelson_siegel
+from services.rates.nelson_siegel import NelsonSiegelFitError, fit_nelson_siegel
 
 logger = logging.getLogger(__name__)
 
@@ -384,6 +385,8 @@ def compute_cma_candidate_for_jurisdiction(
             siehe fetch_yield_curve_for_jurisdiction() -- diese Exceptions
             werden bewusst NICHT abgefangen, ein Kandidat ohne echte
             Zinskurve wird nie erzeugt.
+        DomainError(CMA_YIELD_CURVE_FIT_FAILED, HTTP 422): der Nelson-Siegel-
+            Fit liefert kein belastbares Ergebnis (H-292) -- kein Kandidat.
     """
     key = (jurisdiction or "").strip().upper()
     as_of = Date.fromisoformat(as_of_date)
@@ -393,7 +396,18 @@ def compute_cma_candidate_for_jurisdiction(
 
     maturities = np.array([m for m, _ in yield_points], dtype=np.float64)
     yields_bps = np.array([y for _, y in yield_points], dtype=np.float64)
-    curve = fit_nelson_siegel(maturities, yields_bps)
+    try:
+        curve = fit_nelson_siegel(maturities, yields_bps)
+    except NelsonSiegelFitError as exc:
+        # H-292: fail-closed statt HTTP 500 -- kein Kandidat ohne belastbaren Fit.
+        raise DomainError(
+            ReasonCode.CMA_YIELD_CURVE_FIT_FAILED,
+            f"Die Zinskurve für {key} lässt sich nicht kalibrieren (Nelson-Siegel-Fit "
+            f"ohne belastbares Ergebnis: {exc}). Es wurde kein Kandidat erzeugt; bitte "
+            "später erneut berechnen oder die Kapitalmarktannahme manuell erfassen.",
+            http_status=422,
+            extra={"jurisdiction": key},
+        ) from exc
 
     bonds_home_ig_return_bps = int(round(float(curve.yield_at(5.0))))
 
