@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import date
 
 from services.backtest_strategy import BUCKETS, compound_daily_path, compound_wealth_path
-from tests.test_h292_bt01_backtest_fx import _daily, _mandate, _run, sf  # noqa: F401
+from tests.test_h292_bt01_backtest_fx import DE, _annual, _daily, _mandate, _run, sf  # noqa: F401
 
 W = {"equities": 6000, "bonds": 4000, "real_estate": 0, "alternatives": 0, "liquidity": 0}
 
@@ -41,3 +41,62 @@ def test_daily_backtest_applies_fees_and_reports_them(sf):
     assert net["cost_source"] == "eingabe"
     assert gross["cost_basis"] == {"strategy": "gross", "benchmark": "gross"}
     assert gross["cost_source"] is None
+
+
+# --- D2 strikt (Vertrag mit BT-07/PDF): «Netto» nur aus der Gebührenvereinbarung ---
+import json  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+from models.allocation import OptimizerPolicy  # noqa: E402
+
+AGREEMENT = {"default_advisory_fee_bps": 80, "custody_fee_bps": 20, "management_fee_bps": 0,
+             "platform_fee_bps": 0, "onboarding_fee_bps": 0, "entry_fee_bps": 0}
+
+
+def _set_agreement(SF, agreement):
+    with SF() as s:
+        pol = s.query(OptimizerPolicy).filter(OptimizerPolicy.is_current == 1).one()
+        pol.fee_model_json = json.dumps(agreement) if agreement is not None else None
+        s.commit()
+
+
+def _end(res):
+    return res["soll"]["rebalanced"]["wealth_path_rappen"][-1][1]
+
+
+def test_fee_agreement_is_the_net_basis(sf):
+    mid = _mandate(sf)
+    _daily(sf, "CHF", [("2023-01-02", 100_00), ("2023-06-30", 110_00), ("2023-12-29", 120_00)])
+    gross = _run(sf, mid, resolution="daily")
+    assert gross["fee_basis"] == "gross" and gross["strategy_fee_bps"] == 0
+    _set_agreement(sf, AGREEMENT)
+    _annual(sf, 2023, {de: 500 for de in DE}, currency="CHF")
+    for resolution in ("daily", "annual"):
+        res = _run(sf, mid, resolution=resolution)
+        assert res["resolution_used"] == resolution
+        assert res["fee_basis"] == "fee_agreement"
+        assert res["strategy_fee_bps"] == 100  # 80 Beratung + 20 Depot (jährliche Sätze)
+        assert res["cost_source"] == "vereinbarung"
+    net = _run(sf, mid, resolution="daily")
+    assert _end(net) < _end(gross)
+
+
+def test_free_input_is_never_net(sf):
+    mid = _mandate(sf)
+    _set_agreement(sf, AGREEMENT)
+    _daily(sf, "CHF", [("2023-01-02", 100_00), ("2023-06-30", 110_00), ("2023-12-29", 120_00)])
+    res = _run(sf, mid, resolution="daily", strategy_fee_bps=150)
+    assert res["fee_basis"] == "user_input" and res["strategy_fee_bps"] == 150
+    assert res["fee_basis"] != "fee_agreement"
+    # App: «Netto»/«gemäss Vereinbarung» nur bei fee_basis == "fee_agreement".
+    js = (Path(__file__).resolve().parents[2] / "ares-desktop/frontend/ares-main-12.js").read_text(encoding="utf-8")
+    assert "<b>Netto p.a.</b>" not in js
+    assert "feeNote=(data.fee_basis==='fee_agreement'?' · <b>Netto gem. Vereinbarung</b> (':' · Angenommene Kosten (')" in js
+
+
+def test_incomplete_agreement_stays_gross(sf):
+    mid = _mandate(sf)
+    _set_agreement(sf, {"default_advisory_fee_bps": 80})  # übrige Sätze weder Wert noch «nicht anwendbar»
+    _daily(sf, "CHF", [("2023-01-02", 100_00), ("2023-06-30", 110_00), ("2023-12-29", 120_00)])
+    res = _run(sf, mid, resolution="daily")
+    assert res["fee_basis"] == "gross" and res["strategy_fee_bps"] == 0

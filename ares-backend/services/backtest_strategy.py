@@ -52,8 +52,12 @@ from services.backtest_data import (  # noqa: F401
     FX_YEAR_END_WINDOW_DAYS,
     SEED_ANNUAL_RETURN_SOURCE,
     BacktestBlocked,
+    FEE_BASIS_AGREEMENT,
+    FEE_BASIS_GROSS,
+    FEE_BASIS_USER_INPUT,
     convert_annual_returns,
     currency_note,
+    fee_agreement_annual_bps,
     load_annual_return_rows,
     load_annual_returns_matrix,
     load_daily_returns_series,
@@ -1043,17 +1047,23 @@ _RISK_FREE_CONTEXT = {
 }
 
 
-def _cost_context(strategy_fee_bps: int, benchmark_fee_bps: int) -> dict:
-    """H-292 BT-02 (D2): Kostenbasis je Pfad. Ohne Kosten ist das Ergebnis
-    brutto («vor Gebühren»). Mit Kosten sind sie die im Backtest erfassten
-    Annahmen (``cost_source = "eingabe"``), keine geprüfte Gebührenvereinbarung
-    des Mandats; «nach Gebühren gemäss Vereinbarung» darf daraus nicht werden."""
-    def _basis(fee: int) -> str:
-        return "net" if fee > 0 else "gross"
-
+def _cost_context(strategy_fee_bps: int, benchmark_fee_bps: int, fee_basis: str) -> dict:
+    """H-292 BT-02 (D2): Kostenbasis. ``fee_basis`` (Strategie): ``"fee_agreement"``
+    (Kosten aus der Gebührenvereinbarung, einzig zulässige Basis für «nach
+    Gebühren gemäss Vereinbarung»/«Netto»), ``"user_input"`` (frei eingegebene
+    Annahme, kein «Netto») oder ``"gross"`` («vor Gebühren»). Der Benchmark
+    hat keine Vereinbarung: ``benchmark_fee_basis`` ist ``user_input``/``gross``.
+    ``cost_basis``/``cost_source`` bleiben zur Kompatibilität."""
+    benchmark_fee_basis = FEE_BASIS_USER_INPUT if benchmark_fee_bps > 0 else FEE_BASIS_GROSS
+    source = {FEE_BASIS_AGREEMENT: "vereinbarung", FEE_BASIS_USER_INPUT: "eingabe"}
     return {
-        "cost_basis": {"strategy": _basis(strategy_fee_bps), "benchmark": _basis(benchmark_fee_bps)},
-        "cost_source": "eingabe" if (strategy_fee_bps or benchmark_fee_bps) else None,
+        "fee_basis": fee_basis,
+        "benchmark_fee_basis": benchmark_fee_basis,
+        "cost_basis": {
+            "strategy": "net" if strategy_fee_bps > 0 else "gross",
+            "benchmark": "net" if benchmark_fee_bps > 0 else "gross",
+        },
+        "cost_source": source.get(fee_basis) or source.get(benchmark_fee_basis),
     }
 
 
@@ -1181,9 +1191,17 @@ def _run_strategy_backtest(
 
     # Bug-#8a (2026-06-07): Fee-Inputs sauberer Audit-Trail. None = 0 bps
     # (Brutto-Backtest). H-292 BT-02: dieselben Kosten in beiden Aufloesungen.
-    strategy_fee_used = max(0, int(strategy_fee_bps or 0))
+    # D2: ohne Eingabe gilt die Gebührenvereinbarung (nur sie ergibt «Netto»);
+    # eine freie Eingabe bleibt eine Annahme (user_input), keine Vereinbarung.
+    if strategy_fee_bps is None:
+        agreed_fee = fee_agreement_annual_bps(db)
+        strategy_fee_used = agreed_fee or 0
+        fee_basis = FEE_BASIS_AGREEMENT if agreed_fee is not None else FEE_BASIS_GROSS
+    else:
+        strategy_fee_used = max(0, int(strategy_fee_bps))
+        fee_basis = FEE_BASIS_USER_INPUT if strategy_fee_used > 0 else FEE_BASIS_GROSS
     benchmark_fee_used = max(0, int(benchmark_fee_bps or 0))
-    cost_context = _cost_context(strategy_fee_used, benchmark_fee_used)
+    cost_context = _cost_context(strategy_fee_used, benchmark_fee_used, fee_basis)
 
     # --- Daily-Modus (U-P19): persistierte tägliche Serie, sonst Fallback ---
     if requested_resolution == "daily":

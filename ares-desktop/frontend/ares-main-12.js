@@ -4161,15 +4161,14 @@ function btRender(data){
       ? ['equities','bonds','real_estate','alternatives','liquidity']
           .map(function(b){ return fmtPct(soll[b], 0); }).join(' / ')
       : 'ausgeblendet';
-    // Bug-#8a UI: Netto-Anzeige bei Kosten
-    var stratFee = parseInt(data.strategy_fee_bps || 0, 10);
-    var bmFee = parseInt(data.benchmark_fee_bps || 0, 10);
-    var feeNote = '';
-    if(stratFee > 0 || bmFee > 0){
-      var parts = [];
-      if(stratFee > 0) parts.push('Strategie ' + fmtPct(-stratFee, 2));
-      if(bmFee > 0) parts.push('Benchmark ' + fmtPct(-bmFee, 2));
-      feeNote = ' · <b>Netto p.a.</b> (' + parts.join(', ') + ')';
+    // D2: Netto nur mit fee_basis
+    var stratFee=parseInt(data.strategy_fee_bps||0,10), bmFee=parseInt(data.benchmark_fee_bps||0,10);
+    var feeNote='';
+    if(stratFee>0||bmFee>0){
+      var parts=[];
+      if(stratFee>0) parts.push('Strategie '+fmtPct(-stratFee,2));
+      if(bmFee>0) parts.push('Benchmark '+fmtPct(-bmFee,2));
+      feeNote=(data.fee_basis==='fee_agreement'?' · <b>Netto gem. Vereinbarung</b> (':' · Angenommene Kosten (')+parts.join(', ')+')';
     }
     // Phase 4: Meta-Info Sub-Asset-Benchmark
     var bmNote = '';
@@ -4320,7 +4319,7 @@ function downloadBacktestPdf(){
       qs.push('benchmark_liquidity_bps=' + (v.lq * 100));
     }
   }
-  // Bug-#8a UI: Fees auch im PDF (Backend rendert Brutto/Netto-Block)
+  // Bug-#8a: Fees auch im PDF
   var fees = btReadFeeBps();
   if(fees.strategy > 0) qs.push('strategy_fee_bps=' + fees.strategy);
   if(fees.benchmark > 0) qs.push('benchmark_fee_bps=' + fees.benchmark);
