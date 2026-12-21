@@ -1126,6 +1126,33 @@ def _run_strategy_backtest(
             "resolution_used": "annual",
         }
 
+    # H-292 BT-03: Strategie und Sub-Asset-Benchmark ueber DENSELBEN Zeitraum.
+    # Der Benchmark nutzt nur Jahre, in denen alle seine Sub-Assets gepflegt
+    # sind; die Strategie (und der Top-Level-Benchmark) wird auf die
+    # Schnittmenge gekuerzt, damit Pfade und Kennzahlen vergleichbar sind.
+    sub_normalized = _normalize_sub_asset_weights(benchmark_sub_weights_bps)
+    sub_years_in_range: list[int] = []
+    if sub_normalized is not None:
+        sub_matrix = load_annual_return_rows(db, production_mode=production_mode, sub_assets=True)
+        sub_keys_used = list(sub_normalized.keys())
+        sub_years_available = _years_with_all_sub_assets(sub_matrix, sub_keys_used)
+        common_years = sorted(set(years_in_range) & set(sub_years_available))
+        if not common_years:
+            warnings.append(
+                "Sub-Asset-Benchmark konnte nicht berechnet werden: keine vollständigen "
+                f"Jahresrenditen für die gewählten Sub-Assets {sub_keys_used} im Zeitraum "
+                f"{years_in_range[0]}–{years_in_range[-1]} der Strategie."
+            )
+        else:
+            if common_years != years_in_range:
+                warnings.append(
+                    f"Vergleichszeitraum auf {common_years[0]}–{common_years[-1]} gekürzt: "
+                    "Für den Sub-Asset-Benchmark liegen nur in diesen Jahren vollständige "
+                    "Renditen vor; Strategie und Benchmark werden über dieselben Jahre gerechnet."
+                )
+                years_in_range = common_years
+            sub_years_in_range = common_years
+
     try:
         years_data, fx_meta = convert_annual_returns(db, matrix, years_in_range, BUCKETS, ref)
     except BacktestBlocked as exc:
@@ -1154,27 +1181,11 @@ def _run_strategy_backtest(
     # Block, wenn Caller benchmark_sub_weights_bps angibt. Laeuft parallel
     # zum klassischen Top-Level-Benchmark — beide koennen koexistieren.
     benchmark_sub_view = None
-    sub_normalized = _normalize_sub_asset_weights(benchmark_sub_weights_bps)
     sub_benchmark_meta: dict | None = None
     sub_benchmark_status: dict | None = None
     if sub_normalized is not None:
-        sub_matrix = load_annual_return_rows(db, production_mode=production_mode, sub_assets=True)
-        sub_keys_used = list(sub_normalized.keys())
-        sub_years_available = _years_with_all_sub_assets(sub_matrix, sub_keys_used)
-        # Schnittmenge mit start_year/end_year
-        sub_years_in_range = sub_years_available
-        if start_year is not None:
-            sub_years_in_range = [y for y in sub_years_in_range if y >= int(start_year)]
-        if end_year is not None:
-            sub_years_in_range = [y for y in sub_years_in_range if y <= int(end_year)]
         sub_years_data = None
-        if not sub_years_in_range:
-            warnings.append(
-                f"Sub-Asset-Benchmark konnte nicht berechnet werden: keine vollstaendigen "
-                f"Jahresrenditen fuer die gewaehlten Sub-Assets {sub_keys_used} im Zeitraum. "
-                f"Bitte Backfill via Admin > Sub-Asset-Backfill ausfuehren."
-            )
-        else:
+        if sub_years_in_range:
             try:
                 sub_years_data, sub_fx_meta = convert_annual_returns(
                     db, sub_matrix, sub_years_in_range, sub_keys_used, ref,
