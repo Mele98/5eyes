@@ -9146,6 +9146,8 @@ export interface components {
             amount_currency?: string;
             /** Client Id */
             client_id: string;
+            /** Life Expectancy Basis */
+            life_expectancy_basis?: Record<string, unknown> | null;
             /** Life Expectancy Note */
             life_expectancy_note?: string | null;
             /** Life Expectancy Reason Code */

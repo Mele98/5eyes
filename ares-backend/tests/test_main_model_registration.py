@@ -335,7 +335,9 @@ GOLDEN_SORTED_TABLES_SHA256 = "5c769a82622836c612237d06743ad813177ea0059ff1bc68e
 # optionale Felder life_expectancy_year/_reason_code/_note (Default None); kein
 # bestehendes Feld geaendert (Feld-Diff api/openapi.json: 180 hinzugefuegte,
 # 0 entfernte Zeilen, export_openapi.py; TS-Typen per gen-api-types).
-GOLDEN_OPENAPI_SHA256 = "f0d0a94737c58423df420a1cee4acc4bfc61f201c463c50b3713a0c217a7b1ed"
+# H300-03: + CashflowProjectionResponse.life_expectancy_basis (optional);
+# Feld-Diff gegen 53792250 gesamt: 191 hinzugefuegte, 0 entfernte Zeilen.
+GOLDEN_OPENAPI_SHA256 = "2cf531ae835555944430ca6097a3264e60c5f567db738da18c02ab5b37ca6ed8"
 
 _PROBE = """
 import hashlib, json

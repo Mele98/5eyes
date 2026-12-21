@@ -15,10 +15,11 @@ from typing import Any
 
 from services.mortality.horizon import (
     LifeExpectancyUnavailableError,
+    planning_horizon_basis,
     planning_life_expectancy_year,
 )
 
-__all__ = ["LifeExpectancyUnavailableError", "life_expectancy_year_for"]
+__all__ = ["LifeExpectancyUnavailableError", "life_expectancy_year_for", "life_expectancy_basis_for"]
 
 
 def life_expectancy_year_for(client: Any = None, mandate: Any = None) -> int | None:
@@ -28,3 +29,8 @@ def life_expectancy_year_for(client: Any = None, mandate: Any = None) -> int | N
     keine Sterbetafel anwendbar ist; None, wenn kein Geburtsjahr vorliegt.
     """
     return planning_life_expectancy_year(mandate, client=client)
+
+
+def life_expectancy_basis_for(client: Any = None, mandate: Any = None) -> dict | None:
+    """H300-03: versionierter Horizontdatensatz (siehe planning_horizon_basis)."""
+    return planning_horizon_basis(mandate, client=client)

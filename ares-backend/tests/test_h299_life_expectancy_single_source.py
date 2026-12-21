@@ -239,3 +239,29 @@ def test_mandate_horizon_suggestion_comes_from_backend():
     assert "date_of_birth=1946-03-20" in result["calls"][0]
     assert result["first"] is None
     assert result["second"]["end"] == "2035-12-31"
+
+
+# ---------------------------------------------------------------- H300-03 (Codex H-300)
+
+def test_versioned_horizon_dataset_names_method_and_longer_quantile():
+    """Codex H300-03: ein versionierter Horizontdatensatz (Bezugsjahr, Quelle,
+    Methode, Quantil, Paarannahme, Override); der laengere 80-%-Horizont wird
+    nur ausgewiesen, nicht still aufgeschlagen."""
+    with bound_valuation_date(date(2026, 12, 21)):
+        single = planning_horizon.life_expectancy_basis_for(
+            client=_client(date_of_birth="1998-09-12", salutation="Herr"))
+        couple = planning_horizon.life_expectancy_basis_for(client=_client(
+            date_of_birth="1936-06-01", salutation="Herr",
+            partner_date_of_birth="1936-06-01", partner_salutation="Frau"))
+        override = planning_horizon.life_expectancy_basis_for(
+            mandate=_mandate(_client(date_of_birth="1998-09-12", salutation="Herr"),
+                             life_expectancy_year=2095))
+    assert single["version"] and single["reference_year"] == 2026
+    assert single["source"] == "BFS-2020-2022-Period"
+    assert (single["method"], single["quantile"], single["couple"]) == ("median_longer_living_person", 0.5, False)
+    assert single["year"] == 2082 and single["longevity_year_p80"] == 2090
+    assert "Periodentafel" in single["text"] and "2090" in single["text"]
+    # Alter 90, Paar: Median der laenger lebenden Person; P80 letzte ueberlebende Person.
+    assert couple["couple"] is True and couple["year"] == 2031
+    assert couple["longevity_year_p80"] == 2036
+    assert override["override"] is True and override["year"] == 2095 and override["method"] == "override"

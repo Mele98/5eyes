@@ -60,7 +60,7 @@ from services.auth import (
 from services.audit import KYC_REVIEW_BLOCK_AUDIT_FIELD, kyc_review_block_audit_value, log
 from services.cashflow_timeline import totals_for_year
 from services.data_classification import enforce_data_classification
-from services.planning_horizon import LifeExpectancyUnavailableError, life_expectancy_year_for
+from services.planning_horizon import LifeExpectancyUnavailableError, life_expectancy_basis_for, life_expectancy_year_for
 from services.quota import assert_within_quota
 from services.recommendation_release_gate import (
     KYC_REVIEW_DUE_EXCEEDS_POLICY,
@@ -1496,7 +1496,7 @@ def cashflows_derived(
 
 def _projection_life_expectancy(
     client: Client, db: Session, mandate_id: str | None = None,
-) -> tuple[int | None, str | None, str | None]:
+) -> tuple[int | None, str | None, str | None, dict | None]:
     """H-299: Lebensende-Jahr aus der EINEN Quelle (BFS-Sterbetafel, wie die
     Engine) fuer das angefragte Mandat, sonst das juengste aktive Mandat bzw.
     nur den Kunden. Rueckgabe (Jahr, reason_code, Hinweis); ist keine Tafel
@@ -1507,9 +1507,10 @@ def _projection_life_expectancy(
         query = query.filter(Mandate.id == mandate_id)
     mandate = query.order_by(Mandate.created_at.desc()).first()
     try:
-        return life_expectancy_year_for(client=client, mandate=mandate), None, None
+        basis = life_expectancy_basis_for(client=client, mandate=mandate)
     except LifeExpectancyUnavailableError as exc:
-        return None, exc.reason_code, str(exc)
+        return None, exc.reason_code, str(exc), None
+    return (basis or {}).get("year"), None, None, basis
 
 
 def _derive_cashflow_projection_horizon(
@@ -1605,7 +1606,7 @@ def cashflow_projection(
     # den Stammdaten + erfassten Cashflows bis zum Lebensende abgeleitet (statt
     # hartes Default 40), damit der Vermoegensverzehr nach der Pensionierung
     # vollstaendig sichtbar ist (alle Cashflows abgedeckt).
-    life_year, life_reason, life_note = _projection_life_expectancy(client, db, mandate_id)
+    life_year, life_reason, life_note, life_basis = _projection_life_expectancy(client, db, mandate_id)
     effective_horizon = (
         int(horizon_years)
         if horizon_years is not None
@@ -1822,7 +1823,8 @@ def cashflow_projection(
         amount_currency=target_currency,
         life_expectancy_year=life_year,
         life_expectancy_reason_code=life_reason,
-        life_expectancy_note=life_note,
+        life_expectancy_note=life_note or (life_basis or {}).get("text"),
+        life_expectancy_basis=life_basis,
     )
 
 

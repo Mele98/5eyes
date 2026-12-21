@@ -9435,6 +9435,7 @@ function updateHorizonEffectiveLabel(){
   var yrs = rows.length;  // Anzahl Projektionsjahre (inkl. Startjahr)
   var isAuto = !loadIstHorizonOverride();
   el.textContent = endY ? ('= bis ' + endY + ' (' + yrs + ' J.)' + (isAuto ? ' · auto' : '')) : '';
+  el.title = isAuto ? String(currentCashflowProjection.life_expectancy_note || '') : '';  // H300-03: Horizontdatensatz
 }
 async function applyIstHorizonOverride(yearsRaw){
   // Speichern (oder loeschen wenn leer/auto) + Cashflow-Projection neu laden +
@@ -11465,16 +11466,7 @@ function toggleCashflowIncluded(input,cid){
   if(row)row.classList.toggle('is-excluded',!included);
   if(isDemo)return;
   if(!activeCid){console.error('toggleCashflowIncluded PUT skipped: no active client id');return;}
-  // RACE-FIX (2026-10-08, Nutzer-Meldung "kann nicht sauber ein-/ausschalten"):
-  // waehrend PUT+Refresh laufen (refreshCashflowsUI macht mehrere sequentielle
-  // API-Calls + Chart-Rebuild, kann spuerbar dauern) wird der Switch disabled,
-  // damit ein zweiter, ungeduldiger Klick in dieser Zeit NICHT den gerade
-  // gesendeten Toggle wieder rueckgaengig macht -- genau dieses Muster (zwei
-  // PUTs <1s auseinander, die sich gegenseitig aufheben) wurde live in den
-  // Backend-Logs beobachtet. Erfolgsfall: refreshCashflowsUI ersetzt die
-  // ganze Zeile inkl. Input durch ein frisches, automatisch enabled Element
-  // -- kein explizites Re-Enable noetig. Fehlerfall: dasselbe Input bleibt
-  // bestehen, muss explizit wieder enabled werden.
+  // RACE-FIX (2026-10-08): Switch waehrend PUT+Refresh disabled; Fehlerfall re-enable (Details: Git-Historie).
   input.disabled=true;
   API.put('/clients/'+activeCid+'/cashflows/'+cfId,{is_included:included})
     .then(function(){

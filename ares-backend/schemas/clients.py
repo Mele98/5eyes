@@ -871,3 +871,6 @@ class CashflowProjectionResponse(BaseModel):
     life_expectancy_year: int | None = None
     life_expectancy_reason_code: str | None = None
     life_expectancy_note: str | None = None
+    # H300-03: versionierter Horizontdatensatz (Bezugsjahr, Quelle, Methode,
+    # Quantil, Paarannahme, Override, laengerer 80-%-Horizont zum Vergleich).
+    life_expectancy_basis: dict | None = None

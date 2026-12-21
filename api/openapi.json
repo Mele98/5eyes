@@ -5548,6 +5548,17 @@
             "title": "Client Id",
             "type": "string"
           },
+          "life_expectancy_basis": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Life Expectancy Basis"
+          },
           "life_expectancy_note": {
             "anyOf": [
               {

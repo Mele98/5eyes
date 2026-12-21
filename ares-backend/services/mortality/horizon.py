@@ -60,6 +60,8 @@ from __future__ import annotations
 from datetime import date as _date
 from typing import TYPE_CHECKING, Any, Sequence
 
+from services.mortality.bfs import BFS_2020_2022 as _BFS_TABLE
+
 if TYPE_CHECKING:  # nur Annotation; zaehlt nicht als Laufzeit-Import (Ratsche)
     from config import RunContext
 
@@ -535,6 +537,75 @@ def planning_life_expectancy_year(
         "Anrede/Geschlecht fehlt; ohne Angabe wird keine Lebenserwartung "
         "aus der Sterbetafel abgeleitet.",
     )
+
+
+PLANNING_HORIZON_DATASET_VERSION = "2026-12-21.h300-03.v1"
+
+
+def planning_horizon_basis(
+    mandate=None, *, client: Any = None, reference_year: int | None = None,
+) -> dict | None:
+    """H300-03 (Codex H-300): versionierter Horizontdatensatz zum Lebensende-
+    Jahr -- Bezugsjahr, Quelle, Methode, Quantil, Paarannahme, Override und
+    zum Vergleich der laengere Planungshorizont (80-%-Quantil, Paar: letzte
+    ueberlebende Person). Rechnet nichts Eigenes: Jahr aus
+    planning_life_expectancy_year, P80 aus _planning_quantile_offset. Kein
+    stiller Zuschlag -- der laengere Horizont wird nur ausgewiesen.
+    None ohne Geburtsjahr; LifeExpectancyUnavailableError wie die Quelle."""
+    client = _resolve_client(mandate, client)
+    if reference_year is None:
+        reference_year = mandate_reference_year(mandate)
+    year = planning_life_expectancy_year(mandate, client=client, reference_year=reference_year)
+    if year is None:
+        return None
+    override_year = int(getattr(mandate, "life_expectancy_year", 0) or 0)
+    override = bool(override_year and override_year > reference_year)
+    simulation = mortality_simulation_enabled(mandate)
+    persons, partner_incomplete = _planning_persons(
+        mandate, reference_year=reference_year, client=client,
+    )
+    couple = len(persons) >= 2
+    p80 = None
+    if persons:
+        p80 = reference_year + _planning_quantile_offset(
+            mandate, reference_year=reference_year, client=client,
+        )
+    if override:
+        method, quantile = "override", None
+        text = f"Lebensende {year}: Berater-Vorgabe im Mandat."
+    else:
+        method = "quantile_last_survivor" if simulation else "median_longer_living_person"
+        quantile = MORTALITY_PLANNING_QUANTILE if simulation else 0.5
+        who = "länger lebende Person des Paares" if couple else "Einzelperson"
+        how = (
+            f"{int(round(MORTALITY_PLANNING_QUANTILE * 100))}-%-Quantil (Mortalitäts-Simulation aktiv)"
+            if simulation else "Median der Restlebenserwartung"
+        )
+        text = (
+            f"Lebensende {year}: {how}, {who}; BFS-Sterbetafel 2020–2022 "
+            f"(Periodentafel, konstantes Sterblichkeitsniveau), Bezugsjahr {reference_year}."
+        )
+    if p80 is not None and not override:
+        text += (
+            " Längerer Planungshorizont (80-%-Quantil"
+            + (", letzte überlebende Person" if couple else "")
+            + f"): {p80}."
+        )
+    if partner_incomplete:
+        text += " Partner ohne vollständiges Geburtsdatum/Anrede: ohne Partner gerechnet."
+    return {
+        "version": PLANNING_HORIZON_DATASET_VERSION,
+        "reference_year": reference_year,
+        "source": _BFS_TABLE.name,
+        "method": method,
+        "quantile": quantile,
+        "couple": couple,
+        "partner_incomplete": partner_incomplete,
+        "override": override,
+        "year": year,
+        "longevity_year_p80": p80,
+        "text": text,
+    }
 
 
 def life_expectancy_year_from_mandate(
