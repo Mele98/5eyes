@@ -47395,6 +47395,22 @@
               ],
               "title": "Benchmark Fee Bps"
             }
+          },
+          {
+            "in": "query",
+            "name": "benchmark_sub_assets",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Benchmark Sub Assets"
+            }
           }
         ],
         "responses": {

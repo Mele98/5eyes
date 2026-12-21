@@ -629,7 +629,7 @@ class BacktestData:
     projection_hidden_hint: str | None = None
 
     # H-292 BT-04: derselbe Benchmark-Kontext wie JSON und App
-    # (services/backtest_context.py) und die tatsaechlich verwendete Aufloesung.
+    # (services/backtest_strategy.py) und die tatsaechlich verwendete Aufloesung.
     benchmark_context: Mapping[str, object] | None = None
     resolution_used: str = "annual"
     # H-292 BT-07 (D5): Grundlage der Pflichthinweise
