@@ -1,4 +1,5 @@
 import hashlib
+import json
 import logging
 import sqlite3
 import re
@@ -3638,6 +3639,138 @@ def ensure_product_evidence_tenant_triggers(target_engine: Engine) -> None:
             connection.execute(text(SQLITE_SNAPSHOT_BINDING_TRIGGER))
 
 
+# H-292 BT-11: logischer Schluessel einer Jahresrendite ist
+# (year, asset_class, sub_asset_class), NULL-sicher (Top-Level = NULL).
+# Ersetzt den veralteten SQLite-Index uq_acr_year_class (year, asset_class),
+# der jede Sub-Asset-Zeile neben der Top-Level-Zeile ablehnte. Das Modell
+# (models.snapshots.AssetClassAnnualReturn) und Alembic f1d6b3a8c2e5 nutzen
+# denselben Namen und Ausdruck.
+ANNUAL_RETURN_KEY_INDEX = "uq_acr_year_class_sub"
+ANNUAL_RETURN_KEY_EXPRESSION = "year, asset_class, COALESCE(sub_asset_class, '')"
+
+
+class AnnualReturnKeyDuplicates(RuntimeError):
+    """H-292 BT-11: doppelte Jahresrenditen unter dem logischen Schluessel
+    (year, asset_class, sub_asset_class). Keine stille Gewinnerwahl: der
+    Bestand bleibt unveraendert, die Liste nennt die Zeilen zur manuellen
+    Bereinigung."""
+
+
+def _annual_return_key_duplicates(conn) -> list[tuple]:
+    return [
+        tuple(row)
+        for row in conn.execute(text(
+            "SELECT year, asset_class, COALESCE(sub_asset_class, '') AS sub_key, COUNT(*) AS n, "
+            "GROUP_CONCAT(id) AS ids FROM asset_class_annual_returns "
+            "GROUP BY year, asset_class, COALESCE(sub_asset_class, '') "
+            "HAVING COUNT(*) > 1 ORDER BY year, asset_class"
+        ))
+    ]
+
+
+def _migrate_annual_return_key_index(conn) -> None:
+    """SQLite: alten 2-Spalten-Index ersetzen (idempotent, ohne Datenverlust).
+
+    Vorher wird der Bestand unter dem neuen Schluessel inventarisiert; gibt es
+    Duplikate, bleibt alles unveraendert (alter Index inklusive) und der Start
+    bricht mit der Liste ab -- wie bei den Current-Anker-Indizes.
+    """
+    present = set(conn.execute(text(
+        "SELECT name FROM sqlite_master WHERE type = 'index' "
+        "AND tbl_name = 'asset_class_annual_returns'"
+    )).scalars())
+    if ANNUAL_RETURN_KEY_INDEX in present and "uq_acr_year_class" not in present:
+        return
+    duplicates = _annual_return_key_duplicates(conn)
+    if duplicates:
+        raise AnnualReturnKeyDuplicates(
+            "asset_class_annual_returns: doppelte Zeilen unter (year, asset_class, "
+            f"sub_asset_class), Index nicht umgestellt: {duplicates}"
+        )
+    conn.execute(text("DROP INDEX IF EXISTS uq_acr_year_class"))
+    conn.execute(text(
+        f"CREATE UNIQUE INDEX IF NOT EXISTS {ANNUAL_RETURN_KEY_INDEX} "
+        f"ON asset_class_annual_returns({ANNUAL_RETURN_KEY_EXPRESSION})"
+    ))
+
+
+# H-292 BT-18: Zinssatzreihen, die der Backfill frueher als Kurs gerechnet hat
+# (Verhaeltnis zweier Zinssaetze, z. B. +77 % "Geldmarktrendite" 2005).
+# Eingefroren wie in Alembic c5a8e3f2b7d4; Paritaet zum Katalog
+# (symbol_catalog.yield_series_symbols) per Test.
+YIELD_SERIES_LEGACY_SYMBOLS: tuple[tuple[str, str], ...] = (
+    ("bloomberg", "SF0001M Index"),
+    ("bloomberg", "SSARON Index"),
+    ("bloomberg", "USGG3M Index"),
+    ("yfinance", "^IRX"),
+)
+YIELD_AS_PRICE_REASON = "YIELD_SERIES_AS_PRICE"
+
+
+def is_legacy_yield_as_price_source(source: str | None) -> bool:
+    """Quelle einer frueheren Zinssatz-als-Kurs-Rendite? Korrekt umgerechnete
+    Zeilen (``:yield_accrual``) sind ausgenommen."""
+    text_ = str(source or "")
+    if not text_.startswith("backfill:") or text_.endswith(":yield_accrual"):
+        return False
+    rest = text_[len("backfill:"):].split("+div_estimate_", 1)[0]
+    if rest.endswith(":price_return"):
+        rest = rest[: -len(":price_return")]
+    for provider, symbol in YIELD_SERIES_LEGACY_SYMBOLS:
+        if rest in (f"{provider}:{symbol}", symbol):
+            return True
+    return False
+
+
+def quarantine_yield_as_price_returns(conn) -> list[dict]:
+    """BT-18-Reparatur (idempotent): falsche Zinssatz-Zeilen aus
+    ``asset_class_annual_returns`` in die Quarantaene verschieben -- Original
+    vollstaendig als JSON mit Grund und Zeitpunkt, dann aus der Renditetabelle
+    entfernen. Liefert die verschobenen Zeilen (fuer Log/Bericht)."""
+    rows = conn.execute(text(
+        "SELECT * FROM asset_class_annual_returns WHERE source LIKE 'backfill:%' ORDER BY year, id"
+    )).mappings().all()
+    moved: list[dict] = []
+    now = datetime.utcnow().isoformat()
+    for row in rows:
+        if not is_legacy_yield_as_price_source(row["source"]):
+            continue
+        original = dict(row)
+        conn.execute(text(
+            "INSERT INTO asset_class_annual_return_quarantine (id, original_id, year, asset_class, "
+            "sub_asset_class, return_bps, source, row_json, reason_code, quarantined_at) VALUES "
+            "(:id, :oid, :year, :ac, :sub, :bps, :src, :js, :reason, :now)"
+        ), {
+            "id": str(uuid.uuid4()), "oid": original["id"], "year": original["year"],
+            "ac": original["asset_class"], "sub": original.get("sub_asset_class"),
+            "bps": original["return_bps"], "src": original["source"],
+            "js": json.dumps(original, sort_keys=True, ensure_ascii=False, default=str),
+            "reason": YIELD_AS_PRICE_REASON, "now": now,
+        })
+        conn.execute(text("DELETE FROM asset_class_annual_returns WHERE id = :id"), {"id": original["id"]})
+        moved.append(original)
+    if moved:
+        logger.warning(
+            "H-292 BT-18: %d Jahresrendite(n) aus Zinssatzreihen (als Kurs gerechnet) in "
+            "asset_class_annual_return_quarantine verschoben: %s",
+            len(moved), [(r["year"], r.get("sub_asset_class") or r["asset_class"], r["return_bps"], r["source"])
+                         for r in moved],
+        )
+    return moved
+
+
+def migrate_yield_as_price_returns(engine_to_use=None) -> int:
+    """SQLite-Startpfad der BT-18-Reparatur (gleiche Regeln wie Alembic
+    ``c5a8e3f2b7d4``). Idempotent."""
+    eng = engine_to_use if engine_to_use is not None else engine
+    try:
+        with eng.begin() as conn:
+            return len(quarantine_yield_as_price_returns(conn))
+    except Exception as exc:  # noqa: BLE001 - gezielt in _handle_startup_step_error
+        _handle_startup_step_error("migrate_yield_as_price_returns", exc)
+        return 0
+
+
 def ensure_snapshot_tables(target_engine: Engine | None = None) -> None:
     with _resolve_engine(target_engine).begin() as conn:
         conn.execute(text("""
@@ -3686,10 +3819,10 @@ def ensure_snapshot_tables(target_engine: Engine | None = None) -> None:
                 updated_at TEXT NOT NULL
             )
         """))
-        conn.execute(text("""
-            CREATE UNIQUE INDEX IF NOT EXISTS uq_acr_year_class
-            ON asset_class_annual_returns(year, asset_class)
-        """))
+        # H-292 BT-11 (RETURN-SCHEMA-001): der alte Index uq_acr_year_class
+        # (year, asset_class) lehnte jede Sub-Asset-Zeile eines Jahres mit
+        # Top-Level-Zeile ab. Ersetzt durch den NULL-sicheren 3-Spalten-Schluessel.
+        _migrate_annual_return_key_index(conn)
         # Sprint U-P19: tägliche EOD-Serie je Asset-Klasse (Daily-Backtest)
         # U-P19b: + currency (native Notierungswährung der Proxy-Bar)
         conn.execute(text("""
@@ -4509,6 +4642,7 @@ def _run_sqlite_legacy_schema_maintenance(target_engine: Engine | None = None) -
     migrate_house_matrix_real_estate_cap_20(eng)
     migrate_property_advanced_gate(eng)
     ensure_snapshot_tables(eng)
+    migrate_yield_as_price_returns(eng)
     from services.market_data.provider_health_registry import ensure_provider_health_table
 
     ensure_provider_health_table(eng)
