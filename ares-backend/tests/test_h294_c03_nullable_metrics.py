@@ -1,6 +1,8 @@
 """H-294 C294-03: nicht messbare Kennzahlen sind None mit Grund, nie 0."""
 from __future__ import annotations
 
+import re
+
 from services.backtest_strategy import compute_metrics, compute_metrics_daily
 
 
@@ -37,4 +39,5 @@ def test_pdf_shows_dash_not_zero_for_unmeasurable_total_return():
     table = make_backtest_metrics_table(compute_metrics([], []))
     texts = [getattr(c, "text", "") for row in table._cellvalues for c in row]
     row = next(i for i, t in enumerate(texts) if "Gesamtrendite" in t)
-    assert "—" in texts[row + 1] and "0" not in texts[row + 1]
+    # Platzhalter «—» bzw. «nicht messbar» (Darstellung #1102), nie «0».
+    assert re.sub(r"<[^>]+>", "", texts[row + 1]).strip() in ("—", "nicht messbar")
