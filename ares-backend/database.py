@@ -2729,6 +2729,10 @@ def ensure_runtime_columns(target_engine: Engine | None = None) -> None:
         # Produkte mit Sub-Anlageklasse "Thema X" erhalten den Tag X, sofern
         # noch KEINE Tags gepflegt sind (gepflegte Tags nie ueberschreiben).
         # Identisch zur Alembic-Revision d7c3e9a2f5b1 (Postgres-Pfad).
+        # Codex H-297b F9 (Entscheid): KEINE wesentliche Produktaenderung, keine
+        # Sperre -- der Wert ist aus der freigegebenen Sub-Anlageklasse abgeleitet
+        # und fuer das Screening wirkungsgleich (gepinnt in
+        # tests/test_h297b_theme_tag_backfill.py).
         if inspector.has_table('products'):
             for sub_asset_class, theme_tags in THEME_TAG_BACKFILL:
                 conn.execute(
