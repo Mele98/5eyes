@@ -82,6 +82,12 @@ class AssetClassAnnualReturn(Base):
     # gemaess symbol_catalog.SUB_ASSET_CATALOG. NULL = Top-Level-Aggregat
     # (Backwards-Compat zu pre-Sprint-Daten).
     sub_asset_class = Column(String, nullable=True)
+    # H-292 BT-12 / BT-01-Grundlage: Provenienz je Renditezeile, siehe
+    # services/market_data/return_provenance.py. ``return_currency`` = ISO-3
+    # der gemessenen Rendite, ``return_basis`` = TR | PR | TR_EST.
+    # NULL = Altbestand ohne belegbare Angabe (Verbraucher fail-closed).
+    return_currency = Column(String, nullable=True)
+    return_basis = Column(String, nullable=True)
 
 
 class AssetClassPriceHistory(Base):

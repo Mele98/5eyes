@@ -2464,6 +2464,10 @@ def ensure_runtime_columns(target_engine: Engine | None = None) -> None:
         # Sub-Anlageklassen. NULL = Top-Level-Aggregat (Bisheriges Verhalten).
         'asset_class_annual_returns': [
             ('sub_asset_class', 'TEXT'),
+            # H-292 BT-12 / BT-01-Grundlage: Waehrung und Renditebasis je Zeile
+            # (siehe services/market_data/return_provenance.py).
+            ('return_currency', 'TEXT'),
+            ('return_basis', 'TEXT'),
         ],
         'mandates': [
             # Sprint T1 (2026-06-08): tenant_id fuer 3-Tier-Architektur.
