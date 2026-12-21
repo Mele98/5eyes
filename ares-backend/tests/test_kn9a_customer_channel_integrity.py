@@ -140,7 +140,9 @@ def test_counterprobe_without_the_rule_the_tampered_text_reaches_the_protocol(mo
 
 def _neutral_pdf_gates(monkeypatch, pr):
     for name in ("_assert_client_pdf_kyc_review", "_assert_client_pdf_fx_basis",
-                 "_assert_client_pdf_signoff", "_assert_client_pdf_cma_hold"):
+                 "_assert_client_pdf_signoff", "_assert_client_pdf_cma_hold",
+                 # Codex H-297b F1: Produktdaten-Vorgate (eigene Tests in test_h297b_*)
+                 "_assert_client_pdf_product_data"):
         monkeypatch.setattr(pr, name, lambda *a, **k: None)
     monkeypatch.setattr(pr, "get_mandate_for_user_or_404",
                         lambda mid, db, user: SimpleNamespace(id=mid, mandate_number="M-KN9A"))

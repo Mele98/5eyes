@@ -140,7 +140,9 @@ def _cost_pdf(monkeypatch, *, watermark, archived, db_queries):
     rendered, archived_calls = [], []
     # Merge H11 in H12: auch die P3-Druckpruefung (FX) ist hier nicht Gegenstand.
     for gate in ("_assert_client_pdf_kyc_review", "_assert_client_pdf_signoff", "_assert_client_pdf_cma_hold",
-                 "_assert_client_pdf_sustainability_floor", "_assert_client_pdf_fx_basis"):
+                 "_assert_client_pdf_sustainability_floor", "_assert_client_pdf_fx_basis",
+                 # Codex H-297b F1/F2: Produktdaten-Vorgate (eigene Tests in test_h297b_*)
+                 "_assert_client_pdf_product_data"):
         monkeypatch.setattr(pdf_reports, gate, lambda *a, **k: None)
     # Merge H11 in H12: der P4-Publish-Gate liefert den Kontext unveraendert (die
     # Entwurfsmarke steuert der Test ueber ``watermark``).
