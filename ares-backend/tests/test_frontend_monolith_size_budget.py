@@ -269,7 +269,7 @@ Monolith gesenkt auf 3703/340939; alle geschrumpften Teile auf den neuen Stand g
 H-292 (Owner 2026-12-21): Cashflow-Schritt ohne SOLL-Kurve und SOLL-Kennzahlen
 (Kacheln Verbessert/CAGR Zielpfad/Mehrwert und Zeile optimierte Renditen
 entfernt). Monolith gesenkt auf 3693/339248; ist-projection-gate.js 164/8996,
-ist-projection-basis.js 86/4570, ares-main-12.js 16611/912567 (gemessen).
+ist-projection-basis.js 86/4570, ares-main-12.js 16612/912567 (gemessen).
 """
 from __future__ import annotations
 
@@ -298,7 +298,7 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-09.js": (4937, 288120),
     "ares-main-10.js": (197, 10354),
     "ares-main-11.js": (29, 1531),
-    "ares-main-12.js": (16611, 912567),
+    "ares-main-12.js": (16612, 912567),
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
     "aa-chart.js": (316, 20541),

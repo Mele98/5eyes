@@ -170,10 +170,13 @@ def test_legacy_monolith_formatters_follow_contract():
 # Quelltext-Vertrag: keine Scheingenauigkeit, kein rohes Band-Editor-IST
 # ---------------------------------------------------------------------------
 
+# H-292: ub-cagr-opt/ub-return-rein/ub-return-beratung (SOLL-Kennzahlen im
+# Cashflow-Schritt) gibt es nicht mehr; ihr Fehlen prueft
+# test_frontend_h9_ist_projection_gate.test_cashflow_step_has_no_soll_kpis.
 _AA_RESULT_IDS = (
     "aa-proj-vol", "aa-proj-current-vol", "aa-proj-p50-return", "aa-proj-current-p50-return",
-    "aa-proj-cagr", "aa-proj-current-cagr", "ub-cagr-ist", "ub-cagr-opt",
-    "ub-return-rein", "ub-return-beratung", "aa-proj-current-metric", "aa-proj-target-metric",
+    "aa-proj-cagr", "aa-proj-current-cagr", "ub-cagr-ist",
+    "aa-proj-current-metric", "aa-proj-target-metric",
 )
 
 
