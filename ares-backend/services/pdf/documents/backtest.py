@@ -11,6 +11,7 @@ from __future__ import annotations
 from reportlab.lib.units import mm
 from reportlab.platypus import KeepTogether, PageBreak, Paragraph, Spacer
 
+from core.customer_terms import short_reference
 from services.pdf.base import BacktestData, PDFContext
 from services.pdf.components.backtest_metrics import make_backtest_metrics_table
 from services.pdf.components.cover import make_cover_page
@@ -227,7 +228,9 @@ def _build_appendix_flowables(ctx, data: BacktestData, styles, advisory_label) -
         flowables.append(Spacer(1, 3 * mm))
         flowables.append(Paragraph(
             f'<font name="{FONT_DEFAULT}" size="8" color="#64748b">'
-            f'Prüfnummer der Eingangsdaten: {_esc(str(data.input_evidence_hash))}</font>',
+            # Kunden-PDF: Kennung gekuerzt (KN3-B, keine langen Hex-Folgen);
+            # der volle Wert steht im JSON und im Archiv (Inhalts-Hash).
+            f'Prüfnummer der Eingangsdaten: {_esc(short_reference(data.input_evidence_hash))}</font>',
             styles["small_muted"],
         ))
     return flowables

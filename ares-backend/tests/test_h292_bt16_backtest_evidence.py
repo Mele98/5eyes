@@ -155,7 +155,9 @@ def test_pdf_shows_input_fingerprint():
                         soll_wealth_path_rappen=[(2015, 100_00), (2020, 120_00)],
                         input_evidence_hash="ab" * 32)
     texts = [str(getattr(f, "text", "")) for f in build_backtest_flowables(ctx, data)]
-    assert any("Prüfnummer der Eingangsdaten: " + "ab" * 32 in t for t in texts)
+    # KN3-B: im Kunden-PDF gekuerzt (8 Zeichen), nie die volle Hex-Folge.
+    assert any("Prüfnummer der Eingangsdaten: " + "ab" * 4 + "<" in t for t in texts), texts
+    assert not any("ab" * 32 in t for t in texts)
 
 
 def _seed_returns(db) -> None:
