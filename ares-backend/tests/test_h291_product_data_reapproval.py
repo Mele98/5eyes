@@ -414,7 +414,11 @@ def test_archive_replay_of_the_finalized_decision_keeps_its_hash(session_factory
     from services.product_eligibility import resolve_active_rules_for_product
 
     advisor_id, mid, _aid, run_id = _finalized(session_factory, "h291-replay")
-    decided_at = _now()
+    # Codex H-297b F4: der Replay bindet an den GESPEICHERTEN Entscheidzeitpunkt
+    # (sealed_at des Beratungsentscheids), nicht an eine Testuhr nach der
+    # Finalisierung -- die lag im selben Uhr-Tick wie die Aenderung und fiel
+    # dann aus dem halboffenen Fenster (1 von 3 Laeufen rot).
+    decided_at = _decision_instant(session_factory, run_id)
 
     def _state():
         with session_factory() as db:
@@ -428,6 +432,42 @@ def test_archive_replay_of_the_finalized_decision_keeps_its_hash(session_factory
     assert before[2], before
     _change_product_of_run(session_factory, run_id, advisor_id, ter_bps=77)
     assert _state() == before
+
+
+def _decision_instant(session_factory, run_id):
+    """Gespeicherter Entscheidzeitpunkt des finalisierten Laufs: ``sealed_at``
+    des versiegelten Beratungsentscheids, der genau diesen Lauf bindet."""
+    from models.snapshots import AdvisoryDecisionEnvelope, AdvisoryEnvelopeBinding
+
+    with session_factory() as db:
+        (sealed_at,) = {row[0] for row in db.query(AdvisoryDecisionEnvelope.sealed_at).join(
+            AdvisoryEnvelopeBinding, AdvisoryEnvelopeBinding.envelope_id == AdvisoryDecisionEnvelope.id,
+        ).filter(AdvisoryEnvelopeBinding.binding_kind == "recommendation_run",
+                 AdvisoryEnvelopeBinding.object_id == run_id).all()}
+        assert sealed_at
+        return sealed_at
+
+
+def test_change_in_the_same_tick_as_the_decision_keeps_the_replay(session_factory, monkeypatch):
+    """Codex H-297b F4, deterministisch: die Aenderung faellt exakt auf den
+    gespeicherten Entscheidzeitpunkt. Das Ende der ausgesetzten Regel liegt
+    trotzdem strikt danach -- der Replay des Entscheids findet seine Regel."""
+    from models.review import RecommendationPosition
+    from services.product_eligibility import resolve_active_rules_for_product
+
+    advisor_id, _mid, _aid, run_id = _finalized(session_factory, "h291-tick")
+    decided_at = _decision_instant(session_factory, run_id)
+    with session_factory() as db:
+        pid = db.query(RecommendationPosition.product_id).filter_by(run_id=run_id).first()[0]
+        (rule,) = db.query(ProductEligibilityRule).filter_by(product_id=pid, status="approved").all()
+        rule_ref = (rule.id, rule.rule_hash)
+    monkeypatch.setattr(sys.modules[__name__], "_now", lambda: decided_at)
+    _change_product_of_run(session_factory, run_id, advisor_id, ter_bps=78)
+    with session_factory() as db:
+        ended = db.get(ProductEligibilityRule, rule_ref[0]).valid_to
+        replay = [(r.id, r.rule_hash) for r in resolve_active_rules_for_product(
+            db, db.get(Product, pid), jurisdiction="CH", tenant_id="main", as_of=decided_at)]
+    assert ended != decided_at and replay == [rule_ref], (ended, decided_at, replay)
 
 
 # ---------------------------------------------- #1073: Portfolio Management

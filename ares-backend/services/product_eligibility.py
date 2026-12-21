@@ -38,8 +38,10 @@ from core import product_evidence as evidence_contract
 from core import sustainability_preference as sustainability
 from core.reason_codes import DomainError, ReasonCode
 from models.product_eligibility import (
+    ProductEligibilityDecision,
     ProductEligibilityRule,
     ProductEligibilityRuleSet,
+    ProductEligibilitySnapshot,
     ProductEvidenceItem,
     ProductEvidenceSnapshot,
     ProductSustainabilityAttribute,
@@ -47,7 +49,7 @@ from models.product_eligibility import (
 from models.review import Product, ProductUniverseEntry, RecommendationPosition
 from core.db_integrity import raise_if_check_violation
 from services.product_eligibility_governance import TENANT_PRODUCT_RULE_SOURCE as _TENANT_PRODUCT_RULE_SOURCE
-from services.product_eligibility_governance import parse_utc_timestamp
+from services.product_eligibility_governance import parse_utc_timestamp, strictly_after
 from services.product_eligibility_governance import rule_awaits_product_reapproval
 from services.product_eligibility_governance import effective_sustainability_threshold, evaluate_criterion
 from schemas.product_eligibility import (
@@ -747,9 +749,23 @@ def suspend_rules_for_material_change(
     Erst die Freigabe der Folgeregel (``approve_rule``) loest die Sperre.
 
     Bereits ausgesetzte Regeln behalten ihren ersten Aenderungszeitpunkt.
-    Gibt die neu ausgesetzten Regeln zurueck."""
+    Gibt die neu ausgesetzten Regeln zurueck.
+
+    Codex H-297b F4: das Fenster ist halboffen ([valid_from, valid_to)). Das
+    Ende liegt deshalb STRIKT nach jedem bereits gespeicherten Entscheid ueber
+    das Produkt: Eignungs-Snapshots, die die Regel angewendet haben
+    (``evaluated_at`` ueber ``matched_rule_id``), und versiegelte
+    Beratungsentscheide, deren Lauf das Produkt traegt (``sealed_at``).
+    Faellt die Aenderung in denselben Uhr-Tick, haette der Archiv-Replay
+    dieses Entscheids sonst keine Regel mehr gefunden."""
     now = now or _now_iso()
     suspended = []
+    sealed = [row[0] for row in db.execute(text(
+        "SELECT DISTINCT e.sealed_at FROM advisory_decision_envelopes e "
+        "JOIN advisory_envelope_bindings b ON b.envelope_id = e.id AND b.binding_kind = 'recommendation_run' "
+        "JOIN recommendation_positions rp ON rp.run_id = b.object_id "
+        "WHERE rp.product_id = :product_id AND e.sealed_at IS NOT NULL"
+    ), {"product_id": product.id}).all()]
     for rule in (
         db.query(ProductEligibilityRule)
         .filter(ProductEligibilityRule.product_id == product.id, ProductEligibilityRule.status == "approved")
@@ -757,7 +773,14 @@ def suspend_rules_for_material_change(
         .all()
     ):
         if rule.valid_to is None:
-            rule.valid_to = now
+            decided = [
+                row[0] for row in db.query(ProductEligibilitySnapshot.evaluated_at)
+                .join(ProductEligibilityDecision, ProductEligibilityDecision.snapshot_id == ProductEligibilitySnapshot.id)
+                .filter(ProductEligibilityDecision.matched_rule_id == rule.id)
+                .distinct()
+                .all()
+            ]
+            rule.valid_to = strictly_after(now, *decided, *sealed)
             rule.updated_at = now
             suspended.append(rule)
     return suspended
