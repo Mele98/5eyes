@@ -3385,8 +3385,11 @@ def _log_depot_check_rows(db: Session, request: Request, mandate: Mandate, user:
 # Sprint U-P17c (2026-05-22): Strategie-Backtest-PDF
 # ============================================================================
 
-# H-292 BT-16: Dokumenttyp der archivierten Backtest-Fassung.
-BACKTEST_DOCUMENT_TYPE = "Strategie-Backtest"
+# H-292 BT-16: Archiv-Ablage der finalen Backtest-Fassung. Ein eigener
+# Dokumenttyp braeuchte eine Schema-Migration (CHECK contract_documents.
+# document_type); bis dahin der zulaessige Typ «Sonstiges», erkennbar am Titel.
+BACKTEST_DOCUMENT_TYPE = "Sonstiges"
+BACKTEST_DOCUMENT_TITLE = "Strategie-Backtest"
 
 
 def _build_backtest_data(
@@ -3545,7 +3548,7 @@ def get_backtest_pdf(
     archive = _archive_final_unbound if data.projection_hidden_hint else _archive_final
     archive_kwargs = dict(
         mandate_id=mandate.id, document_type=BACKTEST_DOCUMENT_TYPE,
-        title="Strategie-Backtest", pdf_bytes=pdf_bytes,
+        title=BACKTEST_DOCUMENT_TITLE, pdf_bytes=pdf_bytes,
         content_hash=_archive_content_hash(data, ctx),
         current_user=current_user,
         ip_address=_extract_client_ip(request) if request is not None else None,

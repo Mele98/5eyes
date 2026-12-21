@@ -182,8 +182,27 @@ def _backtest_docs(db, mid):
 
     return db.query(ContractDocument).filter(
         ContractDocument.mandate_id == mid,
-        ContractDocument.document_type == "Strategie-Backtest",
+        ContractDocument.document_type == "Sonstiges",
+        ContractDocument.title == "Strategie-Backtest",
     ).all()
+
+
+def test_backtest_archive_type_is_allowed_by_schema_check():
+    """Die Test-DB (create_all) kennt den CHECK nicht -- deshalb hier gegen
+    Schema-SQL und Pydantic-Literal pruefen (CI-Livetest: 422 bei
+    unbekanntem Typ)."""
+    import typing
+    from pathlib import Path
+
+    from routers.pdf_reports import BACKTEST_DOCUMENT_TYPE
+    from schemas.review import ContractDocumentCreate
+
+    sql = (Path(__file__).resolve().parents[1] / "ares_schema.sql").read_text(encoding="utf-8")
+    block = sql[sql.index("CREATE TABLE IF NOT EXISTS contract_documents"):]
+    block = block[:block.index("title ")]
+    assert f"'{BACKTEST_DOCUMENT_TYPE}'" in block
+    allowed = typing.get_args(ContractDocumentCreate.model_fields["document_type"].annotation)
+    assert BACKTEST_DOCUMENT_TYPE in allowed
 
 
 @pytest.mark.timeout(300)
