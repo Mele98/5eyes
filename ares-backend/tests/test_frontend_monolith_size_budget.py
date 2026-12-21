@@ -265,6 +265,10 @@ beim Einfuehren, Toleranz 0).
 H-226 B3c v2: Inline-Handler als ``x-<ereignis>``-Attribute (Verteiler
 ``ares-actions.js``), Intro-Stile als Teil ``intro-screen.css`` (62/6839).
 Monolith gesenkt auf 3703/340939; alle geschrumpften Teile auf den neuen Stand gesenkt.
+
+H-292 (Owner-Entscheid 21.12.): fester Testdaten-Streifen #phase0-banner entfernt,
+stattdessen Kennzeichen "TEST" am Logo (Stile im eigenen Modul phase0-badge.css).
+Monolith gesenkt auf 3695/340502, ares-main-02.js auf 11/434.
 """
 from __future__ import annotations
 
@@ -273,9 +277,9 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MONOLITH = REPO_ROOT / "ares-desktop" / "frontend" / "ares.html"
 
-MONOLITH_MAX_LINES = 3703
+MONOLITH_MAX_LINES = 3695
 TOLERANCE_LINES = 0
-MONOLITH_MAX_BYTES = 340939
+MONOLITH_MAX_BYTES = 340502
 TOLERANCE_BYTES = 0
 
 # Ausgelagerte Teile: Dateiname -> (max. Zeilen, max. Bytes LF-normalisiert).
@@ -283,7 +287,7 @@ EXTRACTED_PART_BUDGETS = {
     "ares.css": (1143, 90162),
     "aa-chart.css": (66, 5970),
     "ares-main-01.js": (23, 1153),
-    "ares-main-02.js": (12, 516),
+    "ares-main-02.js": (11, 434),
     "ares-main-03.js": (161, 13326),
     "ares-main-04.js": (115, 10597),
     "ares-main-05.js": (95, 8246),

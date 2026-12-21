@@ -1181,6 +1181,15 @@ jobs:
         run: |
           python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/b3c-csp             --startup-timeout 300 --test-timeout 300 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_b3c_csp_ui.py -p no:xdist -rs --tb=short
 
+      # H-292: Test-Kennzeichen am Logo (allow_real_client_data=false) statt
+      # Streifen ueber die volle Breite; ueberdeckt und verschiebt nichts. Playwright Pflicht.
+      - name: Test-Kennzeichen am Logo (H-292, Playwright Pflicht)
+        working-directory: ares-backend
+        env:
+          ARES_REQUIRE_PLAYWRIGHT: "1"
+        run: |
+          python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/h292-badge             --startup-timeout 300 --test-timeout 300 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_h292_phase0_badge_ui.py -p no:xdist -rs --tb=short
+
       # H-226 B5g: Vier-Augen-Entscheide im echten Browser (Antrag Person A,
       # Freigabe Person B mit zweistufiger Bestaetigung). Playwright Pflicht.
       - name: Vier-Augen-Entscheide (B5g, Playwright Pflicht)
