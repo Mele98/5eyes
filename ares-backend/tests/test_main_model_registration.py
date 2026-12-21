@@ -330,7 +330,12 @@ GOLDEN_SORTED_TABLES_SHA256 = "5c769a82622836c612237d06743ad813177ea0059ff1bc68e
 # (Feld-Diff: 145 hinzugefuegte, 0 entfernte Zeilen).
 # Merge Vier-Augen + B7 + B6: B6-Routen zusaetzlich zum Merge-Pin von B7.
 # Merge Vier-Augen + B8: wie B6-Merge-Pin.
-GOLDEN_OPENAPI_SHA256 = "9d58faa58a60d2116563f9cd4fdee6d58b6bb5fe0373580c656038a615c34918"
+# H-299 (Owner-Frage Q7): neue Route GET /clients/life-expectancy-preview samt
+# Schema LifeExpectancyPreviewResponse; CashflowProjectionResponse + drei
+# optionale Felder life_expectancy_year/_reason_code/_note (Default None); kein
+# bestehendes Feld geaendert (Feld-Diff api/openapi.json: 180 hinzugefuegte,
+# 0 entfernte Zeilen, export_openapi.py; TS-Typen per gen-api-types).
+GOLDEN_OPENAPI_SHA256 = "f0d0a94737c58423df420a1cee4acc4bfc61f201c463c50b3713a0c217a7b1ed"
 
 _PROBE = """
 import hashlib, json

@@ -1857,6 +1857,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/clients/life-expectancy-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Life Expectancy Preview
+         * @description H-299 (Owner-Frage Q7): der Stammdaten-Dialog schlaegt den Mandats-
+         *     horizont aus noch nicht gespeicherten Eingaben vor. Statt einer eigenen
+         *     Browser-Formel (Geburtsjahr + 83/85) rechnet dieselbe Quelle wie die
+         *     Engine (BFS-Sterbetafel bedingt auf das heutige Alter). Reine Rechnung,
+         *     liest und schreibt keine Kundendaten.
+         */
+        get: operations["life_expectancy_preview_clients_life_expectancy_preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/clients/{client_id}": {
         parameters: {
             query?: never;
@@ -9122,6 +9146,12 @@ export interface components {
             amount_currency?: string;
             /** Client Id */
             client_id: string;
+            /** Life Expectancy Note */
+            life_expectancy_note?: string | null;
+            /** Life Expectancy Reason Code */
+            life_expectancy_reason_code?: string | null;
+            /** Life Expectancy Year */
+            life_expectancy_year?: number | null;
             /** Pension Ledger Hash */
             pension_ledger_hash?: string | null;
             /**
@@ -11820,6 +11850,19 @@ export interface components {
             review_date: string;
             /** Scope */
             scope: string[];
+        };
+        /**
+         * LifeExpectancyPreviewResponse
+         * @description H-299: Lebensende-Jahr aus der EINEN Quelle (BFS-Sterbetafel) fuer
+         *     noch nicht gespeicherte Stammdaten (Vorschlag Mandatshorizont).
+         */
+        LifeExpectancyPreviewResponse: {
+            /** Note */
+            note?: string | null;
+            /** Reason Code */
+            reason_code?: string | null;
+            /** Year */
+            year?: number | null;
         };
         /** LiveRebalancingBucketResponse */
         LiveRebalancingBucketResponse: {
@@ -20413,6 +20456,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ClientResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    life_expectancy_preview_clients_life_expectancy_preview_get: {
+        parameters: {
+            query?: {
+                date_of_birth?: string | null;
+                salutation?: string | null;
+                partner_date_of_birth?: string | null;
+                partner_salutation?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LifeExpectancyPreviewResponse"];
                 };
             };
             /** @description Validation Error */
