@@ -1,0 +1,4 @@
+# H-226 B2b: HSM-Anbindung ueber PKCS#11 (nur Server-Image, nicht Desktop).
+# Lizenz MIT (python-pkcs11, asn1crypto). Hashgebunden in requirements-server.lock.
+python-pkcs11==0.10.1
+asn1crypto==1.5.1
