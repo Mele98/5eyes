@@ -9997,8 +9997,8 @@ function updateProjectionChartsFromSimulation(result){
     }
     charts.opt.update();
   }
-  // H9: IST-Linie auf IST-Horizont, verbesserte Linie nur mit gueltiger Strategie (ausgelagerter Teil).
-  renderIstProjectionChart(targetSeries,advisoryCurrentSeries,labels);
+  // H9/H-292: Cashflow-Schritt nur IST-Linie auf IST-Horizont (ausgelagerter Teil).
+  renderIstProjectionChart();
   if(charts.aaCurrent&&charts.aaCurrent.data&&charts.aaCurrent.data.datasets&&charts.aaCurrent.data.datasets.length>=1){
     charts.aaCurrent.data.labels=labels;
     charts.aaCurrent.data.datasets=charts.aaCurrent.data.datasets.slice(0,1);
@@ -11828,7 +11828,7 @@ function applyAllocationEngineResult(result){
     targetCagrBps:advisoryCagrBps,
     horizonLabel:projectionHorizonYearLabel(sim)
   });
-  renderIstStrategyOverview(result); // H9: verbesserte Situation nur mit gueltiger Strategie
+  renderIstWithoutStrategy(); // H-292: Cashflow-Schritt zeigt nur IST-Kennzahlen
   setText('aa-proj-p50-return',(fmtPct(Number(mc&&mc.target_annualized_return_p50_bps||0),1)));
   setText('aa-proj-current-p50-return',(fmtPct(Number(mc&&mc.current_annualized_return_p50_bps||0),1)));
   setText('aa-proj-runway-target',projectionRunwayLabel(mc&&mc.target_p50_series_rappen,mc&&mc.year_labels));

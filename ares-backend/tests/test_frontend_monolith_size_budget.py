@@ -360,6 +360,11 @@ H-291 (#1053): Code-Marke im Waehrungsbasis-Banner entfernt (Code bleibt in data
 ares-main-09.js auf den gemessenen Stand gesenkt 4907/286963 (auf der Integration).
 H-292 (#990, Owner 2026-12-21): SOLL-Quoten klappen nur noch ueber den Listener auf
 #at auf (doppeltes x-click entfernt); aa-chart.js auf der Integration gemessen 351/22608.
+H-292 (#1107, Owner 2026-12-21): Cashflow-Schritt ohne SOLL-Kurve und SOLL-Kennzahlen
+(Kacheln Verbessert/CAGR Zielpfad/Mehrwert und Zeile optimierte Renditen entfernt);
+K-22-Beschriftung istSollSeriesLabel entfaellt mangels SOLL-Linie. Auf der Integration
+gemessen: Monolith 3685/338812, ist-projection-gate.js 244/13257,
+ist-projection-basis.js 95/5190, ares-main-12.js 16334/897460 (alle gesenkt).
 """
 from __future__ import annotations
 
@@ -368,9 +373,9 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MONOLITH = REPO_ROOT / "ares-desktop" / "frontend" / "ares.html"
 
-MONOLITH_MAX_LINES = 3695
+MONOLITH_MAX_LINES = 3685
 TOLERANCE_LINES = 0
-MONOLITH_MAX_BYTES = 340503
+MONOLITH_MAX_BYTES = 338812
 TOLERANCE_BYTES = 0
 
 # Ausgelagerte Teile: Dateiname -> (max. Zeilen, max. Bytes LF-normalisiert).
@@ -388,13 +393,13 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-09.js": (4907, 286963),  # K-24: Anteilstext nach ist-projection-basis.js; H-287: Snapshot signiert
     "ares-main-10.js": (197, 10308),
     "ares-main-11.js": (29, 1531),
-    "ares-main-12.js": (16334, 897533),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
+    "ares-main-12.js": (16334, 897460),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
     "aa-chart.js": (351, 22608),
-    "ist-projection-gate.js": (373, 20611),  # K-22: SOLL-Linie nur "verbessert", wenn sie am Ende ueber IST liegt
+    "ist-projection-gate.js": (244, 13257),  # H-292: IST-only (SOLL-Kurve und K-22-Beschriftung entfallen)
     "session-boundary.js": (150, 7494),
-    "ist-projection-basis.js": (96, 5247),  # K-24: aresWealthShareText (aus main-09/12)
+    "ist-projection-basis.js": (95, 5190),  # K-24: aresWealthShareText (aus main-09/12)
     "unsaved-changes.js": (82, 4342),
     "goal-review-runtime.js": (1561, 83798),
     "client-compliance.js": (467, 29887),  # H-287: data-internal-block (+132 B, #1046 x #1051)
