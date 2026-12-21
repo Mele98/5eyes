@@ -30,6 +30,13 @@ bricht mit der Liste ab. Keine stille Abloesung, keine Zeile geht verloren.
 Idempotent: ein vorhandener gleichnamiger Index (z.B. die fruehere globale
 Definition) wird ersetzt, nicht doppelt angelegt.
 
+Downgrade (Codex H-297 / C297-02): stellt die fruehere Definition
+``ux_cma_one_current (assumption_set_name) WHERE is_current = 1 AND
+deleted_at IS NULL`` wieder her. Ist derselbe Name in mehreren Firmen bzw.
+global und in einer Firma aktuell (nach dieser Revision zulaessig), bricht er
+VOR jeder DDL mit der Liste ab; nichts geht verloren, kein ungeschuetzter
+Rueckweg.
+
 Revision ID: a8c4e1f7d2b9
 Revises: f4b8d2a6c9e3
 Create Date: 2026-12-20
@@ -104,6 +111,53 @@ def upgrade() -> None:
         )
 
 
+# Codex H-297 / C297-02: der Rueckweg darf nicht ungeschuetzt enden. Vor der
+# Revision schuetzte das SQLite-Rohschema (ares_schema.sql) mit EINER aktuellen
+# Version je Name ueber alle Firmen. Der Downgrade stellt genau diese
+# Altdefinition wieder her (auf beiden Dialekten: auf PostgreSQL gab es vorher
+# gar keinen Schutz, ein erfolgreicher Downgrade soll aber nie schutzlos sein).
+LEGACY_INDEX = ("ux_cma_one_current", ["assumption_set_name"], _LIVE)
+# Zulaessig nach dieser Revision, von der Altdefinition aber abgelehnt: derselbe
+# Name ist in mehreren Geltungsbereichen (Firmen bzw. global) aktuell.
+_LEGACY_CONFLICTS_SQL = (
+    "SELECT assumption_set_name, count(*) AS n FROM "
+    f"{TABLE} WHERE {_LIVE} GROUP BY assumption_set_name "
+    "HAVING count(*) > 1 ORDER BY 1 LIMIT 50"
+)
+
+
+def _downgrade_precheck(dialect: str) -> None:
+    """Vor jeder DDL: wuerde die Altdefinition zulaessige Daten ablehnen, bricht
+    der Downgrade verstaendlich ab. Keine Zeile wird geaendert, beide
+    Firmen-Indizes bleiben bestehen."""
+    bind = op.get_bind()
+    if dialect == "postgresql":
+        bind.execute(sa.text(f"SELECT set_config('{BYPASS_GUC}', 'on', true)"))
+    conflicts = bind.execute(sa.text(_LEGACY_CONFLICTS_SQL)).all()
+    if conflicts:
+        raise RuntimeError(
+            "K-26-CMA-Downgrade abgebrochen: die fruehere Eindeutigkeit (eine aktuelle "
+            "Version je Annahmensatz ueber alle Firmen) wuerde zulaessige Daten "
+            "ablehnen. Mehrfach aktuell (Name/Anzahl): "
+            + ", ".join(f"{name}/{int(n)}" for name, n in conflicts)
+            + ". Es wurde nichts geaendert (Indizes und Daten unveraendert). Fuer den "
+            "Rueckweg die Datenbank aus der Sicherung vor dem Upgrade wiederherstellen "
+            "oder je Name nur eine aktuelle Version belassen und erneut starten."
+        )
+
+
 def downgrade() -> None:
+    dialect = _dialect()
+    if not context.is_offline_mode():
+        _downgrade_precheck(dialect)
     for name, _columns, _where in reversed(INDEXES):
         op.drop_index(name, table_name=TABLE, if_exists=True)
+    name, columns, where = LEGACY_INDEX
+    op.create_index(
+        name,
+        TABLE,
+        columns,
+        unique=True,
+        sqlite_where=sa.text(where),
+        postgresql_where=sa.text(where),
+    )

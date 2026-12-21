@@ -156,7 +156,7 @@ def test_alembic_upgrade_creates_scoped_indexes_and_round_trips(tmp_path):
         command.upgrade(cfg, REVISION)
         _assert_expected_indexes(engine)
         command.downgrade(cfg, PREVIOUS)
-        assert _sqlite_indexes(engine) == {}
+        assert set(_sqlite_indexes(engine)) == {"ux_cma_one_current"}  # C297-02: Altschutz zurueck
         command.upgrade(cfg, "head")
         _assert_expected_indexes(engine)
         _assert_scope_semantics(engine)
@@ -202,6 +202,79 @@ def test_alembic_upgrade_fails_closed_on_duplicate_current_versions(tmp_path, te
         assert "firm-z" not in message
         assert _sqlite_indexes(engine) == {}
         assert _count(engine) == 3  # nichts geloescht, nichts abgeloest
+        with engine.connect() as conn:
+            assert conn.execute(text(f"SELECT count(*) FROM {TABLE} WHERE is_current = 1")).scalar() == 3
+    finally:
+        engine.dispose()
+
+
+# -- Downgrade (Codex H-297 / C297-02): kein ungeschuetzter Rueckweg ----------
+
+LEGACY = {"ux_cma_one_current": (["assumption_set_name"], LIVE)}
+
+
+def _alembic_version(engine) -> str:
+    with engine.connect() as conn:
+        return conn.execute(text("SELECT version_num FROM alembic_version")).scalar()
+
+
+def test_downgrade_restores_the_former_protection(tmp_path):
+    """upgrade -> downgrade: die fruehere Definition aus ares_schema.sql
+    (eine aktuelle Version je Name, ueber alle Firmen) greift wieder."""
+    from alembic import command
+
+    db_file = tmp_path / "alembic_down.db"
+    cfg = alembic_cfg(f"sqlite:///{db_file}")
+    command.upgrade(cfg, REVISION)
+    engine = _fk_off_engine(db_file)
+    try:
+        with engine.begin() as conn:
+            _insert(conn, "a-1", "Standard", "firm-a")
+            _insert(conn, "a-old", "Standard", "firm-a", current=0)
+            _insert(conn, "o-1", "Andere", None)
+        command.downgrade(cfg, PREVIOUS)
+        assert _alembic_version(engine) == PREVIOUS
+        found = _sqlite_indexes(engine)
+        assert {k: (c, _norm(w)) for k, (c, w) in found.items()} == {
+            k: (c, _norm(w)) for k, (c, w) in LEGACY.items()}
+        for row_id, tenant_id in (("g-2", None), ("a-2", "firm-a"), ("b-1", "firm-b")):
+            with pytest.raises(IntegrityError):
+                with engine.begin() as conn:
+                    _insert(conn, row_id, "Standard", tenant_id)
+        with engine.begin() as conn:  # abgeloest/geloescht bleiben ausserhalb
+            _insert(conn, "b-old", "Standard", "firm-b", current=0)
+            _insert(conn, "b-del", "Standard", "firm-b", deleted=NOW)
+        assert _count(engine) == 5
+        command.upgrade(cfg, "head")
+        _assert_expected_indexes(engine)
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.parametrize("scopes", [("firm-a", "firm-b"), (None, "firm-a")])
+def test_downgrade_aborts_before_ddl_when_the_former_index_would_reject_data(tmp_path, scopes):
+    """Nach der Revision zulaessig (gleicher Name in zwei Geltungsbereichen),
+    von der Altdefinition abgelehnt: Abbruch VOR jeder DDL, verstaendlich,
+    ohne Datenverlust; die Firmen-Indizes bleiben in Kraft."""
+    from alembic import command
+
+    db_file = tmp_path / "alembic_down_conflict.db"
+    cfg = alembic_cfg(f"sqlite:///{db_file}")
+    command.upgrade(cfg, REVISION)
+    engine = _fk_off_engine(db_file)
+    try:
+        with engine.begin() as conn:
+            for i, tenant_id in enumerate(scopes):
+                _insert(conn, f"s-{i}", "Standard", tenant_id)
+            _insert(conn, "o-1", "Einzeln", "firm-a")
+        with pytest.raises(RuntimeError) as caught:
+            command.downgrade(cfg, PREVIOUS)
+        message = str(caught.value)
+        assert "K-26-CMA-Downgrade abgebrochen" in message and "Standard/2" in message
+        assert "Einzeln" not in message and "nichts geaendert" in message
+        assert _alembic_version(engine) == REVISION
+        _assert_expected_indexes(engine)
+        assert _count(engine) == 3
         with engine.connect() as conn:
             assert conn.execute(text(f"SELECT count(*) FROM {TABLE} WHERE is_current = 1")).scalar() == 3
     finally:

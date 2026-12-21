@@ -17,7 +17,9 @@ Geprueft:
   abgeloeste und geloeschte Versionen liegen ausserhalb; der Fehler nennt den
   Indexnamen, den ``is_current_cma_name_violation`` auf 409 abbildet;
 * ein vorhandener gleichnamiger Index ueber alle Firmen wird ersetzt;
-* Downgrade entfernt beide Indizes, erneutes Upgrade ist gruen.
+* Downgrade stellt den frueheren Index (ueber alle Firmen) wieder her und
+  bricht vor DDL ab, wenn dieser zulaessige Daten ablehnen wuerde (C297-02);
+  erneutes Upgrade ist gruen.
 
 Fremdschluessel (users/tenants) werden fuer die Probezeilen per
 ``session_replication_role = replica`` ausgesetzt; Unique-Indizes gelten davon
@@ -163,8 +165,21 @@ def test_scoped_indexes_enforce_one_current_per_firm_and_round_trip(pg_schema):
     _cma(engine, "c-1", "Standard", "firm-c")  # neue Firma, gleicher Name: kein Konflikt
     assert _count(engine) == 6
 
+    # C297-02: die Altdefinition (ein aktueller Name ueber alle Firmen) wuerde
+    # diesen zulaessigen Bestand ablehnen -> Abbruch vor DDL, nichts geaendert.
+    with pytest.raises(RuntimeError, match="K-26-CMA-Downgrade abgebrochen.*Standard/4"):
+        command.downgrade(cfg, PREVIOUS)
+    assert set(_indexes(engine, schema)) == {GLOBAL_INDEX, TENANT_INDEX}
+    assert _count(engine) == 6
+    with engine.begin() as conn:
+        conn.execute(text("SET LOCAL session_replication_role = replica"))
+        conn.execute(text(f"DELETE FROM {TABLE} WHERE id IN ('a-1', 'b-1', 'c-1')"))
     command.downgrade(cfg, PREVIOUS)
-    assert _indexes(engine, schema) == {}
+    found = _indexes(engine, schema)
+    assert set(found) == {GLOBAL_INDEX}
+    assert "(assumption_set_name)" in found[GLOBAL_INDEX] and "tenant_id" not in found[GLOBAL_INDEX]
+    with pytest.raises(IntegrityError):  # frueherer Schutz greift wieder
+        _cma(engine, "a-9", "Standard", "firm-a")
     command.upgrade(cfg, "head")
     assert set(_indexes(engine, schema)) == {GLOBAL_INDEX, TENANT_INDEX}
 
