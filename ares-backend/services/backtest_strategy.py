@@ -1602,6 +1602,10 @@ def backtest_input_evidence(
             "risk_free_bps": result.get("risk_free_bps"),
             "strategy_fee_bps": result.get("strategy_fee_bps"),
             "benchmark_fee_bps": result.get("benchmark_fee_bps"),
+            # Kostenbasis (H-292 BT-02/D2): gleiche Kosten aus Vereinbarung bzw.
+            # freier Eingabe ergeben ein anderes PDF (netto/brutto).
+            "fee_basis": result.get("fee_basis"),
+            "benchmark_fee_basis": result.get("benchmark_fee_basis"),
             "soll_weights_bps": dict(result.get("soll_weights_bps") or {}),
             "benchmark_weights_bps": _weights(result.get("benchmark")),
             "benchmark_sub_asset_meta": {

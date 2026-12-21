@@ -75,7 +75,7 @@ def _seed(SF) -> str:
         for y in range(2015, 2021):
             for de in DE:
                 s.add(AssetClassAnnualReturn(id=str(uuid.uuid4()), year=y, asset_class=de,
-                                             return_bps=300 + y - 2015, source="test",
+                                             return_bps=300 + y - 2015, source="seed",
                                              created_at=t, updated_at=t))
         s.add(AssetClassFxHistory(id=str(uuid.uuid4()), currency="USD", price_date="2018-12-31",
                                   rate_to_chf_x10000=9800, source="t", created_at=t, updated_at=t))
@@ -167,7 +167,7 @@ def _seed_returns(db) -> None:
     for y in range(2016, 2021):
         for de in DE:
             db.add(AssetClassAnnualReturn(id=str(uuid.uuid4()), year=y, asset_class=de,
-                                          return_bps=250 + y - 2016, source="test",
+                                          return_bps=250 + y - 2016, source="seed",
                                           created_at=t, updated_at=t))
     db.commit()
 
@@ -328,3 +328,19 @@ def test_h294_pdf_marks_recalculation():
                         input_evidence_hash="ab" * 32, recalculation_note="Neuberechnung: X")
     texts = [str(getattr(f, "text", "")) for f in build_backtest_flowables(ctx, data)]
     assert any("Neuberechnung: X" in t for t in texts)
+
+
+def test_fingerprint_binds_fee_basis(sf):
+    """Vertrag mit der Engine (#1115, fee_basis): dieselben Kosten aus der
+    Gebuehrenvereinbarung bzw. aus freier Eingabe ergeben ein anderes PDF
+    (netto bzw. brutto) und muessen den Fingerabdruck aendern."""
+    from services.backtest_strategy import backtest_input_evidence
+
+    mid = _seed(sf)
+    base = dict(_run(sf, mid), strategy_fee_bps=100)
+    params = {"strategy_fee_bps": None}
+    with sf() as s:
+        agreed = backtest_input_evidence(s, dict(base, fee_basis="fee_agreement"), parameters=params)
+        typed = backtest_input_evidence(s, dict(base, fee_basis="user_input"), parameters=params)
+    assert agreed["input_evidence_hash"] != typed["input_evidence_hash"]
+    assert agreed["input_parameters_hash"] != typed["input_parameters_hash"]
