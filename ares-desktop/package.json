@@ -89,6 +89,7 @@
       "frontend/advisor-closing.js",
       "frontend/universe-readiness.js",
       "frontend/representation-form-check.js",
+      "frontend/kyc-compact.js",
       "frontend/twofa-reauth.js",
       "frontend/subapp-handoff.js",
       "frontend/trade-list-preview.js",
