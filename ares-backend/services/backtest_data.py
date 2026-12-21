@@ -324,6 +324,7 @@ def load_daily_returns_series(
     )
     by_class: dict[str, dict[str, int]] = {}
     bucket_currencies: dict[str, set[str]] = {}
+    first_seen: dict[str, dict[str, str]] = {}  # H-294 C294-05: Waehrung je Beobachtung
     for row in rows:
         bucket_en = ASSET_CLASS_DE_TO_EN.get(str(row.asset_class or "").strip())
         if not bucket_en:
@@ -335,10 +336,26 @@ def load_daily_returns_series(
         if close <= 0:
             continue
         by_class.setdefault(bucket_en, {})[str(row.price_date)] = close
-        bucket_currencies.setdefault(bucket_en, set()).add(str(getattr(row, "currency", "") or "").upper())
+        row_ccy = str(getattr(row, "currency", "") or "").upper()
+        bucket_currencies.setdefault(bucket_en, set()).add(row_ccy)
+        first_seen.setdefault(bucket_en, {}).setdefault(row_ccy, str(row.price_date))
 
     if not all(b in by_class and by_class[b] for b in BUCKETS):
         return (None, [], {})
+    # H-294 C294-05: Wechselt die Notierungswaehrung innerhalb einer Reihe, darf
+    # die letzte Waehrung nicht die ganze Reihe umetikettieren. Ohne
+    # ausdruecklichen Uebergang (Instrument-/Serienwechsel) wird gesperrt.
+    for b in BUCKETS:
+        known = sorted((c for c in bucket_currencies.get(b, set()) if c), key=lambda c: first_seen[b][c])
+        if len(known) > 1:
+            switches = ", ".join(f"{c} ab {first_seen[b][c]}" for c in known)
+            raise BacktestBlocked(
+                ReasonCode.BACKTEST_RETURN_CURRENCY_SWITCH,
+                f"Die Tageskurse {BUCKET_LABELS_DE[b]} wechseln die Notierungswährung ({switches}). "
+                "Ohne ausdrücklichen Übergang zwischen den Reihen ist keine Rendite über den "
+                "Wechsel berechenbar; der Backtest wird nicht gerechnet.",
+                extra={"series": b, "currencies": known},
+            )
     # Eine Reihe je Klasse hat genau eine bekannte Waehrung (sonst Ablehnung unten).
     bucket_currency = {
         b: (next(iter(c)) if len(c) == 1 else "") for b, c in bucket_currencies.items()
