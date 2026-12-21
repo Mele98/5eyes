@@ -31,115 +31,39 @@ Pipeline) — dieselbe Endpoint-Signatur, dann nur intern andere Datenquelle.
 from __future__ import annotations
 
 import math
-from bisect import bisect_right
 from typing import Any, Iterable, Mapping
 
 from sqlalchemy.orm import Session
 
 from datetime import date as Date
 
+from core.reason_codes import DomainError, ReasonCode
 from models.allocation import TargetAllocation
 from models.mandates import Mandate
-from models.snapshots import AssetClassAnnualReturn, AssetClassFxHistory, AssetClassPriceHistory
 from models.wealth import WealthPosition
+# H-292 BT-01: Datenquelle und Waehrungsumrechnung liegen in services.backtest_data;
+# die Namen bleiben hier importierbar (Aufrufer und Tests).
+from services.backtest_data import (  # noqa: F401
+    ASSET_CLASS_DE_TO_EN,
+    ASSET_CLASS_EN_TO_DE,
+    BUCKET_LABELS_DE,
+    BUCKETS,
+    CHF,
+    FX_YEAR_END_WINDOW_DAYS,
+    SEED_ANNUAL_RETURN_SOURCE,
+    BacktestBlocked,
+    convert_annual_returns,
+    currency_note,
+    load_annual_return_rows,
+    load_annual_returns_matrix,
+    load_daily_returns_series,
+    load_sub_asset_annual_returns_matrix,
+    model_accrual_note,
+)
 
 
-BUCKETS = ("equities", "bonds", "real_estate", "alternatives", "liquidity")
-
-# Annual-Returns-Tabelle nutzt deutsche Asset-Klassen-Namen; Engine + UI
-# verwenden englische Bucket-Keys.
-ASSET_CLASS_DE_TO_EN: dict[str, str] = {
-    "Aktien": "equities",
-    "Obligationen": "bonds",
-    "Immobilien": "real_estate",
-    "Alternative": "alternatives",
-    "Liquiditaet": "liquidity",
-}
-ASSET_CLASS_EN_TO_DE: dict[str, str] = {v: k for k, v in ASSET_CLASS_DE_TO_EN.items()}
-
-BUCKET_LABELS_DE = {
-    "equities": "Aktien",
-    "bonds": "Obligationen",
-    "real_estate": "Immobilien",
-    "alternatives": "Alternative Anlagen",
-    "liquidity": "Liquidität",
-}
-
-
-# ---------------------------------------------------------------------------
-# Datenquelle
-# ---------------------------------------------------------------------------
-
-
-def load_annual_returns_matrix(db: Session) -> dict[int, dict[str, int]]:
-    """Lädt die annual_returns-Tabelle und liefert {year: {bucket_en: bps}}.
-
-    Nur Jahre, in denen ALLE 5 Asset-Klassen gepflegt sind, werden
-    zurückgegeben. Unvollständige Jahre würden Phantom-Returns auf 0
-    bedeuten und das Bild verzerren.
-
-    Phase 3 Sub-Asset (2026-06-09): Filter sub_asset_class IS NULL, damit
-    Top-Level-Aggregate getrennt von Sub-Asset-Returns bleiben.
-    """
-    rows = (
-        db.query(AssetClassAnnualReturn)
-        .filter(AssetClassAnnualReturn.sub_asset_class.is_(None))
-        .order_by(AssetClassAnnualReturn.year, AssetClassAnnualReturn.asset_class)
-        .all()
-    )
-    by_year: dict[int, dict[str, int]] = {}
-    for row in rows:
-        bucket_en = ASSET_CLASS_DE_TO_EN.get(str(row.asset_class or "").strip())
-        if not bucket_en:
-            continue
-        try:
-            year = int(row.year)
-            bps = int(row.return_bps)
-        except (TypeError, ValueError):
-            continue
-        by_year.setdefault(year, {})[bucket_en] = bps
-    # Filter: nur vollständige Jahre (alle 5 Buckets vorhanden)
-    return {
-        y: m
-        for y, m in by_year.items()
-        if all(b in m for b in BUCKETS)
-    }
-
-
-# ---------------------------------------------------------------------------
-# Phase 3 Sub-Asset-Sprint (2026-06-09)
-# ---------------------------------------------------------------------------
-
-
-def load_sub_asset_annual_returns_matrix(db: Session) -> dict[int, dict[str, int]]:
-    """Laedt Sub-Asset-Annual-Returns -> {year: {sub_asset_key: bps}}.
-
-    Im Unterschied zu load_annual_returns_matrix:
-    - Filter sub_asset_class IS NOT NULL
-    - Liefert ALLE Jahre/Sub-Assets (kein 'vollstaendigkeits'-Filter, weil
-      Sub-Asset-Verfuegbarkeit historisch unterschiedlich ist - SMI ab
-      1988, EM ab 1988, Bonds ab 2007 etc.)
-    - Caller (compute_sub_asset_portfolio_returns) entscheidet pro
-      Benchmark welche Sub-Assets gebraucht sind und welche Jahre nutzbar.
-    """
-    rows = (
-        db.query(AssetClassAnnualReturn)
-        .filter(AssetClassAnnualReturn.sub_asset_class.isnot(None))
-        .order_by(AssetClassAnnualReturn.year, AssetClassAnnualReturn.sub_asset_class)
-        .all()
-    )
-    by_year: dict[int, dict[str, int]] = {}
-    for row in rows:
-        sub_key = str(row.sub_asset_class or "").strip()
-        if not sub_key:
-            continue
-        try:
-            year = int(row.year)
-            bps = int(row.return_bps)
-        except (TypeError, ValueError):
-            continue
-        by_year.setdefault(year, {})[sub_key] = bps
-    return by_year
+def _reference_currency(mandate: Mandate) -> str:
+    return str(getattr(mandate, "base_currency", None) or CHF).strip().upper() or CHF
 
 
 def _years_with_all_sub_assets(
@@ -554,143 +478,6 @@ def _float_year_label(d: Date) -> float:
     return d.year + (d.toordinal() - year_start.toordinal()) / days_in_year
 
 
-CHF = "CHF"
-
-
-def _load_fx_to_chf(db: Session, currencies: set[str]) -> dict[str, tuple[list[str], dict[str, float]]]:
-    """Lädt pro Währung die tägliche FX→CHF-Reihe. Returns
-    {ccy: (sorted_iso_dates, {iso_date: rate_to_chf})}. ISO-Datumsstrings
-    sortieren lexikografisch korrekt → bisect-tauglich für Forward-Fill."""
-    out: dict[str, tuple[list[str], dict[str, float]]] = {}
-    for ccy in currencies:
-        rows = (
-            db.query(AssetClassFxHistory)
-            .filter(AssetClassFxHistory.currency == ccy)
-            .order_by(AssetClassFxHistory.price_date)
-            .all()
-        )
-        rate_by_date: dict[str, float] = {}
-        for row in rows:
-            try:
-                rate = int(row.rate_to_chf_x10000) / 10000.0
-            except (TypeError, ValueError):
-                continue
-            if rate > 0:
-                rate_by_date[str(row.price_date)] = rate
-        if rate_by_date:
-            out[ccy] = (sorted(rate_by_date.keys()), rate_by_date)
-    return out
-
-
-def load_daily_returns_series(
-    db: Session,
-    start_year: int | None = None,
-    end_year: int | None = None,
-) -> tuple[Date | None, list[tuple[Date, dict[str, int]]], dict]:
-    """Lädt die tägliche EOD-Serie je Asset-Klasse, rechnet die Tagesrenditen
-    WÄHRUNGSKORREKT nach CHF um und liefert sie als bps.
-
-    Nur Handelstage, an denen ALLE 5 Asset-Klassen einen Kurs haben
-    (Kalender-Schnittmenge), gehen in den Pfad. CHF-Tagesrendite je Asset:
-        r_chf = (p_t/p_{t-1}) · (fx_t/fx_{t-1}) − 1
-    wobei fx der native→CHF-Kurs der Asset-Währung ist (Forward-Fill bei
-    FX-Lücken). CHF-Assets (oder ohne FX-Daten) laufen mit fx-Ratio 1.
-
-    Returns:
-        (anchor_date, series, fx_meta). fx_meta = {"converted": {bucket: ccy},
-        "unconverted": [ccy,...]} (Nicht-CHF-Währungen ohne FX-Daten — als CHF
-        approximiert). Leer (None, [], {}) wenn Daten unvollständig oder < 2 Tage.
-    """
-    rows = (
-        db.query(AssetClassPriceHistory)
-        .order_by(AssetClassPriceHistory.price_date)
-        .all()
-    )
-    by_class: dict[str, dict[str, int]] = {}
-    bucket_currency: dict[str, str] = {}
-    for row in rows:
-        bucket_en = ASSET_CLASS_DE_TO_EN.get(str(row.asset_class or "").strip())
-        if not bucket_en:
-            continue
-        try:
-            close = int(row.close_rappen)
-        except (TypeError, ValueError):
-            continue
-        if close <= 0:
-            continue
-        by_class.setdefault(bucket_en, {})[str(row.price_date)] = close
-        ccy = str(getattr(row, "currency", "") or "").upper()
-        if ccy:
-            bucket_currency[bucket_en] = ccy
-
-    if not all(b in by_class and by_class[b] for b in BUCKETS):
-        return (None, [], {})
-
-    common = set(by_class[BUCKETS[0]].keys())
-    for b in BUCKETS[1:]:
-        common &= set(by_class[b].keys())
-
-    dated: list[Date] = []
-    for ds in sorted(common):
-        try:
-            d = Date.fromisoformat(ds)
-        except ValueError:
-            continue
-        if start_year is not None and d.year < int(start_year):
-            continue
-        if end_year is not None and d.year > int(end_year):
-            continue
-        dated.append(d)
-
-    if len(dated) < 2:
-        return (None, [], {})
-
-    # FX-Reihen für alle benötigten Nicht-CHF-Währungen laden
-    needed_ccys = {c for c in bucket_currency.values() if c and c != CHF}
-    fx_series = _load_fx_to_chf(db, needed_ccys)
-    converted: dict[str, str] = {}
-    unconverted: set[str] = set()
-    for b in BUCKETS:
-        ccy = bucket_currency.get(b)
-        if ccy and ccy != CHF:
-            if ccy in fx_series:
-                converted[b] = ccy
-            else:
-                unconverted.add(ccy)
-
-    def _fx_at(ccy: str, d_iso: str) -> float | None:
-        dates, rate_by_date = fx_series[ccy]
-        idx = bisect_right(dates, d_iso) - 1  # letzter FX-Tag <= d_iso (Forward-Fill)
-        if idx < 0:
-            return None
-        return rate_by_date[dates[idx]]
-
-    anchor = dated[0]
-    series: list[tuple[Date, dict[str, int]]] = []
-    for i in range(1, len(dated)):
-        d_prev = dated[i - 1].isoformat()
-        d_cur = dated[i].isoformat()
-        ret_map: dict[str, int] = {}
-        for b in BUCKETS:
-            p_prev = by_class[b][d_prev]
-            p_cur = by_class[b][d_cur]
-            if p_prev <= 0:
-                ret_map[b] = 0
-                continue
-            fx_ratio = 1.0
-            ccy = converted.get(b)
-            if ccy:
-                fx_prev = _fx_at(ccy, d_prev)
-                fx_cur = _fx_at(ccy, d_cur)
-                if fx_prev and fx_cur and fx_prev > 0:
-                    fx_ratio = fx_cur / fx_prev
-            ret_map[b] = int(round(((p_cur / p_prev) * fx_ratio - 1.0) * 10000))
-        series.append((dated[i], ret_map))
-
-    fx_meta = {"converted": converted, "unconverted": sorted(unconverted)}
-    return (anchor, series, fx_meta)
-
-
 def compound_daily_path(
     initial_value_rappen: int,
     weights_bps: Mapping[str, int],
@@ -957,6 +744,19 @@ def _resolve_initial_value_rappen(db: Session, mandate: Mandate, ta: TargetAlloc
         )
         .all()
     )
+    # N-913-04 (K1-Nachtrag 1): nie eine nominale Summe ueber Waehrungen. Der
+    # Fallback (nur Alt-Allokationen ohne Snapshot) summiert ausschliesslich
+    # Positionen in der Mandatswaehrung; jede andere Waehrung sperrt typisiert
+    # (die strikte Umrechnung liegt im Generate-Pfad, der den Snapshot setzt).
+    base = str(getattr(mandate, "base_currency", None) or "CHF").upper()
+    foreign = sorted({str(getattr(r, "currency", None) or "").upper() for r in rows} - {base})
+    if foreign:
+        raise DomainError(
+            ReasonCode.CCX_FX_BASIS_MISMATCH,
+            "Der Backtest-Startwert ist ohne Strategie-Snapshot nicht ohne Umrechnung bestimmbar "
+            f"(Positionen in {', '.join(foreign) or 'unbekannter Waehrung'}). Bitte Strategie neu berechnen.",
+            extra={"currencies": foreign},
+        )
     return sum(int(getattr(r, "current_value_rappen", 0) or 0) for r in rows)
 
 
@@ -1113,6 +913,29 @@ def _build_sub_asset_path_views(
     return view
 
 
+def _blocked_result(
+    mandate: Mandate,
+    exc: DomainError,
+    *,
+    warnings: list[str],
+    resolution_used: str,
+    reference_currency: str,
+    available_years: Iterable[int] = (),
+) -> dict:
+    """Fail-closed-Ergebnis: keine Pfade, keine Kennzahlen, typisierter Grund."""
+    return {
+        "mandate_id": str(mandate.id),
+        "warnings": warnings + [exc.message],
+        "available_years": list(available_years),
+        "soll": None,
+        "benchmark": None,
+        "resolution_used": resolution_used,
+        "return_currency": reference_currency,
+        "blocked": exc.as_detail(),
+        "note": "",
+    }
+
+
 def _run_strategy_backtest(
     db: Session,
     mandate: Mandate,
@@ -1125,6 +948,7 @@ def _run_strategy_backtest(
     benchmark_fee_bps: int | None = None,
     benchmark_sub_weights_bps: Mapping[str, int] | None = None,
     projection_gate: Any = None,
+    production_mode: bool | None = None,
 ) -> dict:
     """Master-Service: führt den SOLL-Strategie-Backtest für das Mandat aus.
 
@@ -1147,6 +971,9 @@ def _run_strategy_backtest(
     """
     warnings: list[str] = []
     requested_resolution = "daily" if str(resolution).lower() == "daily" else "annual"
+    # H-292 BT-01 (D1): Referenzwaehrung = Mandatswaehrung; jede Renditereihe
+    # wird in sie umgerechnet (Waehrungsrisiko ungesichert).
+    ref = _reference_currency(mandate)
 
     ta = (
         db.query(TargetAllocation)
@@ -1203,7 +1030,14 @@ def _run_strategy_backtest(
 
     # --- Daily-Modus (U-P19): persistierte tägliche Serie, sonst Fallback ---
     if requested_resolution == "daily":
-        anchor, daily_series, fx_meta = load_daily_returns_series(db, start_year, end_year)
+        try:
+            anchor, daily_series, fx_meta = load_daily_returns_series(
+                db, start_year, end_year, reference_currency=ref,
+            )
+        except BacktestBlocked as exc:
+            return _blocked_result(
+                mandate, exc, warnings=warnings, resolution_used="daily", reference_currency=ref,
+            )
         if anchor is not None and daily_series:
             daily_years = sorted({anchor.year, *(d.year for d, _r in daily_series)})
             benchmark_norm = _normalize_benchmark_weights(benchmark_weights_bps)
@@ -1232,10 +1066,22 @@ def _run_strategy_backtest(
                 "warnings": warnings,
                 "resolution_used": "daily",
                 "fx_converted": fx_meta.get("converted", {}),
+                "return_currency": ref,
+                "return_basis": None,
+                "fx_conversion": {
+                    "method": "daily",
+                    "converted_currencies": sorted(set(fx_meta.get("converted", {}).values())),
+                    "hedged": False,
+                },
+                "currency_note": currency_note({
+                    "return_currency": ref,
+                    "converted_currencies": sorted(set(fx_meta.get("converted", {}).values())),
+                }),
                 "note": (
                     "Daily-Auflösung — tägliche EOD-Serie je Asset-Klasse aus "
                     "asset_class_price_history. Compounding täglich, Rebalancing jährlich. "
-                    "Renditen währungskorrekt nach CHF umgerechnet (asset_class_fx_history)."
+                    f"Renditen mit Tageskursen in {ref} umgerechnet (asset_class_fx_history), "
+                    "Währungsrisiko ungesichert."
                 ),
             }
         warnings.append(
@@ -1248,7 +1094,7 @@ def _run_strategy_backtest(
     # und liefern einen parallelen benchmark-Block. Die SOLL-Strategie bleibt
     # auf Top-Level (5 Buckets), weil TargetAllocation aktuell nur Top-Level-
     # Gewichte kennt. Sub-Asset-SOLL ist eine spaetere Sprint-Erweiterung.
-    matrix = load_annual_returns_matrix(db)
+    matrix = load_annual_return_rows(db, production_mode=production_mode)
     available_years_all = sorted(matrix.keys())
     if not available_years_all:
         return {
@@ -1275,7 +1121,19 @@ def _run_strategy_backtest(
             "resolution_used": "annual",
         }
 
-    years_data: list[tuple[int, dict[str, int]]] = [(y, matrix[y]) for y in years_in_range]
+    try:
+        years_data, fx_meta = convert_annual_returns(db, matrix, years_in_range, BUCKETS, ref)
+    except BacktestBlocked as exc:
+        return _blocked_result(
+            mandate, exc, warnings=warnings, resolution_used="annual",
+            reference_currency=ref, available_years=available_years_all,
+        )
+    # C297-05: modellierter Zinsertrag wird ausgewiesen, nie als Gesamtrendite.
+    bm_weights = _normalize_benchmark_weights(benchmark_weights_bps) or {}
+    accrual_weights = {k: max(soll_weights.get(k, 0), bm_weights.get(k, 0)) for k in BUCKETS}
+    accrual_note = model_accrual_note(fx_meta, accrual_weights)
+    if accrual_note:
+        warnings.append(accrual_note)
 
     # Bug-#8a (2026-06-07): Fee-Inputs sauberer Audit-Trail. None = 0 bps
     # (Brutto-Backtest, wie bisher). Clamp auf [0, 10000] passiert in
@@ -1299,8 +1157,9 @@ def _run_strategy_backtest(
     benchmark_sub_view = None
     sub_normalized = _normalize_sub_asset_weights(benchmark_sub_weights_bps)
     sub_benchmark_meta: dict | None = None
+    sub_benchmark_status: dict | None = None
     if sub_normalized is not None:
-        sub_matrix = load_sub_asset_annual_returns_matrix(db)
+        sub_matrix = load_annual_return_rows(db, production_mode=production_mode, sub_assets=True)
         sub_keys_used = list(sub_normalized.keys())
         sub_years_available = _years_with_all_sub_assets(sub_matrix, sub_keys_used)
         # Schnittmenge mit start_year/end_year
@@ -1309,6 +1168,7 @@ def _run_strategy_backtest(
             sub_years_in_range = [y for y in sub_years_in_range if y >= int(start_year)]
         if end_year is not None:
             sub_years_in_range = [y for y in sub_years_in_range if y <= int(end_year)]
+        sub_years_data = None
         if not sub_years_in_range:
             warnings.append(
                 f"Sub-Asset-Benchmark konnte nicht berechnet werden: keine vollstaendigen "
@@ -1316,10 +1176,19 @@ def _run_strategy_backtest(
                 f"Bitte Backfill via Admin > Sub-Asset-Backfill ausfuehren."
             )
         else:
-            sub_years_data = [
-                (y, {k: sub_matrix[y].get(k, 0) for k in sub_keys_used})
-                for y in sub_years_in_range
-            ]
+            try:
+                sub_years_data, sub_fx_meta = convert_annual_returns(
+                    db, sub_matrix, sub_years_in_range, sub_keys_used, ref,
+                )
+            except BacktestBlocked as exc:
+                # Fail-closed nur fuer den Sub-Asset-Vergleich: ohne Waehrung/Kurs
+                # kein Benchmark-Pfad, typisierter Grund im Ergebnis.
+                sub_benchmark_status = exc.as_detail()
+                warnings.append("Sub-Asset-Benchmark nicht berechnet: " + exc.message)
+        if sub_years_data is not None:
+            sub_accrual_note = model_accrual_note(sub_fx_meta, sub_normalized)
+            if sub_accrual_note:
+                warnings.append("Sub-Asset-Benchmark – " + sub_accrual_note)
             benchmark_sub_view = _build_sub_asset_path_views(
                 initial_value, sub_normalized, sub_years_data, risk_free_bps,
                 fee_bps_per_year=benchmark_fee_used,
@@ -1330,6 +1199,11 @@ def _run_strategy_backtest(
                 "available_years": sub_years_available,
                 "start_year": sub_years_in_range[0],
                 "end_year": sub_years_in_range[-1],
+                "return_currency": ref,
+                "return_basis": sub_fx_meta["return_basis"],
+                "return_basis_by_series": sub_fx_meta["return_basis_by_series"],
+                "model_accrual_series": sub_fx_meta["model_accrual_series"],
+                "converted_currencies": sub_fx_meta["converted_currencies"],
             }
 
     return {
@@ -1346,11 +1220,25 @@ def _run_strategy_backtest(
         "benchmark": benchmark_view,
         "benchmark_sub_asset": benchmark_sub_view,
         "benchmark_sub_asset_meta": sub_benchmark_meta,
+        "benchmark_sub_asset_status": sub_benchmark_status,
         "warnings": warnings,
         "resolution_used": "annual",
+        "return_currency": ref,
+        "return_basis": fx_meta["return_basis"],
+        "return_basis_by_series": fx_meta["return_basis_by_series"],
+        "model_accrual_series": fx_meta["model_accrual_series"],
+        "fx_conversion": {
+            "method": "year_end",
+            "source_currencies": fx_meta["source_currencies"],
+            "converted_currencies": fx_meta["converted_currencies"],
+            "hedged": False,
+        },
+        "currency_note": currency_note(fx_meta),
         "note": (
             "Jahres-Auflösung — historische Jahresrenditen pro Asset-Klasse aus "
-            "admin/system/annual-returns. Für tägliche Auflösung (Intra-Jahr-Drawdown) "
+            "admin/system/annual-returns, mit Wechselkursen per Jahresende in "
+            f"{ref} umgerechnet (Währungsrisiko ungesichert). "
+            "Für tägliche Auflösung (Intra-Jahr-Drawdown) "
             "asset_class_price_history befüllen und resolution=daily wählen. "
             "Bug-#8a: Jahres-Fees (TER+Beratungs-/Depotgebühren) werden geometrisch "
             "vom Pfad abgezogen; bei Strategy-Fee>0 ist zusätzlich der Brutto-Pfad "
@@ -1371,6 +1259,7 @@ def run_strategy_backtest(
     benchmark_fee_bps: int | None = None,
     benchmark_sub_weights_bps: Mapping[str, int] | None = None,
     projection_gate: Any = None,
+    production_mode: bool | None = None,
 ) -> dict:
     """Oeffentlicher Einstieg; siehe ``_run_strategy_backtest``.
 
@@ -1387,6 +1276,7 @@ def run_strategy_backtest(
         benchmark_fee_bps=benchmark_fee_bps,
         benchmark_sub_weights_bps=benchmark_sub_weights_bps,
         projection_gate=projection_gate,
+        production_mode=production_mode,
     )
     if projection_gate is not None:
         result["projection_gate"] = projection_gate.to_payload()
