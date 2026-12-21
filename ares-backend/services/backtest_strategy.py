@@ -620,6 +620,39 @@ def compound_daily_path(
     }
 
 
+# H-294 C294-06: Toleranzen fuer «vollstaendig beobachtetes Kalenderjahr»
+# (wie BT-08: Beginn bis 10. Januar, Ende ab 20. Dezember; Feiertage am Rand).
+YEAR_START_MAX_FRAC = 10 / 365
+YEAR_END_MIN_FRAC = 353 / 365
+
+
+def _calendar_year_returns(
+    wealth_path: list[tuple[float, int]],
+) -> tuple[list[tuple[int, int]], list[dict]]:
+    """(vollstaendige Jahre [(jahr, rendite_bps)], Teilperioden [{year,
+    return_bps, from_label, to_label}]). Basis eines Jahres ist die letzte
+    Beobachtung davor (Ankertag oder Vorjahresende)."""
+    by_year: dict[int, list[tuple[float, int]]] = {}
+    for label, value in wealth_path[1:]:
+        by_year.setdefault(int(math.floor(float(label))), []).append((float(label), int(value)))
+    yearly: list[tuple[int, int]] = []
+    partial: list[dict] = []
+    prev_label, prev_val = float(wealth_path[0][0]), int(wealth_path[0][1])
+    for yr in sorted(by_year):
+        end_label, end_val = by_year[yr][-1]
+        if prev_val > 0:
+            ret = int(round((end_val - prev_val) / prev_val * 10000))
+            start_ok = yr - 1 + YEAR_END_MIN_FRAC <= prev_label <= yr + YEAR_START_MAX_FRAC
+            end_ok = end_label >= yr + YEAR_END_MIN_FRAC
+            if start_ok and end_ok:
+                yearly.append((yr, ret))
+            else:
+                partial.append({"year": yr, "return_bps": ret,
+                                "from_label": round(prev_label, 4), "to_label": round(end_label, 4)})
+        prev_label, prev_val = end_label, end_val
+    return yearly, partial
+
+
 def compute_metrics_daily(
     wealth_path_rappen: list[tuple[float, int]],
     period_returns_bps: list[int],
@@ -674,17 +707,11 @@ def compute_metrics_daily(
             max_dd = max(max_dd, (peak - int(value)) / peak)
     max_dd_bps = int(round(max_dd * 10000))
 
-    # Year-End-Aggregation für Jahres-Returns
-    year_end: dict[int, int] = {}
-    for label, value in wealth_path_rappen:
-        year_end[int(label)] = int(value)
-    yearly: list[tuple[int, int]] = []  # (year, return_bps)
-    prev_val = start_value
-    for yr in sorted(year_end.keys()):
-        ye = year_end[yr]
-        if prev_val > 0:
-            yearly.append((yr, int(round((ye - prev_val) / prev_val * 10000))))
-        prev_val = ye
+    # H-294 C294-06: Jahresrenditen nur fuer VOLLSTAENDIG beobachtete
+    # Kalenderjahre (Basis spaetestens Anfang Januar bzw. Ende Vorjahr, letzte
+    # Beobachtung ab ~20. Dezember). Der Ankertag ist Basis, keine Jahresrendite;
+    # Teilperioden stehen gesondert in partial_periods.
+    yearly, partial_periods = _calendar_year_returns(wealth_path_rappen)
 
     if yearly:
         best = max(yearly, key=lambda t: t[1])
@@ -692,7 +719,7 @@ def compute_metrics_daily(
         positive = sum(1 for _y, r in yearly if r > 0)
         negative = sum(1 for _y, r in yearly if r < 0)
         years_count = len(yearly)
-        win_rate_x100 = int(round(positive / years_count * 10000)) if years_count else 0
+        win_rate_x100 = int(round(positive / years_count * 10000))
         best_year_bps, best_year_label = best[1], best[0]
         worst_year_bps, worst_year_label = worst[1], worst[0]
     else:
@@ -719,6 +746,7 @@ def compute_metrics_daily(
         "years_count": years_count,
         "positive_years": positive,
         "negative_years": negative,
+        "partial_periods": partial_periods,
     }, n)
 
 

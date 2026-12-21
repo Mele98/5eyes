@@ -694,8 +694,11 @@ def test_daily_downsampling_caps_path_points(session_factory):
     assert len(wp) <= MAX_PATH_POINTS
     assert len(dd) <= MAX_PATH_POINTS
     assert len(wp) >= 2
-    # Metriken auf Vollpfad: 2 Kalenderjahre abgedeckt
-    assert result["soll"]["rebalanced"]["metrics"]["years_count"] >= 2
+    # Metriken auf Vollpfad: 2020 voll, 2021 (Jan-Mai) als Teilperiode
+    # (H-294 C294-06: Teiljahre zaehlen nicht als Jahresrendite).
+    m = result["soll"]["rebalanced"]["metrics"]
+    assert m["years_count"] == 1
+    assert [p["year"] for p in m["partial_periods"]] == [2021]
 
 
 def test_daily_rebalance_is_active_not_noop(session_factory):
