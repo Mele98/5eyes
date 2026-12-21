@@ -355,8 +355,10 @@ def test_single_alembic_head_is_h8_revision():
     # K1 (Property-Gate): 63332bb56098 haengt an b3f1c9d2e4a7 (Integration H12+K1).
     # H-179 L2/L3: c7e1a9d3f5b2 (Vertragsschicht) haengt an 74e3e973ea09 (CCX-P5b).
     # CCX-P5 (Platz CCX_P5_REV): c2546c196134 haengt an 63332bb56098.
-    assert heads == ["b7e2c4a9d1f6"]  # H-292 BT-12 Renditeprovenienz hinter H-226 B2c Register der Schluesselversionen hinter H-226 B8 Worker-Fencing hinter H-226 B6 Importauftraege hinter H-226 B7 Ereignis-Outbox hinter H-226 B5f PG-002 hinter H-226 B5c Feldhoheit/Sync-Ledger hinter H-226 B5a Integrationskernel hinter H-226 B3a OIDC hinter H-226 B4b Rate-Limit hinter H-226 B4a Machine Principals hinter H-226 B2 KEK-Umschlag hinter C-H225-03 hinter H-222 Seed-BIGINT hinter H-208-Haertung hinter H-206 hinter C-COMP-02 V2 hinter C-COMP-02 hinter K3 hinter L2d hinter L2c hinter H-179 hinter CCX-P5b hinter CCX-P5
+    assert heads == ["c5a8e3f2b7d4"]  # H-292 BT-18 Zinsreihen-Quarantaene hinter H-292 BT-11 Renditeschluessel hinter H-292 BT-12 Renditeprovenienz hinter H-226 B2c Register der Schluesselversionen hinter H-226 B8 Worker-Fencing hinter H-226 B6 Importauftraege hinter H-226 B7 Ereignis-Outbox hinter H-226 B5f PG-002 hinter H-226 B5c Feldhoheit/Sync-Ledger hinter H-226 B5a Integrationskernel hinter H-226 B3a OIDC hinter H-226 B4b Rate-Limit hinter H-226 B4a Machine Principals hinter H-226 B2 KEK-Umschlag hinter C-H225-03 hinter H-222 Seed-BIGINT hinter H-208-Haertung hinter H-206 hinter C-COMP-02 V2 hinter C-COMP-02 hinter K3 hinter L2d hinter L2c hinter H-179 hinter CCX-P5b hinter CCX-P5
     chain = [
+        ("c5a8e3f2b7d4", "f1d6b3a8c2e5"),
+        ("f1d6b3a8c2e5", "b7e2c4a9d1f6"),
         ("b7e2c4a9d1f6", "f4b8d2a6c9e3"),
         ("f4b8d2a6c9e3", "0160355f4282"),
         ("0160355f4282", "c8e2f6a4b9d3"),
