@@ -4161,16 +4161,8 @@ function btRender(data){
       ? ['equities','bonds','real_estate','alternatives','liquidity']
           .map(function(b){ return fmtPct(soll[b], 0); }).join(' / ')
       : 'ausgeblendet';
-    // Bug-#8a UI: Netto-Anzeige bei Kosten
-    var stratFee = parseInt(data.strategy_fee_bps || 0, 10);
-    var bmFee = parseInt(data.benchmark_fee_bps || 0, 10);
-    var feeNote = '';
-    if(stratFee > 0 || bmFee > 0){
-      var parts = [];
-      if(stratFee > 0) parts.push('Strategie ' + fmtPct(-stratFee, 2));
-      if(bmFee > 0) parts.push('Benchmark ' + fmtPct(-bmFee, 2));
-      feeNote = ' · <b>Netto p.a.</b> (' + parts.join(', ') + ')';
-    }
+    // H-292 BT-07: Pflichthinweise vom Server (gleicher Text wie im PDF)
+    var feeNote = (data.required_notices || []).map(function(n){ return '<br>' + escapeHtml(n.text); }).join('');
     // H-292 BT-04: Bezeichnung aus dem Benchmark-Kontext (gleich wie im PDF)
     var bmCtx = data.benchmark_context || {};
     var bmNote = '';

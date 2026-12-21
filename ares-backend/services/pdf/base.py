@@ -632,6 +632,12 @@ class BacktestData:
     # (services/backtest_context.py) und die tatsaechlich verwendete Aufloesung.
     benchmark_context: Mapping[str, object] | None = None
     resolution_used: str = "annual"
+    # H-292 BT-07 (D5): Grundlage der Pflichthinweise
+    # (services/backtest_notices.py). Ohne Beleg der Umrechnung bzw. der
+    # Gebuehrenvereinbarung nennt das PDF «ohne Umrechnung» bzw. «vor Gebühren».
+    return_currency: str | None = None
+    converted_currencies: Sequence[str] = field(default_factory=tuple)
+    fee_basis: str | None = None
 
 
 @runtime_checkable

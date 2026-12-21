@@ -1443,4 +1443,11 @@ def run_strategy_backtest(
     from services.backtest_context import benchmark_context_from_result
 
     result["benchmark_context"] = benchmark_context_from_result(result).to_payload()
+    # H-292 BT-07 (D5): Pflichthinweise (simuliert, Kosten, Waehrung,
+    # Aufloesung, Basis des maximalen Verlusts) -- gleicher Text wie im PDF.
+    from services.backtest_notices import required_notices_for_result
+
+    result["required_notices"] = required_notices_for_result(
+        result, currency=str(getattr(mandate, "base_currency", None) or "CHF"),
+    )
     return result

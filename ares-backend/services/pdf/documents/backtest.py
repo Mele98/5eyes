@@ -98,6 +98,14 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
         + '</font>',
         styles["small_muted"],
     ))
+    flowables.append(Spacer(1, 1.5 * mm))
+    # H-292 BT-07 (D5): Pflichthinweise direkt unter der Meta-Zeile.
+    flowables.append(Paragraph(
+        f'<font name="{FONT_DEFAULT}" size="8.5" color="#475569">'
+        + ' '.join(_esc(n["text"]) for n in _notices(ctx, data))
+        + '</font>',
+        styles["small_muted"],
+    ))
     flowables.append(Spacer(1, 3 * mm))
 
     if soll_hidden:
@@ -205,9 +213,10 @@ def _build_appendix_flowables(ctx, data: BacktestData, styles, advisory_label) -
     method_para = (
         f'<font name="{FONT_DEFAULT}" size="9.5" color="#334155">'
         f'Der Backtest wendet die Gewichte der empfohlenen SOLL-Strategie je '
-        f'Anlageklasse auf historische Jahresrenditen an. Die Jahresrenditen stammen '
-        f'aus öffentlich verfügbaren Marktdaten repräsentativer Indizes (Gesamtrendite '
-        f'in US-Dollar). Das Startkapital entspricht dem Beratungsvermögen der '
+        f'Anlageklasse auf historische Renditen an. Die Renditen stammen '
+        f'aus öffentlich verfügbaren Marktdaten repräsentativer Indizes; '
+        f'Währung, Auflösung und Kostenbasis nennen die Hinweise auf der '
+        f'Hauptseite. Das Startkapital entspricht dem Beratungsvermögen der '
         f'Strategie. Berechnung: Kaufen und Halten mit jährlicher Rückführung auf die '
         f'SOLL-Quote zum Jahresende. Cashflows, Spar- und Bezugspläne werden nicht '
         f'berücksichtigt — der Backtest zeigt die reine Wertentwicklung der '
@@ -231,6 +240,19 @@ def _build_appendix_flowables(ctx, data: BacktestData, styles, advisory_label) -
 
 
 # ===== Helpers =====
+
+
+def _notices(ctx, data: BacktestData) -> list[dict]:
+    from services.backtest_notices import required_notices
+
+    return required_notices(
+        currency=ctx.base_currency,
+        resolution_used=data.resolution_used,
+        strategy_fee_bps=data.strategy_fee_bps,
+        fee_basis=data.fee_basis,
+        return_currency=data.return_currency,
+        converted_currencies=data.converted_currencies,
+    )
 
 
 def _benchmark_summary(data: BacktestData) -> str | None:
