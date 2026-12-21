@@ -152,6 +152,7 @@ from services.backtest_strategy import (
     parse_sub_asset_benchmark_query as _parse_sub_asset_benchmark_query,
     run_strategy_backtest,
 )
+from services.house_matrix_benchmark import resolve_house_matrix_reference
 from services.report_projection_gate import (
     apply_publication_freshness,
     publication_freshness,
@@ -1817,6 +1818,15 @@ def get_strategy_backtest(
     sub_benchmark = _parse_sub_asset_benchmark_query(benchmark_sub_assets)
     # MC-CONTEXT-001: derselbe Gate-Entscheid wie der Advisory-Report --
     # bei stale/blocked kein Soll-Backtest, Benchmark-Historie bleibt.
+    # H-292 BT-09 / D3: ohne Wahl die Hausmatrix-Referenz des Risikoprofils.
+    # H-294 (D3): die verbindliche Referenz wird immer bestimmt; eine freie
+    # Wahl ist explorativ und ersetzt sie nicht.
+    reference = note = binding = None
+    hm_weights, hm_reference, hm_note = resolve_house_matrix_reference(db, mandate)
+    if not benchmark and not sub_benchmark:
+        benchmark, reference, note = hm_weights, hm_reference, hm_note
+    else:
+        binding = hm_reference
     return run_strategy_backtest(
         db,
         mandate,
@@ -1829,6 +1839,9 @@ def get_strategy_backtest(
         benchmark_sub_weights_bps=sub_benchmark,
         projection_gate=resolve_current_allocation_projection_gate(db, mandate),
         production_mode=settings.production_mode,
+        benchmark_reference=reference,
+        benchmark_note=note,
+        binding_reference=binding,
     )
 
 
