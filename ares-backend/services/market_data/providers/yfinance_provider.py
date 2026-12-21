@@ -50,6 +50,21 @@ class YFinanceProvider(MarketDataProvider):
             self._yf = yf
         return self._yf
 
+    def is_healthy(self) -> bool:
+        """H-292: Yahoo weist Abrufe ohne Browser-TLS-Impersonation ab
+        ("Too Many Requests"). yfinance >= 1.0 nutzt dafuer curl_cffi und faellt
+        STILL auf plain requests zurueck, wenn curl_cffi fehlt (z.B. nicht in
+        die EXE gepackt). Dann waere jeder Kurs leer -- deshalb fail-closed:
+        ohne aktives curl_cffi-Backend ist der Provider nicht gesund und der
+        Aggregator meldet das bzw. faellt auf den naechsten Provider zurueck.
+        """
+        try:
+            self._yfinance()
+            from yfinance import _http as yf_http  # type: ignore[import-not-found]
+        except Exception:  # noqa: BLE001 - fehlende/alte Bibliothek = ungesund
+            return False
+        return bool(getattr(yf_http, "HAS_CURL_CFFI", False))
+
     # ------------------------------------------------------------------ #
     def _ticker_obj(self, symbol: str, exchange: str | None = None):
         yf = self._yfinance()
@@ -179,7 +194,22 @@ class YFinanceProvider(MarketDataProvider):
     # ------------------------------------------------------------------ #
     @staticmethod
     def _currency_from_ticker(ticker: Any) -> str:
-        """Best-effort Waehrung aus ticker.info / ticker.fast_info."""
+        """Best-effort Waehrung aus den Kursmetadaten / ticker.fast_info / ticker.info.
+
+        H-292: yfinance 1.x liefert die Waehrung mit jeder Kursabfrage in den
+        History-Metadaten (``get_history_metadata``) -- ohne Zusatzabruf und
+        ohne das dort als veraltet markierte ``fast_info``. fast_info/info
+        bleiben Rueckfall (aeltere Bibliothek, Mocks).
+        """
+        try:
+            getter = getattr(ticker, "get_history_metadata", None)
+            meta = getter() if callable(getter) else None
+            # yfinance 1.x: HistoryMetadata (Mapping, kein dict)
+            cur = meta.get("currency") if hasattr(meta, "get") else None
+            if isinstance(cur, str) and cur.strip():
+                return str(cur).upper()
+        except Exception:  # noqa: BLE001
+            pass
         try:
             fast = getattr(ticker, "fast_info", None)
             if fast is not None:
