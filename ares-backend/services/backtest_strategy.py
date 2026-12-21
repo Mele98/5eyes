@@ -31,13 +31,18 @@ Pipeline) — dieselbe Endpoint-Signatur, dann nur intern andere Datenquelle.
 from __future__ import annotations
 
 import math
+import sys
 from bisect import bisect_right
 from typing import Any, Iterable, Mapping
 
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from datetime import date as Date
 
+from core.evidence import SCHEME_V1_STR_DEFAULT, evidence_hash
+from core.reason_codes import DomainError, ReasonCode
+from core.risk_parameter_set import ReferenceDataPackageMissing
 from models.allocation import TargetAllocation
 from models.mandates import Mandate
 from models.snapshots import AssetClassAnnualReturn, AssetClassFxHistory, AssetClassPriceHistory
@@ -71,7 +76,9 @@ BUCKET_LABELS_DE = {
 # ---------------------------------------------------------------------------
 
 
-def load_annual_returns_matrix(db: Session) -> dict[int, dict[str, int]]:
+def load_annual_returns_matrix(
+    db: Session, *, production_mode: bool | None = None,
+) -> dict[int, dict[str, int]]:
     """Lädt die annual_returns-Tabelle und liefert {year: {bucket_en: bps}}.
 
     Nur Jahre, in denen ALLE 5 Asset-Klassen gepflegt sind, werden
@@ -80,13 +87,17 @@ def load_annual_returns_matrix(db: Session) -> dict[int, dict[str, int]]:
 
     Phase 3 Sub-Asset (2026-06-09): Filter sub_asset_class IS NULL, damit
     Top-Level-Aggregate getrennt von Sub-Asset-Returns bleiben.
+
+    N-935R-03 (ROL-b): in Produktion/EXE zaehlen Zeilen mit ``source='seed'``
+    (Start-Seeding des Quellbetriebs, keine freigegebenen Daten) nie -- auch
+    nicht aus einer uebernommenen Bestands-DB.
     """
-    rows = (
-        db.query(AssetClassAnnualReturn)
-        .filter(AssetClassAnnualReturn.sub_asset_class.is_(None))
-        .order_by(AssetClassAnnualReturn.year, AssetClassAnnualReturn.asset_class)
-        .all()
-    )
+    if production_mode is None:
+        production_mode = bool(getattr(sys, "frozen", False))
+    query = db.query(AssetClassAnnualReturn).filter(AssetClassAnnualReturn.sub_asset_class.is_(None))
+    if production_mode:
+        query = query.filter(_released_annual_return_source())
+    rows = query.order_by(AssetClassAnnualReturn.year, AssetClassAnnualReturn.asset_class).all()
     by_year: dict[int, dict[str, int]] = {}
     for row in rows:
         bucket_en = ASSET_CLASS_DE_TO_EN.get(str(row.asset_class or "").strip())
@@ -99,11 +110,23 @@ def load_annual_returns_matrix(db: Session) -> dict[int, dict[str, int]]:
             continue
         by_year.setdefault(year, {})[bucket_en] = bps
     # Filter: nur vollständige Jahre (alle 5 Buckets vorhanden)
-    return {
+    complete = {
         y: m
         for y, m in by_year.items()
         if all(b in m for b in BUCKETS)
     }
+    # N-935-05 (H-187): in Produktion bzw. der gepackten EXE gibt es kein
+    # Start-Seeding der Jahresrenditen; ohne freigegebene Daten typisierte
+    # Ablehnung (REFERENCE_DATA_PACKAGE_MISSING, 409) statt eines leeren Backtests.
+    # ``production_mode`` reicht der Aufrufer herein (``settings.production_mode``);
+    # ohne Angabe gilt die gepackte EXE (``sys.frozen``) immer als Produktion.
+    if not complete and production_mode:
+        raise ReferenceDataPackageMissing(
+            "Es fehlen freigegebene historische Jahresrenditen (Backtest). Die installierte "
+            "Version legt keine Referenzdaten automatisch an; sie kommen nur aus einem "
+            "freigegebenen Paket."
+        )
+    return complete
 
 
 # ---------------------------------------------------------------------------
@@ -111,7 +134,18 @@ def load_annual_returns_matrix(db: Session) -> dict[int, dict[str, int]]:
 # ---------------------------------------------------------------------------
 
 
-def load_sub_asset_annual_returns_matrix(db: Session) -> dict[int, dict[str, int]]:
+SEED_ANNUAL_RETURN_SOURCE = "seed"
+
+
+def _released_annual_return_source():
+    """N-935R-03: Filter "nicht aus dem Start-Seeding" (NULL-Quelle zaehlt
+    als nicht geseedet, wie bisher manuell erfasste Zeilen)."""
+    return (AssetClassAnnualReturn.source.is_(None)) | (AssetClassAnnualReturn.source != SEED_ANNUAL_RETURN_SOURCE)
+
+
+def load_sub_asset_annual_returns_matrix(
+    db: Session, *, production_mode: bool | None = None,
+) -> dict[int, dict[str, int]]:
     """Laedt Sub-Asset-Annual-Returns -> {year: {sub_asset_key: bps}}.
 
     Im Unterschied zu load_annual_returns_matrix:
@@ -121,13 +155,14 @@ def load_sub_asset_annual_returns_matrix(db: Session) -> dict[int, dict[str, int
       1988, EM ab 1988, Bonds ab 2007 etc.)
     - Caller (compute_sub_asset_portfolio_returns) entscheidet pro
       Benchmark welche Sub-Assets gebraucht sind und welche Jahre nutzbar.
+    - N-935R-03: in Produktion/EXE ohne ``source='seed'``-Zeilen.
     """
-    rows = (
-        db.query(AssetClassAnnualReturn)
-        .filter(AssetClassAnnualReturn.sub_asset_class.isnot(None))
-        .order_by(AssetClassAnnualReturn.year, AssetClassAnnualReturn.sub_asset_class)
-        .all()
-    )
+    if production_mode is None:
+        production_mode = bool(getattr(sys, "frozen", False))
+    query = db.query(AssetClassAnnualReturn).filter(AssetClassAnnualReturn.sub_asset_class.isnot(None))
+    if production_mode:
+        query = query.filter(_released_annual_return_source())
+    rows = query.order_by(AssetClassAnnualReturn.year, AssetClassAnnualReturn.sub_asset_class).all()
     by_year: dict[int, dict[str, int]] = {}
     for row in rows:
         sub_key = str(row.sub_asset_class or "").strip()
@@ -957,6 +992,19 @@ def _resolve_initial_value_rappen(db: Session, mandate: Mandate, ta: TargetAlloc
         )
         .all()
     )
+    # N-913-04 (K1-Nachtrag 1): nie eine nominale Summe ueber Waehrungen. Der
+    # Fallback (nur Alt-Allokationen ohne Snapshot) summiert ausschliesslich
+    # Positionen in der Mandatswaehrung; jede andere Waehrung sperrt typisiert
+    # (die strikte Umrechnung liegt im Generate-Pfad, der den Snapshot setzt).
+    base = str(getattr(mandate, "base_currency", None) or "CHF").upper()
+    foreign = sorted({str(getattr(r, "currency", None) or "").upper() for r in rows} - {base})
+    if foreign:
+        raise DomainError(
+            ReasonCode.CCX_FX_BASIS_MISMATCH,
+            "Der Backtest-Startwert ist ohne Strategie-Snapshot nicht ohne Umrechnung bestimmbar "
+            f"(Positionen in {', '.join(foreign) or 'unbekannter Waehrung'}). Bitte Strategie neu berechnen.",
+            extra={"currencies": foreign},
+        )
     return sum(int(getattr(r, "current_value_rappen", 0) or 0) for r in rows)
 
 
@@ -1125,6 +1173,7 @@ def _run_strategy_backtest(
     benchmark_fee_bps: int | None = None,
     benchmark_sub_weights_bps: Mapping[str, int] | None = None,
     projection_gate: Any = None,
+    production_mode: bool | None = None,
 ) -> dict:
     """Master-Service: führt den SOLL-Strategie-Backtest für das Mandat aus.
 
@@ -1248,7 +1297,7 @@ def _run_strategy_backtest(
     # und liefern einen parallelen benchmark-Block. Die SOLL-Strategie bleibt
     # auf Top-Level (5 Buckets), weil TargetAllocation aktuell nur Top-Level-
     # Gewichte kennt. Sub-Asset-SOLL ist eine spaetere Sprint-Erweiterung.
-    matrix = load_annual_returns_matrix(db)
+    matrix = load_annual_returns_matrix(db, production_mode=production_mode)
     available_years_all = sorted(matrix.keys())
     if not available_years_all:
         return {
@@ -1300,7 +1349,7 @@ def _run_strategy_backtest(
     sub_normalized = _normalize_sub_asset_weights(benchmark_sub_weights_bps)
     sub_benchmark_meta: dict | None = None
     if sub_normalized is not None:
-        sub_matrix = load_sub_asset_annual_returns_matrix(db)
+        sub_matrix = load_sub_asset_annual_returns_matrix(db, production_mode=production_mode)
         sub_keys_used = list(sub_normalized.keys())
         sub_years_available = _years_with_all_sub_assets(sub_matrix, sub_keys_used)
         # Schnittmenge mit start_year/end_year
@@ -1371,6 +1420,7 @@ def run_strategy_backtest(
     benchmark_fee_bps: int | None = None,
     benchmark_sub_weights_bps: Mapping[str, int] | None = None,
     projection_gate: Any = None,
+    production_mode: bool | None = None,
 ) -> dict:
     """Oeffentlicher Einstieg; siehe ``_run_strategy_backtest``.
 
@@ -1387,7 +1437,199 @@ def run_strategy_backtest(
         benchmark_fee_bps=benchmark_fee_bps,
         benchmark_sub_weights_bps=benchmark_sub_weights_bps,
         projection_gate=projection_gate,
+        production_mode=production_mode,
     )
     if projection_gate is not None:
         result["projection_gate"] = projection_gate.to_payload()
+    # H-292 BT-16 / D10: Fingerabdruck der Eingaben (Parameter, Gewichte,
+    # Datenzeilen mit Version, FX-Kurse) -- jedes Ergebnis ist nachstellbar.
+    result.update(backtest_input_evidence(db, result, parameters={
+        "start_year": start_year,
+        "end_year": end_year,
+        "resolution": resolution,
+        "strategy_fee_bps": strategy_fee_bps,
+        "benchmark_fee_bps": benchmark_fee_bps,
+        "benchmark_weights_bps": dict(benchmark_weights_bps) if benchmark_weights_bps else None,
+        "benchmark_sub_weights_bps": (
+            dict(benchmark_sub_weights_bps) if benchmark_sub_weights_bps else None
+        ),
+        "production_mode": production_mode,
+        "projection_hidden": bool(projection_gate is not None and projection_gate.is_hidden),
+    }))
     return result
+
+# ---------------------------------------------------------------------------
+# H-292 BT-16: Eingangs-Fingerabdruck (hier statt eigenem Modul, damit keine
+# neue Modulkante entsteht -- Architektur-Ratsche)
+# ---------------------------------------------------------------------------
+# H-292 BT-16 / Entscheid D10: Eingangs-Fingerabdruck des Strategie-Backtests.
+#
+# Ein ausgehaendigter Backtest muss nachstellbar sein. Das Ergebnis traegt
+# deshalb einen SHA-256 ueber die kanonische Form seiner Eingaben:
+#
+# * Parameter (angefragt und verwendet: Zeitraum, Aufloesung, Kosten,
+#   Benchmark-Eingaben, Produktionsmodus),
+# * Gewichte (Soll, Benchmark, Sub-Asset-Benchmark), Startkapital, risikofreier
+#   Satz,
+# * die Datenzeilen des verwendeten Zeitraums MIT ihrer Version (Quelle und
+#   ``updated_at``; Waehrung/Renditebasis, sobald die Spalten bestehen):
+#   Jahresrenditen (Top-Level und gewaehlte Sub-Assets), im Tagesmodus die
+#   Kurszeilen, und die FX-Kurse des Zeitraums.
+#
+# Eine still ueberschriebene Datenzeile aendert damit den Fingerabdruck; ein
+# archiviertes Backtest-PDF (``routers/pdf_reports.get_backtest_pdf``) bindet
+# ihn ueber seinen Inhalts-Hash.
+#
+# Das Schema des Payloads (``BACKTEST_INPUT_EVIDENCE_KIND``) ist ein Vertrag:
+# ein neues Format bekommt eine neue Kennung, ein bestehendes wird nie
+# umdefiniert.
+# H-294 (D10): v2 bindet zusaetzlich die Methodenversion und liefert einen
+# getrennten Parameter-Hash (Datenkorrektur vs. andere Eingaben).
+# v3 (22.12.): + Kostenbasis (fee_basis/benchmark_fee_basis, Vertrag mit der
+# Engine H-292 BT-02/D2) -- neues Format, neue Kennung.
+BACKTEST_INPUT_EVIDENCE_KIND = "ares.backtest.input.v3"
+BACKTEST_METHOD_VERSION = "ares.backtest.method.2026-12-21"
+BACKTEST_INPUT_EVIDENCE_HASH_SCHEME = SCHEME_V1_STR_DEFAULT  # Inventar: test_core_evidence_byte_equality
+
+# Spalten, die das Daten-Schema-Paket (H-292 BT-01/BT-12) ergaenzt; vorher
+# fehlen sie und gehen als None ein.
+_OPTIONAL_RETURN_COLUMNS = ("return_currency", "return_basis")
+
+
+def _year(value: Any) -> int | None:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _annual_rows(db: Session, start: int, end: int, sub_keys: list[str]) -> list[list]:
+    sub_filter = AssetClassAnnualReturn.sub_asset_class.is_(None)
+    if sub_keys:
+        sub_filter = or_(sub_filter, AssetClassAnnualReturn.sub_asset_class.in_(sub_keys))
+    rows = (
+        db.query(AssetClassAnnualReturn)
+        .filter(AssetClassAnnualReturn.year >= start, AssetClassAnnualReturn.year <= end)
+        .filter(sub_filter)
+        .all()
+    )
+    out = [
+        [int(r.year), str(r.asset_class or ""), r.sub_asset_class, int(r.return_bps),
+         r.source, r.updated_at, *(getattr(r, c, None) for c in _OPTIONAL_RETURN_COLUMNS)]
+        for r in rows
+    ]
+    return sorted(out, key=lambda x: [str(v) for v in x])
+
+
+def _price_rows(db: Session, start_date: str, end_date: str) -> list[list]:
+    rows = (
+        db.query(AssetClassPriceHistory)
+        .filter(AssetClassPriceHistory.price_date >= start_date,
+                AssetClassPriceHistory.price_date <= end_date)
+        .all()
+    )
+    out = [
+        [str(r.asset_class or ""), str(r.price_date), int(r.close_rappen), r.currency,
+         r.source, r.updated_at]
+        for r in rows
+    ]
+    return sorted(out, key=lambda x: [str(v) for v in x])
+
+
+def _fx_rows(db: Session, start_date: str, end_date: str) -> list[list]:
+    rows = (
+        db.query(AssetClassFxHistory)
+        .filter(AssetClassFxHistory.price_date >= start_date,
+                AssetClassFxHistory.price_date <= end_date)
+        .all()
+    )
+    out = [
+        [str(r.currency or ""), str(r.price_date), int(r.rate_to_chf_x10000), r.source, r.updated_at]
+        for r in rows
+    ]
+    return sorted(out, key=lambda x: [str(v) for v in x])
+
+
+def _weights(view: Any) -> Any:
+    if isinstance(view, Mapping):
+        return dict(view.get("weights_bps") or {}) or None
+    return None
+
+
+def backtest_input_evidence(
+    db: Session,
+    result: Mapping[str, Any],
+    *,
+    parameters: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Liefert ``{"input_evidence_hash": <sha256>, "input_evidence": {...}}``.
+
+    ``parameters`` sind die Eingaben des Aufrufers (unveraendert);
+    ``result`` das Backtest-Ergebnis (verwendete Werte). Rein lesend.
+    """
+    start = _year(result.get("start_year"))
+    end = _year(result.get("end_year"))
+    resolution_used = str(result.get("resolution_used") or "")
+    sub_meta = result.get("benchmark_sub_asset_meta") or {}
+    sub_keys = sorted(str(k) for k in (sub_meta.get("sub_asset_keys") or []))
+    # Sub-Asset-Benchmark kann eigene Jahre haben -> Fenster ueber beide.
+    sub_start = _year(sub_meta.get("start_year"))
+    sub_end = _year(sub_meta.get("end_year"))
+    starts = [y for y in (start, sub_start) if y is not None]
+    ends = [y for y in (end, sub_end) if y is not None]
+
+    annual: list[list] = []
+    prices: list[list] = []
+    fx: list[list] = []
+    if starts and ends:
+        lo, hi = min(starts), max(ends)
+        annual = _annual_rows(db, lo, hi, sub_keys)
+        # Ankerjahr (Vorjahresende) gehoert zum Zeitraum: Jahres- und
+        # Tagesrenditen rechnen ab dem letzten Wert des Vorjahres.
+        window = (f"{lo - 1:04d}-01-01", f"{hi:04d}-12-31")
+        if resolution_used == "daily":
+            prices = _price_rows(db, *window)
+        fx = _fx_rows(db, *window)
+
+    payload = {
+        "kind": BACKTEST_INPUT_EVIDENCE_KIND,
+        "method_version": BACKTEST_METHOD_VERSION,
+        "mandate_id": str(result.get("mandate_id") or ""),
+        "parameters": {k: parameters[k] for k in sorted(parameters)},
+        "used": {
+            "start_year": start,
+            "end_year": end,
+            "resolution_used": resolution_used,
+            "initial_value_rappen": result.get("initial_value_rappen"),
+            "risk_free_bps": result.get("risk_free_bps"),
+            "strategy_fee_bps": result.get("strategy_fee_bps"),
+            "benchmark_fee_bps": result.get("benchmark_fee_bps"),
+            # Kostenbasis (H-292 BT-02/D2): gleiche Kosten aus Vereinbarung bzw.
+            # freier Eingabe ergeben ein anderes PDF (netto/brutto).
+            "fee_basis": result.get("fee_basis"),
+            "benchmark_fee_basis": result.get("benchmark_fee_basis"),
+            "soll_weights_bps": dict(result.get("soll_weights_bps") or {}),
+            "benchmark_weights_bps": _weights(result.get("benchmark")),
+            "benchmark_sub_asset_meta": {
+                "sub_asset_keys": sub_keys,
+                "sub_weights_bps": dict(sub_meta.get("sub_weights_bps") or {}),
+                "start_year": sub_start,
+                "end_year": sub_end,
+            } if sub_meta else None,
+        },
+        "data": {"annual_returns": annual, "daily_prices": prices, "fx_rates": fx},
+    }
+    without_data = {k: v for k, v in payload.items() if k != "data"}
+    return {
+        "input_evidence_hash": evidence_hash(payload, scheme=SCHEME_V1_STR_DEFAULT),
+        # H-294 (D10): gleiche Parameter, anderer Daten-Hash = Datenkorrektur.
+        "input_parameters_hash": evidence_hash(without_data, scheme=SCHEME_V1_STR_DEFAULT),
+        "input_evidence": {
+            "kind": BACKTEST_INPUT_EVIDENCE_KIND,
+            "method_version": BACKTEST_METHOD_VERSION,
+            "hash_scheme": BACKTEST_INPUT_EVIDENCE_HASH_SCHEME,
+            "annual_return_rows": len(annual),
+            "daily_price_rows": len(prices),
+            "fx_rate_rows": len(fx),
+        },
+    }
