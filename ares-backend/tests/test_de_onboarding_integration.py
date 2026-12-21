@@ -605,7 +605,7 @@ def test_full_de_mandate_flow_data_derived_then_committee_approved_via_router(cl
 def test_router_compute_candidate_then_approve_then_get_current(client, session_factory):
     roles = _seed_pm_and_advisor_users(session_factory, tenant_id="main", suffix="router1")
 
-    def _fake_compute(db, jurisdiction, as_of_date, *, created_by_user_id):
+    def _fake_compute(db, jurisdiction, as_of_date, *, created_by_user_id, fred_api_key=None):
         now = _now()
         cma = CapitalMarketAssumption(
             id="cma-router-de-1", assumption_set_name="DE-router-test", version=1,
@@ -666,7 +666,7 @@ def test_router_compute_candidate_then_approve_then_get_current(client, session_
 def test_role_gate_end_to_end_advisor_forbidden_pm_allowed(client, session_factory):
     roles = _seed_pm_and_advisor_users(session_factory, tenant_id="main", suffix="role1")
 
-    def _fake_compute(db, jurisdiction, as_of_date, *, created_by_user_id):
+    def _fake_compute(db, jurisdiction, as_of_date, *, created_by_user_id, fred_api_key=None):
         now = _now()
         cma = CapitalMarketAssumption(
             id="cma-role-de-1", assumption_set_name="DE-role-test", version=1,

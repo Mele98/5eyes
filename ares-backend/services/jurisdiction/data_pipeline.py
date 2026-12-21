@@ -36,7 +36,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import uuid
 from datetime import date as Date
 from datetime import datetime, timedelta, timezone
@@ -149,10 +148,15 @@ _KGV_HORIZON_YEARS = 10  # strategischer SAA-Horizont (analog Sprint-7-Doku)
 _LOOKBACK_DAYS = 30
 
 
-def _build_fred_provider() -> FREDMacroProvider:
+def _build_fred_provider(api_key: str | None = None) -> FREDMacroProvider:
     """Factory fuer den FRED-Provider (in Tests via monkeypatch ersetzbar,
-    analog zum Mock-Session-Muster in tests/test_market_data_macro.py)."""
-    return FREDMacroProvider(api_key=os.environ.get("FRED_API_KEY"))
+    analog zum Mock-Session-Muster in tests/test_market_data_macro.py).
+
+    H-292: Der Schluessel kommt vom Aufrufer (Router: ``settings.fred_api_key``,
+    dieselbe Quelle wie die Admin-Uebersicht, inkl. ``.env``) -- kein eigener
+    Zugriff auf die Prozessumgebung mehr, sonst meldet die Admin-Sicht
+    "konfiguriert" und die Berechnung "fehlt"."""
+    return FREDMacroProvider(api_key=api_key)
 
 
 def _build_ecb_provider() -> ECBMacroProvider:
@@ -200,7 +204,9 @@ class YieldCurvePoint(tuple):
         )
 
 
-def fetch_yield_curve_for_jurisdiction(jurisdiction: str) -> list[YieldCurvePoint]:
+def fetch_yield_curve_for_jurisdiction(
+    jurisdiction: str, *, fred_api_key: str | None = None,
+) -> list[YieldCurvePoint]:
     """Holt eine echte Zinskurve (Maturity in Jahren, Yield in bps) fuer eine
     Jurisdiktion ueber FRED oder ECB (siehe _YIELD_CURVE_REGISTRY fuer die je
     Jurisdiktion konfigurierte, echte oeffentliche Serie).
@@ -228,7 +234,7 @@ def fetch_yield_curve_for_jurisdiction(jurisdiction: str) -> list[YieldCurvePoin
     window_start = today - timedelta(days=_LOOKBACK_DAYS)
 
     if provider_name == "fred":
-        provider = _build_fred_provider()
+        provider = _build_fred_provider(api_key=fred_api_key)
     elif provider_name == "ecb":
         provider = _build_ecb_provider()
     else:  # pragma: no cover - Registry-interne Konsistenz, nicht von aussen erreichbar
@@ -344,6 +350,7 @@ def compute_cma_candidate_for_jurisdiction(
     as_of_date: str,
     *,
     created_by_user_id: str,
+    fred_api_key: str | None = None,
 ) -> CapitalMarketAssumption:
     """Orchestriert fetch_yield_curve_for_jurisdiction() +
     fetch_equity_pe_proxy_for_jurisdiction() zu einem NEUEN, INAKTIVEN
@@ -381,7 +388,7 @@ def compute_cma_candidate_for_jurisdiction(
     key = (jurisdiction or "").strip().upper()
     as_of = Date.fromisoformat(as_of_date)
 
-    yield_points = fetch_yield_curve_for_jurisdiction(key)
+    yield_points = fetch_yield_curve_for_jurisdiction(key, fred_api_key=fred_api_key)
     provider_name, series_registry = _YIELD_CURVE_REGISTRY[key]
 
     maturities = np.array([m for m, _ in yield_points], dtype=np.float64)

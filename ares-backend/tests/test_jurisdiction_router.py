@@ -335,7 +335,7 @@ def test_compute_candidate_advisor_forbidden(client, session_factory):
 def test_compute_candidate_success_portfolio_management(client, session_factory, monkeypatch):
     from models.allocation import CapitalMarketAssumption
 
-    def _fake_compute(db, jurisdiction, as_of_date, *, created_by_user_id):
+    def _fake_compute(db, jurisdiction, as_of_date, *, created_by_user_id, fred_api_key=None):
         now = _now()
         cma = CapitalMarketAssumption(
             id="cma-de-fake-1", assumption_set_name="DE-fake", version=1,
@@ -365,7 +365,7 @@ def test_compute_candidate_success_portfolio_management(client, session_factory,
 def test_compute_candidate_admin_also_allowed(client, session_factory, monkeypatch):
     from models.allocation import CapitalMarketAssumption
 
-    def _fake_compute(db, jurisdiction, as_of_date, *, created_by_user_id):
+    def _fake_compute(db, jurisdiction, as_of_date, *, created_by_user_id, fred_api_key=None):
         now = _now()
         cma = CapitalMarketAssumption(
             id="cma-de-fake-2", assumption_set_name="DE-fake-2", version=1,
@@ -389,7 +389,7 @@ def test_compute_candidate_admin_also_allowed(client, session_factory, monkeypat
 
 
 def test_compute_candidate_no_yield_curve_source_returns_400_not_500(client, session_factory, monkeypatch):
-    def _boom(db, jurisdiction, as_of_date, *, created_by_user_id):
+    def _boom(db, jurisdiction, as_of_date, *, created_by_user_id, fred_api_key=None):
         raise NoYieldCurveSourceConfiguredError(f"Keine Zinskurven-Quelle fuer {jurisdiction}")
 
     monkeypatch.setattr(jurisdiction_router_module, "compute_cma_candidate_for_jurisdiction", _boom)
@@ -405,7 +405,7 @@ def test_compute_candidate_no_yield_curve_source_returns_400_not_500(client, ses
 
 
 def test_compute_candidate_insufficient_yield_curve_data_returns_400(client, session_factory, monkeypatch):
-    def _boom(db, jurisdiction, as_of_date, *, created_by_user_id):
+    def _boom(db, jurisdiction, as_of_date, *, created_by_user_id, fred_api_key=None):
         raise InsufficientYieldCurveDataError("Nur 1 von 5 Punkten erhalten")
 
     monkeypatch.setattr(jurisdiction_router_module, "compute_cma_candidate_for_jurisdiction", _boom)

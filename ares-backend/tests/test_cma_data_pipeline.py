@@ -88,7 +88,7 @@ def test_fetch_yield_curve_de_uses_ecb_provider_with_full_data(monkeypatch):
 def test_fetch_yield_curve_us_uses_fred_provider(monkeypatch):
     series_codes = [c for _, c in dp._YIELD_CURVE_REGISTRY["US"][1]]
     provider = _full_curve_provider(series_codes, [4.0, 4.1, 4.2, 4.3, 4.4, 4.5])
-    monkeypatch.setattr(dp, "_build_fred_provider", lambda: provider)
+    monkeypatch.setattr(dp, "_build_fred_provider", lambda api_key=None: provider)
     points = dp.fetch_yield_curve_for_jurisdiction("us")  # case-insensitive
     assert len(points) == 6
     assert points[-1] == (30.0, 450)
