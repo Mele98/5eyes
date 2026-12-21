@@ -354,6 +354,21 @@ def _excess_return_sharpe_x100(
     return int(round(mean / sd * math.sqrt(periods_per_year) * 100))
 
 
+# H-294 C294-02: gespeicherte Definitionsversion der Sharpe-Ratio.
+SHARPE_DEFINITION_VERSION = "mean_excess_over_sd_v2"
+
+
+def _risk_free_per_period(
+    risk_free_bps: int | float | Sequence[int], n: int, periods_per_year: int,
+) -> list[float]:
+    """Satz je Periode: eine Folge bleibt (historisch, BT-05); ein konstanter
+    Jahressatz wird geometrisch auf die Periode umgerechnet."""
+    if not isinstance(risk_free_bps, (int, float)):
+        return [float(x) for x in risk_free_bps]
+    per = ((1.0 + float(risk_free_bps) / 10000.0) ** (1.0 / periods_per_year) - 1.0) * 10000.0
+    return [per] * n
+
+
 def compute_metrics(
     wealth_path_rappen: list[tuple[int, int]],
     annual_returns_bps: list[int],
@@ -411,14 +426,11 @@ def compute_metrics(
     else:
         vol_bps = 0
 
-    # Sharpe (annualisiert)
-    if not isinstance(risk_free_bps, (int, float)):
-        sharpe_x100 = _excess_return_sharpe_x100(annual_returns_bps, risk_free_bps, 1)
-    elif vol_bps > 0:
-        sharpe = (cagr_bps - int(risk_free_bps)) / vol_bps
-        sharpe_x100 = int(round(sharpe * 100))
-    else:
-        sharpe_x100 = 0
+    # Sharpe (annualisiert). H-294 C294-02: auch mit konstantem Satz Mittelwert
+    # und Streuung DERSELBEN periodischen Ueberrenditen (nicht CAGR / Vol).
+    sharpe_x100 = _excess_return_sharpe_x100(
+        annual_returns_bps, _risk_free_per_period(risk_free_bps, n_years, 1), 1,
+    )
 
     # Max-Drawdown über den Wealth-Pfad
     peak = 0
@@ -631,11 +643,10 @@ def compute_metrics_daily(
     else:
         vol_bps = 0
 
-    if not isinstance(risk_free_bps, (int, float)):
-        # BT-05: Tages-Ueberrenditen gegen die Liquiditaetsrendite desselben Tages.
-        sharpe_x100 = _excess_return_sharpe_x100(period_returns_bps, risk_free_bps, periods_per_year)
-    else:
-        sharpe_x100 = int(round((cagr_bps - int(risk_free_bps)) / vol_bps * 100)) if vol_bps > 0 else 0
+    # BT-05 / H-294 C294-02: Tages-Ueberrenditen gegen den Satz derselben Periode.
+    sharpe_x100 = _excess_return_sharpe_x100(
+        period_returns_bps, _risk_free_per_period(risk_free_bps, n, periods_per_year), periods_per_year,
+    )
 
     # Max-Drawdown über täglichen Pfad
     peak = 0
@@ -1043,6 +1054,7 @@ def _finalize_period(
 # BT-05: Methode des Sharpe-Ratio im Ergebnis (App/PDF nennen sie).
 _RISK_FREE_CONTEXT = {
     "risk_free_basis": "historical_liquidity_same_period",
+    "sharpe_definition_version": SHARPE_DEFINITION_VERSION,
     "sharpe_method": (
         "Sharpe-Ratio = Mittelwert der Überrenditen gegenüber der historischen "
         "Liquiditätsrendite derselben Periode, geteilt durch deren Standardabweichung "
