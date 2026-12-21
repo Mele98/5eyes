@@ -13,6 +13,12 @@ Methodik:
   adjusted_close wenn vorhanden (Total Return inkl. Dividenden), sonst
   close.
 - Annual Return = (price_y / price_{y-1}) - 1, persistiert als bps.
+- H-292 BT-12: Jede Zeile traegt ``return_currency`` und ``return_basis``.
+  Ohne bereinigten Kurs an beiden Jahresenden ist die Rendite eine
+  Kursrendite ohne Dividenden: ``return_basis='PR'`` und Quelle
+  ``backfill:<Symbol>:price_return``. Gemischte Basis (ein Ende bereinigt,
+  das andere nicht) ist kein Renditevergleich und wird abgelehnt. Ohne
+  bekannte Waehrung der Reihe wird nichts geschrieben.
 
 Idempotenz: existierende (year, asset_class) Rows werden überschrieben
 wenn overwrite=True (Default). Bei overwrite=False werden bestehende
@@ -27,14 +33,26 @@ import logging
 from datetime import date as Date
 from datetime import datetime
 from decimal import Decimal
-from typing import Mapping
+from typing import TYPE_CHECKING, Mapping
 from uuid import uuid4
 
 from sqlalchemy.orm import Session
 
 from models.snapshots import AssetClassAnnualReturn
-from services.market_data.aggregator import MarketDataAggregator
 from services.market_data.exceptions import MarketDataError
+from services.market_data.return_provenance import (  # noqa: F401 - Datenschicht-API (Re-Export)
+    DEFAULT_PROXY_CURRENCY,
+    KNOWN_RETURN_CURRENCIES,
+    PRICE_RETURN_SOURCE_SUFFIX,
+    RETURN_BASIS_PR,
+    RETURN_BASIS_TR,
+    RETURN_BASIS_VALUES,
+    normalize_basis,
+    normalize_currency,
+)
+
+if TYPE_CHECKING:  # nur Typannotation
+    from services.market_data.aggregator import MarketDataAggregator
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +70,30 @@ DEFAULT_SYMBOL_MAP: dict[str, str] = {
 }
 
 
+def _year_end_bars(bars: list, years: list[int]) -> dict[int, object]:
+    """Letzte verfügbare Bar je Jahr (Years ohne Bar fehlen im Output)."""
+    # Sortiere bars by date aufsteigend — yfinance liefert i.d.R. sortiert,
+    # aber defensiv.
+    sorted_bars = sorted(bars, key=lambda b: b.date)
+    wanted = set(years)
+    result: dict[int, object] = {}
+    for bar in sorted_bars:
+        if bar.date.year in wanted:
+            result[bar.date.year] = bar
+    return result
+
+
+def _bar_price(bar) -> tuple[Decimal | None, bool]:
+    """(Preis, bereinigt?) -- adjusted_close (Total Return) bevorzugt."""
+    adjusted = getattr(bar, "adjusted_close", None)
+    if adjusted is not None:
+        return (Decimal(adjusted), True)
+    close = getattr(bar, "close", None)
+    if close is None:
+        return (None, False)
+    return (Decimal(close), False)
+
+
 def _year_end_prices(
     bars: list,
     years: list[int],
@@ -61,23 +103,24 @@ def _year_end_prices(
     Bevorzugt adjusted_close (Total Return inkl. Dividenden) wenn vorhanden,
     sonst close. Years die keine Bar im Datensatz haben fehlen im Output.
     """
-    # Sortiere bars by date aufsteigend — yfinance liefert i.d.R. sortiert,
-    # aber defensiv.
-    sorted_bars = sorted(bars, key=lambda b: b.date)
     result: dict[int, Decimal] = {}
-    for year in years:
-        # Letzte Bar mit date.year == year
-        last_bar = None
-        for bar in sorted_bars:
-            if bar.date.year == year:
-                last_bar = bar
-        if last_bar is None:
-            continue
-        price = last_bar.adjusted_close if last_bar.adjusted_close is not None else last_bar.close
-        if price is None:
-            continue
-        result[year] = Decimal(price)
+    for year, bar in _year_end_bars(bars, years).items():
+        price, _adjusted = _bar_price(bar)
+        if price is not None:
+            result[year] = price
     return result
+
+
+def _series_currency(symbol: str, bars: list) -> str | None:
+    """Waehrung der Proxy-Reihe: bekannte Standard-Proxys, sonst die
+    einheitliche Provider-Angabe der Bars; sonst None (fail-closed)."""
+    known = DEFAULT_PROXY_CURRENCY.get(symbol)
+    if known:
+        return known
+    currencies = {normalize_currency(getattr(bar, "currency", None)) for bar in bars}
+    if len(currencies) == 1:
+        return next(iter(currencies))
+    return None
 
 
 def _compute_annual_return_bps(price_curr: Decimal, price_prev: Decimal) -> int | None:
@@ -99,14 +142,27 @@ def _upsert_annual_return(
     return_bps: int,
     source: str,
     overwrite: bool,
+    return_currency: str | None = None,
+    return_basis: str | None = None,
 ) -> tuple[bool, str]:
     """Schreibt einen Annual-Return-Eintrag. Returns (was_written, action)
     wobei action ∈ {'created', 'updated', 'skipped_exists'}.
+
+    H-292 BT-12: Waehrung und Renditebasis gehoeren zum Wert und werden mit
+    ihm geschrieben (beim Ueberschreiben ersetzt, nie vom Vorwert geerbt).
     """
     now = datetime.utcnow().isoformat()
+    # H-292 BT-10: nur die Top-Level-Zeile (sub_asset_class IS NULL) ist
+    # gemeint. Ohne Filter traf das Update eine Sub-Asset-Zeile derselben
+    # Klasse (z. B. Aktien_CH_Large) und ueberschrieb sie; die Top-Level-Zeile
+    # entstand nie, das Jahr galt als unvollstaendig.
     existing = (
         db.query(AssetClassAnnualReturn)
-        .filter_by(year=year, asset_class=asset_class)
+        .filter(
+            AssetClassAnnualReturn.year == year,
+            AssetClassAnnualReturn.asset_class == asset_class,
+            AssetClassAnnualReturn.sub_asset_class.is_(None),
+        )
         .first()
     )
     if existing:
@@ -114,6 +170,8 @@ def _upsert_annual_return(
             return (False, "skipped_exists")
         existing.return_bps = return_bps
         existing.source = source
+        existing.return_currency = return_currency
+        existing.return_basis = return_basis
         existing.updated_at = now
         return (True, "updated")
     db.add(AssetClassAnnualReturn(
@@ -122,6 +180,8 @@ def _upsert_annual_return(
         asset_class=asset_class,
         return_bps=return_bps,
         source=source,
+        return_currency=return_currency,
+        return_basis=return_basis,
         created_at=now,
         updated_at=now,
     ))
@@ -197,12 +257,26 @@ def backfill_annual_returns(
             })
             continue
 
-        year_end_prices = _year_end_prices(bars, years_to_fetch)
-        source_label = f"backfill:{symbol}"
+        currency = _series_currency(symbol, bars)
+        if currency is None:
+            errors.append({
+                "asset_class": asset_class,
+                "symbol": symbol,
+                "reason": "Währung der Reihe unbekannt oder uneinheitlich; nichts gespeichert.",
+            })
+            continue
+        year_end_bars = _year_end_bars(bars, years_to_fetch)
+        year_end_prices: dict[int, tuple[Decimal, bool]] = {}
+        for bar_year, bar in year_end_bars.items():
+            price, adjusted = _bar_price(bar)
+            if price is not None:
+                year_end_prices[bar_year] = (price, adjusted)
 
         for year in range(from_year, to_year + 1):
-            price_curr = year_end_prices.get(year)
-            price_prev = year_end_prices.get(year - 1)
+            point_curr = year_end_prices.get(year)
+            point_prev = year_end_prices.get(year - 1)
+            price_curr = point_curr[0] if point_curr else None
+            price_prev = point_prev[0] if point_prev else None
             if price_curr is None:
                 errors.append({
                     "year": year,
@@ -217,6 +291,16 @@ def backfill_annual_returns(
                     "reason": f"Keine Bar für Jahresende {year-1} (Anchor) verfügbar.",
                 })
                 continue
+            if point_curr[1] != point_prev[1]:
+                errors.append({
+                    "year": year,
+                    "asset_class": asset_class,
+                    "reason": (
+                        f"Uneinheitliche Kursbasis zwischen Jahresende {year-1} und {year} "
+                        "(nur ein Ende mit bereinigtem Kurs); keine Rendite berechenbar."
+                    ),
+                })
+                continue
             return_bps = _compute_annual_return_bps(price_curr, price_prev)
             if return_bps is None:
                 errors.append({
@@ -225,6 +309,14 @@ def backfill_annual_returns(
                     "reason": "Annual-Return-Berechnung lieferte None.",
                 })
                 continue
+            if point_curr[1]:
+                return_basis = RETURN_BASIS_TR
+                source_label = f"backfill:{symbol}"
+            else:
+                # BT-12: ohne bereinigten Kurs ist das eine Kursrendite ohne
+                # Dividenden -- sichtbar gekennzeichnet, nie als Gesamtrendite.
+                return_basis = RETURN_BASIS_PR
+                source_label = f"backfill:{symbol}{PRICE_RETURN_SOURCE_SUFFIX}"
             written, action = _upsert_annual_return(
                 db,
                 year=year,
@@ -232,12 +324,16 @@ def backfill_annual_returns(
                 return_bps=return_bps,
                 source=source_label,
                 overwrite=overwrite,
+                return_currency=currency,
+                return_basis=return_basis,
             )
             processed.append({
                 "year": year,
                 "asset_class": asset_class,
                 "return_bps": return_bps,
                 "source": source_label,
+                "return_currency": currency,
+                "return_basis": return_basis,
                 "action": action,
                 "written": written,
             })
@@ -257,9 +353,9 @@ def backfill_annual_returns(
             "error_count": len(errors),
         },
         "note": (
-            "USD-Total-Return-Approximation. Beratungssicht in CHF ist eine "
-            "Vereinfachung — gemessen an den Default-Indices ohne FX-Hedge. "
-            "Für präzise CHF-Strategie-Bewertung Override-Symbole nutzen oder "
-            "Werte manuell überschreiben."
+            "Renditen in der Währung der Proxy-Reihe (return_currency, "
+            "Standard USD), nicht in die Mandatswährung umgerechnet. "
+            "return_basis: TR = Gesamtrendite, PR = Kursrendite ohne Dividenden "
+            "(Quelle mit ':price_return' gekennzeichnet)."
         ),
     }
