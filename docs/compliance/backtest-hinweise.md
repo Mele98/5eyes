@@ -14,8 +14,10 @@ Status: **Owner-/Rechtsfreigabe ausstehend.** Die Texte unten sind ein Vorschlag
 | `currency` | Daten bereits in Referenzwährung | Renditen in ‹Währung›, keine Währungsumrechnung erforderlich. |
 | `currency` | Umrechnung nicht belegt | Renditen der Indexdaten ohne Umrechnung in ‹Währung›; Währungseffekte sind nicht berücksichtigt. |
 | `resolution` | jährlich / täglich | Auflösung: Jahresrenditen je Kalenderjahr. / Auflösung: tägliche Schlusskurse. |
-| `drawdown_basis` | jährlich | Maximaler Verlust auf Jahresendwerten berechnet; Verluste innerhalb eines Jahres sind nicht erfasst und können grösser sein. |
-| `drawdown_basis` | täglich | Maximaler Verlust auf Tageswerten berechnet. |
+| `drawdown_basis` | jährlich | Jahresend-Drawdown: auf Jahresendwerten berechnet; Verluste innerhalb eines Jahres sind nicht erfasst und können grösser sein. |
+| `drawdown_basis` | täglich | Max. Drawdown auf Tageswerten berechnet. |
+| Kennzahl-Bezeichnung (H-294) | jährlich / täglich | «Jahresend-Drawdown» / «Max. Drawdown (Tageswerte)» in Kennzahlen-Tabelle von App und PDF. |
+| Nicht messbare Kennzahl (H-294, C294-03) | Wert `None` | «nicht messbar» plus Grund (Engine `metrics_status.message`, sonst «Für diese Kennzahl liegen nicht genügend Beobachtungen vor.»). Nie 0 %, 0.00 oder «0 Mt.». |
 
 ## Abhängigkeiten
 

@@ -3480,6 +3480,7 @@ def _build_backtest_data(
             (result.get("fx_conversion") or {}).get("converted_currencies") or ()
         ),
         fee_basis=result.get("fee_basis"),
+        metrics_reason=(result.get("metrics_status") or {}).get("message"),
     )
 
 

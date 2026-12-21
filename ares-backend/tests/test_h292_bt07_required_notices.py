@@ -69,10 +69,10 @@ def test_pdf_currency_note_follows_conversion_evidence():
 def test_pdf_resolution_and_drawdown_basis():
     annual = _blob()
     assert "Auflösung: Jahresrenditen je Kalenderjahr." in annual
-    assert "Maximaler Verlust auf Jahresendwerten berechnet" in annual
+    assert "Jahresend-Drawdown: auf Jahresendwerten berechnet" in annual
     daily = _blob(resolution_used="daily")
     assert "Auflösung: tägliche Schlusskurse." in daily
-    assert "Maximaler Verlust auf Tageswerten berechnet." in daily
+    assert "Max. Drawdown auf Tageswerten berechnet." in daily
 
 
 def test_notices_also_when_soll_is_hidden():

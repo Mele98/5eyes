@@ -40,7 +40,7 @@ from sqlalchemy.orm import Session
 
 from datetime import date as Date
 
-from core.customer_terms import required_notices
+from core.customer_terms import drawdown_label, required_notices
 from core.presentation_rounding import format_bps_as_pct
 from core.reason_codes import DomainError, ReasonCode
 from core.risk_parameter_set import ReferenceDataPackageMissing
@@ -1449,6 +1449,8 @@ def run_strategy_backtest(
     result["required_notices"] = required_notices_for_result(
         result, currency=str(getattr(mandate, "base_currency", None) or "CHF"),
     )
+    # H-294: «Jahresend-Drawdown» bei Jahreswerten (App und PDF lesen dies).
+    result["drawdown_label"] = drawdown_label(result.get("resolution_used"))
     return result
 
 # ---------------------------------------------------------------------------

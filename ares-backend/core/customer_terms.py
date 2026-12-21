@@ -306,10 +306,10 @@ NOTICE_CURRENCY_UNCONVERTED = (
 NOTICE_RESOLUTION_ANNUAL = "Auflösung: Jahresrenditen je Kalenderjahr."
 NOTICE_RESOLUTION_DAILY = "Auflösung: tägliche Schlusskurse."
 NOTICE_DRAWDOWN_ANNUAL = (
-    "Maximaler Verlust auf Jahresendwerten berechnet; Verluste innerhalb eines "
+    "Jahresend-Drawdown: auf Jahresendwerten berechnet; Verluste innerhalb eines "
     "Jahres sind nicht erfasst und können grösser sein."
 )
-NOTICE_DRAWDOWN_DAILY = "Maximaler Verlust auf Tageswerten berechnet."
+NOTICE_DRAWDOWN_DAILY = "Max. Drawdown auf Tageswerten berechnet."
 # --- Ende Owner-/Rechtsfreigabe ausstehend ----------------------------------
 
 FEE_BASIS_AGREEMENT = "fee_agreement"
@@ -351,3 +351,20 @@ def required_notices(
         {"key": "resolution", "text": NOTICE_RESOLUTION_DAILY if daily else NOTICE_RESOLUTION_ANNUAL},
         {"key": "drawdown_basis", "text": NOTICE_DRAWDOWN_DAILY if daily else NOTICE_DRAWDOWN_ANNUAL},
     ]
+
+
+# H-294 (Codex-Audit C294-03): nicht messbare Kennzahl (Wert ``None``) ist
+# «nicht messbar» mit Grund -- nie 0 %, 0.00 oder «0 Mt.».
+METRIC_NOT_MEASURABLE = "nicht messbar"
+METRIC_NOT_MEASURABLE_DEFAULT_REASON = (
+    "Für diese Kennzahl liegen nicht genügend Beobachtungen vor."
+)
+# H-294 (BT-05/08/20): Drawdown auf Jahresendwerten heisst «Jahresend-Drawdown»,
+# nicht grösster (zwischenzeitlicher) Verlust.
+DRAWDOWN_LABEL_ANNUAL = "Jahresend-Drawdown"
+DRAWDOWN_LABEL_DAILY = "Max. Drawdown (Tageswerte)"
+
+
+def drawdown_label(resolution_used) -> str:
+    """Bezeichnung des maximalen Drawdowns je Aufloesung des Pfads."""
+    return DRAWDOWN_LABEL_DAILY if resolution_used == "daily" else DRAWDOWN_LABEL_ANNUAL

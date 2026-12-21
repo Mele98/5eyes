@@ -13,7 +13,7 @@ from dataclasses import replace
 from reportlab.lib.units import mm
 from reportlab.platypus import KeepTogether, PageBreak, Paragraph, Spacer
 
-from core.customer_terms import FEE_BASIS_AGREEMENT, required_notices
+from core.customer_terms import FEE_BASIS_AGREEMENT, drawdown_label, required_notices
 from services.pdf.base import BacktestData, PDFContext
 from services.pdf.components.backtest_metrics import make_backtest_metrics_table
 from services.pdf.components.cover import make_cover_page
@@ -156,6 +156,8 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
             data.soll_metrics,
             data.benchmark_metrics if data.benchmark_metrics else None,
             currency=ctx.base_currency,
+            drawdown_label=drawdown_label(data.resolution_used),
+            unmeasurable_reason=data.metrics_reason,
         ))
     else:
         flowables.append(_fallback_text("Keine Kennzahlen verfügbar."))
@@ -201,6 +203,8 @@ def _build_hidden_soll_flowables(data: BacktestData, styles, currency: str) -> l
         flowables.append(_section_title("Kennzahlen Benchmark"))
         flowables.append(make_backtest_metrics_table(
             data.benchmark_metrics, None, primary_label="Benchmark", currency=currency,
+            drawdown_label=drawdown_label(data.resolution_used),
+            unmeasurable_reason=data.metrics_reason,
         ))
     return flowables
 
