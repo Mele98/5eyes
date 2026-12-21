@@ -153,10 +153,26 @@ def _build_fred_provider(api_key: str | None = None) -> FREDMacroProvider:
     """Factory fuer den FRED-Provider (in Tests via monkeypatch ersetzbar,
     analog zum Mock-Session-Muster in tests/test_market_data_macro.py).
 
-    H-292: Der Schluessel kommt vom Aufrufer (Router: ``settings.fred_api_key``,
+    H-292 (#1120): Der Schluessel kommt vom Aufrufer (Router: ``settings.fred_api_key``,
     dieselbe Quelle wie die Admin-Uebersicht, inkl. ``.env``) -- kein eigener
     Zugriff auf die Prozessumgebung mehr, sonst meldet die Admin-Sicht
-    "konfiguriert" und die Berechnung "fehlt"."""
+    "konfiguriert" und die Berechnung "fehlt".
+
+    H-292 (#1094): ohne Schluessel endete die US-CMA frueher mit HTTP 500 (roher
+    ProviderError aus dem ersten Serienabruf). Jetzt fail-closed VOR jedem
+    Abruf mit typisiertem Grund (503, Konfiguration fehlt).
+    """
+    api_key = (api_key or "").strip()
+    if not api_key:
+        raise DomainError(
+            ReasonCode.MARKET_DATA_SOURCE_NOT_CONFIGURED,
+            "Datenquelle nicht konfiguriert: FRED_API_KEY fehlt. Für die US-Zinskurve "
+            "braucht Ares einen API-Schlüssel der Datenquelle FRED. Bitte FRED_API_KEY "
+            "als Umgebungsvariable oder in der .env des Ares-Dienstes setzen und Ares "
+            "neu starten. Es wurde kein Kandidat erzeugt.",
+            http_status=503,
+            extra={"data_source": "fred", "missing_setting": "FRED_API_KEY"},
+        )
     return FREDMacroProvider(api_key=api_key)
 
 

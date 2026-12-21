@@ -19,6 +19,7 @@ from fastapi import HTTPException
 
 import routers.jurisdiction as jurisdiction_router
 import services.jurisdiction.data_pipeline as dp
+from core.reason_codes import DomainError
 from config import settings
 from services.market_data_stack import _provider_meta
 
@@ -59,6 +60,10 @@ def test_pipeline_does_not_read_the_process_environment(monkeypatch):
     monkeypatch.setenv("FRED_API_KEY", "nur-in-der-umgebung")
     monkeypatch.setattr(dp, "FREDMacroProvider", _RecordingFred)
     _RecordingFred.seen = []
-    dp._build_fred_provider()
+    # Integration #1120 x #1094: ohne Schluessel vom Aufrufer greift die Pipeline
+    # nicht auf die Umgebung zurueck, sondern bricht typisiert ab (kein Provider).
+    with pytest.raises(DomainError) as info:
+        dp._build_fred_provider()
+    assert info.value.reason_code == "MARKET_DATA_SOURCE_NOT_CONFIGURED"
     dp._build_fred_provider(api_key=KEY)
-    assert _RecordingFred.seen == [None, KEY]
+    assert _RecordingFred.seen == [KEY]
