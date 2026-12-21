@@ -354,6 +354,37 @@ def _excess_return_sharpe_x100(
     return int(round(mean / sd * math.sqrt(periods_per_year) * 100))
 
 
+# H-294 C294-03: «nicht messbar» ist nicht «kein Risiko/Ertrag». Nicht
+# messbare Kennzahlen sind None, mit Grund in ``metric_notes``.
+NOTE_NO_OBSERVATIONS = "Keine Renditebeobachtung: Kennzahlen nicht messbar."
+NOTE_ONE_OBSERVATION = "Weniger als zwei Renditebeobachtungen: Volatilität und Sharpe-Ratio nicht messbar."
+NOTE_NO_START_VALUE = "Kein positiver Startwert: Rendite nicht definiert."
+NOTE_NO_DISPERSION = "Keine Streuung der Überrenditen: Sharpe-Ratio nicht definiert."
+
+
+def _empty_metrics() -> dict:
+    return {
+        "cagr_bps": None, "vol_bps": None, "sharpe_x100": None, "max_drawdown_bps": None,
+        "best_year_bps": None, "best_year_label": None, "worst_year_bps": None,
+        "worst_year_label": None, "win_rate_x100": None, "total_return_bps": None,
+        "start_value_rappen": None, "end_value_rappen": None, "years_count": 0,
+        "positive_years": 0, "negative_years": 0,
+        "metric_notes": {"all": NOTE_NO_OBSERVATIONS},
+    }
+
+
+def _measurability_notes(metrics: dict, n_returns: int) -> dict:
+    notes: dict[str, str] = {}
+    if metrics.get("cagr_bps") is None or metrics.get("total_return_bps") is None:
+        notes["cagr_bps"] = notes["total_return_bps"] = NOTE_NO_START_VALUE
+    if n_returns < 2:
+        notes["vol_bps"] = notes["sharpe_x100"] = NOTE_ONE_OBSERVATION
+    elif metrics.get("sharpe_x100") is None:
+        notes["sharpe_x100"] = NOTE_NO_DISPERSION
+    metrics["metric_notes"] = notes
+    return metrics
+
+
 # H-294 C294-02: gespeicherte Definitionsversion der Sharpe-Ratio.
 SHARPE_DEFINITION_VERSION = "mean_excess_over_sd_v2"
 
@@ -395,14 +426,7 @@ def compute_metrics(
         years_count, positive_years, negative_years
     """
     if not wealth_path_rappen or not annual_returns_bps:
-        return {
-            "cagr_bps": 0, "vol_bps": 0, "sharpe_x100": 0,
-            "max_drawdown_bps": 0, "best_year_bps": 0,
-            "best_year_label": None, "worst_year_bps": 0, "worst_year_label": None,
-            "win_rate_x100": 0, "total_return_bps": 0,
-            "start_value_rappen": 0, "end_value_rappen": 0,
-            "years_count": 0, "positive_years": 0, "negative_years": 0,
-        }
+        return _empty_metrics()
 
     start_value = int(wealth_path_rappen[0][1])
     end_value = int(wealth_path_rappen[-1][1])
@@ -415,7 +439,7 @@ def compute_metrics(
     elif start_value > 0 and n_years > 0:
         cagr_bps = -10000  # H-294 C294-01: Totalverlust ist −100 % p.a., nicht 0 %
     else:
-        cagr_bps = 0
+        cagr_bps = None  # C294-03: ohne positiven Startwert nicht definiert
 
     # Annualisierte Volatilität — Stichproben-StdDev der jährlichen Returns
     if n_years >= 2:
@@ -424,7 +448,7 @@ def compute_metrics(
         vol = math.sqrt(var)
         vol_bps = int(round(vol))
     else:
-        vol_bps = 0
+        vol_bps = None  # C294-03: eine Beobachtung -> nicht messbar (nicht 0)
 
     # Sharpe (annualisiert). H-294 C294-02: auch mit konstantem Satz Mittelwert
     # und Streuung DERSELBEN periodischen Ueberrenditen (nicht CAGR / Vol).
@@ -460,9 +484,9 @@ def compute_metrics(
     if start_value > 0:
         total_return_bps = int(round((end_value - start_value) / start_value * 10000))
     else:
-        total_return_bps = 0
+        total_return_bps = None  # C294-03
 
-    return {
+    return _measurability_notes({
         "cagr_bps": cagr_bps,
         "vol_bps": vol_bps,
         "sharpe_x100": sharpe_x100,
@@ -478,7 +502,7 @@ def compute_metrics(
         "years_count": n_years,
         "positive_years": positive,
         "negative_years": negative,
-    }
+    }, n_years)
 
 
 def compute_drawdown_path_bps(wealth_path_rappen: list[tuple[int, int]]) -> list[dict]:
@@ -611,15 +635,8 @@ def compute_metrics_daily(
     - Max-Drawdown über den vollen täglichen Pfad.
     - Best/Worst-JAHR + Win-Rate aus Year-End-Aggregation (Asset-Manager-Konvention).
     """
-    empty = {
-        "cagr_bps": 0, "vol_bps": 0, "sharpe_x100": 0, "max_drawdown_bps": 0,
-        "best_year_bps": 0, "best_year_label": None, "worst_year_bps": 0,
-        "worst_year_label": None, "win_rate_x100": 0, "total_return_bps": 0,
-        "start_value_rappen": 0, "end_value_rappen": 0, "years_count": 0,
-        "positive_years": 0, "negative_years": 0,
-    }
     if not wealth_path_rappen or not period_returns_bps:
-        return empty
+        return _empty_metrics()
 
     start_value = int(wealth_path_rappen[0][1])
     end_value = int(wealth_path_rappen[-1][1])
@@ -632,7 +649,7 @@ def compute_metrics_daily(
     elif start_value > 0 and span_years > 0:
         cagr_bps = -10000  # H-294 C294-01: Totalverlust ist −100 % p.a., nicht 0 %
     else:
-        cagr_bps = 0
+        cagr_bps = None  # C294-03: ohne positiven Startwert/Zeitspanne nicht definiert
 
     # Annualisierte Volatilität aus Tages-Returns
     n = len(period_returns_bps)
@@ -641,7 +658,7 @@ def compute_metrics_daily(
         var = sum((r - mean) ** 2 for r in period_returns_bps) / (n - 1)
         vol_bps = int(round(math.sqrt(var) * math.sqrt(periods_per_year)))
     else:
-        vol_bps = 0
+        vol_bps = None  # C294-03
 
     # BT-05 / H-294 C294-02: Tages-Ueberrenditen gegen den Satz derselben Periode.
     sharpe_x100 = _excess_return_sharpe_x100(
@@ -679,13 +696,14 @@ def compute_metrics_daily(
         best_year_bps, best_year_label = best[1], best[0]
         worst_year_bps, worst_year_label = worst[1], worst[0]
     else:
-        positive = negative = years_count = win_rate_x100 = 0
-        best_year_bps = worst_year_bps = 0
+        positive = negative = years_count = 0
+        win_rate_x100 = None  # C294-03: kein Jahr -> nicht messbar
+        best_year_bps = worst_year_bps = None
         best_year_label = worst_year_label = None
 
-    total_return_bps = int(round((end_value - start_value) / start_value * 10000)) if start_value > 0 else 0
+    total_return_bps = int(round((end_value - start_value) / start_value * 10000)) if start_value > 0 else None
 
-    return {
+    return _measurability_notes({
         "cagr_bps": cagr_bps,
         "vol_bps": vol_bps,
         "sharpe_x100": sharpe_x100,
@@ -701,7 +719,7 @@ def compute_metrics_daily(
         "years_count": years_count,
         "positive_years": positive,
         "negative_years": negative,
-    }
+    }, n)
 
 
 def compute_drawdown_path_float(wealth_path_rappen: list[tuple[float, int]]) -> list[dict]:

@@ -167,7 +167,7 @@ def test_compute_metrics_max_drawdown_after_crash():
 
 def test_compute_metrics_empty_input():
     m = compute_metrics([], [])
-    assert m["cagr_bps"] == 0
+    assert m["cagr_bps"] is None  # H-294 C294-03: leer ist «nicht messbar», nicht 0 %
     assert m["years_count"] == 0
     assert m["best_year_label"] is None
 

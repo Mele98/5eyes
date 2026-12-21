@@ -99,7 +99,7 @@ def make_backtest_metrics_table(
         rows.append(cells)
 
     add_row("Gesamtrendite",
-            lambda m: _fmt_signed_pct_bps(int(m.get("total_return_bps", 0) or 0)))
+            lambda m: _or_dash(m, "total_return_bps", lambda v: _fmt_signed_pct_bps(int(v))))
     add_row("CAGR (annualisiert)",
             lambda m: _or_dash(m, "cagr_bps", lambda v: _fmt_signed_pct_bps(int(v), decimals=2)))
     add_row("Volatilität (annualisiert)",
@@ -119,9 +119,9 @@ def make_backtest_metrics_table(
             lambda m: _or_dash(m, "win_rate_x100", lambda v: _fmt_pct_bps(int(v), decimals=0)
                                + f' ({int(m.get("positive_years", 0) or 0)}/{int(m.get("years_count", 0) or 0)})'))
     add_row("Startwert",
-            lambda m: _fmt_chf(int(m.get("start_value_rappen", 0) or 0), currency))
+            lambda m: _or_dash(m, "start_value_rappen", lambda v: _fmt_chf(int(v), currency)))
     add_row("Endwert",
-            lambda m: _fmt_chf(int(m.get("end_value_rappen", 0) or 0), currency),
+            lambda m: _or_dash(m, "end_value_rappen", lambda v: _fmt_chf(int(v), currency)),
             bold=True)
 
     page_width, _ = PAGE_SIZE
