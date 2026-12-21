@@ -1,19 +1,176 @@
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 import base64
+import contextlib
+import contextvars
 import ctypes
+import functools
+import hashlib
 import hmac
+import json
 import os
+import re
 import secrets
 import sys
 import tempfile
+import weakref
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 import core.db_location as _db_location
+from core import startup_status as _startup_status
+from core.product_evidence import configure_synthetic_evidence
+
+OwnerDatabaseRefused = _db_location.OwnerDatabaseRefused
+# Ein Parser fuer SQLite-URLs inkl. file:-URI (Owner-Schutz und aktive DB, C-T1-02).
+sqlite_url_file = _db_location.sqlite_url_file
+
+
+def owner_db_refusal(path) -> str | None:
+    """H11 N1: Owner-DB (~/ares/ares.db und die Alt-Live-DB, siehe core/db_location) unter Test/CI nie,
+    sonst nur mit ARES_OWNER_DB_OPT_IN=1 (Regel: core.db_location)."""
+    return _db_location.owner_db_refusal(path, os.environ)
+
+
+def refuse_owner_db_file(path, *, context: str) -> None:
+    reason = owner_db_refusal(path)
+    if reason:
+        raise OwnerDatabaseRefused(f"{context}: {reason}")
+
+
+def refuse_owner_db_settings(cfg, *, context: str) -> None:
+    refuse_owner_db_file(getattr(cfg, "db_path", None), context=context)
+    refuse_owner_db_file(_db_location.sqlite_url_file(getattr(cfg, "database_url", None)), context=context)
+
+
+def guarded_sqlite_connect(target, *, context: str, connector=None, **kwargs):
+    """H11 N2 (C-907-01): EINZIGE Stelle fuer rohe sqlite3-/sqlcipher3-Connects
+    (Schema-Bootstrap, Backup/Restore, Skripte, DDL-Probe). Dieselbe Owner-Pfad-
+    Pruefung wie der Engine-Waechter, VOR dem Oeffnen/Anlegen der Datei.
+    ``connector`` ist z. B. ``sqlcipher3.connect``; Default stdlib ``sqlite3``."""
+    if connector is None:
+        import sqlite3
+
+        connector = sqlite3.connect
+    refuse_owner_db_file(str(target), context=context)
+    # EXE-P (H-187): die gepackte EXE oeffnet nie eine Klartext-Datei mit dem
+    # stdlib-Treiber (nur sqlcipher3; ``:memory:`` bleibt erlaubt).
+    import sqlite3 as _stdlib_sqlite3
+
+    if PACKAGED_BUILD and connector is _stdlib_sqlite3.connect and str(target) != ":memory:":
+        raise PackagedDatabaseError(
+            f"Unverschluesselte Datenbankverbindung in der installierten Version verweigert ({context})."
+        )
+    if "factory" not in kwargs:
+        factory = _guarded_factory_for(sys.modules.get(getattr(connector, "__module__", "") or ""))
+        if factory is not None:
+            kwargs["factory"] = factory
+    else:
+        # H12 N-907-21: eine uebergebene ``factory`` wird abgeleitet (Sperre
+        # bleibt), statt unveraendert eine ungeschuetzte Klasse zu oeffnen.
+        kwargs["factory"] = _guarded_subclass(kwargs["factory"])
+    conn = connector(target, **kwargs)
+    install_attach_authorizer(conn)
+    return conn
+
+
+_GUARDED_FACTORIES: dict = {}
+# H12 N-907-21: Sperrzustand modulintern statt als frei schreibbares Attribut
+# (``conn._ares_authorizer_locked = False`` hebt die Sperre nicht mehr auf).
+_LOCKED_CONNECTIONS: "weakref.WeakSet" = weakref.WeakSet()
+
+
+class AuthorizerLocked(RuntimeError):
+    """N-907-19: ``set_authorizer`` auf einer geschuetzten Verbindung (der
+    ATTACH-Authorizer ist gesetzt und darf nicht ersetzt werden)."""
+
+
+def _guarded_factory_for(dbapi_module):
+    """N-907-19: Verbindungsklasse (Unterklasse von ``<dbapi>.Connection``), deren
+    ``set_authorizer`` nach dem Setzen des ATTACH-Authorizers gesperrt ist."""
+    base = getattr(dbapi_module, "Connection", None) if dbapi_module is not None else None
+    if not isinstance(base, type):
+        return None
+    return _guarded_subclass(base)
+
+
+def _guarded_subclass(base):
+    """Geschuetzte Unterklasse von ``base`` (eine Verbindungsklasse); bereits
+    geschuetzte Klassen bleiben unveraendert. Nicht ableitbar -> ``base``
+    unveraendert (dort bleibt nur der AST-Waechter)."""
+    if not isinstance(base, type) or getattr(base, "_ares_guarded_class", False):
+        return base
+    cls = _GUARDED_FACTORIES.get(base)
+    if cls is None:
+        def set_authorizer(self, *args, **kwargs):
+            if self in _LOCKED_CONNECTIONS:
+                raise AuthorizerLocked(
+                    "set_authorizer ist auf dieser Verbindung gesperrt: der ATTACH-Authorizer "
+                    "des Owner-DB-Waechters darf nicht ersetzt werden (H11 N-907-19)."
+                )
+            return base.set_authorizer(self, *args, **kwargs)
+
+        try:
+            cls = type("AresGuardedConnection", (base,), {"set_authorizer": set_authorizer,
+                                                          "_ares_guarded_class": True})
+        except TypeError:  # Basisklasse nicht ableitbar -> kein Laufzeitschutz moeglich
+            return base
+        _GUARDED_FACTORIES[base] = cls
+    return cls
+
+
+def _attach_authorizer(action, arg1, arg2, dbname, source):  # noqa: ARG001
+    """N-907-12: SQLite-Authorizer -- nur ``SQLITE_ATTACH`` wird bewertet, mit
+    derselben Owner-Pfad-Pruefung (Ziel von SQLite selbst, kein Textparsing)."""
+    if action != _db_location.SQLITE_ATTACH:
+        return _db_location.SQLITE_OK
+    return _db_location.attach_decision(arg1, os.environ)
+
+
+def install_attach_authorizer(dbapi_connection) -> None:
+    """Setzt den ATTACH-Authorizer auf einer DBAPI-Verbindung (sqlite3/sqlcipher3)."""
+    setter = getattr(dbapi_connection, "set_authorizer", None)
+    if callable(setter):
+        setter(_attach_authorizer)
+        # N-907-19 / H12 N-907-21: danach gesperrt (nur AresGuardedConnection;
+        # die reine C-Klasse ist nicht schwach referenzierbar -- dort bleibt
+        # der AST-Waechter). Der Zustand liegt modulintern, nicht am Objekt.
+        try:
+            _LOCKED_CONNECTIONS.add(dbapi_connection)
+        except TypeError:
+            pass
+
+
+def _install_owner_db_guard() -> None:
+    """Einmalig: VOR jedem SQLite-DBAPI-Connect jeder Engine (bevor SQLite die Datei anlegt)."""
+    from sqlalchemy import event
+    from sqlalchemy.engine import Engine
+
+    def _guard(dialect, conn_rec, cargs, cparams):  # noqa: ARG001
+        if dialect.name == "sqlite":
+            refuse_owner_db_file(_db_location.connect_target(cargs, cparams), context="Datenbank")
+            if "factory" not in cparams:
+                dbapi = getattr(dialect, "loaded_dbapi", None) or getattr(dialect, "dbapi", None)
+                factory = _guarded_factory_for(dbapi)
+                if factory is not None:
+                    cparams["factory"] = factory
+            else:  # H12 N-907-21: fremde factory ableiten statt ungeschuetzt durchreichen
+                cparams["factory"] = _guarded_subclass(cparams["factory"])
+
+    def _authorize(dbapi_connection, connection_record):  # noqa: ARG001
+        # N-907-12: ATTACH legt eine Datei ohne do_connect an -- Authorizer je Verbindung.
+        install_attach_authorizer(dbapi_connection)
+
+    if not getattr(Engine, "_ares_owner_db_guard", False):
+        event.listen(Engine, "do_connect", _guard)
+        event.listen(Engine, "connect", _authorize)
+        Engine._ares_owner_db_guard = True
+
+
+_install_owner_db_guard()
 
 
 DEFAULT_SECRET_KEY = "CHANGE_ME_IN_PRODUCTION_USE_STRONG_RANDOM_KEY"
@@ -112,14 +269,21 @@ def validate_objective_mode(raw: str | None) -> str:
     return normalized
 
 
-def resolve_env_file() -> str:
+def packaged_reads_no_env_file() -> bool:
+    """N-935-01 (H-187 Fixrunde 1, CTO-Entscheid): die gepackte EXE
+    (``sys.frozen``) liest KEINE ``.env``-Datei -- weder neben ``ares-api.exe``
+    noch in ``_MEIPASS`` noch im Arbeitsverzeichnis. Die Installation liegt
+    benutzerbeschreibbar; eine abgelegte Datei koennte sonst Sicherheits-
+    einstellungen aushebeln. Konfiguration nur aus der Umgebung, die die
+    Desktop-Shell setzt, plus DPAPI-Ablagen. Quellbetrieb/Tests unveraendert."""
+    return bool(getattr(sys, 'frozen', False))
+
+
+def resolve_env_file() -> str | None:
+    if packaged_reads_no_env_file():
+        return None
     env_override = Path.cwd() / '.env'
     candidates = []
-    if getattr(sys, '_MEIPASS', None):
-        candidates.extend([
-            Path(sys.executable).resolve().parent / '.env',
-            Path(getattr(sys, '_MEIPASS')).resolve() / '.env',
-        ])
     module_dir = Path(__file__).resolve().parent
     candidates.extend([
         env_override,
@@ -132,12 +296,44 @@ def resolve_env_file() -> str:
     return '.env'
 
 
+# SQLCIPHER-DB-KEY-FORMAT-001 (Pruefrunde #864, S-1): erlaubter Zeichensatz fuer
+# den SQLCipher-Schluessel. Nur URL-unreservierte ASCII-Zeichen, 32-512 Zeichen
+# (empfohlen: 64 Hex-Zeichen). Schliesst Leerzeichen, Anfuehrungszeichen, %, +,
+# Nullbyte, Steuerzeichen, Nicht-ASCII und die SQLCipher-Rohschluesselform
+# x'...' aus. Fail-closed beim Start; die Meldung nennt den Schluessel nie.
+_DB_KEY_RE = re.compile(r'[A-Za-z0-9._~-]{32,512}')
+DB_KEY_FORMAT_MESSAGE = (
+    'db_key enthaelt unzulaessige Zeichen oder hat eine unzulaessige Laenge '
+    '(erlaubt: 32-512 Zeichen aus A-Z a-z 0-9 . _ ~ -; empfohlen: 64 Hex-Zeichen). '
+    'Der Schluessel wird nicht ausgegeben.'
+)
+
+
+def db_key_format_ok(key: object) -> bool:
+    return isinstance(key, str) and _DB_KEY_RE.fullmatch(key) is not None
+
+
+_HOSTNAME_RE = re.compile(r'(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+')
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=resolve_env_file(),
         env_file_encoding='utf-8',
         extra='ignore',
+        # S-1 (Pruefrunde #864): ValidationError zeigt sonst input_value, also die
+        # gesamte Konfiguration inkl. DB_KEY/SECRET_KEY, in Exception und Log.
+        hide_input_in_errors=True,
     )
+
+    @classmethod
+    def settings_customise_sources(cls, settings_cls, init_settings, env_settings, dotenv_settings,
+                                   file_secret_settings):
+        # N-935-01: in der gepackten EXE zur Laufzeit (nicht beim Klassenbau)
+        # entschieden -- keine .env-Quelle, auch nicht ueber ``_env_file``.
+        if packaged_reads_no_env_file():
+            return init_settings, env_settings, file_secret_settings
+        return init_settings, env_settings, dotenv_settings, file_secret_settings
 
     app_name: str = 'Ares API'
     app_version: str = '1.3.0'
@@ -149,12 +345,13 @@ class Settings(BaseSettings):
     log_backup_count: int = 5
 
     # Database
-    database_url: str | None = None
+    database_url: str | None = Field(default=None, repr=False)
     # Default aus EINER Quelle (core/db_location.py); die Live-DB-Waechter
     # vergleichen gegen dieselbe Funktion.
     db_path: str = Field(default_factory=lambda: str(_db_location.default_db_path()))
     db_echo: bool = False
-    db_key: str | None = None
+    # repr=False: der Schluessel erscheint nie in repr/ValidationError (S-1).
+    db_key: str | None = Field(default=None, repr=False)
     db_use_sqlcipher: bool = False
     db_bootstrap_schema_on_startup: bool = True
 
@@ -166,7 +363,7 @@ class Settings(BaseSettings):
     log_dir: str = ''
 
     # Auth
-    secret_key: str = DEFAULT_SECRET_KEY
+    secret_key: str = Field(default=DEFAULT_SECRET_KEY, repr=False)
     algorithm: str = 'HS256'
     access_token_expire_minutes: int = 480
     # Roadmap #28 (Standpunkt 2026-08-07): Refresh-Token-Rotation. Deutlich
@@ -175,6 +372,16 @@ class Settings(BaseSettings):
     # LANGEN, aber rotierenden (Reuse-Detection) Refresh-Token zu kombinieren,
     # statt ein einzelnes langlebiges Access-Token zu haben.
     refresh_token_expire_days: int = 30
+    # H-224 (Sicherheits-Vollaudit, ASVS V3.3.2 L2): absolute Hoechstdauer einer
+    # Anmeldung. Die Rotation verlaengerte bisher bei jedem Refresh um 30 Tage
+    # (gleitend, ohne Obergrenze) -- eine einmal angemeldete Desktop-App blieb
+    # unbegrenzt angemeldet. Jetzt endet jede Token-Familie spaetestens nach
+    # dieser Dauer ab Anmeldung; danach ist eine neue Anmeldung noetig.
+    refresh_token_absolute_hours: int = 12
+    # C-H225-03 (ASVS V3.3.2 L2): serverseitige Leerlaufgrenze einer Sitzung;
+    # Aktivitaet wird hoechstens alle session_activity_write_seconds geschrieben.
+    session_idle_minutes: int = 30
+    session_activity_write_seconds: int = 60
     # AF-6 (2026-10-23): Token-Bindung an diese Installation. Jedes Access-
     # Token traegt iss/aud (Payload) und kid (Header); die Validierung
     # verlangt exakt diese Werte. Bewusste Wirkung beim Einfuehren bzw. beim
@@ -194,6 +401,12 @@ class Settings(BaseSettings):
     login_max_attempts: int = 5
     login_window_seconds: int = 60
     login_lockout_seconds: int = 600
+    # H-224 (Sicherheits-Vollaudit, ASVS V2.2.1 <= 100 Fehlversuche/Stunde):
+    # das 60-s-Fenster allein liess 4 Versuche je Minute dauerhaft zu (~240/h).
+    # Zweites, langes Fenster: ab 20 Fehlversuchen je Stunde Sperre fuer 1 Stunde.
+    login_long_window_seconds: int = 3600
+    login_long_max_attempts: int = 20
+    login_long_lockout_seconds: int = 3600
     # AUTH-03 (Mega-Audit 2026-08-04): X-Forwarded-For wurde bisher IMMER als
     # Klartext-Wahrheit fuer den Rate-Limit-Guard-Key genommen -- ohne einen
     # tatsaechlich davorstehenden Reverse-Proxy kann JEDER Client den Header
@@ -228,7 +441,22 @@ class Settings(BaseSettings):
             'app://.',
         ]
     )
-    cors_allow_origin_regex: str | None = r'^null$'
+    # H-224 (Sicherheits-Vollaudit): frueher Standard r'^null$' -- erlaubte den
+    # Ursprung "null" still auch im Server-Betrieb, selbst wenn CORS_ORIGINS nur
+    # die Firmenadresse nannte. Die Desktop-App nennt "null" ausdruecklich in
+    # cors_origins (und braucht in Produktion das Startgeheimnis).
+    cors_allow_origin_regex: str | None = None
+    # H-224 (Sicherheits-Vollaudit): die Desktop-Oberflaeche laeuft aus file://
+    # (Ursprung "null") -- denselben Ursprung hat jedes sandboxed iframe einer
+    # beliebigen Webseite. Die gepackte App erzeugt deshalb je Start ein
+    # Zufallsgeheimnis, setzt es hier und schickt es mit jeder eigenen Anfrage
+    # im Kopf ``X-Ares-Launch`` mit. Gesetzt -> jede Anfrage ohne passendes
+    # Geheimnis wird abgelehnt (ausser /health und CORS-Preflight); zudem gilt
+    # dann eine Host-Allowlist gegen DNS-Rebinding. Leer = Server-/Dev-Betrieb.
+    desktop_launch_token: str | None = None
+    # Erlaubte Host-Header (ohne Port). Leer und ohne Launch-Token: keine Pruefung
+    # (Server-Betrieb prueft am Reverse-Proxy); mit Launch-Token Standard 127.0.0.1/localhost.
+    trusted_hosts: list[str] = Field(default_factory=list)
     # 2026-07-25 (Generalaudit): Passwort-Reset-/Invite-Links wurden bisher aus
     # dem (Client-kontrollierten!) Host/X-Forwarded-Host-Header konstruiert --
     # Host-Header-Injection auf dem OEFFENTLICHEN, unauthentifizierten
@@ -270,12 +498,12 @@ class Settings(BaseSettings):
     target_macro_euro_provider: str = 'ecb'
     target_macro_swiss_provider: str = 'snb'
     target_enterprise_reference_provider: str = 'six'
-    twelvedata_api_key: str | None = None
-    eodhd_api_key: str | None = None
-    openfigi_api_key: str | None = None
-    fred_api_key: str | None = None
-    six_api_key: str | None = None
-    alphavantage_api_key: str | None = None
+    twelvedata_api_key: str | None = Field(default=None, repr=False)
+    eodhd_api_key: str | None = Field(default=None, repr=False)
+    openfigi_api_key: str | None = Field(default=None, repr=False)
+    fred_api_key: str | None = Field(default=None, repr=False)
+    six_api_key: str | None = Field(default=None, repr=False)
+    alphavantage_api_key: str | None = Field(default=None, repr=False)
 
     # V3 Sprint 2026-05 (Multi-Source Data Aggregator).
     # Komma-separierte Reihenfolge der Provider; erste = Primary.
@@ -307,7 +535,7 @@ class Settings(BaseSettings):
     market_data_daily_refresh_max_symbols: int = 500
 
     # P22 — Webhook-Notifier fuer Validation-Alerts. Default leer = no-op.
-    market_data_alert_webhook_url: str = ''
+    market_data_alert_webhook_url: str = Field(default='', repr=False)
     market_data_alert_webhook_timeout_seconds: float = 5.0
 
     # System / diagnostics
@@ -337,13 +565,13 @@ class Settings(BaseSettings):
 
     # Sprint U-64 (2026-06-04): Telemetrie-Adapter (opt-in).
     telemetry_enabled: bool = False
-    telemetry_dsn: str = ''
+    telemetry_dsn: str = Field(default='', repr=False)
     telemetry_environment: str = ''
     telemetry_sample_rate: float = 1.0
 
     # U-8 — DB-Backup-Strategie (PR #106).
     backup_enabled: bool = True
-    backup_dir: str = str(Path.home() / '5eyes' / 'backups')
+    backup_dir: str = str(Path.home() / 'ares' / 'backups')
     backup_retain_days: int = 30
     backup_keep_minimum: int = 3
     backup_scheduler_enabled: bool = True
@@ -356,8 +584,12 @@ class Settings(BaseSettings):
     # gegen einen Ausfall des Standorts selbst (Hardware/RZ-Ausfall). Opt-in
     # Kopie via rsync-ueber-SSH an einen zweiten CH-Standort. Default AUS --
     # erfordert einen bereits eingerichteten SSH-Zugang zum Ziel-Host.
+    # N-899-13 (H10): Update-Feed-URL der Desktop-Shell. Setzt der
+    # Electron-Hauptprozess beim Start des Backends aus der gepackten
+    # Build-Konfiguration (leer = Updates aus). Teil des Egress-Fassungs-Hashes.
+    desktop_update_feed_url: str = ''
     backup_offsite_enabled: bool = False
-    # rsync-Zielangabe, z.B. "5eyes-offsite@backup-host.ch:/srv/5eyes-offsite/"
+    # rsync-Zielangabe, z.B. "ares-offsite@backup-host.example:/srv/ares-offsite/"
     backup_offsite_target: str = ''
     backup_offsite_ssh_key_path: str = ''
     backup_offsite_ssh_port: int = 22
@@ -375,7 +607,7 @@ class Settings(BaseSettings):
     # Setting statt Wiederverwendung von market_data_alert_webhook_url, da
     # ein Betreiber Backup- und Marktdaten-Alerts an unterschiedliche Kanaele
     # routen koennte. Default leer = no-op, kein Netzwerkverkehr.
-    backup_alert_webhook_url: str = ''
+    backup_alert_webhook_url: str = Field(default='', repr=False)
     backup_alert_webhook_timeout_seconds: float = 5.0
 
     # U-19 — Aggregator-Cache (Roadmap-Punkt 19). compute_advisory_report
@@ -453,6 +685,163 @@ class Settings(BaseSettings):
     tenancy_mode: str = "single"
     # Tenant-Admin-UI fuer Super-Admin. Tier 2 = True, sonst False.
     tenant_admin_ui_enabled: bool = False
+    # Tier-1-Einzelfirmen-Gate (CH-RC 27.11.2026): eine Ares-Instanz bedient
+    # standardmaessig genau EINE Firma ('single_company'). Mehrere Firmen auf
+    # einer Instanz nur mit ausdruecklichem 'multi_tenant' (Tier 2, strikte
+    # Mandantentrennung). Fail-closed: ohne Angabe gilt 'single_company'; eine
+    # zweite Firma wird mit SECOND_TENANT_FORBIDDEN abgelehnt, eine Datenbank
+    # mit mehr als einer Firma startet nicht (TENANT_COUNT_INVALID). Der Modus
+    # ist nach dem ersten Start unveraenderlich: ein Wechsel verlangt die
+    # Bestaetigung deployment_mode_change_confirmation="<alt>-><neu>" und wird
+    # als DEPLOYMENT_MODE_CHANGED im hash-verketteten Audit-Manifest
+    # (audit_log, table_name='deployment_manifest') festgehalten.
+    deployment_mode: Literal["single_company", "multi_tenant"] = "single_company"
+    deployment_mode_change_confirmation: str = ""
+    # H-226 B1 (ADR-016 E2): Serverprofil fuer den Selbstbetrieb durch ein
+    # Institut. Aus (Default) = unveraendertes Desktop-/Kleinserververhalten.
+    # An = PostgreSQL-only, getrennte Prozessarten (web/worker/migrator) und
+    # Pflicht-Betriebswerte aus config/bank_operating_values.json; fehlt einer,
+    # startet Ares nicht (typisierter Grund, kein erfundener Default).
+    server_profile: bool = False
+    process_role: Literal["all", "web", "worker", "migrator"] = "all"
+    # Je Rollout freigegebene, zusaetzlich kompatible Alembic-Revisionen
+    # (kommagetrennt). Readiness vergleicht dagegen und migriert nie selbst.
+    schema_compatible_revisions: str = ""
+    db_pool_size: int | None = None
+    db_max_overflow: int | None = None
+    db_connect_timeout_seconds: int | None = None
+    db_statement_timeout_ms: int | None = None
+    db_lock_timeout_ms: int | None = None
+    db_idle_in_transaction_timeout_ms: int | None = None
+    # H-226 B5d (AC-65): Vertrauensrolle der RLS-Sitzungsvariablen
+    # (``<p>_runtime`` aus scripts/provision_postgres_roles.py). Nur ihre
+    # Mitglieder (Web, Worker, Owner/Migrator) wirken mit app.tenant_id /
+    # app.rls_bypass; im Serverprofil Pflicht.
+    db_rls_trust_role: str | None = None
+    # H-226 B2 (ADR-016 E13): Schluesselprovider fuer Daten-Schluessel (DEKs).
+    # "" = keiner (Desktop-Standard), "local" = Software-Schluesselbund nur fuer
+    # Entwicklung/Test (in Produktion verweigert), pkcs11/kmip/kms = Backends des
+    # Instituts (in diesem Release nicht enthalten -> Start verweigert).
+    kek_provider: Literal["", "local", "pkcs11", "kmip", "kms"] = ""
+    # JSON {"<version>": "<base64 32 Byte>"}; nur fuer kek_provider=local.
+    kek_local_keyring: str = Field(default="", repr=False)
+    kek_current_version: str = ""
+    # H-226 B2b: HSM ueber PKCS#11 (kek_provider=pkcs11). PIN nur aus Umgebung/
+    # Secret-Mount, nie in Argumenten oder Logs.
+    kek_pkcs11_library: str = ""
+    kek_pkcs11_token_label: str = ""
+    kek_pkcs11_pin: str = Field(default="", repr=False)
+    kek_pkcs11_key_label_prefix: str = ""
+    # H-226 B2c (AC-50): feste Identitaet des HSM -- Seriennummer des Tokens und
+    # SHA-256 der PKCS#11-Bibliothek (absoluter Pfad), vom Institut freigegeben.
+    kek_pkcs11_token_serial: str = ""
+    kek_pkcs11_library_sha256: str = ""
+    # H-226 B4a (ADR-016 E3/E5): Maschinenzugaenge der Integrationsclients.
+    # Ares ist Resource Server: Tokens stellt der Autorisierungsserver des
+    # Instituts aus (Client Credentials, private_key_jwt); Ares prueft sie gegen
+    # die hier hinterlegten oeffentlichen Schluessel (JWKS, kein Netzabruf).
+    # Laufzeit/Uhrentoleranz und Senderbindung sind Institutswerte
+    # (machine.token_policy, machine.sender_constraint_profile) -- ohne sie
+    # startet Ares mit machine_access=true nicht.
+    # H-226 B7 (ADR-016 E7): Ereignisse an Systeme des Instituts (Outbox,
+    # signierte Webhooks). Aus = keine Outbox-Zeilen, keine Zustellung. An nur im
+    # Serverprofil und nur mit allen Institutswerten (events.*), sonst Startabbruch.
+    # H-226 B8 (AC-30): Worker-Koordination (worker.lease_policy). Lease-Dauer
+    # und Heartbeat-Intervall in Sekunden; ohne sie startet kein Worker.
+    worker_lease_seconds: int | None = None
+    # H-226 B8 (AC-68): Verzeichnis des DSG-Loeschjournals im Serverbetrieb,
+    # ausserhalb der Datenbank und ihrer Sicherungen (persistentes Volume).
+    # Nach jeder Wiederherstellung wendet die Restore-Probe es erneut an.
+    erasure_journal_dir: str | None = None
+    # C-H272-02: Signatur-Schluessel des Loeschjournals (Base64, >= 32 Byte; nur
+    # aus Secret-Mount/Umgebung, getrennt von Datenbank und ihren Sicherungen)
+    # und Verzeichnis des Journal-Kopfs (getrennt vom Journal, WORM-geeignet).
+    erasure_journal_key: str = Field(default="", repr=False)
+    erasure_journal_head_dir: str | None = None
+    worker_heartbeat_seconds: int | None = None
+    # H-226 B6: Importauftraege aus Fremdsystemen (Staging, Vorschau, Uebernahme).
+    # Ohne diese Institutswerte nimmt /api/v1/imports nichts an (fail-closed):
+    # import.payload_limits und import.retention_and_deletion.
+    import_max_payload_bytes: int | None = None
+    import_max_records: int | None = None
+    import_staging_retention_hours: int | None = None
+    # H-226 B9 (AC-53/AC-54): Export der Auditkette an das SIEM des Instituts
+    # (telemetry.siem_target). CA-Datei des Instituts, Client-Zertifikat und
+    # -Schluessel als Dateien aus dem Secret-Mount. siem_export_gate entscheidet,
+    # ob ein Ausfall das Fachgeschaeft sperrt (telemetry.export_gate).
+    siem_export_enabled: bool = False
+    siem_otlp_url: str = ""
+    siem_ca_file: str = ""
+    siem_client_cert_file: str = ""
+    siem_client_key_file: str = ""
+    siem_export_timeout_seconds: int | None = None
+    siem_export_gate: str = ""
+    events_enabled: bool = False
+    # Nur "ed25519" (asymmetrisch, Standard-Webhooks "v1a"); bilaterales HMAC ist
+    # nicht freigegeben (events.signature_mode).
+    events_signature_mode: str = ""
+    # Ed25519-Privatschluessel (PEM, PKCS#8) nur aus Secret-Mount/Umgebung.
+    events_signing_key: str = Field(default="", repr=False)
+    events_signing_kid: str = ""
+    # Kommagetrennte Hostnamen (events.target_allowlist); nur https, Port 443.
+    events_target_allowlist: str = ""
+    # events.delivery_policy: Wartezeiten in Sekunden je Wiederholung, danach
+    # Dead-Letter; Abschaltung eines Ziels nach N Fehlschlaegen in Folge.
+    events_retry_schedule_seconds: str = ""
+    events_disable_after_failures: int | None = None
+    events_delivery_timeout_seconds: int | None = None
+    # events.replay_policy: Toleranzfenster, das Empfaenger fuer webhook-timestamp
+    # anwenden (wird mit den oeffentlichen Schluesseln veroeffentlicht).
+    events_replay_tolerance_seconds: int | None = None
+    machine_access: bool = False
+    machine_token_issuer: str = ""
+    machine_token_audience: str = ""
+    machine_token_jwks: str = ""
+    machine_token_max_lifetime_seconds: int | None = None
+    machine_clock_skew_seconds: int | None = None
+    machine_sender_constraint: Literal["", "dpop", "mtls"] = ""
+    # H-226 B4b (AC-28): Grenzwerte je Minute, ueber alle Replikate gezaehlt
+    # (Institutswert machine.rate_limits). Je Client und Route sowie je Mandant.
+    machine_rate_limit_client_route_per_minute: int | None = None
+    machine_rate_limit_tenant_per_minute: int | None = None
+    # H-226 B3a (ADR-016 E4): Menschen ueber den Identitaetsdienst des Instituts
+    # (OIDC Authorization Code + PKCE, Client-Authentisierung private_key_jwt).
+    # Vertrauen (idp.oidc_trust), MFA-Nachweis (idp.mfa_assurance) und lokale
+    # Notfallkonten (idp.emergency_accounts) sind Institutswerte; ohne sie
+    # startet Ares mit oidc_enabled=true nicht.
+    oidc_enabled: bool = False
+    oidc_issuer: str = ""
+    oidc_client_id: str = ""
+    oidc_authorization_endpoint: str = ""
+    oidc_token_endpoint: str = ""
+    oidc_jwks: str = ""
+    oidc_client_private_key: str = Field(default="", repr=False)
+    oidc_client_key_id: str = ""
+    oidc_clock_skew_seconds: int | None = None
+    oidc_tenant_id: str = ""
+    oidc_group_claim: str = ""
+    # JSON {"<stabile Gruppen-ID>": "<Ares-Rolle>"}; nie Anzeigenamen (AC-04).
+    oidc_group_role_map: str = ""
+    # Kommagetrennte acr-Werte, die die lokale TOTP-Pflicht ersetzen (AC-08).
+    oidc_accepted_acr: str = ""
+    oidc_local_login: Literal["", "disabled", "super_admin_only"] = ""
+    oidc_post_login_path: str = "/"
+    # H-226 B3b: SCIM 2.0 (RFC 7643/7644) fuer Anlage und Deprovisionierung durch
+    # den Verzeichnisdienst des Instituts; Aufrufer ist ein Machine Principal mit
+    # Scope identities:provision. Schwelle fuer Deaktivierungen je Stunde ist ein
+    # Institutswert (idp.scim_bulk_change_policy).
+    scim_enabled: bool = False
+    scim_max_deactivations_per_hour: int | None = None
+    # H-226 B5a: Idempotency-Key (api.idempotency_policy). Ohne Werte sind
+    # Schreibbefehle unter /api/v1 gesperrt (IDEMPOTENCY_POLICY_MISSING); Lesen
+    # bleibt moeglich.
+    api_idempotency_retention_seconds: int | None = None
+    api_idempotency_max_key_length: int | None = None
+    # C-H260-01: Vier-Augen-Entscheide (governance.dual_control_policy). JSON
+    # {"request_ttl_seconds": <int>, "roles": {"<aktion>": ["<rolle>", ...]}};
+    # Rollen und Gueltigkeit sind Institutswerte. Fehlt eine Aktion, ist sie
+    # gesperrt (fail-closed), z. B. "field_authority".
+    dual_control_policy: str = ""
     # E1 (2026-06-14): Strikte Mandanten-Trennung. Default False = BC (Rows mit
     # tenant_id IS NULL gelten als zum eigenen Tenant gehoerig). True (Multi-Firma/
     # Staging) = NUR exakter Tenant-Match, NULL-Rows sind unsichtbar. Voraussetzung:
@@ -479,8 +868,14 @@ class Settings(BaseSettings):
     smtp_host: str = ''
     smtp_port: int = 587
     smtp_user: str = ''
-    smtp_password: str = ''
-    smtp_from: str = '5eyes <no-reply@5eyes.local>'
+    smtp_password: str = Field(default='', repr=False)
+    # W4-d: kein erfundener Absender. Ohne SMTP_FROM (<ARES_NO_REPLY_EMAIL>,
+    # Owner-Wert) verschickt services/mailer.py nichts (fail-closed, klare
+    # Meldung im Log); der Invite-Flow faellt auf Link-Copy zurueck.
+    smtp_from: str = ''
+    # W4-d: kontrollierte Hauptdomain (<ARES_DOMAIN>, Owner-Wert, kein Default).
+    # Wird z.B. als Domain-Teil der ICS-UIDs verwendet; leer = UIDs ohne Domain.
+    ares_domain: str = ''
     smtp_use_tls: bool = True        # STARTTLS auf smtp_port
     smtp_timeout_seconds: int = 10
 
@@ -489,12 +884,32 @@ class Settings(BaseSettings):
     allow_real_client_data: bool = True
     # Tenant-DEK envelope encryption. Production/Tier-2 should supply this via
     # env/vault (TENANT_MASTER_KEK); development can pass an explicit KEK in tests.
-    tenant_master_kek: str = ''
+    tenant_master_kek: str = Field(default='', repr=False)
     # RB-1: Pfad der DPAPI-geschuetzten KEK-Ablage (Datei im userData-Ordner der
     # Desktop-Shell; Electron setzt ihn beim Spawn). Leer = keine Ablage: die
     # KEK kommt dann ausschliesslich aus TENANT_MASTER_KEK (Server/Staging,
     # Tests). Siehe ``ensure_tenant_master_kek`` am Ende dieses Moduls.
     tenant_master_kek_file: str = ''
+    # EXE-P (H-187): Pfad der DPAPI-geschuetzten Ablage des SQLCipher-
+    # Datenbankschluessels (Datei im userData-Ordner, Electron setzt ihn beim
+    # Spawn). Nur die gepackte EXE nutzt ihn; dort ist er Pflicht (fail-closed,
+    # ``ensure_packaged_db_key``). Quellbetrieb/Tests: leer, unveraendert.
+    db_key_file: str = ''
+    # H-217 C-G1-02: Pfad der DPAPI-geschuetzten Ablage des installations-
+    # spezifischen JWT-Signaturschluessels (userData, Electron setzt ihn). Nur
+    # die gepackte EXE nutzt ihn; dort ist er Pflicht und die EINZIGE Quelle des
+    # Schluessels (``ensure_packaged_secret_key``) -- SECRET_KEY aus Umgebung
+    # oder .env wird in der EXE nie verwendet. Quellbetrieb/Tests: leer.
+    secret_key_file: str = Field(default='', repr=False)
+    # S4b (H-208 / C-H207-06): private Statusdatei der Desktop-Shell fuer einen
+    # typisierten Startabbruch und ihre Korrelations-ID (pro Start zufaellig).
+    # Leer = kein Kanal (Quellbetrieb/Tests). Siehe ``write_startup_failure_status``.
+    startup_status_file: str = ''
+    startup_correlation_id: str = Field(default='', repr=False)
+    # N-935-01 (H-187 Fixrunde 1): KEIN Settings-Feld fuer ein TEST-
+    # Referenzpaket. Der Server nimmt nie ein Testpaket an; der Strategie-
+    # Nachweis des Packaging-Smokes laeuft als eigener Prozess
+    # ``ares-api.exe --self-test-strategy`` (packaging_selftest_strategy.py).
 
     # SEC-007 (Codex-Audit 2026-08-26): der bisherige `.sha256`-Sidecar neben
     # jedem Backup ist UNKEYED -- er beweist nur Zufallsintegritaet, nicht
@@ -506,7 +921,18 @@ class Settings(BaseSettings):
     # verifiziert/scheitert fail-closed bei fehlendem oder falschem Sidecar.
     # Default leer -> unveraendertes Verhalten (reiner Tier-1-Desktop-Betrieb,
     # kein zusaetzliches Schluesselmaterial zu verwalten).
-    backup_hmac_key: str = ''
+    backup_hmac_key: str = Field(default='', repr=False)
+
+    # F6 (Codex-Entscheid Runde 3, 2026-11-07): Grenze der SYNCHRONEN
+    # Audit-Kettenpruefung beim Start. Darueber laeuft die Vollpruefung
+    # chunked im Hintergrund (sichtbarer Status: GET /admin/system/audit-log/
+    # verification-status und Compliance-Warnung); das Bestandssiegel wird
+    # unabhaengig von der Zeilenzahl vor dem Return gebildet. Die Grenze
+    # begrenzt nur die Startzeit, nie den Pruefumfang.
+    audit_startup_check_max_rows: int = Field(default=200_000, ge=1)
+    # Zeilen je Teilschritt der Hintergrundpruefung (eigene kurze Session je
+    # Teilschritt, Fortschritt nach jedem Teilschritt gespeichert).
+    audit_verify_chunk_size: int = Field(default=5_000, ge=1)
 
     # Browser-Hosting (2026-06-10): Haupt-App (ares.html) ueber das Backend
     # ausliefern, damit ein einzelner Host/Tunnel die komplette App im Browser
@@ -521,6 +947,48 @@ class Settings(BaseSettings):
     # Inter-Bucket-Korrelationen bleiben aus _DEFAULT_CORRELATION_MATRIX
     # (siehe portfolio_engine._DEFAULT_CORRELATION_MATRIX).
     sub_class_intra_correlation: float = 1.0
+
+    @property
+    def production_mode(self) -> bool:
+        """EXE-P (H-187): Produktionsregeln gelten bei ``app_env=production``
+        ODER in der gepackten Desktop-EXE (``sys.frozen``). Eine Linie fuer
+        IC-Sperre, Demo-Sperre und das Verbot des Laufzeit-Seedings."""
+        return self.app_env == 'production' or bool(getattr(sys, 'frozen', False))
+
+    @property
+    def two_factor_required(self) -> bool:
+        """H-224 (Sicherheits-Vollaudit, FINMA-Fernzugriff): 2FA ist Pflicht, wenn
+        ``require_2fa`` gesetzt ist ODER Ares in Produktion als Server laeuft
+        (PostgreSQL, Zugriff ueber das Netz). Der lokale Einzelplatz (SQLCipher)
+        bleibt waehlbar; dort schuetzt zusaetzlich die Windows-Anmeldung."""
+        server_mode = str(self.database_url or '').lower().startswith('postgresql')
+        return bool(self.require_2fa or (self.production_mode and server_mode))
+
+    @property
+    def ic_release_required(self) -> bool:
+        """CCX P5 / N-925-05 (CTO-Entscheid H-180): ohne IC-Freigabe der
+        Risikoparameter keine Berechnung in Produktion -- ``app_env=production``
+        ODER gepackte Desktop-EXE (``sys.frozen``), dieselbe Linie wie
+        ``foundation_example_available``. Einzige Ausnahme: der Strategie-
+        Selbsttest (``--self-test-strategy``, eigener Prozess ohne Server) mit
+        seinem TEST-Paket (``strategy_self_test_package``); die Werte bleiben
+        als nicht IC-freigegeben gekennzeichnet."""
+        return self.production_mode and strategy_self_test_package() is None
+
+    @property
+    def runtime_reference_seed_allowed(self) -> bool:
+        """EXE-P (H-187): Hausannahmen (Vorlagewerte) zur Laufzeit anlegen nur
+        im Quell-/Testbetrieb -- in Produktion und in der gepackten EXE nie,
+        ausser im Strategie-Selbsttest (eigener Prozess, nie im Server)."""
+        return (not self.production_mode) or strategy_self_test_package() is not None
+
+    @property
+    def foundation_example_available(self) -> bool:
+        """KN-B / E2E2-10: Der Demo-Systemfall ("Foundation Case laden") nur im
+        Entwicklungs-/Demo-/Testbetrieb. Gesperrt in ``app_env=production`` und
+        in der gepackten Produktivinstallation (PyInstaller-EXE der Desktop-App,
+        ``sys.frozen``) -- bestehende Modus-Merkmale, kein neuer Schalter."""
+        return not self.production_mode
 
     @field_validator('app_env')
     @classmethod
@@ -721,6 +1189,14 @@ class Settings(BaseSettings):
             raise ValueError('backup_retain_days must be >= 0 (0 = nie aufraeumen)')
         return value
 
+    @field_validator('ares_domain')
+    @classmethod
+    def validate_ares_domain(cls, value: str) -> str:
+        value = (value or '').strip().lower()
+        if value and not _HOSTNAME_RE.fullmatch(value):
+            raise ValueError('ARES_DOMAIN muss ein reiner Hostname sein (z.B. firma.example), ohne Schema, Pfad oder @')
+        return value
+
     @field_validator('backup_keep_minimum')
     @classmethod
     def validate_backup_keep_minimum(cls, value: int) -> int:
@@ -743,13 +1219,77 @@ class Settings(BaseSettings):
         return value
 
     @model_validator(mode='after')
+    def validate_server_profile(self):
+        problem = _server_profile_problem(self)
+        if problem:
+            raise ValueError(problem)
+        return self
+
+    # H-226 B2: nach den Serverprofil-Pflichten (Datenbank, Rolle, Betriebswerte).
+    @model_validator(mode='after')
+    def validate_kek_provider(self):
+        problem = _kek_problem(self)
+        if problem:
+            raise ValueError(problem)
+        return self
+
+    # H-226 B3b: SCIM (nach Maschinenzugang und Unternehmens-Login).
+    @model_validator(mode='after')
+    def validate_scim(self):
+        problem = _scim_problem(self)
+        if problem:
+            raise ValueError(problem)
+        return self
+
+    # H-226 B3a: Unternehmens-Login.
+    @model_validator(mode='after')
+    def validate_oidc(self):
+        problem = _oidc_problem(self)
+        if problem:
+            raise ValueError(problem)
+        return self
+
+    # H-226 B7: Ereigniszustellung (nach Serverprofil).
+    @model_validator(mode='after')
+    def validate_events(self):
+        problem = _events_problem(self)
+        if problem:
+            raise ValueError(problem)
+        return self
+
+    # H-226 B9: SIEM-Export (nach Serverprofil).
+    @model_validator(mode='after')
+    def validate_siem_export(self):
+        problem = _siem_export_problem(self)
+        if problem:
+            raise ValueError(problem)
+        return self
+
+    # H-226 B4a: nach Serverprofil und Schluesselprovider.
+    @model_validator(mode='after')
+    def validate_machine_access(self):
+        problem = _machine_access_problem(self)
+        if problem:
+            raise ValueError(problem)
+        return self
+
+    @model_validator(mode='after')
     def validate_security(self):
-        if self.app_env == 'production' and self.optimizer_mode != 'stochastic':
+        # H-217 C-G1-02: EINE Linie fuer alle Sicherheitsregeln -- ``production_mode``
+        # (app_env=production ODER gepackte EXE), dazu staging. In der gepackten EXE
+        # kommen JWT- und Datenbankschluessel erst NACH der Konstruktion aus ihren
+        # DPAPI-Ablagen (``ensure_packaged_secret_key`` / ``ensure_packaged_db_key``
+        # beim Import); dort und im Lifespan (``require_packaged_secret_key`` /
+        # ``require_packaged_database``) werden sie fail-closed geprueft.
+        production = self.production_mode
+        hardened = production or self.app_env == 'staging'
+        packaged = bool(getattr(sys, 'frozen', False))
+        if production and self.optimizer_mode != 'stochastic':
             raise ValueError(
                 'production requires optimizer_mode=stochastic; house_matrix '
                 'is reserved for the audited internal solver fallback.'
             )
-        if self.app_env in {'staging', 'production'} and self.secret_key == DEFAULT_SECRET_KEY:
+        if hardened and not packaged and self.secret_key == DEFAULT_SECRET_KEY:
             raise ValueError('secret_key must be overridden outside development/test')
         # SEC-002 (Codex-Audit 2026-08-26): der obige Check lehnte nur den EXAKTEN
         # Default-Platzhalter ab -- ein triviales secret_key='x' wurde klaglos
@@ -761,7 +1301,7 @@ class Settings(BaseSettings):
         # Entropie-Pruefung, Secret-Manager/HSM-Herkunft, DB-/KEK-/Webhook-Key-
         # Wiederverwendungs-Check und iss/aud/kid/Rotationsvertrag sind ein
         # groesseres, separates Vorhaben (nicht Teil dieses Fixes).
-        if self.app_env in {'staging', 'production'} and len(self.secret_key) < 32:
+        if hardened and not packaged and len(self.secret_key) < 32:
             raise ValueError(
                 'secret_key must be at least 32 characters long in staging/production '
                 '(HS256 minimum recommended key size)'
@@ -774,11 +1314,15 @@ class Settings(BaseSettings):
         # jose->PyJWT-Umstellung); das wird jetzt als hartes Literal erzwungen.
         if self.algorithm != 'HS256':
             raise ValueError("algorithm must be 'HS256' (the only algorithm this app signs/verifies)")
+        # H-219 C-G1-17: im Produktionsmodus (inkl. gepackter EXE) darf der Login-Schutz
+        # nicht abgeschaltet werden; die Grenzwerte prueft der Feldvalidator (positiv).
+        if self.production_mode and not self.login_rate_limit_enabled:
+            raise ValueError('production requires login_rate_limit_enabled=true')
         uses_postgres = bool(
             self.database_url
             and str(self.database_url).strip().lower().startswith(("postgresql://", "postgresql+"))
         )
-        if self.app_env == 'production' and not uses_postgres and not (self.db_use_sqlcipher and self.db_key):
+        if production and not packaged and not uses_postgres and not (self.db_use_sqlcipher and self.db_key):
             raise ValueError('production requires PostgreSQL or db_use_sqlcipher=true with a non-empty db_key')
         # #299-Security-Follow-up #5: Tenant-Isolation-Backstop erzwingen. Auf
         # Server-Deployments (PostgreSQL = Tier-2/3, mandantenfaehig) MUSS in
@@ -786,13 +1330,45 @@ class Settings(BaseSettings):
         # Row mit vergessenem tenant_id (NULL) tenant-uebergreifend sichtbar
         # (Guertel + Hosentraeger zur DB-seitigen RLS, die nur bei nicht-Superuser-
         # Rolle greift). Tier-1 (SQLite-Desktop, single-tenant) ist nicht betroffen.
-        if self.app_env in {'staging', 'production'} and uses_postgres and not self.strict_tenant_isolation:
+        if hardened and uses_postgres and not self.strict_tenant_isolation:
             raise ValueError(
                 'strict_tenant_isolation muss in staging/production mit PostgreSQL '
                 'aktiv sein (Multi-Tenant-Isolation-Backstop).'
             )
+        # AUDIT-FIX Fondsuniversum N-855-3 (2026-11): die Tenant-Admin-UI legt
+        # weitere Tenants an. Ohne effektive strikte Mandantentrennung (gleiche
+        # Regel wie services/auth.py::_effective_strict_tenant_isolation)
+        # griffen dann die Tier-1-Ausnahmen (globaler Fondskatalog, CMA, FX)
+        # in einer Installation mit mehreren Firmen. Fail-closed ablehnen.
+        effective_strict = (
+            bool(self.strict_tenant_isolation)
+            or str(self.deployment_tier or '').strip().lower() == 'tier2'
+            or str(self.tenancy_mode or '').strip().lower() == 'multi'
+        )
+        if self.tenant_admin_ui_enabled and not effective_strict:
+            raise ValueError(
+                'tenant_admin_ui_enabled=true erfordert strikte Mandantentrennung: '
+                'strict_tenant_isolation=true oder deployment_tier=tier2 bzw. '
+                'tenancy_mode=multi setzen.'
+            )
+        # Tier-1-Einzelfirmen-Gate: die Tenant-Admin-UI legt weitere Firmen an
+        # und ist deshalb nur im ausdruecklichen Modus multi_tenant zulaessig;
+        # multi_tenant selbst verlangt strikte Mandantentrennung.
+        if self.tenant_admin_ui_enabled and self.deployment_mode != 'multi_tenant':
+            raise ValueError(
+                'tenant_admin_ui_enabled=true erfordert deployment_mode=multi_tenant '
+                '(Tier-1-Einzelfirmen-Gate: single_company erlaubt genau eine Firma).'
+            )
+        if self.deployment_mode == 'multi_tenant' and not effective_strict:
+            raise ValueError(
+                'deployment_mode=multi_tenant erfordert strikte Mandantentrennung: '
+                'strict_tenant_isolation=true oder deployment_tier=tier2 bzw. '
+                'tenancy_mode=multi setzen.'
+            )
         if self.db_use_sqlcipher and not self.db_key:
             raise ValueError('db_key must be set when db_use_sqlcipher=true')
+        if self.db_use_sqlcipher and not db_key_format_ok(self.db_key):
+            raise ValueError(DB_KEY_FORMAT_MESSAGE)
         if self.recent_log_lines_default > self.recent_log_lines_max:
             raise ValueError('recent_log_lines_default must not exceed recent_log_lines_max')
         # Sprint U-59 (2026-06-01): Bearer-Token-TTL hard cap in production.
@@ -800,7 +1376,7 @@ class Settings(BaseSettings):
         # versehentlich JAHRE-Tokens generiert werden (Token-Diebstahl-
         # Window-Mitigation). Dev/test bleiben frei (z.B. fuer Long-running
         # Integration-Tests).
-        if self.app_env == 'production' and self.access_token_expire_minutes > 1440:
+        if production and self.access_token_expire_minutes > 1440:
             raise ValueError(
                 f'access_token_expire_minutes={self.access_token_expire_minutes} '
                 f'exceeds 1440 (24h) in production. Reduziere TTL um '
@@ -813,16 +1389,454 @@ class Settings(BaseSettings):
         # fail-closed bei Zustellfehler statt nur Warnung) ist ein
         # groesseres, separates Vorhaben -- dieser Fix schliesst nur die
         # konkret nachgewiesene Klartext-SMTP-in-Produktion-Luecke.
-        if self.app_env in {'staging', 'production'} and self.smtp_enabled and not self.smtp_use_tls:
+        if hardened and self.smtp_enabled and not self.smtp_use_tls:
             raise ValueError(
                 'smtp_use_tls must be true in staging/production when smtp_enabled=true '
                 '(plaintext SMTP would send reset/invite bearer tokens and the SMTP '
                 'password unencrypted)'
             )
+        # H-224 (Sicherheits-Vollaudit): Ursprung "null" haben auch sandboxed
+        # iframes beliebiger Webseiten. In Produktion (inkl. gepackter EXE) nur
+        # zusammen mit dem Startgeheimnis der Desktop-App (desktop_launch_token).
+        if production:
+            null_allowed = 'null' in [str(o).strip() for o in self.cors_origins] or bool(
+                self.cors_allow_origin_regex and re.fullmatch(self.cors_allow_origin_regex, 'null')
+            )
+            if null_allowed and not (self.desktop_launch_token or '').strip():
+                raise ValueError(
+                    'Ursprung "null" (CORS) ist in production nur mit desktop_launch_token '
+                    'erlaubt (Desktop-App setzt es je Start); im Server-Betrieb '
+                    'CORS_ALLOW_ORIGIN_REGEX leer setzen und konkrete Origins nennen.'
+                )
+        # H-224 (DSG-Vollaudit, Art. 8 / DSV Art. 3): im Server-Betrieb laufen
+        # Namen, Geburtsdaten, Ausweis- und Steuernummern ueber die Verbindung
+        # zur Datenbank. Ausserhalb des eigenen Rechners nur verschluesselt.
+        if production:
+            db_tls_problem = _postgres_tls_problem(self.database_url)
+            if db_tls_problem:
+                raise ValueError(db_tls_problem)
         return self
 
 
+_ALEMBIC_REVISION_RE = re.compile(r"[0-9a-f]{12}")
+_KEK_VERSION_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
+
+
+def parse_local_keyring(raw: str | None) -> dict[str, bytes]:
+    """H-226 B2: Software-Schluesselbund ``{"<version>": "<base64 32 Byte>"}``.
+    ValueError ohne Schluesselmaterial in der Meldung."""
+    try:
+        data = json.loads(str(raw or ""))
+    except ValueError as exc:
+        raise ValueError("kek_local_keyring ist kein JSON-Objekt.") from exc
+    if not isinstance(data, dict) or not data:
+        raise ValueError("kek_local_keyring braucht mindestens eine Schluesselversion.")
+    keyring: dict[str, bytes] = {}
+    for version, encoded in data.items():
+        if not isinstance(version, str) or not _KEK_VERSION_RE.fullmatch(version):
+            raise ValueError("kek_local_keyring: ungueltige Schluesselversion.")
+        try:
+            key = base64.b64decode(str(encoded), validate=True)
+        except (ValueError, TypeError) as exc:
+            raise ValueError(f"kek_local_keyring: Version {version} ist kein Base64.") from exc
+        if len(key) != 32:
+            raise ValueError(f"kek_local_keyring: Version {version} braucht 32 Byte.")
+        keyring[version] = key
+    return keyring
+
+
+def _pkcs11_problem(cfg: "Settings") -> str | None:
+    """H-226 B2b: Pflichtangaben des HSM-Providers (ohne Werte in der Meldung)."""
+    missing = [name for name in ("kek_pkcs11_library", "kek_pkcs11_token_label", "kek_pkcs11_pin",
+                                 "kek_pkcs11_key_label_prefix", "kek_current_version",
+                                 "kek_pkcs11_token_serial", "kek_pkcs11_library_sha256")
+               if not str(getattr(cfg, name, "") or "").strip()]
+    if missing:
+        return f"KEK_PKCS11_CONFIG_INVALID: fehlende Angaben {', '.join(missing)}."
+    if not _KEK_VERSION_RE.fullmatch(cfg.kek_current_version):
+        return "KEK_PKCS11_CONFIG_INVALID: kek_current_version ist ungueltig."
+    if not re.fullmatch(r"[0-9a-fA-F]{64}", cfg.kek_pkcs11_library_sha256.strip()):
+        return "KEK_PKCS11_CONFIG_INVALID: kek_pkcs11_library_sha256 ist kein SHA-256."
+    if not Path(cfg.kek_pkcs11_library).is_file():
+        return "KEK_PROVIDER_UNAVAILABLE: Die PKCS#11-Bibliothek ist nicht vorhanden."
+    if not Path(cfg.kek_pkcs11_library).is_absolute():
+        return "KEK_PKCS11_CONFIG_INVALID: kek_pkcs11_library braucht einen absoluten Pfad."
+    return None
+
+
+def _kek_problem(cfg: "Settings") -> str | None:
+    """H-226 B2: Pflichten des Schluesselproviders (Codes aus dem Register bzw. Katalog)."""
+    kind = cfg.kek_provider
+    if not kind:
+        if cfg.server_profile:
+            return ("KEK_PROVIDER_UNDECIDED: Das Serverprofil verlangt einen Schluesselprovider "
+                    "(kek_provider, Institutsentscheid kms.provider_type).")
+        return None
+    if kind == "pkcs11":
+        return _pkcs11_problem(cfg)
+    if kind != "local":
+        return (f"KEK_PROVIDER_UNAVAILABLE: Schluesselprovider {kind!r} ist in diesem Release nicht "
+                "enthalten; der Start wird verweigert.")
+    if cfg.production_mode:
+        return ("KEK_PROVIDER_NOT_APPROVED: Der Software-Schluesselbund ist exportierbar und in "
+                "Produktion nicht zugelassen.")
+    try:
+        keyring = parse_local_keyring(cfg.kek_local_keyring)
+    except ValueError as exc:
+        return f"KEK_LOCAL_KEYRING_INVALID: {exc}"
+    if cfg.kek_current_version not in keyring:
+        return "KEK_LOCAL_KEYRING_INVALID: kek_current_version fehlt im Schluesselbund."
+    return None
+
+
+
+
+_MACHINE_JWK_PRIVATE_MEMBERS = frozenset({"d", "p", "q", "dp", "dq", "qi", "oth", "k"})
+# FAPI-2.0-taugliche asymmetrische Verfahren; Schluesseltyp bestimmt das Verfahren.
+MACHINE_TOKEN_ALGORITHMS = ("ES256", "PS256", "EdDSA")
+
+
+def machine_jwk_algorithm(jwk: dict) -> str | None:
+    """Einzig zulaessiges Verfahren je oeffentlichem Schluessel (sonst None)."""
+    kty, crv = jwk.get("kty"), jwk.get("crv")
+    if kty == "EC" and crv == "P-256":
+        return "ES256"
+    if kty == "RSA":
+        return "PS256"
+    if kty == "OKP" and crv == "Ed25519":
+        return "EdDSA"
+    return None
+
+
+def parse_machine_jwks(raw: str | None) -> dict[str, dict]:
+    """H-226 B4a: oeffentliche Signaturschluessel des Autorisierungsservers.
+
+    ``{"keys": [...]}``; je Schluessel eindeutige ``kid``, nur EC P-256, RSA
+    (>= 2048 Bit) oder Ed25519, keine privaten Anteile, ``use``/``alg`` falls
+    angegeben passend. Wirft ValueError ohne Schluesselinhalt in der Meldung."""
+    try:
+        data = json.loads(raw or "")
+    except ValueError as exc:
+        raise ValueError("machine_token_jwks ist kein JSON.") from exc
+    keys = data.get("keys") if isinstance(data, dict) else None
+    if not isinstance(keys, list) or not keys:
+        raise ValueError("machine_token_jwks braucht mindestens einen Schluessel.")
+    out: dict[str, dict] = {}
+    for jwk in keys:
+        if not isinstance(jwk, dict) or not isinstance(jwk.get("kid"), str) or not jwk["kid"].strip():
+            raise ValueError("machine_token_jwks: jeder Schluessel braucht eine kid.")
+        kid = jwk["kid"]
+        if kid in out:
+            raise ValueError(f"machine_token_jwks: kid {kid!r} doppelt.")
+        if _MACHINE_JWK_PRIVATE_MEMBERS & set(jwk):
+            raise ValueError(f"machine_token_jwks: {kid!r} enthaelt private oder symmetrische Anteile.")
+        alg = machine_jwk_algorithm(jwk)
+        if alg is None:
+            raise ValueError(f"machine_token_jwks: {kid!r} hat keinen zugelassenen Schluesseltyp.")
+        if jwk.get("use") not in (None, "sig") or jwk.get("alg") not in (None, alg):
+            raise ValueError(f"machine_token_jwks: {kid!r} ist nicht fuer {alg}-Signaturen bestimmt.")
+        if alg == "PS256":
+            try:
+                modulus = base64.urlsafe_b64decode(str(jwk.get("n", "")) + "==")
+            except ValueError as exc:
+                raise ValueError(f"machine_token_jwks: {kid!r} ist kein gueltiger RSA-Schluessel.") from exc
+            if int.from_bytes(modulus, "big").bit_length() < 2048:
+                raise ValueError(f"machine_token_jwks: {kid!r} ist kuerzer als 2048 Bit.")
+        out[kid] = dict(jwk)
+    return out
+
+
+OIDC_ASSIGNABLE_ROLES = frozenset({"admin", "advisor", "readonly", "portfolio_management", "compliance_reviewer"})
+
+
+def parse_oidc_group_role_map(raw: str | None) -> dict[str, str]:
+    """H-226 B3a: Gruppen-ID -> Ares-Rolle; nur Personal-Rollen ohne super_admin."""
+    try:
+        data = json.loads(raw or "")
+    except ValueError as exc:
+        raise ValueError("oidc_group_role_map ist kein JSON.") from exc
+    if not isinstance(data, dict) or not data:
+        raise ValueError("oidc_group_role_map braucht mindestens eine Zuordnung.")
+    for group, role in data.items():
+        if not isinstance(group, str) or not group.strip() or role not in OIDC_ASSIGNABLE_ROLES:
+            raise ValueError("oidc_group_role_map: nur Personal-Rollen (ohne super_admin) zulaessig.")
+    return dict(data)
+
+
+def parse_oidc_accepted_acr(raw: str | None) -> frozenset[str]:
+    return frozenset(part.strip() for part in str(raw or "").split(",") if part.strip())
+
+
+def _oidc_problem(cfg: "Settings") -> str | None:
+    """H-226 B3a: Pflichten des Unternehmens-Logins (Codes aus dem Register)."""
+    if not cfg.oidc_enabled:
+        return None
+    if not cfg.server_profile:
+        return "OIDC_REQUIRES_SERVER_PROFILE: Das Unternehmens-Login gibt es nur im Serverprofil."
+    missing = [name for name in ("oidc_issuer", "oidc_client_id", "oidc_authorization_endpoint",
+                                 "oidc_token_endpoint", "oidc_client_private_key", "oidc_client_key_id",
+                                 "oidc_tenant_id", "oidc_group_claim", "public_base_url")
+               if not str(getattr(cfg, name, "") or "").strip()]
+    if missing or cfg.oidc_clock_skew_seconds is None or cfg.oidc_clock_skew_seconds < 0:
+        return f"OIDC_TRUST_UNCONFIGURED: fehlende Angaben {', '.join(missing) or 'oidc_clock_skew_seconds'}."
+    for name in ("oidc_issuer", "oidc_authorization_endpoint", "oidc_token_endpoint", "public_base_url"):
+        if not str(getattr(cfg, name)).lower().startswith("https://"):
+            return f"OIDC_TRUST_UNCONFIGURED: {name} muss https:// verwenden."
+    try:
+        parse_machine_jwks(cfg.oidc_jwks)
+        parse_oidc_group_role_map(cfg.oidc_group_role_map)
+    except ValueError as exc:
+        return f"OIDC_TRUST_UNCONFIGURED: {str(exc).replace('machine_token_jwks', 'oidc_jwks')}"
+    if not parse_oidc_accepted_acr(cfg.oidc_accepted_acr):
+        return ("EXTERNAL_MFA_ASSURANCE_INSUFFICIENT: oidc_accepted_acr (idp.mfa_assurance) nennt die "
+                "Authentisierungskontexte, die die lokale TOTP-Pflicht ersetzen.")
+    if not cfg.oidc_local_login:
+        return ("EMERGENCY_ACCOUNT_POLICY_MISSING: oidc_local_login (disabled oder super_admin_only) ist ein "
+                "Institutswert (idp.emergency_accounts).")
+    if not str(cfg.oidc_post_login_path).startswith("/") or str(cfg.oidc_post_login_path).startswith("//"):
+        return "OIDC_TRUST_UNCONFIGURED: oidc_post_login_path muss ein Pfad dieser Installation sein."
+    return None
+
+
+def _scim_problem(cfg: "Settings") -> str | None:
+    """H-226 B3b: SCIM nur mit Maschinenzugang und Unternehmens-Login."""
+    if not cfg.scim_enabled:
+        return None
+    if not (cfg.machine_access and cfg.oidc_enabled):
+        return ("SCIM_REQUIRES_IDENTITY_STACK: SCIM verlangt machine_access (Aufrufer) und oidc_enabled "
+                "(Verknuepfung ueber Issuer und Subject).")
+    if cfg.scim_max_deactivations_per_hour is None or cfg.scim_max_deactivations_per_hour < 1:
+        return ("SCIM_BULK_POLICY_MISSING: scim_max_deactivations_per_hour (>= 1) ist ein Institutswert "
+                "(idp.scim_bulk_change_policy).")
+    return None
+
+
+_EVENT_HOST_RE = re.compile(r"^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
+
+
+def parse_event_allowlist(raw: str | None) -> tuple[str, ...]:
+    return tuple(sorted({part.strip().lower().rstrip(".") for part in str(raw or "").split(",") if part.strip()}))
+
+
+def parse_event_retry_schedule(raw: str | None) -> tuple[int, ...]:
+    try:
+        return tuple(int(part.strip()) for part in str(raw or "").split(",") if part.strip())
+    except ValueError:
+        return ()
+
+
+def _events_problem(cfg: "Settings") -> str | None:
+    """H-226 B7: Ereigniszustellung nur mit allen Institutswerten (fail-closed)."""
+    if not cfg.events_enabled:
+        return None
+    if not cfg.server_profile:
+        return "EVENTS_SERVER_PROFILE_REQUIRED: events_enabled gilt nur im Serverprofil."
+    if cfg.events_signature_mode != "ed25519":
+        return ("WEBHOOK_SIGNATURE_MODE_UNAPPROVED: events_signature_mode=ed25519 (asymmetrisch); "
+                "bilaterales HMAC ist nicht freigegeben (events.signature_mode).")
+    if not cfg.events_signing_key.strip() or not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", cfg.events_signing_kid or ""):
+        return "WEBHOOK_SIGNATURE_MODE_UNAPPROVED: events_signing_key und events_signing_kid sind Pflicht."
+    hosts = parse_event_allowlist(cfg.events_target_allowlist)
+    if not hosts or any(not _EVENT_HOST_RE.match(host) for host in hosts):
+        return ("WEBHOOK_TARGET_NOT_ALLOWED: events_target_allowlist (Hostnamen, keine IP-Adressen) ist Pflicht "
+                "(events.target_allowlist).")
+    schedule = parse_event_retry_schedule(cfg.events_retry_schedule_seconds)
+    if (not schedule or any(s < 1 for s in schedule) or not cfg.events_disable_after_failures
+            or cfg.events_disable_after_failures < 1 or not cfg.events_delivery_timeout_seconds
+            or not 1 <= cfg.events_delivery_timeout_seconds <= 60):
+        return ("WEBHOOK_DELIVERY_POLICY_MISSING: events_retry_schedule_seconds, events_disable_after_failures "
+                "und events_delivery_timeout_seconds (1-60) sind Institutswerte (events.delivery_policy).")
+    if not cfg.events_replay_tolerance_seconds or cfg.events_replay_tolerance_seconds < 1:
+        return "WEBHOOK_REPLAY_POLICY_MISSING: events_replay_tolerance_seconds ist Pflicht (events.replay_policy)."
+    return None
+
+
+def _siem_export_problem(cfg: "Settings") -> str | None:
+    """H-226 B9: SIEM-Export nur mit gepruefter Zielidentitaet (fail-closed)."""
+    if not cfg.siem_export_enabled:
+        return None
+    if not cfg.server_profile:
+        return "SIEM_EXPORT_REQUIRES_SERVER_PROFILE: siem_export_enabled gilt nur im Serverprofil."
+    from urllib.parse import urlsplit
+
+    try:
+        target = urlsplit(cfg.siem_otlp_url)
+        valid = (target.scheme == "https" and bool(target.hostname) and target.port != 0 and not target.username
+                 and not target.password and not target.query and not target.fragment)
+    except ValueError:
+        valid = False
+    files = (cfg.siem_ca_file, cfg.siem_client_cert_file, cfg.siem_client_key_file)
+    if not valid or not all(str(f or "").strip() for f in files):
+        return ("SIEM_TARGET_UNCONFIGURED: siem_otlp_url (https, ohne Zugangsdaten), siem_ca_file, "
+                "siem_client_cert_file und siem_client_key_file sind Pflicht (telemetry.siem_target).")
+    if not cfg.siem_export_timeout_seconds or not 1 <= cfg.siem_export_timeout_seconds <= 60:
+        return "SIEM_TARGET_UNCONFIGURED: siem_export_timeout_seconds (1-60) ist Pflicht (telemetry.siem_target)."
+    if not cfg.siem_export_gate:
+        return "TELEMETRY_GATE_UNDECIDED: siem_export_gate ist ein Entscheid des Instituts (telemetry.export_gate)."
+    if cfg.siem_export_gate != "continue":
+        return ("TELEMETRY_GATE_NOT_SUPPORTED: In diesem Release ist nur siem_export_gate=continue enthalten "
+                "(ein Ausfall des Ziels sperrt das Fachgeschaeft nicht).")
+    return None
+
+
+def _machine_access_problem(cfg: "Settings") -> str | None:
+    """H-226 B4a: Pflichten der Maschinenzugaenge (Codes aus Register bzw. Katalog)."""
+    if not cfg.machine_access:
+        return None
+    if not cfg.server_profile:
+        return ("MACHINE_ACCESS_REQUIRES_SERVER_PROFILE: Maschinenzugaenge gibt es nur im "
+                "Serverprofil (ADR-016 E16).")
+    if cfg.machine_token_max_lifetime_seconds is None or cfg.machine_clock_skew_seconds is None:
+        return ("MACHINE_TOKEN_POLICY_MISSING: machine_token_max_lifetime_seconds und "
+                "machine_clock_skew_seconds sind Institutswerte (machine.token_policy).")
+    if cfg.machine_token_max_lifetime_seconds < 1 or cfg.machine_clock_skew_seconds < 0:
+        return "MACHINE_TOKEN_POLICY_MISSING: Laufzeit >= 1 und Uhrentoleranz >= 0 Sekunden."
+    limits = (cfg.machine_rate_limit_client_route_per_minute, cfg.machine_rate_limit_tenant_per_minute)
+    if any(value is None for value in limits) or any(value < 1 for value in limits):
+        return ("RATE_LIMIT_POLICY_MISSING: machine_rate_limit_client_route_per_minute und "
+                "machine_rate_limit_tenant_per_minute (>= 1) sind Institutswerte (machine.rate_limits).")
+    if not cfg.machine_sender_constraint:
+        return ("SENDER_CONSTRAINT_PROFILE_MISSING: machine_sender_constraint ist ein Institutswert "
+                "(machine.sender_constraint_profile).")
+    if cfg.machine_sender_constraint != "dpop":
+        return ("MACHINE_SENDER_PROFILE_NOT_SUPPORTED: In diesem Release ist nur die Senderbindung "
+                "per DPoP (RFC 9449) enthalten.")
+    missing = [name for name in ("machine_token_issuer", "machine_token_audience", "public_base_url")
+               if not str(getattr(cfg, name, "") or "").strip()]
+    if missing:
+        return f"MACHINE_ISSUER_CONFIG_INVALID: fehlende Angaben {', '.join(missing)}."
+    if not str(cfg.public_base_url).lower().startswith("https://"):
+        return "MACHINE_ISSUER_CONFIG_INVALID: public_base_url muss https:// verwenden."
+    try:
+        parse_machine_jwks(cfg.machine_token_jwks)
+    except ValueError as exc:
+        return f"MACHINE_ISSUER_CONFIG_INVALID: {exc}"
+    return None
+
+
+def parse_schema_compatible_revisions(raw: str | None) -> frozenset[str]:
+    """H-226 B1: freigegebene Zusatz-Revisionen; leere Eintraege zaehlen nicht."""
+    return frozenset(part.strip() for part in str(raw or "").split(",") if part.strip())
+
+
+_DB_ROLE_RE = re.compile(r"[a-z][a-z0-9_]{0,62}")
+
+
+def _csp_script_src_strict(policy: str) -> bool:
+    """H-226 B3c: wie core.middleware.csp_script_src_is_strict (ohne Import-Kante)."""
+    directives = {part.strip().split(" ", 1)[0]: part.strip() for part in policy.split(";") if part.strip()}
+    script = directives.get("script-src") or directives.get("default-src") or ""
+    return bool(script) and "'unsafe-inline'" not in script and "'unsafe-eval'" not in script
+
+
+def _erasure_journal_problem(cfg: "Settings") -> str | None:
+    """C-H272-02: Signatur-Schluessel und getrennter Kopf des Loeschjournals."""
+    import binascii
+
+    try:
+        key = base64.b64decode(str(cfg.erasure_journal_key or "").strip(), validate=True)
+    except (binascii.Error, ValueError):
+        key = b""
+    if len(key) < 32:
+        return ("ERASURE_JOURNAL_KEY_MISSING: erasure_journal_key (Base64, mindestens 32 Byte, getrennt von "
+                "Datenbank und Sicherungen) ist im Serverprofil Pflicht.")
+    head = str(cfg.erasure_journal_head_dir or "").strip()
+    if not head:
+        return ("ERASURE_JOURNAL_HEAD_MISSING: erasure_journal_head_dir (Kopf des Loeschjournals, getrennt vom "
+                "Journal, WORM-geeignet) ist im Serverprofil Pflicht.")
+    if Path(head).expanduser().resolve() == Path(str(cfg.erasure_journal_dir)).expanduser().resolve():
+        return "ERASURE_JOURNAL_HEAD_MISSING: Der Journal-Kopf muss getrennt vom Journal liegen."
+    return None
+
+
+def _server_profile_problem(cfg: "Settings") -> str | None:
+    """H-226 B1 (ADR-016 E1/E2/E14): Pflichten des Serverprofils.
+
+    Jeder Grund traegt den Sperrcode aus ``config/bank_operating_values.json``
+    bzw. ADR-016. Werte werden nie ergaenzt oder geraten."""
+    if not cfg.server_profile:
+        if cfg.process_role != "all":
+            return ("SERVER_PROFILE_REQUIRED: process_role web/worker/migrator gilt nur mit "
+                    "server_profile=true.")
+        return None
+    if not str(cfg.database_url or "").lower().startswith("postgresql"):
+        return "SERVER_DATABASE_NOT_POSTGRES: Das Serverprofil verlangt PostgreSQL (database_url)."
+    if cfg.process_role == "all":
+        return ("SERVER_PROCESS_ROLE_REQUIRED: Im Serverprofil process_role=web, worker oder "
+                "migrator setzen; ein Prozess erfuellt nie alle Aufgaben.")
+    if "deployment_mode" not in cfg.model_fields_set:
+        return ("BANK_TOPOLOGY_UNDECIDED: deployment_mode (single_company oder multi_tenant) "
+                "muss im Serverprofil ausdruecklich gesetzt sein.")
+    if cfg.db_pool_size is None or cfg.db_max_overflow is None:
+        return "DB_POOL_POLICY_MISSING: db_pool_size und db_max_overflow sind Betriebswerte des Instituts."
+    if cfg.db_pool_size < 1 or cfg.db_max_overflow < 0:
+        return "DB_POOL_POLICY_MISSING: db_pool_size >= 1 und db_max_overflow >= 0."
+    timeouts = (cfg.db_connect_timeout_seconds, cfg.db_statement_timeout_ms,
+                cfg.db_lock_timeout_ms, cfg.db_idle_in_transaction_timeout_ms)
+    if any(value is None for value in timeouts):
+        return ("DB_TIMEOUT_POLICY_MISSING: db_connect_timeout_seconds, db_statement_timeout_ms, "
+                "db_lock_timeout_ms und db_idle_in_transaction_timeout_ms sind Betriebswerte des Instituts.")
+    if any(value < 1 for value in timeouts):
+        return "DB_TIMEOUT_POLICY_MISSING: Timeouts muessen >= 1 sein (0 hiesse unbegrenzt)."
+    bad = sorted(r for r in parse_schema_compatible_revisions(cfg.schema_compatible_revisions)
+                 if not _ALEMBIC_REVISION_RE.fullmatch(r))
+    if bad:
+        return "SCHEMA_COMPATIBILITY_INVALID: schema_compatible_revisions enthaelt ungueltige Revisionen."
+    if not str(cfg.erasure_journal_dir or "").strip():
+        return ("ERASURE_JOURNAL_MISSING: erasure_journal_dir (persistentes Verzeichnis ausserhalb der Datenbank "
+                "und ihrer Sicherungen) ist im Serverprofil Pflicht (AC-68).")
+    journal_problem = _erasure_journal_problem(cfg)
+    if journal_problem:
+        return journal_problem
+    if not cfg.csp_enabled or (str(cfg.csp_policy or "").strip()
+                               and not _csp_script_src_strict(str(cfg.csp_policy))):
+        return ("SECURITY_HEADERS_WEAKENED: Im Serverprofil ist die Content-Security-Policy Pflicht; script-src "
+                "ohne 'unsafe-inline'/'unsafe-eval' (AC-37).")
+    if not cfg.db_rls_trust_role or not _DB_ROLE_RE.fullmatch(cfg.db_rls_trust_role):
+        return ("RLS_TRUST_ROLE_MISSING: db_rls_trust_role (Vertrauensrolle <p>_runtime der Rollenmatrix, "
+                "[a-z][a-z0-9_]*) ist im Serverprofil Pflicht (AC-65).")
+    return None
+
+
+_LOCAL_DB_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", ""})
+# C-H225-04: nur verify-full prueft CA UND Hostnamen des Servers. require/verify-ca
+# verschluesseln, schliessen aber einen Gegenserver mit fremdem Zertifikat nicht aus.
+_TLS_SSLMODES = frozenset({"verify-full"})
+
+
+def _postgres_tls_problem(database_url: str | None) -> str | None:
+    """H-224/C-H225-04: PostgreSQL ausserhalb des eigenen Rechners nur mit TLS
+    UND Server-Identitaetspruefung (``sslmode=verify-full``; CA ueber
+    ``sslrootcert`` bzw. libpq-Standardablage -- fehlt sie, verweigert libpq die
+    Verbindung). ``disable/allow/prefer/require/verify-ca`` -> Start scheitert.
+    Lokal/Unix-Socket: keine Pflicht."""
+    raw = str(database_url or "")
+    if not raw.lower().startswith("postgresql"):
+        return None
+    from urllib.parse import parse_qs, urlsplit
+
+    try:
+        parts = urlsplit(raw)
+        host = (parts.hostname or "").lower()
+        query = {k.lower(): v for k, v in parse_qs(parts.query).items()}
+    except ValueError:
+        return "database_url ist nicht lesbar."
+    if host in _LOCAL_DB_HOSTS or host.startswith("/") or "host" in query and str(query["host"][0]).startswith("/"):
+        return None
+    sslmode = str((query.get("sslmode") or [""])[0]).lower()
+    if sslmode not in _TLS_SSLMODES:
+        return (
+            "DB_TLS_IDENTITY_REQUIRED: PostgreSQL ausserhalb dieses Rechners nur verschluesselt "
+            "und mit Pruefung der Serveridentitaet: database_url braucht sslmode=verify-full "
+            "(vertrauenswuerdige CA ueber sslrootcert)."
+        )
+    return None
+
+
 settings = Settings()
+# C-COMP-02: synthetische Produktnachweise (Test/Demo) zaehlen nie in der
+# Produktivinstallation (app_env=production oder gepackte EXE).
+configure_synthetic_evidence(lambda: not settings.production_mode)
 
 
 # --- RunContext (K-3, Phase 2 Modularisierung) ---------------------------------
@@ -855,6 +1869,18 @@ class RunContext:
     - ``bound_mandate``: das Mandatsobjekt, aus dem der Kontext gebildet wurde
       (nur fuer die Bindungspruefung ungespeicherter Mandate ohne ``id``;
       nicht Teil von Vergleich/Repr).
+
+    Grenzen der Identitaetsbindung bei ``mandate_id=None``:
+
+    - N-843-2: Die Bindung haengt an der Objektidentitaet (``is``). Sie
+      ueberlebt weder ``pickle``/``copy.deepcopy`` des Kontexts noch ein
+      ``db.merge``/Neuladen des Mandats; danach wirft ``ensure_bound_to``
+      ``RunContextMandateMismatch`` (fail-closed, nie eine falsche Bindung).
+      ``copy.copy`` und ``dataclasses.replace`` behalten das Objekt.
+    - N-843-3: Der Kontext haelt das Mandatsobjekt fuer seine ganze
+      Lebensdauer fest. Heute ist er lauf- bzw. requestlokal. Wer ihn
+      kuenftig cached, serialisiert oder in Evidence schreibt, muss
+      ``bound_mandate`` ausschliessen (es ist kein Fachwert des Laufs).
     """
 
     mandate_id: Any
@@ -992,15 +2018,263 @@ KEK_STORE_ENTROPY = b"ares.tenant-master-kek.store.v1"
 CRYPTPROTECT_UI_FORBIDDEN = 0x01
 CRYPTPROTECT_LOCAL_MACHINE = 0x04
 
-# W4-c-Andockstelle: Solange der Vorgaengervertrag (KEK v1 mit Rueckfall auf
-# SECRET_KEY) gilt, startet eine Bestandsinstallation ohne KEK weiter ueber
-# diesen Rueckfall -- hier wird dann nur KEINE KEK erzeugt. W4-c (KEK-Pflicht)
-# setzt diesen Schalter auf True: vorhandene Datenbank ohne KEK = Abbruch.
-KEK_REQUIRED_FOR_EXISTING_DATA = False
+# Vorhandene Datenbank ohne KEK (weder TENANT_MASTER_KEK noch Ablage): hier
+# wird nie eine KEK erzeugt, und der Start bricht schon an dieser Stelle mit
+# :class:`KekStoreError` ab -- mit dem konkreten Hinweis auf Migrator bzw.
+# Ablage aus Sicherung/Treuhand, vor init_db (fail-closed, Runbook P-7).
+# Mit False kaeme ``legacy-existing-db`` zurueck; der Start braeche dann erst
+# an ``require_tenant_master_kek`` ab, mit der allgemeinen Meldung.
+KEK_REQUIRED_FOR_EXISTING_DATA = True
 
 
 class KekStoreError(RuntimeError):
     """Die Master-KEK laesst sich nicht sicher bereitstellen (Start abbrechen)."""
+
+    startup_reason_code = "TENANT_KEK_UNAVAILABLE"  # S4b, core/startup_status.py
+
+
+# W4-c / AF-4: Pruefung der Master-KEK ohne Rueckfall auf SECRET_KEY oder einen
+# Platzhalter. Sie steht hier und nicht in services.tenant_crypto, damit der
+# Start (main.lifespan, vor init_db) sie ohne zusaetzliche Modulkante aufrufen
+# kann (Architektur-Ratsche); services.tenant_crypto nutzt dieselbe Pruefung.
+MISSING_TENANT_MASTER_KEK_MESSAGE = (
+    "TENANT_MASTER_KEK fehlt: Ares startet nicht ohne eigene Master-KEK. "
+    "Einen Fernet-Key erzeugen (python -c \"from cryptography.fernet import "
+    "Fernet; print(Fernet.generate_key().decode())\") und als "
+    "TENANT_MASTER_KEK in der Konfiguration setzen. Die Desktop-App liest ihn "
+    "sonst aus der DPAPI-Ablage tenant-master-kek.dpapi im userData-Ordner "
+    "(beim Erststart angelegt; bei einer Bestandsinstallation legt der "
+    "Migrator sie an)."
+)
+
+
+# KEK-Vertrag v2 (W4-c): Ableitung eines Passphrase-KEK. services.tenant_crypto
+# nutzt genau diese Funktion und diese Konstanten (dort als _KEK_KDF_SALT /
+# _KEK_KDF_ITERATIONS); sie stehen hier, damit die Startpruefung unten nach
+# derselben Ableitung vergleichen kann, ohne eine Modulkante zu tenant_crypto.
+TENANT_KEK_KDF_SALT = b"ares.tenant.kek.pbkdf2.v2"
+TENANT_KEK_KDF_ITERATIONS = 200_000
+
+
+@functools.lru_cache(maxsize=8)
+def effective_tenant_master_kek(
+    raw_bytes: bytes,
+    *,
+    salt: bytes = TENANT_KEK_KDF_SALT,
+    iterations: int = TENANT_KEK_KDF_ITERATIONS,
+) -> bytes:
+    """Der Fernet-Key, mit dem services.tenant_crypto tatsaechlich arbeitet:
+    ein gueltiger Fernet-Key unveraendert, sonst PBKDF2-HMAC-SHA256 (Salt und
+    Iterationen des KEK-Vertrags v2), url-safe-Base64 kodiert."""
+    from cryptography.fernet import Fernet
+
+    try:
+        Fernet(raw_bytes)
+        return raw_bytes
+    except Exception:  # noqa: BLE001 - kein Fernet-Key -> Passphrase ableiten
+        derived = hashlib.pbkdf2_hmac("sha256", raw_bytes, salt, iterations)
+        return base64.urlsafe_b64encode(derived)
+
+
+# N-870-2 (2026-11-05): fruehere Ableitungen der Master-KEK aus dem Platzhalter.
+# Aeltere Staende fielen ohne TENANT_MASTER_KEK auf SECRET_KEY zurueck (Default:
+# DEFAULT_SECRET_KEY) und leiteten daraus ab -- diese Schluessel sind damit
+# oeffentlich rekonstruierbar. Gepinnt ist nur der SHA-256 des 32-Byte-
+# Schluesselmaterials, nie der Schluessel oder die alten Ableitungsparameter.
+_KNOWN_PUBLIC_KEK_MATERIAL_SHA256 = frozenset({
+    # KEK-Vertrag v1: PBKDF2-HMAC-SHA256, 200'000 Iterationen, Salt des
+    # Vorgaengervertrags (nur dem Einmal-Migrator bekannt).
+    "d215bf22085629300db8efb1693c060d2aed385d8a0759bf0ae21c39e42e8e6f",
+    # Vor #355: saltloses SHA-256 des Rohwerts.
+    "798128683e1c23740a7892efb65234001c401cab49e91affabd465dadc65e16e",
+})
+
+
+# N-870-4 (2026-11-05): Platzhalter aus Deploy-Vorlagen und schwache
+# Passphrasen. Die Vorlagenwerte (``*.example``, Deploy-Doku) leitet
+# tests/test_kek_placeholder_derived.py aus den Dateien ab und verlangt fuer
+# jeden die Ablehnung; die Liste hier ist nur der bekannte Bestand.
+KNOWN_TEMPLATE_KEK_PLACEHOLDERS = frozenset({
+    DEFAULT_SECRET_KEY,
+    "__BITTE_ERSETZEN__",
+})
+# Offensichtliche Platzhalter-Formen (Gross/Klein egal). N-870-6/N-870-7: sie
+# gelten nur fuer den GANZEN (getrimmten) Wert, nie als Teilstring -- eine
+# starke Passphrase, die zufaellig "xxx" oder ein Wort wie "Replacement"
+# enthaelt, ist kein Platzhalter (vorher: 0,19 % aller token_urlsafe(48)
+# abgelehnt, auch beim Start einer Bestandsinstallation). Gelten nur fuer
+# Passphrasen, nicht fuer gueltige Fernet-Keys.
+_KEK_PLACEHOLDER_PATTERNS = (
+    re.compile(
+        r"^(?:change[\W_]*me|replace[\W_]*me|bitte[\W_]*ersetzen|example|placeholder|x{3,})$",
+        re.IGNORECASE,
+    ),
+    re.compile(r"^__.*__$", re.DOTALL),
+    re.compile(r"^<.*>$", re.DOTALL),
+    re.compile(r"^\$\{.*\}$", re.DOTALL),
+    re.compile(r"^%.*%$", re.DOTALL),
+    # Nicht ausgewertete Shell-Ausdruecke: dotenv fuehrt nichts aus, der Wert
+    # waere woertlich "$(...)" bzw. "${...}" (oeffentlicher Text).
+    re.compile(r"^\$[({]"),
+)
+# Der Erzeugungsbefehl aus MISSING_TENANT_MASTER_KEK_MESSAGE, versehentlich
+# statt seiner Ausgabe in die Konfiguration kopiert (N-870-8). Verglichen wird
+# der ganze Wert ohne umschliessende Anfuehrungszeichen, Leerraum normalisiert.
+_KEK_GENERATOR_COMMAND = (
+    'python -c "from cryptography.fernet import Fernet; '
+    'print(Fernet.generate_key().decode())"'
+)
+_KEK_GENERATOR_COMMAND_PREFIXES = ("python -c", "python3 -c", "py -c")
+
+
+def _normalized_ws(value: str) -> str:
+    return " ".join(value.split())
+
+
+def _looks_like_kek_placeholder(value: str) -> bool:
+    """Ganzwert-Pruefung auf Platzhalter-Formen und den kopierten
+    Erzeugungsbefehl (nur fuer Passphrasen)."""
+    stripped = value.strip()
+    if any(p.search(stripped) for p in _KEK_PLACEHOLDER_PATTERNS):
+        return True
+    unquoted = _normalized_ws(stripped.strip("'\"")).lower()
+    if unquoted in {
+        _normalized_ws(_KEK_GENERATOR_COMMAND).lower(),
+        _normalized_ws(_KEK_GENERATOR_COMMAND.split('"', 1)[1].rstrip('"')).lower(),
+    }:
+        return True
+    return unquoted.startswith(_KEK_GENERATOR_COMMAND_PREFIXES)
+
+
+# Mindestlaenge wie die bestehende SECRET_KEY-Regel fuer staging/production
+# (32 Zeichen); dazu eine einfache Vielfaltsschranke gegen "aaaa...".
+MIN_KEK_PASSPHRASE_LENGTH = 32
+MIN_KEK_PASSPHRASE_DISTINCT_CHARS = 10
+# N-870-6: Eine Bestandsinstallation mit schwacher Passphrase-KEK startet nicht
+# (fail-closed); die verpackten DEKs bleiben unveraendert. Der Weg heraus ist
+# der Offline-Rewrap auf einen Fernet-Key (scripts/rewrap_tenant_master_kek.py).
+WEAK_TENANT_MASTER_KEK_MESSAGE = (
+    "TENANT_MASTER_KEK ist als Passphrase zu schwach (mindestens "
+    f"{MIN_KEK_PASSPHRASE_LENGTH} Zeichen und "
+    f"{MIN_KEK_PASSPHRASE_DISTINCT_CHARS} verschiedene Zeichen). "
+    "Besser einen Fernet-Key setzen. Bestandsinstallation: die Daten sind "
+    "unveraendert; bei gestopptem Server mit scripts/rewrap_tenant_master_kek.py "
+    "auf einen neuen Fernet-Key umverpacken (alte Passphrase als Quelle), "
+    "danach den neuen Key als TENANT_MASTER_KEK setzen."
+)
+
+
+def _kek_passphrase_too_weak(value: str) -> bool:
+    return (
+        len(value) < MIN_KEK_PASSPHRASE_LENGTH
+        or len(set(value)) < MIN_KEK_PASSPHRASE_DISTINCT_CHARS
+    )
+
+
+def kek_is_weak_passphrase(raw: "str | bytes") -> bool:
+    """N-870-13: True nur fuer eine Passphrase (kein gueltiger Fernet-Key), die
+    an der Staerkeregel scheitert -- der einzige Fall, fuer den der
+    Offline-Rewrap gedacht ist. Ein Fernet-Key oder eine starke Passphrase
+    braucht keinen Rewrap."""
+    value = (raw.decode("utf-8", "replace") if isinstance(raw, bytes) else str(raw or "")).strip()
+    return bool(value) and not _is_fernet_key(value) and _kek_passphrase_too_weak(value)
+
+
+def _is_fernet_key(value: str) -> bool:
+    return effective_tenant_master_kek(value.encode("utf-8")) == value.encode("utf-8")
+
+
+def _kek_key_material(value: str) -> bytes:
+    """32 Byte Schluesselmaterial nach der tenant_crypto-Ableitung. Vergleicht
+    das Material statt der Zeichenkette: urlsafe_b64decode ueberliest fremde
+    Zeichen, verschiedene Schreibweisen ergeben sonst denselben Schluessel."""
+    return base64.urlsafe_b64decode(effective_tenant_master_kek(value.encode("utf-8")))
+
+
+def tenant_master_kek_problem(
+    raw: "str | bytes | None",
+    *,
+    secret_key: str = "",
+    enforce_passphrase_strength: bool = True,
+) -> "str | None":
+    """Grund, warum ``raw`` keine zulaessige Master-KEK ist; ``None`` wenn zulaessig.
+
+    ``enforce_passphrase_strength=False`` nur fuer die QUELL-KEK des
+    Offline-Rewraps (services.tenant_crypto.rewrap_tenant_deks_to_master_kek):
+    eine Bestands-Passphrase, die allein an Laenge/Vielfalt scheitert, darf
+    dort einmalig zum Entpacken dienen. Platzhalter, Vorlagenwerte und
+    oeffentliche Ableitungen bleiben auch dann abgelehnt.
+
+    Die Meldungen nennen nie den Schluessel selbst."""
+    value = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else str(raw or "")
+    if not value.strip():
+        return MISSING_TENANT_MASTER_KEK_MESSAGE
+    if value == DEFAULT_SECRET_KEY:
+        return (
+            "TENANT_MASTER_KEK ist der oeffentliche Platzhalter aus dem Quellcode "
+            "und damit kein Geheimnis. Einen eigenen Fernet-Key setzen."
+        )
+    if secret_key and value == secret_key:
+        return (
+            "TENANT_MASTER_KEK ist identisch mit SECRET_KEY. Der JWT-Schluessel "
+            "darf nicht zugleich die Master-KEK sein; einen eigenen Fernet-Key setzen."
+        )
+    if value.strip() in KNOWN_TEMPLATE_KEK_PLACEHOLDERS:
+        return (
+            "TENANT_MASTER_KEK ist ein Platzhalter aus einer Deploy-Vorlage und "
+            "damit kein Geheimnis. Einen eigenen Fernet-Key setzen."
+        )
+    if not _is_fernet_key(value):
+        if _looks_like_kek_placeholder(value):
+            return (
+                "TENANT_MASTER_KEK sieht nach einem Platzhalter aus (Vorlagen-Muster) "
+                "und wird nicht als Schluessel akzeptiert. Einen eigenen Fernet-Key setzen."
+            )
+        if enforce_passphrase_strength and _kek_passphrase_too_weak(value):
+            return WEAK_TENANT_MASTER_KEK_MESSAGE
+    # SEED-FK-HYGIENE / H-129 Teil C (2026-11-05): auch einen aus dem Platzhalter
+    # (bzw. aus SECRET_KEY) ABGELEITETEN Wert ablehnen -- etwa den Fernet-Key,
+    # den tenant_crypto aus dem Platzhalter erzeugt. Verglichen wird nach
+    # derselben Ableitung, die tenant_crypto nutzt.
+    material = _kek_key_material(value)
+    if hmac.compare_digest(material, _kek_key_material(DEFAULT_SECRET_KEY)):
+        return (
+            "TENANT_MASTER_KEK ergibt nach der KEK-Ableitung denselben Schluessel "
+            "wie der oeffentliche Platzhalter aus dem Quellcode und ist damit kein "
+            "Geheimnis. Einen eigenen Fernet-Key setzen."
+        )
+    if hashlib.sha256(material).hexdigest() in _KNOWN_PUBLIC_KEK_MATERIAL_SHA256:
+        return (
+            "TENANT_MASTER_KEK entspricht einer frueheren, oeffentlich "
+            "rekonstruierbaren Ableitung des Platzhalters aus dem Quellcode und ist "
+            "damit kein Geheimnis. Einen eigenen Fernet-Key setzen."
+        )
+    if secret_key and hmac.compare_digest(material, _kek_key_material(secret_key)):
+        return (
+            "TENANT_MASTER_KEK ergibt nach der KEK-Ableitung denselben Schluessel "
+            "wie SECRET_KEY. Der JWT-Schluessel darf nicht zugleich die Master-KEK "
+            "sein; einen eigenen Fernet-Key setzen."
+        )
+    return None
+
+
+def require_tenant_master_kek(cfg: "Settings | None" = None) -> None:
+    """Startpruefung (Lifespan, vor init_db): ohne gueltige Master-KEK startet Ares nicht.
+
+    H-226 B2b: Im Serverprofil mit Schluesselprovider sind Mandanten-DEKs ueber
+    den Provider verpackt; eine Master-KEK aus der Umgebung ist dann nicht mehr
+    Pflicht (nur noch Quelle fuer die einmalige Umverpackung des Altbestands).
+    Ist sie gesetzt, muss sie weiterhin gueltig sein."""
+    cfg = cfg if cfg is not None else settings
+    raw = str(getattr(cfg, "tenant_master_kek", "") or "").strip()
+    if not raw and getattr(cfg, "server_profile", False) and getattr(cfg, "kek_provider", ""):
+        return
+    problem = tenant_master_kek_problem(
+        str(getattr(cfg, "tenant_master_kek", "") or "").strip(),
+        secret_key=str(getattr(cfg, "secret_key", "") or ""),
+    )
+    if problem:
+        raise KekStoreError(problem)
 
 
 class _DataBlob(ctypes.Structure):
@@ -1078,25 +2352,55 @@ def _existing_database(cfg: "Settings") -> str | None:
     return None
 
 
+def _kek_store_exists(path: Path) -> bool:
+    """N-867-2: ``exists()`` selbst kann scheitern (z. B. verweigerter Zugriff
+    auf den Ordner); auch das endet in :class:`KekStoreError`, ohne Pfad."""
+    try:
+        return path.exists()
+    except OSError as exc:
+        raise KekStoreError(
+            f"Die KEK-Ablage laesst sich nicht pruefen ({type(exc).__name__}: "
+            "fehlende Berechtigung oder E/A-Fehler). Ares startet nicht und "
+            "erzeugt KEINE neue KEK. Zugriffsrechte im userData-Ordner pruefen."
+        ) from exc
+
+
 def _read_kek_store(path: Path, protector) -> str:
-    raw = path.read_bytes()
+    """Liest und entschluesselt die KEK-Ablage; jeder Fehler endet in :class:`KekStoreError`.
+
+    C-100-01: auch das Lesen selbst (Verzeichnis statt Datei, verweigerter
+    Zugriff, E/A-Fehler) wird in :class:`KekStoreError` umgewandelt, damit der
+    Lifespan die vorgesehene CRITICAL-Diagnose ausgibt und vor ``init_db``
+    abbricht. Die Ursache bleibt per Exception-Chaining erhalten; die Meldung
+    selbst nennt weder Pfad noch Schluesselmaterial, nur die Fehlerklasse.
+    """
+    try:
+        raw = path.read_bytes()
+    except OSError as exc:
+        raise KekStoreError(
+            f"Die KEK-Ablage laesst sich nicht lesen ({type(exc).__name__}: "
+            "Verzeichnis statt Datei, fehlende Berechtigung oder E/A-Fehler). "
+            "Sie wird weder ueberschrieben noch ersetzt; Ares startet nicht und "
+            "erzeugt KEINE neue KEK. Datei und Zugriffsrechte im userData-Ordner "
+            "pruefen."
+        ) from exc
     if not raw.startswith(KEK_STORE_MAGIC):
         raise KekStoreError(
-            f"Die KEK-Ablage {path} hat ein unbekanntes Format. Sie wird weder "
+            "Die KEK-Ablage hat ein unbekanntes Format. Sie wird weder "
             "ueberschrieben noch ersetzt; Ares startet nicht."
         )
     try:
         value = protector.unprotect(raw[len(KEK_STORE_MAGIC):], KEK_STORE_ENTROPY).decode("ascii")
-    except (KekStoreError, UnicodeDecodeError, OSError) as exc:
+    except Exception as exc:  # noqa: BLE001 -- C-100-01: jeder Entschluesselungsfehler ist KekStoreError
         raise KekStoreError(
-            f"Die KEK-Ablage {path} laesst sich nicht entschluesseln (anderes "
+            "Die KEK-Ablage laesst sich nicht entschluesseln (anderes "
             "Windows-Konto, fremdes Profil oder beschaedigte Datei). Ares startet "
             "nicht und erzeugt KEINE neue KEK, weil vorhandene Daten sonst "
             "unlesbar wuerden. Datei nicht loeschen; aus Sicherung/Treuhand "
             "wiederherstellen."
         ) from exc
     if not _is_fernet_key(value):
-        raise KekStoreError(f"Die KEK-Ablage {path} enthaelt keinen gueltigen Schluessel.")
+        raise KekStoreError("Die KEK-Ablage enthaelt keinen gueltigen Schluessel.")
     return value
 
 
@@ -1146,10 +2450,11 @@ def ensure_tenant_master_kek(
 
     Ergebnisse (nie mit KEK-Wert): ``disabled`` (keine Ablage konfiguriert),
     ``configured`` (TENANT_MASTER_KEK gesetzt), ``loaded`` (aus der Ablage),
-    ``generated`` (Erststart: neu erzeugt, abgelegt und zurueckgelesen),
-    ``legacy-existing-db`` (Bestandsdatenbank ohne KEK unter dem
-    Vorgaengervertrag: nichts erzeugt). Jeder unsichere Zustand wirft
-    :class:`KekStoreError`.
+    ``generated`` (Erststart: neu erzeugt, abgelegt und zurueckgelesen).
+    Eine Bestandsdatenbank ohne KEK wirft :class:`KekStoreError`, ohne eine
+    KEK zu erzeugen (``KEK_REQUIRED_FOR_EXISTING_DATA``); nur mit
+    ``require_for_existing_data=False`` kaeme ``legacy-existing-db`` zurueck.
+    Jeder unsichere Zustand wirft :class:`KekStoreError`.
     """
     cfg = cfg if cfg is not None else settings
     store_setting = str(getattr(cfg, "tenant_master_kek_file", "") or "").strip()
@@ -1161,7 +2466,7 @@ def ensure_tenant_master_kek(
     explicit = str(getattr(cfg, "tenant_master_kek", "") or "").strip()
 
     if explicit:
-        if store.exists():
+        if _kek_store_exists(store):
             stored = _read_kek_store(store, protector)
             if not hmac.compare_digest(stored.encode("ascii"), explicit.encode("utf-8")):
                 raise KekStoreError(
@@ -1171,7 +2476,7 @@ def ensure_tenant_master_kek(
                 )
         return "configured"
 
-    if store.exists():
+    if _kek_store_exists(store):
         cfg.tenant_master_kek = _read_kek_store(store, protector)
         return "loaded"
 
@@ -1211,3 +2516,513 @@ def ensure_tenant_master_kek(
         raise KekStoreError(f"Die neu angelegte KEK-Ablage {store} liess sich nicht zuruecklesen.")
     cfg.tenant_master_kek = new_kek
     return "generated"
+
+
+# ---------------------------------------------------------------------------
+# H-180 (EXE-03): Build-Kennung des ausgelieferten Artefakts.
+# ares-desktop/scripts/build-backend.js legt ``ares_build_info.json``
+# (Produktname, Version aus ares-desktop/package.json, Git-SHA des Builds) in
+# die PyInstaller-EXE. Im Quellbetrieb gibt es die Datei nicht; dann bleibt es
+# bei ``settings.app_version`` und ``build_sha()`` ist ``None``. Hier statt in
+# einem eigenen Modul, damit main/health keine neue Import-Kante brauchen
+# (Architektur-Ratsche fan_out).
+# ---------------------------------------------------------------------------
+BUILD_INFO_FILE = "ares_build_info.json"
+
+
+def _build_info_candidates() -> list[Path]:
+    paths: list[Path] = []
+    bundle = getattr(sys, "_MEIPASS", None)
+    if bundle:
+        paths.append(Path(bundle) / BUILD_INFO_FILE)
+    return paths
+
+
+@functools.lru_cache(maxsize=1)
+def build_info() -> dict | None:
+    """``{"product", "version", "git_sha"}`` des gepackten Builds oder ``None``."""
+    for path in _build_info_candidates():
+        try:
+            import json as _json
+
+            data = _json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(data, dict) and data.get("version"):
+            return {"product": str(data.get("product") or ""), "version": str(data["version"]),
+                    "git_sha": str(data.get("git_sha") or "unknown")}
+    return None
+
+
+def effective_version(default: str) -> str:
+    info = build_info()
+    return info["version"] if info else default
+
+
+def build_sha() -> str | None:
+    info = build_info()
+    return info["git_sha"] if info else None
+
+
+# ---------------------------------------------------------------------------
+# EXE-P (H-187): Produktionsmodus der gepackten EXE -- SQLCipher-Pflicht.
+# Die gepackte EXE (``sys.frozen``) oeffnet nie eine Klartext-Datenbank: der
+# SQLCipher-Schluessel liegt DPAPI-geschuetzt (Benutzer-Scope) im userData-
+# Ordner, im selben Ablageformat wie die Master-KEK (RB-1), mit eigener
+# Kennung und Entropie. Erststart ohne Datenbank: Schluessel erzeugen, ablegen,
+# zuruecklesen. Vorhandene Datenbank ohne Ablage: nie einen neuen Schluessel
+# erzeugen (Bestandsdaten waeren unlesbar bzw. Klartext) -> Startfehler.
+#
+# Die Datenbank-Engine entsteht beim Import von ``database`` aus ``settings``;
+# der Schluessel muss also VOR diesem Import gesetzt sein. Deshalb wendet das
+# Modulende von ``config`` die Regel in der gepackten EXE einmal an und merkt
+# sich ein Problem (``PACKAGED_DB_STATE``), statt beim Import zu werfen; der
+# Lifespan bricht dann vor ``init_db`` mit der deutschen Meldung ab
+# (``require_packaged_database``), und ``database`` verweigert jede
+# Klartext-Verbindung in der gepackten EXE.
+# ---------------------------------------------------------------------------
+DB_KEY_STORE_MAGIC = b"ARES-DBKEY-DPAPI/1\n"
+DB_KEY_STORE_ENTROPY = b"ares.sqlcipher-db-key.store.v1"
+DB_KEY_STORE_NAME = "db-key.dpapi"
+PACKAGED_BUILD = bool(getattr(sys, "frozen", False))
+
+
+class PackagedDatabaseError(RuntimeError):
+    """Die gepackte EXE kann die verschluesselte Datenbank nicht sicher oeffnen.
+
+    ``startup_reason_code`` (S4b, core/startup_status.py) nennt der Desktop-
+    Shell den Grund typisiert -- nie mit Pfad oder Schluessel."""
+
+    def __init__(self, message: str, reason_code: str = "PACKAGED_DB_UNENCRYPTED_REFUSED") -> None:
+        super().__init__(message)
+        self.startup_reason_code = reason_code
+
+
+def _sqlcipher_importable() -> bool:
+    try:
+        import sqlcipher3  # noqa: F401
+    except Exception:  # noqa: BLE001 - jede Ausnahme heisst: nicht verfuegbar
+        return False
+    return True
+
+
+def _read_db_key_store(path: Path, protector) -> str:
+    try:
+        raw = path.read_bytes()
+    except OSError as exc:
+        raise PackagedDatabaseError(
+            f"Die Ablage des Datenbankschluessels laesst sich nicht lesen ({type(exc).__name__}). "
+            "Ares startet nicht und erzeugt keinen neuen Schluessel.", "PACKAGED_DB_KEY_STORE_UNREADABLE"
+        ) from exc
+    if not raw.startswith(DB_KEY_STORE_MAGIC):
+        raise PackagedDatabaseError(
+            "Die Ablage des Datenbankschluessels hat ein unbekanntes Format. Ares startet nicht.", "PACKAGED_DB_KEY_STORE_UNREADABLE"
+        )
+    try:
+        value = protector.unprotect(raw[len(DB_KEY_STORE_MAGIC):], DB_KEY_STORE_ENTROPY).decode("ascii")
+    except Exception as exc:  # noqa: BLE001 - jeder Entschluesselungsfehler ist ein Startfehler
+        raise PackagedDatabaseError(
+            "Die Ablage des Datenbankschluessels laesst sich nicht entschluesseln (anderes "
+            "Windows-Konto, fremdes Profil oder beschaedigte Datei). Ares startet nicht und "
+            "erzeugt keinen neuen Schluessel. Datei nicht loeschen; aus Sicherung wiederherstellen.",
+            "PACKAGED_DB_KEY_STORE_UNREADABLE"
+        ) from exc
+    if not db_key_format_ok(value):
+        raise PackagedDatabaseError(
+            "Die Ablage des Datenbankschluessels enthaelt keinen gueltigen Schluessel.", "PACKAGED_DB_KEY_STORE_UNREADABLE"
+        )
+    return value
+
+
+def _store_exists(path: Path) -> bool:
+    try:
+        return path.exists()
+    except OSError as exc:
+        raise PackagedDatabaseError(
+            f"Die Ablage des Datenbankschluessels laesst sich nicht pruefen ({type(exc).__name__}). "
+            "Ares startet nicht und erzeugt keinen neuen Schluessel.", "PACKAGED_DB_KEY_STORE_UNREADABLE"
+        ) from exc
+
+
+def ensure_packaged_db_key(
+    cfg: "Settings | None" = None,
+    *,
+    packaged: bool | None = None,
+    protector=None,
+    sqlcipher_available: bool | None = None,
+) -> str:
+    """Stellt in der gepackten EXE den SQLCipher-Schluessel bereit.
+
+    Ergebnisse (nie mit Schluessel): ``not-packaged`` (Quellbetrieb/Tests,
+    nichts geaendert), ``server-database`` (DATABASE_URL auf PostgreSQL),
+    ``configured`` (DB_KEY ausdruecklich gesetzt), ``loaded`` (aus der
+    Ablage), ``generated`` (Erststart). Jeder unsichere Zustand wirft
+    :class:`PackagedDatabaseError`; danach gilt immer ``db_use_sqlcipher``.
+    """
+    cfg = cfg if cfg is not None else settings
+    packaged = PACKAGED_BUILD if packaged is None else packaged
+    if not packaged:
+        return "not-packaged"
+    url = str(getattr(cfg, "database_url", None) or "").strip().lower()
+    if url.startswith(("postgresql://", "postgresql+")):
+        return "server-database"
+    available = _sqlcipher_importable() if sqlcipher_available is None else sqlcipher_available
+    if not available:
+        raise PackagedDatabaseError(
+            "Diese Ares-Installation enthaelt keine Datenbank-Verschluesselung (SQLCipher). "
+            "Die installierte Version oeffnet nie eine unverschluesselte Datenbank und startet "
+            "deshalb nicht. Bitte eine mit SQLCipher gebaute Version installieren.",
+            "PACKAGED_DB_ENCRYPTION_UNAVAILABLE",
+        )
+    protector = protector if protector is not None else WindowsDpapi()
+    explicit = str(getattr(cfg, "db_key", None) or "").strip()
+    store_setting = str(getattr(cfg, "db_key_file", "") or "").strip()
+    store = Path(store_setting).expanduser() if store_setting else None
+    if explicit:
+        if not db_key_format_ok(explicit):
+            raise PackagedDatabaseError(DB_KEY_FORMAT_MESSAGE, "PACKAGED_DB_KEY_INVALID")
+        if store is not None and _store_exists(store):
+            stored = _read_db_key_store(store, protector)
+            if not hmac.compare_digest(stored.encode("ascii"), explicit.encode("utf-8")):
+                raise PackagedDatabaseError(
+                    "DB_KEY widerspricht der Ablage des Datenbankschluessels. Ares startet nicht; "
+                    "eine der beiden Quellen entfernen.",
+                    "PACKAGED_DB_KEY_CONFLICT",
+                )
+        cfg.db_use_sqlcipher = True
+        return "configured"
+    if store is None:
+        raise PackagedDatabaseError(
+            "Kein Ablageort fuer den Datenbankschluessel (DB_KEY_FILE) gesetzt. Die installierte "
+            "Version startet nur ueber die Ares-Desktop-App, die den Ablageort setzt.",
+            "PACKAGED_DB_KEY_LOCATION_MISSING",
+        )
+    if _store_exists(store):
+        cfg.db_key = _read_db_key_store(store, protector)
+        cfg.db_use_sqlcipher = True
+        return "loaded"
+    existing = _existing_database(cfg)
+    if existing is not None:
+        raise PackagedDatabaseError(
+            f"Die Datenbank {existing} existiert, aber es gibt keine Ablage des "
+            "Datenbankschluessels. Ares erzeugt keinen neuen Schluessel und oeffnet keine "
+            "unverschluesselte Datenbank. Ablage aus der Sicherung zurueckspielen bzw. "
+            "Bestandsdaten mit dem Migrator uebernehmen.",
+            "PACKAGED_DB_KEY_STORE_MISSING_FOR_EXISTING_DB",
+        )
+    if not protector.available():
+        raise PackagedDatabaseError(
+            "Erststart ohne Datenbankschluessel, aber keine DPAPI verfuegbar.", "PACKAGED_DB_KEY_STORE_CREATE_FAILED"
+        )
+    new_key = secrets.token_hex(32)
+    payload = DB_KEY_STORE_MAGIC + protector.protect(new_key.encode("ascii"), DB_KEY_STORE_ENTROPY)
+    if not _write_kek_store_exclusive(store, payload):
+        # Paralleler Start war schneller: dessen Schluessel gilt.
+        cfg.db_key = _read_db_key_store(store, protector)
+        cfg.db_use_sqlcipher = True
+        return "loaded"
+    try:
+        round_trip = _read_db_key_store(store, protector)
+    except PackagedDatabaseError:
+        round_trip = ""
+    if not hmac.compare_digest(round_trip.encode("ascii"), new_key.encode("ascii")):
+        try:
+            store.unlink()
+        except OSError:
+            pass
+        raise PackagedDatabaseError(
+            "Die neu angelegte Ablage des Datenbankschluessels liess sich nicht zuruecklesen.",
+            "PACKAGED_DB_KEY_STORE_CREATE_FAILED",
+        )
+    cfg.db_key = new_key
+    cfg.db_use_sqlcipher = True
+    return "generated"
+
+
+# Ergebnis der Anwendung beim Import: {"outcome": str | None, "problem": str | None}.
+PACKAGED_DB_STATE: dict[str, str | None] = {"outcome": None, "problem": None, "reason_code": None}
+
+
+def _apply_packaged_db_key_at_import() -> None:
+    if not PACKAGED_BUILD:
+        PACKAGED_DB_STATE["outcome"] = "not-packaged"
+        return
+    try:
+        PACKAGED_DB_STATE["outcome"] = ensure_packaged_db_key(settings)
+    except PackagedDatabaseError as exc:
+        PACKAGED_DB_STATE["problem"] = str(exc)
+        PACKAGED_DB_STATE["reason_code"] = exc.startup_reason_code
+        # Nie Klartext: ohne Schluessel bleibt die Engine ohne SQLCipher; die
+        # Verbindungssperre in ``database`` und der Lifespan verhindern jeden Zugriff.
+        settings.db_use_sqlcipher = False
+
+
+def require_packaged_database(cfg: "Settings | None" = None, *, packaged: bool | None = None,
+                              state: dict | None = None) -> str:
+    """Lifespan, vor ``init_db``: in der gepackten EXE nur mit SQLCipher und Schluessel."""
+    cfg = cfg if cfg is not None else settings
+    packaged = PACKAGED_BUILD if packaged is None else packaged
+    state = PACKAGED_DB_STATE if state is None else state
+    if not packaged:
+        return "not-packaged"
+    if state.get("problem"):
+        raise PackagedDatabaseError(
+            str(state["problem"]), str(state.get("reason_code") or "PACKAGED_DB_UNENCRYPTED_REFUSED")
+        )
+    url = str(getattr(cfg, "database_url", None) or "").strip().lower()
+    if url.startswith(("postgresql://", "postgresql+")):
+        return "server-database"
+    if not (getattr(cfg, "db_use_sqlcipher", False) and db_key_format_ok(getattr(cfg, "db_key", None))):
+        raise PackagedDatabaseError(
+            "Die installierte Version startet nur mit verschluesselter Datenbank (SQLCipher und "
+            "Schluessel). Ares startet nicht."
+        )
+    return str(state.get("outcome") or "configured")
+
+
+def packaged_plaintext_connection_refused(*, packaged: bool | None = None, cfg: "Settings | None" = None) -> bool:
+    """``database``: in der gepackten EXE jede SQLite-Verbindung ohne SQLCipher verweigern."""
+    cfg = cfg if cfg is not None else settings
+    packaged = PACKAGED_BUILD if packaged is None else packaged
+    if not packaged:
+        return False
+    return not (getattr(cfg, "db_use_sqlcipher", False) and db_key_format_ok(getattr(cfg, "db_key", None)))
+
+
+# ---------------------------------------------------------------------------
+# EXE-P (H-187, N-926-01) / N-935-01 (Fixrunde 1): TEST-Referenzpaket NUR fuer
+# den Strategie-Selbsttest ``ares-api.exe --self-test-strategy``.
+# Die gepackte EXE legt nie Hausannahmen zur Laufzeit an und rechnet ohne
+# IC-Freigabe nicht (N-925-05). Damit der Packaging-Smoke trotzdem belegen
+# kann, dass der Optimizer im Artefakt rechnet, laedt der Selbsttest (eigener
+# Prozess, temporaere DB, kein HTTP-Server, kein Kundendokument, kein Archiv)
+# ein ausdruecklich als TEST markiertes Paket -- nur in seinem Prozess, nur
+# innerhalb von ``strategy_self_test_reference_package``. Der Server kennt
+# keinen Ladepfad dafuer (kein Settings-Feld, keine Umgebungsvariable, keine
+# .env). Das Paket behauptet nie eine IC-Freigabe ("Vorlagewerte -- nicht
+# IC-freigegeben"), enthaelt keine eigenen Zahlen (nur den Pruefwert der
+# Vorlagewerte im Code) und kein Gebuehrenmodell.
+# ---------------------------------------------------------------------------
+TEST_REFERENCE_PACKAGE_FORMAT = "ares-test-reference-package/1"
+TEST_REFERENCE_PACKAGE_MARKER = "TESTPAKET - nur Packaging-Smoke, nie fuer Kunden"
+
+_STRATEGY_SELF_TEST_PACKAGE: "contextvars.ContextVar[dict | None]" = contextvars.ContextVar(
+    "ares_strategy_self_test_package", default=None)
+
+
+def load_test_reference_package(path: str) -> dict | None:
+    """Liest und prueft ein TEST-Referenzpaket (``None`` = fehlt/ungueltig).
+    Aktiviert nichts; nur ``strategy_self_test_reference_package`` tut das."""
+    import json as _json
+
+    try:
+        data = _json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    if data.get("format") != TEST_REFERENCE_PACKAGE_FORMAT or data.get("test_only") is not True:
+        return None
+    if data.get("marker") != TEST_REFERENCE_PACKAGE_MARKER:
+        return None
+    ref = data.get("reference_data")
+    if not isinstance(ref, dict) or not isinstance(ref.get("sha256"), str) or len(ref["sha256"]) != 64:
+        return None
+    return data
+
+
+def strategy_self_test_package() -> dict | None:
+    """Das im Strategie-Selbsttest aktive TEST-Paket oder ``None`` (im Server immer)."""
+    return _STRATEGY_SELF_TEST_PACKAGE.get()
+
+
+@contextlib.contextmanager
+def strategy_self_test_reference_package(package: dict):
+    """Aktiviert das TEST-Paket fuer den laufenden Kontext des Selbsttests.
+    Einziger Aufrufer: ``packaging_selftest_strategy`` (Waechtertest)."""
+    if not (isinstance(package, dict) and package.get("test_only") is True
+            and package.get("marker") == TEST_REFERENCE_PACKAGE_MARKER):
+        raise ValueError("Kein gueltiges TEST-Referenzpaket.")
+    token = _STRATEGY_SELF_TEST_PACKAGE.set(package)
+    try:
+        yield package
+    finally:
+        _STRATEGY_SELF_TEST_PACKAGE.reset(token)
+
+
+# ---------------------------------------------------------------------------
+# H-217 C-G1-02: installationsspezifischer JWT-Signaturschluessel der gepackten
+# EXE. Wie der SQLCipher-Schluessel: Erststart erzeugt 256 Bit Zufall, DPAPI-
+# geschuetzt (Benutzer-Scope) im userData-Ordner; jeder spaetere Start laedt nur.
+# Einzige Quelle in der EXE -- SECRET_KEY aus Umgebung/.env wird ueberschrieben,
+# der bekannte Entwicklungs-Platzhalter ist damit in der EXE unerreichbar. Der
+# Schluessel erscheint nie in Log, Fehlertext, Prozessargumenten oder Statusdatei.
+# Ein neuer Schluessel macht nur bestehende Anmeldungen ungueltig (keine Daten).
+# ---------------------------------------------------------------------------
+SECRET_KEY_STORE_MAGIC = b"ARES-JWTKEY-DPAPI/1\n"
+SECRET_KEY_STORE_ENTROPY = b"ares.jwt-signing-key.store.v1"
+SECRET_KEY_STORE_NAME = "jwt-key.dpapi"
+_SECRET_KEY_HEX_LENGTH = 64
+
+
+class PackagedSecretKeyError(RuntimeError):
+    """Die gepackte EXE hat keinen sicheren JWT-Signaturschluessel. ``startup_reason_code``
+    nennt der Desktop-Shell den Grund typisiert -- nie mit Pfad oder Schluessel."""
+
+    def __init__(self, message: str, reason_code: str = "PACKAGED_SECRET_KEY_UNAVAILABLE") -> None:
+        super().__init__(message)
+        self.startup_reason_code = reason_code
+
+
+def _secret_key_format_ok(value) -> bool:
+    text = str(value or "")
+    return len(text) == _SECRET_KEY_HEX_LENGTH and all(c in "0123456789abcdef" for c in text)
+
+
+def _read_secret_key_store(path: Path, protector) -> str:
+    try:
+        raw = path.read_bytes()
+    except OSError as exc:
+        raise PackagedSecretKeyError(
+            f"Die Ablage des Anmeldeschluessels laesst sich nicht lesen ({type(exc).__name__}). Ares startet nicht."
+        ) from exc
+    if not raw.startswith(SECRET_KEY_STORE_MAGIC):
+        raise PackagedSecretKeyError("Die Ablage des Anmeldeschluessels hat ein unbekanntes Format. Ares startet nicht.")
+    try:
+        value = protector.unprotect(raw[len(SECRET_KEY_STORE_MAGIC):], SECRET_KEY_STORE_ENTROPY).decode("ascii")
+    except Exception as exc:  # noqa: BLE001 - jeder Entschluesselungsfehler ist ein Startfehler
+        raise PackagedSecretKeyError(
+            "Die Ablage des Anmeldeschluessels laesst sich nicht entschluesseln (anderes Windows-Konto, "
+            "fremdes Profil oder beschaedigte Datei). Ares startet nicht."
+        ) from exc
+    if not _secret_key_format_ok(value):
+        raise PackagedSecretKeyError("Die Ablage des Anmeldeschluessels enthaelt keinen gueltigen Schluessel.")
+    return value
+
+
+def ensure_packaged_secret_key(cfg: "Settings | None" = None, *, packaged: bool | None = None, protector=None) -> str:
+    """Stellt in der gepackten EXE den JWT-Signaturschluessel bereit.
+
+    Ergebnisse (nie mit Schluessel): ``not-packaged`` (Quellbetrieb/Tests, nichts
+    geaendert), ``loaded`` (aus der Ablage), ``generated`` (Erststart). Jeder
+    unsichere Zustand wirft :class:`PackagedSecretKeyError`."""
+    cfg = cfg if cfg is not None else settings
+    packaged = PACKAGED_BUILD if packaged is None else packaged
+    if not packaged:
+        return "not-packaged"
+    protector = protector if protector is not None else WindowsDpapi()
+    store_setting = str(getattr(cfg, "secret_key_file", "") or "").strip()
+    if not store_setting:
+        raise PackagedSecretKeyError(
+            "Kein Ablageort fuer den Anmeldeschluessel (SECRET_KEY_FILE) gesetzt. Die installierte Version "
+            "startet nur ueber die Ares-Desktop-App, die den Ablageort setzt."
+        )
+    store = Path(store_setting).expanduser()
+    try:
+        exists = store.exists()
+    except OSError as exc:
+        raise PackagedSecretKeyError(
+            f"Die Ablage des Anmeldeschluessels laesst sich nicht pruefen ({type(exc).__name__}). Ares startet nicht."
+        ) from exc
+    if exists:
+        cfg.secret_key = _read_secret_key_store(store, protector)
+        return "loaded"
+    if not protector.available():
+        raise PackagedSecretKeyError(
+            "Erststart ohne Anmeldeschluessel, aber kein geschuetzter Windows-Speicher (DPAPI) verfuegbar.",
+            "PACKAGED_SECRET_KEY_STORE_CREATE_FAILED",
+        )
+    new_key = secrets.token_hex(32)
+    payload = SECRET_KEY_STORE_MAGIC + protector.protect(new_key.encode("ascii"), SECRET_KEY_STORE_ENTROPY)
+    if not _write_kek_store_exclusive(store, payload):
+        cfg.secret_key = _read_secret_key_store(store, protector)  # paralleler Start war schneller
+        return "loaded"
+    try:
+        round_trip = _read_secret_key_store(store, protector)
+    except PackagedSecretKeyError:
+        round_trip = ""
+    if not hmac.compare_digest(round_trip.encode("ascii"), new_key.encode("ascii")):
+        try:
+            store.unlink()
+        except OSError:
+            pass
+        raise PackagedSecretKeyError(
+            "Die neu angelegte Ablage des Anmeldeschluessels liess sich nicht zuruecklesen.",
+            "PACKAGED_SECRET_KEY_STORE_CREATE_FAILED",
+        )
+    cfg.secret_key = new_key
+    return "generated"
+
+
+PACKAGED_SECRET_STATE: dict[str, str | None] = {"outcome": None, "problem": None, "reason_code": None}
+
+
+def _apply_packaged_secret_key_at_import() -> None:
+    if not PACKAGED_BUILD:
+        PACKAGED_SECRET_STATE["outcome"] = "not-packaged"
+        return
+    try:
+        PACKAGED_SECRET_STATE["outcome"] = ensure_packaged_secret_key(settings)
+    except PackagedSecretKeyError as exc:
+        PACKAGED_SECRET_STATE["problem"] = str(exc)
+        PACKAGED_SECRET_STATE["reason_code"] = exc.startup_reason_code
+        # Nie mit einem bekannten Schluessel weiterlaufen: zufaelliger Wegwerfwert,
+        # mit dem keine gueltige Anmeldung entsteht; der Lifespan bricht ohnehin ab.
+        settings.secret_key = secrets.token_hex(32)
+
+
+def require_packaged_secret_key(cfg: "Settings | None" = None, *, packaged: bool | None = None,
+                                state: dict | None = None) -> str:
+    """Lifespan: die gepackte EXE startet nur mit installationsspezifischem Schluessel."""
+    cfg = cfg if cfg is not None else settings
+    packaged = PACKAGED_BUILD if packaged is None else packaged
+    state = PACKAGED_SECRET_STATE if state is None else state
+    if not packaged:
+        return "not-packaged"
+    if state.get("problem"):
+        raise PackagedSecretKeyError(str(state["problem"]),
+                                     str(state.get("reason_code") or "PACKAGED_SECRET_KEY_UNAVAILABLE"))
+    if state.get("outcome") not in ("loaded", "generated") or not _secret_key_format_ok(getattr(cfg, "secret_key", "")):
+        raise PackagedSecretKeyError("Die installierte Version startet nur mit einem eigenen Anmeldeschluessel.")
+    return str(state["outcome"])
+
+
+_apply_packaged_db_key_at_import()
+_apply_packaged_secret_key_at_import()
+
+
+# ---------------------------------------------------------------------------
+# S4b (H-208 / C-H207-06): typisierter Startabbruch fuer die Desktop-Shell.
+# Die Shell legt pro Start einen privaten, zufaelligen Dateinamen und eine
+# Korrelations-ID fest; das Backend schreibt nur bei einem Abbruch vor der
+# Betriebsbereitschaft genau ein begrenztes JSON (core/startup_status.py)
+# atomar dorthin -- ohne Pfade, Schluessel, Benutzernamen oder Tracebacks. Nie
+# eine bestehende Datei ueberschreiben, nie einem fremden Ziel folgen.
+# ---------------------------------------------------------------------------
+def write_startup_failure_status(cfg: "Settings | None", exc: BaseException) -> bool:
+    cfg = cfg if cfg is not None else settings
+    raw_path = str(getattr(cfg, "startup_status_file", "") or "").strip()
+    status = _startup_status.build_startup_status(
+        str(getattr(cfg, "startup_correlation_id", "") or ""), _startup_status.startup_reason_for(exc),
+    )
+    if not raw_path or status is None:
+        return False
+    target = Path(raw_path)
+    try:
+        if not target.is_absolute() or target.is_symlink() or target.exists() or not target.parent.is_dir():
+            return False
+        data = _startup_status.encode_startup_status(status)
+        fd, tmp_name = tempfile.mkstemp(prefix=".ares-startup-", suffix=".tmp", dir=str(target.parent))
+    except (OSError, ValueError):
+        return False
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_name, target)
+    except OSError:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp_name)
+        return False
+    return True
