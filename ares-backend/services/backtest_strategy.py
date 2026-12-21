@@ -31,115 +31,44 @@ Pipeline) — dieselbe Endpoint-Signatur, dann nur intern andere Datenquelle.
 from __future__ import annotations
 
 import math
-from bisect import bisect_right
-from typing import Any, Iterable, Mapping
+from typing import Any, Iterable, Mapping, Sequence
 
 from sqlalchemy.orm import Session
 
 from datetime import date as Date
 
+from core.reason_codes import DomainError, ReasonCode
 from models.allocation import TargetAllocation
 from models.mandates import Mandate
-from models.snapshots import AssetClassAnnualReturn, AssetClassFxHistory, AssetClassPriceHistory
 from models.wealth import WealthPosition
+# H-292 BT-01: Datenquelle und Waehrungsumrechnung liegen in services.backtest_data;
+# die Namen bleiben hier importierbar (Aufrufer und Tests).
+from services.backtest_data import (  # noqa: F401
+    ASSET_CLASS_DE_TO_EN,
+    ASSET_CLASS_EN_TO_DE,
+    BUCKET_LABELS_DE,
+    BUCKETS,
+    CHF,
+    FX_YEAR_END_WINDOW_DAYS,
+    SEED_ANNUAL_RETURN_SOURCE,
+    BacktestBlocked,
+    FEE_BASIS_AGREEMENT,
+    FEE_BASIS_GROSS,
+    FEE_BASIS_USER_INPUT,
+    convert_annual_returns,
+    currency_note,
+    fee_agreement_annual_bps,
+    load_annual_return_rows,
+    load_annual_returns_matrix,
+    load_daily_returns_series,
+    load_sub_asset_annual_returns_matrix,
+    model_accrual_note,
+    validate_backtest_inputs,
+)
 
 
-BUCKETS = ("equities", "bonds", "real_estate", "alternatives", "liquidity")
-
-# Annual-Returns-Tabelle nutzt deutsche Asset-Klassen-Namen; Engine + UI
-# verwenden englische Bucket-Keys.
-ASSET_CLASS_DE_TO_EN: dict[str, str] = {
-    "Aktien": "equities",
-    "Obligationen": "bonds",
-    "Immobilien": "real_estate",
-    "Alternative": "alternatives",
-    "Liquiditaet": "liquidity",
-}
-ASSET_CLASS_EN_TO_DE: dict[str, str] = {v: k for k, v in ASSET_CLASS_DE_TO_EN.items()}
-
-BUCKET_LABELS_DE = {
-    "equities": "Aktien",
-    "bonds": "Obligationen",
-    "real_estate": "Immobilien",
-    "alternatives": "Alternative Anlagen",
-    "liquidity": "Liquidität",
-}
-
-
-# ---------------------------------------------------------------------------
-# Datenquelle
-# ---------------------------------------------------------------------------
-
-
-def load_annual_returns_matrix(db: Session) -> dict[int, dict[str, int]]:
-    """Lädt die annual_returns-Tabelle und liefert {year: {bucket_en: bps}}.
-
-    Nur Jahre, in denen ALLE 5 Asset-Klassen gepflegt sind, werden
-    zurückgegeben. Unvollständige Jahre würden Phantom-Returns auf 0
-    bedeuten und das Bild verzerren.
-
-    Phase 3 Sub-Asset (2026-06-09): Filter sub_asset_class IS NULL, damit
-    Top-Level-Aggregate getrennt von Sub-Asset-Returns bleiben.
-    """
-    rows = (
-        db.query(AssetClassAnnualReturn)
-        .filter(AssetClassAnnualReturn.sub_asset_class.is_(None))
-        .order_by(AssetClassAnnualReturn.year, AssetClassAnnualReturn.asset_class)
-        .all()
-    )
-    by_year: dict[int, dict[str, int]] = {}
-    for row in rows:
-        bucket_en = ASSET_CLASS_DE_TO_EN.get(str(row.asset_class or "").strip())
-        if not bucket_en:
-            continue
-        try:
-            year = int(row.year)
-            bps = int(row.return_bps)
-        except (TypeError, ValueError):
-            continue
-        by_year.setdefault(year, {})[bucket_en] = bps
-    # Filter: nur vollständige Jahre (alle 5 Buckets vorhanden)
-    return {
-        y: m
-        for y, m in by_year.items()
-        if all(b in m for b in BUCKETS)
-    }
-
-
-# ---------------------------------------------------------------------------
-# Phase 3 Sub-Asset-Sprint (2026-06-09)
-# ---------------------------------------------------------------------------
-
-
-def load_sub_asset_annual_returns_matrix(db: Session) -> dict[int, dict[str, int]]:
-    """Laedt Sub-Asset-Annual-Returns -> {year: {sub_asset_key: bps}}.
-
-    Im Unterschied zu load_annual_returns_matrix:
-    - Filter sub_asset_class IS NOT NULL
-    - Liefert ALLE Jahre/Sub-Assets (kein 'vollstaendigkeits'-Filter, weil
-      Sub-Asset-Verfuegbarkeit historisch unterschiedlich ist - SMI ab
-      1988, EM ab 1988, Bonds ab 2007 etc.)
-    - Caller (compute_sub_asset_portfolio_returns) entscheidet pro
-      Benchmark welche Sub-Assets gebraucht sind und welche Jahre nutzbar.
-    """
-    rows = (
-        db.query(AssetClassAnnualReturn)
-        .filter(AssetClassAnnualReturn.sub_asset_class.isnot(None))
-        .order_by(AssetClassAnnualReturn.year, AssetClassAnnualReturn.sub_asset_class)
-        .all()
-    )
-    by_year: dict[int, dict[str, int]] = {}
-    for row in rows:
-        sub_key = str(row.sub_asset_class or "").strip()
-        if not sub_key:
-            continue
-        try:
-            year = int(row.year)
-            bps = int(row.return_bps)
-        except (TypeError, ValueError):
-            continue
-        by_year.setdefault(year, {})[sub_key] = bps
-    return by_year
+def _reference_currency(mandate: Mandate) -> str:
+    return str(getattr(mandate, "base_currency", None) or CHF).strip().upper() or CHF
 
 
 def _years_with_all_sub_assets(
@@ -410,11 +339,27 @@ def compound_wealth_path(
 # ---------------------------------------------------------------------------
 
 
+def _excess_return_sharpe_x100(
+    returns_bps: Sequence[int], risk_free_bps: Sequence[int], periods_per_year: int,
+) -> int | None:
+    """BT-05: Sharpe = Mittel(r_t - rf_t) / Std(r_t - rf_t) * sqrt(Perioden p.a.),
+    rf_t = risikofreie Rendite derselben Periode. Unter 2 Perioden, bei
+    Streuung 0 oder ungleich langen Reihen keine Kennzahl (None)."""
+    if len(returns_bps) != len(risk_free_bps) or len(returns_bps) < 2:
+        return None
+    excess = [float(r) - float(f) for r, f in zip(returns_bps, risk_free_bps)]
+    mean = sum(excess) / len(excess)
+    sd = math.sqrt(sum((e - mean) ** 2 for e in excess) / (len(excess) - 1))
+    if sd <= 0:
+        return None
+    return int(round(mean / sd * math.sqrt(periods_per_year) * 100))
+
+
 def compute_metrics(
     wealth_path_rappen: list[tuple[int, int]],
     annual_returns_bps: list[int],
     *,
-    risk_free_bps: int = 80,
+    risk_free_bps: int | Sequence[int] = 80,
 ) -> dict:
     """Klassische Asset-Manager-Backtest-Metriken.
 
@@ -423,7 +368,10 @@ def compute_metrics(
             (also len == n_years + 1)
         annual_returns_bps: jährliche Portfolio-Returns in bps
             (len == n_years)
-        risk_free_bps: Annualisierte risikolose Rate für Sharpe (default 80)
+        risk_free_bps: Annualisierte risikolose Rate für Sharpe (default 80).
+            H-292 BT-05: eine Folge = risikofreie Rendite JE PERIODE (historische
+            Liquiditaetsrendite desselben Jahres); dann Sharpe =
+            Mittel(r_t - rf_t) / Std(r_t - rf_t), ohne Look-ahead.
 
     Returns:
         Alle Werte als Integer (bps oder x100 wo dezimale Präzision nötig):
@@ -450,6 +398,8 @@ def compute_metrics(
     if start_value > 0 and end_value > 0 and n_years > 0:
         cagr = (end_value / start_value) ** (1.0 / n_years) - 1.0
         cagr_bps = int(round(cagr * 10000))
+    elif start_value > 0 and n_years > 0:
+        cagr_bps = -10000  # H-294 C294-01: Totalverlust ist −100 % p.a., nicht 0 %
     else:
         cagr_bps = 0
 
@@ -463,7 +413,9 @@ def compute_metrics(
         vol_bps = 0
 
     # Sharpe (annualisiert)
-    if vol_bps > 0:
+    if not isinstance(risk_free_bps, (int, float)):
+        sharpe_x100 = _excess_return_sharpe_x100(annual_returns_bps, risk_free_bps, 1)
+    elif vol_bps > 0:
         sharpe = (cagr_bps - int(risk_free_bps)) / vol_bps
         sharpe_x100 = int(round(sharpe * 100))
     else:
@@ -554,143 +506,6 @@ def _float_year_label(d: Date) -> float:
     return d.year + (d.toordinal() - year_start.toordinal()) / days_in_year
 
 
-CHF = "CHF"
-
-
-def _load_fx_to_chf(db: Session, currencies: set[str]) -> dict[str, tuple[list[str], dict[str, float]]]:
-    """Lädt pro Währung die tägliche FX→CHF-Reihe. Returns
-    {ccy: (sorted_iso_dates, {iso_date: rate_to_chf})}. ISO-Datumsstrings
-    sortieren lexikografisch korrekt → bisect-tauglich für Forward-Fill."""
-    out: dict[str, tuple[list[str], dict[str, float]]] = {}
-    for ccy in currencies:
-        rows = (
-            db.query(AssetClassFxHistory)
-            .filter(AssetClassFxHistory.currency == ccy)
-            .order_by(AssetClassFxHistory.price_date)
-            .all()
-        )
-        rate_by_date: dict[str, float] = {}
-        for row in rows:
-            try:
-                rate = int(row.rate_to_chf_x10000) / 10000.0
-            except (TypeError, ValueError):
-                continue
-            if rate > 0:
-                rate_by_date[str(row.price_date)] = rate
-        if rate_by_date:
-            out[ccy] = (sorted(rate_by_date.keys()), rate_by_date)
-    return out
-
-
-def load_daily_returns_series(
-    db: Session,
-    start_year: int | None = None,
-    end_year: int | None = None,
-) -> tuple[Date | None, list[tuple[Date, dict[str, int]]], dict]:
-    """Lädt die tägliche EOD-Serie je Asset-Klasse, rechnet die Tagesrenditen
-    WÄHRUNGSKORREKT nach CHF um und liefert sie als bps.
-
-    Nur Handelstage, an denen ALLE 5 Asset-Klassen einen Kurs haben
-    (Kalender-Schnittmenge), gehen in den Pfad. CHF-Tagesrendite je Asset:
-        r_chf = (p_t/p_{t-1}) · (fx_t/fx_{t-1}) − 1
-    wobei fx der native→CHF-Kurs der Asset-Währung ist (Forward-Fill bei
-    FX-Lücken). CHF-Assets (oder ohne FX-Daten) laufen mit fx-Ratio 1.
-
-    Returns:
-        (anchor_date, series, fx_meta). fx_meta = {"converted": {bucket: ccy},
-        "unconverted": [ccy,...]} (Nicht-CHF-Währungen ohne FX-Daten — als CHF
-        approximiert). Leer (None, [], {}) wenn Daten unvollständig oder < 2 Tage.
-    """
-    rows = (
-        db.query(AssetClassPriceHistory)
-        .order_by(AssetClassPriceHistory.price_date)
-        .all()
-    )
-    by_class: dict[str, dict[str, int]] = {}
-    bucket_currency: dict[str, str] = {}
-    for row in rows:
-        bucket_en = ASSET_CLASS_DE_TO_EN.get(str(row.asset_class or "").strip())
-        if not bucket_en:
-            continue
-        try:
-            close = int(row.close_rappen)
-        except (TypeError, ValueError):
-            continue
-        if close <= 0:
-            continue
-        by_class.setdefault(bucket_en, {})[str(row.price_date)] = close
-        ccy = str(getattr(row, "currency", "") or "").upper()
-        if ccy:
-            bucket_currency[bucket_en] = ccy
-
-    if not all(b in by_class and by_class[b] for b in BUCKETS):
-        return (None, [], {})
-
-    common = set(by_class[BUCKETS[0]].keys())
-    for b in BUCKETS[1:]:
-        common &= set(by_class[b].keys())
-
-    dated: list[Date] = []
-    for ds in sorted(common):
-        try:
-            d = Date.fromisoformat(ds)
-        except ValueError:
-            continue
-        if start_year is not None and d.year < int(start_year):
-            continue
-        if end_year is not None and d.year > int(end_year):
-            continue
-        dated.append(d)
-
-    if len(dated) < 2:
-        return (None, [], {})
-
-    # FX-Reihen für alle benötigten Nicht-CHF-Währungen laden
-    needed_ccys = {c for c in bucket_currency.values() if c and c != CHF}
-    fx_series = _load_fx_to_chf(db, needed_ccys)
-    converted: dict[str, str] = {}
-    unconverted: set[str] = set()
-    for b in BUCKETS:
-        ccy = bucket_currency.get(b)
-        if ccy and ccy != CHF:
-            if ccy in fx_series:
-                converted[b] = ccy
-            else:
-                unconverted.add(ccy)
-
-    def _fx_at(ccy: str, d_iso: str) -> float | None:
-        dates, rate_by_date = fx_series[ccy]
-        idx = bisect_right(dates, d_iso) - 1  # letzter FX-Tag <= d_iso (Forward-Fill)
-        if idx < 0:
-            return None
-        return rate_by_date[dates[idx]]
-
-    anchor = dated[0]
-    series: list[tuple[Date, dict[str, int]]] = []
-    for i in range(1, len(dated)):
-        d_prev = dated[i - 1].isoformat()
-        d_cur = dated[i].isoformat()
-        ret_map: dict[str, int] = {}
-        for b in BUCKETS:
-            p_prev = by_class[b][d_prev]
-            p_cur = by_class[b][d_cur]
-            if p_prev <= 0:
-                ret_map[b] = 0
-                continue
-            fx_ratio = 1.0
-            ccy = converted.get(b)
-            if ccy:
-                fx_prev = _fx_at(ccy, d_prev)
-                fx_cur = _fx_at(ccy, d_cur)
-                if fx_prev and fx_cur and fx_prev > 0:
-                    fx_ratio = fx_cur / fx_prev
-            ret_map[b] = int(round(((p_cur / p_prev) * fx_ratio - 1.0) * 10000))
-        series.append((dated[i], ret_map))
-
-    fx_meta = {"converted": converted, "unconverted": sorted(unconverted)}
-    return (anchor, series, fx_meta)
-
-
 def compound_daily_path(
     initial_value_rappen: int,
     weights_bps: Mapping[str, int],
@@ -698,6 +513,7 @@ def compound_daily_path(
     series: list[tuple[Date, Mapping[str, int]]],
     *,
     rebalance: bool,
+    fee_bps_per_year: int = 0,
 ) -> dict:
     """Wie compound_wealth_path, aber täglich + Rebalancing nur am Jahreswechsel.
 
@@ -705,6 +521,10 @@ def compound_daily_path(
         rebalance: True = beim ersten Handelstag eines neuen Kalenderjahres
             zurück auf Soll-Gewichte (Compounding bleibt täglich).
             False = passive Drift (Buy-and-Hold) über den ganzen Zeitraum.
+        fee_bps_per_year: H-292 BT-02 -- dieselben Jahreskosten wie im
+            Jahresmodus, zeitanteilig abgegrenzt: je Schritt Faktor
+            (1 - f) ** (Jahresanteil des Schritts). Ueber ein volles
+            Kalenderjahr ergibt das genau (1 - f) wie in compound_wealth_path.
 
     Returns:
         {
@@ -727,12 +547,15 @@ def compound_daily_path(
         values["liquidity"] += total - allocated  # float-drift-Korrektur
         return values
 
+    fee_bps_clamped = max(0, min(int(fee_bps_per_year or 0), 10000))
+    fee_keep = 1.0 - fee_bps_clamped / 10000.0
     bucket_values = _alloc_to_weights(float(initial_value_rappen))
     wealth_path: list[tuple[float, int]] = [
         (_float_year_label(anchor_date), int(round(sum(bucket_values.values()))))
     ]
     period_returns_bps: list[int] = []
     prev_year = anchor_date.year
+    prev_label = _float_year_label(anchor_date)
 
     for d, ret_map in series:
         if rebalance and d.year != prev_year:
@@ -743,18 +566,22 @@ def compound_daily_path(
             wealth_path.append((_float_year_label(d), 0))
             prev_year = d.year
             continue
+        label = _float_year_label(d)
+        step_fee = fee_keep ** max(0.0, label - prev_label) if fee_bps_clamped else 1.0
         bucket_values = {
-            b: bucket_values[b] * (1.0 + float(ret_map.get(b, 0) or 0) / 10000.0)
+            b: bucket_values[b] * (1.0 + float(ret_map.get(b, 0) or 0) / 10000.0) * step_fee
             for b in BUCKETS
         }
         new_total = sum(bucket_values.values())
         period_returns_bps.append(int(round((new_total - prev_total) / prev_total * 10000)))
-        wealth_path.append((_float_year_label(d), int(round(new_total))))
+        wealth_path.append((label, int(round(new_total))))
         prev_year = d.year
+        prev_label = label
 
     return {
         "wealth_path_rappen": wealth_path,
         "annual_returns_bps": period_returns_bps,
+        "fee_bps_per_year": fee_bps_clamped,
     }
 
 
@@ -762,7 +589,7 @@ def compute_metrics_daily(
     wealth_path_rappen: list[tuple[float, int]],
     period_returns_bps: list[int],
     *,
-    risk_free_bps: int = 80,
+    risk_free_bps: int | Sequence[int] = 80,
     periods_per_year: int = DAILY_PERIODS_PER_YEAR,
 ) -> dict:
     """Asset-Manager-Metriken für den täglichen Pfad.
@@ -791,6 +618,8 @@ def compute_metrics_daily(
     if start_value > 0 and end_value > 0 and span_years > 0:
         cagr = (end_value / start_value) ** (1.0 / span_years) - 1.0
         cagr_bps = int(round(cagr * 10000))
+    elif start_value > 0 and span_years > 0:
+        cagr_bps = -10000  # H-294 C294-01: Totalverlust ist −100 % p.a., nicht 0 %
     else:
         cagr_bps = 0
 
@@ -803,7 +632,11 @@ def compute_metrics_daily(
     else:
         vol_bps = 0
 
-    sharpe_x100 = int(round((cagr_bps - int(risk_free_bps)) / vol_bps * 100)) if vol_bps > 0 else 0
+    if not isinstance(risk_free_bps, (int, float)):
+        # BT-05: Tages-Ueberrenditen gegen die Liquiditaetsrendite desselben Tages.
+        sharpe_x100 = _excess_return_sharpe_x100(period_returns_bps, risk_free_bps, periods_per_year)
+    else:
+        sharpe_x100 = int(round((cagr_bps - int(risk_free_bps)) / vol_bps * 100)) if vol_bps > 0 else 0
 
     # Max-Drawdown über täglichen Pfad
     peak = 0
@@ -900,22 +733,35 @@ def _build_daily_path_views(
     weights_bps: Mapping[str, int],
     anchor_date: Date,
     series: list[tuple[Date, Mapping[str, int]]],
-    risk_free_bps: int,
+    risk_free_bps: int | Sequence[int],
+    fee_bps_per_year: int = 0,
 ) -> dict:
     """Rebal- + No-Rebal-Pfad für den Daily-Modus inkl. Metriken (Vollpfad)
-    und downgesampelten Chart-Pfaden."""
-    out = {"weights_bps": dict(weights_bps)}
-    for key, rebal in (("rebalanced", True), ("no_rebalance", False)):
-        path = compound_daily_path(initial_value_rappen, weights_bps, anchor_date, series, rebalance=rebal)
-        full_wealth = path["wealth_path_rappen"]
-        metrics = compute_metrics_daily(full_wealth, path["annual_returns_bps"], risk_free_bps=risk_free_bps)
-        drawdown_full = compute_drawdown_path_float(full_wealth)
-        out[key] = {
-            "wealth_path_rappen": _downsample_points(full_wealth, MAX_PATH_POINTS, 1),
-            "annual_returns_bps": path["annual_returns_bps"],
-            "drawdown_path_bps": _downsample_points(drawdown_full, MAX_PATH_POINTS, "drawdown_bps"),
-            "metrics": metrics,
-        }
+    und downgesampelten Chart-Pfaden. BT-02: Kosten wie im Jahresmodus; bei
+    Kosten > 0 zusaetzlich der ``gross``-Block (gleicher Pfad ohne Kosten)."""
+
+    def _views(fee: int) -> dict:
+        views = {}
+        for key, rebal in (("rebalanced", True), ("no_rebalance", False)):
+            path = compound_daily_path(
+                initial_value_rappen, weights_bps, anchor_date, series,
+                rebalance=rebal, fee_bps_per_year=fee,
+            )
+            full_wealth = path["wealth_path_rappen"]
+            metrics = compute_metrics_daily(full_wealth, path["annual_returns_bps"], risk_free_bps=risk_free_bps)
+            drawdown_full = compute_drawdown_path_float(full_wealth)
+            views[key] = {
+                "wealth_path_rappen": _downsample_points(full_wealth, MAX_PATH_POINTS, 1),
+                "annual_returns_bps": path["annual_returns_bps"],
+                "drawdown_path_bps": _downsample_points(drawdown_full, MAX_PATH_POINTS, "drawdown_bps"),
+                "metrics": metrics,
+            }
+        return views
+
+    out = {"weights_bps": dict(weights_bps), "fee_bps_per_year": int(fee_bps_per_year or 0)}
+    out.update(_views(int(fee_bps_per_year or 0)))
+    if int(fee_bps_per_year or 0) > 0:
+        out["gross"] = _views(0)
     return out
 
 
@@ -957,6 +803,19 @@ def _resolve_initial_value_rappen(db: Session, mandate: Mandate, ta: TargetAlloc
         )
         .all()
     )
+    # N-913-04 (K1-Nachtrag 1): nie eine nominale Summe ueber Waehrungen. Der
+    # Fallback (nur Alt-Allokationen ohne Snapshot) summiert ausschliesslich
+    # Positionen in der Mandatswaehrung; jede andere Waehrung sperrt typisiert
+    # (die strikte Umrechnung liegt im Generate-Pfad, der den Snapshot setzt).
+    base = str(getattr(mandate, "base_currency", None) or "CHF").upper()
+    foreign = sorted({str(getattr(r, "currency", None) or "").upper() for r in rows} - {base})
+    if foreign:
+        raise DomainError(
+            ReasonCode.CCX_FX_BASIS_MISMATCH,
+            "Der Backtest-Startwert ist ohne Strategie-Snapshot nicht ohne Umrechnung bestimmbar "
+            f"(Positionen in {', '.join(foreign) or 'unbekannter Waehrung'}). Bitte Strategie neu berechnen.",
+            extra={"currencies": foreign},
+        )
     return sum(int(getattr(r, "current_value_rappen", 0) or 0) for r in rows)
 
 
@@ -1001,7 +860,7 @@ def _build_path_views(
     initial_value_rappen: int,
     weights_bps: Mapping[str, int],
     years_data: list[tuple[int, Mapping[str, int]]],
-    risk_free_bps: int,
+    risk_free_bps: int | Sequence[int],
     fee_bps_per_year: int = 0,
 ) -> dict:
     """Erzeugt sowohl Rebal als auch No-Rebal Pfad + Metriken + Drawdown-Pfad.
@@ -1054,7 +913,7 @@ def _build_sub_asset_path_views(
     initial_value_rappen: int,
     sub_weights_bps: Mapping[str, int],
     sub_years_data: list[tuple[int, Mapping[str, int]]],
-    risk_free_bps: int,
+    risk_free_bps: int | Sequence[int],
     fee_bps_per_year: int = 0,
 ) -> dict:
     """Sub-Asset-Variante von _build_path_views.
@@ -1113,6 +972,129 @@ def _build_sub_asset_path_views(
     return view
 
 
+# BT-17: Indexbasis (Start = 100,00) in der Rappen-Skala der Pfade.
+INDEX_START_VALUE = 100_00
+
+
+# H-292 BT-08 (D4): Kennzahlen (CAGR, Volatilitaet, Sharpe, Drawdown, beste/
+# schlechteste Jahre, Trefferquote) erst ab 5 vollen Kalenderjahren.
+MIN_FULL_YEARS_FOR_METRICS = 5
+_PERIOD_GATED_METRICS = (
+    "cagr_bps", "vol_bps", "sharpe_x100", "max_drawdown_bps", "best_year_bps",
+    "best_year_label", "worst_year_bps", "worst_year_label", "win_rate_x100",
+)
+
+
+def _full_calendar_years_daily(anchor: Date, last: Date) -> int:
+    """Volle Kalenderjahre eines Tagespfads: Jahre, die vom ersten bis zum
+    letzten Handelstag abgedeckt sind (Toleranz fuer Feiertage am Rand)."""
+    return sum(
+        1 for y in range(anchor.year, last.year + 1)
+        if anchor <= Date(y, 1, 10) and last >= Date(y, 12, 20)
+    )
+
+
+def _finalize_period(
+    result: dict,
+    *,
+    full_years: int,
+    available_years: list[int],
+    requested_start_year: int | None,
+    requested_end_year: int | None,
+) -> dict:
+    """BT-08: Zeitraum immer ausweisen (gewaehlt, verwendet, verfuegbar); unter
+    der Mindestdauer keine Kennzahlen (Werte ``None``), typisierter Grund."""
+    result["period"] = {
+        "start_year": result.get("start_year"),
+        "end_year": result.get("end_year"),
+        "requested_start_year": requested_start_year,
+        "requested_end_year": requested_end_year,
+        "available_start_year": available_years[0] if available_years else None,
+        "available_end_year": available_years[-1] if available_years else None,
+        "full_calendar_years": full_years,
+        "min_full_years_for_metrics": MIN_FULL_YEARS_FOR_METRICS,
+    }
+    if full_years >= MIN_FULL_YEARS_FOR_METRICS:
+        result["metrics_status"] = None
+        return result
+    message = (
+        f"Zeitraum zu kurz für Kennzahlen: {full_years} volle Kalenderjahre, mindestens "
+        f"{MIN_FULL_YEARS_FOR_METRICS} sind nötig. Es wird nur der Verlauf gezeigt, ohne "
+        "Rendite p.a., Volatilität, Sharpe-Ratio und Drawdown."
+    )
+    result["metrics_status"] = {
+        "reason_code": ReasonCode.BACKTEST_PERIOD_TOO_SHORT.value,
+        "message": message,
+        "full_calendar_years": full_years,
+        "min_full_years": MIN_FULL_YEARS_FOR_METRICS,
+    }
+    result.setdefault("warnings", []).append(message)
+    for key in ("soll", "benchmark", "benchmark_sub_asset"):
+        view = result.get(key)
+        if not isinstance(view, dict):
+            continue
+        for block in (view, view.get("gross") or {}):
+            for variant in ("rebalanced", "no_rebalance"):
+                metrics = (block.get(variant) or {}).get("metrics")
+                if isinstance(metrics, dict):
+                    metrics.update({k: None for k in _PERIOD_GATED_METRICS})
+    return result
+
+
+# BT-05: Methode des Sharpe-Ratio im Ergebnis (App/PDF nennen sie).
+_RISK_FREE_CONTEXT = {
+    "risk_free_basis": "historical_liquidity_same_period",
+    "sharpe_method": (
+        "Sharpe-Ratio = Mittelwert der Überrenditen gegenüber der historischen "
+        "Liquiditätsrendite derselben Periode, geteilt durch deren Standardabweichung "
+        "(annualisiert)."
+    ),
+}
+
+
+def _cost_context(strategy_fee_bps: int, benchmark_fee_bps: int, fee_basis: str) -> dict:
+    """H-292 BT-02 (D2): Kostenbasis. ``fee_basis`` (Strategie): ``"fee_agreement"``
+    (Kosten aus der Gebührenvereinbarung, einzig zulässige Basis für «nach
+    Gebühren gemäss Vereinbarung»/«Netto»), ``"user_input"`` (frei eingegebene
+    Annahme, kein «Netto») oder ``"gross"`` («vor Gebühren»). Der Benchmark
+    hat keine Vereinbarung: ``benchmark_fee_basis`` ist ``user_input``/``gross``.
+    ``cost_basis``/``cost_source`` bleiben zur Kompatibilität."""
+    benchmark_fee_basis = FEE_BASIS_USER_INPUT if benchmark_fee_bps > 0 else FEE_BASIS_GROSS
+    source = {FEE_BASIS_AGREEMENT: "vereinbarung", FEE_BASIS_USER_INPUT: "eingabe"}
+    return {
+        "fee_basis": fee_basis,
+        "benchmark_fee_basis": benchmark_fee_basis,
+        "cost_basis": {
+            "strategy": "net" if strategy_fee_bps > 0 else "gross",
+            "benchmark": "net" if benchmark_fee_bps > 0 else "gross",
+        },
+        "cost_source": source.get(fee_basis) or source.get(benchmark_fee_basis),
+    }
+
+
+def _blocked_result(
+    mandate: Mandate,
+    exc: DomainError,
+    *,
+    warnings: list[str],
+    resolution_used: str,
+    reference_currency: str,
+    available_years: Iterable[int] = (),
+) -> dict:
+    """Fail-closed-Ergebnis: keine Pfade, keine Kennzahlen, typisierter Grund."""
+    return {
+        "mandate_id": str(mandate.id),
+        "warnings": warnings + [exc.message],
+        "available_years": list(available_years),
+        "soll": None,
+        "benchmark": None,
+        "resolution_used": resolution_used,
+        "return_currency": reference_currency,
+        "blocked": exc.as_detail(),
+        "note": "",
+    }
+
+
 def _run_strategy_backtest(
     db: Session,
     mandate: Mandate,
@@ -1125,6 +1107,7 @@ def _run_strategy_backtest(
     benchmark_fee_bps: int | None = None,
     benchmark_sub_weights_bps: Mapping[str, int] | None = None,
     projection_gate: Any = None,
+    production_mode: bool | None = None,
 ) -> dict:
     """Master-Service: führt den SOLL-Strategie-Backtest für das Mandat aus.
 
@@ -1146,7 +1129,13 @@ def _run_strategy_backtest(
         fällt der Backtest automatisch auf "annual" zurück (resolution_used).
     """
     warnings: list[str] = []
-    requested_resolution = "daily" if str(resolution).lower() == "daily" else "annual"
+    # BT-20: unbekannte Aufloesung oder Gewichte ausserhalb der Domaene -> 422.
+    requested_resolution = validate_backtest_inputs(
+        resolution, benchmark_weights_bps, benchmark_sub_weights_bps,
+    )
+    # H-292 BT-01 (D1): Referenzwaehrung = Mandatswaehrung; jede Renditereihe
+    # wird in sie umgerechnet (Waehrungsrisiko ungesichert).
+    ref = _reference_currency(mandate)
 
     ta = (
         db.query(TargetAllocation)
@@ -1189,55 +1178,106 @@ def _run_strategy_backtest(
     initial_value = _resolve_initial_value_rappen(
         db, mandate, None if soll_hidden else ta,
     )
+    # H-292 BT-17: kein erfundenes Startkapital (frueher fest «CHF 100'000»,
+    # auch bei EUR-Mandaten). Ohne ermittelbares Beratungsvermoegen wird die
+    # Wertentwicklung indexiert (Start = 100), ohne Betrag und ohne Waehrung.
+    value_basis = "amount"
     if initial_value <= 0:
-        # Backtest auf einem Standard-Initial-Kapital (100k CHF in Rappen),
-        # damit relative Renditen zumindest sichtbar sind. Warning explizit.
-        initial_value = 100_000_00
+        initial_value = INDEX_START_VALUE
+        value_basis = "index"
         warnings.append(
-            "Beratungsvermögen-Startwert konnte nicht ermittelt werden — Backtest läuft auf "
-            "Standard-Initial-Kapital von CHF 100'000 für indikative Darstellung."
+            "Beratungsvermögen-Startwert konnte nicht ermittelt werden — die Wertentwicklung "
+            "wird indexiert dargestellt (Start = 100), ohne Betrag."
         )
 
-    # U-P19b: Risk-free für Sharpe aus aktueller CMA (Geldmarkt-Rendite), nicht fix.
-    risk_free_bps = _resolve_risk_free_bps(db)
+    # H-292 BT-05 (D9): risikofreier Satz = historische Liquiditaetsrendite
+    # derselben Periode aus derselben (umgerechneten) Datenreihe, nicht die
+    # heutige Kapitalmarktannahme (Look-ahead). Gesetzt je Aufloesung unten.
+
+    # Bug-#8a (2026-06-07): Fee-Inputs sauberer Audit-Trail. None = 0 bps
+    # (Brutto-Backtest). H-292 BT-02: dieselben Kosten in beiden Aufloesungen.
+    # D2: ohne Eingabe gilt die Gebührenvereinbarung (nur sie ergibt «Netto»);
+    # eine freie Eingabe bleibt eine Annahme (user_input), keine Vereinbarung.
+    if strategy_fee_bps is None:
+        agreed_fee = fee_agreement_annual_bps(db)
+        strategy_fee_used = agreed_fee or 0
+        fee_basis = FEE_BASIS_AGREEMENT if agreed_fee is not None else FEE_BASIS_GROSS
+    else:
+        strategy_fee_used = max(0, int(strategy_fee_bps))
+        fee_basis = FEE_BASIS_USER_INPUT if strategy_fee_used > 0 else FEE_BASIS_GROSS
+    benchmark_fee_used = max(0, int(benchmark_fee_bps or 0))
+    cost_context = _cost_context(strategy_fee_used, benchmark_fee_used, fee_basis)
 
     # --- Daily-Modus (U-P19): persistierte tägliche Serie, sonst Fallback ---
     if requested_resolution == "daily":
-        anchor, daily_series, fx_meta = load_daily_returns_series(db, start_year, end_year)
+        try:
+            anchor, daily_series, fx_meta = load_daily_returns_series(
+                db, start_year, end_year, reference_currency=ref,
+            )
+        except BacktestBlocked as exc:
+            return _blocked_result(
+                mandate, exc, warnings=warnings, resolution_used="daily", reference_currency=ref,
+            )
         if anchor is not None and daily_series:
             daily_years = sorted({anchor.year, *(d.year for d, _r in daily_series)})
+            risk_free_bps = [int(r.get("liquidity", 0) or 0) for _d, r in daily_series]
+            risk_free_mean_bps = int(round(sum(risk_free_bps) / len(risk_free_bps) * DAILY_PERIODS_PER_YEAR))
             benchmark_norm = _normalize_benchmark_weights(benchmark_weights_bps)
-            if fx_meta.get("unconverted"):
-                warnings.append(
-                    "Für folgende Notierungswährungen fehlen FX-Daten, sie wurden "
-                    "näherungsweise als CHF behandelt: " + ", ".join(fx_meta["unconverted"])
-                    + ". Bitte Tageskurs-Backfill erneut ausführen."
-                )
-            return {
+            result = {
                 "mandate_id": str(mandate.id),
                 "initial_value_rappen": initial_value,
+                "value_basis": value_basis,
                 "soll_weights_bps": soll_weights,
                 "available_years": daily_years,
                 "start_year": daily_years[0],
                 "end_year": daily_years[-1],
-                "risk_free_bps": risk_free_bps,
+                "risk_free_bps": risk_free_mean_bps,
+                **_RISK_FREE_CONTEXT,
+                "strategy_fee_bps": strategy_fee_used,
+                "benchmark_fee_bps": benchmark_fee_used,
+                **cost_context,
                 "soll": (
                     None if soll_hidden else
-                    _build_daily_path_views(initial_value, soll_weights, anchor, daily_series, risk_free_bps)
+                    _build_daily_path_views(
+                        initial_value, soll_weights, anchor, daily_series, risk_free_bps,
+                        fee_bps_per_year=strategy_fee_used,
+                    )
                 ),
                 "benchmark": (
-                    _build_daily_path_views(initial_value, benchmark_norm, anchor, daily_series, risk_free_bps)
+                    _build_daily_path_views(
+                        initial_value, benchmark_norm, anchor, daily_series, risk_free_bps,
+                        fee_bps_per_year=benchmark_fee_used,
+                    )
                     if benchmark_norm is not None else None
                 ),
                 "warnings": warnings,
                 "resolution_used": "daily",
                 "fx_converted": fx_meta.get("converted", {}),
+                "return_currency": ref,
+                "return_basis": None,
+                "fx_conversion": {
+                    "method": "daily",
+                    "converted_currencies": sorted(set(fx_meta.get("converted", {}).values())),
+                    "hedged": False,
+                },
+                "currency_note": currency_note({
+                    "return_currency": ref,
+                    "converted_currencies": sorted(set(fx_meta.get("converted", {}).values())),
+                }),
                 "note": (
                     "Daily-Auflösung — tägliche EOD-Serie je Asset-Klasse aus "
                     "asset_class_price_history. Compounding täglich, Rebalancing jährlich. "
-                    "Renditen währungskorrekt nach CHF umgerechnet (asset_class_fx_history)."
+                    f"Renditen mit Tageskursen in {ref} umgerechnet (asset_class_fx_history), "
+                    "Währungsrisiko ungesichert."
                 ),
             }
+            return _finalize_period(
+                result,
+                full_years=_full_calendar_years_daily(anchor, daily_series[-1][0]),
+                available_years=daily_years,
+                requested_start_year=start_year,
+                requested_end_year=end_year,
+            )
         warnings.append(
             "Keine ausreichenden täglichen Kursdaten gepflegt — Backtest fällt auf jährliche "
             "Auflösung zurück (Admin > Asset-Class-Prices befüllen)."
@@ -1248,7 +1288,7 @@ def _run_strategy_backtest(
     # und liefern einen parallelen benchmark-Block. Die SOLL-Strategie bleibt
     # auf Top-Level (5 Buckets), weil TargetAllocation aktuell nur Top-Level-
     # Gewichte kennt. Sub-Asset-SOLL ist eine spaetere Sprint-Erweiterung.
-    matrix = load_annual_returns_matrix(db)
+    matrix = load_annual_return_rows(db, production_mode=production_mode)
     available_years_all = sorted(matrix.keys())
     if not available_years_all:
         return {
@@ -1275,13 +1315,48 @@ def _run_strategy_backtest(
             "resolution_used": "annual",
         }
 
-    years_data: list[tuple[int, dict[str, int]]] = [(y, matrix[y]) for y in years_in_range]
+    # H-292 BT-03: Strategie und Sub-Asset-Benchmark ueber DENSELBEN Zeitraum.
+    # Der Benchmark nutzt nur Jahre, in denen alle seine Sub-Assets gepflegt
+    # sind; die Strategie (und der Top-Level-Benchmark) wird auf die
+    # Schnittmenge gekuerzt, damit Pfade und Kennzahlen vergleichbar sind.
+    sub_normalized = _normalize_sub_asset_weights(benchmark_sub_weights_bps)
+    sub_years_in_range: list[int] = []
+    if sub_normalized is not None:
+        sub_matrix = load_annual_return_rows(db, production_mode=production_mode, sub_assets=True)
+        sub_keys_used = list(sub_normalized.keys())
+        sub_years_available = _years_with_all_sub_assets(sub_matrix, sub_keys_used)
+        common_years = sorted(set(years_in_range) & set(sub_years_available))
+        if not common_years:
+            warnings.append(
+                "Sub-Asset-Benchmark konnte nicht berechnet werden: keine vollständigen "
+                f"Jahresrenditen für die gewählten Sub-Assets {sub_keys_used} im Zeitraum "
+                f"{years_in_range[0]}–{years_in_range[-1]} der Strategie."
+            )
+        else:
+            if common_years != years_in_range:
+                warnings.append(
+                    f"Vergleichszeitraum auf {common_years[0]}–{common_years[-1]} gekürzt: "
+                    "Für den Sub-Asset-Benchmark liegen nur in diesen Jahren vollständige "
+                    "Renditen vor; Strategie und Benchmark werden über dieselben Jahre gerechnet."
+                )
+                years_in_range = common_years
+            sub_years_in_range = common_years
 
-    # Bug-#8a (2026-06-07): Fee-Inputs sauberer Audit-Trail. None = 0 bps
-    # (Brutto-Backtest, wie bisher). Clamp auf [0, 10000] passiert in
-    # compound_wealth_path.
-    strategy_fee_used = max(0, int(strategy_fee_bps or 0))
-    benchmark_fee_used = max(0, int(benchmark_fee_bps or 0))
+    try:
+        years_data, fx_meta = convert_annual_returns(db, matrix, years_in_range, BUCKETS, ref)
+    except BacktestBlocked as exc:
+        return _blocked_result(
+            mandate, exc, warnings=warnings, resolution_used="annual",
+            reference_currency=ref, available_years=available_years_all,
+        )
+    risk_free_bps = [int(r["liquidity"]) for _y, r in years_data]
+    risk_free_mean_bps = int(round(sum(risk_free_bps) / len(risk_free_bps)))
+    # C297-05: modellierter Zinsertrag wird ausgewiesen, nie als Gesamtrendite.
+    bm_weights = _normalize_benchmark_weights(benchmark_weights_bps) or {}
+    accrual_weights = {k: max(soll_weights.get(k, 0), bm_weights.get(k, 0)) for k in BUCKETS}
+    accrual_note = model_accrual_note(fx_meta, accrual_weights)
+    if accrual_note:
+        warnings.append(accrual_note)
 
     soll_view = None if soll_hidden else _build_path_views(
         initial_value, soll_weights, years_data, risk_free_bps,
@@ -1297,29 +1372,24 @@ def _run_strategy_backtest(
     # Block, wenn Caller benchmark_sub_weights_bps angibt. Laeuft parallel
     # zum klassischen Top-Level-Benchmark — beide koennen koexistieren.
     benchmark_sub_view = None
-    sub_normalized = _normalize_sub_asset_weights(benchmark_sub_weights_bps)
     sub_benchmark_meta: dict | None = None
+    sub_benchmark_status: dict | None = None
     if sub_normalized is not None:
-        sub_matrix = load_sub_asset_annual_returns_matrix(db)
-        sub_keys_used = list(sub_normalized.keys())
-        sub_years_available = _years_with_all_sub_assets(sub_matrix, sub_keys_used)
-        # Schnittmenge mit start_year/end_year
-        sub_years_in_range = sub_years_available
-        if start_year is not None:
-            sub_years_in_range = [y for y in sub_years_in_range if y >= int(start_year)]
-        if end_year is not None:
-            sub_years_in_range = [y for y in sub_years_in_range if y <= int(end_year)]
-        if not sub_years_in_range:
-            warnings.append(
-                f"Sub-Asset-Benchmark konnte nicht berechnet werden: keine vollstaendigen "
-                f"Jahresrenditen fuer die gewaehlten Sub-Assets {sub_keys_used} im Zeitraum. "
-                f"Bitte Backfill via Admin > Sub-Asset-Backfill ausfuehren."
-            )
-        else:
-            sub_years_data = [
-                (y, {k: sub_matrix[y].get(k, 0) for k in sub_keys_used})
-                for y in sub_years_in_range
-            ]
+        sub_years_data = None
+        if sub_years_in_range:
+            try:
+                sub_years_data, sub_fx_meta = convert_annual_returns(
+                    db, sub_matrix, sub_years_in_range, sub_keys_used, ref,
+                )
+            except BacktestBlocked as exc:
+                # Fail-closed nur fuer den Sub-Asset-Vergleich: ohne Waehrung/Kurs
+                # kein Benchmark-Pfad, typisierter Grund im Ergebnis.
+                sub_benchmark_status = exc.as_detail()
+                warnings.append("Sub-Asset-Benchmark nicht berechnet: " + exc.message)
+        if sub_years_data is not None:
+            sub_accrual_note = model_accrual_note(sub_fx_meta, sub_normalized)
+            if sub_accrual_note:
+                warnings.append("Sub-Asset-Benchmark – " + sub_accrual_note)
             benchmark_sub_view = _build_sub_asset_path_views(
                 initial_value, sub_normalized, sub_years_data, risk_free_bps,
                 fee_bps_per_year=benchmark_fee_used,
@@ -1330,33 +1400,62 @@ def _run_strategy_backtest(
                 "available_years": sub_years_available,
                 "start_year": sub_years_in_range[0],
                 "end_year": sub_years_in_range[-1],
+                "return_currency": ref,
+                "return_basis": sub_fx_meta["return_basis"],
+                "return_basis_by_series": sub_fx_meta["return_basis_by_series"],
+                "model_accrual_series": sub_fx_meta["model_accrual_series"],
+                "converted_currencies": sub_fx_meta["converted_currencies"],
             }
 
-    return {
+    result = {
         "mandate_id": str(mandate.id),
         "initial_value_rappen": initial_value,
+        "value_basis": value_basis,
         "soll_weights_bps": soll_weights,
         "available_years": available_years_all,
         "start_year": years_in_range[0],
         "end_year": years_in_range[-1],
-        "risk_free_bps": risk_free_bps,
+        "risk_free_bps": risk_free_mean_bps,
+        **_RISK_FREE_CONTEXT,
         "strategy_fee_bps": strategy_fee_used,
         "benchmark_fee_bps": benchmark_fee_used,
+        **cost_context,
         "soll": soll_view,
         "benchmark": benchmark_view,
         "benchmark_sub_asset": benchmark_sub_view,
         "benchmark_sub_asset_meta": sub_benchmark_meta,
+        "benchmark_sub_asset_status": sub_benchmark_status,
         "warnings": warnings,
         "resolution_used": "annual",
+        "return_currency": ref,
+        "return_basis": fx_meta["return_basis"],
+        "return_basis_by_series": fx_meta["return_basis_by_series"],
+        "model_accrual_series": fx_meta["model_accrual_series"],
+        "fx_conversion": {
+            "method": "year_end",
+            "source_currencies": fx_meta["source_currencies"],
+            "converted_currencies": fx_meta["converted_currencies"],
+            "hedged": False,
+        },
+        "currency_note": currency_note(fx_meta),
         "note": (
             "Jahres-Auflösung — historische Jahresrenditen pro Asset-Klasse aus "
-            "admin/system/annual-returns. Für tägliche Auflösung (Intra-Jahr-Drawdown) "
+            "admin/system/annual-returns, mit Wechselkursen per Jahresende in "
+            f"{ref} umgerechnet (Währungsrisiko ungesichert). "
+            "Für tägliche Auflösung (Intra-Jahr-Drawdown) "
             "asset_class_price_history befüllen und resolution=daily wählen. "
             "Bug-#8a: Jahres-Fees (TER+Beratungs-/Depotgebühren) werden geometrisch "
             "vom Pfad abgezogen; bei Strategy-Fee>0 ist zusätzlich der Brutto-Pfad "
             "(soll.gross / benchmark.gross) als Vergleichsbasis verfügbar."
         ),
     }
+    return _finalize_period(
+        result,
+        full_years=len(years_in_range),
+        available_years=available_years_all,
+        requested_start_year=start_year,
+        requested_end_year=end_year,
+    )
 
 
 def run_strategy_backtest(
@@ -1371,6 +1470,7 @@ def run_strategy_backtest(
     benchmark_fee_bps: int | None = None,
     benchmark_sub_weights_bps: Mapping[str, int] | None = None,
     projection_gate: Any = None,
+    production_mode: bool | None = None,
 ) -> dict:
     """Oeffentlicher Einstieg; siehe ``_run_strategy_backtest``.
 
@@ -1387,6 +1487,7 @@ def run_strategy_backtest(
         benchmark_fee_bps=benchmark_fee_bps,
         benchmark_sub_weights_bps=benchmark_sub_weights_bps,
         projection_gate=projection_gate,
+        production_mode=production_mode,
     )
     if projection_gate is not None:
         result["projection_gate"] = projection_gate.to_payload()

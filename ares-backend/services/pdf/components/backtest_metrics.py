@@ -12,6 +12,12 @@ from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Table, TableStyle
 
 from services.pdf.components.header import _esc
+from core.presentation_rounding import (
+    format_amount_minor,
+    format_bps_as_pct,
+    format_bps_signed_pct,
+    format_minor_number,
+)
 from services.pdf.styles import (
     COLOR_BORDER,
     COLOR_TABLE_HEADER_BG,
@@ -26,17 +32,23 @@ from services.pdf.styles import (
 
 
 def _fmt_pct_bps(bps: int, decimals: int = 1) -> str:
-    return f"{int(bps or 0) / 100:.{decimals}f}%"
+    return format_bps_as_pct(int(bps or 0), decimals=decimals)
 
 
 def _fmt_signed_pct_bps(bps: int, decimals: int = 1) -> str:
-    v = int(bps or 0) / 100
-    return f"{'+' if v >= 0 else ''}{v:.{decimals}f}%"
+    return format_bps_signed_pct(int(bps or 0), decimals=decimals)
 
 
-def _fmt_chf(rappen: int) -> str:
-    value = int(rappen or 0) / 100
-    return f"CHF {value:,.0f}".replace(",", "'")
+def _fmt_chf(rappen: int, currency: str) -> str:
+    # N-894-10: Mandatswaehrung statt fest CHF.
+    return format_amount_minor(int(rappen or 0), currency)
+
+
+def _or_dash(m: Mapping, key: str, render) -> str:
+    """H-292 BT-08: nicht ausgewiesene Kennzahl (``None``, z. B. Zeitraum zu
+    kurz) als «—», nie als 0."""
+    value = m.get(key)
+    return "—" if value is None else render(value)
 
 
 def make_backtest_metrics_table(
@@ -44,6 +56,7 @@ def make_backtest_metrics_table(
     benchmark_metrics: Mapping | None = None,
     *,
     primary_label: str = "SOLL-Strategie",
+    currency: str = "CHF",
 ) -> Table:
     """Returns Table mit Backtest-Kennzahlen.
 
@@ -85,30 +98,30 @@ def make_backtest_metrics_table(
             cells.append(Paragraph(style, _cell_style()))
         rows.append(cells)
 
-    add_row("Total-Return",
+    add_row("Gesamtrendite",
             lambda m: _fmt_signed_pct_bps(int(m.get("total_return_bps", 0) or 0)))
     add_row("CAGR (annualisiert)",
-            lambda m: _fmt_signed_pct_bps(int(m.get("cagr_bps", 0) or 0), decimals=2))
+            lambda m: _or_dash(m, "cagr_bps", lambda v: _fmt_signed_pct_bps(int(v), decimals=2)))
     add_row("Volatilität (annualisiert)",
-            lambda m: _fmt_pct_bps(int(m.get("vol_bps", 0) or 0), decimals=2))
+            lambda m: _or_dash(m, "vol_bps", lambda v: _fmt_pct_bps(int(v), decimals=2)))
     add_row("Sharpe-Ratio",
-            lambda m: f'{int(m.get("sharpe_x100", 0) or 0) / 100:.2f}')
+            lambda m: _or_dash(m, "sharpe_x100", lambda v: format_minor_number(int(v), decimals=2)))
     add_row("Max Drawdown",
-            lambda m: "-" + _fmt_pct_bps(int(m.get("max_drawdown_bps", 0) or 0)),
+            lambda m: _or_dash(m, "max_drawdown_bps", lambda v: "-" + _fmt_pct_bps(int(v))),
             neg_color=True)
     add_row("Bestes Jahr",
-            lambda m: _fmt_signed_pct_bps(int(m.get("best_year_bps", 0) or 0))
-                       + (f' ({m["best_year_label"]})' if m.get("best_year_label") else ""))
+            lambda m: _or_dash(m, "best_year_bps", lambda v: _fmt_signed_pct_bps(int(v))
+                               + (f' ({m["best_year_label"]})' if m.get("best_year_label") else "")))
     add_row("Schlechtestes Jahr",
-            lambda m: _fmt_signed_pct_bps(int(m.get("worst_year_bps", 0) or 0))
-                       + (f' ({m["worst_year_label"]})' if m.get("worst_year_label") else ""))
+            lambda m: _or_dash(m, "worst_year_bps", lambda v: _fmt_signed_pct_bps(int(v))
+                               + (f' ({m["worst_year_label"]})' if m.get("worst_year_label") else "")))
     add_row("Win-Rate (positive Jahre)",
-            lambda m: _fmt_pct_bps(int(m.get("win_rate_x100", 0) or 0), decimals=0)
-                       + f' ({int(m.get("positive_years", 0) or 0)}/{int(m.get("years_count", 0) or 0)})')
+            lambda m: _or_dash(m, "win_rate_x100", lambda v: _fmt_pct_bps(int(v), decimals=0)
+                               + f' ({int(m.get("positive_years", 0) or 0)}/{int(m.get("years_count", 0) or 0)})'))
     add_row("Startwert",
-            lambda m: _fmt_chf(int(m.get("start_value_rappen", 0) or 0)))
+            lambda m: _fmt_chf(int(m.get("start_value_rappen", 0) or 0), currency))
     add_row("Endwert",
-            lambda m: _fmt_chf(int(m.get("end_value_rappen", 0) or 0)),
+            lambda m: _fmt_chf(int(m.get("end_value_rappen", 0) or 0), currency),
             bold=True)
 
     page_width, _ = PAGE_SIZE
