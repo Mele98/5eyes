@@ -570,7 +570,9 @@ SITES: dict[tuple[str, str], tuple[tuple[str, str | None], ...]] = {
     ("services/portfolio_handoff.py", "handoff_business_key_hash"): ((EH, SCHEME_V1_STR_DEFAULT),),
     ("services/risk_capacity_plausibility.py", "_evaluation_hash"): ((EH, SCHEME_V1_STR_DEFAULT),),
     # H-292 BT-16 (D10): Fingerabdruck der Backtest-Eingaben (Zeitstempel als str).
-    ("services/backtest_strategy.py", "backtest_input_evidence"): ((EH, SCHEME_V1_STR_DEFAULT),),
+    ("services/backtest_strategy.py", "backtest_input_evidence"): (
+        (EH, SCHEME_V1_STR_DEFAULT), (EH, SCHEME_V1_STR_DEFAULT),
+    ),
     ("services/currency/fx_rates.py", "_fingerprint"): ((EH, SCHEME_V1_ASCII_STR_DEFAULT),),
     ("services/portfolio_engine_allocation_integrity.py", "allocation_context_hash_for"):
         ((EH, SCHEME_V1_ASCII_STR_DEFAULT),),

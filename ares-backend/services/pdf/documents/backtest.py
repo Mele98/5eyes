@@ -233,6 +233,12 @@ def _build_appendix_flowables(ctx, data: BacktestData, styles, advisory_label) -
             f'Prüfnummer der Eingangsdaten: {_esc(short_reference(data.input_evidence_hash))}</font>',
             styles["small_muted"],
         ))
+    # H-294 (D10): Neuberechnung nach Datenkorrektur gesondert gekennzeichnet.
+    if data.recalculation_note:
+        flowables.append(Paragraph(
+            f'<font name="{FONT_DEFAULT}" size="8" color="#92400e">{_esc(data.recalculation_note)}</font>',
+            styles["small_muted"],
+        ))
     return flowables
 
 

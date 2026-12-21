@@ -99,7 +99,7 @@ def test_result_carries_deterministic_input_fingerprint(sf):
     assert isinstance(h, str) and len(h) == 64
     assert h == b.get("input_evidence_hash")
     ev = a.get("input_evidence") or {}
-    assert ev.get("kind") == "ares.backtest.input.v1"
+    assert ev.get("kind") == "ares.backtest.input.v2"  # H-294: + Methodenversion
     assert ev.get("annual_return_rows") == 30
     assert ev.get("fx_rate_rows") == 1
 
@@ -229,3 +229,102 @@ def test_backtest_pdf_is_archived_with_checksum(session_factory):  # noqa: F811
         assert doc.bound_target_allocation_id
         _backtest_pdf(db, mid, user)
         assert len(_backtest_docs(db, mid)) == 1
+
+
+# --- H-294 (Codex-Audit, D10): echte Bytes, gebundene Versionen, Replay -------
+def test_h294_parameters_hash_separates_data_correction_from_new_inputs(sf):
+    from models.snapshots import AssetClassAnnualReturn
+
+    mid = _seed(sf)
+    base = _run(sf, mid)
+    assert base["input_evidence"]["method_version"].startswith("ares.backtest.method.")
+    with sf() as s:
+        row = s.query(AssetClassAnnualReturn).filter_by(year=2017, asset_class="Aktien").one()
+        row.return_bps += 1
+        s.commit()
+    corrected = _run(sf, mid)
+    assert corrected["input_evidence_hash"] != base["input_evidence_hash"]
+    assert corrected["input_parameters_hash"] == base["input_parameters_hash"]
+    assert _run(sf, mid, strategy_fee_bps=50)["input_parameters_hash"] != base["input_parameters_hash"]
+
+
+def test_h294_template_version_is_part_of_archive_hash():
+    import dataclasses
+
+    from services.document_archive import content_hash_for
+    from services.pdf.base import BACKTEST_TEMPLATE_VERSION, BacktestData
+
+    data = BacktestData(mandate_number="M", initial_value_rappen=1, soll_weights_bps={}, start_year=1,
+                        end_year=2)
+    assert data.template_version == BACKTEST_TEMPLATE_VERSION
+    assert content_hash_for(data) != content_hash_for(dataclasses.replace(data, template_version="x"))
+
+
+@pytest.mark.timeout(400)
+def test_h294_replay_returns_archived_bytes_and_marks_recalculation(session_factory):  # noqa: F811
+    """Gleiche Fassung -> archivierte Bytes byte-gleich (kein Neu-Rendern);
+    nach Datenkorrektur bleibt die alte Fassung unveraendert, die neue ist als
+    Neuberechnung gekennzeichnet und verweist im Manifest auf die alte."""
+    import base64
+    import json
+
+    import routers.pdf_reports as pdf
+    from models.snapshots import AssetClassAnnualReturn
+    from tests.test_ccx_p4_allocation_publish import _published
+    from tests.test_h12_ccx_hygiene import _user
+
+    advisor_id, _approver, mid, *_rest = _published(session_factory, "bt16r")
+    with session_factory() as db:
+        _seed_returns(db)
+        user = _user(db, advisor_id)
+        first = _backtest_pdf(db, mid, user).body
+        old = _backtest_docs(db, mid)[0]
+        old_b64, old_checksum = old.pdf_base64, old.checksum_sha256
+        manifest = json.loads(old.content_json)
+        assert manifest["kind"] == "ares.backtest.archive.v1"
+        for key in ("input_evidence_hash", "input_parameters_hash", "method_version", "template_version",
+                    "soll_weights_bps", "strategy_fee_bps", "benchmark_fee_bps"):
+            assert key in manifest, key
+        assert manifest["input_evidence_hash"] and manifest["template_version"]
+
+        rendered = []
+        real = pdf.ReportLabRenderer.render_backtest
+
+        def _spy(self, ctx, data):
+            rendered.append(data)
+            return real(self, ctx, data)
+
+        pdf.ReportLabRenderer.render_backtest = _spy
+        try:
+            again = _backtest_pdf(db, mid, user).body
+            assert again == first and not rendered, "gleiche Fassung wurde neu gerendert"
+            row = db.query(AssetClassAnnualReturn).filter_by(year=2018, asset_class="Aktien").one()
+            row.return_bps += 7
+            db.commit()
+            corrected = _backtest_pdf(db, mid, user).body
+        finally:
+            pdf.ReportLabRenderer.render_backtest = real
+        assert corrected != first
+        assert rendered and rendered[-1].recalculation_note.startswith("Neuberechnung: Eingangsdaten")
+        docs = sorted(_backtest_docs(db, mid), key=lambda d: d.version)
+        assert len(docs) == 2
+        db.refresh(docs[0])
+        assert (docs[0].pdf_base64, docs[0].checksum_sha256) == (old_b64, old_checksum)
+        assert base64.b64decode(docs[0].pdf_base64) == first
+        assert json.loads(docs[1].content_json)["recalculation_of"] == docs[0].id
+
+
+def test_h294_pdf_marks_recalculation():
+    import datetime as _dt
+
+    from services.pdf.base import BacktestData, PDFContext
+    from services.pdf.documents.backtest import build_backtest_flowables
+
+    ctx = PDFContext(mandate_name="T", advisor_name="A", report_date=_dt.date(2026, 12, 21),
+                     base_currency="CHF")
+    data = BacktestData(mandate_number="M-1", initial_value_rappen=100_00,
+                        soll_weights_bps={"equities": 10000}, start_year=2016, end_year=2020,
+                        soll_wealth_path_rappen=[(2015, 100_00), (2020, 120_00)],
+                        input_evidence_hash="ab" * 32, recalculation_note="Neuberechnung: X")
+    texts = [str(getattr(f, "text", "")) for f in build_backtest_flowables(ctx, data)]
+    assert any("Neuberechnung: X" in t for t in texts)

@@ -1483,7 +1483,10 @@ def run_strategy_backtest(
 # Das Schema des Payloads (``BACKTEST_INPUT_EVIDENCE_KIND``) ist ein Vertrag:
 # ein neues Format bekommt eine neue Kennung, ein bestehendes wird nie
 # umdefiniert.
-BACKTEST_INPUT_EVIDENCE_KIND = "ares.backtest.input.v1"
+# H-294 (D10): v2 bindet zusaetzlich die Methodenversion und liefert einen
+# getrennten Parameter-Hash (Datenkorrektur vs. andere Eingaben).
+BACKTEST_INPUT_EVIDENCE_KIND = "ares.backtest.input.v2"
+BACKTEST_METHOD_VERSION = "ares.backtest.method.2026-12-21"
 BACKTEST_INPUT_EVIDENCE_HASH_SCHEME = SCHEME_V1_STR_DEFAULT  # Inventar: test_core_evidence_byte_equality
 
 # Spalten, die das Daten-Schema-Paket (H-292 BT-01/BT-12) ergaenzt; vorher
@@ -1588,6 +1591,7 @@ def backtest_input_evidence(
 
     payload = {
         "kind": BACKTEST_INPUT_EVIDENCE_KIND,
+        "method_version": BACKTEST_METHOD_VERSION,
         "mandate_id": str(result.get("mandate_id") or ""),
         "parameters": {k: parameters[k] for k in sorted(parameters)},
         "used": {
@@ -1609,10 +1613,14 @@ def backtest_input_evidence(
         },
         "data": {"annual_returns": annual, "daily_prices": prices, "fx_rates": fx},
     }
+    without_data = {k: v for k, v in payload.items() if k != "data"}
     return {
         "input_evidence_hash": evidence_hash(payload, scheme=SCHEME_V1_STR_DEFAULT),
+        # H-294 (D10): gleiche Parameter, anderer Daten-Hash = Datenkorrektur.
+        "input_parameters_hash": evidence_hash(without_data, scheme=SCHEME_V1_STR_DEFAULT),
         "input_evidence": {
             "kind": BACKTEST_INPUT_EVIDENCE_KIND,
+            "method_version": BACKTEST_METHOD_VERSION,
             "hash_scheme": BACKTEST_INPUT_EVIDENCE_HASH_SCHEME,
             "annual_return_rows": len(annual),
             "daily_price_rows": len(prices),

@@ -3465,6 +3465,8 @@ def _build_backtest_data(
         ),
         # H-292 BT-16: Fingerabdruck der Eingaben (Teil des Archiv-Hashes).
         input_evidence_hash=result.get("input_evidence_hash"),
+        input_parameters_hash=result.get("input_parameters_hash"),
+        method_version=(result.get("input_evidence") or {}).get("method_version"),
     )
 
 
@@ -3537,6 +3539,15 @@ def get_backtest_pdf(
         benchmark_fee_bps=benchmark_fee_bps,
         projection_gate=resolve_current_allocation_projection_gate(db, mandate),
     )
+    # H-294 (D10): gleiche Fassung -> archivierte PDF-Bytes unveraendert
+    # ausliefern (kein Neu-Rendern). Gleiche Parameter mit anderen Daten ->
+    # Neuberechnung, gesondert gekennzeichnet; die alte Fassung bleibt.
+    binding = None if data.projection_hidden_hint else _document_binding(db, mandate)
+    previous = _latest_backtest_archive(db, mandate.id)
+    replay = _backtest_replay_bytes(db, mandate, previous, _archive_content_hash(data, ctx), binding, ctx)
+    if replay is not None:
+        return _backtest_pdf_response(ctx, replay)
+    data = _mark_backtest_recalculation(data, previous)
     pdf_bytes = ReportLabRenderer().render_backtest(ctx, data)
     # H-292 BT-16 / D10: das Backtest-PDF ist ein Kundendokument mit
     # Vergangenheitswerten -- finale Fassung wie die uebrigen Kunden-PDFs
@@ -3552,10 +3563,15 @@ def get_backtest_pdf(
         content_hash=_archive_content_hash(data, ctx),
         current_user=current_user,
         ip_address=_extract_client_ip(request) if request is not None else None,
+        content_json=_backtest_archive_manifest(data, previous),
     )
-    if not data.projection_hidden_hint:
-        archive_kwargs["binding"] = _document_binding(db, mandate)
+    if binding is not None:
+        archive_kwargs["binding"] = binding
     archive(ctx, db, **archive_kwargs)
+    return _backtest_pdf_response(ctx, pdf_bytes)
+
+
+def _backtest_pdf_response(ctx: PDFContext, pdf_bytes: bytes) -> Response:
     # ROHER Name, bewusst: die Umschrift auf ASCII passiert an EINER
     # Stelle, in content_disposition(). Wuerde hier vorsanitisiert,
     # waere der filename*-Parameter wirkungslos und der exakte Name
@@ -3567,6 +3583,90 @@ def get_backtest_pdf(
         media_type="application/pdf",
         headers={"Content-Disposition": content_disposition(filename, disposition="inline")},
     )
+
+
+BACKTEST_ARCHIVE_MANIFEST_KIND = "ares.backtest.archive.v1"
+
+
+def _latest_backtest_archive(db: Session, mandate_id: str):
+    """Juengste archivierte Backtest-Fassung (Typ + Titel), sonst None."""
+    return (
+        db.query(ContractDocument)
+        .filter(
+            ContractDocument.mandate_id == mandate_id,
+            ContractDocument.document_type == BACKTEST_DOCUMENT_TYPE,
+            ContractDocument.title == BACKTEST_DOCUMENT_TITLE,
+            ContractDocument.deleted_at.is_(None),
+        )
+        .order_by(ContractDocument.version.desc())
+        .first()
+    )
+
+
+def _manifest(doc) -> dict:
+    try:
+        manifest = json.loads(getattr(doc, "content_json", None) or "{}")
+    except (TypeError, ValueError):
+        return {}
+    return manifest if isinstance(manifest, dict) and manifest.get("kind") == BACKTEST_ARCHIVE_MANIFEST_KIND else {}
+
+
+def _backtest_replay_bytes(
+    db: Session, mandate: Mandate, previous, content_hash: str, binding: dict | None, ctx: PDFContext,
+) -> bytes | None:
+    """H-294 (D10): archivierte Bytes derselben finalen Fassung (gleicher
+    Inhalts-Hash, gleiche Allokationsbindung, Entscheid weiterhin aktuell),
+    sonst None -- dann rendert und archiviert die Route wie bisher (inkl. Sperre)."""
+    if previous is None or _ctx_mode(ctx) != "none" or not previous.pdf_base64:
+        return None
+    if previous.content_hash != content_hash:
+        return None
+    if getattr(previous, "bound_target_allocation_id", None) != (binding or {}).get("target_allocation_id"):
+        return None
+    target_allocation_id = (binding or {}).get("target_allocation_id")
+    if target_allocation_id and decision_freshness_for_allocation(
+        db, mandate=mandate, target_allocation_id=target_allocation_id,
+    )[0] is not None:
+        return None
+    pdf_bytes = base64.b64decode(previous.pdf_base64)
+    if hashlib.sha256(pdf_bytes).hexdigest() != previous.checksum_sha256:
+        return None
+    return pdf_bytes
+
+
+def _mark_backtest_recalculation(data: BacktestData, previous) -> BacktestData:
+    """Gleiche Parameter, andere Eingangsdaten -> Neuberechnung kennzeichnen."""
+    manifest = _manifest(previous) if previous is not None else {}
+    if (
+        manifest
+        and manifest.get("input_parameters_hash") == data.input_parameters_hash
+        and manifest.get("input_evidence_hash") not in (None, data.input_evidence_hash)
+    ):
+        created = str(getattr(previous, "pdf_generated_at", "") or "")[:10]
+        note = (
+            f"Neuberechnung: Eingangsdaten gegenüber Fassung {previous.version}"
+            f"{f' vom {created}' if created else ''} geändert. Die frühere Fassung "
+            "bleibt unverändert archiviert."
+        )
+        return dataclasses.replace(data, recalculation_note=note)
+    return data
+
+
+def _backtest_archive_manifest(data: BacktestData, previous) -> str:
+    """H-294 (D10): unveraenderliche Bindung der Fassung (Eingangsdaten inkl.
+    FX, Gewichte, Kosten ueber den Eingangs-Hash; Methoden-/Vorlagenversion)."""
+    return json.dumps({
+        "kind": BACKTEST_ARCHIVE_MANIFEST_KIND,
+        "input_evidence_hash": data.input_evidence_hash,
+        "input_parameters_hash": data.input_parameters_hash,
+        "method_version": data.method_version,
+        "template_version": data.template_version,
+        "soll_weights_bps": dict(data.soll_weights_bps or {}),
+        "benchmark_weights_bps": dict(data.benchmark_weights_bps or {}) or None,
+        "strategy_fee_bps": data.strategy_fee_bps,
+        "benchmark_fee_bps": data.benchmark_fee_bps,
+        "recalculation_of": previous.id if data.recalculation_note and previous is not None else None,
+    }, sort_keys=True)
 
 
 @router.get(
