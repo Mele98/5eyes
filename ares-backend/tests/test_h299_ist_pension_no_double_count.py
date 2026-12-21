@@ -126,3 +126,83 @@ def test_without_payout_in_horizon_pension_stays_bound_at_its_own_rate():
     ), prelude=PRELUDE)
     # Depot 25'000 mit 10 % (nur das Depot rentiert), 3a 35'000 flach.
     assert out == [6_000_000, 2_750_000 + 3_500_000, 3_025_000 + 3_500_000]
+
+
+def _bound_only(position: dict, transfers: list, start: int = START, years: int = 20, rows=None):
+    """Gebundene Serie allein: Szenario mit Vorsorge minus Szenario ohne (gleiche Fluesse)."""
+    rows = rows or [{"year": start + i, "recurring_income_rappen": 0, "capital_inflow_rappen": 0,
+                     "income_rappen": 0, "recurring_expense_rappen": 0, "capital_outflow_rappen": 0,
+                     "expense_rappen": 0, "net_rappen": 0, "pension_payout_rappen": 0} for i in range(years)]
+    depot = {"id": "wp-depot", "client_id": "cl-d", "position_type": "Depot", "assignment": "Beratungsvermögen",
+             "current_value_rappen": 1_000_000, "currency": "CHF", "alloc_equities_bps": 10000}
+    out = []
+    for positions in ([depot, position], [depot]):
+        projection = {"client_id": "cl-d", "start_year": start, "years": rows,
+                      "pension_transfers": transfers if len(positions) == 2 else []}
+        total = sum(p["current_value_rappen"] for p in positions)
+        basis = {"mandate_id": "m-d", "cma": {"id": "cma"}, "expected_return_bps": {
+            "equities": 500, "bonds": 0, "real_estate": 0, "alternatives": 0, "liquidity": 0},
+            "total_base_rappen": total, "foundation_in_net_wealth_rappen": 0, "projection_basis": {}}
+        out.append(run_js(NEEDED, (
+            "currentWealthPositions=" + json.dumps(positions) + ";"
+            "currentCashflowProjection=" + json.dumps(projection) + ";"
+            "currentCashflowSummary={client_id:'cl-d',recurring_net_rappen:0,capital_net_rappen:0,amount_currency:'CHF'};"
+            "BASIS=" + json.dumps(basis) + ";"
+            "return buildCurrentWealthProjection('total',null,null).seriesRappen;"
+        ), prelude=PRELUDE))
+    return [a - b for a, b in zip(*out)]
+
+
+def test_policy_bound_balance_reaches_ledger_gross_at_payout():
+    """H300-02 (Codex H-300): Bruttoabgang, Nettozugang, Steuer und verbleibender
+    Bestand gehen zusammen auf -- auch bei einer Police mit Ablaufwert. Das Ledger
+    (``_value_path``) schreibt die Police geometrisch bis zum Ablaufwert fort; die
+    IST-Kurve muss denselben Pfad fuehren, sonst springt das Gesamtvermoegen im
+    Bezugsjahr um (Ablaufwert - heutiger Wert)."""
+    from types import SimpleNamespace
+
+    from services.portfolio_engine_pension_positions import _value_path
+
+    pos = {"id": "wp-3b", "client_id": "cl-d", "position_type": "Vorsorge", "assignment": "Anderes Vermögen",
+           "pension_type": "Säule 3b", "current_value_rappen": 2_000_000, "currency": "CHF",
+           "pension_maturity_value_rappen": 3_000_000, "pension_maturity_date": "2040-06-30"}
+    payout_offset = 2040 - START
+    gross = 3_000_000
+    transfers = [{"year": 2040, "source_position_id": "wp-3b", "gross_withdrawal_rappen": gross,
+                  "lumpsum_tax_rappen": 0, "net_advisory_inflow_rappen": gross, "origin": "auto"}]
+    diff = _bound_only(pos, transfers)
+    ledger = _value_path(SimpleNamespace(pension_vehicle="Police", pension_type="Säule 3b",
+                                         pension_maturity_value_rappen=3_000_000,
+                                         pension_maturity_date="2040-06-30"),
+                         2_000_000, payout_offset + 1, START)
+    # Gebundener Bestand je Jahresende = Ledger-Pfad (Rappen), bis Beginn des Bezugsjahres.
+    assert diff[: payout_offset + 1] == [int(round(v)) for v in ledger[: payout_offset + 1]]
+    # Im Bezugsjahr: Bestand wird brutto ausgebucht; der Netto-Bezug (hier ohne
+    # Fluss im Szenario) -> gebundene Serie danach 0.
+    assert diff[payout_offset + 1:] == [0] * (len(diff) - payout_offset - 1)
+    # Zusammen aufgehen: Bestand Beginn Bezugsjahr + Wertzuwachs im Bezugsjahr = Brutto.
+    assert int(round(ledger[payout_offset + 1])) == gross
+
+
+def test_bound_pension_is_not_consumed_by_deficits():
+    """H300-02: vor dem Bezug nicht frei verfuegbar -- ein Defizit zehrt nur das
+    freie Vermoegen auf, der gebundene Bestand bleibt bis zum Bezug stehen."""
+    deficit = [{"year": START + i, "recurring_income_rappen": 0, "capital_inflow_rappen": 0, "income_rappen": 0,
+                "recurring_expense_rappen": 500_000, "capital_outflow_rappen": 0, "expense_rappen": 500_000,
+                "net_rappen": -500_000, "pension_payout_rappen": 0} for i in range(10)]
+    pos = {"id": "wp-3a", "client_id": "cl-d", "position_type": "Vorsorge", "assignment": "Anderes Vermögen",
+           "pension_type": "Säule 3a", "current_value_rappen": PENSION, "currency": "CHF"}
+    out = run_js(NEEDED, (
+        "currentWealthPositions=" + json.dumps([pos, {"id": "wp-k", "client_id": "cl-d", "position_type": "Liquidität",
+                                                      "assignment": "Beratungsvermögen", "current_value_rappen": 1_000_000,
+                                                      "currency": "CHF", "alloc_liquidity_bps": 10000}]) + ";"
+        "currentCashflowProjection=" + json.dumps({"client_id": "cl-d", "start_year": START, "years": deficit,
+                                                    "pension_transfers": []}) + ";"
+        "currentCashflowSummary={client_id:'cl-d',recurring_net_rappen:-500000,capital_net_rappen:0,amount_currency:'CHF'};"
+        "BASIS={mandate_id:'m-d',cma:{id:'c'},expected_return_bps:{equities:0,bonds:0,real_estate:0,alternatives:0,"
+        "liquidity:0},total_base_rappen:" + str(PENSION + 1_000_000) + ",foundation_in_net_wealth_rappen:0,projection_basis:{}};"
+        "return buildCurrentWealthProjection('total',null,null).seriesRappen;"
+    ), prelude=PRELUDE)
+    # Konto 10'000 nach zwei Jahren aufgezehrt; das 3a (35'000) bleibt gebunden stehen.
+    assert out[:4] == [PENSION + 1_000_000, PENSION + 500_000, PENSION, PENSION]
+    assert out[-1] == PENSION

@@ -1937,11 +1937,7 @@ function wealthScopePositions(scope){
   return items.filter(function(pos){return String(pos.assignment||'')!=='Verbindlichkeit';});
 }
 
-// VORSORGE-PROJECTION-001 (2026-10-18): externe Vorsorge wird nicht verwaltet,
-// sondern deterministisch fortgeschrieben (Spiegel von
-// services/portfolio_engine_pension_positions.py, Version
-// vorsorge-projektion-2026-10-18): Konto 0 %, Wertschriften 3 %, Police 0 %,
-// BVG 0 % -- jeweils durch pension_interest_rate_bps ueberschreibbar.
+// VORSORGE-PROJECTION-001: Spiegel von portfolio_engine_pension_positions.py (Konto/Police/BVG 0 %, Wertschriften 3 %, ueberschreibbar).
 function isExternalPensionPosition(pos){
   return String(pos&&pos.position_type||'')==='Vorsorge'
     &&String(pos&&pos.assignment||'')==='Anderes Vermögen'
@@ -2063,7 +2059,10 @@ function wealthProjectionInputs(scope,years){
     }else if(pensionRateBps!=null){
       var _t=_tr.filter(function(t){return String(t&&t.source_position_id)===String(pos.id);})[0];
       var _last=_t&&_sy?Number(_t.year)-_sy:pensionSeries.length;
-      for(var k=0;k<pensionSeries.length&&k<=_last;k++)pensionSeries[k]+=Math.round(value*Math.pow(1+pensionRateBps/10000,k));
+      // H300-02: Police mit Ablaufwert geometrisch bis zum Ablauf (wie Ledger _value_path), sonst eigener Satz.
+      var _mv=Number(pos.pension_maturity_value_rappen||0),_my=parseInt(String(pos.pension_maturity_date||'').slice(0,4),10);
+      var _st=(pos.pension_vehicle||({'Säule 3b':1,'Lebensversicherung':1}[pos.pension_type]?'Police':''))==='Police'&&_mv>0&&_my>0?Math.max(1,_my-(_sy||new Date().getFullYear())+1):0;
+      for(var k=0;k<pensionSeries.length&&k<=_last;k++)pensionSeries[k]+=_st&&k>=_st?Math.round(_mv):Math.round(value*Math.pow(_st?Math.pow(_mv/value,1/_st):1+pensionRateBps/10000,k));
     }else{
       consumableRappen+=value;   // verzehrbares Finanzvermoegen
       consumableReturnRappenBps+=Math.round(value*posReturnBps);
@@ -2171,13 +2170,7 @@ function cashflowProjectionComponents(row){
 }
 
 function normalizeConversationLabels(){
-  // 2026-05-16: Funktion neutralisiert. Vorher hat sie zur Laufzeit den
-  // page-cf-Subtitle, die Header- und Footer-Buttons sowie den Projection-
-  // Card-Header auf alte Domain-Slang-Strings ('Zufluesse · Ausgaben · Ziele
-  // · aktueller Vermoegenspfad', 'Risikoprofil ->', 'Aktueller Vermoegenspfad')
-  // ueberschrieben — das hat die im HTML hinterlegten Customer-UX-Wording-
-  // Aenderungen still rueckgaengig gemacht. Quelle der Wahrheit fuer
-  // Labels ist jetzt der HTML-Static. Aufrufer bleiben no-op-safe.
+  // 2026-05-16: neutralisiert; Labels kommen aus dem HTML (Details: Git-Historie). Aufrufer no-op-safe.
 }
 
 function normalizeProjectionChartsPresentation(){

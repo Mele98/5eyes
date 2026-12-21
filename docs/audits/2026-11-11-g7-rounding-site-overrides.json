@@ -1951,10 +1951,10 @@
   },
   {
    "file": "ares-desktop/frontend/ares-main-09.js",
-   "source": "for(var k=0;k<pensionSeries.length&&k<=_last;k++)pensionSeries[k]+=Math.round(value*Math.pow(1+pensionRateBps/10000,k));",
+   "source": "for(var k=0;k<pensionSeries.length&&k<=_last;k++)pensionSeries[k]+=_st&&k>=_st?Math.round(_mv):Math.round(value*Math.pow(_st?Math.pow(_mv/value,1/_st):1+pensionRateBps/10000,k));",
    "class": "COMPUTATION_KEEP",
    "status": "",
-   "reason": "wealthProjectionInputs (H-299): Fortschreibung der gebundenen Vorsorge in Rappen bis inkl. Bezugsjahr; Rechnende Rundung im Frontend (Zwischenwert, keine Anzeige)"
+   "reason": "wealthProjectionInputs (H-299/H300-02): Fortschreibung der gebundenen Vorsorge in Rappen bis inkl. Bezugsjahr (Police mit Ablaufwert wie Ledger); Rechnende Rundung im Frontend (Zwischenwert, keine Anzeige)"
   }
  ]
 }
