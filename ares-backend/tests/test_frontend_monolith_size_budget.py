@@ -269,6 +269,8 @@ Monolith gesenkt auf 3703/340939; alle geschrumpften Teile auf den neuen Stand g
 H-292 D8: «A/B-Backtest» heisst «Szenariovergleich (Erwartungswerte)» (Knopf,
 Dialogtitel, Statustext); Tooltip und Kommentare gekuerzt, netto kleiner:
 Monolith auf den gemessenen Stand gesenkt 3703/340918; ares-main-12.js 16612/912625.
+H-294 (D8, Szenariovergleich: Basis/aria): gemessen gesenkt auf 3702/340918;
+ares-main-12.js 16610/912521.
 """
 from __future__ import annotations
 
@@ -277,7 +279,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MONOLITH = REPO_ROOT / "ares-desktop" / "frontend" / "ares.html"
 
-MONOLITH_MAX_LINES = 3703
+MONOLITH_MAX_LINES = 3702
 TOLERANCE_LINES = 0
 MONOLITH_MAX_BYTES = 340918
 TOLERANCE_BYTES = 0
@@ -297,7 +299,7 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-09.js": (4937, 288120),
     "ares-main-10.js": (197, 10354),
     "ares-main-11.js": (29, 1531),
-    "ares-main-12.js": (16612, 912625),
+    "ares-main-12.js": (16610, 912521),
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
     "aa-chart.js": (316, 20541),

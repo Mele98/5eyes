@@ -809,7 +809,7 @@ export interface ConflictDisclosuresData {
 }
 
 // ---------------------------------------------------------------------------
-// Sektion 26 — A/B-HouseMatrix-Backtest (U-71, re-architektiert 2026-06-09)
+// Sektion 26 — Szenariovergleich (Erwartungswerte), U-71, re-architektiert 2026-06-09
 // ---------------------------------------------------------------------------
 
 export interface AbPolicySummary {
@@ -860,6 +860,9 @@ export interface AbBacktestData {
   risk_metrics_diff: Record<string, number>;
   stress_diff: AbStressDiff[];
   warnings: string[];
+  /** H-294 (D8): Basis -- erwartete Renditen, keine historische Wertentwicklung. */
+  return_basis?: 'expected_cma_returns';
+  label?: string;
 }
 
 // ---------------------------------------------------------------------------

@@ -3883,6 +3883,21 @@ def _build_stress_replay(db: Session, mandate: Mandate) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 def _build_ab_backtest(db: Session, mandate: Mandate) -> dict[str, Any]:
+    """H-294 (D8): jede Fassung der Sektion (auch pending) traegt Basis und
+    Bezeichnung -- Export, Berichtsvorlage und Screenreader-Texte lesen sie."""
+    from services.backtest_ab import (
+        SCENARIO_COMPARISON_LABEL,
+        SCENARIO_COMPARISON_RETURN_BASIS,
+        run_ab_backtest,
+    )
+
+    payload = _build_ab_backtest_section(db, mandate, run_ab_backtest)
+    payload["return_basis"] = SCENARIO_COMPARISON_RETURN_BASIS
+    payload["label"] = SCENARIO_COMPARISON_LABEL
+    return payload
+
+
+def _build_ab_backtest_section(db: Session, mandate: Mandate, run_ab_backtest) -> dict[str, Any]:
     """Read-only Policy-Vergleich für den Advisory-Report.
 
     Der bestehende A/B-Service verlangt zwei Policy-IDs. Für den Report wählen
@@ -3890,7 +3905,6 @@ def _build_ab_backtest(db: Session, mandate: Mandate) -> dict[str, Any]:
     A. Gibt es keine Vergleichs-Policy, bleibt die Sektion fail-soft pending.
     """
     from models.allocation import OptimizerPolicy
-    from services.backtest_ab import run_ab_backtest
 
     current = (
         db.query(OptimizerPolicy)
@@ -3923,7 +3937,7 @@ def _build_ab_backtest(db: Session, mandate: Mandate) -> dict[str, Any]:
     if comparison is None:
         return {
             "data_pending": True,
-            "note": "Kein zweites Strategiemodell für einen A/B-Vergleich vorhanden.",
+            "note": "Kein zweites Strategiemodell für einen Szenariovergleich vorhanden.",
             "policy_a": _ab_policy_reference(comparison),
             "policy_b": _ab_policy_reference(current),
             "buckets_diff": [],

@@ -159,6 +159,12 @@ def _risk_metrics_diff(a: dict, b: dict) -> dict[str, int]:
     }
 
 
+SCENARIO_COMPARISON_RETURN_BASIS = "expected_cma_returns"
+SCENARIO_COMPARISON_LABEL = (
+    "Szenariovergleich (Erwartungswerte) – erwartete Renditen, keine historische Wertentwicklung"
+)
+
+
 def run_ab_backtest(
     db: Session,
     mandate: Mandate,
@@ -224,6 +230,10 @@ def run_ab_backtest(
         "risk_metrics_diff": _risk_metrics_diff(view_a, view_b),
         "stress_diff": _stress_diff(view_a["stress_scenarios"], view_b["stress_scenarios"]),
         "warnings": warnings,
+        # H-294 (D8): auch Export/JSON nennen die Basis -- erwartete Renditen,
+        # keine historische Wertentwicklung.
+        "return_basis": SCENARIO_COMPARISON_RETURN_BASIS,
+        "label": SCENARIO_COMPARISON_LABEL,
         "note": (
             "Reiner House-Matrix-Pfad — Tilts, Goals und Reserve-Logik werden "
             # H-187: Kundentext (erscheint im Advisory-Report, sobald eine Firma ihr

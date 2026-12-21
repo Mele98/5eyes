@@ -3540,9 +3540,7 @@ function dcRenderWarnings(warnings){
   el.innerHTML = html;
 }
 
-// ============================================================================
 // Sprint U-P15: Szenariovergleich
-// ============================================================================
 var AB_BUCKET_KEYS = ['equities','bonds','real_estate','alternatives','liquidity'];
 var AB_BUCKET_LABELS = {
   equities:'Aktien', bonds:'Obligationen', real_estate:'Immobilien',
@@ -3638,7 +3636,7 @@ function abRender(data){
   var meta = document.getElementById('ab-meta');
   if(meta){
     var pa = data.policy_a || {}, pb = data.policy_b || {};
-    meta.innerHTML = 'Score-Bucket <b>' + (data.score_bucket || '—') + '</b> · CMA v' + (data.cma_version || '—')
+    meta.innerHTML = (data.label ? escapeHtml(data.label) + '<br>' : '') + 'Score-Bucket <b>' + (data.score_bucket || '—') + '</b> · CMA v' + (data.cma_version || '—')
       + ' · <b>A:</b> ' + escapeHtml(pa.policy_name||'') + ' v' + (pa.version||'?') + ' (' + escapeHtml(pa.profile_name||'') + ')'
       + ' · <b>B:</b> ' + escapeHtml(pb.policy_name||'') + ' v' + (pb.version||'?') + ' (' + escapeHtml(pb.profile_name||'') + ')';
   }
@@ -3689,7 +3687,7 @@ function abRenderRiskMetrics(a, b, diff){
   var dTerColor = dTer<0 ? 'var(--pos)' : (dTer>0 ? 'var(--neg)' : 'var(--n5)');
 
   el.innerHTML = '<div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:8px">'
-    + abMetricBox('Expected Return (netto)', ret_a, ret_b, dRetText, dRetColor)
+    + abMetricBox('Erwartete Rendite (netto)', ret_a, ret_b, dRetText, dRetColor)
     + abMetricBox('Erwartete Volatilität', vol_a, vol_b, dVolText, dVolColor)
     + abMetricBox('Sharpe-Ratio', sh_a, sh_b, dShText, dShColor)
     + abMetricBox('Gewichtete TER', ter_a, ter_b, dTerText, dTerColor)
