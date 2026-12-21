@@ -14,11 +14,11 @@ from models.review import AuditLog
 from models.snapshots import AssetClassAnnualReturn, AssetClassPriceHistory
 from models.users import User
 from services.market_data.annual_returns_backfill import (
+    KNOWN_RETURN_CURRENCIES,
     RETURN_BASIS_VALUES,
     normalize_basis,
     normalize_currency,
 )
-from services.market_data.return_provenance import KNOWN_RETURN_CURRENCIES
 from schemas.review import (
     AuditAnchorExport,
     AuditAnchorVerification,
