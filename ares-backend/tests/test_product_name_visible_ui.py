@@ -33,7 +33,11 @@ def test_intro_dialog_label_and_wordmark():
 
 def test_topbar_logo_is_text_without_monogram():
     html = _html()
-    assert '<div class="logo-n">Ares</div>' in html
+    # H-292 (#1129): im Logo steht der Produktname, danach hoechstens das
+    # (standardmaessig verborgene) Test-Kennzeichen -- sonst nichts.
+    assert re.search(
+        r'<div class="logo-n">Ares(<span id="phase0-badge"[^>]*>TEST</span>)?</div>', html
+    ), "Logo zeigt nicht genau den Produktnamen (plus optional TEST)"
     # Das Logo-Quadrat (Monogramm) ist als Element entfernt; die CSS-Regel
     # darf bleiben.
     assert '<div class="logo-m">' not in html
