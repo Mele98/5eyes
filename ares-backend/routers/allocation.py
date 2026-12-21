@@ -1819,9 +1819,14 @@ def get_strategy_backtest(
     # MC-CONTEXT-001: derselbe Gate-Entscheid wie der Advisory-Report --
     # bei stale/blocked kein Soll-Backtest, Benchmark-Historie bleibt.
     # H-292 BT-09 / D3: ohne Wahl die Hausmatrix-Referenz des Risikoprofils.
-    reference = note = None
+    # H-294 (D3): die verbindliche Referenz wird immer bestimmt; eine freie
+    # Wahl ist explorativ und ersetzt sie nicht.
+    reference = note = binding = None
+    hm_weights, hm_reference, hm_note = resolve_house_matrix_reference(db, mandate)
     if not benchmark and not sub_benchmark:
-        benchmark, reference, note = resolve_house_matrix_reference(db, mandate)
+        benchmark, reference, note = hm_weights, hm_reference, hm_note
+    else:
+        binding = hm_reference
     return run_strategy_backtest(
         db,
         mandate,
@@ -1836,6 +1841,7 @@ def get_strategy_backtest(
         production_mode=settings.production_mode,
         benchmark_reference=reference,
         benchmark_note=note,
+        binding_reference=binding,
     )
 
 
