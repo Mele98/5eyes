@@ -1040,12 +1040,6 @@ def _run_strategy_backtest(
         if anchor is not None and daily_series:
             daily_years = sorted({anchor.year, *(d.year for d, _r in daily_series)})
             benchmark_norm = _normalize_benchmark_weights(benchmark_weights_bps)
-            if fx_meta.get("unconverted"):
-                warnings.append(
-                    "Für folgende Notierungswährungen fehlen FX-Daten, sie wurden "
-                    "näherungsweise als CHF behandelt: " + ", ".join(fx_meta["unconverted"])
-                    + ". Bitte Tageskurs-Backfill erneut ausführen."
-                )
             return {
                 "mandate_id": str(mandate.id),
                 "initial_value_rappen": initial_value,

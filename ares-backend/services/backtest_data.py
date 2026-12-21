@@ -59,6 +59,9 @@ CHF = "CHF"
 # Jahresauflösung: Wechselkurs per Jahresende = letzte Beobachtung in den
 # letzten Kalendertagen des Dezembers (sonst kein Jahresendkurs, Ablehnung).
 FX_YEAR_END_WINDOW_DAYS = 10
+# H-292 BT-14: Tagesauflösung -- der letzte Kurs wird nur ueber kurze Luecken
+# (Wochenende, Feiertage) vorgetragen; ein aelterer Kurs gilt als fehlend.
+FX_DAILY_MAX_STALENESS_DAYS = 7
 
 
 class BacktestBlocked(DomainError):
@@ -307,7 +310,8 @@ def load_daily_returns_series(
 
     Returns:
         (anchor_date, series, fx_meta). fx_meta = {"converted": {bucket: ccy},
-        "unconverted": [ccy,...], "return_currency": ref}. Leer (None, [], {})
+        "unconverted": [] (BT-14: fehlende Kurse lehnen ab), "return_currency": ref}.
+        Leer (None, [], {})
         wenn Daten unvollständig oder < 2 Tage.
     """
     rows = (
@@ -363,7 +367,6 @@ def load_daily_returns_series(
     if ref != CHF and ref not in fx_series:
         raise _fx_missing(CHF, ref, f"keine Tageskursreihe {ref}/CHF")
     converted: dict[str, str] = {}
-    unconverted: set[str] = set()
     for b in BUCKETS:
         ccy = bucket_currency.get(b)
         if not ccy:
@@ -376,10 +379,10 @@ def load_daily_returns_series(
             )
         if ccy == ref:
             continue
-        if ccy == CHF or ccy in fx_series:
-            converted[b] = ccy
-        else:
-            unconverted.add(ccy)
+        if ccy != CHF and ccy not in fx_series:
+            # BT-14: keine Kursreihe -> Ablehnung statt «näherungsweise als CHF».
+            raise _fx_missing(ccy, ref, f"keine Tageskursreihe {ccy}/CHF")
+        converted[b] = ccy
 
     def _to_chf(ccy: str, d_iso: str) -> float | None:
         if ccy == CHF:
@@ -387,7 +390,10 @@ def load_daily_returns_series(
         dates, rate_by_date = fx_series[ccy]
         idx = bisect_right(dates, d_iso) - 1  # letzter FX-Tag <= d_iso (Forward-Fill)
         if idx < 0:
-            return None
+            return None  # BT-14: vor Beginn der Kursreihe
+        stale_days = (Date.fromisoformat(d_iso) - Date.fromisoformat(dates[idx])).days
+        if stale_days > FX_DAILY_MAX_STALENESS_DAYS:
+            return None  # BT-14: Kurs zu alt, keine stille Fortschreibung
         return rate_by_date[dates[idx]]
 
     def _fx_at(ccy: str, d_iso: str) -> float | None:
@@ -409,12 +415,17 @@ def load_daily_returns_series(
             fx_ratio = 1.0
             ccy = converted.get(b)
             if ccy:
+                # BT-14: ohne Kurs fuer einen benoetigten Stichtag Ablehnung,
+                # nie Verhaeltnis 1.
                 fx_prev = _fx_at(ccy, d_prev)
+                if fx_prev is None:
+                    raise _fx_missing(ccy, ref, f"Tageskurs {d_prev}")
                 fx_cur = _fx_at(ccy, d_cur)
-                if fx_prev and fx_cur and fx_prev > 0:
-                    fx_ratio = fx_cur / fx_prev
+                if fx_cur is None:
+                    raise _fx_missing(ccy, ref, f"Tageskurs {d_cur}")
+                fx_ratio = fx_cur / fx_prev
             ret_map[b] = int(round(((p_cur / p_prev) * fx_ratio - 1.0) * 10000))
         series.append((dated[i], ret_map))
 
-    fx_meta = {"converted": converted, "unconverted": sorted(unconverted), "return_currency": ref}
+    fx_meta = {"converted": converted, "unconverted": [], "return_currency": ref}
     return (anchor, series, fx_meta)
