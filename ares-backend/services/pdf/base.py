@@ -500,6 +500,8 @@ class DepotCheckData:
     stress_scenarios: list = field(default_factory=list)
     """Liste mit id, label, period, cumulative_return_bps, max_drawdown_bps,
     recovery_months, annual_breakdown."""
+    # H-294: Hinweis statt Stresstabelle, solange nicht fuer Kunden freigegeben.
+    stress_note: str | None = None
     # Auto-Warnings
     warnings: list[str] = field(default_factory=list)
     # K3 / N-915-06: Titel ausserhalb der Empfehlung (Depotcheck ``fremdbestand``).

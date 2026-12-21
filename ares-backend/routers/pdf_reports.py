@@ -18,7 +18,15 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from database import annual_returns_release_required, get_db, validity_day
+from database import (
+    BACKTEST_WITHHELD_NOTE,
+    annual_returns_release_required,
+    backtest_customer_release,
+    backtest_withheld,
+    get_db,
+    require_backtest_customer_release,
+    validity_day,
+)
 from core.preference_labels import preference_label
 from models.clients import Client, ClientRepresentation
 
@@ -2987,9 +2995,12 @@ def _build_depotcheck_data(
             raise
         positions = list(strategy.products or [])
     costs = inputs["cost_disclosure"]
+    # H-294: historische Simulation, Vergleichsindex und Stress erst nach
+    # Kundenfreigabe; sonst ausgelassen mit Hinweis, Rest unveraendert.
+    historical_released = backtest_customer_release()
     performance = _build_depotcheck_performance(
         mandate, db, projection_gate, benchmark=inputs["benchmark"],
-    )
+    ) if historical_released else backtest_withheld()
     soll_country = dc.get("soll_country_exposure_bps") or {}
     soll_sector = dc.get("soll_sector_exposure_bps") or {}
     soll_currency = dc.get("soll_currency_exposure_bps") or {}
@@ -3051,7 +3062,8 @@ def _build_depotcheck_data(
         weighted_esg_score_x10=int(fc.get("weighted_esg_score_x10", 0) or 0),
         covered_share_bps=int(fc.get("covered_share_bps", 0) or 0),
         liquidity_profile_bps=dc.get("liquidity_profile") or {},
-        stress_scenarios=list(sr.get("scenarios") or []),
+        stress_scenarios=list(sr.get("scenarios") or []) if historical_released else [],
+        stress_note=None if historical_released else BACKTEST_WITHHELD_NOTE,
         # DEPOT-E2E-WARNING-001 (docs/audits/2026-10-05-depotcheck-end-to-end-
         # product-identity-and-publication-integrity-audit.md): compute_depot_check()'s
         # own structured warnings (band-limit violations, country/sector/
@@ -3494,6 +3506,7 @@ def get_backtest_pdf(
     Brutto-vs-Netto-Vergleich im PDF.
     """
     mandate = get_mandate_for_user_or_404(mandate_id, db, current_user)
+    require_backtest_customer_release()  # H-294: 409 BACKTEST_NOT_RELEASED
     _assert_client_pdf_kyc_review(db, mandate, current_user, None)
     _assert_client_pdf_fx_basis(db, mandate)  # CCX-P3-FX N-909-13
     ctx = _build_pdf_context(mandate, current_user, db, document="Backtest")

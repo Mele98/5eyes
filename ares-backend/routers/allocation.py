@@ -9,7 +9,9 @@ from typing import Optional
 import json
 from types import SimpleNamespace
 
-from config import settings
+from config import (
+    backtest_customer_release, backtest_withheld, require_backtest_customer_release, settings,
+)
 from database import get_db, new_uuid, validity_day, validity_end, validity_instant
 from models.users import User
 from models.mandates import Mandate
@@ -1695,6 +1697,7 @@ def get_backtest_stress_replays(
     historischer Time-Series kommt in Sprint U-P11.
     """
     mandate = _get_mandate_or_404(mandate_id, db, current_user)
+    require_backtest_customer_release()  # H-294
     return gated_stress_replays(db, mandate)
 
 
@@ -1740,6 +1743,7 @@ def get_backtest_ab(
         409: Assessment fehlt oder keine aktive CMA
     """
     mandate = _get_mandate_or_404(mandate_id, db, current_user)
+    require_backtest_customer_release()  # H-294
     try:
         return run_ab_backtest(db, mandate, policy_a, policy_b)
     except ValueError as exc:
@@ -1824,6 +1828,7 @@ def get_strategy_backtest(
     Read-only, kein Audit-Log.
     """
     mandate = _get_mandate_or_404(mandate_id, db, current_user)
+    require_backtest_customer_release()  # H-294
     bm_inputs = {
         "equities": benchmark_equities_bps,
         "bonds": benchmark_bonds_bps,
@@ -2328,7 +2333,11 @@ def create_depot_snapshot(
     return {
         "snapshot": snapshot,
         "created": created,
-        "ist_stress": compute_ist_stress(snapshot),
+        # H-294: historische Stresszahlen nur nach Kundenfreigabe.
+        "ist_stress": (
+            compute_ist_stress(snapshot) if backtest_customer_release()
+            else backtest_withheld(scenarios=[])
+        ),
         # PORTFOLIO-DATA-001: Frische/Abgleich sichtbar; blockiert nur mit aktiver Policy.
         "portfolio_data": assess_mandate_portfolio_data(db, mandate, snapshot=snapshot),
     }
@@ -2436,6 +2445,7 @@ def get_depot_snapshot_stress_replays(
     from services.depot_snapshot import compute_ist_stress
 
     mandate = _get_mandate_or_404(mandate_id, db, current_user)
+    require_backtest_customer_release()  # H-294
     return compute_ist_stress(_verified_depot_snapshot_or_http(db, mandate, snapshot_id))
 
 

@@ -23,6 +23,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 import core.db_location as _db_location
 from core import startup_status as _startup_status
 from core.product_evidence import configure_synthetic_evidence
+from core.reason_codes import DomainError, ReasonCode
 
 OwnerDatabaseRefused = _db_location.OwnerDatabaseRefused
 # Ein Parser fuer SQLite-URLs inkl. file:-URI (Owner-Schutz und aktive DB, C-T1-02).
@@ -948,6 +949,13 @@ class Settings(BaseSettings):
     # (siehe portfolio_engine._DEFAULT_CORRELATION_MATRIX).
     sub_class_intra_correlation: float = 1.0
 
+    # H-294 (Codex-Kundenabnahme Backtesting): historische Simulation,
+    # Vergleichsindex und historische Stress-Szenarien gehen erst an Kunden
+    # (PDF, Berichtskapitel, Reporting-App, Backtest-API), wenn der Owner sie
+    # nach der Nachpruefung ausdruecklich freigibt. Standard: gesperrt.
+    # Auswertung nur ueber ``backtest_customer_release()`` (unten).
+    backtest_customer_release: bool = False
+
     @property
     def production_mode(self) -> bool:
         """EXE-P (H-187): Produktionsregeln gelten bei ``app_env=production``
@@ -1837,6 +1845,42 @@ settings = Settings()
 # C-COMP-02: synthetische Produktnachweise (Test/Demo) zaehlen nie in der
 # Produktivinstallation (app_env=production oder gepackte EXE).
 configure_synthetic_evidence(lambda: not settings.production_mode)
+
+
+# --- H-294: Kundenfreigabe historische Simulation (zentraler Gate) -----------
+# Eine Stelle fuer alle Kundenkanaele: Backtest-PDF und -API (409), Depotcheck-
+# und Beratungs-PDF, Reporting-App (Berichtsdaten). Geschlossen wird der
+# historische Inhalt ausgelassen und durch ``BACKTEST_WITHHELD_NOTE`` ersetzt;
+# Monte-Carlo-Prognose und modellbasierte Risikokennzahlen sind nicht betroffen.
+BACKTEST_NOT_RELEASED_MESSAGE = (
+    "Historische Simulation und Vergleichsindex sind noch nicht für "
+    "Kundendokumente freigegeben."
+)
+BACKTEST_WITHHELD_NOTE = "Historische Simulation: nicht verfügbar (Freigabe ausstehend)"
+
+
+def backtest_customer_release() -> bool:
+    """True nur bei ausdruecklicher Owner-Freigabe (``backtest_customer_release``
+    ist genau ``True``); jeder andere Wert gilt als gesperrt."""
+    return getattr(settings, "backtest_customer_release", False) is True
+
+
+def require_backtest_customer_release() -> None:
+    """Wirft ``DomainError(BACKTEST_NOT_RELEASED)`` (HTTP 409), solange gesperrt."""
+    if not backtest_customer_release():
+        raise DomainError(ReasonCode.BACKTEST_NOT_RELEASED, BACKTEST_NOT_RELEASED_MESSAGE)
+
+
+def backtest_withheld(**empty: Any) -> dict[str, Any]:
+    """Platzhalter eines gesperrten Abschnitts: keine Zahl, nur der Hinweis.
+    ``empty`` liefert die leeren Schluessel, die das Abschnittsschema verlangt."""
+    return {
+        "data_pending": True,
+        "release_withheld": True,
+        "reason_code": ReasonCode.BACKTEST_NOT_RELEASED.value,
+        "note": BACKTEST_WITHHELD_NOTE,
+        **empty,
+    }
 
 
 # --- RunContext (K-3, Phase 2 Modularisierung) ---------------------------------

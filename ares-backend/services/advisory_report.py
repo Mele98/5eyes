@@ -39,6 +39,7 @@ from typing import Any, Mapping
 from sqlalchemy import or_, text as _sql_text
 from sqlalchemy.orm import Session
 
+from config import BACKTEST_WITHHELD_NOTE, backtest_customer_release, backtest_withheld
 from models.clients import Client
 from models.mandates import Mandate
 from core.product_evidence import bound_rate_terms, bound_term
@@ -3815,6 +3816,9 @@ def _build_stress_replay(db: Session, mandate: Mandate) -> dict[str, Any]:
     report-tauglich fail-soft: der Bericht bleibt erzeugbar, der Abschnitt
     zeigt dann einen Hinweis statt einer Tabelle.
     """
+    if not backtest_customer_release():
+        # H-294: historische Stresszahlen erst nach Kundenfreigabe.
+        return backtest_withheld(weights_bps={}, scenarios=[])
     gate = _cached_projection_gate(db, mandate)
     if _allocation_projection_hidden(db, mandate):
         # MC-CONTEXT-001: Stress-Replays projizieren die Gewichte der
@@ -3947,6 +3951,9 @@ def _build_ab_backtest(db: Session, mandate: Mandate) -> dict[str, Any]:
 
     policy_a = _ab_policy_summary(raw.get("policy_a") or {})
     policy_b = _ab_policy_summary(raw.get("policy_b") or {})
+    # H-294: die modellbasierten Kennzahlen (CMA) bleiben; die historischen
+    # Stress-Differenzen erst nach Kundenfreigabe, sonst Hinweis statt Zahl.
+    released = backtest_customer_release()
     return {
         "data_pending": False,
         "note": str(raw.get("note") or ""),
@@ -3957,8 +3964,8 @@ def _build_ab_backtest(db: Session, mandate: Mandate) -> dict[str, Any]:
         "policy_b": policy_b,
         "buckets_diff": _ab_bucket_diff_list(raw.get("buckets_diff") or {}),
         "risk_metrics_diff": dict(raw.get("risk_metrics_diff") or {}),
-        "stress_diff": _ab_stress_diff_list(raw.get("stress_diff") or []),
-        "warnings": list(raw.get("warnings") or []),
+        "stress_diff": _ab_stress_diff_list(raw.get("stress_diff") or []) if released else [],
+        "warnings": list(raw.get("warnings") or []) + ([] if released else [BACKTEST_WITHHELD_NOTE]),
     }
 
 
