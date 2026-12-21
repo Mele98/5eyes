@@ -224,6 +224,107 @@ def rule_awaits_product_reapproval(rule) -> bool:
     return getattr(rule, "status", None) == "approved" and getattr(rule, "valid_to", None) is not None
 
 
+def product_data_pending(product) -> bool:
+    """Codex H-297 C297-01: die wesentliche Version der Produktdaten ist noch
+    nicht von einer zweiten Person freigegeben. Der Status liegt AM Produkt
+    (nicht an einer exakten Regel) und sperrt deshalb auch ein Produkt, das nur
+    ueber eine Selektor-/Gruppenregel zugelassen ist. NULL = Version 0."""
+    return int(getattr(product, "product_data_version", None) or 0) != int(
+        getattr(product, "product_data_approved_version", None) or 0)
+
+
+def mark_product_data_changed(product, *, now: str, changed_by: str | None) -> int:
+    """Wesentliche Aenderung: neue Version, offen bis zur Freigabe. Gibt die
+    neue Version zurueck."""
+    product.product_data_version = int(product.product_data_version or 0) + 1
+    product.product_data_changed_at = now
+    product.product_data_changed_by = changed_by
+    return product.product_data_version
+
+
+def settle_product_data_version(db: Session, product) -> bool:
+    """Nach einer Regelfreigabe: die offene Produktdaten-Version gilt als
+    freigegeben, sobald keine Regel des Produkts mehr auf die erneute Freigabe
+    wartet und kein Entwurf mehr offen ist (die Entwuerfe der wesentlichen
+    Aenderung stammen von der aendernden Person; ``approve_rule`` verlangt fuer
+    sie eine zweite Person). Gibt True zurueck, wenn freigegeben wurde."""
+    if product is None or not product_data_pending(product):
+        return False
+    db.flush()
+    rules = db.query(ProductEligibilityRule).filter(
+        ProductEligibilityRule.product_id == product.id,
+        ProductEligibilityRule.status.in_(("draft", "approved")),
+    ).all()
+    if not rules or any(rule.status == "draft" or rule_awaits_product_reapproval(rule) for rule in rules):
+        return False
+    product.product_data_approved_version = product.product_data_version
+    return True
+
+
+class ProductDataVersionMismatch(Exception):
+    """Gesehene und offene Produktdaten-Version stimmen nicht ueberein (409)."""
+
+
+def approve_product_data_version(
+    db: Session,
+    product,
+    *,
+    approver_id: str,
+    tenant_id: str | None,
+    seen_version: int | None,
+    single_approver_attestation: bool = False,
+    attestation_reason: str | None = None,
+) -> str:
+    """Codex H-297 C297-01: Freigabe der offenen wesentlichen Produktdaten-
+    Version, wenn das Produkt keine eigene (exakte) Regel hat, die neu
+    freizugeben waere (z. B. nur ueber eine Selektor-/Gruppenregel
+    zugelassen). Vier Augen gegen die aendernde Person, Einzelfreigabe nur wie
+    bei den Regeln (``_approval_mode``). ``seen_version`` muss die offene
+    Version sein -- eine inzwischen erneut geaenderte Fassung wird nie
+    mitfreigegeben. Gibt den Freigabemodus zurueck."""
+    if not product_data_pending(product):
+        raise RuleApprovalConflict("Keine offene Produktdaten-Version für dieses Produkt.")
+    if seen_version is None or int(seen_version) != int(product.product_data_version or 0):
+        raise ProductDataVersionMismatch
+    approval_mode = _approval_mode(
+        db, approver_id=approver_id, self_approval=approver_id == product.product_data_changed_by,
+        tenant_id=tenant_id, single_approver_attestation=single_approver_attestation,
+        attestation_reason=attestation_reason, subject="Die geänderten Produktdaten müssen",
+    )
+    product.product_data_approved_version = product.product_data_version
+    return approval_mode
+
+
+def _approval_mode(
+    db: Session, *, approver_id: str, self_approval: bool, tenant_id: str | None,
+    single_approver_attestation: bool, attestation_reason: str | None,
+    subject: str = "Die Eignungsregel muss",
+) -> str:
+    if not approver_id:
+        raise RuleApprovalConflict("Genehmiger fehlt.")
+    if not self_approval:
+        return APPROVAL_MODE_FOUR_EYES
+    if not single_approver_attestation:
+        raise RuleApprovalConflict(
+            f"Vier-Augen-Prinzip: {subject} von einer anderen Person "
+            "genehmigt werden als von ihrem Autor."
+        )
+    if len((attestation_reason or "").strip()) < MIN_ATTESTATION_REASON_LENGTH:
+        raise RuleApprovalConflict(
+            "Einzelfreigabe braucht eine Begruendung "
+            f"(mindestens {MIN_ATTESTATION_REASON_LENGTH} Zeichen)."
+        )
+    approvers = tenant_approver_ids(db, tenant_id)
+    if approvers != [approver_id]:
+        raise RuleApprovalConflict(
+            "Einzelfreigabe ist nur zulaessig, wenn die Verwaltung genau eine "
+            "freigabeberechtigte Person hat. Hier sind "
+            f"{len(approvers)} freigabeberechtigt -- bitte eine andere Person "
+            "freigeben lassen."
+        )
+    return APPROVAL_MODE_SINGLE_APPROVER_ATTESTED
+
+
 def rule_visible_to_tenant(
     rule: ProductEligibilityRule,
     rule_set: ProductEligibilityRuleSet,
@@ -338,33 +439,13 @@ def approve_rule(
         raise RuleApprovalConflict(
             f"Regelset ist nicht genehmigungsfaehig (Status: {rule_set.status})."
         )
-    if not approver_id:
-        raise RuleApprovalConflict("Genehmiger fehlt.")
-    self_approval = approver_id == rule.created_by or (
-        rule_set.status == "draft" and approver_id == rule_set.created_by
+    approval_mode = _approval_mode(
+        db, approver_id=approver_id,
+        self_approval=bool(approver_id) and (approver_id == rule.created_by or (
+            rule_set.status == "draft" and approver_id == rule_set.created_by)),
+        tenant_id=tenant_id, single_approver_attestation=single_approver_attestation,
+        attestation_reason=attestation_reason,
     )
-    if not self_approval:
-        approval_mode = APPROVAL_MODE_FOUR_EYES
-    else:
-        if not single_approver_attestation:
-            raise RuleApprovalConflict(
-                "Vier-Augen-Prinzip: Die Eignungsregel muss von einer anderen Person "
-                "genehmigt werden als von ihrem Autor."
-            )
-        if len((attestation_reason or "").strip()) < MIN_ATTESTATION_REASON_LENGTH:
-            raise RuleApprovalConflict(
-                "Einzelfreigabe braucht eine Begruendung "
-                f"(mindestens {MIN_ATTESTATION_REASON_LENGTH} Zeichen)."
-            )
-        approvers = tenant_approver_ids(db, tenant_id)
-        if approvers != [approver_id]:
-            raise RuleApprovalConflict(
-                "Einzelfreigabe ist nur zulaessig, wenn die Verwaltung genau eine "
-                "freigabeberechtigte Person hat. Hier sind "
-                f"{len(approvers)} freigabeberechtigt -- bitte eine andere Person "
-                "freigeben lassen."
-            )
-        approval_mode = APPROVAL_MODE_SINGLE_APPROVER_ATTESTED
     now = now or _now_iso()
     if rule.supersedes_id:
         suspended = db.get(ProductEligibilityRule, rule.supersedes_id)
@@ -437,6 +518,11 @@ def approve_rule(
                 "Abloesekette der Eignungsregeln inkonsistent: " + "; ".join(violations)
             )
     db.flush()
+    # Codex H-297 C297-01: mit der letzten offenen Regel ist auch die
+    # wesentliche Produktdaten-Version freigegeben.
+    if rule.product_id:
+        settle_product_data_version(db, rule.product)
+        db.flush()
     return rule
 
 

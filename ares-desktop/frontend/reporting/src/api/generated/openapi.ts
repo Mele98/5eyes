@@ -13190,6 +13190,8 @@ export interface components {
         ProductEligibilityApprovalRequest: {
             /** Attestation Reason */
             attestation_reason?: string | null;
+            /** Seen Product Data Version */
+            seen_product_data_version?: number | null;
             /** Seen Rules */
             seen_rules?: components["schemas"]["ProductEligibilitySeenRule"][] | null;
             /**
@@ -13222,6 +13224,8 @@ export interface components {
             authored_by_names?: string[];
             /** Isin */
             isin?: string | null;
+            /** Product Data Version */
+            product_data_version?: number | null;
             /** Product Id */
             product_id: string;
             /** Product Name */

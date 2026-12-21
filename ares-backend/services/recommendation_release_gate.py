@@ -294,6 +294,11 @@ def _assert_product_data_release(db: Session, mandate: Any, run_ids: list[str], 
     sperrt deshalb jurisdiktionsunabhaengig (kein eigener Jurisdiktions-
     Fallback neben resolve_pack).
 
+    Codex H-297 C297-01: massgebend ist zuerst der Pruefstatus AM Produkt
+    (offene wesentliche Version, ``products.product_data_version`` <>
+    ``product_data_approved_version``) -- er sperrt auch bei Zulassung nur
+    ueber eine Selektor-/Gruppenregel.
+
     PostgreSQL: die Produktzeilen werden bis zum Ende der Kanal-Transaktion
     geteilt gesperrt; eine gleichzeitige Produktdatenaenderung (Zeilensperre
     ``FOR UPDATE``) wartet, bis der Kanal abgeschlossen ist, und ein Kanal
@@ -343,7 +348,14 @@ def _assert_product_data_state(db: Session, params: dict, products_of_runs: str,
         f"AND r.product_id IN ({products_of_runs}) "
         f"AND {visible.format(a='r')} AND {visible.format(a='s')} ORDER BY r.product_id"
     ).bindparams(bindparam("run_ids", expanding=True)), params).all()
-    product_ids = [str(row[0]) for row in rows]
+    # Codex H-297 C297-01: offener Pruefstatus AM Produkt (wesentliche Version
+    # nicht freigegeben) -- unabhaengig davon, ob eine exakte Regel existiert.
+    pending = db.execute(text(
+        f"SELECT DISTINCT p.id FROM products p WHERE p.id IN ({products_of_runs}) "
+        "AND COALESCE(p.product_data_version, 0) <> COALESCE(p.product_data_approved_version, 0) "
+        "ORDER BY p.id"
+    ).bindparams(bindparam("run_ids", expanding=True)), params).all()
+    product_ids = sorted({str(row[0]) for row in rows} | {str(row[0]) for row in pending})
     if not product_ids:
         _assert_runs_calculated_after_product_changes(db, params, visible, channel=channel, audit=audit)
         return
@@ -401,7 +413,14 @@ def _assert_runs_calculated_after_product_changes(db: Session, params: dict, vis
     ein solches Aenderungsende nicht vor der Berechnung des Laufs
     (``recommendation_runs.created_at``; gleicher Zeitpunkt = veraltet,
     fail-closed), sperrt jeder Kanal typisiert:
-    ``PRODUCT_DATA_CHANGED_AFTER_CALCULATION`` -- Neuberechnung Pflicht."""
+    ``PRODUCT_DATA_CHANGED_AFTER_CALCULATION`` -- Neuberechnung Pflicht.
+
+    Codex H-297 C297-01: zusaetzlich (und auch ohne exakte Regel, z. B. bei
+    Zulassung ueber eine Selektorregel) der Zeitpunkt der letzten wesentlichen
+    Aenderung am Produkt (``products.product_data_changed_at``). Der versiegelte
+    Entscheid selbst wird nicht veraendert: das unveraenderte Archivexemplar
+    bleibt byte-identisch abrufbar (GET .../documents/{id}/pdf); gesperrt ist
+    nur jede NEUE Kundenverwendung (Druck, Signatur, Publikation, Handoff)."""
     rows = db.execute(text(
         "SELECT DISTINCT rp.run_id, run.created_at, r.id, r.product_id, r.valid_to "
         "FROM recommendation_positions rp "
@@ -412,16 +431,26 @@ def _assert_runs_calculated_after_product_changes(db: Session, params: dict, vis
         "AND r.approved_at IS NOT NULL AND r.valid_to IS NOT NULL "
         f"AND {visible.format(a='r')} AND {visible.format(a='s')}"
     ).bindparams(bindparam("run_ids", expanding=True)), params).all()
-    if not rows:
-        return
+    stale: dict[str, set] = {}
+    # Codex H-297 C297-01: Zeitpunkt der letzten wesentlichen Aenderung AM
+    # Produkt (auch ohne exakte Regel, z. B. Selektorregel).
+    for run_id, calculated_at, product_id, changed_at in db.execute(text(
+        "SELECT DISTINCT rp.run_id, run.created_at, p.id, p.product_data_changed_at "
+        "FROM recommendation_positions rp "
+        "JOIN recommendation_runs run ON run.id = rp.run_id "
+        "JOIN products p ON p.id = rp.product_id "
+        "WHERE rp.run_id IN :run_ids AND p.product_data_changed_at IS NOT NULL"
+    ).bindparams(bindparam("run_ids", expanding=True)), params).all():
+        changed, calculated = _utc_instant(changed_at), _utc_instant(calculated_at)
+        if changed is None or calculated is None or changed >= calculated:
+            stale.setdefault(str(run_id), set()).add(str(product_id))
     successor_starts: dict[str, set] = {}
     for supersedes_id, approved_at in db.execute(text(
         "SELECT n.supersedes_id, n.approved_at FROM product_eligibility_rules n "
         "WHERE n.supersedes_id IN :rule_ids AND n.approved_at IS NOT NULL "
         "AND n.status IN ('approved', 'retired')"
-    ).bindparams(bindparam("rule_ids", expanding=True)), {"rule_ids": sorted({str(r[2]) for r in rows})}).all():
+    ).bindparams(bindparam("rule_ids", expanding=True)), {"rule_ids": sorted({str(r[2]) for r in rows} or {""})}).all():
         successor_starts.setdefault(str(supersedes_id), set()).add(_utc_instant(approved_at))
-    stale: dict[str, set] = {}
     for run_id, calculated_at, rule_id, product_id, valid_to in rows:
         ended = _utc_instant(valid_to)
         calculated = _utc_instant(calculated_at)

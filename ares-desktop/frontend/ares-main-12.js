@@ -1554,13 +1554,13 @@ function adminShowSection(secId) {
 }
 function adminSwitchTab(tabId) { adminShowSection(tabId.replace('tab-', 'sec-')); }
 
-// ====================================================================
+// ==
 // 2026-07-29 (Laender-Skalierung, Fonds-Kuratierung): Fonds-Universum-
 // Admin-Panel (/product-universe). Kuratierte Positivliste pro
 // Tenant+Jurisdiktion mit optionalem TER-Override -- siehe
 // services/portfolio_engine.py::_filter_products_by_universe +
 // services/cost_disclosure.py::build_cost_disclosure.
-// ====================================================================
+// ==
 var adminProductUniverseState = { entries: [], products: [] };
 
 // 2026-08-05 (User-Direktive, Fondsuniversum): Suche + eigene Fonds
@@ -1738,7 +1738,7 @@ async function adminSubmitFundApproval(){
   var draft = adminFundSearchState.drafts[productId] || {};
   var errEl = document.getElementById('m-fund-approve-error');
   if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
-  var body = {};
+  var body = { seen_product_data_version: draft.product_data_version || null };  // H-297 C297-01
   if (draft.authored_by_current_user) {
     var attestBox = document.getElementById('m-fund-approve-attest');
     var reason = ((document.getElementById('m-fund-approve-reason') || {}).value || '').trim();
@@ -1750,7 +1750,7 @@ async function adminSubmitFundApproval(){
       if (errEl) { errEl.style.display = 'block'; errEl.textContent = 'Bitte eine Begründung mit mindestens 20 Zeichen angeben.'; }
       return;
     }
-    body = { single_approver_attestation: true, attestation_reason: reason };
+    body.single_approver_attestation = true; body.attestation_reason = reason;
   }
   try {
     await API.post('/products/' + encodeURIComponent(productId) + '/eligibility-rule/approve', body);

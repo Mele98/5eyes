@@ -18466,6 +18466,18 @@
             ],
             "title": "Attestation Reason"
           },
+          "seen_product_data_version": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seen Product Data Version"
+          },
           "seen_rules": {
             "anyOf": [
               {
@@ -18551,6 +18563,17 @@
               }
             ],
             "title": "Isin"
+          },
+          "product_data_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Data Version"
           },
           "product_id": {
             "title": "Product Id",

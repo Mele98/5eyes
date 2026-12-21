@@ -11,7 +11,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
-from sqlalchemy import bindparam, or_, text, update
+from sqlalchemy import bindparam, func, or_, text, update
 from sqlalchemy.exc import IntegrityError
 from core.db_integrity import is_check_constraint_violation, raise_if_check_violation
 from datetime import date, datetime, timezone
@@ -171,7 +171,12 @@ from services.review_engine import (
 from services.signature_artifact import CLIENT_SIGNATURE_REQUIRES_CLIENT_PRINCIPAL
 from services.suitability_audit import audit_mandate_suitability, suitability_gate_blocks
 from services.product_eligibility_finalization import finalization_eligibility_findings, saa_bucket_reconciliation_warnings
-from services.product_eligibility_governance import parse_utc_timestamp
+from services.product_eligibility_governance import (
+    ProductDataVersionMismatch,
+    RuleApprovalConflict,
+    approve_product_data_version,
+    parse_utc_timestamp,
+)
 from services.product_eligibility import (
     assert_product_evidenced,
     assert_run_positions_evidenced,
@@ -193,6 +198,7 @@ from services.product_eligibility import (
     # Codex H-291 3.1: wesentliche Produktaenderung -> Sperre bis Freigabe.
     PRODUCT_DATA_NON_MATERIAL_FIELDS,
     material_product_changes,
+    product_data_pending,
     material_product_view,
     reapproval_jurisdictions,
     reauthor_tenant_product_rule_on_import,
@@ -3255,7 +3261,12 @@ def _require_product_reapproval(
     changes = material_product_changes(before, product)
     if not changes:
         return []
-    for rule in suspend_rules_for_material_change(db, product, now=now):
+    suspended_rules = suspend_rules_for_material_change(db, product, now=now, changed_by=current_user.id)
+    log(db, user_id=current_user.id, user_name=current_user.full_name,
+        table_name="products", record_id=product.id, action="UPDATE",
+        field_name="product_data_version", old_value=str(product.product_data_version - 1),
+        new_value=(f"{product.product_data_version};pending_review;material_fields={','.join(changes)}"))
+    for rule in suspended_rules:
         log(db, user_id=current_user.id, user_name=current_user.full_name,
             table_name="product_eligibility_rules", record_id=rule.id, action="UPDATE",
             field_name="valid_to", old_value=None,
@@ -4156,7 +4167,29 @@ def list_product_eligibility_drafts(
         item.rules.append(_eligibility_draft_rule_view(rule))
         if rule.created_by == current_user.id:
             item.authored_by_current_user = True
+    # Codex H-297 C297-01: Produkte mit offener wesentlicher Produktdaten-
+    # Version ohne eigenen Entwurf (z. B. nur ueber eine Selektorregel
+    # zugelassen) -- sonst gaebe es keinen Weg zur Freigabe.
+    for product in _writable_products_query(db, current_user).filter(
+        func.coalesce(Product.product_data_version, 0) != func.coalesce(Product.product_data_approved_version, 0)
+    ).order_by(Product.id).all():
+        if str(product.id) in by_product:
+            continue
+        by_product[str(product.id)] = ProductEligibilityDraftItem(
+            product_id=str(product.id), rule_ids=[],
+            authored_by_current_user=str(product.product_data_changed_by or "") == str(current_user.id),
+            authored_by_names=[],
+        )
     _attach_eligibility_draft_labels(db, by_product)
+    pending_products = {str(p.id): p for p in db.query(Product).filter(Product.id.in_(list(by_product))).all()} \
+        if by_product else {}
+    for product_id, item in by_product.items():
+        product = pending_products.get(str(product_id))
+        if product is not None and product_data_pending(product):
+            item.product_data_version = int(product.product_data_version or 0)
+            if not item.rules and product.product_data_changed_by:
+                changer = db.get(User, product.product_data_changed_by)
+                item.authored_by_names = [getattr(changer, "full_name", None) or str(product.product_data_changed_by)]
     approvers = tenant_approver_ids(db, tenant_id)
     return ProductEligibilityDraftsResponse(
         approver_count=len(approvers),
@@ -4224,6 +4257,57 @@ def _seen_rules_mismatch() -> DomainError:
     )
 
 
+def _approve_pending_product_data(db: Session, product: Product, body, current_user: User, tenant_id, is_reviewer: bool):
+    """Codex H-297 C297-01: Vier-Augen-Freigabe der offenen wesentlichen
+    Produktdaten-Version (``approve_product_data_version``). Gleiche Regeln wie
+    bei den Eignungsregeln: zweite Person gegen die aendernde Person (auch nicht
+    dieselbe Postfach-Identitaet), Pruefperson nie als Einzelfreigabe, die
+    gesehene Version ist Pflicht; Sperre, Vergleich, Freigabe und Audit sind
+    eine Transaktion."""
+    author = product.product_data_changed_by
+    if author and (is_reviewer or str(author) != str(current_user.id)) and same_person(db, author, current_user.id):
+        raise HTTPException(status_code=409, detail=(
+            "Vier-Augen-Prinzip: Die geänderten Produktdaten müssen von einer anderen Person freigegeben "
+            "werden als von der Person, die sie geändert hat (gleiche Person oder gleiche E-Mail-Adresse)."))
+    if is_reviewer:
+        assert_compliance_reviewer_ready(current_user)
+    if body.seen_product_data_version is None:
+        raise DomainError(
+            ReasonCode.PRODUCT_ELIGIBILITY_SEEN_VERSION_REQUIRED,
+            "Die Freigabe braucht die angezeigte Fassung der Produktdaten. Bitte neu laden und prüfen.",
+            http_status=409,
+        )
+    try:
+        _lock_product_for_change(db, product)
+        mode = approve_product_data_version(
+            db, product, approver_id=current_user.id, tenant_id=tenant_id,
+            seen_version=body.seen_product_data_version,
+            single_approver_attestation=body.single_approver_attestation and not is_reviewer,
+            attestation_reason=body.attestation_reason,
+        )
+        value = f"product_data_approved:{product.product_data_version};approval_mode={mode}"
+        if mode == "single_approver_attested":
+            value += f";attestation_reason={(body.attestation_reason or '').strip()}"
+        log(db, user_id=current_user.id, user_name=current_user.full_name,
+            table_name="products", record_id=product.id, action="UPDATE",
+            field_name="product_data_approved_version", new_value=value)
+        db.commit()
+    except ProductDataVersionMismatch as exc:
+        db.rollback()
+        raise DomainError(
+            ReasonCode.PRODUCT_ELIGIBILITY_SEEN_VERSION_MISMATCH,
+            "Die Produktdaten haben sich seit der Anzeige geändert. Bitte die aktuelle Fassung prüfen.",
+            http_status=409,
+        ) from exc
+    except RuleApprovalConflict as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except Exception:
+        db.rollback()
+        raise
+    return ProductEligibilityApprovalResponse(product_id=product.id, approved_rule_ids=[], approval_mode=mode)
+
+
 @products_router.post("/{product_id}/eligibility-rule/approve", response_model=ProductEligibilityApprovalResponse)
 def approve_product_eligibility_rule(
     product_id: str,
@@ -4267,6 +4351,12 @@ def approve_product_eligibility_rule(
     if is_reviewer:
         # Fremde Firma: keine Auskunft, ob dort ein Entwurf offen ist (404).
         drafts = [(r, rs) for r, rs in drafts if rule_visible_to_tenant(r, rs, tenant_id)]
+    if not drafts and product_data_pending(product):
+        # Codex H-297 C297-01: keine eigene Regel neu freizugeben (z. B. nur
+        # ueber eine Selektorregel zugelassen) -- die offene wesentliche
+        # Produktdaten-Version wird selbst freigegeben.
+        return _approve_pending_product_data(db, product, body, current_user, tenant_id, is_reviewer)
+    if is_reviewer:
         if not drafts:
             # Gesehene eigene Regel ist inzwischen nicht mehr offen: geaenderte Fassung (409).
             if seen_rules_exist(db, product.id, tenant_id, [r.rule_id for r in body.seen_rules or []]):
