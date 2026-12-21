@@ -1439,4 +1439,8 @@ def run_strategy_backtest(
     )
     if projection_gate is not None:
         result["projection_gate"] = projection_gate.to_payload()
+    # H-292 BT-04: ein typisierter Benchmark-Kontext fuer App, JSON und PDF.
+    from services.backtest_context import benchmark_context_from_result
+
+    result["benchmark_context"] = benchmark_context_from_result(result).to_payload()
     return result

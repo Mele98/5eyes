@@ -4171,17 +4171,12 @@ function btRender(data){
       if(bmFee > 0) parts.push('Benchmark ' + fmtPct(-bmFee, 2));
       feeNote = ' · <b>Netto p.a.</b> (' + parts.join(', ') + ')';
     }
-    // Phase 4: Meta-Info Sub-Asset-Benchmark
+    // H-292 BT-04: Bezeichnung aus dem Benchmark-Kontext (gleich wie im PDF)
+    var bmCtx = data.benchmark_context || {};
     var bmNote = '';
-    if(data.benchmark){
-      if(data._benchmark_is_sub_asset && data.benchmark_sub_asset_meta){
-        var meta_sa = data.benchmark_sub_asset_meta;
-        var nKeys = (meta_sa.sub_asset_keys || []).length;
-        bmNote = ' · Benchmark Sub-Asset aktiv (' + nKeys + ' Klassen, '
-          + meta_sa.start_year + '–' + meta_sa.end_year + ')';
-      } else {
-        bmNote = ' · Benchmark aktiv';
-      }
+    if(data.benchmark && bmCtx.label){
+      bmNote = ' · Benchmark: <b>' + escapeHtml(bmCtx.label) + '</b>';
+      if(bmCtx.start_year && (bmCtx.start_year !== data.start_year || bmCtx.end_year !== data.end_year)) bmNote += ' (' + bmCtx.start_year + '–' + bmCtx.end_year + ')';
     }
     meta.innerHTML = 'Initial: <b>' + btFormatCHF(data.initial_value_rappen)
       + '</b> · Zeitraum: <b>' + data.start_year + '–' + data.end_year + '</b>'

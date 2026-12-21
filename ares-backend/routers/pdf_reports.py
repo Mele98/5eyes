@@ -3397,6 +3397,7 @@ def _build_backtest_data(
     strategy_fee_bps: int | None = None,
     benchmark_fee_bps: int | None = None,
     projection_gate=None,
+    benchmark_sub_weights_bps: dict | None = None,
 ) -> BacktestData:
     """Wendet run_strategy_backtest an und mappt das Resultat auf BacktestData.
 
@@ -3417,18 +3418,27 @@ def _build_backtest_data(
         resolution=resolution,
         strategy_fee_bps=strategy_fee_bps,
         benchmark_fee_bps=benchmark_fee_bps,
+        benchmark_sub_weights_bps=benchmark_sub_weights_bps,
         projection_gate=projection_gate,
         production_mode=annual_returns_release_required(),
     )
+    # H-292 BT-04: derselbe Benchmark-Kontext wie JSON/App bestimmt, welcher
+    # Benchmark-Pfad ins PDF geht (Sub-Asset-Mix hat Vorrang, wie in der App).
+    from services.backtest_context import benchmark_context_from_result
+
+    bm_context = result.get("benchmark_context") or benchmark_context_from_result(result).to_payload()
     soll = result.get("soll") or {}
     rebal = (soll.get("rebalanced") if isinstance(soll, dict) else None) or {}
     soll_gross_view = (soll.get("gross") or {}) if isinstance(soll, dict) else {}
     soll_gross = soll_gross_view.get("rebalanced") if isinstance(soll_gross_view, dict) else None
-    bm = result.get("benchmark") or None
+    bm_key = bm_context.get("result_key")
+    bm = (result.get(bm_key) if bm_key else None) or None
     bm_rebal = (bm.get("rebalanced") if isinstance(bm, dict) else None) or {}
     bm_gross_view = (bm.get("gross") or {}) if isinstance(bm, dict) else {}
     bm_gross = bm_gross_view.get("rebalanced") if isinstance(bm_gross_view, dict) else None
-    bm_weights = bm.get("weights_bps") if isinstance(bm, dict) else None
+    bm_weights = (
+        (bm.get("weights_bps") or bm_context.get("sub_weights_bps")) if isinstance(bm, dict) else None
+    )
     return BacktestData(
         mandate_number=str(getattr(mandate, "mandate_number", "") or "") or None,
         initial_value_rappen=int(result.get("initial_value_rappen", 0) or 0),
@@ -3457,6 +3467,8 @@ def _build_backtest_data(
             if projection_gate is not None and projection_gate.is_hidden
             else None
         ),
+        benchmark_context=bm_context,
+        resolution_used=str(result.get("resolution_used") or "annual"),
     )
 
 
@@ -3481,6 +3493,9 @@ def get_backtest_pdf(
     # Vergleich (Index ist ohne Fees nicht investierbar).
     strategy_fee_bps: int | None = None,
     benchmark_fee_bps: int | None = None,
+    # H-292 BT-04: Sub-Asset-Benchmark wie GET /backtest/strategy (App sendet
+    # ihn; vorher still verworfen -> PDF ohne Benchmark).
+    benchmark_sub_assets: str | None = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -3519,6 +3534,8 @@ def get_backtest_pdf(
         resolve_current_allocation_projection_gate,
     )
 
+    from services.backtest_context import parse_sub_asset_benchmark_query
+
     data = _build_backtest_data(
         mandate, db,
         start_year=start_year, end_year=end_year,
@@ -3527,6 +3544,7 @@ def get_backtest_pdf(
         strategy_fee_bps=strategy_fee_bps,
         benchmark_fee_bps=benchmark_fee_bps,
         projection_gate=resolve_current_allocation_projection_gate(db, mandate),
+        benchmark_sub_weights_bps=parse_sub_asset_benchmark_query(benchmark_sub_assets),
     )
     pdf_bytes = ReportLabRenderer().render_backtest(ctx, data)
     # ROHER Name, bewusst: die Umschrift auf ASCII passiert an EINER
