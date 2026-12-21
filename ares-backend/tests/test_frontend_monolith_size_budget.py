@@ -368,6 +368,9 @@ ist-projection-basis.js 95/5190, ares-main-12.js 16334/897460 (alle gesenkt).
 H-292 (#1118, Umlaute in den SOLL-Quoten): aa-chart.js und kn3-ui.js zeigen
 Unterklassen und Begruendungen ueber aresTerm; auf der Integration gemessen: aa-chart.js 349/22541,
 kn3-ui.js 258/14883 (beide gesenkt).
+H-292 (#1129): Test-Kennzeichen am Logo statt Streifen #phase0-banner (Stil im neuen
+Teil phase0-badge.css). Auf der Integration gemessen: Monolith 3677/338375,
+ares-main-02.js 11/434 (beide gesenkt).
 """
 from __future__ import annotations
 
@@ -376,9 +379,9 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MONOLITH = REPO_ROOT / "ares-desktop" / "frontend" / "ares.html"
 
-MONOLITH_MAX_LINES = 3685
+MONOLITH_MAX_LINES = 3677
 TOLERANCE_LINES = 0
-MONOLITH_MAX_BYTES = 338812
+MONOLITH_MAX_BYTES = 338375
 TOLERANCE_BYTES = 0
 
 # Ausgelagerte Teile: Dateiname -> (max. Zeilen, max. Bytes LF-normalisiert).
@@ -386,7 +389,7 @@ EXTRACTED_PART_BUDGETS = {
     "ares.css": (1143, 90162),
     "aa-chart.css": (66, 5970),
     "ares-main-01.js": (23, 1153),
-    "ares-main-02.js": (12, 516),
+    "ares-main-02.js": (11, 434),
     "ares-main-03.js": (161, 13241),
     "ares-main-04.js": (115, 10597),
     "ares-main-05.js": (95, 8239),

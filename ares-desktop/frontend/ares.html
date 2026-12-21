@@ -23,7 +23,7 @@ body{font-family:var(--f-s);}</style>
 <script src="./trade-list-preview.js"></script>
 <script src="./goal-analysis-integrity.js"></script>
 <script src="./advisory-log-finma.js"></script><script src="./product-master-data.js"></script><script src="./product-evidence.js"></script><script src="./backup-recovery.js"></script><script src="./presentation-rounding.js"></script><script src="./local-time.js"></script><script src="./user-messages.js"></script>
-<link rel="stylesheet" href="./ares.css"><link rel="stylesheet" href="./aa-chart.css">
+<link rel="stylesheet" href="./ares.css"><link rel="stylesheet" href="./aa-chart.css"><link rel="stylesheet" href="./phase0-badge.css">
 </head>
 <body>
 <script src="./ares-main-01.js"></script>
@@ -58,14 +58,6 @@ body{font-family:var(--f-s);}</style>
 </div>
 <script src="vendor/intro-country-outlines.js"></script>
 <script src="./intro-sequence.js"></script><script src="./aa-chart.js"></script><script src="./ist-projection-gate.js"></script><script src="./session-boundary.js"></script><script src="./ist-projection-basis.js"></script><script src="./unsaved-changes.js"></script>
-<!-- E0 (2026-06-12): Phase-0 "SYNTHETIC / TEST DATA ONLY"-Banner. Erscheint nur,
-     wenn das Backend allow_real_client_data=false meldet (gehostetes Staging). -->
-<div id="phase0-banner" style="display:none;position:fixed;top:0;left:0;right:0;z-index:99998;
-     background:repeating-linear-gradient(45deg,#7a4d00,#7a4d00 14px,#8a5800 14px,#8a5800 28px);
-     color:#ffe9c2;font:600 11px/22px ui-monospace,Menlo,Consolas,monospace;letter-spacing:2px;
-     text-align:center;height:22px;border-bottom:1px solid rgba(0,0,0,.3);box-shadow:0 1px 6px rgba(0,0,0,.25);">
-  ⚠ SYNTHETIC / TEST DATA ONLY · PHASE-0 · KEINE ECHTEN KUNDENDATEN
-</div>
 <script src="./ares-main-02.js"></script>
 <!-- App-Notice Toast-Stack (2026-05-16) — globales Notice-System -->
 <div id="app-notice-stack" class="app-notice-stack" role="region" aria-live="polite" aria-label="Hinweise"></div>
@@ -165,7 +157,7 @@ body{font-family:var(--f-s);}</style>
 
 <header class="topbar">
   <div class="logo">
-    <div><div class="logo-n">Ares</div><div class="logo-s">Advisory OS</div></div>
+    <div><div class="logo-n">Ares<span id="phase0-badge" hidden role="note" title="Testumgebung – nur künstliche Testdaten" aria-label="Testumgebung – nur künstliche Testdaten">TEST</span></div><div class="logo-s">Advisory OS</div></div>
   </div>
   <nav class="tnav" role="tablist" aria-label="Beratungsschritte">
     <div class="tstep active" data-page="sd" role="tab" tabindex="0" aria-selected="true" x-click="go('sd',this)" x-keydown="handleTstepKeydown(event,'sd',this)"><div class="sn">1</div>Stammdaten</div>

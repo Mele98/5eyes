@@ -4,8 +4,7 @@
   try{
     fetch('/',{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){
       if(d && d.allow_real_client_data===false){
-        var b=document.getElementById('phase0-banner'); if(b)b.style.display='block';
-        try{document.body.style.paddingTop='22px';}catch(e){}
+        document.documentElement.classList.add('phase0-test-on');
       }
     }).catch(function(){});
   }catch(e){}
