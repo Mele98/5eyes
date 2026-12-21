@@ -18,6 +18,7 @@ from services.market_data.annual_returns_backfill import (
     normalize_basis,
     normalize_currency,
 )
+from services.market_data.return_provenance import KNOWN_RETURN_CURRENCIES
 from schemas.review import (
     AuditAnchorExport,
     AuditAnchorVerification,
@@ -708,7 +709,11 @@ def upsert_annual_return(
     raw_currency = body.get('return_currency')
     return_currency = normalize_currency(raw_currency)
     if raw_currency not in (None, '') and return_currency is None:
-        raise HTTPException(status_code=422, detail="return_currency muss ein ISO-3-Währungscode sein.")
+        raise HTTPException(
+            status_code=422,
+            detail="return_currency muss eine bekannte Währung sein (ISO 4217: "
+                   + ", ".join(sorted(KNOWN_RETURN_CURRENCIES)) + ").",
+        )
     raw_basis = body.get('return_basis')
     return_basis = normalize_basis(raw_basis)
     if raw_basis not in (None, '') and return_basis is None:
