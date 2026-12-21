@@ -16,8 +16,10 @@ from typing import Any, Iterable, Mapping
 
 from sqlalchemy.orm import Session
 
+from core.fee_agreement import ANNUAL_FEE_KEYS, FeeAgreementInvalid, fee_agreement_gaps, parse_fee_model_json
 from core.reason_codes import DomainError, ReasonCode
 from core.risk_parameter_set import ReferenceDataPackageMissing
+from models.allocation import OptimizerPolicy
 from models.snapshots import AssetClassAnnualReturn, AssetClassFxHistory, AssetClassPriceHistory
 from services.market_data.return_provenance import resolve_row_provenance
 from services.market_data.symbol_catalog import SUB_ASSET_CATALOG
@@ -477,3 +479,31 @@ def validate_backtest_inputs(
                 extra={"benchmark": label, "sum_bps": total, "invalid": problems},
             )
     return res
+
+
+# H-292 BT-02 (D2): Kostenbasis des Backtests.
+FEE_BASIS_AGREEMENT = "fee_agreement"
+FEE_BASIS_USER_INPUT = "user_input"
+FEE_BASIS_GROSS = "gross"
+
+
+def fee_agreement_annual_bps(db: Session) -> int | None:
+    """Jährliche Dienstleistungskosten (Summe der jährlichen Sätze) aus der
+    Gebührenvereinbarung der aktiven Policy. ``None`` ohne gültige und
+    vollständige Vereinbarung: dann gibt es kein «nach Gebühren gemäss
+    Vereinbarung», der Backtest bleibt brutto."""
+    policy = (
+        db.query(OptimizerPolicy)
+        .filter(OptimizerPolicy.is_current == 1)
+        .order_by(OptimizerPolicy.valid_from.desc(), OptimizerPolicy.version.desc())
+        .first()
+    )
+    try:
+        agreement = parse_fee_model_json(getattr(policy, "fee_model_json", None), allow_legacy=True)
+    except FeeAgreementInvalid:
+        return None
+    if not agreement or fee_agreement_gaps(agreement):
+        return None
+    rates = agreement.get("rates") or {}
+    total = sum(int(rates[k]) for k in ANNUAL_FEE_KEYS if k in rates)
+    return min(total, 10_000)
