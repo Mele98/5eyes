@@ -42,6 +42,7 @@ from models.snapshots import AssetClassAnnualReturn
 from services.market_data.exceptions import MarketDataError
 from services.market_data.return_provenance import (  # noqa: F401 - Datenschicht-API (Re-Export)
     DEFAULT_PROXY_CURRENCY,
+    KNOWN_RETURN_CURRENCIES,
     PRICE_RETURN_SOURCE_SUFFIX,
     RETURN_BASIS_PR,
     RETURN_BASIS_TR,
