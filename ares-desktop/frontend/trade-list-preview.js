@@ -135,7 +135,7 @@ function renderTradeListPreview(body,preview){
     var outside=isExternalTradeRow(p)?'<div style="font-size:12px;font-weight:600;color:var(--n5)">ausserhalb der Empfehlung · Vorschlag</div>':'';
     return '<tr style="border-bottom:1px solid var(--b1)">'
       +'<td style="padding:6px 8px;font-size:12px;font-weight:500">'+escapeHtml(p.product_name||'')+outside+'</td>'
-      +'<td style="padding:6px 8px;font-size:12px;color:var(--n5)">'+escapeHtml(p.sub_asset_class||p.asset_class||'')+'</td>'
+      +'<td style="padding:6px 8px;font-size:12px;color:var(--n5)">'+escapeHtml(tradeTerm(p.sub_asset_class||p.asset_class||''))+'</td>'
       +'<td style="padding:6px 8px;font-size:12px;font-weight:700;color:'+color+'">'+escapeHtml(p.rebalance_action||'')+'</td>'
       +'<td style="padding:6px 8px;font-size:12px;text-align:right">'+escapeHtml(formatRappen(p.current_market_value_rappen))+'</td>'
       +'<td style="padding:6px 8px;font-size:12px;text-align:right">'+escapeHtml(formatRappen(p.target_amount_rappen))+'</td>'
@@ -178,6 +178,8 @@ function renderTradeListPreview(body,preview){
 // Fehlt Marktwert oder Stichtag, bleibt der Titel "nicht bewertbar" (kein
 // Ersatzwert). Speichern aendert den Bestand: die Empfehlung muss danach neu
 // finalisiert und publiziert werden (keine automatische Neuberechnung).
+// H-292: Sub-Anlageklasse aus den Daten mit Umlaut anzeigen (aresTerm, kn3-ui.js).
+function tradeTerm(x){return typeof aresTerm==='function'?aresTerm(x):String(x);}
 function isExternalTradeRow(p){return !!p&&p.holding_origin==='external_holding';}
 var EXTERNAL_ASSET_CLASSES=['Aktien','Obligationen','Immobilien','Alternative Anlagen','Liquidität'];
 // N-937-01: Speicherung zentral (presentation-rounding.js, N-894-01): jedes

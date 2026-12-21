@@ -265,6 +265,10 @@ beim Einfuehren, Toleranz 0).
 H-226 B3c v2: Inline-Handler als ``x-<ereignis>``-Attribute (Verteiler
 ``ares-actions.js``), Intro-Stile als Teil ``intro-screen.css`` (62/6839).
 Monolith gesenkt auf 3703/340939; alle geschrumpften Teile auf den neuen Stand gesenkt.
+
+H-292 (Umlaute in den SOLL-Quoten): aa-chart.js und kn3-ui.js zeigen
+Unterklassen und Begruendungen ueber aresTerm; Kommentare gekuerzt, beide Teile
+auf den gemessenen Stand gesenkt (aa-chart.js 314/20474, kn3-ui.js 258/14883).
 """
 from __future__ import annotations
 
@@ -296,7 +300,7 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-12.js": (16612, 912640),
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
-    "aa-chart.js": (316, 20541),
+    "aa-chart.js": (314, 20474),
     "ist-projection-gate.js": (288, 15951),
     "session-boundary.js": (150, 7494),
     "ist-projection-basis.js": (87, 4627),
@@ -313,7 +317,7 @@ EXTRACTED_PART_BUDGETS = {
     "finalize-attestation.js": (24, 1621),
     "fx-rates-editor.js": (97, 5093),
     "mandate-view.js": (604, 35397),
-    "kn3-ui.js": (259, 14886),
+    "kn3-ui.js": (258, 14883),
     "kn4-ui.js": (250, 14025),
     "kn5-ui.js": (105, 6960),
     "p5c-ui.js": (44, 3318),

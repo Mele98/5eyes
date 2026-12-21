@@ -1,8 +1,5 @@
-// H6 Asset-Allocation-Grafik (SOLL-Torte, Legende, SOLL-Quoten mit Bandbreite).
-// Teil des Monolithen (ausgelagert, siehe tests/monolith_source.py): klassisches
-// Skript, globale Funktionen, keine Abhaengigkeit ausser Chart.js (vendor).
-// Gewichte/Betraege/Bandbreiten unveraendert aus der Engine; nur sortieren, runden
-// (G7, apportioniert wie im PDF) und zeichnen.
+// H6 AA-Grafik (Torte, Legende, SOLL-Quoten); Monolith-Teil (tests/monolith_source.py),
+// nur Chart.js. Werte unveraendert aus der Engine; nur sortieren, runden (G7), zeichnen.
 
 // Feste Reihenfolge der Anlageklassen -- nur Gleichstands-Regel beim Sortieren.
 function aaChartClassRank(key){
@@ -198,7 +195,8 @@ function aaChartApplyDonut(chart,hasStrategy){
     });
   }
 }
-// Gemeinsame Eingabe fuer Torte und SOLL-Quoten aus den Monolith-Globals.
+// Eingabe fuer Torte und SOLL-Quoten aus den Monolith-Globals; Unterklassen und
+// Begruendungen mit Umlaut ueber aresTerm (kn3-ui.js, H-292).
 function aaChartAllocItems(){
   var list=typeof alloc!=='undefined'&&Array.isArray(alloc)?alloc:[];
   var a=typeof strategyState!=='undefined'&&strategyState&&strategyState.allocation;
@@ -218,7 +216,7 @@ function aaChartAllocItems(){
     return {name:r.n,bps:Math.round(Number(r.soll||0)*100),color:r.c,amountChf:amount,currency:cur,
       band:band,groupKey:gk,
       expanded:typeof allocationSuballocExpanded!=='undefined'&&!!allocationSuballocExpanded[gk],
-      subs:(subs||[]).map(function(s){return {name:s.sub_asset_class||'Baustein',bps:s.target_weight_bps,note:s.rationale||''};})};
+      subs:(subs||[]).map(function(s){var t=typeof aresTerm==='function'?aresTerm:String;return {name:t(s.sub_asset_class||'Baustein'),bps:s.target_weight_bps,note:t(s.rationale||'')};})};
   });
 }
 function aaChartHasSubs(){

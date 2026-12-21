@@ -9361,8 +9361,8 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/aa-chart.js",
-      "sha256": "a112f67f2e3ecc4bc111fa8ba9e52a8af4c0525dea072e58241339bbd2d93ad0",
-      "size_bytes": 20541
+      "sha256": "1ff5a0784899cc0b6c7bb65639cf2328310022976e7b4b7f335e8b3043a7575e",
+      "size_bytes": 20474
     },
     {
       "kind": "js",
@@ -9529,8 +9529,8 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/kn3-ui.js",
-      "sha256": "da1be745e00e8cdbc7fb6e2c286c3cab8ab7f3066fc67fac011e4d17a08b193c",
-      "size_bytes": 14886
+      "sha256": "0544d1d85935a52c51f57dc9a87db503dfb07886b9a7a31d9aa04881ef9332b9",
+      "size_bytes": 14883
     },
     {
       "kind": "js",
@@ -15905,199 +15905,199 @@
     },
     {
       "declaration": "function",
-      "line": 202,
+      "line": 200,
       "name": "aaChartAllocItems",
       "source": "aa-chart.js"
     },
     {
       "declaration": "function",
-      "line": 184,
+      "line": 181,
       "name": "aaChartApplyDonut",
       "source": "aa-chart.js"
     },
     {
       "declaration": "function",
-      "line": 25,
+      "line": 22,
       "name": "aaChartApportion",
       "source": "aa-chart.js"
     },
     {
       "declaration": "function",
-      "line": 286,
+      "line": 284,
       "name": "aaChartBandHtml",
       "source": "aa-chart.js"
     },
     {
       "declaration": "function",
-      "line": 163,
+      "line": 160,
       "name": "aaChartBindHover",
       "source": "aa-chart.js"
     },
     {
       "declaration": "function",
-      "line": 22,
+      "line": 19,
       "name": "aaChartChf",
       "source": "aa-chart.js"
     },
     {
       "declaration": "function",
-      "line": 8,
+      "line": 5,
       "name": "aaChartClassRank",
       "source": "aa-chart.js"
     },
     {
       "declaration": "function",
-      "line": 269,
+      "line": 267,
       "name": "aaChartContextHtml",
       "source": "aa-chart.js"
     },
     {
       "declaration": "function",
-      "line": 77,
+      "line": 74,
       "name": "aaChartCssMix",
       "source": "aa-chart.js"
     },
     {
       "declaration": "function",
-      "line": 20,
+      "line": 17,
       "name": "aaChartCurrency",
       "source": "aa-chart.js"
     },
     {
       "declaration": "function",
-      "line": 107,
+      "line": 104,
       "name": "aaChartDonutConfig",
       "source": "aa-chart.js"
     },
     {
       "declaration": "function",
-      "line": 89,
+      "line": 86,
       "name": "aaChartDonutDatasets",
       "source": "aa-chart.js"
     },
     {
       "declaration": "function",
-      "line": 228,
+      "line": 226,
       "name": "aaChartEsc",
       "source": "aa-chart.js"
     },
     {
       "declaration": "function",
-      "line": 224,
+      "line": 222,
       "name": "aaChartHasSubs",
       "source": "aa-chart.js"
     },
     {
       "declaration": "function",
-      "line": 152,
+      "line": 149,
       "name": "aaChartHoverTarget",
       "source": "aa-chart.js"
     },
     {
       "declaration": "function",
-      "line": 12,
+      "line": 9,
       "name": "aaChartKey",
       "source": "aa-chart.js"
     },
     {
       "declaration": "function",
-      "line": 234,
+      "line": 232,
       "name": "aaChartLegendHtml",
       "source": "aa-chart.js"
     },
     {
       "declaration": "function",
-      "line": 139,
+      "line": 136,
       "name": "aaChartMarkLegend",
       "source": "aa-chart.js"
     },
     {
       "declaration": "function",
-      "line": 71,
+      "line": 68,
       "name": "aaChartMix",
       "source": "aa-chart.js"
     },
     {
       "declaration": "function",
-      "line": 21,
+      "line": 18,
       "name": "aaChartMoney",
       "source": "aa-chart.js"
     },
     {
       "declaration": "function",
-      "line": 30,
+      "line": 27,
       "name": "aaChartPctNumber",
       "source": "aa-chart.js"
     },
     {
       "declaration": "function",
-      "line": 16,
+      "line": 13,
       "name": "aaChartPctText",
       "source": "aa-chart.js"
     },
     {
       "declaration": "function",
-      "line": 256,
+      "line": 254,
       "name": "aaChartPendingHtml",
       "source": "aa-chart.js"
     },
     {
       "declaration": "function",
-      "line": 34,
+      "line": 31,
       "name": "aaChartPrepare",
       "source": "aa-chart.js"
     },
     {
       "declaration": "function",
-      "line": 297,
+      "line": 295,
       "name": "aaChartQuotaHtml",
       "source": "aa-chart.js"
     },
     {
       "declaration": "function",
-      "line": 85,
+      "line": 82,
       "name": "aaChartReducedMotion",
       "source": "aa-chart.js"
     },
     {
       "declaration": "function",
-      "line": 68,
+      "line": 65,
       "name": "aaChartShadeStep",
       "source": "aa-chart.js"
     },
     {
       "declaration": "function",
-      "line": 81,
+      "line": 78,
       "name": "aaChartSurface",
       "source": "aa-chart.js"
     },
     {
       "declaration": "var",
-      "line": 155,
+      "line": 152,
       "name": "ok",
       "source": "aa-chart.js"
     },
     {
       "declaration": "var",
-      "line": 167,
+      "line": 164,
       "name": "on",
       "source": "aa-chart.js"
     },
     {
       "declaration": "var",
-      "line": 72,
+      "line": 69,
       "name": "p",
       "source": "aa-chart.js"
     },
     {
       "declaration": "var",
-      "line": 95,
+      "line": 92,
       "name": "push",
       "source": "aa-chart.js"
     },
     {
       "declaration": "var",
-      "line": 270,
+      "line": 268,
       "name": "row",
       "source": "aa-chart.js"
     },
@@ -25715,157 +25715,157 @@
     },
     {
       "declaration": "function",
-      "line": 72,
+      "line": 71,
       "name": "activeCid",
       "source": "kn3-ui.js"
     },
     {
       "declaration": "function",
-      "line": 71,
+      "line": 70,
       "name": "activeMid",
       "source": "kn3-ui.js"
     },
     {
       "declaration": "function",
-      "line": 74,
+      "line": 73,
       "name": "alloc",
       "source": "kn3-ui.js"
     },
     {
       "declaration": "function",
-      "line": 40,
+      "line": 39,
       "name": "aresBandNumber",
       "source": "kn3-ui.js"
     },
     {
       "declaration": "function",
-      "line": 27,
+      "line": 26,
       "name": "aresBandOf",
       "source": "kn3-ui.js"
     },
     {
       "declaration": "function",
-      "line": 33,
+      "line": 32,
       "name": "aresBandStatus",
       "source": "kn3-ui.js"
     },
     {
       "declaration": "function",
-      "line": 77,
+      "line": 76,
       "name": "aresTerm",
       "source": "kn3-ui.js"
     },
     {
       "declaration": "function",
-      "line": 59,
+      "line": 58,
       "name": "byId",
       "source": "kn3-ui.js"
     },
     {
       "declaration": "function",
-      "line": 205,
+      "line": 204,
       "name": "captureForm",
       "source": "kn3-ui.js"
     },
     {
       "declaration": "function",
-      "line": 43,
+      "line": 42,
       "name": "derivedAmortizationEndLabel",
       "source": "kn3-ui.js"
     },
     {
       "declaration": "function",
-      "line": 60,
+      "line": 59,
       "name": "g",
       "source": "kn3-ui.js"
     },
     {
       "declaration": "function",
-      "line": 132,
+      "line": 131,
       "name": "hookAmounts",
       "source": "kn3-ui.js"
     },
     {
       "declaration": "function",
-      "line": 87,
+      "line": 86,
       "name": "hookCashflowHud",
       "source": "kn3-ui.js"
     },
     {
       "declaration": "function",
-      "line": 215,
+      "line": 214,
       "name": "hookKycForm",
       "source": "kn3-ui.js"
     },
     {
       "declaration": "function",
-      "line": 151,
+      "line": 150,
       "name": "hookNoStrategy",
       "source": "kn3-ui.js"
     },
     {
       "declaration": "function",
-      "line": 232,
+      "line": 231,
       "name": "hookServerMessage",
       "source": "kn3-ui.js"
     },
     {
       "declaration": "function",
-      "line": 176,
+      "line": 175,
       "name": "hookSidebarSearch",
       "source": "kn3-ui.js"
     },
     {
       "declaration": "function",
-      "line": 243,
+      "line": 242,
       "name": "mountAll",
       "source": "kn3-ui.js"
     },
     {
       "declaration": "function",
-      "line": 108,
+      "line": 107,
       "name": "refreshMandateAmounts",
       "source": "kn3-ui.js"
     },
     {
       "declaration": "function",
-      "line": 212,
+      "line": 211,
       "name": "restoreForm",
       "source": "kn3-ui.js"
     },
     {
       "declaration": "function",
-      "line": 62,
+      "line": 61,
       "name": "safe",
       "source": "kn3-ui.js"
     },
     {
       "declaration": "function",
-      "line": 73,
+      "line": 72,
       "name": "state",
       "source": "kn3-ui.js"
     },
     {
       "declaration": "function",
-      "line": 119,
+      "line": 118,
       "name": "syncAmountViews",
       "source": "kn3-ui.js"
     },
     {
       "declaration": "function",
-      "line": 61,
+      "line": 60,
       "name": "txt",
       "source": "kn3-ui.js"
     },
     {
       "declaration": "function",
-      "line": 204,
+      "line": 203,
       "name": "val",
       "source": "kn3-ui.js"
     },
     {
       "declaration": "function",
-      "line": 63,
+      "line": 62,
       "name": "wrap",
       "source": "kn3-ui.js"
     },
