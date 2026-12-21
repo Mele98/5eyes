@@ -56,6 +56,7 @@ from tests.test_ccx_p4_allocation_publish import (  # noqa: E402,F401 -- Fixture
 )
 
 CODE = ReasonCode.PRODUCT_DATA_REAPPROVAL_REQUIRED.value
+STALE = ReasonCode.PRODUCT_DATA_CHANGED_AFTER_CALCULATION.value
 MISMATCH = ReasonCode.PRODUCT_ELIGIBILITY_SEEN_VERSION_MISMATCH.value
 
 
@@ -341,6 +342,19 @@ def _gate(session_factory, mid, channel, run_id=None):
 CHANNELS = (("advisory_pdf", False), ("signature", False), ("handoff", True))
 
 
+def _recalculated(session_factory, advisor_id, mid, aid, pid):
+    """Neuberechnung nach der Freigabe: neuer Lauf derselben Allokation mit dem
+    geaenderten Produkt, finalisiert (der alte finale Lauf wird abgeloest)."""
+    from models.review import RecommendationPosition
+
+    _adv, _mid, _aid, new_run = _finalizable_run(session_factory, "h291-recalc", mandate=(advisor_id, mid, aid))
+    with session_factory() as db:
+        db.query(RecommendationPosition).filter_by(run_id=new_run).update({"product_id": pid})
+        db.commit()
+    _finalize(session_factory, advisor_id, mid, new_run)
+    return new_run
+
+
 def test_finalization_is_blocked_with_the_typed_reason(session_factory):
     advisor_id, mid, _aid, run_id = _finalizable_run(session_factory, "h291-final")
     _pid, changes = _change_product_of_run(session_factory, run_id, advisor_id, ter_bps=55)
@@ -353,7 +367,7 @@ def test_finalization_is_blocked_with_the_typed_reason(session_factory):
 def test_release_channels_block_until_reapproval_and_control_stays_usable(session_factory):
     from services.product_eligibility_governance import approve_rule
 
-    advisor_id, mid, _aid, run_id = _finalized(session_factory, "h291-gate")
+    advisor_id, mid, aid, run_id = _finalized(session_factory, "h291-gate")
     for channel, with_run in CHANNELS:  # Kontrolle: unveraendert freigebbar
         _gate(session_factory, mid, channel, run_id if with_run else None)
     # Nicht wesentlich: Bezeichnung -> weiter freigebbar.
@@ -379,8 +393,19 @@ def test_release_channels_block_until_reapproval_and_control_stays_usable(sessio
         assert draft.created_by == advisor_id
         approve_rule(db, rule_id=draft.id, approver_id=approver, tenant_id="main")
         db.commit()
+    # Codex H-297b F3: der VOR der Aenderung berechnete (CHF) und finalisierte
+    # Lauf geht danach NICHT mit den neuen Daten (EUR) an den Kunden -- er ist
+    # veraltet und muss neu berechnet werden (vorher: alle Kanaele frei).
     for channel, with_run in CHANNELS:
-        _gate(session_factory, mid, channel, run_id if with_run else None)
+        with pytest.raises(DomainError) as exc:
+            _gate(session_factory, mid, channel, run_id if with_run else None)
+        assert exc.value.reason_code == STALE, (channel, exc.value.as_detail())
+        assert (exc.value.extra["run_ids"], exc.value.extra["product_ids"]) == ([run_id], [pid])
+    # Neu berechnet (Lauf nach der Freigabe, dasselbe Produkt) und finalisiert:
+    # die neue, freigegebene Fassung ist in jedem Kanal freigebbar.
+    new_run = _recalculated(session_factory, advisor_id, mid, aid, pid)
+    for channel, with_run in CHANNELS:
+        _gate(session_factory, mid, channel, new_run if with_run else None)
 
 
 def test_archive_replay_of_the_finalized_decision_keeps_its_hash(session_factory):

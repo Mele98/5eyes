@@ -120,6 +120,18 @@ def parse_utc_timestamp(value) -> datetime | None:
     return parsed.astimezone(timezone.utc)
 
 
+def strictly_after(now: str, *floors) -> str:
+    """``now``, wenn es strikt nach jedem lesbaren ``floor`` liegt, sonst der
+    spaeteste ``floor`` + 1 Mikrosekunde (ISO, UTC). Fuer Lebenszyklus-
+    Zeitpunkte im halboffenen Fenster [valid_from, valid_to): zwei Ereignisse
+    im selben Uhr-Tick duerfen nicht zusammenfallen (Codex H-297b F3/F4)."""
+    latest = max((parsed for parsed in map(parse_utc_timestamp, floors) if parsed is not None), default=None)
+    current = parse_utc_timestamp(now)
+    if latest is None or (current is not None and current > latest):
+        return now
+    return (latest + timedelta(microseconds=1)).isoformat()
+
+
 def instant_within_validity(valid_from, valid_to, as_of) -> bool:
     """``valid_from <= as_of < valid_to`` auf echten UTC-Zeitpunkten (C-860-01).
 
@@ -354,6 +366,15 @@ def approve_rule(
             )
         approval_mode = APPROVAL_MODE_SINGLE_APPROVER_ATTESTED
     now = now or _now_iso()
+    if rule.supersedes_id:
+        suspended = db.get(ProductEligibilityRule, rule.supersedes_id)
+        if suspended is not None and rule_awaits_product_reapproval(suspended):
+            # Codex H-297b F3: nach einer wesentlichen Produktaenderung liegt die
+            # Freigabe der Folgeregel immer STRIKT nach dem Aenderungsende (Luecke);
+            # nur so bleibt das Ende einer Datenaenderung von einer gewoehnlichen
+            # Abloesung (valid_to == approved_at) unterscheidbar, auch im selben
+            # Uhr-Tick.
+            now = strictly_after(now, suspended.valid_to)
     if rule_set.status == "draft":
         rule_set.status = "approved"
         rule_set.approved_by = approver_id
