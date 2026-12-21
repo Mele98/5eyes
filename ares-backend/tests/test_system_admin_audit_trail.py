@@ -139,7 +139,7 @@ def test_annual_return_upsert_create_writes_audit(session_factory):
     try:
         with _client(session_factory) as client:
             response = client.put(
-                "/admin/system/annual-returns/2030/Aktien",
+                "/admin/system/annual-returns/2010/Aktien",
                 json={"return_bps": 550, "source": "test"},
             )
             assert response.status_code == 200, response.text
@@ -149,7 +149,7 @@ def test_annual_return_upsert_create_writes_audit(session_factory):
     row = _latest_audit(session_factory, "CREATE")
     assert row is not None
     assert row.table_name == "asset_class_annual_returns"
-    assert row.record_id == "2030-Aktien"
+    assert row.record_id == "2010-Aktien"
     assert row.new_value == "550"
     assert row.field_name == "return_bps"
 
@@ -159,12 +159,12 @@ def test_annual_return_upsert_update_writes_audit_with_old_value(session_factory
         with _client(session_factory) as client:
             # First create
             client.put(
-                "/admin/system/annual-returns/2031/Obligationen",
+                "/admin/system/annual-returns/2011/Obligationen",
                 json={"return_bps": 200, "source": "test"},
             )
             # Then update
             response = client.put(
-                "/admin/system/annual-returns/2031/Obligationen",
+                "/admin/system/annual-returns/2011/Obligationen",
                 json={"return_bps": 250, "source": "test"},
             )
             assert response.status_code == 200
@@ -176,7 +176,7 @@ def test_annual_return_upsert_update_writes_audit_with_old_value(session_factory
         rows = (
             s.query(AuditLog)
             .filter(AuditLog.action == "UPDATE")
-            .filter(AuditLog.record_id == "2031-Obligationen")
+            .filter(AuditLog.record_id == "2011-Obligationen")
             .order_by(AuditLog.created_at.desc())
             .all()
         )
@@ -194,7 +194,7 @@ def test_annual_return_upsert_rejects_absurd_return_bps(session_factory):
     try:
         with _client(session_factory) as client:
             response = client.put(
-                "/admin/system/annual-returns/2032/Aktien",
+                "/admin/system/annual-returns/2012/Aktien",
                 json={"return_bps": -500_000, "source": "test"},
             )
             assert response.status_code == 422, response.text
@@ -204,7 +204,7 @@ def test_annual_return_upsert_rejects_absurd_return_bps(session_factory):
     with session_factory() as s:
         from models.snapshots import AssetClassAnnualReturn
         assert s.query(AssetClassAnnualReturn).filter_by(
-            year=2032, asset_class="Aktien",
+            year=2012, asset_class="Aktien",
         ).count() == 0
 
 
@@ -212,12 +212,12 @@ def test_annual_return_upsert_accepts_extreme_but_plausible_bps(session_factory)
     try:
         with _client(session_factory) as client:
             response = client.put(
-                "/admin/system/annual-returns/2033/Aktien",
+                "/admin/system/annual-returns/2013/Aktien",
                 json={"return_bps": -9_000, "source": "test"},
             )
             assert response.status_code == 200, response.text
             response = client.put(
-                "/admin/system/annual-returns/2034/Aktien",
+                "/admin/system/annual-returns/2014/Aktien",
                 json={"return_bps": 80_000, "source": "test"},
             )
             assert response.status_code == 200, response.text
