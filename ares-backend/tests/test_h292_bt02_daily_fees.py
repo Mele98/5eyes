@@ -89,9 +89,13 @@ def test_free_input_is_never_net(sf):
     assert res["fee_basis"] == "user_input" and res["strategy_fee_bps"] == 150
     assert res["fee_basis"] != "fee_agreement"
     # App: «Netto»/«gemäss Vereinbarung» nur bei fee_basis == "fee_agreement".
+    # Jede «Netto»-Anzeige der App haengt an fee_basis == "fee_agreement"
+    # (eigene Zeile hier, bzw. Server-Pflichthinweise aus #1102).
     js = (Path(__file__).resolve().parents[2] / "ares-desktop/frontend/ares-main-12.js").read_text(encoding="utf-8")
     assert "<b>Netto p.a.</b>" not in js
-    assert "feeNote=(data.fee_basis==='fee_agreement'?' · <b>Netto gem. Vereinbarung</b> (':' · Angenommene Kosten (')" in js
+    netto = [ln for ln in js.splitlines() if "Netto" in ln and "<b>" in ln]
+    assert all("data.fee_basis==='fee_agreement'" in ln for ln in netto), netto
+    assert netto or "data.required_notices" in js
 
 
 def test_incomplete_agreement_stays_gross(sf):

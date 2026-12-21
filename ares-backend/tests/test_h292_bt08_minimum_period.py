@@ -8,6 +8,7 @@ Ergebnis (gewaehlt, verwendet, verfuegbar).
 """
 from __future__ import annotations
 
+import re
 from datetime import date
 
 from core.reason_codes import ReasonCode
@@ -74,5 +75,7 @@ def test_pdf_shows_dash_not_zero_for_suppressed_metrics():
                    years_count=1, positive_years=1)
     table = make_backtest_metrics_table(metrics)
     texts = [c.text for row in table._cellvalues for c in row if hasattr(c, "text")]
-    joined = " ".join(texts)
-    assert joined.count("—") == 7
+    # Platzhalter: «—» bzw. «nicht messbar» (H-294 C294-03, Darstellung #1102),
+    # nie eine Zahl.
+    plain = [re.sub(r"<[^>]+>", "", t).strip() for t in texts]
+    assert sum(t in ("—", "nicht messbar") for t in plain) == 7, plain
