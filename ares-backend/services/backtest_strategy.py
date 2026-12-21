@@ -655,6 +655,28 @@ def _calendar_year_returns(
     return yearly, partial
 
 
+# H-294: hoechstens so viele Kalendertage zwischen zwei Beobachtungen, damit
+# eine Rendite als Tagesrendite gilt (Wochenende plus Feiertage).
+DAILY_MAX_GAP_DAYS = 7
+
+
+def _daily_annualization_check(
+    wealth_path: list[tuple[float, int]], n_returns: int, periods_per_year: int,
+) -> dict:
+    """Annualisierungsbasis der Tagesrenditen. ``status``: "ok" (Abstaende
+    hoechstens DAILY_MAX_GAP_DAYS), "gaps" (groessere Luecke: keine sqrt(252)-
+    Annualisierung) oder "unchecked" (Pfad passt nicht zu den Renditen,
+    nur direkte Aufrufer)."""
+    out = {"periods_per_year": periods_per_year, "max_gap_days": None, "status": "unchecked"}
+    if len(wealth_path) != n_returns + 1 or n_returns < 1:
+        return out
+    labels = [float(label) for label, _v in wealth_path]
+    max_gap = max(round((b - a) * 365.25) for a, b in zip(labels, labels[1:]))
+    out["max_gap_days"] = int(max_gap)
+    out["status"] = "gaps" if max_gap > DAILY_MAX_GAP_DAYS else "ok"
+    return out
+
+
 def compute_metrics_daily(
     wealth_path_rappen: list[tuple[float, int]],
     period_returns_bps: list[int],
@@ -700,6 +722,18 @@ def compute_metrics_daily(
         period_returns_bps, _risk_free_per_period(risk_free_bps, n, periods_per_year), periods_per_year,
     )
 
+    # H-294: Luecken in der gemeinsamen Tagesachse erzeugen Mehrtagesrenditen;
+    # die werden nicht ungeprueft mit sqrt(252) als Tagesrenditen annualisiert.
+    annualization = _daily_annualization_check(wealth_path_rappen, n, periods_per_year)
+    gap_note = None
+    if annualization["status"] == "gaps":
+        vol_bps = sharpe_x100 = None
+        gap_note = (
+            f"Lücken in der Tagesreihe (grösste Lücke {annualization['max_gap_days']} Tage): "
+            "Mehrtagesrenditen sind nicht als Tagesrenditen annualisierbar; Volatilität und "
+            "Sharpe-Ratio werden nicht ausgewiesen."
+        )
+
     # Max-Drawdown über täglichen Pfad
     peak = 0
     max_dd = 0.0
@@ -732,7 +766,7 @@ def compute_metrics_daily(
 
     total_return_bps = int(round((end_value - start_value) / start_value * 10000)) if start_value > 0 else None
 
-    return _measurability_notes({
+    metrics = _measurability_notes({
         "cagr_bps": cagr_bps,
         "vol_bps": vol_bps,
         "sharpe_x100": sharpe_x100,
@@ -749,7 +783,11 @@ def compute_metrics_daily(
         "positive_years": positive,
         "negative_years": negative,
         "partial_periods": partial_periods,
+        "annualization": annualization,
     }, n)
+    if gap_note:
+        metrics["metric_notes"]["vol_bps"] = metrics["metric_notes"]["sharpe_x100"] = gap_note
+    return metrics
 
 
 def compute_drawdown_path_float(wealth_path_rappen: list[tuple[float, int]]) -> list[dict]:
@@ -1093,6 +1131,23 @@ def _finalize_period(
     return result
 
 
+# H-294: Basis des maximalen Verlusts; auf Jahresendwerten heisst er
+# «Jahresend-Drawdown» (nicht «grösster zwischenzeitlicher Verlust»).
+DRAWDOWN_BASIS = {
+    "annual": {
+        "basis": "year_end",
+        "label": "Jahresend-Drawdown",
+        "note": "Maximaler Verlust auf Jahresendwerten; Verluste innerhalb eines Jahres "
+                "sind nicht erfasst und können grösser sein.",
+    },
+    "daily": {
+        "basis": "daily_close",
+        "label": "Maximaler Drawdown (Tageswerte)",
+        "note": "Maximaler Verlust auf täglichen Schlusswerten.",
+    },
+}
+
+
 # BT-05: Methode des Sharpe-Ratio im Ergebnis (App/PDF nennen sie).
 _RISK_FREE_CONTEXT = {
     "risk_free_basis": "historical_liquidity_same_period",
@@ -1305,6 +1360,7 @@ def _run_strategy_backtest(
                 ),
                 "warnings": warnings,
                 "resolution_used": "daily",
+                "drawdown_basis": DRAWDOWN_BASIS["daily"],
                 "fx_converted": fx_meta.get("converted", {}),
                 "return_currency": ref,
                 "return_basis": None,
@@ -1469,6 +1525,7 @@ def _run_strategy_backtest(
         "benchmark_sub_asset_status": sub_benchmark_status,
         "warnings": warnings,
         "resolution_used": "annual",
+        "drawdown_basis": DRAWDOWN_BASIS["annual"],
         "return_currency": ref,
         "return_basis": fx_meta["return_basis"],
         "fx_conversion": {
