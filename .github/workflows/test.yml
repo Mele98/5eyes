@@ -1197,6 +1197,15 @@ jobs:
         run: |
           python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/e2a-flow             --startup-timeout 300 --test-timeout 300 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_e2a_sustainability_flow.py tests/test_livetest_e2b_strategy_blocks.py tests/test_livetest_h11_exclusion_options_unstubbed.py -p no:xdist -rs --tb=short
 
+      # H-299 P5: gespeicherte Nachhaltigkeitspraeferenz nach Speichern und
+      # Neuladen im Fragebogen sichtbar. Playwright Pflicht.
+      - name: Nachhaltigkeitspraeferenz nach Neuladen sichtbar (H-299 P5, Playwright Pflicht)
+        working-directory: ares-backend
+        env:
+          ARES_REQUIRE_PLAYWRIGHT: "1"
+        run: |
+          python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/h299-esg             --startup-timeout 300 --test-timeout 300 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_h299_esg_reload_ui.py -p no:xdist -rs --tb=short
+
       - name: Kernkette CH Berater-Oberflaeche (K2, Playwright Pflicht)
         working-directory: ares-backend
         env:

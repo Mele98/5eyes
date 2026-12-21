@@ -285,13 +285,15 @@ def test_sustainability_flow_a11y_and_real_mandate_switch(server):
         finally:
             browser.close()
 
-    # Mandat A: Zustand vom Server, Frage 1 zuerst, keine Vorauswahl.
+    # Mandat A: Zustand vom Server; H-299 P5: die gespeicherten Antworten sind
+    # eingetragen (ohne Kundenbestaetigung, die gilt nur fuer eine neue Fassung).
+    saved_a = ["sust-q1-yes", "sust-q2-sdg_alignment", "sust-info"]
     assert a_first["visible"] and a_first["state"] == "preference_stated", a_first
-    assert a_first["checked"] == [] and a_first["yesHidden"] is True and a_first["finishHidden"] is True
+    assert a_first["checked"] == saved_a and a_first["yesHidden"] is False and a_first["finishHidden"] is False
     assert a_first["result"] != "none"
     # "Ja" per Tastatur: Folgefragen + Abschluss sichtbar; Ausschluesse
     # ausgegraut mit Grund; Verzicht nur Anlageberatung.
-    assert a_yes["checked"] == ["sust-q1-yes"] and a_yes["yesHidden"] is False and a_yes["finishHidden"] is False
+    assert a_yes["checked"] == saved_a and a_yes["yesHidden"] is False and a_yes["finishHidden"] is False
     assert a_yes["waiver"] is True
     assert len(a_yes["exclusions"]) == 6
     assert all(e["disabled"] and e["describedBy"] and e["reason"] for e in a_yes["exclusions"]), a_yes
@@ -312,14 +314,15 @@ def test_sustainability_flow_a11y_and_real_mandate_switch(server):
     assert set(summary["invalid"]) == {"sust-channel", "sust-confirm"}
     assert focused_after_link == "sust-channel"
     # Speichern in B ueber die Maske; API zeigt denselben Zustand.
-    assert b_saved["state"] == "no_preference" and b_saved["checked"] == []
+    assert b_saved["state"] == "no_preference" and b_saved["checked"] == ["sust-q1-not_relevant"]
     api_b = api("GET", f"/mandates/{mid_b}/sustainability-preferences")[1]
     assert api_b["state"] == "no_preference" and api_b["current"]["capture_channel"] == "phone"
     api_a = api("GET", f"/mandates/{mid_a}/sustainability-preferences")[1]
     assert api_a["current"]["esg_characteristic"] == "sdg_alignment" and len(api_a["history"]) == 1
-    # Zurueck auf A und B: kein Entwurf, Zustand je Mandat.
-    assert a_again["state"] == "preference_stated" and a_again["checked"] == [] and a_again["waiver"] is True
+    # Zurueck auf A und B: kein Entwurf (esg_factors war nur Entwurf), gespeicherter Zustand je Mandat.
+    assert a_again["state"] == "preference_stated" and a_again["checked"] == saved_a and a_again["waiver"] is True
     assert b_again["state"] == "no_preference" and b_again["waiver"] is False
+    assert b_again["checked"] == ["sust-q1-not_relevant"], b_again
     assert not errors, errors
 
 
