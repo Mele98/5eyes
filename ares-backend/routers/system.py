@@ -15,9 +15,11 @@ from models.snapshots import AssetClassAnnualReturn, AssetClassPriceHistory
 from models.users import User
 from services.market_data.annual_returns_backfill import (
     RETURN_BASIS_VALUES,
+    is_completed_year,
     normalize_basis,
     normalize_currency,
 )
+from services.market_data.return_provenance import KNOWN_RETURN_CURRENCIES
 from schemas.review import (
     AuditAnchorExport,
     AuditAnchorVerification,
@@ -573,8 +575,13 @@ def get_annual_returns(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_admin),
 ):
+    # H-292 BT-10: nur Top-Level-Zeilen (sub_asset_class IS NULL). Vorher
+    # landeten Sub-Asset-Zeilen unter demselben Schluessel (asset_class) und
+    # verdeckten je nach Reihenfolge die Top-Level-Zeile in der Admin-Maske,
+    # die nur die fuenf Anlageklassen pflegt.
     rows = (
         db.query(AssetClassAnnualReturn)
+        .filter(AssetClassAnnualReturn.sub_asset_class.is_(None))
         .order_by(AssetClassAnnualReturn.year, AssetClassAnnualReturn.asset_class)
         .all()
     )
@@ -583,7 +590,7 @@ def get_annual_returns(
         result.setdefault(str(row.year), {})[row.asset_class] = {
             'return_bps': row.return_bps,
             'source': row.source or '',
-            # H-292 BT-12: Waehrung und Renditebasis (TR/PR/TR_EST, NULL = unbekannt).
+            # H-292 BT-12: Waehrung und Renditebasis (TR/PR/TR_EST/MODEL_ACCRUAL, NULL = unbekannt).
             'return_currency': row.return_currency,
             'return_basis': row.return_basis,
         }
@@ -685,6 +692,12 @@ def upsert_annual_return(
 ):
     if asset_class not in _VALID_ASSET_CLASSES:
         raise HTTPException(status_code=400, detail=f"Ungültige Anlageklasse: {asset_class}")
+    # H-292 BT-13: Jahresrenditen nur fuer abgeschlossene Kalenderjahre.
+    if not is_completed_year(year):
+        raise HTTPException(
+            status_code=422,
+            detail=f"Jahr {year} ist nicht abgeschlossen; Jahresrenditen nur für volle Kalenderjahre.",
+        )
     if 'return_bps' not in body:
         raise HTTPException(status_code=400, detail="return_bps erforderlich")
     return_bps = int(body['return_bps'])
@@ -708,7 +721,11 @@ def upsert_annual_return(
     raw_currency = body.get('return_currency')
     return_currency = normalize_currency(raw_currency)
     if raw_currency not in (None, '') and return_currency is None:
-        raise HTTPException(status_code=422, detail="return_currency muss ein ISO-3-Währungscode sein.")
+        raise HTTPException(
+            status_code=422,
+            detail="return_currency muss eine bekannte Währung sein (ISO 4217: "
+                   + ", ".join(sorted(KNOWN_RETURN_CURRENCIES)) + ").",
+        )
     raw_basis = body.get('return_basis')
     return_basis = normalize_basis(raw_basis)
     if raw_basis not in (None, '') and return_basis is None:
@@ -717,9 +734,15 @@ def upsert_annual_return(
             detail=f"return_basis muss einer der Werte {sorted(RETURN_BASIS_VALUES)} sein.",
         )
     now = datetime.utcnow().isoformat()
+    # H-292 BT-10: Admin-PUT pflegt nur die Top-Level-Zeile; Sub-Asset-Zeilen
+    # derselben Klasse bleiben unberuehrt.
     existing = (
         db.query(AssetClassAnnualReturn)
-        .filter_by(year=year, asset_class=asset_class)
+        .filter(
+            AssetClassAnnualReturn.year == year,
+            AssetClassAnnualReturn.asset_class == asset_class,
+            AssetClassAnnualReturn.sub_asset_class.is_(None),
+        )
         .first()
     )
     if (
