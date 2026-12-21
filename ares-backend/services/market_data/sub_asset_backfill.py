@@ -18,27 +18,47 @@ Persistenz:
 - asset_class_annual_returns mit sub_asset_class != NULL
 - source-Format: 'backfill:<provider>:<symbol>' bzw.
   'backfill:<provider>:<symbol>+div_estimate_<bps>bps' bei TR-Approximation
+  bzw. 'backfill:<provider>:<symbol>:price_return' bei reiner Kursrendite
+- H-292 BT-12: return_currency = Waehrung des Sub-Assets (Katalog),
+  return_basis = TR (Gesamtrendite-Symbol) | TR_EST (Kursrendite +
+  Dividendenschaetzung) | PR (Kursrendite ohne Dividenden)
 """
 from __future__ import annotations
 
 from datetime import date as Date, datetime
 from decimal import Decimal
-from typing import Iterable, Mapping, Optional
+from typing import TYPE_CHECKING, Iterable, Mapping, Optional
 from uuid import uuid4
 
 from sqlalchemy.orm import Session
 
 from models.snapshots import AssetClassAnnualReturn
-from services.market_data.aggregator import MarketDataAggregator
-from services.market_data.annual_returns_backfill import _year_end_prices, _compute_annual_return_bps
-from services.market_data.base import MarketDataProvider
+from services.market_data.annual_returns_backfill import (
+    _compute_annual_return_bps,
+    _year_end_bars,
+    _year_end_prices,
+    incomplete_year_error,
+    is_completed_year,
+    is_year_end_date,
+    year_end_bar_missing_error,
+)
 from services.market_data.exceptions import MarketDataError
+from services.market_data.return_provenance import (
+    PRICE_RETURN_SOURCE_SUFFIX,
+    RETURN_BASIS_PR,
+    RETURN_BASIS_TR,
+    RETURN_BASIS_TR_EST,
+)
 from services.market_data.symbol_catalog import (
     SUB_ASSET_CATALOG,
     ProviderSymbol,
     SubAssetClass,
     get_sub_asset,
 )
+
+if TYPE_CHECKING:  # nur Typannotationen
+    from services.market_data.aggregator import MarketDataAggregator
+    from services.market_data.base import MarketDataProvider
 
 
 def _provider_by_name(
@@ -118,6 +138,8 @@ def _upsert_sub_asset_return(
     return_bps: int,
     source: str,
     overwrite: bool,
+    return_currency: str | None = None,
+    return_basis: str | None = None,
 ) -> tuple[bool, str]:
     """Schreibt Sub-Asset-Annual-Return-Row.
 
@@ -141,6 +163,8 @@ def _upsert_sub_asset_return(
             return (False, "skipped_exists")
         existing.return_bps = return_bps
         existing.source = source
+        existing.return_currency = return_currency
+        existing.return_basis = return_basis
         existing.updated_at = now
         return (True, "updated")
     db.add(AssetClassAnnualReturn(
@@ -149,6 +173,8 @@ def _upsert_sub_asset_return(
         asset_class=asset_class,
         return_bps=return_bps,
         source=source,
+        return_currency=return_currency,
+        return_basis=return_basis,
         created_at=now,
         updated_at=now,
         sub_asset_class=sub_asset_class,
@@ -187,6 +213,7 @@ def backfill_sub_asset_annual_returns(
     sub_asset_keys: Optional[Iterable[str]] = None,
     overwrite: bool = True,
     dry_run: bool = False,
+    as_of: Optional[Date] = None,
 ) -> dict:
     """Backfillt asset_class_annual_returns fuer Sub-Anlageklassen.
 
@@ -215,6 +242,8 @@ def backfill_sub_asset_annual_returns(
         raise ValueError("from_year > to_year")
     if from_year < 1900 or to_year > 2100:
         raise ValueError("Unrealistischer Zeitraum (erwarte 1900-2100).")
+    # H-292 BT-13: nur abgeschlossene Kalenderjahre (siehe annual_returns_backfill).
+    target_years = [y for y in range(from_year, to_year + 1) if is_completed_year(y, as_of)]
 
     requested_keys = (
         list(sub_asset_keys) if sub_asset_keys is not None
@@ -304,9 +333,17 @@ def backfill_sub_asset_annual_returns(
             ps: _year_end_prices(bars, years_to_fetch)
             for ps, bars in bars_cache.items()
         }
+        year_end_dates: dict[ProviderSymbol, dict[int, Date]] = {
+            ps: {y: bar.date for y, bar in _year_end_bars(bars, years_to_fetch).items()}
+            for ps, bars in bars_cache.items()
+        }
 
+        errors.extend(
+            incomplete_year_error(y, as_of, sub_asset_class=key)
+            for y in range(from_year, to_year + 1) if y not in target_years
+        )
         # Dritte Pass: pro Jahr Return berechnen
-        for year in range(from_year, to_year + 1):
+        for year in target_years:
             chosen = provider_choice_per_year.get(year)
             chosen_prev = provider_choice_per_year.get(year - 1)
             if chosen is None:
@@ -349,6 +386,14 @@ def backfill_sub_asset_annual_returns(
                               f"{chosen.provider}, Symbol {chosen.symbol}).",
                 })
                 continue
+            dates = year_end_dates.get(chosen, {})
+            stale = next(
+                (dates[y] for y in (year - 1, year) if not is_year_end_date(dates[y], y)),
+                None,
+            )
+            if stale is not None:
+                errors.append(year_end_bar_missing_error(stale.year, stale, sub_asset_class=key))
+                continue
             return_bps = _compute_annual_return_bps(price_curr, price_prev)
             if return_bps is None:
                 errors.append({
@@ -374,6 +419,13 @@ def backfill_sub_asset_annual_returns(
             source_label = f"backfill:{chosen.provider}:{chosen.symbol}"
             if tr_adjusted:
                 source_label += f"+div_estimate_{sub_asset.pre_tr_dividend_yield_bps}bps"
+                return_basis = RETURN_BASIS_TR_EST
+            elif chosen.is_total_return:
+                return_basis = RETURN_BASIS_TR
+            else:
+                # BT-12: Kursrendite ohne Dividenden sichtbar kennzeichnen.
+                return_basis = RETURN_BASIS_PR
+                source_label += PRICE_RETURN_SOURCE_SUFFIX
             if dry_run:
                 processed.append({
                     "year": year,
@@ -384,6 +436,8 @@ def backfill_sub_asset_annual_returns(
                     "return_bps": adjusted_bps,
                     "tr_adjusted": tr_adjusted,
                     "source": source_label,
+                    "return_currency": sub_asset.currency,
+                    "return_basis": return_basis,
                     "action": "dry_run",
                     "written": False,
                 })
@@ -396,6 +450,8 @@ def backfill_sub_asset_annual_returns(
                     return_bps=adjusted_bps,
                     source=source_label,
                     overwrite=overwrite,
+                    return_currency=sub_asset.currency,
+                    return_basis=return_basis,
                 )
                 processed.append({
                     "year": year,
@@ -406,6 +462,8 @@ def backfill_sub_asset_annual_returns(
                     "return_bps": adjusted_bps,
                     "tr_adjusted": tr_adjusted,
                     "source": source_label,
+                    "return_currency": sub_asset.currency,
+                    "return_basis": return_basis,
                     "action": action,
                     "written": written,
                 })
