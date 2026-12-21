@@ -17,6 +17,7 @@ Risikoprofil, Building Blocks, Weiteres Vorgehen) folgen in U-P26 PR B-F.
 from __future__ import annotations
 
 from core.customer_terms import (
+    STRESS_RECOVERY_LABEL,
     READONLY_VIEW_MODE, customer_term, decision_footer_label, is_final_document, normalize_mode, short_reference,
 )
 from core.goal_metric_contract import GOAL_STATUS_LEGACY, goal_status_display, goal_status_fields
@@ -2802,9 +2803,8 @@ def _build_stress_replay_flowables(sr: dict, styles: dict) -> list[Any]:
 
 
 def _stress_replay_table(scenarios: list[dict], styles: dict) -> Table:
-    # H-292 BT-15 / D6: Erholungsdauer = Marktwert des Referenzereignisses.
-    from services.backtest_stress import STRESS_RECOVERY_LABEL
-
+    # H-292 BT-15 / D6: Erholungsdauer = Marktwert des Referenzereignisses
+    # (STRESS_RECOVERY_LABEL aus core.customer_terms).
     page_width, _ = PAGE_SIZE
     inner_width = page_width - MARGIN_LEFT - MARGIN_RIGHT
     col_scenario = inner_width * 0.30

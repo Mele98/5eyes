@@ -262,3 +262,10 @@ def draft_headline(mode: str | None, view_reason: str | None = None) -> str | No
         if reason and reason != text:
             return f"{text} · {reason}"
     return text
+
+
+# H-292 BT-15 / Entscheid D6: Die «Erholung» der Stress-Szenarien ist die
+# Erholungsdauer des historischen Marktereignisses aus dem Katalog, nicht die
+# des Kundenportfolios. Eine Bezeichnung fuer Depotcheck-PDF, Beratungsreport
+# und Engine (services/backtest_stress.py).
+STRESS_RECOVERY_LABEL = "Erholungsdauer des Referenzereignisses (Markt)"

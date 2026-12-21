@@ -15,6 +15,7 @@ from typing import Mapping
 
 from sqlalchemy.orm import Session
 
+from core.customer_terms import STRESS_RECOVERY_LABEL  # noqa: F401 -- Re-Export (H-292 BT-15)
 from core.evidence import SCHEME_V1_ASCII, evidence_hash
 from models.allocation import TargetAllocation
 from models.mandates import Mandate
@@ -177,7 +178,7 @@ def _compute_scenario_path(
 # Die Zahl stammt aus dem Szenariokatalog (Markt-Leitindex des Ereignisses),
 # nicht aus dem Portfoliopfad; jede Oberflaeche (App, PDF) nennt sie so.
 STRESS_RECOVERY_BASIS = "reference_event_market"
-STRESS_RECOVERY_LABEL = "Erholungsdauer des Referenzereignisses (Markt)"
+# Bezeichnung: core.customer_terms.STRESS_RECOVERY_LABEL (oben re-exportiert).
 
 
 # DEPOT-E2E-STRESS-001 (Option 1): der Stress-Replay rechnet ausschliesslich

@@ -8,6 +8,7 @@ from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Table, TableStyle
 
 from services.pdf.components.header import _esc
+from core.customer_terms import STRESS_RECOVERY_LABEL
 from core.presentation_rounding import format_bps_as_pct
 from services.pdf.styles import (
     COLOR_BORDER,
@@ -24,7 +25,6 @@ from services.pdf.styles import (
 
 def make_stress_table(scenarios: list) -> Table:
     """Returns Table mit Szenario | Zeitraum | Cumul | MaxDD | Recovery."""
-    from services.backtest_stress import STRESS_RECOVERY_LABEL
 
     # H-292 BT-15 / D6: die Erholungsdauer ist ein Marktwert des
     # Referenzereignisses, kein Portfoliowert -- Kopf als umbrechender Absatz.
