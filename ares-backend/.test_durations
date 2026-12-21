@@ -12492,8 +12492,6 @@
     "tests/test_k1_property_advanced_gate.py::test_rate_check_blocks_only_missing_rates": 0.001,
     "tests/test_k21_position_note_stays_fresh.py::test_note_on_position_keeps_strategy_fresh": 27.298,
     "tests/test_k21_position_note_stays_fresh.py::test_value_change_on_position_still_makes_it_stale": 23.738,
-    "tests/test_k22_soll_label_honest.py::test_chart_uses_the_conditional_label": 0.001,
-    "tests/test_k22_soll_label_honest.py::test_label_says_improved_only_when_soll_ends_above_ist": 0.158,
     "tests/test_k23_backtest_pdf_empty_state.py::test_backtest_with_data_is_unchanged": 0.09,
     "tests/test_k23_backtest_pdf_empty_state.py::test_empty_backtest_never_prints_none": 0.065,
     "tests/test_k23_backtest_pdf_empty_state.py::test_empty_backtest_shows_german_empty_state_with_reason": 0.063,
