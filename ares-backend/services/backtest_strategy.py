@@ -942,6 +942,71 @@ def _build_sub_asset_path_views(
 INDEX_START_VALUE = 100_00
 
 
+# H-292 BT-08 (D4): Kennzahlen (CAGR, Volatilitaet, Sharpe, Drawdown, beste/
+# schlechteste Jahre, Trefferquote) erst ab 5 vollen Kalenderjahren.
+MIN_FULL_YEARS_FOR_METRICS = 5
+_PERIOD_GATED_METRICS = (
+    "cagr_bps", "vol_bps", "sharpe_x100", "max_drawdown_bps", "best_year_bps",
+    "best_year_label", "worst_year_bps", "worst_year_label", "win_rate_x100",
+)
+
+
+def _full_calendar_years_daily(anchor: Date, last: Date) -> int:
+    """Volle Kalenderjahre eines Tagespfads: Jahre, die vom ersten bis zum
+    letzten Handelstag abgedeckt sind (Toleranz fuer Feiertage am Rand)."""
+    return sum(
+        1 for y in range(anchor.year, last.year + 1)
+        if anchor <= Date(y, 1, 10) and last >= Date(y, 12, 20)
+    )
+
+
+def _finalize_period(
+    result: dict,
+    *,
+    full_years: int,
+    available_years: list[int],
+    requested_start_year: int | None,
+    requested_end_year: int | None,
+) -> dict:
+    """BT-08: Zeitraum immer ausweisen (gewaehlt, verwendet, verfuegbar); unter
+    der Mindestdauer keine Kennzahlen (Werte ``None``), typisierter Grund."""
+    result["period"] = {
+        "start_year": result.get("start_year"),
+        "end_year": result.get("end_year"),
+        "requested_start_year": requested_start_year,
+        "requested_end_year": requested_end_year,
+        "available_start_year": available_years[0] if available_years else None,
+        "available_end_year": available_years[-1] if available_years else None,
+        "full_calendar_years": full_years,
+        "min_full_years_for_metrics": MIN_FULL_YEARS_FOR_METRICS,
+    }
+    if full_years >= MIN_FULL_YEARS_FOR_METRICS:
+        result["metrics_status"] = None
+        return result
+    message = (
+        f"Zeitraum zu kurz für Kennzahlen: {full_years} volle Kalenderjahre, mindestens "
+        f"{MIN_FULL_YEARS_FOR_METRICS} sind nötig. Es wird nur der Verlauf gezeigt, ohne "
+        "Rendite p.a., Volatilität, Sharpe-Ratio und Drawdown."
+    )
+    result["metrics_status"] = {
+        "reason_code": ReasonCode.BACKTEST_PERIOD_TOO_SHORT.value,
+        "message": message,
+        "full_calendar_years": full_years,
+        "min_full_years": MIN_FULL_YEARS_FOR_METRICS,
+    }
+    result.setdefault("warnings", []).append(message)
+    for key in ("soll", "benchmark", "benchmark_sub_asset"):
+        view = result.get(key)
+        if not isinstance(view, dict):
+            continue
+        for block in (view, view.get("gross") or {}):
+            for variant in ("rebalanced", "no_rebalance"):
+                metrics = (block.get(variant) or {}).get("metrics")
+                if isinstance(metrics, dict):
+                    metrics.update({k: None for k in _PERIOD_GATED_METRICS})
+    return result
+
+
 def _cost_context(strategy_fee_bps: int, benchmark_fee_bps: int) -> dict:
     """H-292 BT-02 (D2): Kostenbasis je Pfad. Ohne Kosten ist das Ergebnis
     brutto («vor Gebühren»). Mit Kosten sind sie die im Backtest erfassten
@@ -1096,7 +1161,7 @@ def _run_strategy_backtest(
         if anchor is not None and daily_series:
             daily_years = sorted({anchor.year, *(d.year for d, _r in daily_series)})
             benchmark_norm = _normalize_benchmark_weights(benchmark_weights_bps)
-            return {
+            result = {
                 "mandate_id": str(mandate.id),
                 "initial_value_rappen": initial_value,
                 "value_basis": value_basis,
@@ -1143,6 +1208,13 @@ def _run_strategy_backtest(
                     "Währungsrisiko ungesichert."
                 ),
             }
+            return _finalize_period(
+                result,
+                full_years=_full_calendar_years_daily(anchor, daily_series[-1][0]),
+                available_years=daily_years,
+                requested_start_year=start_year,
+                requested_end_year=end_year,
+            )
         warnings.append(
             "Keine ausreichenden täglichen Kursdaten gepflegt — Backtest fällt auf jährliche "
             "Auflösung zurück (Admin > Asset-Class-Prices befüllen)."
@@ -1259,7 +1331,7 @@ def _run_strategy_backtest(
                 "converted_currencies": sub_fx_meta["converted_currencies"],
             }
 
-    return {
+    result = {
         "mandate_id": str(mandate.id),
         "initial_value_rappen": initial_value,
         "value_basis": value_basis,
@@ -1298,6 +1370,13 @@ def _run_strategy_backtest(
             "(soll.gross / benchmark.gross) als Vergleichsbasis verfügbar."
         ),
     }
+    return _finalize_period(
+        result,
+        full_years=len(years_in_range),
+        available_years=available_years_all,
+        requested_start_year=start_year,
+        requested_end_year=end_year,
+    )
 
 
 def run_strategy_backtest(

@@ -630,8 +630,10 @@ def test_daily_maxdd_exceeds_annual_with_intra_year_crash(session_factory):
         mandate = s.query(Mandate).filter(Mandate.id == mid).first()
         annual = run_strategy_backtest(s, mandate, resolution="annual")
         daily = run_strategy_backtest(s, mandate, resolution="daily")
-    a_dd = annual["soll"]["rebalanced"]["metrics"]["max_drawdown_bps"]
-    d_dd = daily["soll"]["rebalanced"]["metrics"]["max_drawdown_bps"]
+    # H-292 BT-08: unter 5 vollen Jahren keine Drawdown-Kennzahl; der
+    # Drawdown-Pfad bleibt (Tagespfad behaelt beim Ausduennen das Minimum).
+    a_dd = -min(p["drawdown_bps"] for p in annual["soll"]["rebalanced"]["drawdown_path_bps"])
+    d_dd = -min(p["drawdown_bps"] for p in daily["soll"]["rebalanced"]["drawdown_path_bps"])
     assert d_dd > a_dd
     # 60% Aktien * -40% ~ -24% intra-year -> deutlich groesser als Annual
     assert d_dd > 2000
@@ -652,7 +654,8 @@ def test_run_strategy_backtest_daily_fallback_when_no_prices(session_factory):
 def test_run_strategy_backtest_daily_with_benchmark(session_factory):
     """Benchmark funktioniert im Daily-Modus (Acceptance #9)."""
     mid = _seed_backtest_fixture(session_factory, with_annual_returns=False)
-    years = [2019, 2020]
+    # H-292 BT-08: Kennzahlen erst ab 5 vollen Kalenderjahren.
+    years = [2015, 2016, 2017, 2018, 2019, 2020]
     ret_bps = {"Aktien": 1500, "Obligationen": 200, "Immobilien": 400,
                "Alternative": 0, "Liquiditaet": 50}
     _seed_daily_prices(session_factory, _flat_year_step_prices(years, ret_bps))

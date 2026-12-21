@@ -114,7 +114,10 @@ def _run(SF, mid, **kw):
 
 
 def _cagr(res, key="soll"):
-    return res[key]["rebalanced"]["metrics"]["cagr_bps"]
+    # Einjahres-Faelle: die Jahresrendite des Pfads (Kennzahlen wie die CAGR
+    # gibt es erst ab 5 vollen Jahren, H-292 BT-08).
+    (ret,) = res[key]["rebalanced"]["annual_returns_bps"]
+    return ret
 
 
 def test_usd_returns_are_converted_into_chf_at_year_end_rates(sf):
