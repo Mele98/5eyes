@@ -379,3 +379,348 @@ def test_ab_section_drops_historical_stress_diff_but_keeps_model_figures(monkeyp
     else:
         assert section["stress_diff"] == [] and NOTE in section["warnings"]
         assert stress_tables == [] and NOTE in notes
+
+
+# ---------------------------------------------------------------------------
+# H-297 A4 (Codex): je Kanal eine Probe mit vorhandenem Datenbestand, direktem
+# Aufruf und unveraendert nutzbarer unabhaengiger Funktion. Der Datenbestand
+# (Foundation-Mandat, Depot-Check-Analyse, Report-Cache) entsteht bei OFFENEM
+# Gate; danach wird gesperrt und jeder Kanal direkt abgefragt.
+# ---------------------------------------------------------------------------
+
+# Schluessel, aus denen sich historische Werte rekonstruieren liessen.
+_HISTORICAL_KEYS = frozenset({
+    "cumulative_return_bps", "max_drawdown_bps", "recovery_months", "annual_breakdown",
+    "a_cumulative_return_bps", "b_cumulative_return_bps", "delta_cumulative_return_bps",
+    "a_max_drawdown_bps", "b_max_drawdown_bps", "delta_max_drawdown_bps",
+    "a_recovery_months", "b_recovery_months", "wealth_path_rappen",
+    "benchmark_wealth_path_rappen", "soll_wealth_path_rappen", "stress_scenarios",
+})
+
+
+# Gleichnamige MODELLwerte (Monte Carlo der Soll-Allokation, nicht historisch);
+# sie bleiben nach Codex unberuehrt und werden unten auf Unveraendertheit geprueft.
+_MODEL_PATHS = frozenset({"$.ausgangslage.key_metrics.max_drawdown_bps"})
+
+
+def _historical_leaks(node, path="$") -> list[str]:
+    leaks = []
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if (key in _HISTORICAL_KEYS and value not in (None, [], {})
+                    and f"{path}.{key}" not in _MODEL_PATHS):
+                leaks.append(f"{path}.{key}")
+            leaks.extend(_historical_leaks(value, f"{path}.{key}"))
+    elif isinstance(node, list):
+        for i, value in enumerate(node):
+            leaks.extend(_historical_leaks(value, f"{path}[{i}]"))
+    elif isinstance(node, str) and "Dotcom" in node:
+        leaks.append(f"{path} (Szenarioname)")
+    return leaks
+
+
+def _strip_volatile(text: str) -> str:
+    return "\n".join(
+        line for line in text.splitlines()
+        if not re.search(r"Generiert|Erstellt am|Audit|Prüfsumme|\d{2}:\d{2}", line)
+    )
+
+
+@pytest.fixture()
+def a4(session_factory, monkeypatch):  # noqa: F811
+    """Datenbestand bei offenem Gate, dann Sperre."""
+    from routers.allocation import create_depot_check_analysis
+    from routers.pdf_reports import _build_anlagestrategie_data, _build_pdf_context
+    from services import depot_snapshot as ds
+    from services.advisory_report import compute_advisory_report
+    from services.advisory_report_cache import cached_compute_advisory_report, clear_all
+    from services.pdf.reportlab_renderer import ReportLabRenderer
+    from tests.test_depot_e2e_snapshot_identity import FX, NOW
+
+    monkeypatch.setattr(config.settings, "aggregator_cache_enabled", True)
+    monkeypatch.setattr(config.settings, "backtest_customer_release", True)
+    clear_all()
+    session = session_factory()
+    mandate, advisor = _seed_with_holdings(session)
+    snapshot = ds.build_depot_snapshot(session, mandate, as_of=__import__("datetime").date.today(), fx_source=FX)
+    ds.persist_depot_snapshot(session, snapshot, mandate=mandate, created_by=advisor.id, created_at=NOW)
+    session.commit()
+    analysis = create_depot_check_analysis(mandate.id, snapshot["snapshot_id"], _request(),
+                                           db=session, current_user=advisor)
+
+    def anlagestrategie_text():
+        ctx = _build_pdf_context(mandate, advisor, session, document="Anlagestrategie")
+        return _pdf_text(ReportLabRenderer().render_anlagestrategie(
+            ctx, _build_anlagestrategie_data(mandate, session)))
+
+    open_state = {
+        "cached": cached_compute_advisory_report(session, mandate, advisor=advisor),
+        "report": compute_advisory_report(session, mandate, advisor=advisor),
+        "anlagestrategie": anlagestrategie_text(),
+        "analysis": analysis,
+    }
+    assert open_state["cached"]["stress_replay"]["scenarios"], "Positivkontrolle: Cache mit Stresszahlen"
+    assert analysis["inputs"]["stress"]["scenarios"], "Positivkontrolle: gebundene Stresszahlen"
+    monkeypatch.setattr(config.settings, "backtest_customer_release", False)
+    yield SimpleNamespace(session=session, mandate=mandate, advisor=advisor, open=open_state,
+                          anlagestrategie_text=anlagestrategie_text, factory=session_factory)
+    session.close()
+    clear_all()
+
+
+@pytest.mark.timeout(600)
+def test_a4_classic_portal_conversation_and_direct_api(a4):
+    """Classic/Portal/Gespraech + direkte API: keine historischen Pfade,
+    Stresszahlen, Vergleiche oder alten Cachewerte; typisierter Status ohne Zahl."""
+    from routers import allocation
+    from services.advisory_report import compute_advisory_report
+    from services.advisory_report_cache import cached_compute_advisory_report
+
+    s, m, adv = a4.session, a4.mandate, a4.advisor
+    # Direkte Aufrufe der Routenfunktionen (ohne HTTP-Schicht).
+    for call in (
+        lambda: allocation.get_strategy_backtest(m.id, db=s, current_user=adv),
+        lambda: allocation.get_backtest_stress_replays(m.id, db=s, current_user=adv),
+        lambda: allocation.get_backtest_ab(m.id, "a", "b", db=s, current_user=adv),
+        lambda: allocation.get_depot_snapshot_stress_replays(m.id, "x", db=s, current_user=adv),
+    ):
+        with pytest.raises(DomainError) as exc:
+            call()
+        assert exc.value.status_code == 409
+        assert exc.value.detail == {"reason_code": CODE, "message": MESSAGE}
+    # Alter Cachewert (bei offenem Gate befuellt) wird nach dem Sperren nicht ausgeliefert.
+    cached = cached_compute_advisory_report(s, m, advisor=adv)
+    portal = compute_advisory_report(s, m, client_facing=True)
+    stored = allocation.get_depot_check(m.id, analysis_snapshot_id=a4.open["analysis"]["analysis_snapshot_id"],
+                                        db=s, current_user=adv)
+    for name, payload in (("cache", cached), ("portal", portal), ("depot-check-json", stored)):
+        assert _historical_leaks(payload) == [], (name, _historical_leaks(payload))
+    for sr in (cached["stress_replay"], portal["stress_replay"], stored["inputs"]["stress"]):
+        assert sr["reason_code"] == CODE and sr["release_withheld"] is True and sr["note"] == NOTE
+    # Unabhaengige Funktion unveraendert: Zielrechnung (Monte Carlo) bleibt.
+    assert cached["goal_based_investing"] == a4.open["report"]["goal_based_investing"]
+    assert cached["ausgangslage"]["key_metrics"] == a4.open["report"]["ausgangslage"]["key_metrics"]
+    # Die gebundene Analyse selbst bleibt unveraendert (nur die Antwort ersetzt).
+    from services import depot_check_snapshot as dca
+    again = dca.load_depot_check_analysis(s, m, a4.open["analysis"]["analysis_snapshot_id"])
+    assert again["inputs"]["stress"]["scenarios"] == a4.open["analysis"]["inputs"]["stress"]["scenarios"]
+
+
+@pytest.mark.timeout(600)
+def test_a4_backtest_pdf_blocks_before_rendering(a4, monkeypatch):
+    """Eigenstaendiges Backtest-PDF: Sperre vor Datenbau und Rendering, kein PDF
+    aus Cache oder frueherer Ansicht, nichts archiviert."""
+    import routers.pdf_reports as pdf_reports
+    from models.review import ContractDocument
+    from services.pdf.reportlab_renderer import ReportLabRenderer
+
+    calls = []
+    monkeypatch.setattr(pdf_reports, "_build_backtest_data", lambda *a, **k: calls.append("data"))
+    monkeypatch.setattr(ReportLabRenderer, "render_backtest", lambda *a, **k: calls.append("render"))
+    before = a4.session.query(ContractDocument).count()
+    with pytest.raises(DomainError) as exc:
+        pdf_reports.get_backtest_pdf(a4.mandate.id, db=a4.session, current_user=a4.advisor)
+    assert exc.value.detail["reason_code"] == CODE
+    assert calls == [] and a4.session.query(ContractDocument).count() == before
+
+
+@pytest.mark.timeout(600)
+def test_a4_depotcheck_pdf_sections_unavailable_rest_usable(a4):
+    """Depotcheck-PDF: Benchmark-/Stresssektion «nicht verfuegbar», keine
+    Ersatznull/Erholungsdauer; unabhaengige Teile bleiben."""
+    from routers.pdf_reports import get_depotcheck_pdf
+
+    text = _pdf_text(get_depotcheck_pdf(
+        a4.mandate.id, _request(), analysis_snapshot_id=a4.open["analysis"]["analysis_snapshot_id"],
+        db=a4.session, current_user=a4.advisor,
+    ).body)
+    for start in ("HISTORISCHE STRESS-SZENARIEN", "\nPerformancevergleich\n"):
+        sec = _between(text, start, "Seite ")
+        assert NOTE in " ".join(sec.split()), sec
+        _no_percent_figure(sec)
+        assert not re.search(r"\d+\s*(Monate|Mt\.)", sec), sec
+    assert "Hausmatrix" not in _between(text, "\nPerformancevergleich\n", "Seite ")
+    for usable in ("Risikoanalyse", "Kosten und Gebühren", "Diversifikation und Klumpenrisiken"):
+        assert usable in text, usable
+
+
+@pytest.mark.timeout(600)
+def test_a4_advisory_and_strategy_pdf_keep_independent_goal_calculation(a4):
+    """Beratungs- und Anlagestrategie-PDF: eingebettete Replay-/Vergleichs-
+    abschnitte gesperrt; Zielrechnung und Modellwerte bleiben unveraendert."""
+    from services.advisory_report import compute_advisory_report
+    from services.pdf.documents.advisory_report import render_advisory_report_pdf
+
+    closed = compute_advisory_report(a4.session, a4.mandate, advisor=a4.advisor)
+    # Direkter Aufruf des Druckeinstiegs (derselbe Aggregator wie die App).
+    pdf = render_advisory_report_pdf(a4.session, a4.mandate, a4.advisor)
+    assert pdf is not None, "Beratungsbericht-PDF nicht erzeugt"
+    ar = _pdf_text(pdf)
+    sec = _between(ar, "Sektion 17\nHistorische Stress-Szenarien", "Sektion 18")
+    assert NOTE in " ".join(sec.split()) and "Dotcom" not in ar
+    _no_percent_figure(sec)
+    assert closed["goal_based_investing"] == a4.open["report"]["goal_based_investing"]
+    assert closed["performance_attribution"] == a4.open["report"]["performance_attribution"]
+    # Anlagestrategie-PDF: kein historischer Renderer, gate-unabhaengig identisch.
+    closed_text = a4.anlagestrategie_text()
+    assert _strip_volatile(closed_text) == _strip_volatile(a4.open["anlagestrategie"])
+    assert NOTE not in closed_text and "Dotcom" not in closed_text
+
+
+@pytest.mark.timeout(600)
+def test_a4_reporting_app_same_status_no_reconstructable_fields(a4):
+    """Reporting-App: API, Deep-Link und Berichtsvorschau lesen denselben
+    Payload (einziger Datenabruf ``/advisory-report``); er enthaelt keine
+    rekonstruierbaren historischen Felder."""
+    from routers.allocation import get_advisory_report
+
+    payload = get_advisory_report(a4.mandate.id, db=a4.session, current_user=a4.advisor)
+    assert _historical_leaks(payload) == []
+    assert payload["stress_replay"]["reason_code"] == CODE
+    assert set(payload) >= {"stress_replay", "ab_backtest"}  # Schema der App unveraendert
+    src = BACKEND_ROOT.parent / "ares-desktop" / "frontend" / "reporting" / "src"
+    offenders = [
+        p.relative_to(src).as_posix() for p in src.rglob("*.ts*")
+        if "generated" not in p.parts and "test" not in p.parts
+        and re.search(r"/backtest/|stress-replays|reports/backtest", p.read_text(encoding="utf-8"))
+    ]
+    assert offenders == [], f"Reporting-App ruft historische Endpunkte direkt: {offenders}"
+
+
+@pytest.mark.timeout(600)
+def test_a4_export_handoff_print_signature_archive_follow_the_same_rule(a4, monkeypatch):
+    """Export/Weitergabe/Archiv: ein vor der Sperre archivierter Beleg (Backtest-
+    PDF, abgelegt wie die Archivfassung von #1105: «Sonstiges»/«Strategie-
+    Backtest») wird ueber das Dokumentarchiv byte-gleich und klar datiert
+    ausgeliefert; eine Neuausgabe als aktueller Vergleich gibt es nicht, und
+    gesperrte Aufrufe legen nichts Neues ab. Druck/Signatur/Weitergabe:
+    kein Pfad ausserhalb von CHANNELS erreicht die historischen Rechner."""
+    import base64
+    import hashlib
+
+    from main import app
+    from models.review import ContractDocument
+    from routers.pdf_reports import get_backtest_pdf
+
+    s, m, adv = a4.session, a4.mandate, a4.advisor
+    # Vorhandener historischer Beleg (bei offenem Gate erzeugt, dann archiviert).
+    monkeypatch.setattr(config.settings, "backtest_customer_release", True)
+    old_pdf = get_backtest_pdf(m.id, db=s, current_user=adv).body
+    assert old_pdf[:4] == b"%PDF", "Positivkontrolle: Beleg bei offenem Gate erzeugt"
+    monkeypatch.setattr(config.settings, "backtest_customer_release", False)
+    s.add(ContractDocument(
+        id="h294-archiv-bt", mandate_id=m.id, tenant_id=getattr(m, "tenant_id", None),
+        document_type="Sonstiges", title="Strategie-Backtest", status="Final",
+        pdf_base64=base64.b64encode(old_pdf).decode("ascii"),
+        checksum_sha256=hashlib.sha256(old_pdf).hexdigest(),
+        pdf_generated_at="2026-12-01T10:00:00+00:00", version=1, created_by=adv.id,
+        created_at="2026-12-01T10:00:00+00:00", updated_at="2026-12-01T10:00:00+00:00",
+    ))
+    s.commit()
+    docs_before = s.query(ContractDocument).filter(ContractDocument.mandate_id == m.id).count()
+
+    client, noop = _api_client(a4.factory, adv)
+    monkeypatch.setattr(app.router, "lifespan_context", noop)
+    try:
+        with client:
+            archived = client.get(f"/mandates/{m.id}/documents/h294-archiv-bt/pdf")
+            reissue = client.get(f"/mandates/{m.id}/reports/backtest.pdf")
+            report_json = client.get(f"/mandates/{m.id}/advisory-report")
+    finally:
+        app.dependency_overrides.clear()
+
+    # Historischer Beleg unveraendert und klar datiert (kein aktueller Vergleich).
+    assert archived.status_code == 200, archived.text[:300]
+    assert archived.content == old_pdf
+    assert archived.headers["X-Ares-Archive-Copy"] == "true"
+    assert archived.headers["X-Ares-Archived-On"] == "2026-12-01"
+    assert "Archivexemplar_2026-12-01" in archived.headers["Content-Disposition"]
+    # Neuausgabe aus aktuellen Daten gesperrt, typisiert, ohne Zahl.
+    assert reissue.status_code == 409
+    assert reissue.json()["detail"] == {"reason_code": CODE, "message": MESSAGE}
+    # JSON-Export (Berichtsdaten) ohne rekonstruierbare historische Felder.
+    assert report_json.status_code == 200 and _historical_leaks(report_json.json()) == []
+    # Gesperrte Aufrufe legen kein neues Kundendokument ab.
+    assert s.query(ContractDocument).filter(ContractDocument.mandate_id == m.id).count() == docs_before
+
+    sites, _ = _call_sites()
+    reaching = {f for f, _fn, _c in sites}
+    for path in ("services/document_archive.py", "services/portfolio_handoff.py",
+                 "routers/portfolio_handoff.py", "routers/onsite_signature.py",
+                 "routers/client_portal.py", "routers/review.py", "services/data_export.py"):
+        assert path not in reaching, path
+
+
+_OPT_STRESS = {"financial_crisis_2008": {"end_wealth_rappen": 81_000_000,
+                                         "max_drawdown_bps": 3_800,
+                                         "cumulative_return_bps": -1_900}}
+
+
+@pytest.mark.timeout(600)
+def test_a4_advisor_optimizer_stress_panel_follows_the_gate(a4, monkeypatch):
+    """Classic/Gespraech, Beraterpanel «Stress-Tests (historisch)»: die
+    gespeicherten Krisen-Szenarien des Solvers (Finanzkrise 2008 usw.) sind
+    nach Codex Stresskennzahlen mit historischem Etikett. Gesperrt: weder die
+    Strategie-Antwort (direkter Aufruf ueber HTTP) noch die Rohfelder der
+    Allokation/Solver-Laeufe liefern sie; die Allokation selbst bleibt
+    unveraendert nutzbar, der Datenbestand wird nicht angetastet."""
+    import json
+
+    from sqlalchemy import text
+
+    from main import app
+
+    s, m = a4.session, a4.mandate
+    raw = json.dumps(_OPT_STRESS)
+    # Vorhandener Datenbestand: gespeicherte Solver-Stresswerte an der Allokation.
+    s.execute(text("UPDATE target_allocations SET stress_evaluations_json = :v WHERE mandate_id = :m"),
+              {"v": raw, "m": m.id})
+    s.commit()
+
+    client, noop = _api_client(a4.factory, a4.advisor)
+    monkeypatch.setattr(app.router, "lifespan_context", noop)
+
+    def fetch():
+        out = {}
+        with client:
+            for name, url in (("payload", "target-allocation/current/payload"),
+                              ("current", "target-allocation/current"),
+                              ("runs", "optimizer-runs")):
+                resp = client.get(f"/mandates/{m.id}/{url}")
+                assert resp.status_code == 200, (name, resp.text[:400])
+                out[name] = resp.json()
+        return out
+
+    try:
+        closed_all = fetch()
+        monkeypatch.setattr(config.settings, "backtest_customer_release", True)
+        opened_all = fetch()
+        monkeypatch.setattr(config.settings, "backtest_customer_release", False)
+    finally:
+        app.dependency_overrides.clear()
+    closed, opened = closed_all["payload"], opened_all["payload"]
+
+    # Gate auf: Kontrolle zeigt die Zahlen.
+    assert opened["stress_evaluations"] == _OPT_STRESS
+    assert json.loads(opened["target_allocation"]["stress_evaluations_json"]) == _OPT_STRESS
+    # Gate zu: keine Zahl, kein Rohfeld, kein Szenarioname.
+    assert closed["stress_evaluations"] is None
+    assert closed["target_allocation"]["stress_evaluations_json"] is None
+    for name in ("financial_crisis_2008", "great_depression_1929", "covid_inflation"):
+        for channel, body in closed_all.items():
+            assert name not in json.dumps(body, ensure_ascii=False), (channel, name)
+    assert "financial_crisis_2008" in json.dumps(opened_all["current"])
+    assert opened_all["runs"] and "Stress '" in json.dumps(opened_all["runs"], ensure_ascii=False)
+    assert len(closed_all["runs"]) == len(opened_all["runs"])
+    # Begruendung: nur die Solver-Stresszeilen fehlen, alles andere bleibt.
+    stress_lines = [r for r in opened["reasoning"] if r.startswith("Stress '")]
+    assert stress_lines, "Positivkontrolle: Solver-Begruendung mit Stresszeilen"
+    assert closed["reasoning"] == [r for r in opened["reasoning"] if r not in stress_lines]
+    # Unabhaengige Funktion unveraendert: Allokation und Zielrechnung identisch.
+    for key in ("buckets", "sub_allocations", "goal_analysis", "monte_carlo"):
+        assert closed.get(key) == opened.get(key), key
+    # Datenbestand unveraendert (nur die Antwort ersetzt).
+    stored = s.execute(text("SELECT stress_evaluations_json FROM target_allocations WHERE mandate_id = :m"),
+                       {"m": m.id}).scalars().all()
+    assert stored and all(v == raw for v in stored)
+

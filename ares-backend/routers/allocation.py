@@ -229,7 +229,7 @@ def get_current_allocation(
         active_publication_state(db, mandate, deep=False), ta.id,
     )
     _attach_decision_envelope(db, mandate, ta)
-    return ta
+    return _withhold_solver_stress(ta, TargetAllocationResponse)
 
 
 @router.get("/mandates/{mandate_id}/target-allocation/current/analysis-integrity")
@@ -284,7 +284,7 @@ def list_optimizer_runs(
     runs = db.query(OptimizerRun).filter(
         OptimizerRun.mandate_id == mandate_id,
     ).order_by(OptimizerRun.run_at.desc()).offset(offset).limit(limit).all()
-    return runs
+    return [_withhold_solver_stress(run, OptimizerRunResponse) for run in runs]
 
 
 @router.get("/mandates/{mandate_id}/target-allocation/current/payload",
@@ -356,7 +356,9 @@ def get_current_allocation_payload(
             payload, evaluate_mandate_safely(db, mandate, assessment),
         )
         # CMA-CURRENCY-GUARD-001 (zuletzt = zuoberst im Reasoning, blockierend).
-        return attach_cma_currency_guard(db, mandate, payload)
+        return _withhold_solver_stress(
+            attach_cma_currency_guard(db, mandate, payload), TargetAllocationGenerateResponse,
+        )
     except ValueError as exc:
         # Invalid legacy/raw position semantics and persisted-context integrity
         # failures are repairable domain conflicts, not opaque server errors.
@@ -551,7 +553,7 @@ def create_target_allocation(
     # CCX-P4: eine manuelle Allokation ist ein Entwurf; kundenwirksam wird sie
     # nur ueber denselben Publish-Gate (POST /allocation-publication).
     ta.publication_status = PUBLICATION_STATUS_DRAFT
-    return ta
+    return _withhold_solver_stress(ta, TargetAllocationResponse)
 
 
 @router.get("/house-matrix/{score}", response_model=HouseMatrixResponse)
@@ -1080,7 +1082,7 @@ def generate_target_allocation_endpoint(
         invalidate_advisory_cache(mandate_id)
         # CCX-P4: eine neu generierte Allokation ist ein Entwurf (nie aktiv).
         result["target_allocation"].publication_status = PUBLICATION_STATUS_DRAFT
-        return result
+        return _withhold_solver_stress(result, TargetAllocationGenerateResponse)
 
 
 # ---------------------------------------------------------------------------
@@ -1300,7 +1302,7 @@ def get_published_allocation(
         raise DomainError(ReasonCode.CCX_ALLOCATION_NOT_PUBLISHABLE,
                           "Die publizierte Soll-Allokation ist nicht mehr vorhanden.", http_status=409)
     ta.publication_status = state.status
-    return ta
+    return _withhold_solver_stress(ta, TargetAllocationResponse)
 
 
 @router.post("/mandates/{mandate_id}/target-allocation/sensitivity",
@@ -2393,7 +2395,7 @@ def create_depot_check_analysis(
             client_id=getattr(mandate, "client_id", None),
             ip_address=_extract_client_ip(request))
         db.commit()
-    return {**public_depot_check_payload(analysis), "created": created}
+    return {**_withhold_bound_stress(public_depot_check_payload(analysis)), "created": created}
 
 
 def _verified_depot_snapshot_or_http(db: Session, mandate: Mandate, snapshot_id: str) -> dict:
@@ -2429,7 +2431,59 @@ def _stored_depot_check_or_http(db: Session, mandate: Mandate, analysis_snapshot
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except DepotSnapshotIntegrityError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    return public_depot_check_payload(analysis)
+    return _withhold_bound_stress(public_depot_check_payload(analysis))
+
+
+def _withhold_bound_stress(payload: dict) -> dict:
+    """H-294/H-297 A4: gespeicherte Stresszahlen eines Depot-Checks gehen nur
+    nach Kundenfreigabe hinaus; der Snapshot selbst (Hash-Bindung) bleibt
+    unveraendert, ersetzt wird nur die Antwort."""
+    inputs = payload.get("inputs")
+    if backtest_customer_release() or not isinstance(inputs, dict) or "stress" not in inputs:
+        return payload
+    return {**payload, "inputs": {**inputs, "stress": backtest_withheld(scenarios=[])}}
+
+
+# H-297 A4 (Codex): die Krisen-Szenarien des Solvers (optimizer/stress_scenarios.py,
+# Beraterpanel «Stress-Tests (historisch)», Begruendungszeilen «Stress '...'»)
+# sind Stresskennzahlen mit historischem Etikett. Ohne Kundenfreigabe liefern
+# die Strategie-Antworten weder Werte noch Zeilen; gespeichert bleibt alles.
+_SOLVER_STRESS_LINE = ("Stress '", "Stress-Auswertung")
+
+
+def _without_solver_stress_lines(value):
+    if isinstance(value, list):
+        return [_without_solver_stress_lines(v) for v in value
+                if not (isinstance(v, str) and v.startswith(_SOLVER_STRESS_LINE))]
+    if isinstance(value, dict):
+        return {k: _without_solver_stress_lines(v) for k, v in value.items()}
+    return value
+
+
+def _without_solver_stress_json(raw):
+    try:
+        parsed = json.loads(raw) if raw else None
+    except (TypeError, ValueError):
+        return raw
+    cleaned = _without_solver_stress_lines(parsed)
+    return raw if cleaned == parsed else json.dumps(cleaned, ensure_ascii=False)
+
+
+def _withhold_solver_stress(obj, model):
+    """Antwort (ORM-Zeile oder Payload) ohne Solver-Stress, solange gesperrt."""
+    if obj is None or backtest_customer_release():
+        return obj
+    if model is TargetAllocationGenerateResponse:
+        return {
+            **obj, "stress_evaluations": None,
+            "reasoning": _without_solver_stress_lines(list(obj.get("reasoning") or [])),
+            "target_allocation": _withhold_solver_stress(obj.get("target_allocation"), TargetAllocationResponse),
+        }
+    resp = model.model_validate(obj)
+    field = "optimizer_reasoning_json" if model is TargetAllocationResponse else "reasoning_json"
+    return resp.model_copy(update={
+        "stress_evaluations_json": None, field: _without_solver_stress_json(getattr(resp, field)),
+    })
 
 
 @router.get("/mandates/{mandate_id}/depot-snapshots/{snapshot_id}/stress-replays")
