@@ -3638,6 +3638,61 @@ def ensure_product_evidence_tenant_triggers(target_engine: Engine) -> None:
             connection.execute(text(SQLITE_SNAPSHOT_BINDING_TRIGGER))
 
 
+# H-292 BT-11: logischer Schluessel einer Jahresrendite ist
+# (year, asset_class, sub_asset_class), NULL-sicher (Top-Level = NULL).
+# Ersetzt den veralteten SQLite-Index uq_acr_year_class (year, asset_class),
+# der jede Sub-Asset-Zeile neben der Top-Level-Zeile ablehnte. Das Modell
+# (models.snapshots.AssetClassAnnualReturn) und Alembic f1d6b3a8c2e5 nutzen
+# denselben Namen und Ausdruck.
+ANNUAL_RETURN_KEY_INDEX = "uq_acr_year_class_sub"
+ANNUAL_RETURN_KEY_EXPRESSION = "year, asset_class, COALESCE(sub_asset_class, '')"
+
+
+class AnnualReturnKeyDuplicates(RuntimeError):
+    """H-292 BT-11: doppelte Jahresrenditen unter dem logischen Schluessel
+    (year, asset_class, sub_asset_class). Keine stille Gewinnerwahl: der
+    Bestand bleibt unveraendert, die Liste nennt die Zeilen zur manuellen
+    Bereinigung."""
+
+
+def _annual_return_key_duplicates(conn) -> list[tuple]:
+    return [
+        tuple(row)
+        for row in conn.execute(text(
+            "SELECT year, asset_class, sub_asset_class, COUNT(*) AS n, "
+            "GROUP_CONCAT(id) AS ids FROM asset_class_annual_returns "
+            "GROUP BY year, asset_class, COALESCE(sub_asset_class, '') "
+            "HAVING COUNT(*) > 1 ORDER BY year, asset_class"
+        ))
+    ]
+
+
+def _migrate_annual_return_key_index(conn) -> None:
+    """SQLite: alten 2-Spalten-Index ersetzen (idempotent, ohne Datenverlust).
+
+    Vorher wird der Bestand unter dem neuen Schluessel inventarisiert; gibt es
+    Duplikate, bleibt alles unveraendert (alter Index inklusive) und der Start
+    bricht mit der Liste ab -- wie bei den Current-Anker-Indizes.
+    """
+    present = set(conn.execute(text(
+        "SELECT name FROM sqlite_master WHERE type = 'index' "
+        "AND tbl_name = 'asset_class_annual_returns'"
+    )).scalars())
+    if ANNUAL_RETURN_KEY_INDEX in present and "uq_acr_year_class" not in present:
+        return
+    duplicates = _annual_return_key_duplicates(conn)
+    if duplicates:
+        raise AnnualReturnKeyDuplicates(
+            "asset_class_annual_returns: doppelte Zeilen unter (year, asset_class, "
+            f"sub_asset_class), Index nicht umgestellt: {duplicates}"
+        )
+    conn.execute(text("DROP INDEX IF EXISTS uq_acr_year_class"))
+    conn.execute(text(
+        f"CREATE UNIQUE INDEX IF NOT EXISTS {ANNUAL_RETURN_KEY_INDEX} "
+        f"ON asset_class_annual_returns({ANNUAL_RETURN_KEY_EXPRESSION})"
+    ))
+
+
 def ensure_snapshot_tables(target_engine: Engine | None = None) -> None:
     with _resolve_engine(target_engine).begin() as conn:
         conn.execute(text("""
@@ -3686,10 +3741,10 @@ def ensure_snapshot_tables(target_engine: Engine | None = None) -> None:
                 updated_at TEXT NOT NULL
             )
         """))
-        conn.execute(text("""
-            CREATE UNIQUE INDEX IF NOT EXISTS uq_acr_year_class
-            ON asset_class_annual_returns(year, asset_class)
-        """))
+        # H-292 BT-11 (RETURN-SCHEMA-001): der alte Index uq_acr_year_class
+        # (year, asset_class) lehnte jede Sub-Asset-Zeile eines Jahres mit
+        # Top-Level-Zeile ab. Ersetzt durch den NULL-sicheren 3-Spalten-Schluessel.
+        _migrate_annual_return_key_index(conn)
         # Sprint U-P19: tägliche EOD-Serie je Asset-Klasse (Daily-Backtest)
         # U-P19b: + currency (native Notierungswährung der Proxy-Bar)
         conn.execute(text("""

@@ -18,6 +18,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, relationship
 from sqlalchemy.sql.dml import UpdateBase
 from database import (
+    ANNUAL_RETURN_KEY_INDEX,
     ADVISORY_TENANT_BOUNDARY_COLUMNS,
     ALLOCATION_PUBLICATION_SQLITE_TENANT_GUARDS,
     ALLOCATION_PUBLICATION_SQLITE_TRIGGERS,
@@ -71,6 +72,17 @@ class StrategySnapshot(Base):
 
 class AssetClassAnnualReturn(Base):
     __tablename__ = "asset_class_annual_returns"
+    # H-292 BT-11: NULL-sicherer logischer Schluessel, siehe
+    # database.ANNUAL_RETURN_KEY_INDEX.
+    __table_args__ = (
+        Index(
+            ANNUAL_RETURN_KEY_INDEX,
+            "year",
+            "asset_class",
+            text("COALESCE(sub_asset_class, '')"),
+            unique=True,
+        ),
+    )
     id = Column(String, primary_key=True)
     year = Column(Integer, nullable=False)
     asset_class = Column(String, nullable=False)
