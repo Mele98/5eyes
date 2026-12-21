@@ -319,7 +319,6 @@
     "toggleAaProjectionDetails",
     "toggleAdminPasswordReset",
     "toggleAdminUserEdit",
-    "toggleAllocationTableGroup",
     "toggleBausteinSelection",
     "toggleInstitutionalVoluntaryQuestionnaire",
     "toggleKeManualDetails",

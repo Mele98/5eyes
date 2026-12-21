@@ -9361,8 +9361,8 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/aa-chart.js",
-      "sha256": "72bc9d945298357116beaf78ddb25b6e4a92158ac09e020baec5625a7d6cf482",
-      "size_bytes": 22673
+      "sha256": "eaaee3ab88f7dc579e1fde3f282add06cf1c602c7f4e4e0c5c89c7a1cdef1bcb",
+      "size_bytes": 22608
     },
     {
       "kind": "js",
@@ -16073,31 +16073,31 @@
     },
     {
       "declaration": "function",
-      "line": 339,
+      "line": 338,
       "name": "aaSharpeApply",
       "source": "aa-chart.js"
     },
     {
       "declaration": "function",
-      "line": 334,
+      "line": 333,
       "name": "aaSharpeLabel",
       "source": "aa-chart.js"
     },
     {
       "declaration": "function",
-      "line": 329,
+      "line": 328,
       "name": "aaSharpeNote",
       "source": "aa-chart.js"
     },
     {
       "declaration": "function",
-      "line": 325,
+      "line": 324,
       "name": "aaSharpeRate",
       "source": "aa-chart.js"
     },
     {
       "declaration": "function",
-      "line": 320,
+      "line": 319,
       "name": "aaSharpeRatio",
       "source": "aa-chart.js"
     },
@@ -16133,7 +16133,7 @@
     },
     {
       "declaration": "var",
-      "line": 343,
+      "line": 342,
       "name": "show",
       "source": "aa-chart.js"
     },

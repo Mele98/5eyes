@@ -291,15 +291,14 @@ function aaChartBandHtml(band,bps,label){
     +'<span class="aa-band-track"><span class="aa-band-range" style="left:'+(mn/100)+'%;width:'+Math.max(0.6,(mx-mn)/100)+'%"></span>'
     +'<span class="aa-band-mark" style="left:'+(t/100)+'%"></span></span><span class="aa-band-txt">'+aaChartEsc(txt)+'</span></span>';
 }
-// SOLL-Quoten-Liste: gleiche Sortierung/Rundung wie die Torte, Unterklassen
-// aufklappbar (Zustand allocationSuballocExpanded, Klick wie bisher). Farbfeld
-// der Unterklasse = ihr Segment im Aussenring (Hover markiert es).
+// SOLL-Quoten: Sortierung/Rundung wie die Torte; Unterklassen aufklappen nur
+// ueber data-allocation-group + Listener auf #at (H-292: ein x-click schaltete
+// doppelt um). Farbfeld der Unterklasse = ihr Segment im Aussenring.
 function aaChartQuotaHtml(items){
   var rows=aaChartPrepare(items,true);
   var html=rows.map(function(r,i){
     var n=r.subs.length,gk=String(r.groupKey||r.name);
-    var head='<button type="button" class="aa-q-row" data-aa-row="'+i+'"'+(n?(' data-allocation-group="'+aaChartEsc(encodeURIComponent(gk))+'" aria-expanded="'+(r.expanded?'true':'false')
-      +'" x-click="$stop();'+xCall('toggleAllocationTableGroup',gk)+'"'):' aria-disabled="true"')
+    var head='<button type="button" class="aa-q-row" data-aa-row="'+i+'"'+(n?(' data-allocation-group="'+aaChartEsc(encodeURIComponent(gk))+'" aria-expanded="'+(r.expanded?'true':'false')+'"'):' aria-disabled="true"')
       +' style="--aa-c:'+aaChartEsc(r.cssColor||r.color)+'"><span class="aa-q-sw" aria-hidden="true"></span>'
       +'<span class="aa-q-main"><span class="aa-q-name">'+aaChartEsc(r.name)+'</span>'
       +(n?'<span class="aa-q-meta">'+n+(n===1?' Subanlageklasse':' Subanlageklassen')+' · Aussenring der Torte</span>':'')+'</span>'

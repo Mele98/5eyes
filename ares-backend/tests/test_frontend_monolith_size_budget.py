@@ -358,6 +358,8 @@ Dezimalen ab (``step="any"``, Anzeige ohne ``toFixed(4)``); beide Teile
 schrumpfen: fx-rates-editor.js 97/5082, advisor-guidance.js 728/43903.
 H-291 (#1053): Code-Marke im Waehrungsbasis-Banner entfernt (Code bleibt in data-reason-code);
 ares-main-09.js auf den gemessenen Stand gesenkt 4907/286963 (auf der Integration).
+H-292 (#990, Owner 2026-12-21): SOLL-Quoten klappen nur noch ueber den Listener auf
+#at auf (doppeltes x-click entfernt); aa-chart.js auf der Integration gemessen 351/22608.
 """
 from __future__ import annotations
 
@@ -389,7 +391,7 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-12.js": (16334, 897533),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
-    "aa-chart.js": (352, 22673),
+    "aa-chart.js": (351, 22608),
     "ist-projection-gate.js": (373, 20611),  # K-22: SOLL-Linie nur "verbessert", wenn sie am Ende ueber IST liegt
     "session-boundary.js": (150, 7494),
     "ist-projection-basis.js": (96, 5247),  # K-24: aresWealthShareText (aus main-09/12)
