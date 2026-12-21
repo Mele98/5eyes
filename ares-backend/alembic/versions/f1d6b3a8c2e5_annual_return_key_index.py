@@ -35,7 +35,7 @@ TABLE = "asset_class_annual_returns"
 def upgrade() -> None:
     if not context.is_offline_mode():
         duplicates = op.get_bind().execute(sa.text(
-            f"SELECT year, asset_class, sub_asset_class, COUNT(*) FROM {TABLE} "
+            f"SELECT year, asset_class, COALESCE(sub_asset_class, '') AS sub_key, COUNT(*) FROM {TABLE} "
             "GROUP BY year, asset_class, COALESCE(sub_asset_class, '') "
             "HAVING COUNT(*) > 1 ORDER BY year, asset_class"
         )).all()
