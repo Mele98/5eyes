@@ -2,8 +2,10 @@
 
 Jede Zeile in ``asset_class_annual_returns`` traegt (ab dieser Revision):
 
-- ``return_currency``: ISO-3-Waehrung, in der die Rendite gemessen wurde
-  (z. B. ``"USD"`` fuer die USD-Proxys des Standard-Backfills).
+- ``return_currency``: ISO-4217-Waehrung aus dem Waehrungskatalog
+  (``KNOWN_RETURN_CURRENCIES``), in der die Rendite gemessen wurde
+  (z. B. ``"USD"`` fuer die USD-Proxys des Standard-Backfills); ein
+  unbekannter Code ist keine belegte Waehrung (C297-04).
 - ``return_basis``: ``"TR"`` (Gesamtrendite inkl. Ausschuettungen),
   ``"PR"`` (Kursrendite, ohne Dividenden) oder ``"TR_EST"`` (Kursrendite plus
   geschaetzte Dividendenrendite, Naeherung fuer Jahre vor einem
@@ -21,6 +23,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
+from core.presentation_rounding import CURRENCY_EXPONENTS
 from services.market_data.symbol_catalog import SUB_ASSET_CATALOG, yield_series_symbols
 
 RETURN_BASIS_TR = "TR"
@@ -55,9 +58,18 @@ def is_yield_series_symbol(symbol: str) -> bool:
     return any(sym == symbol for _provider, sym in yield_series_symbols())
 
 
+# Codex H-297 / C297-04: drei Buchstaben sind noch keine Waehrung ("ZZZ").
+# Belegt ist nur, was der Waehrungskatalog von Ares kennt (ISO-4217-Tabelle
+# ``CURRENCY_EXPONENTS``, dieselbe Quelle wie Rundung und FX-Basis): nur in
+# diesen Waehrungen kann eine Rendite ueberhaupt umgerechnet werden. Alles
+# andere bleibt unbekannt (None) -- Verbraucher sperren fail-closed, der
+# Admin-PUT antwortet 422.
+KNOWN_RETURN_CURRENCIES: frozenset[str] = frozenset(CURRENCY_EXPONENTS)
+
+
 def normalize_currency(value: Any) -> Optional[str]:
     text = str(value or "").strip().upper()
-    if len(text) == 3 and text.isalpha():
+    if text in KNOWN_RETURN_CURRENCIES:
         return text
     return None
 
