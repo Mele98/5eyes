@@ -78,11 +78,11 @@ def test_installed_yfinance_uses_curl_cffi_backend():
 def test_exe_bundles_curl_cffi_with_native_dll_and_self_tests_the_import():
     build = (ROOT / "ares-desktop" / "scripts" / "build-backend.js").read_text(encoding="utf-8")
     assert "'curl_cffi'" in build
-    assert "'--additional-hooks-dir'" in build and "'pyinstaller_hooks'" in build
+    assert "'--additional-hooks-dir'" in build and "'scripts/pyinstaller_hooks'" in build
     # lxml (Pflicht-Abhaengigkeit von yfinance 1.x, statisch gebundenes LGPL-iconv)
     # wird nie importiert und darf nicht in die EXE.
     assert "'--exclude-module',\n  'lxml'," in build
-    hook = (BACKEND / "pyinstaller_hooks" / "hook-curl_cffi.py").read_text(encoding="utf-8")
+    hook = (BACKEND / "scripts" / "pyinstaller_hooks" / "hook-curl_cffi.py").read_text(encoding="utf-8")
     assert 'collect_delvewheel_libs_directory("curl_cffi")' in hook
     import packaging_selftest
 

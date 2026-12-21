@@ -271,7 +271,7 @@ const pyInstallerArgs = [
   'build/ares-generated/ares-api-version.txt',
   // H-292: eigene Hooks (curl_cffi: native DLL aus curl_cffi.libs, delvewheel).
   '--additional-hooks-dir',
-  'pyinstaller_hooks',
+  'scripts/pyinstaller_hooks',
   // H-292: yfinance >= 1.0 zieht lxml als Pflichtabhaengigkeit, nutzt es aber nie
   // (yfinance, justetf, swissfunddata parsen mit "html.parser"). Das Windows-Wheel
   // von lxml bindet libiconv (LGPL-2.1) statisch ein -- nicht in die EXE packen.
