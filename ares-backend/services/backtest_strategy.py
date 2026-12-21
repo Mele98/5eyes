@@ -31,7 +31,7 @@ Pipeline) — dieselbe Endpoint-Signatur, dann nur intern andere Datenquelle.
 from __future__ import annotations
 
 import math
-from typing import Any, Iterable, Mapping
+from typing import Any, Iterable, Mapping, Sequence
 
 from sqlalchemy.orm import Session
 
@@ -334,11 +334,27 @@ def compound_wealth_path(
 # ---------------------------------------------------------------------------
 
 
+def _excess_return_sharpe_x100(
+    returns_bps: Sequence[int], risk_free_bps: Sequence[int], periods_per_year: int,
+) -> int | None:
+    """BT-05: Sharpe = Mittel(r_t - rf_t) / Std(r_t - rf_t) * sqrt(Perioden p.a.),
+    rf_t = risikofreie Rendite derselben Periode. Unter 2 Perioden, bei
+    Streuung 0 oder ungleich langen Reihen keine Kennzahl (None)."""
+    if len(returns_bps) != len(risk_free_bps) or len(returns_bps) < 2:
+        return None
+    excess = [float(r) - float(f) for r, f in zip(returns_bps, risk_free_bps)]
+    mean = sum(excess) / len(excess)
+    sd = math.sqrt(sum((e - mean) ** 2 for e in excess) / (len(excess) - 1))
+    if sd <= 0:
+        return None
+    return int(round(mean / sd * math.sqrt(periods_per_year) * 100))
+
+
 def compute_metrics(
     wealth_path_rappen: list[tuple[int, int]],
     annual_returns_bps: list[int],
     *,
-    risk_free_bps: int = 80,
+    risk_free_bps: int | Sequence[int] = 80,
 ) -> dict:
     """Klassische Asset-Manager-Backtest-Metriken.
 
@@ -347,7 +363,10 @@ def compute_metrics(
             (also len == n_years + 1)
         annual_returns_bps: jährliche Portfolio-Returns in bps
             (len == n_years)
-        risk_free_bps: Annualisierte risikolose Rate für Sharpe (default 80)
+        risk_free_bps: Annualisierte risikolose Rate für Sharpe (default 80).
+            H-292 BT-05: eine Folge = risikofreie Rendite JE PERIODE (historische
+            Liquiditaetsrendite desselben Jahres); dann Sharpe =
+            Mittel(r_t - rf_t) / Std(r_t - rf_t), ohne Look-ahead.
 
     Returns:
         Alle Werte als Integer (bps oder x100 wo dezimale Präzision nötig):
@@ -387,7 +406,9 @@ def compute_metrics(
         vol_bps = 0
 
     # Sharpe (annualisiert)
-    if vol_bps > 0:
+    if not isinstance(risk_free_bps, (int, float)):
+        sharpe_x100 = _excess_return_sharpe_x100(annual_returns_bps, risk_free_bps, 1)
+    elif vol_bps > 0:
         sharpe = (cagr_bps - int(risk_free_bps)) / vol_bps
         sharpe_x100 = int(round(sharpe * 100))
     else:
@@ -561,7 +582,7 @@ def compute_metrics_daily(
     wealth_path_rappen: list[tuple[float, int]],
     period_returns_bps: list[int],
     *,
-    risk_free_bps: int = 80,
+    risk_free_bps: int | Sequence[int] = 80,
     periods_per_year: int = DAILY_PERIODS_PER_YEAR,
 ) -> dict:
     """Asset-Manager-Metriken für den täglichen Pfad.
@@ -602,7 +623,11 @@ def compute_metrics_daily(
     else:
         vol_bps = 0
 
-    sharpe_x100 = int(round((cagr_bps - int(risk_free_bps)) / vol_bps * 100)) if vol_bps > 0 else 0
+    if not isinstance(risk_free_bps, (int, float)):
+        # BT-05: Tages-Ueberrenditen gegen die Liquiditaetsrendite desselben Tages.
+        sharpe_x100 = _excess_return_sharpe_x100(period_returns_bps, risk_free_bps, periods_per_year)
+    else:
+        sharpe_x100 = int(round((cagr_bps - int(risk_free_bps)) / vol_bps * 100)) if vol_bps > 0 else 0
 
     # Max-Drawdown über täglichen Pfad
     peak = 0
@@ -699,7 +724,7 @@ def _build_daily_path_views(
     weights_bps: Mapping[str, int],
     anchor_date: Date,
     series: list[tuple[Date, Mapping[str, int]]],
-    risk_free_bps: int,
+    risk_free_bps: int | Sequence[int],
     fee_bps_per_year: int = 0,
 ) -> dict:
     """Rebal- + No-Rebal-Pfad für den Daily-Modus inkl. Metriken (Vollpfad)
@@ -826,7 +851,7 @@ def _build_path_views(
     initial_value_rappen: int,
     weights_bps: Mapping[str, int],
     years_data: list[tuple[int, Mapping[str, int]]],
-    risk_free_bps: int,
+    risk_free_bps: int | Sequence[int],
     fee_bps_per_year: int = 0,
 ) -> dict:
     """Erzeugt sowohl Rebal als auch No-Rebal Pfad + Metriken + Drawdown-Pfad.
@@ -879,7 +904,7 @@ def _build_sub_asset_path_views(
     initial_value_rappen: int,
     sub_weights_bps: Mapping[str, int],
     sub_years_data: list[tuple[int, Mapping[str, int]]],
-    risk_free_bps: int,
+    risk_free_bps: int | Sequence[int],
     fee_bps_per_year: int = 0,
 ) -> dict:
     """Sub-Asset-Variante von _build_path_views.
@@ -1005,6 +1030,17 @@ def _finalize_period(
                 if isinstance(metrics, dict):
                     metrics.update({k: None for k in _PERIOD_GATED_METRICS})
     return result
+
+
+# BT-05: Methode des Sharpe-Ratio im Ergebnis (App/PDF nennen sie).
+_RISK_FREE_CONTEXT = {
+    "risk_free_basis": "historical_liquidity_same_period",
+    "sharpe_method": (
+        "Sharpe-Ratio = Mittelwert der Überrenditen gegenüber der historischen "
+        "Liquiditätsrendite derselben Periode, geteilt durch deren Standardabweichung "
+        "(annualisiert)."
+    ),
+}
 
 
 def _cost_context(strategy_fee_bps: int, benchmark_fee_bps: int) -> dict:
@@ -1139,8 +1175,9 @@ def _run_strategy_backtest(
             "wird indexiert dargestellt (Start = 100), ohne Betrag."
         )
 
-    # U-P19b: Risk-free für Sharpe aus aktueller CMA (Geldmarkt-Rendite), nicht fix.
-    risk_free_bps = _resolve_risk_free_bps(db)
+    # H-292 BT-05 (D9): risikofreier Satz = historische Liquiditaetsrendite
+    # derselben Periode aus derselben (umgerechneten) Datenreihe, nicht die
+    # heutige Kapitalmarktannahme (Look-ahead). Gesetzt je Aufloesung unten.
 
     # Bug-#8a (2026-06-07): Fee-Inputs sauberer Audit-Trail. None = 0 bps
     # (Brutto-Backtest). H-292 BT-02: dieselben Kosten in beiden Aufloesungen.
@@ -1160,6 +1197,8 @@ def _run_strategy_backtest(
             )
         if anchor is not None and daily_series:
             daily_years = sorted({anchor.year, *(d.year for d, _r in daily_series)})
+            risk_free_bps = [int(r.get("liquidity", 0) or 0) for _d, r in daily_series]
+            risk_free_mean_bps = int(round(sum(risk_free_bps) / len(risk_free_bps) * DAILY_PERIODS_PER_YEAR))
             benchmark_norm = _normalize_benchmark_weights(benchmark_weights_bps)
             result = {
                 "mandate_id": str(mandate.id),
@@ -1169,7 +1208,8 @@ def _run_strategy_backtest(
                 "available_years": daily_years,
                 "start_year": daily_years[0],
                 "end_year": daily_years[-1],
-                "risk_free_bps": risk_free_bps,
+                "risk_free_bps": risk_free_mean_bps,
+                **_RISK_FREE_CONTEXT,
                 "strategy_fee_bps": strategy_fee_used,
                 "benchmark_fee_bps": benchmark_fee_used,
                 **cost_context,
@@ -1286,6 +1326,8 @@ def _run_strategy_backtest(
             mandate, exc, warnings=warnings, resolution_used="annual",
             reference_currency=ref, available_years=available_years_all,
         )
+    risk_free_bps = [int(r["liquidity"]) for _y, r in years_data]
+    risk_free_mean_bps = int(round(sum(risk_free_bps) / len(risk_free_bps)))
 
     soll_view = None if soll_hidden else _build_path_views(
         initial_value, soll_weights, years_data, risk_free_bps,
@@ -1339,7 +1381,8 @@ def _run_strategy_backtest(
         "available_years": available_years_all,
         "start_year": years_in_range[0],
         "end_year": years_in_range[-1],
-        "risk_free_bps": risk_free_bps,
+        "risk_free_bps": risk_free_mean_bps,
+        **_RISK_FREE_CONTEXT,
         "strategy_fee_bps": strategy_fee_used,
         "benchmark_fee_bps": benchmark_fee_used,
         **cost_context,
