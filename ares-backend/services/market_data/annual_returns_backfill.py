@@ -31,7 +31,7 @@ from __future__ import annotations
 
 import logging
 from datetime import date as Date
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 from typing import TYPE_CHECKING, Mapping
 from uuid import uuid4
@@ -46,6 +46,7 @@ from services.market_data.return_provenance import (  # noqa: F401 - Datenschich
     RETURN_BASIS_PR,
     RETURN_BASIS_TR,
     RETURN_BASIS_VALUES,
+    is_yield_series_symbol,
     normalize_basis,
     normalize_currency,
 )
@@ -67,6 +68,52 @@ DEFAULT_SYMBOL_MAP: dict[str, str] = {
     "Alternative": "GLD",      # SPDR Gold
     "Liquiditaet": "BIL",      # SPDR 1-3M T-Bill
 }
+
+
+# H-292 BT-13 (RETURN-TIME-001): nur abgeschlossene Kalenderjahre, und der
+# Kurs am Jahresende muss in den letzten Handelstagen des Dezembers liegen.
+# Sonst wuerde z. B. die Rendite bis Ende Maerz als Jahresrendite gespeichert.
+YEAR_END_EARLIEST_DECEMBER_DAY = 20
+RETURN_YEAR_INCOMPLETE = "RETURN_YEAR_INCOMPLETE"
+RETURN_YEAR_END_BAR_MISSING = "RETURN_YEAR_END_BAR_MISSING"
+
+
+def utc_today() -> Date:
+    return datetime.now(timezone.utc).date()
+
+
+def is_completed_year(year: int, as_of: Date | None = None) -> bool:
+    """Kalenderjahr abgeschlossen (liegt vor dem laufenden Jahr)?"""
+    return int(year) < (as_of or utc_today()).year
+
+
+def is_year_end_date(value: Date, year: int) -> bool:
+    """Liegt der Kurs in den letzten Handelstagen des Dezembers von ``year``?"""
+    return value.year == year and value >= Date(year, 12, YEAR_END_EARLIEST_DECEMBER_DAY)
+
+
+def incomplete_year_error(year: int, as_of: Date | None = None, **extra) -> dict:
+    return {
+        "year": year,
+        **extra,
+        "code": RETURN_YEAR_INCOMPLETE,
+        "reason": (
+            f"Jahr {year} ist nicht abgeschlossen (Stand {(as_of or utc_today()).isoformat()}); "
+            "es werden nur volle Kalenderjahre gespeichert."
+        ),
+    }
+
+
+def year_end_bar_missing_error(year: int, bar_date: Date, **extra) -> dict:
+    return {
+        "year": year,
+        **extra,
+        "code": RETURN_YEAR_END_BAR_MISSING,
+        "reason": (
+            f"Kein Jahresendkurs {year}: letzter Kurs vom {bar_date.isoformat()} liegt vor dem "
+            f"{YEAR_END_EARLIEST_DECEMBER_DAY}.12.; keine Jahresrendite berechenbar."
+        ),
+    }
 
 
 def _year_end_bars(bars: list, years: list[int]) -> dict[int, object]:
@@ -151,9 +198,17 @@ def _upsert_annual_return(
     ihm geschrieben (beim Ueberschreiben ersetzt, nie vom Vorwert geerbt).
     """
     now = datetime.utcnow().isoformat()
+    # H-292 BT-10: nur die Top-Level-Zeile (sub_asset_class IS NULL) ist
+    # gemeint. Ohne Filter traf das Update eine Sub-Asset-Zeile derselben
+    # Klasse (z. B. Aktien_CH_Large) und ueberschrieb sie; die Top-Level-Zeile
+    # entstand nie, das Jahr galt als unvollstaendig.
     existing = (
         db.query(AssetClassAnnualReturn)
-        .filter_by(year=year, asset_class=asset_class)
+        .filter(
+            AssetClassAnnualReturn.year == year,
+            AssetClassAnnualReturn.asset_class == asset_class,
+            AssetClassAnnualReturn.sub_asset_class.is_(None),
+        )
         .first()
     )
     if existing:
@@ -187,6 +242,7 @@ def backfill_annual_returns(
     to_year: int,
     symbol_map: Mapping[str, str] | None = None,
     overwrite: bool = True,
+    as_of: Date | None = None,
 ) -> dict:
     """Backfillt asset_class_annual_returns für [from_year, to_year].
 
@@ -216,6 +272,15 @@ def backfill_annual_returns(
     processed: list[dict] = []
     errors: list[dict] = []
 
+    # BT-13: angebrochene Jahre nie speichern (typisiert gemeldet).
+    target_years = [y for y in range(from_year, to_year + 1) if is_completed_year(y, as_of)]
+    errors.extend(
+        incomplete_year_error(y, as_of)
+        for y in range(from_year, to_year + 1) if not is_completed_year(y, as_of)
+    )
+    if not target_years:
+        smap = {}
+
     # Wir brauchen einen Anchor-Tag VOR from_year, um den from_year-Return
     # berechnen zu können: nimm letzten Trading-Day von (from_year-1).
     fetch_start = Date(from_year - 1, 12, 1)
@@ -223,6 +288,17 @@ def backfill_annual_returns(
     years_to_fetch = list(range(from_year - 1, to_year + 1))
 
     for asset_class, symbol in smap.items():
+        if is_yield_series_symbol(symbol):
+            # H-292 BT-18: ein Zinssatz ist kein Kurs; das Verhaeltnis zweier
+            # Zinssaetze ist keine Rendite. Zinsreihen nur ueber den
+            # Sub-Asset-Backfill (Zinsabgrenzung).
+            errors.append({
+                "asset_class": asset_class,
+                "symbol": symbol,
+                "code": "YIELD_SERIES_NOT_A_PRICE",
+                "reason": "Zinssatzreihe ist keine Kursreihe; keine Jahresrendite daraus berechnet.",
+            })
+            continue
         try:
             bars = aggregator.get_history(symbol, fetch_start, fetch_end)
         except MarketDataError as exc:
@@ -263,7 +339,7 @@ def backfill_annual_returns(
             if price is not None:
                 year_end_prices[bar_year] = (price, adjusted)
 
-        for year in range(from_year, to_year + 1):
+        for year in target_years:
             point_curr = year_end_prices.get(year)
             point_prev = year_end_prices.get(year - 1)
             price_curr = point_curr[0] if point_curr else None
@@ -281,6 +357,14 @@ def backfill_annual_returns(
                     "asset_class": asset_class,
                     "reason": f"Keine Bar für Jahresende {year-1} (Anchor) verfügbar.",
                 })
+                continue
+            stale = next(
+                (year_end_bars[y].date for y in (year - 1, year)
+                 if not is_year_end_date(year_end_bars[y].date, y)),
+                None,
+            )
+            if stale is not None:
+                errors.append(year_end_bar_missing_error(stale.year, stale, asset_class=asset_class))
                 continue
             if point_curr[1] != point_prev[1]:
                 errors.append({
