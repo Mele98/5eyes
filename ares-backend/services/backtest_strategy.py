@@ -58,6 +58,7 @@ from services.backtest_data import (  # noqa: F401
     load_annual_returns_matrix,
     load_daily_returns_series,
     load_sub_asset_annual_returns_matrix,
+    model_accrual_note,
 )
 
 
@@ -1127,6 +1128,12 @@ def _run_strategy_backtest(
             mandate, exc, warnings=warnings, resolution_used="annual",
             reference_currency=ref, available_years=available_years_all,
         )
+    # C297-05: modellierter Zinsertrag wird ausgewiesen, nie als Gesamtrendite.
+    bm_weights = _normalize_benchmark_weights(benchmark_weights_bps) or {}
+    accrual_weights = {k: max(soll_weights.get(k, 0), bm_weights.get(k, 0)) for k in BUCKETS}
+    accrual_note = model_accrual_note(fx_meta, accrual_weights)
+    if accrual_note:
+        warnings.append(accrual_note)
 
     # Bug-#8a (2026-06-07): Fee-Inputs sauberer Audit-Trail. None = 0 bps
     # (Brutto-Backtest, wie bisher). Clamp auf [0, 10000] passiert in
@@ -1179,6 +1186,9 @@ def _run_strategy_backtest(
                 sub_benchmark_status = exc.as_detail()
                 warnings.append("Sub-Asset-Benchmark nicht berechnet: " + exc.message)
         if sub_years_data is not None:
+            sub_accrual_note = model_accrual_note(sub_fx_meta, sub_normalized)
+            if sub_accrual_note:
+                warnings.append("Sub-Asset-Benchmark – " + sub_accrual_note)
             benchmark_sub_view = _build_sub_asset_path_views(
                 initial_value, sub_normalized, sub_years_data, risk_free_bps,
                 fee_bps_per_year=benchmark_fee_used,
@@ -1191,6 +1201,8 @@ def _run_strategy_backtest(
                 "end_year": sub_years_in_range[-1],
                 "return_currency": ref,
                 "return_basis": sub_fx_meta["return_basis"],
+                "return_basis_by_series": sub_fx_meta["return_basis_by_series"],
+                "model_accrual_series": sub_fx_meta["model_accrual_series"],
                 "converted_currencies": sub_fx_meta["converted_currencies"],
             }
 
@@ -1213,6 +1225,8 @@ def _run_strategy_backtest(
         "resolution_used": "annual",
         "return_currency": ref,
         "return_basis": fx_meta["return_basis"],
+        "return_basis_by_series": fx_meta["return_basis_by_series"],
+        "model_accrual_series": fx_meta["model_accrual_series"],
         "fx_conversion": {
             "method": "year_end",
             "source_currencies": fx_meta["source_currencies"],
