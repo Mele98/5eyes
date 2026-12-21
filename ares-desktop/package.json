@@ -90,6 +90,7 @@
       "frontend/universe-readiness.js",
       "frontend/representation-form-check.js",
       "frontend/twofa-reauth.js",
+      "frontend/cashflow-start.js",
       "frontend/subapp-handoff.js",
       "frontend/trade-list-preview.js",
       "frontend/goal-analysis-integrity.js",

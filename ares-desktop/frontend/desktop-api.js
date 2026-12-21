@@ -143,6 +143,15 @@
   (document.head || document.documentElement).appendChild(script);
 })();
 
+// H-299 P2: Cashflow-Startdatum (Vorbelegung laufender Monat, "läuft bereits", einmalig nicht in der Vergangenheit).
+(function () {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+  var script = document.createElement('script');
+  script.src = './cashflow-start.js';
+  script.defer = true;
+  (document.head || document.documentElement).appendChild(script);
+})();
+
 // H-215: Vorabpruefung "Vertretung erfassen" (deutsche Meldung statt 422).
 (function () {
   if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
