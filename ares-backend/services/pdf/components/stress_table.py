@@ -24,17 +24,24 @@ from services.pdf.styles import (
 
 def make_stress_table(scenarios: list) -> Table:
     """Returns Table mit Szenario | Zeitraum | Cumul | MaxDD | Recovery."""
-    rows = [["Szenario", "Zeitraum", "Rendite kumuliert", "Max. Verlust", "Erholung"]]
+    from services.backtest_stress import STRESS_RECOVERY_LABEL
+
+    # H-292 BT-15 / D6: die Erholungsdauer ist ein Marktwert des
+    # Referenzereignisses, kein Portfoliowert -- Kopf als umbrechender Absatz.
+    rows = [["Szenario", "Zeitraum", "Rendite kumuliert", "Max. Verlust",
+             Paragraph(_esc(STRESS_RECOVERY_LABEL), _para_header())]]
     for s in scenarios:
         label = str(s.get("label", "—") or "—")
         period = str(s.get("period", "") or "—")
         cumul_bps = int(s.get("cumulative_return_bps", 0) or 0)
         max_dd_bps = int(s.get("max_drawdown_bps", 0) or 0)
-        recovery = int(s.get("recovery_months", 0) or 0)
+        recovery = s.get("recovery_months")
 
         cumul_color = "#166534" if cumul_bps >= 0 else "#7f1d1d"
         cumul_sign = "+" if cumul_bps >= 0 else ""
-        recovery_text = f"{recovery} Mt." if recovery > 0 else "—"
+        recovery_text = (
+            f"{int(recovery)} Mt." if recovery is not None and int(recovery) > 0 else "—"
+        )
 
         rows.append([
             Paragraph(f'<font name="{FONT_BOLD}">{_esc(label)}</font>', _para_compact()),
@@ -81,6 +88,18 @@ def make_stress_table(scenarios: list) -> Table:
         ("RIGHTPADDING", (0, 0), (-1, -1), 6),
     ]))
     return table
+
+
+def _para_header():
+    from reportlab.lib.styles import ParagraphStyle
+    return ParagraphStyle(
+        "StressHeader",
+        fontName=FONT_BOLD,
+        fontSize=FONT_SIZE_TABLE_HEADER,
+        leading=FONT_SIZE_TABLE_HEADER + 2,
+        textColor=COLOR_TEXT_LIGHT,
+        spaceAfter=0,
+    )
 
 
 def _para_compact():

@@ -2802,6 +2802,9 @@ def _build_stress_replay_flowables(sr: dict, styles: dict) -> list[Any]:
 
 
 def _stress_replay_table(scenarios: list[dict], styles: dict) -> Table:
+    # H-292 BT-15 / D6: Erholungsdauer = Marktwert des Referenzereignisses.
+    from services.backtest_stress import STRESS_RECOVERY_LABEL
+
     page_width, _ = PAGE_SIZE
     inner_width = page_width - MARGIN_LEFT - MARGIN_RIGHT
     col_scenario = inner_width * 0.30
@@ -2817,7 +2820,7 @@ def _stress_replay_table(scenarios: list[dict], styles: dict) -> Table:
         _th("Szenario", styles),
         _th("Rendite", styles),
         _th("Max. Verlust", styles),
-        _th("Erholung", styles),
+        _th(STRESS_RECOVERY_LABEL, styles),
         _th("Zeitraum", styles),
     ]]
     for scenario in scenarios:

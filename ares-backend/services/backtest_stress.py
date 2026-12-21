@@ -153,15 +153,31 @@ def _compute_scenario_path(
             "return_bps": int(round(annual_return * 10000)),
             "wealth_index": round(cumulative, 4),
         })
+    max_drawdown_bps = int(round(max_dd * 10000))
     return {
         "id": scenario["id"],
         "label": scenario["label"],
         "period": scenario["period"],
         "cumulative_return_bps": int(round((cumulative - 1.0) * 10000)),
-        "max_drawdown_bps": int(round(max_dd * 10000)),
-        "recovery_months": int(scenario.get("recovery_months", 0)),
+        "max_drawdown_bps": max_drawdown_bps,
+        # H-292 BT-15 / D6: die Monatszahl ist die Erholungsdauer des
+        # Referenzereignisses am Markt (Katalogwert), NICHT aus dem Pfad des
+        # Portfolios berechnet. Ohne Verlust im Szenario (kein Exposure zur
+        # gestressten Anlageklasse, z. B. 100 % Liquiditaet) gibt es nichts zu
+        # erholen -> None (Anzeige «—»), keine Katalogzahl.
+        "recovery_months": (
+            int(scenario.get("recovery_months", 0)) if max_drawdown_bps > 0 else None
+        ),
+        "recovery_basis": STRESS_RECOVERY_BASIS,
         "annual_breakdown": years_in_period,
     }
+
+
+# H-292 BT-15 / D6: Herkunft und Spaltenbezeichnung der Erholungsdauer.
+# Die Zahl stammt aus dem Szenariokatalog (Markt-Leitindex des Ereignisses),
+# nicht aus dem Portfoliopfad; jede Oberflaeche (App, PDF) nennt sie so.
+STRESS_RECOVERY_BASIS = "reference_event_market"
+STRESS_RECOVERY_LABEL = "Erholungsdauer des Referenzereignisses (Markt)"
 
 
 # DEPOT-E2E-STRESS-001 (Option 1): der Stress-Replay rechnet ausschliesslich
