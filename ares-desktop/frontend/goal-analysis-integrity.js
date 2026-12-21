@@ -22,7 +22,7 @@ var FEE_SCOPE_NOTE='Mandats- und Beratungsgebühren sind nicht abgezogen; die We
 // [Anker-ID, Ebenen bis zum Block, Hinweis-ID, Text]
 var FORECAST_FEE_SCOPE_PLACEMENTS=[
   ['aa-proj-median',3,'aa-fee-scope-projection',FORECAST_FEE_SCOPE_NOTE], // td > tr > tbody > table
-  ['ub-return-rein',2,'ub-fee-scope',FEE_SCOPE_NOTE] // strong > span > div "Erwartete Rendite p.a."
+  ['ub-cagr-ist',2,'ub-fee-scope',FEE_SCOPE_NOTE] // div > Kachel > Kachelraster "Ø Rendite Mix" (Cashflow, IST)
 ];
 
 function _feeScopeNoteAfter(anchorId,levelsUp,noteId,text){

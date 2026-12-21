@@ -171,7 +171,7 @@ function mk(id,parent){var n={id:id,attrs:{},style:{},textContent:'',innerHTML:'
   if(parent)parent.children.push(n); if(id)DOM[id]=n; return n;}
 var card=mk('card'); var table=mk('', card); var tbody=mk('', table); var tr=mk('', tbody); var td=mk('aa-proj-median', tr);
 table.nextSibling=null;
-var box=mk('box'); var row=mk('', box); var span=mk('', row); var strong=mk('ub-return-rein', span);
+var box=mk('box'); var row=mk('', box); var span=mk('', row); var strong=mk('ub-cagr-ist', span);
 var sollist=mk('aa-goal-sollist');
 var document={readyState:'complete',getElementById:function(id){return DOM[id]||null;},createElement:function(){return mk('');}};
 function escapeHtml(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;');}
@@ -231,6 +231,20 @@ renderGoalAchievementSollIst({
 console.log(JSON.stringify({goals:sollist.innerHTML}));
 """)
     assert FORECAST_NOTE in filled["goals"]
+
+
+def test_fee_scope_anchors_exist_in_the_app_page():
+    """#1107 x #1091: die Hinweise haengen an statischen Ankern der Seite. Faellt ein
+    Anker weg (H-292 entfernte die Zeile optimierte Renditen im Cashflow-Schritt),
+    erschiene der Gebuehrenhinweis still nicht mehr."""
+    js = (FRONTEND / "goal-analysis-integrity.js").read_text(encoding="utf-8")
+    block = js[js.index("var FORECAST_FEE_SCOPE_PLACEMENTS="):]
+    block = block[: block.index("];")]
+    anchors = re.findall(r"\[\s*'([^']+)'\s*,\s*\d+", block)
+    assert anchors, block
+    page = (FRONTEND / "ares.html").read_text(encoding="utf-8")
+    for anchor in anchors:
+        assert f'id="{anchor}"' in page, anchor
 
 
 def test_backend_and_app_use_the_same_wording():
