@@ -246,6 +246,35 @@ def _evidence_run_ids(db: Session, mandate: Any, allocation: Any, run: Any) -> l
     return [str(row[0]) for row in rows]
 
 
+PRODUCT_DATA_LOCK_PREFIX = "ares-product-data:"
+
+
+def _sqlite_read_snapshot(db: Session):
+    """SQLite: oeffnet eine verzoegerte Lesetransaktion, falls keine laeuft, und
+    gibt (rohe Verbindung, Schreibzaehler) zurueck (sonst None). Alle Lesebefehle bis zum
+    Schliessen sehen denselben Stand; pysqlite liest sonst Befehl fuer Befehl
+    im Autocommit. Eine bereits laufende Transaktion (z. B. die Schreibsperre
+    der Finalisierung) bleibt unangetastet."""
+    if db.get_bind().dialect.name != "sqlite":
+        return None
+    db.flush()  # offene ORM-Aenderungen zuerst: dann laeuft bereits eine Schreibtransaktion
+    raw = db.connection().connection.dbapi_connection
+    if raw.in_transaction:
+        return None
+    raw.execute("BEGIN")
+    return raw, raw.total_changes
+
+
+def _close_sqlite_read_snapshot(snapshot) -> None:
+    """Beendet nur die eigene, reine Lesetransaktion; hat jemand darin
+    geschrieben (z. B. das Sperr-Audit committet selbst), bleibt sie stehen."""
+    if snapshot is None:
+        return
+    raw, changes = snapshot
+    if raw.in_transaction and raw.total_changes == changes:
+        raw.rollback()
+
+
 PRODUCT_DATA_REAPPROVAL_MESSAGE = (
     "Wesentliche Produktdaten wurden geändert und sind noch nicht erneut freigegeben "
     "(Vier-Augen-Freigabe der Eignungsregel ausstehend). Bitte die Freigabe einholen "
@@ -277,9 +306,32 @@ def _assert_product_data_release(db: Session, mandate: Any, run_ids: list[str], 
     }
     products_of_runs = "SELECT rp.product_id FROM recommendation_positions rp WHERE rp.run_id IN :run_ids"
     if str(db.get_bind().dialect.name).startswith("postgresql"):
+        # Codex H-297b F5: geteilte Transaktions-Advisory-Sperre je Produkt
+        # (die Aenderung nimmt sie exklusiv, routers/review.py::
+        # _lock_product_for_change). Sie wirkt auch fuer Plattformprodukte
+        # (tenant_id NULL): deren Zeilen darf eine Tenant-Sitzung unter RLS
+        # nicht sperren, FOR SHARE trifft sie dort nicht.
+        for (product_id,) in db.execute(text(
+            f"SELECT DISTINCT p.product_id FROM ({products_of_runs}) p ORDER BY p.product_id"
+        ).bindparams(bindparam("run_ids", expanding=True)), {"run_ids": params["run_ids"]}).all():
+            db.execute(text("SELECT pg_advisory_xact_lock_shared(hashtextextended(:key, 0))"),
+                       {"key": f"{PRODUCT_DATA_LOCK_PREFIX}{product_id}"})
         db.execute(text(
             f"SELECT p.id FROM products p WHERE p.id IN ({products_of_runs}) ORDER BY p.id FOR SHARE"
         ).bindparams(bindparam("run_ids", expanding=True)), {"run_ids": params["run_ids"]}).all()
+    # Codex H-297b F5 (SQLite): alle Lesebefehle des Gates (ausgesetzte Regeln,
+    # Aenderung nach der Berechnung) aus EINEM Stand; die Lesetransaktion endet
+    # mit dem Gate (keine Sperre ueber das Rendern hinaus). Zwischen Gate und
+    # finaler Archivablage prueft _archive_final erneut (F2).
+    snapshot = _sqlite_read_snapshot(db)
+    try:
+        _assert_product_data_state(db, params, products_of_runs, run_ids, channel=channel, audit=audit)
+    finally:
+        _close_sqlite_read_snapshot(snapshot)
+
+
+def _assert_product_data_state(db: Session, params: dict, products_of_runs: str, run_ids: list[str], *,
+                               channel: str, audit=None) -> None:
     visible = (
         "(({a}.tenant_scope = 'global' AND {a}.tenant_id IS NULL) "
         "OR ({a}.tenant_scope IN ('global', 'tenant') AND {a}.tenant_id = :tenant))"

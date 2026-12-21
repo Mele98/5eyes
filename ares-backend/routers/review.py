@@ -125,6 +125,7 @@ from services.product_market_data import (
     resolve_market_profile,
 )
 from services.recommendation_release_gate import (
+    PRODUCT_DATA_LOCK_PREFIX,
     CHANNEL_FINALIZATION,
     CHANNEL_SIGNATURE,
     CLIENT_INFORMATION_DOCUMENT_TYPE,
@@ -3218,11 +3219,19 @@ def _lock_product_for_change(db: Session, product: Product) -> None:
     desselben Produkts laufen nacheinander, nie verschraenkt. PostgreSQL:
     Zeilensperre auf dem Produkt bis zum Commit (frisch gelesen). SQLite:
     Schreibsperre der Datenbank ab hier (ein Schreibbefehl ohne Wirkung), dann
-    frisch lesen -- ab dann kann keine andere Verbindung committen."""
+    frisch lesen -- ab dann kann keine andere Verbindung committen.
+
+    Codex H-297b F5 (PostgreSQL): zusaetzlich die exklusive Advisory-Sperre des
+    Produkts; Kanaele halten sie geteilt (recommendation_release_gate.
+    _assert_product_data_release). Eine Aenderung wartet auf laufende Kanaele,
+    ein Kanal auf eine laufende Aenderung -- auch bei Plattformprodukten, deren
+    Zeile eine Tenant-Sitzung unter RLS nicht sperren kann."""
     if db.get_bind().dialect.name == "sqlite":
         db.execute(text("UPDATE products SET updated_at = updated_at WHERE id = :id"), {"id": product.id})
         db.refresh(product)
     else:
+        db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+                   {"key": f"{PRODUCT_DATA_LOCK_PREFIX}{product.id}"})
         db.query(Product).filter(Product.id == product.id).with_for_update().populate_existing().first()
 
 
