@@ -71,10 +71,10 @@ def _seed(SF) -> str:
         for y in range(2015, 2021):
             for de in DE:
                 s.add(AssetClassAnnualReturn(id=str(uuid.uuid4()), year=y, asset_class=de,
-                                             return_bps=400, source="test", created_at=t, updated_at=t))
+                                             return_bps=400, source="seed", created_at=t, updated_at=t))
             for key in ("Aktien_Welt", "Obligationen_CH_IG"):
                 s.add(AssetClassAnnualReturn(id=str(uuid.uuid4()), year=y, asset_class=key.split("_")[0],
-                                             sub_asset_class=key, return_bps=600, source="test",
+                                             sub_asset_class=key, return_bps=600, source="seed",
                                              created_at=t, updated_at=t))
         s.commit()
     return mid
