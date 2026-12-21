@@ -36,9 +36,11 @@ NOTICE_NET_AGREEMENT = (
     "Wertentwicklung nach Gebühren gemäss Vereinbarung ({fee} p.a.); "
     "die Wertentwicklung vor Gebühren steht im Kostenvergleich."
 )
+# Nur App/JSON (Beraterwerkzeug): das Kunden-PDF zeigt ohne Vereinbarung
+# ausschliesslich Brutto-Werte (Owner-Entscheid 21.12. zu D2, strikt).
 NOTICE_ASSUMED_COSTS = (
-    "Wertentwicklung vor Gebühren (brutto). Der Kostenvergleich zeigt zusätzlich "
-    "angenommene Kosten von {fee} p.a.; eine Gebührenvereinbarung ist nicht hinterlegt."
+    "Wertentwicklung nach angenommenen Kosten von {fee} p.a.; eine "
+    "Gebührenvereinbarung ist nicht hinterlegt (Kunden-PDF: vor Gebühren)."
 )
 NOTICE_CURRENCY_CONVERTED = "Renditen in {ccy} umgerechnet, Währungsrisiko ungesichert."
 NOTICE_CURRENCY_NATIVE = "Renditen in {ccy}, keine Währungsumrechnung erforderlich."

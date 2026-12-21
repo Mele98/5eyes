@@ -8,7 +8,8 @@ Status: **Owner-/Rechtsfreigabe ausstehend.** Die Texte unten sind ein Vorschlag
 | `past_performance` | immer | Frühere Wertentwicklung ist kein verlässlicher Indikator für künftige Ergebnisse. |
 | `costs` | keine Kosten | Wertentwicklung vor Gebühren (brutto). |
 | `costs` | Kosten aus der Gebührenvereinbarung (`fee_basis = "fee_agreement"`, D2) | Wertentwicklung nach Gebühren gemäss Vereinbarung (‹x.xx %› p.a.); die Wertentwicklung vor Gebühren steht im Kostenvergleich. |
-| `costs` | Kosten ohne Vereinbarung | Wertentwicklung vor Gebühren (brutto). Der Kostenvergleich zeigt zusätzlich angenommene Kosten von ‹x.xx %› p.a.; eine Gebührenvereinbarung ist nicht hinterlegt. |
+| `costs` | Kosten ohne Vereinbarung, Kunden-PDF | Wertentwicklung vor Gebühren (brutto). Das PDF zeigt nur Brutto-Werte, ohne den Block «Brutto und netto nach Kosten» und ohne Netto-Spalte (Owner-Entscheid 21.12. zu D2, strikt). |
+| `costs` | Kosten ohne Vereinbarung, nur App/JSON | Wertentwicklung nach angenommenen Kosten von ‹x.xx %› p.a.; eine Gebührenvereinbarung ist nicht hinterlegt (Kunden-PDF: vor Gebühren). |
 | `currency` | umgerechnet (D1) | Renditen in ‹Währung› umgerechnet, Währungsrisiko ungesichert. |
 | `currency` | Daten bereits in Referenzwährung | Renditen in ‹Währung›, keine Währungsumrechnung erforderlich. |
 | `currency` | Umrechnung nicht belegt | Renditen der Indexdaten ohne Umrechnung in ‹Währung›; Währungseffekte sind nicht berücksichtigt. |
@@ -24,5 +25,5 @@ Status: **Owner-/Rechtsfreigabe ausstehend.** Die Texte unten sind ein Vorschlag
 ## Zu klären durch Owner/Recht
 
 1. Wortlaut aller Texte, insbesondere «simuliert/hypothetisch» und die Kostenformulierung.
-2. Ob der Kostenvergleich bei angenommenen Kosten ohne Vereinbarung im Kunden-PDF bleiben darf. Er heisst seit BT-06 «Brutto und netto nach Kosten».
+2. ~~Kostenvergleich ohne Vereinbarung im Kunden-PDF~~ — entschieden am 21.12.: D2 gilt strikt. Der Block «Brutto und netto nach Kosten» erscheint nur mit `fee_basis == "fee_agreement"`.
 3. Ob die Hinweise zusätzlich im Disclaimer-Abschnitt stehen müssen.

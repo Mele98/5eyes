@@ -39,6 +39,7 @@ BUCKET_ORDER = ("equities", "bonds", "real_estate", "alternatives", "liquidity")
 
 def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
     """Strategie-Backtest-PDF mit 3 logischen Seiten."""
+    data = _apply_fee_basis(data)
     flowables: list = []
     styles = make_paragraph_styles()
 
@@ -240,6 +241,44 @@ def _build_appendix_flowables(ctx, data: BacktestData, styles, advisory_label) -
 
 
 # ===== Helpers =====
+
+
+def _apply_fee_basis(data: BacktestData) -> BacktestData:
+    """H-292 BT-07 / Entscheid D2 (strikt): Netto-Werte und der Block «Brutto
+    und netto nach Kosten» nur mit Kosten aus der Gebührenvereinbarung
+    (``fee_basis == "fee_agreement"``). Sonst zeigt das PDF ausschliesslich
+    die Brutto-Werte (vor Gebühren), ohne Netto-Spalte."""
+    from dataclasses import replace
+
+    from services.backtest_notices import FEE_BASIS_AGREEMENT
+
+    if data.fee_basis == FEE_BASIS_AGREEMENT:
+        return data
+    changes: dict = {
+        "strategy_fee_bps": 0, "benchmark_fee_bps": 0,
+        "soll_gross_wealth_path_rappen": (), "soll_gross_metrics": None,
+        "benchmark_gross_wealth_path_rappen": (), "benchmark_gross_metrics": None,
+    }
+    if data.soll_gross_wealth_path_rappen:
+        changes["soll_wealth_path_rappen"] = tuple(data.soll_gross_wealth_path_rappen)
+        changes["soll_drawdown_path_bps"] = _drawdown_path(data.soll_gross_wealth_path_rappen)
+        if data.soll_gross_metrics:
+            changes["soll_metrics"] = data.soll_gross_metrics
+    if data.benchmark_gross_wealth_path_rappen:
+        changes["benchmark_wealth_path_rappen"] = tuple(data.benchmark_gross_wealth_path_rappen)
+        changes["benchmark_drawdown_path_bps"] = _drawdown_path(data.benchmark_gross_wealth_path_rappen)
+        if data.benchmark_gross_metrics:
+            changes["benchmark_metrics"] = data.benchmark_gross_metrics
+    return replace(data, **changes)
+
+
+def _drawdown_path(wealth_path) -> tuple[dict, ...]:
+    out, peak = [], 0
+    for key, value in wealth_path:
+        peak = max(peak, int(value))
+        out.append({"year": key,
+                    "drawdown_bps": int(round((int(value) - peak) / peak * 10000)) if peak > 0 else 0})
+    return tuple(out)
 
 
 def _notices(ctx, data: BacktestData) -> list[dict]:
