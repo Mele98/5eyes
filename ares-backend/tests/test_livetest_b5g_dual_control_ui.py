@@ -129,10 +129,28 @@ def test_request_by_one_person_approval_by_another(server):
                 "() => [...document.querySelectorAll('#dc-list button')].some(b => /bestätigen und freigeben/.test(b.textContent))",
                 timeout=5000)
             assert _registered(server) == []  # erster Klick bestaetigt nur
+            # H-292: festhalten, was die Liste zeigt, sobald die Meldung erscheint
+            # (MutationObserver laeuft vor jedem weiteren Netzwerk-Ergebnis). Wer
+            # «Freigegeben.» liest, muss die aktualisierte Zeile sehen.
+            second.evaluate("""() => {
+                window.__dcSeen = [];
+                const msg = document.getElementById('dc-message');
+                new MutationObserver(() => {
+                    if (/Freigegeben/.test(msg.textContent)) {
+                        const t = document.querySelector('#dc-list table');
+                        window.__dcSeen.push(t ? t.innerText : '');
+                    }
+                }).observe(msg, {childList: true, characterData: true, subtree: true});
+            }""")
             second.locator("#dc-list button", has_text="bestätigen und freigeben").click()
             second.wait_for_function("() => /Freigegeben/.test(document.getElementById('dc-message').textContent)",
                                      timeout=15000)
+            second.wait_for_function(
+                "() => /freigegeben/.test((document.querySelector('#dc-list table') || {}).innerText || '')",
+                timeout=15000)
             assert "freigegeben" in second.inner_text("#dc-list table")
+            seen = second.evaluate("() => window.__dcSeen")
+            assert seen and all("freigegeben" in t for t in seen), seen
             registered = _registered(server)
             assert len(registered) == 1 and registered[0][1] != registered[0][2]
             assert errors == [], errors

@@ -151,9 +151,9 @@
       try {
         await API.post('/admin/dual-control/requests', {action: select.value,
           params: paramsFrom(form, ACTIONS[select.value])});
-        setMessage(msg, 'Antrag gestellt – wartet auf die Freigabe durch eine zweite Person.', true);
         form.reset();
-        await reload();
+        await reload();  // H-292: Meldung erst mit der aktualisierten Liste
+        setMessage(msg, 'Antrag gestellt – wartet auf die Freigabe durch eine zweite Person.', true);
       } catch (e) {
         setMessage(msg, reasonOf(e), false);
       } finally {
@@ -212,14 +212,20 @@
     return button;
   }
 
+  // H-292: Meldung erst nach dem Neuladen -- wer «Freigegeben.» liest, sieht
+  // auch die aktualisierte Liste (vorher kurz die alte Zeile mit neuer Meldung).
   async function decide(item, verb, msg, reload){
+    var text, ok;
     try {
       await API.post('/admin/dual-control/requests/' + encodeURIComponent(item.id) + '/' + verb, {});
-      setMessage(msg, verb === 'approve' ? 'Freigegeben.' : 'Abgelehnt.', true);
+      text = verb === 'approve' ? 'Freigegeben.' : 'Abgelehnt.';
+      ok = true;
     } catch (e) {
-      setMessage(msg, reasonOf(e), false);
+      text = reasonOf(e);
+      ok = false;
     }
     await reload();
+    setMessage(msg, text, ok);
   }
 
   async function loadDualControl(){
