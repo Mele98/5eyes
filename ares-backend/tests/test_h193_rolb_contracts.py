@@ -432,7 +432,8 @@ def _returns(db, year, source, *, sub=None):
 
     for asset_class in (BUCKETS if sub is None else ("Aktien",)):
         db.add(AssetClassAnnualReturn(id=str(uuid.uuid4()), year=year, asset_class=asset_class, return_bps=300,
-                                      sub_asset_class=sub, source=source, created_at=STAMP, updated_at=STAMP))
+                                      sub_asset_class=sub, source=source, return_currency="CHF",
+                                      return_basis="TR", created_at=STAMP, updated_at=STAMP))
     db.commit()
 
 
