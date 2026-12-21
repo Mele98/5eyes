@@ -182,6 +182,45 @@ def _upsert_sub_asset_return(
     return (True, "created")
 
 
+# H-292 BT-18: Zinssatzreihen (symbol_catalog.ProviderSymbol.is_yield).
+YIELD_ACCRUAL_SOURCE_SUFFIX = ":yield_accrual"
+YIELD_SERIES_NOT_CONVERTIBLE = "YIELD_SERIES_NOT_CONVERTIBLE"
+# Groesste Luecke zwischen zwei Zinsbeobachtungen (Kalendertage; deckt
+# Wochenenden und Feiertagsbruecken ab, nicht Monats- oder Jahreswerte).
+YIELD_MAX_GAP_DAYS = 10
+# Plausibler Zinssatz in Prozent p.a. (negativ fuer CHF-Geldmarkt moeglich).
+YIELD_MIN_PCT = Decimal("-5")
+YIELD_MAX_PCT = Decimal("30")
+
+
+def _yield_accrual_return_bps(
+    bars: list, start: Date, end: Date,
+) -> tuple[Optional[int], Optional[str]]:
+    """Periodenertrag einer Zinssatzreihe (Prozent p.a.) zwischen den beiden
+    Jahresendbeobachtungen: Anlage zum jeweils zuletzt beobachteten Satz,
+    Abgrenzung act/360, zusammengesetzt ueber die Beobachtungen.
+
+    Liefert (bps, None) oder (None, Grund), wenn die Reihe zu lueckenhaft oder
+    unplausibel ist -- dann wird nichts gespeichert.
+    """
+    points = sorted(
+        (b for b in bars if start <= b.date <= end and getattr(b, "close", None) is not None),
+        key=lambda b: b.date,
+    )
+    if len(points) < 2 or points[0].date != start or points[-1].date != end:
+        return (None, "Zinssatzreihe ohne Beobachtungen am Periodenrand")
+    growth = Decimal("1")
+    for prev, cur in zip(points, points[1:]):
+        gap = (cur.date - prev.date).days
+        if gap > YIELD_MAX_GAP_DAYS:
+            return (None, f"Zinssatzreihe zu lückenhaft ({gap} Tage ohne Beobachtung bis {cur.date})")
+        rate = Decimal(prev.close)
+        if not (YIELD_MIN_PCT <= rate <= YIELD_MAX_PCT):
+            return (None, f"Zinssatz {rate} % am {prev.date} unplausibel")
+        growth *= Decimal("1") + rate / Decimal("100") * Decimal(gap) / Decimal("360")
+    return (int(round(float(growth - Decimal("1")) * 10000)), None)
+
+
 def _is_sanity_ok(return_bps: int) -> bool:
     return SANITY_MIN_RETURN_BPS <= return_bps <= SANITY_MAX_RETURN_BPS
 
@@ -394,7 +433,22 @@ def backfill_sub_asset_annual_returns(
             if stale is not None:
                 errors.append(year_end_bar_missing_error(stale.year, stale, sub_asset_class=key))
                 continue
-            return_bps = _compute_annual_return_bps(price_curr, price_prev)
+            if chosen.is_yield:
+                # H-292 BT-18: Zinssatzreihe -> Periodenertrag ueber die
+                # Zinsabgrenzung, nie als Verhaeltnis zweier Zinssaetze.
+                return_bps, yield_reason = _yield_accrual_return_bps(
+                    bars_cache.get(chosen, []), dates[year - 1], dates[year]
+                )
+                if return_bps is None:
+                    errors.append({
+                        "year": year,
+                        "sub_asset_class": key,
+                        "code": YIELD_SERIES_NOT_CONVERTIBLE,
+                        "reason": f"{yield_reason} (Provider {chosen.provider}, Symbol {chosen.symbol}).",
+                    })
+                    continue
+            else:
+                return_bps = _compute_annual_return_bps(price_curr, price_prev)
             if return_bps is None:
                 errors.append({
                     "year": year,
@@ -402,8 +456,9 @@ def backfill_sub_asset_annual_returns(
                     "reason": "Annual-Return-Berechnung lieferte None.",
                 })
                 continue
-            adjusted_bps, tr_adjusted = _adjust_for_total_return(
-                return_bps, sub_asset, year, chosen
+            adjusted_bps, tr_adjusted = (
+                (return_bps, False) if chosen.is_yield
+                else _adjust_for_total_return(return_bps, sub_asset, year, chosen)
             )
             if not _is_sanity_ok(adjusted_bps):
                 errors.append({
@@ -417,7 +472,11 @@ def backfill_sub_asset_annual_returns(
                 })
                 continue
             source_label = f"backfill:{chosen.provider}:{chosen.symbol}"
-            if tr_adjusted:
+            if chosen.is_yield:
+                # Geldmarktertrag aus Zinsabgrenzung = Gesamtertrag des Papiers.
+                source_label += YIELD_ACCRUAL_SOURCE_SUFFIX
+                return_basis = RETURN_BASIS_TR
+            elif tr_adjusted:
                 source_label += f"+div_estimate_{sub_asset.pre_tr_dividend_yield_bps}bps"
                 return_basis = RETURN_BASIS_TR_EST
             elif chosen.is_total_return:

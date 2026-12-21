@@ -116,7 +116,9 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 # Merge-Pin von B8/B9 (vor C-H276-03: 4f28926f..., danach b95bccac...), 143.
 # H-226 B9: eine neue Systemtabelle (siem_export_state), 144 Tabellen; ohne sie
 # exakt der B2c-Pin 30f0752a...
-GOLDEN_SORTED_TABLES_SHA256 = "5c769a82622836c612237d06743ad813177ea0059ff1bc68e708c2ed82148209"
+# H-292 BT-18: eine neue Tabelle (asset_class_annual_return_quarantine), 146
+# Tabellen; ohne sie exakt der B9-Pin 5c769a82...
+GOLDEN_SORTED_TABLES_SHA256 = "1aa3070fdd59b3dbac68f06a07661fa3ada826b6b654cb86fb3a16ce2d8757ff"
 # N-869-0 (Pruefrunde #869): nachgefuehrt fuer GET /admin/system/audit-log/verify
 # und die Schemas AuditChainGap/AuditChainSection/AuditChainVerification/
 # AuditLegacySection (H-865-2). Kein bestehender Pfad, kein bestehendes Schema

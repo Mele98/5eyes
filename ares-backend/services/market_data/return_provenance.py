@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from services.market_data.symbol_catalog import SUB_ASSET_CATALOG
+from services.market_data.symbol_catalog import SUB_ASSET_CATALOG, yield_series_symbols
 
 RETURN_BASIS_TR = "TR"
 RETURN_BASIS_PR = "PR"
@@ -48,6 +48,11 @@ DEFAULT_PROXY_CURRENCY: dict[str, str] = {
 # Schweizer Gesamtrendite-Indizes, in CHF kalibriert.
 SEED_SOURCE = "seed"
 SEED_CURRENCY = "CHF"
+
+
+def is_yield_series_symbol(symbol: str) -> bool:
+    """H-292 BT-18: Symbol einer Zinssatzreihe (kein Kurs), providerunabhaengig."""
+    return any(sym == symbol for _provider, sym in yield_series_symbols())
 
 
 def normalize_currency(value: Any) -> Optional[str]:
