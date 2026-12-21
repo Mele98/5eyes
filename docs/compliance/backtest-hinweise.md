@@ -1,0 +1,31 @@
+# Pflichthinweise Strategie-Backtest (H-292 BT-07, Entscheid D5)
+
+Status: **Owner-/Rechtsfreigabe ausstehend.** Die Texte unten sind ein Vorschlag vom 21.12.2026. Sie gelten im Backtest-PDF (Hauptseite unter der Meta-Zeile), im JSON (`required_notices` von `GET /mandates/{id}/backtest/strategy`) und in der App (Backtest-Dialog, Meta-Zeile). Eine Quelle: `ares-backend/core/customer_terms.py` (Abschnitt H-292 BT-07). Texte nur dort ändern und diese Liste nachführen.
+
+| Schlüssel | Wann | Text |
+|---|---|---|
+| `simulated` | immer | Simulierte, hypothetische Wertentwicklung auf Basis historischer Indexdaten – keine tatsächlich erzielte Rendite. |
+| `past_performance` | immer | Frühere Wertentwicklung ist kein verlässlicher Indikator für künftige Ergebnisse. |
+| `costs` | keine Kosten | Wertentwicklung vor Gebühren (brutto). |
+| `costs` | Kosten aus der Gebührenvereinbarung (`fee_basis = "fee_agreement"`, D2) | Wertentwicklung nach Gebühren gemäss Vereinbarung (‹x.xx %› p.a.); die Wertentwicklung vor Gebühren steht im Kostenvergleich. |
+| `costs` | Kosten ohne Vereinbarung, Kunden-PDF | Wertentwicklung vor Gebühren (brutto). Das PDF zeigt nur Brutto-Werte, ohne den Block «Brutto und netto nach Kosten» und ohne Netto-Spalte (Owner-Entscheid 21.12. zu D2, strikt). |
+| `costs` | Kosten ohne Vereinbarung, nur App/JSON | Wertentwicklung nach angenommenen Kosten von ‹x.xx %› p.a.; eine Gebührenvereinbarung ist nicht hinterlegt (Kunden-PDF: vor Gebühren). |
+| `currency` | umgerechnet (D1) | Renditen in ‹Währung› umgerechnet, Währungsrisiko ungesichert. |
+| `currency` | Daten bereits in Referenzwährung | Renditen in ‹Währung›, keine Währungsumrechnung erforderlich. |
+| `currency` | Umrechnung nicht belegt | Renditen der Indexdaten ohne Umrechnung in ‹Währung›; Währungseffekte sind nicht berücksichtigt. |
+| `resolution` | jährlich / täglich | Auflösung: Jahresrenditen je Kalenderjahr. / Auflösung: tägliche Schlusskurse. |
+| `drawdown_basis` | jährlich | Jahresend-Drawdown: auf Jahresendwerten berechnet; Verluste innerhalb eines Jahres sind nicht erfasst und können grösser sein. |
+| `drawdown_basis` | täglich | Max. Drawdown auf Tageswerten berechnet. |
+| Kennzahl-Bezeichnung (H-294) | jährlich / täglich | «Jahresend-Drawdown» / «Max. Drawdown (Tageswerte)» in Kennzahlen-Tabelle von App und PDF. |
+| Nicht messbare Kennzahl (H-294, C294-03) | Wert `None` | «nicht messbar» plus Grund (Engine `metrics_status.message`, sonst «Für diese Kennzahl liegen nicht genügend Beobachtungen vor.»). Nie 0 %, 0.00 oder «0 Mt.». |
+
+## Abhängigkeiten
+
+- Währung (D1, BT-01) und Kostenbasis aus der Gebührenvereinbarung (D2, BT-02) liefert die Engine (`return_currency`, `fx_conversion.converted_currencies`, `fee_basis`). Solange diese Felder fehlen, zeigen PDF, JSON und App den ehrlichen Fallback («ohne Umrechnung», «vor Gebühren»). Es wird kein «netto» behauptet.
+- Der Methodentext im PDF nennt keine feste Datenwährung mehr. Bisher stand dort «Gesamtrendite in US-Dollar», auch wenn die Beträge in CHF ausgewiesen waren.
+
+## Zu klären durch Owner/Recht
+
+1. Wortlaut aller Texte, insbesondere «simuliert/hypothetisch» und die Kostenformulierung.
+2. ~~Kostenvergleich ohne Vereinbarung im Kunden-PDF~~ — entschieden am 21.12.: D2 gilt strikt. Der Block «Brutto und netto nach Kosten» erscheint nur mit `fee_basis == "fee_agreement"`.
+3. Ob die Hinweise zusätzlich im Disclaimer-Abschnitt stehen müssen.

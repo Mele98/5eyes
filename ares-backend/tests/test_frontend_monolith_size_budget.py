@@ -269,6 +269,10 @@ Monolith gesenkt auf 3703/340939; alle geschrumpften Teile auf den neuen Stand g
 H-292 BT-04: die Backtest-Kopfzeile der App zeigt die Benchmark-Bezeichnung aus dem
 gemeinsamen Benchmark-Kontext (statt eigener Sub-Asset-Zusammenfassung), kuerzer:
 ares-main-12.js auf den gemessenen Stand gesenkt 16607/912589.
+H-292 BT-07: die App zeigt die Pflichthinweise des Servers statt eigener
+«Netto p.a.»-Notiz, kuerzer: ares-main-12.js gesenkt auf 16599/912322.
+H-294 (nicht messbar, Jahresend-Drawdown): ares-main-12.js gemessen gesenkt auf
+16592/912212.
 """
 from __future__ import annotations
 
@@ -297,7 +301,7 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-09.js": (4937, 288120),
     "ares-main-10.js": (197, 10354),
     "ares-main-11.js": (29, 1531),
-    "ares-main-12.js": (16607, 912589),
+    "ares-main-12.js": (16592, 912212),
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
     "aa-chart.js": (316, 20541),

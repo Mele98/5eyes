@@ -3781,9 +3781,7 @@ function abRenderWarnings(warnings){
   el.innerHTML = html;
 }
 
-// ============================================================================
 // Sprint U-P17 (2026-05-21): Strategie-Backtest (Annual MVP)
-// ============================================================================
 
 var BT_LAST_RESULT = null;  // letztes Backtest-Resultat (für Re-Render bei Toggle)
 
@@ -3870,9 +3868,7 @@ document.addEventListener('input', function(e){
   if(e.target && e.target.classList && e.target.classList.contains('bt-bm-pct')) btUpdateBenchmarkSum();
 });
 
-// Phase 4 (2026-06-09): Sub-Asset-Catalog gespiegelt aus Backend
-// services/market_data/symbol_catalog.py. Backend bleibt Source-of-Truth;
-// dieser Frontend-Mirror wird beim Catalog-Update mitgezogen.
+// Phase 4: Spiegel von services/market_data/symbol_catalog.py (Backend fuehrt).
 var BT_SUB_ASSET_CATALOG = [
   // Aktien (7)
   { key: 'Aktien_CH_Large',        top: 'Aktien',        label: 'Aktien CH Large Cap (SMI)' },
@@ -4161,16 +4157,8 @@ function btRender(data){
       ? ['equities','bonds','real_estate','alternatives','liquidity']
           .map(function(b){ return fmtPct(soll[b], 0); }).join(' / ')
       : 'ausgeblendet';
-    // Bug-#8a UI: Netto-Anzeige bei Kosten
-    var stratFee = parseInt(data.strategy_fee_bps || 0, 10);
-    var bmFee = parseInt(data.benchmark_fee_bps || 0, 10);
-    var feeNote = '';
-    if(stratFee > 0 || bmFee > 0){
-      var parts = [];
-      if(stratFee > 0) parts.push('Strategie ' + fmtPct(-stratFee, 2));
-      if(bmFee > 0) parts.push('Benchmark ' + fmtPct(-bmFee, 2));
-      feeNote = ' · <b>Netto p.a.</b> (' + parts.join(', ') + ')';
-    }
+    // H-292 BT-07: Pflichthinweise vom Server (gleicher Text wie im PDF)
+    var feeNote = (data.required_notices || []).map(function(n){ return '<br>' + escapeHtml(n.text); }).join('');
     // H-292 BT-04: Bezeichnung aus dem Benchmark-Kontext (gleich wie im PDF)
     var bmCtx = data.benchmark_context || {};
     var bmNote = '';
@@ -4250,19 +4238,19 @@ function btRenderMetricsTable(data, showRebal, showNoRebal){
     if(showNoRebal) cols.push({key:'bm_norebal', label:'Benchmark Buy&Hold', color:btBenchmarkColor(), dash:true, metrics: data.benchmark.no_rebalance.metrics});
   }
   var rows = [
-    {label:'Total-Return',  fn: function(m){ return btSignedPctBps(m.total_return_bps); }, hi:'pos_neg'},
-    {label:'CAGR (annualisiert)', fn: function(m){ return btSignedPctBps(m.cagr_bps, 1); }, hi:'pos_neg'},
-    {label:'Volatilität (annualisiert)', fn: function(m){ return btFormatPctBps(m.vol_bps, 1); }},
-    {label:'Sharpe-Ratio', fn: function(m){ return fmtSharpe(m.sharpe_x100/100); }},
-    {label:'Max Drawdown', fn: function(m){ return fmtPct(-Math.abs(Number(m.max_drawdown_bps||0)), 1); }, neg:true},
-    {label:'Bestes Jahr', fn: function(m){ return btSignedPctBps(m.best_year_bps) + (m.best_year_label ? ' (' + m.best_year_label + ')' : ''); }, hi:'pos'},
-    {label:'Schlechtestes Jahr', fn: function(m){ return btSignedPctBps(m.worst_year_bps) + (m.worst_year_label ? ' (' + m.worst_year_label + ')' : ''); }, hi:'neg'},
-    {label:'Win-Rate', fn: function(m){ return btFormatPctBps(m.win_rate_x100, 0) + ' (' + m.positive_years + '/' + m.years_count + ')'; }},
-    {label:'Startwert', fn: function(m){ return btFormatCHF(m.start_value_rappen); }},
-    {label:'Endwert', fn: function(m){ return btFormatCHF(m.end_value_rappen); }, hi:'bold'},
+    {k:'total_return_bps', label:'Total-Return', fn: function(m){ return btSignedPctBps(m.total_return_bps); }, hi:'pos_neg'},
+    {k:'cagr_bps', label:'CAGR (annualisiert)', fn: function(m){ return btSignedPctBps(m.cagr_bps, 1); }, hi:'pos_neg'},
+    {k:'vol_bps', label:'Volatilität (annualisiert)', fn: function(m){ return btFormatPctBps(m.vol_bps, 1); }},
+    {k:'sharpe_x100', label:'Sharpe-Ratio', fn: function(m){ return fmtSharpe(m.sharpe_x100/100); }},
+    {k:'max_drawdown_bps', label:data.drawdown_label||'Jahresend-Drawdown', fn: function(m){ return fmtPct(-Math.abs(Number(m.max_drawdown_bps||0)), 1); }, neg:true},
+    {k:'best_year_bps', label:'Bestes Jahr', fn: function(m){ return btSignedPctBps(m.best_year_bps) + (m.best_year_label ? ' (' + m.best_year_label + ')' : ''); }, hi:'pos'},
+    {k:'worst_year_bps', label:'Schlechtestes Jahr', fn: function(m){ return btSignedPctBps(m.worst_year_bps) + (m.worst_year_label ? ' (' + m.worst_year_label + ')' : ''); }, hi:'neg'},
+    {k:'win_rate_x100', label:'Win-Rate', fn: function(m){ return btFormatPctBps(m.win_rate_x100, 0) + ' (' + m.positive_years + '/' + m.years_count + ')'; }},
+    {k:'start_value_rappen', label:'Startwert', fn: function(m){ return btFormatCHF(m.start_value_rappen); }},
+    {k:'end_value_rappen', label:'Endwert', fn: function(m){ return btFormatCHF(m.end_value_rappen); }, hi:'bold'},
   ];
 
-  var html = '<table style="width:100%;border-collapse:collapse;font-size:12px">';
+  var naSeen = 0, html = '<table style="width:100%;border-collapse:collapse;font-size:12px">';
   html += '<thead><tr style="background:var(--bg2)"><th style="padding:5px;text-align:left;border:1px solid var(--b1)">Kennzahl</th>';
   cols.forEach(function(c){
     html += '<th style="padding:5px;text-align:right;border:1px solid var(--b1)">'
@@ -4274,7 +4262,9 @@ function btRenderMetricsTable(data, showRebal, showNoRebal){
     html += '<tr>';
     html += '<td style="padding:4px 6px;border:1px solid var(--b1);font-weight:600">' + escapeHtml(row.label) + '</td>';
     cols.forEach(function(c){
-      var v = row.fn(c.metrics);
+      // H-294: null = nicht messbar (mit Grund), nie 0
+      var na = c.metrics[row.k] == null, v = na ? 'nicht messbar' : row.fn(c.metrics);
+      if(na) naSeen = 1;
       var style = 'padding:4px 6px;border:1px solid var(--b1);text-align:right';
       if(row.hi === 'bold') style += ';font-weight:700';
       if(row.neg) style += ';color:var(--neg)';
@@ -4283,6 +4273,7 @@ function btRenderMetricsTable(data, showRebal, showNoRebal){
     html += '</tr>';
   });
   html += '</tbody></table>';
+  if(naSeen) html += '<div style="font-size:12px;color:var(--n5);margin-top:4px">nicht messbar: ' + escapeHtml((data.metrics_status && data.metrics_status.message) || 'Für diese Kennzahl liegen nicht genügend Beobachtungen vor.') + '</div>';
   document.getElementById('bt-metrics-table').innerHTML = html;
 }
 
@@ -4294,7 +4285,6 @@ function downloadBacktestPdf(){
   if(sy) qs.push('start_year=' + encodeURIComponent(sy));
   if(ey) qs.push('end_year=' + encodeURIComponent(ey));
   if(document.getElementById('bt-bm-enable').checked){
-    // Phase 4 (2026-06-09): Modus-Toggle Top-Level vs Sub-Asset
     var modeSubPdf = document.getElementById('bt-bm-mode-sub');
     if(modeSubPdf && modeSubPdf.checked){
       var subPctsPdf = btReadSubAssetPctInputs();
@@ -4307,7 +4297,6 @@ function downloadBacktestPdf(){
       }
     } else {
       var v = btReadBenchmarkPctInputs();
-      // Inputs sind % (0..100). Backend will bps (0..10000) => *100.
       qs.push('benchmark_equities_bps=' + (v.eq * 100));
       qs.push('benchmark_bonds_bps=' + (v.bd * 100));
       qs.push('benchmark_real_estate_bps=' + (v.re * 100));
@@ -4333,12 +4322,8 @@ function btRenderWarnings(warnings){
   el.innerHTML = html;
 }
 
-// ============================================================================
 // SVG-Line-Chart (kein external dep). Pflegt eine konsistente x/y-Skala.
-// ============================================================================
-// AA-UX-COLORS-001: SOLL = Brand-Gold (sollColor), Benchmark = kuehles Schiefer-
-// grau -- vorher Navy vs. Braun, jetzt Gold vs. Grau (auch bei Farbschwaeche
-// klar getrennt; Gruen bleibt "besser als IST" vorbehalten).
+// AA-UX-COLORS-001: SOLL Gold, Benchmark Schiefergrau (Gruen = besser als IST).
 function btBenchmarkColor(){ return _acIsDarkTheme()?'#9AA6B8':'#5A6878'; }
 function btRenderLineChart(container, series, opts){
   opts = opts || {};
