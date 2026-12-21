@@ -1419,12 +1419,31 @@ def run_strategy_backtest(
     benchmark_sub_weights_bps: Mapping[str, int] | None = None,
     projection_gate: Any = None,
     production_mode: bool | None = None,
+    benchmark_default: bool = False,
+    benchmark_reference: Mapping[str, Any] | None = None,
 ) -> dict:
     """Oeffentlicher Einstieg; siehe ``_run_strategy_backtest``.
 
     Mit ``projection_gate`` traegt JEDES Ergebnis (auch die Fruehausstiege)
     den maschinenlesbaren Gate-Kontext unter ``projection_gate``.
+
+    H-292 BT-09 / D3: ``benchmark_default=True`` (App/PDF-Routen) setzt ohne
+    gewaehlten Benchmark die Referenzzeile der Hausmatrix fuer das
+    Risikoprofil als Benchmark (gekennzeichnet). ``benchmark_reference``: der
+    uebergebene Anlageklassen-Benchmark IST diese Referenz (Herkunft).
+    Jeder andere Benchmark gilt als frei gewaehlt, nicht freigegeben, und wird
+    auf Passung geprueft (Aktienanteil > 20 Prozentpunkte -> Hinweis).
     """
+    from services.backtest_context import (
+        benchmark_context_with_governance,
+        resolve_house_matrix_reference,
+    )
+
+    default_note = None
+    if benchmark_default and not benchmark_weights_bps and not benchmark_sub_weights_bps:
+        benchmark_weights_bps, benchmark_reference, default_note = resolve_house_matrix_reference(
+            db, mandate,
+        )
     result = _run_strategy_backtest(
         db, mandate,
         start_year=start_year,
@@ -1439,8 +1458,13 @@ def run_strategy_backtest(
     )
     if projection_gate is not None:
         result["projection_gate"] = projection_gate.to_payload()
-    # H-292 BT-04: ein typisierter Benchmark-Kontext fuer App, JSON und PDF.
-    from services.backtest_context import benchmark_context_from_result
-
-    result["benchmark_context"] = benchmark_context_from_result(result).to_payload()
+    # H-292 BT-04: ein typisierter Benchmark-Kontext fuer App, JSON und PDF
+    # (BT-09: mit Freigabe-Status und Passungspruefung).
+    context = benchmark_context_with_governance(result, reference=benchmark_reference)
+    warnings = result.setdefault("warnings", [])
+    if context.suitability_warning:
+        warnings.append(context.suitability_warning)
+    if default_note:
+        warnings.append(f"Kein Standard-Benchmark: {default_note}")
+    result["benchmark_context"] = context.to_payload()
     return result

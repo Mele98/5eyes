@@ -1827,6 +1827,8 @@ def get_strategy_backtest(
         benchmark_sub_weights_bps=sub_benchmark,
         projection_gate=resolve_current_allocation_projection_gate(db, mandate),
         production_mode=settings.production_mode,
+        # H-292 BT-09 / D3: ohne Wahl die Hausmatrix-Referenz des Risikoprofils.
+        benchmark_default=True,
     )
 
 

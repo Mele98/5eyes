@@ -17,7 +17,7 @@ ihn 1:1 (``BacktestData.benchmark_context``), die App zeigt sein Label.
 """
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any, Mapping
 
 from core.presentation_rounding import format_bps_as_pct
@@ -25,7 +25,22 @@ from core.presentation_rounding import format_bps_as_pct
 BENCHMARK_KIND_NONE = "none"
 BENCHMARK_KIND_FREE_MIX = "free_mix"
 BENCHMARK_KIND_FREE_SUB_ASSET_MIX = "free_sub_asset_mix"
-BENCHMARK_KINDS = (BENCHMARK_KIND_NONE, BENCHMARK_KIND_FREE_MIX, BENCHMARK_KIND_FREE_SUB_ASSET_MIX)
+BENCHMARK_KIND_HOUSE_MATRIX_REFERENCE = "house_matrix_reference"
+BENCHMARK_KINDS = (
+    BENCHMARK_KIND_NONE, BENCHMARK_KIND_FREE_MIX, BENCHMARK_KIND_FREE_SUB_ASSET_MIX,
+    BENCHMARK_KIND_HOUSE_MATRIX_REFERENCE,
+)
+
+# H-292 BT-09 / Entscheid D3: Standard ist die Referenzzeile der freigegebenen
+# Hausmatrix fuer das Risikoprofil des Kunden; eine freie Wahl bleibt moeglich,
+# ist aber als nicht freigegeben gekennzeichnet und wird auf Passung geprueft.
+APPROVAL_HOUSE_MATRIX = "house_matrix_reference"
+APPROVAL_NOT_APPROVED = "not_approved"
+HOUSE_MATRIX_LABEL_PREFIX = "Referenz der Hausmatrix"
+FREE_CHOICE_LABEL_PREFIX = "frei gewählter Vergleich – nicht freigegeben"
+# Passungswarnung, wenn der Aktienanteil des Benchmarks um mehr als
+# 20 Prozentpunkte von der Strategie abweicht.
+SUITABILITY_EQUITY_GAP_BPS = 2000
 
 RESOLUTION_LABELS_DE = {"annual": "jährlich", "daily": "täglich"}
 
@@ -76,6 +91,12 @@ class BacktestBenchmarkContext:
     # ("benchmark" oder "benchmark_sub_asset"; None ohne Benchmark).
     result_key: str | None = None
     components: tuple[dict, ...] = field(default_factory=tuple)
+    # H-292 BT-09: Freigabe-Status, Herkunft (Hausmatrix-Referenz) und Passung.
+    approval: str | None = None
+    reference: dict | None = None
+    equity_share_bps: int | None = None
+    strategy_equity_share_bps: int | None = None
+    suitability_warning: str | None = None
 
     def to_payload(self) -> dict[str, Any]:
         payload = asdict(self)
@@ -105,6 +126,104 @@ def _sub_components(weights: Mapping[str, Any]) -> list[dict]:
         if bps > 0:
             out.append({"key": key, "label": SUB_ASSET_LABELS_DE.get(key, key), "weight_bps": bps})
     return out
+
+
+def _equity_share_bps(ctx: BacktestBenchmarkContext) -> int | None:
+    if ctx.kind == BENCHMARK_KIND_FREE_SUB_ASSET_MIX:
+        weights = ctx.sub_weights_bps or {}
+        total = sum(max(0, int(v)) for v in weights.values())
+        equity = sum(max(0, int(v)) for k, v in weights.items() if str(k).startswith("Aktien_"))
+    else:
+        weights = ctx.weights_bps or {}
+        total = sum(max(0, int(v)) for v in weights.values())
+        equity = max(0, int(weights.get("equities", 0) or 0))
+    if total <= 0:
+        return None
+    return int(round(equity * 10000 / total))
+
+
+def _strategy_equity_share_bps(result: Mapping[str, Any]) -> int | None:
+    weights = result.get("soll_weights_bps") or {}
+    total = sum(max(0, int(v or 0)) for v in weights.values())
+    if total <= 0:
+        return None
+    return int(round(max(0, int(weights.get("equities", 0) or 0)) * 10000 / total))
+
+
+def _suitability_warning(benchmark_bps: int | None, strategy_bps: int | None) -> str | None:
+    if benchmark_bps is None or strategy_bps is None:
+        return None
+    if abs(benchmark_bps - strategy_bps) <= SUITABILITY_EQUITY_GAP_BPS:
+        return None
+    return (
+        "Benchmark passt nicht zur Strategie: Aktienanteil des Benchmarks "
+        f"{format_bps_as_pct(benchmark_bps, decimals=0)} gegenüber "
+        f"{format_bps_as_pct(strategy_bps, decimals=0)} in der Strategie "
+        "(Abweichung über 20 Prozentpunkte). Der Vergleich ist für dieses "
+        "Risikoprofil nur bedingt aussagekräftig."
+    )
+
+
+def benchmark_context_with_governance(
+    result: Mapping[str, Any], *, reference: Mapping[str, Any] | None = None,
+) -> BacktestBenchmarkContext:
+    """H-292 BT-09 / D3: Kontext inkl. Freigabe-Status und Passungspruefung.
+
+    ``reference`` (nur, wenn der Anlageklassen-Benchmark die Referenzzeile der
+    Hausmatrix IST): Herkunft ``{policy_id, policy_version, score_bucket,
+    profile_name, identity}``. Jeder andere Benchmark ist frei gewaehlt.
+    """
+    base = benchmark_context_from_result(result)
+    if base.kind == BENCHMARK_KIND_NONE:
+        return base
+    summary = base.label
+    if reference is not None and base.kind == BENCHMARK_KIND_FREE_MIX:
+        profile = str(reference.get("profile_name") or "").strip()
+        label = f"{HOUSE_MATRIX_LABEL_PREFIX}{f' ({profile})' if profile else ''}: {summary}"
+        return replace(base, kind=BENCHMARK_KIND_HOUSE_MATRIX_REFERENCE, label=label,
+                       approval=APPROVAL_HOUSE_MATRIX, reference=dict(reference))
+    equity = _equity_share_bps(base)
+    strategy = _strategy_equity_share_bps(result)
+    return replace(
+        base,
+        label=f"{FREE_CHOICE_LABEL_PREFIX[0].upper()}{FREE_CHOICE_LABEL_PREFIX[1:]}: {summary}",
+        approval=APPROVAL_NOT_APPROVED,
+        equity_share_bps=equity,
+        strategy_equity_share_bps=strategy,
+        suitability_warning=_suitability_warning(equity, strategy),
+    )
+
+
+def resolve_house_matrix_reference(db, mandate) -> tuple[dict | None, dict | None, str | None]:
+    """Referenzzeile der Hausmatrix (Policy der aktuellen Soll-Allokation,
+    aktuelles Risikoprofil): ``(Gewichte, Herkunft, Hinweis)``. Fehlt sie,
+    ``(None, None, Hinweis)`` -- kein stiller Ersatz-Benchmark."""
+    from core.evidence import SCHEME_V1, evidence_hash
+    from models.allocation import OptimizerPolicy
+    from services.benchmark_evidence import benchmark_identity
+    from services.house_matrix_benchmark import _current_target_allocation, resolve_depotcheck_benchmark
+
+    ta = _current_target_allocation(db, mandate)
+    resolution = resolve_depotcheck_benchmark(db, mandate, target_allocation=ta,
+                                              use_current_target_allocation=False)
+    if not resolution.available or not resolution.weights_bps:
+        return None, None, resolution.note
+    policy_id = str(getattr(ta, "policy_id", "") or "") or None
+    policy = db.get(OptimizerPolicy, policy_id) if policy_id else None
+    version = getattr(policy, "version", None)
+    row_hash = evidence_hash(
+        {"score_bucket": resolution.score_bucket, "profile_name": resolution.profile_name,
+         "weights_bps": dict(resolution.weights_bps)}, scheme=SCHEME_V1,
+    )
+    reference = {
+        "source": "house_matrix",
+        "policy_id": policy_id,
+        "policy_version": version,
+        "score_bucket": resolution.score_bucket,
+        "profile_name": resolution.profile_name,
+        "identity": benchmark_identity(policy_id, version, row_hash),
+    }
+    return dict(resolution.weights_bps), reference, None
 
 
 def benchmark_context_from_result(result: Mapping[str, Any]) -> BacktestBenchmarkContext:

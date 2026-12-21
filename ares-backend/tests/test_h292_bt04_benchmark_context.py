@@ -103,10 +103,10 @@ def test_json_result_carries_typed_benchmark_context(sf):
     assert none["benchmark_context"]["result_key"] is None
     ctx = free["benchmark_context"]
     assert ctx["kind"] == "free_mix" and ctx["result_key"] == "benchmark"
-    assert ctx["label"] == "Aktien 60 % · Obligationen 40 %"
+    assert ctx["label"] == "Frei gewählter Vergleich – nicht freigegeben: Aktien 60 % · Obligationen 40 %"  # BT-09: Kennzeichnung freie Wahl
     ctx = sub["benchmark_context"]
     assert ctx["kind"] == "free_sub_asset_mix" and ctx["result_key"] == "benchmark_sub_asset"
-    assert ctx["label"] == "Aktien Welt (Proxy) 60 % · Obligationen CH Investment Grade 40 %"
+    assert ctx["label"] == "Frei gewählter Vergleich – nicht freigegeben: Aktien Welt (Proxy) 60 % · Obligationen CH Investment Grade 40 %"  # BT-09: Kennzeichnung freie Wahl
     assert ctx["sub_weights_bps"] == SUB
     assert ctx["resolution_used"] == "annual"
     assert ctx["benchmark_fee_bps"] == 25

@@ -3173,6 +3173,12 @@ def _build_depotcheck_performance(
             benchmark_weights_bps=benchmark or None,
             resolution="annual",
             projection_gate=projection_gate,
+            # H-292 BT-09: der Depotcheck-Benchmark IST die Hausmatrix-Referenz.
+            benchmark_reference=(
+                {"source": "house_matrix", "score_bucket": benchmark_status.get("score_bucket"),
+                 "profile_name": benchmark_status.get("profile_name")}
+                if benchmark else None
+            ),
         )
         if projection_gate.is_hidden:
             return {
@@ -3398,6 +3404,8 @@ def _build_backtest_data(
     benchmark_fee_bps: int | None = None,
     projection_gate=None,
     benchmark_sub_weights_bps: dict | None = None,
+    benchmark_default: bool = False,
+    benchmark_reference: dict | None = None,
 ) -> BacktestData:
     """Wendet run_strategy_backtest an und mappt das Resultat auf BacktestData.
 
@@ -3421,6 +3429,8 @@ def _build_backtest_data(
         benchmark_sub_weights_bps=benchmark_sub_weights_bps,
         projection_gate=projection_gate,
         production_mode=annual_returns_release_required(),
+        benchmark_default=benchmark_default,
+        benchmark_reference=benchmark_reference,
     )
     # H-292 BT-04: derselbe Benchmark-Kontext wie JSON/App bestimmt, welcher
     # Benchmark-Pfad ins PDF geht (Sub-Asset-Mix hat Vorrang, wie in der App).
@@ -3545,6 +3555,8 @@ def get_backtest_pdf(
         benchmark_fee_bps=benchmark_fee_bps,
         projection_gate=resolve_current_allocation_projection_gate(db, mandate),
         benchmark_sub_weights_bps=parse_sub_asset_benchmark_query(benchmark_sub_assets),
+        # H-292 BT-09 / D3: ohne Wahl die Hausmatrix-Referenz (wie App/JSON).
+        benchmark_default=True,
     )
     pdf_bytes = ReportLabRenderer().render_backtest(ctx, data)
     # ROHER Name, bewusst: die Umschrift auf ASCII passiert an EINER
