@@ -1500,6 +1500,16 @@ def get_advisory_report(
             "allocation_publication": publication,
             "allocation_draft_notice": None if published else ALLOCATION_DRAFT_NOTICE,
         }
+    # Codex H-297 C297-01 (c): Gate und ausgegebene Werte aus derselben
+    # freigegebenen Produktdaten-Version -- nach dem Lesen erneut pruefen.
+    assert_client_output_product_release(
+        db, mandate, channel=CHANNEL_CLIENT_PDF,
+        audit=gate_block_audit(
+            db, user=current_user, mandate=mandate, ip_address=None,
+            table_name="product_eligibility_rules", field_name="product_data_reapproval_blocked",
+            set_tenant_context=set_tenant_context,
+        ),
+    )
     return report
 
 

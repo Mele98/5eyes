@@ -35,7 +35,11 @@ from services.allocation_publication_gate import customer_document_watermark, ev
 from services.auth import get_linked_client_for_user_or_404, require_client
 # KN9a: gemeinsame Sperre (_block_portal_report) fuer alle Portal-Gates.
 from services.audit import log as audit_log
-from services.recommendation_release_gate import CLIENT_PORTAL_UNAVAILABLE_MESSAGE
+from services.recommendation_release_gate import (
+    CHANNEL_CLIENT_PORTAL,
+    CLIENT_PORTAL_UNAVAILABLE_MESSAGE,
+    assert_client_output_product_release,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -138,6 +142,9 @@ def client_portal_mandate_report(
     # N-897-12: ohne jede KYC-Bestaetigung als Entwurf vor Vertragsabschluss.
     if isinstance(report, dict):
         report = {**report, "kyc_draft_notice": draft_notice}
+    # Codex H-297 C297-01 (c): Gate und ausgegebene Werte aus derselben
+    # freigegebenen Produktdaten-Version -- nach dem Lesen erneut pruefen.
+    _assert_portal_output_unchanged(db, mandate, client, current_user)
     return report
 
 
@@ -191,6 +198,17 @@ def _assert_portal_report_releasable(db: Session, mandate: Mandate, client: Clie
                              detail=", ".join(detail.get("integrity_mismatches") or []))
     # N-897-12: Rueckgabe = Entwurfshinweis (ohne jede KYC-Bestaetigung) oder None.
     return KYC_DRAFT_NOTICE if kyc_release_is_draft(db, mandate) else None
+
+
+def _assert_portal_output_unchanged(db: Session, mandate: Mandate, client: Client, user: User) -> None:
+    """Codex H-297 C297-01 (c): dieselbe Produktfreigabe-Pruefung wie im
+    Vorgate, nach dem Lesen des Berichts. Eine wesentliche Aenderung zwischen
+    Vorgate und Lesen sperrt neutral (Code nur in Log/Audit)."""
+    try:
+        assert_client_output_product_release(db, mandate, channel=CHANNEL_CLIENT_PORTAL)
+    except DomainError as exc:
+        detail = exc.detail if isinstance(exc.detail, dict) else {}
+        _block_portal_report(db, mandate, client, user, str(detail.get("reason_code") or "RELEASE_BLOCKED"))
 
 
 def _block_portal_report(db: Session, mandate: Mandate, client: Client, user: User,

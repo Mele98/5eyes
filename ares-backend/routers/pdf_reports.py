@@ -1578,6 +1578,19 @@ def _assert_client_pdf_product_data(db: Session, mandate: Mandate, current_user:
     assert_client_output_product_release(db, mandate, channel=CHANNEL_CLIENT_PDF, audit=_audit)
 
 
+def _assert_client_pdf_output_unchanged(db: Session, mandate: Mandate, current_user: User, *,
+                                        request: Request | None = None) -> None:
+    """Codex H-297 C297-01 (c): Gate und alle ausgegebenen Werte gehoeren zu
+    DERSELBEN freigegebenen Version der Produktdaten. Nach dem Lesen und Rendern
+    (vor der Auslieferung) dieselbe Pruefung erneut: hat sich ein Produkt der
+    Ausgabe seit dem Vorgate wesentlich geaendert, ist es entweder offen
+    (PRODUCT_DATA_REAPPROVAL_REQUIRED) oder -- bereits wieder freigegeben --
+    nach der Berechnung des Laufs geaendert (PRODUCT_DATA_CHANGED_AFTER_CALCULATION,
+    ``product_data_changed_at``). Beides sperrt; ausgeliefert wird nur, was
+    vollstaendig aus der freigegebenen Version stammt."""
+    _assert_client_pdf_product_data(db, mandate, current_user, request=request)
+
+
 @router.get(
     "/mandates/{mandate_id}/reports/anlagestrategie.pdf",
     response_class=Response,
@@ -1619,6 +1632,7 @@ def get_anlagestrategie_pdf(
     # fuer den Berater verloren (RFC 6266).
     safe_name = str(ctx.mandate_name or "mandat")[:40]
     filename = f"anlagestrategie_{safe_name}_{ctx.report_date.isoformat()}.pdf"
+    _assert_client_pdf_output_unchanged(db, mandate, current_user, request=request)  # H-297 (c)
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
@@ -1656,6 +1670,7 @@ def get_assetallocation_pdf(
     # fuer den Berater verloren (RFC 6266).
     safe_name = str(ctx.mandate_name or "mandat")[:40]
     filename = f"assetallocation_{safe_name}_{ctx.report_date.isoformat()}.pdf"
+    _assert_client_pdf_output_unchanged(db, mandate, current_user)  # H-297 (c)
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
@@ -2018,6 +2033,7 @@ def get_portfolio_pdf(
     # fuer den Berater verloren (RFC 6266).
     safe_name = str(ctx.mandate_name or "mandat")[:40]
     filename = f"portfolio_{safe_name}_{ctx.report_date.isoformat()}.pdf"
+    _assert_client_pdf_output_unchanged(db, mandate, current_user, request=request)  # H-297 (c)
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
@@ -2314,6 +2330,7 @@ def get_contract_signoff_pdf(
     filename = (
         f"beratungsentscheid_{safe_name}_{ctx.report_date.isoformat()}.pdf"
     )
+    _assert_client_pdf_output_unchanged(db, mandate, current_user)  # H-297 (c)
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
@@ -2906,6 +2923,7 @@ def get_protokoll_pdf(
     # fuer den Berater verloren (RFC 6266).
     safe_name = str(ctx.mandate_name or "mandat")[:40]
     filename = f"protokoll_{safe_name}_{ctx.report_date.isoformat()}.pdf"
+    _assert_client_pdf_output_unchanged(db, mandate, current_user, request=request)  # H-297 (c)
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
@@ -3369,6 +3387,7 @@ def get_depotcheck_pdf(
     # fuer den Berater verloren (RFC 6266).
     safe_name = str(ctx.mandate_name or "mandat")[:40]
     filename = f"depotcheck_{safe_name}_{ctx.report_date.isoformat()}.pdf"
+    _assert_client_pdf_output_unchanged(db, mandate, current_user, request=request)  # H-297 (c)
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
@@ -3665,6 +3684,7 @@ def get_advisory_report_pdf(
     safe_mandate = str(mandate.mandate_number or "mandate")[:40]
     filename = f"advisory-report-{safe_mandate}.pdf"
     mode = normalize_mode(render_meta.get("watermark_mode"))
+    _assert_client_pdf_output_unchanged(db, mandate, current_user, request=request)  # H-297 (c)
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
@@ -3815,6 +3835,7 @@ def get_cost_disclosure_pdf(
     safe_mandate = str(mandate.mandate_number or "mandate")[:40]
     filename = f"kostenausweis-{safe_mandate}.pdf"
     if doc is None:
+        _assert_client_pdf_output_unchanged(db, mandate, current_user, request=request)  # H-297 (c)
         return Response(
             content=pdf_bytes,
             media_type="application/pdf",
@@ -3823,6 +3844,7 @@ def get_cost_disclosure_pdf(
                 "X-Ares-Draft": _draft_header_value(ctx.watermark_mode),
             },
         )
+    _assert_client_pdf_output_unchanged(db, mandate, current_user, request=request)  # H-297 (c)
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",

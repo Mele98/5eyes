@@ -318,3 +318,126 @@ def test_reviewer_api_lists_and_approves_a_selector_only_product(elig):
         assert db.get(Product, "h297-api-sel").product_data_approved_version == 1
     listed = api.get("/products/eligibility-drafts", headers=_h("reviewer")).json()["drafts"]
     assert not [d for d in listed if d["product_id"] == "h297-api-sel"]
+
+
+# ------------------------------- (c) Aenderung zwischen Pruefung und Lesen
+def _change_during_read(monkeypatch, module, name, session_factory, run_id, advisor_id, *, approve=False, **values):
+    original = getattr(module, name)
+
+    def _read(*args, **kwargs):
+        # zweite Verbindung: die Aenderung wird committet, NACHDEM das Vorgate
+        # geprueft hat und BEVOR die Ausgabe ihre Werte liest
+        pid, _changes = _change_product_of_run(session_factory, run_id, advisor_id, **values)
+        if approve:
+            from tests.test_h297b_finalized_run_stale import _approve_draft
+
+            _approve_draft(session_factory, pid, _second_approver(session_factory, advisor_id))
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(module, name, _read)
+
+
+@pytest.mark.parametrize("approve,code", [(False, CODE), (True, STALE)])
+def test_material_change_between_gate_and_read_blocks_the_react_report(session_factory, monkeypatch, approve, code):
+    import routers.allocation as allocation
+
+    advisor_id, _approver, mid, _aid, run_id, _decision = _published(session_factory, f"h297-react-{approve}")
+    _change_during_read(monkeypatch, allocation, "cached_compute_advisory_report", session_factory, run_id,
+                        advisor_id, approve=approve, ter_bps=62)
+    with session_factory() as db:
+        with pytest.raises(DomainError) as exc:
+            allocation.get_advisory_report(mid, db=db, current_user=_user(db, advisor_id))
+    assert exc.value.reason_code == code, exc.value.as_detail()
+
+
+def test_material_change_between_gate_and_read_blocks_the_pdf_and_its_archive(session_factory, monkeypatch):
+    import routers.pdf_reports as pdf
+
+    advisor_id, _approver, mid, _aid, run_id, _decision = _published(session_factory, "h297-pdf-race")
+    _change_during_read(monkeypatch, pdf, "_build_portfolio_data", session_factory, run_id, advisor_id,
+                        approve=True, ter_bps=63)
+    with session_factory() as db:
+        with pytest.raises(DomainError) as exc:
+            pdf.get_portfolio_pdf(mandate_id=mid, request=_FakeRequest(), db=db, current_user=_user(db, advisor_id))
+    assert exc.value.reason_code == STALE
+    with session_factory() as db:
+        assert db.query(ContractDocument).filter(ContractDocument.mandate_id == mid,
+                                                 ContractDocument.pdf_base64.isnot(None)).count() == 0
+
+
+@pytest.mark.parametrize("approve,code", [(False, CODE), (True, STALE)])
+def test_material_change_between_gate_and_read_blocks_a_pdf_without_archive(session_factory, monkeypatch,
+                                                                              approve, code):
+    """assetallocation.pdf legt kein Archivexemplar ab: nur die erneute
+    Pruefung vor der Auslieferung faengt die Aenderung."""
+    import routers.pdf_reports as pdf
+
+    advisor_id, _approver, mid, _aid, run_id, _decision = _published(session_factory, f"h297-aa-{approve}")
+    _change_during_read(monkeypatch, pdf, "_build_anlagestrategie_data", session_factory, run_id, advisor_id,
+                        approve=approve, ter_bps=64)
+    with session_factory() as db:
+        with pytest.raises(DomainError) as exc:
+            pdf.get_assetallocation_pdf(mandate_id=mid, db=db, current_user=_user(db, advisor_id),
+                                        expected_allocation_id=None)
+    assert exc.value.reason_code == code, exc.value.as_detail()
+
+
+def test_non_material_change_between_gate_and_read_still_delivers(session_factory, monkeypatch):
+    """Kontrolle: nur wesentliche Aenderungen sperren."""
+    import routers.allocation as allocation
+
+    advisor_id, _approver, mid, _aid, run_id, _decision = _published(session_factory, "h297-react-plain")
+    _change_during_read(monkeypatch, allocation, "cached_compute_advisory_report", session_factory, run_id,
+                        advisor_id, product_name="Test ETF umbenannt")
+    with session_factory() as db:
+        report = allocation.get_advisory_report(mid, db=db, current_user=_user(db, advisor_id))
+    assert isinstance(report, dict)
+
+
+def _returns_without_check(func, checks: set[str]) -> list[int]:
+    """Zeilen der ``return``-Anweisungen, denen nicht unmittelbar eine
+    Anweisung mit einem der ``checks`` vorausgeht."""
+    import ast
+    import inspect
+    import textwrap
+
+    def _called(stmt) -> set[str]:
+        return {getattr(n.func, "id", getattr(n.func, "attr", ""))
+                for n in ast.walk(stmt) if isinstance(n, ast.Call)}
+
+    missing = []
+    for node in ast.walk(ast.parse(textwrap.dedent(inspect.getsource(func)))):
+        for field in ("body", "orelse", "finalbody"):
+            block = getattr(node, field, None)
+            if not isinstance(block, list):
+                continue
+            for index, stmt in enumerate(block):
+                if isinstance(stmt, ast.Return) and not (index and _called(block[index - 1]) & checks):
+                    missing.append(stmt.lineno)
+    return missing
+
+
+def test_every_gated_client_output_checks_again_right_before_delivery():
+    """(c) statisch: jede kundenwirksame Ausgabe mit Vorgate prueft nach dem
+    Lesen unmittelbar vor JEDER Auslieferung erneut."""
+    import routers.allocation as allocation
+    import routers.client_portal as portal
+    import routers.pdf_reports as pdf
+    from tests.test_h297b_client_output_product_gate import (
+        EXEMPT_CLIENT_ROUTES,
+        PRE_GATES,
+        _calls,
+        _client_facing_endpoints,
+    )
+
+    unchecked = {}
+    for key, endpoint in _client_facing_endpoints().items():
+        if key in EXEMPT_CLIENT_ROUTES or endpoint.__module__ != pdf.__name__:
+            continue
+        assert _calls(endpoint) & PRE_GATES, key
+        lines = _returns_without_check(endpoint, {"_assert_client_pdf_output_unchanged"})
+        if lines:
+            unchecked[key] = lines
+    assert not unchecked, f"Auslieferung ohne erneute Produktpruefung: {unchecked}"
+    assert _returns_without_check(allocation.get_advisory_report, {"assert_client_output_product_release"}) == []
+    assert _returns_without_check(portal.client_portal_mandate_report, {"_assert_portal_output_unchanged"}) == []
