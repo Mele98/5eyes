@@ -8,9 +8,12 @@
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 from reportlab.lib.units import mm
 from reportlab.platypus import KeepTogether, PageBreak, Paragraph, Spacer
 
+from core.customer_terms import FEE_BASIS_AGREEMENT, required_notices
 from services.pdf.base import BacktestData, PDFContext
 from services.pdf.components.backtest_metrics import make_backtest_metrics_table
 from services.pdf.components.cover import make_cover_page
@@ -252,10 +255,6 @@ def _apply_fee_basis(data: BacktestData) -> BacktestData:
     und netto nach Kosten» nur mit Kosten aus der Gebührenvereinbarung
     (``fee_basis == "fee_agreement"``). Sonst zeigt das PDF ausschliesslich
     die Brutto-Werte (vor Gebühren), ohne Netto-Spalte."""
-    from dataclasses import replace
-
-    from services.backtest_notices import FEE_BASIS_AGREEMENT
-
     if data.fee_basis == FEE_BASIS_AGREEMENT:
         return data
     changes: dict = {
@@ -286,12 +285,11 @@ def _drawdown_path(wealth_path) -> tuple[dict, ...]:
 
 
 def _notices(ctx, data: BacktestData) -> list[dict]:
-    from services.backtest_notices import required_notices
-
+    fee = max(0, int(data.strategy_fee_bps or 0))
     return required_notices(
         currency=ctx.base_currency,
         resolution_used=data.resolution_used,
-        strategy_fee_bps=data.strategy_fee_bps,
+        fee_label=format_bps_as_pct(fee, decimals=2) if fee > 0 else None,
         fee_basis=data.fee_basis,
         return_currency=data.return_currency,
         converted_currencies=data.converted_currencies,

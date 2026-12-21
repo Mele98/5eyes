@@ -1,6 +1,6 @@
 # Pflichthinweise Strategie-Backtest (H-292 BT-07, Entscheid D5)
 
-Status: **Owner-/Rechtsfreigabe ausstehend.** Die Texte unten sind ein Vorschlag vom 21.12.2026. Sie gelten im Backtest-PDF (Hauptseite unter der Meta-Zeile), im JSON (`required_notices` von `GET /mandates/{id}/backtest/strategy`) und in der App (Backtest-Dialog, Meta-Zeile). Eine Quelle: `ares-backend/services/backtest_notices.py`. Texte nur dort ändern und diese Liste nachführen.
+Status: **Owner-/Rechtsfreigabe ausstehend.** Die Texte unten sind ein Vorschlag vom 21.12.2026. Sie gelten im Backtest-PDF (Hauptseite unter der Meta-Zeile), im JSON (`required_notices` von `GET /mandates/{id}/backtest/strategy`) und in der App (Backtest-Dialog, Meta-Zeile). Eine Quelle: `ares-backend/core/customer_terms.py` (Abschnitt H-292 BT-07). Texte nur dort ändern und diese Liste nachführen.
 
 | Schlüssel | Wann | Text |
 |---|---|---|

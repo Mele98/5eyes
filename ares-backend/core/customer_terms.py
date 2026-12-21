@@ -262,3 +262,92 @@ def draft_headline(mode: str | None, view_reason: str | None = None) -> str | No
         if reason and reason != text:
             return f"{text} · {reason}"
     return text
+
+# ---------------------------------------------------------------------------
+# H-292 BT-07 / Entscheid D5: Pflichthinweise des Strategie-Backtests.
+#
+# Owner-/Rechtsfreigabe ausstehend: der Wortlaut ALLER Texte dieses Abschnitts
+# ist ein Vorschlag (H-292, 21.12.2026) und muss von Owner und Recht/Compliance
+# freigegeben werden. Liste und Status: docs/compliance/backtest-hinweise.md.
+# Eine Quelle fuer Kunden-PDF, JSON und App (Engine und PDF nutzen dieses
+# Blatt ohne neue Modulkante); die Kosten kommen bereits formatiert herein.
+#
+# * simuliert / hypothetisch und «frühere Wertentwicklung» -- immer;
+# * vor/nach Gebühren (D2): «nach Gebühren gemäss Vereinbarung» nur mit
+#   fee_basis == "fee_agreement"; ohne Vereinbarung kein «Netto»;
+# * Waehrung (D1): «umgerechnet, Währungsrisiko ungesichert» nur mit Beleg der
+#   Umrechnung; sonst wird die fehlende Umrechnung offen genannt;
+# * Aufloesung und Basis des maximalen Verlusts.
+# ---------------------------------------------------------------------------
+# --- Owner-/Rechtsfreigabe ausstehend (D5) ----------------------------------
+NOTICE_SIMULATED = (
+    "Simulierte, hypothetische Wertentwicklung auf Basis historischer "
+    "Indexdaten – keine tatsächlich erzielte Rendite."
+)
+NOTICE_PAST_PERFORMANCE = (
+    "Frühere Wertentwicklung ist kein verlässlicher Indikator für künftige Ergebnisse."
+)
+NOTICE_GROSS = "Wertentwicklung vor Gebühren (brutto)."
+NOTICE_NET_AGREEMENT = (
+    "Wertentwicklung nach Gebühren gemäss Vereinbarung ({fee} p.a.); "
+    "die Wertentwicklung vor Gebühren steht im Kostenvergleich."
+)
+# Nur App/JSON (Beraterwerkzeug): das Kunden-PDF zeigt ohne Vereinbarung
+# ausschliesslich Brutto-Werte (Owner-Entscheid 21.12. zu D2, strikt).
+NOTICE_ASSUMED_COSTS = (
+    "Wertentwicklung nach angenommenen Kosten von {fee} p.a.; eine "
+    "Gebührenvereinbarung ist nicht hinterlegt (Kunden-PDF: vor Gebühren)."
+)
+NOTICE_CURRENCY_CONVERTED = "Renditen in {ccy} umgerechnet, Währungsrisiko ungesichert."
+NOTICE_CURRENCY_NATIVE = "Renditen in {ccy}, keine Währungsumrechnung erforderlich."
+NOTICE_CURRENCY_UNCONVERTED = (
+    "Renditen der Indexdaten ohne Umrechnung in {ccy}; Währungseffekte sind nicht berücksichtigt."
+)
+NOTICE_RESOLUTION_ANNUAL = "Auflösung: Jahresrenditen je Kalenderjahr."
+NOTICE_RESOLUTION_DAILY = "Auflösung: tägliche Schlusskurse."
+NOTICE_DRAWDOWN_ANNUAL = (
+    "Maximaler Verlust auf Jahresendwerten berechnet; Verluste innerhalb eines "
+    "Jahres sind nicht erfasst und können grösser sein."
+)
+NOTICE_DRAWDOWN_DAILY = "Maximaler Verlust auf Tageswerten berechnet."
+# --- Ende Owner-/Rechtsfreigabe ausstehend ----------------------------------
+
+FEE_BASIS_AGREEMENT = "fee_agreement"
+
+NOTICE_KEYS = ("simulated", "past_performance", "costs", "currency", "resolution", "drawdown_basis")
+
+
+def required_notices(
+    *,
+    currency: str,
+    resolution_used: str | None,
+    fee_label: str | None = None,
+    fee_basis: str | None = None,
+    return_currency: str | None = None,
+    converted_currencies: list | tuple | None = None,
+) -> list[dict[str, str]]:
+    """Pflichthinweise in fester Reihenfolge (``NOTICE_KEYS``) als
+    ``[{"key", "text"}]``. ``fee_label``: Kosten p.a. bereits formatiert
+    (z. B. «1.00 %»), ``None`` = keine Kosten."""
+    ccy = str(currency or "CHF").upper()
+    if fee_label and fee_basis == FEE_BASIS_AGREEMENT:
+        costs = NOTICE_NET_AGREEMENT.format(fee=fee_label)
+    elif fee_label:
+        costs = NOTICE_ASSUMED_COSTS.format(fee=fee_label)
+    else:
+        costs = NOTICE_GROSS
+    if return_currency and str(return_currency).upper() == ccy:
+        currency_text = (
+            NOTICE_CURRENCY_CONVERTED if converted_currencies else NOTICE_CURRENCY_NATIVE
+        ).format(ccy=ccy)
+    else:
+        currency_text = NOTICE_CURRENCY_UNCONVERTED.format(ccy=ccy)
+    daily = str(resolution_used or "annual") == "daily"
+    return [
+        {"key": "simulated", "text": NOTICE_SIMULATED},
+        {"key": "past_performance", "text": NOTICE_PAST_PERFORMANCE},
+        {"key": "costs", "text": costs},
+        {"key": "currency", "text": currency_text},
+        {"key": "resolution", "text": NOTICE_RESOLUTION_DAILY if daily else NOTICE_RESOLUTION_ANNUAL},
+        {"key": "drawdown_basis", "text": NOTICE_DRAWDOWN_DAILY if daily else NOTICE_DRAWDOWN_ANNUAL},
+    ]

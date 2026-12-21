@@ -40,6 +40,7 @@ from sqlalchemy.orm import Session
 
 from datetime import date as Date
 
+from core.customer_terms import required_notices
 from core.presentation_rounding import format_bps_as_pct
 from core.reason_codes import DomainError, ReasonCode
 from core.risk_parameter_set import ReferenceDataPackageMissing
@@ -1445,8 +1446,6 @@ def run_strategy_backtest(
     result["benchmark_context"] = benchmark_context_from_result(result).to_payload()
     # H-292 BT-07 (D5): Pflichthinweise (simuliert, Kosten, Waehrung,
     # Aufloesung, Basis des maximalen Verlusts) -- gleicher Text wie im PDF.
-    from services.backtest_notices import required_notices_for_result
-
     result["required_notices"] = required_notices_for_result(
         result, currency=str(getattr(mandate, "base_currency", None) or "CHF"),
     )
@@ -1624,3 +1623,22 @@ def parse_sub_asset_benchmark_query(value: str | None) -> dict[str, int] | None:
         except (TypeError, ValueError):
             continue
     return out or None
+
+
+def _fee_label(fee_bps: Any) -> str | None:
+    fee = max(0, int(fee_bps or 0))
+    return format_bps_as_pct(fee, decimals=2) if fee > 0 else None
+
+
+def required_notices_for_result(result: Mapping[str, Any], *, currency: str) -> list[dict[str, str]]:
+    """H-292 BT-07 (D5): Pflichthinweise zu einem Backtest-Ergebnis
+    (Texte: core/customer_terms.py, Abschnitt H-292 BT-07)."""
+    fx = result.get("fx_conversion") or {}
+    return required_notices(
+        currency=currency,
+        resolution_used=result.get("resolution_used"),
+        fee_label=_fee_label(result.get("strategy_fee_bps")),
+        fee_basis=result.get("fee_basis"),
+        return_currency=result.get("return_currency"),
+        converted_currencies=fx.get("converted_currencies") if isinstance(fx, Mapping) else None,
+    )

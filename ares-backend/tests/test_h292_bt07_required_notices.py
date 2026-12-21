@@ -3,7 +3,7 @@
 Simuliert/hypothetisch, frühere Wertentwicklung, vor/nach Gebühren (nur mit
 Gebührenvereinbarung «nach Gebühren»), Währung (nur mit Beleg «umgerechnet»),
 Auflösung und Basis des maximalen Verlusts. Eine Textquelle:
-``services/backtest_notices.py``.
+``core/customer_terms.py`` (Abschnitt H-292 BT-07).
 """
 from __future__ import annotations
 
@@ -81,7 +81,8 @@ def test_notices_also_when_soll_is_hidden():
 
 
 def test_json_result_carries_required_notices():
-    from services.backtest_notices import NOTICE_KEYS, required_notices_for_result
+    from core.customer_terms import NOTICE_KEYS
+    from services.backtest_strategy import required_notices_for_result
 
     notes = required_notices_for_result(
         {"resolution_used": "annual", "strategy_fee_bps": 0}, currency="CHF",
@@ -104,7 +105,7 @@ def test_app_renders_server_notices_and_no_unconditional_netto():
 
 
 def test_notice_texts_are_listed_in_compliance_doc():
-    from services import backtest_notices as bn
+    from core import customer_terms as bn
 
     doc = (Path(__file__).resolve().parents[2] / "docs/compliance/backtest-hinweise.md").read_text(
         encoding="utf-8")
