@@ -1,0 +1,124 @@
+"""H-292 BT-12 / BT-01-Grundlage: Provenienz je Jahresrendite-Zeile.
+
+Jede Zeile in ``asset_class_annual_returns`` traegt (ab dieser Revision):
+
+- ``return_currency``: ISO-3-Waehrung, in der die Rendite gemessen wurde
+  (z. B. ``"USD"`` fuer die USD-Proxys des Standard-Backfills).
+- ``return_basis``: ``"TR"`` (Gesamtrendite inkl. Ausschuettungen),
+  ``"PR"`` (Kursrendite, ohne Dividenden) oder ``"TR_EST"`` (Kursrendite plus
+  geschaetzte Dividendenrendite, Naeherung fuer Jahre vor einem
+  Gesamtrendite-Index).
+
+``NULL`` bedeutet: Altbestand, nicht belegbar. Verbraucher, die eine
+Gesamtrendite bzw. eine bekannte Waehrung brauchen, behandeln ``NULL``
+fail-closed (nie still als CHF oder als Gesamtrendite).
+
+``resolve_row_provenance`` liefert fuer Altbestand (Spalten NULL) die Werte,
+die aus der Quellenangabe eindeutig ableitbar sind -- beim Lesen, auf SQLite
+und PostgreSQL identisch; der Bestand selbst wird nicht umgeschrieben.
+"""
+from __future__ import annotations
+
+from typing import Any, Optional
+
+from services.market_data.symbol_catalog import SUB_ASSET_CATALOG, yield_series_symbols
+
+RETURN_BASIS_TR = "TR"
+RETURN_BASIS_PR = "PR"
+RETURN_BASIS_TR_EST = "TR_EST"
+RETURN_BASIS_VALUES: frozenset[str] = frozenset(
+    {RETURN_BASIS_TR, RETURN_BASIS_PR, RETURN_BASIS_TR_EST}
+)
+
+# Kennzeichen in der Quellenangabe: Kursrendite ohne Dividenden.
+PRICE_RETURN_SOURCE_SUFFIX = ":price_return"
+
+# Proxy-Symbole des Standard-Backfills (annual_returns_backfill.DEFAULT_SYMBOL_MAP)
+# und ihre Notierungswaehrung. Nur diese Symbole sind fuer den Altbestand
+# eindeutig zuordenbar; frei gewaehlte Symbole bleiben NULL.
+DEFAULT_PROXY_CURRENCY: dict[str, str] = {
+    "URTH": "USD",
+    "AGG": "USD",
+    "VNQ": "USD",
+    "GLD": "USD",
+    "BIL": "USD",
+}
+
+# Start-Seeding des Quellbetriebs (database.SEED_ASSET_CLASS_RETURNS):
+# Schweizer Gesamtrendite-Indizes, in CHF kalibriert.
+SEED_SOURCE = "seed"
+SEED_CURRENCY = "CHF"
+
+
+def is_yield_series_symbol(symbol: str) -> bool:
+    """H-292 BT-18: Symbol einer Zinssatzreihe (kein Kurs), providerunabhaengig."""
+    return any(sym == symbol for _provider, sym in yield_series_symbols())
+
+
+def normalize_currency(value: Any) -> Optional[str]:
+    text = str(value or "").strip().upper()
+    if len(text) == 3 and text.isalpha():
+        return text
+    return None
+
+
+def normalize_basis(value: Any) -> Optional[str]:
+    text = str(value or "").strip().upper()
+    return text if text in RETURN_BASIS_VALUES else None
+
+
+def is_total_return_basis(basis: Any) -> bool:
+    """Nur ``TR`` ist eine belegte Gesamtrendite."""
+    return normalize_basis(basis) == RETURN_BASIS_TR
+
+
+def _derive_from_source(source: str, sub_asset_class: Optional[str]) -> tuple[Optional[str], Optional[str]]:
+    if source == SEED_SOURCE:
+        return (SEED_CURRENCY, RETURN_BASIS_TR)
+    if not source.startswith("backfill:"):
+        return (None, None)
+    rest = source[len("backfill:"):]
+    basis: Optional[str] = None
+    if rest.endswith(PRICE_RETURN_SOURCE_SUFFIX):
+        basis = RETURN_BASIS_PR
+        rest = rest[: -len(PRICE_RETURN_SOURCE_SUFFIX)]
+    if sub_asset_class:
+        # Sub-Asset-Backfill: backfill:<provider>:<symbol>[+div_estimate_<n>bps]
+        sub = SUB_ASSET_CATALOG.get(sub_asset_class)
+        if sub is None:
+            return (None, basis)
+        if basis is None:
+            symbol_part, _sep, estimate = rest.partition("+div_estimate_")
+            provider, _colon, symbol = symbol_part.partition(":")
+            match = next(
+                (ps for ps in sub.provider_symbols
+                 if ps.provider == provider and ps.symbol == symbol),
+                None,
+            )
+            if match is None:
+                return (sub.currency, None)
+            if estimate:
+                basis = RETURN_BASIS_TR_EST
+            elif match.is_total_return:
+                basis = RETURN_BASIS_TR
+            else:
+                basis = RETURN_BASIS_PR
+        return (sub.currency, basis)
+    # Top-Level-Backfill: backfill:<symbol>. Altbestand kann still auf
+    # Kursrendite zurueckgefallen sein (BT-12) -> Basis bleibt unbekannt.
+    return (DEFAULT_PROXY_CURRENCY.get(rest), basis)
+
+
+def resolve_row_provenance(row: Any) -> tuple[Optional[str], Optional[str]]:
+    """(return_currency, return_basis) einer Zeile; explizite Spalten gehen vor,
+    sonst eindeutige Ableitung aus ``source``; sonst ``None``."""
+    currency = normalize_currency(getattr(row, "return_currency", None))
+    basis = normalize_basis(getattr(row, "return_basis", None))
+    if currency is not None and basis is not None:
+        return (currency, basis)
+    derived_currency, derived_basis = _derive_from_source(
+        str(getattr(row, "source", None) or "").strip(),
+        getattr(row, "sub_asset_class", None),
+    )
+    return (currency or derived_currency, basis or derived_basis)
+

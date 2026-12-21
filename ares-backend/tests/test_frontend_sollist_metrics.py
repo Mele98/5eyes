@@ -3,13 +3,14 @@
 SOLL vs IST, aus dem MC-Payload. Erweiterung #35 + #37.
 """
 from pathlib import Path
+from tests.monolith_source import read_monolith_bundle  # H3/I-04: inkl. ausgelagerter Teile
 
 
 HTML_PATH = Path(__file__).resolve().parents[2] / "ares-desktop" / "frontend" / "ares.html"
 
 
 def _html() -> str:
-    return HTML_PATH.read_text(encoding="utf-8")
+    return read_monolith_bundle()
 
 
 def _end_values_body() -> str:
@@ -46,11 +47,13 @@ def test_endwert_filled_from_percentile_series_last_value():
     assert "aaSeriesValueAt(mc.current_p10_series_rappen,cut)" in body
 
 
-def test_sharpe_uses_riskfree_80bps_convention():
+def test_sharpe_uses_riskfree_rate_of_the_run():
     html = _html()
-    # risk-free = 80 bps (= liquidity_return_bps, Backend-Konvention).
-    assert "_RF_BPS=80" in html
-    assert "(r-_RF_BPS)/v" in html
+    # K-25a: risikofrei = risk_free_bps des Laufs (Liquiditaetsrendite der CMA),
+    # kein Festwert mehr (vorher _RF_BPS=80). Verhalten: test_k25a_sharpe_risk_free.
+    assert "_RF_BPS" not in html
+    assert "var f=mc&&mc.risk_free_bps;" in html
+    assert "((r-f)/v)" in html
     assert "target_annualized_return_p50_bps" in html
 
 

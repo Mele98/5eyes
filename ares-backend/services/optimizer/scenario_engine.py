@@ -550,6 +550,55 @@ def _compute_per_path_wealth_tax_drag(
     return drag
 
 
+def reserve_account_tax_series_rappen(
+    reserve_balance_series_rappen: Iterable[int] | None,
+    *,
+    horizon_years: int,
+    tax_regime=None,
+    base_calendar_year: int = 2026,
+    mandate_age_at_start: int | None = None,
+    is_retired: bool = False,
+    is_retired_series: Iterable[bool] | None = None,
+) -> list[int]:
+    """A-4/A-11 (Auflage Abnahme 15.12.): Vermoegenssteuer je Jahr auf das
+    externe Reservekonto.
+
+    Der Solver simuliert ``A - E``; die Reserve ``E`` liegt daneben, ist aber
+    Kundengeld und im IST-Pfad des Berichts mitversteuert. Ihre Steuer geht
+    hier als Abfluss zulasten des investierten Pfads -- dieselbe Rechnung wie
+    ``wealth_cashflows.reserve_account_wealth_tax_rappen`` (Bericht): Satz des
+    Regimes im ``TaxContext`` des Jahres (derselbe wie in
+    ``simulate_wealth_paths``), bestimmt am Kontostand zu Jahresbeginn, mal
+    Kontostand, auf Rappen gerundet. Ohne Regime, ohne Vermoegenssteuer oder
+    ohne Reservekonto: lauter Nullen.
+    """
+    horizon = max(0, int(horizon_years))
+    series = [0] * horizon
+    balance = [int(v) for v in (reserve_balance_series_rappen or ())]
+    if (
+        not any(balance) or tax_regime is None
+        or not getattr(tax_regime, "supports_wealth_tax", False)
+    ):
+        return series
+    for t in range(horizon):
+        reserve = balance[min(t, len(balance) - 1)]
+        if reserve <= 0:
+            continue
+        drag = _compute_per_path_wealth_tax_drag(
+            np.asarray([float(reserve)], dtype=np.float64),
+            tax_regime=tax_regime,
+            ctx_template_kwargs=dict(
+                year_index=t,
+                calendar_year=base_calendar_year + t,
+                age=(mandate_age_at_start + t) if mandate_age_at_start is not None else None,
+                is_retired=is_retired_in_year(is_retired_series, t, default=is_retired),
+            ),
+            tax_mode="median",
+        )
+        series[t] = int(round(reserve * (1.0 - float(drag[0]))))
+    return series
+
+
 def simulate_wealth_paths(
     *,
     initial_wealth_rappen: int,
@@ -562,6 +611,7 @@ def simulate_wealth_paths(
     base_calendar_year: int = 2026,
     mandate_age_at_start: int | None = None,
     is_retired: bool = False,
+    first_year_tax_months: int = 12,
     death_year_index_per_path: np.ndarray | None = None,
     tax_mode: str = "median",
     tax_n_bins: int = 20,
@@ -588,6 +638,18 @@ def simulate_wealth_paths(
         (TaxContext.calendar_year = base_calendar_year + t).
     mandate_age_at_start: optionales Alter des Mandanten zu t=0 fuer
         altersabhaengige Steuern (CH-Pension-Lumpsum, AHV-Alter).
+    first_year_tax_months: Zeitanteil des Steuerabzugs im Jahr t = 0
+        (B3, Codex H-285/H-287). Die statische Steuerschaetzung im Cashflow,
+        die der dynamische Abzug ersetzt, zaehlt im Stichtagsjahr nur die
+        Restmonate (``cashflow_timeline.valuation_year_months``, Stichtags-
+        monat inklusive: 14.12. -> 1, 01.01. -> 12). Der dynamische Abzug
+        (Dividenden- und Vermoegenssteuer) traegt deshalb im Jahr t = 0
+        denselben Anteil ``Monate / 12`` -- ein Zeitanteil fuer Ersatz und
+        Abzug. Planungsannahme der Projektion, keine Steuerrechnung.
+        Wertentwicklung und Dividendenertrag bleiben in jeder Spalte ein
+        voller Jahresschritt (das Modell rechnet in Jahresschritten); gekuerzt
+        wird nur der Steuerabzug des Stichtagsjahres. 12 = ganzes Jahr
+        (bitidentisch zum Verhalten ohne Parameter).
     is_retired: Decumulation-Phase Flag (CH-Pillar-3a-Befreiung) -- statisch
         fuer alle Jahre, wenn ``is_retired_series`` fehlt (Vor-Verhalten).
     is_retired_series: optional Ruhestandsstatus je Jahr t
@@ -723,6 +785,7 @@ def simulate_wealth_paths(
             "is_retired_series": (
                 None if is_retired_series is None else tuple(is_retired_series)
             ),
+            "first_year_tax_months": first_year_tax_months,
             "portfolio_factors": portfolio_factors,
         })
 
@@ -738,6 +801,7 @@ def simulate_wealth_paths(
 
     wealth = np.empty((n_paths, horizon + 1), dtype=np.float64)
     wealth[:, 0] = float(initial_wealth_rappen)
+    first_year_tax_share = first_year_tax_share_of(first_year_tax_months)
 
     # Lazy-Import: vermeidet Zirkular-Dependency wenn TaxRegime services.tax nicht importiert ist
     from services.tax.base import TaxContext
@@ -747,6 +811,7 @@ def simulate_wealth_paths(
         prev = wealth[:, t]
         # Wachstum nur fuer positive Wealth; negative bleibt nominal (W2.5)
         grown = np.where(prev > 0, prev * portfolio_factor, prev)
+        grown_before_tax = grown
 
         if tax_regime is not None:
             # Sprint B2 (2026-06-07): per-Pfad-Tax-Modes statt nur Median.
@@ -792,12 +857,31 @@ def simulate_wealth_paths(
                 # drag ist 1.0 fuer wealth <= 0 (kein Effekt)
                 grown = grown * drag
 
+            # B3: im Stichtagsjahr nur der Restjahres-Anteil des Abzugs --
+            # derselbe Anteil wie die ersetzte statische Steuerscheibe.
+            if t == 0 and first_year_tax_share != 1.0:
+                grown = grown_before_tax - (grown_before_tax - grown) * first_year_tax_share
+
         if cashflow_per_path is not None:
             wealth[:, t + 1] = grown + cashflow_per_path[:, t] - liability_per_path[:, t]
         else:
             wealth[:, t + 1] = grown + cashflow[t] - liability[t]
 
     return _retained(wealth)
+
+
+def first_year_tax_share_of(first_year_tax_months) -> float:
+    """B3: ``Monate / 12`` als Anteil des Steuerabzugs im Jahr t = 0.
+
+    Fail-closed: nur ganze Monate 0..12 sind ein gueltiger Anteil; alles
+    andere (None, bool, Bruch, ausserhalb) ist ein Programmfehler und kein
+    stiller Ganzjahresabzug."""
+    if isinstance(first_year_tax_months, bool) or not isinstance(first_year_tax_months, (int, np.integer)):
+        raise ValueError(f"first_year_tax_months must be an integer 0..12, got {first_year_tax_months!r}")
+    months = int(first_year_tax_months)
+    if not 0 <= months <= 12:
+        raise ValueError(f"first_year_tax_months must be 0..12, got {months}")
+    return months / 12.0
 
 
 def _simulate_wealth_paths_untaxed(

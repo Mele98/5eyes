@@ -5,46 +5,74 @@
     "score_x10": 90
   },
   "implementation_steps": [
-    "Aktien aufbauen: ca. CHF 195'232",
-    "Obligationen reduzieren: ca. CHF 111'134",
-    "Liquiditaet reduzieren: ca. CHF 89'997",
-    "Immobilien aufbauen: ca. CHF 34'387",
-    "Alternative reduzieren: ca. CHF 30'841"
+    "Aktien aufbauen: ca. CHF 194'038",
+    "Obligationen reduzieren: ca. CHF 110'138",
+    "Liquidität reduzieren: ca. CHF 87'645",
+    "Immobilien aufbauen: ca. CHF 34'985",
+    "Alternative reduzieren: ca. CHF 31'239"
   ],
   "positions": [
     {
-      "asset_class": "Obligationen",
+      "asset_class": "Aktien",
       "currency": "CHF",
-      "product_name": "Swisscanto Bond CHF",
-      "provider": "Swisscanto",
-      "rationale": "Langfristiger CHF-Kern",
+      "product_name": "Musterprodukt Aktien Europa CHF-abgesichert",
+      "provider": "Musteranbieter B",
+      "rationale": "Europa-Diversifikation",
       "source_sub_asset_classes": [
-        "Obligationen CHF IG"
+        "Aktien Europa"
       ],
-      "sub_asset_class": "Obligationen CHF IG",
-      "target_amount_rappen": 2373781,
-      "target_weight_bps": 477,
-      "ter_bps": 32
+      "sub_asset_class": "Aktien Europa",
+      "target_amount_rappen": 3941372,
+      "target_weight_bps": 792,
+      "ter_bps": 22
     },
     {
-      "asset_class": "Immobilien",
+      "asset_class": "Aktien",
       "currency": "CHF",
-      "product_name": "Swisscanto Real Estate Fund",
-      "provider": "Swisscanto",
-      "rationale": "Schweizer Immobilienfokus",
+      "product_name": "Musterprodukt Aktien Global CHF-abgesichert",
+      "provider": "Musteranbieter A",
+      "rationale": "Globaler Kernbaustein",
       "source_sub_asset_classes": [
-        "Immobilien Schweiz"
+        "Aktien Global"
       ],
-      "sub_asset_class": "Immobilien Schweiz",
-      "target_amount_rappen": 2751993,
-      "target_weight_bps": 553,
-      "ter_bps": 52
+      "sub_asset_class": "Aktien Global",
+      "target_amount_rappen": 15760511,
+      "target_weight_bps": 3167,
+      "ter_bps": 30
+    },
+    {
+      "asset_class": "Aktien",
+      "currency": "CHF",
+      "product_name": "Musterprodukt Aktien Schweiz",
+      "provider": "Musteranbieter A",
+      "rationale": "Mandatierter Schweiz-Fokus",
+      "source_sub_asset_classes": [
+        "Aktien Schweiz"
+      ],
+      "sub_asset_class": "Aktien Schweiz",
+      "target_amount_rappen": 17731197,
+      "target_weight_bps": 3563,
+      "ter_bps": 10
+    },
+    {
+      "asset_class": "Aktien",
+      "currency": "CHF",
+      "product_name": "Musterprodukt Aktien Schwellenlaender CHF-abgesichert",
+      "provider": "Musteranbieter A",
+      "rationale": "Wachstumsbaustein",
+      "source_sub_asset_classes": [
+        "Aktien Schwellenlaender"
+      ],
+      "sub_asset_class": "Aktien Schwellenlaender",
+      "target_amount_rappen": 1970686,
+      "target_weight_bps": 396,
+      "ter_bps": 30
     },
     {
       "asset_class": "Liquidität",
       "currency": "CHF",
-      "product_name": "UBS Geldmarktfonds CHF",
-      "provider": "UBS",
+      "product_name": "Musterprodukt Geldmarktfonds",
+      "provider": "Musteranbieter O",
       "rationale": "Liquiditaetsreserve gemaess Mandatsvorgabe",
       "source_sub_asset_classes": [
         "Geldmarktfonds"
@@ -55,101 +83,73 @@
       "ter_bps": 8
     },
     {
-      "asset_class": "Aktien",
-      "currency": "CHF",
-      "product_name": "Vanguard FTSE Developed Europe ETF CHF Hedged",
-      "provider": "Vanguard",
-      "rationale": "Europa-Diversifikation",
-      "source_sub_asset_classes": [
-        "Aktien Europa"
-      ],
-      "sub_asset_class": "Aktien Europa",
-      "target_amount_rappen": 3951325,
-      "target_weight_bps": 794,
-      "ter_bps": 22
-    },
-    {
       "asset_class": "Alternative",
       "currency": "CHF",
-      "product_name": "ZKB Gold ETF",
-      "provider": "ZKB",
+      "product_name": "Musterprodukt Gold / Rohstoffe",
+      "provider": "Musteranbieter K",
       "rationale": "Standardbaustein fuer Alternative Anlagen",
       "source_sub_asset_classes": [
         "Gold / Rohstoffe"
       ],
       "sub_asset_class": "Gold / Rohstoffe",
-      "target_amount_rappen": 1915945,
-      "target_weight_bps": 385,
+      "target_amount_rappen": 1876133,
+      "target_weight_bps": 377,
       "ter_bps": 40
-    },
-    {
-      "asset_class": "Aktien",
-      "currency": "CHF",
-      "product_name": "iShares Core MSCI EM IMI ETF CHF Hedged",
-      "provider": "BlackRock",
-      "rationale": "Wachstumsbaustein",
-      "source_sub_asset_classes": [
-        "Aktien Schwellenlaender"
-      ],
-      "sub_asset_class": "Aktien Schwellenlaender",
-      "target_amount_rappen": 1975662,
-      "target_weight_bps": 397,
-      "ter_bps": 30
-    },
-    {
-      "asset_class": "Aktien",
-      "currency": "CHF",
-      "product_name": "iShares Core MSCI World UCITS ETF CHF Hedged",
-      "provider": "BlackRock",
-      "rationale": "Globaler Kernbaustein",
-      "source_sub_asset_classes": [
-        "Aktien Global"
-      ],
-      "sub_asset_class": "Aktien Global",
-      "target_amount_rappen": 15810276,
-      "target_weight_bps": 3177,
-      "ter_bps": 30
-    },
-    {
-      "asset_class": "Aktien",
-      "currency": "CHF",
-      "product_name": "iShares Core SPI ETF",
-      "provider": "BlackRock",
-      "rationale": "Mandatierter Schweiz-Fokus",
-      "source_sub_asset_classes": [
-        "Aktien Schweiz"
-      ],
-      "sub_asset_class": "Aktien Schweiz",
-      "target_amount_rappen": 17785938,
-      "target_weight_bps": 3574,
-      "ter_bps": 10
     },
     {
       "asset_class": "Immobilien",
       "currency": "CHF",
-      "product_name": "iShares Developed Markets Property Yield CHF Hedged",
-      "provider": "BlackRock",
+      "product_name": "Musterprodukt Immobilien Global CHF-abgesichert",
+      "provider": "Musteranbieter A",
       "rationale": "Ergaenzende Diversifikation",
       "source_sub_asset_classes": [
         "Immobilien Global"
       ],
       "sub_asset_class": "Immobilien Global",
-      "target_amount_rappen": 686754,
-      "target_weight_bps": 138,
+      "target_amount_rappen": 701684,
+      "target_weight_bps": 141,
       "ter_bps": 48
+    },
+    {
+      "asset_class": "Immobilien",
+      "currency": "CHF",
+      "product_name": "Musterprodukt Immobilien Schweiz",
+      "provider": "Musteranbieter I",
+      "rationale": "Schweizer Immobilienfokus",
+      "source_sub_asset_classes": [
+        "Immobilien Schweiz"
+      ],
+      "sub_asset_class": "Immobilien Schweiz",
+      "target_amount_rappen": 2796782,
+      "target_weight_bps": 562,
+      "ter_bps": 52
     },
     {
       "asset_class": "Obligationen",
       "currency": "CHF",
-      "product_name": "iShares Global Aggregate Bond CHF Hedged",
-      "provider": "BlackRock",
+      "product_name": "Musterprodukt Obligationen CHF IG",
+      "provider": "Musteranbieter I",
+      "rationale": "Langfristiger CHF-Kern",
+      "source_sub_asset_classes": [
+        "Obligationen CHF IG"
+      ],
+      "sub_asset_class": "Obligationen CHF IG",
+      "target_amount_rappen": 2433499,
+      "target_weight_bps": 489,
+      "ter_bps": 32
+    },
+    {
+      "asset_class": "Obligationen",
+      "currency": "CHF",
+      "product_name": "Musterprodukt Obligationen Global CHF-abgesichert",
+      "provider": "Musteranbieter A",
       "rationale": "Globale Diversifikation",
       "source_sub_asset_classes": [
         "Obligationen Global Hedged"
       ],
       "sub_asset_class": "Obligationen Global Hedged",
-      "target_amount_rappen": 1512850,
-      "target_weight_bps": 304,
+      "target_amount_rappen": 1552662,
+      "target_weight_bps": 312,
       "ter_bps": 10
     }
   ],
@@ -159,43 +159,43 @@
       "asset_class": "Aktien",
       "rationale": "Europa-Diversifikation",
       "sub_asset_class": "Aktien Europa",
-      "target_weight_bps": 794
+      "target_weight_bps": 792
     },
     {
       "asset_class": "Aktien",
       "rationale": "Globaler Kernbaustein",
       "sub_asset_class": "Aktien Global",
-      "target_weight_bps": 3177
+      "target_weight_bps": 3167
     },
     {
       "asset_class": "Aktien",
       "rationale": "Mandatierter Schweiz-Fokus",
       "sub_asset_class": "Aktien Schweiz",
-      "target_weight_bps": 3574
+      "target_weight_bps": 3563
     },
     {
       "asset_class": "Aktien",
       "rationale": "Wachstumsbaustein",
       "sub_asset_class": "Aktien Schwellenlaender",
-      "target_weight_bps": 397
+      "target_weight_bps": 396
     },
     {
       "asset_class": "Alternative",
       "rationale": "Standardbaustein fuer Alternative Anlagen",
       "sub_asset_class": "Gold / Rohstoffe",
-      "target_weight_bps": 385
+      "target_weight_bps": 377
     },
     {
       "asset_class": "Immobilien",
       "rationale": "Ergaenzende Diversifikation",
       "sub_asset_class": "Immobilien Global",
-      "target_weight_bps": 138
+      "target_weight_bps": 141
     },
     {
       "asset_class": "Immobilien",
       "rationale": "Schweizer Immobilienfokus",
       "sub_asset_class": "Immobilien Schweiz",
-      "target_weight_bps": 553
+      "target_weight_bps": 562
     },
     {
       "asset_class": "Liquiditaet",
@@ -207,13 +207,13 @@
       "asset_class": "Obligationen",
       "rationale": "Langfristiger CHF-Kern",
       "sub_asset_class": "Obligationen CHF IG",
-      "target_weight_bps": 477
+      "target_weight_bps": 489
     },
     {
       "asset_class": "Obligationen",
       "rationale": "Globale Diversifikation",
       "sub_asset_class": "Obligationen Global Hedged",
-      "target_weight_bps": 304
+      "target_weight_bps": 312
     }
   ],
   "target_allocation": {
@@ -241,8 +241,8 @@
       ]
     },
     "engine_version": "stochastic_core_v2",
-    "expected_return_bps": 579,
-    "expected_volatility_bps": 1251,
+    "expected_return_bps": 578,
+    "expected_volatility_bps": 1248,
     "external_reserve_rappen": 235204,
     "house_matrix_profile": "Dynamisch",
     "investable_advisory_wealth_rappen": 49764796,
@@ -250,14 +250,14 @@
     "optimization_method": "stochastic",
     "optimization_status": "converged",
     "reserve_needed_rappen": 1235204,
-    "risky_fraction_bps": 6928,
+    "risky_fraction_bps": 6914,
     "score_bucket": 9,
     "targets_bps": {
-      "alternatives": 385,
-      "bonds": 781,
-      "equities": 7942,
+      "alternatives": 377,
+      "bonds": 801,
+      "equities": 7918,
       "liquidity": 201,
-      "real_estate": 691
+      "real_estate": 703
     }
   },
   "target_allocation_warnings": [],
@@ -265,11 +265,11 @@
     "advisory_wealth_rappen": 50000000,
     "average_ter_bps": 23,
     "average_ter_coverage_bps": 10000,
-    "expected_return_bps": 579,
-    "expected_volatility_bps": 1251,
+    "expected_return_bps": 578,
+    "expected_volatility_bps": 1248,
     "investable_advisory_wealth_rappen": 49764796,
     "missing_ter_positions_count": 0,
-    "sum_target_amount_rappen": 49764796,
+    "sum_target_amount_rappen": 49764798,
     "sum_target_weight_bps": 10000
   }
 }

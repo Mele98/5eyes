@@ -36,7 +36,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import uuid
 from datetime import date as Date
 from datetime import datetime, timedelta, timezone
@@ -45,17 +44,21 @@ from typing import Callable
 import numpy as np
 from sqlalchemy.orm import Session
 
+from core.reason_codes import DomainError, ReasonCode
 from models.allocation import CapitalMarketAssumption
 from services.equity_valuation.mean_reversion import KGVMeanReversionModel
 from services.market_data.macro import ECBMacroProvider, FREDMacroProvider
-from services.rates.nelson_siegel import fit_nelson_siegel
+from services.rates.nelson_siegel import NelsonSiegelFitError, fit_nelson_siegel
 
 logger = logging.getLogger(__name__)
 
 
 COMPUTED_BY = "system:cma_data_pipeline"
-"""Wert fuer CapitalMarketAssumption.computed_by / .created_by auf von
-diesem Modul erzeugten Kandidaten-Zeilen."""
+"""Wert fuer CapitalMarketAssumption.computed_by (Herkunft, kein Fremdschluessel)
+auf von diesem Modul erzeugten Kandidaten-Zeilen. created_by ist dagegen ein
+NOT-NULL-Fremdschluessel auf users.id und traegt den ausloesenden Benutzer
+(SEED-FK-HYGIENE 2026-11-05: frueher stand die Pseudo-Kennung auch dort, womit
+jedes INSERT unter PRAGMA foreign_keys=ON scheiterte)."""
 
 
 class JurisdictionDataPipelineError(Exception):
@@ -146,10 +149,31 @@ _KGV_HORIZON_YEARS = 10  # strategischer SAA-Horizont (analog Sprint-7-Doku)
 _LOOKBACK_DAYS = 30
 
 
-def _build_fred_provider() -> FREDMacroProvider:
+def _build_fred_provider(api_key: str | None = None) -> FREDMacroProvider:
     """Factory fuer den FRED-Provider (in Tests via monkeypatch ersetzbar,
-    analog zum Mock-Session-Muster in tests/test_market_data_macro.py)."""
-    return FREDMacroProvider(api_key=os.environ.get("FRED_API_KEY"))
+    analog zum Mock-Session-Muster in tests/test_market_data_macro.py).
+
+    H-292 (#1120): Der Schluessel kommt vom Aufrufer (Router: ``settings.fred_api_key``,
+    dieselbe Quelle wie die Admin-Uebersicht, inkl. ``.env``) -- kein eigener
+    Zugriff auf die Prozessumgebung mehr, sonst meldet die Admin-Sicht
+    "konfiguriert" und die Berechnung "fehlt".
+
+    H-292 (#1094): ohne Schluessel endete die US-CMA frueher mit HTTP 500 (roher
+    ProviderError aus dem ersten Serienabruf). Jetzt fail-closed VOR jedem
+    Abruf mit typisiertem Grund (503, Konfiguration fehlt).
+    """
+    api_key = (api_key or "").strip()
+    if not api_key:
+        raise DomainError(
+            ReasonCode.MARKET_DATA_SOURCE_NOT_CONFIGURED,
+            "Datenquelle nicht konfiguriert: FRED_API_KEY fehlt. Für die US-Zinskurve "
+            "braucht Ares einen API-Schlüssel der Datenquelle FRED. Bitte FRED_API_KEY "
+            "als Umgebungsvariable oder in der .env des Ares-Dienstes setzen und Ares "
+            "neu starten. Es wurde kein Kandidat erzeugt.",
+            http_status=503,
+            extra={"data_source": "fred", "missing_setting": "FRED_API_KEY"},
+        )
+    return FREDMacroProvider(api_key=api_key)
 
 
 def _build_ecb_provider() -> ECBMacroProvider:
@@ -197,7 +221,9 @@ class YieldCurvePoint(tuple):
         )
 
 
-def fetch_yield_curve_for_jurisdiction(jurisdiction: str) -> list[YieldCurvePoint]:
+def fetch_yield_curve_for_jurisdiction(
+    jurisdiction: str, *, fred_api_key: str | None = None,
+) -> list[YieldCurvePoint]:
     """Holt eine echte Zinskurve (Maturity in Jahren, Yield in bps) fuer eine
     Jurisdiktion ueber FRED oder ECB (siehe _YIELD_CURVE_REGISTRY fuer die je
     Jurisdiktion konfigurierte, echte oeffentliche Serie).
@@ -225,7 +251,7 @@ def fetch_yield_curve_for_jurisdiction(jurisdiction: str) -> list[YieldCurvePoin
     window_start = today - timedelta(days=_LOOKBACK_DAYS)
 
     if provider_name == "fred":
-        provider = _build_fred_provider()
+        provider = _build_fred_provider(api_key=fred_api_key)
     elif provider_name == "ecb":
         provider = _build_ecb_provider()
     else:  # pragma: no cover - Registry-interne Konsistenz, nicht von aussen erreichbar
@@ -339,6 +365,9 @@ def compute_cma_candidate_for_jurisdiction(
     db: Session,
     jurisdiction: str,
     as_of_date: str,
+    *,
+    created_by_user_id: str,
+    fred_api_key: str | None = None,
 ) -> CapitalMarketAssumption:
     """Orchestriert fetch_yield_curve_for_jurisdiction() +
     fetch_equity_pe_proxy_for_jurisdiction() zu einem NEUEN, INAKTIVEN
@@ -372,16 +401,29 @@ def compute_cma_candidate_for_jurisdiction(
             siehe fetch_yield_curve_for_jurisdiction() -- diese Exceptions
             werden bewusst NICHT abgefangen, ein Kandidat ohne echte
             Zinskurve wird nie erzeugt.
+        DomainError(CMA_YIELD_CURVE_FIT_FAILED, HTTP 422): der Nelson-Siegel-
+            Fit liefert kein belastbares Ergebnis (H-292) -- kein Kandidat.
     """
     key = (jurisdiction or "").strip().upper()
     as_of = Date.fromisoformat(as_of_date)
 
-    yield_points = fetch_yield_curve_for_jurisdiction(key)
+    yield_points = fetch_yield_curve_for_jurisdiction(key, fred_api_key=fred_api_key)
     provider_name, series_registry = _YIELD_CURVE_REGISTRY[key]
 
     maturities = np.array([m for m, _ in yield_points], dtype=np.float64)
     yields_bps = np.array([y for _, y in yield_points], dtype=np.float64)
-    curve = fit_nelson_siegel(maturities, yields_bps)
+    try:
+        curve = fit_nelson_siegel(maturities, yields_bps)
+    except NelsonSiegelFitError as exc:
+        # H-292: fail-closed statt HTTP 500 -- kein Kandidat ohne belastbaren Fit.
+        raise DomainError(
+            ReasonCode.CMA_YIELD_CURVE_FIT_FAILED,
+            f"Die Zinskurve für {key} lässt sich nicht kalibrieren (Nelson-Siegel-Fit "
+            f"ohne belastbares Ergebnis: {exc}). Es wurde kein Kandidat erzeugt; bitte "
+            "später erneut berechnen oder die Kapitalmarktannahme manuell erfassen.",
+            http_status=422,
+            extra={"jurisdiction": key},
+        ) from exc
 
     bonds_home_ig_return_bps = int(round(float(curve.yield_at(5.0))))
 
@@ -484,7 +526,7 @@ def compute_cma_candidate_for_jurisdiction(
         computed_by=COMPUTED_BY,
         bonds_home_ig_return_bps=bonds_home_ig_return_bps,
         equity_home_return_bps=equity_home_return_bps,
-        created_by=COMPUTED_BY,
+        created_by=created_by_user_id,
         created_at=now_iso,
         updated_at=now_iso,
     )

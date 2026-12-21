@@ -4,7 +4,7 @@ Spec: docs/planning/2026-05-17-sprint-9-multi-currency.md Phase 2
 """
 from __future__ import annotations
 
-from sqlalchemy import Column, Index, Integer, String, text
+from sqlalchemy import BigInteger, Column, Index, Integer, String, text
 
 from database import Base
 
@@ -12,8 +12,14 @@ from database import Base
 class FXRate(Base):
     """Wechselkurs zu CHF (Basis-Waehrung Ares).
 
-    Konvention: rate_x10000 = rate * 10000 (Integer-DB-Persistierung).
-    Bei rate=0.95: rate_x10000=9500.
+    K-25b: massgebend ist ``rate_e10`` = Kurs * 10^10 als exakte Ganzzahl
+    (zehn Dezimalen; JPY 0.005678 -> 56780000). ``rate_x10000`` (vier
+    Dezimalen) ist das fruehere Speicherformat: bei JPY nur zwei gueltige
+    Stellen, bis 0.9 % neben dem Kurs. Es bleibt als gerundeter Altwert
+    gefuellt (Rueckwaertskompatibilitaet, Downgrade). Leser gehen immer ueber
+    ``services.currency.fx_rates.row_rate_e10``: ohne ``rate_e10`` (Altzeile)
+    gilt ``rate_x10000 * 10^6``; widersprechen sich beide Spalten, ist die
+    Zeile kein Kurs (fail-closed).
 
     Versionierung: pro currency mehrere Eintraege moeglich, der mit
     is_current=1 wird vom FXRateSource genutzt. Historische Eintraege
@@ -45,7 +51,8 @@ class FXRate(Base):
 
     id = Column(String, primary_key=True)
     currency = Column(String, nullable=False)  # ISO 3-Letter Code
-    rate_x10000 = Column(Integer, nullable=False)  # rate-to-CHF * 10000
+    rate_x10000 = Column(Integer, nullable=False)  # Altformat: rate-to-CHF * 10000, gerundet
+    rate_e10 = Column(BigInteger)  # K-25b: rate-to-CHF * 10^10, exakt; NULL = Altzeile
     valid_from = Column(String, nullable=False)
     valid_until = Column(String)
     is_current = Column(Integer, nullable=False, default=1)

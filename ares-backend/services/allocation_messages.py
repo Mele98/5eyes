@@ -30,10 +30,33 @@ CONFLICT_GOAL_INCOMPATIBLE = "CONFLICT_GOAL_INCOMPATIBLE"
 # Mehrzielkonflikt zwischen unabhaengigen Ursachen.
 CONFLICT_SHARED_BOTTLENECK = "CONFLICT_SHARED_BOTTLENECK"
 CONFLICT_DATA_INSUFFICIENT = "CONFLICT_DATA_INSUFFICIENT"
+# H285-02: die Liquiditaetsreserve beansprucht das ganze Beratungsvermoegen
+# (Strategiebasis 0). Ursache ist die Reserve, nicht ein Ziel.
+CONFLICT_RESERVE_EXCEEDS_WEALTH = "CONFLICT_RESERVE_EXCEEDS_WEALTH"
+# B7 (Codex H-285/H-287): Reserve GLEICH dem Beratungsvermoegen ist kein
+# "uebersteigt"/"hoeher als" -- eigener Code mit eigenem Wortlaut.
+CONFLICT_RESERVE_BINDS_ALL_WEALTH = "CONFLICT_RESERVE_BINDS_ALL_WEALTH"
 WARN_FALLBACK = "WARN_FALLBACK"
 WARN_OVERRIDE = "WARN_OVERRIDE"
 WARN_BAND_OUTSIDE_HOUSE_MATRIX = "WARN_BAND_OUTSIDE_HOUSE_MATRIX"
 WARN_GLOBAL_CAP_CLAMP = "WARN_GLOBAL_CAP_CLAMP"
+# AUDIT-2026-11 A1: ein explizites Berater-Ziel (bands.<bucket>.target_bps)
+# konnte nicht exakt umgesetzt werden (Bandrand, uebrige Grenzen, Reserve).
+WARN_TARGET_ADJUSTED = "WARN_TARGET_ADJUSTED"
+# H-859-3 (Pruefrunde #859): der Risikobudget-Fallback setzt ein explizites
+# Berater-Ziel auf die Bandbreiten-Mitte des Risikoprofils zurueck.
+WARN_TARGET_FALLBACK_RESET = "WARN_TARGET_FALLBACK_RESET"
+# Live-Test 04 / M3: Mandatsbandbreite ausserhalb der Hausmatrix ohne
+# tragfaehige Begruendung -- die Freigabe ist blockiert (routers/review.py).
+CONFLICT_BAND_REASON_MISSING = "CONFLICT_BAND_REASON_MISSING"
+# Delta-Pruefung #859 D-2/E-2: Liquiditaetsband systembedingt ueber das
+# Hausmatrix-Maximum erweitert (Mindestliquiditaet/Zielreserve, AA-7.2).
+# Severity warning OHNE Aktion, damit der Berater sie im Banner sieht
+# (die Banner zeigen nur conflict/warning).
+WARN_LIQUIDITY_BAND_SYSTEM_EXTENDED = "WARN_LIQUIDITY_BAND_SYSTEM_EXTENDED"
+# F-1 (Pruefrunde #859): unterhalb der Wesentlichkeitsschwelle nur Info
+# (kein Banner); ab der Schwelle WARN_LIQUIDITY_BAND_SYSTEM_EXTENDED.
+INFO_LIQUIDITY_BAND_SYSTEM_EXTENDED = "INFO_LIQUIDITY_BAND_SYSTEM_EXTENDED"
 
 ALL_CODES: tuple[str, ...] = (
     OK_COMFORTABLE,
@@ -42,10 +65,17 @@ ALL_CODES: tuple[str, ...] = (
     CONFLICT_GOAL_INCOMPATIBLE,
     CONFLICT_SHARED_BOTTLENECK,
     CONFLICT_DATA_INSUFFICIENT,
+    CONFLICT_RESERVE_EXCEEDS_WEALTH,
+    CONFLICT_RESERVE_BINDS_ALL_WEALTH,
     WARN_FALLBACK,
     WARN_OVERRIDE,
     WARN_BAND_OUTSIDE_HOUSE_MATRIX,
     WARN_GLOBAL_CAP_CLAMP,
+    WARN_TARGET_ADJUSTED,
+    WARN_TARGET_FALLBACK_RESET,
+    CONFLICT_BAND_REASON_MISSING,
+    WARN_LIQUIDITY_BAND_SYSTEM_EXTENDED,
+    INFO_LIQUIDITY_BAND_SYSTEM_EXTENDED,
 )
 
 # Severities mappen auf die Frontend-Render-Klassen aus der UX-Spec §1.1.
@@ -156,6 +186,44 @@ MESSAGE_TEMPLATES: dict[str, dict[str, Any]] = {
         ),
         "actions": ("increase_savings", "extend_horizon", "adjust_goal"),
     },
+    CONFLICT_RESERVE_EXCEEDS_WEALTH: {
+        "severity": SEVERITY_CONFLICT,
+        "title": "Liquiditätsreserve übersteigt das Beratungsvermögen",
+        "body_advisor": (
+            "Die erforderliche Liquiditätsreserve ({reserve}) ist höher als "
+            "das Beratungsvermögen ({wealth}). Es bleibt keine investierbare "
+            "Strategiebasis: alle Soll-Beträge sind 0, und die Ziele lassen sich "
+            "deshalb nicht aus dem Anlagevermögen decken. Ursache ist die Reserve, "
+            "nicht ein einzelnes Ziel. Bitte Mindestreserve und Zielreserve in den "
+            "Strategie-Vorgaben, den kurzfristigen Liquiditätsbedarf sowie das "
+            "erfasste Beratungsvermögen prüfen."
+        ),
+        "body_client": (
+            "Die vorgesehene Liquiditätsreserve ist höher als das Vermögen, das wir "
+            "für Sie anlegen. Es bleibt deshalb kein Betrag zum Anlegen. Wir sollten "
+            "gemeinsam die Höhe der Reserve prüfen."
+        ),
+        "actions": ("review_constraints",),
+    },
+    CONFLICT_RESERVE_BINDS_ALL_WEALTH: {
+        "severity": SEVERITY_CONFLICT,
+        "title": "Liquiditätsreserve bindet das gesamte Beratungsvermögen",
+        "body_advisor": (
+            "Die erforderliche Liquiditätsreserve ({reserve}) entspricht dem "
+            "Beratungsvermögen ({wealth}) und bindet es vollständig. Es bleibt keine "
+            "investierbare Strategiebasis: alle Soll-Beträge sind 0, und die Ziele "
+            "lassen sich deshalb nicht aus dem Anlagevermögen decken. Ursache ist die "
+            "Reserve, nicht ein einzelnes Ziel. Bitte Mindestreserve und Zielreserve "
+            "in den Strategie-Vorgaben, den kurzfristigen Liquiditätsbedarf sowie das "
+            "erfasste Beratungsvermögen prüfen."
+        ),
+        "body_client": (
+            "Die vorgesehene Liquiditätsreserve bindet das gesamte Vermögen, das wir "
+            "für Sie anlegen. Es bleibt deshalb kein Betrag zum Anlegen. Wir sollten "
+            "gemeinsam die Höhe der Reserve prüfen."
+        ),
+        "actions": ("review_constraints",),
+    },
     WARN_FALLBACK: {
         "severity": SEVERITY_WARNING,
         "title": "Allokation auf Bandbreiten-Mitte zurückgesetzt",
@@ -225,6 +293,83 @@ MESSAGE_TEMPLATES: dict[str, dict[str, Any]] = {
         "body_client": (
             "Für {bucket_label} gilt eine allgemeine Obergrenze von {cap} %, die auch in "
             "Ihrer Strategie eingehalten wird."
+        ),
+        "actions": ("review_constraints",),
+    },
+    # AUDIT-2026-11 A1: ein Berater-Ziel wird nie still verworfen. Weicht
+    # die umgesetzte Quote vom expliziten Ziel ab, wird das hier offengelegt.
+    WARN_TARGET_ADJUSTED: {
+        "severity": SEVERITY_WARNING,
+        "title": "Berater-Zielquote angepasst",
+        "body_advisor": (
+            "{bucket_label}: Das vorgegebene Ziel von {requested} % ist mit den "
+            "wirksamen Grenzen ({effective_min} % bis {effective_max} %) und den "
+            "übrigen Vorgaben nicht vereinbar. Umgesetzt werden {effective} %."
+        ),
+        "body_client": (
+            "Für {bucket_label} wird eine Quote von {effective} % umgesetzt, die "
+            "innerhalb der für Ihre Strategie geltenden Grenzen liegt."
+        ),
+        "actions": ("review_constraints",),
+    },
+    WARN_LIQUIDITY_BAND_SYSTEM_EXTENDED: {
+        "severity": SEVERITY_WARNING,
+        "title": "Liquiditätsband systembedingt erweitert",
+        "body_advisor": (
+            "Liquidität: Das Band wurde systembedingt auf {extended} % erweitert "
+            "({source}; Hausmatrix-Maximum {house_max} %). Das ist kein Austritt aus "
+            "dem Eignungsrahmen und braucht keine Begründung."
+        ),
+        "body_client": (
+            "Für Ihre Strategie wird eine Liquidität von {extended} % gehalten, "
+            "{client_reason}."
+        ),
+        "actions": (),
+    },
+    INFO_LIQUIDITY_BAND_SYSTEM_EXTENDED: {
+        "severity": SEVERITY_INFO,
+        "title": "Liquiditätsband systembedingt erweitert",
+        "body_advisor": (
+            "Liquidität: Das Band wurde systembedingt auf {extended} % erweitert "
+            "({source}; Hausmatrix-Maximum {house_max} %). Die Erweiterung liegt unter "
+            "der Wesentlichkeitsschwelle; kein Austritt aus dem Eignungsrahmen, keine "
+            "Begründung nötig."
+        ),
+        "body_client": (
+            "Für Ihre Strategie wird eine Liquidität von {extended} % gehalten, "
+            "{client_reason}."
+        ),
+        "actions": (),
+    },
+    CONFLICT_BAND_REASON_MISSING: {
+        "severity": SEVERITY_CONFLICT,
+        "title": "Begründung für Abweichung vom Eignungsrahmen fehlt",
+        "body_advisor": (
+            "{bucket_labels}: Die Mandatsbandbreite verlässt den Eignungsrahmen des "
+            "Risikoprofils «{profile_label}» (Score {score_bucket}). Ohne dokumentierte "
+            "Begründung ist die Freigabe der Empfehlung blockiert. Bitte im "
+            "Bandbreiten-Editor eine Begründung erfassen und die Strategie neu berechnen."
+        ),
+        "body_client": (
+            "Die vereinbarte Bandbreite weicht vom Standardrahmen Ihres Anlageprofils ab. "
+            "Die Begründung wird im Beratungsgespräch dokumentiert, bevor die Empfehlung "
+            "freigegeben wird."
+        ),
+        "actions": ("review_constraints",),
+    },
+    WARN_TARGET_FALLBACK_RESET: {
+        "severity": SEVERITY_WARNING,
+        "title": "Berater-Zielquote durch Risikobudget-Fallback ersetzt",
+        "body_advisor": (
+            "{bucket_label}: Das Berater-Ziel von {requested} % wird nicht umgesetzt. "
+            "Die Allokation überschritt das Risikobudget des Risikoprofils "
+            "({risk_budget} % Risky Fraction); sie wurde deshalb auf die "
+            "Bandbreiten-Mitte zurückgesetzt. Umgesetzt werden {effective} %. "
+            "Ihre Mindest- und Maximalgrenzen bleiben in Kraft."
+        ),
+        "body_client": (
+            "Für {bucket_label} wird eine Quote von {effective} % umgesetzt, damit "
+            "Ihre Strategie innerhalb des Risikorahmens Ihres Anlageprofils bleibt."
         ),
         "actions": ("review_constraints",),
     },
@@ -305,8 +450,13 @@ def classify_messages(
     Dadurch kann /current/payload ohne neuen Solver-Lauf dieselben Messages
     rekonstruieren.
     """
-    del mandate  # reserved for later mandate-level data checks
     messages: list[dict[str, Any]] = []
+    # H285-02: Reserve >= Beratungsvermoegen -> Strategiebasis 0 (B7: darueber
+    # und Gleichstand mit je eigenem Code und Wortlaut). Diese Meldung
+    # steht vor allen Zielmeldungen (das Banner zeigt den ersten Konflikt).
+    reserve_message = _reserve_exceeds_wealth_message(allocation, mandate)
+    if reserve_message is not None:
+        messages.append(reserve_message)
     status = str(optimization_status or _get(allocation, "optimization_status") or "")
     limiting_factor = str(_get(allocation, "limiting_factor") or "")
     if status == "fallback_house_matrix":
@@ -384,6 +534,11 @@ def classify_messages(
         row for row in priority_rows
         if str(row.get("status") or "") == "nicht_erreichbar"
     ]
+    if reserve_message is not None and not_reachable:
+        # H285-02: ohne Strategiebasis sind die Ziele wegen der Reserve nicht
+        # erreichbar. Eine Zielmeldung ("Zielbetrag, Sparrate, Zeitrahmen")
+        # wuerde die falsche Ursache nennen.
+        return _dedupe_messages(messages)
     tight_rows = [
         row for row in priority_rows
         if str(row.get("status") or "") == "knapp"
@@ -437,6 +592,55 @@ def classify_messages(
         messages.append(format_message(OK_COMFORTABLE))
 
     return _dedupe_messages(messages)
+
+
+def _reserve_exceeds_wealth_message(allocation: Any, mandate: Any) -> dict[str, Any] | None:
+    """H285-02: Konfliktmeldung, wenn die Reserve die Strategiebasis auf 0 setzt.
+
+    Liest nur persistierte Werte der Allokation (``*_at_generation_rappen``):
+    Strategiebasis = Beratungsvermoegen - Reserve ausserhalb der Allokation.
+    Fehlt einer der Werte (Altbestand, Schattenlauf), gibt es keine Meldung.
+
+    B7 (Codex H-285/H-287): "uebersteigt"/"hoeher als" gilt nur, wenn die
+    ausgewiesene Reserve strikt ueber dem Beratungsvermoegen liegt. Bei
+    Gleichstand ist die Basis ebenfalls 0, aber die Reserve "bindet das
+    gesamte Beratungsvermoegen" (eigener Code). Titel, Beratertext und
+    Kundentext vergleichen damit denselben Betrag, der auch angezeigt wird.
+    Eine fehlende Mandatswaehrung (Altdaten) wird nicht als CHF erfunden --
+    die Betraege stehen dann ohne Waehrungskuerzel.
+    """
+    wealth = _int_or_none(_get(allocation, "advisory_wealth_at_generation_rappen"))
+    external = _int_or_none(_get(allocation, "external_reserve_at_generation_rappen"))
+    if wealth is None or external is None or wealth <= 0 or external < wealth:
+        return None
+    needed = _int_or_none(_get(allocation, "reserve_needed_at_generation_rappen"))
+    currency = str(_get(mandate, "base_currency") or "").strip().upper()
+    shown_reserve = max(external, needed or 0)
+    code = (
+        CONFLICT_RESERVE_EXCEEDS_WEALTH if shown_reserve > wealth
+        else CONFLICT_RESERVE_BINDS_ALL_WEALTH
+    )
+    return format_message(
+        code,
+        reserve=_format_amount(shown_reserve, currency),
+        wealth=_format_amount(wealth, currency),
+    )
+
+
+def _int_or_none(value: Any) -> int | None:
+    try:
+        return None if value is None else int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _format_amount(rappen: int, currency: str) -> str:
+    """Ganzer Betrag mit Tausender-Apostroph, z.B. ``CHF 1'097'000``.
+
+    B7: ohne Waehrung (Altdaten) nur die Zahl -- kein erfundenes Kuerzel.
+    """
+    whole = (2 * abs(int(rappen)) + 100) // 200
+    return (f"{currency} " if currency else "") + f"{whole:,}".replace(",", "'")
 
 
 def _single_shared_failure_event(rows: list[dict]) -> str | None:

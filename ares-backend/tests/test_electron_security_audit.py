@@ -183,15 +183,17 @@ def test_is_safe_external_url_defined_once(main_source):
 
 
 def test_is_safe_external_url_blocks_arbitrary_protocols(main_source):
-    """Die Funktion darf nur https:// und http://localhost|127.0.0.1
-    durchlassen — keine file://, javascript:, data:, etc."""
+    """H-218 C-G1-15 (verschaerft): nur oeffentliches https:// -- kein http:,
+    kein localhost/IP-Literal, keine Zugangs-/Sitzungsdaten; geoeffnet erst nach
+    Bestaetigung (confirmAndOpenExternal). Verhalten: tests/ipc-sender-guard.test.js."""
     idx = main_source.find("function isSafeExternalUrl(")
     end = main_source.find("\n}\n", idx)
     fn = main_source[idx:end + 3]
-    assert "'https:'" in fn
-    assert "'http:'" in fn
-    assert "localhost" in fn
-    assert "127.0.0.1" in fn
+    assert "parsed.protocol !== 'https:'" in fn
+    assert "'localhost'" in fn and "urlCarriesSession(url)" in fn
+    assert "parsed.username || parsed.password" in fn
+    assert "'http:'" not in fn
+    assert "shell:open-external" not in main_source.split("// H-218 C-G1-15: der fruehere Kanal", 1)[0].split("handleTrustedIpc('backend:health'", 1)[1]
 
 
 # ---------------------------------------------------------------------------
@@ -235,12 +237,16 @@ def test_single_instance_lock(main_source):
     assert "requestSingleInstanceLock" in main_source
 
 
-def test_token_storage_uses_safe_storage(main_source):
-    """Token darf nicht als Klartext auf Disk landen — safeStorage
-    (OS-Keychain) Pflicht."""
-    assert "safeStorage.isEncryptionAvailable" in main_source
-    assert "safeStorage.encryptString" in main_source
-    assert "safeStorage.decryptString" in main_source
+def test_tokens_never_land_on_disk(main_source):
+    """Token duerfen nicht auf Disk landen. E-1 (2026-12-14): Access- und
+    Refresh-Token liegen nur im Speicher des Hauptprozesses (Anmeldung je
+    App-Start); Dateien frueherer Versionen werden beim Start geloescht.
+    Verhalten: ares-desktop/tests/main.smoke.test.js."""
+    assert "const sessionSecrets = { token: null, refreshToken: null };" in main_source
+    assert "discardPersistedSessionFiles();" in main_source
+    assert "safeStorage.encryptString" not in main_source
+    assert "writeFileSync(AUTH_TOKEN_STORE_FILE" not in main_source
+    assert "writeFileSync(REFRESH_TOKEN_STORE_FILE" not in main_source
 
 
 # ---------------------------------------------------------------------------
