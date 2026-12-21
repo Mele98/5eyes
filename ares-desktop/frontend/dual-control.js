@@ -152,8 +152,12 @@
         await API.post('/admin/dual-control/requests', {action: select.value,
           params: paramsFrom(form, ACTIONS[select.value])});
         form.reset();
-        await reload();  // H-292: Meldung erst mit der aktualisierten Liste
-        setMessage(msg, 'Antrag gestellt – wartet auf die Freigabe durch eine zweite Person.', true);
+        // H-292: Meldung erst mit der aktualisierten Liste. C297-03: schlaegt
+        // das Neuladen fehl, nicht so tun, als zeige die Liste den Antrag.
+        var listed = await reload();
+        setMessage(msg, listed
+          ? 'Antrag gestellt – wartet auf die Freigabe durch eine zweite Person.'
+          : 'Antrag gestellt; Liste nicht aktualisiert.', true);
       } catch (e) {
         setMessage(msg, reasonOf(e), false);
       } finally {
@@ -214,17 +218,23 @@
 
   // H-292: Meldung erst nach dem Neuladen -- wer «Freigegeben.» liest, sieht
   // auch die aktualisierte Liste (vorher kurz die alte Zeile mit neuer Meldung).
+  // C297-03: reload() meldet den Erfolg des Neuladens ausdruecklich. Ist der
+  // Entscheid gespeichert, die Liste aber nicht neu geladen, sagt die Meldung
+  // genau das -- kein unqualifiziertes «Freigegeben.», keine Aufforderung,
+  // erneut freizugeben.
   async function decide(item, verb, msg, reload){
-    var text, ok;
+    var text, ok, saved = false;
     try {
       await API.post('/admin/dual-control/requests/' + encodeURIComponent(item.id) + '/' + verb, {});
       text = verb === 'approve' ? 'Freigegeben.' : 'Abgelehnt.';
       ok = true;
+      saved = true;
     } catch (e) {
       text = reasonOf(e);
       ok = false;
     }
-    await reload();
+    var listed = await reload();
+    if (saved && listed !== true) text = 'Entscheid gespeichert; Liste nicht aktualisiert.';
     setMessage(msg, text, ok);
   }
 
@@ -236,13 +246,16 @@
     var msg = el('p', '', {'id': 'dc-message', 'role': 'status'});
     panel.appendChild(msg);
     var list = el('div', null, {'id': 'dc-list'});
+    // C297-03: true nur, wenn die Liste tatsaechlich neu geladen wurde.
     async function reload(){
       try {
         var data = await API.get('/admin/dual-control/requests');
         renderList(list, (data && data.items) || [], msg, reload);
+        return true;
       } catch (e) {
         while (list.firstChild) list.removeChild(list.firstChild);
         list.appendChild(el('p', reasonOf(e)));
+        return false;
       }
     }
     renderForm(panel, msg, reload);
