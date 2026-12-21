@@ -1756,25 +1756,29 @@ def _parse_sub_asset_benchmark_query(value: str | None) -> dict[str, int] | None
 
     Format: 'Aktien_CH_Large:5000,Aktien_US_Large:5000,Obligationen_CH_IG:0'
     Whitespace toleriert. Leerer/None -> None (kein Sub-Asset-Benchmark).
-    Ungueltige Eintraege werden geskippt (kein Crash); Endsumme wird im
-    Service _normalize_sub_asset_weights normalisiert.
+    H-292 BT-20: ungueltige Eintraege werden nicht mehr still uebersprungen,
+    sondern typisiert abgelehnt (422); Domaene und Summe prueft der Service.
     """
     if not value or not value.strip():
         return None
     out: dict[str, int] = {}
     for part in value.split(","):
-        if ":" not in part:
-            continue
-        key, bps_str = part.split(":", 1)
+        key, sep, bps_str = part.partition(":")
         key = key.strip()
-        bps_str = bps_str.strip()
-        if not key:
-            continue
         try:
-            out[key] = int(bps_str)
+            bps = int(bps_str.strip())
         except (TypeError, ValueError):
-            continue
-    return out or None
+            bps = None
+        if not sep or not key or bps is None or key in out:
+            raise DomainError(
+                ReasonCode.BACKTEST_BENCHMARK_WEIGHTS_INVALID,
+                f"Sub-Asset-Benchmark: Eintrag «{part.strip()}» ist ungültig "
+                "(Format «Schlüssel:bps», ganze Zahl, jeder Schlüssel einmal).",
+                http_status=422,
+                extra={"benchmark": "Sub-Asset-Benchmark", "entry": part.strip()},
+            )
+        out[key] = bps
+    return out
 
 
 @router.get("/mandates/{mandate_id}/backtest/strategy")

@@ -58,6 +58,7 @@ from services.backtest_data import (  # noqa: F401
     load_annual_returns_matrix,
     load_daily_returns_series,
     load_sub_asset_annual_returns_matrix,
+    validate_backtest_inputs,
 )
 
 
@@ -973,7 +974,10 @@ def _run_strategy_backtest(
         fällt der Backtest automatisch auf "annual" zurück (resolution_used).
     """
     warnings: list[str] = []
-    requested_resolution = "daily" if str(resolution).lower() == "daily" else "annual"
+    # BT-20: unbekannte Aufloesung oder Gewichte ausserhalb der Domaene -> 422.
+    requested_resolution = validate_backtest_inputs(
+        resolution, benchmark_weights_bps, benchmark_sub_weights_bps,
+    )
     # H-292 BT-01 (D1): Referenzwaehrung = Mandatswaehrung; jede Renditereihe
     # wird in sie umgerechnet (Waehrungsrisiko ungesichert).
     ref = _reference_currency(mandate)

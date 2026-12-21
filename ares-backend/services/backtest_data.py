@@ -20,6 +20,7 @@ from core.reason_codes import DomainError, ReasonCode
 from core.risk_parameter_set import ReferenceDataPackageMissing
 from models.snapshots import AssetClassAnnualReturn, AssetClassFxHistory, AssetClassPriceHistory
 from services.market_data.return_provenance import resolve_row_provenance
+from services.market_data.symbol_catalog import SUB_ASSET_CATALOG
 
 
 BUCKETS = ("equities", "bonds", "real_estate", "alternatives", "liquidity")
@@ -429,3 +430,50 @@ def load_daily_returns_series(
 
     fx_meta = {"converted": converted, "unconverted": [], "return_currency": ref}
     return (anchor, series, fx_meta)
+
+
+RESOLUTIONS = ("annual", "daily")
+
+
+def validate_backtest_inputs(
+    resolution: Any,
+    benchmark_weights_bps: Mapping[str, Any] | None,
+    benchmark_sub_weights_bps: Mapping[str, Any] | None,
+) -> str:
+    """H-292 BT-20: geschlossene Eingabedomaene statt stiller Umdeutung.
+
+    Aufloesung nur ``annual``/``daily``; Benchmark-Gewichte ganze Zahlen
+    0..10'000 bps je bekannter Klasse bzw. Sub-Anlageklasse, Summe exakt
+    10'000. Sonst ``DomainError`` mit HTTP 422. Liefert die Aufloesung."""
+    res = str(resolution or "").strip().lower()
+    if res not in RESOLUTIONS:
+        raise DomainError(
+            ReasonCode.BACKTEST_RESOLUTION_INVALID,
+            f"Unbekannte Auflösung «{resolution}». Zulässig sind «annual» (Jahresrenditen) "
+            "und «daily» (Tageskurse).",
+            http_status=422,
+            extra={"resolution": str(resolution), "allowed": list(RESOLUTIONS)},
+        )
+    for label, weights, known in (
+        ("Benchmark", benchmark_weights_bps, set(BUCKETS)),
+        ("Sub-Asset-Benchmark", benchmark_sub_weights_bps, set(SUB_ASSET_CATALOG)),
+    ):
+        if weights is None:
+            continue
+        problems = sorted(str(k) for k in weights if k not in known)
+        problems += sorted(
+            f"{k}={v}" for k, v in weights.items()
+            if k in known and (isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= 10000)
+        )
+        total = sum(v for v in weights.values() if isinstance(v, int) and not isinstance(v, bool))
+        if problems or total != 10000:
+            raise DomainError(
+                ReasonCode.BACKTEST_BENCHMARK_WEIGHTS_INVALID,
+                f"{label}: Gewichte müssen ganze Zahlen zwischen 0 und 10'000 bps je bekannter "
+                f"Anlageklasse sein und zusammen genau 10'000 bps (100 %) ergeben "
+                f"(erhalten: Summe {total} bps"
+                + (f", ungültig: {', '.join(problems)}" if problems else "") + ").",
+                http_status=422,
+                extra={"benchmark": label, "sum_bps": total, "invalid": problems},
+            )
+    return res
