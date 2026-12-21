@@ -45,7 +45,7 @@ from core.product_evidence import bound_rate_terms, bound_term
 from core.reason_codes import DomainError, ReasonCode
 from models.users import User
 from models.allocation import OptimizerPolicy
-from models.wealth import WealthInflow, WealthPosition
+from models.wealth import Cashflow, WealthInflow, WealthPosition
 from services.fx_basis import FxBasisError, compute_wealth_totals, load_fx_basis, strict_model_fx_source
 # KN9a / N-934-01..02: eine Integritaetsregel fuer alle Kundenkanaele.
 from services.advisory_log_service import (  # noqa: F401  (Re-Export)
@@ -4584,7 +4584,7 @@ def _recompute_reserve_reasoning(
         _wealth_inflow_series_rappen,
     )
     from services.portfolio_engine_pension_positions import pension_payout_view
-    from services.wealth_cashflows import derive_tax_cashflow, derive_wealth_cashflows
+    from services.wealth_cashflows import adjusted_derived_ids, derive_tax_cashflow, derive_wealth_cashflows
 
     prefs = _normalize_preferences(_allocation_snapshot_preferences(ta))
     goals = list(_cached_active_goals(db, mandate))
@@ -4654,7 +4654,16 @@ def _recompute_reserve_reasoning(
     cashflows = list(_cached_active_cashflows(db, str(mandate.client_id)))
     cashflows = (
         cashflows
-        + derive_wealth_cashflows(positions)
+        # H-299 P3: uebernommene Posten zaehlen als Zeile (auch ausgeschlossen
+        # ersetzen sie den Vorschlag), nicht zusaetzlich abgeleitet.
+        + derive_wealth_cashflows(positions, adjusted_ids=adjusted_derived_ids(
+            db.query(Cashflow).filter(
+                Cashflow.client_id == mandate.client_id,
+                Cashflow.deleted_at.is_(None),
+                Cashflow.is_active == 1,
+                Cashflow.id.like("auto.%"),
+            ).all()
+        ))
         + derive_tax_cashflow(mandate, total_wealth_rappen)
     )
 

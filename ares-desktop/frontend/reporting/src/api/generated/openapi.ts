@@ -1955,10 +1955,42 @@ export interface paths {
          * @description Vermögensgetriebene, schreibgeschützte Cashflows (Hypothekarzins,
          *     Amortisation, Miet-/Zinserträge) — damit die UI sie sichtbar UND klar als
          *     'automatisch aus Vermögen' gekennzeichnet anzeigen kann.
+         *
+         *     H-299 P3: ``adjustable`` = der Berater kann den Posten als eigene Zeile
+         *     uebernehmen und anpassen. Uebernommene Posten fehlen in der Standardliste
+         *     (sie zaehlen als Zeile); mit ``include_adjusted=true`` erscheinen sie als
+         *     automatischer Vorschlag mit ``adjusted_by`` (Id der Zeile).
          */
         get: operations["cashflows_derived_clients__client_id__cashflows_derived_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{client_id}/cashflows-derived/adjust": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Adjust Derived Cashflow
+         * @description H-299 P3 (Owner-Test 21.12.2026): einen automatisch abgeleiteten Posten
+         *     (Hypothekarzins, Mietertrag, Liquiditaetszins) als eigene Cashflow-Zeile
+         *     uebernehmen, damit der Berater Betrag, Beginn und Ende anpassen kann.
+         *
+         *     Die Zeile startet mit genau dem heutigen Vorschlag (keine stille
+         *     Aenderung); ab dann ersetzt sie den Vorschlag in allen Berechnungen
+         *     (``services.wealth_cashflows.adjusted_derived_ids``). Bearbeiten und
+         *     Zuruecksetzen (= Loeschen) laufen ueber die bestehenden Cashflow-Endpunkte.
+         */
+        post: operations["adjust_derived_cashflow_clients__client_id__cashflows_derived_adjust_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -10478,6 +10510,21 @@ export interface components {
              * @enum {string}
              */
             state: "deliverable" | "sealed_not_deliverable" | "none";
+        };
+        /**
+         * DerivedCashflowAdjustRequest
+         * @description H-299 P3: automatisch abgeleiteten Posten als eigene Zeile uebernehmen.
+         */
+        DerivedCashflowAdjustRequest: {
+            /** Derived Id */
+            derived_id: string;
+        };
+        /** DerivedCashflowAdjustResponse */
+        DerivedCashflowAdjustResponse: {
+            /** Derived Id */
+            derived_id: string;
+            /** Id */
+            id: string;
         };
         /** DriftResult */
         DriftResult: {
@@ -20661,7 +20708,9 @@ export interface operations {
     };
     cashflows_derived_clients__client_id__cashflows_derived_get: {
         parameters: {
-            query?: never;
+            query?: {
+                include_adjusted?: boolean;
+            };
             header?: never;
             path: {
                 client_id: string;
@@ -20677,6 +20726,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    adjust_derived_cashflow_clients__client_id__cashflows_derived_adjust_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                client_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DerivedCashflowAdjustRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DerivedCashflowAdjustResponse"];
                 };
             };
             /** @description Validation Error */

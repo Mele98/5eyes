@@ -41,6 +41,7 @@ from services.goal_lifecycle_transitions import (
 from services.calendar_horizon import calendar_years_until
 from services.wealth_position_semantics import (
     WealthPositionSemanticsError,
+    adjusted_derived_target,  # H-299 P3
     is_direct_real_estate_position,
     require_plausible_property_expected_return,
     require_supported_mortgage_amortization,
@@ -679,6 +680,10 @@ def _validate_no_mortgage_amortization_double_count(
 
     Quellen: Swiss GAAP FER 16 §28-32, ASIP Standard 2.3, OR 957a.
     """
+    if existing is not None and adjusted_derived_target(getattr(existing, "id", None)):
+        # H-299 P3: uebernommener automatischer Posten -- der abgeleitete
+        # Vorschlag entfaellt, solange diese Zeile besteht; keine Dublette.
+        return
     cashflow_type = payload.get("cashflow_type")
     if cashflow_type is None and existing is not None:
         cashflow_type = existing.cashflow_type
@@ -743,6 +748,8 @@ def _validate_no_manual_flow_duplicated_by_new_position(
             Cashflow.deleted_at.is_(None),
         ).all()
         for cf in conflicting:
+            if adjusted_derived_target(cf.id):
+                continue  # H-299 P3: uebernommener Posten einer anderen Position
             if _is_amortization_label(cf.label):
                 raise HTTPException(
                     status_code=422,
@@ -774,6 +781,8 @@ def _validate_no_manual_flow_duplicated_by_new_position(
             Cashflow.deleted_at.is_(None),
         ).all()
         for cf in conflicting:
+            if adjusted_derived_target(cf.id):
+                continue  # H-299 P3: uebernommener Posten einer anderen Position
             if _is_rental_income_label(cf.label):
                 raise HTTPException(
                     status_code=422,
@@ -1186,6 +1195,12 @@ def update_wealth_position(
         _block_if_property_has_active_linked_mortgages(wp, client_id, db)
     _block_if_pension_source_has_active_transfer(wp, client_id, db, updates=updates)
     _validate_no_manual_flow_duplicated_by_position_update(client_id, wp, updates, db)
+    if (
+        "is_active" in updates
+        and not updates["is_active"]
+        and int(getattr(wp, "is_active", 1) or 0) == 1
+    ):
+        _retire_adjusted_cashflows_of_position(client_id, wp_id, db, current_user)
     for field, value in updates.items():
         if isinstance(value, bool):
             value = 1 if value else 0
@@ -1221,11 +1236,39 @@ def delete_wealth_position(
     log(db, user_id=current_user.id, user_name=current_user.full_name,
         table_name="wealth_positions", record_id=wp_id, action="DELETE",
         client_id=client_id)
+    _retire_adjusted_cashflows_of_position(client_id, wp_id, db, current_user)
     db.commit()
     _invalidate_advisory_cache_for_client(client_id, db)
 
 
 # ── Cashflows ──────────────────────────────────────────────────────────────────
+
+def _active_adjusted_rows(client_id: str, db: Session) -> list[Cashflow]:
+    return db.query(Cashflow).filter(
+        Cashflow.client_id == client_id,
+        Cashflow.deleted_at.is_(None),
+        Cashflow.is_active == 1,
+        Cashflow.id.like("auto.%"),
+    ).all()
+
+
+def _retire_adjusted_cashflows_of_position(client_id: str, wp_id: str, db: Session, current_user: User) -> None:
+    """H-299 P3: faellt die Quellposition weg (geloescht/deaktiviert), endet auch
+    die uebernommene Zeile -- sonst liefe z. B. die Miete eines verkauften
+    Hauses still weiter. Im Audit-Log als eigene Loeschung sichtbar."""
+    now = _now()
+    for cf in _active_adjusted_rows(client_id, db):
+        target = adjusted_derived_target(cf.id) or ""
+        if target.split(":")[-1] != str(wp_id):
+            continue
+        cf.deleted_at = now
+        cf.is_active = 0
+        log(db, user_id=current_user.id, user_name=current_user.full_name,
+            table_name="cashflows", record_id=cf.id, action="DELETE",
+            client_id=client_id)
+
+
+
 
 @router.get("/clients/{client_id}/cashflows", response_model=list[CashflowResponse])
 def list_cashflows(

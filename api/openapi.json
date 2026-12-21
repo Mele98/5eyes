@@ -9874,6 +9874,40 @@
         "title": "DecisionEnvelopeReference",
         "type": "object"
       },
+      "DerivedCashflowAdjustRequest": {
+        "description": "H-299 P3: automatisch abgeleiteten Posten als eigene Zeile uebernehmen.",
+        "properties": {
+          "derived_id": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Derived Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "derived_id"
+        ],
+        "title": "DerivedCashflowAdjustRequest",
+        "type": "object"
+      },
+      "DerivedCashflowAdjustResponse": {
+        "properties": {
+          "derived_id": {
+            "title": "Derived Id",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "derived_id"
+        ],
+        "title": "DerivedCashflowAdjustResponse",
+        "type": "object"
+      },
       "DriftResult": {
         "properties": {
           "advisory_assets_rappen": {
@@ -38629,7 +38663,7 @@
     },
     "/clients/{client_id}/cashflows-derived": {
       "get": {
-        "description": "Vermögensgetriebene, schreibgeschützte Cashflows (Hypothekarzins,\nAmortisation, Miet-/Zinserträge) — damit die UI sie sichtbar UND klar als\n'automatisch aus Vermögen' gekennzeichnet anzeigen kann.",
+        "description": "Vermögensgetriebene, schreibgeschützte Cashflows (Hypothekarzins,\nAmortisation, Miet-/Zinserträge) — damit die UI sie sichtbar UND klar als\n'automatisch aus Vermögen' gekennzeichnet anzeigen kann.\n\nH-299 P3: ``adjustable`` = der Berater kann den Posten als eigene Zeile\nuebernehmen und anpassen. Uebernommene Posten fehlen in der Standardliste\n(sie zaehlen als Zeile); mit ``include_adjusted=true`` erscheinen sie als\nautomatischer Vorschlag mit ``adjusted_by`` (Id der Zeile).",
         "operationId": "cashflows_derived_clients__client_id__cashflows_derived_get",
         "parameters": [
           {
@@ -38639,6 +38673,16 @@
             "schema": {
               "title": "Client Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_adjusted",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Adjusted",
+              "type": "boolean"
             }
           }
         ],
@@ -38668,6 +38712,64 @@
           }
         ],
         "summary": "Cashflows Derived",
+        "tags": [
+          "Kunden"
+        ]
+      }
+    },
+    "/clients/{client_id}/cashflows-derived/adjust": {
+      "post": {
+        "description": "H-299 P3 (Owner-Test 21.12.2026): einen automatisch abgeleiteten Posten\n(Hypothekarzins, Mietertrag, Liquiditaetszins) als eigene Cashflow-Zeile\nuebernehmen, damit der Berater Betrag, Beginn und Ende anpassen kann.\n\nDie Zeile startet mit genau dem heutigen Vorschlag (keine stille\nAenderung); ab dann ersetzt sie den Vorschlag in allen Berechnungen\n(``services.wealth_cashflows.adjusted_derived_ids``). Bearbeiten und\nZuruecksetzen (= Loeschen) laufen ueber die bestehenden Cashflow-Endpunkte.",
+        "operationId": "adjust_derived_cashflow_clients__client_id__cashflows_derived_adjust_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "client_id",
+            "required": true,
+            "schema": {
+              "title": "Client Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DerivedCashflowAdjustRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DerivedCashflowAdjustResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Adjust Derived Cashflow",
         "tags": [
           "Kunden"
         ]

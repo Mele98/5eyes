@@ -29,7 +29,12 @@ from typing import Optional
 
 from core.property_gate import mortgage_projection_enabled, mortgages_without_interest_rate
 from core.reason_codes import DomainError, ReasonCode
-from services.wealth_position_semantics import (
+from services.wealth_position_semantics import (  # H-299 P3: Anpassungs-Ids
+    ADJUSTABLE_DERIVED_KINDS,
+    ADJUSTED_CASHFLOW_PREFIX,
+    adjusted_cashflow_id,
+    adjusted_derived_ids,
+    adjusted_derived_target,
     is_direct_real_estate_position,
     is_liquidity_position,
     is_mortgage_position,
@@ -194,6 +199,7 @@ def mortgage_interest_adjustment_series(
     *,
     fx_source=None,
     target_currency: str = "CHF",
+    adjusted_ids=frozenset(),
 ) -> list[int]:
     """Jahres-Anpassung der Zinslast für die PROJEKTION (Rappen, additiv auf das
     Netto-Cashflow-Series). Pro Jahr i: Summe über Hypotheken von
@@ -213,7 +219,10 @@ def mortgage_interest_adjustment_series(
     "heute"), waehrend der abgeleitete Basis-Cashflow weiterhin den
     eingegebenen Altsatz zeigt. Mit base=schedule[0] wurde die Korrektur in
     diesem Fall faelschlich 0 und der wirksame Cashflow blieb dauerhaft beim
-    Altsatz stehen, obwohl die Schedule korrekt den Refi-Satz auswies."""
+    Altsatz stehen, obwohl die Schedule korrekt den Refi-Satz auswies.
+
+    H-299 P3: eine vom Berater uebernommene Zinszeile (``adjusted_ids``)
+    ersetzt den statischen Posten; ihre Korrektur entfaellt."""
     n = max(0, int(horizon_years or 0))
     adj = [0] * n
     if n == 0 or not mortgage_projection_enabled():
@@ -225,6 +234,8 @@ def mortgage_interest_adjustment_series(
         if int(getattr(pos, "is_active", 1) or 0) != 1:
             continue
         if str(getattr(pos, "position_type", "") or "") != "Hypothek":
+            continue
+        if f"derived:mortgage_interest:{getattr(pos, 'id', '')}" in adjusted_ids:
             continue
         s = mortgage_interest_schedule(
             debt_rappen=getattr(pos, "current_value_rappen", 0),
@@ -339,11 +350,24 @@ def require_mortgage_interest_rates(positions: list) -> list:
     return positions
 
 
-def derive_wealth_cashflows(positions: list) -> list[DerivedCashflow]:
+def derive_wealth_cashflows(
+    positions: list, *, adjusted_ids=frozenset(), include_adjusted: bool = False,
+) -> list[DerivedCashflow]:
     """Erzeugt die abgeleiteten Cashflows für eine Liste von Vermögenspositionen.
 
     Nur aktive (is_active==1, deleted_at is None) Positionen. Nur Posten mit
-    echtem Betrag > 0 werden erzeugt (kein Rauschen)."""
+    echtem Betrag > 0 werden erzeugt (kein Rauschen).
+
+    H-299 P3: Posten, die eine uebernommene Cashflow-Zeile ersetzt
+    (``adjusted_ids``, siehe ``adjusted_derived_ids``), entfallen -- die Zeile
+    selbst zaehlt als erfasster Cashflow. ``include_adjusted`` nur fuer die
+    Anzeige des automatischen Vorschlags neben der Anpassung."""
+    if include_adjusted:
+        return _derive_wealth_cashflows_all(positions)
+    return [d for d in _derive_wealth_cashflows_all(positions) if d.id not in adjusted_ids]
+
+
+def _derive_wealth_cashflows_all(positions: list) -> list[DerivedCashflow]:
     out: list[DerivedCashflow] = []
     for pos in positions or []:
         if getattr(pos, "deleted_at", None):

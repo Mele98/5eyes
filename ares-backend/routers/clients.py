@@ -36,6 +36,7 @@ from schemas.clients import (
     ClientTaxResidencyCreate, ClientTaxResidencyResponse,
     WealthSummaryResponse, CashflowSummaryResponse,
     CashflowYearRow, CashflowProjectionResponse,
+    DerivedCashflowAdjustRequest, DerivedCashflowAdjustResponse,
 )
 from routers.auth import _extract_client_ip
 from services.auth import (
@@ -70,6 +71,10 @@ from services.recommendation_release_gate import (
 )
 from services.fx_basis import compute_wealth_totals, load_fx_basis, normalize_currency  # CCX-P3-FX, K1 CK-01
 from services.wealth_cashflows import (
+    ADJUSTABLE_DERIVED_KINDS,
+    adjusted_cashflow_id,
+    adjusted_derived_ids,
+    adjusted_derived_target,
     derive_wealth_cashflows,
     mortgage_amortization_adjustment_series,
     mortgage_interest_adjustment_series,
@@ -1446,28 +1451,145 @@ def _client_amount_basis(db, client_id, mandate_id, target_currency, currencies,
     return basis
 
 
-def _derived_cashflows_for_client(client_id: str, db: Session) -> list:
+def _adjusted_derived_ids_for_client(client_id: str, db: Session) -> frozenset:
+    """H-299 P3: abgeleitete Posten, die eine aktive uebernommene Zeile ersetzt
+    (auch wenn sie voruebergehend ausgeschlossen ist)."""
+    rows = db.query(Cashflow).filter(
+        Cashflow.client_id == client_id,
+        Cashflow.deleted_at.is_(None),
+        Cashflow.is_active == 1,
+        Cashflow.id.like("auto.%"),
+    ).all()
+    return adjusted_derived_ids(rows)
+
+
+def _derived_cashflows_for_client(client_id: str, db: Session, *, include_adjusted: bool = False) -> list:
     """Lädt aktive Vermögenspositionen und leitet die periodischen Cashflows ab
-    (Hypothekarzins, Amortisation, Miet-/Zinserträge). Read-only, kein DB-Eintrag."""
+    (Hypothekarzins, Amortisation, Miet-/Zinserträge). Read-only, kein DB-Eintrag.
+    H-299 P3: vom Berater uebernommene Posten entfallen (die Zeile zaehlt selbst)."""
     positions = db.query(WealthPosition).filter(
         WealthPosition.client_id == client_id,
         WealthPosition.deleted_at.is_(None),
         WealthPosition.is_active == 1,
     ).all()
-    return derive_wealth_cashflows(positions)
+    return derive_wealth_cashflows(
+        positions,
+        adjusted_ids=_adjusted_derived_ids_for_client(client_id, db),
+        include_adjusted=include_adjusted,
+    )
 
 
 @router.get("/{client_id}/cashflows-derived")
 def cashflows_derived(
     client_id: str,
+    include_adjusted: bool = False,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     """Vermögensgetriebene, schreibgeschützte Cashflows (Hypothekarzins,
     Amortisation, Miet-/Zinserträge) — damit die UI sie sichtbar UND klar als
-    'automatisch aus Vermögen' gekennzeichnet anzeigen kann."""
+    'automatisch aus Vermögen' gekennzeichnet anzeigen kann.
+
+    H-299 P3: ``adjustable`` = der Berater kann den Posten als eigene Zeile
+    uebernehmen und anpassen. Uebernommene Posten fehlen in der Standardliste
+    (sie zaehlen als Zeile); mit ``include_adjusted=true`` erscheinen sie als
+    automatischer Vorschlag mit ``adjusted_by`` (Id der Zeile)."""
     _get_client_or_404(client_id, db, current_user)
-    return [d.to_dict() for d in _derived_cashflows_for_client(client_id, db)]
+    adjusted = _adjusted_derived_ids_for_client(client_id, db)
+    by_target = {}
+    if include_adjusted and adjusted:
+        for cf in db.query(Cashflow).filter(
+            Cashflow.client_id == client_id,
+            Cashflow.deleted_at.is_(None),
+            Cashflow.is_active == 1,
+            Cashflow.id.like("auto.%"),
+        ).all():
+            target = adjusted_derived_target(cf.id)
+            if target:
+                by_target[target] = cf.id
+    out = []
+    for d in _derived_cashflows_for_client(client_id, db, include_adjusted=include_adjusted):
+        row = d.to_dict()
+        row["adjustable"] = d.id.split(":")[1] in ADJUSTABLE_DERIVED_KINDS
+        if d.id in adjusted:
+            row["adjusted_by"] = by_target.get(d.id)
+        out.append(row)
+    return out
+
+
+# Kategorie der Cashflow-Maske (Feld notes) je uebernommenem Posten.
+_ADJUSTED_CATEGORY = {
+    "mortgage_interest": "Hypothek / Kredit",
+    "rental_income": "Mieteinnahmen",
+    "liquidity_interest": "Kapitalertrag",
+}
+
+
+@router.post("/{client_id}/cashflows-derived/adjust",
+             response_model=DerivedCashflowAdjustResponse, status_code=201)
+def adjust_derived_cashflow(
+    client_id: str,
+    body: DerivedCashflowAdjustRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_advisor)
+):
+    """H-299 P3 (Owner-Test 21.12.2026): einen automatisch abgeleiteten Posten
+    (Hypothekarzins, Mietertrag, Liquiditaetszins) als eigene Cashflow-Zeile
+    uebernehmen, damit der Berater Betrag, Beginn und Ende anpassen kann.
+
+    Die Zeile startet mit genau dem heutigen Vorschlag (keine stille
+    Aenderung); ab dann ersetzt sie den Vorschlag in allen Berechnungen
+    (``services.wealth_cashflows.adjusted_derived_ids``). Bearbeiten und
+    Zuruecksetzen (= Loeschen) laufen ueber die bestehenden Cashflow-Endpunkte."""
+    _get_client_or_404(client_id, db, current_user)
+    derived_id = body.derived_id.strip()
+    parts = derived_id.split(":")
+    if len(parts) != 3 or parts[0] != "derived":
+        raise HTTPException(status_code=422, detail="Unbekannter automatischer Cashflow.")
+    if parts[1] not in ADJUSTABLE_DERIVED_KINDS:
+        raise HTTPException(
+            status_code=422,
+            detail="Dieser automatische Cashflow wird in der Vermögensposition bearbeitet.",
+        )
+    adjusted = _adjusted_derived_ids_for_client(client_id, db)
+    if derived_id in adjusted:
+        raise HTTPException(status_code=409, detail="Dieser Cashflow ist bereits angepasst.")
+    positions = db.query(WealthPosition).filter(
+        WealthPosition.client_id == client_id,
+        WealthPosition.deleted_at.is_(None),
+        WealthPosition.is_active == 1,
+    ).all()
+    suggestion = next(
+        (d for d in derive_wealth_cashflows(positions, adjusted_ids=adjusted) if d.id == derived_id), None,
+    )
+    if suggestion is None:
+        raise HTTPException(status_code=404, detail="Automatischer Cashflow nicht gefunden.")
+    now = _now()
+    cf = Cashflow(
+        id=adjusted_cashflow_id(derived_id, new_uuid().replace("-", "")[:12]),
+        client_id=client_id,
+        cashflow_type=suggestion.cashflow_type,
+        label=suggestion.label,
+        amount_rappen=int(suggestion.amount_rappen),
+        currency=suggestion.currency,
+        frequency=suggestion.frequency,
+        nature=suggestion.nature,
+        valid_from=suggestion.valid_from,
+        valid_until=suggestion.valid_until,
+        is_inflation_linked=1 if suggestion.is_inflation_linked else 0,
+        notes=_ADJUSTED_CATEGORY[parts[1]],
+        is_active=1, created_at=now, updated_at=now,
+    )
+    db.add(cf)
+    log(db, user_id=current_user.id, user_name=current_user.full_name,
+        table_name="cashflows", record_id=cf.id, action="CREATE",
+        client_id=client_id)
+    db.commit()
+    db.refresh(cf)
+    # Kein Cache-Verwerfen noetig: die Zeile traegt genau den bisherigen
+    # Vorschlag, alle Summen bleiben gleich. Jede spaetere Aenderung laeuft
+    # ueber PUT/DELETE /clients/{id}/cashflows/{cf_id}, die den Cache verwerfen.
+    return {"id": cf.id, "derived_id": derived_id}
 
 
 def _derive_cashflow_projection_horizon(
@@ -1677,6 +1799,7 @@ def cashflow_projection(
     _mort_interest_adj = mortgage_interest_adjustment_series(
         _mort_positions, horizon, start_year,
         fx_source=fx_source, target_currency=target_currency,
+        adjusted_ids=_adjusted_derived_ids_for_client(client_id, db),  # H-299 P3
     )
     # KN-B Nachtrag 1: indirekte Amortisation bis zum Pensionierungsjahr.
     _mort_amortization_adj = mortgage_amortization_adjustment_series(
