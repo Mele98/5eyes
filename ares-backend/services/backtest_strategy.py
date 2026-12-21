@@ -912,6 +912,10 @@ def _build_sub_asset_path_views(
     return view
 
 
+# BT-17: Indexbasis (Start = 100,00) in der Rappen-Skala der Pfade.
+INDEX_START_VALUE = 100_00
+
+
 def _blocked_result(
     mandate: Mandate,
     exc: DomainError,
@@ -1015,13 +1019,16 @@ def _run_strategy_backtest(
     initial_value = _resolve_initial_value_rappen(
         db, mandate, None if soll_hidden else ta,
     )
+    # H-292 BT-17: kein erfundenes Startkapital (frueher fest «CHF 100'000»,
+    # auch bei EUR-Mandaten). Ohne ermittelbares Beratungsvermoegen wird die
+    # Wertentwicklung indexiert (Start = 100), ohne Betrag und ohne Waehrung.
+    value_basis = "amount"
     if initial_value <= 0:
-        # Backtest auf einem Standard-Initial-Kapital (100k CHF in Rappen),
-        # damit relative Renditen zumindest sichtbar sind. Warning explizit.
-        initial_value = 100_000_00
+        initial_value = INDEX_START_VALUE
+        value_basis = "index"
         warnings.append(
-            "Beratungsvermögen-Startwert konnte nicht ermittelt werden — Backtest läuft auf "
-            "Standard-Initial-Kapital von CHF 100'000 für indikative Darstellung."
+            "Beratungsvermögen-Startwert konnte nicht ermittelt werden — die Wertentwicklung "
+            "wird indexiert dargestellt (Start = 100), ohne Betrag."
         )
 
     # U-P19b: Risk-free für Sharpe aus aktueller CMA (Geldmarkt-Rendite), nicht fix.
@@ -1043,6 +1050,7 @@ def _run_strategy_backtest(
             return {
                 "mandate_id": str(mandate.id),
                 "initial_value_rappen": initial_value,
+                "value_basis": value_basis,
                 "soll_weights_bps": soll_weights,
                 "available_years": daily_years,
                 "start_year": daily_years[0],
@@ -1191,6 +1199,7 @@ def _run_strategy_backtest(
     return {
         "mandate_id": str(mandate.id),
         "initial_value_rappen": initial_value,
+        "value_basis": value_basis,
         "soll_weights_bps": soll_weights,
         "available_years": available_years_all,
         "start_year": years_in_range[0],
