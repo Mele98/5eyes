@@ -150,15 +150,23 @@ def api(session_factory):  # noqa: F811
 
 
 @pytest.mark.parametrize("mortality_simulation", [0, 1])
-def test_ui_auto_horizon_and_engine_use_same_year(api, session_factory, mortality_simulation):  # noqa: F811
+@pytest.mark.parametrize(
+    ("age", "partner"),
+    # H300-03 (Codex H-300): Regression auch Alter 90 und Paare.
+    [(80, None), (90, None), (90, (88, "Frau")), (65, (60, "Frau"))],
+)
+def test_ui_auto_horizon_and_engine_use_same_year(api, session_factory, mortality_simulation, age, partner):  # noqa: F811
     advisor_id, client_id, mandate_id, _a, _g = _seed_realistic_mandate(
         session_factory, suffix=f"h299-{uuid.uuid4().hex[:8]}",
     )
-    birth_year = date.today().year - 80
+    birth_year = date.today().year - age
     with session_factory() as s:
         client = s.query(Client).filter(Client.id == client_id).one()
         client.date_of_birth = f"{birth_year}-03-20"
         client.salutation = "Herr"
+        if partner:
+            client.partner_date_of_birth = f"{date.today().year - partner[0]}-07-01"
+            client.partner_salutation = partner[1]
         mandate = s.query(Mandate).filter(Mandate.id == mandate_id).one()
         mandate.use_mortality_simulation = mortality_simulation
         s.commit()
@@ -170,8 +178,10 @@ def test_ui_auto_horizon_and_engine_use_same_year(api, session_factory, mortalit
     response = http.get(f"/clients/{client_id}/cashflow-projection?mandate_id={mandate_id}")
     assert response.status_code == 200, response.text
     body = response.json()
-    assert engine_year - date.today().year > 5
+    assert engine_year - date.today().year >= (5 if age < 90 else 1)
     assert body["life_expectancy_year"] == engine_year
+    assert body["life_expectancy_basis"]["year"] == engine_year
+    assert body["life_expectancy_basis"]["couple"] is bool(partner)
     # Der abgeleitete Horizont laeuft mindestens bis zum Lebensende-Jahr (inkl.).
     assert body["years"][-1]["year"] >= engine_year
 
