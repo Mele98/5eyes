@@ -935,7 +935,7 @@
   },
   {
    "file": "ares-desktop/frontend/ares-main-12.js",
-   "code": "{ key: 'Liquiditaet_CHF',        top: 'Liquiditaet',   label: 'Liquidität CHF (SARON)' },",
+   "code": "{ key: 'Liquiditaet_CHF',        top: 'Liquiditaet',   label: 'Liquidität CHF (Proxy)' },",
    "count": 1,
    "context": "btUpdateBenchmarkSum",
    "reason": "ares-main-12.js btUpdateBenchmarkSum: Name einer Anlageklasse/eines CMA-Segments (CHF-Obligationen, SARON-Liquiditaet, CHF-gehedgt) -- Segmentname, kein Betragsformat."
