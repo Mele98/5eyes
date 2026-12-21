@@ -3398,6 +3398,7 @@ def _build_backtest_data(
     benchmark_fee_bps: int | None = None,
     projection_gate=None,
     benchmark_sub_weights_bps: dict | None = None,
+    benchmark_sub_assets: str | None = None,
 ) -> BacktestData:
     """Wendet run_strategy_backtest an und mappt das Resultat auf BacktestData.
 
@@ -3408,8 +3409,14 @@ def _build_backtest_data(
     (soll.gross / benchmark.gross) auf BacktestData gemappt, damit das PDF
     einen ehrlichen Brutto-vs-Netto-Vergleich rendern kann.
     """
-    from services.backtest_strategy import run_strategy_backtest
+    from services.backtest_strategy import (
+        benchmark_context_from_result,
+        parse_sub_asset_benchmark_query,
+        run_strategy_backtest,
+    )
 
+    if benchmark_sub_weights_bps is None and benchmark_sub_assets:
+        benchmark_sub_weights_bps = parse_sub_asset_benchmark_query(benchmark_sub_assets)
     result = run_strategy_backtest(
         db, mandate,
         start_year=start_year,
@@ -3424,8 +3431,6 @@ def _build_backtest_data(
     )
     # H-292 BT-04: derselbe Benchmark-Kontext wie JSON/App bestimmt, welcher
     # Benchmark-Pfad ins PDF geht (Sub-Asset-Mix hat Vorrang, wie in der App).
-    from services.backtest_context import benchmark_context_from_result
-
     bm_context = result.get("benchmark_context") or benchmark_context_from_result(result).to_payload()
     soll = result.get("soll") or {}
     rebal = (soll.get("rebalanced") if isinstance(soll, dict) else None) or {}
@@ -3534,8 +3539,6 @@ def get_backtest_pdf(
         resolve_current_allocation_projection_gate,
     )
 
-    from services.backtest_context import parse_sub_asset_benchmark_query
-
     data = _build_backtest_data(
         mandate, db,
         start_year=start_year, end_year=end_year,
@@ -3544,7 +3547,7 @@ def get_backtest_pdf(
         strategy_fee_bps=strategy_fee_bps,
         benchmark_fee_bps=benchmark_fee_bps,
         projection_gate=resolve_current_allocation_projection_gate(db, mandate),
-        benchmark_sub_weights_bps=parse_sub_asset_benchmark_query(benchmark_sub_assets),
+        benchmark_sub_assets=benchmark_sub_assets,
     )
     pdf_bytes = ReportLabRenderer().render_backtest(ctx, data)
     # ROHER Name, bewusst: die Umschrift auf ASCII passiert an EINER

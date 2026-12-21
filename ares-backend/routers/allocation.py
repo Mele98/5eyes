@@ -148,8 +148,10 @@ from services.depot_check import (
 from services.backtest_stress import gated_stress_replays
 from services.backtest_ab import run_ab_backtest
 # H-292 BT-04: Parser beim Benchmark-Kontext (JSON- und PDF-Route teilen ihn).
-from services.backtest_context import parse_sub_asset_benchmark_query as _parse_sub_asset_benchmark_query
-from services.backtest_strategy import run_strategy_backtest
+from services.backtest_strategy import (
+    parse_sub_asset_benchmark_query as _parse_sub_asset_benchmark_query,
+    run_strategy_backtest,
+)
 from services.report_projection_gate import (
     apply_publication_freshness,
     publication_freshness,

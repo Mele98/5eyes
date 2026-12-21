@@ -25760,6 +25760,7 @@ export interface operations {
                 resolution?: string;
                 strategy_fee_bps?: number | null;
                 benchmark_fee_bps?: number | null;
+                benchmark_sub_assets?: string | null;
             };
             header?: never;
             path: {
