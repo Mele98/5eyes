@@ -485,6 +485,7 @@ def compound_daily_path(
     series: list[tuple[Date, Mapping[str, int]]],
     *,
     rebalance: bool,
+    fee_bps_per_year: int = 0,
 ) -> dict:
     """Wie compound_wealth_path, aber täglich + Rebalancing nur am Jahreswechsel.
 
@@ -492,6 +493,10 @@ def compound_daily_path(
         rebalance: True = beim ersten Handelstag eines neuen Kalenderjahres
             zurück auf Soll-Gewichte (Compounding bleibt täglich).
             False = passive Drift (Buy-and-Hold) über den ganzen Zeitraum.
+        fee_bps_per_year: H-292 BT-02 -- dieselben Jahreskosten wie im
+            Jahresmodus, zeitanteilig abgegrenzt: je Schritt Faktor
+            (1 - f) ** (Jahresanteil des Schritts). Ueber ein volles
+            Kalenderjahr ergibt das genau (1 - f) wie in compound_wealth_path.
 
     Returns:
         {
@@ -514,12 +519,15 @@ def compound_daily_path(
         values["liquidity"] += total - allocated  # float-drift-Korrektur
         return values
 
+    fee_bps_clamped = max(0, min(int(fee_bps_per_year or 0), 10000))
+    fee_keep = 1.0 - fee_bps_clamped / 10000.0
     bucket_values = _alloc_to_weights(float(initial_value_rappen))
     wealth_path: list[tuple[float, int]] = [
         (_float_year_label(anchor_date), int(round(sum(bucket_values.values()))))
     ]
     period_returns_bps: list[int] = []
     prev_year = anchor_date.year
+    prev_label = _float_year_label(anchor_date)
 
     for d, ret_map in series:
         if rebalance and d.year != prev_year:
@@ -530,18 +538,22 @@ def compound_daily_path(
             wealth_path.append((_float_year_label(d), 0))
             prev_year = d.year
             continue
+        label = _float_year_label(d)
+        step_fee = fee_keep ** max(0.0, label - prev_label) if fee_bps_clamped else 1.0
         bucket_values = {
-            b: bucket_values[b] * (1.0 + float(ret_map.get(b, 0) or 0) / 10000.0)
+            b: bucket_values[b] * (1.0 + float(ret_map.get(b, 0) or 0) / 10000.0) * step_fee
             for b in BUCKETS
         }
         new_total = sum(bucket_values.values())
         period_returns_bps.append(int(round((new_total - prev_total) / prev_total * 10000)))
-        wealth_path.append((_float_year_label(d), int(round(new_total))))
+        wealth_path.append((label, int(round(new_total))))
         prev_year = d.year
+        prev_label = label
 
     return {
         "wealth_path_rappen": wealth_path,
         "annual_returns_bps": period_returns_bps,
+        "fee_bps_per_year": fee_bps_clamped,
     }
 
 
@@ -688,21 +700,34 @@ def _build_daily_path_views(
     anchor_date: Date,
     series: list[tuple[Date, Mapping[str, int]]],
     risk_free_bps: int,
+    fee_bps_per_year: int = 0,
 ) -> dict:
     """Rebal- + No-Rebal-Pfad für den Daily-Modus inkl. Metriken (Vollpfad)
-    und downgesampelten Chart-Pfaden."""
-    out = {"weights_bps": dict(weights_bps)}
-    for key, rebal in (("rebalanced", True), ("no_rebalance", False)):
-        path = compound_daily_path(initial_value_rappen, weights_bps, anchor_date, series, rebalance=rebal)
-        full_wealth = path["wealth_path_rappen"]
-        metrics = compute_metrics_daily(full_wealth, path["annual_returns_bps"], risk_free_bps=risk_free_bps)
-        drawdown_full = compute_drawdown_path_float(full_wealth)
-        out[key] = {
-            "wealth_path_rappen": _downsample_points(full_wealth, MAX_PATH_POINTS, 1),
-            "annual_returns_bps": path["annual_returns_bps"],
-            "drawdown_path_bps": _downsample_points(drawdown_full, MAX_PATH_POINTS, "drawdown_bps"),
-            "metrics": metrics,
-        }
+    und downgesampelten Chart-Pfaden. BT-02: Kosten wie im Jahresmodus; bei
+    Kosten > 0 zusaetzlich der ``gross``-Block (gleicher Pfad ohne Kosten)."""
+
+    def _views(fee: int) -> dict:
+        views = {}
+        for key, rebal in (("rebalanced", True), ("no_rebalance", False)):
+            path = compound_daily_path(
+                initial_value_rappen, weights_bps, anchor_date, series,
+                rebalance=rebal, fee_bps_per_year=fee,
+            )
+            full_wealth = path["wealth_path_rappen"]
+            metrics = compute_metrics_daily(full_wealth, path["annual_returns_bps"], risk_free_bps=risk_free_bps)
+            drawdown_full = compute_drawdown_path_float(full_wealth)
+            views[key] = {
+                "wealth_path_rappen": _downsample_points(full_wealth, MAX_PATH_POINTS, 1),
+                "annual_returns_bps": path["annual_returns_bps"],
+                "drawdown_path_bps": _downsample_points(drawdown_full, MAX_PATH_POINTS, "drawdown_bps"),
+                "metrics": metrics,
+            }
+        return views
+
+    out = {"weights_bps": dict(weights_bps), "fee_bps_per_year": int(fee_bps_per_year or 0)}
+    out.update(_views(int(fee_bps_per_year or 0)))
+    if int(fee_bps_per_year or 0) > 0:
+        out["gross"] = _views(0)
     return out
 
 
@@ -917,6 +942,20 @@ def _build_sub_asset_path_views(
 INDEX_START_VALUE = 100_00
 
 
+def _cost_context(strategy_fee_bps: int, benchmark_fee_bps: int) -> dict:
+    """H-292 BT-02 (D2): Kostenbasis je Pfad. Ohne Kosten ist das Ergebnis
+    brutto («vor Gebühren»). Mit Kosten sind sie die im Backtest erfassten
+    Annahmen (``cost_source = "eingabe"``), keine geprüfte Gebührenvereinbarung
+    des Mandats; «nach Gebühren gemäss Vereinbarung» darf daraus nicht werden."""
+    def _basis(fee: int) -> str:
+        return "net" if fee > 0 else "gross"
+
+    return {
+        "cost_basis": {"strategy": _basis(strategy_fee_bps), "benchmark": _basis(benchmark_fee_bps)},
+        "cost_source": "eingabe" if (strategy_fee_bps or benchmark_fee_bps) else None,
+    }
+
+
 def _blocked_result(
     mandate: Mandate,
     exc: DomainError,
@@ -1038,6 +1077,12 @@ def _run_strategy_backtest(
     # U-P19b: Risk-free für Sharpe aus aktueller CMA (Geldmarkt-Rendite), nicht fix.
     risk_free_bps = _resolve_risk_free_bps(db)
 
+    # Bug-#8a (2026-06-07): Fee-Inputs sauberer Audit-Trail. None = 0 bps
+    # (Brutto-Backtest). H-292 BT-02: dieselben Kosten in beiden Aufloesungen.
+    strategy_fee_used = max(0, int(strategy_fee_bps or 0))
+    benchmark_fee_used = max(0, int(benchmark_fee_bps or 0))
+    cost_context = _cost_context(strategy_fee_used, benchmark_fee_used)
+
     # --- Daily-Modus (U-P19): persistierte tägliche Serie, sonst Fallback ---
     if requested_resolution == "daily":
         try:
@@ -1060,12 +1105,21 @@ def _run_strategy_backtest(
                 "start_year": daily_years[0],
                 "end_year": daily_years[-1],
                 "risk_free_bps": risk_free_bps,
+                "strategy_fee_bps": strategy_fee_used,
+                "benchmark_fee_bps": benchmark_fee_used,
+                **cost_context,
                 "soll": (
                     None if soll_hidden else
-                    _build_daily_path_views(initial_value, soll_weights, anchor, daily_series, risk_free_bps)
+                    _build_daily_path_views(
+                        initial_value, soll_weights, anchor, daily_series, risk_free_bps,
+                        fee_bps_per_year=strategy_fee_used,
+                    )
                 ),
                 "benchmark": (
-                    _build_daily_path_views(initial_value, benchmark_norm, anchor, daily_series, risk_free_bps)
+                    _build_daily_path_views(
+                        initial_value, benchmark_norm, anchor, daily_series, risk_free_bps,
+                        fee_bps_per_year=benchmark_fee_used,
+                    )
                     if benchmark_norm is not None else None
                 ),
                 "warnings": warnings,
@@ -1161,12 +1215,6 @@ def _run_strategy_backtest(
             reference_currency=ref, available_years=available_years_all,
         )
 
-    # Bug-#8a (2026-06-07): Fee-Inputs sauberer Audit-Trail. None = 0 bps
-    # (Brutto-Backtest, wie bisher). Clamp auf [0, 10000] passiert in
-    # compound_wealth_path.
-    strategy_fee_used = max(0, int(strategy_fee_bps or 0))
-    benchmark_fee_used = max(0, int(benchmark_fee_bps or 0))
-
     soll_view = None if soll_hidden else _build_path_views(
         initial_value, soll_weights, years_data, risk_free_bps,
         fee_bps_per_year=strategy_fee_used,
@@ -1222,6 +1270,7 @@ def _run_strategy_backtest(
         "risk_free_bps": risk_free_bps,
         "strategy_fee_bps": strategy_fee_used,
         "benchmark_fee_bps": benchmark_fee_used,
+        **cost_context,
         "soll": soll_view,
         "benchmark": benchmark_view,
         "benchmark_sub_asset": benchmark_sub_view,
