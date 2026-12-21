@@ -33,7 +33,15 @@ from uuid import uuid4
 from sqlalchemy.orm import Session
 
 from models.snapshots import AssetClassAnnualReturn
-from services.market_data.annual_returns_backfill import _year_end_prices, _compute_annual_return_bps
+from services.market_data.annual_returns_backfill import (
+    _compute_annual_return_bps,
+    _year_end_bars,
+    _year_end_prices,
+    incomplete_year_error,
+    is_completed_year,
+    is_year_end_date,
+    year_end_bar_missing_error,
+)
 from services.market_data.exceptions import MarketDataError
 from services.market_data.return_provenance import (
     PRICE_RETURN_SOURCE_SUFFIX,
@@ -205,6 +213,7 @@ def backfill_sub_asset_annual_returns(
     sub_asset_keys: Optional[Iterable[str]] = None,
     overwrite: bool = True,
     dry_run: bool = False,
+    as_of: Optional[Date] = None,
 ) -> dict:
     """Backfillt asset_class_annual_returns fuer Sub-Anlageklassen.
 
@@ -233,6 +242,8 @@ def backfill_sub_asset_annual_returns(
         raise ValueError("from_year > to_year")
     if from_year < 1900 or to_year > 2100:
         raise ValueError("Unrealistischer Zeitraum (erwarte 1900-2100).")
+    # H-292 BT-13: nur abgeschlossene Kalenderjahre (siehe annual_returns_backfill).
+    target_years = [y for y in range(from_year, to_year + 1) if is_completed_year(y, as_of)]
 
     requested_keys = (
         list(sub_asset_keys) if sub_asset_keys is not None
@@ -322,9 +333,17 @@ def backfill_sub_asset_annual_returns(
             ps: _year_end_prices(bars, years_to_fetch)
             for ps, bars in bars_cache.items()
         }
+        year_end_dates: dict[ProviderSymbol, dict[int, Date]] = {
+            ps: {y: bar.date for y, bar in _year_end_bars(bars, years_to_fetch).items()}
+            for ps, bars in bars_cache.items()
+        }
 
+        errors.extend(
+            incomplete_year_error(y, as_of, sub_asset_class=key)
+            for y in range(from_year, to_year + 1) if y not in target_years
+        )
         # Dritte Pass: pro Jahr Return berechnen
-        for year in range(from_year, to_year + 1):
+        for year in target_years:
             chosen = provider_choice_per_year.get(year)
             chosen_prev = provider_choice_per_year.get(year - 1)
             if chosen is None:
@@ -366,6 +385,14 @@ def backfill_sub_asset_annual_returns(
                     "reason": f"Keine Bar fuer Anker {year-1} (Provider "
                               f"{chosen.provider}, Symbol {chosen.symbol}).",
                 })
+                continue
+            dates = year_end_dates.get(chosen, {})
+            stale = next(
+                (dates[y] for y in (year - 1, year) if not is_year_end_date(dates[y], y)),
+                None,
+            )
+            if stale is not None:
+                errors.append(year_end_bar_missing_error(stale.year, stale, sub_asset_class=key))
                 continue
             return_bps = _compute_annual_return_bps(price_curr, price_prev)
             if return_bps is None:

@@ -15,6 +15,7 @@ from models.snapshots import AssetClassAnnualReturn, AssetClassPriceHistory
 from models.users import User
 from services.market_data.annual_returns_backfill import (
     RETURN_BASIS_VALUES,
+    is_completed_year,
     normalize_basis,
     normalize_currency,
 )
@@ -690,6 +691,12 @@ def upsert_annual_return(
 ):
     if asset_class not in _VALID_ASSET_CLASSES:
         raise HTTPException(status_code=400, detail=f"Ungültige Anlageklasse: {asset_class}")
+    # H-292 BT-13: Jahresrenditen nur fuer abgeschlossene Kalenderjahre.
+    if not is_completed_year(year):
+        raise HTTPException(
+            status_code=422,
+            detail=f"Jahr {year} ist nicht abgeschlossen; Jahresrenditen nur für volle Kalenderjahre.",
+        )
     if 'return_bps' not in body:
         raise HTTPException(status_code=400, detail="return_bps erforderlich")
     return_bps = int(body['return_bps'])
