@@ -397,6 +397,8 @@ def compute_metrics(
     if start_value > 0 and end_value > 0 and n_years > 0:
         cagr = (end_value / start_value) ** (1.0 / n_years) - 1.0
         cagr_bps = int(round(cagr * 10000))
+    elif start_value > 0 and n_years > 0:
+        cagr_bps = -10000  # H-294 C294-01: Totalverlust ist −100 % p.a., nicht 0 %
     else:
         cagr_bps = 0
 
@@ -615,6 +617,8 @@ def compute_metrics_daily(
     if start_value > 0 and end_value > 0 and span_years > 0:
         cagr = (end_value / start_value) ** (1.0 / span_years) - 1.0
         cagr_bps = int(round(cagr * 10000))
+    elif start_value > 0 and span_years > 0:
+        cagr_bps = -10000  # H-294 C294-01: Totalverlust ist −100 % p.a., nicht 0 %
     else:
         cagr_bps = 0
 
