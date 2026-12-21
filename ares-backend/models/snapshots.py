@@ -18,6 +18,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, relationship
 from sqlalchemy.sql.dml import UpdateBase
 from database import (
+    ANNUAL_RETURN_KEY_INDEX,
     ADVISORY_TENANT_BOUNDARY_COLUMNS,
     ALLOCATION_PUBLICATION_SQLITE_TENANT_GUARDS,
     ALLOCATION_PUBLICATION_SQLITE_TRIGGERS,
@@ -71,6 +72,17 @@ class StrategySnapshot(Base):
 
 class AssetClassAnnualReturn(Base):
     __tablename__ = "asset_class_annual_returns"
+    # H-292 BT-11: NULL-sicherer logischer Schluessel, siehe
+    # database.ANNUAL_RETURN_KEY_INDEX.
+    __table_args__ = (
+        Index(
+            ANNUAL_RETURN_KEY_INDEX,
+            "year",
+            "asset_class",
+            text("COALESCE(sub_asset_class, '')"),
+            unique=True,
+        ),
+    )
     id = Column(String, primary_key=True)
     year = Column(Integer, nullable=False)
     asset_class = Column(String, nullable=False)
@@ -84,10 +96,28 @@ class AssetClassAnnualReturn(Base):
     sub_asset_class = Column(String, nullable=True)
     # H-292 BT-12 / BT-01-Grundlage: Provenienz je Renditezeile, siehe
     # services/market_data/return_provenance.py. ``return_currency`` = ISO-3
-    # der gemessenen Rendite, ``return_basis`` = TR | PR | TR_EST.
+    # der gemessenen Rendite, ``return_basis`` = TR | PR | TR_EST | MODEL_ACCRUAL.
     # NULL = Altbestand ohne belegbare Angabe (Verbraucher fail-closed).
     return_currency = Column(String, nullable=True)
     return_basis = Column(String, nullable=True)
+
+
+class AssetClassAnnualReturnQuarantine(Base):
+    """H-292 BT-18: aus ``asset_class_annual_returns`` entfernte, fachlich
+    falsche Zeilen (z. B. Zinssatzreihe als Kurs gerechnet). Nichts wird still
+    geloescht: die Originalzeile steht vollstaendig (``row_json``) mit Grund
+    und Zeitpunkt hier. Append-only (nur INSERT durch die Reparatur)."""
+    __tablename__ = "asset_class_annual_return_quarantine"
+    id = Column(String, primary_key=True)
+    original_id = Column(String, nullable=False)
+    year = Column(Integer, nullable=False)
+    asset_class = Column(String, nullable=False)
+    sub_asset_class = Column(String, nullable=True)
+    return_bps = Column(Integer, nullable=False)
+    source = Column(String, nullable=True)
+    row_json = Column(String, nullable=False)
+    reason_code = Column(String, nullable=False)
+    quarantined_at = Column(String, nullable=False)
 
 
 class AssetClassPriceHistory(Base):
