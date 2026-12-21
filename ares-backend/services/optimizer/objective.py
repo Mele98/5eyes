@@ -676,17 +676,23 @@ def _priority_protected_wealth_paths(
     Scopes); alternativ ein bereits gebautes ``scope_wealth``. Ohne Kontext
     und mit abweichendem Scope: ``PriorityScopeUnavailableError``.
 
+    A-11 (Auflage Abnahme 15.12.): auch ohne abweichenden Scope liefert die
+    Funktion ``for_goal`` -- ein Vermoegensziel liest dann den gemeinsamen
+    Pfad plus Reservekonto, sofern ``scope_wealth``/``replay`` eines tragen.
+    Ohne Kontext bleibt es der uebergebene Pfad.
+
     Returns (wealth_paths_or_replay, was_replayed).
     """
-    if not _scope_differs(goal):
-        return wealth_paths, False
+    differs = _scope_differs(goal)
     if scope_wealth is None:
+        if not differs and replay is None:
+            return wealth_paths, False
         scope_wealth = PriorityScopeWealth(
             joint=wealth_paths,
             liabilities=list(liabilities) if liabilities is not None else [goal],
             replay=replay,
         )
-    return scope_wealth.for_goal(goal), True
+    return scope_wealth.for_goal(goal), differs
 
 
 def _goal_probability_core(

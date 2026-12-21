@@ -32,6 +32,7 @@ from models.users import User  # noqa: E402
 from models.clients import Client  # noqa: E402
 from models.client_login import ClientLogin  # noqa: E402
 from routers.clients import create_client_login  # noqa: E402
+from schemas.clients import ClientLoginCreate  # noqa: E402
 
 
 def _now() -> str:
@@ -74,7 +75,8 @@ def _client(cid, advisor_id, tenant_id):
 
 
 def _body(username="kunde1", password="password123"):
-    return {"username": username, "password": password}
+    # K-26: der Endpunkt nimmt das typisierte Schema statt eines freien dict.
+    return ClientLoginCreate(username=username, password=password)
 
 
 # ── Akzeptanzkriterium 1: Berater-Tenant vererbt ──────────────────────────────

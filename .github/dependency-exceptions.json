@@ -1,0 +1,40 @@
+[
+  {
+    "directory": "ares-desktop",
+    "package": "tar",
+    "installed": {
+      "node_modules/tar": "7.5.24"
+    },
+    "advisories": [
+      "GHSA-25mm-r35j-6hgm",
+      "GHSA-343g-5v7x-x325",
+      "GHSA-3wwj-8j6r-q339",
+      "GHSA-4pf9-5fpx-xmr6",
+      "GHSA-5qxq-cgm8-6j7r",
+      "GHSA-6wwr-g865-f46r",
+      "GHSA-72fp-85cc-g945",
+      "GHSA-7c32-79xj-j3jp",
+      "GHSA-9239-v992-p74f",
+      "GHSA-98v3-7xjr-fg83",
+      "GHSA-9hmx-4f52-v64x",
+      "GHSA-ffhw-4r4q-5cwv",
+      "GHSA-gvrf-jx37-rjv5",
+      "GHSA-hqgx-p3r3-2cfg",
+      "GHSA-jmj2-9c5q-vw73",
+      "GHSA-mhqm-9wj8-w7r4",
+      "GHSA-mpg7-vg3p-wc3m",
+      "GHSA-p96f-8xj2-g85p",
+      "GHSA-qv2w-fc3h-pm27",
+      "GHSA-rgjp-p5j7-w36x",
+      "GHSA-wpwg-r92p-fjjh",
+      "GHSA-xm6h-2993-3ch9"
+    ],
+    "reason": "electron-builder 26 (app-builder-lib, node-gyp) verlangt tar 7.x; die Advisories sind erst mit tar 8 behoben. Ein erzwungener Override koennte den Build brechen. Erneut geprueft 2026-12-20: electron-builder 26.18.0 ist aktuell, app-builder-lib verlangt weiterhin tar ^7.5.7 (node-gyp 13 waere schon auf tar 8). Im Lockfile ist genau eine Kopie installiert: node_modules/tar 7.5.24 (dev).",
+    "exposure": "Nur Build-Werkzeug im CI: entpackt die von electron-builder geladenen Archive (Electron, NSIS) aus offiziellen Quellen ueber HTTPS; nichts davon laeuft beim Kunden.",
+    "compensation": "Build nur aus gepinntem Checkout (40-Hex-Actions, persist-credentials:false), Packaging-Smoke prueft das Artefakt (Digests, Inhalt, Start).",
+    "owner": "Release-Verantwortlicher",
+    "reviewed": "2026-12-20",
+    "expires": "2027-01-17",
+    "upgrade_path": "tar 8 sobald electron-builder/app-builder-lib es zulassen (Dependabot); Packaging-Smoke als Abnahme"
+  }
+]
