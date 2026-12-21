@@ -197,8 +197,8 @@ def run_ab_backtest(
     )
     if cma is None:
         raise ValueError(
-            "Keine aktive Capital-Market-Assumption gefunden — A/B-Backtest "
-            "benötigt eine CMA für die Risk-Metriken."
+            "Keine aktive Kapitalmarktannahme gefunden — der Szenariovergleich "
+            "(Erwartungswerte) benötigt sie für die Risikokennzahlen."
         )
 
     view_a = _evaluate_policy(db, policy_a, score_bucket, cma)

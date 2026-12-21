@@ -73,7 +73,7 @@ def test_empty_payload_renders_section_header_without_crash():
     assert out  # nicht leer — Header wird gerendert
     header_text = " | ".join(getattr(f, "text", "") for f in out)
     assert "Sektion 18" in header_text
-    assert "Strategievergleich A/B" in header_text
+    assert "Szenariovergleich (Erwartungswerte)" in header_text
 
 
 def test_policy_names_in_metrics_table_header():
@@ -101,7 +101,7 @@ def test_section_kicker_and_title():
     kicker = getattr(flowables[0], "text", "")
     title = getattr(flowables[1], "text", "")
     assert "Sektion 18" in kicker
-    assert "Strategievergleich A/B" in title
+    assert "Szenariovergleich (Erwartungswerte)" in title
 
 
 def test_table_includes_all_metric_labels():

@@ -990,7 +990,8 @@ def _build_inhaltsverzeichnis() -> dict[str, Any]:
             {"nr": 14, "title": "Weiteres Vorgehen"},
             {"nr": 15, "title": "Beratungsprotokoll"},
             {"nr": 16, "title": "Historische Stress-Szenarien"},
-            {"nr": 17, "title": "A/B-Backtest"},
+            # H-292 D8: Vergleich auf Erwartungswerten, keine Historie -> kein «Backtest».
+            {"nr": 17, "title": "Szenariovergleich (Erwartungswerte)"},
             {"nr": 18, "title": "Ex-ante Kostenausweis"},
             {"nr": 19, "title": "Compliance-Audit"},
             {"nr": 20, "title": "Unterschrift"},
@@ -3936,7 +3937,7 @@ def _build_ab_backtest(db: Session, mandate: Mandate) -> dict[str, Any]:
     except Exception as exc:  # pragma: no cover - defensive report boundary
         return {
             "data_pending": True,
-            "note": f"A/B-Backtest aktuell nicht verfügbar: {exc}",
+            "note": f"Szenariovergleich (Erwartungswerte) aktuell nicht verfügbar: {exc}",
             "policy_a": _ab_policy_reference(comparison),
             "policy_b": _ab_policy_reference(current),
             "buckets_diff": [],
@@ -5073,6 +5074,10 @@ def _build_engine_configuration(
 # Sprint U-97 (2026-06-06): Performance-Attribution (Brinson) als Sektion 25.
 # ---------------------------------------------------------------------------
 
+# H-292 D8: die Attribution rechnet mit Erwartungswerten (Kapitalmarktannahmen).
+PERFORMANCE_ATTRIBUTION_RETURN_BASIS = "expected_cma_returns"
+PERFORMANCE_ATTRIBUTION_LABEL = "Performance-Attribution auf Basis erwarteter Renditen"
+
 def _build_performance_attribution(
     db: Session, mandate: Mandate,
 ) -> dict[str, Any]:
@@ -5202,13 +5207,17 @@ def _build_performance_attribution(
         payload = result.to_dict()
         payload["method"] = "brinson_fachler_hood_1986"
         payload["benchmark_source"] = "house_matrix_default_for_risk_score"
+        # H-292 D8: gerechnet mit den erwarteten Renditen der Kapitalmarkt-
+        # annahmen, nicht mit realisierten Renditen -> so beschriftet.
+        payload["return_basis"] = PERFORMANCE_ATTRIBUTION_RETURN_BASIS
+        payload["label"] = PERFORMANCE_ATTRIBUTION_LABEL
         payload["fidleg_basis"] = (
             "Art. 9 / Art. 14 FIDLEG (Methoden-Transparenz vs Benchmark)"
         )
         return payload
     except Exception as exc:  # noqa: BLE001
         return _performance_attribution_empty(
-            f"Performance-Attribution konnte nicht berechnet werden: {exc}"
+            f"{PERFORMANCE_ATTRIBUTION_LABEL} konnte nicht berechnet werden: {exc}"
         )
 
 
@@ -5224,6 +5233,8 @@ def _performance_attribution_empty(reason: str) -> dict[str, Any]:
         "total_interaction_effect_bps": 0,
         "method": "brinson_fachler_hood_1986",
         "benchmark_source": "house_matrix_default_for_risk_score",
+        "return_basis": PERFORMANCE_ATTRIBUTION_RETURN_BASIS,
+        "label": PERFORMANCE_ATTRIBUTION_LABEL,
         "fidleg_basis": (
             "Art. 9 / Art. 14 FIDLEG (Methoden-Transparenz vs Benchmark)"
         ),

@@ -1743,15 +1743,15 @@ body{font-family:var(--f-s);}</style>
     </div>
   </div>
   <div class="mfooter">
-    <button class="btn" x-click="openAbBacktest()" title="A/B-Vergleich zweier Optimizer-Policy-Versionen auf das Risikoprofil dieses Mandates">A/B-Backtest</button>
+    <button class="btn" x-click="openAbBacktest()" title="Zwei Hausmodelle mit Erwartungswerten vergleichen">Szenariovergleich (Erwartungswerte)</button>
     <button class="btn-p" x-click="downloadServerPdf('depotcheck')" title="Server-PDF: Analyse des empfohlenen Zielportfolios (nur SOLL: Diversifikation, Kosten, Stress-Szenarien). Enthält keinen IST-Abgleich des aktuellen Depots.">PDF: Zielportfolioanalyse</button>
     <button class="btn" x-click="cm('m-dc')">Schliessen</button>
   </div>
 </div></div>
 
-<!-- Sprint U-P15 (2026-05-21): A/B-HouseMatrix-Backtest -->
+<!-- Sprint U-P15: Szenariovergleich -->
 <div class="overlay" id="m-ab"><div class="modal" style="width:1000px;max-width:97vw">
-  <div class="mhd"><div class="mtitle">A/B-HouseMatrix-Backtest</div><button class="mx" x-click="cm('m-ab')">&#x2715;</button></div>
+  <div class="mhd"><div class="mtitle">Szenariovergleich (Erwartungswerte)</div><button class="mx" x-click="cm('m-ab')">&#x2715;</button></div>
   <div class="mbody">
     <div style="font-size:12px;color:var(--n6);background:var(--bg2);border:1px solid var(--b1);border-radius:6px;padding:8px;margin-bottom:10px">
       Vergleicht zwei Optimizer-Policy-Versionen auf das aktuelle Risikoprofil dieses Mandates.

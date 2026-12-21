@@ -2899,15 +2899,16 @@ def _build_ab_backtest_flowables(ab: dict, styles: dict) -> list[Any]:
     """Read-only Policy-Vergleich im Advisory-Report-PDF."""
     out: list[Any] = []
     out.append(Paragraph("Sektion 18", styles["kicker"]))
-    out.append(Paragraph("Strategievergleich A/B", styles["h1"]))
+    # H-292 D8: Erwartungswerte statt Historie -> nicht «Backtest».
+    out.append(Paragraph("Szenariovergleich (Erwartungswerte)", styles["h1"]))
     out.append(Spacer(1, 4 * mm))
     out.append(_hr())
     out.append(Spacer(1, 5 * mm))
 
     if ab.get("data_pending"):
         out.append(_editorial_note(
-            "A/B-Backtest",
-            str(ab.get("note") or "A/B-Backtest aktuell nicht verfügbar."),
+            "Szenariovergleich (Erwartungswerte)",
+            str(ab.get("note") or "Szenariovergleich (Erwartungswerte) aktuell nicht verfügbar."),
             styles,
         ))
         return out

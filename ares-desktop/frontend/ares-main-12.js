@@ -3541,7 +3541,7 @@ function dcRenderWarnings(warnings){
 }
 
 // ============================================================================
-// Sprint U-P15 (2026-05-21): A/B-HouseMatrix-Backtest
+// Sprint U-P15: Szenariovergleich
 // ============================================================================
 var AB_BUCKET_KEYS = ['equities','bonds','real_estate','alternatives','liquidity'];
 var AB_BUCKET_LABELS = {
@@ -3613,7 +3613,7 @@ async function abRunCompare(){
     if(statusEl){ statusEl.style.display='block'; statusEl.textContent='Policy A und Policy B müssen unterschiedlich sein.'; statusEl.style.color='var(--neg)'; }
     return;
   }
-  if(statusEl){ statusEl.style.display='block'; statusEl.textContent='Rechne A/B-Backtest…'; statusEl.style.color='var(--n5)'; }
+  if(statusEl){ statusEl.style.display='block'; statusEl.textContent='Rechne Szenariovergleich…'; statusEl.style.color='var(--n5)'; }
   if(contentEl) contentEl.style.display='none';
   if(btn) btn.disabled = true;
   try {
