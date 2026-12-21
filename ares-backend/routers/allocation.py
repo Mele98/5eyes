@@ -148,8 +148,11 @@ from services.depot_check import (
 from services.backtest_stress import gated_stress_replays
 from services.backtest_ab import run_ab_backtest
 # H-292 BT-04: Parser beim Benchmark-Kontext (JSON- und PDF-Route teilen ihn).
-from services.backtest_context import parse_sub_asset_benchmark_query as _parse_sub_asset_benchmark_query
-from services.backtest_strategy import run_strategy_backtest
+from services.backtest_strategy import (
+    parse_sub_asset_benchmark_query as _parse_sub_asset_benchmark_query,
+    run_strategy_backtest,
+)
+from services.house_matrix_benchmark import resolve_house_matrix_reference
 from services.report_projection_gate import (
     apply_publication_freshness,
     publication_freshness,
@@ -1815,6 +1818,10 @@ def get_strategy_backtest(
     sub_benchmark = _parse_sub_asset_benchmark_query(benchmark_sub_assets)
     # MC-CONTEXT-001: derselbe Gate-Entscheid wie der Advisory-Report --
     # bei stale/blocked kein Soll-Backtest, Benchmark-Historie bleibt.
+    # H-292 BT-09 / D3: ohne Wahl die Hausmatrix-Referenz des Risikoprofils.
+    reference = note = None
+    if not benchmark and not sub_benchmark:
+        benchmark, reference, note = resolve_house_matrix_reference(db, mandate)
     return run_strategy_backtest(
         db,
         mandate,
@@ -1827,8 +1834,8 @@ def get_strategy_backtest(
         benchmark_sub_weights_bps=sub_benchmark,
         projection_gate=resolve_current_allocation_projection_gate(db, mandate),
         production_mode=settings.production_mode,
-        # H-292 BT-09 / D3: ohne Wahl die Hausmatrix-Referenz des Risikoprofils.
-        benchmark_default=True,
+        benchmark_reference=reference,
+        benchmark_note=note,
     )
 
 

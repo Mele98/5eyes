@@ -11,7 +11,6 @@ from __future__ import annotations
 from reportlab.lib.units import mm
 from reportlab.platypus import KeepTogether, PageBreak, Paragraph, Spacer
 
-from services.backtest_context import BENCHMARK_KIND_NONE, RESOLUTION_LABELS_DE
 from services.pdf.base import BacktestData, PDFContext
 from services.pdf.components.backtest_metrics import make_backtest_metrics_table
 from services.pdf.components.cover import make_cover_page
@@ -35,6 +34,11 @@ from services.pdf.styles import (
 )
 
 BUCKET_ORDER = ("equities", "bonds", "real_estate", "alternatives", "liquidity")
+# H-292 BT-04: Aufloesung und Benchmark-Art kommen als Daten im BacktestData
+# (resolution_used, benchmark_context); "none" = services.backtest_strategy.
+# BENCHMARK_KIND_NONE (Test haelt beide gleich, ohne neue Modulkante).
+RESOLUTION_LABELS_DE = {"annual": "jährlich", "daily": "täglich"}
+BENCHMARK_KIND_NONE = "none"
 
 
 def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:

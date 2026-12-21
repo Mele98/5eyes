@@ -139,3 +139,27 @@ def resolve_depotcheck_benchmark(
             "liquidity": int(getattr(row, "liq_target_bps", 0) or 0),
         },
     )
+
+
+def resolve_house_matrix_reference(db: Session, mandate) -> tuple[dict | None, dict | None, str | None]:
+    """H-292 BT-09 / Entscheid D3: Standard-Benchmark des Strategie-Backtests.
+
+    Referenzzeile der Hausmatrix (Policy der aktuellen Soll-Allokation,
+    aktuelles Risikoprofil) als ``(Gewichte, Herkunft, Hinweis)``. Fehlt sie,
+    ``(None, None, Hinweis)`` -- kein stiller Ersatz-Benchmark.
+    """
+    ta = _current_target_allocation(db, mandate)
+    resolution = resolve_depotcheck_benchmark(
+        db, mandate, target_allocation=ta, use_current_target_allocation=False,
+    )
+    if not resolution.available or not resolution.weights_bps:
+        return None, None, resolution.note
+    policy = getattr(ta, "policy", None)
+    reference = {
+        "source": "house_matrix",
+        "policy_id": str(getattr(ta, "policy_id", "") or "") or None,
+        "policy_version": getattr(policy, "version", None),
+        "score_bucket": resolution.score_bucket,
+        "profile_name": resolution.profile_name,
+    }
+    return dict(resolution.weights_bps), reference, None

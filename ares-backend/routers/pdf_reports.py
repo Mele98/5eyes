@@ -123,6 +123,7 @@ from services.recommendation_run_resolver import (
     NO_CURRENT_RECOMMENDATION_MARKER,
     resolve_current_recommendation_run,
 )
+from services.house_matrix_benchmark import resolve_house_matrix_reference
 from services.pdf.base import (
     depletion_note,
     resolve_pdf_jurisdiction,
@@ -3404,6 +3405,7 @@ def _build_backtest_data(
     benchmark_fee_bps: int | None = None,
     projection_gate=None,
     benchmark_sub_weights_bps: dict | None = None,
+    benchmark_sub_assets: str | None = None,
     benchmark_default: bool = False,
     benchmark_reference: dict | None = None,
 ) -> BacktestData:
@@ -3416,8 +3418,20 @@ def _build_backtest_data(
     (soll.gross / benchmark.gross) auf BacktestData gemappt, damit das PDF
     einen ehrlichen Brutto-vs-Netto-Vergleich rendern kann.
     """
-    from services.backtest_strategy import run_strategy_backtest
+    from services.backtest_strategy import (
+        benchmark_context_from_result,
+        parse_sub_asset_benchmark_query,
+        run_strategy_backtest,
+    )
 
+    if benchmark_sub_weights_bps is None and benchmark_sub_assets:
+        benchmark_sub_weights_bps = parse_sub_asset_benchmark_query(benchmark_sub_assets)
+    benchmark_note = None
+    if benchmark_default and not benchmark_weights_bps and not benchmark_sub_weights_bps:
+        # H-292 BT-09 / D3: Referenzzeile der Hausmatrix als Standard.
+        benchmark_weights_bps, benchmark_reference, benchmark_note = (
+            resolve_house_matrix_reference(db, mandate)
+        )
     result = run_strategy_backtest(
         db, mandate,
         start_year=start_year,
@@ -3429,13 +3443,11 @@ def _build_backtest_data(
         benchmark_sub_weights_bps=benchmark_sub_weights_bps,
         projection_gate=projection_gate,
         production_mode=annual_returns_release_required(),
-        benchmark_default=benchmark_default,
         benchmark_reference=benchmark_reference,
+        benchmark_note=benchmark_note,
     )
     # H-292 BT-04: derselbe Benchmark-Kontext wie JSON/App bestimmt, welcher
     # Benchmark-Pfad ins PDF geht (Sub-Asset-Mix hat Vorrang, wie in der App).
-    from services.backtest_context import benchmark_context_from_result
-
     bm_context = result.get("benchmark_context") or benchmark_context_from_result(result).to_payload()
     soll = result.get("soll") or {}
     rebal = (soll.get("rebalanced") if isinstance(soll, dict) else None) or {}
@@ -3544,8 +3556,6 @@ def get_backtest_pdf(
         resolve_current_allocation_projection_gate,
     )
 
-    from services.backtest_context import parse_sub_asset_benchmark_query
-
     data = _build_backtest_data(
         mandate, db,
         start_year=start_year, end_year=end_year,
@@ -3554,7 +3564,7 @@ def get_backtest_pdf(
         strategy_fee_bps=strategy_fee_bps,
         benchmark_fee_bps=benchmark_fee_bps,
         projection_gate=resolve_current_allocation_projection_gate(db, mandate),
-        benchmark_sub_weights_bps=parse_sub_asset_benchmark_query(benchmark_sub_assets),
+        benchmark_sub_assets=benchmark_sub_assets,
         # H-292 BT-09 / D3: ohne Wahl die Hausmatrix-Referenz (wie App/JSON).
         benchmark_default=True,
     )

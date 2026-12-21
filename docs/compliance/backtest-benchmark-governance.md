@@ -6,12 +6,12 @@ Stand: 21.12.2026 (H-292 BT-09, Entscheid D3). Gilt für den Strategie-Backtest 
 
 | Fall | Kennzeichnung (`benchmark_context`) | Verhalten |
 |---|---|---|
-| Kein Benchmark gewählt | `kind=house_matrix_reference`, `approval=house_matrix_reference`, Label «Referenz der Hausmatrix (‹Profil›): …» | Referenzzeile der Hausmatrix der Policy, mit der die Soll-Allokation erzeugt wurde, für das aktuelle Risikoprofil. Herkunft im Kontext (`reference`: Policy, Version, Score-Band, Profil, Identität `house-matrix:<policy>@<version>#<hash>`). |
+| Kein Benchmark gewählt | `kind=house_matrix_reference`, `approval=house_matrix_reference`, Label «Referenz der Hausmatrix (‹Profil›): …» | Referenzzeile der Hausmatrix der Policy, mit der die Soll-Allokation erzeugt wurde, für das aktuelle Risikoprofil. Herkunft im Kontext (`reference`: Policy, Policy-Version, Score-Band, Profil). |
 | Referenz nicht auflösbar | `kind=none` | Kein Ersatz-Benchmark. Hinweis «Kein Standard-Benchmark: …» mit Reason-Code aus `services/house_matrix_benchmark.py`. |
 | Frei gewählter Mix (Anlageklassen oder Sub-Anlageklassen) | `kind=free_mix` bzw. `free_sub_asset_mix`, `approval=not_approved`, Label «Frei gewählter Vergleich – nicht freigegeben: …» | Bleibt möglich. Passungsprüfung: weicht der Aktienanteil des Benchmarks um mehr als 20 Prozentpunkte von der Strategie ab, erscheint ein Hinweis in App und PDF (`suitability_warning`). |
 | Depotcheck | `kind=house_matrix_reference` | Der Depotcheck-Vergleich nutzt schon die gebundene Hausmatrix-Referenz. |
 
-Code: `services/backtest_context.py` (`benchmark_context_with_governance`, `resolve_house_matrix_reference`, `SUITABILITY_EQUITY_GAP_BPS = 2000`), `services/backtest_strategy.py::run_strategy_backtest` (`benchmark_default`, `benchmark_reference`).
+Code: `services/backtest_strategy.py` (`benchmark_context_with_governance`, `SUITABILITY_EQUITY_GAP_BPS = 2000`, `run_strategy_backtest(benchmark_reference, benchmark_note)`), `services/house_matrix_benchmark.py::resolve_house_matrix_reference`; die Routen `/backtest/strategy` und `backtest.pdf` setzen den Standard.
 
 ## Nach dem Release (dokumentiert, nicht gebaut)
 

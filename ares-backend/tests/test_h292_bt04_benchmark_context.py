@@ -169,3 +169,12 @@ def test_app_header_uses_benchmark_context_label():
     body = bundle[start:bundle.index("\nfunction ", start + 10)]
     assert "var bmCtx = data.benchmark_context || {};" in body
     assert "escapeHtml(bmCtx.label)" in body
+
+
+def test_pdf_constants_match_engine_without_new_module_edge():
+    """Das PDF-Modul haelt die Benchmark-Art "none" lokal (Architektur-Ratsche:
+    keine neue Modulkante); sie muss der Engine entsprechen."""
+    from services import backtest_strategy as engine
+    from services.pdf.documents import backtest as pdf
+
+    assert pdf.BENCHMARK_KIND_NONE == engine.BENCHMARK_KIND_NONE

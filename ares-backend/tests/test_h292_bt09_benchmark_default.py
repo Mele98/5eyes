@@ -139,8 +139,14 @@ def test_reference_benchmark_is_labelled_as_house_matrix(sf):
 
 
 def test_default_without_resolvable_reference_is_explicit(sf):
+    from models.mandates import Mandate
+    from services.house_matrix_benchmark import resolve_house_matrix_reference
+
     mid = _seed(sf)  # kein Risikoprofil -> keine Hausmatrix-Zeile
-    res = _run(sf, mid, benchmark_default=True)
+    with sf() as s:
+        weights, reference, note = resolve_house_matrix_reference(s, s.get(Mandate, mid))
+    assert weights is None and reference is None and note
+    res = _run(sf, mid, benchmark_note=note)
     assert res["benchmark_context"]["kind"] == "none"
     assert res["benchmark"] is None
     assert any(w.startswith("Kein Standard-Benchmark: ") for w in res["warnings"]), res["warnings"]
@@ -159,7 +165,8 @@ def test_api_and_pdf_default_to_house_matrix_reference(session_factory, advisor_
     ctx = body["benchmark_context"]
     assert ctx["kind"] == "house_matrix_reference", ctx
     assert ctx["label"].startswith("Referenz der Hausmatrix")
-    assert ctx["reference"]["identity"].startswith("house-matrix:")
+    assert ctx["reference"]["source"] == "house_matrix"
+    assert ctx["reference"]["policy_id"] and ctx["reference"]["policy_version"] is not None
     assert body["benchmark"] is not None
     pdf = auth_client.get(f"/mandates/{mid}/reports/backtest.pdf")
     assert pdf.status_code == 200, pdf.text
