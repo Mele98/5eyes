@@ -1439,4 +1439,21 @@ def run_strategy_backtest(
     )
     if projection_gate is not None:
         result["projection_gate"] = projection_gate.to_payload()
+    # H-292 BT-16 / D10: Fingerabdruck der Eingaben (Parameter, Gewichte,
+    # Datenzeilen mit Version, FX-Kurse) -- jedes Ergebnis ist nachstellbar.
+    from services.backtest_evidence import backtest_input_evidence
+
+    result.update(backtest_input_evidence(db, result, parameters={
+        "start_year": start_year,
+        "end_year": end_year,
+        "resolution": resolution,
+        "strategy_fee_bps": strategy_fee_bps,
+        "benchmark_fee_bps": benchmark_fee_bps,
+        "benchmark_weights_bps": dict(benchmark_weights_bps) if benchmark_weights_bps else None,
+        "benchmark_sub_weights_bps": (
+            dict(benchmark_sub_weights_bps) if benchmark_sub_weights_bps else None
+        ),
+        "production_mode": production_mode,
+        "projection_hidden": bool(projection_gate is not None and projection_gate.is_hidden),
+    }))
     return result

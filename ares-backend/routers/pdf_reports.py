@@ -3385,6 +3385,9 @@ def _log_depot_check_rows(db: Session, request: Request, mandate: Mandate, user:
 # Sprint U-P17c (2026-05-22): Strategie-Backtest-PDF
 # ============================================================================
 
+# H-292 BT-16: Dokumenttyp der archivierten Backtest-Fassung.
+BACKTEST_DOCUMENT_TYPE = "Strategie-Backtest"
+
 
 def _build_backtest_data(
     mandate: Mandate,
@@ -3457,6 +3460,8 @@ def _build_backtest_data(
             if projection_gate is not None and projection_gate.is_hidden
             else None
         ),
+        # H-292 BT-16: Fingerabdruck der Eingaben (Teil des Archiv-Hashes).
+        input_evidence_hash=result.get("input_evidence_hash"),
     )
 
 
@@ -3481,6 +3486,7 @@ def get_backtest_pdf(
     # Vergleich (Index ist ohne Fees nicht investierbar).
     strategy_fee_bps: int | None = None,
     benchmark_fee_bps: int | None = None,
+    request: Request = None,  # FastAPI injiziert ihn; Direktaufruf ohne Request = keine IP
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -3529,6 +3535,24 @@ def get_backtest_pdf(
         projection_gate=resolve_current_allocation_projection_gate(db, mandate),
     )
     pdf_bytes = ReportLabRenderer().render_backtest(ctx, data)
+    # H-292 BT-16 / D10: das Backtest-PDF ist ein Kundendokument mit
+    # Vergangenheitswerten -- finale Fassung wie die uebrigen Kunden-PDFs
+    # archivieren (PDF-Bytes + Pruefsumme; Inhalts-Hash bindet den
+    # Eingangs-Fingerabdruck). Mit sichtbarer Soll-Allokation an diese
+    # gebunden (inkl. Frische-Pruefung des Beratungsentscheids); ist sie
+    # ausgeblendet, zeigt das PDF nur den Hinweis bzw. die Benchmark-Historie
+    # und wird ohne Allokationsbindung abgelegt.
+    archive = _archive_final_unbound if data.projection_hidden_hint else _archive_final
+    archive_kwargs = dict(
+        mandate_id=mandate.id, document_type=BACKTEST_DOCUMENT_TYPE,
+        title="Strategie-Backtest", pdf_bytes=pdf_bytes,
+        content_hash=_archive_content_hash(data, ctx),
+        current_user=current_user,
+        ip_address=_extract_client_ip(request) if request is not None else None,
+    )
+    if not data.projection_hidden_hint:
+        archive_kwargs["binding"] = _document_binding(db, mandate)
+    archive(ctx, db, **archive_kwargs)
     # ROHER Name, bewusst: die Umschrift auf ASCII passiert an EINER
     # Stelle, in content_disposition(). Wuerde hier vorsanitisiert,
     # waere der filename*-Parameter wirkungslos und der exakte Name

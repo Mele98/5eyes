@@ -221,6 +221,15 @@ def _build_appendix_flowables(ctx, data: BacktestData, styles, advisory_label) -
         flowables.append(Spacer(1, 4 * mm))
 
     flowables.extend(make_disclaimer_section(ctx.mandate_type, ctx.jurisdiction))
+    # H-292 BT-16 / D10: Pruefnummer der Eingangsdaten (Fingerabdruck ueber
+    # Parameter, Gewichte, Datenzeilen mit Version und FX-Kurse).
+    if data.input_evidence_hash:
+        flowables.append(Spacer(1, 3 * mm))
+        flowables.append(Paragraph(
+            f'<font name="{FONT_DEFAULT}" size="8" color="#64748b">'
+            f'Prüfnummer der Eingangsdaten: {_esc(str(data.input_evidence_hash))}</font>',
+            styles["small_muted"],
+        ))
     return flowables
 
 

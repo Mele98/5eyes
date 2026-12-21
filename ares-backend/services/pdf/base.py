@@ -628,6 +628,10 @@ class BacktestData:
     # bleibt als eigenstaendige Historie sichtbar.
     projection_hidden_hint: str | None = None
 
+    # H-292 BT-16 / D10: Fingerabdruck der Backtest-Eingaben (SHA-256). Teil
+    # des Archiv-Inhalts-Hashes; im PDF als Pruefnummer ausgewiesen.
+    input_evidence_hash: str | None = None
+
 
 @runtime_checkable
 class PDFRenderer(Protocol):
