@@ -3402,7 +3402,7 @@ function dcRenderStressReplays(stress){
     return;
   }
   var html = '<table style="width:100%;border-collapse:collapse;font-size:12px">'
-    + '<thead><tr style="background:var(--bg2)"><th style="padding:5px;text-align:left;border:1px solid var(--b1)">Szenario</th><th style="padding:5px;text-align:left;border:1px solid var(--b1)">Zeitraum</th><th style="padding:5px;text-align:right;border:1px solid var(--b1)">Cumul. Return</th><th style="padding:5px;text-align:right;border:1px solid var(--b1)">Max-Drawdown</th><th style="padding:5px;text-align:right;border:1px solid var(--b1)">Recovery</th></tr></thead><tbody>';
+    + '<thead><tr style="background:var(--bg2)"><th style="padding:5px;text-align:left;border:1px solid var(--b1)">Szenario</th><th style="padding:5px;text-align:left;border:1px solid var(--b1)">Zeitraum</th><th style="padding:5px;text-align:right;border:1px solid var(--b1)">Rendite</th><th style="padding:5px;text-align:right;border:1px solid var(--b1)">Max-Drawdown</th><th style="padding:5px;text-align:right;border:1px solid var(--b1)">Erholungsdauer des Referenzereignisses (Markt)</th></tr></thead><tbody>';
   stress.scenarios.forEach(function(s){
     var ret = (s.cumulative_return_bps || 0)/100;
     var dd = (s.max_drawdown_bps || 0)/100;
@@ -3411,11 +3411,11 @@ function dcRenderStressReplays(stress){
       + '<td style="padding:4px;border:1px solid var(--b1);color:var(--n6);font-size:12px">'+escapeHtml(s.period)+'</td>'
       + '<td style="padding:4px;border:1px solid var(--b1);text-align:right;color:'+(ret<0?'var(--neg)':'var(--pos)')+';font-weight:600">'+fmtSignedPct(ret*100,1)+'</td>'
       + '<td style="padding:4px;border:1px solid var(--b1);text-align:right;color:var(--neg);font-weight:600">'+fmtPct(-Math.abs(dd*100),1)+'</td>'
-      + '<td style="padding:4px;border:1px solid var(--b1);text-align:right;color:var(--n6)">'+(s.recovery_months ? s.recovery_months + ' Mt.' : '—')+'</td>'
+      + '<td style="padding:4px;border:1px solid var(--b1);text-align:right;color:var(--n6)">'+escapeHtml(s.recovery_text||'—')+'</td>'
       + '</tr>';
   });
   html += '</tbody></table>';
-  html += '<div style="font-size:12px;color:var(--n5);margin-top:4px">' + escapeHtml((stress && stress.scope_label) || 'Stress-Replay der empfohlenen SOLL-Allokation (nicht des aktuellen Depots)') + ': historische Returns je Asset-Klasse, gewichtet mit der SOLL-Bucket-Gewichtung der Strategie. Bestehende Positionen fliessen nicht ein.</div>';
+  html += '<div style="font-size:12px;color:var(--n5);margin-top:4px">' + escapeHtml((stress && stress.scope_label) || 'Stress-Replay der empfohlenen SOLL-Allokation (nicht des aktuellen Depots)') + ': historische Renditen je Anlageklasse, SOLL-gewichtet, ohne Bestand. ' + escapeHtml(stress.recovery_detail||'') + '</div>';
   el.innerHTML = html;
 }
 

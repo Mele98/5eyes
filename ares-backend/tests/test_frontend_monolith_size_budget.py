@@ -377,6 +377,9 @@ gesenkt 3703/340907; ares-main-12.js 16612/912608.
 H-292 BT-04: die Backtest-Kopfzeile der App zeigt die Benchmark-Bezeichnung aus dem
 gemeinsamen Benchmark-Kontext (statt eigener Sub-Asset-Zusammenfassung), kuerzer:
 ares-main-12.js auf den gemessenen Stand gesenkt 16607/912589.
+H-292 BT-15 (Entscheid D6): Stress-Tabelle der App nennt die Spalte
+«Erholungsdauer des Referenzereignisses (Markt)»; Fusszeile ohne Jargon
+gekuerzt, netto kleiner: ares-main-12.js auf den gemessenen Stand gesenkt 16612/912630.
 """
 from __future__ import annotations
 

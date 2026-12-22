@@ -17,6 +17,9 @@ Risikoprofil, Building Blocks, Weiteres Vorgehen) folgen in U-P26 PR B-F.
 from __future__ import annotations
 
 from core.customer_terms import (
+    STRESS_RECOVERY_DETAIL,
+    STRESS_RECOVERY_LABEL,
+    stress_recovery_text,
     READONLY_VIEW_MODE, customer_term, decision_footer_label, is_final_document, normalize_mode, short_reference,
 )
 from core.fee_agreement import FORECAST_FEE_SCOPE_NOTE
@@ -2846,6 +2849,8 @@ def _build_stress_replay_flowables(sr: dict, styles: dict) -> list[Any]:
 
 
 def _stress_replay_table(scenarios: list[dict], styles: dict) -> Table:
+    # H-292 BT-15 / D6: Erholungsdauer = Marktwert des Referenzereignisses
+    # (STRESS_RECOVERY_LABEL aus core.customer_terms).
     page_width, _ = PAGE_SIZE
     inner_width = page_width - MARGIN_LEFT - MARGIN_RIGHT
     col_scenario = inner_width * 0.30
@@ -2861,14 +2866,14 @@ def _stress_replay_table(scenarios: list[dict], styles: dict) -> Table:
         _th("Szenario", styles),
         _th("Rendite", styles),
         _th("Max. Verlust", styles),
-        _th("Erholung", styles),
+        _th(f"{STRESS_RECOVERY_LABEL} ({STRESS_RECOVERY_DETAIL})", styles),
         _th("Zeitraum", styles),
     ]]
     for scenario in scenarios:
         return_bps = int(scenario.get("cumulative_return_bps") or 0)
         drawdown_bps = int(scenario.get("max_drawdown_bps") or 0)
-        recovery = scenario.get("recovery_months")
-        recovery_text = "—" if recovery is None else f"{int(recovery)} Mt."
+        # H-294 (D6): nie «0 Mt.» -- «nicht anwendbar» / «bis Stichtag nicht erholt».
+        recovery_text = stress_recovery_text(scenario)
         return_color = COLOR_STATUS_GRUEN if return_bps >= 0 else COLOR_STATUS_ROT
         rows.append([
             Paragraph(

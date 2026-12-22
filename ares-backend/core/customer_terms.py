@@ -301,3 +301,48 @@ def draft_headline(mode: str | None, view_reason: str | None = None) -> str | No
         if reason and reason != text:
             return f"{text} · {reason}"
     return text
+
+
+# H-292 BT-15 / Entscheid D6: Die «Erholung» der Stress-Szenarien ist die
+# Erholungsdauer des historischen Marktereignisses aus dem Katalog, nicht die
+# des Kundenportfolios. Eine Bezeichnung fuer Depotcheck-PDF, Beratungsreport
+# und Engine (services/backtest_stress.py).
+STRESS_RECOVERY_LABEL = "Erholungsdauer des Referenzereignisses (Markt)"
+# H-294 (Codex-Audit, D6): nie «0 Monate». Ohne Verlust im Szenario gibt es
+# nichts zu erholen; ohne beobachtete Erholung des Referenzereignisses gilt
+# «bis Stichtag nicht erholt». Aufloesung und Quelle werden genannt.
+STRESS_RECOVERY_NOT_APPLICABLE = "nicht anwendbar"
+STRESS_RECOVERY_NOT_RECOVERED = "bis Stichtag nicht erholt"
+STRESS_RECOVERY_DETAIL = "in Monaten, Leitindex des Ereignisses, Quelle: Ares-Szenariokatalog"
+STRESS_RECOVERY_STATUS_NOT_APPLICABLE = "not_applicable"
+STRESS_RECOVERY_STATUS_NOT_RECOVERED = "not_recovered"
+STRESS_RECOVERY_STATUS_RECOVERED = "recovered"
+
+
+def stress_recovery_status(scenario) -> str:
+    """Status der Erholungsdauer eines Stress-Szenarios (auch fuer aeltere
+    Ergebnisse ohne ``recovery_status``)."""
+    status = scenario.get("recovery_status")
+    if status in (STRESS_RECOVERY_STATUS_NOT_APPLICABLE, STRESS_RECOVERY_STATUS_NOT_RECOVERED,
+                  STRESS_RECOVERY_STATUS_RECOVERED):
+        return status
+    try:
+        drawdown = int(scenario.get("max_drawdown_bps") or 0)
+    except (TypeError, ValueError):
+        drawdown = 0
+    if drawdown <= 0:
+        return STRESS_RECOVERY_STATUS_NOT_APPLICABLE
+    months = scenario.get("recovery_months")
+    if isinstance(months, bool) or not isinstance(months, int) or months <= 0:
+        return STRESS_RECOVERY_STATUS_NOT_RECOVERED
+    return STRESS_RECOVERY_STATUS_RECOVERED
+
+
+def stress_recovery_text(scenario) -> str:
+    """Anzeige: «N Mt.», «nicht anwendbar» oder «bis Stichtag nicht erholt»."""
+    status = stress_recovery_status(scenario)
+    if status == STRESS_RECOVERY_STATUS_NOT_APPLICABLE:
+        return STRESS_RECOVERY_NOT_APPLICABLE
+    if status == STRESS_RECOVERY_STATUS_NOT_RECOVERED:
+        return STRESS_RECOVERY_NOT_RECOVERED
+    return f"{int(scenario['recovery_months'])} Mt."
