@@ -14,7 +14,8 @@ def test_one_observation_has_no_volatility():
 
 
 def test_empty_input_is_not_measurable():
-    for m in (compute_metrics([], []), compute_metrics_daily([], [])):
+    # [INT] K-25a: kein Default-Satz -> der fruehere Default 80 explizit.
+    for m in (compute_metrics([], [], risk_free_bps=80), compute_metrics_daily([], [], risk_free_bps=80)):
         assert m["total_return_bps"] is None and m["cagr_bps"] is None and m["vol_bps"] is None
         assert m["metric_notes"]["all"]
 
@@ -29,14 +30,14 @@ def test_daily_one_observation_and_no_start_value():
 
 def test_measurable_zero_volatility_stays_zero():
     # Drei gleiche Renditen: Volatilitaet ist gemessen 0 (nicht «nicht messbar»).
-    m = compute_metrics([(2019, 100), (2020, 108), (2021, 117), (2022, 126)], [800, 800, 800])
+    m = compute_metrics([(2019, 100), (2020, 108), (2021, 117), (2022, 126)], [800, 800, 800], risk_free_bps=80)
     assert m["vol_bps"] == 0
 
 
 def test_pdf_shows_dash_not_zero_for_unmeasurable_total_return():
     from services.pdf.components.backtest_metrics import make_backtest_metrics_table
 
-    table = make_backtest_metrics_table(compute_metrics([], []))
+    table = make_backtest_metrics_table(compute_metrics([], [], risk_free_bps=80))
     texts = [getattr(c, "text", "") for row in table._cellvalues for c in row]
     row = next(i for i, t in enumerate(texts) if "Gesamtrendite" in t)
     # Platzhalter «—» bzw. «nicht messbar» (Darstellung #1102), nie «0».

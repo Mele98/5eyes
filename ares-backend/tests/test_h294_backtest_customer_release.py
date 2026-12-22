@@ -72,7 +72,8 @@ CHANNELS = {
     ("routers/pdf_reports.py", "_build_backtest_data", "run_strategy_backtest"): "intern",
     # Beratungsbericht (PDF, Reporting-App, Kundenportal) -> Hinweis statt Inhalt
     ("services/advisory_report.py", "_build_stress_replay", "compute_stress_replays"): "gate",
-    ("services/advisory_report.py", "_build_ab_backtest", "run_ab_backtest"): "gate",
+    # [INT] #1103 x #1130: Aufruf liegt seit D8 in _build_ab_backtest_section.
+    ("services/advisory_report.py", "_build_ab_backtest_section", "run_ab_backtest"): "gate",
     ("services/advisory_report.py", "_compute_advisory_report_inner", "_build_stress_replay"): "intern",
     ("services/advisory_report.py", "_compute_advisory_report_inner", "_build_ab_backtest"): "intern",
     # Rechenkette

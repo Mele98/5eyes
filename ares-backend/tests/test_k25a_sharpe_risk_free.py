@@ -145,7 +145,12 @@ def test_backtest_metrics_sharpe_exact_and_none_without_rate():
     path = [(2019, 100_000_00), (2020, 110_000_00), (2021, 104_500_00), (2022, 117_040_00)]
     returns = [1000, -500, 1200]
     with_rate = compute_metrics(path, returns, risk_free_bps=RF)
-    expected = int(round((with_rate["cagr_bps"] - 125) / with_rate["vol_bps"] * 100))
+    # [INT] H-294 C294-02: Mittel / Standardabweichung der Ueberrenditen
+    # (vorher CAGR minus Satz durch Volatilitaet).
+    excess = [r - 125 for r in returns]
+    mean = sum(excess) / len(excess)
+    sd = (sum((e - mean) ** 2 for e in excess) / (len(excess) - 1)) ** 0.5
+    expected = int(round(mean / sd * 100))
     assert with_rate["sharpe_x100"] == expected
     assert with_rate["risk_free_bps"] == 125
     assert with_rate["sharpe_x100"] != compute_metrics(path, returns, risk_free_bps=80)["sharpe_x100"]
@@ -172,8 +177,9 @@ def test_backtest_pdf_table_shows_rate_or_dash():
     assert "Sharpe-Ratio (risikofrei 1.25 %, Liquiditätsrendite der Kapitalmarktannahmen)" in text
     assert "0.34" in text
     none = _text([make_backtest_metrics_table({"sharpe_x100": None, "risk_free_bps": None})])
-    sharpe_line = none.split("Sharpe-Ratio")[1].split("Max Drawdown")[0]
-    assert sharpe_line.strip() == "—"
+    # [INT] #1102/H-294 C294-03: «nicht messbar» statt «—», Zeile «Jahresend-Drawdown».
+    sharpe_line = none.split("Sharpe-Ratio")[1].split("Jahresend-Drawdown")[0]
+    assert sharpe_line.strip() == "nicht messbar"
 
 
 # ------------------------------------------------------------------- PDF ----
@@ -406,4 +412,20 @@ def test_app_has_no_fixed_rate_left():
     assert "_RF_BPS" not in bundle
     assert "risikofrei 0.8" not in bundle
     assert "aaSharpeApply(mc,_tVol)" in bundle
-    assert "m.sharpe_x100==null?'—'" in bundle
+    # [INT] #1102: null-Kennzahlen generisch «nicht messbar» (row.k), Sharpe-Titel mit Satz.
+    assert "{k:'sharpe_x100', label:aaSharpeLabel(data)," in bundle
+    assert "var na = c.metrics[row.k] == null" in bundle
+
+
+def test_historical_rate_is_labelled_as_such_not_as_cma():
+    """[INT] K-25a x H-292 BT-05: im Backtest ist der Satz die historische
+    Liquiditaetsrendite derselben Periode (Mittel p.a.), nicht die CMA."""
+    path = [(2019, 100_000_00), (2020, 110_000_00), (2021, 104_500_00), (2022, 117_040_00)]
+    m = compute_metrics(path, [1000, -500, 1200], risk_free_bps=[100, 50, 150])
+    assert m["risk_free_bps"] == 100
+    assert m["risk_free_basis"] == "historical_liquidity_same_period"
+    text = _text([make_backtest_metrics_table(m)])
+    assert "Sharpe-Ratio (risikofrei Ø 1.00 %, historische Liquiditätsrendite derselben Periode)" in text
+    assert "Kapitalmarktannahmen" not in text
+    without = compute_metrics(path, [1000, -500, 1200], risk_free_bps=None)
+    assert without["metric_notes"]["sharpe_x100"] == "Kein risikofreier Satz: Sharpe-Ratio nicht ausgewiesen."
