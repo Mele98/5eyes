@@ -106,3 +106,28 @@ def test_gross_pdf_labels_both_columns_before_fees():
     flows = build_backtest_flowables(ctx, data)
     blob = " ".join(str(getattr(f, "text", "")) for f in flows)
     assert "Wertentwicklung vor Gebühren (brutto). Benchmark vor Gebühren (brutto)." in " ".join(blob.split())
+
+
+def test_section_titles_stay_with_their_content(sf):  # noqa: F811
+    """Der Titel «Brutto und netto nach Kosten» (bzw. «Drawdown-Verlauf») stand
+    nach dem breiteren Spaltenkopf allein am Seitenende, Tabelle und
+    Kostenbasis-Text auf der Folgeseite."""
+    from pypdf import PdfReader
+
+    from models.mandates import Mandate
+    from routers.pdf_reports import _build_backtest_data
+    from services.pdf.base import PDFContext
+    from services.pdf.reportlab_renderer import ReportLabRenderer
+
+    mid = _setup(sf)
+    with sf() as s:
+        data = _build_backtest_data(s.get(Mandate, mid), s, start_year=2015, end_year=2024,
+                                    benchmark_weights_bps=dict(BAL))
+        ctx = PDFContext(mandate_name="T", advisor_name="A", report_date=_dt.date(2026, 12, 22),
+                         base_currency="CHF")
+        pdf = ReportLabRenderer().render_backtest(ctx, data)
+    pages = [" ".join((p.extract_text() or "").split()) for p in PdfReader(io.BytesIO(pdf)).pages]
+    for title, body in (("Brutto und netto nach Kosten", "Endwert brutto"),
+                        ("Drawdown-Verlauf", "SOLL-Strategie")):
+        page = next(p for p in pages if title in p)
+        assert body in page[page.index(title):], title

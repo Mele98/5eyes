@@ -163,7 +163,7 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
     flowables.append(Spacer(1, 3 * mm))
 
     # Drawdown-Chart
-    flowables.append(_section_title("Drawdown-Verlauf"))
+    flowables.append(_title_kept_with_next("Drawdown-Verlauf"))
     if data.soll_drawdown_path_bps:
         flowables.append(make_drawdown_chart(
             data.soll_drawdown_path_bps,
@@ -198,12 +198,19 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
     fee_block = _make_fee_comparison_block(data, styles, ctx.base_currency)
     if fee_block:
         flowables.append(Spacer(1, 4 * mm))
-        flowables.append(_section_title("Brutto und netto nach Kosten"))
+        flowables.append(_title_kept_with_next("Brutto und netto nach Kosten"))
         flowables.extend(fee_block)
 
     flowables.append(PageBreak())
     flowables.extend(_build_appendix_flowables(ctx, data, styles, advisory_label))
     return flowables
+
+
+def _title_kept_with_next(text: str):
+    """H-306: Abschnittstitel nie allein am Seitenende (keepWithNext)."""
+    title = _section_title(text)
+    title.keepWithNext = True
+    return title
 
 
 def _build_hidden_soll_flowables(data: BacktestData, styles, currency: str) -> list:
