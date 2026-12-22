@@ -189,7 +189,7 @@ def make_backtest_metrics_table(
     add_row("Schlechtestes Jahr",
             measured("worst_year_bps",
                      lambda v, m: _fmt_signed_pct_bps(v) + year_label("worst_year_label")(m)))
-    add_row("Win-Rate (positive Jahre)",
+    add_row("Anteil positiver Jahre",
             measured("win_rate_x100",
                      lambda v, m: _fmt_pct_bps(v, decimals=0)
                      + f' ({int(m.get("positive_years", 0) or 0)}/{int(m.get("years_count", 0) or 0)})'))

@@ -1428,7 +1428,7 @@ def _run_strategy_backtest(
             )
         warnings.append(
             "Keine ausreichenden täglichen Kursdaten gepflegt — Backtest fällt auf jährliche "
-            "Auflösung zurück (Admin > Asset-Class-Prices befüllen)."
+            "Auflösung zurück (Tageskurse in der Administration pflegen)."
         )
 
     # Phase 3 Sub-Asset-Sprint (2026-06-09): Wenn der Caller ein Sub-Asset-

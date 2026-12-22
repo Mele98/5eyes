@@ -412,6 +412,8 @@ liegen erst spaeter vor). Gemessen gesenkt: Monolith 3675/338175, ares-main-12.j
 H-306 AUD-BT-11 (Waehrung der Stress-Szenarien): Fusszeile der Stress-Tabelle ruft
 btStressCcy (backtest-view.js), Kommentar gekuerzt; ares-main-12.js gemessen
 gesenkt auf 16252/894754.
+H-306 Hinweis (deutsche Backtest-Beschriftungen): Kommentare gekuerzt, Monolith
+3672/338035, ares-main-12.js 16247/894543 (gemessen gesenkt).
 """
 from __future__ import annotations
 
@@ -420,9 +422,9 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MONOLITH = REPO_ROOT / "ares-desktop" / "frontend" / "ares.html"
 
-MONOLITH_MAX_LINES = 3675
+MONOLITH_MAX_LINES = 3672
 TOLERANCE_LINES = 0
-MONOLITH_MAX_BYTES = 338175
+MONOLITH_MAX_BYTES = 338035
 TOLERANCE_BYTES = 0
 
 # Ausgelagerte Teile: Dateiname -> (max. Zeilen, max. Bytes LF-normalisiert).
@@ -440,7 +442,7 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-09.js": (4885, 285872),  # K-24: Anteilstext nach ist-projection-basis.js; H-287: Snapshot signiert
     "ares-main-10.js": (195, 10081),
     "ares-main-11.js": (29, 1531),
-    "ares-main-12.js": (16252, 894754),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
+    "ares-main-12.js": (16247, 894543),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
     "aa-chart.js": (349, 22541),
