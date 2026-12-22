@@ -3674,7 +3674,6 @@ function abRenderWarnings(warnings){
 
 var BT_LAST_RESULT = null;  // letztes Backtest-Resultat (für Re-Render bei Toggle)
 
-function btFormatCHF(rappen){ return formatRappen(rappen); }
 function btFormatPctBps(bps, decimals){ return fmtPct(Number(bps||0), decimals==null?1:decimals); }
 function btSignedPctBps(bps, decimals){ return fmtSignedPct(Number(bps||0), decimals==null?1:decimals); }
 
@@ -3889,8 +3888,7 @@ function btSetHorizonPreset(preset){
   var sy = document.getElementById('bt-start-year');
   var ey = document.getElementById('bt-end-year');
   if(!sy) return;
-  if(preset === '1988') sy.value = '1988';
-  else if(preset === '2000') sy.value = '2000';
+  if(preset === '2000') sy.value = '2000';
   else if(preset === '2008') sy.value = '2008';
   else if(preset === 'max'){ sy.value = ''; if(ey) ey.value = ''; }
   if(typeof btRunBacktest === 'function') btRunBacktest();
@@ -4055,8 +4053,8 @@ function btRender(data){
       bmNote = ' · Benchmark: <b>' + escapeHtml(bmCtx.label) + '</b>';
       if(bmCtx.start_year && (bmCtx.start_year !== data.start_year || bmCtx.end_year !== data.end_year)) bmNote += ' (' + bmCtx.start_year + '–' + bmCtx.end_year + ')';
     }
-    meta.innerHTML = 'Initial: <b>' + btFormatCHF(data.initial_value_rappen)
-      + '</b> · Zeitraum: <b>' + data.start_year + '–' + data.end_year + '</b>'
+    meta.innerHTML = btStartMeta(data) // H-306 AUD-BT-08 (backtest-view.js)
+      + ' · Zeitraum: <b>' + data.start_year + '–' + data.end_year + '</b>'
       + ' · SOLL (Aktien/Obl/Imm/Alt/Liq): <b>' + weightSummary + '</b>'
       + bmNote
       + feeNote;
@@ -4101,10 +4099,11 @@ function btRender(data){
     }
   }
 
+  btWealthTitle(data);
   btRenderLineChart(document.getElementById('bt-wealth-chart'), wealthSeries, {
     height: 240, yFormat: function(v){ return fmtNumber(Number(v||0)/100,0); },
     yMin: null, yMax: null,
-    tipFormat: function(v){ return btFormatCHF(v); },
+    tipFormat: function(v){ return btFormatValue(v, data); },
     tipDeltaFormat: function(diff, base){ var pct = base ? (diff/base*100) : 0; return fmtSignedPct(pct*100, 1); },
   });
   btRenderLineChart(document.getElementById('bt-drawdown-chart'), ddSeries, {
@@ -4135,8 +4134,8 @@ function btRenderMetricsTable(data, showRebal, showNoRebal){
     {k:'best_year_bps', label:'Bestes Jahr', fn: function(m){ return btSignedPctBps(m.best_year_bps) + (m.best_year_label ? ' (' + m.best_year_label + ')' : ''); }, hi:'pos'},
     {k:'worst_year_bps', label:'Schlechtestes Jahr', fn: function(m){ return btSignedPctBps(m.worst_year_bps) + (m.worst_year_label ? ' (' + m.worst_year_label + ')' : ''); }, hi:'neg'},
     {k:'win_rate_x100', label:'Win-Rate', fn: function(m){ return btFormatPctBps(m.win_rate_x100, 0) + ' (' + m.positive_years + '/' + m.years_count + ')'; }},
-    {k:'start_value_rappen', label:'Startwert', fn: function(m){ return btFormatCHF(m.start_value_rappen); }},
-    {k:'end_value_rappen', label:'Endwert', fn: function(m){ return btFormatCHF(m.end_value_rappen); }, hi:'bold'},
+    {k:'start_value_rappen', label:'Startwert', fn: function(m){ return btFormatValue(m.start_value_rappen, data); }},
+    {k:'end_value_rappen', label:'Endwert', fn: function(m){ return btFormatValue(m.end_value_rappen, data); }, hi:'bold'},
   ];
 
   var naSeen = 0, html = '<table style="width:100%;border-collapse:collapse;font-size:12px">';

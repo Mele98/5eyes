@@ -44,9 +44,17 @@ def _fmt_signed_pct_bps(bps: int, decimals: int = 1) -> str:
     return format_bps_signed_pct(int(bps or 0), decimals=decimals)
 
 
-def _fmt_chf(rappen: int, currency: str) -> str:
+def _fmt_chf(rappen: int, currency: str, value_basis: str = "amount") -> str:
     # N-894-10: Mandatswaehrung statt fest CHF.
+    # H-306 AUD-BT-08: Indexbasis (Start = 100) ist kein Geldbetrag.
+    if value_basis == "index":
+        return format_index_value(rappen)
     return format_amount_minor(int(rappen or 0), currency)
+
+
+def format_index_value(rappen: int) -> str:
+    """Indexierter Wert (Start = 100, gespeichert x100) ohne Waehrung: «Index 163.4»."""
+    return f"Index {format_minor_number(int(rappen or 0), decimals=1)}"
 
 
 def make_backtest_metrics_table(
@@ -57,6 +65,7 @@ def make_backtest_metrics_table(
     currency: str = "CHF",
     drawdown_label: str = DRAWDOWN_LABEL_ANNUAL,
     unmeasurable_reason: str | None = None,
+    value_basis: str = "amount",
 ) -> Table:
     """Returns Table mit Backtest-Kennzahlen.
 
@@ -145,9 +154,9 @@ def make_backtest_metrics_table(
                      lambda v, m: _fmt_pct_bps(v, decimals=0)
                      + f' ({int(m.get("positive_years", 0) or 0)}/{int(m.get("years_count", 0) or 0)})'))
     add_row("Startwert",
-            measured("start_value_rappen", lambda v, m: _fmt_chf(v, currency)))
+            measured("start_value_rappen", lambda v, m: _fmt_chf(v, currency, value_basis)))
     add_row("Endwert",
-            measured("end_value_rappen", lambda v, m: _fmt_chf(v, currency)),
+            measured("end_value_rappen", lambda v, m: _fmt_chf(v, currency, value_basis)),
             bold=True)
     if na_seen:
         reason = unmeasurable_reason or METRIC_NOT_MEASURABLE_DEFAULT_REASON

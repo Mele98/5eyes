@@ -608,6 +608,9 @@ class BacktestData:
 
     mandate_number: str | None = None
     initial_value_rappen: int = 0
+    # H-306 AUD-BT-08: ``"index"`` = ohne ermittelbares Beratungsvermoegen auf
+    # Start = 100 indexiert (BT-17); dann zeigt das PDF keinen Waehrungsbetrag.
+    value_basis: str = "amount"
     soll_weights_bps: Mapping[str, int] = field(default_factory=dict)
     start_year: int | None = None
     end_year: int | None = None

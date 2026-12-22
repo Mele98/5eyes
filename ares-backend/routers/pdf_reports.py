@@ -3569,6 +3569,7 @@ def _build_backtest_data(
     return BacktestData(
         mandate_number=str(getattr(mandate, "mandate_number", "") or "") or None,
         initial_value_rappen=int(result.get("initial_value_rappen", 0) or 0),
+        value_basis=str(result.get("value_basis") or "amount"),
         soll_weights_bps=result.get("soll_weights_bps") or {},
         start_year=result.get("start_year"),
         end_year=result.get("end_year"),
