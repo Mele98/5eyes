@@ -389,6 +389,11 @@ Dialogtitel, Statustext); Tooltip und Kommentare gekuerzt, netto kleiner:
 Monolith auf den gemessenen Stand gesenkt 3703/340918; ares-main-12.js 16612/912625.
 H-294 (D8, Szenariovergleich: Basis/aria): gemessen gesenkt auf 3702/340918;
 ares-main-12.js 16610/912521.
+H-299 (IST-Vorsorge nicht doppelt): Kommentare in ``ares-main-09.js``/``ares-main-12.js``
+gekuerzt, Fix passt ins Budget; beide auf den gemessenen Stand gesenkt (4933/287852,
+16612/912600).
+H300-02 (Police bis Ablaufwert wie Ledger): Kommentare in ``ares-main-09.js`` gekuerzt,
+auf den gemessenen Stand gesenkt (4926/287707).
 """
 from __future__ import annotations
 

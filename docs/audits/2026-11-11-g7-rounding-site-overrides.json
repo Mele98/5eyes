@@ -880,10 +880,10 @@
   },
   {
    "file": "ares-desktop/frontend/ares-main-12.js",
-   "source": "seriesRappen.push(Math.max(0,Math.round(consumable+sockel)));",
+   "source": "seriesRappen.push(Math.max(0,Math.round(consumable+sockel+(pensV[idx+1]||0))));",
    "class": "COMPUTATION_KEEP",
    "status": "",
-   "reason": "buildBaselineProjectionFromComponentSeries: `Math.round(consumable+sockel)` -> Reihenwert (push); Rechnende Rundung im Frontend (Zwischenwert/Vergleich, keine Anzeige)"
+   "reason": "buildBaselineProjectionFromComponentSeries: `Math.round(consumable+sockel)` -> Reihenwert (push); Rechnende Rundung im Frontend (Zwischenwert/Vergleich, keine Anzeige) H-299: inkl. gebundener Vorsorge-Serie (pensV)."
   },
   {
    "file": "ares-desktop/frontend/ares-main-12.js",
@@ -1412,10 +1412,10 @@
   },
   {
    "file": "ares-desktop/frontend/ares-main-12.js",
-   "source": "var seriesRappen=[Math.max(0,Math.round(consumable+sockel))];",
+   "source": "var seriesRappen=[Math.max(0,Math.round(consumable+sockel+(pensV[0]||0)))];",
    "class": "COMPUTATION_KEEP",
    "status": "",
-   "reason": "buildBaselineProjectionFromComponentSeries: `Math.round(consumable+sockel)` -> setzt seriesRappen; Rechnende Rundung im Frontend (Zwischenwert/Vergleich, keine Anzeige). Weiterverwendung: `seriesRappen.push(Math.max(0,Math.round(consumable+sockel)));`"
+   "reason": "buildBaselineProjectionFromComponentSeries: `Math.round(consumable+sockel)` -> setzt seriesRappen; Rechnende Rundung im Frontend (Zwischenwert/Vergleich, keine Anzeige). Weiterverwendung: `seriesRappen.push(Math.max(0,Math.round(consumable+sockel)));` H-299: inkl. gebundener Vorsorge-Serie (pensV)."
   },
   {
    "file": "ares-desktop/frontend/ares-main-09.js",
@@ -1941,6 +1941,20 @@
    "class": "COMPUTATION_KEEP",
    "status": "",
    "reason": "renderIstProjectionChart (H9): `Math.round(total + (soll - ist))` -> Datenpunkt der verbesserten Reihe in Rappen; Projektions-/Reihenberechnung (Rappen, keine Anzeige); Achsen/Tooltip formatieren ueber den gemeinsamen Formatter"
+  },
+  {
+   "file": "ares-desktop/frontend/ares-main-12.js",
+   "source": "var pensV=pens.map(function(v){return Math.round(Number(v||0)*pScale);});",
+   "class": "COMPUTATION_KEEP",
+   "status": "",
+   "reason": "buildBaselineProjectionFromComponentSeries (H-299): gebundene Vorsorge-Serie in Rappen, auf Netto-Basis gekappt; Rechnende Rundung im Frontend (Zwischenwert, keine Anzeige)"
+  },
+  {
+   "file": "ares-desktop/frontend/ares-main-09.js",
+   "source": "for(var k=0;k<pensionSeries.length&&k<=_last;k++)pensionSeries[k]+=_st&&k>=_st?Math.round(_mv):Math.round(value*Math.pow(_st?Math.pow(_mv/value,1/_st):1+pensionRateBps/10000,k));",
+   "class": "COMPUTATION_KEEP",
+   "status": "",
+   "reason": "wealthProjectionInputs (H-299/H300-02): Fortschreibung der gebundenen Vorsorge in Rappen bis inkl. Bezugsjahr (Police mit Ablaufwert wie Ledger); Rechnende Rundung im Frontend (Zwischenwert, keine Anzeige)"
   }
  ]
 }

@@ -1912,11 +1912,7 @@ function wealthScopePositions(scope){
   return items.filter(function(pos){return String(pos.assignment||'')!=='Verbindlichkeit';});
 }
 
-// VORSORGE-PROJECTION-001 (2026-10-18): externe Vorsorge wird nicht verwaltet,
-// sondern deterministisch fortgeschrieben (Spiegel von
-// services/portfolio_engine_pension_positions.py, Version
-// vorsorge-projektion-2026-10-18): Konto 0 %, Wertschriften 3 %, Police 0 %,
-// BVG 0 % -- jeweils durch pension_interest_rate_bps ueberschreibbar.
+// VORSORGE-PROJECTION-001: Spiegel von portfolio_engine_pension_positions.py (Konto/Police/BVG 0 %, Wertschriften 3 %, ueberschreibbar).
 function isExternalPensionPosition(pos){
   return String(pos&&pos.position_type||'')==='Vorsorge'
     &&String(pos&&pos.assignment||'')==='Anderes Vermögen'
@@ -2001,28 +1997,24 @@ function wealthProjectionInputs(scope,years){
   var recurringNetCashflowRappen=summaryRecurringNetCashflowRappen(summary);
   var capitalNetCashflowRappen=summaryCapitalNetCashflowRappen(summary);
   var annualNetCashflowRappen=summaryTotalNetCashflowRappen(summary);
-  // H9 Nachtrag 2: EINE Quelle -- Renditeannahmen der wirksamen CMA vom Server
-  // (ist-projection-basis), unabhaengig vom Strategie-Zustand. Ohne Server-
-  // Basis keine Projektion (cmaReady=false), keine Client-Konstanten.
+  // H9 N2: Rendite nur aus der Server-CMA (ist-projection-basis), sonst keine Projektion.
   var _srvBasis=(typeof istProjectionServerBasisFor==='function')?istProjectionServerBasisFor():null;
   var _srvRet=_srvBasis&&_srvBasis.expected_return_bps;
   var returnMap={
     equities:Number(_srvRet&&_srvRet.equities||0),
     bonds:Number(_srvRet&&_srvRet.bonds||0),
     realEstate:Number(_srvRet&&_srvRet.real_estate||0),
-    // 2026-06-17 (User-Fachentscheid): Liquidität wertet NICHT auf (Cash = 0%, sofern
-    // nicht anders beschrieben). Echte Konto-Zinsen laufen ueber den abgeleiteten
-    // Zinsertrag-Cashflow (kein Doppelzählen, kein Phantom-Wachstum) — konsistent zum
-    // Engine-Fix (portfolio_engine: returns['liquidity']=0 in der Projektion).
+    // Liquidität wertet NICHT auf (Cash = 0%, wie Engine); Zinsen nur als Zinsertrag-Cashflow.
     liquidity:0,
     alternatives:Number(_srvRet&&_srvRet.alternatives||0)
   };
   var weightedReturnRappenBps=0;
-  // Sockel-Modell (2026-06-12): Immobilien bleiben als nicht-verzehrbarer Sockel
-  // (optional indexiert); der Konsum zieht nur das verzehrbare FINANZvermoegen ab.
-  // So zeigt die Reinvermoegens-Kurve den Vermoegensverzehr (Finanzteil zehrt ab,
-  // Haus bleibt als Boden) — analog Referenzmethodik "Entwicklung Reinvermoegen".
+  // Sockel-Modell: Immobilie = nicht verzehrter Boden, Konsum nur aus Finanzvermoegen.
   var sockelGrossRappen=0,consumableRappen=0,consumableReturnRappenBps=0,sockelIndexRappenBps=0;
+  // H-299: externe Vorsorge = eigene gebundene Serie (eigener Satz) bis inkl. Bezugsjahr
+  // (Ledger pension_transfers), danach nur der Netto-Bezug als Zufluss -- wie die Engine.
+  var _cfp=(typeof activeClientCashflowProjection==='function'&&activeClientCashflowProjection())||{},_tr=_cfp.pension_transfers||[],_sy=Number(_cfp.start_year||0);
+  var pensionSeries=new Array(Math.max(0,Number(years||0))+1).fill(0);
   positions.forEach(function(pos){
     var value=Math.max(0,Math.round(Number(pos&&pos.current_value_rappen||0)));
     if(!value)return;
@@ -2039,6 +2031,13 @@ function wealthProjectionInputs(scope,years){
       // Wertsteigerung p.a.: negative Annahmen bleiben sichtbar; nur <= -100%
       // weist bereits der API-Vertrag als wirtschaftlich unmoeglich ab.
       sockelIndexRappenBps+=value*Number(pos&&pos.asset_expected_return_bps||0);
+    }else if(pensionRateBps!=null){
+      var _t=_tr.filter(function(t){return String(t&&t.source_position_id)===String(pos.id);})[0];
+      var _last=_t&&_sy?Number(_t.year)-_sy:pensionSeries.length;
+      // H300-02: Police mit Ablaufwert geometrisch bis zum Ablauf (wie Ledger _value_path), sonst eigener Satz.
+      var _mv=Number(pos.pension_maturity_value_rappen||0),_my=parseInt(String(pos.pension_maturity_date||'').slice(0,4),10);
+      var _st=(pos.pension_vehicle||({'Säule 3b':1,'Lebensversicherung':1}[pos.pension_type]?'Police':''))==='Police'&&_mv>0&&_my>0?Math.max(1,_my-(_sy||new Date().getFullYear())+1):0;
+      for(var k=0;k<pensionSeries.length&&k<=_last;k++)pensionSeries[k]+=_st&&k>=_st?Math.round(_mv):Math.round(value*Math.pow(_st?Math.pow(_mv/value,1/_st):1+pensionRateBps/10000,k));
     }else{
       consumableRappen+=value;   // verzehrbares Finanzvermoegen
       consumableReturnRappenBps+=Math.round(value*posReturnBps);
@@ -2068,10 +2067,7 @@ function wealthProjectionInputs(scope,years){
   var sockelRappen=Math.max(0,sockelGrossRappen-liabilitiesRappen+Number(mortgageSeries.pledged[0]||0));
   var consumableReturnBps=consumableRappen>0?Math.round(consumableReturnRappenBps/consumableRappen):0;
   var sockelIndexBps=sockelGrossRappen>0?Math.round(sockelIndexRappenBps/sockelGrossRappen):0;
-  // TOTAL-WEALTH-LIABILITY-001 (Snapshot-Paritaet): mit Backend-Snapshot gelten dessen FX-normalisierte
-  // Netto-Basis und das Fundament NACH der Liability-Kaskade (sonstige Schulden zuerst gegen
-  // Finanzvermoegen) -- keine Browser-Nachbildung. Serien (bevorzugt projection_basis) liefern nur
-  // Tilgungs-Deltas; der Offset verankert Jahr 0 exakt auf foundation_in_net_wealth_rappen.
+  // TOTAL-WEALTH-LIABILITY-001: Server-Netto-Basis/Fundament; Serien nur als Tilgungs-Deltas (Details: Git-Historie).
   var basisSource='local_preview';
   var _ta=scope!=='advisory'&&_srvBasis?{total_base_rappen:_srvBasis.total_base_rappen,foundation_in_net_wealth_rappen:_srvBasis.foundation_in_net_wealth_rappen,projection_basis:_srvBasis.projection_basis}:null;
   if(_ta&&Number.isFinite(Number(_ta.total_base_rappen))&&Number.isFinite(Number(_ta.foundation_in_net_wealth_rappen))){
@@ -2085,10 +2081,7 @@ function wealthProjectionInputs(scope,years){
     mortgageSeries={liability:_L.map(function(v){return Number(v||0)+_off;}),pledged:_P.map(Number)};
     basisSource='backend_snapshot';
   }
-  // G7 N4 (Grundregel): Waehrung der Projektionseingaben. Startvermoegen = Positions-
-  // Rohsumme (bzw. Allokations-Snapshot), Netto-Cashflow = Cashflow-Summary (Server-
-  // amount_currency). Nur wenn beide dieselbe Waehrung haben, ist die Projektion
-  // eindeutig beschriftbar; sonst null -> "—". G7 rechnet nichts um.
+  // G7 N4: nur bei gleicher Waehrung von Start und Cashflow beschriftbar, sonst null (Details: Git-Historie).
   var _wCcy=basisSource==='backend_snapshot'?appCurrency():positionsCurrency(positions.concat(mortgagePositions));
   var _cCcy=summary?ccyOf(summary.amount_currency):null;
   var projectionCurrency=(recurringNetCashflowRappen||capitalNetCashflowRappen)?sameCcy(_wCcy,_cCcy):_wCcy;
@@ -2104,6 +2097,7 @@ function wealthProjectionInputs(scope,years){
     mortgagePledgedYearSeriesRappen:mortgageSeries.pledged,
     consumableReturnBps:consumableReturnBps,
     sockelIndexBps:sockelIndexBps,
+    pensionYearSeriesRappen:pensionSeries,
     recurringNetCashflowRappen:recurringNetCashflowRappen,
     capitalNetCashflowRappen:capitalNetCashflowRappen,
     annualNetCashflowRappen:annualNetCashflowRappen,
@@ -2151,13 +2145,7 @@ function cashflowProjectionComponents(row){
 }
 
 function normalizeConversationLabels(){
-  // 2026-05-16: Funktion neutralisiert. Vorher hat sie zur Laufzeit den
-  // page-cf-Subtitle, die Header- und Footer-Buttons sowie den Projection-
-  // Card-Header auf alte Domain-Slang-Strings ('Zufluesse · Ausgaben · Ziele
-  // · aktueller Vermoegenspfad', 'Risikoprofil ->', 'Aktueller Vermoegenspfad')
-  // ueberschrieben — das hat die im HTML hinterlegten Customer-UX-Wording-
-  // Aenderungen still rueckgaengig gemacht. Quelle der Wahrheit fuer
-  // Labels ist jetzt der HTML-Static. Aufrufer bleiben no-op-safe.
+  // 2026-05-16: neutralisiert; Labels kommen aus dem HTML (Details: Git-Historie). Aufrufer no-op-safe.
 }
 
 function normalizeProjectionChartsPresentation(){
@@ -2399,7 +2387,8 @@ function buildCurrentWealthProjection(scope,preferredYears,preferredLabels){
     mortgageLiabilityYearSeriesRappen:inputs.mortgageLiabilityYearSeriesRappen,
     mortgagePledgedYearSeriesRappen:inputs.mortgagePledgedYearSeriesRappen,
     sockelIndexBps:inputs.sockelIndexBps,
-    consumableReturnBps:inputs.consumableReturnBps
+    consumableReturnBps:inputs.consumableReturnBps,
+    pensionYearSeriesRappen:inputs.pensionYearSeriesRappen
   });
   projection.scope=scope;
   projection.sockelRappen=Number(inputs.sockelRappen||0);
