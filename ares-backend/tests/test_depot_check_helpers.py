@@ -129,6 +129,13 @@ def test_init_result_dict_has_all_top_level_keys():
         "fund_characteristics",
         "liquidity_profile",
         "warnings",
+        # H-306 AUD-DC-01: Abdeckung je Dimension, Sektoren der Aktienquote
+        "country_exposure_coverage_bps",
+        "sector_exposure_coverage_bps",
+        "currency_exposure_coverage_bps",
+        "equity_share_bps",
+        "equity_sector_exposure_bps",
+        "soll_equity_sector_exposure_bps",
     }
     assert expected_keys == set(result.keys())
 

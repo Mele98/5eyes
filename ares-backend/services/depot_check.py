@@ -41,9 +41,12 @@ from models.review import Product, RecommendationHolding, RecommendationPosition
 from models.wealth import WealthPosition
 from services.fx_basis import load_fx_basis, normalize_currency
 from services.product_exposures import (
+    UNASSIGNED_EXPOSURE_KEY,
     aggregate_exposures,
+    assigned_exposure,
     country_exposure_for_product,
     currency_exposure_with_source,
+    exposure_coverage_bps,
     herfindahl_hirschman_index,
     sector_exposure_for_product,
 )
@@ -286,6 +289,12 @@ def _init_result_dict(mandate: Mandate) -> dict:
         # sub_klassen_proxy /
         # produktwaehrung / unbekannt.
         "currency_exposure_source_bps": {},
+        # H-306 AUD-DC-01: zugeordneter Anteil des Depots je Dimension (bps).
+        # Der Rest steht im Exposure unter "nicht zugeordnet" -- nie
+        # wegnormiert. 10000 = ganzes Depot zugeordnet.
+        "country_exposure_coverage_bps": 0,
+        "sector_exposure_coverage_bps": 0,
+        "currency_exposure_coverage_bps": 0,
         # Sprint U-P20 (2026-05-24): SOLL-Exposures + IST-SOLL-Drift pro
         # Country/Sector/Currency. Berechnet aus RecommendationPositions
         # target_amount_rappen (statt current_amount_rappen). Bleibt leer,
@@ -294,6 +303,11 @@ def _init_result_dict(mandate: Mandate) -> dict:
         "soll_country_exposure_bps": {},
         "soll_sector_exposure_bps": {},
         "soll_currency_exposure_bps": {},
+        # H-306 AUD-DC-01: Sektoren innerhalb der Aktienquote (IST/SOLL) und
+        # Aktienanteil am Depot -- Quelle des Beratungsberichts (Branchen).
+        "equity_share_bps": 0,
+        "equity_sector_exposure_bps": {},
+        "soll_equity_sector_exposure_bps": {},
         "country_exposure_drift_bps": {},
         "sector_exposure_drift_bps": {},
         "currency_exposure_drift_bps": {},
@@ -521,6 +535,25 @@ def _recommendation_titles_counted_zero(positions_with_products, held_amounts: M
         if name not in names:
             names.append(name)
     return names
+
+
+#: H-306 AUD-DC-01: Sektor, der allein aus der Anlageklasse feststeht (ein
+#: Konto ist Liquiditaet, ein Immobilienfonds Immobilien). Fuer Aktien,
+#: Obligationen und Alternative ist der Sektor ohne Produktdaten unbekannt.
+_SECTOR_BY_BUCKET_WITHOUT_PRODUCT_DATA = {"liquidity": "Cash & Equivalents", "real_estate": "Real Estate"}
+CURRENCY_SOURCE_EXTERNAL_TRADING_CURRENCY = "fremdtitel_handelswaehrung"
+CURRENCY_SOURCE_WEALTH_POSITION = "vermoegensposition_waehrung"
+
+
+def _exposures_without_product_data(bucket: str, currency) -> tuple[dict, dict, dict]:
+    """H-306 AUD-DC-01: (Land, Sektor, Waehrung) einer Position ohne
+    Produkt-Exposure (Fremdtitel, Vermoegensposition). Waehrung = erfasste
+    Handels-/Kontowaehrung; Land immer «nicht zugeordnet» (ISIN-Praefix =
+    Emittentendomizil, kein Exposure); Sektor nur, wo die Anlageklasse ihn
+    festlegt. Leer = «nicht zugeordnet» (aggregate_exposures)."""
+    ccy = normalize_currency(currency)
+    sector = _SECTOR_BY_BUCKET_WITHOUT_PRODUCT_DATA.get(bucket)
+    return {}, ({sector: 10000} if sector else {}), ({ccy: 10000} if ccy else {})
 
 
 def _apply_external_items(result: dict, items: list[dict], total_rappen: int,
@@ -785,19 +818,38 @@ def _aggregate_warnings(result: dict) -> None:
     # die Live-Depot-Check-Hinweisliste unterschaetzte den Umfang des
     # Handlungsbedarfs. Jetzt: ALLE Ausreisser pro Dimension, absteigend
     # nach Betrag sortiert.
-    for dimension_label, drift_key in (
-        ("Land", "country_exposure_drift_bps"),
-        ("Sektor", "sector_exposure_drift_bps"),
-        ("Währung", "currency_exposure_drift_bps"),
-    ):
-        drift_map = result.get(drift_key) or {}
+    # H-306 AUD-DC-01: Abdeckung offenlegen statt hochrechnen.
+    open_parts = [
+        f"{label} {(10000 - int(result.get(f'{dim}_exposure_coverage_bps') or 0)) / 100:.1f} %"
+        for label, dim in (("Länder", "country"), ("Sektoren", "sector"), ("Währungen", "currency"))
+        if result.get(f"{dim}_exposure_bps") and int(result.get(f"{dim}_exposure_coverage_bps") or 0) < 10000
+    ]
+    if open_parts:
+        result["warnings"].append(
+            "Ohne Zuordnung (Anteil am Depot): " + ", ".join(open_parts)
+            + ". Konzentration und Abweichungen dieser Dimensionen beziehen sich nur auf den zugeordneten Teil."
+        )
+    for dimension_label, dim in (("Land", "country"), ("Sektor", "sector"), ("Währung", "currency")):
+        drift_map = result.get(f"{dim}_exposure_drift_bps") or {}
         if not drift_map:
             continue
+        # H-306 AUD-DC-01: mit «nicht zugeordnet» ist das IST je Schluessel nur
+        # eine Untergrenze (der unbekannte Teil koennte dazugehoeren), ebenso das
+        # SOLL. Gemeldet wird nur eine belegte Abweichung: Unterhang, wenn auch
+        # IST + unbekannt das SOLL um die Schwelle verfehlt; Ueberhang, wenn das
+        # IST auch SOLL + unbekannt um die Schwelle uebersteigt. (Reines CHF-Konto
+        # gegen eine Empfehlung mit Laender-Daten: kein «Unterhang CH».)
+        ist_open = int((result.get(f"{dim}_exposure_bps") or {}).get(UNASSIGNED_EXPOSURE_KEY, 0) or 0)
+        soll_open = int((result.get(f"soll_{dim}_exposure_bps") or {}).get(UNASSIGNED_EXPOSURE_KEY, 0) or 0)
+
+        def _proven(value: int) -> bool:
+            value = int(value or 0)
+            if value < 0:
+                return value + ist_open <= -_DRIFT_WARNING_THRESHOLD_BPS
+            return value - soll_open >= _DRIFT_WARNING_THRESHOLD_BPS
+
         offenders = sorted(
-            (
-                (key, value) for key, value in drift_map.items()
-                if abs(int(value or 0)) >= _DRIFT_WARNING_THRESHOLD_BPS
-            ),
+            ((key, value) for key, value in drift_map.items() if _proven(value)),
             key=lambda kv: -abs(int(kv[1] or 0)),
         )
         for key, value in offenders:
@@ -904,8 +956,9 @@ def compute_depot_check(
 
     # 3. Bucket-Aggregation (IST)
     bucket_amounts_rappen: dict[str, int] = {b: 0 for b in BUCKET_LABELS}
-    # Plus position_weights für aggregate_exposures (key=position_id)
-    position_weights_bps: dict[str, int] = {}
+    # H-306 AUD-DC-01: Betrag je Position (Gewicht fuer aggregate_exposures) und Anlageklasse
+    position_weights: dict[str, int] = {}
+    position_bucket: dict[str, str] = {}
     position_country_exp: dict[str, dict[str, int]] = {}
     position_sector_exp: dict[str, dict[str, int]] = {}
     position_currency_exp: dict[str, dict[str, int]] = {}
@@ -967,7 +1020,8 @@ def compute_depot_check(
         bucket = _bucket_key_from_product(prod)
         bucket_amounts_rappen[bucket] = bucket_amounts_rappen.get(bucket, 0) + amount
         weight_bps = int(round(amount / total_rappen * 10000))
-        position_weights_bps[rec_pos.id] = weight_bps
+        position_weights[rec_pos.id] = amount  # H-306 AUD-DC-01: exakter Betrag als Gewicht
+        position_bucket[rec_pos.id] = bucket
         position_records_for_top.append({
             "position_id": rec_pos.id,
             "product_name": str(getattr(prod, "product_name", "—") or "—"),
@@ -1003,9 +1057,28 @@ def compute_depot_check(
                               liquidity_buckets, position_records_for_top)
         if result["fremdbestand_nicht_bewertbar"]:
             result["warnings"].append(unvalued_message(external_items))
+        # H-306 AUD-DC-01: jeder bewertete Fremdtitel zaehlt mit seinem Betrag in
+        # allen drei Exposures (Waehrung = Handelswaehrung, sonst «nicht zugeordnet»).
+        for item in external_items:
+            amount = item.get("amount_base_rappen")
+            if not amount or item["status"] != EXTERNAL_STATUS_OK:
+                continue
+            key = f"ext:{item['id']}"
+            position_weights[key] = int(amount)
+            position_bucket[key] = item["bucket"]
+            (position_country_exp[key], position_sector_exp[key],
+             position_currency_exp[key]) = _exposures_without_product_data(item["bucket"], item.get("currency"))
+            position_currency_source[key] = CURRENCY_SOURCE_EXTERNAL_TRADING_CURRENCY
 
     # Fallback aus WealthPositions (kein Produkt → keine Exposure-Tiefe)
     for wp, bucket, amount in wealth_only_positions:  # amount in Mandatswaehrung (N-913-04)
+        if amount > 0:  # H-306 AUD-DC-01: Kontowaehrung bekannt, Land/Sektor nicht
+            key = f"wp:{wp.id}"
+            position_weights[key] = int(amount)
+            position_bucket[key] = bucket
+            (position_country_exp[key], position_sector_exp[key],
+             position_currency_exp[key]) = _exposures_without_product_data(bucket, getattr(wp, "currency", None))
+            position_currency_source[key] = CURRENCY_SOURCE_WEALTH_POSITION
         bucket_amounts_rappen[bucket] = bucket_amounts_rappen.get(bucket, 0) + amount
         weight_bps = int(round(amount / total_rappen * 10000))
         position_records_for_top.append({
@@ -1101,16 +1174,22 @@ def compute_depot_check(
             )
 
     # 5. Aggregierte Country/Sector/Currency-Exposures (IST)
-    if position_weights_bps:
-        result["country_exposure_bps"] = aggregate_exposures(position_weights_bps, position_country_exp)
-        result["sector_exposure_bps"] = aggregate_exposures(position_weights_bps, position_sector_exp)
-        result["currency_exposure_bps"] = aggregate_exposures(position_weights_bps, position_currency_exp)
-        # PO-06: Herkunft des Waehrungs-Exposures (Gewicht je Quelle, bps).
-        source_weights: dict[str, int] = {}
-        for pos_id, weight in position_weights_bps.items():
+    # H-306 AUD-DC-01: Gewichte = Betraege ALLER bewerteten Positionen (Produkte,
+    # Fremdtitel, Vermoegenspositionen); Summe = total_rappen. Ohne Daten ->
+    # «nicht zugeordnet», nie hochskaliert.
+    if position_weights:
+        for dim, exp_map in (("country", position_country_exp), ("sector", position_sector_exp),
+                             ("currency", position_currency_exp)):
+            result[f"{dim}_exposure_bps"] = aggregate_exposures(position_weights, exp_map)
+            result[f"{dim}_exposure_coverage_bps"] = exposure_coverage_bps(result[f"{dim}_exposure_bps"])
+        # PO-06: Herkunft des Waehrungs-Exposures (Anteil am Depot je Quelle, bps).
+        source_amounts: dict[str, int] = {}
+        for pos_id, amount in position_weights.items():
             source = position_currency_source.get(pos_id, "unbekannt")
-            source_weights[source] = source_weights.get(source, 0) + int(weight or 0)
-        result["currency_exposure_source_bps"] = dict(sorted(source_weights.items()))
+            source_amounts[source] = source_amounts.get(source, 0) + int(amount or 0)
+        result["currency_exposure_source_bps"] = {
+            source: int(round(amount / total_rappen * 10000)) for source, amount in sorted(source_amounts.items())
+        }
 
     # 5b. Sprint U-P20: SOLL-Exposures + IST-SOLL-Drift pro Dimension.
     # SOLL = target_amount_rappen aus RecommendationPositions (das was der
@@ -1128,9 +1207,7 @@ def compute_depot_check(
             target_amount = _safe_int(getattr(rec_pos, "target_amount_rappen", 0))
             if target_amount <= 0:
                 continue
-            position_target_weights_bps[rec_pos.id] = int(
-                round(target_amount / soll_total_target_rappen * 10000)
-            )
+            position_target_weights_bps[rec_pos.id] = target_amount  # H-306: exakter Betrag
         result["soll_country_exposure_bps"] = aggregate_exposures(
             position_target_weights_bps, position_country_exp
         )
@@ -1143,16 +1220,27 @@ def compute_depot_check(
         # Drift = IST - SOLL pro Key. Union beider Key-Sets damit
         # auch Keys auftauchen, die nur in einem von beiden vorkommen
         # (z.B. Land, das der Berater empfiehlt aber Kunde noch nicht hat).
-        result["country_exposure_drift_bps"] = _compute_drift(
-            result["country_exposure_bps"], result["soll_country_exposure_bps"]
-        )
-        result["sector_exposure_drift_bps"] = _compute_drift(
-            result["sector_exposure_bps"], result["soll_sector_exposure_bps"]
-        )
-        result["currency_exposure_drift_bps"] = _compute_drift(
-            result["currency_exposure_bps"], result["soll_currency_exposure_bps"]
-        )
+        # H-306 AUD-DC-01: Drift nur ueber zugeordnete Schluessel; «nicht
+        # zugeordnet» ist keine Laender-/Sektor-/Waehrungsaussage.
+        for dim in ("country", "sector", "currency"):
+            result[f"{dim}_exposure_drift_bps"] = _compute_drift(
+                assigned_exposure(result[f"{dim}_exposure_bps"]),
+                assigned_exposure(result[f"soll_{dim}_exposure_bps"]),
+            )
+    # H-306 AUD-DC-01: Sektoren innerhalb der Aktienquote (Beratungsbericht,
+    # Sektion Branchen) aus DERSELBEN Bewertung -- Fremdaktien inklusive (ohne
+    # Sektordaten «nicht zugeordnet»), nie aus Zielbetraegen als IST.
+    equity_ist = {key: amount for key, amount in position_weights.items()
+                  if position_bucket.get(key) == "equities"}
+    equity_soll = {rec_pos.id: _safe_int(getattr(rec_pos, "target_amount_rappen", 0))
+                   for rec_pos, prod in positions_with_products
+                   if _bucket_key_from_product(prod) == "equities"
+                   and _safe_int(getattr(rec_pos, "target_amount_rappen", 0)) > 0}
+    result["equity_share_bps"] = int(round(sum(equity_ist.values()) / total_rappen * 10000))
+    result["equity_sector_exposure_bps"] = aggregate_exposures(equity_ist, position_sector_exp)
+    result["soll_equity_sector_exposure_bps"] = aggregate_exposures(equity_soll, position_sector_exp)
     if result["soll_ausgeblendet"]:
+        result["soll_equity_sector_exposure_bps"] = {}
         # STALE-ALLOCATION-HIDE-TARGETS-001 (Nachtrag Sektion 9/10): die
         # SOLL-Exposures stammen aus der Empfehlung zur veralteten Allokation
         # -- wie die Bucket-Ziele nicht ausliefern.
@@ -1169,9 +1257,11 @@ def compute_depot_check(
         )
 
     # 6. Konzentrations-HHI pro Dimension
-    result["concentration_hhi"]["country"] = herfindahl_hirschman_index(result["country_exposure_bps"])
-    result["concentration_hhi"]["sector"] = herfindahl_hirschman_index(result["sector_exposure_bps"])
-    result["concentration_hhi"]["currency"] = herfindahl_hirschman_index(result["currency_exposure_bps"])
+    # H-306 AUD-DC-01: HHI ueber den zugeordneten Teil (Abdeckung daneben);
+    # «nicht zugeordnet» ist kein einzelnes Land/Sektor.
+    for dim in ("country", "sector", "currency"):
+        result["concentration_hhi"][dim] = herfindahl_hirschman_index(
+            assigned_exposure(result[f"{dim}_exposure_bps"]))
     # Top-Positionen-HHI: über alle Position-Weights
     pos_weight_dict = {rec["position_id"]: rec["weight_bps"] for rec in position_records_for_top}
     result["concentration_hhi"]["top_positions"] = herfindahl_hirschman_index(pos_weight_dict)

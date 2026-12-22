@@ -400,16 +400,28 @@ def currency_exposure_with_source(
     return {}, CURRENCY_SOURCE_UNKNOWN
 
 
+#: H-306 AUD-DC-01: Gewicht ohne Exposure-Daten (z.B. Titel ausserhalb der
+#: Empfehlung ohne Laender-/Sektorangabe). Eigener Schluessel, nie wegnormiert.
+UNASSIGNED_EXPOSURE_KEY = "nicht zugeordnet"
+
+
 def aggregate_exposures(
     position_weights_bps: Mapping[str, int],
     exposure_per_position: Mapping[str, dict[str, int]],
 ) -> dict[str, int]:
     """Aggregiert Position-Level-Exposures auf Portfolio-Level.
 
-    position_weights_bps: {position_id: target_weight_bps}, Σ ≈ 10000
+    position_weights_bps: {position_id: Gewicht} (bps oder Betrag; normiert
+    wird auf die Summe ALLER uebergebenen Gewichte)
     exposure_per_position: {position_id: {country/sector/currency: sub_bps}}
 
     Returns: {country/sector/currency: portfolio_bps} (Σ ≈ 10000)
+
+    H-306 AUD-DC-01: eine Position ohne Exposure-Daten zaehlt mit ihrem
+    Gewicht unter ``UNASSIGNED_EXPOSURE_KEY``. Vorher fiel sie weg und der
+    Rest wurde still auf 100 % hochgerechnet (Depot mit 41 % Fremdtiteln:
+    USD 3.3 % statt 12.2 %). Die Abdeckung ist 10000 minus diesen Anteil
+    (``exposure_coverage_bps``).
     """
     total_weight = sum(max(0, int(w or 0)) for w in position_weights_bps.values())
     if total_weight <= 0:
@@ -422,15 +434,26 @@ def aggregate_exposures(
         exp = exposure_per_position.get(pos_id) or {}
         exp_total = sum(max(0, int(v or 0)) for v in exp.values())
         if exp_total <= 0:
+            aggregated[UNASSIGNED_EXPOSURE_KEY] = aggregated.get(UNASSIGNED_EXPOSURE_KEY, 0.0) + w / total_weight
             continue
+        # Normiert wird nur innerhalb der Position (gepflegte Aufteilung mit
+        # Rundungsrest), nie ueber das Portfolio.
         for key, sub_bps in exp.items():
-            contribution = (w / total_weight) * (int(sub_bps or 0) / exp_total)
+            contribution = (w / total_weight) * (max(0, int(sub_bps or 0)) / exp_total)
             aggregated[key] = aggregated.get(key, 0.0) + contribution
-    # Skaliere auf 10000 bps
-    sum_agg = sum(aggregated.values())
-    if sum_agg <= 0:
-        return {}
-    return {k: int(round(v / sum_agg * 10000)) for k, v in aggregated.items()}
+    return {k: int(round(v * 10000)) for k, v in aggregated.items() if int(round(v * 10000)) > 0}
+
+
+def exposure_coverage_bps(exposure_bps: Mapping[str, int]) -> int:
+    """H-306 AUD-DC-01: zugeordneter Anteil eines aggregierten Exposures (bps)."""
+    if not exposure_bps:
+        return 0
+    return max(0, 10000 - max(0, int(exposure_bps.get(UNASSIGNED_EXPOSURE_KEY, 0) or 0)))
+
+
+def assigned_exposure(exposure_bps: Mapping[str, int]) -> dict[str, int]:
+    """Exposure ohne den Anteil «nicht zugeordnet» (z.B. fuer den HHI)."""
+    return {k: v for k, v in (exposure_bps or {}).items() if k != UNASSIGNED_EXPOSURE_KEY}
 
 
 def herfindahl_hirschman_index(weights_bps: Mapping[str, int]) -> int:

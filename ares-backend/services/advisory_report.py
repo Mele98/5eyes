@@ -49,6 +49,7 @@ from models.users import User
 from models.allocation import OptimizerPolicy
 from models.wealth import Cashflow, WealthInflow, WealthPosition
 from services.fx_basis import FxBasisError, compute_wealth_totals, load_fx_basis, strict_model_fx_source
+from services.product_exposures import UNASSIGNED_EXPOSURE_KEY  # H-306 AUD-DC-01
 from services.portfolio_engine_mc_simulation import _simulation_horizon_derivation  # K-41
 # A-7 Auflage (Codex H-291, #1050): Bewertungsbasis eines Ausgabenziels mit
 # Bezug Gesamtvermoegen -- dieselbe Regel wie die Zielzeile der Simulation.
@@ -431,6 +432,7 @@ def _apply_projection_gate_to_depot_check(
         "soll_country_exposure_bps", "soll_sector_exposure_bps",
         "soll_currency_exposure_bps", "country_exposure_drift_bps",
         "sector_exposure_drift_bps", "currency_exposure_drift_bps",
+        "soll_equity_sector_exposure_bps",
     ):
         if key in gated:
             gated[key] = {}
@@ -693,7 +695,13 @@ def _compute_advisory_report_inner(
         bool(dc.get("ist_teilweise_abgeleitet") or dc.get("ist_basiert_auf_soll"))
         if "ist_teilweise_abgeleitet" in dc else _current_amounts_missing_for_latest_run(db, mandate)
     )
-    equity_sector_context = _build_equity_sector_context(db, mandate)
+    # H-306 AUD-DC-01: Branchen aus derselben Bewertung wie der Depotcheck
+    # (Fremdaktien inklusive, IST nie aus Zielbetraegen); Altpfad nur ohne Feld.
+    equity_sector_context = ({
+        "ist": dc.get("equity_sector_exposure_bps") or {},
+        "soll": dc.get("soll_equity_sector_exposure_bps") or {},
+        "anteil_aktien_bps": int(dc.get("equity_share_bps") or 0),
+    } if "equity_sector_exposure_bps" in dc else _build_equity_sector_context(db, mandate))
     # Sprint U-P28 PR B: Berater-Overrides werden EINMAL geladen und an die
     # vier betroffenen Sektion-Builder weitergegeben. Leere/fehlende Felder
     # fallen automatisch auf den Auto-Default-Text der jeweiligen Sektion
@@ -2540,7 +2548,9 @@ def _build_risikowaehrungen(
         dc.get("soll_currency_exposure_bps") or {}
     )
     items: list[dict[str, Any]] = []
-    for code in _CURRENCY_DISPLAY_ORDER:
+    display_codes = _CURRENCY_DISPLAY_ORDER + (
+        (UNASSIGNED_EXPOSURE_KEY,) if (ist.get(UNASSIGNED_EXPOSURE_KEY) or soll.get(UNASSIGNED_EXPOSURE_KEY)) else ())
+    for code in display_codes:
         i = int(ist.get(code, 0) or 0)
         s = int(soll.get(code, 0) or 0)
         items.append({
@@ -2651,7 +2661,9 @@ def _build_branchen(
             "soll_bps": s,
             "drift_bps": i - s,
         })
-    # Restliche, nicht-GICS-Sektoren in einer Sammel-Kategorie
+    # Restliche, nicht-GICS-Sektoren in einer Sammel-Kategorie; H-306
+    # AUD-DC-01: «nicht zugeordnet» (ohne Sektordaten) bleibt eine eigene Zeile.
+    covered_keys.add(UNASSIGNED_EXPOSURE_KEY)
     other_ist = sum(
         int(v or 0) for k, v in ist_raw.items() if k not in covered_keys
     )
@@ -2664,6 +2676,15 @@ def _build_branchen(
             "ist_bps": other_ist,
             "soll_bps": other_soll,
             "drift_bps": other_ist - other_soll,
+        })
+    open_ist = int(ist_raw.get(UNASSIGNED_EXPOSURE_KEY, 0) or 0)
+    open_soll = int(soll_raw.get(UNASSIGNED_EXPOSURE_KEY, 0) or 0)
+    if open_ist > 0 or open_soll > 0:
+        items.append({
+            "label": UNASSIGNED_EXPOSURE_KEY,
+            "ist_bps": open_ist,
+            "soll_bps": open_soll,
+            "drift_bps": open_ist - open_soll,
         })
     if dc.get("target_allocation_stale"):
         # STALE-ALLOCATION-HIDE-TARGETS-001 (CIO-Entscheid, Nachtrag
@@ -2720,6 +2741,10 @@ def _aggregate_fx_into_display_buckets(
     for code, value in raw_fx.items():
         amount = int(value or 0)
         if amount <= 0:
+            continue
+        if code == UNASSIGNED_EXPOSURE_KEY:
+            # H-306 AUD-DC-01: ohne Waehrungsangabe -- eigene Zeile, nicht «Andere».
+            out[UNASSIGNED_EXPOSURE_KEY] = out.get(UNASSIGNED_EXPOSURE_KEY, 0) + amount
             continue
         normalized = str(code or "").strip().upper()
         if normalized in {"CHF", "USD", "EUR", "GBP", "JPY"}:
@@ -2791,7 +2816,9 @@ def _default_analyse_branchen(items: list[dict[str, Any]]) -> str:
             "Die Sektor-Struktur kann nicht beurteilt werden, solange "
             "keine Produkt-Sektor-Exposures gepflegt sind."
         )
-    drift_sorted = sorted(items, key=lambda it: -abs(it["drift_bps"]))
+    # H-306 AUD-DC-01: «nicht zugeordnet» ist kein Sektor und keine Abweichung.
+    drift_sorted = sorted((it for it in items if it["label"] != UNASSIGNED_EXPOSURE_KEY),
+                          key=lambda it: -abs(it["drift_bps"])) or [{"label": "", "drift_bps": 0}]
     top = drift_sorted[0]
     if abs(top["drift_bps"]) < 500:
         return (
