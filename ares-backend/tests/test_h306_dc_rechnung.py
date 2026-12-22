@@ -255,3 +255,15 @@ def test_aud_dc_01c_reporting_currency_section_matches_the_oracle(session_factor
     assert open_row["ist_bps"] == _bps(equity_ext, equity_products + equity_ext) == 3989
     assert open_row["soll_bps"] == 0
     assert abs(sum(i["ist_bps"] for i in branchen["items"]) - 10000) <= 15
+
+
+# ------------------------------------------------------------------ AUD-DC-10
+def test_aud_dc_10_external_titles_have_unknown_ter(session_factory):
+    with session_factory() as s:
+        m, adv = _seed(s, HOLD_A, EXT_A)
+        live = _live(s, m, adv)
+    ext = [p for p in live["top_positions"] if p.get("ausserhalb_empfehlung")]
+    assert ext and all(p["ter_bps"] is None for p in ext)
+    # Abdeckung der gewichteten TER = Anteil der Empfehlungstitel (Fremdtitel unbekannt).
+    covered = sum(_held_rappen(u) for u in HOLD_A.values())
+    assert live["fund_characteristics"]["covered_share_bps"] == _bps(covered, 205_960_000) == 5923

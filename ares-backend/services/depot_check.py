@@ -578,7 +578,9 @@ def _apply_external_items(result: dict, items: list[dict], total_rappen: int,
             "position_id": item["id"], "product_name": item["label"], "isin": item.get("isin") or "",
             "asset_class": BUCKET_LABELS.get(bucket, bucket), "sub_asset_class": "",
             "currency": item.get("currency") or "", "amount_rappen": amount, "weight_bps": weight or 0,
-            "ter_bps": 0, "ausserhalb_empfehlung": True,
+            # H-306 AUD-DC-10: ohne Produktdaten ist die TER unbekannt (None),
+            # nie 0 (C-COMP-02); gewichtete TER/Abdeckung zaehlen den Titel nicht.
+            "ter_bps": None, "ausserhalb_empfehlung": True,
         })
         # Ohne Produktdaten ist nur Liquiditaet sicher taeglich verfuegbar.
         liquidity_buckets["daily" if bucket == "liquidity" else "unknown"] += amount
