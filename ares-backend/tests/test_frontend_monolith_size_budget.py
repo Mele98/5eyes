@@ -405,6 +405,9 @@ Monolith und Teile 09/10/12 auf den gemessenen Stand gesenkt (3703/340917,
 4920/287397, 195/10127, 16609/912443).
 H301-02 (Ziel nach Pfadende nicht bewertet): Anzeige in ``ares-main-09.js`` kompakt,
 Kommentare gekuerzt; Teil auf den gemessenen Stand gesenkt (4932/287752).
+H-306 (Depot-Check-Darstellung): App blendet abgeleitetes IST aus, TER mit Abdeckung,
+eine HHI-Stufung, «Depotwert IST», ohne Fremdmarke; Tabellenkoepfe kompakter erzeugt.
+Auf den gemessenen Stand gesenkt: Monolith 3676/338281, ares-main-12.js 16255/894707.
 """
 from __future__ import annotations
 
@@ -415,7 +418,7 @@ MONOLITH = REPO_ROOT / "ares-desktop" / "frontend" / "ares.html"
 
 MONOLITH_MAX_LINES = 3676
 TOLERANCE_LINES = 0
-MONOLITH_MAX_BYTES = 338300
+MONOLITH_MAX_BYTES = 338281
 TOLERANCE_BYTES = 0
 
 # Ausgelagerte Teile: Dateiname -> (max. Zeilen, max. Bytes LF-normalisiert).
@@ -433,7 +436,7 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-09.js": (4885, 285872),  # K-24: Anteilstext nach ist-projection-basis.js; H-287: Snapshot signiert
     "ares-main-10.js": (195, 10081),
     "ares-main-11.js": (29, 1531),
-    "ares-main-12.js": (16255, 894888),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
+    "ares-main-12.js": (16255, 894707),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
     "aa-chart.js": (349, 22541),
