@@ -66,6 +66,18 @@ FX_YEAR_END_WINDOW_DAYS = 10
 # (Wochenende, Feiertage) vorgetragen; ein aelterer Kurs gilt als fehlend.
 FX_DAILY_MAX_STALENESS_DAYS = 7
 
+# H-306 AUD-BT-01: Renditen werden im Rechenkern nicht auf ganze bps gerundet
+# (eine Liquiditaetsreihe mit 1 % p.a. hat ~0.4 bp je Tag und wuerde zu 0).
+# Sie bleiben Gleitkomma-bps; auf 1e-6 bp gerundet nur, damit dieselbe Rechnung
+# auf jeder Plattform dieselben Ziffern liefert (Fehler < 1e-10 relativ). Ganze
+# bps entstehen erst in der Ausgabe der Kennzahlen.
+RETURN_BPS_DECIMALS = 6
+
+
+def exact_bps(fraction: float) -> float:
+    """Rendite als Bruch (0.0123) -> Gleitkomma-bps (123.0), ohne bp-Rundung."""
+    return round(float(fraction) * 10000.0, RETURN_BPS_DECIMALS)
+
 
 class BacktestBlocked(DomainError):
     """Fail-closed-Zustand des Backtests (fehlende Waehrung/Wechselkurse).
@@ -160,12 +172,14 @@ def convert_annual_returns(
     years: Iterable[int],
     keys: Iterable[str],
     reference_currency: str,
-) -> tuple[list[tuple[int, dict[str, int]]], dict]:
+) -> tuple[list[tuple[int, dict[str, float]]], dict]:
     """BT-01: Jahresrenditen der ``keys`` in die Referenzwaehrung umrechnen.
 
     r_ref = (1 + r_native) * fx_ref(Jahresende t) / fx_ref(Jahresende t-1) - 1.
     Fehlende Waehrung -> BACKTEST_RETURN_CURRENCY_UNKNOWN, fehlender Kurs ->
-    BACKTEST_FX_RATE_MISSING (beide als ``BacktestBlocked``)."""
+    BACKTEST_FX_RATE_MISSING (beide als ``BacktestBlocked``). H-306 AUD-BT-01:
+    umgerechnete Renditen bleiben Gleitkomma-bps (``exact_bps``), keine
+    Rundung auf ganze bps pro Jahr."""
     ref = str(reference_currency).upper()
     years, keys = list(years), list(keys)
     currencies: set[str] = set()
@@ -186,9 +200,9 @@ def convert_annual_returns(
             currencies.add(cell["currency"])
             bases.add(cell["basis"])
     fx = _FxTable(db, currencies | {ref})
-    out: list[tuple[int, dict[str, int]]] = []
+    out: list[tuple[int, dict[str, float]]] = []
     for y in years:
-        ret_map: dict[str, int] = {}
+        ret_map: dict[str, float] = {}
         for k in keys:
             cell = rows_by_year[y][k]
             ccy = cell["currency"]
@@ -201,7 +215,7 @@ def convert_annual_returns(
             if fx_cur is None:
                 raise _fx_missing(ccy, ref, f"Jahresende {y}")
             growth = (1.0 + int(cell["bps"]) / 10000.0) * (fx_cur / fx_prev)
-            ret_map[k] = int(round((growth - 1.0) * 10000))
+            ret_map[k] = exact_bps(growth - 1.0)
         out.append((y, ret_map))
     meta = {
         "return_currency": ref,
@@ -331,10 +345,10 @@ def load_daily_returns_series(
     end_year: int | None = None,
     *,
     reference_currency: str = CHF,
-) -> tuple[Date | None, list[tuple[Date, dict[str, int]]], dict]:
+) -> tuple[Date | None, list[tuple[Date, dict[str, float]]], dict]:
     """Lädt die tägliche EOD-Serie je Asset-Klasse, rechnet die Tagesrenditen
     WÄHRUNGSKORREKT in die Referenzwährung (Mandatswährung) um und liefert sie
-    als bps.
+    als Gleitkomma-bps (H-306 AUD-BT-01: keine Rundung auf ganze bps).
 
     Nur Handelstage, an denen ALLE 5 Asset-Klassen einen Kurs haben
     (Kalender-Schnittmenge), gehen in den Pfad. Tagesrendite je Asset:
@@ -453,16 +467,16 @@ def load_daily_returns_series(
         return native / base if native and base else None
 
     anchor = dated[0]
-    series: list[tuple[Date, dict[str, int]]] = []
+    series: list[tuple[Date, dict[str, float]]] = []
     for i in range(1, len(dated)):
         d_prev = dated[i - 1].isoformat()
         d_cur = dated[i].isoformat()
-        ret_map: dict[str, int] = {}
+        ret_map: dict[str, float] = {}
         for b in BUCKETS:
             p_prev = by_class[b][d_prev]
             p_cur = by_class[b][d_cur]
             if p_prev <= 0:
-                ret_map[b] = 0
+                ret_map[b] = 0.0
                 continue
             fx_ratio = 1.0
             ccy = converted.get(b)
@@ -476,7 +490,7 @@ def load_daily_returns_series(
                 if fx_cur is None:
                     raise _fx_missing(ccy, ref, f"Tageskurs {d_cur}")
                 fx_ratio = fx_cur / fx_prev
-            ret_map[b] = int(round(((p_cur / p_prev) * fx_ratio - 1.0) * 10000))
+            ret_map[b] = exact_bps((p_cur / p_prev) * fx_ratio - 1.0)
         series.append((dated[i], ret_map))
 
     fx_meta = {"converted": converted, "unconverted": [], "return_currency": ref}

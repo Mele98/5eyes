@@ -63,6 +63,7 @@ from services.backtest_data import (  # noqa: F401
     FEE_BASIS_USER_INPUT,
     convert_annual_returns,
     currency_note,
+    exact_bps,
     fee_agreement_annual_bps,
     load_annual_return_rows,
     load_annual_returns_matrix,
@@ -165,10 +166,14 @@ def compound_sub_asset_wealth_path(
     wealth_path: list[tuple[int, int]] = []
     annual_returns_bps: list[int] = []
     sub_path: list[dict] = []
+    # H-306 AUD-BT-01: exakte Werte fuer die Kennzahlen (Anzeige bleibt ganzzahlig).
+    exact_path: list[tuple[int, float]] = []
+    exact_returns: list[float] = []
 
     start_label = (years_returns[0][0] - 1) if years_returns else None
     initial_total = int(round(sum(sub_values.values())))
     wealth_path.append((start_label if start_label is not None else 0, initial_total))
+    exact_path.append((start_label if start_label is not None else 0, float(sum(sub_values.values()))))
     sub_path.append({"year": start_label, **{k: int(round(sub_values[k])) for k in keys}})
 
     fee_bps_clamped = max(0, min(int(fee_bps_per_year or 0), 10000))
@@ -178,7 +183,9 @@ def compound_sub_asset_wealth_path(
         prev_total = sum(sub_values.values())
         if prev_total <= 0:
             annual_returns_bps.append(0)
+            exact_returns.append(0.0)
             wealth_path.append((year, 0))
+            exact_path.append((year, 0.0))
             sub_path.append({"year": year, **{k: 0 for k in keys}})
             continue
 
@@ -191,6 +198,7 @@ def compound_sub_asset_wealth_path(
         new_total = sum(new_values.values())
         portfolio_ret = (new_total - prev_total) / prev_total
         annual_returns_bps.append(int(round(portfolio_ret * 10000)))
+        exact_returns.append(exact_bps(portfolio_ret))
 
         if rebalance:
             sub_values = {}
@@ -205,12 +213,15 @@ def compound_sub_asset_wealth_path(
 
         total_int = int(round(sum(sub_values.values())))
         wealth_path.append((year, total_int))
+        exact_path.append((year, float(sum(sub_values.values()))))
         sub_path.append({"year": year, **{k: int(round(sub_values[k])) for k in keys}})
 
     return {
         "start_year_label": start_label,
         "wealth_path_rappen": wealth_path,
         "annual_returns_bps": annual_returns_bps,
+        "wealth_path_exact": exact_path,
+        "period_returns_exact_bps": exact_returns,
         "sub_path_rappen": sub_path,
         "fee_bps_per_year": fee_bps_clamped,
         "sub_asset_keys": list(keys),
@@ -287,10 +298,14 @@ def compound_wealth_path(
     wealth_path: list[tuple[int, int]] = []
     annual_returns_bps: list[int] = []
     bucket_path: list[dict] = []
+    # H-306 AUD-BT-01: exakte Werte fuer die Kennzahlen (Anzeige bleibt ganzzahlig).
+    exact_path: list[tuple[int, float]] = []
+    exact_returns: list[float] = []
 
     start_label = (years_returns[0][0] - 1) if years_returns else None
     initial_total = int(round(sum(bucket_values.values())))
     wealth_path.append((start_label if start_label is not None else 0, initial_total))
+    exact_path.append((start_label if start_label is not None else 0, float(sum(bucket_values.values()))))
     bucket_path.append({"year": start_label, **{b: int(round(bucket_values[b])) for b in BUCKETS}})
 
     # Bug-#8a (2026-06-07): Gebuehrenfaktor pro Jahr clampen, damit absurde
@@ -303,7 +318,9 @@ def compound_wealth_path(
         if prev_total <= 0:
             # Totalverlust-Pfad: alle Werte 0
             annual_returns_bps.append(0)
+            exact_returns.append(0.0)
             wealth_path.append((year, 0))
+            exact_path.append((year, 0.0))
             bucket_path.append({"year": year, **{b: 0 for b in BUCKETS}})
             continue
 
@@ -319,6 +336,7 @@ def compound_wealth_path(
         new_total = sum(new_values.values())
         portfolio_ret = (new_total - prev_total) / prev_total
         annual_returns_bps.append(int(round(portfolio_ret * 10000)))
+        exact_returns.append(exact_bps(portfolio_ret))
 
         if rebalance:
             # Reset Bucket-Werte auf Soll-Gewichte des neuen Total-Wealth
@@ -335,12 +353,15 @@ def compound_wealth_path(
 
         total_int = int(round(sum(bucket_values.values())))
         wealth_path.append((year, total_int))
+        exact_path.append((year, float(sum(bucket_values.values()))))
         bucket_path.append({"year": year, **{b: int(round(bucket_values[b])) for b in BUCKETS}})
 
     return {
         "start_year_label": start_label,
         "wealth_path_rappen": wealth_path,
         "annual_returns_bps": annual_returns_bps,
+        "wealth_path_exact": exact_path,
+        "period_returns_exact_bps": exact_returns,
         "bucket_path_rappen": bucket_path,
         "fee_bps_per_year": fee_bps_clamped,
     }
@@ -352,7 +373,7 @@ def compound_wealth_path(
 
 
 def _excess_return_sharpe_x100(
-    returns_bps: Sequence[int], risk_free_bps: Sequence[int], periods_per_year: int,
+    returns_bps: Sequence[float], risk_free_bps: Sequence[float], periods_per_year: int,
 ) -> int | None:
     """BT-05: Sharpe = Mittel(r_t - rf_t) / Std(r_t - rf_t) * sqrt(Perioden p.a.),
     rf_t = risikofreie Rendite derselben Periode. Unter 2 Perioden, bei
@@ -429,10 +450,10 @@ def _risk_free_fields(risk_free_bps: int | float | Sequence[int] | None, periods
 
 
 def compute_metrics(
-    wealth_path_rappen: list[tuple[int, int]],
-    annual_returns_bps: list[int],
+    wealth_path_rappen: list[tuple[int, float]],
+    annual_returns_bps: Sequence[float],
     *,
-    risk_free_bps: int | Sequence[int] | None,
+    risk_free_bps: int | Sequence[float] | None,
 ) -> dict:
     """Klassische Asset-Manager-Backtest-Metriken.
 
@@ -453,12 +474,16 @@ def compute_metrics(
         best_year_label, worst_year_bps, worst_year_label, win_rate_x100,
         total_return_bps, start_value_rappen, end_value_rappen,
         years_count, positive_years, negative_years
+
+    H-306 AUD-BT-01: Pfad und Renditen duerfen (und sollen) die exakten
+    Gleitkommawerte sein (``wealth_path_exact`` / ``period_returns_exact_bps``);
+    gerundet wird erst in den ausgegebenen Kennzahlen.
     """
     if not wealth_path_rappen or not annual_returns_bps:
         return _empty_metrics()
 
-    start_value = int(wealth_path_rappen[0][1])
-    end_value = int(wealth_path_rappen[-1][1])
+    start_value = float(wealth_path_rappen[0][1])
+    end_value = float(wealth_path_rappen[-1][1])
     n_years = len(annual_returns_bps)
 
     # CAGR — Compound Annual Growth Rate
@@ -487,12 +512,12 @@ def compute_metrics(
     )
 
     # Max-Drawdown über den Wealth-Pfad
-    peak = 0
+    peak = 0.0
     max_dd = 0.0
     for _yr, value in wealth_path_rappen:
-        peak = max(peak, int(value))
+        peak = max(peak, float(value))
         if peak > 0:
-            dd = (peak - int(value)) / peak
+            dd = (peak - float(value)) / peak
             if dd > max_dd:
                 max_dd = dd
     max_dd_bps = int(round(max_dd * 10000))
@@ -522,14 +547,14 @@ def compute_metrics(
         "sharpe_x100": sharpe_x100,
         **_risk_free_fields(risk_free_bps, 1),
         "max_drawdown_bps": max_dd_bps,
-        "best_year_bps": int(annual_returns_bps[best_idx]),
+        "best_year_bps": int(round(annual_returns_bps[best_idx])),
         "best_year_label": best_year_label,
-        "worst_year_bps": int(annual_returns_bps[worst_idx]),
+        "worst_year_bps": int(round(annual_returns_bps[worst_idx])),
         "worst_year_label": worst_year_label,
         "win_rate_x100": win_rate_x100,
         "total_return_bps": total_return_bps,
-        "start_value_rappen": start_value,
-        "end_value_rappen": end_value,
+        "start_value_rappen": int(round(start_value)),
+        "end_value_rappen": int(round(end_value)),
         "years_count": n_years,
         "positive_years": positive,
         "negative_years": negative,
@@ -619,7 +644,12 @@ def compound_daily_path(
     wealth_path: list[tuple[float, int]] = [
         (_float_year_label(anchor_date), int(round(sum(bucket_values.values()))))
     ]
+    # H-306 AUD-BT-01: exakter Pfad + exakte Tagesrenditen fuer die Kennzahlen.
+    exact_path: list[tuple[float, float]] = [
+        (_float_year_label(anchor_date), float(sum(bucket_values.values())))
+    ]
     period_returns_bps: list[int] = []
+    exact_returns: list[float] = []
     prev_year = anchor_date.year
     prev_label = _float_year_label(anchor_date)
 
@@ -629,7 +659,9 @@ def compound_daily_path(
         prev_total = sum(bucket_values.values())
         if prev_total <= 0:
             period_returns_bps.append(0)
+            exact_returns.append(0.0)
             wealth_path.append((_float_year_label(d), 0))
+            exact_path.append((_float_year_label(d), 0.0))
             prev_year = d.year
             continue
         label = _float_year_label(d)
@@ -640,13 +672,17 @@ def compound_daily_path(
         }
         new_total = sum(bucket_values.values())
         period_returns_bps.append(int(round((new_total - prev_total) / prev_total * 10000)))
+        exact_returns.append(exact_bps((new_total - prev_total) / prev_total))
         wealth_path.append((label, int(round(new_total))))
+        exact_path.append((label, float(new_total)))
         prev_year = d.year
         prev_label = label
 
     return {
         "wealth_path_rappen": wealth_path,
         "annual_returns_bps": period_returns_bps,
+        "wealth_path_exact": exact_path,
+        "period_returns_exact_bps": exact_returns,
         "fee_bps_per_year": fee_bps_clamped,
     }
 
@@ -658,27 +694,28 @@ YEAR_END_MIN_FRAC = 353 / 365
 
 
 def _calendar_year_returns(
-    wealth_path: list[tuple[float, int]],
-) -> tuple[list[tuple[int, int]], list[dict]]:
+    wealth_path: list[tuple[float, float]],
+) -> tuple[list[tuple[int, float]], list[dict]]:
     """(vollstaendige Jahre [(jahr, rendite_bps)], Teilperioden [{year,
     return_bps, from_label, to_label}]). Basis eines Jahres ist die letzte
-    Beobachtung davor (Ankertag oder Vorjahresende)."""
-    by_year: dict[int, list[tuple[float, int]]] = {}
+    Beobachtung davor (Ankertag oder Vorjahresende). H-306 AUD-BT-01: die
+    Jahresrenditen bleiben exakt (Gleitkomma-bps); gerundet wird in der Ausgabe."""
+    by_year: dict[int, list[tuple[float, float]]] = {}
     for label, value in wealth_path[1:]:
-        by_year.setdefault(int(math.floor(float(label))), []).append((float(label), int(value)))
-    yearly: list[tuple[int, int]] = []
+        by_year.setdefault(int(math.floor(float(label))), []).append((float(label), float(value)))
+    yearly: list[tuple[int, float]] = []
     partial: list[dict] = []
-    prev_label, prev_val = float(wealth_path[0][0]), int(wealth_path[0][1])
+    prev_label, prev_val = float(wealth_path[0][0]), float(wealth_path[0][1])
     for yr in sorted(by_year):
         end_label, end_val = by_year[yr][-1]
         if prev_val > 0:
-            ret = int(round((end_val - prev_val) / prev_val * 10000))
+            ret = exact_bps((end_val - prev_val) / prev_val)
             start_ok = yr - 1 + YEAR_END_MIN_FRAC <= prev_label <= yr + YEAR_START_MAX_FRAC
             end_ok = end_label >= yr + YEAR_END_MIN_FRAC
             if start_ok and end_ok:
                 yearly.append((yr, ret))
             else:
-                partial.append({"year": yr, "return_bps": ret,
+                partial.append({"year": yr, "return_bps": int(round(ret)),
                                 "from_label": round(prev_label, 4), "to_label": round(end_label, 4)})
         prev_label, prev_val = end_label, end_val
     return yearly, partial
@@ -707,10 +744,10 @@ def _daily_annualization_check(
 
 
 def compute_metrics_daily(
-    wealth_path_rappen: list[tuple[float, int]],
-    period_returns_bps: list[int],
+    wealth_path_rappen: list[tuple[float, float]],
+    period_returns_bps: Sequence[float],
     *,
-    risk_free_bps: int | Sequence[int] | None,
+    risk_free_bps: int | Sequence[float] | None,
     periods_per_year: int = DAILY_PERIODS_PER_YEAR,
 ) -> dict:
     """Asset-Manager-Metriken für den täglichen Pfad.
@@ -724,8 +761,8 @@ def compute_metrics_daily(
     if not wealth_path_rappen or not period_returns_bps:
         return _empty_metrics()
 
-    start_value = int(wealth_path_rappen[0][1])
-    end_value = int(wealth_path_rappen[-1][1])
+    start_value = float(wealth_path_rappen[0][1])
+    end_value = float(wealth_path_rappen[-1][1])
     span_years = float(wealth_path_rappen[-1][0]) - float(wealth_path_rappen[0][0])
 
     # CAGR aus Datums-Span
@@ -765,12 +802,12 @@ def compute_metrics_daily(
         )
 
     # Max-Drawdown über täglichen Pfad
-    peak = 0
+    peak = 0.0
     max_dd = 0.0
     for _label, value in wealth_path_rappen:
-        peak = max(peak, int(value))
+        peak = max(peak, float(value))
         if peak > 0:
-            max_dd = max(max_dd, (peak - int(value)) / peak)
+            max_dd = max(max_dd, (peak - float(value)) / peak)
     max_dd_bps = int(round(max_dd * 10000))
 
     # H-294 C294-06: Jahresrenditen nur fuer VOLLSTAENDIG beobachtete
@@ -786,8 +823,8 @@ def compute_metrics_daily(
         negative = sum(1 for _y, r in yearly if r < 0)
         years_count = len(yearly)
         win_rate_x100 = int(round(positive / years_count * 10000))
-        best_year_bps, best_year_label = best[1], best[0]
-        worst_year_bps, worst_year_label = worst[1], worst[0]
+        best_year_bps, best_year_label = int(round(best[1])), best[0]
+        worst_year_bps, worst_year_label = int(round(worst[1])), worst[0]
     else:
         positive = negative = years_count = 0
         win_rate_x100 = None  # C294-03: kein Jahr -> nicht messbar
@@ -808,8 +845,8 @@ def compute_metrics_daily(
         "worst_year_label": worst_year_label,
         "win_rate_x100": win_rate_x100,
         "total_return_bps": total_return_bps,
-        "start_value_rappen": start_value,
-        "end_value_rappen": end_value,
+        "start_value_rappen": int(round(start_value)),
+        "end_value_rappen": int(round(end_value)),
         "years_count": years_count,
         "positive_years": positive,
         "negative_years": negative,
@@ -875,7 +912,10 @@ def _build_daily_path_views(
                 rebalance=rebal, fee_bps_per_year=fee,
             )
             full_wealth = path["wealth_path_rappen"]
-            metrics = compute_metrics_daily(full_wealth, path["annual_returns_bps"], risk_free_bps=risk_free_bps)
+            # H-306 AUD-BT-01: Kennzahlen aus dem exakten Pfad, nicht aus Rappen-/bp-Rundungen.
+            metrics = compute_metrics_daily(
+                path["wealth_path_exact"], path["period_returns_exact_bps"], risk_free_bps=risk_free_bps,
+            )
             drawdown_full = compute_drawdown_path_float(full_wealth)
             views[key] = {
                 "wealth_path_rappen": _downsample_points(full_wealth, MAX_PATH_POINTS, 1),
@@ -1000,13 +1040,13 @@ def _build_path_views(
             "wealth_path_rappen": rebal["wealth_path_rappen"],
             "annual_returns_bps": rebal["annual_returns_bps"],
             "drawdown_path_bps": compute_drawdown_path_bps(rebal["wealth_path_rappen"]),
-            "metrics": compute_metrics(rebal["wealth_path_rappen"], rebal["annual_returns_bps"], risk_free_bps=risk_free_bps),
+            "metrics": compute_metrics(rebal["wealth_path_exact"], rebal["period_returns_exact_bps"], risk_free_bps=risk_free_bps),
         },
         "no_rebalance": {
             "wealth_path_rappen": norebal["wealth_path_rappen"],
             "annual_returns_bps": norebal["annual_returns_bps"],
             "drawdown_path_bps": compute_drawdown_path_bps(norebal["wealth_path_rappen"]),
-            "metrics": compute_metrics(norebal["wealth_path_rappen"], norebal["annual_returns_bps"], risk_free_bps=risk_free_bps),
+            "metrics": compute_metrics(norebal["wealth_path_exact"], norebal["period_returns_exact_bps"], risk_free_bps=risk_free_bps),
         },
     }
     if int(fee_bps_per_year or 0) > 0:
@@ -1017,13 +1057,13 @@ def _build_path_views(
                 "wealth_path_rappen": gross_rebal["wealth_path_rappen"],
                 "annual_returns_bps": gross_rebal["annual_returns_bps"],
                 "drawdown_path_bps": compute_drawdown_path_bps(gross_rebal["wealth_path_rappen"]),
-                "metrics": compute_metrics(gross_rebal["wealth_path_rappen"], gross_rebal["annual_returns_bps"], risk_free_bps=risk_free_bps),
+                "metrics": compute_metrics(gross_rebal["wealth_path_exact"], gross_rebal["period_returns_exact_bps"], risk_free_bps=risk_free_bps),
             },
             "no_rebalance": {
                 "wealth_path_rappen": gross_norebal["wealth_path_rappen"],
                 "annual_returns_bps": gross_norebal["annual_returns_bps"],
                 "drawdown_path_bps": compute_drawdown_path_bps(gross_norebal["wealth_path_rappen"]),
-                "metrics": compute_metrics(gross_norebal["wealth_path_rappen"], gross_norebal["annual_returns_bps"], risk_free_bps=risk_free_bps),
+                "metrics": compute_metrics(gross_norebal["wealth_path_exact"], gross_norebal["period_returns_exact_bps"], risk_free_bps=risk_free_bps),
             },
         }
     return view
@@ -1057,13 +1097,13 @@ def _build_sub_asset_path_views(
             "wealth_path_rappen": rebal["wealth_path_rappen"],
             "annual_returns_bps": rebal["annual_returns_bps"],
             "drawdown_path_bps": compute_drawdown_path_bps(rebal["wealth_path_rappen"]),
-            "metrics": compute_metrics(rebal["wealth_path_rappen"], rebal["annual_returns_bps"], risk_free_bps=risk_free_bps),
+            "metrics": compute_metrics(rebal["wealth_path_exact"], rebal["period_returns_exact_bps"], risk_free_bps=risk_free_bps),
         },
         "no_rebalance": {
             "wealth_path_rappen": norebal["wealth_path_rappen"],
             "annual_returns_bps": norebal["annual_returns_bps"],
             "drawdown_path_bps": compute_drawdown_path_bps(norebal["wealth_path_rappen"]),
-            "metrics": compute_metrics(norebal["wealth_path_rappen"], norebal["annual_returns_bps"], risk_free_bps=risk_free_bps),
+            "metrics": compute_metrics(norebal["wealth_path_exact"], norebal["period_returns_exact_bps"], risk_free_bps=risk_free_bps),
         },
     }
     if int(fee_bps_per_year or 0) > 0:
@@ -1080,13 +1120,13 @@ def _build_sub_asset_path_views(
                 "wealth_path_rappen": gross_rebal["wealth_path_rappen"],
                 "annual_returns_bps": gross_rebal["annual_returns_bps"],
                 "drawdown_path_bps": compute_drawdown_path_bps(gross_rebal["wealth_path_rappen"]),
-                "metrics": compute_metrics(gross_rebal["wealth_path_rappen"], gross_rebal["annual_returns_bps"], risk_free_bps=risk_free_bps),
+                "metrics": compute_metrics(gross_rebal["wealth_path_exact"], gross_rebal["period_returns_exact_bps"], risk_free_bps=risk_free_bps),
             },
             "no_rebalance": {
                 "wealth_path_rappen": gross_norebal["wealth_path_rappen"],
                 "annual_returns_bps": gross_norebal["annual_returns_bps"],
                 "drawdown_path_bps": compute_drawdown_path_bps(gross_norebal["wealth_path_rappen"]),
-                "metrics": compute_metrics(gross_norebal["wealth_path_rappen"], gross_norebal["annual_returns_bps"], risk_free_bps=risk_free_bps),
+                "metrics": compute_metrics(gross_norebal["wealth_path_exact"], gross_norebal["period_returns_exact_bps"], risk_free_bps=risk_free_bps),
             },
         }
     return view
@@ -1362,7 +1402,7 @@ def _run_strategy_backtest(
             )
         if anchor is not None and daily_series:
             daily_years = sorted({anchor.year, *(d.year for d, _r in daily_series)})
-            risk_free_bps = [int(r.get("liquidity", 0) or 0) for _d, r in daily_series]
+            risk_free_bps = [float(r.get("liquidity", 0.0) or 0.0) for _d, r in daily_series]
             risk_free_mean_bps = int(round(sum(risk_free_bps) / len(risk_free_bps) * DAILY_PERIODS_PER_YEAR))
             benchmark_norm = _normalize_benchmark_weights(benchmark_weights_bps)
             result = {
@@ -1492,7 +1532,7 @@ def _run_strategy_backtest(
             mandate, exc, warnings=warnings, resolution_used="annual",
             reference_currency=ref, available_years=available_years_all,
         )
-    risk_free_bps = [int(r["liquidity"]) for _y, r in years_data]
+    risk_free_bps = [float(r["liquidity"]) for _y, r in years_data]
     risk_free_mean_bps = int(round(sum(risk_free_bps) / len(risk_free_bps)))
     # C297-05: modellierter Zinsertrag wird ausgewiesen, nie als Gesamtrendite.
     bm_weights = _normalize_benchmark_weights(benchmark_weights_bps) or {}
@@ -2036,7 +2076,9 @@ def required_notices_for_result(result: Mapping[str, Any], *, currency: str) -> 
 # v3 (22.12.): + Kostenbasis (fee_basis/benchmark_fee_basis, Vertrag mit der
 # Engine H-292 BT-02/D2) -- neues Format, neue Kennung.
 BACKTEST_INPUT_EVIDENCE_KIND = "ares.backtest.input.v3"
-BACKTEST_METHOD_VERSION = "ares.backtest.method.2026-12-21"
+# H-306 AUD-BT-01 (22.12.): Renditen/Pfade ohne bp-Rundung bis zur Kennzahl --
+# gleiche Eingaben ergeben andere (genaue) Kennzahlen, daher neue Methodenversion.
+BACKTEST_METHOD_VERSION = "ares.backtest.method.2026-12-22"
 BACKTEST_INPUT_EVIDENCE_HASH_SCHEME = SCHEME_V1_STR_DEFAULT  # Inventar: test_core_evidence_byte_equality
 
 # Spalten, die das Daten-Schema-Paket (H-292 BT-01/BT-12) ergaenzt; vorher
