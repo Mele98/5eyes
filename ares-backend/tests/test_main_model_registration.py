@@ -330,7 +330,10 @@ GOLDEN_SORTED_TABLES_SHA256 = "5c769a82622836c612237d06743ad813177ea0059ff1bc68e
 # (Feld-Diff: 145 hinzugefuegte, 0 entfernte Zeilen).
 # Merge Vier-Augen + B7 + B6: B6-Routen zusaetzlich zum Merge-Pin von B7.
 # Merge Vier-Augen + B8: wie B6-Merge-Pin.
-GOLDEN_OPENAPI_SHA256 = "9d58faa58a60d2116563f9cd4fdee6d58b6bb5fe0373580c656038a615c34918"
+# H-299 P3: POST /clients/{client_id}/cashflows-derived/adjust (neue Schemas
+# DerivedCashflowAdjustRequest/-Response) und Query include_adjusted an
+# GET /clients/{client_id}/cashflows-derived; kein bestehendes Feld entfernt.
+GOLDEN_OPENAPI_SHA256 = "2f5f8c8d15225aaccfa26d22e37f7a75cff4851a8108bba0328185d41c07de5d"
 
 _PROBE = """
 import hashlib, json

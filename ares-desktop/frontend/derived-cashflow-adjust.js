@@ -50,7 +50,7 @@
     return String(first && first.nodeType === 3 ? first.nodeValue : name.textContent || '').trim();
   }
   function tag(text, title) {
-    var t = el('span', text, 'font-size:10px;background:rgba(201,168,76,0.18);color:var(--g4);border-radius:3px;'
+    var t = el('span', text, 'font-size:12px;background:rgba(201,168,76,0.18);color:var(--g4);border-radius:3px;'
       + 'padding:1px 4px;margin-left:4px;letter-spacing:0.04em;vertical-align:middle');
     t.className = 'cf-adjusted-tag';
     if (title) t.title = title;

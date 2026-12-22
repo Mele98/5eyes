@@ -505,7 +505,9 @@ def _cached_risk_capacity_plausibility(db: Session, mandate: Mandate) -> Any:
         return compact_view(evaluate_for_assessment(
             db, mandate, _cached_current_ra_is_current(db, mandate),
             preloaded_rows={
-                "cashflows": _cached_active_cashflows(db, str(mandate.client_id)),
+                # inkl. ausgeschlossener Zeilen: die Pruefung filtert is_included
+                # selbst und braucht sie fuer die Anpassungen (H-299 P3).
+                "cashflows": _cached_active_cashflow_rows(db, str(mandate.client_id)),
                 "goals": _cached_active_goals(db, mandate),
             },
         ))
@@ -514,19 +516,29 @@ def _cached_risk_capacity_plausibility(db: Session, mandate: Mandate) -> Any:
     )
 
 
-def _cached_active_cashflows(db: Session, client_id: str) -> list[Any]:
-    """U-18: einmal pro compute() statt 2x (Sektionen 4, 4-Header)."""
-    from models.wealth import Cashflow
+def _cached_active_cashflow_rows(db: Session, client_id: str) -> list[Any]:
+    """Aktive Cashflow-Zeilen inkl. voruebergehend ausgeschlossener (eine
+    Abfrage). H-299 P3: auch eine ausgeschlossene uebernommene Zeile ersetzt
+    den automatischen Vorschlag."""
     def _factory():
         return (
             db.query(Cashflow)
             .filter(
                 Cashflow.client_id == client_id,
                 Cashflow.is_active == 1,
-                Cashflow.is_included == 1,
             )
             .all()
         )
+    return _aggregator_cache_get(db, ("active_cashflow_rows", client_id), _factory)
+
+
+def _cached_active_cashflows(db: Session, client_id: str) -> list[Any]:
+    """U-18: einmal pro compute() statt 2x (Sektionen 4, 4-Header)."""
+    def _factory():
+        return [
+            cf for cf in _cached_active_cashflow_rows(db, client_id)
+            if getattr(cf, "is_included", None) == 1
+        ]
     return _aggregator_cache_get(db, ("active_cashflows", client_id), _factory)
 
 
@@ -4657,12 +4669,7 @@ def _recompute_reserve_reasoning(
         # H-299 P3: uebernommene Posten zaehlen als Zeile (auch ausgeschlossen
         # ersetzen sie den Vorschlag), nicht zusaetzlich abgeleitet.
         + derive_wealth_cashflows(positions, adjusted_ids=adjusted_derived_ids(
-            db.query(Cashflow).filter(
-                Cashflow.client_id == mandate.client_id,
-                Cashflow.deleted_at.is_(None),
-                Cashflow.is_active == 1,
-                Cashflow.id.like("auto.%"),
-            ).all()
+            _cached_active_cashflow_rows(db, str(mandate.client_id))
         ))
         + derive_tax_cashflow(mandate, total_wealth_rappen)
     )

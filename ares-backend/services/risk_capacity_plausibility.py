@@ -1129,16 +1129,9 @@ def load_recorded_financials(db, mandate, *, today: date | None = None) -> Recor
         and _included(cf)
     ]
     # H-299 P3: uebernommene Posten zaehlen als Zeile, nicht zusaetzlich
-    # abgeleitet -- direkt aus der DB, denn die vorgeladenen Zeilen enthalten
-    # ausgeschlossene Anpassungen nicht (die ersetzen den Vorschlag trotzdem).
-    adjusted_rows = db.query(Cashflow).filter(
-        Cashflow.client_id == mandate.client_id,
-        Cashflow.deleted_at.is_(None),
-        Cashflow.is_active == 1,
-        Cashflow.id.like("auto.%"),
-    ).all()
+    # abgeleitet (auch ausgeschlossene; cashflow_rows enthaelt sie).
     cashflows = list(cashflows) + list(derive_wealth_cashflows(
-        positions, adjusted_ids=adjusted_derived_ids(adjusted_rows),
+        positions, adjusted_ids=adjusted_derived_ids(cashflow_rows),
     ))
     window_end_obl = _add_months(today, int(THRESHOLDS["obligation_forward_window_months"]))
     segments = _forward_segments(today, window_end_obl)

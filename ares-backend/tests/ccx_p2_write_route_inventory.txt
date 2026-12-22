@@ -7,6 +7,7 @@ routers/allocation.py::create_optimizer_policy -> HouseMatrix,OptimizerPolicy
 routers/allocation.py::replace_house_matrix_rows -> HouseMatrix,OptimizerPolicy
 routers/allocation.py::update_cma -> CapitalMarketAssumption
 routers/clients.py::add_opt_history -> Client
+routers/clients.py::adjust_derived_cashflow -> Cashflow
 routers/clients.py::create_client -> Client
 routers/clients.py::delete_client -> Client
 routers/clients.py::update_client -> Client

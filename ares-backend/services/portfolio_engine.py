@@ -2246,8 +2246,7 @@ def _load_allocation_inputs(
     # Miet-/Zinserträge) auch in die Engine-Projektion/Reserve einspeisen, damit
     # Strategie-Verzehr und Cashflow-Ansicht 1:1 dieselben Posten sehen.
     # Roadmap #39 (2026-08-07): optional geschaetzte Vermoegenssteuer dito.
-    # H-299 P3: uebernommene Posten zaehlen als Zeile, nicht zusaetzlich abgeleitet.
-    _adjusted_ids = adjusted_derived_ids(cashflow_rows)
+    _adjusted_ids = adjusted_derived_ids(cashflow_rows)  # H-299 P3: Anpassung zaehlt als Zeile
     derived_wealth_cashflows = derive_wealth_cashflows(require_mortgage_interest_rates(all_positions), adjusted_ids=_adjusted_ids)
     derived_tax_cashflows = derive_tax_cashflow(mandate, total_wealth_rappen)
     cashflows = (
@@ -5575,8 +5574,7 @@ def build_target_payload_from_allocation(
     # (inkonsistent zu _load_allocation_inputs). Reserve/Empfehlung sehen damit
     # dieselben Cashflows wie Cashflow-Ansicht und Engine-Projektion.
     # Roadmap #39 (2026-08-07): optional geschaetzte Vermoegenssteuer dito.
-    # H-299 P3: uebernommene Posten zaehlen als Zeile, nicht zusaetzlich abgeleitet.
-    _adjusted_ids = adjusted_derived_ids(cashflow_rows)
+    _adjusted_ids = adjusted_derived_ids(cashflow_rows)  # H-299 P3: Anpassung zaehlt als Zeile
     rebuild_derived_wealth_cashflows = derive_wealth_cashflows(all_positions, adjusted_ids=_adjusted_ids)
     rebuild_derived_tax_cashflows = derive_tax_cashflow(mandate, total_wealth_rappen)
     cashflows = (
