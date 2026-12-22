@@ -4193,7 +4193,7 @@ function downloadBacktestPdf(){
       qs.push('benchmark_liquidity_bps=' + (v.lq * 100));
     }
   }
-  // Bug-#8a UI: Fees auch im PDF (Backend rendert Brutto/Netto-Block)
+  // Bug-#8a: Fees auch im PDF
   var fees = btReadFeeBps();
   if(fees.strategy > 0) qs.push('strategy_fee_bps=' + fees.strategy);
   if(fees.benchmark > 0) qs.push('benchmark_fee_bps=' + fees.benchmark);

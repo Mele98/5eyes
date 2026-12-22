@@ -432,7 +432,8 @@ def _returns(db, year, source, *, sub=None):
 
     for asset_class in (BUCKETS if sub is None else ("Aktien",)):
         db.add(AssetClassAnnualReturn(id=str(uuid.uuid4()), year=year, asset_class=asset_class, return_bps=300,
-                                      sub_asset_class=sub, source=source, created_at=STAMP, updated_at=STAMP))
+                                      sub_asset_class=sub, source=source, return_currency="CHF",
+                                      return_basis="TR", created_at=STAMP, updated_at=STAMP))
     db.commit()
 
 
@@ -471,13 +472,13 @@ def test_production_sub_asset_benchmark_never_uses_seed_returns(session_factory)
         db.commit()
         for year in (2021, 2022):
             _returns(db, year, "test-freigabe")
-            _returns(db, year, "seed", sub="equities_ch")
+            _returns(db, year, "seed", sub="Aktien_CH_Large")
         assert sorted(load_sub_asset_annual_returns_matrix(db, production_mode=False)) == [2021, 2022]
         assert load_sub_asset_annual_returns_matrix(db, production_mode=True) == {}
 
         def benchmark_missing(production):
             result = run_strategy_backtest(db, _mandate(db, mid), production_mode=production,
-                                           benchmark_sub_weights_bps={"equities_ch": 10000})
+                                           benchmark_sub_weights_bps={"Aktien_CH_Large": 10000})
             return any("Sub-Asset-Benchmark konnte nicht" in w for w in result["warnings"])
 
         assert benchmark_missing(False) is False

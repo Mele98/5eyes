@@ -121,9 +121,14 @@ def make_backtest_metrics_table(
     # K-25a: verwendeter risikofreier Satz (Liquiditaetsrendite der wirksamen
     # Kapitalmarktannahmen) im Zeilentitel; ohne Satz keine Sharpe-Ratio.
     risk_free_bps = soll_metrics.get("risk_free_bps")
+    # [INT] K-25a x H-292 BT-05: im Backtest ist der Satz das Mittel der
+    # historischen Liquiditaetsrendite derselben Periode, nicht die CMA.
+    historical = soll_metrics.get("risk_free_basis") == "historical_liquidity_same_period"
     add_row("Sharpe-Ratio" if risk_free_bps is None else (
-                f"Sharpe-Ratio (risikofrei {format_bps_as_pct(int(risk_free_bps), decimals=2)}, "
-                "Liquiditätsrendite der Kapitalmarktannahmen)"),
+                f"Sharpe-Ratio (risikofrei {'Ø ' if historical else ''}"
+                f"{format_bps_as_pct(int(risk_free_bps), decimals=2)}, "
+                + ("historische Liquiditätsrendite derselben Periode)" if historical
+                   else "Liquiditätsrendite der Kapitalmarktannahmen)")),
             measured("sharpe_x100", lambda v, m: format_minor_number(v, decimals=2)))
     # H-294: Drawdown auf Jahresendwerten heisst «Jahresend-Drawdown».
     add_row(drawdown_label,
