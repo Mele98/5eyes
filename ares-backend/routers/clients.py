@@ -8,6 +8,7 @@ from sqlalchemy import func, text
 from sqlalchemy.exc import IntegrityError
 from datetime import datetime, timezone
 import json
+from types import SimpleNamespace
 from core.evidence import SCHEME_V1, evidence_hash
 from database import get_db, new_uuid
 from models.users import User
@@ -34,7 +35,7 @@ from schemas.clients import (
     KycSecondApprovalDecisionResponse,
     ClientTaxResidencyCreate, ClientTaxResidencyResponse,
     WealthSummaryResponse, CashflowSummaryResponse,
-    CashflowYearRow, CashflowProjectionResponse,
+    CashflowYearRow, CashflowProjectionResponse, LifeExpectancyPreviewResponse,
     DerivedCashflowAdjustRequest, DerivedCashflowAdjustResponse,
 )
 from services.auth import (
@@ -59,7 +60,7 @@ from services.audit import KYC_REVIEW_BLOCK_AUDIT_FIELD, kyc_review_block_audit_
 from services import client_portal_access as portal_access
 from services.cashflow_timeline import totals_for_year
 from services.data_classification import enforce_data_classification
-from services.planning_horizon import life_expectancy_year_for
+from services.planning_horizon import LifeExpectancyUnavailableError, life_expectancy_basis_for, life_expectancy_year_for
 from services.quota import assert_within_quota
 from services.recommendation_release_gate import (
     KYC_REVIEW_DUE_EXCEEDS_POLICY,
@@ -176,6 +177,29 @@ def create_client(
         raise HTTPException(status_code=409, detail="Kundennummer bereits vergeben")
     db.refresh(client)
     return client
+
+
+@router.get("/life-expectancy-preview", response_model=LifeExpectancyPreviewResponse)
+def life_expectancy_preview(
+    date_of_birth: Optional[str] = Query(default=None, max_length=10),
+    salutation: Optional[str] = Query(default=None, max_length=40),
+    partner_date_of_birth: Optional[str] = Query(default=None, max_length=10),
+    partner_salutation: Optional[str] = Query(default=None, max_length=40),
+    current_user: User = Depends(get_current_user),
+):
+    """H-299 (Owner-Frage Q7): der Stammdaten-Dialog schlaegt den Mandats-
+    horizont aus noch nicht gespeicherten Eingaben vor. Statt einer eigenen
+    Browser-Formel (Geburtsjahr + 83/85) rechnet dieselbe Quelle wie die
+    Engine (BFS-Sterbetafel bedingt auf das heutige Alter). Reine Rechnung,
+    liest und schreibt keine Kundendaten."""
+    person = SimpleNamespace(
+        date_of_birth=date_of_birth, salutation=salutation,
+        partner_date_of_birth=partner_date_of_birth, partner_salutation=partner_salutation,
+    )
+    try:
+        return LifeExpectancyPreviewResponse(year=life_expectancy_year_for(client=person))
+    except LifeExpectancyUnavailableError as exc:
+        return LifeExpectancyPreviewResponse(reason_code=exc.reason_code, note=str(exc))
 
 
 @router.get("/{client_id}", response_model=ClientResponse)
@@ -1606,9 +1630,28 @@ def adjust_derived_cashflow(
     return {"id": cf.id, "derived_id": derived_id}
 
 
+def _projection_life_expectancy(
+    client: Client, db: Session, mandate_id: str | None = None,
+) -> tuple[int | None, str | None, str | None, dict | None]:
+    """H-299: Lebensende-Jahr aus der EINEN Quelle (BFS-Sterbetafel, wie die
+    Engine) fuer das angefragte Mandat, sonst das juengste aktive Mandat bzw.
+    nur den Kunden. Rueckgabe (Jahr, reason_code, Hinweis); ist keine Tafel
+    anwendbar, bleibt das Jahr leer und der Grund wird ausgewiesen -- kein
+    still angenommenes Geburtsjahr + 83/85."""
+    query = db.query(Mandate).filter(Mandate.client_id == client.id, Mandate.deleted_at.is_(None))
+    if mandate_id:
+        query = query.filter(Mandate.id == mandate_id)
+    mandate = query.order_by(Mandate.created_at.desc()).first()
+    try:
+        basis = life_expectancy_basis_for(client=client, mandate=mandate)
+    except LifeExpectancyUnavailableError as exc:
+        return None, exc.reason_code, str(exc), None
+    return (basis or {}).get("year"), None, None, basis
+
+
 def _derive_cashflow_projection_horizon(
     client: Client, db: Session, *, cashflows: list | None = None,
-    default_years: int = 40, cap: int = 60,
+    default_years: int = 40, cap: int = 60, life_year: int | None = None,
 ) -> int:
     """Cashflow-/Vermoegensverzehr-Projektions-Horizont aus den Stammdaten.
 
@@ -1623,12 +1666,12 @@ def _derive_cashflow_projection_horizon(
         AHV/Verzehr bis 2060), sonst wird der Verzehr abgeschnitten;
       - ``client.investment_horizon_end`` (explizites Stammdatum);
       - manuell gesetztem ``Mandate.life_expectancy_year``;
-      - sonst Geburtsjahr +83 (Herr) bzw. +85 (sonstige/unbekannt);
-      - bei Paaren dem spaeteren der beiden Lebenserwartungsjahre.
+      - sonst ``life_year`` aus _projection_life_expectancy (H-299: BFS-
+        Sterbetafel bedingt auf das heutige Alter, Paar = laenger lebende
+        Person; vorher flach Geburtsjahr +83/+85).
     Fallback ``default_years``.
     """
     from datetime import date as _date
-    from models.mandates import Mandate
 
     today_year = _date.today().year
 
@@ -1654,16 +1697,6 @@ def _derive_cashflow_projection_horizon(
     if horizon_end:
         end_years.append(horizon_end)
 
-    mandate = (
-        db.query(Mandate)
-        .filter(Mandate.client_id == client.id, Mandate.deleted_at.is_(None))
-        .order_by(Mandate.created_at.desc())
-        .first()
-    )
-    if mandate is not None:
-        life_year = life_expectancy_year_for(client=client, mandate=mandate)
-    else:
-        life_year = life_expectancy_year_for(client=client)
     if life_year:
         end_years.append(life_year)
 
@@ -1709,10 +1742,11 @@ def cashflow_projection(
     # den Stammdaten + erfassten Cashflows bis zum Lebensende abgeleitet (statt
     # hartes Default 40), damit der Vermoegensverzehr nach der Pensionierung
     # vollstaendig sichtbar ist (alle Cashflows abgedeckt).
+    life_year, life_reason, life_note, life_basis = _projection_life_expectancy(client, db, mandate_id)
     effective_horizon = (
         int(horizon_years)
         if horizon_years is not None
-        else _derive_cashflow_projection_horizon(client, db, cashflows=cashflows)
+        else _derive_cashflow_projection_horizon(client, db, cashflows=cashflows, life_year=life_year)
     )
     # 2026-06-14: abgeleitete Vermögens-Cashflows in die Projektion einbeziehen
     # (nach Horizont-Ableitung, damit der Horizont weiterhin aus den erfassten
@@ -1924,6 +1958,10 @@ def cashflow_projection(
         pension_transfers=list(pension_view.transfers),
         pension_ledger_hash=pension_view.ledger_hash,
         amount_currency=target_currency,
+        life_expectancy_year=life_year,
+        life_expectancy_reason_code=life_reason,
+        life_expectancy_note=life_note or (life_basis or {}).get("text"),
+        life_expectancy_basis=life_basis,
     )
 
 

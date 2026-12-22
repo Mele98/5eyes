@@ -5566,6 +5566,50 @@
             "title": "Client Id",
             "type": "string"
           },
+          "life_expectancy_basis": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Life Expectancy Basis"
+          },
+          "life_expectancy_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Life Expectancy Note"
+          },
+          "life_expectancy_reason_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Life Expectancy Reason Code"
+          },
+          "life_expectancy_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Life Expectancy Year"
+          },
           "pension_ledger_hash": {
             "anyOf": [
               {
@@ -14252,6 +14296,46 @@
           "review_date"
         ],
         "title": "LegalHoldProposal",
+        "type": "object"
+      },
+      "LifeExpectancyPreviewResponse": {
+        "description": "H-299: Lebensende-Jahr aus der EINEN Quelle (BFS-Sterbetafel) fuer\nnoch nicht gespeicherte Stammdaten (Vorschlag Mandatshorizont).",
+        "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Code"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "title": "LifeExpectancyPreviewResponse",
         "type": "object"
       },
       "LiveRebalancingBucketResponse": {
@@ -38841,6 +38925,113 @@
           }
         ],
         "summary": "Create Client",
+        "tags": [
+          "Kunden"
+        ]
+      }
+    },
+    "/clients/life-expectancy-preview": {
+      "get": {
+        "description": "H-299 (Owner-Frage Q7): der Stammdaten-Dialog schlaegt den Mandats-\nhorizont aus noch nicht gespeicherten Eingaben vor. Statt einer eigenen\nBrowser-Formel (Geburtsjahr + 83/85) rechnet dieselbe Quelle wie die\nEngine (BFS-Sterbetafel bedingt auf das heutige Alter). Reine Rechnung,\nliest und schreibt keine Kundendaten.",
+        "operationId": "life_expectancy_preview_clients_life_expectancy_preview_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "date_of_birth",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 10,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date Of Birth"
+            }
+          },
+          {
+            "in": "query",
+            "name": "salutation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 40,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Salutation"
+            }
+          },
+          {
+            "in": "query",
+            "name": "partner_date_of_birth",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 10,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Partner Date Of Birth"
+            }
+          },
+          {
+            "in": "query",
+            "name": "partner_salutation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 40,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Partner Salutation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LifeExpectancyPreviewResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Life Expectancy Preview",
         "tags": [
           "Kunden"
         ]

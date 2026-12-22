@@ -5256,47 +5256,23 @@ function isoDateString(value){
 function todayIsoDateString(){
   return isoDateString(new Date());
 }
-// LEBENSERWARTUNG-01-Fix (2026-10-07, Rubrik-1-Stammdaten-Audit): diese (Details: Git-Historie)
-function horizonLifeExpectancyAge(salutation){
-  var normalized=String(salutation||'').trim().toLowerCase();
-  return normalized==='herr'?83:85;
-}
+// H-299: Lebensende aus EINER Quelle (Backend, BFS-Sterbetafel wie die Engine), keine Browser-Formel.
+var lifeExpectancyPreviewCache={};
 function deriveSuggestedMandateHorizonFromSource(source){
   var data=source||{};
   var household=normalizeHouseholdValue(data.household_type||data.household||'Einzelperson');
-  var people=[];
-  function pushPerson(role,salutation,dob){
-    var birth=parseGoalDateForRisk(dob);
-    if(!birth)return;
-    var expectancyAge=horizonLifeExpectancyAge(salutation);
-    people.push({
-      role:role,
-      salutation:String(salutation||'').trim(),
-      expectancyAge:expectancyAge,
-      birthDate:birth,
-      endDate:new Date(birth.getFullYear()+expectancyAge,birth.getMonth(),birth.getDate())
-    });
+  var couple=household==='Paar'||household==='Familie';
+  var q={date_of_birth:data.date_of_birth||'',salutation:data.salutation||'',partner_date_of_birth:couple?(data.partner_date_of_birth||''):'',partner_salutation:couple?(data.partner_salutation||''):''};
+  if(!q.date_of_birth&&!q.partner_date_of_birth)return null;
+  var key=Object.keys(q).map(function(k){return k+'='+encodeURIComponent(String(q[k]).slice(0,10));}).join('&');
+  var hit=lifeExpectancyPreviewCache[key];
+  if(hit===undefined){
+    lifeExpectancyPreviewCache[key]=null;
+    try{API.get('/clients/life-expectancy-preview?'+key).then(function(r){lifeExpectancyPreviewCache[key]=r||{};try{syncStammdatenSuggestedHorizon(false);applyGoalDerivedRiskHorizon(false);}catch(e){}},function(){delete lifeExpectancyPreviewCache[key];});}catch(e){delete lifeExpectancyPreviewCache[key];}
   }
-  pushPerson('main',data.salutation,data.date_of_birth);
-  if(household==='Paar'||household==='Familie'){
-    pushPerson('partner',data.partner_salutation,data.partner_date_of_birth);
-  }
-  if(!people.length)return null;
-  people.sort(function(a,b){return a.endDate.getTime()-b.endDate.getTime();});
-  var chosen=people[people.length-1];
-  var start=todayIsoDateString();
-  var end=isoDateString(chosen.endDate);
-  var years=mandateHorizonYearsBetween(start,end);
-  var basis=chosen.salutation==='Herr'
-    ? 'Mann bis Alter 83'
-    : (chosen.salutation==='Frau' ? 'Frau bis Alter 85' : 'Person bis Alter '+String(chosen.expectancyAge));
-  return {
-    start:start,
-    end:end,
-    years:years,
-    label:formatRiskDateLabel(start)+' bis '+formatRiskDateLabel(end),
-    basis:basis
-  };
+  if(!hit||!hit.year)return null;
+  var start=todayIsoDateString(),end=hit.year+'-12-31';
+  return {start:start,end:end,years:mandateHorizonYearsBetween(start,end),label:formatRiskDateLabel(start)+' bis '+formatRiskDateLabel(end),basis:'Ende '+hit.year+' (Lebenserwartung BFS-Sterbetafel)'};
 }
 function currentMandateHorizonRange(){
   var source=currentPersona||{};
@@ -9122,38 +9098,15 @@ function saveIstHorizonOverride(years){
     }
   } catch(e) { /* ignore quota / private mode */ }
 }
-// 2026-06-15: Lebenserwartung nach Kunden-Vorgabe = Geburtsjahr + 83 (Mann) /
-// + 85 (Frau). Bestimmt den Projektions-/X-Achsen-Horizont aller Verlaufscharts
-// (Verzehr UND SOLL/IST-Vergleich), damit die Achse bis ans Lebensende läuft.
+// H-299: Lebensende-Jahr liefert das Backend mit der Cashflow-Projektion (BFS-Sterbetafel,
+// dieselbe Quelle wie Engine/MC); ohne Berater-Override leitet das Backend den Horizont ab.
 function _lifeExpectancyEndYear(){
-  if(typeof currentPersona==='undefined'||!currentPersona)return null;
-  function endFor(dob,sal){
-    var by=parseInt(String(dob||'').slice(0,4),10);
-    if(!isFinite(by)||by<1900)return null;
-    // Männer (Anrede "Herr") -> +83, sonst (Frau/unbekannt, konservativ) -> +85.
-    var isMale=String(sal||'').toLowerCase().indexOf('herr')>=0;
-    return by+(isMale?83:85);
-  }
-  var ends=[];
-  var a=endFor(currentPersona.date_of_birth,currentPersona.salutation); if(a)ends.push(a);
-  var b=endFor(currentPersona.partner_date_of_birth,currentPersona.partner_salutation); if(b)ends.push(b);
-  // Haushalt: längste Lebenserwartung (Verzehr bis beide Personen weg).
-  return ends.length?arrMax(ends):null;
-}
-function _lifeExpectancyHorizonYears(){
-  var ey=_lifeExpectancyEndYear();
-  if(!ey)return null;
-  var yrs=ey-(new Date()).getFullYear()+1; // inkl. Zieljahr
-  if(yrs<3)return null;
-  return Math.max(3,Math.min(80,yrs));
+  var p=typeof currentCashflowProjection!=='undefined'?currentCashflowProjection:null;
+  return p&&p.life_expectancy_year?Number(p.life_expectancy_year):null;
 }
 function effectiveCashflowProjectionHorizon(){
-  // Berater-Override hat Vorrang; sonst Lebenserwartung (Geburt + 83/85); erst
-  // wenn auch das fehlt -> null (Backend leitet aus Stammdaten ab).
   var ov = loadIstHorizonOverride();
-  if(ov && ov > 0) return ov;
-  var life = _lifeExpectancyHorizonYears();
-  return life && life > 0 ? life : null;
+  return ov && ov > 0 ? ov : null;
 }
 // Indexierungs-Schalter (2026-07-19, wie Referenzmethodik): globaler Zustand. Default AN
 // (= heutiges CF-Verhalten: inflation-linked Cashflows werden aufgezinst).
@@ -9236,6 +9189,7 @@ function updateHorizonEffectiveLabel(){
   var yrs = rows.length;  // Anzahl Projektionsjahre (inkl. Startjahr)
   var isAuto = !loadIstHorizonOverride();
   el.textContent = endY ? ('= bis ' + endY + ' (' + yrs + ' J.)' + (isAuto ? ' · auto' : '')) : '';
+  el.title = isAuto ? String(currentCashflowProjection.life_expectancy_note || '') : '';  // H300-03: Horizontdatensatz
 }
 async function applyIstHorizonOverride(yearsRaw){
   // Speichern (oder loeschen wenn leer/auto) + Cashflow-Projection neu laden +
@@ -11240,16 +11194,7 @@ function toggleCashflowIncluded(input,cid){
   if(row)row.classList.toggle('is-excluded',!included);
   if(isDemo)return;
   if(!activeCid){console.error('toggleCashflowIncluded PUT skipped: no active client id');return;}
-  // RACE-FIX (2026-10-08, Nutzer-Meldung "kann nicht sauber ein-/ausschalten"):
-  // waehrend PUT+Refresh laufen (refreshCashflowsUI macht mehrere sequentielle
-  // API-Calls + Chart-Rebuild, kann spuerbar dauern) wird der Switch disabled,
-  // damit ein zweiter, ungeduldiger Klick in dieser Zeit NICHT den gerade
-  // gesendeten Toggle wieder rueckgaengig macht -- genau dieses Muster (zwei
-  // PUTs <1s auseinander, die sich gegenseitig aufheben) wurde live in den
-  // Backend-Logs beobachtet. Erfolgsfall: refreshCashflowsUI ersetzt die
-  // ganze Zeile inkl. Input durch ein frisches, automatisch enabled Element
-  // -- kein explizites Re-Enable noetig. Fehlerfall: dasselbe Input bleibt
-  // bestehen, muss explizit wieder enabled werden.
+  // RACE-FIX (2026-10-08): Switch waehrend PUT+Refresh disabled; Fehlerfall re-enable (Details: Git-Historie).
   input.disabled=true;
   API.put('/clients/'+activeCid+'/cashflows/'+cfId,{is_included:included})
     .then(function(){

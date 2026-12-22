@@ -194,14 +194,18 @@ def _make_client_full(session_factory, advisor_id: str, **fields) -> str:
 
 
 def test_horizon_derives_to_life_end_from_birthdate(session_factory, auth_client, advisor_user):
-    """Ohne Override: unbekannte Anrede nutzt konservativ Geburtsjahr +85."""
+    """Ohne Override, unbekannte Anrede: H-299 -- keine still angenommene
+    Konstante (frueher Geburtsjahr +85 = 2055), sondern typisierter Grund;
+    ohne weitere Quelle greift das Default 40."""
     cid = _make_client_full(
         session_factory,
         advisor_user.id,
         date_of_birth="1970-05-01",
     )
-    rows = auth_client.get(f"/clients/{cid}/cashflow-projection").json()["years"]
-    assert rows[-1]["year"] == 2055
+    body = auth_client.get(f"/clients/{cid}/cashflow-projection").json()
+    assert body["life_expectancy_year"] is None
+    assert body["life_expectancy_reason_code"] == "LIFE_EXPECTANCY_SEX_UNKNOWN"
+    assert len(body["years"]) == 40
 
 
 def test_horizon_for_couple_uses_later_calendar_life_expectancy(
@@ -216,9 +220,22 @@ def test_horizon_for_couple_uses_later_calendar_life_expectancy(
         partner_salutation="Frau",
         household_type="Paar",
     )
-    rows = auth_client.get(f"/clients/{cid}/cashflow-projection").json()["years"]
-    # Mann: 2043, Frau: 2040. Der Haushalt wird nicht 2040 abgeschnitten.
-    assert rows[-1]["year"] == 2043
+    from types import SimpleNamespace
+
+    from services.mortality.horizon import planning_life_expectancy_year
+
+    body = auth_client.get(f"/clients/{cid}/cashflow-projection").json()
+    # H-299: BFS-Sterbetafel bedingt auf das heutige Alter (frueher flach
+    # Mann 2043 / Frau 2040). Der Haushalt laeuft bis zur laenger lebenden Person.
+    person = SimpleNamespace(date_of_birth="1960-03-20", salutation="Herr",
+                             partner_date_of_birth=None, partner_salutation=None)
+    partner = SimpleNamespace(date_of_birth="1955-04-10", salutation="Frau",
+                              partner_date_of_birth=None, partner_salutation=None)
+    expected = max(planning_life_expectancy_year(client=person),
+                   planning_life_expectancy_year(client=partner))
+    assert expected > 2043
+    assert body["life_expectancy_year"] == expected
+    assert body["years"][-1]["year"] == expected
 
 
 def test_horizon_uses_investment_horizon_end_without_birthdate(session_factory, auth_client, advisor_user):

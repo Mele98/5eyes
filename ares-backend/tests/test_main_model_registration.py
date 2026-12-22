@@ -386,6 +386,13 @@ GOLDEN_SORTED_TABLES_SHA256 = "1aa3070fdd59b3dbac68f06a07661fa3ada826b6b654cb86f
 # H-299 P3: POST /clients/{client_id}/cashflows-derived/adjust (neue Schemas
 # DerivedCashflowAdjustRequest/-Response) und Query include_adjusted an
 # GET /clients/{client_id}/cashflows-derived; kein bestehendes Feld entfernt.
+# H-299 (Owner-Frage Q7): neue Route GET /clients/life-expectancy-preview samt
+# Schema LifeExpectancyPreviewResponse; CashflowProjectionResponse + drei
+# optionale Felder life_expectancy_year/_reason_code/_note (Default None); kein
+# bestehendes Feld geaendert (Feld-Diff api/openapi.json: 180 hinzugefuegte,
+# 0 entfernte Zeilen, export_openapi.py; TS-Typen per gen-api-types).
+# H300-03: + CashflowProjectionResponse.life_expectancy_basis (optional);
+# Feld-Diff gegen 53792250 gesamt: 191 hinzugefuegte, 0 entfernte Zeilen.
 GOLDEN_OPENAPI_SHA256 = "4854915a55f24c3308db7cbdf0a47d53b6999f88fa801eabf05047466282916b"
 
 _PROBE = """

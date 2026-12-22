@@ -895,6 +895,14 @@ class DerivedCashflowAdjustResponse(BaseModel):
     derived_id: str
 
 
+class LifeExpectancyPreviewResponse(BaseModel):
+    """H-299: Lebensende-Jahr aus der EINEN Quelle (BFS-Sterbetafel) fuer
+    noch nicht gespeicherte Stammdaten (Vorschlag Mandatshorizont)."""
+    year: int | None = None
+    reason_code: str | None = None
+    note: str | None = None
+
+
 class CashflowProjectionResponse(BaseModel):
     client_id: str
     start_year: int
@@ -904,3 +912,11 @@ class CashflowProjectionResponse(BaseModel):
     pension_ledger_hash: str | None = None
     # G7 N4: Waehrung aller *_rappen-Jahreswerte (target_currency der Projektion).
     amount_currency: str = "CHF"
+    # H-299: Lebensende-Jahr der Projektion aus der EINEN Quelle (BFS-
+    # Sterbetafel wie die Engine); leer mit Grund, wenn keine Tafel greift.
+    life_expectancy_year: int | None = None
+    life_expectancy_reason_code: str | None = None
+    life_expectancy_note: str | None = None
+    # H300-03: versionierter Horizontdatensatz (Bezugsjahr, Quelle, Methode,
+    # Quantil, Paarannahme, Override, laengerer 80-%-Horizont zum Vergleich).
+    life_expectancy_basis: dict | None = None

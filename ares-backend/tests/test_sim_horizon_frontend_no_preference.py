@@ -52,8 +52,9 @@ _REQUIRED_FUNCTIONS = (
     "setSelectValue",
     "setCheckboxValue",
     "setRadioValue",
+    # H-299: _lifeExpectancyHorizonYears (Browser-Formel Geburtsjahr+83/85)
+    # entfernt; das Lebensende-Jahr kommt aus der Cashflow-Projektion.
     "_lifeExpectancyEndYear",
-    "_lifeExpectancyHorizonYears",
     "collectAllocationPreferencesFromUI",
     "applyAllocationPreferencesToUI",
     # ESG-PREMIUM-CRITERIA-001: von collect/apply aufgerufene Begruendungs-Helfer.
