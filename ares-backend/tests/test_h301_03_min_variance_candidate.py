@@ -18,7 +18,7 @@ import numpy as np
 import pytest
 from scipy.optimize import LinearConstraint, minimize
 
-from services.optimizer import min_variance_candidate as mvc
+from services.optimizer import solver as mvc
 from services.optimizer.solver import (
     _covariance_bps_from_scenario_inputs,
     _markowitz_min_variance_candidate,
@@ -52,9 +52,9 @@ def _grid_two_assets(mean1: int, mean2: int, var1: int, var2_x100: int) -> tuple
 @pytest.mark.parametrize(
     "means, expected_floor",
     [
-        ((200, 200), mvc.RETURN_FLOOR_REDUNDANT),  # gleiche Mittelwerte (Codex-Fall)
-        ((201, 200), mvc.RETURN_FLOOR_INACTIVE),  # +1 bp: Untergrenze bindet nicht
-        ((200, 201), mvc.RETURN_FLOOR_ACTIVE),  # -1 bp: Untergrenze bindet
+        ((200, 200), mvc.MV_RETURN_FLOOR_REDUNDANT),  # gleiche Mittelwerte (Codex-Fall)
+        ((201, 200), mvc.MV_RETURN_FLOOR_INACTIVE),  # +1 bp: Untergrenze bindet nicht
+        ((200, 201), mvc.MV_RETURN_FLOOR_ACTIVE),  # -1 bp: Untergrenze bindet
     ],
 )
 def test_two_asset_candidate_matches_integer_grid(means, expected_floor, var2_x100):
@@ -75,7 +75,7 @@ def test_two_asset_candidate_matches_integer_grid(means, expected_floor, var2_x1
     outcome = mvc.solve_min_variance_candidate(
         TWO_ASSET_BOUNDS, mu, cov, x0, float(x0 @ mu), _normalize_to_bounds
     )
-    assert outcome.status == mvc.STATUS_ACCEPTED
+    assert outcome.status == mvc.MV_STATUS_ACCEPTED
     assert outcome.return_floor == expected_floor
     assert outcome.optimality_gap is not None and outcome.optimality_gap <= outcome.gap_tolerance
 
@@ -183,8 +183,8 @@ def test_unmoved_result_is_rejected_and_logged(monkeypatch, caplog):
 @pytest.mark.parametrize(
     "x_factory, success, status",
     [
-        (lambda x0: x0, False, mvc.STATUS_SOLVER_FAILED),
-        (lambda x0: x0 * 1.5, True, mvc.STATUS_INFEASIBLE),
+        (lambda x0: x0, False, mvc.MV_STATUS_SOLVER_FAILED),
+        (lambda x0: x0 * 1.5, True, mvc.MV_STATUS_INFEASIBLE),
     ],
 )
 def test_failed_or_infeasible_result_is_rejected(monkeypatch, caplog, x_factory, success, status):
