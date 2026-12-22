@@ -63,3 +63,11 @@ def test_dc07_holdings_age_note_follows_the_portfolio_data_policy():
     assert f"höchstens {policy.final_max_business_days} " in note
     assert holdings_age_note("2026-12-22", "2026-12-22") is None  # tagesaktuell: kein Hinweis
     assert holdings_age_note(None, "2026-12-22") is None
+
+
+# AUD-DC-06 -----------------------------------------------------------------
+def test_dc06_pdf_prints_every_warning():
+    warnings = [f"Hinweis Nummer {i:02d} zum Depot mit eigenem Wortlaut" for i in range(1, 12)]
+    flat = " ".join(_pages(_base(warnings=warnings)))
+    missing = [w for w in warnings if w not in flat]
+    assert not missing, missing

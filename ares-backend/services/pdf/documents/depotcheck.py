@@ -198,7 +198,7 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
     if data.warnings:
         flowables.append(Spacer(1, 5 * mm))
         flowables.append(_section_title("Annahmen und Datenqualität"))
-        for warning in data.warnings[:6]:
+        for warning in data.warnings:  # H-306 AUD-DC-06: alle Hinweise, nie gekuerzt
             flowables.append(Paragraph(
                 f'<font name="{FONT_DEFAULT}" size="8.5" color="#475569">'
                 f'- {_esc(warning)}</font>',
