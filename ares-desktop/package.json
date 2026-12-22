@@ -99,6 +99,7 @@
       "frontend/login-password-help.js",
       "frontend/twofa-login-backup.js",
       "frontend/password-change.js",
+      "frontend/cashflow-start.js",
       "frontend/subapp-handoff.js",
       "frontend/esg-answer-summary.js",
       "frontend/strategy-statement.js",
