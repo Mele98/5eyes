@@ -1299,6 +1299,9 @@ def _compute_goal_achievement_score_bps(db: Session, mandate: Mandate) -> int | 
     # roh, <= 0 -> gleichgewichtet.
     pairs = []
     for r in rows:
+        # H301-02: ausserhalb Horizont ist keine Messung -> nicht als 0 mitteln.
+        if r.get("outside_simulation_horizon") or r.get("status") == "ausserhalb_horizont":
+            continue
         meta = goal_by_id.get(str(r.get("goal_id", "") or ""))
         probability = float(r.get("probability", 0) or 0)  # 0..1
         pairs.append((probability, report_goal_weight(getattr(meta, "weight_bps", 0) if meta else 0)))
@@ -2897,7 +2900,11 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
             "target_amount_rappen": target_amount,
             "target_date": str(getattr(meta, "target_date", "") or ""),
             "hardness": str(r.get("hardness", "") or ""),
-            "probability_bps": int(round(probability * 10000)),
+            # H301-02: ausserhalb Horizont = nicht bewertet -> None, nie 0 %.
+            "probability_bps": (
+                None if r.get("outside_simulation_horizon") or r.get("status") == "ausserhalb_horizont"
+                else int(round(probability * 10000))
+            ),
             # P5c / N-930-01: M-3-Status der kanonischen Zeile samt Wort/Farbe.
             "status": str(r.get("status", "") or GOAL_STATUS_NOT_ASSESSABLE),
             **goal_status_fields(r),

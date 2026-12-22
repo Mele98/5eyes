@@ -252,8 +252,11 @@ def make_sollist_goal_comparison_table(
     def _pct_cell(item: Mapping | None) -> str:
         if not item:
             return "—"
+        # H301-02: nicht bewertet (Faelligkeit nach Pfadende) -- nie 0 % als Ersatz.
+        if item.get("evaluation_status") == "not_evaluated" or item.get("median_achievement_pct") is None:
+            return "nicht bewertet"
         try:
-            return f"{int(item.get('median_achievement_pct') or 0)}%"
+            return f"{int(item.get('median_achievement_pct'))}%"
         except (TypeError, ValueError):
             return "—"
 

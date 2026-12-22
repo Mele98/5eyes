@@ -398,6 +398,10 @@ GOLDEN_SORTED_TABLES_SHA256 = "1aa3070fdd59b3dbac68f06a07661fa3ada826b6b654cb86f
 # api/openapi.json: 16 hinzugefuegte, 0 entfernte Zeilen, export_openapi.py).
 # Integration tester/2026-12-22b (H-303): Vereinigung der Einzel-Aenderungen oben
 # (#1072, #1099..#1105, Backtest-Stapel, #1135, #1138, #1139); api/openapi.json neu exportiert.
+# H301-02 (Codex H-301): MonteCarloGoalSummaryResponse-Kennzahlen optional (None = nicht
+# bewertet), GoalAnalysisResponse.projected_value_rappen/achievement_score optional, neu
+# evaluation_status/not_evaluated_reason in beiden; kein Pfad geaendert (Feld-Diff
+# api/openapi.json, export_openapi.py; TS-Typen per gen-api-types).
 GOLDEN_OPENAPI_SHA256 = "bf657841b7d2d583097be2c369d29bb2e7831244b46fda60a780d9f18aa28c5a"
 
 _PROBE = """

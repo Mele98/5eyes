@@ -3172,24 +3172,20 @@ function buildMonteCarloGoalsHtml(mc){
   if(!(mc&&Array.isArray(mc.goal_summaries)&&mc.goal_summaries.length)){
     return engineRuntimeInfoBox('Keine Zielpfade berechnet.');
   }
-  // UX-1 (Befund 8): EINE Primaerkennzahl -- Erfolgswahrscheinlichkeit
-  // (success_rate_pct) traegt die Ampel; Erreichungsgrad (Median) sekundaer.
-  // Reine Anzeige, die Werte kommen unveraendert aus dem Payload.
+  // UX-1: Erfolgs-Wkt. primaer, Erreichungsgrad (Median) sekundaer; Werte 1:1 aus dem Payload.
+  // H301-02: nicht bewertet (Faelligkeit nach Pfadende) -> Hinweis, nie 0 %/100 %.
   return mc.goal_summaries.slice(0,4).map(function(item){
+    var ne=item.evaluation_status==='not_evaluated'||item.success_rate_pct==null;
     var success=Number(item.success_rate_pct||0);
     var tone='var(--n7)';
-    return '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:7px 9px;background:var(--bg);border:1px solid var(--b1);border-radius:var(--r)"><div><div style="font-size:12px;font-weight:500;color:var(--n8)">'+escapeHtml(item.label||'Ziel')+'</div><div style="font-size:12px;color:var(--n5);margin-top:3px">Medianverm\u00f6gen '+escapeHtml(formatRappen(item.projected_value_p50_rappen||0))+'</div></div><div style="text-align:right"><div style="font-size:12px;color:'+tone+';font-weight:600" title="'+escapeHtml(GOAL_SUCCESS_PROBABILITY_TOOLTIP)+'">Erfolgs-Wkt. '+escapeHtml(fmtProbPct(success))+'</div><div style="font-size:12px;color:var(--n5);margin-top:3px" title="Erreichter Anteil des Ziels im mittleren Szenario (Median), auf 100 % begrenzt">Erreichungsgrad (Median) '+escapeHtml(fmtProbPct(Math.min(100,Number(item.funded_ratio_p50||0)*100)))+'</div></div></div>';
+    return '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:7px 9px;background:var(--bg);border:1px solid var(--b1);border-radius:var(--r)"><div><div style="font-size:12px;font-weight:500;color:var(--n8)">'+escapeHtml(item.label||'Ziel')+'</div><div style="font-size:12px;color:var(--n5);margin-top:3px">'+(ne?escapeHtml(item.evaluation_note||'Nicht bewertet.'):'Medianverm\u00f6gen '+escapeHtml(formatRappen(item.projected_value_p50_rappen||0)))+'</div></div>'+(ne?'':'<div style="text-align:right"><div style="font-size:12px;color:'+tone+';font-weight:600" title="'+escapeHtml(GOAL_SUCCESS_PROBABILITY_TOOLTIP)+'">Erfolgs-Wkt. '+escapeHtml(fmtProbPct(success))+'</div><div style="font-size:12px;color:var(--n5);margin-top:3px" title="Erreichter Anteil des Ziels im mittleren Szenario (Median), auf 100 % begrenzt">Erreichungsgrad (Median) '+escapeHtml(fmtProbPct(Math.min(100,Number(item.funded_ratio_p50||0)*100)))+'</div></div>')+'</div>';
   }).join('');
 }
-// UX-1 (Befund 8): einheitliche Begriffe und sichtbare Ampel-Legende fuer
-// alle Anzeigen, die nach den Schwellen 70/45 eingefaerbt werden.
+// UX-1 (Befund 8): einheitliche Begriffe/Ampel-Legende fuer alle 70/45-Anzeigen.
 var GOAL_SUCCESS_PROBABILITY_TOOLTIP='Anteil der simulierten Verl\u00e4ufe, in denen das Ziel vollst\u00e4ndig erreicht wird';
 var GOAL_AMPEL_LEGEND_TEXT='Status: Einstufung der Zielkennzahl (Untergrenze gegen\u00fcber Zielniveau)';
-// GOAL-STATUS-BY-SUCCESS-001 (CIO-Entscheid #667): EINE Quelle. Kanonisch
-// ist die priorisierte, vom Optimizer publizierte Erfolgswahrscheinlichkeit
-// (goal_analysis[].success_probability*, source 'optimizer') -- dieselbe wie
-// im Bericht. Nur ohne Optimizer-Evidenz: Simulation (source 'simulation')
-// mit Hinweis "Schaetzung aus Simulation". Ampel 70/45, nie Mischwert.
+// GOAL-STATUS-BY-SUCCESS-001 (#667): EINE Quelle -- Optimizer-Erfolgs-Wkt. (wie Bericht),
+// sonst Simulation mit Hinweis "Schaetzung aus Simulation". Ampel 70/45, nie Mischwert.
 var GOAL_SUCCESS_ESTIMATE_HINT='Sch\u00e4tzung aus Simulation';
 function goalSuccessPct(item){
   if(!item)return null;

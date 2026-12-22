@@ -452,9 +452,8 @@ export interface GoalEntry {
   status_bg?: string;
   /**
    * GOAL-OUTSIDE-HORIZON-001: true, wenn der Zahlungsplan komplett hinter dem
-   * Simulationshorizont liegt. Dann ist `probability_bps` eine Konvention
-   * (0) mit Offenlegung, KEINE Messung — ohne dieses Flag wäre "nicht
-   * bewertet" von "bewertet und aussichtslos" nicht unterscheidbar.
+   * Simulationshorizont liegt. Dann ist das Ziel "nicht bewertet" und
+   * `probability_bps` null (H301-02), KEINE Messung und nie 0 % als Ersatz.
    */
   outside_simulation_horizon: boolean;
   /**

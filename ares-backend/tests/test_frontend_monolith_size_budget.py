@@ -401,6 +401,8 @@ H301-01 (Kapitalbezugssteuer nur als Kundeneingabe): Default-Spiegel
 ``pensionLumpsumTaxDefaultBps`` entfernt, Kommentar in ``ares-main-12.js`` gekuerzt;
 Monolith und Teile 09/10/12 auf den gemessenen Stand gesenkt (3703/340917,
 4920/287397, 195/10127, 16609/912443).
+H301-02 (Ziel nach Pfadende nicht bewertet): Anzeige in ``ares-main-09.js`` kompakt,
+Kommentare gekuerzt; Teil auf den gemessenen Stand gesenkt (4932/287752).
 """
 from __future__ import annotations
 

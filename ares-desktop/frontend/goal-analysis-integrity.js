@@ -111,7 +111,7 @@ function renderGoalAchievementSollIst(result){
   var ist=(result&&Array.isArray(result.current_goal_analysis))?result.current_goal_analysis:[];
   if(!soll.length||!ist.length){ el.style.display='none'; el.innerHTML=''; return; }
   var istById={}; ist.forEach(function(g){ if(g&&g.goal_id!=null) istById[String(g.goal_id)]=g; });
-  var pct=function(v){ var n=Number(v); return isFinite(n)?fmtProbPct(Math.max(0,Math.min(100,n))):'—'; };  // Rundung im Formatter (Half-up)
+  var pct=function(v){ var n=Number(v); return v!=null&&isFinite(n)?fmtProbPct(Math.max(0,Math.min(100,n))):'—'; };  // Rundung im Formatter (Half-up); H301-02: null nie 0 %
   var chf=function(r){ var n=Number(r||0); return n>0?formatRappen(n):'—'; };
   // P5c / N-930-01: Farbe nur aus dem M-3-Status (SOLL); IST hat keinen M-3-Status -> neutral.
   // UX-1 (Befund 8): Primaerkennzahl = Erfolgswahrscheinlichkeit (path_success_rate_pct,
@@ -125,7 +125,7 @@ function renderGoalAchievementSollIst(result){
     return '<tr style="border-bottom:1px solid var(--bg2)">'
       // A-7 Auflage (Codex H-291, #1050): Hinweis zur Bewertungsbasis (z. B. Ausgabenziel
       // mit Bezug Gesamtvermoegen) sichtbar in der Zeile, nicht nur im Payload.
-      +'<td style="padding:6px 8px;font-family:var(--f);color:var(--n7)">'+escapeHtml(g.label||'Ziel')
+      +'<td style="padding:6px 8px;font-family:var(--f);color:var(--n7)">'+escapeHtml(g.label||'Ziel')+(g.evaluation_status==='not_evaluated'?' <span style="color:var(--n5)" title="'+escapeHtml(g.evaluation_note||'')+'">(nicht bewertet)</span>':'')
       +(g.evaluation_note?'<div data-evaluation-note="1" style="font-size:12px;color:var(--n5);margin-top:2px;line-height:1.4">'+escapeHtml(String(g.evaluation_note))+'</div>':'')+'</td>'
       +successCell(successOf(g),true,goalStatusView(g).tone)
       +successCell(successOf(i),false)
