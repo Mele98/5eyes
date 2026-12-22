@@ -71,3 +71,71 @@ def test_dc06_pdf_prints_every_warning():
     flat = " ".join(_pages(_base(warnings=warnings)))
     missing = [w for w in warnings if w not in flat]
     assert not missing, missing
+
+
+# AUD-DC-02 -----------------------------------------------------------------
+def _depot_b(**kw):
+    """Depot B des Audits: 60 % in einer Einzelaktie (Zahlen aus dem gespeicherten Depot-Check)."""
+    values = dict(
+        snapshot_id="dps-b", snapshot_hash="b" * 64, as_of="2026-12-22", holdings_as_of="2026-12-22",
+        depot_value_rappen=200_000_000,
+        buckets={
+            "equities": {"label": "Aktien", "ist_bps": 7000, "soll_bps": 7468, "drift_bps": -468,
+                         "band_min_bps": 6000, "band_max_bps": 7500, "in_band": True, "ist_rappen": 140_000_000},
+            "liquidity": {"label": "Liquidität", "ist_bps": 750, "soll_bps": 264, "drift_bps": 486,
+                          "band_min_bps": 264, "band_max_bps": 264, "in_band": False, "ist_rappen": 15_000_000},
+        },
+        concentration_hhi={"country": 6020, "sector": 2215, "currency": 10000, "top_positions": 4038},
+        soll_concentration_hhi={"country": 3264, "sector": 1100, "currency": 9418, "top_positions": 2222},
+        ist_top_positions=[
+            {"product_name": "Familienholding AG Namenaktie", "isin": "CH0000000999", "asset_class": "Aktien",
+             "amount_rappen": 120_000_000, "weight_bps": 6000, "ter_bps": 0, "ausserhalb_empfehlung": True},
+            {"product_name": "Obligationenfonds CHF", "asset_class": "Obligationen",
+             "amount_rappen": 30_000_000, "weight_bps": 1500, "ter_bps": 32},
+        ],
+        ist_weighted_ter_bps=31, covered_share_bps=4000,
+        currency_exposure_bps={"CHF": 10000}, ist_currency_source_bps={"sub_klassen_proxy": 4000},
+        depot_warnings=["Liquidität ausserhalb Toleranzband: 7.5% (Band: 2.6%-2.6%)"],
+        warnings=["Liquidität ausserhalb Toleranzband: 7.5% (Band: 2.6%-2.6%)",
+                  "Transaktionskosten sind eine Ex-ante-Schätzung."],
+        ist_stress_note="Historische Simulation: nicht verfügbar (Freigabe ausstehend)",
+    )
+    values.update(kw)
+    return _base(**values)
+
+
+def test_dc02_pdf_examines_todays_depot_before_the_proposal():
+    pages = _pages(_depot_b())
+    flat = " ".join(pages)
+    assert "Prüfung des heutigen Depots und Vorschlag" in pages[0]
+    ist = flat.index("Ihr heutiges Depot"), flat.index("Befund"), flat.index("Vorschlag: Hauptanlageklassen")
+    assert list(ist) == sorted(ist), ist  # heutiges Depot -> Befund -> Vorschlag
+    first = next(p for p in pages if "Ihr heutiges Depot Bewertung" in p)
+    assert "CHF 2'000'000" in first and "70.0 %" in first and "74.7 %" in first and "-4.7 Pp" in first
+    assert "0.31 % (belegt für 40.0 % des Depots)" in first
+    klumpen = next(p for p in pages if "Klumpenrisiken im heutigen Depot" in p)
+    assert "TOP-POSITIONEN 4038 Erhöhte Konzentration" in klumpen
+    assert "Familienholding AG Namenaktie" in klumpen and "60.0 %" in klumpen and "nicht belegt" in klumpen
+    assert "Produktdaten für 40.0 % des Depots" in klumpen
+    assert "Historische Simulation: nicht verfügbar (Freigabe ausstehend)" in flat
+    befund = next(p for p in pages if "Befund Abweichungen des heutigen Depots" in p)
+    assert "Liquidität ausserhalb Toleranzband: 7.5%" in befund
+    assert "ANNAHMEN UND DATENQUALITÄT - Transaktionskosten sind eine Ex-ante-Schätzung." in befund
+
+
+def test_dc02_ist_stress_table_only_with_scenarios():
+    scen = [{"label": "Finanzkrise", "period": "2008-2009", "cumulative_return_bps": -1831,
+             "max_drawdown_bps": 2400, "recovery_text": "28 Monate"}]
+    flat = " ".join(_pages(_depot_b(ist_stress_scenarios=scen, ist_stress_note=None)))
+    assert "gewichtet mit den Anteilen des heutigen Depots" in flat and "-18.3" in flat
+
+
+def test_dc02_derived_ist_is_never_printed_as_todays_depot():
+    flat = " ".join(_pages(_depot_b(ist_unavailable=True)))
+    assert "IST nicht verfügbar" in flat
+    assert "Anteil heute" not in flat and "TOP-POSITIONEN 4038" not in flat
+
+
+def test_dc02_without_holdings_stays_the_marked_target_analysis():
+    flat = " ".join(_pages(_base(without_holdings=True)))
+    assert "Analyse des empfohlenen Zielportfolios" in flat and "Ihr heutiges Depot" not in flat

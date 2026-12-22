@@ -532,6 +532,22 @@ class DepotCheckData:
     # KN4-B / E2E4-04: ein Depot ist als Vermoegensposition erfasst (Aufteilung
     # je Anlageklasse), aber kein Bestand je Titel -- dann nie "kein Depot erfasst".
     depot_position_recorded: bool = False
+    # H-306 AUD-DC-02: Teil Â«Ihr heutiges DepotÂ» aus dem gespeicherten
+    # Depot-Check (``analysis["result"]``): Depotwert, IST-Positionen, IST-TER
+    # mit Abdeckung, Herkunft der Waehrungszuordnung, IST-Stress (nur mit
+    # Kundenfreigabe) und die Hinweise des Depot-Checks (IST) getrennt von den
+    # Datenqualitaetshinweisen des Vorschlags.
+    depot_value_rappen: int | None = None
+    ist_top_positions: list = field(default_factory=list)
+    ist_weighted_ter_bps: int | None = None
+    ist_currency_source_bps: Mapping[str, int] = field(default_factory=dict)
+    ist_stress_scenarios: list = field(default_factory=list)
+    ist_stress_note: str | None = None
+    # IST aus Zielbetraegen abgeleitet (``ist_basiert_auf_soll`` /
+    # ``ist_teilweise_abgeleitet``): keine IST-Zahl drucken.
+    ist_unavailable: bool = False
+    soll_hidden: bool = False
+    depot_warnings: list[str] = field(default_factory=list)
     # DEPOT-E2E-SNAPSHOT-001 (c): Hinweis, wenn die im Depot-Check gebundenen
     # Kosten-/Benchmark-/Stress-Inputs vom Live-Stand abweichen ("Stand vom").
     inputs_note: str | None = None

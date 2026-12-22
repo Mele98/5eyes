@@ -1,4 +1,5 @@
-"""Visual building blocks for the target-only depot analysis."""
+"""Visual building blocks for the depot check: today's depot (IST, H-306
+AUD-DC-02) and the recommended target portfolio (SOLL)."""
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
@@ -10,7 +11,13 @@ from reportlab.platypus import Paragraph, Table, TableStyle
 
 from core.depletion_display import depleted, not_meaningful_text
 from services.pdf.components.header import _esc
-from core.presentation_rounding import allocation_pct_texts, format_amount_minor, format_bps_as_pct, sub_allocation_pct_texts
+from core.presentation_rounding import (
+    allocation_pct_texts,
+    format_amount_minor,
+    format_bps_as_pct,
+    format_bps_signed_pct,
+    sub_allocation_pct_texts,
+)
 from services.pdf.styles import (
     BUCKET_COLORS,
     COLOR_BORDER,
@@ -224,6 +231,96 @@ def make_exposure_bars(
             fillColor=COLOR_TEXT,
         ))
     return drawing
+
+
+def make_ist_bucket_table(buckets: Mapping[str, Mapping[str, object]], base_currency: str = "CHF",
+                          *, soll_hidden: bool = False) -> Table:
+    """H-306 AUD-DC-02: Anlageklassen des heutigen Depots mit Ziel, Abweichung
+    und Bandbreite (Zahlen aus dem gespeicherten Depot-Check, ungerundet wie
+    in den Hinweisen). Bei veralteter Zielallokation nur IST."""
+    if soll_hidden:
+        rows = [["Anlageklasse", "Wert heute", "Anteil heute"]]
+    else:
+        rows = [["Anlageklasse", "Wert heute", "Anteil heute", "Ziel", "Abweichung", "Bandbreite", "Status"]]
+    for bucket in BUCKET_ORDER:
+        item = buckets.get(bucket)
+        if not item:
+            continue
+        row = [
+            Paragraph(f'<font name="{FONT_BOLD}">{_esc(asset_class_label(bucket))}</font>', _cell_style()),
+            _format_amount(int(item.get("ist_rappen") or 0), base_currency),
+            format_bps_as_pct(int(item.get("ist_bps") or 0), decimals=1),
+        ]
+        if not soll_hidden:
+            low, high = item.get("band_min_bps"), item.get("band_max_bps")
+            in_band = item.get("in_band")
+            row += [
+                format_bps_as_pct(int(item.get("soll_bps") or 0), decimals=1),
+                format_bps_signed_pct(int(item.get("drift_bps") or 0), decimals=1).replace(" %", " Pp"),
+                (f"{format_bps_as_pct(int(low), decimals=1)} - {format_bps_as_pct(int(high), decimals=1)}"
+                 if low is not None and high is not None else "-"),
+                "im Band" if in_band is True else ("ausserhalb" if in_band is False else "-"),
+            ]
+        rows.append(row)
+    if len(rows) == 1:
+        rows.append(["-", "Kein bewerteter Bestand."] + ["-"] * (len(rows[0]) - 2))
+    fractions = [0.34, 0.33, 0.33] if soll_hidden else [0.19, 0.16, 0.12, 0.10, 0.13, 0.18, 0.12]
+    return _styled_table(rows, fractions, right_from=1)
+
+
+def make_ist_position_table(positions: list[dict], base_currency: str = "CHF") -> Table:
+    """H-306 AUD-DC-02: die grÃ¶ssten Positionen des heutigen Depots (Gewicht am
+    Depotwert). Titel ausserhalb der Empfehlung ohne belegte TER: Â«nicht belegtÂ»."""
+    rows = [["Position", "Anlageklasse", "Wert", "Anteil", "TER"]]
+    for item in positions[:10]:
+        ter = item.get("ter_bps")
+        outside = bool(item.get("ausserhalb_empfehlung"))
+        rows.append([
+            Paragraph(
+                f'<font name="{FONT_BOLD}">{_esc(item.get("product_name") or "-")}</font>'
+                + (f'<br/><font color="#64748b" size="7.5">ISIN {_esc(item.get("isin"))}</font>'
+                   if item.get("isin") else "")
+                + ('<br/><font color="#64748b" size="7.5">ausserhalb der Empfehlung</font>' if outside else ""),
+                _cell_style(),
+            ),
+            Paragraph(_esc(item.get("asset_class") or "-"), _cell_style()),
+            _format_amount(int(item.get("amount_rappen") or 0), base_currency),
+            format_bps_as_pct(int(item.get("weight_bps") or 0), decimals=1),
+            format_bps_as_pct(int(ter), decimals=2) if ter and not outside else "nicht belegt",
+        ])
+    if len(rows) == 1:
+        rows.append(["-", "Keine bewerteten Positionen.", "-", "-", "-"])
+    table = _styled_table(rows, [0.40, 0.18, 0.16, 0.12, 0.14], right_from=2)
+    table.setStyle(TableStyle([
+        ("FONTSIZE", (0, 1), (-1, -1), max(7, FONT_SIZE_TABLE - 0.5)),
+        ("TOPPADDING", (0, 0), (-1, -1), 3),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+    ]))
+    return table
+
+
+def make_kpi_grid(values: Sequence[tuple[str, str]]) -> Table:
+    """Kennzahlenraster (je Zeile 3 Kacheln), wie die Risikokennzahlen."""
+    width = (PAGE_SIZE[0] - 24 * mm) / 3
+    cells = [
+        Table([[Paragraph(_esc(label), _micro_style())], [Paragraph(_esc(value), _metric_style())]],
+              colWidths=[width])
+        for label, value in values
+    ]
+    while len(cells) % 3:
+        cells.append("")
+    table = Table([cells[i:i + 3] for i in range(0, len(cells), 3)], colWidths=[width] * 3)
+    table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f8fafc")),
+        ("BOX", (0, 0), (-1, -1), 0.4, COLOR_BORDER),
+        ("INNERGRID", (0, 0), (-1, -1), 0.3, COLOR_BORDER),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 8),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+        ("TOPPADDING", (0, 0), (-1, -1), 7),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+    ]))
+    return table
 
 
 def make_risk_kpis(profile: str | None, metrics: Mapping[str, object]) -> Table:

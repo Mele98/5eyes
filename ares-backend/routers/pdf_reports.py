@@ -3035,6 +3035,7 @@ def _build_depotcheck_data(
     traegt das PDF den Hinweis "Stand vom <Datum>" (nie still gemischt).
     """
     from services.depot_check_snapshot import (
+        analysis_ist_stress,
         assert_analysis_matches_current_allocation,
         bound_inputs_note,
         capture_depot_check_inputs,
@@ -3073,6 +3074,11 @@ def _build_depotcheck_data(
     performance = _build_depotcheck_performance(
         mandate, db, projection_gate, benchmark=inputs["benchmark"],
     ) if historical_released else backtest_withheld()
+    # H-306 AUD-DC-02: IST-Stress des gebundenen Snapshots, nur mit Freigabe.
+    ist_stress = (
+        analysis_ist_stress(db, mandate, analysis)
+        if analysis is not None and historical_released else None
+    )
     soll_country = dc.get("soll_country_exposure_bps") or {}
     soll_sector = dc.get("soll_sector_exposure_bps") or {}
     soll_currency = dc.get("soll_currency_exposure_bps") or {}
@@ -3156,7 +3162,22 @@ def _build_depotcheck_data(
             strategy=strategy,
             positions=positions,
             soll_hhi=soll_hhi,
+            with_holdings=analysis is not None,
         ),
+        depot_value_rappen=(
+            dc.get("total_advisory_wealth_rappen") if analysis is not None else None
+        ),
+        ist_top_positions=list(dc.get("top_positions") or []),
+        ist_weighted_ter_bps=fc.get("weighted_ter_bps"),
+        ist_currency_source_bps=dict(dc.get("currency_exposure_source_bps") or {}),
+        ist_stress_scenarios=list((ist_stress or {}).get("scenarios") or []),
+        ist_stress_note=(
+            BACKTEST_WITHHELD_NOTE if not historical_released
+            else (ist_stress or {}).get("warning")
+        ),
+        ist_unavailable=bool(dc.get("ist_basiert_auf_soll") or dc.get("ist_teilweise_abgeleitet")),
+        soll_hidden=bool(dc.get("soll_ausgeblendet")),
+        depot_warnings=[str(item) for item in dc.get("warnings") or [] if str(item).strip()],
         analysis_snapshot_id=identity.get("analysis_snapshot_id"),
         snapshot_id=identity.get("snapshot_id"),
         snapshot_hash=identity.get("snapshot_hash"),
@@ -3347,6 +3368,7 @@ def _build_depotcheck_qualitative_assessment(
     strategy: AnlagestrategieData,
     positions: list[dict],
     soll_hhi: dict[str, int],
+    with_holdings: bool = False,
 ) -> str:
     profile = str(strategy.risk_profile_label or "dokumentierten Risikoprofil")
     active_buckets = sum(
@@ -3366,8 +3388,16 @@ def _build_depotcheck_qualitative_assessment(
         f"Das empfohlene Zielportfolio ist auf das Risikoprofil {profile} "
         f"ausgerichtet und verteilt das Anlagevermögen auf {active_buckets} "
         f"Hauptanlageklassen sowie {active_products} konkrete Zielpositionen. "
-        f"{concentration} Die Analyse ist eine Beratungsgrundlage; der Abgleich "
-        "mit Bank- oder Drittdepotunterlagen erfolgt durch den Berater."
+        f"{concentration} "
+        + (
+            # H-306 AUD-DC-02: der Abgleich mit dem erfassten Bestand steht im PDF.
+            "Der Vergleich mit dem heutigen Depot steht in den Teilen Â«Ihr "
+            "heutiges DepotÂ» und Â«BefundÂ»; der Vorschlag ist eine Beratungsgrundlage, "
+            "der Entscheid liegt beim Kunden."
+            if with_holdings else
+            "Die Analyse ist eine Beratungsgrundlage; der Abgleich "
+            "mit Bank- oder Drittdepotunterlagen erfolgt durch den Berater."
+        )
     )
 
 
