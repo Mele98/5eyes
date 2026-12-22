@@ -58,7 +58,7 @@ from services.auth import (
 )
 from services.audit import KYC_REVIEW_BLOCK_AUDIT_FIELD, kyc_review_block_audit_value, log
 from services import client_portal_access as portal_access
-from services.cashflow_timeline import totals_for_year
+from services.cashflow_timeline import _projection_cutoff, totals_for_year, valuation_year_months
 from services.data_classification import enforce_data_classification
 from services.planning_horizon import LifeExpectancyUnavailableError, life_expectancy_basis_for, life_expectancy_year_for
 from services.quota import assert_within_quota
@@ -1839,6 +1839,11 @@ def cashflow_projection(
     # services/wealth_cashflows.py) und werden daher elementweise summiert,
     # bevor sie unten wie zuvor auf recurring_expense_rappen/net_rappen
     # angewendet werden.
+    # H300-01: EIN Stichtag fuer Tabelle, IST-Kurve und Engine (K-03/H285-01).
+    # Das Ausgangsvermoegen ist per Stichtag bewertet; Zahlungen davor stecken
+    # schon darin und zaehlen im ersten Jahr nicht nochmals.
+    projection_cutoff = _projection_cutoff(start_year)
+    first_year_months = valuation_year_months(start_year)
     _mort_positions = db.query(WealthPosition).filter(
         WealthPosition.client_id == client_id,
         WealthPosition.deleted_at.is_(None),
@@ -1848,12 +1853,14 @@ def cashflow_projection(
         _mort_positions, horizon, start_year,
         fx_source=fx_source, target_currency=target_currency,
         adjusted_ids=_adjusted_derived_ids_for_client(client_id, db),  # H-299 P3
+        first_year_months=first_year_months,  # H300-01: wie die Engine
     )
     # KN-B Nachtrag 1: indirekte Amortisation bis zum Pensionierungsjahr.
     _mort_amortization_adj = mortgage_amortization_adjustment_series(
         _mort_positions, horizon,
         fx_source=fx_source, target_currency=target_currency,
         start_year=start_year, retirement_year=_unique_retirement_year(db, client_id, mandate_id),
+        first_year_months=first_year_months,
     )
     _mort_adj = [
         int(a) + int(b) for a, b in zip(_mort_interest_adj, _mort_amortization_adj)
@@ -1935,6 +1942,7 @@ def cashflow_projection(
             start_year=start_year,
             fx_source=fx_source,
             target_currency=target_currency,
+            not_before=projection_cutoff,
         )
         adj = int(_mort_adj[offset]) if offset < len(_mort_adj) else 0
         # Wealth-Inflows als Zufluss-Beitrag (Erbschaft/Bonus sind Kapital-Zufluesse).
@@ -1962,6 +1970,8 @@ def cashflow_projection(
         life_expectancy_reason_code=life_reason,
         life_expectancy_note=life_note or (life_basis or {}).get("text"),
         life_expectancy_basis=life_basis,
+        valuation_date=projection_cutoff.isoformat() if projection_cutoff else None,
+        first_year_months=first_year_months,
     )
 
 

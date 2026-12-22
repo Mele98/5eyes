@@ -9584,12 +9584,13 @@ function buildBaselineProjectionFromComponentSeries(startRappen,componentSeries,
   for(var idx=0;idx<years;idx++){
     var recurringNet=Number(rows[idx]&&rows[idx].recurringNetRappen||0);
     var capitalNet=Number(rows[idx]&&rows[idx].capitalNetRappen||0);
-    consumable=Math.round(Math.max(0,consumable)*(1+rate));
+    var stub=idx===0?Number(sockelOpts&&sockelOpts.firstYearMonths!=null?sockelOpts.firstYearMonths:12)/12:1;  // H300-01
+    consumable=Math.round(Math.max(0,consumable)*Math.pow(1+rate,stub));
     consumable=Math.max(0,Math.round(consumable+recurringNet+capitalNet));
     if(hasMortgageSeries){
       // Immobilie brutto indexiert; Schuld/Pledged nach Tilgungsformel.
       var yearIndex=idx+1;
-      sockelGross=Math.max(0,Math.round(sockelGross*(1+sockelRate)));
+      sockelGross=Math.max(0,Math.round(sockelGross*Math.pow(1+sockelRate,stub)));
       var liabilityThisYear=Number(sockelOpts.mortgageLiabilityYearSeriesRappen[yearIndex]!=null
         ?sockelOpts.mortgageLiabilityYearSeriesRappen[yearIndex]
         :sockelOpts.mortgageLiabilityYearSeriesRappen[sockelOpts.mortgageLiabilityYearSeriesRappen.length-1]||0);
@@ -9599,7 +9600,7 @@ function buildBaselineProjectionFromComponentSeries(startRappen,componentSeries,
       sockel=Math.max(0,sockelGross-liabilityThisYear+pledgedThisYear);
     }else{
       // Sockel bleibt (optional indexiert), nicht verzehrt.
-      sockel=Math.max(0,Math.round(sockel*(1+sockelRate)));
+      sockel=Math.max(0,Math.round(sockel*Math.pow(1+sockelRate,stub)));
     }
     // Erschoepfungspunkt-Marker: Finanzvermoegen erstmals 0.
     if(depletionIndex<0&&consumableStart0>0&&consumable<=0){depletionIndex=idx+1;}

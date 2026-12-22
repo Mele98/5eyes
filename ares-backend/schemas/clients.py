@@ -920,3 +920,8 @@ class CashflowProjectionResponse(BaseModel):
     # H300-03: versionierter Horizontdatensatz (Bezugsjahr, Quelle, Methode,
     # Quantil, Paarannahme, Override, laengerer 80-%-Horizont zum Vergleich).
     life_expectancy_basis: dict | None = None
+    # H300-01: Bewertungsstichtag des Ausgangsvermoegens und Restmonate des
+    # ersten Jahres. Zahlungen vor dem Stichtag stecken schon im Bestand und
+    # zaehlen im ersten Jahr nicht nochmals (gleiche Grenze wie die Engine).
+    valuation_date: str | None = None
+    first_year_months: int = 12

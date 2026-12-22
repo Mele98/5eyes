@@ -404,7 +404,7 @@
   },
   {
    "file": "ares-desktop/frontend/ares-main-12.js",
-   "source": "consumable=Math.round(Math.max(0,consumable)*(1+rate));",
+   "source": "consumable=Math.round(Math.max(0,consumable)*Math.pow(1+rate,stub));",
    "class": "COMPUTATION_KEEP",
    "status": "",
    "reason": "buildBaselineProjectionFromComponentSeries: `Math.round(Math.max(0,consumable)*(1+rate))` -> setzt consumable; Rechnende Rundung im Frontend (Zwischenwert/Vergleich, keine Anzeige). Weiterverwendung: `consumable=Math.max(0,Math.round(consumable+recurringNet+capitalNet));`"
@@ -1090,14 +1090,14 @@
   },
   {
    "file": "ares-desktop/frontend/ares-main-12.js",
-   "source": "sockel=Math.max(0,Math.round(sockel*(1+sockelRate)));",
+   "source": "sockel=Math.max(0,Math.round(sockel*Math.pow(1+sockelRate,stub)));",
    "class": "COMPUTATION_KEEP",
    "status": "",
    "reason": "buildBaselineProjectionFromComponentSeries: `Math.round(sockel*(1+sockelRate))` -> setzt sockel; Rechnende Rundung im Frontend (Zwischenwert/Vergleich, keine Anzeige). Weiterverwendung: `seriesRappen.push(Math.max(0,Math.round(consumable+sockel)));`"
   },
   {
    "file": "ares-desktop/frontend/ares-main-12.js",
-   "source": "sockelGross=Math.max(0,Math.round(sockelGross*(1+sockelRate)));",
+   "source": "sockelGross=Math.max(0,Math.round(sockelGross*Math.pow(1+sockelRate,stub)));",
    "class": "COMPUTATION_KEEP",
    "status": "",
    "reason": "buildBaselineProjectionFromComponentSeries: `Math.round(sockelGross*(1+sockelRate))` -> setzt sockelGross; Rechnende Rundung im Frontend (Zwischenwert/Vergleich, keine Anzeige). Weiterverwendung: `sockel=Math.max(0,sockelGross-liabilityThisYear+pledgedThisYear);`"

@@ -947,15 +947,7 @@ function toggleKeManualDetails(){
   var wrap=document.getElementById('rp-ke-tables-wrap');
   if(wrap)wrap.style.display=_rpKeManuallyExpanded?'':'none';
 }
-// Quick-Confirm fuer professionelle Kunden: setzt ALLE Kenntnisse&Erfahrungen-
-// Checkboxen (Finanzdienstleistungen + Finanzinstrumente) pauschal auf "bekannt"/
-// "aufgeklaert" -- siehe models/profiling.py Kommentar fuer das erwartete JSON-
-// Format ({"Vermögensverwaltung":{"known":1,"informed":1},...}), das
-// collectRiskAssessmentUiState()/buildRiskAssessmentPayloadFromUI() unveraendert
-// aus genau diesen Checkbox-Zustaenden baut. Betrifft AUSSCHLIESSLICH die rein
-// dokumentarischen knowledge_services_json/knowledge_instruments_json-Felder —
-// NIE die Risikokapazitaets-/Risikobereitschafts-Punktefragen (unveraendert fuer
-// alle Klassifikationen, siehe Scope-Grenze CLASS-01).
+// Quick-Confirm professionelle Kunden: nur dokumentarische knowledge_*_json-Felder, nie Punktefragen (CLASS-01; Details: Git-Historie).
 function confirmPresumedKnowledgeExperience(){
   document.querySelectorAll('input.ke-svc,input.ke-ins').forEach(function(cb){ cb.checked=true; });
   riskAssessmentUiDirty=true;
@@ -2376,6 +2368,12 @@ function projectionSeriesDiffer(a,b){
   return false;
 }
 
+// H300-01: erstes Jahr = Restmonate ab Stichtag (Server, wie Tabelle und Engine).
+function istFirstYearMonths(labels){
+  var p=activeClientCashflowProjection();
+  var m=Number(p&&p.first_year_months);
+  return p&&labels&&String(labels[0])===String(p.start_year)&&m>=0&&m<12?m:12;
+}
 function buildCurrentWealthProjection(scope,preferredYears,preferredLabels){
   var years=projectionHorizonYears(null,preferredYears);
   var labels=projectionYearLabels(null,years,preferredLabels);
@@ -2388,7 +2386,8 @@ function buildCurrentWealthProjection(scope,preferredYears,preferredLabels){
     mortgagePledgedYearSeriesRappen:inputs.mortgagePledgedYearSeriesRappen,
     sockelIndexBps:inputs.sockelIndexBps,
     consumableReturnBps:inputs.consumableReturnBps,
-    pensionYearSeriesRappen:inputs.pensionYearSeriesRappen
+    pensionYearSeriesRappen:inputs.pensionYearSeriesRappen,
+    firstYearMonths:istFirstYearMonths(labels)
   });
   projection.scope=scope;
   projection.sockelRappen=Number(inputs.sockelRappen||0);
