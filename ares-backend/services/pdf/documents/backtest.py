@@ -13,9 +13,15 @@ from dataclasses import replace
 from reportlab.lib.units import mm
 from reportlab.platypus import KeepTogether, PageBreak, Paragraph, Spacer
 
-from core.customer_terms import FEE_BASIS_AGREEMENT, drawdown_label, required_notices, short_reference
+from core.customer_terms import FEE_BASIS_AGREEMENT, drawdown_label, short_reference
 from services.pdf.base import BacktestData, PDFContext
-from services.pdf.components.backtest_metrics import format_index_value, make_backtest_metrics_table
+from services.pdf.components.backtest_metrics import (
+    backtest_notices,
+    cost_basis_short,
+    fee_component_labels,
+    format_index_value,
+    make_backtest_metrics_table,
+)
 from services.pdf.components.cover import make_cover_page
 from services.pdf.components.drawdown_chart import make_drawdown_chart
 from services.pdf.components.header import _esc, make_banner_header
@@ -178,8 +184,8 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
             drawdown_label=drawdown_label(data.resolution_used),
             unmeasurable_reason=data.metrics_reason,
             value_basis=data.value_basis,
-            primary_label=f"SOLL-Strategie ({_cost_basis_short(data.strategy_fee_bps, data.fee_basis)})",
-            benchmark_label=f"Benchmark ({_cost_basis_short(data.benchmark_fee_bps, None)})",
+            primary_label=f"SOLL-Strategie ({cost_basis_short(data.strategy_fee_bps, data.fee_basis)})",
+            benchmark_label=f"Benchmark ({cost_basis_short(data.benchmark_fee_bps, None)})",
         ))
     else:
         flowables.append(_fallback_text("Keine Kennzahlen verfügbar."))
@@ -390,36 +396,24 @@ def _drawdown_path(wealth_path) -> tuple[dict, ...]:
 
 
 def _notices(ctx, data: BacktestData) -> list[dict]:
-    fee = max(0, int(data.strategy_fee_bps or 0))
-    bm_fee = max(0, int(data.benchmark_fee_bps or 0))
-    return required_notices(
+    # H-306 AUD-BT-10/-03: genau die abgezogenen Saetze, Benchmark-Kostenbasis
+    # und Renditebasis je Reihe (gleicher Text wie JSON/App und Depotcheck).
+    return backtest_notices(
         currency=ctx.base_currency,
         resolution_used=data.resolution_used,
-        fee_label=format_bps_as_pct(fee, decimals=2) if fee > 0 else None,
+        strategy_fee_bps=data.strategy_fee_bps,
         fee_basis=data.fee_basis,
+        benchmark_fee_bps=data.benchmark_fee_bps,
+        benchmark_present=bool(data.benchmark_wealth_path_rappen or data.benchmark_metrics),
+        fee_components=data.fee_components,
         return_currency=data.return_currency,
         converted_currencies=data.converted_currencies,
-        # H-306 AUD-BT-10: genau die abgezogenen Saetze; Benchmark-Kostenbasis immer.
-        fee_components=_fee_component_labels(data),
-        benchmark_present=bool(data.benchmark_wealth_path_rappen or data.benchmark_metrics),
-        benchmark_fee_label=format_bps_as_pct(bm_fee, decimals=2) if bm_fee > 0 else None,
-        # H-306 AUD-BT-03: Renditebasis je Reihe (gleicher Text wie JSON/App).
         return_basis_series=data.return_basis_series,
     )
 
 
 def _fee_component_labels(data: BacktestData) -> list[tuple[str, str]]:
-    return [
-        (str(c.get("label") or c.get("key")), format_bps_as_pct(int(c.get("bps") or 0), decimals=2))
-        for c in (data.fee_components or ()) if int(c.get("bps") or 0) > 0
-    ]
-
-
-def _cost_basis_short(fee_bps, fee_basis) -> str:
-    """H-306 AUD-BT-10: Kostenbasis im Spaltenkopf der Kennzahlen."""
-    if int(fee_bps or 0) <= 0:
-        return "vor Gebühren"
-    return "nach Gebühren gemäss Vereinbarung" if fee_basis == FEE_BASIS_AGREEMENT else "nach angenommenen Kosten"
+    return fee_component_labels(data.fee_components)
 
 
 def _benchmark_summary(data: BacktestData) -> str | None:

@@ -10,7 +10,11 @@ from core.customer_terms import stress_currency_note
 from core.fee_agreement import FEE_SCOPE_NOTE
 from services.backtest_stress import STRESS_REPLAY_SCOPE_LABEL
 from services.pdf.base import DepotCheckData, PDFContext
-from services.pdf.components.backtest_metrics import make_backtest_metrics_table
+from services.pdf.components.backtest_metrics import (
+    backtest_notices,
+    cost_basis_short,
+    make_backtest_metrics_table,
+)
 from services.pdf.components.depotcheck_soll import (
     make_concentration_table,
     make_external_holdings_table,
@@ -227,12 +231,27 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
             height_mm=30,
             title="Historischer Vermögensverlauf",
             currency=ctx.base_currency,
+            value_basis=str(performance.get("value_basis") or "amount"),
         ))
-        flowables.append(Spacer(1, 4 * mm))
+        flowables.append(Spacer(1, 2 * mm))
         flowables.append(make_backtest_metrics_table(
             performance.get("metrics") or {},
             performance.get("benchmark_metrics") or None,
             currency=ctx.base_currency,
+            # H-306 (AUD-BT-08/-10/-03): Wertbasis, Kostenbasis, Pflichthinweise
+            # wie im Backtest-PDF (gleiche Textquelle).
+            value_basis=str(performance.get("value_basis") or "amount"),
+            primary_label="SOLL-Strategie (" + cost_basis_short(
+                performance.get("strategy_fee_bps"), performance.get("fee_basis")) + ")",
+            benchmark_label="Benchmark (" + cost_basis_short(performance.get("benchmark_fee_bps"), None) + ")",
+            # Kompakter, damit Pflichthinweise auf derselben Seite bleiben.
+            row_padding=2,
+        ))
+        flowables.append(Spacer(1, 1.5 * mm))
+        flowables.append(Paragraph(
+            f'<font name="{FONT_DEFAULT}" size="7" color="#475569">'
+            + _esc(" ".join(n["text"] for n in _performance_notices(ctx, performance))) + '</font>',
+            make_paragraph_styles()["small"],
         ))
     else:
         flowables.append(_fallback(
@@ -355,6 +374,23 @@ def _section_title(text: str):
     return Paragraph(
         f'<font name="{FONT_BOLD}" color="#475569" size="9">{_esc(text).upper()}</font>',
         make_paragraph_styles()["section_title"],
+    )
+
+
+def _performance_notices(ctx, performance: dict) -> list[dict]:
+    """H-306: Pflichthinweise des Performancevergleichs (wie Backtest-PDF)."""
+    return backtest_notices(
+        currency=ctx.base_currency,
+        resolution_used=performance.get("resolution_used") or "annual",
+        strategy_fee_bps=performance.get("strategy_fee_bps"),
+        fee_basis=performance.get("fee_basis"),
+        benchmark_fee_bps=performance.get("benchmark_fee_bps"),
+        benchmark_present=bool(performance.get("benchmark_wealth_path_rappen")
+                               or performance.get("benchmark_metrics")),
+        fee_components=performance.get("fee_components") or (),
+        return_currency=performance.get("return_currency"),
+        converted_currencies=performance.get("converted_currencies") or (),
+        return_basis_series=performance.get("return_basis_series"),
     )
 
 

@@ -3294,6 +3294,20 @@ def _build_depotcheck_performance(
             "benchmark_weights_bps": dict(data.benchmark_weights_bps or {}),
             "house_matrix_benchmark": benchmark_status,
             "warnings": list(data.warnings or []) + benchmark_warnings,
+            # H-306 (AUD-BT-08/-10/-03): Grundlagen fuer dieselbe Wertbasis,
+            # Kostenbasis und Pflichthinweise wie im Backtest-PDF.
+            "value_basis": data.value_basis,
+            "strategy_fee_bps": int(data.strategy_fee_bps or 0),
+            "benchmark_fee_bps": int(data.benchmark_fee_bps or 0),
+            "fee_basis": data.fee_basis,
+            "fee_components": [dict(c) for c in data.fee_components or ()],
+            "resolution_used": data.resolution_used,
+            "return_currency": data.return_currency,
+            "converted_currencies": list(data.converted_currencies or ()),
+            "return_basis_series": (
+                [list(x) for x in data.return_basis_series]
+                if data.return_basis_series is not None else None
+            ),
         }
     except Exception as exc:  # noqa: BLE001 - PDF must fail soft
         logger.warning("Depotcheck performance unavailable: %s", exc)

@@ -13,6 +13,8 @@ from reportlab.platypus import Paragraph, Table, TableStyle
 
 from core.customer_terms import (
     DRAWDOWN_LABEL_ANNUAL,
+    FEE_BASIS_AGREEMENT,
+    required_notices,
     METRIC_NOT_MEASURABLE,
     METRIC_NOT_MEASURABLE_DEFAULT_REASON,
 )
@@ -57,6 +59,42 @@ def format_index_value(rappen: int) -> str:
     return f"Index {format_minor_number(int(rappen or 0), decimals=1)}"
 
 
+def cost_basis_short(fee_bps, fee_basis) -> str:
+    """H-306 AUD-BT-10: Kostenbasis im Spaltenkopf der Kennzahlen."""
+    if int(fee_bps or 0) <= 0:
+        return "vor Gebühren"
+    return "nach Gebühren gemäss Vereinbarung" if fee_basis == FEE_BASIS_AGREEMENT else "nach angenommenen Kosten"
+
+
+def fee_component_labels(components) -> list[tuple[str, str]]:
+    """H-306 AUD-BT-10: ``[{"label", "bps"}]`` -> ``[(Bezeichnung, «1.00 %»)]``."""
+    return [
+        (str(c.get("label") or c.get("key")), format_bps_as_pct(int(c.get("bps") or 0), decimals=2))
+        for c in (components or ()) if int(c.get("bps") or 0) > 0
+    ]
+
+
+def backtest_notices(*, currency, resolution_used, strategy_fee_bps, fee_basis, benchmark_fee_bps,
+                     benchmark_present, fee_components, return_currency, converted_currencies,
+                     return_basis_series) -> list[dict]:
+    """Pflichthinweise der Backtest-Darstellung (Backtest-PDF und Depotcheck),
+    Texte aus core/customer_terms.py (H-292 BT-07, H-306)."""
+    fee = max(0, int(strategy_fee_bps or 0))
+    bm_fee = max(0, int(benchmark_fee_bps or 0))
+    return required_notices(
+        currency=currency,
+        resolution_used=resolution_used,
+        fee_label=format_bps_as_pct(fee, decimals=2) if fee > 0 else None,
+        fee_basis=fee_basis,
+        return_currency=return_currency,
+        converted_currencies=converted_currencies,
+        fee_components=fee_component_labels(fee_components),
+        benchmark_present=bool(benchmark_present),
+        benchmark_fee_label=format_bps_as_pct(bm_fee, decimals=2) if bm_fee > 0 else None,
+        return_basis_series=return_basis_series,
+    )
+
+
 def make_backtest_metrics_table(
     soll_metrics: Mapping,
     benchmark_metrics: Mapping | None = None,
@@ -67,6 +105,7 @@ def make_backtest_metrics_table(
     unmeasurable_reason: str | None = None,
     value_basis: str = "amount",
     benchmark_label: str = "Benchmark",
+    row_padding: float = 4,
 ) -> Table:
     """Returns Table mit Backtest-Kennzahlen.
 
@@ -183,8 +222,8 @@ def make_backtest_metrics_table(
         ("LINEBELOW", (0, 0), (-1, 0), 0.8, COLOR_BORDER),
         ("LINEBELOW", (0, 1), (-1, -1), 0.3, COLOR_BORDER),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("TOPPADDING", (0, 0), (-1, -1), 4),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ("TOPPADDING", (0, 0), (-1, -1), row_padding),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), row_padding),
         ("LEFTPADDING", (0, 0), (-1, -1), 6),
         ("RIGHTPADDING", (0, 0), (-1, -1), 6),
         *([("SPAN", (0, len(rows) - 1), (-1, len(rows) - 1))] if na_seen else []),
