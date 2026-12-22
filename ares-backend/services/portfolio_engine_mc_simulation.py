@@ -1332,9 +1332,18 @@ def _monte_carlo_goal_summary(
         _goal_uses_total_scope,
         _norm_text,
     )
+    from services.goal_success_status import GOAL_EVALUATED, due_after_path_end, not_evaluated_summary
     from services.portfolio_engine_reserve import _real_expense_value_rappen
 
     index = _year_index_for_goal(goal, start_year, horizon_years)
+    # H301-02: Faelligkeit VOR der Messung gegen das Pfadende pruefen. Den Pfad
+    # verlaengert der Horizontbauer (_simulation_horizon_derivation); ist er
+    # trotzdem zu kurz, ist das Ziel nicht bewertet -- keine Spalte am
+    # Pfadende als Ersatz (vorher 100 %/Score 100/Fehlbetrag 0).
+    if not _is_recurring_outflow_goal(goal) and due_after_path_end(
+        goal.goal_type, goal.target_date, goal.horizon_years, start_year, horizon_years,
+    ):
+        return not_evaluated_summary(goal.id, goal.label, index, start_year, horizon_years)
     # Advisory goals use the advised portfolio paths. Total-wealth goals can
     # additionally consume the exact total paths (direct property, liabilities
     # and pledged assets included) built by this same Monte-Carlo run.
@@ -1347,7 +1356,6 @@ def _monte_carlo_goal_summary(
     hardness_key = _goal_hardness_key(goal)
     evaluation_note = None
     target = 0
-    outside_simulation_horizon = False
     # 2026-07-24 (goals-1, Formel-Audit): siehe Kommentar an der Verzweigung
     # unten -- ein Flag statt der Bedingung zweimal zu wiederholen, weil sie
     # auch den pessimistic_shortfall_rappen-Block betrifft.
@@ -1428,12 +1436,8 @@ def _monte_carlo_goal_summary(
                 inflation_series_bps if str(getattr(goal, "value_mode", "") or "").strip().lower() == "real" else None,
             )
             if in_horizon_total <= 0:
-                target = max(1, int(target))
-                success_rate_pct = 0
-                funded_ratio_p50 = 0.0
-                score = 0
-                outside_simulation_horizon = True
-                evaluation_note = f"Ziel liegt ausserhalb des aktuellen Simulationshorizonts (Horizont: {horizon_years} Jahre)."
+                # H301-02: keine Faelligkeit im Pfad -> nicht bewertet (vorher 0 % als Ersatz).
+                return not_evaluated_summary(goal.id, goal.label, index, start_year, horizon_years)
             else:
                 # KEINE zweite Gewichtung: in_horizon_total kommt aus dem
                 # gemeinsamen Enumerator und traegt probability_pct bereits
@@ -1584,11 +1588,7 @@ def _monte_carlo_goal_summary(
         pessimistic_shortfall_rappen = 0
     else:
         median_achievement_pct = max(0, min(100, int(round(funded_ratio_p50 * 100))))
-        pessimistic_shortfall_rappen = (
-            max(0, int(target))
-            if outside_simulation_horizon
-            else max(0, int(target) - int(p25))
-        )
+        pessimistic_shortfall_rappen = max(0, int(target) - int(p25))
 
     return {
         "goal_id": goal.id,
@@ -1604,6 +1604,8 @@ def _monte_carlo_goal_summary(
         "projected_value_p90_rappen": p90,
         "score": max(0, min(100, score)),
         "evaluation_note": evaluation_note,
+        "evaluation_status": GOAL_EVALUATED,
+        "not_evaluated_reason": None,
     }
 
 

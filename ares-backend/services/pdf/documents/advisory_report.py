@@ -1701,7 +1701,10 @@ def _goals_table(
             status_fields = goal_status_display(GOAL_STATUS_LEGACY)
         else:
             status_fields = goal_status_fields(g)
-        prob = format_bps_as_pct(g.get("probability_bps"))
+        prob = (
+            "nicht bewertet" if g.get("outside_simulation_horizon")  # H301-02
+            else format_bps_as_pct(g.get("probability_bps"))
+        )
         rows.append([
             Paragraph(_escape(label), _ar_paragraph_style(
                 styles["caption"], color=COLOR_INK, font=FONT_SANS_BOLD,

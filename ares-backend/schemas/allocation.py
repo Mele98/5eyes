@@ -1518,8 +1518,9 @@ class GoalAnalysisResponse(BaseModel):
     target_amount_rappen: int
     target_wealth_rappen: Optional[int] = None
     target_return_bps: Optional[int] = None
-    projected_value_rappen: int
-    achievement_score: int
+    # H301-02: None = nicht bewertet (Faelligkeit nach Pfadende), nie 0 als Ersatz.
+    projected_value_rappen: Optional[int] = None
+    achievement_score: Optional[int] = None
     # P5c / N-930-01: M-3-Status (core/goal_metric_contract.GOAL_STATUS_DISPLAY),
     # ohne M-3 "nicht_bewertbar"; Wort und Farbe aus derselben Tabelle.
     status: str
@@ -1545,6 +1546,9 @@ class GoalAnalysisResponse(BaseModel):
     median_achievement_pct: Optional[int] = None
     pessimistic_shortfall_rappen: Optional[int] = None
     evaluation_note: Optional[str] = None
+    # H301-02: "evaluated" | "not_evaluated" (Grund typisiert, z.B. due_after_path_end).
+    evaluation_status: Optional[str] = None
+    not_evaluated_reason: Optional[str] = None
     projected_value_p10_rappen: Optional[int] = None
     projected_value_p50_rappen: Optional[int] = None
     projected_value_p90_rappen: Optional[int] = None
@@ -1554,15 +1558,18 @@ class MonteCarloGoalSummaryResponse(BaseModel):
     goal_id: str
     label: str
     years: int
-    success_rate_pct: int
-    funded_ratio_p50: float
-    median_achievement_pct: int
-    pessimistic_shortfall_rappen: int
-    projected_value_p10_rappen: int
-    projected_value_p50_rappen: int
-    projected_value_p90_rappen: int
-    score: int
+    # H301-02: Kennzahlen None, wenn evaluation_status == "not_evaluated".
+    success_rate_pct: Optional[int] = None
+    funded_ratio_p50: Optional[float] = None
+    median_achievement_pct: Optional[int] = None
+    pessimistic_shortfall_rappen: Optional[int] = None
+    projected_value_p10_rappen: Optional[int] = None
+    projected_value_p50_rappen: Optional[int] = None
+    projected_value_p90_rappen: Optional[int] = None
+    score: Optional[int] = None
     evaluation_note: Optional[str] = None
+    evaluation_status: Optional[str] = None
+    not_evaluated_reason: Optional[str] = None
 
 
 class MonteCarloResponse(BaseModel):
