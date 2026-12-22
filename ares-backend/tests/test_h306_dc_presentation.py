@@ -226,3 +226,75 @@ def _front():
     from pathlib import Path
 
     return Path(__file__).resolve().parents[2] / "ares-desktop" / "frontend"
+
+
+# App (Classic) -- dcRender im Node-Lauf mit dem echten Monolith-Code --------
+def _js_function(src: str, name: str) -> str:
+    start = src.index("function " + name + "(")
+    i = src.index("{", start)
+    depth, j = 1, i + 1
+    while depth:
+        depth += {"{": 1, "}": -1}.get(src[j], 0)
+        j += 1
+    return src[start:j]
+
+
+def _render_app(data: dict) -> dict:
+    import json
+    import re
+    import shutil
+    import subprocess
+
+    from tests.monolith_source import read_monolith_bundle, rounding_module_source
+
+    if shutil.which("node") is None:
+        pytest.skip("node nicht verfuegbar")
+    src = read_monolith_bundle()
+    names = ["fmtNumber", "fmtPct", "fmtSignedPct", "dcFmtPct", "dcRender", "dcRenderBucketDrift",
+             "dcRenderExposureList", "dcRenderTopPositions", "dcRenderLiquidity"]
+    if "function dcHhiLevel(" in src:
+        names.append("dcHhiLevel")
+    consts = re.findall(r"^var DC_NO_IST = .*$", src, flags=re.M)
+    script = (
+        rounding_module_source()
+        + "var els={};var document={getElementById:function(id){return els[id]||(els[id]={innerHTML:'',textContent:''});}};"
+        "var DC_BUCKET_COLORS={},DC_GENERIC_COLORS=['#000'];function escapeHtml(s){return String(s);}"
+        "function formatRappen(r){return 'CHF '+(r/100);}function dcFmtCHF(r){return formatRappen(r);}"
+        "function dcRenderStressReplays(){}function dcRenderWarnings(){}\n"
+        + "\n".join(consts) + "\n"
+        + "\n".join(_js_function(src, n) for n in names)
+        + f"\nvar d={json.dumps(data)};dcRender(d,null);process.stdout.write(JSON.stringify(els));"
+    )
+    res = subprocess.run(["node", "-"], input=script, capture_output=True, text=True, encoding="utf-8", timeout=20)
+    assert res.returncode == 0, res.stderr
+    return {k: str(v.get("innerHTML") or "") + str(v.get("textContent") or "") for k, v in json.loads(res.stdout).items()}
+
+
+def _app_data(**kw):
+    data = {
+        "buckets": {"equities": {"label": "Aktien", "ist_bps": 7468, "soll_bps": 7468, "drift_bps": 0,
+                                 "band_min_bps": 6000, "band_max_bps": 7500, "in_band": True}},
+        "country_exposure_bps": {"CH": 5179}, "sector_exposure_bps": {"Financials": 1292},
+        "currency_exposure_bps": {"CHF": 9700}, "concentration_hhi": {"country": 3264, "sector": 1100,
+                                                                     "currency": 9418, "top_positions": 710},
+        "fund_characteristics": {"weighted_ter_bps": 26, "covered_share_bps": 5923},
+        "top_positions": [{"product_name": "Fonds", "asset_class": "Aktien", "amount_rappen": 100, "weight_bps": 7468,
+                           "ter_bps": 10}],
+        "liquidity_profile": {"daily_bps": 10000}, "warnings": [],
+    }
+    data.update(kw)
+    return data
+
+
+# AUD-DC-08 -----------------------------------------------------------------
+def test_dc08_app_never_shows_ist_derived_from_targets():
+    out = _render_app(_app_data(ist_basiert_auf_soll=True))
+    assert "Kein bzw. unvollständiger Bestand erfasst – IST nicht verfügbar" in out["dc-bucket-drift"]
+    assert "74.7" not in out["dc-bucket-drift"].split("</th></tr></thead>")[1].split("</td>")[1]  # IST-Spalte leer
+    assert "CH" not in out["dc-country-list"] and out["dc-country-hhi"] == "HHI —"
+    assert out["dc-sector-hhi"] == "HHI —" and out["dc-fc-hhi"] == "—"
+    assert "Fonds" not in out["dc-top-positions"] and out["dc-fc-ter"] == "—"
+    partial = _render_app(_app_data(ist_teilweise_abgeleitet=True))
+    assert "IST nicht verfügbar" in partial["dc-bucket-drift"]
+    real = _render_app(_app_data())  # Gegenprobe: echter Bestand zeigt IST
+    assert "IST nicht verfügbar" not in real["dc-bucket-drift"] and "Fonds" in real["dc-top-positions"]

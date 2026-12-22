@@ -3246,8 +3246,9 @@ async function openDepotCheck(){
     catch(e){stress={warning:e.detail}}
     dcRender(data, stress);
     if(statusEl){
-      statusEl.textContent = 'Depotwert IST: ' + ((typeof wealthBlockText==='function'&&wealthBlockText(data))||(data.total_advisory_wealth_rappen==null?'Umrechnung offen':dcFmtCHF(data.total_advisory_wealth_rappen))) + (data.warnings && data.warnings.length ? ' · ' + data.warnings.length + ' Hinweis(e)' : ' · alles OK');
-      statusEl.style.color = (data.warnings && data.warnings.length) ? 'var(--neg)' : 'var(--pos)';
+      var noIst = data.ist_basiert_auf_soll||data.ist_teilweise_abgeleitet, n = (data.warnings||[]).length;
+      statusEl.textContent = (noIst ? DC_NO_IST : 'Depotwert IST: ' + ((typeof wealthBlockText==='function'&&wealthBlockText(data))||(data.total_advisory_wealth_rappen==null?'Umrechnung offen':dcFmtCHF(data.total_advisory_wealth_rappen)))) + (n ? ' · ' + n + ' Hinweis(e)' : noIst ? '' : ' · alles OK');
+      statusEl.style.color = (n || noIst) ? 'var(--neg)' : 'var(--pos)';
     }
     if(contentEl) contentEl.style.display = '';
   } catch(e){
@@ -3258,31 +3259,31 @@ async function openDepotCheck(){
   }
 }
 
+var DC_NO_IST = 'Kein bzw. unvollständiger Bestand erfasst – IST nicht verfügbar'; // H-306 AUD-DC-08
 function dcRender(data, stress){
-  dcRenderBucketDrift(data.buckets || {}, data);
-  dcRenderExposureList('dc-country-list', data.country_exposure_bps || {});
-  dcRenderExposureList('dc-sector-list', data.sector_exposure_bps || {});
-  dcRenderExposureList('dc-currency-list', data.currency_exposure_bps || {});
-  // HHI-Anzeigen
-  var hhi = data.concentration_hhi || {};
-  document.getElementById('dc-country-hhi').textContent = 'HHI ' + (hhi.country || 0) + (hhi.country > 5000 ? ' ⚠ hoch' : (hhi.country > 2500 ? ' · mittel' : ' · gering'));
-  document.getElementById('dc-sector-hhi').textContent = 'HHI ' + (hhi.sector || 0) + (hhi.sector > 2500 ? ' ⚠ hoch' : ' · gering');
-  document.getElementById('dc-currency-hhi').textContent = 'HHI ' + (hhi.currency || 0);
+  var noIst = !!(data.ist_basiert_auf_soll || data.ist_teilweise_abgeleitet), d = noIst ? {} : data;
+  dcRenderBucketDrift(data.buckets || {}, data, noIst);
+  dcRenderExposureList('dc-country-list', d.country_exposure_bps);
+  dcRenderExposureList('dc-sector-list', d.sector_exposure_bps);
+  dcRenderExposureList('dc-currency-list', d.currency_exposure_bps);
+  var hhi = d.concentration_hhi || {};
+  document.getElementById('dc-country-hhi').textContent = noIst ? 'HHI —' : 'HHI ' + (hhi.country || 0) + (hhi.country > 5000 ? ' ⚠ hoch' : (hhi.country > 2500 ? ' · mittel' : ' · gering'));
+  document.getElementById('dc-sector-hhi').textContent = noIst ? 'HHI —' : 'HHI ' + (hhi.sector || 0) + (hhi.sector > 2500 ? ' ⚠ hoch' : ' · gering');
+  document.getElementById('dc-currency-hhi').textContent = 'HHI ' + (noIst ? '—' : hhi.currency || 0);
 
-  // Fund-Charakteristika
-  var fc = data.fund_characteristics || {};
+  var fc = d.fund_characteristics || {};
   document.getElementById('dc-fc-ter').textContent = fc.weighted_ter_bps ? fmtPct(fc.weighted_ter_bps,2)  : '—';
   document.getElementById('dc-fc-duration').textContent = fc.weighted_duration_years_x10 ? fmtNumber(fc.weighted_duration_years_x10/10,1) + ' J' : '—';
   document.getElementById('dc-fc-esg').textContent = fc.weighted_esg_score_x10 ? fmtNumber(fc.weighted_esg_score_x10/10,1) + ' / 100' : '—';
-  document.getElementById('dc-fc-hhi').textContent = hhi.top_positions || 0;
+  document.getElementById('dc-fc-hhi').textContent = noIst ? '—' : hhi.top_positions || 0;
 
-  dcRenderTopPositions(data.top_positions || []);
-  dcRenderLiquidity(data.liquidity_profile || {});
+  dcRenderTopPositions(d.top_positions || []);
+  dcRenderLiquidity(d.liquidity_profile || {});
   dcRenderStressReplays(stress);
   dcRenderWarnings(data.warnings || []);
 }
 
-function dcRenderBucketDrift(buckets, data){
+function dcRenderBucketDrift(buckets, data, noIst){
   // STALE-ALLOCATION-HIDE-TARGETS-001 (CIO-Entscheid): veraltete Soll-Allokation ->
   // keine alten Zielzahlen (SOLL/Drift/Band/Status), nur IST + Hinweis "neu berechnen".
   if(data && data.soll_ausgeblendet){
@@ -3297,13 +3298,13 @@ function dcRenderBucketDrift(buckets, data){
       var hb = buckets[key] || {};
       var hcolor = DC_BUCKET_COLORS[key] || 'var(--ac-oth)';
       hidden += '<tr><td style="padding:4px 6px;border:1px solid var(--b1)"><span style="display:inline-block;width:8px;height:8px;background:'+hcolor+';border-radius:50%;margin-right:6px"></span>' + escapeHtml(hb.label || key) + '</td>'
-        + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right;font-weight:600">' + fmtPct(hb.ist_bps || 0, 1) + '</td></tr>';
+        + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right;font-weight:600">' + (noIst ? '—' : fmtPct(hb.ist_bps || 0, 1)) + '</td></tr>';
     });
     hidden += '</tbody></table>';
     document.getElementById('dc-bucket-drift').innerHTML = hidden;
     return;
   }
-  var html = '<table style="width:100%;border-collapse:collapse;font-size:12px">'
+  var html = (noIst ? '<div id="dc-no-ist" role="alert" style="color:var(--neg);font-weight:600;margin-bottom:6px">' + DC_NO_IST + '</div>' : '') + '<table style="width:100%;border-collapse:collapse;font-size:12px">'
     + '<thead><tr style="background:var(--bg2)"><th style="padding:5px;text-align:left;border:1px solid var(--b1)">Bucket</th><th style="padding:5px;text-align:right;border:1px solid var(--b1)">IST</th><th style="padding:5px;text-align:right;border:1px solid var(--b1)">SOLL</th><th style="padding:5px;text-align:right;border:1px solid var(--b1)">Drift</th><th style="padding:5px;text-align:left;border:1px solid var(--b1)">Toleranzband</th><th style="padding:5px;text-align:center;border:1px solid var(--b1)">Status</th></tr></thead><tbody>';
   ['equities','bonds','real_estate','alternatives','liquidity'].forEach(function(key){
     var b = buckets[key] || {};
@@ -3312,15 +3313,16 @@ function dcRenderBucketDrift(buckets, data){
     var drift = (b.drift_bps || 0)/100;
     var bandText = (b.band_min_bps != null && b.band_max_bps != null) ? fmtPct(b.band_min_bps, 1) + ' – ' + fmtPct(b.band_max_bps, 1) : '—';
     var statusBadge;
-    if(b.in_band === true) statusBadge = '<span style="color:var(--pos)">✓ im Band</span>';
+    if(noIst) statusBadge = '—';
+    else if(b.in_band === true) statusBadge = '<span style="color:var(--pos)">✓ im Band</span>';
     else if(b.in_band === false) statusBadge = '<span style="color:var(--neg);font-weight:600">✗ ausserhalb</span>';
     else statusBadge = '<span style="color:var(--n5)">—</span>';
     var color = DC_BUCKET_COLORS[key] || 'var(--ac-oth)';
     html += '<tr>'
       + '<td style="padding:4px 6px;border:1px solid var(--b1)"><span style="display:inline-block;width:8px;height:8px;background:'+color+';border-radius:50%;margin-right:6px"></span>' + escapeHtml(b.label || key) + '</td>'
-      + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right;font-weight:600">' + fmtPct(ist*100, 1) + '</td>'
+      + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right;font-weight:600">' + (noIst ? '—' : fmtPct(ist*100, 1)) + '</td>'
       + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right">' + fmtPct(soll*100, 1) + '</td>'
-      + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right;color:'+(Math.abs(drift)>2 ? 'var(--neg)' : 'var(--n6)')+'">' + fmtSignedPct(drift*100, 1) + '</td>'
+      + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right;color:'+(Math.abs(drift)>2 ? 'var(--neg)' : 'var(--n6)')+'">' + (noIst ? '—' : fmtSignedPct(drift*100, 1)) + '</td>'
       + '<td style="padding:4px 6px;border:1px solid var(--b1);font-size:12px;color:var(--n6)">' + bandText + '</td>'
       + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:center">' + statusBadge + '</td>'
       + '</tr>';
@@ -3351,24 +3353,22 @@ function dcRenderExposureList(elId, expBps){
 }
 
 function dcRenderTopPositions(positions){
+  var el = document.getElementById('dc-top-positions');
   if(!positions.length){
-    document.getElementById('dc-top-positions').innerHTML = '<div style="color:var(--n5);font-size:12px;font-style:italic">Keine Positionen erfasst.</div>';
+    el.innerHTML = '<div style="color:var(--n5);font-size:12px;font-style:italic">Keine Positionen erfasst.</div>';
     return;
   }
-  var html = '<table style="width:100%;border-collapse:collapse;font-size:12px">'
-    + '<thead><tr style="background:var(--bg2)"><th style="padding:4px;text-align:left;border:1px solid var(--b1)">#</th><th style="padding:4px;text-align:left;border:1px solid var(--b1)">Position</th><th style="padding:4px;text-align:left;border:1px solid var(--b1)">Asset-Klasse</th><th style="padding:4px;text-align:right;border:1px solid var(--b1)">Betrag</th><th style="padding:4px;text-align:right;border:1px solid var(--b1)">%</th><th style="padding:4px;text-align:right;border:1px solid var(--b1)">TER</th></tr></thead><tbody>';
+  var B = 'padding:4px;border:1px solid var(--b1)', td = function(st, v){ return '<td style="' + B + st + '">' + v + '</td>'; };
+  var html = '<table style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr style="background:var(--bg2)">'
+    + ['#:left','Position:left','Asset-Klasse:left','Betrag:right','%:right','TER:right'].map(function(h){ h = h.split(':'); return '<th style="' + B + ';text-align:' + h[1] + '">' + h[0] + '</th>'; }).join('') + '</tr></thead><tbody>';
   positions.forEach(function(p, idx){
-    html += '<tr>'
-      + '<td style="padding:4px;border:1px solid var(--b1)">' + (idx+1) + '</td>'
-      + '<td style="padding:4px;border:1px solid var(--b1)"><div style="font-weight:600">'+escapeHtml(p.product_name)+'</div>'+(p.isin?'<div style="font-size:12px;color:var(--n5)">ISIN '+escapeHtml(p.isin)+'</div>':'')+'</td>'
-      + '<td style="padding:4px;border:1px solid var(--b1);font-size:12px;color:var(--n6)">'+escapeHtml(p.asset_class)+(p.sub_asset_class?' · '+escapeHtml(p.sub_asset_class):'')+'</td>'
-      + '<td style="padding:4px;border:1px solid var(--b1);text-align:right">' + dcFmtCHF(p.amount_rappen) + '</td>'
-      + '<td style="padding:4px;border:1px solid var(--b1);text-align:right;font-weight:600">' + dcFmtPct(p.weight_bps) + '</td>'
-      + '<td style="padding:4px;border:1px solid var(--b1);text-align:right;color:var(--n6)">' + (p.ter_bps ? fmtPct(p.ter_bps,2) : '—') + '</td>'
-      + '</tr>';
+    html += '<tr>' + td('', idx+1)
+      + td('', '<div style="font-weight:600">'+escapeHtml(p.product_name)+'</div>'+(p.isin?'<div style="font-size:12px;color:var(--n5)">ISIN '+escapeHtml(p.isin)+'</div>':''))
+      + td(';font-size:12px;color:var(--n6)', escapeHtml(p.asset_class)+(p.sub_asset_class?' · '+escapeHtml(p.sub_asset_class):''))
+      + td(';text-align:right', dcFmtCHF(p.amount_rappen)) + td(';text-align:right;font-weight:600', dcFmtPct(p.weight_bps))
+      + td(';text-align:right;color:var(--n6)', p.ter_bps ? fmtPct(p.ter_bps,2) : '—') + '</tr>';
   });
-  html += '</tbody></table>';
-  document.getElementById('dc-top-positions').innerHTML = html;
+  el.innerHTML = html + '</tbody></table>';
 }
 
 function dcRenderLiquidity(lp){
