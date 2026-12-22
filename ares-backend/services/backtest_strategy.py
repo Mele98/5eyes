@@ -243,6 +243,39 @@ def _years_in_range(
     return years
 
 
+def _missing_years(years: Sequence[int]) -> list[int]:
+    """H-306 AUD-BT-02: Jahre ohne vollstaendige Renditen ZWISCHEN dem ersten
+    und dem letzten Jahr (eine Luecke, ueber die nicht verkettet werden darf)."""
+    if not years:
+        return []
+    have = set(years)
+    return [y for y in range(min(years), max(years) + 1) if y not in have]
+
+
+def _latest_contiguous_block(years: Sequence[int]) -> list[int]:
+    """Laengster lueckenloser Abschnitt, der am letzten Jahr endet."""
+    out = [max(years)]
+    have = set(years)
+    while out[0] - 1 in have:
+        out.insert(0, out[0] - 1)
+    return out
+
+
+def _format_years(years: Sequence[int]) -> str:
+    return ", ".join(str(y) for y in years)
+
+
+def _data_gap_blocked(missing: Sequence[int], first: int, last: int) -> BacktestBlocked:
+    return BacktestBlocked(
+        ReasonCode.BACKTEST_DATA_GAP,
+        f"Im gewählten Zeitraum {first}–{last} fehlen vollständige Jahresrenditen für "
+        f"{_format_years(missing)} (Lücke). Ein Backtest über die Lücke hinweg würde Jahre "
+        "verketten, die nicht nacheinander stattgefunden haben; er wird nicht gerechnet. Bitte "
+        "einen lückenlosen Zeitraum wählen oder die fehlenden Jahresrenditen ergänzen.",
+        extra={"missing_years": list(missing), "first_year": first, "last_year": last},
+    )
+
+
 # ---------------------------------------------------------------------------
 # Berechnung der Pfade
 # ---------------------------------------------------------------------------
@@ -1498,18 +1531,54 @@ def _run_strategy_backtest(
             "resolution_used": "annual",
         }
 
+    # H-306 AUD-BT-02: Luecken nie still ueberbruecken. Gewaehlter Zeitraum
+    # (Start oder Ende angegeben) mit Luecke -> typisierte Ablehnung
+    # (fail-closed). Ohne Wahl («alle verfuegbaren Jahre») gilt der juengste
+    # lueckenlose Abschnitt, ausdruecklich als Warnung genannt; frueher Jahre
+    # werden nicht mit spaeteren verkettet. Die Mindestdauer (D4) gilt danach.
+    gap_years = _missing_years(years_in_range)
+    data_gap: dict | None = None
+    if gap_years:
+        if start_year is not None or end_year is not None:
+            return _blocked_result(
+                mandate, _data_gap_blocked(gap_years, years_in_range[0], years_in_range[-1]),
+                warnings=warnings, resolution_used="annual", reference_currency=ref,
+                available_years=available_years_all,
+            )
+        block = _latest_contiguous_block(years_in_range)
+        data_gap = {
+            "reason_code": ReasonCode.BACKTEST_DATA_GAP.value,
+            "missing_years": gap_years,
+            "used_start_year": block[0],
+            "used_end_year": block[-1],
+        }
+        warnings.append(
+            f"Lücke in den Jahresrenditen: für {_format_years(gap_years)} fehlen vollständige "
+            f"Daten. Der Backtest ist auf den lückenlosen Zeitraum {block[0]}–{block[-1]} begrenzt; "
+            "Jahre vor der Lücke werden nicht mit späteren verkettet."
+        )
+        years_in_range = block
+
     # H-292 BT-03: Strategie und Sub-Asset-Benchmark ueber DENSELBEN Zeitraum.
     # Der Benchmark nutzt nur Jahre, in denen alle seine Sub-Assets gepflegt
     # sind; die Strategie (und der Top-Level-Benchmark) wird auf die
     # Schnittmenge gekuerzt, damit Pfade und Kennzahlen vergleichbar sind.
     sub_normalized = _normalize_sub_asset_weights(benchmark_sub_weights_bps)
     sub_years_in_range: list[int] = []
+    sub_benchmark_gap: BacktestBlocked | None = None
     if sub_normalized is not None:
         sub_matrix = load_annual_return_rows(db, production_mode=production_mode, sub_assets=True)
         sub_keys_used = list(sub_normalized.keys())
         sub_years_available = _years_with_all_sub_assets(sub_matrix, sub_keys_used)
         common_years = sorted(set(years_in_range) & set(sub_years_available))
-        if not common_years:
+        sub_gap = _missing_years(common_years)
+        if sub_gap:
+            # H-306 AUD-BT-02: auch der Sub-Asset-Vergleich verkettet keine
+            # Luecke; ohne lueckenlose Jahre kein Benchmark-Pfad (typisiert),
+            # die Strategie bleibt auf ihrem lueckenlosen Zeitraum.
+            sub_benchmark_gap = _data_gap_blocked(sub_gap, common_years[0], common_years[-1])
+            warnings.append("Sub-Asset-Benchmark nicht berechnet: " + sub_benchmark_gap.message)
+        elif not common_years:
             warnings.append(
                 "Sub-Asset-Benchmark konnte nicht berechnet werden: keine vollständigen "
                 f"Jahresrenditen für die gewählten Sub-Assets {sub_keys_used} im Zeitraum "
@@ -1556,7 +1625,9 @@ def _run_strategy_backtest(
     # zum klassischen Top-Level-Benchmark — beide koennen koexistieren.
     benchmark_sub_view = None
     sub_benchmark_meta: dict | None = None
-    sub_benchmark_status: dict | None = None
+    sub_benchmark_status: dict | None = (
+        sub_benchmark_gap.as_detail() if sub_benchmark_gap is not None else None
+    )
     if sub_normalized is not None:
         sub_years_data = None
         if sub_years_in_range:
@@ -1608,6 +1679,8 @@ def _run_strategy_backtest(
         "benchmark_sub_asset": benchmark_sub_view,
         "benchmark_sub_asset_meta": sub_benchmark_meta,
         "benchmark_sub_asset_status": sub_benchmark_status,
+        # H-306 AUD-BT-02: ausgewiesene Luecke (None = lueckenlos).
+        "data_gap": data_gap,
         "warnings": warnings,
         "resolution_used": "annual",
         "drawdown_basis": DRAWDOWN_BASIS["annual"],

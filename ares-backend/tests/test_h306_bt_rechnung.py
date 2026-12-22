@@ -101,3 +101,58 @@ def test_bt01_metrics_use_exact_path_not_rounded_rappen():
     # Rappenpfad: 10'000 -> 10'000.3 -> gerundet 10'000 (0 bp); exakt 3 bp.
     assert exact["total_return_bps"] == round((1.00003 ** 10 - 1) * 1e4) == 3
     assert path["period_returns_exact_bps"] == [0.3] * 10
+
+
+# ---------------------------------------------------------------------------
+# AUD-BT-02: Luecken in den Jahresrenditen nie still verketten
+# ---------------------------------------------------------------------------
+def _years_with_gap(SF, gap=(2011, 2012), years=range(2005, 2025)):
+    for y in years:
+        bps = {de: 500 for de in DE}
+        if y in gap:
+            bps.pop("Liquiditaet")  # Jahr unvollstaendig -> fehlt in der Matrix
+        _annual(SF, y, bps, currency="CHF")
+
+
+def test_bt02_chosen_period_with_gap_is_rejected_typed(sf):
+    from core.reason_codes import ReasonCode
+
+    _years_with_gap(sf)
+    res = _run(sf, _mandate(sf, weights=BALANCED), start_year=2005, end_year=2024)
+    assert res["soll"] is None
+    assert res["blocked"]["reason_code"] == ReasonCode.BACKTEST_DATA_GAP
+    assert res["blocked"]["missing_years"] == [2011, 2012]
+    assert "Lücke" in res["blocked"]["message"]
+
+
+def test_bt02_default_period_is_limited_to_latest_gapless_block_with_warning(sf):
+    _years_with_gap(sf)
+    res = _run(sf, _mandate(sf, weights=BALANCED))
+    years = [y for y, _v in res["soll"]["rebalanced"]["wealth_path_rappen"]]
+    assert years == list(range(2012, 2025))  # Start = Ende 2012, Renditen 2013-2024
+    assert (res["start_year"], res["end_year"]) == (2013, 2024)
+    assert res["data_gap"]["missing_years"] == [2011, 2012]
+    assert any("Lücke" in w and "2013–2024" in w for w in res["warnings"])
+    assert res["period"]["full_calendar_years"] == 12
+
+
+def test_bt02_gapless_period_has_no_gap_status(sf):
+    _years_with_gap(sf, gap=())
+    res = _run(sf, _mandate(sf, weights=BALANCED), start_year=2005, end_year=2024)
+    assert res["data_gap"] is None and res.get("blocked") is None
+    assert res["period"]["full_calendar_years"] == 20
+
+
+def test_bt02_sub_asset_benchmark_gap_is_not_chained(sf):
+    from core.reason_codes import ReasonCode
+
+    _years_with_gap(sf, gap=())
+    for y in range(2005, 2025):
+        if y != 2015:
+            _annual(sf, y, {"Aktien_CH_Large": 700}, currency="CHF", sub=True)
+    res = _run(sf, _mandate(sf, weights=BALANCED), start_year=2005, end_year=2024,
+               benchmark_sub_weights_bps={"Aktien_CH_Large": 10000})
+    assert res["benchmark_sub_asset"] is None
+    assert res["benchmark_sub_asset_status"]["reason_code"] == ReasonCode.BACKTEST_DATA_GAP
+    assert res["benchmark_sub_asset_status"]["missing_years"] == [2015]
+    assert res["period"]["full_calendar_years"] == 20  # Strategie unveraendert lueckenlos
