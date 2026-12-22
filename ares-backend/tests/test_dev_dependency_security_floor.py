@@ -26,9 +26,10 @@ import pytest
 _BACKEND_ROOT = Path(__file__).resolve().parent.parent
 _REQUIREMENTS = _BACKEND_ROOT / "requirements-dev.txt"  # H-217 C-G1-13: Testwerkzeuge getrennt
 
-# Letzte Fix-Version der bei der Pruefung 2026-10-28 gemeldeten Advisories.
+# Letzte Fix-Version der bei der Pruefung 2026-10-28 gemeldeten Advisories;
+# pypdf seit 2026-12-22: GHSA-vxwm-8m4v-3m2w (CVE-2026-150312), Fix 7.2.0.
 _FLOORS = {
-    "pypdf": (6, 21, 2),
+    "pypdf": (7, 2, 0),
     "pytest": (9, 0, 3),
 }
 

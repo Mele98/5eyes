@@ -8,7 +8,9 @@
 # DEP-SEC-003 (2026-10-28): exakt gepinnt; 5.9.0 hatte 96 gemeldete Advisories
 # (Fixes nur in 6.x), pytest 8.3.3 CVE-2025-71176 (Fix 9.0.3). Beide nur in
 # Tests genutzt, siehe tests/test_dev_dependency_security_floor.py.
-pypdf==6.21.4
+# Integration 2026-12-22b: GHSA-vxwm-8m4v-3m2w / CVE-2026-150312 (CMap-Speicher-DoS,
+# Fix 7.2.0, am 22.12. gemeldet) -> 7.4.2; das Gate verlangt Anheben statt Ausnahme.
+pypdf==7.4.2
 pytest==9.2.0
 pytest-cov==5.0.0
 # Nur fuer den bewusst bounded Retry auf dem golden-snapshot-SLSQP-Test
