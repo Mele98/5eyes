@@ -1490,7 +1490,11 @@ def _run_strategy_backtest(
                 mandate, exc, warnings=warnings, resolution_used="daily", reference_currency=ref,
             )
         if anchor is not None and daily_series:
-            daily_years = sorted({anchor.year, *(d.year for d, _r in daily_series)})
+            # H-306 AUD-BT-09: eine Periodendefinition fuer beide Aufloesungen --
+            # Beginn = erstes Renditejahr. Der Ankertag (z. B. 31.12.2014) ist die
+            # Basis, kein Renditejahr; 31.12.2014-31.12.2024 heisst «2015–2024»
+            # wie im Jahresmodus (App, PDF und JSON lesen start_year/end_year).
+            daily_years = sorted({d.year for d, _r in daily_series})
             # H-306 AUD-BT-05: Satz nur aus einer Liquiditaetsreihe in der Referenzwaehrung.
             rf_status = _risk_free_in_reference_currency(
                 [fx_meta.get("converted", {}).get("liquidity") or ref], ref,

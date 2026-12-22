@@ -251,3 +251,21 @@ def test_bt04_daily_without_sub_asset_benchmark_has_no_status(sf):
     _daily_prices(sf, [(d, 10_000_000 + i * 100) for i, d in enumerate(days)])
     res = _run(sf, _mandate(sf, weights=BALANCED), resolution="daily")
     assert res["benchmark_sub_asset_status"] is None
+
+
+# ---------------------------------------------------------------------------
+# AUD-BT-09: eine Periodendefinition fuer Tages- und Jahresmodus
+# ---------------------------------------------------------------------------
+def test_bt09_daily_period_starts_with_first_return_year_like_annual(sf):
+    days = _bdays(date(2014, 12, 31), date(2024, 12, 31))
+    _daily_prices(sf, [(d, 10_000_000 + i * 1000) for i, d in enumerate(days)])
+    for y in range(2015, 2025):
+        _annual(sf, y, {de: 500 for de in DE}, currency="CHF")
+    mid = _mandate(sf, weights=BALANCED)
+    daily = _run(sf, mid, resolution="daily")
+    annual = _run(sf, mid, start_year=2015, end_year=2024)
+    assert (daily["start_year"], daily["end_year"]) == (annual["start_year"], annual["end_year"]) == (2015, 2024)
+    assert daily["period"]["start_year"] == 2015 and daily["period"]["available_start_year"] == 2015
+    assert daily["period"]["full_calendar_years"] == annual["period"]["full_calendar_years"] == 10
+    # Der Pfad beginnt weiterhin am Ankertag (Basis 31.12.2014).
+    assert int(daily["soll"]["rebalanced"]["wealth_path_rappen"][0][0]) == 2014
