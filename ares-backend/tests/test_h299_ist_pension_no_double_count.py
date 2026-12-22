@@ -37,6 +37,7 @@ NEEDED = (
     "summaryRecurringNetCashflowRappen", "summaryCapitalNetCashflowRappen", "summaryTotalNetCashflowRappen",
     "isExternalPensionPosition", "pensionProjectionRateBps", "inferPositionBucketMixBps",
     "currentCashflowProjectionComponentSeries", "cashflowProjectionComponentRow", "cashflowProjectionComponents",
+    "istFirstYearMonths",  # [INT] #1134 x #1139: H300-01 ruft sie in buildCurrentWealthProjection
 )
 
 PRELUDE = r"""

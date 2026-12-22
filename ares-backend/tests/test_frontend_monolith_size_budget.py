@@ -394,6 +394,9 @@ gekuerzt, Fix passt ins Budget; beide auf den gemessenen Stand gesenkt (4933/287
 16612/912600).
 H300-02 (Police bis Ablaufwert wie Ledger): Kommentare in ``ares-main-09.js`` gekuerzt,
 auf den gemessenen Stand gesenkt (4926/287707).
+Integration tester/2026-12-22b (H-303): auf der Integration gemessen, alle gesenkt:
+Monolith 3676/338322, ares-main-09.js 4895/286321, ares-main-12.js 16258/895045,
+ist-projection-gate.js 240/13137.
 """
 from __future__ import annotations
 
@@ -402,9 +405,9 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MONOLITH = REPO_ROOT / "ares-desktop" / "frontend" / "ares.html"
 
-MONOLITH_MAX_LINES = 3677
+MONOLITH_MAX_LINES = 3676
 TOLERANCE_LINES = 0
-MONOLITH_MAX_BYTES = 338375
+MONOLITH_MAX_BYTES = 338322
 TOLERANCE_BYTES = 0
 
 # Ausgelagerte Teile: Dateiname -> (max. Zeilen, max. Bytes LF-normalisiert).
@@ -419,14 +422,14 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-06.js": (14, 1138),
     "ares-main-07.js": (78, 6001),
     "ares-main-08.js": (165, 10161),
-    "ares-main-09.js": (4907, 286963),  # K-24: Anteilstext nach ist-projection-basis.js; H-287: Snapshot signiert
+    "ares-main-09.js": (4895, 286321),  # K-24: Anteilstext nach ist-projection-basis.js; H-287: Snapshot signiert
     "ares-main-10.js": (197, 10308),
     "ares-main-11.js": (29, 1531),
-    "ares-main-12.js": (16334, 897460),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
+    "ares-main-12.js": (16258, 895045),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
     "aa-chart.js": (349, 22541),
-    "ist-projection-gate.js": (244, 13257),  # H-292: IST-only (SOLL-Kurve und K-22-Beschriftung entfallen)
+    "ist-projection-gate.js": (240, 13137),  # H-292: IST-only (SOLL-Kurve und K-22-Beschriftung entfallen)
     "session-boundary.js": (150, 7494),
     "ist-projection-basis.js": (95, 5190),  # K-24: aresWealthShareText (aus main-09/12)
     "unsaved-changes.js": (82, 4342),

@@ -9344,6 +9344,11 @@ export interface components {
             amount_currency?: string;
             /** Client Id */
             client_id: string;
+            /**
+             * First Year Months
+             * @default 12
+             */
+            first_year_months?: number;
             /** Life Expectancy Basis */
             life_expectancy_basis?: Record<string, unknown> | null;
             /** Life Expectancy Note */
@@ -9361,6 +9366,8 @@ export interface components {
             pension_transfers?: components["schemas"]["CashflowPensionTransfer"][];
             /** Start Year */
             start_year: number;
+            /** Valuation Date */
+            valuation_date?: string | null;
             /** Years */
             years: components["schemas"]["CashflowYearRow"][];
         };
