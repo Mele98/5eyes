@@ -74,6 +74,11 @@ from .goal_attribution import publish_goal_achievability
 from .priority_scope import PriorityScopeWealth, ScopeReplayInputs, release_mapping
 from services.retirement_phase import retirement_status_series
 from services.valuation_clock import valuation_date as _bound_valuation_date
+from .min_variance_candidate import (
+    log_min_variance_error,
+    log_min_variance_outcome,
+    solve_min_variance_candidate,
+)
 from .house_prior import (
     DECISION_HOUSE_PRIOR,
     DECISION_HOUSE_PRIOR_FAIL_CLOSED,
@@ -2039,42 +2044,13 @@ def _markowitz_min_variance_candidate(
         mid = np.array([(lo + hi) / 2.0 for lo, hi in bounds], dtype=np.float64)
         x0 = _normalize_to_bounds(mid, bounds)
         target_return = float(x0 @ mu)
-
-        def _variance(w: np.ndarray) -> float:
-            return float(w @ cov @ w)
-
-        def _variance_grad(w: np.ndarray) -> np.ndarray:
-            return 2.0 * (cov @ w)
-
-        cons = [
-            {
-                "type": "eq",
-                "fun": lambda w: float(np.sum(w) - 1.0),
-                "jac": lambda w: np.ones_like(w),
-            },
-            {
-                "type": "ineq",
-                "fun": lambda w: float(w @ mu - target_return),
-                "jac": lambda w: mu,
-            },
-        ]
-        result = minimize(
-            _variance,
-            x0=x0,
-            jac=_variance_grad,
-            method="SLSQP",
-            bounds=bounds,
-            constraints=cons,
-            options={"maxiter": 100, "ftol": 1e-9, "disp": False},
-        )
-        raw_x = getattr(result, "x", None)
-        if raw_x is None:
-            return None
-        candidate = np.asarray(raw_x, dtype=np.float64)
-        if candidate.shape != (n,) or not np.all(np.isfinite(candidate)):
-            return None
-        return _normalize_to_bounds(np.clip(candidate, 0.0, 1.0), bounds)
-    except Exception:  # noqa: BLE001 - defensive, darf Solver nie crashen
+        # H301-03 (Codex H-301): redundante Renditeuntergrenze weglassen,
+        # Status/Zulaessigkeit/Dualitaetsluecke pruefen, Entscheid protokollieren.
+        outcome = solve_min_variance_candidate(bounds, mu, cov, x0, target_return, _normalize_to_bounds)
+        log_min_variance_outcome(outcome)
+        return outcome.candidate
+    except Exception as exc:  # noqa: BLE001 - defensive, darf Solver nie crashen
+        log_min_variance_error(exc)
         return None
 
 
