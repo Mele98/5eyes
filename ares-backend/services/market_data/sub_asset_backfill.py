@@ -21,7 +21,9 @@ Persistenz:
   bzw. 'backfill:<provider>:<symbol>:price_return' bei reiner Kursrendite
 - H-292 BT-12: return_currency = Waehrung des Sub-Assets (Katalog),
   return_basis = TR (Gesamtrendite-Symbol) | TR_EST (Kursrendite +
-  Dividendenschaetzung) | PR (Kursrendite ohne Dividenden)
+  Dividendenschaetzung) | PR (Kursrendite ohne Dividenden) |
+  MODEL_ACCRUAL (Zinssatzreihe, modellierte Wiederanlage nach belegter
+  Quotierung; C297-05)
 """
 from __future__ import annotations
 
@@ -45,12 +47,16 @@ from services.market_data.annual_returns_backfill import (
 from services.market_data.exceptions import MarketDataError
 from services.market_data.return_provenance import (
     PRICE_RETURN_SOURCE_SUFFIX,
+    RETURN_BASIS_MODEL_ACCRUAL,
     RETURN_BASIS_PR,
     RETURN_BASIS_TR,
     RETURN_BASIS_TR_EST,
+    YIELD_ACCRUAL_SOURCE_SUFFIX,
 )
 from services.market_data.symbol_catalog import (
     SUB_ASSET_CATALOG,
+    YIELD_QUOTE_DISCOUNT_ACT360,
+    YIELD_QUOTE_MONEY_MARKET_ACT360,
     ProviderSymbol,
     SubAssetClass,
     get_sub_asset,
@@ -183,8 +189,10 @@ def _upsert_sub_asset_return(
 
 
 # H-292 BT-18: Zinssatzreihen (symbol_catalog.ProviderSymbol.is_yield).
-YIELD_ACCRUAL_SOURCE_SUFFIX = ":yield_accrual"
+# YIELD_ACCRUAL_SOURCE_SUFFIX lebt in return_provenance (Ableitung der Basis).
 YIELD_SERIES_NOT_CONVERTIBLE = "YIELD_SERIES_NOT_CONVERTIBLE"
+# Codex H-297 / C297-05: Quotierung der Reihe nicht belegt -> nicht rechnen.
+YIELD_QUOTE_UNDOCUMENTED = "YIELD_QUOTE_UNDOCUMENTED"
 # Groesste Luecke zwischen zwei Zinsbeobachtungen (Kalendertage; deckt
 # Wochenenden und Feiertagsbruecken ab, nicht Monats- oder Jahreswerte).
 YIELD_MAX_GAP_DAYS = 10
@@ -193,16 +201,44 @@ YIELD_MIN_PCT = Decimal("-5")
 YIELD_MAX_PCT = Decimal("30")
 
 
-def _yield_accrual_return_bps(
-    bars: list, start: Date, end: Date,
-) -> tuple[Optional[int], Optional[str]]:
-    """Periodenertrag einer Zinssatzreihe (Prozent p.a.) zwischen den beiden
-    Jahresendbeobachtungen: Anlage zum jeweils zuletzt beobachteten Satz,
-    Abgrenzung act/360, zusammengesetzt ueber die Beobachtungen.
+def _holding_growth(rate_pct: Decimal, days: int, quote: str) -> Decimal:
+    """Wachstumsfaktor einer Anlage ueber ``days`` Tage zum Satz ``rate_pct``
+    (Prozent p.a.) nach der Quotierung der Reihe (Codex H-297 / C297-05):
 
-    Liefert (bps, None) oder (None, Grund), wenn die Reihe zu lueckenhaft oder
-    unplausibel ist -- dann wird nichts gespeichert.
+    * Geldmarktsatz ACT/360: 1 + r*t
+    * Diskontsatz ACT/360:  Preis 1 - d*t, Ertrag bis Faelligkeit
+      1/(1 - d*t) - 1 (nicht d*t)
+
+    mit t = days/360. Unbekannte Quotierung -> ValueError (kein Rechenfall).
     """
+    t = Decimal(days) / Decimal("360")
+    r = Decimal(rate_pct) / Decimal("100")
+    if quote == YIELD_QUOTE_MONEY_MARKET_ACT360:
+        return Decimal("1") + r * t
+    if quote == YIELD_QUOTE_DISCOUNT_ACT360:
+        price = Decimal("1") - r * t
+        if price <= 0:
+            raise ValueError(f"Diskontsatz {rate_pct} % ueber {days} Tage ergibt keinen positiven Preis")
+        return Decimal("1") / price
+    raise ValueError(f"Quotierung {quote!r} nicht belegt")
+
+
+def _yield_accrual_return_bps(
+    bars: list, start: Date, end: Date, quote: Optional[str],
+) -> tuple[Optional[int], Optional[str]]:
+    """MODELL-Periodenertrag einer Zinssatzreihe (Prozent p.a.) zwischen den
+    beiden Jahresendbeobachtungen: Wiederanlage zum jeweils zuletzt
+    beobachteten Satz bis zur naechsten Beobachtung, je Intervall nach der
+    Quotierung der Reihe (``_holding_growth``), zusammengesetzt. Das ist ein
+    Modell (kein beobachteter Ertrag eines konkreten Papiers) und wird als
+    ``MODEL_ACCRUAL`` gespeichert, nie als ``TR``.
+
+    Liefert (bps, None) oder (None, Grund), wenn die Quotierung nicht belegt
+    oder die Reihe zu lueckenhaft oder unplausibel ist -- dann wird nichts
+    gespeichert.
+    """
+    if quote not in (YIELD_QUOTE_MONEY_MARKET_ACT360, YIELD_QUOTE_DISCOUNT_ACT360):
+        return (None, "Quotierung der Zinssatzreihe nicht belegt")
     points = sorted(
         (b for b in bars if start <= b.date <= end and getattr(b, "close", None) is not None),
         key=lambda b: b.date,
@@ -217,7 +253,7 @@ def _yield_accrual_return_bps(
         rate = Decimal(prev.close)
         if not (YIELD_MIN_PCT <= rate <= YIELD_MAX_PCT):
             return (None, f"Zinssatz {rate} % am {prev.date} unplausibel")
-        growth *= Decimal("1") + rate / Decimal("100") * Decimal(gap) / Decimal("360")
+        growth *= _holding_growth(rate, gap, quote)
     return (int(round(float(growth - Decimal("1")) * 10000)), None)
 
 
@@ -436,8 +472,21 @@ def backfill_sub_asset_annual_returns(
             if chosen.is_yield:
                 # H-292 BT-18: Zinssatzreihe -> Periodenertrag ueber die
                 # Zinsabgrenzung, nie als Verhaeltnis zweier Zinssaetze.
+                # C297-05: nur mit belegter Quotierung, sonst typisiert nichts.
+                if chosen.yield_quote not in (YIELD_QUOTE_MONEY_MARKET_ACT360, YIELD_QUOTE_DISCOUNT_ACT360):
+                    errors.append({
+                        "year": year,
+                        "sub_asset_class": key,
+                        "code": YIELD_QUOTE_UNDOCUMENTED,
+                        "reason": (
+                            "Quotierung der Zinssatzreihe nicht belegt (Geldmarkt- oder "
+                            f"Diskontsatz?); kein Ertrag berechnet (Provider {chosen.provider}, "
+                            f"Symbol {chosen.symbol})."
+                        ),
+                    })
+                    continue
                 return_bps, yield_reason = _yield_accrual_return_bps(
-                    bars_cache.get(chosen, []), dates[year - 1], dates[year]
+                    bars_cache.get(chosen, []), dates[year - 1], dates[year], chosen.yield_quote
                 )
                 if return_bps is None:
                     errors.append({
@@ -473,9 +522,10 @@ def backfill_sub_asset_annual_returns(
                 continue
             source_label = f"backfill:{chosen.provider}:{chosen.symbol}"
             if chosen.is_yield:
-                # Geldmarktertrag aus Zinsabgrenzung = Gesamtertrag des Papiers.
+                # C297-05: modellierte Wiederanlage einer Zinssatzreihe ist kein
+                # beobachteter Gesamtertrag -> eigene Basis, nie TR.
                 source_label += YIELD_ACCRUAL_SOURCE_SUFFIX
-                return_basis = RETURN_BASIS_TR
+                return_basis = RETURN_BASIS_MODEL_ACCRUAL
             elif tr_adjusted:
                 source_label += f"+div_estimate_{sub_asset.pre_tr_dividend_yield_bps}bps"
                 return_basis = RETURN_BASIS_TR_EST
