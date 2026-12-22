@@ -66,6 +66,8 @@ class ReasonCode(StrEnum):
     # H-306 AUD-BT-05: keine Liquiditaetsreihe in der Referenzwaehrung -> kein
     # risikofreier Satz, keine Sharpe-Ratio (nie ein umgerechneter Fremdsatz).
     BACKTEST_RISK_FREE_CURRENCY_MISMATCH = "BACKTEST_RISK_FREE_CURRENCY_MISMATCH"
+    # H-306 AUD-BT-04: Sub-Asset-Benchmark gibt es nur aus Jahresrenditen.
+    BACKTEST_SUB_ASSET_DAILY_UNAVAILABLE = "BACKTEST_SUB_ASSET_DAILY_UNAVAILABLE"
     BENCHMARK_RESOLUTION_FAILED = "BENCHMARK_RESOLUTION_FAILED"
     CCX_ALLOCATION_BAND_VIOLATED = "CCX_ALLOCATION_BAND_VIOLATED"
     CCX_ALLOCATION_CONTEXT_INVALID = "CCX_ALLOCATION_CONTEXT_INVALID"

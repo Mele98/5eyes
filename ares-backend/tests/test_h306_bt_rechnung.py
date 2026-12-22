@@ -225,3 +225,29 @@ def test_bt05_daily_eur_mandate_with_chf_liquidity_has_no_sharpe(sf):
     assert res["risk_free_bps"] is None
     assert res["soll"]["rebalanced"]["metrics"]["sharpe_x100"] is None
     assert res["risk_free_status"]["series_currencies"] == ["CHF"]
+
+
+# ---------------------------------------------------------------------------
+# AUD-BT-04: Sub-Asset-Benchmark im Tagesmodus nicht still verwerfen
+# ---------------------------------------------------------------------------
+def test_bt04_daily_sub_asset_benchmark_is_reported_unavailable(sf):
+    from core.reason_codes import ReasonCode
+
+    days = _bdays(date(2014, 12, 31), date(2021, 12, 31))
+    _daily_prices(sf, [(d, 10_000_000 + i * 100) for i, d in enumerate(days)])
+    res = _run(sf, _mandate(sf, weights=BALANCED), start_year=2014, end_year=2021, resolution="daily",
+               benchmark_sub_weights_bps={"Aktien_CH_Large": 10000})
+    assert res["resolution_used"] == "daily"
+    assert res["benchmark_sub_asset"] is None
+    status = res["benchmark_sub_asset_status"]
+    assert status["reason_code"] == ReasonCode.BACKTEST_SUB_ASSET_DAILY_UNAVAILABLE
+    assert status["requested_sub_asset_keys"] == ["Aktien_CH_Large"]
+    assert status["message"] in res["warnings"]
+    assert res["soll"]["rebalanced"]["metrics"]["cagr_bps"] is not None  # Strategie bleibt
+
+
+def test_bt04_daily_without_sub_asset_benchmark_has_no_status(sf):
+    days = _bdays(date(2014, 12, 31), date(2021, 12, 31))
+    _daily_prices(sf, [(d, 10_000_000 + i * 100) for i, d in enumerate(days)])
+    res = _run(sf, _mandate(sf, weights=BALANCED), resolution="daily")
+    assert res["benchmark_sub_asset_status"] is None

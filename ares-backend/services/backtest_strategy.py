@@ -1502,6 +1502,21 @@ def _run_strategy_backtest(
                 risk_free_bps = risk_free_mean_bps = None
                 warnings.append(rf_status["message"])
             benchmark_norm = _normalize_benchmark_weights(benchmark_weights_bps)
+            # H-306 AUD-BT-04: Sub-Anlageklassen haben keine Tageskurse; ein
+            # gewaehlter Sub-Asset-Benchmark wird nicht still verworfen, sondern
+            # typisiert als nicht verfuegbar ausgewiesen.
+            sub_daily_status = None
+            if _normalize_sub_asset_weights(benchmark_sub_weights_bps) is not None:
+                sub_daily_status = {
+                    "reason_code": ReasonCode.BACKTEST_SUB_ASSET_DAILY_UNAVAILABLE.value,
+                    "message": (
+                        "Sub-Asset-Benchmark in täglicher Auflösung nicht verfügbar: Für "
+                        "Sub-Anlageklassen liegen nur Jahresrenditen vor. Für diesen Vergleich "
+                        "die jährliche Auflösung wählen."
+                    ),
+                    "requested_sub_asset_keys": sorted(benchmark_sub_weights_bps or {}),
+                }
+                warnings.append(sub_daily_status["message"])
             result = {
                 "mandate_id": str(mandate.id),
                 "initial_value_rappen": initial_value,
@@ -1529,6 +1544,9 @@ def _run_strategy_backtest(
                     )
                     if benchmark_norm is not None else None
                 ),
+                "benchmark_sub_asset": None,
+                "benchmark_sub_asset_meta": None,
+                "benchmark_sub_asset_status": sub_daily_status,
                 "warnings": warnings,
                 "resolution_used": "daily",
                 "drawdown_basis": DRAWDOWN_BASIS["daily"],
