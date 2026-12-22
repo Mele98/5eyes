@@ -127,6 +127,9 @@ _STATE = """() => {
     lockVisible: Array.from(document.querySelectorAll('#sd-client-compliance div')).some(d =>
       d.textContent === 'Gesperrt für Finalisierung und Vertragsunterzeichnung' && d.checkVisibility()),
     kycFindingVisible: vis('#sd-client-compliance li[data-reason-code="KYC_CONFIRMATION_MISSING"]'),
+    kycFindingAttached: !!q('#sd-client-compliance li[data-reason-code="KYC_CONFIRMATION_MISSING"]'),
+    kycFindingInFindingsBlock: !!q('#sd-findings-details li[data-reason-code="KYC_CONFIRMATION_MISSING"]'),
+    findingsOpen: q('#sd-findings-details') ? q('#sd-findings-details').open : null,
     kycFormAttached: !!q('#kyc-form'), kycFormVisible: vis('#kyc-form'),
     repAdd: vis('#sd-rep-add') ? q('#sd-rep-add').textContent : null,
     repTypeVisible: vis('#rep-type'), repCount: q('#sd-rep') ? q('#sd-rep').getAttribute('data-rep-count') : null,
@@ -203,6 +206,14 @@ def test_kyc_collapsed_with_badge_blockers_visible_and_representation_on_demand(
             _open_sd(page, cid)
             first = page.evaluate(_STATE)
             shot(page, "h299_p1_kyc_offen_eingeklappt.png")
+            # Entscheid Koordinator 23.12. (#1131 x UX-07): der Befund steht im
+            # eingeklappten UX-07-Block «Alle Gründe anzeigen» und wird nach dem
+            # Aufklappen sichtbar; danach wieder zuklappen (Ruhezustand).
+            page.click("#sd-findings-details > summary")
+            page.wait_for_timeout(200)
+            findings_open = page.evaluate(_STATE)
+            page.click("#sd-findings-details > summary")
+            page.wait_for_timeout(200)
             page.click("#sd-rep-add")
             page.wait_for_timeout(200)
             rep_open = page.evaluate(_STATE)
@@ -239,7 +250,14 @@ def test_kyc_collapsed_with_badge_blockers_visible_and_representation_on_demand(
     # Eingeklappt, Abzeichen "offen", Sperre und KYC-Sperrgrund sichtbar.
     assert first["details"] and first["open"] is False, first
     assert first["kycState"] == "open" and first["badge"] == "KYC offen", first
-    assert first["lockVisible"] and first["kycFindingVisible"], first
+    # #1131 x UX-07 (Entscheid Koordinator 23.12.): sichtbarer KYC-Grund ist das
+    # Abzeichen «KYC offen» plus die sichtbare Sperre; die Befundzeile
+    # KYC_CONFIRMATION_MISSING liegt im eingeklappten UX-07-Block (im DOM) und
+    # ist nach dem Aufklappen sichtbar.
+    assert first["lockVisible"], first
+    assert first["kycFindingAttached"] and first["kycFindingInFindingsBlock"], first
+    assert first["findingsOpen"] is False and not first["kycFindingVisible"], first
+    assert findings_open["findingsOpen"] is True and findings_open["kycFindingVisible"], findings_open
     assert first["kycFormAttached"] and not first["kycFormVisible"], first
     # Ohne Vertretung: nur die Aktion.
     assert first["repAdd"] == "Vertretung erfassen" and first["repCount"] == "0", first
