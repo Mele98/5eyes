@@ -23,7 +23,7 @@ from services.portfolio_engine_mc_simulation import (
     _target_bucket_values,
     _weights_from_bucket_values,
 )
-from services.bucket_apportionment import outside_band
+from core.bucket_apportionment import outside_band
 
 KEYS = list(BUCKET_FIELDS)
 

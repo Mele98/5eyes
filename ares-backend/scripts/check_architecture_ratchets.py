@@ -211,7 +211,12 @@ FAN_OUT_EXEMPT_LEAVES = frozenset(
      "core.fee_agreement", "core.reference_package",
      # H-208: eine Personenregel fuer alle Vier-Augen-Wege (C-H207-01) und der
      # typisierte Startstatus fuer die Desktop-Shell (S4b) als reine Blaetter.
-     "core.person_identity", "core.startup_status"}
+     "core.person_identity", "core.startup_status",
+     # H-301 (H301-04/05): eine Rundungsregel (groesste Reste) fuer Bucket-
+     # Betraege, Bucket-Gewichte und die Bandpruefung per Kreuzprodukt als
+     # reines Blatt (nur collections.abc) -- ohne neue Modulkanten der
+     # Simulation.
+     "core.bucket_apportionment"}
 )
 _STDLIB = frozenset(sys.stdlib_module_names) | {"__future__"}
 _DYNAMIC_IMPORT_CALLS = frozenset({"__import__", "import_module"})

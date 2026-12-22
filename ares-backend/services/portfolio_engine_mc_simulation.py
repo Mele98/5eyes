@@ -101,7 +101,7 @@ from dataclasses import fields, is_dataclass
 from datetime import date
 from typing import TYPE_CHECKING
 
-from services.bucket_apportionment import apportion_rappen, apportion_weights_bps, outside_band
+from core.bucket_apportionment import apportion_rappen, apportion_weights_bps, outside_band
 from services.calendar_horizon import calendar_years_until
 from services.valuation_clock import valuation_date
 from services.cashflow_timeline import (
@@ -474,7 +474,7 @@ def path_simulation_projection_sentence(simulation_prefs: dict | None) -> str:
 
 def _target_bucket_values(total_rappen: int, weights_bps: dict[str, int]) -> dict[str, int]:
     # H301-04 (Codex H-301): groesste Reste statt Rest auf die Liquiditaet;
-    # Regel und Invarianten in services/bucket_apportionment.py.
+    # Regel und Invarianten in core/bucket_apportionment.py.
     # Lazy Import (Zirkular-Import-Haertung, siehe Modul-Docstring).
     from services.portfolio_engine import BUCKET_FIELDS
 
@@ -490,12 +490,10 @@ def _weights_from_bucket_values(values: dict[str, int]) -> dict[str, int]:
     return apportion_weights_bps(values, BUCKET_FIELDS)
 
 
-def _bucket_outside_band(values: dict[str, int], key: str, minimums: dict[str, int], maximums: dict[str, int]) -> bool:
+def _bucket_outside_band(values: dict[str, int], total: int, key: str, minimums: dict[str, int], maximums: dict[str, int]) -> bool:
     # H301-05: Bandbruch per Kreuzprodukt auf den Originalbetraegen, nicht auf
-    # gerundeten Gewichten (ein Rest-Basispunkt ist kein Bandbruch).
-    from services.portfolio_engine import BUCKET_FIELDS
-
-    total = sum(max(0, int(values.get(k, 0))) for k in BUCKET_FIELDS)
+    # gerundeten Gewichten (ein Rest-Basispunkt ist kein Bandbruch). ``total``
+    # wie fuer die Gewichte: Summe der nichtnegativen Bucket-Bestaende.
     return outside_band(int(values.get(key, 0)), total, int(minimums.get(key, 0)), int(maximums.get(key, 0)))
 
 
@@ -606,13 +604,14 @@ def _simulate_bucket_path(
             values, int(contribution or 0), accumulated_deficit
         )
         breached = []
+        band_total = sum(max(0, int(values.get(k, 0))) for k in BUCKET_FIELDS)
         for key in BUCKET_FIELDS:
             mn = int(minimums.get(key, 0))
             mx = int(maximums.get(key, 0))
             # Zero bands = Bucket nicht aktiv konfiguriert -> keine Breach-Pruefung.
             if mn == 0 and mx == 0:
                 continue
-            if _bucket_outside_band(values, key, minimums, maximums):
+            if _bucket_outside_band(values, band_total, key, minimums, maximums):
                 breached.append(BUCKET_LABELS[key])
         should_rebalance = False
         note = ""
@@ -2107,9 +2106,10 @@ def _run_allocation_monte_carlo(
                 )
 
             if rebalance_mode in ("bands", "calendar"):
+                band_total = sum(max(0, int(target_values.get(k, 0))) for k in BUCKET_FIELDS)
                 breached = [
                     key for key in BUCKET_FIELDS
-                    if _bucket_outside_band(target_values, key, minimums, maximums)
+                    if _bucket_outside_band(target_values, band_total, key, minimums, maximums)
                 ]
                 if rebalance_mode == "calendar" or breached:
                     target_values, rebal_turnover = _rebalance_bucket_values_to_targets(target_values, targets)
@@ -2122,9 +2122,10 @@ def _run_allocation_monte_carlo(
                                 target_values[key] * (1 - cost_rappen / total_after)
                             )))
                 if total_target_values is not None:
+                    total_band_total = sum(max(0, int(total_target_values.get(k, 0))) for k in BUCKET_FIELDS)
                     total_breached = [
                         key for key in BUCKET_FIELDS
-                        if _bucket_outside_band(total_target_values, key, minimums, maximums)
+                        if _bucket_outside_band(total_target_values, total_band_total, key, minimums, maximums)
                     ]
                     if rebalance_mode == "calendar" or total_breached:
                         total_target_values, total_rebal_turnover = _rebalance_bucket_values_to_targets(total_target_values, targets)
