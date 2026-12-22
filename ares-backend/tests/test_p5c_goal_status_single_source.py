@@ -220,26 +220,34 @@ _STATUS_WORDS = {label for label, *_rest in GOAL_STATUS_DISPLAY.values()}
 
 
 def _status_words_after_label(text: str, label: str, labels: set[str]) -> list[str]:
-    """N-933-06: Statuswort je Tabellenzeile im gerenderten PDF. pypdf liefert je
-    Zelle eine Zeile; nach der Zeile «Ziel-Label» folgt (vor dem naechsten Ziel)
-    die Zelle mit dem Statuswort. Verglichen wird die GANZE Zelle (Zeilenanker),
-    ein umbrochenes «nicht / erreichbar» wird zusammengesetzt -- «erreichbar»
-    passt so nie auf «nicht erreichbar»."""
+    """N-933-06: Statuswort je Tabellenzeile im gerenderten PDF. Ab der Zeile, die
+    mit dem Ziel-Label beginnt (laengstes passendes Label), bis vor die naechste
+    Ziel-Zeile wird die Statuszelle gesucht. Verglichen wird ein GANZES Statuswort
+    (Leerraum-Grenzen, laengstes zuerst): «erreichbar» passt so nie auf «nicht
+    erreichbar», ein umbrochenes «nicht / erreichbar» wird zusammengesetzt.
+
+    Integration 2026-12-22b: pypdf 6 lieferte je Zelle eine Zeile, pypdf ab 7.2.0
+    (CVE-2026-150312) fuegt Zellen einer Tabellenzeile zu einer Textzeile zusammen
+    («Pension Cashflow-Strom hart 100 % erreichbar»). Beide Formen werden gelesen."""
     lines = [line.strip() for line in text.splitlines()]
+
+    def owner(line: str) -> str | None:
+        return max((lab for lab in labels if line == lab or line.startswith(lab + " ")), key=len, default=None)
+
+    status = re.compile(r"(?<!\S)(" + "|".join(map(re.escape, sorted(_STATUS_WORDS, key=len, reverse=True)))
+                        + r")(?!\S)")
     found: list[str] = []
     for i, line in enumerate(lines):
-        if line != label:
+        if owner(line) != label:
             continue
+        row = [line[len(label):]]
         for j in range(i + 1, min(i + 12, len(lines))):
-            if lines[j] in labels:
+            if owner(lines[j]) is not None:
                 break
-            joined = f"{lines[j - 1]} {lines[j]}"
-            if j - 1 > i and joined in _STATUS_WORDS:
-                found.append(joined)
-                break
-            if re.fullmatch(r"(?:" + "|".join(map(re.escape, _STATUS_WORDS)) + r")", lines[j]):
-                found.append(lines[j])
-                break
+            row.append(lines[j])
+        match = status.search(" ".join(row))
+        if match:
+            found.append(match.group(1))
     return found
 
 
@@ -253,6 +261,12 @@ def test_pdf_status_reader_distinguishes_erreichbar_from_nicht_erreichbar():
     assert _status_words_after_label("Pension\nhart\nnicht\nerreichbar\nHaus\nerreichbar",
                                      "Haus", labels) == ["erreichbar"]
     assert _status_words_after_label("Pension\nhart\nHaus\nerreichbar", "Pension", labels) == []
+    # pypdf >= 7.2: eine Textzeile je Tabellenzeile, Statuswort als letzte Zelle.
+    assert _status_words_after_label("Pension Cashflow-Strom hart 100 % nicht erreichbar\nHaus Ziel 90 % erreichbar",
+                                     "Pension", labels) == ["nicht erreichbar"]
+    assert _status_words_after_label("Pension Cashflow-Strom hart 100 % nicht erreichbar\nHaus Ziel 90 % erreichbar",
+                                     "Haus", labels) == ["erreichbar"]
+    assert _status_words_after_label("Haus Anzahlung Ziel 90 % knapp", "Haus", {"Haus", "Haus Anzahlung"}) == []
 
 
 def test_app_report_and_strategy_pdf_show_the_same_status_per_goal(session_factory):

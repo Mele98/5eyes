@@ -42,9 +42,12 @@ def test_summary_rows_never_alone_on_next_page():
         pages = _pages_with_table_near_page_end(lead)
         split_seen = split_seen or len(pages) > 1
         for page in pages:
-            lines = {line.strip() for line in page.splitlines()}
+            # Integration 2026-12-22b: pypdf 7 liefert eine Tabellenzeile als eine
+            # Textzeile («Aktien 47.8 % …»), pypdf 6 je Zelle eine Zeile; gezaehlt
+            # wird die Klassenbezeichnung als erste Zelle der Zeile.
+            row_heads = {line.strip().split(" ", 1)[0] for line in page.splitlines() if line.strip()}
             if any(marker in page for marker in summary):
-                assert lines & classes, (lead, page)
+                assert row_heads & classes, (lead, page)
     assert split_seen, "Szenario erzeugt keinen Seitenumbruch"
 
 
