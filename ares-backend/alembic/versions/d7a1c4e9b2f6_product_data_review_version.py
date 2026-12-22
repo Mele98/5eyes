@@ -15,7 +15,7 @@ server_default, kein Backfill: Bestand gilt als freigegeben (Version 0). SQLite
 identisch ueber ``database.py::ensure_runtime_columns``.
 
 Revision ID: d7a1c4e9b2f6
-Revises: f4b8d2a6c9e3
+Revises: c5a8e3f2b7d4 (Integration; im PR f4b8d2a6c9e3)
 Create Date: 2026-12-21
 """
 from __future__ import annotations
@@ -27,7 +27,7 @@ from alembic import op
 
 
 revision: str = "d7a1c4e9b2f6"
-down_revision: Union[str, Sequence[str], None] = "f4b8d2a6c9e3"
+down_revision: Union[str, Sequence[str], None] = "c5a8e3f2b7d4"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
