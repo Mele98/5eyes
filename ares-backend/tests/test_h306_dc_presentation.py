@@ -354,3 +354,22 @@ def test_dc12_customer_texts_without_third_party_mark_and_one_spelling():
     src = inspect.getsource(depot_check)
     assert "außerhalb" not in src and "Hohe Länder-Konzentration" not in src
     assert "Erhöhte Länder-Konzentration" in src and "Erhöhte Sektor-Konzentration" in src
+
+
+# AUD-DC-04 -----------------------------------------------------------------
+def test_dc04_every_hhi_in_a_warning_is_the_ist_hhi_printed_in_the_pdf():
+    import re
+
+    hint = ("Erhöhte Länder-Konzentration (Herfindahl-Index 6020; über 2500 dominiert ein einzelnes Land)")
+    data = _depot_b(depot_warnings=[hint], warnings=[hint])
+    pages = _pages(data)
+    befund = next(p for p in pages if "Befund Abweichungen des heutigen Depots" in p)
+    klumpen = next(p for p in pages if "Klumpenrisiken im heutigen Depot" in p)
+    cited = re.findall(r"Herfindahl-Index (\d+)", befund)
+    assert cited == ["6020"], cited
+    # Steht unter «Im heutigen Depot» und als IST-Wert auf der Klumpenseite.
+    assert befund.index("IM HEUTIGEN DEPOT") < befund.index(hint)
+    ist_heatmap = klumpen[:klumpen.index("GRÖSSTE POSITIONEN IM DEPOT")]
+    assert all(v in ist_heatmap for v in cited) and "Erhöhte Konzentration" in ist_heatmap
+    # Der SOLL-HHI (3264) steht nur im Vorschlag, nie als IST.
+    assert "3264" not in klumpen
