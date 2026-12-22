@@ -1045,6 +1045,10 @@
    "get_current_user",
    "require_advisor"
   ],
+  "POST /clients/{client_id}/cashflows-derived/adjust": [
+   "get_current_user",
+   "require_advisor"
+  ],
   "POST /clients/{client_id}/client-login": [
    "get_current_user",
    "require_advisor"

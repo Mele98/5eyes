@@ -1,6 +1,6 @@
 import re
 from datetime import date as _date
-from pydantic import BaseModel, EmailStr, ValidationError, ValidationInfo, field_validator, model_validator
+from pydantic import BaseModel, EmailStr, Field, ValidationError, ValidationInfo, field_validator, model_validator
 from pydantic_core import PydanticCustomError
 from typing import Optional, Literal
 from core.reason_codes import ReasonCode
@@ -883,6 +883,16 @@ class CashflowPensionTransfer(BaseModel):
     tax_source: str
     net_advisory_inflow_rappen: int
     currency: str
+
+
+class DerivedCashflowAdjustRequest(BaseModel):
+    """H-299 P3: automatisch abgeleiteten Posten als eigene Zeile uebernehmen."""
+    derived_id: str = Field(min_length=1, max_length=200)
+
+
+class DerivedCashflowAdjustResponse(BaseModel):
+    id: str
+    derived_id: str
 
 
 class CashflowProjectionResponse(BaseModel):

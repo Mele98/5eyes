@@ -352,3 +352,55 @@ def require_valid_changed_inputs(db, existing, updates: dict, *, kind: str) -> N
     for field, rule in _CHANGED_INPUT_RULES[kind].items():
         if changed(field):
             rule(updates[field])
+
+
+# H-299 P3 (Owner-Test 21.12.2026): automatisch abgeleitete Cashflows anpassen.
+# Der Berater uebernimmt einen abgeleiteten Posten als eigene Cashflow-Zeile
+# (Tabelle ``cashflows``); deren Id traegt die Herkunft strukturiert:
+#     auto.<art>.<positions-id>.<token>  ->  derived:<art>:<positions-id>
+# Solange diese Zeile aktiv ist (is_active=1, nicht geloescht -- unabhaengig
+# vom Ein-/Ausschluss-Schalter), entfaellt der abgeleitete Posten in JEDEM Pfad
+# (Liste, IST-Tabelle, Engine, Bericht, Risikofaehigkeit) samt seiner
+# Projektions-Korrektur. Damit zaehlt der Betrag genau einmal. Zuruecksetzen =
+# die Zeile loeschen; dann gilt wieder der automatische Vorschlag.
+# Amortisation bleibt an der Quelle (Tilgungslogik der Hypothek), ebenso die
+# Vermoegenssteuer-Schaetzung und die Vorsorgebezuege (Ledger).
+ADJUSTABLE_DERIVED_KINDS = ("mortgage_interest", "rental_income", "liquidity_interest")
+ADJUSTED_CASHFLOW_PREFIX = "auto."
+
+
+def adjusted_cashflow_id(derived_id: str, token: str) -> str:
+    """Id der uebernommenen Zeile fuer ``derived:<art>:<pos>``."""
+    parts = str(derived_id or "").split(":")
+    if len(parts) != 3 or parts[0] != "derived" or parts[1] not in ADJUSTABLE_DERIVED_KINDS or not parts[2]:
+        raise ValueError(f"nicht anpassbarer abgeleiteter Cashflow: {derived_id!r}")
+    if "." in parts[2] or not token or "." in token:
+        raise ValueError("ungueltige Id-Bestandteile")
+    return f"{ADJUSTED_CASHFLOW_PREFIX}{parts[1]}.{parts[2]}.{token}"
+
+
+def adjusted_derived_target(cashflow_id) -> str | None:
+    """``derived:<art>:<pos>`` fuer eine uebernommene Zeile, sonst None."""
+    s = str(cashflow_id or "")
+    if not s.startswith(ADJUSTED_CASHFLOW_PREFIX):
+        return None
+    parts = s.split(".")
+    if len(parts) != 4 or parts[1] not in ADJUSTABLE_DERIVED_KINDS or not parts[2] or not parts[3]:
+        return None
+    return f"derived:{parts[1]}:{parts[2]}"
+
+
+def adjusted_derived_ids(cashflow_rows) -> frozenset:
+    """Abgeleitete Ids, die eine aktive uebernommene Zeile ersetzt. Der
+    Ein-/Ausschluss-Schalter (is_included) zaehlt bewusst NICHT: auch eine
+    voruebergehend ausgeschlossene Anpassung ersetzt den Vorschlag."""
+    out = set()
+    for cf in cashflow_rows or []:
+        if getattr(cf, "deleted_at", None):
+            continue
+        if int(getattr(cf, "is_active", 1) or 0) != 1:
+            continue
+        target = adjusted_derived_target(getattr(cf, "id", None))
+        if target:
+            out.add(target)
+    return frozenset(out)

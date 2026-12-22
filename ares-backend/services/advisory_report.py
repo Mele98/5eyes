@@ -47,7 +47,7 @@ from core.product_evidence import bound_rate_terms, bound_term
 from core.reason_codes import DomainError, ReasonCode
 from models.users import User
 from models.allocation import OptimizerPolicy
-from models.wealth import WealthInflow, WealthPosition
+from models.wealth import Cashflow, WealthInflow, WealthPosition
 from services.fx_basis import FxBasisError, compute_wealth_totals, load_fx_basis, strict_model_fx_source
 from services.portfolio_engine_mc_simulation import _simulation_horizon_derivation  # K-41
 # A-7 Auflage (Codex H-291, #1050): Bewertungsbasis eines Ausgabenziels mit
@@ -511,7 +511,9 @@ def _cached_risk_capacity_plausibility(db: Session, mandate: Mandate) -> Any:
         return compact_view(evaluate_for_assessment(
             db, mandate, _cached_current_ra_is_current(db, mandate),
             preloaded_rows={
-                "cashflows": _cached_active_cashflows(db, str(mandate.client_id)),
+                # inkl. ausgeschlossener Zeilen: die Pruefung filtert is_included
+                # selbst und braucht sie fuer die Anpassungen (H-299 P3).
+                "cashflows": _cached_active_cashflow_rows(db, str(mandate.client_id)),
                 "goals": _cached_active_goals(db, mandate),
             },
         ))
@@ -520,19 +522,29 @@ def _cached_risk_capacity_plausibility(db: Session, mandate: Mandate) -> Any:
     )
 
 
-def _cached_active_cashflows(db: Session, client_id: str) -> list[Any]:
-    """U-18: einmal pro compute() statt 2x (Sektionen 4, 4-Header)."""
-    from models.wealth import Cashflow
+def _cached_active_cashflow_rows(db: Session, client_id: str) -> list[Any]:
+    """Aktive Cashflow-Zeilen inkl. voruebergehend ausgeschlossener (eine
+    Abfrage). H-299 P3: auch eine ausgeschlossene uebernommene Zeile ersetzt
+    den automatischen Vorschlag."""
     def _factory():
         return (
             db.query(Cashflow)
             .filter(
                 Cashflow.client_id == client_id,
                 Cashflow.is_active == 1,
-                Cashflow.is_included == 1,
             )
             .all()
         )
+    return _aggregator_cache_get(db, ("active_cashflow_rows", client_id), _factory)
+
+
+def _cached_active_cashflows(db: Session, client_id: str) -> list[Any]:
+    """U-18: einmal pro compute() statt 2x (Sektionen 4, 4-Header)."""
+    def _factory():
+        return [
+            cf for cf in _cached_active_cashflow_rows(db, client_id)
+            if getattr(cf, "is_included", None) == 1
+        ]
     return _aggregator_cache_get(db, ("active_cashflows", client_id), _factory)
 
 
@@ -4622,7 +4634,7 @@ def _recompute_reserve_reasoning(
         _wealth_inflow_series_rappen,
     )
     from services.portfolio_engine_pension_positions import pension_payout_view
-    from services.wealth_cashflows import derive_tax_cashflow, derive_wealth_cashflows
+    from services.wealth_cashflows import adjusted_derived_ids, derive_tax_cashflow, derive_wealth_cashflows
 
     prefs = _normalize_preferences(_allocation_snapshot_preferences(ta))
     goals = list(_cached_active_goals(db, mandate))
@@ -4692,7 +4704,11 @@ def _recompute_reserve_reasoning(
     cashflows = list(_cached_active_cashflows(db, str(mandate.client_id)))
     cashflows = (
         cashflows
-        + derive_wealth_cashflows(positions)
+        # H-299 P3: uebernommene Posten zaehlen als Zeile (auch ausgeschlossen
+        # ersetzen sie den Vorschlag), nicht zusaetzlich abgeleitet.
+        + derive_wealth_cashflows(positions, adjusted_ids=adjusted_derived_ids(
+            _cached_active_cashflow_rows(db, str(mandate.client_id))
+        ))
         + derive_tax_cashflow(mandate, total_wealth_rappen)
     )
 

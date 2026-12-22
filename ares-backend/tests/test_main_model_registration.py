@@ -383,6 +383,9 @@ GOLDEN_SORTED_TABLES_SHA256 = "1aa3070fdd59b3dbac68f06a07661fa3ada826b6b654cb86f
 # GET /mandates/{mandate_id}/reports/backtest.pdf (wie /backtest/strategy);
 # kein bestehender Pfad/kein Feld geaendert (Feld-Diff: 16 hinzugefuegte,
 # 0 entfernte Zeilen).
+# H-299 P3: POST /clients/{client_id}/cashflows-derived/adjust (neue Schemas
+# DerivedCashflowAdjustRequest/-Response) und Query include_adjusted an
+# GET /clients/{client_id}/cashflows-derived; kein bestehendes Feld entfernt.
 GOLDEN_OPENAPI_SHA256 = "4854915a55f24c3308db7cbdf0a47d53b6999f88fa801eabf05047466282916b"
 
 _PROBE = """

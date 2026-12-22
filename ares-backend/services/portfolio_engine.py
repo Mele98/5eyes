@@ -73,6 +73,7 @@ from core.fx_freshness import (  # K1 E2E-03
 )
 from core.property_gate import effective_property_growth_bps, goal_funding_flag_counts, mortgages_without_interest_rate  # K1
 from services.wealth_cashflows import (
+    adjusted_derived_ids,  # H-299 P3
     derive_tax_cashflow, report_wealth_tax_contract,  # A-4: ein Steuervertrag
     derive_wealth_cashflows, require_mortgage_interest_rates,  # K1 N-913-01
     amortization_balance_series,
@@ -2226,7 +2227,8 @@ def _load_allocation_inputs(
     # Miet-/Zinserträge) auch in die Engine-Projektion/Reserve einspeisen, damit
     # Strategie-Verzehr und Cashflow-Ansicht 1:1 dieselben Posten sehen.
     # Roadmap #39 (2026-08-07): optional geschaetzte Vermoegenssteuer dito.
-    derived_wealth_cashflows = derive_wealth_cashflows(require_mortgage_interest_rates(all_positions))
+    _adjusted_ids = adjusted_derived_ids(cashflow_rows)  # H-299 P3: Anpassung zaehlt als Zeile
+    derived_wealth_cashflows = derive_wealth_cashflows(require_mortgage_interest_rates(all_positions), adjusted_ids=_adjusted_ids)
     derived_tax_cashflows = derive_tax_cashflow(mandate, total_wealth_rappen)
     cashflows = (
         list(cashflows)
@@ -2377,6 +2379,7 @@ def _load_allocation_inputs(
         cashflow_totals["year"],
         fx_source=fx_source,
         target_currency=target_currency, first_year_months=valuation_year_months(cashflow_totals["year"]),  # H285-01
+        adjusted_ids=_adjusted_ids,  # H-299 P3
     )
     if any(_mortgage_interest_adj):
         cashflow_projection_series_rappen = [
@@ -5550,7 +5553,8 @@ def build_target_payload_from_allocation(
     # (inkonsistent zu _load_allocation_inputs). Reserve/Empfehlung sehen damit
     # dieselben Cashflows wie Cashflow-Ansicht und Engine-Projektion.
     # Roadmap #39 (2026-08-07): optional geschaetzte Vermoegenssteuer dito.
-    rebuild_derived_wealth_cashflows = derive_wealth_cashflows(all_positions)
+    _adjusted_ids = adjusted_derived_ids(cashflow_rows)  # H-299 P3: Anpassung zaehlt als Zeile
+    rebuild_derived_wealth_cashflows = derive_wealth_cashflows(all_positions, adjusted_ids=_adjusted_ids)
     rebuild_derived_tax_cashflows = derive_tax_cashflow(mandate, total_wealth_rappen)
     cashflows = (
         list(cashflows)
@@ -5631,6 +5635,7 @@ def build_target_payload_from_allocation(
         cashflow_totals["year"],
         fx_source=fx_source,
         target_currency=target_currency, first_year_months=valuation_year_months(cashflow_totals["year"]),  # H285-01
+        adjusted_ids=_adjusted_ids,  # H-299 P3
     )
     if any(_mortgage_interest_adj):
         cashflow_projection_series_rappen = [

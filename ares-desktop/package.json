@@ -84,6 +84,7 @@
       "frontend/ux-step-states.js",
       "frontend/eligibility-overrides.js",
       "frontend/desktop-api.js",
+      "frontend/derived-cashflow-adjust.js",
       "frontend/ares-actions.js",
       "frontend/build-info.js",
       "frontend/role-ui.js",
