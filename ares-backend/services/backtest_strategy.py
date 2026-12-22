@@ -1258,6 +1258,8 @@ _RISK_FREE_CONTEXT = {
     # (aaSharpeLabel); nicht mehr die Kapitalmarktannahmen.
     "risk_free_source": "Ø historische Liquiditätsrendite derselben Periode",
     "risk_free_missing_reason": None,
+    # H-306 AUD-BT-05: typisierter Grund, wenn kein Satz in der Referenzwaehrung vorliegt.
+    "risk_free_status": None,
     "sharpe_definition_version": SHARPE_DEFINITION_VERSION,
     "sharpe_method": (
         "Sharpe-Ratio = Mittelwert der Überrenditen gegenüber der historischen "
@@ -1265,6 +1267,60 @@ _RISK_FREE_CONTEXT = {
         "(annualisiert)."
     ),
 }
+
+
+def _risk_free_in_reference_currency(
+    series_currencies: Iterable[str | None], reference_currency: str,
+) -> dict | None:
+    """H-306 AUD-BT-05: Der risikofreie Satz muss in der Referenzwaehrung
+    liegen. Ist die Liquiditaetsreihe (auch nur in einem Jahr) in einer anderen
+    Waehrung notiert, waere die umgerechnete Rendite mit Waehrungsrisiko
+    behaftet (EUR-Mandat mit CHF-Geldmarkt: 5 % Schwankung p.a.) -- dann gibt es
+    keinen Satz und keine Sharpe-Ratio, sondern diesen Grund (C294-03/K-25a).
+    ``None`` = Satz zulaessig."""
+    foreign = sorted({str(c or "") for c in series_currencies} - {reference_currency})
+    if not foreign:
+        return None
+    shown = ", ".join(c or "unbekannter Währung" for c in foreign)
+    message = (
+        f"Kein risikofreier Satz in {reference_currency}: Die Liquiditätsreihe des Backtests ist in "
+        f"{shown} notiert. In {reference_currency} umgerechnet trägt sie Währungsrisiko und ist kein "
+        "risikofreier Satz; die Sharpe-Ratio wird deshalb nicht ausgewiesen."
+    )
+    return {
+        "reason_code": ReasonCode.BACKTEST_RISK_FREE_CURRENCY_MISMATCH.value,
+        "message": message,
+        "series_currencies": foreign,
+        "reference_currency": reference_currency,
+    }
+
+
+def _risk_free_unavailable_context(status: dict) -> dict:
+    """Ergebnisfelder ohne risikofreien Satz (statt ``_RISK_FREE_CONTEXT``)."""
+    return {
+        **_RISK_FREE_CONTEXT,
+        "risk_free_basis": None,
+        "risk_free_source": None,
+        "risk_free_missing_reason": status["message"],
+        "risk_free_status": status,
+    }
+
+
+def _apply_risk_free_note(result: dict, status: dict | None) -> None:
+    """Kennzahlen-Notiz der Sharpe-Ratio mit dem konkreten Grund (statt des
+    allgemeinen «Kein risikofreier Satz»), in allen Pfadvarianten."""
+    if status is None:
+        return
+    for key in ("soll", "benchmark", "benchmark_sub_asset"):
+        view = result.get(key)
+        if not isinstance(view, dict):
+            continue
+        for block in (view, view.get("gross") or {}):
+            for variant in ("rebalanced", "no_rebalance"):
+                metrics = (block.get(variant) or {}).get("metrics")
+                notes = metrics.get("metric_notes") if isinstance(metrics, dict) else None
+                if isinstance(notes, dict) and notes.get("sharpe_x100") == NOTE_NO_RISK_FREE:
+                    notes["sharpe_x100"] = status["message"]
 
 
 def _cost_context(strategy_fee_bps: int, benchmark_fee_bps: int, fee_basis: str) -> dict:
@@ -1435,8 +1491,16 @@ def _run_strategy_backtest(
             )
         if anchor is not None and daily_series:
             daily_years = sorted({anchor.year, *(d.year for d, _r in daily_series)})
-            risk_free_bps = [float(r.get("liquidity", 0.0) or 0.0) for _d, r in daily_series]
-            risk_free_mean_bps = int(round(sum(risk_free_bps) / len(risk_free_bps) * DAILY_PERIODS_PER_YEAR))
+            # H-306 AUD-BT-05: Satz nur aus einer Liquiditaetsreihe in der Referenzwaehrung.
+            rf_status = _risk_free_in_reference_currency(
+                [fx_meta.get("converted", {}).get("liquidity") or ref], ref,
+            )
+            if rf_status is None:
+                risk_free_bps = [float(r.get("liquidity", 0.0) or 0.0) for _d, r in daily_series]
+                risk_free_mean_bps = int(round(sum(risk_free_bps) / len(risk_free_bps) * DAILY_PERIODS_PER_YEAR))
+            else:
+                risk_free_bps = risk_free_mean_bps = None
+                warnings.append(rf_status["message"])
             benchmark_norm = _normalize_benchmark_weights(benchmark_weights_bps)
             result = {
                 "mandate_id": str(mandate.id),
@@ -1447,7 +1511,7 @@ def _run_strategy_backtest(
                 "start_year": daily_years[0],
                 "end_year": daily_years[-1],
                 "risk_free_bps": risk_free_mean_bps,
-                **_RISK_FREE_CONTEXT,
+                **(_RISK_FREE_CONTEXT if rf_status is None else _risk_free_unavailable_context(rf_status)),
                 "strategy_fee_bps": strategy_fee_used,
                 "benchmark_fee_bps": benchmark_fee_used,
                 **cost_context,
@@ -1487,6 +1551,7 @@ def _run_strategy_backtest(
                     "Währungsrisiko ungesichert."
                 ),
             }
+            _apply_risk_free_note(result, rf_status)
             return _finalize_period(
                 result,
                 full_years=_full_calendar_years_daily(anchor, daily_series[-1][0]),
@@ -1601,8 +1666,16 @@ def _run_strategy_backtest(
             mandate, exc, warnings=warnings, resolution_used="annual",
             reference_currency=ref, available_years=available_years_all,
         )
-    risk_free_bps = [float(r["liquidity"]) for _y, r in years_data]
-    risk_free_mean_bps = int(round(sum(risk_free_bps) / len(risk_free_bps)))
+    # H-306 AUD-BT-05: Satz nur aus einer Liquiditaetsreihe in der Referenzwaehrung.
+    rf_status = _risk_free_in_reference_currency(
+        [matrix[y]["liquidity"]["currency"] for y in years_in_range], ref,
+    )
+    if rf_status is None:
+        risk_free_bps = [float(r["liquidity"]) for _y, r in years_data]
+        risk_free_mean_bps = int(round(sum(risk_free_bps) / len(risk_free_bps)))
+    else:
+        risk_free_bps = risk_free_mean_bps = None
+        warnings.append(rf_status["message"])
     # C297-05: modellierter Zinsertrag wird ausgewiesen, nie als Gesamtrendite.
     bm_weights = _normalize_benchmark_weights(benchmark_weights_bps) or {}
     accrual_weights = {k: max(soll_weights.get(k, 0), bm_weights.get(k, 0)) for k in BUCKETS}
@@ -1670,7 +1743,7 @@ def _run_strategy_backtest(
         "start_year": years_in_range[0],
         "end_year": years_in_range[-1],
         "risk_free_bps": risk_free_mean_bps,
-        **_RISK_FREE_CONTEXT,
+        **(_RISK_FREE_CONTEXT if rf_status is None else _risk_free_unavailable_context(rf_status)),
         "strategy_fee_bps": strategy_fee_used,
         "benchmark_fee_bps": benchmark_fee_used,
         **cost_context,
@@ -1706,6 +1779,7 @@ def _run_strategy_backtest(
             "(soll.gross / benchmark.gross) als Vergleichsbasis verfügbar."
         ),
     }
+    _apply_risk_free_note(result, rf_status)
     return _finalize_period(
         result,
         full_years=len(years_in_range),

@@ -156,3 +156,72 @@ def test_bt02_sub_asset_benchmark_gap_is_not_chained(sf):
     assert res["benchmark_sub_asset_status"]["reason_code"] == ReasonCode.BACKTEST_DATA_GAP
     assert res["benchmark_sub_asset_status"]["missing_years"] == [2015]
     assert res["period"]["full_calendar_years"] == 20  # Strategie unveraendert lueckenlos
+
+
+# ---------------------------------------------------------------------------
+# AUD-BT-05: risikofreier Satz nur in der Referenzwaehrung
+# ---------------------------------------------------------------------------
+def _ten_years(SF, *, liq_currency, other_currency="CHF"):
+    for i, y in enumerate(range(2015, 2025)):
+        _annual(SF, y, {de: 400 + 37 * i * (1 if i % 2 else -1) for de in DE[:4]}, currency=other_currency)
+        _annual(SF, y, {"Liquiditaet": 50 + 5 * i}, currency=liq_currency)
+
+
+def _fx_eur_ye(SF):
+    _fx(SF, "EUR", [(f"{y}-12-31", 10000 + (y - 2014) * 137 * (1 if y % 2 else -1)) for y in range(2014, 2025)])
+
+
+def test_bt05_eur_mandate_with_chf_liquidity_has_no_sharpe_typed(sf):
+    from core.reason_codes import ReasonCode
+
+    _ten_years(sf, liq_currency="CHF", other_currency="EUR")
+    _fx_eur_ye(sf)
+    res = _run(sf, _mandate(sf, base_currency="EUR", weights=BALANCED), start_year=2015, end_year=2024)
+    assert res.get("blocked") is None
+    m = res["soll"]["rebalanced"]["metrics"]
+    assert res["risk_free_bps"] is None and m["sharpe_x100"] is None
+    assert res["risk_free_status"]["reason_code"] == ReasonCode.BACKTEST_RISK_FREE_CURRENCY_MISMATCH
+    assert res["risk_free_status"]["series_currencies"] == ["CHF"]
+    assert res["risk_free_basis"] is None and "Währungsrisiko" in res["risk_free_missing_reason"]
+    assert m["metric_notes"]["sharpe_x100"] == res["risk_free_missing_reason"]
+    assert any("Kein risikofreier Satz in EUR" in w for w in res["warnings"])
+    assert m["cagr_bps"] is not None and m["vol_bps"] is not None  # uebrige Kennzahlen bleiben
+
+
+def test_bt05_chf_mandate_with_usd_liquidity_proxy_has_no_sharpe(sf):
+    _ten_years(sf, liq_currency="USD")
+    _fx(sf, "USD", [(f"{y}-12-31", 9000 + (y - 2014) * 50) for y in range(2014, 2025)])
+    res = _run(sf, _mandate(sf, weights=BALANCED), start_year=2015, end_year=2024)
+    assert res["risk_free_bps"] is None
+    assert res["soll"]["rebalanced"]["metrics"]["sharpe_x100"] is None
+    assert res["risk_free_status"]["series_currencies"] == ["USD"]
+
+
+def test_bt05_eur_mandate_with_eur_liquidity_keeps_historical_rate(sf):
+    _ten_years(sf, liq_currency="EUR", other_currency="CHF")
+    _fx_eur_ye(sf)
+    res = _run(sf, _mandate(sf, base_currency="EUR", weights=BALANCED), start_year=2015, end_year=2024)
+    assert res["risk_free_status"] is None
+    assert res["risk_free_basis"] == "historical_liquidity_same_period"
+    assert res["risk_free_bps"] == round(sum(50 + 5 * i for i in range(10)) / 10)  # ohne FX
+    assert res["soll"]["rebalanced"]["metrics"]["sharpe_x100"] is not None
+
+
+def test_bt05_daily_eur_mandate_with_chf_liquidity_has_no_sharpe(sf):
+    days = _bdays(date(2014, 12, 31), date(2021, 1, 8))
+    t = _now()
+    with sf() as s:
+        for i, d in enumerate(days):
+            for de in DE:
+                s.add(AssetClassPriceHistory(id=str(uuid.uuid4()), asset_class=de, price_date=d.isoformat(),
+                                             close_rappen=10_000_000 + i * (300 if de != "Liquiditaet" else 5)
+                                             + (2000 if i % 3 == 0 else 0),
+                                             currency="EUR" if de != "Liquiditaet" else "CHF", source="t",
+                                             created_at=t, updated_at=t))
+        s.commit()
+    _fx(sf, "EUR", [(d.isoformat(), 10000 + (i % 7) * 3) for i, d in enumerate(days)])
+    res = _run(sf, _mandate(sf, base_currency="EUR", weights=BALANCED), resolution="daily")
+    assert res["resolution_used"] == "daily" and res.get("blocked") is None
+    assert res["risk_free_bps"] is None
+    assert res["soll"]["rebalanced"]["metrics"]["sharpe_x100"] is None
+    assert res["risk_free_status"]["series_currencies"] == ["CHF"]
