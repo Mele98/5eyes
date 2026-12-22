@@ -71,7 +71,9 @@ def test_ux02_risk_profile_is_not_strategy(server):
 
     sync_api = _sync_api()
     api = _Api(server).login()
-    cid_a, _mid_a = _client(api, "Anna", [_chf_depot()])
+    # [INT] #1135 (H-299): Planungshorizont nur aus der BFS-Sterbetafel; ohne
+    # Anrede/Geschlecht greift keine Tafel (LIFE_EXPECTANCY_SEX_UNKNOWN, Anzeige "—").
+    cid_a, _mid_a = _client(api, "Anna", [_chf_depot()], salutation="Frau")
     cid_b, mid_b = _client(api, "Bruno", [_chf_depot()])
     with sync_api.sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True)
@@ -91,7 +93,7 @@ def test_ux02_risk_profile_is_not_strategy(server):
             assert profile not in none["name"], none
             assert none["status"] == "Zur Asset Allokation (Schritt 5)", none
             assert none["risk"] == "Risikoprofil: " + profile, none
-            assert none["horizon"].endswith("Jahre") and "bis" in none["plan"] and "Alter" in none["plan"], none
+            assert none["horizon"].endswith("Jahre") and "bis" in none["plan"] and "Lebenserwartung BFS-Sterbetafel" in none["plan"], none
             assert none["horizon"] not in none["plan"], none
             labels = page.evaluate("() => [document.getElementById('sr-horizon').previousElementSibling.textContent,"
                                    " document.getElementById('sr-planning-horizon').previousElementSibling.textContent]")

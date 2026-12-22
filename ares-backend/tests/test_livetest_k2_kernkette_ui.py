@@ -184,14 +184,15 @@ def _dialog(page, timeout=15000):
                          "cancel:document.getElementById('m-ui-dialog-cancel').textContent})")
 
 
-def _client(api: _Api, label: str, positions: list[dict], mandate_type="Anlageberatung"):
+def _client(api: _Api, label: str, positions: list[dict], mandate_type="Anlageberatung", **extra):
     from tests.risk_fixture_helpers import standard_risk_payload
 
     advisor_id = api("GET", "/auth/me")[1]["id"]
     stamp = f"{label}-{int(time.time() * 1000)}"
     status, client = api("POST", "/clients", {
         "client_number": f"K2-{stamp}", "first_name": label, "last_name": "Testkunde-Fiktiv",
-        "advisor_id": advisor_id, "household_type": "Einzelperson", "date_of_birth": "1980-05-01"})
+        "advisor_id": advisor_id, "household_type": "Einzelperson", "date_of_birth": "1980-05-01",
+        **extra})
     assert status == 201, client
     status, mandate = api("POST", f"/clients/{client['id']}/mandates",
                           {"mandate_number": f"M-{stamp}", "mandate_type": mandate_type})
