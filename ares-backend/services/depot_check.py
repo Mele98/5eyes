@@ -739,12 +739,13 @@ def _aggregate_warnings(result: dict) -> None:
     if hhi["country"] > _HHI_COUNTRY_WARNING_THRESHOLD:
         result["warnings"].append(
             # KN6 / N-917R5-03: Kundentext statt «Single-Country-dominiert».
-            f"Hohe Länder-Konzentration (Herfindahl-Index {hhi['country']}; "
+            # H-306 AUD-DC-12: dieselbe Stufe wie PDF und App.
+            f"Erhöhte Länder-Konzentration (Herfindahl-Index {hhi['country']}; "
             f"über {_HHI_COUNTRY_WARNING_THRESHOLD} dominiert ein einzelnes Land)"
         )
     if hhi["sector"] > _HHI_SECTOR_WARNING_THRESHOLD:
         result["warnings"].append(
-            f"Hohe Sektor-Konzentration (Herfindahl-Index {hhi['sector']}; "
+            f"Erhöhte Sektor-Konzentration (Herfindahl-Index {hhi['sector']}; "
             f"über {_HHI_SECTOR_WARNING_THRESHOLD} wenig diversifiziert)"
         )
     if hhi["top_positions"] > _HHI_TOP_POSITIONS_WARNING_THRESHOLD:
@@ -775,7 +776,7 @@ def _aggregate_warnings(result: dict) -> None:
                 f"{bucket_info['band_max_bps']/100:.1f}%"
             )
             result["warnings"].append(
-                f"{bucket_info['label']} außerhalb Toleranzband: "
+                f"{bucket_info['label']} ausserhalb Toleranzband: "
                 f"{ist_pct:.1f}% (Band: {band_text})"
             )
 

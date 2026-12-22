@@ -749,7 +749,7 @@ def test_bucket_drift_against_target_allocation(session_factory):
     assert eq_bucket["drift_bps"] == 5000
     assert eq_bucket["in_band"] is False  # 100% > Band-Max (55%)
     # Out-of-band Warning
-    assert any("Aktien außerhalb Toleranzband" in w for w in result["warnings"])
+    assert any("Aktien ausserhalb Toleranzband" in w for w in result["warnings"])  # H-306 AUD-DC-12
     assert result["target_allocation_stale"] is False
 
 

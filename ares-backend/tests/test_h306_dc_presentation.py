@@ -308,3 +308,49 @@ def test_dc11_app_shows_ter_coverage():
     assert re.fullmatch(r"0\.26\s?% \(für 59\.2\s?% des Depots belegt\)", out["dc-fc-ter"]), out["dc-fc-ter"]
     full = _render_app(_app_data(fund_characteristics={"weighted_ter_bps": 26, "covered_share_bps": 10000}))
     assert re.fullmatch(r"0\.26\s?%", full["dc-fc-ter"]), full["dc-fc-ter"]
+
+
+# AUD-DC-12 -----------------------------------------------------------------
+def test_dc12_one_concentration_scale_in_pdf_app_and_warnings():
+    import json
+    import shutil
+    import subprocess
+
+    from services import depot_check
+    from services.pdf.components.depotcheck_soll import HHI_ELEVATED_ABOVE, _hhi_level
+    from tests.monolith_source import read_monolith_bundle
+
+    if shutil.which("node") is None:
+        pytest.skip("node nicht verfuegbar")
+    values = [1, 1499, 1500, 2500, 2501, 3264, 5001, 10000]
+    src = read_monolith_bundle()
+    res = subprocess.run(["node", "-"], input=_js_function(src, "dcHhiLevel")
+                         + f"\nprocess.stdout.write(JSON.stringify({json.dumps(values)}.map(dcHhiLevel)));",
+                         capture_output=True, text=True, encoding="utf-8", timeout=10)
+    assert res.returncode == 0, res.stderr
+    app = [v.replace(" · ", "").lower() for v in json.loads(res.stdout)]
+    pdf = [_hhi_level(v)[0].lower() for v in values]
+    assert app == pdf, list(zip(values, app, pdf))
+    # Hinweis genau ab der Stufe «Erhöhte Konzentration».
+    assert depot_check._HHI_COUNTRY_WARNING_THRESHOLD == HHI_ELEVATED_ABOVE
+    assert depot_check._HHI_SECTOR_WARNING_THRESHOLD == HHI_ELEVATED_ABOVE
+    assert _hhi_level(HHI_ELEVATED_ABOVE)[0] == "Mittlere Konzentration"
+    assert _hhi_level(HHI_ELEVATED_ABOVE + 1)[0] == "Erhöhte Konzentration"
+
+
+def test_dc12_customer_texts_without_third_party_mark_and_one_spelling():
+    import inspect
+
+    from services import advisory_report, depot_check
+    from services.pdf.documents import advisory_report as ar_pdf
+
+    html = (_front() / "ares.html").read_text(encoding="utf-8")
+    js = (_front() / "ares-main-12.js").read_text(encoding="utf-8")
+    assert "GICS" not in html and "GICS" not in js
+    assert "Sektor-Exposure</" in html
+    # Kundentexte des Beratungsberichts (Kommentare im Code bleiben).
+    assert "nicht-GICS-Anlagen" not in inspect.getsource(ar_pdf._build_branchen_flowables)
+    assert "über GICS-Sektoren" not in inspect.getsource(advisory_report)
+    src = inspect.getsource(depot_check)
+    assert "außerhalb" not in src and "Hohe Länder-Konzentration" not in src
+    assert "Erhöhte Länder-Konzentration" in src and "Erhöhte Sektor-Konzentration" in src

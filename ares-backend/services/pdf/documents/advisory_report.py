@@ -1389,8 +1389,8 @@ def _build_branchen_flowables(br: dict, styles: dict) -> list[Any]:
     return _build_bar_chart_section(
         nr=10, kicker="Sektion 10", title="Diversifikation Branchen",
         subtitle=(
-            "GICS-Sektoren mit IST/SOLL-Vergleich und Sammelkategorie "
-            "für nicht-GICS-Anlagen."
+            "Sektoren mit IST/SOLL-Vergleich und Sammelkategorie "
+            "für die übrigen Anlagen."
         ),
         items=br.get("items") or [],
         ist_basiert_auf_soll=bool(br.get("ist_basiert_auf_soll")),

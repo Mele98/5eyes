@@ -1711,7 +1711,7 @@ def _build_pruefpunkte() -> dict[str, Any]:
                 "key": "branchenrisiken",
                 "title": "Branchenrisiken",
                 "beschreibung": (
-                    "Verteilung der Aktien-Allokation über GICS-Sektoren. "
+                    "Verteilung der Aktien-Allokation über die Sektoren. "
                     "Übergewichtungen in einzelnen Sektoren werden "
                     "im Kontext der Anlagestrategie eingeordnet."
                 ),

@@ -2760,6 +2760,8 @@ async function adminPolicyActivate(){
 // ====================================================================
 // Sprint U-P14 (2026-05-20): Depot-Check Frontend
 // ====================================================================
+// H-306 AUD-DC-12: Stufen wie depotcheck_soll._hhi_level (PDF) und die Hinweise.
+function dcHhiLevel(v){ return !(v > 0) ? '' : v < 1500 ? ' · breit diversifiziert' : v <= 2500 ? ' · mittlere Konzentration' : ' · erhöhte Konzentration'; }
 function dcFmtPct(bps){ return fmtPct(Number(bps||0),1); }
 function dcFmtCHF(rappen){ return formatRappen(rappen); }
 // AA-UX-COLORS-001: Klassen-Tokens (CSS-Variablen, folgen dem Theme). Die
@@ -3267,9 +3269,7 @@ function dcRender(data, stress){
   dcRenderExposureList('dc-sector-list', d.sector_exposure_bps);
   dcRenderExposureList('dc-currency-list', d.currency_exposure_bps);
   var hhi = d.concentration_hhi || {};
-  document.getElementById('dc-country-hhi').textContent = noIst ? 'HHI —' : 'HHI ' + (hhi.country || 0) + (hhi.country > 5000 ? ' ⚠ hoch' : (hhi.country > 2500 ? ' · mittel' : ' · gering'));
-  document.getElementById('dc-sector-hhi').textContent = noIst ? 'HHI —' : 'HHI ' + (hhi.sector || 0) + (hhi.sector > 2500 ? ' ⚠ hoch' : ' · gering');
-  document.getElementById('dc-currency-hhi').textContent = 'HHI ' + (noIst ? '—' : hhi.currency || 0);
+  ['country','sector','currency'].forEach(function(k){ document.getElementById('dc-'+k+'-hhi').textContent = noIst ? 'HHI —' : 'HHI ' + (hhi[k] || 0) + dcHhiLevel(hhi[k]); });
 
   var fc = d.fund_characteristics || {};
   document.getElementById('dc-fc-ter').textContent = fc.weighted_ter_bps ? fmtPct(fc.weighted_ter_bps,2) + (fc.covered_share_bps < 10000 ? ' (für ' + fmtPct(fc.covered_share_bps||0,1) + ' des Depots belegt)' : '') : '—';

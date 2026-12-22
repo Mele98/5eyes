@@ -563,12 +563,18 @@ def _styled_table(rows: list[list], fractions: list[float], *, right_from: int, 
     return table
 
 
+# H-306 AUD-DC-12: eine Stufung fuer PDF, App (dcHhiLevel) und Depot-Check-
+# Hinweise (services/depot_check, Hinweis ab > HHI_ELEVATED_ABOVE).
+HHI_BROAD_BELOW = 1500
+HHI_ELEVATED_ABOVE = 2500
+
+
 def _hhi_level(value: int):
     if value <= 0:
         return "Daten ausstehend", colors.HexColor("#cbd5e1")
-    if value < 1500:
+    if value < HHI_BROAD_BELOW:
         return "Breit diversifiziert", colors.HexColor("#75a685")
-    if value < 2500:
+    if value <= HHI_ELEVATED_ABOVE:
         return "Mittlere Konzentration", colors.HexColor("#d8b454")
     return "Erhöhte Konzentration", colors.HexColor("#c87368")
 
