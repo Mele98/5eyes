@@ -371,6 +371,9 @@ kn3-ui.js 258/14883 (beide gesenkt).
 H-292 (#1129): Test-Kennzeichen am Logo statt Streifen #phase0-banner (Stil im neuen
 Teil phase0-badge.css). Auf der Integration gemessen: Monolith 3677/338375,
 ares-main-02.js 11/434 (beide gesenkt).
+H-292 BT-19 (Entscheid D7): neutrale Bezeichnungen statt Indexnamen Dritter in der
+Backtest-Benchmark-Auswahl (kuerzer als zuvor): Monolith auf den gemessenen Stand
+gesenkt 3703/340907; ares-main-12.js 16612/912608.
 """
 from __future__ import annotations
 
