@@ -13,7 +13,7 @@ from dataclasses import replace
 from reportlab.lib.units import mm
 from reportlab.platypus import KeepTogether, PageBreak, Paragraph, Spacer
 
-from core.customer_terms import FEE_BASIS_AGREEMENT, drawdown_label, required_notices
+from core.customer_terms import FEE_BASIS_AGREEMENT, drawdown_label, required_notices, short_reference
 from services.pdf.base import BacktestData, PDFContext
 from services.pdf.components.backtest_metrics import make_backtest_metrics_table
 from services.pdf.components.cover import make_cover_page
@@ -266,6 +266,23 @@ def _build_appendix_flowables(ctx, data: BacktestData, styles, advisory_label) -
         flowables.append(Spacer(1, 4 * mm))
 
     flowables.extend(make_disclaimer_section(ctx.mandate_type, ctx.jurisdiction))
+    # H-292 BT-16 / D10: Pruefnummer der Eingangsdaten (Fingerabdruck ueber
+    # Parameter, Gewichte, Datenzeilen mit Version und FX-Kurse).
+    if data.input_evidence_hash:
+        flowables.append(Spacer(1, 3 * mm))
+        flowables.append(Paragraph(
+            f'<font name="{FONT_DEFAULT}" size="8" color="#64748b">'
+            # Kunden-PDF: Kennung gekuerzt (KN3-B, keine langen Hex-Folgen);
+            # der volle Wert steht im JSON und im Archiv (Inhalts-Hash).
+            f'Prüfnummer der Eingangsdaten: {_esc(short_reference(data.input_evidence_hash))}</font>',
+            styles["small_muted"],
+        ))
+    # H-294 (D10): Neuberechnung nach Datenkorrektur gesondert gekennzeichnet.
+    if data.recalculation_note:
+        flowables.append(Paragraph(
+            f'<font name="{FONT_DEFAULT}" size="8" color="#92400e">{_esc(data.recalculation_note)}</font>',
+            styles["small_muted"],
+        ))
     return flowables
 
 

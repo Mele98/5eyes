@@ -586,6 +586,12 @@ class RisikoprofilData:
     w033_lines: tuple = ()
 
 
+# H-294 (D10): Version der Backtest-PDF-Vorlage (services/pdf/documents/
+# backtest.py). Bei jeder sichtbaren Aenderung der Vorlage erhoehen; sie ist
+# Teil des Archiv-Hashes und des Archiv-Manifests.
+BACKTEST_TEMPLATE_VERSION = "ares.backtest.pdf.2026-12-21"
+
+
 @dataclass(frozen=True)
 class BacktestData:
     """Sprint U-P17c (2026-05-22): Strategie-Backtest-PDF-Daten-Bundle.
@@ -656,6 +662,16 @@ class BacktestData:
     fee_basis: str | None = None
     # H-294 (C294-03): Grund, warum Kennzahlen nicht messbar sind (None-Werte).
     metrics_reason: str | None = None
+
+    # H-292 BT-16 / D10: Fingerabdruck der Backtest-Eingaben (SHA-256). Teil
+    # des Archiv-Inhalts-Hashes; im PDF als Pruefnummer ausgewiesen.
+    input_evidence_hash: str | None = None
+    # H-294 (D10): Parameter-Hash, Methoden- und Vorlagenversion (Teil des
+    # Archiv-Hashes) und Kennzeichnung einer Neuberechnung nach Datenkorrektur.
+    input_parameters_hash: str | None = None
+    method_version: str | None = None
+    template_version: str | None = BACKTEST_TEMPLATE_VERSION
+    recalculation_note: str | None = None
 
 
 @runtime_checkable

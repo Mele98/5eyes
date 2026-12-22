@@ -3487,6 +3487,12 @@ def _log_depot_check_rows(db: Session, request: Request, mandate: Mandate, user:
 # Sprint U-P17c (2026-05-22): Strategie-Backtest-PDF
 # ============================================================================
 
+# H-292 BT-16: Archiv-Ablage der finalen Backtest-Fassung. Ein eigener
+# Dokumenttyp braeuchte eine Schema-Migration (CHECK contract_documents.
+# document_type); bis dahin der zulaessige Typ «Sonstiges», erkennbar am Titel.
+BACKTEST_DOCUMENT_TYPE = "Sonstiges"
+BACKTEST_DOCUMENT_TITLE = "Strategie-Backtest"
+
 
 def _build_backtest_data(
     mandate: Mandate,
@@ -3597,6 +3603,11 @@ def _build_backtest_data(
         ),
         fee_basis=result.get("fee_basis"),
         metrics_reason=(result.get("metrics_status") or {}).get("message"),
+
+        # H-292 BT-16: Fingerabdruck der Eingaben (Teil des Archiv-Hashes).
+        input_evidence_hash=result.get("input_evidence_hash"),
+        input_parameters_hash=result.get("input_parameters_hash"),
+        method_version=(result.get("input_evidence") or {}).get("method_version"),
     )
 
 
@@ -3624,6 +3635,8 @@ def get_backtest_pdf(
     # H-292 BT-04: Sub-Asset-Benchmark wie GET /backtest/strategy (App sendet
     # ihn; vorher still verworfen -> PDF ohne Benchmark).
     benchmark_sub_assets: str | None = None,
+
+    request: Request = None,  # FastAPI injiziert ihn; Direktaufruf ohne Request = keine IP
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -3675,7 +3688,39 @@ def get_backtest_pdf(
         # H-292 BT-09 / D3: ohne Wahl die Hausmatrix-Referenz (wie App/JSON).
         benchmark_default=True,
     )
+    # H-294 (D10): gleiche Fassung -> archivierte PDF-Bytes unveraendert
+    # ausliefern (kein Neu-Rendern). Gleiche Parameter mit anderen Daten ->
+    # Neuberechnung, gesondert gekennzeichnet; die alte Fassung bleibt.
+    binding = None if data.projection_hidden_hint else _document_binding(db, mandate)
+    previous = _latest_backtest_archive(db, mandate.id)
+    replay = _backtest_replay_bytes(db, mandate, previous, _archive_content_hash(data, ctx), binding, ctx)
+    if replay is not None:
+        return _backtest_pdf_response(ctx, replay)
+    data = _mark_backtest_recalculation(data, previous)
     pdf_bytes = ReportLabRenderer().render_backtest(ctx, data)
+    # H-292 BT-16 / D10: das Backtest-PDF ist ein Kundendokument mit
+    # Vergangenheitswerten -- finale Fassung wie die uebrigen Kunden-PDFs
+    # archivieren (PDF-Bytes + Pruefsumme; Inhalts-Hash bindet den
+    # Eingangs-Fingerabdruck). Mit sichtbarer Soll-Allokation an diese
+    # gebunden (inkl. Frische-Pruefung des Beratungsentscheids); ist sie
+    # ausgeblendet, zeigt das PDF nur den Hinweis bzw. die Benchmark-Historie
+    # und wird ohne Allokationsbindung abgelegt.
+    archive = _archive_final_unbound if data.projection_hidden_hint else _archive_final
+    archive_kwargs = dict(
+        mandate_id=mandate.id, document_type=BACKTEST_DOCUMENT_TYPE,
+        title=BACKTEST_DOCUMENT_TITLE, pdf_bytes=pdf_bytes,
+        content_hash=_archive_content_hash(data, ctx),
+        current_user=current_user,
+        ip_address=_extract_client_ip(request) if request is not None else None,
+        content_json=_backtest_archive_manifest(data, previous),
+    )
+    if binding is not None:
+        archive_kwargs["binding"] = binding
+    archive(ctx, db, **archive_kwargs)
+    return _backtest_pdf_response(ctx, pdf_bytes)
+
+
+def _backtest_pdf_response(ctx: PDFContext, pdf_bytes: bytes) -> Response:
     # ROHER Name, bewusst: die Umschrift auf ASCII passiert an EINER
     # Stelle, in content_disposition(). Wuerde hier vorsanitisiert,
     # waere der filename*-Parameter wirkungslos und der exakte Name
@@ -3687,6 +3732,90 @@ def get_backtest_pdf(
         media_type="application/pdf",
         headers={"Content-Disposition": content_disposition(filename, disposition="inline")},
     )
+
+
+BACKTEST_ARCHIVE_MANIFEST_KIND = "ares.backtest.archive.v1"
+
+
+def _latest_backtest_archive(db: Session, mandate_id: str):
+    """Juengste archivierte Backtest-Fassung (Typ + Titel), sonst None."""
+    return (
+        db.query(ContractDocument)
+        .filter(
+            ContractDocument.mandate_id == mandate_id,
+            ContractDocument.document_type == BACKTEST_DOCUMENT_TYPE,
+            ContractDocument.title == BACKTEST_DOCUMENT_TITLE,
+            ContractDocument.deleted_at.is_(None),
+        )
+        .order_by(ContractDocument.version.desc())
+        .first()
+    )
+
+
+def _manifest(doc) -> dict:
+    try:
+        manifest = json.loads(getattr(doc, "content_json", None) or "{}")
+    except (TypeError, ValueError):
+        return {}
+    return manifest if isinstance(manifest, dict) and manifest.get("kind") == BACKTEST_ARCHIVE_MANIFEST_KIND else {}
+
+
+def _backtest_replay_bytes(
+    db: Session, mandate: Mandate, previous, content_hash: str, binding: dict | None, ctx: PDFContext,
+) -> bytes | None:
+    """H-294 (D10): archivierte Bytes derselben finalen Fassung (gleicher
+    Inhalts-Hash, gleiche Allokationsbindung, Entscheid weiterhin aktuell),
+    sonst None -- dann rendert und archiviert die Route wie bisher (inkl. Sperre)."""
+    if previous is None or _ctx_mode(ctx) != "none" or not previous.pdf_base64:
+        return None
+    if previous.content_hash != content_hash:
+        return None
+    if getattr(previous, "bound_target_allocation_id", None) != (binding or {}).get("target_allocation_id"):
+        return None
+    target_allocation_id = (binding or {}).get("target_allocation_id")
+    if target_allocation_id and decision_freshness_for_allocation(
+        db, mandate=mandate, target_allocation_id=target_allocation_id,
+    )[0] is not None:
+        return None
+    pdf_bytes = base64.b64decode(previous.pdf_base64)
+    if hashlib.sha256(pdf_bytes).hexdigest() != previous.checksum_sha256:
+        return None
+    return pdf_bytes
+
+
+def _mark_backtest_recalculation(data: BacktestData, previous) -> BacktestData:
+    """Gleiche Parameter, andere Eingangsdaten -> Neuberechnung kennzeichnen."""
+    manifest = _manifest(previous) if previous is not None else {}
+    if (
+        manifest
+        and manifest.get("input_parameters_hash") == data.input_parameters_hash
+        and manifest.get("input_evidence_hash") not in (None, data.input_evidence_hash)
+    ):
+        created = str(getattr(previous, "pdf_generated_at", "") or "")[:10]
+        note = (
+            f"Neuberechnung: Eingangsdaten gegenüber Fassung {previous.version}"
+            f"{f' vom {created}' if created else ''} geändert. Die frühere Fassung "
+            "bleibt unverändert archiviert."
+        )
+        return dataclasses.replace(data, recalculation_note=note)
+    return data
+
+
+def _backtest_archive_manifest(data: BacktestData, previous) -> str:
+    """H-294 (D10): unveraenderliche Bindung der Fassung (Eingangsdaten inkl.
+    FX, Gewichte, Kosten ueber den Eingangs-Hash; Methoden-/Vorlagenversion)."""
+    return json.dumps({
+        "kind": BACKTEST_ARCHIVE_MANIFEST_KIND,
+        "input_evidence_hash": data.input_evidence_hash,
+        "input_parameters_hash": data.input_parameters_hash,
+        "method_version": data.method_version,
+        "template_version": data.template_version,
+        "soll_weights_bps": dict(data.soll_weights_bps or {}),
+        "benchmark_weights_bps": dict(data.benchmark_weights_bps or {}) or None,
+        "strategy_fee_bps": data.strategy_fee_bps,
+        "benchmark_fee_bps": data.benchmark_fee_bps,
+        "recalculation_of": previous.id if data.recalculation_note and previous is not None else None,
+    }, sort_keys=True)
 
 
 @router.get(
