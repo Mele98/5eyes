@@ -148,7 +148,7 @@ def test_dc13_external_table_shows_original_amount_and_rate():
             "status": "ok", "status_text": "bewertet", "original_amount_minor": 2_000_000,
             "fx_rate_x1e8": 88_000_000}]
     flat = " ".join(_pages(_depot_b(external_holdings=ext)))
-    assert "Kontokorrent USD Liquidität 22.12.2026 USD 20'000 0.8800 CHF 17'600 bewertet" in flat
+    assert "Kontokorrent USD - Liquidität 22.12.2026 USD 20'000 0.8800 CHF 17'600 bewertet" in flat
     assert "belegten Kurs per Bewertungsstichtag 22.12.2026 umgerechnet (Kurs = CHF je Einheit)" in flat
 
 
@@ -164,3 +164,40 @@ def test_dc13_snapshot_and_depot_check_carry_the_original_amount():
     (back,) = _snapshot_external_items({"positions": [position]})
     assert back["market_value_rappen"] == 2_000_000 and back["amount_base_rappen"] == 1_760_000
 
+
+# AUD-DC-14 -----------------------------------------------------------------
+def _ext(label, amount, ccy="CHF"):
+    return {"label": label, "isin": "", "asset_class": "Aktien", "currency": ccy, "valuation_date": "2026-12-22",
+            "amount_rappen": amount, "weight_bps": 1, "status": "ok" if amount is not None else "missing_value",
+            "status_text": "bewertet" if amount is not None else "nicht bewertbar", "original_amount_minor": amount}
+
+
+def test_dc14_external_titles_ordered_by_value_never_by_text_id():
+    ext = [_ext("Titel Eins", 100_00), _ext("Titel Zehn", 900_00), _ext("Titel Zwei", 500_00),
+           _ext("Titel ohne Wert", None)]
+    flat = " ".join(_pages(_depot_b(external_holdings=ext, ist_top_positions=[])))
+    shown = sorted((flat.index(e["label"] + " - Aktien"), e["label"]) for e in ext)
+    assert [lbl for _, lbl in shown] == ["Titel Zehn", "Titel Zwei", "Titel Eins", "Titel ohne Wert"]
+
+
+def test_dc14_one_rappen_is_not_printed_as_zero():
+    from services.pdf.components.depotcheck_soll import format_amount_text
+
+    assert format_amount_text(1, "CHF") == "CHF 0.01"
+    assert format_amount_text(150_000_00, "CHF") == "CHF 150'000"
+    flat = " ".join(_pages(_depot_b(depot_value_rappen=1, external_holdings=[_ext("Rappenposten", 1)])))
+    assert "DEPOTWERT CHF 0.01" in flat and "CHF 0.01 bewertet" in flat
+
+
+def test_dc14_spacing_before_tables_and_right_aligned_headers():
+    from reportlab.platypus import Paragraph, Spacer
+
+    from services.pdf.components.depotcheck_soll import make_ist_position_table
+    from services.pdf.documents.depotcheck import build_depotcheck_flowables
+
+    flow = build_depotcheck_flowables(_ctx(), _depot_b(external_holdings=[_ext("Titel A", 100_00)]))
+    intro = next(i for i, f in enumerate(flow)
+                 if isinstance(f, Paragraph) and "Gehaltene Titel, die nicht in der Empfehlung" in f.text)
+    assert isinstance(flow[intro + 1], Spacer)
+    header = make_ist_position_table([], "CHF")._cellStyles[0]  # noqa: SLF001 - Kopfzeile
+    assert [cell.alignment for cell in header[2:]] == ["RIGHT", "RIGHT", "RIGHT"]

@@ -16,6 +16,7 @@ from services.backtest_stress import STRESS_REPLAY_SCOPE_LABEL
 from services.pdf.base import DepotCheckData, PDFContext
 from services.pdf.components.backtest_metrics import make_backtest_metrics_table
 from services.pdf.components.depotcheck_soll import (
+    format_amount_text,
     make_concentration_table,
     make_ist_bucket_table,
     make_ist_position_table,
@@ -36,7 +37,7 @@ from services.pdf.components.single_report_disclaimer import (
 from services.pdf.components.stress_table import make_stress_table
 from services.pdf.components.wealth_chart import make_wealth_chart
 from services.pdf.styles import FONT_BOLD, FONT_DEFAULT, make_paragraph_styles
-from core.presentation_rounding import format_amount_minor, format_bps_as_pct
+from core.presentation_rounding import format_bps_as_pct
 from core.external_holdings_rule import recommendation_zero_message
 
 
@@ -169,6 +170,7 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
             "Anlageklasse, gewichtet mit der empfohlenen Zielquote. "
             "Bestehende Positionen fliessen nicht ein."
         ))
+        flowables.append(Spacer(1, 2 * mm))  # H-306 AUD-DC-14
         flowables.append(make_stress_table(data.stress_scenarios))
     else:
         flowables.append(_fallback(
@@ -377,13 +379,13 @@ def _append_ist_part(flowables: list, ctx: PDFContext, data: DepotCheckData, adv
     flowables.append(PageBreak())
 
     if data.external_holdings:
-        title, intro = ("Stress und Titel ausserhalb der Empfehlung",
-                        "Wie sich das heutige Depot in historischen Krisen verhalten hätte und "
-                        "welche gehaltenen Titel nicht zur Empfehlung gehören.")
+        _start_page(flowables, ctx, data, advisory_label, "Fremdtitel und Stress im heutigen Depot",
+                    EXTERNAL_INTRO)
+        _append_external_holdings(flowables, ctx, data, page_top=True)
+        flowables.append(Spacer(1, 6 * mm))
     else:
-        title, intro = ("Stress-Szenarien für das heutige Depot",
-                        "Wie sich das heutige Depot in historischen Krisen verhalten hätte.")
-    _start_page(flowables, ctx, data, advisory_label, title, intro)
+        _start_page(flowables, ctx, data, advisory_label, "Stress-Szenarien für das heutige Depot",
+                    "Wie sich das heutige Depot in historischen Krisen verhalten hätte.")
     flowables.append(_section_title("Historische Stress-Szenarien für das heutige Depot"))
     if data.ist_stress_scenarios and not data.ist_unavailable:
         flowables.append(_fallback(
@@ -394,8 +396,6 @@ def _append_ist_part(flowables: list, ctx: PDFContext, data: DepotCheckData, adv
         flowables.append(make_stress_table(data.ist_stress_scenarios))
     else:
         flowables.append(_fallback(data.ist_stress_note or "Historische Simulation: nicht verfügbar."))
-    if data.external_holdings:
-        _append_external_holdings(flowables, ctx, data)
     flowables.append(PageBreak())
 
     _start_page(flowables, ctx, data, advisory_label, "Befund",
@@ -442,20 +442,32 @@ def _warning_lines(warnings) -> list:
     ]
 
 
-def _append_external_holdings(flowables: list, ctx: PDFContext, data: DepotCheckData) -> None:
-    # K3 / N-915-06: nie still weggelassen; Wert aus demselben Bestand wie das IST.
-    flowables.append(Spacer(1, 6 * mm))
+EXTERNAL_INTRO = (
+    "Gehaltene Titel, die nicht in der Empfehlung stehen. Ihr Wert zählt zum "
+    "IST-Bestand, ihr Ziel ist 0. Verkaufen oder halten ist ein Vorschlag; "
+    "der Entscheid liegt beim Kunden."
+)
+
+
+def _append_external_holdings(flowables: list, ctx: PDFContext, data: DepotCheckData,
+                              *, page_top: bool = False) -> None:
+    """K3 / N-915-06: nie still weggelassen; Wert aus demselben Bestand wie das IST.
+    ``page_top``: die Seiteneinleitung traegt bereits ``EXTERNAL_INTRO``."""
+    if not page_top:
+        flowables.append(Spacer(1, 6 * mm))
     flowables.append(_section_title("Titel ausserhalb der Empfehlung"))
-    flowables.append(_fallback(
-        "Gehaltene Titel, die nicht in der Empfehlung stehen. Ihr Wert zählt zum "
-        "IST-Bestand, ihr Ziel ist 0. Verkaufen oder halten ist ein Vorschlag; "
-        "der Entscheid liegt beim Kunden."
-        + (f" Fremdwährungen sind mit dem belegten Kurs per Bewertungsstichtag "
-           f"{_date_text(data.as_of)} umgerechnet (Kurs = {ctx.base_currency} je Einheit)."
-           if any(str(i.get('currency') or '').upper() not in ('', str(ctx.base_currency).upper())
-                  for i in data.external_holdings) else "")
-    ))
+    if not page_top:
+        flowables.append(_fallback(EXTERNAL_INTRO))
+    flowables.append(Spacer(1, 2 * mm))  # H-306 AUD-DC-14: Einleitung nie ueber dem Tabellenkopf
     flowables.append(make_external_holdings_table(data.external_holdings, ctx.base_currency))
+    base = str(ctx.base_currency).upper()
+    if any(str(i.get("currency") or "").upper() not in ("", base) for i in data.external_holdings):
+        # H-306 AUD-DC-13: Herkunft und Stichtag der Kurse.
+        flowables.append(Spacer(1, 2 * mm))
+        flowables.append(_fallback(
+            f"Fremdwährungen sind mit dem belegten Kurs per Bewertungsstichtag "
+            f"{_date_text(data.as_of)} umgerechnet (Kurs = {ctx.base_currency} je Einheit)."
+        ))
     if data.recommendation_zero_titles:
         # N-937-02: die Annahme "nicht erfasst = 0" bleibt sichtbar.
         flowables.append(Spacer(1, 3 * mm))
@@ -556,4 +568,4 @@ def _allocation_story(allocation_bps, profile: str | None) -> str:
 
 
 def _format_amount(rappen: int, currency: str) -> str:
-    return format_amount_minor(int(rappen or 0), currency or "CHF")
+    return format_amount_text(rappen, currency)

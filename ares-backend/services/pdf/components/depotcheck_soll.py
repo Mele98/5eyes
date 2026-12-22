@@ -34,6 +34,7 @@ from services.pdf.styles import (
 )
 
 BUCKET_ORDER = ("equities", "bonds", "real_estate", "alternatives", "liquidity")
+_FRAME_PADDING = 12  # pt, links und rechts je 6 pt (reportlab Frame)
 
 
 def make_target_allocation_bars(
@@ -50,7 +51,9 @@ def make_target_allocation_bars(
         if int(allocation_bps.get(bucket, 0) or 0) > 0
     ]
     page_width, _ = PAGE_SIZE
-    width = (width_mm * mm) if width_mm else page_width - 24 * mm
+    # H-306 AUD-DC-14: Zeichnungen stehen im Rahmen mit 6 pt Innenabstand je
+    # Seite; ohne Abzug ragte der Prozentwert rechts ueber den Satzspiegel.
+    width = (width_mm * mm) if width_mm else page_width - 24 * mm - _FRAME_PADDING
     row_h = max(8.0, float(row_height_mm)) * mm
     height = max(28 * mm, 10 * mm + row_h * max(1, len(items)))
     drawing = Drawing(width, height)
@@ -175,7 +178,9 @@ def make_exposure_bars(
         key=lambda item: (-item[1], item[0]),
     )[:max_items]
     page_width, _ = PAGE_SIZE
-    width = (width_mm * mm) if width_mm else page_width - 24 * mm
+    # H-306 AUD-DC-14: Zeichnungen stehen im Rahmen mit 6 pt Innenabstand je
+    # Seite; ohne Abzug ragte der Prozentwert rechts ueber den Satzspiegel.
+    width = (width_mm * mm) if width_mm else page_width - 24 * mm - _FRAME_PADDING
     row_h = max(6.5, float(row_height_mm)) * mm
     height = max(25 * mm, 8 * mm + row_h * max(1, len(items)))
     drawing = Drawing(width, height)
@@ -435,20 +440,21 @@ def make_external_holdings_table(items: list[dict], base_currency: str) -> Table
     Status; ein nicht bewertbarer Titel ohne Betrag (kein Ersatzwert).
     H-306 AUD-DC-13: Betrag in Originalwaehrung und der im Snapshot belegte
     Kurs, damit die Umrechnung nachrechenbar ist."""
-    rows = [["Titel", "Anlageklasse", "Stichtag", "Betrag", "Kurs", f"Wert {base_currency}", "Status"]]
-    for item in items:
+    rows = [["Titel", "ISIN", "Anlageklasse", "Stichtag", "Betrag", "Kurs", f"Wert {base_currency}", "Status"]]
+    # H-306 AUD-DC-14: nach Wert absteigend (nicht bewertbare zuletzt, bei
+    # gleichem Wert in Erfassungsfolge), nie nach interner Kennung als Text.
+    ordered = sorted(items, key=lambda i: (i.get("amount_rappen") is None, -int(i.get("amount_rappen") or 0)))
+    for item in ordered:
         amount = item.get("amount_rappen")
         as_of = str(item.get("valuation_date") or "")[:10]
         ccy = str(item.get("currency") or "").upper()
         original = item.get("original_amount_minor")
         rate = item.get("fx_rate_x1e8")
         rows.append([
-            Paragraph(
-                f'<font name="{FONT_BOLD}">{_esc(item.get("label") or "-")}</font>'
-                + (f'<br/><font color="#64748b" size="7.5">ISIN {_esc(item.get("isin"))}</font>'
-                   if item.get("isin") else ""),
-                _cell_style(),
-            ),
+            # H-306 AUD-DC-14: einzeilige Zeilen (ISIN in eigener Spalte), damit
+            # auch ein Bankdepot mit vielen Fremdtiteln lesbar auf eine Seite passt.
+            Paragraph(f'<font name="{FONT_BOLD}">{_esc(item.get("label") or "-")}</font>', _cell_style()),
+            item.get("isin") or "-",
             Paragraph(_esc(item.get("asset_class") or "-"), _cell_style()),
             f"{as_of[8:10]}.{as_of[5:7]}.{as_of[:4]}" if len(as_of) == 10 else "-",
             _format_amount(int(original), ccy) if original is not None and ccy else "-",
@@ -456,11 +462,11 @@ def make_external_holdings_table(items: list[dict], base_currency: str) -> Table
             _format_amount(int(amount), base_currency) if amount is not None else "nicht bewertbar",
             Paragraph(_esc(item.get("status_text") or "-"), _cell_style()),
         ])
-    table = _styled_table(rows, [0.27, 0.13, 0.10, 0.14, 0.08, 0.14, 0.14], right_from=3)
+    table = _styled_table(rows, [0.25, 0.12, 0.12, 0.08, 0.12, 0.07, 0.11, 0.13], right_from=4, right_to=6)
     table.setStyle(TableStyle([
         ("FONTSIZE", (0, 1), (-1, -1), max(7, FONT_SIZE_TABLE - 0.5)),
-        ("TOPPADDING", (0, 0), (-1, -1), 3),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+        ("TOPPADDING", (0, 0), (-1, -1), 1.5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 1.5),
     ]))
     return table
 
@@ -516,7 +522,7 @@ def make_cost_table(costs: Mapping[str, object], base_currency: str = "CHF") -> 
                 "Beratungsvermögen",
             ],
         ])
-    return _styled_table(rows, [0.34, 0.13, 0.11, 0.18, 0.24], right_from=2)
+    return _styled_table(rows, [0.34, 0.13, 0.11, 0.18, 0.24], right_from=2, right_to=3)
 
 
 def make_summary_text(text: str) -> Table:
@@ -533,7 +539,7 @@ def make_summary_text(text: str) -> Table:
     return table
 
 
-def _styled_table(rows: list[list], fractions: list[float], *, right_from: int) -> Table:
+def _styled_table(rows: list[list], fractions: list[float], *, right_from: int, right_to: int = -1) -> Table:
     width = PAGE_SIZE[0] - 24 * mm
     table = Table(rows, colWidths=[width * value for value in fractions], repeatRows=1)
     table.setStyle(TableStyle([
@@ -546,7 +552,8 @@ def _styled_table(rows: list[list], fractions: list[float], *, right_from: int) 
         ("TEXTCOLOR", (0, 1), (-1, -1), COLOR_TEXT),
         ("LINEBELOW", (0, 0), (-1, 0), 0.8, COLOR_BORDER),
         ("LINEBELOW", (0, 1), (-1, -1), 0.3, COLOR_BORDER),
-        ("ALIGN", (right_from, 1), (-1, -1), "RIGHT"),
+        # H-306 AUD-DC-14: Kopf wie die Zahlen ausgerichtet (rechtsbuendig).
+        ("ALIGN", (right_from, 0), (right_to, -1), "RIGHT"),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
         ("LEFTPADDING", (0, 0), (-1, -1), 6),
         ("RIGHTPADDING", (0, 0), (-1, -1), 6),
@@ -579,7 +586,14 @@ def _fmt_negative_bps(value) -> str:
 
 
 def _format_amount(rappen: int, currency: str) -> str:
-    return format_amount_minor(int(rappen or 0), currency or "CHF")
+    return format_amount_text(rappen, currency)
+
+
+def format_amount_text(rappen, currency: str) -> str:
+    """H-306 AUD-DC-14: Kleinstbetraege (unter einer Einheit) mit 2 Dezimalen,
+    nie «CHF 0» fuer 1 Rappen."""
+    value = int(rappen or 0)
+    return format_amount_minor(value, currency or "CHF", decimals=2 if 0 < abs(value) < 100 else 0)
 
 
 def _shorten(value: str, length: int) -> str:
