@@ -408,6 +408,14 @@ def stored_snapshot_for_analysis(db: Session, mandate: Mandate, analysis: dict) 
     return verify_persisted_depot_snapshot(row, mandate_id=str(mandate.id))
 
 
+def analysis_fx_rates_x1e8(db: Session, mandate: Mandate, analysis: dict) -> dict[str, int]:
+    """H-306 AUD-DC-13: die im gebundenen Snapshot belegten Wechselkurse
+    (Waehrung -> Kurs x 1e8 in die Mandatswaehrung)."""
+    snapshot = stored_snapshot_for_analysis(db, mandate, analysis)
+    rates = ((snapshot or {}).get("fx_evidence") or {}).get("effective_rates_x1e8") or []
+    return {str(ccy): int(rate) for ccy, rate in rates}
+
+
 def analysis_ist_stress(db: Session, mandate: Mandate, analysis: dict) -> dict | None:
     """H-306 AUD-DC-02: IST-Stress (bestehender Katalog, IST-Gewichte) des
     Snapshots, an den der gespeicherte Depot-Check gebunden ist -- dieselbe

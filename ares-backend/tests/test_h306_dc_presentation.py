@@ -139,3 +139,28 @@ def test_dc02_derived_ist_is_never_printed_as_todays_depot():
 def test_dc02_without_holdings_stays_the_marked_target_analysis():
     flat = " ".join(_pages(_base(without_holdings=True)))
     assert "Analyse des empfohlenen Zielportfolios" in flat and "Ihr heutiges Depot" not in flat
+
+
+# AUD-DC-13 -----------------------------------------------------------------
+def test_dc13_external_table_shows_original_amount_and_rate():
+    ext = [{"label": "Kontokorrent USD", "isin": "", "asset_class": "Liquidität", "currency": "USD",
+            "valuation_date": "2026-12-22", "amount_rappen": 1_760_000, "weight_bps": 85,
+            "status": "ok", "status_text": "bewertet", "original_amount_minor": 2_000_000,
+            "fx_rate_x1e8": 88_000_000}]
+    flat = " ".join(_pages(_depot_b(external_holdings=ext)))
+    assert "Kontokorrent USD Liquidität 22.12.2026 USD 20'000 0.8800 CHF 17'600 bewertet" in flat
+    assert "belegten Kurs per Bewertungsstichtag 22.12.2026 umgerechnet (Kurs = CHF je Einheit)" in flat
+
+
+def test_dc13_snapshot_and_depot_check_carry_the_original_amount():
+    from services.depot_check import _snapshot_external_items
+    from services.depot_snapshot import _external_snapshot_position
+
+    item = {"id": "ext-w-1", "label": "Kontokorrent USD", "isin": None, "asset_class": "Liquidität",
+            "bucket": "liquidity", "currency": "USD", "valuation_date": "2026-12-22",
+            "market_value_rappen": 2_000_000, "amount_base_rappen": 1_760_000}
+    position = _external_snapshot_position(item, "CHF")
+    assert position["original_amount_minor"] == 2_000_000
+    (back,) = _snapshot_external_items({"positions": [position]})
+    assert back["market_value_rappen"] == 2_000_000 and back["amount_base_rappen"] == 1_760_000
+

@@ -432,11 +432,16 @@ def make_concentration_table(positions: list[dict], base_currency: str = "CHF") 
 
 def make_external_holdings_table(items: list[dict], base_currency: str) -> Table:
     """K3 / N-915-06: Titel ausserhalb der Empfehlung mit Stichtag, Wert und
-    Status; ein nicht bewertbarer Titel ohne Betrag (kein Ersatzwert)."""
-    rows = [["Titel", "Anlageklasse", "Stichtag", "Wert", "Status"]]
+    Status; ein nicht bewertbarer Titel ohne Betrag (kein Ersatzwert).
+    H-306 AUD-DC-13: Betrag in Originalwaehrung und der im Snapshot belegte
+    Kurs, damit die Umrechnung nachrechenbar ist."""
+    rows = [["Titel", "Anlageklasse", "Stichtag", "Betrag", "Kurs", f"Wert {base_currency}", "Status"]]
     for item in items:
         amount = item.get("amount_rappen")
         as_of = str(item.get("valuation_date") or "")[:10]
+        ccy = str(item.get("currency") or "").upper()
+        original = item.get("original_amount_minor")
+        rate = item.get("fx_rate_x1e8")
         rows.append([
             Paragraph(
                 f'<font name="{FONT_BOLD}">{_esc(item.get("label") or "-")}</font>'
@@ -446,16 +451,26 @@ def make_external_holdings_table(items: list[dict], base_currency: str) -> Table
             ),
             Paragraph(_esc(item.get("asset_class") or "-"), _cell_style()),
             f"{as_of[8:10]}.{as_of[5:7]}.{as_of[:4]}" if len(as_of) == 10 else "-",
+            _format_amount(int(original), ccy) if original is not None and ccy else "-",
+            _fx_rate_text(rate, ccy, base_currency),
             _format_amount(int(amount), base_currency) if amount is not None else "nicht bewertbar",
             Paragraph(_esc(item.get("status_text") or "-"), _cell_style()),
         ])
-    table = _styled_table(rows, [0.30, 0.18, 0.13, 0.17, 0.22], right_from=3)
+    table = _styled_table(rows, [0.27, 0.13, 0.10, 0.14, 0.08, 0.14, 0.14], right_from=3)
     table.setStyle(TableStyle([
         ("FONTSIZE", (0, 1), (-1, -1), max(7, FONT_SIZE_TABLE - 0.5)),
         ("TOPPADDING", (0, 0), (-1, -1), 3),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
     ]))
     return table
+
+
+def _fx_rate_text(rate_x1e8, ccy: str, base_currency: str) -> str:
+    if not ccy or ccy == str(base_currency or "").upper():
+        return "-"
+    if not rate_x1e8:
+        return "nicht belegt"
+    return f"{int(rate_x1e8) / 1e8:.4f}"
 
 
 def make_cost_table(costs: Mapping[str, object], base_currency: str = "CHF") -> Table:

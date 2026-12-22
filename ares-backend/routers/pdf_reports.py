@@ -3035,6 +3035,7 @@ def _build_depotcheck_data(
     traegt das PDF den Hinweis "Stand vom <Datum>" (nie still gemischt).
     """
     from services.depot_check_snapshot import (
+        analysis_fx_rates_x1e8,
         analysis_ist_stress,
         assert_analysis_matches_current_allocation,
         bound_inputs_note,
@@ -3154,7 +3155,11 @@ def _build_depotcheck_data(
             [str(item) for item in dc.get("warnings") or [] if str(item).strip()]
             + _depotcheck_data_quality_warnings(costs, performance)
         )),
-        external_holdings=list(dc.get("fremdbestand") or []),
+        # H-306 AUD-DC-13: mit dem im Snapshot belegten Kurs je Titel.
+        external_holdings=_with_fx_rates(
+            list(dc.get("fremdbestand") or []),
+            analysis_fx_rates_x1e8(db, mandate, analysis) if analysis is not None else {},
+        ),
         recommendation_zero_titles=list(dc.get("empfehlung_ohne_bestand") or []),
         cost_disclosure=costs,
         performance=performance,
@@ -3189,6 +3194,10 @@ def _build_depotcheck_data(
         depot_position_recorded=bool(without_holdings and analysis is None) and _depot_position_recorded(db, mandate),
         inputs_note=inputs_note,
     )
+
+
+def _with_fx_rates(items: list[dict], rates_x1e8: dict[str, int]) -> list[dict]:
+    return [{**item, "fx_rate_x1e8": rates_x1e8.get(str(item.get("currency") or ""))} for item in items]
 
 
 def _depot_position_recorded(db: Session, mandate: Mandate) -> bool:

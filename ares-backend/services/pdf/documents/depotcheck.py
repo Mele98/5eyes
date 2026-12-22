@@ -343,7 +343,7 @@ def _append_ist_part(flowables: list, ctx: PDFContext, data: DepotCheckData, adv
             ("BEWERTUNGSSTICHTAG", _date_text(data.as_of)),
             ("BESTANDSSTICHTAG", _date_text(data.holdings_as_of)),
             ("GRÖSSTE POSITION", format_bps_as_pct(largest, decimals=1) if largest is not None else "-"),
-            ("TITEL AUSSERHALB DER EMPFEHLUNG", str(len(data.external_holdings))),
+            ("TITEL NICHT IN DER EMPFEHLUNG", str(len(data.external_holdings))),
             ("LAUFENDE PRODUKTKOSTEN (TER)", _ist_ter_text(data)),
         ]))
         flowables.append(Spacer(1, 6 * mm))
@@ -450,6 +450,10 @@ def _append_external_holdings(flowables: list, ctx: PDFContext, data: DepotCheck
         "Gehaltene Titel, die nicht in der Empfehlung stehen. Ihr Wert zählt zum "
         "IST-Bestand, ihr Ziel ist 0. Verkaufen oder halten ist ein Vorschlag; "
         "der Entscheid liegt beim Kunden."
+        + (f" Fremdwährungen sind mit dem belegten Kurs per Bewertungsstichtag "
+           f"{_date_text(data.as_of)} umgerechnet (Kurs = {ctx.base_currency} je Einheit)."
+           if any(str(i.get('currency') or '').upper() not in ('', str(ctx.base_currency).upper())
+                  for i in data.external_holdings) else "")
     ))
     flowables.append(make_external_holdings_table(data.external_holdings, ctx.base_currency))
     if data.recommendation_zero_titles:
