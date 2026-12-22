@@ -5,8 +5,10 @@ name: Dependency Audit
 # - Laeuft taeglich, manuell und bei JEDEM Pull Request (neue Advisories sollen
 #   sofort sichtbar und blockierend sein -- eine bewusste Ausnahme ist moeglich,
 #   ein stilles Durchwinken nicht).
-# - Python: pip-audit mit gepinnter Version; jeder bekannte Fund, jeder
-#   Scanner-/Registryfehler ist rot.
+# - Python: pip-audit mit gepinnter Version (JSON) durch dasselbe Gate
+#   (--format pip-audit, H-302): jeder bekannte Fund ohne gueltige, an Version
+#   und Kennung gebundene Ausnahme ist rot -- ebenso ein Fund mit Fix-Version,
+#   uebersprungene Pakete und jeder Scanner-/Registryfehler.
 # - npm: vollstaendiger Bericht (inkl. Build-/Dev-Abhaengigkeiten) durch
 #   scripts/dependency_audit_gate.py: high/critical ohne gueltige, befristete
 #   Ausnahme (.github/dependency-exceptions.json, CODEOWNERS) ist rot; ebenso
@@ -44,13 +46,27 @@ jobs:
         shell: bash
         run: |
           echo '## pip-audit ares-backend/requirements.txt' >> "$GITHUB_STEP_SUMMARY"
-          pip-audit -r ares-backend/requirements.txt -f markdown --desc off | tee -a "$GITHUB_STEP_SUMMARY"
+          report="$RUNNER_TEMP/pip-audit-requirements.txt.json"
+          rm -f "$report"
+          set +e
+          pip-audit -r ares-backend/requirements.txt -f json -o "$report"
+          rc=$?
+          set -e
+          python scripts/dependency_audit_gate.py --format pip-audit --scanner-exit "$rc" --report "$report" \
+            --exceptions .github/dependency-exceptions.json --directory ares-backend | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: pip-audit requirements-dev.txt (blockierend)
         shell: bash
         run: |
           echo '## pip-audit ares-backend/requirements-dev.txt' >> "$GITHUB_STEP_SUMMARY"
-          pip-audit -r ares-backend/requirements-dev.txt -f markdown --desc off | tee -a "$GITHUB_STEP_SUMMARY"
+          report="$RUNNER_TEMP/pip-audit-requirements-dev.txt.json"
+          rm -f "$report"
+          set +e
+          pip-audit -r ares-backend/requirements-dev.txt -f json -o "$report"
+          rc=$?
+          set -e
+          python scripts/dependency_audit_gate.py --format pip-audit --scanner-exit "$rc" --report "$report" \
+            --exceptions .github/dependency-exceptions.json --directory ares-backend | tee -a "$GITHUB_STEP_SUMMARY"
 
       # H-222 / C-G1-05: genau die ausgelieferte, hashgebundene Aufloesung (inkl.
       # transitiver Pakete) -- ohne pip-Neuaufloesung.
@@ -58,27 +74,55 @@ jobs:
         shell: bash
         run: |
           echo '## pip-audit ares-backend/requirements-release.lock' >> "$GITHUB_STEP_SUMMARY"
-          pip-audit -r ares-backend/requirements-release.lock --require-hashes --disable-pip -f markdown --desc off | tee -a "$GITHUB_STEP_SUMMARY"
+          report="$RUNNER_TEMP/pip-audit-requirements-release.lock.json"
+          rm -f "$report"
+          set +e
+          pip-audit -r ares-backend/requirements-release.lock --require-hashes --disable-pip -f json -o "$report"
+          rc=$?
+          set -e
+          python scripts/dependency_audit_gate.py --format pip-audit --scanner-exit "$rc" --report "$report" \
+            --exceptions .github/dependency-exceptions.json --directory ares-backend | tee -a "$GITHUB_STEP_SUMMARY"
 
       # H-226 B2b: Server-Image (Laufzeit + HSM/PKCS#11), hashgebunden.
       - name: pip-audit requirements-server.lock (blockierend)
         shell: bash
         run: |
           echo '## pip-audit ares-backend/requirements-server.lock' >> "$GITHUB_STEP_SUMMARY"
-          pip-audit -r ares-backend/requirements-server.lock --require-hashes --disable-pip -f markdown --desc off | tee -a "$GITHUB_STEP_SUMMARY"
+          report="$RUNNER_TEMP/pip-audit-requirements-server.lock.json"
+          rm -f "$report"
+          set +e
+          pip-audit -r ares-backend/requirements-server.lock --require-hashes --disable-pip -f json -o "$report"
+          rc=$?
+          set -e
+          python scripts/dependency_audit_gate.py --format pip-audit --scanner-exit "$rc" --report "$report" \
+            --exceptions .github/dependency-exceptions.json --directory ares-backend | tee -a "$GITHUB_STEP_SUMMARY"
 
       # H-226 B9: Werkzeug fuer Freigabe und Pruefung des Server-Images, hashgebunden.
       - name: pip-audit requirements-release-tool.lock (blockierend)
         shell: bash
         run: |
           echo '## pip-audit ares-backend/requirements-release-tool.lock' >> "$GITHUB_STEP_SUMMARY"
-          pip-audit -r ares-backend/requirements-release-tool.lock --require-hashes --disable-pip -f markdown --desc off | tee -a "$GITHUB_STEP_SUMMARY"
+          report="$RUNNER_TEMP/pip-audit-requirements-release-tool.lock.json"
+          rm -f "$report"
+          set +e
+          pip-audit -r ares-backend/requirements-release-tool.lock --require-hashes --disable-pip -f json -o "$report"
+          rc=$?
+          set -e
+          python scripts/dependency_audit_gate.py --format pip-audit --scanner-exit "$rc" --report "$report" \
+            --exceptions .github/dependency-exceptions.json --directory ares-backend | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: pip-audit requirements-sqlcipher.txt (blockierend)
         shell: bash
         run: |
           echo '## pip-audit ares-backend/requirements-sqlcipher.txt' >> "$GITHUB_STEP_SUMMARY"
-          pip-audit -r ares-backend/requirements-sqlcipher.txt -f markdown --desc off | tee -a "$GITHUB_STEP_SUMMARY"
+          report="$RUNNER_TEMP/pip-audit-requirements-sqlcipher.txt.json"
+          rm -f "$report"
+          set +e
+          pip-audit -r ares-backend/requirements-sqlcipher.txt -f json -o "$report"
+          rc=$?
+          set -e
+          python scripts/dependency_audit_gate.py --format pip-audit --scanner-exit "$rc" --report "$report" \
+            --exceptions .github/dependency-exceptions.json --directory ares-backend | tee -a "$GITHUB_STEP_SUMMARY"
 
   npm-audit:
     name: npm audit (${{ matrix.dir }})

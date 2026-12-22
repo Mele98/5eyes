@@ -67,3 +67,20 @@ unvollständig. Beim Erneuern einer Ausnahme werden Version und Kennungen aus
 `npm audit --json` und dem Lockfile neu erhoben (ohne `npm audit fix`). Nicht
 mehr gemeldete Kennungen und nicht mehr benötigte Ausnahmen meldet das Gate
 zum Aufräumen.
+
+Ein Paket, das nur über andere Pakete betroffen ist (`npm audit` nennt keine
+eigene Kennung, nur Paketverweise), braucht keine eigene Ausnahme: Es ist genau
+dann gedeckt, wenn jede blockierende Quelle gedeckt ist und der gemeldete
+Schweregrad nicht über dem der Quelle liegt. Sonst ist der Job rot.
+
+Python («pip-audit»): Jede Anforderungsdatei wird mit `pip-audit -f json`
+geprüft und über dasselbe Gate bewertet (`--format pip-audit`). Hier ist jeder
+Fund rot, unabhängig vom Schweregrad, ausser eine Ausnahme mit
+`"ecosystem": "pypi"` und `"directory": "ares-backend"` deckt ihn. Zusätzlich zu
+den Pflichtfeldern oben gilt: `installed` ist genau `{"paket": "exakte Version"}`,
+jede Schwachstelle muss mit ihrer Kennung oder einem Alias in `advisories`
+stehen, und meldet pip-audit eine Fix-Version, ist der Job rot (anheben statt
+ausnehmen). `severity` ist der geprüfte Schweregrad der Advisory
+(`low`/`moderate`/`high`/`critical`); pip-audit liefert keinen, er wird daher
+nicht gegen den Bericht verglichen. Scannerfehler, ein leerer Bericht und
+übersprungene Pakete sind rot.

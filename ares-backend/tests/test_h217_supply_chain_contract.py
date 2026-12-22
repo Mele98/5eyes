@@ -114,6 +114,8 @@ def test_h291_registered_exceptions_match_the_lockfile():
     """H-291 §3.3: jede Ausnahme belegt exakt die im Lockfile installierte Version."""
     entries = json.loads((ROOT / ".github" / "dependency-exceptions.json").read_text(encoding="utf-8"))
     for entry in entries:
+        if entry.get("ecosystem") == "pypi":
+            continue  # H-302: eigener Test gegen die hashgebundenen Python-Locks
         lock = json.loads((ROOT / entry["directory"] / "package-lock.json").read_text(encoding="utf-8"))
         copies = {path: meta["version"] for path, meta in lock["packages"].items()
                   if path.endswith("node_modules/" + entry["package"])}
@@ -247,3 +249,183 @@ def test_h291_workflow_passes_the_directory_lockfile():
     """Der Job liest das Lockfile des geprueften Verzeichnisses (Standard des Gates)."""
     text = (ROOT / ".github" / "workflows" / "dependency_audit.yml").read_text(encoding="utf-8")
     assert '--directory "${{ matrix.dir }}"' in text and "--lockfile" not in text
+
+
+# ------------------------------------------------------------------ H-302: pip-audit durch das Gate
+
+PIP_EXC = {"ecosystem": "pypi", "directory": "ares-backend", "package": "pillow", "reason": "r", "exposure": "e",
+           "compensation": "c", "owner": "Release-Verantwortlicher", "reviewed": "2026-12-02",
+           "expires": "2026-12-17", "upgrade_path": "u", "installed": {"pillow": "13.0.0"},
+           "advisories": ["CVE-2026-137940", "GHSA-rr9w-vmjp-9cg9"], "severity": "moderate"}
+CVE_NEW = "CVE-2026-999999"
+
+
+def _vuln(vid="CVE-2026-137940", aliases=("GHSA-rr9w-vmjp-9cg9",), fix=()):
+    return {"id": vid, "fix_versions": list(fix), "aliases": list(aliases), "description": "d"}
+
+
+def _pip(version="13.0.0", vulns=None, name="pillow", **extra):
+    return {"dependencies": [{"name": "reportlab", "version": "4.5.1", "vulns": []},
+                             {"name": name, "version": version,
+                              "vulns": [_vuln()] if vulns is None else vulns, **extra}],
+            "fixes": []}
+
+
+def test_h302_pip_audit_exact_exception_is_green():
+    errors, notes = gate.evaluate_pip_audit(_pip(), [PIP_EXC], "ares-backend", TODAY, 1)
+    assert errors == [] and any("gedeckt" in n for n in notes), errors
+    # Kennung nur als Alias gemeldet (pip-audit waehlt die Primaerkennung selbst)
+    errors, _ = gate.evaluate_pip_audit(_pip(vulns=[_vuln("GHSA-rr9w-vmjp-9cg9", ("CVE-2026-137940",))]),
+                                        [PIP_EXC], "ares-backend", TODAY, 1)
+    assert errors == []
+    # sauberer Bericht ohne Fund bleibt gruen
+    errors, _ = gate.evaluate_pip_audit(_pip(vulns=[]), [PIP_EXC], "ares-backend", TODAY, 0)
+    assert errors == []
+
+
+@pytest.mark.parametrize("case,report,exceptions,exit_code", [
+    # Ausgangslage 22.12.: Fund ohne Ausnahme
+    ("no-exception", _pip(), [], 1),
+    # Mutation: andere Version als die gepruefte
+    ("other-version", _pip(version="13.0.1"), [PIP_EXC], 1),
+    ("wrong-installed", _pip(), [{**PIP_EXC, "installed": {"pillow": "12.3.0"}}], 1),
+    ("range-installed", _pip(), [{**PIP_EXC, "installed": {"pillow": ">=13"}}], 1),
+    # neue Kennung beim ausgenommenen Paket
+    ("new-cve", _pip(vulns=[_vuln(), _vuln(CVE_NEW, ())]), [PIP_EXC], 1),
+    ("only-new-cve", _pip(vulns=[_vuln(CVE_NEW, ())]), [PIP_EXC], 1),
+    # sobald ein Fix existiert: anheben statt ausnehmen
+    ("fix-available", _pip(vulns=[_vuln(fix=("13.0.1",))]), [PIP_EXC], 1),
+    # Ausnahme fuer ein anderes Paket / Verzeichnis / Oekosystem deckt nicht
+    ("other-package", _pip(name="lxml"), [PIP_EXC], 1),
+    ("other-directory", _pip(), [{**PIP_EXC, "directory": "anderes"}], 1),
+    ("npm-entry", _pip(), [{k: v for k, v in PIP_EXC.items() if k != "ecosystem"}], 1),
+    # Pflichtangaben/Frist/Rolle
+    ("expired", _pip(), [{**PIP_EXC, "expires": "2026-12-02"}], 1),
+    ("no-compensation", _pip(), [{**PIP_EXC, "compensation": ""}], 1),
+    ("no-severity", _pip(), [{k: v for k, v in PIP_EXC.items() if k != "severity"}], 1),
+    ("bad-severity", _pip(), [{**PIP_EXC, "severity": "egal"}], 1),
+    ("owner-email", _pip(), [{**PIP_EXC, "owner": "jemand@example.org"}], 1),
+    ("reviewed-future", _pip(), [{**PIP_EXC, "reviewed": "2026-12-04"}], 1),
+    ("bad-advisory-id", _pip(), [{**PIP_EXC, "advisories": ["irgendwas"]}], 1),
+    # Scanner: Fehler ohne Fund, leerer/fehlender Bericht, uebersprungenes Paket
+    ("scanner-error", _pip(vulns=[]), [PIP_EXC], 1),
+    ("empty-report", {"dependencies": [], "fixes": []}, [PIP_EXC], 0),
+    ("no-report", "kein json", [PIP_EXC], 0),
+    ("skipped", _pip(vulns=[], skip_reason="nicht auf PyPI"), [PIP_EXC], 0),
+])
+def test_h302_pip_audit_gate_is_fail_closed(case, report, exceptions, exit_code):
+    errors, _notes = gate.evaluate_pip_audit(report, exceptions, "ares-backend", TODAY, exit_code)
+    assert errors, case
+
+
+def test_h302_registered_pypi_exceptions_match_the_hashed_locks():
+    """Jede Python-Ausnahme belegt exakt die in den ausgelieferten Locks gepinnte Version."""
+    entries = [e for e in json.loads((ROOT / ".github" / "dependency-exceptions.json").read_text(encoding="utf-8"))
+               if e.get("ecosystem") == "pypi"]
+    assert entries, "H-302: Pillow-Ausnahme erwartet"
+    for entry in entries:
+        (package, version), = entry["installed"].items()
+        assert package == entry["package"]
+        pins = set()
+        for lock in ("requirements-release.lock", "requirements-server.lock"):
+            text = (ROOT / entry["directory"] / lock).read_text(encoding="utf-8")
+            pins |= set(re.findall(rf"^{re.escape(package)}==(\S+)", text, flags=re.M | re.I))
+        assert pins == {version}, (package, pins)
+        errors, _ = gate.evaluate_pip_audit(_pip(version=version), [entry], entry["directory"],
+                                            dt.date.fromisoformat(entry["reviewed"]), 1)
+        assert errors == [], errors
+
+
+def test_h302_backend_never_uses_pillow_directly():
+    """Kompensation der Pillow-Ausnahme: Ares verarbeitet keine Bilder selbst (kein PIL, kein ImageMath)."""
+    hits = []
+    for path in (ROOT / "ares-backend").rglob("*.py"):
+        rel = path.relative_to(ROOT).as_posix()
+        if "/tests/" in rel or "/.venv" in rel or "/site-packages/" in rel:
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        if re.search(r"^\s*(from|import)\s+PIL\b|ImageMath", text, flags=re.M):
+            hits.append(rel)
+    assert hits == []
+
+
+def test_h302_every_pip_audit_step_goes_through_the_gate():
+    text = (ROOT / ".github" / "workflows" / "dependency_audit.yml").read_text(encoding="utf-8")
+    runs = re.findall(r"^\s*pip-audit -r (\S+)(.*)$", text, flags=re.M)
+    assert len(runs) == 6, runs
+    for req, opts in runs:
+        assert "-f json" in opts and "--ignore-vuln" not in opts, req
+    assert "-f markdown" not in text and "--ignore-vuln" not in text
+    assert text.count("--format pip-audit --scanner-exit \"$rc\"") == 6
+    assert text.count('rm -f "$report"') == 6
+
+
+def test_h302_pip_audit_cli(tmp_path):
+    report, exc = tmp_path / "r.json", tmp_path / "e.json"
+    report.write_text(json.dumps(_pip()), encoding="utf-8")
+    exc.write_text(json.dumps([PIP_EXC]), encoding="utf-8")
+    base = ["--format", "pip-audit", "--report", str(report), "--exceptions", str(exc),
+            "--directory", "ares-backend", "--today", "2026-12-03"]
+    assert gate.main(base + ["--scanner-exit", "1"]) == 0
+    assert gate.main(base[:-1] + ["2026-12-18", "--scanner-exit", "1"]) == 1
+    assert gate.main(base[:3] + [str(tmp_path / "fehlt.json")] + base[4:]) == 1
+    report.write_text(json.dumps(_pip(version="13.0.1")), encoding="utf-8")
+    assert gate.main(base + ["--scanner-exit", "1"]) == 1
+
+
+# ------------------------------------------------------------------ H-302: nur abgeleitet betroffene Pakete
+
+def _derived_report(lib="high", dep="high", top="high", dep_via=("lib",), top_via=("dep", "lib")):
+    report = _report(lib=lib)
+    report["vulnerabilities"]["dep"] = {"severity": dep, "nodes": ["node_modules/dep"], "via": list(dep_via)}
+    report["vulnerabilities"]["top"] = {"severity": top, "nodes": ["node_modules/top"], "via": list(top_via)}
+    return report
+
+
+def test_h302_derived_findings_are_covered_through_their_source():
+    errors, notes = gate.evaluate(_derived_report(), [EXC], "app", TODAY, LOCK)
+    assert errors == [], errors
+    assert sum("nur ueber" in n for n in notes) == 2, notes
+
+
+@pytest.mark.parametrize("case,report,exceptions", [
+    # Quelle ohne Ausnahme: Quelle UND Abgeleitete rot
+    ("source-uncovered", _derived_report(), []),
+    # Quelle deckt nicht (andere Version) -> Abgeleitete auch nicht
+    ("source-wrong-version", _derived_report(), [{**EXC, "installed": {"node_modules/lib": "1.2.2"}}]),
+    # Quelle fehlt im Bericht
+    ("source-missing", _derived_report(dep_via=("lib", "unbekannt")), [EXC]),
+    # Abgeleitete Meldung hoeher als jede Quelle (inkonsistent)
+    ("severity-above-source", _derived_report(lib="high", dep="critical", top_via=("dep",)), [EXC]),
+    # nur nicht blockierende Quellen, trotzdem high gemeldet
+    ("only-moderate-source", _derived_report(lib="moderate", dep="high"), [EXC]),
+    # eigene Advisory neben Paketverweis bleibt ausnahmepflichtig
+    ("mixed-via", _derived_report(dep_via=("lib", _adv(GHSA_NEW))), [EXC]),
+])
+def test_h302_derived_findings_stay_fail_closed(case, report, exceptions):
+    errors, _notes = gate.evaluate(report, exceptions, "app", TODAY, LOCK)
+    assert any("dep" in e or "top" in e for e in errors), (case, errors)
+    if case == "mixed-via":  # eigene Advisory: Ausnahmepflicht, keine Ableitung
+        assert "app: dep (high) ohne gueltige Ausnahme" in errors, errors
+
+
+def test_h302_plist_exception_covers_the_reported_chain():
+    """Realer Bericht vom 22.12. (gekuerzt): plist direkt, drei Pakete nur ueber plist."""
+    entries = json.loads((ROOT / ".github" / "dependency-exceptions.json").read_text(encoding="utf-8"))
+    lock = json.loads((ROOT / "ares-desktop" / "package-lock.json").read_text(encoding="utf-8"))
+    plist = {"severity": "high", "nodes": ["node_modules/plist"],
+             "via": [{"source": 1, "name": "plist", "severity": "high",
+                      "url": "https://github.com/advisories/GHSA-rwwr-mcmf-whxp"}]}
+    vulns = {"plist": plist, "minimatch": {"severity": "moderate", "nodes": [], "via": []},
+             "@electron/osx-sign": {"severity": "high", "nodes": ["node_modules/@electron/osx-sign"], "via": ["plist"]},
+             "@electron/universal": {"severity": "high", "nodes": ["node_modules/@electron/universal"],
+                                     "via": ["minimatch", "plist"]},
+             "app-builder-lib": {"severity": "high", "nodes": ["node_modules/app-builder-lib"],
+                                 "via": ["@electron/osx-sign", "@electron/universal", "minimatch", "plist"]}}
+    report = {"vulnerabilities": vulns, "metadata": {"vulnerabilities": {}}}
+    errors, _ = gate.evaluate(report, entries, "ares-desktop", dt.date(2026, 12, 22), lock)
+    assert errors == [], errors
+    plist["via"].append({"source": 2, "name": "plist", "severity": "high",
+                         "url": "https://github.com/advisories/GHSA-9999-8888-7777"})
+    errors, _ = gate.evaluate(report, entries, "ares-desktop", dt.date(2026, 12, 22), lock)
+    assert len(errors) == 4, errors  # neue Kennung: plist und alle drei Abgeleiteten rot

@@ -37,5 +37,43 @@
     "reviewed": "2026-12-20",
     "expires": "2027-01-17",
     "upgrade_path": "tar 8 sobald electron-builder/app-builder-lib es zulassen (Dependabot); Packaging-Smoke als Abnahme"
+  },
+  {
+    "directory": "ares-desktop",
+    "package": "plist",
+    "installed": {
+      "node_modules/plist": "3.1.0"
+    },
+    "severity": "high",
+    "advisories": [
+      "GHSA-rwwr-mcmf-whxp"
+    ],
+    "reason": "GHSA-rwwr-mcmf-whxp (CVE-2026-124078, GitHub-geprueft 2026-12-21): unkontrollierte Rekursion im Parser fuer binaere Property-Listen (parseBinary), behoben in plist 5.0.1. app-builder-lib (electron-builder 26.18.0, aktuell) pinnt plist exakt 3.1.0, @electron/osx-sign und @electron/universal verlangen ^3; plist 5 ist ein ESM-only-Major. Ein Override wuerde den Build brechen. plist 3.1.0 enthaelt keinen Binaer-Parser (nur lib/parse.js fuer XML, lib/build.js) -- der betroffene Code ist in der installierten Version nicht vorhanden. Im Lockfile genau eine Kopie: node_modules/plist 3.1.0 (dev).",
+    "exposure": "Nur Build-Werkzeug (devDependency von electron-builder), nur in macOS-Pfaden (Signatur, Universal-Build, Info.plist); Ares baut ausschliesslich Windows (nsis, portable). Nichts davon laeuft beim Kunden, keine fremden plist-Dateien.",
+    "compensation": "Build nur aus gepinntem Checkout (40-Hex-Actions, persist-credentials:false), Packaging-Smoke prueft das Artefakt. Ausnahme gebunden an plist 3.1.0 und genau diese Kennung; abhaengige Pakete (app-builder-lib, @electron/osx-sign, @electron/universal) sind nur ueber plist betroffen und werden vom Gate ueber diese Ausnahme gedeckt, sonst rot.",
+    "owner": "Release-Verantwortlicher",
+    "reviewed": "2026-12-22",
+    "expires": "2027-01-19",
+    "upgrade_path": "plist >= 5.0.1 sobald electron-builder/app-builder-lib es zulassen (Dependabot); Packaging-Smoke als Abnahme"
+  },
+  {
+    "ecosystem": "pypi",
+    "directory": "ares-backend",
+    "package": "pillow",
+    "installed": {
+      "pillow": "13.0.0"
+    },
+    "severity": "moderate",
+    "advisories": [
+      "CVE-2026-137940",
+      "GHSA-rr9w-vmjp-9cg9"
+    ],
+    "reason": "Pillow 13.0.0 ist die neueste Version; fuer CVE-2026-137940 (ImageMath: Ganzzahl-Division/Modulo INT32_MIN durch -1 loest SIGFPE aus, CWE-190, GitHub-Schweregrad moderate, CVSS 4.0 AV:L) gibt es am 2026-12-22 keine Fix-Version (betroffen bis und mit 13.0.0; Fix-Commit f1d7ae1 noch in keinem Release). Pillow kommt nur transitiv ueber reportlab (PDF-Kundendokumente).",
+    "exposure": "Ares importiert Pillow nirgends direkt und ruft ImageMath nicht auf; reportlab nutzt Pillow nur fuer Image/ImageReader und renderPM, nicht ImageMath. Ares bettet keine fremden Bilder in PDFs ein und nimmt keine Bild-Uploads an (Uploads nur CSV). Die betroffene Funktion ist damit nicht erreichbar; schlimmstenfalls Absturz (Verfuegbarkeit), keine Vertraulichkeit/Integritaet.",
+    "compensation": "Keine Verarbeitung nicht vertrauenswuerdiger Bilder; Test sichert, dass der Backend-Code weder PIL noch ImageMath importiert. Ausnahme gilt nur fuer pillow==13.0.0 und genau diese Kennung; jede andere Version, neue Kennung oder gemeldete Fix-Version ist rot.",
+    "owner": "Release-Verantwortlicher",
+    "reviewed": "2026-12-22",
+    "expires": "2027-01-19",
+    "upgrade_path": "Pillow-Release mit Fix (PR python-pillow/Pillow#10641) sobald verfuegbar: requirements-release.lock und requirements-server.lock hashgebunden neu erzeugen; das Gate wird rot, sobald pip-audit eine Fix-Version meldet."
   }
 ]
