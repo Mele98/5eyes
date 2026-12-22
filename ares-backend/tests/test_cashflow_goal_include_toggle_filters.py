@@ -172,8 +172,11 @@ def test_cashflow_projection_excludes_toggled_off_cashflow(auth_client, session_
     _add_cashflow(session_factory, cid, included=False, label="Mieteinnahme (aus)", cashflow_type="Income",
                   amount_rappen=20_000_00, frequency="jährlich", valid_from=f"{this_year}-01-01")
     body = auth_client.get(f"/clients/{cid}/cashflow-projection?horizon_years=3").json()
-    first = body["years"][0]
-    assert first["recurring_income_rappen"] == 100_000_00, (
+    # [INT] x H300-01 (#1139): das erste Jahr zaehlt nur Zahlungen ab dem
+    # Bewertungsstichtag (Jahreszahlung am 1.1. liegt davor und steckt im
+    # Bestand). Darum das erste volle Jahr: beide Jahreszahlungen waeren faellig.
+    full = body["years"][1]
+    assert full["recurring_income_rappen"] == 100_000_00, (
         "Ausgeschlossener Cashflow darf nicht in die Projektion einfliessen."
     )
 
