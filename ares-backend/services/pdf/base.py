@@ -663,6 +663,9 @@ class BacktestData:
     return_currency: str | None = None
     converted_currencies: Sequence[str] = field(default_factory=tuple)
     fee_basis: str | None = None
+    # H-306 AUD-BT-10: abgezogene Saetze der Gebuehrenvereinbarung
+    # (``[{"key", "label", "bps"}]``); Produktkosten (TER) sind nicht enthalten.
+    fee_components: Sequence[Mapping[str, object]] = field(default_factory=tuple)
     # H-294 (C294-03): Grund, warum Kennzahlen nicht messbar sind (None-Werte).
     metrics_reason: str | None = None
 

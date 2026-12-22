@@ -382,6 +382,13 @@ NOTICE_ASSUMED_COSTS = (
     "Wertentwicklung nach angenommenen Kosten von {fee} p.a.; eine "
     "Gebührenvereinbarung ist nicht hinterlegt (Kunden-PDF: vor Gebühren)."
 )
+# H-306 AUD-BT-10: genau die abgezogenen Saetze nennen, keine Produktkosten
+# behaupten; die Kostenbasis des Benchmarks steht immer daneben.
+NOTICE_AGREEMENT_COMPONENTS = (
+    "Abgezogen: {components} p.a.; Produktkosten (TER) der Anlageinstrumente sind nicht abgezogen."
+)
+NOTICE_BENCHMARK_GROSS = "Benchmark vor Gebühren (brutto)."
+NOTICE_BENCHMARK_ASSUMED = "Benchmark nach angenommenen Kosten von {fee} p.a."
 NOTICE_CURRENCY_CONVERTED = "Renditen in {ccy} umgerechnet, Währungsrisiko ungesichert."
 NOTICE_CURRENCY_NATIVE = "Renditen in {ccy}, keine Währungsumrechnung erforderlich."
 NOTICE_CURRENCY_UNCONVERTED = (
@@ -409,17 +416,28 @@ def required_notices(
     fee_basis: str | None = None,
     return_currency: str | None = None,
     converted_currencies: list | tuple | None = None,
+    fee_components: list | tuple | None = None,
+    benchmark_present: bool = False,
+    benchmark_fee_label: str | None = None,
 ) -> list[dict[str, str]]:
     """Pflichthinweise in fester Reihenfolge (``NOTICE_KEYS``) als
     ``[{"key", "text"}]``. ``fee_label``: Kosten p.a. bereits formatiert
-    (z. B. «1.00 %»), ``None`` = keine Kosten."""
+    (z. B. «1.00 %»), ``None`` = keine Kosten. ``fee_components``: die
+    abgezogenen Saetze der Vereinbarung als ``(Bezeichnung, «1.00 %»)``.
+    ``benchmark_present``/``benchmark_fee_label``: Kostenbasis des Benchmarks."""
     ccy = str(currency or "CHF").upper()
     if fee_label and fee_basis == FEE_BASIS_AGREEMENT:
         costs = NOTICE_NET_AGREEMENT.format(fee=fee_label)
+        if fee_components:
+            costs += " " + NOTICE_AGREEMENT_COMPONENTS.format(
+                components=", ".join(f"{label} {fee}" for label, fee in fee_components))
     elif fee_label:
         costs = NOTICE_ASSUMED_COSTS.format(fee=fee_label)
     else:
         costs = NOTICE_GROSS
+    if benchmark_present:
+        costs += " " + (NOTICE_BENCHMARK_ASSUMED.format(fee=benchmark_fee_label)
+                        if benchmark_fee_label else NOTICE_BENCHMARK_GROSS)
     if return_currency and str(return_currency).upper() == ccy:
         currency_text = (
             NOTICE_CURRENCY_CONVERTED if converted_currencies else NOTICE_CURRENCY_NATIVE

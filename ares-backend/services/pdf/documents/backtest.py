@@ -178,6 +178,8 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
             drawdown_label=drawdown_label(data.resolution_used),
             unmeasurable_reason=data.metrics_reason,
             value_basis=data.value_basis,
+            primary_label=f"SOLL-Strategie ({_cost_basis_short(data.strategy_fee_bps, data.fee_basis)})",
+            benchmark_label=f"Benchmark ({_cost_basis_short(data.benchmark_fee_bps, None)})",
         ))
     else:
         flowables.append(_fallback_text("Keine Kennzahlen verfügbar."))
@@ -389,6 +391,7 @@ def _drawdown_path(wealth_path) -> tuple[dict, ...]:
 
 def _notices(ctx, data: BacktestData) -> list[dict]:
     fee = max(0, int(data.strategy_fee_bps or 0))
+    bm_fee = max(0, int(data.benchmark_fee_bps or 0))
     return required_notices(
         currency=ctx.base_currency,
         resolution_used=data.resolution_used,
@@ -396,7 +399,25 @@ def _notices(ctx, data: BacktestData) -> list[dict]:
         fee_basis=data.fee_basis,
         return_currency=data.return_currency,
         converted_currencies=data.converted_currencies,
+        # H-306 AUD-BT-10: genau die abgezogenen Saetze; Benchmark-Kostenbasis immer.
+        fee_components=_fee_component_labels(data),
+        benchmark_present=bool(data.benchmark_wealth_path_rappen or data.benchmark_metrics),
+        benchmark_fee_label=format_bps_as_pct(bm_fee, decimals=2) if bm_fee > 0 else None,
     )
+
+
+def _fee_component_labels(data: BacktestData) -> list[tuple[str, str]]:
+    return [
+        (str(c.get("label") or c.get("key")), format_bps_as_pct(int(c.get("bps") or 0), decimals=2))
+        for c in (data.fee_components or ()) if int(c.get("bps") or 0) > 0
+    ]
+
+
+def _cost_basis_short(fee_bps, fee_basis) -> str:
+    """H-306 AUD-BT-10: Kostenbasis im Spaltenkopf der Kennzahlen."""
+    if int(fee_bps or 0) <= 0:
+        return "vor Gebühren"
+    return "nach Gebühren gemäss Vereinbarung" if fee_basis == FEE_BASIS_AGREEMENT else "nach angenommenen Kosten"
 
 
 def _benchmark_summary(data: BacktestData) -> str | None:
@@ -491,12 +512,27 @@ def _make_fee_comparison_block(data, styles, currency: str) -> list:
     note = Paragraph(
         f'<font name="{FONT_DEFAULT}" size="8" color="#64748b"><i>'
         f'Geometrischer Kostenabzug pro Jahr nach der Jahresrendite je '
-        f'Anlageklasse. Der Indexvergleich brutto ist nicht direkt investierbar; die Reihe netto '
-        f'spiegelt eine realistisch geführte Strategie inkl. TER, Depot- '
-        f'und Beratungsgebühren.</i></font>',
+        f'Anlageklasse. Der Indexvergleich brutto ist nicht direkt investierbar. '
+        f'{_esc(_fee_deduction_text(data))}</i></font>',
         styles["small_muted"],
     )
     return [paragraph, Spacer(1, 2 * mm), note]
+
+
+def _fee_deduction_text(data: BacktestData) -> str:
+    """H-306 AUD-BT-10: was die Netto-Reihe tatsaechlich abzieht (statt
+    pauschal «inkl. TER, Depot- und Beratungsgebühren»)."""
+    parts = ", ".join(f"{label} {fee}" for label, fee in _fee_component_labels(data))
+    if data.fee_basis == FEE_BASIS_AGREEMENT and parts:
+        text = (f"Die Reihe netto zieht die Gebühren gemäss Vereinbarung ab ({parts} p.a.); "
+                "Produktkosten (TER) der Anlageinstrumente sind nicht abgezogen.")
+    else:
+        text = "Die Reihe netto zieht die angegebenen Kosten p.a. ab."
+    bm_fee = int(data.benchmark_fee_bps or 0)
+    if data.benchmark_wealth_path_rappen or data.benchmark_metrics:
+        text += (f" Benchmark nach angenommenen Kosten von {format_bps_as_pct(bm_fee, decimals=2)} p.a."
+                 if bm_fee > 0 else " Benchmark vor Gebühren (brutto).")
+    return text
 
 
 def _fee_row(*, label: str, fee_bps: int, gross_path, net_path, currency: str,

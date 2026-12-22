@@ -64,6 +64,7 @@ from services.backtest_data import (  # noqa: F401
     convert_annual_returns,
     currency_note,
     fee_agreement_annual_bps,
+    fee_agreement_annual_components,
     load_annual_return_rows,
     load_annual_returns_matrix,
     load_daily_returns_series,
@@ -1340,7 +1341,10 @@ def _run_strategy_backtest(
     # (Brutto-Backtest). H-292 BT-02: dieselben Kosten in beiden Aufloesungen.
     # D2: ohne Eingabe gilt die Gebührenvereinbarung (nur sie ergibt «Netto»);
     # eine freie Eingabe bleibt eine Annahme (user_input), keine Vereinbarung.
+    fee_components: list[dict] = []
     if strategy_fee_bps is None:
+        # H-306 AUD-BT-10: abgezogene Saetze einzeln (Kundentext nennt genau diese).
+        fee_components = fee_agreement_annual_components(db) or []
         agreed_fee = fee_agreement_annual_bps(db)
         strategy_fee_used = agreed_fee or 0
         fee_basis = FEE_BASIS_AGREEMENT if agreed_fee is not None else FEE_BASIS_GROSS
@@ -1349,6 +1353,7 @@ def _run_strategy_backtest(
         fee_basis = FEE_BASIS_USER_INPUT if strategy_fee_used > 0 else FEE_BASIS_GROSS
     benchmark_fee_used = max(0, int(benchmark_fee_bps or 0))
     cost_context = _cost_context(strategy_fee_used, benchmark_fee_used, fee_basis)
+    cost_context["fee_components"] = fee_components
 
     # --- Daily-Modus (U-P19): persistierte tägliche Serie, sonst Fallback ---
     if requested_resolution == "daily":
@@ -1588,8 +1593,9 @@ def _run_strategy_backtest(
             f"{ref} umgerechnet (Währungsrisiko ungesichert). "
             "Für tägliche Auflösung (Intra-Jahr-Drawdown) "
             "asset_class_price_history befüllen und resolution=daily wählen. "
-            "Bug-#8a: Jahres-Fees (TER+Beratungs-/Depotgebühren) werden geometrisch "
-            "vom Pfad abgezogen; bei Strategy-Fee>0 ist zusätzlich der Brutto-Pfad "
+            "Bug-#8a/H-306: Jahreskosten (Gebührenvereinbarung bzw. Eingabe, siehe "
+            "fee_basis/fee_components) werden geometrisch vom Pfad abgezogen; "
+            "Produktkosten (TER) nur, soweit in der Eingabe enthalten; bei Strategy-Fee>0 ist zusätzlich der Brutto-Pfad "
             "(soll.gross / benchmark.gross) als Vergleichsbasis verfügbar."
         ),
     }
@@ -1997,6 +2003,8 @@ def required_notices_for_result(result: Mapping[str, Any], *, currency: str) -> 
     """H-292 BT-07 (D5): Pflichthinweise zu einem Backtest-Ergebnis
     (Texte: core/customer_terms.py, Abschnitt H-292 BT-07)."""
     fx = result.get("fx_conversion") or {}
+    context = result.get("benchmark_context") or {}
+    benchmark_present = bool(context.get("result_key")) if context else bool(result.get("benchmark"))
     return required_notices(
         currency=currency,
         resolution_used=result.get("resolution_used"),
@@ -2004,7 +2012,19 @@ def required_notices_for_result(result: Mapping[str, Any], *, currency: str) -> 
         fee_basis=result.get("fee_basis"),
         return_currency=result.get("return_currency"),
         converted_currencies=fx.get("converted_currencies") if isinstance(fx, Mapping) else None,
+        # H-306 AUD-BT-10: abgezogene Komponenten und Kostenbasis des Benchmarks.
+        fee_components=fee_component_labels(result.get("fee_components")),
+        benchmark_present=benchmark_present,
+        benchmark_fee_label=_fee_label(result.get("benchmark_fee_bps")),
     )
+
+
+def fee_component_labels(components: Any) -> list[tuple[str, str]]:
+    """H-306 AUD-BT-10: ``[{"label", "bps"}]`` -> ``[(Bezeichnung, «1.00 %»)]``."""
+    return [
+        (str(c.get("label") or c.get("key")), format_bps_as_pct(int(c.get("bps") or 0), decimals=2))
+        for c in (components or ()) if isinstance(c, Mapping) and int(c.get("bps") or 0) > 0
+    ]
 
 # ---------------------------------------------------------------------------
 # H-292 BT-16: Eingangs-Fingerabdruck (hier statt eigenem Modul, damit keine

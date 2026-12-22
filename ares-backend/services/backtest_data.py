@@ -16,7 +16,7 @@ from typing import Any, Iterable, Mapping
 
 from sqlalchemy.orm import Session
 
-from core.fee_agreement import ANNUAL_FEE_KEYS, FeeAgreementInvalid, fee_agreement_gaps, parse_fee_model_json
+from core.fee_agreement import ANNUAL_FEE_KEYS, FEE_FIELDS, FeeAgreementInvalid, fee_agreement_gaps, parse_fee_model_json
 from core.reason_codes import DomainError, ReasonCode
 from core.risk_parameter_set import ReferenceDataPackageMissing
 from models.allocation import OptimizerPolicy
@@ -541,6 +541,16 @@ def fee_agreement_annual_bps(db: Session) -> int | None:
     Gebührenvereinbarung der aktiven Policy. ``None`` ohne gültige und
     vollständige Vereinbarung: dann gibt es kein «nach Gebühren gemäss
     Vereinbarung», der Backtest bleibt brutto."""
+    components = fee_agreement_annual_components(db)
+    if components is None:
+        return None
+    return min(sum(c["bps"] for c in components), 10_000)
+
+
+def fee_agreement_annual_components(db: Session) -> list[dict[str, Any]] | None:
+    """H-306 AUD-BT-10: die abgezogenen jährlichen Sätze einzeln
+    (``key``, ``label``, ``bps``), damit Kundentexte genau diese Komponenten
+    nennen. Produktkosten (TER) sind nicht Teil der Vereinbarung."""
     policy = (
         db.query(OptimizerPolicy)
         .filter(OptimizerPolicy.is_current == 1)
@@ -554,5 +564,8 @@ def fee_agreement_annual_bps(db: Session) -> int | None:
     if not agreement or fee_agreement_gaps(agreement):
         return None
     rates = agreement.get("rates") or {}
-    total = sum(int(rates[k]) for k in ANNUAL_FEE_KEYS if k in rates)
-    return min(total, 10_000)
+    labels = {key: label for key, _kind, label in FEE_FIELDS}
+    return [
+        {"key": k, "label": labels[k], "bps": int(rates[k])}
+        for k in ANNUAL_FEE_KEYS if k in rates and int(rates[k]) > 0
+    ]

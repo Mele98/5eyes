@@ -66,6 +66,7 @@ def make_backtest_metrics_table(
     drawdown_label: str = DRAWDOWN_LABEL_ANNUAL,
     unmeasurable_reason: str | None = None,
     value_basis: str = "amount",
+    benchmark_label: str = "Benchmark",
 ) -> Table:
     """Returns Table mit Backtest-Kennzahlen.
 
@@ -73,7 +74,7 @@ def make_backtest_metrics_table(
     """
     cols = [(primary_label, soll_metrics)]
     if benchmark_metrics:
-        cols.append(("Benchmark", benchmark_metrics))
+        cols.append((benchmark_label, benchmark_metrics))
 
     # Header
     header = [Paragraph(f'<font name="{FONT_BOLD}">Kennzahl</font>', _cell_style())]

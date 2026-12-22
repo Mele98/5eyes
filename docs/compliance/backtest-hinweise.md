@@ -8,6 +8,9 @@ Status: **Owner-/Rechtsfreigabe ausstehend.** Die Texte unten sind ein Vorschlag
 | `past_performance` | immer | Frühere Wertentwicklung ist kein verlässlicher Indikator für künftige Ergebnisse. |
 | `costs` | keine Kosten | Wertentwicklung vor Gebühren (brutto). |
 | `costs` | Kosten aus der Gebührenvereinbarung (`fee_basis = "fee_agreement"`, D2) | Wertentwicklung nach Gebühren gemäss Vereinbarung (‹x.xx %› p.a.); die Wertentwicklung vor Gebühren steht im Kostenvergleich. |
+| `costs` (Zusatz, H-306 AUD-BT-10) | Vereinbarung mit Sätzen > 0 | Abgezogen: ‹Bezeichnung› ‹x.xx %›, … p.a.; Produktkosten (TER) der Anlageinstrumente sind nicht abgezogen. |
+| `costs` (Zusatz, H-306 AUD-BT-10) | Benchmark gezeigt, ohne Kosten / mit angenommenen Kosten | Benchmark vor Gebühren (brutto). / Benchmark nach angenommenen Kosten von ‹x.xx %› p.a. |
+| Kostenvergleich im PDF (H-306 AUD-BT-10) | Block «Brutto und netto nach Kosten» | Die Reihe netto zieht die Gebühren gemäss Vereinbarung ab (‹Sätze› p.a.); Produktkosten (TER) der Anlageinstrumente sind nicht abgezogen. Benchmark vor Gebühren (brutto). Spaltenköpfe der Kennzahlen nennen die Kostenbasis («SOLL-Strategie (nach Gebühren gemäss Vereinbarung)», «Benchmark (vor Gebühren)»). |
 | `costs` | Kosten ohne Vereinbarung, Kunden-PDF | Wertentwicklung vor Gebühren (brutto). Das PDF zeigt nur Brutto-Werte, ohne den Block «Brutto und netto nach Kosten» und ohne Netto-Spalte (Owner-Entscheid 21.12. zu D2, strikt). |
 | `costs` | Kosten ohne Vereinbarung, nur App/JSON | Wertentwicklung nach angenommenen Kosten von ‹x.xx %› p.a.; eine Gebührenvereinbarung ist nicht hinterlegt (Kunden-PDF: vor Gebühren). |
 | `currency` | umgerechnet (D1) | Renditen in ‹Währung› umgerechnet, Währungsrisiko ungesichert. |
