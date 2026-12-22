@@ -1664,6 +1664,8 @@ def run_strategy_backtest(
     if benchmark_note:
         warnings.append(f"Kein Standard-Benchmark: {benchmark_note}")
     result["benchmark_context"] = context.to_payload()
+    # H-306 AUD-BT-03: Renditebasis je gezeigter Reihe (JSON, App, PDF).
+    result["return_basis_series"] = return_basis_series_for_result(result)
     # H-292 BT-07 (D5): Pflichthinweise (simuliert, Kosten, Waehrung,
     # Aufloesung, Basis des maximalen Verlusts) -- gleicher Text wie im PDF.
     result["required_notices"] = required_notices_for_result(
@@ -2016,7 +2018,33 @@ def required_notices_for_result(result: Mapping[str, Any], *, currency: str) -> 
         fee_components=fee_component_labels(result.get("fee_components")),
         benchmark_present=benchmark_present,
         benchmark_fee_label=_fee_label(result.get("benchmark_fee_bps")),
+        return_basis_series=return_basis_series_for_result(result),
     )
+
+
+def return_basis_series_for_result(result: Mapping[str, Any]) -> list[list] | None:
+    """H-306 AUD-BT-03: ``[[Bezeichnung, Basis], ...]`` der Reihen mit Gewicht
+    in SOLL oder gezeigtem Benchmark; ``None`` = Daten ohne Basisangabe
+    (Tageskurse, blockierte Ergebnisse)."""
+    by_series = result.get("return_basis_by_series")
+    if not isinstance(by_series, Mapping):
+        return None
+    context = result.get("benchmark_context") or {}
+    bm = result.get(context.get("result_key") or "benchmark") if context.get("result_key") else None
+    bm_weights = (bm.get("weights_bps") if isinstance(bm, Mapping) else None) or {}
+    weights = result.get("soll_weights_bps") or {}
+    out = [
+        [_BUCKET_LABELS_DE.get(k, k), by_series.get(k)]
+        for k in _BUCKET_ORDER
+        if k in by_series and (int(weights.get(k) or 0) > 0 or int(bm_weights.get(k) or 0) > 0)
+    ]
+    sub_meta = result.get("benchmark_sub_asset_meta") or {}
+    if context.get("result_key") == "benchmark_sub_asset" and sub_meta:
+        sub_weights = sub_meta.get("sub_weights_bps") or {}
+        for key, basis in (sub_meta.get("return_basis_by_series") or {}).items():
+            if int(sub_weights.get(key) or 0) > 0:
+                out.append([SUB_ASSET_LABELS_DE.get(key, str(key).replace("_", " ")), basis])
+    return out
 
 
 def fee_component_labels(components: Any) -> list[tuple[str, str]]:

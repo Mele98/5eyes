@@ -3604,6 +3604,7 @@ def _build_backtest_data(
         ),
         fee_basis=result.get("fee_basis"),
         fee_components=tuple(result.get("fee_components") or ()),
+        return_basis_series=result.get("return_basis_series"),
         metrics_reason=(result.get("metrics_status") or {}).get("message"),
 
         # H-292 BT-16: Fingerabdruck der Eingaben (Teil des Archiv-Hashes).

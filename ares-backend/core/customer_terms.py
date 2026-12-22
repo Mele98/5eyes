@@ -394,6 +394,22 @@ NOTICE_CURRENCY_NATIVE = "Renditen in {ccy}, keine Währungsumrechnung erforderl
 NOTICE_CURRENCY_UNCONVERTED = (
     "Renditen der Indexdaten ohne Umrechnung in {ccy}; Währungseffekte sind nicht berücksichtigt."
 )
+# H-306 AUD-BT-03 (D9/BT-12): Renditebasis je Reihe, nie eine stille
+# Total-Return-Anmutung. Schluessel wie services.market_data.return_provenance.
+RETURN_BASIS_TEXTS = {
+    "TR": "Gesamtrendite (Erträge wieder angelegt)",
+    "TR_EST": "geschätzte Gesamtrendite (Kursrendite zuzüglich geschätzter Dividenden)",
+    "PR": "Kursrendite ohne Dividenden und Erträge",
+    "MODEL_ACCRUAL": "modellierter Zinsertrag aus einer Zinssatzreihe",
+    "gemischt": "gemischte Renditebasis (Gesamt- und Kursrenditen)",
+}
+RETURN_BASIS_UNKNOWN_TEXT = "Renditebasis unbekannt (Dividenden und Erträge nicht belegt)"
+NOTICE_RETURN_BASIS_ALL = "Renditebasis: {basis} für alle Reihen."
+NOTICE_RETURN_BASIS_BY_SERIES = "Renditebasis je Reihe: {parts}."
+NOTICE_RETURN_BASIS_NOT_RECORDED = (
+    "Renditebasis der Kursdaten nicht hinterlegt: ob Dividenden und Erträge enthalten sind, "
+    "ist nicht belegt."
+)
 NOTICE_RESOLUTION_ANNUAL = "Auflösung: Jahresrenditen je Kalenderjahr."
 NOTICE_RESOLUTION_DAILY = "Auflösung: tägliche Schlusskurse."
 NOTICE_DRAWDOWN_ANNUAL = (
@@ -405,7 +421,26 @@ NOTICE_DRAWDOWN_DAILY = "Max. Drawdown auf Tageswerten berechnet."
 
 FEE_BASIS_AGREEMENT = "fee_agreement"
 
-NOTICE_KEYS = ("simulated", "past_performance", "costs", "currency", "resolution", "drawdown_basis")
+NOTICE_KEYS = ("simulated", "past_performance", "costs", "currency", "return_basis", "resolution",
+               "drawdown_basis")
+
+
+def return_basis_notice(series: list | tuple | None) -> str:
+    """H-306 AUD-BT-03: ``series`` = ``[(Bezeichnung, Basis)]`` der gezeigten
+    Reihen (Basis ``TR``/``TR_EST``/``PR``/``MODEL_ACCRUAL``/``gemischt``/``None``);
+    ``None`` = die Daten tragen keine Basis (z. B. Tageskurse)."""
+    if series is None:
+        return NOTICE_RETURN_BASIS_NOT_RECORDED
+    texts = [(label, RETURN_BASIS_TEXTS.get(basis, RETURN_BASIS_UNKNOWN_TEXT)) for label, basis in series]
+    distinct = list(dict.fromkeys(text for _label, text in texts))
+    if len(distinct) == 1:
+        return NOTICE_RETURN_BASIS_ALL.format(basis=distinct[0])
+    if not distinct:
+        return NOTICE_RETURN_BASIS_NOT_RECORDED
+    parts = "; ".join(
+        ", ".join(label for label, t in texts if t == text) + f" {text}" for text in distinct
+    )
+    return NOTICE_RETURN_BASIS_BY_SERIES.format(parts=parts)
 
 
 def required_notices(
@@ -419,6 +454,7 @@ def required_notices(
     fee_components: list | tuple | None = None,
     benchmark_present: bool = False,
     benchmark_fee_label: str | None = None,
+    return_basis_series: list | tuple | None = None,
 ) -> list[dict[str, str]]:
     """Pflichthinweise in fester Reihenfolge (``NOTICE_KEYS``) als
     ``[{"key", "text"}]``. ``fee_label``: Kosten p.a. bereits formatiert
@@ -450,6 +486,7 @@ def required_notices(
         {"key": "past_performance", "text": NOTICE_PAST_PERFORMANCE},
         {"key": "costs", "text": costs},
         {"key": "currency", "text": currency_text},
+        {"key": "return_basis", "text": return_basis_notice(return_basis_series)},
         {"key": "resolution", "text": NOTICE_RESOLUTION_DAILY if daily else NOTICE_RESOLUTION_ANNUAL},
         {"key": "drawdown_basis", "text": NOTICE_DRAWDOWN_DAILY if daily else NOTICE_DRAWDOWN_ANNUAL},
     ]

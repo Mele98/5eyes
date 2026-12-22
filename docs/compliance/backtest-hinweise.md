@@ -16,6 +16,9 @@ Status: **Owner-/Rechtsfreigabe ausstehend.** Die Texte unten sind ein Vorschlag
 | `currency` | umgerechnet (D1) | Renditen in ‹Währung› umgerechnet, Währungsrisiko ungesichert. |
 | `currency` | Daten bereits in Referenzwährung | Renditen in ‹Währung›, keine Währungsumrechnung erforderlich. |
 | `currency` | Umrechnung nicht belegt | Renditen der Indexdaten ohne Umrechnung in ‹Währung›; Währungseffekte sind nicht berücksichtigt. |
+| `return_basis` (H-306 AUD-BT-03, D9/BT-12) | alle gezeigten Reihen gleiche Basis | Renditebasis: ‹Basis› für alle Reihen. |
+| `return_basis` | unterschiedliche Basis | Renditebasis je Reihe: ‹Reihen› ‹Basis›; ‹Reihen› ‹Basis›. Basis-Texte: «Gesamtrendite (Erträge wieder angelegt)» (TR), «geschätzte Gesamtrendite (Kursrendite zuzüglich geschätzter Dividenden)» (TR_EST), «Kursrendite ohne Dividenden und Erträge» (PR), «modellierter Zinsertrag aus einer Zinssatzreihe» (MODEL_ACCRUAL), «gemischte Renditebasis (Gesamt- und Kursrenditen)», «Renditebasis unbekannt (Dividenden und Erträge nicht belegt)» (keine Basis). |
+| `return_basis` | Daten ohne Basisangabe (Tageskurse) | Renditebasis der Kursdaten nicht hinterlegt: ob Dividenden und Erträge enthalten sind, ist nicht belegt. |
 | `resolution` | jährlich / täglich | Auflösung: Jahresrenditen je Kalenderjahr. / Auflösung: tägliche Schlusskurse. |
 | `drawdown_basis` | jährlich | Jahresend-Drawdown: auf Jahresendwerten berechnet; Verluste innerhalb eines Jahres sind nicht erfasst und können grösser sein. |
 | `drawdown_basis` | täglich | Max. Drawdown auf Tageswerten berechnet. |

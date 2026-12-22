@@ -403,6 +403,8 @@ def _notices(ctx, data: BacktestData) -> list[dict]:
         fee_components=_fee_component_labels(data),
         benchmark_present=bool(data.benchmark_wealth_path_rappen or data.benchmark_metrics),
         benchmark_fee_label=format_bps_as_pct(bm_fee, decimals=2) if bm_fee > 0 else None,
+        # H-306 AUD-BT-03: Renditebasis je Reihe (gleicher Text wie JSON/App).
+        return_basis_series=data.return_basis_series,
     )
 
 
