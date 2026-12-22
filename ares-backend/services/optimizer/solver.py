@@ -37,6 +37,7 @@ import numpy as np
 from scipy.optimize import OptimizeResult, differential_evolution, minimize
 
 from core.evidence import SCHEME_V1_ASCII, canonical_json
+from core.goal_vocabulary import canonical_goal_family, canonical_goal_scope, canonical_goal_type
 from services.return_moments import ReturnMomentError
 
 from .allocation_intent import (
@@ -46,7 +47,7 @@ from .allocation_intent import (
     preference_loss_from_array,
 )
 from .constraints import (
-    DEFAULT_BUCKET_RISKY_FRACTION,
+    require_risky_fraction_per_bucket,
     HouseMatrixBands,
     OptimizerInputError,
     bands_from_effective_bounds_bps,
@@ -58,6 +59,7 @@ from .constraints import (
     validate_risky_fraction_per_bucket,
 )
 from .goal_liabilities import (
+    _HARDNESS_LABELS_TO_KEY,
     GoalLiability,
     aggregate_liability_path,
     goals_to_liabilities,
@@ -86,6 +88,7 @@ from .house_prior import (
     REASON_NOT_WORSE,
     REASON_TEST_DISABLED,
     goal_probability_rows,
+    house_deviation_bps,
     house_prior_penalty,
     house_prior_sentence,
     paired_bootstrap_disclosure,
@@ -157,6 +160,7 @@ from .goal_reachability import (
     annotate_rows as annotate_reachability_rows,
     goal_reachability_screen,
     reachability_reasoning,
+    with_published_witness,
 )
 from .importance_sampling import (
     IS_DEFENSIVE_MIXTURE_ALPHA,
@@ -173,7 +177,9 @@ from .scenario_engine import (
     BUCKET_ORDER,
     N_BUCKETS,
     ScenarioInputs,
+    first_year_tax_share_of,
     build_scenario_paths,
+    reserve_account_tax_series_rappen,
     scenario_inputs_from_cma,
     simulate_wealth_paths,
 )
@@ -521,6 +527,9 @@ class OptimizerContext:
     base_calendar_year: int = 2026
     mandate_age_at_start: int | None = None
     is_retired: bool = False
+    # B3 (Codex H-285/H-287): Zeitanteil des Steuerabzugs im Stichtagsjahr
+    # (Restmonate; ``scenario_engine.simulate_wealth_paths``).
+    first_year_tax_months: int = 12
     # Bugfix 2026-08-07 (CEO/CFO/CIO-Audit): siehe constraints.bounds_collapse_warnings
     # -- nicht-leer, wenn eine House-Matrix-Bandbreite durch einen globalen
     # Cap/Floor stillschweigend auf einen Punkt kollabiert wurde.
@@ -594,6 +603,11 @@ class OptimizerContext:
     # Scopes entfernt sie zusammen mit den Abfluessen der Ziele ausserhalb
     # des Scopes (``priority_scope``).
     reserve_goal_release_series_rappen: tuple[tuple[str, tuple[int, ...]], ...] = ()
+    # A-11 (H-284): Stand des externen Reservekontos je Vermoegensspalte
+    # (``ReserveFundingLedgerV1.balance_series``). Vermoegensziele werden auf
+    # Scope-Pfad + Reservekonto des Scopes bewertet (``priority_scope``), wie
+    # im Bericht. Leer = kein Reservekonto (Bewertung auf dem Pfad allein).
+    reserve_balance_series_rappen: tuple[int, ...] = ()
     # DYNAMIC-RETIREMENT-PHASE-001: Ruhestandsstatus je Simulationsjahr
     # (services.retirement_phase). None = statisches ``is_retired`` fuer alle
     # Jahre (Vor-Verhalten; kein Pensionierungsjahr bekannt).
@@ -690,6 +704,7 @@ def _simulate_context_wealth(
         base_calendar_year=context.base_calendar_year,
         mandate_age_at_start=context.mandate_age_at_start,
         is_retired=context.is_retired,
+        first_year_tax_months=context.first_year_tax_months,
         is_retired_series=context.is_retired_series,
         # Explizite Replays (inkl. Reserve-Freigaben) statt festgehaltenem Kontext.
         retain_scope_context=False,
@@ -765,9 +780,11 @@ def _context_replay_inputs(
         base_calendar_year=context.base_calendar_year,
         mandate_age_at_start=context.mandate_age_at_start,
         is_retired=context.is_retired,
+        first_year_tax_months=context.first_year_tax_months,
         is_retired_series=context.is_retired_series,
         portfolio_factors=portfolio_factors,
         goal_reserve_release_series_rappen=context.reserve_goal_release_series_rappen,
+        reserve_balance_series_rappen=context.reserve_balance_series_rappen,
     )
 
 
@@ -877,6 +894,7 @@ def build_optimizer_context(
     base_calendar_year: int = 2026,
     mandate_age_at_start: int | None = None,
     is_retired: bool = False,
+    first_year_tax_months: int = 12,
     # DYNAMIC-RETIREMENT-PHASE-001: Pensionierungs-Kalenderjahr; daraus wird
     # mit ``base_calendar_year`` die Jahresserie ``is_retired_series``.
     retirement_calendar_year: int | None = None,
@@ -892,6 +910,8 @@ def build_optimizer_context(
     # GOAL-ATTRIBUTION-CASHFLOW-INVERSION-001: Reserve-Freigaben je Ziel
     # (bereits in ``cashflow_series_rappen`` enthalten).
     reserve_goal_release_series_rappen=None,
+    # A-11: Stand des Reservekontos je Vermoegensspalte (Vermoegensziele).
+    reserve_balance_series_rappen=None,
 ) -> OptimizerContext:
     """Baut den Solver-Context (Scenarios, Liabilities, Bounds, Constraints).
 
@@ -1179,13 +1199,26 @@ def build_optimizer_context(
             )
             death_indices = np.full(int(n_paths), fixed_index, dtype=np.int32)
 
+    # A-4/A-11 (Auflage Abnahme 15.12.): Steuerbasis wie der Bericht -- die
+    # Vermoegenssteuer auf das Reservekonto (liegt neben ``A - E``) geht als
+    # Abfluss zulasten des investierten Pfads. Ohne Reservekonto oder ohne
+    # Steuerregime bleibt die Serie unveraendert.
+    context_cashflows = list(cashflow_series_rappen)
+    if tax_regime is not None and any(reserve_balance_series_rappen or ()):
+        reserve_tax = reserve_account_tax_series_rappen(
+            reserve_balance_series_rappen, horizon_years=len(context_cashflows),
+            tax_regime=tax_regime, base_calendar_year=int(base_calendar_year),
+            mandate_age_at_start=mandate_age_at_start, is_retired=bool(is_retired),
+            is_retired_series=is_retired_series,
+        )
+        context_cashflows = [int(value) - tax for value, tax in zip(context_cashflows, reserve_tax)]
     context = OptimizerContext(
         cma_id=cma_id_for_cache,
         seed=int(seed),
         horizon_years=int(horizon_years),
         n_paths=int(n_paths),
         advisory_wealth_rappen=int(advisory_wealth_rappen or 0),
-        cashflow_series_rappen=list(cashflow_series_rappen),
+        cashflow_series_rappen=context_cashflows,
         return_paths=return_paths,
         liabilities=list(liabilities),
         aggregated_liability_path=aggregated_liability,
@@ -1213,6 +1246,7 @@ def build_optimizer_context(
         base_calendar_year=int(base_calendar_year),
         mandate_age_at_start=mandate_age_at_start,
         is_retired=bool(is_retired),
+        first_year_tax_months=int(round(first_year_tax_share_of(first_year_tax_months) * 12)),
         is_retired_series=is_retired_series,
         bounds_collapse_warnings=tuple(collapse_warnings),
         preferred_target_bps=validated_preferred_target_bps,
@@ -1234,6 +1268,9 @@ def build_optimizer_context(
         ),
         reserve_goal_release_series_rappen=release_mapping(
             reserve_goal_release_series_rappen
+        ),
+        reserve_balance_series_rappen=tuple(
+            int(v) for v in (reserve_balance_series_rappen or ())
         ),
     )
     # GOAL-REACHABILITY-SCREEN-001: einmal je Context, nur Offenlegung auf
@@ -1640,7 +1677,30 @@ OPTIMIZER_SEED_SCHEME = "content_seed_v2"
 # Bewertungsstichtags statt im Eroeffnungsjahr des Mandats (eine Uhr mit der
 # Cashflow-/Zielachse, ADR-2). Rechenwirksam nur fuer Mandate aus Vorjahren mit
 # Steuerbasis, Pensionierungsjahr oder Mortalitaets-Simulation.
-OPTIMIZER_ENGINE_VERSION = "saa_resampled_v18"
+#
+# v19 (2026-12-19, A-11, Codex-Entscheid H-287): ein Vermoegensziel liest im
+# Solver den Scope-Pfad PLUS das Reservekonto des eigenen Scopes (wie der
+# Bericht; Scope-Vertrag ``direct_crn_replay_per_rank_v2``), die
+# Vermoegenssteuer auf das Reservekonto belastet den Solver-Pfad, im
+# Stichtagsjahr traegt der dynamische Steuerabzug den Restjahres-Anteil (B3),
+# und der Screen beruecksichtigt die publizierte Allokation als Zeugen.
+# Bewertungsvertrag und Engine-ID bestimmen referenzierte Semantik, Zertifikat
+# und reproduzierbare Modelle: gespeicherte Entscheide bleiben unter v18
+# lesbar und werden unveraendert replayt (Nachweis aus gespeicherten Feldern);
+# eine Neuberechnung traegt v19 und einen neuen fachlichen Hash.
+OPTIMIZER_ENGINE_VERSION = "saa_resampled_v19"
+
+# AUDIT-2026-11 D3 + Pruefrunde #859 H-859-8: Schema des Ziel-Fingerabdrucks.
+# v2 kanonisiert den Haertegrad ("Primaer", "primary", None und unbekannte
+# Werte -> "Primär", wie goal_liabilities._hardness_key ihn fachlich liest).
+# Rechnung unveraendert; eine Neuberechnung von Altdaten mit abweichender
+# Schreibweise zieht damit einen anderen Wuerfel. Die Marke steht in der
+# Resampling-Evidenz und in der Modellbasis (allocation_context_hash) und
+# trennt solche Laeufe von frueheren. Bewusst NICHT im Seed: die
+# gespeicherten Schreibweisen ("Hart"/"Primär"/"Opportunistisch") behalten so
+# ihren Wuerfel -- ein Versionssprung haette jeden Lauf neu gewuerfelt
+# (gemessen: Golden Score 7/9 und ein Risikomass-Variantentest verschoben).
+GOAL_FINGERPRINT_SCHEME = "goal_economic_fingerprint_v2_hardness_canonical"
 
 # Wirtschaftliche Goal-Felder. Bewusst NICHT enthalten: id, mandate_id,
 # client_id, label, notes, linked_position_id (eine ID), Zeitstempel und
@@ -1692,6 +1752,39 @@ def _seed_goal_date(value, valuation_year: int):
     return f"Y{parsed.year - int(valuation_year):+d}-{parsed.month:02d}-{parsed.day:02d}"
 
 
+# AUDIT-2026-11 D3: fachlich gleiche Schreibweisen des Haertegrads ("Primär",
+# "Primaer", "primary", ...) zogen verschiedene Wuerfel. Kanonisiert wird auf
+# die gespeicherte Form (Modell-/Schema-Default und Frontend schreiben
+# "Hart"/"Primär"/"Opportunistisch").
+# H-859-8: None und unbekannte Werte liest goal_liabilities._hardness_key
+# fachlich als "primaer"; sie werden daher ebenfalls auf "Primär"
+# kanonisiert (Marke GOAL_FINGERPRINT_SCHEME, siehe dort).
+_CANONICAL_HARDNESS_LABEL = {
+    "hart": "Hart",
+    "primaer": "Primär",
+    "opportunistisch": "Opportunistisch",
+}
+
+
+def _seed_hardness(value):
+    raw = str(value).strip().lower() if isinstance(value, str) else ""
+    return _CANONICAL_HARDNESS_LABEL[_HARDNESS_LABELS_TO_KEY.get(raw, "primaer")]
+
+
+# RC-CH-1-F1 (N-903-02): goal_type/goal_family/goal_scope gingen roh in den
+# Fingerabdruck. Seit die API Legacy-Schreibweisen ("Vermoegensziel",
+# "Vermoegen", "Gesamtvermoegen") auf den DB-Wert kanonisiert, haette eine
+# reine Umschreibung ohne wirtschaftliche Aenderung einen neuen Wuerfel
+# gezogen. Kanonisiert wird -- wie beim Haertegrad -- auf die gespeicherte
+# DB-Form; gespeicherte Werte (CHECK-Werte) behalten ihren Seed bitgleich,
+# unbekannte Werte bleiben roh.
+_SEED_VOCABULARY_FIELDS = {
+    "goal_family": canonical_goal_family,
+    "goal_type": canonical_goal_type,
+    "goal_scope": canonical_goal_scope,
+}
+
+
 def _seed_scalar(value):
     if value is None or isinstance(value, (bool, int, str)):
         return value
@@ -1723,6 +1816,10 @@ def goal_economic_fingerprint(
             name: (
                 _seed_goal_date(value, year)
                 if name in _GOAL_DATE_FIELDS
+                else _seed_hardness(value)
+                if name == "hardness"
+                else _seed_scalar(_SEED_VOCABULARY_FIELDS[name](value))
+                if name in _SEED_VOCABULARY_FIELDS
                 else _seed_scalar(value)
             )
             for name, value in raw.items()
@@ -1846,11 +1943,7 @@ def _minimum_risk_allocation(
     if remaining <= 1e-12:
         return _normalize_to_bounds(weights, bounds)
 
-    rf_map = (
-        DEFAULT_BUCKET_RISKY_FRACTION
-        if risky_fraction_per_bucket is None
-        else risky_fraction_per_bucket
-    )
+    rf_map = require_risky_fraction_per_bucket(risky_fraction_per_bucket)
     bucket_order = sorted(
         range(len(bounds)),
         key=lambda i: (
@@ -2226,11 +2319,7 @@ def _candidate_risky_fraction(
     risky_fraction_per_bucket: dict[str, float] | None,
 ) -> float:
     """Compute realized risky fraction for robustified candidate tie-breaks."""
-    rf_map = (
-        DEFAULT_BUCKET_RISKY_FRACTION
-        if risky_fraction_per_bucket is None
-        else risky_fraction_per_bucket
-    )
+    rf_map = require_risky_fraction_per_bucket(risky_fraction_per_bucket)
     risky_vector = np.array(
         [float(rf_map.get(bucket, 0.0)) for bucket in BUCKET_ORDER],
         dtype=np.float64,
@@ -2327,6 +2416,7 @@ def run_solver(
     base_calendar_year: int = 2026,
     mandate_age_at_start: int | None = None,
     is_retired: bool = False,
+    first_year_tax_months: int = 12,
     retirement_calendar_year: int | None = None,
     # Sprint B1 (2026-06-07): Sub-Allocation-Aware Bucket-Returns
     sub_allocations: list[dict] | None = None,
@@ -2361,6 +2451,7 @@ def run_solver(
     resampling: ResamplingConfig | None = None,
     # GOAL-ATTRIBUTION-CASHFLOW-INVERSION-001: an build_optimizer_context.
     reserve_goal_release_series_rappen=None,
+    reserve_balance_series_rappen=None,  # A-11, an build_optimizer_context
 ) -> OptimizerResult:
     """Mulvey-Light SLSQP Optimizer mit Resampled Efficiency.
 
@@ -2404,6 +2495,7 @@ def run_solver(
             base_calendar_year=base_calendar_year,
             mandate_age_at_start=mandate_age_at_start,
             is_retired=is_retired,
+            first_year_tax_months=first_year_tax_months,
             retirement_calendar_year=retirement_calendar_year,
             # Sprint B1 (2026-06-07): Sub-Allocation
             sub_allocations=sub_allocations,
@@ -2412,6 +2504,7 @@ def run_solver(
             preference_penalty_lambda=preference_penalty_lambda,
             objective_contract=objective_contract,
             reserve_goal_release_series_rappen=reserve_goal_release_series_rappen,
+            reserve_balance_series_rappen=reserve_balance_series_rappen,
         )
     elif not isinstance(context, OptimizerContext):
         raise OptimizerInputError(
@@ -3158,9 +3251,11 @@ def _house_midpoint_fallback_result(
         "Alle Solver-Multi-Starts divergierten und GA-Fallback ebenso. "
         "Fallback auf House-Matrix-Mittelwert (siehe OWNER-DECISION OD-5)."
     ] + list(context.bounds_collapse_warnings) + list(extra_reasoning or [])
-    fallback_reasoning.extend(reachability_reasoning(context.goal_reachability))
+    # A-11 (Codex H-287): Screen inklusive publiziertem Zeugen.
+    published_screen = with_published_witness(context, context.goal_reachability, midpoint_w)
+    fallback_reasoning.extend(reachability_reasoning(published_screen))
     goal_achievability = annotate_reachability_rows(
-        goal_achievability, context.goal_reachability,
+        goal_achievability, published_screen,
     )
     if fallback_preference_deviation is not None:
         # CERT-ALLOCATION-INTENT-001 (spec Sec. 8): a Soft Preference is
@@ -3196,7 +3291,7 @@ def _house_midpoint_fallback_result(
         preference_deviation_bps=fallback_preference_deviation,
         resampling=resampling_payload,
         importance_sampling=context.importance_sampling_audit,
-        goal_reachability=context.goal_reachability,
+        goal_reachability=published_screen,
         context=context,
     )
 
@@ -3431,9 +3526,11 @@ def _finalize_solver_result(
     reasoning.extend(extra_reasoning or [])
     # Sprint P1 (2026-06-06): IS-Status im Audit-Trail
     reasoning.append(_importance_sampling_reasoning(context))
-    reasoning.extend(reachability_reasoning(context.goal_reachability))
+    # A-11 (Codex H-287): Screen inklusive publiziertem Zeugen.
+    published_screen = with_published_witness(context, context.goal_reachability, rounded_w)
+    reasoning.extend(reachability_reasoning(published_screen))
     goal_achievability = annotate_reachability_rows(
-        goal_achievability, context.goal_reachability,
+        goal_achievability, published_screen,
     )
     # OPTIMIZER-OBJECTIVE-VARIANTS-001: der Modus `max_drawdown` optimiert auf
     # dem JAHRESGITTER -- die Bruecken-Verfeinerung aus DRAWDOWN-TIME-GRID-001
@@ -3564,7 +3661,7 @@ def _finalize_solver_result(
         resampling=resampling_payload,
         drawdown_certification=drawdown_certification,
         importance_sampling=context.importance_sampling_audit,
-        goal_reachability=context.goal_reachability,
+        goal_reachability=published_screen,
         context=context,
     )
 
@@ -4292,6 +4389,7 @@ def _run_resampled_solver(
         "scheme": RESAMPLING_SCHEME_VERSION,
         "seed_scheme": OPTIMIZER_SEED_SCHEME,
         "engine_version": OPTIMIZER_ENGINE_VERSION,
+        "goal_fingerprint_scheme": GOAL_FINGERPRINT_SCHEME,
         # ObjectiveContractV2 (Engine v7): alle Koeffizienten, Scopes und
         # Policy-Versionen dieses Laufs samt Hash (Audit und Modellbasis).
         "objective_contract": _contract_evidence(context),
@@ -4656,6 +4754,15 @@ def _house_prior_disclosure(
             "decision": decision,
             "reason": reason,
             "final_bps": dict(final_bps),
+            # HOUSE-PRIOR-APPROVAL-001 (AA-4): Abweichung je Klasse, nur
+            # Offenlegung -- gegen die projizierte Hausquote (Anker des
+            # Priors) und gegen die rohe Hausmatrix-Zielquote.
+            "deviation_vs_house_bps": house_deviation_bps(
+                final_bps, anchor_projected_bps,
+            ),
+            "deviation_vs_house_raw_bps": house_deviation_bps(
+                final_bps, house_anchor_bps,
+            ),
             "tracking_error_vs_house_bps": round(
                 tracking_error_bps(final_w, house_w, cov), 4
             ),

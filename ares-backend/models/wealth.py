@@ -75,6 +75,14 @@ class WealthPosition(Base):
     liquidity_available_from = Column(String)
     is_available_for_goal_funding = Column(Integer, nullable=False, default=0)
     goal_funding_method = Column(String)
+    # K1 Property-Gate (2026-11-19): Owner-Review-Fall, wenn die Migration aktive
+    # Werte deaktivierter Property-/Collateral-Funktionen neutralisiert hat (alter
+    # Wert + Aktion, core/property_gate.py). NULL = kein Fall.
+    property_gate_review_json = Column(String)
+    # K3 / N-915-06: Titel eines Depots im Beratungsvermoegen, die nicht in der
+    # Empfehlung stehen (Fremdbestand, services/external_holdings.py). JSON-Liste;
+    # NULL = keine erfasst. Nur ueber die eigene Route geschrieben.
+    external_holdings_json = Column(String)
     notes = Column(String)
     is_active = Column(Integer, nullable=False, default=1)
     created_at = Column(String, nullable=False)
@@ -86,6 +94,8 @@ class WealthPosition(Base):
 
 class Cashflow(Base):
     __tablename__ = "cashflows"
+    # H-226 B5f (AC-66): Mandant aus dem Eltern-Datensatz (core/mandate_evidence_tenant_boundary.py, PG002_TABLES).
+    tenant_id = Column(String, index=True)
 
     id = Column(String, primary_key=True)
     client_id = Column(String, ForeignKey("clients.id"), nullable=False)
@@ -195,6 +205,11 @@ class WealthInflow(Base):
     # (services/wealth_inflow_certainty.py). Verknuepfte Vorsorgebezuege sind
     # immer 'sicher'.
     certainty = Column(String, nullable=True, default="sicher", server_default="sicher")
+    # CCX-P3-FX (2026-11-14): Waehrung des Zuflusses (ISO 4217). Bewusst ohne
+    # Default: NULL = nicht erfasst = unbekannt; Engine und Bericht rechnen
+    # nur nach belegter Waehrung in die Mandatswaehrung um und blockieren
+    # sonst typisiert (CCX_FX_BASIS_MISSING) -- die Waehrung wird nie geraten.
+    currency = Column(String, nullable=True)
     is_active = Column(Integer, nullable=False, default=1)
     created_at = Column(String, nullable=False)
     updated_at = Column(String, nullable=False)
@@ -203,6 +218,8 @@ class WealthInflow(Base):
 
 class Goal(Base):
     __tablename__ = "goals"
+    # H-226 B5f (AC-66): Mandant aus dem Eltern-Datensatz (core/mandate_evidence_tenant_boundary.py, PG002_TABLES).
+    tenant_id = Column(String, index=True)
 
     id = Column(String, primary_key=True)
     mandate_id = Column(String, ForeignKey("mandates.id"), nullable=False)
@@ -289,6 +306,10 @@ class GoalLifecycleTransition(Base):
 
     __tablename__ = "goal_lifecycle_transitions"
 
+    # H-226 B5f (AC-66): Mandant aus dem Eltern-Datensatz (core/mandate_evidence_tenant_boundary.py, PG002_TABLES).
+
+    tenant_id = Column(String, index=True)
+
     id = Column(String, primary_key=True)
     goal_id = Column(String, ForeignKey("goals.id"), nullable=False)
     mandate_id = Column(String, ForeignKey("mandates.id"), nullable=False)
@@ -326,6 +347,10 @@ class GoalRevisionDecision(Base):
     """
 
     __tablename__ = "goal_revision_decisions"
+
+    # H-226 B5f (AC-66): Mandant aus dem Eltern-Datensatz (core/mandate_evidence_tenant_boundary.py, PG002_TABLES).
+
+    tenant_id = Column(String, index=True)
     __table_args__ = (
         Index(
             "ux_goal_revision_decision_sequence",
@@ -373,6 +398,8 @@ for _trigger_ddl in GOAL_REVISION_DECISION_SQLITE_TRIGGERS:
 
 class PlanningAssumption(Base):
     __tablename__ = "planning_assumptions"
+    # H-226 B5f (AC-66): Mandant aus dem Eltern-Datensatz (core/mandate_evidence_tenant_boundary.py, PG002_TABLES).
+    tenant_id = Column(String, index=True)
 
     id = Column(String, primary_key=True)
     mandate_id = Column(String, ForeignKey("mandates.id"), nullable=False)
@@ -421,6 +448,10 @@ class FinancialCoverageAttestation(Base):
     """
 
     __tablename__ = "financial_coverage_attestations"
+
+    # H-226 B5f (AC-66): Mandant aus dem Eltern-Datensatz (core/mandate_evidence_tenant_boundary.py, PG002_TABLES).
+
+    tenant_id = Column(String, index=True)
     __table_args__ = (
         Index("ix_financial_coverage_attestations_mandate", "mandate_id", "attested_at"),
     )
