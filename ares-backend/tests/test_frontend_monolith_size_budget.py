@@ -374,6 +374,9 @@ ares-main-02.js 11/434 (beide gesenkt).
 H-292 BT-19 (Entscheid D7): neutrale Bezeichnungen statt Indexnamen Dritter in der
 Backtest-Benchmark-Auswahl (kuerzer als zuvor): Monolith auf den gemessenen Stand
 gesenkt 3703/340907; ares-main-12.js 16612/912608.
+H-292 BT-04: die Backtest-Kopfzeile der App zeigt die Benchmark-Bezeichnung aus dem
+gemeinsamen Benchmark-Kontext (statt eigener Sub-Asset-Zusammenfassung), kuerzer:
+ares-main-12.js auf den gemessenen Stand gesenkt 16607/912589.
 """
 from __future__ import annotations
 

@@ -153,7 +153,11 @@ from services.depot_check import (
 )
 from services.backtest_stress import gated_stress_replays
 from services.backtest_ab import run_ab_backtest
-from services.backtest_strategy import run_strategy_backtest
+# H-292 BT-04: Parser beim Benchmark-Kontext (JSON- und PDF-Route teilen ihn).
+from services.backtest_strategy import (
+    parse_sub_asset_benchmark_query as _parse_sub_asset_benchmark_query,
+    run_strategy_backtest,
+)
 from services.report_projection_gate import (
     apply_publication_freshness,
     publication_freshness,
@@ -1913,32 +1917,6 @@ def get_backtest_ab(
         if "nicht gefunden" in msg:
             raise HTTPException(status_code=404, detail=msg)
         raise HTTPException(status_code=409, detail=msg)
-
-
-def _parse_sub_asset_benchmark_query(value: str | None) -> dict[str, int] | None:
-    """Phase 3 (2026-06-09): Parsed Query-Param 'benchmark_sub_assets'.
-
-    Format: 'Aktien_CH_Large:5000,Aktien_US_Large:5000,Obligationen_CH_IG:0'
-    Whitespace toleriert. Leerer/None -> None (kein Sub-Asset-Benchmark).
-    Ungueltige Eintraege werden geskippt (kein Crash); Endsumme wird im
-    Service _normalize_sub_asset_weights normalisiert.
-    """
-    if not value or not value.strip():
-        return None
-    out: dict[str, int] = {}
-    for part in value.split(","):
-        if ":" not in part:
-            continue
-        key, bps_str = part.split(":", 1)
-        key = key.strip()
-        bps_str = bps_str.strip()
-        if not key:
-            continue
-        try:
-            out[key] = int(bps_str)
-        except (TypeError, ValueError):
-            continue
-    return out or None
 
 
 @router.get("/mandates/{mandate_id}/backtest/strategy")

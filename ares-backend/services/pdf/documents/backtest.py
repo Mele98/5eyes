@@ -34,6 +34,11 @@ from services.pdf.styles import (
 )
 
 BUCKET_ORDER = ("equities", "bonds", "real_estate", "alternatives", "liquidity")
+# H-292 BT-04: Aufloesung und Benchmark-Art kommen als Daten im BacktestData
+# (resolution_used, benchmark_context); "none" = services.backtest_strategy.
+# BENCHMARK_KIND_NONE (Test haelt beide gleich, ohne neue Modulkante).
+RESOLUTION_LABELS_DE = {"annual": "jährlich", "daily": "täglich"}
+BENCHMARK_KIND_NONE = "none"
 
 
 def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
@@ -78,7 +83,7 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
     weights_summary = (
         "ausgeblendet" if soll_hidden else _weights_summary(data.soll_weights_bps)
     )
-    bm_summary = _weights_summary(data.benchmark_weights_bps) if data.benchmark_weights_bps else None
+    bm_summary = _benchmark_summary(data)
     meta_parts = [
         f'<font name="{FONT_BOLD}">Zeitraum:</font> {_esc(_period_label(data))}',
         f'<font name="{FONT_BOLD}">Startkapital:</font> {_format_chf(data.initial_value_rappen, ctx.base_currency)}',
@@ -86,6 +91,11 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
     ]
     if bm_summary:
         meta_parts.append(f'<font name="{FONT_BOLD}">Benchmark:</font> {_esc(bm_summary)}')
+    # H-292 BT-04: tatsaechlich verwendete Aufloesung (wie in der App).
+    meta_parts.append(
+        f'<font name="{FONT_BOLD}">Auflösung:</font> '
+        f'{_esc(RESOLUTION_LABELS_DE.get(data.resolution_used, data.resolution_used))}'
+    )
     flowables.append(Paragraph(
         f'<font name="{FONT_DEFAULT}" size="9" color="#475569">'
         + ' &nbsp;&middot;&nbsp; '.join(meta_parts)
@@ -271,6 +281,21 @@ def _has_no_backtest_data(data: BacktestData) -> bool:
         and not data.soll_drawdown_path_bps
         and not data.soll_metrics
     )
+
+
+def _benchmark_summary(data: BacktestData) -> str | None:
+    """H-292 BT-04: Benchmark-Bezeichnung aus dem gemeinsamen Kontext (JSON/App/PDF);
+    ohne Kontext (Altaufrufer) wie bisher aus den Anlageklassen-Gewichten."""
+    context = data.benchmark_context or {}
+    if context:
+        if context.get("kind") == BENCHMARK_KIND_NONE or not context.get("result_key"):
+            return None
+        label = str(context.get("label") or "").strip()
+        start, end = context.get("start_year"), context.get("end_year")
+        if label and start and end and (start, end) != (data.start_year, data.end_year):
+            label = f"{label} ({start}–{end})"
+        return label or None
+    return _weights_summary(data.benchmark_weights_bps) if data.benchmark_weights_bps else None
 
 
 def _weights_summary(weights_bps) -> str:
