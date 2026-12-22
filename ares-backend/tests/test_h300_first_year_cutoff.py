@@ -14,22 +14,23 @@ Vertraege:
 """
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 
 import pytest
 
 from models.wealth import Cashflow
 from services.cashflow_timeline import net_cashflow_series
 from services.valuation_clock import bound_valuation_date
+from tests.import_day_clock import fixed_import_clock
 from tests.livetest_monolith_js import run_js
 from tests.test_h9_ist_projection_basis import NOW, _seed, session_factory  # noqa: F401
 
-YEAR = date.today().year
-
-# [INT] KN6-Waechter (test_import_day_clock_guard): Modul-Uhr am Importtag festhalten,
-# gleicher Anker wie test_h9_ist_projection_basis (NOW, daraus _seed).
-from tests.import_day_clock import fixed_import_clock  # noqa: E402
-
+# KN6: das Jahr kommt aus dem Import-Anker NOW (keine eigene Wanduhr-Lesung),
+# und jeder Test laeuft an diesem Tag -- der Router liest date.today() fuer
+# das Startjahr; ueber den Jahreswechsel bliebe es sonst nicht YEAR. NOW ist
+# ein UTC-Zeitpunkt, date.today() das lokale Datum: darum das lokale Jahr
+# dieses Zeitpunkts (01.01. 00:30 Zuerich = 31.12. 23:30 UTC).
+YEAR = datetime.fromisoformat(NOW).astimezone().year
 _fixed_import_clock = fixed_import_clock(NOW)
 
 
