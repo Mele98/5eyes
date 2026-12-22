@@ -51,6 +51,9 @@ Eine Ausnahme ist an das tatsächlich Geprüfte gebunden, nicht nur an eine Fris
   Paket eine Kennung, die nicht in der Liste steht, ist der Job rot – auch wenn
   das Paket bereits ausgenommen ist. Neue Meldungen fallen nie automatisch unter
   eine alte Freigabe.
+- `severity`: der geprüfte Schweregrad des Pakets (`high` oder `critical`).
+  Meldet `npm audit` einen höheren Schweregrad (z. B. `critical` statt `high`
+  bei gleichen Kennungen), ist der Job rot.
 - `owner`: die verantwortliche Rolle (z. B. «Release-Verantwortlicher»), keine
   Personennamen und keine E-Mail-Adressen.
 - `reviewed`: Datum der Prüfung (nicht in der Zukunft, nicht nach Ablauf).
@@ -59,7 +62,7 @@ Eine Ausnahme ist an das tatsächlich Geprüfte gebunden, nicht nur an eine Fris
   Exposition, Kompensation und Weg zur Behebung.
 
 Fehlt ein Feld oder stimmt eine Bindung nicht, ist der Job rot (fail-closed).
-Ausnahmen im alten Format ohne `installed`/`advisories`/`reviewed` gelten als
+Ausnahmen im alten Format ohne `installed`/`advisories`/`severity`/`reviewed` gelten als
 unvollständig. Beim Erneuern einer Ausnahme werden Version und Kennungen aus
 `npm audit --json` und dem Lockfile neu erhoben (ohne `npm audit fix`). Nicht
 mehr gemeldete Kennungen und nicht mehr benötigte Ausnahmen meldet das Gate

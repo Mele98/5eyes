@@ -126,7 +126,7 @@ TODAY = dt.date(2026, 12, 3)
 GHSA_A, GHSA_B, GHSA_NEW = "GHSA-aaaa-bbbb-cccc", "GHSA-2222-3333-4444", "GHSA-9999-8888-7777"
 EXC = {"directory": "app", "package": "lib", "reason": "r", "exposure": "e", "compensation": "c",
        "owner": "Release-Verantwortlicher", "reviewed": "2026-12-02", "expires": "2026-12-17", "upgrade_path": "u",
-       "installed": {"node_modules/lib": "1.2.3"}, "advisories": [GHSA_A, GHSA_B]}
+       "installed": {"node_modules/lib": "1.2.3"}, "advisories": [GHSA_A, GHSA_B], "severity": "high"}
 LOCK = {"lockfileVersion": 3, "packages": {"": {}, "node_modules/lib": {"version": "1.2.3"},
                                            "node_modules/x/node_modules/lib": {"version": "1.2.4"}}}
 
@@ -191,6 +191,10 @@ def _without(key):
     ("legacy-format", _report(lib="high"), [{k: EXC[k] for k in ("directory", "package", "reason", "exposure",
                                                                   "compensation", "owner", "expires",
                                                                   "upgrade_path")}], LOCK),
+    # Codex H-297b F8: Schweregrad gestiegen (high -> critical) bei gleichen Kennungen
+    ("severity-raised", _report(lib="critical"), [EXC], LOCK),
+    ("no-severity", _report(lib="high"), [_without("severity")], LOCK),
+    ("bad-severity", _report(lib="high"), [{**EXC, "severity": "moderate"}], LOCK),
     # abgelaufen bleibt rot, auch wenn alles andere passt
     ("expired", _report(lib="high"), [{**EXC, "expires": "2026-12-02"}], LOCK),
 ])
@@ -204,6 +208,17 @@ def test_h291_exact_match_stays_green_and_reports_stale_advisories():
     assert errors == [] and any("gedeckt" in n for n in notes)
     errors, notes = gate.evaluate(_report(via=[_adv(GHSA_A)], lib="high"), [EXC], "app", TODAY, LOCK)
     assert errors == [] and any("nicht mehr gemeldet" in n and GHSA_B in n for n in notes)
+
+
+def test_h297b_reviewed_critical_covers_high_and_critical():
+    """F8: die Bindung ist eine Obergrenze -- ein als critical geprueftes Paket
+    bleibt bei critical und high gedeckt, ein als high geprueftes nur bei high."""
+    critical = {**EXC, "severity": "critical"}
+    for reported in ("high", "critical"):
+        errors, _notes = gate.evaluate(_report(lib=reported), [critical], "app", TODAY, LOCK)
+        assert errors == [], (reported, errors)
+    errors, _notes = gate.evaluate(_report(lib="critical"), [EXC], "app", TODAY, LOCK)
+    assert any("Schweregrad gestiegen" in e for e in errors), errors
 
 
 def test_gate_reports_unused_exceptions_without_failing():
