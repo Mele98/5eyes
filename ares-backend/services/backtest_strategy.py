@@ -33,7 +33,7 @@ from __future__ import annotations
 import math
 import sys
 from bisect import bisect_right
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any, Iterable, Mapping
 
 from sqlalchemy.orm import Session
@@ -1432,11 +1432,21 @@ def run_strategy_backtest(
     benchmark_sub_weights_bps: Mapping[str, int] | None = None,
     projection_gate: Any = None,
     production_mode: bool | None = None,
+    benchmark_reference: Mapping[str, Any] | None = None,
+    benchmark_note: str | None = None,
+    binding_reference: Mapping[str, Any] | None = None,
 ) -> dict:
     """Oeffentlicher Einstieg; siehe ``_run_strategy_backtest``.
 
     Mit ``projection_gate`` traegt JEDES Ergebnis (auch die Fruehausstiege)
     den maschinenlesbaren Gate-Kontext unter ``projection_gate``.
+
+    H-292 BT-09 / D3: Die Routen setzen ohne gewaehlten Benchmark die
+    Referenzzeile der Hausmatrix (services.house_matrix_benchmark.
+    resolve_house_matrix_reference) und uebergeben ihre Herkunft als
+    ``benchmark_reference``; fehlt sie, kommt der Grund als ``benchmark_note``.
+    Jeder andere Benchmark gilt als frei gewaehlt, nicht freigegeben, und wird
+    auf Passung geprueft (Aktienanteil > 20 Prozentpunkte -> Hinweis).
     """
     result = _run_strategy_backtest(
         db, mandate,
@@ -1452,8 +1462,19 @@ def run_strategy_backtest(
     )
     if projection_gate is not None:
         result["projection_gate"] = projection_gate.to_payload()
-    # H-292 BT-04: ein typisierter Benchmark-Kontext fuer App, JSON und PDF.
-    result["benchmark_context"] = benchmark_context_from_result(result).to_payload()
+    # H-292 BT-04: ein typisierter Benchmark-Kontext fuer App, JSON und PDF
+    # (BT-09: mit Freigabe-Status und Passungspruefung).
+    context = benchmark_context_with_governance(
+        result, reference=benchmark_reference, binding_reference=binding_reference,
+    )
+    warnings = result.setdefault("warnings", [])
+    if context.suitability_warning:
+        warnings.append(context.suitability_warning)
+    if context.binding_note:
+        warnings.append(context.binding_note)
+    if benchmark_note:
+        warnings.append(f"Kein Standard-Benchmark: {benchmark_note}")
+    result["benchmark_context"] = context.to_payload()
     return result
 
 # ---------------------------------------------------------------------------
@@ -1479,7 +1500,27 @@ def run_strategy_backtest(
 BENCHMARK_KIND_NONE = "none"
 BENCHMARK_KIND_FREE_MIX = "free_mix"
 BENCHMARK_KIND_FREE_SUB_ASSET_MIX = "free_sub_asset_mix"
-BENCHMARK_KINDS = (BENCHMARK_KIND_NONE, BENCHMARK_KIND_FREE_MIX, BENCHMARK_KIND_FREE_SUB_ASSET_MIX)
+BENCHMARK_KIND_HOUSE_MATRIX_REFERENCE = "house_matrix_reference"
+BENCHMARK_KINDS = (
+    BENCHMARK_KIND_NONE, BENCHMARK_KIND_FREE_MIX, BENCHMARK_KIND_FREE_SUB_ASSET_MIX,
+    BENCHMARK_KIND_HOUSE_MATRIX_REFERENCE,
+)
+
+# H-292 BT-09 / Entscheid D3: Standard ist die Referenzzeile der freigegebenen
+# Hausmatrix fuer das Risikoprofil des Kunden; eine freie Wahl bleibt moeglich,
+# ist aber als nicht freigegeben gekennzeichnet und wird auf Passung geprueft.
+APPROVAL_HOUSE_MATRIX = "house_matrix_reference"
+# H-294 (D3): freie Wahl ist «explorativ» und ersetzt nie die verbindliche
+# Referenz; diese gilt nur fuer genau diese Nutzung, Waehrung und datierte Version.
+APPROVAL_EXPLORATORY = "exploratory"
+APPROVAL_NOT_APPROVED = APPROVAL_EXPLORATORY
+REFERENCE_USE_STRATEGY_BACKTEST = "strategy_backtest_benchmark"
+HOUSE_MATRIX_LABEL_PREFIX = "Referenz der Hausmatrix"
+FREE_CHOICE_LABEL_PREFIX = "explorativer Vergleich – frei gewählt, nicht freigegeben"
+UNCONFIRMED_REFERENCE_LABEL_PREFIX = "explorativer Vergleich – Hausmatrix-Referenz nicht bestätigt"
+# Passungswarnung, wenn der Aktienanteil des Benchmarks um mehr als
+# 20 Prozentpunkte von der Strategie abweicht.
+SUITABILITY_EQUITY_GAP_BPS = 2000
 
 _BUCKET_ORDER = ("equities", "bonds", "real_estate", "alternatives", "liquidity")
 _BUCKET_LABELS_DE = {
@@ -1528,6 +1569,15 @@ class BacktestBenchmarkContext:
     # ("benchmark" oder "benchmark_sub_asset"; None ohne Benchmark).
     result_key: str | None = None
     components: tuple[dict, ...] = field(default_factory=tuple)
+    # H-292 BT-09: Freigabe-Status, Herkunft (Hausmatrix-Referenz) und Passung.
+    approval: str | None = None
+    reference: dict | None = None
+    equity_share_bps: int | None = None
+    strategy_equity_share_bps: int | None = None
+    suitability_warning: str | None = None
+    # H-294 (D3): verbindliche Referenz bleibt neben einer explorativen Wahl sichtbar.
+    binding_reference: dict | None = None
+    binding_note: str | None = None
 
     def to_payload(self) -> dict[str, Any]:
         payload = asdict(self)
@@ -1557,6 +1607,104 @@ def _sub_components(weights: Mapping[str, Any]) -> list[dict]:
         if bps > 0:
             out.append({"key": key, "label": SUB_ASSET_LABELS_DE.get(key, key), "weight_bps": bps})
     return out
+
+
+def _equity_share_bps(ctx: BacktestBenchmarkContext) -> int | None:
+    if ctx.kind == BENCHMARK_KIND_FREE_SUB_ASSET_MIX:
+        weights = ctx.sub_weights_bps or {}
+        total = sum(max(0, int(v)) for v in weights.values())
+        equity = sum(max(0, int(v)) for k, v in weights.items() if str(k).startswith("Aktien_"))
+    else:
+        weights = ctx.weights_bps or {}
+        total = sum(max(0, int(v)) for v in weights.values())
+        equity = max(0, int(weights.get("equities", 0) or 0))
+    if total <= 0:
+        return None
+    return int(round(equity * 10000 / total))
+
+
+def _strategy_equity_share_bps(result: Mapping[str, Any]) -> int | None:
+    weights = result.get("soll_weights_bps") or {}
+    total = sum(max(0, int(v or 0)) for v in weights.values())
+    if total <= 0:
+        return None
+    return int(round(max(0, int(weights.get("equities", 0) or 0)) * 10000 / total))
+
+
+def _suitability_warning(benchmark_bps: int | None, strategy_bps: int | None) -> str | None:
+    if benchmark_bps is None or strategy_bps is None:
+        return None
+    if abs(benchmark_bps - strategy_bps) <= SUITABILITY_EQUITY_GAP_BPS:
+        return None
+    return (
+        "Benchmark passt nicht zur Strategie: Aktienanteil des Benchmarks "
+        f"{format_bps_as_pct(benchmark_bps, decimals=0)} gegenüber "
+        f"{format_bps_as_pct(strategy_bps, decimals=0)} in der Strategie "
+        "(Abweichung über 20 Prozentpunkte). Der Vergleich ist für dieses "
+        "Risikoprofil nur bedingt aussagekräftig."
+    )
+
+
+def reference_mismatch(result: Mapping[str, Any], reference: Mapping[str, Any]) -> str | None:
+    """H-294 (D3): Grund, warum die Hausmatrix-Referenz fuer DIESES Ergebnis
+    nicht verbindlich ist (Nutzung, Waehrung, datierte Version) -- sonst None."""
+    if reference.get("use") != REFERENCE_USE_STRATEGY_BACKTEST:
+        return "Referenz der Hausmatrix ist nicht für den Strategie-Backtest bestimmt."
+    if reference.get("policy_version") is None or not reference.get("valid_from"):
+        return "Referenz der Hausmatrix ohne datierte Version."
+    currency = result.get("return_currency")
+    if currency and str(currency) != str(reference.get("currency") or ""):
+        return (
+            f"Referenz der Hausmatrix gilt für {reference.get('currency') or '—'}, "
+            f"der Backtest rechnet in {currency}."
+        )
+    return None
+
+
+def _binding_note(reference: Mapping[str, Any]) -> str:
+    profile = str(reference.get("profile_name") or "").strip()
+    return (
+        "Explorativer Vergleich; verbindliche Referenz bleibt die Hausmatrix-Version "
+        f"{reference.get('policy_version')}{f' ({profile})' if profile else ''}, "
+        f"gültig ab {reference.get('valid_from') or '—'}, {reference.get('currency') or '—'}."
+    )
+
+
+def benchmark_context_with_governance(
+    result: Mapping[str, Any], *, reference: Mapping[str, Any] | None = None,
+    binding_reference: Mapping[str, Any] | None = None,
+) -> BacktestBenchmarkContext:
+    """H-292 BT-09 / D3: Kontext inkl. Freigabe-Status und Passungspruefung.
+
+    ``reference`` (nur, wenn der Anlageklassen-Benchmark die Referenzzeile der
+    Hausmatrix IST): Herkunft ``{policy_id, policy_version, score_bucket,
+    profile_name, identity}``. Jeder andere Benchmark ist frei gewaehlt.
+    """
+    base = benchmark_context_from_result(result)
+    if base.kind == BENCHMARK_KIND_NONE:
+        return base
+    summary = base.label
+    mismatch = reference_mismatch(result, reference) if reference is not None else None
+    if mismatch:
+        binding_reference, reference = None, None
+    if reference is not None and base.kind == BENCHMARK_KIND_FREE_MIX:
+        profile = str(reference.get("profile_name") or "").strip()
+        label = f"{HOUSE_MATRIX_LABEL_PREFIX}{f' ({profile})' if profile else ''}: {summary}"
+        return replace(base, kind=BENCHMARK_KIND_HOUSE_MATRIX_REFERENCE, label=label,
+                       approval=APPROVAL_HOUSE_MATRIX, reference=dict(reference))
+    equity = _equity_share_bps(base)
+    strategy = _strategy_equity_share_bps(result)
+    prefix = UNCONFIRMED_REFERENCE_LABEL_PREFIX if mismatch else FREE_CHOICE_LABEL_PREFIX
+    return replace(
+        base,
+        label=f"{prefix[0].upper()}{prefix[1:]}: {summary}",
+        approval=APPROVAL_NOT_APPROVED,
+        equity_share_bps=equity,
+        strategy_equity_share_bps=strategy,
+        suitability_warning=_suitability_warning(equity, strategy),
+        binding_reference=dict(binding_reference) if binding_reference else None,
+        binding_note=mismatch or (_binding_note(binding_reference) if binding_reference else None),
+    )
 
 
 def benchmark_context_from_result(result: Mapping[str, Any]) -> BacktestBenchmarkContext:

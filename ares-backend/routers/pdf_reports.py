@@ -132,6 +132,7 @@ from services.recommendation_run_resolver import (
     NO_CURRENT_RECOMMENDATION_MARKER,
     resolve_current_recommendation_run,
 )
+from services.house_matrix_benchmark import resolve_house_matrix_reference
 from services.pdf.base import (
     depletion_note,
     resolve_pdf_jurisdiction,
@@ -3221,6 +3222,18 @@ def _cost_item_rate(costs: dict, key: str) -> int:
     return 0
 
 
+def _depotcheck_dated_reference(db: Session, mandate: Mandate, status: dict) -> dict:
+    """H-294 (D3): datierte Hausmatrix-Referenz, wenn sie dieselbe Zeile wie der
+    gebundene Depotcheck-Benchmark ist; sonst ohne Version (-> nicht verbindlich)."""
+    reference = resolve_house_matrix_reference(db, mandate)[1]
+    if reference and (reference.get("score_bucket"), reference.get("profile_name")) == (
+        status.get("score_bucket"), status.get("profile_name"),
+    ):
+        return reference
+    return {"source": "house_matrix", "score_bucket": status.get("score_bucket"),
+            "profile_name": status.get("profile_name")}
+
+
 def _build_depotcheck_performance(
     mandate: Mandate, db: Session, projection_gate=None, *, benchmark: dict | None = None,
 ) -> dict:
@@ -3255,6 +3268,11 @@ def _build_depotcheck_performance(
             benchmark_weights_bps=benchmark or None,
             resolution="annual",
             projection_gate=projection_gate,
+            # H-292 BT-09: der Depotcheck-Benchmark IST die Hausmatrix-Referenz;
+            # H-294 (D3): verbindlich nur mit datierter Version derselben Zeile.
+            benchmark_reference=(
+                _depotcheck_dated_reference(db, mandate, benchmark_status) if benchmark else None
+            ),
         )
         if projection_gate.is_hidden:
             return {
@@ -3483,6 +3501,8 @@ def _build_backtest_data(
     projection_gate=None,
     benchmark_sub_weights_bps: dict | None = None,
     benchmark_sub_assets: str | None = None,
+    benchmark_default: bool = False,
+    benchmark_reference: dict | None = None,
 ) -> BacktestData:
     """Wendet run_strategy_backtest an und mappt das Resultat auf BacktestData.
 
@@ -3501,6 +3521,15 @@ def _build_backtest_data(
 
     if benchmark_sub_weights_bps is None and benchmark_sub_assets:
         benchmark_sub_weights_bps = parse_sub_asset_benchmark_query(benchmark_sub_assets)
+    benchmark_note = binding_reference = None
+    if benchmark_default and not benchmark_weights_bps and not benchmark_sub_weights_bps:
+        # H-292 BT-09 / D3: Referenzzeile der Hausmatrix als Standard.
+        benchmark_weights_bps, benchmark_reference, benchmark_note = (
+            resolve_house_matrix_reference(db, mandate)
+        )
+    elif benchmark_default and benchmark_reference is None:
+        # H-294 (D3): freie Wahl ist explorativ; die verbindliche Referenz bleibt.
+        binding_reference = resolve_house_matrix_reference(db, mandate)[1]
     result = run_strategy_backtest(
         db, mandate,
         start_year=start_year,
@@ -3512,6 +3541,9 @@ def _build_backtest_data(
         benchmark_sub_weights_bps=benchmark_sub_weights_bps,
         projection_gate=projection_gate,
         production_mode=annual_returns_release_required(),
+        benchmark_reference=benchmark_reference,
+        benchmark_note=benchmark_note,
+        binding_reference=binding_reference,
     )
     # H-292 BT-04: derselbe Benchmark-Kontext wie JSON/App bestimmt, welcher
     # Benchmark-Pfad ins PDF geht (Sub-Asset-Mix hat Vorrang, wie in der App).
@@ -3633,6 +3665,8 @@ def get_backtest_pdf(
         benchmark_fee_bps=benchmark_fee_bps,
         projection_gate=resolve_current_allocation_projection_gate(db, mandate),
         benchmark_sub_assets=benchmark_sub_assets,
+        # H-292 BT-09 / D3: ohne Wahl die Hausmatrix-Referenz (wie App/JSON).
+        benchmark_default=True,
     )
     pdf_bytes = ReportLabRenderer().render_backtest(ctx, data)
     # ROHER Name, bewusst: die Umschrift auf ASCII passiert an EINER
