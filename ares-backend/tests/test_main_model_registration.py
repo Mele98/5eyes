@@ -402,7 +402,8 @@ GOLDEN_SORTED_TABLES_SHA256 = "1aa3070fdd59b3dbac68f06a07661fa3ada826b6b654cb86f
 # bewertet), GoalAnalysisResponse.projected_value_rappen/achievement_score optional, neu
 # evaluation_status/not_evaluated_reason in beiden; kein Pfad geaendert (Feld-Diff
 # api/openapi.json, export_openapi.py; TS-Typen per gen-api-types).
-GOLDEN_OPENAPI_SHA256 = "bf657841b7d2d583097be2c369d29bb2e7831244b46fda60a780d9f18aa28c5a"
+# Integration 3b nach #1144/#1142 nachgemessen.
+GOLDEN_OPENAPI_SHA256 = "af7c3148c54c921ee11d46894107e476379b2248883ff67d2924418befb71fca"
 
 _PROBE = """
 import hashlib, json

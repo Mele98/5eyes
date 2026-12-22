@@ -397,6 +397,8 @@ auf den gemessenen Stand gesenkt (4926/287707).
 Integration tester/2026-12-22b (H-303): auf der Integration gemessen, alle gesenkt:
 Monolith 3676/338322, ares-main-09.js 4895/286321, ares-main-12.js 16258/895045,
 ist-projection-gate.js 240/13137.
+Nach #1144/#1142 erneut gemessen und gesenkt: Monolith 3676/338300, ares-main-09.js
+4885/285872, ares-main-10.js 195/10081, ares-main-12.js 16255/894888.
 H301-01 (Kapitalbezugssteuer nur als Kundeneingabe): Default-Spiegel
 ``pensionLumpsumTaxDefaultBps`` entfernt, Kommentar in ``ares-main-12.js`` gekuerzt;
 Monolith und Teile 09/10/12 auf den gemessenen Stand gesenkt (3703/340917,
@@ -413,7 +415,7 @@ MONOLITH = REPO_ROOT / "ares-desktop" / "frontend" / "ares.html"
 
 MONOLITH_MAX_LINES = 3676
 TOLERANCE_LINES = 0
-MONOLITH_MAX_BYTES = 338322
+MONOLITH_MAX_BYTES = 338300
 TOLERANCE_BYTES = 0
 
 # Ausgelagerte Teile: Dateiname -> (max. Zeilen, max. Bytes LF-normalisiert).
@@ -428,10 +430,10 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-06.js": (14, 1138),
     "ares-main-07.js": (78, 6001),
     "ares-main-08.js": (165, 10161),
-    "ares-main-09.js": (4895, 286321),  # K-24: Anteilstext nach ist-projection-basis.js; H-287: Snapshot signiert
-    "ares-main-10.js": (197, 10308),
+    "ares-main-09.js": (4885, 285872),  # K-24: Anteilstext nach ist-projection-basis.js; H-287: Snapshot signiert
+    "ares-main-10.js": (195, 10081),
     "ares-main-11.js": (29, 1531),
-    "ares-main-12.js": (16258, 895045),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
+    "ares-main-12.js": (16255, 894888),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
     "aa-chart.js": (349, 22541),
