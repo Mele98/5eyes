@@ -179,6 +179,13 @@ ALLOWLIST: dict[tuple[str, str, str, str], tuple[int, str]] = {
     ('strategy-statement.js', 'wrap', 'COMPUTED_WRITE_UNPROVEN_TARGET',
      "window[name] = w;"):
         (1, "Integration A-5 x UX-02: umhuellt eine vorhandene globale Funktion (typeof-Pruefung, Hook-Marke) unter demselben Namen; die Namen stehen als Literale in den Aufrufen von wrap() in strategy-statement.js, kein DOM-Ziel und kein neuer Handler-Name."),
+    # Integration tester/2026-12-22b (H-303): H-299-Owner-PRs, im 22a-Stand ohne diese Dateien.
+    ('cashflow-start.js', 'wrap', 'COMPUTED_WRITE_UNPROVEN_TARGET',
+     "window[name] = wrapped;"):
+        (1, "Integration A-5 x H-299 P2 (#1133): umhuellt eine vorhandene globale Funktion (typeof-Pruefung, Hook-Marke __h299p2) unter demselben Namen; die Namen stehen als Literale in den Aufrufen von wrap() in cashflow-start.js (resetCashflowModal, syncCashflowModalState, cashflowTimingLabel), kein DOM-Ziel und kein neuer Handler-Name."),
+    ('goal-form.js', 'wrap', 'COMPUTED_WRITE_UNPROVEN_TARGET',
+     "window[name] = wrapped;"):
+        (1, "Integration A-5 x H-299 P4 (#1137): umhuellt eine vorhandene globale Funktion (typeof-Pruefung, Hook-Marke __h299p4) unter demselben Namen; die Namen stehen als Literale in den Aufrufen von wrap() in goal-form.js (resetGoalModal, openGoalEditor), kein DOM-Ziel und kein neuer Handler-Name."),
 }
 
 
