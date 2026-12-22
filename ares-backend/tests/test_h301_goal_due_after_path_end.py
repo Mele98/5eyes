@@ -151,6 +151,7 @@ _STUBS = (
     "var GOAL_SUCCESS_PROBABILITY_TOOLTIP='t';"
     "var engineRuntimeInfoBox=function(t){return t;};"
     "var goalStatusView=function(){return {tone:'x'};};var goalAmpelLegendHtml=function(){return '';};"
+    "var renderForecastFeeScopeNotes=function(){};var FORECAST_FEE_SCOPE_NOTE='';"  # nur in der Integration
 )
 
 
@@ -171,8 +172,9 @@ def test_classic_app_shows_not_evaluated_instead_of_numbers():
         + f"renderGoalAchievementSollIst({{goal_analysis:[{_json.dumps(row)}],current_goal_analysis:[{_json.dumps(row)}]}});"
         + "console.log(JSON.stringify({mc:mcHtml,table:el.innerHTML}));"
     )
-    out = _json.loads(_subprocess.run(["node", "-e", script], capture_output=True, text=True,
-                                      check=True, encoding="utf-8").stdout)
+    proc = _subprocess.run(["node", "-e", script], capture_output=True, text=True, encoding="utf-8")
+    assert proc.returncode == 0, proc.stderr[-2000:]
+    out = _json.loads(proc.stdout)
     assert "Nicht bewertet: Fälligkeit liegt nach dem Ende der Simulation (2030)." in out["mc"]
     assert "Erfolgs-Wkt." not in out["mc"] and "100 %" not in out["mc"] and "0 %" not in out["mc"]
     assert "(nicht bewertet)" in out["table"]
