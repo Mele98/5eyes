@@ -154,14 +154,14 @@ def test_list_products_other_tenant_sees_own_not_first_tenants(session_factory):
 
 def test_search_matches_product_name_provider_isin_symbol(session_factory):
     _add_product(session_factory, product_name="UBS Alpha Fund", provider="UBS")
-    _add_product(session_factory, product_name="Anderer Fonds", provider="Sonstige", isin="CH0001234567")
+    _add_product(session_factory, product_name="Anderer Fonds", provider="Sonstige", isin="CH0001234563")
     _add_product(session_factory, product_name="Dritter Fonds", provider="Sonstige", symbol="XYZ")
     _add_product(session_factory, product_name="Unbeteiligt", provider="Nichts")
     try:
         with _client_for(session_factory, user_id="u-search", tenant_id=None) as client:
             by_name = {p["product_name"] for p in client.get("/products?q=Alpha").json()}
             by_provider = {p["product_name"] for p in client.get("/products?q=UBS").json()}
-            by_isin = {p["product_name"] for p in client.get("/products?q=CH0001234567").json()}
+            by_isin = {p["product_name"] for p in client.get("/products?q=CH0001234563").json()}
             by_symbol = {p["product_name"] for p in client.get("/products?q=XYZ").json()}
     finally:
         app.dependency_overrides.clear()
@@ -205,7 +205,7 @@ def test_bulk_import_upserts_on_matching_isin_same_tenant(session_factory):
         with _client_for(session_factory, user_id="u-a", tenant_id="firm-a") as client:
             first = client.post("/products/import", json={"products": [
                 {"product_name": "UBS Fund V1", "product_type": "Fonds", "asset_class": "Aktien",
-                 "currency": "CHF", "isin": "CH0001111111", "ter_bps": 20,
+                 "currency": "CHF", "isin": "CH0001111118", "ter_bps": 20,
                  "suitability_profile_from": 1, "suitability_profile_to": 10},
             ]})
             assert first.status_code == 201, first.text
@@ -213,12 +213,12 @@ def test_bulk_import_upserts_on_matching_isin_same_tenant(session_factory):
 
             second = client.post("/products/import", json={"products": [
                 {"product_name": "UBS Fund V2 (umbenannt)", "product_type": "Fonds", "asset_class": "Aktien",
-                 "currency": "CHF", "isin": "CH0001111111", "ter_bps": 25,
+                 "currency": "CHF", "isin": "CH0001111118", "ter_bps": 25,
                  "suitability_profile_from": 1, "suitability_profile_to": 10},
             ]})
             assert second.status_code == 201, second.text
             body = second.json()
-            listed = client.get("/products?q=CH0001111111").json()
+            listed = client.get("/products?q=CH0001111118").json()
     finally:
         app.dependency_overrides.clear()
     assert body["created"] == 0
@@ -239,13 +239,13 @@ def test_bulk_import_upsert_never_crosses_tenant_boundary(session_factory):
     _seed_tenants(session_factory, ["firm-a", "firm-b"])
     other_id = _add_product(
         session_factory, product_name="Firma B Original",
-        tenant_id="firm-b", isin="CH0009999999",
+        tenant_id="firm-b", isin="CH0009999993",
     )
     try:
         with _client_for(session_factory, user_id="u-a", tenant_id="firm-a") as client:
             resp = client.post("/products/import", json={"products": [
                 {"product_name": "Firma A Version", "product_type": "Fonds", "asset_class": "Aktien",
-                 "currency": "CHF", "isin": "CH0009999999",
+                 "currency": "CHF", "isin": "CH0009999993",
                  "suitability_profile_from": 1, "suitability_profile_to": 10},
             ]})
             assert resp.status_code == 201, resp.text
@@ -302,7 +302,7 @@ def test_bulk_import_unlisted_name_match_never_overwrites_already_listed_fund(se
     _seed_tenants(session_factory, ["firm-a"])
     listed_id = _add_product(
         session_factory, product_name="Doppelgaenger Fonds",
-        tenant_id="firm-a", isin="CH0LISTED0001",
+        tenant_id="firm-a", isin="CH0LISTED009",
     )
     try:
         with _client_for(session_factory, user_id="u-a", tenant_id="firm-a") as client:
@@ -319,7 +319,7 @@ def test_bulk_import_unlisted_name_match_never_overwrites_already_listed_fund(se
     assert body["updated"] == 0
     with session_factory() as s:
         listed = s.get(Product, listed_id)
-        assert listed.isin == "CH0LISTED0001"
+        assert listed.isin == "CH0LISTED009"
 
 
 def test_create_product_duplicate_isin_same_tenant_returns_409_not_500(session_factory):
@@ -329,19 +329,19 @@ def test_create_product_duplicate_isin_same_tenant_returns_409_not_500(session_f
     Fehlermeldung. Reproduziert live beim manuellen Erfassen im Fonds-
     universum-Panel."""
     _seed_tenants(session_factory, ["firm-a"])
-    _add_product(session_factory, product_name="Erster Fonds", tenant_id="firm-a", isin="CH0DUP00001")
+    _add_product(session_factory, product_name="Erster Fonds", tenant_id="firm-a", isin="CH0DUP000017")
     try:
         with _client_for(session_factory, user_id="u-a", tenant_id="firm-a") as client:
             resp = client.post("/products", json={
                 "product_name": "Zweiter Fonds, gleiche ISIN",
                 "product_type": "Fonds", "asset_class": "Aktien",
-                "currency": "CHF", "isin": "CH0DUP00001",
+                "currency": "CHF", "isin": "CH0DUP000017",
                 "suitability_profile_from": 1, "suitability_profile_to": 10,
             })
     finally:
         app.dependency_overrides.clear()
     assert resp.status_code == 409, resp.text
-    assert "CH0DUP00001" in resp.json()["detail"]
+    assert "CH0DUP000017" in resp.json()["detail"]
 
 
 def test_create_product_duplicate_isin_across_tenants_returns_409_not_500(session_factory):
@@ -350,13 +350,13 @@ def test_create_product_duplicate_isin_across_tenants_returns_409_not_500(sessio
     korrekt), bekommt aber trotzdem eine klare 409 statt eines Absturzes,
     weil die ISIN global (nicht tenant-gescoped) eindeutig sein muss."""
     _seed_tenants(session_factory, ["firm-a", "firm-b"])
-    _add_product(session_factory, product_name="Firma A Fonds", tenant_id="firm-a", isin="CH0DUP00002")
+    _add_product(session_factory, product_name="Firma A Fonds", tenant_id="firm-a", isin="CH0DUP000025")
     try:
         with _client_for(session_factory, user_id="u-b", tenant_id="firm-b") as client:
             resp = client.post("/products", json={
                 "product_name": "Firma B Fonds, gleiche ISIN",
                 "product_type": "Fonds", "asset_class": "Aktien",
-                "currency": "CHF", "isin": "CH0DUP00002",
+                "currency": "CHF", "isin": "CH0DUP000025",
                 "suitability_profile_from": 1, "suitability_profile_to": 10,
             })
     finally:
@@ -370,12 +370,12 @@ def test_bulk_import_isin_conflict_with_other_tenant_fails_row_not_whole_batch(s
     Imports muessen trotzdem durchlaufen (partial success bleibt erhalten,
     kein roher 500 fuer den gesamten Batch)."""
     _seed_tenants(session_factory, ["firm-a", "firm-b"])
-    _add_product(session_factory, product_name="Firma A Fonds", tenant_id="firm-a", isin="CH0DUP00003")
+    _add_product(session_factory, product_name="Firma A Fonds", tenant_id="firm-a", isin="CH0DUP000033")
     try:
         with _client_for(session_factory, user_id="u-b", tenant_id="firm-b") as client:
             resp = client.post("/products/import", json={"products": [
                 {"product_name": "Kollisions-Fonds", "product_type": "Fonds",
-                 "asset_class": "Aktien", "currency": "CHF", "isin": "CH0DUP00003",
+                 "asset_class": "Aktien", "currency": "CHF", "isin": "CH0DUP000033",
                  "suitability_profile_from": 1, "suitability_profile_to": 10},
                 {"product_name": "Unbeteiligter Fonds", "product_type": "Fonds",
                  "asset_class": "Obligationen", "currency": "CHF",
@@ -390,38 +390,38 @@ def test_bulk_import_isin_conflict_with_other_tenant_fails_row_not_whole_batch(s
     assert body["failed"] == 1
     failed_item = next(i for i in body["items"] if i["status"] == "failed")
     assert failed_item["product_name"] == "Kollisions-Fonds"
-    assert "CH0DUP00003" in failed_item["error"]
+    assert "CH0DUP000033" in failed_item["error"]
     created_item = next(i for i in body["items"] if i["status"] == "created")
     assert created_item["product_name"] == "Unbeteiligter Fonds"
 
 
-def test_bulk_import_duplicate_isin_within_same_batch_same_tenant_collapses_via_upsert(session_factory):
-    """Zwei Zeilen IM SELBEN Import, selber Tenant, dieselbe (neue) ISIN --
-    das ist kein Tenant-Konflikt (siehe die beiden anderen ISIN-Konflikt-
-    Tests), sondern faellt unter dieselbe Upsert-Logik wie ein Re-Upload:
-    die zweite Zeile aktualisiert die von der ersten Zeile soeben
-    angelegte Zeile, statt als Fehler oder Duplikat zu enden."""
+def test_bulk_import_duplicate_isin_within_same_batch_is_an_error_for_both_rows(session_factory):
+    """Zwei Zeilen IM SELBEN Import, selber Tenant, dieselbe (neue) ISIN.
+
+    H285-12: frueher aktualisierte die zweite Zeile still die von der ersten
+    soeben angelegte -- welche der beiden Angaben stimmt, kann der Import nicht
+    wissen. Jetzt sind beide Zeilen Fehler und es wird nichts angelegt."""
     _seed_tenants(session_factory, ["firm-a"])
     try:
         with _client_for(session_factory, user_id="u-a", tenant_id="firm-a") as client:
             resp = client.post("/products/import", json={"products": [
                 {"product_name": "Fonds A", "product_type": "Fonds",
-                 "asset_class": "Aktien", "currency": "CHF", "isin": "CH0DUP00004", "ter_bps": 10,
+                 "asset_class": "Aktien", "currency": "CHF", "isin": "CH0DUP000041", "ter_bps": 10,
                  "suitability_profile_from": 1, "suitability_profile_to": 10},
                 {"product_name": "Fonds A (korrigiert)", "product_type": "Fonds",
-                 "asset_class": "Aktien", "currency": "CHF", "isin": "CH0DUP00004", "ter_bps": 20,
+                 "asset_class": "Aktien", "currency": "CHF", "isin": "CH0DUP000041", "ter_bps": 20,
                  "suitability_profile_from": 1, "suitability_profile_to": 10},
             ]})
             assert resp.status_code == 201, resp.text
             body = resp.json()
+            listed = client.get("/products").json()
     finally:
         app.dependency_overrides.clear()
-    assert body["created"] == 1
-    assert body["updated"] == 1
-    assert body["failed"] == 0
-    assert body["items"][0]["status"] == "created"
-    assert body["items"][1]["status"] == "updated"
-    assert body["items"][1]["product_id"] == body["items"][0]["product_id"]
+    assert (body["created"], body["updated"], body["failed"]) == (0, 0, 2)
+    for item in body["items"]:
+        assert item["status"] == "failed"
+        assert "ISIN CH0DUP000041 kommt in der Datei mehrfach vor (Zeilen 1, 2)" in item["error"]
+    assert not [p for p in listed if p["isin"] == "CH0DUP000041"]
 
 
 def test_bulk_import_json_rejects_invalid_row_at_request_level(session_factory):
@@ -468,7 +468,7 @@ def test_csv_import_creates_listed_and_unlisted_funds(session_factory):
         "product_name,provider,product_type,asset_class,sub_asset_class,currency,"
         "isin,symbol,ter_bps,sfdr_class,esg_rating,liquidity_tier,"
         "suitability_profile_from,suitability_profile_to\n"
-        "Global Equity ETF,Beispiel AM,Fonds,Aktien,Global,CHF,IE00BTEST001,GEQC,25,8,AA,daily,1,10\n"
+        "Global Equity ETF,Beispiel AM,Fonds,Aktien,Aktien Global,CHF,IE00BTEST000,GEQC,25,8,AA,daily,1,10\n"
         "Privatmarktfonds,Beispiel AM,Fonds,Alternative,Private Equity,CHF,,,150,,,illiquid,7,10\n"
     ).encode("utf-8")
     try:
@@ -486,7 +486,7 @@ def test_csv_import_creates_listed_and_unlisted_funds(session_factory):
     assert body["created"] == 2
     assert body["failed"] == 0
     by_name = {p["product_name"]: p for p in listed}
-    assert by_name["Global Equity ETF"]["isin"] == "IE00BTEST001"
+    assert by_name["Global Equity ETF"]["isin"] == "IE00BTEST000"
     assert by_name["Privatmarktfonds"]["isin"] is None
     assert by_name["Privatmarktfonds"]["symbol"] is None
     assert all(p["tenant_id"] == "firm-a" for p in by_name.values())
@@ -500,7 +500,7 @@ def test_csv_import_detects_semicolon_delimiter(session_factory):
         "product_name;provider;product_type;asset_class;sub_asset_class;currency;"
         "isin;symbol;ter_bps;sfdr_class;esg_rating;liquidity_tier;"
         "suitability_profile_from;suitability_profile_to\n"
-        "Schweizer Obligationenfonds;Beispiel AM;Fonds;Obligationen;CH-Bonds;CHF;;;45;;;daily;1;10\n"
+        "Schweizer Obligationenfonds;Beispiel AM;Fonds;Obligationen;Obligationen CHF IG;CHF;;;45;;;daily;1;10\n"
     ).encode("utf-8")
     try:
         with _client_for(session_factory, user_id="u-a", tenant_id="firm-a") as client:
@@ -544,7 +544,9 @@ def test_csv_import_partial_failure_reports_row_and_continues(session_factory):
     assert "asset_class" in failed_item["error"]
 
 
-def test_csv_import_ignores_tenant_id_column_spoofing_attempt(session_factory):
+def test_csv_import_rejects_tenant_id_column_spoofing_attempt(session_factory):
+    """H285-12: eine unbekannte Spalte wird nicht mehr still verworfen, sondern
+    die Datei wird abgelehnt -- auch ``tenant_id`` (nie uebernommen)."""
     _seed_tenants(session_factory, ["firm-a", "firm-b"])
     csv_bytes = (
         "product_name,product_type,asset_class,currency,tenant_id,suitability_profile_from,suitability_profile_to\n"
@@ -556,12 +558,14 @@ def test_csv_import_ignores_tenant_id_column_spoofing_attempt(session_factory):
                 "/products/import/csv",
                 files={"file": ("funds.csv", csv_bytes, "text/csv")},
             )
-            assert resp.status_code == 201, resp.text
             listed = client.get("/products").json()
     finally:
         app.dependency_overrides.clear()
-    product = next(p for p in listed if p["product_name"] == "Gespoofter Fonds")
-    assert product["tenant_id"] == "firm-a"
+    assert resp.status_code == 422, resp.text
+    assert "unbekannte Spalten: «tenant_id»" in resp.json()["detail"]
+    assert not [p for p in listed if p["product_name"] == "Gespoofter Fonds"]
+    with session_factory() as s:
+        assert s.query(Product).filter(Product.tenant_id == "firm-b").count() == 0
 
 
 def test_csv_import_rejects_too_many_rows(session_factory):
@@ -665,7 +669,14 @@ def test_csv_template_download_has_expected_headers(session_factory):
         "suitability_prohibited,suitability_requires_appropriateness,"
         "suitability_requires_override,suitability_max_position_bps,"
         # ESG-PREMIUM-CRITERIA-001: ESG-Kriterien-Daten am Ende angehaengt.
-        "esg_score_x10,climate_benchmark,theme_tags"
+        "esg_score_x10,climate_benchmark,theme_tags,"
+        # AUDIT-2026-11 P1 (PO-6, L1): Produkt-Stammdaten am Ende angehaengt.
+        "domicile,is_hedged,hedge_currency,ter_source,ter_as_of,"
+        "retrocession_bps,retrocession_source,is_house_product,"
+        "distribution_policy,valor,minimum_investment_minor_units,"
+        # Owner-Anforderung P1: eigene Fonds, Bewertung, Liquiditaetsrhythmus.
+        "listing_status,internal_product_id,price_source,nav_frequency,nav_as_of,"
+        "redemption_period_days,notice_period_days,has_gating,gating_terms"
     )
 
 

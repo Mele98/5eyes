@@ -73,7 +73,7 @@ def _login_as(role: str):
     app.dependency_overrides[get_current_user] = lambda: _user(role)
 
 
-_PUT_PAYLOAD = {"rates": [{"currency": "EUR", "rate": 0.95}]}
+_PUT_PAYLOAD = {"rates": [{"currency": "EUR", "rate": 0.95, "confirm_current": True}]}  # N-909-11: Wert = Ersatzkurs -> ausdruecklich geprueft
 
 
 # ---------------------------------------------------------------------------
@@ -171,13 +171,18 @@ def test_super_admin_still_allowed_to_refresh_now_when_strict_tenant_isolation(c
     assert resp.status_code == 200, resp.text
 
 
-def test_portfolio_management_still_allowed_to_refresh_now_when_strict_tenant_isolation(client, monkeypatch):
+def test_portfolio_management_never_triggers_global_refresh_now(client, monkeypatch):
+    """H-212 C-H212-956-02: globale Ops-Trigger nie fuer Portfolio Management
+    (firmengebundene Rolle, mandantenuebergreifende Wirkung) -- auch nicht im
+    Mehrfirmenbetrieb; dort bleibt der Plattformbetreiber zustaendig."""
     from config import settings
     monkeypatch.setattr(settings, "strict_tenant_isolation", True)
     _patch_refresh(monkeypatch)
     _login_as("portfolio_management")
     resp = client.post("/admin/system/fx-rates/refresh-now")
-    assert resp.status_code == 200, resp.text
+    assert resp.status_code == 403, resp.text
+    _login_as("super_admin")
+    assert client.post("/admin/system/fx-rates/refresh-now").status_code == 200
 
 
 def test_admin_still_allowed_to_refresh_now_on_tier1_default(client, monkeypatch):
