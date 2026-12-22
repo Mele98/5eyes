@@ -45,7 +45,8 @@ from test_optimizer_shadow_mode import _seed_realistic_mandate, session_factory 
 MONOLITH = BACKEND_ROOT.parent / "ares-desktop" / "frontend" / "ares.html"
 HORIZON = 12
 AUTO_GROSS = 80_000_00
-AUTO_NET = AUTO_GROSS - 8_000_00  # 10 % Default-Kapitalbezugssteuer
+# H301-01: ohne Steuerangabe kein Abzug (vorher 10 % Default -> 72'000).
+AUTO_NET = AUTO_GROSS
 LINKED_AMOUNT = 45_000_00
 OTHER_INFLOW = 30_000_00
 
@@ -155,6 +156,9 @@ def test_auto_payout_is_own_component_and_linked_counts_once(api, session_factor
 
     payout = by_year[start + 1]
     assert payout["pension_payout_rappen"] == AUTO_NET
+    # H301-01: die API weist die fehlende Steuerangabe aus (IST-Projektion liest dasselbe Feld).
+    auto = [t for t in body["pension_transfers"] if t["origin"] == "auto" and t["year"] == start + 1]
+    assert [(t["tax_source"], t["lumpsum_tax_rappen"]) for t in auto] == [("nicht_beruecksichtigt", 0)]
     assert payout["capital_inflow_rappen"] == 0
     assert payout["income_rappen"] == payout["recurring_income_rappen"] + AUTO_NET
 

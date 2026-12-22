@@ -102,11 +102,12 @@ def test_recorded_net_above_projection_books_explicit_positive_adjustment():
 
 
 def test_recorded_net_below_projection_separates_inferred_tax_and_adjustment():
-    # Default 10 % auf 100'000 = 10'000 abgeleitete Steuer; Luecke 13'000.
-    row = _row([_position()], [_linked(amount_rappen=8_700_000)])
+    # Erfasster Satz 10 % auf 100'000 = 10'000 abgeleitete Steuer; Luecke 13'000.
+    # (H301-01: vorher derselbe Fall ueber den Default; ohne Angabe gibt es keinen.)
+    row = _row([_position(pension_lumpsum_tax_bps=1000)], [_linked(amount_rappen=8_700_000)])
     assert row.net_advisory_inflow_rappen == 8_700_000
     assert row.lumpsum_tax_rappen == 1_000_000
-    assert row.tax_provenance == "inferred" and row.tax_source == "default"
+    assert row.tax_provenance == "inferred" and row.tax_source == "erfasst_satz"
     assert row.valuation_adjustment_rappen == -300_000
     assert _identities_hold(row)
 
@@ -130,9 +131,11 @@ def test_auto_payout_provenance_observed_vs_inferred():
     assert observed.tax_provenance == "observed" and observed.valuation_adjustment_rappen == 0
     rate = _row([_position(pension_lumpsum_tax_bps=500)], [])
     assert rate.tax_provenance == "inferred" and rate.tax_source == "erfasst_satz"
-    default = _row([_position()], [])
-    assert default.tax_provenance == "inferred" and default.tax_source == "default"
-    assert all(_identities_hold(r) for r in (observed, rate, default))
+    # H301-01: ohne Angabe keine Steuerevidenz, kein Abzug (vorher "default"/inferred).
+    missing = _row([_position()], [])
+    assert missing.tax_provenance == "unavailable" and missing.tax_source == "nicht_beruecksichtigt"
+    assert missing.lumpsum_tax_rappen == 0
+    assert all(_identities_hold(r) for r in (observed, rate, missing))
 
 
 def test_row_rejects_unnamed_source_delta():
@@ -148,7 +151,7 @@ def test_row_rejects_unnamed_source_delta():
 
 
 def test_unavailable_tax_must_be_zero_and_auto_rows_carry_no_adjustment():
-    auto = _row([_position()], [])
+    auto = _row([_position(pension_lumpsum_tax_bps=1000)], [])  # H301-01: Steuer > 0 erfasst
     with pytest.raises(ValueError):
         PensionTransferRow(**{**auto.identity(), "within_horizon": True, "tax_provenance": "unavailable"})
     with pytest.raises(PensionTransferLedgerError):

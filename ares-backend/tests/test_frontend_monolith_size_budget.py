@@ -271,6 +271,10 @@ gekuerzt, Fix passt ins Budget; beide auf den gemessenen Stand gesenkt (4933/287
 16612/912600).
 H300-02 (Police bis Ablaufwert wie Ledger): Kommentare in ``ares-main-09.js`` gekuerzt,
 auf den gemessenen Stand gesenkt (4926/287707).
+H301-01 (Kapitalbezugssteuer nur als Kundeneingabe): Default-Spiegel
+``pensionLumpsumTaxDefaultBps`` entfernt, Kommentar in ``ares-main-12.js`` gekuerzt;
+Monolith und Teile 09/10/12 auf den gemessenen Stand gesenkt (3703/340917,
+4920/287397, 195/10127, 16609/912443).
 """
 from __future__ import annotations
 
@@ -281,7 +285,7 @@ MONOLITH = REPO_ROOT / "ares-desktop" / "frontend" / "ares.html"
 
 MONOLITH_MAX_LINES = 3703
 TOLERANCE_LINES = 0
-MONOLITH_MAX_BYTES = 340939
+MONOLITH_MAX_BYTES = 340917
 TOLERANCE_BYTES = 0
 
 # Ausgelagerte Teile: Dateiname -> (max. Zeilen, max. Bytes LF-normalisiert).
@@ -296,10 +300,10 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-06.js": (14, 1152),
     "ares-main-07.js": (96, 7330),
     "ares-main-08.js": (165, 10161),
-    "ares-main-09.js": (4926, 287707),
-    "ares-main-10.js": (197, 10354),
+    "ares-main-09.js": (4920, 287397),
+    "ares-main-10.js": (195, 10127),
     "ares-main-11.js": (29, 1531),
-    "ares-main-12.js": (16612, 912600),
+    "ares-main-12.js": (16609, 912443),
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
     "aa-chart.js": (316, 20541),

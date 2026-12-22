@@ -2550,9 +2550,9 @@ body{font-family:var(--f-s);}</style>
   </div>
   <div class="frow">
     <div class="fg"><label class="fl">Kapitalbezugssteuer <span class="ccy">CHF</span></label><input class="fi" id="maw-pension-tax-chf" type="number" min="0" placeholder="aus dem Steuerrechner des Kantons"></div>
-    <div class="fg"><label class="fl">oder Satz %</label><input class="fi" id="maw-pension-tax-pct" type="number" min="0" max="50" step="0.01" placeholder="Default 10 (defensiv)"></div>
+    <div class="fg"><label class="fl">oder Satz %</label><input class="fi" id="maw-pension-tax-pct" type="number" min="0" max="50" step="0.01" placeholder="leer = nicht berücksichtigt"></div>
   </div>
-  <div style="font-size:12px;color:var(--n5);line-height:1.4;margin:-2px 0 6px">Kapitalbezugssteuer aus dem Steuerrechner des Kantons erfassen (CHF-Betrag hat Vorrang vor dem Satz). Leer = defensiv 10 % (3a, Freizügigkeit, BVG-Kapital); 3b-Policen 0 %.</div>
+  <div style="font-size:12px;color:var(--n5);line-height:1.4;margin:-2px 0 6px">Kapitalbezugssteuer aus dem Steuerrechner des Kantons erfassen (CHF-Betrag hat Vorrang vor dem Satz). Leer = nicht berücksichtigt (kein Abzug).</div>
   <div class="frow" id="maw-pension-police-row" style="display:none">
     <div class="fg"><label class="fl">Garantierter Ablaufwert (<span class="ccy">CHF</span>)</label><input class="fi" id="maw-pension-maturity-value" type="number" placeholder="80000"></div>
     <div class="fg"><label class="fl">Fälligkeit</label><input class="fi" id="maw-pension-maturity-date" type="date"></div>
