@@ -526,11 +526,12 @@ def test_linked_full_payout_books_recorded_net_and_discloses_implicit_tax():
 
 
 def test_linked_payout_within_five_percent_gives_no_hint():
-    position = _position()  # Konto 0 %, Default-Steuer 10 % -> erwartet 9'000'000
+    # H301-01: Steuer als Kundeneingabe (10 %); ohne Angabe gaebe es keinen Default mehr.
+    position = _position(pension_lumpsum_tax_bps=1000)  # Konto 0 %, Steuer 10 % -> erwartet 9'000'000
     projection = _project([position], [_linked(expected_year=2028, amount_rappen=8_700_000)])
     assert not any("weicht" in note or "höher als" in note for note in projection.notes)
     (row,) = projection.ledger.rows
-    # Default-Steuer 10 % auf 10'000'000 = 1'000'000 (abgeleitet), Rest -300'000
+    # Erfasster Satz 10 % auf 10'000'000 = 1'000'000 (abgeleitet), Rest -300'000
     # ist Bewertungsanpassung -- nicht pauschal "Steuer".
     assert row.net_advisory_inflow_rappen == 8_700_000 and row.lumpsum_tax_rappen == 1_000_000
     assert row.tax_provenance == "inferred" and row.valuation_adjustment_rappen == -300_000

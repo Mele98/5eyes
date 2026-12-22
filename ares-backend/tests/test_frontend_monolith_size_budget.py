@@ -397,6 +397,10 @@ auf den gemessenen Stand gesenkt (4926/287707).
 Integration tester/2026-12-22b (H-303): auf der Integration gemessen, alle gesenkt:
 Monolith 3676/338322, ares-main-09.js 4895/286321, ares-main-12.js 16258/895045,
 ist-projection-gate.js 240/13137.
+H301-01 (Kapitalbezugssteuer nur als Kundeneingabe): Default-Spiegel
+``pensionLumpsumTaxDefaultBps`` entfernt, Kommentar in ``ares-main-12.js`` gekuerzt;
+Monolith und Teile 09/10/12 auf den gemessenen Stand gesenkt (3703/340917,
+4920/287397, 195/10127, 16609/912443).
 """
 from __future__ import annotations
 

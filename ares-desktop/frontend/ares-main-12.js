@@ -14025,12 +14025,9 @@ function refreshBaselineChartFromClientDataForced(){
   normalizeProjectionChartsPresentation();
   renderCurrentWealthOnlyProjectionSummary(totalProjection);
 }
-// CASHFLOW-TAB-PENSION-PAYOUTS-001 (2026-10-21): automatische Vorsorgebezuege
-// (Saeule 3a, Freizuegigkeit, Policen) werden in der Engine beim Bezug genau
-// einmal freies Vermoegen (PensionTransferLedgerV1). Diese Zeilen kommen 1:1
-// aus /cashflow-projection (pension_payout_rappen + pension_transfers) --
-// keine eigene Rechnung im Frontend. Verknuepfte Bezuege stehen bereits als
-// erfasster Vermoegenszufluss oben und erscheinen hier nicht doppelt.
+// CASHFLOW-TAB-PENSION-PAYOUTS-001: automatische Vorsorgebezuege (3a, FZ, Policen)
+// 1:1 aus /cashflow-projection (pension_payout_rappen + pension_transfers, Ledger),
+// keine eigene Rechnung. Verknuepfte Bezuege stehen oben als Zufluss (nicht doppelt).
 function renderPensionPayoutRows(data){
   var host=document.getElementById('pension-payout-rows');
   if(!host)return;
@@ -14039,7 +14036,7 @@ function renderPensionPayoutRows(data){
   var transfers=data&&Array.isArray(data.pension_transfers)?data.pension_transfers:[];
   var rows=years.filter(function(row){return row&&Number(row.pension_payout_rappen||0)>0;});
   if(!rows.length){host.style.display='none';host.innerHTML='';return;}
-  // G7 N4: Projektionszeilen in amount_currency der Projektion, Ledger-Zeilen in t.currency.
+  // G7 N4: Projektion in amount_currency, Ledger in t.currency.
   var fmtR=function(r,c){return formatRappen(Number(r||0),arguments.length>1?c:ccyOf(data&&data.amount_currency));};
   host.innerHTML=rows.map(function(row){
     var yr=Number(row.year||0);
@@ -14047,7 +14044,7 @@ function renderPensionPayoutRows(data){
     var names=sources.map(function(t){return String(t.source_label||t.pension_type||'Vorsorge');}).join(', ');
     var tip=sources.map(function(t){
       return String(t.source_label||'Vorsorge')+': brutto '+fmtR(t.gross_withdrawal_rappen,t.currency)
-        +' − Kapitalbezugssteuer '+fmtR(t.lumpsum_tax_rappen,t.currency)+' = netto '+fmtR(t.net_advisory_inflow_rappen,t.currency);
+        +(t.tax_source==='nicht_beruecksichtigt'?', Steuer nicht berücksichtigt':' − Kapitalbezugssteuer '+fmtR(t.lumpsum_tax_rappen,t.currency))+' = netto '+fmtR(t.net_advisory_inflow_rappen,t.currency);
     }).join(' · ');
     return '<div class="cf-row cf-derived cf-pension-payout" style="opacity:0.9" title="'+escapeHtml((tip?tip+' — ':'')+'Automatisch aus der Vorsorge-Position abgeleitet, Betrag in der Vorsorge-Position bearbeiten.')+'">'+
       '<div class="cfn"><div class="cfna">Vorsorgebezug (automatisch, netto) <span style="font-size:12px;background:rgba(201,168,76,0.18);color:var(--g4);border-radius:3px;padding:1px 4px;margin-left:4px;letter-spacing:0.04em;vertical-align:middle">⚙ AUTO</span></div>'+
