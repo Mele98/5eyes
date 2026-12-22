@@ -333,7 +333,11 @@ GOLDEN_SORTED_TABLES_SHA256 = "5c769a82622836c612237d06743ad813177ea0059ff1bc68e
 # H300-01: CashflowProjectionResponse + valuation_date/first_year_months
 # (optional, Default None/12); kein bestehendes Feld geaendert (Feld-Diff
 # api/openapi.json: 16 hinzugefuegte, 0 entfernte Zeilen, export_openapi.py).
-GOLDEN_OPENAPI_SHA256 = "828c1f5b0724a3faef99ca02badfa49e31ddf589766e66d63c8622c69c273888"
+# H301-02 (Codex H-301): MonteCarloGoalSummaryResponse-Kennzahlen optional (None = nicht
+# bewertet), GoalAnalysisResponse.projected_value_rappen/achievement_score optional, neu
+# evaluation_status/not_evaluated_reason in beiden; kein Pfad geaendert (Feld-Diff
+# api/openapi.json, export_openapi.py; TS-Typen per gen-api-types).
+GOLDEN_OPENAPI_SHA256 = "322b138782526d3b79a01f4b8d9329e134cf16c5d1db599bfb762151ed827b8d"
 
 _PROBE = """
 import hashlib, json

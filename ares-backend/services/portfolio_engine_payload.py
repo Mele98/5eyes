@@ -132,9 +132,15 @@ from models.wealth import Goal
 from services.calendar_horizon import calendar_years_until
 from services.cashflow_timeline import future_value_with_cashflow_series, normalize_frequency
 from services.goal_success_status import (
+    GOAL_EVALUATED,
+    GOAL_METRIC_FIELDS,
+    GOAL_NOT_EVALUATED,
+    NOT_EVALUATED_DUE_AFTER_PATH_END,
     SUCCESS_SOURCE_OPTIMIZER,
     SUCCESS_SOURCE_SIMULATION,
     canonical_success_by_goal,
+    not_evaluated_note,
+    summary_is_not_evaluated,
 )
 
 logger = logging.getLogger(__name__)
@@ -321,6 +327,8 @@ def _build_mandate_score(goal_analysis: list[dict]) -> dict:
     # weighted: weight_bps ist bereits hardness-adjustiert (_goal_weight()).
     weighted_sum = 0.0
     weight_sum = 0.0
+    # H301-02: nicht bewertete Ziele (achievement_score None) zaehlen nicht als 0.
+    goal_analysis = [item for item in goal_analysis if item.get("evaluation_status") != GOAL_NOT_EVALUATED]
     for item in goal_analysis:
         score = float(item.get("achievement_score") or 0)
         effective_weight = max(0, int(item.get("weight_bps") or 0))
@@ -741,7 +749,20 @@ def _merge_goal_analysis_with_monte_carlo(
     for item in goal_analysis:
         summary = summaries.get(item.get("goal_id"))
         row = dict(item)
-        if summary:
+        # H301-02: nicht bewertet (auch Altbestand ohne Status mit Faelligkeit
+        # hinter dem Pfadende) -> Kennzahlen None, nie 0 %/100 % als Ersatz.
+        not_evaluated = bool(summary) and summary_is_not_evaluated(summary, item, monte_carlo)
+        if not_evaluated:
+            row.update({name: None for name in GOAL_METRIC_FIELDS if name not in ("score", "projected_value_p25_rappen")})
+            row.update({
+                "achievement_score": None,
+                "projected_value_rappen": None,
+                "evaluation_note": summary.get("evaluation_note") or not_evaluated_note(
+                    monte_carlo["start_year"], monte_carlo["horizon_years"]),
+                "evaluation_status": GOAL_NOT_EVALUATED,
+                "not_evaluated_reason": summary.get("not_evaluated_reason") or NOT_EVALUATED_DUE_AFTER_PATH_END,
+            })
+        elif summary:
             row.update({
                 "achievement_score": int(summary.get("score", item.get("achievement_score") or 0)),
                 "success_rate_pct": int(summary.get("success_rate_pct") or 0),
@@ -754,10 +775,12 @@ def _merge_goal_analysis_with_monte_carlo(
                 "projected_value_p90_rappen": int(summary.get("projected_value_p90_rappen") or 0),
                 "projected_value_rappen": int(summary.get("projected_value_p50_rappen") or item.get("projected_value_rappen") or 0),
                 "evaluation_note": summary.get("evaluation_note") or item.get("evaluation_note"),
+                "evaluation_status": GOAL_EVALUATED,
+                "not_evaluated_reason": None,
             })
-        probability = canonical.get(str(item.get("goal_id") or ""))
+        probability = None if not_evaluated else canonical.get(str(item.get("goal_id") or ""))
         source = SUCCESS_SOURCE_OPTIMIZER
-        if probability is None and summary:
+        if probability is None and summary and not not_evaluated:
             probability = max(0.0, min(1.0, float(summary.get("success_rate_pct") or 0) / 100.0))
             source = SUCCESS_SOURCE_SIMULATION
         if probability is not None:

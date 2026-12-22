@@ -265,6 +265,9 @@ beim Einfuehren, Toleranz 0).
 H-226 B3c v2: Inline-Handler als ``x-<ereignis>``-Attribute (Verteiler
 ``ares-actions.js``), Intro-Stile als Teil ``intro-screen.css`` (62/6839).
 Monolith gesenkt auf 3703/340939; alle geschrumpften Teile auf den neuen Stand gesenkt.
+
+H301-02 (Ziel nach Pfadende nicht bewertet): Anzeige in ``ares-main-09.js`` kompakt,
+Kommentare gekuerzt; Teil auf den gemessenen Stand gesenkt (4932/287752).
 """
 from __future__ import annotations
 
@@ -290,7 +293,7 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-06.js": (14, 1152),
     "ares-main-07.js": (96, 7330),
     "ares-main-08.js": (165, 10161),
-    "ares-main-09.js": (4936, 287891),  # H300-01 gemessen
+    "ares-main-09.js": (4932, 287752),  # H301-02 gemessen
     "ares-main-10.js": (197, 10354),
     "ares-main-11.js": (29, 1531),
     "ares-main-12.js": (16604, 912164),  # H300-01 gemessen

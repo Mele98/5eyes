@@ -10575,8 +10575,15 @@
       "GoalAnalysisResponse": {
         "properties": {
           "achievement_score": {
-            "title": "Achievement Score",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Achievement Score"
           },
           "evaluation_note": {
             "anyOf": [
@@ -10588,6 +10595,17 @@
               }
             ],
             "title": "Evaluation Note"
+          },
+          "evaluation_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evaluation Status"
           },
           "frequency": {
             "anyOf": [
@@ -10671,6 +10689,17 @@
             ],
             "title": "Median Achievement Pct"
           },
+          "not_evaluated_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Not Evaluated Reason"
+          },
           "path_success_rate_pct": {
             "anyOf": [
               {
@@ -10727,8 +10756,15 @@
             "title": "Projected Value P90 Rappen"
           },
           "projected_value_rappen": {
-            "title": "Projected Value Rappen",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Projected Value Rappen"
           },
           "rank": {
             "title": "Rank",
@@ -10920,8 +10956,6 @@
           "rank",
           "weight_bps",
           "target_amount_rappen",
-          "projected_value_rappen",
-          "achievement_score",
           "status"
         ],
         "title": "GoalAnalysisResponse",
@@ -15611,9 +15645,27 @@
             ],
             "title": "Evaluation Note"
           },
+          "evaluation_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evaluation Status"
+          },
           "funded_ratio_p50": {
-            "title": "Funded Ratio P50",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Funded Ratio P50"
           },
           "goal_id": {
             "title": "Goal Id",
@@ -15624,32 +15676,92 @@
             "type": "string"
           },
           "median_achievement_pct": {
-            "title": "Median Achievement Pct",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Achievement Pct"
+          },
+          "not_evaluated_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Not Evaluated Reason"
           },
           "pessimistic_shortfall_rappen": {
-            "title": "Pessimistic Shortfall Rappen",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pessimistic Shortfall Rappen"
           },
           "projected_value_p10_rappen": {
-            "title": "Projected Value P10 Rappen",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Projected Value P10 Rappen"
           },
           "projected_value_p50_rappen": {
-            "title": "Projected Value P50 Rappen",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Projected Value P50 Rappen"
           },
           "projected_value_p90_rappen": {
-            "title": "Projected Value P90 Rappen",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Projected Value P90 Rappen"
           },
           "score": {
-            "title": "Score",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
           },
           "success_rate_pct": {
-            "title": "Success Rate Pct",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Success Rate Pct"
           },
           "years": {
             "title": "Years",
@@ -15659,15 +15771,7 @@
         "required": [
           "goal_id",
           "label",
-          "years",
-          "success_rate_pct",
-          "funded_ratio_p50",
-          "median_achievement_pct",
-          "pessimistic_shortfall_rappen",
-          "projected_value_p10_rappen",
-          "projected_value_p50_rappen",
-          "projected_value_p90_rappen",
-          "score"
+          "years"
         ],
         "title": "MonteCarloGoalSummaryResponse",
         "type": "object"

@@ -258,7 +258,8 @@ function GoalRow({ g }: { g: GoalEntry }) {
         )}
       </td>
       <td className="py-4 text-right align-top font-mono text-ink">
-        {formatBpsAsPct(g.probability_bps)}
+        {/* H301-02: ausserhalb Horizont = nicht bewertet, nie 0 %. */}
+        {g.outside_simulation_horizon ? 'nicht bewertet' : formatBpsAsPct(g.probability_bps)}
       </td>
     </tr>
   );

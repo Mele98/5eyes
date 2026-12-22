@@ -10718,9 +10718,11 @@ export interface components {
         /** GoalAnalysisResponse */
         GoalAnalysisResponse: {
             /** Achievement Score */
-            achievement_score: number;
+            achievement_score?: number | null;
             /** Evaluation Note */
             evaluation_note?: string | null;
+            /** Evaluation Status */
+            evaluation_status?: string | null;
             /** Frequency */
             frequency?: string | null;
             /** Funded Ratio P50 */
@@ -10741,6 +10743,8 @@ export interface components {
             label: string;
             /** Median Achievement Pct */
             median_achievement_pct?: number | null;
+            /** Not Evaluated Reason */
+            not_evaluated_reason?: string | null;
             /** Path Success Rate Pct */
             path_success_rate_pct?: number | null;
             /** Pessimistic Shortfall Rappen */
@@ -10752,7 +10756,7 @@ export interface components {
             /** Projected Value P90 Rappen */
             projected_value_p90_rappen?: number | null;
             /** Projected Value Rappen */
-            projected_value_rappen: number;
+            projected_value_rappen?: number | null;
             /** Rank */
             rank: number;
             /** Start Date */
@@ -12257,26 +12261,30 @@ export interface components {
         MonteCarloGoalSummaryResponse: {
             /** Evaluation Note */
             evaluation_note?: string | null;
+            /** Evaluation Status */
+            evaluation_status?: string | null;
             /** Funded Ratio P50 */
-            funded_ratio_p50: number;
+            funded_ratio_p50?: number | null;
             /** Goal Id */
             goal_id: string;
             /** Label */
             label: string;
             /** Median Achievement Pct */
-            median_achievement_pct: number;
+            median_achievement_pct?: number | null;
+            /** Not Evaluated Reason */
+            not_evaluated_reason?: string | null;
             /** Pessimistic Shortfall Rappen */
-            pessimistic_shortfall_rappen: number;
+            pessimistic_shortfall_rappen?: number | null;
             /** Projected Value P10 Rappen */
-            projected_value_p10_rappen: number;
+            projected_value_p10_rappen?: number | null;
             /** Projected Value P50 Rappen */
-            projected_value_p50_rappen: number;
+            projected_value_p50_rappen?: number | null;
             /** Projected Value P90 Rappen */
-            projected_value_p90_rappen: number;
+            projected_value_p90_rappen?: number | null;
             /** Score */
-            score: number;
+            score?: number | null;
             /** Success Rate Pct */
-            success_rate_pct: number;
+            success_rate_pct?: number | null;
             /** Years */
             years: number;
         };

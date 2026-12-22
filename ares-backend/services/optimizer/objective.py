@@ -823,6 +823,9 @@ def certify_success_indicator(
         # der Gewinn, nicht die Zahl -- 0 ist eine durch die Offenlegung
         # getragene Konvention, keine Messung. Der eigene Status verhindert,
         # dass ein Konsument daraus "nicht erreichbar" liest.
+        # H301-02 (Codex H-301): der MC-Kanal meldet diesen Zustand inzwischen
+        # als "not_evaluated" ohne Zahl; Konsumenten (canonical_success_by_goal,
+        # Bericht) lesen die 0 dieser Zeile deshalb nicht als Erfolgs-Wkt.
         probability = 0.0
         lower_bound = 0.0
         status = "ausserhalb_horizont"
