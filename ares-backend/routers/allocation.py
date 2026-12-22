@@ -52,7 +52,8 @@ from services.auth import (
 )
 from services.audit import gate_block_audit, log, release_block_audit
 from services.recommendation_release_gate import (
-    CHANNEL_CLIENT_PDF, KYC_DRAFT_NOTICE, assert_kyc_review_release_eligible, kyc_release_is_draft,
+    CHANNEL_CLIENT_PDF, KYC_DRAFT_NOTICE, assert_client_output_product_release, assert_kyc_review_release_eligible,
+    kyc_release_is_draft,
 )
 from services.optimizer_policy_lifecycle import (
     REASON_CODE_HOUSE_MATRIX_INCOMPLETE,
@@ -1604,6 +1605,15 @@ def get_advisory_report(
             field_name="client_report_blocked", set_tenant_context=set_tenant_context,
         ),
     )
+    # Codex H-297b F1: dasselbe Produktfreigabe-Vorgate wie die Kunden-PDFs.
+    assert_client_output_product_release(
+        db, mandate, channel=CHANNEL_CLIENT_PDF,
+        audit=gate_block_audit(
+            db, user=current_user, mandate=mandate, ip_address=None,
+            table_name="product_eligibility_rules", field_name="product_data_reapproval_blocked",
+            set_tenant_context=set_tenant_context,
+        ),
+    )
     report = cached_compute_advisory_report(db, mandate, advisor=current_user)
     # N-897-12: ohne jede KYC-Bestaetigung als Entwurf vor Vertragsabschluss.
     if isinstance(report, dict):
@@ -1628,6 +1638,16 @@ def get_advisory_report(
             "allocation_publication": publication,
             "allocation_draft_notice": None if published else ALLOCATION_DRAFT_NOTICE,
         }
+    # Codex H-297 C297-01 (c): Gate und ausgegebene Werte aus derselben
+    # freigegebenen Produktdaten-Version -- nach dem Lesen erneut pruefen.
+    assert_client_output_product_release(
+        db, mandate, channel=CHANNEL_CLIENT_PDF,
+        audit=gate_block_audit(
+            db, user=current_user, mandate=mandate, ip_address=None,
+            table_name="product_eligibility_rules", field_name="product_data_reapproval_blocked",
+            set_tenant_context=set_tenant_context,
+        ),
+    )
     return report
 
 

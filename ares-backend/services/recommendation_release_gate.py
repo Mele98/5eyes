@@ -250,6 +250,35 @@ def _evidence_run_ids(db: Session, mandate: Any, allocation: Any, run: Any) -> l
     return [str(row[0]) for row in rows]
 
 
+PRODUCT_DATA_LOCK_PREFIX = "ares-product-data:"
+
+
+def _sqlite_read_snapshot(db: Session):
+    """SQLite: oeffnet eine verzoegerte Lesetransaktion, falls keine laeuft, und
+    gibt (rohe Verbindung, Schreibzaehler) zurueck (sonst None). Alle Lesebefehle bis zum
+    Schliessen sehen denselben Stand; pysqlite liest sonst Befehl fuer Befehl
+    im Autocommit. Eine bereits laufende Transaktion (z. B. die Schreibsperre
+    der Finalisierung) bleibt unangetastet."""
+    if db.get_bind().dialect.name != "sqlite":
+        return None
+    db.flush()  # offene ORM-Aenderungen zuerst: dann laeuft bereits eine Schreibtransaktion
+    raw = db.connection().connection.dbapi_connection
+    if raw.in_transaction:
+        return None
+    raw.execute("BEGIN")
+    return raw, raw.total_changes
+
+
+def _close_sqlite_read_snapshot(snapshot) -> None:
+    """Beendet nur die eigene, reine Lesetransaktion; hat jemand darin
+    geschrieben (z. B. das Sperr-Audit committet selbst), bleibt sie stehen."""
+    if snapshot is None:
+        return
+    raw, changes = snapshot
+    if raw.in_transaction and raw.total_changes == changes:
+        raw.rollback()
+
+
 PRODUCT_DATA_REAPPROVAL_MESSAGE = (
     "Wesentliche Produktdaten wurden geändert und sind noch nicht erneut freigegeben "
     "(Vier-Augen-Freigabe der Eignungsregel ausstehend). Bitte die Freigabe einholen "
@@ -269,6 +298,11 @@ def _assert_product_data_release(db: Session, mandate: Any, run_ids: list[str], 
     sperrt deshalb jurisdiktionsunabhaengig (kein eigener Jurisdiktions-
     Fallback neben resolve_pack).
 
+    Codex H-297 C297-01: massgebend ist zuerst der Pruefstatus AM Produkt
+    (offene wesentliche Version, ``products.product_data_version`` <>
+    ``product_data_approved_version``) -- er sperrt auch bei Zulassung nur
+    ueber eine Selektor-/Gruppenregel.
+
     PostgreSQL: die Produktzeilen werden bis zum Ende der Kanal-Transaktion
     geteilt gesperrt; eine gleichzeitige Produktdatenaenderung (Zeilensperre
     ``FOR UPDATE``) wartet, bis der Kanal abgeschlossen ist, und ein Kanal
@@ -281,9 +315,32 @@ def _assert_product_data_release(db: Session, mandate: Any, run_ids: list[str], 
     }
     products_of_runs = "SELECT rp.product_id FROM recommendation_positions rp WHERE rp.run_id IN :run_ids"
     if str(db.get_bind().dialect.name).startswith("postgresql"):
+        # Codex H-297b F5: geteilte Transaktions-Advisory-Sperre je Produkt
+        # (die Aenderung nimmt sie exklusiv, routers/review.py::
+        # _lock_product_for_change). Sie wirkt auch fuer Plattformprodukte
+        # (tenant_id NULL): deren Zeilen darf eine Tenant-Sitzung unter RLS
+        # nicht sperren, FOR SHARE trifft sie dort nicht.
+        for (product_id,) in db.execute(text(
+            f"SELECT DISTINCT p.product_id FROM ({products_of_runs}) p ORDER BY p.product_id"
+        ).bindparams(bindparam("run_ids", expanding=True)), {"run_ids": params["run_ids"]}).all():
+            db.execute(text("SELECT pg_advisory_xact_lock_shared(hashtextextended(:key, 0))"),
+                       {"key": f"{PRODUCT_DATA_LOCK_PREFIX}{product_id}"})
         db.execute(text(
             f"SELECT p.id FROM products p WHERE p.id IN ({products_of_runs}) ORDER BY p.id FOR SHARE"
         ).bindparams(bindparam("run_ids", expanding=True)), {"run_ids": params["run_ids"]}).all()
+    # Codex H-297b F5 (SQLite): alle Lesebefehle des Gates (ausgesetzte Regeln,
+    # Aenderung nach der Berechnung) aus EINEM Stand; die Lesetransaktion endet
+    # mit dem Gate (keine Sperre ueber das Rendern hinaus). Zwischen Gate und
+    # finaler Archivablage prueft _archive_final erneut (F2).
+    snapshot = _sqlite_read_snapshot(db)
+    try:
+        _assert_product_data_state(db, params, products_of_runs, run_ids, channel=channel, audit=audit)
+    finally:
+        _close_sqlite_read_snapshot(snapshot)
+
+
+def _assert_product_data_state(db: Session, params: dict, products_of_runs: str, run_ids: list[str], *,
+                               channel: str, audit=None) -> None:
     visible = (
         "(({a}.tenant_scope = 'global' AND {a}.tenant_id IS NULL) "
         "OR ({a}.tenant_scope IN ('global', 'tenant') AND {a}.tenant_id = :tenant))"
@@ -295,8 +352,16 @@ def _assert_product_data_release(db: Session, mandate: Any, run_ids: list[str], 
         f"AND r.product_id IN ({products_of_runs}) "
         f"AND {visible.format(a='r')} AND {visible.format(a='s')} ORDER BY r.product_id"
     ).bindparams(bindparam("run_ids", expanding=True)), params).all()
-    product_ids = [str(row[0]) for row in rows]
+    # Codex H-297 C297-01: offener Pruefstatus AM Produkt (wesentliche Version
+    # nicht freigegeben) -- unabhaengig davon, ob eine exakte Regel existiert.
+    pending = db.execute(text(
+        f"SELECT DISTINCT p.id FROM products p WHERE p.id IN ({products_of_runs}) "
+        "AND COALESCE(p.product_data_version, 0) <> COALESCE(p.product_data_approved_version, 0) "
+        "ORDER BY p.id"
+    ).bindparams(bindparam("run_ids", expanding=True)), params).all()
+    product_ids = sorted({str(row[0]) for row in rows} | {str(row[0]) for row in pending})
     if not product_ids:
+        _assert_runs_calculated_after_product_changes(db, params, visible, channel=channel, audit=audit)
         return
     if audit is not None:
         audit(json.dumps({
@@ -311,6 +376,129 @@ def _assert_product_data_release(db: Session, mandate: Any, run_ids: list[str], 
         f"{_CHANNEL_LABELS.get(channel, 'Freigabe nicht möglich')}: {PRODUCT_DATA_REAPPROVAL_MESSAGE}",
         http_status=409,
         extra={"channel": channel, "product_ids": product_ids},
+    )
+
+
+PRODUCT_DATA_CHANGED_AFTER_CALCULATION_MESSAGE = (
+    "Die Empfehlung wurde vor einer wesentlichen Änderung der Produktdaten berechnet; "
+    "sie zeigt nicht mehr die freigegebenen Produktdaten. Bitte die Empfehlung neu "
+    "berechnen und finalisieren."
+)
+
+
+def _utc_instant(value: Any) -> Optional[datetime]:
+    """ISO-Zeitstempel ('Z' oder '+00:00', mit/ohne Bruchteil) -> UTC; unlesbar -> None."""
+    raw = str(value or "").strip()
+    if not raw:
+        return None
+    if raw[-1] in "Zz":
+        raw = raw[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    return (parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)).astimezone(timezone.utc)
+
+
+def _assert_runs_calculated_after_product_changes(db: Session, params: dict, visible: str, *, channel: str,
+                                                  audit=None) -> None:
+    """Codex H-297b F3 (zu H-291 3.1): ein Lauf, dessen Produktdaten sich NACH
+    seiner Berechnung wesentlich geaendert haben, ist veraltet -- auch wenn die
+    neue Fassung inzwischen freigegeben ist. Sonst ginge der alte Entscheid
+    (berechnet mit den alten Daten) mit den neuen Daten an den Kunden; das ist
+    weder die alte genehmigte Fassung noch eine Sperre.
+
+    Vergleich Lauf <-> heutige Produktdaten ueber die Kette der Eignungsregeln:
+    jede wesentliche Aenderung setzt die freigegebene Regel des Produkts zum
+    Aenderungszeitpunkt aus (``valid_to``); die Folgeregel wird erst spaeter
+    freigegeben (Luecke, services/product_eligibility_governance.py::
+    supersession_chain_violations). Eine gewoehnliche Abloesung endet dagegen
+    genau mit der Freigabe der Folgeregel (``valid_to == approved_at``). Liegt
+    ein solches Aenderungsende nicht vor der Berechnung des Laufs
+    (``recommendation_runs.created_at``; gleicher Zeitpunkt = veraltet,
+    fail-closed), sperrt jeder Kanal typisiert:
+    ``PRODUCT_DATA_CHANGED_AFTER_CALCULATION`` -- Neuberechnung Pflicht.
+
+    Codex H-297 C297-01: zusaetzlich (und auch ohne exakte Regel, z. B. bei
+    Zulassung ueber eine Selektorregel) der Zeitpunkt der letzten wesentlichen
+    Aenderung am Produkt (``products.product_data_changed_at``). Der versiegelte
+    Entscheid selbst wird nicht veraendert: das unveraenderte Archivexemplar
+    bleibt byte-identisch abrufbar (GET .../documents/{id}/pdf); gesperrt ist
+    nur jede NEUE Kundenverwendung (Druck, Signatur, Publikation, Handoff)."""
+    rows = db.execute(text(
+        "SELECT DISTINCT rp.run_id, run.created_at, r.id, r.product_id, r.valid_to "
+        "FROM recommendation_positions rp "
+        "JOIN recommendation_runs run ON run.id = rp.run_id "
+        "JOIN product_eligibility_rules r ON r.product_id = rp.product_id "
+        "JOIN product_eligibility_rule_sets s ON s.id = r.rule_set_id "
+        "WHERE rp.run_id IN :run_ids AND r.status IN ('approved', 'retired') "
+        "AND r.approved_at IS NOT NULL AND r.valid_to IS NOT NULL "
+        f"AND {visible.format(a='r')} AND {visible.format(a='s')}"
+    ).bindparams(bindparam("run_ids", expanding=True)), params).all()
+    stale: dict[str, set] = {}
+    # Codex H-297 C297-01: Zeitpunkt der letzten wesentlichen Aenderung AM
+    # Produkt (auch ohne exakte Regel, z. B. Selektorregel).
+    for run_id, calculated_at, product_id, changed_at in db.execute(text(
+        "SELECT DISTINCT rp.run_id, run.created_at, p.id, p.product_data_changed_at "
+        "FROM recommendation_positions rp "
+        "JOIN recommendation_runs run ON run.id = rp.run_id "
+        "JOIN products p ON p.id = rp.product_id "
+        "WHERE rp.run_id IN :run_ids AND p.product_data_changed_at IS NOT NULL"
+    ).bindparams(bindparam("run_ids", expanding=True)), params).all():
+        changed, calculated = _utc_instant(changed_at), _utc_instant(calculated_at)
+        if changed is None or calculated is None or changed >= calculated:
+            stale.setdefault(str(run_id), set()).add(str(product_id))
+    successor_starts: dict[str, set] = {}
+    for supersedes_id, approved_at in db.execute(text(
+        "SELECT n.supersedes_id, n.approved_at FROM product_eligibility_rules n "
+        "WHERE n.supersedes_id IN :rule_ids AND n.approved_at IS NOT NULL "
+        "AND n.status IN ('approved', 'retired')"
+    ).bindparams(bindparam("rule_ids", expanding=True)), {"rule_ids": sorted({str(r[2]) for r in rows} or {""})}).all():
+        successor_starts.setdefault(str(supersedes_id), set()).add(_utc_instant(approved_at))
+    for run_id, calculated_at, rule_id, product_id, valid_to in rows:
+        ended = _utc_instant(valid_to)
+        calculated = _utc_instant(calculated_at)
+        if ended is not None and ended in successor_starts.get(str(rule_id), set()):
+            continue  # gewoehnliche Abloesung, keine Datenaenderung
+        if ended is None or calculated is None or ended >= calculated:
+            stale.setdefault(str(run_id), set()).add(str(product_id))
+    if not stale:
+        return
+    product_ids = sorted(set().union(*stale.values()))
+    if audit is not None:
+        audit(json.dumps({
+            "event": "product_data_changed_after_calculation",
+            "code": ReasonCode.PRODUCT_DATA_CHANGED_AFTER_CALCULATION.value,
+            "channel": channel, "run_ids": sorted(stale), "product_ids": product_ids,
+        }, sort_keys=True), {
+            "decision_id": sorted(stale)[0], "audit_table": "product_eligibility_rules",
+            "audit_field": "product_data_changed_after_calculation",
+        })
+    raise DomainError(
+        ReasonCode.PRODUCT_DATA_CHANGED_AFTER_CALCULATION,
+        f"{_CHANNEL_LABELS.get(channel, 'Freigabe nicht möglich')}: {PRODUCT_DATA_CHANGED_AFTER_CALCULATION_MESSAGE}",
+        http_status=409,
+        extra={"channel": channel, "run_ids": sorted(stale), "product_ids": product_ids},
+    )
+
+
+def assert_client_output_product_release(db: Session, mandate: Any, *, channel: str, audit=None) -> None:
+    """Codex H-297b F1/F2 (zu H-291 3.1): das EINE Vorgate der Produktfreigabe
+    fuer jede kundenwirksame Ausgabe ausserhalb des zentralen Gates --
+    Kunden-PDFs (Anlagestrategie, Asset Allocation, Anlagerezept, Protokoll,
+    Kostenausweis, Beratungsentscheid, Depotcheck), React-Beratungsbericht,
+    Kundenportal und die finale Archivablage (``_archive_final``). Geprueft
+    werden dieselben Laeufe wie im zentralen Gate (der gezeigte und der finale
+    Lauf der aktuellen Soll-Allokation, ``_evidence_run_ids``) mit derselben
+    Logik (``_assert_product_data_release``); ohne Soll-Allokation zeigt die
+    Ausgabe keine empfohlenen Produkte. VOR jedem Rendern/Archivieren.
+    tests/test_h297b_client_output_product_gate.py prueft statisch, dass jede
+    kundenwirksame Route (REPORT_ROUTE_CLASSIFICATION) dieses Vorgate ruft."""
+    allocation = _current_allocation(db, mandate)
+    if allocation is None:
+        return
+    _assert_product_data_release(
+        db, mandate, _evidence_run_ids(db, mandate, allocation, None), channel=channel, audit=audit,
     )
 
 

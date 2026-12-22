@@ -1514,13 +1514,13 @@ function adminShowSection(secId) {
 }
 function adminSwitchTab(tabId) { adminShowSection(tabId.replace('tab-', 'sec-')); }
 
-// ====================================================================
+// ==
 // 2026-07-29 (Laender-Skalierung, Fonds-Kuratierung): Fonds-Universum-
 // Admin-Panel (/product-universe). Kuratierte Positivliste pro
 // Tenant+Jurisdiktion mit optionalem TER-Override -- siehe
 // services/portfolio_engine.py::_filter_products_by_universe +
 // services/cost_disclosure.py::build_cost_disclosure.
-// ====================================================================
+// ==
 var adminProductUniverseState = { entries: [], products: [] };
 
 // 2026-08-05 (User-Direktive, Fondsuniversum): Suche + eigene Fonds

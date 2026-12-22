@@ -140,7 +140,9 @@ def test_counterprobe_without_the_rule_the_tampered_text_reaches_the_protocol(mo
 
 def _neutral_pdf_gates(monkeypatch, pr):
     for name in ("_assert_client_pdf_kyc_review", "_assert_client_pdf_fx_basis",
-                 "_assert_client_pdf_signoff", "_assert_client_pdf_cma_hold"):
+                 "_assert_client_pdf_signoff", "_assert_client_pdf_cma_hold",
+                 # Codex H-297b F1: Produktdaten-Vorgate (eigene Tests in test_h297b_*)
+                 "_assert_client_pdf_product_data"):
         monkeypatch.setattr(pr, name, lambda *a, **k: None)
     monkeypatch.setattr(pr, "get_mandate_for_user_or_404",
                         lambda mid, db, user: SimpleNamespace(id=mid, mandate_number="M-KN9A"))
@@ -205,6 +207,8 @@ def _portal(monkeypatch, report):
     client = SimpleNamespace(id="c-kn9a")
     monkeypatch.setattr(cp, "get_linked_client_for_user_or_404", lambda user, db: client)
     monkeypatch.setattr(cp, "_assert_portal_report_releasable", lambda *a, **k: None)
+    # Codex H-297 C297-01 (c): Nachpruefung der Produktfreigabe (eigene Tests in test_h297_*)
+    monkeypatch.setattr(cp, "_assert_portal_output_unchanged", lambda *a, **k: None)
     monkeypatch.setattr(cp, "compute_advisory_report", lambda db, m, client_facing=False: report)
     audits = []
     monkeypatch.setattr(cp, "audit_log", lambda db, **k: audits.append(k))

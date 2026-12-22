@@ -375,6 +375,10 @@ GOLDEN_SORTED_TABLES_SHA256 = "1aa3070fdd59b3dbac68f06a07661fa3ada826b6b654cb86f
 # Pfad/kein Feld geaendert (Feld-Diff: 161 hinzugefuegte, 0 entfernte Zeilen).
 # Integration tester/2026-12-20: Gesamtstand aller PR-Koepfe (H-289); nur
 # Vereinigung der Einzel-Aenderungen oben, api/openapi.json neu exportiert.
+# Codex H-297 C297-01: ProductEligibilityApprovalRequest erhaelt
+# seen_product_data_version, ProductEligibilityDraftItem product_data_version
+# (beide optional). Kein bestehender Pfad/kein Feld geaendert (Feld-Diff: 23
+# hinzugefuegte, 0 entfernte Zeilen in api/openapi.json).
 GOLDEN_OPENAPI_SHA256 = "4854915a55f24c3308db7cbdf0a47d53b6999f88fa801eabf05047466282916b"
 
 _PROBE = """

@@ -39,8 +39,10 @@ from core import product_evidence as evidence_contract
 from core import sustainability_preference as sustainability
 from core.reason_codes import DomainError, ReasonCode
 from models.product_eligibility import (
+    ProductEligibilityDecision,
     ProductEligibilityRule,
     ProductEligibilityRuleSet,
+    ProductEligibilitySnapshot,
     ProductEvidenceItem,
     ProductEvidenceSnapshot,
     ProductSustainabilityAttribute,
@@ -48,8 +50,12 @@ from models.product_eligibility import (
 from models.review import Product, ProductUniverseEntry, RecommendationPosition
 from core.db_integrity import raise_if_check_violation
 from services.product_eligibility_governance import TENANT_PRODUCT_RULE_SOURCE as _TENANT_PRODUCT_RULE_SOURCE
-from services.product_eligibility_governance import parse_utc_timestamp
-from services.product_eligibility_governance import rule_awaits_product_reapproval
+from services.product_eligibility_governance import parse_utc_timestamp, strictly_after
+from services.product_eligibility_governance import (
+    mark_product_data_changed,
+    product_data_pending,
+    rule_awaits_product_reapproval,
+)
 from services.product_eligibility_governance import effective_sustainability_threshold, evaluate_criterion
 from schemas.product_eligibility import (
     DimensionStatus,
@@ -238,7 +244,11 @@ def _resolve_rules(
             .order_by(ProductEligibilityRule.profile_from, ProductEligibilityRule.id)
             .all()
         )
-        if any(
+        # Codex H-297 C297-01: der offene Pruefstatus liegt am Produkt und
+        # seiner wesentlichen Version -- er sperrt auch ein Produkt, das nur
+        # ueber eine Selektor-/Gruppenregel zugelassen ist. Unveraenderte
+        # Produkte derselben Regel bleiben nutzbar.
+        if product_data_pending(product) or any(
             rule.product_id == product.id and rule_awaits_product_reapproval(rule)
             and rule_visible_to_tenant(rule, rule_set, tenant_id)
             for rule, rule_set in candidates
@@ -719,6 +729,8 @@ PRODUCT_DATA_ADMINISTRATIVE_FIELDS = frozenset({
     "lookup_mode_override", "lookup_symbol_override", "figi", "composite_figi", "share_class_figi",
     "exchange_code", "market_sector", "security_type", "security_type2", "mapping_provider",
     "mapping_resolved_at", "reference_data_provider", "reference_data_refreshed_at",
+    # Codex H-297 C297-01: Pruefstatus der Produktdaten selbst (kein Produktinhalt).
+    "product_data_version", "product_data_approved_version", "product_data_changed_at", "product_data_changed_by",
 })
 PRODUCT_DATA_MATERIAL_FIELDS = tuple(
     column.name for column in Product.__table__.columns
@@ -737,7 +749,7 @@ def material_product_changes(before: dict, product: Product) -> list[str]:
 
 
 def suspend_rules_for_material_change(
-    db: Session, product: Product, *, now: str | None = None,
+    db: Session, product: Product, *, now: str | None = None, changed_by: str | None = None,
 ) -> list[ProductEligibilityRule]:
     """Codex H-291 3.1 (#1072 x #1073): wesentlich geaenderte Produktdaten
     wirken nicht vor ihrer Freigabe. Jede freigegebene exakte Regel des
@@ -748,9 +760,30 @@ def suspend_rules_for_material_change(
     Erst die Freigabe der Folgeregel (``approve_rule``) loest die Sperre.
 
     Bereits ausgesetzte Regeln behalten ihren ersten Aenderungszeitpunkt.
-    Gibt die neu ausgesetzten Regeln zurueck."""
+    Gibt die neu ausgesetzten Regeln zurueck.
+
+    Codex H-297b F4: das Fenster ist halboffen ([valid_from, valid_to)). Das
+    Ende liegt deshalb STRIKT nach jedem bereits gespeicherten Entscheid ueber
+    das Produkt: Eignungs-Snapshots, die die Regel angewendet haben
+    (``evaluated_at`` ueber ``matched_rule_id``), und versiegelte
+    Beratungsentscheide, deren Lauf das Produkt traegt (``sealed_at``).
+    Faellt die Aenderung in denselben Uhr-Tick, haette der Archiv-Replay
+    dieses Entscheids sonst keine Regel mehr gefunden.
+
+    Codex H-297 C297-01: zusaetzlich erhaelt das Produkt selbst eine neue,
+    offene wesentliche Version (``mark_product_data_changed``) -- die Sperre
+    gilt damit unabhaengig davon, ob eine exakte Regel existiert (Selektor-/
+    Gruppenregel). Freigabe: ``settle_product_data_version`` (letzte Regel)
+    bzw. ``approve_product_data_version`` (Produkt ohne eigene Regel)."""
     now = now or _now_iso()
+    mark_product_data_changed(product, now=now, changed_by=changed_by)
     suspended = []
+    sealed = [row[0] for row in db.execute(text(
+        "SELECT DISTINCT e.sealed_at FROM advisory_decision_envelopes e "
+        "JOIN advisory_envelope_bindings b ON b.envelope_id = e.id AND b.binding_kind = 'recommendation_run' "
+        "JOIN recommendation_positions rp ON rp.run_id = b.object_id "
+        "WHERE rp.product_id = :product_id AND e.sealed_at IS NOT NULL"
+    ), {"product_id": product.id}).all()]
     for rule in (
         db.query(ProductEligibilityRule)
         .filter(ProductEligibilityRule.product_id == product.id, ProductEligibilityRule.status == "approved")
@@ -758,7 +791,14 @@ def suspend_rules_for_material_change(
         .all()
     ):
         if rule.valid_to is None:
-            rule.valid_to = now
+            decided = [
+                row[0] for row in db.query(ProductEligibilitySnapshot.evaluated_at)
+                .join(ProductEligibilityDecision, ProductEligibilityDecision.snapshot_id == ProductEligibilitySnapshot.id)
+                .filter(ProductEligibilityDecision.matched_rule_id == rule.id)
+                .distinct()
+                .all()
+            ]
+            rule.valid_to = strictly_after(now, *decided, *sealed)
             rule.updated_at = now
             suspended.append(rule)
     return suspended

@@ -2660,6 +2660,10 @@ class ProductEligibilityApprovalRequest(BaseModel):
     # Fuer die Pruefperson Pflicht; wird sie mitgesendet, gilt sie fuer jede
     # Rolle. Weicht sie vom offenen Stand ab -> 409 (typisiert).
     seen_rules: list[ProductEligibilitySeenRule] | None = Field(default=None, max_length=200)
+    # Codex H-297 C297-01: Produkt ohne eigene offene Regel (z. B. nur ueber
+    # eine Selektorregel zugelassen) -- Freigabe der angezeigten, offenen
+    # wesentlichen Produktdaten-Version (Pflicht; Abweichung -> 409).
+    seen_product_data_version: int | None = Field(default=None, ge=1)
 
 
 class ProductEligibilityApprovalResponse(BaseModel):
@@ -2680,6 +2684,10 @@ class ProductEligibilityDraftItem(BaseModel):
     asset_class: str | None = None
     authored_by_names: list[str] = Field(default_factory=list)
     rules: list[dict] = Field(default_factory=list)
+    # Codex H-297 C297-01: offene wesentliche Produktdaten-Version (auch ohne
+    # eigene Regel, z. B. nur ueber eine Selektorregel zugelassen). Bei der
+    # Freigabe als ``seen_product_data_version`` mitsenden.
+    product_data_version: int | None = None
 
 
 class ProductEligibilityDraftsResponse(BaseModel):

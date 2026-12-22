@@ -417,6 +417,20 @@ class Product(Base):
     # moeglich). Gleiches additives, rueckwaerts-kompatibles Nullable-Muster
     # wie jurisdiction oben.
     tenant_id = Column(String, ForeignKey("tenants.id"))
+    # Codex H-297 C297-01 (zu H-291 3.1): Pruefstatus der Produktdaten AM
+    # Produkt und seiner wesentlichen Version, nicht am Bestehen einer exakten
+    # Regel. Jede wesentliche Aenderung erhoeht ``product_data_version``; bis
+    # eine zweite Person diese Version freigibt
+    # (``product_data_approved_version``), ist das Produkt in jedem Kanal
+    # gesperrt -- auch wenn es nur ueber eine Selektor-/Gruppenregel zugelassen
+    # ist. NULL = nie wesentlich geaendert (= freigegeben, Version 0).
+    # ``product_data_changed_at``: Zeitpunkt der letzten wesentlichen Aenderung
+    # (vorher berechnete Laeufe sind veraltet); ``product_data_changed_by``:
+    # aendernde Person (Vier Augen). Alembic d7a1c4e9b2f6.
+    product_data_version = Column(Integer)
+    product_data_approved_version = Column(Integer)
+    product_data_changed_at = Column(String)
+    product_data_changed_by = Column(String)
 
     suitability = relationship("ProductSuitability", back_populates="product")
     price_history = relationship("PriceHistory", back_populates="product")

@@ -111,6 +111,7 @@ from services.recommendation_release_gate import (
     CHANNEL_CLIENT_PDF,
     CHANNEL_SIGNATURE,
     SUPERVISION_LABELS,
+    assert_client_output_product_release,
     assert_kyc_review_release_eligible,
     kyc_release_is_draft,
     legal_profile_hash,
@@ -1468,6 +1469,11 @@ def _archive_final(ctx: PDFContext, db: Session, **kwargs):
     naechsten Erzeugen eine neue, finale Fassung."""
     if _ctx_mode(ctx) != "none":
         return None
+    mandate = db.get(Mandate, kwargs["mandate_id"])
+    # Codex H-297b F2: eine Fassung mit nicht (erneut) freigegebenen
+    # Produktdaten wird nie als finale (signierbare) Archivversion abgelegt --
+    # dasselbe Vorgate wie vor dem Rendern (Defense in Depth).
+    _assert_client_pdf_product_data(db, mandate, kwargs["current_user"], ip_address=kwargs.get("ip_address"))
     # CCX-P2 (Dokumentarchiv) / N-908-01: ein Dokument zur Soll-Allokation eines
     # versiegelten, aber nicht FRESHen Beratungsentscheids wird nicht als finale
     # (signierbare) Fassung abgelegt. Geprueft wird nicht nur der gespeicherte
@@ -1475,7 +1481,6 @@ def _archive_final(ctx: PDFContext, db: Session, **kwargs):
     # Reason-Code, Audit mit Tenant-Kontext nach Rollback, danach wird eine
     # gefundene Abweichung als Ereignis + STALE festgehalten. Kein Fallback.
     target_allocation_id = (kwargs.get("binding") or {}).get("target_allocation_id")
-    mandate = db.get(Mandate, kwargs["mandate_id"])
     blocked, envelope, drift = decision_freshness_for_allocation(
         db, mandate=mandate, target_allocation_id=target_allocation_id,
     )
@@ -1562,6 +1567,39 @@ def _assert_client_pdf_cma_hold(db: Session, mandate: Mandate) -> None:
     )
 
 
+def _assert_client_pdf_product_data(db: Session, mandate: Mandate, current_user: User, *,
+                                    request: Request | None = None, ip_address: str | None = None) -> None:
+    """Codex H-297b F1/F2 (zu H-291 3.1): wesentlich geaenderte, noch nicht
+    erneut freigegebene Produktdaten (bzw. ein Lauf, der vor der Aenderung
+    berechnet wurde) erscheinen in keinem Kundendokument und in keiner finalen
+    Archivfassung -- das gemeinsame Vorgate
+    (``assert_client_output_product_release``), VOR jedem Render/Archiv;
+    die Sperre wird tenantgebunden auditiert. Die Client-IP wird erst beim
+    Sperren aus ``request`` gelesen (nicht bei jeder Freigabe)."""
+    def _audit(payload: str, result: dict) -> None:
+        gate_block_audit(
+            db, user=current_user, mandate=mandate,
+            ip_address=_extract_client_ip(request) if request is not None else ip_address,
+            table_name="product_eligibility_rules", field_name="product_data_reapproval_blocked",
+            set_tenant_context=set_tenant_context,
+        )(payload, result)
+
+    assert_client_output_product_release(db, mandate, channel=CHANNEL_CLIENT_PDF, audit=_audit)
+
+
+def _assert_client_pdf_output_unchanged(db: Session, mandate: Mandate, current_user: User, *,
+                                        request: Request | None = None) -> None:
+    """Codex H-297 C297-01 (c): Gate und alle ausgegebenen Werte gehoeren zu
+    DERSELBEN freigegebenen Version der Produktdaten. Nach dem Lesen und Rendern
+    (vor der Auslieferung) dieselbe Pruefung erneut: hat sich ein Produkt der
+    Ausgabe seit dem Vorgate wesentlich geaendert, ist es entweder offen
+    (PRODUCT_DATA_REAPPROVAL_REQUIRED) oder -- bereits wieder freigegeben --
+    nach der Berechnung des Laufs geaendert (PRODUCT_DATA_CHANGED_AFTER_CALCULATION,
+    ``product_data_changed_at``). Beides sperrt; ausgeliefert wird nur, was
+    vollstaendig aus der freigegebenen Version stammt."""
+    _assert_client_pdf_product_data(db, mandate, current_user, request=request)
+
+
 @router.get(
     "/mandates/{mandate_id}/reports/anlagestrategie.pdf",
     response_class=Response,
@@ -1577,6 +1615,7 @@ def get_anlagestrategie_pdf(
     """Generiert Anlagestrategie-PDF fuer das Mandat."""
     mandate = get_mandate_for_user_or_404(mandate_id, db, current_user)
     _assert_client_pdf_kyc_review(db, mandate, current_user, request)
+    _assert_client_pdf_product_data(db, mandate, current_user, request=request)  # H-297b F1
     _assert_client_pdf_signoff(db, mandate)
     _assert_client_pdf_cma_hold(db, mandate)
     _assert_client_pdf_sustainability_floor(db, mandate, current_user, request)
@@ -1602,6 +1641,7 @@ def get_anlagestrategie_pdf(
     # fuer den Berater verloren (RFC 6266).
     safe_name = str(ctx.mandate_name or "mandat")[:40]
     filename = f"anlagestrategie_{safe_name}_{ctx.report_date.isoformat()}.pdf"
+    _assert_client_pdf_output_unchanged(db, mandate, current_user, request=request)  # H-297 (c)
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
@@ -1623,6 +1663,7 @@ def get_assetallocation_pdf(
     """Reines Asset-Allocation-PDF fuer die Asset-Allocation-Maske."""
     mandate = get_mandate_for_user_or_404(mandate_id, db, current_user)
     _assert_client_pdf_kyc_review(db, mandate, current_user, None)
+    _assert_client_pdf_product_data(db, mandate, current_user, ip_address=None)  # H-297b F1
     _assert_report_allocation_context(mandate, db, expected_allocation_id)
     ctx = _build_pdf_context(mandate, current_user, db, document="Assetallocation")
     ctx = _attach_provisional_notice(ctx, db, mandate)
@@ -1638,6 +1679,7 @@ def get_assetallocation_pdf(
     # fuer den Berater verloren (RFC 6266).
     safe_name = str(ctx.mandate_name or "mandat")[:40]
     filename = f"assetallocation_{safe_name}_{ctx.report_date.isoformat()}.pdf"
+    _assert_client_pdf_output_unchanged(db, mandate, current_user)  # H-297 (c)
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
@@ -1990,6 +2032,7 @@ def get_portfolio_pdf(
     """Sprint 11 Phase 6: Portfolio-PDF mit Positionen + Soll-vs-IST + Drift."""
     mandate = get_mandate_for_user_or_404(mandate_id, db, current_user)
     _assert_client_pdf_kyc_review(db, mandate, current_user, request)
+    _assert_client_pdf_product_data(db, mandate, current_user, request=request)  # H-297b F1
     _assert_client_pdf_fx_basis(db, mandate)  # CCX-P3-FX N-909-13
     _assert_client_pdf_signoff(db, mandate)
     _assert_client_pdf_cma_hold(db, mandate)
@@ -2012,6 +2055,7 @@ def get_portfolio_pdf(
     # fuer den Berater verloren (RFC 6266).
     safe_name = str(ctx.mandate_name or "mandat")[:40]
     filename = f"portfolio_{safe_name}_{ctx.report_date.isoformat()}.pdf"
+    _assert_client_pdf_output_unchanged(db, mandate, current_user, request=request)  # H-297 (c)
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
@@ -2285,6 +2329,7 @@ def get_contract_signoff_pdf(
     """Final customer sign-off for the documented advisory decision."""
     mandate = get_mandate_for_user_or_404(mandate_id, db, current_user)
     _assert_client_pdf_kyc_review(db, mandate, current_user, None)
+    _assert_client_pdf_product_data(db, mandate, current_user, ip_address=None)  # H-297b F1
     _assert_client_pdf_signoff(db, mandate)
     ctx = _build_pdf_context(mandate, current_user, db, document="Vertragsabschluss")
     # N-910-01 (CTO-Entscheid): der Beratungsentscheid traegt Zielallokation und
@@ -2307,6 +2352,7 @@ def get_contract_signoff_pdf(
     filename = (
         f"beratungsentscheid_{safe_name}_{ctx.report_date.isoformat()}.pdf"
     )
+    _assert_client_pdf_output_unchanged(db, mandate, current_user)  # H-297 (c)
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
@@ -2875,6 +2921,7 @@ def get_protokoll_pdf(
     """Beratungsprotokoll-PDF mit AdvisoryLog und Unterschrift."""
     mandate = get_mandate_for_user_or_404(mandate_id, db, current_user)
     _assert_client_pdf_kyc_review(db, mandate, current_user, request)
+    _assert_client_pdf_product_data(db, mandate, current_user, request=request)  # H-297b F1
     _assert_client_pdf_fx_basis(db, mandate)  # CCX-P3-FX N-909-13
     _assert_client_pdf_signoff(db, mandate)
     _assert_client_pdf_cma_hold(db, mandate)
@@ -2898,6 +2945,7 @@ def get_protokoll_pdf(
     # fuer den Berater verloren (RFC 6266).
     safe_name = str(ctx.mandate_name or "mandat")[:40]
     filename = f"protokoll_{safe_name}_{ctx.report_date.isoformat()}.pdf"
+    _assert_client_pdf_output_unchanged(db, mandate, current_user, request=request)  # H-297 (c)
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
@@ -3320,6 +3368,7 @@ def get_depotcheck_pdf(
 
     mandate = get_mandate_for_user_or_404(mandate_id, db, current_user)
     _assert_client_pdf_kyc_review(db, mandate, current_user, request)
+    _assert_client_pdf_product_data(db, mandate, current_user, request=request)  # H-297b F1
     ctx = _mark_unpublished(_build_pdf_context(mandate, current_user, db, document="Depotcheck"), db, mandate)
     try:
         if analysis_snapshot_id is not None:
@@ -3360,6 +3409,7 @@ def get_depotcheck_pdf(
     # fuer den Berater verloren (RFC 6266).
     safe_name = str(ctx.mandate_name or "mandat")[:40]
     filename = f"depotcheck_{safe_name}_{ctx.report_date.isoformat()}.pdf"
+    _assert_client_pdf_output_unchanged(db, mandate, current_user, request=request)  # H-297 (c)
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
@@ -3589,6 +3639,7 @@ def get_advisory_report_pdf(
 
     mandate = get_mandate_for_user_or_404(mandate_id, db, current_user)
     _assert_client_pdf_kyc_review(db, mandate, current_user, None)
+    _assert_client_pdf_product_data(db, mandate, current_user, request=request)  # H-297b F1
     # RISK-BUDGET-RELEASE-GATE (2026-10-21): kein client-ready PDF einer
     # Strategie, deren Risikobudget-Treue verletzt oder nicht belegt ist --
     # zentrales Gate, VOR dem Rendern.
@@ -3655,6 +3706,7 @@ def get_advisory_report_pdf(
     safe_mandate = str(mandate.mandate_number or "mandate")[:40]
     filename = f"advisory-report-{safe_mandate}.pdf"
     mode = normalize_mode(render_meta.get("watermark_mode"))
+    _assert_client_pdf_output_unchanged(db, mandate, current_user, request=request)  # H-297 (c)
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
@@ -3705,6 +3757,7 @@ def get_cost_disclosure_pdf(
 
     mandate = get_mandate_for_user_or_404(mandate_id, db, current_user)
     _assert_client_pdf_kyc_review(db, mandate, current_user, request)
+    _assert_client_pdf_product_data(db, mandate, current_user, request=request)  # H-297b F1
     _assert_client_pdf_fx_basis(db, mandate)  # CCX-P3-FX N-909-13
     _assert_client_pdf_signoff(db, mandate)
     _assert_client_pdf_cma_hold(db, mandate)
@@ -3804,6 +3857,7 @@ def get_cost_disclosure_pdf(
     safe_mandate = str(mandate.mandate_number or "mandate")[:40]
     filename = f"kostenausweis-{safe_mandate}.pdf"
     if doc is None:
+        _assert_client_pdf_output_unchanged(db, mandate, current_user, request=request)  # H-297 (c)
         return Response(
             content=pdf_bytes,
             media_type="application/pdf",
@@ -3812,6 +3866,7 @@ def get_cost_disclosure_pdf(
                 "X-Ares-Draft": _draft_header_value(ctx.watermark_mode),
             },
         )
+    _assert_client_pdf_output_unchanged(db, mandate, current_user, request=request)  # H-297 (c)
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",

@@ -2707,6 +2707,12 @@ def ensure_runtime_columns(target_engine: Engine | None = None) -> None:
             ('notice_period_days', 'INTEGER'),
             ('has_gating', 'INTEGER'),
             ('gating_terms', 'TEXT'),
+            # Codex H-297 C297-01: Pruefstatus der Produktdaten je wesentlicher
+            # Version, Alembic d7a1c4e9b2f6. Ohne Default: NULL = Version 0.
+            ('product_data_version', 'INTEGER'),
+            ('product_data_approved_version', 'INTEGER'),
+            ('product_data_changed_at', 'TEXT'),
+            ('product_data_changed_by', 'TEXT'),
             # 2026-08-01 (Laender-Skalierung, Cross-Jurisdiktions-Leck-Fix):
             # siehe models/review.py::Product.jurisdiction. NULL = "CH".
             ('jurisdiction', 'TEXT'),
@@ -2839,6 +2845,10 @@ def ensure_runtime_columns(target_engine: Engine | None = None) -> None:
         # Produkte mit Sub-Anlageklasse "Thema X" erhalten den Tag X, sofern
         # noch KEINE Tags gepflegt sind (gepflegte Tags nie ueberschreiben).
         # Identisch zur Alembic-Revision d7c3e9a2f5b1 (Postgres-Pfad).
+        # Codex H-297b F9 (Entscheid): KEINE wesentliche Produktaenderung, keine
+        # Sperre -- der Wert ist aus der freigegebenen Sub-Anlageklasse abgeleitet
+        # und fuer das Screening wirkungsgleich (gepinnt in
+        # tests/test_h297b_theme_tag_backfill.py).
         if inspector.has_table('products'):
             for sub_asset_class, theme_tags in THEME_TAG_BACKFILL:
                 conn.execute(

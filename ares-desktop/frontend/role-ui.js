@@ -216,12 +216,16 @@
       + '<div style="font-size:12px;color:var(--n4)">Erfasst von ' + escapeText((draft.authored_by_names || []).join(', ') || '–')
       + '</div>'
       + (draft.rules || []).map(function (r) { return '<div style="font-size:12px;margin:4px 0">' + ruleText(r) + '</div>'; }).join('')
+      // Codex H-297 C297-01: geaenderte Produktdaten (auch ohne eigene Regel).
+      + (draft.product_data_version ? '<div style="font-size:12px;margin:4px 0">Wesentliche Produktdaten geändert (Fassung '
+        + escapeText(String(draft.product_data_version)) + ') – Freigabe ausstehend</div>' : '')
       + action + '</div>';
   }
 
   // N-939-02: genau die zuletzt dargestellte Fassung je Produkt (rule_id, rule_hash);
   // sie wird unveraendert mitgesendet -- kein zweites Laden vor der Freigabe.
   var shownRules = {};
+  var shownDataVersion = {};
 
   async function loadEligibilityDrafts(notice) {
     var box = document.getElementById('elig-reviewer-body');
@@ -233,14 +237,18 @@
       var res = await apiCall('/products/eligibility-drafts');
       var drafts = (res && res.drafts) || [];
       var shown = {};
+      var versions = {};
       drafts.forEach(function (d) {
         shown[d.product_id] = (d.rules || []).map(function (r) { return { rule_id: r.rule_id, rule_hash: r.rule_hash }; });
+        versions[d.product_id] = d.product_data_version || null;
       });
       var html = drafts.length ? drafts.map(draftHtml).join('') : 'Keine offenen Eignungsregeln.';
       list.innerHTML = (notice ? '<div role="alert" style="color:#9E4747">' + escapeText(notice) + '</div>' : '') + html;
       shownRules = shown;
+      shownDataVersion = versions;
     } catch (err) {
       shownRules = {};
+      shownDataVersion = {};
       list.textContent = 'Eignungsregeln konnten nicht geladen werden: ' + (err && err.message ? err.message : err);
     }
   }
@@ -252,7 +260,8 @@
     target.disabled = true;
     try {
       await apiCall('/products/' + encodeURIComponent(productId) + '/eligibility-rule/approve', {
-        method: 'POST', body: JSON.stringify({ seen_rules: shownRules[productId] || [] })
+        method: 'POST', body: JSON.stringify(Object.assign({ seen_rules: shownRules[productId] || [] },
+          shownDataVersion[productId] ? { seen_product_data_version: shownDataVersion[productId] } : {}))
       });
       await loadEligibilityDrafts();
     } catch (err) {
