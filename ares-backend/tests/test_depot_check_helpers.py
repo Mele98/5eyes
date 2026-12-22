@@ -139,6 +139,8 @@ def test_init_result_dict_has_all_top_level_keys():
         # H-306 AUD-DC-09: Status der IST-Bewertung, bewerteter Teilbestand
         "ist_bewertung_status",
         "bewerteter_teilbestand_rappen",
+        # H-306 AUD-DC-03: Vermoegensbasis (eine Definition je Etikett)
+        "vermoegensbasis",
     }
     assert expected_keys == set(result.keys())
 

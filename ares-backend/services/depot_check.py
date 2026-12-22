@@ -338,6 +338,9 @@ def _init_result_dict(mandate: Mandate) -> dict:
         # Summe der bewerteten Titel (CHF-Rappen); bei "unvollstaendig" ist das
         # NICHT der Depotwert.
         "bewerteter_teilbestand_rappen": 0,
+        # H-306 AUD-DC-03: drei Groessen, eine Definition je Etikett (siehe
+        # _wealth_basis). Leer, solange keine Soll-Allokation geladen ist.
+        "vermoegensbasis": {},
         "warnings": [],
     }
 
@@ -371,6 +374,37 @@ def _withhold_partial_ist(result: dict) -> None:
         row["weight_bps"] = None
     result["fund_characteristics"]["covered_share_bps"] = None
     result["liquidity_profile"] = {key: None for key in result["liquidity_profile"]}
+
+
+def _wealth_basis(ta, positions_with_products, result: dict) -> dict:
+    """H-306 AUD-DC-03: die drei Vermoegensgroessen des Depotchecks, je eine
+    Definition (Owner-Fachlogik: Cashflow = IST/Gesamtvermoegen, Torte =
+    SOLL/Beratungsvermoegen):
+
+    * ``beratungsvermoegen_rappen``: Beratungsvermoegen bei Berechnung der
+      Strategie (Summe der Vermoegenspositionen "Beratungsvermoegen",
+      ``TargetAllocation.advisory_wealth_at_generation_rappen``) -- dieselbe Zahl
+      wie Strategie und Kostenausweis (Etikett «Beratungsvermögen»).
+    * ``investierbares_vermoegen_rappen``: Beratungsvermoegen minus
+      Liquiditaetsreserve ausserhalb der Strategie = Basis der Zielbetraege:
+      Zielquote (``target_weight_bps``) x Basis = Zielbetrag.
+    * ``depotwert_ist_rappen``: bewerteter Bestand des Depots (Empfehlungstitel
+      Stueck x Kurs plus Titel ausserhalb der Empfehlung, FX); ``None``, wenn
+      das IST nicht vollstaendig belegt ist (Etikett «Depotwert»).
+    """
+    advisory = getattr(ta, "advisory_wealth_at_generation_rappen", None) if ta is not None else None
+    reserve = getattr(ta, "external_reserve_at_generation_rappen", None) if ta is not None else None
+    advisory = None if advisory is None else int(advisory)
+    reserve = 0 if reserve is None else max(0, int(reserve))
+    targets = [_safe_int(getattr(rec, "target_amount_rappen", 0)) for rec, _prod in positions_with_products]
+    return {
+        "beratungsvermoegen_rappen": advisory,
+        "liquiditaetsreserve_rappen": None if advisory is None else reserve,
+        "investierbares_vermoegen_rappen": None if advisory is None else max(0, advisory - reserve),
+        "zielbetraege_summe_rappen": sum(t for t in targets if t > 0),
+        "depotwert_ist_rappen": (result.get("total_advisory_wealth_rappen")
+                                 if result.get("ist_bewertung_status") == IST_STATUS_COMPLETE else None),
+    }
 
 
 def _known_ter(product) -> int | None:
@@ -1336,6 +1370,7 @@ def compute_depot_check(
         result["ist_bewertung_status"] = IST_STATUS_DERIVED
     else:
         result["ist_bewertung_status"] = IST_STATUS_COMPLETE
+    result["vermoegensbasis"] = _wealth_basis(ta, positions_with_products, result)
     # Sprint U-39 (2026-06-06): Warnings-Aggregation extrahiert.
     _aggregate_warnings(result)
     return result

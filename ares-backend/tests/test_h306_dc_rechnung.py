@@ -257,6 +257,47 @@ def test_aud_dc_01c_reporting_currency_section_matches_the_oracle(session_factor
     assert abs(sum(i["ist_bps"] for i in branchen["items"]) - 10000) <= 15
 
 
+# ------------------------------------------------------------------ AUD-DC-03
+def test_aud_dc_03_wealth_basis_one_definition_per_label(session_factory):
+    """Beratungsvermoegen = Strategiebasis (Vermoegenspositionen «Beratungsvermögen»),
+    investierbar = Basis der Zielbetraege (Zielquote x Basis = Zielbetrag),
+    Depotwert = bewerteter Bestand."""
+    from models.allocation import TargetAllocation
+    from models.wealth import WealthPosition
+
+    with session_factory() as s:
+        m, adv = _seed(s, HOLD_A, EXT_A)
+        live = _live(s, m, adv)
+        advisory = sum(int(w.current_value_rappen or 0) for w in s.query(WealthPosition).filter(
+            WealthPosition.client_id == m.client_id, WealthPosition.assignment == "Beratungsvermögen",
+            WealthPosition.deleted_at.is_(None)).all())
+        ta = s.query(TargetAllocation).filter(TargetAllocation.mandate_id == m.id,
+                                              TargetAllocation.is_current == 1).one()
+        rows = [(pos.target_weight_bps, pos.target_amount_rappen) for _r, pos, _p in _run_positions(s, m).values()]
+    basis = live["vermoegensbasis"]
+    assert basis["beratungsvermoegen_rappen"] == advisory == 270_000_000  # Depot 2.25 Mio + Konto 0.45 Mio
+    assert basis["liquiditaetsreserve_rappen"] == int(ta.external_reserve_at_generation_rappen)
+    investable = advisory - basis["liquiditaetsreserve_rappen"]
+    assert basis["investierbares_vermoegen_rappen"] == investable
+    assert basis["zielbetraege_summe_rappen"] == sum(t for _w, t in rows)
+    assert abs(basis["zielbetraege_summe_rappen"] - investable) <= len(rows)  # Rundung je Zeile
+    for weight, amount in rows:  # Zielquote x Basis = Zielbetrag (auf den Rappen, Quote in bps gerundet)
+        assert abs(weight * investable / 10000 - amount) <= investable / 20000 + 1, (weight, amount)
+    assert basis["depotwert_ist_rappen"] == live["total_advisory_wealth_rappen"] == 205_960_000
+    assert live["ist_bewertung_status"] == "vollstaendig"
+
+
+def test_aud_dc_03_depot_value_is_none_when_not_fully_valued(session_factory):
+    with session_factory() as s:
+        m, adv = _foundation(s)
+        _add_holdings(s, m, {"Aktien Schweiz": 1_000_000})
+        _put_external(s, m, adv, [{"label": "Titel ohne Wert", "asset_class": "Aktien", "currency": "CHF"}])
+        live = _live(s, m, adv)
+    basis = live["vermoegensbasis"]
+    assert basis["depotwert_ist_rappen"] is None
+    assert basis["beratungsvermoegen_rappen"] == 270_000_000  # Strategiebasis bleibt belegt
+
+
 # ------------------------------------------------------------------ AUD-DC-09
 def test_aud_dc_09_depot_c_not_fully_valued_has_no_percentages(session_factory):
     with session_factory() as s:
