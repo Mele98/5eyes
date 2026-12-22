@@ -69,7 +69,10 @@ CH_PACK_HASH = "sha256:e0d83f27c5b0d943bfa671bcd168826ea9025a804b3219a54753776e1
 # (advice_rationales, mandate_report_note_versions und die uebrigen versiegelten
 # Nachweise) -- nur bestehende Fristtexte zugeordnet, kein neues Zitat;
 # pack.yaml unveraendert.
-CH_REFERENCES_FINGERPRINT = "sha256:658e9de760fd2b6bf2e97aae7fa6ce335a1bb505a8c0e094507bd981cf22090b"
+# H301-01 (Owner-Entscheid 2026-12-21): PENSION_LUMPSUM_TAX_DEFAULT_BPS 1000 -> 0
+# (Kapitalbezugssteuer nur als Kundeneingabe, ohne Angabe "nicht beruecksichtigt");
+# pack.yaml unveraendert.
+CH_REFERENCES_FINGERPRINT = "sha256:4455c0529c0925e53599a473255ca1f78da50e0a177a62c5fa43d506ef41d4af"
 
 
 def _legacy(mandate) -> object:

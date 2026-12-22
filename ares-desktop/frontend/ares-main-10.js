@@ -6,8 +6,6 @@ function syncPensionVehicleFields(){
   var isPolice=vehicle==='Police'||(!vehicle&&(type==='Säule 3b'||type==='Lebensversicherung'));
   var row=document.getElementById('maw-pension-police-row');
   if(row)row.style.display=isPolice?'':'none';
-  var taxPct=document.getElementById('maw-pension-tax-pct');
-  if(taxPct)taxPct.placeholder='Default '+(pensionLumpsumTaxDefaultBps({pension_type:type})/100)+(pensionLumpsumTaxDefaultBps({pension_type:type})?' (defensiv)':'');
 }
 function calcSCTotal(){
   var t=0;

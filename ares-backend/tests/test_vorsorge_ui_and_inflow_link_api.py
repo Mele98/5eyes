@@ -337,16 +337,14 @@ def test_monolith_preview_excludes_external_pension_from_buckets():
     assert "isExternalPensionPosition" in source
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node nicht verfuegbar")
-def test_monolith_lumpsum_tax_default_matches_backend():
+def test_monolith_has_no_lumpsum_tax_default_mirror():
+    """H301-01: kein Default-Steuersatz mehr -- weder Backend noch Monolith-Spiegel;
+    das Formular sagt "leer = nicht berücksichtigt"."""
     from services import portfolio_engine_pension_positions as pp
 
-    source = _function_source(_html(), "pensionLumpsumTaxDefaultBps")
-    types = ["Säule 3a", "Freizügigkeit", "BVG", "Säule 3b", "Lebensversicherung", None]
-    cases = [{"pension_type": t} for t in types]
-    script = source + ";console.log(JSON.stringify(" + json.dumps(cases) + ".map(pensionLumpsumTaxDefaultBps)));"
-    out = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True, encoding="utf-8")
-    frontend = json.loads(out.stdout)
-    assert pp.PENSION_LUMPSUM_TAX_DEFAULT_BPS == 1000
-    for pension_type, fe in zip(types, frontend):
-        assert fe == pp.pension_lumpsum_tax_default_bps(SimpleNamespace(pension_type=pension_type)), pension_type
+    html = _html()
+    assert "pensionLumpsumTaxDefaultBps" not in html
+    assert "Default 10 (defensiv)" not in html and "defensiv 10 %" not in html
+    assert 'placeholder="leer = nicht berücksichtigt"' in html
+    assert pp.PENSION_LUMPSUM_TAX_DEFAULT_BPS == 0
+    assert not hasattr(pp, "pension_lumpsum_tax_default_bps")

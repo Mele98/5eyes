@@ -1955,12 +1955,6 @@ function pensionProjectionRateBps(pos){
   if(vehicle==='Wertschriften')return 300;
   return 0;
 }
-// Kapitalbezugssteuer ohne Erfassung: defensiv 10 % fuer 3a/FZ/BVG, sonst 0
-// (Spiegel von PENSION_LUMPSUM_TAX_DEFAULT_BPS, User-Entscheid 2026-10-18).
-function pensionLumpsumTaxDefaultBps(pos){
-  var t=String(pos&&pos.pension_type||'');
-  return (t==='Säule 3a'||t==='Freizügigkeit'||t==='BVG')?1000:0;
-}
 function inferPositionBucketMixBps(pos){
   var eq=0,bo=0,re=0,li=0,al=0;
   // Externe Vorsorge: eigene Kategorie, nicht auf Anlageklassen verteilt.
