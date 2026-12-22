@@ -62,6 +62,7 @@
       "frontend/ist-projection-basis.js",
       "frontend/unsaved-changes.js",
       "frontend/goal-review-runtime.js",
+      "frontend/goal-form.js",
       "frontend/client-compliance.js",
       "frontend/kyc-review-policy.js",
       "frontend/owner-content.js",

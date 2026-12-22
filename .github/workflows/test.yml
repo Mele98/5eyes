@@ -1478,6 +1478,14 @@ jobs:
         run: |
           python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/h299-esg             --startup-timeout 300 --test-timeout 300 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_h299_esg_reload_ui.py -p no:xdist -rs --tb=short
 
+      # H-299 P4: Zielerfassung kundenfreundlich ("Ist das Ziel sicher?").
+      - name: Zielerfassung kundenfreundlich (H-299 P4, Playwright Pflicht)
+        working-directory: ares-backend
+        env:
+          ARES_REQUIRE_PLAYWRIGHT: "1"
+        run: |
+          python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/h299-goal             --startup-timeout 300 --test-timeout 300 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_h299_goal_form_ui.py -p no:xdist -rs --tb=short
+
   vitest-gate:
     # Pflicht-Check "Frontend Reporting Tests" (Branch-Schutz develop): gruen
     # nur, wenn beide Teiljobs gruen sind; abgebrochen/uebersprungen = rot.

@@ -245,6 +245,15 @@
   (document.head || document.documentElement).appendChild(script);
 })();
 
+// H-299 P4: Zielerfassung gruppiert, "Ist das Ziel sicher?" statt Prozentfeld.
+(function () {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+  var script = document.createElement('script');
+  script.src = './goal-form.js';
+  script.defer = true;
+  (document.head || document.documentElement).appendChild(script);
+})();
+
 // H-218 C-G1-14: Reporting-/Editor-Ansichten ohne Token in der URL oeffnen.
 (function () {
   if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
