@@ -3431,9 +3431,7 @@ function dcRenderWarnings(warnings){
   el.innerHTML = html;
 }
 
-// ============================================================================
-// Sprint U-P15 (2026-05-21): A/B-HouseMatrix-Backtest
-// ============================================================================
+// Sprint U-P15: Szenariovergleich
 var AB_BUCKET_KEYS = ['equities','bonds','real_estate','alternatives','liquidity'];
 var AB_BUCKET_LABELS = {
   equities:'Aktien', bonds:'Obligationen', real_estate:'Immobilien',
@@ -3504,7 +3502,7 @@ async function abRunCompare(){
     if(statusEl){ statusEl.style.display='block'; statusEl.textContent='Policy A und Policy B müssen unterschiedlich sein.'; statusEl.style.color='var(--neg)'; }
     return;
   }
-  if(statusEl){ statusEl.style.display='block'; statusEl.textContent='Rechne A/B-Backtest…'; statusEl.style.color='var(--n5)'; }
+  if(statusEl){ statusEl.style.display='block'; statusEl.textContent='Rechne Szenariovergleich…'; statusEl.style.color='var(--n5)'; }
   if(contentEl) contentEl.style.display='none';
   if(btn) btn.disabled = true;
   try {
@@ -3529,7 +3527,7 @@ function abRender(data){
   var meta = document.getElementById('ab-meta');
   if(meta){
     var pa = data.policy_a || {}, pb = data.policy_b || {};
-    meta.innerHTML = 'Score-Bucket <b>' + (data.score_bucket || '—') + '</b> · CMA v' + (data.cma_version || '—')
+    meta.innerHTML = (data.label ? escapeHtml(data.label) + '<br>' : '') + 'Score-Bucket <b>' + (data.score_bucket || '—') + '</b> · CMA v' + (data.cma_version || '—')
       + ' · <b>A:</b> ' + escapeHtml(pa.policy_name||'') + ' v' + (pa.version||'?') + ' (' + escapeHtml(pa.profile_name||'') + ')'
       + ' · <b>B:</b> ' + escapeHtml(pb.policy_name||'') + ' v' + (pb.version||'?') + ' (' + escapeHtml(pb.profile_name||'') + ')';
   }

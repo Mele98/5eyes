@@ -1722,20 +1722,19 @@ body{font-family:var(--f-s);}</style>
     </div>
   </div>
   <div class="mfooter">
-    <button class="btn" x-click="openAbBacktest()" title="A/B-Vergleich zweier Optimizer-Policy-Versionen auf das Risikoprofil dieses Mandates">A/B-Backtest</button>
+    <button class="btn" x-click="openAbBacktest()" title="Zwei Hausmodelle mit Erwartungswerten vergleichen">Szenariovergleich (Erwartungswerte)</button>
     <button class="btn-p" x-click="downloadServerPdf('depotcheck')" title="Server-PDF: Analyse des empfohlenen Zielportfolios (nur SOLL: Diversifikation, Kosten, Stress-Szenarien). Enthält keinen IST-Abgleich des aktuellen Depots.">PDF: Zielportfolioanalyse</button>
     <button class="btn" x-click="cm('m-dc')">Schliessen</button>
   </div>
 </div></div>
 
-<!-- Sprint U-P15 (2026-05-21): A/B-HouseMatrix-Backtest -->
-<div class="overlay" id="m-ab"><div class="modal" style="width:1000px;max-width:97vw">
-  <div class="mhd"><div class="mtitle">A/B-HouseMatrix-Backtest</div><button class="mx" x-click="cm('m-ab')">&#x2715;</button></div>
+<!-- Sprint U-P15: Szenariovergleich -->
+<div class="overlay" id="m-ab"><div class="modal" role="dialog" aria-labelledby="ab-title" aria-describedby="ab-basis" style="width:1000px;max-width:97vw">
+  <div class="mhd"><div class="mtitle" id="ab-title">Szenariovergleich (Erwartungswerte)</div><button class="mx" x-click="cm('m-ab')">&#x2715;</button></div>
   <div class="mbody">
-    <div style="font-size:12px;color:var(--n6);background:var(--bg2);border:1px solid var(--b1);border-radius:6px;padding:8px;margin-bottom:10px">
-      Vergleicht zwei Optimizer-Policy-Versionen auf das aktuelle Risikoprofil dieses Mandates.
-      Reiner House-Matrix-Pfad — Tilts, Goals und Reserve-Logik werden bewusst nicht angewandt, damit
-      der Diff den Policy-Effekt isoliert. Beide Policies werden gegen die aktuelle CMA gemessen.
+    <div id="ab-basis" style="font-size:12px;color:var(--n6);background:var(--bg2);border:1px solid var(--b1);border-radius:6px;padding:8px;margin-bottom:10px">
+      Erwartete Renditen, keine historische Wertentwicklung. Zwei Policy-Versionen auf dem Risikoprofil
+      dieses Mandates, reine Hausmatrix ohne Tilts, Ziele und Reserve, gegen die aktuelle CMA.
     </div>
 
     <!-- Policy-Selektoren -->
@@ -1758,7 +1757,7 @@ body{font-family:var(--f-s);}</style>
       <div id="ab-meta" style="font-size:12px;color:var(--n6);margin-bottom:10px"></div>
 
       <!-- Risk-Metriken 4 Boxen -->
-      <div style="font-size:12px;font-weight:700;color:var(--n8);margin-bottom:6px;text-transform:uppercase;letter-spacing:0.06em">Risk-Metriken (Policy A vs Policy B)</div>
+      <div style="font-size:12px;font-weight:700;color:var(--n8);margin-bottom:6px;text-transform:uppercase;letter-spacing:0.06em">Erwartungswerte (Policy A vs Policy B)</div>
       <div id="ab-risk-metrics" style="margin-bottom:14px"></div>
 
       <!-- Bucket-Diff-Tabelle -->

@@ -2944,19 +2944,30 @@ def _stress_drawdown_cell(drawdown_bps: int, max_drawdown_bps: int, styles: dict
 # Sektion 18 — A/B-HouseMatrix-Backtest (Sprint U-71)
 # ---------------------------------------------------------------------------
 
+_AB_BASIS_FALLBACK = (
+    "Szenariovergleich (Erwartungswerte) – erwartete Renditen, keine historische Wertentwicklung"
+)
+
+
 def _build_ab_backtest_flowables(ab: dict, styles: dict) -> list[Any]:
     """Read-only Policy-Vergleich im Advisory-Report-PDF."""
     out: list[Any] = []
     out.append(Paragraph("Sektion 18", styles["kicker"]))
-    out.append(Paragraph("Strategievergleich A/B", styles["h1"]))
+    # H-292 D8: Erwartungswerte statt Historie -> nicht «Backtest».
+    out.append(Paragraph("Szenariovergleich (Erwartungswerte)", styles["h1"]))
+    # H-294 (D8): Basis in der Berichtsvorlage immer nennen (auch pending).
+    out.append(Paragraph(
+        _escape(str(ab.get("label") or _AB_BASIS_FALLBACK)),
+        _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
+    ))
     out.append(Spacer(1, 4 * mm))
     out.append(_hr())
     out.append(Spacer(1, 5 * mm))
 
     if ab.get("data_pending"):
         out.append(_editorial_note(
-            "A/B-Backtest",
-            str(ab.get("note") or "A/B-Backtest aktuell nicht verfügbar."),
+            "Szenariovergleich (Erwartungswerte)",
+            str(ab.get("note") or "Szenariovergleich (Erwartungswerte) aktuell nicht verfügbar."),
             styles,
         ))
         return out

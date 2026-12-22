@@ -345,7 +345,7 @@ def test_inhaltsverzeichnis_follows_current_pdf_section_order(session_factory):
         "Weiteres Vorgehen",
         "Beratungsprotokoll",
         "Historische Stress-Szenarien",
-        "A/B-Backtest",
+        "Szenariovergleich (Erwartungswerte)",
         "Ex-ante Kostenausweis",
         "Compliance-Audit",
         "Unterschrift",

@@ -384,6 +384,11 @@ H-292 BT-07: die App zeigt die Pflichthinweise des Servers statt eigener
 «Netto p.a.»-Notiz, kuerzer: ares-main-12.js gesenkt auf 16599/912322.
 H-294 (nicht messbar, Jahresend-Drawdown): ares-main-12.js gemessen gesenkt auf
 16592/912212.
+H-292 D8: «A/B-Backtest» heisst «Szenariovergleich (Erwartungswerte)» (Knopf,
+Dialogtitel, Statustext); Tooltip und Kommentare gekuerzt, netto kleiner:
+Monolith auf den gemessenen Stand gesenkt 3703/340918; ares-main-12.js 16612/912625.
+H-294 (D8, Szenariovergleich: Basis/aria): gemessen gesenkt auf 3702/340918;
+ares-main-12.js 16610/912521.
 """
 from __future__ import annotations
 

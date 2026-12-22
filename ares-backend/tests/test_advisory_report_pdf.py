@@ -1608,7 +1608,7 @@ def test_ab_backtest_section_renders_pending_hint():
     pdf = render_advisory_report_pdf_from_payload(payload)
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
     text = "\n".join((page.extract_text() or "") for page in reader.pages)
-    assert "Strategievergleich A/B" in text
+    assert "Szenariovergleich (Erwartungswerte)" in text
     assert "Kein zweites Strategiemodell" in text
 
 
@@ -1618,7 +1618,7 @@ def test_ab_backtest_section_renders_policy_metric_table():
     pdf = render_advisory_report_pdf_from_payload(payload)
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
     text = "\n".join((page.extract_text() or "") for page in reader.pages)
-    assert "Strategievergleich A/B" in text
+    assert "Szenariovergleich (Erwartungswerte)" in text
     assert "Policy 2025" in text
     assert "Policy 2026" in text
     assert "Erwartete Rendite" in text
