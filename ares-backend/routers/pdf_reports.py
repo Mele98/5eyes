@@ -57,6 +57,7 @@ from services.cost_disclosure import build_cost_disclosure, fee_agreement_missin
 from core import sustainability_preference as sustainability
 from core.reason_codes import DomainError, ReasonCode
 from services.portfolio_engine_payload import ESG_CUSTOMER_CLAIM_LABELS, run_ter_lookup
+from services.portfolio_data_release_gate import holdings_age_note
 from services.recommendation_release_gate import (
     firm_display_name,
     assert_run_evidence as _assert_run_evidence,
@@ -3160,6 +3161,8 @@ def _build_depotcheck_data(
         snapshot_id=identity.get("snapshot_id"),
         snapshot_hash=identity.get("snapshot_hash"),
         as_of=identity.get("as_of"),
+        holdings_as_of=identity.get("holdings_as_of"),
+        holdings_age_note=holdings_age_note(identity.get("holdings_as_of"), identity.get("as_of")),
         result_hash=identity.get("result_hash"),
         without_holdings=bool(without_holdings and analysis is None),
         depot_position_recorded=bool(without_holdings and analysis is None) and _depot_position_recorded(db, mandate),

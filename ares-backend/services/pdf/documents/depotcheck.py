@@ -294,6 +294,12 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
             f'{_esc(_snapshot_identity_line(data))}</font>',
             make_paragraph_styles()["small"],
         ))
+    if data.holdings_age_note:
+        flowables.append(Paragraph(
+            f'<font name="{FONT_BOLD}" size="8.5" color="#475569">'
+            f'{_esc(data.holdings_age_note)}</font>',
+            make_paragraph_styles()["small"],
+        ))
     return flowables
 
 
@@ -310,17 +316,24 @@ def _without_holdings_label(data) -> str:
 def _snapshot_identity_line(data: DepotCheckData) -> str:
     """DEPOT-E2E-SNAPSHOT-001: Identitätsnachweis des gespeicherten Bestands.
 
-    KN6 / N-917R5-02: im Kunden-PDF als Bestandsstichtag und Prüfsumme (die
-    ersten 8 Zeichen des Snapshot-Hashes), ohne interne Kennungen (UUIDs).
-    Die vollständigen Kennungen (Snapshot, Depot-Check, Hash) bleiben im
-    gespeicherten Depot-Check, im JSON und im Audit-Log; die Prüfsumme bindet
-    das PDF eindeutig an den gespeicherten Bestand."""
-    try:
-        stichtag = date.fromisoformat(str(data.as_of)).strftime("%d.%m.%Y")
-    except ValueError:
-        stichtag = str(data.as_of or "-")
+    KN6 / N-917R5-02: im Kunden-PDF als Stichtage und Prüfsumme (die ersten
+    8 Zeichen des Snapshot-Hashes), ohne interne Kennungen (UUIDs). Die
+    vollständigen Kennungen bleiben im gespeicherten Depot-Check, im JSON und
+    im Audit-Log. H-306 AUD-DC-07: Bewertungsstichtag (Kurse) und
+    Bestandsstichtag (ältester Stichtag des Bestands) getrennt; das
+    Erstellungsdatum steht auf dem Deckblatt."""
     checksum = str(data.snapshot_hash or "")[:8] or "-"
-    return f"Datenstand: Bestandsstichtag {stichtag}, Prüfsumme {checksum}."
+    return (
+        f"Datenstand: Bewertungsstichtag {_date_text(data.as_of)}, "
+        f"Bestandsstichtag {_date_text(data.holdings_as_of)}, Prüfsumme {checksum}."
+    )
+
+
+def _date_text(value) -> str:
+    try:
+        return date.fromisoformat(str(value)[:10]).strftime("%d.%m.%Y")
+    except ValueError:
+        return "-"
 
 
 def _start_page(

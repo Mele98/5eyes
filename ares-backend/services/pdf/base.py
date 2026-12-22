@@ -520,6 +520,11 @@ class DepotCheckData:
     snapshot_id: str | None = None
     snapshot_hash: str | None = None
     as_of: str | None = None
+    # H-306 AUD-DC-07: Bestandsstichtag (aeltester Stichtag des Bestands) und
+    # Hinweis, wenn er aelter ist als die Depot-Policy erlaubt. ``as_of`` ist
+    # der Bewertungsstichtag (Kurse/FX), nicht der Bestand.
+    holdings_as_of: str | None = None
+    holdings_age_note: str | None = None
     result_hash: str | None = None
     # True nur fuer Mandate ohne erfassten Depotbestand: reine SOLL-Analyse
     # ohne Snapshot-Bindung, im PDF sichtbar gekennzeichnet.
