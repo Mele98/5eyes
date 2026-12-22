@@ -298,6 +298,7 @@ def test_pdf_shows_snapshot_identity_and_as_of():
         snapshot_id="dps-abcdef0123456789abcdef01",
         snapshot_hash="f" * 64,
         as_of="2026-10-26",
+        holdings_as_of="2026-10-23",
         result_hash="e" * 64,
         cost_disclosure={"data_pending": True, "note": "Daten ausstehend."},
         performance={"data_pending": True, "note": "Daten ausstehend."},
@@ -307,8 +308,11 @@ def test_pdf_shows_snapshot_identity_and_as_of():
     )
     # KN6 / N-917R5-02: Kundentext «Bestandsstichtag + Pruefsumme» (8 Zeichen des
     # Snapshot-Hashes); die internen Kennungen stehen im gespeicherten
-    # Depot-Check/JSON und im Audit-Log, nicht im Kunden-PDF.
-    assert "Datenstand: Bestandsstichtag 26.10.2026, Prüfsumme ffffffff." in flat
+    # Depot-Check/JSON und im Audit-Log, nicht im Kunden-PDF. H-306 AUD-DC-07:
+    # Bewertungs- und Bestandsstichtag getrennt (vorher stand der
+    # Bewertungsstichtag als «Bestandsstichtag»).
+    assert ("Datenstand: Bewertungsstichtag 26.10.2026, Bestandsstichtag 23.10.2026, "
+            "Prüfsumme ffffffff.") in flat
     assert "dps-abcdef0123456789abcdef01" not in flat
     assert "dca-0123456789abcdef01234567" not in flat
 

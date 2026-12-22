@@ -108,7 +108,7 @@ def test_dc02_pdf_examines_todays_depot_before_the_proposal():
     pages = _pages(_depot_b())
     flat = " ".join(pages)
     assert "Prüfung des heutigen Depots und Vorschlag" in pages[0]
-    ist = flat.index("Ihr heutiges Depot"), flat.index("Befund"), flat.index("Vorschlag: Hauptanlageklassen")
+    ist = flat.index("Ihr heutiges Depot"), flat.index("Befund"), flat.index("VORSCHLAG Hauptanlageklassen")
     assert list(ist) == sorted(ist), ist  # heutiges Depot -> Befund -> Vorschlag
     first = next(p for p in pages if "Ihr heutiges Depot Bewertung" in p)
     assert "CHF 2'000'000" in first and "70.0 %" in first and "74.7 %" in first and "-4.7 Pp" in first
@@ -210,7 +210,7 @@ def test_dc03_pdf_names_the_basis_of_the_target_amounts():
             {"asset_class": "bonds", "sub_asset_class": "Obligationen CHF", "weight_bps": 6639,
              "amount_rappen": 136_307_896, "products": 1}]
     pages = _pages(_depot_b(total_advisory_wealth_rappen=270_000_000, sub_allocations=subs))
-    sub = next(p for p in pages if "Vorschlag: Subanlageklassen" in p)
+    sub = next(p for p in pages if "VORSCHLAG Subanlageklassen" in p)
     assert "Basis der Zielbeträge: investierbares Vermögen CHF 2'053'139 (Zielquote × Basis = Zielbetrag)" in sub
     first = next(p for p in pages if "Ihr heutiges Depot Bewertung" in p)
     assert "DEPOTWERT CHF 2'000'000" in first and "Beratungsvermögen CHF 2'700'000" in first

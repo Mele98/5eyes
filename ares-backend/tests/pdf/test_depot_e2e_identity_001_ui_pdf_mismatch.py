@@ -324,7 +324,7 @@ def test_export_button_and_pdf_share_the_depot_check_identity():
     assert "Ohne erfassten Bestand nur die Zielportfolioanalyse" in tooltip, tooltip
     bound = _render_bound_pdf_text()
     assert "Prüfung des heutigen Depots und Vorschlag" in bound
-    assert _pdf_has_ist_evidence(bound) and "Befund" in bound and "Vorschlag:" in bound
+    assert _pdf_has_ist_evidence(bound) and "Befund" in bound and "VORSCHLAG" in bound
     unbound = _render_pdf_text()  # ohne gebundenen Bestand: reine Zielportfolioanalyse
     assert "Zielportfolio" in unbound
     assert not _pdf_has_ist_evidence(unbound)

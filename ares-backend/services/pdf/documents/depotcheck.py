@@ -198,7 +198,7 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
         ctx,
         data,
         advisory_label,
-        "Vorschlag: Diversifikation" if with_ist else "Diversifikation und Klumpenrisiken",
+        _proposal_title(data, "Diversifikation und Klumpenrisiken"),
         "Der Herfindahl-Hirschman-Index (HHI) verdichtet die Konzentration je "
         "Dimension. Je tiefer der Wert, desto breiter ist die Verteilung.",
     )
@@ -339,8 +339,13 @@ def _with_ist(data: DepotCheckData) -> bool:
     return not data.without_holdings and bool(data.snapshot_id or data.external_holdings)
 
 
+PROPOSAL_KICKER = "Vorschlag"
+
+
 def _proposal_title(data: DepotCheckData, title: str) -> str:
-    return f"Vorschlag: {title}" if _with_ist(data) else title
+    """H-306 AUD-DC-02: Mit Bestand gehoeren die Zielseiten zum Teil «Vorschlag»;
+    die Seite traegt das als Oberzeile ueber dem unveraenderten Titel."""
+    return f"{PROPOSAL_KICKER}\n{title}" if _with_ist(data) else title
 
 
 def _append_ist_part(flowables: list, ctx: PDFContext, data: DepotCheckData, advisory_label) -> None:
@@ -509,9 +514,12 @@ def _snapshot_identity_line(data: DepotCheckData) -> str:
     Bestandsstichtag (ältester Stichtag des Bestands) getrennt; das
     Erstellungsdatum steht auf dem Deckblatt."""
     checksum = str(data.snapshot_hash or "")[:8] or "-"
+    # Ohne belegten Bestandsstichtag (aeltere Snapshots) wird keiner behauptet.
+    holdings = (f"Bestandsstichtag {_date_text(data.holdings_as_of)}, "
+                if _date_text(data.holdings_as_of) != "-" else "")
     return (
         f"Datenstand: Bewertungsstichtag {_date_text(data.as_of)}, "
-        f"Bestandsstichtag {_date_text(data.holdings_as_of)}, Prüfsumme {checksum}."
+        f"{holdings}Prüfsumme {checksum}."
     )
 
 
@@ -536,6 +544,12 @@ def _start_page(
         advisory_wealth_label=advisory_label,
         document_title="Depot-Check",
     ))
+    kicker, _sep, title = title.rpartition("\n")
+    if kicker:
+        flowables.append(Paragraph(
+            f'<font name="{FONT_BOLD}" size="9" color="#64748b">{_esc(kicker.upper())}</font>',
+            make_paragraph_styles()["body"],
+        ))
     flowables.append(Paragraph(
         f'<font name="{FONT_BOLD}" size="18" color="#0f172a">{_esc(title)}</font>',
         make_paragraph_styles()["heading"],
