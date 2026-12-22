@@ -3914,6 +3914,10 @@ def _build_stress_replay(db: Session, mandate: Mandate) -> dict[str, Any]:
         "note": str(raw.get("note") or ""),
         "weights_bps": dict(raw.get("weights_bps") or {}),
         "scenarios": scenarios,
+        # H-306 AUD-BT-11: Waehrungsbasis der Szenariozahlen.
+        "reference_currency": raw.get("reference_currency"),
+        "currency_converted": bool(raw.get("currency_converted")),
+        "currency_note": str(raw.get("currency_note") or ""),
     }
 
 

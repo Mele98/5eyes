@@ -6,6 +6,7 @@ from datetime import date
 from reportlab.lib.units import mm
 from reportlab.platypus import PageBreak, Paragraph, Spacer
 
+from core.customer_terms import stress_currency_note
 from core.fee_agreement import FEE_SCOPE_NOTE
 from services.backtest_stress import STRESS_REPLAY_SCOPE_LABEL
 from services.pdf.base import DepotCheckData, PDFContext
@@ -150,6 +151,8 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
             "Bestehende Positionen fliessen nicht ein."
         ))
         flowables.append(make_stress_table(data.stress_scenarios))
+        # H-306 AUD-BT-11: Waehrung der Szenariozahlen (nicht umgerechnet).
+        flowables.append(_fallback(stress_currency_note(ctx.base_currency)))
     else:
         flowables.append(_fallback(
             data.stress_note or "Noch keine belastbaren Stress-Szenarien verfügbar."

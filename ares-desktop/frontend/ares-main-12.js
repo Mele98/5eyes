@@ -3392,9 +3392,7 @@ function dcRenderLiquidity(lp){
 function dcRenderStressReplays(stress){
   var el = document.getElementById('dc-stress-replays');
   if(!stress || !stress.scenarios || !stress.scenarios.length){
-    // MC-CONTEXT-001 (#691): Projection-Gate (stale/blocked) liefert den
-    // Berater-Hinweis in stress.warning -- diesen zeigen statt der
-    // generischen Endpoint-Meldung.
+    // MC-CONTEXT-001 (#691): Gate-Hinweis aus stress.warning statt generischer Meldung.
     var stressHint = (stress && stress.warning)
       ? String(stress.warning)
       : 'Stress-Replay-Endpoint nicht verfügbar oder noch keine Bucket-Allokation berechnet.';
@@ -3415,7 +3413,7 @@ function dcRenderStressReplays(stress){
       + '</tr>';
   });
   html += '</tbody></table>';
-  html += '<div style="font-size:12px;color:var(--n5);margin-top:4px">' + escapeHtml((stress && stress.scope_label) || 'Stress-Replay der empfohlenen SOLL-Allokation (nicht des aktuellen Depots)') + ': historische Renditen je Anlageklasse, SOLL-gewichtet, ohne Bestand. ' + escapeHtml(stress.recovery_detail||'') + '</div>';
+  html += '<div style="font-size:12px;color:var(--n5);margin-top:4px">' + escapeHtml((stress && stress.scope_label) || 'Stress-Replay der empfohlenen SOLL-Allokation (nicht des aktuellen Depots)') + ': historische Renditen je Anlageklasse, SOLL-gewichtet, ohne Bestand. ' + escapeHtml(stress.recovery_detail||'') + btStressCcy(stress) + '</div>';
   el.innerHTML = html;
 }
 

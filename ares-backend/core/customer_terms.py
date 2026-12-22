@@ -314,6 +314,22 @@ STRESS_RECOVERY_LABEL = "Erholungsdauer des Referenzereignisses (Markt)"
 STRESS_RECOVERY_NOT_APPLICABLE = "nicht anwendbar"
 STRESS_RECOVERY_NOT_RECOVERED = "bis Stichtag nicht erholt"
 STRESS_RECOVERY_DETAIL = "in Monaten, Leitindex des Ereignisses, Quelle: Ares-Szenariokatalog"
+# H-306 AUD-BT-11: Waehrungsbasis der Szenariozahlen. Der Katalog fuehrt
+# Marktrenditen der Referenzindizes in deren Notierungswaehrung; sie werden
+# nicht in die Referenzwaehrung des Mandats umgerechnet (Owner-/Rechtsfreigabe
+# ausstehend wie die Backtest-Hinweise).
+STRESS_RETURN_CURRENCY_BASIS = "local_index_currency"
+STRESS_CURRENCY_NOTE = (
+    "Szenariorenditen in Lokalwährung der Referenzindizes des Ares-Szenariokatalogs, "
+    "nicht in {ccy} umgerechnet; Währungseffekte gegenüber {ccy} sind nicht enthalten."
+)
+
+
+def stress_currency_note(currency) -> str:
+    """Waehrungshinweis der Stress-Szenarien fuer die Referenzwaehrung ``currency``."""
+    return STRESS_CURRENCY_NOTE.format(ccy=str(currency or "CHF").upper())
+
+
 STRESS_RECOVERY_STATUS_NOT_APPLICABLE = "not_applicable"
 STRESS_RECOVERY_STATUS_NOT_RECOVERED = "not_recovered"
 STRESS_RECOVERY_STATUS_RECOVERED = "recovered"

@@ -2840,6 +2840,13 @@ def _build_stress_replay_flowables(sr: dict, styles: dict) -> list[Any]:
         "Auswertung ist eine Szenarioanalyse und kein Renditeversprechen.",
         _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
     ))
+    if sr.get("currency_note"):
+        # H-306 AUD-BT-11: Waehrung der Szenariozahlen (nicht umgerechnet).
+        out.append(Spacer(1, 2 * mm))
+        out.append(Paragraph(
+            _escape(str(sr.get("currency_note"))),
+            _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
+        ))
     out.append(Spacer(1, 5 * mm))
     out.append(_stress_replay_table(scenarios, styles))
     if note:

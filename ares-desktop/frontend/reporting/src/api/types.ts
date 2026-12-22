@@ -745,6 +745,10 @@ export interface StressReplayData {
   note: string;
   weights_bps: Record<string, number>;
   scenarios: StressReplayScenario[];
+  /** H-306 AUD-BT-11: Waehrungsbasis der Szenariozahlen (nicht umgerechnet). */
+  reference_currency?: string | null;
+  currency_converted?: boolean;
+  currency_note?: string;
 }
 
 // ---------------------------------------------------------------------------

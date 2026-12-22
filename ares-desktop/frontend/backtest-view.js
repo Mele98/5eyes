@@ -19,3 +19,9 @@ function btWealthTitle(data){
   el.textContent = btIsIndex(data) ? 'Wertentwicklung (indexiert, Start = 100)'
     : 'Wertentwicklung' + (data && data.return_currency ? ' in ' + data.return_currency : '');
 }
+
+// AUD-BT-11: Waehrungsbasis der Stress-Szenariozahlen (Lokalwaehrung der
+// Referenzindizes, nicht in die Referenzwaehrung umgerechnet; Text vom Server).
+function btStressCcy(stress){
+  return stress && stress.currency_note ? '<br>' + escapeHtml(stress.currency_note) : '';
+}

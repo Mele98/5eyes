@@ -25,6 +25,16 @@ Status: **Owner-/Rechtsfreigabe ausstehend.** Die Texte unten sind ein Vorschlag
 | Kennzahl-Bezeichnung (H-294) | jährlich / täglich | «Jahresend-Drawdown» / «Max. Drawdown (Tageswerte)» in Kennzahlen-Tabelle von App und PDF. |
 | Nicht messbare Kennzahl (H-294, C294-03) | Wert `None` | «nicht messbar» plus Grund (Engine `metrics_status.message`, sonst «Für diese Kennzahl liegen nicht genügend Beobachtungen vor.»). Nie 0 %, 0.00 oder «0 Mt.». |
 
+## Stress-Szenarien: Währungsbasis (H-306 AUD-BT-11)
+
+Status: **Owner-/Rechtsfreigabe ausstehend.** Quelle: `core/customer_terms.py` (`STRESS_CURRENCY_NOTE`). Gilt in API (`GET /mandates/{id}/backtest/stress-replays`: `reference_currency`, `scenario_return_currency = "local_index_currency"`, `currency_converted = false`, `currency_note`), App (Fusszeile der Stress-Tabelle), Beratungsbericht (JSON und PDF, Sektion «Historische Stress-Szenarien») und Depotcheck-PDF.
+
+| Wann | Text |
+|---|---|
+| immer, mit Referenzwährung des Mandats | Szenariorenditen in Lokalwährung der Referenzindizes des Ares-Szenariokatalogs, nicht in ‹Währung› umgerechnet; Währungseffekte gegenüber ‹Währung› sind nicht enthalten. |
+
+Die Szenariozahlen selbst bleiben unverändert (keine Umrechnung im Darstellungs-PR). Ob die Katalogwerte in die Referenzwährung umgerechnet werden sollen, ist eine Rechenkern-Frage (an den Rechenkern-PR gemeldet).
+
 ## Abhängigkeiten
 
 - Währung (D1, BT-01) und Kostenbasis aus der Gebührenvereinbarung (D2, BT-02) liefert die Engine (`return_currency`, `fx_conversion.converted_currencies`, `fee_basis`). Solange diese Felder fehlen, zeigen PDF, JSON und App den ehrlichen Fallback («ohne Umrechnung», «vor Gebühren»). Es wird kein «netto» behauptet.
