@@ -242,7 +242,8 @@ var SRV={mandate_id:'m-A',cma:{id:'cma-1',version:3},expected_return_bps:{equiti
 """
 
 NEEDED = ("wealthProjectionInputs", "mortgageLiabilityAndPledgedSeriesRappen", "buildCurrentWealthProjection",
-          "projectionHorizonYears", "projectionYearLabels", "buildBaselineProjectionFromComponentSeries")
+          "projectionHorizonYears", "projectionYearLabels", "buildBaselineProjectionFromComponentSeries",
+          "istFirstYearMonths")  # H300-01: Restmonate des ersten Jahres (Server)
 
 
 def _js(scenario: str):

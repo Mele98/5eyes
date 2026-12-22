@@ -38,11 +38,8 @@ function istProjectionHasOverlay(){
   var c=(typeof charts!=='undefined'&&charts)?charts.ist:null;
   return !!(c&&c.data&&Array.isArray(c.data.datasets)&&c.data.datasets.length>1);
 }
-// Projektionslabels markieren den Stand zu Jahresbeginn; der letzte Punkt ist
-// der Stand nach dem letzten inklusiven Jahr (valid_until inklusiv). Angezeigt
-// wird deshalb "Ende JJJJ" mit dem letzten inklusiven Jahr ("Ende 2060" wie
-// "= bis 2060" der Horizont-Anzeige). H9 Nachtrag 2: EINE Hilfsfunktion fuer
-// Vermoegensentwicklung UND Asset-Allocation-Seite.
+// Letzter Punkt = Stand nach dem letzten inklusiven Jahr -> "Ende JJJJ" wie "= bis JJJJ".
+// H9 N2: EINE Hilfsfunktion fuer Vermoegensentwicklung UND Asset-Allocation-Seite.
 function projectionEndOfYearText(label){
   var year=parseInt(String(label==null?'':label),10);
   return isFinite(year)?'Ende '+String(year-1):String(label==null?'':label);
@@ -241,8 +238,7 @@ function istProjectionRecheckIfVisible(){
 if(typeof window!=='undefined'&&window&&typeof window.addEventListener==='function'){
   window.addEventListener('focus',istProjectionRecheckIfVisible);
 }
-// H9 Nachtrag 2: Kennzahlen/Hinweis der Vermoegensentwicklung (aus dem Monolithen
-// verschoben, damit IST-Darstellung und Beschriftung an einer Stelle liegen).
+// H9 N2: Kennzahlen/Hinweis der Vermoegensentwicklung; H300-01: Stand = Bewertungsstichtag.
 function renderCurrentWealthOnlyProjectionSummary(projection){
   var safeProjection=projection||buildCurrentWealthProjection('total');
   var horizonLabel=(safeProjection.labels&&safeProjection.labels.length)?projectionEndOfYearText(safeProjection.labels[safeProjection.labels.length-1]):'';
@@ -252,12 +248,12 @@ function renderCurrentWealthOnlyProjectionSummary(projection){
   setText('ub-cagr-ist',unavailableReason?'—':fmtPct((Number(safeProjection.expectedReturnBps||safeProjection.cagrBps||0)),1));
   setText('ub-cagr-opt','—');
   setText('ub-delta-terminal','—');
-  var note=document.getElementById('ub-projection-note');
+  var note=document.getElementById('ub-projection-note'),vd=(activeClientCashflowProjection()||{}).valuation_date;
   if(note){
     note.style.color='var(--n6)';
     note.style.background='var(--bg)';
     note.style.borderColor='rgba(90,104,120,0.12)';
-    note.textContent=unavailableReason?unavailableReason:(horizonLabel?'Bis '+horizonLabel+' zeigt':'Sobald Vermögen oder Cashflows erfasst sind, zeigt')+' diese Seite die Ist-Situation des Gesamtvermögens aus heutigem Mix und künftigen Netto-Cashflows. Die verbesserte Situation erscheint erst mit gültigem Risikoprofil und berechneter Anlagestrategie.';
+    note.textContent=unavailableReason?unavailableReason:(horizonLabel?'Bis '+horizonLabel+' zeigt':'Sobald Vermögen oder Cashflows erfasst sind, zeigt')+' diese Seite die Ist-Situation des Gesamtvermögens'+(vd?' ab Stand '+vd.split('-').reverse().join('.')+' (erstes Jahr anteilig)':'')+' aus heutigem Mix und künftigen Netto-Cashflows. Die verbesserte Situation erscheint erst mit gültigem Risikoprofil und berechneter Anlagestrategie.';
   }
   setText('ub-return-rein','–');setText('ub-return-beratung','–'); // H9: ohne Strategie keine optimierten Renditen
   // G7 N-894-11: toter Projektions-KPI-Zweig (Uebersichtskachel) entfernt.

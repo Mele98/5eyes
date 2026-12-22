@@ -290,14 +290,14 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-06.js": (14, 1152),
     "ares-main-07.js": (96, 7330),
     "ares-main-08.js": (165, 10161),
-    "ares-main-09.js": (4937, 288120),
+    "ares-main-09.js": (4936, 287891),  # H300-01 gemessen
     "ares-main-10.js": (197, 10354),
     "ares-main-11.js": (29, 1531),
-    "ares-main-12.js": (16612, 912640),
+    "ares-main-12.js": (16604, 912164),  # H300-01 gemessen
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
     "aa-chart.js": (316, 20541),
-    "ist-projection-gate.js": (288, 15951),
+    "ist-projection-gate.js": (284, 15831),  # H300-01 gemessen
     "session-boundary.js": (150, 7494),
     "ist-projection-basis.js": (87, 4627),
     "unsaved-changes.js": (82, 4342),

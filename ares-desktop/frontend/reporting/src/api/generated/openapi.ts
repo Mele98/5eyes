@@ -9122,6 +9122,11 @@ export interface components {
             amount_currency?: string;
             /** Client Id */
             client_id: string;
+            /**
+             * First Year Months
+             * @default 12
+             */
+            first_year_months?: number;
             /** Pension Ledger Hash */
             pension_ledger_hash?: string | null;
             /**
@@ -9131,6 +9136,8 @@ export interface components {
             pension_transfers?: components["schemas"]["CashflowPensionTransfer"][];
             /** Start Year */
             start_year: number;
+            /** Valuation Date */
+            valuation_date?: string | null;
             /** Years */
             years: components["schemas"]["CashflowYearRow"][];
         };

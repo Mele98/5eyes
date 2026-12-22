@@ -5548,6 +5548,11 @@
             "title": "Client Id",
             "type": "string"
           },
+          "first_year_months": {
+            "default": 12,
+            "title": "First Year Months",
+            "type": "integer"
+          },
           "pension_ledger_hash": {
             "anyOf": [
               {
@@ -5570,6 +5575,17 @@
           "start_year": {
             "title": "Start Year",
             "type": "integer"
+          },
+          "valuation_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valuation Date"
           },
           "years": {
             "items": {

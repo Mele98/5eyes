@@ -14,6 +14,20 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+
+@pytest.fixture(autouse=True)
+def _whole_first_year(monkeypatch):
+    """H300-01: die Cashflow-Projektion zaehlt im Stichtagsjahr nur Zahlungen ab
+    dem Bewertungsstichtag (wie die Engine, K-03/H285-01). Diese Tests pruefen
+    Jahressummen, nicht den Stichtag -- der 01.01. laesst das ganze erste Jahr
+    ausstehen (sonst nur im Januar gruen). Stichtagsgrenze:
+    tests/test_h300_first_year_cutoff.py."""
+    import datetime as _dt
+
+    import services.cashflow_timeline as _timeline
+
+    monkeypatch.setattr(_timeline, "valuation_date", lambda: _dt.date(_dt.date.today().year, 1, 1))
+
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
