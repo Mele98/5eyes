@@ -64,6 +64,8 @@ from services.backtest_data import (  # noqa: F401
     convert_annual_returns,
     currency_note,
     exact_bps,
+    FX_SOURCE_PRIORITY_VERSION,
+    fx_conflict_note,
     fee_agreement_annual_bps,
     load_annual_return_rows,
     load_annual_returns_matrix,
@@ -1555,6 +1557,9 @@ def _run_strategy_backtest(
                 "resolution_used": "daily",
                 "drawdown_basis": DRAWDOWN_BASIS["daily"],
                 "fx_converted": fx_meta.get("converted", {}),
+                # H-306 AUD-BT-07: Quellenprioritaet und ausgewiesene Widersprueche.
+                "fx_source_priority": FX_SOURCE_PRIORITY_VERSION,
+                "fx_source_conflicts": list(fx_meta.get("fx_source_conflicts") or []),
                 "return_currency": ref,
                 "return_basis": None,
                 "fx_conversion": {
@@ -1574,6 +1579,9 @@ def _run_strategy_backtest(
                 ),
             }
             _apply_risk_free_note(result, rf_status)
+            conflict_note = fx_conflict_note(result["fx_source_conflicts"])
+            if conflict_note:
+                warnings.append(conflict_note)
             return _finalize_period(
                 result,
                 full_years=_full_calendar_years_daily(anchor, daily_series[-1][0]),
@@ -1756,6 +1764,11 @@ def _run_strategy_backtest(
                 "converted_currencies": sub_fx_meta["converted_currencies"],
             }
 
+    fx_conflicts_all = list(fx_meta.get("fx_source_conflicts") or [])
+    if sub_benchmark_meta is not None:
+        seen = {(c["currency"], c["date"]) for c in fx_conflicts_all}
+        fx_conflicts_all += [c for c in sub_fx_meta.get("fx_source_conflicts") or []
+                             if (c["currency"], c["date"]) not in seen]
     result = {
         "mandate_id": str(mandate.id),
         "initial_value_rappen": initial_value,
@@ -1783,6 +1796,10 @@ def _run_strategy_backtest(
         "return_basis": fx_meta["return_basis"],
         "return_basis_by_series": fx_meta["return_basis_by_series"],
         "model_accrual_series": fx_meta["model_accrual_series"],
+        # H-306 AUD-BT-07: Quellenprioritaet und ausgewiesene Widersprueche
+        # (Strategie und Sub-Asset-Benchmark).
+        "fx_source_priority": FX_SOURCE_PRIORITY_VERSION,
+        "fx_source_conflicts": fx_conflicts_all,
         "fx_conversion": {
             "method": "year_end",
             "source_currencies": fx_meta["source_currencies"],
@@ -1802,6 +1819,9 @@ def _run_strategy_backtest(
         ),
     }
     _apply_risk_free_note(result, rf_status)
+    conflict_note = fx_conflict_note(fx_conflicts_all)
+    if conflict_note:
+        warnings.append(conflict_note)
     return _finalize_period(
         result,
         full_years=len(years_in_range),
@@ -2247,6 +2267,8 @@ def required_notices_for_result(result: Mapping[str, Any], *, currency: str) -> 
 BACKTEST_INPUT_EVIDENCE_KIND = "ares.backtest.input.v3"
 # H-306 AUD-BT-01 (22.12.): Renditen/Pfade ohne bp-Rundung bis zur Kennzahl --
 # gleiche Eingaben ergeben andere (genaue) Kennzahlen, daher neue Methodenversion.
+# Sie umfasst auch die feste FX-Quellenprioritaet (AUD-BT-07,
+# services.backtest_data.FX_SOURCE_PRIORITY_VERSION).
 BACKTEST_METHOD_VERSION = "ares.backtest.method.2026-12-22"
 BACKTEST_INPUT_EVIDENCE_HASH_SCHEME = SCHEME_V1_STR_DEFAULT  # Inventar: test_core_evidence_byte_equality
 

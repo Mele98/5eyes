@@ -151,6 +151,9 @@ class _FxTable:
 
     def __init__(self, db: Session, currencies: Iterable[str]):
         self._series = _load_fx_to_chf(db, {c for c in currencies if c and c != CHF})
+        # AUD-BT-07: widerspruechliche Quellen an tatsaechlich verwendeten Stichtagen.
+        self._conflicts = getattr(self._series, "conflicts", {})
+        self.used_conflicts: dict[tuple[str, str], dict] = {}
 
     def _year_end_to_chf(self, ccy: str, year: int) -> float | None:
         if ccy == CHF:
@@ -162,6 +165,8 @@ class _FxTable:
         idx = bisect_right(dates, f"{int(year):04d}-12-31") - 1
         if idx < 0 or dates[idx] < f"{int(year):04d}-12-{31 - FX_YEAR_END_WINDOW_DAYS + 1:02d}":
             return None
+        if (ccy, dates[idx]) in self._conflicts:
+            self.used_conflicts[(ccy, dates[idx])] = self._conflicts[(ccy, dates[idx])]
         return _precise_rate(ccy, rate_by_date[dates[idx]], dates[idx])
 
     def year_end(self, ccy: str, ref: str, year: int) -> float | None:
@@ -257,6 +262,8 @@ def convert_annual_returns(
         "model_accrual_series": sorted(
             k for k, b in bases_by_key.items() if RETURN_BASIS_MODEL_ACCRUAL in b
         ),
+        # AUD-BT-07: gewaehlte Quelle je widerspruechlichem Stichtag (leer = keiner).
+        "fx_source_conflicts": _conflict_list(fx.used_conflicts),
     }
     return out, meta
 
@@ -341,26 +348,87 @@ def load_sub_asset_annual_returns_matrix(
     rows = load_annual_return_rows(db, production_mode=production_mode, sub_assets=True)
     return {y: {k: int(cell["bps"]) for k, cell in m.items()} for y, m in rows.items()}
 
+# H-306 AUD-BT-07: Mehrere Quellen koennen denselben Tag liefern (Unique-Key
+# currency+price_date+source; z. B. «backfill:SYM» und «daily:SYM»). Frueher
+# gewann die zuletzt gelesene Zeile (ohne ORDER BY nach Quelle) -- das Ergebnis
+# hing von der Einfuegereihenfolge ab. Feste, dokumentierte Prioritaet:
+#   1. «backfill:*» (historische Anbieterreihe, revidierter Schlusskurs),
+#   2. «daily:*»    (Tagesabruf),
+#   3. alle uebrigen Quellen;
+# innerhalb einer Stufe die alphabetisch erste Quelle. Weichen die Kurse eines
+# Tages voneinander ab, wird das ausgewiesen (Warnung, fx_source_conflicts).
+FX_SOURCE_PRIORITY_VERSION = "fx-source-priority.v1:backfill>daily>other,alpha"
+_FX_SOURCE_RANKS = (("backfill:", 0), ("daily:", 1))
+
+
+def _fx_source_rank(source: Any) -> tuple[int, str]:
+    text = str(source or "")
+    for prefix, rank in _FX_SOURCE_RANKS:
+        if text.startswith(prefix):
+            return rank, text
+    return len(_FX_SOURCE_RANKS), text
+
+
+class _FxSeriesMap(dict):
+    """{ccy: (dates, {date: rate})} plus ``conflicts`` {(ccy, date): Detail}."""
+
+    conflicts: dict[tuple[str, str], dict]
+
+
+def _conflict_list(conflicts: Mapping[tuple[str, str], dict]) -> list[dict]:
+    return [conflicts[k] for k in sorted(conflicts)]
+
+
+def fx_conflict_note(conflicts: Iterable[Mapping[str, Any]]) -> str | None:
+    """AUD-BT-07: Hinweis auf widerspruechliche Kurse an verwendeten Stichtagen."""
+    items = list(conflicts)
+    if not items:
+        return None
+    first = items[0]
+    alts = " / ".join(f"{a['rate_to_chf']:.4f} ({a['source']})" for a in first["alternatives"])
+    return (
+        f"Widersprüchliche Wechselkurse am selben Tag: {len(items)} verwendete Stichtag(e), z. B. "
+        f"{first['currency']}/CHF {first['date']}: {first['chosen_rate_to_chf']:.4f} "
+        f"({first['chosen_source']}, verwendet) gegenüber {alts}. Verwendet wird die Quelle nach "
+        "fester Priorität (historische Reihe vor Tagesabruf vor übrigen Quellen, sonst alphabetisch)."
+    )
+
+
 def _load_fx_to_chf(db: Session, currencies: set[str]) -> dict[str, tuple[list[str], dict[str, float]]]:
     """Lädt pro Währung die tägliche FX→CHF-Reihe. Returns
     {ccy: (sorted_iso_dates, {iso_date: rate_to_chf})}. ISO-Datumsstrings
-    sortieren lexikografisch korrekt → bisect-tauglich für Forward-Fill."""
-    out: dict[str, tuple[list[str], dict[str, float]]] = {}
-    for ccy in currencies:
+    sortieren lexikografisch korrekt → bisect-tauglich für Forward-Fill.
+    AUD-BT-07: je Tag die Quelle nach ``FX_SOURCE_PRIORITY_VERSION``;
+    abweichende Kurse anderer Quellen stehen in ``.conflicts``."""
+    out = _FxSeriesMap()
+    out.conflicts = {}
+    for ccy in sorted(currencies):
         rows = (
             db.query(AssetClassFxHistory)
             .filter(AssetClassFxHistory.currency == ccy)
-            .order_by(AssetClassFxHistory.price_date)
+            .order_by(AssetClassFxHistory.price_date, AssetClassFxHistory.source)
             .all()
         )
-        rate_by_date: dict[str, float] = {}
+        candidates: dict[str, list[tuple[tuple[int, str], float]]] = {}
         for row in rows:
             try:
                 rate = int(row.rate_to_chf_x10000) / 10000.0
             except (TypeError, ValueError):
                 continue
             if rate > 0:
-                rate_by_date[str(row.price_date)] = rate
+                candidates.setdefault(str(row.price_date), []).append((_fx_source_rank(row.source), rate))
+        rate_by_date: dict[str, float] = {}
+        for d, cands in candidates.items():
+            cands.sort(key=lambda c: c[0])
+            rate_by_date[d] = cands[0][1]
+            if len({r for _rank, r in cands}) > 1:
+                out.conflicts[(ccy, d)] = {
+                    "currency": ccy,
+                    "date": d,
+                    "chosen_source": cands[0][0][1],
+                    "chosen_rate_to_chf": cands[0][1],
+                    "alternatives": [{"source": rk[1], "rate_to_chf": r} for rk, r in cands[1:]],
+                }
         if rate_by_date:
             out[ccy] = (sorted(rate_by_date.keys()), rate_by_date)
     return out
@@ -457,6 +525,8 @@ def load_daily_returns_series(
     ref = str(reference_currency or CHF).upper()
     needed_ccys = {c for c in bucket_currency.values() if c and c != CHF}
     fx_series = _load_fx_to_chf(db, needed_ccys | ({ref} - {CHF}))
+    fx_conflicts = getattr(fx_series, "conflicts", {})
+    used_conflicts: dict[tuple[str, str], dict] = {}
     if ref != CHF and ref not in fx_series:
         raise _fx_missing(CHF, ref, f"keine Tageskursreihe {ref}/CHF")
     converted: dict[str, str] = {}
@@ -487,6 +557,8 @@ def load_daily_returns_series(
         stale_days = (Date.fromisoformat(d_iso) - Date.fromisoformat(dates[idx])).days
         if stale_days > FX_DAILY_MAX_STALENESS_DAYS:
             return None  # BT-14: Kurs zu alt, keine stille Fortschreibung
+        if (ccy, dates[idx]) in fx_conflicts:
+            used_conflicts[(ccy, dates[idx])] = fx_conflicts[(ccy, dates[idx])]
         return _precise_rate(ccy, rate_by_date[dates[idx]], dates[idx])
 
     def _fx_at(ccy: str, d_iso: str) -> float | None:
@@ -520,7 +592,8 @@ def load_daily_returns_series(
             ret_map[b] = exact_bps((p_cur / p_prev) * fx_ratio - 1.0)
         series.append((dated[i], ret_map))
 
-    fx_meta = {"converted": converted, "unconverted": [], "return_currency": ref}
+    fx_meta = {"converted": converted, "unconverted": [], "return_currency": ref,
+               "fx_source_conflicts": _conflict_list(used_conflicts)}
     return (anchor, series, fx_meta)
 
 

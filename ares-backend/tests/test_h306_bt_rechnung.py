@@ -314,3 +314,62 @@ def test_bt06_usd_at_market_precision_converts_exactly(sf):
     total = rates[2024] / rates[2014] - 1
     assert abs(m["total_return_bps"] - total * 1e4) <= 0.5
     assert abs(m["end_value_rappen"] - 100_000_00 * (1 + total)) <= 0.5  # rappengenau
+
+
+# ---------------------------------------------------------------------------
+# AUD-BT-07: doppelte FX-Quellen -- feste Prioritaet, Widersprueche ausweisen
+# ---------------------------------------------------------------------------
+def _fx_sources(SF, currency, points_by_source, order):
+    t = _now()
+    from models.snapshots import AssetClassFxHistory
+
+    with SF() as s:
+        for src in order:
+            for ds, rate in points_by_source[src]:
+                s.add(AssetClassFxHistory(id=str(uuid.uuid4()), currency=currency, price_date=ds,
+                                          rate_to_chf_x10000=rate, source=src, created_at=t, updated_at=t))
+        s.commit()
+
+
+def _usd_equity_years(SF):
+    for y in range(2015, 2025):
+        _annual(SF, y, {"Aktien": 500}, currency="USD")
+        _annual(SF, y, {de: 100 for de in DE[1:]}, currency="CHF")
+
+
+def test_bt07_insertion_order_does_not_decide(tmp_path):
+    from tests.test_h292_bt01_backtest_fx import Base, create_engine, sessionmaker
+
+    pts = {src: [(f"{y}-12-30", base + (y - 2014) * 10) for y in range(2014, 2025)]
+           for src, base in (("src_a", 9000), ("src_b", 9500))}
+    out = []
+    for order in (("src_a", "src_b"), ("src_b", "src_a")):
+        engine = create_engine(f"sqlite:///{tmp_path / ('o' + order[0] + '.db')}")
+        Base.metadata.create_all(bind=engine)
+        SF = sessionmaker(autocommit=False, autoflush=False, expire_on_commit=False, bind=engine)
+        _usd_equity_years(SF)
+        _fx_sources(SF, "USD", pts, order)
+        res = _run(SF, _mandate(SF, weights=ALL_EQ), start_year=2015, end_year=2024)
+        engine.dispose()
+        out.append(res)
+    assert out[0]["soll"]["rebalanced"]["annual_returns_bps"] == out[1]["soll"]["rebalanced"]["annual_returns_bps"]
+    conflicts = out[0]["fx_source_conflicts"]
+    assert len(conflicts) == 11 and conflicts[0]["chosen_source"] == "src_a"  # alphabetisch erste
+    assert any("Widersprüchliche Wechselkurse" in w for w in out[0]["warnings"])
+
+
+def test_bt07_backfill_beats_daily_and_equal_duplicates_are_no_conflict(sf):
+    from services.backtest_data import _load_fx_to_chf
+
+    _fx_sources(sf, "USD", {
+        "daily:USDCHF=X": [("2023-01-02", 9100), ("2023-01-03", 9200)],
+        "backfill:USDCHF=X": [("2023-01-02", 9150), ("2023-01-03", 9200)],
+        "manual": [("2023-01-02", 9000)],
+    }, ("daily:USDCHF=X", "manual", "backfill:USDCHF=X"))
+    with sf() as s:
+        series = _load_fx_to_chf(s, {"USD"})
+    _dates, rates = series["USD"]
+    assert rates == {"2023-01-02": 0.915, "2023-01-03": 0.92}
+    assert list(series.conflicts) == [("USD", "2023-01-02")]
+    assert [a["source"] for a in series.conflicts[("USD", "2023-01-02")]["alternatives"]] == [
+        "daily:USDCHF=X", "manual"]
