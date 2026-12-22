@@ -1955,6 +1955,13 @@
    "class": "COMPUTATION_KEEP",
    "status": "",
    "reason": "wealthProjectionInputs (H-299/H300-02): Fortschreibung der gebundenen Vorsorge in Rappen bis inkl. Bezugsjahr (Police mit Ablaufwert wie Ledger); Rechnende Rundung im Frontend (Zwischenwert, keine Anzeige)"
+  },
+  {
+   "file": "ares-backend/services/pdf/documents/backtest.py",
+   "source": "\"drawdown_bps\": int(round((int(value) - peak) / peak * 10000)) if peak > 0 else 0})",
+   "class": "COMPUTATION_KEEP",
+   "status": "",
+   "reason": "_drawdown_path (H-292 BT-07, #1102): Drawdown je Jahr aus dem Brutto-Vermoegenspfad in Integer-bps (Reihenwert soll/benchmark_drawdown_path_bps); Rechnende Rundung (Ableitung bps, keine Anzeige). [INT] 2026-12-22b: im PR-Kopf unklassifiziert."
   }
  ]
 }
