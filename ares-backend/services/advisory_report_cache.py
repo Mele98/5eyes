@@ -43,7 +43,7 @@ from sqlalchemy.orm import Session
 
 from typing import TYPE_CHECKING
 
-from config import settings
+from config import backtest_customer_release, settings
 from services.advisory_decision_envelope import advisory_report_cache_scope
 from services.advisory_report import compute_advisory_report
 
@@ -207,7 +207,10 @@ def cached_compute_advisory_report(
         return compute_advisory_report(db, mandate, advisor=advisor)
 
     mandate_id = str(mandate.id)
-    key = _cache_key(mandate_id, advisor, advisory_report_cache_scope(db, mandate))
+    # H-294/H-297 A4: der Freigabestand der historischen Simulation gehoert zum
+    # Schluessel -- nach dem Sperren nie ein alter Cachewert mit Stresszahlen.
+    scope = f"{advisory_report_cache_scope(db, mandate)}|bt={int(backtest_customer_release())}"
+    key = _cache_key(mandate_id, advisor, scope)
     cache = _get_cache()
     cached = cache.get(key)
     if cached is not None:

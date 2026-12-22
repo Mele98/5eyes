@@ -18,6 +18,12 @@ from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from sqlalchemy.pool import QueuePool
 
 from config import (
+    # H-294: zentraler Backtest-Kundengate, re-exportiert fuer Aufrufer ohne
+    # eigene config-Kante (PDF-Router), wie ``annual_returns_release_required``.
+    BACKTEST_WITHHELD_NOTE,  # noqa: F401
+    backtest_customer_release,  # noqa: F401
+    backtest_withheld,  # noqa: F401
+    require_backtest_customer_release,  # noqa: F401
     DB_KEY_FORMAT_MESSAGE,
     assert_restore_writes_allowed,
     db_key_format_ok,

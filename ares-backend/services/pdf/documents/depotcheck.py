@@ -151,7 +151,9 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
         ))
         flowables.append(make_stress_table(data.stress_scenarios))
     else:
-        flowables.append(_fallback("Noch keine belastbaren Stress-Szenarien verfügbar."))
+        flowables.append(_fallback(
+            data.stress_note or "Noch keine belastbaren Stress-Szenarien verfügbar."
+        ))
     flowables.append(PageBreak())
 
     _start_page(

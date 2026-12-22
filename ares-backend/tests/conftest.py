@@ -83,6 +83,10 @@ os.environ["TENANT_MASTER_KEK_FILE"] = ""
 # EXE-P (H-187): ebenso keine Ablage des Datenbankschluessels. (Ein TEST-
 # Referenzpaket gibt es im Server seit N-935-01 nicht mehr.)
 os.environ["DB_KEY_FILE"] = ""
+# H-294: die Bestandstests pruefen historische Simulation/Stress im freigegebenen
+# Zustand ("Gate offen = bisheriger Stand"). Der Produktionsstandard (gesperrt)
+# und jeder Kundenkanal mit geschlossenem Gate: tests/test_h294_backtest_customer_release.py.
+os.environ["BACKTEST_CUSTOMER_RELEASE"] = "true"
 
 
 # W4-c: Die Master-KEK ist Pflicht (kein Rueckfall auf SECRET_KEY). Jede

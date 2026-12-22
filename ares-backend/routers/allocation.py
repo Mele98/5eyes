@@ -9,7 +9,9 @@ from typing import Optional
 import json
 from types import SimpleNamespace
 
-from config import settings
+from config import (
+    backtest_customer_release, backtest_withheld, require_backtest_customer_release, settings,
+)
 from database import get_db, new_uuid, validity_day, validity_end, validity_instant
 from models.users import User
 from models.mandates import Mandate
@@ -317,7 +319,7 @@ def get_current_allocation(
         active_publication_state(db, mandate, deep=False), ta.id,
     )
     _attach_decision_envelope(db, mandate, ta)
-    return ta
+    return _withhold_solver_stress(ta, TargetAllocationResponse)
 
 
 @router.get("/mandates/{mandate_id}/target-allocation/current/analysis-integrity")
@@ -372,7 +374,7 @@ def list_optimizer_runs(
     runs = db.query(OptimizerRun).filter(
         OptimizerRun.mandate_id == mandate_id,
     ).order_by(OptimizerRun.run_at.desc()).offset(offset).limit(limit).all()
-    return runs
+    return [_withhold_solver_stress(run, OptimizerRunResponse) for run in runs]
 
 
 @router.get("/mandates/{mandate_id}/target-allocation/current/payload",
@@ -444,7 +446,9 @@ def get_current_allocation_payload(
             payload, evaluate_mandate_safely(db, mandate, assessment),
         )
         # CMA-CURRENCY-GUARD-001 (zuletzt = zuoberst im Reasoning, blockierend).
-        return attach_cma_currency_guard(db, mandate, payload)
+        return _withhold_solver_stress(
+            attach_cma_currency_guard(db, mandate, payload), TargetAllocationGenerateResponse,
+        )
     except ValueError as exc:
         # Invalid legacy/raw position semantics and persisted-context integrity
         # failures are repairable domain conflicts, not opaque server errors.
@@ -639,7 +643,7 @@ def create_target_allocation(
     # CCX-P4: eine manuelle Allokation ist ein Entwurf; kundenwirksam wird sie
     # nur ueber denselben Publish-Gate (POST /allocation-publication).
     ta.publication_status = PUBLICATION_STATUS_DRAFT
-    return ta
+    return _withhold_solver_stress(ta, TargetAllocationResponse)
 
 
 @router.get("/house-matrix/{score}", response_model=HouseMatrixResponse)
@@ -1217,7 +1221,7 @@ def generate_target_allocation_endpoint(
         invalidate_advisory_cache(mandate_id)
         # CCX-P4: eine neu generierte Allokation ist ein Entwurf (nie aktiv).
         result["target_allocation"].publication_status = PUBLICATION_STATUS_DRAFT
-        return result
+        return _withhold_solver_stress(result, TargetAllocationGenerateResponse)
 
 
 # ---------------------------------------------------------------------------
@@ -1437,7 +1441,7 @@ def get_published_allocation(
         raise DomainError(ReasonCode.CCX_ALLOCATION_NOT_PUBLISHABLE,
                           "Die publizierte Soll-Allokation ist nicht mehr vorhanden.", http_status=409)
     ta.publication_status = state.status
-    return ta
+    return _withhold_solver_stress(ta, TargetAllocationResponse)
 
 
 @router.post("/mandates/{mandate_id}/target-allocation/sensitivity",
@@ -1853,6 +1857,7 @@ def get_backtest_stress_replays(
     historischer Time-Series kommt in Sprint U-P11.
     """
     mandate = _get_mandate_or_404(mandate_id, db, current_user)
+    require_backtest_customer_release()  # H-294
     return gated_stress_replays(db, mandate)
 
 
@@ -1898,6 +1903,7 @@ def get_backtest_ab(
         409: Assessment fehlt oder keine aktive CMA
     """
     mandate = _get_mandate_or_404(mandate_id, db, current_user)
+    require_backtest_customer_release()  # H-294
     try:
         return run_ab_backtest(db, mandate, policy_a, policy_b)
     except ValueError as exc:
@@ -1982,6 +1988,7 @@ def get_strategy_backtest(
     Read-only, kein Audit-Log.
     """
     mandate = _get_mandate_or_404(mandate_id, db, current_user)
+    require_backtest_customer_release()  # H-294
     bm_inputs = {
         "equities": benchmark_equities_bps,
         "bonds": benchmark_bonds_bps,
@@ -2491,7 +2498,11 @@ def create_depot_snapshot(
     return {
         "snapshot": snapshot,
         "created": created,
-        "ist_stress": compute_ist_stress(snapshot),
+        # H-294: historische Stresszahlen nur nach Kundenfreigabe.
+        "ist_stress": (
+            compute_ist_stress(snapshot) if backtest_customer_release()
+            else backtest_withheld(scenarios=[])
+        ),
         # PORTFOLIO-DATA-001: Frische/Abgleich sichtbar; blockiert nur mit aktiver Policy.
         "portfolio_data": assess_mandate_portfolio_data(db, mandate, snapshot=snapshot),
     }
@@ -2547,7 +2558,7 @@ def create_depot_check_analysis(
             client_id=getattr(mandate, "client_id", None),
             ip_address=_extract_client_ip(request))
         db.commit()
-    return {**public_depot_check_payload(analysis), "created": created}
+    return {**_withhold_bound_stress(public_depot_check_payload(analysis)), "created": created}
 
 
 def _verified_depot_snapshot_or_http(db: Session, mandate: Mandate, snapshot_id: str) -> dict:
@@ -2583,7 +2594,59 @@ def _stored_depot_check_or_http(db: Session, mandate: Mandate, analysis_snapshot
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except DepotSnapshotIntegrityError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    return public_depot_check_payload(analysis)
+    return _withhold_bound_stress(public_depot_check_payload(analysis))
+
+
+def _withhold_bound_stress(payload: dict) -> dict:
+    """H-294/H-297 A4: gespeicherte Stresszahlen eines Depot-Checks gehen nur
+    nach Kundenfreigabe hinaus; der Snapshot selbst (Hash-Bindung) bleibt
+    unveraendert, ersetzt wird nur die Antwort."""
+    inputs = payload.get("inputs")
+    if backtest_customer_release() or not isinstance(inputs, dict) or "stress" not in inputs:
+        return payload
+    return {**payload, "inputs": {**inputs, "stress": backtest_withheld(scenarios=[])}}
+
+
+# H-297 A4 (Codex): die Krisen-Szenarien des Solvers (optimizer/stress_scenarios.py,
+# Beraterpanel «Stress-Tests (historisch)», Begruendungszeilen «Stress '...'»)
+# sind Stresskennzahlen mit historischem Etikett. Ohne Kundenfreigabe liefern
+# die Strategie-Antworten weder Werte noch Zeilen; gespeichert bleibt alles.
+_SOLVER_STRESS_LINE = ("Stress '", "Stress-Auswertung")
+
+
+def _without_solver_stress_lines(value):
+    if isinstance(value, list):
+        return [_without_solver_stress_lines(v) for v in value
+                if not (isinstance(v, str) and v.startswith(_SOLVER_STRESS_LINE))]
+    if isinstance(value, dict):
+        return {k: _without_solver_stress_lines(v) for k, v in value.items()}
+    return value
+
+
+def _without_solver_stress_json(raw):
+    try:
+        parsed = json.loads(raw) if raw else None
+    except (TypeError, ValueError):
+        return raw
+    cleaned = _without_solver_stress_lines(parsed)
+    return raw if cleaned == parsed else json.dumps(cleaned, ensure_ascii=False)
+
+
+def _withhold_solver_stress(obj, model):
+    """Antwort (ORM-Zeile oder Payload) ohne Solver-Stress, solange gesperrt."""
+    if obj is None or backtest_customer_release():
+        return obj
+    if model is TargetAllocationGenerateResponse:
+        return {
+            **obj, "stress_evaluations": None,
+            "reasoning": _without_solver_stress_lines(list(obj.get("reasoning") or [])),
+            "target_allocation": _withhold_solver_stress(obj.get("target_allocation"), TargetAllocationResponse),
+        }
+    resp = model.model_validate(obj)
+    field = "optimizer_reasoning_json" if model is TargetAllocationResponse else "reasoning_json"
+    return resp.model_copy(update={
+        "stress_evaluations_json": None, field: _without_solver_stress_json(getattr(resp, field)),
+    })
 
 
 @router.get("/mandates/{mandate_id}/depot-snapshots/{snapshot_id}/stress-replays")
@@ -2599,6 +2662,7 @@ def get_depot_snapshot_stress_replays(
     from services.depot_snapshot import compute_ist_stress
 
     mandate = _get_mandate_or_404(mandate_id, db, current_user)
+    require_backtest_customer_release()  # H-294
     return compute_ist_stress(_verified_depot_snapshot_or_http(db, mandate, snapshot_id))
 
 

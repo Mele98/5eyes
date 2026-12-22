@@ -3243,7 +3243,7 @@ async function openDepotCheck(){
     // Stress-Replays parallel laden (Sprint U-P13)
     var stress = null;
     try { stress = await API.get('/mandates/' + encodeURIComponent(mid) + '/backtest/stress-replays'); }
-    catch(e){ /* Endpoint optional */ }
+    catch(e){stress={warning:e.detail}}
     dcRender(data, stress);
     if(statusEl){
       statusEl.textContent = 'Beratungsvermögen: ' + ((typeof wealthBlockText==='function'&&wealthBlockText(data))||(data.total_advisory_wealth_rappen==null?'Umrechnung offen':dcFmtCHF(data.total_advisory_wealth_rappen))) + (data.warnings && data.warnings.length ? ' · ' + data.warnings.length + ' Hinweis(e)' : ' · alles OK');
