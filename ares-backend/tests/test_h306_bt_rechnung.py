@@ -417,3 +417,15 @@ def test_house_matrix_reference_uses_zurich_day(monkeypatch):
     hmb.resolve_house_matrix_reference(None, object())
     assert seen["as_of"] == "2026-12-22"
 
+
+def test_ab_comparison_keeps_unmeasurable_values_none():
+    from services.backtest_ab import _risk_metrics_diff, _stress_diff
+
+    a = {"expected_return_bps": 300, "expected_volatility_bps": 800, "expected_ter_bps": 20,
+         "sharpe_ratio_x100": None}
+    b = {"expected_return_bps": 350, "expected_volatility_bps": 900, "expected_ter_bps": 25,
+         "sharpe_ratio_x100": 40}
+    assert _risk_metrics_diff(a, b)["delta_sharpe_ratio_x100"] is None
+    rows = _stress_diff([{"id": "x", "cumulative_return_bps": 0, "max_drawdown_bps": 0, "recovery_months": None}],
+                        [{"id": "x", "cumulative_return_bps": -500, "max_drawdown_bps": 500, "recovery_months": 14}])
+    assert rows[0]["a_recovery_months"] is None and rows[0]["b_recovery_months"] == 14
