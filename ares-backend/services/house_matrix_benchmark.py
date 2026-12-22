@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session
 
@@ -155,6 +156,17 @@ def _policy_valid_on(policy, as_of: str) -> bool:
     return not valid_to or as_of < valid_to
 
 
+_SWISS_TZ = ZoneInfo("Europe/Zurich")
+
+
+def swiss_today(now: datetime | None = None) -> str:
+    """H-306: Stichtag der Hausmatrix-Gueltigkeit ist der Zuercher Kalendertag
+    (wie H285-17a). Mit dem UTC-Datum galt zwischen Mitternacht und 01:00/02:00
+    Ortszeit noch der Vortag -- an einem Gueltigkeitswechsel die falsche Version."""
+    moment = now if now is not None else datetime.now(timezone.utc)
+    return moment.astimezone(_SWISS_TZ).date().isoformat()
+
+
 def resolve_house_matrix_reference(
     db: Session, mandate, *, as_of: str | None = None,
 ) -> tuple[dict | None, dict | None, str | None]:
@@ -172,7 +184,7 @@ def resolve_house_matrix_reference(
         return None, None, resolution.note
     policy = getattr(ta, "policy", None)
     if as_of is None:
-        as_of = datetime.now(timezone.utc).date().isoformat()
+        as_of = swiss_today()
     version = getattr(policy, "version", None)
     if policy is None or version is None:
         return None, None, "Hausmatrix-Version unbekannt; kein verbindlicher Standard-Benchmark."

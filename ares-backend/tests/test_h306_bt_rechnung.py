@@ -373,3 +373,47 @@ def test_bt07_backfill_beats_daily_and_equal_duplicates_are_no_conflict(sf):
     assert list(series.conflicts) == [("USD", "2023-01-02")]
     assert [a["source"] for a in series.conflicts[("USD", "2023-01-02")]["alternatives"]] == [
         "daily:USDCHF=X", "manual"]
+
+
+# ---------------------------------------------------------------------------
+# Hinweise ohne rote Probe, die Zahlen verfaelschen
+# ---------------------------------------------------------------------------
+def test_house_matrix_reference_date_is_zurich_calendar_day():
+    from datetime import datetime, timezone
+
+    from services.house_matrix_benchmark import swiss_today
+
+    # 23:30 UTC am 21.12. ist in Zuerich schon der 22.12.
+    assert swiss_today(datetime(2026, 12, 21, 23, 30, tzinfo=timezone.utc)) == "2026-12-22"
+    # Sommerzeit: 22:30 UTC am 30.06. = 00:30 am 01.07.
+    assert swiss_today(datetime(2026, 6, 30, 22, 30, tzinfo=timezone.utc)) == "2026-07-01"
+    assert swiss_today(datetime(2026, 12, 22, 10, 0, tzinfo=timezone.utc)) == "2026-12-22"
+
+
+def test_house_matrix_reference_uses_zurich_day(monkeypatch):
+    import services.house_matrix_benchmark as hmb
+
+    seen = {}
+
+    def _policy_valid_on(_policy, as_of):
+        seen["as_of"] = as_of
+        return False
+
+    class _Res:
+        available, weights_bps, note = True, {"equities": 10000}, None
+
+    monkeypatch.setattr(hmb, "_current_target_allocation", lambda db, m: type("TA", (), {
+        "policy": type("P", (), {"version": 1, "valid_from": "2026-12-22"})(), "policy_id": "p"})())
+    monkeypatch.setattr(hmb, "resolve_depotcheck_benchmark", lambda *a, **k: _Res())
+    monkeypatch.setattr(hmb, "_policy_valid_on", _policy_valid_on)
+    from datetime import datetime, timezone
+
+    class _Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):  # 23:30 UTC am 21.12. = 00:30 am 22.12. in Zuerich
+            return datetime(2026, 12, 21, 23, 30, tzinfo=timezone.utc).astimezone(tz)
+
+    monkeypatch.setattr(hmb, "datetime", _Clock)
+    hmb.resolve_house_matrix_reference(None, object())
+    assert seen["as_of"] == "2026-12-22"
+
