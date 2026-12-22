@@ -110,6 +110,21 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
         data.sub_allocations,
         ctx.base_currency,
     ))
+    basis = sum(int(row.get("amount_rappen") or 0) for row in data.sub_allocations)
+    if basis > 0:
+        # H-306 AUD-DC-03: die Zielbeträge beziehen sich auf das investierbare
+        # Vermögen, nicht auf das Beratungsvermögen der Kopfzeile und nicht auf
+        # den Depotwert; jede Grösse trägt ihre eigene Bezeichnung.
+        flowables.append(Spacer(1, 3 * mm))
+        flowables.append(_fallback(
+            f"Basis der Zielbeträge: investierbares Vermögen {_format_amount(basis, ctx.base_currency)} "
+            "(Zielquote × Basis = Zielbetrag). Das Beratungsvermögen in der Kopfzeile und der "
+            "Depotwert im Teil «Ihr heutiges Depot» sind eigene Grössen."
+            if _with_ist(data) else
+            f"Basis der Zielbeträge: investierbares Vermögen {_format_amount(basis, ctx.base_currency)} "
+            "(Zielquote × Basis = Zielbetrag). Das Beratungsvermögen in der Kopfzeile ist eine "
+            "eigene Grösse."
+        ))
     flowables.append(PageBreak())
 
     _start_page(

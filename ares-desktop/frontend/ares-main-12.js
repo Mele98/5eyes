@@ -3246,7 +3246,7 @@ async function openDepotCheck(){
     catch(e){stress={warning:e.detail}}
     dcRender(data, stress);
     if(statusEl){
-      statusEl.textContent = 'Beratungsvermögen: ' + ((typeof wealthBlockText==='function'&&wealthBlockText(data))||(data.total_advisory_wealth_rappen==null?'Umrechnung offen':dcFmtCHF(data.total_advisory_wealth_rappen))) + (data.warnings && data.warnings.length ? ' · ' + data.warnings.length + ' Hinweis(e)' : ' · alles OK');
+      statusEl.textContent = 'Depotwert IST: ' + ((typeof wealthBlockText==='function'&&wealthBlockText(data))||(data.total_advisory_wealth_rappen==null?'Umrechnung offen':dcFmtCHF(data.total_advisory_wealth_rappen))) + (data.warnings && data.warnings.length ? ' · ' + data.warnings.length + ' Hinweis(e)' : ' · alles OK');
       statusEl.style.color = (data.warnings && data.warnings.length) ? 'var(--neg)' : 'var(--pos)';
     }
     if(contentEl) contentEl.style.display = '';

@@ -201,3 +201,28 @@ def test_dc14_spacing_before_tables_and_right_aligned_headers():
     assert isinstance(flow[intro + 1], Spacer)
     header = make_ist_position_table([], "CHF")._cellStyles[0]  # noqa: SLF001 - Kopfzeile
     assert [cell.alignment for cell in header[2:]] == ["RIGHT", "RIGHT", "RIGHT"]
+
+
+# AUD-DC-03 -----------------------------------------------------------------
+def test_dc03_pdf_names_the_basis_of_the_target_amounts():
+    subs = [{"asset_class": "equities", "sub_asset_class": "Aktien Schweiz", "weight_bps": 3361,
+             "amount_rappen": 69_006_000, "products": 1},
+            {"asset_class": "bonds", "sub_asset_class": "Obligationen CHF", "weight_bps": 6639,
+             "amount_rappen": 136_307_896, "products": 1}]
+    pages = _pages(_depot_b(total_advisory_wealth_rappen=270_000_000, sub_allocations=subs))
+    sub = next(p for p in pages if "Vorschlag: Subanlageklassen" in p)
+    assert "Basis der Zielbeträge: investierbares Vermögen CHF 2'053'139 (Zielquote × Basis = Zielbetrag)" in sub
+    first = next(p for p in pages if "Ihr heutiges Depot Bewertung" in p)
+    assert "DEPOTWERT CHF 2'000'000" in first and "Beratungsvermögen CHF 2'700'000" in first
+
+
+def test_dc03_app_labels_the_depot_value_not_as_advisory_wealth():
+    js = (_front() / "ares-main-12.js").read_text(encoding="utf-8")
+    body = js[js.index("async function openDepotCheck("):js.index("function dcRender(")]
+    assert "'Depotwert IST: '" in body and "Beratungsvermögen" not in body
+
+
+def _front():
+    from pathlib import Path
+
+    return Path(__file__).resolve().parents[2] / "ares-desktop" / "frontend"
