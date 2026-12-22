@@ -705,6 +705,14 @@ TECHNICAL_ALLOWLIST: dict[tuple[str, str], str] = {
         "Textauslese verbindet Titel «… vor Vertragsabschluss» und Untertitel «Informationen nach Art. 8 …»",
     ("vertrag", "UmsetzungsplanDokument"):
         "Textauslese verbindet Zeilenende «Umsetzungsplan» und folgende Zeile «Dokument …»",
+    # Integration 2026-12-22b: pypdf 7 (CVE-2026-150312) fuegt bei der Textauslese
+    # benachbarte Textobjekte ohne Leerzeichen zusammen; pypdf 6.21.4 trennte sie.
+    ("depotcheck", "StrategieBenchmark"):
+        "Textauslese verbindet die Diagrammlegende «SOLL-Strategie» und «Benchmark» (zwei Legendeneintraege)",
+    ("backtest", "StrategieBenchmark"):
+        "Textauslese verbindet die Diagrammlegende «SOLL-Strategie» und «Benchmark» (zwei Legendeneintraege)",
+    ("advisory-report", "ReportBeratungsentscheid"):
+        "Textauslese verbindet Kopfzeile «Ares Advisory Report» und folgende Zeile «Beratungsentscheid: …»",
 }
 
 
