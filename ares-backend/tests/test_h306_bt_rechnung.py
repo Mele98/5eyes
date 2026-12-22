@@ -269,3 +269,48 @@ def test_bt09_daily_period_starts_with_first_return_year_like_annual(sf):
     assert daily["period"]["full_calendar_years"] == annual["period"]["full_calendar_years"] == 10
     # Der Pfad beginnt weiterhin am Ankertag (Basis 31.12.2014).
     assert int(daily["soll"]["rebalanced"]["wealth_path_rappen"][0][0]) == 2014
+
+
+# ---------------------------------------------------------------------------
+# AUD-BT-06: FX-Genauigkeit -- grobe Kurse nie still verwenden
+# ---------------------------------------------------------------------------
+JPY_TRUE = {2014: 0.008300, 2015: 0.008310, 2016: 0.008710, 2017: 0.008650, 2018: 0.008940,
+            2019: 0.008910, 2020: 0.008570, 2021: 0.007920, 2022: 0.007050, 2023: 0.005960, 2024: 0.005750}
+ALL_EQ = {"equities": 10000, "bonds": 0, "real_estate": 0, "alternatives": 0, "liquidity": 0}
+
+
+def test_bt06_low_value_currency_with_coarse_rates_is_rejected_typed(sf):
+    from core.reason_codes import ReasonCode
+
+    for y in range(2015, 2025):
+        _annual(sf, y, {"Aktien": 0}, currency="JPY")
+        _annual(sf, y, {de: 0 for de in DE[1:]}, currency="CHF")
+    _fx(sf, "JPY", [(f"{y}-12-30", int(round(r * 10000))) for y, r in JPY_TRUE.items()])
+    res = _run(sf, _mandate(sf, weights=ALL_EQ), start_year=2015, end_year=2024)
+    assert res["soll"] is None
+    assert res["blocked"]["reason_code"] == ReasonCode.BACKTEST_FX_PRECISION_INSUFFICIENT
+    assert res["blocked"]["currency"] == "JPY"
+
+
+def test_bt06_daily_low_value_currency_is_rejected_typed(sf):
+    from core.reason_codes import ReasonCode
+
+    days = _bdays(date(2023, 1, 2), date(2023, 1, 10))
+    _daily_prices(sf, [(d, 10_000_000) for d in days], currency="JPY")
+    _fx(sf, "JPY", [(d.isoformat(), 62) for d in days])
+    res = _run(sf, _mandate(sf, weights=ALL_EQ), resolution="daily")
+    assert res["blocked"]["reason_code"] == ReasonCode.BACKTEST_FX_PRECISION_INSUFFICIENT
+
+
+def test_bt06_usd_at_market_precision_converts_exactly(sf):
+    """Kurse ab 0.5 CHF: 4 Dezimalen sind Marktpraezision; Umrechnung ohne bp-Rundung."""
+    for y in range(2015, 2025):
+        _annual(sf, y, {"Aktien": 0}, currency="USD")
+        _annual(sf, y, {de: 0 for de in DE[1:]}, currency="CHF")
+    rates = {y: 9000 + 37 * (y - 2014) * (1 if y % 2 else -1) for y in range(2014, 2025)}
+    _fx(sf, "USD", [(f"{y}-12-30", r) for y, r in rates.items()])
+    res = _run(sf, _mandate(sf, weights=ALL_EQ), start_year=2015, end_year=2024)
+    m = res["soll"]["rebalanced"]["metrics"]
+    total = rates[2024] / rates[2014] - 1
+    assert abs(m["total_return_bps"] - total * 1e4) <= 0.5
+    assert abs(m["end_value_rappen"] - 100_000_00 * (1 + total)) <= 0.5  # rappengenau

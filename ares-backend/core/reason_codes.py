@@ -56,6 +56,8 @@ class ReasonCode(StrEnum):
     BACKTEST_BENCHMARK_WEIGHTS_INVALID = "BACKTEST_BENCHMARK_WEIGHTS_INVALID"
     # H-306 AUD-BT-02: Luecke in den Jahresrenditen des gewaehlten Zeitraums.
     BACKTEST_DATA_GAP = "BACKTEST_DATA_GAP"
+    # H-306 AUD-BT-06: gespeicherter Kurs zu grob fuer eine exakte Umrechnung.
+    BACKTEST_FX_PRECISION_INSUFFICIENT = "BACKTEST_FX_PRECISION_INSUFFICIENT"
     BACKTEST_FX_RATE_MISSING = "BACKTEST_FX_RATE_MISSING"
     # H-294: historische Simulation/Vergleichsindex nicht fuer Kunden freigegeben.
     BACKTEST_NOT_RELEASED = "BACKTEST_NOT_RELEASED"

@@ -74,6 +74,18 @@ FX_DAILY_MAX_STALENESS_DAYS = 7
 RETURN_BPS_DECIMALS = 6
 
 
+# H-306 AUD-BT-06: ``rate_to_chf_x10000`` speichert 4 Dezimalen. Fuer Kurse ab
+# 0.5 CHF ist der Rundungsschritt hoechstens 1e-4 relativ (USD, EUR, GBP: die
+# Marktquotierung selbst hat 4 Dezimalen); darunter (JPY ~0.006 CHF: Schritt bis
+# ~1 %) waeren Renditen um bis zu 117 bp falsch. Solche Kurse lehnt der Backtest
+# typisiert ab, statt mit ihnen zu rechnen. Eine feinere Speicherung (eigene
+# Spalte, Migration) ist erst noetig, wenn eine solche Waehrung als Mandats- oder
+# Reihenwaehrung gebraucht wird; der Proxy-/Sub-Asset-Katalog kennt nur CHF/EUR/USD.
+FX_RATE_SCALE = 10000
+FX_MAX_RELATIVE_QUANTIZATION = 1e-4
+FX_MIN_PRECISE_RATE_TO_CHF = 0.5 / (FX_RATE_SCALE * FX_MAX_RELATIVE_QUANTIZATION)  # 0.5 CHF
+
+
 def exact_bps(fraction: float) -> float:
     """Rendite als Bruch (0.0123) -> Gleitkomma-bps (123.0), ohne bp-Rundung."""
     return round(float(fraction) * 10000.0, RETURN_BPS_DECIMALS)
@@ -150,11 +162,26 @@ class _FxTable:
         idx = bisect_right(dates, f"{int(year):04d}-12-31") - 1
         if idx < 0 or dates[idx] < f"{int(year):04d}-12-{31 - FX_YEAR_END_WINDOW_DAYS + 1:02d}":
             return None
-        return rate_by_date[dates[idx]]
+        return _precise_rate(ccy, rate_by_date[dates[idx]], dates[idx])
 
     def year_end(self, ccy: str, ref: str, year: int) -> float | None:
         native, base = self._year_end_to_chf(ccy, year), self._year_end_to_chf(ref, year)
         return native / base if native and base else None
+
+
+def _precise_rate(ccy: str, rate: float, when: str) -> float:
+    """AUD-BT-06: Kurs nur, wenn der 4-Dezimalen-Speicher ihn auf 1e-4 genau
+    traegt; sonst typisierte Ablehnung (nie eine grob gerundete Umrechnung)."""
+    if rate < FX_MIN_PRECISE_RATE_TO_CHF:
+        raise BacktestBlocked(
+            ReasonCode.BACKTEST_FX_PRECISION_INSUFFICIENT,
+            f"Der gespeicherte Wechselkurs {ccy}/CHF ({when}: {rate:.4f}) hat nur vier "
+            "Dezimalen; für diese Währung ist er damit auf mehr als 0.01 % ungenau. Der Backtest "
+            "wird mit so groben Kursen nicht gerechnet.",
+            extra={"currency": ccy, "date": when, "rate_to_chf": rate,
+                   "min_rate_to_chf": FX_MIN_PRECISE_RATE_TO_CHF},
+        )
+    return rate
 
 
 def _fx_missing(ccy: str, ref: str, when: str) -> BacktestBlocked:
@@ -460,7 +487,7 @@ def load_daily_returns_series(
         stale_days = (Date.fromisoformat(d_iso) - Date.fromisoformat(dates[idx])).days
         if stale_days > FX_DAILY_MAX_STALENESS_DAYS:
             return None  # BT-14: Kurs zu alt, keine stille Fortschreibung
-        return rate_by_date[dates[idx]]
+        return _precise_rate(ccy, rate_by_date[dates[idx]], dates[idx])
 
     def _fx_at(ccy: str, d_iso: str) -> float | None:
         native, base = _to_chf(ccy, d_iso), _to_chf(ref, d_iso)
