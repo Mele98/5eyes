@@ -692,7 +692,9 @@ def _compute_advisory_report_inner(
     provisional_data_warning = resolve_pdf_provisional_notice(db, mandate)
     # KN4-B / EXT-01: dieselbe Definition und Bestandsquelle wie der Depotcheck.
     ist_basiert_auf_soll = (
-        bool(dc.get("ist_teilweise_abgeleitet") or dc.get("ist_basiert_auf_soll"))
+        bool(dc.get("ist_teilweise_abgeleitet") or dc.get("ist_basiert_auf_soll")
+             # H-306 AUD-DC-09: nicht bewertbarer Titel -> kein IST (wie abgeleitet ausgeblendet)
+             or dc.get("ist_bewertung_status") == "unvollstaendig")
         if "ist_teilweise_abgeleitet" in dc else _current_amounts_missing_for_latest_run(db, mandate)
     )
     # H-306 AUD-DC-01: Branchen aus derselben Bewertung wie der Depotcheck

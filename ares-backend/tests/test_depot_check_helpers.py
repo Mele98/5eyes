@@ -136,6 +136,9 @@ def test_init_result_dict_has_all_top_level_keys():
         "equity_share_bps",
         "equity_sector_exposure_bps",
         "soll_equity_sector_exposure_bps",
+        # H-306 AUD-DC-09: Status der IST-Bewertung, bewerteter Teilbestand
+        "ist_bewertung_status",
+        "bewerteter_teilbestand_rappen",
     }
     assert expected_keys == set(result.keys())
 

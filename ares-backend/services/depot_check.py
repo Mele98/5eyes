@@ -331,8 +331,46 @@ def _init_result_dict(mandate: Mandate) -> dict:
             "illiquid_bps": 0,
             "unknown_bps": 0,
         },
+        # H-306 AUD-DC-09: "vollstaendig" | "unvollstaendig" (mindestens ein
+        # Titel nicht bewertbar: keine Prozentangaben, kein Total) |
+        # "abgeleitet" (IST ganz/teilweise aus Zielbetraegen) | "kein_bestand".
+        "ist_bewertung_status": "kein_bestand",
+        # Summe der bewerteten Titel (CHF-Rappen); bei "unvollstaendig" ist das
+        # NICHT der Depotwert.
+        "bewerteter_teilbestand_rappen": 0,
         "warnings": [],
     }
+
+
+#: H-306 AUD-DC-09: Status der IST-Bewertung.
+IST_STATUS_COMPLETE = "vollstaendig"
+IST_STATUS_INCOMPLETE = "unvollstaendig"
+IST_STATUS_DERIVED = "abgeleitet"
+IST_STATUS_NONE = "kein_bestand"
+
+
+def _withhold_partial_ist(result: dict) -> None:
+    """H-306 AUD-DC-09: ist ein Titel nicht bewertbar, gibt es keine Aussage
+    ueber das ganze Depot -- kein Total, keine Quote, kein HHI, kein Exposure,
+    keine Drift. Betraege der bewerteten Titel bleiben (absolute Zahlen)."""
+    result["ist_bewertung_status"] = IST_STATUS_INCOMPLETE
+    result["total_advisory_wealth_rappen"] = None
+    for info in result["buckets"].values():
+        info.update(ist_bps=None, drift_bps=None, in_band=None)
+    for dim in ("country", "sector", "currency"):
+        result[f"{dim}_exposure_bps"] = {}
+        result[f"{dim}_exposure_drift_bps"] = {}
+        result[f"{dim}_exposure_coverage_bps"] = None
+    result["currency_exposure_source_bps"] = {}
+    result["equity_share_bps"] = None
+    result["equity_sector_exposure_bps"] = {}
+    result["concentration_hhi"] = {key: None for key in result["concentration_hhi"]}
+    for row in result["top_positions"]:
+        row["weight_bps"] = None
+    for row in result.get("fremdbestand") or []:
+        row["weight_bps"] = None
+    result["fund_characteristics"]["covered_share_bps"] = None
+    result["liquidity_profile"] = {key: None for key in result["liquidity_profile"]}
 
 
 def _known_ter(product) -> int | None:
@@ -767,6 +805,8 @@ def _aggregate_warnings(result: dict) -> None:
             "aussagekräftig. Strategie neu berechnen."
         )
 
+    if result.get("ist_bewertung_status") == IST_STATUS_INCOMPLETE:
+        return  # H-306 AUD-DC-09: keine Kennzahl-Hinweise aus einem Teilbestand
     hhi = result["concentration_hhi"]
     if hhi["country"] > _HHI_COUNTRY_WARNING_THRESHOLD:
         result["warnings"].append(
@@ -921,6 +961,7 @@ def compute_depot_check(
             ).first() is not None:
                 raise  # mit Soll-Allokation sperren die Kundenkanaele typisiert (wie bisher, P3)
             result["total_advisory_wealth_rappen"] = None
+            result["ist_bewertung_status"] = IST_STATUS_INCOMPLETE
             result["fx_block_reason_code"] = str(exc.reason_code)
             result["warnings"].append(exc.message)
             return result
@@ -952,6 +993,8 @@ def compute_depot_check(
         if external_items:  # K3: nur nicht bewertbarer Fremdbestand -- sichtbar, ohne Betrag
             _apply_external_items(result, external_items, 0, {}, {"daily": 0, "unknown": 0}, [])
             result["warnings"].append(unvalued_message(external_items))
+            result["total_advisory_wealth_rappen"] = None  # H-306 AUD-DC-09: kein Depotwert
+            result["ist_bewertung_status"] = IST_STATUS_INCOMPLETE
             return result
         result["warnings"].append("Kein Beratungsvermögen erfasst. Bitte WealthPositions oder RecommendationRun anlegen.")
         return result
@@ -1285,6 +1328,14 @@ def compute_depot_check(
     for tier, amount in liquidity_buckets.items():
         result["liquidity_profile"][f"{tier}_bps"] = int(round(amount / total_rappen * 10000)) if total_rappen > 0 else 0
 
+    # H-306 AUD-DC-09: Status der IST-Bewertung; Teilbestand nie als Depot.
+    result["bewerteter_teilbestand_rappen"] = total_rappen
+    if result.get("fremdbestand_nicht_bewertbar"):
+        _withhold_partial_ist(result)
+    elif result.get("ist_basiert_auf_soll") or result.get("ist_teilweise_abgeleitet"):
+        result["ist_bewertung_status"] = IST_STATUS_DERIVED
+    else:
+        result["ist_bewertung_status"] = IST_STATUS_COMPLETE
     # Sprint U-39 (2026-06-06): Warnings-Aggregation extrahiert.
     _aggregate_warnings(result)
     return result

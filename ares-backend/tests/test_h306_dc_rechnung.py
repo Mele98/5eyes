@@ -257,6 +257,40 @@ def test_aud_dc_01c_reporting_currency_section_matches_the_oracle(session_factor
     assert abs(sum(i["ist_bps"] for i in branchen["items"]) - 10000) <= 15
 
 
+# ------------------------------------------------------------------ AUD-DC-09
+def test_aud_dc_09_depot_c_not_fully_valued_has_no_percentages(session_factory):
+    with session_factory() as s:
+        m, adv = _foundation(s)
+        _add_holdings(s, m, {"Aktien Schweiz": 1_000_000})
+        _put_external(s, m, adv, [
+            _ext("Britische Aktie plc", "Aktien", "GBP", 50_000, "GB000000001"),
+            {"label": "Titel ohne Wert", "asset_class": "Aktien", "currency": "CHF"},
+        ])
+        live = _live(s, m, adv)
+    assert live["fremdbestand_nicht_bewertbar"] == 2
+    assert live["ist_bewertung_status"] == "unvollstaendig"
+    assert live["total_advisory_wealth_rappen"] is None
+    assert live["bewerteter_teilbestand_rappen"] == _held_rappen(1_000_000) == 10_000_000
+    assert all(b["ist_bps"] is None and b["drift_bps"] is None for b in live["buckets"].values())
+    assert live["buckets"]["equities"]["ist_rappen"] == 10_000_000  # Betrag der bewerteten Titel bleibt
+    assert set(live["concentration_hhi"].values()) == {None}
+    assert live["currency_exposure_bps"] == {} and live["country_exposure_drift_bps"] == {}
+    assert all(p["weight_bps"] is None for p in live["top_positions"])
+    assert set(live["liquidity_profile"].values()) == {None}
+    assert not [w for w in live["warnings"] if "Herfindahl" in w or "Toleranzband" in w], live["warnings"]
+
+
+def test_aud_dc_09_positive_control_fully_valued_depot_keeps_quotes(session_factory):
+    with session_factory() as s:
+        m, adv = _seed(s, HOLD_B, EXT_B)
+        live = _live(s, m, adv)
+    total = sum(_held_rappen(u) for u in HOLD_B.values()) + _chf_rappen(EXT_B[0])
+    assert live["total_advisory_wealth_rappen"] == total == 200_000_000
+    assert live["ist_bewertung_status"] == "vollstaendig"
+    top = live["top_positions"][0]
+    assert (top["product_name"], top["weight_bps"]) == ("Familienholding AG Namenaktie", 6000)
+
+
 # ------------------------------------------------------------------ AUD-DC-10
 def test_aud_dc_10_external_titles_have_unknown_ter(session_factory):
     with session_factory() as s:

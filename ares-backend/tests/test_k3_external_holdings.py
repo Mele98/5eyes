@@ -176,8 +176,12 @@ def test_depot_check_unvalued_external_title_blocks_band_statement(session_facto
     _set_external(session_factory, mid, [_item("bewertet", value=200_000_00), _item("offen", value=None)])
     dc = _depot_check(session_factory, mid)
     assert dc["fremdbestand_nicht_bewertbar"] == 1
-    assert dc["total_advisory_wealth_rappen"] == 200_000_00  # nur Belegtes, kein Ersatzwert
-    assert all(b["in_band"] is None for b in dc["buckets"].values())
+    # H-306 AUD-DC-09: der Teilbestand ist nicht das Depot -- kein Total, keine
+    # Quote; der belegte Betrag bleibt als Teilbestand (kein Ersatzwert).
+    assert dc["total_advisory_wealth_rappen"] is None
+    assert dc["ist_bewertung_status"] == "unvollstaendig"
+    assert dc["bewerteter_teilbestand_rappen"] == 200_000_00
+    assert all(b["in_band"] is None and b["ist_bps"] is None for b in dc["buckets"].values())
     assert any("nicht bewertbar" in w and "offen" in w for w in dc["warnings"]), dc["warnings"]
     offen = next(p for p in dc["fremdbestand"] if p["label"] == "offen")
     assert offen["amount_rappen"] is None and offen["weight_bps"] is None
@@ -187,7 +191,9 @@ def test_depot_check_only_unvalued_external_is_visible_not_empty(session_factory
     _adv, mid, _aid, _run = _finalizable_run(session_factory, "k3none")
     _set_external(session_factory, mid, [_item("offen", value=None)])
     dc = _depot_check(session_factory, mid)
-    assert dc["total_advisory_wealth_rappen"] == 0
+    # H-306 AUD-DC-09: nichts bewertet -> kein Depotwert (nicht 0)
+    assert dc["total_advisory_wealth_rappen"] is None
+    assert dc["ist_bewertung_status"] == "unvollstaendig"
     assert [p["status"] for p in dc["fremdbestand"]] == ["missing_value"]
     assert not any("Kein Beratungsvermögen erfasst" in w for w in dc["warnings"])
 
