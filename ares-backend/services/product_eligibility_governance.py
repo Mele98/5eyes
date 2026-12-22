@@ -465,7 +465,7 @@ def approve_rule(
             f"Regelset ist nicht genehmigungsfaehig (Status: {rule_set.status})."
         )
     # [INT] #1072 x #1053 (P2-9): die Regel-Freigabe behaelt die Vier-Augen-
-    # Texte mit RULE_APPROVER_HINT (test_p2_9_four_eyes_hint); _approval_mode
+    # Texte mit dem Regel-Freigabehinweis (test_p2_9_four_eyes_hint); _approval_mode
     # (#1072) dient der Produktdaten-Freigabe. Ablauf wie in _approval_mode.
     if not approver_id:
         raise RuleApprovalConflict("Genehmiger fehlt.")

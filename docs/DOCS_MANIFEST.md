@@ -195,6 +195,8 @@ derzeit 3 Dateien, deren Pfad einen frueheren Produktnamen enthaelt.
 | `docs/codex_briefs_archive/README.md` | ARCHIVE | Agenten-Material |
 | `docs/compliance/2026-10-05-trust-compliance-accessibility-readiness-plan.md` | ARCHIVE | Readiness-Plan, historisch |
 | `docs/compliance/avv-template.md` | KEEP | Betreiber: Vorlage Auftragsverarbeitungsvertrag |
+| `docs/compliance/backtest-benchmark-governance.md` | KEEP | Compliance/Berater: Backtest-Benchmark Standard, freie Wahl, Governance (H-292 BT-09, D3) |
+| `docs/compliance/backtest-hinweise.md` | KEEP | Compliance/Owner: Pflichthinweise Strategie-Backtest, Owner-/Rechtsfreigabe ausstehend (H-292 BT-07, D5) |
 | `docs/compliance/drittlizenzen-und-lgpl.md` | KEEP | Betreiber/Entwickler: Drittlizenzen, LGPL-Austauschweg, Kursquellen-Nutzungsrecht (K-16) |
 | `docs/compliance/dsfa-datenschutz-folgenabschaetzung.md` | KEEP | Betreiber: Vorlage Datenschutz-Folgenabschaetzung |
 | `docs/compliance/finma-outsourcing-anzeige.md` | KEEP | Betreiber: FINMA-Outsourcing-Pruefung und Anzeige-Vorlage |

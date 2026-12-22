@@ -433,7 +433,12 @@ def _digest(result: dict) -> str:
 # ``risk_free_missing_reason``); sonst ist das Ergebnis identisch (JSON-Vergleich
 # PR-Kette #1082@dc1b20bd gegen den Integrationsstand). PR-Kette allein:
 # c4edcfdb...a2a45473; derselbe Integrationswert wie im Stand 15.12. (H-286).
-PRE_A4_DIGEST = "37fc4acf74478926e1f6ecfe8bf1f564ce60c86b754fe9b85885c68a6e4c4b79"
+# Integration tester/2026-12-22b (H-303) x H301-02 (#1142): jede MC-Zielzeile
+# traegt neu ``evaluation_status`` ("evaluated") und ``not_evaluated_reason``
+# (None); sonst ist das Ergebnis identisch (JSON-Vergleich 790f1a56 gegen den
+# Integrationsstand: nur diese zwei Schluessel je Zielzeile kommen hinzu).
+# Vorher 37fc4acf...5c68a6e4c4b79.
+PRE_A4_DIGEST = "0a70099bf3003966a573b7ecce410c6d147c3f569022867c095016b6cdc299e2"
 
 
 def test_without_contract_results_are_bit_identical_to_before():
