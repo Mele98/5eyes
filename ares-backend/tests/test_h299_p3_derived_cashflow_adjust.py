@@ -156,8 +156,13 @@ def test_edit_survives_reload_and_projection_uses_the_edited_row(api, session_fa
                 json={"amount_rappen": 18_000_00, "valid_until": f"{end_year}-12-31"})
     assert r.status_code == 200, r.text
     assert _income(api, cid) == 18_000_00
-    years = api.get(f"/clients/{cid}/cashflow-projection?horizon_years=4").json()["years"]
-    assert [y["recurring_income_rappen"] for y in years[:2]] == [18_000_00, 18_000_00]
+    projection = api.get(f"/clients/{cid}/cashflow-projection?horizon_years=4").json()
+    years = projection["years"]
+    # [INT] x H300-01 (#1139): das erste Jahr zaehlt die Restmonate ab dem
+    # Bewertungsstichtag anteilig (first_year_months/12); 18 000/12 je Monat ist ganzzahlig.
+    first_year_months = projection["first_year_months"]
+    assert 1 <= first_year_months <= 12, projection
+    assert [y["recurring_income_rappen"] for y in years[:2]] == [1_500_00 * first_year_months, 18_000_00]
     assert years[2]["recurring_income_rappen"] == 0 and years[3]["recurring_income_rappen"] == 0
     # Neues Laden: Anpassung unveraendert, Vorschlag unveraendert daneben.
     [own] = [c for c in api.get(f"/clients/{cid}/cashflows").json() if c["id"] == new_id]

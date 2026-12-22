@@ -26,6 +26,12 @@ from tests.test_h9_ist_projection_basis import NOW, _seed, session_factory  # no
 
 YEAR = date.today().year
 
+# [INT] KN6-Waechter (test_import_day_clock_guard): Modul-Uhr am Importtag festhalten,
+# gleicher Anker wie test_h9_ist_projection_basis (NOW, daraus _seed).
+from tests.import_day_clock import fixed_import_clock  # noqa: E402
+
+_fixed_import_clock = fixed_import_clock(NOW)
+
 
 def _projection(session, user):
     from routers.clients import cashflow_projection

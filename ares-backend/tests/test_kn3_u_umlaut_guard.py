@@ -50,6 +50,7 @@ KEYS = {
     "primaer": "Ziel-Haertegrad-Schluessel (Altwert), Vergleich",
     "Primaer": "Ziel-Haertegrad-Schluessel (Altwert), Vergleich",
     "persoenlich": "communication_channel-Wert (Beratungsprotokoll); Optionstext 'Persönlich'",
+    "beruecksichtigt": "tax_source-Wert 'nicht_beruecksichtigt' des Servers (H301-01, #1144, Vergleich in ares-main-12.js); Anzeige 'Steuer nicht berücksichtigt'",
     "Verkaufserloes": "Zufluss-Quellenschluessel (source_type); Anzeige 'Verkaufserlös'",
     "Saeule": "Teil des Zufluss-Quellenschluessels 'Saeule3b'; Anzeige 'Säule 3b'",
     "nachtraeglich": "delivery_timing-Wert des Servers (Kundeninformation); Anzeige 'nachträglich'",
