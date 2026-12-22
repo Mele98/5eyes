@@ -298,3 +298,13 @@ def test_dc08_app_never_shows_ist_derived_from_targets():
     assert "IST nicht verfügbar" in partial["dc-bucket-drift"]
     real = _render_app(_app_data())  # Gegenprobe: echter Bestand zeigt IST
     assert "IST nicht verfügbar" not in real["dc-bucket-drift"] and "Fonds" in real["dc-top-positions"]
+
+
+# AUD-DC-11 -----------------------------------------------------------------
+def test_dc11_app_shows_ter_coverage():
+    import re
+
+    out = _render_app(_app_data())  # TER 0.26 % fuer 59.23 % des Depots belegt
+    assert re.fullmatch(r"0\.26\s?% \(für 59\.2\s?% des Depots belegt\)", out["dc-fc-ter"]), out["dc-fc-ter"]
+    full = _render_app(_app_data(fund_characteristics={"weighted_ter_bps": 26, "covered_share_bps": 10000}))
+    assert re.fullmatch(r"0\.26\s?%", full["dc-fc-ter"]), full["dc-fc-ter"]
