@@ -319,7 +319,10 @@ def test_exempt_leaves_allowlist_is_explicit_and_versioned(gate):
          # H-206: Gebuehrenvereinbarung (S3) und Format/Pruefwert der
          # Referenzpakete (S2) als Review-Entscheid.
          "core.fee_agreement", "core.reference_package",
-         "core.person_identity", "core.startup_status"}
+         "core.person_identity", "core.startup_status",
+         # H-301 (H301-04/05): eine Rundungsregel fuer Bucket-Betraege,
+         # -Gewichte und Bandpruefung (Review-Entscheid).
+         "core.bucket_apportionment"}
     )
 
 

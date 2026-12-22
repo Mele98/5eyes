@@ -102,6 +102,7 @@ from dataclasses import fields, is_dataclass
 from datetime import date
 from typing import TYPE_CHECKING
 
+from core.bucket_apportionment import apportion_rappen, apportion_weights_bps, outside_band
 from services.valuation_clock import valuation_date
 from services.cashflow_timeline import (
     recurring_occurrence_series,
@@ -474,32 +475,28 @@ def path_simulation_projection_sentence(simulation_prefs: dict | None) -> str:
 
 
 def _target_bucket_values(total_rappen: int, weights_bps: dict[str, int]) -> dict[str, int]:
+    # H301-04 (Codex H-301): groesste Reste statt Rest auf die Liquiditaet;
+    # Regel und Invarianten in core/bucket_apportionment.py.
     # Lazy Import (Zirkular-Import-Haertung, siehe Modul-Docstring).
     from services.portfolio_engine import BUCKET_FIELDS
 
-    values = {key: 0 for key in BUCKET_FIELDS}
-    remaining = int(total_rappen or 0)
-    for idx, key in enumerate(BUCKET_FIELDS):
-        if idx == len(BUCKET_FIELDS) - 1:
-            values[key] = remaining
-            break
-        amount = int(round(total_rappen * int(weights_bps.get(key, 0)) / 10000))
-        values[key] = amount
-        remaining -= amount
-    return values
+    weights = {key: int(weights_bps.get(key, 0) or 0) for key in BUCKET_FIELDS}
+    return apportion_rappen(int(total_rappen or 0), weights, BUCKET_FIELDS)
 
 
 def _weights_from_bucket_values(values: dict[str, int]) -> dict[str, int]:
+    # H301-05 (Codex H-301): Summe exakt 10'000 bp (groesste Reste).
     # Lazy Import (Zirkular-Import-Haertung, siehe Modul-Docstring).
-    from services.portfolio_engine import BUCKET_FIELDS, _bps
+    from services.portfolio_engine import BUCKET_FIELDS
 
-    total = sum(max(0, int(values.get(key, 0))) for key in BUCKET_FIELDS)
-    if total <= 0:
-        return {key: 0 for key in BUCKET_FIELDS}
-    return {
-        key: _bps(max(0, int(values.get(key, 0))), total)
-        for key in BUCKET_FIELDS
-    }
+    return apportion_weights_bps(values, BUCKET_FIELDS)
+
+
+def _bucket_outside_band(values: dict[str, int], total: int, key: str, minimums: dict[str, int], maximums: dict[str, int]) -> bool:
+    # H301-05: Bandbruch per Kreuzprodukt auf den Originalbetraegen, nicht auf
+    # gerundeten Gewichten (ein Rest-Basispunkt ist kein Bandbruch). ``total``
+    # wie fuer die Gewichte: Summe der nichtnegativen Bucket-Bestaende.
+    return outside_band(int(values.get(key, 0)), total, int(minimums.get(key, 0)), int(maximums.get(key, 0)))
 
 
 def _apply_cashflow_to_bucket_values(
@@ -619,17 +616,17 @@ def _simulate_bucket_path(
         accumulated_deficit += _apply_cashflow_to_bucket_values(
             values, int(contribution or 0), accumulated_deficit
         )
-        weights = _weights_from_bucket_values(values)
         breached = []
+        band_total = sum(max(0, int(values.get(k, 0))) for k in BUCKET_FIELDS)
         for key in BUCKET_FIELDS:
-            mn = int(minimums.get(key, 0))
-            mx = int(maximums.get(key, 0))
             # Auflage Abnahme 15.12. (Hinweis H8): dieselbe Bandregel wie die
             # Pfadsimulation und ``core/band_rule`` (KN3-B): Band 0/0 mit
             # Bestand > 0 ist verletzt. Die alte Ausnahme "0/0 = keine Grenze"
             # liess Zufluesse in einem 0/0-Bucket unverzinst liegen (nach 10
             # Jahren 2'218 statt 2'313 Tausend gegenueber dem MC-Median).
-            if weights[key] < mn or weights[key] > mx:
+            # H301-05 (#1145): Kreuzprodukt auf den Originalbetraegen statt
+            # gerundeter Gewichte.
+            if _bucket_outside_band(values, band_total, key, minimums, maximums):
                 breached.append(BUCKET_LABELS[key])
         should_rebalance = False
         note = ""
@@ -1579,11 +1576,12 @@ def _scope_year_step(
     mode, targets, minimums, maximums, transaction_cost_bps = rebalance
     if mode not in ("bands", "calendar"):
         return tax_paid
-    weights = _weights_from_bucket_values(values)
-    breached = [
-        key for key in weights
-        if weights[key] < int(minimums.get(key, 0)) or weights[key] > int(maximums.get(key, 0))
-    ]
+    # H301-05 (#1145, Integration 2026-12-22b): dritte Bandstelle (nur #1082-Linie)
+    # ebenfalls per Kreuzprodukt auf den Originalbetraegen, nicht auf gerundeten Gewichten.
+    # Schluessel wie bisher die Gewichte (BUCKET_FIELDS), ohne zusaetzlichen Lazy-Import.
+    fields = tuple(_weights_from_bucket_values(values))
+    band_total = sum(max(0, int(values.get(key, 0))) for key in fields)
+    breached = [key for key in fields if _bucket_outside_band(values, band_total, key, minimums, maximums)]
     if mode == "calendar" or breached:
         values, turnover = _rebalance_bucket_values_to_targets(values, targets)
         if transaction_cost_bps > 0 and turnover > 0:
@@ -2806,10 +2804,10 @@ def _run_allocation_monte_carlo(
                 )
 
             if rebalance_mode in ("bands", "calendar"):
-                target_weights = _weights_from_bucket_values(target_values)
+                band_total = sum(max(0, int(target_values.get(k, 0))) for k in BUCKET_FIELDS)
                 breached = [
                     key for key in BUCKET_FIELDS
-                    if target_weights[key] < int(minimums.get(key, 0)) or target_weights[key] > int(maximums.get(key, 0))
+                    if _bucket_outside_band(target_values, band_total, key, minimums, maximums)
                 ]
                 if rebalance_mode == "calendar" or breached:
                     target_values, rebal_turnover = _rebalance_bucket_values_to_targets(target_values, targets)
@@ -2822,10 +2820,10 @@ def _run_allocation_monte_carlo(
                                 target_values[key] * (1 - cost_rappen / total_after)
                             )))
                 if total_target_values is not None:
-                    total_target_weights = _weights_from_bucket_values(total_target_values)
+                    total_band_total = sum(max(0, int(total_target_values.get(k, 0))) for k in BUCKET_FIELDS)
                     total_breached = [
                         key for key in BUCKET_FIELDS
-                        if total_target_weights[key] < int(minimums.get(key, 0)) or total_target_weights[key] > int(maximums.get(key, 0))
+                        if _bucket_outside_band(total_target_values, total_band_total, key, minimums, maximums)
                     ]
                     if rebalance_mode == "calendar" or total_breached:
                         total_target_values, total_rebal_turnover = _rebalance_bucket_values_to_targets(total_target_values, targets)
