@@ -334,7 +334,11 @@ GOLDEN_SORTED_TABLES_SHA256 = "5c769a82622836c612237d06743ad813177ea0059ff1bc68e
 # Abfrageparameter dry_run und all_or_nothing; ProductImportResponse die Felder
 # dry_run, all_or_nothing, written. Kein bestehender Pfad/kein Feld geaendert
 # (Feld-Diff: 67 hinzugefuegte, 0 entfernte Zeilen).
-GOLDEN_OPENAPI_SHA256 = "0da220a89b9fd76ec51d6019661ba202b9fb350d167b89985107255d08a0cf9f"
+# Codex H-297 C297-01: ProductEligibilityApprovalRequest erhaelt
+# seen_product_data_version, ProductEligibilityDraftItem product_data_version
+# (beide optional). Kein bestehender Pfad/kein Feld geaendert (Feld-Diff: 23
+# hinzugefuegte, 0 entfernte Zeilen in api/openapi.json).
+GOLDEN_OPENAPI_SHA256 = "9886fc8b7420b34fe4dd9cbbae8ae8a2841d03be38ee23020da8e3a826a0dd88"
 
 _PROBE = """
 import hashlib, json

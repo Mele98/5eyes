@@ -244,8 +244,8 @@
     target.disabled = true;
     try {
       await apiCall('/products/' + encodeURIComponent(productId) + '/eligibility-rule/approve', {
-        method: 'POST', body: JSON.stringify({ seen_rules: shownRules[productId] || [],
-          seen_product_data_version: shownDataVersion[productId] || null })
+        method: 'POST', body: JSON.stringify(Object.assign({ seen_rules: shownRules[productId] || [] },
+          shownDataVersion[productId] ? { seen_product_data_version: shownDataVersion[productId] } : {}))
       });
       await loadEligibilityDrafts();
     } catch (err) {

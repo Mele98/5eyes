@@ -130,6 +130,8 @@ def test_route_maps_the_failure_to_409_with_catalogued_code(monkeypatch):
     mandate = SimpleNamespace(id="m-kn9", mandate_number="M-KN9")
     monkeypatch.setattr(pr, "get_mandate_for_user_or_404", lambda mid, db, user: mandate)
     monkeypatch.setattr(pr, "_assert_client_pdf_kyc_review", lambda *a, **k: None)
+    # Codex H-297b F1 / H-297 (c): Produktdaten-Vorgate (eigene Tests in test_h297*)
+    monkeypatch.setattr(pr, "_assert_client_pdf_product_data", lambda *a, **k: None)
     monkeypatch.setattr(pr, "gate_block_audit", lambda *a, **k: None)
     monkeypatch.setattr(rrg, "assert_recommendation_release_eligible", lambda *a, **k: None)
     monkeypatch.setattr(pdg, "assert_portfolio_data_release_eligible", lambda *a, **k: None)

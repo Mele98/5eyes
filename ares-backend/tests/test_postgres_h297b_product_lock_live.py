@@ -17,6 +17,7 @@ Ohne ``POSTGRES_TEST_DATABASE_URL`` uebersprungen. Fiktive Testwerte.
 """
 from __future__ import annotations
 
+import itertools
 import threading
 import uuid
 
@@ -37,6 +38,9 @@ from tests.test_tenant_database_boundary import _raw_insert
 
 NOW = "2026-12-01T00:00:00.000000Z"
 CODE = ReasonCode.PRODUCT_DATA_REAPPROVAL_REQUIRED.value
+# Die Datenbank lebt je Modul: jedes Regelset eine eigene Version derselben
+# Linie (ux_product_eligibility_rule_sets_lineage_*).
+_RULE_SET_VERSIONS = itertools.count(1)
 
 
 @pytest.fixture(scope="module")
@@ -110,7 +114,7 @@ def _approved_product(ctx, *, tenant_id):
         rule_set = ProductEligibilityRuleSet(
             id=f"rs-{pid}", tenant_scope=scope, tenant_id=tenant_id, jurisdiction="CH", status="approved",
             valid_from=NOW, created_by="adv", approved_by="adv2", approved_at=NOW, rule_set_hash="0" * 64,
-            created_at=NOW, updated_at=NOW)
+            version=next(_RULE_SET_VERSIONS), created_at=NOW, updated_at=NOW)
         db.add(rule_set)
         db.flush()
         db.add(ProductEligibilityRule(

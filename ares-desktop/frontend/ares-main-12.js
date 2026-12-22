@@ -1738,7 +1738,7 @@ async function adminSubmitFundApproval(){
   var draft = adminFundSearchState.drafts[productId] || {};
   var errEl = document.getElementById('m-fund-approve-error');
   if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
-  var body = { seen_product_data_version: draft.product_data_version || null };  // H-297 C297-01
+  var body = draft.product_data_version ? { seen_product_data_version: draft.product_data_version } : {};  // H-297
   if (draft.authored_by_current_user) {
     var attestBox = document.getElementById('m-fund-approve-attest');
     var reason = ((document.getElementById('m-fund-approve-reason') || {}).value || '').trim();

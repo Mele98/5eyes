@@ -207,6 +207,8 @@ def _portal(monkeypatch, report):
     client = SimpleNamespace(id="c-kn9a")
     monkeypatch.setattr(cp, "get_linked_client_for_user_or_404", lambda user, db: client)
     monkeypatch.setattr(cp, "_assert_portal_report_releasable", lambda *a, **k: None)
+    # Codex H-297 C297-01 (c): Nachpruefung der Produktfreigabe (eigene Tests in test_h297_*)
+    monkeypatch.setattr(cp, "_assert_portal_output_unchanged", lambda *a, **k: None)
     monkeypatch.setattr(cp, "compute_advisory_report", lambda db, m, client_facing=False: report)
     audits = []
     monkeypatch.setattr(cp, "audit_log", lambda db, **k: audits.append(k))
