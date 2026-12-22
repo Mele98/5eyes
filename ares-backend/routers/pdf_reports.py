@@ -3590,6 +3590,13 @@ def _build_backtest_data(
         ),
         benchmark_context=bm_context,
         resolution_used=str(result.get("resolution_used") or "annual"),
+        # H-292 BT-07: Grundlage der Pflichthinweise (Waehrung, Kostenbasis).
+        return_currency=result.get("return_currency"),
+        converted_currencies=tuple(
+            (result.get("fx_conversion") or {}).get("converted_currencies") or ()
+        ),
+        fee_basis=result.get("fee_basis"),
+        metrics_reason=(result.get("metrics_status") or {}).get("message"),
     )
 
 

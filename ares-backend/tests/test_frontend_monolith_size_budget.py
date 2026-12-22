@@ -380,6 +380,10 @@ ares-main-12.js auf den gemessenen Stand gesenkt 16607/912589.
 H-292 BT-15 (Entscheid D6): Stress-Tabelle der App nennt die Spalte
 «Erholungsdauer des Referenzereignisses (Markt)»; Fusszeile ohne Jargon
 gekuerzt, netto kleiner: ares-main-12.js auf den gemessenen Stand gesenkt 16612/912630.
+H-292 BT-07: die App zeigt die Pflichthinweise des Servers statt eigener
+«Netto p.a.»-Notiz, kuerzer: ares-main-12.js gesenkt auf 16599/912322.
+H-294 (nicht messbar, Jahresend-Drawdown): ares-main-12.js gemessen gesenkt auf
+16592/912212.
 """
 from __future__ import annotations
 

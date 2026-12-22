@@ -28,6 +28,7 @@ def _blob(**kw) -> str:
         benchmark_wealth_path_rappen=[(2009, 1_000_000_00), (2022, 1_500_000_00)],
         benchmark_fee_bps=30,
         benchmark_gross_wealth_path_rappen=[(2009, 1_000_000_00), (2022, 1_550_000_00)],
+        fee_basis="fee_agreement",  # H-292 BT-07/D2: Kostenblock nur mit Vereinbarung
     )
     base.update(kw)
     out = []
