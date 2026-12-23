@@ -337,14 +337,14 @@ def _start_value_meta(ctx: PDFContext, data: BacktestData) -> str:
 def _start_value_method_text(ctx: PDFContext, data: BacktestData) -> str:
     if _is_index(data):
         return INDEX_METHOD_TEXT
-    ccy = str(ctx.base_currency or "CHF").upper()
+    ccy = str(ctx.base_currency).upper()  # PDFContext fuehrt die Referenzwaehrung immer
     return f"Das Startkapital entspricht dem Beratungsvermögen der Strategie (in {ccy})."
 
 
 def _wealth_title(ctx: PDFContext, data: BacktestData) -> str:
     if _is_index(data):
         return "Wertentwicklung (indexiert, Start = 100)"
-    return f"Wertentwicklung in {str(ctx.base_currency or 'CHF').upper()}"
+    return f"Wertentwicklung in {str(ctx.base_currency).upper()}"
 
 
 def _period_label(data: BacktestData) -> str:
