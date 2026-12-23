@@ -49,7 +49,9 @@ def test_analysis_binds_cost_benchmark_and_stress_catalog(session_factory):
 
     with session_factory() as session:
         mandate, _advisor, _created, analysis = _stored(session)
-        live_cost = build_cost_disclosure(session, mandate)
+        # H-306 AUD-DC-05: derselbe Service mit der Umschlagsbasis der Analyse.
+        live_cost = build_cost_disclosure(
+            session, mandate, turnover_basis=analysis["result"]["umschlagsbasis"])
     inputs = analysis["inputs"]
     assert analysis["analysis_version"] == "DepotCheckAnalysisV2"
     assert inputs["stress_catalog_hash"] == backtest_stress.stress_catalog_hash()

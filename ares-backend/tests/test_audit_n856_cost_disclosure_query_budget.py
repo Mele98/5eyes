@@ -102,10 +102,13 @@ def test_cost_disclosure_select_count_is_pinned(engine_and_session):
 
     event.listen(engine, "before_cursor_execute", _count)
     try:
-        result = build_cost_disclosure_for_run(s, mandate, run)
+        # H-306 AUD-DC-05: die Umschlagsbasis kommt bewertet vom Aufrufer
+        # (Depotcheck); sie kostet hier keine Abfrage.
+        result = build_cost_disclosure_for_run(s, mandate, run, turnover_basis={
+            "gehandeltes_volumen_rappen": 7_000_000, "quelle": "depot_snapshot",
+            "stichtag": "2026-11-02", "nicht_bewertet": False})
     finally:
         event.remove(engine, "before_cursor_execute", _count)
-    # Durchstich: Umschlag = Kauf 1'000'000 + Kauf 4'000'000 + Verkauf alt 2'000'000
     item = next(i for i in result["cost_items"] if i["key"] == "initial_transaction_costs")
     assert item["basis_rappen"] == 7_000_000
     assert len(statements) == COST_DISCLOSURE_SELECT_BUDGET, "\n---\n".join(statements)

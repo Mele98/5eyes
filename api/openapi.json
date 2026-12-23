@@ -9663,6 +9663,16 @@
           "totals": {
             "$ref": "#/components/schemas/CostTotals"
           },
+          "transaction_cost_basis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TransactionCostBasisResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "vat": {
             "anyOf": [
               {
@@ -31861,6 +31871,73 @@
           "user"
         ],
         "title": "TokenResponse",
+        "type": "object"
+      },
+      "TransactionCostBasisResponse": {
+        "description": "H-306 AUD-DC-05: Herkunft der Transaktionskosten-Basis.",
+        "properties": {
+          "gehandeltes_volumen_rappen": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gehandeltes Volumen Rappen"
+          },
+          "nicht_bewertet": {
+            "default": false,
+            "description": "True: mindestens ein Titel ohne Bewertung (konservativ volles Zielvolumen) bzw. kein Bestand bewertet.",
+            "title": "Nicht Bewertet",
+            "type": "boolean"
+          },
+          "quelle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "'depotcheck_bewertung' oder 'depot_snapshot'.",
+            "title": "Quelle"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "'turnover_basis_not_valued', wenn kein bewerteter Bestand übergeben wurde.",
+            "title": "Reason Code"
+          },
+          "status": {
+            "description": "'bewerteter_bestand' (Umschlag gegen das bewertete Depot) oder 'zielbetraege_geschaetzt'.",
+            "title": "Status",
+            "type": "string"
+          },
+          "stichtag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stichtag"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "TransactionCostBasisResponse",
         "type": "object"
       },
       "UserCompromise": {

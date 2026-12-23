@@ -134,6 +134,16 @@ class CostTotals(BaseModel):
     first_year_bps: Optional[int] = None
 
 
+class TransactionCostBasisResponse(BaseModel):
+    """H-306 AUD-DC-05: Herkunft der Transaktionskosten-Basis."""
+    status: str = Field(..., description="'bewerteter_bestand' (Umschlag gegen das bewertete Depot) oder 'zielbetraege_geschaetzt'.")
+    reason_code: Optional[str] = Field(None, description="'turnover_basis_not_valued', wenn kein bewerteter Bestand übergeben wurde.")
+    gehandeltes_volumen_rappen: Optional[int] = None
+    quelle: Optional[str] = Field(None, description="'depotcheck_bewertung' oder 'depot_snapshot'.")
+    stichtag: Optional[str] = None
+    nicht_bewertet: bool = Field(False, description="True: mindestens ein Titel ohne Bewertung (konservativ volles Zielvolumen) bzw. kein Bestand bewertet.")
+
+
 class CostDisclosureResponse(BaseModel):
     """Ex-ante Kostenausweis-Payload, FIDLEG-konform.
 
@@ -144,6 +154,7 @@ class CostDisclosureResponse(BaseModel):
     currency: str = "CHF"
     as_of: Optional[str] = None
     source_run_id: Optional[str] = None
+    transaction_cost_basis: Optional[TransactionCostBasisResponse] = None
     source_run_status: Optional[str] = Field(
         None,
         description=(

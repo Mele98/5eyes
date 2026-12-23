@@ -409,7 +409,10 @@ GOLDEN_SORTED_TABLES_SHA256 = "1aa3070fdd59b3dbac68f06a07661fa3ada826b6b654cb86f
 # product_id optional (Fremdtitel ohne Produkt); kein Pfad geaendert (Feld-Diff
 # api/openapi.json: 46 hinzugefuegte, 3 entfernte Zeilen = product_id-Typ und
 # required-Liste; export_openapi.py; TS-Typen per gen-api-types).
-GOLDEN_OPENAPI_SHA256 = "2e811486e34df466aa6cca490ec783e034016407aed0f555a2c90d572a49f591"
+# H-306 AUD-DC-05: CostDisclosureResponse.transaction_cost_basis (optional, neues
+# Modell TransactionCostBasisResponse); kein Feld entfernt, kein Pfad geaendert
+# (Feld-Diff api/openapi.json: 77 hinzugefuegte, 0 entfernte Zeilen).
+GOLDEN_OPENAPI_SHA256 = "327830c782ad9a98cfbf398341d12b615f8bc71af4b838c2cd2f776606e53b76"
 
 _PROBE = """
 import hashlib, json

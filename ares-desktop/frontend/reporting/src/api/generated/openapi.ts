@@ -10603,6 +10603,7 @@ export interface components {
              */
             source_run_status?: string | null;
             totals: components["schemas"]["CostTotals"];
+            transaction_cost_basis?: components["schemas"]["TransactionCostBasisResponse"] | null;
             /** @description Mehrwertsteuer auf die Dienstleistungskosten (K-25c): Netto, MWST und Brutto je Turnus. None, wenn die Firma nicht steuerpflichtig ist. */
             vat?: components["schemas"]["CostVat"] | null;
             /** Warnings */
@@ -17387,6 +17388,37 @@ export interface components {
              */
             token_type?: string;
             user: components["schemas"]["UserResponse"];
+        };
+        /**
+         * TransactionCostBasisResponse
+         * @description H-306 AUD-DC-05: Herkunft der Transaktionskosten-Basis.
+         */
+        TransactionCostBasisResponse: {
+            /** Gehandeltes Volumen Rappen */
+            gehandeltes_volumen_rappen?: number | null;
+            /**
+             * Nicht Bewertet
+             * @description True: mindestens ein Titel ohne Bewertung (konservativ volles Zielvolumen) bzw. kein Bestand bewertet.
+             * @default false
+             */
+            nicht_bewertet?: boolean;
+            /**
+             * Quelle
+             * @description 'depotcheck_bewertung' oder 'depot_snapshot'.
+             */
+            quelle?: string | null;
+            /**
+             * Reason Code
+             * @description 'turnover_basis_not_valued', wenn kein bewerteter Bestand übergeben wurde.
+             */
+            reason_code?: string | null;
+            /**
+             * Status
+             * @description 'bewerteter_bestand' (Umschlag gegen das bewertete Depot) oder 'zielbetraege_geschaetzt'.
+             */
+            status: string;
+            /** Stichtag */
+            stichtag?: string | null;
         };
         /**
          * UserCompromise

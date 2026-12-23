@@ -783,7 +783,7 @@ def _compute_advisory_report_inner(
         # --- Kostenausweis Ex-ante (FIDLEG Art. 8/9): bisher nur im PDF-Renderer
         # (self-populate). Jetzt auch im Aggregator-Payload, damit ALLE Konsumenten
         # (React-Reporting, API) den Kostenausweis konsistent erhalten.
-        "cost_disclosure": _build_cost_disclosure_section(db, mandate),
+        "cost_disclosure": _build_cost_disclosure_section(db, mandate, turnover_basis=dc.get("umschlagsbasis")),
         # --- Sektion 19 (additiv, U-66): FIDLEG-Suitability-Compliance-Audit
         "suitability_compliance": _build_suitability_compliance(db, mandate),
         # --- Sektion 20 (additiv, U-73+U-74): Engine-Modell-Audit
@@ -4430,7 +4430,9 @@ def _safe_int(value: Any, default: int = 0) -> int:
 # Sprint U-66 (2026-06-03): FIDLEG-Suitability-Compliance-Audit-Wrapper.
 # ---------------------------------------------------------------------------
 
-def _build_cost_disclosure_section(db: Session, mandate: Mandate) -> dict[str, Any]:
+def _build_cost_disclosure_section(
+    db: Session, mandate: Mandate, *, turnover_basis: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Wrapper um services/cost_disclosure.build_cost_disclosure (FIDLEG Art. 8/9
     Kostenausweis Ex-ante) fuer den Advisory-Report-Aggregator. Der Service selbst
     liefert bei fehlender Empfehlung bereits ein 'pending'-Payload; hier zusaetzlich
@@ -4440,8 +4442,10 @@ def _build_cost_disclosure_section(db: Session, mandate: Mandate) -> dict[str, A
         # COST-RUN-RESOLVER-001: aktuelle TA aus dem Aggregator-Cache, damit
         # der Kostenausweis keine eigene TA-Abfrage braucht (N+1-Guard).
         current_ta = _cached_current_ta(db, mandate)
+        # H-306 AUD-DC-05: Umschlagsbasis aus der Depotcheck-Bewertung dieses Berichts.
         return build_cost_disclosure(
-            db, mandate, target_allocation_id=getattr(current_ta, "id", None)
+            db, mandate, target_allocation_id=getattr(current_ta, "id", None),
+            turnover_basis=turnover_basis,
         )
     except Exception:  # noqa: BLE001
         return {

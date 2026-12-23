@@ -3044,7 +3044,11 @@ def _build_depotcheck_data(
         assert_analysis_matches_current_allocation(db, mandate, analysis)
         dc = analysis["result"]
     identity = analysis or {}
-    live_inputs = capture_depot_check_inputs(db, mandate, gate=projection_gate)
+    # H-306 AUD-DC-05: dieselbe Umschlagsbasis wie die gebundene Analyse (der
+    # Abgleich prueft Kosten-, Benchmark- und Stress-Daten; Bestandsaenderungen
+    # bindet der Depot-Snapshot), ohne Analyse die der Live-Bewertung.
+    live_inputs = capture_depot_check_inputs(
+        db, mandate, gate=projection_gate, turnover_basis=(dc or {}).get("umschlagsbasis"))
     inputs = identity.get("inputs") or live_inputs
     inputs_note = bound_inputs_note(analysis, live_inputs) if analysis is not None else None
     sr = inputs["stress"]

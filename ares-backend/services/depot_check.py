@@ -341,6 +341,9 @@ def _init_result_dict(mandate: Mandate) -> dict:
         # H-306 AUD-DC-03: drei Groessen, eine Definition je Etikett (siehe
         # _wealth_basis). Leer, solange keine Soll-Allokation geladen ist.
         "vermoegensbasis": {},
+        # H-306 AUD-DC-05: Umschlagsbasis der Transaktionskosten aus dieser
+        # Bewertung (siehe _turnover_basis); None = Bestand nicht bewertet.
+        "umschlagsbasis": None,
         # H-306 AUD-DC-09: Kundenhinweis bei "unvollstaendig", sonst None.
         "ist_bewertung_hinweis": None,
         "warnings": [],
@@ -421,6 +424,40 @@ def _incomplete_valuation_note(result: dict, mandate, valued_rappen: int) -> str
         f"Teilbestand {currency} {amount}. Quoten, Abweichungen und Konzentration sind erst "
         "mit vollständiger Bewertung beurteilbar."
     )
+
+
+#: H-306 AUD-DC-05: Quelle der Umschlagsbasis.
+TURNOVER_SOURCE_LIVE = "depotcheck_bewertung"
+TURNOVER_SOURCE_SNAPSHOT = "depot_snapshot"
+
+
+def _turnover_basis(result: dict, turnover_pairs, *, source: str, as_of: str | None) -> dict | None:
+    """H-306 AUD-DC-05: gehandeltes Volumen der Umsetzung aus der Bewertung
+    dieses Depotchecks (Stueck x Kurs x FX bzw. Snapshot-Wert):
+
+        Summe |Zielbetrag - Bestand| ueber die Titel des Laufs
+        + Verkauf alles uebrigen bewerteten Bestands (Titel ausserhalb der
+          Empfehlung, nicht uebernommene Bestaende) = Depotwert - Bestand der
+          Lauf-Titel.
+
+    Nicht vollstaendig bewertet (mindestens ein Titel ohne Wert): konservativ
+    mindestens das ganze Zielvolumen. IST aus Zielbetraegen abgeleitet oder
+    kein Bestand: None -- dann gibt es keine Bestandsbasis (Kostenausweis
+    schaetzt auf den Zielbetraegen und sagt das)."""
+    status = result.get("ist_bewertung_status")
+    if status not in (IST_STATUS_COMPLETE, IST_STATUS_INCOMPLETE) or not turnover_pairs:
+        return None
+    depot = result.get("total_advisory_wealth_rappen")
+    if depot is None:
+        depot = result.get("bewerteter_teilbestand_rappen") or 0
+    run_held = sum(max(0, held) for _target, held in turnover_pairs)
+    traded = sum(abs(max(0, target) - max(0, held)) for target, held in turnover_pairs)
+    traded += max(0, int(depot) - run_held)
+    unvalued = status == IST_STATUS_INCOMPLETE
+    if unvalued:
+        traded = max(traded, sum(max(0, target) for target, _held in turnover_pairs))
+    return {"gehandeltes_volumen_rappen": int(traded), "quelle": source,
+            "stichtag": str(as_of or "")[:10] or None, "nicht_bewertet": unvalued}
 
 
 def _known_ter(product) -> int | None:
@@ -1068,6 +1105,7 @@ def compute_depot_check(
     esg_covered_amount = 0
     liquidity_buckets = {"daily": 0, "weekly": 0, "monthly": 0, "illiquid": 0, "unknown": 0}
 
+    turnover_pairs: list[tuple[int, int]] = []  # H-306 AUD-DC-05: (Zielbetrag, Bestand)
     for rec_pos, prod in positions_with_products:
         # Kontrollrunde 2026-09-20: MUSS exakt dieselbe Fallback-Logik wie
         # _load_positions() (oben, current_amount<=0 -> target_amount)
@@ -1085,6 +1123,7 @@ def compute_depot_check(
             amount = _position_amount(rec_pos, held_amounts or {}, depot_recorded=bool(external_items))
         else:
             amount = _safe_int(getattr(rec_pos, "current_amount_rappen", 0))
+        turnover_pairs.append((_safe_int(getattr(rec_pos, "target_amount_rappen", 0)), amount))
         # Exposures vor dem Ueberspringen: im Snapshot-Modus braucht der
         # SOLL-Vergleich (5b) auch Produkte, die (noch) nicht gehalten werden.
         # Ohne Snapshot ist hier jede Position > 0 (_load_positions filtert).
@@ -1389,6 +1428,13 @@ def compute_depot_check(
     else:
         result["ist_bewertung_status"] = IST_STATUS_COMPLETE
     result["vermoegensbasis"] = _wealth_basis(ta, positions_with_products, result)
+    if holdings_snapshot is not None:
+        result["umschlagsbasis"] = _turnover_basis(
+            result, turnover_pairs, source=TURNOVER_SOURCE_SNAPSHOT,
+            as_of=holdings_snapshot.get("holdings_as_of") or holdings_snapshot.get("as_of"))
+    else:
+        result["umschlagsbasis"] = _turnover_basis(
+            result, turnover_pairs, source=TURNOVER_SOURCE_LIVE, as_of=_date.today().isoformat())
     # Sprint U-39 (2026-06-06): Warnings-Aggregation extrahiert.
     _aggregate_warnings(result)
     return result

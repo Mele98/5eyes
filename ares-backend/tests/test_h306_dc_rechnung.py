@@ -441,7 +441,73 @@ def test_handoff_trade_list_depot_a_matches_the_oracle(session_factory):
     assert cash_rows and sum(t["target_amount_rappen"] for t in cash_rows) == pytest.approx(reserve, abs=len(rp))
 
 
-# ------------------------------------------------------------------ AUD-DC-09 (Hinweis)
+# ------------------------------------------------------------------ AUD-DC-05
+def _oracle_turnover(s, m, hold, ext) -> int:
+    """Eigenes Orakel: Summe |Zielbetrag - Stueck x Kurs| ueber die Titel des
+    Laufs + Verkauf aller Titel ausserhalb der Empfehlung."""
+    rp = _run_positions(s, m)
+    traded = sum(abs(int(pos.target_amount_rappen) - _held_rappen(hold.get(sub, 0)))
+                 for sub, (_run, pos, _prod) in rp.items())
+    return traded + sum(_chf_rappen(i) for i in ext)
+
+
+def _transaction_item(payload):
+    return next(i for i in payload["cost_items"] if i["key"] == "initial_transaction_costs")
+
+
+def test_aud_dc_05_turnover_uses_units_times_price_and_external_sales(session_factory):
+    from routers.allocation import get_advisory_report
+
+    with session_factory() as s:
+        m, adv = _seed(s, HOLD_A, EXT_A)
+        expected = _oracle_turnover(s, m, HOLD_A, EXT_A)
+        snap, ana = _snapshot_and_analysis(s, m, adv)
+        rep = get_advisory_report(m.id, db=s, current_user=adv)
+    assert expected == 182_228_028  # CHF 1'822'280.28 (Audit-Orakel gerundet: 1'822'281)
+    cost = ana["inputs"]["cost_disclosure"]
+    item = _transaction_item(cost)
+    assert item["basis_rappen"] == expected
+    assert item["amount_rappen"] == round(expected * 15 / 10000)  # 15 bps
+    assert "bewerteten Depot" in item["basis_label"]
+    basis = cost["transaction_cost_basis"]
+    assert (basis["status"], basis["reason_code"], basis["quelle"], basis["nicht_bewertet"]) == (
+        "bewerteter_bestand", None, "depot_snapshot", False)
+    assert basis["stichtag"] == snap["snapshot"]["holdings_as_of"][:10]
+    # Beratungsbericht: dieselbe Basis aus der Live-Bewertung des Berichts.
+    rep_basis = rep["cost_disclosure"]["transaction_cost_basis"]
+    assert _transaction_item(rep["cost_disclosure"])["basis_rappen"] == expected
+    assert (rep_basis["status"], rep_basis["quelle"]) == ("bewerteter_bestand", "depotcheck_bewertung")
+
+
+def test_aud_dc_05_without_valuation_the_text_claims_no_holdings_basis(session_factory):
+    from services.cost_disclosure import build_cost_disclosure
+
+    with session_factory() as s:
+        m, adv = _seed(s, HOLD_A, EXT_A)
+        targets = sum(int(pos.target_amount_rappen) for _r, pos, _p in _run_positions(s, m).values())
+        payload = build_cost_disclosure(s, m)  # Kanal ohne Bewertung
+    item = _transaction_item(payload)
+    assert item["basis_rappen"] == targets
+    assert "Bestand nicht bewertet" in item["basis_label"]
+    assert payload["transaction_cost_basis"]["reason_code"] == "turnover_basis_not_valued"
+    assert "Transaktionskosten auf Basis der Zielbeträge geschätzt – Bestand nicht bewertet." in " ".join(
+        payload["warnings"])
+    assert not [w for w in payload["warnings"] if "gegenüber" in w and "Bestand" in w]
+
+
+def test_aud_dc_05_unvalued_title_counts_the_full_target_volume(session_factory):
+    from services.depot_check import compute_depot_check
+
+    with session_factory() as s:
+        m, adv = _foundation(s)
+        _add_holdings(s, m, {"Aktien Schweiz": 1_000_000})
+        _put_external(s, m, adv, [{"label": "Titel ohne Wert", "asset_class": "Aktien", "currency": "CHF"}])
+        targets = sum(int(pos.target_amount_rappen) for _r, pos, _p in _run_positions(s, m).values())
+        basis = compute_depot_check(s, m)["umschlagsbasis"]
+    assert basis["nicht_bewertet"] is True
+    assert basis["gehandeltes_volumen_rappen"] >= targets
+
+
 def test_aud_dc_09_report_names_the_incomplete_valuation(session_factory):
     from routers.allocation import get_advisory_report
 
