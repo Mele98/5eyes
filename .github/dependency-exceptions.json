@@ -1,0 +1,12 @@
+[
+  {
+    "directory": "ares-desktop",
+    "package": "tar",
+    "reason": "electron-builder 26 (app-builder-lib, node-gyp) verlangt tar 7.x; die Advisories sind erst mit tar 8 behoben. Ein erzwungener Override koennte den Build brechen.",
+    "exposure": "Nur Build-Werkzeug im CI: entpackt die von electron-builder geladenen Archive (Electron, NSIS) aus offiziellen Quellen ueber HTTPS; nichts davon laeuft beim Kunden.",
+    "compensation": "Build nur aus gepinntem Checkout (40-Hex-Actions, persist-credentials:false), Packaging-Smoke prueft das Artefakt (Digests, Inhalt, Start).",
+    "owner": "CTO (Claude), Owner-Bestaetigung ausstehend",
+    "expires": "2026-12-17",
+    "upgrade_path": "tar 8 sobald electron-builder/app-builder-lib es zulassen (Dependabot); Packaging-Smoke als Abnahme"
+  }
+]

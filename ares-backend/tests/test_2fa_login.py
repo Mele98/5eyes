@@ -63,6 +63,9 @@ def _reset_login_guard():
     login_attempt_guard._locked_until.clear()
 
 
+_PW_HASH = hash_password("pw")  # H-219 C-G1-20: Faktorverwaltung verlangt das aktuelle Passwort
+
+
 def _seed_user(SF, uid, password, totp_secret=None, totp_enabled=0):
     with SF() as s:
         s.add(User(
@@ -136,7 +139,7 @@ def test_status_exposes_required_flag(session_factory):
     from routers.auth import twofa_status
     from config import settings
     with session_factory() as db:
-        u = User(id="rq1", username="rq1", password_hash="h", full_name="rq1",
+        u = User(id="rq1", username="rq1", password_hash=_PW_HASH, full_name="rq1",
                  role="advisor", is_active=1, totp_enabled=0,
                  created_at=_now(), updated_at=_now())
         db.add(u)
@@ -159,7 +162,7 @@ def test_setup_returns_qr_data_uri(session_factory):
     import base64 as _b64
     from routers.auth import twofa_setup
     with session_factory() as db:
-        u = User(id="qr1", username="qr1", password_hash="h", full_name="qr1",
+        u = User(id="qr1", username="qr1", password_hash=_PW_HASH, full_name="qr1",
                  role="advisor", is_active=1, created_at=_now(), updated_at=_now())
         db.add(u)
         db.commit()
@@ -173,17 +176,18 @@ def test_setup_returns_qr_data_uri(session_factory):
 
 
 def test_setup_and_enable_flow(session_factory):
-    from routers.auth import twofa_setup, twofa_enable, _TwoFACodeRequest
+    from routers.auth import twofa_setup, twofa_enable, _TwoFAReauthRequest
     with session_factory() as db:
-        u = User(id="s1", username="s1", password_hash="h", full_name="s1",
+        u = User(id="s1", username="s1", password_hash=_PW_HASH, full_name="s1",
                  role="advisor", is_active=1, created_at=_now(), updated_at=_now())
         db.add(u)
         db.commit()
         res = twofa_setup(db=db, current_user=u)
-        assert res["otpauth_uri"].startswith("otpauth://totp/")
+        assert res["otpauth_uri"].startswith("otpauth://totp/Ares%3As1?")
+        assert "&issuer=Ares&" in res["otpauth_uri"]  # W4-d: Issuer fuer Neu-Provisionierung
         assert u.totp_enabled in (0, None)  # noch nicht aktiv
         code = totp.totp_at(res["secret"], time.time())
-        out = twofa_enable(_TwoFACodeRequest(code=code), db=db, current_user=u)
+        out = twofa_enable(_TwoFAReauthRequest(current_password="pw", code=code), db=db, current_user=u)
         assert out["enabled"] is True
         assert u.totp_enabled == 1
 
@@ -195,7 +199,7 @@ def test_setup_and_enable_flow(session_factory):
 
 def test_enable_locks_out_after_repeated_wrong_codes(session_factory, monkeypatch):
     from config import settings
-    from routers.auth import twofa_setup, twofa_enable, _TwoFACodeRequest
+    from routers.auth import twofa_setup, twofa_enable, _TwoFAReauthRequest
 
     monkeypatch.setattr(settings, "login_rate_limit_enabled", True)
     monkeypatch.setattr(settings, "login_max_attempts", 3)
@@ -203,7 +207,7 @@ def test_enable_locks_out_after_repeated_wrong_codes(session_factory, monkeypatc
     monkeypatch.setattr(settings, "login_lockout_seconds", 600)
 
     with session_factory() as db:
-        u = User(id="brute1", username="brute1", password_hash="h", full_name="brute1",
+        u = User(id="brute1", username="brute1", password_hash=_PW_HASH, full_name="brute1",
                  role="advisor", is_active=1, created_at=_now(), updated_at=_now())
         db.add(u)
         db.commit()
@@ -214,24 +218,24 @@ def test_enable_locks_out_after_repeated_wrong_codes(session_factory, monkeypatc
         # Aufruf (check() greift vor totp_verify, analog /auth/login).
         for _ in range(3):
             with pytest.raises(Exception) as exc:
-                twofa_enable(_TwoFACodeRequest(code="000000"), db=db, current_user=u)
+                twofa_enable(_TwoFAReauthRequest(current_password="pw", code="000000"), db=db, current_user=u)
             assert exc.value.status_code == 401
 
         with pytest.raises(Exception) as exc:
-            twofa_enable(_TwoFACodeRequest(code="000000"), db=db, current_user=u)
+            twofa_enable(_TwoFAReauthRequest(current_password="pw", code="000000"), db=db, current_user=u)
         assert exc.value.status_code == 429
 
         # Auch der RICHTIGE Code wird jetzt blockiert -- Lockout gilt fuers Konto.
         real_code = totp.totp_at(db.get(User, "brute1").totp_secret, time.time())
         with pytest.raises(Exception) as exc:
-            twofa_enable(_TwoFACodeRequest(code=real_code), db=db, current_user=u)
+            twofa_enable(_TwoFAReauthRequest(current_password="pw", code=real_code), db=db, current_user=u)
         assert exc.value.status_code == 429
         assert db.get(User, "brute1").totp_enabled in (0, None)
 
 
 def test_disable_locks_out_after_repeated_wrong_codes(session_factory, monkeypatch):
     from config import settings
-    from routers.auth import twofa_enable, twofa_disable, twofa_setup, _TwoFACodeRequest
+    from routers.auth import twofa_enable, twofa_disable, twofa_setup, _TwoFAReauthRequest
 
     monkeypatch.setattr(settings, "login_rate_limit_enabled", True)
     monkeypatch.setattr(settings, "login_max_attempts", 3)
@@ -239,22 +243,22 @@ def test_disable_locks_out_after_repeated_wrong_codes(session_factory, monkeypat
     monkeypatch.setattr(settings, "login_lockout_seconds", 600)
 
     with session_factory() as db:
-        u = User(id="brute2", username="brute2", password_hash="h", full_name="brute2",
+        u = User(id="brute2", username="brute2", password_hash=_PW_HASH, full_name="brute2",
                  role="advisor", is_active=1, created_at=_now(), updated_at=_now())
         db.add(u)
         db.commit()
         res = twofa_setup(db=db, current_user=u)
         code = totp.totp_at(res["secret"], time.time())
-        twofa_enable(_TwoFACodeRequest(code=code), db=db, current_user=u)
+        twofa_enable(_TwoFAReauthRequest(current_password="pw", code=code), db=db, current_user=u)
         assert db.get(User, "brute2").totp_enabled == 1
 
         for _ in range(3):
             with pytest.raises(Exception) as exc:
-                twofa_disable(_TwoFACodeRequest(code="000000"), db=db, current_user=u)
+                twofa_disable(_TwoFAReauthRequest(current_password="pw", code="000000"), db=db, current_user=u)
             assert exc.value.status_code == 401
 
         with pytest.raises(Exception) as exc:
-            twofa_disable(_TwoFACodeRequest(code="000000"), db=db, current_user=u)
+            twofa_disable(_TwoFAReauthRequest(current_password="pw", code="000000"), db=db, current_user=u)
         assert exc.value.status_code == 429
         # 2FA bleibt aktiv -- der Lockout hat das Deaktivieren verhindert.
         assert db.get(User, "brute2").totp_enabled == 1
@@ -310,7 +314,7 @@ def test_require_2fa_gate_clears_once_enrollment_completes(client, session_facto
 
     setup = client.post("/auth/2fa/setup", headers=headers).json()
     code = totp.totp_at(setup["secret"], time.time())
-    enable = client.post("/auth/2fa/enable", json={"code": code}, headers=headers)
+    enable = client.post("/auth/2fa/enable", json={"code": code, "current_password": "pw"}, headers=headers)
     assert enable.status_code == 200
 
     assert client.get("/clients", headers=headers).status_code == 200
@@ -331,7 +335,7 @@ def test_require_2fa_off_by_default_unaffected(client, session_factory):
 def test_enable_succeeds_after_lockout_window_key_isolated_per_user(session_factory, monkeypatch):
     """Lockout auf User A trifft NICHT User B (kein Cross-Account-Leak)."""
     from config import settings
-    from routers.auth import twofa_setup, twofa_enable, _TwoFACodeRequest
+    from routers.auth import twofa_setup, twofa_enable, _TwoFAReauthRequest
 
     monkeypatch.setattr(settings, "login_rate_limit_enabled", True)
     monkeypatch.setattr(settings, "login_max_attempts", 3)
@@ -339,9 +343,9 @@ def test_enable_succeeds_after_lockout_window_key_isolated_per_user(session_fact
     monkeypatch.setattr(settings, "login_lockout_seconds", 600)
 
     with session_factory() as db:
-        u_a = User(id="brute-a", username="brute-a", password_hash="h", full_name="a",
+        u_a = User(id="brute-a", username="brute-a", password_hash=_PW_HASH, full_name="a",
                    role="advisor", is_active=1, created_at=_now(), updated_at=_now())
-        u_b = User(id="brute-b", username="brute-b", password_hash="h", full_name="b",
+        u_b = User(id="brute-b", username="brute-b", password_hash=_PW_HASH, full_name="b",
                    role="advisor", is_active=1, created_at=_now(), updated_at=_now())
         db.add_all([u_a, u_b])
         db.commit()
@@ -350,8 +354,8 @@ def test_enable_succeeds_after_lockout_window_key_isolated_per_user(session_fact
 
         for _ in range(3):
             with pytest.raises(Exception):
-                twofa_enable(_TwoFACodeRequest(code="000000"), db=db, current_user=u_a)
+                twofa_enable(_TwoFAReauthRequest(current_password="pw", code="000000"), db=db, current_user=u_a)
 
         code_b = totp.totp_at(res_b["secret"], time.time())
-        out = twofa_enable(_TwoFACodeRequest(code=code_b), db=db, current_user=u_b)
+        out = twofa_enable(_TwoFAReauthRequest(current_password="pw", code=code_b), db=db, current_user=u_b)
         assert out["enabled"] is True

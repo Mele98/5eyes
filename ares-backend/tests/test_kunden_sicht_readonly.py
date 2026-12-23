@@ -72,7 +72,7 @@ def test_advisor_creates_client_login_for_own_client(session_factory):
         with _client_as_advisor(session_factory, advisor_id) as client:
             response = client.post(
                 f"/clients/{cid}/client-login",
-                json={"username": "kunde-own", "password": "passw0rd!"},
+                json={"username": "kunde-own", "password": "passw0rd!!x"},
             )
             assert response.status_code == 201, response.text
             data = response.json()
@@ -102,7 +102,7 @@ def test_advisor_cannot_create_client_login_for_foreign_client(session_factory):
         with _client_as_advisor(session_factory, advisor_a_id) as client:
             response = client.post(
                 f"/clients/{cid_b}/client-login",
-                json={"username": "x", "password": "passw0rd!"},
+                json={"username": "x", "password": "passw0rd!!x"},
             )
             assert response.status_code == 404  # Kunde nicht gefunden
     finally:
@@ -118,7 +118,7 @@ def test_client_login_short_password_rejected(session_factory):
                 json={"username": "u36short", "password": "1234"},  # 4 chars
             )
             assert response.status_code == 422
-            assert "8" in response.text
+            assert "10" in response.text
     finally:
         app.dependency_overrides.clear()
 
@@ -129,11 +129,11 @@ def test_client_login_duplicate_username_rejected(session_factory):
     try:
         with _client_as_advisor(session_factory, advisor_id) as client:
             r1 = client.post(f"/clients/{cid1}/client-login",
-                             json={"username": "dup-name", "password": "passw0rd!"})
+                             json={"username": "dup-name", "password": "passw0rd!!x"})
             assert r1.status_code == 201
         with _client_as_advisor(session_factory, advisor_id2) as client:
             r2 = client.post(f"/clients/{cid2}/client-login",
-                             json={"username": "dup-name", "password": "passw0rd!"})
+                             json={"username": "dup-name", "password": "passw0rd!!x"})
             assert r2.status_code == 409
     finally:
         app.dependency_overrides.clear()
@@ -145,10 +145,10 @@ def test_client_login_duplicate_per_client_rejected(session_factory):
     try:
         with _client_as_advisor(session_factory, advisor_id) as client:
             r1 = client.post(f"/clients/{cid}/client-login",
-                             json={"username": "u36dc-1", "password": "passw0rd!"})
+                             json={"username": "u36dc-1", "password": "passw0rd!!x"})
             assert r1.status_code == 201
             r2 = client.post(f"/clients/{cid}/client-login",
-                             json={"username": "u36dc-2", "password": "passw0rd!"})
+                             json={"username": "u36dc-2", "password": "passw0rd!!x"})
             assert r2.status_code == 409
     finally:
         app.dependency_overrides.clear()

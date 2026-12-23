@@ -93,14 +93,14 @@ def test_enable_rejects_replayed_code_on_second_call(client, session_factory):
     setup = client.post("/auth/2fa/setup", headers=headers).json()
     code = totp.totp_at(setup["secret"], time.time())
 
-    first = client.post("/auth/2fa/enable", json={"code": code}, headers=headers)
+    first = client.post("/auth/2fa/enable", json={"code": code, "current_password": "pw"}, headers=headers)
     assert first.status_code == 200
     first_codes = first.json()["recovery_codes"]
 
     # BUG (vor Fix): kein "already enabled"-Guard oben in twofa_enable, und
     # keine Replay-Pruefung -- derselbe Code loeste ein ZWEITES Mal frische
     # Recovery-Codes aus.
-    replay = client.post("/auth/2fa/enable", json={"code": code}, headers=headers)
+    replay = client.post("/auth/2fa/enable", json={"code": code, "current_password": "pw"}, headers=headers)
     assert replay.status_code == 401
     assert "verwendet" in replay.json()["detail"]
 
@@ -115,10 +115,10 @@ def test_disable_rejects_code_already_used_for_enable(client, session_factory):
     setup = client.post("/auth/2fa/setup", headers=headers).json()
     code = totp.totp_at(setup["secret"], time.time())
 
-    enable = client.post("/auth/2fa/enable", json={"code": code}, headers=headers)
+    enable = client.post("/auth/2fa/enable", json={"code": code, "current_password": "pw"}, headers=headers)
     assert enable.status_code == 200
 
-    disable = client.post("/auth/2fa/disable", json={"code": code}, headers=headers)
+    disable = client.post("/auth/2fa/disable", json={"code": code, "current_password": "pw"}, headers=headers)
     assert disable.status_code == 401
     assert "verwendet" in disable.json()["detail"]
 
@@ -137,12 +137,12 @@ def test_disable_accepts_fresh_code_after_replay_rejection(client, session_facto
     setup = client.post("/auth/2fa/setup", headers=headers).json()
     base_t = time.time()
     code = totp.totp_at(setup["secret"], base_t)
-    assert client.post("/auth/2fa/enable", json={"code": code}, headers=headers).status_code == 200
+    assert client.post("/auth/2fa/enable", json={"code": code, "current_password": "pw"}, headers=headers).status_code == 200
 
     future_t = base_t + 31  # naechster Zeitschritt
     monkeypatch.setattr(time, "time", lambda: future_t)
     fresh_code = totp.totp_at(setup["secret"], future_t)
 
-    disable = client.post("/auth/2fa/disable", json={"code": fresh_code}, headers=headers)
+    disable = client.post("/auth/2fa/disable", json={"code": fresh_code, "current_password": "pw"}, headers=headers)
     assert disable.status_code == 200
     assert disable.json()["enabled"] is False
