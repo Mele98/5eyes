@@ -314,6 +314,80 @@ STRESS_RECOVERY_LABEL = "Erholungsdauer des Referenzereignisses (Markt)"
 STRESS_RECOVERY_NOT_APPLICABLE = "nicht anwendbar"
 STRESS_RECOVERY_NOT_RECOVERED = "bis Stichtag nicht erholt"
 STRESS_RECOVERY_DETAIL = "in Monaten, Leitindex des Ereignisses, Quelle: Ares-Szenariokatalog"
+# H-306 AUD-BT-11 / Rest 1: Waehrungsbasis der Szenariozahlen. Der Katalog
+# fuehrt Marktrenditen je Anlageklasse in der Notierungswaehrung ihrer
+# Referenzreihe; der Rechenkern rechnet sie mit den Wechselkursen des
+# Stresszeitraums in die Referenzwaehrung des Mandats um (ungesichert). Ohne
+# Kurse wird das Szenario typisiert nicht ausgewiesen -- nie ein stiller
+# Lokalwert (Owner-/Rechtsfreigabe ausstehend wie die Backtest-Hinweise).
+STRESS_RETURN_CURRENCY_BASIS = "reference_currency_unhedged"
+STRESS_BUCKET_LABELS = {
+    "equities": "Aktien",
+    "bonds": "Obligationen",
+    "real_estate": "Immobilien",
+    "alternatives": "Alternative Anlagen",
+    "liquidity": "Liquidität",
+}
+
+
+def _join_de(items) -> str:
+    items = list(items)
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " und " + items[-1]
+
+
+# Aeltere gebundene Stress-Inputs (vor der Umrechnung) tragen keinen Hinweis;
+# ihre Zahlen sind Lokalwerte und werden so benannt.
+STRESS_LEGACY_LOCAL_NOTE = (
+    "Szenariorenditen in Lokalwährung der Referenzindizes des Ares-Szenariokatalogs, "
+    "nicht in {ccy} umgerechnet; Währungseffekte gegenüber {ccy} sind nicht enthalten."
+)
+
+
+def stress_legacy_local_note(currency) -> str:
+    return STRESS_LEGACY_LOCAL_NOTE.format(ccy=str(currency or "CHF").upper())
+
+
+def stress_catalog_currency_text(catalog_currency) -> str:
+    """«Aktien, Obligationen, Immobilien und Alternative Anlagen in USD, Liquidität in CHF»."""
+    groups: dict[str, list[str]] = {}
+    for bucket, label in STRESS_BUCKET_LABELS.items():
+        ccy = str((catalog_currency or {}).get(bucket) or "").upper()
+        if ccy:
+            groups.setdefault(ccy, []).append(label)
+    return ", ".join(f"{_join_de(labels)} in {ccy}" for ccy, labels in groups.items())
+
+
+# H-306: Grund, wenn der A/B-Vergleich keine Sharpe-Ratio hat (K-25a: kein
+# risikofreier Satz in den Kapitalmarktannahmen) -- «nicht messbar», nie 0.
+AB_SHARPE_NOT_MEASURABLE = (
+    "Sharpe-Ratio nicht messbar: Für diese Strategie liegt kein risikofreier Satz in den "
+    "Kapitalmarktannahmen vor."
+)
+
+
+def stress_currency_note(currency, catalog_currency, unavailable_labels=()) -> str:
+    """Waehrungshinweis der Stress-Szenarien in der Referenzwaehrung ``currency``:
+    Notierungswaehrung je Anlageklasse, Umrechnung mit den Kursen des
+    Stresszeitraums und die mangels Kursen nicht ausgewiesenen Szenarien."""
+    ccy = str(currency or "CHF").upper()
+    catalog = {k: str(v).upper() for k, v in (catalog_currency or {}).items()}
+    if catalog and set(catalog.values()) == {ccy}:
+        text = f"Szenariorenditen in {ccy} (Katalogwerte bereits in {ccy} notiert)."
+    else:
+        text = (
+            f"Szenariorenditen in {ccy}: Katalogwerte ({stress_catalog_currency_text(catalog)}) "
+            f"mit den Wechselkursen des Stresszeitraums (Kurs zu Beginn und Ende jeder Phase) in "
+            f"{ccy} umgerechnet, Währungsrisiko ungesichert."
+        )
+    labels = [str(x) for x in unavailable_labels if x]
+    if labels:
+        text += (
+            f" Nicht ausgewiesen: {_join_de(labels)}. Für diese Stresszeiträume fehlen die "
+            f"Wechselkurse nach {ccy}; ohne Umrechnung zeigt Ares keine Zahlen."
+        )
+    return text
+
+
 STRESS_RECOVERY_STATUS_NOT_APPLICABLE = "not_applicable"
 STRESS_RECOVERY_STATUS_NOT_RECOVERED = "not_recovered"
 STRESS_RECOVERY_STATUS_RECOVERED = "recovered"
@@ -382,10 +456,46 @@ NOTICE_ASSUMED_COSTS = (
     "Wertentwicklung nach angenommenen Kosten von {fee} p.a.; eine "
     "Gebührenvereinbarung ist nicht hinterlegt (Kunden-PDF: vor Gebühren)."
 )
+# H-306 AUD-BT-10: genau die abgezogenen Saetze nennen, keine Produktkosten
+# behaupten; die Kostenbasis des Benchmarks steht immer daneben.
+NOTICE_AGREEMENT_COMPONENTS = (
+    "Abgezogen: {components} p.a.; Produktkosten (TER) der Anlageinstrumente sind nicht abgezogen."
+)
+# H-306 Rest 6: welche Gebuehrenannahme gilt (Mandat oder Firma).
+NOTICE_FEE_SOURCE_MANDATE = (
+    "Gebührenannahme: Gebührenvereinbarung dieses Mandats (festgehalten im aktuellen "
+    "Empfehlungslauf, wie im Kostenausweis)."
+)
+NOTICE_FEE_SOURCE_FIRM = (
+    "Gebührenannahme: aktuelle Gebührenvereinbarung der Firma, nicht mandatsspezifisch "
+    "(für dieses Mandat liegt kein Empfehlungslauf zur aktuellen Strategie vor)."
+)
+FEE_SOURCE_NOTICES = {
+    "mandate_recommendation_run": NOTICE_FEE_SOURCE_MANDATE,
+    "firm_current_policy": NOTICE_FEE_SOURCE_FIRM,
+}
+NOTICE_BENCHMARK_GROSS = "Benchmark vor Gebühren (brutto)."
+NOTICE_BENCHMARK_ASSUMED = "Benchmark nach angenommenen Kosten von {fee} p.a."
 NOTICE_CURRENCY_CONVERTED = "Renditen in {ccy} umgerechnet, Währungsrisiko ungesichert."
 NOTICE_CURRENCY_NATIVE = "Renditen in {ccy}, keine Währungsumrechnung erforderlich."
 NOTICE_CURRENCY_UNCONVERTED = (
     "Renditen der Indexdaten ohne Umrechnung in {ccy}; Währungseffekte sind nicht berücksichtigt."
+)
+# H-306 AUD-BT-03 (D9/BT-12): Renditebasis je Reihe, nie eine stille
+# Total-Return-Anmutung. Schluessel wie services.market_data.return_provenance.
+RETURN_BASIS_TEXTS = {
+    "TR": "Gesamtrendite (Erträge wieder angelegt)",
+    "TR_EST": "geschätzte Gesamtrendite (Kursrendite zuzüglich geschätzter Dividenden)",
+    "PR": "Kursrendite ohne Dividenden und Erträge",
+    "MODEL_ACCRUAL": "modellierter Zinsertrag aus einer Zinssatzreihe",
+    "gemischt": "gemischte Renditebasis (Gesamt- und Kursrenditen)",
+}
+RETURN_BASIS_UNKNOWN_TEXT = "Renditebasis unbekannt (Dividenden und Erträge nicht belegt)"
+NOTICE_RETURN_BASIS_ALL = "Renditebasis: {basis} für alle Reihen."
+NOTICE_RETURN_BASIS_BY_SERIES = "Renditebasis je Reihe: {parts}."
+NOTICE_RETURN_BASIS_NOT_RECORDED = (
+    "Renditebasis der Kursdaten nicht hinterlegt: ob Dividenden und Erträge enthalten sind, "
+    "ist nicht belegt."
 )
 NOTICE_RESOLUTION_ANNUAL = "Auflösung: Jahresrenditen je Kalenderjahr."
 NOTICE_RESOLUTION_DAILY = "Auflösung: tägliche Schlusskurse."
@@ -398,7 +508,58 @@ NOTICE_DRAWDOWN_DAILY = "Max. Drawdown auf Tageswerten berechnet."
 
 FEE_BASIS_AGREEMENT = "fee_agreement"
 
-NOTICE_KEYS = ("simulated", "past_performance", "costs", "currency", "resolution", "drawdown_basis")
+NOTICE_KEYS = ("simulated", "past_performance", "costs", "currency", "return_basis",
+               "data_source", "resolution", "drawdown_basis")
+
+# H-306 (CIO-Punkt): Herkunft je Renditereihe -- neutraler Proxy-Name,
+# Ursprungswaehrung, Umrechnung; die Proxies bilden nicht die Anlageklassen
+# des Mandats in der Referenzwaehrung ab.
+NOTICE_DATA_SOURCE_NOT_RECORDED = "Datenquellen der Renditereihen nicht hinterlegt."
+NOTICE_PROXY_METHOD = (
+    "Die Proxy-Reihen sind repräsentative Marktindizes und bilden nicht die Anlageklassen "
+    "des Mandats in {ccy} ab."
+)
+
+
+def data_source_notice(series: list | tuple | None, currency: str) -> str:
+    """``series`` = ``[[Bezeichnung, Proxy-Name | None, [Waehrungen]]]``."""
+    ccy = str(currency or "").upper()
+    if not series:
+        return NOTICE_DATA_SOURCE_NOT_RECORDED
+    parts = []
+    for label, proxy, ccys in series:
+        ccys = [str(c) for c in (ccys or [])]
+        origin = f"Proxy {proxy}" if proxy else "erfasste Renditereihe"
+        shown = ", ".join(ccys) if ccys else "Währung nicht hinterlegt"
+        if not ccys:
+            moved = "Umrechnung nicht belegt"
+        elif any(c != ccy for c in ccys):
+            moved = f"ungesichert in {ccy} umgerechnet"
+        else:
+            moved = "ohne Umrechnung"
+        parts.append(f"{label}: {origin} ({shown}), {moved}")
+    text = "Datenquelle je Reihe: " + "; ".join(parts) + "."
+    if any(proxy for _label, proxy, _c in series):
+        text += " " + NOTICE_PROXY_METHOD.format(ccy=ccy)
+    return text
+
+
+def return_basis_notice(series: list | tuple | None) -> str:
+    """H-306 AUD-BT-03: ``series`` = ``[(Bezeichnung, Basis)]`` der gezeigten
+    Reihen (Basis ``TR``/``TR_EST``/``PR``/``MODEL_ACCRUAL``/``gemischt``/``None``);
+    ``None`` = die Daten tragen keine Basis (z. B. Tageskurse)."""
+    if series is None:
+        return NOTICE_RETURN_BASIS_NOT_RECORDED
+    texts = [(label, RETURN_BASIS_TEXTS.get(basis, RETURN_BASIS_UNKNOWN_TEXT)) for label, basis in series]
+    distinct = list(dict.fromkeys(text for _label, text in texts))
+    if len(distinct) == 1:
+        return NOTICE_RETURN_BASIS_ALL.format(basis=distinct[0])
+    if not distinct:
+        return NOTICE_RETURN_BASIS_NOT_RECORDED
+    parts = "; ".join(
+        ", ".join(label for label, t in texts if t == text) + f" {text}" for text in distinct
+    )
+    return NOTICE_RETURN_BASIS_BY_SERIES.format(parts=parts)
 
 
 def required_notices(
@@ -409,17 +570,34 @@ def required_notices(
     fee_basis: str | None = None,
     return_currency: str | None = None,
     converted_currencies: list | tuple | None = None,
+    fee_components: list | tuple | None = None,
+    fee_source: str | None = None,
+    benchmark_present: bool = False,
+    benchmark_fee_label: str | None = None,
+    return_basis_series: list | tuple | None = None,
+    data_source_series: list | tuple | None = None,
 ) -> list[dict[str, str]]:
     """Pflichthinweise in fester Reihenfolge (``NOTICE_KEYS``) als
     ``[{"key", "text"}]``. ``fee_label``: Kosten p.a. bereits formatiert
-    (z. B. «1.00 %»), ``None`` = keine Kosten."""
+    (z. B. «1.00 %»), ``None`` = keine Kosten. ``fee_components``: die
+    abgezogenen Saetze der Vereinbarung als ``(Bezeichnung, «1.00 %»)``.
+    ``benchmark_present``/``benchmark_fee_label``: Kostenbasis des Benchmarks."""
     ccy = str(currency or "CHF").upper()
     if fee_label and fee_basis == FEE_BASIS_AGREEMENT:
         costs = NOTICE_NET_AGREEMENT.format(fee=fee_label)
+        if fee_components:
+            costs += " " + NOTICE_AGREEMENT_COMPONENTS.format(
+                components=", ".join(f"{label} {fee}" for label, fee in fee_components))
+        # H-306 Rest 6: Herkunft der Vereinbarung; ohne Angabe (aeltere
+        # Ergebnisse) ehrlich «nicht mandatsspezifisch».
+        costs += " " + FEE_SOURCE_NOTICES.get(str(fee_source or ""), NOTICE_FEE_SOURCE_FIRM)
     elif fee_label:
         costs = NOTICE_ASSUMED_COSTS.format(fee=fee_label)
     else:
         costs = NOTICE_GROSS
+    if benchmark_present:
+        costs += " " + (NOTICE_BENCHMARK_ASSUMED.format(fee=benchmark_fee_label)
+                        if benchmark_fee_label else NOTICE_BENCHMARK_GROSS)
     if return_currency and str(return_currency).upper() == ccy:
         currency_text = (
             NOTICE_CURRENCY_CONVERTED if converted_currencies else NOTICE_CURRENCY_NATIVE
@@ -432,6 +610,8 @@ def required_notices(
         {"key": "past_performance", "text": NOTICE_PAST_PERFORMANCE},
         {"key": "costs", "text": costs},
         {"key": "currency", "text": currency_text},
+        {"key": "return_basis", "text": return_basis_notice(return_basis_series)},
+        {"key": "data_source", "text": data_source_notice(data_source_series, ccy)},
         {"key": "resolution", "text": NOTICE_RESOLUTION_DAILY if daily else NOTICE_RESOLUTION_ANNUAL},
         {"key": "drawdown_basis", "text": NOTICE_DRAWDOWN_DAILY if daily else NOTICE_DRAWDOWN_ANNUAL},
     ]

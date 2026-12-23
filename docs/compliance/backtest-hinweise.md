@@ -8,16 +8,49 @@ Status: **Owner-/Rechtsfreigabe ausstehend.** Die Texte unten sind ein Vorschlag
 | `past_performance` | immer | Frühere Wertentwicklung ist kein verlässlicher Indikator für künftige Ergebnisse. |
 | `costs` | keine Kosten | Wertentwicklung vor Gebühren (brutto). |
 | `costs` | Kosten aus der Gebührenvereinbarung (`fee_basis = "fee_agreement"`, D2) | Wertentwicklung nach Gebühren gemäss Vereinbarung (‹x.xx %› p.a.); die Wertentwicklung vor Gebühren steht im Kostenvergleich. |
+| `costs` (Zusatz, H-306 AUD-BT-10) | Vereinbarung mit Sätzen > 0 | Abgezogen: ‹Bezeichnung› ‹x.xx %›, … p.a.; Produktkosten (TER) der Anlageinstrumente sind nicht abgezogen. |
+| `costs` (Zusatz, H-306 AUD-BT-10) | Benchmark gezeigt, ohne Kosten / mit angenommenen Kosten | Benchmark vor Gebühren (brutto). / Benchmark nach angenommenen Kosten von ‹x.xx %› p.a. |
+| Kostenvergleich im PDF (H-306 AUD-BT-10) | Block «Brutto und netto nach Kosten» | Die Reihe netto zieht die Gebühren gemäss Vereinbarung ab (‹Sätze› p.a.); Produktkosten (TER) der Anlageinstrumente sind nicht abgezogen. Benchmark vor Gebühren (brutto). Spaltenköpfe der Kennzahlen nennen die Kostenbasis («SOLL-Strategie (nach Gebühren gemäss Vereinbarung)», «Benchmark (vor Gebühren)»). |
 | `costs` | Kosten ohne Vereinbarung, Kunden-PDF | Wertentwicklung vor Gebühren (brutto). Das PDF zeigt nur Brutto-Werte, ohne den Block «Brutto und netto nach Kosten» und ohne Netto-Spalte (Owner-Entscheid 21.12. zu D2, strikt). |
 | `costs` | Kosten ohne Vereinbarung, nur App/JSON | Wertentwicklung nach angenommenen Kosten von ‹x.xx %› p.a.; eine Gebührenvereinbarung ist nicht hinterlegt (Kunden-PDF: vor Gebühren). |
 | `currency` | umgerechnet (D1) | Renditen in ‹Währung› umgerechnet, Währungsrisiko ungesichert. |
 | `currency` | Daten bereits in Referenzwährung | Renditen in ‹Währung›, keine Währungsumrechnung erforderlich. |
 | `currency` | Umrechnung nicht belegt | Renditen der Indexdaten ohne Umrechnung in ‹Währung›; Währungseffekte sind nicht berücksichtigt. |
+| `return_basis` (H-306 AUD-BT-03, D9/BT-12) | alle gezeigten Reihen gleiche Basis | Renditebasis: ‹Basis› für alle Reihen. |
+| `return_basis` | unterschiedliche Basis | Renditebasis je Reihe: ‹Reihen› ‹Basis›; ‹Reihen› ‹Basis›. Basis-Texte: «Gesamtrendite (Erträge wieder angelegt)» (TR), «geschätzte Gesamtrendite (Kursrendite zuzüglich geschätzter Dividenden)» (TR_EST), «Kursrendite ohne Dividenden und Erträge» (PR), «modellierter Zinsertrag aus einer Zinssatzreihe» (MODEL_ACCRUAL), «gemischte Renditebasis (Gesamt- und Kursrenditen)», «Renditebasis unbekannt (Dividenden und Erträge nicht belegt)» (keine Basis). |
+| `return_basis` | Daten ohne Basisangabe (Tageskurse) | Renditebasis der Kursdaten nicht hinterlegt: ob Dividenden und Erträge enthalten sind, ist nicht belegt. |
 | `resolution` | jährlich / täglich | Auflösung: Jahresrenditen je Kalenderjahr. / Auflösung: tägliche Schlusskurse. |
 | `drawdown_basis` | jährlich | Jahresend-Drawdown: auf Jahresendwerten berechnet; Verluste innerhalb eines Jahres sind nicht erfasst und können grösser sein. |
 | `drawdown_basis` | täglich | Max. Drawdown auf Tageswerten berechnet. |
 | Kennzahl-Bezeichnung (H-294) | jährlich / täglich | «Jahresend-Drawdown» / «Max. Drawdown (Tageswerte)» in Kennzahlen-Tabelle von App und PDF. |
 | Nicht messbare Kennzahl (H-294, C294-03) | Wert `None` | «nicht messbar» plus Grund (Engine `metrics_status.message`, sonst «Für diese Kennzahl liegen nicht genügend Beobachtungen vor.»). Nie 0 %, 0.00 oder «0 Mt.». |
+
+## Datenquelle je Renditereihe (H-306, CIO-Punkt)
+
+Status: **Owner-/Rechtsfreigabe ausstehend.** Quelle: `core/customer_terms.py` (`data_source_notice`, `NOTICE_PROXY_METHOD`), neutrale Proxy-Namen in `services/market_data/return_provenance.py` (`PROXY_NEUTRAL_NAMES`, keine Marken). Hinweis-Schlüssel `data_source` (nach `return_basis`); gilt in JSON/App (`required_notices`, `data_source_series`), Backtest-PDF und Depotcheck-PDF.
+
+| Wann | Text |
+|---|---|
+| je Reihe mit Gewicht | ‹Anlageklasse›: Proxy ‹neutraler Name› (‹Ursprungswährung›), ungesichert in ‹Referenzwährung› umgerechnet / ohne Umrechnung |
+| Reihe ohne Standard-Proxy | ‹Anlageklasse›: erfasste Renditereihe (‹Währung›), … |
+| mindestens ein Proxy | Die Proxy-Reihen sind repräsentative Marktindizes und bilden nicht die Anlageklassen des Mandats in ‹Referenzwährung› ab. |
+| keine Herkunftsangabe | Datenquellen der Renditereihen nicht hinterlegt. |
+
+Neutrale Namen: Aktien Welt (Industrieländer); Anleihen USA (Gesamtmarkt, Investment Grade); Immobilienaktien USA (REIT); Gold; Geldmarkt USA (Staatspapiere 1–3 Monate).
+
+## «nicht messbar» mit Grund (H-306, nach Rechenkern-PR #1146)
+
+Kennzahlen ohne Wert zeigen «nicht messbar: ‹Gesamtgrund› ‹Grund je Kennzahl›» (aus `metric_notes`). A/B-Vergleich: «nicht messbar» statt Sharpe 0, Grund `AB_SHARPE_NOT_MEASURABLE`: «Sharpe-Ratio nicht messbar: Für diese Strategie liegt kein risikofreier Satz in den Kapitalmarktannahmen vor.»
+
+## Stress-Szenarien: Währungsbasis (H-306 AUD-BT-11)
+
+Status: **Owner-/Rechtsfreigabe ausstehend.** Quelle: `core/customer_terms.py` (`STRESS_CURRENCY_NOTE`). Gilt in API (`GET /mandates/{id}/backtest/stress-replays`: `reference_currency`, `scenario_return_currency = "local_index_currency"`, `currency_converted = false`, `currency_note`), App (Fusszeile der Stress-Tabelle), Beratungsbericht (JSON und PDF, Sektion «Historische Stress-Szenarien») und Depotcheck-PDF.
+
+| Wann | Text |
+|---|---|
+| immer, mit Referenzwährung des Mandats | Szenariorenditen in Lokalwährung der Referenzindizes des Ares-Szenariokatalogs, nicht in ‹Währung› umgerechnet; Währungseffekte gegenüber ‹Währung› sind nicht enthalten. |
+
+Die Szenariozahlen selbst bleiben unverändert (keine Umrechnung im Darstellungs-PR). Ob die Katalogwerte in die Referenzwährung umgerechnet werden sollen, ist eine Rechenkern-Frage (an den Rechenkern-PR gemeldet).
 
 ## Abhängigkeiten
 

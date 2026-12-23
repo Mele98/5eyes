@@ -55,6 +55,30 @@ DEFAULT_PROXY_CURRENCY: dict[str, str] = {
     "BIL": "USD",
 }
 
+# H-306 (CIO-Punkt): neutrale Bezeichnung der Standard-Proxies fuer Kunden-
+# texte (keine Produkt- oder Indexmarken, BT-19/D7).
+PROXY_NEUTRAL_NAMES: dict[str, str] = {
+    "URTH": "Aktien Welt (Industrieländer)",
+    "AGG": "Anleihen USA (Gesamtmarkt, Investment Grade)",
+    "VNQ": "Immobilienaktien USA (REIT)",
+    "GLD": "Gold",
+    "BIL": "Geldmarkt USA (Staatspapiere 1–3 Monate)",
+}
+
+
+def proxy_neutral_name(source: Optional[str]) -> Optional[str]:
+    """Neutrale Proxy-Bezeichnung einer Top-Level-Quelle ``backfill:<Symbol>``
+    (mit oder ohne Kennzeichen); ``None`` = keine Standard-Proxy-Quelle."""
+    text = str(source or "").strip()
+    if not text.startswith("backfill:"):
+        return None
+    symbol = text[len("backfill:"):]
+    for suffix in (PRICE_RETURN_SOURCE_SUFFIX, YIELD_ACCRUAL_SOURCE_SUFFIX):
+        if symbol.endswith(suffix):
+            symbol = symbol[: -len(suffix)]
+    return PROXY_NEUTRAL_NAMES.get(symbol)
+
+
 # Start-Seeding des Quellbetriebs (database.SEED_ASSET_CLASS_RETURNS):
 # Schweizer Gesamtrendite-Indizes, in CHF kalibriert.
 SEED_SOURCE = "seed"

@@ -151,7 +151,7 @@ from services.depot_check import (
     external_holdings_overview,
     replace_external_holdings,
 )
-from services.backtest_stress import gated_stress_replays
+from services.backtest_stress import StressFx, gated_stress_replays
 from services.backtest_ab import run_ab_backtest
 # H-292 BT-04: Parser beim Benchmark-Kontext (JSON- und PDF-Route teilen ihn).
 from services.backtest_strategy import (
@@ -2491,7 +2491,7 @@ def create_depot_snapshot(
         "created": created,
         # H-294: historische Stresszahlen nur nach Kundenfreigabe.
         "ist_stress": (
-            compute_ist_stress(snapshot) if backtest_customer_release()
+            compute_ist_stress(snapshot, StressFx(db, snapshot["currency"])) if backtest_customer_release()
             else backtest_withheld(scenarios=[])
         ),
         # PORTFOLIO-DATA-001: Frische/Abgleich sichtbar; blockiert nur mit aktiver Policy.
@@ -2654,7 +2654,8 @@ def get_depot_snapshot_stress_replays(
 
     mandate = _get_mandate_or_404(mandate_id, db, current_user)
     require_backtest_customer_release()  # H-294
-    return compute_ist_stress(_verified_depot_snapshot_or_http(db, mandate, snapshot_id))
+    snapshot = _verified_depot_snapshot_or_http(db, mandate, snapshot_id)
+    return compute_ist_stress(snapshot, StressFx(db, snapshot["currency"]))
 
 
 # ===========================================================================

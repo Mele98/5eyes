@@ -13,9 +13,15 @@ from dataclasses import replace
 from reportlab.lib.units import mm
 from reportlab.platypus import KeepTogether, PageBreak, Paragraph, Spacer
 
-from core.customer_terms import FEE_BASIS_AGREEMENT, drawdown_label, required_notices, short_reference
+from core.customer_terms import FEE_BASIS_AGREEMENT, drawdown_label, short_reference
 from services.pdf.base import BacktestData, PDFContext
-from services.pdf.components.backtest_metrics import make_backtest_metrics_table
+from services.pdf.components.backtest_metrics import (
+    backtest_notices,
+    cost_basis_short,
+    fee_component_labels,
+    format_index_value,
+    make_backtest_metrics_table,
+)
 from services.pdf.components.cover import make_cover_page
 from services.pdf.components.drawdown_chart import make_drawdown_chart
 from services.pdf.components.header import _esc, make_banner_header
@@ -51,7 +57,8 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
     styles = make_paragraph_styles()
 
     advisory_label = None
-    if data.initial_value_rappen:
+    # H-306 AUD-BT-08: Indexbasis (Start = 100) ist kein Beratungsvermoegen.
+    if data.initial_value_rappen and not _is_index(data):
         advisory_label = _format_chf(data.initial_value_rappen, ctx.base_currency)
 
     # ============================================================
@@ -90,7 +97,7 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
     bm_summary = _benchmark_summary(data)
     meta_parts = [
         f'<font name="{FONT_BOLD}">Zeitraum:</font> {_esc(_period_label(data))}',
-        f'<font name="{FONT_BOLD}">Startkapital:</font> {_format_chf(data.initial_value_rappen, ctx.base_currency)}',
+        _start_value_meta(ctx, data),
         f'<font name="{FONT_BOLD}">SOLL:</font> {_esc(weights_summary)}',
     ]
     if bm_summary:
@@ -144,19 +151,19 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
         return flowables
 
     # Wealth-Index-Chart
-    flowables.append(_section_title("Wealth-Index"))
+    flowables.append(_section_title(_wealth_title(ctx, data)))
     if data.soll_wealth_path_rappen:
         flowables.append(make_wealth_chart(
             data.soll_wealth_path_rappen,
             data.benchmark_wealth_path_rappen if data.benchmark_wealth_path_rappen else None,
-            height_mm=72.0, currency=ctx.base_currency,
+            height_mm=72.0, currency=ctx.base_currency, value_basis=data.value_basis,
         ))
     else:
         flowables.append(_fallback_text("Kein Wealth-Pfad verfügbar."))
     flowables.append(Spacer(1, 3 * mm))
 
     # Drawdown-Chart
-    flowables.append(_section_title("Drawdown-Verlauf"))
+    flowables.append(_title_kept_with_next("Drawdown-Verlauf"))
     if data.soll_drawdown_path_bps:
         flowables.append(make_drawdown_chart(
             data.soll_drawdown_path_bps,
@@ -176,6 +183,9 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
             currency=ctx.base_currency,
             drawdown_label=drawdown_label(data.resolution_used),
             unmeasurable_reason=data.metrics_reason,
+            value_basis=data.value_basis,
+            primary_label=f"SOLL-Strategie ({cost_basis_short(data.strategy_fee_bps, data.fee_basis)})",
+            benchmark_label=f"Benchmark ({cost_basis_short(data.benchmark_fee_bps, None)})",
         ))
     else:
         flowables.append(_fallback_text("Keine Kennzahlen verfügbar."))
@@ -188,12 +198,19 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
     fee_block = _make_fee_comparison_block(data, styles, ctx.base_currency)
     if fee_block:
         flowables.append(Spacer(1, 4 * mm))
-        flowables.append(_section_title("Brutto und netto nach Kosten"))
+        flowables.append(_title_kept_with_next("Brutto und netto nach Kosten"))
         flowables.extend(fee_block)
 
     flowables.append(PageBreak())
     flowables.extend(_build_appendix_flowables(ctx, data, styles, advisory_label))
     return flowables
+
+
+def _title_kept_with_next(text: str):
+    """H-306: Abschnittstitel nie allein am Seitenende (keepWithNext)."""
+    title = _section_title(text)
+    title.keepWithNext = True
+    return title
 
 
 def _build_hidden_soll_flowables(data: BacktestData, styles, currency: str) -> list:
@@ -208,6 +225,7 @@ def _build_hidden_soll_flowables(data: BacktestData, styles, currency: str) -> l
     flowables.append(make_wealth_chart(
         data.benchmark_wealth_path_rappen, None,
         height_mm=72.0, primary_label="Benchmark", currency=currency,
+        value_basis=data.value_basis,
     ))
     flowables.append(Spacer(1, 3 * mm))
     if data.benchmark_drawdown_path_bps:
@@ -223,6 +241,7 @@ def _build_hidden_soll_flowables(data: BacktestData, styles, currency: str) -> l
             data.benchmark_metrics, None, primary_label="Benchmark", currency=currency,
             drawdown_label=drawdown_label(data.resolution_used),
             unmeasurable_reason=data.metrics_reason,
+            value_basis=data.value_basis,
         ))
     return flowables
 
@@ -246,8 +265,8 @@ def _build_appendix_flowables(ctx, data: BacktestData, styles, advisory_label) -
         f'Anlageklasse auf historische Renditen an. Die Renditen stammen '
         f'aus öffentlich verfügbaren Marktdaten repräsentativer Indizes; '
         f'Währung, Auflösung und Kostenbasis nennen die Hinweise auf der '
-        f'Hauptseite. Das Startkapital entspricht dem Beratungsvermögen der '
-        f'Strategie. Berechnung: Kaufen und Halten mit jährlicher Rückführung auf die '
+        f'Hauptseite. {_esc(_start_value_method_text(ctx, data))} '
+        f'Berechnung: Kaufen und Halten mit jährlicher Rückführung auf die '
         f'SOLL-Quote zum Jahresende. Cashflows, Spar- und Bezugspläne werden nicht '
         f'berücksichtigt — der Backtest zeigt die reine Wertentwicklung der '
         f'Strategie.</font>'
@@ -294,6 +313,38 @@ NO_DATA_TEXT = (
     "Drawdown-Verlauf und Kennzahlen entfallen deshalb. Sobald die Voraussetzungen "
     "erfüllt sind, lässt sich der Backtest erneut erstellen."
 )
+
+
+INDEX_START_TEXT = "Index = 100 (kein Beratungsvermögen ermittelbar, Wertentwicklung ohne Betrag)"
+INDEX_METHOD_TEXT = (
+    "Ohne ermittelbares Beratungsvermögen ist die Wertentwicklung auf einen Startwert "
+    "von 100 indexiert; Start- und Endwerte sind Indexpunkte, keine Geldbeträge."
+)
+
+
+def _is_index(data: BacktestData) -> bool:
+    """H-306 AUD-BT-08: indexierter Pfad (BT-17, Start = 100) statt Betrag."""
+    return str(getattr(data, "value_basis", "amount") or "amount") == "index"
+
+
+def _start_value_meta(ctx: PDFContext, data: BacktestData) -> str:
+    if _is_index(data):
+        return f'<font name="{FONT_BOLD}">Startwert:</font> {_esc(INDEX_START_TEXT)}'
+    return (f'<font name="{FONT_BOLD}">Startkapital:</font> '
+            f'{_esc(_format_chf(data.initial_value_rappen, ctx.base_currency))}')
+
+
+def _start_value_method_text(ctx: PDFContext, data: BacktestData) -> str:
+    if _is_index(data):
+        return INDEX_METHOD_TEXT
+    ccy = str(ctx.base_currency).upper()  # PDFContext fuehrt die Referenzwaehrung immer
+    return f"Das Startkapital entspricht dem Beratungsvermögen der Strategie (in {ccy})."
+
+
+def _wealth_title(ctx: PDFContext, data: BacktestData) -> str:
+    if _is_index(data):
+        return "Wertentwicklung (indexiert, Start = 100)"
+    return f"Wertentwicklung in {str(ctx.base_currency).upper()}"
 
 
 def _period_label(data: BacktestData) -> str:
@@ -352,15 +403,26 @@ def _drawdown_path(wealth_path) -> tuple[dict, ...]:
 
 
 def _notices(ctx, data: BacktestData) -> list[dict]:
-    fee = max(0, int(data.strategy_fee_bps or 0))
-    return required_notices(
+    # H-306 AUD-BT-10/-03: genau die abgezogenen Saetze, Benchmark-Kostenbasis
+    # und Renditebasis je Reihe (gleicher Text wie JSON/App und Depotcheck).
+    return backtest_notices(
         currency=ctx.base_currency,
         resolution_used=data.resolution_used,
-        fee_label=format_bps_as_pct(fee, decimals=2) if fee > 0 else None,
+        strategy_fee_bps=data.strategy_fee_bps,
         fee_basis=data.fee_basis,
+        benchmark_fee_bps=data.benchmark_fee_bps,
+        benchmark_present=bool(data.benchmark_wealth_path_rappen or data.benchmark_metrics),
+        fee_components=data.fee_components,
+        fee_source=data.fee_source,
         return_currency=data.return_currency,
         converted_currencies=data.converted_currencies,
+        return_basis_series=data.return_basis_series,
+        data_source_series=data.data_source_series,
     )
+
+
+def _fee_component_labels(data: BacktestData) -> list[tuple[str, str]]:
+    return fee_component_labels(data.fee_components)
 
 
 def _benchmark_summary(data: BacktestData) -> str | None:
@@ -426,6 +488,7 @@ def _make_fee_comparison_block(data, styles, currency: str) -> list:
             gross_path=getattr(data, "soll_gross_wealth_path_rappen", []),
             net_path=getattr(data, "soll_wealth_path_rappen", []),
             currency=currency,
+            value_basis=data.value_basis,
         ))
     if has_bm_fee and getattr(data, "benchmark_gross_wealth_path_rappen", None):
         rows.append(_fee_row(
@@ -434,6 +497,7 @@ def _make_fee_comparison_block(data, styles, currency: str) -> list:
             gross_path=getattr(data, "benchmark_gross_wealth_path_rappen", []),
             net_path=getattr(data, "benchmark_wealth_path_rappen", []),
             currency=currency,
+            value_basis=data.value_basis,
         ))
     if not rows:
         return []
@@ -453,25 +517,48 @@ def _make_fee_comparison_block(data, styles, currency: str) -> list:
     note = Paragraph(
         f'<font name="{FONT_DEFAULT}" size="8" color="#64748b"><i>'
         f'Geometrischer Kostenabzug pro Jahr nach der Jahresrendite je '
-        f'Anlageklasse. Der Indexvergleich brutto ist nicht direkt investierbar; die Reihe netto '
-        f'spiegelt eine realistisch geführte Strategie inkl. TER, Depot- '
-        f'und Beratungsgebühren.</i></font>',
+        f'Anlageklasse. Der Indexvergleich brutto ist nicht direkt investierbar. '
+        f'{_esc(_fee_deduction_text(data))}</i></font>',
         styles["small_muted"],
     )
     return [paragraph, Spacer(1, 2 * mm), note]
 
 
-def _fee_row(*, label: str, fee_bps: int, gross_path, net_path, currency: str) -> str:
+def _fee_deduction_text(data: BacktestData) -> str:
+    """H-306 AUD-BT-10: was die Netto-Reihe tatsaechlich abzieht (statt
+    pauschal «inkl. TER, Depot- und Beratungsgebühren»)."""
+    parts = ", ".join(f"{label} {fee}" for label, fee in _fee_component_labels(data))
+    if data.fee_basis == FEE_BASIS_AGREEMENT and parts:
+        text = (f"Die Reihe netto zieht die Gebühren gemäss Vereinbarung ab ({parts} p.a.); "
+                "Produktkosten (TER) der Anlageinstrumente sind nicht abgezogen.")
+    else:
+        text = "Die Reihe netto zieht die angegebenen Kosten p.a. ab."
+    bm_fee = int(data.benchmark_fee_bps or 0)
+    if data.benchmark_wealth_path_rappen or data.benchmark_metrics:
+        text += (f" Benchmark nach angenommenen Kosten von {format_bps_as_pct(bm_fee, decimals=2)} p.a."
+                 if bm_fee > 0 else " Benchmark vor Gebühren (brutto).")
+    return text
+
+
+def _fee_row(*, label: str, fee_bps: int, gross_path, net_path, currency: str,
+             value_basis: str = "amount") -> str:
     gross_end = _path_end_rappen(gross_path)
     net_end = _path_end_rappen(net_path)
     drag_rappen = max(0, gross_end - net_end)
     drag_pct = (drag_rappen / gross_end * 100.0) if gross_end > 0 else 0.0
+    if value_basis == "index":
+        # H-306 AUD-BT-08: Indexpunkte, kein Geldbetrag.
+        values = (format_index_value(gross_end), format_index_value(net_end),
+                  f"{format_minor_number(drag_rappen, decimals=1)} Indexpunkte")
+    else:
+        values = (_format_chf(gross_end, currency), _format_chf(net_end, currency),
+                  _format_chf(drag_rappen, currency))
     return (
         f"{_esc(label)} &nbsp;&middot;&nbsp; "
         f"{format_bps_as_pct(fee_bps, decimals=2)} &nbsp;&middot;&nbsp; "
-        f"{_format_chf(gross_end, currency)} &nbsp;&middot;&nbsp; "
-        f"{_format_chf(net_end, currency)} &nbsp;&middot;&nbsp; "
-        f"{_format_chf(drag_rappen, currency)} ({format_pct_value(drag_pct, decimals=1)})"
+        f"{values[0]} &nbsp;&middot;&nbsp; "
+        f"{values[1]} &nbsp;&middot;&nbsp; "
+        f"{values[2]} ({format_pct_value(drag_pct, decimals=1)})"
     )
 
 

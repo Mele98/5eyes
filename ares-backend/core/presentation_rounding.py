@@ -569,6 +569,16 @@ def format_bps_signed_pct(bps: Any, *, decimals: int = 1) -> str:
     return format_percent_bps(bps, decimals, signed=True)
 
 
+def format_bps_loss_pct(bps: Any, *, decimals: int = 1) -> str:
+    """Verlust (z. B. Drawdown, als positive bps gefuehrt) als negative Prozentzahl:
+    ``1287 -> -12.9 %``. Auf 0 gerundet ohne Vorzeichen (``0``/``3 -> 0.0 %``,
+    nie «-0.0 %», H-306 Rest 3); keine Angabe -> ``NO_VALUE``."""
+    d = to_decimal(bps)
+    if d is None:
+        return NO_VALUE
+    return format_percent_bps((True, d[1], d[2]), decimals)
+
+
 def format_pct_value(value_pct: Any, *, decimals: int = 1) -> str:
     """Wert bereits in Prozentpunkten -> ``12.3 %``."""
     return format_percent(value_pct, decimals)

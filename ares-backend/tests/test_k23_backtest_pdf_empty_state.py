@@ -106,7 +106,7 @@ def test_backtest_with_data_is_unchanged():
     )
     flat = _flat(_text(data))
     assert "Zeitraum: 2018–2020" in flat
-    assert "Wealth-Index" in flat and "Kennzahlen" in flat
+    assert "Wertentwicklung in CHF" in flat and "Kennzahlen" in flat  # H-306: Titel mit Einheit
     assert "Keine historischen Daten verfügbar" not in flat
 
 
@@ -119,4 +119,4 @@ def test_partial_data_without_period_still_never_prints_none():
     )
     text = _text(data)
     assert "None" not in text
-    assert "Wealth-Index" in _flat(text)
+    assert "Wertentwicklung in CHF" in _flat(text)  # H-306: Titel mit Einheit

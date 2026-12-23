@@ -32,8 +32,9 @@ def _row(rows, label):
 
 def test_pdf_none_metrics_are_not_measurable_with_reason():
     rows = _rows(make_backtest_metrics_table(GATED, GATED, unmeasurable_reason=REASON))
+    # H-306: «Win-Rate» heisst im PDF «Anteil positiver Jahre» (nur Beschriftung).
     for label in ("CAGR", "Volatilität", "Sharpe-Ratio", "Jahresend-Drawdown", "Bestes Jahr",
-                  "Win-Rate"):
+                  "Anteil positiver Jahre"):
         cells = _row(rows, label)[1:]
         assert all("nicht messbar" in c for c in cells), (label, cells)
         assert not any("0.00" in c or "0.0 %" in c for c in cells), (label, cells)

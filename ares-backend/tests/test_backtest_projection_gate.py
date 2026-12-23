@@ -39,6 +39,7 @@ from tests.test_report_mc_allocation_staleness import (
     _replace_current_assessment,
 )
 from tests.test_report_projection_gate_blocked import _drop_current_assessment
+from tests.stress_fx_helpers import seed_flat_stress_fx  # noqa: E402  (H-306 Rest 1)
 from tests.test_sim_horizon_from_risk_profile_backend import (  # noqa: F401
     _seed_mandate,
     advisor_user,
@@ -225,6 +226,9 @@ def test_stress_replays_api_current_then_blocked_hides_scenarios(
     session_factory, advisor_user, auth_client  # noqa: F811
 ):
     mid = _setup(session_factory, advisor_user)
+    with session_factory() as s:
+        seed_flat_stress_fx(s)  # H-306 Rest 1: Kurse des Stresszeitraums
+        s.commit()
     fresh = auth_client.get(f"/mandates/{mid}/backtest/stress-replays")
     assert fresh.status_code == 200, fresh.text
     assert fresh.json()["scenarios"]

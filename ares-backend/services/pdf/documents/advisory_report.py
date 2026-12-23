@@ -89,7 +89,7 @@ from services.pdf.components.advisory_palette import (
     PAGE_SIZE,
     make_advisory_styles,
 )
-from core.presentation_rounding import allocation_pct_texts
+from core.presentation_rounding import allocation_pct_texts, format_bps_loss_pct
 from services.pdf.components.mc_paths_chart import build_mc_paths_drawing
 from services.pdf.components.swiss_numbers import (
     format_bps_as_pct,
@@ -2840,6 +2840,13 @@ def _build_stress_replay_flowables(sr: dict, styles: dict) -> list[Any]:
         "Auswertung ist eine Szenarioanalyse und kein Renditeversprechen.",
         _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
     ))
+    if sr.get("currency_note"):
+        # H-306 AUD-BT-11: Waehrung der Szenariozahlen (nicht umgerechnet).
+        out.append(Spacer(1, 2 * mm))
+        out.append(Paragraph(
+            _escape(str(sr.get("currency_note"))),
+            _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
+        ))
     out.append(Spacer(1, 5 * mm))
     out.append(_stress_replay_table(scenarios, styles))
     if note:
@@ -2856,10 +2863,12 @@ def _stress_replay_table(scenarios: list[dict], styles: dict) -> Table:
     # (STRESS_RECOVERY_LABEL aus core.customer_terms).
     page_width, _ = PAGE_SIZE
     inner_width = page_width - MARGIN_LEFT - MARGIN_RIGHT
-    col_scenario = inner_width * 0.30
-    col_return = inner_width * 0.14
-    col_drawdown = inner_width * 0.25
-    col_recovery = inner_width * 0.14
+    # H-306 Nachaudit: Balken passen in ihre Spalte (vorher 72 mm Inhalt in
+    # 42 mm Spalte, ueber die Zeitraumspalte hinaus).
+    col_scenario = inner_width * 0.27
+    col_return = inner_width * 0.11
+    col_drawdown = inner_width * 0.28
+    col_recovery = inner_width * 0.15
     col_period = inner_width - col_scenario - col_return - col_drawdown - col_recovery
 
     max_drawdown = max(
@@ -2891,7 +2900,8 @@ def _stress_replay_table(scenarios: list[dict], styles: dict) -> Table:
                     styles["caption_mono"], color=return_color, font=FONT_MONO,
                 ),
             ),
-            _stress_drawdown_cell(drawdown_bps, max_drawdown, styles),
+            _stress_drawdown_cell(drawdown_bps, max_drawdown, styles,
+                                  cell_width=col_drawdown - 2 * _STRESS_CELL_PADDING),
             Paragraph(_escape(recovery_text), styles["caption_mono"]),
             Paragraph(
                 _escape(_safe_string(scenario.get("period"))),
@@ -2905,8 +2915,8 @@ def _stress_replay_table(scenarios: list[dict], styles: dict) -> Table:
     )
     table.setStyle(TableStyle([
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 4),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+        ("LEFTPADDING", (0, 0), (-1, -1), _STRESS_CELL_PADDING),
+        ("RIGHTPADDING", (0, 0), (-1, -1), _STRESS_CELL_PADDING),
         ("TOPPADDING", (0, 0), (-1, -1), 6),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
         ("LINEBELOW", (0, 0), (-1, 0), 0.4, COLOR_RULE),
@@ -2916,12 +2926,18 @@ def _stress_replay_table(scenarios: list[dict], styles: dict) -> Table:
     return table
 
 
-def _stress_drawdown_cell(drawdown_bps: int, max_drawdown_bps: int, styles: dict) -> Table:
+_STRESS_CELL_PADDING = 4
+_STRESS_LABEL_WIDTH = 17 * mm
+
+
+def _stress_drawdown_cell(drawdown_bps: int, max_drawdown_bps: int, styles: dict,
+                          *, cell_width: float = 65 * mm) -> Table:
     from reportlab.graphics.shapes import Drawing, Rect
 
     value = abs(int(drawdown_bps or 0))
     max_value = max(abs(int(max_drawdown_bps or 0)), 1)
-    bar_width = 48 * mm
+    # H-306 Nachaudit: Label + Balken zusammen genau so breit wie die Zelle.
+    bar_width = max(float(cell_width) - _STRESS_LABEL_WIDTH - 3, 10 * mm)
     bar_height = 4.5 * mm
     filled = bar_width * min(value / max_value, 1.0)
 
@@ -2929,10 +2945,10 @@ def _stress_drawdown_cell(drawdown_bps: int, max_drawdown_bps: int, styles: dict
     drawing.add(Rect(0, 0, bar_width, bar_height, fillColor=COLOR_CANVAS_SUBTLE, strokeColor=None))
     drawing.add(Rect(0, 0, filled, bar_height, fillColor=COLOR_STATUS_ROT, strokeColor=None))
     label = Paragraph(
-        _escape(f"-{format_bps_as_pct(value)}"),
+        _escape(format_bps_loss_pct(value)),
         _ar_paragraph_style(styles["caption_mono"], color=COLOR_INK),
     )
-    table = Table([[label, drawing]], colWidths=[24 * mm, bar_width])
+    table = Table([[label, drawing]], colWidths=[_STRESS_LABEL_WIDTH, bar_width + 3])
     table.setStyle(TableStyle([
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
         ("LEFTPADDING", (0, 0), (-1, -1), 0),
@@ -2999,6 +3015,12 @@ def _build_ab_backtest_flowables(ab: dict, styles: dict) -> list[Any]:
         ))
         out.append(Spacer(1, 2 * mm))
         out.append(_ab_stress_diff_table(stress, styles))
+        if ab.get("stress_currency_note"):
+            out.append(Spacer(1, 1.5 * mm))
+            out.append(Paragraph(
+                _escape(str(ab["stress_currency_note"])),
+                _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
+            ))
     for warning in ab.get("warnings") or []:
         out.append(Spacer(1, 4 * mm))
         out.append(_editorial_note("Hinweis", str(warning), styles))
@@ -3042,14 +3064,33 @@ def _ab_metrics_table(policy_a: dict, policy_b: dict, styles: dict) -> Table:
         ),
     ]
     for label, key, fmt, delta_fmt in metric_rows:
-        a = int(policy_a.get(key) or 0)
-        b = int(policy_b.get(key) or 0)
+        raw_a, raw_b = policy_a.get(key), policy_b.get(key)
+        if key == "sharpe_ratio_x100" and (raw_a is None or raw_b is None):
+            # H-306: nicht messbare Sharpe-Ratio nie als 0 (Grund unter der Tabelle).
+            text_a = "nicht messbar" if raw_a is None else fmt(int(raw_a))
+            text_b = "nicht messbar" if raw_b is None else fmt(int(raw_b))
+            rows.append([
+                Paragraph(_escape(label), styles["caption"]),
+                Paragraph(_escape(text_a), styles["caption_mono"]),
+                Paragraph(_escape(text_b), styles["caption_mono"]),
+                Paragraph(_escape("nicht messbar"), styles["caption_mono"]),
+            ])
+            continue
+        a = int(raw_a or 0)
+        b = int(raw_b or 0)
         rows.append([
             Paragraph(_escape(label), styles["caption"]),
             Paragraph(_escape(fmt(a)), styles["caption_mono"]),
             Paragraph(_escape(fmt(b)), styles["caption_mono"]),
             Paragraph(_escape(delta_fmt(b - a)), styles["caption_mono"]),
         ])
+    reasons = []
+    for policy in (policy_a, policy_b):
+        reason = policy.get("sharpe_missing_reason")
+        if policy.get("sharpe_ratio_x100") is None and reason and reason not in reasons:
+            reasons.append(str(reason))
+    if reasons:
+        rows.append([Paragraph(_escape(" ".join(reasons)), styles["caption"]), "", "", ""])
 
     page_width, _ = PAGE_SIZE
     inner_width = page_width - MARGIN_LEFT - MARGIN_RIGHT
@@ -3058,6 +3099,8 @@ def _ab_metrics_table(policy_a: dict, policy_b: dict, styles: dict) -> Table:
         colWidths=[inner_width * 0.30, inner_width * 0.24, inner_width * 0.24, inner_width * 0.22],
     )
     table.setStyle(_report_table_style())
+    if reasons:
+        table.setStyle(TableStyle([("SPAN", (0, len(rows) - 1), (-1, len(rows) - 1))]))
     return table
 
 
@@ -3122,8 +3165,8 @@ def _ab_stress_diff_table(rows_in: list[dict], styles: dict) -> Table:
             ),
             Paragraph(
                 _escape(
-                    f"-{format_bps_as_pct(abs(int(item.get('a_max_drawdown_bps') or 0)))}"
-                    f" / -{format_bps_as_pct(abs(int(item.get('b_max_drawdown_bps') or 0)))}"
+                    f"{format_bps_loss_pct(abs(int(item.get('a_max_drawdown_bps') or 0)))}"
+                    f" / {format_bps_loss_pct(abs(int(item.get('b_max_drawdown_bps') or 0)))}"
                 ),
                 styles["caption_mono"],
             ),

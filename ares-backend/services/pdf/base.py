@@ -505,6 +505,10 @@ class DepotCheckData:
     recovery_months, annual_breakdown."""
     # H-294: Hinweis statt Stresstabelle, solange nicht fuer Kunden freigegeben.
     stress_note: str | None = None
+    # H-306 Rest 1: gebundener Waehrungshinweis der Stresszahlen (Referenzwaehrung,
+    # nicht umrechenbare Szenarien); fehlt er (aeltere gebundene Inputs), gilt der
+    # Hinweis «nicht umgerechnet».
+    stress_currency_note: str | None = None
     # Auto-Warnings
     warnings: list[str] = field(default_factory=list)
     # K3 / N-915-06: Titel ausserhalb der Empfehlung (Depotcheck ``fremdbestand``).
@@ -608,6 +612,9 @@ class BacktestData:
 
     mandate_number: str | None = None
     initial_value_rappen: int = 0
+    # H-306 AUD-BT-08: ``"index"`` = ohne ermittelbares Beratungsvermoegen auf
+    # Start = 100 indexiert (BT-17); dann zeigt das PDF keinen Waehrungsbetrag.
+    value_basis: str = "amount"
     soll_weights_bps: Mapping[str, int] = field(default_factory=dict)
     start_year: int | None = None
     end_year: int | None = None
@@ -660,6 +667,16 @@ class BacktestData:
     return_currency: str | None = None
     converted_currencies: Sequence[str] = field(default_factory=tuple)
     fee_basis: str | None = None
+    # H-306 AUD-BT-10: abgezogene Saetze der Gebuehrenvereinbarung
+    # (``[{"key", "label", "bps"}]``); Produktkosten (TER) sind nicht enthalten.
+    fee_components: Sequence[Mapping[str, object]] = field(default_factory=tuple)
+    # H-306 Rest 6: Herkunft der Gebuehrenannahme (Mandat bzw. Firma).
+    fee_source: str | None = None
+    # H-306 AUD-BT-03: Renditebasis je gezeigter Reihe (``[[Bezeichnung, Basis]]``,
+    # Engine ``return_basis_series``); ``None`` = Daten ohne Basisangabe.
+    return_basis_series: Sequence[Sequence] | None = None
+    # H-306 (CIO-Punkt): ``[[Bezeichnung, Proxy | None, [Waehrungen]]]``.
+    data_source_series: Sequence[Sequence] | None = None
     # H-294 (C294-03): Grund, warum Kennzahlen nicht messbar sind (None-Werte).
     metrics_reason: str | None = None
 

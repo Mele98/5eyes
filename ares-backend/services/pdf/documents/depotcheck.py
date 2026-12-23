@@ -4,12 +4,17 @@ from __future__ import annotations
 from datetime import date
 
 from reportlab.lib.units import mm
-from reportlab.platypus import PageBreak, Paragraph, Spacer
+from reportlab.platypus import PageBreak, Paragraph, Spacer, Table, TableStyle
 
+from core.customer_terms import stress_legacy_local_note
 from core.fee_agreement import FEE_SCOPE_NOTE
 from services.backtest_stress import STRESS_REPLAY_SCOPE_LABEL
 from services.pdf.base import DepotCheckData, PDFContext
-from services.pdf.components.backtest_metrics import make_backtest_metrics_table
+from services.pdf.components.backtest_metrics import (
+    backtest_notices,
+    cost_basis_short,
+    make_backtest_metrics_table,
+)
 from services.pdf.components.depotcheck_soll import (
     make_concentration_table,
     make_external_holdings_table,
@@ -30,6 +35,11 @@ from services.pdf.components.wealth_chart import make_wealth_chart
 from services.pdf.styles import FONT_BOLD, FONT_DEFAULT, make_paragraph_styles
 from core.presentation_rounding import format_amount_minor, format_bps_as_pct
 from core.external_holdings_rule import recommendation_zero_message
+
+# H-306 Nachaudit: Performancediagramm (Querformat, Innenbreite 273 mm).
+PERFORMANCE_CHART_WIDTH_MM = 150.0
+PERFORMANCE_CHART_HEIGHT_MM = 72.0
+PERFORMANCE_TABLE_WIDTH_MM = 119.0
 
 
 def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
@@ -150,6 +160,9 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
             "Bestehende Positionen fliessen nicht ein."
         ))
         flowables.append(make_stress_table(data.stress_scenarios))
+        # H-306 AUD-BT-11 / Rest 1: Waehrungsbasis aus dem gebundenen Stress-Input.
+        flowables.append(_fallback(
+            data.stress_currency_note or stress_legacy_local_note(ctx.base_currency)))
     else:
         flowables.append(_fallback(
             data.stress_note or "Noch keine belastbaren Stress-Szenarien verfügbar."
@@ -218,18 +231,42 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
     )
     performance = data.performance or {}
     if not performance.get("data_pending") and performance.get("wealth_path_rappen"):
-        flowables.append(make_wealth_chart(
+        # H-306 Nachaudit: Diagramm in lesbarer Hoehe (vorher 30 mm), neben
+        # der Kennzahlentabelle, damit die Pflichthinweise auf der Seite bleiben.
+        chart = make_wealth_chart(
             performance.get("wealth_path_rappen") or [],
             performance.get("benchmark_wealth_path_rappen") or None,
-            height_mm=30,
+            width_mm=PERFORMANCE_CHART_WIDTH_MM,
+            height_mm=PERFORMANCE_CHART_HEIGHT_MM,
             title="Historischer Vermögensverlauf",
             currency=ctx.base_currency,
-        ))
-        flowables.append(Spacer(1, 4 * mm))
-        flowables.append(make_backtest_metrics_table(
+            value_basis=str(performance.get("value_basis") or "amount"),
+        )
+        metrics_table = make_backtest_metrics_table(
             performance.get("metrics") or {},
             performance.get("benchmark_metrics") or None,
             currency=ctx.base_currency,
+            # H-306 (AUD-BT-08/-10/-03): Wertbasis, Kostenbasis, Pflichthinweise
+            # wie im Backtest-PDF (gleiche Textquelle).
+            value_basis=str(performance.get("value_basis") or "amount"),
+            primary_label="SOLL-Strategie (" + cost_basis_short(
+                performance.get("strategy_fee_bps"), performance.get("fee_basis")) + ")",
+            benchmark_label="Benchmark (" + cost_basis_short(performance.get("benchmark_fee_bps"), None) + ")",
+            # Kompakter, damit Pflichthinweise auf derselben Seite bleiben.
+            row_padding=2,
+            width_mm=PERFORMANCE_TABLE_WIDTH_MM,
+        )
+        side = Table([[chart, metrics_table]],
+                     colWidths=[(PERFORMANCE_CHART_WIDTH_MM + 4) * mm, PERFORMANCE_TABLE_WIDTH_MM * mm])
+        side.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"),
+                                  ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                                  ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 0)]))
+        flowables.append(side)
+        flowables.append(Spacer(1, 1.5 * mm))
+        flowables.append(Paragraph(
+            f'<font name="{FONT_DEFAULT}" size="7" color="#475569">'
+            + _esc(" ".join(n["text"] for n in _performance_notices(ctx, performance))) + '</font>',
+            make_paragraph_styles()["small"],
         ))
     else:
         flowables.append(_fallback(
@@ -352,6 +389,25 @@ def _section_title(text: str):
     return Paragraph(
         f'<font name="{FONT_BOLD}" color="#475569" size="9">{_esc(text).upper()}</font>',
         make_paragraph_styles()["section_title"],
+    )
+
+
+def _performance_notices(ctx, performance: dict) -> list[dict]:
+    """H-306: Pflichthinweise des Performancevergleichs (wie Backtest-PDF)."""
+    return backtest_notices(
+        currency=ctx.base_currency,
+        resolution_used=performance.get("resolution_used") or "annual",
+        strategy_fee_bps=performance.get("strategy_fee_bps"),
+        fee_basis=performance.get("fee_basis"),
+        benchmark_fee_bps=performance.get("benchmark_fee_bps"),
+        benchmark_present=bool(performance.get("benchmark_wealth_path_rappen")
+                               or performance.get("benchmark_metrics")),
+        fee_components=performance.get("fee_components") or (),
+        fee_source=performance.get("fee_source"),
+        return_currency=performance.get("return_currency"),
+        converted_currencies=performance.get("converted_currencies") or (),
+        return_basis_series=performance.get("return_basis_series"),
+        data_source_series=performance.get("data_source_series"),
     )
 
 
