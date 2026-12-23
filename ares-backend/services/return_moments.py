@@ -208,3 +208,55 @@ def arithmetic_moments_to_log_parameters(
     log_scale = math.sqrt(log_variance)
     log_location = math.log(gross_mean) - 0.5 * log_variance
     return log_location, log_scale
+
+
+# K-25a: risikofreier Referenzsatz der Sharpe-Ratio. Er ist ein CMA-Moment wie
+# die uebrigen Werte dieses Moduls: die Liquiditaets-/Geldmarktrendite
+# ``liquidity_return_bps`` der CMA-Zeile, mit der die Engine die Anlageklasse
+# Liquiditaet rechnet. Es gibt keinen Ersatzwert (frueher fest 80 bps in App,
+# PDF und Backtest-Rueckfall): fehlt die CMA oder der Wert, wird keine
+# Sharpe-Ratio ausgewiesen und der Grund genannt. Hier, weil die Reporting-
+# Simulation dieses Modul bereits nutzt (kein neuer Modul-Fan-out);
+# DB-Aufloesung je Mandat: services/sharpe_reference.py.
+RISK_FREE_CMA_FIELD = "liquidity_return_bps"
+REASON_NO_CMA = (
+    "Keine wirksamen Kapitalmarktannahmen für die Jurisdiktion des Mandats; "
+    "ohne risikofreien Satz wird keine Sharpe-Ratio ausgewiesen."
+)
+REASON_NO_VALUE = (
+    "In den Kapitalmarktannahmen fehlt die Liquiditätsrendite; ohne "
+    "risikofreien Satz wird keine Sharpe-Ratio ausgewiesen."
+)
+REASON_NOT_IN_RUN = (
+    "Der Berechnungslauf enthält keinen risikofreien Satz; bitte die Strategie "
+    "neu berechnen. Ohne ihn wird keine Sharpe-Ratio ausgewiesen."
+)
+
+
+def risk_free_reference_from_cma(cma) -> dict:
+    """Satz, Quelle und (falls er fehlt) Grund aus einer CMA-Zeile.
+
+    Null und negative Saetze sind Werte (Negativzinsphase) und bleiben stehen.
+    """
+    if cma is None:
+        return {"risk_free_bps": None, "risk_free_source": None, "risk_free_missing_reason": REASON_NO_CMA}
+    value = getattr(cma, RISK_FREE_CMA_FIELD, None)
+    if value is None or isinstance(value, bool):
+        return {"risk_free_bps": None, "risk_free_source": None, "risk_free_missing_reason": REASON_NO_VALUE}
+    name = str(getattr(cma, "assumption_set_name", "") or "").strip()
+    jurisdiction = str(getattr(cma, "jurisdiction", "") or "").strip()
+    source = "Liquiditätsrendite der Kapitalmarktannahmen"
+    if name:
+        source += f" «{name}»"
+    if jurisdiction:
+        source += f" ({jurisdiction})"
+    return {"risk_free_bps": int(value), "risk_free_source": source, "risk_free_missing_reason": None}
+
+
+def sharpe_ratio(return_bps, vol_bps, risk_free_bps) -> float | None:
+    """(Rendite - risikofrei) / Volatilitaet; None, wenn ein Teil fehlt."""
+    if return_bps is None or vol_bps is None or risk_free_bps is None:
+        return None
+    if int(vol_bps) <= 0:
+        return None
+    return (int(return_bps) - int(risk_free_bps)) / int(vol_bps)
