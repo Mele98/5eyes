@@ -23,6 +23,7 @@ from models.allocation import OptimizerPolicy
 from models.snapshots import AssetClassAnnualReturn, AssetClassFxHistory, AssetClassPriceHistory
 from services.market_data.return_provenance import RETURN_BASIS_MODEL_ACCRUAL, proxy_neutral_name, resolve_row_provenance
 from services.market_data.symbol_catalog import SUB_ASSET_CATALOG
+from services.recommendation_run_resolver import resolve_current_recommendation_run
 
 
 BUCKETS = ("equities", "bonds", "real_estate", "alternatives", "liquidity")
@@ -709,8 +710,6 @@ def resolve_fee_agreement(
     solcher Lauf bzw. kein Mandat). Unvollständige Vereinbarung -> (None, None)."""
     raw, source = None, None
     if mandate is not None and target_allocation_id:
-        from services.recommendation_run_resolver import resolve_current_recommendation_run
-
         run = resolve_current_recommendation_run(db, getattr(mandate, "id", None), target_allocation_id)
         if run is not None:
             source = FEE_SOURCE_MANDATE_RUN

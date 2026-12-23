@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from bisect import bisect_right
 from datetime import date as Date
-from typing import Mapping
+from typing import Any, Mapping
 
 from sqlalchemy.orm import Session
 
@@ -28,7 +28,9 @@ from core.customer_terms import (  # STRESS_RECOVERY_LABEL: Re-Export (H-292 BT-
 )
 from core.evidence import SCHEME_V1_ASCII, evidence_hash
 from models.allocation import TargetAllocation
-from models.mandates import Mandate
+# H-306 Rest 1: Kurse aus derselben Quelle/Praezisionsgrenze wie der Backtest;
+# das Mandat nur als Duck-Type (Fan-out-Ratsche bleibt bei 3 Modulkanten).
+from services.backtest_data import BacktestBlocked, _fx_missing, _load_fx_to_chf, _precise_rate
 
 
 # Historische jährliche Returns pro Asset-Klasse während echter Drawdown-Perioden.
@@ -252,16 +254,12 @@ class StressFx:
     Kurspraezisionsgrenze wie der Backtest)."""
 
     def __init__(self, db: Session, reference_currency: str | None):
-        from services.backtest_data import _load_fx_to_chf
-
         self.reference_currency = str(reference_currency or "CHF").upper().strip() or "CHF"
         needed = (set(STRESS_CATALOG_CURRENCY.values()) | {self.reference_currency}) - {"CHF"}
         self._series = _load_fx_to_chf(db, needed)
         self.used: dict[tuple[str, str], dict] = {}
 
     def _to_chf(self, ccy: str, iso: str) -> float:
-        from services.backtest_data import _fx_missing, _precise_rate
-
         if ccy == "CHF":
             return 1.0
         series = self._series.get(ccy)
@@ -310,8 +308,6 @@ def compute_stress_bundle(weights_bps: Mapping[str, int], fx: StressFx) -> dict:
     fuer deren Zeitraum ein Kurs fehlt (bzw. zu grob ist) -- mit Reason-Code und
     Grund, ohne Zahlen (H-306 Rest 1: nie ein stiller Lokalwert). Dazu die
     Waehrungsbasis (``reference_currency``, ``currency_note``, ``fx_basis``)."""
-    from services.backtest_data import BacktestBlocked
-
     scenarios: list[dict] = []
     unavailable: list[dict] = []
     for scenario in _SCENARIOS:
@@ -341,7 +337,7 @@ def compute_stress_for_weights(weights_bps: Mapping[str, int], fx: StressFx) -> 
     return compute_stress_bundle(weights_bps, fx)["scenarios"]
 
 
-def compute_stress_replays(db: Session, mandate: Mandate) -> dict:
+def compute_stress_replays(db: Session, mandate: Any) -> dict:
     """Liefert für das Mandat ein Stress-Replay-Ergebnis: pro Szenario
     cumulative_return, max_drawdown, recovery, Jahres-Aufschlüsselung.
 
@@ -386,7 +382,7 @@ def compute_stress_replays(db: Session, mandate: Mandate) -> dict:
     }
 
 
-def _mandate_currency(mandate: Mandate) -> str:
+def _mandate_currency(mandate: Any) -> str:
     return str(getattr(mandate, "base_currency", None) or "CHF").upper()
 
 
@@ -412,7 +408,7 @@ def stress_currency_context(reference_currency: str, unavailable: list[dict] = (
     }
 
 
-def gated_stress_replays(db: Session, mandate: Mandate, gate=None) -> dict:
+def gated_stress_replays(db: Session, mandate: Any, gate=None) -> dict:
     """MC-CONTEXT-001: Stress-Replays NUR fuer eine projizierbare Soll-
     Allokation (derselbe Gate-Entscheid wie Advisory-Report/Backtest).
 
