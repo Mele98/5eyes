@@ -371,6 +371,7 @@ def _build_all_flowables(
             payload.get("ausgangslage") or {}, styles,
             projection_gate=payload.get("projection_gate"),
             depletion=_report_depletion_note(payload),
+            cost_note=_report_cost_note(payload),
         ))
         flowables.append(PageBreak())
     if "positionen" in payload:
@@ -706,6 +707,7 @@ def _build_ausgangslage_flowables(
     *,
     projection_gate: dict | None = None,
     depletion: str | None = None,
+    cost_note: str | None = None,
 ) -> list[Any]:
     """Editorial 2-Spalten-Layout: links Client-Info, rechts Wealth-Summary,
     unten 6 KPI-Karten.
@@ -761,10 +763,11 @@ def _build_ausgangslage_flowables(
         out.append(Spacer(1, 3 * mm))
     out.append(_build_key_metrics_row(metrics, styles, depletion=depletion))
     # H-291 §4 (Codex): "Eine Prognose ohne Gebuehren darf nicht als
-    # Nettoergebnis erscheinen." Kennzahlen unveraendert, Kostenbasis offen.
+    # Nettoergebnis erscheinen." R-00c: Kostenbasis der Simulation dieses
+    # Berichts (Text vom Server, gleich wie App); Altpayload ohne Basis: brutto.
     out.append(Spacer(1, 2 * mm))
     out.append(Paragraph(
-        _escape(FORECAST_FEE_SCOPE_NOTE),
+        _escape(cost_note or FORECAST_FEE_SCOPE_NOTE),
         _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
     ))
     return out
@@ -775,6 +778,12 @@ def _safe_bps(value: Any) -> int | None:
         return None if value is None else int(value)
     except (TypeError, ValueError):
         return None
+
+
+def _report_cost_note(payload: dict) -> str | None:
+    """R-00c (H-307 Q2): Kostenbasis aus dem Faecher desselben Berichts."""
+    mc = (payload.get("goal_based_investing") or {}).get("monte_carlo_paths") or {}
+    return str(mc.get("cost_disclosure") or "").strip() or None
 
 
 def _report_depletion_note(payload: dict) -> str | None:
@@ -1592,9 +1601,10 @@ def _build_goals_flowables(gbi: dict, styles: dict, *, currency: str = "CHF") ->
         out.extend(_goal_evaluation_note_flowables(goals, styles))
         out.extend(_failure_cause_flowables(goals, styles))
         # H-291 §4 (Codex): Kostenbasis von Simulation und Erfolgswahrscheinlichkeit.
+        # R-00c: der Text der Simulation selbst (netto bzw. sichtbar brutto).
         out.append(Spacer(1, 2 * mm))
         out.append(Paragraph(
-            _escape(FORECAST_FEE_SCOPE_NOTE),
+            _escape(str(mc.get("cost_disclosure") or "").strip() or FORECAST_FEE_SCOPE_NOTE),
             _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
         ))
     else:

@@ -550,6 +550,14 @@ export interface MonteCarloPaths {
    */
   tax_disclosure?: string;
   /**
+   * R-00c (H-307 Q2): Kostenbasis von Fächer und Zielerreichung (Text vom
+   * Server, gleich in App und PDF): nach Mandatsgebühren gemäss
+   * Gebührenvereinbarung oder sichtbar «vor Mandatsgebühren» mit Reason-Code.
+   */
+  cost_disclosure?: string;
+  cost_basis_status?: string;
+  cost_basis_reason_code?: string | null;
+  /**
    * G7 N4: Waehrung der Pfadwerte. Startvermoegen und Netto-Cashflow sind
    * Rohsummen ohne FX; nur bei einheitlicher Datensatzwaehrung gesetzt, sonst null.
    */

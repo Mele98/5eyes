@@ -94,12 +94,13 @@ def make_risiko_metriken_section(
     return flowables
 
 
-def make_forecast_fee_scope_note() -> Paragraph:
+def make_forecast_fee_scope_note(text: str | None = None) -> Paragraph:
     """H-291 §4 (Codex): "Eine Prognose ohne Gebuehren darf nicht als
     Nettoergebnis erscheinen." Kostenbasis von Simulation und
-    Erfolgswahrscheinlichkeit (Wortlaut core.fee_agreement); Zahlen unveraendert."""
+    Erfolgswahrscheinlichkeit (Wortlaut core.fee_agreement). R-00c: ``text`` ist
+    die Kostenbasis der Simulation selbst (netto bzw. sichtbar brutto)."""
     return Paragraph(
-        f'<font size="8" color="#334155">{_esc(FORECAST_FEE_SCOPE_NOTE)}</font>',
+        f'<font size="8" color="#334155">{_esc(text or FORECAST_FEE_SCOPE_NOTE)}</font>',
         make_paragraph_styles()["body"],
     )
 

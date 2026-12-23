@@ -438,7 +438,26 @@ def _build_allocation_model_basis(
                 {"tax_disclosure": str(monte_carlo["wealth_tax_disclosure"])}
                 if monte_carlo.get("wealth_tax_basis") else {}
             ),
+            # R-00c (H-307 Q2): nur wenn Mandatskosten abgezogen sind -- brutto
+            # bleibt jede bestehende Basis Schluessel fuer Schluessel gleich
+            # (``verified``); die Brutto-Kennzeichnung traegt der MC-Payload.
+            **_reporting_cost_basis(monte_carlo.get("cost_basis")),
         },
+    }
+
+
+def _reporting_cost_basis(cost_basis) -> dict:
+    """R-00c: Kostenbasis (Version, Satz, Vereinbarungs-Hash, Text) der
+    Reporting-Basis -- nur netto, damit Brutto-Basen unveraendert bleiben."""
+    if not isinstance(cost_basis, dict) or cost_basis.get("status") != "net_of_mandate_fees":
+        return {}
+    return {
+        "return_measure": "twr_after_mandate_fees_pre_rebalancing_cost",
+        "cost_basis_version": str(cost_basis.get("version") or ""),
+        "cost_deduction_rule": str(cost_basis.get("deduction_rule") or ""),
+        "annual_cost_bps": int(cost_basis.get("annual_cost_bps") or 0),
+        "fee_agreement_sha256": cost_basis.get("fee_agreement_sha256"),
+        "cost_disclosure": str(cost_basis.get("note") or ""),
     }
 
 

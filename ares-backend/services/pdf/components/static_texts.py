@@ -169,11 +169,14 @@ KENNZAHLEN_DEFINITIONS = [
     ),
     (
         "Median Rendite CAGR",
-        # H-291 §4 (Codex): die Simulation zieht weder Gebuehren noch
-        # Produktkosten (TER) ab -- "nach Gebuehren" war ein falsches Netto.
+        # H-291 §4 (Codex): "nach Gebuehren" war ein falsches Netto.
+        # R-00c (H-307 Q2): die Simulation zieht die Mandatsgebuehren der
+        # Gebuehrenvereinbarung ab (ohne Vereinbarung brutto, sichtbar beim
+        # Ergebnis); Produktkosten (TER) weiterhin nicht.
         "Die durchschnittliche jährliche Wachstumsrate (CAGR) im Median-"
-        "Vermögensszenario ohne Cashflows, vor Mandats- und Beratungsgebühren "
-        "und vor Produktkosten (TER). In der Hälfte der "
+        "Vermögensszenario ohne Cashflows, nach den Mandatsgebühren gemäss "
+        "Gebührenvereinbarung (ohne Vereinbarung vor Gebühren; die Kostenbasis "
+        "steht beim Ergebnis) und vor Produktkosten (TER). In der Hälfte der "
         "Szenarien liegt die CAGR darüber, in der anderen Hälfte darunter.",
     ),
     (

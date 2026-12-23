@@ -69,7 +69,13 @@ def test_metric_explanations_do_not_claim_net_of_fees():
     definitions = {label: _flat(text) for label, text in KENNZAHLEN_DEFINITIONS}
     for label in ("Median Rendite CAGR", "Erwartete Rendite"):
         assert "nach Gebühren" not in definitions[label], label
-        assert "vor Mandats- und Beratungsgebühren" in definitions[label], label
+    assert "vor Mandats- und Beratungsgebühren" in definitions["Erwartete Rendite"]
+    # R-00c (H-307 Q2): die Simulation (CAGR) ist nach den Mandatsgebuehren der
+    # Vereinbarung; ohne Vereinbarung brutto -- beides steht beim Ergebnis.
+    assert (
+        "nach den Mandatsgebühren gemäss Gebührenvereinbarung (ohne Vereinbarung "
+        "vor Gebühren; die Kostenbasis steht beim Ergebnis)"
+    ) in definitions["Median Rendite CAGR"]
     assert "vor Produktkosten (TER)" in definitions["Median Rendite CAGR"]
     assert "nach Produktkosten (TER)" in definitions["Erwartete Rendite"]
 

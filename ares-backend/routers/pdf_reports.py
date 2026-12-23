@@ -5,6 +5,7 @@ Sprint 11 Phase 5: Logging + Fallback-Sektionen + Portfolio-PDF
 """
 from __future__ import annotations
 from core.goal_metric_contract import canonical_goal_rows
+from core.fee_agreement import forecast_cost_fields  # R-00c (H-307 Q2)
 
 import base64
 import dataclasses
@@ -1270,8 +1271,10 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
     projection_end_year_label = None
     target_depletion_note = current_depletion_note = None
     risk_free_bps = risk_free_source = risk_free_missing_reason = None  # K-25a
+    forecast_cost_note = None  # R-00c (H-307 Q2): Kostenbasis der Simulation
     if engine_payload is not None:
         mc = engine_payload.get("monte_carlo") or {}
+        forecast_cost_note = forecast_cost_fields(mc.get("cost_basis")).get("cost_disclosure") or None
         if mc.get("risk_free_bps") is not None and not isinstance(mc.get("risk_free_bps"), bool):
             risk_free_bps = int(mc["risk_free_bps"])
             risk_free_source = mc.get("risk_free_source")
@@ -1413,6 +1416,7 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
         risk_free_bps=risk_free_bps,
         risk_free_source=risk_free_source,
         risk_free_missing_reason=risk_free_missing_reason,
+        forecast_cost_note=forecast_cost_note,
         band_house_deviations=list(band_disclosure["deviations"]),
         band_house_profile=band_disclosure["profile"],
         band_deviation_reason=band_disclosure["reason"],

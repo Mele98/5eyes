@@ -43,8 +43,18 @@ function _feeScopeNoteAfter(anchorId,levelsUp,noteId,text){
   return note;
 }
 
-function renderForecastFeeScopeNotes(){
-  FORECAST_FEE_SCOPE_PLACEMENTS.forEach(function(p){ _feeScopeNoteAfter(p[0],p[1],p[2],p[3]); });
+// R-00c (H-307 Q2): Kostenbasis der Simulation vom Server (monte_carlo.cost_basis.note,
+// derselbe Text wie Bericht und PDF): netto nach Mandatsgebuehren oder sichtbar
+// "vor Mandatsgebuehren (...)". Ohne Basis (Altpayload) der Brutto-Hinweis oben.
+function forecastFeeScopeNote(result){
+  var basis=result&&result.monte_carlo&&result.monte_carlo.cost_basis;
+  return (basis&&typeof basis.note==='string'&&basis.note)?basis.note:FORECAST_FEE_SCOPE_NOTE;
+}
+
+function renderForecastFeeScopeNotes(result){
+  FORECAST_FEE_SCOPE_PLACEMENTS.forEach(function(p){
+    _feeScopeNoteAfter(p[0],p[1],p[2],p[3]===FORECAST_FEE_SCOPE_NOTE?forecastFeeScopeNote(result):p[3]);
+  });
 }
 
 if(typeof document!=='undefined'&&document.readyState==='loading'&&typeof document.addEventListener==='function'){
@@ -105,7 +115,7 @@ async function refreshGoalAnalysisIntegrity(mid){
 // (SOLL) + result.current_goal_analysis (IST, vom Backend deterministisch). Graceful:
 // bleibt versteckt, solange das IST-Payload fehlt (kein Regress fuer Alt-Berechnungen).
 function renderGoalAchievementSollIst(result){
-  renderForecastFeeScopeNotes();
+  renderForecastFeeScopeNotes(result);
   var el=document.getElementById('aa-goal-sollist'); if(!el)return;
   var soll=(result&&Array.isArray(result.goal_analysis))?result.goal_analysis:[];
   var ist=(result&&Array.isArray(result.current_goal_analysis))?result.current_goal_analysis:[];
@@ -144,5 +154,5 @@ function renderGoalAchievementSollIst(result){
     +'<th style="text-align:right;padding:5px 8px;font-size:12px;text-transform:uppercase;color:var(--n4)" title="Fehlbetrag im ung\u00fcnstigen Szenario (P25), SOLL / IST">Fehlbetrag ung\u00fcnstig (P25) S/I</th></tr>'
     +'</thead><tbody style="font-family:var(--f-d)">'+rows+'</tbody></table>'
     +'<div style="padding:4px 8px 6px">'+goalAmpelLegendHtml()+'</div>'
-    +'<div data-fee-scope="1" style="padding:0 8px 6px;font-size:12px;color:var(--n5)">'+escapeHtml(FORECAST_FEE_SCOPE_NOTE)+'</div></div>';
+    +'<div data-fee-scope="1" style="padding:0 8px 6px;font-size:12px;color:var(--n5)">'+escapeHtml(forecastFeeScopeNote(result))+'</div></div>';
 }

@@ -269,6 +269,9 @@ class AnlagestrategieData:
     weist das PDF keine Sharpe-Ratio aus und nennt den Grund."""
     risk_free_source: str | None = None
     risk_free_missing_reason: str | None = None
+    forecast_cost_note: str | None = None
+    """R-00c (H-307 Q2): Kostenbasis der Simulation (monte_carlo.cost_basis,
+    derselbe Text wie App und Bericht). None = Altpayload: Brutto-Hinweis."""
 
     # ---- BAND-DEVIATION-REASON-REQUIRED-001 ----
     band_house_deviations: list = field(default_factory=list)

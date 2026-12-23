@@ -24,6 +24,7 @@ Regeln:
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from typing import Any, Mapping
 
@@ -181,17 +182,185 @@ def fee_agreement_gaps(agreement: Mapping[str, Any] | None) -> list[str]:
     return gaps
 
 
+# ---------------------------------------------------------------------------
+# R-00c (H-307 Q2): Kostenbasis der Prognose -- EIN Kostenvektor je Mandat.
+# ---------------------------------------------------------------------------
+# Befund: Prognose, Monte-Carlo-Simulation und Optimierer-Zielfunktion
+# rechneten mit Bruttorenditen der Kapitalmarktannahmen; die Mandatsgebuehren
+# der Gebuehrenvereinbarung fehlten (Erfolgswahrscheinlichkeiten und
+# Endvermoegen zu optimistisch), waehrend der Backtest sie abzog.
+#
+# Quelle: dieselbe wie Kostenausweis und Backtest -- die Gebuehrenvereinbarung
+# der Policy (``optimizer_policies.fee_model_json``), beim Empfehlungslauf
+# unveraendert als ``RecommendationRun.fee_assumptions_json`` eingefroren.
+# Jaehrlich sind die vier Dienstleistungssaetze (ANNUAL_FEE_KEYS), Summe wie
+# im Backtest (``backtest_data.fee_agreement_annual_bps``), ohne MWST (die
+# MWST weist der Kostenausweis separat aus; der Hinweis sagt es).
+#
+# Abzug: jaehrlich, geometrisch verkettet, Satz auf das Vermoegen zu
+# Jahresbeginn: W[t+1] = W[t] * (1 + r[t] - c) + Cashflow. Orakel: sigma = 0,
+# mu = 3 %, c = 1.2 % -> Jahresfaktor 1.018, Endwert W0 * 1.018**T.
+#
+# Nicht abgezogen und sichtbar ausgewiesen: Produktkosten (TER; die
+# Strategie-Simulation laeuft vor der Produktauswahl, belegte TER gibt es erst
+# im Empfehlungslauf) und Transaktionskosten der Umsetzung (einmalig, kein
+# Jahressatz). Ohne vollstaendige, gueltige Vereinbarung wird nichts erfunden:
+# brutto, sichtbar «vor Mandatsgebühren (...)» mit Reason-Code.
+FORECAST_COST_BASIS_VERSION = "mandate_cost_basis_v1"
+FORECAST_COST_DEDUCTION_RULE = "annual_rate_on_start_of_year_wealth_geometric_v1"
+FORECAST_COST_NET = "net_of_mandate_fees"
+FORECAST_COST_GROSS = "gross_before_mandate_fees"
+FORECAST_COST_SOURCE = "optimizer_policy.fee_model_json (= RecommendationRun.fee_assumptions_json)"
+# Schluessel, die der Kostenausweis neben den Gebuehrensaetzen liest
+# (Transaktionskosten der Umsetzung, einmalig) -- kein Satz der Vereinbarung.
+FORECAST_TRANSACTION_KEYS = ("transaction_cost_bps", "estimated_transaction_cost_bps")
+FORECAST_TER_NOTE = (
+    "Produktkosten (TER) sind nicht abgezogen: die Strategie-Simulation läuft vor "
+    "der Produktauswahl; belegte Produktkosten stehen im Kostenausweis."
+)
+FORECAST_TRANSACTION_NOTE = (
+    "Transaktionskosten der Umsetzung fallen einmalig an, stehen im Kostenausweis "
+    "und sind nicht abgezogen."
+)
+FORECAST_VAT_NOTE = "Mehrwertsteuer auf die Gebühren ist nicht enthalten (siehe Kostenausweis)."
+
+
+def _forecast_gross(reason_code: str, why: str, sha: str | None, transaction_bps: int | None) -> dict[str, Any]:
+    label = f"vor Mandatsgebühren ({why})"
+    return {
+        "version": FORECAST_COST_BASIS_VERSION,
+        "status": FORECAST_COST_GROSS,
+        "reason_code": reason_code,
+        "source": FORECAST_COST_SOURCE,
+        "fee_agreement_sha256": sha,
+        "deduction_rule": FORECAST_COST_DEDUCTION_RULE,
+        "annual_cost_bps": 0,
+        "components": [],
+        "vat_included": False,
+        "product_ter_included": False,
+        "transaction_cost_bps": transaction_bps,
+        "transaction_costs_included": False,
+        "label": label,
+        "note": (
+            f"Kostenbasis der Prognose: {label}. Simulation, Endwerte und "
+            "Erfolgswahrscheinlichkeit sind ohne Mandatsgebühren und ohne "
+            "Produktkosten (TER) gerechnet; die Werte sind kein Ergebnis nach "
+            "Abzug aller Kosten."
+        ),
+    }
+
+
+def _forecast_transaction_bps(data: dict) -> int | None:
+    found = None
+    for key in FORECAST_TRANSACTION_KEYS:
+        value = data.pop(key, None)
+        if value is None:
+            continue
+        if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= MAX_BPS:
+            raise FeeAgreementInvalid(f"Transaktionskostensatz «{key}» ist ungültig.")
+        if found is None:
+            found = value
+    return found
+
+
+def forecast_cost_basis(fee_model_json: Any) -> dict[str, Any]:
+    """Kostenbasis der Prognose aus der Gebuehrenvereinbarung (reine Funktion)."""
+    if fee_model_json is None or (isinstance(fee_model_json, str) and not fee_model_json.strip()):
+        return _forecast_gross("FORECAST_FEES_NOT_RECORDED", "keine Gebührenvereinbarung erfasst", None, None)
+    raw = fee_model_json if isinstance(fee_model_json, str) else repr(fee_model_json)
+    raw_sha = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    transaction_bps = None
+    try:
+        if not isinstance(fee_model_json, str):
+            raise FeeAgreementInvalid("Die Gebührenvereinbarung muss als JSON-Text gespeichert sein.")
+        data = json.loads(fee_model_json, parse_float=_reject_float, parse_constant=_reject_float)
+        if not isinstance(data, dict):
+            raise FeeAgreementInvalid("Die Gebührenvereinbarung muss ein Objekt sein.")
+        transaction_bps = _forecast_transaction_bps(data)
+        agreement = normalize_fee_agreement(data, allow_legacy=True)
+    except (FeeAgreementInvalid, ValueError):
+        return _forecast_gross("FORECAST_FEE_AGREEMENT_INVALID", "Gebührenvereinbarung ungültig", raw_sha, None)
+    canonical = fee_model_json_from_agreement(agreement)
+    if canonical is None:
+        return _forecast_gross(
+            "FORECAST_FEES_NOT_RECORDED", "keine Gebührenvereinbarung erfasst", None, transaction_bps,
+        )
+    sha = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    if fee_agreement_gaps(agreement):
+        # Wie Backtest und Aktivierung: nur eine vollstaendige Vereinbarung.
+        return _forecast_gross(
+            "FORECAST_FEE_AGREEMENT_INCOMPLETE", "Gebührenvereinbarung unvollständig", sha, transaction_bps,
+        )
+    rates = agreement["rates"]
+    labels = {key: label for key, _kind, label in FEE_FIELDS}
+    components = [
+        {"key": key, "label": labels[key], "rate_bps": int(rates[key])}
+        for key in ANNUAL_FEE_KEYS if key in rates
+    ]
+    annual_bps = min(MAX_BPS, sum(item["rate_bps"] for item in components))
+    label = f"nach Mandatsgebühren {annual_bps / 100:.2f} % p.a."
+    return {
+        "version": FORECAST_COST_BASIS_VERSION,
+        "status": FORECAST_COST_NET,
+        "reason_code": None,
+        "source": FORECAST_COST_SOURCE,
+        "fee_agreement_sha256": sha,
+        "deduction_rule": FORECAST_COST_DEDUCTION_RULE,
+        "annual_cost_bps": int(annual_bps),
+        "components": components,
+        "vat_included": False,
+        "product_ter_included": False,
+        "transaction_cost_bps": transaction_bps,
+        "transaction_costs_included": False,
+        "label": label,
+        "note": (
+            f"Kostenbasis der Prognose: {label} gemäss Gebührenvereinbarung, jährlich "
+            "vom Vermögen zu Jahresbeginn abgezogen (SOLL und IST gleich). "
+            f"{FORECAST_VAT_NOTE} {FORECAST_TER_NOTE} {FORECAST_TRANSACTION_NOTE}"
+        ),
+    }
+
+
+def forecast_annual_cost_rate(basis: Any) -> float:
+    """Jaehrlicher Kostensatz als Anteil (0.012 = 1.2 % p.a.); 0.0 = brutto."""
+    if not isinstance(basis, Mapping) or basis.get("status") != FORECAST_COST_NET:
+        return 0.0
+    value = basis.get("annual_cost_bps")
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= MAX_BPS:
+        raise FeeAgreementInvalid("Kostenbasis: annual_cost_bps muss 0 bis 10000 sein.")
+    return value / 10_000.0
+
+
+def forecast_cost_fields(basis: Any) -> dict[str, Any]:
+    """Felder fuer Bericht und PDF (gleicher Text wie die App)."""
+    if not isinstance(basis, Mapping):
+        return {}
+    return {
+        "cost_disclosure": str(basis.get("note") or ""),
+        "cost_basis_label": str(basis.get("label") or ""),
+        "cost_basis_status": str(basis.get("status") or ""),
+        "cost_basis_reason_code": basis.get("reason_code"),
+        "cost_basis_version": str(basis.get("version") or ""),
+    }
+
+
 __all__ = [
     "ANNUAL_FEE_KEYS",
     "FEE_FIELDS",
     "FEE_KEYS",
     "EXPECTED_RETURN_FEE_SCOPE_NOTE",
     "FEE_SCOPE_NOTE",
+    "FORECAST_COST_BASIS_VERSION",
+    "FORECAST_COST_GROSS",
+    "FORECAST_COST_NET",
     "FORECAST_FEE_SCOPE_NOTE",
     "FeeAgreementInvalid",
     "LEGACY_ALIASES",
     "NOT_APPLICABLE_KEY",
     "fee_agreement_gaps",
+    "forecast_annual_cost_rate",
+    "forecast_cost_basis",
+    "forecast_cost_fields",
     "fee_model_json_from_agreement",
     "normalize_fee_agreement",
     "parse_fee_model_json",

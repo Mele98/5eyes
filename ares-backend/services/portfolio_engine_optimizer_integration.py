@@ -119,6 +119,7 @@ from core.risk_parameter_set import ParameterSetMissing
 from database import new_uuid
 from models.allocation import OptimizerRun
 from services.allocation_messages import classify_messages
+from core.fee_agreement import forecast_annual_cost_rate as annual_cost_rate  # R-00c (H-307 Q2)
 from services.risk_matrix import (
     classify_limiting_factor,
     compute_portfolio_risky_fraction_bps,
@@ -428,6 +429,9 @@ def _run_stochastic_optimizer_pass(
     # RESERVE-DOUBLE-COUNT-001 / RESERVE-FUNDING-LEDGER-001: der eine,
     # quellengebundene Ledger der vor dem Solver herausgeloesten Reserve.
     reserve_ledger=None,
+    # R-00c (H-307 Q2): Kostenbasis des Mandats (core.fee_agreement.forecast_cost_basis);
+    # die Zielfunktion rechnet auf denselben Nettopfaden wie die Prognose.
+    cost_basis: dict | None = None,
 ):
     """Solver in Shadow- oder Stochastic-Modus aufrufen.
 
@@ -604,6 +608,7 @@ def _run_stochastic_optimizer_pass(
             preferred_target_bps=preferred_target_bps,
             reserve_goal_release_series_rappen=reserve_goal_releases,
             reserve_balance_series_rappen=reserve_balance,
+            annual_cost_rate=annual_cost_rate(cost_basis),
             **mortality_kwargs,
             **tax_kwargs,
         )
