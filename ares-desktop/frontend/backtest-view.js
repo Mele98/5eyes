@@ -48,6 +48,12 @@ function btUpdatePresets(years){
   });
 }
 
+// H-306 Rest 1: Waehrungshinweis des A/B-Stressvergleichs (Referenzwaehrung,
+// nicht umrechenbare Szenarien), Text vom Server.
+function abStressNote(data){
+  return data && data.stress_currency_note ? ' ' + escapeHtml(data.stress_currency_note) : '';
+}
+
 // H-306 (Rechenkern-Gruende): «nicht messbar» mit dem konkreten Grund je
 // Kennzahl (metric_notes), zuerst der Gesamtgrund; nie eine Zahl oder 0.
 var BT_METRIC_KEYS = ['total_return_bps','cagr_bps','vol_bps','sharpe_x100','max_drawdown_bps',

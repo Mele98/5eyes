@@ -155,6 +155,13 @@ def capture_depot_check_inputs(db: Session, mandate: Mandate, *, gate=None) -> d
     stress = {
         "scenarios": list(stress_full.get("scenarios") or []),
         "warning": stress_full.get("warning"),
+        # H-306 Rest 1: Waehrungsbasis, nicht umrechenbare Szenarien und
+        # verwendete Kurse gehoeren zum gebundenen Stress-Input (PDF liest sie
+        # von hier, nicht neu).
+        "reference_currency": stress_full.get("reference_currency"),
+        "currency_note": stress_full.get("currency_note"),
+        "unavailable_scenarios": list(stress_full.get("unavailable_scenarios") or []),
+        "fx_basis": list(stress_full.get("fx_basis") or []),
     }
     cost = _cost_disclosure_or_pending(db, mandate)
     benchmark = _benchmark_reference(db, mandate)

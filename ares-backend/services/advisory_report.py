@@ -3918,6 +3918,8 @@ def _build_stress_replay(db: Session, mandate: Mandate) -> dict[str, Any]:
         "reference_currency": raw.get("reference_currency"),
         "currency_converted": bool(raw.get("currency_converted")),
         "currency_note": str(raw.get("currency_note") or ""),
+        # H-306 Rest 1: mangels Kursen nicht ausgewiesene Szenarien (mit Grund).
+        "unavailable_scenarios": list(raw.get("unavailable_scenarios") or []),
     }
 
 
@@ -4019,6 +4021,8 @@ def _build_ab_backtest_section(db: Session, mandate: Mandate, run_ab_backtest) -
         "buckets_diff": _ab_bucket_diff_list(raw.get("buckets_diff") or {}),
         "risk_metrics_diff": dict(raw.get("risk_metrics_diff") or {}),
         "stress_diff": _ab_stress_diff_list(raw.get("stress_diff") or []) if released else [],
+        # H-306 Rest 1: Waehrungsbasis der Stress-Differenzen (nur mit Zahlen).
+        "stress_currency_note": str(raw.get("stress_currency_note") or "") if released else "",
         "warnings": list(raw.get("warnings") or []) + ([] if released else [BACKTEST_WITHHELD_NOTE]),
     }
 

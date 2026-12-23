@@ -107,6 +107,148 @@ def test_app_presets_are_gated_by_available_years():
 
 
 # ---------------------------------------------------------------------------
+# Punkt 1: Stresszahlen in der Referenzwaehrung des Mandats (Kurse des
+# Stresszeitraums); ohne Kurse typisiert nicht ausgewiesen, nie ein Lokalwert.
+# Orakel: eigene Rechnung aus den Katalog-Eingaben (Werte unten abgeschrieben
+# aus der Katalogtabelle = Eingangsdaten) und den gesetzten Kursen.
+# ---------------------------------------------------------------------------
+# Katalogeingaben (bps) und Notierungswaehrung je Klasse
+_GFC = [  # 2008, 2009
+    {"equities": -4200, "bonds": 1000, "real_estate": -3700, "alternatives": -2300, "liquidity": 200},
+    {"equities": 3000, "bonds": 700, "real_estate": 3500, "alternatives": 1600, "liquidity": 50},
+]
+_CCY = {"equities": "USD", "bonds": "USD", "real_estate": "USD", "alternatives": "USD", "liquidity": "CHF"}
+# CHF je Einheit (synthetisch)
+USD_CHF = {"2007-12-31": 1.1300, "2008-12-31": 1.0600, "2009-12-31": 1.0300,
+           "2019-12-31": 0.9680, "2020-03-23": 0.9800, "2020-12-31": 0.8850,
+           "2021-12-31": 0.9120, "2022-12-30": 0.9250}
+EUR_CHF = {"2007-12-31": 1.6550, "2008-12-31": 1.4850, "2009-12-31": 1.4840,
+           "2019-12-31": 1.0870, "2020-03-23": 1.0580, "2020-12-31": 1.0800,
+           "2021-12-31": 1.0360, "2022-12-30": 0.9850}
+
+
+def _seed_fx(SF):
+    _fx(SF, "USD", [(d, int(round(r * 10000))) for d, r in USD_CHF.items()])
+    _fx(SF, "EUR", [(d, int(round(r * 10000))) for d, r in EUR_CHF.items()])
+
+
+def _chf_per(ccy, d):
+    if ccy == "CHF":
+        return 1.0
+    table = USD_CHF if ccy == "USD" else EUR_CHF
+    return table.get(d) or table[d.replace("-12-31", "-12-30")]
+
+
+def _oracle(entries, windows, weights, ref):
+    path, peak, mdd = 1.0, 1.0, 0.0
+    for entry, (d0, d1) in zip(entries, windows):
+        port = 0.0
+        for b, w in weights.items():
+            r = entry[b] / 1e4
+            c = _CCY[b]
+            if c != ref and w:
+                fx0 = _chf_per(c, d0) / _chf_per(ref, d0)
+                fx1 = _chf_per(c, d1) / _chf_per(ref, d1)
+                r = (1 + r) * fx1 / fx0 - 1
+            port += w / 1e4 * r
+        path *= 1 + port
+        peak = max(peak, path)
+        mdd = max(mdd, (peak - path) / peak)
+    return (path - 1) * 1e4, mdd * 1e4
+
+
+def _replays(SF, mid):
+    from services.backtest_stress import compute_stress_replays
+
+    with SF() as s:
+        return compute_stress_replays(s, s.get(Mandate, mid))
+
+
+@pytest.mark.parametrize("ref", ["CHF", "EUR"])
+def test_stress_gfc_is_converted_into_reference_currency(sf, ref):  # noqa: F811
+    _seed_fx(sf)
+    mid = _mandate(sf, base_currency=ref, weights=BAL)
+    out = _replays(sf, mid)
+    gfc = {s["id"]: s for s in out["scenarios"]}["global_financial_crisis_2008"]
+    cum, mdd = _oracle(_GFC, [("2007-12-31", "2008-12-31"), ("2008-12-31", "2009-12-31")], BAL, ref)
+    assert abs(gfc["cumulative_return_bps"] - cum) <= 1, (gfc["cumulative_return_bps"], cum)
+    assert abs(gfc["max_drawdown_bps"] - mdd) <= 1, (gfc["max_drawdown_bps"], mdd)
+    assert out["reference_currency"] == ref and out["currency_converted"] is True
+    assert out["scenario_return_currency"] == "reference_currency_unhedged"
+    assert f"in {ref} umgerechnet" in out["currency_note"]
+
+
+def test_stress_covid_phases_use_phase_rates(sf):  # noqa: F811
+    _seed_fx(sf)
+    mid = _mandate(sf, base_currency="CHF", weights=BAL)
+    covid = {s["id"]: s for s in _replays(sf, mid)["scenarios"]}["covid_2020"]
+    entries = [
+        {"equities": -3400, "bonds": -300, "real_estate": -3500, "alternatives": -1000, "liquidity": -5},
+        {"equities": 7424, "bonds": 1082, "real_estate": 4154, "alternatives": 1889, "liquidity": -5},
+    ]
+    cum, mdd = _oracle(entries, [("2019-12-31", "2020-03-23"), ("2020-03-23", "2020-12-31")], BAL, "CHF")
+    assert abs(covid["cumulative_return_bps"] - cum) <= 1
+    assert abs(covid["max_drawdown_bps"] - mdd) <= 1
+
+
+def test_stress_without_fx_for_period_is_typed_not_local(sf):  # noqa: F811
+    _seed_fx(sf)  # keine Kurse vor 2007 -> Dotcom und 1973/74 nicht umrechenbar
+    mid = _mandate(sf, base_currency="CHF", weights=BAL)
+    out = _replays(sf, mid)
+    shown = {s["id"] for s in out["scenarios"]}
+    missing = {u["id"]: u for u in out["unavailable_scenarios"]}
+    assert shown == {"global_financial_crisis_2008", "covid_2020", "bonds_crash_2022"}
+    assert set(missing) == {"dotcom_2000_2002", "stagflation_1973_1974"}
+    assert all(u["reason_code"] == "BACKTEST_FX_RATE_MISSING" and u["message"] for u in missing.values())
+    assert "Nicht ausgewiesen: Dotcom-Crash 2000-2002 und Ölkrise + Stagflation 1973-1974" in out["currency_note"]
+
+
+def test_stress_no_fx_at_all_gives_warning_not_numbers(sf):  # noqa: F811
+    mid = _mandate(sf, base_currency="CHF", weights=BAL)
+    out = _replays(sf, mid)
+    assert out["scenarios"] == [] and len(out["unavailable_scenarios"]) == 5
+    assert out["warning"] == out["currency_note"]
+
+
+def test_stress_pure_reference_currency_needs_no_fx(sf):  # noqa: F811
+    mid = _mandate(sf, base_currency="CHF", weights={"equities": 0, "bonds": 0, "real_estate": 0,
+                                                     "alternatives": 0, "liquidity": 10000})
+    out = _replays(sf, mid)
+    assert len(out["scenarios"]) == 5 and out["unavailable_scenarios"] == []
+    gfc = {s["id"]: s for s in out["scenarios"]}["global_financial_crisis_2008"]
+    assert gfc["cumulative_return_bps"] == round(((1.02 * 1.005) - 1) * 1e4)
+
+
+def test_depotcheck_binds_and_prints_the_converted_note(sf):  # noqa: F811
+    import inspect
+
+    from services import depot_check_snapshot
+    from services.pdf.documents import depotcheck
+
+    src = inspect.getsource(depot_check_snapshot.capture_depot_check_inputs)
+    assert '"currency_note": stress_full.get("currency_note")' in src
+    assert '"unavailable_scenarios"' in src
+    pdf_src = inspect.getsource(depotcheck)
+    assert "data.stress_currency_note or stress_legacy_local_note(ctx.base_currency)" in pdf_src
+
+
+def test_ab_stress_diff_never_fills_missing_side_with_zero():
+    from services.backtest_ab import _stress_diff
+
+    a = [{"id": "x", "label": "X", "period": "p", "cumulative_return_bps": -500, "max_drawdown_bps": 600}]
+    assert _stress_diff(a, []) == []
+
+
+def test_stress_stale_year_end_rate_is_not_carried_forward(sf):  # noqa: F811
+    # USD-Kurs per Ende 2008 fehlt (letzte Beobachtung 30.11.) -> GFC nicht umrechenbar.
+    _fx(sf, "USD", [("2007-12-31", 11300), ("2008-11-30", 10600), ("2009-12-31", 10300)])
+    mid = _mandate(sf, base_currency="CHF", weights=BAL)
+    out = _replays(sf, mid)
+    assert "global_financial_crisis_2008" in {u["id"] for u in out["unavailable_scenarios"]}
+    assert "global_financial_crisis_2008" not in {s["id"] for s in out["scenarios"]}
+
+
+# ---------------------------------------------------------------------------
 # Punkt 3: Flachdaten zeigen «0.0 %», nie «-0.0 %» bzw. «+0.0 %» (zentrale
 # Formatierung core.presentation_rounding.format_bps_loss_pct).
 # ---------------------------------------------------------------------------

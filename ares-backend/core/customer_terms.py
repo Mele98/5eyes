@@ -314,15 +314,47 @@ STRESS_RECOVERY_LABEL = "Erholungsdauer des Referenzereignisses (Markt)"
 STRESS_RECOVERY_NOT_APPLICABLE = "nicht anwendbar"
 STRESS_RECOVERY_NOT_RECOVERED = "bis Stichtag nicht erholt"
 STRESS_RECOVERY_DETAIL = "in Monaten, Leitindex des Ereignisses, Quelle: Ares-Szenariokatalog"
-# H-306 AUD-BT-11: Waehrungsbasis der Szenariozahlen. Der Katalog fuehrt
-# Marktrenditen der Referenzindizes in deren Notierungswaehrung; sie werden
-# nicht in die Referenzwaehrung des Mandats umgerechnet (Owner-/Rechtsfreigabe
-# ausstehend wie die Backtest-Hinweise).
-STRESS_RETURN_CURRENCY_BASIS = "local_index_currency"
-STRESS_CURRENCY_NOTE = (
+# H-306 AUD-BT-11 / Rest 1: Waehrungsbasis der Szenariozahlen. Der Katalog
+# fuehrt Marktrenditen je Anlageklasse in der Notierungswaehrung ihrer
+# Referenzreihe; der Rechenkern rechnet sie mit den Wechselkursen des
+# Stresszeitraums in die Referenzwaehrung des Mandats um (ungesichert). Ohne
+# Kurse wird das Szenario typisiert nicht ausgewiesen -- nie ein stiller
+# Lokalwert (Owner-/Rechtsfreigabe ausstehend wie die Backtest-Hinweise).
+STRESS_RETURN_CURRENCY_BASIS = "reference_currency_unhedged"
+STRESS_BUCKET_LABELS = {
+    "equities": "Aktien",
+    "bonds": "Obligationen",
+    "real_estate": "Immobilien",
+    "alternatives": "Alternative Anlagen",
+    "liquidity": "Liquidität",
+}
+
+
+def _join_de(items) -> str:
+    items = list(items)
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " und " + items[-1]
+
+
+# Aeltere gebundene Stress-Inputs (vor der Umrechnung) tragen keinen Hinweis;
+# ihre Zahlen sind Lokalwerte und werden so benannt.
+STRESS_LEGACY_LOCAL_NOTE = (
     "Szenariorenditen in Lokalwährung der Referenzindizes des Ares-Szenariokatalogs, "
     "nicht in {ccy} umgerechnet; Währungseffekte gegenüber {ccy} sind nicht enthalten."
 )
+
+
+def stress_legacy_local_note(currency) -> str:
+    return STRESS_LEGACY_LOCAL_NOTE.format(ccy=str(currency or "CHF").upper())
+
+
+def stress_catalog_currency_text(catalog_currency) -> str:
+    """«Aktien, Obligationen, Immobilien und Alternative Anlagen in USD, Liquidität in CHF»."""
+    groups: dict[str, list[str]] = {}
+    for bucket, label in STRESS_BUCKET_LABELS.items():
+        ccy = str((catalog_currency or {}).get(bucket) or "").upper()
+        if ccy:
+            groups.setdefault(ccy, []).append(label)
+    return ", ".join(f"{_join_de(labels)} in {ccy}" for ccy, labels in groups.items())
 
 
 # H-306: Grund, wenn der A/B-Vergleich keine Sharpe-Ratio hat (K-25a: kein
@@ -333,9 +365,27 @@ AB_SHARPE_NOT_MEASURABLE = (
 )
 
 
-def stress_currency_note(currency) -> str:
-    """Waehrungshinweis der Stress-Szenarien fuer die Referenzwaehrung ``currency``."""
-    return STRESS_CURRENCY_NOTE.format(ccy=str(currency or "CHF").upper())
+def stress_currency_note(currency, catalog_currency, unavailable_labels=()) -> str:
+    """Waehrungshinweis der Stress-Szenarien in der Referenzwaehrung ``currency``:
+    Notierungswaehrung je Anlageklasse, Umrechnung mit den Kursen des
+    Stresszeitraums und die mangels Kursen nicht ausgewiesenen Szenarien."""
+    ccy = str(currency or "CHF").upper()
+    catalog = {k: str(v).upper() for k, v in (catalog_currency or {}).items()}
+    if catalog and set(catalog.values()) == {ccy}:
+        text = f"Szenariorenditen in {ccy} (Katalogwerte bereits in {ccy} notiert)."
+    else:
+        text = (
+            f"Szenariorenditen in {ccy}: Katalogwerte ({stress_catalog_currency_text(catalog)}) "
+            f"mit den Wechselkursen des Stresszeitraums (Kurs zu Beginn und Ende jeder Phase) in "
+            f"{ccy} umgerechnet, Währungsrisiko ungesichert."
+        )
+    labels = [str(x) for x in unavailable_labels if x]
+    if labels:
+        text += (
+            f" Nicht ausgewiesen: {_join_de(labels)}. Für diese Stresszeiträume fehlen die "
+            f"Wechselkurse nach {ccy}; ohne Umrechnung zeigt Ares keine Zahlen."
+        )
+    return text
 
 
 STRESS_RECOVERY_STATUS_NOT_APPLICABLE = "not_applicable"

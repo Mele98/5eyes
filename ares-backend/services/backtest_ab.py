@@ -28,7 +28,7 @@ from models.allocation import (
 )
 from models.mandates import Mandate
 from core.customer_terms import AB_SHARPE_NOT_MEASURABLE
-from services.backtest_stress import compute_stress_for_weights
+from services.backtest_stress import StressFx, compute_stress_bundle
 from services.portfolio_engine import (
     _baseline_target_bands,
     _expected_metrics,
@@ -65,6 +65,7 @@ def _evaluate_policy(
     policy: OptimizerPolicy,
     score_bucket: int,
     cma: CapitalMarketAssumption,
+    stress_fx: StressFx,
 ) -> dict:
     """Reiner House-Matrix-Pfad für eine einzelne Policy.
 
@@ -108,8 +109,26 @@ def _evaluate_policy(
         "sharpe_missing_reason": (
             AB_SHARPE_NOT_MEASURABLE if metrics.get("sharpe_ratio_x100") is None else None
         ),
-        "stress_scenarios": compute_stress_for_weights(targets),
+        # H-306 Rest 1: Stresszahlen in der Referenzwaehrung des Mandats;
+        # nicht umrechenbare Szenarien mit Grund, ohne Zahlen.
+        **_stress_view(compute_stress_bundle(targets, stress_fx)),
     }
+
+
+def _stress_view(bundle: dict) -> dict:
+    return {
+        "stress_scenarios": bundle["scenarios"],
+        "stress_unavailable_scenarios": bundle["unavailable_scenarios"],
+        "stress_currency_note": bundle["currency_note"],
+        "stress_reference_currency": bundle["reference_currency"],
+    }
+
+
+def _ab_stress_note(view_a: dict, view_b: dict) -> str:
+    """Ein Waehrungshinweis fuer den Vergleich (der laengere nennt auch die
+    nicht ausgewiesenen Szenarien beider Seiten)."""
+    notes = [view_a["stress_currency_note"], view_b["stress_currency_note"]]
+    return max(notes, key=len)
 
 
 def _optional_int(value: Any) -> int | None:
@@ -145,7 +164,11 @@ def _stress_diff(
     result: list[dict] = []
     for sa in scenarios_a:
         sid = sa.get("id")
-        sb = by_id_b.get(sid, {})
+        sb = by_id_b.get(sid)
+        if sb is None:
+            # H-306 Rest 1: Szenario fuer B nicht umrechenbar -> kein Vergleich
+            # (frueher 0 % fuer B); der Grund steht im Waehrungshinweis.
+            continue
         a_cum = int(sa.get("cumulative_return_bps", 0) or 0)
         b_cum = int(sb.get("cumulative_return_bps", 0) or 0)
         a_dd = int(sa.get("max_drawdown_bps", 0) or 0)
@@ -225,8 +248,9 @@ def run_ab_backtest(
             "(Erwartungswerte) benötigt sie für die Risikokennzahlen."
         )
 
-    view_a = _evaluate_policy(db, policy_a, score_bucket, cma)
-    view_b = _evaluate_policy(db, policy_b, score_bucket, cma)
+    stress_fx = StressFx(db, getattr(mandate, "base_currency", None))
+    view_a = _evaluate_policy(db, policy_a, score_bucket, cma, stress_fx)
+    view_b = _evaluate_policy(db, policy_b, score_bucket, cma, stress_fx)
 
     warnings: list[str] = []
     if view_a["profile_name"] != view_b["profile_name"]:
@@ -247,6 +271,7 @@ def run_ab_backtest(
         "buckets_diff": _buckets_diff(view_a["weights_bps"], view_b["weights_bps"]),
         "risk_metrics_diff": _risk_metrics_diff(view_a, view_b),
         "stress_diff": _stress_diff(view_a["stress_scenarios"], view_b["stress_scenarios"]),
+        "stress_currency_note": _ab_stress_note(view_a, view_b),
         "warnings": warnings,
         # H-294 (D8): auch Export/JSON nennen die Basis -- erwartete Renditen,
         # keine historische Wertentwicklung.

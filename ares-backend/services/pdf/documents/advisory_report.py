@@ -3006,6 +3006,12 @@ def _build_ab_backtest_flowables(ab: dict, styles: dict) -> list[Any]:
         ))
         out.append(Spacer(1, 2 * mm))
         out.append(_ab_stress_diff_table(stress, styles))
+        if ab.get("stress_currency_note"):
+            out.append(Spacer(1, 1.5 * mm))
+            out.append(Paragraph(
+                _escape(str(ab["stress_currency_note"])),
+                _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
+            ))
     for warning in ab.get("warnings") or []:
         out.append(Spacer(1, 4 * mm))
         out.append(_editorial_note("Hinweis", str(warning), styles))

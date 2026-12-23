@@ -12,6 +12,8 @@ KEINE Datenmodell-Änderungen. Reiner Service auf existierender TargetAllocation
 """
 from __future__ import annotations
 
+from bisect import bisect_right
+from datetime import date as Date
 from typing import Mapping
 
 from sqlalchemy.orm import Session
@@ -137,20 +139,33 @@ def stress_catalog_hash() -> str:
 def _compute_scenario_path(
     scenario: dict,
     weights_bps: Mapping[str, int],
+    fx: "StressFx",
 ) -> dict:
     """Wendet die jährlichen Returns auf die Bucket-Gewichtung an und
-    liefert cumulative_return + max_drawdown."""
+    liefert cumulative_return + max_drawdown in der Referenzwaehrung von
+    ``fx`` (H-306 Rest 1: jede Katalogrendite, deren Notierungswaehrung von der
+    Referenzwaehrung abweicht, wird mit den Kursen des Phasenbeginns und
+    -endes umgerechnet: (1 + r) * FX_Ende / FX_Beginn - 1). Fehlt ein Kurs,
+    wirft ``fx`` ``BacktestBlocked`` (typisiert, nie ein Lokalwert)."""
     cumulative = 1.0
     peak = 1.0
     max_dd = 0.0
     years_in_period = []
-    for year_entry in scenario.get("annual_returns_bps", []):
-        portfolio_return_bps = 0.0
+    entries = scenario.get("annual_returns_bps", [])
+    windows = fx_windows(scenario)
+    for idx, year_entry in enumerate(entries):
+        start, end = windows[idx]
+        portfolio_return = 0.0
         for bucket in ("equities", "bonds", "real_estate", "alternatives", "liquidity"):
             w = float(max(0, int(weights_bps.get(bucket, 0) or 0))) / 10000.0
-            r_bps = float(year_entry.get(bucket, 0) or 0)
-            portfolio_return_bps += w * r_bps
-        annual_return = portfolio_return_bps / 10000.0
+            if w <= 0:
+                continue
+            r = float(year_entry.get(bucket, 0) or 0) / 10000.0
+            ccy = STRESS_CATALOG_CURRENCY[bucket]
+            if ccy != fx.reference_currency:
+                r = (1.0 + r) * fx.ratio(ccy, start, end) - 1.0
+            portfolio_return += w * r
+        annual_return = portfolio_return
         cumulative *= (1.0 + annual_return)
         peak = max(peak, cumulative)
         drawdown = (peak - cumulative) / peak if peak > 0 else 0.0
@@ -195,6 +210,81 @@ STRESS_RECOVERY_BASIS = "reference_event_market"
 STRESS_RECOVERY_SOURCE = "ares_stress_catalog"
 
 
+# H-306 Rest 1: Notierungswaehrung der Katalogwerte je Anlageklasse (die
+# Referenzreihen oben: globale Aktien-, Obligationen-, Immobilien- und
+# Hedge-Fund-Indizes in USD, Geldmarkt in CHF). Annahme laut Quellenangabe des
+# Katalogs, Bestaetigung gegen die Datenquelle ist Owner-/IC-Punkt. Bewusst
+# ausserhalb von ``_SCENARIOS`` (Katalog-Hash unveraendert); das Ergebnis traegt
+# Waehrungen und verwendete Kurse (``fx_basis``) und bindet sie so in jeden
+# Ergebnis-Hash.
+STRESS_CATALOG_CURRENCY: dict[str, str] = {
+    "equities": "USD",
+    "bonds": "USD",
+    "real_estate": "USD",
+    "alternatives": "USD",
+    "liquidity": "CHF",
+}
+# Phasengrenzen fuer die Umrechnung: Kalenderjahr = Jahresende Vorjahr bis
+# Jahresende; Covid in zwei Phasen bis zum Tiefpunkt 23.3.2020 und danach
+# (das Produkt beider Phasen ergibt die Jahresrendite, ebenso die Kurse).
+_FX_WINDOWS: dict[str, tuple[tuple[str, str], ...]] = {
+    "covid_2020": (("2019-12-31", "2020-03-23"), ("2020-03-23", "2020-12-31")),
+}
+# Kurs am Stichtag = letzte Beobachtung bis zum Stichtag; am Jahresende wie
+# im Backtest hoechstens 10 Kalendertage alt, unterjaehrig hoechstens 7.
+STRESS_FX_MAX_STALENESS_YEAR_END_DAYS = 10
+STRESS_FX_MAX_STALENESS_DAYS = 7
+
+
+def fx_windows(scenario: Mapping) -> tuple[tuple[str, str], ...]:
+    """Beginn/Ende (ISO) jeder Katalogphase fuer die Kursumrechnung."""
+    if scenario.get("id") in _FX_WINDOWS:
+        return _FX_WINDOWS[scenario["id"]]
+    return tuple(
+        (f"{int(e['year']) - 1:04d}-12-31", f"{int(e['year']):04d}-12-31")
+        for e in scenario.get("annual_returns_bps", [])
+    )
+
+
+class StressFx:
+    """Kurse ``<ccy> -> Referenzwaehrung`` an den Phasengrenzen des Katalogs,
+    aus ``asset_class_fx_history`` (dieselbe Quelle, Quellenprioritaet und
+    Kurspraezisionsgrenze wie der Backtest)."""
+
+    def __init__(self, db: Session, reference_currency: str | None):
+        from services.backtest_data import _load_fx_to_chf
+
+        self.reference_currency = str(reference_currency or "CHF").upper().strip() or "CHF"
+        needed = (set(STRESS_CATALOG_CURRENCY.values()) | {self.reference_currency}) - {"CHF"}
+        self._series = _load_fx_to_chf(db, needed)
+        self.used: dict[tuple[str, str], dict] = {}
+
+    def _to_chf(self, ccy: str, iso: str) -> float:
+        from services.backtest_data import _fx_missing, _precise_rate
+
+        if ccy == "CHF":
+            return 1.0
+        series = self._series.get(ccy)
+        if series is None:
+            raise _fx_missing(ccy, self.reference_currency, f"keine Kursreihe {ccy}/CHF")
+        dates, rate_by_date = series
+        idx = bisect_right(dates, iso) - 1
+        limit = (STRESS_FX_MAX_STALENESS_YEAR_END_DAYS if iso.endswith("-12-31")
+                 else STRESS_FX_MAX_STALENESS_DAYS)
+        if idx < 0 or (Date.fromisoformat(iso) - Date.fromisoformat(dates[idx])).days > limit:
+            raise _fx_missing(ccy, self.reference_currency, f"Kurs {ccy}/CHF per {iso}")
+        rate = _precise_rate(ccy, rate_by_date[dates[idx]], dates[idx])
+        self.used[(ccy, iso)] = {"currency": ccy, "date": iso, "observed": dates[idx], "rate_to_chf": rate}
+        return rate
+
+    def rate(self, ccy: str, iso: str) -> float:
+        """1 ``ccy`` = x Referenzwaehrung am Stichtag ``iso``."""
+        return self._to_chf(ccy, iso) / self._to_chf(self.reference_currency, iso)
+
+    def ratio(self, ccy: str, start: str, end: str) -> float:
+        return self.rate(ccy, end) / self.rate(ccy, start)
+
+
 def _recovery_months(scenario: Mapping, max_drawdown_bps: int) -> int | None:
     """Katalogwert nur bei Verlust und beobachteter Erholung (> 0 Monate)."""
     if max_drawdown_bps <= 0:
@@ -213,14 +303,42 @@ STRESS_REPLAY_SCOPE_LABEL = (
 )
 
 
-def compute_stress_for_weights(weights_bps: Mapping[str, int]) -> list[dict]:
-    """Sprint U-P15 (2026-05-21): reine Stress-Replay-Berechnung für eine
-    gegebene Bucket-Gewichtung.
+def compute_stress_bundle(weights_bps: Mapping[str, int], fx: StressFx) -> dict:
+    """Stress-Replay einer Bucket-Gewichtung in der Referenzwaehrung von ``fx``.
 
-    Public-Helper für A/B-Backtest und andere Aufrufer, die nicht an eine
-    TargetAllocation gebunden sind. Keine DB-Abhängigkeit.
-    """
-    return [_compute_scenario_path(s, weights_bps) for s in _SCENARIOS]
+    ``scenarios``: umgerechnete Szenarien. ``unavailable_scenarios``: Szenarien,
+    fuer deren Zeitraum ein Kurs fehlt (bzw. zu grob ist) -- mit Reason-Code und
+    Grund, ohne Zahlen (H-306 Rest 1: nie ein stiller Lokalwert). Dazu die
+    Waehrungsbasis (``reference_currency``, ``currency_note``, ``fx_basis``)."""
+    from services.backtest_data import BacktestBlocked
+
+    scenarios: list[dict] = []
+    unavailable: list[dict] = []
+    for scenario in _SCENARIOS:
+        try:
+            scenarios.append(_compute_scenario_path(scenario, weights_bps, fx))
+        except BacktestBlocked as exc:
+            unavailable.append({
+                "id": scenario["id"],
+                "label": scenario["label"],
+                "period": scenario["period"],
+                "reason_code": exc.reason_code,
+                "message": exc.message,
+            })
+    return {
+        "scenarios": scenarios,
+        "unavailable_scenarios": unavailable,
+        **stress_currency_context(fx.reference_currency, unavailable),
+        "fx_basis": [fx.used[k] for k in sorted(fx.used)],
+    }
+
+
+def compute_stress_for_weights(weights_bps: Mapping[str, int], fx: StressFx) -> list[dict]:
+    """Sprint U-P15 (2026-05-21): reine Stress-Replay-Berechnung für eine
+    gegebene Bucket-Gewichtung (nur die umrechenbaren Szenarien; Aufrufer mit
+    Kundenausgabe nehmen ``compute_stress_bundle`` und zeigen die nicht
+    ausgewiesenen Szenarien mit Grund)."""
+    return compute_stress_bundle(weights_bps, fx)["scenarios"]
 
 
 def compute_stress_replays(db: Session, mandate: Mandate) -> dict:
@@ -263,23 +381,34 @@ def compute_stress_replays(db: Session, mandate: Mandate) -> dict:
         "scope": STRESS_REPLAY_SCOPE,
         "scope_label": STRESS_REPLAY_SCOPE_LABEL,
         "recovery_detail": STRESS_RECOVERY_DETAIL,
-        "scenarios": compute_stress_for_weights(weights_bps),
         "note": "Nachrechnung mit historischen Jahresrenditen je Anlageklasse für fest definierte historische Krisenphasen.",
-        **stress_currency_context(mandate),
+        **_bundle_with_warning(compute_stress_bundle(weights_bps, StressFx(db, _mandate_currency(mandate)))),
     }
 
 
-def stress_currency_context(mandate: Mandate) -> dict:
-    """H-306 AUD-BT-11: Waehrungsbasis der Szenariozahlen ausweisen. Die
-    Katalogwerte sind Marktrenditen in Lokalwaehrung der Referenzindizes und
-    werden NICHT in die Referenzwaehrung des Mandats umgerechnet (die
-    Rechnung bleibt unveraendert; eine Umrechnung waere ein Rechenkern-Thema)."""
-    ccy = str(getattr(mandate, "base_currency", None) or "CHF").upper()
+def _mandate_currency(mandate: Mandate) -> str:
+    return str(getattr(mandate, "base_currency", None) or "CHF").upper()
+
+
+def _bundle_with_warning(bundle: dict) -> dict:
+    """Kein Szenario umrechenbar -> Warnung mit Grund statt leerer Tabelle."""
+    if not bundle["scenarios"] and bundle["unavailable_scenarios"]:
+        bundle["warning"] = bundle["currency_note"]
+    return bundle
+
+
+def stress_currency_context(reference_currency: str, unavailable: list[dict] = ()) -> dict:
+    """H-306 AUD-BT-11 / Rest 1: Waehrungsbasis der Szenariozahlen. Die
+    Katalogwerte sind in die Referenzwaehrung umgerechnet (ungesichert);
+    ``unavailable`` sind die mangels Kursen nicht ausgewiesenen Szenarien."""
+    ccy = str(reference_currency or "CHF").upper()
     return {
         "reference_currency": ccy,
         "scenario_return_currency": STRESS_RETURN_CURRENCY_BASIS,
-        "currency_converted": False,
-        "currency_note": stress_currency_note(ccy),
+        "currency_converted": True,
+        "catalog_currency": dict(STRESS_CATALOG_CURRENCY),
+        "currency_note": stress_currency_note(
+            ccy, STRESS_CATALOG_CURRENCY, [u["label"] for u in unavailable]),
     }
 
 

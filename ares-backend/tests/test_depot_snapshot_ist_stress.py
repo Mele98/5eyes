@@ -55,6 +55,7 @@ from models.snapshots import DepotSnapshot  # noqa: E402
 from models.users import User  # noqa: E402
 from services import depot_snapshot as ds  # noqa: E402
 from services.backtest_stress import compute_stress_for_weights  # noqa: E402
+from tests.stress_fx_helpers import IDENTITY_FX  # noqa: E402
 from services.currency.fx_rates import FXRateSource  # noqa: E402
 from tests.fx_test_support import seed_attested_fx  # noqa: E402
 from services.portfolio_handoff import HoldingsValuationIncompleteError  # noqa: E402
@@ -213,7 +214,7 @@ def test_snapshot_values_units_times_price_with_fx_never_run_amounts(session_fac
     assert all(p["valuation_basis"] == "actual_holding_units" for p in snapshot["positions"])
     assert snapshot["fx_evidence"]["target_currency"] == "CHF"
     assert [c for c, _ in snapshot["fx_evidence"]["effective_rates_x1e8"]] == ["CHF", "USD"]
-    result = ds.compute_ist_stress(snapshot)
+    result = ds.compute_ist_stress(snapshot, IDENTITY_FX)
     total = 600_000 + 88_000 + 300_000
     assert result["weights_bps"] == {
         "equities": round(688_000 / total * 10000), "bonds": round(300_000 / total * 10000),
@@ -354,7 +355,7 @@ def test_holdings_as_of_is_the_oldest_holding_date_and_age_is_shown(session_fact
         s.flush()
         snapshot = _build(s, mandate)
     assert snapshot["holdings_as_of"] == "2026-10-20"
-    result = ds.compute_ist_stress(snapshot)
+    result = ds.compute_ist_stress(snapshot, IDENTITY_FX)
     assert result["holdings_as_of"] == "2026-10-20"
     assert result["holdings_age_days"] == (AS_OF - date(2026, 10, 20)).days
 
@@ -378,7 +379,7 @@ def test_run_position_without_holding_is_irrelevant_for_ist(session_factory):
         s.flush()
         snapshot = _build(s, mandate)
     assert {p["position_id"] for p in snapshot["positions"]} == {"h-rp-eq", "h-rp-us"}
-    assert ds.compute_ist_stress(snapshot)["weights_bps"]["equities"] == 10000
+    assert ds.compute_ist_stress(snapshot, IDENTITY_FX)["weights_bps"]["equities"] == 10000
 
 
 def test_missing_price_blocks(session_factory):
@@ -484,7 +485,7 @@ def test_verify_rejects_manipulated_snapshot(session_factory, tamper):
     with pytest.raises(ds.DepotSnapshotIntegrityError):
         ds.verify_depot_snapshot(forged)
     with pytest.raises(ds.DepotSnapshotIntegrityError):
-        ds.compute_ist_stress(forged)
+        ds.compute_ist_stress(forged, IDENTITY_FX)
 
 
 def _create(s, mandate, advisor):
@@ -598,11 +599,11 @@ def test_ist_stress_uses_existing_scenarios_on_ist_weights(session_factory):
     with session_factory() as s:
         _, mandate = _seed(s)
         snapshot = _build(s, mandate)
-    result = ds.compute_ist_stress(snapshot)
+    result = ds.compute_ist_stress(snapshot, IDENTITY_FX)
     assert result["status"] == "ok"
-    assert result["scenarios"] == compute_stress_for_weights(result["weights_bps"])
+    assert result["scenarios"] == compute_stress_for_weights(result["weights_bps"], IDENTITY_FX)
     assert [sc["id"] for sc in result["scenarios"]] == [
-        sc["id"] for sc in compute_stress_for_weights({"equities": 10000})
+        sc["id"] for sc in compute_stress_for_weights({"equities": 10000}, IDENTITY_FX)
     ]
     assert result["snapshot_hash"] == snapshot["snapshot_hash"]
     assert len(result["stress_catalog_hash"]) == 64 and len(result["result_hash"]) == 64
@@ -614,7 +615,7 @@ def test_product_with_unknown_asset_class_is_fail_closed(session_factory):
         snapshot = _build(s, mandate)
     art = next(p for p in snapshot["positions"] if p["position_id"] == "h-rp-art")
     assert art["bucket_weights_bps"] is None  # depot_check wuerde "alternatives" annehmen
-    result = ds.compute_ist_stress(snapshot)
+    result = ds.compute_ist_stress(snapshot, IDENTITY_FX)
     assert result["status"] == "unclassified_positions"
     assert result["scenarios"] == [] and result["weights_bps"] == {}
     assert result["unclassified_positions"] == [{"position_id": "h-rp-art", "reason": "unknown_asset_class"}]
