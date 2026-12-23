@@ -3868,7 +3868,9 @@ def _build_stress_replay(db: Session, mandate: Mandate) -> dict[str, Any]:
     try:
         from services.backtest_stress import compute_stress_replays
 
-        raw = compute_stress_replays(db, mandate) or {}
+        # H-306 Rest 1: aktuelle Soll-Allokation aus dem call-scoped Cache --
+        # die Kurse des Stresszeitraums kosten eine Abfrage, die TA keine zweite.
+        raw = compute_stress_replays(db, mandate, current_ta=_cached_current_ta(db, mandate)) or {}
     except Exception as exc:  # pragma: no cover - defensive report boundary
         return {
             "data_pending": True,

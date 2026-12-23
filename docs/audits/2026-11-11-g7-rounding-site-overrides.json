@@ -1962,6 +1962,20 @@
    "class": "COMPUTATION_KEEP",
    "status": "",
    "reason": "_drawdown_path (H-292 BT-07, #1102): Drawdown je Jahr aus dem Brutto-Vermoegenspfad in Integer-bps (Reihenwert soll/benchmark_drawdown_path_bps); Rechnende Rundung (Ableitung bps, keine Anzeige). [INT] 2026-12-22b: im PR-Kopf unklassifiziert."
+  },
+  {
+   "file": "ares-backend/services/pdf/styles.py",
+   "source": "n = int(round((last - first) / step))",
+   "class": "COMPUTATION_KEEP",
+   "status": "",
+   "reason": "nice_axis_ticks (H-306 Nachaudit, 1-2-5-Achse): Anzahl Teilstriche (ganzzahlig) aus Achsenbereich und 1-2-5-Schrittweite; keine Anzeige -- beschriftet wird ueber die gemeinsamen Formatter."
+  },
+  {
+   "file": "ares-backend/services/pdf/styles.py",
+   "source": "return [int(round(first + i * step)) for i in range(n + 1)]",
+   "class": "COMPUTATION_KEEP",
+   "status": "",
+   "reason": "nice_axis_ticks (H-306 Nachaudit, 1-2-5-Achse): Teilstrich-Positionen in Minor-Einheiten/bps (Float-Rest der Schrittweite entfernt); keine Anzeige -- beschriftet wird ueber die gemeinsamen Formatter."
   }
  ]
 }

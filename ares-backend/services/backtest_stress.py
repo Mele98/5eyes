@@ -27,6 +27,7 @@ from core.customer_terms import (  # STRESS_RECOVERY_LABEL: Re-Export (H-292 BT-
     stress_recovery_text,
 )
 from core.evidence import SCHEME_V1_ASCII, evidence_hash
+from core.reason_codes import ReasonCode
 from models.allocation import TargetAllocation
 # H-306 Rest 1: Kurse aus derselben Quelle/Praezisionsgrenze wie der Backtest;
 # das Mandat nur als Duck-Type (Fan-out-Ratsche bleibt bei 3 Modulkanten).
@@ -318,7 +319,12 @@ def compute_stress_bundle(weights_bps: Mapping[str, int], fx: StressFx) -> dict:
                 "id": scenario["id"],
                 "label": scenario["label"],
                 "period": scenario["period"],
-                "reason_code": exc.reason_code,
+                # nur Kursgruende (StressFx); statisch aufloesbar fuer den Katalogvertrag
+                "reason_code": (
+                    ReasonCode.BACKTEST_FX_PRECISION_INSUFFICIENT
+                    if exc.reason_code == ReasonCode.BACKTEST_FX_PRECISION_INSUFFICIENT
+                    else ReasonCode.BACKTEST_FX_RATE_MISSING
+                ),
                 "message": exc.message,
             })
     return {
@@ -337,15 +343,20 @@ def compute_stress_for_weights(weights_bps: Mapping[str, int], fx: StressFx) -> 
     return compute_stress_bundle(weights_bps, fx)["scenarios"]
 
 
-def compute_stress_replays(db: Session, mandate: Any) -> dict:
+_LOAD_TA = object()
+
+
+def compute_stress_replays(db: Session, mandate: Any, *, current_ta: Any = _LOAD_TA) -> dict:
     """Liefert für das Mandat ein Stress-Replay-Ergebnis: pro Szenario
     cumulative_return, max_drawdown, recovery, Jahres-Aufschlüsselung.
 
     Nutzt die aktuelle TargetAllocation als Gewichtung (Soll-Mix) — kein
     Backtest auf realer Position-History und keine IST-Bestaende
     (``scope``/``scope_label`` machen das maschinen- und menschenlesbar).
+    ``current_ta``: bereits geladene aktuelle Soll-Allokation (Beratungsbericht,
+    call-scoped Cache); sonst wird sie hier geladen.
     """
-    ta = (
+    ta = current_ta if current_ta is not _LOAD_TA else (
         db.query(TargetAllocation)
         .filter(
             TargetAllocation.mandate_id == mandate.id,
