@@ -4,7 +4,8 @@ Wendet historische Returns je Asset-Klasse auf die aktuelle Bucket-Gewichtung
 eines Mandates an und liefert: cumulative_return, max_drawdown, recovery_months.
 
 Foundation-Variante: hartcodierte Szenarien aus echten historischen Drawdowns
-(Quellen: MSCI World/SPI/Bloomberg-Aggregate/Schweizer Bundesobligationen).
+(Referenzreihen: globaler Aktienindex der Industrielaender, Schweizer Aktienindex,
+globaler Obligationenindex, Schweizer Bundesobligationen).
 Voll-Pipeline mit Live-Marktdaten kommt in Sprint U-P11.
 
 KEINE Datenmodell-Änderungen. Reiner Service auf existierender TargetAllocation.
@@ -30,11 +31,11 @@ from models.mandates import Mandate
 
 # Historische jährliche Returns pro Asset-Klasse während echter Drawdown-Perioden.
 # Quellen:
-# - Equity: MSCI World TR Net Net (DM-Equity)
-# - Bonds: Bloomberg Global Aggregate (Hedged)
-# - Real Estate: SXI Real Estate Funds / FTSE EPRA/NAREIT Developed
-# - Alternatives: HFRX Global Hedge Fund Index
-# - Liquidity: SARON/Euribor 1M (Geldmarkt)
+# - Equity: globaler Aktienindex der Industrielaender (Total Return, netto)
+# - Bonds: globaler Obligationenindex (Aggregate, abgesichert)
+# - Real Estate: Schweizer Immobilienfonds-Index / globaler Index boersenkotierter Immobilien
+# - Alternatives: globaler Hedge-Fund-Index
+# - Liquidity: Geldmarkt-Referenzsatz CHF bzw. EUR (1 Monat)
 #
 # Format: jeder scenario hat eine years-Liste mit (jahr, dict(bucket → return_bps)).
 # Engine multipliziert mit aktuellen Bucket-Weights, kumuliert.
@@ -43,7 +44,7 @@ _SCENARIOS: list[dict] = [
         "id": "dotcom_2000_2002",
         "label": "Dotcom-Crash 2000-2002",
         "period": "März 2000 – Okt 2002 (31 Monate)",
-        "recovery_months": 56,  # bis SPI/MSCI das Pre-Crash-Level wieder erreichte
+        "recovery_months": 56,  # bis die Aktien-Leitindizes das Vorkrisenniveau wieder erreichten
         "annual_returns_bps": [
             # equities, bonds, real_estate, alternatives, liquidity (bps)
             {"year": 2000, "equities": -1300, "bonds": 1100, "real_estate": 500, "alternatives": 800, "liquidity": 350},
@@ -79,10 +80,10 @@ _SCENARIOS: list[dict] = [
         # Fix: in zwei Phasen aufgeteilt (Peak-to-Trough Feb-Maerz, dann
         # Erholung bis Jahresende), damit der tatsaechliche Tiefpunkt erfasst
         # wird. Die Crash-Phase nutzt oeffentlich dokumentierte Peak-to-
-        # Trough-Groessenordnungen (Equities: MSCI World/S&P500 ca. -34% vom
-        # 19.2. bis 23.3.2020; Real Estate/EPRA-NAREIT wurde ueberdurch-
-        # schnittlich hart getroffen, ca. -35%; Bonds/Global-Agg-Hedged nur
-        # moderat, ca. -3%; Alternatives/HFRX ca. -10%; Liquiditaet ~0%).
+        # Trough-Groessenordnungen (Equities: globale bzw. US-Aktien-Leitindizes
+        # ca. -34% vom 19.2. bis 23.3.2020; kotierte Immobilien wurden ueberdurch-
+        # schnittlich hart getroffen, ca. -35%; Bonds/globaler Obligationenindex (abgesichert) nur
+        # moderat, ca. -3%; Alternatives/Hedge-Fund-Index ca. -10%; Liquiditaet ~0%).
         # Die Erholungsphase wird daraus RECHNERISCH abgeleitet, sodass der
         # bereits zuvor bestehende (und nicht neu zu verifizierende)
         # Jahresend-Nettostand JEDER Asset-Klasse exakt erhalten bleibt --
