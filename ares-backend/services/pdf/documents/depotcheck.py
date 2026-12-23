@@ -187,7 +187,9 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
     # kein Nettoergebnis. Werte unveraendert, Kostenbasis offen.
     flowables.append(Spacer(1, 2 * mm))
     flowables.append(_fallback(FEE_SCOPE_NOTE))
-    flowables.append(Spacer(1, 6 * mm))
+    # [INT] 3c (#1148 x #1150): 5 statt 6 mm -- der Abstand vor dem Stresstabellenkopf
+    # (AUD-DC-14) und die Waehrungsbasis (Rest 1) passen so auf dieselbe Seite.
+    flowables.append(Spacer(1, 5 * mm))
     flowables.append(_section_title("Historische Stress-Szenarien"))
     if data.stress_scenarios:
         flowables.append(_fallback(
