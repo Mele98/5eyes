@@ -290,10 +290,10 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-06.js": (14, 1152),
     "ares-main-07.js": (96, 7330),
     "ares-main-08.js": (165, 10161),
-    "ares-main-09.js": (4937, 288120),
+    "ares-main-09.js": (4930, 287833),  # H300-03: Projektion fuer das aktive Mandat
     "ares-main-10.js": (197, 10354),
     "ares-main-11.js": (29, 1531),
-    "ares-main-12.js": (16551, 910857),  # H-299: Browser-Formel weg; H300-03 Vorschau mit Mandat
+    "ares-main-12.js": (16548, 910756),  # H-299: Browser-Formel weg; H300-03 aktives Mandat
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
     "aa-chart.js": (316, 20541),

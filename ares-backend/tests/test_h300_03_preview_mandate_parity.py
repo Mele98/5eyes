@@ -192,6 +192,53 @@ def test_preview_is_tenant_scoped(api, session_factory):  # noqa: F811
     assert http.get(f"/clients/life-expectancy-preview?client_id={other_client_id}").status_code == 200
 
 
+def test_active_mandate_decides_when_client_has_two_mandates(api, session_factory):  # noqa: F811
+    """Nachtrag H300-03: Kunde mit zwei Mandaten (verschiedenes Geschlecht und
+    Geburtsjahr). Mit der mandate_id des aktiven Mandats nennen Projektion,
+    Vorschau und Engine dasselbe Jahr -- das des aktiven Mandats, nicht das des
+    juengsten. Ohne mandate_id bleibt der Rueckfall «juengstes Mandat»."""
+    year = date.today().year
+    client_values = {"date_of_birth": None, "salutation": None}
+    advisor, client_id, active_id, _ = _seed(
+        session_factory, client_values=client_values,
+        mandate_values={"client_sex": "F", "client_birth_year": year - 50,
+                        "created_at": "2020-01-01T00:00:00.000Z"},
+    )
+    newer_id = str(uuid.uuid4())
+    with session_factory() as s:
+        s.add(Mandate(id=newer_id, client_id=client_id, mandate_number=f"M-{newer_id[:6]}",
+                      mandate_type="Anlageberatung", opened_at=_now(), status="Inaktiv",
+                      client_sex="M", client_birth_year=year - 80, tenant_id="firm-a",
+                      created_at="2026-01-01T00:00:00.000Z", updated_at=_now()))
+        s.commit()
+        active = s.query(Mandate).filter(Mandate.id == active_id).one()
+        newer = s.query(Mandate).filter(Mandate.id == newer_id).one()
+        active_year = life_expectancy_year_from_mandate(active, client=active.client)
+        newer_year = life_expectancy_year_from_mandate(newer, client=newer.client)
+    assert active_year and newer_year and active_year != newer_year
+    http, holder = api
+    holder["user"] = advisor
+    query = _preview_query(client_values)
+    projection = http.get(f"/clients/{client_id}/cashflow-projection?mandate_id={active_id}").json()
+    preview = http.get(
+        f"/clients/life-expectancy-preview?{query}&client_id={client_id}&mandate_id={active_id}").json()
+    assert projection["life_expectancy_year"] == preview["year"] == active_year
+    assert preview["note"] == projection["life_expectancy_note"]
+    # Rueckfall ohne mandate_id: juengstes Mandat (unveraendert), fuer beide gleich.
+    fallback = http.get(f"/clients/{client_id}/cashflow-projection").json()
+    fallback_preview = http.get(f"/clients/life-expectancy-preview?{query}&client_id={client_id}").json()
+    assert fallback["life_expectancy_year"] == fallback_preview["year"] == newer_year
+    # Fremdes bzw. geloeschtes Mandat: 404 statt still ein anderes Mandat.
+    _, other_client, other_mandate, _ = _seed(session_factory, client_values={}, mandate_values={})
+    assert http.get(f"/clients/{client_id}/cashflow-projection?mandate_id={other_mandate}").status_code == 404
+    with session_factory() as s:
+        s.query(Mandate).filter(Mandate.id == newer_id).one().deleted_at = _now()
+        s.commit()
+    assert http.get(f"/clients/{client_id}/cashflow-projection?mandate_id={newer_id}").status_code == 404
+    assert http.get(
+        f"/clients/life-expectancy-preview?client_id={client_id}&mandate_id={newer_id}").status_code == 404
+
+
 # ---------------------------------------------------------------- Browser (Node)
 
 def _extract_function(src: str, name: str) -> str:
@@ -223,7 +270,10 @@ def test_browser_preview_sends_client_and_names_missing_sex():
         cache.group(0) if cache else "",
         "function normalizeHouseholdValue(v){return v;}",
         "function isDemoClientId(id){return !id;}",
-        "var currentClientId='c-1';",
+        "var currentClientId='c-1',currentMandateId='m-1',cashflowIndexationOn=true;",
+        "function isDemoMandateId(id){return !id;}function effectiveCashflowProjectionHorizon(){return null;}",
+        _extract_function(src, "activeMandateParam"),
+        _extract_function(src, "cashflowProjectionQuery"),
         "function todayIsoDateString(){return '2026-12-23';}",
         "function formatRiskDateLabel(v){return v;}",
         "function mandateHorizonYearsBetween(a,b){return parseInt(b,10)-parseInt(a,10);}",
@@ -246,10 +296,15 @@ def test_browser_preview_sends_client_and_names_missing_sex():
         "setTimeout(function(){",
         "var noDob=deriveSuggestedMandateHorizonFromSource({household_type:'Einzelperson'});",
         "var range=currentMandateHorizonRange();updateHorizonEffectiveLabel();",
-        "console.log(JSON.stringify({calls:__calls,noDob:noDob,range:range,cf:__el.textContent}));},0);",
+        "console.log(JSON.stringify({calls:__calls,noDob:noDob,range:range,cf:__el.textContent,"
+        "q:cashflowProjectionQuery(),qLoad:cashflowProjectionQuery('m-2'),qNone:cashflowProjectionQuery(null)}));},0);",
     ])
     assert len(result["calls"]) == 2
     assert all("client_id=c-1" in call for call in result["calls"])
+    # Nachtrag: aktives Mandat der App an Vorschau und Cashflow-Projektion.
+    assert all("mandate_id=m-1" in call for call in result["calls"])
+    assert result["q"] == "?mandate_id=m-1" and result["qLoad"] == "?mandate_id=m-2"
+    assert result["qNone"] == ""
     # Geburtsjahr nur im Mandat: trotzdem Backend-Abfrage, Jahr aus dem Server.
     assert result["noDob"]["end"] == "2060-12-31"
     na = "nicht ableitbar – Anrede/Geschlecht fehlt"

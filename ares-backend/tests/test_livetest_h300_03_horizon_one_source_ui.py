@@ -15,6 +15,9 @@ Port), echte App ``/app/ares.html``, echter Login, echter Kundenwechsel
   dasselbe Jahr (= Server ``life_expectancy_year``).
 * Kunde B: weder Anrede noch Mandats-Geschlecht -> beide Ansichten sagen
   «nicht ableitbar – Anrede/Geschlecht fehlt», kein stilles «auto».
+* Kundin C (Nachtrag): zwei Mandate, das juengere inaktiv (anderes Geschlecht
+  und Geburtsjahr) -> beide Ansichten nennen das Jahr des aktiven Mandats der
+  App, nicht das des juengsten Mandats.
 
 Pflichtlauf im CI-Job "Frontend Reporting Tests" (``ARES_REQUIRE_PLAYWRIGHT=1``).
 """
@@ -30,7 +33,7 @@ USER, PWD = "h30003.admin", "H300-03-Probe-Passwort-2026!x"
 NA = "nicht ableitbar – Anrede/Geschlecht fehlt"
 
 
-def _seed(api: _Api, advisor_id: str, label: str, client_sex: str | None) -> str:
+def _seed(api: _Api, advisor_id: str, label: str, client_sex: str | None, *, mandates: int = 1):
     stamp = f"{label}-{int(time.time() * 1000)}"
     year = date.today().year
     status, client = api("POST", "/clients", {
@@ -43,6 +46,15 @@ def _seed(api: _Api, advisor_id: str, label: str, client_sex: str | None) -> str
         body["client_sex"] = client_sex
     status, mandate = api("POST", f"/clients/{cid}/mandates", body)
     assert status == 201, mandate
+    if mandates == 2:
+        # Juengeres, inaktives Mandat mit anderem Geschlecht und Geburtsjahr.
+        second = {"mandate_number": f"M2-{stamp}", "mandate_type": "Anlageberatung",
+                  "client_birth_year": year - 85, "client_sex": "M"}
+        status, newer = api("POST", f"/clients/{cid}/mandates", second)
+        assert status == 201, newer
+        status, newer = api("PUT", f"/mandates/{newer['id']}", {"status": "Inaktiv"})
+        assert status == 200 and newer["status"] == "Inaktiv", newer
+        return cid, mandate["id"], newer["id"]
     return cid
 
 
@@ -74,6 +86,10 @@ def test_stammdaten_and_cashflow_page_show_the_same_horizon(server):  # noqa: F8
     advisor_id = api("GET", "/auth/me")[1]["id"]
     cid_a = _seed(api, advisor_id, "Anna", "F")
     cid_b = _seed(api, advisor_id, "Beat", None)
+    cid_c, active_c, newer_c = _seed(api, advisor_id, "Clara", "F", mandates=2)
+    year_c = api("GET", f"/clients/{cid_c}/cashflow-projection?mandate_id={active_c}")[1]["life_expectancy_year"]
+    year_c_newer = api("GET", f"/clients/{cid_c}/cashflow-projection?mandate_id={newer_c}")[1]["life_expectancy_year"]
+    assert year_c and year_c_newer and year_c != year_c_newer
     server_a = api("GET", f"/clients/{cid_a}/cashflow-projection")[1]
     server_b = api("GET", f"/clients/{cid_b}/cashflow-projection")[1]
     year_a = server_a["life_expectancy_year"]
@@ -88,6 +104,8 @@ def test_stammdaten_and_cashflow_page_show_the_same_horizon(server):  # noqa: F8
         try:
             page = browser.new_page(viewport={"width": 1440, "height": 1100})
             page.on("pageerror", lambda exc: errors.append(str(exc)))
+            requests: list[str] = []
+            page.on("request", lambda req: requests.append(req.url))
             page.goto(server + "/app/ares.html")
             try:
                 page.wait_for_selector("#intro-screen .intro-skip:not([disabled])", timeout=20000)
@@ -115,6 +133,9 @@ def test_stammdaten_and_cashflow_page_show_the_same_horizon(server):  # noqa: F8
 
             grid_a, cf_a = views(cid_a, lambda v: str(year_a) in v)
             grid_b, cf_b = views(cid_b, lambda v: NA in v)
+            seen_before_c = len(requests)
+            grid_c, cf_c = views(cid_c, lambda v: f"Ende {year_c}" in v or f"Ende {year_c_newer}" in v)
+            requests_c = requests[seen_before_c:]
         finally:
             browser.close()
 
@@ -127,4 +148,12 @@ def test_stammdaten_and_cashflow_page_show_the_same_horizon(server):  # noqa: F8
     assert grid_b["Anlagehorizont"] == NA, grid_b
     assert grid_b["Horizont-Basis"].startswith("Anrede/Geschlecht fehlt"), grid_b
     assert cf_b.endswith("· Lebensende " + NA) and "auto" not in cf_b, cf_b
+    # C: jede Projektions- und Vorschau-Abfrage (auch die erste beim Laden) mit dem aktiven Mandat.
+    asked = [u for u in requests_c if f"/clients/{cid_c}/cashflow-projection" in u
+             or ("life-expectancy-preview" in u and f"client_id={cid_c}" in u)]
+    assert any("cashflow-projection" in u for u in asked) and any("preview" in u for u in asked), asked
+    assert all(f"mandate_id={active_c}" in u for u in asked), ("\n".join(asked), active_c, newer_c)
+    # C: aktives Mandat der App (nicht das juengste) in beiden Ansichten.
+    assert f"Ende {year_c}" in grid_c["Horizont-Basis"], (grid_c, year_c, year_c_newer)
+    assert int(re.match(r"= bis (\d{4})", cf_c).group(1)) == year_c, (cf_c, year_c, year_c_newer)
     assert not errors, errors

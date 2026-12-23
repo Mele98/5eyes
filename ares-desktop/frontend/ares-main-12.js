@@ -5468,17 +5468,17 @@ function isoDateString(value){
 function todayIsoDateString(){
   return isoDateString(new Date());
 }
-// H-299/H300-03: Lebensende aus EINER Quelle (Backend, Mandat wie Cashflow-Projektion).
+// H-299/H300-03: Lebensende aus EINER Quelle (Backend, aktives Mandat, eigene Person).
 var lifeExpectancyPreviewCache={};
 function lifeExpectancyNa(code){return code?'nicht ableitbar – '+(code==='LIFE_EXPECTANCY_SEX_UNKNOWN'?'Anrede/Geschlecht fehlt':'keine amtliche Sterbetafel'):'';}
 function deriveSuggestedMandateHorizonFromSource(source){
   var data=source||{};
   var household=normalizeHouseholdValue(data.household_type||data.household||'Einzelperson');
   var couple=household==='Paar'||household==='Familie';
-  var cid=isDemoClientId(currentClientId)?'':currentClientId;
+  var cid=(!currentPersona||!currentPersona.id||currentPersona.id===currentClientId)&&!isDemoClientId(currentClientId)?currentClientId:'',mp=cid?activeMandateParam(currentMandateId):'';
   var q={date_of_birth:data.date_of_birth||'',salutation:data.salutation||'',partner_date_of_birth:couple?(data.partner_date_of_birth||''):'',partner_salutation:couple?(data.partner_salutation||''):''};
   if(!q.date_of_birth&&!q.partner_date_of_birth&&!cid)return null;
-  var key=Object.keys(q).map(function(k){return k+'='+encodeURIComponent(String(q[k]).slice(0,10));}).join('&')+(cid?'&client_id='+encodeURIComponent(cid):'');
+  var key=Object.keys(q).map(function(k){return k+'='+encodeURIComponent(String(q[k]).slice(0,10));}).join('&')+(cid?'&client_id='+encodeURIComponent(cid):'')+(mp?'&'+mp:'');
   var hit=lifeExpectancyPreviewCache[key];
   if(hit===undefined){
     lifeExpectancyPreviewCache[key]=null;
@@ -9319,8 +9319,7 @@ function projectionSeriesCagrBps(seriesRappen){
   if(years<1||start<=0||end<=0)return 0;
   return Math.round((Math.pow(end/start,1/years)-1)*10000);
 }
-// Sprint 2026-06-09: Berater-Override fuer Projektions-Horizont (Card
-// 'Vermoegensentwicklung' im Cashflow-Page). Per Mandat/Client persistiert.
+// Sprint 2026-06-09: Berater-Override fuer den Projektions-Horizont (je Kunde persistiert).
 function istHorizonOverrideKey(){
   var cid = currentClientId || '';
   return 'ist-horizon-override-' + String(cid);
@@ -9347,7 +9346,7 @@ function saveIstHorizonOverride(years){
     }
   } catch(e) { /* ignore quota / private mode */ }
 }
-// H-299: Lebensende-Jahr aus der Cashflow-Projektion (Backend, dieselbe Quelle wie Engine/MC).
+// H-299: Lebensende-Jahr aus der Cashflow-Projektion (Backend).
 function _lifeExpectancyEndYear(){
   var p=typeof currentCashflowProjection!=='undefined'?currentCashflowProjection:null;
   return p&&p.life_expectancy_year?Number(p.life_expectancy_year):null;
@@ -9356,20 +9355,21 @@ function effectiveCashflowProjectionHorizon(){
   var ov = loadIstHorizonOverride();
   return ov && ov > 0 ? ov : null;
 }
-// Indexierungs-Schalter (2026-07-19, wie Referenzmethodik): globaler Zustand. Default AN
-// (= heutiges CF-Verhalten: inflation-linked Cashflows werden aufgezinst).
+// Indexierungs-Schalter (2026-07-19): global, Default AN (inflation-linked Cashflows aufgezinst).
 var cashflowIndexationOn = true;
-function cashflowProjectionQuery(){
-  // horizon_years nur bei Berater-Override (sonst leitet das Backend ab); indexation=false = nominal.
+// H300-03: aktives Mandat an Projektion und Vorschau (Server prueft die Bindung).
+function activeMandateParam(mid){return mid&&!isDemoMandateId(mid)?'mandate_id='+encodeURIComponent(mid):'';}
+function cashflowProjectionQuery(mid){
+  // horizon_years nur bei Override; indexation=false = nominal.
   var ov = effectiveCashflowProjectionHorizon();
-  var params = [];
+  var params = [], mp = activeMandateParam(arguments.length ? mid : currentMandateId);
+  if (mp) params.push(mp);
   if (ov && ov > 0) params.push('horizon_years=' + ov);
   if (!cashflowIndexationOn) params.push('indexation=false');
   return params.length ? ('?' + params.join('&')) : '';
 }
 async function applyCashflowIndexation(on){
-  // Globaler Master-Schalter: Projektion im Backend neu berechnen (nicht kosmetisch)
-  // und alle Projektions-Charts/Tabellen re-rendern. Gilt fuer Einnahmen UND Ausgaben.
+  // Master-Schalter: Projektion im Backend neu rechnen, Charts/Tabellen neu zeichnen.
   cashflowIndexationOn = !!on;
   var cb = document.getElementById('cf-indexation-toggle');
   if (cb) cb.checked = cashflowIndexationOn;
@@ -9463,12 +9463,9 @@ async function applyIstHorizonOverride(yearsRaw){
     // AA-UX-NUMBERS-001: Tabellen-Endwerte am neuen Anzeige-Horizont lesen.
     if (strategyState && strategyState.allocation) renderAaProjectionEndValues(strategyState.allocation);
   } catch(e) { /* defensive */ }
-  // Effektiv-Label mit der NEU geladenen Projektion aktualisieren (bis Jahr / Jahre).
+  // Label + Horizont-Balken nachziehen, danach Live-Charts hart auf den Horizont kappen.
   updateHorizonEffectiveLabel();
-  // Den Horizont-Balken bei den SOLL/IST-Charts mitziehen (gleiche Override-Quelle).
   try{ syncAaHorizonControl(); }catch(e){}
-  // GARANTIE: nach allen Re-Renders die Live-Charts hart auf den Horizont kappen,
-  // damit die X-Achse dem Override IMMER folgt (auch falls ein Re-Render scheitert).
   try{ var _ovNow=loadIstHorizonOverride(); if(_ovNow&&_ovNow>0)_truncateProjectionChartsTo(_ovNow); }catch(e){}
 }
 

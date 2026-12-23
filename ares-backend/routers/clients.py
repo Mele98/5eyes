@@ -201,8 +201,8 @@ def life_expectancy_preview(
     mandate = None
     if mandate_id:
         mandate = get_mandate_for_user_or_404(mandate_id, db, current_user)
-        if client_id and mandate.client_id != client_id:
-            raise HTTPException(status_code=404, detail="Mandat nicht gefunden")
+        if client_id:
+            mandate = _projection_mandate(_get_client_or_404(client_id, db, current_user), db, mandate_id)
     elif client_id:
         mandate = _projection_mandate(_get_client_or_404(client_id, db, current_user), db)
     person = SimpleNamespace(
@@ -1515,10 +1515,17 @@ def cashflows_derived(
 def _projection_mandate(client: Client, db: Session, mandate_id: str | None = None) -> Mandate | None:
     """Mandat der Lebensende-Ableitung: das angefragte, sonst das juengste
     nicht geloeschte Mandat des Kunden. Gemeinsam fuer Cashflow-Projektion
-    und Stammdaten-Vorschau (H300-03: eine Horizontquelle)."""
+    und Stammdaten-Vorschau (H300-03: eine Horizontquelle).
+
+    H300-03 Nachtrag (Probelauf 3b): der Browser schickt die mandate_id des
+    aktiven Mandats; ein angefragtes Mandat, das nicht (mehr) zu diesem Kunden
+    gehoert, ist 404 statt still das juengste Mandat oder gar keines."""
     query = db.query(Mandate).filter(Mandate.client_id == client.id, Mandate.deleted_at.is_(None))
     if mandate_id:
-        query = query.filter(Mandate.id == mandate_id)
+        mandate = query.filter(Mandate.id == mandate_id).first()
+        if mandate is None:
+            raise HTTPException(status_code=404, detail="Mandat gehoert nicht zu diesem Kunden")
+        return mandate
     return query.order_by(Mandate.created_at.desc()).first()
 
 
