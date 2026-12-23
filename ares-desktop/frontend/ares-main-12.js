@@ -4004,12 +4004,7 @@ function btRender(data){
     }
   }
 
-  if(data.available_years && data.available_years.length){
-    var y0 = data.available_years[0], yN = data.available_years[data.available_years.length-1];
-    avail.textContent = 'Verfügbar: ' + y0 + '–' + yN + ' (' + data.available_years.length + ' Jahre)';
-  } else {
-    avail.textContent = 'Keine vollständigen Jahre gepflegt';
-  }
+  btAvailableRange(avail, data); // H-306 Rest 2 (backtest-view.js): Bereich + Schnellwahl
 
   // Phase 4: Sub-Asset-Block als data.benchmark rendern (gleiche Struktur).
   var modeSubEl = document.getElementById('bt-bm-mode-sub');

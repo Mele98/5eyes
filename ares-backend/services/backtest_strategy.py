@@ -268,6 +268,36 @@ def _format_years(years: Sequence[int]) -> str:
     return ", ".join(str(y) for y in years)
 
 
+def _period_outside_data(
+    start_year: int | None, end_year: int | None, available: Sequence[int], *, resolution: str,
+) -> BacktestBlocked | None:
+    """H-306 Rest 2: Ein gewaehlter Beginn vor dem Datenbeginn bzw. ein Ende
+    nach dem Datenende wird nie still gekuerzt («Seit 2000» bei Daten ab 2003
+    hiesse sonst 2003–2024 unter der Ueberschrift «Seit 2000»), sondern
+    typisiert abgelehnt, mit dem verfuegbaren Zeitraum."""
+    if not available:
+        return None
+    first, last = int(available[0]), int(available[-1])
+    too_early = start_year is not None and int(start_year) < first
+    too_late = end_year is not None and int(end_year) > last
+    if not (too_early or too_late):
+        return None
+    kind = "Tageskurse" if resolution == "daily" else "vollständige Jahresrenditen"
+    parts = []
+    if too_early:
+        parts.append(f"der Beginn {int(start_year)} liegt vor dem Datenbeginn {first}")
+    if too_late:
+        parts.append(f"das Ende {int(end_year)} liegt nach dem Datenende {last}")
+    return BacktestBlocked(
+        ReasonCode.BACKTEST_PERIOD_OUTSIDE_DATA,
+        f"Zeitraum nicht verfügbar: {' und '.join(parts)}. {kind[0].upper() + kind[1:]} "
+        f"liegen für {first}–{last} vor; der Backtest wird nicht still auf diesen Zeitraum "
+        "gekürzt. Bitte einen Zeitraum innerhalb der Daten wählen.",
+        extra={"requested_start_year": start_year, "requested_end_year": end_year,
+               "available_start_year": first, "available_end_year": last, "resolution": resolution},
+    )
+
+
 def _data_gap_blocked(missing: Sequence[int], first: int, last: int) -> BacktestBlocked:
     return BacktestBlocked(
         ReasonCode.BACKTEST_DATA_GAP,
@@ -1502,6 +1532,13 @@ def _run_strategy_backtest(
             # Basis, kein Renditejahr; 31.12.2014-31.12.2024 heisst «2015–2024»
             # wie im Jahresmodus (App, PDF und JSON lesen start_year/end_year).
             daily_years = sorted({d.year for d, _r in daily_series})
+            # H-306 Rest 2: nie still kuerzen, auch nicht im Tagesmodus.
+            outside = _period_outside_data(start_year, end_year, daily_years, resolution="daily")
+            if outside is not None:
+                return _blocked_result(
+                    mandate, outside, warnings=warnings, resolution_used="daily",
+                    reference_currency=ref, available_years=daily_years,
+                )
             # H-306 AUD-BT-05: Satz nur aus einer Liquiditaetsreihe in der Referenzwaehrung.
             rf_status = _risk_free_in_reference_currency(
                 [fx_meta.get("converted", {}).get("liquidity") or ref], ref,
@@ -1619,6 +1656,12 @@ def _run_strategy_backtest(
             "resolution_used": "annual",
         }
 
+    outside = _period_outside_data(start_year, end_year, available_years_all, resolution="annual")
+    if outside is not None:
+        return _blocked_result(
+            mandate, outside, warnings=warnings, resolution_used="annual", reference_currency=ref,
+            available_years=available_years_all,
+        )
     years_in_range = _years_in_range(matrix, start_year, end_year)
     if not years_in_range:
         return {

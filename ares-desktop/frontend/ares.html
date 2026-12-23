@@ -1799,8 +1799,8 @@ body{font-family:var(--f-s);}</style>
           <input class="fi" id="bt-end-year" type="number" placeholder="auto" style="font-size:12px;padding:4px 6px;width:100%">
         </div>
         <div style="display:flex;gap:4px;margin-top:6px;flex-wrap:wrap">
-          <button class="btn" type="button" style="font-size:12px;padding:2px 6px" x-click="btSetHorizonPreset('2000')" title="Dotcom-Crash + nach 2000er-Boom">Seit 2000</button>
-          <button class="btn" type="button" style="font-size:12px;padding:2px 6px" x-click="btSetHorizonPreset('2008')" title="Globale Finanzkrise + Recovery">Seit 2008</button>
+          <button class="btn" type="button" style="font-size:12px;padding:2px 6px" x-click="btSetHorizonPreset('2000')" data-bt-preset="2000" disabled>Seit 2000</button>
+          <button class="btn" type="button" style="font-size:12px;padding:2px 6px" x-click="btSetHorizonPreset('2008')" data-bt-preset="2008" disabled>Seit 2008</button>
           <button class="btn" type="button" style="font-size:12px;padding:2px 6px" x-click="btSetHorizonPreset('max')" title="Max verfügbarer Zeitraum">Maximum</button>
         </div>
         <div id="bt-available-range" style="font-size:12px;color:var(--n5);margin-top:6px"></div>
