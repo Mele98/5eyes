@@ -341,6 +341,8 @@ def _init_result_dict(mandate: Mandate) -> dict:
         # H-306 AUD-DC-03: drei Groessen, eine Definition je Etikett (siehe
         # _wealth_basis). Leer, solange keine Soll-Allokation geladen ist.
         "vermoegensbasis": {},
+        # H-306 AUD-DC-09: Kundenhinweis bei "unvollstaendig", sonst None.
+        "ist_bewertung_hinweis": None,
         "warnings": [],
     }
 
@@ -405,6 +407,20 @@ def _wealth_basis(ta, positions_with_products, result: dict) -> dict:
         "depotwert_ist_rappen": (result.get("total_advisory_wealth_rappen")
                                  if result.get("ist_bewertung_status") == IST_STATUS_COMPLETE else None),
     }
+
+
+def _incomplete_valuation_note(result: dict, mandate, valued_rappen: int) -> str:
+    """H-306 AUD-DC-09: Kundenhinweis statt "IST aus Zielbetraegen" -- das
+    Depot ist erfasst, aber nicht jeder Titel hat einen belegten Wert."""
+    currency = str(getattr(mandate, "base_currency", None) or "CHF").upper()
+    francs, rappen = divmod(max(0, int(valued_rappen or 0)), 100)
+    amount = f"{francs:,}".replace(",", "'") + (f".{rappen:02d}" if rappen else "")
+    count = int(result.get("fremdbestand_nicht_bewertbar") or 0)
+    return (
+        f"Depot nicht vollständig bewertet: {count} Titel ohne belegten Wert, bewerteter "
+        f"Teilbestand {currency} {amount}. Quoten, Abweichungen und Konzentration sind erst "
+        "mit vollständiger Bewertung beurteilbar."
+    )
 
 
 def _known_ter(product) -> int | None:
@@ -1029,6 +1045,7 @@ def compute_depot_check(
             result["warnings"].append(unvalued_message(external_items))
             result["total_advisory_wealth_rappen"] = None  # H-306 AUD-DC-09: kein Depotwert
             result["ist_bewertung_status"] = IST_STATUS_INCOMPLETE
+            result["ist_bewertung_hinweis"] = _incomplete_valuation_note(result, mandate, 0)
             return result
         result["warnings"].append("Kein Beratungsvermögen erfasst. Bitte WealthPositions oder RecommendationRun anlegen.")
         return result
@@ -1366,6 +1383,7 @@ def compute_depot_check(
     result["bewerteter_teilbestand_rappen"] = total_rappen
     if result.get("fremdbestand_nicht_bewertbar"):
         _withhold_partial_ist(result)
+        result["ist_bewertung_hinweis"] = _incomplete_valuation_note(result, mandate, total_rappen)
     elif result.get("ist_basiert_auf_soll") or result.get("ist_teilweise_abgeleitet"):
         result["ist_bewertung_status"] = IST_STATUS_DERIVED
     else:

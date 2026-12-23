@@ -439,3 +439,18 @@ def test_handoff_trade_list_depot_a_matches_the_oracle(session_factory):
         assert t["rebalance_action_code"] == "REVIEW" and t["instruction_kind"] == "rebalancing_recommendation"
     cash_rows = [t for t in trades if t["holding_origin"] == "advisory_cash"]
     assert cash_rows and sum(t["target_amount_rappen"] for t in cash_rows) == pytest.approx(reserve, abs=len(rp))
+
+
+# ------------------------------------------------------------------ AUD-DC-09 (Hinweis)
+def test_aud_dc_09_report_names_the_incomplete_valuation(session_factory):
+    from routers.allocation import get_advisory_report
+
+    with session_factory() as s:
+        m, adv = _foundation(s)
+        _add_holdings(s, m, {"Aktien Schweiz": 1_000_000})
+        _put_external(s, m, adv, [{"label": "Titel ohne Wert", "asset_class": "Aktien", "currency": "CHF"}])
+        rep = get_advisory_report(m.id, db=s, current_user=adv)
+    note = rep["risikowaehrungen"]["erklaerung"]
+    assert note.startswith("Depot nicht vollständig bewertet: 1 Titel ohne belegten Wert")
+    assert "bewerteter Teilbestand CHF 100'000." in note
+    assert rep["branchen"]["analyse"] == note

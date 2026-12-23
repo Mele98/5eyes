@@ -2582,7 +2582,7 @@ def _build_risikowaehrungen(
         # KN4-B / E2E4-04: ein (teilweise) aus Zielbetraegen abgeleitetes IST wird
         # nie als "IST" gedruckt -- nur SOLL und der Hinweis.
         _hide_derived_ist(items)
-    default_erkl = _DERIVED_IST_NOTE if ist_basiert_auf_soll else _default_erklaerung_waehrungen(items)
+    default_erkl = _hidden_ist_note(dc) if ist_basiert_auf_soll else _default_erklaerung_waehrungen(items)
     erklaerung = _override_or_default(
         getattr(notes, "waehrungen_erklaerung", None) if notes is not None else None,
         default_erkl,
@@ -2604,6 +2604,15 @@ _DERIVED_IST_NOTE = (
     "Der IST-Vergleich ist nicht beurteilbar: Der Bestand je Titel der Empfehlung "
     "ist nicht vollständig erfasst."
 )
+
+
+def _hidden_ist_note(dc: dict[str, Any]) -> str:
+    """H-306 AUD-DC-09: ausgeblendetes IST hat zwei Gruende -- (teilweise) aus
+    Zielbetraegen abgeleitet (_DERIVED_IST_NOTE) oder ein erfasstes Depot mit
+    nicht bewertbaren Titeln (eigener Hinweis des Depotchecks mit Teilbestand)."""
+    if dc.get("ist_bewertung_status") == "unvollstaendig" and dc.get("ist_bewertung_hinweis"):
+        return str(dc["ist_bewertung_hinweis"])
+    return _DERIVED_IST_NOTE
 
 
 def _hide_derived_ist(items: list[dict[str, Any]]) -> None:
@@ -2712,7 +2721,7 @@ def _build_branchen(
         # KN4-B / E2E4-04: ein (teilweise) aus Zielbetraegen abgeleitetes IST wird
         # nie als "IST" gedruckt -- nur SOLL und der Hinweis.
         _hide_derived_ist(items)
-    default_analyse = _DERIVED_IST_NOTE if ist_basiert_auf_soll else _default_analyse_branchen(items)
+    default_analyse = _hidden_ist_note(dc) if ist_basiert_auf_soll else _default_analyse_branchen(items)
     analyse = _override_or_default(
         getattr(notes, "branchen_analyse", None) if notes is not None else None,
         default_analyse,
