@@ -46,6 +46,7 @@ from models.profiling import RiskAssessment, RiskAssessmentAnswer
 from models.users import User
 from services.backtest_ab import run_ab_backtest, BUCKETS
 from services.portfolio_engine import ensure_runtime_reference_data
+from tests.stress_fx_helpers import seed_flat_stress_fx  # noqa: E402  (H-306 Rest 1)
 
 
 def _now() -> str:
@@ -194,6 +195,7 @@ def test_run_ab_backtest_returns_full_diff_structure(session_factory):
     policy_b_id = _create_alt_policy(session_factory, base, weight_shift_bps=1000)
 
     with session_factory() as s:
+        seed_flat_stress_fx(s)  # H-306 Rest 1: Kurse des Stresszeitraums
         mandate = s.query(Mandate).filter(Mandate.id == mid).first()
         result = run_ab_backtest(s, mandate, policy_a_id, policy_b_id)
 
@@ -328,8 +330,9 @@ def test_run_ab_backtest_does_not_create_target_allocation(session_factory):
 
 def test_compute_stress_for_weights_matches_existing_engine():
     from services.backtest_stress import compute_stress_for_weights
+    from tests.stress_fx_helpers import IDENTITY_FX
     weights = {"equities": 6000, "bonds": 3000, "real_estate": 500, "alternatives": 0, "liquidity": 500}
-    scenarios = compute_stress_for_weights(weights)
+    scenarios = compute_stress_for_weights(weights, IDENTITY_FX)
     assert len(scenarios) == 5
     # Sanity: Dotcom + GFC -> negativ, Covid -> leicht positiv (durch Erholung)
     by_id = {s["id"]: s for s in scenarios}
@@ -352,9 +355,10 @@ def test_compute_stress_for_weights_matches_existing_engine():
 
 def test_covid_2020_scenario_no_longer_masks_the_actual_drawdown():
     from services.backtest_stress import compute_stress_for_weights
+    from tests.stress_fx_helpers import IDENTITY_FX
     # 100% Aktien -- reinste Form, um die Crash-Phase sichtbar zu machen.
     weights = {"equities": 10000, "bonds": 0, "real_estate": 0, "alternatives": 0, "liquidity": 0}
-    scenarios = compute_stress_for_weights(weights)
+    scenarios = compute_stress_for_weights(weights, IDENTITY_FX)
     covid = next(s for s in scenarios if s["id"] == "covid_2020")
     # Vor dem Fix: max_drawdown_bps == 0 (der Netto-Jahres-Eintrag war
     # positiv, also nie unter dem Ausgangs-Peak von 1.0).
@@ -371,6 +375,7 @@ def test_covid_2020_scenario_preserves_original_full_year_net_outcome():
     zu verifizierende) Jahresend-Nettoergebnis NICHT veraendern -- nur der
     zuvor unsichtbare Tiefpunkt innerhalb des Jahres wird jetzt erfasst."""
     from services.backtest_stress import compute_stress_for_weights
+    from tests.stress_fx_helpers import IDENTITY_FX
     cases = [
         ({"equities": 10000, "bonds": 0, "real_estate": 0, "alternatives": 0, "liquidity": 0}, 1500),
         ({"equities": 0, "bonds": 10000, "real_estate": 0, "alternatives": 0, "liquidity": 0}, 750),
@@ -379,6 +384,6 @@ def test_covid_2020_scenario_preserves_original_full_year_net_outcome():
         ({"equities": 0, "bonds": 0, "real_estate": 0, "alternatives": 0, "liquidity": 10000}, -10),
     ]
     for weights, expected_bps in cases:
-        scenarios = compute_stress_for_weights(weights)
+        scenarios = compute_stress_for_weights(weights, IDENTITY_FX)
         covid = next(s for s in scenarios if s["id"] == "covid_2020")
         assert covid["cumulative_return_bps"] == expected_bps, (weights, covid)

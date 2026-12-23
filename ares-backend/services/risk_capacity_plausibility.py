@@ -885,16 +885,15 @@ def strategy_reasoning_lines(result: dict | None) -> list[str]:
 
 
 def attach_to_strategy_payload(payload: dict, result: dict | None) -> dict:
-    """Haengt das Pruefergebnis an eine Strategie-Antwort (Reasoning + Feld)."""
+    """Haengt das Pruefergebnis als Datenfeld an eine Strategie-Antwort.
+
+    H9 (Owner-Vorgabe 2026-11-08): Die Angaben des Kunden zur Risikofaehigkeit
+    werden respektiert; die Plausibilitaet verantwortet der Berater. Die
+    Pruefung bleibt intern (Feld, Evidenz-Snapshot, Audit), erscheint aber
+    nicht mehr im Reasoning der Strategie (kundensichtbar in der Maske).
+    ``strategy_reasoning_lines`` bleibt fuer Audit/Analyse erhalten.
+    """
     payload["risk_capacity_plausibility"] = result
-    lines = strategy_reasoning_lines(result)
-    if lines:
-        reasoning = [
-            line for line in list(payload.get("reasoning") or []) if line not in lines
-        ]
-        # Zusammenfassung zuoberst (UI zeigt nur die ersten Reasoning-Punkte),
-        # Einzelbefunde am Ende.
-        payload["reasoning"] = [lines[0]] + reasoning + lines[1:]
     return payload
 
 
@@ -1080,7 +1079,7 @@ def load_recorded_financials(db, mandate, *, today: date | None = None) -> Recor
     """
     from models.wealth import Cashflow, Goal, WealthPosition
     from services.currency.fx_rates import FXRateSource
-    from services.wealth_cashflows import derive_wealth_cashflows
+    from services.wealth_cashflows import adjusted_derived_ids, derive_wealth_cashflows
     from services.wealth_position_semantics import (
         canonical_position_type,
         is_direct_real_estate_position,
@@ -1090,7 +1089,7 @@ def load_recorded_financials(db, mandate, *, today: date | None = None) -> Recor
     from services.cashflow_timeline import normalize_frequency, normalize_nature
 
     today = today or date.today()
-    fx_source = FXRateSource.from_db_for_model(db)
+    fx_source = FXRateSource.from_db_strict_for_model(db, tenant_id=getattr(mandate, "tenant_id", None))  # CCX-P3-FX N-909-01
     base_currency = str(getattr(mandate, "base_currency", "CHF") or "CHF")
 
     positions = [
@@ -1129,7 +1128,11 @@ def load_recorded_financials(db, mandate, *, today: date | None = None) -> Recor
         if int(getattr(cf, "is_active", 1) or 0) == 1
         and _included(cf)
     ]
-    cashflows = list(cashflows) + list(derive_wealth_cashflows(positions))
+    # H-299 P3: uebernommene Posten zaehlen als Zeile, nicht zusaetzlich
+    # abgeleitet (auch ausgeschlossene; cashflow_rows enthaelt sie).
+    cashflows = list(cashflows) + list(derive_wealth_cashflows(
+        positions, adjusted_ids=adjusted_derived_ids(cashflow_rows),
+    ))
     window_end_obl = _add_months(today, int(THRESHOLDS["obligation_forward_window_months"]))
     segments = _forward_segments(today, window_end_obl)
     segment_expense = [0.0] * len(segments)
