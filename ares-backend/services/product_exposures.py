@@ -7,9 +7,9 @@ sofort sinnvoll auswertbar, ohne dass der Berater jede einzelne Position
 manuell taggen muss.
 
 Werte basieren auf:
-- MSCI ACWI Country-Gewichtung (Stand 2025)
-- GICS-Sektoren-Gewichtung in den grossen ETF-Universen
-- SARON/Euribor/Treasury-Currency-Splits
+- Laendergewichtung eines globalen Aktien-Referenzindex (Stand 2025)
+- Sektorgewichtung in den grossen ETF-Universen
+- Waehrungsaufteilung der Geldmarkt-/Obligationen-Referenzsaetze
 
 Berater kann Defaults via PUT /admin/products/{id} ueberschreiben — dann
 greifen die explizit gepflegten JSON-Strings statt der Proxys.
@@ -80,10 +80,12 @@ _COUNTRY_PROXIES_BY_SUB_CLASS: dict[str, dict[str, int]] = {
 }
 
 
-# ===== SECTOR EXPOSURE (GICS, bps) =====
-# Quelle: MSCI ACWI / MSCI World Sektor-Gewichtungen 2025
+# ===== SECTOR EXPOSURE (Wirtschaftssektoren, bps) =====
+# Quelle: Sektorgewichtungen globaler Aktien-Referenzindizes 2025.
+# Schluessel bleiben englisch (Produktdaten); Anzeige deutsch ueber
+# core.customer_terms.sector_label (H-306 rest2).
 _SECTOR_PROXIES_BY_SUB_CLASS: dict[str, dict[str, int]] = {
-    # Aktien Global / Diversifiziert (MSCI ACWI nahe Verteilung)
+    # Aktien Global / Diversifiziert (nahe der Verteilung eines globalen Referenzindex)
     "Aktien Global": {
         "Information Technology": 2400, "Financials": 1600, "Health Care": 1100,
         "Consumer Discretionary": 1100, "Industrials": 1000, "Communication Services": 800,
@@ -91,7 +93,7 @@ _SECTOR_PROXIES_BY_SUB_CLASS: dict[str, dict[str, int]] = {
         "Utilities": 300, "Real Estate": 240,
     },
     "Aktien Schweiz": {
-        # SPI ~ 30% Healthcare, 25% Cons.Staples (Nestle), 18% Financials
+        # Schweizer Gesamtmarkt ~ 30% Health Care, 25% Consumer Staples, 18% Financials
         "Health Care": 3000, "Consumer Staples": 2500, "Financials": 1800,
         "Industrials": 800, "Materials": 600, "Information Technology": 400,
         "Real Estate": 300, "Consumer Discretionary": 300, "Communication Services": 200,
@@ -116,7 +118,7 @@ _SECTOR_PROXIES_BY_SUB_CLASS: dict[str, dict[str, int]] = {
     "Thema Alkohol": {"Consumer Staples": 10000},
     "Thema Gluecksspiel": {"Consumer Discretionary": 10000},
     "Thema Kernenergie": {"Utilities": 5000, "Energy": 3000, "Industrials": 2000},
-    # Bonds (kein GICS-Sektor — wir markieren als "Bonds")
+    # Bonds (kein Wirtschaftssektor — wir markieren als "Bonds")
     "Obligationen CHF IG": {"Bonds Govt+Corp IG": 10000},
     "Obligationen Global Hedged": {"Bonds Govt+Corp IG": 10000},
     "Obligationen High Yield": {"Bonds High Yield": 10000},

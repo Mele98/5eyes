@@ -23,6 +23,7 @@ Alle Bezeichnungen sind Ares-eigen.
 Bezug: docs/planning/2026-05-24-sprint-u-p21-advisory-report-backend.md
 """
 from __future__ import annotations
+from core.customer_terms import sector_label  # H-306 rest2: deutsche Sektornamen
 from core.goal_metric_contract import (
     GOAL_STATUS_NOT_ASSESSABLE,
     canonical_goal_rows,
@@ -1711,7 +1712,7 @@ def _build_pruefpunkte() -> dict[str, Any]:
                 "key": "branchenrisiken",
                 "title": "Branchenrisiken",
                 "beschreibung": (
-                    "Verteilung der Aktien-Allokation über GICS-Sektoren. "
+                    "Verteilung der Aktien-Allokation über die Wirtschaftssektoren. "
                     "Übergewichtungen in einzelnen Sektoren werden "
                     "im Kontext der Anlagestrategie eingeordnet."
                 ),
@@ -2416,9 +2417,9 @@ _EM_FX_CODES: frozenset[str] = frozenset({
     "ARS", "PHP", "MYR", "THB", "PLN", "HUF", "CZK", "TWD", "KRW", "CLP",
 })
 
-# Stabile Reihenfolge der GICS-Sektoren für Sektion 10 (10 + 1 institutionelle
-# Hand-Kategorie für Alternative-Sektoren ausserhalb GICS).
-_GICS_SECTOR_ORDER: tuple[str, ...] = (
+# Stabile Reihenfolge der Wirtschaftssektoren (Schluessel der Produktdaten) fuer
+# Sektion 10, plus Sammelkategorie fuer Schluessel ausserhalb dieser Liste.
+_SECTOR_ORDER: tuple[str, ...] = (
     "Information Technology",
     "Financials",
     "Industrials",
@@ -2625,8 +2626,9 @@ def _build_branchen(
     equity_sector_context: dict[str, Any] | None = None,
     ist_basiert_auf_soll: bool = False,
 ) -> dict[str, Any]:
-    """Sektion 10 — Diversifikation Branchen. GICS-Reihenfolge + Hand-
-    Kategorie für nicht-GICS-Sektoren ("Andere/Alternativen").
+    """Sektion 10 — Diversifikation Branchen. Feste Sektor-Reihenfolge +
+    Sammelkategorie «Übrige» für Schlüssel ausserhalb der Liste; Anzeigenamen
+    deutsch über core.customer_terms.sector_label (H-306 rest2).
 
     Sprint U-P28 PR B: `notes.branchen_analyse` überschreibt die Auto-
     Sektor-Drift-Analyse falls vom Berater gepflegt.
@@ -2641,17 +2643,17 @@ def _build_branchen(
         anteil_aktien_bps = int(equity_sector_context.get("anteil_aktien_bps", 0) or 0)
     items: list[dict[str, Any]] = []
     covered_keys: set[str] = set()
-    for sector in _GICS_SECTOR_ORDER:
+    for sector in _SECTOR_ORDER:
         i = int(ist_raw.get(sector, 0) or 0)
         s = int(soll_raw.get(sector, 0) or 0)
         covered_keys.add(sector)
         items.append({
-            "label": sector,
+            "label": sector_label(sector),
             "ist_bps": i,
             "soll_bps": s,
             "drift_bps": i - s,
         })
-    # Restliche, nicht-GICS-Sektoren in einer Sammel-Kategorie
+    # Restliche Sektoren (ausserhalb der festen Liste) in einer Sammel-Kategorie
     other_ist = sum(
         int(v or 0) for k, v in ist_raw.items() if k not in covered_keys
     )

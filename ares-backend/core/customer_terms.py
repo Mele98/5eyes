@@ -632,3 +632,53 @@ DRAWDOWN_LABEL_DAILY = "Max. Drawdown (Tageswerte)"
 def drawdown_label(resolution_used) -> str:
     """Bezeichnung des maximalen Drawdowns je Aufloesung des Pfads."""
     return DRAWDOWN_LABEL_DAILY if resolution_used == "daily" else DRAWDOWN_LABEL_ANNUAL
+
+
+# H-306 rest2 Punkt 5: Sektorschluessel der Produktdaten (englisch, Daten
+# bleiben unveraendert) -> deutsche Anzeigenamen fuer App, PDF und Reporting.
+# Eine Zuordnung fuer alle Kanaele; ein unbekannter Schluessel wird sichtbar
+# als «nicht zugeordnet: <Schluessel>» ausgewiesen, nie still uebersetzt oder
+# verschluckt.
+SECTOR_DISPLAY_LABELS: dict[str, str] = {
+    "Information Technology": "Informationstechnologie",
+    "Financials": "Finanzwesen",
+    "Industrials": "Industrie",
+    "Health Care": "Gesundheitswesen",
+    "Consumer Discretionary": "Zyklische Konsumgüter",
+    "Consumer Staples": "Basiskonsumgüter",
+    "Energy": "Energie",
+    "Utilities": "Versorger",
+    "Materials": "Grundstoffe",
+    "Real Estate": "Immobilien",
+    "Communication Services": "Kommunikationsdienste",
+    "Bonds Govt+Corp IG": "Obligationen Staaten und Unternehmen (Investment Grade)",
+    "Bonds High Yield": "Hochzinsobligationen",
+    "Bonds Emerging Markets": "Obligationen Schwellenländer",
+    "Commodities": "Rohstoffe",
+    "Alternatives": "Alternative Anlagen",
+    "Private Equity": "Private Equity",
+    "Digital Assets": "Digitale Vermögenswerte",
+    "Cash & Equivalents": "Liquidität und Geldmarkt",
+}
+SECTOR_UNMAPPED_PREFIX = "nicht zugeordnet: "
+
+
+def sector_label(key) -> str:
+    """Deutscher Anzeigename eines Sektorschluessels der Produktdaten."""
+    text = str(key)
+    return SECTOR_DISPLAY_LABELS.get(text) or f"{SECTOR_UNMAPPED_PREFIX}{text}"
+
+
+def sector_labels(*exposures) -> dict[str, str]:
+    """``{Schluessel: Anzeigename}`` fuer alle Schluessel der Expositionen."""
+    keys = {str(k) for exposure in exposures for k in (exposure or {})}
+    return {key: sector_label(key) for key in sorted(keys)}
+
+
+def sector_display_map(exposure) -> dict[str, int]:
+    """Exposition mit Anzeigenamen als Schluessel (Werte summiert)."""
+    out: dict[str, int] = {}
+    for key, value in (exposure or {}).items():
+        label = sector_label(key)
+        out[label] = out.get(label, 0) + int(value or 0)
+    return out

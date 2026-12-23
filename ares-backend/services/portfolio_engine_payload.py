@@ -948,7 +948,7 @@ SCREENING_TILT_MODES = frozenset({"exclude", "underweight"})
 THEME_TILT_ALLOW = "allow"
 
 # ESG-PREMIUM-CRITERIA-001, Stufe 3b: Look-through NUR fuer Fossile Energie.
-# Fossile Energie ist (naeherungsweise) ein ganzer GICS-Sektor ("Energy",
+# Fossile Energie ist (naeherungsweise) ein ganzer Wirtschaftssektor ("Energy",
 # Schluesselschreibweise wie in services/product_exposures.py und in
 # Product.sector_exposure_json). Tabak, Alkohol, Gluecksspiel, Verteidigung
 # und Kernenergie sind Sub-Industrien innerhalb breiterer Sektoren (Consumer
@@ -1120,7 +1120,7 @@ def parse_theme_tags(raw) -> frozenset[str]:
 
 
 def _maintained_energy_share_bps(product) -> int | None:
-    """Gepflegter GICS-'Energy'-Anteil aus Product.sector_exposure_json, None
+    """Gepflegter Sektoranteil 'Energy' aus Product.sector_exposure_json, None
     wenn keine (gueltigen) Sektordaten gepflegt sind. Bewusst KEIN Proxy."""
     raw = getattr(product, "sector_exposure_json", None)
     if not raw:
@@ -1146,7 +1146,7 @@ def product_theme_keys(product) -> frozenset[str]:
 
     1. eigene Sub-Anlageklasse "Thema X" (nicht der angefragte Slot),
     2. Katalogfeld theme_tags,
-    3. Look-through Fossile Energie: gepflegter GICS-Sektoranteil "Energy"
+    3. Look-through Fossile Energie: gepflegter Sektoranteil "Energy"
        > FOSSIL_LOOK_THROUGH_THRESHOLD_BPS.
     """
     keys = set(parse_theme_tags(getattr(product, "theme_tags", None)))
@@ -1320,7 +1320,7 @@ def theme_look_through_disclosure(theme_keys) -> str:
     if "fossil" in keys:
         parts.append(
             "Fossile Energie: Themenprodukte sowie Fonds mit Energie-Sektoranteil > 10 % "
-            "(GICS 'Energy' gemäss gepflegter Sektor-Aufschlüsselung) ausgeschlossen "
+            "(Sektor «Energie» gemäss gepflegter Sektor-Aufschlüsselung) ausgeschlossen "
             "(Look-through); Produkte ohne gepflegte Sektordaten werden nicht durchleuchtet."
         )
     others = [THEME_DISPLAY_NAMES[key] for key in keys if key != "fossil"]

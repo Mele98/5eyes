@@ -154,7 +154,9 @@ class WealthPositionCreate(BaseModel):
     pension_maturity_value_rappen: Optional[int] = Field(default=None, ge=0, le=10_000_000_000_000)
     pension_maturity_date: Optional[str] = None
     # Kapitalbezugssteuer aus dem kantonalen Steuerrechner (Betrag hat Vorrang
-    # vor Satz); beides leer = defensiver Default 10 % (3a/FZ/BVG).
+    # vor Satz); beides leer = nicht beruecksichtigt (kein Abzug, Quelle
+    # "nicht_beruecksichtigt" ausgewiesen; H301-01: Steuern nur aus
+    # Kundeneingaben, kein Default -- portfolio_engine_pension_positions).
     pension_lumpsum_tax_rappen: Optional[int] = Field(default=None, ge=0, le=10_000_000_000_000)
     pension_lumpsum_tax_bps: Optional[int] = Field(default=None, ge=0, le=5000)
     # Hypothek
@@ -414,7 +416,9 @@ class WealthPositionUpdate(BaseModel):
     pension_maturity_value_rappen: Optional[int] = Field(default=None, ge=0, le=10_000_000_000_000)
     pension_maturity_date: Optional[str] = None
     # Kapitalbezugssteuer aus dem kantonalen Steuerrechner (Betrag hat Vorrang
-    # vor Satz); beides leer = defensiver Default 10 % (3a/FZ/BVG).
+    # vor Satz); beides leer = nicht beruecksichtigt (kein Abzug, Quelle
+    # "nicht_beruecksichtigt" ausgewiesen; H301-01: Steuern nur aus
+    # Kundeneingaben, kein Default -- portfolio_engine_pension_positions).
     pension_lumpsum_tax_rappen: Optional[int] = Field(default=None, ge=0, le=10_000_000_000_000)
     pension_lumpsum_tax_bps: Optional[int] = Field(default=None, ge=0, le=5000)
     mortgage_bank: Optional[str] = None

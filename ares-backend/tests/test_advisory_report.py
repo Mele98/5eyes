@@ -1198,10 +1198,10 @@ def test_branchen_returns_11_gics_sectors_in_stable_order(session_factory):
         report = compute_advisory_report(s, mandate, advisor=advisor)
     br = report["branchen"]
     labels = [it["label"] for it in br["items"]]
-    # Mind. 11 GICS-Sektoren, in stabiler Reihenfolge
-    assert labels[0] == "Information Technology"
-    assert labels[1] == "Financials"
-    assert "Real Estate" in labels
+    # Mind. 11 Sektoren, in stabiler Reihenfolge (H-306 rest2: deutsche Anzeigenamen)
+    assert labels[0] == "Informationstechnologie"
+    assert labels[1] == "Finanzwesen"
+    assert "Immobilien" in labels
     # Ohne Daten: keine "Übrige"-Kategorie (suppressed wenn 0)
     assert "Übrige" not in labels
 
@@ -1235,8 +1235,8 @@ def test_branchen_only_aggregates_equity_positions(session_factory):
         report = compute_advisory_report(s, mandate, advisor=advisor)
 
     br = report["branchen"]
-    it = next(item for item in br["items"] if item["label"] == "Information Technology")
-    financials = next(item for item in br["items"] if item["label"] == "Financials")
+    it = next(item for item in br["items"] if item["label"] == "Informationstechnologie")
+    financials = next(item for item in br["items"] if item["label"] == "Finanzwesen")
     assert br["anteil_aktien_bps"] == 1000
     assert "10.0%" in br["hinweis"]
     assert it["ist_bps"] == 10000

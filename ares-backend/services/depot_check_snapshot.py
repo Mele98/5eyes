@@ -33,6 +33,7 @@ from sqlalchemy.orm import Session
 from models.allocation import TargetAllocation
 from models.mandates import Mandate
 from models.snapshots import DepotSnapshot
+from core.customer_terms import sector_labels
 from services.depot_check import _select_latest_run, compute_depot_check, has_external_holdings
 from services.holdings_valuation import (
     ValuationError,
@@ -277,6 +278,10 @@ def public_depot_check_payload(analysis: dict) -> dict:
     """JSON-Antwort: gespeichertes Ergebnis plus Snapshot-Identitaet und
     (ab Version 2) die gebundenen Kosten-/Benchmark-/Stress-Inputs."""
     payload = {**analysis["result"], **{key: analysis[key] for key in _IDENTITY_KEYS}}
+    # H-306 rest2: deutsche Anzeigenamen der Sektorschluessel (nur Antwort,
+    # nicht im gebundenen Ergebnis; unbekannte Schluessel «nicht zugeordnet: …»).
+    payload["sector_labels"] = sector_labels(
+        payload.get("sector_exposure_bps"), payload.get("soll_sector_exposure_bps"))
     if "inputs" in analysis:
         payload["inputs"] = analysis["inputs"]
     return payload

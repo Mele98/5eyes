@@ -3261,7 +3261,7 @@ async function openDepotCheck(){
 function dcRender(data, stress){
   dcRenderBucketDrift(data.buckets || {}, data);
   dcRenderExposureList('dc-country-list', data.country_exposure_bps || {});
-  dcRenderExposureList('dc-sector-list', data.sector_exposure_bps || {});
+  dcRenderExposureList('dc-sector-list', data.sector_exposure_bps || {}, data.sector_labels);
   dcRenderExposureList('dc-currency-list', data.currency_exposure_bps || {});
   // HHI-Anzeigen
   var hhi = data.concentration_hhi || {};
@@ -3307,10 +3307,8 @@ function dcRenderBucketDrift(buckets, data){
     + '<thead><tr style="background:var(--bg2)"><th style="padding:5px;text-align:left;border:1px solid var(--b1)">Bucket</th><th style="padding:5px;text-align:right;border:1px solid var(--b1)">IST</th><th style="padding:5px;text-align:right;border:1px solid var(--b1)">SOLL</th><th style="padding:5px;text-align:right;border:1px solid var(--b1)">Drift</th><th style="padding:5px;text-align:left;border:1px solid var(--b1)">Toleranzband</th><th style="padding:5px;text-align:center;border:1px solid var(--b1)">Status</th></tr></thead><tbody>';
   ['equities','bonds','real_estate','alternatives','liquidity'].forEach(function(key){
     var b = buckets[key] || {};
-    var ist = (b.ist_bps || 0)/100;
-    var soll = (b.soll_bps || 0)/100;
-    var drift = (b.drift_bps || 0)/100;
-    var bandText = (b.band_min_bps != null && b.band_max_bps != null) ? fmtPct(b.band_min_bps, 1) + ' – ' + fmtPct(b.band_max_bps, 1) : '—';
+    var ist = (b.ist_bps || 0)/100, soll = (b.soll_bps || 0)/100, drift = (b.drift_bps || 0)/100;
+    var bandText = b.band_fixed_label ? escapeHtml(b.band_fixed_label) + ' ' + fmtPct(b.band_min_bps, 1) : (b.band_min_bps != null && b.band_max_bps != null) ? fmtPct(b.band_min_bps, 1) + ' – ' + fmtPct(b.band_max_bps, 1) : '—';
     var statusBadge;
     if(b.in_band === true) statusBadge = '<span style="color:var(--pos)">✓ im Band</span>';
     else if(b.in_band === false) statusBadge = '<span style="color:var(--neg);font-weight:600">✗ ausserhalb</span>';
@@ -3329,7 +3327,7 @@ function dcRenderBucketDrift(buckets, data){
   document.getElementById('dc-bucket-drift').innerHTML = html;
 }
 
-function dcRenderExposureList(elId, expBps){
+function dcRenderExposureList(elId, expBps, labels){
   var entries = Object.entries(expBps || {}).filter(function(kv){ return kv[1] > 0; });
   entries.sort(function(a,b){ return b[1] - a[1]; });
   var el = document.getElementById(elId);
@@ -3342,7 +3340,7 @@ function dcRenderExposureList(elId, expBps){
     var pct = fmtPct(kv[1], 1), width = Math.max(0, Math.min(100, Number(kv[1]) / 100));
     var color = DC_GENERIC_COLORS[idx % DC_GENERIC_COLORS.length];
     return '<div style="display:flex;justify-content:space-between;align-items:center;padding:2px 0">'
-      + '<div style="display:flex;align-items:center;gap:6px"><span style="display:inline-block;width:8px;height:8px;background:'+color+';border-radius:50%"></span>' + escapeHtml(kv[0]) + '</div>'
+      + '<div style="display:flex;align-items:center;gap:6px"><span style="display:inline-block;width:8px;height:8px;background:'+color+';border-radius:50%"></span>' + escapeHtml((labels && labels[kv[0]]) || kv[0]) + '</div>'
       + '<div style="font-weight:600">' + pct + '</div>'
       + '</div>'
       + '<div style="height:3px;background:var(--bg2);border-radius:2px;overflow:hidden;margin-bottom:4px"><div style="width:'+width+'%;background:'+color+';height:100%"></div></div>';
@@ -5070,7 +5068,7 @@ async function adminUpdateStatus(quiet) {
 // entfernt — waren Duplikate von adminCheckUpdates()/adminInstallUpdate()
 // (Set A, event-getrieben via applyUpdateState). Diagnose bleibt via
 // adminUpdateStatus() ("Details"-Button).
-// ─────────────────────────────────────────────────────────────────────
+// ---
 
 
 
