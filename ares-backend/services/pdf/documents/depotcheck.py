@@ -37,7 +37,7 @@ from services.pdf.components.single_report_disclaimer import (
 from services.pdf.components.stress_table import make_stress_table
 from services.pdf.components.wealth_chart import make_wealth_chart
 from services.pdf.styles import FONT_BOLD, FONT_DEFAULT, make_paragraph_styles
-from core.presentation_rounding import format_bps_as_pct
+from core.presentation_rounding import format_amount_minor, format_bps_as_pct
 from core.external_holdings_rule import recommendation_zero_message
 
 
@@ -597,4 +597,6 @@ def _allocation_story(allocation_bps, profile: str | None) -> str:
 
 
 def _format_amount(rappen: int, currency: str) -> str:
-    return format_amount_text(rappen, currency)
+    if 0 < abs(int(rappen or 0)) < 100:
+        return format_amount_text(rappen, currency)
+    return format_amount_minor(int(rappen or 0), currency or "CHF")

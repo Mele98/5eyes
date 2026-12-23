@@ -343,11 +343,11 @@ def test_dc12_customer_texts_without_third_party_mark_and_one_spelling():
 
     from services import advisory_report, depot_check
     from services.pdf.documents import advisory_report as ar_pdf
+    from tests.monolith_source import read_monolith_bundle
 
-    html = (_front() / "ares.html").read_text(encoding="utf-8")
-    js = (_front() / "ares-main-12.js").read_text(encoding="utf-8")
-    assert "GICS" not in html and "GICS" not in js
-    assert "Sektor-Exposure</" in html
+    bundle = read_monolith_bundle()  # ares.html samt ausgelagerten Teilen
+    assert "GICS" not in bundle
+    assert "Sektor-Exposure</" in bundle
     # Kundentexte des Beratungsberichts (Kommentare im Code bleiben).
     assert "nicht-GICS-Anlagen" not in inspect.getsource(ar_pdf._build_branchen_flowables)
     assert "über GICS-Sektoren" not in inspect.getsource(advisory_report)

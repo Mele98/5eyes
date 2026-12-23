@@ -150,8 +150,10 @@ def test_depotcheck_identity_line_is_stichtag_and_checksum():
 
     line = _snapshot_identity_line(DepotCheckData(
         mandate_number="M-KN6", analysis_snapshot_id="dca-0123456789abcdef01234567",
-        snapshot_id="dps-abcdef0123456789abcdef01", snapshot_hash="0a1b2c3d" + "f" * 56, as_of="2026-10-26"))
-    assert line == "Datenstand: Bestandsstichtag 26.10.2026, Prüfsumme 0a1b2c3d."
+        snapshot_id="dps-abcdef0123456789abcdef01", snapshot_hash="0a1b2c3d" + "f" * 56, as_of="2026-10-26",
+        holdings_as_of="2026-10-23"))
+    # H-306 AUD-DC-07: Bewertungs- und Bestandsstichtag getrennt.
+    assert line == "Datenstand: Bewertungsstichtag 26.10.2026, Bestandsstichtag 23.10.2026, Prüfsumme 0a1b2c3d."
     assert "dps-" not in line and "dca-" not in line and "Snapshot" not in line
 
 

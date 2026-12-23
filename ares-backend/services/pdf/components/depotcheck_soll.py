@@ -15,6 +15,7 @@ from core.presentation_rounding import (
     allocation_pct_texts,
     format_amount_minor,
     format_bps_as_pct,
+    format_decimal,
     format_bps_signed_pct,
     sub_allocation_pct_texts,
 )
@@ -238,7 +239,7 @@ def make_exposure_bars(
     return drawing
 
 
-def make_ist_bucket_table(buckets: Mapping[str, Mapping[str, object]], base_currency: str = "CHF",
+def make_ist_bucket_table(buckets: Mapping[str, Mapping[str, object]], base_currency: str,
                           *, soll_hidden: bool = False) -> Table:
     """H-306 AUD-DC-02: Anlageklassen des heutigen Depots mit Ziel, Abweichung
     und Bandbreite (Zahlen aus dem gespeicherten Depot-Check, ungerundet wie
@@ -273,7 +274,7 @@ def make_ist_bucket_table(buckets: Mapping[str, Mapping[str, object]], base_curr
     return _styled_table(rows, fractions, right_from=1)
 
 
-def make_ist_position_table(positions: list[dict], base_currency: str = "CHF") -> Table:
+def make_ist_position_table(positions: list[dict], base_currency: str) -> Table:
     """H-306 AUD-DC-02: die grÃ¶ssten Positionen des heutigen Depots (Gewicht am
     Depotwert). Titel ausserhalb der Empfehlung ohne belegte TER: Â«nicht belegtÂ»."""
     rows = [["Position", "Anlageklasse", "Wert", "Anteil", "TER"]]
@@ -476,7 +477,8 @@ def _fx_rate_text(rate_x1e8, ccy: str, base_currency: str) -> str:
         return "-"
     if not rate_x1e8:
         return "nicht belegt"
-    return f"{int(rate_x1e8) / 1e8:.4f}"
+    rate = int(rate_x1e8)  # Ganzzahl x 1e8 -> Dezimaltext, gerundet vom gemeinsamen Formatter
+    return format_decimal(f"{rate // 10**8}.{rate % 10**8:08d}", 4)
 
 
 def make_cost_table(costs: Mapping[str, object], base_currency: str = "CHF") -> Table:
@@ -592,14 +594,16 @@ def _fmt_negative_bps(value) -> str:
 
 
 def _format_amount(rappen: int, currency: str) -> str:
-    return format_amount_text(rappen, currency)
+    if 0 < abs(int(rappen or 0)) < 100:
+        return format_amount_text(rappen, currency)
+    return format_amount_minor(int(rappen or 0), currency or "CHF")
 
 
 def format_amount_text(rappen, currency: str) -> str:
     """H-306 AUD-DC-14: Kleinstbetraege (unter einer Einheit) mit 2 Dezimalen,
-    nie «CHF 0» fuer 1 Rappen."""
+    nie «CHF 0» fuer 1 Rappen. Die Aufrufer uebergeben die Mandatswaehrung."""
     value = int(rappen or 0)
-    return format_amount_minor(value, currency or "CHF", decimals=2 if 0 < abs(value) < 100 else 0)
+    return format_amount_minor(value, currency, decimals=2 if 0 < abs(value) < 100 else 0)
 
 
 def _shorten(value: str, length: int) -> str:

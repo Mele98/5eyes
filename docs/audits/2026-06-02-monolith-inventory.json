@@ -3,7 +3,7 @@
     "css_selectors": 1164,
     "event_handlers": 437,
     "ids": 1020,
-    "js_functions": 1783,
+    "js_functions": 1784,
     "modal_structures": 102,
     "script_blocks": 54,
     "style_blocks": 1,
@@ -9451,8 +9451,8 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/ares-main-12.js",
-      "sha256": "8f58a1dd2832936832b0ef10c1eef23b30ccc4bde7ba6d2ab1a395a7d4b6fe7e",
-      "size_bytes": 894888
+      "sha256": "0acd2ff7b1695b3f1f6d2435e4b115cb43087bcaa1c9f61ad17f20533414ec45",
+      "size_bytes": 894707
     },
     {
       "kind": "js",
@@ -18425,7 +18425,7 @@
     },
     {
       "declaration": "function",
-      "line": 3108,
+      "line": 3110,
       "name": "_formatRappenChf",
       "source": "ares-main-12.js"
     },
@@ -20105,7 +20105,7 @@
     },
     {
       "declaration": "function",
-      "line": 3176,
+      "line": 3178,
       "name": "createBausteinFromModal",
       "source": "ares-main-12.js"
     },
@@ -20213,31 +20213,37 @@
     },
     {
       "declaration": "function",
-      "line": 2764,
+      "line": 2766,
       "name": "dcFmtCHF",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 2763,
+      "line": 2765,
       "name": "dcFmtPct",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 3261,
+      "line": 2764,
+      "name": "dcHhiLevel",
+      "source": "ares-main-12.js"
+    },
+    {
+      "declaration": "function",
+      "line": 3265,
       "name": "dcRender",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 3285,
+      "line": 3286,
       "name": "dcRenderBucketDrift",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 3332,
+      "line": 3334,
       "name": "dcRenderExposureList",
       "source": "ares-main-12.js"
     },
@@ -20255,7 +20261,7 @@
     },
     {
       "declaration": "function",
-      "line": 3353,
+      "line": 3355,
       "name": "dcRenderTopPositions",
       "source": "ares-main-12.js"
     },
@@ -20279,7 +20285,7 @@
     },
     {
       "declaration": "function",
-      "line": 3199,
+      "line": 3201,
       "name": "deleteBausteinFromModal",
       "source": "ares-main-12.js"
     },
@@ -20375,7 +20381,7 @@
     },
     {
       "declaration": "function",
-      "line": 3054,
+      "line": 3056,
       "name": "downloadCostDisclosurePdf",
       "source": "ares-main-12.js"
     },
@@ -21341,7 +21347,7 @@
     },
     {
       "declaration": "function",
-      "line": 2845,
+      "line": 2847,
       "name": "openAllocationEditor",
       "source": "ares-main-12.js"
     },
@@ -21365,13 +21371,13 @@
     },
     {
       "declaration": "function",
-      "line": 3113,
+      "line": 3115,
       "name": "openBausteineModal",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 2829,
+      "line": 2831,
       "name": "openCashflowEditor",
       "source": "ares-main-12.js"
     },
@@ -21383,19 +21389,19 @@
     },
     {
       "declaration": "function",
-      "line": 2935,
+      "line": 2937,
       "name": "openCostDisclosureModal",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 2875,
+      "line": 2877,
       "name": "openCrmEditor",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 2884,
+      "line": 2886,
       "name": "openCrmEditorForClient",
       "source": "ares-main-12.js"
     },
@@ -21407,13 +21413,13 @@
     },
     {
       "declaration": "function",
-      "line": 3229,
+      "line": 3231,
       "name": "openDepotCheck",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 2809,
+      "line": 2811,
       "name": "openGoalsEditor",
       "source": "ares-main-12.js"
     },
@@ -21431,7 +21437,7 @@
     },
     {
       "declaration": "function",
-      "line": 2856,
+      "line": 2858,
       "name": "openMandateEditor",
       "source": "ares-main-12.js"
     },
@@ -21449,13 +21455,13 @@
     },
     {
       "declaration": "function",
-      "line": 2798,
+      "line": 2800,
       "name": "openProfilingEditor",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 2783,
+      "line": 2785,
       "name": "openReportingApp",
       "source": "ares-main-12.js"
     },
@@ -21485,7 +21491,7 @@
     },
     {
       "declaration": "function",
-      "line": 2902,
+      "line": 2904,
       "name": "openWealthInflowEditor",
       "source": "ares-main-12.js"
     },
@@ -21923,7 +21929,7 @@
     },
     {
       "declaration": "function",
-      "line": 3140,
+      "line": 3142,
       "name": "renderBausteineList",
       "source": "ares-main-12.js"
     },
@@ -21947,7 +21953,7 @@
     },
     {
       "declaration": "function",
-      "line": 2978,
+      "line": 2980,
       "name": "renderCostDisclosure",
       "source": "ares-main-12.js"
     },
@@ -22337,7 +22343,7 @@
     },
     {
       "declaration": "function",
-      "line": 2777,
+      "line": 2779,
       "name": "resolveReportingAppUrl",
       "source": "ares-main-12.js"
     },
@@ -22595,7 +22601,7 @@
     },
     {
       "declaration": "function",
-      "line": 3211,
+      "line": 3213,
       "name": "saveMandateBausteinSelection",
       "source": "ares-main-12.js"
     },
@@ -23135,7 +23141,7 @@
     },
     {
       "declaration": "function",
-      "line": 3168,
+      "line": 3170,
       "name": "toggleBausteinSelection",
       "source": "ares-main-12.js"
     },
@@ -27109,8 +27115,8 @@
     }
   ],
   "source_path": "ares-desktop/frontend/ares.html",
-  "source_sha256": "3d7c0a0780b9f7623cb38a590e32d801853313433cef05fbc33257015e65f09d",
-  "source_size_bytes": 338300,
+  "source_sha256": "9ff0c847a668f84eaddb61938a591cbcd97a31ea9277c4afa3406861007d6eef",
+  "source_size_bytes": 338281,
   "sub_sections": [
     {
       "class": "sbb",
