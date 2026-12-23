@@ -60,7 +60,7 @@ from services.audit import KYC_REVIEW_BLOCK_AUDIT_FIELD, kyc_review_block_audit_
 from services import client_portal_access as portal_access
 from services.cashflow_timeline import _projection_cutoff, totals_for_year, valuation_year_months
 from services.data_classification import enforce_data_classification
-from services.planning_horizon import LifeExpectancyUnavailableError, life_expectancy_basis_for, life_expectancy_year_for
+from services.planning_horizon import LifeExpectancyUnavailableError, life_expectancy_basis_for
 from services.quota import assert_within_quota
 from services.recommendation_release_gate import (
     KYC_REVIEW_DUE_EXCEEDS_POLICY,
@@ -185,21 +185,39 @@ def life_expectancy_preview(
     salutation: Optional[str] = Query(default=None, max_length=40),
     partner_date_of_birth: Optional[str] = Query(default=None, max_length=10),
     partner_salutation: Optional[str] = Query(default=None, max_length=40),
+    client_id: Optional[str] = Query(default=None, max_length=64),
+    mandate_id: Optional[str] = Query(default=None, max_length=64),
+    db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     """H-299 (Owner-Frage Q7): der Stammdaten-Dialog schlaegt den Mandats-
     horizont aus noch nicht gespeicherten Eingaben vor. Statt einer eigenen
     Browser-Formel (Geburtsjahr + 83/85) rechnet dieselbe Quelle wie die
-    Engine (BFS-Sterbetafel bedingt auf das heutige Alter). Reine Rechnung,
-    liest und schreibt keine Kundendaten."""
+    Engine (BFS-Sterbetafel bedingt auf das heutige Alter). Schreibt nichts.
+
+    H300-03 (Probelauf 3b, 23.12.2026): mit ``client_id`` bzw. ``mandate_id``
+    gilt dasselbe Mandat wie in ``/clients/{id}/cashflow-projection``
+    (_projection_mandate) und damit derselbe Pfad wie
+    expected_death_year_offset_from_mandate: Rueckfall auf Geburtsjahr und
+    Geschlecht im Mandat, Berater-Override, Mortalitaets-Simulation. Vorher
+    kannte die Vorschau das Mandat nicht -- Kundin ohne Anrede, Geschlecht nur
+    im Mandat: Cashflow-Seite 2060, Stammdaten «—». Fremde Firma: 404."""
+    mandate = None
+    if mandate_id:
+        mandate = get_mandate_for_user_or_404(mandate_id, db, current_user)
+        if client_id:
+            mandate = _projection_mandate(_get_client_or_404(client_id, db, current_user), db, mandate_id)
+    elif client_id:
+        mandate = _projection_mandate(_get_client_or_404(client_id, db, current_user), db)
     person = SimpleNamespace(
         date_of_birth=date_of_birth, salutation=salutation,
         partner_date_of_birth=partner_date_of_birth, partner_salutation=partner_salutation,
     )
     try:
-        return LifeExpectancyPreviewResponse(year=life_expectancy_year_for(client=person))
+        basis = life_expectancy_basis_for(client=person, mandate=mandate)
     except LifeExpectancyUnavailableError as exc:
         return LifeExpectancyPreviewResponse(reason_code=exc.reason_code, note=str(exc))
+    return LifeExpectancyPreviewResponse(year=(basis or {}).get("year"), note=(basis or {}).get("text"))
 
 
 @router.get("/{client_id}", response_model=ClientResponse)
@@ -1630,6 +1648,23 @@ def adjust_derived_cashflow(
     return {"id": cf.id, "derived_id": derived_id}
 
 
+def _projection_mandate(client: Client, db: Session, mandate_id: str | None = None) -> Mandate | None:
+    """Mandat der Lebensende-Ableitung: das angefragte, sonst das juengste
+    nicht geloeschte Mandat des Kunden. Gemeinsam fuer Cashflow-Projektion
+    und Stammdaten-Vorschau (H300-03: eine Horizontquelle).
+
+    H300-03 Nachtrag (Probelauf 3b): der Browser schickt die mandate_id des
+    aktiven Mandats; ein angefragtes Mandat, das nicht (mehr) zu diesem Kunden
+    gehoert, ist 404 statt still das juengste Mandat oder gar keines."""
+    query = db.query(Mandate).filter(Mandate.client_id == client.id, Mandate.deleted_at.is_(None))
+    if mandate_id:
+        mandate = query.filter(Mandate.id == mandate_id).first()
+        if mandate is None:
+            raise HTTPException(status_code=404, detail="Mandat gehoert nicht zu diesem Kunden")
+        return mandate
+    return query.order_by(Mandate.created_at.desc()).first()
+
+
 def _projection_life_expectancy(
     client: Client, db: Session, mandate_id: str | None = None,
 ) -> tuple[int | None, str | None, str | None, dict | None]:
@@ -1638,10 +1673,7 @@ def _projection_life_expectancy(
     nur den Kunden. Rueckgabe (Jahr, reason_code, Hinweis); ist keine Tafel
     anwendbar, bleibt das Jahr leer und der Grund wird ausgewiesen -- kein
     still angenommenes Geburtsjahr + 83/85."""
-    query = db.query(Mandate).filter(Mandate.client_id == client.id, Mandate.deleted_at.is_(None))
-    if mandate_id:
-        query = query.filter(Mandate.id == mandate_id)
-    mandate = query.order_by(Mandate.created_at.desc()).first()
+    mandate = _projection_mandate(client, db, mandate_id)
     try:
         basis = life_expectancy_basis_for(client=client, mandate=mandate)
     except LifeExpectancyUnavailableError as exc:

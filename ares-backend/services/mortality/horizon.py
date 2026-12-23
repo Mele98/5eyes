@@ -513,6 +513,10 @@ class LifeExpectancyUnavailableError(ValueError):
 
 LIFE_EXPECTANCY_TABLE_UNAVAILABLE = "LIFE_EXPECTANCY_TABLE_UNAVAILABLE"
 LIFE_EXPECTANCY_SEX_UNKNOWN = "LIFE_EXPECTANCY_SEX_UNKNOWN"
+# Jurisdiktionen mit amtlicher Sterbetafel (BFS 2020-2022); gleiche Regel wie
+# expected_death_year_offset_from_mandate (dort: nur CH). Eine benannte Menge
+# statt eines weiteren Inline-Vergleichs (Ratsche test_jurisdiction_single_resolution).
+_BFS_TABLE_JURISDICTIONS = frozenset({"CH"})
 
 
 def planning_life_expectancy_year(
@@ -554,7 +558,7 @@ def planning_life_expectancy_year(
     if not any(birth_years):
         return None
     jurisdiction = _mandate_jurisdiction_outside_run(mandate)
-    if jurisdiction != "CH":
+    if jurisdiction not in _BFS_TABLE_JURISDICTIONS:
         raise LifeExpectancyUnavailableError(
             LIFE_EXPECTANCY_TABLE_UNAVAILABLE,
             f"Für die Jurisdiktion {jurisdiction} ist keine amtliche "

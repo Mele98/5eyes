@@ -615,12 +615,14 @@ async function loadClientById(clientId) {
   renderPortfolioSections([]);
   syncAllocationPendingViews();
   try {
+    // H300-03: Projektion fuer das aktive Mandat der App (nicht das juengste des Servers).
+    const mandatesP = API.get('/clients/'+clientId+'/mandates');
     const [clientRes, wealthRes, cashflowRes, cashflowProjectionRes, mandatesRes, positionsRes] = await Promise.allSettled([
       API.get('/clients/'+clientId),
       API.get('/clients/'+clientId+'/wealth-summary'),
       API.get('/clients/'+clientId+'/cashflow-summary'+cashflowSummaryQuery(currentMandateId)),
-      API.get('/clients/'+clientId+'/cashflow-projection'+(typeof cashflowProjectionQuery==='function'?cashflowProjectionQuery():'')),
-      API.get('/clients/'+clientId+'/mandates'),
+      mandatesP.catch(function(){return [];}).then(function(ms){var am=activeMandateOf(ms);return API.get('/clients/'+clientId+'/cashflow-projection'+(typeof cashflowProjectionQuery==='function'?cashflowProjectionQuery(am&&am.id):''));}),
+      mandatesP,
       API.get('/clients/'+clientId+'/wealth-positions'),
     ]);
     if (clientRes.status === 'fulfilled') {
@@ -628,13 +630,11 @@ async function loadClientById(clientId) {
       const c = clientRes.value;
       currentPersona = c;
       currentClientId = c.id;
-      currentMandateId = null;
-      currentMandateData = null;
-      // CLASS-01-Fix (2026-10-07): Klassifikations-Banner sofort aktualisieren, falls
-      // ein Klientenwechsel passiert während die Risikoprofil-Seite schon sichtbar ist.
-      // Der "Trotzdem erfassen"-Toggle ist Klient-spezifischer UI-State und wird bei
-      // jedem echten Klientenwechsel zurückgesetzt (sonst würde er faelschlich vom
-      // vorigen institutionellen Klienten "mitgenommen").
+      // H300-03: aktives Mandat sofort setzen (Vorschau/Projektion fragen nie ohne es).
+      var activeMandate = mandatesRes.status === 'fulfilled' ? activeMandateOf(mandatesRes.value) : null;
+      currentMandateId = activeMandate ? activeMandate.id : null;
+      currentMandateData = activeMandate || null;
+      // CLASS-01-Fix (2026-10-07): Klassifikations-Banner sofort aktualisieren; "Trotzdem erfassen" je Klient zuruecksetzen.
       try{
         _rpKeManuallyExpanded=false;
         var _rpVolToggle=document.getElementById('rp-institutional-voluntary-toggle');
@@ -644,11 +644,6 @@ async function loadClientById(clientId) {
       currentGoals = [];
       _currentGoalsLoadedOnce = false;
       riskHorizonTouched = false;
-      if (mandatesRes.status === 'fulfilled' && Array.isArray(mandatesRes.value) && mandatesRes.value.length > 0) {
-        var activeMandate = mandatesRes.value.find(function(m){ return m && m.status === 'Aktiv'; }) || mandatesRes.value[0];
-        currentMandateId = activeMandate ? activeMandate.id : null;
-        currentMandateData = activeMandate || null;
-      }
       strategyState={allocation:null,recommendation:null,activeMandateId:currentMandateId,lastGeneratedAt:0,loading:false,dirty:true,risk:null,buildingBlocks:[],marketRuntime:null,pendingAllocation:null,pendingRecommendation:null,deferVisualApply:false};
       if(typeof syncStrategyStaleView==='function')syncStrategyStaleView();
       renderEngineRuntimePanels(null);
@@ -692,10 +687,7 @@ async function loadClientById(clientId) {
         const kCF = document.getElementById('kpi-cashflow');
         if (kCF) kCF.textContent = fmtCHF(cf.surplus_chf, cf.amount_currency);
       }
-      // 2026-06-17: Cashflow-Liste SOFORT rendern — unabhaengig von der langsameren
-      // Risiko-/Strategie-Hydration darunter (und vor deren stale-guard). Sonst blieb
-      // beim App-Start "Wird geladen …" stehen, bis Risiko + Allocation geladen waren.
-      // refreshCashflowsUI ist self-contained (eigener fetch + eigener stale-guard).
+      // 2026-06-17: Cashflow-Liste SOFORT rendern (self-contained, vor der Risiko-/Strategie-Hydration).
       refreshCashflowsUI(c.id);
       // Roadmap #54: dedizierte Vermoegenszufluesse parallel laden (self-contained).
       refreshInflowsUI(c.id);
@@ -1666,6 +1658,7 @@ function isDemoClientId(id){
   var v=String(id||'');
   return !id||v.indexOf('local-')===0||v.indexOf('demo-')===0||v.indexOf('HH-')===0;
 }
+function activeMandateOf(ms){return Array.isArray(ms)&&ms.length?(ms.find(function(m){return m&&m.status==='Aktiv';})||ms[0]):null;}
 function isDemoMandateId(id){
   var v=String(id||'');
   return !id||v.indexOf('local-')===0||v.indexOf('demo-')===0;
