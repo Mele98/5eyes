@@ -26,6 +26,34 @@ function btStressCcy(stress){
   return stress && stress.currency_note ? '<br>' + escapeHtml(stress.currency_note) : '';
 }
 
+// H-306 Rest 2: verfuegbarer Zeitraum; eine Schnellwahl («Seit 2000») ist nur
+// aktiv, wenn die Daten das Jahr abdecken -- sonst deaktiviert, mit Grund.
+function btAvailableRange(avail, data){
+  var years = (data && data.available_years) || [];
+  if(avail) avail.textContent = years.length
+    ? 'Verfügbar: ' + years[0] + '–' + years[years.length-1] + ' (' + years.length + ' Jahre)'
+    : 'Keine vollständigen Jahre gepflegt';
+  btUpdatePresets(years);
+}
+var BT_PRESET_TITLES = {2000: 'Dotcom-Crash und Folgejahre', 2008: 'Globale Finanzkrise und Erholung'};
+function btUpdatePresets(years){
+  var buttons = document.querySelectorAll('[data-bt-preset]');
+  Array.prototype.forEach.call(buttons, function(b){
+    var y = parseInt(b.getAttribute('data-bt-preset'), 10);
+    var ok = years.length > 0 && years[0] <= y && y <= years[years.length-1];
+    b.disabled = !ok;
+    b.title = ok ? (BT_PRESET_TITLES[y] || '')
+      : (years.length ? 'Nicht verfügbar: Daten erst ab ' + years[0] + ' (bis ' + years[years.length-1] + ')'
+        : 'Nicht verfügbar: keine vollständigen Jahre gepflegt');
+  });
+}
+
+// H-306 Rest 1: Waehrungshinweis des A/B-Stressvergleichs (Referenzwaehrung,
+// nicht umrechenbare Szenarien), Text vom Server.
+function abStressNote(data){
+  return data && data.stress_currency_note ? ' ' + escapeHtml(data.stress_currency_note) : '';
+}
+
 // H-306 (Rechenkern-Gruende): «nicht messbar» mit dem konkreten Grund je
 // Kennzahl (metric_notes), zuerst der Gesamtgrund; nie eine Zahl oder 0.
 var BT_METRIC_KEYS = ['total_return_bps','cagr_bps','vol_bps','sharpe_x100','max_drawdown_bps',

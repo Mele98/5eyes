@@ -53,7 +53,8 @@ def test_bt01_daily_low_vol_series_keeps_its_return(sf):
     """1 % p.a. sind ~0.4 bp je Tag; frueher auf 0 bp gerundet -> CAGR 52 statt 100 bp."""
     _daily_prices(sf, _one_percent_series())
     mid = _mandate(sf, weights=LIQ_ONLY)
-    res = _run(sf, mid, start_year=2014, end_year=2024, resolution="daily")
+    # Anker 31.12.2014, erstes Renditejahr 2015 (AUD-BT-09; 2014 waere vor Datenbeginn, Rest 2)
+    res = _run(sf, mid, start_year=2015, end_year=2024, resolution="daily")
     m = res["soll"]["rebalanced"]["metrics"]
     assert res["resolution_used"] == "daily"
     assert abs(m["cagr_bps"] - 100) <= 1, m["cagr_bps"]
@@ -235,7 +236,8 @@ def test_bt04_daily_sub_asset_benchmark_is_reported_unavailable(sf):
 
     days = _bdays(date(2014, 12, 31), date(2021, 12, 31))
     _daily_prices(sf, [(d, 10_000_000 + i * 100) for i, d in enumerate(days)])
-    res = _run(sf, _mandate(sf, weights=BALANCED), start_year=2014, end_year=2021, resolution="daily",
+    # erstes Renditejahr nach dem Anker 31.12.2014 (H-306 Rest 2)
+    res = _run(sf, _mandate(sf, weights=BALANCED), start_year=2015, end_year=2021, resolution="daily",
                benchmark_sub_weights_bps={"Aktien_CH_Large": 10000})
     assert res["resolution_used"] == "daily"
     assert res["benchmark_sub_asset"] is None

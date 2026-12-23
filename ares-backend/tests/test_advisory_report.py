@@ -50,6 +50,9 @@ from services.portfolio_engine import ensure_runtime_reference_data
 from tests.risk_fixture_helpers import derive_current_risk_fields
 
 
+from tests.stress_fx_helpers import seed_flat_stress_fx  # noqa: E402  (H-306 Rest 1)
+
+
 @pytest.fixture()
 def session_factory(tmp_path):
     engine = create_engine(
@@ -1326,6 +1329,7 @@ def test_stress_replay_returns_foundation_scenarios_from_current_ta(session_fact
     with session_factory() as s:
         mandate, _c, advisor = _seed_minimal_mandate(s)
         _make_ta_with_goals(s, mandate_id=mandate.id, advisor_id=advisor.id)
+        seed_flat_stress_fx(s)  # H-306 Rest 1: Kurse des Stresszeitraums
         s.commit()
         report = compute_advisory_report(s, mandate, advisor=advisor)
 
@@ -1389,6 +1393,7 @@ def test_ab_backtest_returns_policy_diff_from_current_and_comparison_policy(sess
         ensure_runtime_reference_data(s, advisor.id)
         current = s.query(OptimizerPolicy).filter(OptimizerPolicy.is_current == 1).first()
         _clone_policy_with_equity_shift(s, base_policy=current, advisor_id=advisor.id)
+        seed_flat_stress_fx(s)  # H-306 Rest 1: Kurse des Stresszeitraums
         s.commit()
         report = compute_advisory_report(s, mandate, advisor=advisor)
 

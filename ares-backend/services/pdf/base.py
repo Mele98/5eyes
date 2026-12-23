@@ -505,6 +505,10 @@ class DepotCheckData:
     recovery_months, annual_breakdown."""
     # H-294: Hinweis statt Stresstabelle, solange nicht fuer Kunden freigegeben.
     stress_note: str | None = None
+    # H-306 Rest 1: gebundener Waehrungshinweis der Stresszahlen (Referenzwaehrung,
+    # nicht umrechenbare Szenarien); fehlt er (aeltere gebundene Inputs), gilt der
+    # Hinweis «nicht umgerechnet».
+    stress_currency_note: str | None = None
     # Auto-Warnings
     warnings: list[str] = field(default_factory=list)
     # K3 / N-915-06: Titel ausserhalb der Empfehlung (Depotcheck ``fremdbestand``).
@@ -666,6 +670,8 @@ class BacktestData:
     # H-306 AUD-BT-10: abgezogene Saetze der Gebuehrenvereinbarung
     # (``[{"key", "label", "bps"}]``); Produktkosten (TER) sind nicht enthalten.
     fee_components: Sequence[Mapping[str, object]] = field(default_factory=tuple)
+    # H-306 Rest 6: Herkunft der Gebuehrenannahme (Mandat bzw. Firma).
+    fee_source: str | None = None
     # H-306 AUD-BT-03: Renditebasis je gezeigter Reihe (``[[Bezeichnung, Basis]]``,
     # Engine ``return_basis_series``); ``None`` = Daten ohne Basisangabe.
     return_basis_series: Sequence[Sequence] | None = None

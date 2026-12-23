@@ -8,17 +8,23 @@ Rechnung bleibt unveraendert, Umrechnung waere ein Rechenkern-Thema). Jetzt:
 API (``reference_currency``, ``scenario_return_currency``,
 ``currency_converted``, ``currency_note``), App, Beratungsbericht (JSON/PDF)
 und Depotcheck-PDF sagen das ausdruecklich.
+
+H-306 Rest 1: Die Zahlen werden inzwischen mit den Kursen des Stresszeitraums
+in die Referenzwaehrung umgerechnet (Orakel: tests/test_h306_bt_rest.py); der
+Hinweis nennt das. Die Kanalproben hier bleiben.
 """
 from __future__ import annotations
 
 import inspect
 
 from models.mandates import Mandate
+from tests.stress_fx_helpers import seed_flat_stress_fx
 from tests.test_h292_bt01_backtest_fx import _mandate, sf  # noqa: F401
 
 BAL = {"equities": 4500, "bonds": 3500, "real_estate": 1000, "alternatives": 500, "liquidity": 500}
-EUR_NOTE = ("Szenariorenditen in Lokalwährung der Referenzindizes des Ares-Szenariokatalogs, "
-            "nicht in EUR umgerechnet; Währungseffekte gegenüber EUR sind nicht enthalten.")
+EUR_NOTE = ("Szenariorenditen in EUR: Katalogwerte (Aktien, Obligationen, Immobilien und Alternative "
+            "Anlagen in USD, Liquidität in CHF) mit den Wechselkursen des Stresszeitraums (Kurs zu Beginn "
+            "und Ende jeder Phase) in EUR umgerechnet, Währungsrisiko ungesichert.")
 
 
 def test_api_declares_currency_basis_and_numbers_stay_unchanged(sf):  # noqa: F811
@@ -26,15 +32,18 @@ def test_api_declares_currency_basis_and_numbers_stay_unchanged(sf):  # noqa: F8
 
     mid = _mandate(sf, weights=BAL)
     with sf() as s:
+        seed_flat_stress_fx(s)
+        s.commit()
         mandate = s.get(Mandate, mid)
         chf = compute_stress_replays(s, mandate)
         mandate.base_currency = "EUR"  # gleiche Gewichte, Referenzwaehrung EUR
         eur = compute_stress_replays(s, mandate)
+    # Flache Kurse (1 USD = 1 EUR = 1 CHF): keine Waehrungswirkung, gleiche Zahlen.
     assert [x["cumulative_return_bps"] for x in chf["scenarios"]] == [
         x["cumulative_return_bps"] for x in eur["scenarios"]]
     assert eur["reference_currency"] == "EUR" and chf["reference_currency"] == "CHF"
-    assert eur["scenario_return_currency"] == "local_index_currency"
-    assert eur["currency_converted"] is False
+    assert eur["scenario_return_currency"] == "reference_currency_unhedged"
+    assert eur["currency_converted"] is True
     assert eur["currency_note"] == EUR_NOTE
 
 
@@ -47,18 +56,21 @@ def test_advisory_report_payload_and_pdf_carry_the_note(sf, monkeypatch):  # noq
     monkeypatch.setattr(ar, "_allocation_projection_hidden", lambda db, m: False)
     eur_id = _mandate(sf, weights=BAL, base_currency="EUR")
     with sf() as s:
+        seed_flat_stress_fx(s)
+        s.commit()
         payload = ar._build_stress_replay(s, s.get(Mandate, eur_id))
     assert payload["currency_note"] == EUR_NOTE and payload["reference_currency"] == "EUR"
     flows = ar_pdf._build_stress_replay_flowables(payload, ar_pdf.make_advisory_styles())
     blob = " ".join(str(getattr(f, "text", "")) for f in flows)
-    assert "nicht in EUR umgerechnet" in blob
+    assert "in EUR umgerechnet, Währungsrisiko ungesichert" in blob
 
 
 def test_depotcheck_pdf_and_app_show_the_note():
     from services.pdf.documents import depotcheck
     from tests.monolith_source import read_monolith_bundle
 
-    assert "stress_currency_note(ctx.base_currency)" in inspect.getsource(depotcheck)
+    assert "data.stress_currency_note or stress_legacy_local_note(ctx.base_currency)" in inspect.getsource(
+        depotcheck)
     html = read_monolith_bundle()
     start = html.index("function dcRenderStressReplays(")
     body = html[start:html.index("\n}\n", start)]

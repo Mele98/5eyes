@@ -22,6 +22,7 @@ from services.pdf.components.header import _esc
 from core.presentation_rounding import (
     format_amount_minor,
     format_bps_as_pct,
+    format_bps_loss_pct,
     format_bps_signed_pct,
     format_minor_number,
 )
@@ -98,7 +99,7 @@ def fee_component_labels(components) -> list[tuple[str, str]]:
 
 def backtest_notices(*, currency, resolution_used, strategy_fee_bps, fee_basis, benchmark_fee_bps,
                      benchmark_present, fee_components, return_currency, converted_currencies,
-                     return_basis_series, data_source_series=None) -> list[dict]:
+                     return_basis_series, data_source_series=None, fee_source=None) -> list[dict]:
     """Pflichthinweise der Backtest-Darstellung (Backtest-PDF und Depotcheck),
     Texte aus core/customer_terms.py (H-292 BT-07, H-306)."""
     fee = max(0, int(strategy_fee_bps or 0))
@@ -111,6 +112,7 @@ def backtest_notices(*, currency, resolution_used, strategy_fee_bps, fee_basis, 
         return_currency=return_currency,
         converted_currencies=converted_currencies,
         fee_components=fee_component_labels(fee_components),
+        fee_source=fee_source,
         benchmark_present=bool(benchmark_present),
         benchmark_fee_label=format_bps_as_pct(bm_fee, decimals=2) if bm_fee > 0 else None,
         return_basis_series=return_basis_series,
@@ -129,6 +131,7 @@ def make_backtest_metrics_table(
     value_basis: str = "amount",
     benchmark_label: str = "Benchmark",
     row_padding: float = 4,
+    width_mm: float | None = None,
 ) -> Table:
     """Returns Table mit Backtest-Kennzahlen.
 
@@ -204,7 +207,7 @@ def make_backtest_metrics_table(
             measured("sharpe_x100", lambda v, m: format_minor_number(v, decimals=2)))
     # H-294: Drawdown auf Jahresendwerten heisst «Jahresend-Drawdown».
     add_row(drawdown_label,
-            measured("max_drawdown_bps", lambda v, m: "-" + _fmt_pct_bps(v)),
+            measured("max_drawdown_bps", lambda v, m: format_bps_loss_pct(int(v or 0))),
             neg_color=True)
     add_row("Bestes Jahr",
             measured("best_year_bps",
@@ -232,7 +235,7 @@ def make_backtest_metrics_table(
         )] + [""] * len(cols))
 
     page_width, _ = PAGE_SIZE
-    table_width = page_width - 24 * mm
+    table_width = page_width - 24 * mm if width_mm is None else float(width_mm) * mm
     if benchmark_metrics:
         col_widths = [table_width * 0.40, table_width * 0.30, table_width * 0.30]
     else:

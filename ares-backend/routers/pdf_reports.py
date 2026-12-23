@@ -3134,7 +3134,8 @@ def _build_depotcheck_data(
         covered_share_bps=int(fc.get("covered_share_bps", 0) or 0),
         liquidity_profile_bps=dc.get("liquidity_profile") or {},
         stress_scenarios=list(sr.get("scenarios") or []) if historical_released else [],
-        stress_note=None if historical_released else BACKTEST_WITHHELD_NOTE,
+        stress_note=(sr.get("warning") or None) if historical_released else BACKTEST_WITHHELD_NOTE,
+        stress_currency_note=sr.get("currency_note") or None,
         # DEPOT-E2E-WARNING-001 (docs/audits/2026-10-05-depotcheck-end-to-end-
         # product-identity-and-publication-integrity-audit.md): compute_depot_check()'s
         # own structured warnings (band-limit violations, country/sector/
@@ -3301,6 +3302,7 @@ def _build_depotcheck_performance(
             "benchmark_fee_bps": int(data.benchmark_fee_bps or 0),
             "fee_basis": data.fee_basis,
             "fee_components": [dict(c) for c in data.fee_components or ()],
+            "fee_source": data.fee_source,
             "resolution_used": data.resolution_used,
             "return_currency": data.return_currency,
             "converted_currencies": list(data.converted_currencies or ()),
@@ -3622,6 +3624,7 @@ def _build_backtest_data(
         ),
         fee_basis=result.get("fee_basis"),
         fee_components=tuple(result.get("fee_components") or ()),
+        fee_source=result.get("fee_source"),
         return_basis_series=result.get("return_basis_series"),
         data_source_series=result.get("data_source_series"),
         metrics_reason=(result.get("metrics_status") or {}).get("message"),

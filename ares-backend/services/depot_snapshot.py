@@ -47,7 +47,7 @@ from sqlalchemy.orm import Session
 from core.evidence import SCHEME_V1_ASCII, canonical_json, evidence_hash
 from models.mandates import Mandate
 from models.review import Product
-from services.backtest_stress import compute_stress_for_weights, stress_catalog_hash
+from services.backtest_stress import StressFx, compute_stress_bundle, stress_catalog_hash
 from core.external_holdings_rule import ORIGIN_EXTERNAL, VALUATION_BASIS_EXTERNAL, strict_converter, unvalued_message
 from services.depot_check import PRODUCT_ASSET_CLASS_ALIASES, _select_latest_run, external_holdings_valuation
 from services.portfolio_engine_live_rebalancing import value_mandate_holdings
@@ -302,11 +302,15 @@ _STATUS_WARNINGS = {
 }
 
 
-def compute_ist_stress(snapshot: dict) -> dict:
-    """Stress-Replay (bestehende Szenarien) auf den IST-Gewichten des Snapshots."""
+def compute_ist_stress(snapshot: dict, fx: StressFx) -> dict:
+    """Stress-Replay (bestehende Szenarien) auf den IST-Gewichten des Snapshots,
+    in der Referenzwaehrung von ``fx`` (H-306 Rest 1: Kurse des Stresszeitraums,
+    Aufrufer: ``StressFx(db, snapshot["currency"])``; ohne Kurse Szenario mit
+    Grund, nie ein Lokalwert)."""
     verify_depot_snapshot(snapshot)
     weights, status, unclassified = ist_weights_from_snapshot(snapshot)
-    scenarios = compute_stress_for_weights(weights) if weights is not None else []
+    bundle = compute_stress_bundle(weights, fx) if weights is not None else None
+    scenarios = bundle["scenarios"] if bundle else []
     catalog_hash = stress_catalog_hash()
     result = {
         "scope": IST_STRESS_SCOPE,
@@ -328,6 +332,10 @@ def compute_ist_stress(snapshot: dict) -> dict:
         "unclassified_positions": unclassified,
         "stress_catalog_hash": catalog_hash,
     }
+    if bundle is not None:
+        result.update({k: v for k, v in bundle.items() if k != "scenarios"})
+        if not scenarios and bundle["unavailable_scenarios"]:
+            result["warning"] = bundle["currency_note"]
     if status in _STATUS_WARNINGS:
         result["warning"] = _STATUS_WARNINGS[status]
     result["result_hash"] = _sha256({
@@ -336,6 +344,8 @@ def compute_ist_stress(snapshot: dict) -> dict:
         "status": status,
         "weights_bps": result["weights_bps"],
         "scenarios": scenarios,
+        # H-306 Rest 1: Waehrungsbasis und verwendete Kurse binden.
+        "currency_basis": {k: v for k, v in (bundle or {}).items() if k != "scenarios"},
     })
     return result
 

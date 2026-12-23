@@ -147,6 +147,9 @@ def make_advisory_page_chrome(
     return draw
 
 
+FOOTER_SECOND_LINE_OFFSET = 3.5 * mm
+
+
 def _draw_advisory_page_chrome(
     canvas: Canvas,
     *,
@@ -212,7 +215,10 @@ def _draw_advisory_page_chrome(
     )
     if decision_label:
         # CCX P5: Pruefnummer des versiegelten Beratungsentscheids.
-        canvas.drawCentredString(page_width / 2, footer_y, decision_label)
+        # H-306 Nachaudit: eigene Zeile unter «Vertraulich · Generiert ...»;
+        # zentriert auf derselben Zeile ueberlagerte der lange Text (inkl.
+        # IC-Hinweis) das Erzeugungsdatum.
+        canvas.drawString(MARGIN_LEFT, footer_y - FOOTER_SECOND_LINE_OFFSET, decision_label)
 
     canvas.restoreState()
 

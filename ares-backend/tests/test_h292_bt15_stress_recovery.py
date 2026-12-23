@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from services import backtest_stress as _bs
 from services.backtest_stress import compute_stress_for_weights
+from tests.stress_fx_helpers import IDENTITY_FX
 
 STRESS_RECOVERY_LABEL = "Erholungsdauer des Referenzereignisses (Markt)"
 STRESS_RECOVERY_BASIS = "reference_event_market"
@@ -19,7 +20,7 @@ EQUITY = {"equities": 10000, "bonds": 0, "real_estate": 0, "alternatives": 0, "l
 
 
 def _scenario(weights, sid="dotcom_2000_2002"):
-    return next(s for s in compute_stress_for_weights(weights) if s["id"] == sid)
+    return next(s for s in compute_stress_for_weights(weights, IDENTITY_FX) if s["id"] == sid)
 
 
 def test_label_is_reference_event_market():
@@ -104,7 +105,7 @@ def test_h294_unobserved_recovery_is_not_zero_months(monkeypatch):
     for s in catalog:
         s["recovery_months"] = None if s["id"] == "dotcom_2000_2002" else 0
     monkeypatch.setattr(_bs, "_SCENARIOS", catalog)
-    for s in compute_stress_for_weights(EQUITY):
+    for s in compute_stress_for_weights(EQUITY, IDENTITY_FX):
         assert s["recovery_status"] == "not_recovered", s
         assert s["recovery_text"] == NOT_RECOVERED
         assert s["recovery_months"] is None

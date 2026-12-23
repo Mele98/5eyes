@@ -3531,7 +3531,7 @@ function abRender(data){
   }
   abRenderRiskMetrics(data.policy_a || {}, data.policy_b || {}, data.risk_metrics_diff || {});
   abRenderBucketsDiff(data.buckets_diff || {});
-  abRenderStressDiff(data.stress_diff || []);
+  abRenderStressDiff(data.stress_diff || [], data);
   abRenderWarnings(data.warnings || []);
 }
 
@@ -3610,11 +3610,11 @@ function abRenderBucketsDiff(buckets){
   el.innerHTML = html;
 }
 
-function abRenderStressDiff(scenarios){
+function abRenderStressDiff(scenarios, data){
   var el = document.getElementById('ab-stress-diff');
   if(!el) return;
   if(!scenarios.length){
-    el.innerHTML = '<div style="color:var(--n5);font-size:12px;font-style:italic">Keine Stress-Szenarien verfügbar.</div>';
+    el.innerHTML = '<div style="color:var(--n5);font-size:12px;font-style:italic">Keine Stress-Szenarien verfügbar.' + abStressNote(data) + '</div>';
     return;
   }
   var html = '<table style="width:100%;border-collapse:collapse;font-size:12px">'
@@ -3649,7 +3649,7 @@ function abRenderStressDiff(scenarios){
       + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right;font-weight:600;color:'+dDDColor+'">' + (dDD>=0&&fmtNumber(dDD/100,1)!=='0.0'?'+':'') + fmtNumber(dDD/100,1) + 'pp</td>'
       + '</tr>';
   });
-  html += '</tbody></table>';
+  html += '</tbody></table><div style="font-size:12px;color:var(--n5);margin-top:4px">' + abStressNote(data) + '</div>';
   el.innerHTML = html;
 }
 
@@ -4004,12 +4004,7 @@ function btRender(data){
     }
   }
 
-  if(data.available_years && data.available_years.length){
-    var y0 = data.available_years[0], yN = data.available_years[data.available_years.length-1];
-    avail.textContent = 'Verfügbar: ' + y0 + '–' + yN + ' (' + data.available_years.length + ' Jahre)';
-  } else {
-    avail.textContent = 'Keine vollständigen Jahre gepflegt';
-  }
+  btAvailableRange(avail, data); // H-306 Rest 2 (backtest-view.js): Bereich + Schnellwahl
 
   // Phase 4: Sub-Asset-Block als data.benchmark rendern (gleiche Struktur).
   var modeSubEl = document.getElementById('bt-bm-mode-sub');

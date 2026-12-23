@@ -35,6 +35,7 @@ if str(BACKEND_ROOT) not in sys.path:
 
 import config  # noqa: E402
 from core.reason_codes import DomainError  # noqa: E402
+from tests.stress_fx_helpers import seed_flat_stress_fx  # noqa: E402  (H-306 Rest 1)
 from tests.test_depot_e2e_snapshot_identity import (  # noqa: E402,F401
     _request,
     _seed_with_holdings,
@@ -77,10 +78,12 @@ CHANNELS = {
     ("services/advisory_report.py", "_compute_advisory_report_inner", "_build_stress_replay"): "intern",
     ("services/advisory_report.py", "_compute_advisory_report_inner", "_build_ab_backtest"): "intern",
     # Rechenkette
-    ("services/backtest_ab.py", "_evaluate_policy", "compute_stress_for_weights"): "intern",
-    ("services/backtest_stress.py", "compute_stress_replays", "compute_stress_for_weights"): "intern",
+    # H-306 Rest 1: Stress in der Referenzwaehrung ueber compute_stress_bundle.
+    ("services/backtest_ab.py", "_evaluate_policy", "compute_stress_bundle"): "intern",
+    ("services/backtest_stress.py", "compute_stress_replays", "compute_stress_bundle"): "intern",
+    ("services/backtest_stress.py", "compute_stress_for_weights", "compute_stress_bundle"): "intern",
     ("services/backtest_stress.py", "gated_stress_replays", "compute_stress_replays"): "intern",
-    ("services/depot_snapshot.py", "compute_ist_stress", "compute_stress_for_weights"): "intern",
+    ("services/depot_snapshot.py", "compute_ist_stress", "compute_stress_bundle"): "intern",
     ("services/depot_check_snapshot.py", "capture_depot_check_inputs", "gated_stress_replays"): "bindung",
     # Renderer (erhalten nur gefilterte Daten)
     ("services/pdf/documents/advisory_report.py", "_build_all_flowables", "_build_stress_replay_flowables"): "intern",
@@ -224,6 +227,7 @@ def _run_channels(session_factory, monkeypatch, released: bool) -> dict:  # noqa
     out: dict = {}
     with session_factory() as session:
         mandate, advisor = _seed_with_holdings(session)
+        seed_flat_stress_fx(session)  # H-306 Rest 1: Kurse des Stresszeitraums
         mid = mandate.id
         out["depotcheck_pdf"] = _pdf_text(get_depotcheck_pdf(
             mid, _request(), analysis_snapshot_id=None, db=session, current_user=advisor,
@@ -443,6 +447,7 @@ def a4(session_factory, monkeypatch):  # noqa: F811
     clear_all()
     session = session_factory()
     mandate, advisor = _seed_with_holdings(session)
+    seed_flat_stress_fx(session)  # H-306 Rest 1: Kurse des Stresszeitraums
     snapshot = ds.build_depot_snapshot(session, mandate, as_of=__import__("datetime").date.today(), fx_source=FX)
     ds.persist_depot_snapshot(session, snapshot, mandate=mandate, created_by=advisor.id, created_at=NOW)
     session.commit()

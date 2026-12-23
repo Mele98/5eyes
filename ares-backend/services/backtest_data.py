@@ -23,6 +23,7 @@ from models.allocation import OptimizerPolicy
 from models.snapshots import AssetClassAnnualReturn, AssetClassFxHistory, AssetClassPriceHistory
 from services.market_data.return_provenance import RETURN_BASIS_MODEL_ACCRUAL, proxy_neutral_name, resolve_row_provenance
 from services.market_data.symbol_catalog import SUB_ASSET_CATALOG
+from services.recommendation_run_resolver import resolve_current_recommendation_run
 
 
 BUCKETS = ("equities", "bonds", "real_estate", "alternatives", "liquidity")
@@ -670,29 +671,67 @@ FEE_BASIS_USER_INPUT = "user_input"
 FEE_BASIS_GROSS = "gross"
 
 
-def fee_agreement_annual_bps(db: Session) -> int | None:
+# H-306 Rest 6: Herkunft der Gebuehrenannahme. Massgeblich ist die
+# Vereinbarung des Mandats: die im aktuellen Empfehlungslauf (der aktuellen
+# Soll-Allokation) eingefrorene Fassung -- dieselbe Quelle wie der
+# Ex-ante-Kostenausweis (services/cost_disclosure.py). Nur ohne einen solchen
+# Lauf gilt die aktuelle Vereinbarung der Firma, ausdruecklich als «nicht
+# mandatsspezifisch» gekennzeichnet.
+FEE_SOURCE_MANDATE_RUN = "mandate_recommendation_run"
+FEE_SOURCE_FIRM_POLICY = "firm_current_policy"
+
+
+def fee_agreement_annual_bps(db: Session, mandate: Any = None, target_allocation_id: Any = None) -> int | None:
     """Jährliche Dienstleistungskosten (Summe der jährlichen Sätze) aus der
-    Gebührenvereinbarung der aktiven Policy. ``None`` ohne gültige und
+    Gebührenvereinbarung (``resolve_fee_agreement``). ``None`` ohne gültige und
     vollständige Vereinbarung: dann gibt es kein «nach Gebühren gemäss
     Vereinbarung», der Backtest bleibt brutto."""
-    components = fee_agreement_annual_components(db)
+    components = fee_agreement_annual_components(db, mandate, target_allocation_id)
     if components is None:
         return None
     return min(sum(c["bps"] for c in components), 10_000)
 
 
-def fee_agreement_annual_components(db: Session) -> list[dict[str, Any]] | None:
+def fee_agreement_annual_components(
+    db: Session, mandate: Any = None, target_allocation_id: Any = None,
+) -> list[dict[str, Any]] | None:
     """H-306 AUD-BT-10: die abgezogenen jährlichen Sätze einzeln
     (``key``, ``label``, ``bps``), damit Kundentexte genau diese Komponenten
     nennen. Produktkosten (TER) sind nicht Teil der Vereinbarung."""
-    policy = (
-        db.query(OptimizerPolicy)
-        .filter(OptimizerPolicy.is_current == 1)
-        .order_by(OptimizerPolicy.valid_from.desc(), OptimizerPolicy.version.desc())
-        .first()
-    )
+    return resolve_fee_agreement(db, mandate, target_allocation_id)[0]
+
+
+def resolve_fee_agreement(
+    db: Session, mandate: Any = None, target_allocation_id: Any = None,
+) -> tuple[list[dict[str, Any]] | None, str | None]:
+    """(Komponenten, Herkunft). Herkunft ``FEE_SOURCE_MANDATE_RUN`` (Lauf der
+    aktuellen Soll-Allokation des Mandats; dessen eingefrorene Vereinbarung,
+    sonst die Fassung seiner Policy) oder ``FEE_SOURCE_FIRM_POLICY`` (kein
+    solcher Lauf bzw. kein Mandat). Unvollständige Vereinbarung -> (None, None)."""
+    raw, source = None, None
+    if mandate is not None and target_allocation_id:
+        run = resolve_current_recommendation_run(db, getattr(mandate, "id", None), target_allocation_id)
+        if run is not None:
+            source = FEE_SOURCE_MANDATE_RUN
+            raw = getattr(run, "fee_assumptions_json", None)
+            if not raw:
+                policy = db.query(OptimizerPolicy).filter(OptimizerPolicy.id == run.policy_id).first()
+                raw = getattr(policy, "fee_model_json", None)
+    if source is None:
+        policy = (
+            db.query(OptimizerPolicy)
+            .filter(OptimizerPolicy.is_current == 1)
+            .order_by(OptimizerPolicy.valid_from.desc(), OptimizerPolicy.version.desc())
+            .first()
+        )
+        raw, source = getattr(policy, "fee_model_json", None), FEE_SOURCE_FIRM_POLICY
+    components = _annual_components(raw)
+    return (components, source) if components is not None else (None, None)
+
+
+def _annual_components(raw: Any) -> list[dict[str, Any]] | None:
     try:
-        agreement = parse_fee_model_json(getattr(policy, "fee_model_json", None), allow_legacy=True)
+        agreement = parse_fee_model_json(raw, allow_legacy=True)
     except FeeAgreementInvalid:
         return None
     if not agreement or fee_agreement_gaps(agreement):

@@ -9,7 +9,7 @@ from reportlab.platypus import Paragraph, Table, TableStyle
 
 from services.pdf.components.header import _esc
 from core.customer_terms import STRESS_RECOVERY_DETAIL, STRESS_RECOVERY_LABEL, stress_recovery_text
-from core.presentation_rounding import format_bps_as_pct
+from core.presentation_rounding import format_bps_loss_pct, format_bps_signed_pct
 from services.pdf.styles import (
     COLOR_BORDER,
     COLOR_TABLE_HEADER_BG,
@@ -38,7 +38,6 @@ def make_stress_table(scenarios: list) -> Table:
         max_dd_bps = int(s.get("max_drawdown_bps", 0) or 0)
 
         cumul_color = "#166534" if cumul_bps >= 0 else "#7f1d1d"
-        cumul_sign = "+" if cumul_bps >= 0 else ""
         # H-294 (D6): nie «0 Mt.» -- «nicht anwendbar» / «bis Stichtag nicht erholt».
         recovery_text = stress_recovery_text(s)
 
@@ -46,11 +45,11 @@ def make_stress_table(scenarios: list) -> Table:
             Paragraph(f'<font name="{FONT_BOLD}">{_esc(label)}</font>', _para_compact()),
             Paragraph(f'<font color="#475569" size="9.5">{_esc(period)}</font>', _para_compact()),
             Paragraph(
-                f'<para align="right"><font color="{cumul_color}"><b>{cumul_sign}{format_bps_as_pct(cumul_bps, decimals=1)}</b></font></para>',
+                f'<para align="right"><font color="{cumul_color}"><b>{format_bps_signed_pct(cumul_bps, decimals=1)}</b></font></para>',
                 _para_compact(),
             ),
             Paragraph(
-                f'<para align="right"><font color="#7f1d1d"><b>-{format_bps_as_pct(max_dd_bps, decimals=1)}</b></font></para>',
+                f'<para align="right"><font color="#7f1d1d"><b>{format_bps_loss_pct(max_dd_bps, decimals=1)}</b></font></para>',
                 _para_compact(),
             ),
             Paragraph(
