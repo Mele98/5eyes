@@ -391,3 +391,51 @@ def test_aud_dc_15_live_rebalancing_covers_the_whole_depot(session_factory):
     for item in EXT_A:
         expected[_LIVE_LABEL[item["asset_class"]]] = expected.get(_LIVE_LABEL[item["asset_class"]], 0) + _chf_rappen(item)
     assert {b["asset_class"]: b["current_market_value_rappen"] for b in lr["bucket_drifts"]} == expected
+
+
+# ------------------------------------------------------------------ Handelsliste (Handoff)
+def test_handoff_trade_list_depot_a_matches_the_oracle(session_factory):
+    """Eigenes Orakel der Handelsliste: Basis = gehaltene Empfehlungstitel +
+    Liquiditaet im Beratungsvermoegen + Fremdtitel; Produkte Zielquote x (Basis -
+    Reserve), Liquiditaet = Reserve, Fremdtitel 0 (Vorschlag, nie Auftrag);
+    Summe IST = Summe SOLL = Basis, Kaeufe - Verkaeufe = 0 auf den Rappen."""
+    from models.allocation import TargetAllocation
+    from models.wealth import WealthPosition
+    from services.depot_check import _select_latest_run
+    from services.portfolio_handoff import snapshot_handoff
+
+    with session_factory() as s:
+        m, adv = _seed(s, HOLD_A, EXT_A)
+        rp = _run_positions(s, m)
+        cash = sum(int(w.current_value_rappen or 0) for w in s.query(WealthPosition).filter(
+            WealthPosition.client_id == m.client_id, WealthPosition.position_type == "Liquidität",
+            WealthPosition.assignment == "Beratungsvermögen", WealthPosition.deleted_at.is_(None)).all())
+        reserve = int(s.query(TargetAllocation).filter(
+            TargetAllocation.mandate_id == m.id, TargetAllocation.is_current == 1).one().external_reserve_at_generation_rappen)
+        trades, total, basis = snapshot_handoff(s, m, _select_latest_run(s, m), adv.id)
+    held = sum(_held_rappen(u) for u in HOLD_A.values())
+    ext_total = sum(_chf_rappen(i) for i in EXT_A)
+    assert cash == 45_000_000 and basis == "recorded_depot"
+    assert total == held + cash + ext_total == 250_960_000
+    product_basis = total - reserve
+    by_name = {t["product_name"]: t for t in trades}
+    for sub, (_run, pos, prod) in rp.items():
+        expected_target = pos.target_weight_bps * product_basis / 10000
+        trade = by_name.get(prod.product_name)
+        current = _held_rappen(HOLD_A[sub])
+        if trade is None:  # unter der Anzeigeschwelle 0.5 % der Basis
+            assert abs(expected_target - current) < total * 0.005 + 1, sub
+            continue
+        assert trade["current_market_value_rappen"] == current
+        assert abs(trade["target_amount_rappen"] - expected_target) <= 1, sub
+        assert trade["rebalance_amount_rappen"] == trade["target_amount_rappen"] - current
+        assert trade["instruction_kind"] in ("executable_instruction", "rebalancing_recommendation")
+    ext_trades = [t for t in trades if t["holding_origin"] == "external_holding"]
+    assert sorted(t["product_name"] for t in ext_trades) == sorted(i["label"] for i in EXT_A)
+    for t in ext_trades:  # jeder Fremdtitel erscheint (auch unter der Schwelle), nie ausfuehrbar
+        item = next(i for i in EXT_A if i["label"] == t["product_name"])
+        assert t["current_market_value_rappen"] == _chf_rappen(item)
+        assert t["target_amount_rappen"] == 0 and t["rebalance_amount_rappen"] == -_chf_rappen(item)
+        assert t["rebalance_action_code"] == "REVIEW" and t["instruction_kind"] == "rebalancing_recommendation"
+    cash_rows = [t for t in trades if t["holding_origin"] == "advisory_cash"]
+    assert cash_rows and sum(t["target_amount_rappen"] for t in cash_rows) == pytest.approx(reserve, abs=len(rp))
