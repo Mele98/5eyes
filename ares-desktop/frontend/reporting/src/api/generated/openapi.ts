@@ -12184,6 +12184,8 @@ export interface components {
             holding_market_value_rappen?: number | null;
             /** Holding Notes */
             holding_notes?: string | null;
+            /** Holding Origin */
+            holding_origin?: string | null;
             /**
              * Holding Present
              * @default false
@@ -12197,6 +12199,8 @@ export interface components {
             id: string;
             /** Implied Units Milli */
             implied_units_milli?: number | null;
+            /** Isin */
+            isin?: string | null;
             /** Latest Price Date */
             latest_price_date?: string | null;
             /** Latest Price Rappen */
@@ -12208,7 +12212,7 @@ export interface components {
             /** Price Is Fresh */
             price_is_fresh?: boolean | null;
             /** Product Id */
-            product_id: string;
+            product_id?: string | null;
             /** Product Name */
             product_name: string;
             /** Rebalance Action */
@@ -12249,6 +12253,21 @@ export interface components {
             breached_asset_classes: string[];
             /** Bucket Drifts */
             bucket_drifts: components["schemas"]["LiveRebalancingBucketResponse"][];
+            /**
+             * External Positions Count
+             * @default 0
+             */
+            external_positions_count?: number;
+            /**
+             * External Total Value Rappen
+             * @default 0
+             */
+            external_total_value_rappen?: number;
+            /**
+             * External Unvalued Count
+             * @default 0
+             */
+            external_unvalued_count?: number;
             /**
              * Holding Positions Count
              * @default 0

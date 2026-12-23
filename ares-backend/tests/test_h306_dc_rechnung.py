@@ -342,3 +342,48 @@ def test_aud_dc_10_external_titles_have_unknown_ter(session_factory):
     # Abdeckung der gewichteten TER = Anteil der Empfehlungstitel (Fremdtitel unbekannt).
     covered = sum(_held_rappen(u) for u in HOLD_A.values())
     assert live["fund_characteristics"]["covered_share_bps"] == _bps(covered, 205_960_000) == 5923
+
+
+# ------------------------------------------------------------------ AUD-DC-15
+_LIVE_LABEL = {"Aktien": "Aktien", "Obligationen": "Obligationen", "Immobilien": "Immobilien",
+               "Alternative Anlagen": "Alternative", "Liquidität": "Liquiditaet"}
+_PRODUCT_LIVE_LABEL = {
+    "Aktien Schweiz": "Aktien", "Aktien Global": "Aktien", "Aktien Europa": "Aktien",
+    "Aktien Schwellenlaender": "Aktien", "Obligationen CHF IG": "Obligationen",
+    "Obligationen Global Hedged": "Obligationen", "Immobilien Schweiz": "Immobilien",
+    "Immobilien Global": "Immobilien", "Gold / Rohstoffe": "Alternative", "Geldmarktfonds": "Liquiditaet",
+}
+
+
+def test_aud_dc_15_live_rebalancing_covers_the_whole_depot(session_factory):
+    """Umschichtung im Berater-Payload: Basis = Depotwert IST (Empfehlungstitel +
+    Fremdtitel), Fremdtitel SOLL 0 mit Aktion REVIEW, Kaeufe - Verkaeufe = 0."""
+    from routers.review import get_current_recommendation_payload
+
+    total = sum(_held_rappen(u) for u in HOLD_A.values()) + sum(_chf_rappen(i) for i in EXT_A)
+    with session_factory() as s:
+        m, adv = _seed(s, HOLD_A, EXT_A)
+        lr = get_current_recommendation_payload(m.id, db=s, current_user=adv)["live_rebalancing"]
+    assert lr["live_total_value_rappen"] == total == 205_960_000
+    assert lr["external_positions_count"] == len(EXT_A)
+    assert lr["external_total_value_rappen"] == sum(_chf_rappen(i) for i in EXT_A) == 83_960_000
+    assert lr["external_unvalued_count"] == 0
+    rows = lr["position_drifts"]
+    ext_rows = [r for r in rows if r.get("holding_origin") == "external_holding"]
+    assert sorted(r["product_name"] for r in ext_rows) == sorted(i["label"] for i in EXT_A)
+    for r in ext_rows:
+        assert r["target_amount_rappen"] == 0 and r["rebalance_amount_rappen"] == -r["current_market_value_rappen"]
+        assert r["rebalance_action_code"] == "REVIEW" and r["product_id"] is None
+    product_rows = [r for r in rows if r.get("holding_origin") != "external_holding"]
+    assert sum(r["target_weight_bps"] for r in product_rows) == 10000
+    for r in product_rows:  # SOLL = Zielquote x Depotwert (Rappen-Rundung)
+        assert abs(r["target_amount_rappen"] - r["target_weight_bps"] * total / 10000) <= 1
+    assert sum(r["current_market_value_rappen"] for r in rows) == total
+    assert abs(sum(r["rebalance_amount_rappen"] for r in rows)) <= len(product_rows)
+    # Anlageklassen: IST = Orakel je Klasse (Fremdtitel nach ihrer Klasse).
+    expected: dict[str, int] = {}
+    for sub, units in HOLD_A.items():
+        expected[_PRODUCT_LIVE_LABEL[sub]] = expected.get(_PRODUCT_LIVE_LABEL[sub], 0) + _held_rappen(units)
+    for item in EXT_A:
+        expected[_LIVE_LABEL[item["asset_class"]]] = expected.get(_LIVE_LABEL[item["asset_class"]], 0) + _chf_rappen(item)
+    assert {b["asset_class"]: b["current_market_value_rappen"] for b in lr["bucket_drifts"]} == expected

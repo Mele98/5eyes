@@ -52,6 +52,7 @@ from models.review import (
     RecommendationRun,
 )
 from price_updater import latest_price_snapshot, parse_iso_date, summarize_price_quality
+from core import external_holdings_rule as external_rule
 from core.band_rule import band_breach_bps
 from core.holdings_rule import CURRENT_RUN_STATUSES, select_valuation_runs
 from services.product_market_data import resolve_market_profile
@@ -634,6 +635,35 @@ def _build_live_action_summary(bucket_drifts: list[dict]) -> list[str]:
     return action_summary
 
 
+def _external_live_entries(external_depots, *, fx_source, target_currency: str, run_isins: set,
+                           today, bucket_labels: dict) -> dict:
+    """H-306 AUD-DC-15: Titel ausserhalb der Empfehlung als Live-Zeilen (IST =
+    Wert in Mandatswaehrung, SOLL 0) -- dieselbe Regel wie Depotcheck, Snapshot
+    und Handelsliste (core.external_holdings_rule). Nicht bewertbare Titel
+    bleiben draussen und werden gezaehlt (Basis dann unvollstaendig)."""
+    depots = [(wp_id, raw) for wp_id, raw in (external_depots or ()) if raw]
+    if not depots:
+        return {"recorded": False, "entries": [], "total": 0, "unvalued": 0}
+    target = str(target_currency or "CHF").upper().strip() or "CHF"
+    valuation = external_rule.evaluate(
+        depots, convert=external_rule.strict_converter(fx_source, target),
+        exclude_isins=run_isins, today=str(today)[:10])
+    entries = [{
+        "id": item["id"], "product_id": None, "product_name": item["label"], "isin": item["isin"],
+        "asset_class": bucket_labels.get(item["bucket"], str(item["asset_class"] or "")),
+        "sub_asset_class": None, "target_weight_bps": 0, "target_amount_rappen": 0,
+        "reference_price_date": None, "reference_price_rappen": None, "latest_price_date": None,
+        "latest_price_rappen": None, "price_age_days": None, "price_is_fresh": None,
+        "holding_present": True, "holding_source": "external", "holding_as_of_date": item["valuation_date"],
+        "valuation_basis": external_rule.VALUATION_BASIS_EXTERNAL,
+        "current_market_value_rappen": int(item["amount_base_rappen"]), "product_currency": item["currency"],
+        "fx_converted": item["currency"] != target, "fx_conversion_failed": False,
+        "holding_origin": external_rule.ORIGIN_EXTERNAL,
+    } for item in valuation["items"] if item["status"] == external_rule.STATUS_OK]
+    return {"recorded": bool(valuation["items"]), "entries": entries,
+            "total": sum(e["current_market_value_rappen"] for e in entries), "unvalued": valuation["unvalued_count"]}
+
+
 def build_live_rebalancing_payload(
     db: Session,
     allocation: TargetAllocation,
@@ -642,8 +672,14 @@ def build_live_rebalancing_payload(
     positions: list[RecommendationPosition] | None = None,
     fx_source=None,
     target_currency: str = "CHF",
+    external_depots=None,
 ) -> dict | None:
-    from services.portfolio_engine import _amount_from_weight_bps
+    """H-306 AUD-DC-15: mit ``external_depots`` (``(Id, Fremdtitel-JSON)`` der
+    Beratungsdepots) umfasst die Basis das ganze Depot wie der Depotcheck:
+    Fremdtitel mit IST = Wert und SOLL 0 (Aktion «Verkauf pruefen»), und ein
+    Titel der Empfehlung ohne Bestand zaehlt bei erfasstem Depot 0 statt seines
+    Zielbetrags (K3). Ohne den Parameter unveraendert (nur Empfehlungstitel)."""
+    from services.portfolio_engine import BUCKET_LABELS, _amount_from_weight_bps
 
     recommendation_positions = positions or db.query(RecommendationPosition).filter(
         RecommendationPosition.run_id == run.id,
@@ -711,6 +747,17 @@ def build_live_rebalancing_payload(
         aggregate["holding_positions_count"] += stats["holding_positions_count"]
         aggregate["implied_positions_count"] += stats["implied_positions_count"]
 
+    external = _external_live_entries(
+        external_depots, fx_source=fx_source, target_currency=target_currency, today=sources["today"],
+        run_isins={str(p.isin) for p in sources["products_by_id"].values() if getattr(p, "isin", None)},
+        bucket_labels=BUCKET_LABELS)
+    if external["recorded"]:
+        for entry in entries:  # K3: erfasstes Depot -- ohne Bestand IST 0, nie der Zielbetrag
+            if not entry["holding_present"]:
+                aggregate["current_total_value_rappen"] -= int(entry["current_market_value_rappen"] or 0)
+                entry.update(current_market_value_rappen=0, valuation_basis="not_held")
+        entries.extend(external["entries"])
+        aggregate["current_total_value_rappen"] += external["total"]
     live_total_value_rappen = aggregate["current_total_value_rappen"] or max(
         advisory_wealth_rappen,
         sum(int(item["target_amount_rappen"] or 0) for item in entries),
@@ -723,7 +770,12 @@ def build_live_rebalancing_payload(
         entries=entries,
         live_total_value_rappen=live_total_value_rappen,
     )
-    position_drifts = _build_live_position_drifts(entries, live_total_value_rappen)
+    position_drifts = [
+        {**e, "rebalance_action_code": external_rule.ACTION_REVIEW, "rebalance_action": external_rule.ACTION_REVIEW_LABEL,
+         "rebalance_action_label": external_rule.ACTION_REVIEW_LABEL}
+        if e.get("holding_origin") == external_rule.ORIGIN_EXTERNAL else e
+        for e in _build_live_position_drifts(entries, live_total_value_rappen)
+    ]
     action_summary = _build_live_action_summary(bucket_drifts)
 
     return {
@@ -750,6 +802,11 @@ def build_live_rebalancing_payload(
         "holding_positions_count": aggregate["holding_positions_count"],
         "implied_positions_count": aggregate["implied_positions_count"],
         "turnover_required_rappen": int(round(total_rebalance_abs_rappen / 2)),
+        # H-306 AUD-DC-15: Fremdtitel in der Basis (Anzahl, Wert) und nicht
+        # bewertbare Fremdtitel (> 0 = Basis unvollstaendig, keine Aussage ueber das ganze Depot).
+        "external_positions_count": len(external["entries"]),
+        "external_total_value_rappen": external["total"],
+        "external_unvalued_count": external["unvalued"],
         "breached_asset_classes": breached_asset_classes,
         "action_summary": action_summary,
         "market_data_quality": sources["market_data_quality"],

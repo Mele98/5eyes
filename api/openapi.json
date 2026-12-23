@@ -14546,6 +14546,17 @@
             ],
             "title": "Holding Notes"
           },
+          "holding_origin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holding Origin"
+          },
           "holding_present": {
             "default": false,
             "title": "Holding Present",
@@ -14587,6 +14598,17 @@
               }
             ],
             "title": "Implied Units Milli"
+          },
+          "isin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Isin"
           },
           "latest_price_date": {
             "anyOf": [
@@ -14644,8 +14666,15 @@
             "title": "Price Is Fresh"
           },
           "product_id": {
-            "title": "Product Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Id"
           },
           "product_name": {
             "title": "Product Name",
@@ -14738,7 +14767,6 @@
         },
         "required": [
           "id",
-          "product_id",
           "product_name",
           "asset_class",
           "target_weight_bps",
@@ -14787,6 +14815,21 @@
             },
             "title": "Bucket Drifts",
             "type": "array"
+          },
+          "external_positions_count": {
+            "default": 0,
+            "title": "External Positions Count",
+            "type": "integer"
+          },
+          "external_total_value_rappen": {
+            "default": 0,
+            "title": "External Total Value Rappen",
+            "type": "integer"
+          },
+          "external_unvalued_count": {
+            "default": 0,
+            "title": "External Unvalued Count",
+            "type": "integer"
           },
           "holding_positions_count": {
             "default": 0,

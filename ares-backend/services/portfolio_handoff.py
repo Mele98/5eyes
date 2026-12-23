@@ -419,6 +419,14 @@ def snapshot_handoff(
         db=db, mandate=mandate, run=run, user_id=user_id, preferences=None,
     )
     live = payload.get("live_rebalancing") or {}
+    # H-306 AUD-DC-15: das Live-Rebalancing traegt die Fremdtitel bereits; die
+    # Handelsliste nimmt sie (fail-closed bewertet) unten selbst auf -- hier nur
+    # die Zeilen der Empfehlung, sonst zaehlten sie doppelt.
+    if live.get("external_positions_count"):
+        live = {**live, "position_drifts": [
+            e for e in live.get("position_drifts") or [] if e.get("holding_origin") != ORIGIN_EXTERNAL],
+            "live_total_value_rappen": int(live.get("live_total_value_rappen") or 0)
+            - int(live.get("external_total_value_rappen") or 0)}
     if not (live.get("position_drifts") or []) or int(live.get("live_total_value_rappen") or 0) <= 0:
         if payload.get("investable_advisory_wealth_rappen") == 0:
             # N-858-11: Basis 0 ist eine Aussage (Reserve beansprucht alles), nicht "Daten fehlen".

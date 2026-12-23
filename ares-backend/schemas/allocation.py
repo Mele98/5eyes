@@ -1644,7 +1644,11 @@ class MonteCarloResponse(BaseModel):
 
 class LiveRebalancingPositionResponse(BaseModel):
     id: str
-    product_id: str
+    # H-306 AUD-DC-15: Titel ausserhalb der Empfehlung haben kein Produkt (None)
+    # und tragen holding_origin "external_holding" (Aktion REVIEW).
+    product_id: Optional[str] = None
+    isin: Optional[str] = None
+    holding_origin: Optional[str] = None
     product_name: str
     asset_class: str
     sub_asset_class: Optional[str] = None
@@ -1708,6 +1712,11 @@ class LiveRebalancingResponse(BaseModel):
     implied_positions_count: int = 0
     recalibrated_positions_count: int = 0
     turnover_required_rappen: int
+    # H-306 AUD-DC-15: Fremdtitel in der Basis; external_unvalued_count > 0 =
+    # Basis unvollstaendig (nicht bewertbare Titel fehlen darin).
+    external_positions_count: int = 0
+    external_total_value_rappen: int = 0
+    external_unvalued_count: int = 0
     breached_asset_classes: list[str]
     action_summary: list[str]
     market_data_quality: dict = Field(default_factory=dict)
