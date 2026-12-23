@@ -430,10 +430,10 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-06.js": (14, 1138),
     "ares-main-07.js": (78, 6001),
     "ares-main-08.js": (165, 10161),
-    "ares-main-09.js": (4885, 285872),  # K-24: Anteilstext nach ist-projection-basis.js; H-287: Snapshot signiert
+    "ares-main-09.js": (4878, 285585),  # K-24: Anteilstext nach ist-projection-basis.js; H-287: Snapshot signiert
     "ares-main-10.js": (195, 10081),
     "ares-main-11.js": (29, 1531),
-    "ares-main-12.js": (16255, 894888),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
+    "ares-main-12.js": (16246, 894751),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
     "aa-chart.js": (349, 22541),

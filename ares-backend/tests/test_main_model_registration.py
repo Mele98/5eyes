@@ -406,7 +406,8 @@ GOLDEN_SORTED_TABLES_SHA256 = "1aa3070fdd59b3dbac68f06a07661fa3ada826b6b654cb86f
 # H300-03 (Probelauf 3b, 23.12.): /clients/life-expectancy-preview + optionale
 # Query-Parameter client_id, mandate_id (eine Horizontquelle mit der Cashflow-
 # Projektion); Feld-Diff 35 hinzugefuegt, 1 geaendert (nur description der Route).
-GOLDEN_OPENAPI_SHA256 = "af7c3148c54c921ee11d46894107e476379b2248883ff67d2924418befb71fca"
+# Integration 3b nach #1135 @2e922a41 nachgemessen (api/openapi.json und openapi.ts unveraendert).
+GOLDEN_OPENAPI_SHA256 = "1890bf086790515160ab68bd00fd69aff32bb3598e8bfb4144850847d864866c"
 
 _PROBE = """
 import hashlib, json

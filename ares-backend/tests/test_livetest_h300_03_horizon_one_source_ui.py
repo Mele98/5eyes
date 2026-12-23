@@ -139,13 +139,16 @@ def test_stammdaten_and_cashflow_page_show_the_same_horizon(server):  # noqa: F8
         finally:
             browser.close()
 
+    # [INT] UX-02 (H-283, in 22a): die Stammdaten-Zeile heisst «Planungshorizont»
+    # (test_h283_ux02_strategy_statement verbietet «Anlagehorizont» im Raster);
+    # gleicher Wert (horizonText), nur die Beschriftung ist anders.
     # A: ein Jahr fuer beide Ansichten, gleich dem Server.
-    assert f"31.12.{year_a}" in grid_a["Anlagehorizont"] or f"{year_a}-12-31" in grid_a["Anlagehorizont"], grid_a
+    assert f"31.12.{year_a}" in grid_a["Planungshorizont"] or f"{year_a}-12-31" in grid_a["Planungshorizont"], grid_a
     assert f"Ende {year_a}" in grid_a["Horizont-Basis"], grid_a
     cf_year = int(re.match(r"= bis (\d{4})", cf_a).group(1))
     assert cf_year == year_a and cf_a.endswith("· auto"), cf_a
     # B: derselbe Grund in beiden Ansichten, kein stilles «auto».
-    assert grid_b["Anlagehorizont"] == NA, grid_b
+    assert grid_b["Planungshorizont"] == NA, grid_b
     assert grid_b["Horizont-Basis"].startswith("Anrede/Geschlecht fehlt"), grid_b
     assert cf_b.endswith("· Lebensende " + NA) and "auto" not in cf_b, cf_b
     # C: jede Projektions- und Vorschau-Abfrage (auch die erste beim Laden) mit dem aktiven Mandat.
