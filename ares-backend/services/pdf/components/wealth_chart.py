@@ -26,6 +26,34 @@ SOLL_COLOR = rl_colors.HexColor("#1e4b8f")
 BENCHMARK_COLOR = rl_colors.HexColor("#92400e")
 
 
+def nice_axis_ticks(lo: float, hi: float, *, target: int = 5, min_step: float = 1.0) -> list[int]:
+    """H-306 (CIO-Sicht): runde Achsenteilstriche im 1-2-5-Raster.
+
+    Vorher teilte die Achse ``[min - 5 %, max + 5 %]`` in fuenf gleiche Teile;
+    die Beschriftung waren krumme Betraege (CHF 96'843 ...). Jetzt ist die
+    Schrittweite 1, 2 oder 5 mal eine Zehnerpotenz (mindestens ``min_step``),
+    der unterste Strich die naechste runde Zahl <= ``lo``, der oberste die
+    naechste runde Zahl >= ``hi``. Rueckgabe aufsteigend, ganzzahlig (Minor-
+    Einheiten bzw. bps)."""
+    import math
+
+    lo, hi = float(lo), float(hi)
+    if hi < lo:
+        lo, hi = hi, lo
+    span = hi - lo
+    if span <= 0:
+        span = max(abs(hi) * 0.1, min_step)
+        lo, hi = lo - span / 2, hi + span / 2
+    raw = span / max(int(target), 1)
+    exp = 10 ** math.floor(math.log10(raw))
+    step = next(m * exp for m in (1, 2, 5, 10) if m * exp >= raw - 1e-9)
+    step = max(step, float(min_step))
+    first = math.floor(lo / step + 1e-9) * step
+    last = math.ceil(hi / step - 1e-9) * step
+    n = int(round((last - first) / step))
+    return [int(round(first + i * step)) for i in range(n + 1)]
+
+
 def _format_chf(rappen: int, currency: str, value_basis: str = "amount") -> str:
     # N-894-10: Achsenbeschriftung in Mandatswaehrung (Dokument reicht ctx.base_currency).
     # H-306 AUD-BT-08: indexierter Pfad (Start = 100) ohne Waehrungsbetrag.
@@ -92,14 +120,10 @@ def make_wealth_chart(
     if x_max == x_min:
         x_max = x_min + 1
 
-    # y-Domain mit 5% Padding
-    y_min_raw = min(all_vals)
-    y_max_raw = max(all_vals)
-    y_pad = max(1, int((y_max_raw - y_min_raw) * 0.05))
-    y_min = y_min_raw - y_pad
-    y_max = y_max_raw + y_pad
-    if y_max == y_min:
-        y_max = y_min + 1
+    # y-Domain: runde Teilstriche (1-2-5-Raster, kleinster Schritt 1 Einheit
+    # = 100 Minor), die Achse umschliesst alle Werte inkl. des Startwerts.
+    y_ticks = nice_axis_ticks(min(all_vals), max(all_vals), target=5, min_step=100)
+    y_min, y_max = y_ticks[0], y_ticks[-1]
 
     def x_px(year: float) -> float:
         return margin_left + (float(year) - x_min) / (x_max - x_min) * inner_w
@@ -108,11 +132,9 @@ def make_wealth_chart(
         # 0 = bottom, h = top
         return margin_bottom + (val - y_min) / (y_max - y_min) * inner_h
 
-    # Gridlines (5 horizontal) + y-Labels
-    n_grid = 5
-    for i in range(n_grid + 1):
-        y_val = y_min + (y_max - y_min) * (i / n_grid)
-        y = margin_bottom + (i / n_grid) * inner_h
+    # Gridlines + y-Labels an den runden Teilstrichen
+    for y_val in y_ticks:
+        y = y_px(y_val)
         drawing.add(Line(margin_left, y, W - margin_right, y,
                          strokeColor=COLOR_BORDER, strokeWidth=0.4))
         drawing.add(String(margin_left - 3, y - 2.5,
@@ -144,7 +166,7 @@ def make_wealth_chart(
     legend_x = margin_left + 4
     legend_y = H - margin_top + 1 if not title else H - margin_top - 6
     for idx, (_path, color, label) in enumerate(series):
-        yy = legend_y - idx * 5
+        yy = legend_y - idx * 10  # H-306: Zeilenabstand > Schriftgroesse 8 (vorher ueberlappend)
         drawing.add(Line(legend_x, yy, legend_x + 8, yy,
                          strokeColor=color, strokeWidth=1.8))
         drawing.add(String(legend_x + 10, yy - 2,

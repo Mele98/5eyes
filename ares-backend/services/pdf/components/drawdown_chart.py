@@ -12,6 +12,7 @@ from reportlab.graphics.shapes import Drawing, Line, Polygon, PolyLine, String
 from reportlab.lib import colors as rl_colors
 from reportlab.lib.units import mm
 
+from services.pdf.components.wealth_chart import nice_axis_ticks
 from services.pdf.styles import (
     COLOR_BORDER,
     COLOR_TEXT,
@@ -27,7 +28,7 @@ BENCHMARK_COLOR = rl_colors.HexColor("#92400e")
 
 def _fmt_neg_pct(bps: int) -> str:
     if bps == 0:
-        return "0%"
+        return "0 %"
     return f"-{format_bps_as_pct(abs(bps), decimals=0)}"
 
 
@@ -81,11 +82,9 @@ def make_drawdown_chart(
     x_min, x_max = min(all_x), max(all_x)
     if x_max == x_min:
         x_max = x_min + 1
-    y_min = min(all_bps + [0])
-    y_max = 0
-    if y_min == y_max:
-        y_min = -100  # 1% padding
-    y_min -= int(abs(y_min) * 0.1)
+    # H-306: runde Teilstriche (1-2-5-Raster in bps, mind. 1 %), oben bei 0.
+    y_ticks = nice_axis_ticks(min(all_bps + [-100]), 0, target=3, min_step=100)
+    y_min, y_max = y_ticks[0], 0
 
     def x_px(year: float) -> float:
         return margin_left + (float(year) - x_min) / (x_max - x_min) * inner_w
@@ -93,11 +92,9 @@ def make_drawdown_chart(
     def y_px(bps: int) -> float:
         return margin_bottom + (bps - y_min) / (y_max - y_min) * inner_h
 
-    # Gridlines (3 horizontal) + y-Labels
-    n_grid = 3
-    for i in range(n_grid + 1):
-        bps_val = y_min + (y_max - y_min) * (i / n_grid)
-        y = margin_bottom + (i / n_grid) * inner_h
+    # Gridlines + y-Labels an den runden Teilstrichen
+    for bps_val in y_ticks:
+        y = y_px(bps_val)
         drawing.add(Line(margin_left, y, W - margin_right, y,
                          strokeColor=COLOR_BORDER, strokeWidth=0.4))
         drawing.add(String(margin_left - 3, y - 2.5,
@@ -144,7 +141,7 @@ def make_drawdown_chart(
     legend_x = margin_left + 4
     legend_y = H - margin_top + 1 if not title else H - margin_top - 5
     for idx, (_path, color, label) in enumerate(series):
-        yy = legend_y - idx * 5
+        yy = legend_y - idx * 10  # H-306: Zeilenabstand > Schriftgroesse 8 (vorher ueberlappend)
         drawing.add(Line(legend_x, yy, legend_x + 8, yy,
                          strokeColor=color, strokeWidth=1.6))
         drawing.add(String(legend_x + 10, yy - 2,
