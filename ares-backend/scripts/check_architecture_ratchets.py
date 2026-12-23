@@ -216,7 +216,11 @@ FAN_OUT_EXEMPT_LEAVES = frozenset(
      # Betraege, Bucket-Gewichte und die Bandpruefung per Kreuzprodukt als
      # reines Blatt (nur collections.abc) -- ohne neue Modulkanten der
      # Simulation.
-     "core.bucket_apportionment"}
+     "core.bucket_apportionment",
+     # H-306 rest2 (Zusatzpunkt 6): EIN historischer Stresskatalog fuer
+     # Backtest-/Depotcheck-Stress und Optimierer-Stresspanel als reines Blatt
+     # (nur typing) -- ohne Kante Optimierer -> Backtest-Service.
+     "core.stress_catalog"}
 )
 _STDLIB = frozenset(sys.stdlib_module_names) | {"__future__"}
 _DYNAMIC_IMPORT_CALLS = frozenset({"__import__", "import_module"})

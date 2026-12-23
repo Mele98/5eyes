@@ -1129,6 +1129,8 @@ def generate_target_allocation_endpoint(
                 mandate=mandate,
                 user_id=current_user.id,
                 preferences=preferences,
+                # H-306 rest2: Solver-Stress in der Referenzwaehrung des Mandats
+                stress_fx=StressFx(db, mandate.base_currency),
             )
         except AllocationInputError as exc:
             # AUDIT-2026-11 A5 / H-859-5: unerfuellbare oder widerspruechliche

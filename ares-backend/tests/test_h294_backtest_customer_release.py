@@ -657,9 +657,15 @@ def test_a4_export_handoff_print_signature_archive_follow_the_same_rule(a4, monk
         assert path not in reaching, path
 
 
-_OPT_STRESS = {"financial_crisis_2008": {"end_wealth_rappen": 81_000_000,
-                                         "max_drawdown_bps": 3_800,
-                                         "cumulative_return_bps": -1_900}}
+# H-306 rest2: gespeichertes Format seit der Umrechnung in die Referenzwaehrung
+# (aeltere Eintraege ohne ``currency_converted`` liefert der Lesepfad nie als Zahl).
+_OPT_STRESS = {"global_financial_crisis_2008": {"end_wealth_rappen": 81_000_000,
+                                                "max_drawdown_bps": 3_800,
+                                                "cumulative_return_bps": -1_900,
+                                                "label": "Globale Finanzkrise 2008",
+                                                "available": True, "reference_currency": "CHF",
+                                                "currency_converted": True}}
+_SOLVER_STRESS_PREFIXES = ("Stress '", "Stress-Auswertung")
 
 
 @pytest.mark.timeout(600)
@@ -712,14 +718,15 @@ def test_a4_advisor_optimizer_stress_panel_follows_the_gate(a4, monkeypatch):
     # Gate zu: keine Zahl, kein Rohfeld, kein Szenarioname.
     assert closed["stress_evaluations"] is None
     assert closed["target_allocation"]["stress_evaluations_json"] is None
-    for name in ("financial_crisis_2008", "great_depression_1929", "covid_inflation"):
+    for name in ("global_financial_crisis_2008", "Globale Finanzkrise", "covid_2020"):
         for channel, body in closed_all.items():
             assert name not in json.dumps(body, ensure_ascii=False), (channel, name)
-    assert "financial_crisis_2008" in json.dumps(opened_all["current"])
-    assert opened_all["runs"] and "Stress '" in json.dumps(opened_all["runs"], ensure_ascii=False)
+    assert "global_financial_crisis_2008" in json.dumps(opened_all["current"])
+    assert opened_all["runs"] and any(p in json.dumps(opened_all["runs"], ensure_ascii=False)
+                                      for p in _SOLVER_STRESS_PREFIXES)
     assert len(closed_all["runs"]) == len(opened_all["runs"])
     # Begruendung: nur die Solver-Stresszeilen fehlen, alles andere bleibt.
-    stress_lines = [r for r in opened["reasoning"] if r.startswith("Stress '")]
+    stress_lines = [r for r in opened["reasoning"] if r.startswith(_SOLVER_STRESS_PREFIXES)]
     assert stress_lines, "Positivkontrolle: Solver-Begruendung mit Stresszeilen"
     assert closed["reasoning"] == [r for r in opened["reasoning"] if r not in stress_lines]
     # Unabhaengige Funktion unveraendert: Allokation und Zielrechnung identisch.

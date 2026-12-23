@@ -27,6 +27,7 @@ from core.customer_terms import (  # STRESS_RECOVERY_LABEL: Re-Export (H-292 BT-
     stress_recovery_text,
 )
 from core.evidence import SCHEME_V1_ASCII, evidence_hash
+from core.stress_catalog import STRESS_CATALOG, STRESS_CATALOG_CURRENCY, fx_windows  # noqa: F401 (Re-Export)
 from core.reason_codes import ReasonCode
 from models.allocation import TargetAllocation
 # H-306 Rest 1: Kurse aus derselben Quelle/Praezisionsgrenze wie der Backtest;
@@ -34,103 +35,11 @@ from models.allocation import TargetAllocation
 from services.backtest_data import BacktestBlocked, _fx_missing, _load_fx_to_chf, _precise_rate
 
 
-# Historische jährliche Returns pro Asset-Klasse während echter Drawdown-Perioden.
-# Quellen:
-# - Equity: globaler Aktienindex der Industrielaender (Total Return, netto)
-# - Bonds: globaler Obligationenindex (Aggregate, abgesichert)
-# - Real Estate: Schweizer Immobilienfonds-Index / globaler Index boersenkotierter Immobilien
-# - Alternatives: globaler Hedge-Fund-Index
-# - Liquidity: Geldmarkt-Referenzsatz CHF bzw. EUR (1 Monat)
-#
-# Format: jeder scenario hat eine years-Liste mit (jahr, dict(bucket → return_bps)).
-# Engine multipliziert mit aktuellen Bucket-Weights, kumuliert.
-_SCENARIOS: list[dict] = [
-    {
-        "id": "dotcom_2000_2002",
-        "label": "Dotcom-Crash 2000-2002",
-        "period": "März 2000 – Okt 2002 (31 Monate)",
-        "recovery_months": 56,  # bis die Aktien-Leitindizes das Vorkrisenniveau wieder erreichten
-        "annual_returns_bps": [
-            # equities, bonds, real_estate, alternatives, liquidity (bps)
-            {"year": 2000, "equities": -1300, "bonds": 1100, "real_estate": 500, "alternatives": 800, "liquidity": 350},
-            {"year": 2001, "equities": -1700, "bonds": 800, "real_estate": -100, "alternatives": 200, "liquidity": 300},
-            {"year": 2002, "equities": -2000, "bonds": 950, "real_estate": 400, "alternatives": -150, "liquidity": 200},
-        ],
-    },
-    {
-        "id": "global_financial_crisis_2008",
-        "label": "Globale Finanzkrise 2008",
-        "period": "Jan 2008 – Mär 2009 (15 Monate)",
-        "recovery_months": 36,
-        "annual_returns_bps": [
-            {"year": 2008, "equities": -4200, "bonds": 1000, "real_estate": -3700, "alternatives": -2300, "liquidity": 200},
-            {"year": 2009, "equities": 3000, "bonds": 700, "real_estate": 3500, "alternatives": 1600, "liquidity": 50},
-        ],
-    },
-    {
-        "id": "covid_2020",
-        "label": "Covid-Crash 2020",
-        "period": "Feb 2020 – Mär 2020 (5 Wochen) + Erholung",
-        "recovery_months": 5,
-        # Kontrollrunde 2026-09-24: vorher EIN einziger volljaehriger Netto-
-        # Eintrag (Crash+Erholung bereits zusammengefasst). _compute_scenario_
-        # path() vergleicht Peak/Trough nur ZWISCHEN den Eintraegen dieser
-        # Liste, nie innerhalb eines einzelnen Eintrags -- ein "Crash"-
-        # Szenario, dessen einziger Eintrag per saldo bereits positiv war
-        # (Vollerholung binnen desselben Kalenderjahres), zeigte dadurch
-        # max_drawdown_bps=0. Fuer ein Szenario, das explizit als "Crash"
-        # beworben wird (und in Beratungsgespraechen zur Risikoaufklaerung
-        # dient), fachlich irrefuehrend -- live reproduziert.
-        #
-        # Fix: in zwei Phasen aufgeteilt (Peak-to-Trough Feb-Maerz, dann
-        # Erholung bis Jahresende), damit der tatsaechliche Tiefpunkt erfasst
-        # wird. Die Crash-Phase nutzt oeffentlich dokumentierte Peak-to-
-        # Trough-Groessenordnungen (Equities: globale bzw. US-Aktien-Leitindizes
-        # ca. -34% vom 19.2. bis 23.3.2020; kotierte Immobilien wurden ueberdurch-
-        # schnittlich hart getroffen, ca. -35%; Bonds/globaler Obligationenindex (abgesichert) nur
-        # moderat, ca. -3%; Alternatives/Hedge-Fund-Index ca. -10%; Liquiditaet ~0%).
-        # Die Erholungsphase wird daraus RECHNERISCH abgeleitet, sodass der
-        # bereits zuvor bestehende (und nicht neu zu verifizierende)
-        # Jahresend-Nettostand JEDER Asset-Klasse exakt erhalten bleibt --
-        # nur der bisher unsichtbare Tiefpunkt waehrend des Jahres wird jetzt
-        # korrekt erfasst. Empfehlung: Crash-Phase-Werte vor produktivem
-        # Einsatz in echten Kundengespraechen gegen die eigene Datenquelle
-        # verifizieren.
-        "annual_returns_bps": [
-            {
-                "year": 2020,
-                "period_label": "Feb–Mär 2020 (Crash, Peak-to-Trough)",
-                "equities": -3400, "bonds": -300, "real_estate": -3500,
-                "alternatives": -1000, "liquidity": -5,
-            },
-            {
-                "year": 2020,
-                "period_label": "Apr–Dez 2020 (Erholung)",
-                "equities": 7424, "bonds": 1082, "real_estate": 4154,
-                "alternatives": 1889, "liquidity": -5,
-            },
-        ],
-    },
-    {
-        "id": "bonds_crash_2022",
-        "label": "Bond-Crash + Equity-Bear 2022",
-        "period": "Jan 2022 – Okt 2022 (10 Monate)",
-        "recovery_months": 14,
-        "annual_returns_bps": [
-            {"year": 2022, "equities": -1800, "bonds": -1300, "real_estate": -2400, "alternatives": -400, "liquidity": 100},
-        ],
-    },
-    {
-        "id": "stagflation_1973_1974",
-        "label": "Ölkrise + Stagflation 1973-1974",
-        "period": "Jan 1973 – Dez 1974 (24 Monate)",
-        "recovery_months": 84,  # langer Bear-Markt
-        "annual_returns_bps": [
-            {"year": 1973, "equities": -1700, "bonds": -300, "real_estate": -700, "alternatives": 4000, "liquidity": 750},  # alts = Gold-Boom
-            {"year": 1974, "equities": -2800, "bonds": 100, "real_estate": -1700, "alternatives": 6500, "liquidity": 800},
-        ],
-    },
-]
+# H-306 rest2 (Zusatzpunkt 6): der versionierte Replay-Katalog liegt als reines
+# Blatt in core.stress_catalog -- EINE Quelle fuer Backtest-/Depotcheck-Stress
+# und das Optimierer-Stresspanel (services.optimizer.stress_scenarios).
+# ``_SCENARIOS`` bleibt der Name hier (Katalog-Hash unveraendert).
+_SCENARIOS = STRESS_CATALOG
 
 
 def stress_catalog_hash() -> str:
@@ -213,40 +122,10 @@ STRESS_RECOVERY_BASIS = "reference_event_market"
 STRESS_RECOVERY_SOURCE = "ares_stress_catalog"
 
 
-# H-306 Rest 1: Notierungswaehrung der Katalogwerte je Anlageklasse (die
-# Referenzreihen oben: globale Aktien-, Obligationen-, Immobilien- und
-# Hedge-Fund-Indizes in USD, Geldmarkt in CHF). Annahme laut Quellenangabe des
-# Katalogs, Bestaetigung gegen die Datenquelle ist Owner-/IC-Punkt. Bewusst
-# ausserhalb von ``_SCENARIOS`` (Katalog-Hash unveraendert); das Ergebnis traegt
-# Waehrungen und verwendete Kurse (``fx_basis``) und bindet sie so in jeden
-# Ergebnis-Hash.
-STRESS_CATALOG_CURRENCY: dict[str, str] = {
-    "equities": "USD",
-    "bonds": "USD",
-    "real_estate": "USD",
-    "alternatives": "USD",
-    "liquidity": "CHF",
-}
-# Phasengrenzen fuer die Umrechnung: Kalenderjahr = Jahresende Vorjahr bis
-# Jahresende; Covid in zwei Phasen bis zum Tiefpunkt 23.3.2020 und danach
-# (das Produkt beider Phasen ergibt die Jahresrendite, ebenso die Kurse).
-_FX_WINDOWS: dict[str, tuple[tuple[str, str], ...]] = {
-    "covid_2020": (("2019-12-31", "2020-03-23"), ("2020-03-23", "2020-12-31")),
-}
 # Kurs am Stichtag = letzte Beobachtung bis zum Stichtag; am Jahresende wie
 # im Backtest hoechstens 10 Kalendertage alt, unterjaehrig hoechstens 7.
 STRESS_FX_MAX_STALENESS_YEAR_END_DAYS = 10
 STRESS_FX_MAX_STALENESS_DAYS = 7
-
-
-def fx_windows(scenario: Mapping) -> tuple[tuple[str, str], ...]:
-    """Beginn/Ende (ISO) jeder Katalogphase fuer die Kursumrechnung."""
-    if scenario.get("id") in _FX_WINDOWS:
-        return _FX_WINDOWS[scenario["id"]]
-    return tuple(
-        (f"{int(e['year']) - 1:04d}-12-31", f"{int(e['year']):04d}-12-31")
-        for e in scenario.get("annual_returns_bps", [])
-    )
 
 
 class StressFx:

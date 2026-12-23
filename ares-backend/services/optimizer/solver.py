@@ -147,6 +147,7 @@ from .scenario_engine import (
     SAMPLING_UNIT_PATH,
     sampling_unit_ids as scenario_sampling_unit_ids,
 )
+from .stress_scenarios import evaluate_stress_set, stress_reasoning_lines
 from .scenario_cache import (
     build_scenario_paths_cached,
     build_scenario_paths_with_weights_cached,
@@ -613,6 +614,11 @@ class OptimizerContext:
     # (services.retirement_phase). None = statisches ``is_retired`` fuer alle
     # Jahre (Vor-Verhalten; kein Pensionierungsjahr bekannt).
     is_retired_series: tuple[bool, ...] | None = None
+    # H-306 rest2: Stresspfade in der Referenzwaehrung des Mandats
+    # (stress_scenarios.StressScenarioSet; der Aufrufer mit Kursen setzt sie).
+    # None = keine Kursbasis -> Stress-Auswertung nicht ausgewiesen. Kein
+    # Einfluss auf Optimierung, Wuerfel oder Vertrag (reine Nachauswertung).
+    stress_scenario_set: object | None = None
 
 
 @dataclass(frozen=True)
@@ -3832,38 +3838,22 @@ def _finalize_solver_result(
         reasoning.append("Constraint-Verletzungen am Optimum:")
         reasoning.extend(f"  - {r}" for r in violation_reasons)
 
-    # Phase 5.2: Stress-Szenarien als Audit-Erweiterung. Berechnet die End-
-    # Wealth in 3 historischen Krisen-Pfaden, damit der Berater sehen kann
-    # wie die Allocation in 1929/2008/2020 abgeschnitten haette.
+    # Phase 5.2: Stress-Szenarien als Audit-Erweiterung (1929/2008/2020).
+    # STRESS-SEMANTICS-001: Drawdown/kumulierte Rendite flussfrei, Vermoegens-
+    # Effekt als Differenz zur No-Crisis-Baseline. H-306 rest2: nur in der
+    # Referenzwaehrung (context.stress_scenario_set, ungesichert umgerechnet);
+    # ohne Kursbasis keine Zahlen, nie Lokalwerte.
     stress_evals: dict[str, dict] | None = None
     try:
-        from .stress_scenarios import (
-            evaluate_stress_scenarios,
-            stress_results_to_dict,
-        )
-        stress_results = evaluate_stress_scenarios(
+        stress_evals = evaluate_stress_set(
+            context.stress_scenario_set,
             weights=final_w,
             initial_wealth_rappen=advisory_wealth_rappen,
             cashflow_series_rappen=list(cashflow_series_rappen),
             liability_path_rappen=aggregated_liability,
             horizon_years=horizon_years,
         )
-        stress_evals = stress_results_to_dict(stress_results)
-        # STRESS-SEMANTICS-001: Drawdown/kumulierte Rendite sind flussfreie
-        # Portfolio-Kennzahlen; der Vermoegens-Effekt wird als Differenz zur
-        # No-Crisis-Baseline (gleiche Flows, gleiches 0%-Padding) ausgewiesen,
-        # nicht als absolutes End-Vermoegen (das vom Padding dominiert ist).
-        for name, r in stress_results.items():
-            # AA-UX-FORMAT-001: Tausendertrennung gerades Apostroph (wie PDFs).
-            impact_chf = f"{r.crisis_impact_end_wealth_rappen / 100:+,.0f}".replace(",", "'")
-            reasoning.append(
-                f"Stress '{name}': Portfolio kumuliert "
-                f"{r.cumulative_return_bps / 100:+.1f}%, "
-                f"Max. Drawdown (Portfolio) {r.max_drawdown_bps / 100:.1f}%, "
-                "Krisen-Effekt auf End-Vermoegen "
-                f"{impact_chf} CHF "
-                "(vs. gleicher Verlauf ohne Krise)."
-            )
+        reasoning.extend(stress_reasoning_lines(stress_evals))
     except Exception as exc:  # noqa: BLE001
         # Stress-Eval ist nice-to-have - kein Solver-Crash deswegen
         reasoning.append(f"Stress-Auswertung fehlgeschlagen: {type(exc).__name__}")

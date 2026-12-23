@@ -208,7 +208,7 @@ def _sub_weight(rows, label: str) -> int:
     )
 
 
-def _generate(session_factory, mandate_id: str, advisor_id: str, preferences: dict):
+def _generate(session_factory, mandate_id: str, advisor_id: str, preferences: dict, stress_fx=None):
     with session_factory() as session:
         mandate = session.query(Mandate).filter(Mandate.id == mandate_id).one()
         result = pe.generate_target_allocation(
@@ -216,6 +216,7 @@ def _generate(session_factory, mandate_id: str, advisor_id: str, preferences: di
             mandate,
             advisor_id,
             preferences=preferences,
+            stress_fx=stress_fx,
         )
         session.commit()
         return result
@@ -1605,7 +1606,10 @@ def test_solver_exception_uses_audited_exact_house_fallback(
 
     monkeypatch.setattr(solver_module, "run_solver", _crashing_solver)
     monkeypatch.setattr(pe.settings, "optimizer_mode", "stochastic")
-    fallback = _generate(session_factory, mandate_id, advisor_id, prefs)
+    # H-306 rest2: Stress nur mit Kursbasis (Kursverhaeltnis 1 = Katalogwerte).
+    from tests.stress_fx_helpers import IDENTITY_FX
+
+    fallback = _generate(session_factory, mandate_id, advisor_id, prefs, stress_fx=IDENTITY_FX)
     target_allocation = fallback["target_allocation"]
 
     assert _weights(target_allocation) == expected_house_weights
@@ -1624,6 +1628,7 @@ def test_solver_exception_uses_audited_exact_house_fallback(
     # solver candidate.
     assert isinstance(fallback["stress_evaluations"], dict)
     assert fallback["stress_evaluations"]
+    assert all(e["available"] and e["currency_converted"] for e in fallback["stress_evaluations"].values())
 
     with session_factory() as session:
         run = session.query(OptimizerRun).filter(
