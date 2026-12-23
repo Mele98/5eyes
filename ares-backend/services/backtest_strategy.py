@@ -66,13 +66,12 @@ from services.backtest_data import (  # noqa: F401
     exact_bps,
     FX_SOURCE_PRIORITY_VERSION,
     fx_conflict_note,
-    fee_agreement_annual_bps,
-    fee_agreement_annual_components,
     load_annual_return_rows,
     load_annual_returns_matrix,
     load_daily_returns_series,
     load_sub_asset_annual_returns_matrix,
     model_accrual_note,
+    resolve_fee_agreement,
     validate_backtest_inputs,
     # [INT] BT-16 x Engine: Modelle ueber die Datenschicht (Fan-out-Ratsche <= 5).
     AssetClassAnnualReturn,
@@ -1503,10 +1502,14 @@ def _run_strategy_backtest(
     # D2: ohne Eingabe gilt die Gebührenvereinbarung (nur sie ergibt «Netto»);
     # eine freie Eingabe bleibt eine Annahme (user_input), keine Vereinbarung.
     fee_components: list[dict] = []
+    fee_source: str | None = None
     if strategy_fee_bps is None:
         # H-306 AUD-BT-10: abgezogene Saetze einzeln (Kundentext nennt genau diese).
-        fee_components = fee_agreement_annual_components(db) or []
-        agreed_fee = fee_agreement_annual_bps(db)
+        # H-306 Rest 6: Vereinbarung des Mandats (Lauf der aktuellen Soll-
+        # Allokation), sonst die der Firma -- mit ausgewiesener Herkunft.
+        agreed, fee_source = resolve_fee_agreement(db, mandate, getattr(ta, "id", None))
+        fee_components = agreed or []
+        agreed_fee = min(sum(c["bps"] for c in agreed), 10_000) if agreed is not None else None
         strategy_fee_used = agreed_fee or 0
         fee_basis = FEE_BASIS_AGREEMENT if agreed_fee is not None else FEE_BASIS_GROSS
     else:
@@ -1515,6 +1518,7 @@ def _run_strategy_backtest(
     benchmark_fee_used = max(0, int(benchmark_fee_bps or 0))
     cost_context = _cost_context(strategy_fee_used, benchmark_fee_used, fee_basis)
     cost_context["fee_components"] = fee_components
+    cost_context["fee_source"] = fee_source if fee_basis == FEE_BASIS_AGREEMENT else None
 
     # --- Daily-Modus (U-P19): persistierte tägliche Serie, sonst Fallback ---
     if requested_resolution == "daily":
@@ -2293,6 +2297,7 @@ def required_notices_for_result(result: Mapping[str, Any], *, currency: str) -> 
         converted_currencies=fx.get("converted_currencies") if isinstance(fx, Mapping) else None,
         # H-306 AUD-BT-10: abgezogene Komponenten und Kostenbasis des Benchmarks.
         fee_components=fee_component_labels(result.get("fee_components")),
+        fee_source=result.get("fee_source"),
         benchmark_present=benchmark_present,
         benchmark_fee_label=_fee_label(result.get("benchmark_fee_bps")),
         return_basis_series=return_basis_series_for_result(result),

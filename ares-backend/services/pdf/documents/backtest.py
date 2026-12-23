@@ -413,6 +413,7 @@ def _notices(ctx, data: BacktestData) -> list[dict]:
         benchmark_fee_bps=data.benchmark_fee_bps,
         benchmark_present=bool(data.benchmark_wealth_path_rappen or data.benchmark_metrics),
         fee_components=data.fee_components,
+        fee_source=data.fee_source,
         return_currency=data.return_currency,
         converted_currencies=data.converted_currencies,
         return_basis_series=data.return_basis_series,

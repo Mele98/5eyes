@@ -151,3 +151,82 @@ def test_depotcheck_negative_formatter_flat_zero():
     from services.pdf.components.depotcheck_soll import _fmt_negative_bps
 
     assert _fmt_negative_bps(0) == "0.0 %"
+
+
+# ---------------------------------------------------------------------------
+# Punkt 6: Gebuehrenannahme je Mandat (eingefrorene Vereinbarung des
+# Empfehlungslaufs der aktuellen Soll-Allokation, wie im Kostenausweis); sonst
+# die der Firma, ausdruecklich «nicht mandatsspezifisch».
+# ---------------------------------------------------------------------------
+_NA = ["management_fee_bps", "platform_fee_bps", "onboarding_fee_bps", "entry_fee_bps"]
+
+
+def _firm_fee(SF, advisory, custody):
+    from models.allocation import OptimizerPolicy
+
+    with SF() as s:
+        for pol in s.query(OptimizerPolicy).filter(OptimizerPolicy.is_current == 1).all():
+            pol.fee_model_json = _json.dumps({"default_advisory_fee_bps": advisory,
+                                              "custody_fee_bps": custody, "not_applicable": _NA})
+        s.commit()
+
+
+def _mandate_run(SF, mid, advisory, custody, status="Final"):
+    from models.allocation import TargetAllocation
+    from models.clients import Client
+    from models.review import RecommendationRun
+
+    t = _dt.datetime.now(_dt.UTC).isoformat()
+    with SF() as s:
+        m = s.get(Mandate, mid)
+        ta = s.query(TargetAllocation).filter(TargetAllocation.mandate_id == mid).one()
+        s.add(RecommendationRun(
+            id=str(_uuid.uuid4()), mandate_id=mid, client_id=m.client_id, target_allocation_id=ta.id,
+            policy_id=ta.policy_id, run_type="Initial", result_status=status, created_at=t, updated_at=t,
+            created_by=s.get(Client, m.client_id).advisor_id,
+            fee_assumptions_json=_json.dumps({"default_advisory_fee_bps": advisory, "custody_fee_bps": custody,
+                                              "not_applicable": _NA}),
+        ))
+        s.commit()
+
+
+def _notice(res, key="costs"):
+    return next(n["text"] for n in res["required_notices"] if n["key"] == key)
+
+
+def test_fee_agreement_of_the_mandate_run_is_used(sf):  # noqa: F811
+    _years(sf, 2015, 2024)
+    a = _mandate(sf, weights=BAL)
+    _firm_fee(sf, 100, 20)
+    _mandate_run(sf, a, 50, 0)
+    res = _run(sf, a, start_year=2015, end_year=2024, production_mode=False)
+    assert res["strategy_fee_bps"] == 50 and res["fee_source"] == "mandate_recommendation_run"
+    assert "Gebührenvereinbarung dieses Mandats" in _notice(res)
+    assert "Beratungsgebühr 0.50 %" in _notice(res)
+
+
+def test_fee_agreement_without_mandate_run_is_labelled_firm_wide(sf):  # noqa: F811
+    _years(sf, 2015, 2024)
+    b = _mandate(sf, weights=BAL)
+    _firm_fee(sf, 100, 20)
+    res = _run(sf, b, start_year=2015, end_year=2024, production_mode=False)
+    assert res["strategy_fee_bps"] == 120 and res["fee_source"] == "firm_current_policy"
+    assert "nicht mandatsspezifisch" in _notice(res)
+
+
+def test_fee_source_reaches_backtest_and_depotcheck_pdf_notices():
+    from services.pdf.components.backtest_metrics import backtest_notices
+
+    kw = dict(currency="CHF", resolution_used="annual", strategy_fee_bps=120, fee_basis="fee_agreement",
+              benchmark_fee_bps=0, benchmark_present=False,
+              fee_components=[{"key": "default_advisory_fee_bps", "label": "Beratungsgebühr", "bps": 120}],
+              return_currency="CHF", converted_currencies=(), return_basis_series=None)
+    mandate = " ".join(n["text"] for n in backtest_notices(**kw, fee_source="mandate_recommendation_run"))
+    firm = " ".join(n["text"] for n in backtest_notices(**kw, fee_source="firm_current_policy"))
+    assert "dieses Mandats" in mandate and "nicht mandatsspezifisch" in firm
+    import inspect
+
+    from services.pdf.documents import backtest as bt_pdf, depotcheck
+
+    assert "fee_source=data.fee_source" in inspect.getsource(bt_pdf._notices)
+    assert 'fee_source=performance.get("fee_source")' in inspect.getsource(depotcheck._performance_notices)

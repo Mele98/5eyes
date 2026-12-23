@@ -388,6 +388,7 @@ def _performance_notices(ctx, performance: dict) -> list[dict]:
         benchmark_present=bool(performance.get("benchmark_wealth_path_rappen")
                                or performance.get("benchmark_metrics")),
         fee_components=performance.get("fee_components") or (),
+        fee_source=performance.get("fee_source"),
         return_currency=performance.get("return_currency"),
         converted_currencies=performance.get("converted_currencies") or (),
         return_basis_series=performance.get("return_basis_series"),

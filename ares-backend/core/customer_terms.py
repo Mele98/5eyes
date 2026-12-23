@@ -411,6 +411,19 @@ NOTICE_ASSUMED_COSTS = (
 NOTICE_AGREEMENT_COMPONENTS = (
     "Abgezogen: {components} p.a.; Produktkosten (TER) der Anlageinstrumente sind nicht abgezogen."
 )
+# H-306 Rest 6: welche Gebuehrenannahme gilt (Mandat oder Firma).
+NOTICE_FEE_SOURCE_MANDATE = (
+    "Gebührenannahme: Gebührenvereinbarung dieses Mandats (festgehalten im aktuellen "
+    "Empfehlungslauf, wie im Kostenausweis)."
+)
+NOTICE_FEE_SOURCE_FIRM = (
+    "Gebührenannahme: aktuelle Gebührenvereinbarung der Firma, nicht mandatsspezifisch "
+    "(für dieses Mandat liegt kein Empfehlungslauf zur aktuellen Strategie vor)."
+)
+FEE_SOURCE_NOTICES = {
+    "mandate_recommendation_run": NOTICE_FEE_SOURCE_MANDATE,
+    "firm_current_policy": NOTICE_FEE_SOURCE_FIRM,
+}
 NOTICE_BENCHMARK_GROSS = "Benchmark vor Gebühren (brutto)."
 NOTICE_BENCHMARK_ASSUMED = "Benchmark nach angenommenen Kosten von {fee} p.a."
 NOTICE_CURRENCY_CONVERTED = "Renditen in {ccy} umgerechnet, Währungsrisiko ungesichert."
@@ -508,6 +521,7 @@ def required_notices(
     return_currency: str | None = None,
     converted_currencies: list | tuple | None = None,
     fee_components: list | tuple | None = None,
+    fee_source: str | None = None,
     benchmark_present: bool = False,
     benchmark_fee_label: str | None = None,
     return_basis_series: list | tuple | None = None,
@@ -524,6 +538,9 @@ def required_notices(
         if fee_components:
             costs += " " + NOTICE_AGREEMENT_COMPONENTS.format(
                 components=", ".join(f"{label} {fee}" for label, fee in fee_components))
+        # H-306 Rest 6: Herkunft der Vereinbarung; ohne Angabe (aeltere
+        # Ergebnisse) ehrlich «nicht mandatsspezifisch».
+        costs += " " + FEE_SOURCE_NOTICES.get(str(fee_source or ""), NOTICE_FEE_SOURCE_FIRM)
     elif fee_label:
         costs = NOTICE_ASSUMED_COSTS.format(fee=fee_label)
     else:

@@ -666,6 +666,8 @@ class BacktestData:
     # H-306 AUD-BT-10: abgezogene Saetze der Gebuehrenvereinbarung
     # (``[{"key", "label", "bps"}]``); Produktkosten (TER) sind nicht enthalten.
     fee_components: Sequence[Mapping[str, object]] = field(default_factory=tuple)
+    # H-306 Rest 6: Herkunft der Gebuehrenannahme (Mandat bzw. Firma).
+    fee_source: str | None = None
     # H-306 AUD-BT-03: Renditebasis je gezeigter Reihe (``[[Bezeichnung, Basis]]``,
     # Engine ``return_basis_series``); ``None`` = Daten ohne Basisangabe.
     return_basis_series: Sequence[Sequence] | None = None
