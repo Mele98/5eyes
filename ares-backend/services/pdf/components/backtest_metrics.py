@@ -98,7 +98,7 @@ def fee_component_labels(components) -> list[tuple[str, str]]:
 
 def backtest_notices(*, currency, resolution_used, strategy_fee_bps, fee_basis, benchmark_fee_bps,
                      benchmark_present, fee_components, return_currency, converted_currencies,
-                     return_basis_series) -> list[dict]:
+                     return_basis_series, data_source_series=None) -> list[dict]:
     """Pflichthinweise der Backtest-Darstellung (Backtest-PDF und Depotcheck),
     Texte aus core/customer_terms.py (H-292 BT-07, H-306)."""
     fee = max(0, int(strategy_fee_bps or 0))
@@ -114,6 +114,7 @@ def backtest_notices(*, currency, resolution_used, strategy_fee_bps, fee_basis, 
         benchmark_present=bool(benchmark_present),
         benchmark_fee_label=format_bps_as_pct(bm_fee, decimals=2) if bm_fee > 0 else None,
         return_basis_series=return_basis_series,
+        data_source_series=data_source_series,
     )
 
 

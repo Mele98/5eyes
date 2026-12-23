@@ -3308,6 +3308,10 @@ def _build_depotcheck_performance(
                 [list(x) for x in data.return_basis_series]
                 if data.return_basis_series is not None else None
             ),
+            "data_source_series": (
+                [list(x) for x in data.data_source_series]
+                if data.data_source_series is not None else None
+            ),
         }
     except Exception as exc:  # noqa: BLE001 - PDF must fail soft
         logger.warning("Depotcheck performance unavailable: %s", exc)
@@ -3619,6 +3623,7 @@ def _build_backtest_data(
         fee_basis=result.get("fee_basis"),
         fee_components=tuple(result.get("fee_components") or ()),
         return_basis_series=result.get("return_basis_series"),
+        data_source_series=result.get("data_source_series"),
         metrics_reason=(result.get("metrics_status") or {}).get("message"),
 
         # H-292 BT-16: Fingerabdruck der Eingaben (Teil des Archiv-Hashes).

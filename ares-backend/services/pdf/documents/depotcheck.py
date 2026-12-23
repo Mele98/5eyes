@@ -391,6 +391,7 @@ def _performance_notices(ctx, performance: dict) -> list[dict]:
         return_currency=performance.get("return_currency"),
         converted_currencies=performance.get("converted_currencies") or (),
         return_basis_series=performance.get("return_basis_series"),
+        data_source_series=performance.get("data_source_series"),
     )
 
 

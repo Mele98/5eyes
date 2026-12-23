@@ -21,7 +21,7 @@ from core.reason_codes import DomainError, ReasonCode
 from core.risk_parameter_set import ReferenceDataPackageMissing
 from models.allocation import OptimizerPolicy
 from models.snapshots import AssetClassAnnualReturn, AssetClassFxHistory, AssetClassPriceHistory
-from services.market_data.return_provenance import RETURN_BASIS_MODEL_ACCRUAL, resolve_row_provenance
+from services.market_data.return_provenance import RETURN_BASIS_MODEL_ACCRUAL, proxy_neutral_name, resolve_row_provenance
 from services.market_data.symbol_catalog import SUB_ASSET_CATALOG
 
 
@@ -126,7 +126,8 @@ def load_annual_return_rows(
         # BT-01: Waehrung/Basis je Zeile (explizite Spalten, sonst eindeutige
         # Ableitung aus der Quelle; unbekannt -> None -> Ablehnung).
         currency, basis = resolve_row_provenance(row)
-        by_year.setdefault(year, {})[key] = {"bps": bps, "currency": currency, "basis": basis}
+        by_year.setdefault(year, {})[key] = {"bps": bps, "currency": currency, "basis": basis,
+                                             "source": str(row.source or "")}
     if sub_assets:
         return by_year
     # Filter: nur vollständige Jahre (alle 5 Buckets vorhanden)
@@ -198,6 +199,14 @@ def _fx_missing(ccy: str, ref: str, when: str) -> BacktestBlocked:
     )
 
 
+def _series_provenance(currencies: Iterable[str], proxies: Iterable[str | None]) -> dict:
+    """H-306: ``{"currencies": [...], "proxy_name": str | None}``; ein Name nur,
+    wenn alle Jahre aus demselben Standard-Proxy stammen."""
+    names = set(proxies)
+    return {"currencies": sorted({str(c) for c in currencies if c}),
+            "proxy_name": next(iter(names)) if len(names) == 1 else None}
+
+
 def convert_annual_returns(
     db: Session,
     rows_by_year: Mapping[int, Mapping[str, Mapping[str, Any]]],
@@ -217,10 +226,16 @@ def convert_annual_returns(
     currencies: set[str] = set()
     bases: set[str | None] = set()
     bases_by_key: dict[str, set[str | None]] = {k: set() for k in keys}
+    # H-306 (Darstellung): Waehrung und neutrale Proxy-Bezeichnung je Reihe.
+    ccys_by_key: dict[str, set[str]] = {k: set() for k in keys}
+    proxies_by_key: dict[str, set[str | None]] = {k: set() for k in keys}
     for y in years:
         for k in keys:
             cell = rows_by_year[y][k]
             bases_by_key[k].add(cell["basis"])
+            proxies_by_key[k].add(proxy_neutral_name(cell.get("source")))
+            if cell["currency"]:
+                ccys_by_key[k].add(cell["currency"])
             if not cell["currency"]:
                 raise BacktestBlocked(
                     ReasonCode.BACKTEST_RETURN_CURRENCY_UNKNOWN,
@@ -259,6 +274,7 @@ def convert_annual_returns(
         # Zinsertrag einer Zinssatzreihe) ist keine belegte Gesamtrendite und
         # wird ausgewiesen, nie als «TR» zusammengefasst.
         "return_basis_by_series": {k: _aggregate_basis(b) for k, b in bases_by_key.items()},
+        "series_provenance": {k: _series_provenance(ccys_by_key[k], proxies_by_key[k]) for k in keys},
         "model_accrual_series": sorted(
             k for k, b in bases_by_key.items() if RETURN_BASIS_MODEL_ACCRUAL in b
         ),
@@ -466,6 +482,7 @@ def load_daily_returns_series(
     by_class: dict[str, dict[str, int]] = {}
     bucket_currencies: dict[str, set[str]] = {}
     first_seen: dict[str, dict[str, str]] = {}  # H-294 C294-05: Waehrung je Beobachtung
+    bucket_proxies: dict[str, set] = {}  # H-306: neutrale Proxy-Bezeichnung je Reihe
     for row in rows:
         bucket_en = ASSET_CLASS_DE_TO_EN.get(str(row.asset_class or "").strip())
         if not bucket_en:
@@ -479,6 +496,7 @@ def load_daily_returns_series(
         by_class.setdefault(bucket_en, {})[str(row.price_date)] = close
         row_ccy = str(getattr(row, "currency", "") or "").upper()
         bucket_currencies.setdefault(bucket_en, set()).add(row_ccy)
+        bucket_proxies.setdefault(bucket_en, set()).add(proxy_neutral_name(getattr(row, "source", None)))
         first_seen.setdefault(bucket_en, {}).setdefault(row_ccy, str(row.price_date))
 
     if not all(b in by_class and by_class[b] for b in BUCKETS):
@@ -593,7 +611,9 @@ def load_daily_returns_series(
         series.append((dated[i], ret_map))
 
     fx_meta = {"converted": converted, "unconverted": [], "return_currency": ref,
-               "fx_source_conflicts": _conflict_list(used_conflicts)}
+               "fx_source_conflicts": _conflict_list(used_conflicts),
+               "series_provenance": {b: _series_provenance([bucket_currency[b]], bucket_proxies.get(b, ()))
+                                     for b in BUCKETS}}
     return (anchor, series, fx_meta)
 
 

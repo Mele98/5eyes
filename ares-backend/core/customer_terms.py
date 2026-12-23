@@ -445,8 +445,40 @@ NOTICE_DRAWDOWN_DAILY = "Max. Drawdown auf Tageswerten berechnet."
 
 FEE_BASIS_AGREEMENT = "fee_agreement"
 
-NOTICE_KEYS = ("simulated", "past_performance", "costs", "currency", "return_basis", "resolution",
-               "drawdown_basis")
+NOTICE_KEYS = ("simulated", "past_performance", "costs", "currency", "return_basis",
+               "data_source", "resolution", "drawdown_basis")
+
+# H-306 (CIO-Punkt): Herkunft je Renditereihe -- neutraler Proxy-Name,
+# Ursprungswaehrung, Umrechnung; die Proxies bilden nicht die Anlageklassen
+# des Mandats in der Referenzwaehrung ab.
+NOTICE_DATA_SOURCE_NOT_RECORDED = "Datenquellen der Renditereihen nicht hinterlegt."
+NOTICE_PROXY_METHOD = (
+    "Die Proxy-Reihen sind repräsentative Marktindizes und bilden nicht die Anlageklassen "
+    "des Mandats in {ccy} ab."
+)
+
+
+def data_source_notice(series: list | tuple | None, currency: str) -> str:
+    """``series`` = ``[[Bezeichnung, Proxy-Name | None, [Waehrungen]]]``."""
+    ccy = str(currency or "").upper()
+    if not series:
+        return NOTICE_DATA_SOURCE_NOT_RECORDED
+    parts = []
+    for label, proxy, ccys in series:
+        ccys = [str(c) for c in (ccys or [])]
+        origin = f"Proxy {proxy}" if proxy else "erfasste Renditereihe"
+        shown = ", ".join(ccys) if ccys else "Währung nicht hinterlegt"
+        if not ccys:
+            moved = "Umrechnung nicht belegt"
+        elif any(c != ccy for c in ccys):
+            moved = f"ungesichert in {ccy} umgerechnet"
+        else:
+            moved = "ohne Umrechnung"
+        parts.append(f"{label}: {origin} ({shown}), {moved}")
+    text = "Datenquelle je Reihe: " + "; ".join(parts) + "."
+    if any(proxy for _label, proxy, _c in series):
+        text += " " + NOTICE_PROXY_METHOD.format(ccy=ccy)
+    return text
 
 
 def return_basis_notice(series: list | tuple | None) -> str:
@@ -479,6 +511,7 @@ def required_notices(
     benchmark_present: bool = False,
     benchmark_fee_label: str | None = None,
     return_basis_series: list | tuple | None = None,
+    data_source_series: list | tuple | None = None,
 ) -> list[dict[str, str]]:
     """Pflichthinweise in fester Reihenfolge (``NOTICE_KEYS``) als
     ``[{"key", "text"}]``. ``fee_label``: Kosten p.a. bereits formatiert
@@ -511,6 +544,7 @@ def required_notices(
         {"key": "costs", "text": costs},
         {"key": "currency", "text": currency_text},
         {"key": "return_basis", "text": return_basis_notice(return_basis_series)},
+        {"key": "data_source", "text": data_source_notice(data_source_series, ccy)},
         {"key": "resolution", "text": NOTICE_RESOLUTION_DAILY if daily else NOTICE_RESOLUTION_ANNUAL},
         {"key": "drawdown_basis", "text": NOTICE_DRAWDOWN_DAILY if daily else NOTICE_DRAWDOWN_ANNUAL},
     ]

@@ -1565,6 +1565,7 @@ def _run_strategy_backtest(
                 # H-306 AUD-BT-07: Quellenprioritaet und ausgewiesene Widersprueche.
                 "fx_source_priority": FX_SOURCE_PRIORITY_VERSION,
                 "fx_source_conflicts": list(fx_meta.get("fx_source_conflicts") or []),
+                "series_provenance": dict(fx_meta.get("series_provenance") or {}),
                 "return_currency": ref,
                 "return_basis": None,
                 "fx_conversion": {
@@ -1765,6 +1766,7 @@ def _run_strategy_backtest(
                 "return_currency": ref,
                 "return_basis": sub_fx_meta["return_basis"],
                 "return_basis_by_series": sub_fx_meta["return_basis_by_series"],
+                "series_provenance": sub_fx_meta.get("series_provenance") or {},
                 "model_accrual_series": sub_fx_meta["model_accrual_series"],
                 "converted_currencies": sub_fx_meta["converted_currencies"],
             }
@@ -1800,6 +1802,7 @@ def _run_strategy_backtest(
         "return_currency": ref,
         "return_basis": fx_meta["return_basis"],
         "return_basis_by_series": fx_meta["return_basis_by_series"],
+        "series_provenance": fx_meta.get("series_provenance") or {},
         "model_accrual_series": fx_meta["model_accrual_series"],
         # H-306 AUD-BT-07: Quellenprioritaet und ausgewiesene Widersprueche
         # (Strategie und Sub-Asset-Benchmark).
@@ -1895,6 +1898,8 @@ def run_strategy_backtest(
     result["benchmark_context"] = context.to_payload()
     # H-306 AUD-BT-03: Renditebasis je gezeigter Reihe (JSON, App, PDF).
     result["return_basis_series"] = return_basis_series_for_result(result)
+    # H-306 (CIO-Punkt): Herkunft je Reihe (Proxy, Ursprungswaehrung, Umrechnung).
+    result["data_source_series"] = data_source_series_for_result(result)
     # H-292 BT-07 (D5): Pflichthinweise (simuliert, Kosten, Waehrung,
     # Aufloesung, Basis des maximalen Verlusts) -- gleicher Text wie im PDF.
     result["required_notices"] = required_notices_for_result(
@@ -2248,6 +2253,7 @@ def required_notices_for_result(result: Mapping[str, Any], *, currency: str) -> 
         benchmark_present=benchmark_present,
         benchmark_fee_label=_fee_label(result.get("benchmark_fee_bps")),
         return_basis_series=return_basis_series_for_result(result),
+        data_source_series=data_source_series_for_result(result),
     )
 
 
@@ -2273,6 +2279,33 @@ def return_basis_series_for_result(result: Mapping[str, Any]) -> list[list] | No
         for key, basis in (sub_meta.get("return_basis_by_series") or {}).items():
             if int(sub_weights.get(key) or 0) > 0:
                 out.append([SUB_ASSET_LABELS_DE.get(key, str(key).replace("_", " ")), basis])
+    return out
+
+
+def data_source_series_for_result(result: Mapping[str, Any]) -> list[list] | None:
+    """H-306 (CIO-Punkt): ``[[Bezeichnung, Proxy-Name | None, [Waehrungen]]]``
+    der Reihen mit Gewicht in SOLL oder gezeigtem Benchmark; ``None`` = keine
+    Herkunftsangabe (z. B. blockiertes Ergebnis)."""
+    prov = result.get("series_provenance")
+    if not isinstance(prov, Mapping) or not prov:
+        return None
+    context = result.get("benchmark_context") or {}
+    bm = result.get(context.get("result_key") or "benchmark") if context.get("result_key") else None
+    bm_weights = (bm.get("weights_bps") if isinstance(bm, Mapping) else None) or {}
+    weights = result.get("soll_weights_bps") or {}
+    out = [
+        [_BUCKET_LABELS_DE.get(k, k), (prov.get(k) or {}).get("proxy_name"),
+         list((prov.get(k) or {}).get("currencies") or [])]
+        for k in _BUCKET_ORDER
+        if k in prov and (int(weights.get(k) or 0) > 0 or int(bm_weights.get(k) or 0) > 0)
+    ]
+    sub_meta = result.get("benchmark_sub_asset_meta") or {}
+    if context.get("result_key") == "benchmark_sub_asset" and sub_meta:
+        sub_weights = sub_meta.get("sub_weights_bps") or {}
+        for key, item in (sub_meta.get("series_provenance") or {}).items():
+            if int(sub_weights.get(key) or 0) > 0:
+                out.append([SUB_ASSET_LABELS_DE.get(key, str(key).replace("_", " ")),
+                            item.get("proxy_name"), list(item.get("currencies") or [])])
     return out
 
 

@@ -25,6 +25,23 @@ Status: **Owner-/Rechtsfreigabe ausstehend.** Die Texte unten sind ein Vorschlag
 | Kennzahl-Bezeichnung (H-294) | jährlich / täglich | «Jahresend-Drawdown» / «Max. Drawdown (Tageswerte)» in Kennzahlen-Tabelle von App und PDF. |
 | Nicht messbare Kennzahl (H-294, C294-03) | Wert `None` | «nicht messbar» plus Grund (Engine `metrics_status.message`, sonst «Für diese Kennzahl liegen nicht genügend Beobachtungen vor.»). Nie 0 %, 0.00 oder «0 Mt.». |
 
+## Datenquelle je Renditereihe (H-306, CIO-Punkt)
+
+Status: **Owner-/Rechtsfreigabe ausstehend.** Quelle: `core/customer_terms.py` (`data_source_notice`, `NOTICE_PROXY_METHOD`), neutrale Proxy-Namen in `services/market_data/return_provenance.py` (`PROXY_NEUTRAL_NAMES`, keine Marken). Hinweis-Schlüssel `data_source` (nach `return_basis`); gilt in JSON/App (`required_notices`, `data_source_series`), Backtest-PDF und Depotcheck-PDF.
+
+| Wann | Text |
+|---|---|
+| je Reihe mit Gewicht | ‹Anlageklasse›: Proxy ‹neutraler Name› (‹Ursprungswährung›), ungesichert in ‹Referenzwährung› umgerechnet / ohne Umrechnung |
+| Reihe ohne Standard-Proxy | ‹Anlageklasse›: erfasste Renditereihe (‹Währung›), … |
+| mindestens ein Proxy | Die Proxy-Reihen sind repräsentative Marktindizes und bilden nicht die Anlageklassen des Mandats in ‹Referenzwährung› ab. |
+| keine Herkunftsangabe | Datenquellen der Renditereihen nicht hinterlegt. |
+
+Neutrale Namen: Aktien Welt (Industrieländer); Anleihen USA (Gesamtmarkt, Investment Grade); Immobilienaktien USA (REIT); Gold; Geldmarkt USA (Staatspapiere 1–3 Monate).
+
+## «nicht messbar» mit Grund (H-306, nach Rechenkern-PR #1146)
+
+Kennzahlen ohne Wert zeigen «nicht messbar: ‹Gesamtgrund› ‹Grund je Kennzahl›» (aus `metric_notes`). A/B-Vergleich: «nicht messbar» statt Sharpe 0, Grund `AB_SHARPE_NOT_MEASURABLE`: «Sharpe-Ratio nicht messbar: Für diese Strategie liegt kein risikofreier Satz in den Kapitalmarktannahmen vor.»
+
 ## Stress-Szenarien: Währungsbasis (H-306 AUD-BT-11)
 
 Status: **Owner-/Rechtsfreigabe ausstehend.** Quelle: `core/customer_terms.py` (`STRESS_CURRENCY_NOTE`). Gilt in API (`GET /mandates/{id}/backtest/stress-replays`: `reference_currency`, `scenario_return_currency = "local_index_currency"`, `currency_converted = false`, `currency_note`), App (Fusszeile der Stress-Tabelle), Beratungsbericht (JSON und PDF, Sektion «Historische Stress-Szenarien») und Depotcheck-PDF.

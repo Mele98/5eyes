@@ -416,6 +416,7 @@ def _notices(ctx, data: BacktestData) -> list[dict]:
         return_currency=data.return_currency,
         converted_currencies=data.converted_currencies,
         return_basis_series=data.return_basis_series,
+        data_source_series=data.data_source_series,
     )
 
 

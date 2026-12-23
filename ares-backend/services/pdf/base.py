@@ -669,6 +669,8 @@ class BacktestData:
     # H-306 AUD-BT-03: Renditebasis je gezeigter Reihe (``[[Bezeichnung, Basis]]``,
     # Engine ``return_basis_series``); ``None`` = Daten ohne Basisangabe.
     return_basis_series: Sequence[Sequence] | None = None
+    # H-306 (CIO-Punkt): ``[[Bezeichnung, Proxy | None, [Waehrungen]]]``.
+    data_source_series: Sequence[Sequence] | None = None
     # H-294 (C294-03): Grund, warum Kennzahlen nicht messbar sind (None-Werte).
     metrics_reason: str | None = None
 
