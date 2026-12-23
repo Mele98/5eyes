@@ -2863,10 +2863,12 @@ def _stress_replay_table(scenarios: list[dict], styles: dict) -> Table:
     # (STRESS_RECOVERY_LABEL aus core.customer_terms).
     page_width, _ = PAGE_SIZE
     inner_width = page_width - MARGIN_LEFT - MARGIN_RIGHT
-    col_scenario = inner_width * 0.30
-    col_return = inner_width * 0.14
-    col_drawdown = inner_width * 0.25
-    col_recovery = inner_width * 0.14
+    # H-306 Nachaudit: Balken passen in ihre Spalte (vorher 72 mm Inhalt in
+    # 42 mm Spalte, ueber die Zeitraumspalte hinaus).
+    col_scenario = inner_width * 0.27
+    col_return = inner_width * 0.11
+    col_drawdown = inner_width * 0.28
+    col_recovery = inner_width * 0.15
     col_period = inner_width - col_scenario - col_return - col_drawdown - col_recovery
 
     max_drawdown = max(
@@ -2898,7 +2900,8 @@ def _stress_replay_table(scenarios: list[dict], styles: dict) -> Table:
                     styles["caption_mono"], color=return_color, font=FONT_MONO,
                 ),
             ),
-            _stress_drawdown_cell(drawdown_bps, max_drawdown, styles),
+            _stress_drawdown_cell(drawdown_bps, max_drawdown, styles,
+                                  cell_width=col_drawdown - 2 * _STRESS_CELL_PADDING),
             Paragraph(_escape(recovery_text), styles["caption_mono"]),
             Paragraph(
                 _escape(_safe_string(scenario.get("period"))),
@@ -2912,8 +2915,8 @@ def _stress_replay_table(scenarios: list[dict], styles: dict) -> Table:
     )
     table.setStyle(TableStyle([
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 4),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+        ("LEFTPADDING", (0, 0), (-1, -1), _STRESS_CELL_PADDING),
+        ("RIGHTPADDING", (0, 0), (-1, -1), _STRESS_CELL_PADDING),
         ("TOPPADDING", (0, 0), (-1, -1), 6),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
         ("LINEBELOW", (0, 0), (-1, 0), 0.4, COLOR_RULE),
@@ -2923,12 +2926,18 @@ def _stress_replay_table(scenarios: list[dict], styles: dict) -> Table:
     return table
 
 
-def _stress_drawdown_cell(drawdown_bps: int, max_drawdown_bps: int, styles: dict) -> Table:
+_STRESS_CELL_PADDING = 4
+_STRESS_LABEL_WIDTH = 17 * mm
+
+
+def _stress_drawdown_cell(drawdown_bps: int, max_drawdown_bps: int, styles: dict,
+                          *, cell_width: float = 65 * mm) -> Table:
     from reportlab.graphics.shapes import Drawing, Rect
 
     value = abs(int(drawdown_bps or 0))
     max_value = max(abs(int(max_drawdown_bps or 0)), 1)
-    bar_width = 48 * mm
+    # H-306 Nachaudit: Label + Balken zusammen genau so breit wie die Zelle.
+    bar_width = max(float(cell_width) - _STRESS_LABEL_WIDTH - 3, 10 * mm)
     bar_height = 4.5 * mm
     filled = bar_width * min(value / max_value, 1.0)
 
@@ -2939,7 +2948,7 @@ def _stress_drawdown_cell(drawdown_bps: int, max_drawdown_bps: int, styles: dict
         _escape(f"-{format_bps_as_pct(value)}"),
         _ar_paragraph_style(styles["caption_mono"], color=COLOR_INK),
     )
-    table = Table([[label, drawing]], colWidths=[24 * mm, bar_width])
+    table = Table([[label, drawing]], colWidths=[_STRESS_LABEL_WIDTH, bar_width + 3])
     table.setStyle(TableStyle([
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
         ("LEFTPADDING", (0, 0), (-1, -1), 0),

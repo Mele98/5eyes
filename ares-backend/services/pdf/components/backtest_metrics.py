@@ -131,6 +131,7 @@ def make_backtest_metrics_table(
     value_basis: str = "amount",
     benchmark_label: str = "Benchmark",
     row_padding: float = 4,
+    width_mm: float | None = None,
 ) -> Table:
     """Returns Table mit Backtest-Kennzahlen.
 
@@ -234,7 +235,7 @@ def make_backtest_metrics_table(
         )] + [""] * len(cols))
 
     page_width, _ = PAGE_SIZE
-    table_width = page_width - 24 * mm
+    table_width = page_width - 24 * mm if width_mm is None else float(width_mm) * mm
     if benchmark_metrics:
         col_widths = [table_width * 0.40, table_width * 0.30, table_width * 0.30]
     else:

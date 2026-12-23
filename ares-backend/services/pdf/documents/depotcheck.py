@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import date
 
 from reportlab.lib.units import mm
-from reportlab.platypus import PageBreak, Paragraph, Spacer
+from reportlab.platypus import PageBreak, Paragraph, Spacer, Table, TableStyle
 
 from core.customer_terms import stress_legacy_local_note
 from core.fee_agreement import FEE_SCOPE_NOTE
@@ -35,6 +35,11 @@ from services.pdf.components.wealth_chart import make_wealth_chart
 from services.pdf.styles import FONT_BOLD, FONT_DEFAULT, make_paragraph_styles
 from core.presentation_rounding import format_amount_minor, format_bps_as_pct
 from core.external_holdings_rule import recommendation_zero_message
+
+# H-306 Nachaudit: Performancediagramm (Querformat, Innenbreite 273 mm).
+PERFORMANCE_CHART_WIDTH_MM = 150.0
+PERFORMANCE_CHART_HEIGHT_MM = 72.0
+PERFORMANCE_TABLE_WIDTH_MM = 119.0
 
 
 def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
@@ -226,16 +231,18 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
     )
     performance = data.performance or {}
     if not performance.get("data_pending") and performance.get("wealth_path_rappen"):
-        flowables.append(make_wealth_chart(
+        # H-306 Nachaudit: Diagramm in lesbarer Hoehe (vorher 30 mm), neben
+        # der Kennzahlentabelle, damit die Pflichthinweise auf der Seite bleiben.
+        chart = make_wealth_chart(
             performance.get("wealth_path_rappen") or [],
             performance.get("benchmark_wealth_path_rappen") or None,
-            height_mm=30,
+            width_mm=PERFORMANCE_CHART_WIDTH_MM,
+            height_mm=PERFORMANCE_CHART_HEIGHT_MM,
             title="Historischer Vermögensverlauf",
             currency=ctx.base_currency,
             value_basis=str(performance.get("value_basis") or "amount"),
-        ))
-        flowables.append(Spacer(1, 2 * mm))
-        flowables.append(make_backtest_metrics_table(
+        )
+        metrics_table = make_backtest_metrics_table(
             performance.get("metrics") or {},
             performance.get("benchmark_metrics") or None,
             currency=ctx.base_currency,
@@ -247,7 +254,14 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
             benchmark_label="Benchmark (" + cost_basis_short(performance.get("benchmark_fee_bps"), None) + ")",
             # Kompakter, damit Pflichthinweise auf derselben Seite bleiben.
             row_padding=2,
-        ))
+            width_mm=PERFORMANCE_TABLE_WIDTH_MM,
+        )
+        side = Table([[chart, metrics_table]],
+                     colWidths=[(PERFORMANCE_CHART_WIDTH_MM + 4) * mm, PERFORMANCE_TABLE_WIDTH_MM * mm])
+        side.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"),
+                                  ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                                  ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 0)]))
+        flowables.append(side)
         flowables.append(Spacer(1, 1.5 * mm))
         flowables.append(Paragraph(
             f'<font name="{FONT_DEFAULT}" size="7" color="#475569">'
