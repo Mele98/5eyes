@@ -955,6 +955,12 @@ def upsert_annual_return(
         return {'year': year, 'asset_class': asset_class, 'return_bps': return_bps,
                 'return_currency': existing.return_currency,
                 'return_basis': existing.return_basis, 'unchanged': True}
+    # H-306 (Hinweis Darstellung): Waehrung und Renditebasis bestimmen, wie der
+    # Backtest die Reihe ausweist; ihre Aenderung gehoert in den Audit-Trail.
+    old_provenance = (
+        {"return_currency": existing.return_currency, "return_basis": existing.return_basis}
+        if existing is not None else {"return_currency": None, "return_basis": None}
+    )
     if existing:
         old_bps = existing.return_bps
         existing.return_bps = return_bps
@@ -985,6 +991,21 @@ def upsert_annual_return(
         new_value=str(return_bps),
         ip_address=_extract_client_ip(request),
     )
+    for field, new_field_value in (("return_currency", return_currency), ("return_basis", return_basis)):
+        if old_provenance[field] == new_field_value:
+            continue
+        audit_log(
+            db,
+            user_id=current_user.id,
+            user_name=getattr(current_user, "full_name", None) or getattr(current_user, "email", "admin"),
+            table_name="asset_class_annual_returns",
+            record_id=f"{year}-{asset_class}",
+            action=action,
+            field_name=field,
+            old_value=old_provenance[field],
+            new_value=new_field_value,
+            ip_address=_extract_client_ip(request),
+        )
     db.commit()
     return {'year': year, 'asset_class': asset_class, 'return_bps': return_bps,
             'return_currency': return_currency, 'return_basis': return_basis}

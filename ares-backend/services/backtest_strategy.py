@@ -63,7 +63,11 @@ from services.backtest_data import (  # noqa: F401
     FEE_BASIS_USER_INPUT,
     convert_annual_returns,
     currency_note,
+    exact_bps,
+    FX_SOURCE_PRIORITY_VERSION,
+    fx_conflict_note,
     fee_agreement_annual_bps,
+    fee_agreement_annual_components,
     load_annual_return_rows,
     load_annual_returns_matrix,
     load_daily_returns_series,
@@ -165,10 +169,14 @@ def compound_sub_asset_wealth_path(
     wealth_path: list[tuple[int, int]] = []
     annual_returns_bps: list[int] = []
     sub_path: list[dict] = []
+    # H-306 AUD-BT-01: exakte Werte fuer die Kennzahlen (Anzeige bleibt ganzzahlig).
+    exact_path: list[tuple[int, float]] = []
+    exact_returns: list[float] = []
 
     start_label = (years_returns[0][0] - 1) if years_returns else None
     initial_total = int(round(sum(sub_values.values())))
     wealth_path.append((start_label if start_label is not None else 0, initial_total))
+    exact_path.append((start_label if start_label is not None else 0, float(sum(sub_values.values()))))
     sub_path.append({"year": start_label, **{k: int(round(sub_values[k])) for k in keys}})
 
     fee_bps_clamped = max(0, min(int(fee_bps_per_year or 0), 10000))
@@ -178,7 +186,9 @@ def compound_sub_asset_wealth_path(
         prev_total = sum(sub_values.values())
         if prev_total <= 0:
             annual_returns_bps.append(0)
+            exact_returns.append(0.0)
             wealth_path.append((year, 0))
+            exact_path.append((year, 0.0))
             sub_path.append({"year": year, **{k: 0 for k in keys}})
             continue
 
@@ -191,6 +201,7 @@ def compound_sub_asset_wealth_path(
         new_total = sum(new_values.values())
         portfolio_ret = (new_total - prev_total) / prev_total
         annual_returns_bps.append(int(round(portfolio_ret * 10000)))
+        exact_returns.append(exact_bps(portfolio_ret))
 
         if rebalance:
             sub_values = {}
@@ -205,12 +216,15 @@ def compound_sub_asset_wealth_path(
 
         total_int = int(round(sum(sub_values.values())))
         wealth_path.append((year, total_int))
+        exact_path.append((year, float(sum(sub_values.values()))))
         sub_path.append({"year": year, **{k: int(round(sub_values[k])) for k in keys}})
 
     return {
         "start_year_label": start_label,
         "wealth_path_rappen": wealth_path,
         "annual_returns_bps": annual_returns_bps,
+        "wealth_path_exact": exact_path,
+        "period_returns_exact_bps": exact_returns,
         "sub_path_rappen": sub_path,
         "fee_bps_per_year": fee_bps_clamped,
         "sub_asset_keys": list(keys),
@@ -230,6 +244,39 @@ def _years_in_range(
     if end_year is not None:
         years = [y for y in years if y <= int(end_year)]
     return years
+
+
+def _missing_years(years: Sequence[int]) -> list[int]:
+    """H-306 AUD-BT-02: Jahre ohne vollstaendige Renditen ZWISCHEN dem ersten
+    und dem letzten Jahr (eine Luecke, ueber die nicht verkettet werden darf)."""
+    if not years:
+        return []
+    have = set(years)
+    return [y for y in range(min(years), max(years) + 1) if y not in have]
+
+
+def _latest_contiguous_block(years: Sequence[int]) -> list[int]:
+    """Laengster lueckenloser Abschnitt, der am letzten Jahr endet."""
+    out = [max(years)]
+    have = set(years)
+    while out[0] - 1 in have:
+        out.insert(0, out[0] - 1)
+    return out
+
+
+def _format_years(years: Sequence[int]) -> str:
+    return ", ".join(str(y) for y in years)
+
+
+def _data_gap_blocked(missing: Sequence[int], first: int, last: int) -> BacktestBlocked:
+    return BacktestBlocked(
+        ReasonCode.BACKTEST_DATA_GAP,
+        f"Im gewählten Zeitraum {first}–{last} fehlen vollständige Jahresrenditen für "
+        f"{_format_years(missing)} (Lücke). Ein Backtest über die Lücke hinweg würde Jahre "
+        "verketten, die nicht nacheinander stattgefunden haben; er wird nicht gerechnet. Bitte "
+        "einen lückenlosen Zeitraum wählen oder die fehlenden Jahresrenditen ergänzen.",
+        extra={"missing_years": list(missing), "first_year": first, "last_year": last},
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -287,10 +334,14 @@ def compound_wealth_path(
     wealth_path: list[tuple[int, int]] = []
     annual_returns_bps: list[int] = []
     bucket_path: list[dict] = []
+    # H-306 AUD-BT-01: exakte Werte fuer die Kennzahlen (Anzeige bleibt ganzzahlig).
+    exact_path: list[tuple[int, float]] = []
+    exact_returns: list[float] = []
 
     start_label = (years_returns[0][0] - 1) if years_returns else None
     initial_total = int(round(sum(bucket_values.values())))
     wealth_path.append((start_label if start_label is not None else 0, initial_total))
+    exact_path.append((start_label if start_label is not None else 0, float(sum(bucket_values.values()))))
     bucket_path.append({"year": start_label, **{b: int(round(bucket_values[b])) for b in BUCKETS}})
 
     # Bug-#8a (2026-06-07): Gebuehrenfaktor pro Jahr clampen, damit absurde
@@ -303,7 +354,9 @@ def compound_wealth_path(
         if prev_total <= 0:
             # Totalverlust-Pfad: alle Werte 0
             annual_returns_bps.append(0)
+            exact_returns.append(0.0)
             wealth_path.append((year, 0))
+            exact_path.append((year, 0.0))
             bucket_path.append({"year": year, **{b: 0 for b in BUCKETS}})
             continue
 
@@ -319,6 +372,7 @@ def compound_wealth_path(
         new_total = sum(new_values.values())
         portfolio_ret = (new_total - prev_total) / prev_total
         annual_returns_bps.append(int(round(portfolio_ret * 10000)))
+        exact_returns.append(exact_bps(portfolio_ret))
 
         if rebalance:
             # Reset Bucket-Werte auf Soll-Gewichte des neuen Total-Wealth
@@ -335,12 +389,15 @@ def compound_wealth_path(
 
         total_int = int(round(sum(bucket_values.values())))
         wealth_path.append((year, total_int))
+        exact_path.append((year, float(sum(bucket_values.values()))))
         bucket_path.append({"year": year, **{b: int(round(bucket_values[b])) for b in BUCKETS}})
 
     return {
         "start_year_label": start_label,
         "wealth_path_rappen": wealth_path,
         "annual_returns_bps": annual_returns_bps,
+        "wealth_path_exact": exact_path,
+        "period_returns_exact_bps": exact_returns,
         "bucket_path_rappen": bucket_path,
         "fee_bps_per_year": fee_bps_clamped,
     }
@@ -352,7 +409,7 @@ def compound_wealth_path(
 
 
 def _excess_return_sharpe_x100(
-    returns_bps: Sequence[int], risk_free_bps: Sequence[int], periods_per_year: int,
+    returns_bps: Sequence[float], risk_free_bps: Sequence[float], periods_per_year: int,
 ) -> int | None:
     """BT-05: Sharpe = Mittel(r_t - rf_t) / Std(r_t - rf_t) * sqrt(Perioden p.a.),
     rf_t = risikofreie Rendite derselben Periode. Unter 2 Perioden, bei
@@ -429,10 +486,10 @@ def _risk_free_fields(risk_free_bps: int | float | Sequence[int] | None, periods
 
 
 def compute_metrics(
-    wealth_path_rappen: list[tuple[int, int]],
-    annual_returns_bps: list[int],
+    wealth_path_rappen: list[tuple[int, float]],
+    annual_returns_bps: Sequence[float],
     *,
-    risk_free_bps: int | Sequence[int] | None,
+    risk_free_bps: int | Sequence[float] | None,
 ) -> dict:
     """Klassische Asset-Manager-Backtest-Metriken.
 
@@ -453,12 +510,16 @@ def compute_metrics(
         best_year_label, worst_year_bps, worst_year_label, win_rate_x100,
         total_return_bps, start_value_rappen, end_value_rappen,
         years_count, positive_years, negative_years
+
+    H-306 AUD-BT-01: Pfad und Renditen duerfen (und sollen) die exakten
+    Gleitkommawerte sein (``wealth_path_exact`` / ``period_returns_exact_bps``);
+    gerundet wird erst in den ausgegebenen Kennzahlen.
     """
     if not wealth_path_rappen or not annual_returns_bps:
         return _empty_metrics()
 
-    start_value = int(wealth_path_rappen[0][1])
-    end_value = int(wealth_path_rappen[-1][1])
+    start_value = float(wealth_path_rappen[0][1])
+    end_value = float(wealth_path_rappen[-1][1])
     n_years = len(annual_returns_bps)
 
     # CAGR — Compound Annual Growth Rate
@@ -487,12 +548,12 @@ def compute_metrics(
     )
 
     # Max-Drawdown über den Wealth-Pfad
-    peak = 0
+    peak = 0.0
     max_dd = 0.0
     for _yr, value in wealth_path_rappen:
-        peak = max(peak, int(value))
+        peak = max(peak, float(value))
         if peak > 0:
-            dd = (peak - int(value)) / peak
+            dd = (peak - float(value)) / peak
             if dd > max_dd:
                 max_dd = dd
     max_dd_bps = int(round(max_dd * 10000))
@@ -522,14 +583,14 @@ def compute_metrics(
         "sharpe_x100": sharpe_x100,
         **_risk_free_fields(risk_free_bps, 1),
         "max_drawdown_bps": max_dd_bps,
-        "best_year_bps": int(annual_returns_bps[best_idx]),
+        "best_year_bps": int(round(annual_returns_bps[best_idx])),
         "best_year_label": best_year_label,
-        "worst_year_bps": int(annual_returns_bps[worst_idx]),
+        "worst_year_bps": int(round(annual_returns_bps[worst_idx])),
         "worst_year_label": worst_year_label,
         "win_rate_x100": win_rate_x100,
         "total_return_bps": total_return_bps,
-        "start_value_rappen": start_value,
-        "end_value_rappen": end_value,
+        "start_value_rappen": int(round(start_value)),
+        "end_value_rappen": int(round(end_value)),
         "years_count": n_years,
         "positive_years": positive,
         "negative_years": negative,
@@ -619,7 +680,12 @@ def compound_daily_path(
     wealth_path: list[tuple[float, int]] = [
         (_float_year_label(anchor_date), int(round(sum(bucket_values.values()))))
     ]
+    # H-306 AUD-BT-01: exakter Pfad + exakte Tagesrenditen fuer die Kennzahlen.
+    exact_path: list[tuple[float, float]] = [
+        (_float_year_label(anchor_date), float(sum(bucket_values.values())))
+    ]
     period_returns_bps: list[int] = []
+    exact_returns: list[float] = []
     prev_year = anchor_date.year
     prev_label = _float_year_label(anchor_date)
 
@@ -629,7 +695,9 @@ def compound_daily_path(
         prev_total = sum(bucket_values.values())
         if prev_total <= 0:
             period_returns_bps.append(0)
+            exact_returns.append(0.0)
             wealth_path.append((_float_year_label(d), 0))
+            exact_path.append((_float_year_label(d), 0.0))
             prev_year = d.year
             continue
         label = _float_year_label(d)
@@ -640,13 +708,17 @@ def compound_daily_path(
         }
         new_total = sum(bucket_values.values())
         period_returns_bps.append(int(round((new_total - prev_total) / prev_total * 10000)))
+        exact_returns.append(exact_bps((new_total - prev_total) / prev_total))
         wealth_path.append((label, int(round(new_total))))
+        exact_path.append((label, float(new_total)))
         prev_year = d.year
         prev_label = label
 
     return {
         "wealth_path_rappen": wealth_path,
         "annual_returns_bps": period_returns_bps,
+        "wealth_path_exact": exact_path,
+        "period_returns_exact_bps": exact_returns,
         "fee_bps_per_year": fee_bps_clamped,
     }
 
@@ -658,27 +730,28 @@ YEAR_END_MIN_FRAC = 353 / 365
 
 
 def _calendar_year_returns(
-    wealth_path: list[tuple[float, int]],
-) -> tuple[list[tuple[int, int]], list[dict]]:
+    wealth_path: list[tuple[float, float]],
+) -> tuple[list[tuple[int, float]], list[dict]]:
     """(vollstaendige Jahre [(jahr, rendite_bps)], Teilperioden [{year,
     return_bps, from_label, to_label}]). Basis eines Jahres ist die letzte
-    Beobachtung davor (Ankertag oder Vorjahresende)."""
-    by_year: dict[int, list[tuple[float, int]]] = {}
+    Beobachtung davor (Ankertag oder Vorjahresende). H-306 AUD-BT-01: die
+    Jahresrenditen bleiben exakt (Gleitkomma-bps); gerundet wird in der Ausgabe."""
+    by_year: dict[int, list[tuple[float, float]]] = {}
     for label, value in wealth_path[1:]:
-        by_year.setdefault(int(math.floor(float(label))), []).append((float(label), int(value)))
-    yearly: list[tuple[int, int]] = []
+        by_year.setdefault(int(math.floor(float(label))), []).append((float(label), float(value)))
+    yearly: list[tuple[int, float]] = []
     partial: list[dict] = []
-    prev_label, prev_val = float(wealth_path[0][0]), int(wealth_path[0][1])
+    prev_label, prev_val = float(wealth_path[0][0]), float(wealth_path[0][1])
     for yr in sorted(by_year):
         end_label, end_val = by_year[yr][-1]
         if prev_val > 0:
-            ret = int(round((end_val - prev_val) / prev_val * 10000))
+            ret = exact_bps((end_val - prev_val) / prev_val)
             start_ok = yr - 1 + YEAR_END_MIN_FRAC <= prev_label <= yr + YEAR_START_MAX_FRAC
             end_ok = end_label >= yr + YEAR_END_MIN_FRAC
             if start_ok and end_ok:
                 yearly.append((yr, ret))
             else:
-                partial.append({"year": yr, "return_bps": ret,
+                partial.append({"year": yr, "return_bps": int(round(ret)),
                                 "from_label": round(prev_label, 4), "to_label": round(end_label, 4)})
         prev_label, prev_val = end_label, end_val
     return yearly, partial
@@ -707,10 +780,10 @@ def _daily_annualization_check(
 
 
 def compute_metrics_daily(
-    wealth_path_rappen: list[tuple[float, int]],
-    period_returns_bps: list[int],
+    wealth_path_rappen: list[tuple[float, float]],
+    period_returns_bps: Sequence[float],
     *,
-    risk_free_bps: int | Sequence[int] | None,
+    risk_free_bps: int | Sequence[float] | None,
     periods_per_year: int = DAILY_PERIODS_PER_YEAR,
 ) -> dict:
     """Asset-Manager-Metriken für den täglichen Pfad.
@@ -724,8 +797,8 @@ def compute_metrics_daily(
     if not wealth_path_rappen or not period_returns_bps:
         return _empty_metrics()
 
-    start_value = int(wealth_path_rappen[0][1])
-    end_value = int(wealth_path_rappen[-1][1])
+    start_value = float(wealth_path_rappen[0][1])
+    end_value = float(wealth_path_rappen[-1][1])
     span_years = float(wealth_path_rappen[-1][0]) - float(wealth_path_rappen[0][0])
 
     # CAGR aus Datums-Span
@@ -765,12 +838,12 @@ def compute_metrics_daily(
         )
 
     # Max-Drawdown über täglichen Pfad
-    peak = 0
+    peak = 0.0
     max_dd = 0.0
     for _label, value in wealth_path_rappen:
-        peak = max(peak, int(value))
+        peak = max(peak, float(value))
         if peak > 0:
-            max_dd = max(max_dd, (peak - int(value)) / peak)
+            max_dd = max(max_dd, (peak - float(value)) / peak)
     max_dd_bps = int(round(max_dd * 10000))
 
     # H-294 C294-06: Jahresrenditen nur fuer VOLLSTAENDIG beobachtete
@@ -786,8 +859,8 @@ def compute_metrics_daily(
         negative = sum(1 for _y, r in yearly if r < 0)
         years_count = len(yearly)
         win_rate_x100 = int(round(positive / years_count * 10000))
-        best_year_bps, best_year_label = best[1], best[0]
-        worst_year_bps, worst_year_label = worst[1], worst[0]
+        best_year_bps, best_year_label = int(round(best[1])), best[0]
+        worst_year_bps, worst_year_label = int(round(worst[1])), worst[0]
     else:
         positive = negative = years_count = 0
         win_rate_x100 = None  # C294-03: kein Jahr -> nicht messbar
@@ -808,8 +881,8 @@ def compute_metrics_daily(
         "worst_year_label": worst_year_label,
         "win_rate_x100": win_rate_x100,
         "total_return_bps": total_return_bps,
-        "start_value_rappen": start_value,
-        "end_value_rappen": end_value,
+        "start_value_rappen": int(round(start_value)),
+        "end_value_rappen": int(round(end_value)),
         "years_count": years_count,
         "positive_years": positive,
         "negative_years": negative,
@@ -875,7 +948,10 @@ def _build_daily_path_views(
                 rebalance=rebal, fee_bps_per_year=fee,
             )
             full_wealth = path["wealth_path_rappen"]
-            metrics = compute_metrics_daily(full_wealth, path["annual_returns_bps"], risk_free_bps=risk_free_bps)
+            # H-306 AUD-BT-01: Kennzahlen aus dem exakten Pfad, nicht aus Rappen-/bp-Rundungen.
+            metrics = compute_metrics_daily(
+                path["wealth_path_exact"], path["period_returns_exact_bps"], risk_free_bps=risk_free_bps,
+            )
             drawdown_full = compute_drawdown_path_float(full_wealth)
             views[key] = {
                 "wealth_path_rappen": _downsample_points(full_wealth, MAX_PATH_POINTS, 1),
@@ -1000,13 +1076,13 @@ def _build_path_views(
             "wealth_path_rappen": rebal["wealth_path_rappen"],
             "annual_returns_bps": rebal["annual_returns_bps"],
             "drawdown_path_bps": compute_drawdown_path_bps(rebal["wealth_path_rappen"]),
-            "metrics": compute_metrics(rebal["wealth_path_rappen"], rebal["annual_returns_bps"], risk_free_bps=risk_free_bps),
+            "metrics": compute_metrics(rebal["wealth_path_exact"], rebal["period_returns_exact_bps"], risk_free_bps=risk_free_bps),
         },
         "no_rebalance": {
             "wealth_path_rappen": norebal["wealth_path_rappen"],
             "annual_returns_bps": norebal["annual_returns_bps"],
             "drawdown_path_bps": compute_drawdown_path_bps(norebal["wealth_path_rappen"]),
-            "metrics": compute_metrics(norebal["wealth_path_rappen"], norebal["annual_returns_bps"], risk_free_bps=risk_free_bps),
+            "metrics": compute_metrics(norebal["wealth_path_exact"], norebal["period_returns_exact_bps"], risk_free_bps=risk_free_bps),
         },
     }
     if int(fee_bps_per_year or 0) > 0:
@@ -1017,13 +1093,13 @@ def _build_path_views(
                 "wealth_path_rappen": gross_rebal["wealth_path_rappen"],
                 "annual_returns_bps": gross_rebal["annual_returns_bps"],
                 "drawdown_path_bps": compute_drawdown_path_bps(gross_rebal["wealth_path_rappen"]),
-                "metrics": compute_metrics(gross_rebal["wealth_path_rappen"], gross_rebal["annual_returns_bps"], risk_free_bps=risk_free_bps),
+                "metrics": compute_metrics(gross_rebal["wealth_path_exact"], gross_rebal["period_returns_exact_bps"], risk_free_bps=risk_free_bps),
             },
             "no_rebalance": {
                 "wealth_path_rappen": gross_norebal["wealth_path_rappen"],
                 "annual_returns_bps": gross_norebal["annual_returns_bps"],
                 "drawdown_path_bps": compute_drawdown_path_bps(gross_norebal["wealth_path_rappen"]),
-                "metrics": compute_metrics(gross_norebal["wealth_path_rappen"], gross_norebal["annual_returns_bps"], risk_free_bps=risk_free_bps),
+                "metrics": compute_metrics(gross_norebal["wealth_path_exact"], gross_norebal["period_returns_exact_bps"], risk_free_bps=risk_free_bps),
             },
         }
     return view
@@ -1057,13 +1133,13 @@ def _build_sub_asset_path_views(
             "wealth_path_rappen": rebal["wealth_path_rappen"],
             "annual_returns_bps": rebal["annual_returns_bps"],
             "drawdown_path_bps": compute_drawdown_path_bps(rebal["wealth_path_rappen"]),
-            "metrics": compute_metrics(rebal["wealth_path_rappen"], rebal["annual_returns_bps"], risk_free_bps=risk_free_bps),
+            "metrics": compute_metrics(rebal["wealth_path_exact"], rebal["period_returns_exact_bps"], risk_free_bps=risk_free_bps),
         },
         "no_rebalance": {
             "wealth_path_rappen": norebal["wealth_path_rappen"],
             "annual_returns_bps": norebal["annual_returns_bps"],
             "drawdown_path_bps": compute_drawdown_path_bps(norebal["wealth_path_rappen"]),
-            "metrics": compute_metrics(norebal["wealth_path_rappen"], norebal["annual_returns_bps"], risk_free_bps=risk_free_bps),
+            "metrics": compute_metrics(norebal["wealth_path_exact"], norebal["period_returns_exact_bps"], risk_free_bps=risk_free_bps),
         },
     }
     if int(fee_bps_per_year or 0) > 0:
@@ -1080,13 +1156,13 @@ def _build_sub_asset_path_views(
                 "wealth_path_rappen": gross_rebal["wealth_path_rappen"],
                 "annual_returns_bps": gross_rebal["annual_returns_bps"],
                 "drawdown_path_bps": compute_drawdown_path_bps(gross_rebal["wealth_path_rappen"]),
-                "metrics": compute_metrics(gross_rebal["wealth_path_rappen"], gross_rebal["annual_returns_bps"], risk_free_bps=risk_free_bps),
+                "metrics": compute_metrics(gross_rebal["wealth_path_exact"], gross_rebal["period_returns_exact_bps"], risk_free_bps=risk_free_bps),
             },
             "no_rebalance": {
                 "wealth_path_rappen": gross_norebal["wealth_path_rappen"],
                 "annual_returns_bps": gross_norebal["annual_returns_bps"],
                 "drawdown_path_bps": compute_drawdown_path_bps(gross_norebal["wealth_path_rappen"]),
-                "metrics": compute_metrics(gross_norebal["wealth_path_rappen"], gross_norebal["annual_returns_bps"], risk_free_bps=risk_free_bps),
+                "metrics": compute_metrics(gross_norebal["wealth_path_exact"], gross_norebal["period_returns_exact_bps"], risk_free_bps=risk_free_bps),
             },
         }
     return view
@@ -1185,6 +1261,8 @@ _RISK_FREE_CONTEXT = {
     # (aaSharpeLabel); nicht mehr die Kapitalmarktannahmen.
     "risk_free_source": "Ø historische Liquiditätsrendite derselben Periode",
     "risk_free_missing_reason": None,
+    # H-306 AUD-BT-05: typisierter Grund, wenn kein Satz in der Referenzwaehrung vorliegt.
+    "risk_free_status": None,
     "sharpe_definition_version": SHARPE_DEFINITION_VERSION,
     "sharpe_method": (
         "Sharpe-Ratio = Mittelwert der Überrenditen gegenüber der historischen "
@@ -1192,6 +1270,60 @@ _RISK_FREE_CONTEXT = {
         "(annualisiert)."
     ),
 }
+
+
+def _risk_free_in_reference_currency(
+    series_currencies: Iterable[str | None], reference_currency: str,
+) -> dict | None:
+    """H-306 AUD-BT-05: Der risikofreie Satz muss in der Referenzwaehrung
+    liegen. Ist die Liquiditaetsreihe (auch nur in einem Jahr) in einer anderen
+    Waehrung notiert, waere die umgerechnete Rendite mit Waehrungsrisiko
+    behaftet (EUR-Mandat mit CHF-Geldmarkt: 5 % Schwankung p.a.) -- dann gibt es
+    keinen Satz und keine Sharpe-Ratio, sondern diesen Grund (C294-03/K-25a).
+    ``None`` = Satz zulaessig."""
+    foreign = sorted({str(c or "") for c in series_currencies} - {reference_currency})
+    if not foreign:
+        return None
+    shown = ", ".join(c or "unbekannter Währung" for c in foreign)
+    message = (
+        f"Kein risikofreier Satz in {reference_currency}: Die Liquiditätsreihe des Backtests ist in "
+        f"{shown} notiert. In {reference_currency} umgerechnet trägt sie Währungsrisiko und ist kein "
+        "risikofreier Satz; die Sharpe-Ratio wird deshalb nicht ausgewiesen."
+    )
+    return {
+        "reason_code": ReasonCode.BACKTEST_RISK_FREE_CURRENCY_MISMATCH.value,
+        "message": message,
+        "series_currencies": foreign,
+        "reference_currency": reference_currency,
+    }
+
+
+def _risk_free_unavailable_context(status: dict) -> dict:
+    """Ergebnisfelder ohne risikofreien Satz (statt ``_RISK_FREE_CONTEXT``)."""
+    return {
+        **_RISK_FREE_CONTEXT,
+        "risk_free_basis": None,
+        "risk_free_source": None,
+        "risk_free_missing_reason": status["message"],
+        "risk_free_status": status,
+    }
+
+
+def _apply_risk_free_note(result: dict, status: dict | None) -> None:
+    """Kennzahlen-Notiz der Sharpe-Ratio mit dem konkreten Grund (statt des
+    allgemeinen «Kein risikofreier Satz»), in allen Pfadvarianten."""
+    if status is None:
+        return
+    for key in ("soll", "benchmark", "benchmark_sub_asset"):
+        view = result.get(key)
+        if not isinstance(view, dict):
+            continue
+        for block in (view, view.get("gross") or {}):
+            for variant in ("rebalanced", "no_rebalance"):
+                metrics = (block.get(variant) or {}).get("metrics")
+                notes = metrics.get("metric_notes") if isinstance(metrics, dict) else None
+                if isinstance(notes, dict) and notes.get("sharpe_x100") == NOTE_NO_RISK_FREE:
+                    notes["sharpe_x100"] = status["message"]
 
 
 def _cost_context(strategy_fee_bps: int, benchmark_fee_bps: int, fee_basis: str) -> dict:
@@ -1340,7 +1472,10 @@ def _run_strategy_backtest(
     # (Brutto-Backtest). H-292 BT-02: dieselben Kosten in beiden Aufloesungen.
     # D2: ohne Eingabe gilt die Gebührenvereinbarung (nur sie ergibt «Netto»);
     # eine freie Eingabe bleibt eine Annahme (user_input), keine Vereinbarung.
+    fee_components: list[dict] = []
     if strategy_fee_bps is None:
+        # H-306 AUD-BT-10: abgezogene Saetze einzeln (Kundentext nennt genau diese).
+        fee_components = fee_agreement_annual_components(db) or []
         agreed_fee = fee_agreement_annual_bps(db)
         strategy_fee_used = agreed_fee or 0
         fee_basis = FEE_BASIS_AGREEMENT if agreed_fee is not None else FEE_BASIS_GROSS
@@ -1349,6 +1484,7 @@ def _run_strategy_backtest(
         fee_basis = FEE_BASIS_USER_INPUT if strategy_fee_used > 0 else FEE_BASIS_GROSS
     benchmark_fee_used = max(0, int(benchmark_fee_bps or 0))
     cost_context = _cost_context(strategy_fee_used, benchmark_fee_used, fee_basis)
+    cost_context["fee_components"] = fee_components
 
     # --- Daily-Modus (U-P19): persistierte tägliche Serie, sonst Fallback ---
     if requested_resolution == "daily":
@@ -1361,10 +1497,37 @@ def _run_strategy_backtest(
                 mandate, exc, warnings=warnings, resolution_used="daily", reference_currency=ref,
             )
         if anchor is not None and daily_series:
-            daily_years = sorted({anchor.year, *(d.year for d, _r in daily_series)})
-            risk_free_bps = [int(r.get("liquidity", 0) or 0) for _d, r in daily_series]
-            risk_free_mean_bps = int(round(sum(risk_free_bps) / len(risk_free_bps) * DAILY_PERIODS_PER_YEAR))
+            # H-306 AUD-BT-09: eine Periodendefinition fuer beide Aufloesungen --
+            # Beginn = erstes Renditejahr. Der Ankertag (z. B. 31.12.2014) ist die
+            # Basis, kein Renditejahr; 31.12.2014-31.12.2024 heisst «2015–2024»
+            # wie im Jahresmodus (App, PDF und JSON lesen start_year/end_year).
+            daily_years = sorted({d.year for d, _r in daily_series})
+            # H-306 AUD-BT-05: Satz nur aus einer Liquiditaetsreihe in der Referenzwaehrung.
+            rf_status = _risk_free_in_reference_currency(
+                [fx_meta.get("converted", {}).get("liquidity") or ref], ref,
+            )
+            if rf_status is None:
+                risk_free_bps = [float(r.get("liquidity", 0.0) or 0.0) for _d, r in daily_series]
+                risk_free_mean_bps = int(round(sum(risk_free_bps) / len(risk_free_bps) * DAILY_PERIODS_PER_YEAR))
+            else:
+                risk_free_bps = risk_free_mean_bps = None
+                warnings.append(rf_status["message"])
             benchmark_norm = _normalize_benchmark_weights(benchmark_weights_bps)
+            # H-306 AUD-BT-04: Sub-Anlageklassen haben keine Tageskurse; ein
+            # gewaehlter Sub-Asset-Benchmark wird nicht still verworfen, sondern
+            # typisiert als nicht verfuegbar ausgewiesen.
+            sub_daily_status = None
+            if _normalize_sub_asset_weights(benchmark_sub_weights_bps) is not None:
+                sub_daily_status = {
+                    "reason_code": ReasonCode.BACKTEST_SUB_ASSET_DAILY_UNAVAILABLE.value,
+                    "message": (
+                        "Sub-Asset-Benchmark in täglicher Auflösung nicht verfügbar: Für "
+                        "Sub-Anlageklassen liegen nur Jahresrenditen vor. Für diesen Vergleich "
+                        "die jährliche Auflösung wählen."
+                    ),
+                    "requested_sub_asset_keys": sorted(benchmark_sub_weights_bps or {}),
+                }
+                warnings.append(sub_daily_status["message"])
             result = {
                 "mandate_id": str(mandate.id),
                 "initial_value_rappen": initial_value,
@@ -1374,7 +1537,7 @@ def _run_strategy_backtest(
                 "start_year": daily_years[0],
                 "end_year": daily_years[-1],
                 "risk_free_bps": risk_free_mean_bps,
-                **_RISK_FREE_CONTEXT,
+                **(_RISK_FREE_CONTEXT if rf_status is None else _risk_free_unavailable_context(rf_status)),
                 "strategy_fee_bps": strategy_fee_used,
                 "benchmark_fee_bps": benchmark_fee_used,
                 **cost_context,
@@ -1392,10 +1555,17 @@ def _run_strategy_backtest(
                     )
                     if benchmark_norm is not None else None
                 ),
+                "benchmark_sub_asset": None,
+                "benchmark_sub_asset_meta": None,
+                "benchmark_sub_asset_status": sub_daily_status,
                 "warnings": warnings,
                 "resolution_used": "daily",
                 "drawdown_basis": DRAWDOWN_BASIS["daily"],
                 "fx_converted": fx_meta.get("converted", {}),
+                # H-306 AUD-BT-07: Quellenprioritaet und ausgewiesene Widersprueche.
+                "fx_source_priority": FX_SOURCE_PRIORITY_VERSION,
+                "fx_source_conflicts": list(fx_meta.get("fx_source_conflicts") or []),
+                "series_provenance": dict(fx_meta.get("series_provenance") or {}),
                 "return_currency": ref,
                 "return_basis": None,
                 "fx_conversion": {
@@ -1414,6 +1584,10 @@ def _run_strategy_backtest(
                     "Währungsrisiko ungesichert."
                 ),
             }
+            _apply_risk_free_note(result, rf_status)
+            conflict_note = fx_conflict_note(result["fx_source_conflicts"])
+            if conflict_note:
+                warnings.append(conflict_note)
             return _finalize_period(
                 result,
                 full_years=_full_calendar_years_daily(anchor, daily_series[-1][0]),
@@ -1423,7 +1597,7 @@ def _run_strategy_backtest(
             )
         warnings.append(
             "Keine ausreichenden täglichen Kursdaten gepflegt — Backtest fällt auf jährliche "
-            "Auflösung zurück (Admin > Asset-Class-Prices befüllen)."
+            "Auflösung zurück (Tageskurse in der Administration pflegen)."
         )
 
     # Phase 3 Sub-Asset-Sprint (2026-06-09): Wenn der Caller ein Sub-Asset-
@@ -1458,18 +1632,54 @@ def _run_strategy_backtest(
             "resolution_used": "annual",
         }
 
+    # H-306 AUD-BT-02: Luecken nie still ueberbruecken. Gewaehlter Zeitraum
+    # (Start oder Ende angegeben) mit Luecke -> typisierte Ablehnung
+    # (fail-closed). Ohne Wahl («alle verfuegbaren Jahre») gilt der juengste
+    # lueckenlose Abschnitt, ausdruecklich als Warnung genannt; frueher Jahre
+    # werden nicht mit spaeteren verkettet. Die Mindestdauer (D4) gilt danach.
+    gap_years = _missing_years(years_in_range)
+    data_gap: dict | None = None
+    if gap_years:
+        if start_year is not None or end_year is not None:
+            return _blocked_result(
+                mandate, _data_gap_blocked(gap_years, years_in_range[0], years_in_range[-1]),
+                warnings=warnings, resolution_used="annual", reference_currency=ref,
+                available_years=available_years_all,
+            )
+        block = _latest_contiguous_block(years_in_range)
+        data_gap = {
+            "reason_code": ReasonCode.BACKTEST_DATA_GAP.value,
+            "missing_years": gap_years,
+            "used_start_year": block[0],
+            "used_end_year": block[-1],
+        }
+        warnings.append(
+            f"Lücke in den Jahresrenditen: für {_format_years(gap_years)} fehlen vollständige "
+            f"Daten. Der Backtest ist auf den lückenlosen Zeitraum {block[0]}–{block[-1]} begrenzt; "
+            "Jahre vor der Lücke werden nicht mit späteren verkettet."
+        )
+        years_in_range = block
+
     # H-292 BT-03: Strategie und Sub-Asset-Benchmark ueber DENSELBEN Zeitraum.
     # Der Benchmark nutzt nur Jahre, in denen alle seine Sub-Assets gepflegt
     # sind; die Strategie (und der Top-Level-Benchmark) wird auf die
     # Schnittmenge gekuerzt, damit Pfade und Kennzahlen vergleichbar sind.
     sub_normalized = _normalize_sub_asset_weights(benchmark_sub_weights_bps)
     sub_years_in_range: list[int] = []
+    sub_benchmark_gap: BacktestBlocked | None = None
     if sub_normalized is not None:
         sub_matrix = load_annual_return_rows(db, production_mode=production_mode, sub_assets=True)
         sub_keys_used = list(sub_normalized.keys())
         sub_years_available = _years_with_all_sub_assets(sub_matrix, sub_keys_used)
         common_years = sorted(set(years_in_range) & set(sub_years_available))
-        if not common_years:
+        sub_gap = _missing_years(common_years)
+        if sub_gap:
+            # H-306 AUD-BT-02: auch der Sub-Asset-Vergleich verkettet keine
+            # Luecke; ohne lueckenlose Jahre kein Benchmark-Pfad (typisiert),
+            # die Strategie bleibt auf ihrem lueckenlosen Zeitraum.
+            sub_benchmark_gap = _data_gap_blocked(sub_gap, common_years[0], common_years[-1])
+            warnings.append("Sub-Asset-Benchmark nicht berechnet: " + sub_benchmark_gap.message)
+        elif not common_years:
             warnings.append(
                 "Sub-Asset-Benchmark konnte nicht berechnet werden: keine vollständigen "
                 f"Jahresrenditen für die gewählten Sub-Assets {sub_keys_used} im Zeitraum "
@@ -1492,8 +1702,16 @@ def _run_strategy_backtest(
             mandate, exc, warnings=warnings, resolution_used="annual",
             reference_currency=ref, available_years=available_years_all,
         )
-    risk_free_bps = [int(r["liquidity"]) for _y, r in years_data]
-    risk_free_mean_bps = int(round(sum(risk_free_bps) / len(risk_free_bps)))
+    # H-306 AUD-BT-05: Satz nur aus einer Liquiditaetsreihe in der Referenzwaehrung.
+    rf_status = _risk_free_in_reference_currency(
+        [matrix[y]["liquidity"]["currency"] for y in years_in_range], ref,
+    )
+    if rf_status is None:
+        risk_free_bps = [float(r["liquidity"]) for _y, r in years_data]
+        risk_free_mean_bps = int(round(sum(risk_free_bps) / len(risk_free_bps)))
+    else:
+        risk_free_bps = risk_free_mean_bps = None
+        warnings.append(rf_status["message"])
     # C297-05: modellierter Zinsertrag wird ausgewiesen, nie als Gesamtrendite.
     bm_weights = _normalize_benchmark_weights(benchmark_weights_bps) or {}
     accrual_weights = {k: max(soll_weights.get(k, 0), bm_weights.get(k, 0)) for k in BUCKETS}
@@ -1516,7 +1734,9 @@ def _run_strategy_backtest(
     # zum klassischen Top-Level-Benchmark — beide koennen koexistieren.
     benchmark_sub_view = None
     sub_benchmark_meta: dict | None = None
-    sub_benchmark_status: dict | None = None
+    sub_benchmark_status: dict | None = (
+        sub_benchmark_gap.as_detail() if sub_benchmark_gap is not None else None
+    )
     if sub_normalized is not None:
         sub_years_data = None
         if sub_years_in_range:
@@ -1546,10 +1766,16 @@ def _run_strategy_backtest(
                 "return_currency": ref,
                 "return_basis": sub_fx_meta["return_basis"],
                 "return_basis_by_series": sub_fx_meta["return_basis_by_series"],
+                "series_provenance": sub_fx_meta.get("series_provenance") or {},
                 "model_accrual_series": sub_fx_meta["model_accrual_series"],
                 "converted_currencies": sub_fx_meta["converted_currencies"],
             }
 
+    fx_conflicts_all = list(fx_meta.get("fx_source_conflicts") or [])
+    if sub_benchmark_meta is not None:
+        seen = {(c["currency"], c["date"]) for c in fx_conflicts_all}
+        fx_conflicts_all += [c for c in sub_fx_meta.get("fx_source_conflicts") or []
+                             if (c["currency"], c["date"]) not in seen]
     result = {
         "mandate_id": str(mandate.id),
         "initial_value_rappen": initial_value,
@@ -1559,7 +1785,7 @@ def _run_strategy_backtest(
         "start_year": years_in_range[0],
         "end_year": years_in_range[-1],
         "risk_free_bps": risk_free_mean_bps,
-        **_RISK_FREE_CONTEXT,
+        **(_RISK_FREE_CONTEXT if rf_status is None else _risk_free_unavailable_context(rf_status)),
         "strategy_fee_bps": strategy_fee_used,
         "benchmark_fee_bps": benchmark_fee_used,
         **cost_context,
@@ -1568,13 +1794,20 @@ def _run_strategy_backtest(
         "benchmark_sub_asset": benchmark_sub_view,
         "benchmark_sub_asset_meta": sub_benchmark_meta,
         "benchmark_sub_asset_status": sub_benchmark_status,
+        # H-306 AUD-BT-02: ausgewiesene Luecke (None = lueckenlos).
+        "data_gap": data_gap,
         "warnings": warnings,
         "resolution_used": "annual",
         "drawdown_basis": DRAWDOWN_BASIS["annual"],
         "return_currency": ref,
         "return_basis": fx_meta["return_basis"],
         "return_basis_by_series": fx_meta["return_basis_by_series"],
+        "series_provenance": fx_meta.get("series_provenance") or {},
         "model_accrual_series": fx_meta["model_accrual_series"],
+        # H-306 AUD-BT-07: Quellenprioritaet und ausgewiesene Widersprueche
+        # (Strategie und Sub-Asset-Benchmark).
+        "fx_source_priority": FX_SOURCE_PRIORITY_VERSION,
+        "fx_source_conflicts": fx_conflicts_all,
         "fx_conversion": {
             "method": "year_end",
             "source_currencies": fx_meta["source_currencies"],
@@ -1588,11 +1821,16 @@ def _run_strategy_backtest(
             f"{ref} umgerechnet (Währungsrisiko ungesichert). "
             "Für tägliche Auflösung (Intra-Jahr-Drawdown) "
             "asset_class_price_history befüllen und resolution=daily wählen. "
-            "Bug-#8a: Jahres-Fees (TER+Beratungs-/Depotgebühren) werden geometrisch "
-            "vom Pfad abgezogen; bei Strategy-Fee>0 ist zusätzlich der Brutto-Pfad "
+            "Bug-#8a/H-306: Jahreskosten (Gebührenvereinbarung bzw. Eingabe, siehe "
+            "fee_basis/fee_components) werden geometrisch vom Pfad abgezogen; "
+            "Produktkosten (TER) nur, soweit in der Eingabe enthalten; bei Strategy-Fee>0 ist zusätzlich der Brutto-Pfad "
             "(soll.gross / benchmark.gross) als Vergleichsbasis verfügbar."
         ),
     }
+    _apply_risk_free_note(result, rf_status)
+    conflict_note = fx_conflict_note(fx_conflicts_all)
+    if conflict_note:
+        warnings.append(conflict_note)
     return _finalize_period(
         result,
         full_years=len(years_in_range),
@@ -1658,6 +1896,10 @@ def run_strategy_backtest(
     if benchmark_note:
         warnings.append(f"Kein Standard-Benchmark: {benchmark_note}")
     result["benchmark_context"] = context.to_payload()
+    # H-306 AUD-BT-03: Renditebasis je gezeigter Reihe (JSON, App, PDF).
+    result["return_basis_series"] = return_basis_series_for_result(result)
+    # H-306 (CIO-Punkt): Herkunft je Reihe (Proxy, Ursprungswaehrung, Umrechnung).
+    result["data_source_series"] = data_source_series_for_result(result)
     # H-292 BT-07 (D5): Pflichthinweise (simuliert, Kosten, Waehrung,
     # Aufloesung, Basis des maximalen Verlusts) -- gleicher Text wie im PDF.
     result["required_notices"] = required_notices_for_result(
@@ -1997,6 +2239,8 @@ def required_notices_for_result(result: Mapping[str, Any], *, currency: str) -> 
     """H-292 BT-07 (D5): Pflichthinweise zu einem Backtest-Ergebnis
     (Texte: core/customer_terms.py, Abschnitt H-292 BT-07)."""
     fx = result.get("fx_conversion") or {}
+    context = result.get("benchmark_context") or {}
+    benchmark_present = bool(context.get("result_key")) if context else bool(result.get("benchmark"))
     return required_notices(
         currency=currency,
         resolution_used=result.get("resolution_used"),
@@ -2004,7 +2248,73 @@ def required_notices_for_result(result: Mapping[str, Any], *, currency: str) -> 
         fee_basis=result.get("fee_basis"),
         return_currency=result.get("return_currency"),
         converted_currencies=fx.get("converted_currencies") if isinstance(fx, Mapping) else None,
+        # H-306 AUD-BT-10: abgezogene Komponenten und Kostenbasis des Benchmarks.
+        fee_components=fee_component_labels(result.get("fee_components")),
+        benchmark_present=benchmark_present,
+        benchmark_fee_label=_fee_label(result.get("benchmark_fee_bps")),
+        return_basis_series=return_basis_series_for_result(result),
+        data_source_series=data_source_series_for_result(result),
     )
+
+
+def return_basis_series_for_result(result: Mapping[str, Any]) -> list[list] | None:
+    """H-306 AUD-BT-03: ``[[Bezeichnung, Basis], ...]`` der Reihen mit Gewicht
+    in SOLL oder gezeigtem Benchmark; ``None`` = Daten ohne Basisangabe
+    (Tageskurse, blockierte Ergebnisse)."""
+    by_series = result.get("return_basis_by_series")
+    if not isinstance(by_series, Mapping):
+        return None
+    context = result.get("benchmark_context") or {}
+    bm = result.get(context.get("result_key") or "benchmark") if context.get("result_key") else None
+    bm_weights = (bm.get("weights_bps") if isinstance(bm, Mapping) else None) or {}
+    weights = result.get("soll_weights_bps") or {}
+    out = [
+        [_BUCKET_LABELS_DE.get(k, k), by_series.get(k)]
+        for k in _BUCKET_ORDER
+        if k in by_series and (int(weights.get(k) or 0) > 0 or int(bm_weights.get(k) or 0) > 0)
+    ]
+    sub_meta = result.get("benchmark_sub_asset_meta") or {}
+    if context.get("result_key") == "benchmark_sub_asset" and sub_meta:
+        sub_weights = sub_meta.get("sub_weights_bps") or {}
+        for key, basis in (sub_meta.get("return_basis_by_series") or {}).items():
+            if int(sub_weights.get(key) or 0) > 0:
+                out.append([SUB_ASSET_LABELS_DE.get(key, str(key).replace("_", " ")), basis])
+    return out
+
+
+def data_source_series_for_result(result: Mapping[str, Any]) -> list[list] | None:
+    """H-306 (CIO-Punkt): ``[[Bezeichnung, Proxy-Name | None, [Waehrungen]]]``
+    der Reihen mit Gewicht in SOLL oder gezeigtem Benchmark; ``None`` = keine
+    Herkunftsangabe (z. B. blockiertes Ergebnis)."""
+    prov = result.get("series_provenance")
+    if not isinstance(prov, Mapping) or not prov:
+        return None
+    context = result.get("benchmark_context") or {}
+    bm = result.get(context.get("result_key") or "benchmark") if context.get("result_key") else None
+    bm_weights = (bm.get("weights_bps") if isinstance(bm, Mapping) else None) or {}
+    weights = result.get("soll_weights_bps") or {}
+    out = [
+        [_BUCKET_LABELS_DE.get(k, k), (prov.get(k) or {}).get("proxy_name"),
+         list((prov.get(k) or {}).get("currencies") or [])]
+        for k in _BUCKET_ORDER
+        if k in prov and (int(weights.get(k) or 0) > 0 or int(bm_weights.get(k) or 0) > 0)
+    ]
+    sub_meta = result.get("benchmark_sub_asset_meta") or {}
+    if context.get("result_key") == "benchmark_sub_asset" and sub_meta:
+        sub_weights = sub_meta.get("sub_weights_bps") or {}
+        for key, item in (sub_meta.get("series_provenance") or {}).items():
+            if int(sub_weights.get(key) or 0) > 0:
+                out.append([SUB_ASSET_LABELS_DE.get(key, str(key).replace("_", " ")),
+                            item.get("proxy_name"), list(item.get("currencies") or [])])
+    return out
+
+
+def fee_component_labels(components: Any) -> list[tuple[str, str]]:
+    """H-306 AUD-BT-10: ``[{"label", "bps"}]`` -> ``[(Bezeichnung, «1.00 %»)]``."""
+    return [
+        (str(c.get("label") or c.get("key")), format_bps_as_pct(int(c.get("bps") or 0), decimals=2))
+        for c in (components or ()) if isinstance(c, Mapping) and int(c.get("bps") or 0) > 0
+    ]
 
 # ---------------------------------------------------------------------------
 # H-292 BT-16: Eingangs-Fingerabdruck (hier statt eigenem Modul, damit keine
@@ -2036,7 +2346,11 @@ def required_notices_for_result(result: Mapping[str, Any], *, currency: str) -> 
 # v3 (22.12.): + Kostenbasis (fee_basis/benchmark_fee_basis, Vertrag mit der
 # Engine H-292 BT-02/D2) -- neues Format, neue Kennung.
 BACKTEST_INPUT_EVIDENCE_KIND = "ares.backtest.input.v3"
-BACKTEST_METHOD_VERSION = "ares.backtest.method.2026-12-21"
+# H-306 AUD-BT-01 (22.12.): Renditen/Pfade ohne bp-Rundung bis zur Kennzahl --
+# gleiche Eingaben ergeben andere (genaue) Kennzahlen, daher neue Methodenversion.
+# Sie umfasst auch die feste FX-Quellenprioritaet (AUD-BT-07,
+# services.backtest_data.FX_SOURCE_PRIORITY_VERSION).
+BACKTEST_METHOD_VERSION = "ares.backtest.method.2026-12-22"
 BACKTEST_INPUT_EVIDENCE_HASH_SCHEME = SCHEME_V1_STR_DEFAULT  # Inventar: test_core_evidence_byte_equality
 
 # Spalten, die das Daten-Schema-Paket (H-292 BT-01/BT-12) ergaenzt; vorher

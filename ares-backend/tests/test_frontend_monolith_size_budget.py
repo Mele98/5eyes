@@ -405,6 +405,19 @@ Monolith und Teile 09/10/12 auf den gemessenen Stand gesenkt (3703/340917,
 4920/287397, 195/10127, 16609/912443).
 H301-02 (Ziel nach Pfadende nicht bewertet): Anzeige in ``ares-main-09.js`` kompakt,
 Kommentare gekuerzt; Teil auf den gemessenen Stand gesenkt (4932/287752).
+H-306 AUD-BT-08 (Backtest-Indexbasis ohne Geldbetrag): neue Darstellungshelfer im
+eigenstaendigen Modul ``backtest-view.js``; Schnellwahl «Seit 1988» entfernt (Daten
+liegen erst spaeter vor). Gemessen gesenkt: Monolith 3675/338175, ares-main-12.js
+16254/894822.
+H-306 AUD-BT-11 (Waehrung der Stress-Szenarien): Fusszeile der Stress-Tabelle ruft
+btStressCcy (backtest-view.js), Kommentar gekuerzt; ares-main-12.js gemessen
+gesenkt auf 16252/894754.
+H-306 Hinweis (deutsche Backtest-Beschriftungen): Kommentare gekuerzt, Monolith
+3672/338035, ares-main-12.js 16247/894543 (gemessen gesenkt).
+H-306 (Rechenkern-Gruende, A/B «nicht messbar»): Helfer in backtest-view.js,
+ares-main-12.js gemessen gesenkt auf 16245/894456.
+Integration 3c (#1147 auf 3b, nach fix1135): ares-main-12.js gemessen gesenkt auf
+16236/894319.
 """
 from __future__ import annotations
 
@@ -413,9 +426,9 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MONOLITH = REPO_ROOT / "ares-desktop" / "frontend" / "ares.html"
 
-MONOLITH_MAX_LINES = 3676
+MONOLITH_MAX_LINES = 3672
 TOLERANCE_LINES = 0
-MONOLITH_MAX_BYTES = 338300
+MONOLITH_MAX_BYTES = 338035
 TOLERANCE_BYTES = 0
 
 # Ausgelagerte Teile: Dateiname -> (max. Zeilen, max. Bytes LF-normalisiert).
@@ -433,7 +446,7 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-09.js": (4878, 285585),  # K-24: Anteilstext nach ist-projection-basis.js; H-287: Snapshot signiert
     "ares-main-10.js": (195, 10081),
     "ares-main-11.js": (29, 1531),
-    "ares-main-12.js": (16246, 894751),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
+    "ares-main-12.js": (16236, 894319),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
     "aa-chart.js": (349, 22541),

@@ -608,6 +608,9 @@ class BacktestData:
 
     mandate_number: str | None = None
     initial_value_rappen: int = 0
+    # H-306 AUD-BT-08: ``"index"`` = ohne ermittelbares Beratungsvermoegen auf
+    # Start = 100 indexiert (BT-17); dann zeigt das PDF keinen Waehrungsbetrag.
+    value_basis: str = "amount"
     soll_weights_bps: Mapping[str, int] = field(default_factory=dict)
     start_year: int | None = None
     end_year: int | None = None
@@ -660,6 +663,14 @@ class BacktestData:
     return_currency: str | None = None
     converted_currencies: Sequence[str] = field(default_factory=tuple)
     fee_basis: str | None = None
+    # H-306 AUD-BT-10: abgezogene Saetze der Gebuehrenvereinbarung
+    # (``[{"key", "label", "bps"}]``); Produktkosten (TER) sind nicht enthalten.
+    fee_components: Sequence[Mapping[str, object]] = field(default_factory=tuple)
+    # H-306 AUD-BT-03: Renditebasis je gezeigter Reihe (``[[Bezeichnung, Basis]]``,
+    # Engine ``return_basis_series``); ``None`` = Daten ohne Basisangabe.
+    return_basis_series: Sequence[Sequence] | None = None
+    # H-306 (CIO-Punkt): ``[[Bezeichnung, Proxy | None, [Waehrungen]]]``.
+    data_source_series: Sequence[Sequence] | None = None
     # H-294 (C294-03): Grund, warum Kennzahlen nicht messbar sind (None-Werte).
     metrics_reason: str | None = None
 

@@ -17,7 +17,7 @@ Wechselwirkungen:
 """
 from __future__ import annotations
 
-from typing import Mapping
+from typing import Any, Mapping
 
 from sqlalchemy.orm import Session
 
@@ -27,6 +27,7 @@ from models.allocation import (
     OptimizerPolicy,
 )
 from models.mandates import Mandate
+from core.customer_terms import AB_SHARPE_NOT_MEASURABLE
 from services.backtest_stress import compute_stress_for_weights
 from services.portfolio_engine import (
     _baseline_target_bands,
@@ -99,10 +100,25 @@ def _evaluate_policy(
         "expected_return_gross_bps": int(metrics.get("expected_return_gross_bps", 0) or 0),
         "expected_volatility_bps": int(metrics.get("expected_volatility_bps", 0) or 0),
         "expected_ter_bps": int(metrics.get("expected_ter_bps", 0) or 0),
-        "sharpe_ratio_x100": int(metrics.get("sharpe_ratio_x100", 0) or 0),
-        "risk_free_bps": int(metrics.get("risk_free_bps", 0) or 0),
+        # H-306: «nicht messbar» (K-25a: kein risikofreier Satz) bleibt None,
+        # nie eine Sharpe-Ratio bzw. ein Satz von 0.
+        "sharpe_ratio_x100": _optional_int(metrics.get("sharpe_ratio_x100")),
+        "risk_free_bps": _optional_int(metrics.get("risk_free_bps")),
+        # H-306 (Darstellung): Grund fuer «nicht messbar» in App/PDF.
+        "sharpe_missing_reason": (
+            AB_SHARPE_NOT_MEASURABLE if metrics.get("sharpe_ratio_x100") is None else None
+        ),
         "stress_scenarios": compute_stress_for_weights(targets),
     }
+
+
+def _optional_int(value: Any) -> int | None:
+    """H-306: fehlender Wert bleibt fehlend (frueher ``int(x or 0)`` -> 0)."""
+    return None if value is None else int(value)
+
+
+def _optional_delta(a: int | None, b: int | None) -> int | None:
+    return None if a is None or b is None else b - a
 
 
 def _buckets_diff(
@@ -144,18 +160,20 @@ def _stress_diff(
             "a_max_drawdown_bps": a_dd,
             "b_max_drawdown_bps": b_dd,
             "delta_max_drawdown_bps": b_dd - a_dd,
-            "a_recovery_months": int(sa.get("recovery_months", 0) or 0),
-            "b_recovery_months": int(sb.get("recovery_months", 0) or 0),
+            # H-306 / D6: ohne Verlust bzw. Katalogwert keine Erholungsdauer
+            # (None, Anzeige «—»), nie «0 Monate».
+            "a_recovery_months": _optional_int(sa.get("recovery_months")),
+            "b_recovery_months": _optional_int(sb.get("recovery_months")),
         })
     return result
 
 
-def _risk_metrics_diff(a: dict, b: dict) -> dict[str, int]:
+def _risk_metrics_diff(a: dict, b: dict) -> dict[str, int | None]:
     return {
         "delta_expected_return_bps": int(b["expected_return_bps"]) - int(a["expected_return_bps"]),
         "delta_expected_volatility_bps": int(b["expected_volatility_bps"]) - int(a["expected_volatility_bps"]),
         "delta_expected_ter_bps": int(b["expected_ter_bps"]) - int(a["expected_ter_bps"]),
-        "delta_sharpe_ratio_x100": int(b["sharpe_ratio_x100"]) - int(a["sharpe_ratio_x100"]),
+        "delta_sharpe_ratio_x100": _optional_delta(a["sharpe_ratio_x100"], b["sharpe_ratio_x100"]),
     }
 
 

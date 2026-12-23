@@ -17,6 +17,8 @@ from sqlalchemy.orm import Session
 
 from core.customer_terms import (  # STRESS_RECOVERY_LABEL: Re-Export (H-292 BT-15)
     STRESS_RECOVERY_DETAIL,
+    STRESS_RETURN_CURRENCY_BASIS,
+    stress_currency_note,
     STRESS_RECOVERY_LABEL,  # noqa: F401
     stress_recovery_status,
     stress_recovery_text,
@@ -262,6 +264,21 @@ def compute_stress_replays(db: Session, mandate: Mandate) -> dict:
         "recovery_detail": STRESS_RECOVERY_DETAIL,
         "scenarios": compute_stress_for_weights(weights_bps),
         "note": "Nachrechnung mit historischen Jahresrenditen je Anlageklasse für fest definierte historische Krisenphasen.",
+        **stress_currency_context(mandate),
+    }
+
+
+def stress_currency_context(mandate: Mandate) -> dict:
+    """H-306 AUD-BT-11: Waehrungsbasis der Szenariozahlen ausweisen. Die
+    Katalogwerte sind Marktrenditen in Lokalwaehrung der Referenzindizes und
+    werden NICHT in die Referenzwaehrung des Mandats umgerechnet (die
+    Rechnung bleibt unveraendert; eine Umrechnung waere ein Rechenkern-Thema)."""
+    ccy = str(getattr(mandate, "base_currency", None) or "CHF").upper()
+    return {
+        "reference_currency": ccy,
+        "scenario_return_currency": STRESS_RETURN_CURRENCY_BASIS,
+        "currency_converted": False,
+        "currency_note": stress_currency_note(ccy),
     }
 
 

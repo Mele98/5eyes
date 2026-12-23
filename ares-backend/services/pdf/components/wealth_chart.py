@@ -5,7 +5,7 @@ zwei Linien (SOLL + optional Benchmark). Inline-SVG-freier Ansatz, der
 identisch funktioniert wie das Frontend-SVG aber als ReportLab-Drawing.
 """
 from __future__ import annotations
-from core.presentation_rounding import format_amount_minor
+from core.presentation_rounding import format_amount_minor, format_minor_number
 
 from typing import Sequence
 
@@ -26,8 +26,11 @@ SOLL_COLOR = rl_colors.HexColor("#1e4b8f")
 BENCHMARK_COLOR = rl_colors.HexColor("#92400e")
 
 
-def _format_chf(rappen: int, currency: str) -> str:
+def _format_chf(rappen: int, currency: str, value_basis: str = "amount") -> str:
     # N-894-10: Achsenbeschriftung in Mandatswaehrung (Dokument reicht ctx.base_currency).
+    # H-306 AUD-BT-08: indexierter Pfad (Start = 100) ohne Waehrungsbetrag.
+    if value_basis == "index":
+        return format_minor_number(int(rappen), decimals=0)
     return format_amount_minor(int(rappen), currency)
 
 
@@ -40,6 +43,7 @@ def make_wealth_chart(
     title: str | None = None,
     primary_label: str = "SOLL-Strategie",
     currency: str = "CHF",
+    value_basis: str = "amount",
 ) -> Drawing:
     """Wealth-Index-Chart als ReportLab Drawing.
 
@@ -112,7 +116,7 @@ def make_wealth_chart(
         drawing.add(Line(margin_left, y, W - margin_right, y,
                          strokeColor=COLOR_BORDER, strokeWidth=0.4))
         drawing.add(String(margin_left - 3, y - 2.5,
-                           _format_chf(y_val, currency),
+                           _format_chf(y_val, currency, value_basis),
                            textAnchor="end", fontName=FONT_DEFAULT, fontSize=7,
                            fillColor=COLOR_TEXT_LIGHT))
 

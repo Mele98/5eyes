@@ -798,7 +798,7 @@ body{font-family:var(--f-s);}</style>
 
     <!-- PAGE: ALLOKATION -->
     <div id="page-al" class="page">
-      <div class="ph"><div><div class="ph-t">Asset Allokation</div><div class="ph-s">SOLL-Strategie aus Risikoprofil, Zielen und Beratungsvermögen — stochastisch optimiert</div></div><div class="ph-r aa-actions"><button class="btn" id="btn-aa-pref-open" x-click="openAllocationPreferencesModal()">Anlagepräferenzen</button><button class="btn-g" id="btn-aa-calc" x-click="calculateInvestmentStrategy()">Anlagestrategie berechnen</button><button class="btn" id="btn-aa-pdf" x-click="downloadServerPdf('assetallocation')" title="Asset-Allocation-PDF (Server)">PDF</button><span class="aa-pub-chip" id="aa-publication-status" style="display:none;font-size:11px;color:var(--n5);align-self:center;margin-right:6px"></span><button class="btn" id="btn-aa-publish" x-click="publishAllocation()" style="display:none" disabled>Publizieren</button><button class="btn-p aa-commit-action" id="btn-portfolio-umsetzen" x-click="openPortfolioUmsetzenModal()" style="display:none">Portfolio umsetzen</button><details class="aa-more"><summary title="Weitere Optionen" aria-label="Weitere Asset-Allocation-Optionen">⋯</summary><div class="aa-more-menu"><button class="btn" id="btn-aa-backtest" x-click="openStrategyBacktest();$closeDetails()" title="Backtest der SOLL-Strategie auf historischen Jahresrenditen (Wealth-Index, Drawdown, CAGR, Sharpe)">Strategie-Backtest</button><button class="btn" id="btn-aa-params-open" x-click="openAllocationParametersModal();$closeDetails()">Parameter</button><button class="btn" x-click="openMandateSettingsModal();$closeDetails()" title="Mandat-Einstellungen: Mortalität, Rentenalter, Lebenserwartung">Mandat-Einstellungen</button><button class="btn" x-click="openAllocationEngineModal();$closeDetails()">Soll-Quoten</button></div></details></div></div>
+      <div class="ph"><div><div class="ph-t">Asset Allokation</div><div class="ph-s">SOLL-Strategie aus Risikoprofil, Zielen und Beratungsvermögen — stochastisch optimiert</div></div><div class="ph-r aa-actions"><button class="btn" id="btn-aa-pref-open" x-click="openAllocationPreferencesModal()">Anlagepräferenzen</button><button class="btn-g" id="btn-aa-calc" x-click="calculateInvestmentStrategy()">Anlagestrategie berechnen</button><button class="btn" id="btn-aa-pdf" x-click="downloadServerPdf('assetallocation')" title="Asset-Allocation-PDF (Server)">PDF</button><span class="aa-pub-chip" id="aa-publication-status" style="display:none;font-size:11px;color:var(--n5);align-self:center;margin-right:6px"></span><button class="btn" id="btn-aa-publish" x-click="publishAllocation()" style="display:none" disabled>Publizieren</button><button class="btn-p aa-commit-action" id="btn-portfolio-umsetzen" x-click="openPortfolioUmsetzenModal()" style="display:none">Portfolio umsetzen</button><details class="aa-more"><summary title="Weitere Optionen" aria-label="Weitere Asset-Allocation-Optionen">⋯</summary><div class="aa-more-menu"><button class="btn" id="btn-aa-backtest" x-click="openStrategyBacktest();$closeDetails()" title="Backtest der SOLL-Strategie auf historischen Jahresrenditen (Wertentwicklung, Drawdown, CAGR, Sharpe)">Strategie-Backtest</button><button class="btn" id="btn-aa-params-open" x-click="openAllocationParametersModal();$closeDetails()">Parameter</button><button class="btn" x-click="openMandateSettingsModal();$closeDetails()" title="Mandat-Einstellungen: Mortalität, Rentenalter, Lebenserwartung">Mandat-Einstellungen</button><button class="btn" x-click="openAllocationEngineModal();$closeDetails()">Soll-Quoten</button></div></details></div></div>
       <div class="pad">
       <div id="al-dirty-banner" class="al-banner-warning al-dirty-banner" role="status" aria-live="polite" style="display:none">
         <div class="al-banner-icon">!</div>
@@ -1798,10 +1798,7 @@ body{font-family:var(--f-s);}</style>
           <label style="color:var(--n6)">Bis</label>
           <input class="fi" id="bt-end-year" type="number" placeholder="auto" style="font-size:12px;padding:4px 6px;width:100%">
         </div>
-        <!-- Phase 4 (2026-06-09): Horizont-Presets fuer schnellen Zugriff
-             auf typische Backtest-Zeitraeume. -->
         <div style="display:flex;gap:4px;margin-top:6px;flex-wrap:wrap">
-          <button class="btn" type="button" style="font-size:12px;padding:2px 6px" x-click="btSetHorizonPreset('1988')" title="Datenbeginn Aktien CH">Seit 1988</button>
           <button class="btn" type="button" style="font-size:12px;padding:2px 6px" x-click="btSetHorizonPreset('2000')" title="Dotcom-Crash + nach 2000er-Boom">Seit 2000</button>
           <button class="btn" type="button" style="font-size:12px;padding:2px 6px" x-click="btSetHorizonPreset('2008')" title="Globale Finanzkrise + Recovery">Seit 2008</button>
           <button class="btn" type="button" style="font-size:12px;padding:2px 6px" x-click="btSetHorizonPreset('max')" title="Max verfügbarer Zeitraum">Maximum</button>
@@ -1809,8 +1806,8 @@ body{font-family:var(--f-s);}</style>
         <div id="bt-available-range" style="font-size:12px;color:var(--n5);margin-top:6px"></div>
         <div style="font-size:12px;color:var(--n6);margin-top:8px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em">Rebalancing</div>
         <div style="display:flex;gap:12px;font-size:12px;margin-top:4px">
-          <label style="cursor:pointer"><input type="checkbox" id="bt-show-rebal" checked> Mit j&auml;hrl. Rebal</label>
-          <label style="cursor:pointer"><input type="checkbox" id="bt-show-norebal"> Ohne Rebal</label>
+          <label style="cursor:pointer"><input type="checkbox" id="bt-show-rebal" checked> Mit j&auml;hrlichem Rebalancing</label>
+          <label style="cursor:pointer"><input type="checkbox" id="bt-show-norebal"> Kaufen und Halten</label>
         </div>
         <div style="font-size:12px;color:var(--n6);margin-top:8px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em">Aufl&ouml;sung</div>
         <div style="display:flex;gap:12px;font-size:12px;margin-top:4px">
@@ -1907,8 +1904,7 @@ body{font-family:var(--f-s);}</style>
     <div id="bt-content" style="display:none">
       <div id="bt-meta" style="font-size:12px;color:var(--n6);margin-bottom:10px"></div>
 
-      <!-- Wealth-Index Chart -->
-      <div style="font-size:12px;font-weight:700;color:var(--n8);margin-bottom:6px;text-transform:uppercase;letter-spacing:0.06em">Wealth-Index (Verm&ouml;gens-Pfad)</div>
+      <div style="font-size:12px;font-weight:700;color:var(--n8);margin-bottom:6px;text-transform:uppercase;letter-spacing:0.06em" id="bt-wealth-title">Wertentwicklung</div>
       <div id="bt-wealth-chart" style="background:var(--bg);border:1px solid var(--b1);border-radius:6px;padding:8px;margin-bottom:12px"></div>
 
       <!-- Drawdown Chart -->
@@ -3671,6 +3667,6 @@ body{font-family:var(--f-s);}</style>
 </div>
 <!-- ─────────────────────────────────────────────────────────── -->
 
-<script src="./goal-review-runtime.js"></script><script src="./client-compliance.js"></script><script src="./kyc-review-policy.js"></script><script src="./owner-content.js"></script><script src="./advice-contract.js"></script><script src="./privacy-governance.js"></script><script src="./wealth-inflows.js"></script><script src="./allocation-publication.js"></script><script src="./finalize-attestation.js"></script><script src="./fx-rates-editor.js"></script><script src="./advisor-guidance.js"></script><script src="./mandate-view.js"></script><script src="./kn3-ui.js"></script><script src="./kn4-ui.js"></script><script src="./kn5-ui.js"></script><script src="./p5c-ui.js"></script><script src="./conflict-mitigation.js"></script><script src="./ux-step-states.js"></script><script src="./sustainability-preferences.js"></script><script src="./admin-house-policy.js"></script><script src="./dual-control.js"></script><script src="./fund-universe-admin.js"></script>
+<script src="./goal-review-runtime.js"></script><script src="./client-compliance.js"></script><script src="./kyc-review-policy.js"></script><script src="./owner-content.js"></script><script src="./advice-contract.js"></script><script src="./privacy-governance.js"></script><script src="./wealth-inflows.js"></script><script src="./allocation-publication.js"></script><script src="./finalize-attestation.js"></script><script src="./fx-rates-editor.js"></script><script src="./advisor-guidance.js"></script><script src="./mandate-view.js"></script><script src="./kn3-ui.js"></script><script src="./kn4-ui.js"></script><script src="./kn5-ui.js"></script><script src="./p5c-ui.js"></script><script src="./conflict-mitigation.js"></script><script src="./ux-step-states.js"></script><script src="./sustainability-preferences.js"></script><script src="./admin-house-policy.js"></script><script src="./dual-control.js"></script><script src="./fund-universe-admin.js"></script><script src="./backtest-view.js"></script>
 </body>
 </html>

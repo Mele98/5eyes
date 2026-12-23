@@ -158,6 +158,7 @@ STANDALONE_FRONTEND_MODULES: dict[str, str] = {
     "fund-universe-admin.js": "K-46 Fondsuniversum: Freigabe-Dialog, Deaktivieren/Aktivieren, test_k46_fund_approve_deactivate.py",
     "local-time.js": "P2-7 Ortszeit Europe/Zurich fuer Zeitpunkte, test_p2_7_protocol_local_time.py",
     "user-messages.js": "P2-10 deutsche Fehlermeldungen statt Codes, test_p2_10_no_technical_codes.py",
+    "backtest-view.js": "H-306 Backtest-Darstellung (Indexbasis, Waehrung, Kostenbasis), test_h306_bt08_index_basis.py",
     "phase0-badge.css": "H-292 Test-Kennzeichen am Logo (nur Stylesheet), test_livetest_h292_phase0_badge_ui.py",
 }
 

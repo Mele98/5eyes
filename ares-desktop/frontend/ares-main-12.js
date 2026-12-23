@@ -3392,9 +3392,7 @@ function dcRenderLiquidity(lp){
 function dcRenderStressReplays(stress){
   var el = document.getElementById('dc-stress-replays');
   if(!stress || !stress.scenarios || !stress.scenarios.length){
-    // MC-CONTEXT-001 (#691): Projection-Gate (stale/blocked) liefert den
-    // Berater-Hinweis in stress.warning -- diesen zeigen statt der
-    // generischen Endpoint-Meldung.
+    // MC-CONTEXT-001 (#691): Gate-Hinweis aus stress.warning statt generischer Meldung.
     var stressHint = (stress && stress.warning)
       ? String(stress.warning)
       : 'Stress-Replay-Endpoint nicht verfügbar oder noch keine Bucket-Allokation berechnet.';
@@ -3415,7 +3413,7 @@ function dcRenderStressReplays(stress){
       + '</tr>';
   });
   html += '</tbody></table>';
-  html += '<div style="font-size:12px;color:var(--n5);margin-top:4px">' + escapeHtml((stress && stress.scope_label) || 'Stress-Replay der empfohlenen SOLL-Allokation (nicht des aktuellen Depots)') + ': historische Renditen je Anlageklasse, SOLL-gewichtet, ohne Bestand. ' + escapeHtml(stress.recovery_detail||'') + '</div>';
+  html += '<div style="font-size:12px;color:var(--n5);margin-top:4px">' + escapeHtml((stress && stress.scope_label) || 'Stress-Replay der empfohlenen SOLL-Allokation (nicht des aktuellen Depots)') + ': historische Renditen je Anlageklasse, SOLL-gewichtet, ohne Bestand. ' + escapeHtml(stress.recovery_detail||'') + btStressCcy(stress) + '</div>';
   el.innerHTML = html;
 }
 
@@ -3564,11 +3562,9 @@ function abRenderRiskMetrics(a, b, diff){
   // Niedrigere Vola = positiv
   var dVolColor = dVol<0 ? 'var(--pos)' : (dVol>0 ? 'var(--neg)' : 'var(--n5)');
 
-  var sh_a = fmtSharpe((a.sharpe_ratio_x100||0)/100);
-  var sh_b = fmtSharpe((b.sharpe_ratio_x100||0)/100);
-  var dSh = (diff.delta_sharpe_ratio_x100||0);
-  var dShText = (dSh>0&&fmtSharpe(dSh/100)!=='0.00'?'+':'') + fmtSharpe(dSh/100);
-  var dShColor = dSh>0 ? 'var(--pos)' : (dSh<0 ? 'var(--neg)' : 'var(--n5)');
+  var sh_a = abSharpeText(a.sharpe_ratio_x100), sh_b = abSharpeText(b.sharpe_ratio_x100);
+  var dSh = diff.delta_sharpe_ratio_x100, dShText = abSharpeText(dSh, true);
+  var dShColor = !(dSh>0||dSh<0) ? 'var(--n5)' : (dSh>0 ? 'var(--pos)' : 'var(--neg)');
 
   var ter_a = fmtPct((a.expected_ter_bps||0),2) ;
   var ter_b = fmtPct((b.expected_ter_bps||0),2) ;
@@ -3582,7 +3578,7 @@ function abRenderRiskMetrics(a, b, diff){
     + abMetricBox('Erwartete Volatilität', vol_a, vol_b, dVolText, dVolColor)
     + abMetricBox(aaSharpeLabel(a), sh_a, sh_b, dShText, dShColor)
     + abMetricBox('Gewichtete TER', ter_a, ter_b, dTerText, dTerColor)
-    + '</div>';
+    + '</div>' + abSharpeReason(a, b);
 }
 
 function abRenderBucketsDiff(buckets){
@@ -3674,7 +3670,6 @@ function abRenderWarnings(warnings){
 
 var BT_LAST_RESULT = null;  // letztes Backtest-Resultat (für Re-Render bei Toggle)
 
-function btFormatCHF(rappen){ return formatRappen(rappen); }
 function btFormatPctBps(bps, decimals){ return fmtPct(Number(bps||0), decimals==null?1:decimals); }
 function btSignedPctBps(bps, decimals){ return fmtSignedPct(Number(bps||0), decimals==null?1:decimals); }
 
@@ -3889,8 +3884,7 @@ function btSetHorizonPreset(preset){
   var sy = document.getElementById('bt-start-year');
   var ey = document.getElementById('bt-end-year');
   if(!sy) return;
-  if(preset === '1988') sy.value = '1988';
-  else if(preset === '2000') sy.value = '2000';
+  if(preset === '2000') sy.value = '2000';
   else if(preset === '2008') sy.value = '2008';
   else if(preset === 'max'){ sy.value = ''; if(ey) ey.value = ''; }
   if(typeof btRunBacktest === 'function') btRunBacktest();
@@ -4004,7 +3998,7 @@ function btRender(data){
     if(btReadResolution() === 'daily' && data.resolution_used === 'annual'){
       fb.style.display = 'block';
       fb.textContent = '⚠ Keine täglichen Kursdaten gepflegt — Backtest auf jährlicher Auflösung. '
-        + 'Admin › Asset-Class-Prices befüllen für tägliche Auflösung.';
+        + 'Für die tägliche Auflösung Tageskurse in der Administration pflegen.';
     } else {
       fb.style.display = 'none';
     }
@@ -4017,19 +4011,14 @@ function btRender(data){
     avail.textContent = 'Keine vollständigen Jahre gepflegt';
   }
 
-  // Phase 4 (2026-06-09): Wenn Backend benchmark_sub_asset liefert UND Modus
-  // sub aktiv ist, behandeln wir den Sub-Asset-Block als 'data.benchmark'
-  // fuer den nachfolgenden Render — gleiche rebal/no_rebal/metrics-Struktur.
+  // Phase 4: Sub-Asset-Block als data.benchmark rendern (gleiche Struktur).
   var modeSubEl = document.getElementById('bt-bm-mode-sub');
   if(modeSubEl && modeSubEl.checked && data.benchmark_sub_asset){
     data.benchmark = data.benchmark_sub_asset;
     data._benchmark_is_sub_asset = true;
   }
 
-  // MC-CONTEXT-001 (#691): Projection-Gate blendet den Soll-Backtest aus
-  // (stale/blocked). Der Gate-Hinweis kommt ueber data.warnings; ein
-  // gewaehlter Benchmark ist von der Soll-Allokation unabhaengig und wird
-  // weiterhin gerendert, statt frueh auszusteigen.
+  // MC-CONTEXT-001 (#691): Soll ausgeblendet -> Hinweis via data.warnings, Benchmark bleibt.
   var btHasSoll = !!data.soll;
   if(!btHasSoll && !data.benchmark){
     btRenderWarnings(data.warnings || []);
@@ -4055,8 +4044,8 @@ function btRender(data){
       bmNote = ' · Benchmark: <b>' + escapeHtml(bmCtx.label) + '</b>';
       if(bmCtx.start_year && (bmCtx.start_year !== data.start_year || bmCtx.end_year !== data.end_year)) bmNote += ' (' + bmCtx.start_year + '–' + bmCtx.end_year + ')';
     }
-    meta.innerHTML = 'Initial: <b>' + btFormatCHF(data.initial_value_rappen)
-      + '</b> · Zeitraum: <b>' + data.start_year + '–' + data.end_year + '</b>'
+    meta.innerHTML = btStartMeta(data) // H-306 AUD-BT-08 (backtest-view.js)
+      + ' · Zeitraum: <b>' + data.start_year + '–' + data.end_year + '</b>'
       + ' · SOLL (Aktien/Obl/Imm/Alt/Liq): <b>' + weightSummary + '</b>'
       + bmNote
       + feeNote;
@@ -4075,36 +4064,37 @@ function btRender(data){
   var ddSeries = [];
 
   if(btHasSoll && showRebal){
-    wealthSeries.push({label:'SOLL (Rebal)', color:sollColor(), dash:false,
+    wealthSeries.push({label:'SOLL (Rebalancing)', color:sollColor(), dash:false,
       data: data.soll.rebalanced.wealth_path_rappen.map(function(p){ return [p[0], p[1]]; })});
-    ddSeries.push({label:'SOLL (Rebal)', color:sollColor(), dash:false,
+    ddSeries.push({label:'SOLL (Rebalancing)', color:sollColor(), dash:false,
       data: data.soll.rebalanced.drawdown_path_bps.map(function(p){ return [p.year, p.drawdown_bps]; })});
   }
   if(btHasSoll && showNoRebal){
-    wealthSeries.push({label:'SOLL (Buy&Hold)', color:sollColor(), dash:true,
+    wealthSeries.push({label:'SOLL (Kaufen und Halten)', color:sollColor(), dash:true,
       data: data.soll.no_rebalance.wealth_path_rappen.map(function(p){ return [p[0], p[1]]; })});
-    ddSeries.push({label:'SOLL (Buy&Hold)', color:sollColor(), dash:true,
+    ddSeries.push({label:'SOLL (Kaufen und Halten)', color:sollColor(), dash:true,
       data: data.soll.no_rebalance.drawdown_path_bps.map(function(p){ return [p.year, p.drawdown_bps]; })});
   }
   if(data.benchmark){
     if(showRebal){
-      wealthSeries.push({label:'Benchmark (Rebal)', color:btBenchmarkColor(), dash:false,
+      wealthSeries.push({label:'Benchmark (Rebalancing)', color:btBenchmarkColor(), dash:false,
         data: data.benchmark.rebalanced.wealth_path_rappen.map(function(p){ return [p[0], p[1]]; })});
-      ddSeries.push({label:'Benchmark (Rebal)', color:btBenchmarkColor(), dash:false,
+      ddSeries.push({label:'Benchmark (Rebalancing)', color:btBenchmarkColor(), dash:false,
         data: data.benchmark.rebalanced.drawdown_path_bps.map(function(p){ return [p.year, p.drawdown_bps]; })});
     }
     if(showNoRebal){
-      wealthSeries.push({label:'Benchmark (Buy&Hold)', color:btBenchmarkColor(), dash:true,
+      wealthSeries.push({label:'Benchmark (Kaufen und Halten)', color:btBenchmarkColor(), dash:true,
         data: data.benchmark.no_rebalance.wealth_path_rappen.map(function(p){ return [p[0], p[1]]; })});
-      ddSeries.push({label:'Benchmark (Buy&Hold)', color:btBenchmarkColor(), dash:true,
+      ddSeries.push({label:'Benchmark (Kaufen und Halten)', color:btBenchmarkColor(), dash:true,
         data: data.benchmark.no_rebalance.drawdown_path_bps.map(function(p){ return [p.year, p.drawdown_bps]; })});
     }
   }
 
+  btWealthTitle(data);
   btRenderLineChart(document.getElementById('bt-wealth-chart'), wealthSeries, {
     height: 240, yFormat: function(v){ return fmtNumber(Number(v||0)/100,0); },
     yMin: null, yMax: null,
-    tipFormat: function(v){ return btFormatCHF(v); },
+    tipFormat: function(v){ return btFormatValue(v, data); },
     tipDeltaFormat: function(diff, base){ var pct = base ? (diff/base*100) : 0; return fmtSignedPct(pct*100, 1); },
   });
   btRenderLineChart(document.getElementById('bt-drawdown-chart'), ddSeries, {
@@ -4120,23 +4110,23 @@ function btRender(data){
 
 function btRenderMetricsTable(data, showRebal, showNoRebal){
   var cols = [];
-  if(data.soll && showRebal) cols.push({key:'soll_rebal', label:'SOLL Rebal', color:sollColor(), metrics: data.soll.rebalanced.metrics});
-  if(data.soll && showNoRebal) cols.push({key:'soll_norebal', label:'SOLL Buy&Hold', color:sollColor(), dash:true, metrics: data.soll.no_rebalance.metrics});
+  if(data.soll && showRebal) cols.push({key:'soll_rebal', label:'SOLL (Rebalancing)', color:sollColor(), metrics: data.soll.rebalanced.metrics});
+  if(data.soll && showNoRebal) cols.push({key:'soll_norebal', label:'SOLL (Kaufen und Halten)', color:sollColor(), dash:true, metrics: data.soll.no_rebalance.metrics});
   if(data.benchmark){
-    if(showRebal) cols.push({key:'bm_rebal', label:'Benchmark Rebal', color:btBenchmarkColor(), metrics: data.benchmark.rebalanced.metrics});
-    if(showNoRebal) cols.push({key:'bm_norebal', label:'Benchmark Buy&Hold', color:btBenchmarkColor(), dash:true, metrics: data.benchmark.no_rebalance.metrics});
+    if(showRebal) cols.push({key:'bm_rebal', label:'Benchmark (Rebalancing)', color:btBenchmarkColor(), metrics: data.benchmark.rebalanced.metrics});
+    if(showNoRebal) cols.push({key:'bm_norebal', label:'Benchmark (Kaufen und Halten)', color:btBenchmarkColor(), dash:true, metrics: data.benchmark.no_rebalance.metrics});
   }
   var rows = [
-    {k:'total_return_bps', label:'Total-Return', fn: function(m){ return btSignedPctBps(m.total_return_bps); }, hi:'pos_neg'},
+    {k:'total_return_bps', label:'Gesamtrendite', fn: function(m){ return btSignedPctBps(m.total_return_bps); }, hi:'pos_neg'},
     {k:'cagr_bps', label:'CAGR (annualisiert)', fn: function(m){ return btSignedPctBps(m.cagr_bps, 1); }, hi:'pos_neg'},
     {k:'vol_bps', label:'Volatilität (annualisiert)', fn: function(m){ return btFormatPctBps(m.vol_bps, 1); }},
     {k:'sharpe_x100', label:aaSharpeLabel(data), fn: function(m){ return fmtSharpe(m.sharpe_x100/100); }},
     {k:'max_drawdown_bps', label:data.drawdown_label||'Jahresend-Drawdown', fn: function(m){ return fmtPct(-Math.abs(Number(m.max_drawdown_bps||0)), 1); }, neg:true},
     {k:'best_year_bps', label:'Bestes Jahr', fn: function(m){ return btSignedPctBps(m.best_year_bps) + (m.best_year_label ? ' (' + m.best_year_label + ')' : ''); }, hi:'pos'},
     {k:'worst_year_bps', label:'Schlechtestes Jahr', fn: function(m){ return btSignedPctBps(m.worst_year_bps) + (m.worst_year_label ? ' (' + m.worst_year_label + ')' : ''); }, hi:'neg'},
-    {k:'win_rate_x100', label:'Win-Rate', fn: function(m){ return btFormatPctBps(m.win_rate_x100, 0) + ' (' + m.positive_years + '/' + m.years_count + ')'; }},
-    {k:'start_value_rappen', label:'Startwert', fn: function(m){ return btFormatCHF(m.start_value_rappen); }},
-    {k:'end_value_rappen', label:'Endwert', fn: function(m){ return btFormatCHF(m.end_value_rappen); }, hi:'bold'},
+    {k:'win_rate_x100', label:'Anteil positiver Jahre', fn: function(m){ return btFormatPctBps(m.win_rate_x100, 0) + ' (' + m.positive_years + '/' + m.years_count + ')'; }},
+    {k:'start_value_rappen', label:'Startwert', fn: function(m){ return btFormatValue(m.start_value_rappen, data); }},
+    {k:'end_value_rappen', label:'Endwert', fn: function(m){ return btFormatValue(m.end_value_rappen, data); }, hi:'bold'},
   ];
 
   var naSeen = 0, html = '<table style="width:100%;border-collapse:collapse;font-size:12px">';
@@ -4162,7 +4152,7 @@ function btRenderMetricsTable(data, showRebal, showNoRebal){
     html += '</tr>';
   });
   html += '</tbody></table>';
-  if(naSeen) html += '<div style="font-size:12px;color:var(--n5);margin-top:4px">nicht messbar: ' + escapeHtml((data.metrics_status && data.metrics_status.message) || 'Für diese Kennzahl liegen nicht genügend Beobachtungen vor.') + '</div>';
+  if(naSeen) html += '<div style="font-size:12px;color:var(--n5);margin-top:4px">nicht messbar: ' + escapeHtml(btNaReasons(cols, data.metrics_status && data.metrics_status.message)) + '</div>';
   document.getElementById('bt-metrics-table').innerHTML = html;
 }
 
@@ -8429,7 +8419,7 @@ function ensureAssetAllocationMoreMenu(header){
   addMenuButton(
     'btn-aa-backtest',
     'Strategie-Backtest',
-    'Backtest der SOLL-Strategie auf historischen Jahresrenditen (Wealth-Index, Drawdown, CAGR, Sharpe)',
+    'Backtest der SOLL-Strategie auf historischen Jahresrenditen (Wertentwicklung, Drawdown, CAGR, Sharpe)',
     function(){ openStrategyBacktest(); }
   );
   addMenuButton('btn-aa-params-open','Parameter','',function(){ openAllocationParametersModal(); });

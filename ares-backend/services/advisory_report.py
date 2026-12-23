@@ -3914,6 +3914,10 @@ def _build_stress_replay(db: Session, mandate: Mandate) -> dict[str, Any]:
         "note": str(raw.get("note") or ""),
         "weights_bps": dict(raw.get("weights_bps") or {}),
         "scenarios": scenarios,
+        # H-306 AUD-BT-11: Waehrungsbasis der Szenariozahlen.
+        "reference_currency": raw.get("reference_currency"),
+        "currency_converted": bool(raw.get("currency_converted")),
+        "currency_note": str(raw.get("currency_note") or ""),
     }
 
 
@@ -4042,7 +4046,11 @@ def _ab_policy_summary(view: Mapping[str, Any]) -> dict[str, Any]:
         "expected_return_bps": int(view.get("expected_return_bps") or 0),
         "expected_volatility_bps": int(view.get("expected_volatility_bps") or 0),
         "expected_ter_bps": int(view.get("expected_ter_bps") or 0),
-        "sharpe_ratio_x100": int(view.get("sharpe_ratio_x100") or 0),
+        # H-306: «nicht messbar» bleibt None (nie Sharpe 0), Grund mitgeben.
+        "sharpe_ratio_x100": (
+            None if view.get("sharpe_ratio_x100") is None else int(view["sharpe_ratio_x100"])
+        ),
+        "sharpe_missing_reason": view.get("sharpe_missing_reason"),
     }
 
 

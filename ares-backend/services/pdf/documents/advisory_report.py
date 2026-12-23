@@ -2840,6 +2840,13 @@ def _build_stress_replay_flowables(sr: dict, styles: dict) -> list[Any]:
         "Auswertung ist eine Szenarioanalyse und kein Renditeversprechen.",
         _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
     ))
+    if sr.get("currency_note"):
+        # H-306 AUD-BT-11: Waehrung der Szenariozahlen (nicht umgerechnet).
+        out.append(Spacer(1, 2 * mm))
+        out.append(Paragraph(
+            _escape(str(sr.get("currency_note"))),
+            _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
+        ))
     out.append(Spacer(1, 5 * mm))
     out.append(_stress_replay_table(scenarios, styles))
     if note:
@@ -3042,14 +3049,33 @@ def _ab_metrics_table(policy_a: dict, policy_b: dict, styles: dict) -> Table:
         ),
     ]
     for label, key, fmt, delta_fmt in metric_rows:
-        a = int(policy_a.get(key) or 0)
-        b = int(policy_b.get(key) or 0)
+        raw_a, raw_b = policy_a.get(key), policy_b.get(key)
+        if key == "sharpe_ratio_x100" and (raw_a is None or raw_b is None):
+            # H-306: nicht messbare Sharpe-Ratio nie als 0 (Grund unter der Tabelle).
+            text_a = "nicht messbar" if raw_a is None else fmt(int(raw_a))
+            text_b = "nicht messbar" if raw_b is None else fmt(int(raw_b))
+            rows.append([
+                Paragraph(_escape(label), styles["caption"]),
+                Paragraph(_escape(text_a), styles["caption_mono"]),
+                Paragraph(_escape(text_b), styles["caption_mono"]),
+                Paragraph(_escape("nicht messbar"), styles["caption_mono"]),
+            ])
+            continue
+        a = int(raw_a or 0)
+        b = int(raw_b or 0)
         rows.append([
             Paragraph(_escape(label), styles["caption"]),
             Paragraph(_escape(fmt(a)), styles["caption_mono"]),
             Paragraph(_escape(fmt(b)), styles["caption_mono"]),
             Paragraph(_escape(delta_fmt(b - a)), styles["caption_mono"]),
         ])
+    reasons = []
+    for policy in (policy_a, policy_b):
+        reason = policy.get("sharpe_missing_reason")
+        if policy.get("sharpe_ratio_x100") is None and reason and reason not in reasons:
+            reasons.append(str(reason))
+    if reasons:
+        rows.append([Paragraph(_escape(" ".join(reasons)), styles["caption"]), "", "", ""])
 
     page_width, _ = PAGE_SIZE
     inner_width = page_width - MARGIN_LEFT - MARGIN_RIGHT
@@ -3058,6 +3084,8 @@ def _ab_metrics_table(policy_a: dict, policy_b: dict, styles: dict) -> Table:
         colWidths=[inner_width * 0.30, inner_width * 0.24, inner_width * 0.24, inner_width * 0.22],
     )
     table.setStyle(_report_table_style())
+    if reasons:
+        table.setStyle(TableStyle([("SPAN", (0, len(rows) - 1), (-1, len(rows) - 1))]))
     return table
 
 
