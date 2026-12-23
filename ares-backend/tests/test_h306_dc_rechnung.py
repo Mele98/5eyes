@@ -28,6 +28,10 @@ NOW = "2026-12-22T10:00:00.000Z"
 FX = {"USD": 0.88, "EUR": 0.94}
 TODAY = date.today().isoformat()
 
+from tests.import_day_clock import fixed_import_clock  # noqa: E402
+
+_fixed_import_clock = fixed_import_clock(TODAY)  # KN6: Import-Uhr gebunden
+
 
 # ------------------------------------------------------------------ Seed
 def _isin(prefix: str) -> str:
