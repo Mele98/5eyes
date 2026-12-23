@@ -104,3 +104,50 @@ def test_app_presets_are_gated_by_available_years():
     body = bundle[bundle.index("function btRender(data){"):]
     body = body[:body.index("\n}\n")]
     assert "btAvailableRange(avail, data)" in body
+
+
+# ---------------------------------------------------------------------------
+# Punkt 3: Flachdaten zeigen «0.0 %», nie «-0.0 %» bzw. «+0.0 %» (zentrale
+# Formatierung core.presentation_rounding.format_bps_loss_pct).
+# ---------------------------------------------------------------------------
+def _cell_texts(table) -> str:
+    out = []
+    for row in table._cellvalues:
+        for cell in row:
+            out.append(str(getattr(cell, "text", cell)))
+    return " | ".join(out)
+
+
+@pytest.mark.parametrize("bps,expected", [(0, "0.0 %"), (3, "0.0 %"), (4, "0.0 %"), (5, "-0.1 %"),
+                                          (1287, "-12.9 %"), (None, "—")])
+def test_loss_formatter_never_negative_zero(bps, expected):
+    from core.presentation_rounding import format_bps_loss_pct
+
+    assert format_bps_loss_pct(bps) == expected
+
+
+def test_backtest_metrics_flat_drawdown_is_zero_without_sign():
+    from services.pdf.components.backtest_metrics import make_backtest_metrics_table
+
+    flat = {"cagr_bps": 0, "vol_bps": 0, "sharpe_x100": None, "max_drawdown_bps": 0,
+            "best_year_bps": 0, "best_year_label": 2019, "worst_year_bps": 0, "worst_year_label": 2020,
+            "win_rate_x100": 0, "positive_years": 0, "negative_years": 0, "total_return_bps": 0,
+            "start_value_rappen": 100_00, "end_value_rappen": 100_00, "years_count": 5}
+    text = _cell_texts(make_backtest_metrics_table(flat, value_basis="index"))
+    assert "-0.0" not in text and "+0.0" not in text, text
+
+
+def test_stress_table_flat_scenario_is_zero_without_sign():
+    from services.pdf.components.stress_table import make_stress_table
+
+    rows = [{"id": "x", "label": "Flach", "period": "2020", "cumulative_return_bps": 3,
+             "max_drawdown_bps": 0, "recovery_months": None}]
+    text = _cell_texts(make_stress_table(rows))
+    assert "-0.0" not in text and "+0.0" not in text, text
+    assert "0.0 %" in text
+
+
+def test_depotcheck_negative_formatter_flat_zero():
+    from services.pdf.components.depotcheck_soll import _fmt_negative_bps
+
+    assert _fmt_negative_bps(0) == "0.0 %"

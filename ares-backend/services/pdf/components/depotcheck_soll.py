@@ -10,7 +10,7 @@ from reportlab.platypus import Paragraph, Table, TableStyle
 
 from core.depletion_display import depleted, not_meaningful_text
 from services.pdf.components.header import _esc
-from core.presentation_rounding import allocation_pct_texts, format_amount_minor, format_bps_as_pct, sub_allocation_pct_texts
+from core.presentation_rounding import allocation_pct_texts, format_amount_minor, format_bps_as_pct, format_bps_loss_pct, sub_allocation_pct_texts
 from services.pdf.styles import (
     BUCKET_COLORS,
     COLOR_BORDER,
@@ -463,7 +463,7 @@ def _fmt_bps(value) -> str:
 def _fmt_negative_bps(value) -> str:
     if value is None:
         return "-"
-    return f"-{format_bps_as_pct(abs(int(value or 0)), decimals=1)}"
+    return format_bps_loss_pct(abs(int(value or 0)), decimals=1)
 
 
 def _format_amount(rappen: int, currency: str) -> str:

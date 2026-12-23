@@ -22,6 +22,7 @@ from services.pdf.components.header import _esc
 from core.presentation_rounding import (
     format_amount_minor,
     format_bps_as_pct,
+    format_bps_loss_pct,
     format_bps_signed_pct,
     format_minor_number,
 )
@@ -204,7 +205,7 @@ def make_backtest_metrics_table(
             measured("sharpe_x100", lambda v, m: format_minor_number(v, decimals=2)))
     # H-294: Drawdown auf Jahresendwerten heisst «Jahresend-Drawdown».
     add_row(drawdown_label,
-            measured("max_drawdown_bps", lambda v, m: "-" + _fmt_pct_bps(v)),
+            measured("max_drawdown_bps", lambda v, m: format_bps_loss_pct(int(v or 0))),
             neg_color=True)
     add_row("Bestes Jahr",
             measured("best_year_bps",
