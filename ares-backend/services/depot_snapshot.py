@@ -241,6 +241,9 @@ def _external_snapshot_position(item: dict, target: str) -> dict:
         "unclassified_reason": None,
         "source_kind": ORIGIN_EXTERNAL,
         "label": item["label"],
+        # H-306 AUD-DC-13: erfasster Betrag in Originalwaehrung (Minor-Units),
+        # damit die Umrechnung im Depot-Check nachrechenbar bleibt.
+        "original_amount_minor": item.get("market_value_rappen"),
     }
 
 

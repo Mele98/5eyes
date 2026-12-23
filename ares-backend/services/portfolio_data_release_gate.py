@@ -31,7 +31,7 @@ from datetime import datetime, timezone
 from sqlalchemy.orm import Session
 
 from core.reason_codes import DomainError
-from services.portfolio_data_freshness import FreshnessInputError, assess_freshness
+from services.portfolio_data_freshness import FreshnessInputError, age_business_days, assess_freshness
 from services.portfolio_data_policy import (
     GATE_ACTIONS,
     PortfolioDataPolicyError,
@@ -61,6 +61,29 @@ def load_policy_state():
         return load_portfolio_data_policy(), None
     except PortfolioDataPolicyError as exc:
         return None, str(exc)
+
+
+def holdings_age_note(holdings_as_of, reference) -> str | None:
+    """H-306 AUD-DC-07: Kundenhinweis, wenn der Bestand aelter ist, als die
+    Depot-Policy PORTFOLIO-DATA-001 fuer eine verbindliche Verwendung erlaubt
+    (``final_max_business_days``). Nur Anzeige; blockiert nichts. Ohne ladbare
+    Policy oder ohne lesbares Datum kein Hinweis (der Stichtag steht trotzdem
+    im Dokument)."""
+    policy, _error = load_policy_state()
+    if policy is None or not holdings_as_of or not reference:
+        return None
+    age = age_business_days(str(holdings_as_of)[:10], str(reference)[:10], policy)
+    if age is None or age <= policy.final_max_business_days:
+        return None
+    day = str(holdings_as_of)[:10]
+    shown = f"{day[8:10]}.{day[5:7]}.{day[:4]}"
+    limit = policy.final_max_business_days
+    return (
+        f"Der Bestand ist per {shown} erfasst und damit {age} Bankarbeitstage alt. "
+        f"Für eine verbindliche Beurteilung darf er höchstens {limit} "
+        f"{'Bankarbeitstag' if limit == 1 else 'Bankarbeitstage'} alt sein; "
+        "bitte den Bestand aktualisieren."
+    )
 
 
 def _oldest(values: list) -> str | None:

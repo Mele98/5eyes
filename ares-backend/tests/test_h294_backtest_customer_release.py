@@ -70,6 +70,8 @@ CHANNELS = {
     ("routers/pdf_reports.py", "get_backtest_pdf", "render_backtest"): "gate",
     ("routers/pdf_reports.py", "_build_depotcheck_data", "_build_depotcheck_performance"): "gate",
     ("routers/pdf_reports.py", "_build_depotcheck_performance", "_build_backtest_data"): "intern",
+    # H-306 AUD-DC-02: IST-Stress des gebundenen Depot-Checks im PDF.
+    ("routers/pdf_reports.py", "_build_depotcheck_data", "analysis_ist_stress"): "gate",
     ("routers/pdf_reports.py", "_build_backtest_data", "run_strategy_backtest"): "intern",
     # Beratungsbericht (PDF, Reporting-App, Kundenportal) -> Hinweis statt Inhalt
     ("services/advisory_report.py", "_build_stress_replay", "compute_stress_replays"): "gate",
@@ -85,6 +87,7 @@ CHANNELS = {
     ("services/backtest_stress.py", "gated_stress_replays", "compute_stress_replays"): "intern",
     ("services/depot_snapshot.py", "compute_ist_stress", "compute_stress_bundle"): "intern",
     ("services/depot_check_snapshot.py", "capture_depot_check_inputs", "gated_stress_replays"): "bindung",
+    ("services/depot_check_snapshot.py", "analysis_ist_stress", "compute_ist_stress"): "intern",
     # Renderer (erhalten nur gefilterte Daten)
     ("services/pdf/documents/advisory_report.py", "_build_all_flowables", "_build_stress_replay_flowables"): "intern",
     ("services/pdf/documents/advisory_report.py", "_build_all_flowables", "_build_ab_backtest_flowables"): "intern",
@@ -94,6 +97,7 @@ CHANNELS = {
     ("services/pdf/documents/backtest.py", "_build_hidden_soll_flowables", "make_backtest_metrics_table"): "intern",
     ("services/pdf/documents/depotcheck.py", "build_depotcheck_flowables", "make_stress_table"): "intern",
     ("services/pdf/documents/depotcheck.py", "build_depotcheck_flowables", "make_backtest_metrics_table"): "intern",
+    ("services/pdf/documents/depotcheck.py", "_append_ist_part", "make_stress_table"): "intern",
     ("services/pdf/reportlab_renderer.py", "render_backtest", "build_backtest_flowables"): "intern",
 }
 _HISTORICAL_CALLEES = frozenset(callee for _f, _fn, callee in CHANNELS)

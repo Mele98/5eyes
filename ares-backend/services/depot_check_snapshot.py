@@ -47,6 +47,7 @@ from services.depot_snapshot import (
     DepotSnapshotIntegrityError,
     _canonical,
     _sha256,
+    compute_ist_stress,
     verify_depot_snapshot,
     verify_persisted_depot_snapshot,
 )
@@ -397,7 +398,13 @@ def assert_analysis_matches_current_allocation(db: Session, mandate: Mandate, an
 
 
 def _stored_snapshot_fx_evidence(db: Session, mandate: Mandate, analysis: dict):
-    snapshot_id = analysis.get("snapshot_id")
+    snapshot = stored_snapshot_for_analysis(db, mandate, analysis)
+    return snapshot.get("fx_evidence") if snapshot is not None else None
+
+
+def stored_snapshot_for_analysis(db: Session, mandate: Mandate, analysis: dict) -> dict | None:
+    """Der verifizierte Depot-Snapshot, an den ein gespeicherter Depot-Check gebunden ist."""
+    snapshot_id = (analysis or {}).get("snapshot_id")
     if not snapshot_id:
         return None
     row = db.query(DepotSnapshot).filter(
@@ -405,7 +412,24 @@ def _stored_snapshot_fx_evidence(db: Session, mandate: Mandate, analysis: dict):
     ).first()
     if row is None:
         return None
-    return verify_persisted_depot_snapshot(row, mandate_id=str(mandate.id)).get("fx_evidence")
+    return verify_persisted_depot_snapshot(row, mandate_id=str(mandate.id))
+
+
+def analysis_fx_rates_x1e8(db: Session, mandate: Mandate, analysis: dict) -> dict[str, int]:
+    """H-306 AUD-DC-13: die im gebundenen Snapshot belegten Wechselkurse
+    (Waehrung -> Kurs x 1e8 in die Mandatswaehrung)."""
+    snapshot = stored_snapshot_for_analysis(db, mandate, analysis)
+    rates = ((snapshot or {}).get("fx_evidence") or {}).get("effective_rates_x1e8") or []
+    return {str(ccy): int(rate) for ccy, rate in rates}
+
+
+def analysis_ist_stress(db: Session, mandate: Mandate, analysis: dict) -> dict | None:
+    """H-306 AUD-DC-02: IST-Stress (bestehender Katalog, IST-Gewichte) des
+    Snapshots, an den der gespeicherte Depot-Check gebunden ist -- dieselbe
+    Rechnung wie POST /depot-snapshots und GET .../ist-stress. Aufrufer zeigen
+    das Ergebnis nur mit Kundenfreigabe (H-294)."""
+    snapshot = stored_snapshot_for_analysis(db, mandate, analysis)
+    return compute_ist_stress(snapshot) if snapshot is not None else None
 
 
 def assert_depot_rows_complete(projection: ValuationProjection) -> None:

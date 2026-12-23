@@ -57,6 +57,7 @@ from services.cost_disclosure import build_cost_disclosure, fee_agreement_missin
 from core import sustainability_preference as sustainability
 from core.reason_codes import DomainError, ReasonCode
 from services.portfolio_engine_payload import ESG_CUSTOMER_CLAIM_LABELS, run_ter_lookup
+from services.portfolio_data_release_gate import holdings_age_note
 from services.recommendation_release_gate import (
     firm_display_name,
     assert_run_evidence as _assert_run_evidence,
@@ -3034,6 +3035,8 @@ def _build_depotcheck_data(
     traegt das PDF den Hinweis "Stand vom <Datum>" (nie still gemischt).
     """
     from services.depot_check_snapshot import (
+        analysis_fx_rates_x1e8,
+        analysis_ist_stress,
         assert_analysis_matches_current_allocation,
         bound_inputs_note,
         capture_depot_check_inputs,
@@ -3072,6 +3075,11 @@ def _build_depotcheck_data(
     performance = _build_depotcheck_performance(
         mandate, db, projection_gate, benchmark=inputs["benchmark"],
     ) if historical_released else backtest_withheld()
+    # H-306 AUD-DC-02: IST-Stress des gebundenen Snapshots, nur mit Freigabe.
+    ist_stress = (
+        analysis_ist_stress(db, mandate, analysis)
+        if analysis is not None and historical_released else None
+    )
     soll_country = dc.get("soll_country_exposure_bps") or {}
     soll_sector = dc.get("soll_sector_exposure_bps") or {}
     soll_currency = dc.get("soll_currency_exposure_bps") or {}
@@ -3148,7 +3156,11 @@ def _build_depotcheck_data(
             [str(item) for item in dc.get("warnings") or [] if str(item).strip()]
             + _depotcheck_data_quality_warnings(costs, performance)
         )),
-        external_holdings=list(dc.get("fremdbestand") or []),
+        # H-306 AUD-DC-13: mit dem im Snapshot belegten Kurs je Titel.
+        external_holdings=_with_fx_rates(
+            list(dc.get("fremdbestand") or []),
+            analysis_fx_rates_x1e8(db, mandate, analysis) if analysis is not None else {},
+        ),
         recommendation_zero_titles=list(dc.get("empfehlung_ohne_bestand") or []),
         cost_disclosure=costs,
         performance=performance,
@@ -3156,16 +3168,37 @@ def _build_depotcheck_data(
             strategy=strategy,
             positions=positions,
             soll_hhi=soll_hhi,
+            with_holdings=analysis is not None,
         ),
+        depot_value_rappen=(
+            dc.get("total_advisory_wealth_rappen") if analysis is not None else None
+        ),
+        ist_top_positions=list(dc.get("top_positions") or []),
+        ist_weighted_ter_bps=fc.get("weighted_ter_bps"),
+        ist_currency_source_bps=dict(dc.get("currency_exposure_source_bps") or {}),
+        ist_stress_scenarios=list((ist_stress or {}).get("scenarios") or []),
+        ist_stress_note=(
+            BACKTEST_WITHHELD_NOTE if not historical_released
+            else (ist_stress or {}).get("warning")
+        ),
+        ist_unavailable=bool(dc.get("ist_basiert_auf_soll") or dc.get("ist_teilweise_abgeleitet")),
+        soll_hidden=bool(dc.get("soll_ausgeblendet")),
+        depot_warnings=[str(item) for item in dc.get("warnings") or [] if str(item).strip()],
         analysis_snapshot_id=identity.get("analysis_snapshot_id"),
         snapshot_id=identity.get("snapshot_id"),
         snapshot_hash=identity.get("snapshot_hash"),
         as_of=identity.get("as_of"),
+        holdings_as_of=identity.get("holdings_as_of"),
+        holdings_age_note=holdings_age_note(identity.get("holdings_as_of"), identity.get("as_of")),
         result_hash=identity.get("result_hash"),
         without_holdings=bool(without_holdings and analysis is None),
         depot_position_recorded=bool(without_holdings and analysis is None) and _depot_position_recorded(db, mandate),
         inputs_note=inputs_note,
     )
+
+
+def _with_fx_rates(items: list[dict], rates_x1e8: dict[str, int]) -> list[dict]:
+    return [{**item, "fx_rate_x1e8": rates_x1e8.get(str(item.get("currency") or ""))} for item in items]
 
 
 def _depot_position_recorded(db: Session, mandate: Mandate) -> bool:
@@ -3364,6 +3397,7 @@ def _build_depotcheck_qualitative_assessment(
     strategy: AnlagestrategieData,
     positions: list[dict],
     soll_hhi: dict[str, int],
+    with_holdings: bool = False,
 ) -> str:
     profile = str(strategy.risk_profile_label or "dokumentierten Risikoprofil")
     active_buckets = sum(
@@ -3383,8 +3417,16 @@ def _build_depotcheck_qualitative_assessment(
         f"Das empfohlene Zielportfolio ist auf das Risikoprofil {profile} "
         f"ausgerichtet und verteilt das Anlagevermögen auf {active_buckets} "
         f"Hauptanlageklassen sowie {active_products} konkrete Zielpositionen. "
-        f"{concentration} Die Analyse ist eine Beratungsgrundlage; der Abgleich "
-        "mit Bank- oder Drittdepotunterlagen erfolgt durch den Berater."
+        f"{concentration} "
+        + (
+            # H-306 AUD-DC-02: der Abgleich mit dem erfassten Bestand steht im PDF.
+            "Der Vergleich mit dem heutigen Depot steht in den Teilen Â«Ihr "
+            "heutiges DepotÂ» und Â«BefundÂ»; der Vorschlag ist eine Beratungsgrundlage, "
+            "der Entscheid liegt beim Kunden."
+            if with_holdings else
+            "Die Analyse ist eine Beratungsgrundlage; der Abgleich "
+            "mit Bank- oder Drittdepotunterlagen erfolgt durch den Berater."
+        )
     )
 
 

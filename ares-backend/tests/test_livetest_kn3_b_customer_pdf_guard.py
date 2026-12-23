@@ -804,7 +804,9 @@ def test_every_customer_pdf_renders_for_the_holdings_esg_case(live):
     # Positivkontrollen: der Fall hat wirklich Bestaende (gespeicherter
     # Depot-Snapshot im Depotcheck) und eine dokumentierte ESG-Abweichung.
     assert live["holdings_esg"]["holdings"] > 0
-    assert re.search(r"Datenstand: Bestandsstichtag \d{2}\.\d{2}\.\d{4}, Prüfsumme [0-9a-f]{8}\.",
+    # H-306 AUD-DC-07: Bewertungs- und Bestandsstichtag getrennt.
+    assert re.search(r"Datenstand: Bewertungsstichtag \d{2}\.\d{2}\.\d{4}, "
+                     r"Bestandsstichtag \d{2}\.\d{2}\.\d{4}, Prüfsumme [0-9a-f]{8}\.",
                      texts["depotcheck"]), texts["depotcheck"][-1500:]
     assert "Abweichungen von der ESG-Vorgabe" in texts["anlagestrategie"]
     assert "Tabak bewusst zugelassen" in texts["anlagestrategie"]
