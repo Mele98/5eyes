@@ -66,6 +66,30 @@ FX_YEAR_END_WINDOW_DAYS = 10
 # (Wochenende, Feiertage) vorgetragen; ein aelterer Kurs gilt als fehlend.
 FX_DAILY_MAX_STALENESS_DAYS = 7
 
+# H-306 AUD-BT-01: Renditen werden im Rechenkern nicht auf ganze bps gerundet
+# (eine Liquiditaetsreihe mit 1 % p.a. hat ~0.4 bp je Tag und wuerde zu 0).
+# Sie bleiben Gleitkomma-bps; auf 1e-6 bp gerundet nur, damit dieselbe Rechnung
+# auf jeder Plattform dieselben Ziffern liefert (Fehler < 1e-10 relativ). Ganze
+# bps entstehen erst in der Ausgabe der Kennzahlen.
+RETURN_BPS_DECIMALS = 6
+
+
+# H-306 AUD-BT-06: ``rate_to_chf_x10000`` speichert 4 Dezimalen. Fuer Kurse ab
+# 0.5 CHF ist der Rundungsschritt hoechstens 1e-4 relativ (USD, EUR, GBP: die
+# Marktquotierung selbst hat 4 Dezimalen); darunter (JPY ~0.006 CHF: Schritt bis
+# ~1 %) waeren Renditen um bis zu 117 bp falsch. Solche Kurse lehnt der Backtest
+# typisiert ab, statt mit ihnen zu rechnen. Eine feinere Speicherung (eigene
+# Spalte, Migration) ist erst noetig, wenn eine solche Waehrung als Mandats- oder
+# Reihenwaehrung gebraucht wird; der Proxy-/Sub-Asset-Katalog kennt nur CHF/EUR/USD.
+FX_RATE_SCALE = 10000
+FX_MAX_RELATIVE_QUANTIZATION = 1e-4
+FX_MIN_PRECISE_RATE_TO_CHF = 0.5 / (FX_RATE_SCALE * FX_MAX_RELATIVE_QUANTIZATION)  # 0.5 CHF
+
+
+def exact_bps(fraction: float) -> float:
+    """Rendite als Bruch (0.0123) -> Gleitkomma-bps (123.0), ohne bp-Rundung."""
+    return round(float(fraction) * 10000.0, RETURN_BPS_DECIMALS)
+
 
 class BacktestBlocked(DomainError):
     """Fail-closed-Zustand des Backtests (fehlende Waehrung/Wechselkurse).
@@ -127,6 +151,9 @@ class _FxTable:
 
     def __init__(self, db: Session, currencies: Iterable[str]):
         self._series = _load_fx_to_chf(db, {c for c in currencies if c and c != CHF})
+        # AUD-BT-07: widerspruechliche Quellen an tatsaechlich verwendeten Stichtagen.
+        self._conflicts = getattr(self._series, "conflicts", {})
+        self.used_conflicts: dict[tuple[str, str], dict] = {}
 
     def _year_end_to_chf(self, ccy: str, year: int) -> float | None:
         if ccy == CHF:
@@ -138,11 +165,28 @@ class _FxTable:
         idx = bisect_right(dates, f"{int(year):04d}-12-31") - 1
         if idx < 0 or dates[idx] < f"{int(year):04d}-12-{31 - FX_YEAR_END_WINDOW_DAYS + 1:02d}":
             return None
-        return rate_by_date[dates[idx]]
+        if (ccy, dates[idx]) in self._conflicts:
+            self.used_conflicts[(ccy, dates[idx])] = self._conflicts[(ccy, dates[idx])]
+        return _precise_rate(ccy, rate_by_date[dates[idx]], dates[idx])
 
     def year_end(self, ccy: str, ref: str, year: int) -> float | None:
         native, base = self._year_end_to_chf(ccy, year), self._year_end_to_chf(ref, year)
         return native / base if native and base else None
+
+
+def _precise_rate(ccy: str, rate: float, when: str) -> float:
+    """AUD-BT-06: Kurs nur, wenn der 4-Dezimalen-Speicher ihn auf 1e-4 genau
+    traegt; sonst typisierte Ablehnung (nie eine grob gerundete Umrechnung)."""
+    if rate < FX_MIN_PRECISE_RATE_TO_CHF:
+        raise BacktestBlocked(
+            ReasonCode.BACKTEST_FX_PRECISION_INSUFFICIENT,
+            f"Der gespeicherte Wechselkurs {ccy}/CHF ({when}: {rate:.4f}) hat nur vier "
+            "Dezimalen; für diese Währung ist er damit auf mehr als 0.01 % ungenau. Der Backtest "
+            "wird mit so groben Kursen nicht gerechnet.",
+            extra={"currency": ccy, "date": when, "rate_to_chf": rate,
+                   "min_rate_to_chf": FX_MIN_PRECISE_RATE_TO_CHF},
+        )
+    return rate
 
 
 def _fx_missing(ccy: str, ref: str, when: str) -> BacktestBlocked:
@@ -160,12 +204,14 @@ def convert_annual_returns(
     years: Iterable[int],
     keys: Iterable[str],
     reference_currency: str,
-) -> tuple[list[tuple[int, dict[str, int]]], dict]:
+) -> tuple[list[tuple[int, dict[str, float]]], dict]:
     """BT-01: Jahresrenditen der ``keys`` in die Referenzwaehrung umrechnen.
 
     r_ref = (1 + r_native) * fx_ref(Jahresende t) / fx_ref(Jahresende t-1) - 1.
     Fehlende Waehrung -> BACKTEST_RETURN_CURRENCY_UNKNOWN, fehlender Kurs ->
-    BACKTEST_FX_RATE_MISSING (beide als ``BacktestBlocked``)."""
+    BACKTEST_FX_RATE_MISSING (beide als ``BacktestBlocked``). H-306 AUD-BT-01:
+    umgerechnete Renditen bleiben Gleitkomma-bps (``exact_bps``), keine
+    Rundung auf ganze bps pro Jahr."""
     ref = str(reference_currency).upper()
     years, keys = list(years), list(keys)
     currencies: set[str] = set()
@@ -186,9 +232,9 @@ def convert_annual_returns(
             currencies.add(cell["currency"])
             bases.add(cell["basis"])
     fx = _FxTable(db, currencies | {ref})
-    out: list[tuple[int, dict[str, int]]] = []
+    out: list[tuple[int, dict[str, float]]] = []
     for y in years:
-        ret_map: dict[str, int] = {}
+        ret_map: dict[str, float] = {}
         for k in keys:
             cell = rows_by_year[y][k]
             ccy = cell["currency"]
@@ -201,7 +247,7 @@ def convert_annual_returns(
             if fx_cur is None:
                 raise _fx_missing(ccy, ref, f"Jahresende {y}")
             growth = (1.0 + int(cell["bps"]) / 10000.0) * (fx_cur / fx_prev)
-            ret_map[k] = int(round((growth - 1.0) * 10000))
+            ret_map[k] = exact_bps(growth - 1.0)
         out.append((y, ret_map))
     meta = {
         "return_currency": ref,
@@ -216,6 +262,8 @@ def convert_annual_returns(
         "model_accrual_series": sorted(
             k for k, b in bases_by_key.items() if RETURN_BASIS_MODEL_ACCRUAL in b
         ),
+        # AUD-BT-07: gewaehlte Quelle je widerspruechlichem Stichtag (leer = keiner).
+        "fx_source_conflicts": _conflict_list(fx.used_conflicts),
     }
     return out, meta
 
@@ -300,26 +348,87 @@ def load_sub_asset_annual_returns_matrix(
     rows = load_annual_return_rows(db, production_mode=production_mode, sub_assets=True)
     return {y: {k: int(cell["bps"]) for k, cell in m.items()} for y, m in rows.items()}
 
+# H-306 AUD-BT-07: Mehrere Quellen koennen denselben Tag liefern (Unique-Key
+# currency+price_date+source; z. B. «backfill:SYM» und «daily:SYM»). Frueher
+# gewann die zuletzt gelesene Zeile (ohne ORDER BY nach Quelle) -- das Ergebnis
+# hing von der Einfuegereihenfolge ab. Feste, dokumentierte Prioritaet:
+#   1. «backfill:*» (historische Anbieterreihe, revidierter Schlusskurs),
+#   2. «daily:*»    (Tagesabruf),
+#   3. alle uebrigen Quellen;
+# innerhalb einer Stufe die alphabetisch erste Quelle. Weichen die Kurse eines
+# Tages voneinander ab, wird das ausgewiesen (Warnung, fx_source_conflicts).
+FX_SOURCE_PRIORITY_VERSION = "fx-source-priority.v1:backfill>daily>other,alpha"
+_FX_SOURCE_RANKS = (("backfill:", 0), ("daily:", 1))
+
+
+def _fx_source_rank(source: Any) -> tuple[int, str]:
+    text = str(source or "")
+    for prefix, rank in _FX_SOURCE_RANKS:
+        if text.startswith(prefix):
+            return rank, text
+    return len(_FX_SOURCE_RANKS), text
+
+
+class _FxSeriesMap(dict):
+    """{ccy: (dates, {date: rate})} plus ``conflicts`` {(ccy, date): Detail}."""
+
+    conflicts: dict[tuple[str, str], dict]
+
+
+def _conflict_list(conflicts: Mapping[tuple[str, str], dict]) -> list[dict]:
+    return [conflicts[k] for k in sorted(conflicts)]
+
+
+def fx_conflict_note(conflicts: Iterable[Mapping[str, Any]]) -> str | None:
+    """AUD-BT-07: Hinweis auf widerspruechliche Kurse an verwendeten Stichtagen."""
+    items = list(conflicts)
+    if not items:
+        return None
+    first = items[0]
+    alts = " / ".join(f"{a['rate_to_chf']:.4f} ({a['source']})" for a in first["alternatives"])
+    return (
+        f"Widersprüchliche Wechselkurse am selben Tag: {len(items)} verwendete Stichtag(e), z. B. "
+        f"{first['currency']}/CHF {first['date']}: {first['chosen_rate_to_chf']:.4f} "
+        f"({first['chosen_source']}, verwendet) gegenüber {alts}. Verwendet wird die Quelle nach "
+        "fester Priorität (historische Reihe vor Tagesabruf vor übrigen Quellen, sonst alphabetisch)."
+    )
+
+
 def _load_fx_to_chf(db: Session, currencies: set[str]) -> dict[str, tuple[list[str], dict[str, float]]]:
     """Lädt pro Währung die tägliche FX→CHF-Reihe. Returns
     {ccy: (sorted_iso_dates, {iso_date: rate_to_chf})}. ISO-Datumsstrings
-    sortieren lexikografisch korrekt → bisect-tauglich für Forward-Fill."""
-    out: dict[str, tuple[list[str], dict[str, float]]] = {}
-    for ccy in currencies:
+    sortieren lexikografisch korrekt → bisect-tauglich für Forward-Fill.
+    AUD-BT-07: je Tag die Quelle nach ``FX_SOURCE_PRIORITY_VERSION``;
+    abweichende Kurse anderer Quellen stehen in ``.conflicts``."""
+    out = _FxSeriesMap()
+    out.conflicts = {}
+    for ccy in sorted(currencies):
         rows = (
             db.query(AssetClassFxHistory)
             .filter(AssetClassFxHistory.currency == ccy)
-            .order_by(AssetClassFxHistory.price_date)
+            .order_by(AssetClassFxHistory.price_date, AssetClassFxHistory.source)
             .all()
         )
-        rate_by_date: dict[str, float] = {}
+        candidates: dict[str, list[tuple[tuple[int, str], float]]] = {}
         for row in rows:
             try:
                 rate = int(row.rate_to_chf_x10000) / 10000.0
             except (TypeError, ValueError):
                 continue
             if rate > 0:
-                rate_by_date[str(row.price_date)] = rate
+                candidates.setdefault(str(row.price_date), []).append((_fx_source_rank(row.source), rate))
+        rate_by_date: dict[str, float] = {}
+        for d, cands in candidates.items():
+            cands.sort(key=lambda c: c[0])
+            rate_by_date[d] = cands[0][1]
+            if len({r for _rank, r in cands}) > 1:
+                out.conflicts[(ccy, d)] = {
+                    "currency": ccy,
+                    "date": d,
+                    "chosen_source": cands[0][0][1],
+                    "chosen_rate_to_chf": cands[0][1],
+                    "alternatives": [{"source": rk[1], "rate_to_chf": r} for rk, r in cands[1:]],
+                }
         if rate_by_date:
             out[ccy] = (sorted(rate_by_date.keys()), rate_by_date)
     return out
@@ -331,10 +440,10 @@ def load_daily_returns_series(
     end_year: int | None = None,
     *,
     reference_currency: str = CHF,
-) -> tuple[Date | None, list[tuple[Date, dict[str, int]]], dict]:
+) -> tuple[Date | None, list[tuple[Date, dict[str, float]]], dict]:
     """Lädt die tägliche EOD-Serie je Asset-Klasse, rechnet die Tagesrenditen
     WÄHRUNGSKORREKT in die Referenzwährung (Mandatswährung) um und liefert sie
-    als bps.
+    als Gleitkomma-bps (H-306 AUD-BT-01: keine Rundung auf ganze bps).
 
     Nur Handelstage, an denen ALLE 5 Asset-Klassen einen Kurs haben
     (Kalender-Schnittmenge), gehen in den Pfad. Tagesrendite je Asset:
@@ -416,6 +525,8 @@ def load_daily_returns_series(
     ref = str(reference_currency or CHF).upper()
     needed_ccys = {c for c in bucket_currency.values() if c and c != CHF}
     fx_series = _load_fx_to_chf(db, needed_ccys | ({ref} - {CHF}))
+    fx_conflicts = getattr(fx_series, "conflicts", {})
+    used_conflicts: dict[tuple[str, str], dict] = {}
     if ref != CHF and ref not in fx_series:
         raise _fx_missing(CHF, ref, f"keine Tageskursreihe {ref}/CHF")
     converted: dict[str, str] = {}
@@ -446,23 +557,25 @@ def load_daily_returns_series(
         stale_days = (Date.fromisoformat(d_iso) - Date.fromisoformat(dates[idx])).days
         if stale_days > FX_DAILY_MAX_STALENESS_DAYS:
             return None  # BT-14: Kurs zu alt, keine stille Fortschreibung
-        return rate_by_date[dates[idx]]
+        if (ccy, dates[idx]) in fx_conflicts:
+            used_conflicts[(ccy, dates[idx])] = fx_conflicts[(ccy, dates[idx])]
+        return _precise_rate(ccy, rate_by_date[dates[idx]], dates[idx])
 
     def _fx_at(ccy: str, d_iso: str) -> float | None:
         native, base = _to_chf(ccy, d_iso), _to_chf(ref, d_iso)
         return native / base if native and base else None
 
     anchor = dated[0]
-    series: list[tuple[Date, dict[str, int]]] = []
+    series: list[tuple[Date, dict[str, float]]] = []
     for i in range(1, len(dated)):
         d_prev = dated[i - 1].isoformat()
         d_cur = dated[i].isoformat()
-        ret_map: dict[str, int] = {}
+        ret_map: dict[str, float] = {}
         for b in BUCKETS:
             p_prev = by_class[b][d_prev]
             p_cur = by_class[b][d_cur]
             if p_prev <= 0:
-                ret_map[b] = 0
+                ret_map[b] = 0.0
                 continue
             fx_ratio = 1.0
             ccy = converted.get(b)
@@ -476,10 +589,11 @@ def load_daily_returns_series(
                 if fx_cur is None:
                     raise _fx_missing(ccy, ref, f"Tageskurs {d_cur}")
                 fx_ratio = fx_cur / fx_prev
-            ret_map[b] = int(round(((p_cur / p_prev) * fx_ratio - 1.0) * 10000))
+            ret_map[b] = exact_bps((p_cur / p_prev) * fx_ratio - 1.0)
         series.append((dated[i], ret_map))
 
-    fx_meta = {"converted": converted, "unconverted": [], "return_currency": ref}
+    fx_meta = {"converted": converted, "unconverted": [], "return_currency": ref,
+               "fx_source_conflicts": _conflict_list(used_conflicts)}
     return (anchor, series, fx_meta)
 
 
