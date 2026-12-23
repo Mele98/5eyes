@@ -1,4 +1,4 @@
-# 5eyes WealthArchitekten
+# Ares
 
 Lokale Beratungssoftware für Schweizer Vermögensberater (Electron + FastAPI).
 
@@ -9,7 +9,7 @@ Lokale Beratungssoftware für Schweizer Vermögensberater (Electron + FastAPI).
 | **Backend** | `ares-backend/` | FastAPI + SQLite/SQLCipher (Berater-Workflow, Aggregator, PDF-Rendering) |
 | **Hauptapp** | `ares-desktop/frontend/ares.html` | Monolithische Electron-App (Kunden/Mandat/SAA/Reports) |
 | **Reporting Sub-App** | `ares-desktop/frontend/reporting/` | React/Vite — Advisory-Report-Anzeige (Vite-Dev → :5173) |
-| **Electron-Shell** | `ares-desktop/main.js` | Wrapper + safeStorage-Token + Backend-Spawn |
+| **Electron-Shell** | `ares-desktop/main.js` | Wrapper + Sitzungstoken nur im Arbeitsspeicher (keine Ablage auf der Festplatte) + Backend-Spawn |
 
 ## Branch-Strategie
 
@@ -27,7 +27,7 @@ pip install -r requirements.txt
 python main.py
 ```
 
-Backend lauscht standardmäßig auf `http://127.0.0.1:8000` (siehe `ares-backend/.env`).
+Backend lauscht standardmäßig auf `http://127.0.0.1:8000`. Eine `ares-backend/.env` gilt nur für diesen Start aus dem Quelltext; die installierte Desktop-Version liest keine `.env` (siehe `docs/handbuch/installation.md`).
 
 ## API-Dokumentation (Sprint U-80, 2026-06-05)
 
@@ -99,7 +99,6 @@ CI läuft beides parallel (siehe `.github/workflows/test.yml`).
 
 - `docs/RELEASE_TAGS.md` — Semver + Release-Workflow
 - `docs/CHANGELOG_TEMPLATE.md` — Changelog-Format
-- `docs/REPO_HYGIENE_2026-06-04.md` — Stash/Branch-Cleanup-Strategie
 - `docs/data_pipeline_README.md` — Multi-Source Marktdaten-Pipeline
 - `ares-desktop/PACKAGING.md` — Electron-Build-Pipeline
 - `ares-desktop/frontend/reporting/DESIGN_SYSTEM.md` — Tailwind-Tokens + Editorial-Disziplin

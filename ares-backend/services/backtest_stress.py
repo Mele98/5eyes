@@ -15,6 +15,14 @@ from typing import Mapping
 
 from sqlalchemy.orm import Session
 
+from core.customer_terms import (  # STRESS_RECOVERY_LABEL: Re-Export (H-292 BT-15)
+    STRESS_RECOVERY_DETAIL,
+    STRESS_RETURN_CURRENCY_BASIS,
+    stress_currency_note,
+    STRESS_RECOVERY_LABEL,  # noqa: F401
+    stress_recovery_status,
+    stress_recovery_text,
+)
 from core.evidence import SCHEME_V1_ASCII, evidence_hash
 from models.allocation import TargetAllocation
 from models.mandates import Mandate
@@ -153,15 +161,46 @@ def _compute_scenario_path(
             "return_bps": int(round(annual_return * 10000)),
             "wealth_index": round(cumulative, 4),
         })
-    return {
+    max_drawdown_bps = int(round(max_dd * 10000))
+    out = {
         "id": scenario["id"],
         "label": scenario["label"],
         "period": scenario["period"],
         "cumulative_return_bps": int(round((cumulative - 1.0) * 10000)),
-        "max_drawdown_bps": int(round(max_dd * 10000)),
-        "recovery_months": int(scenario.get("recovery_months", 0)),
+        "max_drawdown_bps": max_drawdown_bps,
+        # H-292 BT-15 / D6: die Monatszahl ist die Erholungsdauer des
+        # Referenzereignisses am Markt (Katalogwert), NICHT aus dem Pfad des
+        # Portfolios berechnet. Ohne Verlust im Szenario (kein Exposure zur
+        # gestressten Anlageklasse, z. B. 100 % Liquiditaet) gibt es nichts zu
+        # erholen -> None (Anzeige «—»), keine Katalogzahl.
+        "recovery_months": _recovery_months(scenario, max_drawdown_bps),
+        "recovery_basis": STRESS_RECOVERY_BASIS,
+        # H-294 (D6): Status statt «0 Monate»; Referenzereignis, Aufloesung
+        # und Quelle benannt.
+        "recovery_reference": {
+            "event": scenario["label"], "resolution": "monthly", "source": STRESS_RECOVERY_SOURCE,
+        },
         "annual_breakdown": years_in_period,
     }
+    out["recovery_status"] = stress_recovery_status(out)
+    out["recovery_text"] = stress_recovery_text(out)
+    return out
+
+
+# H-292 BT-15 / D6: Herkunft und Spaltenbezeichnung der Erholungsdauer.
+# Die Zahl stammt aus dem Szenariokatalog (Markt-Leitindex des Ereignisses),
+# nicht aus dem Portfoliopfad; jede Oberflaeche (App, PDF) nennt sie so.
+STRESS_RECOVERY_BASIS = "reference_event_market"
+STRESS_RECOVERY_SOURCE = "ares_stress_catalog"
+
+
+def _recovery_months(scenario: Mapping, max_drawdown_bps: int) -> int | None:
+    """Katalogwert nur bei Verlust und beobachteter Erholung (> 0 Monate)."""
+    if max_drawdown_bps <= 0:
+        return None
+    months = scenario.get("recovery_months")
+    return int(months) if isinstance(months, int) and not isinstance(months, bool) and months > 0 else None
+# Bezeichnung: core.customer_terms.STRESS_RECOVERY_LABEL (oben re-exportiert).
 
 
 # DEPOT-E2E-STRESS-001 (Option 1): der Stress-Replay rechnet ausschliesslich
@@ -207,6 +246,7 @@ def compute_stress_replays(db: Session, mandate: Mandate) -> dict:
             "warning": "Keine aktive Target-Allocation gefunden. Bitte erst Strategie berechnen.",
             "scope": STRESS_REPLAY_SCOPE,
             "scope_label": STRESS_REPLAY_SCOPE_LABEL,
+            "recovery_detail": STRESS_RECOVERY_DETAIL,
         }
 
     weights_bps = {
@@ -221,8 +261,24 @@ def compute_stress_replays(db: Session, mandate: Mandate) -> dict:
         "weights_bps": weights_bps,
         "scope": STRESS_REPLAY_SCOPE,
         "scope_label": STRESS_REPLAY_SCOPE_LABEL,
+        "recovery_detail": STRESS_RECOVERY_DETAIL,
         "scenarios": compute_stress_for_weights(weights_bps),
-        "note": "Replay mit historischen jährlichen Returns pro Asset-Klasse. Foundation-Variante mit hartcodierten Szenarien — volle Marktdaten-Pipeline kommt in Sprint U-P11.",
+        "note": "Nachrechnung mit historischen Jahresrenditen je Anlageklasse für fest definierte historische Krisenphasen.",
+        **stress_currency_context(mandate),
+    }
+
+
+def stress_currency_context(mandate: Mandate) -> dict:
+    """H-306 AUD-BT-11: Waehrungsbasis der Szenariozahlen ausweisen. Die
+    Katalogwerte sind Marktrenditen in Lokalwaehrung der Referenzindizes und
+    werden NICHT in die Referenzwaehrung des Mandats umgerechnet (die
+    Rechnung bleibt unveraendert; eine Umrechnung waere ein Rechenkern-Thema)."""
+    ccy = str(getattr(mandate, "base_currency", None) or "CHF").upper()
+    return {
+        "reference_currency": ccy,
+        "scenario_return_currency": STRESS_RETURN_CURRENCY_BASIS,
+        "currency_converted": False,
+        "currency_note": stress_currency_note(ccy),
     }
 
 
@@ -249,6 +305,7 @@ def gated_stress_replays(db: Session, mandate: Mandate, gate=None) -> dict:
             "warning": gate.advisor_message,
             "scope": STRESS_REPLAY_SCOPE,
             "scope_label": STRESS_REPLAY_SCOPE_LABEL,
+            "recovery_detail": STRESS_RECOVERY_DETAIL,
             "projection_gate": gate.to_payload(),
         }
     result = compute_stress_replays(db, mandate)

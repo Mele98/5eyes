@@ -27,6 +27,21 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
+from tests.monolith_source import read_monolith_bundle  # H3/I-04: inkl. ausgelagerter Teile
+
+
+@pytest.fixture(autouse=True)
+def _whole_first_year(monkeypatch):
+    """H300-01: die Cashflow-Projektion zaehlt im Stichtagsjahr nur Zahlungen ab
+    dem Bewertungsstichtag (wie die Engine, K-03/H285-01). Diese Tests pruefen
+    Jahressummen, nicht den Stichtag -- der 01.01. laesst das ganze erste Jahr
+    ausstehen (sonst nur im Januar gruen). Stichtagsgrenze:
+    tests/test_h300_first_year_cutoff.py."""
+    import datetime as _dt
+
+    import services.cashflow_timeline as _timeline
+
+    monkeypatch.setattr(_timeline, "valuation_date", lambda: _dt.date(_dt.date.today().year, 1, 1))
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 if str(BACKEND_ROOT) not in sys.path:
@@ -44,7 +59,8 @@ from test_optimizer_shadow_mode import _seed_realistic_mandate, session_factory 
 MONOLITH = BACKEND_ROOT.parent / "ares-desktop" / "frontend" / "ares.html"
 HORIZON = 12
 AUTO_GROSS = 80_000_00
-AUTO_NET = AUTO_GROSS - 8_000_00  # 10 % Default-Kapitalbezugssteuer
+# H301-01: ohne Steuerangabe kein Abzug (vorher 10 % Default -> 72'000).
+AUTO_NET = AUTO_GROSS
 LINKED_AMOUNT = 45_000_00
 OTHER_INFLOW = 30_000_00
 
@@ -74,14 +90,14 @@ def _seed(session_factory, *, orphan_link: bool = False):  # noqa: F811
             liquidity_available_from=f"{start + 2}-06-30",
             is_active=1, created_at=_now(), updated_at=_now(),
         ))
-        s.add(WealthInflow(
+        s.add(WealthInflow(currency="CHF",
             id=f"inf-fz-{uuid.uuid4().hex[:8]}", client_id=client_id, label="Kapitalbezug FZ",
             source_type="Andere", amount_rappen=LINKED_AMOUNT, expected_year=start + 2,
             is_recurring=0, frequency="einmalig", value_mode="nominal",
             linked_position_id=("pos-gibt-es-nicht" if orphan_link else fz_id),
             is_active=1, created_at=_now(), updated_at=_now(),
         ))
-        s.add(WealthInflow(
+        s.add(WealthInflow(currency="CHF",
             id=f"inf-erb-{uuid.uuid4().hex[:8]}", client_id=client_id, label="Erbschaft",
             source_type="Erbschaft", amount_rappen=OTHER_INFLOW, expected_year=start + 4,
             is_recurring=0, frequency="einmalig", value_mode="nominal",
@@ -154,6 +170,9 @@ def test_auto_payout_is_own_component_and_linked_counts_once(api, session_factor
 
     payout = by_year[start + 1]
     assert payout["pension_payout_rappen"] == AUTO_NET
+    # H301-01: die API weist die fehlende Steuerangabe aus (IST-Projektion liest dasselbe Feld).
+    auto = [t for t in body["pension_transfers"] if t["origin"] == "auto" and t["year"] == start + 1]
+    assert [(t["tax_source"], t["lumpsum_tax_rappen"]) for t in auto] == [("nicht_beruecksichtigt", 0)]
     assert payout["capital_inflow_rappen"] == 0
     assert payout["income_rappen"] == payout["recurring_income_rappen"] + AUTO_NET
 
@@ -213,7 +232,7 @@ def test_report_reserve_recompute_uses_engine_inflow_series(session_factory, mon
 
 
 def test_monolith_renders_labeled_pension_row_from_api_fields():
-    html = MONOLITH.read_text(encoding="utf-8")
+    html = read_monolith_bundle()
     assert 'id="pension-payout-rows"' in html
     assert "Vorsorgebezug (automatisch, netto)" in html
     start = html.index("function renderPensionPayoutRows(")
