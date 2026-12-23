@@ -76,7 +76,8 @@ def _seed_annual_returns(session_factory) -> None:
                     continue
                 s.add(AssetClassAnnualReturn(
                     id=str(uuid.uuid4()), year=year, asset_class=asset_class,
-                    return_bps=bps, source="test", created_at=now, updated_at=now,
+                    return_bps=bps, source="test", return_currency="CHF", return_basis="TR",
+                    created_at=now, updated_at=now,
                 ))
         s.commit()
 

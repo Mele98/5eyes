@@ -1,0 +1,9 @@
+/* H-292 (Owner-Entscheid 21.12.): kleines Test-Kennzeichen am Logo statt des
+   frueheren Streifens #phase0-banner ueber die volle Breite (der lag fest ueber
+   Kopfzeile und Schritten). Sichtbar nur, wenn das Backend
+   allow_real_client_data=false meldet; dann setzt ares-main-02.js die Klasse
+   phase0-test-on auf <html>. Das Kennzeichen sitzt im Logo-Feld, ueberdeckt und
+   verschiebt nichts. Nur Stylesheet, keine Inline-Skripte (CSP, H-226 B3c). */
+#phase0-badge{display:none;margin-left:6px;padding:0 5px;border-radius:3px;background:#f59e0b;color:#1f1300;
+  font:700 10px/15px var(--f-s);letter-spacing:.08em;vertical-align:1px;cursor:help;}
+html.phase0-test-on #phase0-badge{display:inline-block;}

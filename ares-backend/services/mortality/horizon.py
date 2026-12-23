@@ -60,6 +60,8 @@ from __future__ import annotations
 from datetime import date as _date
 from typing import TYPE_CHECKING, Any, Sequence
 
+from services.mortality.bfs import BFS_2020_2022 as _BFS_TABLE
+
 if TYPE_CHECKING:  # nur Annotation; zaehlt nicht als Laufzeit-Import (Ratsche)
     from config import RunContext
 
@@ -93,9 +95,28 @@ def mandate_reference_year(mandate) -> int:
     Alter und Sterbe-Cutoff um (Bewertungsjahr - Eroeffnungsjahr) Jahre
     versetzt zur Spalte t. ``mandate`` bleibt Parameter der Aufrufer-Signatur.
     """
+    return _bound_valuation_date().year
+
+
+def _bound_valuation_date():
+    """Der gebundene Bewertungsstichtag -- die eine Uhr dieses Moduls."""
     from services.valuation_clock import valuation_date
 
-    return valuation_date().year
+    return valuation_date()
+
+
+def mandate_reference_year_remaining_months(mandate) -> int:
+    """B3 (Codex H-285/H-287): Restmonate des Bewertungsjahres, Stichtagsmonat
+    mitgezaehlt (14.12. -> 1, 27.03. -> 10, 01.01. -> 12).
+
+    Dieselbe Uhr wie ``mandate_reference_year`` und dieselbe Zahl wie
+    ``cashflow_timeline.valuation_year_months(Bewertungsjahr)`` (H285-01,
+    Budgetkonvention fuer undatierte Jahresposten; Gleichheit fuer jeden
+    Kalendertag per Test gepinnt). Der Steuerkontext des Solvers liest sie als
+    Zeitanteil des dynamischen Steuerabzugs im Jahr t = 0. Hier statt als
+    Import von ``cashflow_timeline``, weil die Architektur-Ratsche dem
+    Aufrufer keinen weiteren Projektimport erlaubt."""
+    return 13 - int(_bound_valuation_date().month)
 
 
 def _normalize_bfs_sex(value: Any) -> str | None:
@@ -112,10 +133,15 @@ def _normalize_bfs_sex(value: Any) -> str | None:
     return None
 
 
-def _bfs_death_age_offset(current_age: int, sex: str) -> int | None:
+def _bfs_death_age_offset(current_age: int, sex: str) -> int:
     """BFS-2020-2022 MEDIAN-Restlebenserwartung: kleinste Anzahl weiterer
     Jahre, bei der die kumulierte Ueberlebenswahrscheinlichkeit unter 50%
-    faellt. None wenn current_age bereits >= der Tafel-Obergrenze liegt."""
+    faellt.
+
+    H-299 (Owner-Frage Q7): Untergrenze mindestens 1 Jahr Restlaufzeit, auch
+    am bzw. jenseits des Tafelendes (Schluss-Tafel q(max_age) = 1: spaetestens
+    im Jahr max_age stirbt jede Person). Vorher None ("kein Cutoff") ab
+    Alter 119 -- ein unbefristeter Horizont fuer die aelteste Person."""
     from services.mortality.bfs import BFS_2020_2022
 
     survival = 1.0
@@ -124,7 +150,7 @@ def _bfs_death_age_offset(current_age: int, sex: str) -> int | None:
         survival *= max(0.0, 1.0 - float(q))
         if survival < 0.5:
             return max(1, age_offset + 1)
-    return None
+    return max(1, BFS_2020_2022.max_age - current_age + 1)
 
 
 def _person_birth_year_and_sex(
@@ -147,6 +173,15 @@ def _person_birth_year_and_sex(
     if sex is None:
         sex = _normalize_bfs_sex(fallback_sex)
     return birth_year, sex
+
+
+def _mandate_jurisdiction_outside_run(mandate) -> str:
+    """Jurisdiktion des Mandats ausserhalb eines Engine-Laufs (ohne RunContext).
+
+    [INT] 2026-12-22b: eine Stelle fuer den bisherigen Fallback (Ratsche
+    test_jurisdiction_single_resolution, Inline-Fallbacks duerfen nur sinken);
+    H-299 (#1135) nutzt denselben Zweig fuer die Lebenserwartungs-Quelle."""
+    return str(getattr(mandate, "jurisdiction", None) or "CH")
 
 
 def expected_death_year_offset_from_mandate(
@@ -198,7 +233,7 @@ def expected_death_year_offset_from_mandate(
     if run_context is not None:
         jurisdiction = str(run_context.ensure_bound_to(mandate).jurisdiction)
     else:
-        jurisdiction = str(getattr(mandate, "jurisdiction", None) or "CH")
+        jurisdiction = _mandate_jurisdiction_outside_run(mandate)
     if jurisdiction != "CH":
         return None
 
@@ -463,6 +498,142 @@ def mortality_planning_horizon_note(
         f"Mortalitaets-Horizont bis {end_year}: {basis} "
         f"[{MORTALITY_PLANNING_QUANTILE_VERSION}]. {consequence}"
     )
+
+
+class LifeExpectancyUnavailableError(ValueError):
+    """H-299: Person erfasst, aber keine amtliche Sterbetafel anwendbar.
+
+    Typisiert statt still ``Geburtsjahr + 83/85`` (frueheres flaches Modell in
+    services.planning_horizon). ``reason_code`` ist maschinenlesbar."""
+
+    def __init__(self, reason_code: str, message: str) -> None:
+        super().__init__(message)
+        self.reason_code = reason_code
+
+
+LIFE_EXPECTANCY_TABLE_UNAVAILABLE = "LIFE_EXPECTANCY_TABLE_UNAVAILABLE"
+LIFE_EXPECTANCY_SEX_UNKNOWN = "LIFE_EXPECTANCY_SEX_UNKNOWN"
+
+
+def planning_life_expectancy_year(
+    mandate=None, *, client: Any = None, reference_year: int | None = None,
+) -> int | None:
+    """H-299 (Owner-Frage Q7): EINE Quelle fuer das Lebensende-Kalenderjahr
+    aller Horizonte -- Anzeige «auto» und Cashflow-/IST-Projektion
+    (routers/clients.py ueber services.planning_horizon), Monte Carlo
+    (portfolio_engine_mc_simulation), Solver-Cutoff und Bericht (alle ueber
+    expected_death_year_offset_from_mandate).
+
+    Rechnet exakt wie life_expectancy_year_from_mandate (Engine): Berater-
+    Override > BFS 2020-2022 bedingt auf das heutige Alter (Median; bei
+    aktiver Mortalitaets-Simulation 80-%-Quantil, Paar als last survivor) >
+    Paar: die laenger lebende Person; mindestens 1 Jahr Restlaufzeit.
+
+    None nur, wenn keine Person mit Geburtsjahr erfasst ist. Ist eine Person
+    erfasst, aber keine Tafel anwendbar (Jurisdiktion ohne amtliche Tafel,
+    Geschlecht unbekannt), wird LifeExpectancyUnavailableError geworfen --
+    kein still angenommenes Alter."""
+    client = _resolve_client(mandate, client)
+    year = life_expectancy_year_from_mandate(
+        mandate, client=client, reference_year=reference_year,
+    )
+    if year is not None:
+        return year
+    birth_years = [
+        _person_birth_year_and_sex(
+            date_of_birth=getattr(client, dob, None),
+            salutation=None,
+            fallback_birth_year=fallback,
+            fallback_sex=None,
+        )[0]
+        for dob, fallback in (
+            ("date_of_birth", getattr(mandate, "client_birth_year", None)),
+            ("partner_date_of_birth", None),
+        )
+    ]
+    if not any(birth_years):
+        return None
+    jurisdiction = _mandate_jurisdiction_outside_run(mandate)
+    if jurisdiction != "CH":
+        raise LifeExpectancyUnavailableError(
+            LIFE_EXPECTANCY_TABLE_UNAVAILABLE,
+            f"Für die Jurisdiktion {jurisdiction} ist keine amtliche "
+            "Sterbetafel hinterlegt; die Lebenserwartung wird nicht geschätzt.",
+        )
+    raise LifeExpectancyUnavailableError(
+        LIFE_EXPECTANCY_SEX_UNKNOWN,
+        "Anrede/Geschlecht fehlt; ohne Angabe wird keine Lebenserwartung "
+        "aus der Sterbetafel abgeleitet.",
+    )
+
+
+PLANNING_HORIZON_DATASET_VERSION = "2026-12-21.h300-03.v1"
+
+
+def planning_horizon_basis(
+    mandate=None, *, client: Any = None, reference_year: int | None = None,
+) -> dict | None:
+    """H300-03 (Codex H-300): versionierter Horizontdatensatz zum Lebensende-
+    Jahr -- Bezugsjahr, Quelle, Methode, Quantil, Paarannahme, Override und
+    zum Vergleich der laengere Planungshorizont (80-%-Quantil, Paar: letzte
+    ueberlebende Person). Rechnet nichts Eigenes: Jahr aus
+    planning_life_expectancy_year, P80 aus _planning_quantile_offset. Kein
+    stiller Zuschlag -- der laengere Horizont wird nur ausgewiesen.
+    None ohne Geburtsjahr; LifeExpectancyUnavailableError wie die Quelle."""
+    client = _resolve_client(mandate, client)
+    if reference_year is None:
+        reference_year = mandate_reference_year(mandate)
+    year = planning_life_expectancy_year(mandate, client=client, reference_year=reference_year)
+    if year is None:
+        return None
+    override_year = int(getattr(mandate, "life_expectancy_year", 0) or 0)
+    override = bool(override_year and override_year > reference_year)
+    simulation = mortality_simulation_enabled(mandate)
+    persons, partner_incomplete = _planning_persons(
+        mandate, reference_year=reference_year, client=client,
+    )
+    couple = len(persons) >= 2
+    p80 = None
+    if persons:
+        p80 = reference_year + _planning_quantile_offset(
+            mandate, reference_year=reference_year, client=client,
+        )
+    if override:
+        method, quantile = "override", None
+        text = f"Lebensende {year}: Berater-Vorgabe im Mandat."
+    else:
+        method = "quantile_last_survivor" if simulation else "median_longer_living_person"
+        quantile = MORTALITY_PLANNING_QUANTILE if simulation else 0.5
+        who = "länger lebende Person des Paares" if couple else "Einzelperson"
+        how = (
+            f"{int(round(MORTALITY_PLANNING_QUANTILE * 100))}-%-Quantil (Mortalitäts-Simulation aktiv)"
+            if simulation else "Median der Restlebenserwartung"
+        )
+        text = (
+            f"Lebensende {year}: {how}, {who}; BFS-Sterbetafel 2020–2022 "
+            f"(Periodentafel, konstantes Sterblichkeitsniveau), Bezugsjahr {reference_year}."
+        )
+    if p80 is not None and not override:
+        text += (
+            " Längerer Planungshorizont (80-%-Quantil"
+            + (", letzte überlebende Person" if couple else "")
+            + f"): {p80}."
+        )
+    if partner_incomplete:
+        text += " Partner ohne vollständiges Geburtsdatum/Anrede: ohne Partner gerechnet."
+    return {
+        "version": PLANNING_HORIZON_DATASET_VERSION,
+        "reference_year": reference_year,
+        "source": _BFS_TABLE.name,
+        "method": method,
+        "quantile": quantile,
+        "couple": couple,
+        "partner_incomplete": partner_incomplete,
+        "override": override,
+        "year": year,
+        "longevity_year_p80": p80,
+        "text": text,
+    }
 
 
 def life_expectancy_year_from_mandate(
