@@ -94,32 +94,37 @@ def _preview_query(client_values: dict) -> str:
     return "&".join(parts)
 
 
-YEAR = date.today().year
-CASES = {
-    # (a) Anrede gesetzt: Anrede schlaegt Mandats-Geschlecht.
-    "anrede": ({"date_of_birth": f"{YEAR - 62}-04-02", "salutation": "Frau"},
-               {"client_sex": "M", "client_birth_year": YEAR - 62}),
-    # (b) Befund: keine Anrede, Geschlecht nur im Mandat.
-    "nur_mandat_geschlecht": ({"date_of_birth": f"{YEAR - 62}-04-02", "salutation": None},
-                              {"client_sex": "F", "client_birth_year": YEAR - 62}),
-    # (b') auch das Geburtsjahr nur im Mandat.
-    "nur_mandat_geburtsjahr": ({"date_of_birth": None, "salutation": None},
-                               {"client_sex": "M", "client_birth_year": YEAR - 70}),
-    # (c) nichts: weder Anrede noch Mandats-Geschlecht.
-    "nichts": ({"date_of_birth": f"{YEAR - 62}-04-02", "salutation": None},
-               {"client_sex": None, "client_birth_year": YEAR - 62}),
-    # (d) Paar: Hauptperson ohne Anrede (Mandats-Geschlecht), Partnerin mit Anrede.
-    "paar": ({"date_of_birth": f"{YEAR - 75}-01-15", "salutation": None,
-              "partner_date_of_birth": f"{YEAR - 60}-09-01", "partner_salutation": "Frau",
-              "household_type": "Paar", "partner_first_name": "P", "partner_last_name": "Q"},
-             {"client_sex": "M", "client_birth_year": YEAR - 75}),
-}
+CASE_NAMES = ("anrede", "nichts", "nur_mandat_geburtsjahr", "nur_mandat_geschlecht", "paar")
+
+
+def _cases() -> dict:
+    """Erst zur Laufzeit gelesen (KN6-Waechter: keine Uhr beim Import)."""
+    YEAR = date.today().year
+    return {
+        # (a) Anrede gesetzt: Anrede schlaegt Mandats-Geschlecht.
+        "anrede": ({"date_of_birth": f"{YEAR - 62}-04-02", "salutation": "Frau"},
+                   {"client_sex": "M", "client_birth_year": YEAR - 62}),
+        # (b) Befund: keine Anrede, Geschlecht nur im Mandat.
+        "nur_mandat_geschlecht": ({"date_of_birth": f"{YEAR - 62}-04-02", "salutation": None},
+                                  {"client_sex": "F", "client_birth_year": YEAR - 62}),
+        # (b') auch das Geburtsjahr nur im Mandat.
+        "nur_mandat_geburtsjahr": ({"date_of_birth": None, "salutation": None},
+                                   {"client_sex": "M", "client_birth_year": YEAR - 70}),
+        # (c) nichts: weder Anrede noch Mandats-Geschlecht.
+        "nichts": ({"date_of_birth": f"{YEAR - 62}-04-02", "salutation": None},
+                   {"client_sex": None, "client_birth_year": YEAR - 62}),
+        # (d) Paar: Hauptperson ohne Anrede (Mandats-Geschlecht), Partnerin mit Anrede.
+        "paar": ({"date_of_birth": f"{YEAR - 75}-01-15", "salutation": None,
+                  "partner_date_of_birth": f"{YEAR - 60}-09-01", "partner_salutation": "Frau",
+                  "household_type": "Paar", "partner_first_name": "P", "partner_last_name": "Q"},
+                 {"client_sex": "M", "client_birth_year": YEAR - 75}),
+    }
 
 
 @pytest.mark.parametrize("mortality_simulation", [0, 1])
-@pytest.mark.parametrize("case", sorted(CASES))
+@pytest.mark.parametrize("case", CASE_NAMES)
 def test_preview_equals_server_horizon(api, session_factory, case, mortality_simulation):  # noqa: F811
-    client_values, mandate_values = CASES[case]
+    client_values, mandate_values = _cases()[case]
     advisor, client_id, mandate_id, engine_year = _seed(
         session_factory, client_values=client_values,
         mandate_values={**mandate_values, "use_mortality_simulation": mortality_simulation},
@@ -142,7 +147,7 @@ def test_preview_equals_server_horizon(api, session_factory, case, mortality_sim
         assert projection["life_expectancy_reason_code"] == SEX_UNKNOWN
         assert projection["life_expectancy_note"].startswith("Anrede/Geschlecht fehlt")
     else:
-        assert engine_year and engine_year > YEAR, case
+        assert engine_year and engine_year > date.today().year, case
 
 
 def test_preview_without_client_stays_pure_calculation(api, session_factory):  # noqa: F811
@@ -150,14 +155,14 @@ def test_preview_without_client_stays_pure_calculation(api, session_factory):  #
     advisor, *_ = _seed(session_factory, client_values={}, mandate_values={})
     http, holder = api
     holder["user"] = advisor
-    body = http.get(f"/clients/life-expectancy-preview?date_of_birth={YEAR - 62}-04-02").json()
+    body = http.get(f"/clients/life-expectancy-preview?date_of_birth={date.today().year - 62}-04-02").json()
     assert body["year"] is None and body["reason_code"] == SEX_UNKNOWN
 
 
 def test_preview_is_tenant_scoped(api, session_factory):  # noqa: F811
     advisor, client_id, mandate_id, _ = _seed(
-        session_factory, client_values=CASES["nur_mandat_geschlecht"][0],
-        mandate_values=CASES["nur_mandat_geschlecht"][1],
+        session_factory, client_values=_cases()["nur_mandat_geschlecht"][0],
+        mandate_values=_cases()["nur_mandat_geschlecht"][1],
     )
     other_advisor, other_client_id, other_mandate_id, _ = _seed(
         session_factory, client_values={}, mandate_values={},
