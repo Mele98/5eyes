@@ -204,12 +204,15 @@ def test_absurdly_large_reimbursed_amount_excluded_from_total_with_warning():
 def test_realistic_reimbursed_amount_still_reduces_total_regression():
     """Regression: ein realistischer Rückerstattungsbetrag (deutlich unter der
     Plausibilitäts-Obergrenze) muss weiterhin wie bisher vom Total abgezogen werden --
-    der neue Deckel darf legitime Werte nicht betreffen."""
+    der neue Deckel darf legitime Werte nicht betreffen. H-224: die Rueckerstattung
+    stammt aus den Produktkosten -- die TER (30 bps auf CHF 500'000 = CHF 1'500)
+    deckt die CHF 1'200 (vorher 20 bps = CHF 1'000, wirtschaftlich unmoeglich)."""
+    positions = [{"amount_rappen": 50_000_000, "ter_bps": 30}]
     baseline = calculate_cost_disclosure(
-        advisory_wealth_rappen=100_000_000, positions=_POSITIONS, fee_model=_FEE,
+        advisory_wealth_rappen=100_000_000, positions=positions, fee_model=_FEE,
     )
     with_retro = calculate_cost_disclosure(
-        advisory_wealth_rappen=100_000_000, positions=_POSITIONS, fee_model=_FEE,
+        advisory_wealth_rappen=100_000_000, positions=positions, fee_model=_FEE,
         inducements=[{"amount_rappen": 120_000, "frequency": "jährlich",
                       "reimbursed_to_client": True, "provider": "Fonds AG"}],
     )
@@ -237,3 +240,41 @@ def test_multiple_inducements_mixed_reimbursement():
     retained = [i for i in items if not i["included_in_total"]]
     assert len(reimbursed) == 1 and reimbursed[0]["amount_rappen"] == -30_000
     assert len(retained) == 1 and retained[0]["amount_rappen"] == 20_000
+
+
+def test_reimbursement_above_known_product_cost_is_not_netted_h224():
+    """H-224 (Engine-Vollaudit): mehr Rueckerstattung als bekannte Produktkosten
+    (oder unbekannte TER) wird nie verrechnet -- das Total wurde sonst negativ."""
+    data = calculate_cost_disclosure(
+        advisory_wealth_rappen=10_000_000, positions=[{"amount_rappen": 10_000_000, "ter_bps": 20}],
+        fee_model={"default_advisory_fee_bps": 50},
+        inducements=[{"amount_rappen": 100_000, "frequency": "jährlich",
+                      "reimbursed_to_client": True, "provider": "Fonds AG"}],
+    )
+    assert data["totals"]["annual_rappen"] >= 0
+    assert _retro_items(data)[0]["included_in_total"] is False
+    assert any("Produktkosten (TER)" in w for w in data["warnings"])
+    unknown_ter = calculate_cost_disclosure(
+        advisory_wealth_rappen=10_000_000, positions=[{"amount_rappen": 10_000_000, "ter_bps": None}],
+        fee_model={"default_advisory_fee_bps": 50},
+        inducements=[{"amount_rappen": 10_000, "frequency": "jährlich",
+                      "reimbursed_to_client": True, "provider": "Fonds AG"}],
+    )
+    assert unknown_ter["totals"]["annual_rappen"] >= 0
+    assert _retro_items(unknown_ter)[0]["included_in_total"] is False
+
+
+def test_completeness_is_exact_and_invalid_ter_is_unknown_h224():
+    big = calculate_cost_disclosure(
+        advisory_wealth_rappen=10_000_000_000,
+        positions=[{"amount_rappen": 10_000_000_000 - 400_000, "ter_bps": 20},
+                   {"amount_rappen": 400_000, "ter_bps": None}],
+        fee_model={"default_advisory_fee_bps": 50},
+    )
+    assert big["is_complete"] is False and big["product_cost_coverage_bps"] < 10000
+    for bad in (-50, "n/a", float("nan")):
+        data = calculate_cost_disclosure(
+            advisory_wealth_rappen=10_000_000, positions=[{"amount_rappen": 10_000_000, "ter_bps": bad}],
+            fee_model={"default_advisory_fee_bps": 50},
+        )
+        assert data["is_complete"] is False, bad

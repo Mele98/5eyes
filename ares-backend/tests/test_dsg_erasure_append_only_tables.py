@@ -315,7 +315,8 @@ def test_restore_of_pre_erasure_backup_reshreds_the_key(session_factory, tmp_pat
 # Schema-Drift: client_pii_keys in ORM, Bootstrap-SQL, Runtime-Patch, Alembic
 # ---------------------------------------------------------------------------
 
-KEY_TABLE_COLUMNS = {"client_id", "key_id", "key_material", "created_at", "shredded_at"}
+# H-226 B5f (AC-66): tenant_id aus dem Kunden abgeleitet.
+KEY_TABLE_COLUMNS = {"client_id", "key_id", "key_material", "created_at", "shredded_at", "tenant_id"}
 KEY_TABLE_TRIGGERS = {"trg_client_pii_keys_shred_only", "trg_client_pii_keys_no_delete"}
 KEY_REVISION = "e8a4c2f7d913"
 
