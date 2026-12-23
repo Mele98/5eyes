@@ -73,8 +73,8 @@ def test_metric_explanations_do_not_claim_net_of_fees():
     # R-00c (H-307 Q2): die Simulation (CAGR) ist nach den Mandatsgebuehren der
     # Vereinbarung; ohne Vereinbarung brutto -- beides steht beim Ergebnis.
     assert (
-        "nach den Mandatsgebühren gemäss Gebührenvereinbarung (ohne Vereinbarung "
-        "vor Gebühren; die Kostenbasis steht beim Ergebnis)"
+        "nach Mandatsgebühren gemäss Vereinbarung (Kostenbasis beim Ergebnis), "
+        "vor Produktkosten (TER)"
     ) in definitions["Median Rendite CAGR"]
     assert "vor Produktkosten (TER)" in definitions["Median Rendite CAGR"]
     assert "nach Produktkosten (TER)" in definitions["Erwartete Rendite"]

@@ -174,9 +174,8 @@ KENNZAHLEN_DEFINITIONS = [
         # Gebuehrenvereinbarung ab (ohne Vereinbarung brutto, sichtbar beim
         # Ergebnis); Produktkosten (TER) weiterhin nicht.
         "Die durchschnittliche jährliche Wachstumsrate (CAGR) im Median-"
-        "Vermögensszenario ohne Cashflows, nach den Mandatsgebühren gemäss "
-        "Gebührenvereinbarung (ohne Vereinbarung vor Gebühren; die Kostenbasis "
-        "steht beim Ergebnis) und vor Produktkosten (TER). In der Hälfte der "
+        "Vermögensszenario ohne Cashflows, nach Mandatsgebühren gemäss "
+        "Vereinbarung (Kostenbasis beim Ergebnis), vor Produktkosten (TER). In der Hälfte der "
         "Szenarien liegt die CAGR darüber, in der anderen Hälfte darunter.",
     ),
     (
