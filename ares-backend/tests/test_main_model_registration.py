@@ -403,7 +403,13 @@ GOLDEN_SORTED_TABLES_SHA256 = "1aa3070fdd59b3dbac68f06a07661fa3ada826b6b654cb86f
 # evaluation_status/not_evaluated_reason in beiden; kein Pfad geaendert (Feld-Diff
 # api/openapi.json, export_openapi.py; TS-Typen per gen-api-types).
 # Integration 3b nach #1144/#1142 nachgemessen.
-GOLDEN_OPENAPI_SHA256 = "af7c3148c54c921ee11d46894107e476379b2248883ff67d2924418befb71fca"
+# H-306 AUD-DC-15: LiveRebalancingResponse + external_positions_count/
+# external_total_value_rappen/external_unvalued_count (Default 0),
+# LiveRebalancingPositionResponse + isin/holding_origin (optional) und
+# product_id optional (Fremdtitel ohne Produkt); kein Pfad geaendert (Feld-Diff
+# api/openapi.json: 46 hinzugefuegte, 3 entfernte Zeilen = product_id-Typ und
+# required-Liste; export_openapi.py; TS-Typen per gen-api-types).
+GOLDEN_OPENAPI_SHA256 = "2e811486e34df466aa6cca490ec783e034016407aed0f555a2c90d572a49f591"
 
 _PROBE = """
 import hashlib, json
