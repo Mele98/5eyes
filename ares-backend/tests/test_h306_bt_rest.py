@@ -90,17 +90,15 @@ def test_daily_period_before_data_start_is_refused(sf):  # noqa: F811
 
 
 def test_app_presets_are_gated_by_available_years():
-    root = BACKEND.parent / "ares-desktop" / "frontend"
-    html = (root / "ares.html").read_text(encoding="utf-8")
-    for year in ("2000", "2008"):
-        tag = html[html.index(f"btSetHorizonPreset('{year}')"):]
-        tag = tag[:tag.index(">")]
-        assert f'data-bt-preset="{year}"' in tag and " disabled" in tag
-    view = (root / "backtest-view.js").read_text(encoding="utf-8")
-    assert "function btUpdatePresets(years)" in view and "Nicht verfügbar: Daten erst ab" in view
     from tests.monolith_source import read_monolith_bundle
 
     bundle = read_monolith_bundle()
+    for year in ("2000", "2008"):
+        tag = bundle[bundle.index(f"btSetHorizonPreset('{year}')"):]
+        tag = tag[:tag.index(">")]
+        assert f'data-bt-preset="{year}"' in tag and " disabled" in tag
+    view = (BACKEND.parent / "ares-desktop" / "frontend" / "backtest-view.js").read_text(encoding="utf-8")
+    assert "function btUpdatePresets(years)" in view and "Nicht verfügbar: Daten erst ab" in view
     body = bundle[bundle.index("function btRender(data){"):]
     body = body[:body.index("\n}\n")]
     assert "btAvailableRange(avail, data)" in body
