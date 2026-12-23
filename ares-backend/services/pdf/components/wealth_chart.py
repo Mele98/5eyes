@@ -20,38 +20,12 @@ from services.pdf.styles import (
     FONT_BOLD,
     FONT_DEFAULT,
     PAGE_SIZE,
+    nice_axis_ticks,
 )
 
 SOLL_COLOR = rl_colors.HexColor("#1e4b8f")
 BENCHMARK_COLOR = rl_colors.HexColor("#92400e")
 
-
-def nice_axis_ticks(lo: float, hi: float, *, target: int = 5, min_step: float = 1.0) -> list[int]:
-    """H-306 (CIO-Sicht): runde Achsenteilstriche im 1-2-5-Raster.
-
-    Vorher teilte die Achse ``[min - 5 %, max + 5 %]`` in fuenf gleiche Teile;
-    die Beschriftung waren krumme Betraege (CHF 96'843 ...). Jetzt ist die
-    Schrittweite 1, 2 oder 5 mal eine Zehnerpotenz (mindestens ``min_step``),
-    der unterste Strich die naechste runde Zahl <= ``lo``, der oberste die
-    naechste runde Zahl >= ``hi``. Rueckgabe aufsteigend, ganzzahlig (Minor-
-    Einheiten bzw. bps)."""
-    import math
-
-    lo, hi = float(lo), float(hi)
-    if hi < lo:
-        lo, hi = hi, lo
-    span = hi - lo
-    if span <= 0:
-        span = max(abs(hi) * 0.1, min_step)
-        lo, hi = lo - span / 2, hi + span / 2
-    raw = span / max(int(target), 1)
-    exp = 10 ** math.floor(math.log10(raw))
-    step = next(m * exp for m in (1, 2, 5, 10) if m * exp >= raw - 1e-9)
-    step = max(step, float(min_step))
-    first = math.floor(lo / step + 1e-9) * step
-    last = math.ceil(hi / step - 1e-9) * step
-    n = int(round((last - first) / step))
-    return [int(round(first + i * step)) for i in range(n + 1)]
 
 
 def _format_chf(rappen: int, currency: str, value_basis: str = "amount") -> str:

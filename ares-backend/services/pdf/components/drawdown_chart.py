@@ -12,7 +12,6 @@ from reportlab.graphics.shapes import Drawing, Line, Polygon, PolyLine, String
 from reportlab.lib import colors as rl_colors
 from reportlab.lib.units import mm
 
-from services.pdf.components.wealth_chart import nice_axis_ticks
 from services.pdf.styles import (
     COLOR_BORDER,
     COLOR_TEXT,
@@ -20,6 +19,7 @@ from services.pdf.styles import (
     FONT_BOLD,
     FONT_DEFAULT,
     PAGE_SIZE,
+    nice_axis_ticks,
 )
 
 SOLL_COLOR = rl_colors.HexColor("#1e4b8f")
