@@ -62,9 +62,10 @@ def test_depotcheck_dense_page_count_unchanged_and_notes_with_chart():
 
 def _stress_scenarios():
     from services.backtest_stress import compute_stress_for_weights
+    from tests.stress_fx_helpers import IDENTITY_FX
 
     return compute_stress_for_weights({"equities": 7000, "bonds": 1500, "real_estate": 500,
-                                       "alternatives": 700, "liquidity": 300})
+                                       "alternatives": 700, "liquidity": 300}, IDENTITY_FX)
 
 
 def test_advisory_stress_bar_fits_its_column():

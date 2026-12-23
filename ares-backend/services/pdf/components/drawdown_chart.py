@@ -4,7 +4,7 @@ ReportLab Drawing mit Area-Fill (Polygon zwischen Linie und Zero-Achse).
 DD-Werte sind ≤ 0, Anzeige als negatives Prozent.
 """
 from __future__ import annotations
-from core.presentation_rounding import format_bps_as_pct
+from core.presentation_rounding import format_bps_loss_pct
 
 from typing import Mapping, Sequence
 
@@ -27,9 +27,8 @@ BENCHMARK_COLOR = rl_colors.HexColor("#92400e")
 
 
 def _fmt_neg_pct(bps: int) -> str:
-    if bps == 0:
-        return "0 %"
-    return f"-{format_bps_as_pct(abs(bps), decimals=0)}"
+    # H-306 Rest 3: zentral, auf 0 gerundet ohne Vorzeichen (nie «-0 %»).
+    return format_bps_loss_pct(abs(int(bps or 0)), decimals=0)
 
 
 def make_drawdown_chart(

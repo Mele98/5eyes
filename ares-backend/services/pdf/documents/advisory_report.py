@@ -89,7 +89,7 @@ from services.pdf.components.advisory_palette import (
     PAGE_SIZE,
     make_advisory_styles,
 )
-from core.presentation_rounding import allocation_pct_texts
+from core.presentation_rounding import allocation_pct_texts, format_bps_loss_pct
 from services.pdf.components.mc_paths_chart import build_mc_paths_drawing
 from services.pdf.components.swiss_numbers import (
     format_bps_as_pct,
@@ -2945,7 +2945,7 @@ def _stress_drawdown_cell(drawdown_bps: int, max_drawdown_bps: int, styles: dict
     drawing.add(Rect(0, 0, bar_width, bar_height, fillColor=COLOR_CANVAS_SUBTLE, strokeColor=None))
     drawing.add(Rect(0, 0, filled, bar_height, fillColor=COLOR_STATUS_ROT, strokeColor=None))
     label = Paragraph(
-        _escape(f"-{format_bps_as_pct(value)}"),
+        _escape(format_bps_loss_pct(value)),
         _ar_paragraph_style(styles["caption_mono"], color=COLOR_INK),
     )
     table = Table([[label, drawing]], colWidths=[_STRESS_LABEL_WIDTH, bar_width + 3])
@@ -3165,8 +3165,8 @@ def _ab_stress_diff_table(rows_in: list[dict], styles: dict) -> Table:
             ),
             Paragraph(
                 _escape(
-                    f"-{format_bps_as_pct(abs(int(item.get('a_max_drawdown_bps') or 0)))}"
-                    f" / -{format_bps_as_pct(abs(int(item.get('b_max_drawdown_bps') or 0)))}"
+                    f"{format_bps_loss_pct(abs(int(item.get('a_max_drawdown_bps') or 0)))}"
+                    f" / {format_bps_loss_pct(abs(int(item.get('b_max_drawdown_bps') or 0)))}"
                 ),
                 styles["caption_mono"],
             ),

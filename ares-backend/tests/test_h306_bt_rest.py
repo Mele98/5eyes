@@ -372,3 +372,36 @@ def test_fee_source_reaches_backtest_and_depotcheck_pdf_notices():
 
     assert "fee_source=data.fee_source" in inspect.getsource(bt_pdf._notices)
     assert 'fee_source=performance.get("fee_source")' in inspect.getsource(depotcheck._performance_notices)
+
+
+# ---------------------------------------------------------------------------
+# Punkt 3 (Nachtrag): Drawdown-Diagramm und Beratungsbericht nutzen ebenfalls
+# den zentralen Verlust-Formatierer; kein von Hand vorangestelltes Minus mehr.
+# ---------------------------------------------------------------------------
+def test_drawdown_chart_axis_label_rounds_to_unsigned_zero():
+    from services.pdf.components.drawdown_chart import _fmt_neg_pct
+
+    assert _fmt_neg_pct(30) == "0 %"
+    assert _fmt_neg_pct(0) == "0 %"
+    assert _fmt_neg_pct(-1500) == "-15 %"
+
+
+def test_advisory_stress_cell_flat_drawdown_is_unsigned_zero():
+    from services.pdf.documents.advisory_report import _stress_drawdown_cell
+    from services.pdf.components.advisory_palette import make_advisory_styles
+
+    cell = _stress_drawdown_cell(3, 3, make_advisory_styles())
+    label = cell._cellvalues[0][0]
+    assert label.text == "0.0 %", label.text
+
+
+_HAND_MINUS = re.compile(r"""f["']-\{format_bps|["']-["']\s*\+\s*(?:_fmt_pct|format_bps)""")
+
+
+def test_no_hand_built_minus_before_percent_in_pdf_sources():
+    hits = []
+    for path in [*(BACKEND / "services" / "pdf").rglob("*.py")]:
+        for no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if _HAND_MINUS.search(line):
+                hits.append(f"{path.relative_to(BACKEND)}:{no}: {line.strip()}")
+    assert not hits, hits
