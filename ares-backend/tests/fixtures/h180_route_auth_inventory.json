@@ -341,6 +341,9 @@
   "GET /clients": [
    "get_current_user"
   ],
+  "GET /clients/life-expectancy-preview": [
+   "get_current_user"
+  ],
   "GET /clients/{client_id}": [
    "get_current_user"
   ],
@@ -1698,6 +1701,7 @@
   "GET /auth/2fa/status": "Eigenes Konto (Selbstauskunft zum 2FA-Status).",
   "GET /auth/me": "Eigenes Konto (Selbstauskunft des angemeldeten Benutzers).",
   "GET /clients": "Kundenliste gefiltert nach Sichtbarkeit (advisor_id bzw. firmenweit fuer admin/readonly) und Mandant.",
+  "GET /clients/life-expectancy-preview": "Lebensende-Vorschau (BFS-Sterbetafel) des Stammdaten-Dialogs (H-299/H300-03, #1135); schreibt nichts. Ohne client_id/mandate_id reine Rechnung aus Query-Parametern; mit client_id/mandate_id Sichtbarkeit im Handler (get_client_for_user_or_404 / get_mandate_for_user_or_404), fremde Firma 404 (test_h300_03_preview_mandate_parity::test_preview_is_tenant_scoped).",
   "GET /clients/{client_id}": "Kunden-/Mandatsbezug: Sichtbarkeit im Handler (get_client_for_user_or_404 / get_mandate_for_user_or_404); abgesichert durch die generische Fremdrollen-Probe test_weak_get_routes_never_return_foreign_client_data.",
   "GET /clients/{client_id}/cashflow-projection": "Kunden-/Mandatsbezug: Sichtbarkeit im Handler (get_client_for_user_or_404 / get_mandate_for_user_or_404); abgesichert durch die generische Fremdrollen-Probe test_weak_get_routes_never_return_foreign_client_data.",
   "GET /clients/{client_id}/cashflow-summary": "Kunden-/Mandatsbezug: Sichtbarkeit im Handler (get_client_for_user_or_404 / get_mandate_for_user_or_404); abgesichert durch die generische Fremdrollen-Probe test_weak_get_routes_never_return_foreign_client_data.",

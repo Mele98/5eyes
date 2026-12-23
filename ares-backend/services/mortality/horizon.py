@@ -156,6 +156,15 @@ def _person_birth_year_and_sex(
     return birth_year, sex
 
 
+def _mandate_jurisdiction_outside_run(mandate) -> str:
+    """Jurisdiktion des Mandats ausserhalb eines Engine-Laufs (ohne RunContext).
+
+    [INT] 2026-12-22b: eine Stelle fuer den bisherigen Fallback (Ratsche
+    test_jurisdiction_single_resolution, Inline-Fallbacks duerfen nur sinken);
+    H-299 (#1135) nutzt denselben Zweig fuer die Lebenserwartungs-Quelle."""
+    return str(getattr(mandate, "jurisdiction", None) or "CH")
+
+
 def expected_death_year_offset_from_mandate(
     mandate, *, reference_year: int | None = None, client: Any = None,
     run_context: RunContext | None = None,
@@ -205,7 +214,7 @@ def expected_death_year_offset_from_mandate(
     if run_context is not None:
         jurisdiction = str(run_context.ensure_bound_to(mandate).jurisdiction)
     else:
-        jurisdiction = str(getattr(mandate, "jurisdiction", None) or "CH")
+        jurisdiction = _mandate_jurisdiction_outside_run(mandate)
     if jurisdiction != "CH":
         return None
 
@@ -485,6 +494,10 @@ class LifeExpectancyUnavailableError(ValueError):
 
 LIFE_EXPECTANCY_TABLE_UNAVAILABLE = "LIFE_EXPECTANCY_TABLE_UNAVAILABLE"
 LIFE_EXPECTANCY_SEX_UNKNOWN = "LIFE_EXPECTANCY_SEX_UNKNOWN"
+# Jurisdiktionen mit amtlicher Sterbetafel (BFS 2020-2022); gleiche Regel wie
+# expected_death_year_offset_from_mandate (dort: nur CH). Eine benannte Menge
+# statt eines weiteren Inline-Vergleichs (Ratsche test_jurisdiction_single_resolution).
+_BFS_TABLE_JURISDICTIONS = frozenset({"CH"})
 
 
 def planning_life_expectancy_year(
@@ -525,8 +538,8 @@ def planning_life_expectancy_year(
     ]
     if not any(birth_years):
         return None
-    jurisdiction = str(getattr(mandate, "jurisdiction", None) or "CH")
-    if jurisdiction != "CH":
+    jurisdiction = _mandate_jurisdiction_outside_run(mandate)
+    if jurisdiction not in _BFS_TABLE_JURISDICTIONS:
         raise LifeExpectancyUnavailableError(
             LIFE_EXPECTANCY_TABLE_UNAVAILABLE,
             f"Für die Jurisdiktion {jurisdiction} ist keine amtliche "

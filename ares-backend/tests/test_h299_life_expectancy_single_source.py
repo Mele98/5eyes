@@ -231,6 +231,7 @@ def test_mandate_horizon_suggestion_comes_from_backend():
     script = "\n".join([
         cache.group(0) if cache else "",
         "function normalizeHouseholdValue(v){return v;}",
+        "function isDemoClientId(id){return !id;}var currentClientId=null;",  # H300-03: Demo/ohne Kunde
         "function todayIsoDateString(){return '2026-12-21';}",
         "function formatRiskDateLabel(v){return v;}",
         "function mandateHorizonYearsBetween(a,b){return parseInt(b,10)-parseInt(a,10);}",

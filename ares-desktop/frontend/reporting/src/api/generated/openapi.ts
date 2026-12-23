@@ -1869,8 +1869,15 @@ export interface paths {
          * @description H-299 (Owner-Frage Q7): der Stammdaten-Dialog schlaegt den Mandats-
          *     horizont aus noch nicht gespeicherten Eingaben vor. Statt einer eigenen
          *     Browser-Formel (Geburtsjahr + 83/85) rechnet dieselbe Quelle wie die
-         *     Engine (BFS-Sterbetafel bedingt auf das heutige Alter). Reine Rechnung,
-         *     liest und schreibt keine Kundendaten.
+         *     Engine (BFS-Sterbetafel bedingt auf das heutige Alter). Schreibt nichts.
+         *
+         *     H300-03 (Probelauf 3b, 23.12.2026): mit ``client_id`` bzw. ``mandate_id``
+         *     gilt dasselbe Mandat wie in ``/clients/{id}/cashflow-projection``
+         *     (_projection_mandate) und damit derselbe Pfad wie
+         *     expected_death_year_offset_from_mandate: Rueckfall auf Geburtsjahr und
+         *     Geschlecht im Mandat, Berater-Override, Mortalitaets-Simulation. Vorher
+         *     kannte die Vorschau das Mandat nicht -- Kundin ohne Anrede, Geschlecht nur
+         *     im Mandat: Cashflow-Seite 2060, Stammdaten «—». Fremde Firma: 404.
          */
         get: operations["life_expectancy_preview_clients_life_expectancy_preview_get"];
         put?: never;
@@ -20478,6 +20485,8 @@ export interface operations {
                 salutation?: string | null;
                 partner_date_of_birth?: string | null;
                 partner_salutation?: string | null;
+                client_id?: string | null;
+                mandate_id?: string | null;
             };
             header?: never;
             path?: never;

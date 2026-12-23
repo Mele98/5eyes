@@ -38267,7 +38267,7 @@
     },
     "/clients/life-expectancy-preview": {
       "get": {
-        "description": "H-299 (Owner-Frage Q7): der Stammdaten-Dialog schlaegt den Mandats-\nhorizont aus noch nicht gespeicherten Eingaben vor. Statt einer eigenen\nBrowser-Formel (Geburtsjahr + 83/85) rechnet dieselbe Quelle wie die\nEngine (BFS-Sterbetafel bedingt auf das heutige Alter). Reine Rechnung,\nliest und schreibt keine Kundendaten.",
+        "description": "H-299 (Owner-Frage Q7): der Stammdaten-Dialog schlaegt den Mandats-\nhorizont aus noch nicht gespeicherten Eingaben vor. Statt einer eigenen\nBrowser-Formel (Geburtsjahr + 83/85) rechnet dieselbe Quelle wie die\nEngine (BFS-Sterbetafel bedingt auf das heutige Alter). Schreibt nichts.\n\nH300-03 (Probelauf 3b, 23.12.2026): mit ``client_id`` bzw. ``mandate_id``\ngilt dasselbe Mandat wie in ``/clients/{id}/cashflow-projection``\n(_projection_mandate) und damit derselbe Pfad wie\nexpected_death_year_offset_from_mandate: Rueckfall auf Geburtsjahr und\nGeschlecht im Mandat, Berater-Override, Mortalitaets-Simulation. Vorher\nkannte die Vorschau das Mandat nicht -- Kundin ohne Anrede, Geschlecht nur\nim Mandat: Cashflow-Seite 2060, Stammdaten «—». Fremde Firma: 404.",
         "operationId": "life_expectancy_preview_clients_life_expectancy_preview_get",
         "parameters": [
           {
@@ -38336,6 +38336,40 @@
                 }
               ],
               "title": "Partner Salutation"
+            }
+          },
+          {
+            "in": "query",
+            "name": "client_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Client Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mandate_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mandate Id"
             }
           }
         ],

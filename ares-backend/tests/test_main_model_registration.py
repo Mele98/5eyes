@@ -337,7 +337,10 @@ GOLDEN_SORTED_TABLES_SHA256 = "5c769a82622836c612237d06743ad813177ea0059ff1bc68e
 # 0 entfernte Zeilen, export_openapi.py; TS-Typen per gen-api-types).
 # H300-03: + CashflowProjectionResponse.life_expectancy_basis (optional);
 # Feld-Diff gegen 53792250 gesamt: 191 hinzugefuegte, 0 entfernte Zeilen.
-GOLDEN_OPENAPI_SHA256 = "2cf531ae835555944430ca6097a3264e60c5f567db738da18c02ab5b37ca6ed8"
+# H300-03 (Probelauf 3b, 23.12.): /clients/life-expectancy-preview + optionale
+# Query-Parameter client_id, mandate_id (eine Horizontquelle mit der Cashflow-
+# Projektion); Feld-Diff 35 hinzugefuegt, 1 geaendert (nur description der Route).
+GOLDEN_OPENAPI_SHA256 = "6e3d9c3c5c704206d18c9286b58c69fa6cfdf78581fe05f0cbc3d5903a615986"
 
 _PROBE = """
 import hashlib, json
