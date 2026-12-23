@@ -45,6 +45,7 @@ from services.holdings_valuation import (
 )
 from services.depot_snapshot import (
     DepotSnapshotIntegrityError,
+    StressFx,
     _canonical,
     _sha256,
     compute_ist_stress,
@@ -427,9 +428,12 @@ def analysis_ist_stress(db: Session, mandate: Mandate, analysis: dict) -> dict |
     """H-306 AUD-DC-02: IST-Stress (bestehender Katalog, IST-Gewichte) des
     Snapshots, an den der gespeicherte Depot-Check gebunden ist -- dieselbe
     Rechnung wie POST /depot-snapshots und GET .../ist-stress. Aufrufer zeigen
-    das Ergebnis nur mit Kundenfreigabe (H-294)."""
+    das Ergebnis nur mit Kundenfreigabe (H-294). Stresszahlen in der
+    Referenzwaehrung des Snapshots (H-306 Rest 1, wie POST /depot-snapshots)."""
     snapshot = stored_snapshot_for_analysis(db, mandate, analysis)
-    return compute_ist_stress(snapshot) if snapshot is not None else None
+    if snapshot is None:
+        return None
+    return compute_ist_stress(snapshot, StressFx(db, snapshot["currency"]))
 
 
 def assert_depot_rows_complete(projection: ValuationProjection) -> None:

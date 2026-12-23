@@ -3177,6 +3177,7 @@ def _build_depotcheck_data(
         ist_weighted_ter_bps=fc.get("weighted_ter_bps"),
         ist_currency_source_bps=dict(dc.get("currency_exposure_source_bps") or {}),
         ist_stress_scenarios=list((ist_stress or {}).get("scenarios") or []),
+        ist_stress_currency_note=(ist_stress or {}).get("currency_note") or None,
         ist_stress_note=(
             BACKTEST_WITHHELD_NOTE if not historical_released
             else (ist_stress or {}).get("warning")

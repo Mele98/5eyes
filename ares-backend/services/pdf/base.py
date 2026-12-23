@@ -547,6 +547,9 @@ class DepotCheckData:
     ist_currency_source_bps: Mapping[str, int] = field(default_factory=dict)
     ist_stress_scenarios: list = field(default_factory=list)
     ist_stress_note: str | None = None
+    # [INT] 3c (#1148 x #1150 Rest 1): Waehrungsbasis der IST-Stresszahlen und
+    # die mangels Kursen nicht ausgewiesenen Szenarien (wie die SOLL-Tabelle).
+    ist_stress_currency_note: str | None = None
     # IST aus Zielbetraegen abgeleitet (``ist_basiert_auf_soll`` /
     # ``ist_teilweise_abgeleitet``): keine IST-Zahl drucken.
     ist_unavailable: bool = False

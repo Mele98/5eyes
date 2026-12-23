@@ -451,6 +451,9 @@ def _append_ist_part(flowables: list, ctx: PDFContext, data: DepotCheckData, adv
         ))
         flowables.append(Spacer(1, 2 * mm))
         flowables.append(make_stress_table(data.ist_stress_scenarios))
+        # [INT] 3c (#1148 x #1150 Rest 1): Waehrungsbasis wie bei der SOLL-Tabelle.
+        flowables.append(_fallback(
+            data.ist_stress_currency_note or stress_legacy_local_note(ctx.base_currency)))
     else:
         flowables.append(_fallback(data.ist_stress_note or "Historische Simulation: nicht verfügbar."))
     flowables.append(PageBreak())
