@@ -325,6 +325,14 @@ STRESS_CURRENCY_NOTE = (
 )
 
 
+# H-306: Grund, wenn der A/B-Vergleich keine Sharpe-Ratio hat (K-25a: kein
+# risikofreier Satz in den Kapitalmarktannahmen) -- «nicht messbar», nie 0.
+AB_SHARPE_NOT_MEASURABLE = (
+    "Sharpe-Ratio nicht messbar: Für diese Strategie liegt kein risikofreier Satz in den "
+    "Kapitalmarktannahmen vor."
+)
+
+
 def stress_currency_note(currency) -> str:
     """Waehrungshinweis der Stress-Szenarien fuer die Referenzwaehrung ``currency``."""
     return STRESS_CURRENCY_NOTE.format(ccy=str(currency or "CHF").upper())

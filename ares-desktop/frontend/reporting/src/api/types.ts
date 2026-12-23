@@ -838,7 +838,9 @@ export interface AbPolicySummary {
   expected_return_bps?: number;
   expected_volatility_bps?: number;
   expected_ter_bps?: number;
-  sharpe_ratio_x100?: number;
+  // H-306: null = nicht messbar (nie 0), Grund in sharpe_missing_reason.
+  sharpe_ratio_x100?: number | null;
+  sharpe_missing_reason?: string | null;
 }
 
 export interface AbBucketDiff {

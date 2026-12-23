@@ -27,6 +27,7 @@ from models.allocation import (
     OptimizerPolicy,
 )
 from models.mandates import Mandate
+from core.customer_terms import AB_SHARPE_NOT_MEASURABLE
 from services.backtest_stress import compute_stress_for_weights
 from services.portfolio_engine import (
     _baseline_target_bands,
@@ -103,6 +104,10 @@ def _evaluate_policy(
         # nie eine Sharpe-Ratio bzw. ein Satz von 0.
         "sharpe_ratio_x100": _optional_int(metrics.get("sharpe_ratio_x100")),
         "risk_free_bps": _optional_int(metrics.get("risk_free_bps")),
+        # H-306 (Darstellung): Grund fuer «nicht messbar» in App/PDF.
+        "sharpe_missing_reason": (
+            AB_SHARPE_NOT_MEASURABLE if metrics.get("sharpe_ratio_x100") is None else None
+        ),
         "stress_scenarios": compute_stress_for_weights(targets),
     }
 

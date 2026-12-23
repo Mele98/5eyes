@@ -25,3 +25,32 @@ function btWealthTitle(data){
 function btStressCcy(stress){
   return stress && stress.currency_note ? '<br>' + escapeHtml(stress.currency_note) : '';
 }
+
+// H-306 (Rechenkern-Gruende): «nicht messbar» mit dem konkreten Grund je
+// Kennzahl (metric_notes), zuerst der Gesamtgrund; nie eine Zahl oder 0.
+var BT_METRIC_KEYS = ['total_return_bps','cagr_bps','vol_bps','sharpe_x100','max_drawdown_bps',
+  'best_year_bps','worst_year_bps','win_rate_x100','start_value_rappen','end_value_rappen'];
+function btNaReasons(cols, overall){
+  var out = overall ? [String(overall)] : [];
+  (cols || []).forEach(function(c){
+    var m = c.metrics || {}, n = m.metric_notes || {};
+    BT_METRIC_KEYS.forEach(function(k){
+      var t = m[k] == null ? (n[k] || n.all) : null;
+      if(t && out.indexOf(String(t)) < 0) out.push(String(t));
+    });
+  });
+  return out.length ? out.join(' ') : 'Für diese Kennzahl liegen nicht genügend Beobachtungen vor.';
+}
+// A/B-Vergleich: null = «nicht messbar» (nie Sharpe 0), Grund vom Server.
+function abSharpeText(v, signed){
+  if(v == null) return 'nicht messbar';
+  var t = fmtSharpe(v / 100);
+  return (signed && v > 0 && t !== '0.00' ? '+' : '') + t;
+}
+function abSharpeReason(a, b){
+  var r = [];
+  [a, b].forEach(function(p){
+    if(p && p.sharpe_ratio_x100 == null && p.sharpe_missing_reason && r.indexOf(p.sharpe_missing_reason) < 0) r.push(p.sharpe_missing_reason);
+  });
+  return r.length ? '<div style="font-size:12px;color:var(--n5);margin-top:6px">' + escapeHtml(r.join(' ')) + '</div>' : '';
+}

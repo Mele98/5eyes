@@ -59,6 +59,28 @@ def format_index_value(rappen: int) -> str:
     return f"Index {format_minor_number(int(rappen or 0), decimals=1)}"
 
 
+_METRIC_KEYS = ("total_return_bps", "cagr_bps", "vol_bps", "sharpe_x100", "max_drawdown_bps",
+                "best_year_bps", "worst_year_bps", "win_rate_x100", "start_value_rappen",
+                "end_value_rappen")
+
+
+def unmeasurable_reasons(metric_sets, overall_reason: str | None = None) -> list[str]:
+    """H-306: Gruende fuer «nicht messbar» -- zuerst der Gesamtgrund
+    (metrics_status), dann je nicht messbarer Kennzahl ``metric_notes[key]``
+    bzw. ``metric_notes["all"]``, ohne Doppelungen; sonst der Standardtext."""
+    reasons: list[str] = [overall_reason] if overall_reason else []
+    for metrics in metric_sets:
+        if not metrics:
+            continue
+        notes = metrics.get("metric_notes") or {}
+        for key in _METRIC_KEYS:
+            if metrics.get(key) is None:
+                text = notes.get(key) or notes.get("all")
+                if text and text not in reasons:
+                    reasons.append(str(text))
+    return reasons or [METRIC_NOT_MEASURABLE_DEFAULT_REASON]
+
+
 def cost_basis_short(fee_bps, fee_basis) -> str:
     """H-306 AUD-BT-10: Kostenbasis im Spaltenkopf der Kennzahlen."""
     if int(fee_bps or 0) <= 0:
@@ -199,7 +221,10 @@ def make_backtest_metrics_table(
             measured("end_value_rappen", lambda v, m: _fmt_chf(v, currency, value_basis)),
             bold=True)
     if na_seen:
-        reason = unmeasurable_reason or METRIC_NOT_MEASURABLE_DEFAULT_REASON
+        # H-306: konkrete Gruende des Rechenkerns je Kennzahl (metric_notes,
+        # z. B. kein risikofreier Satz in der Referenzwaehrung) statt Pauschaltext.
+        reason = " ".join(unmeasurable_reasons(
+            [soll_metrics, benchmark_metrics], unmeasurable_reason))
         rows.append([Paragraph(
             f'<font color="#475569">{_esc(METRIC_NOT_MEASURABLE)}: {_esc(reason)}</font>',
             _cell_style(),

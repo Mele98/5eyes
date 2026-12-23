@@ -3562,11 +3562,9 @@ function abRenderRiskMetrics(a, b, diff){
   // Niedrigere Vola = positiv
   var dVolColor = dVol<0 ? 'var(--pos)' : (dVol>0 ? 'var(--neg)' : 'var(--n5)');
 
-  var sh_a = fmtSharpe((a.sharpe_ratio_x100||0)/100);
-  var sh_b = fmtSharpe((b.sharpe_ratio_x100||0)/100);
-  var dSh = (diff.delta_sharpe_ratio_x100||0);
-  var dShText = (dSh>0&&fmtSharpe(dSh/100)!=='0.00'?'+':'') + fmtSharpe(dSh/100);
-  var dShColor = dSh>0 ? 'var(--pos)' : (dSh<0 ? 'var(--neg)' : 'var(--n5)');
+  var sh_a = abSharpeText(a.sharpe_ratio_x100), sh_b = abSharpeText(b.sharpe_ratio_x100);
+  var dSh = diff.delta_sharpe_ratio_x100, dShText = abSharpeText(dSh, true);
+  var dShColor = !(dSh>0||dSh<0) ? 'var(--n5)' : (dSh>0 ? 'var(--pos)' : 'var(--neg)');
 
   var ter_a = fmtPct((a.expected_ter_bps||0),2) ;
   var ter_b = fmtPct((b.expected_ter_bps||0),2) ;
@@ -3580,7 +3578,7 @@ function abRenderRiskMetrics(a, b, diff){
     + abMetricBox('Erwartete Volatilität', vol_a, vol_b, dVolText, dVolColor)
     + abMetricBox(aaSharpeLabel(a), sh_a, sh_b, dShText, dShColor)
     + abMetricBox('Gewichtete TER', ter_a, ter_b, dTerText, dTerColor)
-    + '</div>';
+    + '</div>' + abSharpeReason(a, b);
 }
 
 function abRenderBucketsDiff(buckets){
@@ -4154,7 +4152,7 @@ function btRenderMetricsTable(data, showRebal, showNoRebal){
     html += '</tr>';
   });
   html += '</tbody></table>';
-  if(naSeen) html += '<div style="font-size:12px;color:var(--n5);margin-top:4px">nicht messbar: ' + escapeHtml((data.metrics_status && data.metrics_status.message) || 'Für diese Kennzahl liegen nicht genügend Beobachtungen vor.') + '</div>';
+  if(naSeen) html += '<div style="font-size:12px;color:var(--n5);margin-top:4px">nicht messbar: ' + escapeHtml(btNaReasons(cols, data.metrics_status && data.metrics_status.message)) + '</div>';
   document.getElementById('bt-metrics-table').innerHTML = html;
 }
 
