@@ -1,0 +1,558 @@
+"""H-292 BT-01: Datenquelle des Strategie-Backtests (aus backtest_strategy).
+
+Jahres- und Tagesrenditen je Anlageklasse bzw. Sub-Anlageklasse, mit Waehrung
+und Basis je Renditezeile (``services.market_data.return_provenance``), und die
+Umrechnung in die Referenzwaehrung des Mandats ueber die CHF-Kreuzkurse aus
+``asset_class_fx_history``. Fehlende Waehrung oder fehlender Wechselkurs ->
+``BacktestBlocked`` mit Reason-Code (fail-closed, nie Verhaeltnis 1, nie
+«als CHF»). ``services.backtest_strategy`` exportiert die Namen weiter.
+"""
+from __future__ import annotations
+
+import sys
+from bisect import bisect_right
+from datetime import date as Date
+from typing import Any, Iterable, Mapping
+
+from sqlalchemy.orm import Session
+
+from core.fee_agreement import ANNUAL_FEE_KEYS, FeeAgreementInvalid, fee_agreement_gaps, parse_fee_model_json
+from core.reason_codes import DomainError, ReasonCode
+from core.risk_parameter_set import ReferenceDataPackageMissing
+from models.allocation import OptimizerPolicy
+from models.snapshots import AssetClassAnnualReturn, AssetClassFxHistory, AssetClassPriceHistory
+from services.market_data.return_provenance import RETURN_BASIS_MODEL_ACCRUAL, resolve_row_provenance
+from services.market_data.symbol_catalog import SUB_ASSET_CATALOG
+
+
+BUCKETS = ("equities", "bonds", "real_estate", "alternatives", "liquidity")
+
+# Annual-Returns-Tabelle nutzt deutsche Asset-Klassen-Namen; Engine + UI
+# verwenden englische Bucket-Keys.
+ASSET_CLASS_DE_TO_EN: dict[str, str] = {
+    "Aktien": "equities",
+    "Obligationen": "bonds",
+    "Immobilien": "real_estate",
+    "Alternative": "alternatives",
+    "Liquiditaet": "liquidity",
+}
+ASSET_CLASS_EN_TO_DE: dict[str, str] = {v: k for k, v in ASSET_CLASS_DE_TO_EN.items()}
+
+BUCKET_LABELS_DE = {
+    "equities": "Aktien",
+    "bonds": "Obligationen",
+    "real_estate": "Immobilien",
+    "alternatives": "Alternative Anlagen",
+    "liquidity": "Liquidität",
+}
+
+
+# ---------------------------------------------------------------------------
+# Datenquelle
+# ---------------------------------------------------------------------------
+
+
+CHF = "CHF"
+
+# H-292 BT-01 (D1): Jede Renditezeile traegt ihre Waehrung (``return_currency``)
+# und ihre Basis (``return_basis``, siehe services.market_data.return_provenance).
+# Der Backtest rechnet jede Reihe in die Referenzwaehrung des Mandats um; fehlt eine
+# Waehrung oder ein Wechselkurs, lehnt er typisiert ab (kein Verhaeltnis 1, kein
+# «als CHF»).
+# Jahresauflösung: Wechselkurs per Jahresende = letzte Beobachtung in den
+# letzten Kalendertagen des Dezembers (sonst kein Jahresendkurs, Ablehnung).
+FX_YEAR_END_WINDOW_DAYS = 10
+# H-292 BT-14: Tagesauflösung -- der letzte Kurs wird nur ueber kurze Luecken
+# (Wochenende, Feiertage) vorgetragen; ein aelterer Kurs gilt als fehlend.
+FX_DAILY_MAX_STALENESS_DAYS = 7
+
+
+class BacktestBlocked(DomainError):
+    """Fail-closed-Zustand des Backtests (fehlende Waehrung/Wechselkurse).
+
+    Der Service gibt ihn als Ergebnis ohne Kennzahlen mit ``blocked`` zurueck
+    (wie die uebrigen Leerzustaende), nicht als HTTP-Fehler."""
+
+def load_annual_return_rows(
+    db: Session, *, production_mode: bool | None = None, sub_assets: bool = False,
+) -> dict[int, dict[str, dict[str, Any]]]:
+    """{year: {key: {"bps", "currency", "basis"}}}; key = Bucket (Top-Level)
+    bzw. Sub-Asset-Schluessel. Top-Level: nur vollstaendige Jahre (alle 5
+    Klassen), wie ``load_annual_returns_matrix``."""
+    if production_mode is None:
+        production_mode = bool(getattr(sys, "frozen", False))
+    column = AssetClassAnnualReturn.sub_asset_class
+    query = db.query(AssetClassAnnualReturn).filter(column.isnot(None) if sub_assets else column.is_(None))
+    if production_mode:
+        query = query.filter(_released_annual_return_source())
+    rows = query.order_by(AssetClassAnnualReturn.year, AssetClassAnnualReturn.asset_class).all()
+    by_year: dict[int, dict[str, dict[str, Any]]] = {}
+    for row in rows:
+        if sub_assets:
+            key = str(row.sub_asset_class or "").strip() or None
+        else:
+            key = ASSET_CLASS_DE_TO_EN.get(str(row.asset_class or "").strip())
+        if not key:
+            continue
+        try:
+            year = int(row.year)
+            bps = int(row.return_bps)
+        except (TypeError, ValueError):
+            continue
+        # BT-01: Waehrung/Basis je Zeile (explizite Spalten, sonst eindeutige
+        # Ableitung aus der Quelle; unbekannt -> None -> Ablehnung).
+        currency, basis = resolve_row_provenance(row)
+        by_year.setdefault(year, {})[key] = {"bps": bps, "currency": currency, "basis": basis}
+    if sub_assets:
+        return by_year
+    # Filter: nur vollständige Jahre (alle 5 Buckets vorhanden)
+    complete = {y: m for y, m in by_year.items() if all(b in m for b in BUCKETS)}
+    # N-935-05 (H-187): in Produktion bzw. der gepackten EXE gibt es kein
+    # Start-Seeding der Jahresrenditen; ohne freigegebene Daten typisierte
+    # Ablehnung (REFERENCE_DATA_PACKAGE_MISSING, 409) statt eines leeren Backtests.
+    # ``production_mode`` reicht der Aufrufer herein (``settings.production_mode``);
+    # ohne Angabe gilt die gepackte EXE (``sys.frozen``) immer als Produktion.
+    if not complete and production_mode:
+        raise ReferenceDataPackageMissing(
+            "Es fehlen freigegebene historische Jahresrenditen (Backtest). Die installierte "
+            "Version legt keine Referenzdaten automatisch an; sie kommen nur aus einem "
+            "freigegebenen Paket."
+        )
+    return complete
+
+
+class _FxTable:
+    """FX-Reihen ``1 <ccy> = rate CHF`` aus ``asset_class_fx_history``; liefert
+    Kurse ``<ccy> -> <Referenzwaehrung>`` (CHF hat implizit Kurs 1)."""
+
+    def __init__(self, db: Session, currencies: Iterable[str]):
+        self._series = _load_fx_to_chf(db, {c for c in currencies if c and c != CHF})
+
+    def _year_end_to_chf(self, ccy: str, year: int) -> float | None:
+        if ccy == CHF:
+            return 1.0
+        series = self._series.get(ccy)
+        if series is None:
+            return None
+        dates, rate_by_date = series
+        idx = bisect_right(dates, f"{int(year):04d}-12-31") - 1
+        if idx < 0 or dates[idx] < f"{int(year):04d}-12-{31 - FX_YEAR_END_WINDOW_DAYS + 1:02d}":
+            return None
+        return rate_by_date[dates[idx]]
+
+    def year_end(self, ccy: str, ref: str, year: int) -> float | None:
+        native, base = self._year_end_to_chf(ccy, year), self._year_end_to_chf(ref, year)
+        return native / base if native and base else None
+
+
+def _fx_missing(ccy: str, ref: str, when: str) -> BacktestBlocked:
+    return BacktestBlocked(
+        ReasonCode.BACKTEST_FX_RATE_MISSING,
+        f"Für die Umrechnung von {ccy} in {ref} fehlt der Wechselkurs ({when}). Der Backtest "
+        "wird ohne vollständige Wechselkurse nicht gerechnet; bitte die Wechselkurse ergänzen.",
+        extra={"currency": ccy, "reference_currency": ref, "missing": when},
+    )
+
+
+def convert_annual_returns(
+    db: Session,
+    rows_by_year: Mapping[int, Mapping[str, Mapping[str, Any]]],
+    years: Iterable[int],
+    keys: Iterable[str],
+    reference_currency: str,
+) -> tuple[list[tuple[int, dict[str, int]]], dict]:
+    """BT-01: Jahresrenditen der ``keys`` in die Referenzwaehrung umrechnen.
+
+    r_ref = (1 + r_native) * fx_ref(Jahresende t) / fx_ref(Jahresende t-1) - 1.
+    Fehlende Waehrung -> BACKTEST_RETURN_CURRENCY_UNKNOWN, fehlender Kurs ->
+    BACKTEST_FX_RATE_MISSING (beide als ``BacktestBlocked``)."""
+    ref = str(reference_currency).upper()
+    years, keys = list(years), list(keys)
+    currencies: set[str] = set()
+    bases: set[str | None] = set()
+    bases_by_key: dict[str, set[str | None]] = {k: set() for k in keys}
+    for y in years:
+        for k in keys:
+            cell = rows_by_year[y][k]
+            bases_by_key[k].add(cell["basis"])
+            if not cell["currency"]:
+                raise BacktestBlocked(
+                    ReasonCode.BACKTEST_RETURN_CURRENCY_UNKNOWN,
+                    f"Für die Renditezeile {BUCKET_LABELS_DE.get(k, k)} {y} ist keine Währung hinterlegt. Ohne Währung "
+                    "kann sie nicht in die Referenzwährung umgerechnet werden; der Backtest wird "
+                    "nicht gerechnet.",
+                    extra={"year": y, "series": k},
+                )
+            currencies.add(cell["currency"])
+            bases.add(cell["basis"])
+    fx = _FxTable(db, currencies | {ref})
+    out: list[tuple[int, dict[str, int]]] = []
+    for y in years:
+        ret_map: dict[str, int] = {}
+        for k in keys:
+            cell = rows_by_year[y][k]
+            ccy = cell["currency"]
+            if ccy == ref:
+                ret_map[k] = int(cell["bps"])
+                continue
+            fx_prev, fx_cur = fx.year_end(ccy, ref, y - 1), fx.year_end(ccy, ref, y)
+            if fx_prev is None:
+                raise _fx_missing(ccy, ref, f"Jahresende {y - 1}")
+            if fx_cur is None:
+                raise _fx_missing(ccy, ref, f"Jahresende {y}")
+            growth = (1.0 + int(cell["bps"]) / 10000.0) * (fx_cur / fx_prev)
+            ret_map[k] = int(round((growth - 1.0) * 10000))
+        out.append((y, ret_map))
+    meta = {
+        "return_currency": ref,
+        "source_currencies": sorted(currencies),
+        "converted_currencies": sorted(currencies - {ref}),
+        "fx_method": "year_end",
+        "return_basis": _aggregate_basis(bases),
+        # Codex H-297 / C297-05: Basis je Reihe; MODEL_ACCRUAL (modellierter
+        # Zinsertrag einer Zinssatzreihe) ist keine belegte Gesamtrendite und
+        # wird ausgewiesen, nie als «TR» zusammengefasst.
+        "return_basis_by_series": {k: _aggregate_basis(b) for k, b in bases_by_key.items()},
+        "model_accrual_series": sorted(
+            k for k, b in bases_by_key.items() if RETURN_BASIS_MODEL_ACCRUAL in b
+        ),
+    }
+    return out, meta
+
+
+def model_accrual_note(
+    meta: Mapping[str, Any], weights: Mapping[str, Any] | None = None,
+) -> str | None:
+    """C297-05: Hinweis, welche gewichteten Reihen modellierten Zinsertrag
+    statt einer beobachteten Gesamtrendite enthalten (``None`` = keine).
+    ``weights``: nur Reihen mit Gewicht > 0 zaehlen (ohne Angabe alle)."""
+    keys = [
+        k for k in (meta.get("model_accrual_series") or ())
+        if weights is None or int(weights.get(k) or 0) > 0
+    ]
+    if not keys:
+        return None
+    labels = ", ".join(
+        BUCKET_LABELS_DE.get(k) or k.replace("Liquiditaet", "Liquidität").replace("_", " ")
+        for k in keys
+    )
+    return (
+        f"{labels}: modellierter Zinsertrag aus einer Zinssatzreihe (Wiederanlage zum "
+        "beobachteten Satz), keine beobachtete Gesamtrendite eines Instruments."
+    )
+
+
+def _aggregate_basis(bases: set[str | None]) -> str | None:
+    """TR/PR/TR_EST/MODEL_ACCRUAL, wenn alle Zeilen dieselbe bekannte Basis
+    haben; sonst ``gemischt`` bzw. None (Basis nicht hinterlegt). «TR» nur,
+    wenn wirklich jede Zeile eine belegte Gesamtrendite ist."""
+    if not bases or None in bases:
+        return None
+    return next(iter(bases)) if len(bases) == 1 else "gemischt"
+
+
+def currency_note(meta: Mapping[str, Any]) -> str:
+    ref = meta.get("return_currency") or CHF
+    if meta.get("converted_currencies"):
+        return f"Renditen in {ref} umgerechnet, Währungsrisiko ungesichert."
+    return f"Renditen in {ref}, keine Umrechnung erforderlich."
+
+
+def load_annual_returns_matrix(
+    db: Session, *, production_mode: bool | None = None,
+) -> dict[int, dict[str, int]]:
+    """Lädt die annual_returns-Tabelle und liefert {year: {bucket_en: bps}}.
+
+    Nur Jahre, in denen ALLE 5 Asset-Klassen gepflegt sind, werden
+    zurückgegeben. Unvollständige Jahre würden Phantom-Returns auf 0
+    bedeuten und das Bild verzerren.
+
+    Phase 3 Sub-Asset (2026-06-09): Filter sub_asset_class IS NULL, damit
+    Top-Level-Aggregate getrennt von Sub-Asset-Returns bleiben.
+
+    N-935R-03 (ROL-b): in Produktion/EXE zaehlen Zeilen mit ``source='seed'``
+    (Start-Seeding des Quellbetriebs, keine freigegebenen Daten) nie -- auch
+    nicht aus einer uebernommenen Bestands-DB.
+    """
+    rows = load_annual_return_rows(db, production_mode=production_mode)
+    return {y: {k: int(cell["bps"]) for k, cell in m.items()} for y, m in rows.items()}
+
+
+# ---------------------------------------------------------------------------
+# Phase 3 Sub-Asset-Sprint (2026-06-09)
+# ---------------------------------------------------------------------------
+
+
+SEED_ANNUAL_RETURN_SOURCE = "seed"
+
+
+def _released_annual_return_source():
+    """N-935R-03: Filter "nicht aus dem Start-Seeding" (NULL-Quelle zaehlt
+    als nicht geseedet, wie bisher manuell erfasste Zeilen)."""
+    return (AssetClassAnnualReturn.source.is_(None)) | (AssetClassAnnualReturn.source != SEED_ANNUAL_RETURN_SOURCE)
+
+
+def load_sub_asset_annual_returns_matrix(
+    db: Session, *, production_mode: bool | None = None,
+) -> dict[int, dict[str, int]]:
+    """Laedt Sub-Asset-Annual-Returns -> {year: {sub_asset_key: bps}}
+    (alle Jahre, kein Vollstaendigkeitsfilter; in Produktion ohne Seed-Zeilen)."""
+    rows = load_annual_return_rows(db, production_mode=production_mode, sub_assets=True)
+    return {y: {k: int(cell["bps"]) for k, cell in m.items()} for y, m in rows.items()}
+
+def _load_fx_to_chf(db: Session, currencies: set[str]) -> dict[str, tuple[list[str], dict[str, float]]]:
+    """Lädt pro Währung die tägliche FX→CHF-Reihe. Returns
+    {ccy: (sorted_iso_dates, {iso_date: rate_to_chf})}. ISO-Datumsstrings
+    sortieren lexikografisch korrekt → bisect-tauglich für Forward-Fill."""
+    out: dict[str, tuple[list[str], dict[str, float]]] = {}
+    for ccy in currencies:
+        rows = (
+            db.query(AssetClassFxHistory)
+            .filter(AssetClassFxHistory.currency == ccy)
+            .order_by(AssetClassFxHistory.price_date)
+            .all()
+        )
+        rate_by_date: dict[str, float] = {}
+        for row in rows:
+            try:
+                rate = int(row.rate_to_chf_x10000) / 10000.0
+            except (TypeError, ValueError):
+                continue
+            if rate > 0:
+                rate_by_date[str(row.price_date)] = rate
+        if rate_by_date:
+            out[ccy] = (sorted(rate_by_date.keys()), rate_by_date)
+    return out
+
+
+def load_daily_returns_series(
+    db: Session,
+    start_year: int | None = None,
+    end_year: int | None = None,
+    *,
+    reference_currency: str = CHF,
+) -> tuple[Date | None, list[tuple[Date, dict[str, int]]], dict]:
+    """Lädt die tägliche EOD-Serie je Asset-Klasse, rechnet die Tagesrenditen
+    WÄHRUNGSKORREKT in die Referenzwährung (Mandatswährung) um und liefert sie
+    als bps.
+
+    Nur Handelstage, an denen ALLE 5 Asset-Klassen einen Kurs haben
+    (Kalender-Schnittmenge), gehen in den Pfad. Tagesrendite je Asset:
+        r_ref = (p_t/p_{t-1}) · (fx_t/fx_{t-1}) − 1
+    wobei fx der native→Referenz-Kurs der Asset-Währung ist (über die
+    CHF-Kreuzkurse aus asset_class_fx_history, Forward-Fill bei FX-Lücken).
+    H-292 BT-01: fehlt der Kurs der Referenzwährung, ``BacktestBlocked``.
+
+    Returns:
+        (anchor_date, series, fx_meta). fx_meta = {"converted": {bucket: ccy},
+        "unconverted": [] (BT-14: fehlende Kurse lehnen ab), "return_currency": ref}.
+        Leer (None, [], {})
+        wenn Daten unvollständig oder < 2 Tage.
+    """
+    rows = (
+        db.query(AssetClassPriceHistory)
+        .order_by(AssetClassPriceHistory.price_date)
+        .all()
+    )
+    by_class: dict[str, dict[str, int]] = {}
+    bucket_currencies: dict[str, set[str]] = {}
+    first_seen: dict[str, dict[str, str]] = {}  # H-294 C294-05: Waehrung je Beobachtung
+    for row in rows:
+        bucket_en = ASSET_CLASS_DE_TO_EN.get(str(row.asset_class or "").strip())
+        if not bucket_en:
+            continue
+        try:
+            close = int(row.close_rappen)
+        except (TypeError, ValueError):
+            continue
+        if close <= 0:
+            continue
+        by_class.setdefault(bucket_en, {})[str(row.price_date)] = close
+        row_ccy = str(getattr(row, "currency", "") or "").upper()
+        bucket_currencies.setdefault(bucket_en, set()).add(row_ccy)
+        first_seen.setdefault(bucket_en, {}).setdefault(row_ccy, str(row.price_date))
+
+    if not all(b in by_class and by_class[b] for b in BUCKETS):
+        return (None, [], {})
+    # H-294 C294-05: Wechselt die Notierungswaehrung innerhalb einer Reihe, darf
+    # die letzte Waehrung nicht die ganze Reihe umetikettieren. Ohne
+    # ausdruecklichen Uebergang (Instrument-/Serienwechsel) wird gesperrt.
+    for b in BUCKETS:
+        known = sorted((c for c in bucket_currencies.get(b, set()) if c), key=lambda c: first_seen[b][c])
+        if len(known) > 1:
+            switches = ", ".join(f"{c} ab {first_seen[b][c]}" for c in known)
+            raise BacktestBlocked(
+                ReasonCode.BACKTEST_RETURN_CURRENCY_SWITCH,
+                f"Die Tageskurse {BUCKET_LABELS_DE[b]} wechseln die Notierungswährung ({switches}). "
+                "Ohne ausdrücklichen Übergang zwischen den Reihen ist keine Rendite über den "
+                "Wechsel berechenbar; der Backtest wird nicht gerechnet.",
+                extra={"series": b, "currencies": known},
+            )
+    # Eine Reihe je Klasse hat genau eine bekannte Waehrung (sonst Ablehnung unten).
+    bucket_currency = {
+        b: (next(iter(c)) if len(c) == 1 else "") for b, c in bucket_currencies.items()
+    }
+
+    common = set(by_class[BUCKETS[0]].keys())
+    for b in BUCKETS[1:]:
+        common &= set(by_class[b].keys())
+
+    dated: list[Date] = []
+    for ds in sorted(common):
+        try:
+            d = Date.fromisoformat(ds)
+        except ValueError:
+            continue
+        if start_year is not None and d.year < int(start_year):
+            continue
+        if end_year is not None and d.year > int(end_year):
+            continue
+        dated.append(d)
+
+    if len(dated) < 2:
+        return (None, [], {})
+
+    # FX-Reihen für alle benötigten Nicht-CHF-Währungen laden
+    ref = str(reference_currency or CHF).upper()
+    needed_ccys = {c for c in bucket_currency.values() if c and c != CHF}
+    fx_series = _load_fx_to_chf(db, needed_ccys | ({ref} - {CHF}))
+    if ref != CHF and ref not in fx_series:
+        raise _fx_missing(CHF, ref, f"keine Tageskursreihe {ref}/CHF")
+    converted: dict[str, str] = {}
+    for b in BUCKETS:
+        ccy = bucket_currency.get(b)
+        if not ccy:
+            raise BacktestBlocked(
+                ReasonCode.BACKTEST_RETURN_CURRENCY_UNKNOWN,
+                f"Für die Tageskurse {BUCKET_LABELS_DE[b]} ist keine Währung hinterlegt. Ohne "
+                "Währung können sie nicht in die Referenzwährung umgerechnet werden; der "
+                "Backtest wird nicht gerechnet.",
+                extra={"series": b},
+            )
+        if ccy == ref:
+            continue
+        if ccy != CHF and ccy not in fx_series:
+            # BT-14: keine Kursreihe -> Ablehnung statt «näherungsweise als CHF».
+            raise _fx_missing(ccy, ref, f"keine Tageskursreihe {ccy}/CHF")
+        converted[b] = ccy
+
+    def _to_chf(ccy: str, d_iso: str) -> float | None:
+        if ccy == CHF:
+            return 1.0
+        dates, rate_by_date = fx_series[ccy]
+        idx = bisect_right(dates, d_iso) - 1  # letzter FX-Tag <= d_iso (Forward-Fill)
+        if idx < 0:
+            return None  # BT-14: vor Beginn der Kursreihe
+        stale_days = (Date.fromisoformat(d_iso) - Date.fromisoformat(dates[idx])).days
+        if stale_days > FX_DAILY_MAX_STALENESS_DAYS:
+            return None  # BT-14: Kurs zu alt, keine stille Fortschreibung
+        return rate_by_date[dates[idx]]
+
+    def _fx_at(ccy: str, d_iso: str) -> float | None:
+        native, base = _to_chf(ccy, d_iso), _to_chf(ref, d_iso)
+        return native / base if native and base else None
+
+    anchor = dated[0]
+    series: list[tuple[Date, dict[str, int]]] = []
+    for i in range(1, len(dated)):
+        d_prev = dated[i - 1].isoformat()
+        d_cur = dated[i].isoformat()
+        ret_map: dict[str, int] = {}
+        for b in BUCKETS:
+            p_prev = by_class[b][d_prev]
+            p_cur = by_class[b][d_cur]
+            if p_prev <= 0:
+                ret_map[b] = 0
+                continue
+            fx_ratio = 1.0
+            ccy = converted.get(b)
+            if ccy:
+                # BT-14: ohne Kurs fuer einen benoetigten Stichtag Ablehnung,
+                # nie Verhaeltnis 1.
+                fx_prev = _fx_at(ccy, d_prev)
+                if fx_prev is None:
+                    raise _fx_missing(ccy, ref, f"Tageskurs {d_prev}")
+                fx_cur = _fx_at(ccy, d_cur)
+                if fx_cur is None:
+                    raise _fx_missing(ccy, ref, f"Tageskurs {d_cur}")
+                fx_ratio = fx_cur / fx_prev
+            ret_map[b] = int(round(((p_cur / p_prev) * fx_ratio - 1.0) * 10000))
+        series.append((dated[i], ret_map))
+
+    fx_meta = {"converted": converted, "unconverted": [], "return_currency": ref}
+    return (anchor, series, fx_meta)
+
+
+RESOLUTIONS = ("annual", "daily")
+
+
+def validate_backtest_inputs(
+    resolution: Any,
+    benchmark_weights_bps: Mapping[str, Any] | None,
+    benchmark_sub_weights_bps: Mapping[str, Any] | None,
+) -> str:
+    """H-292 BT-20: geschlossene Eingabedomaene statt stiller Umdeutung.
+
+    Aufloesung nur ``annual``/``daily``; Benchmark-Gewichte ganze Zahlen
+    0..10'000 bps je bekannter Klasse bzw. Sub-Anlageklasse, Summe exakt
+    10'000. Sonst ``DomainError`` mit HTTP 422. Liefert die Aufloesung."""
+    res = str(resolution or "").strip().lower()
+    if res not in RESOLUTIONS:
+        raise DomainError(
+            ReasonCode.BACKTEST_RESOLUTION_INVALID,
+            f"Unbekannte Auflösung «{resolution}». Zulässig sind «annual» (Jahresrenditen) "
+            "und «daily» (Tageskurse).",
+            http_status=422,
+            extra={"resolution": str(resolution), "allowed": list(RESOLUTIONS)},
+        )
+    for label, weights, known in (
+        ("Benchmark", benchmark_weights_bps, set(BUCKETS)),
+        ("Sub-Asset-Benchmark", benchmark_sub_weights_bps, set(SUB_ASSET_CATALOG)),
+    ):
+        if weights is None:
+            continue
+        problems = sorted(str(k) for k in weights if k not in known)
+        problems += sorted(
+            f"{k}={v}" for k, v in weights.items()
+            if k in known and (isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= 10000)
+        )
+        total = sum(v for v in weights.values() if isinstance(v, int) and not isinstance(v, bool))
+        if problems or total != 10000:
+            raise DomainError(
+                ReasonCode.BACKTEST_BENCHMARK_WEIGHTS_INVALID,
+                f"{label}: Gewichte müssen ganze Zahlen zwischen 0 und 10'000 bps je bekannter "
+                f"Anlageklasse sein und zusammen genau 10'000 bps (100 %) ergeben "
+                f"(erhalten: Summe {total} bps"
+                + (f", ungültig: {', '.join(problems)}" if problems else "") + ").",
+                http_status=422,
+                extra={"benchmark": label, "sum_bps": total, "invalid": problems},
+            )
+    return res
+
+
+# H-292 BT-02 (D2): Kostenbasis des Backtests.
+FEE_BASIS_AGREEMENT = "fee_agreement"
+FEE_BASIS_USER_INPUT = "user_input"
+FEE_BASIS_GROSS = "gross"
+
+
+def fee_agreement_annual_bps(db: Session) -> int | None:
+    """Jährliche Dienstleistungskosten (Summe der jährlichen Sätze) aus der
+    Gebührenvereinbarung der aktiven Policy. ``None`` ohne gültige und
+    vollständige Vereinbarung: dann gibt es kein «nach Gebühren gemäss
+    Vereinbarung», der Backtest bleibt brutto."""
+    policy = (
+        db.query(OptimizerPolicy)
+        .filter(OptimizerPolicy.is_current == 1)
+        .order_by(OptimizerPolicy.valid_from.desc(), OptimizerPolicy.version.desc())
+        .first()
+    )
+    try:
+        agreement = parse_fee_model_json(getattr(policy, "fee_model_json", None), allow_legacy=True)
+    except FeeAgreementInvalid:
+        return None
+    if not agreement or fee_agreement_gaps(agreement):
+        return None
+    rates = agreement.get("rates") or {}
+    total = sum(int(rates[k]) for k in ANNUAL_FEE_KEYS if k in rates)
+    return min(total, 10_000)

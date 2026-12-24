@@ -1,6 +1,6 @@
-# 5Eyes Electron Wrapper (Windows skeleton)
+# Ares Electron Wrapper (Windows skeleton)
 
-This desktop shell starts the local FastAPI backend, verifies that the reachable service is really the 5Eyes API, chooses a free localhost port when 8000 is already occupied by something else, and then opens the current `ares.html` frontend inside Electron.
+This desktop shell starts the local FastAPI backend, verifies that the reachable service is really the Ares API, chooses a free localhost port when 8000 is already occupied by something else, and then opens the current `ares.html` frontend inside Electron.
 
 ## What is included
 
@@ -35,9 +35,9 @@ This desktop shell starts the local FastAPI backend, verifies that the reachable
 - Windows only for now.
 - Placeholder Windows app icon is included under `assets/icons/` and can be replaced later without changing code.
 - The backend scheduler only needs to run while the app is open.
-- SQLCipher is controlled centrally through `DB_USE_SQLCIPHER=true` and `DB_KEY=...` in `.env`.
+- The installed app always runs with an encrypted (SQLCipher) database. The key is created on first start and stored DPAPI-protected (user scope) as `db-key.dpapi` in the `userData` folder; there is no `DB_KEY` to configure. `DB_USE_SQLCIPHER`/`DB_KEY` in a `.env` apply to source/development runs only.
 - Electron writes a local support log to `%APPDATA%/Ares/logs/electron.log` (or the platform equivalent). The folder is the Electron `userData` path, derived from the top-level `productName` in `package.json` (same in dev and packaged builds).
-- The packaged backend looks for a `.env` file next to the bundled backend executable first, then falls back to the normal project locations. The build never ships a real `.env` there — see "Secrets are never bundled" below.
+- The packaged backend and the installed shell read **no** `.env` file (`config.packaged_reads_no_env_file`, `main.js`). The installed app inherits only operating-system variables from the user environment; every Ares setting comes from the shell itself. End users never create or edit a `.env`. See `docs/handbuch/installation.md`.
 - The frontend contains an in-app bootstrap flow for the first admin account if the database has no users yet.
 - For a fully offline release, run `python vendor_assets.py` successfully before the final installer build.
 
@@ -149,13 +149,12 @@ provisioned by the build. Instead:
 - `config.py` refuses to start in `staging`/`production` if `secret_key`
   is still the placeholder default, and refuses `DB_USE_SQLCIPHER=true`
   without a non-empty `DB_KEY` — see `ares-backend/config.py`.
-- Before a real deployment, an operator manually creates a `.env` with
-  real, machine-specific values (see `docs/deployment/tier1-self-hosted.md`
-  for the exact keys) and places it next to the installed
-  `ares-api.exe` (or the location `resolve_env_file()` in
-  `ares-backend/config.py` checks). This `.env` is created **after**
-  installation, on the target machine — it is never part of the build or
-  the installer artifact.
+- The installed desktop app needs no operator-made `.env`: on first start
+  it creates its own secrets (database key, tenant master key, sign-in key)
+  and stores them DPAPI-protected in the `userData` folder. A `.env` next to
+  the installed `ares-api.exe` is ignored. A `.env` with real values exists
+  only for source/development runs and is never part of the build or the
+  installer artifact.
 - `scripts/bundle-secret-scan.js` is a hard backstop: it fails the build
   if a `.env` (or anything that looks like an embedded private key) ends
   up in `bundle/backend` regardless of how it got there.

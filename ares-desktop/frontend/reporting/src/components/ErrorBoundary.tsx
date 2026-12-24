@@ -58,32 +58,32 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
       <div
         role="alert"
         data-testid="reporting-error-boundary"
-        className="flex min-h-screen items-center justify-center bg-paper p-8"
+        className="flex min-h-screen items-center justify-center bg-canvas p-8"
       >
-        <div className="max-w-xl space-y-4 rounded border border-warning-border bg-warning-soft p-8 shadow-sm">
+        <div className="max-w-xl space-y-4 rounded border border-status-gelb bg-canvas-panel p-8 shadow-sm">
           <h1 className="font-serif text-2xl text-ink">
             Anzeigefehler im Beratungsbericht
           </h1>
-          <p className="font-sans text-sm leading-relaxed text-ink-soft">
+          <p className="font-sans text-sm leading-relaxed text-ink-muted">
             Die Sub-Anwendung konnte diese Sektion nicht darstellen. Der Bericht
             ist intern weiterhin verfuegbar. Bitte den Berater informieren —
             der technische Hinweis ist im Entwickler-Log hinterlegt.
           </p>
-          <div className="rounded bg-paper p-3 font-mono text-xs text-ink-soft">
+          <div className="rounded bg-canvas-subtle p-3 font-mono text-xs text-ink-muted">
             {error.message || 'Unbekannter Fehler'}
           </div>
           <div className="flex gap-3 pt-2">
             <button
               type="button"
               onClick={this.reset}
-              className="rounded bg-ink px-4 py-2 font-sans text-sm text-paper hover:bg-ink-soft"
+              className="rounded bg-ink px-4 py-2 font-sans text-sm text-canvas-panel hover:bg-accent"
             >
               Erneut versuchen
             </button>
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="rounded border border-ink-soft px-4 py-2 font-sans text-sm text-ink hover:bg-paper-soft"
+              className="rounded border border-rule-strong px-4 py-2 font-sans text-sm text-ink hover:bg-canvas-subtle"
             >
               Bericht neu laden
             </button>

@@ -1,7 +1,7 @@
 """Sprint U-P17c (2026-05-22): Kennzahlen-Tabelle für Backtest-PDF.
 
 Spalten: 1 (nur SOLL) oder 2 (SOLL + Benchmark). Zeilen: Total-Return,
-CAGR, Vol, Sharpe, Max-Drawdown, Best/Worst Year (mit Year-Label),
+CAGR, Vol, Sharpe, Jahresend-Drawdown, Best/Worst Year (mit Year-Label),
 Win-Rate, Start-/Endwert.
 """
 from __future__ import annotations
@@ -11,7 +11,18 @@ from typing import Mapping
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Table, TableStyle
 
+from core.customer_terms import (
+    DRAWDOWN_LABEL_ANNUAL,
+    METRIC_NOT_MEASURABLE,
+    METRIC_NOT_MEASURABLE_DEFAULT_REASON,
+)
 from services.pdf.components.header import _esc
+from core.presentation_rounding import (
+    format_amount_minor,
+    format_bps_as_pct,
+    format_bps_signed_pct,
+    format_minor_number,
+)
 from services.pdf.styles import (
     COLOR_BORDER,
     COLOR_TABLE_HEADER_BG,
@@ -26,17 +37,16 @@ from services.pdf.styles import (
 
 
 def _fmt_pct_bps(bps: int, decimals: int = 1) -> str:
-    return f"{int(bps or 0) / 100:.{decimals}f}%"
+    return format_bps_as_pct(int(bps or 0), decimals=decimals)
 
 
 def _fmt_signed_pct_bps(bps: int, decimals: int = 1) -> str:
-    v = int(bps or 0) / 100
-    return f"{'+' if v >= 0 else ''}{v:.{decimals}f}%"
+    return format_bps_signed_pct(int(bps or 0), decimals=decimals)
 
 
-def _fmt_chf(rappen: int) -> str:
-    value = int(rappen or 0) / 100
-    return f"CHF {value:,.0f}".replace(",", "'")
+def _fmt_chf(rappen: int, currency: str) -> str:
+    # N-894-10: Mandatswaehrung statt fest CHF.
+    return format_amount_minor(int(rappen or 0), currency)
 
 
 def make_backtest_metrics_table(
@@ -44,6 +54,9 @@ def make_backtest_metrics_table(
     benchmark_metrics: Mapping | None = None,
     *,
     primary_label: str = "SOLL-Strategie",
+    currency: str = "CHF",
+    drawdown_label: str = DRAWDOWN_LABEL_ANNUAL,
+    unmeasurable_reason: str | None = None,
 ) -> Table:
     """Returns Table mit Backtest-Kennzahlen.
 
@@ -85,31 +98,63 @@ def make_backtest_metrics_table(
             cells.append(Paragraph(style, _cell_style()))
         rows.append(cells)
 
-    add_row("Total-Return",
-            lambda m: _fmt_signed_pct_bps(int(m.get("total_return_bps", 0) or 0)))
+    # H-294 (C294-03): None = nicht messbar -- nie als 0 rendern.
+    na_seen: list[bool] = []
+
+    def measured(key: str, fmt):
+        def render(m):
+            value = m.get(key)
+            if value is None:
+                na_seen.append(True)
+                return METRIC_NOT_MEASURABLE
+            return fmt(int(value), m)
+        return render
+
+    def year_label(key: str):
+        return lambda m: f' ({m[key]})' if m.get(key) else ""
+
+    add_row("Gesamtrendite", measured("total_return_bps", lambda v, m: _fmt_signed_pct_bps(v)))
     add_row("CAGR (annualisiert)",
-            lambda m: _fmt_signed_pct_bps(int(m.get("cagr_bps", 0) or 0), decimals=2))
+            measured("cagr_bps", lambda v, m: _fmt_signed_pct_bps(v, decimals=2)))
     add_row("Volatilität (annualisiert)",
-            lambda m: _fmt_pct_bps(int(m.get("vol_bps", 0) or 0), decimals=2))
-    add_row("Sharpe-Ratio",
-            lambda m: f'{int(m.get("sharpe_x100", 0) or 0) / 100:.2f}')
-    add_row("Max Drawdown",
-            lambda m: "-" + _fmt_pct_bps(int(m.get("max_drawdown_bps", 0) or 0)),
+            measured("vol_bps", lambda v, m: _fmt_pct_bps(v, decimals=2)))
+    # K-25a: verwendeter risikofreier Satz (Liquiditaetsrendite der wirksamen
+    # Kapitalmarktannahmen) im Zeilentitel; ohne Satz keine Sharpe-Ratio.
+    risk_free_bps = soll_metrics.get("risk_free_bps")
+    # [INT] K-25a x H-292 BT-05: im Backtest ist der Satz das Mittel der
+    # historischen Liquiditaetsrendite derselben Periode, nicht die CMA.
+    historical = soll_metrics.get("risk_free_basis") == "historical_liquidity_same_period"
+    add_row("Sharpe-Ratio" if risk_free_bps is None else (
+                f"Sharpe-Ratio (risikofrei {'Ø ' if historical else ''}"
+                f"{format_bps_as_pct(int(risk_free_bps), decimals=2)}, "
+                + ("historische Liquiditätsrendite derselben Periode)" if historical
+                   else "Liquiditätsrendite der Kapitalmarktannahmen)")),
+            measured("sharpe_x100", lambda v, m: format_minor_number(v, decimals=2)))
+    # H-294: Drawdown auf Jahresendwerten heisst «Jahresend-Drawdown».
+    add_row(drawdown_label,
+            measured("max_drawdown_bps", lambda v, m: "-" + _fmt_pct_bps(v)),
             neg_color=True)
     add_row("Bestes Jahr",
-            lambda m: _fmt_signed_pct_bps(int(m.get("best_year_bps", 0) or 0))
-                       + (f' ({m["best_year_label"]})' if m.get("best_year_label") else ""))
+            measured("best_year_bps",
+                     lambda v, m: _fmt_signed_pct_bps(v) + year_label("best_year_label")(m)))
     add_row("Schlechtestes Jahr",
-            lambda m: _fmt_signed_pct_bps(int(m.get("worst_year_bps", 0) or 0))
-                       + (f' ({m["worst_year_label"]})' if m.get("worst_year_label") else ""))
+            measured("worst_year_bps",
+                     lambda v, m: _fmt_signed_pct_bps(v) + year_label("worst_year_label")(m)))
     add_row("Win-Rate (positive Jahre)",
-            lambda m: _fmt_pct_bps(int(m.get("win_rate_x100", 0) or 0), decimals=0)
-                       + f' ({int(m.get("positive_years", 0) or 0)}/{int(m.get("years_count", 0) or 0)})')
+            measured("win_rate_x100",
+                     lambda v, m: _fmt_pct_bps(v, decimals=0)
+                     + f' ({int(m.get("positive_years", 0) or 0)}/{int(m.get("years_count", 0) or 0)})'))
     add_row("Startwert",
-            lambda m: _fmt_chf(int(m.get("start_value_rappen", 0) or 0)))
+            measured("start_value_rappen", lambda v, m: _fmt_chf(v, currency)))
     add_row("Endwert",
-            lambda m: _fmt_chf(int(m.get("end_value_rappen", 0) or 0)),
+            measured("end_value_rappen", lambda v, m: _fmt_chf(v, currency)),
             bold=True)
+    if na_seen:
+        reason = unmeasurable_reason or METRIC_NOT_MEASURABLE_DEFAULT_REASON
+        rows.append([Paragraph(
+            f'<font color="#475569">{_esc(METRIC_NOT_MEASURABLE)}: {_esc(reason)}</font>',
+            _cell_style(),
+        )] + [""] * len(cols))
 
     page_width, _ = PAGE_SIZE
     table_width = page_width - 24 * mm
@@ -132,6 +177,7 @@ def make_backtest_metrics_table(
         ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
         ("LEFTPADDING", (0, 0), (-1, -1), 6),
         ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+        *([("SPAN", (0, len(rows) - 1), (-1, len(rows) - 1))] if na_seen else []),
     ]))
     return table
 
