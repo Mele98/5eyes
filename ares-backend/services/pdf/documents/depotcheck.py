@@ -286,7 +286,8 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
             # wie im Backtest-PDF (gleiche Textquelle).
             value_basis=str(performance.get("value_basis") or "amount"),
             primary_label="SOLL-Strategie (" + cost_basis_short(
-                performance.get("strategy_fee_bps"), performance.get("fee_basis")) + ")",
+                performance.get("strategy_fee_bps"), performance.get("fee_basis"),
+                performance.get("fee_source")) + ")",
             benchmark_label="Benchmark (" + cost_basis_short(performance.get("benchmark_fee_bps"), None) + ")",
             # Kompakter, damit Pflichthinweise auf derselben Seite bleiben.
             row_padding=2,
@@ -632,6 +633,7 @@ def _performance_notices(ctx, performance: dict) -> list[dict]:
                                or performance.get("benchmark_metrics")),
         fee_components=performance.get("fee_components") or (),
         fee_source=performance.get("fee_source"),
+        fee_deduction=performance.get("fee_deduction"),
         return_currency=performance.get("return_currency"),
         converted_currencies=performance.get("converted_currencies") or (),
         return_basis_series=performance.get("return_basis_series"),

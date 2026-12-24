@@ -710,6 +710,11 @@ class BacktestData:
     fee_components: Sequence[Mapping[str, object]] = field(default_factory=tuple)
     # H-306 Rest 6: Herkunft der Gebuehrenannahme (Mandat bzw. Firma).
     fee_source: str | None = None
+    # C305-01 (Codex H-305): Herkunft je Seite (``{"strategy", "benchmark"}``,
+    # Werte core.customer_terms.FEE_ORIGIN_*), getrennt vom Abzug; gleich wie API.
+    fee_origin: Mapping[str, str] | None = None
+    # C305-01: Abzug je Seite (Satz exkl. MWST, MWST-Status/-Satz, abgezogener Satz).
+    fee_deduction: Mapping[str, Mapping[str, object]] | None = None
     # H-306 AUD-BT-03: Renditebasis je gezeigter Reihe (``[[Bezeichnung, Basis]]``,
     # Engine ``return_basis_series``); ``None`` = Daten ohne Basisangabe.
     return_basis_series: Sequence[Sequence] | None = None

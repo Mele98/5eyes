@@ -59,7 +59,7 @@ def test_benchmark_cost_basis_only_when_benchmark_shown(sf):  # noqa: F811
     assert "Benchmark" not in _costs(res)
     assumed = _run(sf, mid, start_year=2015, end_year=2024,
                    benchmark_weights_bps=dict(BAL), benchmark_fee_bps=30)
-    assert "Benchmark nach angenommenen Kosten von 0.30 % p.a." in _costs(assumed)
+    assert "Benchmark nach angenommener Gebühr von 0.30 % p.a. (frei eingegeben)." in _costs(assumed)
 
 
 def test_pdf_states_exact_cost_basis_for_strategy_and_benchmark(sf):  # noqa: F811

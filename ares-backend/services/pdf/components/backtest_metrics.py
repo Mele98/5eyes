@@ -13,7 +13,8 @@ from reportlab.platypus import Paragraph, Table, TableStyle
 
 from core.customer_terms import (
     DRAWDOWN_LABEL_ANNUAL,
-    FEE_BASIS_AGREEMENT,
+    fee_origin,
+    is_agreed_origin,
     required_notices,
     METRIC_NOT_MEASURABLE,
     METRIC_NOT_MEASURABLE_DEFAULT_REASON,
@@ -82,11 +83,18 @@ def unmeasurable_reasons(metric_sets, overall_reason: str | None = None) -> list
     return reasons or [METRIC_NOT_MEASURABLE_DEFAULT_REASON]
 
 
-def cost_basis_short(fee_bps, fee_basis) -> str:
-    """H-306 AUD-BT-10: Kostenbasis im Spaltenkopf der Kennzahlen."""
+def cost_basis_short(fee_bps, fee_basis, fee_source=None) -> str:
+    """H-306 AUD-BT-10: Kostenbasis im Spaltenkopf der Kennzahlen.
+
+    C305-01: nach der Herkunft, nicht nach dem Satz -- «gemäss Vereinbarung»
+    nur mit Vereinbarung (auch beim vereinbarten Nullsatz); eine freie Eingabe
+    heisst «nach angenommener Gebühr». Die Vergleichsseite ruft ohne
+    ``fee_basis`` auf und ist damit nie «gemäss Vereinbarung»."""
+    if is_agreed_origin(fee_origin(fee_basis, fee_source)):
+        return "nach Gebühren gemäss Vereinbarung"
     if int(fee_bps or 0) <= 0:
         return "vor Gebühren"
-    return "nach Gebühren gemäss Vereinbarung" if fee_basis == FEE_BASIS_AGREEMENT else "nach angenommenen Kosten"
+    return "nach angenommener Gebühr"
 
 
 def fee_component_labels(components) -> list[tuple[str, str]]:
@@ -99,7 +107,8 @@ def fee_component_labels(components) -> list[tuple[str, str]]:
 
 def backtest_notices(*, currency, resolution_used, strategy_fee_bps, fee_basis, benchmark_fee_bps,
                      benchmark_present, fee_components, return_currency, converted_currencies,
-                     return_basis_series, data_source_series=None, fee_source=None) -> list[dict]:
+                     return_basis_series, data_source_series=None, fee_source=None,
+                     fee_deduction=None) -> list[dict]:
     """Pflichthinweise der Backtest-Darstellung (Backtest-PDF und Depotcheck),
     Texte aus core/customer_terms.py (H-292 BT-07, H-306)."""
     fee = max(0, int(strategy_fee_bps or 0))
@@ -117,7 +126,15 @@ def backtest_notices(*, currency, resolution_used, strategy_fee_bps, fee_basis, 
         benchmark_fee_label=format_bps_as_pct(bm_fee, decimals=2) if bm_fee > 0 else None,
         return_basis_series=return_basis_series,
         data_source_series=data_source_series,
+        **strategy_vat(fee, fee_deduction),
     )
+
+
+def strategy_vat(fee_bps, fee_deduction) -> dict:
+    """C305-01: MWST-Status der Strategie aus ``fee_deduction`` (wie API)."""
+    side = ((fee_deduction or {}).get("strategy")) or {}
+    return {"fee_bps": int(fee_bps or 0), "fee_vat_status": side.get("vat_status"),
+            "fee_vat_rate_bps": side.get("vat_rate_bps")}
 
 
 def make_backtest_metrics_table(

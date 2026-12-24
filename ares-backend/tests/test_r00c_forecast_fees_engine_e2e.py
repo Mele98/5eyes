@@ -102,7 +102,7 @@ def test_engine_binds_net_cost_basis_in_all_channels(session_factory):
     assert fan["cost_disclosure"] == basis["note"]
     assert pdf_data.forecast_cost_note == basis["note"]
     assert payload.get("reporting_model_basis_replay", {}).get("status") in {"verified", None}
-    assert "nach Mandatsgebühren 1.20 % p.a." in basis["note"]
+    assert "nach Mandatsgebühren gemäss Vereinbarung (Firmen-Policy, nicht mandatsspezifisch) 1.20 % p.a." in basis["note"]
 
 
 def test_engine_without_fee_agreement_is_gross_and_labelled(session_factory):

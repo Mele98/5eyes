@@ -9,10 +9,23 @@ Status: **Owner-/Rechtsfreigabe ausstehend.** Die Texte unten sind ein Vorschlag
 | `costs` | keine Kosten | Wertentwicklung vor Gebühren (brutto). |
 | `costs` | Kosten aus der Gebührenvereinbarung (`fee_basis = "fee_agreement"`, D2) | Wertentwicklung nach Gebühren gemäss Vereinbarung (‹x.xx %› p.a.); die Wertentwicklung vor Gebühren steht im Kostenvergleich. |
 | `costs` (Zusatz, H-306 AUD-BT-10) | Vereinbarung mit Sätzen > 0 | Abgezogen: ‹Bezeichnung› ‹x.xx %›, … p.a.; Produktkosten (TER) der Anlageinstrumente sind nicht abgezogen. |
-| `costs` (Zusatz, H-306 AUD-BT-10) | Benchmark gezeigt, ohne Kosten / mit angenommenen Kosten | Benchmark vor Gebühren (brutto). / Benchmark nach angenommenen Kosten von ‹x.xx %› p.a. |
+| `costs` (Zusatz, H-306 AUD-BT-10, C305-01) | Benchmark gezeigt, ohne Kosten / mit frei eingegebener Gebühr | Benchmark vor Gebühren (brutto). / Benchmark nach angenommener Gebühr von ‹x.xx %› p.a. (frei eingegeben). |
 | Kostenvergleich im PDF (H-306 AUD-BT-10) | Block «Brutto und netto nach Kosten» | Die Reihe netto zieht die Gebühren gemäss Vereinbarung ab (‹Sätze› p.a.); Produktkosten (TER) der Anlageinstrumente sind nicht abgezogen. Benchmark vor Gebühren (brutto). Spaltenköpfe der Kennzahlen nennen die Kostenbasis («SOLL-Strategie (nach Gebühren gemäss Vereinbarung)», «Benchmark (vor Gebühren)»). |
 | `costs` | Kosten ohne Vereinbarung, Kunden-PDF | Wertentwicklung vor Gebühren (brutto). Das PDF zeigt nur Brutto-Werte, ohne den Block «Brutto und netto nach Kosten» und ohne Netto-Spalte (Owner-Entscheid 21.12. zu D2, strikt). |
-| `costs` | Kosten ohne Vereinbarung, nur App/JSON | Wertentwicklung nach angenommenen Kosten von ‹x.xx %› p.a.; eine Gebührenvereinbarung ist nicht hinterlegt (Kunden-PDF: vor Gebühren). |
+| `costs` | Kosten ohne Vereinbarung, nur App/JSON (C305-01) | Wertentwicklung nach angenommener Gebühr von ‹x.xx %› p.a. (frei eingegeben, keine Gebührenvereinbarung; Kunden-PDF: vor Gebühren). |
+| `costs` | Vereinbarung mit Nullsatz (C305-01) | Wertentwicklung nach Gebühren gemäss Vereinbarung (0.00 % p.a.); vereinbart ist kein jährlicher Satz, die Wertentwicklung netto entspricht der vor Gebühren. (Vereinbart 0 ist netto, nicht «vor Gebühren».) |
+
+### Herkunft und Abzug der Kosten (C305-01, Codex H-305)
+
+JSON (`GET /mandates/{id}/backtest/strategy`), Backtest-PDF, Depotcheck-Performancevergleich, Archiv-Manifest und Eingangs-Fingerabdruck (`ares.backtest.input.v4`) führen dieselben Felder je Seite (`strategy`, `benchmark`):
+
+| Feld | Werte |
+|---|---|
+| `fee_origin` | `agreed_mandate` (Vereinbarung dieses Mandats, Empfehlungslauf) · `firm_policy_not_mandate_specific` (aktuelle Vereinbarung der Firma) · `assumed_user_input` (frei eingegeben) · `none` (keine Kosten). Vergleichsseite nur `assumed_user_input` oder `none`. |
+| `fee_deduction` | `annual_bps` (Satz exkl. MWST), `vat_status` (`included` / `not_liable` / `rate_missing` / `unknown` für vereinbarte Sätze, wie die Prognose; `not_applicable` für freie Eingaben und die Vergleichsseite), `vat_rate_bps`, `vat_included`, `effective_annual_bps` (abgezogen: Satz × (1 + MWST), wie Prognose und Kostenausweis). |
+| `costs` mit MWST | Vereinbarung, Firma MWST-pflichtig | Wertentwicklung nach Gebühren gemäss Vereinbarung (1.20 % zzgl. MWST 8.1 % = 1.30 % p.a.) …; ohne gültigen Satz «(1.20 % ohne MWST p.a.)». |
+| Prognose-Kostenbasis (#1152) | gleiche Herkunftsbegriffe (`fee_origin`) | «nach Mandatsgebühren gemäss Vereinbarung (Mandat) …» bzw. «(Firmen-Policy, nicht mandatsspezifisch) …», MWST-Zusatz wie oben. |
+| `cost_basis` (Alt-Feld) | `net` nur mit Vereinbarung (auch Nullsatz) · `assumed` bei freier Eingabe · `gross` ohne Kosten. Nie `net` für die Vergleichsseite. |
 | `currency` | umgerechnet (D1) | Renditen in ‹Währung› umgerechnet, Währungsrisiko ungesichert. |
 | `currency` | Daten bereits in Referenzwährung | Renditen in ‹Währung›, keine Währungsumrechnung erforderlich. |
 | `currency` | Umrechnung nicht belegt | Renditen der Indexdaten ohne Umrechnung in ‹Währung›; Währungseffekte sind nicht berücksichtigt. |

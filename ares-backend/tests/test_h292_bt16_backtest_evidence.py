@@ -99,7 +99,7 @@ def test_result_carries_deterministic_input_fingerprint(sf):
     assert isinstance(h, str) and len(h) == 64
     assert h == b.get("input_evidence_hash")
     ev = a.get("input_evidence") or {}
-    assert ev.get("kind") == "ares.backtest.input.v3"  # H-294: + Methodenversion; v3: + fee_basis
+    assert ev.get("kind") == "ares.backtest.input.v4"  # H-294: + Methodenversion; v3: + fee_basis; v4: + fee_origin
     assert ev.get("annual_return_rows") == 30
     assert ev.get("fx_rate_rows") == 1
 

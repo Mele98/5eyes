@@ -278,6 +278,24 @@ def valid_vat_rate_bps(value: Any) -> int | None:
     return value if 0 < value <= VAT_MAX_RATE_BPS else None
 
 
+# C305-01 (Koordinator 24.12.): Herkunft der Vereinbarung im Text der
+# Kostenbasis -- dieselben Werte wie core.customer_terms.FEE_ORIGIN_* (beide
+# reine Stdlib-Blaetter, daher gespiegelt; tests/test_c305_fee_origin.py haelt
+# sie gleich).
+FEE_ORIGIN_AGREED_MANDATE = "agreed_mandate"
+FEE_ORIGIN_FIRM_POLICY = "firm_policy_not_mandate_specific"
+FEE_ORIGIN_NONE = "none"
+FORECAST_ORIGIN_TEXTS = {
+    FEE_ORIGIN_AGREED_MANDATE: "Mandat",
+    FEE_ORIGIN_FIRM_POLICY: "Firmen-Policy, nicht mandatsspezifisch",
+}
+
+
+def vat_status_and_rate(vat: Any) -> tuple[str, int | None]:
+    """Oeffentlich fuer Backtest und Prognose: (MWST-Status, Satz | None)."""
+    return _forecast_vat(vat)
+
+
 def _forecast_vat(vat: Any) -> tuple[str, int | None]:
     """Uebergabe ``vat``: None = unbekannt, {"liable": False} = nicht pflichtig,
     {"liable": True, "rate_bps": n} = pflichtig (Satz ungueltig -> ohne MWST)."""
@@ -294,6 +312,7 @@ def _forecast_gross(reason_code: str, why: str, sha: str | None, transaction_bps
     return {
         "version": FORECAST_COST_BASIS_VERSION,
         "status": FORECAST_COST_GROSS,
+        "fee_origin": FEE_ORIGIN_NONE,
         "reason_code": reason_code,
         "source": FORECAST_COST_SOURCE,
         "fee_agreement_sha256": sha,
@@ -329,7 +348,7 @@ def _forecast_transaction_bps(data: dict) -> int | None:
     return found
 
 
-def forecast_cost_basis(fee_model_json: Any, vat: Any = None) -> dict[str, Any]:
+def forecast_cost_basis(fee_model_json: Any, vat: Any = None, fee_origin: str | None = None) -> dict[str, Any]:
     """Kostenbasis der Prognose aus der Gebuehrenvereinbarung (reine Funktion).
 
     ``vat``: MWST-Status der Firma, vom Aufrufer uebergeben (siehe
@@ -368,21 +387,24 @@ def forecast_cost_basis(fee_model_json: Any, vat: Any = None) -> dict[str, Any]:
     ]
     annual_bps = min(MAX_BPS, sum(item["rate_bps"] for item in components))
     vat_status, vat_rate = _forecast_vat(vat)
+    origin = fee_origin if fee_origin in FORECAST_ORIGIN_TEXTS else FEE_ORIGIN_FIRM_POLICY
+    head = f"nach Mandatsgebühren gemäss Vereinbarung ({FORECAST_ORIGIN_TEXTS[origin]})"
     if vat_rate is not None:
         effective = annual_bps * (10_000 + vat_rate) / 10_000
         label = (
-            f"nach Mandatsgebühren {annual_bps / 100:.2f} % p.a. zzgl. MWST "
+            f"{head} {annual_bps / 100:.2f} % p.a. zzgl. MWST "
             f"{vat_rate / 100:g} % = {effective / 100:.2f} % p.a."
         )
         vat_note = "Die Mehrwertsteuer ist wie im Kostenausweis enthalten."
     else:
-        label = f"nach Mandatsgebühren {annual_bps / 100:.2f} % p.a."
+        label = f"{head} {annual_bps / 100:.2f} % p.a."
         if vat_status != FORECAST_VAT_NOT_LIABLE:
             label += " ohne MWST"
         vat_note = FORECAST_VAT_NOTES[vat_status]
     return {
         "version": FORECAST_COST_BASIS_VERSION,
         "status": FORECAST_COST_NET,
+        "fee_origin": origin,
         "reason_code": None,
         "source": FORECAST_COST_SOURCE,
         "fee_agreement_sha256": sha,
@@ -397,7 +419,7 @@ def forecast_cost_basis(fee_model_json: Any, vat: Any = None) -> dict[str, Any]:
         "transaction_costs_included": False,
         "label": label,
         "note": (
-            f"Kostenbasis der Prognose: {label} gemäss Gebührenvereinbarung, jährlich "
+            f"Kostenbasis der Prognose: {label}, jährlich "
             "vom Vermögen zu Jahresbeginn abgezogen (SOLL und IST gleich). "
             f"{vat_note} {FORECAST_TER_NOTE} {FORECAST_TRANSACTION_NOTE}"
         ),

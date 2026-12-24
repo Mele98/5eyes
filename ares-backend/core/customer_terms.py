@@ -453,8 +453,8 @@ NOTICE_NET_AGREEMENT = (
 # Nur App/JSON (Beraterwerkzeug): das Kunden-PDF zeigt ohne Vereinbarung
 # ausschliesslich Brutto-Werte (Owner-Entscheid 21.12. zu D2, strikt).
 NOTICE_ASSUMED_COSTS = (
-    "Wertentwicklung nach angenommenen Kosten von {fee} p.a.; eine "
-    "Gebührenvereinbarung ist nicht hinterlegt (Kunden-PDF: vor Gebühren)."
+    "Wertentwicklung nach angenommener Gebühr von {fee} p.a. (frei eingegeben, "
+    "keine Gebührenvereinbarung; Kunden-PDF: vor Gebühren)."
 )
 # H-306 AUD-BT-10: genau die abgezogenen Saetze nennen, keine Produktkosten
 # behaupten; die Kostenbasis des Benchmarks steht immer daneben.
@@ -475,7 +475,8 @@ FEE_SOURCE_NOTICES = {
     "firm_current_policy": NOTICE_FEE_SOURCE_FIRM,
 }
 NOTICE_BENCHMARK_GROSS = "Benchmark vor Gebühren (brutto)."
-NOTICE_BENCHMARK_ASSUMED = "Benchmark nach angenommenen Kosten von {fee} p.a."
+# C305-01 (Codex H-305): frei eingegebene Saetze heissen «angenommene Gebühr».
+NOTICE_BENCHMARK_ASSUMED = "Benchmark nach angenommener Gebühr von {fee} p.a. (frei eingegeben)."
 NOTICE_CURRENCY_CONVERTED = "Renditen in {ccy} umgerechnet, Währungsrisiko ungesichert."
 NOTICE_CURRENCY_NATIVE = "Renditen in {ccy}, keine Währungsumrechnung erforderlich."
 NOTICE_CURRENCY_UNCONVERTED = (
@@ -507,6 +508,100 @@ NOTICE_DRAWDOWN_DAILY = "Max. Drawdown auf Tageswerten berechnet."
 # --- Ende Owner-/Rechtsfreigabe ausstehend ----------------------------------
 
 FEE_BASIS_AGREEMENT = "fee_agreement"
+FEE_BASIS_USER_INPUT = "user_input"
+
+# ---------------------------------------------------------------------------
+# C305-01 (Codex H-305): Herkunft und Abzug der Kosten GETRENNT.
+#
+# Befund: eine frei eingegebene Strategie-/Vergleichsgebuehr ergab
+# ``fee_basis=user_input`` und zugleich ``cost_basis={strategy: net,
+# benchmark: net}`` -- das oeffentliche Feld behauptete vertragliches Netto.
+# Jetzt: ``fee_origin`` (Herkunft je Seite) und ``fee_deduction`` (abgezogener
+# Satz je Seite, MWST-Status) sind eigene Felder; ``cost_basis`` (Alt-Feld)
+# wird aus der HERKUNFT abgeleitet, nie aus dem Satz allein:
+#
+# * ``agreed_mandate``  -- Vereinbarung dieses Mandats (Empfehlungslauf):
+#   «net», auch beim vereinbarten Nullsatz (vereinbart 0 = netto);
+# * ``firm_policy_not_mandate_specific`` -- aktuelle Vereinbarung der Firma
+#   (kein Lauf zum Mandat): «net», sichtbar «nicht mandatsspezifisch»;
+# * ``assumed_user_input`` -- frei eingegeben: «assumed», Text «nach
+#   angenommener Gebühr», nie «net»;
+# * ``none`` -- keine Kosten: «gross» (vor Gebühren).
+#
+# Die Vergleichsseite (Benchmark) hat keine Kundenvereinbarung: nur
+# ``assumed_user_input`` oder ``none``, nie «net».
+FEE_ORIGIN_AGREED_MANDATE = "agreed_mandate"
+FEE_ORIGIN_FIRM_POLICY = "firm_policy_not_mandate_specific"
+FEE_ORIGIN_ASSUMED = "assumed_user_input"
+FEE_ORIGIN_NONE = "none"
+COST_BASIS_NET = "net"
+COST_BASIS_ASSUMED = "assumed"
+COST_BASIS_GROSS = "gross"
+_FEE_SOURCE_MANDATE_RUN = "mandate_recommendation_run"
+# MWST (Koordinator 24.12.): die Saetze der Vereinbarung sind netto exkl.
+# MWST. Ist die Firma steuerpflichtig mit bekanntem Satz, zieht der Backtest
+# wie Prognose und Kostenausweis Satz x (1 + MWST) ab (Status ``included``);
+# sonst sichtbar «ohne MWST» (``rate_missing``/``unknown``) bzw. ohne Zusatz
+# (``not_liable``). Freie Eingaben und die Vergleichsseite: ``not_applicable``
+# (angenommene Gebuehr, kein MWST-Zuschlag). Werte wie core.fee_agreement.
+FEE_VAT_INCLUDED = "included"
+FEE_VAT_NOT_LIABLE = "not_liable"
+FEE_VAT_RATE_MISSING = "rate_missing"
+FEE_VAT_UNKNOWN = "unknown"
+FEE_VAT_NOT_APPLICABLE = "not_applicable"
+
+
+def fee_vat_clause(vat_status: str | None, vat_rate_bps: int | None) -> str:
+    """Zusatz zum Satz: « zzgl. MWST 8.1 %» / « ohne MWST» / «»."""
+    if vat_status == FEE_VAT_INCLUDED and vat_rate_bps:
+        return f" zzgl. MWST {vat_rate_bps / 100:g} %"
+    if vat_status in (FEE_VAT_RATE_MISSING, FEE_VAT_UNKNOWN):
+        return " ohne MWST"
+    return ""
+
+
+def agreed_fee_label(annual_bps: int, vat_status: str | None, vat_rate_bps: int | None) -> str:
+    """Satz der Vereinbarung wie die Prognose-Kostenbasis (core.fee_agreement):
+    «1.20 %», «1.20 % zzgl. MWST 8.1 % = 1.30 %» oder «1.20 % ohne MWST»."""
+    text = f"{annual_bps / 100:.2f} %" + fee_vat_clause(vat_status, vat_rate_bps)
+    if vat_status == FEE_VAT_INCLUDED and vat_rate_bps:
+        text += f" = {annual_bps * (10_000 + vat_rate_bps) / 10_000 / 100:.2f} %"
+    return text
+
+
+def fee_origin(fee_basis: str | None, fee_source: str | None = None) -> str:
+    """Herkunft der Strategie-Kosten. Ohne Quellangabe (aeltere Ergebnisse)
+    gilt eine Vereinbarung ehrlich als «nicht mandatsspezifisch»."""
+    if fee_basis == FEE_BASIS_AGREEMENT:
+        return FEE_ORIGIN_AGREED_MANDATE if fee_source == _FEE_SOURCE_MANDATE_RUN else FEE_ORIGIN_FIRM_POLICY
+    if fee_basis == FEE_BASIS_USER_INPUT:
+        return FEE_ORIGIN_ASSUMED
+    return FEE_ORIGIN_NONE
+
+
+def benchmark_fee_origin(benchmark_fee_bps: object) -> str:
+    """Vergleichsseite: freie Eingabe oder keine Kosten -- nie vereinbart."""
+    return FEE_ORIGIN_ASSUMED if int(benchmark_fee_bps or 0) > 0 else FEE_ORIGIN_NONE
+
+
+def cost_basis_for_origin(origin: str | None) -> str:
+    """Alt-Feld ``cost_basis``: «net» nur mit Vereinbarung."""
+    if origin in (FEE_ORIGIN_AGREED_MANDATE, FEE_ORIGIN_FIRM_POLICY):
+        return COST_BASIS_NET
+    if origin == FEE_ORIGIN_ASSUMED:
+        return COST_BASIS_ASSUMED
+    return COST_BASIS_GROSS
+
+
+def is_agreed_origin(origin: str | None) -> bool:
+    return origin in (FEE_ORIGIN_AGREED_MANDATE, FEE_ORIGIN_FIRM_POLICY)
+
+
+# C305-01: vereinbarter Nullsatz -- netto, ohne Kostenvergleich (netto = brutto).
+NOTICE_NET_AGREEMENT_ZERO = (
+    "Wertentwicklung nach Gebühren gemäss Vereinbarung (0.00 % p.a.); vereinbart ist "
+    "kein jährlicher Satz, die Wertentwicklung netto entspricht der vor Gebühren."
+)
 
 NOTICE_KEYS = ("simulated", "past_performance", "costs", "currency", "return_basis",
                "data_source", "resolution", "drawdown_basis")
@@ -576,6 +671,9 @@ def required_notices(
     benchmark_fee_label: str | None = None,
     return_basis_series: list | tuple | None = None,
     data_source_series: list | tuple | None = None,
+    fee_bps: int | None = None,
+    fee_vat_status: str | None = None,
+    fee_vat_rate_bps: int | None = None,
 ) -> list[dict[str, str]]:
     """Pflichthinweise in fester Reihenfolge (``NOTICE_KEYS``) als
     ``[{"key", "text"}]``. ``fee_label``: Kosten p.a. bereits formatiert
@@ -583,8 +681,13 @@ def required_notices(
     abgezogenen Saetze der Vereinbarung als ``(Bezeichnung, «1.00 %»)``.
     ``benchmark_present``/``benchmark_fee_label``: Kostenbasis des Benchmarks."""
     ccy = str(currency or "CHF").upper()
-    if fee_label and fee_basis == FEE_BASIS_AGREEMENT:
-        costs = NOTICE_NET_AGREEMENT.format(fee=fee_label)
+    # C305-01: der Text folgt der Herkunft (``fee_origin``), nicht dem Satz --
+    # ein vereinbarter Nullsatz ist «nach Gebühren gemäss Vereinbarung (0.00 %)».
+    if is_agreed_origin(fee_origin(fee_basis, fee_source)):
+        if fee_label and fee_bps is not None:
+            # MWST wie Prognose/Kostenausweis (Satz x (1 + MWST)).
+            fee_label = agreed_fee_label(int(fee_bps), fee_vat_status, fee_vat_rate_bps)
+        costs = NOTICE_NET_AGREEMENT.format(fee=fee_label) if fee_label else NOTICE_NET_AGREEMENT_ZERO
         if fee_components:
             costs += " " + NOTICE_AGREEMENT_COMPONENTS.format(
                 components=", ".join(f"{label} {fee}" for label, fee in fee_components))

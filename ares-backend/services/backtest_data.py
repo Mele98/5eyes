@@ -14,9 +14,20 @@ from bisect import bisect_right
 from datetime import date as Date
 from typing import Any, Iterable, Mapping
 
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from core.fee_agreement import ANNUAL_FEE_KEYS, FEE_FIELDS, FeeAgreementInvalid, fee_agreement_gaps, parse_fee_model_json
+from core.fee_agreement import (
+    ANNUAL_FEE_KEYS,
+    FEE_FIELDS,
+    TENANT_VAT_SQL,
+    FeeAgreementInvalid,
+    fee_agreement_gaps,
+    parse_fee_model_json,
+    tenant_vat_from_row,
+    tenant_vat_id,
+    vat_status_and_rate,
+)
 from core.reason_codes import DomainError, ReasonCode
 from core.risk_parameter_set import ReferenceDataPackageMissing
 from models.allocation import OptimizerPolicy
@@ -679,6 +690,21 @@ FEE_BASIS_GROSS = "gross"
 # mandatsspezifisch» gekennzeichnet.
 FEE_SOURCE_MANDATE_RUN = "mandate_recommendation_run"
 FEE_SOURCE_FIRM_POLICY = "firm_current_policy"
+
+
+def mandate_vat_setting(db: Session, mandate: Any) -> dict[str, Any]:
+    """C305-01 (Koordinator 24.12.): MWST-Status der Firma fuer den Backtest-
+    Abzug -- dieselbe Abfrage und Auslegung wie Kostenausweis und Prognose
+    (core.fee_agreement: TENANT_VAT_SQL, tenant_vat_from_row).
+    ``{"liable": False}`` = nicht steuerpflichtig."""
+    row = db.execute(text(TENANT_VAT_SQL), {"t": tenant_vat_id(getattr(mandate, "tenant_id", None))}).first()
+    return tenant_vat_from_row(row) or {"liable": False}
+
+
+def mandate_fee_vat(db: Session, mandate: Any) -> tuple[str, int | None]:
+    """(MWST-Status, Satz | None) wie die Prognose (``vat_status_and_rate``):
+    ``included`` mit Satz, sonst ``not_liable`` / ``rate_missing``."""
+    return vat_status_and_rate(mandate_vat_setting(db, mandate))
 
 
 def fee_agreement_annual_bps(db: Session, mandate: Any = None, target_allocation_id: Any = None) -> int | None:

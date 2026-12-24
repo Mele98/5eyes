@@ -37,7 +37,9 @@ def test_daily_backtest_applies_fees_and_reports_them(sf):
     assert net["strategy_fee_bps"] == 200 and net["benchmark_fee_bps"] == 100
     assert net["soll"]["gross"]["rebalanced"]["metrics"]["end_value_rappen"] == g_end
     assert "gross" in net["benchmark"]
-    assert net["cost_basis"] == {"strategy": "net", "benchmark": "net"}
+    # C305-01 (Codex H-305): freie Eingabe ist eine Annahme, nie «net».
+    assert net["cost_basis"] == {"strategy": "assumed", "benchmark": "assumed"}
+    assert net["fee_origin"] == {"strategy": "assumed_user_input", "benchmark": "assumed_user_input"}
     assert net["cost_source"] == "eingabe"
     assert gross["cost_basis"] == {"strategy": "gross", "benchmark": "gross"}
     assert gross["cost_source"] is None
@@ -76,7 +78,10 @@ def test_fee_agreement_is_the_net_basis(sf):
         assert res["resolution_used"] == resolution
         assert res["fee_basis"] == "fee_agreement"
         assert res["strategy_fee_bps"] == 100  # 80 Beratung + 20 Depot (jährliche Sätze)
-        assert res["cost_source"] == "vereinbarung"
+        # C305-01: ohne Empfehlungslauf ist es die Vereinbarung der Firma.
+        assert res["cost_source"] == "firmenvereinbarung"
+        assert res["fee_origin"]["strategy"] == "firm_policy_not_mandate_specific"
+        assert res["cost_basis"]["strategy"] == "net"
     net = _run(sf, mid, resolution="daily")
     assert _end(net) < _end(gross)
 

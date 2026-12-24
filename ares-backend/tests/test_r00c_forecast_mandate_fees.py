@@ -82,7 +82,7 @@ def test_cost_basis_from_complete_fee_agreement():
                                                        "custody_fee_bps", "platform_fee_bps"]
     assert forecast_annual_cost_rate(basis) == pytest.approx(0.012, abs=0)
     # Ohne uebergebenen MWST-Status sichtbar «ohne MWST» (R-00c Nachtrag).
-    assert basis["label"] == "nach Mandatsgebühren 1.20 % p.a. ohne MWST"
+    assert basis["label"] == "nach Mandatsgebühren gemäss Vereinbarung (Firmen-Policy, nicht mandatsspezifisch) 1.20 % p.a. ohne MWST"
     assert "MWST-Status der Firma nicht übergeben" in basis["note"]
     assert "Produktkosten (TER) sind nicht abgezogen" in basis["note"]
     assert basis["version"] == "mandate_cost_basis_v1"
