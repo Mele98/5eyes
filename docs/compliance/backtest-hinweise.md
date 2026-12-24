@@ -9,10 +9,21 @@ Status: **Owner-/Rechtsfreigabe ausstehend.** Die Texte unten sind ein Vorschlag
 | `costs` | keine Kosten | Wertentwicklung vor Gebühren (brutto). |
 | `costs` | Kosten aus der Gebührenvereinbarung (`fee_basis = "fee_agreement"`, D2) | Wertentwicklung nach Gebühren gemäss Vereinbarung (‹x.xx %› p.a.); die Wertentwicklung vor Gebühren steht im Kostenvergleich. |
 | `costs` (Zusatz, H-306 AUD-BT-10) | Vereinbarung mit Sätzen > 0 | Abgezogen: ‹Bezeichnung› ‹x.xx %›, … p.a.; Produktkosten (TER) der Anlageinstrumente sind nicht abgezogen. |
-| `costs` (Zusatz, H-306 AUD-BT-10) | Benchmark gezeigt, ohne Kosten / mit angenommenen Kosten | Benchmark vor Gebühren (brutto). / Benchmark nach angenommenen Kosten von ‹x.xx %› p.a. |
+| `costs` (Zusatz, H-306 AUD-BT-10, C305-01) | Benchmark gezeigt, ohne Kosten / mit frei eingegebener Gebühr | Benchmark vor Gebühren (brutto). / Benchmark nach angenommener Gebühr von ‹x.xx %› p.a. (frei eingegeben). |
 | Kostenvergleich im PDF (H-306 AUD-BT-10) | Block «Brutto und netto nach Kosten» | Die Reihe netto zieht die Gebühren gemäss Vereinbarung ab (‹Sätze› p.a.); Produktkosten (TER) der Anlageinstrumente sind nicht abgezogen. Benchmark vor Gebühren (brutto). Spaltenköpfe der Kennzahlen nennen die Kostenbasis («SOLL-Strategie (nach Gebühren gemäss Vereinbarung)», «Benchmark (vor Gebühren)»). |
 | `costs` | Kosten ohne Vereinbarung, Kunden-PDF | Wertentwicklung vor Gebühren (brutto). Das PDF zeigt nur Brutto-Werte, ohne den Block «Brutto und netto nach Kosten» und ohne Netto-Spalte (Owner-Entscheid 21.12. zu D2, strikt). |
-| `costs` | Kosten ohne Vereinbarung, nur App/JSON | Wertentwicklung nach angenommenen Kosten von ‹x.xx %› p.a.; eine Gebührenvereinbarung ist nicht hinterlegt (Kunden-PDF: vor Gebühren). |
+| `costs` | Kosten ohne Vereinbarung, nur App/JSON (C305-01) | Wertentwicklung nach angenommener Gebühr von ‹x.xx %› p.a. (frei eingegeben, keine Gebührenvereinbarung; Kunden-PDF: vor Gebühren). |
+| `costs` | Vereinbarung mit Nullsatz (C305-01) | Wertentwicklung nach Gebühren gemäss Vereinbarung (0.00 % p.a.); vereinbart ist kein jährlicher Satz, die Wertentwicklung netto entspricht der vor Gebühren. (Vereinbart 0 ist netto, nicht «vor Gebühren».) |
+
+### Herkunft und Abzug der Kosten (C305-01, Codex H-305)
+
+JSON (`GET /mandates/{id}/backtest/strategy`), Backtest-PDF, Depotcheck-Performancevergleich, Archiv-Manifest und Eingangs-Fingerabdruck (`ares.backtest.input.v4`) führen dieselben Felder je Seite (`strategy`, `benchmark`):
+
+| Feld | Werte |
+|---|---|
+| `fee_origin` | `agreed_mandate` (Vereinbarung dieses Mandats, Empfehlungslauf) · `firm_policy_not_mandate_specific` (aktuelle Vereinbarung der Firma) · `assumed_user_input` (frei eingegeben) · `none` (keine Kosten). Vergleichsseite nur `assumed_user_input` oder `none`. |
+| `fee_deduction` | `annual_bps` (abgezogener Satz p.a.), `vat_included` (`false`), `vat_status` (`not_applied`: Sätze exkl. MWST, MWST nur im Kostenausweis). |
+| `cost_basis` (Alt-Feld) | `net` nur mit Vereinbarung (auch Nullsatz) · `assumed` bei freier Eingabe · `gross` ohne Kosten. Nie `net` für die Vergleichsseite. |
 | `currency` | umgerechnet (D1) | Renditen in ‹Währung› umgerechnet, Währungsrisiko ungesichert. |
 | `currency` | Daten bereits in Referenzwährung | Renditen in ‹Währung›, keine Währungsumrechnung erforderlich. |
 | `currency` | Umrechnung nicht belegt | Renditen der Indexdaten ohne Umrechnung in ‹Währung›; Währungseffekte sind nicht berücksichtigt. |

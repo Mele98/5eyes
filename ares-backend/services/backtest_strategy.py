@@ -39,7 +39,17 @@ from sqlalchemy.orm import Session
 
 from datetime import date as Date
 
-from core.customer_terms import drawdown_label, required_notices
+from core.customer_terms import (  # C305-01: Herkunft getrennt vom Abzug
+    FEE_ORIGIN_AGREED_MANDATE,
+    FEE_ORIGIN_ASSUMED,
+    FEE_ORIGIN_FIRM_POLICY,
+    FEE_VAT_NOT_APPLIED,
+    benchmark_fee_origin,
+    cost_basis_for_origin,
+    drawdown_label,
+    fee_origin,
+    required_notices,
+)
 from core.presentation_rounding import format_bps_as_pct
 from core.evidence import SCHEME_V1_STR_DEFAULT, evidence_hash
 from core.reason_codes import DomainError, ReasonCode
@@ -1355,23 +1365,39 @@ def _apply_risk_free_note(result: dict, status: dict | None) -> None:
                     notes["sharpe_x100"] = status["message"]
 
 
-def _cost_context(strategy_fee_bps: int, benchmark_fee_bps: int, fee_basis: str) -> dict:
+def _cost_context(
+    strategy_fee_bps: int, benchmark_fee_bps: int, fee_basis: str, fee_source: str | None = None,
+) -> dict:
     """H-292 BT-02 (D2): Kostenbasis. ``fee_basis`` (Strategie): ``"fee_agreement"``
     (Kosten aus der Gebührenvereinbarung, einzig zulässige Basis für «nach
     Gebühren gemäss Vereinbarung»/«Netto»), ``"user_input"`` (frei eingegebene
     Annahme, kein «Netto») oder ``"gross"`` («vor Gebühren»). Der Benchmark
     hat keine Vereinbarung: ``benchmark_fee_basis`` ist ``user_input``/``gross``.
-    ``cost_basis``/``cost_source`` bleiben zur Kompatibilität."""
+
+    C305-01 (Codex H-305): Herkunft und Geldabzug getrennt -- ``fee_origin``
+    (je Seite: vereinbart / Firma nicht mandatsspezifisch / angenommen / keine)
+    und ``fee_deduction`` (abgezogener Satz je Seite, MWST). Die Alt-Felder
+    ``cost_basis``/``cost_source`` folgen der Herkunft: «net» nur mit
+    Vereinbarung (auch beim vereinbarten Nullsatz), nie für eine freie
+    Eingabe und nie für die Vergleichsseite (core/customer_terms.py)."""
     benchmark_fee_basis = FEE_BASIS_USER_INPUT if benchmark_fee_bps > 0 else FEE_BASIS_GROSS
-    source = {FEE_BASIS_AGREEMENT: "vereinbarung", FEE_BASIS_USER_INPUT: "eingabe"}
+    origin = {
+        "strategy": fee_origin(fee_basis, fee_source),
+        "benchmark": benchmark_fee_origin(benchmark_fee_bps),
+    }
+    fees = {"strategy": max(0, int(strategy_fee_bps or 0)), "benchmark": max(0, int(benchmark_fee_bps or 0))}
+    source = {FEE_ORIGIN_AGREED_MANDATE: "vereinbarung", FEE_ORIGIN_FIRM_POLICY: "firmenvereinbarung",
+              FEE_ORIGIN_ASSUMED: "eingabe"}
     return {
         "fee_basis": fee_basis,
         "benchmark_fee_basis": benchmark_fee_basis,
-        "cost_basis": {
-            "strategy": "net" if strategy_fee_bps > 0 else "gross",
-            "benchmark": "net" if benchmark_fee_bps > 0 else "gross",
+        "fee_origin": origin,
+        "fee_deduction": {
+            side: {"annual_bps": fees[side], "vat_included": False, "vat_status": FEE_VAT_NOT_APPLIED}
+            for side in ("strategy", "benchmark")
         },
-        "cost_source": source.get(fee_basis) or source.get(benchmark_fee_basis),
+        "cost_basis": {side: cost_basis_for_origin(origin[side]) for side in ("strategy", "benchmark")},
+        "cost_source": source.get(origin["strategy"]) or source.get(origin["benchmark"]),
     }
 
 
@@ -1516,9 +1542,11 @@ def _run_strategy_backtest(
         strategy_fee_used = max(0, int(strategy_fee_bps))
         fee_basis = FEE_BASIS_USER_INPUT if strategy_fee_used > 0 else FEE_BASIS_GROSS
     benchmark_fee_used = max(0, int(benchmark_fee_bps or 0))
-    cost_context = _cost_context(strategy_fee_used, benchmark_fee_used, fee_basis)
+    if fee_basis != FEE_BASIS_AGREEMENT:
+        fee_source = None
+    cost_context = _cost_context(strategy_fee_used, benchmark_fee_used, fee_basis, fee_source)
     cost_context["fee_components"] = fee_components
-    cost_context["fee_source"] = fee_source if fee_basis == FEE_BASIS_AGREEMENT else None
+    cost_context["fee_source"] = fee_source
 
     # --- Daily-Modus (U-P19): persistierte tägliche Serie, sonst Fallback ---
     if requested_resolution == "daily":
@@ -2393,7 +2421,10 @@ def fee_component_labels(components: Any) -> list[tuple[str, str]]:
 # getrennten Parameter-Hash (Datenkorrektur vs. andere Eingaben).
 # v3 (22.12.): + Kostenbasis (fee_basis/benchmark_fee_basis, Vertrag mit der
 # Engine H-292 BT-02/D2) -- neues Format, neue Kennung.
-BACKTEST_INPUT_EVIDENCE_KIND = "ares.backtest.input.v3"
+# v4 (24.12., C305-01): + Herkunft je Seite (``fee_origin``: Vereinbarung des
+# Mandats / der Firma / freie Eingabe / keine) und Abzug (``fee_deduction``) --
+# gleiche Saetze aus anderer Herkunft ergeben einen anderen Fingerabdruck.
+BACKTEST_INPUT_EVIDENCE_KIND = "ares.backtest.input.v4"
 # H-306 AUD-BT-01 (22.12.): Renditen/Pfade ohne bp-Rundung bis zur Kennzahl --
 # gleiche Eingaben ergeben andere (genaue) Kennzahlen, daher neue Methodenversion.
 # Sie umfasst auch die feste FX-Quellenprioritaet (AUD-BT-07,
@@ -2518,6 +2549,9 @@ def backtest_input_evidence(
             # freier Eingabe ergeben ein anderes PDF (netto/brutto).
             "fee_basis": result.get("fee_basis"),
             "benchmark_fee_basis": result.get("benchmark_fee_basis"),
+            # C305-01 (v4): Herkunft und Abzug getrennt, je Seite.
+            "fee_origin": dict(result.get("fee_origin") or {}) or None,
+            "fee_deduction": dict(result.get("fee_deduction") or {}) or None,
             "soll_weights_bps": dict(result.get("soll_weights_bps") or {}),
             "benchmark_weights_bps": _weights(result.get("benchmark")),
             "benchmark_sub_asset_meta": {
