@@ -3429,8 +3429,8 @@ def _build_depotcheck_qualitative_assessment(
         f"{concentration} "
         + (
             # H-306 AUD-DC-02: der Abgleich mit dem erfassten Bestand steht im PDF.
-            "Der Vergleich mit dem heutigen Depot steht in den Teilen Â«Ihr "
-            "heutiges DepotÂ» und Â«BefundÂ»; der Vorschlag ist eine Beratungsgrundlage, "
+            "Der Vergleich mit dem heutigen Depot steht in den Teilen «Ihr "
+            "heutiges Depot» und «Befund»; der Vorschlag ist eine Beratungsgrundlage, "
             "der Entscheid liegt beim Kunden."
             if with_holdings else
             "Die Analyse ist eine Beratungsgrundlage; der Abgleich "

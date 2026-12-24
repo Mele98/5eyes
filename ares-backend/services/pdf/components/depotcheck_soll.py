@@ -276,8 +276,8 @@ def make_ist_bucket_table(buckets: Mapping[str, Mapping[str, object]], base_curr
 
 
 def make_ist_position_table(positions: list[dict], base_currency: str) -> Table:
-    """H-306 AUD-DC-02: die grÃ¶ssten Positionen des heutigen Depots (Gewicht am
-    Depotwert). Titel ausserhalb der Empfehlung ohne belegte TER: Â«nicht belegtÂ»."""
+    """H-306 AUD-DC-02: die grössten Positionen des heutigen Depots (Gewicht am
+    Depotwert). Titel ausserhalb der Empfehlung ohne belegte TER: «nicht belegt»."""
     rows = [["Position", "Anlageklasse", "Wert", "Anteil", "TER"]]
     for item in positions[:10]:
         ter = item.get("ter_bps")

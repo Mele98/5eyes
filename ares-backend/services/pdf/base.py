@@ -536,7 +536,7 @@ class DepotCheckData:
     # KN4-B / E2E4-04: ein Depot ist als Vermoegensposition erfasst (Aufteilung
     # je Anlageklasse), aber kein Bestand je Titel -- dann nie "kein Depot erfasst".
     depot_position_recorded: bool = False
-    # H-306 AUD-DC-02: Teil Â«Ihr heutiges DepotÂ» aus dem gespeicherten
+    # H-306 AUD-DC-02: Teil «Ihr heutiges Depot» aus dem gespeicherten
     # Depot-Check (``analysis["result"]``): Depotwert, IST-Positionen, IST-TER
     # mit Abdeckung, Herkunft der Waehrungszuordnung, IST-Stress (nur mit
     # Kundenfreigabe) und die Hinweise des Depot-Checks (IST) getrennt von den
