@@ -261,11 +261,16 @@ def make_ist_bucket_table(buckets: Mapping[str, Mapping[str, object]], base_curr
         if not soll_hidden:
             low, high = item.get("band_min_bps"), item.get("band_max_bps")
             in_band = item.get("in_band")
+            band_text = (f"{format_bps_as_pct(int(low), decimals=1)} - {format_bps_as_pct(int(high), decimals=1)}"
+                         if low is not None and high is not None else "-")
+            if item.get("band_fixed_label") and low is not None:
+                # [INT] 3c (#1153 rest2 x #1148): Punktband benannt wie in der
+                # Drift-Tabelle und der App («fixe Liquiditätsreserve 2.6 %»).
+                band_text = f"{item['band_fixed_label']} {format_bps_as_pct(int(low), decimals=1)}"
             row += [
                 format_bps_as_pct(int(item.get("soll_bps") or 0), decimals=1),
                 format_bps_signed_pct(int(item.get("drift_bps") or 0), decimals=1).replace(" %", " Pp"),
-                (f"{format_bps_as_pct(int(low), decimals=1)} - {format_bps_as_pct(int(high), decimals=1)}"
-                 if low is not None and high is not None else "-"),
+                band_text,
                 "im Band" if in_band is True else ("ausserhalb" if in_band is False else "-"),
             ]
         rows.append(row)

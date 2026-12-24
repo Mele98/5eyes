@@ -234,7 +234,9 @@ def test_depotcheck_pdf_sector_bars_use_german_labels():
 
 def test_app_sector_list_uses_backend_labels():
     js = (REPO / "ares-desktop" / "frontend" / "ares-main-12.js").read_text(encoding="utf-8")
-    assert "dcRenderExposureList('dc-sector-list', data.sector_exposure_bps || {}, data.sector_labels);" in js
+    # [INT] 3c: kombiniert mit #1148/#1149 (dcNoIst: ``d`` ist {} ohne
+    # bewertbaren Bestand, dcRenderExposureList faengt fehlende Werte ab).
+    assert "dcRenderExposureList('dc-sector-list', d.sector_exposure_bps, data.sector_labels);" in js
     assert "escapeHtml((labels && labels[kv[0]]) || kv[0])" in js
 
 

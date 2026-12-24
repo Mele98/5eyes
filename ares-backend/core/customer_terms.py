@@ -661,11 +661,17 @@ SECTOR_DISPLAY_LABELS: dict[str, str] = {
     "Cash & Equivalents": "Liquidität und Geldmarkt",
 }
 SECTOR_UNMAPPED_PREFIX = "nicht zugeordnet: "
+# [INT] 3c: Sammelschluessel ohne Sektordaten aus #1148 (H-306 AUD-DC-01,
+# services.product_exposures.UNASSIGNED_EXPOSURE_KEY); ist schon ein
+# Anzeigename und bekommt kein Praefix («nicht zugeordnet: nicht zugeordnet»).
+SECTOR_UNASSIGNED_KEY = "nicht zugeordnet"
 
 
 def sector_label(key) -> str:
     """Deutscher Anzeigename eines Sektorschluessels der Produktdaten."""
     text = str(key)
+    if text == SECTOR_UNASSIGNED_KEY:
+        return text
     return SECTOR_DISPLAY_LABELS.get(text) or f"{SECTOR_UNMAPPED_PREFIX}{text}"
 
 
