@@ -405,8 +405,13 @@ def test_stress_options_are_volatility_multipliers_without_crisis_names():
     assert "Volatilität ×1.8 (stark erhöht)" in block
     assert "Volatilität ×1.0 (normal)" in block
     assert re.search(r'value="1\.0" selected', block)
-    # Die echte historische Stress-Tabelle behaelt ihre Krisennamen.
-    assert "financial_crisis_2008:'Finanzkrise 2008'" in _html()
+    # Die echte historische Stress-Tabelle behaelt ihre Krisennamen -- seit
+    # H-306 rest2 aus dem einen Katalog (core.stress_catalog) statt einer
+    # Frontend-Kopie mit eigenen Namen.
+    from core.stress_catalog import STRESS_CATALOG
+
+    assert "escapeHtml(entry.label||String(name))" in _html()
+    assert "Globale Finanzkrise 2008" in [sc["label"] for sc in STRESS_CATALOG]
 
 
 def test_visible_aa_texts_have_real_umlauts():
