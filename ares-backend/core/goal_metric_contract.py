@@ -427,6 +427,12 @@ GOAL_SHORTFALL_EVALUATED = "evaluated"
 GOAL_SHORTFALL_NOT_EVALUATED = "not_evaluated"
 GOAL_SHORTFALL_NOT_EVALUATED_TEXT = "nicht bewertet"
 GOAL_SHORTFALL_UNAVAILABLE_TEXT = "nicht verfügbar"
+# R-00d (CIO 24.12.): ein nicht bewertetes Ziel nennt seinen Grund.
+GOAL_SHORTFALL_NOT_EVALUATED_REASONS = {
+    "due_after_path_end": "die Fälligkeit liegt nach dem Ende der simulierten Verläufe",
+    "no_simulation_value": "für dieses Ziel liegt kein Simulationswert vor",
+    "invalid_entry": "der gespeicherte Wert ist nicht lesbar",
+}
 # Kennungen der Kosten-/Renditebasis aus der Reporting-Modellbasis, soweit
 # vorhanden (eine spaetere Netto-Prognose bringt ihre eigene Kennung mit).
 GOAL_SHORTFALL_COST_BASIS_KEYS = (
@@ -538,6 +544,14 @@ def goal_shortfall_cell_text(entry: Mapping[str, Any] | None, format_amount: Any
     return str(format_amount(value, str(entry["currency"])))
 
 
+def goal_shortfall_reason_text(entry: Mapping[str, Any] | None) -> str | None:
+    """Grund eines nicht bewerteten Fehlbetrags in Kundensprache, sonst ``None``."""
+    if not isinstance(entry, Mapping) or entry.get("evaluation_status") == GOAL_SHORTFALL_EVALUATED:
+        return None
+    reason = str(entry.get("not_evaluated_reason") or "no_simulation_value")
+    return GOAL_SHORTFALL_NOT_EVALUATED_REASONS.get(reason, GOAL_SHORTFALL_NOT_EVALUATED_REASONS["no_simulation_value"])
+
+
 def _as_of_label(as_of: Any) -> str:
     parts = str(as_of or "")[:10].split("-")
     if len(parts) == 3 and all(part.isdigit() for part in parts):
@@ -566,11 +580,13 @@ def goal_shortfall_note(entries: Iterable[Mapping[str, Any] | None]) -> str | No
 __all__ = [
     "goal_shortfall_cell_text",
     "goal_shortfall_note",
+    "goal_shortfall_reason_text",
     "build_goal_shortfall_snapshot",
     "goal_shortfall_entries",
     "GOAL_METRIC_LABELS",
     "GOAL_SHORTFALL_LABEL",
     "GOAL_SHORTFALL_METRIC_ID",
+    "GOAL_SHORTFALL_NOT_EVALUATED_REASONS",
     "GOAL_SHORTFALL_NOT_EVALUATED_TEXT",
     "GOAL_SHORTFALL_SNAPSHOT_VERSION",
     "GOAL_SHORTFALL_UNAVAILABLE_TEXT",

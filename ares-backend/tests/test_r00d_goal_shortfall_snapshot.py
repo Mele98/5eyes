@@ -303,7 +303,8 @@ def _assert_parity(ch: dict, expected: dict[str, int | None]):
                 assert abs(int(cell.split()[-1]) - value / 100) <= 1, cell
     for text in (ch["advisory_pdf"], ch["strategy_pdf"]):
         flat = " ".join(text.split())
-        assert "Währung CHF" in flat and "Bezugsgrösse nominal, zum Zeitpunkt der Fälligkeit" in flat
+        i = flat.find("Differenz zwischen Zielbetrag")
+        assert "Währung CHF" in flat and "Bezugsgrösse nominal, zum Zeitpunkt der Fälligkeit" in flat, flat[i - 100:i + 400]
         assert "75 % der simulierten Verläufe" in flat
 
 
@@ -439,27 +440,205 @@ def _goals_text(gbi) -> str:
                     if isinstance(f, Paragraph))
 
 
-def test_tight_goal_section_uses_only_present_facts():
-    summary = [{"kind": "liquiditaetsengpass", "label": "Liquiditätsengpass – verfügbares Vermögen im 4. Planjahr aufgebraucht",
-                "share_bps": 7500}, {"kind": "zielschwelle", "label": "Zielbetrag zum Fälligkeitszeitpunkt nicht vollständig erreicht",
-                                     "share_bps": 2500}]
+_SUMMARY = [
+    {"kind": "liquiditaetsengpass", "label": "Liquiditätsengpass – verfügbares Vermögen im 4. Planjahr aufgebraucht",
+     "share_bps": 7500},
+    {"kind": "zielschwelle", "label": "Zielbetrag zum Fälligkeitszeitpunkt nicht vollständig erreicht", "share_bps": 2500},
+]
+
+
+def test_tight_goal_section_is_one_section_with_one_paragraph_per_goal():
+    """CIO 24.12. Punkt 5: «Warum dieses Ziel knapp ist» und «Verfehlte
+    Verläufe nach erstem Ereignis» sind EIN Abschnitt; jedes Ziel genau ein
+    Absatz, das erste Ereignis steht nicht doppelt."""
     text = _goals_text(_gbi([
-        _goal("Haus", "knapp", shortfall=_entry(12_345_67), summary=summary),
+        _goal("Haus", "knapp", shortfall=_entry(12_345_67), summary=_SUMMARY),
         _goal("Reise", "nicht_erreichbar", shortfall=_entry(None)),
-        _goal("Rente", "erreichbar", shortfall=_entry(5_00), summary=summary),
-        _goal("Boot", "knapp"),  # weder Snapshot noch Ursachen -> kein Satz
+        _goal("Rente", "erreichbar", shortfall=_entry(5_00), summary=_SUMMARY),
+        _goal("Boot", "knapp"),  # weder Snapshot noch Ereignisse -> kein Absatz
     ]))
-    assert TIGHT_TITLE in text
+    assert text.count(TIGHT_TITLE) == 1
+    assert "Verfehlte Verläufe nach erstem Ereignis" not in text
     section = text[text.index(TIGHT_TITLE):]
-    assert f"Haus: {LABEL}: CHF 12" in section
-    assert "Häufigstes erstes Ereignis in den verfehlten Verläufen: Liquiditätsengpass" in section
-    assert "(75 %)" in section
-    assert f"Reise: {LABEL}: nicht bewertet." in section
-    assert "Rente:" not in section.split("Verfehlte Verläufe")[0]
+    assert section.count("Haus:") == 1 and section.count("Rente:") == 1 and section.count("Reise:") == 1
     assert "Boot:" not in section
-    for word in ("weil", "verursacht"):
-        assert word not in section.split("Verfehlte Verläufe")[0]
+    assert section.count("Liquiditätsengpass – verfügbares Vermögen im 4. Planjahr aufgebraucht") == 2  # Haus + Rente
+    assert "Häufigstes erstes Ereignis" not in section
+    assert (f"Haus: {LABEL}: CHF 12'346. In den simulierten Verläufen, in denen das Ziel verfehlt wird, "
+            "tritt zuerst ein: Liquiditätsengpass – verfügbares Vermögen im 4. Planjahr aufgebraucht (75 %); "
+            "Zielbetrag zum Fälligkeitszeitpunkt nicht vollständig erreicht (25 %).") in section
+    # Rente ist erreichbar: keine Fehlbetrags-Aussage, nur die Verlaeufe.
+    assert "Rente: In den simulierten Verläufen" in section
+    for word in ("weil ", "verursacht", "aufgrund", "wegen "):
+        assert word not in section.lower(), word
 
 
-def test_no_tight_goal_no_section():
+def test_not_evaluated_tight_goal_names_its_reason():
+    """CIO 24.12. Punkt 4: ein nicht erreichbares Ziel ohne bezifferbaren
+    Fehlbetrag nennt den Grund statt nur «nicht bewertet»."""
+    raw = json.dumps(build_goal_shortfall_snapshot(
+        [_row(goal_id="g", pessimistic_shortfall_rappen=None, evaluation_status="not_evaluated",
+              not_evaluated_reason="due_after_path_end")], currency="CHF", as_of="2026-12-23"))
+    entry = goal_shortfall_entries(raw)["g"]
+    text = _goals_text(_gbi([_goal("Reise", "nicht_erreichbar", shortfall=entry),
+                             _goal("Boot", "knapp", shortfall=_entry(None))]))
+    assert (f"Reise: {LABEL}: nicht bewertet (die Fälligkeit liegt nach dem Ende der simulierten Verläufe)."
+            in text), text
+    assert f"Boot: {LABEL}: nicht bewertet (für dieses Ziel liegt kein Simulationswert vor)." in text
+
+
+def test_without_tight_goal_the_section_keeps_its_event_title():
+    text = _goals_text(_gbi([_goal("Rente", "erreichbar", shortfall=_entry(0), summary=_SUMMARY)]))
+    assert TIGHT_TITLE not in text
+    assert text.count("Verfehlte Verläufe nach erstem Ereignis") == 1
     assert TIGHT_TITLE not in _goals_text(_gbi([_goal("Rente", "erreichbar", shortfall=_entry(0))]))
+
+
+# ── Tabellen-Typografie Beratungsbericht (CIO 24.12. Punkte 1-3) ────────────
+
+
+def _table_goals():
+    return [
+        {**_goal("Eigenheim Anzahlung", "knapp", shortfall=_entry(84_210_55)),
+         "goal_type": "Vermögensziel", "hardness": "Opportunistisch", "target_amount_rappen": 1_500_000_00,
+         "target_date": "2036-12-31", "probability_bps": 6000},
+        {**_goal("Ruhestand", "erreichbar", shortfall=_entry(0)), "goal_type": "Pensionsausgabe",
+         "hardness": "hart", "target_amount_rappen": 24_000_00, "target_date": "2056-12-15", "probability_bps": 10000},
+        {**_goal("Weltreise", "nicht_erreichbar", shortfall=None), "goal_type": "Einmalige_Ausgabe",
+         "hardness": "primär", "target_amount_rappen": 80_000_00, "target_date": "2029-06-01", "probability_bps": 1234},
+    ]
+
+
+def _goals_table_cells():
+    from services.pdf.components.advisory_palette import make_advisory_styles
+    from services.pdf.documents.advisory_report import _goals_table
+
+    table = _goals_table(_table_goals(), make_advisory_styles())
+    return table, table._cellvalues, list(table._colWidths)
+
+
+def _cell_text(cell) -> str:
+    return cell.getPlainText() if hasattr(cell, "getPlainText") else ""
+
+
+def test_goal_table_numbers_use_tabular_figures_of_the_text_font_not_monospace():
+    from reportlab.pdfbase.pdfmetrics import stringWidth
+
+    from services.pdf.fonts import editorial_font_names
+
+    names = editorial_font_names()
+    _table, cells, _widths = _goals_table_cells()
+    for row in cells[1:]:
+        for col in (2, 3, 5, 6):
+            assert row[col].style.fontName == names.sans_tabular, (col, row[col].style.fontName)
+            assert row[col].style.fontName != names.mono
+            assert row[col].style.alignment == 2  # rechtsbuendig
+    # gleich breite Ziffern in der Tabellen-Variante, Grundschrift unveraendert proportional
+    assert len({round(stringWidth(d, names.sans_tabular, 10), 3) for d in "0123456789"}) == 1
+    assert len({round(stringWidth(d, names.sans_bold_tabular, 10), 3) for d in "0123456789"}) == 1
+    assert len({round(stringWidth(d, names.sans, 10), 3) for d in "0123456789"}) > 1
+
+
+def test_tabular_digits_are_the_fonts_own_tnum_glyphs():
+    from reportlab.pdfbase import pdfmetrics
+
+    from services.pdf.fonts import editorial_font_names, tabular_digit_glyphs
+
+    names = editorial_font_names()
+    base, tab = pdfmetrics.getFont(names.sans), pdfmetrics.getFont(names.sans_tabular)
+    assert tab.face is not base.face and tab.face.name != base.face.name
+    expected = tabular_digit_glyphs(base.face)
+    assert {c: tab.face.charToGlyph[c] for c in range(48, 58)} == expected
+    assert all(base.face.charToGlyph[c] != expected[c] for c in range(48, 58))
+
+
+def test_goal_table_dates_are_swiss_format():
+    _table, cells, _widths = _goals_table_cells()
+    assert [_cell_text(row[2]) for row in cells[1:]] == ["31.12.2036", "15.12.2056", "01.06.2029"]
+    # Typ ohne technischen Unterstrich, Hartheit als zweite Zeile derselben Zelle
+    assert [[_cell_text(p) for p in row[1]] for row in cells[1:]] == [
+        ["Vermögensziel", "Opportunistisch"], ["Pensionsausgabe", "hart"], ["Einmalige Ausgabe", "primär"]]
+
+
+def test_goal_table_never_breaks_inside_a_word():
+    """Jede Zelle umbrechen wie ReportLab es tut: jede Zeile besteht nur aus
+    ganzen Woertern der Zelle (Betrag/Prozent gelten als ein Wort)."""
+    table, cells, widths = _goals_table_cells()
+    checked = 0
+    for r, row in enumerate(cells):
+        for c, value in enumerate(row):
+            for cell in (value if isinstance(value, list) else [value]):
+                if not hasattr(cell, "getPlainText"):
+                    continue
+                words = set(cell.getPlainText().split(" "))
+                cell.wrap(widths[c] - 8, 10_000)
+                for line in cell.blPara.lines:
+                    tokens = line[1] if isinstance(line, tuple) else ["".join(f.text for f in line.words)]
+                    for token in " ".join(tokens).split(" "):
+                        assert not token or token in words, (r, c, token, words)
+                checked += 1
+    assert checked == 7 + 3 * 7  # Kopf + je Zeile 5 Absaetze, Typ/Hartheit 2
+    # Betrag und Prozent stehen auf einer Zeile
+    for row in cells[1:]:
+        for c in (3, 5, 6):
+            if not any(ch.isdigit() for ch in _cell_text(row[c])):
+                continue
+            row[c].wrap(widths[c] - 8, 10_000)
+            assert len(row[c].blPara.lines) == 1, _cell_text(row[c])
+    from services.pdf.components.advisory_palette import MARGIN_LEFT, MARGIN_RIGHT, PAGE_SIZE
+
+    assert sum(widths) <= PAGE_SIZE[0] - MARGIN_LEFT - MARGIN_RIGHT + 1e-6
+    assert table is not None
+
+
+# ── Plausibilitaet im echten Generate-Lauf (CIO 24.12. Punkt 4) ─────────────
+
+
+def test_status_probability_and_shortfall_agree_in_a_real_generate_run(session_factory):
+    """Echter Lauf (isolierte DB) mit vier realistischen Zielen: Status,
+    Erfolgs-Wkt. und Fehlbetrag stammen aus derselben priorisierten Auswertung.
+    Ein Ziel unter 75 % hat einen bezifferten Fehlbetrag (das P25 liegt unter
+    dem Ziel), ab 75 % ist er 0; ein nicht erreichbares Ziel ist beziffert."""
+    from datetime import date, timedelta
+
+    from models.wealth import Goal
+    from services.advisory_report import _build_goal_based_investing
+    from services.pdf.documents.advisory_report import render_advisory_report_pdf
+    from tests.test_ccx_p1_snapshot_hash import _finalizable_run, _finalize
+    from tests.test_ccx_p4_allocation_publish import _publish, _second_approver
+    from tests.test_finalize_mandate_lock import _seed_realistic_mandate
+
+    advisor_id, cid, mid, aid, _gid = _seed_realistic_mandate(session_factory, suffix="r00d-real4")
+    today = date.today()
+    with session_factory() as s:
+        now = s.query(Goal).filter(Goal.mandate_id == mid).first().created_at
+        common = dict(mandate_id=mid, client_id=cid, goal_scope="Beratungsvermögen", value_mode="nominal",
+                      is_ongoing=0, is_active=1, created_at=now, updated_at=now)
+        s.add(Goal(id="goal-r00d-house", goal_family="Vermögen", goal_type="Vermögensziel",
+                   label="Hauskauf Zürich", rank=3, weight_bps=1500, target_wealth_rappen=950_000_00,
+                   target_date=(today + timedelta(days=365 * 7)).isoformat(), hardness="Primär", **common))
+        s.add(Goal(id="goal-r00d-trip", goal_family="Cashflow", goal_type="Einmalige_Ausgabe",
+                   label="Weltreise", rank=4, weight_bps=500, target_amount_rappen=60_000_00,
+                   target_date=(today + timedelta(days=365 * 3 + 100)).isoformat(), hardness="Opportunistisch",
+                   **common))
+        s.commit()
+    _a, mid, aid, run_id = _finalizable_run(session_factory, "r00d-real4", mandate=(advisor_id, mid, aid))
+    _finalize(session_factory, advisor_id, mid, run_id)
+    _publish(session_factory, mid, _second_approver(session_factory, advisor_id))
+    with session_factory() as db:
+        mandate = _mandate(db, mid)
+        goals = _build_goal_based_investing(db, mandate)["goals"]
+        text = " ".join(_pdf_text(render_advisory_report_pdf(db, mandate, _user(db, advisor_id))).split())
+    assert len(goals) == 4
+    statuses = {g["label"]: g["status"] for g in goals}
+    assert "nicht_erreichbar" in statuses.values() and "erreichbar" in statuses.values(), statuses
+    for g in goals:
+        entry = g["goal_shortfall"]
+        assert entry and entry["evaluation_status"] == "evaluated", g["label"]
+        below = g["probability_bps"] < 7500
+        assert below == (entry["shortfall_p25_rappen"] > 0), (g["label"], g["probability_bps"], entry)
+        if g["status"] in ("knapp", "nicht_erreichbar"):
+            assert entry["shortfall_p25_rappen"] > 0, g["label"]
+            amounts = _amounts_in(_row_text(text, g["label"], [x["label"] for x in goals]))
+            assert any(abs(a - entry["shortfall_p25_rappen"] / 100) <= 1 for a in amounts), (g["label"], amounts)
+    assert text.count(TIGHT_TITLE) == 1

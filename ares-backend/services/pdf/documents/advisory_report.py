@@ -33,8 +33,10 @@ from datetime import datetime
 from io import BytesIO
 from typing import Any
 
+from reportlab.lib.enums import TA_RIGHT
 from reportlab.lib.units import mm
 from reportlab.platypus import (
+    KeepTogether,
     PageBreak,
     Paragraph,
     SimpleDocTemplate,
@@ -1594,10 +1596,11 @@ def _build_goals_flowables(gbi: dict, styles: dict, *, currency: str = "CHF") ->
         if gbi.get("shortfall_note"):
             # R-00d (H-307 Q4): Definition, Waehrung, Stand, Bezugsgroesse.
             out.append(Spacer(1, 1.5 * mm))
-            out.append(Paragraph(
+            # Definition nie ueber einen Seitenumbruch zerreissen.
+            out.append(KeepTogether([Paragraph(
                 _escape(str(gbi["shortfall_note"])),
                 _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
-            ))
+            )]))
         out.extend(_goal_evaluation_note_flowables(goals, styles))
         out.extend(_failure_cause_flowables(goals, styles, currency=currency))
         # H-291 §4 (Codex): Kostenbasis von Simulation und Erfolgswahrscheinlichkeit.
@@ -1615,79 +1618,58 @@ def _build_goals_flowables(gbi: dict, styles: dict, *, currency: str = "CHF") ->
 
 
 def _failure_cause_flowables(goals: list[dict], styles: dict, *, currency: str = "CHF") -> list[Any]:
-    """GOAL-FAILURE-DISTRIBUTION-REPORT-001: verfehlte Verlaeufe je Ziel.
+    """GOAL-FAILURE-DISTRIBUTION-REPORT-001 + R-00d / Q16: EIN Abschnitt, ein
+    Absatz je Ziel (CIO 24.12.: keine Wiederholung in zwei Abschnitten).
 
-    Nur Ziele mit nicht-leerer ``failure_cause_summary`` (Engine v10);
-    Altbestand / ausgeblendete Projektionen (``None``) zeigen nichts.
-    Beschreibend (erstes eingetretenes Ereignis), keine Kausalaussage.
-
-    R-00d / Q16: davor der Abschnitt «Warum dieses Ziel knapp ist» fuer Ziele
-    mit Status knapp / nicht erreichbar (gespeicherter Fehlbetrag, haeufigstes
-    erstes Ereignis) -- nur vorhandene Angaben.
+    Knappes / nicht erreichbares Ziel: gespeicherter Fehlbetrag (P25) und
+    verfehlte Verlaeufe nach erstem Ereignis; anderes Ziel: nur die
+    verfehlten Verlaeufe (Engine v10, ``failure_cause_summary``). Titel
+    «Warum dieses Ziel knapp ist», sobald ein knappes Ziel dabei ist, sonst
+    «Verfehlte Verläufe nach erstem Ereignis». Beschreibend, keine
+    Kausalaussage; Altbestand / ausgeblendete Projektionen zeigen nichts.
     """
     from services.goal_failure_causes import (
-        FAILURE_CAUSE_INTRO, FAILURE_CAUSE_NOTE, TIGHT_GOAL_SECTION_TITLE, tight_goal_explanation,
+        FAILURE_CAUSE_NOTE, FAILURE_SECTION_TITLE, TIGHT_GOAL_SECTION_TITLE, TIGHT_GOAL_STATUSES,
+        failure_cause_sentence, tight_goal_explanation,
     )
 
-    tight: list[Any] = []
+    def share(bps):
+        return format_bps_as_pct(bps, decimals=0)
+
+    paragraphs: list[Any] = []
+    tight_shown = events_shown = False
     for g in goals:
         entry = g.get("goal_shortfall")
         sentence = tight_goal_explanation(
             g,
             shortfall_text=(goal_shortfall_cell_text(entry, _shortfall_amount) if entry else None),
-            format_share=lambda bps: format_bps_as_pct(bps, decimals=0),
+            format_share=share,
         )
-        if sentence:
-            tight.append(Paragraph(
-                f"<b>{_escape(_safe_string(g.get('label')) or 'Ziel')}:</b> {_escape(sentence)}",
-                _ar_paragraph_style(styles["caption"], color=COLOR_INK),
-            ))
-    tight_block: list[Any] = [
-        Spacer(1, 4 * mm),
-        Paragraph(
-            TIGHT_GOAL_SECTION_TITLE,
-            _ar_paragraph_style(styles["body"], color=COLOR_INK, font=FONT_SANS_BOLD),
-        ),
-        Spacer(1, 1.5 * mm),
-        *tight,
-    ] if tight else []
-
-    lines: list[Any] = []
-    for g in goals:
-        summary = g.get("failure_cause_summary")
-        if not isinstance(summary, list) or not summary:
+        if not sentence:
             continue
-        parts = [
-            f"{_escape(str(item.get('label') or ''))} "
-            f"({_escape(format_bps_as_pct(item.get('share_bps'), decimals=0))})"
-            for item in summary
-            if isinstance(item, dict) and item.get("share_bps") is not None
-        ]
-        if not parts:
-            continue
-        label = _safe_string(g.get("label")) or "Ziel"
-        lines.append(Paragraph(
-            f"<b>{_escape(label)}:</b> {_escape(FAILURE_CAUSE_INTRO)}: "
-            + "; ".join(parts) + ".",
+        tight_shown = tight_shown or str(g.get("status") or "") in TIGHT_GOAL_STATUSES
+        events_shown = events_shown or failure_cause_sentence(g, format_share=share) is not None
+        paragraphs.append(Paragraph(
+            f"<b>{_escape(_safe_string(g.get('label')) or 'Ziel')}:</b> {_escape(sentence)}",
             _ar_paragraph_style(styles["caption"], color=COLOR_INK),
         ))
-    if not lines:
-        return tight_block
-    return [
-        *tight_block,
+    if not paragraphs:
+        return []
+    out: list[Any] = [
         Spacer(1, 4 * mm),
         Paragraph(
-            "Verfehlte Verläufe nach erstem Ereignis",
+            TIGHT_GOAL_SECTION_TITLE if tight_shown else FAILURE_SECTION_TITLE,
             _ar_paragraph_style(styles["body"], color=COLOR_INK, font=FONT_SANS_BOLD),
         ),
         Spacer(1, 1.5 * mm),
-        *lines,
-        Spacer(1, 1.5 * mm),
-        Paragraph(
-            _escape(FAILURE_CAUSE_NOTE),
-            _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
-        ),
+        *paragraphs,
     ]
+    if events_shown:
+        out += [
+            Spacer(1, 1.5 * mm),
+            Paragraph(_escape(FAILURE_CAUSE_NOTE), _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED)),
+        ]
+    return out
 
 
 def _plan_solvency_line(plan: dict, styles: dict) -> Paragraph:
@@ -1751,68 +1733,85 @@ def _goals_table(
 ) -> Table:
     """Goal-Achievability-Tabelle mit 7 Spalten.
 
-    Spalten: Ziel/Typ/Hartheit/Ziel-Datum/Zielwert/Status/Wahrscheinlichkeit.
-    P5c / N-930-01: einziger Status ist der M-3-Status der Zeile (Wort und
-    Farbe aus GOAL_STATUS_DISPLAY); die Spalte "MC-Status" (U-72, Einstufung
-    aus Faecherquantilen) entfaellt -- die Quantile bleiben als Grafik.
+    Spalten: Ziel/Typ und Hartheit (zweizeilig)/Ziel-Datum/Zielwert/Status/
+    Fehlbetrag (P25)/Wahrscheinlichkeit. P5c / N-930-01: einziger Status ist der M-3-Status der
+    Zeile (Wort und Farbe aus GOAL_STATUS_DISPLAY).
+
+    R-00d (CIO 24.12.): Zahlen in der Grundschrift mit Tabellenziffern
+    (``caption_num``, rechtsbuendig), Datum im Schweizer Format, Betrag und
+    Prozent ohne Zeilenumbruch, Spaltenbreiten aus dem laengsten Wort je
+    Spalte -- kein Umbruch mitten im Wort.
     """
     page_width, _ = PAGE_SIZE
     inner_width = page_width - MARGIN_LEFT - MARGIN_RIGHT
-    col_label = inner_width * 0.22
-    col_type = inner_width * 0.11
-    col_hardness = inner_width * 0.09
-    col_target_date = inner_width * 0.10
-    col_target = inner_width * 0.12
-    col_status = inner_width * 0.12
-    # R-00d (H-307 Q4): gespeicherter Fehlbetrag je Ziel (Snapshot, keine Neuberechnung).
-    col_shortfall = inner_width * 0.12
-    col_prob = (
-        inner_width - col_label - col_type - col_hardness - col_target_date
-        - col_target - col_status - col_shortfall
-    )
+    label_style = _ar_paragraph_style(styles["caption"], color=COLOR_INK, font=FONT_SANS_BOLD)
+    num_style = _ar_paragraph_style(styles["caption_num"], color=COLOR_INK, alignment=TA_RIGHT)
+    pill_style = _ar_paragraph_style(styles["micro"], color=COLOR_INK, font=FONT_SANS_BOLD)
+    header_style = _ar_paragraph_style(styles["micro"], color=COLOR_INK_SUBTLE, font=FONT_SANS_BOLD)
 
-    header = [
-        _th("Ziel", styles), _th("Typ", styles),
-        _th("Hartheit", styles), _th("Ziel-Datum", styles),
-        _th("Zielwert", styles), _th("Status", styles),
-        _th(GOAL_SHORTFALL_LABEL, styles),
-        _th("Erfolgs-Wkt. (nach Priorität)", styles),
+    from reportlab.lib.styles import ParagraphStyle
+
+    # Hartheit als zweite Zeile der Typ-Zelle, ohne Absatzabstand dazwischen.
+    muted_style = ParagraphStyle(
+        "ARGoalHardness", parent=_ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
+        spaceBefore=0, spaceAfter=0,
+    )
+    headers = [
+        "Ziel", "Typ / Hartheit", "Ziel-Datum", "Zielwert", "Status",
+        GOAL_SHORTFALL_LABEL, "Erfolgs-Wkt. (nach Priorität)",
     ]
-    rows = [header]
+    numeric = (2, 3, 5, 6)
+    pill_col = 4
+    hardness_texts: list[str] = []
+    texts: list[list[str]] = []
+    status_rows: list[dict] = []
     for g in goals:
-        label = _safe_string(g.get("label"))
-        goal_type = _safe_string(g.get("goal_type"))
-        hardness = _safe_string(g.get("hardness")) or "—"
-        target_date = _safe_string(g.get("target_date")) or "—"
-        target = format_chf_rappen(g.get("target_amount_rappen"), currency=currency)
         if str(g.get("evaluation_scope") or "") == "legacy_aggregate_unknown":
             # Altbewertung: gemeinsamer Planwert je Zeile, keine Einstufung.
             status_fields = goal_status_display(GOAL_STATUS_LEGACY)
         else:
             status_fields = goal_status_fields(g)
+        status_rows.append(status_fields)
         prob = (
             "nicht bewertet" if g.get("outside_simulation_horizon")  # H301-02
             else format_bps_as_pct(g.get("probability_bps"))
         )
-        rows.append([
-            Paragraph(_escape(label), _ar_paragraph_style(
-                styles["caption"], color=COLOR_INK, font=FONT_SANS_BOLD,
-            )),
-            Paragraph(_escape(goal_type), styles["caption"]),
-            Paragraph(_escape(hardness), styles["caption"]),
-            Paragraph(_escape(target_date), styles["caption_mono"]),
-            Paragraph(_escape(target), styles["caption"]),
-            _goal_status_pill(status_fields, styles),
-            Paragraph(_escape(goal_shortfall_cell_text(g.get("goal_shortfall"), _shortfall_amount)),
-                      _ar_paragraph_style(styles["caption_mono"], color=COLOR_INK)),
-            Paragraph(_escape(prob), _ar_paragraph_style(
-                styles["caption_mono"], color=COLOR_INK,
-            )),
+        hardness_texts.append(_safe_string(g.get("hardness")) or "—")
+        texts.append([
+            _safe_string(g.get("label")),
+            # Technischer Typ-Schluessel ohne Unterstrich (Einmalige_Ausgabe).
+            _safe_string(g.get("goal_type")).replace("_", " "),
+            _format_swiss_date(_safe_string(g.get("target_date"))) or "—",
+            _nobreak(format_chf_rappen(g.get("target_amount_rappen"), currency=currency)),
+            status_fields["status_label"],
+            _nobreak(goal_shortfall_cell_text(g.get("goal_shortfall"), _shortfall_amount)),
+            _nobreak(prob),
         ])
-    table = Table(rows, colWidths=[
-        col_label, col_type, col_hardness, col_target_date,
-        col_target, col_status, col_shortfall, col_prob,
-    ])
+
+    cell_styles = [label_style, styles["caption"], num_style, num_style, pill_style, num_style, num_style]
+    fit_rows = [headers, *texts, *([""] + [h] + [""] * (len(headers) - 2) for h in hardness_texts)]
+    widths = _word_fit_widths(
+        fit_rows, [header_style] * len(headers), cell_styles, inner_width,
+        extra={pill_col: 12.0},  # Status-Pille: Innenabstand 6 + 6
+        flex=0,
+    )
+
+    header = [
+        Paragraph(_escape(text), _ar_paragraph_style(header_style, alignment=TA_RIGHT) if i in numeric else header_style)
+        for i, text in enumerate(headers)
+    ]
+    rows = [header]
+    for row_texts, status_fields, hardness in zip(texts, status_rows, hardness_texts):
+        cells: list[Any] = []
+        for i, text in enumerate(row_texts):
+            if i == pill_col:
+                cells.append(_goal_status_pill(status_fields, styles))
+            elif i == 1:
+                cells.append([Paragraph(_escape(text), cell_styles[i]), Paragraph(_escape(hardness), muted_style)])
+            else:
+                cells.append(Paragraph(_escape(text), cell_styles[i]))
+        rows.append(cells)
+    table = Table(rows, colWidths=widths)
     table.setStyle(TableStyle([
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ("LEFTPADDING", (0, 0), (-1, -1), 4),
@@ -1821,9 +1820,56 @@ def _goals_table(
         ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
         ("LINEBELOW", (0, 0), (-1, 0), 0.4, COLOR_RULE),
         ("LINEBELOW", (0, 1), (-1, -1), 0.2, COLOR_RULE),
-        ("ALIGN", (7, 0), (7, -1), "RIGHT"),  # Zielerreichung nach Prioritaet rechts (Spalte 8)
     ]))
     return table
+
+
+_NBSP = "\u00a0"
+
+
+
+def _nobreak(text: str) -> str:
+    """Betrag/Prozent als ein Wort: «CHF 300'000» und «60.0 %» brechen nie um;
+    Woerter wie «nicht bewertet» bleiben normal umbrechbar."""
+    text = str(text)
+    return text.replace(" ", _NBSP) if any(ch.isdigit() for ch in text) else text
+
+
+def _word_fit_widths(
+    rows: list[list[str]],
+    header_styles: list,
+    cell_styles: list,
+    total_width: float,
+    *,
+    extra: dict[int, float] | None = None,
+    flex: int = 0,
+    padding: float = 8.0,
+) -> list[float]:
+    """Spaltenbreiten, in die das laengste Wort jeder Spalte passt.
+
+    Je Spalte: breitestes Wort (Kopf in seinem Stil, Zellen im Zellenstil)
+    plus Zellenabstand; der Rest der Breite geht an die Spalte ``flex``.
+    Reicht die Breite nicht, werden alle Spalten anteilig gekuerzt (dann darf
+    ReportLab notfalls ein Wort teilen -- bei realen Inhalten nicht erreicht).
+    """
+    from reportlab.pdfbase.pdfmetrics import stringWidth
+
+    extra = extra or {}
+    count = len(rows[0])
+    need = [0.0] * count
+    for r, row in enumerate(rows):
+        for c, text in enumerate(row):
+            style = header_styles[c] if r == 0 else cell_styles[c]
+            for word in str(text or "").split(" "):
+                width = stringWidth(word, style.fontName, style.fontSize)
+                need[c] = max(need[c], width)
+    widths = [need[c] + padding + extra.get(c, 0.0) + 0.5 for c in range(count)]
+    spare = total_width - sum(widths)
+    if spare >= 0:
+        widths[flex] += spare
+        return widths
+    scale = total_width / sum(widths)
+    return [w * scale for w in widths]
 
 
 def _shortfall_amount(rappen: int, currency: str) -> str:
@@ -3638,6 +3684,7 @@ def _ar_paragraph_style(
     color=None,
     size: float | None = None,
     leading: float | None = None,
+    alignment: int | None = None,
 ):
     """Erzeugt einen Style mit Overrides auf einem Basisstyle (ohne side-effects)."""
     from reportlab.lib.styles import ParagraphStyle
@@ -3649,6 +3696,7 @@ def _ar_paragraph_style(
         textColor=color or base.textColor,
         fontSize=size or base.fontSize,
         leading=leading or base.leading,
+        alignment=base.alignment if alignment is None else alignment,
     )
 
 

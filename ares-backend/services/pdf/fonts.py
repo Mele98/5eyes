@@ -70,6 +70,10 @@ class EditorialFontNames:
     sans_medium: str
     sans_bold: str
     mono: str = "Courier"
+    # R-00d (CIO 24.12.): Tabellenziffern der Grundschrift (Inter ``tnum``),
+    # nicht Monospace -- die Stock-Helvetica hat ohnehin gleich breite Ziffern.
+    sans_tabular: str = "Helvetica"
+    sans_bold_tabular: str = "Helvetica-Bold"
 
 
 _EDITORIAL_NAMES = EditorialFontNames(
@@ -80,6 +84,8 @@ _EDITORIAL_NAMES = EditorialFontNames(
     sans_medium="Inter-Medium",
     sans_bold="Inter-SemiBold",
     mono="DMMono",
+    sans_tabular="Inter-Tabular",
+    sans_bold_tabular="Inter-SemiBold-Tabular",
 )
 
 _FALLBACK_NAMES = EditorialFontNames(
@@ -155,6 +161,8 @@ def register_editorial_fonts(font_dir: str | Path | None = None) -> bool:
     try:
         for font_name, filename in FONT_FILES.items():
             _register_ttf(font_name, asset_dir / filename)
+        for font_name, base in TABULAR_FONTS.items():
+            _register_tabular_ttf(font_name, asset_dir / FONT_FILES[base])
         pdfmetrics.registerFontFamily(
             "CormorantGaramond",
             normal="CormorantGaramond",
@@ -216,3 +224,90 @@ def _register_ttf(font_name: str, path: Path) -> None:
     if font_name in pdfmetrics.getRegisteredFontNames():
         return
     pdfmetrics.registerFont(TTFont(font_name, str(path)))
+
+
+# R-00d (CIO 24.12.): Zifferntabellen in der Grundschrift mit gleich breiten
+# Ziffern. ReportLab wendet keine OpenType-Features an; die Tabellen-Variante
+# zeigt deshalb die Ziffern 0-9 auf die Glyphen, die das ``tnum``-Feature der
+# Schrift selbst vorsieht (GSUB, Einzelersetzung). Die Datei bleibt
+# unveraendert (OFL: keine Aenderung, kein eigener Name einer Font-Datei);
+# eingebettet wird wie bisher ein Subset derselben Datei.
+TABULAR_FONTS = {"Inter-Tabular": "Inter", "Inter-SemiBold-Tabular": "Inter-SemiBold"}
+_DIGITS = tuple(range(ord("0"), ord("9") + 1))
+
+
+def _register_tabular_ttf(font_name: str, path: Path) -> None:
+    if font_name in pdfmetrics.getRegisteredFontNames():
+        return
+    import copy
+
+    font = TTFont(font_name, str(path))
+    # ReportLab teilt das Face je Datei zwischen allen TTFont-Objekten; die
+    # Tabellen-Variante bekommt eine eigene Kopie, die Grundschrift bleibt
+    # unberuehrt (proportionale Ziffern im Fliesstext).
+    face = copy.copy(font.face)
+    face.charToGlyph = dict(face.charToGlyph)
+    face.charWidths = dict(face.charWidths)
+    # ReportLab legt Fonts gleichen Face-Namens zusammen (pdfmetrics.registerFont);
+    # die Variante braucht einen eigenen internen Face-Namen.
+    face.name = (face.name if isinstance(face.name, bytes) else str(face.name).encode("ascii")) + b"-tnum"
+    font.face = face
+    substitutes = tabular_digit_glyphs(face)
+    if set(substitutes) != set(_DIGITS):
+        raise ValueError(f"{path.name}: kein vollständiges tnum-Feature für 0-9")
+    scale = 1000.0 / float(face.unitsPerEm)
+    for code, glyph in substitutes.items():
+        face.charToGlyph[code] = glyph
+        face.charWidths[code] = face.hmetrics[glyph][0] * scale
+    pdfmetrics.registerFont(font)
+
+
+def tabular_digit_glyphs(face) -> dict[int, int]:
+    """Zeichencode 0-9 -> Glyph-ID nach dem ``tnum``-Feature (GSUB Typ 1/7)."""
+    import struct
+
+    data = face.get_table("GSUB")
+
+    def u16(offset: int) -> int:
+        return struct.unpack(">H", data[offset:offset + 2])[0]
+
+    feature_list, lookup_list = u16(6), u16(8)
+    lookups: set[int] = set()
+    for i in range(u16(feature_list)):
+        record = feature_list + 2 + 6 * i
+        if data[record:record + 4] == b"tnum":
+            feature = feature_list + u16(record + 4)
+            lookups.update(u16(feature + 4 + 2 * j) for j in range(u16(feature + 2)))
+    mapping: dict[int, int] = {}
+    for index in sorted(lookups):
+        lookup = lookup_list + u16(lookup_list + 2 + 2 * index)
+        for k in range(u16(lookup + 4)):
+            sub = lookup + u16(lookup + 6 + 2 * k)
+            kind = u16(lookup)
+            if kind == 7:  # Extension
+                kind = u16(sub + 2)
+                sub += struct.unpack(">I", data[sub + 4:sub + 8])[0]
+            if kind != 1:
+                continue
+            covered = _coverage(data, sub + u16(sub + 2), u16)
+            if u16(sub) == 1:
+                delta = struct.unpack(">h", data[sub + 4:sub + 6])[0]
+                mapping.update({g: (g + delta) & 0xFFFF for g in covered})
+            else:
+                mapping.update({g: u16(sub + 6 + 2 * i) for i, g in enumerate(covered)})
+    out = {}
+    for code in _DIGITS:
+        glyph = face.charToGlyph.get(code)
+        if glyph in mapping:
+            out[code] = mapping[glyph]
+    return out
+
+
+def _coverage(data: bytes, offset: int, u16) -> list[int]:
+    if u16(offset) == 1:
+        return [u16(offset + 4 + 2 * i) for i in range(u16(offset + 2))]
+    glyphs: list[int] = []
+    for i in range(u16(offset + 2)):
+        start, end = u16(offset + 4 + 6 * i), u16(offset + 6 + 6 * i)
+        glyphs.extend(range(start, end + 1))
+    return glyphs

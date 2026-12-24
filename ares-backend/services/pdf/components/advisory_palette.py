@@ -72,6 +72,10 @@ FONT_SERIF_ITALIC = _FONTS.serif_italic
 FONT_SANS = _FONTS.sans
 FONT_SANS_BOLD = _FONTS.sans_bold
 FONT_MONO = _FONTS.mono
+# R-00d (CIO 24.12.): Zahlen in Tabellen in der Grundschrift mit gleich
+# breiten Ziffern (tnum), nicht in Schreibmaschinenschrift.
+FONT_SANS_TABULAR = _FONTS.sans_tabular
+FONT_SANS_BOLD_TABULAR = _FONTS.sans_bold_tabular
 
 
 # Schriftgrößen (Druck-tauglich, editoriale Hierarchie)
@@ -164,6 +168,14 @@ def make_advisory_styles() -> dict[str, ParagraphStyle]:
             fontName=FONT_MONO,
             fontSize=FONT_SIZE_CAPTION,
             textColor=COLOR_INK_MUTED,
+            leading=FONT_SIZE_CAPTION + 2,
+        ),
+        "caption_num": ParagraphStyle(
+            "ARCaptionNum",
+            parent=base["BodyText"],
+            fontName=FONT_SANS_TABULAR,
+            fontSize=FONT_SIZE_CAPTION,
+            textColor=COLOR_INK,
             leading=FONT_SIZE_CAPTION + 2,
         ),
         "micro": ParagraphStyle(

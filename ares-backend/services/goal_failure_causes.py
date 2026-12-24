@@ -31,7 +31,7 @@ import math
 import re
 from typing import Any, Mapping
 
-from core.goal_metric_contract import GOAL_SHORTFALL_LABEL
+from core.goal_metric_contract import GOAL_SHORTFALL_LABEL, goal_shortfall_reason_text
 
 KIND_LIQUIDITY = "liquiditaetsengpass"
 KIND_THRESHOLD = "zielschwelle"
@@ -242,8 +242,22 @@ def summarize_failure_causes(distribution: list[dict] | None) -> list[dict] | No
 # geschaetzt. Beschreibend, keine Kausalaussage.
 # ---------------------------------------------------------------------------
 TIGHT_GOAL_SECTION_TITLE = "Warum dieses Ziel knapp ist"
+FAILURE_SECTION_TITLE = "Verfehlte Verläufe nach erstem Ereignis"
 TIGHT_GOAL_STATUSES = ("knapp", "nicht_erreichbar")
-TIGHT_GOAL_TOP_EVENT_INTRO = "Häufigstes erstes Ereignis in den verfehlten Verläufen"
+
+
+def failure_cause_sentence(goal: Mapping[str, Any], *, format_share) -> str | None:
+    """Verfehlte Verlaeufe eines Ziels nach erstem Ereignis, ein Satz oder ``None``."""
+    summary = goal.get("failure_cause_summary")
+    if not isinstance(summary, list):
+        return None
+    parts = [
+        f"{str(item.get('label') or '').strip()} ({format_share(item['share_bps'])})"
+        for item in summary
+        if isinstance(item, Mapping) and item.get("share_bps") is not None
+        and str(item.get("label") or "").strip()
+    ]
+    return f"{FAILURE_CAUSE_INTRO}: " + "; ".join(parts) + "." if parts else None
 
 
 def tight_goal_explanation(
@@ -252,25 +266,19 @@ def tight_goal_explanation(
     shortfall_text: str | None,
     format_share,
 ) -> str | None:
-    """Ein neutraler Satz je knappem Ziel oder ``None`` (keine Angabe).
+    """R-00d / Q16 (CIO 24.12.: ein Abschnitt, keine Wiederholung): ein
+    neutraler Absatz je Ziel oder ``None`` (keine Angabe).
 
-    ``shortfall_text``: der formatierte gespeicherte Fehlbetrag (P25) samt
-    Etikett-freiem Wert ("CHF 12'000" bzw. "nicht bewertet") oder ``None``,
-    wenn der Bericht keinen Snapshot hat. ``format_share``: bps -> Prozent."""
-    if str(goal.get("status") or "") not in TIGHT_GOAL_STATUSES:
-        return None
+    Knappes / nicht erreichbares Ziel: gespeicherter Fehlbetrag (P25) -- bei
+    «nicht bewertet» mit Grund -- und die verfehlten Verlaeufe nach erstem
+    Ereignis. Anderes Ziel: nur die verfehlten Verlaeufe, falls vorhanden.
+    ``shortfall_text``: formatierter Snapshot-Wert oder ``None`` (kein
+    Snapshot). ``format_share``: bps -> Prozent."""
     parts: list[str] = []
-    if shortfall_text:
-        parts.append(f"{GOAL_SHORTFALL_LABEL}: {shortfall_text}.")
-    summary = goal.get("failure_cause_summary")
-    top = next(
-        (item for item in summary if isinstance(item, Mapping) and item.get("share_bps") is not None
-         and str(item.get("label") or "").strip()),
-        None,
-    ) if isinstance(summary, list) else None
-    if top is not None:
-        parts.append(
-            f"{TIGHT_GOAL_TOP_EVENT_INTRO}: {str(top['label']).strip()} "
-            f"({format_share(top['share_bps'])})."
-        )
+    if str(goal.get("status") or "") in TIGHT_GOAL_STATUSES and shortfall_text:
+        reason = goal_shortfall_reason_text(goal.get("goal_shortfall"))
+        parts.append(f"{GOAL_SHORTFALL_LABEL}: {shortfall_text}" + (f" ({reason})." if reason else "."))
+    events = failure_cause_sentence(goal, format_share=format_share)
+    if events:
+        parts.append(events)
     return " ".join(parts) if parts else None
