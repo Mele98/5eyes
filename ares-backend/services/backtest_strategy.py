@@ -43,11 +43,13 @@ from core.customer_terms import (  # C305-01: Herkunft getrennt vom Abzug
     FEE_ORIGIN_AGREED_MANDATE,
     FEE_ORIGIN_ASSUMED,
     FEE_ORIGIN_FIRM_POLICY,
-    FEE_VAT_NOT_APPLIED,
+    FEE_VAT_NOT_APPLICABLE,
+    FEE_VAT_UNKNOWN,
     benchmark_fee_origin,
     cost_basis_for_origin,
     drawdown_label,
     fee_origin,
+    is_agreed_origin,
     required_notices,
 )
 from core.presentation_rounding import format_bps_as_pct
@@ -78,6 +80,7 @@ from services.backtest_data import (  # noqa: F401
     fx_conflict_note,
     load_annual_return_rows,
     load_annual_returns_matrix,
+    mandate_fee_vat,
     load_daily_returns_series,
     load_sub_asset_annual_returns_matrix,
     model_accrual_note,
@@ -146,7 +149,7 @@ def compound_sub_asset_wealth_path(
     years_returns: list[tuple[int, Mapping[str, int]]],
     *,
     rebalance: bool,
-    fee_bps_per_year: int = 0,
+    fee_bps_per_year: float = 0,
 ) -> dict:
     """Sub-Asset-Variante von compound_wealth_path.
 
@@ -188,7 +191,7 @@ def compound_sub_asset_wealth_path(
     exact_path.append((start_label if start_label is not None else 0, float(sum(sub_values.values()))))
     sub_path.append({"year": start_label, **{k: int(round(sub_values[k])) for k in keys}})
 
-    fee_bps_clamped = max(0, min(int(fee_bps_per_year or 0), 10000))
+    fee_bps_clamped = _fee_value(fee_bps_per_year)
     fee_factor = 1.0 - (fee_bps_clamped / 10000.0)
 
     for year, ret_map in years_returns:
@@ -323,13 +326,21 @@ def _data_gap_blocked(missing: Sequence[int], first: int, last: int) -> Backtest
 # ---------------------------------------------------------------------------
 
 
+def _fee_value(fee_bps_per_year: Any) -> int | float:
+    """Jahreskosten in bp, auf 0..10000 begrenzt. C305-01: mit MWST ist der
+    Satz nicht ganzzahlig (120 bp x 1.081 = 129.72 bp) und wird nicht auf
+    ganze bp gerundet -- derselbe Faktor wie Prognose und Kostenausweis."""
+    value = max(0.0, min(float(fee_bps_per_year or 0), 10000.0))
+    return int(value) if value.is_integer() else value
+
+
 def compound_wealth_path(
     initial_value_rappen: int,
     weights_bps: Mapping[str, int],
     years_returns: list[tuple[int, Mapping[str, int]]],
     *,
     rebalance: bool,
-    fee_bps_per_year: int = 0,
+    fee_bps_per_year: float = 0,
 ) -> dict:
     """Berechnet Wealth-Index-Pfad + jährliche Portfolio-Renditen.
 
@@ -385,7 +396,7 @@ def compound_wealth_path(
 
     # Bug-#8a (2026-06-07): Gebuehrenfaktor pro Jahr clampen, damit absurde
     # Eingaben (negativ oder >100%) die Pfade nicht zerstoeren.
-    fee_bps_clamped = max(0, min(int(fee_bps_per_year or 0), 10000))
+    fee_bps_clamped = _fee_value(fee_bps_per_year)
     fee_factor = 1.0 - (fee_bps_clamped / 10000.0)
 
     for year, ret_map in years_returns:
@@ -679,7 +690,7 @@ def compound_daily_path(
     series: list[tuple[Date, Mapping[str, int]]],
     *,
     rebalance: bool,
-    fee_bps_per_year: int = 0,
+    fee_bps_per_year: float = 0,
 ) -> dict:
     """Wie compound_wealth_path, aber täglich + Rebalancing nur am Jahreswechsel.
 
@@ -713,7 +724,7 @@ def compound_daily_path(
         values["liquidity"] += total - allocated  # float-drift-Korrektur
         return values
 
-    fee_bps_clamped = max(0, min(int(fee_bps_per_year or 0), 10000))
+    fee_bps_clamped = _fee_value(fee_bps_per_year)
     fee_keep = 1.0 - fee_bps_clamped / 10000.0
     bucket_values = _alloc_to_weights(float(initial_value_rappen))
     wealth_path: list[tuple[float, int]] = [
@@ -973,13 +984,13 @@ def _build_daily_path_views(
     anchor_date: Date,
     series: list[tuple[Date, Mapping[str, int]]],
     risk_free_bps: int | Sequence[int] | None,
-    fee_bps_per_year: int = 0,
+    fee_bps_per_year: float = 0,
 ) -> dict:
     """Rebal- + No-Rebal-Pfad für den Daily-Modus inkl. Metriken (Vollpfad)
     und downgesampelten Chart-Pfaden. BT-02: Kosten wie im Jahresmodus; bei
     Kosten > 0 zusaetzlich der ``gross``-Block (gleicher Pfad ohne Kosten)."""
 
-    def _views(fee: int) -> dict:
+    def _views(fee: float) -> dict:
         views = {}
         for key, rebal in (("rebalanced", True), ("no_rebalance", False)):
             path = compound_daily_path(
@@ -1000,9 +1011,9 @@ def _build_daily_path_views(
             }
         return views
 
-    out = {"weights_bps": dict(weights_bps), "fee_bps_per_year": int(fee_bps_per_year or 0)}
-    out.update(_views(int(fee_bps_per_year or 0)))
-    if int(fee_bps_per_year or 0) > 0:
+    out = {"weights_bps": dict(weights_bps), "fee_bps_per_year": _fee_value(fee_bps_per_year)}
+    out.update(_views(_fee_value(fee_bps_per_year)))
+    if _fee_value(fee_bps_per_year) > 0:
         out["gross"] = _views(0)
     return out
 
@@ -1096,7 +1107,7 @@ def _build_path_views(
     weights_bps: Mapping[str, int],
     years_data: list[tuple[int, Mapping[str, int]]],
     risk_free_bps: int | Sequence[int] | None,
-    fee_bps_per_year: int = 0,
+    fee_bps_per_year: float = 0,
 ) -> dict:
     """Erzeugt sowohl Rebal als auch No-Rebal Pfad + Metriken + Drawdown-Pfad.
 
@@ -1110,7 +1121,7 @@ def _build_path_views(
     norebal = compound_wealth_path(initial_value_rappen, weights_bps, years_data, rebalance=False, fee_bps_per_year=fee_bps_per_year)
     view = {
         "weights_bps": dict(weights_bps),
-        "fee_bps_per_year": int(fee_bps_per_year or 0),
+        "fee_bps_per_year": _fee_value(fee_bps_per_year),
         "rebalanced": {
             "wealth_path_rappen": rebal["wealth_path_rappen"],
             "annual_returns_bps": rebal["annual_returns_bps"],
@@ -1124,7 +1135,7 @@ def _build_path_views(
             "metrics": compute_metrics(norebal["wealth_path_exact"], norebal["period_returns_exact_bps"], risk_free_bps=risk_free_bps),
         },
     }
-    if int(fee_bps_per_year or 0) > 0:
+    if _fee_value(fee_bps_per_year) > 0:
         gross_rebal = compound_wealth_path(initial_value_rappen, weights_bps, years_data, rebalance=True, fee_bps_per_year=0)
         gross_norebal = compound_wealth_path(initial_value_rappen, weights_bps, years_data, rebalance=False, fee_bps_per_year=0)
         view["gross"] = {
@@ -1149,7 +1160,7 @@ def _build_sub_asset_path_views(
     sub_weights_bps: Mapping[str, int],
     sub_years_data: list[tuple[int, Mapping[str, int]]],
     risk_free_bps: int | Sequence[int] | None,
-    fee_bps_per_year: int = 0,
+    fee_bps_per_year: float = 0,
 ) -> dict:
     """Sub-Asset-Variante von _build_path_views.
 
@@ -1167,7 +1178,7 @@ def _build_sub_asset_path_views(
     view = {
         "sub_weights_bps": dict(sub_weights_bps),
         "sub_asset_keys": rebal["sub_asset_keys"],
-        "fee_bps_per_year": int(fee_bps_per_year or 0),
+        "fee_bps_per_year": _fee_value(fee_bps_per_year),
         "rebalanced": {
             "wealth_path_rappen": rebal["wealth_path_rappen"],
             "annual_returns_bps": rebal["annual_returns_bps"],
@@ -1181,7 +1192,7 @@ def _build_sub_asset_path_views(
             "metrics": compute_metrics(norebal["wealth_path_exact"], norebal["period_returns_exact_bps"], risk_free_bps=risk_free_bps),
         },
     }
-    if int(fee_bps_per_year or 0) > 0:
+    if _fee_value(fee_bps_per_year) > 0:
         gross_rebal = compound_sub_asset_wealth_path(
             initial_value_rappen, sub_weights_bps, sub_years_data,
             rebalance=True, fee_bps_per_year=0,
@@ -1367,6 +1378,7 @@ def _apply_risk_free_note(result: dict, status: dict | None) -> None:
 
 def _cost_context(
     strategy_fee_bps: int, benchmark_fee_bps: int, fee_basis: str, fee_source: str | None = None,
+    vat: tuple[str, int | None] | None = None,
 ) -> dict:
     """H-292 BT-02 (D2): Kostenbasis. ``fee_basis`` (Strategie): ``"fee_agreement"``
     (Kosten aus der Gebührenvereinbarung, einzig zulässige Basis für «nach
@@ -1386,6 +1398,12 @@ def _cost_context(
         "benchmark": benchmark_fee_origin(benchmark_fee_bps),
     }
     fees = {"strategy": max(0, int(strategy_fee_bps or 0)), "benchmark": max(0, int(benchmark_fee_bps or 0))}
+    # MWST nur auf vereinbarte Saetze (exkl. MWST); ohne Angabe «unbekannt».
+    if is_agreed_origin(origin["strategy"]):
+        vat_status, vat_rate = vat if vat is not None else (FEE_VAT_UNKNOWN, None)
+    else:
+        vat_status, vat_rate = FEE_VAT_NOT_APPLICABLE, None
+    vats = {"strategy": (vat_status, vat_rate), "benchmark": (FEE_VAT_NOT_APPLICABLE, None)}
     source = {FEE_ORIGIN_AGREED_MANDATE: "vereinbarung", FEE_ORIGIN_FIRM_POLICY: "firmenvereinbarung",
               FEE_ORIGIN_ASSUMED: "eingabe"}
     return {
@@ -1393,12 +1411,25 @@ def _cost_context(
         "benchmark_fee_basis": benchmark_fee_basis,
         "fee_origin": origin,
         "fee_deduction": {
-            side: {"annual_bps": fees[side], "vat_included": False, "vat_status": FEE_VAT_NOT_APPLIED}
+            side: {
+                "annual_bps": fees[side],
+                "vat_included": vats[side][1] is not None,
+                "vat_status": vats[side][0],
+                "vat_rate_bps": vats[side][1],
+                "effective_annual_bps": _effective_fee_bps(fees[side], vats[side][1]),
+            }
             for side in ("strategy", "benchmark")
         },
         "cost_basis": {side: cost_basis_for_origin(origin[side]) for side in ("strategy", "benchmark")},
         "cost_source": source.get(origin["strategy"]) or source.get(origin["benchmark"]),
     }
+
+
+def _effective_fee_bps(annual_bps: int, vat_rate_bps: int | None) -> int | float:
+    """Abgezogener Satz: Satz x (1 + MWST) wie core.fee_agreement.forecast_annual_cost_rate."""
+    if not vat_rate_bps:
+        return int(annual_bps)
+    return _fee_value(annual_bps * (10_000 + int(vat_rate_bps)) / 10_000)
 
 
 def _blocked_result(
@@ -1544,7 +1575,10 @@ def _run_strategy_backtest(
     benchmark_fee_used = max(0, int(benchmark_fee_bps or 0))
     if fee_basis != FEE_BASIS_AGREEMENT:
         fee_source = None
-    cost_context = _cost_context(strategy_fee_used, benchmark_fee_used, fee_basis, fee_source)
+    fee_vat = mandate_fee_vat(db, mandate) if fee_basis == FEE_BASIS_AGREEMENT else None
+    cost_context = _cost_context(strategy_fee_used, benchmark_fee_used, fee_basis, fee_source, fee_vat)
+    # Abzug inkl. MWST (vereinbarte Saetze); ``strategy_fee_bps`` bleibt der Satz exkl. MWST.
+    strategy_fee_deducted = cost_context["fee_deduction"]["strategy"]["effective_annual_bps"]
     cost_context["fee_components"] = fee_components
     cost_context["fee_source"] = fee_source
 
@@ -1614,7 +1648,7 @@ def _run_strategy_backtest(
                     None if soll_hidden else
                     _build_daily_path_views(
                         initial_value, soll_weights, anchor, daily_series, risk_free_bps,
-                        fee_bps_per_year=strategy_fee_used,
+                        fee_bps_per_year=strategy_fee_deducted,
                     )
                 ),
                 "benchmark": (
@@ -1796,7 +1830,7 @@ def _run_strategy_backtest(
 
     soll_view = None if soll_hidden else _build_path_views(
         initial_value, soll_weights, years_data, risk_free_bps,
-        fee_bps_per_year=strategy_fee_used,
+        fee_bps_per_year=strategy_fee_deducted,
     )
 
     benchmark_view = None
@@ -2310,6 +2344,16 @@ def _fee_label(fee_bps: Any) -> str | None:
     return format_bps_as_pct(fee, decimals=2) if fee > 0 else None
 
 
+def _notice_vat(result: Mapping[str, Any]) -> dict[str, Any]:
+    """C305-01: Satz exkl. MWST und MWST-Status der Strategie fuer den Kostentext."""
+    deduction = ((result.get("fee_deduction") or {}).get("strategy")) or {}
+    return {
+        "fee_bps": int(result.get("strategy_fee_bps") or 0),
+        "fee_vat_status": deduction.get("vat_status"),
+        "fee_vat_rate_bps": deduction.get("vat_rate_bps"),
+    }
+
+
 def required_notices_for_result(result: Mapping[str, Any], *, currency: str) -> list[dict[str, str]]:
     """H-292 BT-07 (D5): Pflichthinweise zu einem Backtest-Ergebnis
     (Texte: core/customer_terms.py, Abschnitt H-292 BT-07)."""
@@ -2321,6 +2365,7 @@ def required_notices_for_result(result: Mapping[str, Any], *, currency: str) -> 
         resolution_used=result.get("resolution_used"),
         fee_label=_fee_label(result.get("strategy_fee_bps")),
         fee_basis=result.get("fee_basis"),
+        **_notice_vat(result),
         return_currency=result.get("return_currency"),
         converted_currencies=fx.get("converted_currencies") if isinstance(fx, Mapping) else None,
         # H-306 AUD-BT-10: abgezogene Komponenten und Kostenbasis des Benchmarks.

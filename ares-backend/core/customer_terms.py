@@ -538,9 +538,35 @@ COST_BASIS_NET = "net"
 COST_BASIS_ASSUMED = "assumed"
 COST_BASIS_GROSS = "gross"
 _FEE_SOURCE_MANDATE_RUN = "mandate_recommendation_run"
-# Die Saetze der Vereinbarung sind netto exkl. MWST; der Backtest zieht sie
-# ohne MWST ab (Kostenausweis weist die MWST separat aus).
-FEE_VAT_NOT_APPLIED = "not_applied"
+# MWST (Koordinator 24.12.): die Saetze der Vereinbarung sind netto exkl.
+# MWST. Ist die Firma steuerpflichtig mit bekanntem Satz, zieht der Backtest
+# wie Prognose und Kostenausweis Satz x (1 + MWST) ab (Status ``included``);
+# sonst sichtbar «ohne MWST» (``rate_missing``/``unknown``) bzw. ohne Zusatz
+# (``not_liable``). Freie Eingaben und die Vergleichsseite: ``not_applicable``
+# (angenommene Gebuehr, kein MWST-Zuschlag). Werte wie core.fee_agreement.
+FEE_VAT_INCLUDED = "included"
+FEE_VAT_NOT_LIABLE = "not_liable"
+FEE_VAT_RATE_MISSING = "rate_missing"
+FEE_VAT_UNKNOWN = "unknown"
+FEE_VAT_NOT_APPLICABLE = "not_applicable"
+
+
+def fee_vat_clause(vat_status: str | None, vat_rate_bps: int | None) -> str:
+    """Zusatz zum Satz: « zzgl. MWST 8.1 %» / « ohne MWST» / «»."""
+    if vat_status == FEE_VAT_INCLUDED and vat_rate_bps:
+        return f" zzgl. MWST {vat_rate_bps / 100:g} %"
+    if vat_status in (FEE_VAT_RATE_MISSING, FEE_VAT_UNKNOWN):
+        return " ohne MWST"
+    return ""
+
+
+def agreed_fee_label(annual_bps: int, vat_status: str | None, vat_rate_bps: int | None) -> str:
+    """Satz der Vereinbarung wie die Prognose-Kostenbasis (core.fee_agreement):
+    «1.20 %», «1.20 % zzgl. MWST 8.1 % = 1.30 %» oder «1.20 % ohne MWST»."""
+    text = f"{annual_bps / 100:.2f} %" + fee_vat_clause(vat_status, vat_rate_bps)
+    if vat_status == FEE_VAT_INCLUDED and vat_rate_bps:
+        text += f" = {annual_bps * (10_000 + vat_rate_bps) / 10_000 / 100:.2f} %"
+    return text
 
 
 def fee_origin(fee_basis: str | None, fee_source: str | None = None) -> str:
@@ -645,6 +671,9 @@ def required_notices(
     benchmark_fee_label: str | None = None,
     return_basis_series: list | tuple | None = None,
     data_source_series: list | tuple | None = None,
+    fee_bps: int | None = None,
+    fee_vat_status: str | None = None,
+    fee_vat_rate_bps: int | None = None,
 ) -> list[dict[str, str]]:
     """Pflichthinweise in fester Reihenfolge (``NOTICE_KEYS``) als
     ``[{"key", "text"}]``. ``fee_label``: Kosten p.a. bereits formatiert
@@ -655,6 +684,9 @@ def required_notices(
     # C305-01: der Text folgt der Herkunft (``fee_origin``), nicht dem Satz --
     # ein vereinbarter Nullsatz ist «nach Gebühren gemäss Vereinbarung (0.00 %)».
     if is_agreed_origin(fee_origin(fee_basis, fee_source)):
+        if fee_label and fee_bps is not None:
+            # MWST wie Prognose/Kostenausweis (Satz x (1 + MWST)).
+            fee_label = agreed_fee_label(int(fee_bps), fee_vat_status, fee_vat_rate_bps)
         costs = NOTICE_NET_AGREEMENT.format(fee=fee_label) if fee_label else NOTICE_NET_AGREEMENT_ZERO
         if fee_components:
             costs += " " + NOTICE_AGREEMENT_COMPONENTS.format(

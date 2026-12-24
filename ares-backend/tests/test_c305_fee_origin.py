@@ -210,3 +210,100 @@ def test_api_pdf_depotcheck_manifest_say_the_same(sf, setup):  # noqa: F811
         assert dep_costs == pdf_costs
         dep_flat = _depot_text(ctx, depot)
         assert ("SOLL-Strategie (nach Gebühren gemäss Vereinbarung)" in dep_flat) is agreed
+
+
+# --- Koordinator 24.12.: gleiche Begriffe in Prognose, MWST im Abzug --------
+def test_origin_and_vat_vocabulary_is_one_in_both_leaves():
+    """core.fee_agreement spiegelt die Herkunfts-/MWST-Werte von
+    core.customer_terms (beide reine Blaetter, keine Importkante)."""
+    import core.customer_terms as ct
+    import core.fee_agreement as fa
+
+    assert (fa.FEE_ORIGIN_AGREED_MANDATE, fa.FEE_ORIGIN_FIRM_POLICY, fa.FEE_ORIGIN_NONE) == (
+        ct.FEE_ORIGIN_AGREED_MANDATE, ct.FEE_ORIGIN_FIRM_POLICY, ct.FEE_ORIGIN_NONE)
+    assert (fa.FORECAST_VAT_INCLUDED, fa.FORECAST_VAT_NOT_LIABLE, fa.FORECAST_VAT_RATE_MISSING,
+            fa.FORECAST_VAT_UNKNOWN) == (ct.FEE_VAT_INCLUDED, ct.FEE_VAT_NOT_LIABLE,
+                                         ct.FEE_VAT_RATE_MISSING, ct.FEE_VAT_UNKNOWN)
+
+
+_FEE_JSON = ('{"default_advisory_fee_bps": 100, "custody_fee_bps": 20, "not_applicable": '
+             '["management_fee_bps", "platform_fee_bps", "onboarding_fee_bps", "entry_fee_bps"]}')
+
+
+def test_forecast_cost_basis_names_the_origin():
+    from core.fee_agreement import forecast_cost_basis
+
+    firm = forecast_cost_basis(_FEE_JSON, {"liable": True, "rate_bps": 810})
+    assert firm["fee_origin"] == FIRM
+    assert firm["label"] == ("nach Mandatsgebühren gemäss Vereinbarung (Firmen-Policy, nicht "
+                             "mandatsspezifisch) 1.20 % p.a. zzgl. MWST 8.1 % = 1.30 % p.a.")
+    mandate = forecast_cost_basis(_FEE_JSON, {"liable": False}, fee_origin=AGREED)
+    assert mandate["fee_origin"] == AGREED
+    assert mandate["label"] == "nach Mandatsgebühren gemäss Vereinbarung (Mandat) 1.20 % p.a."
+    assert forecast_cost_basis(None)["fee_origin"] == NONE
+
+
+def _tenant_vat(SF, liable, rate):
+    from models.tenant import Tenant
+
+    with SF() as s:
+        s.add(Tenant(id="main", display_name="main", slug="main", vat_liable=liable, vat_rate_bps=rate,
+                     created_at="2026-01-01", updated_at="2026-01-01"))
+        s.commit()
+
+
+@pytest.mark.parametrize("liable,rate,status", [(1, 810, "included"), (1, None, "rate_missing"),
+                                                (0, None, "not_liable")])
+def test_backtest_deducts_fee_plus_vat_like_forecast_and_disclosure(sf, liable, rate, status):  # noqa: F811
+    """Orakel: Renditen 0, Startwert 100'000 CHF, Vereinbarung 1.00 % + 0.20 %.
+    Je Jahr: Backtest-Abzug = Prognose-Abzug (forecast_annual_cost_rate) =
+    Kostenausweis (Satz exkl. MWST auf Rappen + MWST, vat_amount_rappen), ±1 Rp."""
+    from core.fee_agreement import forecast_annual_cost_rate, forecast_cost_basis
+    from services.cost_disclosure import vat_amount_rappen
+
+    _years(sf, 2015, 2024, bps=0)
+    mid = _mandate(sf, weights=BAL)
+    _firm_fee(sf, 100, 20)
+    _tenant_vat(sf, liable, rate)
+    res = _run(sf, mid, start_year=2015, end_year=2024, production_mode=False)
+    side = res["fee_deduction"]["strategy"]
+    assert (side["vat_status"], side["vat_rate_bps"], side["vat_included"]) == (status, rate, rate is not None)
+    assert res["strategy_fee_bps"] == 120
+    vat = {"liable": bool(liable), "rate_bps": rate} if liable else {"liable": False}
+    forecast_rate = forecast_annual_cost_rate(forecast_cost_basis(_FEE_JSON, vat))
+    path = [v for _y, v in res["soll"]["rebalanced"]["wealth_path_rappen"]]
+    assert path[0] == 100_000_00
+    for start, end in zip(path, path[1:]):
+        backtest_fee = start - end
+        forecast_fee = start * forecast_rate
+        net = round(start * 120 / 10_000)
+        disclosure_fee = net + (vat_amount_rappen(net, rate) if rate else 0)
+        assert abs(backtest_fee - forecast_fee) <= 1, (start, backtest_fee, forecast_fee)
+        assert abs(backtest_fee - disclosure_fee) <= 1, (start, backtest_fee, disclosure_fee)
+    # Erstes Jahr exakt: 100'000 CHF x 1.20 % (x 1.081) = 1'200 CHF (1'297.20 CHF).
+    assert path[0] - path[1] == (129_720 if rate else 120_000)
+    costs = _costs(res["required_notices"])
+    want = {"included": "(1.20 % zzgl. MWST 8.1 % = 1.30 % p.a.)", "rate_missing": "(1.20 % ohne MWST p.a.)",
+            "not_liable": "(1.20 % p.a.)"}[status]
+    assert want in costs, costs
+
+
+def test_vat_status_change_alone_changes_the_v4_fingerprint(sf):  # noqa: F811
+    mid = _base(sf)
+    _firm_fee(sf, 100, 20)
+    before = _bt(sf, mid)
+    _tenant_vat(sf, 1, 810)
+    after = _bt(sf, mid)
+    assert before["strategy_fee_bps"] == after["strategy_fee_bps"] == 120
+    assert before["fee_deduction"]["strategy"]["vat_status"] == "not_liable"
+    assert after["fee_deduction"]["strategy"]["vat_status"] == "included"
+    assert before["input_evidence_hash"] != after["input_evidence_hash"]
+
+
+def test_free_input_and_benchmark_get_no_vat_surcharge(sf):  # noqa: F811
+    mid = _base(sf)
+    _tenant_vat(sf, 1, 810)
+    res = _bt(sf, mid, strategy_fee_bps=30, benchmark_fee_bps=20)
+    for side in ("strategy", "benchmark"):
+        d = res["fee_deduction"][side]
+        assert d["vat_status"] == "not_applicable" and d["effective_annual_bps"] == d["annual_bps"]

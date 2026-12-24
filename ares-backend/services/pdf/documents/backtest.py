@@ -13,7 +13,13 @@ from dataclasses import replace
 from reportlab.lib.units import mm
 from reportlab.platypus import KeepTogether, PageBreak, Paragraph, Spacer
 
-from core.customer_terms import FEE_BASIS_AGREEMENT, NOTICE_BENCHMARK_ASSUMED, drawdown_label, short_reference
+from core.customer_terms import (
+    FEE_BASIS_AGREEMENT,
+    NOTICE_BENCHMARK_ASSUMED,
+    drawdown_label,
+    fee_vat_clause,
+    short_reference,
+)
 from services.pdf.base import BacktestData, PDFContext
 from services.pdf.components.backtest_metrics import (
     backtest_notices,
@@ -414,6 +420,7 @@ def _notices(ctx, data: BacktestData) -> list[dict]:
         benchmark_present=bool(data.benchmark_wealth_path_rappen or data.benchmark_metrics),
         fee_components=data.fee_components,
         fee_source=data.fee_source,
+        fee_deduction=data.fee_deduction,
         return_currency=data.return_currency,
         converted_currencies=data.converted_currencies,
         return_basis_series=data.return_basis_series,
@@ -529,6 +536,8 @@ def _fee_deduction_text(data: BacktestData) -> str:
     pauschal «inkl. TER, Depot- und Beratungsgebühren»)."""
     parts = ", ".join(f"{label} {fee}" for label, fee in _fee_component_labels(data))
     if data.fee_basis == FEE_BASIS_AGREEMENT and parts:
+        vat = (data.fee_deduction or {}).get("strategy") or {}
+        parts += fee_vat_clause(vat.get("vat_status"), vat.get("vat_rate_bps"))
         text = (f"Die Reihe netto zieht die Gebühren gemäss Vereinbarung ab ({parts} p.a.); "
                 "Produktkosten (TER) der Anlageinstrumente sind nicht abgezogen.")
     else:

@@ -3350,6 +3350,7 @@ def _build_depotcheck_performance(
             "fee_components": [dict(c) for c in data.fee_components or ()],
             "fee_source": data.fee_source,
             "fee_origin": dict(data.fee_origin or {}) or None,  # C305-01
+            "fee_deduction": dict(data.fee_deduction or {}) or None,  # C305-01 (MWST)
             "resolution_used": data.resolution_used,
             "return_currency": data.return_currency,
             "converted_currencies": list(data.converted_currencies or ()),
@@ -3682,6 +3683,7 @@ def _build_backtest_data(
         fee_components=tuple(result.get("fee_components") or ()),
         fee_source=result.get("fee_source"),
         fee_origin=dict(result.get("fee_origin") or {}) or None,  # C305-01
+        fee_deduction=dict(result.get("fee_deduction") or {}) or None,  # C305-01 (MWST)
         return_basis_series=result.get("return_basis_series"),
         data_source_series=result.get("data_source_series"),
         metrics_reason=(result.get("metrics_status") or {}).get("message"),
@@ -3898,6 +3900,7 @@ def _backtest_archive_manifest(data: BacktestData, previous) -> str:
         "benchmark_fee_bps": data.benchmark_fee_bps,
         # C305-01: Herkunft je Seite wie API, PDF und Fingerabdruck (v4).
         "fee_origin": dict(data.fee_origin or {}) or None,
+        "fee_deduction": dict(data.fee_deduction or {}) or None,
         "recalculation_of": previous.id if data.recalculation_note and previous is not None else None,
     }, sort_keys=True)
 

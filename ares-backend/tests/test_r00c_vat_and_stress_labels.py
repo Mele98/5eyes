@@ -43,7 +43,7 @@ def test_vat_liable_firm_pays_fee_plus_vat():
     basis = forecast_cost_basis(base.COMPLETE_120, VAT_810)
     assert basis["vat_included"] is True and basis["vat_rate_bps"] == 810
     assert forecast_annual_cost_rate(basis) == pytest.approx(_oracle_rate(120, 810), abs=1e-15)
-    assert basis["label"] == "nach Mandatsgebühren 1.20 % p.a. zzgl. MWST 8.1 % = 1.30 % p.a."
+    assert basis["label"] == "nach Mandatsgebühren gemäss Vereinbarung (Firmen-Policy, nicht mandatsspezifisch) 1.20 % p.a. zzgl. MWST 8.1 % = 1.30 % p.a."
     assert "Mehrwertsteuer ist wie im Kostenausweis enthalten" in basis["note"]
 
 
@@ -57,7 +57,7 @@ def test_without_usable_vat_the_net_fee_is_deducted_and_labelled(vat, status, su
     basis = forecast_cost_basis(base.COMPLETE_120, vat)
     assert basis["vat_status"] == status and basis["vat_included"] is False
     assert forecast_annual_cost_rate(basis) == pytest.approx(0.012, abs=0)
-    assert basis["label"] == "nach Mandatsgebühren 1.20 % p.a." + suffix
+    assert basis["label"] == "nach Mandatsgebühren gemäss Vereinbarung (Firmen-Policy, nicht mandatsspezifisch) 1.20 % p.a." + suffix
     assert text in basis["note"]
 
 

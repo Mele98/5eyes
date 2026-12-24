@@ -22,7 +22,9 @@ JSON (`GET /mandates/{id}/backtest/strategy`), Backtest-PDF, Depotcheck-Performa
 | Feld | Werte |
 |---|---|
 | `fee_origin` | `agreed_mandate` (Vereinbarung dieses Mandats, Empfehlungslauf) · `firm_policy_not_mandate_specific` (aktuelle Vereinbarung der Firma) · `assumed_user_input` (frei eingegeben) · `none` (keine Kosten). Vergleichsseite nur `assumed_user_input` oder `none`. |
-| `fee_deduction` | `annual_bps` (abgezogener Satz p.a.), `vat_included` (`false`), `vat_status` (`not_applied`: Sätze exkl. MWST, MWST nur im Kostenausweis). |
+| `fee_deduction` | `annual_bps` (Satz exkl. MWST), `vat_status` (`included` / `not_liable` / `rate_missing` / `unknown` für vereinbarte Sätze, wie die Prognose; `not_applicable` für freie Eingaben und die Vergleichsseite), `vat_rate_bps`, `vat_included`, `effective_annual_bps` (abgezogen: Satz × (1 + MWST), wie Prognose und Kostenausweis). |
+| `costs` mit MWST | Vereinbarung, Firma MWST-pflichtig | Wertentwicklung nach Gebühren gemäss Vereinbarung (1.20 % zzgl. MWST 8.1 % = 1.30 % p.a.) …; ohne gültigen Satz «(1.20 % ohne MWST p.a.)». |
+| Prognose-Kostenbasis (#1152) | gleiche Herkunftsbegriffe (`fee_origin`) | «nach Mandatsgebühren gemäss Vereinbarung (Mandat) …» bzw. «(Firmen-Policy, nicht mandatsspezifisch) …», MWST-Zusatz wie oben. |
 | `cost_basis` (Alt-Feld) | `net` nur mit Vereinbarung (auch Nullsatz) · `assumed` bei freier Eingabe · `gross` ohne Kosten. Nie `net` für die Vergleichsseite. |
 | `currency` | umgerechnet (D1) | Renditen in ‹Währung› umgerechnet, Währungsrisiko ungesichert. |
 | `currency` | Daten bereits in Referenzwährung | Renditen in ‹Währung›, keine Währungsumrechnung erforderlich. |
