@@ -125,6 +125,7 @@ from services.optimizer.stress_scenarios import (  # noqa: F401 -- Re-Export fue
     is_unconverted_stress_line,
     stored_stress_in_reference_currency,
 )
+from core.fee_agreement import forecast_annual_cost_rate as annual_cost_rate  # R-00c (H-307 Q2)
 from services.risk_matrix import (
     classify_limiting_factor,
     compute_portfolio_risky_fraction_bps,
@@ -437,6 +438,9 @@ def _run_stochastic_optimizer_pass(
     # H-306 rest2: Kurse des Stresszeitraums (services.backtest_stress.StressFx
     # des Aufrufers); None = Stress-Auswertung nicht ausgewiesen.
     stress_fx=None,
+    # R-00c (H-307 Q2): Kostenbasis des Mandats (core.fee_agreement.forecast_cost_basis);
+    # die Zielfunktion rechnet auf denselben Nettopfaden wie die Prognose.
+    cost_basis: dict | None = None,
 ):
     """Solver in Shadow- oder Stochastic-Modus aufrufen.
 
@@ -613,6 +617,7 @@ def _run_stochastic_optimizer_pass(
             preferred_target_bps=preferred_target_bps,
             reserve_goal_release_series_rappen=reserve_goal_releases,
             reserve_balance_series_rappen=reserve_balance,
+            annual_cost_rate=annual_cost_rate(cost_basis),
             **mortality_kwargs,
             **tax_kwargs,
         )

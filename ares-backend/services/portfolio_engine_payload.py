@@ -127,6 +127,7 @@ from sqlalchemy.orm import Session
 from models.allocation import CapitalMarketAssumption, OptimizerPolicy, TargetAllocation
 from core import sustainability_preference as _sustainability
 from core.product_evidence import bound_rate_terms, bound_term
+from core.fee_agreement import TENANT_VAT_SQL, tenant_vat_from_row, tenant_vat_id
 from models.mandates import Mandate
 from models.review import Product, ProductUniverseEntry
 from models.wealth import Goal, WealthPosition
@@ -1904,6 +1905,16 @@ def _tenant_visible_products_query(db: Session, mandate: Mandate):
         Product.is_active == 1,
         (Product.tenant_id.is_(None)) | (Product.tenant_id == tenant_id),
     )
+
+
+def mandate_vat_setting(db: Session, mandate: Mandate) -> dict:
+    """R-00c (H-307 Q2): MWST-Status der Firma fuer die Prognose-Kostenbasis.
+
+    Gleiche Quelle wie der Kostenausweis (``cost_disclosure.tenant_vat_setting``:
+    Abfrage und Auslegung im Blatt ``core.fee_agreement``). Rueckgabe immer ein
+    Dict: ``{"liable": False}`` = nicht steuerpflichtig, sonst Satz der Firma."""
+    row = db.execute(text(TENANT_VAT_SQL), {"t": tenant_vat_id(getattr(mandate, "tenant_id", None))}).first()
+    return tenant_vat_from_row(row) or {"liable": False}
 
 
 def _filter_products_by_universe(

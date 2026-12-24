@@ -397,7 +397,214 @@ def m3_status_by_goal(rows: Iterable[Mapping] | None) -> dict[str, str]:
     return out
 
 
+# ---------------------------------------------------------------------------
+# R-00d / Q4 (H-307): Zielanalyse-Snapshot mit dem Fehlbetrag je Ziel.
+#
+# Die App zeigte je Ziel den Fehlbetrag im unguenstigen Szenario (P25) aus der
+# Simulation des Lesezeitpunkts, das Beratungs- und das Anlagestrategie-PDF
+# zeigten ihn nicht (keine persistierte Quelle). Generate friert ihn jetzt je
+# Ziel ein (``build_goal_shortfall_snapshot``); App, Reporting-App und beide PDF
+# lesen denselben Snapshot (``goal_shortfall_entries``) statt neu zu rechnen.
+# Jede Zielkennzahl traegt ihr eigenes Etikett: Erfolgswahrscheinlichkeit,
+# Erreichungsgrad (Median) und Fehlbetrag (P25) sind nicht austauschbar.
+# Kein Ersatzwert: ohne Bewertung "nicht bewertet", nie 0.
+# ---------------------------------------------------------------------------
+GOAL_SHORTFALL_SNAPSHOT_VERSION = "ares-goal-shortfall/1"
+GOAL_SHORTFALL_METRIC_ID = "shortfall_p25_at_due"
+GOAL_MEDIAN_ACHIEVEMENT_METRIC_ID = "median_achievement_pct"
+GOAL_SHORTFALL_LABEL = "Fehlbetrag im ungünstigen Szenario (P25)"
+GOAL_METRIC_LABELS: dict[str, str] = {
+    GOAL_METRIC_ID: "Erfolgswahrscheinlichkeit (nach Priorität)",
+    GOAL_MEDIAN_ACHIEVEMENT_METRIC_ID: "Erreichungsgrad im mittleren Szenario (Median)",
+    GOAL_SHORTFALL_METRIC_ID: GOAL_SHORTFALL_LABEL,
+}
+# Die Pfade der Simulation sind nominal; ein real definiertes Ziel ist bis zur
+# Faelligkeit mit der Teuerung fortgeschrieben. Der Fehlbetrag ist damit ein
+# nominaler Betrag zum Zeitpunkt der Faelligkeit (Ziel minus P25-Wert).
+GOAL_SHORTFALL_VALUE_BASIS = "nominal_at_due"
+GOAL_SHORTFALL_VALUE_BASIS_LABEL = "nominal, zum Zeitpunkt der Fälligkeit"
+GOAL_SHORTFALL_EVALUATED = "evaluated"
+GOAL_SHORTFALL_NOT_EVALUATED = "not_evaluated"
+GOAL_SHORTFALL_NOT_EVALUATED_TEXT = "nicht bewertet"
+GOAL_SHORTFALL_UNAVAILABLE_TEXT = "nicht verfügbar"
+# R-00d (CIO 24.12.): die zwei Kopfkennzahlen der Zielanalyse stehen in
+# jedem Kanal gleich prominent nebeneinander, je mit kurzer Definition --
+# der gewichtete Mittelwert der Ziele ist kein Planerfolg.
+GOAL_WEIGHTED_SUCCESS_LABEL = "Erfolgswahrscheinlichkeit je Ziel (gewichtet)"
+GOAL_WEIGHTED_SUCCESS_NOTE = (
+    "Nach Zielgewicht gemittelte Erfolgswahrscheinlichkeit der einzelnen Ziele; "
+    "kein Mass für den Erfolg des ganzen Plans."
+)
+PLAN_SOLVENCY_LABEL = "Plan-Solvenz (alle Ziele gemeinsam)"
+PLAN_SOLVENCY_NOTE = "Anteil der simulierten Verläufe, in denen alle Ziele gemeinsam finanziert sind."
+# R-00d (CIO 24.12.): ein nicht bewertetes Ziel nennt seinen Grund.
+GOAL_SHORTFALL_NOT_EVALUATED_REASONS = {
+    "due_after_path_end": "die Fälligkeit liegt nach dem Ende der simulierten Verläufe",
+    "no_simulation_value": "für dieses Ziel liegt kein Simulationswert vor",
+    "invalid_entry": "der gespeicherte Wert ist nicht lesbar",
+}
+# Kennungen der Kosten-/Renditebasis aus der Reporting-Modellbasis, soweit
+# vorhanden (eine spaetere Netto-Prognose bringt ihre eigene Kennung mit).
+GOAL_SHORTFALL_COST_BASIS_KEYS = (
+    "cost_basis_id", "cost_basis", "fee_basis", "return_measure", "transaction_cost_bps",
+)
+
+
+def _shortfall_value(value: Any) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return None
+    return value
+
+
+def _snapshot_goal_entry(row: Mapping[str, Any]) -> dict[str, Any]:
+    shortfall = _shortfall_value(row.get("pessimistic_shortfall_rappen"))
+    evaluated = str(row.get("evaluation_status") or "") == GOAL_SHORTFALL_EVALUATED and shortfall is not None
+    reason = None if evaluated else str(row.get("not_evaluated_reason") or "") or "no_simulation_value"
+    return {
+        "goal_id": str(row.get("goal_id") or ""),
+        "label": str(row.get("label") or ""),
+        "rank": int(row.get("rank") or 0),
+        "target_value_mode": str(row.get("value_mode") or "nominal"),
+        "evaluation_status": GOAL_SHORTFALL_EVALUATED if evaluated else GOAL_SHORTFALL_NOT_EVALUATED,
+        "not_evaluated_reason": reason,
+        "shortfall_p25_rappen": shortfall if evaluated else None,
+    }
+
+
+def build_goal_shortfall_snapshot(goal_analysis: Iterable[Mapping[str, Any]] | None, *, currency: str,
+                                  as_of: str, model_basis: Mapping[str, Any] | None = None,
+                                  simulations: Any = None, seed: Any = None) -> dict[str, Any] | None:
+    """Snapshot der SOLL-Zielanalyse beim Generate (ohne Ziele: None).
+
+    ``goal_analysis``: die mit der Simulation zusammengefuehrten Zielzeilen
+    (``pessimistic_shortfall_rappen``, ``evaluation_status``). Ein Ziel ohne
+    Simulationswert ist "nicht bewertet" -- nie 0."""
+    rows = [row for row in (goal_analysis or []) if isinstance(row, Mapping) and row.get("goal_id")]
+    if not rows:
+        return None
+    code = str(currency or "").strip().upper()
+    if not code:
+        raise GoalMetricUncertified("Die Referenzwährung fehlt; der Fehlbetrag wird nicht gespeichert.")
+    basis = model_basis if isinstance(model_basis, Mapping) else {}
+    return {
+        "version": GOAL_SHORTFALL_SNAPSHOT_VERSION,
+        "metric_id": GOAL_SHORTFALL_METRIC_ID,
+        "metric_label": GOAL_SHORTFALL_LABEL,
+        "currency": code,
+        "as_of": str(as_of or ""),
+        "value_basis": GOAL_SHORTFALL_VALUE_BASIS,
+        "basis_id": str(basis.get("basis_id") or "") or None,
+        "cost_basis": {key: basis[key] for key in GOAL_SHORTFALL_COST_BASIS_KEYS if basis.get(key) is not None},
+        "simulations": simulations if isinstance(simulations, int) and not isinstance(simulations, bool) else None,
+        "seed": seed if isinstance(seed, int) and not isinstance(seed, bool) else None,
+        "goals": sorted((_snapshot_goal_entry(row) for row in rows),
+                        key=lambda item: (item["rank"], item["goal_id"])),
+    }
+
+
+def goal_shortfall_entries(raw: Any) -> dict[str, dict[str, Any]]:
+    """goal_id -> Anzeige-Eintrag aus dem gespeicherten Snapshot (JSON-Text).
+
+    Jeder Eintrag traegt Wert, Status, Waehrung, Stand, Bezugsgroesse,
+    Etikett und Kostenbasis. Unlesbar, andere Version oder ein Wert, der dem
+    Status widerspricht -> das Ziel ist "nicht bewertet" (nie 0)."""
+    try:
+        snapshot = json.loads(raw) if isinstance(raw, str) and raw else None
+    except (TypeError, ValueError):
+        snapshot = None
+    if not isinstance(snapshot, Mapping) or snapshot.get("version") != GOAL_SHORTFALL_SNAPSHOT_VERSION:
+        return {}
+    currency = str(snapshot.get("currency") or "").strip().upper()
+    meta = {
+        "metric_id": GOAL_SHORTFALL_METRIC_ID,
+        "metric_label": GOAL_SHORTFALL_LABEL,
+        "currency": currency or None,
+        "as_of": str(snapshot.get("as_of") or "") or None,
+        "value_basis": GOAL_SHORTFALL_VALUE_BASIS,
+        "value_basis_label": GOAL_SHORTFALL_VALUE_BASIS_LABEL,
+        "cost_basis": dict(snapshot["cost_basis"]) if isinstance(snapshot.get("cost_basis"), Mapping) else {},
+        "snapshot_version": GOAL_SHORTFALL_SNAPSHOT_VERSION,
+    }
+    out: dict[str, dict[str, Any]] = {}
+    for goal in snapshot.get("goals") or []:
+        if not isinstance(goal, Mapping) or not goal.get("goal_id") or str(goal["goal_id"]) in out:
+            continue
+        value = _shortfall_value(goal.get("shortfall_p25_rappen"))
+        evaluated = goal.get("evaluation_status") == GOAL_SHORTFALL_EVALUATED and value is not None and bool(currency)
+        out[str(goal["goal_id"])] = {
+            **meta,
+            "goal_id": str(goal["goal_id"]),
+            "evaluation_status": GOAL_SHORTFALL_EVALUATED if evaluated else GOAL_SHORTFALL_NOT_EVALUATED,
+            "not_evaluated_reason": None if evaluated else str(goal.get("not_evaluated_reason") or "invalid_entry"),
+            "shortfall_p25_rappen": value if evaluated else None,
+            "target_value_mode": str(goal.get("target_value_mode") or "nominal"),
+        }
+    return out
+
+
+def goal_shortfall_cell_text(entry: Mapping[str, Any] | None, format_amount: Any) -> str:
+    """Anzeige eines Snapshot-Eintrags in jedem Kanal: Betrag in der Waehrung
+    des Snapshots, "nicht bewertet" (nie 0) oder "nicht verfügbar" (kein
+    Snapshot). ``format_amount(rappen, currency)`` ist der Kanal-Formatierer."""
+    if not isinstance(entry, Mapping):
+        return GOAL_SHORTFALL_UNAVAILABLE_TEXT
+    value = _shortfall_value(entry.get("shortfall_p25_rappen"))
+    if entry.get("evaluation_status") != GOAL_SHORTFALL_EVALUATED or value is None or not entry.get("currency"):
+        return GOAL_SHORTFALL_NOT_EVALUATED_TEXT
+    return str(format_amount(value, str(entry["currency"])))
+
+
+def goal_shortfall_reason_text(entry: Mapping[str, Any] | None) -> str | None:
+    """Grund eines nicht bewerteten Fehlbetrags in Kundensprache, sonst ``None``."""
+    if not isinstance(entry, Mapping) or entry.get("evaluation_status") == GOAL_SHORTFALL_EVALUATED:
+        return None
+    reason = str(entry.get("not_evaluated_reason") or "no_simulation_value")
+    return GOAL_SHORTFALL_NOT_EVALUATED_REASONS.get(reason, GOAL_SHORTFALL_NOT_EVALUATED_REASONS["no_simulation_value"])
+
+
+def _as_of_label(as_of: Any) -> str:
+    parts = str(as_of or "")[:10].split("-")
+    if len(parts) == 3 and all(part.isdigit() for part in parts):
+        return f"{parts[2]}.{parts[1]}.{parts[0]}"
+    return "unbekannt"
+
+
+def goal_shortfall_note(entries: Iterable[Mapping[str, Any] | None]) -> str | None:
+    """Definition und Bezug des gespeicherten Fehlbetrags (ein Satz je Kanal);
+    None ohne Snapshot-Eintrag."""
+    entry = next((item for item in entries or [] if isinstance(item, Mapping)), None)
+    if entry is None:
+        return None
+    cost = entry.get("cost_basis") if isinstance(entry.get("cost_basis"), Mapping) else {}
+    cost_id = cost.get("cost_basis_id") or cost.get("fee_basis")
+    return (
+        f"{GOAL_SHORTFALL_LABEL}: Differenz zwischen Zielbetrag und dem Wert, der in 75 % "
+        "der simulierten Verläufe mindestens erreicht wird. "
+        f"Währung {entry.get('currency') or 'unbekannt'}, Stand {_as_of_label(entry.get('as_of'))}, "
+        f"Bezugsgrösse {GOAL_SHORTFALL_VALUE_BASIS_LABEL}."
+        + (f" Kostenbasis: {cost_id}." if cost_id else "")
+        + f" Ein Ziel ohne Bewertung ist als «{GOAL_SHORTFALL_NOT_EVALUATED_TEXT}» ausgewiesen."
+    )
+
+
 __all__ = [
+    "goal_shortfall_cell_text",
+    "goal_shortfall_note",
+    "goal_shortfall_reason_text",
+    "build_goal_shortfall_snapshot",
+    "goal_shortfall_entries",
+    "GOAL_METRIC_LABELS",
+    "GOAL_SHORTFALL_LABEL",
+    "GOAL_SHORTFALL_METRIC_ID",
+    "GOAL_SHORTFALL_NOT_EVALUATED_REASONS",
+    "GOAL_WEIGHTED_SUCCESS_LABEL",
+    "GOAL_WEIGHTED_SUCCESS_NOTE",
+    "PLAN_SOLVENCY_LABEL",
+    "PLAN_SOLVENCY_NOTE",
+    "GOAL_SHORTFALL_NOT_EVALUATED_TEXT",
+    "GOAL_SHORTFALL_SNAPSHOT_VERSION",
+    "GOAL_SHORTFALL_UNAVAILABLE_TEXT",
+    "GOAL_SHORTFALL_VALUE_BASIS_LABEL",
     "canonical_goal_rows",
     "conservative_goal_status",
     "GOAL_REVISION_FIELDS",

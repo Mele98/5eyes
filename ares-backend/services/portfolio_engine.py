@@ -676,7 +676,7 @@ from services.pension_transfer_ledger_snapshot import (  # noqa: E402 -- PENSION
     bind_pension_transfer_ledger_snapshot, canonical_foundation_projection, stored_pension_transfer_ledger_snapshot,
 )
 from services.allocation_evidence_replay import allocation_evidence_payload, build_goal_driver_evidence_json  # noqa: E402
-from services.goal_analysis_snapshot import bound_analysis_result_hash, goal_analysis_constraints, serialize_goal_achievability, serialize_shadow_optimization, shadow_analysis_constraints  # noqa: E402
+from services.goal_analysis_snapshot import bound_analysis_result_hash, goal_analysis_constraints, goal_shortfall_constraints, goal_shortfall_snapshot_json, serialize_goal_achievability, serialize_shadow_optimization, shadow_analysis_constraints  # noqa: E402
 
 
 def _convert_position_value_to_target_currency(
@@ -1413,6 +1413,7 @@ def _resolve_jurisdiction_context(db: Session, mandate: Mandate, jurisdiction: s
 # bereits von den Schritten 4 (Reserve) und 5 (MC-Simulation) per Lazy-Import
 # zurueckgeholt -- deren Ketten funktionieren nur, wenn ALLE hier gelistet sind.
 from services.portfolio_engine_payload import (  # noqa: F401,E402
+    mandate_vat_setting,  # R-00c: MWST-Status (Quelle wie Kostenausweis)
     _annualize_goal_amount,
     _average_ter_bps,
     _build_asset_class_assumptions,
@@ -2991,6 +2992,7 @@ from services.portfolio_engine_reserve import (  # noqa: F401,E402
 from services.reserve_funding_ledger import compile_goal_set_funding, compile_reserve_funding_ledger_for_inputs  # noqa: E402
 from services.reserve_funding_ledger_snapshot import ledger_reference, ledger_snapshot_columns, replay_reserve_funding_ledger  # noqa: E402
 from services.reporting_model_basis_replay import replay_reporting_model_basis, reporting_replay_warnings  # noqa: E402
+from core.fee_agreement import forecast_annual_cost_rate, forecast_cost_basis  # noqa: E402  R-00c (H-307 Q2): Kostenbasis der Prognose
 from services.reserve_split_snapshot import generation_reserve_ceiling_bps, generation_reserve_split, replay_allocation_reserve_split  # noqa: E402
 
 
@@ -3490,6 +3492,7 @@ def generate_target_allocation(
         for bucket in BUCKET_FIELDS
     }
 
+    cost_basis = forecast_cost_basis(getattr(policy, "fee_model_json", None), mandate_vat_setting(db, mandate))  # R-00c (H-307 Q2): ein Kostenvektor je Mandat
     optimizer_result = _run_stochastic_optimizer_pass(
         optimizer_mode=optimizer_mode,
         apply_targets=apply_stochastic,
@@ -3519,7 +3522,7 @@ def generate_target_allocation(
         ),
         mandate=mandate,  # Sprint 4 Phase 3: BFS-Mortalitaets-Felder
         run_context=run_context,
-        reserve_ledger=reserve_ledger,  # RESERVE-FUNDING-LEDGER-001
+        reserve_ledger=reserve_ledger, cost_basis=cost_basis,  # RESERVE-FUNDING-LEDGER-001; R-00c
         stress_fx=stress_fx,
     )
     # Strikt: Tilts duerfen nur uebersprungen werden, wenn die Targets
@@ -3871,7 +3874,7 @@ def generate_target_allocation(
         total_summary=total_summary,
         total_liabilities_rappen=total_liabilities_rappen,
         external_foundation_projection=external_foundation_projection,
-        reserve_ledger=reserve_ledger, goals=goals, goal_inflation_series_bps=goal_inflation_series_bps, wealth_tax_contract=wealth_tax_contract,
+        reserve_ledger=reserve_ledger, goals=goals, goal_inflation_series_bps=goal_inflation_series_bps, wealth_tax_contract=wealth_tax_contract, cost_basis=cost_basis,
     )
     goal_analysis = _build_goal_analysis(
         goals=goals,
@@ -3909,7 +3912,7 @@ def generate_target_allocation(
         total_liabilities_rappen=total_liabilities_rappen,
         external_foundation_projection=external_foundation_projection,
         reserve_ledger=reserve_ledger,  # A-7: Freigaben je Ziel fuer die Scope-Pfade
-        wealth_tax_contract=wealth_tax_contract,
+        wealth_tax_contract=wealth_tax_contract, cost_basis=cost_basis,  # R-00c
     )
     # RISK-FALLBACK-CONTEXT-001: EIN Wert fuer die Methode, die diese
     # Allokation erzeugt hat -- er geht sowohl in die Modellbasis hier als
@@ -4013,6 +4016,7 @@ def generate_target_allocation(
             "optimization_status": "fallback_house_matrix",
         }
     goal_achievability_json = serialize_goal_achievability(goal_achievability)  # GOAL-ANALYSIS-INTEGRITY-001: diese Bytes sind die Hash-Grundlage
+    shortfall_snapshot_json = goal_shortfall_snapshot_json(goal_analysis, monte_carlo, currency=str(inputs["cashflow_target_currency"]), as_of=valuation_date().isoformat())  # R-00d: Fehlbetrag je Ziel einfrieren
     message_context = SimpleNamespace(
         limiting_factor=limiting_factor,
         optimization_status=optimization_status_for_limits,
@@ -4157,10 +4161,11 @@ def generate_target_allocation(
         # Stress-Multiplikator, Zeitgitter des Drawdown -- lebte nur im
         # Live-Payload. Ein gespeicherter Wert war damit nicht mehr
         # interpretierbar, und genau diese Methodik verschiebt ihn erheblich.
-        "reporting_model_basis": dict(model_basis["reporting"]),
+        "reporting_model_basis": dict(model_basis["reporting"]), "mandate_cost_basis": dict(cost_basis),  # R-00c: im allocation_context_hash
         "reserve_funding_ledger": ledger_reference(reserve_ledger, reserve_split),  # RESERVE-LEDGER-SNAPSHOT-001 / RESERVE-CEILING-001
         **goal_analysis_constraints(goal_achievability_json),  # GOAL-ANALYSIS-INTEGRITY-001: Zielanalyse-Referenz
         **shadow_analysis_constraints(shadow_optimization_json),  # SHADOW-ANALYSIS-INTEGRITY-001
+        **goal_shortfall_constraints(shortfall_snapshot_json),  # R-00d (H-307 Q4): Fehlbetrags-Snapshot
         "risk_parameter_set": risk_parameter_set,  # CCX P5 / M-2 (im allocation_context_hash gebunden)
     }
     pension_ledger_snapshot_json = bind_pension_transfer_ledger_snapshot(  # PENSION-TRANSFER-LEDGER-001
@@ -4197,7 +4202,7 @@ def generate_target_allocation(
         risky_fraction_bps_at_generation=risky_fraction_total_bps,
         risk_budget_bps_at_generation=risk_budget_bps,
         limiting_factor=limiting_factor,
-        goal_achievability_json=goal_achievability_json,
+        goal_achievability_json=goal_achievability_json, goal_shortfall_snapshot_json=shortfall_snapshot_json,  # R-00d
         sub_allocations_json=sub_allocations_json,
         effective_constraints_json=effective_constraints_json,
         pension_transfer_ledger_snapshot_json=pension_ledger_snapshot_json,
@@ -4270,7 +4275,7 @@ def generate_target_allocation(
     # Soll-Allokation (dieselben kanonischen Zeilen wie der Lesepfad).
     db.flush()
     display_achievability = _stored_goal_achievability(target_allocation, log_invalid=False)
-    goal_analysis = apply_m3_goal_status(goal_analysis, display_achievability)
+    goal_analysis = apply_goal_shortfall_snapshot(apply_m3_goal_status(goal_analysis, display_achievability), target_allocation)  # R-00d: Fehlbetrag aus dem Snapshot
 
     current_amounts = advisory_summary.amounts_rappen
     bucket_response = _build_bucket_response(
@@ -4353,7 +4358,7 @@ def generate_target_allocation(
         "simulation": simulation,
                 "monte_carlo": monte_carlo,
         "goal_analysis": goal_analysis,
-        "current_goal_analysis": current_goal_analysis,
+        "current_goal_analysis": current_goal_shortfall_rows(current_goal_analysis),  # R-00d: IST ohne Snapshot
         "mandate_score": _build_mandate_score(goal_analysis),
         # Phase 6 / V3 Sprint 1: Stress nur aktiv (Shadow-Modus: TA = House Matrix;
         # Shadow-Stress ggf. in allocation_method_comparison).
@@ -4371,7 +4376,7 @@ def generate_target_allocation(
 
 
 from services.portfolio_engine_allocation_integrity import (  # noqa: F401,E402
-    _identical_previous_allocation,
+    _identical_previous_allocation, apply_goal_shortfall_snapshot, current_goal_shortfall_rows,
     _verified_persisted_allocation_context,
     allocation_context_hash_for,
 )
@@ -5316,7 +5321,8 @@ def evaluate_goal_sensitivity(
             # demselben Vertrag -- dieselbe Begruendung wie `pinned_seed` und
             # der gemeinsame Szenarioraum eine Zeile darueber. Ein Delta ist
             # nur zwischen zwei Laeufen derselben Mathematik definiert.
-            objective_contract=sensitivity_objective_contract, house_anchor_bps=house_anchor,
+            objective_contract=sensitivity_objective_contract, house_anchor_bps=house_anchor,  # R-00c: dieselben Mandatskosten
+            annual_cost_rate=forecast_annual_cost_rate(forecast_cost_basis(getattr(policy, "fee_model_json", None), mandate_vat_setting(db, mandate))),
             **sensitivity_mortality_kwargs,
             **sensitivity_tax_kwargs,
         )
@@ -5986,6 +5992,7 @@ def build_target_payload_from_allocation(
         sub_allocations,
         cma,
     )
+    cost_basis = (_stored_constraints or {}).get("mandate_cost_basis") or forecast_cost_basis(getattr(policy, "fee_model_json", None), mandate_vat_setting(db, mandate))  # R-00c: gespeichert, sonst live
     wealth_tax_contract = report_wealth_tax_contract(mandate, target_replaced_tax_series_rappen=rebuild_effective_tax_projection, current_replaced_tax_series_rappen=_project_estimated_wealth_tax_cashflow(  # A-4
         mandate, _tax_removal_wealth_basis_rappen(advisory_wealth_rappen, total_wealth_rappen), len(cashflow_projection_series_rappen), start_year=cashflow_totals["year"], inflation_series_bps=cf_inflation_series_bps, fx_source=fx_source, target_currency=target_currency))
     simulation, goal_scope_projection = build_deterministic_projection(  # A-8: Hauptpfad = Plan-Scope + Steuer
@@ -6002,7 +6009,7 @@ def build_target_payload_from_allocation(
         total_summary=total_summary,
         total_liabilities_rappen=total_liabilities_rappen,
         external_foundation_projection=external_foundation_projection,
-        reserve_ledger=reserve_ledger, goals=goals, goal_inflation_series_bps=goal_inflation_series_bps, wealth_tax_contract=wealth_tax_contract,
+        reserve_ledger=reserve_ledger, goals=goals, goal_inflation_series_bps=goal_inflation_series_bps, wealth_tax_contract=wealth_tax_contract, cost_basis=cost_basis,
     )
     goal_analysis = _build_goal_analysis(
         goals=goals,
@@ -6040,7 +6047,7 @@ def build_target_payload_from_allocation(
         total_liabilities_rappen=total_liabilities_rappen,
         external_foundation_projection=external_foundation_projection,
         reserve_ledger=reserve_ledger,  # A-7: Freigaben je Ziel fuer die Scope-Pfade
-        wealth_tax_contract=wealth_tax_contract,
+        wealth_tax_contract=wealth_tax_contract, cost_basis=cost_basis,  # R-00c
     )
     stored_optimizer_mode = str(
         getattr(allocation, "optimization_method", None) or "house_matrix"
@@ -6066,7 +6073,7 @@ def build_target_payload_from_allocation(
         monte_carlo,
         summaries_key="current_goal_summaries",
     )
-    goal_analysis = _merge_goal_analysis_with_monte_carlo(goal_analysis, monte_carlo, achievability=_stored_goal_achievability(allocation, log_invalid=False))
+    goal_analysis = apply_goal_shortfall_snapshot(_merge_goal_analysis_with_monte_carlo(goal_analysis, monte_carlo, achievability=_stored_goal_achievability(allocation, log_invalid=False)), allocation)  # R-00d
     current_amounts = advisory_summary.amounts_rappen
     label_map = {
         "equities": ("Aktien", targets["equities"], minimums["equities"], maximums["equities"]),
@@ -6244,7 +6251,7 @@ def build_target_payload_from_allocation(
         "simulation": simulation,
                 "monte_carlo": monte_carlo,
         "goal_analysis": goal_analysis,
-        "current_goal_analysis": current_goal_analysis,
+        "current_goal_analysis": current_goal_shortfall_rows(current_goal_analysis),  # R-00d: IST ohne Snapshot
         "live_rebalancing": live_rebalancing,
         "stress_evaluations": stress_evaluations,
         "optimizer_goal_drivers": replayed_evidence["optimizer_goal_drivers"],

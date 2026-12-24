@@ -31,6 +31,8 @@ import math
 import re
 from typing import Any, Mapping
 
+from core.goal_metric_contract import GOAL_SHORTFALL_LABEL, goal_shortfall_reason_text
+
 KIND_LIQUIDITY = "liquiditaetsengpass"
 KIND_THRESHOLD = "zielschwelle"
 KIND_RETURN = "renditeziel"
@@ -230,3 +232,53 @@ def summarize_failure_causes(distribution: list[dict] | None) -> list[dict] | No
         })
     out.sort(key=lambda g: (-g["share_bps"], _KIND_ORDER.index(g["kind"])))
     return out
+
+
+# ---------------------------------------------------------------------------
+# R-00d / Q16 (H-307): Abschnitt «Warum dieses Ziel knapp ist» im
+# Beratungsbericht. Nur fuer Ziele mit M-3-Status "knapp" oder "nicht
+# erreichbar"; nur vorhandene Angaben (gespeicherter Fehlbetrag, haeufigstes
+# erstes Ereignis der verfehlten Verlaeufe) -- nichts wird ergaenzt oder
+# geschaetzt. Beschreibend, keine Kausalaussage.
+# ---------------------------------------------------------------------------
+TIGHT_GOAL_SECTION_TITLE = "Warum dieses Ziel knapp ist"
+FAILURE_SECTION_TITLE = "Verfehlte Verläufe nach erstem Ereignis"
+TIGHT_GOAL_STATUSES = ("knapp", "nicht_erreichbar")
+
+
+def failure_cause_sentence(goal: Mapping[str, Any], *, format_share) -> str | None:
+    """Verfehlte Verlaeufe eines Ziels nach erstem Ereignis, ein Satz oder ``None``."""
+    summary = goal.get("failure_cause_summary")
+    if not isinstance(summary, list):
+        return None
+    parts = [
+        f"{str(item.get('label') or '').strip()} ({format_share(item['share_bps'])})"
+        for item in summary
+        if isinstance(item, Mapping) and item.get("share_bps") is not None
+        and str(item.get("label") or "").strip()
+    ]
+    return f"{FAILURE_CAUSE_INTRO}: " + "; ".join(parts) + "." if parts else None
+
+
+def tight_goal_explanation(
+    goal: Mapping[str, Any],
+    *,
+    shortfall_text: str | None,
+    format_share,
+) -> str | None:
+    """R-00d / Q16 (CIO 24.12.: ein Abschnitt, keine Wiederholung): ein
+    neutraler Absatz je Ziel oder ``None`` (keine Angabe).
+
+    Knappes / nicht erreichbares Ziel: gespeicherter Fehlbetrag (P25) -- bei
+    «nicht bewertet» mit Grund -- und die verfehlten Verlaeufe nach erstem
+    Ereignis. Anderes Ziel: nur die verfehlten Verlaeufe, falls vorhanden.
+    ``shortfall_text``: formatierter Snapshot-Wert oder ``None`` (kein
+    Snapshot). ``format_share``: bps -> Prozent."""
+    parts: list[str] = []
+    if str(goal.get("status") or "") in TIGHT_GOAL_STATUSES and shortfall_text:
+        reason = goal_shortfall_reason_text(goal.get("goal_shortfall"))
+        parts.append(f"{GOAL_SHORTFALL_LABEL}: {shortfall_text}" + (f" ({reason})." if reason else "."))
+    events = failure_cause_sentence(goal, format_share=format_share)
+    if events:
+        parts.append(events)
+    return " ".join(parts) if parts else None

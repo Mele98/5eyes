@@ -488,6 +488,29 @@ export interface GoalEntry {
    * Zeile, nichts angezeigt; `unavailable` = keine Verteilung.
    */
   failure_evidence_status?: 'row_consistent' | 'integrity_mismatch' | 'unavailable';
+  /**
+   * R-00d (H-307 Q4): gespeicherter Fehlbetrag im ungünstigen Szenario (P25)
+   * aus dem Snapshot der Soll-Allokation (dieselbe Quelle wie App und PDF).
+   * `null`/fehlend = kein Snapshot → «nicht verfügbar», nie 0.
+   */
+  goal_shortfall?: GoalShortfall | null;
+}
+
+export interface GoalShortfall {
+  goal_id: string;
+  metric_id: string;
+  metric_label: string;
+  evaluation_status: 'evaluated' | 'not_evaluated';
+  not_evaluated_reason: string | null;
+  /** Rappen/Cents in `currency`; null = nicht bewertet. */
+  shortfall_p25_rappen: number | null;
+  currency: string | null;
+  as_of: string | null;
+  value_basis: string;
+  value_basis_label: string;
+  target_value_mode: string;
+  cost_basis: Record<string, unknown>;
+  snapshot_version: string;
 }
 
 export type FailureEventKind = 'liquiditaetsengpass' | 'zielschwelle' | 'renditeziel';
@@ -550,6 +573,14 @@ export interface MonteCarloPaths {
    */
   tax_disclosure?: string;
   /**
+   * R-00c (H-307 Q2): Kostenbasis von Fächer und Zielerreichung (Text vom
+   * Server, gleich in App und PDF): nach Mandatsgebühren gemäss
+   * Gebührenvereinbarung oder sichtbar «vor Mandatsgebühren» mit Reason-Code.
+   */
+  cost_disclosure?: string;
+  cost_basis_status?: string;
+  cost_basis_reason_code?: string | null;
+  /**
    * G7 N4: Waehrung der Pfadwerte. Startvermoegen und Netto-Cashflow sind
    * Rohsummen ohne FX; nur bei einheitlicher Datensatzwaehrung gesetzt, sonst null.
    */
@@ -571,6 +602,8 @@ export interface GoalBasedInvestingData {
   /** MC-CONTEXT-001: Zielerreichung gehoert zu einer veralteten Allokation. */
   target_allocation_stale?: boolean;
   staleness_hinweis?: string | null;
+  /** R-00d: Definition, Währung, Stand und Bezugsgrösse des Fehlbetrags. */
+  shortfall_note?: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -837,7 +870,8 @@ export interface AbPolicySummary {
   weights_bps?: Record<string, number>;
   expected_return_bps?: number;
   expected_volatility_bps?: number;
-  expected_ter_bps?: number;
+  /** R-00c: null = keine Produktauswahl gebunden (nie 0 als Ersatz). */
+  expected_ter_bps?: number | null;
   // H-306: null = nicht messbar (nie 0), Grund in sharpe_missing_reason.
   sharpe_ratio_x100?: number | null;
   sharpe_missing_reason?: string | null;

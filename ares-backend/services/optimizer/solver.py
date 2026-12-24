@@ -31,7 +31,7 @@ from collections.abc import Mapping
 from datetime import date
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
-from numbers import Integral
+from numbers import Integral, Real
 from typing import Iterable
 
 import numpy as np
@@ -619,6 +619,12 @@ class OptimizerContext:
     # None = keine Kursbasis -> Stress-Auswertung nicht ausgewiesen. Kein
     # Einfluss auf Optimierung, Wuerfel oder Vertrag (reine Nachauswertung).
     stress_scenario_set: object | None = None
+    # R-00c (H-307 Q2): jaehrlicher Kostensatz des Mandats als Anteil
+    # (Gebuehrenvereinbarung, core.fee_agreement.forecast_cost_basis). Abgezogen in
+    # ``_portfolio_return_factors`` (f - c) -- dieselben Nettofaktoren fuer
+    # Vermoegenspfade, Scope-Replays und annualisierte Rendite. Bewusst NICHT
+    # im Inhalts-Seed: gleiche Wuerfel brutto/netto (gepaarter Vergleich).
+    annual_cost_rate: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -715,7 +721,18 @@ def _simulate_context_wealth(
         is_retired_series=context.is_retired_series,
         # Explizite Replays (inkl. Reserve-Freigaben) statt festgehaltenem Kontext.
         retain_scope_context=False,
+        annual_cost_rate=context.annual_cost_rate,  # R-00c (nur ohne Faktoren)
     )
+
+
+def _validated_cost_rate(value) -> float:
+    """R-00c: Kostensatz 0..1 (Anteil), endlich; sonst Eingabefehler."""
+    if isinstance(value, bool) or not isinstance(value, Real):
+        raise OptimizerInputError("annual_cost_rate must be a real number.")
+    rate = float(value)
+    if not (0.0 <= rate <= 1.0):
+        raise OptimizerInputError("annual_cost_rate must stay within 0..1.")
+    return rate
 
 
 def _context_scope_wealth(
@@ -775,6 +792,8 @@ def _context_replay_inputs(
 ) -> ScopeReplayInputs:
     """Eingefrorener Simulationskontext einer Allokation (wie ``_simulate_context_wealth``)."""
     cashflow_tuple, joint_tuple = _context_plan_tuples(context)
+    if portfolio_factors is None and context.annual_cost_rate:
+        portfolio_factors = _portfolio_return_factors(context, w)  # R-00c: netto
     return ScopeReplayInputs(
         initial_wealth_rappen=context.advisory_wealth_rappen,
         weights=np.asarray(w, dtype=np.float64),
@@ -829,9 +848,15 @@ def _portfolio_return_factors(
     hat (ein Kanal rechnet etwas anderes als der andere, ohne dass es
     auffaellt).
     """
-    return np.einsum(
+    factors = np.einsum(
         "phb,b->ph", context.return_paths, np.asarray(w, dtype=np.float64)
     )
+    # R-00c (H-307 Q2): Mandatskosten als jaehrlicher Abzug vom Jahresfaktor.
+    # Ohne Kostensatz bitidentisch (kein zusaetzlicher Rechenschritt).
+    if context.annual_cost_rate:
+        np.subtract(factors, context.annual_cost_rate, out=factors)
+        np.maximum(factors, 0.0, out=factors)
+    return factors
 
 
 def _annualized_twr_bps_per_path(
@@ -919,6 +944,7 @@ def build_optimizer_context(
     reserve_goal_release_series_rappen=None,
     # A-11: Stand des Reservekontos je Vermoegensspalte (Vermoegensziele).
     reserve_balance_series_rappen=None,
+    annual_cost_rate: float = 0.0,  # R-00c: Kostensatz des Mandats (Anteil)
 ) -> OptimizerContext:
     """Baut den Solver-Context (Scenarios, Liabilities, Bounds, Constraints).
 
@@ -1279,6 +1305,7 @@ def build_optimizer_context(
         reserve_balance_series_rappen=tuple(
             int(v) for v in (reserve_balance_series_rappen or ())
         ),
+        annual_cost_rate=_validated_cost_rate(annual_cost_rate),
     )
     # GOAL-REACHABILITY-SCREEN-001: einmal je Context, nur Offenlegung auf
     # einem eigenen Screening-Wuerfel (GOAL-SCREEN-HOLDOUT-LEAKAGE-001) und
@@ -2687,6 +2714,7 @@ def run_solver(
     # GOAL-ATTRIBUTION-CASHFLOW-INVERSION-001: an build_optimizer_context.
     reserve_goal_release_series_rappen=None,
     reserve_balance_series_rappen=None,  # A-11, an build_optimizer_context
+    annual_cost_rate: float = 0.0,  # R-00c, an build_optimizer_context
 ) -> OptimizerResult:
     """Mulvey-Light SLSQP Optimizer mit Resampled Efficiency.
 
@@ -2740,6 +2768,7 @@ def run_solver(
             objective_contract=objective_contract,
             reserve_goal_release_series_rappen=reserve_goal_release_series_rappen,
             reserve_balance_series_rappen=reserve_balance_series_rappen,
+            annual_cost_rate=annual_cost_rate,
         )
     elif not isinstance(context, OptimizerContext):
         raise OptimizerInputError(

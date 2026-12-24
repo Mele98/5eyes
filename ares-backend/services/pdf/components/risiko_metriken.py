@@ -51,8 +51,9 @@ def make_risiko_metriken_section(
     na_sub = depletion_note or "Vermögen aufgebraucht"
 
     boxes = [
-        # H-291 §4 (Codex): nach TER, vor Gebuehren -- kein Nettoergebnis.
-        ("Erwartete Rendite", _fmt_pct(expected_return_bps), "p.a., nach TER, vor Gebühren", COLOR_BORDER),
+        # H-291 §4 / R-00c: vor TER (keine Produktauswahl gebunden) und vor
+        # Gebuehren -- kein Nettoergebnis.
+        ("Erwartete Rendite", _fmt_pct(expected_return_bps), "p.a., vor TER und Gebühren", COLOR_BORDER),
         ("Median CAGR", na_text, na_sub, COLOR_BORDER) if depleted_mc
         else ("Median CAGR", _fmt_mc_pct(median_cagr_bps), "geometrisch", COLOR_BORDER),
         # Live-Test 2026-11 M8: Modell-Volatilitaet sqrt(w'Sigma w) der SAA --
@@ -94,12 +95,13 @@ def make_risiko_metriken_section(
     return flowables
 
 
-def make_forecast_fee_scope_note() -> Paragraph:
+def make_forecast_fee_scope_note(text: str | None = None) -> Paragraph:
     """H-291 §4 (Codex): "Eine Prognose ohne Gebuehren darf nicht als
     Nettoergebnis erscheinen." Kostenbasis von Simulation und
-    Erfolgswahrscheinlichkeit (Wortlaut core.fee_agreement); Zahlen unveraendert."""
+    Erfolgswahrscheinlichkeit (Wortlaut core.fee_agreement). R-00c: ``text`` ist
+    die Kostenbasis der Simulation selbst (netto bzw. sichtbar brutto)."""
     return Paragraph(
-        f'<font size="8" color="#334155">{_esc(FORECAST_FEE_SCOPE_NOTE)}</font>',
+        f'<font size="8" color="#334155">{_esc(text or FORECAST_FEE_SCOPE_NOTE)}</font>',
         make_paragraph_styles()["body"],
     )
 

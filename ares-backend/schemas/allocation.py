@@ -1514,6 +1514,25 @@ class AllocationSimulationResponse(BaseModel):
     goal_outflow_series_rappen: list[int] = Field(default_factory=list)
 
 
+class GoalShortfallResponse(BaseModel):
+    """R-00d (H-307 Q4): Fehlbetrag je Ziel aus dem gespeicherten Snapshot
+    (core/goal_metric_contract.goal_shortfall_entries); dieselbe Quelle fuer
+    App, Reporting und PDF. ``shortfall_p25_rappen`` None = nicht bewertet."""
+    goal_id: str
+    metric_id: str
+    metric_label: str
+    evaluation_status: str
+    not_evaluated_reason: Optional[str] = None
+    shortfall_p25_rappen: Optional[int] = None
+    currency: Optional[str] = None
+    as_of: Optional[str] = None
+    value_basis: str
+    value_basis_label: str
+    target_value_mode: str
+    cost_basis: dict = Field(default_factory=dict)
+    snapshot_version: str
+
+
 class GoalAnalysisResponse(BaseModel):
     goal_id: str
     label: str
@@ -1560,6 +1579,8 @@ class GoalAnalysisResponse(BaseModel):
     projected_value_p10_rappen: Optional[int] = None
     projected_value_p50_rappen: Optional[int] = None
     projected_value_p90_rappen: Optional[int] = None
+    # R-00d: gespeicherter Fehlbetrag (None = kein Snapshot fuer dieses Ziel).
+    goal_shortfall: Optional[GoalShortfallResponse] = None
 
 
 class MonteCarloGoalSummaryResponse(BaseModel):

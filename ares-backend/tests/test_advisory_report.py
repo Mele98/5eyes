@@ -302,7 +302,7 @@ def test_cover_uses_advisor_full_name_and_client_name(session_factory):
         report = compute_advisory_report(s, mandate, advisor=advisor)
     cover = report["cover"]
     assert cover["title"] == "Strategische Portfolioanalyse"
-    assert cover["subtitle"] == "Persönlicher Advisory-Report"
+    assert cover["subtitle"] == "Persönlicher Beratungsbericht"  # R-00d (CIO 24.12.)
     assert cover["client_name"] == "Hans Muster"
     assert cover["advisor_name"] == "Anna Beispiel"
     assert cover["mandate_number"].startswith("M-")
