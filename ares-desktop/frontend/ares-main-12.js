@@ -9610,38 +9610,6 @@ function applyDepletionMarkerToDataset(dataset,projection){
   dataset.__depletionLabel=projection.depletionLabel||null;
   dataset.__depletionAtSockel=!!projection.depletionAtSockel;
 }
-function buildImprovedTotalProjectionFromStrategy(result,preferredYears,preferredLabels){
-  var totalProjection=buildCurrentWealthProjection('total',preferredYears,preferredLabels);
-  var advisoryProjection=buildCurrentBaselineProjection(result,preferredYears,preferredLabels);
-  var sim=simulationPayload(result);
-  var targetSeries=sim&&Array.isArray(sim.target_mix_series_rappen)
-    ? sim.target_mix_series_rappen.map(function(value){return Number(value||0);})
-    : advisoryProjection.seriesRappen.slice();
-  var length=Math.min(
-    Array.isArray(totalProjection.seriesRappen)?totalProjection.seriesRappen.length:0,
-    Array.isArray(advisoryProjection.seriesRappen)?advisoryProjection.seriesRappen.length:0,
-    Array.isArray(targetSeries)?targetSeries.length:0
-  );
-  if(length<1)return totalProjection;
-  var improvedSeries=[];
-  for(var idx=0;idx<length;idx++){
-    var totalValue=Number(totalProjection.seriesRappen[idx]||0);
-    var advisoryCurrent=Number(advisoryProjection.seriesRappen[idx]||0);
-    var advisoryTarget=Number(targetSeries[idx]||0);
-    improvedSeries.push(Math.max(0,Math.round(totalValue+(advisoryTarget-advisoryCurrent))));
-  }
-  return {
-    years:Math.max(0,length-1),
-    labels:(totalProjection.labels||[]).slice(0,length),
-    seriesRappen:improvedSeries,
-    seriesK:improvedSeries.map(function(value){return Math.round(Number(value||0)/100000);}),
-    projectedRappen:Number(improvedSeries[length-1]||0),
-    cagrBps:projectionSeriesCagrBps(improvedSeries),
-    annualNetCashflowRappen:Number(totalProjection.annualNetCashflowRappen||0),
-    expectedReturnBps:Number(totalProjection.expectedReturnBps||0),
-    currency:sameCcy(totalProjection.currency,advisoryProjection.currency)  // G7 N4
-  };
-}
 function simulationPayload(result){
   return result&&result.simulation&&Array.isArray(result.simulation.target_mix_series_rappen)?result.simulation:null;
 }

@@ -143,27 +143,24 @@ function istProjectionRecheckIfVisible(){
 if(typeof window!=='undefined'&&window&&typeof window.addEventListener==='function'){
   window.addEventListener('focus',istProjectionRecheckIfVisible);
 }
-// H9 N2: Kennzahlen/Hinweis der Vermoegensentwicklung; H300-01: Stand = Bewertungsstichtag.
+// H9 N2: Kennzahlen/Hinweis der Vermoegensentwicklung; H300-01: Stand = Stichtag; H139: beide Intervalle benennen.
 function renderCurrentWealthOnlyProjectionSummary(projection){
   var safeProjection=projection||buildCurrentWealthProjection('total');
   var horizonLabel=(safeProjection.labels&&safeProjection.labels.length)?projectionEndOfYearText(safeProjection.labels[safeProjection.labels.length-1]):'';
   var unavailableReason=safeProjection.unavailableReason||(safeProjection.unavailable?istProjectionBasisUnavailableReason():'');
   setText('ub-ist-terminal',unavailableReason?'—':formatCompactCHF(Number(safeProjection.projectedRappen||0)/100,safeProjection.currency));
   setText('ub-cagr-ist',unavailableReason?'—':fmtPct((Number(safeProjection.expectedReturnBps||safeProjection.cagrBps||0)),1));
-  var note=document.getElementById('ub-projection-note'),vd=(activeClientCashflowProjection()||{}).valuation_date;
+  var note=document.getElementById('ub-projection-note'),cp=activeClientCashflowProjection()||{},vd=cp.valuation_date,fm=Number(cp.first_year_months),part=!!vd&&fm>=0&&fm<12;
   if(note){
     note.style.color='var(--n6)';
     note.style.background='var(--bg)';
     note.style.borderColor='rgba(90,104,120,0.12)';
-    note.textContent=unavailableReason?unavailableReason:(horizonLabel?'Bis '+horizonLabel+' zeigt':'Sobald Vermögen oder Cashflows erfasst sind, zeigt')+' diese Seite die Ist-Situation des Gesamtvermögens'+(vd?' ab Stand '+vd.split('-').reverse().join('.')+' (erstes Jahr anteilig)':'')+' aus heutigem Mix und künftigen Netto-Cashflows, ohne Optimierung. Die Anlagestrategie wird erst in der Asset Allokation hergeleitet und dort mit dieser Ausgangslage verglichen.';
+    note.textContent=unavailableReason?unavailableReason:(horizonLabel?'Bis '+horizonLabel+' zeigt':'Sobald Vermögen oder Cashflows erfasst sind, zeigt')+' diese Seite die Ist-Situation des Gesamtvermögens'+(vd?' ab Stand '+vd.split('-').reverse().join('.')+(part?' (erstes Jahr anteilig: '+fm+' von 12 Monaten)':''):'')+' aus heutigem Mix und künftigen Netto-Cashflows, ohne Optimierung. Die Anlagestrategie wird erst in der Asset Allokation hergeleitet und dort mit dem heutigen Mix verglichen'+(part?'; dort rechnen beide Seiten auch das erste Jahr mit voller Jahresrendite, die Werte weichen darum von dieser Ansicht ab.':'.');
   }
   // G7 N-894-11: toter Projektions-KPI-Zweig (Uebersichtskachel) entfernt.
 }
-// A-8: Der SOLL-Hauptpfad des Servers (simulation.target_mix_series_rappen) traegt
-// seit A-8 die Abfluesse aller Ausgabenziele (wie der Faecher der Pfadsimulation).
-// Die IST-Vergleichslinie zieht deshalb dieselben Zielabfluesse je Kalenderjahr ab
-// (simulation.goal_outflow_series_rappen[t] = Jahr start_year+t) -- sonst waere die
-// Differenz SOLL - IST um die Ziele verfaelscht. Aus dem Monolithen hierher verlegt.
+// A-8: SOLL-Hauptpfad traegt die Zielabfluesse; die IST-Vergleichslinie zieht dieselben je
+// Kalenderjahr ab (goal_outflow_series_rappen[t] = start_year+t), sonst SOLL-IST verfaelscht.
 function istBaselineWithGoalOutflows(result,componentSeries,labels){
   var sim=simulationPayload(result);
   var out=sim&&Array.isArray(sim.goal_outflow_series_rappen)?sim.goal_outflow_series_rappen:[];
@@ -189,7 +186,8 @@ function buildCurrentBaselineProjection(result,preferredYears,preferredLabels){
     Number(result&&result.advisory_wealth_rappen||0),
     componentSeries,
     expectedReturnBps,
-    labels
+    labels,
+    {firstYearMonths:12}  // H139: IST-Seite des SOLL-Vergleichs = Intervall der Engine (volles erstes Jahr)
   );
   projection.recurringNetCashflowRappen=currentRecurringNetCashflowRappen(result);
   projection.capitalNetCashflowRappen=currentCapitalNetCashflowRappen(result);
@@ -203,11 +201,7 @@ function buildCurrentBaselineProjection(result,preferredYears,preferredLabels){
     ? appCurrency() : sameCcy(appCurrency(),cashflowSummaryCurrency());
   return projection;
 }
-// A-9 (H-283): Steuerbasis der Pfadsimulation sichtbar machen. Erfolgsquoten,
-// Deckungsgrad, Faecher und Verzehr verstehen sich bei einem Mandat mit Steuersitz
-// nach der modellierten Vermoegenssteuer (A-4); der Text kommt unveraendert vom
-// Server (monte_carlo.model_basis.tax_disclosure) und steht beim Faecher und bei
-// der Zielerreichung. Ohne Steuervertrag bleibt die Anzeige leer und unsichtbar.
+// A-9 (H-283): Steuerbasis der Pfadsimulation (Server-Text model_basis.tax_disclosure) beim Faecher und bei der Zielerreichung; ohne Steuervertrag unsichtbar.
 function projectionTaxDisclosureText(result){
   var basis=result&&result.monte_carlo&&result.monte_carlo.model_basis;
   return basis&&typeof basis.tax_disclosure==='string'?basis.tax_disclosure.trim():'';
