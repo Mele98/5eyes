@@ -32055,7 +32055,7 @@
                 "type": "null"
               }
             ],
-            "description": "'depotcheck_bewertung', 'depot_snapshot' oder 'kein_bestand_bestaetigt'.",
+            "description": "'depotcheck_bewertung', 'depot_snapshot' oder 'kein_depot_erfasst'.",
             "title": "Quelle"
           },
           "reason_code": {
@@ -32082,7 +32082,7 @@
             "title": "Recommendation Run Id"
           },
           "status": {
-            "description": "'bewerteter_bestand' (Umschlag gegen das bewertete Depot), 'erstumsetzung' (kein bestehender Bestand bestätigt) oder 'nicht_ausweisbar' (kein vollständig bewertetes Depot: keine Zahl, Finalisierung gesperrt).",
+            "description": "'bewerteter_bestand' (Umschlag gegen das bewertete Depot), 'erstumsetzung' (Neugeld: kein Bestand und kein Depot erfasst) oder 'nicht_ausweisbar' (kein vollständig bewertetes Depot: keine Zahl, Finalisierung gesperrt).",
             "title": "Status",
             "type": "string"
           },

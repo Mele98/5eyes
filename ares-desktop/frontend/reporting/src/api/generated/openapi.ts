@@ -17460,7 +17460,7 @@ export interface components {
             nicht_bewertet?: boolean;
             /**
              * Quelle
-             * @description 'depotcheck_bewertung', 'depot_snapshot' oder 'kein_bestand_bestaetigt'.
+             * @description 'depotcheck_bewertung', 'depot_snapshot' oder 'kein_depot_erfasst'.
              */
             quelle?: string | null;
             /**
@@ -17472,7 +17472,7 @@ export interface components {
             recommendation_run_id?: string | null;
             /**
              * Status
-             * @description 'bewerteter_bestand' (Umschlag gegen das bewertete Depot), 'erstumsetzung' (kein bestehender Bestand bestätigt) oder 'nicht_ausweisbar' (kein vollständig bewertetes Depot: keine Zahl, Finalisierung gesperrt).
+             * @description 'bewerteter_bestand' (Umschlag gegen das bewertete Depot), 'erstumsetzung' (Neugeld: kein Bestand und kein Depot erfasst) oder 'nicht_ausweisbar' (kein vollständig bewertetes Depot: keine Zahl, Finalisierung gesperrt).
              */
             status: string;
             /** Stichtag */
