@@ -231,6 +231,12 @@ def test_run_ab_backtest_returns_full_diff_structure(session_factory):
     assert "delta_expected_volatility_bps" in rmd
     assert "delta_sharpe_ratio_x100" in rmd
     assert "delta_expected_ter_bps" in rmd
+    # R-00c: der Vergleich bindet keine Produktauswahl -- keine TER, nie 0 als Ersatz.
+    assert rmd["delta_expected_ter_bps"] is None
+    for view in (result["policy_a"], result["policy_b"]):
+        assert view["expected_ter_bps"] is None
+        assert view["ter_status"] == "not_bound"
+        assert view["ter_reason"] == "keine Produktauswahl gebunden"
 
     # Stress-Diff: 5 Szenarien
     assert len(result["stress_diff"]) == 5

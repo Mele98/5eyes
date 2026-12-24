@@ -19,6 +19,8 @@ from __future__ import annotations
 
 from typing import Mapping
 
+from core.fee_agreement import TER_NOT_BOUND_REASON  # R-00c: TER nie 0 als Ersatz
+
 from sqlalchemy.orm import Session
 
 from models.allocation import (
@@ -98,7 +100,11 @@ def _evaluate_policy(
         "expected_return_bps": int(metrics.get("expected_return_bps", 0) or 0),
         "expected_return_gross_bps": int(metrics.get("expected_return_gross_bps", 0) or 0),
         "expected_volatility_bps": int(metrics.get("expected_volatility_bps", 0) or 0),
-        "expected_ter_bps": int(metrics.get("expected_ter_bps", 0) or 0),
+        # R-00c: der Vergleich bindet keine Produktauswahl (products=None) --
+        # keine TER, nie 0 als Ersatz.
+        "expected_ter_bps": None,
+        "ter_status": "not_bound",
+        "ter_reason": TER_NOT_BOUND_REASON,
         "sharpe_ratio_x100": int(metrics.get("sharpe_ratio_x100", 0) or 0),
         "risk_free_bps": int(metrics.get("risk_free_bps", 0) or 0),
         "stress_scenarios": compute_stress_for_weights(targets),
@@ -154,9 +160,18 @@ def _risk_metrics_diff(a: dict, b: dict) -> dict[str, int]:
     return {
         "delta_expected_return_bps": int(b["expected_return_bps"]) - int(a["expected_return_bps"]),
         "delta_expected_volatility_bps": int(b["expected_volatility_bps"]) - int(a["expected_volatility_bps"]),
-        "delta_expected_ter_bps": int(b["expected_ter_bps"]) - int(a["expected_ter_bps"]),
+        "delta_expected_ter_bps": (
+            None if a.get("expected_ter_bps") is None or b.get("expected_ter_bps") is None
+            else int(b["expected_ter_bps"]) - int(a["expected_ter_bps"])
+        ),
         "delta_sharpe_ratio_x100": int(b["sharpe_ratio_x100"]) - int(a["sharpe_ratio_x100"]),
     }
+
+
+SCENARIO_COMPARISON_RETURN_BASIS = "expected_cma_returns"
+SCENARIO_COMPARISON_LABEL = (
+    "Szenariovergleich (Erwartungswerte) – erwartete Renditen, keine historische Wertentwicklung"
+)
 
 
 def run_ab_backtest(
@@ -197,8 +212,8 @@ def run_ab_backtest(
     )
     if cma is None:
         raise ValueError(
-            "Keine aktive Capital-Market-Assumption gefunden — A/B-Backtest "
-            "benötigt eine CMA für die Risk-Metriken."
+            "Keine aktive Kapitalmarktannahme gefunden — der Szenariovergleich "
+            "(Erwartungswerte) benötigt sie für die Risikokennzahlen."
         )
 
     view_a = _evaluate_policy(db, policy_a, score_bucket, cma)
@@ -209,7 +224,7 @@ def run_ab_backtest(
         warnings.append(
             f"Unterschiedliche House-Matrix-Profile (A: {view_a['profile_name']}, "
             f"B: {view_b['profile_name']}) — Score-Bucket {score_bucket} wird "
-            f"in beiden Policies abgedeckt, aber das Profil-Konzept ist nicht "
+            f"in beiden Strategiemodellen abgedeckt, aber das Profil-Konzept ist nicht "
             f"identisch."
         )
 
@@ -224,9 +239,15 @@ def run_ab_backtest(
         "risk_metrics_diff": _risk_metrics_diff(view_a, view_b),
         "stress_diff": _stress_diff(view_a["stress_scenarios"], view_b["stress_scenarios"]),
         "warnings": warnings,
+        # H-294 (D8): auch Export/JSON nennen die Basis -- erwartete Renditen,
+        # keine historische Wertentwicklung.
+        "return_basis": SCENARIO_COMPARISON_RETURN_BASIS,
+        "label": SCENARIO_COMPARISON_LABEL,
         "note": (
             "Reiner House-Matrix-Pfad — Tilts, Goals und Reserve-Logik werden "
-            "bewusst nicht angewandt, damit der Diff den Policy-Effekt isoliert. "
-            "Beide Policies werden gegen die aktuelle CMA gemessen."
+            # H-187: Kundentext (erscheint im Advisory-Report, sobald eine Firma ihr
+            # Strategiemodell aendert, z. B. die Gebuehrenvereinbarung erfasst).
+            "bewusst nicht angewandt, damit der Unterschied der Strategiemodelle "
+            "sichtbar bleibt. Beide Strategiemodelle werden gegen die aktuelle CMA gemessen."
         ),
     }
