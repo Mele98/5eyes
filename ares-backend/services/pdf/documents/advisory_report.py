@@ -25,7 +25,7 @@ from core.customer_terms import (
 from core.fee_agreement import FORECAST_FEE_SCOPE_NOTE, STRESS_FEE_SCOPE_NOTE, TER_NOT_BOUND_LABEL, TER_NOT_BOUND_REASON
 from core.goal_metric_contract import (
     GOAL_SHORTFALL_LABEL, GOAL_STATUS_LEGACY, GOAL_WEIGHTED_SUCCESS_LABEL, GOAL_WEIGHTED_SUCCESS_NOTE,
-    PLAN_SOLVENCY_LABEL, PLAN_SOLVENCY_NOTE, goal_shortfall_cell_text, goal_status_display, goal_status_fields,
+    PLAN_SOLVENCY_LABEL, PLAN_SOLVENCY_NOTE, goal_shortfall_cell_parts, goal_shortfall_cell_text, goal_status_display, goal_status_fields,
 )
 import logging
 import time
@@ -1813,7 +1813,7 @@ def _goals_table(
             _format_swiss_date(_safe_string(g.get("target_date"))) or "—",
             _nobreak(format_chf_rappen(g.get("target_amount_rappen"), currency=currency)),
             status_fields["status_label"],
-            _nobreak(goal_shortfall_cell_text(g.get("goal_shortfall"), _shortfall_amount)),
+            _shortfall_cell(g.get("goal_shortfall")),
             _nobreak(prob),
         ])
 
@@ -1855,6 +1855,12 @@ def _goals_table(
 
 _NBSP = "\u00a0"
 
+
+
+def _shortfall_cell(entry) -> str:
+    """H-310c (7.1): Betrag ungebrochen, «(Summe)» beim Zahlungsstrom darf umbrechen."""
+    main, suffix = goal_shortfall_cell_parts(entry, _shortfall_amount)
+    return _nobreak(main) + (f" {suffix}" if suffix else "")
 
 
 def _nobreak(text: str) -> str:

@@ -143,6 +143,26 @@ def canonical_success_by_goal(achievability: Iterable[Mapping] | None) -> dict[s
     return out
 
 
+def canonical_shortfall_by_goal(achievability: Iterable[Mapping] | None) -> dict[str, dict]:
+    """H-310c (7.5): goal_id -> Fehlbetrag P25 der Optimierer-Zeile (dieselben
+    Pfade wie ``canonical_success_by_goal``). Nur Zeilen, die den Fehlbetrag
+    mitfuehren (Altbestand: kein Eintrag)."""
+    from services.optimizer.goal_attribution import is_individual_goal_row, split_goal_achievability
+
+    rows, _plan = split_goal_achievability(achievability or [])
+    out: dict[str, dict] = {}
+    for row in rows:
+        if not is_individual_goal_row(row) or "shortfall_p25_rappen" not in row:
+            continue
+        goal_id = str(row.get("goal_id") or "")
+        if goal_id:
+            out[goal_id] = {
+                "shortfall_p25_rappen": row.get("shortfall_p25_rappen"),
+                "shortfall_reference_rappen": row.get("shortfall_reference_rappen"),
+            }
+    return out
+
+
 def report_goal_weight(weight_bps) -> float:
     """Zielgewicht wie im Bericht (AR-2): ``Goal.weight_bps`` roh, <= 0 -> 1."""
     try:
@@ -188,6 +208,7 @@ __all__ = [
     "summary_is_not_evaluated",
     "SUCCESS_SOURCE_OPTIMIZER",
     "SUCCESS_SOURCE_SIMULATION",
+    "canonical_shortfall_by_goal",
     "canonical_success_by_goal",
     "goal_items_weighted_success_bps",
     "report_goal_weight",

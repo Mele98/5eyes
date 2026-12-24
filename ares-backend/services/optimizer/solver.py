@@ -1245,6 +1245,16 @@ def build_optimizer_context(
             is_retired_series=is_retired_series,
         )
         context_cashflows = [int(value) - tax for value, tax in zip(context_cashflows, reserve_tax)]
+    # H-310c (6.3): Mandatskosten auf dem Reservekonto (Kostenausweis-Basis =
+    # ganzes Beratungsvermoegen): Satz x Kontostand zu Jahresbeginn, wie die
+    # Steuer oben als Abfluss zulasten des investierten Pfads.
+    cost_rate = _validated_cost_rate(annual_cost_rate)
+    if cost_rate and any(reserve_balance_series_rappen or ()):
+        balance = [max(0, int(v)) for v in reserve_balance_series_rappen]
+        context_cashflows = [
+            int(value) - (int(round(balance[t] * cost_rate)) if t < len(balance) else 0)
+            for t, value in enumerate(context_cashflows)
+        ]
     context = OptimizerContext(
         cma_id=cma_id_for_cache,
         seed=int(seed),
@@ -1305,7 +1315,7 @@ def build_optimizer_context(
         reserve_balance_series_rappen=tuple(
             int(v) for v in (reserve_balance_series_rappen or ())
         ),
-        annual_cost_rate=_validated_cost_rate(annual_cost_rate),
+        annual_cost_rate=cost_rate,
     )
     # GOAL-REACHABILITY-SCREEN-001: einmal je Context, nur Offenlegung auf
     # einem eigenen Screening-Wuerfel (GOAL-SCREEN-HOLDOUT-LEAKAGE-001) und

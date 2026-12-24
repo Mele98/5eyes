@@ -141,6 +141,7 @@ from services.goal_success_status import (
     NOT_EVALUATED_DUE_AFTER_PATH_END,
     SUCCESS_SOURCE_OPTIMIZER,
     SUCCESS_SOURCE_SIMULATION,
+    canonical_shortfall_by_goal,
     canonical_success_by_goal,
     not_evaluated_note,
     summary_is_not_evaluated,
@@ -764,6 +765,7 @@ def _merge_goal_analysis_with_monte_carlo(
         if item.get("goal_id")
     }
     canonical = canonical_success_by_goal(achievability)
+    canonical_shortfall = canonical_shortfall_by_goal(achievability)  # H-310c (7.5)
     merged = []
     for item in goal_analysis:
         summary = summaries.get(item.get("goal_id"))
@@ -809,8 +811,37 @@ def _merge_goal_analysis_with_monte_carlo(
                 "success_probability_pct": pct,
                 "success_probability_source": source,
             })
+        row.update(_shortfall_of_probability_source(row, summary, source if probability is not None else None,
+                                                    canonical_shortfall.get(str(item.get("goal_id") or ""))))
         merged.append(row)
     return apply_m3_goal_status(merged, achievability)
+
+
+def _shortfall_of_probability_source(row: dict, summary: dict | None, source: str | None,
+                                     optimizer_shortfall: dict | None) -> dict:
+    """H-310c (7.5): Fehlbetrag P25 aus DERSELBEN Auswertung wie die gezeigte
+    Erfolgswahrscheinlichkeit (``shortfall_p25_rappen``; der Snapshot friert
+    genau diesen Wert ein). Optimierer-Quelle: Wert der Optimierer-Zeile
+    (gleiche Pfade, Gewichte, Scope; ohne Betragsziel ``None`` = nicht
+    bewertet); Simulationsquelle: Wert der Simulation. Ohne Quelle (nicht
+    bewertet, Altbestand ohne Optimierer-Fehlbetrag): kein Wert."""
+    if source == SUCCESS_SOURCE_OPTIMIZER and optimizer_shortfall is not None:
+        value = optimizer_shortfall.get("shortfall_p25_rappen")
+        return {
+            "shortfall_p25_rappen": value,
+            "shortfall_reference_rappen": optimizer_shortfall.get("shortfall_reference_rappen"),
+            "shortfall_source": SUCCESS_SOURCE_OPTIMIZER,
+            "shortfall_not_evaluated_reason": None if value is not None else "no_amount_target",
+        }
+    if source is None or source == SUCCESS_SOURCE_OPTIMIZER:
+        return {"shortfall_p25_rappen": None, "shortfall_reference_rappen": None, "shortfall_source": None,
+                "shortfall_not_evaluated_reason": None}
+    return {
+        "shortfall_p25_rappen": row.get("pessimistic_shortfall_rappen"),
+        "shortfall_reference_rappen": (summary or {}).get("shortfall_reference_rappen"),
+        "shortfall_source": source,
+        "shortfall_not_evaluated_reason": None,
+    }
 
 
 def apply_m3_goal_status(goal_analysis: list[dict], achievability: list[dict] | None) -> list[dict]:

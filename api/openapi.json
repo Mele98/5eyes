@@ -11764,6 +11764,17 @@
             "title": "Goal Id",
             "type": "string"
           },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
           "metric_id": {
             "title": "Metric Id",
             "type": "string"
@@ -11783,6 +11794,28 @@
             ],
             "title": "Not Evaluated Reason"
           },
+          "reference_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Kind"
+          },
+          "reference_rappen": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Rappen"
+          },
           "shortfall_p25_rappen": {
             "anyOf": [
               {
@@ -11797,6 +11830,28 @@
           "snapshot_version": {
             "title": "Snapshot Version",
             "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "success_probability_ppm": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Success Probability Ppm"
           },
           "target_value_mode": {
             "title": "Target Value Mode",

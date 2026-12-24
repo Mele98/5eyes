@@ -511,6 +511,12 @@ export interface GoalShortfall {
   target_value_mode: string;
   cost_basis: Record<string, unknown>;
   snapshot_version: string;
+  /** H-310c: Quelle der Auswertung, Bindung und Bezugsgroesse. */
+  label?: string | null;
+  source?: string | null;
+  success_probability_ppm?: number | null;
+  reference_kind?: string | null;
+  reference_rappen?: number | null;
 }
 
 export type FailureEventKind = 'liquiditaetsengpass' | 'zielschwelle' | 'renditeziel';

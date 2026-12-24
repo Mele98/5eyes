@@ -32,7 +32,11 @@ import logging
 
 from core.evidence import SCHEME_V1_ASCII_STR_DEFAULT, evidence_hash
 from models.allocation import TargetAllocation
-from core.goal_metric_contract import goal_shortfall_entries
+from core.goal_metric_contract import (
+    goal_shortfall_bound_to,
+    goal_shortfall_entries,
+    goal_shortfall_snapshot_matches_simulation,
+)
 from services.goal_analysis_snapshot import (
     CONSTRAINTS_KEY,
     GOAL_SHORTFALL_CONSTRAINTS_KEY,
@@ -549,25 +553,61 @@ def bound_shadow_optimization_json(allocation) -> str | None:
     return _bound_raw(allocation, "shadow_optimization_json", SHADOW_CONSTRAINTS_KEY, "Shadow-Container")
 
 
-def bound_goal_shortfall_snapshot(allocation) -> dict[str, dict]:
+def bound_goal_shortfall_snapshot(allocation, monte_carlo: dict | None = None) -> dict[str, dict]:
     """R-00d (H-307 Q4): goal_id -> Fehlbetrag aus dem gespeicherten Snapshot.
 
     Nur ein gebundener Snapshot (Context-Hash + Ergebnis-Hash) zaehlt; ein
     Snapshot ohne Referenz ist keine Quelle (anders als Altbestand der
-    Zielanalyse). Leer -> kein Kanal weist einen Fehlbetrag aus."""
+    Zielanalyse). Leer -> kein Kanal weist einen Fehlbetrag aus.
+
+    H-310c (7.3): mit ``monte_carlo`` (Simulation des Lesezeitpunkts) muessen
+    Seed, Pfadzahl und Kostenbasis passen; ein Eintrag aus der Optimierer-
+    Auswertung muss zur gespeicherten Erfolgswahrscheinlichkeit gehoeren.
+    Abweichung -> «nicht verfügbar» (Eintrag fehlt) und eine Warnung im Log."""
     constraints = _stored_constraints(allocation) if allocation is not None else None
     if constraints is None or constraints.get(GOAL_SHORTFALL_CONSTRAINTS_KEY) is None:
         return {}
-    return goal_shortfall_entries(
-        _bound_raw(allocation, "goal_shortfall_snapshot_json", GOAL_SHORTFALL_CONSTRAINTS_KEY, "Fehlbetrags-Snapshot"))
+    raw = _bound_raw(allocation, "goal_shortfall_snapshot_json", GOAL_SHORTFALL_CONSTRAINTS_KEY, "Fehlbetrags-Snapshot")
+    if raw is not None and not goal_shortfall_snapshot_matches_simulation(raw, monte_carlo):
+        _analysis_logger.warning(
+            "Fehlbetrags-Snapshot der Allokation %s passt nicht zur Simulation (Seed/Pfade/Kostenbasis): "
+            "nicht verfuegbar", getattr(allocation, "id", "?"))
+        return {}
+    entries = goal_shortfall_entries(raw)
+    if not any(entry.get("source") == "optimizer" for entry in entries.values()):
+        return entries
+    from services.goal_success_status import canonical_success_by_goal
+
+    try:
+        stored_rows = json.loads(bound_goal_achievability_json(allocation) or "[]")
+    except (TypeError, ValueError):
+        stored_rows = []
+    canonical = canonical_success_by_goal(stored_rows if isinstance(stored_rows, list) else [])
+    bound = {}
+    for goal_id, entry in entries.items():
+        if entry.get("source") == "optimizer" and not goal_shortfall_bound_to(
+                entry, source="optimizer", probability=canonical.get(goal_id)):
+            _analysis_logger.warning("Fehlbetrag %s passt nicht zur gespeicherten Zielanalyse: nicht verfuegbar", goal_id)
+            continue
+        bound[goal_id] = entry
+    return bound
 
 
-def apply_goal_shortfall_snapshot(goal_analysis: list[dict], allocation) -> list[dict]:
+def apply_goal_shortfall_snapshot(goal_analysis: list[dict], allocation, monte_carlo: dict | None = None) -> list[dict]:
     """App-Zeilen: Fehlbetrag aus dem gespeicherten Snapshot statt aus der
     Simulation des Lesezeitpunkts (``goal_shortfall``; fehlt der Snapshot fuer
-    ein Ziel: None = in diesem Kanal nicht verfuegbar, nie 0)."""
-    entries = bound_goal_shortfall_snapshot(allocation)
-    return [{**row, "goal_shortfall": entries.get(str(row.get("goal_id") or ""))} for row in goal_analysis]
+    ein Ziel: None = in diesem Kanal nicht verfuegbar, nie 0). H-310c: nur,
+    wenn der Eintrag zur gezeigten Erfolgswahrscheinlichkeit derselben Zeile
+    gehoert (Quelle und Wert)."""
+    entries = bound_goal_shortfall_snapshot(allocation, monte_carlo)
+    out = []
+    for row in goal_analysis:
+        entry = entries.get(str(row.get("goal_id") or ""))
+        if entry is not None and not goal_shortfall_bound_to(
+                entry, source=row.get("success_probability_source"), probability=row.get("success_probability")):
+            entry = None
+        out.append({**row, "goal_shortfall": entry})
+    return out
 
 
 def current_goal_shortfall_rows(current_goal_analysis: list[dict]) -> list[dict]:

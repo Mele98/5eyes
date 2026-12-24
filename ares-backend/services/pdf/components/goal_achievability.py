@@ -139,6 +139,12 @@ _AMPEL_BG_COLOR = "#e2e8f0"  # neutral hellgrau (tailwind slate-200)
 _AMPEL_BORDER_COLOR = "#cbd5e1"  # slate-300
 
 
+def _label_style(base):
+    from reportlab.lib.styles import ParagraphStyle
+
+    return ParagraphStyle("GoalAchievabilityLabel", parent=base, textColor=COLOR_TEXT, fontSize=FONT_SIZE_TABLE)
+
+
 def _probability_bar_drawing(probability: float | None, color_hex: str | None) -> Drawing:
     """Sprint C1 (2026-06-07): visueller Ampel-Balken fuer eine Wahrscheinlichkeit.
 
@@ -292,7 +298,8 @@ def make_goal_achievability_table(achievability: Iterable[Mapping]) -> Table:
             status = _status_cell(fields)
             cell_style = make_paragraph_styles().get("small_muted") or make_paragraph_styles().get("body")
             rows.append([
-                Paragraph(_esc(label), cell_style),
+                # H-310c: Zielname in Textfarbe (grau wirkte deaktiviert).
+                Paragraph(_esc(label), _label_style(cell_style)),
                 _esc(typ),
                 _esc(hardness),
                 prob_bar,

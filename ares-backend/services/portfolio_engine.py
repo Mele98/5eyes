@@ -2992,7 +2992,7 @@ from services.portfolio_engine_reserve import (  # noqa: F401,E402
 from services.reserve_funding_ledger import compile_goal_set_funding, compile_reserve_funding_ledger_for_inputs  # noqa: E402
 from services.reserve_funding_ledger_snapshot import ledger_reference, ledger_snapshot_columns, replay_reserve_funding_ledger  # noqa: E402
 from services.reporting_model_basis_replay import replay_reporting_model_basis, reporting_replay_warnings  # noqa: E402
-from core.fee_agreement import forecast_annual_cost_rate, forecast_cost_basis  # noqa: E402  R-00c (H-307 Q2): Kostenbasis der Prognose
+from core.fee_agreement import forecast_annual_cost_rate, forecast_cost_basis, stored_forecast_cost_basis  # noqa: E402  R-00c (H-307 Q2) / H-310c
 from services.reserve_split_snapshot import generation_reserve_ceiling_bps, generation_reserve_split, replay_allocation_reserve_split  # noqa: E402
 
 
@@ -4275,7 +4275,7 @@ def generate_target_allocation(
     # Soll-Allokation (dieselben kanonischen Zeilen wie der Lesepfad).
     db.flush()
     display_achievability = _stored_goal_achievability(target_allocation, log_invalid=False)
-    goal_analysis = apply_goal_shortfall_snapshot(apply_m3_goal_status(goal_analysis, display_achievability), target_allocation)  # R-00d: Fehlbetrag aus dem Snapshot
+    goal_analysis = apply_goal_shortfall_snapshot(apply_m3_goal_status(goal_analysis, display_achievability), target_allocation, monte_carlo)  # R-00d / H-310c
 
     current_amounts = advisory_summary.amounts_rappen
     bucket_response = _build_bucket_response(
@@ -5992,7 +5992,7 @@ def build_target_payload_from_allocation(
         sub_allocations,
         cma,
     )
-    cost_basis = (_stored_constraints or {}).get("mandate_cost_basis") or forecast_cost_basis(getattr(policy, "fee_model_json", None), mandate_vat_setting(db, mandate))  # R-00c: gespeichert, sonst live
+    cost_basis = stored_forecast_cost_basis(_stored_constraints)  # H-310c (6.5): gespeichert, Altlauf brutto -- nie die heutige Policy
     wealth_tax_contract = report_wealth_tax_contract(mandate, target_replaced_tax_series_rappen=rebuild_effective_tax_projection, current_replaced_tax_series_rappen=_project_estimated_wealth_tax_cashflow(  # A-4
         mandate, _tax_removal_wealth_basis_rappen(advisory_wealth_rappen, total_wealth_rappen), len(cashflow_projection_series_rappen), start_year=cashflow_totals["year"], inflation_series_bps=cf_inflation_series_bps, fx_source=fx_source, target_currency=target_currency))
     simulation, goal_scope_projection = build_deterministic_projection(  # A-8: Hauptpfad = Plan-Scope + Steuer
@@ -6073,7 +6073,7 @@ def build_target_payload_from_allocation(
         monte_carlo,
         summaries_key="current_goal_summaries",
     )
-    goal_analysis = apply_goal_shortfall_snapshot(_merge_goal_analysis_with_monte_carlo(goal_analysis, monte_carlo, achievability=_stored_goal_achievability(allocation, log_invalid=False)), allocation)  # R-00d
+    goal_analysis = apply_goal_shortfall_snapshot(_merge_goal_analysis_with_monte_carlo(goal_analysis, monte_carlo, achievability=_stored_goal_achievability(allocation, log_invalid=False)), allocation, monte_carlo)  # R-00d / H-310c
     current_amounts = advisory_summary.amounts_rappen
     label_map = {
         "equities": ("Aktien", targets["equities"], minimums["equities"], maximums["equities"]),

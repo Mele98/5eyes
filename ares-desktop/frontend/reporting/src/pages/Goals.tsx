@@ -173,7 +173,9 @@ function shortfallText(entry: GoalEntry['goal_shortfall']): string {
   if (entry.evaluation_status !== 'evaluated' || entry.shortfall_p25_rappen == null || !entry.currency) {
     return 'nicht bewertet';
   }
-  return formatChfRappen(entry.shortfall_p25_rappen, { currency: entry.currency });
+  const amount = formatChfRappen(entry.shortfall_p25_rappen, { currency: entry.currency });
+  // H-310c (7.1): Zahlungsstrom = Summe aller fehlenden Zahlungen (wie core/goal_metric_contract).
+  return entry.reference_kind === 'payment_stream_total_nominal' ? `${amount} (Summe)` : amount;
 }
 
 // ---------------------------------------------------------------------------

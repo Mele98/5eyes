@@ -139,6 +139,10 @@ from services.risk_matrix import (
 optimizer_wallclock = time.perf_counter
 
 
+class NoRunContextError(RuntimeError):
+    """H-310c (6.6): Lauf ohne Optimierer-Kontext -- keine Ersatzbewertung."""
+
+
 def _assessment_score_x10(assessment) -> int:
     """0-100 Score-Wert aus Assessment, konsistent zu _risk_score_bucket-Logik."""
     from services.risk_assessment_semantics import (
@@ -1229,10 +1233,7 @@ def _build_shadow_comparison_with_evaluations(
         from services.optimizer.constraints import (
             bucket_risky_fractions_from_building_blocks,
         )
-        from services.optimizer.solver import (
-            build_optimizer_context,
-            evaluate_weights,
-        )
+        from services.optimizer.solver import evaluate_weights
     except ImportError as exc:
         logger.warning(
             "Shadow-comparison: optimizer module not importable (%s); "
@@ -1255,30 +1256,12 @@ def _build_shadow_comparison_with_evaluations(
             logger.warning("Shadow-comparison: risky-fraction extraction failed: %s", exc)
             rf_per_bucket = None
 
-    score_x10 = _assessment_score_x10(assessment)
-    horizon = max(10, int(len(cashflow_projection_series_rappen) or 10))
-
     try:
         context = getattr(optimizer_result, "context", None)
         if context is None:
-            context = build_optimizer_context(
-                cma=cma,
-                goals=list(goals),
-                house_matrix_row=house_matrix_row,
-                score_x10=score_x10,
-                advisory_wealth_rappen=advisory_wealth_rappen,
-                cashflow_series_rappen=cashflow_projection_series_rappen,
-                horizon_years=horizon,
-                n_paths=_OPTIMIZER_N_PATHS_DEFAULT,
-                # N-858-13 (bewusst): seed 0 ist der Fallback-Marker "kein
-                # Seed" (Optimizer-Fallbacks, SAA-RESAMPLED-STABILITY-001);
-                # dann gilt der Inhalts-Seed. Ein echter Inhalts-Seed 0 hat
-                # die Wahrscheinlichkeit 2^-63 (deterministic_seed, 63 bit).
-                seed=int(optimizer_result.seed or 0) or None,
-                inflation_series_bps=inflation_series_bps,
-                risky_fraction_per_bucket=rf_per_bucket,
-                max_risky_fraction_bps=int(house_matrix_row.max_risky_fraction_bps),
-            )
+            # H-310c (6.6): ohne den Kontext des Laufs (Kostensatz, Reservekonto,
+            # Steuer) keine Ersatzbewertung -- nichts bewerten statt brutto.
+            raise NoRunContextError("optimizer_result.context fehlt")
         active_evaluation = evaluate_weights(context, active_weights_bps)
         # Shadow-Weights nur bewerten wenn der Solver konvergiert ist;
         # sonst sind die Solver-Weights die House-Matrix-Mid und Vergleich
@@ -1457,7 +1440,6 @@ def _build_optimizer_explainability(
             _annualized_twr_bps_per_path,
             _simulate_context_scope_wealth,
             _weights_bps_to_array,
-            build_optimizer_context,
         )
     except ImportError as exc:
         logger.warning(
@@ -1476,30 +1458,12 @@ def _build_optimizer_explainability(
             logger.warning("Explainability: risky-fraction extraction failed: %s", exc)
             rf_per_bucket = None
 
-    score_x10 = _assessment_score_x10(assessment)
-    horizon = max(10, int(len(cashflow_projection_series_rappen) or 10))
-
     try:
         context = getattr(optimizer_result, "context", None)
         if context is None:
-            context = build_optimizer_context(
-                cma=cma,
-                goals=list(goals),
-                house_matrix_row=house_matrix_row,
-                score_x10=score_x10,
-                advisory_wealth_rappen=advisory_wealth_rappen,
-                cashflow_series_rappen=cashflow_projection_series_rappen,
-                horizon_years=horizon,
-                n_paths=_OPTIMIZER_N_PATHS_DEFAULT,
-                # N-858-13 (bewusst): seed 0 ist der Fallback-Marker "kein
-                # Seed" (Optimizer-Fallbacks, SAA-RESAMPLED-STABILITY-001);
-                # dann gilt der Inhalts-Seed. Ein echter Inhalts-Seed 0 hat
-                # die Wahrscheinlichkeit 2^-63 (deterministic_seed, 63 bit).
-                seed=int(optimizer_result.seed or 0) or None,
-                inflation_series_bps=inflation_series_bps,
-                risky_fraction_per_bucket=rf_per_bucket,
-                max_risky_fraction_bps=int(house_matrix_row.max_risky_fraction_bps),
-            )
+            # H-310c (6.6): ohne den Kontext des Laufs (Kostensatz, Reservekonto,
+            # Steuer) keine Ersatzbewertung -- nichts bewerten statt brutto.
+            raise NoRunContextError("optimizer_result.context fehlt")
     except ParameterSetMissing:
         raise  # N-925R-05: fehlender Parametersatz ist nie ein 'Nebenbefund'
     except Exception as exc:  # noqa: BLE001 - never crash allocation flow
