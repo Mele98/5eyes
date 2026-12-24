@@ -77,22 +77,23 @@ def _mandate(client=None, **values):
 # ---------------------------------------------------------------- 1, 3, 4, 5
 
 def test_80_year_old_gets_more_than_five_years():
-    """Alt: 1946 + 83 = 2029 -> 3 Jahre ab 2026. BFS bedingt auf Alter 80:
-    Median-Restlebenserwartung 9 Jahre -> 2035."""
+    """Alt: 1946 + 83 = 2029 -> 3 Jahre ab 2026. BFS 2025 bedingt auf Alter 80:
+    Median-Restlebenserwartung 10 Jahre -> 2036 (H-310; Naeherung 2035)."""
     with bound_valuation_date(date(2026, 1, 1)):
         year = life_expectancy_year_for(client=_client(date_of_birth="1946-03-20", salutation="Herr"))
     assert year - 2026 > 5
-    assert year == 2035
+    assert year == 2036
 
 
 @pytest.mark.parametrize(
     ("dob", "salutation", "expected"),
     [
-        ("1998-09-12", "Herr", 2082),  # Owner-Fall: 28-jaehriger Herr (alt 2081)
-        ("1996-06-01", "Herr", 2080),  # 30 M (alt 2079)
-        ("1976-06-01", "Frau", 2064),  # 50 F (alt 2061)
-        ("1961-06-01", "Herr", 2046),  # 65 M (alt 2044)
-        ("1936-06-01", "Frau", 2031),  # 90 F (alt 2021 -- in der Vergangenheit)
+        # H-310 (BFS 2025); in Klammern flach / Naeherung 2020-2022
+        ("1998-09-12", "Herr", 2084),  # Owner-Fall: 28-jaehriger Herr (2081 / 2082)
+        ("1996-06-01", "Herr", 2082),  # 30 M (2079 / 2080)
+        ("1976-06-01", "Frau", 2066),  # 50 F (2061 / 2064)
+        ("1961-06-01", "Herr", 2048),  # 65 M (2044 / 2046)
+        ("1936-06-01", "Frau", 2031),  # 90 F (2021 in der Vergangenheit / 2031)
     ],
 )
 def test_bfs_conditional_year_by_age(dob, salutation, expected):
@@ -101,8 +102,9 @@ def test_bfs_conditional_year_by_age(dob, salutation, expected):
 
 
 def test_couple_uses_last_survivor_median():
-    """Codex-Auflage #1135: Mann 66 (Median 2046), Frau 71 (Median 2044).
-    Letzter Ueberlebender unter Unabhaengigkeit: 2049, nicht max = 2046."""
+    """Codex-Auflage #1135: Mann 66 (Median 2047), Frau 71 (Median 2045).
+    Letzter Ueberlebender unter Unabhaengigkeit: 2050, nicht max = 2047
+    (H-310, BFS 2025; Naeherung 2046/2044/2049)."""
     client = _client(
         date_of_birth="1960-03-20", salutation="Herr",
         partner_date_of_birth="1955-04-10", partner_salutation="Frau",
@@ -110,8 +112,8 @@ def test_couple_uses_last_survivor_median():
     with bound_valuation_date(date(2026, 1, 1)):
         man = life_expectancy_year_for(client=_client(date_of_birth="1960-03-20", salutation="Herr"))
         woman = life_expectancy_year_for(client=_client(date_of_birth="1955-04-10", salutation="Frau"))
-        assert (man, woman) == (2046, 2044)
-        assert life_expectancy_year_for(client=client) == 2049 > max(man, woman)
+        assert (man, woman) == (2047, 2045)
+        assert life_expectancy_year_for(client=client) == 2050 > max(man, woman)
 
 
 def test_floor_at_least_one_year_beyond_table_end():
@@ -273,10 +275,10 @@ def test_versioned_horizon_dataset_names_method_and_longer_quantile():
             mandate=_mandate(_client(date_of_birth="1998-09-12", salutation="Herr"),
                              life_expectancy_year=2095))
     assert single["version"] and single["reference_year"] == 2026
-    assert single["source"] == "BFS-2020-2022-Period"
+    assert single["source"] == "BFS-Sterbetafel-2025-Periode.v1"
     assert (single["method"], single["quantile"], single["couple"]) == ("median_longer_living_person", 0.5, False)
-    assert single["year"] == 2082 and single["longevity_year_p80"] == 2090
-    assert "Periodentafel" in single["text"] and "2090" in single["text"]
+    assert single["year"] == 2084 and single["longevity_year_p80"] == 2091  # H-310 (Naeherung 2082/2090)
+    assert "Periodentafel" in single["text"] and "2091" in single["text"]
     # Alter 90, Paar (Codex-Auflage #1135): Median UND P80 des letzten
     # Ueberlebenden (vorher Median = laenger lebende Person = 2031).
     assert couple["couple"] is True and couple["year"] == 2033
@@ -285,5 +287,5 @@ def test_versioned_horizon_dataset_names_method_and_longer_quantile():
     assert couple["label"] == "Lebenserwartung Haushalt (letzter Überlebender, Median) Ende 2033"
     assert "F₁(t)·F₂(t)" in couple["text"] and "Unabhängigkeit" in couple["text"]
     assert "(80-%-Quantil, letzter Überlebender): Ende 2036" in couple["text"]
-    assert single["label"] == "Ende 2082 (Lebenserwartung BFS-Sterbetafel)"
+    assert single["label"] == "Ende 2084 (Lebenserwartung BFS-Sterbetafel)"
     assert override["override"] is True and override["year"] == 2095 and override["method"] == "override"

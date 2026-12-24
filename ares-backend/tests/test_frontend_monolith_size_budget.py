@@ -430,6 +430,8 @@ ares-main-12.js gemessen gesenkt auf 16224/893789.
 Merge #1152 (R-00c) in 3c: ares-main-12.js gemessen gesenkt auf 16221/893730.
 Codex-Auflage #1135 (Paar = letzter Ueberlebender, auf 3c @05b2874d): Label/Tooltip
 vom Server, Kommentare gekuerzt; ares-main-12.js gemessen gesenkt auf 16221/893724.
+H-310 «bfs» (BFS-Sterbetafel 2025): Mortalitaets-Hinweis ohne alte Periode, Monolith
+gemessen gesenkt auf 3672/337992.
 """
 from __future__ import annotations
 
@@ -440,7 +442,7 @@ MONOLITH = REPO_ROOT / "ares-desktop" / "frontend" / "ares.html"
 
 MONOLITH_MAX_LINES = 3672
 TOLERANCE_LINES = 0
-MONOLITH_MAX_BYTES = 337999
+MONOLITH_MAX_BYTES = 337992
 TOLERANCE_BYTES = 0
 
 # Ausgelagerte Teile: Dateiname -> (max. Zeilen, max. Bytes LF-normalisiert).

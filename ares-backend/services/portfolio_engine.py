@@ -1583,6 +1583,7 @@ from services.portfolio_engine_mc_simulation import (  # noqa: F401,E402
     _max_drawdown_bps,
     _monte_carlo_goal_summary,
     _monte_carlo_seed,
+    mortality_table_snapshot_fields,  # H-310: Tafelversion im Snapshot-Hash
     _monte_carlo_simulations,
     _percentile,
     _rebalance_bucket_values_to_targets,
@@ -2633,6 +2634,7 @@ def _projection_context_snapshot(
             "retirement_year": int(getattr(mandate, "retirement_year", 0) or 0),
             "life_expectancy_year": int(getattr(mandate, "life_expectancy_year", 0) or 0),
             **retirement_phase_snapshot_fields(mandate),  # DYNAMIC-RETIREMENT-PHASE-001
+            **mortality_table_snapshot_fields(mandate),  # H-310: BFS-Tafelversion, nur mit Tafelbezug
         },
     }
 

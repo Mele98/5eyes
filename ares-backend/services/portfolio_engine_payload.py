@@ -485,11 +485,11 @@ def _expected_death_year_offset_from_mandate(mandate, run_context=None) -> int |
 
     - Priorität 1: life_expectancy_year (manuell gepflegt im Mandate)
     - Priorität 2: BFS-Default basierend auf client_birth_year + client_sex
-                   (median life expectancy aus BFS_2020_2022) -- NUR fuer
+                   (median life expectancy aus BFS_PERIOD_TABLE) -- NUR fuer
                    CH-Mandate (siehe Jurisdiktions-Gate im Modul).
     - Sonst None (kein Cutoff)
 
-    Bugfix 2026-08-07 (CEO/CFO/CIO-Audit): BFS_2020_2022 ist eine Schweizer
+    Bugfix 2026-08-07 (CEO/CFO/CIO-Audit): BFS_PERIOD_TABLE ist eine Schweizer
     Sterbetafel. Fuer ein DE/AT-Mandat (mandate.jurisdiction != CH) haette
     sie das Sterbealter systematisch falsch geschaetzt und damit das
     Verzehr-/Depletion-Risiko in der Monte-Carlo-Simulation verzerrt. "Kein
