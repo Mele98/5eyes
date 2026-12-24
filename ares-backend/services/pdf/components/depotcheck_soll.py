@@ -280,6 +280,29 @@ def make_ist_bucket_table(buckets: Mapping[str, Mapping[str, object]], base_curr
     return _styled_table(rows, fractions, right_from=1)
 
 
+def fixed_reserve_notes(buckets: Mapping[str, Mapping[str, object]], base_currency: str) -> list[str]:
+    """H-310b: Punktband als Frankenbetrag sichtbar -- verlangt/gehalten in der
+    Mandatswaehrung, geprueft mit Toleranz +/- 1 (core.band_rule). Die Prozente
+    der Tabelle sind gerundete Quoten; der Status folgt dem Betrag."""
+    notes = []
+    for bucket in BUCKET_ORDER:
+        item = buckets.get(bucket) or {}
+        reserve = item.get("band_fixed_reserve_rappen")
+        if not item.get("band_fixed_label") or reserve is None or item.get("in_band") is None:
+            continue
+        held = int(item.get("ist_rappen") or 0)
+        gap = held - int(reserve)
+        status = "im Band" if item.get("in_band") else "ausserhalb"
+        notes.append(
+            f"{asset_class_label(bucket)}: {item['band_fixed_label']} (Reservebetrag der Strategie) "
+            f"{_format_amount(int(reserve), base_currency)}, gehalten {_format_amount(held, base_currency)}, "
+            f"Differenz {'+' if gap > 0 else '−' if gap < 0 else ''}{_format_amount(abs(gap), base_currency)} "
+            f"– {status}. Geprüft wird der Betrag (Toleranz ± {base_currency or 'CHF'} 1); "
+            "die Prozentangaben sind gerundete Quoten."
+        )
+    return notes
+
+
 def make_ist_position_table(positions: list[dict], base_currency: str) -> Table:
     """H-306 AUD-DC-02: die grössten Positionen des heutigen Depots (Gewicht am
     Depotwert). Titel ausserhalb der Empfehlung ohne belegte TER: «nicht belegt»."""
@@ -374,7 +397,11 @@ def make_risk_kpis(profile: str | None, metrics: Mapping[str, object]) -> Table:
     return table
 
 
-def make_diversification_heatmap(hhi: Mapping[str, int]) -> Table:
+def make_diversification_heatmap(hhi: Mapping[str, int], *, assigned: Mapping[str, int] | None = None,
+                                 coverage_bps: Mapping[str, int] | None = None) -> Table:
+    """HHI je Dimension. H-310b A2: mit unvollstaendiger Zuordnung ist der Wert
+    die konservative Rechnung («nicht zugeordnet» als ein Block, Stufe daraus);
+    darunter der Wert nur ueber den zugeordneten Teil mit seiner Abdeckung."""
     labels = (
         ("country", "Länder"),
         ("sector", "Sektoren"),
@@ -386,12 +413,22 @@ def make_diversification_heatmap(hhi: Mapping[str, int]) -> Table:
     for column_index, (key, label) in enumerate(labels):
         value = int(hhi.get(key, 0) or 0)
         level, color = _hhi_level(value)
+        covered = (coverage_bps or {}).get(key)
+        coverage_line = ""
+        if covered is not None and int(covered) < 10000:
+            coverage_line = (
+                f'<br/><font name="{FONT_DEFAULT}" size="7" color="#64748b">'
+                + _esc(f"Abdeckung {format_bps_as_pct(int(covered), decimals=1)}; Wert konservativ "
+                       f"(«nicht zugeordnet» als ein Block). Nur zugeordneter Teil: "
+                       f"{int((assigned or {}).get(key) or 0)}")
+                + '</font>'
+            )
         cells.append(Paragraph(
             f'<font name="{FONT_BOLD}" size="7.5" color="#64748b">{_esc(label.upper())}</font>'
             f'<br/><font name="{FONT_BOLD}" size="12" color="#0f172a">'
             f'{_esc(str(value) if value else "-")}</font>'
             f'<br/><font name="{FONT_DEFAULT}" size="7.5" color="#334155">'
-            f'{_esc(level)}</font>',
+            f'{_esc(level)}</font>' + coverage_line,
             _cell_style(),
         ))
         colors_by_column.append(("LINEBELOW", (column_index, 0), (column_index, 0), 3, color))

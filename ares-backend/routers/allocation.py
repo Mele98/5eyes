@@ -145,7 +145,9 @@ from services.advisory_report_cache import (
     cached_compute_advisory_report,
     invalidate_mandate as invalidate_advisory_cache,
 )
+from core.customer_terms import sector_labels
 from services.depot_check import (
+    wealth_basis_breakdown,
     ExternalHoldingsWriteError,
     compute_depot_check,
     external_holdings_overview,
@@ -1592,6 +1594,12 @@ def get_depot_check(
     result["house_matrix_benchmark"] = resolve_depotcheck_benchmark(
         db, mandate,
     ).public()
+    # H-310b (Pruefer B 5.6): die App liest diese LIVE-Antwort -- deutsche
+    # Sektornamen wie in der gespeicherten Antwort und im PDF.
+    result["sector_labels"] = sector_labels(
+        result.get("sector_exposure_bps"), result.get("soll_sector_exposure_bps"))
+    # H-310b A2: Ueberleitung je Vermoegensposition (nur Antwort).
+    result["vermoegensbasis_aufschluesselung"] = wealth_basis_breakdown(db, mandate, result)
     return result
 
 
@@ -2587,7 +2595,10 @@ def _stored_depot_check_or_http(db: Session, mandate: Mandate, analysis_snapshot
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except DepotSnapshotIntegrityError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    return _withhold_bound_stress(public_depot_check_payload(analysis))
+    payload = public_depot_check_payload(analysis)
+    # H-310b A2: Ueberleitung je Vermoegensposition (nur Antwort, nicht im gebundenen Ergebnis).
+    payload["vermoegensbasis_aufschluesselung"] = wealth_basis_breakdown(db, mandate, payload)
+    return _withhold_bound_stress(payload)
 
 
 def _withhold_bound_stress(payload: dict) -> dict:

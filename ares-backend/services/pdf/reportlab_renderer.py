@@ -12,6 +12,7 @@ from reportlab.lib.units import mm
 from reportlab.pdfgen.canvas import Canvas
 from reportlab.platypus import SimpleDocTemplate
 
+from core.customer_terms import draft_headline
 from services.pdf.base import (
     AnlagestrategieData,
     PDFContext,
@@ -25,6 +26,10 @@ from services.pdf.styles import (
     MARGIN_TOP,
     PAGE_SIZE,
 )
+
+
+#: H-310b: Platz fuer die Entwurfszeile oberhalb des Inhalts.
+DRAFT_HEADLINE_RESERVE = 6 * mm
 
 
 class ReportLabRenderer:
@@ -149,10 +154,14 @@ class ReportLabRenderer:
         # KN3-B E2E3-04: Firma im Titel, der Berater bleibt Autor.
         metadata_brand = ctx.advisor_org or ""
         doc_title = " - ".join(part for part in (metadata_brand, title, ctx.mandate_name) if part)
+        # H-310b (Pruefer B, Layout): die Entwurfszeile (footer._draw_vorvertrag_mark,
+        # Grundlinie 8 mm unter dem Seitenrand) liegt UEBER dem Banner, nie darauf --
+        # mit Entwurfszeile beginnt der Inhalt unterhalb von ihr.
+        headline = draft_headline(getattr(ctx, "watermark_mode", None), getattr(ctx, "view_reason", None))
         doc = SimpleDocTemplate(
             buffer,
             pagesize=PAGE_SIZE,
-            topMargin=MARGIN_TOP,
+            topMargin=MARGIN_TOP + (DRAFT_HEADLINE_RESERVE if headline else 0),
             bottomMargin=MARGIN_BOTTOM + 12 * mm,  # extra Platz fuer Footer
             leftMargin=MARGIN_LEFT,
             rightMargin=MARGIN_RIGHT,

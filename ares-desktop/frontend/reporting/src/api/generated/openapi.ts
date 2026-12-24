@@ -12196,6 +12196,8 @@ export interface components {
             current_weight_bps: number;
             /** Delta Weight Bps */
             delta_weight_bps: number;
+            /** Fixed Reserve Rappen */
+            fixed_reserve_rappen?: number | null;
             /** Rebalance Amount Rappen */
             rebalance_amount_rappen: number;
             /** Target Market Value Rappen */
@@ -13327,6 +13329,8 @@ export interface components {
             position_count: number;
             /** Recommendation Run Id */
             recommendation_run_id: string;
+            /** Saldo */
+            saldo?: Record<string, unknown> | null;
             /** Snapshot Sha256 */
             snapshot_sha256: string;
             /** Trades */
@@ -17433,30 +17437,42 @@ export interface components {
         };
         /**
          * TransactionCostBasisResponse
-         * @description H-306 AUD-DC-05: Herkunft der Transaktionskosten-Basis.
+         * @description H-306 AUD-DC-05 / H-310b A1: Herkunft der Transaktionskosten-Basis.
          */
         TransactionCostBasisResponse: {
             /** Gehandeltes Volumen Rappen */
             gehandeltes_volumen_rappen?: number | null;
             /**
+             * Grund
+             * @description Grund bei 'nicht_ausweisbar': 'keine_bewertung', 'bestand_nicht_erfasst', 'teilbewertet' oder 'anderer_lauf'.
+             */
+            grund?: string | null;
+            /**
+             * Inputs Hash
+             * @description SHA-256 über Lauf, Ziel-/Bestandspaare, Depotwert und Stichtag der Bewertung.
+             */
+            inputs_hash?: string | null;
+            /**
              * Nicht Bewertet
-             * @description True: mindestens ein Titel ohne Bewertung (konservativ volles Zielvolumen) bzw. kein Bestand bewertet.
+             * @description True bei 'nicht_ausweisbar'.
              * @default false
              */
             nicht_bewertet?: boolean;
             /**
              * Quelle
-             * @description 'depotcheck_bewertung' oder 'depot_snapshot'.
+             * @description 'depotcheck_bewertung', 'depot_snapshot' oder 'kein_bestand_bestaetigt'.
              */
             quelle?: string | null;
             /**
              * Reason Code
-             * @description 'turnover_basis_not_valued', wenn kein bewerteter Bestand übergeben wurde.
+             * @description 'turnover_basis_not_valued' bei 'nicht_ausweisbar'.
              */
             reason_code?: string | null;
+            /** Recommendation Run Id */
+            recommendation_run_id?: string | null;
             /**
              * Status
-             * @description 'bewerteter_bestand' (Umschlag gegen das bewertete Depot) oder 'zielbetraege_geschaetzt'.
+             * @description 'bewerteter_bestand' (Umschlag gegen das bewertete Depot), 'erstumsetzung' (kein bestehender Bestand bestätigt) oder 'nicht_ausweisbar' (kein vollständig bewertetes Depot: keine Zahl, Finalisierung gesperrt).
              */
             status: string;
             /** Stichtag */

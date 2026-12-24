@@ -8,9 +8,12 @@ erfasstem Bestand". Koordinator-Entscheid 23.12.: der Kostenausweis bewertet
 keinen Bestand mehr; die Umschlagsbasis uebergibt der Aufrufer mit Bewertung
 (Depotcheck ``umschlagsbasis``: Summe |Ziel - Bestand| + Verkauf aller uebrigen
 bewerteten Titel; nicht uebernommene Bestaende sperren den Depot-Snapshot).
-Ohne uebergebene Basis: Schaetzung auf den Zielbetraegen mit ehrlichem Text
-und Reason-Code. Die Durchstiche der Bewertung stehen in
-tests/test_h306_dc_rechnung.py.
+H-310b A1 (Koordinator-Entscheid 24.12.): ohne bewertete Basis KEINE Zahl --
+die Schaetzung auf den Zielbetraegen war bei Fremdtitel-Depots bis -49 % zu
+tief. Typisiert «Transaktionskosten nicht ausweisbar – Depot zuerst bewerten
+(Depotcheck)», Finalisierung gesperrt; «Erstumsetzung» nur mit bestaetigtem
+Neugeld. Die Durchstiche der Bewertung stehen in tests/test_h306_dc_rechnung.py
+und tests/test_h310b_depotcheck.py.
 """
 from __future__ import annotations
 
@@ -52,18 +55,25 @@ def _basis(amount, *, unvalued=False):
             "stichtag": "2026-12-20", "nicht_bewertet": unvalued}
 
 
-def test_without_basis_the_targets_are_an_honest_estimate():
+def test_without_basis_there_is_no_transaction_figure():
     result = calculate_cost_disclosure(advisory_wealth_rappen=10_000_000, positions=_POSITIONS, fee_model=None)
-    item = _item(result)
-    assert item["basis_rappen"] == 10_000_000
-    assert item["amount_rappen"] == 15_000
-    assert item["label"] == "Transaktionskosten Erstumsetzung"
-    assert item["basis_label"] == "Empfohlenes Produktvolumen (Zielbeträge, Bestand nicht bewertet)"
-    assert result["transaction_cost_basis"]["status"] == "zielbetraege_geschaetzt"
+    assert _item(result) is None
+    assert result["transaction_cost_basis"]["status"] == "nicht_ausweisbar"
     assert result["transaction_cost_basis"]["reason_code"] == "turnover_basis_not_valued"
-    assert any(w.startswith("Transaktionskosten auf Basis der Zielbeträge geschätzt – Bestand nicht bewertet.")
+    assert any(w.startswith("Transaktionskosten nicht ausweisbar – Depot zuerst bewerten (Depotcheck).")
                for w in result["warnings"])
-    assert not any("gegenüber" in w for w in result["warnings"])
+    assert not any("Zielbeträge geschätzt" in w for w in result["warnings"])
+
+
+def test_confirmed_new_money_is_the_initial_implementation():
+    result = calculate_cost_disclosure(
+        advisory_wealth_rappen=10_000_000, positions=_POSITIONS, fee_model=None,
+        turnover_basis={"status": "erstumsetzung", "quelle": "kein_depot_erfasst"})
+    item = _item(result)
+    assert (item["basis_rappen"], item["amount_rappen"]) == (10_000_000, 15_000)
+    assert item["label"] == "Transaktionskosten Erstumsetzung"
+    assert result["transaction_cost_basis"]["status"] == "erstumsetzung"
+    assert result["transaction_cost_basis"]["gehandeltes_volumen_rappen"] == 10_000_000
 
 
 def test_with_valued_basis_only_the_turnover_is_charged():
@@ -77,8 +87,9 @@ def test_with_valued_basis_only_the_turnover_is_charged():
     assert item["basis_label"] == (
         "Gehandeltes Volumen (Käufe und Verkäufe gegenüber dem bewerteten Depot, Stand 2026-12-20)")
     assert result["transaction_cost_basis"] == {
-        "status": "bewerteter_bestand", "reason_code": None, "gehandeltes_volumen_rappen": 2_000_000,
-        "quelle": "depot_snapshot", "stichtag": "2026-12-20", "nicht_bewertet": False}
+        "status": "bewerteter_bestand", "reason_code": None, "grund": None, "gehandeltes_volumen_rappen": 2_000_000,
+        "quelle": "depot_snapshot", "stichtag": "2026-12-20", "inputs_hash": None,
+        "recommendation_run_id": None, "nicht_bewertet": False}
     # Produktkosten (TER) bleiben auf dem ganzen Volumen.
     assert _item(result, "product_ter")["basis_rappen"] == 10_000_000
 
@@ -90,11 +101,12 @@ def test_valued_basis_zero_has_no_transaction_item():
     assert any("kein Umschlag" in w for w in result["warnings"])
 
 
-def test_unvalued_titles_are_named():
+def test_partially_valued_depot_has_no_figure_and_names_the_reason():
     result = calculate_cost_disclosure(
         advisory_wealth_rappen=10_000_000, positions=_POSITIONS, fee_model=None,
         turnover_basis=_basis(12_000_000, unvalued=True))
-    assert _item(result)["basis_rappen"] == 12_000_000
+    assert _item(result) is None
+    assert result["transaction_cost_basis"]["grund"] == "teilbewertet"
     assert any("Nicht jeder Titel des Depots ist bewertet" in w for w in result["warnings"])
 
 
@@ -104,7 +116,8 @@ def test_unvalued_titles_are_named():
 def test_unusable_basis_is_no_basis_never_zero(bad):
     result = calculate_cost_disclosure(
         advisory_wealth_rappen=10_000_000, positions=_POSITIONS, fee_model=None, turnover_basis=bad)
-    assert _item(result)["basis_rappen"] == 10_000_000
+    assert _item(result) is None
+    assert result["transaction_cost_basis"]["status"] == "nicht_ausweisbar"
     assert result["transaction_cost_basis"]["reason_code"] == "turnover_basis_not_valued"
 
 
@@ -151,8 +164,7 @@ def test_build_for_run_does_not_treat_the_stored_holding_value_as_valuation(db_s
     s.add_all(holdings)
     s.flush()
     result = build_cost_disclosure_for_run(s, mandate, run)
-    item = _item(result)
-    assert item["basis_rappen"] == 10_000_000, result  # Zielbetraege, nicht 2'000'000 aus market_value
+    assert _item(result) is None, result  # weder Zielbetraege noch 2'000'000 aus market_value
     assert result["transaction_cost_basis"]["reason_code"] == "turnover_basis_not_valued"
     passed = build_cost_disclosure_for_run(s, mandate, run, turnover_basis=_basis(2_000_000))
     assert _item(passed)["basis_rappen"] == 2_000_000

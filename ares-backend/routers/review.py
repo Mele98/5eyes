@@ -5655,8 +5655,10 @@ def finalize_recommendation(
     # die Finalisierung fror ihn trotzdem ein. Jetzt fail-closed, ohne
     # Override (Dok. 10 L1); die Sperre wird im Audit-Log festgehalten.
     from services.cost_disclosure import (
+        TURNOVER_NOT_VALUED_TEXT,
         freeze_cost_disclosure_for_run,
         retrocession_finalization_block,
+        transaction_costs_disclosable,
     )
 
     retro_block = retrocession_finalization_block(db, mandate, run)
@@ -5758,8 +5760,24 @@ def finalize_recommendation(
     # (`evidence_frozen=False`) -- die Finalisierung daran scheitern zu
     # lassen waere eine Blockade, die dieser Befund nicht verlangt.
     run.cost_disclosure_snapshot_json = freeze_cost_disclosure_for_run(
-        db, mandate, run
+        db, mandate, run, confirm_no_existing_holdings=confirm_no_existing_holdings,
     )
+    # H-310b A1: ohne bewertete Umschlagsbasis keine Zahl im Nachweis -- und
+    # keine Finalisierung (fail-closed, Audit wie H7).
+    _frozen_costs = json.loads(run.cost_disclosure_snapshot_json or "{}").get("payload")
+    if _frozen_costs is not None and not transaction_costs_disclosable(_frozen_costs):
+        _basis = _frozen_costs.get("transaction_cost_basis") or {}
+        db.rollback()
+        restore_tenant_after_rollback(db, set_tenant_context)
+        log(db, user_id=current_user.id, user_name=current_user.full_name,
+            table_name="recommendation_runs", record_id=run_id, action="UPDATE",
+            field_name="finalization_blocked",
+            new_value=json.dumps({"reason_code": ReasonCode.TURNOVER_BASIS_NOT_VALUED.value,
+                                  "grund": _basis.get("grund")}, sort_keys=True),
+            mandate_id=mandate_id, ip_address=_extract_client_ip(request))
+        db.commit()
+        raise DomainError(ReasonCode.TURNOVER_BASIS_NOT_VALUED, TURNOVER_NOT_VALUED_TEXT,
+                          http_status=409, extra={"grund": _basis.get("grund")})
     # CCX-P1 (Vertrag 2026-11-13 §4): der Beratungsentscheid wird hier genau
     # einmal als unveraenderlicher Envelope versiegelt (Manifest, Bindungen,
     # Snapshot-Fence). Scheitert das Siegel, scheitert die Finalisierung --

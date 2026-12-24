@@ -51,7 +51,11 @@ from models.users import User
 from models.allocation import OptimizerPolicy
 from models.wealth import Cashflow, WealthInflow, WealthPosition
 from services.fx_basis import FxBasisError, compute_wealth_totals, load_fx_basis, strict_model_fx_source
-from services.product_exposures import UNASSIGNED_EXPOSURE_KEY  # H-306 AUD-DC-01
+from services.product_exposures import (  # H-306 AUD-DC-01 / H-310b A2
+    EXPOSURE_STATEMENT_MIN_COVERAGE_BPS,
+    UNASSIGNED_EXPOSURE_KEY,
+    coverage_too_low_note,
+)
 from services.portfolio_engine_mc_simulation import _simulation_horizon_derivation  # K-41
 # A-7 Auflage (Codex H-291, #1050): Bewertungsbasis eines Ausgabenziels mit
 # Bezug Gesamtvermoegen -- dieselbe Regel wie die Zielzeile der Simulation.
@@ -2845,6 +2849,12 @@ def _default_analyse_branchen(items: list[dict[str, Any]]) -> str:
             "Die Sektor-Struktur kann nicht beurteilt werden, solange "
             "keine Produkt-Sektor-Exposures gepflegt sind."
         )
+    # H-310b A2: unter der Abdeckungsschwelle keine Ueber-/Untergewichtsaussage
+    # (dieselbe Regel wie die Depotcheck-Hinweise), mit Grund.
+    unassigned = sum(int(it.get("ist_bps") or 0) for it in items if it["label"] == UNASSIGNED_EXPOSURE_KEY)
+    coverage = max(0, 10000 - unassigned)
+    if coverage < EXPOSURE_STATEMENT_MIN_COVERAGE_BPS:
+        return coverage_too_low_note("Sektoren der Aktien", coverage)
     # H-306 AUD-DC-01: «nicht zugeordnet» ist kein Sektor und keine Abweichung.
     drift_sorted = sorted((it for it in items if it["label"] != UNASSIGNED_EXPOSURE_KEY),
                           key=lambda it: -abs(it["drift_bps"])) or [{"label": "", "drift_bps": 0}]

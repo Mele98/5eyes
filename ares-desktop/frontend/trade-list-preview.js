@@ -108,6 +108,18 @@ async function confirmNoExistingHoldingsForTradeList(){
   await openTradeList(true);
 }
 
+// H-310b: Saldo der Liste; ausgeglichen nur zusammen mit den Zeilen unter
+// der Anzeigeschwelle (je Position mit Betrag, aus der Server-Antwort).
+function tradeListSaldoNote(saldo){
+  if(!saldo||!saldo.saldo_rappen)return '';
+  var below=(saldo.unter_schwelle||[]).map(function(i){return escapeHtml(i.product_name||'')+' '+escapeHtml(formatRappen(i.rebalance_amount_rappen));}).join(', ');
+  return '<div role="note" id="m-tl-saldo" style="margin-top:8px;font-size:12px;color:var(--n6);line-height:1.5">'
+    +'Saldo der aufgeführten Umschichtungen: '+escapeHtml(formatRappen(saldo.saldo_rappen))+'. '
+    +(below?'Nicht aufgeführt, weil unter der Anzeigeschwelle von '+escapeHtml(formatRappen(saldo.schwelle_rappen))+': '+below+'. ':'')
+    +(saldo.rest_rappen?'Verbleibender Rest: '+escapeHtml(formatRappen(saldo.rest_rappen))+'.':'Zusammen ist die Umschichtung ausgeglichen.')
+    +'</div>';
+}
+
 function renderTradeListPreview(body,preview){
   var trades=Array.isArray(preview&&preview.trades)?preview.trades:[];
   var totalBuy=0,totalSell=0;
@@ -169,6 +181,7 @@ function renderTradeListPreview(body,preview){
     +(hasExternal?'<div role="note" style="margin-top:8px;font-size:12px;color:var(--n6);line-height:1.5">'
       +'Titel ausserhalb der Empfehlung: «Verkauf prüfen» ist ein Vorschlag. Verkaufen oder halten entscheidet der Kunde; '
       +'es wird nichts automatisch verkauft. Ihr Wert zählt zum erfassten Depot (IST), ihr SOLL ist 0.</div>':'')
+    +tradeListSaldoNote(preview&&preview.saldo)
     +'<div style="margin-top:8px">'+tradeListGuideButton('Titel ausserhalb der Empfehlung bearbeiten','openExternalHoldingsEditor()')+'</div>'
     +'<div id="m-tl-handoff"></div>';
 }

@@ -64,14 +64,16 @@ def in_band(current_bps, min_bps, max_bps):
     return None if status == BAND_UNKNOWN else status == BAND_IN
 
 
-# H-306 rest2 Punkt 2: Punktband (min == max > 0). Entsteht fachlich gewollt,
-# wenn die Liquiditaet genau die zwingende Zielreserve ist (Reserve auf dem
-# SAA-Ceiling, auf das investierbare Vermoegen normiert; Beispiel: Hausband
-# 0-2 % des Beratungsvermoegens, Reserve CHF 54'000 = 2.64 % von I). Das Band
-# bleibt eine echte Grenze; der gemessene Depotanteil wird aber auf ganze
-# Basispunkte gerundet und die Zielquote aufgerundet normiert -- eine Abweichung
-# bis zur halben Anzeigestelle (0.05 %) ist Rundung, nicht «ausserhalb».
-FIXED_BAND_ROUNDING_TOLERANCE_BPS = 5
+# H-306 rest2 Punkt 2 / H-310b: Punktband (min == max > 0). Entsteht fachlich
+# gewollt, wenn die Liquiditaet genau die zwingende Zielreserve ist (Reserve auf
+# dem SAA-Ceiling, auf das investierbare Vermoegen normiert; Beispiel: Reserve
+# CHF 54'202.80 = 2.64 % von I). Die Reserve ist ein FRANKENBETRAG: verglichen
+# wird die IST-Liquiditaet in CHF mit der verlangten Reserve in CHF, Toleranz
+# +/- CHF 1 (Rappenrundung der Bewertung). Ein Vergleich der Depotquote mit der
+# Zielquote haengt am Nenner (Depotwert statt investierbares Vermoegen) und
+# braucht eine Toleranz -- beides entfaellt (H-310b, Pruefer B 5.5).
+FIXED_BAND_ROUNDING_TOLERANCE_BPS = 0
+FIXED_RESERVE_TOLERANCE_RAPPEN = 100
 FIXED_LIQUIDITY_RESERVE_LABEL = "fixe Liquiditätsreserve"
 FIXED_BAND_LABEL = "fix"
 
@@ -82,12 +84,28 @@ def is_fixed_band(min_bps, max_bps) -> bool:
     return low is not None and high is not None and low == high and low > 0
 
 
-def in_band_measured(current_bps, min_bps, max_bps):
-    """``in_band`` fuer einen gemessenen Bestand: beim Punktband zaehlt eine
-    Rundungsdifferenz bis ``FIXED_BAND_ROUNDING_TOLERANCE_BPS`` als im Band."""
-    current = _as_int(current_bps)
-    if current is not None and is_fixed_band(min_bps, max_bps):
-        return abs(current - int(min_bps)) <= FIXED_BAND_ROUNDING_TOLERANCE_BPS
+def fixed_reserve_breach_rappen(current_rappen, reserve_rappen):
+    """Abstand der IST-Liquiditaet zur verlangten Reserve in Rappen (0 = innerhalb
+    +/- ``FIXED_RESERVE_TOLERANCE_RAPPEN``), ``None`` = nicht bewertbar."""
+    current, reserve = _as_int(current_rappen), _as_int(reserve_rappen)
+    if current is None or reserve is None or reserve < 0:
+        return None
+    gap = abs(current - reserve)
+    return 0 if gap <= FIXED_RESERVE_TOLERANCE_RAPPEN else gap
+
+
+def fixed_reserve_in_band(current_rappen, reserve_rappen):
+    """EINE Regel fuer Depotcheck, Live-Rebalancing, Bericht und App: haelt das
+    Depot die verlangte Reserve (CHF, +/- CHF 1)? ``None`` = nicht bewertbar."""
+    breach = fixed_reserve_breach_rappen(current_rappen, reserve_rappen)
+    return None if breach is None else breach == 0
+
+
+def in_band_measured(current_bps, min_bps, max_bps, *, current_rappen=None, reserve_rappen=None):
+    """``in_band`` fuer einen gemessenen Bestand; beim Punktband entscheidet der
+    Frankenbetrag (``fixed_reserve_in_band``), ohne Betrag strikt in bps."""
+    if is_fixed_band(min_bps, max_bps) and current_rappen is not None and reserve_rappen is not None:
+        return fixed_reserve_in_band(current_rappen, reserve_rappen)
     return in_band(current_bps, min_bps, max_bps)
 
 

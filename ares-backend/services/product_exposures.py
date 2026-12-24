@@ -405,6 +405,19 @@ def currency_exposure_with_source(
 #: H-306 AUD-DC-01: Gewicht ohne Exposure-Daten (z.B. Titel ausserhalb der
 #: Empfehlung ohne Laender-/Sektorangabe). Eigener Schluessel, nie wegnormiert.
 UNASSIGNED_EXPOSURE_KEY = "nicht zugeordnet"
+#: H-310b A2: unter dieser Abdeckung (zugeordneter Anteil, bps) gibt es je
+#: Dimension keine Ueber-/Untergewichtsaussage -- der nicht zugeordnete Teil
+#: koennte jede Abweichung erklaeren oder aufheben.
+EXPOSURE_STATEMENT_MIN_COVERAGE_BPS = 8000
+
+
+def coverage_too_low_note(dimension_label: str, coverage_bps: int) -> str:
+    """Kundentext, wenn die Abdeckung fuer eine Gewichtsaussage nicht reicht."""
+    return (
+        f"{dimension_label}: keine Aussage zu Über- oder Untergewichten – nur "
+        f"{coverage_bps / 100:.1f} % zugeordnet (mindestens "
+        f"{EXPOSURE_STATEMENT_MIN_COVERAGE_BPS / 100:.0f} % nötig)."
+    )
 
 
 def aggregate_exposures(

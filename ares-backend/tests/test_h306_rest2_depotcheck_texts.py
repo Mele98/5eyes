@@ -1,7 +1,9 @@
 """H-306 rest2 Punkte 2-5 (Depotcheck/Kundentexte), CIO-Massstab.
 
 2. Liquiditaets-Punktband (fixe Zielreserve, z. B. 2.64 % - 2.64 %): benannt als
-   «fixe Liquiditätsreserve» und Rundungsdifferenz nicht «ausserhalb».
+   «fixe Liquiditätsreserve». H-310b (Koordinator 24.12., 5-bp-Toleranz
+   REJECTED): geprueft wird der Reservebetrag in CHF (+/- CHF 1), nicht die
+   gerundete Quote.
 3. Fremdmarke der Sektorklassifikation nie in Produkt-/Kundentexten.
 4. Kein «10 %»-Default der Kapitalbezugssteuer mehr behauptet (H301-01).
 5. Sektornamen der Produktdaten deutsch, unbekannte Schluessel sichtbar.
@@ -37,10 +39,12 @@ def test_fixed_band_rule():
     from core.band_rule import in_band, in_band_measured, is_fixed_band
 
     assert is_fixed_band(264, 264) and not is_fixed_band(0, 0) and not is_fixed_band(200, 300)
-    # Rundung (bis 5 bp) ist im Band, echte Abweichung nicht.
+    # H-310b: keine bp-Toleranz mehr; mit Betrag entscheidet der Betrag.
     assert in_band_measured(264, 264, 264) is True
-    assert in_band_measured(260, 264, 264) is True and in_band_measured(269, 264, 264) is True
+    assert in_band_measured(260, 264, 264) is False and in_band_measured(269, 264, 264) is False
     assert in_band_measured(258, 264, 264) is False and in_band_measured(750, 264, 264) is False
+    assert in_band_measured(263, 264, 264, current_rappen=26_400_00, reserve_rappen=26_400_00) is True
+    assert in_band_measured(264, 264, 264, current_rappen=26_300_00, reserve_rappen=26_400_00) is False
     # Normale Baender und 0/0 unveraendert (KN3-B Nachtrag 2).
     for args in ((5, 0, 0), (0, 0, 0), (999, 1000, 2500), (2600, 1000, 2500), (None, 0, 100)):
         assert in_band_measured(*args) == in_band(*args)
@@ -56,9 +60,12 @@ def _depot_with_fixed_liquidity(s, liquidity_ist_rappen: int):
     liq = _make_product(s, asset_class="Liquidität", sub_asset_class="Geldmarktfonds",
                         country_exposure_json=json.dumps({"CH": 10000}))
     s.flush()
+    # Zielbetraege der Strategie: 97.36 % / 2.64 % von CHF 1 Mio (Reserve CHF 26'400).
     _make_rec_position(s, run_id=run.id, product_id=eq.id,
-                       current_amount_rappen=1_000_000_00 - liquidity_ist_rappen)
-    _make_rec_position(s, run_id=run.id, product_id=liq.id, current_amount_rappen=liquidity_ist_rappen)
+                       current_amount_rappen=1_000_000_00 - liquidity_ist_rappen,
+                       target_amount_rappen=973_600_00, target_weight_bps=9736)
+    _make_rec_position(s, run_id=run.id, product_id=liq.id, current_amount_rappen=liquidity_ist_rappen,
+                       target_amount_rappen=26_400_00, target_weight_bps=264)
     ta = _make_target_allocation(s, mandate_id=mandate.id, equities_bps=9736, bonds_bps=0,
                                  real_estate_bps=0, alternatives_bps=0, liquidity_bps=264)
     ta.band_liquidity_min_bps = 264
@@ -67,18 +74,30 @@ def _depot_with_fixed_liquidity(s, liquidity_ist_rappen: int):
     return mandate
 
 
-def test_depot_check_fixed_reserve_rounding_is_in_band_and_named(session_factory):  # noqa: F811
+def test_depot_check_fixed_reserve_is_checked_as_amount_and_named(session_factory):  # noqa: F811
     from services.depot_check import compute_depot_check
 
     with session_factory() as s:
-        # 26'300 von 1 Mio = 2.63 % gegen fixe 2.64 %: Rundung, nicht ausserhalb.
-        result = compute_depot_check(s, _depot_with_fixed_liquidity(s, 26_300_00))
-    liq = result["buckets"]["liquidity"]
-    assert liq["ist_bps"] == 263 and liq["band_min_bps"] == liq["band_max_bps"] == 264
+        exact = compute_depot_check(s, _depot_with_fixed_liquidity(s, 26_400_00))
+    liq = exact["buckets"]["liquidity"]
+    assert liq["band_min_bps"] == liq["band_max_bps"] == 264
+    assert liq["band_fixed_reserve_rappen"] == 26_400_00
     assert liq["in_band"] is True
     assert liq["band_fixed_label"] == "fixe Liquiditätsreserve"
-    assert result["buckets"]["equities"]["band_fixed_label"] is None
-    assert not any("Liquidität" in w and "Toleranzband" in w for w in result["warnings"])
+    assert exact["buckets"]["equities"]["band_fixed_label"] is None
+    assert not any(w.startswith("Liquidität") for w in exact["warnings"])
+
+
+def test_depot_check_fixed_reserve_rounded_quote_is_not_in_band(session_factory):  # noqa: F811
+    """26'300 = 2.63 %: frueher «Rundung, im Band»; der Betrag weicht CHF 100 ab."""
+    from services.depot_check import compute_depot_check
+
+    with session_factory() as s:
+        result = compute_depot_check(s, _depot_with_fixed_liquidity(s, 26_300_00))
+    liq = result["buckets"]["liquidity"]
+    assert liq["ist_bps"] == 263 and liq["in_band"] is False
+    (warning,) = [w for w in result["warnings"] if w.startswith("Liquidität")]
+    assert "gehalten CHF 26'300" in warning and "verlangt CHF 26'400" in warning
 
 
 def test_depot_check_fixed_reserve_real_deviation_stays_outside(session_factory):  # noqa: F811
@@ -89,7 +108,8 @@ def test_depot_check_fixed_reserve_real_deviation_stays_outside(session_factory)
     liq = result["buckets"]["liquidity"]
     assert liq["in_band"] is False
     (warning,) = [w for w in result["warnings"] if w.startswith("Liquidität")]
-    assert "fixe Liquiditätsreserve 2.6%" in warning and "2.6%-2.6%" not in warning
+    assert "fixen Liquiditätsreserve" in warning and "2.6%-2.6%" not in warning
+    assert "gehalten CHF 75'000" in warning and "verlangt CHF 26'400" in warning
 
 
 def test_pdf_drift_table_names_fixed_reserve():

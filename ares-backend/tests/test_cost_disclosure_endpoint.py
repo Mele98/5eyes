@@ -251,11 +251,15 @@ def test_endpoint_voll_befuellt_bei_recommendation_mit_ter(
     assert "default_advisory_fee_bps" in keys
     assert "custody_fee_bps" in keys
     assert "product_ter" in keys
-    assert "initial_transaction_costs" in keys
+    # H-310b A1: kein Depot erfasst und kein Neugeld bestaetigt -> keine
+    # Transaktionskosten-Zahl (nie eine Schaetzung auf den Zielbetraegen).
+    assert "initial_transaction_costs" not in keys
+    assert body["transaction_cost_basis"]["status"] == "nicht_ausweisbar"
+    assert body["transaction_cost_basis"]["reason_code"] == "turnover_basis_not_valued"
+    assert any(w.startswith("Transaktionskosten nicht ausweisbar") for w in body["warnings"])
     # Annual-Totals > 0 (25 bps + 10 bps + 50 bps TER auf 1 Mio = > 0)
     assert body["totals"]["annual_rappen"] > 0
-    # One-time-Total > 0 (12 bps Transaktion)
-    assert body["totals"]["one_time_rappen"] > 0
+    assert body["totals"]["one_time_rappen"] == 0
     # Vollstaendigkeit: alle Service-Fees + TER 100% -> is_complete=True
     assert body["is_complete"] is True
 

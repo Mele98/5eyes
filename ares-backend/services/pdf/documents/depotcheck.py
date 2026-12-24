@@ -6,6 +6,8 @@ first examines today's depot («Ihr heutiges Depot»), then lists the findings
 recorded holdings it stays the marked target-only analysis."""
 from __future__ import annotations
 
+from copy import copy
+
 from datetime import date
 
 from reportlab.lib.units import mm
@@ -21,6 +23,7 @@ from services.pdf.components.backtest_metrics import (
     make_backtest_metrics_table,
 )
 from services.pdf.components.depotcheck_soll import (
+    fixed_reserve_notes,
     format_amount_text,
     make_concentration_table,
     make_ist_bucket_table,
@@ -388,6 +391,7 @@ def _with_ist(data: DepotCheckData) -> bool:
 
 
 WEALTH_BASIS_TITLE = "Überleitung der Vermögensgrössen"
+WEALTH_BREAKDOWN_TITLE = "Überleitung je Vermögensposition"
 PROPOSAL_KICKER = "Vorschlag"
 
 
@@ -417,9 +421,24 @@ def _append_ist_part(flowables: list, ctx: PDFContext, data: DepotCheckData, adv
             ("TITEL NICHT IN DER EMPFEHLUNG", str(len(data.external_holdings))),
             ("LAUFENDE PRODUKTKOSTEN (TER)", _ist_ter_text(data)),
         ]))
+        if data.holdings_age_note:  # H-310b: Alterungshinweis bei den Stichtagen
+            flowables.append(Spacer(1, 2 * mm))
+            flowables.append(_age_note(data.holdings_age_note))
+        if data.wealth_basis_breakdown_lines:
+            # H-310b A2: Depotwert und Beratungsvermoegen je Position abgestimmt,
+            # keine Pauschalerklaerung (dieselben Zeilen wie in der App).
+            flowables.append(Spacer(1, 3 * mm))
+            flowables.append(Paragraph(
+                f'<font name="{FONT_DEFAULT}" size="9" color="#64748b"><b>{_esc(WEALTH_BREAKDOWN_TITLE)}</b><br/>'
+                + "<br/>".join(_esc(str(line)) for line in data.wealth_basis_breakdown_lines) + "</font>",
+                make_paragraph_styles()["small_muted"],
+            ))
         flowables.append(Spacer(1, 6 * mm))
         flowables.append(_section_title("Anlageklassen heute, Ziel und Abweichung"))
         flowables.append(make_ist_bucket_table(data.buckets, ccy, soll_hidden=data.soll_hidden))
+        if not data.soll_hidden:
+            for note in fixed_reserve_notes(data.buckets, ccy):  # H-310b: Punktband in CHF
+                flowables.append(_fallback(note))
         if data.soll_hidden:
             flowables.append(_fallback("Die Zielallokation ist veraltet; Ziel, Abweichung und "
                                        "Bandbreite werden erst nach der Neuberechnung gezeigt."))
@@ -431,7 +450,9 @@ def _append_ist_part(flowables: list, ctx: PDFContext, data: DepotCheckData, adv
     if data.ist_unavailable:
         flowables.append(_fallback(IST_UNAVAILABLE_NOTE))
     else:
-        flowables.append(make_diversification_heatmap(data.concentration_hhi))
+        flowables.append(make_diversification_heatmap(
+            data.concentration_hhi, assigned=data.concentration_hhi_assigned,
+            coverage_bps=data.concentration_hhi_coverage_bps))
         flowables.append(Spacer(1, 6 * mm))
         flowables.append(_section_title("Grösste Positionen im Depot"))
         flowables.append(make_ist_position_table(data.ist_top_positions, ccy))
@@ -470,11 +491,11 @@ def _append_ist_part(flowables: list, ctx: PDFContext, data: DepotCheckData, adv
         flowables.append(_fallback(data.ist_stress_note or "Historische Simulation: nicht verfügbar."))
     flowables.append(PageBreak())
 
-    _start_page(flowables, ctx, data, advisory_label, "Befund",
-                "Abweichungen des heutigen Depots von der Strategie und Hinweise zur "
-                "Datengrundlage. Alle Zahlen stehen in den Tabellen dieses Dokuments.")
     depot = [w for w in data.depot_warnings if str(w).strip()]
     other = [w for w in data.warnings if w not in depot]
+    if data.holdings_age_note:  # H-310b: Alterungshinweis auch im Befund
+        depot = [data.holdings_age_note, *depot]
+    _start_page(flowables, ctx, data, advisory_label, "Befund", _findings_intro(depot + other))
     flowables.append(_section_title("Im heutigen Depot"))
     if depot:
         flowables.extend(_warning_lines(depot))
@@ -614,9 +635,13 @@ def _start_page(
 
 
 def _section_title(text: str):
+    # H-310b (Layout): eine Zwischenueberschrift steht nie allein am Seitenende --
+    # sie bleibt beim folgenden Inhalt (Tabelle, Balken).
+    style = copy(make_paragraph_styles()["section_title"])
+    style.keepWithNext = 1
     return Paragraph(
         f'<font name="{FONT_BOLD}" color="#475569" size="9">{_esc(text).upper()}</font>',
-        make_paragraph_styles()["section_title"],
+        style,
     )
 
 
@@ -636,6 +661,26 @@ def _performance_notices(ctx, performance: dict) -> list[dict]:
         converted_currencies=performance.get("converted_currencies") or (),
         return_basis_series=performance.get("return_basis_series"),
         data_source_series=performance.get("data_source_series"),
+    )
+
+
+FINDINGS_INTRO = ("Abweichungen des heutigen Depots von der Strategie und Hinweise zur "
+                  "Datengrundlage.")
+FINDINGS_ALL_IN_TABLES = " Alle Zahlen stehen in den Tabellen dieses Dokuments."
+
+
+def _findings_intro(lines) -> str:
+    """H-310b (#1148-Auflage): «Alle Zahlen stehen in den Tabellen» nur, wenn
+    kein Hinweis eine eigene Zahl traegt -- eine Zahl im Hinweistext (Anteil,
+    Betrag, Alter) steht in keiner Tabelle."""
+    has_own_figures = any(ch.isdigit() for line in lines for ch in str(line))
+    return FINDINGS_INTRO + ("" if has_own_figures else FINDINGS_ALL_IN_TABLES)
+
+
+def _age_note(text: str):
+    return Paragraph(
+        f'<font name="{FONT_BOLD}" size="8.5" color="#7f1d1d">{_esc(text)}</font>',
+        make_paragraph_styles()["small"],
     )
 
 

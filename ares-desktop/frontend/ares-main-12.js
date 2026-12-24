@@ -36,7 +36,7 @@
     }
 }
 
-// ─── ADMIN TOOLS ──────────────────────────────────────────────────────
+// ─── ADMIN TOOLS ───
 function showAdminResult(msg, isError) {
   const el = document.getElementById('admin-result');
   if (!el) return;
@@ -3319,7 +3319,7 @@ function dcRenderBucketDrift(buckets, data, noIst){
       + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:center">' + statusBadge + '</td>'
       + '</tr>';
   });
-  var vb = data.vermoegensbasis_ueberleitung || [];
+  var vb = (data.vermoegensbasis_ueberleitung || []).concat(data.vermoegensbasis_aufschluesselung || []);
   html += '</tbody></table>' + (vb.length ? '<div id="dc-wealth-basis" style="font-size:12px;color:var(--n6);margin-top:6px">' + vb.map(escapeHtml).join('<br>') + '</div>' : '');
   document.getElementById('dc-bucket-drift').innerHTML = html;
 }

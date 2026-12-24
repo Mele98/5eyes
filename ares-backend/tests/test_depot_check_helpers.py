@@ -146,6 +146,9 @@ def test_init_result_dict_has_all_top_level_keys():
         # H-306 AUD-DC-05: Umschlagsbasis; AUD-DC-09: Hinweis bei Teilbewertung
         "umschlagsbasis",
         "ist_bewertung_hinweis",
+        # H-310b A2: HHI konservativ + nur zugeordnet + Abdeckung je Dimension
+        "concentration_hhi_zugeordnet",
+        "concentration_hhi_abdeckung_bps",
     }
     assert expected_keys == set(result.keys())
 

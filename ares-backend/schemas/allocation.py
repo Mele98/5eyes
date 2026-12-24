@@ -1719,6 +1719,8 @@ class LiveRebalancingBucketResponse(BaseModel):
     rebalance_amount_rappen: int
     breached: bool
     breach_bps: int
+    # H-310b: Punktband = verlangte Reserve in CHF-Rappen (Toleranz +/- CHF 1).
+    fixed_reserve_rappen: Optional[int] = None
 
 
 class LiveRebalancingResponse(BaseModel):

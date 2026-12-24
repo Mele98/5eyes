@@ -479,33 +479,46 @@ def test_aud_dc_05_turnover_uses_units_times_price_and_external_sales(session_fa
     assert (rep_basis["status"], rep_basis["quelle"]) == ("bewerteter_bestand", "depotcheck_bewertung")
 
 
-def test_aud_dc_05_without_valuation_the_text_claims_no_holdings_basis(session_factory):
+def test_aud_dc_05_channel_without_passed_basis_values_the_depot_itself(session_factory):
+    """H-310b A1 (Koordinator-Entscheid): ein Kanal ohne uebergebene Basis
+    (Kostenausweis-PDF/JSON, Kundeninformation) bewertet das Depot ueber den
+    Depotcheck -- dieselbe Zahl, nie die Zielbetraege als Ersatz."""
     from services.cost_disclosure import build_cost_disclosure
 
     with session_factory() as s:
         m, adv = _seed(s, HOLD_A, EXT_A)
-        targets = sum(int(pos.target_amount_rappen) for _r, pos, _p in _run_positions(s, m).values())
-        payload = build_cost_disclosure(s, m)  # Kanal ohne Bewertung
+        expected = _oracle_turnover(s, m, HOLD_A, EXT_A)
+        payload = build_cost_disclosure(s, m)  # Kanal ohne uebergebene Bewertung
     item = _transaction_item(payload)
-    assert item["basis_rappen"] == targets
-    assert "Bestand nicht bewertet" in item["basis_label"]
-    assert payload["transaction_cost_basis"]["reason_code"] == "turnover_basis_not_valued"
-    assert "Transaktionskosten auf Basis der Zielbeträge geschätzt – Bestand nicht bewertet." in " ".join(
-        payload["warnings"])
-    assert not [w for w in payload["warnings"] if "gegenüber" in w and "Bestand" in w]
+    assert item["basis_rappen"] == expected == 182_228_028
+    assert item["label"] == "Transaktionskosten Umsetzung (Umschlag)"
+    basis = payload["transaction_cost_basis"]
+    assert (basis["status"], basis["reason_code"], basis["quelle"]) == (
+        "bewerteter_bestand", None, "depotcheck_bewertung")
+    assert basis["inputs_hash"] and basis["recommendation_run_id"]
+    assert not [w for w in payload["warnings"] if "Zielbeträge" in w or "nicht ausweisbar" in w]
 
 
-def test_aud_dc_05_unvalued_title_counts_the_full_target_volume(session_factory):
+def test_aud_dc_05_unvalued_title_has_no_turnover_figure(session_factory):
+    """H-310b A1: teilbewertet -> keine Zahl (jede Ersatzzahl waere eine
+    Untergrenze ohne den Verkauf der nicht bewerteten Titel)."""
+    from services.cost_disclosure import build_cost_disclosure
     from services.depot_check import compute_depot_check
 
     with session_factory() as s:
         m, adv = _foundation(s)
         _add_holdings(s, m, {"Aktien Schweiz": 1_000_000})
         _put_external(s, m, adv, [{"label": "Titel ohne Wert", "asset_class": "Aktien", "currency": "CHF"}])
-        targets = sum(int(pos.target_amount_rappen) for _r, pos, _p in _run_positions(s, m).values())
         basis = compute_depot_check(s, m)["umschlagsbasis"]
-    assert basis["nicht_bewertet"] is True
-    assert basis["gehandeltes_volumen_rappen"] >= targets
+        payload = build_cost_disclosure(s, m)
+    assert (basis["status"], basis["grund"], basis["gehandeltes_volumen_rappen"]) == (
+        "nicht_ausweisbar", "teilbewertet", None)
+    assert not [i for i in payload["cost_items"] if i["key"] == "initial_transaction_costs"]
+    tcb = payload["transaction_cost_basis"]
+    assert (tcb["status"], tcb["reason_code"], tcb["grund"]) == (
+        "nicht_ausweisbar", "turnover_basis_not_valued", "teilbewertet")
+    assert any(w.startswith("Transaktionskosten nicht ausweisbar – Depot zuerst bewerten (Depotcheck).")
+               for w in payload["warnings"])
 
 
 def test_aud_dc_09_report_names_the_incomplete_valuation(session_factory):

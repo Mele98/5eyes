@@ -208,10 +208,11 @@ def preview_portfolio_handoff(
     # CCX-P4: auch die Vorschau zeigt nur die Handelsliste einer publizierten,
     # frischen Soll-Allokation (Reason-Code statt Entwurfsliste).
     _assert_run_is_published(db, mandate, run, current_user, None)
+    saldo: dict = {}
     try:
         trades, total_value_rappen, holdings_basis = snapshot_handoff(
             db, mandate, run, current_user.id,
-            confirm_no_existing_holdings=confirm_no_existing_holdings,
+            confirm_no_existing_holdings=confirm_no_existing_holdings, saldo_out=saldo,
         )
     except NoTradeListAvailableError as exc:
         raise HTTPException(status_code=409, detail={"reason_code": "NO_TRADES", "message": str(exc)}) from exc
@@ -221,6 +222,7 @@ def preview_portfolio_handoff(
         raise HTTPException(status_code=409, detail={"reason_code": "RECOMMENDATION_UNAVAILABLE", "message": str(exc)}) from exc
     _snapshot_json, snapshot_sha256 = snapshot_json_and_sha256(trades)
     return PortfolioHandoffPreviewResponse(
+        saldo=saldo or None,
         recommendation_run_id=run.id,
         holdings_basis=holdings_basis,
         confirm_no_existing_holdings=confirm_no_existing_holdings,

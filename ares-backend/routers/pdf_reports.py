@@ -58,7 +58,8 @@ from services.cost_disclosure import build_cost_disclosure, fee_agreement_missin
 from core import sustainability_preference as sustainability
 from core.reason_codes import DomainError, ReasonCode
 from services.portfolio_engine_payload import ESG_CUSTOMER_CLAIM_LABELS, run_ter_lookup
-from services.portfolio_data_release_gate import holdings_age_note
+from services.depot_check import wealth_basis_breakdown
+from services.portfolio_data_release_gate import holdings_age_note, mark_stale_external_values
 from services.recommendation_release_gate import (
     firm_display_name,
     assert_run_evidence as _assert_run_evidence,
@@ -3132,6 +3133,9 @@ def _build_depotcheck_data(
         "median_cagr_bps": getattr(strategy, "median_cagr_bps", None),
         "depletion_note": getattr(strategy, "target_depletion_note", None),
     }
+    # H-310b (Pruefer B 5.2): Bewertungsdatum je Fremdtitel gegen PORTFOLIO-DATA-001.
+    external_rows, stale_value_notes = mark_stale_external_values(
+        list(dc.get("fremdbestand") or []), identity.get("as_of") or date.today().isoformat())
     return DepotCheckData(
         mandate_number=str(getattr(mandate, "mandate_number", "") or "") or None,
         total_advisory_wealth_rappen=int(
@@ -3152,6 +3156,8 @@ def _build_depotcheck_data(
         soll_sector_exposure_bps=soll_sector,
         soll_currency_exposure_bps=soll_currency,
         concentration_hhi=dc.get("concentration_hhi") or {},
+        concentration_hhi_assigned=dc.get("concentration_hhi_zugeordnet") or {},
+        concentration_hhi_coverage_bps=dc.get("concentration_hhi_abdeckung_bps") or {},
         soll_concentration_hhi=soll_hhi,
         top_positions=[
             {
@@ -3189,7 +3195,7 @@ def _build_depotcheck_data(
         )),
         # H-306 AUD-DC-13: mit dem im Snapshot belegten Kurs je Titel.
         external_holdings=_with_fx_rates(
-            list(dc.get("fremdbestand") or []),
+            external_rows,
             analysis_fx_rates_x1e8(db, mandate, analysis) if analysis is not None else {},
         ),
         recommendation_zero_titles=list(dc.get("empfehlung_ohne_bestand") or []),
@@ -3218,8 +3224,10 @@ def _build_depotcheck_data(
                              or dc.get("ist_bewertung_status") == "unvollstaendig"),
         target_basis_rappen=(dc.get("vermoegensbasis") or {}).get("investierbares_vermoegen_rappen"),
         wealth_basis_lines=list(dc.get("vermoegensbasis_ueberleitung") or []),
+        wealth_basis_breakdown_lines=wealth_basis_breakdown(db, mandate, dc),  # H-310b A2
         soll_hidden=bool(dc.get("soll_ausgeblendet")),
-        depot_warnings=[str(item) for item in dc.get("warnings") or [] if str(item).strip()],
+        depot_warnings=[str(item) for item in dc.get("warnings") or [] if str(item).strip()]
+        + stale_value_notes,
         analysis_snapshot_id=identity.get("analysis_snapshot_id"),
         snapshot_id=identity.get("snapshot_id"),
         snapshot_hash=identity.get("snapshot_hash"),
