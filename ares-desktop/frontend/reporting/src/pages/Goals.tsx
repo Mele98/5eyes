@@ -92,6 +92,17 @@ export function Goals({ data, projectionGate, mandateId }: GoalsProps) {
           <span className="font-semibold text-ink">Steuerbasis:</span> {mc.tax_disclosure}
         </p>
       ) : null}
+      {/* R-00c (H-307 Q2): Kostenbasis von Fächer und Zielerreichung, Text vom Server. */}
+      {!projectionsHidden && mc?.cost_disclosure ? (
+        <p
+          data-testid="goals-cost-disclosure"
+          data-cost-basis-status={mc.cost_basis_status ?? ''}
+          data-reason-code={mc.cost_basis_reason_code ?? ''}
+          className="mt-2 text-caption text-ink-muted"
+        >
+          {mc.cost_disclosure}
+        </p>
+      ) : null}
 
       {goals.length === 0 ? (
         <p className="mt-section italic text-caption text-ink-subtle">

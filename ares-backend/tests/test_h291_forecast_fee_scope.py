@@ -3,7 +3,8 @@
 Befund (H-290/H-291): Simulation (Endwerte, Median-Rendite, Erfolgs-
 wahrscheinlichkeit) und Zielbewertung rechnen mit den Renditen der
 Kapitalmarktannahmen -- ohne Mandats-/Beratungsgebuehren und ohne Produkt-
-kosten (TER). Die erwartete Rendite p.a. ist nach TER, vor Gebuehren. Der
+kosten (TER). Die erwartete Rendite p.a. ist vor TER und vor Gebuehren
+(R-00c: keine Produktauswahl gebunden, TER nie abgezogen). Der
 Kundenkanal schwieg dazu oder behauptete das Gegenteil:
 
 * PDF-Erlaeuterungen: «Median Rendite CAGR … nach Gebühren», «Erwartete
@@ -69,9 +70,16 @@ def test_metric_explanations_do_not_claim_net_of_fees():
     definitions = {label: _flat(text) for label, text in KENNZAHLEN_DEFINITIONS}
     for label in ("Median Rendite CAGR", "Erwartete Rendite"):
         assert "nach Gebühren" not in definitions[label], label
-        assert "vor Mandats- und Beratungsgebühren" in definitions[label], label
+    assert "vor Mandats- und Beratungsgebühren" in definitions["Erwartete Rendite"]
+    # R-00c (H-307 Q2): die Simulation (CAGR) ist nach den Mandatsgebuehren der
+    # Vereinbarung; ohne Vereinbarung brutto -- beides steht beim Ergebnis.
+    assert (
+        "nach Mandatsgebühren gemäss Vereinbarung (Kostenbasis beim Ergebnis), "
+        "vor Produktkosten (TER)"
+    ) in definitions["Median Rendite CAGR"]
     assert "vor Produktkosten (TER)" in definitions["Median Rendite CAGR"]
-    assert "nach Produktkosten (TER)" in definitions["Erwartete Rendite"]
+    # R-00c: die TER wird nie abgezogen (keine Produktauswahl gebunden).
+    assert "vor Produktkosten (TER, keine Produktauswahl gebunden)" in definitions["Erwartete Rendite"]
 
 
 # ── PDF: Anlagestrategie ──────────────────────────────────────────────────────
@@ -103,8 +111,8 @@ def _strategy_pdf_text() -> str:
 def test_strategy_pdf_states_cost_basis_of_forecast():
     text = _strategy_pdf_text()
     assert FORECAST_NOTE in text
-    # Kachel «Erwartete Rendite»: nach TER, vor Gebuehren.
-    assert "nach TER, vor Gebühren" in text
+    # Kachel «Erwartete Rendite»: vor TER und Gebuehren (R-00c).
+    assert "vor TER und Gebühren" in text
 
 
 # ── PDF: Beratungsbericht ─────────────────────────────────────────────────────
@@ -157,7 +165,7 @@ def test_depotcheck_risk_kpis_state_cost_basis():
 def test_app_ab_comparison_no_longer_labels_expected_return_net():
     source = (FRONTEND / "ares-main-12.js").read_text(encoding="utf-8")
     assert "abMetricBox('Expected Return (netto)'" not in source
-    assert "abMetricBox('Erw. Rendite (nach TER)'" in source
+    assert "abMetricBox('Erw. Rendite (vor TER)'" in source
     # Keine Prognose-Kachel mehr mit «netto» im Etikett.
     assert not re.search(r"abMetricBox\('[^']*netto", source, re.IGNORECASE)
 

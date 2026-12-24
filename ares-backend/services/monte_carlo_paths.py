@@ -40,6 +40,7 @@ from sqlalchemy.orm import Session
 
 from models.mandates import Mandate
 from core.evidence import advisory_domain, domain_sha256_hex  # CCX-P3-FX
+from core.fee_agreement import forecast_cost_fields  # R-00c (H-307 Q2)
 from core.reason_codes import DomainError
 
 logger = logging.getLogger(__name__)
@@ -584,6 +585,8 @@ def report_fan_from_artifact(payload: Mapping[str, Any]) -> dict[str, Any]:
         "artifact_hash": strategy_mc_artifact_hash(monte_carlo, reserve),
         "source": "allocation_payload.monte_carlo",
         **report_tax_disclosure(monte_carlo),
+        # R-00c (H-307 Q2): Kostenbasis der Zahlen dieses Artefakts (wie App/PDF).
+        **forecast_cost_fields(monte_carlo.get("cost_basis")),
     }
 
 

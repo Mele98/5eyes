@@ -550,6 +550,14 @@ export interface MonteCarloPaths {
    */
   tax_disclosure?: string;
   /**
+   * R-00c (H-307 Q2): Kostenbasis von Fächer und Zielerreichung (Text vom
+   * Server, gleich in App und PDF): nach Mandatsgebühren gemäss
+   * Gebührenvereinbarung oder sichtbar «vor Mandatsgebühren» mit Reason-Code.
+   */
+  cost_disclosure?: string;
+  cost_basis_status?: string;
+  cost_basis_reason_code?: string | null;
+  /**
    * G7 N4: Waehrung der Pfadwerte. Startvermoegen und Netto-Cashflow sind
    * Rohsummen ohne FX; nur bei einheitlicher Datensatzwaehrung gesetzt, sonst null.
    */
@@ -837,7 +845,8 @@ export interface AbPolicySummary {
   weights_bps?: Record<string, number>;
   expected_return_bps?: number;
   expected_volatility_bps?: number;
-  expected_ter_bps?: number;
+  /** R-00c: null = keine Produktauswahl gebunden (nie 0 als Ersatz). */
+  expected_ter_bps?: number | null;
   // H-306: null = nicht messbar (nie 0), Grund in sharpe_missing_reason.
   sharpe_ratio_x100?: number | null;
   sharpe_missing_reason?: string | null;

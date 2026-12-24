@@ -22,7 +22,7 @@ from core.customer_terms import (
     stress_recovery_text,
     READONLY_VIEW_MODE, customer_term, decision_footer_label, is_final_document, normalize_mode, short_reference,
 )
-from core.fee_agreement import FORECAST_FEE_SCOPE_NOTE
+from core.fee_agreement import FORECAST_FEE_SCOPE_NOTE, STRESS_FEE_SCOPE_NOTE, TER_NOT_BOUND_LABEL, TER_NOT_BOUND_REASON
 from core.goal_metric_contract import GOAL_STATUS_LEGACY, goal_status_display, goal_status_fields
 import logging
 import time
@@ -371,6 +371,7 @@ def _build_all_flowables(
             payload.get("ausgangslage") or {}, styles,
             projection_gate=payload.get("projection_gate"),
             depletion=_report_depletion_note(payload),
+            cost_note=_report_cost_note(payload),
         ))
         flowables.append(PageBreak())
     if "positionen" in payload:
@@ -706,6 +707,7 @@ def _build_ausgangslage_flowables(
     *,
     projection_gate: dict | None = None,
     depletion: str | None = None,
+    cost_note: str | None = None,
 ) -> list[Any]:
     """Editorial 2-Spalten-Layout: links Client-Info, rechts Wealth-Summary,
     unten 6 KPI-Karten.
@@ -761,10 +763,11 @@ def _build_ausgangslage_flowables(
         out.append(Spacer(1, 3 * mm))
     out.append(_build_key_metrics_row(metrics, styles, depletion=depletion))
     # H-291 §4 (Codex): "Eine Prognose ohne Gebuehren darf nicht als
-    # Nettoergebnis erscheinen." Kennzahlen unveraendert, Kostenbasis offen.
+    # Nettoergebnis erscheinen." R-00c: Kostenbasis der Simulation dieses
+    # Berichts (Text vom Server, gleich wie App); Altpayload ohne Basis: brutto.
     out.append(Spacer(1, 2 * mm))
     out.append(Paragraph(
-        _escape(FORECAST_FEE_SCOPE_NOTE),
+        _escape(cost_note or FORECAST_FEE_SCOPE_NOTE),
         _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
     ))
     return out
@@ -775,6 +778,12 @@ def _safe_bps(value: Any) -> int | None:
         return None if value is None else int(value)
     except (TypeError, ValueError):
         return None
+
+
+def _report_cost_note(payload: dict) -> str | None:
+    """R-00c (H-307 Q2): Kostenbasis aus dem Faecher desselben Berichts."""
+    mc = (payload.get("goal_based_investing") or {}).get("monte_carlo_paths") or {}
+    return str(mc.get("cost_disclosure") or "").strip() or None
 
 
 def _report_depletion_note(payload: dict) -> str | None:
@@ -1592,9 +1601,10 @@ def _build_goals_flowables(gbi: dict, styles: dict, *, currency: str = "CHF") ->
         out.extend(_goal_evaluation_note_flowables(goals, styles))
         out.extend(_failure_cause_flowables(goals, styles))
         # H-291 §4 (Codex): Kostenbasis von Simulation und Erfolgswahrscheinlichkeit.
+        # R-00c: der Text der Simulation selbst (netto bzw. sichtbar brutto).
         out.append(Spacer(1, 2 * mm))
         out.append(Paragraph(
-            _escape(FORECAST_FEE_SCOPE_NOTE),
+            _escape(str(mc.get("cost_disclosure") or "").strip() or FORECAST_FEE_SCOPE_NOTE),
             _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
         ))
     else:
@@ -2837,7 +2847,8 @@ def _build_stress_replay_flowables(sr: dict, styles: dict) -> list[Any]:
         f"{STRESS_REPLAY_SCOPE_LABEL}: Die historischen Stress-Szenarien "
         "wenden definierte Marktphasen auf die Gewichtung der empfohlenen "
         "Zielallokation an; bestehende Positionen fliessen nicht ein. Die "
-        "Auswertung ist eine Szenarioanalyse und kein Renditeversprechen.",
+        "Auswertung ist eine Szenarioanalyse und kein Renditeversprechen. "
+        f"{STRESS_FEE_SCOPE_NOTE}",
         _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
     ))
     if sr.get("currency_note"):
@@ -3064,6 +3075,14 @@ def _ab_metrics_table(policy_a: dict, policy_b: dict, styles: dict) -> Table:
         ),
     ]
     for label, key, fmt, delta_fmt in metric_rows:
+        if key == "expected_ter_bps" and (policy_a.get(key) is None or policy_b.get(key) is None):
+            # R-00c: ohne Produktbindung keine TER -- Zeile mit Grund, nie 0.
+            reason = str(policy_a.get("ter_reason") or policy_b.get("ter_reason") or TER_NOT_BOUND_REASON)
+            rows.append([Paragraph(_escape(label), styles["caption"])] + [
+                Paragraph(_escape(text), styles["caption_mono"])
+                for text in (TER_NOT_BOUND_LABEL, TER_NOT_BOUND_LABEL, reason)
+            ])
+            continue
         raw_a, raw_b = policy_a.get(key), policy_b.get(key)
         if key == "sharpe_ratio_x100" and (raw_a is None or raw_b is None):
             # H-306: nicht messbare Sharpe-Ratio nie als 0 (Grund unter der Tabelle).

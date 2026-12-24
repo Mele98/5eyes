@@ -152,6 +152,7 @@ _STUBS = (
     "var engineRuntimeInfoBox=function(t){return t;};"
     "var goalStatusView=function(){return {tone:'x'};};var goalAmpelLegendHtml=function(){return '';};"
     "var renderForecastFeeScopeNotes=function(){};var FORECAST_FEE_SCOPE_NOTE='';"  # nur in der Integration
+    "var forecastFeeScopeNote=function(){return FORECAST_FEE_SCOPE_NOTE;};"  # R-00c: Kostenbasis-Text
 )
 
 

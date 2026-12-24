@@ -3559,15 +3559,12 @@ function abRenderRiskMetrics(a, b, diff){
   var dSh = diff.delta_sharpe_ratio_x100, dShText = abSharpeText(dSh, true);
   var dShColor = !(dSh>0||dSh<0) ? 'var(--n5)' : (dSh>0 ? 'var(--pos)' : 'var(--neg)');
 
-  var ter_a = fmtPct((a.expected_ter_bps||0),2) ;
-  var ter_b = fmtPct((b.expected_ter_bps||0),2) ;
-  var dTer = (diff.delta_expected_ter_bps||0);
-  var dTerText = fmtSignedPct(dTer, 2);
-  // Niedrigere TER = positiv
+  // R-00c: TER nur bei Produktbindung (goal-analysis-integrity.js abTerCells)
+  var T=abTerCells(a,b,diff), ter_a=T[0], ter_b=T[1], dTerText=T[2], dTer=T[3];
   var dTerColor = dTer<0 ? 'var(--pos)' : (dTer>0 ? 'var(--neg)' : 'var(--n5)');
 
   el.innerHTML = '<div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:8px">'
-    + abMetricBox('Erw. Rendite (nach TER)', ret_a, ret_b, dRetText, dRetColor)
+    + abMetricBox('Erw. Rendite (vor TER)', ret_a, ret_b, dRetText, dRetColor)
     + abMetricBox('Erwartete Volatilität', vol_a, vol_b, dVolText, dVolColor)
     + abMetricBox(aaSharpeLabel(a), sh_a, sh_b, dShText, dShColor)
     + abMetricBox('Gewichtete TER', ter_a, ter_b, dTerText, dTerColor)

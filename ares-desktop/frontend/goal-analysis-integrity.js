@@ -13,16 +13,20 @@ var GOAL_ANALYSIS_INTEGRITY_BOX_ID='aa-goal-integrity';
 // H-291 §4 (Codex): "Eine Prognose ohne Gebuehren darf nicht als Nettoergebnis
 // erscheinen." Simulation, Endwerte und Erfolgswahrscheinlichkeit rechnen ohne
 // Mandats-/Beratungsgebuehren und ohne Produktkosten (TER); die erwartete
-// Rendite p.a. ist nach TER, aber vor Gebuehren. Reiner Hinweis, keine
+// Rendite p.a. ist vor TER (keine Produktauswahl gebunden) und vor Gebuehren. Reiner Hinweis, keine
 // Rechenaenderung. Wortlaut wie core/fee_agreement.py (Test haelt beide gleich).
 // Hier statt im Monolithen (Budget Toleranz 0); Hinweise per textContent neben
 // bestehende Anker, keine neue HTML-Senke.
 var FORECAST_FEE_SCOPE_NOTE='Kosten in der Prognose: Mandats- und Beratungsgebühren sowie Produktkosten (TER) sind in Simulation, Endwerten und Erfolgswahrscheinlichkeit nicht abgezogen. Die Werte sind kein Ergebnis nach Abzug aller Kosten.';
 var FEE_SCOPE_NOTE='Mandats- und Beratungsgebühren sind nicht abgezogen; die Werte sind kein Ergebnis nach Abzug aller Kosten.';
+// R-00c: Stress-Szenarien rechnen brutto (Wortlaut wie core/fee_agreement.STRESS_FEE_SCOPE_NOTE).
+var STRESS_FEE_SCOPE_NOTE='Stress-Szenarien vor Gebühren: Mandatsgebühren und Produktkosten (TER) sind nicht abgezogen.';
 // [Anker-ID, Ebenen bis zum Block, Hinweis-ID, Text]
 var FORECAST_FEE_SCOPE_PLACEMENTS=[
   ['aa-proj-median',3,'aa-fee-scope-projection',FORECAST_FEE_SCOPE_NOTE], // td > tr > tbody > table
-  ['ub-cagr-ist',2,'ub-fee-scope',FEE_SCOPE_NOTE] // div > Kachel > Kachelraster "Ø Rendite Mix" (Cashflow, IST)
+  ['ub-cagr-ist',2,'ub-fee-scope',FEE_SCOPE_NOTE], // div > Kachel > Kachelraster "Ø Rendite Mix" (Cashflow, IST)
+  ['opt-stress-table',0,'opt-stress-fee-scope',STRESS_FEE_SCOPE_NOTE], // Optimizer-Stresstests (historisch)
+  ['dc-stress-replays',0,'dc-stress-fee-scope',STRESS_FEE_SCOPE_NOTE] // Stress-Replay der SOLL-Allokation
 ];
 
 function _feeScopeNoteAfter(anchorId,levelsUp,noteId,text){
@@ -43,8 +47,30 @@ function _feeScopeNoteAfter(anchorId,levelsUp,noteId,text){
   return note;
 }
 
-function renderForecastFeeScopeNotes(){
-  FORECAST_FEE_SCOPE_PLACEMENTS.forEach(function(p){ _feeScopeNoteAfter(p[0],p[1],p[2],p[3]); });
+// R-00c (H-307 Q2): Kostenbasis der Simulation vom Server (monte_carlo.cost_basis.note,
+// derselbe Text wie Bericht und PDF): netto nach Mandatsgebuehren oder sichtbar
+// "vor Mandatsgebuehren (...)". Ohne Basis (Altpayload) der Brutto-Hinweis oben.
+function forecastFeeScopeNote(result){
+  var basis=result&&result.monte_carlo&&result.monte_carlo.cost_basis;
+  return (basis&&typeof basis.note==='string'&&basis.note)?basis.note:FORECAST_FEE_SCOPE_NOTE;
+}
+
+// R-00c: TER-Zeile des A/B-Vergleichs. Ohne gebundene Produktauswahl liefert der
+// Server expected_ter_bps = null (nie 0 als Ersatz): «nicht gebunden» statt Zahl;
+// sonst der echte Wert. Rueckgabe [A, B, Delta-Text, Delta-bps]. Gleiche Regel
+// wie PDF (pdf/documents/advisory_report._ab_metrics_table) und Reporting-App.
+var TER_NOT_BOUND_LABEL='nicht gebunden';
+function abTerCells(a,b,diff){
+  var na=(a&&a.expected_ter_bps==null)||(b&&b.expected_ter_bps==null)||!a||!b;
+  if(na)return [TER_NOT_BOUND_LABEL,TER_NOT_BOUND_LABEL,TER_NOT_BOUND_LABEL,0];
+  var d=(diff&&diff.delta_expected_ter_bps)||0;
+  return [fmtPct(a.expected_ter_bps,2),fmtPct(b.expected_ter_bps,2),fmtSignedPct(d,2),d];
+}
+
+function renderForecastFeeScopeNotes(result){
+  FORECAST_FEE_SCOPE_PLACEMENTS.forEach(function(p){
+    _feeScopeNoteAfter(p[0],p[1],p[2],p[3]===FORECAST_FEE_SCOPE_NOTE?forecastFeeScopeNote(result):p[3]);
+  });
 }
 
 if(typeof document!=='undefined'&&document.readyState==='loading'&&typeof document.addEventListener==='function'){
@@ -105,7 +131,7 @@ async function refreshGoalAnalysisIntegrity(mid){
 // (SOLL) + result.current_goal_analysis (IST, vom Backend deterministisch). Graceful:
 // bleibt versteckt, solange das IST-Payload fehlt (kein Regress fuer Alt-Berechnungen).
 function renderGoalAchievementSollIst(result){
-  renderForecastFeeScopeNotes();
+  renderForecastFeeScopeNotes(result);
   var el=document.getElementById('aa-goal-sollist'); if(!el)return;
   var soll=(result&&Array.isArray(result.goal_analysis))?result.goal_analysis:[];
   var ist=(result&&Array.isArray(result.current_goal_analysis))?result.current_goal_analysis:[];
@@ -144,5 +170,5 @@ function renderGoalAchievementSollIst(result){
     +'<th style="text-align:right;padding:5px 8px;font-size:12px;text-transform:uppercase;color:var(--n4)" title="Fehlbetrag im ung\u00fcnstigen Szenario (P25), SOLL / IST">Fehlbetrag ung\u00fcnstig (P25) S/I</th></tr>'
     +'</thead><tbody style="font-family:var(--f-d)">'+rows+'</tbody></table>'
     +'<div style="padding:4px 8px 6px">'+goalAmpelLegendHtml()+'</div>'
-    +'<div data-fee-scope="1" style="padding:0 8px 6px;font-size:12px;color:var(--n5)">'+escapeHtml(FORECAST_FEE_SCOPE_NOTE)+'</div></div>';
+    +'<div data-fee-scope="1" style="padding:0 8px 6px;font-size:12px;color:var(--n5)">'+escapeHtml(forecastFeeScopeNote(result))+'</div></div>';
 }
