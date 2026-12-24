@@ -28,6 +28,7 @@ from core.customer_terms import (  # STRESS_RECOVERY_LABEL: Re-Export (H-292 BT-
 )
 from core.evidence import SCHEME_V1_ASCII, evidence_hash
 from core.stress_catalog import STRESS_CATALOG, STRESS_CATALOG_CURRENCY, fx_windows  # noqa: F401 (Re-Export)
+from core.stress_catalog import scenario_period  # H-311 WM-03
 from core.reason_codes import ReasonCode
 from core.fee_agreement import STRESS_FEE_SCOPE_NOTE  # R-00c: brutto, sichtbar
 from models.allocation import TargetAllocation
@@ -94,7 +95,7 @@ def _compute_scenario_path(
     out = {
         "id": scenario["id"],
         "label": scenario["label"],
-        "period": scenario["period"],
+        "period": scenario_period(scenario),  # H-311 WM-03: Rechenbasis
         "cumulative_return_bps": int(round((cumulative - 1.0) * 10000)),
         "max_drawdown_bps": max_drawdown_bps,
         # H-292 BT-15 / D6: die Monatszahl ist die Erholungsdauer des

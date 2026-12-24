@@ -141,8 +141,37 @@ def build_kostenausweis_flowables(
         out.append(_assumptions_panel(warnings, styles, compact=compact))
 
     out.append(Spacer(1, (3 if compact else 5) * mm))
+    out.append(_scope_note(styles))  # H-311 WM-13
+    out.append(Spacer(1, (2 if compact else 3) * mm))
     out.append(_legal_note(styles, compact=compact))
     return out
+
+
+# H-311 WM-13: der Ausweis nennt, welche Kostenarten er enthaelt und welche
+# nicht -- er ist nicht «vollstaendig» im Sinn aller Kostenarten. Dieselben
+# Saetze stehen im Reporting (reporting/src/pages/Kostenausweis.tsx,
+# COST_SCOPE_*; Gleichheit per Test).
+COST_SCOPE_INCLUDED = (
+    "Enthalten: Dienstleistungsgebühren gemäss Gebührenvereinbarung (Beratung "
+    "bzw. Verwaltung, Depot, Plattform, einmalige Einrichtungs- und "
+    "Einstiegsgebühr), laufende Produktkosten (TER), geschätzte "
+    "Transaktionskosten der Umsetzung sowie die Mehrwertsteuer, soweit "
+    "ausgewiesen."
+)
+COST_SCOPE_NOT_CAPTURED = (
+    "Nicht erfasst: Ausgabe- und Rücknahmekommissionen der Produkte, "
+    "Ausstiegs- und Saldierungskosten, Performance Fees, produktinterne "
+    "Transaktionskosten ausserhalb der TER sowie Transaktionskosten aus "
+    "späterem Rebalancing."
+)
+
+
+def _scope_note(styles) -> Paragraph:
+    return Paragraph(
+        f"<b>Umfang des Ausweises.</b> {_escape(COST_SCOPE_INCLUDED)} "
+        f"{_escape(COST_SCOPE_NOT_CAPTURED)}",
+        _style(styles["caption"], color=COLOR_INK_MUTED),
+    )
 
 
 def _summary_metrics(data: dict, totals: dict, styles, *, currency: str = "CHF", compact: bool) -> Table:

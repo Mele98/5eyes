@@ -338,7 +338,9 @@ def build_anlagestrategie_flowables(
     # ============================================================
     # ANHANG
     # ============================================================
-    flowables.extend(make_kennzahlen_erlaeuterungen_section())
+    flowables.extend(make_kennzahlen_erlaeuterungen_section(
+        getattr(data, "tail_distribution_state", None),  # H-311 WM-01
+    ))
     flowables.append(PageBreak())
 
     flowables.extend(make_disclaimer_section(
@@ -642,7 +644,9 @@ def _build_anlagestrategie_flowables_template_order(
     flowables.append(PageBreak())
 
     # 16-17 Kennzahlen
-    flowables.extend(make_kennzahlen_erlaeuterungen_section())
+    flowables.extend(make_kennzahlen_erlaeuterungen_section(
+        getattr(data, "tail_distribution_state", None),  # H-311 WM-01
+    ))
     flowables.append(PageBreak())
     flowables.extend(_make_kennzahlen_hinweise_section(styles))
     flowables.append(PageBreak())

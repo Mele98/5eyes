@@ -632,7 +632,7 @@ def test_recommendation_concentration_limits_are_hard_constraints():
             {"limits": {"singlePosition": "20"}},
         )
 
-    with pytest.raises(ValueError, match="Einzelemittentenlimite"):
+    with pytest.raises(ValueError, match="Einzelanbieterlimite"):
         portfolio_engine._validate_recommendation_concentration_limits(
             {
                 "product-a": {"product": product_a, "target_weight_bps": 1200},

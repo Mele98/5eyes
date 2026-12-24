@@ -936,7 +936,7 @@ body{font-family:var(--f-s);}</style>
                     <div class="sbb-lbl">Konzentration (max. %)</div>
                     <div class="sbb-kv">
                       <label class="sbb-inline" for="aa-limit-single-position">Einzelposition</label><input class="fi sbb-num" id="aa-limit-single-position" type="number" min="0" max="100" placeholder="20">
-                      <label class="sbb-inline" for="aa-limit-single-issuer">Einzelemittent</label><input class="fi sbb-num" id="aa-limit-single-issuer" type="number" min="0" max="100" placeholder="10">
+                      <label class="sbb-inline" for="aa-limit-single-issuer">Einzelanbieter</label><input class="fi sbb-num" id="aa-limit-single-issuer" type="number" min="0" max="100" placeholder="10">
                       <label class="sbb-inline" for="aa-liquidity-max-illiquid">Max. illiquid</label><input class="fi sbb-num" id="aa-liquidity-max-illiquid" type="number" min="0" max="100" placeholder="20">
                     </div>
                   </div>
@@ -1610,7 +1610,7 @@ body{font-family:var(--f-s);}</style>
     <button class="btn-p" x-click="saveMandateSettings()">Speichern</button>
   </div>
 </div></div>
-<!-- FIDLEG Art. 8/9 (2026-06-08): Ex-ante Kostenausweis Modal -->
+<!-- Kostenausweis (H-311 WM-13) -->
 <div class="overlay" id="m-cost-disclosure"><div class="modal" style="width:920px;max-width:96vw">
   <div class="mhd"><div class="mtitle">FIDLEG Ex-ante Kostenausweis</div><button class="mx" x-click="cm('m-cost-disclosure')">&#x2715;</button></div>
   <div class="mbody">
@@ -1620,7 +1620,7 @@ body{font-family:var(--f-s);}</style>
       <div id="cd-warnings" style="display:none;background:#fff7ed;border:1px solid rgba(194,65,12,0.18);border-radius:var(--r);padding:10px 12px;margin-bottom:12px;font-size:12px;color:#9a3412"></div>
       <div style="font-size:12px;font-weight:600;color:var(--n7);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:6px">Kostenposten</div>
       <div id="cd-items"></div><div id="cd-retro" style="display:none;margin-top:12px"></div>
-      <div style="margin-top:14px;font-size:12px;color:var(--n5);line-height:1.55">Annahmen und Berechnungsbasis: TER aus Empfehlung, Service-Fees aus Gebührenmodell, Transaktionskosten als Ex-ante-Schätzung. Tatsächliche Kosten können abweichen (FIDLEG Art. 8/9, FIDLEV Art. 8/14).</div>
+      <div style="margin-top:14px;font-size:12px;color:var(--n5);line-height:1.55">Erfasst: Gebühren lt. Gebührenmodell, TER, Transaktionskosten der Umsetzung (Schätzung). Nicht erfasst: Ausgabe-, Rücknahme-, Ausstiegskosten, Performance Fees, Transaktionskosten in Produkten (ausser TER) und beim Rebalancing.</div>
     </div>
   </div>
   <div class="mft">

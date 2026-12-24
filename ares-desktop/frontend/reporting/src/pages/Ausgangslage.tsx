@@ -25,6 +25,8 @@ interface AusgangslageProps {
   projectionGate?: ProjectionGateData;
 }
 
+const SUCCESS_KPI_LABEL = 'Erfolgs-Wkt. gesamt';
+
 export function Ausgangslage({ data, projectionGate }: AusgangslageProps) {
   const ci = data.client_info;
   const w = data.wealth_summary;
@@ -32,7 +34,7 @@ export function Ausgangslage({ data, projectionGate }: AusgangslageProps) {
 
   const kpis = ([
     ['Risikobehafteter Anteil', m.risky_fraction_bps],
-    ['Erfolgs-Wkt. gesamt', m.zielerreichung_bps],
+    [SUCCESS_KPI_LABEL, m.zielerreichung_bps],
     ['Erw. Volatilität', m.exp_vol_bps],
     ['Erw. Rendite', m.exp_return_bps],
     ['Max Drawdown', m.max_drawdown_bps],
@@ -72,7 +74,8 @@ export function Ausgangslage({ data, projectionGate }: AusgangslageProps) {
           <h2 className="mt-section font-serif text-h2 text-ink">Kennzahlen</h2>
           <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
             {kpis.map(([label, bps]) => (
-              <KpiCard key={label} label={label} value={formatBpsAsPct(bps)} />
+              // H-311 WM-19: Erfolgs-Wkt. in ganzen Prozent (nur Anzeige).
+              <KpiCard key={label} label={label} value={formatBpsAsPct(bps, { decimals: label === SUCCESS_KPI_LABEL ? 0 : 1 })} />
             ))}
           </div>
         </>

@@ -3946,7 +3946,7 @@ def generate_target_allocation(
         summaries_key="current_goal_summaries",
     )
     goal_analysis = _merge_goal_analysis_with_monte_carlo(goal_analysis, monte_carlo, achievability=goal_achievability)
-    reasoning.append(path_simulation_method_sentence(prefs["simulation"]))  # AUDIT-2026-11 D1
+    reasoning.append(path_simulation_method_sentence(prefs["simulation"], cma))  # AUDIT-2026-11 D1, H-311 WM-01
     reasoning.append(inputs["projection_horizon"]["sentence"])
 
     # Race-Hardening: pessimistic Lock, damit parallele
@@ -6228,7 +6228,7 @@ def build_target_payload_from_allocation(
         "reasoning": (
             [
                 "Verwendet die bestehende aktuelle Soll-Allokation.",
-                path_simulation_projection_sentence(prefs["simulation"]),  # AUDIT-2026-11 D1
+                path_simulation_projection_sentence(prefs["simulation"], cma),  # AUDIT-2026-11 D1, H-311 WM-01
                 projection_horizon["sentence"],
             ]
             + (

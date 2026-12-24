@@ -1861,13 +1861,15 @@ def _validate_recommendation_concentration_limits(aggregated_positions: dict[str
         by_provider: dict[str, int] = {}
         for entry in aggregated_positions.values():
             product = entry["product"]
-            provider = str(product.provider or product.product_name or "Unbekannter Emittent")
+            # H-311 WM-02: gemessen je erfasstem Produktanbieter, nicht je
+            # Emittent (kein Emittentenfeld) -- die Meldung sagt das.
+            provider = str(product.provider or product.product_name or "Unbekannter Anbieter")
             by_provider[provider] = by_provider.get(provider, 0) + int(entry.get("target_weight_bps") or 0)
         breaches = [(provider, weight) for provider, weight in by_provider.items() if weight > max_issuer_bps]
         if breaches:
             provider, weight = sorted(breaches, key=lambda item: item[1], reverse=True)[0]
             raise ValueError(
-                "Einzelemittentenlimite kann mit dem aktuellen Produktuniversum nicht eingehalten werden: "
+                "Einzelanbieterlimite (je Produktanbieter) kann mit dem aktuellen Produktuniversum nicht eingehalten werden: "
                 f"{provider} {weight / 100:.2f}% > {max_issuer_bps / 100:.2f}%."
             )
 

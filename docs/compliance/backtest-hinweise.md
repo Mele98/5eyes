@@ -22,6 +22,7 @@ Status: **Owner-/Rechtsfreigabe ausstehend.** Die Texte unten sind ein Vorschlag
 | `resolution` | jährlich / täglich | Auflösung: Jahresrenditen je Kalenderjahr. / Auflösung: tägliche Schlusskurse. |
 | `drawdown_basis` | jährlich | Jahresend-Drawdown: auf Jahresendwerten berechnet; Verluste innerhalb eines Jahres sind nicht erfasst und können grösser sein. |
 | `drawdown_basis` | täglich | Max. Drawdown auf Tageswerten berechnet. |
+| `method_limits` (H-311 WM-09) | immer | Rückschau: Die heute festgelegten Strategiegewichte werden rückwirkend auf die Vergangenheit angewendet. Transaktions- und Rebalancingkosten sind nicht abgezogen; Steuern des Anlegers sind nicht berücksichtigt. |
 | Kennzahl-Bezeichnung (H-294) | jährlich / täglich | «Jahresend-Drawdown» / «Max. Drawdown (Tageswerte)» in Kennzahlen-Tabelle von App und PDF. |
 | Nicht messbare Kennzahl (H-294, C294-03) | Wert `None` | «nicht messbar» plus Grund (Engine `metrics_status.message`, sonst «Für diese Kennzahl liegen nicht genügend Beobachtungen vor.»). Nie 0 %, 0.00 oder «0 Mt.». |
 

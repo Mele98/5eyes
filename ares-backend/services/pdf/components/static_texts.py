@@ -153,11 +153,49 @@ ZUSAMMENFASSUNG_TEXT = [
 ]
 
 
+# H-311 WM-01: der Satz zur Verteilungsform folgt dem, was gerechnet wurde
+# (Zustand: services.return_moments.tail_distribution_state).
+TAIL_STATE_TAIL = "tail"            # alle risikobehafteten Klassen mit Moment
+TAIL_STATE_PARTIAL = "partial"      # nur ein Teil der Klassen
+TAIL_STATE_LOGNORMAL = "lognormal"  # keine Klasse (oder Tail-Modell aus)
+TAIL_STATE_UNKNOWN = "unknown"      # nicht belegbar (keine CMA im Bericht)
+TAIL_TEXT_TAIL = (
+    "Die Simulation rechnet mit schiefen Renditeverteilungen und häufigeren "
+    "Extremverlusten als eine Normalverteilung."
+)
+TAIL_TEXT_PARTIAL = (
+    "Die Simulation rechnet nur für einen Teil der Anlageklassen mit schiefen "
+    "Renditeverteilungen und häufigeren Extremverlusten; für die übrigen "
+    "unterstellt sie lognormale Renditen ohne zusätzliche Schiefe und ohne "
+    "Fat Tails. Extremverluste können dort unterschätzt sein."
+)
+TAIL_TEXT_LOGNORMAL = (
+    "Die Simulation unterstellt lognormale Renditen ohne zusätzliche Schiefe "
+    "und ohne Fat Tails (häufigere Extremverluste). Extremverluste können "
+    "deshalb unterschätzt sein."
+)
+TAIL_TEXT_UNKNOWN = (
+    "Ob die Simulation schiefe Renditeverteilungen und häufigere "
+    "Extremverluste berücksichtigt, ist für diesen Bericht nicht belegt; "
+    "Extremverluste können unterschätzt sein."
+)
+_TAIL_TEXTS = {
+    TAIL_STATE_TAIL: TAIL_TEXT_TAIL,
+    TAIL_STATE_PARTIAL: TAIL_TEXT_PARTIAL,
+    TAIL_STATE_LOGNORMAL: TAIL_TEXT_LOGNORMAL,
+    TAIL_STATE_UNKNOWN: TAIL_TEXT_UNKNOWN,
+}
+def tail_distribution_text(state: str | None) -> str:
+    return _TAIL_TEXTS.get(str(state or ""), TAIL_TEXT_UNKNOWN)
+
+
 KENNZAHLEN_TITLE = "Erläuterungen zu den Kennzahlen"
 KENNZAHLEN_DEFINITIONS = [
     (
         "Max. Drawdown",
-        "Als maximalen Drawdown bezeichnet man den erwarteten grössten "
+        # H-311 WM-21: ausgewiesen wird der Median (mc ..._max_drawdown_p50_bps,
+        # Karte «Median, simuliert»), nicht der Erwartungswert.
+        "Als maximalen Drawdown bezeichnet man den grössten "
         "Verlust von einem vorigen Höchststand bis zu einem darauffolgenden "
         "Tiefstand. Dieser kann entweder historisch bestimmt werden basierend "
         "auf vergangener Performance oder vorausschauend simuliert werden. "
@@ -165,7 +203,9 @@ KENNZAHLEN_DEFINITIONS = [
         "Länge der verfügbaren historischen Zeitserien ab. Im Fall einer "
         "vorausschauenden Simulation hängt die Kennzahl von den erwarteten "
         "zukünftigen Eigenschaften der Anlagerenditen ab. Bei den angegebenen "
-        "Werten handelt es sich um vorausschauende Simulationen.",
+        "Werten handelt es sich um vorausschauende Simulationen; "
+        "ausgewiesen wird der Median des grössten simulierten Verlusts vom "
+        "Höchststand (in der Hälfte der Verläufe ist der Verlust grösser).",
     ),
     (
         "Median Rendite CAGR",
@@ -204,9 +244,7 @@ KENNZAHLEN_DEFINITIONS = [
         "stark die möglichen jährlichen Renditen um die erwartete Rendite "
         "schwanken. Je höher diese Kennzahl, desto stärker schwanken die "
         "möglichen Renditen um den erwarteten Wert. Sie misst nur die "
-        "Schwankungsbreite: Die Simulation rechnet mit schiefen "
-        "Renditeverteilungen und häufigeren Extremverlusten als eine "
-        "Normalverteilung.",
+        "Schwankungsbreite: " + TAIL_TEXT_UNKNOWN,
     ),
     (
         "Zielerreichung",
@@ -231,6 +269,16 @@ KENNZAHLEN_DEFINITIONS = [
         "Teuerung fortgeschrieben.",
     ),
 ]
+
+
+def kennzahlen_definitions(tail_state: str | None = None) -> list[tuple[str, str]]:
+    """H-311 WM-01: ``KENNZAHLEN_DEFINITIONS`` mit dem Satz zur
+    Verteilungsform, der zum gerechneten Zustand passt."""
+    tail_text = tail_distribution_text(tail_state)
+    return [
+        (label, text.replace(TAIL_TEXT_UNKNOWN, tail_text) if label == "Standardabweichung" else text)
+        for label, text in KENNZAHLEN_DEFINITIONS
+    ]
 
 
 DISCLAIMER_TITLE = "Rechtliche Hinweise"  # R-00d (CIO 24.12.): kein englischer Titel im Kundendokument

@@ -120,6 +120,7 @@ from services.return_moments import (
     arithmetic_moments_to_log_parameters,
     bounded_cornish_fisher,
     risk_free_reference_from_cma,
+    tail_distribution_state,  # H-311 WM-01 (nur Kundentext)
 )
 
 if TYPE_CHECKING:
@@ -440,7 +441,7 @@ def _simulation_use_tail_risk(simulation_prefs: dict | None) -> bool:
     return str(raw or "").strip().lower() in ("1", "true", "yes", "on")
 
 
-def path_simulation_distribution_phrase(simulation_prefs: dict | None) -> str:
+def path_simulation_distribution_phrase(simulation_prefs: dict | None, cma=None) -> str:
     """AUDIT-2026-11 D1: kundensichtbare Beschreibung der Renditeverteilung.
 
     Der Methodentext sprach von normalverteilten Jahresrenditen. Gerechnet
@@ -448,11 +449,31 @@ def path_simulation_distribution_phrase(simulation_prefs: dict | None) -> str:
     001 standardmaessig mit Cornish-Fisher-Korrektur fuer die Schiefe und
     Woelbung aus den Kapitalmarktannahmen (``_simulation_use_tail_risk``).
     Der Text folgt demselben Schalter wie die Rechnung.
+
+    H-311 WM-01: mit ``cma`` folgt er auch den Momenten -- ohne Schiefe/
+    Kurtosis (NULL oder 0) ist die Korrektur wirkungslos und die Rechnung
+    lognormal; das wird dann so gesagt. Ohne ``cma`` (Altaufrufer) wie bisher.
     """
-    if _simulation_use_tail_risk(simulation_prefs):
+    use_tail = _simulation_use_tail_risk(simulation_prefs)
+    state = (
+        tail_distribution_state(cma, tail_applied=use_tail) if cma is not None else None
+    )
+    if state == "lognormal" and use_tail:
         return (
-            "lognormalen Jahresrenditen mit Cornish-Fisher-Korrektur fuer "
-            "Schiefe und Woelbung (Tail-Risiken der Renditeverteilung)"
+            "lognormalen Jahresrenditen ohne zusätzliche Schiefe und ohne Fat Tails "
+            "(die Kapitalmarktannahmen enthalten keine Tail-Momente; Extremverluste "
+            "können unterschätzt sein)"
+        )
+    if state == "partial":
+        return (
+            "lognormalen Jahresrenditen mit Cornish-Fisher-Korrektur für Schiefe und "
+            "Wölbung nur für die Anlageklassen mit Tail-Momenten in den "
+            "Kapitalmarktannahmen; für die übrigen ohne zusätzliche Schiefe und Fat Tails"
+        )
+    if use_tail:
+        return (
+            "lognormalen Jahresrenditen mit Cornish-Fisher-Korrektur für "
+            "Schiefe und Wölbung (Tail-Risiken der Renditeverteilung)"
         )
     return (
         "lognormalen Jahresrenditen ohne Tail-Korrektur "
@@ -460,18 +481,18 @@ def path_simulation_distribution_phrase(simulation_prefs: dict | None) -> str:
     )
 
 
-def path_simulation_method_sentence(simulation_prefs: dict | None) -> str:
+def path_simulation_method_sentence(simulation_prefs: dict | None, cma=None) -> str:
     return (
         "Eine Pfadsimulation mit "
-        f"{path_simulation_distribution_phrase(simulation_prefs)} quantifiziert "
+        f"{path_simulation_distribution_phrase(simulation_prefs, cma)} quantifiziert "
         "Zielwahrscheinlichkeit, Verlustband und Rebalancing-Risiko."
     )
 
 
-def path_simulation_projection_sentence(simulation_prefs: dict | None) -> str:
+def path_simulation_projection_sentence(simulation_prefs: dict | None, cma=None) -> str:
     return (
-        "Die Projektion wird zusaetzlich als Pfadsimulation mit "
-        f"{path_simulation_distribution_phrase(simulation_prefs)} verdichtet."
+        "Die Projektion wird zusätzlich als Pfadsimulation mit "
+        f"{path_simulation_distribution_phrase(simulation_prefs, cma)} verdichtet."
     )
 
 
