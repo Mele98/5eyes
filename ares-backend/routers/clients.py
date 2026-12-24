@@ -217,7 +217,10 @@ def life_expectancy_preview(
         basis = life_expectancy_basis_for(client=person, mandate=mandate)
     except LifeExpectancyUnavailableError as exc:
         return LifeExpectancyPreviewResponse(reason_code=exc.reason_code, note=str(exc))
-    return LifeExpectancyPreviewResponse(year=(basis or {}).get("year"), note=(basis or {}).get("text"))
+    return LifeExpectancyPreviewResponse(
+        year=(basis or {}).get("year"), note=(basis or {}).get("text"),
+        label=(basis or {}).get("label"),
+    )
 
 
 @router.get("/{client_id}", response_model=ClientResponse)
@@ -1699,8 +1702,8 @@ def _derive_cashflow_projection_horizon(
       - ``client.investment_horizon_end`` (explizites Stammdatum);
       - manuell gesetztem ``Mandate.life_expectancy_year``;
       - sonst ``life_year`` aus _projection_life_expectancy (H-299: BFS-
-        Sterbetafel bedingt auf das heutige Alter, Paar = laenger lebende
-        Person; vorher flach Geburtsjahr +83/+85).
+        Sterbetafel bedingt auf das heutige Alter, Paar = Median des letzten
+        Ueberlebenden; vorher flach Geburtsjahr +83/+85).
     Fallback ``default_years``.
     """
     from datetime import date as _date

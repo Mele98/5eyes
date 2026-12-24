@@ -421,7 +421,10 @@ GOLDEN_SORTED_TABLES_SHA256 = "1aa3070fdd59b3dbac68f06a07661fa3ada826b6b654cb86f
 # (Fehlbetrags-Snapshot je Ziel, optional); kein Pfad geaendert (api/openapi.json
 # per export_openapi.py nachgezogen, --check aktuell; TS-Typen per gen-api-types).
 # Integration 3c (+ #1153, #1154 R-00d) nachgemessen.
-GOLDEN_OPENAPI_SHA256 = "c0241b3af6633d801b2be9837f0a184b18c51ae806febea20b80c7797f4d36d1"
+# Codex-Auflage #1135 (Paar = letzter Ueberlebender): LifeExpectancyPreviewResponse
+# + label (optional, Default None); Feld-Diff api/openapi.json 11 hinzugefuegt,
+# 0 entfernt (export_openapi.py; TS-Typen gen-api-types --check aktuell).
+GOLDEN_OPENAPI_SHA256 = "a9753b897d53b794ba9b3bfabe6c413bf11de39344f39eb83753c919e4080558"
 
 _PROBE = """
 import hashlib, json

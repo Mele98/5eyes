@@ -240,14 +240,17 @@ def test_horizon_for_couple_uses_later_calendar_life_expectancy(
 
     body = auth_client.get(f"/clients/{cid}/cashflow-projection").json()
     # H-299: BFS-Sterbetafel bedingt auf das heutige Alter (frueher flach
-    # Mann 2043 / Frau 2040). Der Haushalt laeuft bis zur laenger lebenden Person.
+    # Mann 2043 / Frau 2040). Codex-Auflage #1135: der Haushalt laeuft bis zum
+    # Median des letzten Ueberlebenden -- nie kuerzer als das spaetere Einzeljahr.
     person = SimpleNamespace(date_of_birth="1960-03-20", salutation="Herr",
                              partner_date_of_birth=None, partner_salutation=None)
     partner = SimpleNamespace(date_of_birth="1955-04-10", salutation="Frau",
                               partner_date_of_birth=None, partner_salutation=None)
-    expected = max(planning_life_expectancy_year(client=person),
-                   planning_life_expectancy_year(client=partner))
-    assert expected > 2043
+    couple = SimpleNamespace(date_of_birth="1960-03-20", salutation="Herr",
+                             partner_date_of_birth="1955-04-10", partner_salutation="Frau")
+    expected = planning_life_expectancy_year(client=couple)
+    assert expected > max(planning_life_expectancy_year(client=person),
+                          planning_life_expectancy_year(client=partner)) > 2043
     assert body["life_expectancy_year"] == expected
     assert body["years"][-1]["year"] == expected
 

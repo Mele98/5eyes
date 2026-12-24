@@ -18,9 +18,9 @@ Faehigkeiten ab, die services.planning_horizon bisher exklusiv hatte:
   mandate.client_birth_year (Jahresgenauigkeit) -- Bevorzugt, faellt aber
   weiterhin auf client_birth_year zurueck, wenn date_of_birth fehlt.
 - Partner-Beruecksichtigung (client.partner_date_of_birth/
-  partner_salutation) -- Haushalts-Horizont = das SPAETERE der beiden
-  Sterbejahre (das Geld muss fuer den laenger lebenden Partner reichen),
-  identisch zur bisherigen services.planning_horizon-Semantik.
+  partner_salutation) -- Haushalts-Horizont bis zum Tod der letzten
+  ueberlebenden Person (Codex-Auflage #1135: Median des letzten
+  Ueberlebenden, vorher das SPAETERE der beiden Einzel-Sterbejahre).
 
 Vollstaendig rueckwaertskompatibel: `client` defaultet auf None, jeder
 bestehende Aufruf (services/portfolio_engine_payload.py,
@@ -77,10 +77,19 @@ if TYPE_CHECKING:  # nur Annotation; zaehlt nicht als Laufzeit-Import (Ratsche)
 # Werts ist ein Methodik-Entscheid (CIO/Data-Owner) und verlangt eine neue
 # Version. Ein mandats-individuelles Quantil-Feld gibt es nicht; der
 # Berater-Override bleibt Mandate.life_expectancy_year (absolutes Jahr).
-# Ist die Mortalitaets-Simulation AUS, bleibt der bisherige Median-Pfad
-# (inkl. "max der Einzel-Mediane" fuer Paare) unveraendert.
+# Ist die Mortalitaets-Simulation AUS, gilt der Median (siehe unten).
 MORTALITY_PLANNING_QUANTILE: float = 0.80
 MORTALITY_PLANNING_QUANTILE_VERSION: str = "2026-10-18.v1"
+
+# Codex-Auflage #1135 (H-305, 24.12.2026): Median-Horizont eines PAARES =
+# Median der Verteilung des Todes der LETZTVERSTERBENDEN Person, nicht das
+# Maximum zweier Einzelmediane. Unter Unabhaengigkeit der beiden
+# Sterblichkeiten gilt P(beide verstorben bis t) = F1(t) * F2(t); der Median
+# ist das kleinste t >= 1 mit F1(t) * F2(t) >= 0.5 (S_LS(t) <= 0.5), dieselbe
+# Kurve wie das 80-%-Quantil (last_survivor_survival). Einzelpersonen
+# unveraendert (_bfs_death_age_offset). Das Ergebnis ist nie kuerzer als das
+# Maximum der Einzelmediane (S_LS(t) >= max_i S_i(t)).
+HOUSEHOLD_MEDIAN_QUANTILE: float = 0.50
 
 
 def mandate_reference_year(mandate) -> int:
@@ -198,9 +207,10 @@ def expected_death_year_offset_from_mandate(
         `client` uebergeben wird, client.date_of_birth/salutation
         bevorzugt, siehe _person_birth_year_and_sex). Ist zusaetzlich ein
         Partner erfasst (client.partner_date_of_birth/partner_salutation),
-        ist das Ergebnis das SPAETERE der beiden Sterbejahre (Haushalts-
-        Horizont -- das Geld muss fuer den laenger lebenden Partner
-        reichen, identische Semantik zu services.planning_horizon).
+        ist das Ergebnis der Median der Lebensdauer des LETZTEN
+        UEBERLEBENDEN (Codex-Auflage #1135: kleinstes t mit
+        F1(t) * F2(t) >= 0.5 unter Unabhaengigkeit; vorher das Maximum der
+        beiden Einzelmediane, das den Haushaltshorizont unterschaetzt).
         NUR bei Mandate.use_mortality_simulation AUS. Ist sie AN, gilt
         stattdessen MORTALITY_PLANNING_QUANTILE (80 %) der Lebensdauer, fuer
         Paare joint-life last-survivor, Partner auch via mandate.client
@@ -248,37 +258,28 @@ def expected_death_year_offset_from_mandate(
             client=_resolve_client(mandate, client),
         )
 
-    fallback_birth_year = getattr(mandate, "client_birth_year", None)
-    fallback_sex = getattr(mandate, "client_sex", None)
-
-    primary_birth_year, primary_sex = _person_birth_year_and_sex(
-        date_of_birth=getattr(client, "date_of_birth", None) if client is not None else None,
-        salutation=getattr(client, "salutation", None) if client is not None else None,
-        fallback_birth_year=fallback_birth_year,
-        fallback_sex=fallback_sex,
+    # Dieselbe Personenauswahl wie der 80-%-Pfad (_planning_persons): Haupt-
+    # person mit Rueckfall auf client_birth_year/client_sex, Partner nur aus
+    # dem uebergebenen `client` und nur mit Geburtsjahr UND Geschlecht.
+    persons, _ = _planning_persons(
+        mandate, reference_year=reference_year, client=client,
     )
+    return _median_household_offset(persons)
 
-    offsets: list[int] = []
-    if primary_birth_year is not None and primary_sex is not None:
-        current_age = max(0, reference_year - primary_birth_year)
-        offset = _bfs_death_age_offset(current_age, primary_sex)
-        if offset is not None:
-            offsets.append(offset)
 
-    if client is not None:
-        partner_birth_year, partner_sex = _person_birth_year_and_sex(
-            date_of_birth=getattr(client, "partner_date_of_birth", None),
-            salutation=getattr(client, "partner_salutation", None),
-            fallback_birth_year=None,
-            fallback_sex=None,
-        )
-        if partner_birth_year is not None and partner_sex is not None:
-            partner_age = max(0, reference_year - partner_birth_year)
-            partner_offset = _bfs_death_age_offset(partner_age, partner_sex)
-            if partner_offset is not None:
-                offsets.append(partner_offset)
-
-    return max(offsets) if offsets else None
+def _median_household_offset(persons: Sequence[tuple[int, str]]) -> int | None:
+    """Median-Restlaufzeit des Haushalts: Einzelperson unveraendert
+    (_bfs_death_age_offset), Paar = Median des letzten Ueberlebenden
+    (Codex-Auflage #1135, siehe HOUSEHOLD_MEDIAN_QUANTILE)."""
+    if not persons:
+        return None
+    if len(persons) == 1:
+        age, sex = persons[0]
+        return _bfs_death_age_offset(age, sex)
+    curves = [person_survival_curve(age, sex) for age, sex in persons]
+    return quantile_offset_from_survival(
+        last_survivor_survival(curves), HOUSEHOLD_MEDIAN_QUANTILE,
+    )
 
 
 MORTALITY_MODE_DISABLED = "disabled"
@@ -530,8 +531,8 @@ def planning_life_expectancy_year(
 
     Rechnet exakt wie life_expectancy_year_from_mandate (Engine): Berater-
     Override > BFS 2020-2022 bedingt auf das heutige Alter (Median; bei
-    aktiver Mortalitaets-Simulation 80-%-Quantil, Paar als last survivor) >
-    Paar: die laenger lebende Person; mindestens 1 Jahr Restlaufzeit.
+    aktiver Mortalitaets-Simulation 80-%-Quantil); Paar: Quantil des letzten
+    Ueberlebenden (Codex-Auflage #1135); mindestens 1 Jahr Restlaufzeit.
 
     None nur, wenn keine Person mit Geburtsjahr erfasst ist. Ist eine Person
     erfasst, aber keine Tafel anwendbar (Jurisdiktion ohne amtliche Tafel,
@@ -571,7 +572,7 @@ def planning_life_expectancy_year(
     )
 
 
-PLANNING_HORIZON_DATASET_VERSION = "2026-12-21.h300-03.v1"
+PLANNING_HORIZON_DATASET_VERSION = "2026-12-24.paar-letzter-ueberlebender.v2"
 
 
 def planning_horizon_basis(
@@ -602,27 +603,43 @@ def planning_horizon_basis(
         p80 = reference_year + _planning_quantile_offset(
             mandate, reference_year=reference_year, client=client,
         )
+    p80_text = None
     if override:
         method, quantile = "override", None
+        label = f"Ende {year} (Berater-Vorgabe im Mandat)"
         text = f"Lebensende {year}: Berater-Vorgabe im Mandat."
     else:
-        method = "quantile_last_survivor" if simulation else "median_longer_living_person"
-        quantile = MORTALITY_PLANNING_QUANTILE if simulation else 0.5
-        who = "länger lebende Person des Paares" if couple else "Einzelperson"
-        how = (
-            f"{int(round(MORTALITY_PLANNING_QUANTILE * 100))}-%-Quantil (Mortalitäts-Simulation aktiv)"
-            if simulation else "Median der Restlebenserwartung"
+        quantile = MORTALITY_PLANNING_QUANTILE if simulation else HOUSEHOLD_MEDIAN_QUANTILE
+        quantile_label = (
+            f"{int(round(MORTALITY_PLANNING_QUANTILE * 100))}-%-Quantil" if simulation else "Median"
         )
-        text = (
-            f"Lebensende {year}: {how}, {who}; BFS-Sterbetafel 2020–2022 "
-            f"(Periodentafel, konstantes Sterblichkeitsniveau), Bezugsjahr {reference_year}."
+        table = (
+            "BFS-Sterbetafel 2020–2022 (Periodentafel, konstantes "
+            f"Sterblichkeitsniveau), Bezugsjahr {reference_year}"
         )
-    if p80 is not None and not override:
-        text += (
-            " Längerer Planungshorizont (80-%-Quantil"
-            + (", letzte überlebende Person" if couple else "")
-            + f"): {p80}."
-        )
+        if couple:
+            # Codex-Auflage #1135: Verteilung des letzten Ueberlebenden.
+            method = "quantile_last_survivor" if simulation else "median_last_survivor"
+            label = f"Lebenserwartung Haushalt (letzter Überlebender, {quantile_label}) Ende {year}"
+            text = (
+                f"{label}. Methode: {quantile_label} der Lebensdauer der zuletzt "
+                "versterbenden Person; P(beide verstorben bis t) = F₁(t)·F₂(t) "
+                "unter Unabhängigkeit der beiden Sterblichkeiten"
+                + (" (Mortalitäts-Simulation aktiv)" if simulation else "")
+                + f"; {table}."
+            )
+            p80_text = f" Längerer Planungshorizont (80-%-Quantil, letzter Überlebender): Ende {p80}."
+        else:
+            method = "quantile_last_survivor" if simulation else "median_longer_living_person"
+            label = f"Ende {year} (Lebenserwartung BFS-Sterbetafel)"
+            how = (
+                f"{quantile_label} (Mortalitäts-Simulation aktiv)"
+                if simulation else "Median der Restlebenserwartung"
+            )
+            text = f"Lebensende {year}: {how}, Einzelperson; {table}."
+            p80_text = f" Längerer Planungshorizont (80-%-Quantil): {p80}."
+    if p80 is not None and p80_text:
+        text += p80_text
     if partner_incomplete:
         text += " Partner ohne vollständiges Geburtsdatum/Anrede: ohne Partner gerechnet."
     return {
@@ -636,6 +653,7 @@ def planning_horizon_basis(
         "override": override,
         "year": year,
         "longevity_year_p80": p80,
+        "label": label,
         "text": text,
     }
 

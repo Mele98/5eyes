@@ -428,6 +428,8 @@ ares-main-12.js gemessen gesenkt auf 16226/893864.
 Merge #1153 (H-306 rest2) in 3c: Monolith 3672/337999 (Stand 3c, unter #1153 338011),
 ares-main-12.js gemessen gesenkt auf 16224/893789.
 Merge #1152 (R-00c) in 3c: ares-main-12.js gemessen gesenkt auf 16221/893730.
+Codex-Auflage #1135 (Paar = letzter Ueberlebender, auf 3c @05b2874d): Label/Tooltip
+vom Server, Kommentare gekuerzt; ares-main-12.js gemessen gesenkt auf 16221/893724.
 """
 from __future__ import annotations
 
@@ -456,7 +458,7 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-09.js": (4874, 285472),  # K-24: Anteilstext nach ist-projection-basis.js; H-287: Snapshot signiert; R-00d: Kopfkachel nach goal-analysis-integrity.js (gesenkt)
     "ares-main-10.js": (195, 10081),
     "ares-main-11.js": (29, 1531),
-    "ares-main-12.js": (16221, 893730),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
+    "ares-main-12.js": (16221, 893724),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
     "aa-chart.js": (349, 22541),

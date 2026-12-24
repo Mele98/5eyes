@@ -14468,6 +14468,17 @@
       "LifeExpectancyPreviewResponse": {
         "description": "H-299: Lebensende-Jahr aus der EINEN Quelle (BFS-Sterbetafel) fuer\nnoch nicht gespeicherte Stammdaten (Vorschlag Mandatshorizont).",
         "properties": {
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
           "note": {
             "anyOf": [
               {

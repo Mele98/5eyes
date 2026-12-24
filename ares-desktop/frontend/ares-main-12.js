@@ -5231,7 +5231,7 @@ function isoDateString(value){
 function todayIsoDateString(){
   return isoDateString(new Date());
 }
-// H-299/H300-03: Lebensende aus EINER Quelle (Backend, aktives Mandat, eigene Person).
+// H-299/H300-03/#1135: Lebensende aus EINER Quelle (Backend).
 var lifeExpectancyPreviewCache={};
 function lifeExpectancyNa(code){return code?'nicht ableitbar – '+(code==='LIFE_EXPECTANCY_SEX_UNKNOWN'?'Anrede/Geschlecht fehlt':'keine amtliche Sterbetafel'):'';}
 function deriveSuggestedMandateHorizonFromSource(source){
@@ -5250,7 +5250,7 @@ function deriveSuggestedMandateHorizonFromSource(source){
   if(hit&&hit.reason_code)return {na:lifeExpectancyNa(hit.reason_code),basis:hit.note};
   if(!hit||!hit.year)return null;
   var start=todayIsoDateString(),end=hit.year+'-12-31';
-  return {start:start,end:end,years:mandateHorizonYearsBetween(start,end),label:formatRiskDateLabel(start)+' bis '+formatRiskDateLabel(end),basis:'Ende '+hit.year+' (Lebenserwartung BFS-Sterbetafel)'};
+  return {start:start,end:end,years:mandateHorizonYearsBetween(start,end),label:formatRiskDateLabel(start)+' bis '+formatRiskDateLabel(end),basis:hit.label||'Ende '+hit.year,note:hit.note};
 }
 function currentMandateHorizonRange(){
   var source=currentPersona||{};
@@ -9164,7 +9164,7 @@ function updateHorizonEffectiveLabel(){
   var isAuto = !loadIstHorizonOverride();
   var na = lifeExpectancyNa(currentCashflowProjection.life_expectancy_reason_code);
   el.textContent = endY ? ('= bis ' + endY + ' (' + yrs + ' J.)' + (isAuto ? (na ? ' · Lebensende ' + na : ' · auto') : '')) : '';
-  el.title = isAuto ? String(currentCashflowProjection.life_expectancy_note || '') : '';  // H300-03: Horizontdatensatz
+  el.title = isAuto ? String(currentCashflowProjection.life_expectancy_note || '') : '';  // H300-03, #1135
 }
 async function applyIstHorizonOverride(yearsRaw){
   // Speichern (leer = auto), Projektion neu laden, Charts neu zeichnen.
@@ -15870,7 +15870,7 @@ function deriveSuggestedMandateHorizonFromModal(){
 }
 function updateStammdatenHorizonHint(suggestion){
   var hint=document.getElementById('es-horizon-hint');
-  if(!hint)return;
+  if(!hint)return;hint.title=suggestion&&suggestion.note||'';
   if(!suggestion){
     hint.textContent='Der Mandatshorizont dient als gesprächsnaher Leitwert für Risiko- und Strategieableitung und ergänzt die Zielhorizonte.';
     return;

@@ -19,6 +19,11 @@ Vertraege:
 4. Browser: die Vorschau schickt die client_id mit und zeigt bei fehlendem
    Geschlecht «nicht ableitbar – Anrede/Geschlecht fehlt» (Stammdaten wie
    Cashflow-Seite).
+5. Codex-Auflage #1135: Paare 90/88, 65/60 und gleich alt -- Vorschau =
+   Server = Engine = Monte-Carlo-Horizont = Orakel des letzten Ueberlebenden
+   (Median bzw. P80 bei aktiver Mortalitaets-Simulation), dieselbe
+   Anzeigezeile «Lebenserwartung Haushalt (letzter Überlebender, …) Ende JJJJ»;
+   Partner ohne Geschlecht: Einzelperson, Grund im Hinweis.
 """
 from __future__ import annotations
 
@@ -45,7 +50,9 @@ from models.clients import Client  # noqa: E402
 from models.mandates import Mandate  # noqa: E402
 from models.users import User  # noqa: E402
 from services.auth import get_current_user  # noqa: E402
-from services.mortality.horizon import life_expectancy_year_from_mandate  # noqa: E402
+from services.mortality.horizon import life_expectancy_year_from_mandate, mandate_reference_year  # noqa: E402
+from services.portfolio_engine_mc_simulation import _simulation_horizon_derivation  # noqa: E402
+from test_1135_couple_last_survivor_horizon import oracle_offset  # noqa: E402
 from test_optimizer_shadow_mode import _now, _seed_realistic_mandate, session_factory  # noqa: E402,F401
 
 SEX_UNKNOWN = "LIFE_EXPECTANCY_SEX_UNKNOWN"
@@ -82,6 +89,10 @@ def _seed(session_factory, *, client_values: dict, mandate_values: dict):  # noq
         advisor.tenant_id = "firm-a"
         s.commit()
         engine_year = life_expectancy_year_from_mandate(mandate, client=mandate.client)
+        if engine_year is not None:
+            # #1135: der Monte-Carlo-Horizont liest dieselbe Quelle (inkl. Endjahr).
+            derivation = _simulation_horizon_derivation([], mandate)
+            assert derivation["components"]["life_expectancy"] == engine_year - mandate_reference_year(mandate) + 1
         s.refresh(advisor)
     return advisor, client_id, mandate_id, engine_year
 
@@ -94,7 +105,20 @@ def _preview_query(client_values: dict) -> str:
     return "&".join(parts)
 
 
-CASE_NAMES = ("anrede", "nichts", "nur_mandat_geburtsjahr", "nur_mandat_geschlecht", "paar")
+CASE_NAMES = ("anrede", "nichts", "nur_mandat_geburtsjahr", "nur_mandat_geschlecht", "paar",
+              "paar_90_88", "paar_65_60", "paar_gleich_alt", "paar_partner_ohne_geschlecht")
+# #1135: (Alter Mann, Alter Frau) der vollstaendigen Paare fuer das Orakel.
+COUPLE_AGES = {"paar": (75, 60), "paar_90_88": (90, 88), "paar_65_60": (65, 60), "paar_gleich_alt": (70, 70)}
+
+
+def _couple_case(age_man: int, age_woman, year: int) -> tuple[dict, dict]:
+    client = {"date_of_birth": f"{year - age_man}-01-15", "salutation": "Herr",
+              "partner_date_of_birth": f"{year - age_woman}-07-01" if age_woman else None,
+              "partner_salutation": "Frau" if age_woman else None,
+              "household_type": "Paar", "partner_first_name": "P", "partner_last_name": "Q"}
+    if not age_woman:  # Partner ohne Geschlecht: Geburtsdatum ja, Anrede nein
+        client["partner_date_of_birth"] = f"{year - 60}-07-01"
+    return client, {"client_sex": "M", "client_birth_year": year - age_man}
 
 
 def _cases() -> dict:
@@ -118,6 +142,10 @@ def _cases() -> dict:
                   "partner_date_of_birth": f"{YEAR - 60}-09-01", "partner_salutation": "Frau",
                   "household_type": "Paar", "partner_first_name": "P", "partner_last_name": "Q"},
                  {"client_sex": "M", "client_birth_year": YEAR - 75}),
+        "paar_90_88": _couple_case(90, 88, YEAR),
+        "paar_65_60": _couple_case(65, 60, YEAR),
+        "paar_gleich_alt": _couple_case(70, 70, YEAR),
+        "paar_partner_ohne_geschlecht": _couple_case(65, None, YEAR),
     }
 
 
@@ -142,6 +170,23 @@ def test_preview_equals_server_horizon(api, session_factory, case, mortality_sim
         assert preview["year"] == projection["life_expectancy_year"] == engine_year, case
         assert preview["reason_code"] == projection["life_expectancy_reason_code"], case
         assert preview["note"] == projection["life_expectancy_note"], case
+    if case in COUPLE_AGES:
+        man, woman = COUPLE_AGES[case]
+        quantile = 0.8 if mortality_simulation else 0.5
+        assert engine_year == date.today().year + oracle_offset([(man, "M"), (woman, "F")], quantile), case
+        basis = projection["life_expectancy_basis"]
+        assert basis["couple"] is True and basis["year"] == engine_year
+        label = ("Lebenserwartung Haushalt (letzter Überlebender, "
+                 + ("80-%-Quantil" if mortality_simulation else "Median") + f") Ende {engine_year}")
+        assert basis["label"] == label
+        assert by_client.json()["label"] == by_mandate.json()["label"] == label
+        assert basis["longevity_year_p80"] == date.today().year + oracle_offset([(man, "M"), (woman, "F")], 0.8)
+    if case == "paar_partner_ohne_geschlecht":
+        single = date.today().year + oracle_offset([(65, "M")], 0.5)
+        assert engine_year == (single if not mortality_simulation
+                               else date.today().year + oracle_offset([(65, "M")], 0.8))
+        assert projection["life_expectancy_basis"]["couple"] is False
+        assert projection["life_expectancy_note"].endswith("ohne Partner gerechnet.")
     if case == "nichts":
         assert engine_year is None
         assert projection["life_expectancy_reason_code"] == SEX_UNKNOWN
