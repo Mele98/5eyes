@@ -465,8 +465,8 @@ def test_tight_goal_section_is_one_section_with_one_paragraph_per_goal():
     assert section.count("Liquiditätsengpass – verfügbares Vermögen im 4. Planjahr aufgebraucht") == 2  # Haus + Rente
     assert "Häufigstes erstes Ereignis" not in section
     assert (f"Haus: {LABEL}: CHF 12'346. In den simulierten Verläufen, in denen das Ziel verfehlt wird, "
-            "tritt zuerst ein: Liquiditätsengpass – verfügbares Vermögen im 4. Planjahr aufgebraucht (75 %); "
-            "Zielbetrag zum Fälligkeitszeitpunkt nicht vollständig erreicht (25 %).") in section
+            "tritt zuerst ein: Liquiditätsengpass – verfügbares Vermögen im 4. Planjahr aufgebraucht (75\u00a0%); "
+            "Zielbetrag zum Fälligkeitszeitpunkt nicht vollständig erreicht (25\u00a0%).") in section
     # Rente ist erreichbar: keine Fehlbetrags-Aussage, nur die Verlaeufe.
     assert "Rente: In den simulierten Verläufen" in section
     for word in ("weil ", "verursacht", "aufgrund", "wegen "):
@@ -770,3 +770,30 @@ def test_app_headline_tile_shows_both_values_equally():
     assert label == "Erfolgs-Wkt. · Plan-Solvenz"
     main09 = (_FRONTEND / "ares-main-09.js").read_text(encoding="utf-8")
     assert "function setGoalSuccessTile(summary){renderGoalHeadlineTile(summary);}" in main09
+
+
+def test_failure_share_percent_never_breaks_between_number_and_sign():
+    """Echte Seite 12: «(100 %)» brach zwischen Zahl und Prozentzeichen um."""
+    from services.pdf.components.advisory_palette import make_advisory_styles
+    from services.pdf.documents.advisory_report import _build_goals_flowables
+
+    flow = _build_goals_flowables(_gbi([_goal("Haus", "knapp", shortfall=_entry(12_345_67), summary=_SUMMARY)]),
+                                  make_advisory_styles())
+    raw = " ".join(p.getPlainText() for p in _walk_paragraphs(flow))
+    assert "(75 %)" in raw and "(25 %)" in raw
+    assert "(75 %)" not in raw
+
+
+def _walk_paragraphs(flowables):
+    from reportlab.platypus import Paragraph
+
+    for f in flowables:
+        if isinstance(f, Paragraph):
+            yield f
+        for attr in ("_content", "_cellvalues"):
+            inner = getattr(f, attr, None)
+            if inner:
+                flat = []
+                for item in inner:
+                    flat.extend(item if isinstance(item, (list, tuple)) else [item])
+                yield from _walk_paragraphs([x for x in flat if not isinstance(x, str)])

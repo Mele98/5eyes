@@ -1636,7 +1636,8 @@ def _failure_cause_flowables(goals: list[dict], styles: dict, *, currency: str =
     )
 
     def share(bps):
-        return format_bps_as_pct(bps, decimals=0)
+        # R-00d (CIO 24.12.): «100 %» nie ueber zwei Zeilen.
+        return _nobreak(format_bps_as_pct(bps, decimals=0))
 
     paragraphs: list[Any] = []
     tight_shown = events_shown = False
