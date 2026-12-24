@@ -73,9 +73,9 @@ def test_hint_names_required_bucket_and_score_when_only_suitability_blocks(sessi
         hint = _suitability_block_hint(products, "Thema Tabak", prefs, score_bucket=4)
 
         assert hint is not None
-        assert "Bucket 4" in hint
-        assert "benoetigt mind. Bucket 6" in hint
-        assert "Score >= 55" in hint
+        assert "Stufe 4" in hint
+        assert "nötig mindestens Stufe 6" in hint
+        assert "Risikopunktzahl mindestens 55" in hint
 
 
 def test_hint_is_none_when_score_bucket_already_satisfies_the_band(session_factory):
@@ -145,5 +145,5 @@ def test_hint_picks_the_lowest_required_bucket_across_multiple_candidates(sessio
         hint = _suitability_block_hint(products, "Thema Tabak", prefs, score_bucket=4)
 
         assert hint is not None
-        assert "benoetigt mind. Bucket 5" in hint
-        assert "Score >= 45" in hint
+        assert "nötig mindestens Stufe 5" in hint
+        assert "Risikopunktzahl mindestens 45" in hint
