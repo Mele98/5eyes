@@ -42,7 +42,7 @@ from models.allocation import TargetAllocation
 from models.review import Product, RecommendationHolding, RecommendationPosition, RecommendationRun
 from models.wealth import WealthPosition
 from services import cost_disclosure as _cost_disclosure
-from services.fx_basis import load_fx_basis, normalize_currency
+from services.fx_basis import FxBasisError, load_fx_basis, normalize_currency
 from services.product_exposures import (
     EXPOSURE_STATEMENT_MIN_COVERAGE_BPS,
     UNASSIGNED_EXPOSURE_KEY,
@@ -614,8 +614,9 @@ def upper_bound_turnover_basis(basis: dict | None, turnover_pairs, depot_value_r
 
 
 def _advisory_depot_value(db: Session, mandate: Mandate) -> int | None:
-    """Erfasster Wert der Wertschriftendepots im Beratungsvermoegen (Mandats-
-    waehrung). Eine Fremdwaehrung ohne Umrechnung -> None (kein Wert belegt)."""
+    """Erfasster Wert der Wertschriftendepots im Beratungsvermoegen in der
+    Mandatswaehrung; Fremdwaehrung mit dem belegten Kurs (fail-closed: ohne
+    verwendbaren Kurs -> None, kein Wert belegt)."""
     ccy = _mandate_currency(mandate)
     rows = db.query(WealthPosition.current_value_rappen, WealthPosition.currency,
                     WealthPosition.assignment, WealthPosition.is_active).filter(
@@ -626,9 +627,17 @@ def _advisory_depot_value(db: Session, mandate: Mandate) -> int | None:
     ).all()
     rows = [r for r in rows if r.is_active != 0
             and str(r.assignment or "").strip() in external_rule.ADVISORY_ASSIGNMENTS]
-    if not rows or any(str(r.currency or ccy).upper() != ccy for r in rows):
+    if not rows:
         return None
-    return sum(int(r.current_value_rappen) for r in rows)
+    foreign = {normalize_currency(r.currency or ccy) for r in rows} - {ccy}
+    if not foreign:
+        return sum(int(r.current_value_rappen) for r in rows)
+    try:
+        basis = load_fx_basis(db, ccy, foreign, tenant_id=getattr(mandate, "tenant_id", None))
+        return sum(int(basis.convert(int(r.current_value_rappen), r.currency or ccy).converted_amount_minor)
+                   for r in rows)
+    except (FxBasisError, DomainError, ValueError):
+        return None
 
 
 def valued_turnover_basis(db: Session, mandate: Mandate, run) -> dict:

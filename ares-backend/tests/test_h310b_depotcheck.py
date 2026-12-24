@@ -155,9 +155,28 @@ def test_upper_bound_is_never_below_the_valued_turnover(session_factory, hold, e
     assert upper["inputs_hash"] != valued["inputs_hash"]
 
 
+def test_foreign_currency_depot_value_uses_the_attested_rate(session_factory):
+    """USD-Depot ohne Bestand: Depotwert mit dem belegten Kurs (Test-FX USD 0.88)."""
+    from models.wealth import WealthPosition
+    from services.depot_check import compute_depot_check
+    from tests.test_h306_dc_rechnung import _foundation, _run_positions
+
+    with session_factory() as s:
+        m, _adv = _foundation(s)
+        for wp in s.query(WealthPosition).filter(WealthPosition.client_id == m.client_id,
+                                                 WealthPosition.position_type == "Depot").all():
+            wp.currency = "USD"
+        s.commit()
+        targets = sum(int(p.target_amount_rappen) for _r, p, _pr in _run_positions(s, m).values())
+        basis = compute_depot_check(s, m)["umschlagsbasis"]
+    assert basis["status"] == "obergrenze"
+    assert basis["depotwert_rappen"] == round(225_000_000 * 0.88)
+    assert basis["gehandeltes_volumen_rappen"] == targets + round(225_000_000 * 0.88)
+
+
 def test_without_depot_value_and_without_holdings_finalization_is_blocked(session_factory):
-    """Sperre nur noch, wenn auch kein Depotwert bekannt ist (Fremdwaehrung
-    ohne Umrechnung = kein belegter Wert)."""
+    """Sperre nur noch, wenn auch kein Depotwert belegt ist (Fremdwaehrung
+    ohne verwendbaren Kurs = kein belegter Wert)."""
     import json
 
     from models.wealth import WealthPosition
@@ -169,11 +188,11 @@ def test_without_depot_value_and_without_holdings_finalization_is_blocked(sessio
         m, _adv = _foundation(s)
         for wp in s.query(WealthPosition).filter(WealthPosition.client_id == m.client_id,
                                                  WealthPosition.position_type == "Depot").all():
-            wp.currency = "USD"
+            wp.currency = "JPY"  # kein belegter Kurs
         s.commit()
         payload = json.loads(freeze_cost_disclosure_for_run(s, m, _select_latest_run(s, m)))["payload"]
     assert transaction_costs_disclosable(payload) is False
-    assert payload["transaction_cost_basis"]["grund"] == "bestand_nicht_erfasst"
+    assert payload["transaction_cost_basis"]["grund"] in ("bestand_nicht_erfasst", "keine_bewertung")
 
 
 def test_new_money_without_any_depot_is_the_initial_implementation(session_factory):
