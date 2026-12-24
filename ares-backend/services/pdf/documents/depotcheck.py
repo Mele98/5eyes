@@ -12,7 +12,7 @@ from reportlab.lib.units import mm
 from reportlab.platypus import PageBreak, Paragraph, Spacer, Table, TableStyle
 
 from core.customer_terms import sector_display_map, stress_legacy_local_note
-from core.fee_agreement import FEE_SCOPE_NOTE
+from core.fee_agreement import FEE_SCOPE_NOTE, STRESS_FEE_SCOPE_NOTE
 from services.backtest_stress import STRESS_REPLAY_SCOPE_LABEL
 from services.pdf.base import DepotCheckData, PDFContext
 from services.pdf.components.backtest_metrics import (
@@ -204,7 +204,7 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
         flowables.append(_fallback(
             f"{STRESS_REPLAY_SCOPE_LABEL}: historische Jahresrenditen je "
             "Anlageklasse, gewichtet mit der empfohlenen Zielquote. "
-            "Bestehende Positionen fliessen nicht ein."
+            f"Bestehende Positionen fliessen nicht ein. {STRESS_FEE_SCOPE_NOTE}"
         ))
         flowables.append(Spacer(1, 2 * mm))  # H-306 AUD-DC-14
         flowables.append(make_stress_table(data.stress_scenarios))

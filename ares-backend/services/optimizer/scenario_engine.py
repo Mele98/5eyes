@@ -618,6 +618,7 @@ def simulate_wealth_paths(
     portfolio_factors: np.ndarray | None = None,
     is_retired_series: Sequence[bool] | None = None,
     retain_scope_context: bool = True,
+    annual_cost_rate: float = 0.0,
 ) -> np.ndarray:
     """Simuliert Wealth-Pfad ueber alle Szenarien — optional steuer-aware.
 
@@ -680,6 +681,14 @@ def simulate_wealth_paths(
         ueber die Buckets -- das Ergebnis ist bitidentisch zur bisherigen
         Ableitung pro Jahr (Regressionstest
         ``test_simulate_wealth_paths_fast_path_bit_identical``).
+
+    annual_cost_rate: R-00c (H-307 Q2) jaehrlicher Kostensatz des Mandats als
+        Anteil (``core.fee_agreement.forecast_annual_cost_rate``), abgezogen
+        vom Jahresfaktor: ``f - c`` (Satz auf das Vermoegen zu Jahresbeginn,
+        geometrisch verkettet; nie unter 0). Gilt nur, wenn die Faktoren hier
+        abgeleitet werden -- uebergebene ``portfolio_factors`` sind bereits
+        netto (``solver._portfolio_return_factors``). 0.0 = brutto,
+        bitidentisch zum bisherigen Verhalten.
 
     Returns: (n_paths, horizon + 1) wealth array. wealth[:, 0] = initial,
     wealth[:, t+1] = wealth nach Wachstum (- Steuern wenn aktiv) + Cashflow
@@ -756,6 +765,8 @@ def simulate_wealth_paths(
     # Solver wertet die Zielfunktion je Lauf zehntausendfach aus).
     if portfolio_factors is None:
         portfolio_factors = np.einsum("phb,b->ph", return_paths, weights)
+        if annual_cost_rate:
+            portfolio_factors = np.maximum(portfolio_factors - float(annual_cost_rate), 0.0)
     else:
         portfolio_factors = np.asarray(portfolio_factors, dtype=np.float64)
         if portfolio_factors.shape != (n_paths, horizon):

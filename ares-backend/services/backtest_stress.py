@@ -29,6 +29,7 @@ from core.customer_terms import (  # STRESS_RECOVERY_LABEL: Re-Export (H-292 BT-
 from core.evidence import SCHEME_V1_ASCII, evidence_hash
 from core.stress_catalog import STRESS_CATALOG, STRESS_CATALOG_CURRENCY, fx_windows  # noqa: F401 (Re-Export)
 from core.reason_codes import ReasonCode
+from core.fee_agreement import STRESS_FEE_SCOPE_NOTE  # R-00c: brutto, sichtbar
 from models.allocation import TargetAllocation
 # H-306 Rest 1: Kurse aus derselben Quelle/Praezisionsgrenze wie der Backtest;
 # das Mandat nur als Duck-Type (Fan-out-Ratsche bleibt bei 3 Modulkanten).
@@ -251,6 +252,7 @@ def compute_stress_replays(db: Session, mandate: Any, *, current_ta: Any = _LOAD
             "warning": "Keine aktive Target-Allocation gefunden. Bitte erst Strategie berechnen.",
             "scope": STRESS_REPLAY_SCOPE,
             "scope_label": STRESS_REPLAY_SCOPE_LABEL,
+            "fee_scope_note": STRESS_FEE_SCOPE_NOTE,
             "recovery_detail": STRESS_RECOVERY_DETAIL,
         }
 
@@ -266,6 +268,7 @@ def compute_stress_replays(db: Session, mandate: Any, *, current_ta: Any = _LOAD
         "weights_bps": weights_bps,
         "scope": STRESS_REPLAY_SCOPE,
         "scope_label": STRESS_REPLAY_SCOPE_LABEL,
+        "fee_scope_note": STRESS_FEE_SCOPE_NOTE,
         "recovery_detail": STRESS_RECOVERY_DETAIL,
         "note": "Nachrechnung mit historischen Jahresrenditen je Anlageklasse für fest definierte historische Krisenphasen.",
         **_bundle_with_warning(compute_stress_bundle(weights_bps, StressFx(db, _mandate_currency(mandate)))),
@@ -321,6 +324,7 @@ def gated_stress_replays(db: Session, mandate: Any, gate=None) -> dict:
             "warning": gate.advisor_message,
             "scope": STRESS_REPLAY_SCOPE,
             "scope_label": STRESS_REPLAY_SCOPE_LABEL,
+            "fee_scope_note": STRESS_FEE_SCOPE_NOTE,
             "recovery_detail": STRESS_RECOVERY_DETAIL,
             "projection_gate": gate.to_payload(),
         }

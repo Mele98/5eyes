@@ -169,19 +169,22 @@ KENNZAHLEN_DEFINITIONS = [
     ),
     (
         "Median Rendite CAGR",
-        # H-291 §4 (Codex): die Simulation zieht weder Gebuehren noch
-        # Produktkosten (TER) ab -- "nach Gebuehren" war ein falsches Netto.
+        # H-291 §4 (Codex): "nach Gebuehren" war ein falsches Netto.
+        # R-00c (H-307 Q2): die Simulation zieht die Mandatsgebuehren der
+        # Gebuehrenvereinbarung ab (ohne Vereinbarung brutto, sichtbar beim
+        # Ergebnis); Produktkosten (TER) weiterhin nicht.
         "Die durchschnittliche jährliche Wachstumsrate (CAGR) im Median-"
-        "Vermögensszenario ohne Cashflows, vor Mandats- und Beratungsgebühren "
-        "und vor Produktkosten (TER). In der Hälfte der "
+        "Vermögensszenario ohne Cashflows, nach Mandatsgebühren gemäss "
+        "Vereinbarung (Kostenbasis beim Ergebnis), vor Produktkosten (TER). In der Hälfte der "
         "Szenarien liegt die CAGR darüber, in der anderen Hälfte darunter.",
     ),
     (
         "Erwartete Rendite",
-        # H-291 §4 (Codex): erwartete Rendite = nach TER, vor Gebuehren
-        # (services/portfolio_engine_cma._expected_metrics).
-        "Die durchschnittliche jährliche Wachstumsrate ohne Cashflows nach "
-        "Produktkosten (TER), vor Mandats- und Beratungsgebühren. Dieser "
+        # H-291 §4 / R-00c: erwartete Rendite = vor TER (keine Produktauswahl
+        # gebunden) und vor Gebuehren (portfolio_engine_cma._expected_metrics).
+        "Die durchschnittliche jährliche Wachstumsrate ohne Cashflows vor "
+        "Produktkosten (TER, keine Produktauswahl gebunden) und vor Mandats- und "
+        "Beratungsgebühren. Dieser "
         "Mittelwert ist ein Mass für die erwartete Rendite. "
         "Die tatsächlich realisierte jährliche Wachstumsrate kann in "
         "einzelnen Szenarien darüber oder darunter liegen.",

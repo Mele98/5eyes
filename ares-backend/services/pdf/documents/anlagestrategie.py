@@ -638,7 +638,7 @@ def _build_anlagestrategie_flowables_template_order(
         # Nettoergebnis erscheinen." Kostenbasis von Simulation und
         # Erfolgswahrscheinlichkeit offen ausweisen; Zahlen unveraendert.
         flowables.append(Spacer(1, 3 * mm))
-        flowables.append(make_forecast_fee_scope_note())
+        flowables.append(make_forecast_fee_scope_note(getattr(data, "forecast_cost_note", None)))
     flowables.append(PageBreak())
 
     # 16-17 Kennzahlen

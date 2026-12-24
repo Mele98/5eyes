@@ -1413,6 +1413,7 @@ def _resolve_jurisdiction_context(db: Session, mandate: Mandate, jurisdiction: s
 # bereits von den Schritten 4 (Reserve) und 5 (MC-Simulation) per Lazy-Import
 # zurueckgeholt -- deren Ketten funktionieren nur, wenn ALLE hier gelistet sind.
 from services.portfolio_engine_payload import (  # noqa: F401,E402
+    mandate_vat_setting,  # R-00c: MWST-Status (Quelle wie Kostenausweis)
     _annualize_goal_amount,
     _average_ter_bps,
     _build_asset_class_assumptions,
@@ -2991,6 +2992,7 @@ from services.portfolio_engine_reserve import (  # noqa: F401,E402
 from services.reserve_funding_ledger import compile_goal_set_funding, compile_reserve_funding_ledger_for_inputs  # noqa: E402
 from services.reserve_funding_ledger_snapshot import ledger_reference, ledger_snapshot_columns, replay_reserve_funding_ledger  # noqa: E402
 from services.reporting_model_basis_replay import replay_reporting_model_basis, reporting_replay_warnings  # noqa: E402
+from core.fee_agreement import forecast_annual_cost_rate, forecast_cost_basis  # noqa: E402  R-00c (H-307 Q2): Kostenbasis der Prognose
 from services.reserve_split_snapshot import generation_reserve_ceiling_bps, generation_reserve_split, replay_allocation_reserve_split  # noqa: E402
 
 
@@ -3490,6 +3492,7 @@ def generate_target_allocation(
         for bucket in BUCKET_FIELDS
     }
 
+    cost_basis = forecast_cost_basis(getattr(policy, "fee_model_json", None), mandate_vat_setting(db, mandate))  # R-00c (H-307 Q2): ein Kostenvektor je Mandat
     optimizer_result = _run_stochastic_optimizer_pass(
         optimizer_mode=optimizer_mode,
         apply_targets=apply_stochastic,
@@ -3519,7 +3522,7 @@ def generate_target_allocation(
         ),
         mandate=mandate,  # Sprint 4 Phase 3: BFS-Mortalitaets-Felder
         run_context=run_context,
-        reserve_ledger=reserve_ledger,  # RESERVE-FUNDING-LEDGER-001
+        reserve_ledger=reserve_ledger, cost_basis=cost_basis,  # RESERVE-FUNDING-LEDGER-001; R-00c
         stress_fx=stress_fx,
     )
     # Strikt: Tilts duerfen nur uebersprungen werden, wenn die Targets
@@ -3871,7 +3874,7 @@ def generate_target_allocation(
         total_summary=total_summary,
         total_liabilities_rappen=total_liabilities_rappen,
         external_foundation_projection=external_foundation_projection,
-        reserve_ledger=reserve_ledger, goals=goals, goal_inflation_series_bps=goal_inflation_series_bps, wealth_tax_contract=wealth_tax_contract,
+        reserve_ledger=reserve_ledger, goals=goals, goal_inflation_series_bps=goal_inflation_series_bps, wealth_tax_contract=wealth_tax_contract, cost_basis=cost_basis,
     )
     goal_analysis = _build_goal_analysis(
         goals=goals,
@@ -3909,7 +3912,7 @@ def generate_target_allocation(
         total_liabilities_rappen=total_liabilities_rappen,
         external_foundation_projection=external_foundation_projection,
         reserve_ledger=reserve_ledger,  # A-7: Freigaben je Ziel fuer die Scope-Pfade
-        wealth_tax_contract=wealth_tax_contract,
+        wealth_tax_contract=wealth_tax_contract, cost_basis=cost_basis,  # R-00c
     )
     # RISK-FALLBACK-CONTEXT-001: EIN Wert fuer die Methode, die diese
     # Allokation erzeugt hat -- er geht sowohl in die Modellbasis hier als
@@ -4158,7 +4161,7 @@ def generate_target_allocation(
         # Stress-Multiplikator, Zeitgitter des Drawdown -- lebte nur im
         # Live-Payload. Ein gespeicherter Wert war damit nicht mehr
         # interpretierbar, und genau diese Methodik verschiebt ihn erheblich.
-        "reporting_model_basis": dict(model_basis["reporting"]),
+        "reporting_model_basis": dict(model_basis["reporting"]), "mandate_cost_basis": dict(cost_basis),  # R-00c: im allocation_context_hash
         "reserve_funding_ledger": ledger_reference(reserve_ledger, reserve_split),  # RESERVE-LEDGER-SNAPSHOT-001 / RESERVE-CEILING-001
         **goal_analysis_constraints(goal_achievability_json),  # GOAL-ANALYSIS-INTEGRITY-001: Zielanalyse-Referenz
         **shadow_analysis_constraints(shadow_optimization_json),  # SHADOW-ANALYSIS-INTEGRITY-001
@@ -5318,7 +5321,8 @@ def evaluate_goal_sensitivity(
             # demselben Vertrag -- dieselbe Begruendung wie `pinned_seed` und
             # der gemeinsame Szenarioraum eine Zeile darueber. Ein Delta ist
             # nur zwischen zwei Laeufen derselben Mathematik definiert.
-            objective_contract=sensitivity_objective_contract, house_anchor_bps=house_anchor,
+            objective_contract=sensitivity_objective_contract, house_anchor_bps=house_anchor,  # R-00c: dieselben Mandatskosten
+            annual_cost_rate=forecast_annual_cost_rate(forecast_cost_basis(getattr(policy, "fee_model_json", None), mandate_vat_setting(db, mandate))),
             **sensitivity_mortality_kwargs,
             **sensitivity_tax_kwargs,
         )
@@ -5988,6 +5992,7 @@ def build_target_payload_from_allocation(
         sub_allocations,
         cma,
     )
+    cost_basis = (_stored_constraints or {}).get("mandate_cost_basis") or forecast_cost_basis(getattr(policy, "fee_model_json", None), mandate_vat_setting(db, mandate))  # R-00c: gespeichert, sonst live
     wealth_tax_contract = report_wealth_tax_contract(mandate, target_replaced_tax_series_rappen=rebuild_effective_tax_projection, current_replaced_tax_series_rappen=_project_estimated_wealth_tax_cashflow(  # A-4
         mandate, _tax_removal_wealth_basis_rappen(advisory_wealth_rappen, total_wealth_rappen), len(cashflow_projection_series_rappen), start_year=cashflow_totals["year"], inflation_series_bps=cf_inflation_series_bps, fx_source=fx_source, target_currency=target_currency))
     simulation, goal_scope_projection = build_deterministic_projection(  # A-8: Hauptpfad = Plan-Scope + Steuer
@@ -6004,7 +6009,7 @@ def build_target_payload_from_allocation(
         total_summary=total_summary,
         total_liabilities_rappen=total_liabilities_rappen,
         external_foundation_projection=external_foundation_projection,
-        reserve_ledger=reserve_ledger, goals=goals, goal_inflation_series_bps=goal_inflation_series_bps, wealth_tax_contract=wealth_tax_contract,
+        reserve_ledger=reserve_ledger, goals=goals, goal_inflation_series_bps=goal_inflation_series_bps, wealth_tax_contract=wealth_tax_contract, cost_basis=cost_basis,
     )
     goal_analysis = _build_goal_analysis(
         goals=goals,
@@ -6042,7 +6047,7 @@ def build_target_payload_from_allocation(
         total_liabilities_rappen=total_liabilities_rappen,
         external_foundation_projection=external_foundation_projection,
         reserve_ledger=reserve_ledger,  # A-7: Freigaben je Ziel fuer die Scope-Pfade
-        wealth_tax_contract=wealth_tax_contract,
+        wealth_tax_contract=wealth_tax_contract, cost_basis=cost_basis,  # R-00c
     )
     stored_optimizer_mode = str(
         getattr(allocation, "optimization_method", None) or "house_matrix"

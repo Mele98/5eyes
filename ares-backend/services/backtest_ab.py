@@ -19,6 +19,8 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
+from core.fee_agreement import TER_NOT_BOUND_REASON  # R-00c: TER nie 0 als Ersatz
+
 from sqlalchemy.orm import Session
 
 from models.allocation import (
@@ -100,7 +102,11 @@ def _evaluate_policy(
         "expected_return_bps": int(metrics.get("expected_return_bps", 0) or 0),
         "expected_return_gross_bps": int(metrics.get("expected_return_gross_bps", 0) or 0),
         "expected_volatility_bps": int(metrics.get("expected_volatility_bps", 0) or 0),
-        "expected_ter_bps": int(metrics.get("expected_ter_bps", 0) or 0),
+        # R-00c: der Vergleich bindet keine Produktauswahl (products=None) --
+        # keine TER, nie 0 als Ersatz.
+        "expected_ter_bps": None,
+        "ter_status": "not_bound",
+        "ter_reason": TER_NOT_BOUND_REASON,
         # H-306: «nicht messbar» (K-25a: kein risikofreier Satz) bleibt None,
         # nie eine Sharpe-Ratio bzw. ein Satz von 0.
         "sharpe_ratio_x100": _optional_int(metrics.get("sharpe_ratio_x100")),
@@ -195,7 +201,10 @@ def _risk_metrics_diff(a: dict, b: dict) -> dict[str, int | None]:
     return {
         "delta_expected_return_bps": int(b["expected_return_bps"]) - int(a["expected_return_bps"]),
         "delta_expected_volatility_bps": int(b["expected_volatility_bps"]) - int(a["expected_volatility_bps"]),
-        "delta_expected_ter_bps": int(b["expected_ter_bps"]) - int(a["expected_ter_bps"]),
+        "delta_expected_ter_bps": (
+            None if a.get("expected_ter_bps") is None or b.get("expected_ter_bps") is None
+            else int(b["expected_ter_bps"]) - int(a["expected_ter_bps"])
+        ),
         "delta_sharpe_ratio_x100": _optional_delta(a["sharpe_ratio_x100"], b["sharpe_ratio_x100"]),
     }
 
