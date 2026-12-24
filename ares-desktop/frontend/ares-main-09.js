@@ -842,7 +842,7 @@ if (window.desktop && typeof window.desktop.onUpdateStateChanged === 'function')
     applyUpdateState({ enabled: false });
   }
 })();
-// ─────────────────────────────────────────────────────────────────────────────
+// ─── initApp ───
 async function initApp() {
   var step='Grundlayout';
   // K-47: offener Pflicht-Passwortwechsel -> Server sperrt alles (403); geladen wird erst danach (ares-main-06.js).
@@ -2355,11 +2355,11 @@ function projectionSeriesDiffer(a,b){
   return false;
 }
 
-// H300-01: erstes Jahr = Restmonate ab Stichtag (Server, wie Tabelle und Engine).
-function istFirstYearMonths(labels){
+// H300-01: erstes Jahr ab Stichtag; H139: 'advisory' = IST im SOLL-Vergleich -> volles Jahr wie die Engine.
+function istFirstYearMonths(labels,scope){
   var p=activeClientCashflowProjection();
   var m=Number(p&&p.first_year_months);
-  return p&&labels&&String(labels[0])===String(p.start_year)&&m>=0&&m<12?m:12;
+  return scope!=='advisory'&&p&&labels&&String(labels[0])===String(p.start_year)&&m>=0&&m<12?m:12;
 }
 function buildCurrentWealthProjection(scope,preferredYears,preferredLabels){
   var years=projectionHorizonYears(null,preferredYears);
@@ -2374,7 +2374,7 @@ function buildCurrentWealthProjection(scope,preferredYears,preferredLabels){
     sockelIndexBps:inputs.sockelIndexBps,
     consumableReturnBps:inputs.consumableReturnBps,
     pensionYearSeriesRappen:inputs.pensionYearSeriesRappen,
-    firstYearMonths:istFirstYearMonths(labels)
+    firstYearMonths:istFirstYearMonths(labels,scope)
   });
   projection.scope=scope;
   projection.sockelRappen=Number(inputs.sockelRappen||0);
