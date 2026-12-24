@@ -372,7 +372,8 @@ def test_covid_2020_scenario_no_longer_masks_the_actual_drawdown():
         f"Covid-Crash-Szenario zeigt weiterhin keinen echten Drawdown: {covid}"
     )
     assert len(covid["annual_breakdown"]) == 2
-    assert covid["annual_breakdown"][0]["period_label"].startswith("Feb")
+    # H-310a: Etikett nennt das Kursfenster der Crash-Phase (31.12.2019 bis Tiefpunkt).
+    assert covid["annual_breakdown"][0]["period_label"].startswith("31.12.2019–23.3.2020")
     assert covid["annual_breakdown"][0]["return_bps"] < 0
 
 
