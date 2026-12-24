@@ -108,6 +108,9 @@ export function Goals({ data, projectionGate, mandateId }: GoalsProps) {
                 <SortableTh column="target" sortConfig={sortConfig} onSort={handleSort} align="right">Zielwert</SortableTh>
                 <SortableTh column="status" sortConfig={sortConfig} onSort={handleSort}>Status</SortableTh>
                 <SortableTh column="probability" sortConfig={sortConfig} onSort={handleSort} align="right" title={SUCCESS_PROBABILITY_TOOLTIP}>Erfolgs-Wkt.</SortableTh>
+                <th className="pb-3 pl-4 text-right font-medium uppercase tracking-widest text-micro text-ink-subtle">
+                  {SHORTFALL_LABEL}
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -123,6 +126,11 @@ export function Goals({ data, projectionGate, mandateId }: GoalsProps) {
             Ein Ziel gilt als erreicht, wenn es nach allen höher priorisierten
             Zielen vollständig finanziert ist.
           </p>
+          {data.shortfall_note ? (
+            <p className="mt-2 text-caption text-ink-muted" data-testid="goals-shortfall-note">
+              {data.shortfall_note}
+            </p>
+          ) : null}
           <GoalEvaluationNotes goals={goals} />
           {data.target_allocation_stale ? null : <FailureCauses goals={goals} />}
         </section>
@@ -135,6 +143,18 @@ export function Goals({ data, projectionGate, mandateId }: GoalsProps) {
 // Monolithen (ares.html, GOAL_SUCCESS_PROBABILITY_TOOLTIP).
 const SUCCESS_PROBABILITY_TOOLTIP =
   'Anteil der simulierten Verläufe, in denen das Ziel vollständig erreicht wird';
+
+// R-00d (H-307 Q4): Etikett wie core/goal_metric_contract.GOAL_SHORTFALL_LABEL.
+const SHORTFALL_LABEL = 'Fehlbetrag im ungünstigen Szenario (P25)';
+
+/** Gespeicherter Fehlbetrag: nicht bewertet nie 0, ohne Snapshot «nicht verfügbar». */
+function shortfallText(entry: GoalEntry['goal_shortfall']): string {
+  if (!entry) return 'nicht verfügbar';
+  if (entry.evaluation_status !== 'evaluated' || entry.shortfall_p25_rappen == null || !entry.currency) {
+    return 'nicht bewertet';
+  }
+  return formatChfRappen(entry.shortfall_p25_rappen, { currency: entry.currency });
+}
 
 // ---------------------------------------------------------------------------
 // Sprint U-48: SortableTh — klickbarer Header mit Sort-Indicator
@@ -267,6 +287,9 @@ function GoalRow({ g }: { g: GoalEntry }) {
       <td className="py-4 text-right align-top font-mono text-ink">
         {/* H301-02: ausserhalb Horizont = nicht bewertet, nie 0 %. */}
         {g.outside_simulation_horizon ? 'nicht bewertet' : formatBpsAsPct(g.probability_bps)}
+      </td>
+      <td className="py-4 pl-4 text-right align-top font-mono text-ink" data-testid="goal-shortfall">
+        {shortfallText(g.goal_shortfall)}
       </td>
     </tr>
   );

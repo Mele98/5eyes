@@ -4,7 +4,7 @@ Spec: docs/planning/2026-05-17-sprint-5-pdf-engine.md §4 Phase 2
 Sprint 11 Phase 5: Logging + Fallback-Sektionen + Portfolio-PDF
 """
 from __future__ import annotations
-from core.goal_metric_contract import canonical_goal_rows
+from core.goal_metric_contract import canonical_goal_rows, goal_status_fields
 
 import base64
 import dataclasses
@@ -1203,6 +1203,8 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
             target_date = str(getattr(g, "target_date", "") or "—")
             period = f"{start} – {target_date}" if start != "—" or target_date != "—" else "—"
             goals_list.append({
+                "goal_id": str(getattr(g, "id", "") or ""),  # R-00d: Zuordnung zum Fehlbetrags-Snapshot
+                "rank": int(getattr(g, "rank", 0) or 0),
                 "name": str(getattr(g, "label", "—") or "—"),
                 "category": str(getattr(g, "goal_family", "") or "—"),
                 "recurrence": str(getattr(g, "frequency", "") or "Einmalig"),
@@ -1242,6 +1244,11 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
     # braucht es eine Produktentscheidung (was soll die Zielanalyse im PDF
     # ausweisen?) und moeglicherweise zusaetzlich persistierte Felder --
     # `shortfall_rappen` ist heute nirgends gespeichert.
+    #
+    # R-00d (H-307 Q4): der Fehlbetrag je Ziel ist jetzt im gebundenen
+    # Snapshot der Soll-Allokation gespeichert (goal_shortfall_snapshot_json)
+    # und wird unten als eigene Liste `goal_shortfall` gelesen -- gleiche
+    # Quelle wie App und Beratungsbericht, keine Neuberechnung hier.
     goal_analysis: list = []
 
     # ---- Stress/MC-Werte (echte MC-Werte aus Engine-Payload) ----
@@ -1341,9 +1348,16 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
     # einzeilige Limiting-Factor-Hinweis-Zeile ohne Achievability-Tabelle.
     limiting_factor = getattr(ta_obj, "limiting_factor", None) if ta_obj else None
     goal_achievability: list = []
+    goal_shortfall: list = []
     if ta_obj is not None:
         # GOAL-ANALYSIS-INTEGRITY-001: nur eine an den Context gebundene Analyse.
-        from services.portfolio_engine_allocation_integrity import bound_goal_achievability_json
+        from services.portfolio_engine_allocation_integrity import (
+            bound_goal_achievability_json,
+            bound_goal_shortfall_snapshot,
+        )
+
+        # R-00d (H-307 Q4): Fehlbetrag je Ziel aus dem gebundenen Snapshot.
+        shortfall_entries = bound_goal_shortfall_snapshot(ta_obj)
 
         raw_achievability = bound_goal_achievability_json(ta_obj)
         if raw_achievability:
@@ -1358,6 +1372,14 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
                     "Stored goal_achievability_json invalid for TA %s: %s",
                     getattr(ta_obj, "id", "?"), exc,
                 )
+        if shortfall_entries:
+            m3_rows = {str(r.get("goal_id")): r for r in goal_achievability
+                       if r.get("evaluation_scope") == "priority_funded"}
+            goal_shortfall = [{
+                "goal_id": item["goal_id"], "rank": item["rank"], "label": item["name"],
+                **goal_status_fields(m3_rows.get(item["goal_id"], {})),
+                "goal_shortfall": shortfall_entries.get(item["goal_id"]),
+            } for item in goals_list if item.get("goal_id")]
 
     return AnlagestrategieData(
         target_allocation_bps=target_alloc_bps,
@@ -1397,6 +1419,7 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
         allocation_preferences=allocation_preferences,
         limiting_factor=limiting_factor,
         goal_achievability=goal_achievability,
+        goal_shortfall=goal_shortfall,
         current_goal_analysis=current_goal_analysis,
         target_median_end_rappen=target_median_end_rappen,
         target_p90_end_rappen=target_p90_end_rappen,

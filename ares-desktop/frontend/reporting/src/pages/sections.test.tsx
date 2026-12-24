@@ -425,6 +425,35 @@ describe('Section 10: Branchen', () => {
 });
 
 describe('Section 11: Goals', () => {
+  it('R-00d: Fehlbetrag (P25) aus dem gespeicherten Snapshot; nicht bewertet nie 0', () => {
+    const data = makeGoals();
+    const base = {
+      metric_id: 'shortfall_p25_at_due',
+      metric_label: 'Fehlbetrag im ungünstigen Szenario (P25)',
+      not_evaluated_reason: null,
+      currency: 'CHF',
+      as_of: '2026-12-23',
+      value_basis: 'nominal_at_due',
+      value_basis_label: 'nominal, zum Zeitpunkt der Fälligkeit',
+      target_value_mode: 'nominal',
+      cost_basis: {},
+      snapshot_version: 'ares-goal-shortfall/1',
+    };
+    data.goals = [
+      { ...data.goals[0], goal_shortfall: { ...base, goal_id: 'g1', evaluation_status: 'evaluated', shortfall_p25_rappen: 12_345_67 } },
+      { ...data.goals[1], goal_shortfall: { ...base, goal_id: 'g2', evaluation_status: 'not_evaluated', shortfall_p25_rappen: null, not_evaluated_reason: 'due_after_path_end' } },
+      { ...data.goals[1], goal_id: 'g3', label: 'Ohne Snapshot', goal_shortfall: null },
+    ];
+    data.shortfall_note = 'Fehlbetrag im ungünstigen Szenario (P25): Differenz … Währung CHF, Stand 23.12.2026.';
+    render(withRouter(<Goals data={data} />));
+    expect(screen.getByText('Fehlbetrag im ungünstigen Szenario (P25)')).toBeInTheDocument();
+    const cells = screen.getAllByTestId('goal-shortfall').map((c) => c.textContent);
+    expect(cells[0]).toMatch(/CHF\s?12.346/);
+    expect(cells.slice(1)).toEqual(['nicht bewertet', 'nicht verfügbar']);
+    expect(cells.join(' ')).not.toMatch(/CHF\s?0\b/);
+    expect(screen.getByTestId('goals-shortfall-note')).toHaveTextContent('Stand 23.12.2026');
+  });
+
   it('rendert Goals + Achievement-Score', () => {
     render(withRouter(<Goals data={makeGoals()} />));
     expect(screen.getByText('Frühpension mit 60')).toBeInTheDocument();

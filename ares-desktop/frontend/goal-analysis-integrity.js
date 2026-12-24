@@ -113,6 +113,11 @@ function renderGoalAchievementSollIst(result){
   var istById={}; ist.forEach(function(g){ if(g&&g.goal_id!=null) istById[String(g.goal_id)]=g; });
   var pct=function(v){ var n=Number(v); return v!=null&&isFinite(n)?fmtProbPct(Math.max(0,Math.min(100,n))):'—'; };  // Rundung im Formatter (Half-up); H301-02: null nie 0 %
   var chf=function(r){ var n=Number(r||0); return n>0?formatRappen(n):'—'; };
+  // R-00d (H-307 Q4): SOLL-Fehlbetrag aus dem gespeicherten Snapshot (goal_shortfall),
+  // derselben Quelle wie Reporting und PDF; nicht bewertet nie 0, ohne Snapshot "nicht verfügbar".
+  var shortfallSoll=function(g){ var e=g&&g.goal_shortfall; if(!e)return 'nicht verf\u00fcgbar';
+    if(e.evaluation_status!=='evaluated'||e.shortfall_p25_rappen==null)return 'nicht bewertet';
+    return formatRappen(Number(e.shortfall_p25_rappen),e.currency); };
   // P5c / N-930-01: Farbe nur aus dem M-3-Status (SOLL); IST hat keinen M-3-Status -> neutral.
   // UX-1 (Befund 8): Primaerkennzahl = Erfolgswahrscheinlichkeit (path_success_rate_pct,
   // nur aus der Simulation; ohne Simulationswert '—', kein deterministischer 0/100-Ersatz).
@@ -130,7 +135,7 @@ function renderGoalAchievementSollIst(result){
       +successCell(successOf(g),true,goalStatusView(g).tone)
       +successCell(successOf(i),false)
       +'<td style="text-align:right;padding:6px 8px;color:var(--n6)" title="Erreichungsgrad im mittleren Szenario (Median), SOLL / IST">'+pct(g.median_achievement_pct)+' / '+pct(i.median_achievement_pct)+'</td>'
-      +'<td style="text-align:right;padding:6px 8px;color:var(--n6)" title="Fehlbetrag im ung\u00fcnstigen Szenario (P25), SOLL / IST">'+chf(g.pessimistic_shortfall_rappen)+' / '+chf(i.pessimistic_shortfall_rappen)+'</td>'
+      +'<td style="text-align:right;padding:6px 8px;color:var(--n6)" title="Fehlbetrag im ung\u00fcnstigen Szenario (P25), SOLL / IST">'+escapeHtml(shortfallSoll(g))+' / '+chf(i.pessimistic_shortfall_rappen)+'</td>'
       +'</tr>';
   }).join('');
   el.style.display='';

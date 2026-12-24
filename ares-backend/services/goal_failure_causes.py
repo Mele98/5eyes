@@ -31,6 +31,8 @@ import math
 import re
 from typing import Any, Mapping
 
+from core.goal_metric_contract import GOAL_SHORTFALL_LABEL
+
 KIND_LIQUIDITY = "liquiditaetsengpass"
 KIND_THRESHOLD = "zielschwelle"
 KIND_RETURN = "renditeziel"
@@ -230,3 +232,45 @@ def summarize_failure_causes(distribution: list[dict] | None) -> list[dict] | No
         })
     out.sort(key=lambda g: (-g["share_bps"], _KIND_ORDER.index(g["kind"])))
     return out
+
+
+# ---------------------------------------------------------------------------
+# R-00d / Q16 (H-307): Abschnitt «Warum dieses Ziel knapp ist» im
+# Beratungsbericht. Nur fuer Ziele mit M-3-Status "knapp" oder "nicht
+# erreichbar"; nur vorhandene Angaben (gespeicherter Fehlbetrag, haeufigstes
+# erstes Ereignis der verfehlten Verlaeufe) -- nichts wird ergaenzt oder
+# geschaetzt. Beschreibend, keine Kausalaussage.
+# ---------------------------------------------------------------------------
+TIGHT_GOAL_SECTION_TITLE = "Warum dieses Ziel knapp ist"
+TIGHT_GOAL_STATUSES = ("knapp", "nicht_erreichbar")
+TIGHT_GOAL_TOP_EVENT_INTRO = "Häufigstes erstes Ereignis in den verfehlten Verläufen"
+
+
+def tight_goal_explanation(
+    goal: Mapping[str, Any],
+    *,
+    shortfall_text: str | None,
+    format_share,
+) -> str | None:
+    """Ein neutraler Satz je knappem Ziel oder ``None`` (keine Angabe).
+
+    ``shortfall_text``: der formatierte gespeicherte Fehlbetrag (P25) samt
+    Etikett-freiem Wert ("CHF 12'000" bzw. "nicht bewertet") oder ``None``,
+    wenn der Bericht keinen Snapshot hat. ``format_share``: bps -> Prozent."""
+    if str(goal.get("status") or "") not in TIGHT_GOAL_STATUSES:
+        return None
+    parts: list[str] = []
+    if shortfall_text:
+        parts.append(f"{GOAL_SHORTFALL_LABEL}: {shortfall_text}.")
+    summary = goal.get("failure_cause_summary")
+    top = next(
+        (item for item in summary if isinstance(item, Mapping) and item.get("share_bps") is not None
+         and str(item.get("label") or "").strip()),
+        None,
+    ) if isinstance(summary, list) else None
+    if top is not None:
+        parts.append(
+            f"{TIGHT_GOAL_TOP_EVENT_INTRO}: {str(top['label']).strip()} "
+            f"({format_share(top['share_bps'])})."
+        )
+    return " ".join(parts) if parts else None

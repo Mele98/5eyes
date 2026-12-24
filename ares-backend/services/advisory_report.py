@@ -26,6 +26,7 @@ from __future__ import annotations
 from core.goal_metric_contract import (
     GOAL_STATUS_NOT_ASSESSABLE,
     canonical_goal_rows,
+    goal_shortfall_note,
     goal_status_display,
     goal_status_fields,
 )
@@ -367,6 +368,7 @@ _PROJECTION_CHANNELS = (
     "goal_based_investing.goals.probability_bps",
     "goal_based_investing.goals.failure_event_distribution",
     "goal_based_investing.goals.failure_cause_summary",
+    "goal_based_investing.goals.goal_shortfall",  # R-00d: gespeicherter Fehlbetrag (P25)
     "goal_based_investing.plan_solvency",
     "goal_based_investing.monte_carlo_paths",
     "erkenntnisse.zielkompatibilitaet",
@@ -1228,10 +1230,24 @@ def _stored_goal_rows(ta) -> list[dict]:
     """Gespeicherte Optimierer-Zeilen aus ``goal_achievability_json`` (gebunden,
     roh). Leser: ``_load_goal_achievability_view`` (Anzeige ueber M-3) und die
     Zielkompatibilitaet (N-933-03: gespeicherte Warnung als zusaetzliche Quelle)."""
+    return _stored_goal_evidence(ta, rows=True)
+
+
+def _stored_goal_shortfall(ta) -> dict[str, dict]:
+    """R-00d (H-307 Q4): goal_id -> gespeicherter Fehlbetrag (gebundener Snapshot)."""
+    return _stored_goal_evidence(ta, rows=False)
+
+
+def _stored_goal_evidence(ta, *, rows: bool):
     import json
 
-    from services.portfolio_engine_allocation_integrity import bound_goal_achievability_json
+    from services.portfolio_engine_allocation_integrity import (
+        bound_goal_achievability_json,
+        bound_goal_shortfall_snapshot,
+    )
 
+    if not rows:
+        return bound_goal_shortfall_snapshot(ta)
     # GOAL-ANALYSIS-INTEGRITY-001: nur eine an den Context gebundene Analyse.
     raw = bound_goal_achievability_json(ta)
     if not raw:
@@ -2836,9 +2852,13 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
     # die persistierte JSON-Zeile keinen Namen mitbringt.
     goal_rows = _cached_active_goals(db, mandate)
     goal_by_id = {str(g.id): g for g in goal_rows}
+    # R-00d (H-307 Q4): Fehlbetrag je Ziel aus dem gespeicherten Snapshot der
+    # Soll-Allokation (dieselbe Quelle wie App und Anlagestrategie-PDF).
+    shortfall = _stored_goal_shortfall(ta)
 
     goals: list[dict[str, Any]] = []
     if not rows and goal_rows:
+        staleness = _goal_section_staleness(db, mandate)
         for meta in goal_rows:
             target_amount = _safe_int(
                 getattr(meta, "target_amount_rappen", 0)
@@ -2865,6 +2885,8 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
                 "failure_event_distribution": None,
                 "failure_cause_summary": None,
                 "failure_evidence_status": "unavailable",
+                "goal_shortfall": (None if staleness["target_allocation_stale"]
+                                   else shortfall.get(str(getattr(meta, "id", "") or ""))),
             })
         return {
             "goals": goals,
@@ -2873,7 +2895,8 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
             "goal_achievement_score_bps": None,
             "plan_solvency": None,
             "monte_carlo_paths": _build_monte_carlo_paths_section(db, mandate),
-            **_goal_section_staleness(db, mandate),
+            "shortfall_note": goal_shortfall_note(g["goal_shortfall"] for g in goals),  # R-00d
+            **staleness,
         }
 
     for r in rows:
@@ -2938,6 +2961,8 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
             # (Engine v10) + kompakte Kundengruppen; None bei Altbestand
             # oder nicht deutbarer Verteilung -> keine Anzeige.
             **_failure_cause_fields(r),
+            # R-00d: gespeicherter Fehlbetrag (None = kein Snapshot fuer das Ziel).
+            "goal_shortfall": shortfall.get(gid),
         })
     # AR-2: Score aus dem geteilten Helper (single source of truth, identisch zur
     # Key-Metric-Karte). MC-CONTEXT-001 (Codex-Closure-Review PR #663): None
@@ -2960,6 +2985,7 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
                 failure_event_distribution=None,
                 failure_cause_summary=None,
                 failure_evidence_status="unavailable",
+                goal_shortfall=None,  # R-00d: veralteter Snapshot wird nicht gezeigt
             )
         plan_row = None
 
@@ -2974,6 +3000,8 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
         # CMA / Beratungsvermoegen faellt die Funktion auf data_pending=True
         # mit klarer Begruendung zurueck — UI rendert dann Platzhalter.
         "monte_carlo_paths": _build_monte_carlo_paths_section(db, mandate),
+        # R-00d: Definition, Waehrung, Stand und Bezugsgroesse des Fehlbetrags.
+        "shortfall_note": goal_shortfall_note(g["goal_shortfall"] for g in goals),
         **staleness,
     }
 

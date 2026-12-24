@@ -23,7 +23,9 @@ from core.customer_terms import (
     READONLY_VIEW_MODE, customer_term, decision_footer_label, is_final_document, normalize_mode, short_reference,
 )
 from core.fee_agreement import FORECAST_FEE_SCOPE_NOTE
-from core.goal_metric_contract import GOAL_STATUS_LEGACY, goal_status_display, goal_status_fields
+from core.goal_metric_contract import (
+    GOAL_SHORTFALL_LABEL, GOAL_STATUS_LEGACY, goal_shortfall_cell_text, goal_status_display, goal_status_fields,
+)
 import logging
 import time
 from types import SimpleNamespace
@@ -1589,8 +1591,15 @@ def _build_goals_flowables(gbi: dict, styles: dict, *, currency: str = "CHF") ->
             "gemeinsam finanziert sind.",
             _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
         ))
+        if gbi.get("shortfall_note"):
+            # R-00d (H-307 Q4): Definition, Waehrung, Stand, Bezugsgroesse.
+            out.append(Spacer(1, 1.5 * mm))
+            out.append(Paragraph(
+                _escape(str(gbi["shortfall_note"])),
+                _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
+            ))
         out.extend(_goal_evaluation_note_flowables(goals, styles))
-        out.extend(_failure_cause_flowables(goals, styles))
+        out.extend(_failure_cause_flowables(goals, styles, currency=currency))
         # H-291 §4 (Codex): Kostenbasis von Simulation und Erfolgswahrscheinlichkeit.
         out.append(Spacer(1, 2 * mm))
         out.append(Paragraph(
@@ -1605,14 +1614,43 @@ def _build_goals_flowables(gbi: dict, styles: dict, *, currency: str = "CHF") ->
     return out
 
 
-def _failure_cause_flowables(goals: list[dict], styles: dict) -> list[Any]:
+def _failure_cause_flowables(goals: list[dict], styles: dict, *, currency: str = "CHF") -> list[Any]:
     """GOAL-FAILURE-DISTRIBUTION-REPORT-001: verfehlte Verlaeufe je Ziel.
 
     Nur Ziele mit nicht-leerer ``failure_cause_summary`` (Engine v10);
     Altbestand / ausgeblendete Projektionen (``None``) zeigen nichts.
     Beschreibend (erstes eingetretenes Ereignis), keine Kausalaussage.
+
+    R-00d / Q16: davor der Abschnitt «Warum dieses Ziel knapp ist» fuer Ziele
+    mit Status knapp / nicht erreichbar (gespeicherter Fehlbetrag, haeufigstes
+    erstes Ereignis) -- nur vorhandene Angaben.
     """
-    from services.goal_failure_causes import FAILURE_CAUSE_INTRO, FAILURE_CAUSE_NOTE
+    from services.goal_failure_causes import (
+        FAILURE_CAUSE_INTRO, FAILURE_CAUSE_NOTE, TIGHT_GOAL_SECTION_TITLE, tight_goal_explanation,
+    )
+
+    tight: list[Any] = []
+    for g in goals:
+        entry = g.get("goal_shortfall")
+        sentence = tight_goal_explanation(
+            g,
+            shortfall_text=(goal_shortfall_cell_text(entry, _shortfall_amount) if entry else None),
+            format_share=lambda bps: format_bps_as_pct(bps, decimals=0),
+        )
+        if sentence:
+            tight.append(Paragraph(
+                f"<b>{_escape(_safe_string(g.get('label')) or 'Ziel')}:</b> {_escape(sentence)}",
+                _ar_paragraph_style(styles["caption"], color=COLOR_INK),
+            ))
+    tight_block: list[Any] = [
+        Spacer(1, 4 * mm),
+        Paragraph(
+            TIGHT_GOAL_SECTION_TITLE,
+            _ar_paragraph_style(styles["body"], color=COLOR_INK, font=FONT_SANS_BOLD),
+        ),
+        Spacer(1, 1.5 * mm),
+        *tight,
+    ] if tight else []
 
     lines: list[Any] = []
     for g in goals:
@@ -1634,8 +1672,9 @@ def _failure_cause_flowables(goals: list[dict], styles: dict) -> list[Any]:
             _ar_paragraph_style(styles["caption"], color=COLOR_INK),
         ))
     if not lines:
-        return []
+        return tight_block
     return [
+        *tight_block,
         Spacer(1, 4 * mm),
         Paragraph(
             "Verfehlte Verläufe nach erstem Ereignis",
@@ -1720,20 +1759,23 @@ def _goals_table(
     page_width, _ = PAGE_SIZE
     inner_width = page_width - MARGIN_LEFT - MARGIN_RIGHT
     col_label = inner_width * 0.22
-    col_type = inner_width * 0.12
-    col_hardness = inner_width * 0.12
-    col_target_date = inner_width * 0.11
-    col_target = inner_width * 0.14
-    col_status = inner_width * 0.13
+    col_type = inner_width * 0.11
+    col_hardness = inner_width * 0.09
+    col_target_date = inner_width * 0.10
+    col_target = inner_width * 0.12
+    col_status = inner_width * 0.12
+    # R-00d (H-307 Q4): gespeicherter Fehlbetrag je Ziel (Snapshot, keine Neuberechnung).
+    col_shortfall = inner_width * 0.12
     col_prob = (
         inner_width - col_label - col_type - col_hardness - col_target_date
-        - col_target - col_status
+        - col_target - col_status - col_shortfall
     )
 
     header = [
         _th("Ziel", styles), _th("Typ", styles),
         _th("Hartheit", styles), _th("Ziel-Datum", styles),
         _th("Zielwert", styles), _th("Status", styles),
+        _th(GOAL_SHORTFALL_LABEL, styles),
         _th("Erfolgs-Wkt. (nach Priorität)", styles),
     ]
     rows = [header]
@@ -1761,13 +1803,15 @@ def _goals_table(
             Paragraph(_escape(target_date), styles["caption_mono"]),
             Paragraph(_escape(target), styles["caption"]),
             _goal_status_pill(status_fields, styles),
+            Paragraph(_escape(goal_shortfall_cell_text(g.get("goal_shortfall"), _shortfall_amount)),
+                      _ar_paragraph_style(styles["caption_mono"], color=COLOR_INK)),
             Paragraph(_escape(prob), _ar_paragraph_style(
                 styles["caption_mono"], color=COLOR_INK,
             )),
         ])
     table = Table(rows, colWidths=[
         col_label, col_type, col_hardness, col_target_date,
-        col_target, col_status, col_prob,
+        col_target, col_status, col_shortfall, col_prob,
     ])
     table.setStyle(TableStyle([
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
@@ -1780,6 +1824,11 @@ def _goals_table(
         ("ALIGN", (7, 0), (7, -1), "RIGHT"),  # Zielerreichung nach Prioritaet rechts (Spalte 8)
     ]))
     return table
+
+
+def _shortfall_amount(rappen: int, currency: str) -> str:
+    """R-00d: Fehlbetrag in der Waehrung des Snapshots (G7 N4)."""
+    return format_chf_rappen(rappen, currency=currency)
 
 
 def _th(text: str, styles: dict) -> Paragraph:

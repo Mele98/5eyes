@@ -32,8 +32,10 @@ import logging
 
 from core.evidence import SCHEME_V1_ASCII_STR_DEFAULT, evidence_hash
 from models.allocation import TargetAllocation
+from core.goal_metric_contract import goal_shortfall_entries
 from services.goal_analysis_snapshot import (
     CONSTRAINTS_KEY,
+    GOAL_SHORTFALL_CONSTRAINTS_KEY,
     SHADOW_CONSTRAINTS_KEY,
     STATUS_INTEGRITY_MISMATCH,
     STATUS_LEGACY_UNBOUND,
@@ -42,6 +44,7 @@ from services.goal_analysis_snapshot import (
     goal_analysis_status,
     shadow_analysis_status,
     verify_goal_analysis,
+    verify_goal_shortfall_snapshot,
     verify_shadow_analysis,
 )
 from services.reserve_funding_ledger_snapshot import verify_persisted_ledger_snapshot
@@ -426,6 +429,8 @@ def _verified_persisted_allocation_context(
     verify_goal_analysis(allocation, stored_constraints)
     # SHADOW-ANALYSIS-INTEGRITY-001: derselbe Vertrag fuer den Shadow-Container.
     verify_shadow_analysis(allocation, stored_constraints)
+    # R-00d (H-307 Q4): derselbe Vertrag fuer den Fehlbetrags-Snapshot.
+    verify_goal_shortfall_snapshot(allocation, stored_constraints)
     return stored_sub_allocations, stored_constraints
 
 
@@ -542,6 +547,27 @@ def _bound_raw(allocation, column: str, key: str, what: str) -> str | None:
 def bound_shadow_optimization_json(allocation) -> str | None:
     """Shadow-Container fuer lesende Kanaele, nur wenn gebunden (sonst None)."""
     return _bound_raw(allocation, "shadow_optimization_json", SHADOW_CONSTRAINTS_KEY, "Shadow-Container")
+
+
+def bound_goal_shortfall_snapshot(allocation) -> dict[str, dict]:
+    """R-00d (H-307 Q4): goal_id -> Fehlbetrag aus dem gespeicherten Snapshot.
+
+    Nur ein gebundener Snapshot (Context-Hash + Ergebnis-Hash) zaehlt; ein
+    Snapshot ohne Referenz ist keine Quelle (anders als Altbestand der
+    Zielanalyse). Leer -> kein Kanal weist einen Fehlbetrag aus."""
+    constraints = _stored_constraints(allocation) if allocation is not None else None
+    if constraints is None or constraints.get(GOAL_SHORTFALL_CONSTRAINTS_KEY) is None:
+        return {}
+    return goal_shortfall_entries(
+        _bound_raw(allocation, "goal_shortfall_snapshot_json", GOAL_SHORTFALL_CONSTRAINTS_KEY, "Fehlbetrags-Snapshot"))
+
+
+def apply_goal_shortfall_snapshot(goal_analysis: list[dict], allocation) -> list[dict]:
+    """App-Zeilen: Fehlbetrag aus dem gespeicherten Snapshot statt aus der
+    Simulation des Lesezeitpunkts (``goal_shortfall``; fehlt der Snapshot fuer
+    ein Ziel: None = in diesem Kanal nicht verfuegbar, nie 0)."""
+    entries = bound_goal_shortfall_snapshot(allocation)
+    return [{**row, "goal_shortfall": entries.get(str(row.get("goal_id") or ""))} for row in goal_analysis]
 
 
 INTEGRITY_HINT_LABEL = "Zielanalyse nicht verifizierbar"

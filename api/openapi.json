@@ -10814,6 +10814,16 @@
             "title": "Goal Scope",
             "type": "string"
           },
+          "goal_shortfall": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GoalShortfallResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "goal_type": {
             "title": "Goal Type",
             "type": "string"
@@ -11705,6 +11715,103 @@
           "reason"
         ],
         "title": "GoalRevisionDecisionCreate",
+        "type": "object"
+      },
+      "GoalShortfallResponse": {
+        "description": "R-00d (H-307 Q4): Fehlbetrag je Ziel aus dem gespeicherten Snapshot\n(core/goal_metric_contract.goal_shortfall_entries); dieselbe Quelle fuer\nApp, Reporting und PDF. ``shortfall_p25_rappen`` None = nicht bewertet.",
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "cost_basis": {
+            "title": "Cost Basis",
+            "type": "object"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "evaluation_status": {
+            "title": "Evaluation Status",
+            "type": "string"
+          },
+          "goal_id": {
+            "title": "Goal Id",
+            "type": "string"
+          },
+          "metric_id": {
+            "title": "Metric Id",
+            "type": "string"
+          },
+          "metric_label": {
+            "title": "Metric Label",
+            "type": "string"
+          },
+          "not_evaluated_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Not Evaluated Reason"
+          },
+          "shortfall_p25_rappen": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shortfall P25 Rappen"
+          },
+          "snapshot_version": {
+            "title": "Snapshot Version",
+            "type": "string"
+          },
+          "target_value_mode": {
+            "title": "Target Value Mode",
+            "type": "string"
+          },
+          "value_basis": {
+            "title": "Value Basis",
+            "type": "string"
+          },
+          "value_basis_label": {
+            "title": "Value Basis Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "goal_id",
+          "metric_id",
+          "metric_label",
+          "evaluation_status",
+          "value_basis",
+          "value_basis_label",
+          "target_value_mode",
+          "snapshot_version"
+        ],
+        "title": "GoalShortfallResponse",
         "type": "object"
       },
       "GoalUpdate": {

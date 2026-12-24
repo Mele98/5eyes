@@ -48,7 +48,7 @@ from services.pdf.components.text_sections import (
     make_zusammenfassung_section,
 )
 from services.pdf.components.unterschrift import make_signature_block
-from services.pdf.components.ziele_table import make_ziele_section
+from services.pdf.components.ziele_table import make_goal_shortfall_section, make_ziele_section
 
 
 def _has_risk_metrics(data) -> bool:
@@ -306,6 +306,9 @@ def build_anlagestrategie_flowables(
         flowables.extend(make_ziele_section(
             data.goal_analysis, base_currency=ctx.base_currency,
         ))
+    elif getattr(data, "goal_shortfall", None):
+        # R-00d (H-307 Q4): gespeicherter Fehlbetrag je Ziel.
+        flowables.extend(make_goal_shortfall_section(data.goal_shortfall))
     else:
         flowables.append(_section_title_with_fallback(
             "Zielerreichung",
@@ -620,12 +623,16 @@ def _build_anlagestrategie_flowables_template_order(
             flowables.append(Spacer(1, 6 * mm))
             flowables.append(make_sollist_section_title())
             flowables.extend(sollist_goals)
+    elif getattr(data, "goal_shortfall", None):
+        # R-00d (H-307 Q4): gespeicherter Fehlbetrag je Ziel (Snapshot der
+        # Soll-Allokation, dieselbe Quelle wie App und Beratungsbericht).
+        flowables.extend(make_goal_shortfall_section(data.goal_shortfall))
     else:
         flowables.append(_goal_analysis_unavailable_section(styles))
     flowables.extend(_make_strategy_reasoning_section(data, styles))
     if (
         has_metrics or sollist_kennzahlen or data.goal_analysis
-        or getattr(data, "goal_achievability", None)
+        or getattr(data, "goal_achievability", None) or getattr(data, "goal_shortfall", None)
     ):
         # H-291 §4 (Codex): "Eine Prognose ohne Gebuehren darf nicht als
         # Nettoergebnis erscheinen." Kostenbasis von Simulation und
@@ -917,11 +924,12 @@ def _make_kennzahlen_hinweise_section(styles) -> list:
 
     paragraphs = [
         (
-            "Fehlbetrag ungünstig (P25)",
-            "Der Fehlbetrag misst den Betrag, der als zusätzliches Kapital aus heutiger "
-            "Perspektive benötigt wird, um das Ziel auch im ungünstigen Szenario "
-            "(25. Perzentil der simulierten Verläufe) zu erreichen. Er ist eine "
-            "Orientierungsgrösse und keine Garantie."
+            # R-00d (H-307 Q4): wie static_texts -- nominal zur Faelligkeit, nicht abgezinst.
+            "Fehlbetrag im ungünstigen Szenario (P25)",
+            "Der Fehlbetrag ist die Differenz zwischen dem Zielbetrag und dem Wert, "
+            "der in 75 % der simulierten Verläufe mindestens erreicht wird. Er ist "
+            "ein nominaler Betrag zum Zeitpunkt der Fälligkeit, nicht auf heute "
+            "abgezinst, eine Orientierungsgrösse und keine Garantie."
         ),
         (
             "Einordnung",

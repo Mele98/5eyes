@@ -215,6 +215,11 @@ class AnlagestrategieData:
     Dicts mit goal_id, label, target_kind/goal_type, probability, status,
     hardness. Leer wenn keine quantifizierbaren Goals oder Stage 3 nicht
     aktiv (house_matrix-Modus ohne Solver-Lauf)."""
+    goal_shortfall: list = field(default_factory=list)
+    """R-00d (H-307 Q4): je Ziel goal_id, rank, label, M-3-Statusfelder und
+    ``goal_shortfall`` (Eintrag des gebundenen Fehlbetrags-Snapshots,
+    core/goal_metric_contract.goal_shortfall_entries; None = nicht verfuegbar).
+    Leer = kein Snapshot gespeichert."""
 
     # ---- Roadmap #57/#58 (Standpunkt 2026-08-07): SOLL/IST-Vergleich +
     # Risiko-Kennzahlen ins PDF. Im Frontend (Roadmap #35-38) laengst da,
