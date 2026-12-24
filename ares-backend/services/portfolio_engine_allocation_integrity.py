@@ -570,6 +570,13 @@ def apply_goal_shortfall_snapshot(goal_analysis: list[dict], allocation) -> list
     return [{**row, "goal_shortfall": entries.get(str(row.get("goal_id") or ""))} for row in goal_analysis]
 
 
+def current_goal_shortfall_rows(current_goal_analysis: list[dict]) -> list[dict]:
+    """IST-Zeilen (heutige Anlage) haben dieselben Schluessel wie die
+    SOLL-Zeilen; der Fehlbetrags-Snapshot gilt nur fuer die gespeicherte
+    Soll-Allokation, deshalb ``goal_shortfall`` = None (nicht verfuegbar, nie 0)."""
+    return [{**row, "goal_shortfall": None} for row in current_goal_analysis or []]
+
+
 INTEGRITY_HINT_LABEL = "Zielanalyse nicht verifizierbar"
 INTEGRITY_HINT_TEXT = (
     "Die gespeicherte Zielanalyse dieser Strategie stimmt nicht mit ihrem "

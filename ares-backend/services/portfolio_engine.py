@@ -4351,7 +4351,7 @@ def generate_target_allocation(
         "simulation": simulation,
                 "monte_carlo": monte_carlo,
         "goal_analysis": goal_analysis,
-        "current_goal_analysis": current_goal_analysis,
+        "current_goal_analysis": current_goal_shortfall_rows(current_goal_analysis),  # R-00d: IST ohne Snapshot
         "mandate_score": _build_mandate_score(goal_analysis),
         # Phase 6 / V3 Sprint 1: Stress nur aktiv (Shadow-Modus: TA = House Matrix;
         # Shadow-Stress ggf. in allocation_method_comparison).
@@ -4369,7 +4369,7 @@ def generate_target_allocation(
 
 
 from services.portfolio_engine_allocation_integrity import (  # noqa: F401,E402
-    _identical_previous_allocation, apply_goal_shortfall_snapshot,
+    _identical_previous_allocation, apply_goal_shortfall_snapshot, current_goal_shortfall_rows,
     _verified_persisted_allocation_context,
     allocation_context_hash_for,
 )
@@ -6242,7 +6242,7 @@ def build_target_payload_from_allocation(
         "simulation": simulation,
                 "monte_carlo": monte_carlo,
         "goal_analysis": goal_analysis,
-        "current_goal_analysis": current_goal_analysis,
+        "current_goal_analysis": current_goal_shortfall_rows(current_goal_analysis),  # R-00d: IST ohne Snapshot
         "live_rebalancing": live_rebalancing,
         "stress_evaluations": stress_evaluations,
         "optimizer_goal_drivers": replayed_evidence["optimizer_goal_drivers"],

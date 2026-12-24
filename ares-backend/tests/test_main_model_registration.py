@@ -407,7 +407,10 @@ GOLDEN_SORTED_TABLES_SHA256 = "1aa3070fdd59b3dbac68f06a07661fa3ada826b6b654cb86f
 # Query-Parameter client_id, mandate_id (eine Horizontquelle mit der Cashflow-
 # Projektion); Feld-Diff 35 hinzugefuegt, 1 geaendert (nur description der Route).
 # Integration 3b nach #1135 @2e922a41 nachgemessen (api/openapi.json und openapi.ts unveraendert).
-GOLDEN_OPENAPI_SHA256 = "1890bf086790515160ab68bd00fd69aff32bb3598e8bfb4144850847d864866c"
+# R-00d (H-307 Q4): GoalAnalysisResponse.goal_shortfall + GoalShortfallResponse
+# (Fehlbetrags-Snapshot je Ziel, optional); kein Pfad geaendert (api/openapi.json
+# per export_openapi.py nachgezogen, --check aktuell; TS-Typen per gen-api-types).
+GOLDEN_OPENAPI_SHA256 = "645968634efb8763b0e034957b00dca0c64a996b2ef20683f8343e79b2254ad4"
 
 _PROBE = """
 import hashlib, json

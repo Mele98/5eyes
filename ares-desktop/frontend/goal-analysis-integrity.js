@@ -165,7 +165,7 @@ function goalHeadlineCell(value,caption,note,kind){
   var big=document.createElement('div');
   big.textContent=value;
   var small=document.createElement('div');
-  small.style.cssText='font-family:var(--f);font-size:11px;color:var(--n5);margin-top:1px';
+  small.style.cssText='font-family:var(--f);font-size:12px;color:var(--n5);margin-top:1px';
   small.textContent=caption;
   cell.appendChild(big);cell.appendChild(small);
   return cell;

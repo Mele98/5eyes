@@ -1619,7 +1619,7 @@ def _build_goals_flowables(gbi: dict, styles: dict, *, currency: str = "CHF") ->
     return out
 
 
-def _failure_cause_flowables(goals: list[dict], styles: dict, *, currency: str = "CHF") -> list[Any]:
+def _failure_cause_flowables(goals: list[dict], styles: dict, *, currency: str) -> list[Any]:
     """GOAL-FAILURE-DISTRIBUTION-REPORT-001 + R-00d / Q16: EIN Abschnitt, ein
     Absatz je Ziel (CIO 24.12.: keine Wiederholung in zwei Abschnitten).
 

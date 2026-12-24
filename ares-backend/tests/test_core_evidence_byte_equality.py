@@ -511,6 +511,8 @@ SITES: dict[tuple[str, str], tuple[tuple[str, str | None], ...]] = {
     ("services/financial_coverage_attestation.py", "compute_attestation_hash"): ((EH, SCHEME_V1),),
     ("services/financial_coverage_attestation.py", "fingerprint_cashflows"): ((EH, SCHEME_V1),),
     ("services/goal_analysis_snapshot.py", "serialize_shadow_optimization"): ((CJ, SCHEME_V1),),
+    # R-00d (H-307 Q4): Fehlbetrags-Snapshot je Ziel, kanonisch SCHEME_V1 (Default)
+    ("services/goal_analysis_snapshot.py", "goal_shortfall_snapshot_json"): ((CJ, SCHEME_V1),),
     ("services/goal_revision_decision.py", "_sha256"): ((EH, SCHEME_V1),),
     ("services/goal_revision_decision.py", "record_goal_revision_decision"): ((CJ, SCHEME_V1),),
     ("services/onsite_signature/service.py", "_canonical"): ((CJ, SCHEME_V1),),
