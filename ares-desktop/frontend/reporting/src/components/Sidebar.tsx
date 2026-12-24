@@ -59,7 +59,7 @@ export function Sidebar({ mandateId, activeSection }: SidebarProps) {
         <div>
           <Logo width={92} className="text-ink" />
           <p className="mt-1 text-micro uppercase text-ink-subtle">
-            Advisory Report
+            Beratungsbericht
           </p>
         </div>
         <button

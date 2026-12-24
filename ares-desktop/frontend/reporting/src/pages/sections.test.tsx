@@ -520,7 +520,15 @@ describe('Section 11: Goals', () => {
     expect(kpi).toHaveTextContent('46 %');
     expect(screen.getAllByText('Plan-Solvenz (alle Ziele gemeinsam)')).toHaveLength(1);
     expect(screen.getByText('Erfolgs-Wkt.')).toBeInTheDocument();
-    expect(screen.getByText('Erfolgswahrscheinlichkeit gesamt (gewichtet)')).toBeInTheDocument();
+    expect(screen.getByText('Erfolgswahrscheinlichkeit je Ziel (gewichtet)')).toBeInTheDocument();
+    // R-00d (CIO 24.12.): beide Kopfkennzahlen gleich gross nebeneinander, je mit Definition.
+    const head = screen.getByTestId('goal-headline-kpis');
+    expect(head).toContainElement(kpi);
+    expect(screen.getByTestId('plan-solvency-value').className).toBe(
+      screen.getByTestId('achievement-score-value').className,
+    );
+    expect(head).toHaveTextContent('kein Mass für den Erfolg des ganzen Plans');
+    expect(head).toHaveTextContent('in denen alle Ziele gemeinsam finanziert sind');
     expect(screen.getByTestId('goals-scope-note')).toHaveTextContent(
       'Anteil der simulierten Verläufe, in denen das Ziel vollständig erreicht wird',
     );

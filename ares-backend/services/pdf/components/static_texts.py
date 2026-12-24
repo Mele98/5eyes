@@ -230,7 +230,7 @@ KENNZAHLEN_DEFINITIONS = [
 ]
 
 
-DISCLAIMER_TITLE = "Disclaimer"
+DISCLAIMER_TITLE = "Rechtliche Hinweise"  # R-00d (CIO 24.12.): kein englischer Titel im Kundendokument
 
 # H7 C-3 (Compliance-Audit 2026-11-07, Luecke 3): Disclaimer je Mandatstyp und
 # Jurisdiktion. Der fruehere Einheitstext nannte unabhaengig vom Mandat den

@@ -3931,7 +3931,7 @@ def get_advisory_report_pdf(
             },
         )
     safe_mandate = str(mandate.mandate_number or "mandate")[:40]
-    filename = f"advisory-report-{safe_mandate}.pdf"
+    filename = f"beratungsbericht-{safe_mandate}.pdf"  # R-00d (CIO 24.12.): deutscher Dateiname
     mode = normalize_mode(render_meta.get("watermark_mode"))
     _assert_client_pdf_output_unchanged(db, mandate, current_user, request=request)  # H-297 (c)
     return Response(

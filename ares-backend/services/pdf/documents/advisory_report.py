@@ -24,7 +24,8 @@ from core.customer_terms import (
 )
 from core.fee_agreement import FORECAST_FEE_SCOPE_NOTE
 from core.goal_metric_contract import (
-    GOAL_SHORTFALL_LABEL, GOAL_STATUS_LEGACY, goal_shortfall_cell_text, goal_status_display, goal_status_fields,
+    GOAL_SHORTFALL_LABEL, GOAL_STATUS_LEGACY, GOAL_WEIGHTED_SUCCESS_LABEL, GOAL_WEIGHTED_SUCCESS_NOTE,
+    PLAN_SOLVENCY_LABEL, PLAN_SOLVENCY_NOTE, goal_shortfall_cell_text, goal_status_display, goal_status_fields,
 )
 import logging
 import time
@@ -80,7 +81,7 @@ from services.pdf.components.advisory_palette import (
     COLOR_STATUS_GRUEN,
     COLOR_STATUS_NEUTRAL,
     COLOR_STATUS_ROT,
-    FONT_MONO,
+    FONT_SANS_TABULAR,
     FONT_SANS,
     FONT_SANS_BOLD,
     FONT_SIZE_BODY,
@@ -269,7 +270,7 @@ def render_advisory_report_pdf_from_payload(
             bottomMargin=MARGIN_BOTTOM,
             leftMargin=MARGIN_LEFT,
             rightMargin=MARGIN_RIGHT,
-            title=f"Ares Advisory Report — {client_name}",
+            title=f"Ares Beratungsbericht — {client_name}",
             author=str(cover.get("advisor_name") or ""),
             subject="Strategische Portfolioanalyse",
             creator="Ares",
@@ -1034,7 +1035,7 @@ def _build_position_group(group: dict, styles: dict, *, currency: str,
 
     page_width, _ = PAGE_SIZE
     inner_width = page_width - MARGIN_LEFT - MARGIN_RIGHT
-    # Spalten: Name (flex), ISIN (mono), Anteil (right), Wert (right)
+    # Spalten: Name (flex), ISIN (Tabellenziffern), Anteil (right), Wert (right)
     col_name = inner_width * 0.50
     col_isin = inner_width * 0.18
     col_share = inner_width * 0.14
@@ -1078,7 +1079,7 @@ def _build_position_group(group: dict, styles: dict, *, currency: str,
             Paragraph(
                 _escape(isin),
                 _ar_paragraph_style(
-                    styles["caption_mono"], color=COLOR_INK_MUTED,
+                    styles["caption_tabular"], color=COLOR_INK_MUTED,
                 ),
             ),
             Paragraph(
@@ -1538,11 +1539,16 @@ def _build_goals_flowables(gbi: dict, styles: dict, *, currency: str = "CHF") ->
     out.append(Spacer(1, 5 * mm))
 
     score_bps = gbi.get("goal_achievement_score_bps")
-    if score_bps is not None:
-        out.append(_achievement_score_kpi(int(score_bps), styles))
+    goals = gbi.get("goals") or []
+    plan = gbi.get("plan_solvency") or None
+    if not (goals and isinstance(plan, dict) and plan.get("probability_bps") is not None):
+        plan = None
+    if score_bps is not None or plan is not None:
+        # R-00d (CIO 24.12.): gewichteter Mittelwert und Plan-Solvenz gleich
+        # prominent nebeneinander, je mit Definition (keine neue Rechnung).
+        out.append(_goal_headline_kpis(score_bps, plan, styles))
         out.append(Spacer(1, 5 * mm))
 
-    goals = gbi.get("goals") or []
     mc = gbi.get("monte_carlo_paths") or {}
     # G7 N4: Pfade in der Waehrung, in der der Server sie liefert (amount_currency), nicht Mandatswaehrung.
     chart = build_mc_paths_drawing(mc, goals, currency=mc.get("amount_currency"))
@@ -1572,13 +1578,9 @@ def _build_goals_flowables(gbi: dict, styles: dict, *, currency: str = "CHF") ->
         ))
         out.append(Spacer(1, 4 * mm))
 
-    plan = gbi.get("plan_solvency") or None
-    if goals and isinstance(plan, dict) and plan.get("probability_bps") is not None:
-        # GOAL-ACHIEVABILITY-ATTRIBUTION-001: der gemeinsame Planwert steht
-        # GENAU EINMAL und klar beschriftet ueber der Zieltabelle -- nie als
-        # Zielzeile und nie als individuelle Wahrscheinlichkeit.
-        out.append(_plan_solvency_line(plan, styles))
-        out.append(Spacer(1, 3 * mm))
+    # GOAL-ACHIEVABILITY-ATTRIBUTION-001: der gemeinsame Planwert steht GENAU
+    # EINMAL und klar beschriftet (Kopfkennzahl oben) -- nie als Zielzeile und
+    # nie als individuelle Wahrscheinlichkeit.
 
     if goals:
         out.append(_goals_table(goals, styles, currency=currency))
@@ -1672,39 +1674,54 @@ def _failure_cause_flowables(goals: list[dict], styles: dict, *, currency: str =
     return out
 
 
-def _plan_solvency_line(plan: dict, styles: dict) -> Paragraph:
-    """Plan-Solvenz (alle Ziele gemeinsam) als eine beschriftete Zeile."""
-    label = _safe_string(plan.get("label")) or "Plan-Solvenz (alle Ziele gemeinsam)"
-    value = format_bps_as_pct(plan.get("probability_bps"), decimals=0)
-    return Paragraph(
-        f"<b>{_escape(label)}:</b> {_escape(value)}",
-        _ar_paragraph_style(styles["body"], color=COLOR_INK),
-    )
-
-
-def _achievement_score_kpi(score_bps: int, styles: dict):
-    """Großer Score-Block: Wert mittig, Label oben."""
-    label_p = Paragraph(
-        "ERFOLGSWAHRSCHEINLICHKEIT GESAMT (GEWICHTET)",
-        _ar_paragraph_style(
-            styles["micro"], color=COLOR_INK_SUBTLE, font=FONT_SANS_BOLD,
-        ),
-    )
-    value_p = Paragraph(
-        f"<font size='28' color='#0F1C2E'><b>{format_bps_as_pct(score_bps, decimals=0)}</b></font>",
-        _ar_paragraph_style(styles["body"], color=COLOR_INK),
-    )
-    card = Table([[label_p], [value_p]])
-    card.setStyle(TableStyle([
+def _goal_headline_kpis(score_bps, plan: dict | None, styles: dict):
+    """Kopfkennzahlen der Zielanalyse: gewichtete Erfolgswahrscheinlichkeit je
+    Ziel und Plan-Solvenz in gleicher Groesse nebeneinander, je mit Definition.
+    Fehlt eine der beiden, steht die andere allein (nie ein erfundener Wert)."""
+    label_style = _ar_paragraph_style(styles["micro"], color=COLOR_INK_SUBTLE, font=FONT_SANS_BOLD)
+    note_style = _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED)
+    cells = []
+    if score_bps is not None:
+        cells.append((GOAL_WEIGHTED_SUCCESS_LABEL, int(score_bps), GOAL_WEIGHTED_SUCCESS_NOTE))
+    if plan is not None:
+        label = _safe_string(plan.get("label")) or PLAN_SOLVENCY_LABEL
+        cells.append((label, int(plan["probability_bps"]), PLAN_SOLVENCY_NOTE))
+    columns = []
+    for label, bps, note in cells:
+        columns.append([
+            Paragraph(_escape(label.upper()), label_style),
+            Paragraph(
+                f"<font size='28' color='#0F1C2E'><b>{_escape(format_bps_as_pct(bps, decimals=0))}</b></font>",
+                _ar_paragraph_style(styles["body"], color=COLOR_INK, leading=32),
+            ),
+            Paragraph(_escape(note), note_style),
+        ])
+    page_width, _ = PAGE_SIZE
+    inner_width = page_width - MARGIN_LEFT - MARGIN_RIGHT
+    gap = 4 * mm if len(columns) > 1 else 0
+    width = (inner_width - gap * (len(columns) - 1)) / len(columns)
+    row: list[Any] = []
+    widths: list[float] = []
+    for i, column in enumerate(columns):
+        if i:
+            row.append("")
+            widths.append(gap)
+        row.append(column)
+        widths.append(width)
+    card = Table([row], colWidths=widths)
+    style = [
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ("LEFTPADDING", (0, 0), (-1, -1), 12),
         ("RIGHTPADDING", (0, 0), (-1, -1), 12),
-        ("TOPPADDING", (0, 0), (0, 0), 10),
-        ("BOTTOMPADDING", (0, 0), (0, 0), 2),
-        ("TOPPADDING", (0, 1), (-1, -1), 0),
-        ("BOTTOMPADDING", (0, 1), (-1, -1), 10),
-        ("BACKGROUND", (0, 0), (-1, -1), COLOR_CANVAS_SUBTLE),
-        ("LINEBEFORE", (0, 0), (0, -1), 2.5, COLOR_ACCENT),
-    ]))
+        ("TOPPADDING", (0, 0), (-1, -1), 10),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 10),
+    ]
+    for col in range(0, len(row), 2):
+        style += [
+            ("BACKGROUND", (col, 0), (col, 0), COLOR_CANVAS_SUBTLE),
+            ("LINEBEFORE", (col, 0), (col, 0), 2.5, COLOR_ACCENT),
+        ]
+    card.setStyle(TableStyle(style))
     return card
 
 
@@ -1735,7 +1752,8 @@ def _goals_table(
 
     Spalten: Ziel/Typ und Hartheit (zweizeilig)/Ziel-Datum/Zielwert/Status/
     Fehlbetrag (P25)/Wahrscheinlichkeit. P5c / N-930-01: einziger Status ist der M-3-Status der
-    Zeile (Wort und Farbe aus GOAL_STATUS_DISPLAY).
+    Zeile (Wort und Farbe aus GOAL_STATUS_DISPLAY); die Spalte "MC-Status" (U-72,
+    Einstufung aus Faecherquantilen) entfaellt -- die Quantile bleiben als Grafik.
 
     R-00d (CIO 24.12.): Zahlen in der Grundschrift mit Tabellenziffern
     (``caption_num``, rechtsbuendig), Datum im Schweizer Format, Betrag und
@@ -2070,7 +2088,7 @@ def _risikoprofil_scores_block(capacity, willingness, styles: dict) -> Table:
         value_p = Paragraph(
             _escape(score_text),
             _ar_paragraph_style(
-                styles["caption_mono"], color=COLOR_INK_MUTED,
+                styles["caption_tabular"], color=COLOR_INK_MUTED,
             ),
         )
         # mini-Bar als drawing
@@ -2128,7 +2146,7 @@ def _risikoprofil_questions_table(questions: list[dict], styles: dict) -> Table:
             Paragraph(
                 format_integer(q.get("points")),
                 _ar_paragraph_style(
-                    styles["caption_mono"], color=COLOR_INK_MUTED,
+                    styles["caption_tabular"], color=COLOR_INK_MUTED,
                 ),
             ),
         ])
@@ -2222,10 +2240,10 @@ def _building_blocks_table(blocks: list[dict], styles: dict) -> Table:
                 styles["caption"], color=COLOR_INK, font=FONT_SANS_BOLD,
             )),
             Paragraph(_escape(target), _ar_paragraph_style(
-                styles["caption_mono"], color=COLOR_INK,
+                styles["caption_tabular"], color=COLOR_INK,
             )),
             Paragraph(_escape(band_text), _ar_paragraph_style(
-                styles["caption_mono"], color=COLOR_INK_MUTED,
+                styles["caption_tabular"], color=COLOR_INK_MUTED,
             )),
         ])
     table = Table(rows, colWidths=[col_label, col_target, col_band])
@@ -2260,7 +2278,7 @@ def _constraints_table(constraints: list[dict], styles: dict) -> Table:
             Paragraph(
                 format_bps_as_pct(c.get("value_bps")),
                 _ar_paragraph_style(
-                    styles["caption_mono"], color=COLOR_INK,
+                    styles["caption_tabular"], color=COLOR_INK,
                 ),
             ),
             Paragraph(
@@ -2314,7 +2332,7 @@ def _build_statement_pm_flowables(stmt: dict, styles: dict) -> list[Any]:
         nr_cell = Paragraph(
             f"<font color='#B39455'>{idx:02d}</font>",
             _ar_paragraph_style(
-                styles["caption_mono"], color=COLOR_GOLD, size=FONT_SIZE_CAPTION + 2,
+                styles["caption_tabular"], color=COLOR_GOLD, size=FONT_SIZE_CAPTION + 2,
             ),
         )
         body_cell = Table(
@@ -2863,7 +2881,7 @@ def _bp_topics_block(
                 ),
             ),
             Paragraph(
-                f"Prüfsumme <font face='{FONT_MONO}'>{_escape(hash_short)}</font>  &middot;  "
+                f"Prüfsumme <font face='{FONT_SANS_TABULAR}'>{_escape(hash_short)}</font>  &middot;  "
                 f"<font color='{status_color}'><b>{_escape(status_text)}</b></font>",
                 _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
             ),
@@ -2983,11 +3001,11 @@ def _stress_replay_table(scenarios: list[dict], styles: dict) -> Table:
             Paragraph(
                 _escape(format_bps_signed_pct(return_bps)),
                 _ar_paragraph_style(
-                    styles["caption_mono"], color=return_color, font=FONT_MONO,
+                    styles["caption_tabular"], color=return_color, font=FONT_SANS_TABULAR,
                 ),
             ),
             _stress_drawdown_cell(drawdown_bps, max_drawdown, styles),
-            Paragraph(_escape(recovery_text), styles["caption_mono"]),
+            Paragraph(_escape(recovery_text), styles["caption_tabular"]),
             Paragraph(
                 _escape(_safe_string(scenario.get("period"))),
                 styles["caption"],
@@ -3025,7 +3043,7 @@ def _stress_drawdown_cell(drawdown_bps: int, max_drawdown_bps: int, styles: dict
     drawing.add(Rect(0, 0, filled, bar_height, fillColor=COLOR_STATUS_ROT, strokeColor=None))
     label = Paragraph(
         _escape(f"-{format_bps_as_pct(value)}"),
-        _ar_paragraph_style(styles["caption_mono"], color=COLOR_INK),
+        _ar_paragraph_style(styles["caption_tabular"], color=COLOR_INK),
     )
     table = Table([[label, drawing]], colWidths=[24 * mm, bar_width])
     table.setStyle(TableStyle([
@@ -3141,9 +3159,9 @@ def _ab_metrics_table(policy_a: dict, policy_b: dict, styles: dict) -> Table:
         b = int(policy_b.get(key) or 0)
         rows.append([
             Paragraph(_escape(label), styles["caption"]),
-            Paragraph(_escape(fmt(a)), styles["caption_mono"]),
-            Paragraph(_escape(fmt(b)), styles["caption_mono"]),
-            Paragraph(_escape(delta_fmt(b - a)), styles["caption_mono"]),
+            Paragraph(_escape(fmt(a)), styles["caption_tabular"]),
+            Paragraph(_escape(fmt(b)), styles["caption_tabular"]),
+            Paragraph(_escape(delta_fmt(b - a)), styles["caption_tabular"]),
         ])
 
     page_width, _ = PAGE_SIZE
@@ -3172,9 +3190,9 @@ def _ab_bucket_diff_table(rows_in: list[dict], styles: dict) -> Table:
                     styles["caption"], color=COLOR_INK, font=FONT_SANS_BOLD,
                 ),
             ),
-            Paragraph(_escape(format_bps_as_pct(item.get("a_bps"))), styles["caption_mono"]),
-            Paragraph(_escape(format_bps_as_pct(item.get("b_bps"))), styles["caption_mono"]),
-            Paragraph(_escape(format_bps_signed_pct(delta)), styles["caption_mono"]),
+            Paragraph(_escape(format_bps_as_pct(item.get("a_bps"))), styles["caption_tabular"]),
+            Paragraph(_escape(format_bps_as_pct(item.get("b_bps"))), styles["caption_tabular"]),
+            Paragraph(_escape(format_bps_signed_pct(delta)), styles["caption_tabular"]),
         ])
 
     page_width, _ = PAGE_SIZE
@@ -3205,22 +3223,22 @@ def _ab_stress_diff_table(rows_in: list[dict], styles: dict) -> Table:
             ),
             Paragraph(
                 _escape(format_bps_signed_pct(item.get("a_cumulative_return_bps"))),
-                styles["caption_mono"],
+                styles["caption_tabular"],
             ),
             Paragraph(
                 _escape(format_bps_signed_pct(item.get("b_cumulative_return_bps"))),
-                styles["caption_mono"],
+                styles["caption_tabular"],
             ),
             Paragraph(
                 _escape(format_bps_signed_pct(item.get("delta_cumulative_return_bps"))),
-                styles["caption_mono"],
+                styles["caption_tabular"],
             ),
             Paragraph(
                 _escape(
                     f"-{format_bps_as_pct(abs(int(item.get('a_max_drawdown_bps') or 0)))}"
                     f" / -{format_bps_as_pct(abs(int(item.get('b_max_drawdown_bps') or 0)))}"
                 ),
-                styles["caption_mono"],
+                styles["caption_tabular"],
             ),
         ])
 
@@ -3593,7 +3611,7 @@ def _ss_references_table(refs: dict, ss: dict, styles: dict) -> Table:
             ),
             Paragraph(
                 _escape(value),
-                _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED, font=FONT_MONO),
+                _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED, font=FONT_SANS_TABULAR),
             ),
         ]
         for label, value in rows_def

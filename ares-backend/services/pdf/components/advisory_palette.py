@@ -71,7 +71,6 @@ FONT_SERIF_BOLD = _FONTS.serif_bold
 FONT_SERIF_ITALIC = _FONTS.serif_italic
 FONT_SANS = _FONTS.sans
 FONT_SANS_BOLD = _FONTS.sans_bold
-FONT_MONO = _FONTS.mono
 # R-00d (CIO 24.12.): Zahlen in Tabellen in der Grundschrift mit gleich
 # breiten Ziffern (tnum), nicht in Schreibmaschinenschrift.
 FONT_SANS_TABULAR = _FONTS.sans_tabular
@@ -162,10 +161,12 @@ def make_advisory_styles() -> dict[str, ParagraphStyle]:
             textColor=COLOR_INK_MUTED,
             leading=FONT_SIZE_CAPTION + 2,
         ),
-        "caption_mono": ParagraphStyle(
-            "ARCaptionMono",
+        # R-00d (CIO 24.12.): ehemals Monospace-Stil (DM Mono, Null mit
+        # Schraegstrich). Kunden-PDFs verwenden keine Schreibmaschinenschrift.
+        "caption_tabular": ParagraphStyle(
+            "ARCaptionTabular",
             parent=base["BodyText"],
-            fontName=FONT_MONO,
+            fontName=FONT_SANS_TABULAR,
             fontSize=FONT_SIZE_CAPTION,
             textColor=COLOR_INK_MUTED,
             leading=FONT_SIZE_CAPTION + 2,

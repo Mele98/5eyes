@@ -83,8 +83,9 @@ def test_goals_table_uses_given_currency_not_chf():
     }]
     table = _goals_table(goals, styles, currency="EUR")
     text = _render_text(table)
-    assert "EUR 80'000" in text
-    assert "CHF 80'000" not in text
+    # R-00d (CIO 24.12.): Betrag mit geschuetztem Leerzeichen (kein Umbruch).
+    assert "EUR\u00a080'000" in text
+    assert "CHF\u00a080'000" not in text and "CHF 80'000" not in text
 
 
 def test_kostenausweis_flowables_use_data_currency_not_hardcoded_chf():

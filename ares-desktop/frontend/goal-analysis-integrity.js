@@ -151,3 +151,43 @@ function renderGoalAchievementSollIst(result){
     +'<div style="padding:4px 8px 6px">'+goalAmpelLegendHtml()+'</div>'
     +'<div data-fee-scope="1" style="padding:0 8px 6px;font-size:12px;color:var(--n5)">'+escapeHtml(FORECAST_FEE_SCOPE_NOTE)+'</div></div>';
 }
+
+// R-00d (CIO 24.12.): Kopfkachel der Strategie zeigt die gewichtete
+// Erfolgswahrscheinlichkeit je Ziel UND die Plan-Solvenz gleich gross
+// nebeneinander, je mit Definition (Texte wie core/goal_metric_contract);
+// keine neue Rechnung -- der Planwert ist die joint_plan-Zeile der Allokation.
+var GOAL_WEIGHTED_SUCCESS_NOTE='Nach Zielgewicht gemittelte Erfolgswahrscheinlichkeit der einzelnen Ziele; kein Mass f\u00fcr den Erfolg des ganzen Plans.';
+var PLAN_SOLVENCY_NOTE='Anteil der simulierten Verl\u00e4ufe, in denen alle Ziele gemeinsam finanziert sind.';
+function goalHeadlineCell(value,caption,note,kind){
+  var cell=document.createElement('div');
+  cell.setAttribute('data-kpi',kind);
+  cell.title=note;
+  var big=document.createElement('div');
+  big.textContent=value;
+  var small=document.createElement('div');
+  small.style.cssText='font-family:var(--f);font-size:11px;color:var(--n5);margin-top:1px';
+  small.textContent=caption;
+  cell.appendChild(big);cell.appendChild(small);
+  return cell;
+}
+function renderGoalHeadlineTile(summary){
+  var el=document.getElementById('sr-goal-score');
+  if(!el)return;
+  el.style.color='var(--n6)';
+  var label=el.previousElementSibling;
+  if(!summary){ el.textContent='\u2014'; return; }
+  var allocation=(typeof strategyState!=='undefined'&&strategyState)?strategyState.allocation:null;
+  var plan=(allocation&&typeof allocationPlanSolvency==='function')?allocationPlanSolvency(allocation):null;
+  var p=plan&&plan.probability!=null&&plan.probability!==''?Number(plan.probability):NaN;
+  var planText=isFinite(p)?(fmtNumber(p*100,0)+'\u00a0%'):'\u2014';
+  var row=document.createElement('div');
+  row.style.cssText='display:flex;gap:18px';
+  row.appendChild(goalHeadlineCell(goalSuccessTileText(summary),'je Ziel (gewichtet)',GOAL_WEIGHTED_SUCCESS_NOTE,'weighted'));
+  row.appendChild(goalHeadlineCell(planText,'alle Ziele gemeinsam',PLAN_SOLVENCY_NOTE,'plan'));
+  el.textContent='';
+  el.appendChild(row);
+  if(label){
+    label.textContent='Erfolgs-Wkt. \u00b7 Plan-Solvenz';
+    label.title='Erfolgswahrscheinlichkeit je Ziel (gewichtet): '+GOAL_WEIGHTED_SUCCESS_NOTE+' Plan-Solvenz (alle Ziele gemeinsam): '+PLAN_SOLVENCY_NOTE;
+  }
+}

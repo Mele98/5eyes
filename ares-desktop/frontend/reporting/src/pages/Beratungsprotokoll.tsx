@@ -240,7 +240,7 @@ function LatestEntry({ entry }: { entry: BeratungsprotokollEntry }) {
           className="border-b border-status-rot/40 bg-status-rot/10 px-5 py-3 text-caption text-status-rot"
         >
           <strong>Prüfsumme passt nicht zum Inhalt.</strong> Dieser Eintrag wurde nach dem
-          Speichern verändert oder ist beschädigt. Advisory-Report, Beratungsprotokoll und
+          Speichern verändert oder ist beschädigt. Beratungsbericht, Beratungsprotokoll und
           Beratungsentscheid können so nicht als Kunden-PDF erzeugt werden, das Kundenportal
           zeigt den Bericht nicht. Bitte den Eintrag prüfen und neu erfassen.
         </div>

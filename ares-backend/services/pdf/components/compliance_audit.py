@@ -26,7 +26,7 @@ from services.pdf.components.advisory_palette import (
     COLOR_RULE,
     COLOR_STATUS_GRUEN,
     COLOR_STATUS_ROT,
-    FONT_MONO,
+    FONT_SANS_TABULAR,
     FONT_SANS_BOLD,
     MARGIN_LEFT,
     MARGIN_RIGHT,
@@ -576,7 +576,7 @@ def _issues_table(issues: list[dict[str, str]], styles, *, headers, empty_text: 
     for issue in shown:
         rows.append([
             _p(issue["type"], styles, bold=True),
-            _p(issue["ref"], styles, mono=True),
+            _p(issue["ref"], styles, tabular=True),
             _p(issue["reason"], styles, muted=True),
         ])
     if len(issues) > len(shown):
@@ -718,8 +718,8 @@ def _th(text: str, styles) -> Paragraph:
     ))
 
 
-def _p(text: str, styles, *, bold: bool = False, muted: bool = False, mono: bool = False) -> Paragraph:
-    font = FONT_MONO if mono else (FONT_SANS_BOLD if bold else None)
+def _p(text: str, styles, *, bold: bool = False, muted: bool = False, tabular: bool = False) -> Paragraph:
+    font = FONT_SANS_TABULAR if tabular else (FONT_SANS_BOLD if bold else None)
     color = COLOR_INK_MUTED if muted else COLOR_INK
     return Paragraph(_escape(text), _style(styles["caption"], color=color, font=font))
 

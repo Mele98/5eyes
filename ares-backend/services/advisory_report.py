@@ -978,7 +978,7 @@ def _build_cover(
     ) or "—"
     return {
         "title": "Strategische Portfolioanalyse",
-        "subtitle": "Persönlicher Advisory-Report",
+        "subtitle": "Persönlicher Beratungsbericht",
         "client_name": client_name,
         "mandate_number": str(getattr(mandate, "mandate_number", "") or ""),
         "report_date": generated_at[:10],  # YYYY-MM-DD

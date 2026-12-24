@@ -427,6 +427,16 @@ GOAL_SHORTFALL_EVALUATED = "evaluated"
 GOAL_SHORTFALL_NOT_EVALUATED = "not_evaluated"
 GOAL_SHORTFALL_NOT_EVALUATED_TEXT = "nicht bewertet"
 GOAL_SHORTFALL_UNAVAILABLE_TEXT = "nicht verfügbar"
+# R-00d (CIO 24.12.): die zwei Kopfkennzahlen der Zielanalyse stehen in
+# jedem Kanal gleich prominent nebeneinander, je mit kurzer Definition --
+# der gewichtete Mittelwert der Ziele ist kein Planerfolg.
+GOAL_WEIGHTED_SUCCESS_LABEL = "Erfolgswahrscheinlichkeit je Ziel (gewichtet)"
+GOAL_WEIGHTED_SUCCESS_NOTE = (
+    "Nach Zielgewicht gemittelte Erfolgswahrscheinlichkeit der einzelnen Ziele; "
+    "kein Mass für den Erfolg des ganzen Plans."
+)
+PLAN_SOLVENCY_LABEL = "Plan-Solvenz (alle Ziele gemeinsam)"
+PLAN_SOLVENCY_NOTE = "Anteil der simulierten Verläufe, in denen alle Ziele gemeinsam finanziert sind."
 # R-00d (CIO 24.12.): ein nicht bewertetes Ziel nennt seinen Grund.
 GOAL_SHORTFALL_NOT_EVALUATED_REASONS = {
     "due_after_path_end": "die Fälligkeit liegt nach dem Ende der simulierten Verläufe",
@@ -587,6 +597,10 @@ __all__ = [
     "GOAL_SHORTFALL_LABEL",
     "GOAL_SHORTFALL_METRIC_ID",
     "GOAL_SHORTFALL_NOT_EVALUATED_REASONS",
+    "GOAL_WEIGHTED_SUCCESS_LABEL",
+    "GOAL_WEIGHTED_SUCCESS_NOTE",
+    "PLAN_SOLVENCY_LABEL",
+    "PLAN_SOLVENCY_NOTE",
     "GOAL_SHORTFALL_NOT_EVALUATED_TEXT",
     "GOAL_SHORTFALL_SNAPSHOT_VERSION",
     "GOAL_SHORTFALL_UNAVAILABLE_TEXT",

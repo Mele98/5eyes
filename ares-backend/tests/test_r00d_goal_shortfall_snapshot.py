@@ -642,3 +642,131 @@ def test_status_probability_and_shortfall_agree_in_a_real_generate_run(session_f
             amounts = _amounts_in(_row_text(text, g["label"], [x["label"] for x in goals]))
             assert any(abs(a - entry["shortfall_p25_rappen"] / 100) <= 1 for a in amounts), (g["label"], amounts)
     assert text.count(TIGHT_TITLE) == 1
+
+
+# ── Kunden-PDFs: keine Schreibmaschinenschrift, keine englischen Titel (CIO 24.12.) ──
+
+_MONO = re.compile(r"(?i)mono|courier")
+_ENGLISH = re.compile(r"\b(?:Advisory|Report|Disclaimer)\b")
+
+
+def _embedded_fonts(data: bytes) -> set[str]:
+    from pypdf import PdfReader
+
+    names: set[str] = set()
+    for page in PdfReader(io.BytesIO(data)).pages:
+        for ref in ((page.get("/Resources") or {}).get("/Font") or {}).values():
+            font = ref.get_object()
+            names.add(str(font.get("/BaseFont") or ""))
+            for child in font.get("/DescendantFonts") or []:
+                names.add(str(child.get_object().get("/BaseFont") or ""))
+    return {n for n in names if n}
+
+
+def test_pdf_code_has_no_monospace_font_reference():
+    """Quelltext-Waechter: kein Kunden-PDF-Baustein greift auf DM Mono/Courier
+    zu (die Registrierung in services/pdf/fonts.py bleibt fuer Altbestand)."""
+    from pathlib import Path
+
+    backend = Path(__file__).resolve().parents[1]
+    offenders = []
+    for path in [*(backend / "services" / "pdf").rglob("*.py"), backend / "routers" / "pdf_reports.py"]:
+        if path.name == "fonts.py":
+            continue
+        for no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if re.search(r"FONT_MONO|caption_mono|DMMono|Courier|\.mono\b", line):
+                offenders.append(f"{path.relative_to(backend)}:{no}")
+    assert not offenders, offenders
+
+
+def test_customer_pdfs_embed_no_monospace_and_carry_german_titles(session_factory):
+    from services.pdf.documents.advisory_report import render_advisory_report_pdf
+
+    advisor_id, _approver, mid, *_rest = _published(session_factory, "r00d-fonts")
+    with session_factory() as db:
+        mandate, user = _mandate(db, mid), _user(db, advisor_id)
+        advisory = render_advisory_report_pdf(db, mandate, user)
+        strategy = _anlagestrategie(db, mid, user).body
+    for name, data in (("beratungsbericht", advisory), ("anlagestrategie", strategy)):
+        fonts = _embedded_fonts(data)
+        assert fonts and not [f for f in fonts if _MONO.search(f)], (name, fonts)
+        assert not _ENGLISH.findall(_pdf_text(data)), (name, sorted(set(_ENGLISH.findall(_pdf_text(data)))))
+    assert any("tnum" in f for f in _embedded_fonts(advisory))
+    from pypdf import PdfReader
+
+    assert PdfReader(io.BytesIO(advisory)).metadata.title.startswith("Ares Beratungsbericht — ")
+    text = _pdf_text(advisory)
+    assert "Beratungsbericht  ·  " in text or "Beratungsbericht · " in " ".join(text.split())
+    assert "Ares Beratungsbericht" in text
+
+
+def test_goal_headline_shows_weighted_and_plan_side_by_side_with_definitions():
+    """CIO 24.12. Punkt 3: gewichtete Erfolgswahrscheinlichkeit und
+    Plan-Solvenz gleich gross nebeneinander, je mit Definition."""
+    from core.goal_metric_contract import (
+        GOAL_WEIGHTED_SUCCESS_LABEL, GOAL_WEIGHTED_SUCCESS_NOTE, PLAN_SOLVENCY_LABEL, PLAN_SOLVENCY_NOTE,
+    )
+    from services.pdf.components.advisory_palette import make_advisory_styles
+    from services.pdf.documents.advisory_report import _build_goals_flowables
+    from reportlab.platypus import Table
+
+    gbi = {**_gbi([_goal("Haus", "nicht_erreichbar", shortfall=_entry(1_00))]), "goal_achievement_score_bps": 8900,
+           "plan_solvency": {"label": PLAN_SOLVENCY_LABEL, "probability_bps": 2000}}
+    flow = _build_goals_flowables(gbi, make_advisory_styles())
+    head = next(f for f in flow if isinstance(f, Table) and len(f._cellvalues[0]) == 3)
+    left, _gap, right = head._cellvalues[0]
+    texts = [[p.getPlainText() for p in col] for col in (left, right)]
+    assert texts[0] == [GOAL_WEIGHTED_SUCCESS_LABEL.upper(), "89 %", GOAL_WEIGHTED_SUCCESS_NOTE]
+    assert texts[1] == [PLAN_SOLVENCY_LABEL.upper(), "20 %", PLAN_SOLVENCY_NOTE]
+    assert left[1].text == right[1].text.replace("20 %", "89 %")  # gleiche Groesse/Schrift
+    assert head._colWidths[0] == head._colWidths[2]
+    # Plan-Solvenz genau einmal (GOAL-ACHIEVABILITY-ATTRIBUTION-001)
+    all_text = " ".join(_goals_text(gbi).split())
+    assert all_text.count("Plan-Solvenz (alle Ziele gemeinsam):") == 0
+
+
+def test_headline_texts_are_equal_in_app_reporting_and_contract():
+    from core.goal_metric_contract import (
+        GOAL_WEIGHTED_SUCCESS_LABEL, GOAL_WEIGHTED_SUCCESS_NOTE, PLAN_SOLVENCY_LABEL, PLAN_SOLVENCY_NOTE,
+    )
+
+    page = (_FRONTEND / "reporting" / "src" / "pages" / "Goals.tsx").read_text(encoding="utf-8")
+    for value in (GOAL_WEIGHTED_SUCCESS_LABEL, GOAL_WEIGHTED_SUCCESS_NOTE, PLAN_SOLVENCY_LABEL, PLAN_SOLVENCY_NOTE):
+        assert value in page, value
+    js = re.sub(r"\\u([0-9a-fA-F]{4})", lambda m: chr(int(m.group(1), 16)),
+                (_FRONTEND / "goal-analysis-integrity.js").read_text(encoding="utf-8"))
+    for value in (GOAL_WEIGHTED_SUCCESS_NOTE, PLAN_SOLVENCY_NOTE):
+        assert value in js, value
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node fehlt")
+def test_app_headline_tile_shows_both_values_equally():
+    integrity = (_FRONTEND / "goal-analysis-integrity.js").read_text(encoding="utf-8")
+    script = (
+        "var escapeHtml=function(s){return String(s==null?'':s);};"
+        "var fmtNumber=function(v){return String(Math.round(v));};"
+        "var goalSuccessTileText=function(s){return s&&s.weightedBps!=null?Math.round(s.weightedBps/100)+'\\u00a0%':'\\u2014';};"
+        "var allocationPlanSolvency=function(r){return (r.goal_achievability||[]).filter(function(x){return x.evaluation_scope==='joint_plan';})[0]||null;};"
+        "function Node(){this.children=[];this.style={};this.attrs={};this.textContent='';this.title='';}"
+        "Node.prototype.appendChild=function(c){this.children.push(c);return c;};"
+        "Node.prototype.setAttribute=function(k,v){this.attrs[k]=v;};"
+        "var label={textContent:'Erfolgs-Wkt. gesamt',title:''};var el=new Node();el.previousElementSibling=label;"
+        "var document={getElementById:function(){return el;},createElement:function(){return new Node();}};"
+        "var strategyState={allocation:{goal_achievability:[{evaluation_scope:'priority_funded',probability:0.26},"
+        "{evaluation_scope:'joint_plan',probability:0.202}]}};"
+        + _function_source(integrity, "goalHeadlineCell") + ";"
+        + _function_source(integrity, "renderGoalHeadlineTile") + ";"
+        + "var GOAL_WEIGHTED_SUCCESS_NOTE='w';var PLAN_SOLVENCY_NOTE='p';"
+        + "renderGoalHeadlineTile({weightedBps:8900});"
+        + "var row=el.children[0];console.log(JSON.stringify([row.children.map(function(c){"
+        + "return [c.attrs['data-kpi'],c.children[0].textContent,c.children[1].textContent,c.title];}),label.textContent]));"
+    )
+    proc = subprocess.run(["node", "-e", script], capture_output=True, text=True, encoding="utf-8")
+    assert proc.returncode == 0, proc.stderr[-2000:]
+    cells, label = json.loads(proc.stdout)
+    # beide Werte gleich gross nebeneinander (gleiche Zellstruktur), je mit Definition
+    assert cells == [["weighted", "89\u00a0%", "je Ziel (gewichtet)", "w"],
+                     ["plan", "20\u00a0%", "alle Ziele gemeinsam", "p"]]
+    assert label == "Erfolgs-Wkt. · Plan-Solvenz"
+    main09 = (_FRONTEND / "ares-main-09.js").read_text(encoding="utf-8")
+    assert "function setGoalSuccessTile(summary){renderGoalHeadlineTile(summary);}" in main09

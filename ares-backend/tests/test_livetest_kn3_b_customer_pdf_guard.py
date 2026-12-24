@@ -419,11 +419,31 @@ def _tampered_protocol_probe(api, db_path, mid):
             "restored": {name: r[0] for name, r in restored.items()}}
 
 
+# R-00d (CIO 24.12.): eingebettete Schriften je Kunden-PDF (alle Faelle).
+_EMBEDDED_FONTS: dict[str, set[str]] = {}
+
+
+def _pdf_fonts(data: bytes) -> set[str]:
+    from pypdf import PdfReader
+
+    names: set[str] = set()
+    for page in PdfReader(io.BytesIO(data)).pages:
+        fonts = (page.get("/Resources") or {}).get("/Font") or {}
+        for ref in fonts.values():
+            font = ref.get_object()
+            names.add(str(font.get("/BaseFont") or ""))
+            for child in font.get("/DescendantFonts") or []:
+                names.add(str(child.get_object().get("/BaseFont") or ""))
+    return {name for name in names if name}
+
+
 def _render_all(api, mid):
     results = {}
     for name in CUSTOMER_PDFS:
         status, data = api("GET", f"/mandates/{mid}/reports/{name}.pdf", raw=True)
         results[name] = (status, _pdf_text(data) if status == 200 else data.decode("utf-8", "replace"))
+        if status == 200:
+            _EMBEDDED_FONTS.setdefault(name, set()).update(_pdf_fonts(data))
     return results
 
 
@@ -711,8 +731,8 @@ TECHNICAL_ALLOWLIST: dict[tuple[str, str], str] = {
         "Textauslese verbindet die Diagrammlegende «SOLL-Strategie» und «Benchmark» (zwei Legendeneintraege)",
     ("backtest", "StrategieBenchmark"):
         "Textauslese verbindet die Diagrammlegende «SOLL-Strategie» und «Benchmark» (zwei Legendeneintraege)",
-    ("advisory-report", "ReportBeratungsentscheid"):
-        "Textauslese verbindet Kopfzeile «Ares Advisory Report» und folgende Zeile «Beratungsentscheid: …»",
+    ("advisory-report", "BeratungsberichtBeratungsentscheid"):
+        "Textauslese verbindet Fusszeile «Ares Beratungsbericht» und folgende Zeile «Beratungsentscheid: …»",
 }
 
 
@@ -1000,3 +1020,38 @@ def test_every_signoff_state_renders_customer_language():
             assert not umlaut_transliterations(text), text
             for word in (*TECHNICAL_WORDS, "unbekanntes_feld"):
                 assert word.lower() not in text.lower(), text
+
+
+# -- R-00d (CIO 24.12.): keine Schreibmaschinenschrift, keine englischen Titel --
+
+# Monospace (DM Mono: Null mit Schraegstrich, «CHF Ø»; Standard-Courier).
+_MONO_FONT = re.compile(r"(?i)mono|courier")
+# Englische Dokumenttitel/-label. Eingefuehrte Fachbegriffe der Schweizer
+# Anlageberatung (Asset Allocation, Drawdown, Rebalancing, Performance, VaR,
+# Sharpe, Compliance) sind bewusst erlaubt.
+_ENGLISH_TITLE = re.compile(r"\b(?:Advisory|Report|Disclaimer)\b")
+
+
+def test_no_monospace_font_in_any_customer_pdf(rendered_all):
+    assert set(_EMBEDDED_FONTS) >= {name for (_case, name) in _texts(rendered_all)}
+    offenders = {name: sorted(f for f in fonts if _MONO_FONT.search(f)) for name, fonts in _EMBEDDED_FONTS.items()}
+    offenders = {name: fonts for name, fonts in offenders.items() if fonts}
+    assert not offenders, offenders
+    # Positivkontrolle: die Tabellenziffern-Variante ist wirklich eingebettet.
+    assert any("tnum" in f for f in _EMBEDDED_FONTS.get("advisory-report", ())), _EMBEDDED_FONTS.get("advisory-report")
+
+
+def test_no_english_document_titles_in_customer_pdfs(rendered_all):
+    offenders = {f"{case}/{name}": sorted(set(_ENGLISH_TITLE.findall(text)))
+                 for (case, name), text in _texts(rendered_all).items()}
+    offenders = {key: hits for key, hits in offenders.items() if hits}
+    assert not offenders, offenders
+    advisory = _texts(rendered_all)[("verzehr", "advisory-report")]
+    assert "Beratungsbericht" in advisory
+
+
+def test_mono_and_english_detectors_positive_and_negative_controls():
+    assert _MONO_FONT.search("AAAAAA+DMMono-Regular") and _MONO_FONT.search("Courier")
+    assert not _MONO_FONT.search("AAAAAA+Inter-Regular-tnum")
+    assert _ENGLISH_TITLE.findall("Ares Advisory Report · Disclaimer") == ["Advisory", "Report", "Disclaimer"]
+    assert _ENGLISH_TITLE.findall("Ares Beratungsbericht · Rechtliche Hinweise · Asset Allocation") == []

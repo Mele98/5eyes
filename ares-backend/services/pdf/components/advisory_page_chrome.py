@@ -6,7 +6,7 @@ Page-Footer zeichnet:
 
   Header oben:  „Ares  ·  Depotcheck · MX-XYZ"
                                                               „Seite x / 15"
-  Footer unten: „Vertraulich · Generiert dd.mm.yyyy hh:mm    „Ares Advisory Report"
+  Footer unten: „Vertraulich · Generiert dd.mm.yyyy hh:mm    „Ares Beratungsbericht"
 
 Cover (Seite 1) wird über `cover_only_callback` gesondert ohne Header
 gerendert, damit das Titelblatt ungestört bleibt.
@@ -172,8 +172,9 @@ def _draw_advisory_page_chrome(
     canvas.drawString(
         MARGIN_LEFT + 16 * mm,
         header_y,
-        # KN6 / N-917R5-03: Seitenkopf = Dokumentname (Advisory-Report), nicht «Depotcheck».
-        f"Advisory-Report  ·  {mandate_number}",
+        # KN6 / N-917R5-03: Seitenkopf = Dokumentname, nicht «Depotcheck».
+        # R-00d (CIO 24.12.): deutscher Dokumentname im Kundendokument.
+        f"Beratungsbericht  ·  {mandate_number}",
     )
 
     if total_pages:
@@ -208,7 +209,7 @@ def _draw_advisory_page_chrome(
         f"Vertraulich  ·  Generiert {generated_at_pretty}",
     )
     canvas.drawRightString(
-        page_width - MARGIN_RIGHT, footer_y, "Ares Advisory Report"
+        page_width - MARGIN_RIGHT, footer_y, "Ares Beratungsbericht"
     )
     if decision_label:
         # CCX P5: Pruefnummer des versiegelten Beratungsentscheids.
