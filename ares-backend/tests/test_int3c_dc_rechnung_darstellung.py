@@ -64,3 +64,56 @@ def test_pdf_builder_binds_the_1149_fields():
     src = (BACKEND_ROOT / "routers" / "pdf_reports.py").read_text(encoding="utf-8")
     assert 'or dc.get("ist_bewertung_status") == "unvollstaendig"' in src
     assert 'target_basis_rappen=(dc.get("vermoegensbasis") or {}).get("investierbares_vermoegen_rappen")' in src
+
+
+# CIO 24.12. (AUD-DC-03): sichtbare Ueberleitung der drei Vermoegensgroessen ---
+_VB = {"beratungsvermoegen_rappen": 270_000_000, "liquiditaetsreserve_rappen": 64_686_104,
+       "investierbares_vermoegen_rappen": 205_313_896, "depotwert_ist_rappen": 205_960_000}
+
+
+def test_reconciliation_lines_add_up_and_explain_the_depot_value():
+    from services.depot_check import _wealth_basis_reconciliation
+
+    lines = _wealth_basis_reconciliation(_VB, "CHF")
+    assert lines[0] == "Beratungsvermögen bei Berechnung der Strategie: CHF 2'700'000"
+    assert lines[1] == "abzüglich Liquiditätsreserve ausserhalb der Strategie: CHF 646'861"
+    assert lines[2] == "= investierbares Vermögen = Basis der Zielbeträge: CHF 2'053'139"
+    assert lines[3].startswith("Depotwert IST (bewerteter Bestand im Depot): CHF 2'059'600, "
+                               "CHF 6'461 höher als das investierbare Vermögen:")
+    assert "ohne Konten und Vermögensteile ausserhalb des Depots" in lines[3]
+    assert (_VB["beratungsvermoegen_rappen"] - _VB["liquiditaetsreserve_rappen"]
+            == _VB["investierbares_vermoegen_rappen"])
+
+
+def test_reconciliation_without_depot_value_or_strategy():
+    from services.depot_check import _wealth_basis_reconciliation
+
+    lines = _wealth_basis_reconciliation({**_VB, "depotwert_ist_rappen": None}, "EUR")
+    assert lines[2].endswith("EUR 2'053'139") and lines[3].startswith("Depotwert IST: nicht ausgewiesen")
+    assert _wealth_basis_reconciliation({}, "CHF") == []
+
+
+def test_app_shows_the_reconciliation_next_to_the_depot_table():
+    from services.depot_check import _wealth_basis_reconciliation
+
+    lines = _wealth_basis_reconciliation(_VB, "CHF")
+    out = _render_app(_app_data(vermoegensbasis_ueberleitung=lines))
+    drift = out["dc-bucket-drift"]
+    assert 'id="dc-wealth-basis"' in drift
+    for line in lines:
+        assert line in drift
+    assert 'id="dc-wealth-basis"' not in _render_app(_app_data())["dc-bucket-drift"]
+
+
+def test_pdf_shows_the_reconciliation_with_the_target_basis():
+    from services.depot_check import _wealth_basis_reconciliation
+
+    lines = _wealth_basis_reconciliation(_VB, "CHF")
+    subs = [{"asset_class": "equities", "sub_asset_class": "Aktien Schweiz", "weight_bps": 10000,
+             "amount_rappen": 205_313_896, "products": 1}]
+    flat = " ".join(_pages(_base(sub_allocations=subs, target_basis_rappen=205_313_896, wealth_basis_lines=lines)))
+    assert "Überleitung der Vermögensgrössen" in flat
+    for line in lines:
+        assert " ".join(line.split()) in flat
+    src = (BACKEND_ROOT / "routers" / "pdf_reports.py").read_text(encoding="utf-8")
+    assert 'wealth_basis_lines=list(dc.get("vermoegensbasis_ueberleitung") or [])' in src

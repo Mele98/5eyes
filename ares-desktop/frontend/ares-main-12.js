@@ -1543,13 +1543,8 @@ function adminToggleFundCreateForm(){
     if (nameInput) nameInput.focus();
   }
 }
-// FUND-EDIT-DELETE-UI-MISSING-001 (Kontrollrunde 2026-09-27): PUT /products/{id}
-// existiert im Backend seit U-P10 (schemas/review.py::ProductUpdate, inkl.
-// is_active-Deaktivierung), aber die Suchergebnis-Tabelle war rein lesend --
-// ein Berater konnte einen Tippfehler in einem erfassten Fonds (falsche ISIN,
-// falscher TER) nur ueber einen rohen API-Call oder erneuten CSV-Upload
-// korrigieren. adminFundSearchState cached die zuletzt geladenen Fonds, damit
-// "Bearbeiten" das Formular ohne einen zusaetzlichen GET befuellen kann.
+// FUND-EDIT-DELETE-UI-MISSING-001 (2026-09-27): Suchergebnis mit "Bearbeiten" (PUT /products/{id});
+// adminFundSearchState cached die geladenen Fonds (Formular ohne zusaetzlichen GET).
 var adminFundSearchState = { products: [], drafts: {}, soleApprover: false };
 var adminFundEditingId = null;
 var adminFundApprovalProductId = null;
@@ -3326,7 +3321,8 @@ function dcRenderBucketDrift(buckets, data, noIst){
       + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:center">' + statusBadge + '</td>'
       + '</tr>';
   });
-  html += '</tbody></table>';
+  var vb = data.vermoegensbasis_ueberleitung || [];
+  html += '</tbody></table>' + (vb.length ? '<div id="dc-wealth-basis" style="font-size:12px;color:var(--n6);margin-top:6px">' + vb.map(escapeHtml).join('<br>') + '</div>' : '');
   document.getElementById('dc-bucket-drift').innerHTML = html;
 }
 

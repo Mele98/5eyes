@@ -546,6 +546,8 @@ class DepotCheckData:
     # ``vermoegensbasis.investierbares_vermoegen_rappen`` (Zielquote x Basis =
     # Zielbetrag); ohne Feld (aeltere Analyse) die Summe der Zielbetraege.
     target_basis_rappen: int | None = None
+    # [INT] 3c (CIO 24.12.): ``vermoegensbasis_ueberleitung`` des Depot-Checks.
+    wealth_basis_lines: list = field(default_factory=list)
     ist_top_positions: list = field(default_factory=list)
     ist_weighted_ter_bps: int | None = None
     ist_currency_source_bps: Mapping[str, int] = field(default_factory=dict)

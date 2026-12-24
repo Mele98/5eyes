@@ -3190,6 +3190,7 @@ def _build_depotcheck_data(
         ist_unavailable=bool(dc.get("ist_basiert_auf_soll") or dc.get("ist_teilweise_abgeleitet")
                              or dc.get("ist_bewertung_status") == "unvollstaendig"),
         target_basis_rappen=(dc.get("vermoegensbasis") or {}).get("investierbares_vermoegen_rappen"),
+        wealth_basis_lines=list(dc.get("vermoegensbasis_ueberleitung") or []),
         soll_hidden=bool(dc.get("soll_ausgeblendet")),
         depot_warnings=[str(item) for item in dc.get("warnings") or [] if str(item).strip()],
         analysis_snapshot_id=identity.get("analysis_snapshot_id"),

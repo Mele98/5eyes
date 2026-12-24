@@ -423,6 +423,8 @@ Integration 3c (#1147/#1150/#1148 auf 3b): auf den gemessenen Stand gesenkt, Mon
 3672/337999, ares-main-12.js 16231/894018.
 [INT] 3c #1148 x #1149 (dcNoIst: AUD-DC-09 ohne fiktives IST in der App): Kommentar
 gekuerzt, ares-main-12.js gemessen gesenkt auf 16230/894017.
+[INT] 3c CIO-Ueberleitung (dc-wealth-basis): Kommentar FUND-EDIT-DELETE gekuerzt,
+ares-main-12.js gemessen gesenkt auf 16226/893864.
 """
 from __future__ import annotations
 
@@ -451,7 +453,7 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-09.js": (4878, 285585),  # K-24: Anteilstext nach ist-projection-basis.js; H-287: Snapshot signiert
     "ares-main-10.js": (195, 10081),
     "ares-main-11.js": (29, 1531),
-    "ares-main-12.js": (16230, 894017),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
+    "ares-main-12.js": (16226, 893864),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
     "aa-chart.js": (349, 22541),

@@ -341,6 +341,9 @@ def _init_result_dict(mandate: Mandate) -> dict:
         # H-306 AUD-DC-03: drei Groessen, eine Definition je Etikett (siehe
         # _wealth_basis). Leer, solange keine Soll-Allokation geladen ist.
         "vermoegensbasis": {},
+        # [INT] 3c (CIO 24.12., AUD-DC-03): sichtbare Ueberleitung der drei
+        # Groessen fuer App und PDF (siehe _wealth_basis_reconciliation).
+        "vermoegensbasis_ueberleitung": [],
         # H-306 AUD-DC-05: Umschlagsbasis der Transaktionskosten aus dieser
         # Bewertung (siehe _turnover_basis); None = Bestand nicht bewertet.
         "umschlagsbasis": None,
@@ -412,18 +415,65 @@ def _wealth_basis(ta, positions_with_products, result: dict) -> dict:
     }
 
 
+def _amount_text(currency: str, minor, *, whole: bool = False) -> str:
+    """Betrag in Rappen -> ``CHF 148'200.50`` (Kundentext); ``whole``: ganze
+    Einheiten half-up wie die Betraege im PDF (``CHF 2'053'139``)."""
+    minor = max(0, int(minor or 0))
+    francs, rappen = ((minor + 50) // 100, 0) if whole else divmod(minor, 100)
+    return f"{currency} " + f"{francs:,}".replace(",", "'") + (f".{rappen:02d}" if rappen else "")
+
+
+def _mandate_currency(mandate) -> str:
+    return str(getattr(mandate, "base_currency", None) or "CHF").upper()
+
+
 def _incomplete_valuation_note(result: dict, mandate, valued_rappen: int) -> str:
     """H-306 AUD-DC-09: Kundenhinweis statt "IST aus Zielbetraegen" -- das
     Depot ist erfasst, aber nicht jeder Titel hat einen belegten Wert."""
-    currency = str(getattr(mandate, "base_currency", None) or "CHF").upper()
-    francs, rappen = divmod(max(0, int(valued_rappen or 0)), 100)
-    amount = f"{francs:,}".replace(",", "'") + (f".{rappen:02d}" if rappen else "")
     count = int(result.get("fremdbestand_nicht_bewertbar") or 0)
     return (
         f"Depot nicht vollständig bewertet: {count} Titel ohne belegten Wert, bewerteter "
-        f"Teilbestand {currency} {amount}. Quoten, Abweichungen und Konzentration sind erst "
-        "mit vollständiger Bewertung beurteilbar."
+        f"Teilbestand {_amount_text(_mandate_currency(mandate), valued_rappen)}. Quoten, "
+        "Abweichungen und Konzentration sind erst mit vollständiger Bewertung beurteilbar."
     )
+
+
+def _wealth_basis_reconciliation(basis: dict, currency: str) -> list[str]:
+    """[INT] 3c (CIO 24.12., AUD-DC-03): sichtbare Ueberleitung
+    Beratungsvermoegen - Reserve = investierbares Vermoegen = Basis der
+    Zielbetraege, daneben der Depotwert IST mit dem Grund der Abweichung.
+    Eine Textquelle fuer App und Depot-Check-PDF; Betraege in ganzen Einheiten
+    wie im PDF."""
+    advisory = basis.get("beratungsvermoegen_rappen")
+    investable = basis.get("investierbares_vermoegen_rappen")
+    if advisory is None or investable is None:
+        return []
+    depot = basis.get("depotwert_ist_rappen")
+
+    def amount(minor) -> str:
+        return _amount_text(currency, minor, whole=True)
+
+    lines = [
+        f"Beratungsvermögen bei Berechnung der Strategie: {amount(advisory)}",
+        f"abzüglich Liquiditätsreserve ausserhalb der Strategie: {amount(basis.get('liquiditaetsreserve_rappen'))}",
+        f"= investierbares Vermögen = Basis der Zielbeträge: {amount(investable)}",
+    ]
+    if depot is None:
+        lines.append("Depotwert IST: nicht ausgewiesen, weil der Bestand nicht erfasst oder "
+                     "nicht vollständig bewertet ist.")
+    elif amount(depot) == amount(investable):
+        lines.append(f"Depotwert IST (bewerteter Bestand im Depot): {amount(depot)}, gleich dem "
+                     "investierbaren Vermögen.")
+    else:
+        word = "höher" if int(depot) > int(investable) else "tiefer"
+        lines.append(
+            f"Depotwert IST (bewerteter Bestand im Depot): {amount(depot)}, "
+            f"{amount(abs(int(depot) - int(investable)))} {word} als das investierbare Vermögen: "
+            "nur die heute bewerteten Titel im Depot (auch ausserhalb der Empfehlung), ohne Konten "
+            "und Vermögensteile ausserhalb des Depots; das Beratungsvermögen ist der Stand bei "
+            "Berechnung der Strategie."
+        )
+    return lines
 
 
 #: H-306 AUD-DC-05: Quelle der Umschlagsbasis.
@@ -1432,6 +1482,8 @@ def compute_depot_check(
     else:
         result["ist_bewertung_status"] = IST_STATUS_COMPLETE
     result["vermoegensbasis"] = _wealth_basis(ta, positions_with_products, result)
+    result["vermoegensbasis_ueberleitung"] = _wealth_basis_reconciliation(
+        result["vermoegensbasis"], _mandate_currency(mandate))
     if holdings_snapshot is not None:
         result["umschlagsbasis"] = _turnover_basis(
             result, turnover_pairs, source=TURNOVER_SOURCE_SNAPSHOT,

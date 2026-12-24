@@ -141,6 +141,8 @@ def test_init_result_dict_has_all_top_level_keys():
         "bewerteter_teilbestand_rappen",
         # H-306 AUD-DC-03: Vermoegensbasis (eine Definition je Etikett)
         "vermoegensbasis",
+        # [INT] 3c (CIO 24.12.): sichtbare Ueberleitung der Vermoegensgroessen
+        "vermoegensbasis_ueberleitung",
         # H-306 AUD-DC-05: Umschlagsbasis; AUD-DC-09: Hinweis bei Teilbewertung
         "umschlagsbasis",
         "ist_bewertung_hinweis",

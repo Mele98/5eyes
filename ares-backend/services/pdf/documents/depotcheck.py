@@ -83,6 +83,16 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
             "Beratungsgrundlage für den Abgleich mit externen Depotunterlagen",
         ],
     ))
+    if data.wealth_basis_lines:
+        # [INT] 3c (CIO 24.12., AUD-DC-03): Ueberleitung der drei Groessen gleich
+        # unter dem Beratungsvermoegen des Deckblatts; dieselben Zeilen wie in
+        # der App (services.depot_check._wealth_basis_reconciliation).
+        flowables.append(Spacer(1, 4 * mm))
+        flowables.append(Paragraph(
+            f'<font name="{FONT_DEFAULT}" size="9" color="#64748b"><b>{_esc(WEALTH_BASIS_TITLE)}</b><br/>'
+            + "<br/>".join(_esc(str(line)) for line in data.wealth_basis_lines) + "</font>",
+            make_paragraph_styles()["small_muted"],
+        ))
     flowables.append(PageBreak())
 
     if with_ist:
@@ -125,16 +135,15 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
         # H-306 AUD-DC-03: die Zielbeträge beziehen sich auf das investierbare
         # Vermögen, nicht auf das Beratungsvermögen der Kopfzeile und nicht auf
         # den Depotwert; jede Grösse trägt ihre eigene Bezeichnung.
+        head = (f"Basis der Zielbeträge: investierbares Vermögen {_format_amount(basis, ctx.base_currency)} "
+                "(Zielquote × Basis = Zielbetrag).")
         flowables.append(Spacer(1, 3 * mm))
-        flowables.append(_fallback(
-            f"Basis der Zielbeträge: investierbares Vermögen {_format_amount(basis, ctx.base_currency)} "
-            "(Zielquote × Basis = Zielbetrag). Das Beratungsvermögen in der Kopfzeile und der "
+        flowables.append(_fallback((
+            head + " Das Beratungsvermögen in der Kopfzeile und der "
             "Depotwert im Teil «Ihr heutiges Depot» sind eigene Grössen."
             if _with_ist(data) else
-            f"Basis der Zielbeträge: investierbares Vermögen {_format_amount(basis, ctx.base_currency)} "
-            "(Zielquote × Basis = Zielbetrag). Das Beratungsvermögen in der Kopfzeile ist eine "
-            "eigene Grösse."
-        ))
+            head + " Das Beratungsvermögen in der Kopfzeile ist eine eigene Grösse."
+        ) + (" Die Überleitung steht auf dem Deckblatt." if data.wealth_basis_lines else "")))
     flowables.append(PageBreak())
 
     _start_page(
@@ -378,6 +387,7 @@ def _with_ist(data: DepotCheckData) -> bool:
     return not data.without_holdings and bool(data.snapshot_id or data.external_holdings)
 
 
+WEALTH_BASIS_TITLE = "Überleitung der Vermögensgrössen"
 PROPOSAL_KICKER = "Vorschlag"
 
 
