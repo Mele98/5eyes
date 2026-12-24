@@ -559,6 +559,19 @@ FEE_VAT_NOT_LIABLE = "not_liable"
 FEE_VAT_RATE_MISSING = "rate_missing"
 FEE_VAT_UNKNOWN = "unknown"
 FEE_VAT_NOT_APPLICABLE = "not_applicable"
+# [INT] 3d: Satz zum MWST-Status wortgleich wie die Prognose-Kostenbasis
+# (core.fee_agreement.FORECAST_VAT_NOTES, Test test_int3d_fee_wording); so
+# sagt auch der Backtest bei nicht steuerpflichtiger Firma, dass keine MWST
+# abgezogen ist.
+FEE_VAT_NOTES = {
+    FEE_VAT_INCLUDED: "Die Mehrwertsteuer ist wie im Kostenausweis enthalten.",
+    FEE_VAT_NOT_LIABLE: "Keine Mehrwertsteuer: die Firma ist nicht mehrwertsteuerpflichtig.",
+    FEE_VAT_RATE_MISSING: (
+        "Mandatsgebühren ohne MWST: die Firma ist mehrwertsteuerpflichtig, aber ohne "
+        "gültigen MWST-Satz erfasst (wie im Kostenausweis nicht enthalten)."
+    ),
+    FEE_VAT_UNKNOWN: "Mandatsgebühren ohne MWST: MWST-Status der Firma nicht übergeben.",
+}
 
 
 def fee_vat_clause(vat_status: str | None, vat_rate_bps: int | None) -> str:
@@ -700,6 +713,8 @@ def required_notices(
             # MWST wie Prognose/Kostenausweis (Satz x (1 + MWST)), gleiche Form.
             fee_text = agreed_fee_label(int(fee_bps), fee_vat_status, fee_vat_rate_bps)
         costs = NOTICE_NET_AGREEMENT.format(fee=fee_text) if fee_text else NOTICE_NET_AGREEMENT_ZERO
+        if fee_text and fee_vat_status in FEE_VAT_NOTES:
+            costs += " " + FEE_VAT_NOTES[fee_vat_status]
         if fee_components:
             costs += " " + NOTICE_AGREEMENT_COMPONENTS.format(
                 components=", ".join(f"{label} {fee}" for label, fee in fee_components))

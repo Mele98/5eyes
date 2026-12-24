@@ -39,8 +39,8 @@ _CASES = [
 def test_backtest_and_forecast_state_the_rate_in_the_same_form(sf, tenant, vat, expected):  # noqa: F811
     from core.fee_agreement import forecast_cost_basis
 
-    label = forecast_cost_basis(_FEE_JSON, vat)["label"]
-    assert label == _HEAD + expected
+    basis = forecast_cost_basis(_FEE_JSON, vat)
+    assert basis["label"] == _HEAD + expected
     _years(sf, 2015, 2024)
     mid = _mandate(sf, weights=BAL)
     _firm_fee(sf, 100, 20)
@@ -48,6 +48,20 @@ def test_backtest_and_forecast_state_the_rate_in_the_same_form(sf, tenant, vat, 
     costs = _costs(_run(sf, mid, start_year=2015, end_year=2024, production_mode=False)["required_notices"])
     assert f"Wertentwicklung nach Gebühren gemäss Vereinbarung ({expected});" in costs, costs
     assert "ohne MWST p.a." not in costs and "% zzgl." not in costs.replace("% p.a. zzgl.", "")
+    # Satz zum MWST-Status wortgleich wie die Prognose (auch «nicht pflichtig»).
+    vat_sentence = basis["note"].split(", jährlich vom Vermögen zu Jahresbeginn abgezogen (SOLL und IST gleich). ")[1]
+    vat_sentence = vat_sentence.split(" Produktkosten")[0].split(" Nicht abgezogen")[0]
+    assert vat_sentence.endswith("."), basis["note"]
+    assert vat_sentence in costs, (vat_sentence, costs)
+
+
+def test_vat_notes_are_the_forecast_texts():
+    from core.customer_terms import FEE_VAT_NOTES
+    from core.fee_agreement import FORECAST_VAT_NOTES
+
+    for key, text in FORECAST_VAT_NOTES.items():
+        assert FEE_VAT_NOTES[key] == text
+    assert FEE_VAT_NOTES["included"] == "Die Mehrwertsteuer ist wie im Kostenausweis enthalten."
 
 
 def test_pdf_fee_note_uses_the_same_word_order():
@@ -129,7 +143,8 @@ def test_pdf_shows_convention_and_word_order(sf):  # noqa: F811
     _firm_fee(sf, 100, 20)
     _tenant_vat(sf, 1, None)
     with sf() as s:
-        data = _build_backtest_data(s.get(Mandate, mid), s, start_year=2015, end_year=2024)
+        data = _build_backtest_data(s.get(Mandate, mid), s, start_year=2015, end_year=2024,
+                                    benchmark_weights_bps=None)
         ctx = PDFContext(mandate_name="T", advisor_name="A", report_date=_dt.date(2026, 12, 24),
                          base_currency="CHF")
         pdf = ReportLabRenderer().render_backtest(ctx, data)
