@@ -221,7 +221,12 @@ def fee_agreement_gaps(agreement: Mapping[str, Any] | None) -> list[str]:
 # Jahressatz). Ohne vollstaendige, gueltige Vereinbarung wird nichts erfunden:
 # brutto, sichtbar «vor Mandatsgebühren (...)» mit Reason-Code.
 FORECAST_COST_BASIS_VERSION = "mandate_cost_basis_v1"
-FORECAST_COST_DEDUCTION_RULE = "annual_rate_on_start_of_year_wealth_geometric_v1"
+# H-310c (6.3): v2 -- der Satz gilt auf das ganze Beratungsvermoegen zu
+# Jahresbeginn, im SOLL also Strategiepfad PLUS Reservekonto (dieselbe Basis
+# wie der Kostenausweis). v1 (nur Strategiepfad) bleibt fuer gespeicherte
+# Laeufe lesbar und wird beim Lesen unveraendert nachgerechnet.
+FORECAST_COST_DEDUCTION_RULE_V1 = "annual_rate_on_start_of_year_wealth_geometric_v1"
+FORECAST_COST_DEDUCTION_RULE = "annual_rate_on_start_of_year_advisory_wealth_incl_reserve_geometric_v2"
 FORECAST_COST_NET = "net_of_mandate_fees"
 FORECAST_COST_GROSS = "gross_before_mandate_fees"
 FORECAST_COST_SOURCE = "optimizer_policy.fee_model_json (= RecommendationRun.fee_assumptions_json)"
@@ -316,7 +321,9 @@ def _forecast_gross(reason_code: str, why: str, sha: str | None, transaction_bps
         "reason_code": reason_code,
         "source": FORECAST_COST_SOURCE,
         "fee_agreement_sha256": sha,
-        "deduction_rule": FORECAST_COST_DEDUCTION_RULE,
+        # Brutto zieht nichts ab; die Regelkennung bleibt v1 (Basen und
+        # Context-Hashes der Bruttolaeufe bleiben bitgleich).
+        "deduction_rule": FORECAST_COST_DEDUCTION_RULE_V1,
         "annual_cost_bps": 0,
         "components": [],
         "vat_included": False,
@@ -346,6 +353,39 @@ def _forecast_transaction_bps(data: dict) -> int | None:
         if found is None:
             found = value
     return found
+
+
+# H-310c (6.5): Lauf ohne gespeicherte Kostenbasis = vor R-00c gerechnet
+# (brutto). Er wird beim Lesen brutto nachgerechnet, nie mit der heutigen Policy.
+FORECAST_COST_BASIS_NOT_RECORDED = "FORECAST_COST_BASIS_NOT_RECORDED"
+LEGACY_COST_BASIS_WHY = "Lauf vor Einführung der Kostenbasis berechnet"
+
+
+def legacy_forecast_cost_basis() -> dict[str, Any]:
+    """Kostenbasis eines gespeicherten Laufs ohne ``mandate_cost_basis``."""
+    basis = _forecast_gross(FORECAST_COST_BASIS_NOT_RECORDED, LEGACY_COST_BASIS_WHY, None, None)
+    basis["note"] = (
+        f"Kostenbasis der Prognose: {LEGACY_COST_BASIS_WHY} – vor Mandatsgebühren. "
+        "Simulation, Endwerte und Erfolgswahrscheinlichkeit sind wie damals ohne "
+        "Mandatsgebühren und ohne Produktkosten (TER) gerechnet; für Werte nach "
+        "Mandatsgebühren die Strategie neu berechnen."
+    )
+    return basis
+
+
+def stored_forecast_cost_basis(stored_constraints: Any) -> dict[str, Any]:
+    """Kostenbasis eines gespeicherten Laufs: die gespeicherte oder (Altlauf)
+    die Bruttobasis -- nie die heutige Gebührenvereinbarung."""
+    stored = stored_constraints.get("mandate_cost_basis") if isinstance(stored_constraints, Mapping) else None
+    return dict(stored) if isinstance(stored, Mapping) and stored else legacy_forecast_cost_basis()
+
+
+def forecast_fee_on_reserve(basis: Any) -> bool:
+    """H-310c (6.3): zahlt das Reservekonto die Mandatskosten mit (Regel v2)?"""
+    return (
+        isinstance(basis, Mapping) and basis.get("status") == FORECAST_COST_NET
+        and basis.get("deduction_rule") == FORECAST_COST_DEDUCTION_RULE
+    )
 
 
 def forecast_cost_basis(fee_model_json: Any, vat: Any = None, fee_origin: str | None = None) -> dict[str, Any]:
@@ -420,7 +460,8 @@ def forecast_cost_basis(fee_model_json: Any, vat: Any = None, fee_origin: str | 
         "label": label,
         "note": (
             f"Kostenbasis der Prognose: {label}, jährlich "
-            "vom Vermögen zu Jahresbeginn abgezogen (SOLL und IST gleich). "
+            "vom ganzen Beratungsvermögen zu Jahresbeginn abgezogen, im SOLL "
+            "einschliesslich Reservekonto (SOLL und IST gleich, wie im Kostenausweis). "
             f"{vat_note} {FORECAST_TER_NOTE} {FORECAST_TRANSACTION_NOTE}"
         ),
     }
@@ -461,6 +502,12 @@ __all__ = [
     "EXPECTED_RETURN_FEE_SCOPE_NOTE",
     "FEE_SCOPE_NOTE",
     "FORECAST_COST_BASIS_VERSION",
+    "FORECAST_COST_BASIS_NOT_RECORDED",
+    "FORECAST_COST_DEDUCTION_RULE",
+    "FORECAST_COST_DEDUCTION_RULE_V1",
+    "forecast_fee_on_reserve",
+    "legacy_forecast_cost_basis",
+    "stored_forecast_cost_basis",
     "STRESS_FEE_SCOPE_NOTE",
     "TER_NOT_BOUND_LABEL",
     "TER_NOT_BOUND_REASON",

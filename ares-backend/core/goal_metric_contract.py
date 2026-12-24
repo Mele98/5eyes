@@ -409,7 +409,11 @@ def m3_status_by_goal(rows: Iterable[Mapping] | None) -> dict[str, str]:
 # Erreichungsgrad (Median) und Fehlbetrag (P25) sind nicht austauschbar.
 # Kein Ersatzwert: ohne Bewertung "nicht bewertet", nie 0.
 # ---------------------------------------------------------------------------
-GOAL_SHORTFALL_SNAPSHOT_VERSION = "ares-goal-shortfall/1"
+# H-310c (7.5): v2 friert je Ziel den Fehlbetrag DERSELBEN Auswertung wie die
+# gezeigte Erfolgswahrscheinlichkeit ein (Quelle + Wahrscheinlichkeit als
+# Bindung) und nennt die Bezugsgroesse. v1 (Fehlbetrag aus der Simulation neben
+# der Wahrscheinlichkeit des Optimierers) wird nicht mehr gezeigt.
+GOAL_SHORTFALL_SNAPSHOT_VERSION = "ares-goal-shortfall/2"
 GOAL_SHORTFALL_METRIC_ID = "shortfall_p25_at_due"
 GOAL_MEDIAN_ACHIEVEMENT_METRIC_ID = "median_achievement_pct"
 GOAL_SHORTFALL_LABEL = "Fehlbetrag im ungünstigen Szenario (P25)"
@@ -442,7 +446,15 @@ GOAL_SHORTFALL_NOT_EVALUATED_REASONS = {
     "due_after_path_end": "die Fälligkeit liegt nach dem Ende der simulierten Verläufe",
     "no_simulation_value": "für dieses Ziel liegt kein Simulationswert vor",
     "invalid_entry": "der gespeicherte Wert ist nicht lesbar",
+    "no_amount_target": "das Ziel hat keinen Betrag (Renditeziel oder Maximierung)",
 }
+# H-310c (7.1): Bezugsgroesse je Ziel -- beim Zahlungsstrom die Summe aller
+# Zahlungen im Simulationshorizont (nominal), sonst der Zielbetrag.
+GOAL_SHORTFALL_REFERENCE_STREAM = "payment_stream_total_nominal"
+GOAL_SHORTFALL_REFERENCE_AMOUNT = "goal_amount_nominal"
+GOAL_SHORTFALL_STREAM_SUFFIX = "(Summe)"
+_STREAM_GOAL_TYPES = ("Wiederkehrende_Ausgabe", "Pensionsausgabe")
+GOAL_SHORTFALL_SOURCES = ("optimizer", "simulation")
 # Kennungen der Kosten-/Renditebasis aus der Reporting-Modellbasis, soweit
 # vorhanden (eine spaetere Netto-Prognose bringt ihre eigene Kennung mit).
 GOAL_SHORTFALL_COST_BASIS_KEYS = (
@@ -456,10 +468,24 @@ def _shortfall_value(value: Any) -> int | None:
     return value
 
 
+def _probability_ppm(value: Any) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= float(value) <= 1:
+        return None
+    return int(round(float(value) * 1_000_000))
+
+
 def _snapshot_goal_entry(row: Mapping[str, Any]) -> dict[str, Any]:
-    shortfall = _shortfall_value(row.get("pessimistic_shortfall_rappen"))
-    evaluated = str(row.get("evaluation_status") or "") == GOAL_SHORTFALL_EVALUATED and shortfall is not None
-    reason = None if evaluated else str(row.get("not_evaluated_reason") or "") or "no_simulation_value"
+    # H-310c (7.5): der Wert der gezeigten Auswertung (``shortfall_p25_rappen``
+    # mit ``shortfall_source``); Zeilen ohne diese Felder (direkte Aufrufer)
+    # sind Simulationszeilen.
+    sourced = "shortfall_source" in row
+    source = row.get("shortfall_source") if sourced else "simulation"
+    shortfall = _shortfall_value(row.get("shortfall_p25_rappen") if sourced else row.get("pessimistic_shortfall_rappen"))
+    evaluated = (str(row.get("evaluation_status") or "") == GOAL_SHORTFALL_EVALUATED and shortfall is not None
+                 and source in GOAL_SHORTFALL_SOURCES)
+    reason = None if evaluated else str(
+        row.get("shortfall_not_evaluated_reason") or row.get("not_evaluated_reason") or "") or "no_simulation_value"
+    stream = str(row.get("goal_type") or "") in _STREAM_GOAL_TYPES
     return {
         "goal_id": str(row.get("goal_id") or ""),
         "label": str(row.get("label") or ""),
@@ -468,6 +494,10 @@ def _snapshot_goal_entry(row: Mapping[str, Any]) -> dict[str, Any]:
         "evaluation_status": GOAL_SHORTFALL_EVALUATED if evaluated else GOAL_SHORTFALL_NOT_EVALUATED,
         "not_evaluated_reason": reason,
         "shortfall_p25_rappen": shortfall if evaluated else None,
+        "source": source if source in GOAL_SHORTFALL_SOURCES else None,
+        "success_probability_ppm": _probability_ppm(row.get("success_probability")),
+        "reference_kind": GOAL_SHORTFALL_REFERENCE_STREAM if stream else GOAL_SHORTFALL_REFERENCE_AMOUNT,
+        "reference_rappen": _shortfall_value(row.get("shortfall_reference_rappen")),
     }
 
 
@@ -534,24 +564,78 @@ def goal_shortfall_entries(raw: Any) -> dict[str, dict[str, Any]]:
         out[str(goal["goal_id"])] = {
             **meta,
             "goal_id": str(goal["goal_id"]),
+            "label": str(goal.get("label") or ""),
             "evaluation_status": GOAL_SHORTFALL_EVALUATED if evaluated else GOAL_SHORTFALL_NOT_EVALUATED,
             "not_evaluated_reason": None if evaluated else str(goal.get("not_evaluated_reason") or "invalid_entry"),
             "shortfall_p25_rappen": value if evaluated else None,
             "target_value_mode": str(goal.get("target_value_mode") or "nominal"),
+            "source": goal.get("source") if goal.get("source") in GOAL_SHORTFALL_SOURCES else None,
+            "success_probability_ppm": goal.get("success_probability_ppm")
+            if isinstance(goal.get("success_probability_ppm"), int) else None,
+            "reference_kind": str(goal.get("reference_kind") or GOAL_SHORTFALL_REFERENCE_AMOUNT),
+            "reference_rappen": _shortfall_value(goal.get("reference_rappen")),
         }
     return out
 
 
-def goal_shortfall_cell_text(entry: Mapping[str, Any] | None, format_amount: Any) -> str:
-    """Anzeige eines Snapshot-Eintrags in jedem Kanal: Betrag in der Waehrung
-    des Snapshots, "nicht bewertet" (nie 0) oder "nicht verfügbar" (kein
-    Snapshot). ``format_amount(rappen, currency)`` ist der Kanal-Formatierer."""
+def goal_shortfall_bound_to(entry: Mapping[str, Any] | None, *, source: Any, probability: Any) -> bool:
+    """H-310c (7.3/7.5): gehoert der Snapshot-Eintrag zur gezeigten Auswertung?
+    Quelle und Erfolgswahrscheinlichkeit (ppm) muessen gleich sein; sonst ist
+    der Fehlbetrag in diesem Kanal «nicht verfügbar» (nie still daneben)."""
     if not isinstance(entry, Mapping):
-        return GOAL_SHORTFALL_UNAVAILABLE_TEXT
+        return False
+    if entry.get("evaluation_status") != GOAL_SHORTFALL_EVALUATED:
+        return True  # «nicht bewertet» traegt keine Zahl, die abweichen koennte
+    ppm = _probability_ppm(probability)
+    return entry.get("source") == source and ppm is not None and entry.get("success_probability_ppm") == ppm
+
+
+def goal_shortfall_snapshot_matches_simulation(raw: Any, monte_carlo: Mapping[str, Any] | None) -> bool:
+    """H-310c (7.3): Seed, Pfadzahl und Kostenbasis des Snapshots gegen die
+    beim Lesen gerechnete Simulation. Ohne Simulation: keine Aussage (True)."""
+    if not isinstance(monte_carlo, Mapping) or not monte_carlo:
+        return True
+    try:
+        snapshot = json.loads(raw) if isinstance(raw, str) and raw else None
+    except (TypeError, ValueError):
+        return False
+    if not isinstance(snapshot, Mapping):
+        return False
+    cost = monte_carlo.get("cost_basis") if isinstance(monte_carlo.get("cost_basis"), Mapping) else {}
+    stored_cost = snapshot.get("cost_basis") if isinstance(snapshot.get("cost_basis"), Mapping) else {}
+    live_cost = {"cost_basis_id": cost.get("version"), "cost_basis": cost.get("status"),
+                 "fee_basis": cost.get("fee_agreement_sha256")}
+    return (
+        snapshot.get("seed") == monte_carlo.get("seed")
+        and snapshot.get("simulations") == monte_carlo.get("simulations")
+        and all(stored_cost.get(key) == value for key, value in live_cost.items() if value is not None)
+    )
+
+
+def goal_shortfall_cell_parts(entry: Mapping[str, Any] | None, format_amount: Any) -> tuple[str, str | None]:
+    """(Hauptteil, Zusatz) der Zelle; Zusatz «(Summe)» beim Zahlungsstrom
+    (H-310c 7.1: Summe aller fehlenden Zahlungen, nominal), sonst None."""
+    if not isinstance(entry, Mapping):
+        return GOAL_SHORTFALL_UNAVAILABLE_TEXT, None
     value = _shortfall_value(entry.get("shortfall_p25_rappen"))
     if entry.get("evaluation_status") != GOAL_SHORTFALL_EVALUATED or value is None or not entry.get("currency"):
-        return GOAL_SHORTFALL_NOT_EVALUATED_TEXT
-    return str(format_amount(value, str(entry["currency"])))
+        return GOAL_SHORTFALL_NOT_EVALUATED_TEXT, None
+    stream = entry.get("reference_kind") == GOAL_SHORTFALL_REFERENCE_STREAM
+    return str(format_amount(value, str(entry["currency"]))), (GOAL_SHORTFALL_STREAM_SUFFIX if stream else None)
+
+
+def goal_shortfall_cell_text(entry: Mapping[str, Any] | None, format_amount: Any) -> str:
+    """Anzeige eines Snapshot-Eintrags in jedem Kanal: Betrag in der Waehrung
+    des Snapshots (beim Zahlungsstrom mit «(Summe)»), "nicht bewertet" (nie 0)
+    oder "nicht verfügbar" (kein Snapshot). ``format_amount(rappen, currency)``
+    ist der Kanal-Formatierer."""
+    main, suffix = goal_shortfall_cell_parts(entry, format_amount)
+    return f"{main} {suffix}" if suffix else main
+
+
+def _note_amount(rappen: int, currency: str) -> str:
+    francs = int(round(int(rappen) / 100))
+    return f"{currency} {francs:,}".replace(",", "'")
 
 
 def goal_shortfall_reason_text(entry: Mapping[str, Any] | None) -> str | None:
@@ -572,7 +656,8 @@ def _as_of_label(as_of: Any) -> str:
 def goal_shortfall_note(entries: Iterable[Mapping[str, Any] | None]) -> str | None:
     """Definition und Bezug des gespeicherten Fehlbetrags (ein Satz je Kanal);
     None ohne Snapshot-Eintrag."""
-    entry = next((item for item in entries or [] if isinstance(item, Mapping)), None)
+    entries = [item for item in entries or [] if isinstance(item, Mapping)]  # Generator nur einmal lesbar
+    entry = entries[0] if entries else None
     if entry is None:
         return None
     cost = entry.get("cost_basis") if isinstance(entry.get("cost_basis"), Mapping) else {}
@@ -582,13 +667,39 @@ def goal_shortfall_note(entries: Iterable[Mapping[str, Any] | None]) -> str | No
         "der simulierten Verläufe mindestens erreicht wird. "
         f"Währung {entry.get('currency') or 'unbekannt'}, Stand {_as_of_label(entry.get('as_of'))}, "
         f"Bezugsgrösse {GOAL_SHORTFALL_VALUE_BASIS_LABEL}."
+        + _stream_reference_sentence(entries)
         + (f" Kostenbasis: {cost_id}." if cost_id else "")
         + f" Ein Ziel ohne Bewertung ist als «{GOAL_SHORTFALL_NOT_EVALUATED_TEXT}» ausgewiesen."
     )
 
 
+def _stream_reference_sentence(entries: Iterable[Mapping[str, Any] | None]) -> str:
+    """H-310c (7.1): beim Zahlungsstrom ist der Fehlbetrag die Summe aller
+    fehlenden Zahlungen (nominal), der Zielwert dagegen der Jahresbetrag --
+    der Satz nennt die Bezugssumme je Strom."""
+    streams = [
+        item for item in entries or [] if isinstance(item, Mapping)
+        and item.get("reference_kind") == GOAL_SHORTFALL_REFERENCE_STREAM
+        and item.get("evaluation_status") == GOAL_SHORTFALL_EVALUATED
+    ]
+    if not streams:
+        return ""
+    totals = "; ".join(
+        f"{item.get('label') or 'Zahlungsstrom'}: {_note_amount(item['reference_rappen'], str(item.get('currency') or ''))}"
+        for item in streams if isinstance(item.get("reference_rappen"), int)
+    )
+    return (
+        f" «{GOAL_SHORTFALL_STREAM_SUFFIX}»: beim Zahlungsstrom ist der Fehlbetrag die Summe aller "
+        "fehlenden Zahlungen, nominal; der Zielwert ist dort der Jahresbetrag."
+        + (f" Summe aller Zahlungen im Simulationshorizont – {totals}." if totals else "")
+    )
+
+
 __all__ = [
+    "goal_shortfall_bound_to",
+    "goal_shortfall_cell_parts",
     "goal_shortfall_cell_text",
+    "goal_shortfall_snapshot_matches_simulation",
     "goal_shortfall_note",
     "goal_shortfall_reason_text",
     "build_goal_shortfall_snapshot",

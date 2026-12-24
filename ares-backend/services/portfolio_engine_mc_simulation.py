@@ -114,7 +114,7 @@ from services.drawdown_refinement import (
     refine_max_drawdowns,
 )
 from services.mortality.horizon import life_expectancy_year_from_mandate
-from core.fee_agreement import forecast_annual_cost_rate as annual_cost_rate  # R-00c (H-307 Q2)
+from core.fee_agreement import forecast_annual_cost_rate as annual_cost_rate, forecast_fee_on_reserve  # R-00c (H-307 Q2) / H-310c
 from services.reserve_funding_ledger import RESERVE_ACCOUNTING_BASIS
 from services.return_moments import (
     arithmetic_moments_to_log_parameters,
@@ -577,6 +577,7 @@ def _simulate_bucket_path(
     annual_cost_rate: float = 0.0,  # R-00c: Mandatskosten auf das Vermoegen zu Jahresbeginn
     carried_fee_rappen: list[int] | None = None,  # R-00c: Gesamtpfad traegt die Kosten seines Beratungs-Pfads
     fee_paid_out: list[int] | None = None,
+    fee_base_extra_rappen: list[int] | None = None,  # H-310c (6.3): Reservekonto je Jahresbeginn (SOLL)
 ) -> tuple[list[int], list[dict]]:
     # Lazy Import (Zirkular-Import-Haertung, siehe Modul-Docstring).
     from services.portfolio_engine import BUCKET_FIELDS, BUCKET_LABELS
@@ -610,8 +611,9 @@ def _simulate_bucket_path(
             values[key] = int(round(max(0, values[key]) * growth))
         # R-00c: Mandatskosten nach dem Wachstum, vor Steuer und Cashflow --
         # dieselbe Regel wie ``_run_allocation_monte_carlo``.
+        fee_extra = int(fee_base_extra_rappen[offset]) if fee_base_extra_rappen and offset < len(fee_base_extra_rappen) else 0
         accumulated_deficit += _deduct_annual_fee(
-            values, start_of_year_rappen, annual_cost_rate, carried_fee_rappen, offset, fee_paid_out,
+            values, start_of_year_rappen + fee_extra, annual_cost_rate, carried_fee_rappen, offset, fee_paid_out,
         )
         # A-8: Steuer nach dem Wachstum, vor dem Cashflow -- dieselbe Regel wie
         # in ``_run_allocation_monte_carlo`` (A-4).
@@ -943,6 +945,7 @@ def build_deterministic_projection(
     common = dict(targets=targets, minimums=minimums, maximums=maximums, start_year=start_year)
     # R-00c: dieselben Mandatskosten wie die Pfadsimulation (Median-Linie netto).
     fee_rate = annual_cost_rate(cost_basis)
+    reserve_fee_base = reserve_balance if forecast_fee_on_reserve(cost_basis) else None  # H-310c (6.3)
     target_mode = dict(rebalance_mode=rebalance_mode, transaction_cost_bps=transaction_cost_bps)
     current_mode = dict(rebalance_mode="none", transaction_cost_bps=0)
     if total_summary is not None and external_foundation is not None:
@@ -1002,7 +1005,8 @@ def build_deterministic_projection(
         target_series, result["events"] = _simulate_bucket_path(
             start_values=target_values, returns_by_asset=returns, vols_by_asset=vols,
             cashflow_series_rappen=target_cashflows, tax=wealth_tax_contract, tax_paid_out=target_tax_paid,
-            annual_cost_rate=fee_rate, fee_paid_out=target_fee_paid, **common, **target_mode,
+            annual_cost_rate=fee_rate, fee_paid_out=target_fee_paid, fee_base_extra_rappen=reserve_fee_base,
+            **common, **target_mode,
         )
         # A-10: Tranchen ausserhalb des Scopes zaehlen auch vor der Freigabe nicht.
         pending = _scope_pending_withheld(reserve_releases, scope_release, len(target_series))
@@ -1015,7 +1019,7 @@ def build_deterministic_projection(
                 series, _ = _simulate_bucket_path(
                     start_values=target_values, returns_by_asset=stressed,
                     cashflow_series_rappen=target_cashflows, tax=wealth_tax_contract,
-                    annual_cost_rate=fee_rate, **common, **target_mode,
+                    annual_cost_rate=fee_rate, fee_base_extra_rappen=reserve_fee_base, **common, **target_mode,
                 )
                 result[name] = [int(value) + balance for value, balance in zip(series, reserve_balance)]
         result["total_current"] = result["total_target"] = []
@@ -1572,6 +1576,7 @@ def _scope_year_step(
     fee_rate: float = 0.0,
     carried_fee: int = 0,
     fee_out: list | None = None,
+    fee_base_extra: int = 0,
 ) -> int:
     """Ein Jahr eines Scope-Pfads (K-01), Schritt fuer Schritt wie der
     Hauptpfad in ``_run_allocation_monte_carlo``: Wachstum je Bucket, Steuer
@@ -1587,8 +1592,8 @@ def _scope_year_step(
         values[key] = int(round(max(0, values[key]) * growth_factor))
     # R-00c: Mandatskosten wie im Hauptpfad (Satz) bzw. Betrag des
     # Beratungs-Scope-Pfads (Gesamtvermoegens-Scope).
-    state[1] += _deduct_annual_fee(
-        values, start_of_year_rappen, fee_rate, None if fee_rate else [carried_fee], 0, fee_out,
+    state[1] += _deduct_annual_fee(  # H-310c: ``fee_base_extra`` = Reservekonto (SOLL, Regel v2)
+        values, start_of_year_rappen + int(fee_base_extra), fee_rate, None if fee_rate else [carried_fee], 0, fee_out,
     )
     tax_paid = 0
     if isinstance(tax, tuple):
@@ -2206,6 +2211,8 @@ def _monte_carlo_goal_summary(
         "funded_ratio_p50": funded_ratio_p50,
         "median_achievement_pct": median_achievement_pct,
         "pessimistic_shortfall_rappen": pessimistic_shortfall_rappen,
+        # H-310c (7.1): Bezugsgroesse des Fehlbetrags (Zielbetrag bzw. Summe aller Zahlungen, nominal).
+        "shortfall_reference_rappen": None if goal_type in ("Renditeziel", "Maximierung") else int(target),
         "projected_value_p10_rappen": p10,
         "projected_value_p25_rappen": p25,
         "projected_value_p50_rappen": p50,
@@ -2479,6 +2486,7 @@ def _run_allocation_monte_carlo(
     n_assets = len(BUCKET_FIELDS)
     transaction_cost_bps = _simulation_transaction_cost_bps(simulation_prefs)
     fee_rate = annual_cost_rate(cost_basis)  # R-00c; bewusst nicht im Seed (gepaart)
+    fee_on_reserve = forecast_fee_on_reserve(cost_basis)  # H-310c (6.3): SOLL zahlt auch auf das Reservekonto
     target_start_total = int(target_total_rappen if target_total_rappen is not None else advisory_summary.total_rappen)
     target_start_values = _target_bucket_values(target_start_total, targets)
     # RESERVE-FUNDING-LEDGER-001: Reservekonto, siehe _external_reserve_account.
@@ -2792,7 +2800,11 @@ def _run_allocation_monte_carlo(
             target_fee_paid: list[int] = []
             current_fee_paid: list[int] = []
             if fee_rate:
-                target_deficit += _deduct_annual_fee(target_values, target_pre_raw, fee_rate, paid_out=target_fee_paid)
+                # H-310c (6.3): Basis wie der Kostenausweis -- das ganze
+                # Beratungsvermoegen, im SOLL Strategiepfad plus Reservekonto
+                # zu Jahresbeginn (Regel v2; v1-Laeufe unveraendert).
+                target_fee_base = target_pre_raw + (reserve_balance[year_index - 1] if fee_on_reserve else 0)
+                target_deficit += _deduct_annual_fee(target_values, target_fee_base, fee_rate, paid_out=target_fee_paid)
                 current_deficit += _deduct_annual_fee(current_values, current_pre_raw, fee_rate, paid_out=current_fee_paid)
                 if total_current_values is not None:
                     total_current_deficit += _deduct_annual_fee(total_current_values, 0, 0.0, current_fee_paid)
@@ -2926,6 +2938,7 @@ def _run_allocation_monte_carlo(
                     int(contribution or 0) - target_replaced_tax + scope_releases[scope_idx][year_index - 1] - outflow,
                     rebalance=scope_rebalance, tax=scope_tax,
                     fee_rate=fee_rate, fee_out=target_scope_fee_paid[scope_idx],
+                    fee_base_extra=reserve_balance[year_index - 1] if fee_on_reserve else 0,
                 )
                 target_scope_by_year[scope_idx][year_index].append(
                     sum(t_state[0].values()) - t_state[1] + scope_reserve_balance[scope_idx][year_index]

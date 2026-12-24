@@ -244,6 +244,17 @@ def summarize_failure_causes(distribution: list[dict] | None) -> list[dict] | No
 TIGHT_GOAL_SECTION_TITLE = "Warum dieses Ziel knapp ist"
 FAILURE_SECTION_TITLE = "Verfehlte Verläufe nach erstem Ereignis"
 TIGHT_GOAL_STATUSES = ("knapp", "nicht_erreichbar")
+TIGHT_WITHOUT_SHORTFALL_SENTENCE = (
+    "Im ungünstigen Szenario (P25) ist das Ziel voll finanziert; knapp ist es, weil "
+    "die Erfolgswahrscheinlichkeit die Zielschwelle nicht mit ausreichender Sicherheit erreicht."
+)
+
+
+def _shortfall_is_zero(entry: Any) -> bool:
+    return (
+        isinstance(entry, Mapping) and entry.get("evaluation_status") == "evaluated"
+        and entry.get("shortfall_p25_rappen") == 0
+    )
 
 
 def failure_cause_sentence(goal: Mapping[str, Any], *, format_share) -> str | None:
@@ -276,8 +287,14 @@ def tight_goal_explanation(
     Snapshot). ``format_share``: bps -> Prozent."""
     parts: list[str] = []
     if str(goal.get("status") or "") in TIGHT_GOAL_STATUSES and shortfall_text:
-        reason = goal_shortfall_reason_text(goal.get("goal_shortfall"))
-        parts.append(f"{GOAL_SHORTFALL_LABEL}: {shortfall_text}" + (f" ({reason})." if reason else "."))
+        entry = goal.get("goal_shortfall")
+        if _shortfall_is_zero(entry):
+            # H-310c (7.5): «knapp» bei voller Deckung im unguenstigen Szenario
+            # -- kein «CHF 0»-Satz, sondern der Grund der Einstufung.
+            parts.append(TIGHT_WITHOUT_SHORTFALL_SENTENCE)
+        else:
+            reason = goal_shortfall_reason_text(entry)
+            parts.append(f"{GOAL_SHORTFALL_LABEL}: {shortfall_text}" + (f" ({reason})." if reason else "."))
     events = failure_cause_sentence(goal, format_share=format_share)
     if events:
         parts.append(events)

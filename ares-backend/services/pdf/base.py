@@ -275,6 +275,9 @@ class AnlagestrategieData:
     risk_free_source: str | None = None
     risk_free_missing_reason: str | None = None
     forecast_cost_note: str | None = None
+    forecast_cost_status: str | None = None
+    """H-310c: Status der Kostenbasis des Laufs (``net_of_mandate_fees`` /
+    ``gross_before_mandate_fees``); das Glossar folgt ihm."""
     """R-00c (H-307 Q2): Kostenbasis der Simulation (monte_carlo.cost_basis,
     derselbe Text wie App und Bericht). None = Altpayload: Brutto-Hinweis."""
 

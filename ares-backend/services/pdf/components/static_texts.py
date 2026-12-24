@@ -153,6 +153,20 @@ ZUSAMMENFASSUNG_TEXT = [
 ]
 
 
+# H-310c (Glossar): die CAGR-Definition folgt der Kostenbasis des Laufs --
+# netto nur mit abgezogenen Mandatsgebuehren, sonst «vor Mandatsgebühren».
+CAGR_DEFINITION_NET = (
+    "Die durchschnittliche jährliche Wachstumsrate (CAGR) im Median-"
+    "Vermögensszenario ohne Cashflows, nach Mandatsgebühren gemäss "
+    "Vereinbarung (Kostenbasis beim Ergebnis), vor Produktkosten (TER). In der Hälfte der "
+    "Szenarien liegt die CAGR darüber, in der anderen Hälfte darunter."
+)
+CAGR_DEFINITION_GROSS = (
+    "Die durchschnittliche jährliche Wachstumsrate (CAGR) im Median-"
+    "Vermögensszenario ohne Cashflows, vor Mandatsgebühren (Kostenbasis beim "
+    "Ergebnis) und vor Produktkosten (TER). In der Hälfte der "
+    "Szenarien liegt die CAGR darüber, in der anderen Hälfte darunter."
+)
 KENNZAHLEN_TITLE = "Erläuterungen zu den Kennzahlen"
 KENNZAHLEN_DEFINITIONS = [
     (
@@ -173,10 +187,7 @@ KENNZAHLEN_DEFINITIONS = [
         # R-00c (H-307 Q2): die Simulation zieht die Mandatsgebuehren der
         # Gebuehrenvereinbarung ab (ohne Vereinbarung brutto, sichtbar beim
         # Ergebnis); Produktkosten (TER) weiterhin nicht.
-        "Die durchschnittliche jährliche Wachstumsrate (CAGR) im Median-"
-        "Vermögensszenario ohne Cashflows, nach Mandatsgebühren gemäss "
-        "Vereinbarung (Kostenbasis beim Ergebnis), vor Produktkosten (TER). In der Hälfte der "
-        "Szenarien liegt die CAGR darüber, in der anderen Hälfte darunter.",
+        CAGR_DEFINITION_NET,
     ),
     (
         "Erwartete Rendite",
@@ -231,6 +242,18 @@ KENNZAHLEN_DEFINITIONS = [
         "Teuerung fortgeschrieben.",
     ),
 ]
+
+
+
+
+def kennzahlen_definitions(cost_basis_status: str | None) -> list[tuple[str, str]]:
+    """Glossar des Laufs: CAGR netto nur bei ``net_of_mandate_fees``."""
+    if cost_basis_status == "net_of_mandate_fees":
+        return list(KENNZAHLEN_DEFINITIONS)
+    return [
+        (label, CAGR_DEFINITION_GROSS if text == CAGR_DEFINITION_NET else text)
+        for label, text in KENNZAHLEN_DEFINITIONS
+    ]
 
 
 DISCLAIMER_TITLE = "Rechtliche Hinweise"  # R-00d (CIO 24.12.): kein englischer Titel im Kundendokument

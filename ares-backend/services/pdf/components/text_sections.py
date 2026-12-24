@@ -21,6 +21,7 @@ from services.pdf.components.static_texts import (
     INVESTITIONSANSATZ_TEXT,
     INVESTITIONSANSATZ_TITLE,
     KENNZAHLEN_DEFINITIONS,
+    kennzahlen_definitions,
     KENNZAHLEN_TITLE,
     ZUSAMMENFASSUNG_TEXT,
     ZUSAMMENFASSUNG_TITLE,
@@ -74,11 +75,12 @@ def make_zusammenfassung_section() -> list:
     return _make_text_section(ZUSAMMENFASSUNG_TITLE, ZUSAMMENFASSUNG_TEXT)
 
 
-def make_kennzahlen_erlaeuterungen_section() -> list:
-    """7 Definitionen — kompakte Beschreibungs-Liste."""
+def make_kennzahlen_erlaeuterungen_section(cost_basis_status: str | None = None) -> list:
+    """7 Definitionen — kompakte Beschreibungs-Liste. H-310c: die CAGR-
+    Definition folgt der Kostenbasis des Laufs (``cost_basis_status``)."""
     styles = make_paragraph_styles()
     flowables = [_section_heading(KENNZAHLEN_TITLE)]
-    for label, definition in KENNZAHLEN_DEFINITIONS:
+    for label, definition in kennzahlen_definitions(cost_basis_status):
         flowables.append(KeepTogether([
             Paragraph(
                 f'<font name="{FONT_BOLD}" size="{FONT_SIZE_BODY}" color="#0f172a">'

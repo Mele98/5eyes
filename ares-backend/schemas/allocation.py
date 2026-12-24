@@ -1531,6 +1531,13 @@ class GoalShortfallResponse(BaseModel):
     target_value_mode: str
     cost_basis: dict = Field(default_factory=dict)
     snapshot_version: str
+    # H-310c (7.1/7.5): Ziel, Quelle der Auswertung (optimizer|simulation) mit
+    # ihrer Erfolgswahrscheinlichkeit (Bindung) und Bezugsgroesse.
+    label: Optional[str] = None
+    source: Optional[str] = None
+    success_probability_ppm: Optional[int] = None
+    reference_kind: Optional[str] = None
+    reference_rappen: Optional[int] = None
 
 
 class GoalAnalysisResponse(BaseModel):

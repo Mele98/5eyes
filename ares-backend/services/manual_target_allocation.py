@@ -293,6 +293,8 @@ def build_manual_target_allocation(
         _sub_class_intra_correlation_x100,
         _verified_persisted_allocation_context,
         allocation_context_hash_for,
+        forecast_cost_basis,  # H-310c (6.5): Kostenbasis wie Generate mitspeichern
+        mandate_vat_setting,
     )
     from services.portfolio_engine_allocation_integrity import (
         MANUAL_OVERRIDE_ENGINE_VERSION,
@@ -393,6 +395,9 @@ def build_manual_target_allocation(
         # Bucket-Risikozahlen haengen an rho, auch wenn die Quoten manuell sind.
         "sub_class_intra_correlation_x100": _sub_class_intra_correlation_x100(),
         "risk_parameter_set": risk_parameter_set,
+        # H-310c (6.5): Kostenbasis beim Speichern einfrieren (wie Generate);
+        # der Reload rechnet mit ihr, nie mit der spaeteren Policy.
+        "mandate_cost_basis": forecast_cost_basis(getattr(policy, "fee_model_json", None), mandate_vat_setting(db, mandate)),
         "manual_override": {
             "reason": reason,
             "house_matrix_profile": house_matrix.profile_name,

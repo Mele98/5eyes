@@ -11279,16 +11279,26 @@ export interface components {
             evaluation_status: string;
             /** Goal Id */
             goal_id: string;
+            /** Label */
+            label?: string | null;
             /** Metric Id */
             metric_id: string;
             /** Metric Label */
             metric_label: string;
             /** Not Evaluated Reason */
             not_evaluated_reason?: string | null;
+            /** Reference Kind */
+            reference_kind?: string | null;
+            /** Reference Rappen */
+            reference_rappen?: number | null;
             /** Shortfall P25 Rappen */
             shortfall_p25_rappen?: number | null;
             /** Snapshot Version */
             snapshot_version: string;
+            /** Source */
+            source?: string | null;
+            /** Success Probability Ppm */
+            success_probability_ppm?: number | null;
             /** Target Value Mode */
             target_value_mode: string;
             /** Value Basis */

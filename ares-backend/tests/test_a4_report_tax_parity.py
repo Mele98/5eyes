@@ -441,8 +441,26 @@ def _digest(result: dict) -> str:
 PRE_A4_DIGEST = "0a70099bf3003966a573b7ecce410c6d147c3f569022867c095016b6cdc299e2"
 
 
+def _without_h310c_shortfall_reference(result: dict) -> tuple[dict, list]:
+    """H-310c (7.1, PR #1159): jede MC-Zielzeile (SOLL und IST) traegt neu
+    ``shortfall_reference_rappen`` (Bezugsgroesse des Fehlbetrags); sonst ist
+    das Ergebnis identisch (JSON-Vergleich 05b2874d gegen #1159: nur dieser
+    Schluessel kommt hinzu). Der Pin bleibt, der neue Schluessel wird separat
+    geprueft."""
+    stripped = json.loads(json.dumps(result, sort_keys=True, default=str))
+    added = [row.pop("shortfall_reference_rappen")
+             for key in ("goal_summaries", "current_goal_summaries")
+             for row in stripped.get(key) or []]
+    return stripped, added
+
+
 def test_without_contract_results_are_bit_identical_to_before():
-    assert _digest(_stochastic_case()) == PRE_A4_DIGEST
+    stripped, added = _without_h310c_shortfall_reference(_stochastic_case())
+    assert _digest(stripped) == PRE_A4_DIGEST
+    # Bezugsgroesse = Zielbetrag/Summe der Zahlungen (vom Bewertungsdatum
+    # abhaengig, darum kein fester Wert): SOLL und IST dieselbe, je Ziel > 0.
+    assert len(added) == 4 and added[:2] == added[2:]
+    assert all(isinstance(value, int) and value > 0 for value in added)
 
 
 def test_contract_draws_no_new_random_numbers():

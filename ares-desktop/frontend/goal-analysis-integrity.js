@@ -143,13 +143,17 @@ function renderGoalAchievementSollIst(result){
   // derselben Quelle wie Reporting und PDF; nicht bewertet nie 0, ohne Snapshot "nicht verfügbar".
   var shortfallSoll=function(g){ var e=g&&g.goal_shortfall; if(!e)return 'nicht verf\u00fcgbar';
     if(e.evaluation_status!=='evaluated'||e.shortfall_p25_rappen==null)return 'nicht bewertet';
-    return formatRappen(Number(e.shortfall_p25_rappen),e.currency); };
+    // H-310c (7.1): Zahlungsstrom = Summe aller fehlenden Zahlungen (wie core/goal_metric_contract).
+    return formatRappen(Number(e.shortfall_p25_rappen),e.currency)+(e.reference_kind==='payment_stream_total_nominal'?' (Summe)':''); };
   // P5c / N-930-01: Farbe nur aus dem M-3-Status (SOLL); IST hat keinen M-3-Status -> neutral.
   // UX-1 (Befund 8): Primaerkennzahl = Erfolgswahrscheinlichkeit (path_success_rate_pct,
   // nur aus der Simulation; ohne Simulationswert '—', kein deterministischer 0/100-Ersatz).
   // Sekundaer: Erreichungsgrad im mittleren Szenario (median_achievement_pct = Median,
   // NICHT P25) und der Fehlbetrag im unguenstigen Szenario (P25-Pfad).
   var successOf=function(g){ return g&&g.path_success_rate_pct!=null?g.path_success_rate_pct:null; };
+  // H-310c (7.5): SOLL zeigt die Erfolgs-Wkt. DERSELBEN Auswertung wie Status und
+  // Fehlbetrag (Optimierer, nach Prioritaet); nur ohne sie den Simulationswert.
+  var successSoll=function(g){ return g&&g.success_probability_source==='optimizer'&&g.success_probability!=null?Number(g.success_probability)*100:successOf(g); };
   var successCell=function(v,strong,color){ return '<td style="text-align:right;padding:6px 8px;'+(strong?'font-weight:600;':'')+'color:'+(v==null?'var(--n5)':(color||'var(--n6)'))+'">'+(v==null?'—':pct(v))+'</td>'; };
   var rows=soll.map(function(g){
     var i=istById[String(g.goal_id)]||{};
@@ -158,7 +162,7 @@ function renderGoalAchievementSollIst(result){
       // mit Bezug Gesamtvermoegen) sichtbar in der Zeile, nicht nur im Payload.
       +'<td style="padding:6px 8px;font-family:var(--f);color:var(--n7)">'+escapeHtml(g.label||'Ziel')+(g.evaluation_status==='not_evaluated'?' <span style="color:var(--n5)" title="'+escapeHtml(g.evaluation_note||'')+'">(nicht bewertet)</span>':'')
       +(g.evaluation_note?'<div data-evaluation-note="1" style="font-size:12px;color:var(--n5);margin-top:2px;line-height:1.4">'+escapeHtml(String(g.evaluation_note))+'</div>':'')+'</td>'
-      +successCell(successOf(g),true,goalStatusView(g).tone)
+      +successCell(successSoll(g),true,goalStatusView(g).tone)
       +successCell(successOf(i),false)
       +'<td style="text-align:right;padding:6px 8px;color:var(--n6)" title="Erreichungsgrad im mittleren Szenario (Median), SOLL / IST">'+pct(g.median_achievement_pct)+' / '+pct(i.median_achievement_pct)+'</td>'
       +'<td style="text-align:right;padding:6px 8px;color:var(--n6)" title="Fehlbetrag im ung\u00fcnstigen Szenario (P25), SOLL / IST">'+escapeHtml(shortfallSoll(g))+' / '+chf(i.pessimistic_shortfall_rappen)+'</td>'

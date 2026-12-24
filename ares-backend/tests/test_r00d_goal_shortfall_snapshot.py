@@ -82,7 +82,10 @@ def test_snapshot_freezes_value_currency_as_of_basis_status_and_label():
                                   "transaction_cost_bps": 15}
     assert snap["goals"] == [{"goal_id": "g1", "label": "Haus", "rank": 1, "target_value_mode": "real",
                               "evaluation_status": "evaluated", "not_evaluated_reason": None,
-                              "shortfall_p25_rappen": 5_000_00}]
+                              "shortfall_p25_rappen": 5_000_00,
+                              # H-310c: Quelle, Bindung und Bezugsgroesse
+                              "source": "simulation", "success_probability_ppm": None,
+                              "reference_kind": "goal_amount_nominal", "reference_rappen": None}]
 
 
 def test_snapshot_carries_the_simulation_cost_basis_identifier():
@@ -189,7 +192,10 @@ def _inject_generate_values(monkeypatch, values: dict[str, int | None]):
             label = str(row.get("label") or "")
             if label in values:
                 value = values[label]
-                row = {**row, "pessimistic_shortfall_rappen": value,
+                # H-310c: der Snapshot friert den Fehlbetrag der gezeigten
+                # Auswertung ein (``shortfall_p25_rappen`` + Quelle).
+                row = {**row, "pessimistic_shortfall_rappen": value, "shortfall_p25_rappen": value,
+                       "shortfall_source": row.get("success_probability_source") or "simulation",
                        "evaluation_status": "evaluated" if value is not None else "not_evaluated",
                        "not_evaluated_reason": None if value is not None else "due_after_path_end"}
             out.append(row)
@@ -303,7 +309,9 @@ def _assert_parity(ch: dict, expected: dict[str, int | None]):
             if value is None:
                 assert cell == "nicht bewertet", cell
             else:
-                assert abs(int(cell.split()[-1]) - value / 100) <= 1, cell
+                assert abs(int(cell.split()[1]) - value / 100) <= 1, cell
+                # H-310c (7.1): Zahlungsstrom = Summe aller fehlenden Zahlungen.
+                assert cell.endswith("(Summe)") == (label == "Pension"), cell
     for text in (ch["advisory_pdf"], ch["strategy_pdf"]):
         flat = " ".join(text.split())
         i = flat.find("Differenz zwischen Zielbetrag")
