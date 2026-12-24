@@ -141,10 +141,14 @@ def test_hhi_is_conservative_with_unassigned_as_one_block(session_factory):
         assigned = (dc.get("concentration_hhi_zugeordnet") or {}).get(dim)
         coverage = (dc.get("concentration_hhi_abdeckung_bps") or {}).get(dim)
         assert coverage is not None and 0 <= coverage <= 10000
+        # Eigenes Orakel: HHI ueber das ganze Depot, «nicht zugeordnet» als EIN Block.
+        exposure = dc[f"{dim}_exposure_bps"]
+        oracle = round(sum((v / 10000) ** 2 for v in exposure.values()) * 10000) if coverage else 0
+        assert abs(hhi - oracle) <= 1, (dim, hhi, oracle)
         if assigned is not None and coverage < 10000:
-            # «nicht zugeordnet» als ein Block: nie kleiner als das Mass ueber
-            # den zugeordneten Teil allein (renormiert).
             assert hhi >= round(assigned * (coverage / 10000) ** 2) - 1
+    # Depot A hat Titel ohne Laenderdaten: der Block zaehlt mit.
+    assert dc["concentration_hhi_abdeckung_bps"]["country"] < 10000
 
 
 def test_coverage_below_80_percent_suppresses_weight_statements():
