@@ -49,6 +49,7 @@ from models.users import User
 from models.allocation import OptimizerPolicy
 from models.wealth import Cashflow, WealthInflow, WealthPosition
 from services.fx_basis import FxBasisError, compute_wealth_totals, load_fx_basis, strict_model_fx_source
+from services.product_exposures import UNASSIGNED_EXPOSURE_KEY  # H-306 AUD-DC-01
 from services.portfolio_engine_mc_simulation import _simulation_horizon_derivation  # K-41
 # A-7 Auflage (Codex H-291, #1050): Bewertungsbasis eines Ausgabenziels mit
 # Bezug Gesamtvermoegen -- dieselbe Regel wie die Zielzeile der Simulation.
@@ -431,6 +432,7 @@ def _apply_projection_gate_to_depot_check(
         "soll_country_exposure_bps", "soll_sector_exposure_bps",
         "soll_currency_exposure_bps", "country_exposure_drift_bps",
         "sector_exposure_drift_bps", "currency_exposure_drift_bps",
+        "soll_equity_sector_exposure_bps",
     ):
         if key in gated:
             gated[key] = {}
@@ -690,10 +692,18 @@ def _compute_advisory_report_inner(
     provisional_data_warning = resolve_pdf_provisional_notice(db, mandate)
     # KN4-B / EXT-01: dieselbe Definition und Bestandsquelle wie der Depotcheck.
     ist_basiert_auf_soll = (
-        bool(dc.get("ist_teilweise_abgeleitet") or dc.get("ist_basiert_auf_soll"))
+        bool(dc.get("ist_teilweise_abgeleitet") or dc.get("ist_basiert_auf_soll")
+             # H-306 AUD-DC-09: nicht bewertbarer Titel -> kein IST (wie abgeleitet ausgeblendet)
+             or dc.get("ist_bewertung_status") == "unvollstaendig")
         if "ist_teilweise_abgeleitet" in dc else _current_amounts_missing_for_latest_run(db, mandate)
     )
-    equity_sector_context = _build_equity_sector_context(db, mandate)
+    # H-306 AUD-DC-01: Branchen aus derselben Bewertung wie der Depotcheck
+    # (Fremdaktien inklusive, IST nie aus Zielbetraegen); Altpfad nur ohne Feld.
+    equity_sector_context = ({
+        "ist": dc.get("equity_sector_exposure_bps") or {},
+        "soll": dc.get("soll_equity_sector_exposure_bps") or {},
+        "anteil_aktien_bps": int(dc.get("equity_share_bps") or 0),
+    } if "equity_sector_exposure_bps" in dc else _build_equity_sector_context(db, mandate))
     # Sprint U-P28 PR B: Berater-Overrides werden EINMAL geladen und an die
     # vier betroffenen Sektion-Builder weitergegeben. Leere/fehlende Felder
     # fallen automatisch auf den Auto-Default-Text der jeweiligen Sektion
@@ -773,7 +783,7 @@ def _compute_advisory_report_inner(
         # --- Kostenausweis Ex-ante (FIDLEG Art. 8/9): bisher nur im PDF-Renderer
         # (self-populate). Jetzt auch im Aggregator-Payload, damit ALLE Konsumenten
         # (React-Reporting, API) den Kostenausweis konsistent erhalten.
-        "cost_disclosure": _build_cost_disclosure_section(db, mandate),
+        "cost_disclosure": _build_cost_disclosure_section(db, mandate, turnover_basis=dc.get("umschlagsbasis")),
         # --- Sektion 19 (additiv, U-66): FIDLEG-Suitability-Compliance-Audit
         "suitability_compliance": _build_suitability_compliance(db, mandate),
         # --- Sektion 20 (additiv, U-73+U-74): Engine-Modell-Audit
@@ -2540,7 +2550,9 @@ def _build_risikowaehrungen(
         dc.get("soll_currency_exposure_bps") or {}
     )
     items: list[dict[str, Any]] = []
-    for code in _CURRENCY_DISPLAY_ORDER:
+    display_codes = _CURRENCY_DISPLAY_ORDER + (
+        (UNASSIGNED_EXPOSURE_KEY,) if (ist.get(UNASSIGNED_EXPOSURE_KEY) or soll.get(UNASSIGNED_EXPOSURE_KEY)) else ())
+    for code in display_codes:
         i = int(ist.get(code, 0) or 0)
         s = int(soll.get(code, 0) or 0)
         items.append({
@@ -2570,7 +2582,7 @@ def _build_risikowaehrungen(
         # KN4-B / E2E4-04: ein (teilweise) aus Zielbetraegen abgeleitetes IST wird
         # nie als "IST" gedruckt -- nur SOLL und der Hinweis.
         _hide_derived_ist(items)
-    default_erkl = _DERIVED_IST_NOTE if ist_basiert_auf_soll else _default_erklaerung_waehrungen(items)
+    default_erkl = _hidden_ist_note(dc) if ist_basiert_auf_soll else _default_erklaerung_waehrungen(items)
     erklaerung = _override_or_default(
         getattr(notes, "waehrungen_erklaerung", None) if notes is not None else None,
         default_erkl,
@@ -2592,6 +2604,15 @@ _DERIVED_IST_NOTE = (
     "Der IST-Vergleich ist nicht beurteilbar: Der Bestand je Titel der Empfehlung "
     "ist nicht vollständig erfasst."
 )
+
+
+def _hidden_ist_note(dc: dict[str, Any]) -> str:
+    """H-306 AUD-DC-09: ausgeblendetes IST hat zwei Gruende -- (teilweise) aus
+    Zielbetraegen abgeleitet (_DERIVED_IST_NOTE) oder ein erfasstes Depot mit
+    nicht bewertbaren Titeln (eigener Hinweis des Depotchecks mit Teilbestand)."""
+    if dc.get("ist_bewertung_status") == "unvollstaendig" and dc.get("ist_bewertung_hinweis"):
+        return str(dc["ist_bewertung_hinweis"])
+    return _DERIVED_IST_NOTE
 
 
 def _hide_derived_ist(items: list[dict[str, Any]]) -> None:
@@ -2651,7 +2672,9 @@ def _build_branchen(
             "soll_bps": s,
             "drift_bps": i - s,
         })
-    # Restliche, nicht-GICS-Sektoren in einer Sammel-Kategorie
+    # Restliche, nicht-GICS-Sektoren in einer Sammel-Kategorie; H-306
+    # AUD-DC-01: «nicht zugeordnet» (ohne Sektordaten) bleibt eine eigene Zeile.
+    covered_keys.add(UNASSIGNED_EXPOSURE_KEY)
     other_ist = sum(
         int(v or 0) for k, v in ist_raw.items() if k not in covered_keys
     )
@@ -2664,6 +2687,15 @@ def _build_branchen(
             "ist_bps": other_ist,
             "soll_bps": other_soll,
             "drift_bps": other_ist - other_soll,
+        })
+    open_ist = int(ist_raw.get(UNASSIGNED_EXPOSURE_KEY, 0) or 0)
+    open_soll = int(soll_raw.get(UNASSIGNED_EXPOSURE_KEY, 0) or 0)
+    if open_ist > 0 or open_soll > 0:
+        items.append({
+            "label": UNASSIGNED_EXPOSURE_KEY,
+            "ist_bps": open_ist,
+            "soll_bps": open_soll,
+            "drift_bps": open_ist - open_soll,
         })
     if dc.get("target_allocation_stale"):
         # STALE-ALLOCATION-HIDE-TARGETS-001 (CIO-Entscheid, Nachtrag
@@ -2689,7 +2721,7 @@ def _build_branchen(
         # KN4-B / E2E4-04: ein (teilweise) aus Zielbetraegen abgeleitetes IST wird
         # nie als "IST" gedruckt -- nur SOLL und der Hinweis.
         _hide_derived_ist(items)
-    default_analyse = _DERIVED_IST_NOTE if ist_basiert_auf_soll else _default_analyse_branchen(items)
+    default_analyse = _hidden_ist_note(dc) if ist_basiert_auf_soll else _default_analyse_branchen(items)
     analyse = _override_or_default(
         getattr(notes, "branchen_analyse", None) if notes is not None else None,
         default_analyse,
@@ -2720,6 +2752,10 @@ def _aggregate_fx_into_display_buckets(
     for code, value in raw_fx.items():
         amount = int(value or 0)
         if amount <= 0:
+            continue
+        if code == UNASSIGNED_EXPOSURE_KEY:
+            # H-306 AUD-DC-01: ohne Waehrungsangabe -- eigene Zeile, nicht «Andere».
+            out[UNASSIGNED_EXPOSURE_KEY] = out.get(UNASSIGNED_EXPOSURE_KEY, 0) + amount
             continue
         normalized = str(code or "").strip().upper()
         if normalized in {"CHF", "USD", "EUR", "GBP", "JPY"}:
@@ -2791,7 +2827,9 @@ def _default_analyse_branchen(items: list[dict[str, Any]]) -> str:
             "Die Sektor-Struktur kann nicht beurteilt werden, solange "
             "keine Produkt-Sektor-Exposures gepflegt sind."
         )
-    drift_sorted = sorted(items, key=lambda it: -abs(it["drift_bps"]))
+    # H-306 AUD-DC-01: «nicht zugeordnet» ist kein Sektor und keine Abweichung.
+    drift_sorted = sorted((it for it in items if it["label"] != UNASSIGNED_EXPOSURE_KEY),
+                          key=lambda it: -abs(it["drift_bps"])) or [{"label": "", "drift_bps": 0}]
     top = drift_sorted[0]
     if abs(top["drift_bps"]) < 500:
         return (
@@ -4406,7 +4444,9 @@ def _safe_int(value: Any, default: int = 0) -> int:
 # Sprint U-66 (2026-06-03): FIDLEG-Suitability-Compliance-Audit-Wrapper.
 # ---------------------------------------------------------------------------
 
-def _build_cost_disclosure_section(db: Session, mandate: Mandate) -> dict[str, Any]:
+def _build_cost_disclosure_section(
+    db: Session, mandate: Mandate, *, turnover_basis: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Wrapper um services/cost_disclosure.build_cost_disclosure (FIDLEG Art. 8/9
     Kostenausweis Ex-ante) fuer den Advisory-Report-Aggregator. Der Service selbst
     liefert bei fehlender Empfehlung bereits ein 'pending'-Payload; hier zusaetzlich
@@ -4416,8 +4456,10 @@ def _build_cost_disclosure_section(db: Session, mandate: Mandate) -> dict[str, A
         # COST-RUN-RESOLVER-001: aktuelle TA aus dem Aggregator-Cache, damit
         # der Kostenausweis keine eigene TA-Abfrage braucht (N+1-Guard).
         current_ta = _cached_current_ta(db, mandate)
+        # H-306 AUD-DC-05: Umschlagsbasis aus der Depotcheck-Bewertung dieses Berichts.
         return build_cost_disclosure(
-            db, mandate, target_allocation_id=getattr(current_ta, "id", None)
+            db, mandate, target_allocation_id=getattr(current_ta, "id", None),
+            turnover_basis=turnover_basis,
         )
     except Exception:  # noqa: BLE001
         return {

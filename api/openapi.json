@@ -9663,6 +9663,16 @@
           "totals": {
             "$ref": "#/components/schemas/CostTotals"
           },
+          "transaction_cost_basis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TransactionCostBasisResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "vat": {
             "anyOf": [
               {
@@ -14546,6 +14556,17 @@
             ],
             "title": "Holding Notes"
           },
+          "holding_origin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holding Origin"
+          },
           "holding_present": {
             "default": false,
             "title": "Holding Present",
@@ -14587,6 +14608,17 @@
               }
             ],
             "title": "Implied Units Milli"
+          },
+          "isin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Isin"
           },
           "latest_price_date": {
             "anyOf": [
@@ -14644,8 +14676,15 @@
             "title": "Price Is Fresh"
           },
           "product_id": {
-            "title": "Product Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Id"
           },
           "product_name": {
             "title": "Product Name",
@@ -14738,7 +14777,6 @@
         },
         "required": [
           "id",
-          "product_id",
           "product_name",
           "asset_class",
           "target_weight_bps",
@@ -14787,6 +14825,21 @@
             },
             "title": "Bucket Drifts",
             "type": "array"
+          },
+          "external_positions_count": {
+            "default": 0,
+            "title": "External Positions Count",
+            "type": "integer"
+          },
+          "external_total_value_rappen": {
+            "default": 0,
+            "title": "External Total Value Rappen",
+            "type": "integer"
+          },
+          "external_unvalued_count": {
+            "default": 0,
+            "title": "External Unvalued Count",
+            "type": "integer"
           },
           "holding_positions_count": {
             "default": 0,
@@ -31818,6 +31871,73 @@
           "user"
         ],
         "title": "TokenResponse",
+        "type": "object"
+      },
+      "TransactionCostBasisResponse": {
+        "description": "H-306 AUD-DC-05: Herkunft der Transaktionskosten-Basis.",
+        "properties": {
+          "gehandeltes_volumen_rappen": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gehandeltes Volumen Rappen"
+          },
+          "nicht_bewertet": {
+            "default": false,
+            "description": "True: mindestens ein Titel ohne Bewertung (konservativ volles Zielvolumen) bzw. kein Bestand bewertet.",
+            "title": "Nicht Bewertet",
+            "type": "boolean"
+          },
+          "quelle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "'depotcheck_bewertung' oder 'depot_snapshot'.",
+            "title": "Quelle"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "'turnover_basis_not_valued', wenn kein bewerteter Bestand übergeben wurde.",
+            "title": "Reason Code"
+          },
+          "status": {
+            "description": "'bewerteter_bestand' (Umschlag gegen das bewertete Depot) oder 'zielbetraege_geschaetzt'.",
+            "title": "Status",
+            "type": "string"
+          },
+          "stichtag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stichtag"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "TransactionCostBasisResponse",
         "type": "object"
       },
       "UserCompromise": {

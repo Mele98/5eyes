@@ -1433,7 +1433,7 @@ from services.portfolio_engine_payload import (  # noqa: F401,E402
     _goal_weight,
     _implementation_steps,
     ZERO_STRATEGY_BASE_WARNING,
-    resolve_investable_wealth_rappen,
+    resolve_investable_wealth_rappen, advisory_external_depots,
     _inflate_real_goal_target_rappen,
     _items_with_known_ter,
     _merge_goal_analysis_with_monte_carlo,
@@ -6092,7 +6092,7 @@ def build_target_payload_from_allocation(
             run=current_run,
             advisory_wealth_rappen=investable_advisory_wealth_rappen,
             fx_source=fx_source,
-            target_currency=target_currency,
+            target_currency=target_currency, external_depots=advisory_external_depots(db, mandate),
         )
     current_preferences_json = json.dumps(prefs, sort_keys=True, default=str)
     drift_warnings = _strategy_drift_warnings(
@@ -6436,7 +6436,7 @@ def build_recommendation_payload_from_run(
             advisory_wealth_rappen=investable_advisory_wealth_rappen,
             positions=positions,
             fx_source=_brpfr_fx_source,
-            target_currency=_brpfr_target_currency,
+            target_currency=_brpfr_target_currency, external_depots=advisory_external_depots(db, mandate),
         )
     live_positions_by_id = {
         item["id"]: item for item in ((live_rebalancing or {}).get("position_drifts") or [])
@@ -7021,7 +7021,7 @@ def generate_recommendation_run(
         run=run,
         advisory_wealth_rappen=investable_advisory_wealth_rappen,
         fx_source=_run_fx_source,
-        target_currency=_run_target_currency,
+        target_currency=_run_target_currency, external_depots=advisory_external_depots(db, mandate),
     )
     live_positions_by_id = {
         item["id"]: item for item in ((live_rebalancing or {}).get("position_drifts") or [])

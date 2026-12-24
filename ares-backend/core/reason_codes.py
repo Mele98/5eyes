@@ -563,6 +563,7 @@ class ReasonCode(StrEnum):
     TOTP_SECRET_DECRYPT_FAILED = "totp_secret_decrypt_failed"
     TOTP_SECRET_ENCRYPT_FAILED = "totp_secret_encrypt_failed"
     TOTP_SECRET_TENANT_MISSING = "totp_secret_tenant_missing"
+    TURNOVER_BASIS_NOT_VALUED = "turnover_basis_not_valued"
     USER_ALREADY_COMPROMISED = "USER_ALREADY_COMPROMISED"
     VAT_RATE_REQUIRED = "VAT_RATE_REQUIRED"
     W033_DECLARATION_MISSING = "W033_DECLARATION_MISSING"

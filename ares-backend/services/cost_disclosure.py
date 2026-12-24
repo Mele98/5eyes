@@ -296,13 +296,45 @@ def mandate_currency(mandate: Any, explicit: str | None = None) -> str:
     return code
 
 
+#: H-306 AUD-DC-05: Herkunft der Transaktionskosten-Basis.
+TURNOVER_BASIS_VALUED = "bewerteter_bestand"
+TURNOVER_BASIS_TARGETS = "zielbetraege_geschaetzt"
+REASON_TURNOVER_NOT_VALUED = "turnover_basis_not_valued"
+TURNOVER_NOT_VALUED_TEXT = (
+    "Transaktionskosten auf Basis der Zielbeträge geschätzt – Bestand nicht bewertet. "
+    "Tatsächliche Spreads, Courtagen und Börsenabgaben können abweichen."
+)
+
+
+def _clean_turnover_basis(raw: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """H-306 AUD-DC-05: uebergebene Umschlagsbasis pruefen. Ein Betrag, der
+    keine nicht-negative ganze Zahl ist, ist keine Basis (-> Schaetzung auf
+    den Zielbetraegen), nie eine Null."""
+    if not isinstance(raw, Mapping):
+        return None
+    amount = raw.get("gehandeltes_volumen_rappen")
+    if isinstance(amount, bool) or not isinstance(amount, int) or amount < 0:
+        return None
+    return {
+        "gehandeltes_volumen_rappen": int(amount),
+        "quelle": str(raw.get("quelle") or "") or None,
+        "stichtag": str(raw.get("stichtag") or "")[:10] or None,
+        "nicht_bewertet": bool(raw.get("nicht_bewertet")),
+    }
+
+
 def build_cost_disclosure(
     db: Session,
     mandate: Any,
     *,
     target_allocation_id: Any = _CURRENT_TA_UNSET,
+    turnover_basis: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build a stable ex-ante cost payload for one mandate.
+
+    H-306 AUD-DC-05: ``turnover_basis`` = Umschlagsbasis eines Aufrufers mit
+    Bestandsbewertung (Depotcheck ``umschlagsbasis``). Ein eingefrorener
+    Nachweis (finaler Lauf) bleibt unveraendert -- er traegt seine eigene Basis.
 
     COST-RUN-RESOLVER-001: der Quelllauf ist der Lauf der AKTUELLEN
     TargetAllocation (``resolve_current_recommendation_run``: Final, sonst
@@ -400,7 +432,8 @@ def build_cost_disclosure(
             source_run_status=_opt_str(getattr(best_run, "result_status", None)),
         )
 
-    live = build_cost_disclosure_for_run(db, mandate, best_run, currency=currency)
+    live = build_cost_disclosure_for_run(db, mandate, best_run, currency=currency,
+                                         turnover_basis=turnover_basis)
     if not live.get("data_pending"):
         # Offenlegen, nicht behaupten: ohne Snapshot ist dieser Ausweis eine
         # Momentaufnahme. Fuer Entwuerfe ist das richtig und erwartet; bei
@@ -442,6 +475,7 @@ def build_cost_disclosure_for_run(
     run: Any,
     *,
     currency: str | None = None,
+    turnover_basis: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Kostenausweis fuer EINEN bestimmten Empfehlungslauf.
 
@@ -465,8 +499,7 @@ def build_cost_disclosure_for_run(
     # Funktion hat sich geaendert.
     from models.allocation import OptimizerPolicy, TargetAllocation
     from models.review import (
-        ConflictOfInterestDisclosure, Product, ProductUniverseEntry,
-        RecommendationHolding, RecommendationPosition, RecommendationRun,
+        ConflictOfInterestDisclosure, Product, ProductUniverseEntry, RecommendationPosition,
     )
 
     currency = mandate_currency(mandate, currency)
@@ -481,44 +514,22 @@ def build_cost_disclosure_for_run(
         )
         fee_model = _parse_fee_model(getattr(policy, "fee_model_json", None))
 
-    # PO-17 / N-856-3 / N-856-9: EINE Abfrage (Report-Query-Budget) liefert
-    # die Positionen dieses Laufs UND aller frueheren Laeufe des Mandats (bis
-    # zu diesem), jeweils mit ihren Holdings per Outer Join. Je Position dieses
-    # Laufs zaehlt die juengste Holding (Regel des Live-Rebalancings, geloescht
-    # = kein Bestand); aus den frueheren Laeufen je Produkt die juengste
-    # Holding (Regel von holdings_not_carried_over).
-    run_created_at = str(getattr(latest_run, "created_at", "") or "")
-    joined_rows = (
-        db.query(RecommendationPosition, Product, RecommendationHolding, RecommendationRun.created_at)
-        .join(Product, Product.id == RecommendationPosition.product_id)
-        .join(RecommendationRun, RecommendationRun.id == RecommendationPosition.run_id)
-        .outerjoin(
-            RecommendationHolding,
-            (RecommendationHolding.recommendation_position_id == RecommendationPosition.id)
-            & (RecommendationHolding.run_id == RecommendationPosition.run_id),
-        )
-        .filter(
-            RecommendationRun.mandate_id == mandate.id,
-            (RecommendationPosition.run_id == latest_run.id)
-            | (RecommendationRun.created_at <= run_created_at),
-        )
-        .all()
-    )
+    # Positionen und Produkte dieses Laufs in EINER Abfrage (Report-Query-
+    # Budget). H-306 AUD-DC-05: Bestaende werden hier nicht mehr gelesen -- die
+    # Umschlagsbasis kommt bewertet vom Aufrufer (``turnover_basis``); der
+    # gespeicherte Holding-Marktwert ist keine Bewertung (Stueck x Kurs, FX und
+    # Titel ausserhalb der Empfehlung fehlten darin).
     rows = []
-    latest_holding: dict[str, Any] = {}
-    earlier_holdings: list[tuple[str, Any]] = []
-    for position, product, holding, created_at in joined_rows:
-        if position.run_id != latest_run.id:
-            if holding is not None:
-                earlier_holdings.append((str(created_at or ""), holding))
-            continue
-        if position.id not in latest_holding:
+    seen_positions: set[str] = set()
+    for position, product in (
+        db.query(RecommendationPosition, Product)
+        .join(Product, Product.id == RecommendationPosition.product_id)
+        .filter(RecommendationPosition.run_id == latest_run.id)
+        .all()
+    ):
+        if position.id not in seen_positions:
+            seen_positions.add(position.id)
             rows.append((position, product))
-            latest_holding[position.id] = None
-        if holding is not None:
-            current = latest_holding[position.id]
-            if current is None or str(holding.updated_at or "") > str(current.updated_at or ""):
-                latest_holding[position.id] = holding
     # C-COMP-02: Kosten/Retrozession stammen ausschliesslich aus dem gebundenen
     # Evidenzsatz des Laufs, nie aus mutierbaren Produkt- oder Universumsfeldern.
     # Kein gueltiger Satz -> unbekannt (None), nie 0. "Nicht anwendbar" ist ein
@@ -532,37 +543,8 @@ def build_cost_disclosure_for_run(
         status, rate = product_evidence.bound_term(terms, product_id, kind)
         return 0 if status == product_evidence.NOT_APPLICABLE else rate
 
-    holding_values: dict[str, int | None] = {
-        position_id: (int(h.market_value_rappen) if h.market_value_rappen is not None else None)
-        for position_id, h in latest_holding.items()
-        if h is not None and h.deleted_at is None
-    }
-    # N-856-3 / N-856-9: Bestaende frueherer Laeufe, deren Produkt dieser
-    # Lauf nicht mehr enthaelt, werden verkauft und gehoeren in den Umschlag
-    # -- unabhaengig davon, ob der Lauf selbst Bestaende traegt (N-856-9).
-    uncarried_holdings: list[dict[str, Any]] = []
-    run_products = {product.id for _, product in rows}
-    latest_by_product: dict[str, Any] = {}
-    for _created, holding in sorted(
-        earlier_holdings, key=lambda item: (item[0], str(item[1].updated_at or "")), reverse=True,
-    ):
-        latest_by_product.setdefault(holding.product_id, holding)
-    for product_id, holding in sorted(latest_by_product.items()):
-        if product_id in run_products or holding.deleted_at is not None:
-            continue
-        if int(holding.units_milli or 0) <= 0 and int(holding.market_value_rappen or 0) <= 0:
-            continue
-        uncarried_holdings.append({
-            "value_rappen": (
-                int(holding.market_value_rappen)
-                if holding.market_value_rappen is not None and int(holding.market_value_rappen) > 0
-                else None
-            ),
-        })
     positions = [
         {
-            "holding_present": position.id in holding_values,
-            "holding_value_rappen": holding_values.get(position.id),
             "amount_rappen": _position_amount_rappen(position),
             "weight_bps": int(getattr(position, "target_weight_bps", 0) or 0),
             "ter_bps": _evidence_rate(product.id, "costs"),
@@ -700,13 +682,13 @@ def build_cost_disclosure_for_run(
                 default=DEFAULT_TRANSACTION_COST_BPS,
             ),
             inducements=inducements,
-            uncarried_holdings=uncarried_holdings,
             product_retrocessions=product_retrocessions,
             source_run_id=str(latest_run.id),
         source_run_status=str(getattr(latest_run, "result_status", "") or ""),
             as_of=str(getattr(latest_run, "created_at", "") or ""),
             currency=currency,
             vat=tenant_vat_setting(db, getattr(mandate, "tenant_id", None)),
+            turnover_basis=turnover_basis,
         )
     except CostDisclosureDomainError as exc:
         return _pending_payload(
@@ -725,15 +707,20 @@ def calculate_cost_disclosure(
     fee_model: Mapping[str, Any] | str | None,
     transaction_cost_bps: int = DEFAULT_TRANSACTION_COST_BPS,
     inducements: Iterable[Mapping[str, Any]] | None = None,
-    uncarried_holdings: Iterable[Mapping[str, Any]] | None = None,
     product_retrocessions: Iterable[Mapping[str, Any]] | None = None,
     source_run_id: str | None = None,
     source_run_status: str | None = None,
     as_of: str | None = None,
     currency: str = "CHF",
     vat: Mapping[str, Any] | None = None,
+    turnover_basis: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Calculate one-time, annual and first-year cost totals.
+
+    H-306 AUD-DC-05: ``turnover_basis`` ist die Umschlagsbasis des Aufrufers
+    mit Bewertung (``gehandeltes_volumen_rappen``, ``quelle``, ``stichtag``,
+    ``nicht_bewertet``); fehlt sie, werden die Transaktionskosten auf den
+    Zielbetraegen geschaetzt (``transaction_cost_basis.reason_code``).
 
     K-25c: ``vat`` ist der MWST-Status der Firma (``{"liable": bool,
     "rate_bps": int | None}``). Ohne Angabe bzw. nicht steuerpflichtig entsteht
@@ -753,44 +740,17 @@ def calculate_cost_disclosure(
             "amount_rappen": max(0, _safe_int(item.get("amount_rappen"))),
             "weight_bps": max(0, _safe_int(item.get("weight_bps"))),
             "ter_bps": _optional_non_negative_int(item.get("ter_bps")),
-            "holding_present": bool(item.get("holding_present")),
-            "holding_value_rappen": max(0, _safe_int(item.get("holding_value_rappen"))),
         }
         for item in positions
     ]
     invested_amount = sum(item["amount_rappen"] for item in clean_positions)
-    # PO-17 (Audit 2026-11): Transaktionskosten fallen auf das GEHANDELTE
-    # Volumen an. Ist fuer mindestens eine Position ein Bestand erfasst, ist
-    # die Basis der Umschlag sum(|Ziel - Bestand|); ein Bestand ohne Marktwert
-    # zaehlt konservativ als 0 (voller Kauf). Ohne jeden Bestand bleibt es die
-    # Erstumsetzung des ganzen Volumens.
-    holdings_recorded = any(item["holding_present"] for item in clean_positions)
-    traded_amount = (
-        sum(abs(item["amount_rappen"] - item["holding_value_rappen"]) for item in clean_positions)
-        if holdings_recorded
-        else invested_amount
-    )
-    # N-856-3: Verkaeufe nicht uebernommener Bestaende gehoeren zum Umschlag.
-    # Ist ein solcher Bestand ohne Marktwert, ist sein Verkaufsvolumen
-    # unbekannt -> konservativ mindestens das ganze Volumen.
-    uncarried = list(uncarried_holdings or [])
-    uncarried_unvalued = any(item.get("value_rappen") is None for item in uncarried)
-    uncarried_notes: list[str] = []
-    if uncarried:
-        # N-856-9: auch ohne Bestand im Lauf (dann Kauf des ganzen Volumens
-        # plus Verkauf der alten Bestaende).
-        traded_amount += sum(max(0, _safe_int(item.get("value_rappen"))) for item in uncarried)
-        uncarried_notes.append(
-            f"{len(uncarried)} Bestand/Bestaende aus frueheren Laeufen ist/sind nicht in die "
-            "Empfehlung uebernommen; deren Verkauf ist im gehandelten Volumen enthalten."
-        )
-        if uncarried_unvalued:
-            traded_amount = max(traded_amount, invested_amount)
-            uncarried_notes.append(
-                "Mindestens ein nicht uebernommener Bestand ist ohne Marktwert erfasst; "
-                "die Transaktionskosten werden konservativ mindestens auf das ganze "
-                "Produktvolumen gerechnet."
-            )
+    # H-306 AUD-DC-05: die Umschlagsbasis kommt vom Aufrufer, der das Depot
+    # BEWERTET hat (Depotcheck: Stueck x Kurs x FX plus Titel ausserhalb der
+    # Empfehlung). Dieses Modul bewertet keinen Bestand -- frueher las es nur
+    # den gespeicherten Holding-Marktwert und behauptete damit eine
+    # Bestandsbasis, die Stueck x Kurs und Fremdtitel ignorierte. Ohne
+    # uebergebene Basis wird ehrlich auf den Zielbetraegen geschaetzt.
+    basis = _clean_turnover_basis(turnover_basis)
     advisory_wealth = max(0, _safe_int(advisory_wealth_rappen))
     # FIDLEG: ist das echte Beratungsvermögen nicht erfasst, wird als Näherung das
     # investierte Produktvolumen als Gebührenbasis genutzt. Dann darf die Basis NICHT
@@ -920,47 +880,57 @@ def calculate_cost_disclosure(
     transaction_rate = _require_rate_bps(
         transaction_cost_bps, location="transaction_cost_bps"
     )
-    warnings.extend(uncarried_notes if transaction_rate > 0 else [])
-    turnover_mode = holdings_recorded or bool(uncarried)  # N-856-9
-    if turnover_mode and transaction_rate > 0 and traded_amount > 0:
-        items.append(_rate_item(
-            key="initial_transaction_costs",
-            label="Transaktionskosten Umsetzung (Umschlag)",
-            category="Erwerbs-/Transaktionskosten",
-            frequency="einmalig",
-            rate_bps=transaction_rate,
-            basis_rappen=traded_amount,
-            basis_label="Gehandeltes Volumen (Käufe und Verkäufe gegenüber erfasstem Bestand)",
-            source="Konservative Ex-ante-Annahme",
-            is_estimate=True,
-        ))
-        warnings.append(
-            "Transaktionskosten sind eine Ex-ante-Schätzung auf das gehandelte "
-            "Volumen (Umschlag gegenüber dem erfassten Bestand); tatsächliche "
-            "Spreads, Courtagen und Börsenabgaben können abweichen."
-        )
-    elif turnover_mode and transaction_rate > 0:
-        warnings.append(
-            "Keine Transaktionskosten ausgewiesen: der erfasste Bestand entspricht "
-            "bereits der Empfehlung (kein Umschlag)."
-        )
-    elif invested_amount > 0 and transaction_rate > 0:
-        items.append(_rate_item(
-            key="initial_transaction_costs",
-            label="Transaktionskosten Erstumsetzung",
-            category="Erwerbs-/Transaktionskosten",
-            frequency="einmalig",
-            rate_bps=transaction_rate,
-            basis_rappen=invested_amount,
-            basis_label="Empfohlenes Produktvolumen",
-            source="Konservative Ex-ante-Annahme",
-            is_estimate=True,
-        ))
-        warnings.append(
-            "Transaktionskosten sind eine Ex-ante-Schätzung für die "
-            "Erstumsetzung des ganzen Produktvolumens (kein Bestand erfasst); "
-            "tatsächliche Spreads, Courtagen und Börsenabgaben können abweichen."
-        )
+    if basis is not None:
+        transaction_cost_basis = {
+            "status": TURNOVER_BASIS_VALUED, "reason_code": None, **basis}
+        traded_amount = basis["gehandeltes_volumen_rappen"]
+        stand = f", Stand {basis['stichtag']}" if basis.get("stichtag") else ""
+        if transaction_rate > 0 and traded_amount > 0:
+            items.append(_rate_item(
+                key="initial_transaction_costs",
+                label="Transaktionskosten Umsetzung (Umschlag)",
+                category="Erwerbs-/Transaktionskosten",
+                frequency="einmalig",
+                rate_bps=transaction_rate,
+                basis_rappen=traded_amount,
+                basis_label=f"Gehandeltes Volumen (Käufe und Verkäufe gegenüber dem bewerteten Depot{stand})",
+                source="Konservative Ex-ante-Annahme",
+                is_estimate=True,
+            ))
+            warnings.append(
+                "Transaktionskosten sind eine Ex-ante-Schätzung auf das gehandelte "
+                f"Volumen (Käufe und Verkäufe gegenüber dem bewerteten Depot{stand}); "
+                "tatsächliche Spreads, Courtagen und Börsenabgaben können abweichen."
+            )
+            if basis["nicht_bewertet"]:
+                warnings.append(
+                    "Nicht jeder Titel des Depots ist bewertet; das gehandelte Volumen "
+                    "ist konservativ mindestens das ganze Zielvolumen."
+                )
+        elif transaction_rate > 0:
+            warnings.append(
+                "Keine Transaktionskosten ausgewiesen: der bewertete Bestand entspricht "
+                "bereits der Empfehlung (kein Umschlag)."
+            )
+    else:
+        transaction_cost_basis = {
+            "status": TURNOVER_BASIS_TARGETS, "reason_code": REASON_TURNOVER_NOT_VALUED,
+            "gehandeltes_volumen_rappen": None, "quelle": None, "stichtag": None,
+            "nicht_bewertet": True,
+        }
+        if invested_amount > 0 and transaction_rate > 0:
+            items.append(_rate_item(
+                key="initial_transaction_costs",
+                label="Transaktionskosten Erstumsetzung",
+                category="Erwerbs-/Transaktionskosten",
+                frequency="einmalig",
+                rate_bps=transaction_rate,
+                basis_rappen=invested_amount,
+                basis_label="Empfohlenes Produktvolumen (Zielbeträge, Bestand nicht bewertet)",
+                source="Konservative Ex-ante-Annahme",
+                is_estimate=True,
+            ))
+            warnings.append(TURNOVER_NOT_VALUED_TEXT)
 
     # 2026-07-27 (Retrozessions-Feature): FIDLEG Art. 25/26 + BGE 132 III 460
     # verlangen Offenlegung von Vergütungen Dritter UNABHAENGIG davon, ob sie
@@ -1152,6 +1122,9 @@ def calculate_cost_disclosure(
         # ohne dieses Feld ist er von einem freigegebenen nicht zu
         # unterscheiden.
         "source_run_status": source_run_status,
+        # H-306 AUD-DC-05: Herkunft der Transaktionskosten-Basis (status,
+        # reason_code, gehandeltes_volumen_rappen, quelle, stichtag, nicht_bewertet).
+        "transaction_cost_basis": transaction_cost_basis,
         # COST-CONTEXT-001b: Defaults. `build_cost_disclosure()` setzt sie
         # je nachdem, ob ein eingefrorener Nachweis vorliegt. Sie stehen
         # HIER, damit jede Payload-Form dieselben Schluessel hat -- ein

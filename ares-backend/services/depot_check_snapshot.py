@@ -120,11 +120,11 @@ def _current_target_allocation_id(db: Session, mandate: Mandate) -> str | None:
     return str(ta.id) if ta is not None else None
 
 
-def _cost_disclosure_or_pending(db: Session, mandate: Mandate) -> dict:
+def _cost_disclosure_or_pending(db: Session, mandate: Mandate, turnover_basis=None) -> dict:
     from services.cost_disclosure import build_cost_disclosure
 
     try:
-        return build_cost_disclosure(db, mandate)
+        return build_cost_disclosure(db, mandate, turnover_basis=turnover_basis)
     except Exception as exc:  # noqa: BLE001 - Depot-Check bleibt verfuegbar, ausgewiesen
         logger.warning("Depotcheck costs unavailable: %s", exc)
         return {"data_pending": True, "note": COST_PENDING_NOTE, "warnings": []}
@@ -143,13 +143,17 @@ def _benchmark_reference(db: Session, mandate: Mandate) -> dict:
     return {"weights_bps": weights, "status": resolution.public()}
 
 
-def capture_depot_check_inputs(db: Session, mandate: Mandate, *, gate=None) -> dict:
+def capture_depot_check_inputs(db: Session, mandate: Mandate, *, gate=None, turnover_basis=None) -> dict:
     """Kosten-, Benchmark- und Stress-Inputs des Depot-Checks (kanonisch).
 
     Dieselbe Funktion liefert die gebundenen Inputs beim Speichern und den
     Live-Stand beim PDF-Abgleich -- die Hashes sind damit direkt vergleichbar.
     Keine eigenen Fachwerte: Kostenausweis, Benchmark-Aufloesung und
     Stress-Replay kommen unveraendert aus ihren Services.
+
+    H-306 AUD-DC-05: ``turnover_basis`` ist die Umschlagsbasis der Bewertung,
+    zu der diese Inputs gehoeren (``result["umschlagsbasis"]``); ohne sie
+    schaetzt der Kostenausweis auf den Zielbetraegen und sagt das.
     """
     from services import backtest_stress
 
@@ -165,7 +169,7 @@ def capture_depot_check_inputs(db: Session, mandate: Mandate, *, gate=None) -> d
         "unavailable_scenarios": list(stress_full.get("unavailable_scenarios") or []),
         "fx_basis": list(stress_full.get("fx_basis") or []),
     }
-    cost = _cost_disclosure_or_pending(db, mandate)
+    cost = _cost_disclosure_or_pending(db, mandate, turnover_basis)
     benchmark = _benchmark_reference(db, mandate)
     inputs = json.loads(_canonical({
         "captured_on": datetime.now(timezone.utc).date().isoformat(),
@@ -250,7 +254,7 @@ def build_depot_check_analysis(
         "recommendation_run_id": str(run.id) if run is not None else None,
         "result": result,
         "result_hash": _sha256(result),
-        "inputs": capture_depot_check_inputs(db, mandate, gate=gate),
+        "inputs": capture_depot_check_inputs(db, mandate, gate=gate, turnover_basis=result.get("umschlagsbasis")),
     }
     analysis_hash = _sha256(body)
     return {**body, "analysis_hash": analysis_hash, "analysis_snapshot_id": f"dca-{analysis_hash[:24]}"}

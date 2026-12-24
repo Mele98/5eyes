@@ -129,7 +129,8 @@ from core import sustainability_preference as _sustainability
 from core.product_evidence import bound_rate_terms, bound_term
 from models.mandates import Mandate
 from models.review import Product, ProductUniverseEntry
-from models.wealth import Goal
+from models.wealth import Goal, WealthPosition
+from core import external_holdings_rule as _external_rule
 from services.calendar_horizon import calendar_years_until
 from services.cashflow_timeline import future_value_with_cashflow_series, normalize_frequency
 from services.goal_success_status import (
@@ -1775,6 +1776,20 @@ ZERO_STRATEGY_BASE_WARNING = (
     "gesamte Beratungsvermögen. Die Produktpositionen zeigen nur die Gewichtung; "
     "es wird nichts investiert (Zielvolumen 0)."
 )
+
+
+def advisory_external_depots(db, mandate) -> list[tuple[str, str]]:
+    """H-306 AUD-DC-15: ``(Id, Fremdtitel-JSON)`` der aktiven Beratungsdepots
+    des Kunden -- das Live-Rebalancing bewertet damit das ganze Depot (wie
+    Depotcheck und Handelsliste, core.external_holdings_rule)."""
+    client_id = getattr(mandate, "client_id", None)
+    if not client_id:
+        return []
+    rows = db.query(WealthPosition).filter(
+        WealthPosition.client_id == client_id, WealthPosition.deleted_at.is_(None),
+        WealthPosition.position_type == "Depot", WealthPosition.external_holdings_json.isnot(None),
+    ).order_by(WealthPosition.id.asc()).all()
+    return [(row.id, row.external_holdings_json) for row in rows if _external_rule.is_advisory_depot(row)]
 
 
 def resolve_investable_wealth_rappen(target_payload: dict, advisory_wealth_rappen: int) -> int:

@@ -407,7 +407,17 @@ GOLDEN_SORTED_TABLES_SHA256 = "1aa3070fdd59b3dbac68f06a07661fa3ada826b6b654cb86f
 # Query-Parameter client_id, mandate_id (eine Horizontquelle mit der Cashflow-
 # Projektion); Feld-Diff 35 hinzugefuegt, 1 geaendert (nur description der Route).
 # Integration 3b nach #1135 @2e922a41 nachgemessen (api/openapi.json und openapi.ts unveraendert).
-GOLDEN_OPENAPI_SHA256 = "1890bf086790515160ab68bd00fd69aff32bb3598e8bfb4144850847d864866c"
+# H-306 AUD-DC-15: LiveRebalancingResponse + external_positions_count/
+# external_total_value_rappen/external_unvalued_count (Default 0),
+# LiveRebalancingPositionResponse + isin/holding_origin (optional) und
+# product_id optional (Fremdtitel ohne Produkt); kein Pfad geaendert (Feld-Diff
+# api/openapi.json: 46 hinzugefuegte, 3 entfernte Zeilen = product_id-Typ und
+# required-Liste; export_openapi.py; TS-Typen per gen-api-types).
+# H-306 AUD-DC-05: CostDisclosureResponse.transaction_cost_basis (optional, neues
+# Modell TransactionCostBasisResponse); kein Feld entfernt, kein Pfad geaendert
+# (Feld-Diff api/openapi.json: 77 hinzugefuegte, 0 entfernte Zeilen).
+# Integration 3c (#1149 auf 3b + #1147/#1150/#1148) nachgemessen.
+GOLDEN_OPENAPI_SHA256 = "27458deda924ad4c1901044cc063abebb2bd0effe0abb03d2c769f209c77cd17"
 
 _PROBE = """
 import hashlib, json

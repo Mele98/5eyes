@@ -129,6 +129,21 @@ def test_init_result_dict_has_all_top_level_keys():
         "fund_characteristics",
         "liquidity_profile",
         "warnings",
+        # H-306 AUD-DC-01: Abdeckung je Dimension, Sektoren der Aktienquote
+        "country_exposure_coverage_bps",
+        "sector_exposure_coverage_bps",
+        "currency_exposure_coverage_bps",
+        "equity_share_bps",
+        "equity_sector_exposure_bps",
+        "soll_equity_sector_exposure_bps",
+        # H-306 AUD-DC-09: Status der IST-Bewertung, bewerteter Teilbestand
+        "ist_bewertung_status",
+        "bewerteter_teilbestand_rappen",
+        # H-306 AUD-DC-03: Vermoegensbasis (eine Definition je Etikett)
+        "vermoegensbasis",
+        # H-306 AUD-DC-05: Umschlagsbasis; AUD-DC-09: Hinweis bei Teilbewertung
+        "umschlagsbasis",
+        "ist_bewertung_hinweis",
     }
     assert expected_keys == set(result.keys())
 
