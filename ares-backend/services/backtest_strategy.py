@@ -37,7 +37,7 @@ from typing import Any, Iterable, Mapping, Sequence
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from datetime import date as Date
+from datetime import date as Date, timedelta
 
 from core.customer_terms import drawdown_label, required_notices
 from core.presentation_rounding import format_bps_as_pct
@@ -55,6 +55,7 @@ from services.backtest_data import (  # noqa: F401
     BUCKET_LABELS_DE,
     BUCKETS,
     CHF,
+    DAILY_MAX_GAP_DAYS,
     FX_YEAR_END_WINDOW_DAYS,
     SEED_ANNUAL_RETURN_SOURCE,
     BacktestBlocked,
@@ -65,7 +66,9 @@ from services.backtest_data import (  # noqa: F401
     currency_note,
     exact_bps,
     FX_SOURCE_PRIORITY_VERSION,
+    PRICE_SOURCE_PRIORITY_VERSION,
     fx_conflict_note,
+    price_source_conflict_note,
     load_annual_return_rows,
     load_annual_returns_matrix,
     load_daily_returns_series,
@@ -305,6 +308,45 @@ def _data_gap_blocked(missing: Sequence[int], first: int, last: int) -> Backtest
         "verketten, die nicht nacheinander stattgefunden haben; er wird nicht gerechnet. Bitte "
         "einen lückenlosen Zeitraum wählen oder die fehlenden Jahresrenditen ergänzen.",
         extra={"missing_years": list(missing), "first_year": first, "last_year": last},
+    )
+
+
+def _daily_gaps(dates: Sequence[Date]) -> list[dict]:
+    """H-310a (b): Schritte der gemeinsamen Tagesachse ueber DAILY_MAX_GAP_DAYS
+    Kalendertage. ``years`` = Kalenderjahre, in denen Tage der Luecke liegen."""
+    out = []
+    for a, b in zip(dates, dates[1:]):
+        days = (b - a).days
+        if days > DAILY_MAX_GAP_DAYS:
+            out.append({"from": a.isoformat(), "to": b.isoformat(), "days": days,
+                        "years": list(range((a + timedelta(days=1)).year, (b - timedelta(days=1)).year + 1))})
+    return out
+
+
+def _gap_years(gaps: Sequence[Mapping[str, Any]]) -> list[int]:
+    return sorted({y for g in gaps for y in g["years"]})
+
+
+def _ch_date(iso: str) -> str:
+    d = Date.fromisoformat(iso)
+    return f"{d.day}.{d.month}.{d.year}"
+
+
+def _daily_data_gap_blocked(gaps: Sequence[Mapping[str, Any]], first: int, last: int) -> BacktestBlocked:
+    """H-310a (b): Luecke in den Tageskursen eines gewaehlten Zeitraums."""
+    missing = _gap_years(gaps)
+    largest = max(gaps, key=lambda g: g["days"])
+    return BacktestBlocked(
+        ReasonCode.BACKTEST_DATA_GAP,
+        f"Im gewählten Zeitraum {first}–{last} fehlen Tageskurse: {len(gaps)} Lücke(n) von mehr als "
+        f"{DAILY_MAX_GAP_DAYS} Kalendertagen ohne gemeinsamen Handelstag aller Anlageklassen (grösste "
+        f"Lücke {largest['days']} Tage, {_ch_date(largest['from'])} bis {_ch_date(largest['to'])}), "
+        f"betroffen {_format_years(missing)}. Ein Backtest über die Lücke hinweg würde eine "
+        "Mehrtagesrendite als Tagesrendite verbuchen; er wird nicht gerechnet. Bitte einen lückenlosen "
+        "Zeitraum wählen oder die fehlenden Tageskurse ergänzen.",
+        extra={"missing_years": missing, "first_year": first, "last_year": last,
+               "gaps": [dict(g) for g in gaps], "max_gap_days": DAILY_MAX_GAP_DAYS,
+               "resolution": "daily"},
     )
 
 
@@ -786,9 +828,9 @@ def _calendar_year_returns(
     return yearly, partial
 
 
-# H-294: hoechstens so viele Kalendertage zwischen zwei Beobachtungen, damit
-# eine Rendite als Tagesrendite gilt (Wochenende plus Feiertage).
-DAILY_MAX_GAP_DAYS = 7
+# H-294: hoechstens DAILY_MAX_GAP_DAYS Kalendertage zwischen zwei Beobachtungen,
+# damit eine Rendite als Tagesrendite gilt (Definition und Begruendung in
+# services.backtest_data; dieselbe Grenze fuer Anker, Luecke und Annualisierung).
 
 
 def _daily_annualization_check(
@@ -1543,6 +1585,43 @@ def _run_strategy_backtest(
                     mandate, outside, warnings=warnings, resolution_used="daily",
                     reference_currency=ref, available_years=daily_years,
                 )
+            # H-310a (b): Luecken der Tagesachse nie still ueberbruecken (wie
+            # AUD-BT-02 im Jahresmodus). Gewaehlter Zeitraum -> typisierte
+            # Ablehnung mit Jahresliste, keine Kennzahlen; ohne Wahl der
+            # juengste lueckenlose Abschnitt, ausdruecklich als Warnung.
+            gaps = _daily_gaps([anchor] + [d for d, _r in daily_series])
+            data_gap: dict | None = None
+            if gaps:
+                if start_year is not None or end_year is not None:
+                    return _blocked_result(
+                        mandate, _daily_data_gap_blocked(gaps, daily_years[0], daily_years[-1]),
+                        warnings=warnings, resolution_used="daily", reference_currency=ref,
+                        available_years=daily_years,
+                    )
+                cut = Date.fromisoformat(gaps[-1]["to"])
+                anchor = cut
+                daily_series = [(d, r) for d, r in daily_series if d > cut]
+                if not daily_series:
+                    return _blocked_result(
+                        mandate, _daily_data_gap_blocked(gaps, daily_years[0], daily_years[-1]),
+                        warnings=warnings, resolution_used="daily", reference_currency=ref,
+                        available_years=daily_years,
+                    )
+                data_gap = {
+                    "reason_code": ReasonCode.BACKTEST_DATA_GAP.value,
+                    "missing_years": _gap_years(gaps),
+                    "gaps": gaps,
+                    "used_from_date": cut.isoformat(),
+                    "used_start_year": daily_series[0][0].year,
+                    "used_end_year": daily_series[-1][0].year,
+                }
+                warnings.append(
+                    f"Lücke in den Tageskursen: {len(gaps)} Lücke(n) von mehr als {DAILY_MAX_GAP_DAYS} "
+                    f"Kalendertagen (betroffen {_format_years(data_gap['missing_years'])}). Der Backtest "
+                    f"beginnt nach der letzten Lücke am {_ch_date(cut.isoformat())}; Kurse vor der Lücke "
+                    "werden nicht mit späteren verkettet."
+                )
+                daily_years = sorted({d.year for d, _r in daily_series})
             # H-306 AUD-BT-05: Satz nur aus einer Liquiditaetsreihe in der Referenzwaehrung.
             rf_status = _risk_free_in_reference_currency(
                 [fx_meta.get("converted", {}).get("liquidity") or ref], ref,
@@ -1606,6 +1685,10 @@ def _run_strategy_backtest(
                 # H-306 AUD-BT-07: Quellenprioritaet und ausgewiesene Widersprueche.
                 "fx_source_priority": FX_SOURCE_PRIORITY_VERSION,
                 "fx_source_conflicts": list(fx_meta.get("fx_source_conflicts") or []),
+                # H-310a (c): eine Kursquelle je Klasse nach fester Prioritaet.
+                "price_source_priority": PRICE_SOURCE_PRIORITY_VERSION,
+                "price_source_conflicts": list(fx_meta.get("price_source_conflicts") or []),
+                "data_gap": data_gap,
                 "series_provenance": dict(fx_meta.get("series_provenance") or {}),
                 "return_currency": ref,
                 "return_basis": None,
@@ -1629,6 +1712,13 @@ def _run_strategy_backtest(
             conflict_note = fx_conflict_note(result["fx_source_conflicts"])
             if conflict_note:
                 warnings.append(conflict_note)
+            price_note = price_source_conflict_note(result["price_source_conflicts"])
+            if price_note:
+                warnings.append(price_note)
+            # H-310a (a): tatsaechlicher Zeitraum (Anker = Basis, letzter Tag).
+            result["period_dates"] = {"anchor_date": anchor.isoformat(),
+                                      "first_return_date": daily_series[0][0].isoformat(),
+                                      "last_date": daily_series[-1][0].isoformat()}
             return _finalize_period(
                 result,
                 full_years=_full_calendar_years_daily(anchor, daily_series[-1][0]),

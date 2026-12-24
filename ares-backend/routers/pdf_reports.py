@@ -3329,6 +3329,10 @@ def _build_depotcheck_performance(
         if benchmark_status.get("status") != "available" and benchmark_status.get("note")
         else []
     )
+    # H-310a (f): kein Pauschal-«except Exception» mehr. Eine typisierte
+    # Ablehnung des Backtests (DomainError bzw. ``blocked``) erscheint mit ihrem
+    # Grund; ein unerwarteter Fehler bleibt ein Fehler (fail-closed) und wird
+    # nicht als «noch nicht verfügbar» verdeckt.
     try:
         data = _build_backtest_data(
             mandate,
@@ -3344,54 +3348,66 @@ def _build_depotcheck_performance(
                 _depotcheck_dated_reference(db, mandate, benchmark_status) if benchmark else None
             ),
         )
-        if projection_gate.is_hidden:
-            return {
-                "data_pending": True,
-                "note": str(projection_gate.advisor_message),
-                "house_matrix_benchmark": benchmark_status,
-                "warnings": benchmark_warnings,
-            }
-        return {
-            "data_pending": False,
-            "start_year": data.start_year,
-            "end_year": data.end_year,
-            "wealth_path_rappen": list(data.soll_wealth_path_rappen or []),
-            "benchmark_wealth_path_rappen": list(
-                data.benchmark_wealth_path_rappen or []
-            ),
-            "metrics": dict(data.soll_metrics or {}),
-            "benchmark_metrics": dict(data.benchmark_metrics or {}),
-            "benchmark_weights_bps": dict(data.benchmark_weights_bps or {}),
-            "house_matrix_benchmark": benchmark_status,
-            "warnings": list(data.warnings or []) + benchmark_warnings,
-            # H-306 (AUD-BT-08/-10/-03): Grundlagen fuer dieselbe Wertbasis,
-            # Kostenbasis und Pflichthinweise wie im Backtest-PDF.
-            "value_basis": data.value_basis,
-            "strategy_fee_bps": int(data.strategy_fee_bps or 0),
-            "benchmark_fee_bps": int(data.benchmark_fee_bps or 0),
-            "fee_basis": data.fee_basis,
-            "fee_components": [dict(c) for c in data.fee_components or ()],
-            "fee_source": data.fee_source,
-            "resolution_used": data.resolution_used,
-            "return_currency": data.return_currency,
-            "converted_currencies": list(data.converted_currencies or ()),
-            "return_basis_series": (
-                [list(x) for x in data.return_basis_series]
-                if data.return_basis_series is not None else None
-            ),
-            "data_source_series": (
-                [list(x) for x in data.data_source_series]
-                if data.data_source_series is not None else None
-            ),
-        }
-    except Exception as exc:  # noqa: BLE001 - PDF must fail soft
-        logger.warning("Depotcheck performance unavailable: %s", exc)
+    except DomainError as exc:
+        return _depotcheck_performance_unavailable(exc.as_detail(), benchmark_status, benchmark_warnings)
+    if projection_gate.is_hidden:
         return {
             "data_pending": True,
-            "note": "Historischer Vergleich ist für diese Strategie noch nicht verfügbar.",
+            "note": str(projection_gate.advisor_message),
             "house_matrix_benchmark": benchmark_status,
             "warnings": benchmark_warnings,
         }
+    if data.blocked:
+        return _depotcheck_performance_unavailable(dict(data.blocked), benchmark_status, benchmark_warnings)
+    return {
+        "data_pending": False,
+        "start_year": data.start_year,
+        "end_year": data.end_year,
+        "wealth_path_rappen": list(data.soll_wealth_path_rappen or []),
+        "benchmark_wealth_path_rappen": list(
+            data.benchmark_wealth_path_rappen or []
+        ),
+        "metrics": dict(data.soll_metrics or {}),
+        "benchmark_metrics": dict(data.benchmark_metrics or {}),
+        "benchmark_weights_bps": dict(data.benchmark_weights_bps or {}),
+        "house_matrix_benchmark": benchmark_status,
+        "warnings": list(data.warnings or []) + benchmark_warnings,
+        # H-306 (AUD-BT-08/-10/-03): Grundlagen fuer dieselbe Wertbasis,
+        # Kostenbasis und Pflichthinweise wie im Backtest-PDF.
+        "value_basis": data.value_basis,
+        "strategy_fee_bps": int(data.strategy_fee_bps or 0),
+        "benchmark_fee_bps": int(data.benchmark_fee_bps or 0),
+        "fee_basis": data.fee_basis,
+        "fee_components": [dict(c) for c in data.fee_components or ()],
+        "fee_source": data.fee_source,
+        "resolution_used": data.resolution_used,
+        "return_currency": data.return_currency,
+        "converted_currencies": list(data.converted_currencies or ()),
+        "return_basis_series": (
+            [list(x) for x in data.return_basis_series]
+            if data.return_basis_series is not None else None
+        ),
+        "data_source_series": (
+            [list(x) for x in data.data_source_series]
+            if data.data_source_series is not None else None
+        ),
+    }
+
+
+def _depotcheck_performance_unavailable(
+    status: dict, benchmark_status: dict, benchmark_warnings: list,
+) -> dict:
+    """H-310a (f): Performancevergleich nicht verfuegbar, mit typisiertem Grund
+    (``unavailable`` traegt reason_code und message der Ablehnung)."""
+    message = str(status.get("message") or "").strip()
+    return {
+        "data_pending": True,
+        "unavailable": dict(status),
+        "note": "Historischer Vergleich nicht verfügbar: " + message if message
+        else "Historischer Vergleich nicht verfügbar.",
+        "house_matrix_benchmark": benchmark_status,
+        "warnings": benchmark_warnings,
+    }
 
 
 def _depotcheck_benchmark_resolution(mandate: Mandate, db: Session):
@@ -3711,6 +3727,7 @@ def _build_backtest_data(
         input_evidence_hash=result.get("input_evidence_hash"),
         input_parameters_hash=result.get("input_parameters_hash"),
         method_version=(result.get("input_evidence") or {}).get("method_version"),
+        blocked=dict(result["blocked"]) if isinstance(result.get("blocked"), dict) else None,
     )
 
 

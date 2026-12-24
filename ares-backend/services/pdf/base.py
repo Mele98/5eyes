@@ -727,6 +727,9 @@ class BacktestData:
     method_version: str | None = None
     template_version: str | None = BACKTEST_TEMPLATE_VERSION
     recalculation_note: str | None = None
+    # H-310a (f): typisierte Ablehnung des Backtests (``blocked`` des Ergebnisses:
+    # reason_code, message, ...); ``None`` = gerechnet.
+    blocked: Mapping[str, object] | None = None
 
 
 @runtime_checkable
