@@ -356,7 +356,10 @@ def _calls(rel: str, func: str, callee: str) -> list[ast.Call]:
         ("services/portfolio_engine.py", "generate_target_allocation", "validate_mandate_model_inputs"),
         ("services/portfolio_engine.py", "generate_target_allocation", "_run_stochastic_optimizer_pass"),
         ("services/portfolio_engine.py", "generate_target_allocation", "_expected_death_year_offset_from_mandate"),
-        ("services/portfolio_engine.py", "generate_recommendation_run", "_filter_products_by_universe"),
+        # H-212 C-H212-958-02: der Lauf nutzt den gemeinsamen Resolver, der den
+        # RunContext an _filter_products_by_universe weiterreicht (Zeile darunter).
+        ("services/portfolio_engine.py", "generate_recommendation_run", "resolve_product_pool"),
+        ("services/portfolio_engine_payload.py", "resolve_product_pool", "_filter_products_by_universe"),
         ("services/portfolio_engine_optimizer_integration.py", "_run_stochastic_optimizer_pass",
          "mortality_solver_kwargs_from_mandate"),
         ("services/portfolio_engine_payload.py", "_expected_death_year_offset_from_mandate",
@@ -465,6 +468,7 @@ def _recommendation_run_until_target(monkeypatch, *, mandate, frozen_code):
 
     monkeypatch.setattr(pe, "build_run_context", fake_build)
     monkeypatch.setattr(pe, "ensure_default_products", record_products)
+    monkeypatch.setattr(pe, "firm_has_own_product_universe", lambda *_a: False)  # H285-14: Lauf ohne DB
     monkeypatch.setattr(pe, "ensure_hedged_product_variants", lambda _db: None)
     monkeypatch.setattr(pe, "ensure_runtime_reference_data", record_reference)
     monkeypatch.setattr(pe, "_resolve_jurisdiction_context", lambda *_a: None)

@@ -5,6 +5,7 @@ zwei Linien (SOLL + optional Benchmark). Inline-SVG-freier Ansatz, der
 identisch funktioniert wie das Frontend-SVG aber als ReportLab-Drawing.
 """
 from __future__ import annotations
+from core.presentation_rounding import format_amount_minor, format_minor_number
 
 from typing import Sequence
 
@@ -19,15 +20,20 @@ from services.pdf.styles import (
     FONT_BOLD,
     FONT_DEFAULT,
     PAGE_SIZE,
+    nice_axis_ticks,
 )
 
 SOLL_COLOR = rl_colors.HexColor("#1e4b8f")
 BENCHMARK_COLOR = rl_colors.HexColor("#92400e")
 
 
-def _format_chf(rappen: int) -> str:
-    value = int(rappen) / 100
-    return f"CHF {value:,.0f}".replace(",", "'")
+
+def _format_chf(rappen: int, currency: str, value_basis: str = "amount") -> str:
+    # N-894-10: Achsenbeschriftung in Mandatswaehrung (Dokument reicht ctx.base_currency).
+    # H-306 AUD-BT-08: indexierter Pfad (Start = 100) ohne Waehrungsbetrag.
+    if value_basis == "index":
+        return format_minor_number(int(rappen), decimals=0)
+    return format_amount_minor(int(rappen), currency)
 
 
 def make_wealth_chart(
@@ -38,6 +44,8 @@ def make_wealth_chart(
     height_mm: float = 70.0,
     title: str | None = None,
     primary_label: str = "SOLL-Strategie",
+    currency: str = "CHF",
+    value_basis: str = "amount",
 ) -> Drawing:
     """Wealth-Index-Chart als ReportLab Drawing.
 
@@ -86,14 +94,10 @@ def make_wealth_chart(
     if x_max == x_min:
         x_max = x_min + 1
 
-    # y-Domain mit 5% Padding
-    y_min_raw = min(all_vals)
-    y_max_raw = max(all_vals)
-    y_pad = max(1, int((y_max_raw - y_min_raw) * 0.05))
-    y_min = y_min_raw - y_pad
-    y_max = y_max_raw + y_pad
-    if y_max == y_min:
-        y_max = y_min + 1
+    # y-Domain: runde Teilstriche (1-2-5-Raster, kleinster Schritt 1 Einheit
+    # = 100 Minor), die Achse umschliesst alle Werte inkl. des Startwerts.
+    y_ticks = nice_axis_ticks(min(all_vals), max(all_vals), target=5, min_step=100)
+    y_min, y_max = y_ticks[0], y_ticks[-1]
 
     def x_px(year: float) -> float:
         return margin_left + (float(year) - x_min) / (x_max - x_min) * inner_w
@@ -102,15 +106,13 @@ def make_wealth_chart(
         # 0 = bottom, h = top
         return margin_bottom + (val - y_min) / (y_max - y_min) * inner_h
 
-    # Gridlines (5 horizontal) + y-Labels
-    n_grid = 5
-    for i in range(n_grid + 1):
-        y_val = y_min + (y_max - y_min) * (i / n_grid)
-        y = margin_bottom + (i / n_grid) * inner_h
+    # Gridlines + y-Labels an den runden Teilstrichen
+    for y_val in y_ticks:
+        y = y_px(y_val)
         drawing.add(Line(margin_left, y, W - margin_right, y,
                          strokeColor=COLOR_BORDER, strokeWidth=0.4))
         drawing.add(String(margin_left - 3, y - 2.5,
-                           _format_chf(y_val),
+                           _format_chf(y_val, currency, value_basis),
                            textAnchor="end", fontName=FONT_DEFAULT, fontSize=7,
                            fillColor=COLOR_TEXT_LIGHT))
 
@@ -138,7 +140,7 @@ def make_wealth_chart(
     legend_x = margin_left + 4
     legend_y = H - margin_top + 1 if not title else H - margin_top - 6
     for idx, (_path, color, label) in enumerate(series):
-        yy = legend_y - idx * 5
+        yy = legend_y - idx * 10  # H-306: Zeilenabstand > Schriftgroesse 8 (vorher ueberlappend)
         drawing.add(Line(legend_x, yy, legend_x + 8, yy,
                          strokeColor=color, strokeWidth=1.8))
         drawing.add(String(legend_x + 10, yy - 2,
