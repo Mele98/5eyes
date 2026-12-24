@@ -52,10 +52,12 @@ def _previous_table():
     )
 
 
-def _generate_under_previous_state(s, monkeypatch, *, hash_field: bool, life_expectancy_year=None):
+def _generate_under_previous_state(
+    s, monkeypatch, *, hash_field: bool, life_expectancy_year=None, cutoff_only: bool = False,
+):
     import services.mortality.bfs as bfs
     import services.mortality.horizon as horizon
-    import services.portfolio_engine_mc_simulation as mc
+    import services.portfolio_engine as pe
     from models.allocation import TargetAllocation
     from models.mandates import Mandate
     from models.users import User
@@ -65,8 +67,12 @@ def _generate_under_previous_state(s, monkeypatch, *, hash_field: bool, life_exp
     previous = _previous_table()
     monkeypatch.setattr(bfs, "BFS_PERIOD_TABLE", previous)
     monkeypatch.setattr(horizon, "_BFS_TABLE", previous)
-    if not hash_field:
-        monkeypatch.setattr(mc, "mortality_table_snapshot_fields", lambda mandate: {})
+    if hash_field:
+        # Vorher-Tafel mit eigener Version (der Hash-Beitrag liest sie hier).
+        monkeypatch.setattr(horizon, "BFS_TABLE_VERSION", "BFS-Sterbetafel-vorher.v0")
+    else:
+        # Vorher-Code: kein Tafel-Feld im Snapshot-Hash.
+        monkeypatch.setattr(pe, "mortality_table_snapshot_fields", lambda mandate: {})
     adv = User(
         id="advisor-1", username="advisor", password_hash="h", full_name="Advisor",
         role="advisor", is_active=1,
@@ -81,6 +87,17 @@ def _generate_under_previous_state(s, monkeypatch, *, hash_field: bool, life_exp
     mandate.tax_overrides_json = None
     mandate.tax_estimate_in_cashflow_enabled = 0
     mandate.life_expectancy_year = life_expectancy_year
+    if cutoff_only:
+        # Zielhorizont bis 2110 bestimmt die Serienlaenge; die Tafel wirkt nur
+        # noch ueber den Solver-Cutoff der aktiven Mortalitaets-Simulation.
+        from models.wealth import Goal
+
+        mandate.use_mortality_simulation = 1
+        mandate.client_birth_year = 1976
+        mandate.client_sex = "M"
+        goal = s.query(Goal).filter(Goal.mandate_id == mandate.id, Goal.goal_type == "Verm\u00f6gensziel").one()
+        goal.target_date = "2110-12-31"
+        goal.horizon_years = 84
     s.commit()
     generate_target_allocation(db=s, mandate=mandate, user_id=adv.id, preferences=None)
     s.commit()
@@ -107,9 +124,7 @@ def test_future_table_change_is_caught_by_the_table_field(db_session, monkeypatc
     """Mit Tafel-Feld: ein spaeterer Tafelwechsel (andere Version) macht die
     Empfehlung veraltet, auch wenn das Feld schon im Hash war."""
     from services.allocation_input_staleness import allocation_inputs_stale
-    import services.mortality.horizon as horizon
 
-    monkeypatch.setattr(horizon, "BFS_TABLE_VERSION", "BFS-Sterbetafel-vorher.v0")
     mandate, ta = _generate_under_previous_state(db_session, monkeypatch, hash_field=True)
     assert allocation_inputs_stale(db_session, mandate, ta) is False
     monkeypatch.undo()
@@ -127,3 +142,21 @@ def test_override_mandate_stays_current_after_table_change(db_session, monkeypat
     assert allocation_inputs_stale(db_session, mandate, ta) is False
     monkeypatch.undo()
     assert allocation_inputs_stale(db_session, mandate, ta) is False
+
+
+def test_cutoff_only_change_needs_the_table_field(db_session, monkeypatch):
+    """Ohne Tafel-Feld erkennt der Hash einen Tafelwechsel NICHT, wenn die
+    Serienlaenge von einem Ziel bestimmt ist und die Tafel nur den Solver-
+    Cutoff verschiebt (Luecke der Cashflow-Serie); mit Feld: veraltet."""
+    from services.allocation_input_staleness import allocation_inputs_stale
+    import services.portfolio_engine as pe
+
+    mandate, ta = _generate_under_previous_state(
+        db_session, monkeypatch, hash_field=False, cutoff_only=True,
+    )
+    assert allocation_inputs_stale(db_session, mandate, ta) is False
+    monkeypatch.undo()
+    monkeypatch.setattr(pe, "mortality_table_snapshot_fields", lambda mandate: {})
+    assert allocation_inputs_stale(db_session, mandate, ta) is False  # Luecke ohne Feld
+    monkeypatch.undo()
+    assert allocation_inputs_stale(db_session, mandate, ta) is True
