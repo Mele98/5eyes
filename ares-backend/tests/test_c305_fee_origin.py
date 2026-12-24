@@ -283,7 +283,7 @@ def test_backtest_deducts_fee_plus_vat_like_forecast_and_disclosure(sf, liable, 
     # Erstes Jahr exakt: 100'000 CHF x 1.20 % (x 1.081) = 1'200 CHF (1'297.20 CHF).
     assert path[0] - path[1] == (129_720 if rate else 120_000)
     costs = _costs(res["required_notices"])
-    want = {"included": "(1.20 % zzgl. MWST 8.1 % = 1.30 % p.a.)", "rate_missing": "(1.20 % ohne MWST p.a.)",
+    want = {"included": "(1.20 % p.a. zzgl. MWST 8.1 % = 1.30 % p.a.)", "rate_missing": "(1.20 % p.a. ohne MWST)",
             "not_liable": "(1.20 % p.a.)"}[status]
     assert want in costs, costs
 

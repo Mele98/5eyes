@@ -16,6 +16,7 @@ from reportlab.platypus import KeepTogether, PageBreak, Paragraph, Spacer
 from core.customer_terms import (
     FEE_BASIS_AGREEMENT,
     NOTICE_BENCHMARK_ASSUMED,
+    NOTICE_FEE_DEDUCTION_CONVENTION,
     drawdown_label,
     fee_vat_clause,
     short_reference,
@@ -523,8 +524,8 @@ def _make_fee_comparison_block(data, styles, currency: str) -> list:
     )
     note = Paragraph(
         f'<font name="{FONT_DEFAULT}" size="8" color="#64748b"><i>'
-        f'Geometrischer Kostenabzug pro Jahr nach der Jahresrendite je '
-        f'Anlageklasse. Der Indexvergleich brutto ist nicht direkt investierbar. '
+        f'{_esc(NOTICE_FEE_DEDUCTION_CONVENTION)} '
+        f'Der Indexvergleich brutto ist nicht direkt investierbar. '
         f'{_esc(_fee_deduction_text(data))}</i></font>',
         styles["small_muted"],
     )
@@ -537,8 +538,9 @@ def _fee_deduction_text(data: BacktestData) -> str:
     parts = ", ".join(f"{label} {fee}" for label, fee in _fee_component_labels(data))
     if data.fee_basis == FEE_BASIS_AGREEMENT and parts:
         vat = (data.fee_deduction or {}).get("strategy") or {}
-        parts += fee_vat_clause(vat.get("vat_status"), vat.get("vat_rate_bps"))
-        text = (f"Die Reihe netto zieht die Gebühren gemäss Vereinbarung ab ({parts} p.a.); "
+        # [INT] 3d: Wortstellung wie Prognose («… p.a. ohne MWST»).
+        parts += " p.a." + fee_vat_clause(vat.get("vat_status"), vat.get("vat_rate_bps"))
+        text = (f"Die Reihe netto zieht die Gebühren gemäss Vereinbarung ab ({parts}); "
                 "Produktkosten (TER) der Anlageinstrumente sind nicht abgezogen.")
     else:
         text = "Die Reihe netto zieht die angegebenen Kosten p.a. ab."

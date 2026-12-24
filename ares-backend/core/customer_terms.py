@@ -447,7 +447,7 @@ NOTICE_PAST_PERFORMANCE = (
 )
 NOTICE_GROSS = "Wertentwicklung vor Gebühren (brutto)."
 NOTICE_NET_AGREEMENT = (
-    "Wertentwicklung nach Gebühren gemäss Vereinbarung ({fee} p.a.); "
+    "Wertentwicklung nach Gebühren gemäss Vereinbarung ({fee}); "
     "die Wertentwicklung vor Gebühren steht im Kostenvergleich."
 )
 # Nur App/JSON (Beraterwerkzeug): das Kunden-PDF zeigt ohne Vereinbarung
@@ -455,6 +455,16 @@ NOTICE_NET_AGREEMENT = (
 NOTICE_ASSUMED_COSTS = (
     "Wertentwicklung nach angenommener Gebühr von {fee} p.a. (frei eingegeben, "
     "keine Gebührenvereinbarung; Kunden-PDF: vor Gebühren)."
+)
+# [INT] 3d: Abzugskonvention des Backtests (compound_wealth_path: Faktor
+# (1 + r) x (1 - Satz) je Jahr, bei Tageswerten zeitanteilig, ueber das Jahr
+# gleich) -- anders als die Prognose (core.fee_agreement: Satz auf das
+# Vermoegen zu Jahresbeginn, W x (1 + r - Satz)). Eine Textquelle fuer App,
+# API und PDF.
+NOTICE_FEE_DEDUCTION_CONVENTION = (
+    "Abzug: der Jahressatz auf den Jahresendwert vor Gebühren, d. h. Rendite netto = "
+    "(1 + Rendite brutto) × (1 − Satz) − 1 (bei Tageswerten zeitanteilig); "
+    "die Prognose zieht den Satz vom Vermögen zu Jahresbeginn ab."
 )
 # H-306 AUD-BT-10: genau die abgezogenen Saetze nennen, keine Produktkosten
 # behaupten; die Kostenbasis des Benchmarks steht immer daneben.
@@ -561,11 +571,12 @@ def fee_vat_clause(vat_status: str | None, vat_rate_bps: int | None) -> str:
 
 
 def agreed_fee_label(annual_bps: int, vat_status: str | None, vat_rate_bps: int | None) -> str:
-    """Satz der Vereinbarung wie die Prognose-Kostenbasis (core.fee_agreement):
-    «1.20 %», «1.20 % zzgl. MWST 8.1 % = 1.30 %» oder «1.20 % ohne MWST»."""
-    text = f"{annual_bps / 100:.2f} %" + fee_vat_clause(vat_status, vat_rate_bps)
+    """Satz der Vereinbarung in derselben Form wie die Prognose-Kostenbasis
+    (core.fee_agreement.forecast_cost_basis, [INT] 3d): «1.20 % p.a.»,
+    «1.20 % p.a. zzgl. MWST 8.1 % = 1.30 % p.a.» oder «1.20 % p.a. ohne MWST»."""
+    text = f"{annual_bps / 100:.2f} % p.a." + fee_vat_clause(vat_status, vat_rate_bps)
     if vat_status == FEE_VAT_INCLUDED and vat_rate_bps:
-        text += f" = {annual_bps * (10_000 + vat_rate_bps) / 10_000 / 100:.2f} %"
+        text += f" = {annual_bps * (10_000 + vat_rate_bps) / 10_000 / 100:.2f} % p.a."
     return text
 
 
@@ -684,10 +695,11 @@ def required_notices(
     # C305-01: der Text folgt der Herkunft (``fee_origin``), nicht dem Satz --
     # ein vereinbarter Nullsatz ist «nach Gebühren gemäss Vereinbarung (0.00 %)».
     if is_agreed_origin(fee_origin(fee_basis, fee_source)):
+        fee_text = f"{fee_label} p.a." if fee_label else None
         if fee_label and fee_bps is not None:
-            # MWST wie Prognose/Kostenausweis (Satz x (1 + MWST)).
-            fee_label = agreed_fee_label(int(fee_bps), fee_vat_status, fee_vat_rate_bps)
-        costs = NOTICE_NET_AGREEMENT.format(fee=fee_label) if fee_label else NOTICE_NET_AGREEMENT_ZERO
+            # MWST wie Prognose/Kostenausweis (Satz x (1 + MWST)), gleiche Form.
+            fee_text = agreed_fee_label(int(fee_bps), fee_vat_status, fee_vat_rate_bps)
+        costs = NOTICE_NET_AGREEMENT.format(fee=fee_text) if fee_text else NOTICE_NET_AGREEMENT_ZERO
         if fee_components:
             costs += " " + NOTICE_AGREEMENT_COMPONENTS.format(
                 components=", ".join(f"{label} {fee}" for label, fee in fee_components))
@@ -701,6 +713,8 @@ def required_notices(
     if benchmark_present:
         costs += " " + (NOTICE_BENCHMARK_ASSUMED.format(fee=benchmark_fee_label)
                         if benchmark_fee_label else NOTICE_BENCHMARK_GROSS)
+    if fee_label or (benchmark_present and benchmark_fee_label):
+        costs += " " + NOTICE_FEE_DEDUCTION_CONVENTION
     if return_currency and str(return_currency).upper() == ccy:
         currency_text = (
             NOTICE_CURRENCY_CONVERTED if converted_currencies else NOTICE_CURRENCY_NATIVE
