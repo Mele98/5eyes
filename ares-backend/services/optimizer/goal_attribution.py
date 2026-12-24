@@ -337,7 +337,10 @@ def publish_goal_achievability(
         if not outside_horizon and goal.target_kind != "maximize" and n_paths:
             distribution = _failure_event_distribution(
                 success=success,
-                funding_paths=funding_paths,
+                # A-11: Insolvenz-Ursache auf dem investierten Scope-Pfad
+                # (ohne Reservekonto); nur bei Vermoegenszielen ein anderer
+                # Pfad als ``funding_paths``.
+                funding_paths=scoped.funding_paths(goal),
                 last_column=last_column,
                 own_event_id=_own_event_id(goal),
                 weights_arr=weights_arr,
@@ -370,7 +373,8 @@ def publish_goal_achievability(
             continue
         joint_successes.append(
             _goal_probability_core(
-                wealth_paths, goal, initial_value_rappen,
+                # A-11: Vermoegensziel inkl. Reservekonto, sonst ``wealth_paths``.
+                scoped.plan_paths(goal), goal, initial_value_rappen,
                 annualized_return_bps_per_path=annualized_return_bps_per_path,
             ).astype(np.int8)
         )
