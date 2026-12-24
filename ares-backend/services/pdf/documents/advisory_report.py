@@ -22,7 +22,7 @@ from core.customer_terms import (
     stress_recovery_text,
     READONLY_VIEW_MODE, customer_term, decision_footer_label, is_final_document, normalize_mode, short_reference,
 )
-from core.fee_agreement import FORECAST_FEE_SCOPE_NOTE, STRESS_FEE_SCOPE_NOTE
+from core.fee_agreement import FORECAST_FEE_SCOPE_NOTE, STRESS_FEE_SCOPE_NOTE, TER_NOT_BOUND_LABEL, TER_NOT_BOUND_REASON
 from core.goal_metric_contract import GOAL_STATUS_LEGACY, goal_status_display, goal_status_fields
 import logging
 import time
@@ -3053,6 +3053,14 @@ def _ab_metrics_table(policy_a: dict, policy_b: dict, styles: dict) -> Table:
         ),
     ]
     for label, key, fmt, delta_fmt in metric_rows:
+        if key == "expected_ter_bps" and (policy_a.get(key) is None or policy_b.get(key) is None):
+            # R-00c: ohne Produktbindung keine TER -- Zeile mit Grund, nie 0.
+            reason = str(policy_a.get("ter_reason") or policy_b.get("ter_reason") or TER_NOT_BOUND_REASON)
+            rows.append([Paragraph(_escape(label), styles["caption"])] + [
+                Paragraph(_escape(text), styles["caption_mono"])
+                for text in (TER_NOT_BOUND_LABEL, TER_NOT_BOUND_LABEL, reason)
+            ])
+            continue
         a = int(policy_a.get(key) or 0)
         b = int(policy_b.get(key) or 0)
         rows.append([

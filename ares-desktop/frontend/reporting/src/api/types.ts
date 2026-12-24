@@ -841,7 +841,8 @@ export interface AbPolicySummary {
   weights_bps?: Record<string, number>;
   expected_return_bps?: number;
   expected_volatility_bps?: number;
-  expected_ter_bps?: number;
+  /** R-00c: null = keine Produktauswahl gebunden (nie 0 als Ersatz). */
+  expected_ter_bps?: number | null;
   sharpe_ratio_x100?: number;
 }
 

@@ -55,6 +55,18 @@ function forecastFeeScopeNote(result){
   return (basis&&typeof basis.note==='string'&&basis.note)?basis.note:FORECAST_FEE_SCOPE_NOTE;
 }
 
+// R-00c: TER-Zeile des A/B-Vergleichs. Ohne gebundene Produktauswahl liefert der
+// Server expected_ter_bps = null (nie 0 als Ersatz): «nicht gebunden» statt Zahl;
+// sonst der echte Wert. Rueckgabe [A, B, Delta-Text, Delta-bps]. Gleiche Regel
+// wie PDF (pdf/documents/advisory_report._ab_metrics_table) und Reporting-App.
+var TER_NOT_BOUND_LABEL='nicht gebunden';
+function abTerCells(a,b,diff){
+  var na=(a&&a.expected_ter_bps==null)||(b&&b.expected_ter_bps==null)||!a||!b;
+  if(na)return [TER_NOT_BOUND_LABEL,TER_NOT_BOUND_LABEL,TER_NOT_BOUND_LABEL,0];
+  var d=(diff&&diff.delta_expected_ter_bps)||0;
+  return [fmtPct(a.expected_ter_bps,2),fmtPct(b.expected_ter_bps,2),fmtSignedPct(d,2),d];
+}
+
 function renderForecastFeeScopeNotes(result){
   FORECAST_FEE_SCOPE_PLACEMENTS.forEach(function(p){
     _feeScopeNoteAfter(p[0],p[1],p[2],p[3]===FORECAST_FEE_SCOPE_NOTE?forecastFeeScopeNote(result):p[3]);

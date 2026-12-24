@@ -78,6 +78,10 @@ STRESS_FEE_SCOPE_NOTE = (
     "Stress-Szenarien vor Gebühren: Mandatsgebühren und Produktkosten (TER) "
     "sind nicht abgezogen."
 )
+# R-00c Nachtrag: TER nur bei gebundener Produktauswahl; sonst kein Wert (nie 0
+# als Ersatz), sondern «nicht gebunden» mit Grund (A/B-Vergleich: API, PDF, App).
+TER_NOT_BOUND_LABEL = "nicht gebunden"
+TER_NOT_BOUND_REASON = "keine Produktauswahl gebunden"
 FEE_SCOPE_NOTE = (
     "Mandats- und Beratungsgebühren sind nicht abgezogen; die Werte sind kein "
     "Ergebnis nach Abzug aller Kosten."
@@ -436,6 +440,8 @@ __all__ = [
     "FEE_SCOPE_NOTE",
     "FORECAST_COST_BASIS_VERSION",
     "STRESS_FEE_SCOPE_NOTE",
+    "TER_NOT_BOUND_LABEL",
+    "TER_NOT_BOUND_REASON",
     "FORECAST_VAT_INCLUDED",
     "FORECAST_VAT_NOT_LIABLE",
     "FORECAST_VAT_RATE_MISSING",

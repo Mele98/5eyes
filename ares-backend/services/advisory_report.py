@@ -4041,7 +4041,9 @@ def _ab_policy_summary(view: Mapping[str, Any]) -> dict[str, Any]:
         "weights_bps": dict(view.get("weights_bps") or {}),
         "expected_return_bps": int(view.get("expected_return_bps") or 0),
         "expected_volatility_bps": int(view.get("expected_volatility_bps") or 0),
-        "expected_ter_bps": int(view.get("expected_ter_bps") or 0),
+        # R-00c: fehlende TER bleibt None (nie 0 als Ersatz), Grund mitgeben.
+        "expected_ter_bps": None if view.get("expected_ter_bps") is None else int(view["expected_ter_bps"]),
+        **({"ter_reason": str(view["ter_reason"])} if view.get("ter_reason") else {}),
         "sharpe_ratio_x100": int(view.get("sharpe_ratio_x100") or 0),
     }
 

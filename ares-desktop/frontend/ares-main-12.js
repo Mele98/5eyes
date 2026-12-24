@@ -3570,11 +3570,8 @@ function abRenderRiskMetrics(a, b, diff){
   var dShText = (dSh>0&&fmtSharpe(dSh/100)!=='0.00'?'+':'') + fmtSharpe(dSh/100);
   var dShColor = dSh>0 ? 'var(--pos)' : (dSh<0 ? 'var(--neg)' : 'var(--n5)');
 
-  var ter_a = fmtPct((a.expected_ter_bps||0),2) ;
-  var ter_b = fmtPct((b.expected_ter_bps||0),2) ;
-  var dTer = (diff.delta_expected_ter_bps||0);
-  var dTerText = fmtSignedPct(dTer, 2);
-  // Niedrigere TER = positiv
+  // R-00c: TER nur bei Produktbindung (goal-analysis-integrity.js abTerCells)
+  var T=abTerCells(a,b,diff), ter_a=T[0], ter_b=T[1], dTerText=T[2], dTer=T[3];
   var dTerColor = dTer<0 ? 'var(--pos)' : (dTer>0 ? 'var(--neg)' : 'var(--n5)');
 
   el.innerHTML = '<div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:8px">'
