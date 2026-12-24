@@ -13,7 +13,8 @@ Vertraege:
 2. Anzeige «auto» (GET /clients/{id}/cashflow-projection ohne horizon_years)
    und Engine (life_expectancy_year_from_mandate) liefern dasselbe Jahr --
    auch bei aktiver Mortalitaets-Simulation (80-%-Quantil).
-3. Paar: die laenger lebende Person.
+3. Paar: Median des letzten Ueberlebenden (Codex-Auflage #1135; vorher das
+   Maximum der beiden Einzelmediane).
 4. Untergrenze: mindestens 1 Jahr Restlaufzeit, auch jenseits des Tafelendes.
 5. Keine Tafel anwendbar -> typisierter Grund, kein still angenommenes +83/85.
 6. Browser: keine eigene Formel; der Mandatshorizont-Vorschlag kommt vom
@@ -99,7 +100,9 @@ def test_bfs_conditional_year_by_age(dob, salutation, expected):
         assert life_expectancy_year_for(client=_client(date_of_birth=dob, salutation=salutation)) == expected
 
 
-def test_couple_uses_longer_living_person():
+def test_couple_uses_last_survivor_median():
+    """Codex-Auflage #1135: Mann 66 (Median 2046), Frau 71 (Median 2044).
+    Letzter Ueberlebender unter Unabhaengigkeit: 2049, nicht max = 2046."""
     client = _client(
         date_of_birth="1960-03-20", salutation="Herr",
         partner_date_of_birth="1955-04-10", partner_salutation="Frau",
@@ -107,7 +110,8 @@ def test_couple_uses_longer_living_person():
     with bound_valuation_date(date(2026, 1, 1)):
         man = life_expectancy_year_for(client=_client(date_of_birth="1960-03-20", salutation="Herr"))
         woman = life_expectancy_year_for(client=_client(date_of_birth="1955-04-10", salutation="Frau"))
-        assert life_expectancy_year_for(client=client) == max(man, woman) == 2046
+        assert (man, woman) == (2046, 2044)
+        assert life_expectancy_year_for(client=client) == 2049 > max(man, woman)
 
 
 def test_floor_at_least_one_year_beyond_table_end():
@@ -273,7 +277,13 @@ def test_versioned_horizon_dataset_names_method_and_longer_quantile():
     assert (single["method"], single["quantile"], single["couple"]) == ("median_longer_living_person", 0.5, False)
     assert single["year"] == 2082 and single["longevity_year_p80"] == 2090
     assert "Periodentafel" in single["text"] and "2090" in single["text"]
-    # Alter 90, Paar: Median der laenger lebenden Person; P80 letzte ueberlebende Person.
-    assert couple["couple"] is True and couple["year"] == 2031
+    # Alter 90, Paar (Codex-Auflage #1135): Median UND P80 des letzten
+    # Ueberlebenden (vorher Median = laenger lebende Person = 2031).
+    assert couple["couple"] is True and couple["year"] == 2033
+    assert couple["method"] == "median_last_survivor" and couple["quantile"] == 0.5
     assert couple["longevity_year_p80"] == 2036
+    assert couple["label"] == "Lebenserwartung Haushalt (letzter Überlebender, Median) Ende 2033"
+    assert "F₁(t)·F₂(t)" in couple["text"] and "Unabhängigkeit" in couple["text"]
+    assert "(80-%-Quantil, letzter Überlebender): Ende 2036" in couple["text"]
+    assert single["label"] == "Ende 2082 (Lebenserwartung BFS-Sterbetafel)"
     assert override["override"] is True and override["year"] == 2095 and override["method"] == "override"

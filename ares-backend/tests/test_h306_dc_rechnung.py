@@ -463,7 +463,10 @@ def test_aud_dc_05_turnover_uses_units_times_price_and_external_sales(session_fa
         expected = _oracle_turnover(s, m, HOLD_A, EXT_A)
         snap, ana = _snapshot_and_analysis(s, m, adv)
         rep = get_advisory_report(m.id, db=s, current_user=adv)
-    assert expected == 182_228_028  # CHF 1'822'280.28 (Audit-Orakel gerundet: 1'822'281)
+    # Codex-Auflage #1135: Foundation-Paar (50/48) Lebensende Median letzter Ueberlebender
+    # 2068 statt 2066 -> laengerer Horizont, andere Zielgewichte. Vorher CHF 1'822'280.28
+    # (Audit-Orakel gerundet: 1'822'281); das Orakel oben rechnet unveraendert.
+    assert expected == 183_336_722  # CHF 1'833'367.22
     cost = ana["inputs"]["cost_disclosure"]
     item = _transaction_item(cost)
     assert item["basis_rappen"] == expected

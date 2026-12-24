@@ -901,6 +901,9 @@ class LifeExpectancyPreviewResponse(BaseModel):
     year: int | None = None
     reason_code: str | None = None
     note: str | None = None
+    # Codex-Auflage #1135: Anzeigezeile des Horizontdatensatzes, bei Paaren
+    # «Lebenserwartung Haushalt (letzter Überlebender, Median) Ende JJJJ».
+    label: str | None = None
 
 
 class CashflowProjectionResponse(BaseModel):

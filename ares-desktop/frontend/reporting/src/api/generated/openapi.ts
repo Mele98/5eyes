@@ -12171,6 +12171,8 @@ export interface components {
          *     noch nicht gespeicherte Stammdaten (Vorschlag Mandatshorizont).
          */
         LifeExpectancyPreviewResponse: {
+            /** Label */
+            label?: string | null;
             /** Note */
             note?: string | null;
             /** Reason Code */
