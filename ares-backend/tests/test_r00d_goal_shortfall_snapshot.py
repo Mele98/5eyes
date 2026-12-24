@@ -220,7 +220,10 @@ def _node_app_cells(rows: list[dict]) -> list[str]:
              "var GOAL_SUCCESS_PROBABILITY_TOOLTIP='t';var goalStatusView=function(){return {tone:'x'};};"
              "var goalAmpelLegendHtml=function(){return '';};var renderForecastFeeScopeNotes=function(){};"
              "var FORECAST_FEE_SCOPE_NOTE='';")
-    script = (stubs + _function_source(integrity, "renderGoalAchievementSollIst") + ";"
+    # [INT] 3c (#1154 x #1152): renderGoalAchievementSollIst ruft seit R-00c
+    # forecastFeeScopeNote (gleiche Datei); echte Quelle mitladen statt Stub.
+    script = (stubs + _function_source(integrity, "forecastFeeScopeNote") + ";"
+              + _function_source(integrity, "renderGoalAchievementSollIst") + ";"
               + "var el={style:{}};var document={getElementById:function(){return el;}};"
               + f"renderGoalAchievementSollIst({{goal_analysis:{json.dumps(rows)},current_goal_analysis:{json.dumps(rows)}}});"
               + "console.log(el.innerHTML);")
