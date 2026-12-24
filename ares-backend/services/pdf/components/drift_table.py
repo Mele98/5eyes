@@ -56,6 +56,8 @@ def make_drift_table(buckets: Mapping[str, Mapping]) -> Table:
             f"{format_bps_as_pct(band_min, decimals=1)} – {format_bps_as_pct(band_max, decimals=1)}"
             if (band_min or band_max or in_band is not None) else "—"
         )
+        if b.get("band_fixed_label"):  # H-306 rest2: Punktband benannt statt «2.6 % – 2.6 %»
+            band_text = f"{b['band_fixed_label']} {format_bps_as_pct(band_min, decimals=1)}"
         drift_color = "#7f1d1d" if abs(drift_bps) > 200 else "#475569"
         drift_text = format_bps_signed_pct(drift_bps, decimals=1)
 

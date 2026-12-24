@@ -1377,7 +1377,7 @@ def _build_risikowaehrungen_flowables(rw: dict, styles: dict) -> list[Any]:
 
 
 def _build_branchen_flowables(br: dict, styles: dict) -> list[Any]:
-    """Sektion 10 — Branchen. Sortiert nach Spec (GICS-Reihenfolge), aber
+    """Sektion 10 — Branchen. Sortiert nach fester Sektor-Reihenfolge, aber
     nur Top-Items + Sammelkategorie 'Übrige'. Analyse-Text aus Aggregator."""
     if br.get("soll_ausgeblendet"):
         # STALE-ALLOCATION-HIDE-TARGETS-001: keine alten SOLL-Exposures.
@@ -1389,8 +1389,8 @@ def _build_branchen_flowables(br: dict, styles: dict) -> list[Any]:
     return _build_bar_chart_section(
         nr=10, kicker="Sektion 10", title="Diversifikation Branchen",
         subtitle=(
-            "Sektoren mit IST/SOLL-Vergleich und Sammelkategorie "
-            "für die übrigen Anlagen."
+            "Wirtschaftssektoren mit IST/SOLL-Vergleich und Sammelkategorie "
+            "«Übrige» für die übrigen Anlagen."
         ),
         items=br.get("items") or [],
         ist_basiert_auf_soll=bool(br.get("ist_basiert_auf_soll")),

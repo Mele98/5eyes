@@ -109,7 +109,9 @@ def _call_generate_endpoint(monkeypatch, exc):
         raise exc
 
     monkeypatch.setattr(allocation_router, "_admit_solver_slot", contextlib.nullcontext)
-    monkeypatch.setattr(allocation_router, "_get_mandate_or_404", lambda *a, **k: SimpleNamespace(id="m"))
+    monkeypatch.setattr(allocation_router, "_get_mandate_or_404", lambda *a, **k: SimpleNamespace(id="m", base_currency="CHF"))
+    # H-306 rest2: der Router laedt die Stress-Kursbasis vor dem Aufruf (hier ohne DB).
+    monkeypatch.setattr(allocation_router, "StressFx", lambda *a, **k: None)
     # E2b/N-888-02: die Untergrenze der Nachhaltigkeitspraeferenz liest die DB;
     # hier ein Fake (keine Erfassung = keine Wirkung), aufgerufen VOR der Engine.
     floor_calls = []

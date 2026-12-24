@@ -322,7 +322,9 @@ def test_exempt_leaves_allowlist_is_explicit_and_versioned(gate):
          "core.person_identity", "core.startup_status",
          # H-301 (H301-04/05): eine Rundungsregel fuer Bucket-Betraege,
          # -Gewichte und Bandpruefung (Review-Entscheid).
-         "core.bucket_apportionment"}
+         "core.bucket_apportionment",
+         # H-306 rest2: ein Stresskatalog fuer Backtest und Optimierer (Review-Entscheid).
+         "core.stress_catalog"}
     )
 
 

@@ -11,7 +11,7 @@ from datetime import date
 from reportlab.lib.units import mm
 from reportlab.platypus import PageBreak, Paragraph, Spacer, Table, TableStyle
 
-from core.customer_terms import stress_legacy_local_note
+from core.customer_terms import sector_display_map, stress_legacy_local_note
 from core.fee_agreement import FEE_SCOPE_NOTE
 from services.backtest_stress import STRESS_REPLAY_SCOPE_LABEL
 from services.pdf.base import DepotCheckData, PDFContext
@@ -167,7 +167,7 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
         "Sektorquoten zeigen die wirtschaftliche Streuung der Zielstruktur "
         "und helfen, dominante Themen sichtbar zu machen.",
     )
-    flowables.append(make_exposure_bars(data.soll_sector_exposure_bps))
+    flowables.append(make_exposure_bars(sector_display_map(data.soll_sector_exposure_bps)))
     flowables.append(PageBreak())
 
     _start_page(

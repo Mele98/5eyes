@@ -119,6 +119,12 @@ from core.risk_parameter_set import ParameterSetMissing
 from database import new_uuid
 from models.allocation import OptimizerRun
 from services.allocation_messages import classify_messages
+from services.optimizer.stress_scenarios import (  # noqa: F401 -- Re-Export fuer portfolio_engine
+    convert_stress_scenarios,
+    evaluate_stress_set,
+    is_unconverted_stress_line,
+    stored_stress_in_reference_currency,
+)
 from services.risk_matrix import (
     classify_limiting_factor,
     compute_portfolio_risky_fraction_bps,
@@ -428,6 +434,9 @@ def _run_stochastic_optimizer_pass(
     # RESERVE-DOUBLE-COUNT-001 / RESERVE-FUNDING-LEDGER-001: der eine,
     # quellengebundene Ledger der vor dem Solver herausgeloesten Reserve.
     reserve_ledger=None,
+    # H-306 rest2: Kurse des Stresszeitraums (services.backtest_stress.StressFx
+    # des Aufrufers); None = Stress-Auswertung nicht ausgewiesen.
+    stress_fx=None,
 ):
     """Solver in Shadow- oder Stochastic-Modus aufrufen.
 
@@ -611,6 +620,9 @@ def _run_stochastic_optimizer_pass(
         # activation validation, explainability, shadow comparison and an
         # audited House fallback now all share this exact object identity.
         optimizer_context = build_optimizer_context(**context_kwargs)
+        if stress_fx is not None:
+            optimizer_context = replace(
+                optimizer_context, stress_scenario_set=convert_stress_scenarios(stress_fx))
         result = run_solver(
             **context_kwargs,
             optimizer_context=optimizer_context,
@@ -899,19 +911,14 @@ def _synchronize_fallback_optimizer_result(
         )
         stress_evaluations = None
         try:
-            from services.optimizer.stress_scenarios import (
-                evaluate_stress_scenarios,
-                stress_results_to_dict,
-            )
-
-            stress_evaluations = stress_results_to_dict(
-                evaluate_stress_scenarios(
-                    weights=active_array,
-                    initial_wealth_rappen=context.advisory_wealth_rappen,
-                    cashflow_series_rappen=context.cashflow_series_rappen,
-                    liability_path_rappen=context.aggregated_liability_path,
-                    horizon_years=context.horizon_years,
-                )
+            # H-306 rest2: nur in der Referenzwaehrung (Kurse im Context).
+            stress_evaluations = evaluate_stress_set(
+                getattr(context, "stress_scenario_set", None),
+                weights=active_array,
+                initial_wealth_rappen=context.advisory_wealth_rappen,
+                cashflow_series_rappen=context.cashflow_series_rappen,
+                liability_path_rappen=context.aggregated_liability_path,
+                horizon_years=context.horizon_years,
             )
         except Exception:  # noqa: BLE001 - stress is secondary audit detail
             stress_evaluations = None

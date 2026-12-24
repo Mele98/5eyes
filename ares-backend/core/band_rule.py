@@ -62,3 +62,35 @@ def in_band(current_bps, min_bps, max_bps):
     """``True``/``False``; ``None`` = nicht bewertbar (nie stillschweigend "im Band")."""
     status = band_status(current_bps, min_bps, max_bps)
     return None if status == BAND_UNKNOWN else status == BAND_IN
+
+
+# H-306 rest2 Punkt 2: Punktband (min == max > 0). Entsteht fachlich gewollt,
+# wenn die Liquiditaet genau die zwingende Zielreserve ist (Reserve auf dem
+# SAA-Ceiling, auf das investierbare Vermoegen normiert; Beispiel: Hausband
+# 0-2 % des Beratungsvermoegens, Reserve CHF 54'000 = 2.64 % von I). Das Band
+# bleibt eine echte Grenze; der gemessene Depotanteil wird aber auf ganze
+# Basispunkte gerundet und die Zielquote aufgerundet normiert -- eine Abweichung
+# bis zur halben Anzeigestelle (0.05 %) ist Rundung, nicht «ausserhalb».
+FIXED_BAND_ROUNDING_TOLERANCE_BPS = 5
+FIXED_LIQUIDITY_RESERVE_LABEL = "fixe Liquiditätsreserve"
+FIXED_BAND_LABEL = "fix"
+
+
+def is_fixed_band(min_bps, max_bps) -> bool:
+    """``True`` fuer ein Punktband min == max > 0 (fixe Quote)."""
+    low, high = _as_int(min_bps), _as_int(max_bps)
+    return low is not None and high is not None and low == high and low > 0
+
+
+def in_band_measured(current_bps, min_bps, max_bps):
+    """``in_band`` fuer einen gemessenen Bestand: beim Punktband zaehlt eine
+    Rundungsdifferenz bis ``FIXED_BAND_ROUNDING_TOLERANCE_BPS`` als im Band."""
+    current = _as_int(current_bps)
+    if current is not None and is_fixed_band(min_bps, max_bps):
+        return abs(current - int(min_bps)) <= FIXED_BAND_ROUNDING_TOLERANCE_BPS
+    return in_band(current_bps, min_bps, max_bps)
+
+
+def fixed_band_label(bucket: str) -> str:
+    """Anzeigewort eines Punktbands (Liquiditaet: «fixe Liquiditätsreserve»)."""
+    return FIXED_LIQUIDITY_RESERVE_LABEL if bucket == "liquidity" else FIXED_BAND_LABEL

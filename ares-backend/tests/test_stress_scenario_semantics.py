@@ -52,9 +52,27 @@ ALL_EQUITY = np.array([1.0, 0.0, 0.0, 0.0, 0.0])
 
 NO_CRISIS = {"no_crisis_control": np.ones((3, N_BUCKETS), dtype=np.float64)}
 
+# H-306 rest2 (Zusatzpunkt 6): die frueheren Optimierer-eigenen Pfade sind
+# entfallen (Produktion: der eine Replay-Katalog core.stress_catalog). Die
+# Mechanik-Proben dieser Datei (Padding, flussfreier Index, Baseline) bleiben
+# mit genau diesen Faktoren als TESTEINGABE erhalten -- die Hand-Orakel unten
+# sind darauf gerechnet.
+MECHANICS_PATHS: dict[str, np.ndarray] = {
+    "great_depression_1929": np.array([
+        [0.55, 1.05, 0.85, 0.75, 1.01], [0.75, 1.05, 0.90, 0.90, 1.01],
+        [0.90, 1.03, 1.05, 1.05, 1.01], [1.05, 1.02, 1.08, 1.05, 1.01],
+        [1.10, 1.02, 1.05, 1.05, 1.01]]),
+    "financial_crisis_2008": np.array([
+        [0.62, 1.05, 0.75, 0.70, 1.02], [1.25, 1.05, 0.90, 1.15, 1.02],
+        [1.10, 1.02, 1.00, 1.05, 1.02]]),
+    "covid_inflation_2020_2022": np.array([
+        [0.90, 1.00, 1.00, 0.95, 1.00], [1.20, 1.01, 1.00, 1.10, 1.00],
+        [0.82, 0.85, 0.95, 0.92, 1.00], [1.05, 1.01, 1.02, 1.02, 1.00]]),
+}
+
 
 def _scenarios_with_control() -> dict[str, np.ndarray]:
-    scen = dict(STRESS_SCENARIOS)
+    scen = dict(MECHANICS_PATHS)
     scen.update(NO_CRISIS)
     return scen
 
@@ -105,6 +123,7 @@ def test_mandate_drawdowns_match_flow_free_portfolio_index():
         cashflow_series_rappen=HEAVY_WITHDRAWALS,
         liability_path_rappen=None,
         horizon_years=HORIZON,
+        scenarios=MECHANICS_PATHS,
     )
     expected_pct = {
         "great_depression_1929": 49.0,
@@ -113,7 +132,7 @@ def test_mandate_drawdowns_match_flow_free_portfolio_index():
     }
     for name, pct in expected_pct.items():
         hand_dd, hand_cum = _hand_index_drawdown_bps(
-            MANDATE_WEIGHTS, STRESS_SCENARIOS[name]
+            MANDATE_WEIGHTS, MECHANICS_PATHS[name]
         )
         assert round(hand_dd / 100, 1) == pct  # Befund-Zahl selbst nachgerechnet
         r = results[name]
@@ -144,7 +163,7 @@ def test_no_crisis_control_shows_zero_drawdown_and_zero_impact():
     assert control.crisis_impact_end_wealth_rappen == 0
     assert control.baseline_end_wealth_rappen == control.end_wealth_rappen
     # Jede echte Krise kostet etwas und hat einen Drawdown > 0
-    for name in STRESS_SCENARIOS:
+    for name in MECHANICS_PATHS:
         assert results[name].max_drawdown_bps > 0, name
         assert results[name].crisis_impact_end_wealth_rappen < 0, name
         # Baseline ist szenariounabhaengig (gleiche Flows, gleiches Padding)
@@ -174,6 +193,7 @@ def test_all_equity_2008_by_hand():
         cashflow_series_rappen=flows,
         liability_path_rappen=None,
         horizon_years=horizon,
+        scenarios=MECHANICS_PATHS,
     )["financial_crisis_2008"]
     assert r.max_drawdown_bps == 3800
     assert r.cumulative_return_bps == -1475
@@ -194,6 +214,7 @@ def test_all_equity_1929_by_hand():
         cashflow_series_rappen=[-400_000_00] * 10,
         liability_path_rappen=None,
         horizon_years=10,
+        scenarios=MECHANICS_PATHS,
     )["great_depression_1929"]
     assert abs(r.max_drawdown_bps - 6287.5) <= 1
     assert r.cumulative_return_bps == -5712
@@ -210,6 +231,7 @@ def test_peak_inside_crisis_path_counts():
         cashflow_series_rappen=[0] * 4,
         liability_path_rappen=None,
         horizon_years=4,
+        scenarios=MECHANICS_PATHS,
     )["covid_inflation_2020_2022"]
     assert r.max_drawdown_bps == 1800
 

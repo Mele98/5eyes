@@ -1088,52 +1088,39 @@ function renderStressTable(stressEvals){
   var tbody=document.querySelector('#opt-stress-table tbody');
   if(!block||!tbody){return;}
   tbody.innerHTML='';
-  if(!stressEvals||typeof stressEvals!=='object'){
-    block.style.display='none';
-    return;
-  }
-  var nameMap={
-    great_depression_1929:'Grosse Depression 1929',
-    financial_crisis_2008:'Finanzkrise 2008',
-    covid_inflation_2020_2022:'Covid + Inflation 2020/22'
-  };
-  var keys=Object.keys(stressEvals);
-  if(!keys.length){
-    block.style.display='none';
-    return;
-  }
-  block.style.display='';
-  // STRESS-SEMANTICS-001: Drawdown + kumulierte Rendite sind flussfreie
-  // Portfolio-Kennzahlen; der Vermoegens-Effekt ist die Differenz zum
-  // gleichen Verlauf ohne Krise. Aeltere persistierte Zeilen (ohne die neuen
-  // Felder bzw. mit dem alten, flussbehafteten Drawdown) zeigen "—".
+  var keys=stressEvals&&typeof stressEvals==='object'?Object.keys(stressEvals):[];
+  block.style.display=keys.length?'':'none';
+  // STRESS-SEMANTICS-001 / H-306 rest2: flussfreie Portfolio-Kennzahlen, Effekt vs. Verlauf ohne Krise,
+  // nur in der Referenzwaehrung (ungesichert umgerechnet); sonst Grund statt Zahl.
   function stressNum(v){
     if(v===null||v===undefined||v===''){return null;}
     var n=Number(v);
     return isFinite(n)?n:null;
   }
   function stressSigned(n,txt){return (n>0?'+':(n<0?'\u2212':''))+txt;}
+  var td='<td style="padding:5px 8px;text-align:right;font-family:var(--f-d)">',ccy='';
   keys.forEach(function(name){
     var entry=stressEvals[name]||{};
-    var cumBps=stressNum(entry.cumulative_return_bps);
-    var impactR=stressNum(entry.crisis_impact_end_wealth_rappen);
-    // Ohne cumulative_return_bps stammt max_drawdown_bps aus der alten
-    // (flussbehafteten, bis >100 %) Berechnung -> nicht anzeigen.
-    var ddBps=cumBps===null?null:stressNum(entry.max_drawdown_bps);
-    var rowHighlight=(ddBps!==null&&ddBps>5000)?'background:rgba(220,53,69,0.08);':'';
-    var cumTxt=cumBps===null?'—':stressSigned(cumBps,fmtPct(Math.abs(cumBps),1));
-    var ddTxt=ddBps===null?'—':fmtPct(-Math.abs(ddBps),1);
-    var impactTxt=impactR===null?'—':stressSigned(impactR,AresRounding.formatDecimal(Math.abs(impactR)/100,0,{typography:'screen'}));
-    var label=nameMap[name]||String(name);
+    var label=escapeHtml(entry.label||String(name));  // Katalogname (core.stress_catalog)
     var tr=document.createElement('tr');
-    tr.style.cssText='border-bottom:1px solid var(--b1);'+rowHighlight;
-    tr.innerHTML=''
-      +'<td style="padding:5px 8px">'+escapeHtml(label)+'</td>'
-      +'<td style="padding:5px 8px;text-align:right;font-family:var(--f-d)">'+escapeHtml(cumTxt)+'</td>'
-      +'<td style="padding:5px 8px;text-align:right;font-family:var(--f-d)">'+escapeHtml(ddTxt)+'</td>'
-      +'<td style="padding:5px 8px;text-align:right;font-family:var(--f-d)">'+escapeHtml(impactTxt)+'</td>';
+    tr.style.cssText='border-bottom:1px solid var(--b1);';
+    var cells;
+    if(entry.available!==true||entry.currency_converted!==true){
+      cells='<td colspan="3" style="padding:5px 8px;color:var(--n5)">nicht ausgewiesen: '+escapeHtml(entry.message||'keine Umrechnung in die Referenzw\u00e4hrung')+'</td>';
+    }else{
+      ccy=String(entry.reference_currency||'');
+      var cumBps=stressNum(entry.cumulative_return_bps),impactR=stressNum(entry.crisis_impact_end_wealth_rappen),ddBps=stressNum(entry.max_drawdown_bps);
+      if(ddBps!==null&&ddBps>5000){tr.style.cssText+='background:rgba(220,53,69,0.08);';}
+      var cumTxt=cumBps===null?'—':stressSigned(cumBps,fmtPct(Math.abs(cumBps),1));
+      var ddTxt=ddBps===null?'—':fmtPct(-Math.abs(ddBps),1);
+      var impactTxt=impactR===null?'—':stressSigned(impactR,AresRounding.formatDecimal(Math.abs(impactR)/100,0,{typography:'screen'}));
+      cells=td+escapeHtml(cumTxt)+'</td>'+td+escapeHtml(ddTxt)+'</td>'+td+escapeHtml(impactTxt)+'</td>';
+    }
+    tr.innerHTML='<td style="padding:5px 8px">'+label+'</td>'+cells;
     tbody.appendChild(tr);
   });
+  var head=document.querySelector('#opt-stress-table thead .ccy');
+  if(head&&ccy){head.textContent=ccy+', ungesichert umgerechnet';}
 }
 function renderSensitivitySlidersForResult(result){
   var wrap=document.getElementById('opt-sensitivity-list');

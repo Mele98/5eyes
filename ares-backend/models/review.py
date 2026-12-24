@@ -338,7 +338,7 @@ class Product(Base):
     # Wenn NULL: Engine nutzt Default-Proxy aus sub_asset_class (siehe
     # services/product_exposures.py).
     country_exposure_json = Column(String)   # {"CH": 4500, "US": 3500, "EU": 2000}
-    sector_exposure_json = Column(String)    # GICS: {"Tech": 2500, "Financial": 1500, ...}
+    sector_exposure_json = Column(String)    # Sektoren: {"Tech": 2500, "Financial": 1500, ...}
     currency_exposure_json = Column(String)  # {"CHF": 5000, "USD": 3000, "EUR": 2000}
     duration_years_x10 = Column(Integer)     # Bonds: 50 = 5.0 Jahre Duration
     credit_rating = Column(String)           # 'AAA','AA','A','BBB','BB','B','CCC','NR'

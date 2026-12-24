@@ -2524,6 +2524,8 @@ _OPTIMIZER_OBJECTIVE_MILLI_CAP = 9_000_000_000_000_000_000
 # (Orchestratoren, bleiben hier) rufen diese Namen weiterhin unveraendert
 # auf. Kein externer Nicht-Test-Konsument gefunden (exhaustiv geprueft).
 from services.portfolio_engine_optimizer_integration import (  # noqa: F401,E402
+    is_unconverted_stress_line,
+    stored_stress_in_reference_currency,
     _allocation_comparison_note,
     _assessment_score_x10,
     _build_allocation_method_comparison,
@@ -3074,6 +3076,7 @@ def generate_target_allocation(
     user_id: str,
     preferences: dict | None,
     run_context: RunContext | None = None,
+    stress_fx=None,  # H-306 rest2: Kurse fuer Stress in Referenzwaehrung (Router)
 ) -> dict:
     now = _now()
     # K-3: ein uebergebener RunContext muss zu genau diesem Mandat gehoeren
@@ -3517,6 +3520,7 @@ def generate_target_allocation(
         mandate=mandate,  # Sprint 4 Phase 3: BFS-Mortalitaets-Felder
         run_context=run_context,
         reserve_ledger=reserve_ledger,  # RESERVE-FUNDING-LEDGER-001
+        stress_fx=stress_fx,
     )
     # Strikt: Tilts duerfen nur uebersprungen werden, wenn die Targets
     # tatsaechlich vom Solver ersetzt wurden (also nur im 'stochastic' Modus,
@@ -6111,8 +6115,8 @@ def build_target_payload_from_allocation(
     if raw_stress:
         try:
             parsed = json.loads(raw_stress)
-            if isinstance(parsed, dict):
-                stress_evaluations = parsed
+            if isinstance(parsed, dict):  # H-306 rest2: nie Lokalwerte
+                stress_evaluations = stored_stress_in_reference_currency(parsed)
         except (TypeError, ValueError) as exc:
             logger.warning(
                 "Stored stress_evaluations_json invalid for allocation %s: %s",
@@ -6127,7 +6131,7 @@ def build_target_payload_from_allocation(
             parsed_reasoning = json.loads(raw_reasoning)
             if isinstance(parsed_reasoning, list):
                 for item in parsed_reasoning:
-                    if isinstance(item, str) and item:
+                    if isinstance(item, str) and item and not is_unconverted_stress_line(item):
                         persisted_optimizer_reasoning.append(item)
                     elif isinstance(item, dict):
                         lf = item.get("limiting_factor")

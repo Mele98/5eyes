@@ -24,7 +24,7 @@ from typing import Iterable, Mapping
 from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session
 
-from core.band_rule import in_band as band_in_band
+from core.band_rule import fixed_band_label, in_band_measured, is_fixed_band
 from core import external_holdings_rule as external_rule
 from core.external_holdings_rule import (
     ORIGIN_EXTERNAL,
@@ -35,6 +35,7 @@ from core.external_holdings_rule import (
 )
 from core.holdings_rule import DERIVED_IST_STATUS, ist_fully_derived, ist_partially_derived, select_valuation_runs  # noqa: F401
 from core.reason_codes import DomainError
+from core.customer_terms import sector_label  # H-306 rest2: deutsche Sektornamen
 from models.allocation import TargetAllocation
 from models.mandates import Mandate
 from models.review import Product, RecommendationHolding, RecommendationPosition, RecommendationRun
@@ -987,9 +988,12 @@ def _aggregate_warnings(result: dict) -> None:
                 f"{bucket_info['band_min_bps']/100:.1f}%-"
                 f"{bucket_info['band_max_bps']/100:.1f}%"
             )
+            fixed = bucket_info.get("band_fixed_label")
             result["warnings"].append(
                 f"{bucket_info['label']} ausserhalb Toleranzband: "
-                f"{ist_pct:.1f}% (Band: {band_text})"
+                f"{ist_pct:.1f}% (Band: {band_text})" if not fixed else
+                f"{bucket_info['label']} weicht von der Zielquote ab: "
+                f"{ist_pct:.1f}% ({fixed} {bucket_info['band_min_bps']/100:.1f}%)"
             )
 
     # Drift-Warnings fuer Country/Sector/Currency-Einzelpositionen.
@@ -1037,8 +1041,9 @@ def _aggregate_warnings(result: dict) -> None:
         )
         for key, value in offenders:
             direction = "Überhang" if value > 0 else "Unterhang"
+            shown = sector_label(key) if dimension_label == "Sektor" else key
             result["warnings"].append(
-                f"{dimension_label}-Drift {direction} bei '{key}': "
+                f"{dimension_label}-Drift {direction} bei '{shown}': "
                 f"{value/100:+.1f} Prozentpunkte gegenüber Empfehlung."
             )
 
@@ -1338,7 +1343,7 @@ def compute_depot_check(
             # nur eine fehlende Grenze (None) ist "nicht bewertbar".
             in_band = None if (result.get("ist_basiert_auf_soll") or result.get("ist_teilweise_abgeleitet")
                                or result.get("fremdbestand_nicht_bewertbar")) \
-                else band_in_band(ist_bps, raw_min, raw_max)
+                else in_band_measured(ist_bps, raw_min, raw_max)  # H-306 rest2: Punktband mit Rundung
         result["buckets"][bucket] = {
             "label": BUCKET_LABELS[bucket],
             "ist_bps": ist_bps,
@@ -1348,6 +1353,8 @@ def compute_depot_check(
             "band_min_bps": band_min_bps,
             "band_max_bps": band_max_bps,
             "in_band": in_band,
+            # H-306 rest2: Punktband (z. B. fixe Liquiditaetsreserve) benannt.
+            "band_fixed_label": fixed_band_label(bucket) if ta is not None and is_fixed_band(raw_min, raw_max) else None,
         }
     # STALE-ALLOCATION-HIDE-TARGETS-001 (CIO-Entscheid): ist die Soll-
     # Allokation veraltet (Risikoprofil ODER geaenderte Inputs), werden ihre
@@ -1359,7 +1366,7 @@ def compute_depot_check(
         for bucket_info in result["buckets"].values():
             bucket_info.update(
                 soll_bps=None, drift_bps=None,
-                band_min_bps=None, band_max_bps=None, in_band=None,
+                band_min_bps=None, band_max_bps=None, in_band=None, band_fixed_label=None,
             )
 
     # 5. Aggregierte Country/Sector/Currency-Exposures (IST)
