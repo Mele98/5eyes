@@ -1,0 +1,3126 @@
+{
+ "artifacts": [
+  {
+   "filename": "aiofiles-24.1.0-py3-none-any.whl",
+   "files": [],
+   "name": "aiofiles",
+   "sha256": "b4ec55f4195e3eb5d7abd1bf7e061763e864dd4954231fb8539a0ef8bb8260e5",
+   "target": "linux",
+   "version": "24.1.0"
+  },
+  {
+   "filename": "aiofiles-24.1.0-py3-none-any.whl",
+   "files": [],
+   "name": "aiofiles",
+   "sha256": "b4ec55f4195e3eb5d7abd1bf7e061763e864dd4954231fb8539a0ef8bb8260e5",
+   "target": "windows",
+   "version": "24.1.0"
+  },
+  {
+   "filename": "alembic-1.19.0-py3-none-any.whl",
+   "files": [],
+   "name": "alembic",
+   "sha256": "cf839d3849116aab3cc047e09c6968b9bd6b2fde61b6bb7c1e97352fe5503580",
+   "target": "linux",
+   "version": "1.19.0"
+  },
+  {
+   "filename": "alembic-1.19.0-py3-none-any.whl",
+   "files": [],
+   "name": "alembic",
+   "sha256": "cf839d3849116aab3cc047e09c6968b9bd6b2fde61b6bb7c1e97352fe5503580",
+   "target": "windows",
+   "version": "1.19.0"
+  },
+  {
+   "filename": "altgraph-0.17.5-py2.py3-none-any.whl",
+   "files": [],
+   "name": "altgraph",
+   "sha256": "f3a22400bce1b0c701683820ac4f3b159cd301acab067c51c653e06961600597",
+   "target": "windows",
+   "version": "0.17.5"
+  },
+  {
+   "filename": "annotated_doc-0.0.7-py3-none-any.whl",
+   "files": [],
+   "name": "annotated-doc",
+   "sha256": "6bc31bbbec6dfaaedc1676dbc11dbda96fe22a2b5c400e9ebad113fec44a9dc6",
+   "target": "linux",
+   "version": "0.0.7"
+  },
+  {
+   "filename": "annotated_doc-0.0.7-py3-none-any.whl",
+   "files": [],
+   "name": "annotated-doc",
+   "sha256": "6bc31bbbec6dfaaedc1676dbc11dbda96fe22a2b5c400e9ebad113fec44a9dc6",
+   "target": "windows",
+   "version": "0.0.7"
+  },
+  {
+   "filename": "annotated_types-0.8.0-py3-none-any.whl",
+   "files": [],
+   "name": "annotated-types",
+   "sha256": "f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0",
+   "target": "linux",
+   "version": "0.8.0"
+  },
+  {
+   "filename": "annotated_types-0.8.0-py3-none-any.whl",
+   "files": [],
+   "name": "annotated-types",
+   "sha256": "f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0",
+   "target": "windows",
+   "version": "0.8.0"
+  },
+  {
+   "filename": "anyio-4.16.0-py3-none-any.whl",
+   "files": [],
+   "name": "anyio",
+   "sha256": "c66ae634e0b8228396b801741beb3294326d4b6102f7bba4041c0dfb58c29026",
+   "target": "linux",
+   "version": "4.16.0"
+  },
+  {
+   "filename": "anyio-4.16.0-py3-none-any.whl",
+   "files": [],
+   "name": "anyio",
+   "sha256": "c66ae634e0b8228396b801741beb3294326d4b6102f7bba4041c0dfb58c29026",
+   "target": "windows",
+   "version": "4.16.0"
+  },
+  {
+   "filename": "APScheduler-3.10.4-py3-none-any.whl",
+   "files": [],
+   "name": "apscheduler",
+   "sha256": "fb91e8a768632a4756a585f79ec834e0e27aad5860bac7eaa523d9ccefd87661",
+   "target": "linux",
+   "version": "3.10.4"
+  },
+  {
+   "filename": "APScheduler-3.10.4-py3-none-any.whl",
+   "files": [],
+   "name": "apscheduler",
+   "sha256": "fb91e8a768632a4756a585f79ec834e0e27aad5860bac7eaa523d9ccefd87661",
+   "target": "windows",
+   "version": "3.10.4"
+  },
+  {
+   "filename": "asn1crypto-1.5.1-py2.py3-none-any.whl",
+   "files": [],
+   "name": "asn1crypto",
+   "sha256": "db4e40728b728508912cbb3d44f19ce188f218e9eba635821bb4b68564f8fd67",
+   "target": "linux",
+   "version": "1.5.1"
+  },
+  {
+   "filename": "bcrypt-5.1.0-cp39-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+   "files": [
+    {
+     "path": "bcrypt/_bcrypt.abi3.so",
+     "sha256": "a549c4aac25834d453c6babb8d06a556d79d97d13aa0baba471ea37206a66f84"
+    }
+   ],
+   "name": "bcrypt",
+   "sha256": "ca3a9bbafb9481e6366c4e02f4614dfc9e2fc8fd05182c8f1c18fa0b7b54794a",
+   "target": "linux",
+   "version": "5.1.0"
+  },
+  {
+   "filename": "bcrypt-5.1.0-cp39-abi3-manylinux_2_28_x86_64.whl",
+   "files": [
+    {
+     "path": "bcrypt/_bcrypt.abi3.so",
+     "sha256": "88ac3b1757ee427b862c3936745751c14ee91d94526542f80cff0de81dc8f787"
+    }
+   ],
+   "name": "bcrypt",
+   "sha256": "516dda021fffcead050780c5cd1c80093b3ec8450f778bf897226238db444e97",
+   "target": "linux",
+   "version": "5.1.0"
+  },
+  {
+   "filename": "bcrypt-5.1.0-cp39-abi3-manylinux_2_34_x86_64.whl",
+   "files": [
+    {
+     "path": "bcrypt/_bcrypt.abi3.so",
+     "sha256": "2d884993d7238a4b3dd1dc49319f3ff795ab9aa1957d448f034f67d670f9dc1a"
+    }
+   ],
+   "name": "bcrypt",
+   "sha256": "af2ca94022c194383f2ce348b865b263d9da264e410333126cb3967698f2b638",
+   "target": "linux",
+   "version": "5.1.0"
+  },
+  {
+   "filename": "bcrypt-5.1.0-cp39-abi3-win_amd64.whl",
+   "files": [
+    {
+     "path": "bcrypt/_bcrypt.pyd",
+     "sha256": "c95998537cab699ca533f5d9b0f35742e1ba6118ece5d54d48194e10f45b78f1"
+    }
+   ],
+   "name": "bcrypt",
+   "sha256": "d9e79c79748f58817e1b74dcf9b6d838b6079e4b6a5065bb8a2dd8dcc4e62629",
+   "target": "windows",
+   "version": "5.1.0"
+  },
+  {
+   "filename": "beautifulsoup4-4.15.0-py3-none-any.whl",
+   "files": [],
+   "name": "beautifulsoup4",
+   "sha256": "d6f88de62e1d4e38ecb1077eb9724cd0eff29d2a08ca16a401e9b9e93f117cf9",
+   "target": "linux",
+   "version": "4.15.0"
+  },
+  {
+   "filename": "beautifulsoup4-4.15.0-py3-none-any.whl",
+   "files": [],
+   "name": "beautifulsoup4",
+   "sha256": "d6f88de62e1d4e38ecb1077eb9724cd0eff29d2a08ca16a401e9b9e93f117cf9",
+   "target": "windows",
+   "version": "4.15.0"
+  },
+  {
+   "filename": "certifi-2026.11.20-py3-none-any.whl",
+   "files": [],
+   "name": "certifi",
+   "sha256": "7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f",
+   "target": "linux",
+   "version": "2026.11.20"
+  },
+  {
+   "filename": "certifi-2026.11.20-py3-none-any.whl",
+   "files": [],
+   "name": "certifi",
+   "sha256": "7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f",
+   "target": "windows",
+   "version": "2026.11.20"
+  },
+  {
+   "filename": "cffi-2.1.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+   "files": [
+    {
+     "path": "_cffi_backend.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "9bc1d08072255a5ec2db10fc75df1dd9e73097a75cd9150cfe875ebd6712f17c"
+    }
+   ],
+   "name": "cffi",
+   "sha256": "c1453022f490d2459a11819d83ad1d586e9ff65a12ac3e705ffebd46d3685dcf",
+   "target": "linux",
+   "version": "2.1.1"
+  },
+  {
+   "filename": "cffi-2.1.1-cp312-cp312-win_amd64.whl",
+   "files": [
+    {
+     "path": "_cffi_backend.cp312-win_amd64.pyd",
+     "sha256": "9af5e4f68a41f26b726f2e9424f9d58a4f5666189f6a48be95f406b257102aec"
+    }
+   ],
+   "name": "cffi",
+   "sha256": "f53e442b08449d42821fa4a4fba000095af9f62742a500f978a9f557ec44339a",
+   "target": "windows",
+   "version": "2.1.1"
+  },
+  {
+   "filename": "charset_normalizer-3.5.3-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl",
+   "files": [
+    {
+     "path": "charset_normalizer/cd.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "cb746afd262213fe2c90a8d390a40f4ca4b8b2ddaacb5bee3f5ff7bfb30a7137"
+    },
+    {
+     "path": "charset_normalizer/md.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "f3c5641a6ffcd9c9af4d36bbc31b61e0bc13e8c88e5507255ba5d367ae059eed"
+    }
+   ],
+   "name": "charset-normalizer",
+   "sha256": "e5e4785d8a0adeadfbdf75f4efc357911842674651cbafd7e97f69b11ec3cbc6",
+   "target": "linux",
+   "version": "3.5.3"
+  },
+  {
+   "filename": "charset_normalizer-3.5.3-cp37-abi3-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl",
+   "files": [
+    {
+     "path": "charset_normalizer/cd.abi3.so",
+     "sha256": "42fc0da817ef56385f8d65b9111e37c5e34359d76023c70a2e8d5d7ae0100872"
+    },
+    {
+     "path": "charset_normalizer/md.abi3.so",
+     "sha256": "d3ad62f39bd74551a41d710eac16d7d685d51e0773e7f1495bb4cc0c9b8c297d"
+    }
+   ],
+   "name": "charset-normalizer",
+   "sha256": "26c6ad87bb79628954b52f8f7b9e18ab5cd9667546712ded9689fb7677e630d6",
+   "target": "linux",
+   "version": "3.5.3"
+  },
+  {
+   "filename": "charset_normalizer-3.5.3-py3-none-any.whl",
+   "files": [],
+   "name": "charset-normalizer",
+   "sha256": "96e268b0cbda016ac519513294fcd17032264085b600abaac58b93049477e132",
+   "target": "linux",
+   "version": "3.5.3"
+  },
+  {
+   "filename": "charset_normalizer-3.5.3-cp312-cp312-win_amd64.whl",
+   "files": [
+    {
+     "path": "charset_normalizer/cd.cp312-win_amd64.pyd",
+     "sha256": "9ad3b203a1c35de546e07b5d937f532bd3a2bd1728dc504ac51e8e8af45995a8"
+    },
+    {
+     "path": "charset_normalizer/md.cp312-win_amd64.pyd",
+     "sha256": "afd9899943bc8f3901599cb808c27d4e9abe8d4d67cd1731b5411ac96275b1ba"
+    }
+   ],
+   "name": "charset-normalizer",
+   "sha256": "40b2ba91f0851aa864994b3c7022e4d96d09026717e6a72e44410d6fb3a74a13",
+   "target": "windows",
+   "version": "3.5.3"
+  },
+  {
+   "filename": "charset_normalizer-3.5.3-cp37-abi3-win_amd64.whl",
+   "files": [
+    {
+     "path": "charset_normalizer/cd.pyd",
+     "sha256": "2de418e684c234267cc96a079ae690f7ccbfa2d66aa7404552cc74f6546ba171"
+    },
+    {
+     "path": "charset_normalizer/md.pyd",
+     "sha256": "897980bd5d77f599a3bcc1445dae48e4cf5f5f85842ee422d833003e884d44c5"
+    }
+   ],
+   "name": "charset-normalizer",
+   "sha256": "a5a7e0326566759f9a7bc44f4b9a179cc40a297e09e759b0bc7c848c06347527",
+   "target": "windows",
+   "version": "3.5.3"
+  },
+  {
+   "filename": "charset_normalizer-3.5.3-py3-none-any.whl",
+   "files": [],
+   "name": "charset-normalizer",
+   "sha256": "96e268b0cbda016ac519513294fcd17032264085b600abaac58b93049477e132",
+   "target": "windows",
+   "version": "3.5.3"
+  },
+  {
+   "filename": "click-8.5.1-py3-none-any.whl",
+   "files": [],
+   "name": "click",
+   "sha256": "8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37",
+   "target": "linux",
+   "version": "8.5.1"
+  },
+  {
+   "filename": "click-8.5.1-py3-none-any.whl",
+   "files": [],
+   "name": "click",
+   "sha256": "8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37",
+   "target": "windows",
+   "version": "8.5.1"
+  },
+  {
+   "filename": "colorama-0.4.6-py2.py3-none-any.whl",
+   "files": [],
+   "name": "colorama",
+   "sha256": "4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6",
+   "target": "windows",
+   "version": "0.4.6"
+  },
+  {
+   "filename": "cryptography-50.0.2-cp311-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+   "files": [
+    {
+     "path": "cryptography/hazmat/bindings/_rust.abi3.so",
+     "sha256": "a9d379995757480a31a7eebbfb2228af93becdedd205e3af0f60ba9648650404"
+    }
+   ],
+   "name": "cryptography",
+   "sha256": "630ebfea3bf689d075f82316324ff7433dc447fe6bc1bfc76524b74b4a9567d2",
+   "target": "linux",
+   "version": "50.0.2"
+  },
+  {
+   "filename": "cryptography-50.0.2-cp311-abi3-manylinux_2_28_x86_64.whl",
+   "files": [
+    {
+     "path": "cryptography/hazmat/bindings/_rust.abi3.so",
+     "sha256": "f28d787117880abb13cc08822d1a0704d27e0fb33155d353f10a0a67efa6c4c1"
+    }
+   ],
+   "name": "cryptography",
+   "sha256": "4061c0079120205fb760c58acab6443e217307dcf05e3702cf970e0689972856",
+   "target": "linux",
+   "version": "50.0.2"
+  },
+  {
+   "filename": "cryptography-50.0.2-cp311-abi3-manylinux_2_34_x86_64.whl",
+   "files": [
+    {
+     "path": "cryptography/hazmat/bindings/_rust.abi3.so",
+     "sha256": "1e5d23fa66915204b9b67202a46993844d81cda56f6ad52cead2def37617ee29"
+    }
+   ],
+   "name": "cryptography",
+   "sha256": "9dab55f57c74c3cad24c323bacbbd04be4705ba6eb0d92e920b1fc4837ed5079",
+   "target": "linux",
+   "version": "50.0.2"
+  },
+  {
+   "filename": "cryptography-50.0.2-cp39-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+   "files": [
+    {
+     "path": "cryptography/hazmat/bindings/_rust.abi3.so",
+     "sha256": "4c455027f099e99a7b8fcbcd201dad56ad91b855a362ef4d7e9b74db9b84c42a"
+    }
+   ],
+   "name": "cryptography",
+   "sha256": "ee247f5c245c9a2fe7c8e2214e295918838e44e00a45a6718451e4004219e767",
+   "target": "linux",
+   "version": "50.0.2"
+  },
+  {
+   "filename": "cryptography-50.0.2-cp39-abi3-manylinux_2_28_x86_64.whl",
+   "files": [
+    {
+     "path": "cryptography/hazmat/bindings/_rust.abi3.so",
+     "sha256": "64660ca41f2651636175b17f1509b6b0eba45d993470a0f9e3712795a2ca31f3"
+    }
+   ],
+   "name": "cryptography",
+   "sha256": "f21e8a22c8605750c7af886bab299a363721264061b4ac0a30efb73cfd58efc5",
+   "target": "linux",
+   "version": "50.0.2"
+  },
+  {
+   "filename": "cryptography-50.0.2-cp39-abi3-manylinux_2_34_x86_64.whl",
+   "files": [
+    {
+     "path": "cryptography/hazmat/bindings/_rust.abi3.so",
+     "sha256": "fc8dcffb3b29dc7ae716bbc8da609ae6f1d075e39101171724f1764be203cd99"
+    }
+   ],
+   "name": "cryptography",
+   "sha256": "1981f1db4630889b9ef7803fadef12b056f428cb6b85c27ba57b774793b6093c",
+   "target": "linux",
+   "version": "50.0.2"
+  },
+  {
+   "filename": "cryptography-50.0.2-cp311-abi3-win_amd64.whl",
+   "files": [
+    {
+     "path": "cryptography/hazmat/bindings/_rust.pyd",
+     "sha256": "1d4332a447cab13dec8e3a533ad579e0e562b79e40822c931f33769758fc7156"
+    }
+   ],
+   "name": "cryptography",
+   "sha256": "7afa5a6602a9f29af1f3a2965f831bae7c9d5d597b7cbb716d41ab3b7d89879c",
+   "target": "windows",
+   "version": "50.0.2"
+  },
+  {
+   "filename": "cryptography-50.0.2-cp39-abi3-win_amd64.whl",
+   "files": [
+    {
+     "path": "cryptography/hazmat/bindings/_rust.pyd",
+     "sha256": "4eae8a67fe13564fe90631d1d6d7c8e89e1cb38cde46b96f13fd4c59ca13f9af"
+    }
+   ],
+   "name": "cryptography",
+   "sha256": "4e81d95e5bafc2d6e34e4bed780e53e4d5b9a2f928573428aa4d35fbec1eb0de",
+   "target": "windows",
+   "version": "50.0.2"
+  },
+  {
+   "filename": "dnspython-2.9.2-py3-none-any.whl",
+   "files": [],
+   "name": "dnspython",
+   "sha256": "af15f7d385a6ae2fb35a796fde2138004c8c42c7389090e2addc83e3b3340fd8",
+   "target": "linux",
+   "version": "2.9.2"
+  },
+  {
+   "filename": "dnspython-2.9.2-py3-none-any.whl",
+   "files": [],
+   "name": "dnspython",
+   "sha256": "af15f7d385a6ae2fb35a796fde2138004c8c42c7389090e2addc83e3b3340fd8",
+   "target": "windows",
+   "version": "2.9.2"
+  },
+  {
+   "filename": "email_validator-2.4.0-py3-none-any.whl",
+   "files": [],
+   "name": "email-validator",
+   "sha256": "4454e41c4e1c6b6caee34a1dc71d5e736791562be8fd179b02e298f796522684",
+   "target": "linux",
+   "version": "2.4.0"
+  },
+  {
+   "filename": "email_validator-2.4.0-py3-none-any.whl",
+   "files": [],
+   "name": "email-validator",
+   "sha256": "4454e41c4e1c6b6caee34a1dc71d5e736791562be8fd179b02e298f796522684",
+   "target": "windows",
+   "version": "2.4.0"
+  },
+  {
+   "filename": "fastapi-0.136.3-py3-none-any.whl",
+   "files": [],
+   "name": "fastapi",
+   "sha256": "3d2a69bdf04b7e9f3afa292c3bc7a98816bbfafa10bc9b45f3f3700d2f761620",
+   "target": "linux",
+   "version": "0.136.3"
+  },
+  {
+   "filename": "fastapi-0.136.3-py3-none-any.whl",
+   "files": [],
+   "name": "fastapi",
+   "sha256": "3d2a69bdf04b7e9f3afa292c3bc7a98816bbfafa10bc9b45f3f3700d2f761620",
+   "target": "windows",
+   "version": "0.136.3"
+  },
+  {
+   "filename": "frozendict-2.5.1-py3-none-any.whl",
+   "files": [],
+   "name": "frozendict",
+   "sha256": "b6e602e286b912beca1e12615f50eda6c74646b440c8cfde34221adee6c98c5e",
+   "target": "linux",
+   "version": "2.5.1"
+  },
+  {
+   "filename": "frozendict-2.5.1-py3-none-any.whl",
+   "files": [],
+   "name": "frozendict",
+   "sha256": "b6e602e286b912beca1e12615f50eda6c74646b440c8cfde34221adee6c98c5e",
+   "target": "windows",
+   "version": "2.5.1"
+  },
+  {
+   "filename": "greenlet-3.5.6-cp312-cp312-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl",
+   "files": [
+    {
+     "path": "greenlet/_greenlet.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "a39d6693c3aee88d76b6156e2fe915639bd47b0106c88676efa96ccb62df4e65"
+    },
+    {
+     "path": "greenlet/tests/_test_extension.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "d866ac9629ca31687d31a95637df13ad2eb8400db52da6c729341d4be10d74f9"
+    },
+    {
+     "path": "greenlet/tests/_test_extension_cpp.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "63ada081fee3bd401ecfc253ad6de3c353b1db8e134d963f1aef9b42ea0d9c40"
+    }
+   ],
+   "name": "greenlet",
+   "sha256": "975736b002ed080d124cf81a79cb7e05cb26d6b3f5c7a7b651c0fcce70353aa1",
+   "target": "linux",
+   "version": "3.5.6"
+  },
+  {
+   "filename": "greenlet-3.5.6-cp312-cp312-win_amd64.whl",
+   "files": [
+    {
+     "path": "greenlet/_greenlet.cp312-win_amd64.pyd",
+     "sha256": "891643fc69106d0a91cefbea0d660819b168e56b6991b6dc64c4122a2f2493f2"
+    },
+    {
+     "path": "greenlet/tests/_test_extension.cp312-win_amd64.pyd",
+     "sha256": "9841290a95cbf564f9aa83878a06b3c524d54758d8c996227ab93782759f109d"
+    },
+    {
+     "path": "greenlet/tests/_test_extension_cpp.cp312-win_amd64.pyd",
+     "sha256": "ec5236b182d6247479e216c7cc1dc0e69ad9122f6ff6d3bad48800e189ac6b4f"
+    }
+   ],
+   "name": "greenlet",
+   "sha256": "7ac4abb3877c43af320392c664774eef6fa2cc063c79a55fc02d844a3cbe7395",
+   "target": "windows",
+   "version": "3.5.6"
+  },
+  {
+   "filename": "h11-0.16.0-py3-none-any.whl",
+   "files": [],
+   "name": "h11",
+   "sha256": "63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86",
+   "target": "linux",
+   "version": "0.16.0"
+  },
+  {
+   "filename": "h11-0.16.0-py3-none-any.whl",
+   "files": [],
+   "name": "h11",
+   "sha256": "63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86",
+   "target": "windows",
+   "version": "0.16.0"
+  },
+  {
+   "filename": "httptools-0.9.0-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl",
+   "files": [
+    {
+     "path": "httptools/parser/parser.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "c94102050b7a58afd2f4d2a0a54e40ea77e853eab35722e5a24b3ba922871dc6"
+    },
+    {
+     "path": "httptools/parser/url_parser.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "e2fd7679dac4f02a70b359b45eb41b983ef037342d442508498c3a2c4d64a52f"
+    }
+   ],
+   "name": "httptools",
+   "sha256": "3e3201fe4d46e0d15d7ff9fafc94a605da9eb82d2c5b9837f0368acb325481f1",
+   "target": "linux",
+   "version": "0.9.0"
+  },
+  {
+   "filename": "httptools-0.9.0-cp312-cp312-win_amd64.whl",
+   "files": [
+    {
+     "path": "httptools/parser/parser.cp312-win_amd64.pyd",
+     "sha256": "47896a50d43f9504769fa368cda9dc02cb54b65da88423dca91ea5011546e04c"
+    },
+    {
+     "path": "httptools/parser/url_parser.cp312-win_amd64.pyd",
+     "sha256": "9facd161bf0d3e3bc8a90277bf5ef697fc90aaf62924c15dc360c5d9eefdfd24"
+    }
+   ],
+   "name": "httptools",
+   "sha256": "7e32b83bd8c2f8b6fa726ef34e63e21c4d7eddc277d40d4ef7245ea3ed28e5b6",
+   "target": "windows",
+   "version": "0.9.0"
+  },
+  {
+   "filename": "idna-3.20-py3-none-any.whl",
+   "files": [],
+   "name": "idna",
+   "sha256": "ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c",
+   "target": "linux",
+   "version": "3.20"
+  },
+  {
+   "filename": "idna-3.20-py3-none-any.whl",
+   "files": [],
+   "name": "idna",
+   "sha256": "ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c",
+   "target": "windows",
+   "version": "3.20"
+  },
+  {
+   "filename": "macholib-1.16.4-py2.py3-none-any.whl",
+   "files": [],
+   "name": "macholib",
+   "sha256": "da1a3fa8266e30f0ce7e97c6a54eefaae8edd1e5f86f3eb8b95457cae90265ea",
+   "target": "windows",
+   "version": "1.16.4"
+  },
+  {
+   "filename": "mako-1.4.3-py3-none-any.whl",
+   "files": [],
+   "name": "mako",
+   "sha256": "723296007c870bfd6b3f0c3230dba7198096e5269297ebf5e4eff9e7ffa39d4f",
+   "target": "linux",
+   "version": "1.4.3"
+  },
+  {
+   "filename": "mako-1.4.3-py3-none-any.whl",
+   "files": [],
+   "name": "mako",
+   "sha256": "723296007c870bfd6b3f0c3230dba7198096e5269297ebf5e4eff9e7ffa39d4f",
+   "target": "windows",
+   "version": "1.4.3"
+  },
+  {
+   "filename": "markupsafe-3.0.4-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+   "files": [
+    {
+     "path": "markupsafe/_speedups.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "0ed5c27bc96bc511b307081fb18d33785eb976044c8812ef9189579f053de80d"
+    }
+   ],
+   "name": "markupsafe",
+   "sha256": "8e124f974786f831d6043728e38296969d3579db8896fe004682f5758e613581",
+   "target": "linux",
+   "version": "3.0.4"
+  },
+  {
+   "filename": "markupsafe-3.0.4-cp312-cp312-win_amd64.whl",
+   "files": [
+    {
+     "path": "markupsafe/_speedups.cp312-win_amd64.pyd",
+     "sha256": "a1bf1fb566f920b5670dca3b31acb0148636cfff8aa8108d938f91550358b231"
+    }
+   ],
+   "name": "markupsafe",
+   "sha256": "11935df9bf455ed0c04eb87bcd720f02b1fe5e02128a9430f23aed6f93336fc7",
+   "target": "windows",
+   "version": "3.0.4"
+  },
+  {
+   "filename": "multitasking-0.0.13-py3-none-any.whl",
+   "files": [],
+   "name": "multitasking",
+   "sha256": "ec9243af140c67bfe52dc98d7173c294512735a88e8425c458b250db99dc2b48",
+   "target": "linux",
+   "version": "0.0.13"
+  },
+  {
+   "filename": "multitasking-0.0.13-py3-none-any.whl",
+   "files": [],
+   "name": "multitasking",
+   "sha256": "ec9243af140c67bfe52dc98d7173c294512735a88e8425c458b250db99dc2b48",
+   "target": "windows",
+   "version": "0.0.13"
+  },
+  {
+   "filename": "numpy-2.5.2-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+   "files": [
+    {
+     "path": "numpy.libs/libgfortran-83c28eba-468e71e5.so.5.0.0",
+     "sha256": "a6a368328d02a5d8a149746f13f6268f8cc9192df5c18777b25c3c9b5ef52160"
+    },
+    {
+     "path": "numpy.libs/libquadmath-2284e583-a9307bba.so.0.0.0",
+     "sha256": "6bc3069003caec1f075be3c51ae8355332f081fa9465910c4b5724e7fe7d8ad4"
+    },
+    {
+     "path": "numpy.libs/libscipy_openblas64_-61654e39.so",
+     "sha256": "6cad8d2ad994ddc43d2ccdb0fb5d9458373ff1b87ef7ff420f2f94406eb8f082"
+    },
+    {
+     "path": "numpy/_core/_multiarray_tests.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "524c310e4058831b5ca64086b402cfb859827b281d3fef7714d5ce79e6b00780"
+    },
+    {
+     "path": "numpy/_core/_multiarray_umath.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "9369e7ee42af16a2136ec03c7c1d09d5244d028cf327a33b2f072b8893259e11"
+    },
+    {
+     "path": "numpy/_core/_operand_flag_tests.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "d985fc6e648abe43a0d11d9e9c1c49c15a3020936c6105c159cc9ab2ff2e41f0"
+    },
+    {
+     "path": "numpy/_core/_rational_tests.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "78af03cdcfceda20ddb0063c7eb1b6fa149c79710173644c7e0a5b8b75142b91"
+    },
+    {
+     "path": "numpy/_core/_simd.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "246f69e4549844be855b901c91ec21123dfc45af200abc393f2888266d1fdb18"
+    },
+    {
+     "path": "numpy/_core/_struct_ufunc_tests.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "895b0c3376a227d8f2f9f35465876cd6b381daa177effa7a3070c7d31bba8688"
+    },
+    {
+     "path": "numpy/_core/_umath_tests.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "56dcb67e8abfe3d9e5d8c1c8775d9e1c02b86042a5328556bc3d3ccaff1aa328"
+    },
+    {
+     "path": "numpy/fft/_pocketfft_umath.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "29a1547b480b7ddc1e45cdc772b3f4b614cccced70204181bf5d3ad138a04ebb"
+    },
+    {
+     "path": "numpy/linalg/_umath_linalg.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "de31ad57826aacc0b68a06c134f525daa9329527c5b523786c2e3ae7c75df4df"
+    },
+    {
+     "path": "numpy/linalg/lapack_lite.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "b7df659e407c9d90d4821d96f95dd8ae7ec727bed6a73989fab1b205bbf8afe5"
+    },
+    {
+     "path": "numpy/random/_bounded_integers.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "db46034873cb8e6d52f72c29df6d083ac085c2cee76a3b8d72f793c1ca9094dd"
+    },
+    {
+     "path": "numpy/random/_common.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "64eb2620e82af467fc8da848eec563386ba72decef2ba42bdcdfbd46f42b18f8"
+    },
+    {
+     "path": "numpy/random/_generator.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "9f4c769114e1804bd59e889614ca9b6c5e8f0d505f0a98a623c5ba44e149278a"
+    },
+    {
+     "path": "numpy/random/_mt19937.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "879e9f0cfb700fa4ef3918b417058d043d66eaadf03e0056cf5f13e9346a4b64"
+    },
+    {
+     "path": "numpy/random/_pcg64.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "4c9366aff0b58ec8ca6119e705cf839fe51699a15d92f3c7851963a8eed5aa92"
+    },
+    {
+     "path": "numpy/random/_philox.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "3497b63c3ef78846d0c595ded819803938098c2b2c6e62b9c57fdbddc20f33d7"
+    },
+    {
+     "path": "numpy/random/_sfc64.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "7653e4e1a5e5f45442abc5c823bbfc6432956eb9dc42a76325ca50c0b1939f8e"
+    },
+    {
+     "path": "numpy/random/bit_generator.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "3bc810e003e9d9fa561fde98b4c372b9d8406a2954680b7b31de0eb73519d2fa"
+    },
+    {
+     "path": "numpy/random/mtrand.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "71c60e1d7ab3c1bd97fb76f07a230920bd38153c9050e277ca37d69ca30ec792"
+    }
+   ],
+   "name": "numpy",
+   "sha256": "3cdec01fa790a186d430433fdd4d4ffb70eed6f0eeb4bf05c8dbe2dce0a9bcb8",
+   "target": "linux",
+   "version": "2.5.2"
+  },
+  {
+   "filename": "numpy-2.5.2-cp312-cp312-win_amd64.whl",
+   "files": [
+    {
+     "path": "numpy.libs/libscipy_openblas64_-327b2e0bcffce2882e0dc04cdeb4eaa6.dll",
+     "sha256": "327b2e0bcffce2882e0dc04cdeb4eaa6382ed4dba29871b6176fa157782f484a"
+    },
+    {
+     "path": "numpy.libs/msvcp140-a4c2229bdc2a2a630acdc095b4d86008.dll",
+     "sha256": "a4c2229bdc2a2a630acdc095b4d86008e5c3e3bc7773174354f3da4f5beb9cde"
+    },
+    {
+     "path": "numpy/_core/_multiarray_tests.cp312-win_amd64.pyd",
+     "sha256": "47ff40012ce4bbb2c2b4f698fa60f0551d35d817a39316d022aefaaa48e1987e"
+    },
+    {
+     "path": "numpy/_core/_multiarray_umath.cp312-win_amd64.pyd",
+     "sha256": "63169915c2d78aba0984bd5e235a92936c319d228c35919a41758b20cd8683c1"
+    },
+    {
+     "path": "numpy/_core/_operand_flag_tests.cp312-win_amd64.pyd",
+     "sha256": "6b119484cd0b5a4826482188f4944e2fe8d8404ba1f3290844a3d940af2a5248"
+    },
+    {
+     "path": "numpy/_core/_rational_tests.cp312-win_amd64.pyd",
+     "sha256": "1eadf92ea62f7358295bc62eb699ce7e9947420abf137eebebad59bd42a4f070"
+    },
+    {
+     "path": "numpy/_core/_simd.cp312-win_amd64.pyd",
+     "sha256": "44820458e000860abe932a0f7d5b89b6eb4f865fbe9fc1f23c95644a28fb3f98"
+    },
+    {
+     "path": "numpy/_core/_struct_ufunc_tests.cp312-win_amd64.pyd",
+     "sha256": "5339fd149bce6dddab4b03b224c2ffcb8b3ebe32e0b9d234cd222b645c235bac"
+    },
+    {
+     "path": "numpy/_core/_umath_tests.cp312-win_amd64.pyd",
+     "sha256": "9b454dfe53b73490e91260a8b8d07ee9a915804430accd7b7a526f5a28d9f92e"
+    },
+    {
+     "path": "numpy/fft/_pocketfft_umath.cp312-win_amd64.pyd",
+     "sha256": "440a855aba8838cd5c4e22b2618cd9f691aea11130261a9318cc48050e76720e"
+    },
+    {
+     "path": "numpy/linalg/_umath_linalg.cp312-win_amd64.pyd",
+     "sha256": "26315b00a500ebfa5723776853ba651e3cae05c22144f41305ba0cf3b29b9542"
+    },
+    {
+     "path": "numpy/linalg/lapack_lite.cp312-win_amd64.pyd",
+     "sha256": "2aa76852c25a37f22009db5415eec9eaf393743036cc0aee6ea81807869edfdd"
+    },
+    {
+     "path": "numpy/random/_bounded_integers.cp312-win_amd64.pyd",
+     "sha256": "b15875ad2ded03fc5f555bf8d4781b526a070e9aed72b775499b875a9a6d4965"
+    },
+    {
+     "path": "numpy/random/_common.cp312-win_amd64.pyd",
+     "sha256": "eaf315793a49b211515951203a1a0e2d511af930e024b6c93dee7b3e5ab2aed3"
+    },
+    {
+     "path": "numpy/random/_generator.cp312-win_amd64.pyd",
+     "sha256": "f39f29e88e2aacc3b280d4c8a44a189a48722b1c7414de516d6d1c4d13b13495"
+    },
+    {
+     "path": "numpy/random/_mt19937.cp312-win_amd64.pyd",
+     "sha256": "d202ea26fd003eb916a640b2e931b20512f65aad0315f4f31d4e65c9d0e5f58e"
+    },
+    {
+     "path": "numpy/random/_pcg64.cp312-win_amd64.pyd",
+     "sha256": "c21833f36728e5aa2db7b5c2fb290f6e62143c0167a317126b4c7a31380d4917"
+    },
+    {
+     "path": "numpy/random/_philox.cp312-win_amd64.pyd",
+     "sha256": "e482e082620a583b6a0d01171147f6ff7cdee3b1d8f6d15e277ad6efbf14ee40"
+    },
+    {
+     "path": "numpy/random/_sfc64.cp312-win_amd64.pyd",
+     "sha256": "ebf00341da63fc784cc5e71e1497293cd3be45e921c88d002ed7340c019ebada"
+    },
+    {
+     "path": "numpy/random/bit_generator.cp312-win_amd64.pyd",
+     "sha256": "1c05dbf7c50d6a885e8f35fe360377368d12f4718ec0feb6125c71b8d16c20ea"
+    },
+    {
+     "path": "numpy/random/mtrand.cp312-win_amd64.pyd",
+     "sha256": "fa7cbd1e1aa591b3b7ea291d63aa5c49ed37383ea7655d96a2ff44c4f2e90fc3"
+    }
+   ],
+   "name": "numpy",
+   "sha256": "28ac63476ec7651484215ee7fa15a1f78b57c14621f01e392afe17b9a1390ce4",
+   "target": "windows",
+   "version": "2.5.2"
+  },
+  {
+   "filename": "packaging-26.4-py3-none-any.whl",
+   "files": [],
+   "name": "packaging",
+   "sha256": "81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2",
+   "target": "windows",
+   "version": "26.4"
+  },
+  {
+   "filename": "pandas-3.1.2-cp312-cp312-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl",
+   "files": [
+    {
+     "path": "pandas/_libs/_cyutility.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "e649fe9f6f8b790bd7ebec01f2272fe12d2b7198999600bdae22c30f6b3c97c1"
+    },
+    {
+     "path": "pandas/_libs/_ujson.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "025998a088a4f6d04a6f01328f441cab8dbcdbe18444ec24d5a6a02887bce70b"
+    },
+    {
+     "path": "pandas/_libs/algos.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "1195162911965f0b721168bce50cde74e53a03942e5235e4a8a4b7f9229d18cf"
+    },
+    {
+     "path": "pandas/_libs/arrays.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "d4c514b35cc56374d20a5073f5ff04d7768a2f79e46f2396ff9d71b949357e45"
+    },
+    {
+     "path": "pandas/_libs/byteswap.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "666d7aebcc3d80d5d3cd9c5b16db68a2326dce95c7f76d5d3901e72cd5b59131"
+    },
+    {
+     "path": "pandas/_libs/groupby.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "ce5e4adf956060a5e4ac57d947de7db790614a2bc19e71c3cdfd0b8085e6a32a"
+    },
+    {
+     "path": "pandas/_libs/hashing.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "e5c8a1a69d09d594a059b81f051be2b43cec07f4c4efd9adbc94e6b1bcf0a69e"
+    },
+    {
+     "path": "pandas/_libs/hashtable.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "0a4ffa6ce6707a6556d28237f6074cdbb1f2a55d1e909ab07d99cc021d1aac0c"
+    },
+    {
+     "path": "pandas/_libs/index.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "0032eb9b7720a42760fff2fc007a820472eae907f7e7445f467b98d751664bab"
+    },
+    {
+     "path": "pandas/_libs/indexing.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "1215e5003fe16f0cfef5c480785464c991e66c732df2c5d8a2ccdc766b789760"
+    },
+    {
+     "path": "pandas/_libs/internals.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "3e1664bde5b4d0c038ffd65273f59e6b276b48aeec6942c91b6901f09b6193f0"
+    },
+    {
+     "path": "pandas/_libs/interval.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "2ecd32a029c67253cea0c66874946f334fec4ec67c16074ab20b7467d9482e4e"
+    },
+    {
+     "path": "pandas/_libs/join.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "3c201e4669e28ae696309390ba4a9081d94feb0e5f3dcfc515b4172cfdf9eb9a"
+    },
+    {
+     "path": "pandas/_libs/lib.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "09dee102d83dc43ee209d24856807c9c6940e6a6ae8da64eead279d9b7106b0c"
+    },
+    {
+     "path": "pandas/_libs/missing.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "c68c9d8849ddcb9fe6f65b4743d766078299710b405ada820f7b0604db19d8fa"
+    },
+    {
+     "path": "pandas/_libs/ops.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "4dc908375cfde8f26d64198a08f5601ed5f3de26f394c558bfafc89a1286da1f"
+    },
+    {
+     "path": "pandas/_libs/ops_dispatch.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "be64d013bc5b5a2de2c0b67e52b9bc80d5c16e1386dbdc8d5e65d8900fff9388"
+    },
+    {
+     "path": "pandas/_libs/pandas_datetime.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "b4e044bc52318e77d92401e28bfdb4b3ee3cb745e91316ca9f6842ce9f768fbb"
+    },
+    {
+     "path": "pandas/_libs/pandas_parser.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "563a24b37c5d79e89c8e6ef9ad082389b323aad02de9a188b8a3ad6c259a55a5"
+    },
+    {
+     "path": "pandas/_libs/parsers.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "ab0761547f199832ac2e9c2e7cc37589522a329fc45dbcd77c3807e15aaa4e85"
+    },
+    {
+     "path": "pandas/_libs/properties.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "ba12233f2d57c3189fac10663e94197bb15d7cee8a3ee2ccae65e53d6e438280"
+    },
+    {
+     "path": "pandas/_libs/reshape.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "7131239acd83b4b099008198a3c7d33acf74034a9a94eb96de2910ac7858d030"
+    },
+    {
+     "path": "pandas/_libs/sas.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "bf87ce2dd7b2cb794fe53a808eddc21154ced19351edd45f2c7917da6a60b144"
+    },
+    {
+     "path": "pandas/_libs/sparse.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "b551f26f46dc6961364c11a41547d120691c45e77acfb6e642fab58f98e4e114"
+    },
+    {
+     "path": "pandas/_libs/testing.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "0c3311dce379ee0c9670e248e58685ab9058d753751bf0cdf58641ae93e3ece5"
+    },
+    {
+     "path": "pandas/_libs/tslib.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "6bf1ddf6455ef531f895455768a4d6c8bd8bfb243908e5b0fd54deee9c9dbd6d"
+    },
+    {
+     "path": "pandas/_libs/tslibs/base.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "6beeff0cabdacb9c33788edba247fca3253af67a2b1e9115d0634ada5430a274"
+    },
+    {
+     "path": "pandas/_libs/tslibs/ccalendar.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "45e498089ff551bf25364cbb362a0a614d26f770feb935ddfd7b9016e6e10a7a"
+    },
+    {
+     "path": "pandas/_libs/tslibs/conversion.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "b07c6ce449cb83f9ce8b5fd2cfa991615da5399d875ff0f0a00d70c4f160a879"
+    },
+    {
+     "path": "pandas/_libs/tslibs/dtypes.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "867d91beadfbc3d29382b8edfa6a6c0c51368a33706c98700f90548cf7cc47bd"
+    },
+    {
+     "path": "pandas/_libs/tslibs/fields.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "0a37172a9f559ac93c5046ab42b5eb769b6b35bfb52b388293812b29ab0c114e"
+    },
+    {
+     "path": "pandas/_libs/tslibs/nattype.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "cee6a0ef112ebe1e585c919b39c539983a52c32d075c98c6a6dc554934ea8cee"
+    },
+    {
+     "path": "pandas/_libs/tslibs/np_datetime.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "8c5c026aecc9d37e16f1d1fe5a77fc4806d85ed31011ba1d40a12d281dc09848"
+    },
+    {
+     "path": "pandas/_libs/tslibs/offsets.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "1fbcc358a5fd956e6ee06d57a0a7f0ed90d053763ffb2b17be75eefdf4cc19ef"
+    },
+    {
+     "path": "pandas/_libs/tslibs/parsing.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "29d65c0811f6674b4ea7542831a214e787efa492636a3e32e55aa899920afd02"
+    },
+    {
+     "path": "pandas/_libs/tslibs/period.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "9808025dbf927ee08388cf4a5ffa7b6a7001012891aeba110bf24c31ecc9534d"
+    },
+    {
+     "path": "pandas/_libs/tslibs/strptime.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "ed70d78f83944ee98d91547c0126b72be570ca608f27c16b91eed5a1bd793a80"
+    },
+    {
+     "path": "pandas/_libs/tslibs/timedeltas.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "2892f33d6f36d1187e45777ec538c1edc1c0409faeba031230449534cb7575ac"
+    },
+    {
+     "path": "pandas/_libs/tslibs/timestamps.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "e0fc11dc6a2c5e99039e63496c461e7c7ba0fa6538189441779d4796108e0626"
+    },
+    {
+     "path": "pandas/_libs/tslibs/timezones.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "4d157a8be0c99ef4c48886a3194fbdac8164832e4c7679cad3767cf1326c58f7"
+    },
+    {
+     "path": "pandas/_libs/tslibs/tzconversion.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "f72e2e2f9e96657b061834d1ed1007a9e3853b8e99480d81d099f4557dd0f040"
+    },
+    {
+     "path": "pandas/_libs/tslibs/vectorized.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "626ead251fcbf26df1820aa7577227939dc1f0d631b043ce19aabd561fc934d5"
+    },
+    {
+     "path": "pandas/_libs/window/aggregations.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "e1e952502c8b40927b51918800ebcb599b7678a564d976538bfa02fb0fff8957"
+    },
+    {
+     "path": "pandas/_libs/window/indexers.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "542a3886bb7a54b75b894204f10bb011d242268d53560b5482d1031e3f06c3a9"
+    },
+    {
+     "path": "pandas/_libs/writers.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "6d92c58833b1fa0a717bbd5e80b4a7584424bc2a421f79b7c336b29cccb48dfb"
+    }
+   ],
+   "name": "pandas",
+   "sha256": "fd9db4e343bdea7949c1daa8c532839ebf3ab00176b435b51cd8528af1e3d045",
+   "target": "linux",
+   "version": "3.1.2"
+  },
+  {
+   "filename": "pandas-3.1.2-cp312-cp312-win_amd64.whl",
+   "files": [
+    {
+     "path": "pandas.libs/msvcp140-a4c2229bdc2a2a630acdc095b4d86008.dll",
+     "sha256": "a4c2229bdc2a2a630acdc095b4d86008e5c3e3bc7773174354f3da4f5beb9cde"
+    },
+    {
+     "path": "pandas/_libs/_cyutility.cp312-win_amd64.pyd",
+     "sha256": "19457c685d5ee3d39eb83a05adb7eb42645e2a0a6d1f8c0e539818bfec2d8f46"
+    },
+    {
+     "path": "pandas/_libs/_ujson.cp312-win_amd64.pyd",
+     "sha256": "506912ad44300c92c2e74d0839ed8fa45fdbb2092a8eac6fe5b3dd5f33a9a210"
+    },
+    {
+     "path": "pandas/_libs/algos.cp312-win_amd64.pyd",
+     "sha256": "883a48edb29daf47c8ec303058d6a295ac1cccab5f5e2ca17dcf477476fffa2e"
+    },
+    {
+     "path": "pandas/_libs/arrays.cp312-win_amd64.pyd",
+     "sha256": "e75fce8592d085058ac1da247561f5a5f3c55b863e5dfb187d23f5ba134d5716"
+    },
+    {
+     "path": "pandas/_libs/byteswap.cp312-win_amd64.pyd",
+     "sha256": "c48477c3d2454755b6c3aa747de2842773e72529c8812a530546048b9f88f492"
+    },
+    {
+     "path": "pandas/_libs/groupby.cp312-win_amd64.pyd",
+     "sha256": "0b32197331f377468c20b22b8096645a2b6758d1aa0313e06a73541d66bed015"
+    },
+    {
+     "path": "pandas/_libs/hashing.cp312-win_amd64.pyd",
+     "sha256": "a7407e2e8cdb61ba77efe0da85164be0c5d9431f28c31743b32ab5d390d792a1"
+    },
+    {
+     "path": "pandas/_libs/hashtable.cp312-win_amd64.pyd",
+     "sha256": "8a13acda64361d3b0395cb0361f4040f25e53b05e0ff1fba8380df82ffc874d2"
+    },
+    {
+     "path": "pandas/_libs/index.cp312-win_amd64.pyd",
+     "sha256": "dd5bd6df696e46e1d42eff29805790e123aa6bad682007ba2c96903569db94dc"
+    },
+    {
+     "path": "pandas/_libs/indexing.cp312-win_amd64.pyd",
+     "sha256": "524b0e6cf88d86186b0717c05e8af6c1d78a13e143d7e896a82756919eace519"
+    },
+    {
+     "path": "pandas/_libs/internals.cp312-win_amd64.pyd",
+     "sha256": "ed45e41787a2e8d563afa0b209fa8fa9de494eab65d3b339fe6ab99e92c9dea7"
+    },
+    {
+     "path": "pandas/_libs/interval.cp312-win_amd64.pyd",
+     "sha256": "1d28b9112836a46d4abd9e5e2c9ee649f22a190dfebe9e7996cd5f2270468e5c"
+    },
+    {
+     "path": "pandas/_libs/join.cp312-win_amd64.pyd",
+     "sha256": "c42414ec57551f2cbb72fccbe0cc898d23d8ee85fb0d0a07af7e391ddedecfbb"
+    },
+    {
+     "path": "pandas/_libs/lib.cp312-win_amd64.pyd",
+     "sha256": "598445251adeea68efaf51d603ec08c2a87757768ce21dbd42b6e86895b81a0e"
+    },
+    {
+     "path": "pandas/_libs/missing.cp312-win_amd64.pyd",
+     "sha256": "a848f1b2ff0de516a2ae4a5b18945dabdcc70f62867311f2440b95589e90a20d"
+    },
+    {
+     "path": "pandas/_libs/ops.cp312-win_amd64.pyd",
+     "sha256": "98da77ca83554c3dd0986eb0d38c1835d234ec34fbfd61188715e7aac84a6cd0"
+    },
+    {
+     "path": "pandas/_libs/ops_dispatch.cp312-win_amd64.pyd",
+     "sha256": "539004a8efb8be73ee1c2f924005778d0c287286623cb8e760a6515823b73b88"
+    },
+    {
+     "path": "pandas/_libs/pandas_datetime.cp312-win_amd64.pyd",
+     "sha256": "49970701e2f52e0cac9c450865d472b0a70730d3f3149c8ff645aaa38f25606f"
+    },
+    {
+     "path": "pandas/_libs/pandas_parser.cp312-win_amd64.pyd",
+     "sha256": "c3cc9dcd22cd4e2fd58755f5a20bb2868a09acf3bdfe4ef3be28ef2ea15fa300"
+    },
+    {
+     "path": "pandas/_libs/parsers.cp312-win_amd64.pyd",
+     "sha256": "48b12cd2812ca6cace403f37ef38b633d147d4a1a974e65b0f6338d314725d10"
+    },
+    {
+     "path": "pandas/_libs/properties.cp312-win_amd64.pyd",
+     "sha256": "896d531815669232ae31717128ea4d3868ca5f7ae8e6f7be021387f28483d5c0"
+    },
+    {
+     "path": "pandas/_libs/reshape.cp312-win_amd64.pyd",
+     "sha256": "1a71cb448de02b2225a8c81c7dabe2c6f7a1fe5d72022ab8b08167f8025ad54a"
+    },
+    {
+     "path": "pandas/_libs/sas.cp312-win_amd64.pyd",
+     "sha256": "2037b44d6337455987909329a29d029c4c01ba04a118bf94a1c95dd9fcab1d19"
+    },
+    {
+     "path": "pandas/_libs/sparse.cp312-win_amd64.pyd",
+     "sha256": "0804a7e96b06ced3b2d37abc938fa37c1199c41e81dc668f58c2981cf8338d6d"
+    },
+    {
+     "path": "pandas/_libs/testing.cp312-win_amd64.pyd",
+     "sha256": "9d833d8a5eec18d93e47218f79ca1afa9a1db681b22dab65f7d6cb8d78e9a538"
+    },
+    {
+     "path": "pandas/_libs/tslib.cp312-win_amd64.pyd",
+     "sha256": "9991ef3f8b01f6e52fbe1b1531e8245162c9dd93990c4951b8727a595b1d29d1"
+    },
+    {
+     "path": "pandas/_libs/tslibs/base.cp312-win_amd64.pyd",
+     "sha256": "6f659ad759c4619b8dc01074c70151e795247c5a68cc9058a1d8d10abf4b9766"
+    },
+    {
+     "path": "pandas/_libs/tslibs/ccalendar.cp312-win_amd64.pyd",
+     "sha256": "c4167bf85fafb0e558fc0de6bf165515cab048051ed6d222ac345a8ab2dac1f5"
+    },
+    {
+     "path": "pandas/_libs/tslibs/conversion.cp312-win_amd64.pyd",
+     "sha256": "374603620115ff20913cdd39a19218dbd638e9f1e81264ef1ff46452a000e558"
+    },
+    {
+     "path": "pandas/_libs/tslibs/dtypes.cp312-win_amd64.pyd",
+     "sha256": "7622b853baf317a3d70c6516653444d19d43486a340d82fdfc06856b9da6d32d"
+    },
+    {
+     "path": "pandas/_libs/tslibs/fields.cp312-win_amd64.pyd",
+     "sha256": "1174f0caae92833013476bef7774484db01b5e6f12f5632cff2a031f9ef1ee03"
+    },
+    {
+     "path": "pandas/_libs/tslibs/nattype.cp312-win_amd64.pyd",
+     "sha256": "a2248f59923cc91081f8fe47a885d8f720ac8d6bde2a7b424840872e34796ef5"
+    },
+    {
+     "path": "pandas/_libs/tslibs/np_datetime.cp312-win_amd64.pyd",
+     "sha256": "d6f8d510894596ce8344746e3cc81b451abe77d1a7656475b54286aa9367471b"
+    },
+    {
+     "path": "pandas/_libs/tslibs/offsets.cp312-win_amd64.pyd",
+     "sha256": "787124e2ed8088870d1e7e6662eab63aa0e1fc837483312387ec3f1c961efc7b"
+    },
+    {
+     "path": "pandas/_libs/tslibs/parsing.cp312-win_amd64.pyd",
+     "sha256": "b4c950a8bea9ee93d8bc41f400a64670fd1ae0ae8ba0346a797a73a5930605fb"
+    },
+    {
+     "path": "pandas/_libs/tslibs/period.cp312-win_amd64.pyd",
+     "sha256": "2141625f66642c39ae3006f59562f342c8d151899aa5083cf9e2fabbad5288f7"
+    },
+    {
+     "path": "pandas/_libs/tslibs/strptime.cp312-win_amd64.pyd",
+     "sha256": "f96e36883f06efaf2943e0289e8d259e6bc9c9b669c6b3bb497bfca541b23061"
+    },
+    {
+     "path": "pandas/_libs/tslibs/timedeltas.cp312-win_amd64.pyd",
+     "sha256": "efb79ca9e232a96a96e6e0eb75263871ae9885d20796b0c18a120917114370d7"
+    },
+    {
+     "path": "pandas/_libs/tslibs/timestamps.cp312-win_amd64.pyd",
+     "sha256": "9c7d0403e43d29b150e37491e3d51ee3599624529d9e414968202df6fc496167"
+    },
+    {
+     "path": "pandas/_libs/tslibs/timezones.cp312-win_amd64.pyd",
+     "sha256": "f17f001b1ac806c458868f56d2f163fb707309a271824b9695fd1aed3d1f160b"
+    },
+    {
+     "path": "pandas/_libs/tslibs/tzconversion.cp312-win_amd64.pyd",
+     "sha256": "3bf82ee89148bee0f3769d39fe3f119f5c47920ecc3a1af1653d91df5e7181b4"
+    },
+    {
+     "path": "pandas/_libs/tslibs/vectorized.cp312-win_amd64.pyd",
+     "sha256": "4270d21461ffb935c5d41e90ca1f368cd518504aa69e818420f0ec620e15801e"
+    },
+    {
+     "path": "pandas/_libs/window/aggregations.cp312-win_amd64.pyd",
+     "sha256": "b9f7157cbe431d715efe73e057b432303dce8a4bc448382dc1e8b17ccd54037c"
+    },
+    {
+     "path": "pandas/_libs/window/indexers.cp312-win_amd64.pyd",
+     "sha256": "b0040e3391cb68610b1d958c5bb270ae524976d84dc3c7f693c56aeec437b38f"
+    },
+    {
+     "path": "pandas/_libs/writers.cp312-win_amd64.pyd",
+     "sha256": "7115253af6ebfec7913daee73bef0b46d41ad261f132636e691cd647e1593ca6"
+    }
+   ],
+   "name": "pandas",
+   "sha256": "32a1b598e148b8c1ea028f3dc1324dd0d8f4d2850e968151638edf6efd31c276",
+   "target": "windows",
+   "version": "3.1.2"
+  },
+  {
+   "filename": "passlib-1.7.4-py2.py3-none-any.whl",
+   "files": [],
+   "name": "passlib",
+   "sha256": "aa6bca462b8d8bda89c70b382f0c298a20b5560af6cbfa2dce410c0a2fb669f1",
+   "target": "linux",
+   "version": "1.7.4"
+  },
+  {
+   "filename": "passlib-1.7.4-py2.py3-none-any.whl",
+   "files": [],
+   "name": "passlib",
+   "sha256": "aa6bca462b8d8bda89c70b382f0c298a20b5560af6cbfa2dce410c0a2fb669f1",
+   "target": "windows",
+   "version": "1.7.4"
+  },
+  {
+   "filename": "peewee-4.5.3-py3-none-any.whl",
+   "files": [],
+   "name": "peewee",
+   "sha256": "4c5db9d2a3c4ae9a5725b229c29af51dbd063193f3a6c03b837974a90e44548c",
+   "target": "linux",
+   "version": "4.5.3"
+  },
+  {
+   "filename": "peewee-4.5.3-py3-none-any.whl",
+   "files": [],
+   "name": "peewee",
+   "sha256": "4c5db9d2a3c4ae9a5725b229c29af51dbd063193f3a6c03b837974a90e44548c",
+   "target": "windows",
+   "version": "4.5.3"
+  },
+  {
+   "filename": "pefile-2023.2.7-py3-none-any.whl",
+   "files": [],
+   "name": "pefile",
+   "sha256": "da185cd2af68c08a6cd4481f7325ed600a88f6a813bad9dea07ab3ef73d8d8d6",
+   "target": "windows",
+   "version": "2023.2.7"
+  },
+  {
+   "filename": "pillow-13.0.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+   "files": [
+    {
+     "path": "PIL/_avif.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "642ebac0cc9ac2e53a6abfb815f392832da737cac2b1f91ebcff7732081c1b65"
+    },
+    {
+     "path": "PIL/_imaging.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "d898ef14b7c4455374dd640484f463ecc7f4e88b8fb41503cd8d19edcd200bf6"
+    },
+    {
+     "path": "PIL/_imagingcms.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "e04cff5147dd848945d2151f7102da62d01cb7ce0021dbc8255fc3047df25a7c"
+    },
+    {
+     "path": "PIL/_imagingft.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "ec9b3071a11d90e5fbe0509f4ffa984a0fde3c848683e5fa2189800a42c248a0"
+    },
+    {
+     "path": "PIL/_imagingmath.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "5bf62104099491a767ab62e72f7fb1f70024c4ad6734466fac4c904a45bebf02"
+    },
+    {
+     "path": "PIL/_imagingmorph.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "981baa3207a79f8bd46dff2bd80350f66950c4cd51d6769320b330fbb395f455"
+    },
+    {
+     "path": "PIL/_imagingtk.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "64ef97cc24e52c8752ba704821945139def64bdeb2d4cc8c0522f76e2ca4971c"
+    },
+    {
+     "path": "PIL/_webp.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "101c37ad4308d511d1fb4fe9220d68a910ec64ec299f05739ed7aeca63fa4c02"
+    },
+    {
+     "path": "pillow.libs/libXau-154567c4.so.6.0.0",
+     "sha256": "8b5a93469805d3550471766696d4755f05bc6ca0587f22c03037ca7d12545c8b"
+    },
+    {
+     "path": "pillow.libs/libavif-c6062d5f.so.16.4.2",
+     "sha256": "d12ec0b696860b292114b130ecac6082fc75c198c1b4fa57b26089e9b0a7eb6a"
+    },
+    {
+     "path": "pillow.libs/libbrotlicommon-53534446.so.1.2.0",
+     "sha256": "72c1ab487e4bd44c906336747bf1926cbf5f164f9d05e0b4fd18b7d8d113b7fe"
+    },
+    {
+     "path": "pillow.libs/libbrotlidec-7e5462ba.so.1.2.0",
+     "sha256": "1b497acc3d8d8e1fc286088f0c288be7c0c54bf5a8fa94b12b23e54de205d48c"
+    },
+    {
+     "path": "pillow.libs/libfreetype-57f805ba.so.6.20.6",
+     "sha256": "5be086dea47fd1c3fadd431ee79fe0b5e5a0c6c38e78f1db55cf2dad17dea430"
+    },
+    {
+     "path": "pillow.libs/libharfbuzz-fb49c9fc.so.0.61450.0",
+     "sha256": "4a30b9e3a12a72691b70b14945f3e8adaa8c2bc191bd8b706aae6ed0f0fa9fc0"
+    },
+    {
+     "path": "pillow.libs/libjpeg-6dc8d115.so.62.4.0",
+     "sha256": "cc04bc42fd6296e81d24d13955fb95bd829624f6c74105eaf4a7fcf2ce42e048"
+    },
+    {
+     "path": "pillow.libs/liblcms2-88eaba2f.so.2.0.19",
+     "sha256": "4cf9f69016c7804bcb4fa56f5bbc55640cb1b7196ac7b93ba29ed9df9bd9ff4d"
+    },
+    {
+     "path": "pillow.libs/liblzma-de26b416.so.5.8.4",
+     "sha256": "ab4d2f260d6777088cc4bd96ce4997a5199d20b94e146a764b02c37d42477ce9"
+    },
+    {
+     "path": "pillow.libs/libopenjp2-e530e1bf.so.2.5.4",
+     "sha256": "eea7a2058e0f2084d41ba88c561bddc866bd38e74f76b5ca4fccb965e2fb1c24"
+    },
+    {
+     "path": "pillow.libs/libpng16-1d1ba958.so.16.58.0",
+     "sha256": "38d5a01026f61afba1bb94698846722840067fc87b2ee9003fe8dcccf1bc155f"
+    },
+    {
+     "path": "pillow.libs/libsharpyuv-0066295b.so.0.1.2",
+     "sha256": "8abd5c39ee3b26330288b2e833d4d9b5d4b5ed4c881649057354df17326b6996"
+    },
+    {
+     "path": "pillow.libs/libtiff-20b7e810.so.6.3.0",
+     "sha256": "729883f61144533eb3215d405e4daad528a68f89e9a1fccf51e9862819f30020"
+    },
+    {
+     "path": "pillow.libs/libwebp-51b0b3f7.so.7.2.0",
+     "sha256": "6a97159a7c36acacb112618eb74720c97bbab4ecc499a8bfeb495dd726285259"
+    },
+    {
+     "path": "pillow.libs/libwebpdemux-9fe2abcc.so.2.0.17",
+     "sha256": "5d728787db553c48c74dccd93d2763ec88234850a5f2f821df11483c8d28d2a7"
+    },
+    {
+     "path": "pillow.libs/libwebpmux-8fb1c9f6.so.3.1.2",
+     "sha256": "6bdb41f738f088e7420374d67a4a6523cc4786f340d355d2bf4f124dcf3d5820"
+    },
+    {
+     "path": "pillow.libs/libxcb-9065bb12.so.1.1.0",
+     "sha256": "f3707868b0b2e78dbdac0994d2977b0ec4303c9c6250f03576b1bd93c42cad63"
+    },
+    {
+     "path": "pillow.libs/libzstd-40ad5e7e.so.1.5.7",
+     "sha256": "95a5af7845018639470635243c36b428f90af32b728804af6d951e7fcb08bbea"
+    }
+   ],
+   "name": "pillow",
+   "sha256": "42d63be3af4f9b951b199b0a9d23365d37ab14687e6d77b74940432c8515c4ca",
+   "target": "linux",
+   "version": "13.0.0"
+  },
+  {
+   "filename": "pillow-13.0.0-cp312-cp312-win_amd64.whl",
+   "files": [
+    {
+     "path": "PIL/_avif.cp312-win_amd64.pyd",
+     "sha256": "3c31d65c8b3b4c91ac2838d5c843a6b2479d775b6904fe654d60b56d41772411"
+    },
+    {
+     "path": "PIL/_imaging.cp312-win_amd64.pyd",
+     "sha256": "7140f56d38dd6cd51512f8122386bcb914c5df2a82eb5f719c973527d9213cee"
+    },
+    {
+     "path": "PIL/_imagingcms.cp312-win_amd64.pyd",
+     "sha256": "2640857cace64d69735bdcaa3987e9ad70f85168abc1a8662079c77ac44b5301"
+    },
+    {
+     "path": "PIL/_imagingft.cp312-win_amd64.pyd",
+     "sha256": "985228f6086171978abb5d04f2f625c489fdc9d7f0a92f2077a621ff184a599e"
+    },
+    {
+     "path": "PIL/_imagingmath.cp312-win_amd64.pyd",
+     "sha256": "01c6f9de6f0d6ed46d1df1d4a9cdf47e399306870453f26a5326368f7db0b3ad"
+    },
+    {
+     "path": "PIL/_imagingmorph.cp312-win_amd64.pyd",
+     "sha256": "e74547cf128ee13d81d7c4ef6d5be079f230062b5a8e9ec648afdc9ce228af39"
+    },
+    {
+     "path": "PIL/_imagingtk.cp312-win_amd64.pyd",
+     "sha256": "e1c87f73e96d2269395624d03b3808300f4b0f795f5fad1ecc3d1492e5dcc7c2"
+    },
+    {
+     "path": "PIL/_webp.cp312-win_amd64.pyd",
+     "sha256": "bb9c64d38a6e4857bd3358e14dbe6cf3a4593b1efcd1185fdba1ef8931550896"
+    }
+   ],
+   "name": "pillow",
+   "sha256": "ff3fe9eb621fbb9db4c4be33ab946f6bac5f98ab50ca8d3260503653656c961b",
+   "target": "windows",
+   "version": "13.0.0"
+  },
+  {
+   "filename": "platformdirs-4.14.9-py3-none-any.whl",
+   "files": [],
+   "name": "platformdirs",
+   "sha256": "d0d3a23e7ff282cfa94b77f5a22b81030dcb68ba0430f90c74f4bd8d090782ea",
+   "target": "linux",
+   "version": "4.14.9"
+  },
+  {
+   "filename": "platformdirs-4.14.9-py3-none-any.whl",
+   "files": [],
+   "name": "platformdirs",
+   "sha256": "d0d3a23e7ff282cfa94b77f5a22b81030dcb68ba0430f90c74f4bd8d090782ea",
+   "target": "windows",
+   "version": "4.14.9"
+  },
+  {
+   "filename": "psycopg-3.3.9-py3-none-any.whl",
+   "files": [],
+   "name": "psycopg",
+   "sha256": "d2d7d04a1ce6dab4f5b27316bea3b52585cafa2f2d631e5b09dd69823f5c26f6",
+   "target": "linux",
+   "version": "3.3.9"
+  },
+  {
+   "filename": "psycopg-3.3.9-py3-none-any.whl",
+   "files": [],
+   "name": "psycopg",
+   "sha256": "d2d7d04a1ce6dab4f5b27316bea3b52585cafa2f2d631e5b09dd69823f5c26f6",
+   "target": "windows",
+   "version": "3.3.9"
+  },
+  {
+   "filename": "psycopg_binary-3.3.9-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+   "files": [
+    {
+     "path": "psycopg_binary.libs/libcom_err-2abe824b.so.2.1",
+     "sha256": "5426dcb54dd01c9eedda05e2179f0e47114e8b48a534ffe9e94916e79471b257"
+    },
+    {
+     "path": "psycopg_binary.libs/libcom_err-55c5739a.so.3.0",
+     "sha256": "c4455194ec84307401ae1dc0049e53703d383c1f1094e613e4a54b19f90094e3"
+    },
+    {
+     "path": "psycopg_binary.libs/libcrypt-bc2db45e.so.1",
+     "sha256": "e2a6f6ff300e287a60dfc0c6fdb76ee01e333068df7c60b4e87453d942ccda65"
+    },
+    {
+     "path": "psycopg_binary.libs/libcrypto-3a0647ea.so.3",
+     "sha256": "e1a48391f48cb5f8392140b43ef9f2fa52f58321f8eadd8a83dc20f7fe398b9e"
+    },
+    {
+     "path": "psycopg_binary.libs/libgssapi_krb5-923083ce.so.2.2",
+     "sha256": "7355c441d02abe41d34959c6f51caa5fac17014799935673ad3cb987b03226e4"
+    },
+    {
+     "path": "psycopg_binary.libs/libk5crypto-459efceb.so.3.1",
+     "sha256": "f4901987c99506969fb156c455d3774fad5aad7bff950fd572dfab8a59a901a6"
+    },
+    {
+     "path": "psycopg_binary.libs/libkeyutils-dfe70bd6.so.1.5",
+     "sha256": "c29e41b03cf4b2dffbfb4960946e2b42f82c0ca5d53d231d3f0fc597ba274488"
+    },
+    {
+     "path": "psycopg_binary.libs/libkrb5-f18b4d11.so.3.3",
+     "sha256": "066e6f8c94967fa3f91f0c723834bde429a18a387e8ec791d34ac56c05bf975b"
+    },
+    {
+     "path": "psycopg_binary.libs/libkrb5support-93fbab13.so.0.1",
+     "sha256": "3404c3db9216ffbbe10f13e5b65b122e1ac6744082c639891f69f0ef28711a2f"
+    },
+    {
+     "path": "psycopg_binary.libs/liblber-7b3e3cc5.so.2.0.200",
+     "sha256": "42e1b323980f325b3fc45b888d026a8fd8cb669997b54885f863f50e48f8f6ef"
+    },
+    {
+     "path": "psycopg_binary.libs/libldap-fb847fea.so.2.0.200",
+     "sha256": "841d1b8a667ab165835b08203fb10cf18904e161d5c3a8b1e4b2c623b04ad505"
+    },
+    {
+     "path": "psycopg_binary.libs/libpq-e9b5c9ac.so.5.18",
+     "sha256": "ee8ad7e6497816c693acc1a9691528e3600db2dc0f5f97634653ec5c025ac565"
+    },
+    {
+     "path": "psycopg_binary.libs/libsasl2-84219a89.so.3.0.0",
+     "sha256": "a01821d4716316892f28751616ad586f679ec66bc18a775205e1a0fab579f00b"
+    },
+    {
+     "path": "psycopg_binary.libs/libssl-6a9b88ec.so.3",
+     "sha256": "5b9d9f1923a0ffd4fd2666819846d61c5bad31f1bf3a16c65bf1fccf5aa37d17"
+    },
+    {
+     "path": "psycopg_binary/_psycopg.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "9cefe0af5a5275941698d4807d3b238def06a1acb876929f0a8879415e7481c6"
+    },
+    {
+     "path": "psycopg_binary/pq.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "16468c67fd85b13951d1b95ea0207ba693ec485bd840f67c200051fd8bd13882"
+    }
+   ],
+   "name": "psycopg-binary",
+   "sha256": "a99f0b9a19ed7a56bf5d6776456b8f15f5364db8853b0f5d184db394a45c391d",
+   "target": "linux",
+   "version": "3.3.9"
+  },
+  {
+   "filename": "psycopg_binary-3.3.9-cp312-cp312-win_amd64.whl",
+   "files": [
+    {
+     "path": "psycopg_binary.libs/libcrypto-3-x64-2e8f488bea4cd837057b41d4992de8ca.dll",
+     "sha256": "2e8f488bea4cd837057b41d4992de8cab90f5c2e873fb79742026e65eeba1b4a"
+    },
+    {
+     "path": "psycopg_binary.libs/libpq-b5fba87b7d467685822e9fec10022db9.dll",
+     "sha256": "b742d756c50bae13556f1bece9a7f73943c283c93dd84deba4f2fcc2ada0f177"
+    },
+    {
+     "path": "psycopg_binary.libs/libssl-3-x64-d878e6db8e3f85ffea8dd83cd38f1e97.dll",
+     "sha256": "ca464ff51d58bf638837dc5b470b95511740b9aa04993a8e8cc7b06500cdf6db"
+    },
+    {
+     "path": "psycopg_binary/_psycopg.cp312-win_amd64.pyd",
+     "sha256": "75718637a17425d4f0d10be0484f3dbf5a71b0790e56882be6cbb3d18655555c"
+    },
+    {
+     "path": "psycopg_binary/pq.cp312-win_amd64.pyd",
+     "sha256": "275047476a98667e5c513bf58613f24dc598cb43c88839136458f1a2690a8039"
+    }
+   ],
+   "name": "psycopg-binary",
+   "sha256": "1ce1a6f04211626ca1a3deadee560235e8686e3888fb18f78d2be3e83bceabc4",
+   "target": "windows",
+   "version": "3.3.9"
+  },
+  {
+   "filename": "pycparser-3.12-py3-none-any.whl",
+   "files": [],
+   "name": "pycparser",
+   "sha256": "a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e",
+   "target": "linux",
+   "version": "3.12"
+  },
+  {
+   "filename": "pycparser-3.12-py3-none-any.whl",
+   "files": [],
+   "name": "pycparser",
+   "sha256": "a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e",
+   "target": "windows",
+   "version": "3.12"
+  },
+  {
+   "filename": "pydantic-2.9.2-py3-none-any.whl",
+   "files": [],
+   "name": "pydantic",
+   "sha256": "f048cec7b26778210e28a0459867920654d48e5e62db0958433636cde4254f12",
+   "target": "linux",
+   "version": "2.9.2"
+  },
+  {
+   "filename": "pydantic-2.9.2-py3-none-any.whl",
+   "files": [],
+   "name": "pydantic",
+   "sha256": "f048cec7b26778210e28a0459867920654d48e5e62db0958433636cde4254f12",
+   "target": "windows",
+   "version": "2.9.2"
+  },
+  {
+   "filename": "pydantic_core-2.23.4-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+   "files": [
+    {
+     "path": "pydantic_core/_pydantic_core.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "12d2b61e3231c06bc0a534cef83043e83a4fd1bbd15ae6fab558c99f4fef2623"
+    }
+   ],
+   "name": "pydantic-core",
+   "sha256": "128585782e5bfa515c590ccee4b727fb76925dd04a98864182b22e89a4e6ed36",
+   "target": "linux",
+   "version": "2.23.4"
+  },
+  {
+   "filename": "pydantic_core-2.23.4-cp312-none-win_amd64.whl",
+   "files": [
+    {
+     "path": "pydantic_core/_pydantic_core.cp312-win_amd64.pyd",
+     "sha256": "229bfcef7112f291970fc0857e33c47cddf369249478a6ffc18d47880bec0894"
+    }
+   ],
+   "name": "pydantic-core",
+   "sha256": "97df63000f4fea395b2824da80e169731088656d1818a11b95f3b173747b6cd9",
+   "target": "windows",
+   "version": "2.23.4"
+  },
+  {
+   "filename": "pydantic_settings-2.5.2-py3-none-any.whl",
+   "files": [],
+   "name": "pydantic-settings",
+   "sha256": "2c912e55fd5794a59bf8c832b9de832dcfdf4778d79ff79b708744eed499a907",
+   "target": "linux",
+   "version": "2.5.2"
+  },
+  {
+   "filename": "pydantic_settings-2.5.2-py3-none-any.whl",
+   "files": [],
+   "name": "pydantic-settings",
+   "sha256": "2c912e55fd5794a59bf8c832b9de832dcfdf4778d79ff79b708744eed499a907",
+   "target": "windows",
+   "version": "2.5.2"
+  },
+  {
+   "filename": "pyinstaller-6.16.0-py3-none-win_amd64.whl",
+   "files": [
+    {
+     "path": "PyInstaller/bootloader/Windows-64bit-intel/run.exe",
+     "sha256": "c384e3d8007a0117ec61c8ff5c0e9032e398de1a25c3103978e9f02b43ab7145"
+    },
+    {
+     "path": "PyInstaller/bootloader/Windows-64bit-intel/run_d.exe",
+     "sha256": "09b3a87f3e95208f42cda8e1e64befabae0d98fc5db93d8ccc0fca3445d029ed"
+    },
+    {
+     "path": "PyInstaller/bootloader/Windows-64bit-intel/runw.exe",
+     "sha256": "a01970f0da2a7130097dabf370144e9c3e131e694e0da62cb554f61bad8856f0"
+    },
+    {
+     "path": "PyInstaller/bootloader/Windows-64bit-intel/runw_d.exe",
+     "sha256": "1c1a99f3573378919a0420607bb60a94b05261a416ae15f75996f68d93f5526d"
+    }
+   ],
+   "name": "pyinstaller",
+   "sha256": "bc10eb1a787f99fea613509f55b902fbd2d8b73ff5f51ff245ea29a481d97d41",
+   "target": "windows",
+   "version": "6.16.0"
+  },
+  {
+   "filename": "pyinstaller_hooks_contrib-2026.9-py3-none-any.whl",
+   "files": [],
+   "name": "pyinstaller-hooks-contrib",
+   "sha256": "fb3e67dd64122561724c48ad0366ac9e8c16e638b63bf7d85de03bf3fdbf06c3",
+   "target": "windows",
+   "version": "2026.9"
+  },
+  {
+   "filename": "pyjwt-2.15.1-py3-none-any.whl",
+   "files": [],
+   "name": "pyjwt",
+   "sha256": "42d59d631f7768a1028a64c7ff581a9bf7519804daf91fc5b6c56e30eec5e193",
+   "target": "linux",
+   "version": "2.15.1"
+  },
+  {
+   "filename": "pyjwt-2.15.1-py3-none-any.whl",
+   "files": [],
+   "name": "pyjwt",
+   "sha256": "42d59d631f7768a1028a64c7ff581a9bf7519804daf91fc5b6c56e30eec5e193",
+   "target": "windows",
+   "version": "2.15.1"
+  },
+  {
+   "filename": "python_dateutil-4.0.0-py3-none-any.whl",
+   "files": [],
+   "name": "python-dateutil",
+   "sha256": "a5e246f79eb80475e691bf93862cead98decd8a498cf53ba0516fcdc0f50dc1c",
+   "target": "linux",
+   "version": "4.0.0"
+  },
+  {
+   "filename": "python_dateutil-4.0.0-py3-none-any.whl",
+   "files": [],
+   "name": "python-dateutil",
+   "sha256": "a5e246f79eb80475e691bf93862cead98decd8a498cf53ba0516fcdc0f50dc1c",
+   "target": "windows",
+   "version": "4.0.0"
+  },
+  {
+   "filename": "python_dotenv-1.2.4-py3-none-any.whl",
+   "files": [],
+   "name": "python-dotenv",
+   "sha256": "42269a8a5b3fd54ffa6f3d84b18abed50064717576b4ecf03dc4a55d8aa04fdc",
+   "target": "linux",
+   "version": "1.2.4"
+  },
+  {
+   "filename": "python_dotenv-1.2.4-py3-none-any.whl",
+   "files": [],
+   "name": "python-dotenv",
+   "sha256": "42269a8a5b3fd54ffa6f3d84b18abed50064717576b4ecf03dc4a55d8aa04fdc",
+   "target": "windows",
+   "version": "1.2.4"
+  },
+  {
+   "filename": "python_multipart-0.0.32-py3-none-any.whl",
+   "files": [],
+   "name": "python-multipart",
+   "sha256": "ff6d3f776f16878c894e52e107296ffc890e913c611b1a4ec6c44e2821fe2e23",
+   "target": "linux",
+   "version": "0.0.32"
+  },
+  {
+   "filename": "python_multipart-0.0.32-py3-none-any.whl",
+   "files": [],
+   "name": "python-multipart",
+   "sha256": "ff6d3f776f16878c894e52e107296ffc890e913c611b1a4ec6c44e2821fe2e23",
+   "target": "windows",
+   "version": "0.0.32"
+  },
+  {
+   "filename": "python_pkcs11-0.10.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+   "files": [
+    {
+     "path": "pkcs11/_pkcs11.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "ee2063d14e0b5d83bed3e9044d54c7daea8aa7d0438329d044b542af38984841"
+    }
+   ],
+   "name": "python-pkcs11",
+   "sha256": "431ab2da60074f08e0a96b6cb4aa61816feebf620a93625f7a0f6579dfc7ef5a",
+   "target": "linux",
+   "version": "0.10.1"
+  },
+  {
+   "filename": "pytz-2026.6-py2.py3-none-any.whl",
+   "files": [],
+   "name": "pytz",
+   "sha256": "7fed3fee8fd6bd4a2b7b75a8d56021d0624127bf69bd5691f115db929ac570b3",
+   "target": "linux",
+   "version": "2026.6"
+  },
+  {
+   "filename": "pytz-2026.6-py2.py3-none-any.whl",
+   "files": [],
+   "name": "pytz",
+   "sha256": "7fed3fee8fd6bd4a2b7b75a8d56021d0624127bf69bd5691f115db929ac570b3",
+   "target": "windows",
+   "version": "2026.6"
+  },
+  {
+   "filename": "pywin32_ctypes-0.2.3-py3-none-any.whl",
+   "files": [],
+   "name": "pywin32-ctypes",
+   "sha256": "8a1513379d709975552d202d942d9837758905c8d01eb82b8bcc30918929e7b8",
+   "target": "windows",
+   "version": "0.2.3"
+  },
+  {
+   "filename": "PyYAML-6.0.2-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+   "files": [
+    {
+     "path": "yaml/_yaml.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "3c9160c677347f90f275ee962a6066e9f6566a96b099697b68146bb978d103cd"
+    }
+   ],
+   "name": "pyyaml",
+   "sha256": "80bab7bfc629882493af4aa31a4cfa43a4c57c83813253626916b8c7ada83476",
+   "target": "linux",
+   "version": "6.0.2"
+  },
+  {
+   "filename": "PyYAML-6.0.2-cp312-cp312-win_amd64.whl",
+   "files": [
+    {
+     "path": "yaml/_yaml.cp312-win_amd64.pyd",
+     "sha256": "071edefcb110c7b727775fc0f7f9c2969dd7efb83efcbc356a8000b5865bc169"
+    }
+   ],
+   "name": "pyyaml",
+   "sha256": "7e7401d0de89a9a855c839bc697c079a4af81cf878373abd7dc625847d25cbd8",
+   "target": "windows",
+   "version": "6.0.2"
+  },
+  {
+   "filename": "reportlab-4.5.1-py3-none-any.whl",
+   "files": [],
+   "name": "reportlab",
+   "sha256": "06fce8cb56c83307cfa4909cdf4e6a2ddbb44e5d6ef4d2edca896d7e9769f091",
+   "target": "linux",
+   "version": "4.5.1"
+  },
+  {
+   "filename": "reportlab-4.5.1-py3-none-any.whl",
+   "files": [],
+   "name": "reportlab",
+   "sha256": "06fce8cb56c83307cfa4909cdf4e6a2ddbb44e5d6ef4d2edca896d7e9769f091",
+   "target": "windows",
+   "version": "4.5.1"
+  },
+  {
+   "filename": "requests-2.34.2-py3-none-any.whl",
+   "files": [],
+   "name": "requests",
+   "sha256": "2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0",
+   "target": "linux",
+   "version": "2.34.2"
+  },
+  {
+   "filename": "requests-2.34.2-py3-none-any.whl",
+   "files": [],
+   "name": "requests",
+   "sha256": "2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0",
+   "target": "windows",
+   "version": "2.34.2"
+  },
+  {
+   "filename": "scipy-1.18.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+   "files": [
+    {
+     "path": "scipy.libs/libgfortran-040039e1-0352e75f.so.5.0.0",
+     "sha256": "c6090048eccc763522c12ef016f81da6b627cb3a044f55cf0479a839c41c0980"
+    },
+    {
+     "path": "scipy.libs/libgfortran-83c28eba.so.5.0.0",
+     "sha256": "e554879fee7eda80055b6ca1407a54d00050874f830cc86b2bf3f50df5c7bb2b"
+    },
+    {
+     "path": "scipy.libs/libquadmath-2284e583.so.0.0.0",
+     "sha256": "a9307bbaa353623fa014e8b682d50c4629f5e5c7d61daa9a8652f7d165cd421a"
+    },
+    {
+     "path": "scipy.libs/libquadmath-96973f99-934c22de.so.0.0.0",
+     "sha256": "6ed5137f412781ad7863439fb543613f620b43c32b63292a0029246162f5bbc6"
+    },
+    {
+     "path": "scipy.libs/libscipy_openblas-5f890258.so",
+     "sha256": "2a5b4c1a6311873c59132b2ceaaf3c26258a17350b7cd27ea8782a47e3322981"
+    },
+    {
+     "path": "scipy/_cyutility.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "ea8548c593ec88036409e14e8940e84adf27b0c72f942240c3527b4e6b193e7c"
+    },
+    {
+     "path": "scipy/_lib/_ccallback_c.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "1fcb0dee747e2cd6e0db04f7ffa29c23d848fbd1ab5cda491c46eb5088af899b"
+    },
+    {
+     "path": "scipy/_lib/_fpumode.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "4289aae89227eef1998a05715da4ecf835fb37cdf8a6da22941083c425b0a9ed"
+    },
+    {
+     "path": "scipy/_lib/_test_ccallback.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "1ede4895971c5028d8887880136d8fa6db6eb882be5f2ca8d28558e885e44bd4"
+    },
+    {
+     "path": "scipy/_lib/_test_deprecation_call.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "e2d413ffee6e7bb62ba3810b0823c6734aae16d5c71df1bb1dddb5bc125a173b"
+    },
+    {
+     "path": "scipy/_lib/_test_deprecation_def.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "08185979df2225a7f6ca39d04be706506553b13d0332c5c8484bf081e14c4efb"
+    },
+    {
+     "path": "scipy/_lib/_uarray/_uarray.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "ca83664f94c09db3b054260ec762112b16fc6543d259b3477f26fa6f6639c7c0"
+    },
+    {
+     "path": "scipy/_lib/messagestream.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "91efe5c00a13e7fa9a7ff63576870906a012b131506068363e099cbab8cf51b8"
+    },
+    {
+     "path": "scipy/cluster/hierarchy/_hierarchy.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "0e86dde705c33cf95299c22c3a2e1fd7cf98aa6e4b8132f6683fa350b309c72e"
+    },
+    {
+     "path": "scipy/cluster/hierarchy/_optimal_leaf_ordering.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "833ceec3eb0edef7a63cbccfbafb9f32307dc319b06c15a52b90ce734013a3ba"
+    },
+    {
+     "path": "scipy/cluster/vq/_vq.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "c96e8bd6b5eaccdf137eec6f94fb0af5f36b97178687ce3254d098527ddcef87"
+    },
+    {
+     "path": "scipy/fft/_duccfft/pyduccfft.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "37411194f8151a3535904980eefcb60a3a2a3b0a240d1cbda3f73e7a86ff5904"
+    },
+    {
+     "path": "scipy/fftpack/convolve.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "582a77bfc1e7c2b80cae70d75334d217803c583cdc2f991ddafd2aa922204ded"
+    },
+    {
+     "path": "scipy/integrate/_dop.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "d04d3a40899ba636d95126f2b1f5c63cdfe894fc7750c37b091beb08e09015c3"
+    },
+    {
+     "path": "scipy/integrate/_odepack.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "072c9a9323d62ded5356d6a1a4f8b6982c543c56f8dd4098764bd73d1406b4a5"
+    },
+    {
+     "path": "scipy/integrate/_quadpack.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "9777d8fac32133bf9369b64084046c2a93197303e1018d9357ef4c57b18c8c6f"
+    },
+    {
+     "path": "scipy/integrate/_test_multivariate.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "d8421941f02d2e7dd188d887d7240be1b77e1822682f625687bf9c3931d13ba7"
+    },
+    {
+     "path": "scipy/integrate/_vode.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "dc07aea1b34807245527dd40138f3f759d33f1622742db48cd1476057a3f81e1"
+    },
+    {
+     "path": "scipy/interpolate/_dierckx.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "f12288427c95652fa11f44e91883ba04d1c07c38794eb21b81e3e5a84f1c069a"
+    },
+    {
+     "path": "scipy/interpolate/_fitpack.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "4863b270a2e8b734bf3225b31102fc685383f57a242b8f253f1bbaad4887a2cb"
+    },
+    {
+     "path": "scipy/interpolate/_interpnd.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "94dc0c440b19b1afdd17abd2c14edff7ce1ce2e91a0f282997cd50123139509f"
+    },
+    {
+     "path": "scipy/interpolate/_ppoly.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "633fb8a3631e40b081db6b68dfef272ff94e4a867baca303db8ade20731d4e96"
+    },
+    {
+     "path": "scipy/interpolate/_rbfinterp_pythran.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "6a2def5b4d31f205d9182cb55cbc8421c805dde3d512469a2a441b64849f212e"
+    },
+    {
+     "path": "scipy/interpolate/_rgi_cython.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "8643a9533a9560402c0dd2bdac12b5a88536f3ca701e712660996ae85248bbf9"
+    },
+    {
+     "path": "scipy/io/_fast_matrix_market/_fmm_core.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "120a09a04f988fcf2ba5d67dc27c60b24cd7ea5b8847915d5944eba05f5e22a3"
+    },
+    {
+     "path": "scipy/io/matlab/_mio5_utils.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "92ac2ab2fd8fc70926e0689841a2d8c90ce02712ee571f7063971061911e21fc"
+    },
+    {
+     "path": "scipy/io/matlab/_mio_utils.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "907fffdca2ed76b5c1d0897c3f2f80ed4111edebfb7384f3b619fa560c84228f"
+    },
+    {
+     "path": "scipy/io/matlab/_streams.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "6b6043674fb9c19de307b422c19735d9d0d6b3e8c8bd8cdfafda603fab41fa2a"
+    },
+    {
+     "path": "scipy/linalg/_batched_linalg.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "325de462569dbacb15483dddbc94a58f76871b01ed1b3fc90894b12e19a528a9"
+    },
+    {
+     "path": "scipy/linalg/_cythonized_array_utils.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "71dc0b9524da3f0b4e31c92a98cbb0d51c648fea593fd42e674923a656b95f8b"
+    },
+    {
+     "path": "scipy/linalg/_decomp_interpolative.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "22f7d2f452213261468fbc3660e59b8044f946c26a63483e3cd63f3305fb5c61"
+    },
+    {
+     "path": "scipy/linalg/_decomp_update.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "eab716fba55479b68e0c77ebd638aed5c4cbd7c7bd9394cef8a886815c0ed5a2"
+    },
+    {
+     "path": "scipy/linalg/_fblas.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "86699b9965da581ab481d87e5551db3648853e844063ae94f0a18d42440b65c1"
+    },
+    {
+     "path": "scipy/linalg/_flapack.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "b9ce95bbb3147685fbc40d211a237c42c5d2594e2ea769401cc2b3d8a61d055d"
+    },
+    {
+     "path": "scipy/linalg/_internal_matfuncs.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "b44c66052f410baa95e46c61c8128132226e92a47f050e8e69b50c5bc8740fd1"
+    },
+    {
+     "path": "scipy/linalg/_linalg_pythran.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "8f0585967356cb4bb1084b6b575dcccf6e73ecf2157b059abbf8a8e5700c199d"
+    },
+    {
+     "path": "scipy/linalg/_matfuncs_sqrtm_triu.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "251ac67dd0781d621d0808accb3c30c591db9611dea46be1fa6b39dee03a158b"
+    },
+    {
+     "path": "scipy/linalg/_solve_toeplitz.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "bea444b6cd69593c62acce6797e27d82c153303715ae69ffd006504e0b95f289"
+    },
+    {
+     "path": "scipy/linalg/cython_blas.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "09ecadd580b91ef2d9282c80205b802c4b4bfa9a9f610876773c95885ff1817c"
+    },
+    {
+     "path": "scipy/linalg/cython_lapack.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "b6b592c84cf5a434f4e06ffccb276b4c0a08a92179dac79697dca6786d3d6583"
+    },
+    {
+     "path": "scipy/ndimage/_ctest.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "08b9335fc4a54482cc66c73279d59e3a84176f4e9c070ce3cb47bc730617afc2"
+    },
+    {
+     "path": "scipy/ndimage/_cytest.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "05a88130ab223b490ad52f8a96182bb92ab9f4bc367a06069e49fbe83194dcf4"
+    },
+    {
+     "path": "scipy/ndimage/_nd_image.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "cdd1e83e2258cefd5927dd452e797a555919cda97b7bda337ca8671896ed5c10"
+    },
+    {
+     "path": "scipy/ndimage/_ni_label.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "c2d8784a463e188965f9d97b2d3e1cfb6ffe9fc10d750a675d075c8e9fe67819"
+    },
+    {
+     "path": "scipy/ndimage/_rank_filter_1d.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "d8e4fb13a9203cb15c819b37d5a3a74076a3feb84f90bb6b94d5829227db1b50"
+    },
+    {
+     "path": "scipy/odr/__odrpack.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "e639e371a00b487c7c260506ed24dd3df36d9bd09bb08400f1f57fd791d2860f"
+    },
+    {
+     "path": "scipy/optimize/_bglu_dense.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "bda26c8783f1033c6786ec31b698701a5a1944531984049024c68835f900cd5f"
+    },
+    {
+     "path": "scipy/optimize/_direct.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "78c3da24464d6099ac8bf84952020c0a0e7a27e4cd251de9b8d8ed53840ef622"
+    },
+    {
+     "path": "scipy/optimize/_group_columns.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "6960dfaac421b3a8b3ce085ae24a3dd98e03e83f5854f4454ad6dee45a90784d"
+    },
+    {
+     "path": "scipy/optimize/_highspy/_core.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "33fb5a6a86b8fb914b26e69f8f046274b0b043d202511109365d3fde180c540d"
+    },
+    {
+     "path": "scipy/optimize/_highspy/_highs_options.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "116ed72be9accceafcdeb58d5d02308e5023b9bc98118303a79d3bc24fe171d6"
+    },
+    {
+     "path": "scipy/optimize/_lbfgsb.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "b64a96406e91c0f7b080dd28daed879485322224ac7c3e10d325808aef0cce15"
+    },
+    {
+     "path": "scipy/optimize/_lsap.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "9e9602ef6d54be544b8a1d697f1f6038ca2bd3e2ad8e40f0440c5bc70f6f8b12"
+    },
+    {
+     "path": "scipy/optimize/_lsq/givens_elimination.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "ed0b4c05891e94a5a960417746949bb93c86e78b585044c0b4e26a0e06982517"
+    },
+    {
+     "path": "scipy/optimize/_minpack.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "054d0cbb081cd893030699df20e56d969b68afd99603bfee5000b0b9e03121ad"
+    },
+    {
+     "path": "scipy/optimize/_moduleTNC.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "4a3112ad28b58a26948c1c4f78726cf0479e79fe5827237b92db6b21da9cc2f8"
+    },
+    {
+     "path": "scipy/optimize/_pava_pybind.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "add5e4713a3f47b43f804f342b0eea87e4c1907237ee1706ed14a50f5285ebfb"
+    },
+    {
+     "path": "scipy/optimize/_slsqplib.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "9aeb671ad4d2e8784bf9315312226cb3a9ba4bbc139b9469e59ca4904d54daf7"
+    },
+    {
+     "path": "scipy/optimize/_trlib/_trlib.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "407a1299a892caa9617f70d83ce7f079d9f32e026913dbd1e1cb1cc34c2ce593"
+    },
+    {
+     "path": "scipy/optimize/_zeros.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "53e48a69c5cfae5a592f436faa15f2dff22a88a8ea084e3142cd03407992b26a"
+    },
+    {
+     "path": "scipy/optimize/cython_optimize/_zeros.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "b113504b745cafc6710ff2692b17da70ab30e70d8a2583f0b3f2c957128370a7"
+    },
+    {
+     "path": "scipy/signal/_max_len_seq_inner.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "41c4f890ccf6da5e84558b6d8f2cae19dc28279e32271fc266dc12e13cf210f7"
+    },
+    {
+     "path": "scipy/signal/_peak_finding_utils.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "7f547534a9c3f5608284cf93e189e2f4036adcdf0e73989f2d004812e4d25fc3"
+    },
+    {
+     "path": "scipy/signal/_sigtools.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "b95d8dd95b8ceb6cc99e59cf2672a0f98fa516c48cdc4c9a8b6ef30ae9f12c42"
+    },
+    {
+     "path": "scipy/signal/_sosfilt.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "dc395d746cc9879aa41dcfd1144613525a44e561a11d5f34b651c20c8a3bba08"
+    },
+    {
+     "path": "scipy/signal/_spline.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "ee5359f23f76e84e91e2e3408b7b3fd4bbd0dfe8ea4cbbaa3546c63e351c8c49"
+    },
+    {
+     "path": "scipy/signal/_upfirdn_apply.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "b44aba30d7c5b8efe4d7220439e2f05ece000a1cbd2d66bac7156f90089d64e5"
+    },
+    {
+     "path": "scipy/sparse/_csparsetools.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "b7ca396a0686f87c2767e5bbeddf2eb5d6d40894d0283774584aed7cde87b19d"
+    },
+    {
+     "path": "scipy/sparse/_sparsetools.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "cc0a6897bae0bc9e0b8be15e38a3d9d15dcb34e3acf1b22656171117af71fcc5"
+    },
+    {
+     "path": "scipy/sparse/csgraph/_flow.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "e916fb4555f097547989807d6e4e23978d195ba9f3ff8a60b6117bc5d9032e02"
+    },
+    {
+     "path": "scipy/sparse/csgraph/_matching.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "57636d89fcb29cdf654ffa5b6d0120ff25d1fb8d0d608b68e7aaaf5b2cf6c919"
+    },
+    {
+     "path": "scipy/sparse/csgraph/_min_spanning_tree.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "9fb7f1e07981da2d631105c0a83adaec1afc44b03e0238f645f35e26188a1c72"
+    },
+    {
+     "path": "scipy/sparse/csgraph/_reordering.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "1354563644ee9209f297761697bc215cdb22c79b718cd57c916926037ac1c9e9"
+    },
+    {
+     "path": "scipy/sparse/csgraph/_shortest_path.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "432679757ec4e8c34a4c0903d1e1aaceec6d0232043e2014f1de436a0094a088"
+    },
+    {
+     "path": "scipy/sparse/csgraph/_tools.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "e1ec508d60f12cc7d38621513c0fa994593a0ff3dda89ab806fa9e9bb2de4b16"
+    },
+    {
+     "path": "scipy/sparse/csgraph/_traversal.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "8a110bc9b246c65b4290a529e4f5f87667da30781dcbd690e0833b7f25bf1abb"
+    },
+    {
+     "path": "scipy/sparse/linalg/_dsolve/_superlu.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "b7cc362fe1b3a25a1f1c0fa36b5350869901273c79b8692392cc2f8ef273dc54"
+    },
+    {
+     "path": "scipy/sparse/linalg/_eigen/arpack/_arpacklib.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "be1f166a30bc7ab506a81922430d82b16ad2013cb0dfb7917ea15510106b46c3"
+    },
+    {
+     "path": "scipy/sparse/linalg/_propack.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "b0fc98a02b3367027b9f22f2afacca2e5ae57b656077e216946398bfc5eb028e"
+    },
+    {
+     "path": "scipy/spatial/_ckdtree.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "3d2b0626f25c41939ecd57a8f9f99b4ed7f2f074f39e9af41f63c39946244099"
+    },
+    {
+     "path": "scipy/spatial/_distance_pybind.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "5ef008015ebba788b98c647047afa9a46b0cccc4340c8dc4a880e2587e4b5bc9"
+    },
+    {
+     "path": "scipy/spatial/_distance_wrap.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "4a25a65e63e8fad64206d75d8f085f1f87489c453dc4065ed93457596f12900c"
+    },
+    {
+     "path": "scipy/spatial/_hausdorff.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "8bbe6c5dce440c42a16c9f0d3af34d12d8b499cc7aa055355cd8fb471f0129ba"
+    },
+    {
+     "path": "scipy/spatial/_qhull.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "f0ece0e7838e9d1ee5c3126292fed225e740734d99280b0faa3ff1cf726b531a"
+    },
+    {
+     "path": "scipy/spatial/_voronoi.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "e8baae25d565c44aa6fef18e08b67e3a2db32d01023a1e48a42501fb084f6e1e"
+    },
+    {
+     "path": "scipy/spatial/transform/_rigid_transform_cy.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "8d025603d3b079716af5331e0b4cf7a3fa3020d56ec106200d9258e07960c862"
+    },
+    {
+     "path": "scipy/spatial/transform/_rotation_cy.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "bdb2a72c5d97e35e0a3cbf64d20c86c9fa7e81bcb1ddf8208cd7832daa3e9b39"
+    },
+    {
+     "path": "scipy/special/_comb.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "680064f6d2ccce29c1b3937562cdb898560c94af434c3a6a429394858e4915fb"
+    },
+    {
+     "path": "scipy/special/_ellip_harm_2.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "b4748cee5d175467c3a2c68fca886cf607bd0a58096472dd0beba2f2f4687da0"
+    },
+    {
+     "path": "scipy/special/_gufuncs.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "19efbca6732a4489ac6ae872640b407bc83974a668fa4b7d4b55e3606cab301e"
+    },
+    {
+     "path": "scipy/special/_specfun.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "2c27f344e2f8d3e97e3b070ee440592ba90324ae4263524ff4e85168388d6924"
+    },
+    {
+     "path": "scipy/special/_special_ufuncs.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "5aa5984456082656fa66012b11e4eebff25e1e993cf6d50460a083086f0679d3"
+    },
+    {
+     "path": "scipy/special/_test_internal.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "f1dd3dd1977a0cbc94f36f210dd68eba145c7aba3f2c27956f426d91020fdf3d"
+    },
+    {
+     "path": "scipy/special/_ufuncs.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "d68fb91d24c37818f6c2de52b63c8257c29617d62a58d1aabdc51dc9d055d4b5"
+    },
+    {
+     "path": "scipy/special/_ufuncs_cxx.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "28dd61ac417abb7d4b9917d787d87146ba5ce6df1ce7e42f5a993e7aea66c9d7"
+    },
+    {
+     "path": "scipy/special/cython_special.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "ebd81a54547f57694319ac176a50b7a148e1f41c1dae687a65e2347454b9e699"
+    },
+    {
+     "path": "scipy/stats/_ansari_swilk_statistics.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "5612c6f57a8e97a467d88019f5428314e8b8bc7907dec7028671f1629d08db7a"
+    },
+    {
+     "path": "scipy/stats/_biasedurn.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "5de2fd26b29b90c9e3090f1b0b738782f601b92222ba94d9cb6a4b1a898b46c5"
+    },
+    {
+     "path": "scipy/stats/_levy_stable/levyst.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "415a779f77d26003a24a2b6da0ce971ed18d597c80a6bdec7bd00347f58a05ec"
+    },
+    {
+     "path": "scipy/stats/_qmc_cy.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "13d71387da10a610c119621119f26a981474737dc105153d24248ba566285fda"
+    },
+    {
+     "path": "scipy/stats/_qmvnt_cy.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "f24c941ac05f683264bbc14ff0cc4da1468bb75a2d788f40b5fc68c484e7aec9"
+    },
+    {
+     "path": "scipy/stats/_rcont/rcont.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "cac8d420bff9e2bf24fd12b85bd3ab6d123a8fe13af3aa475cef7ce775205154"
+    },
+    {
+     "path": "scipy/stats/_sobol.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "f26c7d98b4befa24ddfdf90406b3d7b33cff94f60b473d33a0af82ee329c9a77"
+    },
+    {
+     "path": "scipy/stats/_stats.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "ae458e9e7341aa4b88d2bb2225def5108b5fecc6092a9dee86634f8504d89d3a"
+    },
+    {
+     "path": "scipy/stats/_stats_pythran.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "14320c5a7e42ed3a39a3606acdeb108aae23f0038307e35ae28090808239c530"
+    },
+    {
+     "path": "scipy/stats/_unuran/unuran_wrapper.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "f6fc277c78c018ca5d7ef03d0ae46357e6af4aebc3137a3d0c005f9fe8c09f1b"
+    }
+   ],
+   "name": "scipy",
+   "sha256": "1f55797419e16e7f30cf88ffb3113ce0467f00cfe3f70d5c281730b21769bfc2",
+   "target": "linux",
+   "version": "1.18.0"
+  },
+  {
+   "filename": "scipy-1.18.0-cp312-cp312-win_amd64.whl",
+   "files": [
+    {
+     "path": "scipy.libs/libscipy_openblas-197ee2fc9b4d071f7e048078cac74115.dll",
+     "sha256": "197ee2fc9b4d071f7e048078cac741151a6585d871061cf5f88c0c73e31963a5"
+    },
+    {
+     "path": "scipy/_cyutility.cp312-win_amd64.pyd",
+     "sha256": "b3102b5a84e4bd1bcc6c86bdd8d6c9fdc4f39ce0dafef7b50cf18d710fac7b81"
+    },
+    {
+     "path": "scipy/_lib/_ccallback_c.cp312-win_amd64.pyd",
+     "sha256": "b3a9892a3d2d8ffdcaaff24d8fb5a9c0daacb4ad38308c961361b37a74659525"
+    },
+    {
+     "path": "scipy/_lib/_fpumode.cp312-win_amd64.pyd",
+     "sha256": "7e2138c3e707b9439e30d77defa27106821e02dd36c0c27e8b4c56c0c6c14c31"
+    },
+    {
+     "path": "scipy/_lib/_test_ccallback.cp312-win_amd64.pyd",
+     "sha256": "59f42c9faca8e8b1dcebd1ae2536239e118222ac50b28ed97100d9aa69f9c13b"
+    },
+    {
+     "path": "scipy/_lib/_test_deprecation_call.cp312-win_amd64.pyd",
+     "sha256": "f1778a313e2379bf7b61f0c77cd85a75f2efc67ca09388a1dd89dfb1fe28b7e9"
+    },
+    {
+     "path": "scipy/_lib/_test_deprecation_def.cp312-win_amd64.pyd",
+     "sha256": "097892fddfd27a9d963599dbc9e58139a30a0240a523b428f261c14987da5bc5"
+    },
+    {
+     "path": "scipy/_lib/_uarray/_uarray.cp312-win_amd64.pyd",
+     "sha256": "c58665ad352ec673e39f041d1ce5927a546e946d19fd5d3a3f19add02ddd9a3c"
+    },
+    {
+     "path": "scipy/_lib/messagestream.cp312-win_amd64.pyd",
+     "sha256": "3f2449f1b0711c9711bd65588618e29684777c9927f89446ec077dd0fa9d8f25"
+    },
+    {
+     "path": "scipy/cluster/hierarchy/_hierarchy.cp312-win_amd64.pyd",
+     "sha256": "07eabb4d0ae2e9568bd81ff33e1d8415c726d0aea2e69555a81d7c37ef78369e"
+    },
+    {
+     "path": "scipy/cluster/hierarchy/_optimal_leaf_ordering.cp312-win_amd64.pyd",
+     "sha256": "2dd1cdf4b2a413b57ad2a710bde90e10c10487e158e5458f71644956c0ddb0b1"
+    },
+    {
+     "path": "scipy/cluster/vq/_vq.cp312-win_amd64.pyd",
+     "sha256": "86d1fdaa7cbd0fa2e7008f60a7da6e7682b17419e02e207c1fde7d7dfd3bd7f6"
+    },
+    {
+     "path": "scipy/fft/_duccfft/pyduccfft.cp312-win_amd64.pyd",
+     "sha256": "0d9b1653acc08a326f9801d39d27dccf5566090c18558053243634995f2f9ac9"
+    },
+    {
+     "path": "scipy/fftpack/convolve.cp312-win_amd64.pyd",
+     "sha256": "bc0e9349cde2ad07d3ea0e0700397dabe034bfa9e5be6953b73088a1a14d03f6"
+    },
+    {
+     "path": "scipy/integrate/_dop.cp312-win_amd64.pyd",
+     "sha256": "bf8f46ff9623f69935154caf049412f314ee635c232b613156acf09a490d6faa"
+    },
+    {
+     "path": "scipy/integrate/_odepack.cp312-win_amd64.pyd",
+     "sha256": "6b1ce4cae9d9393bc838fe8c6b48e4558fa52eb41d90a1a02b51b0c468849aff"
+    },
+    {
+     "path": "scipy/integrate/_quadpack.cp312-win_amd64.pyd",
+     "sha256": "4dfc861b537ca00a2294f1b1100a1358f47e3b924174fa1ed00e341d12c6945f"
+    },
+    {
+     "path": "scipy/integrate/_test_multivariate.cp312-win_amd64.pyd",
+     "sha256": "f8397ef47a950fe8f02eebf6a70aaaf7044cc3aa8deacf99d958689858425ba4"
+    },
+    {
+     "path": "scipy/integrate/_vode.cp312-win_amd64.pyd",
+     "sha256": "adc023a48f98cde6220a45d96f661f7a801cf5d8f1837748cbf8479fd8b39624"
+    },
+    {
+     "path": "scipy/interpolate/_dierckx.cp312-win_amd64.pyd",
+     "sha256": "f82ae73f0bd09ef3d8d1aa8cbdbf8ffe60cf59ef258949a61fc0f45cbd9d33c6"
+    },
+    {
+     "path": "scipy/interpolate/_fitpack.cp312-win_amd64.pyd",
+     "sha256": "ec4715e4a372cfbdff9868d07911f37a099b571be55f7551d22a768b77597f56"
+    },
+    {
+     "path": "scipy/interpolate/_interpnd.cp312-win_amd64.pyd",
+     "sha256": "b62776b303687243bcab819aed7b28674e71a1d7752c9894a246452b50bec49a"
+    },
+    {
+     "path": "scipy/interpolate/_ppoly.cp312-win_amd64.pyd",
+     "sha256": "fe527c23befb193c5b5348ad4a8a5a3c1b4b88e001075a273dc3edc131273763"
+    },
+    {
+     "path": "scipy/interpolate/_rbfinterp_pythran.cp312-win_amd64.pyd",
+     "sha256": "7594b79f92db928aaf3f43e0ac75c95d6c843367dd91b3820eff23f5d4609271"
+    },
+    {
+     "path": "scipy/interpolate/_rgi_cython.cp312-win_amd64.pyd",
+     "sha256": "c0804260b98f9b114a1cbc7d9699df4e2112e9462526f8ddc1bce36396079214"
+    },
+    {
+     "path": "scipy/io/_fast_matrix_market/_fmm_core.cp312-win_amd64.pyd",
+     "sha256": "c76e58336983e095a79a11df4b78175dd18368cf6ec27f44d7db6b297d4af717"
+    },
+    {
+     "path": "scipy/io/matlab/_mio5_utils.cp312-win_amd64.pyd",
+     "sha256": "3a81130f7209d8d76a0ab1a6ce1c45cbf61f541b71c71849a95707e0e584c516"
+    },
+    {
+     "path": "scipy/io/matlab/_mio_utils.cp312-win_amd64.pyd",
+     "sha256": "ff7631947b6562501d42f4d2012df0c1b50ab5a7fc6fe53577eb9b575a4b0079"
+    },
+    {
+     "path": "scipy/io/matlab/_streams.cp312-win_amd64.pyd",
+     "sha256": "537f81a37cdfec4d1456b70601da81895efa063249f09fc5ef2ac512ab64eeb8"
+    },
+    {
+     "path": "scipy/linalg/_batched_linalg.cp312-win_amd64.pyd",
+     "sha256": "3291596e2033faff7f45b0c2caa480168f49851843a01ec2cd3ebabc2363b646"
+    },
+    {
+     "path": "scipy/linalg/_cythonized_array_utils.cp312-win_amd64.pyd",
+     "sha256": "bc6643e7b48ad19d971d85bba3ced0df67b3f62d8be484daaf803314afb42635"
+    },
+    {
+     "path": "scipy/linalg/_decomp_interpolative.cp312-win_amd64.pyd",
+     "sha256": "8297583168753a0df2ee0c1888719d892534bf64b3665a9c04586b66ced0d1fd"
+    },
+    {
+     "path": "scipy/linalg/_decomp_update.cp312-win_amd64.pyd",
+     "sha256": "444a91bf90cd6b16deb2125cfe51e6955021d9376f15802ed6efd3a1f2d498d1"
+    },
+    {
+     "path": "scipy/linalg/_fblas.cp312-win_amd64.pyd",
+     "sha256": "2f95de5299fe4c18c60cacaa801b31d41e6525572c8a029046636eebccf4e4d9"
+    },
+    {
+     "path": "scipy/linalg/_flapack.cp312-win_amd64.pyd",
+     "sha256": "cd4d1cca918fb1fdb4f1a3bd514349525e25461b534a8095443bf351269b0d07"
+    },
+    {
+     "path": "scipy/linalg/_internal_matfuncs.cp312-win_amd64.pyd",
+     "sha256": "0900a5bfcd56db5b7782a3d9f5d0ab4f445d9bfb14bf159c95a47500371ba037"
+    },
+    {
+     "path": "scipy/linalg/_linalg_pythran.cp312-win_amd64.pyd",
+     "sha256": "e9ed3ab048f3cfb5a3f95f0bef1f48c551ff22ea149577b0c3b5e86330851b63"
+    },
+    {
+     "path": "scipy/linalg/_matfuncs_sqrtm_triu.cp312-win_amd64.pyd",
+     "sha256": "b74afff39cb890ce1c44f68cb454788d82cf6e54b85ca70ecabce9cae59fc5c7"
+    },
+    {
+     "path": "scipy/linalg/_solve_toeplitz.cp312-win_amd64.pyd",
+     "sha256": "cf4a4fe54435976b3a29a10cf1b9d4b640c7fe475c0cee41c0ac2d1f306dec33"
+    },
+    {
+     "path": "scipy/linalg/cython_blas.cp312-win_amd64.pyd",
+     "sha256": "27311c1013f41aa76bf703bbc686d814094f9e709a5f949144547ccf8842a4a5"
+    },
+    {
+     "path": "scipy/linalg/cython_lapack.cp312-win_amd64.pyd",
+     "sha256": "fe440cd21012f3d0ff3d33430172b9ed69915c0e234f0e124f3e3a642926d3d3"
+    },
+    {
+     "path": "scipy/ndimage/_ctest.cp312-win_amd64.pyd",
+     "sha256": "f9896d283f2751502da68f2f7c68df5054fc742064c986e2c0a627f10699dd20"
+    },
+    {
+     "path": "scipy/ndimage/_cytest.cp312-win_amd64.pyd",
+     "sha256": "51ea8829c97198b53c3bc75ede1383c389df9929f6acbedae5f791e77401b0fd"
+    },
+    {
+     "path": "scipy/ndimage/_nd_image.cp312-win_amd64.pyd",
+     "sha256": "e4f04864269e03a647d11bf6a440e12d71daf71e84fe91baad60404bb99e3064"
+    },
+    {
+     "path": "scipy/ndimage/_ni_label.cp312-win_amd64.pyd",
+     "sha256": "505714be16bd4038210ad53f63c42aa3754447fe233c5ff5d676674e96d7f702"
+    },
+    {
+     "path": "scipy/ndimage/_rank_filter_1d.cp312-win_amd64.pyd",
+     "sha256": "4ccf7324ca00163fc058101026e8c2d429b9654ab10cca74357901c5f0462a40"
+    },
+    {
+     "path": "scipy/odr/__odrpack.cp312-win_amd64.pyd",
+     "sha256": "90ab98f813f968f957c0ba085e19a438bd2bf06603d1c6d2d0134eca303c44f9"
+    },
+    {
+     "path": "scipy/optimize/_bglu_dense.cp312-win_amd64.pyd",
+     "sha256": "2989b140a9059fb7e00aa0693f3272c183e94f2bf7455f599b12ee77732799c8"
+    },
+    {
+     "path": "scipy/optimize/_direct.cp312-win_amd64.pyd",
+     "sha256": "ee7a95824c4f8ddcd7c71eb103330e1cc3144798198af0a99716d24e10817317"
+    },
+    {
+     "path": "scipy/optimize/_group_columns.cp312-win_amd64.pyd",
+     "sha256": "39833f8700fa832161eb446009141e26c62bb0be62ee789acbb707264e3d01c8"
+    },
+    {
+     "path": "scipy/optimize/_highspy/_core.cp312-win_amd64.pyd",
+     "sha256": "f2c065c1249d9dad26589f8645a8af7a7095478998aba9c94f8dc98bd84b0565"
+    },
+    {
+     "path": "scipy/optimize/_highspy/_highs_options.cp312-win_amd64.pyd",
+     "sha256": "cc8b3a794868457a6a88f3e60d138cee088e578deefbbbf8b9ea2d30665dffd2"
+    },
+    {
+     "path": "scipy/optimize/_lbfgsb.cp312-win_amd64.pyd",
+     "sha256": "ed5ddc8659da296ab924fe2486b8d3783fb26bd3ec10af47171ccb5e3017f0b7"
+    },
+    {
+     "path": "scipy/optimize/_lsap.cp312-win_amd64.pyd",
+     "sha256": "26bd5f7a2af5653045523b2d4b033695d42a33f6269351cace25f46a7afb740a"
+    },
+    {
+     "path": "scipy/optimize/_lsq/givens_elimination.cp312-win_amd64.pyd",
+     "sha256": "caf47d5a60b0ee4caa0904fe4d844d8c55511f8ed1b13fb8aaeab12bb7223365"
+    },
+    {
+     "path": "scipy/optimize/_minpack.cp312-win_amd64.pyd",
+     "sha256": "5c6e0f34460ac06c8728b57437e202eb59323cc5307037460295ee6dda719d49"
+    },
+    {
+     "path": "scipy/optimize/_moduleTNC.cp312-win_amd64.pyd",
+     "sha256": "709604cfa4efd4e6ed9a8345b72550921d2d388617ffa7f5441e425dff608e30"
+    },
+    {
+     "path": "scipy/optimize/_pava_pybind.cp312-win_amd64.pyd",
+     "sha256": "beb1f4e13d88b184dabfdb6ff7ac8f47635807b07efba9e60f986f08929c2eba"
+    },
+    {
+     "path": "scipy/optimize/_slsqplib.cp312-win_amd64.pyd",
+     "sha256": "d0dc4ee1407b0b6c3a3e2c4c8a4ae84a2eb8706f56cb9aad16772c2f78585793"
+    },
+    {
+     "path": "scipy/optimize/_trlib/_trlib.cp312-win_amd64.pyd",
+     "sha256": "1b7220c9d0a4ea8ccbac20a9b555391c450bbd33b38759cbcf45a06bbeb13be6"
+    },
+    {
+     "path": "scipy/optimize/_zeros.cp312-win_amd64.pyd",
+     "sha256": "ef2dc69dd2dbeb2a81d29e5bb83255e096eeebb31e2e224a34357fd563c711ed"
+    },
+    {
+     "path": "scipy/optimize/cython_optimize/_zeros.cp312-win_amd64.pyd",
+     "sha256": "f4f0ca5e428171fbd9deaa6c6ac7732b59eb267beccd2a09dacbf09fdb78aae3"
+    },
+    {
+     "path": "scipy/signal/_max_len_seq_inner.cp312-win_amd64.pyd",
+     "sha256": "c84cc87d876d63b0527450e47e7ccbc3f7f38db8b4752436734d8d33315f8746"
+    },
+    {
+     "path": "scipy/signal/_peak_finding_utils.cp312-win_amd64.pyd",
+     "sha256": "b9a71f52279d7d4026bf5c7092970c813a5101d153000695b24c35c27202061d"
+    },
+    {
+     "path": "scipy/signal/_sigtools.cp312-win_amd64.pyd",
+     "sha256": "9cae9eca5351db1d7e35618a55ca235a0086edc996c51be5edf08b5189948405"
+    },
+    {
+     "path": "scipy/signal/_sosfilt.cp312-win_amd64.pyd",
+     "sha256": "76361df3096f82c037148515b6a9678e1a812762714e20d4ff54a41b4dabf84f"
+    },
+    {
+     "path": "scipy/signal/_spline.cp312-win_amd64.pyd",
+     "sha256": "aea9cea0fb12776f20483f7e5757493f6fb56e3901f8d16a8703d6c1f28ab3d5"
+    },
+    {
+     "path": "scipy/signal/_upfirdn_apply.cp312-win_amd64.pyd",
+     "sha256": "9cd7f060113f1f722a124876a5e7595ae734f00fa22db696c66273c6f9512098"
+    },
+    {
+     "path": "scipy/sparse/_csparsetools.cp312-win_amd64.pyd",
+     "sha256": "e3d77b0f77777728677c443258f58bb9fcccbe59b4dfedf39d19e265e1f2b0ed"
+    },
+    {
+     "path": "scipy/sparse/_sparsetools.cp312-win_amd64.pyd",
+     "sha256": "48fb42789ccb90c39919b58f9a88d41470ac7ae0856f2f534ee23ae25fdef9f3"
+    },
+    {
+     "path": "scipy/sparse/csgraph/_flow.cp312-win_amd64.pyd",
+     "sha256": "d230683c71df557cba065ecccba2702354ce525c8bcf2f17fe5fc685c37fe496"
+    },
+    {
+     "path": "scipy/sparse/csgraph/_matching.cp312-win_amd64.pyd",
+     "sha256": "cc8ca428d3bdd5fe24bdb85425eb5f77d37a109acf4668effcf2ff90f9e9d919"
+    },
+    {
+     "path": "scipy/sparse/csgraph/_min_spanning_tree.cp312-win_amd64.pyd",
+     "sha256": "1029423e4f3822fa1bd0c04ff72913c94c026f237962f3b11d499059702345ff"
+    },
+    {
+     "path": "scipy/sparse/csgraph/_reordering.cp312-win_amd64.pyd",
+     "sha256": "ce8c123f2a01049db5e88bcf7e2825c67179d6c447a45bc3b7f4d899831062b9"
+    },
+    {
+     "path": "scipy/sparse/csgraph/_shortest_path.cp312-win_amd64.pyd",
+     "sha256": "1fd8f29482627109df11cbcb55c5f71a5925f1ece92d33e283ee11bfc64d418d"
+    },
+    {
+     "path": "scipy/sparse/csgraph/_tools.cp312-win_amd64.pyd",
+     "sha256": "cbf5f7ee907a92372ab8167428fb189e40e27f6d4d8aad6078fa6ab1e46a018d"
+    },
+    {
+     "path": "scipy/sparse/csgraph/_traversal.cp312-win_amd64.pyd",
+     "sha256": "df75f70f8a6184445f7920c1972e762a5edd46a98c3ad605cb1c1083cf3a1105"
+    },
+    {
+     "path": "scipy/sparse/linalg/_dsolve/_superlu.cp312-win_amd64.pyd",
+     "sha256": "a8f15f8bcaa1208752f19d73b3311ef75935a6c87d0d314a3149eb1d10c1b48c"
+    },
+    {
+     "path": "scipy/sparse/linalg/_eigen/arpack/_arpacklib.cp312-win_amd64.pyd",
+     "sha256": "4a99f14889f948855ad2e0ab5c4fda9123c095e28789f3f7867707c2ee9ac48a"
+    },
+    {
+     "path": "scipy/sparse/linalg/_propack.cp312-win_amd64.pyd",
+     "sha256": "7b64cb572d2f9d410f5f7d955fad3881d7de3c41ab52cec806c336f569d88a93"
+    },
+    {
+     "path": "scipy/spatial/_ckdtree.cp312-win_amd64.pyd",
+     "sha256": "65f4ccc35c9d2480e12e824959025c964a29f4f2d61996009abbe05ad3949034"
+    },
+    {
+     "path": "scipy/spatial/_distance_pybind.cp312-win_amd64.pyd",
+     "sha256": "fc9e3b22242ed6fdcdbbb3e4593fd6de71d5e426d7c34b3fc6c2fdcb9fe1427f"
+    },
+    {
+     "path": "scipy/spatial/_distance_wrap.cp312-win_amd64.pyd",
+     "sha256": "b2dd96a9e5836acf9b4e8ecdb452a3cbab88952dac3fa5ec39bde9fa654d078d"
+    },
+    {
+     "path": "scipy/spatial/_hausdorff.cp312-win_amd64.pyd",
+     "sha256": "1b19b2dd27dddaa03c1ca5b2f77830f0b4f2a16b4ebc15aacf1d1c5636757a1b"
+    },
+    {
+     "path": "scipy/spatial/_qhull.cp312-win_amd64.pyd",
+     "sha256": "694626c04bba299113587b47234e09f4ce44893919e6186ded6f8e4aa1306544"
+    },
+    {
+     "path": "scipy/spatial/_voronoi.cp312-win_amd64.pyd",
+     "sha256": "2ccd39ea2c8ab4301036b8abbd415ca6fe0e761183a165b66db24a2ddc7ab953"
+    },
+    {
+     "path": "scipy/spatial/transform/_rigid_transform_cy.cp312-win_amd64.pyd",
+     "sha256": "e23cde3634744dd61f5bbdfc39fa44eecd733b1fcc2d18a71440aad7c5a78e4a"
+    },
+    {
+     "path": "scipy/spatial/transform/_rotation_cy.cp312-win_amd64.pyd",
+     "sha256": "6740269b7584398495a6f45b3dbfa661495ebcc4aabaee2d2dcceb8371caf164"
+    },
+    {
+     "path": "scipy/special/_comb.cp312-win_amd64.pyd",
+     "sha256": "d69b3f9677d72c263d2ae951373950e7864cde8539e44436a63b1c7d9c0e0faf"
+    },
+    {
+     "path": "scipy/special/_ellip_harm_2.cp312-win_amd64.pyd",
+     "sha256": "c4b0a6edbfa2ca8d421efb2c53a507ab289db38fe2406b1bb49af6383b9e3cb2"
+    },
+    {
+     "path": "scipy/special/_gufuncs.cp312-win_amd64.pyd",
+     "sha256": "6b5edc19f9e6b8d1c212fd65695d756c04e14dd90aeacf8f60f06cba2f42c7f5"
+    },
+    {
+     "path": "scipy/special/_specfun.cp312-win_amd64.pyd",
+     "sha256": "2ee3c9b32d34e4f58a7b8c83c267e5d7d25613743019b2960aa27eea0c56ec8f"
+    },
+    {
+     "path": "scipy/special/_special_ufuncs.cp312-win_amd64.pyd",
+     "sha256": "17ec72133d7d6cca0eebf5ed41296bde5c6b98fbc344d798bfbe7092b76dc07f"
+    },
+    {
+     "path": "scipy/special/_test_internal.cp312-win_amd64.pyd",
+     "sha256": "cec42bd739f93255ebe1802660d4ef78dc12a57bb8d74ddef8e459d765d6f345"
+    },
+    {
+     "path": "scipy/special/_ufuncs.cp312-win_amd64.pyd",
+     "sha256": "ebf3f73317450c1cd2675e70be97837a777d383e0bd89c4c0ccb80a7e0394775"
+    },
+    {
+     "path": "scipy/special/_ufuncs_cxx.cp312-win_amd64.pyd",
+     "sha256": "ad42de0cab220447867a3a436f5991f3c7f295d9db8b25370c6d5ba27f9ec4c2"
+    },
+    {
+     "path": "scipy/special/cython_special.cp312-win_amd64.pyd",
+     "sha256": "6c1314a2b8b1ebbfcc6347ed1632e5acf77cff8c6aa97b46f4c2568495b42448"
+    },
+    {
+     "path": "scipy/stats/_ansari_swilk_statistics.cp312-win_amd64.pyd",
+     "sha256": "9917cdb5475bc46d18601317f474ae53f7eff2a98863e860143c15fee84ef5fc"
+    },
+    {
+     "path": "scipy/stats/_biasedurn.cp312-win_amd64.pyd",
+     "sha256": "2353930ee582c7b1040121cedd10136f4d65431a11118ad68cb888249d25cb37"
+    },
+    {
+     "path": "scipy/stats/_levy_stable/levyst.cp312-win_amd64.pyd",
+     "sha256": "0e29b88f4eeb3ccf53db3cd016fd64ed18df4eed95df49c6a3960d9317d45365"
+    },
+    {
+     "path": "scipy/stats/_qmc_cy.cp312-win_amd64.pyd",
+     "sha256": "24873b250faf1e09429eb67bc0e76ebfd86bfc9ae8228837a896dc89b83391e9"
+    },
+    {
+     "path": "scipy/stats/_qmvnt_cy.cp312-win_amd64.pyd",
+     "sha256": "299958d1f87326d4ab4a40db871229993b8b5402296be77f1e4e912ae3bb0748"
+    },
+    {
+     "path": "scipy/stats/_rcont/rcont.cp312-win_amd64.pyd",
+     "sha256": "d58ec3332d5c7b08f21269ca5fdbf43ebaa8d8e9bda576c681395b93d724a6f9"
+    },
+    {
+     "path": "scipy/stats/_sobol.cp312-win_amd64.pyd",
+     "sha256": "d94d060e80016baeda823fd8aab6f0c88010aa561765bd99e3dbb49d35d31291"
+    },
+    {
+     "path": "scipy/stats/_stats.cp312-win_amd64.pyd",
+     "sha256": "9d370bdf68117280c92e2e45879c95255eb76725e22a97a95a6790f6323d117a"
+    },
+    {
+     "path": "scipy/stats/_stats_pythran.cp312-win_amd64.pyd",
+     "sha256": "c20d3ad527224a3749054443a26da6ab194f13ef054306da11fb45d2453d49a7"
+    },
+    {
+     "path": "scipy/stats/_unuran/unuran_wrapper.cp312-win_amd64.pyd",
+     "sha256": "0fa37baccdf82b8edcaccd8dd133333b581ed6db6d5b945e336ea09c532ec36b"
+    }
+   ],
+   "name": "scipy",
+   "sha256": "71ccc8faa2dd16ac310233203474a8b5cb67f10dedd54a3116d34943f4b19132",
+   "target": "windows",
+   "version": "1.18.0"
+  },
+  {
+   "filename": "segno-1.6.6-py3-none-any.whl",
+   "files": [],
+   "name": "segno",
+   "sha256": "28c7d081ed0cf935e0411293a465efd4d500704072cdb039778a2ab8736190c7",
+   "target": "linux",
+   "version": "1.6.6"
+  },
+  {
+   "filename": "segno-1.6.6-py3-none-any.whl",
+   "files": [],
+   "name": "segno",
+   "sha256": "28c7d081ed0cf935e0411293a465efd4d500704072cdb039778a2ab8736190c7",
+   "target": "windows",
+   "version": "1.6.6"
+  },
+  {
+   "filename": "setuptools-84.2.1-py3-none-any.whl",
+   "files": [
+    {
+     "path": "setuptools/cli-32.exe",
+     "sha256": "32acc1bc543116cbe2cff10cb867772df2f254ff2634c870aef0b46c4b696fdb"
+    },
+    {
+     "path": "setuptools/cli-64.exe",
+     "sha256": "bbb3de5707629e6a60a0c238cd477b28f07f0066982fda953fa6fcec39073a4a"
+    },
+    {
+     "path": "setuptools/cli-arm64.exe",
+     "sha256": "b9a7d08da880dfac8bcf548eba4b06fb59b6f09b17d33148a0f6618328926c61"
+    },
+    {
+     "path": "setuptools/cli.exe",
+     "sha256": "32acc1bc543116cbe2cff10cb867772df2f254ff2634c870aef0b46c4b696fdb"
+    },
+    {
+     "path": "setuptools/gui-32.exe",
+     "sha256": "85dae1e95d77845f2cb59bcac3d4afe74bbe4c91a9bcc5bf4a71cd43104dbe7c"
+    },
+    {
+     "path": "setuptools/gui-64.exe",
+     "sha256": "3471b6140eadc6412277dbbefe3fef8c345a0f1a59776086b80a3618c3a83e3b"
+    },
+    {
+     "path": "setuptools/gui-arm64.exe",
+     "sha256": "e694f4743405c8b5926ff457db6fe7f1a12dec7c16a9c3864784d3f4e07ae097"
+    },
+    {
+     "path": "setuptools/gui.exe",
+     "sha256": "85dae1e95d77845f2cb59bcac3d4afe74bbe4c91a9bcc5bf4a71cd43104dbe7c"
+    }
+   ],
+   "name": "setuptools",
+   "sha256": "ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2",
+   "target": "windows",
+   "version": "84.2.1"
+  },
+  {
+   "filename": "six-1.17.0-py2.py3-none-any.whl",
+   "files": [],
+   "name": "six",
+   "sha256": "4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274",
+   "target": "linux",
+   "version": "1.17.0"
+  },
+  {
+   "filename": "six-1.17.0-py2.py3-none-any.whl",
+   "files": [],
+   "name": "six",
+   "sha256": "4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274",
+   "target": "windows",
+   "version": "1.17.0"
+  },
+  {
+   "filename": "soupsieve-4.1.4-py3-none-any.whl",
+   "files": [],
+   "name": "soupsieve",
+   "sha256": "03bbb16915c1e13a4746fdc84a97e5999888aae3208516604d7bfc786aba0aef",
+   "target": "linux",
+   "version": "4.1.4"
+  },
+  {
+   "filename": "soupsieve-4.1.4-py3-none-any.whl",
+   "files": [],
+   "name": "soupsieve",
+   "sha256": "03bbb16915c1e13a4746fdc84a97e5999888aae3208516604d7bfc786aba0aef",
+   "target": "windows",
+   "version": "4.1.4"
+  },
+  {
+   "filename": "SQLAlchemy-2.0.35-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+   "files": [
+    {
+     "path": "sqlalchemy/cyextension/collections.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "c225404079eef6966248d31999fc5042ce9c4b5f7e7abab40d7bb1f761b8552a"
+    },
+    {
+     "path": "sqlalchemy/cyextension/immutabledict.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "ae5eb175d11769140687d3a53cfd8b0e502648fffc3ab2eb56fe2025b70f8827"
+    },
+    {
+     "path": "sqlalchemy/cyextension/processors.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "ec9164e4ab59d834330784ca4f3efe65bec45935073954f0efeb1f287426e0c6"
+    },
+    {
+     "path": "sqlalchemy/cyextension/resultproxy.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "d3986276ac9ef9d09b51f5aef5162d76d7edc74168f6d4ec05a3ba4e9e6c4908"
+    },
+    {
+     "path": "sqlalchemy/cyextension/util.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "75fb059396b8cc5e59f407ebc6ee8907c181a1171f552a7d2ae4b014882d9a55"
+    }
+   ],
+   "name": "sqlalchemy",
+   "sha256": "93a71c8601e823236ac0e5d087e4f397874a421017b3318fd92c0b14acf2b6db",
+   "target": "linux",
+   "version": "2.0.35"
+  },
+  {
+   "filename": "SQLAlchemy-2.0.35-py3-none-any.whl",
+   "files": [],
+   "name": "sqlalchemy",
+   "sha256": "2ab3f0336c0387662ce6221ad30ab3a5e6499aab01b9790879b6578fd9b8faa1",
+   "target": "linux",
+   "version": "2.0.35"
+  },
+  {
+   "filename": "SQLAlchemy-2.0.35-cp312-cp312-win_amd64.whl",
+   "files": [
+    {
+     "path": "sqlalchemy/cyextension/collections.cp312-win_amd64.pyd",
+     "sha256": "f234c423f6e7c76a75766ad2a19c3d0aea8c2828c148cc301bc4ff16bb4ce698"
+    },
+    {
+     "path": "sqlalchemy/cyextension/immutabledict.cp312-win_amd64.pyd",
+     "sha256": "dce2f9b664fb1203e8b89093ac059e594ea83258fa82edd55c7b602b415973f8"
+    },
+    {
+     "path": "sqlalchemy/cyextension/processors.cp312-win_amd64.pyd",
+     "sha256": "940838fcc72766eb38f21525a893aa8bfd01ee8ae2194551ae51f435d85ee715"
+    },
+    {
+     "path": "sqlalchemy/cyextension/resultproxy.cp312-win_amd64.pyd",
+     "sha256": "909eb383c33085b9384ba572ee2ff42dbaf721d3309d720542c5b88976711d98"
+    },
+    {
+     "path": "sqlalchemy/cyextension/util.cp312-win_amd64.pyd",
+     "sha256": "c6da7520d91136340ef33b2a8a776cb4061f5a3963d42f33fb318a46b06a7bb2"
+    }
+   ],
+   "name": "sqlalchemy",
+   "sha256": "25b0f63e7fcc2a6290cb5f7f5b4fc4047843504983a28856ce9b35d8f7de03cc",
+   "target": "windows",
+   "version": "2.0.35"
+  },
+  {
+   "filename": "SQLAlchemy-2.0.35-py3-none-any.whl",
+   "files": [],
+   "name": "sqlalchemy",
+   "sha256": "2ab3f0336c0387662ce6221ad30ab3a5e6499aab01b9790879b6578fd9b8faa1",
+   "target": "windows",
+   "version": "2.0.35"
+  },
+  {
+   "filename": "sqlcipher3-0.6.4-cp312-cp312-win_amd64.whl",
+   "files": [
+    {
+     "path": "sqlcipher3/_sqlite3.cp312-win_amd64.pyd",
+     "sha256": "ffefcb986c47f8e2a747acd5f381e4ea6590e414f52dddf9f9289a5f6668616a"
+    }
+   ],
+   "name": "sqlcipher3",
+   "sha256": "ff612c1f731a1870457a3fa4c0095bf27ce13ad7e2035ec3f98a489e2d6ccf5c",
+   "target": "windows",
+   "version": "0.6.4"
+  },
+  {
+   "filename": "starlette-1.10.0-py3-none-any.whl",
+   "files": [],
+   "name": "starlette",
+   "sha256": "478c0ab3b4ced6e82719849c118fa406f0278a3499c1a898cd15cd31bdc38ce4",
+   "target": "linux",
+   "version": "1.10.0"
+  },
+  {
+   "filename": "starlette-1.10.0-py3-none-any.whl",
+   "files": [],
+   "name": "starlette",
+   "sha256": "478c0ab3b4ced6e82719849c118fa406f0278a3499c1a898cd15cd31bdc38ce4",
+   "target": "windows",
+   "version": "1.10.0"
+  },
+  {
+   "filename": "typing_extensions-4.16.0-py3-none-any.whl",
+   "files": [],
+   "name": "typing-extensions",
+   "sha256": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
+   "target": "linux",
+   "version": "4.16.0"
+  },
+  {
+   "filename": "typing_extensions-4.16.0-py3-none-any.whl",
+   "files": [],
+   "name": "typing-extensions",
+   "sha256": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
+   "target": "windows",
+   "version": "4.16.0"
+  },
+  {
+   "filename": "typing_inspection-0.4.5-py3-none-any.whl",
+   "files": [],
+   "name": "typing-inspection",
+   "sha256": "bc210535442b39e1bf2805e0c7a17dfd6a4ace760c84c7f7d16245d23a6b1c39",
+   "target": "linux",
+   "version": "0.4.5"
+  },
+  {
+   "filename": "typing_inspection-0.4.5-py3-none-any.whl",
+   "files": [],
+   "name": "typing-inspection",
+   "sha256": "bc210535442b39e1bf2805e0c7a17dfd6a4ace760c84c7f7d16245d23a6b1c39",
+   "target": "windows",
+   "version": "0.4.5"
+  },
+  {
+   "filename": "tzdata-2026.6-py2.py3-none-any.whl",
+   "files": [],
+   "name": "tzdata",
+   "sha256": "0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec",
+   "target": "linux",
+   "version": "2026.6"
+  },
+  {
+   "filename": "tzdata-2026.6-py2.py3-none-any.whl",
+   "files": [],
+   "name": "tzdata",
+   "sha256": "0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec",
+   "target": "windows",
+   "version": "2026.6"
+  },
+  {
+   "filename": "tzlocal-5.4.5-py3-none-any.whl",
+   "files": [],
+   "name": "tzlocal",
+   "sha256": "ecab534f6d65d9deb4c4ea52c121ab6dd5958e9b878e71dcb102578269752454",
+   "target": "linux",
+   "version": "5.4.5"
+  },
+  {
+   "filename": "tzlocal-5.4.5-py3-none-any.whl",
+   "files": [],
+   "name": "tzlocal",
+   "sha256": "ecab534f6d65d9deb4c4ea52c121ab6dd5958e9b878e71dcb102578269752454",
+   "target": "windows",
+   "version": "5.4.5"
+  },
+  {
+   "filename": "urllib3-2.8.0-py3-none-any.whl",
+   "files": [],
+   "name": "urllib3",
+   "sha256": "0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3",
+   "target": "linux",
+   "version": "2.8.0"
+  },
+  {
+   "filename": "urllib3-2.8.0-py3-none-any.whl",
+   "files": [],
+   "name": "urllib3",
+   "sha256": "0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3",
+   "target": "windows",
+   "version": "2.8.0"
+  },
+  {
+   "filename": "uvicorn-0.30.6-py3-none-any.whl",
+   "files": [],
+   "name": "uvicorn",
+   "sha256": "65fd46fe3fda5bdc1b03b94eb634923ff18cd35b2f084813ea79d1f103f711b5",
+   "target": "linux",
+   "version": "0.30.6"
+  },
+  {
+   "filename": "uvicorn-0.30.6-py3-none-any.whl",
+   "files": [],
+   "name": "uvicorn",
+   "sha256": "65fd46fe3fda5bdc1b03b94eb634923ff18cd35b2f084813ea79d1f103f711b5",
+   "target": "windows",
+   "version": "0.30.6"
+  },
+  {
+   "filename": "uvloop-0.23.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+   "files": [
+    {
+     "path": "uvloop/loop.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "bd729e6888d8c23d36425fbf341c3d1124b8b408431013b9a37690cdab30f51d"
+    }
+   ],
+   "name": "uvloop",
+   "sha256": "090865d8ce7a03986755a3ce711b7dd0d4b44eb14ab74368b717f3fad1180208",
+   "target": "linux",
+   "version": "0.23.0"
+  },
+  {
+   "filename": "watchfiles-1.3.0-cp310-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+   "files": [
+    {
+     "path": "watchfiles/_rust_notify.abi3.so",
+     "sha256": "98d9797eda0327e4c4ef8a77b89905547ded7bfc58f0e13f56eb25e0774e8065"
+    }
+   ],
+   "name": "watchfiles",
+   "sha256": "b5768b49e426fd5b550b012c866db347cdf15c398ef98dc557b6e6b72fa74cd1",
+   "target": "linux",
+   "version": "1.3.0"
+  },
+  {
+   "filename": "watchfiles-1.3.0-cp310-abi3-win_amd64.whl",
+   "files": [
+    {
+     "path": "watchfiles/_rust_notify.pyd",
+     "sha256": "ab938b663eb2ee6274a9aba9d3916f264ef4c01d1bad9c8fc829b19c634d5962"
+    }
+   ],
+   "name": "watchfiles",
+   "sha256": "1acabde19b67e673274e89a04d613b7fb1f122e2c4b8ec9a581e59c149264b61",
+   "target": "windows",
+   "version": "1.3.0"
+  },
+  {
+   "filename": "websockets-17.4-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl",
+   "files": [
+    {
+     "path": "websockets/speedups.cpython-312-x86_64-linux-gnu.so",
+     "sha256": "6dd047825d5ae244a6e8cd4b72e4544d447f6e62dae9318f256ccaf6f52f76a8"
+    }
+   ],
+   "name": "websockets",
+   "sha256": "9ae1429ee9e52b139167ed0169757806a27ed7307e942e8c62037a9184e9843b",
+   "target": "linux",
+   "version": "17.4"
+  },
+  {
+   "filename": "websockets-17.4-py3-none-any.whl",
+   "files": [],
+   "name": "websockets",
+   "sha256": "c6bd2c9781915592b209160d0f017d4c7c82ad53075e6b0c24d2a89299e7f9e9",
+   "target": "linux",
+   "version": "17.4"
+  },
+  {
+   "filename": "websockets-17.4-cp312-cp312-win_amd64.whl",
+   "files": [
+    {
+     "path": "websockets/speedups.cp312-win_amd64.pyd",
+     "sha256": "3529146aa3008abc8259a07b945ede5c4712e96130416b2330e33924156f793f"
+    }
+   ],
+   "name": "websockets",
+   "sha256": "dde9cd67f18803949ebf96de8aba12b8ec5ee3115e34c75a2db85a3b0a6c20d5",
+   "target": "windows",
+   "version": "17.4"
+  },
+  {
+   "filename": "websockets-17.4-py3-none-any.whl",
+   "files": [],
+   "name": "websockets",
+   "sha256": "c6bd2c9781915592b209160d0f017d4c7c82ad53075e6b0c24d2a89299e7f9e9",
+   "target": "windows",
+   "version": "17.4"
+  },
+  {
+   "filename": "yfinance-0.2.54-py2.py3-none-any.whl",
+   "files": [],
+   "name": "yfinance",
+   "sha256": "8754f90332158d5d19bf754c1b230864ca2d1d313182a3f94a7bc7718bbe7d90",
+   "target": "linux",
+   "version": "0.2.54"
+  },
+  {
+   "filename": "yfinance-0.2.54-py2.py3-none-any.whl",
+   "files": [],
+   "name": "yfinance",
+   "sha256": "8754f90332158d5d19bf754c1b230864ca2d1d313182a3f94a7bc7718bbe7d90",
+   "target": "windows",
+   "version": "0.2.54"
+  }
+ ],
+ "schema": 1
+}

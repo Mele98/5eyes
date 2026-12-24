@@ -39,8 +39,9 @@ def test_wrapper_passes_through_service_result(monkeypatch):
 
     seen: dict = {}
 
-    def _fake(db, mandate, *, target_allocation_id=None):
+    def _fake(db, mandate, *, target_allocation_id=None, turnover_basis=None):
         seen["ta_id"] = target_allocation_id
+        seen["turnover_basis"] = turnover_basis
         return {"available": True, "total_cost_bps": 120}
 
     # COST-RUN-RESOLVER-001: der Wrapper reicht die aktuelle TA aus dem
@@ -50,10 +51,13 @@ def test_wrapper_passes_through_service_result(monkeypatch):
         lambda db, mandate: MagicMock(id="TA-CURRENT"),
     )
     monkeypatch.setattr(cost_disclosure, "build_cost_disclosure", _fake)
-    result = _build_cost_disclosure_section(db=None, mandate=_mandate())
+    basis = {"gehandeltes_volumen_rappen": 1, "quelle": "depotcheck_bewertung"}
+    result = _build_cost_disclosure_section(db=None, mandate=_mandate(), turnover_basis=basis)
     assert result["available"] is True
     assert result["total_cost_bps"] == 120
     assert seen["ta_id"] == "TA-CURRENT"
+    # H-306 AUD-DC-05: die Umschlagsbasis der Depotcheck-Bewertung wird durchgereicht.
+    assert seen["turnover_basis"] is basis
 
 
 def test_wrapper_fails_closed_on_service_error(monkeypatch):

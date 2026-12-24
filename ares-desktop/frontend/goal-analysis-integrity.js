@@ -10,6 +10,73 @@
 // werden erst beim Aufruf aufgeloest.
 var GOAL_ANALYSIS_INTEGRITY_BOX_ID='aa-goal-integrity';
 
+// H-291 §4 (Codex): "Eine Prognose ohne Gebuehren darf nicht als Nettoergebnis
+// erscheinen." Simulation, Endwerte und Erfolgswahrscheinlichkeit rechnen ohne
+// Mandats-/Beratungsgebuehren und ohne Produktkosten (TER); die erwartete
+// Rendite p.a. ist vor TER (keine Produktauswahl gebunden) und vor Gebuehren. Reiner Hinweis, keine
+// Rechenaenderung. Wortlaut wie core/fee_agreement.py (Test haelt beide gleich).
+// Hier statt im Monolithen (Budget Toleranz 0); Hinweise per textContent neben
+// bestehende Anker, keine neue HTML-Senke.
+var FORECAST_FEE_SCOPE_NOTE='Kosten in der Prognose: Mandats- und Beratungsgebühren sowie Produktkosten (TER) sind in Simulation, Endwerten und Erfolgswahrscheinlichkeit nicht abgezogen. Die Werte sind kein Ergebnis nach Abzug aller Kosten.';
+var FEE_SCOPE_NOTE='Mandats- und Beratungsgebühren sind nicht abgezogen; die Werte sind kein Ergebnis nach Abzug aller Kosten.';
+// R-00c: Stress-Szenarien rechnen brutto (Wortlaut wie core/fee_agreement.STRESS_FEE_SCOPE_NOTE).
+var STRESS_FEE_SCOPE_NOTE='Stress-Szenarien vor Gebühren: Mandatsgebühren und Produktkosten (TER) sind nicht abgezogen.';
+// [Anker-ID, Ebenen bis zum Block, Hinweis-ID, Text]
+var FORECAST_FEE_SCOPE_PLACEMENTS=[
+  ['aa-proj-median',3,'aa-fee-scope-projection',FORECAST_FEE_SCOPE_NOTE], // td > tr > tbody > table
+  ['ub-cagr-ist',2,'ub-fee-scope',FEE_SCOPE_NOTE], // div > Kachel > Kachelraster "Ø Rendite Mix" (Cashflow, IST)
+  ['opt-stress-table',0,'opt-stress-fee-scope',STRESS_FEE_SCOPE_NOTE], // Optimizer-Stresstests (historisch)
+  ['dc-stress-replays',0,'dc-stress-fee-scope',STRESS_FEE_SCOPE_NOTE] // Stress-Replay der SOLL-Allokation
+];
+
+function _feeScopeNoteAfter(anchorId,levelsUp,noteId,text){
+  var node=document.getElementById(anchorId);
+  for(var i=0;i<levelsUp&&node;i++)node=node.parentNode;
+  if(!node||!node.parentNode||typeof document.createElement!=='function')return null;
+  var note=document.getElementById(noteId);
+  if(!note){
+    note=document.createElement('div');
+    note.id=noteId;
+    note.setAttribute('data-fee-scope','1');
+    note.style.margin='6px 0 0';
+    note.style.fontSize='12px';
+    note.style.color='var(--n5)';
+    node.parentNode.insertBefore(note,node.nextSibling||null);
+  }
+  note.textContent=text;
+  return note;
+}
+
+// R-00c (H-307 Q2): Kostenbasis der Simulation vom Server (monte_carlo.cost_basis.note,
+// derselbe Text wie Bericht und PDF): netto nach Mandatsgebuehren oder sichtbar
+// "vor Mandatsgebuehren (...)". Ohne Basis (Altpayload) der Brutto-Hinweis oben.
+function forecastFeeScopeNote(result){
+  var basis=result&&result.monte_carlo&&result.monte_carlo.cost_basis;
+  return (basis&&typeof basis.note==='string'&&basis.note)?basis.note:FORECAST_FEE_SCOPE_NOTE;
+}
+
+// R-00c: TER-Zeile des A/B-Vergleichs. Ohne gebundene Produktauswahl liefert der
+// Server expected_ter_bps = null (nie 0 als Ersatz): «nicht gebunden» statt Zahl;
+// sonst der echte Wert. Rueckgabe [A, B, Delta-Text, Delta-bps]. Gleiche Regel
+// wie PDF (pdf/documents/advisory_report._ab_metrics_table) und Reporting-App.
+var TER_NOT_BOUND_LABEL='nicht gebunden';
+function abTerCells(a,b,diff){
+  var na=(a&&a.expected_ter_bps==null)||(b&&b.expected_ter_bps==null)||!a||!b;
+  if(na)return [TER_NOT_BOUND_LABEL,TER_NOT_BOUND_LABEL,TER_NOT_BOUND_LABEL,0];
+  var d=(diff&&diff.delta_expected_ter_bps)||0;
+  return [fmtPct(a.expected_ter_bps,2),fmtPct(b.expected_ter_bps,2),fmtSignedPct(d,2),d];
+}
+
+function renderForecastFeeScopeNotes(result){
+  FORECAST_FEE_SCOPE_PLACEMENTS.forEach(function(p){
+    _feeScopeNoteAfter(p[0],p[1],p[2],p[3]===FORECAST_FEE_SCOPE_NOTE?forecastFeeScopeNote(result):p[3]);
+  });
+}
+
+if(typeof document!=='undefined'&&document.readyState==='loading'&&typeof document.addEventListener==='function'){
+  document.addEventListener('DOMContentLoaded',renderForecastFeeScopeNotes);
+}
+
 function _goalAnalysisIntegrityBox(){
   var box=document.getElementById(GOAL_ANALYSIS_INTEGRITY_BOX_ID);
   if(box)return box;
@@ -64,25 +131,29 @@ async function refreshGoalAnalysisIntegrity(mid){
 // (SOLL) + result.current_goal_analysis (IST, vom Backend deterministisch). Graceful:
 // bleibt versteckt, solange das IST-Payload fehlt (kein Regress fuer Alt-Berechnungen).
 function renderGoalAchievementSollIst(result){
+  renderForecastFeeScopeNotes(result);
   var el=document.getElementById('aa-goal-sollist'); if(!el)return;
   var soll=(result&&Array.isArray(result.goal_analysis))?result.goal_analysis:[];
   var ist=(result&&Array.isArray(result.current_goal_analysis))?result.current_goal_analysis:[];
   if(!soll.length||!ist.length){ el.style.display='none'; el.innerHTML=''; return; }
   var istById={}; ist.forEach(function(g){ if(g&&g.goal_id!=null) istById[String(g.goal_id)]=g; });
-  var pct=function(v){ var n=Number(v); return isFinite(n)?fmtProbPct(Math.max(0,Math.min(100,Math.round(n)))):'—'; };
-  var chf=function(r){ var n=Number(r||0); return n>0?('CHF '+fmtLocaleCH(Math.round(n/100))):'—'; };
-  var tone=function(v){ var n=Number(v||0); return n>=70?'var(--pos)':(n>=45?'var(--warn)':'var(--neg)'); };
+  var pct=function(v){ var n=Number(v); return v!=null&&isFinite(n)?fmtProbPct(Math.max(0,Math.min(100,n))):'—'; };  // Rundung im Formatter (Half-up); H301-02: null nie 0 %
+  var chf=function(r){ var n=Number(r||0); return n>0?formatRappen(n):'—'; };
+  // P5c / N-930-01: Farbe nur aus dem M-3-Status (SOLL); IST hat keinen M-3-Status -> neutral.
   // UX-1 (Befund 8): Primaerkennzahl = Erfolgswahrscheinlichkeit (path_success_rate_pct,
   // nur aus der Simulation; ohne Simulationswert '—', kein deterministischer 0/100-Ersatz).
   // Sekundaer: Erreichungsgrad im mittleren Szenario (median_achievement_pct = Median,
   // NICHT P25) und der Fehlbetrag im unguenstigen Szenario (P25-Pfad).
   var successOf=function(g){ return g&&g.path_success_rate_pct!=null?g.path_success_rate_pct:null; };
-  var successCell=function(v,strong){ return '<td style="text-align:right;padding:6px 8px;'+(strong?'font-weight:600;':'')+'color:'+(v==null?'var(--n5)':tone(v))+'">'+(v==null?'—':pct(v))+'</td>'; };
+  var successCell=function(v,strong,color){ return '<td style="text-align:right;padding:6px 8px;'+(strong?'font-weight:600;':'')+'color:'+(v==null?'var(--n5)':(color||'var(--n6)'))+'">'+(v==null?'—':pct(v))+'</td>'; };
   var rows=soll.map(function(g){
     var i=istById[String(g.goal_id)]||{};
     return '<tr style="border-bottom:1px solid var(--bg2)">'
-      +'<td style="padding:6px 8px;font-family:var(--f);color:var(--n7)">'+escapeHtml(g.label||'Ziel')+'</td>'
-      +successCell(successOf(g),true)
+      // A-7 Auflage (Codex H-291, #1050): Hinweis zur Bewertungsbasis (z. B. Ausgabenziel
+      // mit Bezug Gesamtvermoegen) sichtbar in der Zeile, nicht nur im Payload.
+      +'<td style="padding:6px 8px;font-family:var(--f);color:var(--n7)">'+escapeHtml(g.label||'Ziel')+(g.evaluation_status==='not_evaluated'?' <span style="color:var(--n5)" title="'+escapeHtml(g.evaluation_note||'')+'">(nicht bewertet)</span>':'')
+      +(g.evaluation_note?'<div data-evaluation-note="1" style="font-size:12px;color:var(--n5);margin-top:2px;line-height:1.4">'+escapeHtml(String(g.evaluation_note))+'</div>':'')+'</td>'
+      +successCell(successOf(g),true,goalStatusView(g).tone)
       +successCell(successOf(i),false)
       +'<td style="text-align:right;padding:6px 8px;color:var(--n6)" title="Erreichungsgrad im mittleren Szenario (Median), SOLL / IST">'+pct(g.median_achievement_pct)+' / '+pct(i.median_achievement_pct)+'</td>'
       +'<td style="text-align:right;padding:6px 8px;color:var(--n6)" title="Fehlbetrag im ung\u00fcnstigen Szenario (P25), SOLL / IST">'+chf(g.pessimistic_shortfall_rappen)+' / '+chf(i.pessimistic_shortfall_rappen)+'</td>'
@@ -90,13 +161,14 @@ function renderGoalAchievementSollIst(result){
   }).join('');
   el.style.display='';
   el.innerHTML='<div style="border:1px solid var(--b1);border-radius:8px;overflow:hidden">'
-    +'<div style="font-size:9px;text-transform:uppercase;letter-spacing:0.06em;color:var(--n4);font-weight:600;padding:8px 8px 4px">Erfolgswahrscheinlichkeit je Ziel — SOLL vs IST</div>'
-    +'<table style="width:100%;border-collapse:collapse;font-size:11px"><thead>'
-    +'<tr style="border-bottom:1px solid var(--b1)"><th style="text-align:left;padding:5px 8px;font-size:9px;text-transform:uppercase;color:var(--n4)">Ziel</th>'
-    +'<th style="text-align:right;padding:5px 8px;font-size:10px;color:var(--soll)" title="'+escapeHtml(GOAL_SUCCESS_PROBABILITY_TOOLTIP)+' (SOLL-Strategie)">Erfolgs-Wkt. SOLL</th>'
-    +'<th style="text-align:right;padding:5px 8px;font-size:10px;color:var(--n6)" title="'+escapeHtml(GOAL_SUCCESS_PROBABILITY_TOOLTIP)+' (heutige Anlage)">IST</th>'
-    +'<th style="text-align:right;padding:5px 8px;font-size:9px;text-transform:uppercase;color:var(--n4)" title="Erreichungsgrad im mittleren Szenario (Median), SOLL / IST">Erreichungsgrad (Median) S/I</th>'
-    +'<th style="text-align:right;padding:5px 8px;font-size:9px;text-transform:uppercase;color:var(--n4)" title="Fehlbetrag im ung\u00fcnstigen Szenario (P25), SOLL / IST">Fehlbetrag ung\u00fcnstig (P25) S/I</th></tr>'
+    +'<div style="font-size:12px;text-transform:uppercase;letter-spacing:0.06em;color:var(--n4);font-weight:600;padding:8px 8px 4px">Erfolgswahrscheinlichkeit je Ziel — SOLL vs IST</div>'
+    +'<table style="width:100%;border-collapse:collapse;font-size:12px"><thead>'
+    +'<tr style="border-bottom:1px solid var(--b1)"><th style="text-align:left;padding:5px 8px;font-size:12px;text-transform:uppercase;color:var(--n4)">Ziel</th>'
+    +'<th style="text-align:right;padding:5px 8px;font-size:12px;color:var(--soll)" title="'+escapeHtml(GOAL_SUCCESS_PROBABILITY_TOOLTIP)+' (SOLL-Strategie)">Erfolgs-Wkt. SOLL</th>'
+    +'<th style="text-align:right;padding:5px 8px;font-size:12px;color:var(--n6)" title="'+escapeHtml(GOAL_SUCCESS_PROBABILITY_TOOLTIP)+' (heutige Anlage)">IST</th>'
+    +'<th style="text-align:right;padding:5px 8px;font-size:12px;text-transform:uppercase;color:var(--n4)" title="Erreichungsgrad im mittleren Szenario (Median), SOLL / IST">Erreichungsgrad (Median) S/I</th>'
+    +'<th style="text-align:right;padding:5px 8px;font-size:12px;text-transform:uppercase;color:var(--n4)" title="Fehlbetrag im ung\u00fcnstigen Szenario (P25), SOLL / IST">Fehlbetrag ung\u00fcnstig (P25) S/I</th></tr>'
     +'</thead><tbody style="font-family:var(--f-d)">'+rows+'</tbody></table>'
-    +'<div style="padding:4px 8px 6px">'+goalAmpelLegendHtml()+'</div></div>';
+    +'<div style="padding:4px 8px 6px">'+goalAmpelLegendHtml()+'</div>'
+    +'<div data-fee-scope="1" style="padding:0 8px 6px;font-size:12px;color:var(--n5)">'+escapeHtml(forecastFeeScopeNote(result))+'</div></div>';
 }
