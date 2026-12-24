@@ -115,20 +115,23 @@ def summary_is_not_evaluated(summary: Mapping, goal: Mapping, monte_carlo: Mappi
     )
 
 
-def canonical_success_by_goal(achievability: Iterable[Mapping] | None) -> dict[str, float]:
-    """goal_id -> priorisierte Erfolgswahrscheinlichkeit (0..1) aus der
-    Optimizer-Evidenz. Plan-Solvenz und Altbewertungen ohne Scope zaehlen
-    nicht (keine zielindividuelle Evidenz)."""
+def _individual_goal_rows(achievability: Iterable[Mapping] | None) -> list[Mapping]:
+    """Zielindividuelle Optimizer-Zeilen (ohne Plan-Solvenz/Altbewertungen)."""
     from services.optimizer.goal_attribution import (
         is_individual_goal_row,
         split_goal_achievability,
     )
 
     rows, _plan = split_goal_achievability(achievability or [])
+    return [row for row in rows if is_individual_goal_row(row)]
+
+
+def canonical_success_by_goal(achievability: Iterable[Mapping] | None) -> dict[str, float]:
+    """goal_id -> priorisierte Erfolgswahrscheinlichkeit (0..1) aus der
+    Optimizer-Evidenz. Plan-Solvenz und Altbewertungen ohne Scope zaehlen
+    nicht (keine zielindividuelle Evidenz)."""
     out: dict[str, float] = {}
-    for row in rows:
-        if not is_individual_goal_row(row):
-            continue
+    for row in _individual_goal_rows(achievability):
         # H301-02: "ausserhalb Horizont" ist keine Messung (die 0 der Zeile
         # ist eine Konvention) -> keine Erfolgs-Wkt., nie 0 % als Ersatz.
         if row.get("outside_simulation_horizon") or row.get("status") == "ausserhalb_horizont":
@@ -147,12 +150,9 @@ def canonical_shortfall_by_goal(achievability: Iterable[Mapping] | None) -> dict
     """H-310c (7.5): goal_id -> Fehlbetrag P25 der Optimierer-Zeile (dieselben
     Pfade wie ``canonical_success_by_goal``). Nur Zeilen, die den Fehlbetrag
     mitfuehren (Altbestand: kein Eintrag)."""
-    from services.optimizer.goal_attribution import is_individual_goal_row, split_goal_achievability
-
-    rows, _plan = split_goal_achievability(achievability or [])
     out: dict[str, dict] = {}
-    for row in rows:
-        if not is_individual_goal_row(row) or "shortfall_p25_rappen" not in row:
+    for row in _individual_goal_rows(achievability):
+        if "shortfall_p25_rappen" not in row:
             continue
         goal_id = str(row.get("goal_id") or "")
         if goal_id:

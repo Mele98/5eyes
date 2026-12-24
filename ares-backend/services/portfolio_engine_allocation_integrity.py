@@ -28,11 +28,13 @@ from __future__ import annotations
 from core.risk_parameter_set import BASIS_NOT_INVESTABLE, canonical_bucket_coefficients
 
 import json
+import math
 import logging
 
 from core.evidence import SCHEME_V1_ASCII_STR_DEFAULT, evidence_hash
 from models.allocation import TargetAllocation
 from core.goal_metric_contract import (
+    INDIVIDUAL_SCOPE,
     goal_shortfall_bound_to,
     goal_shortfall_entries,
     goal_shortfall_snapshot_matches_simulation,
@@ -576,13 +578,11 @@ def bound_goal_shortfall_snapshot(allocation, monte_carlo: dict | None = None) -
     entries = goal_shortfall_entries(raw)
     if not any(entry.get("source") == "optimizer" for entry in entries.values()):
         return entries
-    from services.goal_success_status import canonical_success_by_goal
-
     try:
         stored_rows = json.loads(bound_goal_achievability_json(allocation) or "[]")
     except (TypeError, ValueError):
         stored_rows = []
-    canonical = canonical_success_by_goal(stored_rows if isinstance(stored_rows, list) else [])
+    canonical = _stored_individual_probabilities(stored_rows if isinstance(stored_rows, list) else [])
     bound = {}
     for goal_id, entry in entries.items():
         if entry.get("source") == "optimizer" and not goal_shortfall_bound_to(
@@ -591,6 +591,26 @@ def bound_goal_shortfall_snapshot(allocation, monte_carlo: dict | None = None) -
             continue
         bound[goal_id] = entry
     return bound
+
+
+def _stored_individual_probabilities(rows: list) -> dict[str, float]:
+    """goal_id -> gespeicherte zielindividuelle Erfolgswahrscheinlichkeit
+    (dieselbe Auswahl wie ``goal_success_status.canonical_success_by_goal``:
+    nur ``priority_funded``, ausserhalb des Horizonts keine Messung)."""
+    out: dict[str, float] = {}
+    for row in rows:
+        if not isinstance(row, dict) or str(row.get("evaluation_scope") or "").strip() != INDIVIDUAL_SCOPE:
+            continue
+        if row.get("outside_simulation_horizon") or row.get("status") == "ausserhalb_horizont":
+            continue
+        try:
+            probability = float(row.get("probability"))
+        except (TypeError, ValueError):
+            continue
+        goal_id = str(row.get("goal_id") or "")
+        if goal_id and math.isfinite(probability):
+            out[goal_id] = max(0.0, min(1.0, probability))
+    return out
 
 
 def apply_goal_shortfall_snapshot(goal_analysis: list[dict], allocation, monte_carlo: dict | None = None) -> list[dict]:

@@ -421,7 +421,11 @@ GOLDEN_SORTED_TABLES_SHA256 = "1aa3070fdd59b3dbac68f06a07661fa3ada826b6b654cb86f
 # (Fehlbetrags-Snapshot je Ziel, optional); kein Pfad geaendert (api/openapi.json
 # per export_openapi.py nachgezogen, --check aktuell; TS-Typen per gen-api-types).
 # Integration 3c (+ #1153, #1154 R-00d) nachgemessen.
-GOLDEN_OPENAPI_SHA256 = "c0241b3af6633d801b2be9837f0a184b18c51ae806febea20b80c7797f4d36d1"
+# H-310c (#1159): GoalShortfallResponse + label/source/success_probability_ppm/
+# reference_kind/reference_rappen (alle optional); kein Feld entfernt, kein Pfad
+# geaendert (Feld-Diff api/openapi.json: 55 hinzugefuegte, 0 entfernte Zeilen;
+# export_openapi.py; TS-Typen per gen-api-types). Vorher c0241b3a...4f36d1.
+GOLDEN_OPENAPI_SHA256 = "0ac6df55cc0515077760c198a12146e813bfc249f22841145a96aaca65bb4e13"
 
 _PROBE = """
 import hashlib, json
