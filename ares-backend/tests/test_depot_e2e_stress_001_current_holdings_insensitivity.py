@@ -55,10 +55,17 @@ from models.users import User  # noqa: E402
 from services.backtest_stress import compute_stress_replays  # noqa: E402
 from services.currency.fx_rates import FXRateSource  # noqa: E402
 from services.depot_snapshot import build_depot_snapshot, compute_ist_stress  # noqa: E402
+from services.backtest_stress import StressFx  # noqa: E402
+from tests.stress_fx_helpers import seed_flat_stress_fx  # noqa: E402
 
 
 _NOW = "2026-10-05T10:00:00.000Z"
 _TODAY = date.today().isoformat()
+
+# KN6 (CI 44840465176): jeder Test laeuft am Importtag (tests/import_day_clock.py).
+from tests.import_day_clock import fixed_import_clock  # noqa: E402
+
+_fixed_import_clock = fixed_import_clock(date.fromisoformat(_TODAY))
 
 # Identische SOLL-Gewichtung fuer BEIDE Mandate -- der einzige Unterschied
 # zwischen Mandat A und B sind die tatsaechlichen aktuellen Holdings weiter
@@ -205,10 +212,11 @@ def test_soll_replay_stays_target_based_and_ist_stress_follows_holdings(session_
     with session_factory() as s:
         mandate_a = s.query(Mandate).filter(Mandate.id == mandate_a_id).first()
         mandate_b = s.query(Mandate).filter(Mandate.id == mandate_b_id).first()
+        seed_flat_stress_fx(s)  # H-306 Rest 1: Kurse des Stresszeitraums (flach)
         soll_a = compute_stress_replays(s, mandate_a)
         soll_b = compute_stress_replays(s, mandate_b)
-        ist_a = compute_ist_stress(build_depot_snapshot(s, mandate_a, as_of=date.today(), fx_source=fx))
-        ist_b = compute_ist_stress(build_depot_snapshot(s, mandate_b, as_of=date.today(), fx_source=fx))
+        ist_a = compute_ist_stress(build_depot_snapshot(s, mandate_a, as_of=date.today(), fx_source=fx), StressFx(s, "CHF"))
+        ist_b = compute_ist_stress(build_depot_snapshot(s, mandate_b, as_of=date.today(), fx_source=fx), StressFx(s, "CHF"))
 
     def _gfc(result):
         return next(sc for sc in result["scenarios"] if sc["id"] == "global_financial_crisis_2008")

@@ -202,10 +202,86 @@ def collect_scheduler_jobs() -> list[dict[str, Any]]:
     return out
 
 
+# ---------------------------------------------------------------------------
+# K-16: Nutzungsrecht der Kursquellen. Die Gratis-Standardquelle darf laut den
+# Bedingungen ihres Anbieters nicht kommerziell genutzt werden (siehe Kopf von
+# providers/yfinance_provider.py). Am Abrufverhalten aendert das hier nichts:
+# der Abruf bleibt pausiert, bis die Datenuebermittlung freigegeben ist
+# (services/dsg_governance.egress_status). Die Administration sieht aber im
+# Bereich "Datenpipeline", WARUM sie die Standardquelle nicht einfach freigeben
+# soll und was stattdessen zu tun ist. Ob Ares weiter mit dieser Standardquelle
+# ausgeliefert wird, ist ein Owner-Entscheid (Lizenz/Recht).
+# ---------------------------------------------------------------------------
+USAGE_NOT_LICENSED = "NOT_LICENSED_COMMERCIAL"
+USAGE_UNVERIFIED = "UNVERIFIED"
+USAGE_OWN_CONTRACT = "OWN_CONTRACT"
+
+SOURCE_USAGE_RIGHTS: dict[str, tuple[str, str]] = {
+    "yfinance": (USAGE_NOT_LICENSED,
+                 "Kostenlose Standardquelle. Die Nutzungsbedingungen des Anbieters erlauben keinen kommerziellen "
+                 "Einsatz; ein Nutzungsrecht für den Betrieb in einer Firma liegt nicht vor."),
+    "stooq": (USAGE_UNVERIFIED,
+              "Kostenlose Ersatzquelle. Ein Nutzungsrecht für den kommerziellen Einsatz ist nicht belegt."),
+    "alphavantage": (USAGE_OWN_CONTRACT,
+                     "Quelle mit eigenem Zugangsschlüssel der Firma; es gilt der Vertrag der Firma mit dem Anbieter."),
+    "twelvedata": (USAGE_OWN_CONTRACT,
+                   "Quelle mit eigenem Zugangsschlüssel der Firma; es gilt der Vertrag der Firma mit dem Anbieter."),
+    "bloomberg": (USAGE_OWN_CONTRACT,
+                  "Lizenzierte Quelle der Firma; es gilt der Vertrag der Firma mit dem Anbieter."),
+}
+SOURCE_USAGE_UNKNOWN = (USAGE_UNVERIFIED, "Für diese Quelle ist kein Nutzungsrecht hinterlegt.")
+SOURCE_LICENSING_ACTIONS = (
+    "Nutzungsrecht klären: Für den kommerziellen Einsatz braucht die Firma eine eigene, lizenzierte Kursquelle "
+    "(Vertrag mit einem Datenanbieter).",
+    "Server-Betrieb: Die lizenzierte Quelle und ihren Zugangsschlüssel als Betriebswerte setzen "
+    "(PRICE_REFRESH_PRIMARY_PROVIDER, MARKET_DATA_PROVIDERS und den Schlüssel des Anbieters), neu starten und "
+    "erst danach die Datenübermittlung freigeben.",
+    "Desktop-Installation: Diese Version hat keine Eingabe für eine eigene Kursquelle. Die Datenübermittlung "
+    "für Marktdaten nur freigeben, wenn die Firma das Nutzungsrecht für die Standardquelle geklärt hat. Ohne "
+    "Freigabe ruft Ares keine Kurse ab; der Datenstand bleibt unverändert.",
+    "Freigabe der Datenübermittlung: Administration > Compliance > Datenschutz > Manifest freigeben.",
+)
+
+
+def describe_source_licensing(providers_config: str, primary: str, fallback: str = "") -> dict[str, Any]:
+    """Nutzungsrecht je konfigurierter Kursquelle (reine Beschreibung, kein Abruf)."""
+    primary = str(primary or "").strip().lower()
+    fallback = str(fallback or "").strip().lower()
+    names = [primary, fallback] + [part.strip().lower() for part in str(providers_config or "").split(",")]
+    sources = []
+    for name in dict.fromkeys(n for n in names if n):
+        usage, text = SOURCE_USAGE_RIGHTS.get(name, SOURCE_USAGE_UNKNOWN)
+        role = "Standardquelle" if name == primary else ("Ersatzquelle" if name == fallback else "weitere Quelle")
+        sources.append({"name": name, "role": role, "usage_right": usage, "text": text})
+    default_usage = SOURCE_USAGE_RIGHTS.get(primary, SOURCE_USAGE_UNKNOWN)[0]
+    blocking = default_usage != USAGE_OWN_CONTRACT
+    return {
+        "default_source": primary,
+        "default_source_usage_right": default_usage,
+        "commercial_use_cleared": not blocking,
+        "headline": (
+            "Für die Standardquelle liegt kein Nutzungsrecht für den kommerziellen Einsatz vor."
+            if blocking else "Kursquelle: eigene Quelle der Firma."),
+        "headline_paused": (
+            "Kursabruf pausiert: Für die Standardquelle liegt kein Nutzungsrecht für den kommerziellen Einsatz vor."
+            if blocking else "Kursabruf pausiert, bis die Datenübermittlung freigegeben ist."),
+        "headline_active": (
+            "Achtung: Der Kursabruf läuft über die Standardquelle, für die kein Nutzungsrecht für den "
+            "kommerziellen Einsatz vorliegt."
+            if blocking else "Kursabruf aktiv über die eigene Quelle der Firma."),
+        "required_actions": list(SOURCE_LICENSING_ACTIONS) if blocking else [],
+        "sources": sources,
+        "owner_decision_required": blocking,
+    }
+
+
 def build_market_data_status(db: Session) -> dict[str, Any]:
     """Aggregiert alle Diagnose-Daten in eine einzige API-Antwort."""
     from config import settings  # lazy fuer Test-Override
     return {
+        "source_licensing": describe_source_licensing(
+            str(settings.market_data_providers or ""), settings.price_refresh_primary_provider,
+            getattr(settings, "price_refresh_fallback_provider", "")),
         "providers_config": str(settings.market_data_providers or ""),
         "providers_health": collect_provider_health(db),
         "etf_providers_health": collect_etf_provider_health(db),

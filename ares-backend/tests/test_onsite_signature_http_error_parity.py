@@ -16,6 +16,10 @@ mit ``capture_responses`` erzeugt und ist seither unveraendert; der Test ist
 damit der Vorher/Nachher-Nachweis. Kontrollen: ein Router-``HTTPException``-
 Pfad (Dokument fehlt) und ein 422-Validierungsfehler laufen nicht ueber den
 neuen Handler und muessen ebenfalls unveraendert bleiben.
+
+Nachtrag H-226 B3c (AC-37): Die Standard-CSP verlor ``'unsafe-inline'`` in
+``script-src``. Nur die Header-Hashes wurden neu erfasst; Status, Reason-Code und
+Body-Hash blieben unveraendert. Gegenprobe: mit der alten CSP passt der alte Stand.
 """
 from __future__ import annotations
 

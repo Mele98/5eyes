@@ -2,69 +2,51 @@
 
 Master-Spec: docs/planning/2026-05-05-stochastic-optimizer-spec.md (Sec D #15)
 
-Drei historisch kalibrierte Krisen-Pfade. Diese sind KEINE Constraints fuer
-den Solver, sondern POST-OPTIMIZATION Audit-Tests:
+KEINE Constraints fuer den Solver, sondern POST-OPTIMIZATION Audit-Tests: nach
+Solver-Konvergenz wird die Allocation in jedem Krisenpfad simuliert und in
+OptimizerResult.stress_evaluations geschrieben (Beraterpanel «Stress-Tests
+(historisch)»).
 
-Nach Solver-Konvergenz wird die Allocation in jedem Stress-Pfad simuliert
-und in den OptimizerResult.stress_evaluations als dict[str, dict] geschrieben.
-Der Berater sieht damit: "Im 2008-Crisis-Szenario erreicht dein Pension-
-Goal noch 67% des Targets."
-
-Werte sind multiplikative Jahres-Faktoren pro Bucket (in BUCKET_ORDER:
-equities, bonds, real_estate, alternatives, liquidity). 1.0 = 0% Return,
-0.55 = -45% Verlust, 1.20 = +20% Gewinn.
-
-Quellen (vereinfacht aus historischen Index-Returns):
-- Great Depression 1929: SP500 -89% peak-to-trough 1929-1932
-- Financial Crisis 2008: SPX -38% 2008, +26% 2009 (V-shape)
-- COVID + 2022 Inflation: -10% 2020 dip, +20% 2021 rally, -18% 2022 bear
-
-Limitation: Diese Pfade sind starr. Ein vollwertiges Stress-Test-Framework
-wuerde Faktor-Modelle nutzen (Inflation/Zins/Risk-Premia-Schocks). Diese
-Phase 5.2 Implementation ist Audit-Anchor + Erklaerbarkeit, nicht
-Stress-Test-Optimierung.
+H-306 rest2 (Zusatzpunkt 6): Ares hat EINEN historischen Stresskatalog
+(core.stress_catalog, Katalog-Hash in services.backtest_stress). Frueher hatte
+der Optimierer eigene, vereinfachte Pfade mit anderen Zahlen fuer dieselbe
+Krise (2008: Aktien -38 % statt -42 %) und eine nur hier vorhandene «Grosse
+Depression 1929» ohne Quellenbeleg und ohne Kurse; beides ist entfallen. Die
+Faktorpfade werden aus dem Katalog abgeleitet (Faktor = 1 + Rendite je Phase)
+und wie dort ungesichert in die Referenzwaehrung umgerechnet.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Mapping
 
 import numpy as np
+
+from core.reason_codes import DomainError, ReasonCode
+from core.stress_catalog import STRESS_CATALOG, STRESS_CATALOG_CURRENCY, fx_windows
 
 from .scenario_engine import BUCKET_ORDER, N_BUCKETS, simulate_wealth_paths
 
 
 # ============================================================================
-# Stress-Szenarien (deterministische Faktor-Pfade)
+# Stress-Szenarien: Faktorpfade aus dem einen Katalog (core.stress_catalog)
 # ============================================================================
-# Pro Szenario: ndarray (n_years, 5) mit multiplikativen Faktoren.
-# Reihenfolge: equities, bonds, real_estate, alternatives, liquidity
+# Pro Szenario: ndarray (n_phasen, 5) mit multiplikativen Faktoren in der
+# NOTIERUNGSWAEHRUNG des Katalogs (Reihenfolge BUCKET_ORDER). Fuer Kunden-
+# ausgaben nie direkt verwenden: ``convert_stress_scenarios`` rechnet in die
+# Referenzwaehrung um.
+
+
+def _catalog_factor_path(scenario: Mapping) -> np.ndarray:
+    return np.array(
+        [[1.0 + float(e.get(b, 0) or 0) / 10000.0 for b in BUCKET_ORDER]
+         for e in scenario.get("annual_returns_bps", [])],
+        dtype=np.float64,
+    )
 
 
 STRESS_SCENARIOS: dict[str, np.ndarray] = {
-    # Great Depression 1929-1933: Aktien aufgezehrt ueber 4 Jahre, langsame
-    # Recovery. Bonds CH waren sicherer Hafen, aber Deflation erschwert.
-    "great_depression_1929": np.array([
-        # Y1: -45% equities, +5% bonds (deflation), -15% RE, -25% alts, +1% liq
-        [0.55, 1.05, 0.85, 0.75, 1.01],
-        [0.75, 1.05, 0.90, 0.90, 1.01],
-        [0.90, 1.03, 1.05, 1.05, 1.01],
-        [1.05, 1.02, 1.08, 1.05, 1.01],
-        [1.10, 1.02, 1.05, 1.05, 1.01],
-    ], dtype=np.float64),
-    # Financial Crisis 2008: V-shape mit starker Erholung 2009.
-    "financial_crisis_2008": np.array([
-        [0.62, 1.05, 0.75, 0.70, 1.02],   # 2008: -38% SP500
-        [1.25, 1.05, 0.90, 1.15, 1.02],   # 2009: +26% recovery
-        [1.10, 1.02, 1.00, 1.05, 1.02],
-    ], dtype=np.float64),
-    # COVID 2020 + Inflation/Zinsschock 2022. 4-Jahre-Stress mit Bonds
-    # diesmal NICHT als sicherer Hafen (Zinsanstieg).
-    "covid_inflation_2020_2022": np.array([
-        [0.90, 1.00, 1.00, 0.95, 1.00],   # 2020: -10% Aktien
-        [1.20, 1.01, 1.00, 1.10, 1.00],   # 2021: Erholung
-        [0.82, 0.85, 0.95, 0.92, 1.00],   # 2022: -18% SP500, -15% Bonds
-        [1.05, 1.01, 1.02, 1.02, 1.00],   # 2023: leichte Erholung
-    ], dtype=np.float64),
+    sc["id"]: _catalog_factor_path(sc) for sc in STRESS_CATALOG
 }
 
 
@@ -174,6 +156,8 @@ def evaluate_stress_scenarios(
     weights = np.asarray(weights, dtype=np.float64).reshape(N_BUCKETS)
     horizon_years = max(1, int(horizon_years))
     if scenarios is None:
+        # nur Katalog-Arithmetik (Notierungswaehrung); Kundenausgaben gehen
+        # ueber evaluate_stress_set (Referenzwaehrung).
         scenarios = STRESS_SCENARIOS
 
     def _simulate_end_and_min(path: np.ndarray) -> tuple[int, int]:
@@ -229,3 +213,180 @@ def stress_results_to_dict(results: dict[str, StressResult]) -> dict[str, dict]:
         }
         for name, r in results.items()
     }
+
+
+# ============================================================================
+# H-306 rest2: Stresswerte in der Referenzwaehrung des Mandats
+# ============================================================================
+# Gleiche Regel und gleiche Phasen wie der Backtest-Stresskatalog
+# (services.backtest_stress, PR #1150): jeder Faktor einer Anlageklasse, deren
+# Notierungswaehrung (STRESS_CATALOG_CURRENCY) von der Referenzwaehrung
+# abweicht, wird ungesichert mit den Kursen zu Beginn und Ende der Phase
+# umgerechnet, f_ref = f_lokal * FX_Ende / FX_Beginn (= (1 + r) * FX_Ende /
+# FX_Beginn). Die Kurse liefert ``fx`` (``services.backtest_stress.StressFx``:
+# Quelle, Quellenprioritaet, Frischegrenzen und Kurspraezision wie der
+# Backtest). Fehlt ein Kurs, wird das Szenario typisiert nicht ausgewiesen --
+# nie ein Lokalwert.
+STRESS_NO_FX_BASIS_MESSAGE = (
+    "Ohne Wechselkurse des Krisenzeitraums keine Stresszahlen in der "
+    "Referenzwährung; das Szenario wird nicht ausgewiesen."
+)
+
+
+@dataclass(frozen=True)
+class StressScenarioSet:
+    """In die Referenzwaehrung umgerechnete Stresspfade eines Laufs.
+
+    ``scenarios``: Phasenpfade (Faktoren in Referenzwaehrung, eine Zeile je
+    Katalogphase); ``years``: Kalenderjahr je Phase (Covid 2020: zwei Phasen
+    in einem Jahr); ``unavailable``: je nicht umrechenbares Szenario Name,
+    Reason-Code, Grund; ``fx_basis``: verwendete Kurse."""
+
+    reference_currency: str
+    scenarios: Mapping[str, np.ndarray]
+    years: Mapping[str, tuple[int, ...]] = None  # type: ignore[assignment]
+    unavailable: tuple[dict, ...] = ()
+    fx_basis: tuple[dict, ...] = ()
+
+
+def _catalog_meta(name: str) -> dict:
+    for sc in STRESS_CATALOG:
+        if sc["id"] == name:
+            return {"label": sc["label"], "period": sc["period"]}
+    return {"label": name, "period": None}
+
+
+def convert_stress_scenarios(fx) -> StressScenarioSet:
+    """Rechnet die Katalogpfade mit den Kursen von ``fx`` in dessen
+    Referenzwaehrung um (ungesichert, Phasengrenzen wie der Backtest)."""
+    ref = str(getattr(fx, "reference_currency", "") or "").upper()
+    converted: dict[str, np.ndarray] = {}
+    years: dict[str, tuple[int, ...]] = {}
+    unavailable: list[dict] = []
+    for scenario in STRESS_CATALOG:
+        name = scenario["id"]
+        path = _catalog_factor_path(scenario)
+        try:
+            for i, (start, end) in enumerate(fx_windows(scenario)):
+                for j, bucket in enumerate(BUCKET_ORDER):
+                    ccy = STRESS_CATALOG_CURRENCY[bucket]
+                    if ccy != ref:
+                        path[i, j] = path[i, j] * float(fx.ratio(ccy, start, end))
+        except DomainError as exc:
+            unavailable.append({
+                "scenario_name": name,
+                # nur Kursgruende; statisch aufloesbar (Katalogvertrag wie #1150)
+                "reason_code": (
+                    ReasonCode.BACKTEST_FX_PRECISION_INSUFFICIENT
+                    if exc.reason_code == ReasonCode.BACKTEST_FX_PRECISION_INSUFFICIENT
+                    else ReasonCode.BACKTEST_FX_RATE_MISSING
+                ),
+                "message": exc.message,
+            })
+            continue
+        converted[name] = path
+        years[name] = tuple(int(e["year"]) for e in scenario["annual_returns_bps"])
+    used = getattr(fx, "used", None) or {}
+    return StressScenarioSet(
+        reference_currency=ref,
+        scenarios=converted,
+        years=years,
+        unavailable=tuple(unavailable),
+        fx_basis=tuple(used[k] for k in sorted(used)),
+    )
+
+
+def _annual_factor_path(phases: np.ndarray, years: tuple[int, ...] | None) -> np.ndarray:
+    """Vermoegens-Lauf rechnet in Jahresschritten: Phasen desselben
+    Kalenderjahres je Anlageklasse multipliziert (Covid 2020: Crash x Erholung)."""
+    if not years:
+        return phases
+    rows: list[np.ndarray] = []
+    last = None
+    for year, row in zip(years, phases):
+        if year == last:
+            rows[-1] = rows[-1] * row
+        else:
+            rows.append(np.array(row, dtype=np.float64))
+        last = year
+    return np.array(rows, dtype=np.float64)
+
+
+def evaluate_stress_set(
+    stress_set: StressScenarioSet | None, **evaluate_kwargs,
+) -> dict[str, dict] | None:
+    """Stress-Auswertung in der Referenzwaehrung (``evaluate_stress_scenarios``
+    auf den umgerechneten Pfaden) inkl. nicht ausgewiesener Szenarien.
+    ``None`` ohne Kursbasis (``stress_set`` fehlt): keine Zahlen."""
+    if stress_set is None:
+        return None
+    years = stress_set.years or {}
+    annual = {n: _annual_factor_path(p, years.get(n)) for n, p in stress_set.scenarios.items()}
+    results = evaluate_stress_scenarios(**evaluate_kwargs, scenarios=annual)
+    weights = np.asarray(evaluate_kwargs["weights"], dtype=np.float64).reshape(N_BUCKETS)
+    ccy = stress_set.reference_currency
+    payload = {}
+    for name, entry in stress_results_to_dict(results).items():
+        # Portfolio-Kennzahlen auf den Katalogphasen wie der Backtest-Stress
+        # (Tiefpunkt innerhalb 2020 sichtbar); gleiche Krise = gleiche Zahl.
+        dd, cum = _portfolio_index_metrics(weights, np.asarray(stress_set.scenarios[name]))
+        payload[name] = {**entry, "max_drawdown_bps": dd, "cumulative_return_bps": cum,
+                         **_catalog_meta(name), "available": True,
+                         "reference_currency": ccy, "currency_converted": True}
+    for item in stress_set.unavailable:
+        payload[item["scenario_name"]] = {
+            **item, **_catalog_meta(item["scenario_name"]), "available": False,
+            "reference_currency": ccy, "currency_converted": False,
+        }
+    order = list(STRESS_SCENARIOS)
+    return dict(sorted(payload.items(), key=lambda kv: order.index(kv[0]) if kv[0] in order else len(order)))
+
+
+def stress_reasoning_lines(stress_evals: dict[str, dict] | None) -> list[str]:
+    """Begruendungszeilen (Praefix ``Stress '`` bzw. ``Stress-Auswertung``, die
+    der Router ohne Kundenfreigabe entfernt) in der Referenzwaehrung."""
+    if stress_evals is None:
+        return [f"Stress-Auswertung nicht ausgewiesen: {STRESS_NO_FX_BASIS_MESSAGE}"]
+    lines = []
+    for name, r in stress_evals.items():
+        if not r.get("available"):
+            lines.append(f"Stress '{name}' nicht ausgewiesen: {r.get('message')}")
+            continue
+        # AA-UX-FORMAT-001: Tausendertrennung gerades Apostroph (wie PDFs).
+        impact = f"{r['crisis_impact_end_wealth_rappen'] / 100:+,.0f}".replace(",", "'")
+        lines.append(
+            f"Stress '{name}': Portfolio kumuliert {r['cumulative_return_bps'] / 100:+.1f}%, "
+            f"Max. Drawdown (Portfolio) {r['max_drawdown_bps'] / 100:.1f}%, "
+            f"Krisen-Effekt auf End-Vermoegen {impact} {r['reference_currency']} "
+            "(vs. gleicher Verlauf ohne Krise; ungesichert umgerechnet)."
+        )
+    return lines
+
+
+STRESS_LEGACY_UNCONVERTED_MESSAGE = (
+    "Ältere Auswertung ohne Umrechnung in die Referenzwährung; die Zahlen "
+    "werden nicht ausgewiesen. Strategie neu berechnen."
+)
+
+
+def stored_stress_in_reference_currency(parsed: Mapping) -> dict:
+    """Gespeicherte Auswertung fuer die Ausgabe: Eintraege aus der Zeit vor
+    H-306 rest2 (Lokalwerte, ohne ``currency_converted``) werden typisiert
+    nicht ausgewiesen; die gespeicherte Spalte selbst bleibt unveraendert."""
+    out: dict = {}
+    for name, entry in parsed.items():
+        entry = entry if isinstance(entry, Mapping) else {}
+        if entry.get("currency_converted") is True or entry.get("available") is False:
+            out[name] = dict(entry)
+        else:
+            out[name] = {
+                "scenario_name": name, "available": False,
+                "reason_code": ReasonCode.BACKTEST_FX_RATE_MISSING,
+                "message": STRESS_LEGACY_UNCONVERTED_MESSAGE, "currency_converted": False,
+            }
+    return out
+
+
+def is_unconverted_stress_line(line: str) -> bool:
+    """Gespeicherte Begruendungszeile mit Stress-Lokalwerten (vor H-306 rest2)."""
+    return line.startswith("Stress '") and ": Portfolio kumuliert" in line and "ungesichert umgerechnet" not in line
