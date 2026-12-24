@@ -417,7 +417,10 @@ GOLDEN_SORTED_TABLES_SHA256 = "1aa3070fdd59b3dbac68f06a07661fa3ada826b6b654cb86f
 # Modell TransactionCostBasisResponse); kein Feld entfernt, kein Pfad geaendert
 # (Feld-Diff api/openapi.json: 77 hinzugefuegte, 0 entfernte Zeilen).
 # Integration 3c (#1149 auf 3b + #1147/#1150/#1148) nachgemessen.
-GOLDEN_OPENAPI_SHA256 = "27458deda924ad4c1901044cc063abebb2bd0effe0abb03d2c769f209c77cd17"
+# Codex-Auflage #1135 (Paar = letzter Ueberlebender): LifeExpectancyPreviewResponse
+# + label (optional, Default None); Feld-Diff api/openapi.json 11 hinzugefuegt,
+# 0 entfernt (export_openapi.py; TS-Typen gen-api-types --check aktuell).
+GOLDEN_OPENAPI_SHA256 = "a4ce9a07d9a510557829c989f3e9e9c4b122f4d34fd5933533297b51418125e7"
 
 _PROBE = """
 import hashlib, json

@@ -48,16 +48,17 @@ def test_woman_1960_has_bfs_life_expectancy_year_2049():
         assert life_expectancy_year_for(client=client) == 2049
 
 
-def test_couple_uses_later_calendar_life_expectancy_year():
+def test_couple_uses_last_survivor_median_year():
     client = _client(
         date_of_birth="1960-03-20",
         salutation="Herr",
         partner_date_of_birth="1955-04-10",
         partner_salutation="Frau",
     )
-    # Mann: 2046, Frau (71): 2044. Der Haushalt laeuft bis zum spaeteren Jahr.
+    # Mann: 2046, Frau (71): 2044. Codex-Auflage #1135: Median des letzten
+    # Ueberlebenden 2049 (vorher das spaetere Einzeljahr 2046).
     with bound_valuation_date(date(2026, 1, 1)):
-        assert life_expectancy_year_for(client=client) == 2046
+        assert life_expectancy_year_for(client=client) == 2049
 
 
 def test_unknown_salutation_is_typed_not_plus_85():
