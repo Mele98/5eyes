@@ -459,7 +459,32 @@ GOAL_SHORTFALL_SOURCES = ("optimizer", "simulation")
 # vorhanden (eine spaetere Netto-Prognose bringt ihre eigene Kennung mit).
 GOAL_SHORTFALL_COST_BASIS_KEYS = (
     "cost_basis_id", "cost_basis", "fee_basis", "return_measure", "transaction_cost_bps",
+    "cost_basis_label",
 )
+# [INT] 3d (#1159 x #1156): die Notiz nennt die Kostenbasis im Klartext der
+# Prognose (``cost_basis_label`` = core.fee_agreement-Label, beim Lauf
+# eingefroren), nie die interne Kennung (``mandate_cost_basis_v1``) oder den
+# Vereinbarungs-Hash. Aeltere Snapshots ohne Label: Klartext je Status; ohne
+# jede Kostenangabe = Lauf vor Einfuehrung der Kostenbasis (brutto). Die Texte
+# sind wortgleich mit core.fee_agreement (Test test_int3d_shortfall_cost_text).
+GOAL_SHORTFALL_COST_TEXT_NET = "nach Mandatsgebühren gemäss Vereinbarung"
+GOAL_SHORTFALL_COST_TEXT_GROSS = "vor Mandatsgebühren"
+GOAL_SHORTFALL_COST_TEXT_LEGACY = "vor Mandatsgebühren (Lauf vor Einführung der Kostenbasis berechnet)"
+_COST_STATUS_TEXTS = {
+    "net_of_mandate_fees": GOAL_SHORTFALL_COST_TEXT_NET,
+    "gross_before_mandate_fees": GOAL_SHORTFALL_COST_TEXT_GROSS,
+}
+
+
+def goal_shortfall_cost_text(cost: Mapping[str, Any] | None) -> str | None:
+    """Kundentext der Kostenbasis eines Fehlbetrags-Snapshots (nie eine Kennung)."""
+    cost = cost if isinstance(cost, Mapping) else {}
+    label = cost.get("cost_basis_label")
+    if isinstance(label, str) and label.strip():
+        return label.strip()
+    if not any(cost.get(key) is not None for key in ("cost_basis_id", "cost_basis", "fee_basis")):
+        return GOAL_SHORTFALL_COST_TEXT_LEGACY
+    return _COST_STATUS_TEXTS.get(str(cost.get("cost_basis") or ""))
 
 
 def _shortfall_value(value: Any) -> int | None:
@@ -660,15 +685,14 @@ def goal_shortfall_note(entries: Iterable[Mapping[str, Any] | None]) -> str | No
     entry = entries[0] if entries else None
     if entry is None:
         return None
-    cost = entry.get("cost_basis") if isinstance(entry.get("cost_basis"), Mapping) else {}
-    cost_id = cost.get("cost_basis_id") or cost.get("fee_basis")
+    cost_text = goal_shortfall_cost_text(entry.get("cost_basis"))
     return (
         f"{GOAL_SHORTFALL_LABEL}: Differenz zwischen Zielbetrag und dem Wert, der in 75 % "
         "der simulierten Verläufe mindestens erreicht wird. "
         f"Währung {entry.get('currency') or 'unbekannt'}, Stand {_as_of_label(entry.get('as_of'))}, "
         f"Bezugsgrösse {GOAL_SHORTFALL_VALUE_BASIS_LABEL}."
         + _stream_reference_sentence(entries)
-        + (f" Kostenbasis: {cost_id}." if cost_id else "")
+        + (f" Kostenbasis: {cost_text.rstrip('.')}." if cost_text else "")
         + f" Ein Ziel ohne Bewertung ist als «{GOAL_SHORTFALL_NOT_EVALUATED_TEXT}» ausgewiesen."
     )
 

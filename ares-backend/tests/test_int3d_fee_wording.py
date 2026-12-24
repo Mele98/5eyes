@@ -49,7 +49,7 @@ def test_backtest_and_forecast_state_the_rate_in_the_same_form(sf, tenant, vat, 
     assert f"Wertentwicklung nach Gebühren gemäss Vereinbarung ({expected});" in costs, costs
     assert "ohne MWST p.a." not in costs and "% zzgl." not in costs.replace("% p.a. zzgl.", "")
     # Satz zum MWST-Status wortgleich wie die Prognose (auch «nicht pflichtig»).
-    vat_sentence = basis["note"].split(", jährlich vom Vermögen zu Jahresbeginn abgezogen (SOLL und IST gleich). ")[1]
+    vat_sentence = basis["note"].split("(SOLL und IST gleich, wie im Kostenausweis). ")[1]
     vat_sentence = vat_sentence.split(" Produktkosten")[0].split(" Nicht abgezogen")[0]
     assert vat_sentence.endswith("."), basis["note"]
     assert vat_sentence in costs, (vat_sentence, costs)

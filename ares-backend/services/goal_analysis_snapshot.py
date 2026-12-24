@@ -221,6 +221,8 @@ def goal_shortfall_snapshot_json(goal_analysis, monte_carlo, *, currency: str, a
             "cost_basis_id": cost.get("version"),
             "cost_basis": cost.get("status"),
             "fee_basis": cost.get("fee_agreement_sha256"),
+            # [INT] 3d: Klartext der Kostenbasis fuer die Kundennotiz.
+            "cost_basis_label": cost.get("label"),
         })
     snapshot = build_goal_shortfall_snapshot(
         goal_analysis, currency=currency, as_of=as_of, model_basis=basis,

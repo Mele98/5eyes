@@ -96,9 +96,12 @@ def test_snapshot_carries_the_simulation_cost_basis_identifier():
                          "label": "nach Mandatsgebühren 1.00 % p.a."}}
     snap = json.loads(goal_shortfall_snapshot_json([_row()], mc, currency="CHF", as_of="2026-12-23"))
     assert snap["cost_basis"] == {"cost_basis_id": "mandate_cost_basis_v1", "cost_basis": "net",
-                                  "fee_basis": "ab" * 32, "return_measure": "x"}
+                                  "fee_basis": "ab" * 32, "return_measure": "x",
+                                  "cost_basis_label": "nach Mandatsgebühren 1.00 % p.a."}
     note = goal_shortfall_note(goal_shortfall_entries(json.dumps(snap)).values())
-    assert "Kostenbasis: mandate_cost_basis_v1" in note
+    # [INT] 3d: Klartext der Prognose, nie die Kennung oder der Hash.
+    assert "Kostenbasis: nach Mandatsgebühren 1.00 % p.a." in note
+    assert "mandate_cost_basis_v1" not in note and "ab" * 32 not in note
 
 
 @pytest.mark.parametrize("over,reason", [
@@ -148,8 +151,9 @@ def test_each_goal_metric_has_its_own_label_and_note_names_basis():
                                                    model_basis={"cost_basis_id": "net-fees/1"}))
     note = goal_shortfall_note(goal_shortfall_entries(raw).values())
     for part in (LABEL, "75 %", "Währung EUR", "Stand 23.12.2026", "nominal, zum Zeitpunkt der Fälligkeit",
-                 "Kostenbasis: net-fees/1", "«nicht bewertet»"):
+                 "«nicht bewertet»"):
         assert part in note, part
+    assert "net-fees/1" not in note  # [INT] 3d: Kennung nie im Kundentext
     assert goal_shortfall_note([None]) is None
 
 
