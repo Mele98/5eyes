@@ -29,6 +29,7 @@ from routers.pdf_reports import _build_depotcheck_data  # noqa: E402
 from services import backtest_stress  # noqa: E402
 from services import depot_check_snapshot as dca  # noqa: E402
 from services.depot_snapshot import _sha256  # noqa: E402
+from tests.stress_fx_helpers import seed_flat_stress_fx  # noqa: E402  (H-306 Rest 1)
 from tests.test_depot_e2e_snapshot_identity import (  # noqa: E402,F401
     _seed_with_holdings,
     _store_analysis,
@@ -38,6 +39,7 @@ from tests.test_depot_e2e_snapshot_identity import (  # noqa: E402,F401
 
 def _stored(session):
     mandate, advisor = _seed_with_holdings(session)
+    seed_flat_stress_fx(session)  # H-306 Rest 1: Kurse des Stresszeitraums
     _snapshot, created = _store_analysis(session, mandate, advisor)
     analysis = dca.load_depot_check_analysis(session, mandate, created["analysis_snapshot_id"])
     return mandate, advisor, created, analysis

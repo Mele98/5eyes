@@ -5,12 +5,12 @@
  * mit Goal-Markern (Sprint U-12, Roadmap-Punkt 12) und Goals-Tabelle
  * mit Status-Pills.
  */
+import { useReportCurrency } from '@/lib/reportCurrency';
 import { useMemo, useState } from 'react';
 
 import type {
   GoalBasedInvestingData,
   GoalEntry,
-  GoalStatus,
   ProjectionGateData,
 } from '@/api/types';
 import { AmpelPill } from '@/components/AmpelPill';
@@ -86,6 +86,12 @@ export function Goals({ data, projectionGate, mandateId }: GoalsProps) {
       ) : (
         <McPathsHint data={data} />
       )}
+      {/* A-9 (H-283): Steuerbasis von Fächer und Zielerreichung, Text vom Server. */}
+      {!projectionsHidden && mc?.tax_disclosure ? (
+        <p data-testid="goals-tax-disclosure" className="mt-2 text-caption text-ink-muted">
+          <span className="font-semibold text-ink">Steuerbasis:</span> {mc.tax_disclosure}
+        </p>
+      ) : null}
 
       {goals.length === 0 ? (
         <p className="mt-section italic text-caption text-ink-subtle">
@@ -117,6 +123,7 @@ export function Goals({ data, projectionGate, mandateId }: GoalsProps) {
             Ein Ziel gilt als erreicht, wenn es nach allen höher priorisierten
             Zielen vollständig finanziert ist.
           </p>
+          <GoalEvaluationNotes goals={goals} />
           {data.target_allocation_stale ? null : <FailureCauses goals={goals} />}
         </section>
       )}
@@ -236,6 +243,7 @@ function PlanSolvencyKpi({ plan }: { plan: GoalBasedInvestingData['plan_solvency
 }
 
 function GoalRow({ g }: { g: GoalEntry }) {
+  const currency = useReportCurrency(); // N-894-10
   const legacy = g.evaluation_scope === 'legacy_aggregate_unknown';
   return (
     <tr className="border-b border-rule last:border-b-0">
@@ -246,42 +254,40 @@ function GoalRow({ g }: { g: GoalEntry }) {
       <td className="py-4 pr-4 text-right align-top font-mono text-ink">
         {/* PB-03: Renditeziel/Maximierung haben keinen Rappen-Zielwert (Backend 0)
             → "CHF 0" wäre irreführend; dann "—". */}
-        {g.target_amount_rappen ? formatChfRappen(g.target_amount_rappen) : '—'}
+        {g.target_amount_rappen ? formatChfRappen(g.target_amount_rappen, { currency }) : '—'}
       </td>
       <td className="py-4 pr-4 align-top">
         {legacy ? (
           // Altbewertung: gemeinsamer Planwert, keine Ampel.
           <AmpelPill status="nicht_beurteilbar" label="Altbewertung" />
         ) : (
-          <GoalStatusPill status={g.status} />
+          <GoalStatusPill goal={g} />
         )}
       </td>
       <td className="py-4 text-right align-top font-mono text-ink">
-        {formatBpsAsPct(g.probability_bps)}
+        {/* H301-02: ausserhalb Horizont = nicht bewertet, nie 0 %. */}
+        {g.outside_simulation_horizon ? 'nicht bewertet' : formatBpsAsPct(g.probability_bps)}
       </td>
     </tr>
   );
 }
 
-const GOAL_STATUS_LABEL: Record<GoalStatus | string, string> = {
-  erreichbar: 'Erreichbar',
-  knapp: 'Knapp',
-  nicht_erreichbar: 'Schwierig',
-  data_pending: 'Daten ausstehend',
-  '': 'Daten ausstehend',
+/**
+ * P5c / N-930-01 (CTO 2026-11-21): Wort und Ton kommen nur aus dem M-3-Status
+ * des Servers (core/goal_metric_contract.GOAL_STATUS_DISPLAY); ohne ihn
+ * "nicht bewertbar" (fail-closed). Hier steht keine eigene Statustabelle.
+ */
+const TONE_TO_AMPEL: Record<string, 'gruen' | 'gelb' | 'rot' | 'nicht_beurteilbar'> = {
+  good: 'gruen',
+  warn: 'gelb',
+  bad: 'rot',
+  neutral: 'nicht_beurteilbar',
 };
 
-function GoalStatusPill({ status }: { status: GoalStatus | string }) {
-  // Mapping Goal-Status → Ampel
-  const ampelMap: Record<string, 'gruen' | 'gelb' | 'rot' | 'nicht_beurteilbar'> = {
-    erreichbar: 'gruen',
-    knapp: 'gelb',
-    nicht_erreichbar: 'rot',
-    data_pending: 'nicht_beurteilbar',
-    '': 'nicht_beurteilbar',
-  };
-  const ampel = ampelMap[status] ?? 'nicht_beurteilbar';
-  return <AmpelPill status={ampel} label={GOAL_STATUS_LABEL[status] ?? 'Daten ausstehend'} />;
+function GoalStatusPill({ goal }: { goal: GoalEntry }) {
+  const known = Boolean(goal.status && goal.status_label && goal.status_tone);
+  const ampel = known ? TONE_TO_AMPEL[goal.status_tone ?? ''] ?? 'nicht_beurteilbar' : 'nicht_beurteilbar';
+  return <AmpelPill status={ampel} label={known ? (goal.status_label as string) : 'nicht bewertbar'} />;
 }
 
 /**
@@ -295,6 +301,24 @@ const FAILURE_CAUSE_INTRO =
 const FAILURE_CAUSE_NOTE =
   'Anteile der verfehlten Verläufe nach dem ersten eingetretenen Ereignis; ' +
   'beschreibt den Verlauf, keine Ursache im engeren Sinn.';
+
+/**
+ * A-7 Auflage (Codex H-291, #1050): Hinweis zur Bewertungsbasis je Ziel im
+ * Bericht (nicht nur im Payload), z. B. Ausgabenziel mit Bezug Gesamtvermögen.
+ */
+function GoalEvaluationNotes({ goals }: { goals: GoalEntry[] }) {
+  const rows = goals.filter((g) => typeof g.evaluation_note === 'string' && g.evaluation_note.trim());
+  if (rows.length === 0) return null;
+  return (
+    <ul className="mt-3 space-y-1 text-caption text-ink-muted" data-testid="goal-evaluation-notes">
+      {rows.map((g) => (
+        <li key={g.goal_id || g.label} data-testid={`goal-evaluation-note-${g.goal_id}`}>
+          <span className="font-semibold text-ink">{g.label || 'Ziel'}:</span> {g.evaluation_note}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 function FailureCauses({ goals }: { goals: GoalEntry[] }) {
   const rows = goals.filter(

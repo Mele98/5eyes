@@ -29,7 +29,7 @@ from database import Base  # noqa: E402
 from services import tenant_scope_inventory as inventory  # noqa: E402
 
 # Lower this number when a backlog table gets its own tenant_id; never raise it.
-BACKLOG_CEILING = 30
+BACKLOG_CEILING = 0  # H-226 B5f: Rueckstand vollstaendig abgebaut
 
 
 def test_every_client_or_mandate_bound_table_is_tenant_direct_or_justified():
