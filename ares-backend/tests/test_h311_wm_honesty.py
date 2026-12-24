@@ -86,7 +86,11 @@ def test_wm01_glossary_default_list_makes_no_fat_tail_claim():
 
 
 def test_wm01_router_reads_tail_flag_from_model_basis():
-    from routers.pdf_reports import _tail_distribution_state
+    from routers.pdf_reports import _tail_distribution_state as _router_state
+    from services.portfolio_engine import tail_distribution_state
+
+    def _tail_distribution_state(cma, payload):
+        return _router_state(cma, payload, tail_distribution_state)
 
     moments = _cma(**{f"{b}_skewness_bps": -3000 for b in _BUCKETS})
     cf = {"monte_carlo": {"model_basis": {"tail_model": "bounded_cornish_fisher_moment_calibrated_v2"}}}

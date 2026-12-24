@@ -1599,6 +1599,7 @@ from services.portfolio_engine_mc_simulation import (  # noqa: F401,E402
     _simulation_transaction_cost_bps,
     _simulation_use_tail_risk,
     path_simulation_method_sentence, path_simulation_projection_sentence,  # AUDIT-2026-11 D1
+    tail_distribution_state,  # H-311 WM-01: Re-Export fuer das Anlagestrategie-PDF
     _stddev_bps,
     _target_bucket_values,
     _twr_annualized_bps,
