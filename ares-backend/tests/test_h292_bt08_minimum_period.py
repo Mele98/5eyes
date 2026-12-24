@@ -14,7 +14,7 @@ from datetime import date
 from core.reason_codes import ReasonCode
 import services.backtest_strategy as bts
 from services.pdf.components.backtest_metrics import make_backtest_metrics_table
-from tests.test_h292_bt01_backtest_fx import DE, _annual, _daily, _mandate, _run, sf  # noqa: F401
+from tests.test_h292_bt01_backtest_fx import DE, _annual, _daily, _dense, _mandate, _run, sf  # noqa: F401
 
 
 def _seed(sf, years):
@@ -55,7 +55,7 @@ def test_five_full_years_show_metrics(sf):
 
 def test_daily_short_period_is_gated(sf):
     mid = _mandate(sf)
-    _daily(sf, "CHF", [("2023-01-02", 100_00), ("2023-06-30", 110_00), ("2023-12-29", 120_00)])
+    _daily(sf, "CHF", _dense([("2023-01-02", 100_00), ("2023-06-30", 110_00), ("2023-12-29", 120_00)]))
     res = _run(sf, mid, resolution="daily")
     assert res["metrics_status"]["full_calendar_years"] == 1
     assert res["soll"]["rebalanced"]["metrics"]["vol_bps"] is None

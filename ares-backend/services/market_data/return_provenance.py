@@ -66,13 +66,51 @@ PROXY_NEUTRAL_NAMES: dict[str, str] = {
 }
 
 
-def proxy_neutral_name(source: Optional[str]) -> Optional[str]:
-    """Neutrale Proxy-Bezeichnung einer Top-Level-Quelle ``backfill:<Symbol>``
-    (mit oder ohne Kennzeichen); ``None`` = keine Standard-Proxy-Quelle."""
+# H-310a (d): neutrale Bezeichnung der Sub-Asset-Reihen (Schluessel aus
+# ``SUB_ASSET_CATALOG``) fuer Kundentexte, ohne Produkt-, Index- oder
+# Referenzsatzmarken (BT-19/D7) -- wie ``PROXY_NEUTRAL_NAMES`` der Hauptreihen.
+SUB_ASSET_PROXY_NEUTRAL_NAMES: dict[str, str] = {
+    "Aktien_CH_Large": "Aktien Schweiz (grosse Unternehmen)",
+    "Aktien_CH_SmallMid": "Aktien Schweiz (kleine und mittlere Unternehmen)",
+    "Aktien_EU_Large": "Aktien Europa (grosse Unternehmen)",
+    "Aktien_US_Large": "Aktien USA (grosse Unternehmen)",
+    "Aktien_US_Small": "Aktien USA (kleine Unternehmen)",
+    "Aktien_EM": "Aktien Schwellenländer",
+    "Aktien_Welt": "Aktien Welt (Industrieländer)",
+    "Obligationen_CH_IG": "Anleihen Schweiz (Investment Grade)",
+    "Obligationen_Welt_IG_HedgedCHF": "Anleihen Welt (Investment Grade, in CHF abgesichert)",
+    "Obligationen_Welt_HY": "Anleihen Welt (Hochzins)",
+    "Obligationen_EM": "Anleihen Schwellenländer",
+    "Immobilien_CH": "Immobilien Schweiz (Fonds und Gesellschaften)",
+    "Immobilien_Welt": "Immobilienaktien Welt (REIT)",
+    "Alternative_Gold": "Gold",
+    "Alternative_Krypto": "Kryptowährung (Bitcoin)",
+    "Alternative_PrivateEquity": "Private Equity (börsenkotiert)",
+    "Liquiditaet_CHF": "Geldmarkt Schweiz",
+    "Liquiditaet_USD": "Geldmarkt USA (Staatspapiere 1–3 Monate)",
+}
+
+
+def proxy_neutral_name(source: Optional[str], series_key: Optional[str] = None) -> Optional[str]:
+    """Neutrale Proxy-Bezeichnung einer Quelle; ``None`` = keine Standard-Proxy-Quelle.
+
+    * Hauptreihe: ``backfill:<Symbol>`` (mit oder ohne Kennzeichen) eines
+      Standard-Proxys (``PROXY_NEUTRAL_NAMES``).
+    * H-310a (d): Sub-Asset-Reihe ``series_key`` (Schluessel aus
+      ``SUB_ASSET_CATALOG``): der Sub-Asset-Backfill schreibt
+      ``backfill:<Provider>:<Symbol>`` plus Kennzeichen (``:yield_accrual``,
+      ``+div_estimate_<n>bps``, ``:price_return``); die Reihe ist dann der
+      Proxy dieser Sub-Anlageklasse, benannt nach ``SUB_ASSET_PROXY_NEUTRAL_NAMES``.
+    """
     text = str(source or "").strip()
     if not text.startswith("backfill:"):
         return None
     symbol = text[len("backfill:"):]
+    if series_key is not None and series_key in SUB_ASSET_PROXY_NEUTRAL_NAMES:
+        provider, sep, rest = symbol.partition(":")
+        if sep and provider and rest:
+            return SUB_ASSET_PROXY_NEUTRAL_NAMES[series_key]
+        return None
     for suffix in (PRICE_RETURN_SOURCE_SUFFIX, YIELD_ACCRUAL_SOURCE_SUFFIX):
         if symbol.endswith(suffix):
             symbol = symbol[: -len(suffix)]

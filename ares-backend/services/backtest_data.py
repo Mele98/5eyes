@@ -77,6 +77,15 @@ FX_YEAR_END_WINDOW_DAYS = 10
 # H-292 BT-14: Tagesauflösung -- der letzte Kurs wird nur ueber kurze Luecken
 # (Wochenende, Feiertage) vorgetragen; ein aelterer Kurs gilt als fehlend.
 FX_DAILY_MAX_STALENESS_DAYS = 7
+# H-294 / H-310a: hoechstens so viele Kalendertage zwischen zwei Beobachtungen
+# der gemeinsamen Tagesachse, damit ein Schritt als Tagesrendite gilt. 7 Tage
+# decken Wochenende plus die laengsten regulaeren Feiertagsbloecke der CH-, EU-
+# und US-Boersen ab (Ostern Fr-Mo: 4 Tage; Weihnachten/Neujahr: hoechstens 5
+# Tage ohne gemeinsamen Handelstag) und sind dieselbe Grenze wie fuer den
+# Kursvortrag der Wechselkurse (FX_DAILY_MAX_STALENESS_DAYS). Ein laengerer
+# Abstand ist eine Luecke: keine Annualisierung als Tagesrendite (Vol/Sharpe)
+# und im Backtest eine typisierte Ablehnung bzw. Kuerzung (BACKTEST_DATA_GAP).
+DAILY_MAX_GAP_DAYS = 7
 
 # H-306 AUD-BT-01: Renditen werden im Rechenkern nicht auf ganze bps gerundet
 # (eine Liquiditaetsreihe mit 1 % p.a. hat ~0.4 bp je Tag und wuerde zu 0).
@@ -245,7 +254,7 @@ def convert_annual_returns(
         for k in keys:
             cell = rows_by_year[y][k]
             bases_by_key[k].add(cell["basis"])
-            proxies_by_key[k].add(proxy_neutral_name(cell.get("source")))
+            proxies_by_key[k].add(proxy_neutral_name(cell.get("source"), series_key=k))
             if cell["currency"]:
                 ccys_by_key[k].add(cell["currency"])
             if not cell["currency"]:
@@ -462,6 +471,66 @@ def _load_fx_to_chf(db: Session, currencies: set[str]) -> dict[str, tuple[list[s
     return out
 
 
+# H-310a (c): Tageskurse einer Klasse aus mehreren Quellen (Unique-Key
+# ``(asset_class, price_date, source)``, z. B. Proxy-Wechsel
+# ``backfill:<altes Symbol>`` -> ``backfill:<neues Symbol>``). Frueher gewann je
+# Tag die zuletzt gelesene Zeile -- das Ergebnis hing von der
+# Einfuegereihenfolge ab und konnte tageweise zwischen Kursniveaus springen.
+# Feste, dokumentierte Prioritaet (gleiche Stufen wie bei den Wechselkursen):
+#   1. «backfill:*» vor «daily:*» vor allen uebrigen Quellen,
+#   2. innerhalb einer Stufe die Quelle mit den meisten Kursen (laengste Reihe),
+#   3. sonst die alphabetisch erste Quelle.
+# Die gewaehlte Quelle gilt fuer die GANZE Reihe; die uebrigen werden typisiert
+# ausgewiesen (``price_source_conflicts``, Warnung).
+PRICE_SOURCE_PRIORITY_VERSION = "price-source-priority.v1:backfill>daily>other,most-observations,alpha"
+
+
+def _choose_price_sources(
+    by_source: Mapping[str, Mapping[str, list]],
+) -> tuple[dict[str, str], list[dict]]:
+    chosen: dict[str, str] = {}
+    conflicts: list[dict] = []
+    for bucket in sorted(by_source):
+        ranked = sorted(
+            by_source[bucket].items(),
+            key=lambda item: (_fx_source_rank(item[0])[0], -len(item[1]), item[0]),
+        )
+        chosen[bucket] = ranked[0][0]
+        if len(ranked) > 1:
+            def _info(source: str, obs: list) -> dict:
+                dates = [o[0] for o in obs]
+                return {"source": source, "observations": len(obs), "first": min(dates), "last": max(dates)}
+
+            conflicts.append({
+                "series": bucket,
+                "chosen": _info(*ranked[0]),
+                "ignored": [_info(src, obs) for src, obs in ranked[1:]],
+            })
+    return chosen, conflicts
+
+
+def price_source_conflict_note(conflicts: Iterable[Mapping[str, Any]]) -> str | None:
+    """H-310a (c): Hinweis auf Tageskurse einer Klasse aus mehreren Quellen."""
+    items = list(conflicts)
+    if not items:
+        return None
+    parts = []
+    for item in items:
+        chosen = item["chosen"]
+        ignored = ", ".join(
+            f"{i['source']} ({i['observations']} Kurse, {i['first']} bis {i['last']})" for i in item["ignored"]
+        )
+        parts.append(
+            f"{BUCKET_LABELS_DE.get(item['series'], item['series'])}: verwendet {chosen['source']} "
+            f"({chosen['observations']} Kurse, {chosen['first']} bis {chosen['last']}), nicht verwendet {ignored}"
+        )
+    return (
+        "Tageskurse aus mehreren Quellen für dieselbe Anlageklasse: " + "; ".join(parts) + ". Je Reihe "
+        "gilt eine Quelle nach fester Priorität (historische Reihe vor Tagesabruf vor übrigen Quellen, "
+        "dann die längste Reihe, sonst alphabetisch); zwischen Quellen wird nie tageweise gewechselt."
+    )
+
+
 def load_daily_returns_series(
     db: Session,
     start_year: int | None = None,
@@ -488,13 +557,12 @@ def load_daily_returns_series(
     """
     rows = (
         db.query(AssetClassPriceHistory)
-        .order_by(AssetClassPriceHistory.price_date)
+        .order_by(AssetClassPriceHistory.price_date, AssetClassPriceHistory.source)
         .all()
     )
-    by_class: dict[str, dict[str, int]] = {}
-    bucket_currencies: dict[str, set[str]] = {}
-    first_seen: dict[str, dict[str, str]] = {}  # H-294 C294-05: Waehrung je Beobachtung
-    bucket_proxies: dict[str, set] = {}  # H-306: neutrale Proxy-Bezeichnung je Reihe
+    # H-310a (c): je Klasse EINE Quelle fuer die ganze Reihe, nach
+    # ``PRICE_SOURCE_PRIORITY_VERSION``; nie tageweise zwischen Quellen mischen.
+    by_source: dict[str, dict[str, list[tuple[str, int, str]]]] = {}
     for row in rows:
         bucket_en = ASSET_CLASS_DE_TO_EN.get(str(row.asset_class or "").strip())
         if not bucket_en:
@@ -505,11 +573,22 @@ def load_daily_returns_series(
             continue
         if close <= 0:
             continue
-        by_class.setdefault(bucket_en, {})[str(row.price_date)] = close
         row_ccy = str(getattr(row, "currency", "") or "").upper()
-        bucket_currencies.setdefault(bucket_en, set()).add(row_ccy)
-        bucket_proxies.setdefault(bucket_en, set()).add(proxy_neutral_name(getattr(row, "source", None)))
-        first_seen.setdefault(bucket_en, {}).setdefault(row_ccy, str(row.price_date))
+        by_source.setdefault(bucket_en, {}).setdefault(str(row.source or ""), []).append(
+            (str(row.price_date), close, row_ccy)
+        )
+    chosen_source, price_conflicts = _choose_price_sources(by_source)
+
+    by_class: dict[str, dict[str, int]] = {}
+    bucket_currencies: dict[str, set[str]] = {}
+    first_seen: dict[str, dict[str, str]] = {}  # H-294 C294-05: Waehrung je Beobachtung
+    bucket_proxies: dict[str, set] = {}  # H-306: neutrale Proxy-Bezeichnung je Reihe
+    for bucket_en, source in chosen_source.items():
+        for price_date, close, row_ccy in sorted(by_source[bucket_en][source]):
+            by_class.setdefault(bucket_en, {})[price_date] = close
+            bucket_currencies.setdefault(bucket_en, set()).add(row_ccy)
+            first_seen.setdefault(bucket_en, {}).setdefault(row_ccy, price_date)
+        bucket_proxies[bucket_en] = {proxy_neutral_name(source)}
 
     if not all(b in by_class and by_class[b] for b in BUCKETS):
         return (None, [], {})
@@ -536,17 +615,27 @@ def load_daily_returns_series(
     for b in BUCKETS[1:]:
         common &= set(by_class[b].keys())
 
-    dated: list[Date] = []
+    all_common: list[Date] = []
     for ds in sorted(common):
         try:
-            d = Date.fromisoformat(ds)
+            all_common.append(Date.fromisoformat(ds))
         except ValueError:
             continue
-        if start_year is not None and d.year < int(start_year):
-            continue
-        if end_year is not None and d.year > int(end_year):
-            continue
-        dated.append(d)
+    dated = [
+        d for d in all_common
+        if (start_year is None or d.year >= int(start_year))
+        and (end_year is None or d.year <= int(end_year))
+    ]
+    # H-310a (a): bei gewaehltem Beginn ist der letzte gemeinsame Handelstag
+    # VOR dem 1.1. des Beginnjahres der Anker (Basis, kein Renditejahr), sofern
+    # er ein regulaerer Tagesschritt vor dem ersten Handelstag des Jahres ist
+    # (hoechstens DAILY_MAX_GAP_DAYS). So zaehlt die erste Tagesrendite des
+    # Beginnjahres (31.12. -> 2.1.) wie bei «alle Daten»; 2015–2024 explizit
+    # und «alle Daten» ab dem Anker 31.12.2014 sind dieselbe Rechnung.
+    if start_year is not None and dated:
+        before = [d for d in all_common if d.year < int(start_year)]
+        if before and (dated[0] - before[-1]).days <= DAILY_MAX_GAP_DAYS:
+            dated.insert(0, before[-1])
 
     if len(dated) < 2:
         return (None, [], {})
@@ -624,6 +713,7 @@ def load_daily_returns_series(
 
     fx_meta = {"converted": converted, "unconverted": [], "return_currency": ref,
                "fx_source_conflicts": _conflict_list(used_conflicts),
+               "price_source_conflicts": price_conflicts,
                "series_provenance": {b: _series_provenance([bucket_currency[b]], bucket_proxies.get(b, ()))
                                      for b in BUCKETS}}
     return (anchor, series, fx_meta)

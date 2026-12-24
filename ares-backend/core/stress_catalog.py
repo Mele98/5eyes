@@ -12,12 +12,19 @@ from __future__ import annotations
 from typing import Mapping
 
 # Historische jährliche Returns pro Asset-Klasse während echter Drawdown-Perioden.
-# Quellen:
-# - Equity: globaler Aktienindex der Industrielaender (Total Return, netto)
-# - Bonds: globaler Obligationenindex (Aggregate, abgesichert)
-# - Real Estate: Schweizer Immobilienfonds-Index / globaler Index boersenkotierter Immobilien
-# - Alternatives: globaler Hedge-Fund-Index
-# - Liquidity: Geldmarkt-Referenzsatz CHF bzw. EUR (1 Monat)
+# Referenzreihen und ihre Behandlung in der Umrechnung (STRESS_CATALOG_CURRENCY
+# unten, H-310a): die Werte gelten als in der Notierungswaehrung gemessen und
+# werden UNGESICHERT in die Referenzwaehrung des Mandats umgerechnet.
+# - Equity: globaler Aktienindex der Industrielaender (Total Return, netto), USD
+# - Bonds: globaler Obligationenindex (Aggregate), behandelt als USD-Reihe ohne
+#   Waehrungsabsicherung
+# - Real Estate: globaler Index boersenkotierter Immobilien, behandelt als
+#   USD-Reihe ohne Waehrungsabsicherung
+# - Alternatives: globaler Hedge-Fund-Index, USD
+# - Liquidity: Geldmarkt-Referenzsatz CHF (1 Monat)
+# Belegblatt je Reihe (Notierungswaehrung, Absicherung) ist IC-/Owner-Punkt vor
+# der Kundenfreigabe der Stresszahlen; waere eine Reihe abgesichert oder in CHF
+# notiert, waere die Umrechnung zu aendern (Zahl, nicht nur Kommentar).
 #
 # Format: jeder scenario hat eine years-Liste mit (jahr, dict(bucket → return_bps)).
 # Engine multipliziert mit aktuellen Bucket-Weights, kumuliert.
@@ -47,7 +54,7 @@ STRESS_CATALOG: list[dict] = [
     {
         "id": "covid_2020",
         "label": "Covid-Crash 2020",
-        "period": "Feb 2020 – Mär 2020 (5 Wochen) + Erholung",
+        "period": "Jan 2020 – Dez 2020 (Tiefpunkt 23.3.2020)",
         "recovery_months": 5,
         # Kontrollrunde 2026-09-24: vorher EIN einziger volljaehriger Netto-
         # Eintrag (Crash+Erholung bereits zusammengefasst). _compute_scenario_
@@ -64,8 +71,12 @@ STRESS_CATALOG: list[dict] = [
         # wird. Die Crash-Phase nutzt oeffentlich dokumentierte Peak-to-
         # Trough-Groessenordnungen (Equities: globale bzw. US-Aktien-Leitindizes
         # ca. -34% vom 19.2. bis 23.3.2020; kotierte Immobilien wurden ueberdurch-
-        # schnittlich hart getroffen, ca. -35%; Bonds/globaler Obligationenindex (abgesichert) nur
+        # schnittlich hart getroffen, ca. -35%; Bonds/globaler Obligationenindex nur
         # moderat, ca. -3%; Alternatives/Hedge-Fund-Index ca. -10%; Liquiditaet ~0%).
+        # H-310a: Phase 1 gilt in der Rechnung (Kursfenster _FX_WINDOWS) vom
+        # 31.12.2019 bis zum Tiefpunkt 23.3.2020, Phase 2 vom 23.3. bis 31.12.2020;
+        # die Etiketten nennen genau diese Fenster. Der Crash-Wert ist die
+        # Peak-to-Trough-Groessenordnung, als Naeherung fuer Jahresbeginn bis Tiefpunkt.
         # Die Erholungsphase wird daraus RECHNERISCH abgeleitet, sodass der
         # bereits zuvor bestehende (und nicht neu zu verifizierende)
         # Jahresend-Nettostand JEDER Asset-Klasse exakt erhalten bleibt --
@@ -76,13 +87,13 @@ STRESS_CATALOG: list[dict] = [
         "annual_returns_bps": [
             {
                 "year": 2020,
-                "period_label": "Feb–Mär 2020 (Crash, Peak-to-Trough)",
+                "period_label": "31.12.2019–23.3.2020 (Crash bis Tiefpunkt)",
                 "equities": -3400, "bonds": -300, "real_estate": -3500,
                 "alternatives": -1000, "liquidity": -5,
             },
             {
                 "year": 2020,
-                "period_label": "Apr–Dez 2020 (Erholung)",
+                "period_label": "23.3.–31.12.2020 (Erholung)",
                 "equities": 7424, "bonds": 1082, "real_estate": 4154,
                 "alternatives": 1889, "liquidity": -5,
             },
@@ -112,7 +123,7 @@ STRESS_CATALOG: list[dict] = [
 
 # H-306 Rest 1: Notierungswaehrung der Katalogwerte je Anlageklasse (die
 # Referenzreihen oben: globale Aktien-, Obligationen-, Immobilien- und
-# Hedge-Fund-Indizes in USD, Geldmarkt in CHF). Annahme laut Quellenangabe des
+# Hedge-Fund-Indizes in USD ungesichert, Geldmarkt in CHF). Annahme laut Quellenangabe des
 # Katalogs, Bestaetigung gegen die Datenquelle ist Owner-/IC-Punkt. Bewusst
 # ausserhalb von ``STRESS_CATALOG`` (Katalog-Hash unveraendert); das Ergebnis traegt
 # Waehrungen und verwendete Kurse (``fx_basis``) und bindet sie so in jeden

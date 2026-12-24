@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import date
 
 from services.backtest_strategy import BUCKETS, compound_daily_path, compound_wealth_path
-from tests.test_h292_bt01_backtest_fx import DE, _annual, _daily, _mandate, _run, sf  # noqa: F401
+from tests.test_h292_bt01_backtest_fx import DE, _annual, _daily, _dense, _mandate, _run, sf  # noqa: F401
 
 W = {"equities": 6000, "bonds": 4000, "real_estate": 0, "alternatives": 0, "liquidity": 0}
 
@@ -27,7 +27,7 @@ def test_full_year_daily_fee_equals_annual_fee():
 
 def test_daily_backtest_applies_fees_and_reports_them(sf):
     mid = _mandate(sf)
-    _daily(sf, "CHF", [("2023-01-02", 100_00), ("2023-06-30", 110_00), ("2023-12-29", 120_00)])
+    _daily(sf, "CHF", _dense([("2023-01-02", 100_00), ("2023-06-30", 110_00), ("2023-12-29", 120_00)]))
     gross = _run(sf, mid, resolution="daily")
     net = _run(sf, mid, resolution="daily", strategy_fee_bps=200,
                benchmark_weights_bps={"equities": 10000}, benchmark_fee_bps=100)
@@ -68,7 +68,7 @@ def _end(res):
 
 def test_fee_agreement_is_the_net_basis(sf):
     mid = _mandate(sf)
-    _daily(sf, "CHF", [("2023-01-02", 100_00), ("2023-06-30", 110_00), ("2023-12-29", 120_00)])
+    _daily(sf, "CHF", _dense([("2023-01-02", 100_00), ("2023-06-30", 110_00), ("2023-12-29", 120_00)]))
     gross = _run(sf, mid, resolution="daily")
     assert gross["fee_basis"] == "gross" and gross["strategy_fee_bps"] == 0
     _set_agreement(sf, AGREEMENT)
@@ -89,7 +89,7 @@ def test_fee_agreement_is_the_net_basis(sf):
 def test_free_input_is_never_net(sf):
     mid = _mandate(sf)
     _set_agreement(sf, AGREEMENT)
-    _daily(sf, "CHF", [("2023-01-02", 100_00), ("2023-06-30", 110_00), ("2023-12-29", 120_00)])
+    _daily(sf, "CHF", _dense([("2023-01-02", 100_00), ("2023-06-30", 110_00), ("2023-12-29", 120_00)]))
     res = _run(sf, mid, resolution="daily", strategy_fee_bps=150)
     assert res["fee_basis"] == "user_input" and res["strategy_fee_bps"] == 150
     assert res["fee_basis"] != "fee_agreement"
@@ -106,6 +106,6 @@ def test_free_input_is_never_net(sf):
 def test_incomplete_agreement_stays_gross(sf):
     mid = _mandate(sf)
     _set_agreement(sf, {"default_advisory_fee_bps": 80})  # übrige Sätze weder Wert noch «nicht anwendbar»
-    _daily(sf, "CHF", [("2023-01-02", 100_00), ("2023-06-30", 110_00), ("2023-12-29", 120_00)])
+    _daily(sf, "CHF", _dense([("2023-01-02", 100_00), ("2023-06-30", 110_00), ("2023-12-29", 120_00)]))
     res = _run(sf, mid, resolution="daily")
     assert res["fee_basis"] == "gross" and res["strategy_fee_bps"] == 0

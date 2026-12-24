@@ -518,13 +518,16 @@ def _flat_year_step_prices(years, ret_bps_by_de, start_price=1_000_000_00):
     """Pro Asset-Klasse Preise, die INNERHALB jedes Jahres exakt einmal um die
     Jahresrendite wachsen (Jan-2 -> Dez-31) und ueber den Jahreswechsel flach
     bleiben. So realisiert der Daily-Backtest genau diese Jahresrenditen."""
+    from tests.test_h292_bt01_backtest_fx import _dense
+
     out = {}
     for ac_de, r in ret_bps_by_de.items():
         pts, price = [], float(start_price)
         for y in years:
-            pts.append((f"{y}-01-02", int(round(price))))
+            start = int(round(price))
             price *= (1.0 + r / 10000.0)
-            pts.append((f"{y}-12-31", int(round(price))))
+            # H-310a: Tageskurse ueber das Jahr (Schritt > 7 Tage waere eine Luecke)
+            pts.extend(_dense([(f"{y}-01-02", start), (f"{y}-12-31", int(round(price)))]))
         out[ac_de] = pts
     return out
 
@@ -616,7 +619,10 @@ def test_daily_maxdd_exceeds_annual_with_intra_year_crash(session_factory):
         "Alternative": [("2020-01-02", 1_000_000_00), ("2020-06-30", 1_000_000_00), ("2020-12-31", 1_000_000_00)],
         "Liquiditaet": [("2020-01-02", 1_000_000_00), ("2020-06-30", 1_000_000_00), ("2020-12-31", 1_000_000_00)],
     }
-    _seed_daily_prices(session_factory, prices)
+    from tests.test_h292_bt01_backtest_fx import _dense
+
+    # H-310a: Tageskurse zwischen den Stuetzpunkten (Schritt > 7 Tage waere eine Luecke)
+    _seed_daily_prices(session_factory, {ac: _dense(pts) for ac, pts in prices.items()})
     now = _now()
     with session_factory() as s:
         # Annual 2020: Aktien -5%, Rest 0
