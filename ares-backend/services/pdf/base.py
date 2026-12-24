@@ -542,6 +542,10 @@ class DepotCheckData:
     # Kundenfreigabe) und die Hinweise des Depot-Checks (IST) getrennt von den
     # Datenqualitaetshinweisen des Vorschlags.
     depot_value_rappen: int | None = None
+    # [INT] 3c (#1148 x #1149 AUD-DC-03): Basis der Zielbetraege aus
+    # ``vermoegensbasis.investierbares_vermoegen_rappen`` (Zielquote x Basis =
+    # Zielbetrag); ohne Feld (aeltere Analyse) die Summe der Zielbetraege.
+    target_basis_rappen: int | None = None
     ist_top_positions: list = field(default_factory=list)
     ist_weighted_ter_bps: int | None = None
     ist_currency_source_bps: Mapping[str, int] = field(default_factory=dict)

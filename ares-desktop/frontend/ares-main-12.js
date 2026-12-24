@@ -3248,8 +3248,8 @@ async function openDepotCheck(){
     catch(e){stress={warning:e.detail}}
     dcRender(data, stress);
     if(statusEl){
-      var noIst = data.ist_basiert_auf_soll||data.ist_teilweise_abgeleitet, n = (data.warnings||[]).length;
-      statusEl.textContent = (noIst ? DC_NO_IST : 'Depotwert IST: ' + ((typeof wealthBlockText==='function'&&wealthBlockText(data))||(data.total_advisory_wealth_rappen==null?'Umrechnung offen':dcFmtCHF(data.total_advisory_wealth_rappen)))) + (n ? ' · ' + n + ' Hinweis(e)' : noIst ? '' : ' · alles OK');
+      var noIst = dcNoIst(data), n = (data.warnings||[]).length;
+      statusEl.textContent = (noIst || 'Depotwert IST: ' + ((typeof wealthBlockText==='function'&&wealthBlockText(data))||(data.total_advisory_wealth_rappen==null?'Umrechnung offen':dcFmtCHF(data.total_advisory_wealth_rappen)))) + (n ? ' · ' + n + ' Hinweis(e)' : noIst ? '' : ' · alles OK');
       statusEl.style.color = (n || noIst) ? 'var(--neg)' : 'var(--pos)';
     }
     if(contentEl) contentEl.style.display = '';
@@ -3261,9 +3261,9 @@ async function openDepotCheck(){
   }
 }
 
-var DC_NO_IST = 'Kein bzw. unvollständiger Bestand erfasst – IST nicht verfügbar'; // H-306 AUD-DC-08
+var DC_NO_IST = 'Kein bzw. unvollständiger Bestand erfasst – IST nicht verfügbar'; function dcNoIst(d){return d.ist_bewertung_status==='unvollstaendig'?d.ist_bewertung_hinweis||DC_NO_IST:d.ist_basiert_auf_soll||d.ist_teilweise_abgeleitet?DC_NO_IST:'';} // H-306 AUD-DC-08/-09
 function dcRender(data, stress){
-  var noIst = !!(data.ist_basiert_auf_soll || data.ist_teilweise_abgeleitet), d = noIst ? {} : data;
+  var noIst = dcNoIst(data), d = noIst ? {} : data;
   dcRenderBucketDrift(data.buckets || {}, data, noIst);
   dcRenderExposureList('dc-country-list', d.country_exposure_bps);
   dcRenderExposureList('dc-sector-list', d.sector_exposure_bps);
@@ -3284,8 +3284,7 @@ function dcRender(data, stress){
 }
 
 function dcRenderBucketDrift(buckets, data, noIst){
-  // STALE-ALLOCATION-HIDE-TARGETS-001 (CIO-Entscheid): veraltete Soll-Allokation ->
-  // keine alten Zielzahlen (SOLL/Drift/Band/Status), nur IST + Hinweis "neu berechnen".
+  // STALE-ALLOCATION-HIDE-TARGETS-001 (CIO): veraltete Soll-Allokation -> nur IST + Hinweis.
   if(data && data.soll_ausgeblendet){
     var reason = data.target_allocation_inputs_stale
       ? 'Vermögen, Cashflows oder Ziele haben sich seit der Berechnung geändert.'
@@ -3304,7 +3303,7 @@ function dcRenderBucketDrift(buckets, data, noIst){
     document.getElementById('dc-bucket-drift').innerHTML = hidden;
     return;
   }
-  var html = (noIst ? '<div id="dc-no-ist" role="alert" style="color:var(--neg);font-weight:600;margin-bottom:6px">' + DC_NO_IST + '</div>' : '') + '<table style="width:100%;border-collapse:collapse;font-size:12px">'
+  var html = (noIst ? '<div id="dc-no-ist" role="alert" style="color:var(--neg);font-weight:600;margin-bottom:6px">' + escapeHtml(noIst) + '</div>' : '') + '<table style="width:100%;border-collapse:collapse;font-size:12px">'
     + '<thead><tr style="background:var(--bg2)">' + ['Bucket:left','IST:right','SOLL:right','Drift:right','Toleranzband:left','Status:center'].map(function(h){ h = h.split(':'); return '<th style="padding:5px;text-align:' + h[1] + ';border:1px solid var(--b1)">' + h[0] + '</th>'; }).join('') + '</tr></thead><tbody>';
   ['equities','bonds','real_estate','alternatives','liquidity'].forEach(function(key){
     var b = buckets[key] || {};

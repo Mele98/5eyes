@@ -120,7 +120,7 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
         data.sub_allocations,
         ctx.base_currency,
     ))
-    basis = sum(int(row.get("amount_rappen") or 0) for row in data.sub_allocations)
+    basis = data.target_basis_rappen or sum(int(row.get("amount_rappen") or 0) for row in data.sub_allocations)
     if basis > 0:
         # H-306 AUD-DC-03: die Zielbeträge beziehen sich auf das investierbare
         # Vermögen, nicht auf das Beratungsvermögen der Kopfzeile und nicht auf
