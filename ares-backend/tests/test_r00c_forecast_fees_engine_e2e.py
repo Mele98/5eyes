@@ -46,7 +46,20 @@ def session_factory(tmp_path):
         engine.dispose()
 
 
-def _generate(session_factory, suffix: str, fee_model_json: str | None):
+def _set_firm_vat(s, mandate, rate_bps):
+    from models.tenant import Tenant
+
+    tenant_id = getattr(mandate, "tenant_id", None) or "main"
+    tenant = s.query(Tenant).filter(Tenant.id == tenant_id).first()
+    if tenant is None:
+        tenant = Tenant(id=tenant_id, display_name=tenant_id, slug=tenant_id,
+                        created_at="2026-01-01", updated_at="2026-01-01")
+        s.add(tenant)
+    tenant.vat_liable, tenant.vat_rate_bps = 1, rate_bps
+    s.commit()
+
+
+def _generate(session_factory, suffix: str, fee_model_json: str | None, vat_rate_bps: int | None = None):
     with bound_valuation_date(golden.AS_OF):
         advisor_id, _cid, mid, _aid = golden._seed_ch_mandate(session_factory, suffix=suffix, score_x10=50)
         with session_factory() as s:
@@ -54,6 +67,8 @@ def _generate(session_factory, suffix: str, fee_model_json: str | None):
                 policy.fee_model_json = fee_model_json
             s.commit()
             mandate = s.query(Mandate).filter(Mandate.id == mid).first()
+            if vat_rate_bps is not None:
+                _set_firm_vat(s, mandate, vat_rate_bps)
             result = generate_target_allocation(s, mandate, advisor_id, preferences=None)
             s.commit()
             from routers.pdf_reports import _build_anlagestrategie_data
@@ -101,3 +116,16 @@ def test_engine_without_fee_agreement_is_gross_and_labelled(session_factory):
     assert label in fan["cost_disclosure"]
     assert fan["cost_basis_reason_code"] == "FORECAST_FEES_NOT_RECORDED"
     assert label in pdf_data.forecast_cost_note
+
+
+def test_engine_adds_vat_of_a_liable_firm_like_the_cost_disclosure(session_factory):
+    """R-00c Nachtrag: MWST-Status per Uebergabe aus derselben Firmeneinstellung
+    wie der Kostenausweis; Abzug = Gebuehr x (1 + MWST)."""
+    from core.fee_agreement import forecast_annual_cost_rate
+
+    result, constraints, payload, fan, pdf_data = _generate(session_factory, "r00c_vat", COMPLETE_120, 810)
+    basis = constraints["mandate_cost_basis"]
+    assert basis["vat_included"] is True and basis["vat_rate_bps"] == 810
+    assert forecast_annual_cost_rate(basis) == pytest.approx(0.012 * 1.081, abs=1e-15)
+    assert "zzgl. MWST 8.1 % = 1.30 % p.a." in fan["cost_disclosure"]
+    assert pdf_data.forecast_cost_note == basis["note"]
