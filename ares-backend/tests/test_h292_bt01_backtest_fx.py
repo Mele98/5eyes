@@ -200,6 +200,22 @@ def test_sub_asset_benchmark_without_fx_is_dropped_typed(sf):
     assert res["benchmark_sub_asset_status"]["reason_code"] == ReasonCode.BACKTEST_FX_RATE_MISSING
 
 
+def _dense(pts):
+    """H-310a: Stuetzpunkte [(iso, close)] zu einer Tagesreihe (alle Werktage
+    dazwischen, geometrisch interpoliert). Der Tagesmodus lehnt Schritte ueber
+    DAILY_MAX_GAP_DAYS als Luecke ab; Halbjahrespunkte sind keine Tageskurse."""
+    out = []
+    for (d0, p0), (d1, p1) in zip(pts, pts[1:]):
+        a, b = datetime.date.fromisoformat(d0), datetime.date.fromisoformat(d1)
+        days = [a + datetime.timedelta(days=i) for i in range((b - a).days + 1)]
+        days = [d for d in days if d.weekday() < 5 or d in (a, b)]
+        n = len(days) - 1
+        for k, d in enumerate(days[:-1]):
+            out.append((d.isoformat(), int(round(p0 * (p1 / p0) ** (k / n)))))
+    out.append(pts[-1])
+    return out
+
+
 def _daily(SF, currency, pts):
     t = _now()
     with SF() as s:
