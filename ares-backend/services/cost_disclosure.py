@@ -18,6 +18,12 @@ from sqlalchemy import text as _sql_text
 from sqlalchemy.orm import Session
 
 from core import product_evidence
+from core.fee_agreement import (  # R-00c: eine MWST-Quelle fuer Kostenausweis und Prognose
+    TENANT_VAT_SQL,
+    tenant_vat_from_row,
+    tenant_vat_id,
+    valid_vat_rate_bps,
+)
 from core.reason_codes import DomainError, ReasonCode
 
 
@@ -2062,7 +2068,6 @@ def retrocession_finalization_block(db: Session, mandate: Any, run: Any) -> dict
 # * Steuerpflichtig ohne verwertbaren Satz: keine geratene Steuer, sondern
 #   Hinweis und ``is_complete=False``.
 
-VAT_MAX_RATE_BPS = 3000
 VAT_SERVICE_CATEGORIES = ("Dienstleistungskosten", "Einmalige Dienstleistungskosten")
 VAT_CATEGORY = "Mehrwertsteuer"
 VAT_NET_BASIS_LABEL = "Dienstleistungskosten netto (exkl. MWST)"
@@ -2072,13 +2077,6 @@ VAT_RATE_MISSING_NOTE = (
     "(MWST-Satz in der Gebührenvereinbarung der Firma erfassen)."
 )
 _VAT_FREQUENCIES = (("jährlich", "annual", "vat_annual"), ("einmalig", "one_time", "vat_one_time"))
-
-
-def valid_vat_rate_bps(value: Any) -> int | None:
-    """Satz in Basispunkten (1..3000) oder None. Bool/Float/0 sind kein Satz."""
-    if isinstance(value, bool) or not isinstance(value, int):
-        return None
-    return value if 0 < value <= VAT_MAX_RATE_BPS else None
 
 
 def vat_amount_rappen(net_rappen: int, rate_bps: int) -> int:
@@ -2094,13 +2092,10 @@ def vat_rate_text(rate_bps: int) -> str:
 
 def tenant_vat_setting(db: Session, tenant_id: Any) -> dict[str, Any] | None:
     """MWST-Status der Firma aus ``tenants``; None = nicht steuerpflichtig."""
-    row = db.execute(
-        _sql_text("SELECT vat_liable, vat_rate_bps FROM tenants WHERE id = :t"),
-        {"t": str(tenant_id or "main")},
-    ).first()
-    if row is None or row[0] != 1:
-        return None
-    return {"liable": True, "rate_bps": row[1]}
+    # R-00c: Abfrage und Auslegung im Blatt core.fee_agreement -- dieselbe
+    # Quelle liest die Prognose (portfolio_engine_payload.mandate_vat_setting).
+    row = db.execute(_sql_text(TENANT_VAT_SQL), {"t": tenant_vat_id(tenant_id)}).first()
+    return tenant_vat_from_row(row)
 
 
 def apply_service_vat(

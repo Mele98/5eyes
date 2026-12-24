@@ -13,16 +13,20 @@ var GOAL_ANALYSIS_INTEGRITY_BOX_ID='aa-goal-integrity';
 // H-291 §4 (Codex): "Eine Prognose ohne Gebuehren darf nicht als Nettoergebnis
 // erscheinen." Simulation, Endwerte und Erfolgswahrscheinlichkeit rechnen ohne
 // Mandats-/Beratungsgebuehren und ohne Produktkosten (TER); die erwartete
-// Rendite p.a. ist nach TER, aber vor Gebuehren. Reiner Hinweis, keine
+// Rendite p.a. ist vor TER (keine Produktauswahl gebunden) und vor Gebuehren. Reiner Hinweis, keine
 // Rechenaenderung. Wortlaut wie core/fee_agreement.py (Test haelt beide gleich).
 // Hier statt im Monolithen (Budget Toleranz 0); Hinweise per textContent neben
 // bestehende Anker, keine neue HTML-Senke.
 var FORECAST_FEE_SCOPE_NOTE='Kosten in der Prognose: Mandats- und Beratungsgebühren sowie Produktkosten (TER) sind in Simulation, Endwerten und Erfolgswahrscheinlichkeit nicht abgezogen. Die Werte sind kein Ergebnis nach Abzug aller Kosten.';
 var FEE_SCOPE_NOTE='Mandats- und Beratungsgebühren sind nicht abgezogen; die Werte sind kein Ergebnis nach Abzug aller Kosten.';
+// R-00c: Stress-Szenarien rechnen brutto (Wortlaut wie core/fee_agreement.STRESS_FEE_SCOPE_NOTE).
+var STRESS_FEE_SCOPE_NOTE='Stress-Szenarien vor Gebühren: Mandatsgebühren und Produktkosten (TER) sind nicht abgezogen.';
 // [Anker-ID, Ebenen bis zum Block, Hinweis-ID, Text]
 var FORECAST_FEE_SCOPE_PLACEMENTS=[
   ['aa-proj-median',3,'aa-fee-scope-projection',FORECAST_FEE_SCOPE_NOTE], // td > tr > tbody > table
-  ['ub-cagr-ist',2,'ub-fee-scope',FEE_SCOPE_NOTE] // div > Kachel > Kachelraster "Ø Rendite Mix" (Cashflow, IST)
+  ['ub-cagr-ist',2,'ub-fee-scope',FEE_SCOPE_NOTE], // div > Kachel > Kachelraster "Ø Rendite Mix" (Cashflow, IST)
+  ['opt-stress-table',0,'opt-stress-fee-scope',STRESS_FEE_SCOPE_NOTE], // Optimizer-Stresstests (historisch)
+  ['dc-stress-replays',0,'dc-stress-fee-scope',STRESS_FEE_SCOPE_NOTE] // Stress-Replay der SOLL-Allokation
 ];
 
 function _feeScopeNoteAfter(anchorId,levelsUp,noteId,text){

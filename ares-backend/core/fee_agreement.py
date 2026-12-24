@@ -56,7 +56,11 @@ MAX_BPS = 10_000
 #   und Zielbewertung des Optimizers rechnen mit den Renditen der
 #   Kapitalmarktannahmen: weder Gebuehren noch Produktkosten (TER) abgezogen.
 # * Die erwartete Rendite p.a. (services/portfolio_engine_cma._expected_metrics)
-#   ist nach TER, aber vor Gebuehren.
+#   ist vor TER und vor Gebuehren. R-00c Nachtrag: _expected_metrics zieht die
+#   TER nur bei gebundener Produktauswahl ab (``products``); kein Aufrufer
+#   bindet eine (Strategie vor Produktauswahl) -- der Waechter
+#   tests/test_r00c_ter_claim_guard.py haelt «nach TER» aus allen Kanaelen,
+#   solange das so ist.
 # Die App fuehrt denselben Wortlaut (ares-desktop/frontend/
 # goal-analysis-integrity.js); test_h291_forecast_fee_scope haelt beide gleich.
 FORECAST_FEE_SCOPE_NOTE = (
@@ -65,8 +69,14 @@ FORECAST_FEE_SCOPE_NOTE = (
     "abgezogen. Die Werte sind kein Ergebnis nach Abzug aller Kosten."
 )
 EXPECTED_RETURN_FEE_SCOPE_NOTE = (
-    "Erwartete Rendite nach Produktkosten (TER), vor Mandats- und "
-    "Beratungsgebühren; kein Ergebnis nach Abzug aller Kosten."
+    "Erwartete Rendite vor Produktkosten (TER), keine Produktauswahl gebunden, "
+    "und vor Mandats- und Beratungsgebühren; kein Ergebnis nach Abzug aller Kosten."
+)
+# R-00c Nachtrag: Stress-Szenarien (historischer Stress-Replay, Optimizer-
+# Stresstests) rechnen brutto -- sichtbar beschriftet, Rechnung unveraendert.
+STRESS_FEE_SCOPE_NOTE = (
+    "Stress-Szenarien vor Gebühren: Mandatsgebühren und Produktkosten (TER) "
+    "sind nicht abgezogen."
 )
 FEE_SCOPE_NOTE = (
     "Mandats- und Beratungsgebühren sind nicht abgezogen; die Werte sind kein "
@@ -222,7 +232,57 @@ FORECAST_TRANSACTION_NOTE = (
     "Transaktionskosten der Umsetzung fallen einmalig an, stehen im Kostenausweis "
     "und sind nicht abgezogen."
 )
-FORECAST_VAT_NOTE = "Mehrwertsteuer auf die Gebühren ist nicht enthalten (siehe Kostenausweis)."
+# R-00c Nachtrag (MWST): Saetze der Vereinbarung sind NETTO (exkl. MWST), wie
+# im Kostenausweis (services/cost_disclosure.py, K-25c). Ist die Firma
+# mehrwertsteuerpflichtig mit gueltigem Satz, kostet das Mandat Satz x (1+MWST).
+# Der MWST-Status kommt per Uebergabe vom Aufrufer (gleiche Quelle wie der
+# Kostenausweis: tenants.vat_liable/vat_rate_bps ueber TENANT_VAT_SQL und
+# tenant_vat_from_row); das Blatt liest keine Datenbank.
+TENANT_VAT_SQL = "SELECT vat_liable, vat_rate_bps FROM tenants WHERE id = :t"
+TENANT_VAT_DEFAULT_ID = "main"
+VAT_MAX_RATE_BPS = 3000
+FORECAST_VAT_INCLUDED = "included"
+FORECAST_VAT_NOT_LIABLE = "not_liable"
+FORECAST_VAT_RATE_MISSING = "rate_missing"
+FORECAST_VAT_UNKNOWN = "unknown"
+FORECAST_VAT_NOTES = {
+    FORECAST_VAT_NOT_LIABLE: "Keine Mehrwertsteuer: die Firma ist nicht mehrwertsteuerpflichtig.",
+    FORECAST_VAT_RATE_MISSING: (
+        "Mandatsgebühren ohne MWST: die Firma ist mehrwertsteuerpflichtig, aber ohne "
+        "gültigen MWST-Satz erfasst (wie im Kostenausweis nicht enthalten)."
+    ),
+    FORECAST_VAT_UNKNOWN: "Mandatsgebühren ohne MWST: MWST-Status der Firma nicht übergeben.",
+}
+
+
+def tenant_vat_id(tenant_id: Any) -> str:
+    """Tenant-Schluessel der MWST-Abfrage (NULL -> Standardfirma)."""
+    return str(tenant_id or TENANT_VAT_DEFAULT_ID)
+
+
+def tenant_vat_from_row(row: Any) -> dict[str, Any] | None:
+    """Zeile (vat_liable, vat_rate_bps) -> MWST-Status; None = nicht steuerpflichtig."""
+    if row is None or row[0] != 1:
+        return None
+    return {"liable": True, "rate_bps": row[1]}
+
+
+def valid_vat_rate_bps(value: Any) -> int | None:
+    """Satz in Basispunkten (1..3000) oder None. Bool/Float/0 sind kein Satz."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if 0 < value <= VAT_MAX_RATE_BPS else None
+
+
+def _forecast_vat(vat: Any) -> tuple[str, int | None]:
+    """Uebergabe ``vat``: None = unbekannt, {"liable": False} = nicht pflichtig,
+    {"liable": True, "rate_bps": n} = pflichtig (Satz ungueltig -> ohne MWST)."""
+    if not isinstance(vat, Mapping):
+        return FORECAST_VAT_UNKNOWN, None
+    if vat.get("liable") is not True:
+        return FORECAST_VAT_NOT_LIABLE, None
+    rate = valid_vat_rate_bps(vat.get("rate_bps"))
+    return (FORECAST_VAT_INCLUDED, rate) if rate is not None else (FORECAST_VAT_RATE_MISSING, None)
 
 
 def _forecast_gross(reason_code: str, why: str, sha: str | None, transaction_bps: int | None) -> dict[str, Any]:
@@ -237,6 +297,8 @@ def _forecast_gross(reason_code: str, why: str, sha: str | None, transaction_bps
         "annual_cost_bps": 0,
         "components": [],
         "vat_included": False,
+        "vat_status": None,
+        "vat_rate_bps": None,
         "product_ter_included": False,
         "transaction_cost_bps": transaction_bps,
         "transaction_costs_included": False,
@@ -263,8 +325,11 @@ def _forecast_transaction_bps(data: dict) -> int | None:
     return found
 
 
-def forecast_cost_basis(fee_model_json: Any) -> dict[str, Any]:
-    """Kostenbasis der Prognose aus der Gebuehrenvereinbarung (reine Funktion)."""
+def forecast_cost_basis(fee_model_json: Any, vat: Any = None) -> dict[str, Any]:
+    """Kostenbasis der Prognose aus der Gebuehrenvereinbarung (reine Funktion).
+
+    ``vat``: MWST-Status der Firma, vom Aufrufer uebergeben (siehe
+    ``tenant_vat_from_row``); ohne Uebergabe «Mandatsgebühren ohne MWST»."""
     if fee_model_json is None or (isinstance(fee_model_json, str) and not fee_model_json.strip()):
         return _forecast_gross("FORECAST_FEES_NOT_RECORDED", "keine Gebührenvereinbarung erfasst", None, None)
     raw = fee_model_json if isinstance(fee_model_json, str) else repr(fee_model_json)
@@ -298,7 +363,19 @@ def forecast_cost_basis(fee_model_json: Any) -> dict[str, Any]:
         for key in ANNUAL_FEE_KEYS if key in rates
     ]
     annual_bps = min(MAX_BPS, sum(item["rate_bps"] for item in components))
-    label = f"nach Mandatsgebühren {annual_bps / 100:.2f} % p.a."
+    vat_status, vat_rate = _forecast_vat(vat)
+    if vat_rate is not None:
+        effective = annual_bps * (10_000 + vat_rate) / 10_000
+        label = (
+            f"nach Mandatsgebühren {annual_bps / 100:.2f} % p.a. zzgl. MWST "
+            f"{vat_rate / 100:g} % = {effective / 100:.2f} % p.a."
+        )
+        vat_note = "Die Mehrwertsteuer ist wie im Kostenausweis enthalten."
+    else:
+        label = f"nach Mandatsgebühren {annual_bps / 100:.2f} % p.a."
+        if vat_status != FORECAST_VAT_NOT_LIABLE:
+            label += " ohne MWST"
+        vat_note = FORECAST_VAT_NOTES[vat_status]
     return {
         "version": FORECAST_COST_BASIS_VERSION,
         "status": FORECAST_COST_NET,
@@ -308,7 +385,9 @@ def forecast_cost_basis(fee_model_json: Any) -> dict[str, Any]:
         "deduction_rule": FORECAST_COST_DEDUCTION_RULE,
         "annual_cost_bps": int(annual_bps),
         "components": components,
-        "vat_included": False,
+        "vat_included": vat_rate is not None,
+        "vat_status": vat_status,
+        "vat_rate_bps": vat_rate,
         "product_ter_included": False,
         "transaction_cost_bps": transaction_bps,
         "transaction_costs_included": False,
@@ -316,7 +395,7 @@ def forecast_cost_basis(fee_model_json: Any) -> dict[str, Any]:
         "note": (
             f"Kostenbasis der Prognose: {label} gemäss Gebührenvereinbarung, jährlich "
             "vom Vermögen zu Jahresbeginn abgezogen (SOLL und IST gleich). "
-            f"{FORECAST_VAT_NOTE} {FORECAST_TER_NOTE} {FORECAST_TRANSACTION_NOTE}"
+            f"{vat_note} {FORECAST_TER_NOTE} {FORECAST_TRANSACTION_NOTE}"
         ),
     }
 
@@ -328,6 +407,11 @@ def forecast_annual_cost_rate(basis: Any) -> float:
     value = basis.get("annual_cost_bps")
     if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= MAX_BPS:
         raise FeeAgreementInvalid("Kostenbasis: annual_cost_bps muss 0 bis 10000 sein.")
+    if basis.get("vat_included") is True:
+        vat_rate = valid_vat_rate_bps(basis.get("vat_rate_bps"))
+        if vat_rate is None:
+            raise FeeAgreementInvalid("Kostenbasis: MWST enthalten, aber ohne gültigen Satz.")
+        return value * (10_000 + vat_rate) / 100_000_000.0
     return value / 10_000.0
 
 
@@ -351,6 +435,15 @@ __all__ = [
     "EXPECTED_RETURN_FEE_SCOPE_NOTE",
     "FEE_SCOPE_NOTE",
     "FORECAST_COST_BASIS_VERSION",
+    "STRESS_FEE_SCOPE_NOTE",
+    "FORECAST_VAT_INCLUDED",
+    "FORECAST_VAT_NOT_LIABLE",
+    "FORECAST_VAT_RATE_MISSING",
+    "FORECAST_VAT_UNKNOWN",
+    "TENANT_VAT_SQL",
+    "tenant_vat_from_row",
+    "tenant_vat_id",
+    "valid_vat_rate_bps",
     "FORECAST_COST_GROSS",
     "FORECAST_COST_NET",
     "FORECAST_FEE_SCOPE_NOTE",

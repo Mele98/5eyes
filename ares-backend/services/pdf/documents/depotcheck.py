@@ -6,7 +6,7 @@ from datetime import date
 from reportlab.lib.units import mm
 from reportlab.platypus import PageBreak, Paragraph, Spacer
 
-from core.fee_agreement import FEE_SCOPE_NOTE
+from core.fee_agreement import FEE_SCOPE_NOTE, STRESS_FEE_SCOPE_NOTE
 from services.backtest_stress import STRESS_REPLAY_SCOPE_LABEL
 from services.pdf.base import DepotCheckData, PDFContext
 from services.pdf.components.backtest_metrics import make_backtest_metrics_table
@@ -147,7 +147,7 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
         flowables.append(_fallback(
             f"{STRESS_REPLAY_SCOPE_LABEL}: historische Jahresrenditen je "
             "Anlageklasse, gewichtet mit der empfohlenen Zielquote. "
-            "Bestehende Positionen fliessen nicht ein."
+            f"Bestehende Positionen fliessen nicht ein. {STRESS_FEE_SCOPE_NOTE}"
         ))
         flowables.append(make_stress_table(data.stress_scenarios))
     else:

@@ -22,6 +22,7 @@ from core.customer_terms import (  # STRESS_RECOVERY_LABEL: Re-Export (H-292 BT-
     stress_recovery_text,
 )
 from core.evidence import SCHEME_V1_ASCII, evidence_hash
+from core.fee_agreement import STRESS_FEE_SCOPE_NOTE  # R-00c: brutto, sichtbar
 from models.allocation import TargetAllocation
 from models.mandates import Mandate
 
@@ -244,6 +245,7 @@ def compute_stress_replays(db: Session, mandate: Mandate) -> dict:
             "warning": "Keine aktive Target-Allocation gefunden. Bitte erst Strategie berechnen.",
             "scope": STRESS_REPLAY_SCOPE,
             "scope_label": STRESS_REPLAY_SCOPE_LABEL,
+            "fee_scope_note": STRESS_FEE_SCOPE_NOTE,
             "recovery_detail": STRESS_RECOVERY_DETAIL,
         }
 
@@ -259,6 +261,7 @@ def compute_stress_replays(db: Session, mandate: Mandate) -> dict:
         "weights_bps": weights_bps,
         "scope": STRESS_REPLAY_SCOPE,
         "scope_label": STRESS_REPLAY_SCOPE_LABEL,
+        "fee_scope_note": STRESS_FEE_SCOPE_NOTE,
         "recovery_detail": STRESS_RECOVERY_DETAIL,
         "scenarios": compute_stress_for_weights(weights_bps),
         "note": "Nachrechnung mit historischen Jahresrenditen je Anlageklasse für fest definierte historische Krisenphasen.",
@@ -288,6 +291,7 @@ def gated_stress_replays(db: Session, mandate: Mandate, gate=None) -> dict:
             "warning": gate.advisor_message,
             "scope": STRESS_REPLAY_SCOPE,
             "scope_label": STRESS_REPLAY_SCOPE_LABEL,
+            "fee_scope_note": STRESS_FEE_SCOPE_NOTE,
             "recovery_detail": STRESS_RECOVERY_DETAIL,
             "projection_gate": gate.to_payload(),
         }

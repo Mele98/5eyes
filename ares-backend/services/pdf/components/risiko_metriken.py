@@ -51,8 +51,9 @@ def make_risiko_metriken_section(
     na_sub = depletion_note or "Vermögen aufgebraucht"
 
     boxes = [
-        # H-291 §4 (Codex): nach TER, vor Gebuehren -- kein Nettoergebnis.
-        ("Erwartete Rendite", _fmt_pct(expected_return_bps), "p.a., nach TER, vor Gebühren", COLOR_BORDER),
+        # H-291 §4 / R-00c: vor TER (keine Produktauswahl gebunden) und vor
+        # Gebuehren -- kein Nettoergebnis.
+        ("Erwartete Rendite", _fmt_pct(expected_return_bps), "p.a., vor TER und Gebühren", COLOR_BORDER),
         ("Median CAGR", na_text, na_sub, COLOR_BORDER) if depleted_mc
         else ("Median CAGR", _fmt_mc_pct(median_cagr_bps), "geometrisch", COLOR_BORDER),
         # Live-Test 2026-11 M8: Modell-Volatilitaet sqrt(w'Sigma w) der SAA --

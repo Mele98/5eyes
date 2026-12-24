@@ -22,7 +22,7 @@ from core.customer_terms import (
     stress_recovery_text,
     READONLY_VIEW_MODE, customer_term, decision_footer_label, is_final_document, normalize_mode, short_reference,
 )
-from core.fee_agreement import FORECAST_FEE_SCOPE_NOTE
+from core.fee_agreement import FORECAST_FEE_SCOPE_NOTE, STRESS_FEE_SCOPE_NOTE
 from core.goal_metric_contract import GOAL_STATUS_LEGACY, goal_status_display, goal_status_fields
 import logging
 import time
@@ -2847,7 +2847,8 @@ def _build_stress_replay_flowables(sr: dict, styles: dict) -> list[Any]:
         f"{STRESS_REPLAY_SCOPE_LABEL}: Die historischen Stress-Szenarien "
         "wenden definierte Marktphasen auf die Gewichtung der empfohlenen "
         "Zielallokation an; bestehende Positionen fliessen nicht ein. Die "
-        "Auswertung ist eine Szenarioanalyse und kein Renditeversprechen.",
+        "Auswertung ist eine Szenarioanalyse und kein Renditeversprechen. "
+        f"{STRESS_FEE_SCOPE_NOTE}",
         _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
     ))
     out.append(Spacer(1, 5 * mm))

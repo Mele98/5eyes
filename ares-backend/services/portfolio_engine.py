@@ -1413,6 +1413,7 @@ def _resolve_jurisdiction_context(db: Session, mandate: Mandate, jurisdiction: s
 # bereits von den Schritten 4 (Reserve) und 5 (MC-Simulation) per Lazy-Import
 # zurueckgeholt -- deren Ketten funktionieren nur, wenn ALLE hier gelistet sind.
 from services.portfolio_engine_payload import (  # noqa: F401,E402
+    mandate_vat_setting,  # R-00c: MWST-Status (Quelle wie Kostenausweis)
     _annualize_goal_amount,
     _average_ter_bps,
     _build_asset_class_assumptions,
@@ -3488,7 +3489,7 @@ def generate_target_allocation(
         for bucket in BUCKET_FIELDS
     }
 
-    cost_basis = forecast_cost_basis(getattr(policy, "fee_model_json", None))  # R-00c (H-307 Q2): ein Kostenvektor je Mandat
+    cost_basis = forecast_cost_basis(getattr(policy, "fee_model_json", None), mandate_vat_setting(db, mandate))  # R-00c (H-307 Q2): ein Kostenvektor je Mandat
     optimizer_result = _run_stochastic_optimizer_pass(
         optimizer_mode=optimizer_mode,
         apply_targets=apply_stochastic,
@@ -5315,7 +5316,7 @@ def evaluate_goal_sensitivity(
             # der gemeinsame Szenarioraum eine Zeile darueber. Ein Delta ist
             # nur zwischen zwei Laeufen derselben Mathematik definiert.
             objective_contract=sensitivity_objective_contract, house_anchor_bps=house_anchor,  # R-00c: dieselben Mandatskosten
-            annual_cost_rate=forecast_annual_cost_rate(forecast_cost_basis(getattr(policy, "fee_model_json", None))),
+            annual_cost_rate=forecast_annual_cost_rate(forecast_cost_basis(getattr(policy, "fee_model_json", None), mandate_vat_setting(db, mandate))),
             **sensitivity_mortality_kwargs,
             **sensitivity_tax_kwargs,
         )
@@ -5985,7 +5986,7 @@ def build_target_payload_from_allocation(
         sub_allocations,
         cma,
     )
-    cost_basis = (_stored_constraints or {}).get("mandate_cost_basis") or forecast_cost_basis(getattr(policy, "fee_model_json", None))  # R-00c: gespeichert, sonst live
+    cost_basis = (_stored_constraints or {}).get("mandate_cost_basis") or forecast_cost_basis(getattr(policy, "fee_model_json", None), mandate_vat_setting(db, mandate))  # R-00c: gespeichert, sonst live
     wealth_tax_contract = report_wealth_tax_contract(mandate, target_replaced_tax_series_rappen=rebuild_effective_tax_projection, current_replaced_tax_series_rappen=_project_estimated_wealth_tax_cashflow(  # A-4
         mandate, _tax_removal_wealth_basis_rappen(advisory_wealth_rappen, total_wealth_rappen), len(cashflow_projection_series_rappen), start_year=cashflow_totals["year"], inflation_series_bps=cf_inflation_series_bps, fx_source=fx_source, target_currency=target_currency))
     simulation, goal_scope_projection = build_deterministic_projection(  # A-8: Hauptpfad = Plan-Scope + Steuer

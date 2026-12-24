@@ -180,10 +180,11 @@ KENNZAHLEN_DEFINITIONS = [
     ),
     (
         "Erwartete Rendite",
-        # H-291 §4 (Codex): erwartete Rendite = nach TER, vor Gebuehren
-        # (services/portfolio_engine_cma._expected_metrics).
-        "Die durchschnittliche jährliche Wachstumsrate ohne Cashflows nach "
-        "Produktkosten (TER), vor Mandats- und Beratungsgebühren. Dieser "
+        # H-291 §4 / R-00c: erwartete Rendite = vor TER (keine Produktauswahl
+        # gebunden) und vor Gebuehren (portfolio_engine_cma._expected_metrics).
+        "Die durchschnittliche jährliche Wachstumsrate ohne Cashflows vor "
+        "Produktkosten (TER, keine Produktauswahl gebunden) und vor Mandats- und "
+        "Beratungsgebühren. Dieser "
         "Mittelwert ist ein Mass für die erwartete Rendite. "
         "Die tatsächlich realisierte jährliche Wachstumsrate kann in "
         "einzelnen Szenarien darüber oder darunter liegen.",
