@@ -16,6 +16,8 @@ Hinweistext.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session
 
@@ -139,3 +141,70 @@ def resolve_depotcheck_benchmark(
             "liquidity": int(getattr(row, "liq_target_bps", 0) or 0),
         },
     )
+
+
+# H-294 (D3): die Referenz gilt nur fuer genau diese Nutzung, Waehrung und
+# datierte Version; sonst kein verbindlicher Standard-Benchmark.
+REFERENCE_USE_STRATEGY_BACKTEST = "strategy_backtest_benchmark"
+
+
+def _policy_valid_on(policy, as_of: str) -> bool:
+    valid_from = str(getattr(policy, "valid_from", "") or "")[:10]
+    valid_to = str(getattr(policy, "valid_to", "") or "")[:10]
+    if not valid_from or valid_from > as_of:
+        return False
+    return not valid_to or as_of < valid_to
+
+
+_SWISS_TZ = ZoneInfo("Europe/Zurich")
+
+
+def swiss_today(now: datetime | None = None) -> str:
+    """H-306: Stichtag der Hausmatrix-Gueltigkeit ist der Zuercher Kalendertag
+    (wie H285-17a). Mit dem UTC-Datum galt zwischen Mitternacht und 01:00/02:00
+    Ortszeit noch der Vortag -- an einem Gueltigkeitswechsel die falsche Version."""
+    moment = now if now is not None else datetime.now(timezone.utc)
+    return moment.astimezone(_SWISS_TZ).date().isoformat()
+
+
+def resolve_house_matrix_reference(
+    db: Session, mandate, *, as_of: str | None = None,
+) -> tuple[dict | None, dict | None, str | None]:
+    """H-292 BT-09 / Entscheid D3: Standard-Benchmark des Strategie-Backtests.
+
+    Referenzzeile der Hausmatrix (Policy der aktuellen Soll-Allokation,
+    aktuelles Risikoprofil) als ``(Gewichte, Herkunft, Hinweis)``. Fehlt sie,
+    ``(None, None, Hinweis)`` -- kein stiller Ersatz-Benchmark.
+    """
+    ta = _current_target_allocation(db, mandate)
+    resolution = resolve_depotcheck_benchmark(
+        db, mandate, target_allocation=ta, use_current_target_allocation=False,
+    )
+    if not resolution.available or not resolution.weights_bps:
+        return None, None, resolution.note
+    policy = getattr(ta, "policy", None)
+    if as_of is None:
+        as_of = swiss_today()
+    version = getattr(policy, "version", None)
+    if policy is None or version is None:
+        return None, None, "Hausmatrix-Version unbekannt; kein verbindlicher Standard-Benchmark."
+    if not _policy_valid_on(policy, as_of):
+        valid_to = str(getattr(policy, "valid_to", "") or "")[:10]
+        return None, None, (
+            f"Hausmatrix-Version {version} gilt am {as_of} nicht (gültig ab "
+            f"{str(getattr(policy, 'valid_from', '') or '—')[:10]}"
+            f"{f' bis {valid_to}' if valid_to else ''}); kein verbindlicher Standard-Benchmark."
+        )
+    reference = {
+        "source": "house_matrix",
+        "use": REFERENCE_USE_STRATEGY_BACKTEST,
+        "currency": str(getattr(mandate, "base_currency", None) or "CHF"),
+        "policy_id": str(getattr(ta, "policy_id", "") or "") or None,
+        "policy_version": version,
+        "valid_from": str(getattr(policy, "valid_from", "") or "")[:10] or None,
+        "valid_to": str(getattr(policy, "valid_to", "") or "")[:10] or None,
+        "as_of": as_of,
+        "score_bucket": resolution.score_bucket,
+        "profile_name": resolution.profile_name,
+    }
+    return dict(resolution.weights_bps), reference, None

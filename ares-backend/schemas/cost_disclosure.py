@@ -45,6 +45,86 @@ class CostItem(BaseModel):
     )
 
 
+class ProductRetrocessionLine(BaseModel):
+    """AUDIT-2026-11 P1 (L1): Retrozession je empfohlenem Produkt."""
+    product_id: Optional[str] = None
+    product_name: str
+    isin: Optional[str] = None
+    provider: Optional[str] = None
+    amount_rappen: int = Field(0, description="Investiertes Volumen des Produkts im Vorschlag")
+    rate_bps: Optional[int] = Field(
+        None, description="Retrozessionssatz p.a.; None = unbekannt (gilt nie als retrozessionsfrei)"
+    )
+    source: Optional[str] = None
+    status: Literal["unknown", "none", "present"]
+    estimated_annual_rappen: Optional[int] = Field(
+        None, description="Geschaetzter Jahresbetrag (Satz x Volumen); None bei unbekanntem Satz"
+    )
+    treatment: Literal[
+        "reimbursed", "waiver_documented", "partially_covered", "unresolved", "not_applicable", "unknown",
+    ]
+    treatment_label: str
+    covered_by_mandate_entry: bool = Field(
+        False,
+        description=(
+            "True, wenn die manuelle Retrozessions-Zeile des Mandats (gleicher Anbieter) "
+            "die Offenlegungszeile ist -- dann entsteht keine zweite Kostenzeile."
+        ),
+    )
+    requires_resolution: bool = False
+    # N-861-1: Abgleich mit der Mandatserfassung (Summe je Anbieter bzw.
+    # Produktbindung, anteilig auf die Produkte verteilt). None = keine
+    # Mandatszeile zugeordnet bzw. keine Retrozession.
+    mandate_disclosed_rappen: Optional[int] = Field(
+        None, description="Anteil des im Mandat aufgeklaerten (offengelegten) Betrags"
+    )
+    mandate_resolved_rappen: Optional[int] = Field(
+        None, description="Davon geregelt (zurueckerstattet oder Verzicht belegt, jaehrlich)"
+    )
+    unresolved_rappen: Optional[int] = Field(
+        None, description="Geschaetzter, nicht geregelter Rest (requires_resolution, wenn > 0)"
+    )
+    mandate_disclosed_other_rappen: Optional[int] = Field(
+        None,
+        description=(
+            "Einmalig oder ohne Frequenz offengelegter Mandatsbetrag (anteilig); deckt die "
+            "jaehrliche Retrozession nicht und gilt nicht als aufgeklaert (N-861-8)"
+        ),
+    )
+    undisclosed_rappen: Optional[int] = Field(
+        None, description="Geschaetzter, durch keine Mandatszeile offengelegter Teil (eigene Kostenzeile)"
+    )
+
+
+class ProductRetrocessionDisclosure(BaseModel):
+    """AUDIT-2026-11 P1 (L1): produktgebundene Retrozessions-Offenlegung
+    (Art. 26 FIDLEG). Fehlt bei Nachweisen, die vor P1 eingefroren wurden."""
+    schema_version: int = 1
+    lines: list[ProductRetrocessionLine] = Field(default_factory=list)
+    unknown_count: int = 0
+    present_count: int = 0
+    unresolved_count: int = 0
+    complete: bool = False
+    legal_reference: str = ""
+
+
+class CostVatAmounts(BaseModel):
+    net_rappen: int = 0
+    vat_rappen: int = 0
+    gross_rappen: int = 0
+
+
+class CostVat(BaseModel):
+    """K-25c: Mehrwertsteuer auf die Dienstleistungskosten der Firma. Fehlt,
+    wenn die Firma nicht steuerpflichtig ist (Default) und bei Nachweisen, die
+    vorher eingefroren wurden."""
+    liable: bool = True
+    rate_bps: Optional[int] = Field(None, description="MWST-Satz in Basispunkten; None = Satz fehlt")
+    complete: bool = False
+    annual: Optional[CostVatAmounts] = None
+    one_time: Optional[CostVatAmounts] = None
+
+
 class CostTotals(BaseModel):
     one_time_rappen: int = 0
     one_time_bps: Optional[int] = None
@@ -52,6 +132,16 @@ class CostTotals(BaseModel):
     annual_bps: Optional[int] = None
     first_year_rappen: int = 0
     first_year_bps: Optional[int] = None
+
+
+class TransactionCostBasisResponse(BaseModel):
+    """H-306 AUD-DC-05: Herkunft der Transaktionskosten-Basis."""
+    status: str = Field(..., description="'bewerteter_bestand' (Umschlag gegen das bewertete Depot) oder 'zielbetraege_geschaetzt'.")
+    reason_code: Optional[str] = Field(None, description="'turnover_basis_not_valued', wenn kein bewerteter Bestand übergeben wurde.")
+    gehandeltes_volumen_rappen: Optional[int] = None
+    quelle: Optional[str] = Field(None, description="'depotcheck_bewertung' oder 'depot_snapshot'.")
+    stichtag: Optional[str] = None
+    nicht_bewertet: bool = Field(False, description="True: mindestens ein Titel ohne Bewertung (konservativ volles Zielvolumen) bzw. kein Bestand bewertet.")
 
 
 class CostDisclosureResponse(BaseModel):
@@ -64,6 +154,7 @@ class CostDisclosureResponse(BaseModel):
     currency: str = "CHF"
     as_of: Optional[str] = None
     source_run_id: Optional[str] = None
+    transaction_cost_basis: Optional[TransactionCostBasisResponse] = None
     source_run_status: Optional[str] = Field(
         None,
         description=(
@@ -135,6 +226,20 @@ class CostDisclosureResponse(BaseModel):
     is_complete: bool = False
     has_estimates: bool = False
     warnings: list[str] = Field(default_factory=list)
+    product_retrocessions: Optional[ProductRetrocessionDisclosure] = Field(
+        None,
+        description=(
+            "Retrozession je empfohlenem Produkt (AUDIT-2026-11 P1). None, wenn der "
+            "Ausweis ohne Produktbezug entstand oder vor P1 eingefroren wurde."
+        ),
+    )
+    vat: Optional[CostVat] = Field(
+        None,
+        description=(
+            "Mehrwertsteuer auf die Dienstleistungskosten (K-25c): Netto, MWST und "
+            "Brutto je Turnus. None, wenn die Firma nicht steuerpflichtig ist."
+        ),
+    )
 
     @property
     def legal_basis(self) -> str:
