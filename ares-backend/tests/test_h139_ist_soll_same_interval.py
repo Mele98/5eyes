@@ -25,13 +25,11 @@ Vertraege:
 from __future__ import annotations
 
 from datetime import date
-from pathlib import Path
 
 from services.cashflow_timeline import valuation_year_months
 from services.valuation_clock import bound_valuation_date
 from tests.livetest_monolith_js import extract_function, html, run_js
 
-FRONTEND = Path(__file__).resolve().parents[2] / "ares-desktop" / "frontend"
 START_RAPPEN = 10_000_000  # CHF 100'000
 RATE_BPS = 600  # 6 %
 STICHTAG = date(2026, 12, 1)
@@ -146,7 +144,7 @@ def test_notes_name_both_intervals():
     assert "ab Stand 01.01.2026 aus heutigem Mix" in full
     assert "anteilig" not in full and "voller Jahresrendite" not in full
     assert "mit dieser Ausgangslage verglichen" not in text + full  # alte, irrefuehrende Gleichsetzung
-    page = (FRONTEND / "ares.html").read_text(encoding="utf-8")
+    page = html()  # Bundle inkl. ares.html
     assert "Gleiche Achsen und Jahre wie Soll; beide Seiten auch im ersten Jahr mit voller Jahresrendite." in page
 
 
