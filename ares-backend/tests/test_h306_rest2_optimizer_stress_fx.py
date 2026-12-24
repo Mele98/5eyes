@@ -189,8 +189,9 @@ def test_optimizer_paths_are_the_replay_catalog():
     from services.optimizer.stress_scenarios import STRESS_SCENARIOS
 
     assert _SCENARIOS is STRESS_CATALOG
-    # Katalog-Hash unveraendert (Golden in test_core_evidence_golden_hashes).
-    assert stress_catalog_hash() == "ff21ca82810573ad467471dcdf21b3cf852d2cfeb9b403e5ec9a1172fed60e94"
+    # Katalog-Hash (Golden in test_core_evidence_golden_hashes). H-310a: neu, weil
+    # die Covid-Etiketten jetzt die Kursfenster nennen (nur Text, keine Zahl).
+    assert stress_catalog_hash() == "6a521179337d31f068726fa1054173e6df74c4b5d291505fc5b36e52e2cb12c0"
     # 2008 ausgeschrieben: Aktien -42 %, Obligationen +10 %, Immobilien -37 %, Alternative -23 %.
     gfc = STRESS_SCENARIOS[GFC]
     assert gfc[0].tolist() == pytest.approx([0.58, 1.10, 0.63, 0.77, 1.02])
