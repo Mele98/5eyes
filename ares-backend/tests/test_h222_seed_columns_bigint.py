@@ -47,7 +47,7 @@ def test_seed_migration_covers_the_columns_and_is_the_head():
     script = ScriptDirectory.from_config(cfg)
     # C-H225-03: Leerlauf-Spalte (a9c4e2f7b1d3) folgt direkt auf diese Revision;
     # H-226 B2: KEK-Umschlag (f1e7c3a9b5d4) folgt darauf, danach B4a (c4b8e2a6d1f9).
-    assert script.get_heads() == ["d7a1c4e9b2f6"]  # H-297 Produktdaten-Pruefstatus hinter H-292 BT-18 Zinsreihen-Quarantaene hinter H-292 BT-11 Renditeschluessel hinter H-292 BT-12 Renditeprovenienz hinter K-26 CMA-Index je Firma hinter K-25c MWST-Status der Firma hinter K-25b exakter Wechselkurs hinter E-Mail je Firma eindeutig (H-287) hinter B2c Register hinter B8 Worker-Fencing hinter B6
+    assert script.get_heads() == ["e3c7a9d2f5b1"]  # R-00d Fehlbetrags-Snapshot hinter H-297 Produktdaten-Pruefstatus hinter H-292 BT-18 Zinsreihen-Quarantaene hinter H-292 BT-11 Renditeschluessel hinter H-292 BT-12 Renditeprovenienz hinter K-26 CMA-Index je Firma hinter K-25c MWST-Status der Firma hinter K-25b exakter Wechselkurs hinter E-Mail je Firma eindeutig (H-287) hinter B2c Register hinter B8 Worker-Fencing hinter B6
     assert script.get_revision("d7a1c4e9b2f6").down_revision == "c5a8e3f2b7d4"  # H-297 Produktdaten-Pruefstatus (Integration)
     assert script.get_revision("c5a8e3f2b7d4").down_revision == "f1d6b3a8c2e5"  # H-292 BT-18
     assert script.get_revision("f1d6b3a8c2e5").down_revision == "b7e2c4a9d1f6"  # H-292 BT-11

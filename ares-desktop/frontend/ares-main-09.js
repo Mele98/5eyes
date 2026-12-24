@@ -3223,11 +3223,7 @@ function goalSuccessSubText(summary){
 function goalSuccessTileText(summary){
   return summary&&summary.weightedBps!=null?(fmtNumber(summary.weightedBps/100,0)+'\u00a0%'):'\u2014';
 }
-function setGoalSuccessTile(summary){
-  setText('sr-goal-score',goalSuccessTileText(summary));
-  var el=document.getElementById('sr-goal-score');
-  if(el)el.style.color='var(--n6)';
-}
+function setGoalSuccessTile(summary){renderGoalHeadlineTile(summary);}
 // Ziele-Tab: Erfolgs-Wkt. aus der aktuellen (nicht veralteten) Allokation.
 function goalSuccessFromCurrentAllocation(goalId){
   var allocation=(typeof strategyState!=='undefined'&&strategyState&&!strategyState.dirty)?strategyState.allocation:null;

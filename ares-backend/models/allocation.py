@@ -173,6 +173,12 @@ class TargetAllocation(Base):
     # und Report-Simulation lesen ihn statt der Wanduhr
     # (services/valuation_clock.py). NULL = Bestand vor ADR-1b.
     valuation_date = Column(String)
+    # R-00d (H-307 Q4, Alembic e3c7a9d2f5b1): eingefrorener Fehlbetrag je Ziel
+    # (core/goal_metric_contract.build_goal_shortfall_snapshot), gebunden wie
+    # der Shadow-Container (Referenz in effective_constraints_json). App,
+    # Reporting und PDF lesen ihn statt neu zu rechnen. NULL = kein Snapshot
+    # (Bestand, manuelle Allokation, keine Ziele oder invalidiert).
+    goal_shortfall_snapshot_json = Column(String)
     created_at = Column(String, nullable=False)
     updated_at = Column(String, nullable=False)
     deleted_at = Column(String)

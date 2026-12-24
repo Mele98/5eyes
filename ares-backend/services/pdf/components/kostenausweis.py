@@ -205,10 +205,10 @@ def _cost_table(
                 styles["caption"], color=COLOR_INK_MUTED,
             )),
             Paragraph(_escape(format_bps_as_pct(item.get("rate_bps"), decimals=2)), _style(
-                styles["caption_mono"], color=COLOR_INK,
+                styles["caption_tabular"], color=COLOR_INK,
             )),
             Paragraph(_escape(format_chf_rappen(item.get("amount_rappen"), currency=currency)), _style(
-                styles["caption_mono"], color=COLOR_INK,
+                styles["caption_tabular"], color=COLOR_INK,
             )),
             Paragraph(_escape(str(item.get("basis_label") or "—")), _style(
                 styles["micro"], color=COLOR_INK_SUBTLE,
@@ -279,10 +279,10 @@ def _total_row(label: str, bps: Any, amount: Any, styles, *, currency: str = "CH
         Paragraph(_escape(label), _style(styles["caption"], font=font, color=COLOR_INK)),
         "",
         Paragraph(_escape(format_bps_as_pct(bps, decimals=2)), _style(
-            styles["caption_mono"], font=font, color=COLOR_INK,
+            styles["caption_tabular"], font=font, color=COLOR_INK,
         )),
         Paragraph(_escape(format_chf_rappen(amount, currency=currency)), _style(
-            styles["caption_mono"], font=font, color=COLOR_INK,
+            styles["caption_tabular"], font=font, color=COLOR_INK,
         )),
         Paragraph(
             "Quote bezogen auf das Beratungsvermögen",
@@ -536,8 +536,8 @@ def build_retrocession_flowables(
         rows.append([
             Paragraph(_escape(line.get("product_name") or "Produkt"), _retro_style(styles["caption"], color=COLOR_INK)),
             Paragraph(_escape(line.get("isin") or "fehlt"), _retro_style(styles["micro"], color=COLOR_INK_SUBTLE)),
-            Paragraph(_escape(rate_text), _retro_style(styles["caption_mono"], color=COLOR_INK)),
-            Paragraph(_escape(amount_text), _retro_style(styles["caption_mono"], color=COLOR_INK)),
+            Paragraph(_escape(rate_text), _retro_style(styles["caption_tabular"], color=COLOR_INK)),
+            Paragraph(_escape(amount_text), _retro_style(styles["caption_tabular"], color=COLOR_INK)),
             Paragraph(_escape(line.get("treatment_label") or "—"), _retro_style(styles["micro"], color=COLOR_INK_MUTED)),
         ])
     width = _inner_width()
@@ -645,7 +645,7 @@ def build_vat_flowables(
             *[
                 Paragraph(
                     _escape(_retro_amount(part.get(field), currency=currency)),
-                    _retro_style(styles["caption_mono"], color=COLOR_INK),
+                    _retro_style(styles["caption_tabular"], color=COLOR_INK),
                 )
                 for field in ("net_rappen", "vat_rappen", "gross_rappen")
             ],

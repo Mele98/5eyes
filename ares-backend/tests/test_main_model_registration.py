@@ -417,7 +417,11 @@ GOLDEN_SORTED_TABLES_SHA256 = "1aa3070fdd59b3dbac68f06a07661fa3ada826b6b654cb86f
 # Modell TransactionCostBasisResponse); kein Feld entfernt, kein Pfad geaendert
 # (Feld-Diff api/openapi.json: 77 hinzugefuegte, 0 entfernte Zeilen).
 # Integration 3c (#1149 auf 3b + #1147/#1150/#1148) nachgemessen.
-GOLDEN_OPENAPI_SHA256 = "27458deda924ad4c1901044cc063abebb2bd0effe0abb03d2c769f209c77cd17"
+# R-00d (H-307 Q4): GoalAnalysisResponse.goal_shortfall + GoalShortfallResponse
+# (Fehlbetrags-Snapshot je Ziel, optional); kein Pfad geaendert (api/openapi.json
+# per export_openapi.py nachgezogen, --check aktuell; TS-Typen per gen-api-types).
+# Integration 3c (+ #1153, #1154 R-00d) nachgemessen.
+GOLDEN_OPENAPI_SHA256 = "c0241b3af6633d801b2be9837f0a184b18c51ae806febea20b80c7797f4d36d1"
 
 _PROBE = """
 import hashlib, json

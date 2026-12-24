@@ -113,6 +113,11 @@ function renderGoalAchievementSollIst(result){
   var istById={}; ist.forEach(function(g){ if(g&&g.goal_id!=null) istById[String(g.goal_id)]=g; });
   var pct=function(v){ var n=Number(v); return v!=null&&isFinite(n)?fmtProbPct(Math.max(0,Math.min(100,n))):'—'; };  // Rundung im Formatter (Half-up); H301-02: null nie 0 %
   var chf=function(r){ var n=Number(r||0); return n>0?formatRappen(n):'—'; };
+  // R-00d (H-307 Q4): SOLL-Fehlbetrag aus dem gespeicherten Snapshot (goal_shortfall),
+  // derselben Quelle wie Reporting und PDF; nicht bewertet nie 0, ohne Snapshot "nicht verfügbar".
+  var shortfallSoll=function(g){ var e=g&&g.goal_shortfall; if(!e)return 'nicht verf\u00fcgbar';
+    if(e.evaluation_status!=='evaluated'||e.shortfall_p25_rappen==null)return 'nicht bewertet';
+    return formatRappen(Number(e.shortfall_p25_rappen),e.currency); };
   // P5c / N-930-01: Farbe nur aus dem M-3-Status (SOLL); IST hat keinen M-3-Status -> neutral.
   // UX-1 (Befund 8): Primaerkennzahl = Erfolgswahrscheinlichkeit (path_success_rate_pct,
   // nur aus der Simulation; ohne Simulationswert '—', kein deterministischer 0/100-Ersatz).
@@ -130,7 +135,7 @@ function renderGoalAchievementSollIst(result){
       +successCell(successOf(g),true,goalStatusView(g).tone)
       +successCell(successOf(i),false)
       +'<td style="text-align:right;padding:6px 8px;color:var(--n6)" title="Erreichungsgrad im mittleren Szenario (Median), SOLL / IST">'+pct(g.median_achievement_pct)+' / '+pct(i.median_achievement_pct)+'</td>'
-      +'<td style="text-align:right;padding:6px 8px;color:var(--n6)" title="Fehlbetrag im ung\u00fcnstigen Szenario (P25), SOLL / IST">'+chf(g.pessimistic_shortfall_rappen)+' / '+chf(i.pessimistic_shortfall_rappen)+'</td>'
+      +'<td style="text-align:right;padding:6px 8px;color:var(--n6)" title="Fehlbetrag im ung\u00fcnstigen Szenario (P25), SOLL / IST">'+escapeHtml(shortfallSoll(g))+' / '+chf(i.pessimistic_shortfall_rappen)+'</td>'
       +'</tr>';
   }).join('');
   el.style.display='';
@@ -145,4 +150,44 @@ function renderGoalAchievementSollIst(result){
     +'</thead><tbody style="font-family:var(--f-d)">'+rows+'</tbody></table>'
     +'<div style="padding:4px 8px 6px">'+goalAmpelLegendHtml()+'</div>'
     +'<div data-fee-scope="1" style="padding:0 8px 6px;font-size:12px;color:var(--n5)">'+escapeHtml(FORECAST_FEE_SCOPE_NOTE)+'</div></div>';
+}
+
+// R-00d (CIO 24.12.): Kopfkachel der Strategie zeigt die gewichtete
+// Erfolgswahrscheinlichkeit je Ziel UND die Plan-Solvenz gleich gross
+// nebeneinander, je mit Definition (Texte wie core/goal_metric_contract);
+// keine neue Rechnung -- der Planwert ist die joint_plan-Zeile der Allokation.
+var GOAL_WEIGHTED_SUCCESS_NOTE='Nach Zielgewicht gemittelte Erfolgswahrscheinlichkeit der einzelnen Ziele; kein Mass f\u00fcr den Erfolg des ganzen Plans.';
+var PLAN_SOLVENCY_NOTE='Anteil der simulierten Verl\u00e4ufe, in denen alle Ziele gemeinsam finanziert sind.';
+function goalHeadlineCell(value,caption,note,kind){
+  var cell=document.createElement('div');
+  cell.setAttribute('data-kpi',kind);
+  cell.title=note;
+  var big=document.createElement('div');
+  big.textContent=value;
+  var small=document.createElement('div');
+  small.style.cssText='font-family:var(--f);font-size:12px;color:var(--n5);margin-top:1px';
+  small.textContent=caption;
+  cell.appendChild(big);cell.appendChild(small);
+  return cell;
+}
+function renderGoalHeadlineTile(summary){
+  var el=document.getElementById('sr-goal-score');
+  if(!el)return;
+  el.style.color='var(--n6)';
+  var label=el.previousElementSibling;
+  if(!summary){ el.textContent='\u2014'; return; }
+  var allocation=(typeof strategyState!=='undefined'&&strategyState)?strategyState.allocation:null;
+  var plan=(allocation&&typeof allocationPlanSolvency==='function')?allocationPlanSolvency(allocation):null;
+  var p=plan&&plan.probability!=null&&plan.probability!==''?Number(plan.probability):NaN;
+  var planText=isFinite(p)?(fmtNumber(p*100,0)+'\u00a0%'):'\u2014';
+  var row=document.createElement('div');
+  row.style.cssText='display:flex;gap:18px';
+  row.appendChild(goalHeadlineCell(goalSuccessTileText(summary),'je Ziel (gewichtet)',GOAL_WEIGHTED_SUCCESS_NOTE,'weighted'));
+  row.appendChild(goalHeadlineCell(planText,'alle Ziele gemeinsam',PLAN_SOLVENCY_NOTE,'plan'));
+  el.textContent='';
+  el.appendChild(row);
+  if(label){
+    label.textContent='Erfolgs-Wkt. \u00b7 Plan-Solvenz';
+    label.title='Erfolgswahrscheinlichkeit je Ziel (gewichtet): '+GOAL_WEIGHTED_SUCCESS_NOTE+' Plan-Solvenz (alle Ziele gemeinsam): '+PLAN_SOLVENCY_NOTE;
+  }
 }

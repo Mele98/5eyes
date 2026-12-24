@@ -488,6 +488,29 @@ export interface GoalEntry {
    * Zeile, nichts angezeigt; `unavailable` = keine Verteilung.
    */
   failure_evidence_status?: 'row_consistent' | 'integrity_mismatch' | 'unavailable';
+  /**
+   * R-00d (H-307 Q4): gespeicherter Fehlbetrag im ungünstigen Szenario (P25)
+   * aus dem Snapshot der Soll-Allokation (dieselbe Quelle wie App und PDF).
+   * `null`/fehlend = kein Snapshot → «nicht verfügbar», nie 0.
+   */
+  goal_shortfall?: GoalShortfall | null;
+}
+
+export interface GoalShortfall {
+  goal_id: string;
+  metric_id: string;
+  metric_label: string;
+  evaluation_status: 'evaluated' | 'not_evaluated';
+  not_evaluated_reason: string | null;
+  /** Rappen/Cents in `currency`; null = nicht bewertet. */
+  shortfall_p25_rappen: number | null;
+  currency: string | null;
+  as_of: string | null;
+  value_basis: string;
+  value_basis_label: string;
+  target_value_mode: string;
+  cost_basis: Record<string, unknown>;
+  snapshot_version: string;
 }
 
 export type FailureEventKind = 'liquiditaetsengpass' | 'zielschwelle' | 'renditeziel';
@@ -571,6 +594,8 @@ export interface GoalBasedInvestingData {
   /** MC-CONTEXT-001: Zielerreichung gehoert zu einer veralteten Allokation. */
   target_allocation_stale?: boolean;
   staleness_hinweis?: string | null;
+  /** R-00d: Definition, Währung, Stand und Bezugsgrösse des Fehlbetrags. */
+  shortfall_note?: string | null;
 }
 
 // ---------------------------------------------------------------------------

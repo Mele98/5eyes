@@ -14,10 +14,12 @@ from typing import Iterable, Mapping
 
 from reportlab.lib import colors
 from reportlab.lib.units import mm
-from reportlab.platypus import Paragraph, Table, TableStyle
+from reportlab.platypus import KeepTogether, Paragraph, Table, TableStyle
 from reportlab.graphics.shapes import Drawing, Rect
 
-from core.goal_metric_contract import goal_status_fields
+from core.goal_metric_contract import (
+    GOAL_SHORTFALL_LABEL, goal_shortfall_cell_text, goal_shortfall_note, goal_status_fields,
+)
 from services.pdf.components.header import _esc
 from core.presentation_rounding import format_amount_minor
 from services.pdf.styles import (
@@ -172,6 +174,51 @@ def make_ziele_section(goals: Iterable[Mapping], *, base_currency: str = "CHF") 
     ]))
     flowables.append(table)
     return flowables
+
+
+def make_goal_shortfall_section(rows: Iterable[Mapping]) -> list:
+    """R-00d (H-307 Q4): Fehlbetrag je Ziel aus dem gespeicherten Snapshot.
+
+    Rang | Ziel | Status (M-3) | Fehlbetrag (P25). Nicht bewertet ->
+    "nicht bewertet", kein Snapshot-Eintrag -> "nicht verfügbar" (nie 0).
+    Darunter Definition, Waehrung, Stand und Bezugsgroesse."""
+    rows = list(rows or [])
+    if not rows:
+        return []
+    table_rows = [["Rang", "Ziel", "Status", GOAL_SHORTFALL_LABEL]]
+    for g in rows:
+        table_rows.append([
+            Paragraph(f'<b>RANG {int(g.get("rank", 0) or 0)}</b>', _para_compact()),
+            Paragraph(_esc(str(g.get("label") or "—")), _para_compact()),
+            Paragraph(_esc(goal_status_fields(g)["status_label"]), _para_compact()),
+            Paragraph(_esc(goal_shortfall_cell_text(g.get("goal_shortfall"), _format_amount)), _para_compact()),
+        ])
+    page_width, _ = PAGE_SIZE
+    table_width = page_width - 24 * mm
+    table = Table(table_rows, colWidths=[
+        table_width * 0.10, table_width * 0.40, table_width * 0.20, table_width * 0.30,
+    ])
+    table.setStyle(TableStyle([
+        ("FONTNAME", (0, 0), (-1, 0), FONT_BOLD),
+        ("FONTSIZE", (0, 0), (-1, 0), FONT_SIZE_TABLE_HEADER),
+        ("FONTSIZE", (0, 1), (-1, -1), FONT_SIZE_TABLE),
+        ("FONTNAME", (0, 1), (-1, -1), FONT_DEFAULT),
+        ("BACKGROUND", (0, 0), (-1, 0), COLOR_TABLE_HEADER_BG),
+        ("TEXTCOLOR", (0, 0), (-1, 0), COLOR_TEXT_LIGHT),
+        ("TEXTCOLOR", (0, 1), (-1, -1), COLOR_TEXT),
+        ("LINEBELOW", (0, 0), (-1, 0), 0.8, COLOR_BORDER),
+        ("LINEBELOW", (0, 1), (-1, -2), 0.3, COLOR_BORDER),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("TOPPADDING", (0, 0), (-1, -1), 5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ("LEFTPADDING", (0, 0), (-1, -1), 6),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+    ]))
+    out = [KeepTogether([_section_title("Anlageziele & Fehlbetrag"), table])]  # Titel nie allein am Seitenende
+    note = goal_shortfall_note(g.get("goal_shortfall") for g in rows)
+    if note:
+        out.append(Paragraph(f'<font color="#334155" size="8">{_esc(note)}</font>', _para_compact()))
+    return out
 
 
 def _format_amount(rappen: int, currency: str = "CHF") -> str:

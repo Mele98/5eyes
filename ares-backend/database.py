@@ -2369,6 +2369,8 @@ def ensure_runtime_columns(target_engine: Engine | None = None) -> None:
             # GOAL-CALENDAR-HORIZON-PARITY-001 / ADR-1b (2026-10-25):
             # gebundener Bewertungsstichtag des Laufs.
             ('valuation_date', 'TEXT'),
+            # R-00d (H-307 Q4): gebundener Fehlbetrags-Snapshot der Zielanalyse.
+            ('goal_shortfall_snapshot_json', 'TEXT'),
         ],
         'recommendation_positions': [
             ('reference_price_rappen', 'INTEGER'),

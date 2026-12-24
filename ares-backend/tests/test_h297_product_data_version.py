@@ -170,7 +170,7 @@ def test_migration_adds_the_version_and_refuses_a_downgrade_with_an_open_version
     from tests.h10_support import alembic_cfg
 
     script = ScriptDirectory.from_config(alembic_cfg("sqlite://"))
-    assert script.get_heads() == ["d7a1c4e9b2f6"]
+    assert script.get_heads() == ["e3c7a9d2f5b1"]  # R-00d Fehlbetrags-Snapshot hinter H-297
     previous = script.get_revision("d7a1c4e9b2f6").down_revision
     path = tmp_path / "h297.db"
     cfg = alembic_cfg(f"sqlite:///{path}")

@@ -217,17 +217,20 @@ KENNZAHLEN_DEFINITIONS = [
         "Wahrscheinlichkeit, desto mehr Balken sind farbig.",
     ),
     (
-        "Fehlbetrag ungünstig (P25)",
-        "Der Fehlbetrag misst den Betrag, der als zusätzliches Kapital aus "
-        "heutiger Perspektive benötigt wird, um das Ziel auch im "
-        "ungünstigen Szenario zu erreichen. Das ungünstige Szenario "
-        "entspricht dem 25. Perzentil der simulierten Verläufe (drei "
-        "Viertel aller Verläufe sind besser).",
+        # R-00d (H-307 Q4): Etikett = core/goal_metric_contract.GOAL_SHORTFALL_LABEL;
+        # der gespeicherte Wert ist nominal zur Faelligkeit, nicht auf heute abgezinst.
+        "Fehlbetrag im ungünstigen Szenario (P25)",
+        "Der Fehlbetrag ist die Differenz zwischen dem Zielbetrag und dem "
+        "Wert, der in 75 % der simulierten Verläufe mindestens erreicht wird "
+        "(25. Perzentil; drei Viertel aller Verläufe sind besser). Er ist ein "
+        "nominaler Betrag zum Zeitpunkt der Fälligkeit und nicht auf heute "
+        "abgezinst; ein real definiertes Ziel ist bis zur Fälligkeit mit der "
+        "Teuerung fortgeschrieben.",
     ),
 ]
 
 
-DISCLAIMER_TITLE = "Disclaimer"
+DISCLAIMER_TITLE = "Rechtliche Hinweise"  # R-00d (CIO 24.12.): kein englischer Titel im Kundendokument
 
 # H7 C-3 (Compliance-Audit 2026-11-07, Luecke 3): Disclaimer je Mandatstyp und
 # Jurisdiktion. Der fruehere Einheitstext nannte unabhaengig vom Mandat den

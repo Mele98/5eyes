@@ -35,7 +35,7 @@ from services.pdf.components.advisory_palette import (
     COLOR_STATUS_GRUEN,
     COLOR_STATUS_NEUTRAL,
     COLOR_STATUS_ROT,
-    FONT_MONO,
+    FONT_SANS_TABULAR,
     FONT_SANS,
     FONT_SANS_BOLD,
     FONT_SIZE_BODY,
@@ -134,7 +134,7 @@ def _label_cell(label: str) -> Paragraph:
 def _drift_cell(drift_bps: int | None, threshold_bps: int) -> Paragraph:
     """Mono-Font, Vorzeichen, Threshold-basierte Farbe (None -> "—")."""
     if drift_bps is None:
-        return Paragraph("—", _paragraph_style("BarChartDrift", font=FONT_MONO, size=FONT_SIZE_CAPTION,
+        return Paragraph("—", _paragraph_style("BarChartDrift", font=FONT_SANS_TABULAR, size=FONT_SIZE_CAPTION,
                                                color=COLOR_INK_SUBTLE))
     if abs(drift_bps) >= threshold_bps:
         col = COLOR_STATUS_ROT
@@ -146,7 +146,7 @@ def _drift_cell(drift_bps: int | None, threshold_bps: int) -> Paragraph:
         format_bps_signed_pct(drift_bps),
         _paragraph_style(
             "BarChartDrift",
-            font=FONT_MONO,
+            font=FONT_SANS_TABULAR,
             size=FONT_SIZE_CAPTION,
             color=col,
         ),

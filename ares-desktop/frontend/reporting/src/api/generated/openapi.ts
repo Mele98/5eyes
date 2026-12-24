@@ -11029,6 +11029,7 @@ export interface components {
             goal_id: string;
             /** Goal Scope */
             goal_scope: string;
+            goal_shortfall?: components["schemas"]["GoalShortfallResponse"] | null;
             /** Goal Type */
             goal_type: string;
             /** Hardness */
@@ -11260,6 +11261,40 @@ export interface components {
         GoalRevisionDecisionCreate: {
             /** Reason */
             reason: string;
+        };
+        /**
+         * GoalShortfallResponse
+         * @description R-00d (H-307 Q4): Fehlbetrag je Ziel aus dem gespeicherten Snapshot
+         *     (core/goal_metric_contract.goal_shortfall_entries); dieselbe Quelle fuer
+         *     App, Reporting und PDF. ``shortfall_p25_rappen`` None = nicht bewertet.
+         */
+        GoalShortfallResponse: {
+            /** As Of */
+            as_of?: string | null;
+            /** Cost Basis */
+            cost_basis?: Record<string, unknown>;
+            /** Currency */
+            currency?: string | null;
+            /** Evaluation Status */
+            evaluation_status: string;
+            /** Goal Id */
+            goal_id: string;
+            /** Metric Id */
+            metric_id: string;
+            /** Metric Label */
+            metric_label: string;
+            /** Not Evaluated Reason */
+            not_evaluated_reason?: string | null;
+            /** Shortfall P25 Rappen */
+            shortfall_p25_rappen?: number | null;
+            /** Snapshot Version */
+            snapshot_version: string;
+            /** Target Value Mode */
+            target_value_mode: string;
+            /** Value Basis */
+            value_basis: string;
+            /** Value Basis Label */
+            value_basis_label: string;
         };
         /** GoalUpdate */
         GoalUpdate: {

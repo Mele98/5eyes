@@ -676,7 +676,7 @@ from services.pension_transfer_ledger_snapshot import (  # noqa: E402 -- PENSION
     bind_pension_transfer_ledger_snapshot, canonical_foundation_projection, stored_pension_transfer_ledger_snapshot,
 )
 from services.allocation_evidence_replay import allocation_evidence_payload, build_goal_driver_evidence_json  # noqa: E402
-from services.goal_analysis_snapshot import bound_analysis_result_hash, goal_analysis_constraints, serialize_goal_achievability, serialize_shadow_optimization, shadow_analysis_constraints  # noqa: E402
+from services.goal_analysis_snapshot import bound_analysis_result_hash, goal_analysis_constraints, goal_shortfall_constraints, goal_shortfall_snapshot_json, serialize_goal_achievability, serialize_shadow_optimization, shadow_analysis_constraints  # noqa: E402
 
 
 def _convert_position_value_to_target_currency(
@@ -4013,6 +4013,7 @@ def generate_target_allocation(
             "optimization_status": "fallback_house_matrix",
         }
     goal_achievability_json = serialize_goal_achievability(goal_achievability)  # GOAL-ANALYSIS-INTEGRITY-001: diese Bytes sind die Hash-Grundlage
+    shortfall_snapshot_json = goal_shortfall_snapshot_json(goal_analysis, monte_carlo, currency=str(inputs["cashflow_target_currency"]), as_of=valuation_date().isoformat())  # R-00d: Fehlbetrag je Ziel einfrieren
     message_context = SimpleNamespace(
         limiting_factor=limiting_factor,
         optimization_status=optimization_status_for_limits,
@@ -4161,6 +4162,7 @@ def generate_target_allocation(
         "reserve_funding_ledger": ledger_reference(reserve_ledger, reserve_split),  # RESERVE-LEDGER-SNAPSHOT-001 / RESERVE-CEILING-001
         **goal_analysis_constraints(goal_achievability_json),  # GOAL-ANALYSIS-INTEGRITY-001: Zielanalyse-Referenz
         **shadow_analysis_constraints(shadow_optimization_json),  # SHADOW-ANALYSIS-INTEGRITY-001
+        **goal_shortfall_constraints(shortfall_snapshot_json),  # R-00d (H-307 Q4): Fehlbetrags-Snapshot
         "risk_parameter_set": risk_parameter_set,  # CCX P5 / M-2 (im allocation_context_hash gebunden)
     }
     pension_ledger_snapshot_json = bind_pension_transfer_ledger_snapshot(  # PENSION-TRANSFER-LEDGER-001
@@ -4197,7 +4199,7 @@ def generate_target_allocation(
         risky_fraction_bps_at_generation=risky_fraction_total_bps,
         risk_budget_bps_at_generation=risk_budget_bps,
         limiting_factor=limiting_factor,
-        goal_achievability_json=goal_achievability_json,
+        goal_achievability_json=goal_achievability_json, goal_shortfall_snapshot_json=shortfall_snapshot_json,  # R-00d
         sub_allocations_json=sub_allocations_json,
         effective_constraints_json=effective_constraints_json,
         pension_transfer_ledger_snapshot_json=pension_ledger_snapshot_json,
@@ -4270,7 +4272,7 @@ def generate_target_allocation(
     # Soll-Allokation (dieselben kanonischen Zeilen wie der Lesepfad).
     db.flush()
     display_achievability = _stored_goal_achievability(target_allocation, log_invalid=False)
-    goal_analysis = apply_m3_goal_status(goal_analysis, display_achievability)
+    goal_analysis = apply_goal_shortfall_snapshot(apply_m3_goal_status(goal_analysis, display_achievability), target_allocation)  # R-00d: Fehlbetrag aus dem Snapshot
 
     current_amounts = advisory_summary.amounts_rappen
     bucket_response = _build_bucket_response(
@@ -4353,7 +4355,7 @@ def generate_target_allocation(
         "simulation": simulation,
                 "monte_carlo": monte_carlo,
         "goal_analysis": goal_analysis,
-        "current_goal_analysis": current_goal_analysis,
+        "current_goal_analysis": current_goal_shortfall_rows(current_goal_analysis),  # R-00d: IST ohne Snapshot
         "mandate_score": _build_mandate_score(goal_analysis),
         # Phase 6 / V3 Sprint 1: Stress nur aktiv (Shadow-Modus: TA = House Matrix;
         # Shadow-Stress ggf. in allocation_method_comparison).
@@ -4371,7 +4373,7 @@ def generate_target_allocation(
 
 
 from services.portfolio_engine_allocation_integrity import (  # noqa: F401,E402
-    _identical_previous_allocation,
+    _identical_previous_allocation, apply_goal_shortfall_snapshot, current_goal_shortfall_rows,
     _verified_persisted_allocation_context,
     allocation_context_hash_for,
 )
@@ -6066,7 +6068,7 @@ def build_target_payload_from_allocation(
         monte_carlo,
         summaries_key="current_goal_summaries",
     )
-    goal_analysis = _merge_goal_analysis_with_monte_carlo(goal_analysis, monte_carlo, achievability=_stored_goal_achievability(allocation, log_invalid=False))
+    goal_analysis = apply_goal_shortfall_snapshot(_merge_goal_analysis_with_monte_carlo(goal_analysis, monte_carlo, achievability=_stored_goal_achievability(allocation, log_invalid=False)), allocation)  # R-00d
     current_amounts = advisory_summary.amounts_rappen
     label_map = {
         "equities": ("Aktien", targets["equities"], minimums["equities"], maximums["equities"]),
@@ -6244,7 +6246,7 @@ def build_target_payload_from_allocation(
         "simulation": simulation,
                 "monte_carlo": monte_carlo,
         "goal_analysis": goal_analysis,
-        "current_goal_analysis": current_goal_analysis,
+        "current_goal_analysis": current_goal_shortfall_rows(current_goal_analysis),  # R-00d: IST ohne Snapshot
         "live_rebalancing": live_rebalancing,
         "stress_evaluations": stress_evaluations,
         "optimizer_goal_drivers": replayed_evidence["optimizer_goal_drivers"],

@@ -216,7 +216,7 @@ function Landing() {
         Strategische Portfolioanalyse
       </h1>
       <p className="mt-block max-w-prose text-body text-ink-muted">
-        Diese Anwendung erzeugt den institutionellen Advisory-Report eines Mandats
+        Diese Anwendung erzeugt den institutionellen Beratungsbericht eines Mandats
         auf Basis des Ares-Backend-Endpoints
         <code className="ml-1 rounded-card bg-canvas-subtle px-2 py-0.5 text-caption">
           GET /mandates/&#123;id&#125;/advisory-report

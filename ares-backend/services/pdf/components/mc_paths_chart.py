@@ -28,7 +28,7 @@ from services.pdf.components.advisory_palette import (
     COLOR_INK_MUTED,
     COLOR_INK_SUBTLE,
     COLOR_RULE,
-    FONT_MONO,
+    FONT_SANS_TABULAR,
     FONT_SANS,
     FONT_SANS_BOLD,
 )
@@ -106,7 +106,7 @@ def build_mc_paths_drawing(
     y_tick_values = [k * y_step for k in range(int(round(max_value / y_step)) + 1)]
     # Linker Rand nach der breitesten Achsenbeschriftung (Monospace), damit
     # "CHF 12.25 Mio." nicht abgeschnitten wird.
-    widest_tick = max(stringWidth(format_y_tick(v), FONT_MONO, 7) for v in y_tick_values)
+    widest_tick = max(stringWidth(format_y_tick(v), FONT_SANS_TABULAR, 7) for v in y_tick_values)
     pad_left = max(17.5 * mm, widest_tick + 5 * mm)
     plot_w = width - pad_left - pad_right
     plot_h = height - pad_top - pad_bottom
@@ -133,7 +133,7 @@ def build_mc_paths_drawing(
             y - 2,
             format_y_tick(value),
             textAnchor="end",
-            fontName=FONT_MONO,
+            fontName=FONT_SANS_TABULAR,
             fontSize=7,
             fillColor=COLOR_INK_SUBTLE,
         ))
@@ -228,7 +228,7 @@ def build_mc_paths_drawing(
             plot_bottom - 5 * mm,
             str(time_axis[i]),
             textAnchor="middle",
-            fontName=FONT_MONO,
+            fontName=FONT_SANS_TABULAR,
             fontSize=7,
             fillColor=COLOR_INK_SUBTLE,
         ))
