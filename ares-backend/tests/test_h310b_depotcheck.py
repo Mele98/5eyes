@@ -21,7 +21,9 @@ if str(BACKEND_ROOT) not in sys.path:
 
 from tests.test_h306_dc_rechnung import (  # noqa: E402,F401
     EXT_A,
+    EXT_B,
     HOLD_A,
+    HOLD_B,
     _fixed_import_clock,
     _oracle_turnover,
     _seed,
@@ -83,25 +85,95 @@ def test_cost_disclosure_reads_the_valued_basis_and_finalize_freezes_it(session_
     assert frozen["transaction_cost_basis"]["inputs_hash"] == dc_basis["inputs_hash"]
 
 
-def test_depot_without_itemized_holdings_has_no_figure_even_with_confirmation(session_factory):
-    """Depot im Beratungsvermoegen, aber kein Bestand erfasst: keine Zahl,
-    auch nicht mit «kein Bestand» (dieselbe Regel wie die Handelsliste)."""
+def _depot_wp_value(s, m):
+    from models.wealth import WealthPosition
+
+    return sum(int(w.current_value_rappen) for w in s.query(WealthPosition).filter(
+        WealthPosition.client_id == m.client_id, WealthPosition.position_type == "Depot").all())
+
+
+def test_depot_with_value_but_no_holdings_is_the_upper_bound_everywhere(session_factory):
+    """Koordinator 24.12. Variante (b), Handfall Foundation: Depot CHF 2'250'000
+    erfasst, kein Bestand. Obergrenze = Summe Zielbetraege + Depotwert, in
+    Depotcheck, Kostenausweis und eingefrorenem Nachweis gleich; sperrt nicht."""
     import json
 
+    from services.cost_disclosure import (
+        TURNOVER_UPPER_BOUND_TEXT,
+        build_cost_disclosure,
+        freeze_cost_disclosure_for_run,
+        transaction_costs_disclosable,
+    )
+    from services.depot_check import _select_latest_run, compute_depot_check
+    from tests.test_h306_dc_rechnung import _foundation, _run_positions
+
+    with session_factory() as s:
+        m, _adv = _foundation(s)
+        targets = sum(int(p.target_amount_rappen) for _r, p, _pr in _run_positions(s, m).values())
+        depot = _depot_wp_value(s, m)
+        dc_basis = compute_depot_check(s, m)["umschlagsbasis"]
+        payload = build_cost_disclosure(s, m)
+        frozen = json.loads(freeze_cost_disclosure_for_run(s, m, _select_latest_run(s, m)))["payload"]
+    assert depot == 225_000_000
+    expected = targets + depot
+    assert expected == 430_313_896  # CHF 2'053'138.96 + CHF 2'250'000.00 (Handrechnung)
+    assert (dc_basis["status"], dc_basis["basisart"]) == ("obergrenze", "upper_bound_unrecorded_holdings")
+    assert dc_basis["gehandeltes_volumen_rappen"] == expected and dc_basis["inputs_hash"]
+    for p in (payload, frozen):
+        assert transaction_costs_disclosable(p) is True
+        tcb = p["transaction_cost_basis"]
+        assert (tcb["status"], tcb["basisart"], tcb["depotwert_rappen"]) == (
+            "obergrenze", "upper_bound_unrecorded_holdings", depot)
+        assert tcb["inputs_hash"] == dc_basis["inputs_hash"]
+        item = next(i for i in p["cost_items"] if i["key"] == "initial_transaction_costs")
+        assert item["basis_rappen"] == expected
+        assert item["amount_rappen"] == round(expected * 15 / 10000) == 645_471  # CHF 6'454.71
+        assert item["basis_label"].startswith(TURNOVER_UPPER_BOUND_TEXT)
+        assert any(TURNOVER_UPPER_BOUND_TEXT in w for w in p["warnings"])
+
+
+@pytest.mark.parametrize("hold,ext", [(HOLD_A, EXT_A), (HOLD_B, EXT_B), (HOLD_A, [])],
+                         ids=["A", "B", "A-ohne-Fremdtitel"])
+def test_upper_bound_is_never_below_the_valued_turnover(session_factory, hold, ext):
+    """Orakel (Property): fuer dasselbe Depot mit erfasstem Bestand ist die
+    bewertete Basis nie groesser als die Obergrenze Summe Ziel + Depotwert."""
+    from services.depot_check import compute_depot_check, upper_bound_turnover_basis
+    from tests.test_h306_dc_rechnung import _run_positions
+
+    with session_factory() as s:
+        m, _adv = _seed(s, hold, ext)
+        dc = compute_depot_check(s, m)
+        targets = [int(p.target_amount_rappen) for _r, p, _pr in _run_positions(s, m).values()]
+    valued = dc["umschlagsbasis"]
+    assert valued["status"] == "bewerteter_bestand"
+    depot = int(dc["total_advisory_wealth_rappen"])
+    fake = {"status": "nicht_ausweisbar", "grund": "bestand_nicht_erfasst", "kein_bestand_erfasst": True,
+            "recommendation_run_id": valued["recommendation_run_id"], "stichtag": valued["stichtag"]}
+    upper = upper_bound_turnover_basis(fake, [(t, 0) for t in targets], depot)
+    assert upper["gehandeltes_volumen_rappen"] == sum(targets) + depot
+    assert upper["gehandeltes_volumen_rappen"] >= valued["gehandeltes_volumen_rappen"]
+    assert upper["inputs_hash"] != valued["inputs_hash"]
+
+
+def test_without_depot_value_and_without_holdings_finalization_is_blocked(session_factory):
+    """Sperre nur noch, wenn auch kein Depotwert bekannt ist (Fremdwaehrung
+    ohne Umrechnung = kein belegter Wert)."""
+    import json
+
+    from models.wealth import WealthPosition
     from services.cost_disclosure import freeze_cost_disclosure_for_run, transaction_costs_disclosable
     from services.depot_check import _select_latest_run
     from tests.test_h306_dc_rechnung import _foundation
 
     with session_factory() as s:
         m, _adv = _foundation(s)
-        run = _select_latest_run(s, m)
-        blocked = json.loads(freeze_cost_disclosure_for_run(s, m, run))["payload"]
-        confirmed = json.loads(freeze_cost_disclosure_for_run(
-            s, m, run, confirm_no_existing_holdings=True))["payload"]
-    for payload in (blocked, confirmed):
-        assert transaction_costs_disclosable(payload) is False
-        assert payload["transaction_cost_basis"]["grund"] == "bestand_nicht_erfasst"
-        assert not [i for i in payload["cost_items"] if i["key"] == "initial_transaction_costs"]
+        for wp in s.query(WealthPosition).filter(WealthPosition.client_id == m.client_id,
+                                                 WealthPosition.position_type == "Depot").all():
+            wp.currency = "USD"
+        s.commit()
+        payload = json.loads(freeze_cost_disclosure_for_run(s, m, _select_latest_run(s, m)))["payload"]
+    assert transaction_costs_disclosable(payload) is False
+    assert payload["transaction_cost_basis"]["grund"] == "bestand_nicht_erfasst"
 
 
 def test_new_money_without_any_depot_is_the_initial_implementation(session_factory):
@@ -144,7 +216,8 @@ def test_hhi_is_conservative_with_unassigned_as_one_block(session_factory):
         # Eigenes Orakel: HHI ueber das ganze Depot, «nicht zugeordnet» als EIN Block.
         exposure = dc[f"{dim}_exposure_bps"]
         oracle = round(sum((v / 10000) ** 2 for v in exposure.values()) * 10000) if coverage else 0
-        assert abs(hhi - oracle) <= 1, (dim, hhi, oracle)
+        # Rundung je Eintrag (ganze bp-Quadrate) -> hoechstens 1 je Eintrag.
+        assert abs(hhi - oracle) <= len(exposure), (dim, hhi, oracle)
         if assigned is not None and coverage < 10000:
             assert hhi >= round(assigned * (coverage / 10000) ** 2) - 1
     # Depot A hat Titel ohne Laenderdaten: der Block zaehlt mit.

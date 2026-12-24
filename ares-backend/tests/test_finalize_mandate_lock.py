@@ -159,24 +159,11 @@ def _add_full_position(session_factory, run_id, *, client_onboarding: bool = Tru
             service_modes=["investment_advice", "portfolio_management"],
             max_position_bps=None, now=now,
         )
-        pos_id = new_uuid()
         s.add(RecommendationPosition(
-            id=pos_id, run_id=run_id, product_id=pid,
+            id=new_uuid(), run_id=run_id, product_id=pid,
             target_weight_bps=10000, target_amount_rappen=500_000_00,
             created_at=now, updated_at=now,
         ))
-        # H-310b A1: das Depot der Fixture (CHF 500'000) ist als Bestand
-        # erfasst und bewertet (5'000 Stueck x CHF 100) -- ohne bewerteten
-        # Bestand sperrt die Finalisierung (TURNOVER_BASIS_NOT_VALUED).
-        from models.review import PriceHistory, RecommendationHolding
-
-        s.flush()
-        s.add(RecommendationHolding(
-            id=new_uuid(), run_id=run_id, recommendation_position_id=pos_id, product_id=pid,
-            as_of_date=now[:10], units_milli=5_000_000, source="manual", created_at=now, updated_at=now))
-        s.add(PriceHistory(
-            id=new_uuid(), product_id=pid, price_date=now[:10], price_rappen=10_000,
-            currency="CHF", source="test", fetched_at=now))
         run = s.get(RecommendationRun, run_id)
         if client_onboarding:
             from client_onboarding_fixture import satisfy_client_onboarding

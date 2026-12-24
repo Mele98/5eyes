@@ -87,7 +87,7 @@ def test_with_valued_basis_only_the_turnover_is_charged():
     assert item["basis_label"] == (
         "Gehandeltes Volumen (Käufe und Verkäufe gegenüber dem bewerteten Depot, Stand 2026-12-20)")
     assert result["transaction_cost_basis"] == {
-        "status": "bewerteter_bestand", "reason_code": None, "grund": None, "gehandeltes_volumen_rappen": 2_000_000,
+        "status": "bewerteter_bestand", "basisart": "valued", "reason_code": None, "grund": None, "gehandeltes_volumen_rappen": 2_000_000,
         "quelle": "depot_snapshot", "stichtag": "2026-12-20", "inputs_hash": None,
         "recommendation_run_id": None, "nicht_bewertet": False}
     # Produktkosten (TER) bleiben auf dem ganzen Volumen.

@@ -430,6 +430,8 @@ ares-main-12.js gemessen gesenkt auf 16224/893789.
 Merge #1152 (R-00c) in 3c: ares-main-12.js gemessen gesenkt auf 16221/893730.
 H-310b (Vermoegensbasis je Position, Kommentar gekuerzt): ares-main-12.js gemessen
 gesenkt auf 16221/893631.
+H-310b Punkt 7 (Live-Rebalancing nennt «Basis Depotwert»): ares-main-09.js gemessen
+gesenkt auf 4874/285470.
 """
 from __future__ import annotations
 
@@ -455,7 +457,7 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-06.js": (14, 1138),
     "ares-main-07.js": (78, 6001),
     "ares-main-08.js": (165, 10161),
-    "ares-main-09.js": (4874, 285472),  # K-24: Anteilstext nach ist-projection-basis.js; H-287: Snapshot signiert; R-00d: Kopfkachel nach goal-analysis-integrity.js (gesenkt)
+    "ares-main-09.js": (4874, 285470),  # K-24: Anteilstext nach ist-projection-basis.js; H-287: Snapshot signiert; R-00d: Kopfkachel nach goal-analysis-integrity.js (gesenkt)
     "ares-main-10.js": (195, 10081),
     "ares-main-11.js": (29, 1531),
     "ares-main-12.js": (16221, 893631),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js

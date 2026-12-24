@@ -306,8 +306,16 @@ def mandate_currency(mandate: Any, explicit: str | None = None) -> str:
 TURNOVER_BASIS_VALUED = "bewerteter_bestand"
 #: kein bestehender Bestand (bei der Finalisierung bestaetigt): Kaeufe = Zielbetraege, exakt.
 TURNOVER_BASIS_INITIAL = "erstumsetzung"
-#: kein vollstaendig bewertetes Depot: KEINE Zahl (jede Ersatzzahl waere eine Untergrenze).
+#: Depot mit bekanntem Wert, Bestand nicht erfasst (Koordinator 24.12., Variante b):
+#: Obergrenze = Summe Zielbetraege + Depotwert (vollstaendige Umschichtung) -- nie zu tief.
+TURNOVER_BASIS_UPPER_BOUND = "obergrenze"
+#: kein vollstaendig bewertetes Depot und kein Depotwert: KEINE Zahl.
 TURNOVER_BASIS_NOT_DISCLOSABLE = "nicht_ausweisbar"
+#: Basisart im persistierten Satz und im Inputs-Hash.
+BASISART_VALUED = "valued"
+BASISART_UPPER_BOUND = "upper_bound_unrecorded_holdings"
+BASISART_INITIAL = "initial_no_depot"
+TURNOVER_UPPER_BOUND_TEXT = "Obergrenze – Depotbestand nicht erfasst, vollständige Umschichtung angenommen"
 REASON_TURNOVER_NOT_VALUED = "turnover_basis_not_valued"
 #: Gruende fuer ``nicht_ausweisbar`` (maschinenlesbar, ``transaction_cost_basis.grund``).
 TURNOVER_GROUND_NOT_VALUED = "keine_bewertung"
@@ -347,7 +355,7 @@ def _valued_turnover_basis(db: Session, mandate: Any, run: Any) -> dict[str, Any
 def initial_turnover_basis(run: Any) -> dict[str, Any]:
     """H-310b A1: Neugeld (kein Bestand, kein Depot im Beratungsvermoegen) --
     Kaeufe = Zielbetraege des Laufs, exakt."""
-    return {"status": TURNOVER_BASIS_INITIAL, "quelle": "kein_depot_erfasst",
+    return {"status": TURNOVER_BASIS_INITIAL, "basisart": BASISART_INITIAL, "quelle": "kein_depot_erfasst",
             "stichtag": datetime.date.today().isoformat(),
             "recommendation_run_id": str(getattr(run, "id", "") or "") or None}
 
@@ -368,6 +376,7 @@ def _clean_turnover_basis(raw: Mapping[str, Any] | None) -> dict[str, Any]:
     amount = raw.get("gehandeltes_volumen_rappen")
     clean = {
         "status": TURNOVER_BASIS_NOT_DISCLOSABLE,
+        "basisart": None,
         "reason_code": REASON_TURNOVER_NOT_VALUED,
         "grund": str(raw.get("grund") or "") or TURNOVER_GROUND_NOT_VALUED,
         "gehandeltes_volumen_rappen": None,
@@ -378,11 +387,18 @@ def _clean_turnover_basis(raw: Mapping[str, Any] | None) -> dict[str, Any]:
         "nicht_bewertet": True,
     }
     if status == TURNOVER_BASIS_INITIAL:
-        clean.update(status=TURNOVER_BASIS_INITIAL, reason_code=None, grund=None, nicht_bewertet=False)
-    elif status == TURNOVER_BASIS_VALUED and not isinstance(amount, bool) and isinstance(amount, int) \
-            and amount >= 0:
-        clean.update(status=TURNOVER_BASIS_VALUED, reason_code=None, grund=None,
-                     gehandeltes_volumen_rappen=int(amount), nicht_bewertet=False)
+        clean.update(status=TURNOVER_BASIS_INITIAL, basisart=BASISART_INITIAL, reason_code=None, grund=None,
+                     nicht_bewertet=False)
+    elif status in (TURNOVER_BASIS_VALUED, TURNOVER_BASIS_UPPER_BOUND) and not isinstance(amount, bool) \
+            and isinstance(amount, int) and amount >= 0:
+        upper = status == TURNOVER_BASIS_UPPER_BOUND
+        clean.update(status=status, basisart=BASISART_UPPER_BOUND if upper else BASISART_VALUED,
+                     reason_code=None, grund=TURNOVER_GROUND_NOT_RECORDED if upper else None,
+                     gehandeltes_volumen_rappen=int(amount), nicht_bewertet=upper)
+        if upper:
+            depot = raw.get("depotwert_rappen")
+            clean["depotwert_rappen"] = int(depot) if isinstance(depot, int) and not isinstance(depot, bool) \
+                else None
     return clean
 
 
@@ -981,6 +997,28 @@ def calculate_cost_disclosure(
             warnings.append(
                 "Keine Transaktionskosten ausgewiesen: der bewertete Bestand entspricht "
                 "bereits der Empfehlung (kein Umschlag)."
+            )
+    elif basis["status"] == TURNOVER_BASIS_UPPER_BOUND:
+        # Koordinator 24.12. (Variante b): Depotwert bekannt, Bestand nicht
+        # erfasst -- Obergrenze (ganzes Depot verkaufen + alle Zielbetraege
+        # kaufen). Nie zu tief; ueberall gleich benannt.
+        traded_amount = basis["gehandeltes_volumen_rappen"]
+        stand = f", Stand {basis['stichtag']}" if basis.get("stichtag") else ""
+        if transaction_rate > 0 and traded_amount > 0:
+            items.append(_rate_item(
+                key="initial_transaction_costs",
+                label="Transaktionskosten Umsetzung (Obergrenze)",
+                category="Erwerbs-/Transaktionskosten",
+                frequency="einmalig",
+                rate_bps=transaction_rate,
+                basis_rappen=traded_amount,
+                basis_label=f"{TURNOVER_UPPER_BOUND_TEXT} (Verkauf des Depots + Käufe der Zielbeträge{stand})",
+                source="Konservative Ex-ante-Annahme",
+                is_estimate=True,
+            ))
+            warnings.append(
+                f"Transaktionskosten: {TURNOVER_UPPER_BOUND_TEXT}. Mit erfasstem Depotbestand "
+                "sinkt der Betrag auf den tatsächlichen Umschlag."
             )
     elif basis["status"] == TURNOVER_BASIS_INITIAL:
         # H-310b A1: kein bestehender Bestand (bestaetigt) -- die Kaeufe SIND die

@@ -543,11 +543,13 @@ TURNOVER_SOURCE_LIVE = "depotcheck_bewertung"
 TURNOVER_SOURCE_SNAPSHOT = "depot_snapshot"
 
 
-def _turnover_inputs_hash(run_id, turnover_pairs, depot: int, status: str, as_of) -> str:
+def _turnover_inputs_hash(run_id, turnover_pairs, depot: int, status: str, as_of,
+                          basisart: str = _cost_disclosure.BASISART_VALUED) -> str:
     """H-310b A1: Inputs-Hash der Umschlagsbasis (Lauf, Ziel-/Bestandspaare,
-    Depotwert, Status, Stichtag) -- belegt, aus welcher Bewertung die Zahl stammt."""
+    Depotwert, Status, Basisart, Stichtag) -- belegt, aus welcher Bewertung die Zahl stammt."""
     canonical = json.dumps({"run": str(run_id or ""), "pairs": [list(p) for p in turnover_pairs],
-                            "depot": int(depot), "status": status, "stichtag": str(as_of or "")[:10]},
+                            "depot": int(depot), "status": status, "basisart": basisart,
+                            "stichtag": str(as_of or "")[:10]},
                            sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
@@ -576,17 +578,57 @@ def _turnover_basis(result: dict, turnover_pairs, *, source: str, as_of: str | N
     if status != IST_STATUS_COMPLETE:
         grund = (_cost_disclosure.TURNOVER_GROUND_PARTIAL if status == IST_STATUS_INCOMPLETE
                  else _cost_disclosure.TURNOVER_GROUND_NOT_RECORDED)
-        return {"status": _cost_disclosure.TURNOVER_BASIS_NOT_DISCLOSABLE, "grund": grund,
+        return {"status": _cost_disclosure.TURNOVER_BASIS_NOT_DISCLOSABLE, "basisart": None, "grund": grund,
                 "gehandeltes_volumen_rappen": None, "inputs_hash": None,
                 "kein_bestand_erfasst": bool(result.get("ist_basiert_auf_soll")), **common}
     depot = int(result.get("total_advisory_wealth_rappen") or 0)
     run_held = sum(max(0, held) for _target, held in turnover_pairs)
     traded = sum(abs(max(0, target) - max(0, held)) for target, held in turnover_pairs)
     traded += max(0, depot - run_held)
-    return {"status": _cost_disclosure.TURNOVER_BASIS_VALUED, "grund": None,
-            "gehandeltes_volumen_rappen": int(traded),
+    return {"status": _cost_disclosure.TURNOVER_BASIS_VALUED, "basisart": _cost_disclosure.BASISART_VALUED,
+            "grund": None, "gehandeltes_volumen_rappen": int(traded),
             "inputs_hash": _turnover_inputs_hash(run_id, turnover_pairs, depot, status, stichtag),
             "kein_bestand_erfasst": False, **common}
+
+
+def upper_bound_turnover_basis(basis: dict | None, turnover_pairs, depot_value_rappen) -> dict | None:
+    """Koordinator 24.12. (Variante b): Depot mit bekanntem Wert, Bestand nicht
+    erfasst -> Obergrenze = Summe Zielbetraege + Depotwert (vollstaendige
+    Umschichtung: alles verkaufen, alle Zielbetraege kaufen). Nie zu tief:
+    |Ziel - Bestand| <= Ziel + Bestand je Titel, Summe Bestand <= Depotwert.
+    Nur fuer ``bestand_nicht_erfasst`` ohne jeden erfassten Titel; sonst
+    unveraendert."""
+    if not basis or basis.get("status") != _cost_disclosure.TURNOVER_BASIS_NOT_DISCLOSABLE \
+            or basis.get("grund") != _cost_disclosure.TURNOVER_GROUND_NOT_RECORDED \
+            or not basis.get("kein_bestand_erfasst") or not depot_value_rappen or depot_value_rappen <= 0:
+        return basis
+    targets = sum(max(0, int(target)) for target, _held in turnover_pairs or [])
+    upper = targets + int(depot_value_rappen)
+    art = _cost_disclosure.BASISART_UPPER_BOUND
+    return {**basis, "status": _cost_disclosure.TURNOVER_BASIS_UPPER_BOUND, "basisart": art,
+            "grund": _cost_disclosure.TURNOVER_GROUND_NOT_RECORDED,
+            "gehandeltes_volumen_rappen": upper, "depotwert_rappen": int(depot_value_rappen),
+            "inputs_hash": _turnover_inputs_hash(
+                basis.get("recommendation_run_id"), turnover_pairs or [], int(depot_value_rappen),
+                _cost_disclosure.TURNOVER_BASIS_UPPER_BOUND, basis.get("stichtag"), art)}
+
+
+def _advisory_depot_value(db: Session, mandate: Mandate) -> int | None:
+    """Erfasster Wert der Wertschriftendepots im Beratungsvermoegen (Mandats-
+    waehrung). Eine Fremdwaehrung ohne Umrechnung -> None (kein Wert belegt)."""
+    ccy = _mandate_currency(mandate)
+    rows = db.query(WealthPosition.current_value_rappen, WealthPosition.currency,
+                    WealthPosition.assignment, WealthPosition.is_active).filter(
+        WealthPosition.client_id == mandate.client_id,
+        WealthPosition.deleted_at.is_(None),
+        WealthPosition.position_type == "Depot",
+        WealthPosition.current_value_rappen > 0,
+    ).all()
+    rows = [r for r in rows if r.is_active != 0
+            and str(r.assignment or "").strip() in external_rule.ADVISORY_ASSIGNMENTS]
+    if not rows or any(str(r.currency or ccy).upper() != ccy for r in rows):
+        return None
+    return sum(int(r.current_value_rappen) for r in rows)
 
 
 def valued_turnover_basis(db: Session, mandate: Mandate, run) -> dict:
@@ -1660,6 +1702,9 @@ def compute_depot_check(
         result["umschlagsbasis"] = _turnover_basis(
             result, turnover_pairs, source=TURNOVER_SOURCE_LIVE, as_of=_date.today().isoformat(),
             run_id=valuation_run_id)
+    if (result["umschlagsbasis"] or {}).get("grund") == _cost_disclosure.TURNOVER_GROUND_NOT_RECORDED:
+        result["umschlagsbasis"] = upper_bound_turnover_basis(
+            result["umschlagsbasis"], turnover_pairs, _advisory_depot_value(db, mandate))
     # Sprint U-39 (2026-06-06): Warnings-Aggregation extrahiert.
     _aggregate_warnings(result)
     return result

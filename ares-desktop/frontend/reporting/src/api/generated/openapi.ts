@@ -17440,6 +17440,16 @@ export interface components {
          * @description H-306 AUD-DC-05 / H-310b A1: Herkunft der Transaktionskosten-Basis.
          */
         TransactionCostBasisResponse: {
+            /**
+             * Basisart
+             * @description 'valued', 'upper_bound_unrecorded_holdings' oder 'initial_no_depot'; Teil des Inputs-Hash.
+             */
+            basisart?: string | null;
+            /**
+             * Depotwert Rappen
+             * @description Bei 'obergrenze': erfasster Depotwert, der als vollständig verkauft angenommen wird.
+             */
+            depotwert_rappen?: number | null;
             /** Gehandeltes Volumen Rappen */
             gehandeltes_volumen_rappen?: number | null;
             /**
@@ -17472,7 +17482,7 @@ export interface components {
             recommendation_run_id?: string | null;
             /**
              * Status
-             * @description 'bewerteter_bestand' (Umschlag gegen das bewertete Depot), 'erstumsetzung' (Neugeld: kein Bestand und kein Depot erfasst) oder 'nicht_ausweisbar' (kein vollständig bewertetes Depot: keine Zahl, Finalisierung gesperrt).
+             * @description 'bewerteter_bestand' (Umschlag gegen das bewertete Depot), 'obergrenze' (Depotwert bekannt, Bestand nicht erfasst: Summe Zielbeträge + Depotwert), 'erstumsetzung' (Neugeld: kein Bestand und kein Depot erfasst) oder 'nicht_ausweisbar' (weder bewerteter Bestand noch Depotwert: keine Zahl, Finalisierung gesperrt).
              */
             status: string;
             /** Stichtag */

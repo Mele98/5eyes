@@ -32005,6 +32005,30 @@
       "TransactionCostBasisResponse": {
         "description": "H-306 AUD-DC-05 / H-310b A1: Herkunft der Transaktionskosten-Basis.",
         "properties": {
+          "basisart": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "'valued', 'upper_bound_unrecorded_holdings' oder 'initial_no_depot'; Teil des Inputs-Hash.",
+            "title": "Basisart"
+          },
+          "depotwert_rappen": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Bei 'obergrenze': erfasster Depotwert, der als vollständig verkauft angenommen wird.",
+            "title": "Depotwert Rappen"
+          },
           "gehandeltes_volumen_rappen": {
             "anyOf": [
               {
@@ -32082,7 +32106,7 @@
             "title": "Recommendation Run Id"
           },
           "status": {
-            "description": "'bewerteter_bestand' (Umschlag gegen das bewertete Depot), 'erstumsetzung' (Neugeld: kein Bestand und kein Depot erfasst) oder 'nicht_ausweisbar' (kein vollständig bewertetes Depot: keine Zahl, Finalisierung gesperrt).",
+            "description": "'bewerteter_bestand' (Umschlag gegen das bewertete Depot), 'obergrenze' (Depotwert bekannt, Bestand nicht erfasst: Summe Zielbeträge + Depotwert), 'erstumsetzung' (Neugeld: kein Bestand und kein Depot erfasst) oder 'nicht_ausweisbar' (weder bewerteter Bestand noch Depotwert: keine Zahl, Finalisierung gesperrt).",
             "title": "Status",
             "type": "string"
           },

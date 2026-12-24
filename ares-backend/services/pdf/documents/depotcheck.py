@@ -11,7 +11,7 @@ from copy import copy
 from datetime import date
 
 from reportlab.lib.units import mm
-from reportlab.platypus import PageBreak, Paragraph, Spacer, Table, TableStyle
+from reportlab.platypus import CondPageBreak, PageBreak, Paragraph, Spacer, Table, TableStyle
 
 from core.customer_terms import sector_display_map, stress_legacy_local_note
 from core.fee_agreement import FEE_SCOPE_NOTE, STRESS_FEE_SCOPE_NOTE
@@ -202,7 +202,7 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
     # [INT] 3c (#1148 x #1150): 5 statt 6 mm -- der Abstand vor dem Stresstabellenkopf
     # (AUD-DC-14) und die Waehrungsbasis (Rest 1) passen so auf dieselbe Seite.
     flowables.append(Spacer(1, 5 * mm))
-    flowables.append(_section_title("Historische Stress-Szenarien"))
+    flowables.extend(_section_block("Historische Stress-Szenarien"))
     if data.stress_scenarios:
         flowables.append(_fallback(
             f"{STRESS_REPLAY_SCOPE_LABEL}: historische Jahresrenditen je "
@@ -231,7 +231,7 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
     )
     flowables.append(make_diversification_heatmap(data.soll_concentration_hhi))
     flowables.append(Spacer(1, 6 * mm))
-    flowables.append(_section_title("Grösste Zielpositionen"))
+    flowables.extend(_section_block("Grösste Zielpositionen"))
     flowables.append(make_concentration_table(data.top_positions, ctx.base_currency))
     if data.external_holdings and not with_ist:
         _append_external_holdings(flowables, ctx, data)
@@ -249,7 +249,7 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
     flowables.append(make_cost_table(data.cost_disclosure, ctx.base_currency))
     if data.warnings and not with_ist:
         flowables.append(Spacer(1, 5 * mm))
-        flowables.append(_section_title("Annahmen und Datenqualität"))
+        flowables.extend(_section_block("Annahmen und Datenqualität"))
         for warning in data.warnings:  # H-306 AUD-DC-06: alle Hinweise, nie gekuerzt
             flowables.append(Paragraph(
                 f'<font name="{FONT_DEFAULT}" size="8.5" color="#475569">'
@@ -332,7 +332,7 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
     )
     flowables.append(make_summary_text(data.qualitative_assessment or ""))
     flowables.append(Spacer(1, 8 * mm))
-    flowables.append(_section_title("Methodik und rechtlicher Hinweis"))
+    flowables.extend(_section_block("Methodik und rechtlicher Hinweis"))
     flowables.append(Paragraph(
         '<font name="{}" size="8.5" color="#475569">{}</font>'.format(FONT_DEFAULT, _esc(
             "Der Depot-Check prüft den erfassten Bestand zum Bewertungsstichtag "
@@ -392,6 +392,8 @@ def _with_ist(data: DepotCheckData) -> bool:
 
 WEALTH_BASIS_TITLE = "Überleitung der Vermögensgrössen"
 WEALTH_BREAKDOWN_TITLE = "Überleitung je Vermögensposition"
+#: Titel + Tabellenkopf + rund drei Zeilen.
+SECTION_MIN_SPACE = 35 * mm
 PROPOSAL_KICKER = "Vorschlag"
 
 
@@ -434,7 +436,7 @@ def _append_ist_part(flowables: list, ctx: PDFContext, data: DepotCheckData, adv
                 make_paragraph_styles()["small_muted"],
             ))
         flowables.append(Spacer(1, 6 * mm))
-        flowables.append(_section_title("Anlageklassen heute, Ziel und Abweichung"))
+        flowables.extend(_section_block("Anlageklassen heute, Ziel und Abweichung"))
         flowables.append(make_ist_bucket_table(data.buckets, ccy, soll_hidden=data.soll_hidden))
         if not data.soll_hidden:
             for note in fixed_reserve_notes(data.buckets, ccy):  # H-310b: Punktband in CHF
@@ -454,10 +456,10 @@ def _append_ist_part(flowables: list, ctx: PDFContext, data: DepotCheckData, adv
             data.concentration_hhi, assigned=data.concentration_hhi_assigned,
             coverage_bps=data.concentration_hhi_coverage_bps))
         flowables.append(Spacer(1, 6 * mm))
-        flowables.append(_section_title("Grösste Positionen im Depot"))
+        flowables.extend(_section_block("Grösste Positionen im Depot"))
         flowables.append(make_ist_position_table(data.ist_top_positions, ccy))
         flowables.append(Spacer(1, 6 * mm))
-        flowables.append(_section_title("Währungen im heutigen Depot"))
+        flowables.extend(_section_block("Währungen im heutigen Depot"))
         flowables.append(make_exposure_bars(data.currency_exposure_bps))
         coverage = sum(int(v or 0) for v in (data.ist_currency_source_bps or {}).values())
         if data.ist_currency_source_bps and coverage < 10000:
@@ -476,7 +478,7 @@ def _append_ist_part(flowables: list, ctx: PDFContext, data: DepotCheckData, adv
     else:
         _start_page(flowables, ctx, data, advisory_label, "Stress-Szenarien für das heutige Depot",
                     "Wie sich das heutige Depot in historischen Krisen verhalten hätte.")
-    flowables.append(_section_title("Historische Stress-Szenarien für das heutige Depot"))
+    flowables.extend(_section_block("Historische Stress-Szenarien für das heutige Depot"))
     if data.ist_stress_scenarios and not data.ist_unavailable:
         flowables.append(_fallback(
             "Historische Jahresrenditen je Anlageklasse, gewichtet mit den Anteilen "
@@ -496,14 +498,14 @@ def _append_ist_part(flowables: list, ctx: PDFContext, data: DepotCheckData, adv
     if data.holdings_age_note:  # H-310b: Alterungshinweis auch im Befund
         depot = [data.holdings_age_note, *depot]
     _start_page(flowables, ctx, data, advisory_label, "Befund", _findings_intro(depot + other))
-    flowables.append(_section_title("Im heutigen Depot"))
+    flowables.extend(_section_block("Im heutigen Depot"))
     if depot:
         flowables.extend(_warning_lines(depot))
     else:
         flowables.append(_fallback("Keine Abweichungen ausserhalb der Bandbreiten festgestellt."))
     if other:
         flowables.append(Spacer(1, 5 * mm))
-        flowables.append(_section_title("Annahmen und Datenqualität"))
+        flowables.extend(_section_block("Annahmen und Datenqualität"))
         flowables.extend(_warning_lines(other))
     flowables.append(PageBreak())
 
@@ -548,7 +550,7 @@ def _append_external_holdings(flowables: list, ctx: PDFContext, data: DepotCheck
     ``page_top``: die Seiteneinleitung traegt bereits ``EXTERNAL_INTRO``."""
     if not page_top:
         flowables.append(Spacer(1, 6 * mm))
-    flowables.append(_section_title("Titel ausserhalb der Empfehlung"))
+    flowables.extend(_section_block("Titel ausserhalb der Empfehlung"))
     if not page_top:
         flowables.append(_fallback(EXTERNAL_INTRO))
     flowables.append(Spacer(1, 2 * mm))  # H-306 AUD-DC-14: Einleitung nie ueber dem Tabellenkopf
@@ -634,11 +636,18 @@ def _start_page(
     flowables.append(Spacer(1, 4 * mm))
 
 
+def _section_block(text: str) -> list:
+    """H-310b (Layout, Koordinator 24.12.): eine Zwischenueberschrift steht nie
+    allein am Seitenende -- ist unten weniger Platz als Titel plus erste
+    Zeilen, beginnt sie auf der naechsten Seite. Kein keepWithNext: lange
+    Tabellen brechen um (Kopfzeile wiederholt, repeatRows) statt als Ganzes
+    zu wandern und grossen Leerraum zu hinterlassen."""
+    return [CondPageBreak(SECTION_MIN_SPACE), _section_title(text)]
+
+
 def _section_title(text: str):
-    # H-310b (Layout): eine Zwischenueberschrift steht nie allein am Seitenende --
-    # sie bleibt beim folgenden Inhalt (Tabelle, Balken).
     style = copy(make_paragraph_styles()["section_title"])
-    style.keepWithNext = 1
+    style.keepWithNext = 0
     return Paragraph(
         f'<font name="{FONT_BOLD}" color="#475569" size="9">{_esc(text).upper()}</font>',
         style,
