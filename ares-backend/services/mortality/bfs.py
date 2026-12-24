@@ -6,9 +6,10 @@ Bundesamt fuer Statistik (BFS), «Vollstaendige jaehrliche Sterbetafel
 (Maenner), 2013-2025» (su-d-01.04.02.02.04) und «... (Frauen), 2013-2025»
 (su-d-01.04.02.02.05), Blatt 2025, Spalte Q(X) (Sterbewahrscheinlichkeit vom
 Alter X bis X+1, geglaettet; Basis staendige Wohnbevoelkerung; Quellen BEVNAT,
-STATPOP; (c) BFS). Publiziert 24.09.2026, abgerufen 24.12.2026 ueber
-https://dam-api.bfs.admin.ch/hub/api/dam/assets/36837712/master (Maenner)
-und .../36837717/master (Frauen). Die Rohdateien liegen unveraendert unter
+STATPOP; (c) BFS). Publiziert 24.09.2026, abgerufen 24.12.2026 aus dem
+BFS-Datenportal (DAM-Asset 36837712 Maenner, 36837717 Frauen; Download-Pfad
+dam-api.bfs.admin.ch/hub/api/dam/assets/<Asset>/master; die Software ruft ihn
+nie auf, die Tafel ist statisch). Die Rohdateien liegen unveraendert unter
 ares-backend/data/mortality/ (SHA-256 siehe BFS_SOURCE_FILES); der Test
 tests/test_bfs_sterbetafel_verified.py liest sie und prueft jede Zahl.
 
@@ -58,14 +59,14 @@ BFS_TABLE_PERIOD_LABEL: str = "2025"
 BFS_SOURCE_FILES: dict[str, dict[str, str]] = {
     "M": {
         "file": "su-d-01.04.02.02.04.xlsx",
-        "url": "https://dam-api.bfs.admin.ch/hub/api/dam/assets/36837712/master",
+        "bfs_dam_asset": "36837712",
         "sheet": "2025",
         "retrieved": "2026-12-24",
         "sha256": "465ccaf7a4b6e799af0f44e9a1c16b74529cdfdb1177cab4e44bf6ca311ba254",
     },
     "F": {
         "file": "su-d-01.04.02.02.05.xlsx",
-        "url": "https://dam-api.bfs.admin.ch/hub/api/dam/assets/36837717/master",
+        "bfs_dam_asset": "36837717",
         "sheet": "2025",
         "retrieved": "2026-12-24",
         "sha256": "b67fdbdadb715fbf89e574290c3e4403b59291bc230f250cfacc3543ff5f0179",
