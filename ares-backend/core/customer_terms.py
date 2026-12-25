@@ -348,7 +348,7 @@ STRESS_SECONDARY_SOURCE_TEXT = "Sekundärquelle"
 STRESS_RECOVERY_DEFINITION = (
     "Erholung (Mt.) = Erholungsdauer des Referenzereignisses (Markt, Quelle: Ares-Szenariokatalog) "
     "in Monaten vom Tiefpunkt bis zum Wiedererreichen des Vorkrisenhochs "
-    "der Aktienreihe (Total Return)"
+    "der Aktienreihe (Gesamtrendite, Erträge wieder angelegt)"
 )
 STRESS_RECOVERY_PRICE_INDEX_NOTE = "Kursindex, ohne Dividenden – Dauer eher länger"
 
