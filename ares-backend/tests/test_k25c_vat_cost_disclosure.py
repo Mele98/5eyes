@@ -59,6 +59,8 @@ def _calc(vat=None, **kw):
     return calculate_cost_disclosure(
         advisory_wealth_rappen=WEALTH, positions=POSITIONS, fee_model=dict(FEES, **kw),
         transaction_cost_bps=10, vat=vat,
+        # H-310b A1: Transaktionskosten nur mit Basis; hier Neugeld (Erstumsetzung).
+        turnover_basis={"status": "erstumsetzung", "quelle": "kein_depot_erfasst"},
     )
 
 

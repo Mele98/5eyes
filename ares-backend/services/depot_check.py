@@ -17,8 +17,6 @@ WealthPosition + RecommendationPosition + Product-Tabellen.
 """
 from __future__ import annotations
 
-import hashlib
-import json
 from datetime import date as _date
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Iterable, Mapping
@@ -42,6 +40,7 @@ from models.allocation import TargetAllocation
 from models.review import Product, RecommendationHolding, RecommendationPosition, RecommendationRun
 from models.wealth import WealthPosition
 from services import cost_disclosure as _cost_disclosure
+from core.evidence import SCHEME_V1, evidence_hash
 from services.fx_basis import FxBasisError, load_fx_basis, normalize_currency
 from services.product_exposures import (
     EXPOSURE_STATEMENT_MIN_COVERAGE_BPS,
@@ -547,11 +546,9 @@ def _turnover_inputs_hash(run_id, turnover_pairs, depot: int, status: str, as_of
                           basisart: str = _cost_disclosure.BASISART_VALUED) -> str:
     """H-310b A1: Inputs-Hash der Umschlagsbasis (Lauf, Ziel-/Bestandspaare,
     Depotwert, Status, Basisart, Stichtag) -- belegt, aus welcher Bewertung die Zahl stammt."""
-    canonical = json.dumps({"run": str(run_id or ""), "pairs": [list(p) for p in turnover_pairs],
-                            "depot": int(depot), "status": status, "basisart": basisart,
-                            "stichtag": str(as_of or "")[:10]},
-                           sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    return evidence_hash({"run": str(run_id or ""), "pairs": [list(p) for p in turnover_pairs],
+                          "depot": int(depot), "status": status, "basisart": basisart,
+                          "stichtag": str(as_of or "")[:10]}, scheme=SCHEME_V1)
 
 
 def _turnover_basis(result: dict, turnover_pairs, *, source: str, as_of: str | None,
@@ -613,11 +610,19 @@ def upper_bound_turnover_basis(basis: dict | None, turnover_pairs, depot_value_r
                 _cost_disclosure.TURNOVER_BASIS_UPPER_BOUND, basis.get("stichtag"), art)}
 
 
-def _advisory_depot_value(db: Session, mandate: Mandate) -> int | None:
+def _advisory_depot_value(db: Session, mandate: Mandate, prefetched=None) -> int | None:
     """Erfasster Wert der Wertschriftendepots im Beratungsvermoegen in der
     Mandatswaehrung; Fremdwaehrung mit dem belegten Kurs (fail-closed: ohne
-    verwendbaren Kurs -> None, kein Wert belegt)."""
+    verwendbaren Kurs -> None, kein Wert belegt). ``prefetched`` = (Summe,
+    Anzahl Waehrungen, Waehrung) aus der Lauf-Abfrage: eine Waehrung = die
+    Mandatswaehrung -> keine Abfrage."""
     ccy = _mandate_currency(mandate)
+    if prefetched is not None and len(prefetched) >= 6:
+        total, n_ccy, one_ccy = prefetched[3:6]
+        if not total:
+            return None
+        if int(n_ccy or 0) == 1 and normalize_currency(one_ccy or ccy) == ccy:
+            return int(total)
     rows = db.query(WealthPosition.current_value_rappen, WealthPosition.currency,
                     WealthPosition.assignment, WealthPosition.is_active).filter(
         WealthPosition.client_id == mandate.client_id,
@@ -828,13 +833,30 @@ def _external_depot_columns(client_id):
     )
 
 
+def _advisory_depot_value_columns(client_id):
+    """H-310b A1 (Variante b): erfasster Wert der Wertschriftendepots im
+    Beratungsvermoegen als Zusatzspalten derselben Lauf-Abfrage (kein
+    zusaetzlicher SELECT): Summe, Anzahl Waehrungen, Waehrung."""
+    where = (
+        WealthPosition.client_id == client_id, WealthPosition.deleted_at.is_(None),
+        WealthPosition.position_type == "Depot", WealthPosition.current_value_rappen > 0,
+        WealthPosition.is_active == 1,
+        func.trim(WealthPosition.assignment).in_(external_rule.ADVISORY_ASSIGNMENTS),
+    )
+    return (
+        select(func.sum(WealthPosition.current_value_rappen)).where(*where).scalar_subquery(),
+        select(func.count(func.distinct(WealthPosition.currency))).where(*where).scalar_subquery(),
+        select(func.min(WealthPosition.currency)).where(*where).scalar_subquery(),
+    )
+
+
 def _external_depots(db: Session, mandate: Mandate, prefetched=None) -> list[tuple[str, str]]:
     """``(wealth_position_id, external_holdings_json)`` der aktiven Depots im
     Beratungsvermoegen mit gespeicherter Liste. ``prefetched`` = (Anzahl, Id,
     Inhalt) aus ``_external_depot_columns``: 0 -> keine Abfrage, 1 -> direkt,
     sonst (oder unbekannt) eine Abfrage."""
     if prefetched is not None:
-        count, first_id, first_json = prefetched
+        count, first_id, first_json = prefetched[:3]
         if not count:
             return []
         if int(count) == 1 and first_id is not None:
@@ -963,13 +985,14 @@ def _select_latest_run_holdings_external(
     # K3 / N-937-04: Fremdbestand-Depots in DERSELBEN Abfrage (dritter Wert:
     # (Anzahl, Id, Inhalt); None = keine Zeile, also unbekannt -> der Aufrufer fragt selbst).
     ext_count, ext_id, ext_json = _external_depot_columns(getattr(mandate, "client_id", None))
+    dep_sum, dep_ccys, dep_ccy = _advisory_depot_value_columns(getattr(mandate, "client_id", None))
     rows = (
-        db.query(RecommendationRun, has_holdings, ext_count, ext_id, ext_json)
+        db.query(RecommendationRun, has_holdings, ext_count, ext_id, ext_json, dep_sum, dep_ccys, dep_ccy)
         .filter(RecommendationRun.mandate_id == mandate.id)
         .order_by(RecommendationRun.created_at.desc(), RecommendationRun.id.desc())
         .all()
     )
-    external_present = (rows[0][2], rows[0][3], rows[0][4]) if rows else None
+    external_present = (rows[0][2], rows[0][3], rows[0][4], rows[0][5], rows[0][6], rows[0][7]) if rows else None
     chosen, holdings_run = select_valuation_runs(rows, status=lambda row: row[0].result_status)
     if chosen is None:
         return None, False, external_present
@@ -1264,6 +1287,7 @@ def compute_depot_check(
     )
     held_amounts: dict[str, int] = {}
     external_items: list[dict] = []
+    depot_value_prefetched = None
 
     # Sprint U-39 (2026-06-06): Step 1+2 extrahiert in _load_positions().
     if holdings_snapshot is not None:
@@ -1275,6 +1299,7 @@ def compute_depot_check(
         try:
             # KN4-B / EXT-01: dieselbe Bestandsquelle wie das Live-Rebalancing.
             run, run_has_holdings, external_prefetched = _select_latest_run_holdings_external(db, mandate)
+            depot_value_prefetched = external_prefetched
             valuation_run_id = str(run.id) if run is not None else None
             held_amounts = _live_holding_amounts(
                 db, mandate, build_live_rebalancing_payload, run=run, has_holdings=run_has_holdings)
@@ -1713,7 +1738,7 @@ def compute_depot_check(
             run_id=valuation_run_id)
     if (result["umschlagsbasis"] or {}).get("grund") == _cost_disclosure.TURNOVER_GROUND_NOT_RECORDED:
         result["umschlagsbasis"] = upper_bound_turnover_basis(
-            result["umschlagsbasis"], turnover_pairs, _advisory_depot_value(db, mandate))
+            result["umschlagsbasis"], turnover_pairs, _advisory_depot_value(db, mandate, depot_value_prefetched))
     # Sprint U-39 (2026-06-06): Warnings-Aggregation extrahiert.
     _aggregate_warnings(result)
     return result

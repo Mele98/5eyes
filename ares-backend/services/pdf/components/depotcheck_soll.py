@@ -297,7 +297,7 @@ def fixed_reserve_notes(buckets: Mapping[str, Mapping[str, object]], base_curren
             f"{asset_class_label(bucket)}: {item['band_fixed_label']} (Reservebetrag der Strategie) "
             f"{_format_amount(int(reserve), base_currency)}, gehalten {_format_amount(held, base_currency)}, "
             f"Differenz {'+' if gap > 0 else '−' if gap < 0 else ''}{_format_amount(abs(gap), base_currency)} "
-            f"– {status}. Geprüft wird der Betrag (Toleranz ± {base_currency or 'CHF'} 1); "
+            f"– {status}. Geprüft wird der Betrag (Toleranz ± {_format_amount(100, base_currency)}); "
             "die Prozentangaben sind gerundete Quoten."
         )
     return notes

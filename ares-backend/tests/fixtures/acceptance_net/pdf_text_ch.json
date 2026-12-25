@@ -15,12 +15,12 @@
  "risikoprofil": {
   "page_text": [
    {
-    "chars": 1847,
-    "sha256": "7dbadc696c6f02009760693a164ba8502efc4eea0c209257914a36997dce95ac"
+    "chars": 1829,
+    "sha256": "3f6d25d843b8841b45873c3b2c0830b95b92cb6da9ba3de1a03c8450d17a5adc"
    },
    {
-    "chars": 1385,
-    "sha256": "840c528a20b3351443c0fb8bb5860b5b325a377e227fe2feddd84ba8f6ae8ee7"
+    "chars": 1403,
+    "sha256": "499d144c6bbdcd06dd0d43541d2d3ee9d699992fa6a3e92c391ea07a08d5e389"
    }
   ],
   "pages": 2
