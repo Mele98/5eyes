@@ -220,7 +220,8 @@ def test_wm03_stress_periods_name_calendar_years_numbers_unchanged():
     gfc = _compute_scenario_path(by_id["global_financial_crisis_2008"], weights, _Fx())
     assert gfc["annual_breakdown"][0]["return_bps"] == -2200
     # Katalog (und sein Hash) unberuehrt -- siehe auch test_core_evidence_golden_hashes.
-    assert stress_catalog_hash() == "ff21ca82810573ad467471dcdf21b3cf852d2cfeb9b403e5ec9a1172fed60e94"
+    # Integration 3d: Stand #1158 (Covid-Etikett), #1162 aendert ihn nicht; vorher ff21ca82...
+    assert stress_catalog_hash() == "6a521179337d31f068726fa1054173e6df74c4b5d291505fc5b36e52e2cb12c0"
 
 
 def test_wm03_optimizer_stress_panel_uses_same_period():
