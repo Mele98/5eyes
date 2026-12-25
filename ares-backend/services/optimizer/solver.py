@@ -24,19 +24,21 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
 import time
 from collections.abc import Mapping
 from datetime import date
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
-from numbers import Integral
+from numbers import Integral, Real
 from typing import Iterable
 
 import numpy as np
-from scipy.optimize import OptimizeResult, differential_evolution, minimize
+from scipy.optimize import OptimizeResult, differential_evolution, linprog, minimize
 
 from core.evidence import SCHEME_V1_ASCII, canonical_json
+from core.goal_vocabulary import canonical_goal_family, canonical_goal_scope, canonical_goal_type
 from services.return_moments import ReturnMomentError
 
 from .allocation_intent import (
@@ -46,7 +48,7 @@ from .allocation_intent import (
     preference_loss_from_array,
 )
 from .constraints import (
-    DEFAULT_BUCKET_RISKY_FRACTION,
+    require_risky_fraction_per_bucket,
     HouseMatrixBands,
     OptimizerInputError,
     bands_from_effective_bounds_bps,
@@ -58,6 +60,7 @@ from .constraints import (
     validate_risky_fraction_per_bucket,
 )
 from .goal_liabilities import (
+    _HARDNESS_LABELS_TO_KEY,
     GoalLiability,
     aggregate_liability_path,
     goals_to_liabilities,
@@ -67,6 +70,7 @@ from .drawdown_certification import (
     certify_resampled_candidates,
     drawdown_certification_reasoning,
     refined_primary_per_path,
+    validated_drawdown_evaluation,
 )
 from .goal_attribution import publish_goal_achievability
 from .priority_scope import PriorityScopeWealth, ScopeReplayInputs, release_mapping
@@ -86,6 +90,7 @@ from .house_prior import (
     REASON_NOT_WORSE,
     REASON_TEST_DISABLED,
     goal_probability_rows,
+    house_deviation_bps,
     house_prior_penalty,
     house_prior_sentence,
     paired_bootstrap_disclosure,
@@ -114,6 +119,7 @@ from .objective_contract import (
 from .objective_variants import (
     OBJECTIVE_GOAL_SHORTFALL,
     OBJECTIVE_MAX_DRAWDOWN,
+    OBJECTIVE_MIN_VOLATILITY,
     ObjectiveDomainError,
     primary_objective,
     refined_drawdown_check_for_winner,
@@ -143,6 +149,7 @@ from .scenario_engine import (
     SAMPLING_UNIT_PATH,
     sampling_unit_ids as scenario_sampling_unit_ids,
 )
+from .stress_scenarios import evaluate_stress_set, stress_reasoning_lines
 from .scenario_cache import (
     build_scenario_paths_cached,
     build_scenario_paths_with_weights_cached,
@@ -157,6 +164,7 @@ from .goal_reachability import (
     annotate_rows as annotate_reachability_rows,
     goal_reachability_screen,
     reachability_reasoning,
+    with_published_witness,
 )
 from .importance_sampling import (
     IS_DEFENSIVE_MIXTURE_ALPHA,
@@ -173,7 +181,9 @@ from .scenario_engine import (
     BUCKET_ORDER,
     N_BUCKETS,
     ScenarioInputs,
+    first_year_tax_share_of,
     build_scenario_paths,
+    reserve_account_tax_series_rappen,
     scenario_inputs_from_cma,
     simulate_wealth_paths,
 )
@@ -521,6 +531,9 @@ class OptimizerContext:
     base_calendar_year: int = 2026
     mandate_age_at_start: int | None = None
     is_retired: bool = False
+    # B3 (Codex H-285/H-287): Zeitanteil des Steuerabzugs im Stichtagsjahr
+    # (Restmonate; ``scenario_engine.simulate_wealth_paths``).
+    first_year_tax_months: int = 12
     # Bugfix 2026-08-07 (CEO/CFO/CIO-Audit): siehe constraints.bounds_collapse_warnings
     # -- nicht-leer, wenn eine House-Matrix-Bandbreite durch einen globalen
     # Cap/Floor stillschweigend auf einen Punkt kollabiert wurde.
@@ -594,10 +607,26 @@ class OptimizerContext:
     # Scopes entfernt sie zusammen mit den Abfluessen der Ziele ausserhalb
     # des Scopes (``priority_scope``).
     reserve_goal_release_series_rappen: tuple[tuple[str, tuple[int, ...]], ...] = ()
+    # A-11 (H-284): Stand des externen Reservekontos je Vermoegensspalte
+    # (``ReserveFundingLedgerV1.balance_series``). Vermoegensziele werden auf
+    # Scope-Pfad + Reservekonto des Scopes bewertet (``priority_scope``), wie
+    # im Bericht. Leer = kein Reservekonto (Bewertung auf dem Pfad allein).
+    reserve_balance_series_rappen: tuple[int, ...] = ()
     # DYNAMIC-RETIREMENT-PHASE-001: Ruhestandsstatus je Simulationsjahr
     # (services.retirement_phase). None = statisches ``is_retired`` fuer alle
     # Jahre (Vor-Verhalten; kein Pensionierungsjahr bekannt).
     is_retired_series: tuple[bool, ...] | None = None
+    # H-306 rest2: Stresspfade in der Referenzwaehrung des Mandats
+    # (stress_scenarios.StressScenarioSet; der Aufrufer mit Kursen setzt sie).
+    # None = keine Kursbasis -> Stress-Auswertung nicht ausgewiesen. Kein
+    # Einfluss auf Optimierung, Wuerfel oder Vertrag (reine Nachauswertung).
+    stress_scenario_set: object | None = None
+    # R-00c (H-307 Q2): jaehrlicher Kostensatz des Mandats als Anteil
+    # (Gebuehrenvereinbarung, core.fee_agreement.forecast_cost_basis). Abgezogen in
+    # ``_portfolio_return_factors`` (f - c) -- dieselben Nettofaktoren fuer
+    # Vermoegenspfade, Scope-Replays und annualisierte Rendite. Bewusst NICHT
+    # im Inhalts-Seed: gleiche Wuerfel brutto/netto (gepaarter Vergleich).
+    annual_cost_rate: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -690,10 +719,22 @@ def _simulate_context_wealth(
         base_calendar_year=context.base_calendar_year,
         mandate_age_at_start=context.mandate_age_at_start,
         is_retired=context.is_retired,
+        first_year_tax_months=context.first_year_tax_months,
         is_retired_series=context.is_retired_series,
         # Explizite Replays (inkl. Reserve-Freigaben) statt festgehaltenem Kontext.
         retain_scope_context=False,
+        annual_cost_rate=context.annual_cost_rate,  # R-00c (nur ohne Faktoren)
     )
+
+
+def _validated_cost_rate(value) -> float:
+    """R-00c: Kostensatz 0..1 (Anteil), endlich; sonst Eingabefehler."""
+    if isinstance(value, bool) or not isinstance(value, Real):
+        raise OptimizerInputError("annual_cost_rate must be a real number.")
+    rate = float(value)
+    if not (0.0 <= rate <= 1.0):
+        raise OptimizerInputError("annual_cost_rate must stay within 0..1.")
+    return rate
 
 
 def _context_scope_wealth(
@@ -753,6 +794,8 @@ def _context_replay_inputs(
 ) -> ScopeReplayInputs:
     """Eingefrorener Simulationskontext einer Allokation (wie ``_simulate_context_wealth``)."""
     cashflow_tuple, joint_tuple = _context_plan_tuples(context)
+    if portfolio_factors is None and context.annual_cost_rate:
+        portfolio_factors = _portfolio_return_factors(context, w)  # R-00c: netto
     return ScopeReplayInputs(
         initial_wealth_rappen=context.advisory_wealth_rappen,
         weights=np.asarray(w, dtype=np.float64),
@@ -765,9 +808,11 @@ def _context_replay_inputs(
         base_calendar_year=context.base_calendar_year,
         mandate_age_at_start=context.mandate_age_at_start,
         is_retired=context.is_retired,
+        first_year_tax_months=context.first_year_tax_months,
         is_retired_series=context.is_retired_series,
         portfolio_factors=portfolio_factors,
         goal_reserve_release_series_rappen=context.reserve_goal_release_series_rappen,
+        reserve_balance_series_rappen=context.reserve_balance_series_rappen,
     )
 
 
@@ -805,9 +850,15 @@ def _portfolio_return_factors(
     hat (ein Kanal rechnet etwas anderes als der andere, ohne dass es
     auffaellt).
     """
-    return np.einsum(
+    factors = np.einsum(
         "phb,b->ph", context.return_paths, np.asarray(w, dtype=np.float64)
     )
+    # R-00c (H-307 Q2): Mandatskosten als jaehrlicher Abzug vom Jahresfaktor.
+    # Ohne Kostensatz bitidentisch (kein zusaetzlicher Rechenschritt).
+    if context.annual_cost_rate:
+        np.subtract(factors, context.annual_cost_rate, out=factors)
+        np.maximum(factors, 0.0, out=factors)
+    return factors
 
 
 def _annualized_twr_bps_per_path(
@@ -877,6 +928,7 @@ def build_optimizer_context(
     base_calendar_year: int = 2026,
     mandate_age_at_start: int | None = None,
     is_retired: bool = False,
+    first_year_tax_months: int = 12,
     # DYNAMIC-RETIREMENT-PHASE-001: Pensionierungs-Kalenderjahr; daraus wird
     # mit ``base_calendar_year`` die Jahresserie ``is_retired_series``.
     retirement_calendar_year: int | None = None,
@@ -892,6 +944,9 @@ def build_optimizer_context(
     # GOAL-ATTRIBUTION-CASHFLOW-INVERSION-001: Reserve-Freigaben je Ziel
     # (bereits in ``cashflow_series_rappen`` enthalten).
     reserve_goal_release_series_rappen=None,
+    # A-11: Stand des Reservekontos je Vermoegensspalte (Vermoegensziele).
+    reserve_balance_series_rappen=None,
+    annual_cost_rate: float = 0.0,  # R-00c: Kostensatz des Mandats (Anteil)
 ) -> OptimizerContext:
     """Baut den Solver-Context (Scenarios, Liabilities, Bounds, Constraints).
 
@@ -1179,13 +1234,26 @@ def build_optimizer_context(
             )
             death_indices = np.full(int(n_paths), fixed_index, dtype=np.int32)
 
+    # A-4/A-11 (Auflage Abnahme 15.12.): Steuerbasis wie der Bericht -- die
+    # Vermoegenssteuer auf das Reservekonto (liegt neben ``A - E``) geht als
+    # Abfluss zulasten des investierten Pfads. Ohne Reservekonto oder ohne
+    # Steuerregime bleibt die Serie unveraendert.
+    context_cashflows = list(cashflow_series_rappen)
+    if tax_regime is not None and any(reserve_balance_series_rappen or ()):
+        reserve_tax = reserve_account_tax_series_rappen(
+            reserve_balance_series_rappen, horizon_years=len(context_cashflows),
+            tax_regime=tax_regime, base_calendar_year=int(base_calendar_year),
+            mandate_age_at_start=mandate_age_at_start, is_retired=bool(is_retired),
+            is_retired_series=is_retired_series,
+        )
+        context_cashflows = [int(value) - tax for value, tax in zip(context_cashflows, reserve_tax)]
     context = OptimizerContext(
         cma_id=cma_id_for_cache,
         seed=int(seed),
         horizon_years=int(horizon_years),
         n_paths=int(n_paths),
         advisory_wealth_rappen=int(advisory_wealth_rappen or 0),
-        cashflow_series_rappen=list(cashflow_series_rappen),
+        cashflow_series_rappen=context_cashflows,
         return_paths=return_paths,
         liabilities=list(liabilities),
         aggregated_liability_path=aggregated_liability,
@@ -1213,6 +1281,7 @@ def build_optimizer_context(
         base_calendar_year=int(base_calendar_year),
         mandate_age_at_start=mandate_age_at_start,
         is_retired=bool(is_retired),
+        first_year_tax_months=int(round(first_year_tax_share_of(first_year_tax_months) * 12)),
         is_retired_series=is_retired_series,
         bounds_collapse_warnings=tuple(collapse_warnings),
         preferred_target_bps=validated_preferred_target_bps,
@@ -1235,6 +1304,10 @@ def build_optimizer_context(
         reserve_goal_release_series_rappen=release_mapping(
             reserve_goal_release_series_rappen
         ),
+        reserve_balance_series_rappen=tuple(
+            int(v) for v in (reserve_balance_series_rappen or ())
+        ),
+        annual_cost_rate=_validated_cost_rate(annual_cost_rate),
     )
     # GOAL-REACHABILITY-SCREEN-001: einmal je Context, nur Offenlegung auf
     # einem eigenen Screening-Wuerfel (GOAL-SCREEN-HOLDOUT-LEAKAGE-001) und
@@ -1640,7 +1713,30 @@ OPTIMIZER_SEED_SCHEME = "content_seed_v2"
 # Bewertungsstichtags statt im Eroeffnungsjahr des Mandats (eine Uhr mit der
 # Cashflow-/Zielachse, ADR-2). Rechenwirksam nur fuer Mandate aus Vorjahren mit
 # Steuerbasis, Pensionierungsjahr oder Mortalitaets-Simulation.
-OPTIMIZER_ENGINE_VERSION = "saa_resampled_v18"
+#
+# v19 (2026-12-19, A-11, Codex-Entscheid H-287): ein Vermoegensziel liest im
+# Solver den Scope-Pfad PLUS das Reservekonto des eigenen Scopes (wie der
+# Bericht; Scope-Vertrag ``direct_crn_replay_per_rank_v2``), die
+# Vermoegenssteuer auf das Reservekonto belastet den Solver-Pfad, im
+# Stichtagsjahr traegt der dynamische Steuerabzug den Restjahres-Anteil (B3),
+# und der Screen beruecksichtigt die publizierte Allokation als Zeugen.
+# Bewertungsvertrag und Engine-ID bestimmen referenzierte Semantik, Zertifikat
+# und reproduzierbare Modelle: gespeicherte Entscheide bleiben unter v18
+# lesbar und werden unveraendert replayt (Nachweis aus gespeicherten Feldern);
+# eine Neuberechnung traegt v19 und einen neuen fachlichen Hash.
+OPTIMIZER_ENGINE_VERSION = "saa_resampled_v19"
+
+# AUDIT-2026-11 D3 + Pruefrunde #859 H-859-8: Schema des Ziel-Fingerabdrucks.
+# v2 kanonisiert den Haertegrad ("Primaer", "primary", None und unbekannte
+# Werte -> "Primär", wie goal_liabilities._hardness_key ihn fachlich liest).
+# Rechnung unveraendert; eine Neuberechnung von Altdaten mit abweichender
+# Schreibweise zieht damit einen anderen Wuerfel. Die Marke steht in der
+# Resampling-Evidenz und in der Modellbasis (allocation_context_hash) und
+# trennt solche Laeufe von frueheren. Bewusst NICHT im Seed: die
+# gespeicherten Schreibweisen ("Hart"/"Primär"/"Opportunistisch") behalten so
+# ihren Wuerfel -- ein Versionssprung haette jeden Lauf neu gewuerfelt
+# (gemessen: Golden Score 7/9 und ein Risikomass-Variantentest verschoben).
+GOAL_FINGERPRINT_SCHEME = "goal_economic_fingerprint_v2_hardness_canonical"
 
 # Wirtschaftliche Goal-Felder. Bewusst NICHT enthalten: id, mandate_id,
 # client_id, label, notes, linked_position_id (eine ID), Zeitstempel und
@@ -1692,6 +1788,39 @@ def _seed_goal_date(value, valuation_year: int):
     return f"Y{parsed.year - int(valuation_year):+d}-{parsed.month:02d}-{parsed.day:02d}"
 
 
+# AUDIT-2026-11 D3: fachlich gleiche Schreibweisen des Haertegrads ("Primär",
+# "Primaer", "primary", ...) zogen verschiedene Wuerfel. Kanonisiert wird auf
+# die gespeicherte Form (Modell-/Schema-Default und Frontend schreiben
+# "Hart"/"Primär"/"Opportunistisch").
+# H-859-8: None und unbekannte Werte liest goal_liabilities._hardness_key
+# fachlich als "primaer"; sie werden daher ebenfalls auf "Primär"
+# kanonisiert (Marke GOAL_FINGERPRINT_SCHEME, siehe dort).
+_CANONICAL_HARDNESS_LABEL = {
+    "hart": "Hart",
+    "primaer": "Primär",
+    "opportunistisch": "Opportunistisch",
+}
+
+
+def _seed_hardness(value):
+    raw = str(value).strip().lower() if isinstance(value, str) else ""
+    return _CANONICAL_HARDNESS_LABEL[_HARDNESS_LABELS_TO_KEY.get(raw, "primaer")]
+
+
+# RC-CH-1-F1 (N-903-02): goal_type/goal_family/goal_scope gingen roh in den
+# Fingerabdruck. Seit die API Legacy-Schreibweisen ("Vermoegensziel",
+# "Vermoegen", "Gesamtvermoegen") auf den DB-Wert kanonisiert, haette eine
+# reine Umschreibung ohne wirtschaftliche Aenderung einen neuen Wuerfel
+# gezogen. Kanonisiert wird -- wie beim Haertegrad -- auf die gespeicherte
+# DB-Form; gespeicherte Werte (CHECK-Werte) behalten ihren Seed bitgleich,
+# unbekannte Werte bleiben roh.
+_SEED_VOCABULARY_FIELDS = {
+    "goal_family": canonical_goal_family,
+    "goal_type": canonical_goal_type,
+    "goal_scope": canonical_goal_scope,
+}
+
+
 def _seed_scalar(value):
     if value is None or isinstance(value, (bool, int, str)):
         return value
@@ -1723,6 +1852,10 @@ def goal_economic_fingerprint(
             name: (
                 _seed_goal_date(value, year)
                 if name in _GOAL_DATE_FIELDS
+                else _seed_hardness(value)
+                if name == "hardness"
+                else _seed_scalar(_SEED_VOCABULARY_FIELDS[name](value))
+                if name in _SEED_VOCABULARY_FIELDS
                 else _seed_scalar(value)
             )
             for name, value in raw.items()
@@ -1846,11 +1979,7 @@ def _minimum_risk_allocation(
     if remaining <= 1e-12:
         return _normalize_to_bounds(weights, bounds)
 
-    rf_map = (
-        DEFAULT_BUCKET_RISKY_FRACTION
-        if risky_fraction_per_bucket is None
-        else risky_fraction_per_bucket
-    )
+    rf_map = require_risky_fraction_per_bucket(risky_fraction_per_bucket)
     bucket_order = sorted(
         range(len(bounds)),
         key=lambda i: (
@@ -1902,6 +2031,263 @@ def _covariance_bps_from_scenario_inputs(
         return None
 
 
+# ============================================================================
+# H301-03 (Codex H-301): Minimum-Varianz-Startkandidat mit Guete-Pruefung
+# ============================================================================
+# Der Solver startet seine Multi-Start-Suche unter anderem von einem
+# Minimum-Varianz-Punkt innerhalb der Bucket-Bands (PAR-5, siehe
+# ``solver._markowitz_min_variance_candidate``)::
+#
+#     minimiere   w' Cov w
+#     unter       sum(w) == 1,  lo <= w <= hi
+#                 w' mu >= target_return          (Rendite-Untergrenze)
+#
+# Befund H301-03: Bei gleichen erwarteten Renditen ist ``w' mu == mu_0 *
+# sum(w)`` - die Rendite-Untergrenze ist dann dieselbe Hyperebene wie die
+# Budget-Gleichung. SLSQP blieb an dieser entarteten (linear abhaengigen)
+# Nebenbedingung haengen und lieferte 96,5781 % statt des Optimums 79,9599 %,
+# ohne dass der Status das verriet.
+#
+# Regeln:
+#
+# 1. Eine Rendite-Untergrenze, die auf dem zulaessigen Polytop (Bands +
+#    Budget) nie binden kann, wird nicht an den Solver uebergeben. Das ist
+#    exakt pruefbar: das Renditeminimum ueber das Polytop ist ein greedy
+#    loesbares lineares Programm (Untergrenzen setzen, Rest in aufsteigender
+#    Rendite fuellen). Der Fall gleicher Renditen ist ein Spezialfall.
+# 2. Vor der Verwendung wird das SLSQP-Ergebnis geprueft: Solverstatus,
+#    Zulaessigkeit (Budget, Bands, ggf. Renditeuntergrenze) und Zielfunktions-
+#    guete. Die Guete ist die Frank-Wolfe-Dualitaetsluecke
+#    ``g'(w - s)`` mit ``g = 2 Cov w`` und ``s = argmin g's`` ueber dem
+#    zulaessigen Polytop (lineares Programm, HiGHS). Fuer ein konvexes
+#    Problem ist sie eine obere Schranke fuer ``f(w) - f*`` - unabhaengig
+#    von SLSQP und ohne das Optimum zu kennen.
+# 3. Verfehlt ein Ergebnis eine Pruefung, wird der Kandidat verworfen
+#    (Fallback: die uebrigen Multi-Start-Kandidaten) und das mit Status,
+#    Luecke und Allokation protokolliert - nie stillschweigend.
+# (Im Solver-Modul statt eines eigenen Moduls: kein zusaetzlicher Fan-out,
+# Architektur-Ratsche services.optimizer.solver.)
+
+_min_variance_logger = logging.getLogger(__name__)
+
+# Zulaessigkeit: dieselbe Groessenordnung wie solver._is_within_bounds.
+MV_FEASIBILITY_TOL = 1e-6
+# Zielfunktionsguete: zulaessige relative Dualitaetsluecke. 1e-4 der
+# Portfolio-Varianz entspricht bei 10 % Volatilitaet hoechstens 0,0005
+# Prozentpunkten Volatilitaet (die Luecke ist eine obere Schranke, die
+# echte Abweichung ist kleiner) - weit unter jeder Ausweisgenauigkeit; der
+# Befund H301-03 lag bei einer relativen Luecke von 1,7.
+MV_RELATIVE_GAP_TOL = 1e-4
+
+MV_STATUS_ACCEPTED = "accepted"
+MV_STATUS_SOLVER_FAILED = "rejected_solver_status"
+MV_STATUS_INFEASIBLE = "rejected_infeasible"
+MV_STATUS_SUBOPTIMAL = "rejected_optimality_gap"
+MV_STATUS_ERROR = "rejected_error"
+
+MV_RETURN_FLOOR_ACTIVE = "active"
+MV_RETURN_FLOOR_INACTIVE = "inactive"
+MV_RETURN_FLOOR_REDUNDANT = "redundant_dropped"
+
+
+@dataclass(frozen=True)
+class MinVarianceOutcome:
+    """Entscheid ueber den Minimum-Varianz-Startkandidaten (fuer Protokoll/Test).
+
+    ``variance``, ``optimality_gap`` und ``gap_tolerance`` sind in Einheiten
+    der groessten Einzelvarianz angegeben (skaliertes Problem).
+    """
+
+    candidate: np.ndarray | None
+    status: str
+    return_floor: str
+    solver_success: bool
+    solver_message: str
+    variance: float | None
+    optimality_gap: float | None
+    gap_tolerance: float | None
+
+
+def minimum_return_on_polytope(bounds: list[tuple[float, float]], mu: np.ndarray) -> float | None:
+    """Exaktes min ``w' mu`` unter ``lo <= w <= hi``, ``sum(w) == 1`` (greedy).
+
+    None, wenn das Polytop leer ist (Untergrenzen > 1 oder Obergrenzen < 1).
+    """
+    lo = np.array([b[0] for b in bounds], dtype=np.float64)
+    hi = np.array([b[1] for b in bounds], dtype=np.float64)
+    if lo.sum() > 1.0 + MV_FEASIBILITY_TOL or hi.sum() < 1.0 - MV_FEASIBILITY_TOL:
+        return None
+    weights = lo.copy()
+    remaining = 1.0 - float(lo.sum())
+    for i in sorted(range(len(bounds)), key=lambda k: (float(mu[k]), k)):
+        if remaining <= 0.0:
+            break
+        add = min(float(hi[i] - lo[i]), remaining)
+        weights[i] += add
+        remaining -= add
+    return float(weights @ mu)
+
+
+def _mv_return_tolerance(target_return: float) -> float:
+    return 1e-9 * max(1.0, abs(target_return))
+
+
+def frank_wolfe_gap(
+    w: np.ndarray,
+    cov: np.ndarray,
+    bounds: list[tuple[float, float]],
+    mu: np.ndarray,
+    target_return: float | None,
+) -> float | None:
+    """Obere Schranke fuer ``f(w) - f*`` (f = w'Cov w) ueber dem Polytop.
+
+    ``target_return`` None: ohne Renditeuntergrenze. None als Ergebnis, wenn
+    das lineare Programm keine Loesung liefert.
+    """
+    grad = 2.0 * (cov @ w)
+    n = len(bounds)
+    a_ub = None
+    b_ub = None
+    if target_return is not None:
+        a_ub = -mu.reshape(1, n)
+        b_ub = np.array([-target_return])
+    result = linprog(
+        grad,
+        A_ub=a_ub,
+        b_ub=b_ub,
+        A_eq=np.ones((1, n)),
+        b_eq=np.array([1.0]),
+        bounds=bounds,
+        method="highs",
+    )
+    if result.status != 0 or result.x is None:
+        return None
+    return max(0.0, float(grad @ w - grad @ result.x))
+
+
+def solve_min_variance_candidate(
+    bounds: list[tuple[float, float]],
+    mu: np.ndarray,
+    cov: np.ndarray,
+    x0: np.ndarray,
+    target_return: float,
+    normalize: Callable[[np.ndarray, list[tuple[float, float]]], np.ndarray],
+) -> MinVarianceOutcome:
+    """Loest das Minimum-Varianz-QP und prueft das Ergebnis vor der Verwendung.
+
+    Gerechnet wird auf skalierten Groessen (Kovarianz durch die groesste
+    Varianz, Renditen durch die groesste absolute Rendite); das Optimum ist
+    skaleninvariant. In bps^2-Einheiten (Varianzen ~1e6) brach SLSQP sonst
+    ohne einen Schritt am Startpunkt mit Status "erfolgreich" ab.
+    """
+    cov_scale = float(np.abs(np.diag(cov)).max()) if cov.size else 0.0
+    mu_scale = float(np.abs(mu).max()) if mu.size else 0.0
+    cov = cov / (cov_scale if cov_scale > 0 else 1.0)
+    mu = mu / (mu_scale if mu_scale > 0 else 1.0)
+    target_return = target_return / (mu_scale if mu_scale > 0 else 1.0)
+    min_return = minimum_return_on_polytope(bounds, mu)
+    tol_return = _mv_return_tolerance(target_return)
+    floor_redundant = min_return is not None and min_return >= target_return - tol_return
+
+    def _variance(w: np.ndarray) -> float:
+        return float(w @ cov @ w)
+
+    def _variance_grad(w: np.ndarray) -> np.ndarray:
+        return 2.0 * (cov @ w)
+
+    cons: list[dict] = [
+        {
+            "type": "eq",
+            "fun": lambda w: float(np.sum(w) - 1.0),
+            "jac": lambda w: np.ones_like(w),
+        },
+    ]
+    if not floor_redundant:
+        cons.append(
+            {
+                "type": "ineq",
+                "fun": lambda w: float(w @ mu - target_return),
+                "jac": lambda w: mu,
+            }
+        )
+    result = minimize(
+        _variance,
+        x0=x0,
+        jac=_variance_grad,
+        method="SLSQP",
+        bounds=bounds,
+        constraints=cons,
+        options={"maxiter": 200, "ftol": 1e-12, "disp": False},
+    )
+    success = bool(getattr(result, "success", False))
+    message = str(getattr(result, "message", ""))
+    raw_x = getattr(result, "x", None)
+    floor_state = MV_RETURN_FLOOR_REDUNDANT if floor_redundant else MV_RETURN_FLOOR_INACTIVE
+
+    def _outcome(candidate, status, variance=None, gap=None, gap_tol=None) -> MinVarianceOutcome:
+        return MinVarianceOutcome(candidate, status, floor_state, success, message, variance, gap, gap_tol)
+
+    if raw_x is None:
+        return _outcome(None, MV_STATUS_SOLVER_FAILED)
+    w = np.asarray(raw_x, dtype=np.float64)
+    if w.shape != (len(bounds),) or not np.all(np.isfinite(w)):
+        return _outcome(None, MV_STATUS_SOLVER_FAILED)
+    if not floor_redundant and float(w @ mu) <= target_return + tol_return:
+        floor_state = MV_RETURN_FLOOR_ACTIVE
+    if not success:
+        return _outcome(None, MV_STATUS_SOLVER_FAILED, _variance(w))
+
+    lo = np.array([b[0] for b in bounds], dtype=np.float64)
+    hi = np.array([b[1] for b in bounds], dtype=np.float64)
+    feasible = (
+        abs(float(w.sum()) - 1.0) <= MV_FEASIBILITY_TOL
+        and bool(np.all(w >= lo - MV_FEASIBILITY_TOL))
+        and bool(np.all(w <= hi + MV_FEASIBILITY_TOL))
+        and (floor_redundant or float(w @ mu) >= target_return - max(tol_return, MV_FEASIBILITY_TOL))
+    )
+    variance = _variance(w)
+    if not feasible:
+        return _outcome(None, MV_STATUS_INFEASIBLE, variance)
+
+    gap = frank_wolfe_gap(w, cov, bounds, mu, None if floor_redundant else target_return)
+    gap_tol = MV_RELATIVE_GAP_TOL * max(variance, 1e-12)
+    if gap is None or gap > gap_tol:
+        return _outcome(None, MV_STATUS_SUBOPTIMAL, variance, gap, gap_tol)
+    candidate = normalize(np.clip(w, 0.0, 1.0), bounds)
+    return _outcome(candidate, MV_STATUS_ACCEPTED, variance, gap, gap_tol)
+
+
+def log_min_variance_outcome(outcome: MinVarianceOutcome) -> None:
+    """Protokolliert Entscheid, Renditeuntergrenze und Endallokation des Kandidaten."""
+    allocation = None if outcome.candidate is None else [round(float(x), 6) for x in outcome.candidate]
+    level = logging.INFO if outcome.status == MV_STATUS_ACCEPTED else logging.WARNING
+    _min_variance_logger.log(
+        level,
+        "Minimum-Varianz-Startkandidat: status=%s return_floor=%s solver_success=%s "
+        "solver_message=%r variance=%s optimality_gap=%s gap_tolerance=%s allocation=%s%s",
+        outcome.status,
+        outcome.return_floor,
+        outcome.solver_success,
+        outcome.solver_message,
+        outcome.variance,
+        outcome.optimality_gap,
+        outcome.gap_tolerance,
+        allocation,
+        "" if outcome.status == MV_STATUS_ACCEPTED else " (Kandidat verworfen; die uebrigen Startkandidaten bleiben)",
+    )
+
+
+def log_min_variance_error(exc: BaseException) -> None:
+    """Protokolliert einen Abbruch der Kandidatenrechnung (Kandidat entfaellt)."""
+    _min_variance_logger.warning(
+        "Minimum-Varianz-Startkandidat: status=%s error=%s: %s "
+        "(Kandidat verworfen; die uebrigen Startkandidaten bleiben)",
+        MV_STATUS_ERROR,
+        type(exc).__name__,
+        exc,
+    )
+
+
 def _markowitz_min_variance_candidate(
     bounds: list[tuple[float, float]],
     mu_bps: np.ndarray | None,
@@ -1946,42 +2332,13 @@ def _markowitz_min_variance_candidate(
         mid = np.array([(lo + hi) / 2.0 for lo, hi in bounds], dtype=np.float64)
         x0 = _normalize_to_bounds(mid, bounds)
         target_return = float(x0 @ mu)
-
-        def _variance(w: np.ndarray) -> float:
-            return float(w @ cov @ w)
-
-        def _variance_grad(w: np.ndarray) -> np.ndarray:
-            return 2.0 * (cov @ w)
-
-        cons = [
-            {
-                "type": "eq",
-                "fun": lambda w: float(np.sum(w) - 1.0),
-                "jac": lambda w: np.ones_like(w),
-            },
-            {
-                "type": "ineq",
-                "fun": lambda w: float(w @ mu - target_return),
-                "jac": lambda w: mu,
-            },
-        ]
-        result = minimize(
-            _variance,
-            x0=x0,
-            jac=_variance_grad,
-            method="SLSQP",
-            bounds=bounds,
-            constraints=cons,
-            options={"maxiter": 100, "ftol": 1e-9, "disp": False},
-        )
-        raw_x = getattr(result, "x", None)
-        if raw_x is None:
-            return None
-        candidate = np.asarray(raw_x, dtype=np.float64)
-        if candidate.shape != (n,) or not np.all(np.isfinite(candidate)):
-            return None
-        return _normalize_to_bounds(np.clip(candidate, 0.0, 1.0), bounds)
-    except Exception:  # noqa: BLE001 - defensive, darf Solver nie crashen
+        # H301-03 (Codex H-301): redundante Renditeuntergrenze weglassen,
+        # Status/Zulaessigkeit/Dualitaetsluecke pruefen, Entscheid protokollieren.
+        outcome = solve_min_variance_candidate(bounds, mu, cov, x0, target_return, _normalize_to_bounds)
+        log_min_variance_outcome(outcome)
+        return outcome.candidate
+    except Exception as exc:  # noqa: BLE001 - defensive, darf Solver nie crashen
+        log_min_variance_error(exc)
         return None
 
 
@@ -2226,11 +2583,7 @@ def _candidate_risky_fraction(
     risky_fraction_per_bucket: dict[str, float] | None,
 ) -> float:
     """Compute realized risky fraction for robustified candidate tie-breaks."""
-    rf_map = (
-        DEFAULT_BUCKET_RISKY_FRACTION
-        if risky_fraction_per_bucket is None
-        else risky_fraction_per_bucket
-    )
+    rf_map = require_risky_fraction_per_bucket(risky_fraction_per_bucket)
     risky_vector = np.array(
         [float(rf_map.get(bucket, 0.0)) for bucket in BUCKET_ORDER],
         dtype=np.float64,
@@ -2327,6 +2680,7 @@ def run_solver(
     base_calendar_year: int = 2026,
     mandate_age_at_start: int | None = None,
     is_retired: bool = False,
+    first_year_tax_months: int = 12,
     retirement_calendar_year: int | None = None,
     # Sprint B1 (2026-06-07): Sub-Allocation-Aware Bucket-Returns
     sub_allocations: list[dict] | None = None,
@@ -2361,6 +2715,8 @@ def run_solver(
     resampling: ResamplingConfig | None = None,
     # GOAL-ATTRIBUTION-CASHFLOW-INVERSION-001: an build_optimizer_context.
     reserve_goal_release_series_rappen=None,
+    reserve_balance_series_rappen=None,  # A-11, an build_optimizer_context
+    annual_cost_rate: float = 0.0,  # R-00c, an build_optimizer_context
 ) -> OptimizerResult:
     """Mulvey-Light SLSQP Optimizer mit Resampled Efficiency.
 
@@ -2404,6 +2760,7 @@ def run_solver(
             base_calendar_year=base_calendar_year,
             mandate_age_at_start=mandate_age_at_start,
             is_retired=is_retired,
+            first_year_tax_months=first_year_tax_months,
             retirement_calendar_year=retirement_calendar_year,
             # Sprint B1 (2026-06-07): Sub-Allocation
             sub_allocations=sub_allocations,
@@ -2412,6 +2769,8 @@ def run_solver(
             preference_penalty_lambda=preference_penalty_lambda,
             objective_contract=objective_contract,
             reserve_goal_release_series_rappen=reserve_goal_release_series_rappen,
+            reserve_balance_series_rappen=reserve_balance_series_rappen,
+            annual_cost_rate=annual_cost_rate,
         )
     elif not isinstance(context, OptimizerContext):
         raise OptimizerInputError(
@@ -2420,7 +2779,40 @@ def run_solver(
     config = DEFAULT_RESAMPLING if resampling is None else resampling
     if not isinstance(config, ResamplingConfig):
         raise OptimizerInputError("resampling must be a ResamplingConfig instance.")
+    cashflow_series_rappen = list(cashflow_series_rappen)
+    # Der Einzelwuerfel-Pfad testet nicht gegen die Hausmatrix (kein Anker).
+    anchor_bps = (
+        _resolve_house_anchor_bps(house_anchor_bps, house_matrix_row)
+        if config.enabled else None
+    )
+    solve = dict(
+        config=config, house_anchor_bps=anchor_bps, max_iter=max_iter, ftol=ftol,
+        advisory_wealth_rappen=advisory_wealth_rappen,
+        cashflow_series_rappen=cashflow_series_rappen,
+    )
+    # VARIANT-NEVER-WORSE-THAN-DEFAULT-001 (H-310): eine Risikovariante
+    # rechnet zuerst den Default-Punkt auf demselben Context (gleiche
+    # Szenarien, gleicher Seed) und uebernimmt ihn, wenn sie ihr eigenes Mass
+    # nicht verbessert (``_variant_default_guard``).
+    guard = None
+    if objective_contract_of(context).objective_mode in VARIANT_DEFAULT_GUARD_MODES:
+        default_result = _solve_on_context(_default_mode_context(context), **solve)
+        guard = {"default_weights_bps": dict(default_result.weights_bps)}
+    return _solve_on_context(context, guard=guard, **solve)
 
+
+def _solve_on_context(
+    context: OptimizerContext,
+    *,
+    config: ResamplingConfig,
+    house_anchor_bps: dict[str, int] | None,
+    max_iter: int,
+    ftol: float,
+    advisory_wealth_rappen: int,
+    cashflow_series_rappen: list[int],
+    guard: dict | None = None,
+) -> OptimizerResult:
+    """Ein Lauf auf einem fertigen Context (Einzelwuerfel oder Resampling)."""
     if not config.enabled:
         # Einzelwuerfel-Altpfad: nur noch fuer gezielte Vergleichsmessungen
         # (z.B. "vorher"-Messung im Stabilitaetsnachweis). Kein produktiver
@@ -2446,26 +2838,114 @@ def run_solver(
             )
             if certified_w is not None:
                 weights = certified_w
-        return _finalize_solver_result(
-            context,
-            selection=selection,
-            weights=weights,
-            advisory_wealth_rappen=advisory_wealth_rappen,
+        finalize = dict(
+            selection=selection, advisory_wealth_rappen=advisory_wealth_rappen,
             cashflow_series_rappen=cashflow_series_rappen,
             drawdown_certification=drawdown_certification,
         )
+        result = _finalize_solver_result(context, weights=weights, **finalize)
+        # Verglichen wird die publizierte (gerundete) Allokation.
+        guard_reasoning: list[str] = []
+        if _variant_default_guard(
+            context, guard, _trusted_weights_bps_to_array(result.weights_bps), guard_reasoning,
+        ):
+            result = _finalize_solver_result(
+                context, weights=_trusted_weights_bps_to_array(guard["default_weights_bps"]),
+                extra_reasoning=guard_reasoning, **finalize,
+            )
+        return result
 
     return _run_resampled_solver(
         context,
         config=config,
-        house_anchor_bps=_resolve_house_anchor_bps(
-            house_anchor_bps, house_matrix_row
-        ),
+        house_anchor_bps=house_anchor_bps,
         max_iter=max_iter,
         ftol=ftol,
         advisory_wealth_rappen=advisory_wealth_rappen,
         cashflow_series_rappen=cashflow_series_rappen,
+        guard=guard,
     )
+
+
+# VARIANT-NEVER-WORSE-THAN-DEFAULT-001 (H-310, CIO-Entscheid 2026-12-24):
+# Vertrag "eine Risikovariante macht ihr eigenes Mass nie schlechter als der
+# Default" per Konstruktion statt per Toleranz. Die Streckensuche unter der
+# Stufe-1-Schranke (11 Punkte) konnte gemessen +11.1 bps Drawdown gegen den
+# Default liefern. Eigenes Mass: max_drawdown = verfeinerter mittlerer
+# Drawdown auf dem finalen Holdout (Bruecken-Seed = Holdout-Seed),
+# min_volatility = analytische Portfolio-Volatilitaet sqrt(w' Sigma w) der
+# Szenario-Kovarianz. Der Default-Punkt ist das Ergebnis des Default-Modus
+# auf demselben Context (Seed und Wuerfel haengen nicht vom Modus ab).
+VARIANT_DEFAULT_GUARD_MODES = (OBJECTIVE_MIN_VOLATILITY, OBJECTIVE_MAX_DRAWDOWN)
+VARIANT_DEFAULT_GUARD_VERSION = "variant-never-worse-than-default.v1"
+_VARIANT_MEASURE_LABELS = {
+    OBJECTIVE_MIN_VOLATILITY: "der Volatilität",
+    OBJECTIVE_MAX_DRAWDOWN: "des Drawdowns",
+}
+
+
+def _default_mode_context(context: OptimizerContext) -> OptimizerContext:
+    """Derselbe Context im Default-Modus (wie build_optimizer_context ihn baut)."""
+    contract = objective_contract_of(context)
+    default_context = replace(
+        context,
+        objective_contract=replace(contract, objective_mode=OBJECTIVE_GOAL_SHORTFALL),
+        goal_reachability=None,
+    )
+    screen = goal_reachability_screen(default_context)
+    if screen is None:
+        return default_context
+    return replace(default_context, goal_reachability=screen)
+
+
+def variant_own_measure(context: OptimizerContext, mode: str, weights: np.ndarray) -> float:
+    """Eigenes Mass der Risikovariante ``mode`` an ``weights`` (kleiner = besser)."""
+    w = np.asarray(weights, dtype=np.float64)
+    if mode == OBJECTIVE_MAX_DRAWDOWN:
+        built = _build_validation_context(context)
+        if built is None:
+            return float("nan")
+        validation_context, validation_seed, _hash = built
+        return float(validated_drawdown_evaluation(
+            validation_context, w, validation_seed=validation_seed,
+        )["refined_mean_drawdown"])
+    cov = np.asarray(context.scenario_cov_bps2, dtype=np.float64) / 1e8
+    return float(np.sqrt(w @ cov @ w))
+
+
+def _variant_default_guard(
+    context: OptimizerContext,
+    guard: dict | None,
+    weights: np.ndarray,
+    reasoning: list[str],
+    payload: dict | None = None,
+) -> bool:
+    """True = Default-Punkt uebernehmen: die Variante verbessert ihr eigenes
+    Mass nicht (auch bei Gleichstand oder nicht endlichem Mass)."""
+    if guard is None:
+        return False
+    mode = objective_contract_of(context).objective_mode
+    variant_measure = variant_own_measure(context, mode, weights)
+    default_measure = variant_own_measure(
+        context, mode, _trusted_weights_bps_to_array(guard["default_weights_bps"]),
+    )
+    fallback = not (variant_measure < default_measure)
+    audit = {
+        "version": VARIANT_DEFAULT_GUARD_VERSION,
+        "objective_mode": mode,
+        "variant_measure": variant_measure,
+        "default_measure": default_measure,
+        "variant_fallback_to_default": bool(fallback),
+    }
+    if payload is not None:
+        payload["variant_default_guard"] = audit
+    if fallback:
+        reasoning.append(
+            "Risikovariante: keine Verbesserung "
+            f"{_VARIANT_MEASURE_LABELS[mode]} gegenüber der Standard-Zielfunktion "
+            "gefunden; Default-Allokation übernommen."
+        )
+    return fallback
 
 
 @dataclass
@@ -3158,9 +3638,11 @@ def _house_midpoint_fallback_result(
         "Alle Solver-Multi-Starts divergierten und GA-Fallback ebenso. "
         "Fallback auf House-Matrix-Mittelwert (siehe OWNER-DECISION OD-5)."
     ] + list(context.bounds_collapse_warnings) + list(extra_reasoning or [])
-    fallback_reasoning.extend(reachability_reasoning(context.goal_reachability))
+    # A-11 (Codex H-287): Screen inklusive publiziertem Zeugen.
+    published_screen = with_published_witness(context, context.goal_reachability, midpoint_w)
+    fallback_reasoning.extend(reachability_reasoning(published_screen))
     goal_achievability = annotate_reachability_rows(
-        goal_achievability, context.goal_reachability,
+        goal_achievability, published_screen,
     )
     if fallback_preference_deviation is not None:
         # CERT-ALLOCATION-INTENT-001 (spec Sec. 8): a Soft Preference is
@@ -3196,7 +3678,7 @@ def _house_midpoint_fallback_result(
         preference_deviation_bps=fallback_preference_deviation,
         resampling=resampling_payload,
         importance_sampling=context.importance_sampling_audit,
-        goal_reachability=context.goal_reachability,
+        goal_reachability=published_screen,
         context=context,
     )
 
@@ -3431,9 +3913,11 @@ def _finalize_solver_result(
     reasoning.extend(extra_reasoning or [])
     # Sprint P1 (2026-06-06): IS-Status im Audit-Trail
     reasoning.append(_importance_sampling_reasoning(context))
-    reasoning.extend(reachability_reasoning(context.goal_reachability))
+    # A-11 (Codex H-287): Screen inklusive publiziertem Zeugen.
+    published_screen = with_published_witness(context, context.goal_reachability, rounded_w)
+    reasoning.extend(reachability_reasoning(published_screen))
     goal_achievability = annotate_reachability_rows(
-        goal_achievability, context.goal_reachability,
+        goal_achievability, published_screen,
     )
     # OPTIMIZER-OBJECTIVE-VARIANTS-001: der Modus `max_drawdown` optimiert auf
     # dem JAHRESGITTER -- die Bruecken-Verfeinerung aus DRAWDOWN-TIME-GRID-001
@@ -3506,38 +3990,22 @@ def _finalize_solver_result(
         reasoning.append("Constraint-Verletzungen am Optimum:")
         reasoning.extend(f"  - {r}" for r in violation_reasons)
 
-    # Phase 5.2: Stress-Szenarien als Audit-Erweiterung. Berechnet die End-
-    # Wealth in 3 historischen Krisen-Pfaden, damit der Berater sehen kann
-    # wie die Allocation in 1929/2008/2020 abgeschnitten haette.
+    # Phase 5.2: Stress-Szenarien als Audit-Erweiterung (1929/2008/2020).
+    # STRESS-SEMANTICS-001: Drawdown/kumulierte Rendite flussfrei, Vermoegens-
+    # Effekt als Differenz zur No-Crisis-Baseline. H-306 rest2: nur in der
+    # Referenzwaehrung (context.stress_scenario_set, ungesichert umgerechnet);
+    # ohne Kursbasis keine Zahlen, nie Lokalwerte.
     stress_evals: dict[str, dict] | None = None
     try:
-        from .stress_scenarios import (
-            evaluate_stress_scenarios,
-            stress_results_to_dict,
-        )
-        stress_results = evaluate_stress_scenarios(
+        stress_evals = evaluate_stress_set(
+            context.stress_scenario_set,
             weights=final_w,
             initial_wealth_rappen=advisory_wealth_rappen,
             cashflow_series_rappen=list(cashflow_series_rappen),
             liability_path_rappen=aggregated_liability,
             horizon_years=horizon_years,
         )
-        stress_evals = stress_results_to_dict(stress_results)
-        # STRESS-SEMANTICS-001: Drawdown/kumulierte Rendite sind flussfreie
-        # Portfolio-Kennzahlen; der Vermoegens-Effekt wird als Differenz zur
-        # No-Crisis-Baseline (gleiche Flows, gleiches 0%-Padding) ausgewiesen,
-        # nicht als absolutes End-Vermoegen (das vom Padding dominiert ist).
-        for name, r in stress_results.items():
-            # AA-UX-FORMAT-001: Tausendertrennung gerades Apostroph (wie PDFs).
-            impact_chf = f"{r.crisis_impact_end_wealth_rappen / 100:+,.0f}".replace(",", "'")
-            reasoning.append(
-                f"Stress '{name}': Portfolio kumuliert "
-                f"{r.cumulative_return_bps / 100:+.1f}%, "
-                f"Max. Drawdown (Portfolio) {r.max_drawdown_bps / 100:.1f}%, "
-                "Krisen-Effekt auf End-Vermoegen "
-                f"{impact_chf} CHF "
-                "(vs. gleicher Verlauf ohne Krise)."
-            )
+        reasoning.extend(stress_reasoning_lines(stress_evals))
     except Exception as exc:  # noqa: BLE001
         # Stress-Eval ist nice-to-have - kein Solver-Crash deswegen
         reasoning.append(f"Stress-Auswertung fehlgeschlagen: {type(exc).__name__}")
@@ -3564,7 +4032,7 @@ def _finalize_solver_result(
         resampling=resampling_payload,
         drawdown_certification=drawdown_certification,
         importance_sampling=context.importance_sampling_audit,
-        goal_reachability=context.goal_reachability,
+        goal_reachability=published_screen,
         context=context,
     )
 
@@ -4171,6 +4639,7 @@ def _run_resampled_solver(
     ftol: float,
     advisory_wealth_rappen: int,
     cashflow_series_rappen: Iterable[int],
+    guard: dict | None = None,
 ) -> OptimizerResult:
     """Resampled Efficiency (Michaud-Bagging) mit Hausmatrix-Prior (Default)
     bzw. Signifikanztest gegen die Hausmatrix (Varianten, kein Anker).
@@ -4292,6 +4761,7 @@ def _run_resampled_solver(
         "scheme": RESAMPLING_SCHEME_VERSION,
         "seed_scheme": OPTIMIZER_SEED_SCHEME,
         "engine_version": OPTIMIZER_ENGINE_VERSION,
+        "goal_fingerprint_scheme": GOAL_FINGERPRINT_SCHEME,
         # ObjectiveContractV2 (Engine v7): alle Koeffizienten, Scopes und
         # Policy-Versionen dieses Laufs samt Hash (Audit und Modellbasis).
         "objective_contract": _contract_evidence(context),
@@ -4569,6 +5039,10 @@ def _run_resampled_solver(
             "Signifikanztest gegen die Hausmatrix nicht durchfuehrbar "
             f"({significance.get('reason')}); Optimierer-Allokation uebernommen."
         )
+    if _variant_default_guard(
+        context, guard, _trusted_weights_bps_to_array(final_bps), reasoning, payload,
+    ):
+        final_bps = dict(guard["default_weights_bps"])
     payload["final_weights_bps"] = dict(final_bps)
     payload["elapsed_ms"] = int(round((time.perf_counter() - started) * 1000))
     return _finalize_solver_result(
@@ -4656,6 +5130,15 @@ def _house_prior_disclosure(
             "decision": decision,
             "reason": reason,
             "final_bps": dict(final_bps),
+            # HOUSE-PRIOR-APPROVAL-001 (AA-4): Abweichung je Klasse, nur
+            # Offenlegung -- gegen die projizierte Hausquote (Anker des
+            # Priors) und gegen die rohe Hausmatrix-Zielquote.
+            "deviation_vs_house_bps": house_deviation_bps(
+                final_bps, anchor_projected_bps,
+            ),
+            "deviation_vs_house_raw_bps": house_deviation_bps(
+                final_bps, house_anchor_bps,
+            ),
             "tracking_error_vs_house_bps": round(
                 tracking_error_bps(final_w, house_w, cov), 4
             ),

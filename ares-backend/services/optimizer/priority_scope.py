@@ -38,6 +38,17 @@ gemeinsame Pfad und kostet keinen Replay. Ohne Steuer beginnt der Replay erst
 im ersten Jahr, in dem der Scope vom gemeinsamen Lauf abweicht (davor sind
 beide Rekursionen Operation fuer Operation identisch).
 
+**Vermoegensziele und Reservekonto (A-11, H-284).** Der Solver investiert
+``A - E``; die externe Reserve ``E`` liegt als Bargeld auf dem Reservekonto
+und bleibt bis zur Freigabe Geld des Kunden (``RESERVE_ACCOUNTING_BASIS`` =
+wirtschaftlicher Gesamtwert). Ein Vermoegensziel (``wealth_at_t``) fragt nach
+dem Vermoegen des Kunden im Zieljahr und wird deshalb auf Scope-Pfad PLUS
+Reservekonto des Scopes bewertet -- dieselbe Groesse wie im Bericht
+(``portfolio_engine_mc_simulation``: ``scope_reserve_balance``). Reservekonto
+des Scopes = Kontostand minus die noch ausstehenden Tranchen der Ziele
+AUSSERHALB des Scopes (sie stehen ihm nie zu, A-7/A-10). Ausgabenziele lesen
+weiterhin den Scope-Pfad ohne Reservekonto (quellengebundener Ledger).
+
 Ohne Replay-Kontext gibt es fuer abweichende Scopes KEINE Zahl: die
 Bewertung bricht fail-closed ab (``PriorityScopeUnavailableError``) statt aus
 einem aggregierten Pfad etwas zu erfinden.
@@ -59,7 +70,13 @@ from .goal_liabilities import GoalLiability
 from .retained_simulation_context import retained as _retained_context
 from .scenario_engine import simulate_wealth_paths
 
-PRIORITY_SCOPE_POLICY_VERSION = "direct_crn_replay_per_rank_v1"
+# v2 (A-11, Codex-Entscheid H-287): ``for_goal`` liefert einem Vermoegensziel
+# den Scope-Pfad plus das Reservekonto des eigenen Scopes; Ausgabenziele lesen
+# weiter nur freigegebene Tranchen. v1 mass Vermoegensziele auf ``A - E``.
+# Die Kennung steht im Zielfunktionsvertrag (``goal_scope_replay_policy``) und
+# in der Attribution; Nachweise mit v1 bleiben aus ihren gespeicherten Feldern
+# pruefbar (``verify_objective_contract_evidence``).
+PRIORITY_SCOPE_POLICY_VERSION = "direct_crn_replay_per_rank_v2"
 
 
 # Vorbereitete Scope-Eingaben je Plan-Signatur (Inhalt der Cashflows, des
@@ -151,10 +168,45 @@ class ScopeReplayInputs:
     base_calendar_year: int = 2026
     mandate_age_at_start: int | None = None
     is_retired: bool = False
+    first_year_tax_months: int = 12  # B3: Zeitanteil des Steuerabzugs in t = 0
     portfolio_factors: np.ndarray | None = None
     goal_reserve_release_series_rappen: tuple[tuple[str, tuple[int, ...]], ...] = ()
     # DYNAMIC-RETIREMENT-PHASE-001: derselbe Jahres-Status wie im gemeinsamen Pfad.
     is_retired_series: tuple[bool, ...] | None = None
+    # A-11: Stand des externen Reservekontos je Vermoegensspalte (0..Horizont),
+    # ``ReserveFundingLedgerV1.balance_series``. Leer = kein Reservekonto.
+    reserve_balance_series_rappen: tuple[int, ...] = ()
+
+    def scope_reserve_balance(
+        self, excluded_release_goal_ids: Iterable[str], n_cols: int,
+    ) -> np.ndarray | None:
+        """A-11: Reservekonto eines Scopes je Vermoegensspalte, oder ``None``.
+
+        Kontostand minus die ab der Spalte noch ausstehenden Freigaben der
+        Ziele ausserhalb des Scopes -- wie ``scope_reserve_balance`` im
+        Bericht. Mit Todesmaske friert der Stand je Pfad im Todesjahr ein
+        (danach fliesst keine Freigabe mehr in den Pfad): Ergebnis dann
+        ``(Pfade, Spalten)``, sonst ``(Spalten,)``.
+        """
+        if not any(self.reserve_balance_series_rappen):
+            return None
+        n_cols = int(n_cols)
+        series = [int(v) for v in self.reserve_balance_series_rappen[:n_cols]]
+        series += [series[-1]] * (n_cols - len(series))
+        balance = np.asarray(series, dtype=np.float64)
+        excluded = {str(goal_id) for goal_id in excluded_release_goal_ids}
+        withheld = np.zeros(n_cols, dtype=np.float64)
+        for goal_id, release in self.goal_reserve_release_series_rappen:
+            if str(goal_id) in excluded:
+                for index, released in enumerate(release[:n_cols]):
+                    withheld[index] += int(released)
+        # Spalte c: Freigaben der Jahre t >= c stehen noch aus.
+        balance = balance - np.cumsum(withheld[::-1])[::-1]
+        if self.death_year_index_per_path is None:
+            return balance
+        death = np.asarray(self.death_year_index_per_path, dtype=np.int64)
+        columns = np.minimum(np.arange(n_cols)[None, :], np.clip(death, 0, n_cols - 1)[:, None])
+        return balance[columns]
 
     def _scope_cashflow(self, excluded_release_goal_ids: Iterable[str]) -> list[int]:
         horizon = int(np.asarray(self.return_paths).shape[1])
@@ -355,6 +407,7 @@ class ScopeReplayInputs:
             base_calendar_year=self.base_calendar_year,
             mandate_age_at_start=self.mandate_age_at_start,
             is_retired=self.is_retired,
+            first_year_tax_months=self.first_year_tax_months,
             is_retired_series=self.is_retired_series,
             death_year_index_per_path=self.death_year_index_per_path,
             portfolio_factors=self.portfolio_factors,
@@ -385,6 +438,7 @@ def retained_replay_inputs(wealth_paths: np.ndarray) -> ScopeReplayInputs | None
         base_calendar_year=context["base_calendar_year"],
         mandate_age_at_start=context["mandate_age_at_start"],
         is_retired=context["is_retired"],
+        first_year_tax_months=context["first_year_tax_months"],
         portfolio_factors=context["portfolio_factors"],
         is_retired_series=context["is_retired_series"],
     )
@@ -406,6 +460,8 @@ class PriorityScopeWealth:
     _cache: dict = field(default_factory=dict, repr=False)
     _keys: dict = field(default_factory=dict, repr=False)
     _checked: set = field(default_factory=set, repr=False)
+    # A-11: Scope-Pfad + Reservekonto je Scope-Schluessel (Vermoegensziele).
+    _economic: dict = field(default_factory=dict, repr=False)
     # True, solange ein aus ``simulate_wealth_paths`` festgehaltener Kontext
     # noch nicht gegen ``joint`` geprueft wurde (Pruefung lazy, beim ersten
     # abweichenden Scope).
@@ -502,7 +558,49 @@ class PriorityScopeWealth:
         self._checked.add(id(goal))
 
     def for_goal(self, goal: GoalLiability) -> np.ndarray:
-        """Der fuer ``goal`` massgebliche Vermoegenspfad."""
+        """Der fuer ``goal`` massgebliche Vermoegenspfad.
+
+        A-11: ein Vermoegensziel liest den Scope-Pfad plus das Reservekonto
+        des Scopes (wirtschaftlicher Gesamtwert, wie der Bericht); alle
+        anderen Zielarten den Scope-Pfad allein.
+        """
+        if goal.target_kind != "wealth_at_t":
+            return self.funding_paths(goal)
+        return self._with_reserve_account(self._scope_key(goal), goal)
+
+    def plan_paths(self, goal: GoalLiability) -> np.ndarray:
+        """Gemeinsamer Pfad fuer die Plan-Solvenz (alle Ziele, alle Freigaben).
+
+        A-11: fuer ein Vermoegensziel inklusive des ganzen Reservekontos (im
+        Plan-Scope liegt kein Ziel ausserhalb), sonst der gemeinsame Pfad.
+        """
+        if goal.target_kind != "wealth_at_t":
+            return self.joint
+        return self._with_reserve_account(None, None)
+
+    def _with_reserve_account(self, key, goal: GoalLiability | None) -> np.ndarray:
+        """Scope-Pfad ``key`` (None = gemeinsamer Pfad) plus Reservekonto des Scopes."""
+        hit = self._economic.get(key)
+        if hit is not None:
+            return hit
+        paths = self.joint if key is None else self.funding_paths(goal)
+        balance = None if self.replay is None else self.replay.scope_reserve_balance(
+            key[1] if key is not None else (), int(np.asarray(paths).shape[1]),
+        )
+        if balance is None:
+            return paths
+        out = np.asarray(paths, dtype=np.float64) + balance
+        out.setflags(write=False)
+        self._economic[key] = out
+        return out
+
+    def funding_paths(self, goal: GoalLiability) -> np.ndarray:
+        """Scope-Pfad ohne Reservekonto (gemeinsamer Pfad oder direkter Replay).
+
+        Der investierte Pfad, aus dem Abfluesse bezahlt werden: massgeblich
+        fuer Ausgabenziele und fuer die Insolvenz-Ursache jeder Zielart (das
+        quellengebundene Reservekonto deckt keinen Liquiditaetsengpass).
+        """
         key = self._scope_key(goal)
         if key is None:
             return self.joint
@@ -554,10 +652,14 @@ class PriorityScopeWealth:
         for goal in self.liabilities:
             if self._scope_key(goal) is not None:
                 self.for_goal(goal)
+            if goal.target_kind == "wealth_at_t":
+                self.for_goal(goal)
+                self.plan_paths(goal)
         subset = PriorityScopeWealth(
             joint=self.joint[index], liabilities=self.liabilities, replay=None,
         )
         subset._cache = {key: value[index] for key, value in self._cache.items()}
+        subset._economic = {key: value[index] for key, value in self._economic.items()}
         subset._keys = self._keys
         return subset
 

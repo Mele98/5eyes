@@ -18,7 +18,8 @@ from main import app
 from models.review import PriceHistory, Product
 from models.users import User
 from price_updater import PricePoint, fetch_latest_prices_batch, refresh_all_prices
-from routers.prices import require_admin
+from routers.prices import require_price_pipeline_operator as require_admin  # K-30 x H285-11: Waechter der Preis-Routen
+from services.auth import require_product_data_manager  # H285-11: GET /products/market-data/status
 from services.product_market_data import lookup_symbol_for_provider, resolve_market_profile
 
 
@@ -64,6 +65,7 @@ def client(session_factory, admin_user):
 
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[require_admin] = lambda: admin_user
+    app.dependency_overrides[require_product_data_manager] = lambda: admin_user
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
