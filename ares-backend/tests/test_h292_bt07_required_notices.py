@@ -40,7 +40,8 @@ def _blob(currency="CHF", **kw) -> str:
 
 def test_pdf_names_simulated_past_performance_and_gross_without_fees():
     blob = _blob()
-    assert "Simulierte, hypothetische Wertentwicklung auf Basis historischer Indexdaten" in blob
+    # H-318a F-2: Datenbasis «Marktdaten (Ersatzreihen)», nicht «Indexdaten».
+    assert "Simulierte, hypothetische Wertentwicklung auf Basis historischer Marktdaten" in blob
     assert "Frühere Wertentwicklung ist kein verlässlicher Indikator" in blob
     assert "Wertentwicklung vor Gebühren (brutto)." in blob
     assert "nach Gebühren gemäss Vereinbarung" not in blob

@@ -8,7 +8,8 @@ Seite 2 passen -- Titel «Wertentwicklung in CHF» allein am Seitenende, halbe
 Seite leer, Chart (mit «SOLL-Strategie») auf Seite 3. ``_TitledFitChart``:
 Titel und Chart eine Einheit; fehlt wenig Platz, schrumpft der Chart
 gleichmaessig bis ``WEALTH_CHART_MIN_HEIGHT_MM``; fehlt mehr, bricht die
-Einheit samt Titel um.
+Einheit samt Titel um. H-318a F-6 (d): statt zu skalieren wird der Chart mit der
+verfuegbaren Hoehe neu gezeichnet (volle Breite).
 """
 from __future__ import annotations
 
@@ -34,10 +35,9 @@ TOP = BOTTOM = 10 * mm
 
 def _pages(room_mm: float) -> list[str]:
     """Seite mit Platz ``room_mm`` fuer Titel + Chart nach einem Fueller."""
-    drawing = Drawing(200 * mm, 72 * mm)
-    drawing.add(String(10, 10, "SOLL-Strategie"))
     title = bt._section_title("Wertentwicklung in CHF")
-    unit = bt._TitledFitChart(title, drawing, min_height=bt.WEALTH_CHART_MIN_HEIGHT_MM * mm)
+    unit = bt._TitledFitChart(title, _drawing, height=72 * mm,
+                              min_height=bt.WEALTH_CHART_MIN_HEIGHT_MM * mm)
     buf = BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=PAGE, topMargin=TOP, bottomMargin=BOTTOM,
                             leftMargin=10 * mm, rightMargin=10 * mm)
@@ -45,6 +45,12 @@ def _pages(room_mm: float) -> list[str]:
     filler = frame_h - room_mm * mm - unit.getSpaceBefore()
     doc.build([Spacer(1, filler), unit])
     return [p.extract_text() or "" for p in PdfReader(BytesIO(buf.getvalue())).pages]
+
+
+def _drawing(height_mm: float) -> Drawing:
+    drawing = Drawing(200 * mm, height_mm * mm)
+    drawing.add(String(10, 10, "SOLL-Strategie"))
+    return drawing
 
 
 def _title_h() -> float:
@@ -70,8 +76,10 @@ def test_much_too_short_page_moves_title_with_chart():
 
 
 def test_enough_room_keeps_full_height():
-    unit = bt._TitledFitChart(bt._section_title("x"), Drawing(200 * mm, 72 * mm), min_height=60 * mm)
+    unit = bt._TitledFitChart(bt._section_title("x"), _drawing, height=72 * mm, min_height=60 * mm)
     _w, h = unit.wrap(270 * mm, 500 * mm)
-    assert unit._scale == 1.0 and abs(h - unit._title_h - 72 * mm) < 1e-6
+    assert abs(unit.drawing.height - 72 * mm) < 1e-6 and abs(h - unit._title_h - 72 * mm) < 1e-6
     _w, h = unit.wrap(270 * mm, unit._title_h + 66 * mm)
-    assert abs(unit._scale - 66 / 72) < 1e-9 and abs(h - unit._title_h - 66 * mm) < 1e-6
+    # neu gezeichnet: Hoehe 66 mm, Breite unveraendert (keine Skalierung)
+    assert abs(unit.drawing.height - 66 * mm) < 1e-6 and abs(h - unit._title_h - 66 * mm) < 1e-6
+    assert abs(unit.drawing.width - 200 * mm) < 1e-6

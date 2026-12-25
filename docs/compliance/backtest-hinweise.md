@@ -4,7 +4,7 @@ Status: **Owner-/Rechtsfreigabe ausstehend.** Die Texte unten sind ein Vorschlag
 
 | Schlüssel | Wann | Text |
 |---|---|---|
-| `simulated` | immer | Simulierte, hypothetische Wertentwicklung auf Basis historischer Indexdaten – keine tatsächlich erzielte Rendite. |
+| `simulated` | immer (H-318a F-2: nicht mehr «Indexdaten») | Simulierte, hypothetische Wertentwicklung auf Basis historischer Marktdaten (eine Ersatzreihe je Anlageklasse) – keine tatsächlich erzielte Rendite. |
 | `past_performance` | immer | Frühere Wertentwicklung ist kein verlässlicher Indikator für künftige Ergebnisse. |
 | `costs` | keine Kosten | Wertentwicklung vor Gebühren (brutto). |
 | `costs` | Kosten aus der Gebührenvereinbarung (`fee_basis = "fee_agreement"`, D2) | Wertentwicklung nach Gebühren gemäss Vereinbarung (‹x.xx %› p.a.); die Wertentwicklung vor Gebühren steht im Kostenvergleich. |
@@ -29,7 +29,7 @@ JSON (`GET /mandates/{id}/backtest/strategy`), Backtest-PDF, Depotcheck-Performa
 | `cost_basis` (Alt-Feld) | `net` nur mit Vereinbarung (auch Nullsatz) · `assumed` bei freier Eingabe · `gross` ohne Kosten. Nie `net` für die Vergleichsseite. |
 | `currency` | umgerechnet (D1) | Renditen in ‹Währung› umgerechnet, Währungsrisiko ungesichert. |
 | `currency` | Daten bereits in Referenzwährung | Renditen in ‹Währung›, keine Währungsumrechnung erforderlich. |
-| `currency` | Umrechnung nicht belegt | Renditen der Indexdaten ohne Umrechnung in ‹Währung›; Währungseffekte sind nicht berücksichtigt. |
+| `currency` | Umrechnung nicht belegt | Renditen der Ersatzreihen ohne Umrechnung in ‹Währung›; Währungseffekte sind nicht berücksichtigt. |
 | `return_basis` (H-306 AUD-BT-03, D9/BT-12) | alle gezeigten Reihen gleiche Basis | Renditebasis: ‹Basis› für alle Reihen. |
 | `return_basis` | unterschiedliche Basis | Renditebasis je Reihe: ‹Reihen› ‹Basis›; ‹Reihen› ‹Basis›. Basis-Texte: «Gesamtrendite (Erträge wieder angelegt)» (TR), «geschätzte Gesamtrendite (Kursrendite zuzüglich geschätzter Dividenden)» (TR_EST), «Kursrendite ohne Dividenden und Erträge» (PR), «modellierter Zinsertrag aus einer Zinssatzreihe» (MODEL_ACCRUAL), «gemischte Renditebasis (Gesamt- und Kursrenditen)», «Renditebasis unbekannt (Dividenden und Erträge nicht belegt)» (keine Basis). |
 | `return_basis` | Daten ohne Basisangabe (Tageskurse) | Renditebasis der Kursdaten nicht hinterlegt: ob Dividenden und Erträge enthalten sind, ist nicht belegt. |
@@ -46,12 +46,28 @@ Status: **Owner-/Rechtsfreigabe ausstehend.** Quelle: `core/customer_terms.py` (
 
 | Wann | Text |
 |---|---|
-| je Reihe mit Gewicht | ‹Anlageklasse›: Proxy ‹neutraler Name› (‹Ursprungswährung›), ungesichert in ‹Referenzwährung› umgerechnet / ohne Umrechnung |
+| je Reihe mit Gewicht | ‹Anlageklasse›: Ersatzreihe ‹neutraler Name› (‹Ursprungswährung›), ungesichert in ‹Referenzwährung› umgerechnet / ohne Umrechnung |
 | Reihe ohne Standard-Proxy | ‹Anlageklasse›: erfasste Renditereihe (‹Währung›), … |
-| mindestens ein Proxy | Die Proxy-Reihen sind repräsentative Marktindizes und bilden nicht die Anlageklassen des Mandats in ‹Referenzwährung› ab. |
+| alle Ersatzreihen Indexfonds (H-318a F-2) | Die Ersatzreihen sind Renditen börsengehandelter Indexfonds (nach deren laufenden Fondskosten), keine Indexwerte. Die Ersatzreihen bilden nicht die Anlageklassen des Mandats in ‹Referenzwährung› ab. |
+| einige Ersatzreihen Indexfonds | Renditen börsengehandelter Indexfonds (nach deren laufenden Fondskosten), keine Indexwerte: ‹Anlageklassen›. Die Ersatzreihen bilden nicht … ab. |
+| Ersatzreihen ohne Indexfonds (z. B. Sub-Anlageklassen, Zinssatzreihen) | Die Ersatzreihen sind repräsentative Marktreihen je Anlageklasse. Die Ersatzreihen bilden nicht … ab. |
 | keine Herkunftsangabe | Datenquellen der Renditereihen nicht hinterlegt. |
 
 Neutrale Namen: Aktien Welt (Industrieländer); Anleihen USA (Gesamtmarkt, Investment Grade); Immobilienaktien USA (REIT); Gold; Geldmarkt USA (Staatspapiere 1–3 Monate).
+
+Art der Ersatzreihe (H-318a F-2, `data_source_series[i][3]`, `series_provenance.*.proxy_kind`): `index_fund` = Standardreihe einer Hauptanlageklasse aus `annual_returns_backfill.DEFAULT_SYMBOL_MAP` bzw. den Tageskursen (`asset_class_price_backfill`), d. h. Kurse eines börsengehandelten Indexfonds; deren laufende Fondskosten sind im Kurs bereits enthalten. `market_series` = andere benannte Ersatzreihe (Sub-Anlageklassen mit Index- oder Fondsdaten, Zinssatzreihen). Ohne Art (ältere Ergebnisse) gilt der neutrale Text «repräsentative Marktreihen».
+
+## Zeitraum, Teiljahre und Begriffe (H-318a F-3, F-5, F-8)
+
+| Wann | Text |
+|---|---|
+| Zeitraum, Jahresmodus | ‹Beginnjahr›–‹Endjahr› |
+| Zeitraum, Tagesmodus (`period_label`) | ‹Beginnjahr›–‹Endjahr› (Kurse ‹Basis-Kurstag›–‹letzter Kurstag›), z. B. «2015–2024 (Kurse 09.01.2015–19.12.2024)» |
+| Tagesmodus, Rand-Jahr unvollständig (Basis nach dem 1. Januar bzw. letzter Kurstag vor dem 28. Dezember) | Teiljahre: ‹Jahr› (ab ‹Datum›) / (bis ‹Datum›). Für diese Jahre liegen nicht alle Kurstage vor; ihre Rendite gilt nur für den genannten Abschnitt (nicht annualisiert) und zählt weder als bestes oder schlechtestes Jahr noch zum Anteil positiver Jahre. Die CAGR rechnet über die exakte Laufzeit vom ersten bis zum letzten Kurstag. |
+| Pfad mit Rückführung (PDF, App) | «Jährliche Rückführung auf die Strategie» (Kurzform in Reihen: «jährliche Rückführung») |
+| Pfad ohne Rückführung (nur App) | «Kaufen und Halten (ohne Rückführung)» (Kurzform: «Kaufen und Halten, ohne Rückführung») |
+| Methodik im PDF | Berechnung: jährliche Rückführung auf die Strategie, d. h. die Gewichte werden zum Jahresende auf die SOLL-Quote zurückgesetzt (im Dokument gezeigt). Die Variante «Kaufen und Halten (ohne Rückführung)» lässt die Gewichte frei laufen und ist hier nicht dargestellt. |
+| Nachkommastellen (`metric_display_decimals`) | Gesamtrendite 1, CAGR 2, Volatilität 2, Drawdown 1, bestes/schlechtestes Jahr 1, Anteil positiver Jahre 0 – App und PDF gleich. |
 
 ## «nicht messbar» mit Grund (H-306, nach Rechenkern-PR #1146)
 

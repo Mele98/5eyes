@@ -12,6 +12,7 @@ from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Table, TableStyle
 
 from core.customer_terms import (
+    BACKTEST_METRIC_PCT_DECIMALS as _DEC,
     DRAWDOWN_LABEL_ANNUAL,
     fee_origin,
     is_agreed_origin,
@@ -205,11 +206,13 @@ def make_backtest_metrics_table(
     def year_label(key: str):
         return lambda m: f' ({m[key]})' if m.get(key) else ""
 
-    add_row("Gesamtrendite", measured("total_return_bps", lambda v, m: _fmt_signed_pct_bps(v)))
+    # H-318a F-8: Nachkommastellen aus einer Quelle (core.customer_terms, wie App).
+    add_row("Gesamtrendite", measured(
+        "total_return_bps", lambda v, m: _fmt_signed_pct_bps(v, decimals=_DEC["total_return_bps"])))
     add_row("CAGR (annualisiert)",
-            measured("cagr_bps", lambda v, m: _fmt_signed_pct_bps(v, decimals=2)))
+            measured("cagr_bps", lambda v, m: _fmt_signed_pct_bps(v, decimals=_DEC["cagr_bps"])))
     add_row("Volatilität (annualisiert)",
-            measured("vol_bps", lambda v, m: _fmt_pct_bps(v, decimals=2)))
+            measured("vol_bps", lambda v, m: _fmt_pct_bps(v, decimals=_DEC["vol_bps"])))
     # K-25a: verwendeter risikofreier Satz (Liquiditaetsrendite der wirksamen
     # Kapitalmarktannahmen) im Zeilentitel; ohne Satz keine Sharpe-Ratio.
     risk_free_bps = soll_metrics.get("risk_free_bps")
@@ -224,17 +227,20 @@ def make_backtest_metrics_table(
             measured("sharpe_x100", lambda v, m: format_minor_number(v, decimals=2)))
     # H-294: Drawdown auf Jahresendwerten heisst «Jahresend-Drawdown».
     add_row(drawdown_label,
-            measured("max_drawdown_bps", lambda v, m: format_bps_loss_pct(int(v or 0))),
+            measured("max_drawdown_bps",
+                     lambda v, m: format_bps_loss_pct(int(v or 0), decimals=_DEC["max_drawdown_bps"])),
             neg_color=True)
     add_row("Bestes Jahr",
             measured("best_year_bps",
-                     lambda v, m: _fmt_signed_pct_bps(v) + year_label("best_year_label")(m)))
+                     lambda v, m: _fmt_signed_pct_bps(v, decimals=_DEC["best_year_bps"])
+                     + year_label("best_year_label")(m)))
     add_row("Schlechtestes Jahr",
             measured("worst_year_bps",
-                     lambda v, m: _fmt_signed_pct_bps(v) + year_label("worst_year_label")(m)))
+                     lambda v, m: _fmt_signed_pct_bps(v, decimals=_DEC["worst_year_bps"])
+                     + year_label("worst_year_label")(m)))
     add_row("Anteil positiver Jahre",
             measured("win_rate_x100",
-                     lambda v, m: _fmt_pct_bps(v, decimals=0)
+                     lambda v, m: _fmt_pct_bps(v, decimals=_DEC["win_rate_x100"])
                      + f' ({int(m.get("positive_years", 0) or 0)}/{int(m.get("years_count", 0) or 0)})'))
     add_row("Startwert",
             measured("start_value_rappen", lambda v, m: _fmt_chf(v, currency, value_basis)))

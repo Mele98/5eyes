@@ -22,7 +22,15 @@ def test_mid_year_start_is_partial_full_next_year_counts():
 
 
 def test_full_years_from_early_january_count():
+    # H-318a F-3: Basis 02.01.2020 (kein Vortag) laesst die Rendite des 02.01.
+    # aus -- 2020 ist ein Teiljahr; 2021 (Basis Ende 2020) zaehlt voll.
     path = [(2020.003, 100), (2020.997, 110), (2021.997, 99)]
     m = compute_metrics_daily(path, [1000, -1000], risk_free_bps=0)
-    assert m["years_count"] == 2 and m["positive_years"] == 1 and m["negative_years"] == 1
-    assert m["partial_periods"] == []
+    assert m["years_count"] == 1 and m["positive_years"] == 0 and m["negative_years"] == 1
+    assert [(p["year"], p["return_bps"]) for p in m["partial_periods"]] == [(2020, 1000)]
+
+
+def test_full_year_from_january_first_base_counts():
+    path = [(2020.0, 100), (2020.997, 110), (2021.997, 99)]
+    m = compute_metrics_daily(path, [1000, -1000], risk_free_bps=0)
+    assert m["years_count"] == 2 and m["partial_periods"] == []

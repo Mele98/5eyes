@@ -438,9 +438,12 @@ def stress_recovery_text(scenario) -> str:
 # * Aufloesung und Basis des maximalen Verlusts.
 # ---------------------------------------------------------------------------
 # --- Owner-/Rechtsfreigabe ausstehend (D5) ----------------------------------
+# H-318a F-2: die Datenbasis heisst nicht pauschal «Indexdaten» -- die
+# Standardreihen sind Kurse boersengehandelter Indexfonds; welche Reihe je
+# Anlageklasse gilt, nennt ``data_source_notice``.
 NOTICE_SIMULATED = (
     "Simulierte, hypothetische Wertentwicklung auf Basis historischer "
-    "Indexdaten – keine tatsächlich erzielte Rendite."
+    "Marktdaten (eine Ersatzreihe je Anlageklasse) – keine tatsächlich erzielte Rendite."
 )
 NOTICE_PAST_PERFORMANCE = (
     "Frühere Wertentwicklung ist kein verlässlicher Indikator für künftige Ergebnisse."
@@ -490,7 +493,7 @@ NOTICE_BENCHMARK_ASSUMED = "Benchmark nach angenommener Gebühr von {fee} p.a. (
 NOTICE_CURRENCY_CONVERTED = "Renditen in {ccy} umgerechnet, Währungsrisiko ungesichert."
 NOTICE_CURRENCY_NATIVE = "Renditen in {ccy}, keine Währungsumrechnung erforderlich."
 NOTICE_CURRENCY_UNCONVERTED = (
-    "Renditen der Indexdaten ohne Umrechnung in {ccy}; Währungseffekte sind nicht berücksichtigt."
+    "Renditen der Ersatzreihen ohne Umrechnung in {ccy}; Währungseffekte sind nicht berücksichtigt."
 )
 # H-306 AUD-BT-03 (D9/BT-12): Renditebasis je Reihe, nie eine stille
 # Total-Return-Anmutung. Schluessel wie services.market_data.return_provenance.
@@ -642,21 +645,57 @@ NOTICE_KEYS = ("simulated", "past_performance", "costs", "currency", "return_bas
 # Ursprungswaehrung, Umrechnung; die Proxies bilden nicht die Anlageklassen
 # des Mandats in der Referenzwaehrung ab.
 NOTICE_DATA_SOURCE_NOT_RECORDED = "Datenquellen der Renditereihen nicht hinterlegt."
+# H-318a F-2: Art der Ersatzreihe (services.market_data.return_provenance.
+# proxy_series_kind). Die Standardreihen der Hauptanlageklassen sind Kurse
+# boersengehandelter Indexfonds: deren Fondskosten sind im Kurs schon
+# enthalten -- das sagt der Text, statt «Indizes» zu behaupten.
+PROXY_KIND_INDEX_FUND = "index_fund"
+PROXY_KIND_MARKET_SERIES = "market_series"
 NOTICE_PROXY_METHOD = (
-    "Die Proxy-Reihen sind repräsentative Marktindizes und bilden nicht die Anlageklassen "
-    "des Mandats in {ccy} ab."
+    "Die Ersatzreihen bilden nicht die Anlageklassen des Mandats in {ccy} ab."
 )
+NOTICE_PROXY_INDEX_FUNDS_ALL = (
+    "Die Ersatzreihen sind Renditen börsengehandelter Indexfonds (nach deren laufenden "
+    "Fondskosten), keine Indexwerte."
+)
+NOTICE_PROXY_INDEX_FUNDS_SOME = (
+    "Renditen börsengehandelter Indexfonds (nach deren laufenden Fondskosten), keine "
+    "Indexwerte: {labels}."
+)
+NOTICE_PROXY_MARKET_SERIES = "Die Ersatzreihen sind repräsentative Marktreihen je Anlageklasse."
+
+
+def _data_source_item(item) -> tuple:
+    """``[Bezeichnung, Proxy-Name, [Waehrungen]]`` (aeltere Ergebnisse) oder
+    mit Art der Ersatzreihe als viertem Element (H-318a F-2)."""
+    label, proxy, ccys = item[0], item[1], item[2]
+    kind = item[3] if len(item) > 3 else None
+    return label, proxy, ccys, kind
+
+
+def _proxy_method_text(items: list, ccy: str) -> str:
+    proxies = [(label, kind) for label, proxy, _c, kind in items if proxy]
+    funds = [label for label, kind in proxies if kind == PROXY_KIND_INDEX_FUND]
+    if funds and len(funds) == len(proxies):
+        lead = NOTICE_PROXY_INDEX_FUNDS_ALL
+    elif funds:
+        lead = NOTICE_PROXY_INDEX_FUNDS_SOME.format(labels=", ".join(funds))
+    else:
+        lead = NOTICE_PROXY_MARKET_SERIES
+    return lead + " " + NOTICE_PROXY_METHOD.format(ccy=ccy)
 
 
 def data_source_notice(series: list | tuple | None, currency: str) -> str:
-    """``series`` = ``[[Bezeichnung, Proxy-Name | None, [Waehrungen]]]``."""
+    """``series`` = ``[[Bezeichnung, Proxy-Name | None, [Waehrungen], Art | None]]``
+    (das vierte Element fehlt in aelteren Ergebnissen)."""
     ccy = str(currency or "").upper()
     if not series:
         return NOTICE_DATA_SOURCE_NOT_RECORDED
+    items = [_data_source_item(item) for item in series]
     parts = []
-    for label, proxy, ccys in series:
+    for label, proxy, ccys, _kind in items:
         ccys = [str(c) for c in (ccys or [])]
-        origin = f"Proxy {proxy}" if proxy else "erfasste Renditereihe"
+        origin = f"Ersatzreihe {proxy}" if proxy else "erfasste Renditereihe"
         shown = ", ".join(ccys) if ccys else "Währung nicht hinterlegt"
         if not ccys:
             moved = "Umrechnung nicht belegt"
@@ -666,9 +705,101 @@ def data_source_notice(series: list | tuple | None, currency: str) -> str:
             moved = "ohne Umrechnung"
         parts.append(f"{label}: {origin} ({shown}), {moved}")
     text = "Datenquelle je Reihe: " + "; ".join(parts) + "."
-    if any(proxy for _label, proxy, _c in series):
-        text += " " + NOTICE_PROXY_METHOD.format(ccy=ccy)
+    if any(proxy for _label, proxy, _c, _k in items):
+        text += " " + _proxy_method_text(items, ccy)
     return text
+
+
+# ---------------------------------------------------------------------------
+# H-318a F-3: Zeitraum im Tagesmodus mit tatsaechlichem Basis- und letztem
+# Kurstag; Teiljahre am Rand sichtbar (App, API und PDF lesen diese Texte).
+# ---------------------------------------------------------------------------
+NOTICE_PARTIAL_YEARS = (
+    "Teiljahre: {parts}. Für diese Jahre liegen nicht alle Kurstage vor; ihre Rendite gilt nur "
+    "für den genannten Abschnitt (nicht annualisiert) und zählt weder als bestes oder "
+    "schlechtestes Jahr noch zum Anteil positiver Jahre. Die CAGR rechnet über die exakte "
+    "Laufzeit vom ersten bis zum letzten Kurstag."
+)
+
+
+def ch_date(iso: str | None) -> str:
+    """«2015-01-09» -> «09.01.2015» (unbekannt: leer)."""
+    text = str(iso or "")
+    if len(text) < 10:
+        return text
+    return f"{text[8:10]}.{text[5:7]}.{text[0:4]}"
+
+
+def backtest_period_label(start_year, end_year, period_dates: dict | None = None) -> str | None:
+    """Zeitraum wie in App und PDF: «2015–2024», im Tagesmodus mit dem
+    tatsaechlichen ersten (Basis) und letzten Kurstag: «2015–2024 (Kurse
+    09.01.2015–19.12.2024)». ``None`` = kein Jahr bekannt."""
+    if start_year is None and end_year is None:
+        return None
+    if start_year is None or end_year is None or start_year == end_year:
+        years = str(end_year if start_year is None else start_year)
+    else:
+        years = f"{start_year}–{end_year}"
+    dates = period_dates or {}
+    first, last = dates.get("anchor_date"), dates.get("last_date")
+    if first and last:
+        return f"{years} (Kurse {ch_date(first)}–{ch_date(last)})"
+    return years
+
+
+def partial_years_notice(partial_years: list | tuple | None) -> str | None:
+    """``[{"year", "from_date", "to_date"}]`` -> Hinweis, sonst ``None``."""
+    if not partial_years:
+        return None
+    parts = ", ".join(_partial_year_text(p) for p in partial_years)
+    return NOTICE_PARTIAL_YEARS.format(parts=parts)
+
+
+def _partial_year_text(part) -> str:
+    """«2015 (ab 09.01.2015)», «2024 (bis 19.12.2024)» oder beides. Basis im
+    Vorjahr = das Jahr beginnt vollstaendig; letzter Kurstag ab 28.12. = das
+    Jahr endet vollstaendig (Regel services.backtest_strategy)."""
+    year = int(part["year"])
+    start, end = str(part.get("from_date") or ""), str(part.get("to_date") or "")
+    starts_full = start[:4].isdigit() and int(start[:4]) < year or start[5:] == "01-01"
+    ends_full = end[5:] >= "12-28"
+    if starts_full:
+        return f"{year} (bis {ch_date(end)})"
+    if ends_full:
+        return f"{year} (ab {ch_date(start)})"
+    return f"{year} ({ch_date(start)}–{ch_date(end)})"
+
+
+# H-318a F-5: dieselben Begriffe in App und PDF fuer die zwei gerechneten Pfade
+# (services.backtest_strategy: ``rebalanced`` = jaehrliche Rueckfuehrung auf die
+# Strategiegewichte zum Jahresende, ``no_rebalance`` = ohne Rueckfuehrung).
+VARIANT_LABEL_REBALANCED = "Jährliche Rückführung auf die Strategie"
+VARIANT_LABEL_BUY_AND_HOLD = "Kaufen und Halten (ohne Rückführung)"
+VARIANT_SHORT_REBALANCED = "jährliche Rückführung"
+VARIANT_SHORT_BUY_AND_HOLD = "Kaufen und Halten, ohne Rückführung"
+VARIANT_LABELS = {
+    "rebalanced": {"label": VARIANT_LABEL_REBALANCED, "short": VARIANT_SHORT_REBALANCED},
+    "no_rebalance": {"label": VARIANT_LABEL_BUY_AND_HOLD, "short": VARIANT_SHORT_BUY_AND_HOLD},
+}
+METHOD_REBALANCING_TEXT = (
+    "Berechnung: jährliche Rückführung auf die Strategie, d. h. die Gewichte werden zum "
+    "Jahresende auf die SOLL-Quote zurückgesetzt (im Dokument gezeigt). Die Variante "
+    "«Kaufen und Halten (ohne Rückführung)» lässt die Gewichte frei laufen und ist hier "
+    "nicht dargestellt."
+)
+
+# H-318a F-8: eine Quelle fuer die Nachkommastellen der Prozent-Kennzahlen
+# (Backtest-PDF und App; die API liefert die Tabelle als
+# ``metric_display_decimals`` mit).
+BACKTEST_METRIC_PCT_DECIMALS = {
+    "total_return_bps": 1,
+    "cagr_bps": 2,
+    "vol_bps": 2,
+    "max_drawdown_bps": 1,
+    "best_year_bps": 1,
+    "worst_year_bps": 1,
+    "win_rate_x100": 0,
+}
 
 
 def return_basis_notice(series: list | tuple | None) -> str:

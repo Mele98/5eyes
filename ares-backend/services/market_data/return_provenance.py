@@ -117,6 +117,30 @@ def proxy_neutral_name(source: Optional[str], series_key: Optional[str] = None) 
     return PROXY_NEUTRAL_NAMES.get(symbol)
 
 
+# H-318a F-2: Art der Ersatzreihe fuer den Kundentext (Werte wie
+# core.customer_terms.PROXY_KIND_*). Die Standard-Proxies der Hauptreihen
+# (``PROXY_NEUTRAL_NAMES``) sind boersengehandelte Indexfonds: Kurse nach
+# deren laufenden Fondskosten. Sub-Asset-Reihen mischen Index- und Fondsdaten
+# und heissen neutral «Marktreihe».
+PROXY_KIND_INDEX_FUND = "index_fund"
+PROXY_KIND_MARKET_SERIES = "market_series"
+
+
+def proxy_series_kind(source: Optional[str], series_key: Optional[str] = None) -> Optional[str]:
+    """``"index_fund"`` fuer einen Standard-Proxy der Hauptreihen (Kurse eines
+    Indexfonds, auch als Kursrendite), ``"market_series"`` fuer eine andere
+    benannte Ersatzreihe, ``None`` ohne Ersatzreihe (erfasst/Seed)."""
+    name = proxy_neutral_name(source, series_key=series_key)
+    if name is None:
+        return None
+    symbol = str(source or "").strip()[len("backfill:"):]
+    if symbol.endswith(PRICE_RETURN_SOURCE_SUFFIX):
+        symbol = symbol[: -len(PRICE_RETURN_SOURCE_SUFFIX)]
+    if (series_key is None or series_key not in SUB_ASSET_PROXY_NEUTRAL_NAMES) and symbol in PROXY_NEUTRAL_NAMES:
+        return PROXY_KIND_INDEX_FUND
+    return PROXY_KIND_MARKET_SERIES
+
+
 # Start-Seeding des Quellbetriebs (database.SEED_ASSET_CLASS_RETURNS):
 # Schweizer Gesamtrendite-Indizes, in CHF kalibriert.
 SEED_SOURCE = "seed"

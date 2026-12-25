@@ -523,6 +523,8 @@ def _flat_year_step_prices(years, ret_bps_by_de, start_price=1_000_000_00):
     out = {}
     for ac_de, r in ret_bps_by_de.items():
         pts, price = [], float(start_price)
+        # H-318a F-3: Basis am Vorjahresende, sonst ist das erste Jahr ein Teiljahr.
+        pts.append((f"{years[0] - 1}-12-31", int(round(price))))
         for y in years:
             start = int(round(price))
             price *= (1.0 + r / 10000.0)
@@ -685,7 +687,7 @@ def test_daily_downsampling_caps_path_points(session_factory):
     """Langer Tagespfad wird auf MAX_PATH_POINTS gekappt; Metriken auf Vollpfad."""
     mid = _seed_backtest_fixture(session_factory, with_annual_returns=False)
     # ~500 aufeinanderfolgende Tage ueber 2 Kalenderjahre
-    start = _dt.date(2020, 1, 2)
+    start = _dt.date(2019, 12, 31)  # H-318a F-3: Basis am Vorjahresende -> 2020 voll
     prices = {ac: [] for ac in ALL_DE_CLASSES}
     for i in range(500):
         d = (start + _dt.timedelta(days=i)).isoformat()
