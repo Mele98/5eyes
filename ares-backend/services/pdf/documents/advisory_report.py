@@ -95,7 +95,7 @@ from services.pdf.components.advisory_palette import (
     make_advisory_styles,
 )
 from core.presentation_rounding import allocation_pct_texts, format_bps_loss_pct
-from services.pdf.components.mc_paths_chart import build_mc_paths_drawing
+from services.pdf.components.mc_paths_chart import build_mc_paths_drawing, fan_value_basis_note
 from services.pdf.components.swiss_numbers import (
     format_bps_as_pct,
     format_bps_signed_pct,
@@ -107,6 +107,22 @@ from core.depletion_display import depleted, depletion_note, not_meaningful_text
 
 
 logger = logging.getLogger(__name__)
+
+
+# H-311 WM-17: Zielwerte tragen ihre Wertbasis (Goal.value_mode).
+GOAL_VALUE_MODE_NOTE = (
+    "Zielwerte nominal (Betrag zum Zeitpunkt der Fälligkeit), ausser mit «real» "
+    "bezeichnet (Betrag in heutiger Kaufkraft, bis zur Fälligkeit mit der "
+    "Teuerung fortgeschrieben)."
+)
+
+
+def _goal_target_text(goal: dict, currency: str | None) -> str:
+    amount = format_chf_rappen(goal.get("target_amount_rappen"), currency=currency)
+    mode = goal.get("target_value_mode")
+    # Nur «real» wird markiert (nominal ist die Regel, Hinweis beim Faecher);
+    # so bleibt die Spaltenbreite fuer nominale Ziele unveraendert.
+    return f"{amount} real" if mode == "real" and goal.get("target_amount_rappen") else amount
 
 
 # ---------------------------------------------------------------------------
@@ -912,7 +928,8 @@ def _build_key_metrics_row(metrics: dict, styles: dict, *, depletion: str | None
     na = not_meaningful_text(depletion or "Vermögen aufgebraucht") if is_depleted else None
     karten = [
         ("Risikobehafteter Anteil", format_bps_as_pct(metrics.get("risky_fraction_bps"))),
-        ("Erfolgs-Wkt. gesamt", format_bps_as_pct(metrics.get("zielerreichung_bps"))),
+        # H-311 WM-19: ganze Prozent (nur Anzeige).
+        ("Erfolgs-Wkt. gesamt", format_bps_as_pct(metrics.get("zielerreichung_bps"), decimals=0)),
         ("Erw. Volatilität", format_bps_as_pct(metrics.get("exp_vol_bps"))),
         ("Median-Rendite (simuliert)", na or format_bps_as_pct(exp_return)),
         ("Max Drawdown", na or format_bps_as_pct(metrics.get("max_drawdown_bps"))),
@@ -1604,6 +1621,16 @@ def _build_goals_flowables(gbi: dict, styles: dict, *, currency: str = "CHF") ->
             "gemeinsam finanziert sind.",
             _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
         ))
+        # H-311 WM-17: nominal/real wie gerechnet (Faecher nominal; Zielwerte
+        # nominal, ausser als «real» bezeichnet). Unter der Tabelle, damit
+        # Faecher und Zieltabelle zusammenbleiben.
+        out.append(Paragraph(
+            _escape(
+                (fan_value_basis_note(mc.get("amount_currency")) + " " if chart is not None else "")
+                + GOAL_VALUE_MODE_NOTE
+            ),
+            _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
+        ))
         if gbi.get("shortfall_note"):
             # R-00d (H-307 Q4): Definition, Waehrung, Stand, Bezugsgroesse.
             out.append(Spacer(1, 1.5 * mm))
@@ -1803,7 +1830,7 @@ def _goals_table(
         status_rows.append(status_fields)
         prob = (
             "nicht bewertet" if g.get("outside_simulation_horizon")  # H301-02
-            else format_bps_as_pct(g.get("probability_bps"))
+            else format_bps_as_pct(g.get("probability_bps"), decimals=0)  # H-311 WM-19
         )
         hardness_texts.append(_safe_string(g.get("hardness")) or "—")
         texts.append([
@@ -1811,7 +1838,10 @@ def _goals_table(
             # Technischer Typ-Schluessel ohne Unterstrich (Einmalige_Ausgabe).
             _safe_string(g.get("goal_type")).replace("_", " "),
             _format_swiss_date(_safe_string(g.get("target_date"))) or "—",
-            _nobreak(format_chf_rappen(g.get("target_amount_rappen"), currency=currency)),
+            # H-311 WM-17: Betrag ungebrochen, «real» darf umbrechen (die
+            # Spaltenbreite bleibt die des Betrags).
+            " ".join(filter(None, (_nobreak(format_chf_rappen(g.get("target_amount_rappen"), currency=currency)),
+                                   "real" if _goal_target_text(g, currency).endswith(" real") else ""))),
             status_fields["status_label"],
             _shortfall_cell(g.get("goal_shortfall")),
             _nobreak(prob),

@@ -151,3 +151,24 @@ def fx_windows(scenario: Mapping) -> tuple[tuple[str, str], ...]:
         (f"{int(e['year']) - 1:04d}-12-31", f"{int(e['year']):04d}-12-31")
         for e in scenario.get("annual_returns_bps", [])
     )
+
+
+# H-311 WM-03: Anzeige-Zeitraum je Szenario = die tatsaechliche Rechenbasis.
+# 2000-02, 2008/09 und 2022 rechnen auf Kalenderjahren (Jahresende zu
+# Jahresende, ``fx_windows``); die Katalog-Etiketten «März 2000 – Okt 2002»,
+# «Jan 2008 – Mär 2009» bzw. «Jan 2022 – Okt 2022» versprachen einen Verlauf
+# vom Hoch zum Tief, den die Jahreswerte nicht enthalten. Bewusst ausserhalb
+# von ``STRESS_CATALOG`` (Katalog-Hash und alle Zahlen unveraendert, wie
+# ``STRESS_CATALOG_CURRENCY``); Covid (zweiphasig bis zum Tiefpunkt) und
+# 1973/74 (Etikett = Kalenderjahre) bleiben beim Katalogwert.
+_INTRA_YEAR_NOTE = "Jahreswerte; Verluste innerhalb der Jahre nicht erfasst"
+STRESS_PERIOD_DISPLAY: dict[str, str] = {
+    "dotcom_2000_2002": f"Kalenderjahre 2000–2002 ({_INTRA_YEAR_NOTE})",
+    "global_financial_crisis_2008": f"Kalenderjahre 2008–2009 ({_INTRA_YEAR_NOTE})",
+    "bonds_crash_2022": "Kalenderjahr 2022 (Jahreswert; Verluste innerhalb des Jahres nicht erfasst)",
+}
+
+
+def scenario_period(scenario: Mapping) -> str:
+    """Zeitraum, wie er gerechnet wird (Anzeige in App, PDF, Reporting)."""
+    return STRESS_PERIOD_DISPLAY.get(str(scenario.get("id") or ""), scenario.get("period"))

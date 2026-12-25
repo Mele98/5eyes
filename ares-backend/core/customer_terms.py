@@ -515,6 +515,14 @@ NOTICE_DRAWDOWN_ANNUAL = (
     "Jahres sind nicht erfasst und können grösser sein."
 )
 NOTICE_DRAWDOWN_DAILY = "Max. Drawdown auf Tageswerten berechnet."
+# H-311 WM-09: Grenzen der Methode (services/backtest_strategy.py: heutige
+# SOLL-Gewichte auf die Vergangenheit, kein Transaktions-/Rebalancingabzug,
+# keine Steuern des Anlegers).
+NOTICE_METHOD_LIMITS = (
+    "Rückschau: Die heute festgelegten Strategiegewichte werden rückwirkend auf "
+    "die Vergangenheit angewendet. Transaktions- und Rebalancingkosten sind nicht "
+    "abgezogen; Steuern des Anlegers sind nicht berücksichtigt."
+)
 # --- Ende Owner-/Rechtsfreigabe ausstehend ----------------------------------
 
 FEE_BASIS_AGREEMENT = "fee_agreement"
@@ -628,7 +636,7 @@ NOTICE_NET_AGREEMENT_ZERO = (
 )
 
 NOTICE_KEYS = ("simulated", "past_performance", "costs", "currency", "return_basis",
-               "data_source", "resolution", "drawdown_basis")
+               "data_source", "resolution", "drawdown_basis", "method_limits")
 
 # H-306 (CIO-Punkt): Herkunft je Renditereihe -- neutraler Proxy-Name,
 # Ursprungswaehrung, Umrechnung; die Proxies bilden nicht die Anlageklassen
@@ -746,6 +754,7 @@ def required_notices(
         {"key": "data_source", "text": data_source_notice(data_source_series, ccy)},
         {"key": "resolution", "text": NOTICE_RESOLUTION_DAILY if daily else NOTICE_RESOLUTION_ANNUAL},
         {"key": "drawdown_basis", "text": NOTICE_DRAWDOWN_DAILY if daily else NOTICE_DRAWDOWN_ANNUAL},
+        {"key": "method_limits", "text": NOTICE_METHOD_LIMITS},  # H-311 WM-09
     ]
 
 

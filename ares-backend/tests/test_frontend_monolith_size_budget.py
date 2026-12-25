@@ -443,6 +443,7 @@ H-310b Punkt 7 (Live-Rebalancing nennt «Basis Depotwert»): ares-main-09.js gem
 gesenkt auf 4874/285470.
 Merge #1160 (H-310b) in 3d: gemessen ares-main-09.js 4874/285324, ares-main-12.js
 16189/891887 (unter beiden Seiten).
+Merge #1162 (H-311) in 3d: Monolith gemessen gesenkt auf 3672/337992.
 """
 from __future__ import annotations
 
@@ -453,7 +454,7 @@ MONOLITH = REPO_ROOT / "ares-desktop" / "frontend" / "ares.html"
 
 MONOLITH_MAX_LINES = 3672
 TOLERANCE_LINES = 0
-MONOLITH_MAX_BYTES = 337994
+MONOLITH_MAX_BYTES = 337992
 TOLERANCE_BYTES = 0
 
 # Ausgelagerte Teile: Dateiname -> (max. Zeilen, max. Bytes LF-normalisiert).

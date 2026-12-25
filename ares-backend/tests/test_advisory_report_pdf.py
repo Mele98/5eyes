@@ -785,9 +785,10 @@ def test_ausgangslage_shows_six_key_metrics():
         "Median-Rendite (simuliert)", "Max Drawdown", "VaR 95",
     ]:
         assert label in flat_text, f"KPI-Karte '{label}' fehlt"
-    # Werte: 4250 bps -> 42.5 %, 8500 -> 85.0 %, 1100 -> 11.0 %
+    # Werte: 4250 bps -> 42.5 %, 8500 -> 85 % (H-311 WM-19: Erfolgs-Wkt.
+    # ganze Prozent), 1100 -> 11.0 %
     assert "42.5 %" in page_text
-    assert "85.0 %" in page_text
+    assert "85 %" in page_text and "85.0 %" not in page_text
 
 
 def test_ausgangslage_renders_dash_for_missing_age():

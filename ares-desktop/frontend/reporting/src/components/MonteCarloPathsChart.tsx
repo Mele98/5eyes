@@ -491,6 +491,9 @@ export function MonteCarloPathsChart({
             Ziel über der Skala (Wert beschriftet)
           </span>
         ) : null}
+        {/* H-311 WM-17: die Pfade sind nominal gerechnet (wortgleich mit
+            services/pdf/components/mc_paths_chart.fan_value_basis_note). */}
+        <span data-testid="mc-paths-value-basis">{fanValueBasisNote(currency)}</span>
       </figcaption>
     </figure>
   );
@@ -498,6 +501,12 @@ export function MonteCarloPathsChart({
 
 // ---------------------------------------------------------------------------
 // Internals — exportiert fuer Tests.
+
+/** H-311 WM-17: Wertbasis des Faechers (nominal, wie gerechnet). */
+export function fanValueBasisNote(currency: string | null): string {
+  const unit = currency ? ` in ${currency}` : '';
+  return `Werte nominal${unit} des jeweiligen Jahres (nicht teuerungsbereinigt).`;
+}
 // ---------------------------------------------------------------------------
 
 interface FanBands {

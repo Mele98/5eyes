@@ -238,6 +238,21 @@ def _build_risk_premia_status(
     }
 
 
+CORRELATION_SOURCE_LABELS: dict[str, str] = {
+    "default:swiss_market_correlation_v1": (
+        "Standard-Korrelationsannahme Schweizer Markt (Vorlagewerte)"
+    ),
+}
+
+
+def correlation_policy_label(policy: dict[str, Any] | None) -> str:
+    """Klartext zur Korrelations-Policy; nie die Maschinenkennung."""
+    source = (policy or {}).get("source")
+    return CORRELATION_SOURCE_LABELS.get(
+        str(source), "Standard-Korrelationsannahme (Vorlagewerte)"
+    )
+
+
 def _build_correlation_disclosure(cma: Any) -> dict[str, Any]:
     """CMA-001 / CMA-CORR-001: Korrelationsannahmen offenlegen statt still
     verwenden -- Bucket-Matrix (Payload oder benannte Default-Policy) und
@@ -256,10 +271,13 @@ def _build_correlation_disclosure(cma: Any) -> dict[str, Any]:
         policy = jurisdiction_default_correlation_policy(cma)
         if policy is not None:
             bucket = {"source": "named_default_policy", "policy": policy}
+            # H-311: Kundentext ohne Maschinenkennungen (policy_name/source
+            # bleiben nur im Feld ``bucket_correlation.policy``).
             bucket_note = (
-                f"Bucket-Korrelationen: benannte Default-Policy {policy['decision_id']} "
-                f"({policy['policy_name']} {policy['version']}, Ausschussfreigabe "
-                "ausstehend) – die CMA-Version enthält keine eigene Matrix."
+                "Korrelationen zwischen den Anlageklassen: "
+                f"{correlation_policy_label(policy)} – die Kapitalmarktannahmen "
+                "enthalten keine eigene Korrelationsmatrix; "
+                "Freigabe durch den Anlageausschuss ausstehend."
             )
         else:
             bucket = {"source": "missing", "policy": None}

@@ -23,7 +23,7 @@ from typing import Mapping
 import numpy as np
 
 from core.reason_codes import DomainError, ReasonCode
-from core.stress_catalog import STRESS_CATALOG, STRESS_CATALOG_CURRENCY, fx_windows
+from core.stress_catalog import STRESS_CATALOG, STRESS_CATALOG_CURRENCY, fx_windows, scenario_period
 
 from .scenario_engine import BUCKET_ORDER, N_BUCKETS, simulate_wealth_paths
 
@@ -252,7 +252,7 @@ class StressScenarioSet:
 def _catalog_meta(name: str) -> dict:
     for sc in STRESS_CATALOG:
         if sc["id"] == name:
-            return {"label": sc["label"], "period": sc["period"]}
+            return {"label": sc["label"], "period": scenario_period(sc)}  # H-311 WM-03
     return {"label": name, "period": None}
 
 

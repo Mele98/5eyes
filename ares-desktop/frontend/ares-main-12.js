@@ -8320,7 +8320,7 @@ function buildStrategyBlockChips(prefs){
   if(productRules.length)add('Ohne '+productRules.join(', '));
   if(geo.noEm)add('Kein EM-Exposure');
   if(String(limits.singlePosition||'').trim())add('Einzelposition ≤ '+sbbFormatPctInput(limits.singlePosition));
-  if(String(limits.singleIssuer||'').trim())add('Emittent ≤ '+sbbFormatPctInput(limits.singleIssuer));
+  if(String(limits.singleIssuer||'').trim())add('Anbieter ≤ '+sbbFormatPctInput(limits.singleIssuer));
   if(String(limits.maxIlliquid||'').trim())add('Illiquid ≤ '+sbbFormatPctInput(limits.maxIlliquid));
   // Eine Reserve-Vorgabe: Altbestaende mit liquidityReserveTarget zeigen
   // denselben (groesseren) Betrag, den die Engine per max() ohnehin nutzt.

@@ -119,14 +119,16 @@ def _norm_hardness(value: str | None) -> str:
 
 
 def _prob_cell(probability: float | None) -> str:
-    """Wahrscheinlichkeit als Prozent-Text (1 Dezimal)."""
+    """Wahrscheinlichkeit als Prozent-Text, ganze Prozent (H-311 WM-19: die
+    Simulation ist auf etwa einen Prozentpunkt genau; nur Anzeige -- Status
+    und Schwellen rechnen mit dem ungerundeten Wert)."""
     if probability is None:
         return "—"
     try:
         pct = max(0.0, min(1.0, float(probability))) * 100.0
     except (TypeError, ValueError):
         return "—"
-    return format_pct_value(pct, decimals=0) if abs(pct - round(pct)) < 0.05 else format_pct_value(pct, decimals=1)
+    return format_pct_value(pct, decimals=0)
 
 
 # Sprint C1 (2026-06-07): Goal-Achievability-Ampel-Balken (visuell)
@@ -198,7 +200,7 @@ def _probability_bar_drawing(probability: float | None, color_hex: str | None) -
 
     # Prozent-Text rechts vom Balken
     pct = prob * 100.0
-    pct_text = format_pct_value(pct, decimals=0) if abs(pct - round(pct)) < 0.05 else format_pct_value(pct, decimals=1)
+    pct_text = format_pct_value(pct, decimals=0)  # H-311 WM-19: ganze Prozent
     drawing.add(String(
         (w_mm + 2) * mm, 0.5 * mm,
         pct_text, fontSize=8,

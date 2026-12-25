@@ -22,6 +22,14 @@ import { ReportPage } from '@/components/ReportPage';
 import { formatBpsAsPct } from '@/lib/format';
 import { formatStoredAmount } from '@/lib/presentationRounding';
 
+/** H-311 WM-13: Umfang des Ausweises -- welche Kostenarten enthalten sind und
+ * welche nicht. Wortgleich mit services/pdf/components/kostenausweis.py
+ * (COST_SCOPE_INCLUDED / COST_SCOPE_NOT_CAPTURED; Gleichheit per Backend-Test). */
+const COST_SCOPE_INCLUDED =
+  'Enthalten: Gebühren gemäss Gebührenvereinbarung, Produktkosten (TER), geschätzte Transaktionskosten der Umsetzung und MWST, soweit ausgewiesen.';
+const COST_SCOPE_NOT_CAPTURED =
+  'Nicht erfasst: Ausgabe- und Rücknahmekommissionen, Ausstiegs- und Saldierungskosten, Performance Fees, produktinterne Transaktionskosten ausserhalb der TER und Kosten späteren Rebalancings.';
+
 interface KostenausweisProps {
   data: CostDisclosureData;
 }
@@ -114,6 +122,10 @@ export function Kostenausweis({ data }: KostenausweisProps) {
           )}
 
           <VatBlock vat={data.vat} currency={currency} />
+
+          <p className="mt-block text-caption text-ink-muted" data-testid="cost-scope">
+            <span className="font-semibold">Umfang des Ausweises.</span> {COST_SCOPE_INCLUDED} {COST_SCOPE_NOT_CAPTURED}
+          </p>
 
           {warnings.length > 0 ? (
             <div className="mt-block border-l-4 border-accent bg-canvas-subtle px-5 py-4">

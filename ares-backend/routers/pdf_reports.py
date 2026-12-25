@@ -952,7 +952,7 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
 
     # Exact immutable anchors only. In particular, do not call the runtime
     # reference-data seeder or use today's CMA as a replacement snapshot.
-    from services.portfolio_engine import build_target_payload_from_allocation
+    from services.portfolio_engine import build_target_payload_from_allocation, tail_distribution_state
 
     engine_payload = build_target_payload_from_allocation(
         db=db,
@@ -1281,6 +1281,7 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
     target_depletion_note = current_depletion_note = None
     risk_free_bps = risk_free_source = risk_free_missing_reason = None  # K-25a
     forecast_cost_note = forecast_cost_status = None  # R-00c (H-307 Q2): Kostenbasis der Simulation
+    tail_state = _tail_distribution_state(snapshot_cma, engine_payload, tail_distribution_state)  # H-311 WM-01
     if engine_payload is not None:
         mc = engine_payload.get("monte_carlo") or {}
         forecast_cost_note = forecast_cost_fields(mc.get("cost_basis")).get("cost_disclosure") or None
@@ -1446,7 +1447,24 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
         band_house_deviations=list(band_disclosure["deviations"]),
         band_house_profile=band_disclosure["profile"],
         band_deviation_reason=band_disclosure["reason"],
+        tail_distribution_state=tail_state,  # H-311 WM-01
     )
+
+
+def _tail_distribution_state(cma, engine_payload: dict | None, state_fn) -> str:
+    """H-311 WM-01: Verteilungsform der Projektion fuer das Glossar -- aus der
+    gebundenen CMA und dem Tail-Flag der Modellbasis des Laufs (``tail_model``).
+    ``state_fn`` = services.return_moments.tail_distribution_state (ueber den
+    bestehenden Engine-Import gereicht, keine neue Modulkante)."""
+    mc = (engine_payload or {}).get("monte_carlo") or {}
+    basis = mc.get("model_basis") if isinstance(mc.get("model_basis"), dict) else {}
+    tail_model = str(basis.get("tail_model") or "")
+    tail_applied = (
+        True if tail_model.startswith("bounded_cornish_fisher")
+        else False if tail_model.startswith("lognormal")
+        else None
+    )
+    return state_fn(cma, tail_applied=tail_applied)
 
 
 def _assert_client_pdf_fx_basis(db: Session, mandate: Mandate) -> None:

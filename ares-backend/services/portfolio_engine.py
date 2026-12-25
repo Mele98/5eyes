@@ -1599,6 +1599,7 @@ from services.portfolio_engine_mc_simulation import (  # noqa: F401,E402
     _simulation_transaction_cost_bps,
     _simulation_use_tail_risk,
     path_simulation_method_sentence, path_simulation_projection_sentence,  # AUDIT-2026-11 D1
+    tail_distribution_state,  # H-311 WM-01: Re-Export fuer das Anlagestrategie-PDF
     _stddev_bps,
     _target_bucket_values,
     _twr_annualized_bps,
@@ -3946,7 +3947,7 @@ def generate_target_allocation(
         summaries_key="current_goal_summaries",
     )
     goal_analysis = _merge_goal_analysis_with_monte_carlo(goal_analysis, monte_carlo, achievability=goal_achievability)
-    reasoning.append(path_simulation_method_sentence(prefs["simulation"]))  # AUDIT-2026-11 D1
+    reasoning.append(path_simulation_method_sentence(prefs["simulation"], cma))  # AUDIT-2026-11 D1, H-311 WM-01
     reasoning.append(inputs["projection_horizon"]["sentence"])
 
     # Race-Hardening: pessimistic Lock, damit parallele
@@ -6228,7 +6229,7 @@ def build_target_payload_from_allocation(
         "reasoning": (
             [
                 "Verwendet die bestehende aktuelle Soll-Allokation.",
-                path_simulation_projection_sentence(prefs["simulation"]),  # AUDIT-2026-11 D1
+                path_simulation_projection_sentence(prefs["simulation"], cma),  # AUDIT-2026-11 D1, H-311 WM-01
                 projection_horizon["sentence"],
             ]
             + (

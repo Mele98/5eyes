@@ -294,6 +294,8 @@ function GoalRow({ g }: { g: GoalEntry }) {
         {/* PB-03: Renditeziel/Maximierung haben keinen Rappen-Zielwert (Backend 0)
             → "CHF 0" wäre irreführend; dann "—". */}
         {g.target_amount_rappen ? formatChfRappen(g.target_amount_rappen, { currency }) : '—'}
+        {/* H-311 WM-17: Wertbasis wie gerechnet (nominal/real). */}
+        {g.target_amount_rappen && g.target_value_mode === 'real' ? ' real' : ''}
       </td>
       <td className="py-4 pr-4 align-top">
         {legacy ? (
@@ -305,7 +307,8 @@ function GoalRow({ g }: { g: GoalEntry }) {
       </td>
       <td className="py-4 text-right align-top font-mono text-ink">
         {/* H301-02: ausserhalb Horizont = nicht bewertet, nie 0 %. */}
-        {g.outside_simulation_horizon ? 'nicht bewertet' : formatBpsAsPct(g.probability_bps)}
+        {/* H-311 WM-19: ganze Prozent (Simulationsgenauigkeit), nur Anzeige. */}
+        {g.outside_simulation_horizon ? 'nicht bewertet' : formatBpsAsPct(g.probability_bps, { decimals: 0 })}
       </td>
       <td className="py-4 pl-4 text-right align-top font-mono text-ink" data-testid="goal-shortfall">
         {shortfallText(g.goal_shortfall)}

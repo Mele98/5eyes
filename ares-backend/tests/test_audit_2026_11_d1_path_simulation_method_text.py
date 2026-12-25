@@ -71,10 +71,13 @@ def test_pdf_glossary_standard_deviation_does_not_imply_normal_model():
     """H-859-7 (Pruefrunde #859): der Glossar-Satz "Bei normalverteilten
     Portfoliorenditen liegen die Renditen mit ... ca. 68% ..." legte nahe,
     die Projektion rechne normalverteilt. Neu: Standardabweichung als
-    Schwankungsbreite, Hinweis auf schiefe Verteilung mit Extremverlusten."""
+    Schwankungsbreite, Hinweis auf schiefe Verteilung mit Extremverlusten.
+    H-311 WM-01: der Fat-Tail-Satz steht nur noch, wenn die CMA Tail-Momente
+    traegt (static_texts.kennzahlen_definitions; test_h311_wm_honesty.py)."""
     from services.pdf.components import static_texts
 
     source = Path(static_texts.__file__).read_text(encoding="utf-8")
     assert "Bei normalverteilten" not in source
     assert "ca. 68%" not in source
-    assert "häufigeren Extremverlusten als eine" in source
+    tail = dict(static_texts.kennzahlen_definitions(tail_state="tail"))["Standardabweichung"]
+    assert "häufigeren Extremverlusten als eine" in tail

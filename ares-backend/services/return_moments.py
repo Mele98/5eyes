@@ -210,6 +210,38 @@ def arithmetic_moments_to_log_parameters(
     return log_location, log_scale
 
 
+# H-311 WM-01: welche Verteilungsform die Projektion tatsaechlich rechnet --
+# fuer Kundentexte (Glossar, Methodensatz), keine Rechnung. Beide Engines lesen
+# Schiefe/Kurtosis als ``getattr(cma, ...) or 0``; Cornish-Fisher greift oben
+# nur bei einem Moment != 0, sonst bleibt es lognormal (bitgleich).
+TAIL_RISKY_BUCKETS = ("equities", "bonds", "real_estate", "alternatives")
+
+
+def tail_distribution_state(cma, *, tail_applied: bool | None = None) -> str:
+    """``tail`` | ``partial`` | ``lognormal`` | ``unknown``.
+
+    ``cma``: die an die Rechnung gebundene CMA-Zeile; ``tail_applied``: das
+    Tail-Flag des Laufs (None = nicht belegt). Liquiditaet bleibt aussen vor
+    (sigma 0 in der Projektion). Eine ausdrueckliche 0 rechnet genauso
+    lognormal wie ein fehlender Wert."""
+    if cma is None:
+        return "unknown"
+    if tail_applied is False:
+        return "lognormal"
+    with_tail = [
+        bucket for bucket in TAIL_RISKY_BUCKETS
+        if any(
+            float(getattr(cma, f"{bucket}_{moment}_bps", 0) or 0) != 0.0
+            for moment in ("skewness", "excess_kurt")
+        )
+    ]
+    if not with_tail:
+        return "lognormal"
+    if tail_applied is None:
+        return "unknown"
+    return "tail" if len(with_tail) == len(TAIL_RISKY_BUCKETS) else "partial"
+
+
 # K-25a: risikofreier Referenzsatz der Sharpe-Ratio. Er ist ein CMA-Moment wie
 # die uebrigen Werte dieses Moduls: die Liquiditaets-/Geldmarktrendite
 # ``liquidity_return_bps`` der CMA-Zeile, mit der die Engine die Anlageklasse

@@ -436,6 +436,8 @@ export interface GoalEntry {
   label: string;
   goal_type: string;
   target_amount_rappen: number;
+  /** H-311 WM-17: Wertbasis des Zielbetrags (Goal.value_mode); fehlt = Altpayload. */
+  target_value_mode?: 'nominal' | 'real' | null;
   target_date: string;
   hardness: GoalHardness;
   /** Wahrscheinlichkeit in bps (8500 = 85%) */

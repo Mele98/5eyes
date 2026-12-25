@@ -1703,6 +1703,14 @@ def _build_positionen(db: Session, mandate: Mandate) -> dict[str, Any]:
     }
 
 
+def _goal_value_mode(meta) -> str | None:
+    """H-311 WM-17: Wertbasis des Zielbetrags (Goal.value_mode), None ohne Ziel."""
+    if meta is None:
+        return None
+    mode = str(getattr(meta, "value_mode", "") or "nominal").strip().lower()
+    return mode if mode in ("nominal", "real") else None
+
+
 def _build_pruefpunkte() -> dict[str, Any]:
     """Sektion 6 — Was wir im Depotcheck prüfen. 10 statische Beschreibungs-
     Blöcke. Berater-Override-Mechanismus folgt in eigenem Sprint (kein
@@ -1732,10 +1740,14 @@ def _build_pruefpunkte() -> dict[str, Any]:
             {
                 "key": "konzentrationsrisiken",
                 "title": "Konzentrationsrisiken",
+                # H-311 WM-02: nur, was der Depotcheck rechnet (Gewicht und
+                # Herfindahl-Index der Positionen, services/depot_check.py);
+                # es gibt kein Emittentenfeld und keine Themenzuordnung.
                 "beschreibung": (
-                    "Identifikation von Einzeltitel-, Themen- und "
-                    "Emittentenklumpen, die die Portfolio-Robustheit "
-                    "beeinträchtigen können."
+                    "Gewicht der grössten Einzelpositionen und Herfindahl-Index "
+                    "über die Positionen, Länder und Branchen. Klumpen bei "
+                    "einem Emittenten über mehrere Produkte hinweg werden "
+                    "nicht geprüft."
                 ),
             },
             {
@@ -2919,6 +2931,7 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
                 "label": str(getattr(meta, "label", "") or "") or "—",
                 "goal_type": str(getattr(meta, "goal_type", "") or ""),
                 "target_amount_rappen": target_amount,
+                "target_value_mode": _goal_value_mode(meta),  # H-311 WM-17
                 "target_date": str(getattr(meta, "target_date", "") or ""),
                 "hardness": str(getattr(meta, "hardness", "") or ""),
                 "probability_bps": None,
@@ -2971,6 +2984,7 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
             ),
             "goal_type": str(getattr(meta, "goal_type", "") or ""),
             "target_amount_rappen": target_amount,
+            "target_value_mode": _goal_value_mode(meta),  # H-311 WM-17
             "target_date": str(getattr(meta, "target_date", "") or ""),
             "hardness": str(r.get("hardness", "") or ""),
             # H301-02: ausserhalb Horizont = nicht bewertet -> None, nie 0 %.

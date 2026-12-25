@@ -291,6 +291,12 @@ class AnlagestrategieData:
     band_deviation_reason: str | None = None
     """Dokumentierte Begruendung der Abweichung (bandDeviationReason)."""
 
+    # ---- H-311 WM-01 ----
+    tail_distribution_state: str | None = None
+    """Verteilungsform der Simulation (static_texts.tail_distribution_state:
+    tail | partial | lognormal | unknown) fuer das Kennzahlen-Glossar.
+    None = nicht belegt (neutraler Satz)."""
+
 
 @dataclass(frozen=True)
 class VertragData:

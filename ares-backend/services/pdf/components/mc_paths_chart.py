@@ -392,6 +392,14 @@ def _draw_legend(
         ))
 
 
+def fan_value_basis_note(currency: str | None) -> str:
+    """H-311 WM-17: Wertbasis des Faechers -- die Pfade sind nominal gerechnet
+    (core.goal_metric_contract: «Die Pfade der Simulation sind nominal»).
+    Wortgleich mit reporting/src/components/MonteCarloPathsChart.tsx."""
+    unit = f" in {currency}" if currency else ""
+    return f"Werte nominal{unit} des jeweiligen Jahres (nicht teuerungsbereinigt)."
+
+
 def _spaced_indices(length: int, n_max: int) -> list[int]:
     if length <= n_max:
         return list(range(length))
@@ -414,6 +422,7 @@ def _shorten(value: str, max_len: int) -> str:
 
 __all__ = [
     "build_mc_paths_drawing",
+    "fan_value_basis_note",
     "compute_y_scale",
     "make_y_tick_formatter",
     "nice_step",
