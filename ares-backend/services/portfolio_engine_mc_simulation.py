@@ -461,14 +461,14 @@ def path_simulation_distribution_phrase(simulation_prefs: dict | None, cma=None)
     if state == "lognormal" and use_tail:
         return (
             "lognormalen Jahresrenditen ohne zusätzliche Schiefe und ohne Fat Tails "
-            "(die Kapitalmarktannahmen enthalten keine Tail-Momente; Extremverluste "
-            "können unterschätzt sein)"
+            "(für keine Anlageklasse sind Schiefe oder Kurtosis hinterlegt; "
+            "Extremverluste können unterschätzt sein)"
         )
     if state == "partial":
         return (
             "lognormalen Jahresrenditen mit Cornish-Fisher-Korrektur für Schiefe und "
-            "Wölbung nur für die Anlageklassen mit Tail-Momenten in den "
-            "Kapitalmarktannahmen; für die übrigen ohne zusätzliche Schiefe und Fat Tails"
+            "Wölbung nur für die Anlageklassen mit hinterlegter Schiefe oder Kurtosis; "
+            "für die übrigen ohne zusätzliche Schiefe und Fat Tails"
         )
     if use_tail:
         return (

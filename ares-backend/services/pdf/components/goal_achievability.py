@@ -194,7 +194,7 @@ def _probability_bar_drawing(probability: float | None, color_hex: str | None) -
 
     # Prozent-Text rechts vom Balken
     pct = prob * 100.0
-    pct_text = format_pct_value(pct, decimals=0) if abs(pct - round(pct)) < 0.05 else format_pct_value(pct, decimals=1)
+    pct_text = format_pct_value(pct, decimals=0)  # H-311 WM-19: ganze Prozent
     drawing.add(String(
         (w_mm + 2) * mm, 0.5 * mm,
         pct_text, fontSize=8,

@@ -26,9 +26,9 @@ import { formatStoredAmount } from '@/lib/presentationRounding';
  * welche nicht. Wortgleich mit services/pdf/components/kostenausweis.py
  * (COST_SCOPE_INCLUDED / COST_SCOPE_NOT_CAPTURED; Gleichheit per Backend-Test). */
 const COST_SCOPE_INCLUDED =
-  'Enthalten: Dienstleistungsgebühren gemäss Gebührenvereinbarung (Beratung bzw. Verwaltung, Depot, Plattform, einmalige Einrichtungs- und Einstiegsgebühr), laufende Produktkosten (TER), geschätzte Transaktionskosten der Umsetzung sowie die Mehrwertsteuer, soweit ausgewiesen.';
+  'Enthalten: Gebühren gemäss Gebührenvereinbarung, Produktkosten (TER), geschätzte Transaktionskosten der Umsetzung und MWST, soweit ausgewiesen.';
 const COST_SCOPE_NOT_CAPTURED =
-  'Nicht erfasst: Ausgabe- und Rücknahmekommissionen der Produkte, Ausstiegs- und Saldierungskosten, Performance Fees, produktinterne Transaktionskosten ausserhalb der TER sowie Transaktionskosten aus späterem Rebalancing.';
+  'Nicht erfasst: Ausgabe- und Rücknahmekommissionen, Ausstiegs- und Saldierungskosten, Performance Fees, produktinterne Transaktionskosten ausserhalb der TER und Kosten späteren Rebalancings.';
 
 interface KostenausweisProps {
   data: CostDisclosureData;

@@ -141,9 +141,7 @@ def build_kostenausweis_flowables(
         out.append(_assumptions_panel(warnings, styles, compact=compact))
 
     out.append(Spacer(1, (3 if compact else 5) * mm))
-    out.append(_scope_note(styles))  # H-311 WM-13
-    out.append(Spacer(1, (2 if compact else 3) * mm))
-    out.append(_legal_note(styles, compact=compact))
+    out.append(_legal_note(styles, compact=compact, with_scope=True))  # H-311 WM-13
     return out
 
 
@@ -152,25 +150,20 @@ def build_kostenausweis_flowables(
 # Saetze stehen im Reporting (reporting/src/pages/Kostenausweis.tsx,
 # COST_SCOPE_*; Gleichheit per Test).
 COST_SCOPE_INCLUDED = (
-    "Enthalten: Dienstleistungsgebühren gemäss Gebührenvereinbarung (Beratung "
-    "bzw. Verwaltung, Depot, Plattform, einmalige Einrichtungs- und "
-    "Einstiegsgebühr), laufende Produktkosten (TER), geschätzte "
-    "Transaktionskosten der Umsetzung sowie die Mehrwertsteuer, soweit "
-    "ausgewiesen."
+    "Enthalten: Gebühren gemäss Gebührenvereinbarung, Produktkosten (TER), "
+    "geschätzte Transaktionskosten der Umsetzung und MWST, soweit ausgewiesen."
 )
 COST_SCOPE_NOT_CAPTURED = (
-    "Nicht erfasst: Ausgabe- und Rücknahmekommissionen der Produkte, "
-    "Ausstiegs- und Saldierungskosten, Performance Fees, produktinterne "
-    "Transaktionskosten ausserhalb der TER sowie Transaktionskosten aus "
-    "späterem Rebalancing."
+    "Nicht erfasst: Ausgabe- und Rücknahmekommissionen, Ausstiegs- und "
+    "Saldierungskosten, Performance Fees, produktinterne Transaktionskosten "
+    "ausserhalb der TER und Kosten späteren Rebalancings."
 )
 
 
-def _scope_note(styles) -> Paragraph:
-    return Paragraph(
+def _scope_note_xml() -> str:
+    return (
         f"<b>Umfang des Ausweises.</b> {_escape(COST_SCOPE_INCLUDED)} "
-        f"{_escape(COST_SCOPE_NOT_CAPTURED)}",
-        _style(styles["caption"], color=COLOR_INK_MUTED),
+        f"{_escape(COST_SCOPE_NOT_CAPTURED)}"
     )
 
 
@@ -344,7 +337,7 @@ def _assumptions_panel(warnings: list[str], styles, *, compact: bool) -> Table:
     return table
 
 
-def _legal_note(styles, *, compact: bool = False) -> Table:
+def _legal_note(styles, *, compact: bool = False, with_scope: bool = False) -> Table:
     text = (
         "<b>Rechtlicher Hinweis.</b> Dieser Ex-ante-Kostenausweis ist eine "
         "vorausschauende Berechnung gemäss Art. 8 und 9 FIDLEG sowie Art. 8 "
@@ -357,7 +350,12 @@ def _legal_note(styles, *, compact: bool = False) -> Table:
         "Prospekte. Der Ausweis ersetzt keine Ex-post-Kostenabrechnung."
     )
     content = Paragraph(text, _style(styles["caption"], color=COLOR_INK_MUTED))
-    table = Table([[content]], colWidths=[_inner_width()])
+    cell: Any = content
+    if with_scope:
+        # H-311 WM-13: Umfang im selben Kasten und in derselben Zelle (kein
+        # zusaetzlicher Block, die Seitenzahl des Ausweises bleibt).
+        cell = [Paragraph(_scope_note_xml(), _style(styles["micro"], color=COLOR_INK_MUTED)), content]
+    table = Table([[cell]], colWidths=[_inner_width()])
     table.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, -1), COLOR_CANVAS_SUBTLE),
         ("LINEABOVE", (0, 0), (-1, 0), 0.7, COLOR_ACCENT),

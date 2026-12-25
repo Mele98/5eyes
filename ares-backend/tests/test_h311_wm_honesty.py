@@ -176,13 +176,17 @@ def test_wm02_no_issuer_claims_in_customer_or_advisor_texts():
     offenders = []
     roots = [BACKEND / "services", BACKEND / "routers", BACKEND / "core"]
     files = [p for r in roots for p in r.rglob("*.py")]
-    files += [p for p in FRONTEND.glob("*.js")] + [FRONTEND / "ares.html"]
+    files += [p for p in FRONTEND.glob("*.js")]
     files += [p for p in REPORTING.rglob("*.tsx") if ".test." not in p.name]
     for path in files:
         if "node_modules" in path.parts or "vendor" in path.parts:
             continue
         if pattern.search(path.read_text(encoding="utf-8", errors="ignore")):
             offenders.append(str(path.relative_to(REPO)))
+    from tests.monolith_source import read_monolith_bundle
+
+    if pattern.search(read_monolith_bundle()):
+        offenders.append("ares-desktop/frontend/ares.html (Bundle)")
     assert offenders == []
 
 
@@ -248,17 +252,32 @@ def _cost_payload():
     }
 
 
-def test_wm13_cost_pdf_names_included_and_not_captured_kinds():
-    from reportlab.platypus import Paragraph
+def _plain_texts(flowables) -> str:
+    from reportlab.platypus import KeepTogether, Paragraph, Table
 
+    out = []
+    for f in flowables:
+        if isinstance(f, Paragraph):
+            out.append(f.getPlainText())
+        elif isinstance(f, KeepTogether):
+            out.append(_plain_texts(f._content))
+        elif isinstance(f, Table):
+            out.append(_plain_texts([c for row in f._cellvalues for c in row]))
+        elif isinstance(f, (list, tuple)):
+            out.append(_plain_texts(f))
+    return " ".join(out)
+
+
+def test_wm13_cost_pdf_names_included_and_not_captured_kinds():
     from services.pdf.components.kostenausweis import build_kostenausweis_flowables
     from services.pdf.components.advisory_palette import make_advisory_styles
 
     flow = build_kostenausweis_flowables(_cost_payload(), make_advisory_styles())
-    texts = " ".join(f.getPlainText() for f in flow if isinstance(f, Paragraph))
+    texts = _plain_texts(flow)
     assert "Umfang des Ausweises." in texts
     for kind in ("Ausgabe- und Rücknahmekommissionen", "Ausstiegs- und Saldierungskosten",
-                 "Performance Fees", "produktinterne Transaktionskosten ausserhalb der TER"):
+                 "Performance Fees", "produktinterne Transaktionskosten ausserhalb der TER",
+                 "Rebalancings"):
         assert kind in texts, kind
 
 
@@ -269,7 +288,9 @@ def test_wm13_reporting_and_desktop_name_the_scope():
     assert f"'{COST_SCOPE_INCLUDED}'" in tsx
     assert f"'{COST_SCOPE_NOT_CAPTURED}'" in tsx
     assert "{COST_SCOPE_INCLUDED} {COST_SCOPE_NOT_CAPTURED}" in tsx
-    html = (FRONTEND / "ares.html").read_text(encoding="utf-8")
+    from tests.monolith_source import read_monolith_bundle
+
+    html = read_monolith_bundle()
     assert "Nicht erfasst: Ausgabe-, Rücknahme-, Ausstiegskosten, Performance Fees" in html
 
 
@@ -293,6 +314,8 @@ def test_wm17_goal_target_carries_value_mode():
     assert _goal_value_mode(None) is None
     real = _goal_target_text({"target_amount_rappen": 6_000_000, "target_value_mode": "real"}, "CHF")
     assert real.endswith(" real") and "60'000" in real
+    nominal = _goal_target_text({"target_amount_rappen": 6_000_000, "target_value_mode": "nominal"}, "CHF")
+    assert nominal.endswith("60'000")  # nominal = Regel, Hinweis beim Faecher
     assert _goal_target_text({"target_amount_rappen": 0, "target_value_mode": "real"}, "CHF").endswith("0")
 
 

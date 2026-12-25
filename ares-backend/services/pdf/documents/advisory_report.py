@@ -111,15 +111,18 @@ logger = logging.getLogger(__name__)
 
 # H-311 WM-17: Zielwerte tragen ihre Wertbasis (Goal.value_mode).
 GOAL_VALUE_MODE_NOTE = (
-    "Zielwerte: «nominal» = Betrag zum Zeitpunkt der Fälligkeit; «real» = Betrag "
-    "in heutiger Kaufkraft, bis zur Fälligkeit mit der Teuerung fortgeschrieben."
+    "Zielwerte nominal (Betrag zum Zeitpunkt der Fälligkeit), ausser mit «real» "
+    "bezeichnet (Betrag in heutiger Kaufkraft, bis zur Fälligkeit mit der "
+    "Teuerung fortgeschrieben)."
 )
 
 
 def _goal_target_text(goal: dict, currency: str | None) -> str:
     amount = format_chf_rappen(goal.get("target_amount_rappen"), currency=currency)
     mode = goal.get("target_value_mode")
-    return f"{amount} {mode}" if mode in ("nominal", "real") and goal.get("target_amount_rappen") else amount
+    # Nur «real» wird markiert (nominal ist die Regel, Hinweis beim Faecher);
+    # so bleibt die Spaltenbreite fuer nominale Ziele unveraendert.
+    return f"{amount} real" if mode == "real" and goal.get("target_amount_rappen") else amount
 
 
 # ---------------------------------------------------------------------------
@@ -1577,12 +1580,6 @@ def _build_goals_flowables(gbi: dict, styles: dict, *, currency: str = "CHF") ->
     chart = build_mc_paths_drawing(mc, goals, currency=mc.get("amount_currency"))
     if chart is not None:
         out.append(chart)
-        # H-311 WM-17: nominal/real wie gerechnet (Faecher nominal; Zielwerte
-        # je Ziel nominal oder real, Spalte «Zielwert»).
-        out.append(Paragraph(
-            _escape(fan_value_basis_note(mc.get("amount_currency")) + " " + GOAL_VALUE_MODE_NOTE),
-            _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
-        ))
         if mc.get("horizon_note"):
             # SIM-HORIZON-FROM-RISK-PROFILE-001: bestimmende Groesse nennen.
             out.append(Paragraph(
@@ -1622,6 +1619,16 @@ def _build_goals_flowables(gbi: dict, styles: dict, *, currency: str = "CHF") ->
             "höher priorisierten Zielen vollständig finanziert ist. "
             "<b>Plan-Solvenz:</b> Anteil der Verläufe, in denen alle Ziele "
             "gemeinsam finanziert sind.",
+            _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
+        ))
+        # H-311 WM-17: nominal/real wie gerechnet (Faecher nominal; Zielwerte
+        # nominal, ausser als «real» bezeichnet). Unter der Tabelle, damit
+        # Faecher und Zieltabelle zusammenbleiben.
+        out.append(Paragraph(
+            _escape(
+                (fan_value_basis_note(mc.get("amount_currency")) + " " if chart is not None else "")
+                + GOAL_VALUE_MODE_NOTE
+            ),
             _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
         ))
         if gbi.get("shortfall_note"):
@@ -1831,7 +1838,10 @@ def _goals_table(
             # Technischer Typ-Schluessel ohne Unterstrich (Einmalige_Ausgabe).
             _safe_string(g.get("goal_type")).replace("_", " "),
             _format_swiss_date(_safe_string(g.get("target_date"))) or "—",
-            _nobreak(_goal_target_text(g, currency)),  # H-311 WM-17
+            # H-311 WM-17: Betrag ungebrochen, «real» darf umbrechen (die
+            # Spaltenbreite bleibt die des Betrags).
+            " ".join(filter(None, (_nobreak(format_chf_rappen(g.get("target_amount_rappen"), currency=currency)),
+                                   "real" if _goal_target_text(g, currency).endswith(" real") else ""))),
             status_fields["status_label"],
             _nobreak(goal_shortfall_cell_text(g.get("goal_shortfall"), _shortfall_amount)),
             _nobreak(prob),

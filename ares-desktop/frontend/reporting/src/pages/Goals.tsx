@@ -293,7 +293,7 @@ function GoalRow({ g }: { g: GoalEntry }) {
             → "CHF 0" wäre irreführend; dann "—". */}
         {g.target_amount_rappen ? formatChfRappen(g.target_amount_rappen, { currency }) : '—'}
         {/* H-311 WM-17: Wertbasis wie gerechnet (nominal/real). */}
-        {g.target_amount_rappen && g.target_value_mode ? ` ${g.target_value_mode}` : ''}
+        {g.target_amount_rappen && g.target_value_mode === 'real' ? ' real' : ''}
       </td>
       <td className="py-4 pr-4 align-top">
         {legacy ? (
