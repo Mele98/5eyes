@@ -106,6 +106,16 @@ export function Goals({ data, projectionGate, mandateId }: GoalsProps) {
           {mc.cost_disclosure}
         </p>
       ) : null}
+      {/* H-316: Vergleich IST gegen SOLL nur mit Satz zur Gleichwertigkeit (Server). */}
+      {!projectionsHidden && mc?.comparison_label ? (
+        <p
+          data-testid="goals-comparison-label"
+          data-equivalent={mc.comparison_equivalent ? '1' : '0'}
+          className="mt-1 text-caption text-ink-muted"
+        >
+          {mc.comparison_label}
+        </p>
+      ) : null}
 
       {goals.length === 0 ? (
         <p className="mt-section italic text-caption text-ink-subtle">

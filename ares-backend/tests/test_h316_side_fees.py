@@ -317,3 +317,43 @@ def test_input_hash_part_empty_without_fee():
     part = fa.provider_fee_hash_part(SimpleNamespace(provider_fee_json=fa.side_fee_json(_ist())))
     assert part[0] == "provider_fee" and '"annual_bps":110' in part[1]
     assert fa.provider_fee_hash_part(SimpleNamespace(provider_fee_json="{")) == ("provider_fee", "invalid")
+
+
+# ── A/B: netto je Policy nach ihrer EIGENEN Vereinbarung (H-316 §5.4) ────────
+
+def _fee_model(advisory_bps):
+    return json.dumps({"default_advisory_fee_bps": advisory_bps, "management_fee_bps": 0, "custody_fee_bps": 0,
+                       "platform_fee_bps": 0, "onboarding_fee_bps": 0, "entry_fee_bps": 0})
+
+
+def test_ab_net_return_oracle_per_own_policy():
+    vat = {"liable": True, "rate_bps": VAT}
+    a = fa.policy_net_return("policy_a", _fee_model(120), vat, 500)
+    b = fa.policy_net_return("policy_b", _fee_model(95), vat, 500)
+    assert 500 - Fraction(120 * 10810, 10_000) == Fraction("370.28") and a["expected_return_net_bps"] == 370
+    assert 500 - _eff(95, VAT) == Fraction("397.305") and b["expected_return_net_bps"] == 397
+    comp = fa.policy_comparison(a, b)
+    assert comp["fee_equivalence"]["equivalent"] and comp["expected_return_net_delta_bps"] == 27
+    none = fa.policy_net_return("policy_a", None, vat, 500)
+    assert none["expected_return_net_bps"] is None
+    comp = fa.policy_comparison(none, b)
+    assert comp["expected_return_net_delta_bps"] is None
+    assert comp["fee_equivalence"]["label"].startswith("Vergleich nicht gleichwertig: Strategiemodell A vor Gebühren.")
+
+
+def test_f7_fee_agreement_parity_with_the_run():
+    """N2/F7: Vereinbarung des Laufs weicht von der Kostenbasis der Prognose ab ->
+    nicht gleichwertig, «neu berechnen»; gleiche Vereinbarung (auch anders
+    serialisiert) oder kein Lauf -> keine Aussage."""
+    basis = _with_ist(_soll_basis())
+    fields = fa.forecast_cost_fields(basis)
+    assert fields["comparison_equivalent"] is True
+    same = json.dumps({"entry_fee_bps": 0, "onboarding_fee_bps": 0, "platform_fee_bps": 0,
+                       "custody_fee_bps": 0, "management_fee_bps": 0, "default_advisory_fee_bps": SOLL_A})
+    assert fa.with_fee_parity(fields, basis, same) == fields
+    assert fa.with_fee_parity(fields, basis, None) == fields
+    changed = fa.with_fee_parity(fields, basis, same.replace(f": {SOLL_A}", ": 120"))
+    assert changed["comparison_equivalent"] is False and changed["fee_agreement_changed"] is True
+    assert changed["comparison_label"] == (
+        "Vergleich nicht gleichwertig: Gebührenvereinbarung seit der Strategieberechnung geändert – "
+        "Strategie neu berechnen.")

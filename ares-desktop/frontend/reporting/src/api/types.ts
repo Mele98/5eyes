@@ -589,6 +589,12 @@ export interface MonteCarloPaths {
   cost_basis_status?: string;
   cost_basis_reason_code?: string | null;
   /**
+   * H-316: Vergleich IST gegen SOLL (Text vom Server, core.fee_agreement):
+   * «nach Gebühren beider Seiten» nur, wenn beide Seiten ihre Gebühr tragen.
+   */
+  comparison_label?: string;
+  comparison_equivalent?: boolean;
+  /**
    * G7 N4: Waehrung der Pfadwerte. Startvermoegen und Netto-Cashflow sind
    * Rohsummen ohne FX; nur bei einheitlicher Datensatzwaehrung gesetzt, sonst null.
    */

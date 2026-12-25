@@ -4114,6 +4114,10 @@ def _build_ab_backtest_section(db: Session, mandate: Mandate, run_ab_backtest) -
         "policy_b": policy_b,
         "buckets_diff": _ab_bucket_diff_list(raw.get("buckets_diff") or {}),
         "risk_metrics_diff": dict(raw.get("risk_metrics_diff") or {}),
+        # H-316: Gleichwertigkeit A/B nach Gebuehren (Delta netto nur gleichwertig).
+        "fee_equivalence_label": str((raw.get("fee_equivalence") or {}).get("label") or ""),
+        "fee_equivalent": bool((raw.get("fee_equivalence") or {}).get("equivalent")),
+        "expected_return_net_delta_bps": raw.get("expected_return_net_delta_bps"),
         "stress_diff": _ab_stress_diff_list(raw.get("stress_diff") or []) if released else [],
         # H-306 Rest 1: Waehrungsbasis der Stress-Differenzen (nur mit Zahlen).
         "stress_currency_note": str(raw.get("stress_currency_note") or "") if released else "",
@@ -4142,6 +4146,11 @@ def _ab_policy_summary(view: Mapping[str, Any]) -> dict[str, Any]:
         "max_risky_fraction_bps": int(view.get("max_risky_fraction_bps") or 0),
         "weights_bps": dict(view.get("weights_bps") or {}),
         "expected_return_bps": int(view.get("expected_return_bps") or 0),
+        # H-316 §5.4: nach der eigenen Gebuehrenvereinbarung (None = keine gueltige Vereinbarung).
+        "expected_return_net_bps": (
+            None if view.get("expected_return_net_bps") is None else int(view["expected_return_net_bps"])
+        ),
+        "fee_text": str(view.get("fee_text") or ""),
         "expected_volatility_bps": int(view.get("expected_volatility_bps") or 0),
         # R-00c: fehlende TER bleibt None (nie 0 als Ersatz), Grund mitgeben.
         "expected_ter_bps": None if view.get("expected_ter_bps") is None else int(view["expected_ter_bps"]),

@@ -1065,6 +1065,34 @@ def forecast_comparison(basis: Any) -> dict[str, Any]:
     return result
 
 
+# H-316 F7 (N2): Prognose und Lauf lesen die SOLL-Gebuehr aus verschiedenen
+# Quellen (Policy beim Generate gegen eingefrorene Vereinbarung des Laufs).
+# Nicht umbauen (H-310c-Bindung); weichen sie ab, ist der Vergleich nicht
+# gleichwertig und die Strategie ist neu zu berechnen.
+FEE_AGREEMENT_CHANGED_TEXT = (
+    NOT_EQUIVALENT_PREFIX + "Gebührenvereinbarung seit der Strategieberechnung geändert – "
+    "Strategie neu berechnen."
+)
+
+
+def fee_agreement_changed(basis: Any, current_fee_model_json: Any) -> bool:
+    """Paritaet ``mandate_cost_basis.fee_agreement_sha256`` gegen die kanonische
+    Vereinbarung des aktuellen Laufs. Ohne Lauf-Vereinbarung keine Aussage."""
+    if not isinstance(basis, Mapping) or current_fee_model_json in (None, ""):
+        return False
+    current = forecast_cost_basis(current_fee_model_json)
+    return current.get("fee_agreement_sha256") != basis.get("fee_agreement_sha256")
+
+
+def with_fee_parity(fields: Mapping[str, Any], basis: Any, current_fee_model_json: Any) -> dict[str, Any]:
+    """``forecast_cost_fields`` mit Paritaetspruefung (F7)."""
+    out = dict(fields)
+    if fee_agreement_changed(basis, current_fee_model_json):
+        out.update(comparison_label=FEE_AGREEMENT_CHANGED_TEXT, comparison_equivalent=False,
+                   fee_agreement_changed=True)
+    return out
+
+
 def side_fee_audit_text(canonical: Mapping[str, Any] | None, side: str) -> str:
     """Kurzsatz fuer das Aenderungsprotokoll (keine Rohdaten)."""
     if not canonical:
@@ -1129,7 +1157,166 @@ def ist_fee_blend_from_positions(positions: Any, convert: Any, total_rappen: int
     return blended_ist_fee(depots, int(total_rappen or 0))
 
 
+def benchmark_fee_notice_label(annual_label: str | None, canonical: Mapping[str, Any] | None) -> str | None:
+    """Backtest-Kostenhinweis: «0.40 %» bzw. «0.40 % zzgl. MWST 8.1 % = 0.43 %»
+    (H-316: MWST je Seite). ``annual_label`` = formatierter Satz exkl. MWST."""
+    side = canonical or {}
+    if annual_label and side.get("vat_status") == SIDE_VAT_PLUS and side.get("vat_rate_bps"):
+        q = side_effective_q(side_fee_from_canonical(SIDE_BENCHMARK, side))
+        return f"{annual_label} zzgl. MWST {int(side['vat_rate_bps']) / 100:g} % = {_pct(q)}"
+    if annual_label and side.get("vat_status") == SIDE_VAT_INCL:
+        return f"{annual_label} inkl. MWST"
+    return annual_label
+
+
+def with_side_fee_notices(notices: list, canonical: Mapping[str, Any] | None, equivalence: Any,
+                          benchmark_present: bool) -> list:
+    """H-316: Satz zur Gleichwertigkeit (nur mit Benchmark) und offengelegte
+    Produktkosten des Benchmarks im Kostenhinweis -- API, App und PDF gleich."""
+    side = canonical or {}
+    extra = []
+    if benchmark_present and side.get("product_costs_bps") is not None:
+        extra.append(f"Produktkosten (TER) des Benchmarks {_pct((int(side['product_costs_bps']), 1))} p.a. "
+                     "offengelegt, nicht abgezogen (beide Reihen sind Indexreihen vor Produktkosten).")
+    if benchmark_present and isinstance(equivalence, Mapping) and equivalence.get("label"):
+        extra.append(str(equivalence["label"]))
+    if not extra:
+        return list(notices)
+    return [dict(n, text=f"{n['text']} {' '.join(extra)}") if n.get("key") == "costs" else n for n in notices]
+
+
+
+def benchmark_side_fee_query(annual_bps: Any, vat_status: Any, vat_rate_bps: Any, product_costs_bps: Any) -> dict | None:
+    """Backtest-Eingabe (JSON- und PDF-Route) -> rohe Benchmark-Gebuehr; ohne
+    MWST-/Produktkosten-Angabe ``None`` (dann gilt ``benchmark_fee_bps`` wie bisher)."""
+    if vat_status is None and vat_rate_bps is None and product_costs_bps is None:
+        return None
+    raw: dict[str, Any] = {"annual_bps": int(annual_bps or 0), "vat_status": vat_status or "no_vat",
+           "fee_origin": "assumed_user_input"}
+    if vat_rate_bps is not None:
+        raw["vat_rate_bps"] = int(vat_rate_bps)
+    if product_costs_bps is not None:
+        raw["product_costs_bps"] = int(product_costs_bps)
+    return raw
+
+COST_COMPARISON_VERSION = "depot_cost_comparison_v1"
+SOLL_SERVICE_CATEGORY = "Dienstleistungskosten"
+COST_COMPARISON_TER_NOTE = (
+    "Produktkosten (TER) beider Seiten sind nicht enthalten; die Produktkosten der Strategie "
+    "stehen im Kostenausweis."
+)
+
+
+def soll_annual_service_cost(cost_disclosure: Any) -> tuple[int | None, str]:
+    """Jaehrliche Dienstleistungskosten der Strategie aus dem Kostenausweis
+    (eine Quelle mit dem FIDLEG-Ausweis): inkl. MWST, wenn die Firma
+    steuerpflichtig ist (``vat.annual.gross_rappen``). Rueckgabe (Rappen |
+    None, MWST-Status der Seite)."""
+    if not isinstance(cost_disclosure, Mapping) or not cost_disclosure.get("cost_items"):
+        return None, SIDE_VAT_UNDETERMINED
+    vat = cost_disclosure.get("vat")
+    if isinstance(vat, Mapping):
+        annual = vat.get("annual") if vat.get("complete") else None
+        if not isinstance(annual, Mapping):
+            return None, SIDE_VAT_UNDETERMINED
+        return int(annual.get("gross_rappen") or 0), SIDE_VAT_PLUS
+    net = sum(int(item.get("amount_rappen") or 0) for item in cost_disclosure.get("cost_items") or []
+              if isinstance(item, Mapping) and item.get("category") == SOLL_SERVICE_CATEGORY
+              and str(item.get("frequency") or "") in ("jährlich", "jaehrlich", "annual"))
+    return net, SIDE_VAT_NONE
+
+
+def depot_cost_comparison(provider_depots: list, cost_disclosure: Any) -> dict[str, Any]:
+    """H-316 §5.1: laufende Vermoegensverwaltungskosten heute (IST, Gebuehr des
+    heutigen Anbieters je Depot) gegen vorgeschlagen (SOLL, Dienstleistungs-
+    kosten des Kostenausweises) -- in CHF p.a. und % p.a. auf EINER Basis, dem
+    Beratungsvermoegen des Kostenausweises. Differenz nur bei Gleichwertigkeit."""
+    base = int((cost_disclosure or {}).get("advisory_wealth_rappen") or 0) if isinstance(cost_disclosure, Mapping) else 0
+    blend = blended_ist_fee(list(provider_depots or []), base)
+    soll_rappen, soll_vat = soll_annual_service_cost(cost_disclosure)
+    if soll_rappen is None or base <= 0:
+        soll = side_fee(SIDE_SOLL, origin=FEE_ORIGIN_NONE)
+    else:
+        soll = side_fee(SIDE_SOLL, origin=FEE_ORIGIN_AGREED_MANDATE, annual_bps=0, vat_status=soll_vat)
+        soll["effective_bps"] = q_text(_q(soll_rappen * 10_000, base))
+        soll["text"] = "Dienstleistungskosten gemäss Kostenausweis" + (
+            " inkl. MWST" if soll_vat == SIDE_VAT_PLUS else "")
+    ist = blended_ist_side(blend)
+    equivalence = comparison_equivalence(ist, soll, convention=CONVENTION_YEAR_START)
+    if equivalence["equivalent"]:
+        label = ("Laufende Vermögensverwaltungskosten beider Seiten auf derselben Basis "
+                 "(Beratungsvermögen gemäss Kostenausweis).")
+    else:
+        label = equivalence["label"]
+    ist_rappen = blend.get("annual_cost_rappen")
+    return {
+        "version": COST_COMPARISON_VERSION,
+        "base_rappen": base,
+        "equivalent": bool(equivalence["equivalent"]),
+        "label": label,
+        "status_text": blended_ist_status_text(blend),
+        "ter_note": COST_COMPARISON_TER_NOTE,
+        "ist": {
+            "annual_cost_rappen": ist_rappen,
+            "effective_bps": blend.get("effective_bps"),
+            "pct_text": _pct(q_parse(blend["effective_bps"])) + " p.a." if blend.get("effective_bps") else None,
+            "text": blended_ist_text(blend) if blend.get("status") == IST_STATUS_RECORDED else None,
+            "status": blend.get("status"),
+            "depots": blend.get("depots") or [],
+        },
+        "soll": {
+            "annual_cost_rappen": soll_rappen if soll.get("recorded") else None,
+            "effective_bps": soll.get("effective_bps") if soll.get("recorded") else None,
+            "pct_text": _pct(q_parse(soll["effective_bps"])) + " p.a." if soll.get("recorded") else None,
+            "text": soll.get("text"),
+            "vat_status": soll_vat,
+        },
+        "difference_rappen": (int(ist_rappen) - int(soll_rappen)) if equivalence["equivalent"] else None,
+        "equivalence": equivalence,
+    }
+
+
+
+def _round_half_even(num: int, den: int) -> int:
+    """Halb-auf-gerade wie ``round`` (Darstellung in ganzen bp)."""
+    q, r = divmod(num, den)
+    if 2 * r > den or (2 * r == den and q % 2 == 1):
+        q += 1
+    return q
+
+
+def policy_net_return(policy_side: str, fee_model_json: Any, vat: Any, expected_return_bps: int) -> dict[str, Any]:
+    """H-316 §5.4: erwartete Rendite einer Policy nach ihrer EIGENEN
+    Gebuehrenvereinbarung (Konvention wie Prognose: Satz auf Vermoegen zu
+    Jahresbeginn, ein Jahr: r - c). Ohne gueltige Vereinbarung: kein Nettowert."""
+    basis = forecast_cost_basis(fee_model_json, vat)
+    side = side_fee_from_forecast_basis(basis, policy_side)
+    out: dict[str, Any] = {"fee_side": side, "fee_text": side_fee_text(side), "expected_return_net_bps": None}
+    if side.get("recorded"):
+        num, den = side_effective_q(side)
+        out["expected_return_net_bps"] = _round_half_even(int(expected_return_bps) * den - num, den)
+    return out
+
+
+def policy_comparison(view_a: Mapping[str, Any], view_b: Mapping[str, Any]) -> dict[str, Any]:
+    """Gleichwertigkeit A gegen B und Delta nach Gebuehren (nur gleichwertig)."""
+    eq = comparison_equivalence(view_a["fee_side"], view_b["fee_side"], convention=CONVENTION_YEAR_START)
+    a, b = view_a.get("expected_return_net_bps"), view_b.get("expected_return_net_bps")
+    return {"fee_equivalence": eq,
+            "expected_return_net_delta_bps": (int(b) - int(a)) if eq["equivalent"] and a is not None and b is not None else None}
+
+
 __all__ = [
+    "FEE_AGREEMENT_CHANGED_TEXT",
+    "fee_agreement_changed",
+    "with_fee_parity",
+    "policy_comparison",
+    "policy_net_return",
+    "depot_cost_comparison",
+    "soll_annual_service_cost",
+    "benchmark_side_fee_query",
+    "benchmark_fee_notice_label",
+    "with_side_fee_notices",
     "CONVENTION_YEAR_END",
     "CONVENTION_YEAR_START",
     "SideFeeInvalid",

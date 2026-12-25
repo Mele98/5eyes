@@ -114,7 +114,7 @@ from services.drawdown_refinement import (
     refine_max_drawdowns,
 )
 from services.mortality.horizon import life_expectancy_year_from_mandate
-from core.fee_agreement import current_side_rate, forecast_annual_cost_rate as annual_cost_rate, forecast_fee_on_reserve  # R-00c (H-307 Q2) / H-310c / H-316
+from core.fee_agreement import current_side_rate, forecast_annual_cost_rate as annual_cost_rate, forecast_comparison, forecast_fee_on_reserve  # R-00c (H-307 Q2) / H-310c / H-316
 from services.reserve_funding_ledger import RESERVE_ACCOUNTING_BASIS
 from services.return_moments import (
     arithmetic_moments_to_log_parameters,
@@ -3256,4 +3256,6 @@ def _run_allocation_monte_carlo(
         ),
         # R-00c: Kostenbasis der Zahlen oben (App, Bericht, PDF lesen sie hier).
         **({"cost_basis": dict(cost_basis)} if isinstance(cost_basis, dict) else {}),
+        # H-316: Satz zum Vergleich IST gegen SOLL (eine Quelle fuer App/PDF/Bericht).
+        **({"comparison_label": forecast_comparison(cost_basis)["label"]} if isinstance(cost_basis, dict) else {}),
     }

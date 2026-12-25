@@ -986,7 +986,7 @@ body{font-family:var(--f-s);}</style>
             <div class="chd" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><div><span class="cht">SOLL-Prognose</span><span style="font-size:12px;color:var(--n4);margin-left:8px">Vermögensentwicklung mit der optimierten Strategie — heutige IST-Situation unter «Kennzahlen»</span></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="btn-p" style="font-size:12px;padding:3px 11px" x-click="openSollIstCompare()" title="SOLL und IST gross nebeneinander vergleichen">&#10696; SOLL vs. IST gross vergleichen</button><button id="btn-aa-metrics-toggle" type="button" class="btn" style="font-size:12px;padding:3px 10px" x-click="toggleAaProjectionDetails()">Kennzahlen & IST-Vergleich ▾</button></div></div>
             <div class="cbody">
               <div id="aa-compare-wrap" style="display:none">
-                <div id="aa-proj-benchmark-note" style="font-size:12px;color:var(--n6);background:var(--bg);border:1px solid rgba(90,104,120,0.12);border-radius:var(--r);padding:7px 10px;margin-bottom:10px;line-height:1.5">Berater-Sicht: SOLL-Strategie gegen die heutige IST-Situation (aktueller Mix des Beratungsverm&ouml;gens). Der Mehrwert entsteht v.a. dadurch, dass heute brachliegende Cash-Positionen investiert werden. Vergleich &amp; Delta folgen im Review.</div>
+                <div id="aa-proj-benchmark-note" style="font-size:12px;color:var(--n6);background:var(--bg);border:1px solid rgba(90,104,120,0.12);border-radius:var(--r);padding:7px 10px;margin-bottom:10px;line-height:1.5">Berater-Sicht: SOLL-Strategie gegen die heutige IST-Situation (aktueller Mix des Beratungsverm&ouml;gens). Vergleich &amp; Differenz folgen im Review.</div>
               </div>
               <div id="aa-horizon-bar" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:10px;padding:7px 10px;background:var(--bg);border:1px solid var(--b1);border-radius:var(--r2);font-size:12px">
                 <span style="font-weight:600;color:var(--n6)" title="Steuert nur, bis zu welchem Jahr Grafik und Endwerte der Kennzahlen angezeigt werden. Wie weit die Simulation rechnet, wird aus Risikoprofil, Zielen und Lebenserwartung hergeleitet.">Grafik-Ausschnitt</span>
@@ -1007,7 +1007,7 @@ body{font-family:var(--f-s);}</style>
               <div id="aa-proj-chart-grid" style="margin-bottom:10px;grid-template-columns:1fr">
                 <div style="border:1px solid var(--soll-line);border-radius:var(--r2);padding:10px 11px;background:var(--soll-wash)">
                   <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px"><span style="font-size:10px;font-weight:600;color:var(--n7)">Optimierte Zielallokation</span><span class="tag tsoll">Ziel</span></div>
-                  <div style="font-size:12px;color:var(--n5);line-height:1.45;margin-bottom:8px">Hier bleibt der echte Zielpfad der Soll-Strategie. Laufende Cashflows sowie einmalige Kapitalereignisse fliessen in die Prognose ein; Vergleich, Mehrwert und Abweichung folgen im Review.</div>
+                  <div style="font-size:12px;color:var(--n5);line-height:1.45;margin-bottom:8px">Hier bleibt der echte Zielpfad der Soll-Strategie. Laufende Cashflows sowie einmalige Kapitalereignisse fliessen in die Prognose ein; Vergleich, Differenz und Abweichung folgen im Review.</div>
                   <div class="chart-lg" id="aa-opt-chart-wrap" style="height:390px"><canvas id="ch-opt" role="img" aria-label="SOLL-Prognose der optimierten Strategie mit Günstiges Szenario (P90), Mittleres Szenario (Median) und Ungünstiges Szenario (P10)"></canvas></div>
                 </div>
                 <div id="aa-compare-chart-col" style="display:none;border:1px solid var(--b1);border-radius:var(--r2);background:var(--bg);overflow:hidden">
@@ -1056,7 +1056,7 @@ body{font-family:var(--f-s);}</style>
                     <span id="aa-proj-delta-label" style="font-size:12px;color:var(--n7);font-weight:600">Differenz der Median-Endwerte SOLL &minus; IST</span>
                     <span id="aa-proj-delta-value" style="font-family:var(--f-d);font-size:15px;font-weight:700;color:var(--n7)">—</span>
                   </div>
-                  <div style="font-size:12px;color:var(--n5);line-height:1.5;margin-top:3px">Modellrechnung: Differenz zweier Mediane, nicht der Median der Differenz – keine Garantie für einen Mehrwert.</div>
+                  <div style="font-size:12px;color:var(--n5);line-height:1.5;margin-top:3px">Modellrechnung: Differenz zweier Mediane, nicht der Median der Differenz – keine Garantie für einen Vorteil.</div>
                 </div>
                 <!-- #36/PAR-3: Zielerreichung SOLL vs IST je Ziel (nur sichtbar, wenn das
                      Backend current_goal_analysis liefert). -->
@@ -1814,24 +1814,19 @@ body{font-family:var(--f-s);}</style>
           <label style="cursor:pointer"><input type="radio" name="bt-resolution" id="bt-res-annual" value="annual" checked x-change="btRunBacktest()"> J&auml;hrlich</label>
           <label style="cursor:pointer"><input type="radio" name="bt-resolution" id="bt-res-daily" value="daily" x-change="btRunBacktest()"> T&auml;glich</label>
         </div>
-        <!-- Bug-#8a UI: Strategie-Kosten p.a. kontextuell hier (statt separater Box).
-             strategy_fee_bps = TER + Depot + Advisory. IDs unveraendert. -->
+        <!-- H-316 N4: Strategie-Kosten = VV-Gebuehr (Depot + Beratung), ohne TER. -->
         <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;padding-top:8px;border-top:1px dashed var(--b1)">
           <div style="font-size:12px;color:var(--n8);font-weight:700;text-transform:uppercase;letter-spacing:0.06em">Strategie-Kosten p.a.</div>
           <button class="btn" type="button" style="font-size:12px;padding:2px 7px" x-click="btResetFees()" title="Alle Kosten auf 0 setzen (Brutto-Vergleich)">Brutto</button>
         </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;font-size:12px;color:var(--n6);margin-top:6px">
-          <div>
-            <div title="Durchschnittliche Total Expense Ratio aller Produkte">TER &empty;</div>
-            <div style="display:flex;align-items:center;gap:2px;margin-top:2px"><input class="fi bt-fee-strategy" id="bt-fee-ter" type="number" min="0" max="500" step="0.01" value="0" style="font-size:11px;padding:3px 5px;width:100%" x-input="btUpdateFeeSum()"><span>%</span></div>
-          </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;font-size:12px;color:var(--n6);margin-top:6px">
           <div>
             <div title="Depotgebühr/Custody p.a.">Depot</div>
-            <div style="display:flex;align-items:center;gap:2px;margin-top:2px"><input class="fi bt-fee-strategy" id="bt-fee-custody" type="number" min="0" max="500" step="0.01" value="0" style="font-size:11px;padding:3px 5px;width:100%" x-input="btUpdateFeeSum()"><span>%</span></div>
+            <div style="display:flex;align-items:center;gap:2px;margin-top:2px"><input class="fi bt-fee-strategy" id="bt-fee-custody" type="number" min="0" max="5" step="0.01" value="0" style="font-size:11px;padding:3px 5px;width:100%" x-input="btUpdateFeeSum()"><span>%</span></div>
           </div>
           <div>
             <div title="Beratungs-/Mandatsgebühr p.a.">Beratung</div>
-            <div style="display:flex;align-items:center;gap:2px;margin-top:2px"><input class="fi bt-fee-strategy" id="bt-fee-advisory" type="number" min="0" max="500" step="0.01" value="0" style="font-size:11px;padding:3px 5px;width:100%" x-input="btUpdateFeeSum()"><span>%</span></div>
+            <div style="display:flex;align-items:center;gap:2px;margin-top:2px"><input class="fi bt-fee-strategy" id="bt-fee-advisory" type="number" min="0" max="5" step="0.01" value="0" style="font-size:11px;padding:3px 5px;width:100%" x-input="btUpdateFeeSum()"><span>%</span></div>
           </div>
         </div>
         <div id="bt-fee-strategy-sum" style="font-size:12px;color:var(--n7);font-weight:600;margin-top:5px;text-align:right"></div>
@@ -1880,19 +1875,13 @@ body{font-family:var(--f-s);}</style>
             </div>
             <div id="bt-bm-sub-sum" style="font-size:12px;color:var(--n5);margin-top:4px;text-align:right"></div>
           </div>
-          <!-- Bug-#8a UI: Benchmark-Kosten p.a. kontextuell hier beim Benchmark. -->
           <div style="margin-top:10px;padding-top:8px;border-top:1px dashed var(--b1);display:flex;align-items:center;gap:8px">
-            <div title="ETF-Kosten der Benchmark (TER)" style="font-size:12px;color:var(--n8);font-weight:700;text-transform:uppercase;letter-spacing:0.06em;white-space:nowrap">Benchmark-Kosten p.a.</div>
-            <div style="display:flex;align-items:center;gap:2px;max-width:110px"><input class="fi" id="bt-fee-benchmark" type="number" min="0" max="500" step="0.01" value="0" style="font-size:11px;padding:3px 5px;width:100%" x-input="btUpdateFeeSum()"><span style="font-size:10px;color:var(--n6)">%</span></div>
+            <div title="VV-Gebühr eines investierbaren Benchmarks (0 = Index vor Kosten)" style="font-size:12px;color:var(--n8);font-weight:700;text-transform:uppercase;letter-spacing:0.06em;white-space:nowrap">Benchmark-Gebühr p.a.</div>
+            <div style="display:flex;align-items:center;gap:2px;max-width:110px"><input class="fi" id="bt-fee-benchmark" type="number" min="0" max="5" step="0.01" value="0" style="font-size:11px;padding:3px 5px;width:100%" x-input="btUpdateFeeSum()"><span style="font-size:10px;color:var(--n6)">%</span></div>
           </div>
         </div>
       </div>
     </div>
-
-    <!-- Bug-#8a UI: Kosten-Felder sind jetzt kontextuell platziert
-         (Strategie-Kosten in der Zeitraum/Strategie-Box, Benchmark-Kosten
-         in der Benchmark-Box). Backend-Parameter strategy_fee_bps /
-         benchmark_fee_bps unveraendert. -->
 
     <div style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:10px">
       <button class="btn-p" id="bt-run-btn" x-click="btRunBacktest()">Backtest rechnen</button>
@@ -3667,6 +3656,6 @@ body{font-family:var(--f-s);}</style>
 </div>
 <!-- ─────────────────────────────────────────────────────────── -->
 
-<script src="./goal-review-runtime.js"></script><script src="./client-compliance.js"></script><script src="./kyc-review-policy.js"></script><script src="./owner-content.js"></script><script src="./advice-contract.js"></script><script src="./privacy-governance.js"></script><script src="./wealth-inflows.js"></script><script src="./allocation-publication.js"></script><script src="./finalize-attestation.js"></script><script src="./fx-rates-editor.js"></script><script src="./advisor-guidance.js"></script><script src="./mandate-view.js"></script><script src="./kn3-ui.js"></script><script src="./kn4-ui.js"></script><script src="./kn5-ui.js"></script><script src="./p5c-ui.js"></script><script src="./conflict-mitigation.js"></script><script src="./ux-step-states.js"></script><script src="./sustainability-preferences.js"></script><script src="./admin-house-policy.js"></script><script src="./dual-control.js"></script><script src="./fund-universe-admin.js"></script><script src="./backtest-view.js"></script>
+<script src="./goal-review-runtime.js"></script><script src="./client-compliance.js"></script><script src="./kyc-review-policy.js"></script><script src="./owner-content.js"></script><script src="./advice-contract.js"></script><script src="./privacy-governance.js"></script><script src="./wealth-inflows.js"></script><script src="./allocation-publication.js"></script><script src="./finalize-attestation.js"></script><script src="./fx-rates-editor.js"></script><script src="./advisor-guidance.js"></script><script src="./mandate-view.js"></script><script src="./kn3-ui.js"></script><script src="./kn4-ui.js"></script><script src="./kn5-ui.js"></script><script src="./p5c-ui.js"></script><script src="./conflict-mitigation.js"></script><script src="./ux-step-states.js"></script><script src="./sustainability-preferences.js"></script><script src="./admin-house-policy.js"></script><script src="./dual-control.js"></script><script src="./fund-universe-admin.js"></script><script src="./backtest-view.js"></script><script src="./side-fees.js"></script>
 </body>
 </html>

@@ -280,6 +280,7 @@ class AnlagestrategieData:
     ``gross_before_mandate_fees``); das Glossar folgt ihm."""
     """R-00c (H-307 Q2): Kostenbasis der Simulation (monte_carlo.cost_basis,
     derselbe Text wie App und Bericht). None = Altpayload: Brutto-Hinweis."""
+    forecast_comparison_label: str | None = None  # H-316: Vergleich IST gegen SOLL (Server-Text)
 
     # ---- BAND-DEVIATION-REASON-REQUIRED-001 ----
     band_house_deviations: list = field(default_factory=list)
@@ -536,6 +537,8 @@ class DepotCheckData:
     # K3 / N-937-02: Titel der Empfehlung, die dabei ohne erfassten Bestand 0 zaehlen.
     recommendation_zero_titles: list = field(default_factory=list)
     cost_disclosure: Mapping[str, object] = field(default_factory=dict)
+    # H-316: Kostenvergleich IST (Anbietergebuehr) gegen SOLL (Kostenausweis).
+    cost_comparison: Mapping[str, object] | None = None
     performance: Mapping[str, object] = field(default_factory=dict)
     qualitative_assessment: str | None = None
     # DEPOT-E2E-SNAPSHOT-001: Identitaet des gespeicherten Depot-Checks, aus
@@ -729,6 +732,10 @@ class BacktestData:
     fee_origin: Mapping[str, str] | None = None
     # C305-01: Abzug je Seite (Satz exkl. MWST, MWST-Status/-Satz, abgezogener Satz).
     fee_deduction: Mapping[str, Mapping[str, object]] | None = None
+    # H-316: Benchmark-Seitengebuehr (kanonisch) und Gleichwertigkeit des
+    # Vergleichs (core.fee_agreement.comparison_equivalence), wie API/App.
+    benchmark_side_fee: Mapping[str, object] | None = None
+    comparison_equivalence: Mapping[str, object] | None = None
     # H-306 AUD-BT-03: Renditebasis je gezeigter Reihe (``[[Bezeichnung, Basis]]``,
     # Engine ``return_basis_series``); ``None`` = Daten ohne Basisangabe.
     return_basis_series: Sequence[Sequence] | None = None

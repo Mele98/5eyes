@@ -475,6 +475,8 @@ def _notices(ctx, data: BacktestData) -> list[dict]:
         converted_currencies=data.converted_currencies,
         return_basis_series=data.return_basis_series,
         data_source_series=data.data_source_series,
+        benchmark_side_fee=data.benchmark_side_fee,
+        comparison_equivalence=data.comparison_equivalence,
     )
 
 
@@ -541,7 +543,7 @@ def _make_fee_comparison_block(data, styles, currency: str) -> list:
     if has_strat_fee and getattr(data, "soll_gross_wealth_path_rappen", None):
         rows.append(_fee_row(
             label="Strategie (SOLL)",
-            fee_bps=int(getattr(data, "strategy_fee_bps", 0) or 0),
+            fee_bps=_deducted_label(data, "strategy"),
             gross_path=getattr(data, "soll_gross_wealth_path_rappen", []),
             net_path=getattr(data, "soll_wealth_path_rappen", []),
             currency=currency,
@@ -550,7 +552,7 @@ def _make_fee_comparison_block(data, styles, currency: str) -> list:
     if has_bm_fee and getattr(data, "benchmark_gross_wealth_path_rappen", None):
         rows.append(_fee_row(
             label="Benchmark",
-            fee_bps=int(getattr(data, "benchmark_fee_bps", 0) or 0),
+            fee_bps=_deducted_label(data, "benchmark"),
             gross_path=getattr(data, "benchmark_gross_wealth_path_rappen", []),
             net_path=getattr(data, "benchmark_wealth_path_rappen", []),
             currency=currency,
@@ -581,6 +583,18 @@ def _make_fee_comparison_block(data, styles, currency: str) -> list:
     return [paragraph, Spacer(1, 2 * mm), note]
 
 
+def _deducted_label(data, side: str) -> str:
+    """H-316 N1: Spalte «Kosten p.a.» nennt den abgezogenen Satz (inkl. MWST),
+    denselben wie die Netto-Reihe: «1.20 % zzgl. MWST 8.1 % = 1.30 %»."""
+    deduction = ((getattr(data, "fee_deduction", None) or {}).get(side)) or {}
+    annual = int(deduction.get("annual_bps", getattr(data, f"{side}_fee_bps", 0)) or 0)
+    label = format_bps_as_pct(annual, decimals=2)
+    effective, rate = deduction.get("effective_annual_bps"), deduction.get("vat_rate_bps")
+    if rate and effective is not None:
+        label += f" zzgl. MWST {int(rate) / 100:g} % = {format_bps_as_pct(effective, decimals=2)}"
+    return label
+
+
 def _fee_deduction_text(data: BacktestData) -> str:
     """H-306 AUD-BT-10: was die Netto-Reihe tatsaechlich abzieht (statt
     pauschal «inkl. TER, Depot- und Beratungsgebühren»)."""
@@ -601,7 +615,7 @@ def _fee_deduction_text(data: BacktestData) -> str:
     return text
 
 
-def _fee_row(*, label: str, fee_bps: int, gross_path, net_path, currency: str,
+def _fee_row(*, label: str, fee_bps, gross_path, net_path, currency: str,
              value_basis: str = "amount") -> str:
     gross_end = _path_end_rappen(gross_path)
     net_end = _path_end_rappen(net_path)
@@ -616,7 +630,7 @@ def _fee_row(*, label: str, fee_bps: int, gross_path, net_path, currency: str,
                   _format_chf(drag_rappen, currency))
     return (
         f"{_esc(label)} &nbsp;&middot;&nbsp; "
-        f"{format_bps_as_pct(fee_bps, decimals=2)} &nbsp;&middot;&nbsp; "
+        f"{_esc(fee_bps if isinstance(fee_bps, str) else format_bps_as_pct(fee_bps, decimals=2))} &nbsp;&middot;&nbsp; "
         f"{values[0]} &nbsp;&middot;&nbsp; "
         f"{values[1]} &nbsp;&middot;&nbsp; "
         f"{values[2]} ({format_pct_value(drag_pct, decimals=1)})"

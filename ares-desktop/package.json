@@ -117,6 +117,7 @@
       "frontend/dual-control.js",
       "frontend/fund-universe-admin.js",
       "frontend/backtest-view.js",
+      "frontend/side-fees.js",
       "frontend/local-time.js",
       "frontend/user-messages.js",
       "frontend/presentation-rounding.js",

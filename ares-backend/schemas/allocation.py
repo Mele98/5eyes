@@ -1658,6 +1658,8 @@ class MonteCarloResponse(BaseModel):
     # sichtbar statt lautlos zu 0 zu werden. *_median_year ist None, wenn KEIN
     # simulierter Pfad vor Horizontende erschoepft war -- das ist ein valider,
     # haeufiger Fall (v.a. in der Akkumulation), keine fehlende Angabe.
+    # H-316: Vergleich IST gegen SOLL (gleichwertig nur mit Gebuehr beider Seiten).
+    comparison_label: Optional[str] = None
     target_depletion_probability_pct: Optional[int] = Field(default=None, ge=0, le=100)
     target_depletion_median_year: Optional[int] = None
     current_depletion_probability_pct: Optional[int] = Field(default=None, ge=0, le=100)
@@ -2221,6 +2223,77 @@ class ExternalHoldingsResponse(BaseModel):
     total_base_rappen: int
     unvalued_count: int
 
+
+# ---------------------------------------------------------------------------
+# H-316 (Owner-Konzept H-315): Gebuehr je Vergleichsseite (IST je Depot,
+# Benchmark je Mandat). Grenzen hier und in core.fee_agreement (422 statt
+# stillem Klemmen); Sätze in ganzen Basispunkten.
+# ---------------------------------------------------------------------------
+class SideFeeInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    annual_bps: int = Field(..., ge=0, le=500, description="Satz p.a. in Basispunkten (0 bis 500 = 0 % bis 5 %)")
+    vat_status: Literal["plus_vat", "incl_vat", "no_vat"]
+    vat_rate_bps: Optional[int] = Field(None, ge=1, le=3000, description="MWST-Satz in Basispunkten (810 = 8.1 %)")
+    fee_origin: Literal["client_statement", "assumed_user_input"] = "assumed_user_input"
+    as_of: Optional[date] = None
+
+
+class BenchmarkFeeInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    annual_bps: int = Field(..., ge=0, le=500)
+    vat_status: Literal["plus_vat", "incl_vat", "no_vat"] = "no_vat"
+    vat_rate_bps: Optional[int] = Field(None, ge=1, le=3000)
+    product_costs_bps: Optional[int] = Field(None, ge=0, le=500,
+                                             description="Produktkosten (TER) -- offengelegt, nicht abgezogen")
+    as_of: Optional[date] = None
+
+
+class ProviderFeeUpdate(BaseModel):
+    """``fee`` = null entfernt die Angabe (dann «nicht erfasst»)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    fee: Optional[SideFeeInput] = None
+
+
+class BenchmarkFeeUpdate(BaseModel):
+    """``fee`` = null: Benchmark als Index vor Kosten."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    fee: Optional[BenchmarkFeeInput] = None
+
+
+class ProviderFeeDepot(BaseModel):
+    wp_id: str
+    label: str
+    depot_bank: Optional[str] = None
+    value_rappen: int
+    currency: str
+    fee: Optional[dict] = None
+    invalid: bool = False
+    fee_text: Optional[str] = None
+    age_note: Optional[str] = None
+
+
+class ProviderFeesResponse(BaseModel):
+    mandate_id: str
+    status: Literal["recorded", "partial", "not_recorded", "invalid"]
+    status_text: str
+    depot_count: int
+    recorded_count: int
+    missing: list[str]
+    same_currency: bool
+    depots: list[ProviderFeeDepot]
+
+
+class BenchmarkFeeResponse(BaseModel):
+    mandate_id: str
+    fee: Optional[dict] = None
+    invalid: bool = False
+    text: str
 
 # ---------------------------------------------------------------------------
 # H-206 S1/S2: Referenzpakete der Risikoparameter und ihre IC-Freigabe

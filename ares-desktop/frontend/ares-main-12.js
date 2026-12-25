@@ -3882,8 +3882,7 @@ function btSetHorizonPreset(preset){
 
 // Bug-#8a UI (2026-06-09): Kosten-Helpers
 function btReadFeeBps(){
-  // Liest die 3 Strategie-Sliders + Benchmark-Slider, gibt bps zurueck.
-  // % -> bps: 1% = 100bps. Inputs sind in % mit Schritt 0.01.
+  // % -> bps (1 % = 100 bp); H-316 N4: VV-Gebuehr ohne TER.
   function pctToBps(id){
     var el = document.getElementById(id);
     if(!el) return 0;
@@ -3891,7 +3890,7 @@ function btReadFeeBps(){
     if(!isFinite(n) || n < 0) return 0;
     return Math.round(n * 100); // 0.50% -> 50bps
   }
-  var strategy = pctToBps('bt-fee-ter') + pctToBps('bt-fee-custody') + pctToBps('bt-fee-advisory');
+  var strategy = pctToBps('bt-fee-custody') + pctToBps('bt-fee-advisory');
   var benchmark = pctToBps('bt-fee-benchmark');
   return { strategy: strategy, benchmark: benchmark };
 }
@@ -3904,7 +3903,7 @@ function btUpdateFeeSum(){
     : '';
 }
 function btResetFees(){
-  ['bt-fee-ter','bt-fee-custody','bt-fee-advisory','bt-fee-benchmark'].forEach(function(id){
+  ['bt-fee-custody','bt-fee-advisory','bt-fee-benchmark'].forEach(function(id){
     var el = document.getElementById(id);
     if(el) el.value = '0';
   });
@@ -3954,6 +3953,7 @@ async function btRunBacktest(){
     var fees = btReadFeeBps();
     if(fees.strategy > 0) qs.push('strategy_fee_bps=' + fees.strategy);
     if(fees.benchmark > 0) qs.push('benchmark_fee_bps=' + fees.benchmark);
+    qs.push.apply(qs,btSideFeeQuery()); // H-316: MWST/TER Benchmark
     qs.push('resolution=' + encodeURIComponent(btReadResolution()));
     var path = '/mandates/' + encodeURIComponent(mid) + '/backtest/strategy' + (qs.length ? '?' + qs.join('&') : '');
     var data = await API.get(path);
@@ -9653,7 +9653,7 @@ function updateAllocationProjectionComparison(config){
   setText('aa-proj-current-sub','Beratungsvermögen heute im aktuellen Mix mit '+fmtPct((currentMixReturnBps||0),1)+' p.a.; '+projectionCashflowNarrative(currentRecurringNetCashflowRappen,currentCapitalNetCashflowRappen,horizonLabel,curCcy));
   var deltaEl=document.getElementById('aa-proj-compare-delta');
   if(deltaEl){
-    deltaEl.textContent='Vergleich bis '+horizonLabel+': '+formatSignedRappen(targetProjectedRappen-currentProjectedRappen,sameCcy(curCcy,tgtCcy))+' Mehrwert durch zielbasiertes Investieren nach Rebalancing-Kosten.';
+    deltaEl.textContent=sideFeeDeltaText(horizonLabel,formatSignedRappen(targetProjectedRappen-currentProjectedRappen,sameCcy(curCcy,tgtCcy))); // H-316 side-fees.js
     deltaEl.style.color=deltaChf>=0?'var(--pos)':'var(--warn)';
     deltaEl.style.background=deltaChf>=0?'rgba(22,101,52,0.05)':'rgba(146,64,14,0.07)';
     deltaEl.style.borderColor=deltaChf>=0?'rgba(22,101,52,0.14)':'rgba(146,64,14,0.14)';

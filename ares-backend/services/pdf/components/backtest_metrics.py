@@ -11,6 +11,7 @@ from typing import Mapping
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Table, TableStyle
 
+from core.fee_agreement import benchmark_fee_notice_label, with_side_fee_notices  # H-316
 from core.customer_terms import (
     DRAWDOWN_LABEL_ANNUAL,
     fee_origin,
@@ -108,12 +109,12 @@ def fee_component_labels(components) -> list[tuple[str, str]]:
 def backtest_notices(*, currency, resolution_used, strategy_fee_bps, fee_basis, benchmark_fee_bps,
                      benchmark_present, fee_components, return_currency, converted_currencies,
                      return_basis_series, data_source_series=None, fee_source=None,
-                     fee_deduction=None) -> list[dict]:
+                     fee_deduction=None, benchmark_side_fee=None, comparison_equivalence=None) -> list[dict]:
     """Pflichthinweise der Backtest-Darstellung (Backtest-PDF und Depotcheck),
     Texte aus core/customer_terms.py (H-292 BT-07, H-306)."""
     fee = max(0, int(strategy_fee_bps or 0))
     bm_fee = max(0, int(benchmark_fee_bps or 0))
-    return required_notices(
+    notices = required_notices(
         currency=currency,
         resolution_used=resolution_used,
         fee_label=format_bps_as_pct(fee, decimals=2) if fee > 0 else None,
@@ -123,11 +124,14 @@ def backtest_notices(*, currency, resolution_used, strategy_fee_bps, fee_basis, 
         fee_components=fee_component_labels(fee_components),
         fee_source=fee_source,
         benchmark_present=bool(benchmark_present),
-        benchmark_fee_label=format_bps_as_pct(bm_fee, decimals=2) if bm_fee > 0 else None,
+        benchmark_fee_label=benchmark_fee_notice_label(
+            format_bps_as_pct(bm_fee, decimals=2) if bm_fee > 0 else None, benchmark_side_fee),
         return_basis_series=return_basis_series,
         data_source_series=data_source_series,
         **strategy_vat(fee, fee_deduction),
     )
+    # H-316: Gleichwertigkeit und Produktkosten wie API/App (core.fee_agreement).
+    return with_side_fee_notices(notices, benchmark_side_fee, comparison_equivalence, bool(benchmark_present))
 
 
 def strategy_vat(fee_bps, fee_deduction) -> dict:

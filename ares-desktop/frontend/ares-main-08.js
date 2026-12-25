@@ -114,7 +114,7 @@ function closeSollIstCompare(){
   }
 }
 // 2026-06-15 (#104): Beide Vergleichsgrafiken als EIN PNG-Bild fürs Kunden-
-// gespräch exportieren (SOLL links, IST rechts, Titel + Mehrwert-Banner oben).
+// gespräch exportieren (SOLL links, IST rechts, Titel + Differenz oben).
 function exportSollIstComparePng(){
   try{
     var cs=charts&&charts.sollistSoll&&charts.sollistSoll.canvas;

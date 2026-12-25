@@ -117,7 +117,7 @@ def test_origin_change_alone_changes_the_v4_fingerprint(sf):  # noqa: F811
     assert firm["strategy_fee_bps"] == mandate["strategy_fee_bps"] == 50
     assert firm["fee_basis"] == mandate["fee_basis"] == "fee_agreement"
     assert (firm["fee_origin"]["strategy"], mandate["fee_origin"]["strategy"]) == (FIRM, AGREED)
-    assert mandate["input_evidence"]["kind"] == "ares.backtest.input.v4"
+    assert mandate["input_evidence"]["kind"] == "ares.backtest.input.v5"  # H-316: + Benchmark-Seitengebuehr
     assert firm["input_evidence_hash"] != mandate["input_evidence_hash"]
     assert firm["input_parameters_hash"] != mandate["input_parameters_hash"]
 

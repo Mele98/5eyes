@@ -27,6 +27,7 @@ from __future__ import annotations
 import json
 import logging
 from datetime import date, datetime, timezone
+from typing import Mapping
 
 from sqlalchemy.orm import Session
 
@@ -34,7 +35,8 @@ from models.allocation import TargetAllocation
 from models.mandates import Mandate
 from models.snapshots import DepotSnapshot
 from core.customer_terms import sector_labels
-from services.depot_check import _select_latest_run, compute_depot_check, has_external_holdings
+from core.fee_agreement import SIDE_BENCHMARK, SideFeeInvalid, depot_cost_comparison, parse_side_fee_json  # H-316
+from services.depot_check import _select_latest_run, compute_depot_check, has_external_holdings, provider_fee_depots_valued
 from services.holdings_valuation import (
     ValuationError,
     ValuationProjection,
@@ -56,7 +58,10 @@ from services.depot_snapshot import (
 
 logger = logging.getLogger(__name__)
 
-DEPOT_CHECK_ANALYSIS_VERSION = "DepotCheckAnalysisV2"
+# H-316 (V3): Inputs binden zusaetzlich die Gebuehren je Vergleichsseite
+# (IST-Anbietergebuehr je Depot mit Wert, Benchmark-Gebuehr); V1/V2 bleiben lesbar.
+DEPOT_CHECK_ANALYSIS_VERSION = "DepotCheckAnalysisV3"
+DEPOT_CHECK_ANALYSIS_VERSION_V2 = "DepotCheckAnalysisV2"
 DEPOT_CHECK_ANALYSIS_VERSION_V1 = "DepotCheckAnalysisV1"
 
 _BODY_KEYS_V1 = (
@@ -67,12 +72,15 @@ _BODY_KEYS_V1 = (
 _BODY_KEYS = _BODY_KEYS_V1 + ("inputs",)
 _BODY_KEYS_BY_VERSION = {
     DEPOT_CHECK_ANALYSIS_VERSION_V1: _BODY_KEYS_V1,
+    DEPOT_CHECK_ANALYSIS_VERSION_V2: _BODY_KEYS,
     DEPOT_CHECK_ANALYSIS_VERSION: _BODY_KEYS,
 }
-_INPUT_KEYS = (
+_INPUT_KEYS_V2 = (
     "captured_on", "cost_disclosure", "cost_disclosure_hash", "cost_evidence_content_hash",
     "benchmark", "benchmark_hash", "stress_catalog_hash", "stress", "stress_hash",
 )
+_INPUT_KEYS = _INPUT_KEYS_V2 + ("side_fees", "side_fees_hash")
+_INPUT_KEYS_BY_VERSION = {DEPOT_CHECK_ANALYSIS_VERSION_V2: _INPUT_KEYS_V2, DEPOT_CHECK_ANALYSIS_VERSION: _INPUT_KEYS}
 # Text wie bisher im PDF-Fallback (routers/pdf_reports.py).
 COST_PENDING_NOTE = "Kostenausweis ist fuer diese Empfehlung noch nicht verfuegbar."
 BENCHMARK_FAILED_STATUS = {
@@ -89,6 +97,7 @@ _INPUT_LABELS = (
     ("cost_disclosure_hash", "Kostenausweis"),
     ("benchmark_hash", "Benchmark-Referenz"),
     ("stress_catalog_hash", "Stresskatalog"),
+    ("side_fees_hash", "Gebühren je Vergleichsseite"),
 )
 _IDENTITY_KEYS = (
     "analysis_snapshot_id", "analysis_version", "snapshot_id", "snapshot_hash",
@@ -183,11 +192,31 @@ def capture_depot_check_inputs(db: Session, mandate: Mandate, *, gate=None, turn
     inputs["benchmark_hash"] = _sha256(inputs["benchmark"])
     inputs["stress_catalog_hash"] = backtest_stress.stress_catalog_hash()
     inputs["stress_hash"] = _sha256(inputs["stress"])
+    inputs["side_fees"] = json.loads(_canonical(_side_fees_input(db, mandate)))
+    inputs["side_fees_hash"] = _sha256(inputs["side_fees"])
     return inputs
 
 
-def _verify_inputs(inputs) -> None:
-    if not isinstance(inputs, dict) or set(inputs) != set(_INPUT_KEYS):
+def _side_fees_input(db: Session, mandate: Mandate) -> dict:
+    """H-316: IST-Anbietergebuehr je Beratungsdepot (mit Wert in der
+    Mandatswaehrung) und Benchmark-Gebuehr des Mandats (unlesbar -> None)."""
+    try:
+        benchmark_fee = parse_side_fee_json(getattr(mandate, "benchmark_fee_json", None), side=SIDE_BENCHMARK)
+    except SideFeeInvalid:
+        benchmark_fee = None
+    return {"provider_depots": provider_fee_depots_valued(db, mandate), "benchmark_fee": benchmark_fee}
+
+
+def bound_cost_comparison(inputs: Mapping | None) -> dict | None:
+    """H-316 §5.1: Kostenvergleich aus den gebundenen Inputs (V3); aeltere
+    Analysen binden keine Seitengebuehren -> None (PDF: «nicht gebunden»)."""
+    if not isinstance(inputs, Mapping) or "side_fees" not in inputs:
+        return None
+    return depot_cost_comparison(list(inputs["side_fees"].get("provider_depots") or []), inputs.get("cost_disclosure"))
+
+
+def _verify_inputs(inputs, version: str = DEPOT_CHECK_ANALYSIS_VERSION) -> None:
+    if not isinstance(inputs, dict) or set(inputs) != set(_INPUT_KEYS_BY_VERSION.get(version, _INPUT_KEYS)):
         raise DepotCheckAnalysisIntegrityError("Gebundene Depot-Check-Inputs sind unvollstaendig.")
     if not isinstance(inputs["cost_disclosure"], dict):
         raise DepotCheckAnalysisIntegrityError("Gebundener Kostenausweis fehlt.")
@@ -195,6 +224,7 @@ def _verify_inputs(inputs) -> None:
         ("cost_disclosure", "cost_disclosure_hash"),
         ("benchmark", "benchmark_hash"),
         ("stress", "stress_hash"),
+        *((("side_fees", "side_fees_hash"),) if "side_fees" in inputs else ()),
     ):
         if inputs[digest] != _sha256(inputs[part]):
             raise DepotCheckAnalysisIntegrityError(
@@ -218,7 +248,7 @@ def bound_inputs_note(analysis: dict, live_inputs: dict) -> str | None:
             "gespeicherte Depot-Check (Version 1) bindet sie nicht. Fuer einen "
             "vollstaendig gebundenen Stand den Depot-Check neu speichern."
         )
-    changed = [label for key, label in _INPUT_LABELS if stored[key] != live_inputs.get(key)]
+    changed = [label for key, label in _INPUT_LABELS if key in stored and stored[key] != live_inputs.get(key)]
     if not changed:
         return None
     stand = date.fromisoformat(stored["captured_on"]).strftime("%d.%m.%Y")
@@ -273,7 +303,7 @@ def verify_depot_check_analysis(analysis) -> dict:
     if analysis["result_hash"] != _sha256(analysis["result"]):
         raise DepotCheckAnalysisIntegrityError("Depot-Check-Ergebnis stimmt nicht mit seinem Hash ueberein.")
     if "inputs" in body_keys:
-        _verify_inputs(analysis["inputs"])
+        _verify_inputs(analysis["inputs"], analysis.get("analysis_version"))
     expected = _sha256({key: analysis[key] for key in body_keys})
     if analysis["analysis_hash"] != expected or analysis["analysis_snapshot_id"] != f"dca-{expected[:24]}":
         raise DepotCheckAnalysisIntegrityError("Depot-Check-Snapshot-Hash stimmt nicht mit dem Inhalt ueberein.")
@@ -290,6 +320,7 @@ def public_depot_check_payload(analysis: dict) -> dict:
         payload.get("sector_exposure_bps"), payload.get("soll_sector_exposure_bps"))
     if "inputs" in analysis:
         payload["inputs"] = analysis["inputs"]
+        payload["cost_comparison"] = bound_cost_comparison(analysis["inputs"])  # H-316
     return payload
 
 
