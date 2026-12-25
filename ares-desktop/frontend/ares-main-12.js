@@ -2768,9 +2768,9 @@ var DC_BUCKET_COLORS = {
 };
 var DC_GENERIC_COLORS = ['var(--ac-eq)','var(--ac-bd)','var(--ac-re)','var(--ac-alt)','var(--ac-liq)','var(--ac-oth)','var(--n4)','var(--g5)','var(--n2)','var(--g3)'];
 
-// H-218 C-G1-14 / Bug-#6: Reporting-URL OHNE Token (Mount /reporting); Electron: abgeschottetes
-// Fenster (Token im Main-Prozess), Browser: Token per Nachricht vom Opener
-// (subapp-handoff.js); aresOpenSubApp oeffnet. API ist ein top-level const.
+// H-218 C-G1-14 / Bug-#6 (2026-06-07): Reporting-URL OHNE Token (Backend-Mount /reporting). Electron oeffnet sie im abgeschotteten
+// Fenster (Token bleibt im Main-Prozess), der Browser holt ihn per Nachricht vom
+// Opener (subapp-handoff.js); aresOpenSubApp oeffnet. API ist ein top-level const.
 async function resolveReportingAppUrl(path){
   var apiBase = 'http://127.0.0.1:8000';
   try { if (typeof API !== 'undefined' && API && typeof API.baseUrl === 'function') apiBase = await API.baseUrl(); } catch(e) {}
@@ -3279,10 +3279,9 @@ function dcRender(data, stress){
 }
 
 function dcRenderBucketDrift(buckets, data, noIst){
-  // STALE-ALLOCATION-HIDE-TARGETS-001: nur IST + Hinweis; H-310 Tafelgrund.
   if(data && data.soll_ausgeblendet){
     var reason = data.target_allocation_inputs_stale
-      ? ((data.target_allocation_inputs_stale_cause || {}).text || 'Vermögen, Cashflows oder Ziele haben sich seit der Berechnung geändert') + '.'
+      ? ((data.target_allocation_inputs_stale_cause||{}).text||'Vermögen, Cashflows oder Ziele haben sich seit der Berechnung geändert')+'.'
       : 'Sie basiert auf einem früheren, nicht mehr aktuellen Risikoprofil.';
     var hidden = '<div id="dc-soll-hidden" role="alert" style="border:1px solid var(--neg);padding:8px 10px;margin-bottom:8px;font-size:12px">'
       + '<div style="color:var(--neg);font-weight:600">Soll-Allokation veraltet &ndash; Strategie neu berechnen.</div>'
