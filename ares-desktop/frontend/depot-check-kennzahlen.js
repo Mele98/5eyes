@@ -31,10 +31,6 @@
     return node;
   }
 
-  function pct(bps) {
-    return (typeof fmtPct === 'function') ? fmtPct(bps, 1) : (Number(bps || 0) / 100).toFixed(1) + ' %';
-  }
-
   function creditTable(block) {
     var ist = block.ist || {}, soll = block.soll;
     var B = 'padding:4px 6px;border:1px solid var(--b1)';
@@ -48,8 +44,8 @@
     CREDIT_ROWS.forEach(function (row) {
       var tr = el('tr');
       tr.appendChild(el('td', B, row[0]));
-      tr.appendChild(el('td', B + ';text-align:right;font-weight:600', pct(ist[row[1]] || 0)));
-      tr.appendChild(el('td', B + ';text-align:right', soll ? pct(soll[row[1]] || 0) : '—'));
+      tr.appendChild(el('td', B + ';text-align:right;font-weight:600', fmtPct(ist[row[1]] || 0, 1)));
+      tr.appendChild(el('td', B + ';text-align:right', soll ? fmtPct(soll[row[1]] || 0, 1) : '—'));
       tbody.appendChild(tr);
     });
     table.appendChild(tbody);
