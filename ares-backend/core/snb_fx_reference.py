@@ -1,7 +1,7 @@
 """H-317b: Amtliche Wechselkurse der Schweizerischen Nationalbank, Monatsende.
 
 GENERIERT von ``scripts/import_snb_devkum.py`` aus der Rohdatei
-``reference_data/snb_devkum_m1_usd1_eur1.csv`` -- nicht von Hand aendern.
+``scripts/reference_data/snb_devkum_m1_usd1_eur1.csv`` -- nicht von Hand aendern.
 
 Quelle: SNB-Datenportal, Wuerfel ``devkum`` (Devisenkurse Monatsmittel/-ende),
 D0 = ``M1`` (Monatsende), D1 = ``USD1`` / ``EUR1`` (Einheit: CHF fuer 1 USD bzw.

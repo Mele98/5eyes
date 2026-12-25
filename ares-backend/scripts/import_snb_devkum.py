@@ -5,7 +5,7 @@ Aufruf aus ``ares-backend``:
     python scripts/import_snb_devkum.py --check          # Pruefsumme + Modul == Rohdatei
     python scripts/import_snb_devkum.py --write-module   # core/snb_fx_reference.py erzeugen
 
-Die Rohdatei (``reference_data/snb_devkum_m1_usd1_eur1.csv``) wird von Hand vom
+Die Rohdatei (``scripts/reference_data/snb_devkum_m1_usd1_eur1.csv``) wird von Hand vom
 SNB-Datenportal geladen (``SNB_DEVKUM_URL``). Eine neue Ausgabe heisst: Datei
 ersetzen, ``SNB_DEVKUM_SHA256``/``SNB_DEVKUM_PUBLISHING_DATE`` hier nachfuehren,
 Modul neu erzeugen, Blatt-Pin nachfuehren
@@ -28,7 +28,7 @@ from decimal import Decimal
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-RAW_FILE = ROOT / "reference_data" / "snb_devkum_m1_usd1_eur1.csv"
+RAW_FILE = ROOT / "scripts" / "reference_data" / "snb_devkum_m1_usd1_eur1.csv"
 MODULE = ROOT / "core" / "snb_fx_reference.py"
 
 SNB_DEVKUM_URL = (
@@ -96,7 +96,7 @@ def render_module(raw: bytes) -> str:
         '"""H-317b: Amtliche Wechselkurse der Schweizerischen Nationalbank, Monatsende.',
         "",
         "GENERIERT von ``scripts/import_snb_devkum.py`` aus der Rohdatei",
-        "``reference_data/snb_devkum_m1_usd1_eur1.csv`` -- nicht von Hand aendern.",
+        "``scripts/reference_data/snb_devkum_m1_usd1_eur1.csv`` -- nicht von Hand aendern.",
         "",
         "Quelle: SNB-Datenportal, Wuerfel ``devkum`` (Devisenkurse Monatsmittel/-ende),",
         "D0 = ``M1`` (Monatsende), D1 = ``USD1`` / ``EUR1`` (Einheit: CHF fuer 1 USD bzw.",

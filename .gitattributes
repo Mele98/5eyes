@@ -24,4 +24,4 @@ package-lock.json -text
 ares-desktop/frontend/reporting/src/api/generated/openapi.ts linguist-generated=true
 
 # H-317b: amtliche Rohdatei (SNB) byte-genau, Pruefsumme gepinnt (core/snb_fx_reference.py)
-ares-backend/reference_data/*.csv -text
+ares-backend/scripts/reference_data/*.csv -text

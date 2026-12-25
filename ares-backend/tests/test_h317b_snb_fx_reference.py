@@ -90,7 +90,7 @@ def test_raw_file_checksum_and_embedded_values_match_the_official_file():
     from core import snb_fx_reference as ref
 
     script = _script()
-    raw = (BACKEND / "reference_data" / "snb_devkum_m1_usd1_eur1.csv").read_bytes()
+    raw = (BACKEND / "scripts" / "reference_data" / "snb_devkum_m1_usd1_eur1.csv").read_bytes()
     assert script.sha256_bytes(raw) == ref.SNB_DEVKUM_SHA256 == script.SNB_DEVKUM_SHA256
     assert (BACKEND / "core" / "snb_fx_reference.py").read_text(encoding="utf-8") == script.render_module(raw)
     assert ref.SNB_DEVKUM_M1 == script.parse_devkum_csv(raw)
