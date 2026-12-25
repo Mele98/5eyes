@@ -466,7 +466,9 @@ def test_aud_dc_05_turnover_uses_units_times_price_and_external_sales(session_fa
     # Codex-Auflage #1135: Foundation-Paar (50/48) Lebensende Median letzter Ueberlebender
     # 2068 statt 2066 -> laengerer Horizont, andere Zielgewichte. Vorher CHF 1'822'280.28
     # (Audit-Orakel gerundet: 1'822'281); das Orakel oben rechnet unveraendert.
-    assert expected == 183_336_722  # CHF 1'833'367.22
+    # H-310 (amtliche BFS-Tafel 2025): Foundation-Horizont erneut laenger -> andere
+    # Zielgewichte; vorher CHF 1'833'367.22 (Linux-CI-Wert, Orakel unveraendert).
+    assert expected == 183_788_412  # CHF 1'837'884.12
     cost = ana["inputs"]["cost_disclosure"]
     item = _transaction_item(cost)
     assert item["basis_rappen"] == expected

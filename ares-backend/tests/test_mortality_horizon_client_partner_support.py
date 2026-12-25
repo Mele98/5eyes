@@ -57,18 +57,21 @@ def _client(**kwargs):
 # Rueckwaertskompatibilitaet: client=None (Default) -- identisch zu vorher.
 # ---------------------------------------------------------------------------
 
+# H-310 (24.12.2026): amtliche BFS-Tafel 2025 -- Mann 66 Median 21 Jahre
+# (unabhaengiges Orakel aus der BFS-Rohdatei; mit der frueheren Naeherung 20).
 def test_backward_compatible_without_client_argument():
     mandate = _mandate()
-    assert expected_death_year_offset_from_mandate(mandate) == 20
+    assert expected_death_year_offset_from_mandate(mandate) == 21
 
 
 def test_backward_compatible_matches_confirmed_audit_example():
     """Bestaetigtes Beispiel aus der Kontrollrunde-2026-09-21-Analyse:
-    1960 geboren, Mandat eroeffnet 2026-01-01 -> Sterbejahr 2046."""
+    1960 geboren, Mandat eroeffnet 2026-01-01 -> Sterbejahr 2047 (BFS 2025;
+    mit der frueheren Naeherung 2046)."""
     mandate = _mandate()
     ref = mandate_reference_year(mandate)
     offset = expected_death_year_offset_from_mandate(mandate)
-    assert ref + offset == 2046
+    assert ref + offset == 2047
 
 
 # ---------------------------------------------------------------------------
@@ -79,7 +82,7 @@ def test_backward_compatible_matches_confirmed_audit_example():
 def test_client_with_no_data_falls_back_to_mandate_fields():
     mandate = _mandate()
     client = _client()
-    assert expected_death_year_offset_from_mandate(mandate, client=client) == 20
+    assert expected_death_year_offset_from_mandate(mandate, client=client) == 21
 
 
 # ---------------------------------------------------------------------------
@@ -90,7 +93,7 @@ def test_client_with_no_data_falls_back_to_mandate_fields():
 def test_client_date_of_birth_same_year_matches_mandate_fallback():
     mandate = _mandate()
     client = _client(date_of_birth="1960-06-15", salutation="Herr")
-    assert expected_death_year_offset_from_mandate(mandate, client=client) == 20
+    assert expected_death_year_offset_from_mandate(mandate, client=client) == 21
 
 
 def test_client_date_of_birth_different_year_overrides_mandate_birth_year():
@@ -98,7 +101,7 @@ def test_client_date_of_birth_different_year_overrides_mandate_birth_year():
     client.date_of_birth muss gewinnen."""
     mandate = _mandate(client_birth_year=1900)
     client = _client(date_of_birth="1960-06-15", salutation="Herr")
-    assert expected_death_year_offset_from_mandate(mandate, client=client) == 20
+    assert expected_death_year_offset_from_mandate(mandate, client=client) == 21
 
 
 def test_client_salutation_overrides_mandate_client_sex():

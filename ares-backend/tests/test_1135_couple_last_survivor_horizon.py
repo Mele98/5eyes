@@ -93,7 +93,8 @@ def _couple(age_man: int, age_woman: int):
 
 @pytest.mark.parametrize(
     ("man", "woman", "p50", "p80", "old_max"),
-    [(90, 88, 7, 11, 6), (65, 60, 30, 35, 28)],
+    # H-310 (BFS 2025): Naeherung 90/88 = (7, 11, 6), 65/60 = (30, 35, 28).
+    [(90, 88, 7, 10, 6), (65, 60, 31, 36, 30)],
 )
 def test_codex_couples_use_last_survivor(man, woman, p50, p80, old_max):
     persons = [(man, "M"), (woman, "F")]
@@ -117,7 +118,10 @@ def test_codex_couples_use_last_survivor(man, woman, p50, p80, old_max):
 
 @pytest.mark.parametrize(
     ("age", "p50", "p80"),
-    [(30, 61, 66), (50, 41, 46), (65, 27, 32), (80, 13, 18), (90, 7, 10)],
+    # H-310: neu gerechnet mit der BFS-Tafel 2025 (unabhaengiges Orakel aus der
+    # BFS-Rohdatei); die Codex-Tabelle H-300 (30: 61/66, 50: 41/46, 65: 27/32,
+    # 80: 13/18, 90: 7/10) galt fuer die fruehere Naeherung.
+    [(30, 62, 67), (50, 42, 47), (65, 28, 32), (80, 14, 18), (90, 7, 10)],
 )
 def test_equal_age_couple_matches_codex_h300_table(age, p50, p80):
     persons = [(age, "M"), (age, "F")]

@@ -530,7 +530,7 @@ def _run_stochastic_optimizer_pass(
             rf_per_bucket = None
 
     # Sprint 4 Phase 3: Mortalitaets-Felder aus Mandate-Objekt extrahieren
-    # Bugfix 2026-08-07 (CEO/CFO/CIO-Audit): BFS_2020_2022 ist eine Schweizer
+    # Bugfix 2026-08-07 (CEO/CFO/CIO-Audit): BFS_PERIOD_TABLE ist eine Schweizer
     # Sterbetafel -- fuer ein DE/AT-Mandat (mandate.jurisdiction != CH) waere
     # das simulierte Sterbealter systematisch falsch (keine DE/AT-Sterbetafel
     # vorhanden). "Kein Mortalitaets-Cutoff" ist die konservative, richtige
