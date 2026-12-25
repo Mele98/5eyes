@@ -509,6 +509,8 @@ SITES: dict[tuple[str, str], tuple[tuple[str, str | None], ...]] = {
     ("services/cma_policy.py", "compute_content_hash"): ((EH, SCHEME_V1),),
     # H-310b A1: Inputs-Hash der Umschlagsbasis (Basisart inklusive).
     ("services/depot_check.py", "_turnover_inputs_hash"): ((EH, SCHEME_V1),),
+    # H-314 W4-6: Hash des versionierten Bonitaets-Katalogs (Hinweisschwelle).
+    ("services/depot_check.py", "<module>"): ((EH, SCHEME_V1),),
     ("services/financial_coverage_attestation.py", "_canonical"): ((CJ, SCHEME_V1),),
     ("services/financial_coverage_attestation.py", "compute_attestation_hash"): ((EH, SCHEME_V1),),
     ("services/financial_coverage_attestation.py", "fingerprint_cashflows"): ((EH, SCHEME_V1),),
@@ -564,6 +566,8 @@ SITES: dict[tuple[str, str], tuple[tuple[str, str | None], ...]] = {
     ("services/portfolio_data_policy.py", "_canonical"): ((CJ, SCHEME_V1_ASCII),),
     ("services/portfolio_data_policy.py", "parse_portfolio_data_policy"): ((EH, SCHEME_V1_ASCII),),
     ("services/portfolio_engine_cma.py", "_sub_asset_class_code_default_evidence"): ((EH, SCHEME_V1_ASCII),),
+    # H-314 W4-5: Inhalts-Bindung der CMA-Zeile samt Korrelationsdigest (V3-Input cma_hash).
+    ("services/portfolio_engine_cma.py", "cma_content_binding"): ((EH, SCHEME_V1_ASCII),),
     ("services/portfolio_engine_gesamtvermoegen.py", "total_wealth_projection_basis"): ((EH, SCHEME_V1_ASCII),),
     ("services/portfolio_reconciliation.py", "_canonical"): ((CJ, SCHEME_V1_ASCII),),
     ("services/portfolio_reconciliation.py", "_sha256"): ((EH, SCHEME_V1_ASCII),),
