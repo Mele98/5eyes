@@ -16,7 +16,7 @@ import json
 import re
 import shutil
 import subprocess
-from datetime import date
+from datetime import date, datetime
 from io import BytesIO
 from pathlib import Path
 
@@ -101,10 +101,30 @@ def stored(tmp_path_factory):
         engine.dispose()
 
 
+class _FrozenClock(datetime):
+    @classmethod
+    def now(cls, tz=None):  # noqa: ARG003 -- Signatur von datetime.now
+        return cls(2026, 12, 25, 9, 30)
+
+
+@pytest.fixture(autouse=True)
+def _frozen_footer_clock(monkeypatch):
+    """Der Fuss druckt "Erzeugt: JJJJ-MM-TT HH:MM"; ohne feste Uhr ist der
+    Bytevergleich zweier Renderings ueber einen Minutenwechsel unzuverlaessig
+    (CI-Shard 8, Lauf 51856871656)."""
+    import services.pdf.components.footer as footer
+
+    monkeypatch.setattr(footer, "datetime", _FrozenClock)
+
+
 def _without_trailer_id(pdf: bytes) -> bytes:
-    """Der /ID-Eintrag im Trailer wechselt bei jedem Rendern (auch am
-    Basiskopf, unabhaengig vom Inhalt); alles andere muss bitgleich sein."""
-    return re.sub(rb"/ID \n\[<[0-9a-f]+><[0-9a-f]+>\]", b"/ID", pdf)
+    """Der /ID-Eintrag im Trailer und die sekundengenauen Metadaten
+    /CreationDate und /ModDate wechseln bei jedem Rendern (auch am Basiskopf,
+    unabhaengig vom Inhalt: SimpleDocTemplate reicht seinen eigenen
+    invariant-Wert an den Canvas weiter, das invariant=1 im Renderer greift
+    nicht). Alles andere, auch der Seiteninhalt, muss bitgleich sein."""
+    pdf = re.sub(rb"/ID \n\[<[0-9a-f]+><[0-9a-f]+>\]", b"/ID", pdf)
+    return re.sub(rb"/(CreationDate|ModDate) \(D:[^)]*\)", rb"/\1", pdf)
 
 
 def _render_pdf(data) -> str:
