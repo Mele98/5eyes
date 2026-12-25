@@ -1,0 +1,229 @@
+{
+  "schema_version": 1,
+  "register_version": "2026-12-06.2",
+  "title": "Datenhoheit je Feldgruppe fuer Fremdsystem-Anbindungen (H-226 B0)",
+  "policy": "fail_closed",
+  "notice": "Vorlage, keine Connector-Freigabe. Klassen ares_exclusive und external_claim sind Architekturentscheide (ADR-016). Klasse connector_matrix verlangt je Connector eine freigegebene Feldmatrix; bis dahin wird jeder Fremdwert quarantaenisiert. Unbekannte Kombinationen werden quarantaenisiert, nie geraten.",
+  "authority_classes": {
+    "ares_exclusive": {
+      "meaning": "Nur Ares-Fachservices schreiben. Ein Fremdsystem darf lesen (Export), nie schreiben.",
+      "import_behaviour": "reject",
+      "block_reason": "AUTHORITY_ARES_EXCLUSIVE"
+    },
+    "external_claim": {
+      "meaning": "Fremdsystem liefert eine Behauptung mit Quelle, Zeitpunkt, Gueltigkeit und Evidenzreferenz. Sie ersetzt keine Ares-Freigabe; sie kann eine Pruefung ausloesen oder abhaengige Staende STALE machen.",
+      "import_behaviour": "store_as_claim",
+      "block_reason": "EXTERNAL_CLAIM_INCOMPLETE"
+    },
+    "connector_matrix": {
+      "meaning": "Autoritaet je Feld wird pro Connector vereinbart und freigegeben (Vier-Augen). Ohne Freigabe: Quarantaene.",
+      "import_behaviour": "quarantine_until_approved",
+      "block_reason": "CONNECTOR_AUTHORITY_UNAPPROVED"
+    }
+  },
+  "conflict_rules": [
+    {
+      "case": "local_correction_vs_external_change",
+      "behaviour": "quarantine",
+      "reason_code": "SYNC_CONFLICT_LOCAL_CORRECTION",
+      "note": "Gilt, solange die Connector-Matrix fuer das Feld keine Vorrangregel freigibt."
+    },
+    {
+      "case": "external_tombstone",
+      "behaviour": "mark_inactive_and_open_case",
+      "reason_code": "SYNC_TOMBSTONE_CASE_OPENED",
+      "note": "Keine physische Loeschung; Aufbewahrung, Legal Hold, Audit und Betroffenenprozess entscheiden."
+    },
+    {
+      "case": "external_version_older_than_known",
+      "behaviour": "reject",
+      "reason_code": "SYNC_STALE_SOURCE_VERSION",
+      "note": "Reihenfolge ueber source_version, nicht ueber Empfangszeit."
+    },
+    {
+      "case": "external_id_unknown_for_update",
+      "behaviour": "quarantine",
+      "reason_code": "SYNC_MAPPING_MISSING",
+      "note": "Keine Neuanlage durch einen Aenderungsbefehl."
+    },
+    {
+      "case": "external_id_bound_to_other_object",
+      "behaviour": "quarantine",
+      "reason_code": "SYNC_MAPPING_CONFLICT",
+      "note": "Eindeutig ist (tenant_id, connector_id, object_type, external_id)."
+    },
+    {
+      "case": "change_touches_sealed_record",
+      "behaviour": "new_version_and_mark_stale",
+      "reason_code": "SEALED_RECORD_IMMUTABLE",
+      "note": "Signierte, publizierte, archivierte und auditierte Staende bleiben unveraendert."
+    },
+    {
+      "case": "unlisted_combination",
+      "behaviour": "quarantine",
+      "reason_code": "SYNC_AUTHORITY_UNDEFINED",
+      "note": "Auffangregel."
+    }
+  ],
+  "field_groups": [
+    {
+      "id": "client.identity",
+      "class": "connector_matrix",
+      "tables": [
+        "clients",
+        "client_nationalities"
+      ],
+      "fields": "Name, Geburtsdatum, Nationalitaeten, Sprache, Kontakt",
+      "model_status": "implemented"
+    },
+    {
+      "id": "client.address_and_tax",
+      "class": "connector_matrix",
+      "tables": [
+        "clients",
+        "client_tax_residencies"
+      ],
+      "fields": "Adresse, Steuerdomizil, Steuerresidenzen",
+      "model_status": "implemented"
+    },
+    {
+      "id": "client.relationships",
+      "class": "connector_matrix",
+      "tables": [
+        "client_representations"
+      ],
+      "fields": "Vertretungen, Bevollmaechtigte, Beziehungen",
+      "model_status": "implemented"
+    },
+    {
+      "id": "client.kyc_claims",
+      "class": "external_claim",
+      "tables": [
+        "client_due_diligence"
+      ],
+      "fields": "Identifikation, wirtschaftlich Berechtigte, PEP-/Sanktionspruefergebnis als Behauptung",
+      "model_status": "implemented"
+    },
+    {
+      "id": "client.kyc_decisions",
+      "class": "ares_exclusive",
+      "tables": [
+        "kyc_confirmations",
+        "kyc_confirmation_approvals",
+        "kyc_confirmation_rejections",
+        "kyc_confirmation_decisions"
+      ],
+      "fields": "KYC-Bestaetigung und Zweitfreigabe in Ares",
+      "model_status": "implemented"
+    },
+    {
+      "id": "holdings.positions",
+      "class": "connector_matrix",
+      "tables": [
+        "wealth_positions",
+        "depot_snapshots",
+        "holdings_valuation_snapshots"
+      ],
+      "fields": "Positionen und Bewertungen in den heutigen Tabellen (kein Konto-/Depotmodell)",
+      "model_status": "implemented"
+    },
+    {
+      "id": "holdings.accounts_and_depots",
+      "class": "connector_matrix",
+      "tables": [],
+      "fields": "Konten und Depots als eigene Objekte (Inhaber, Waehrung, Status, Gueltigkeit)",
+      "model_status": "planned",
+      "package": "B6",
+      "block_reason": "IMPORT_MODEL_PENDING"
+    },
+    {
+      "id": "holdings.transactions",
+      "class": "connector_matrix",
+      "tables": [],
+      "fields": "Transaktionen (Buchung, Valuta, Storno, externe Version)",
+      "model_status": "planned",
+      "package": "B6",
+      "block_reason": "IMPORT_MODEL_PENDING"
+    },
+    {
+      "id": "market.prices",
+      "class": "connector_matrix",
+      "tables": [
+        "market_data_cache",
+        "fx_rates"
+      ],
+      "fields": "Belegte Kurse und Devisenkurse mit Quelle und Stichtag",
+      "model_status": "implemented"
+    },
+    {
+      "id": "planning.inputs",
+      "class": "ares_exclusive",
+      "tables": [
+        "cashflows",
+        "wealth_inflows",
+        "goals",
+        "planning_assumptions"
+      ],
+      "fields": "Cashflows, Ziele, Planungsannahmen (Beratungsinput; Erweiterung nur per neuem Entscheid)",
+      "model_status": "implemented"
+    },
+    {
+      "id": "advice.risk_profile",
+      "class": "ares_exclusive",
+      "tables": [
+        "risk_assessments",
+        "risk_assessment_answers",
+        "risk_profile_signoffs"
+      ],
+      "fields": "Risikoprofil und Antworten",
+      "model_status": "implemented"
+    },
+    {
+      "id": "advice.decisions",
+      "class": "ares_exclusive",
+      "tables": [
+        "advisory_decision_envelopes",
+        "strategy_snapshots",
+        "depot_check_analysis_snapshots",
+        "recommendation_runs",
+        "advisory_log"
+      ],
+      "fields": "Empfehlung, Allokation, Beratungsentscheid",
+      "model_status": "implemented"
+    },
+    {
+      "id": "documents.signed",
+      "class": "ares_exclusive",
+      "tables": [
+        "contract_documents",
+        "onsite_signature_events",
+        "onsite_signature_evidence"
+      ],
+      "fields": "Signierte und archivierte Dokumente",
+      "model_status": "implemented"
+    },
+    {
+      "id": "audit.chain",
+      "class": "ares_exclusive",
+      "tables": [
+        "audit_log"
+      ],
+      "fields": "Hashverkettete Fachauditkette",
+      "model_status": "implemented"
+    },
+    {
+      "id": "product.eligibility",
+      "class": "ares_exclusive",
+      "tables": [
+        "product_eligibility_rules",
+        "product_eligibility_decisions"
+      ],
+      "fields": "Produktzulassung und Eignungsregeln",
+      "model_status": "implemented"
+    }
+  ],
+  "model_status_values": {
+    "implemented": "Tabellen existieren heute; Autoritaet gilt fuer genau diese Tabellen.",
+    "planned": "Kanonisches Modell fehlt noch; jeder Fremdwert sperrt mit block_reason bis zum genannten Paket."
+  }
+}

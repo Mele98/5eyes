@@ -1,25 +1,17 @@
 /**
  * Fetch-Wrapper für den Ares-Backend-Advisory-Report-Endpoint.
  *
- * Auth-Strategie: gleicher Bearer-Token wie die Ares-Hauptapp. Electron
- * liefert ihn via `window.desktop.getAuthToken`; im Browser-Dev-Fallback
- * lesen wir `sessionStorage[AUTH_TOKEN_STORAGE_KEY]` (siehe `./tokenKey`).
- * Es gibt keine Rueckfallquelle im persistenten Browser-Speicher.
+ * Auth-Strategie (H-218 C-G1-14): im Desktop-Fenster setzt der Main-Prozess
+ * die Anmeldung ein (desktopTransport.ts, kein Token im Renderer); im
+ * Browser-Betrieb liegt der vom Opener erhaltene Token nur im Speicher
+ * (session.ts). Kein Token in URL, sessionStorage oder localStorage.
  *
  * Error-Handling: Backend-4xx liefern strukturierte `{detail: string}`-
  * Responses; wir packen sie in `ApiError`. Network-Errors → ApiError mit
  * status=0. Schema-Drift (Top-Level-Key fehlt) → SchemaError.
  */
 import type { AdvisoryReport } from './types';
-import { AUTH_TOKEN_STORAGE_KEY } from './tokenKey';
-
-declare global {
-  interface Window {
-    desktop?: {
-      getAuthToken?: () => Promise<string | null>;
-    };
-  }
-}
+import { sessionToken } from './session';
 
 export class ApiError extends Error {
   constructor(
@@ -146,21 +138,9 @@ export async function resolveAuthToken(): Promise<string | null> {
   if (typeof window === 'undefined') {
     return null;
   }
-  try {
-    const desktopToken = await window.desktop?.getAuthToken?.();
-    if (desktopToken) {
-      return desktopToken;
-    }
-  } catch {
-    // Browser-dev fallback below.
-  }
-  try {
-    const sessionToken = window.sessionStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
-    if (sessionToken) {
-      return sessionToken;
-    }
-  } catch {
-    // Storage can be unavailable in hardened browser contexts.
+  const token = await sessionToken();
+  if (token) {
+    return token;
   }
   if (import.meta.env.DEV && import.meta.env.VITE_ARES_TOKEN) {
     return import.meta.env.VITE_ARES_TOKEN;

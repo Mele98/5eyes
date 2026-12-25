@@ -108,24 +108,43 @@ dritte Zeichenkette `'"current_goal_analysis"'` bleibt dagegen unberuehrt
 """
 
 from __future__ import annotations
+from core.goal_metric_contract import (
+    GOAL_STATUS_NOT_ASSESSABLE,
+    canonical_goal_rows,
+    goal_status_display,
+    m3_status_by_goal,
+)
+from core.risk_parameter_set import ParameterSetMissing
 
 import json
 import logging
-from datetime import date
+from datetime import date, datetime, timezone
+from zoneinfo import ZoneInfo
 
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from models.allocation import CapitalMarketAssumption, OptimizerPolicy, TargetAllocation
+from core import sustainability_preference as _sustainability
+from core.product_evidence import bound_rate_terms, bound_term
+from core.fee_agreement import TENANT_VAT_SQL, tenant_vat_from_row, tenant_vat_id
 from models.mandates import Mandate
 from models.review import Product, ProductUniverseEntry
-from models.wealth import Goal
+from models.wealth import Goal, WealthPosition
+from core import external_holdings_rule as _external_rule
 from services.calendar_horizon import calendar_years_until
 from services.cashflow_timeline import future_value_with_cashflow_series, normalize_frequency
 from services.goal_success_status import (
+    GOAL_EVALUATED,
+    GOAL_METRIC_FIELDS,
+    GOAL_NOT_EVALUATED,
+    NOT_EVALUATED_DUE_AFTER_PATH_END,
     SUCCESS_SOURCE_OPTIMIZER,
     SUCCESS_SOURCE_SIMULATION,
+    canonical_shortfall_by_goal,
     canonical_success_by_goal,
-    goal_status_from_success_pct,
+    not_evaluated_note,
+    summary_is_not_evaluated,
 )
 
 logger = logging.getLogger(__name__)
@@ -312,6 +331,8 @@ def _build_mandate_score(goal_analysis: list[dict]) -> dict:
     # weighted: weight_bps ist bereits hardness-adjustiert (_goal_weight()).
     weighted_sum = 0.0
     weight_sum = 0.0
+    # H301-02: nicht bewertete Ziele (achievement_score None) zaehlen nicht als 0.
+    goal_analysis = [item for item in goal_analysis if item.get("evaluation_status") != GOAL_NOT_EVALUATED]
     for item in goal_analysis:
         score = float(item.get("achievement_score") or 0)
         effective_weight = max(0, int(item.get("weight_bps") or 0))
@@ -362,8 +383,14 @@ def _compute_goal_score(
 def _inflate_real_goal_target_rappen(target_rappen: int, years: int, inflation_series_bps: list[int] | None) -> int:
     target = max(1, int(target_rappen or 0))
     factor = 1.0
-    series = list(inflation_series_bps or [150])
-    last_bps = int(series[-1] if series else 150)
+    series = list(inflation_series_bps or [])
+    if not series and int(years or 0) > 0:
+        # CCX P5 / M-2: frueher lokal 150 bps -- eine zweite, nirgends
+        # freigegebene Inflationsannahme. Jetzt nur der CMA-Pfad.
+        raise ParameterSetMissing(
+            "Für die Teuerung des Ziels fehlt der Inflationspfad der Kapitalmarktannahmen."
+        )
+    last_bps = int(series[-1]) if series else 0
     for idx in range(max(0, int(years or 0))):
         infl_bps = int(series[idx]) if idx < len(series) else last_bps
         factor *= 1 + (infl_bps / 10000)
@@ -459,11 +486,11 @@ def _expected_death_year_offset_from_mandate(mandate, run_context=None) -> int |
 
     - Priorität 1: life_expectancy_year (manuell gepflegt im Mandate)
     - Priorität 2: BFS-Default basierend auf client_birth_year + client_sex
-                   (median life expectancy aus BFS_2020_2022) -- NUR fuer
+                   (median life expectancy aus BFS_PERIOD_TABLE) -- NUR fuer
                    CH-Mandate (siehe Jurisdiktions-Gate im Modul).
     - Sonst None (kein Cutoff)
 
-    Bugfix 2026-08-07 (CEO/CFO/CIO-Audit): BFS_2020_2022 ist eine Schweizer
+    Bugfix 2026-08-07 (CEO/CFO/CIO-Audit): BFS_PERIOD_TABLE ist eine Schweizer
     Sterbetafel. Fuer ein DE/AT-Mandat (mandate.jurisdiction != CH) haette
     sie das Sterbealter systematisch falsch geschaetzt und damit das
     Verzehr-/Depletion-Risiko in der Monte-Carlo-Simulation verzerrt. "Kein
@@ -490,7 +517,10 @@ def _expected_death_year_offset_from_mandate(mandate, run_context=None) -> int |
         # Modulkante nach config (Architektur-Ratsche fan_out) ueber das
         # uebergebene Objekt: ist der Kontext nicht an dieses Mandat gebunden,
         # wirft ensure_bound_to die Mismatch-Exception erneut; sonst bleibt
-        # der bisherige Fallback unveraendert.
+        # der bisherige Fallback unveraendert. ``run_context`` ist ein
+        # ``config.RunContext`` (N-843-1); ein Objekt ohne ``ensure_bound_to``
+        # wirft hier bewusst AttributeError statt still ``None`` zu liefern --
+        # ``resolve_mortality_cutoff`` ruft dieselbe Methode ohnehin auf.
         if run_context is not None:
             run_context.ensure_bound_to(mandate)
         return None
@@ -509,6 +539,7 @@ def _build_goal_analysis(
     advisory_path_series_rappen: list[int] | None = None,
     total_path_series_rappen: list[int] | None = None,
     reserve_ledger=None,
+    scope_projection=None,
 ) -> list[dict]:
     """Sprint U-P5 Fix H12: expected_death_year_offset (Years from today)
     schneidet die contribution_series so dass keine Cashflows nach dem
@@ -522,6 +553,15 @@ def _build_goal_analysis(
     Reserve gemaess Ledger-Release (dieselbe Serie wie Solver/MC) in die
     Projektion zurueck; der nicht freigegebene Rest bleibt als Bargeld
     Kundenvermoegen. Ohne Ledger: Altverhalten (nur A - E).
+
+    A-8 (H-283): mit ``scope_projection`` (aus
+    ``build_deterministic_projection``) liest jedes Ziel seinen
+    deterministischen Wert auf dem EIGENEN Prioritaets-Scope wie in der
+    Berichtssimulation -- nach den Abfluessen der Ausgabenziele mit Rang <=
+    eigenem Rang und nach dem Steuervertrag, ohne den eigenen Abfluss doppelt
+    zu zaehlen (``DeterministicGoalScopeProjection.value``). Vorher: Formelwert ohne
+    jeden Zielabfluss und ohne Steuer. Die Formel bleibt nur der Rueckfall fuer
+    direkte Aufrufer ohne Projektion bzw. jenseits des Projektionshorizonts.
     """
     # Lazy Import (Zirkular-Import-Haertung, siehe Modul-Docstring).
     from services.portfolio_engine import (
@@ -568,6 +608,9 @@ def _build_goal_analysis(
             [int(value) + released for value, released in zip(contribution_series, reserve_release)],
             expected_return_bps,
         ) + max(0, reserve_external - sum(reserve_release))
+        scope_advisory = scope_projection.value(goal, projection_years) if scope_projection is not None else None
+        if scope_advisory is not None:
+            projected_rappen = scope_advisory
         target_rappen = 0
         goal_type = _norm_text(goal.goal_type)
         hardness_key = _goal_hardness_key(goal)
@@ -593,7 +636,10 @@ def _build_goal_analysis(
             # Total-scope reporting consumes the exact deterministic total
             # path already used by the visible projection. Expected-funding
             # semantics remain advisory + p * external versus p * target.
-            if _goal_uses_total_scope(goal):
+            scope_total = scope_projection.value(goal, projection_years, total=True) if scope_projection is not None else None
+            if _goal_uses_total_scope(goal) and scope_advisory is not None and scope_total is not None:
+                projected_rappen = int(round(scope_advisory + probability_factor * (scope_total - scope_advisory)))
+            elif _goal_uses_total_scope(goal):
                 exact_path_available = (
                     advisory_path_series_rappen is not None
                     and total_path_series_rappen is not None
@@ -670,9 +716,8 @@ def _build_goal_analysis(
                 funded_ratio_pct=funded_ratio_pct,
                 hardness_key=hardness_key,
             )
-        # Vorlaeufig (ohne Simulation keine Erfolgs-Wkt.); in Produktion ersetzt
-        # _merge_goal_analysis_with_monte_carlo ihn (GOAL-STATUS-BY-SUCCESS-001).
-        status = "On Track" if score >= 70 else ("Pruefen" if score >= 45 else "Gefaehrdet")
+        # P5c / N-930-01: kein Status aus dem Punktschaetzer; den M-3-Status setzt
+        # _merge_goal_analysis_with_monte_carlo bzw. apply_m3_goal_status.
         analysis.append(
             {
                 "goal_id": goal.id,
@@ -690,7 +735,7 @@ def _build_goal_analysis(
                 "target_return_bps": int(goal.target_return_bps) if goal.target_return_bps is not None else None,
                 "projected_value_rappen": projected_rappen,
                 "achievement_score": score,
-                "status": status,
+                **goal_status_display(GOAL_STATUS_NOT_ASSESSABLE),
                 "start_date": goal.start_date,
                 "target_date": goal.target_date,
                 "horizon_years": years,
@@ -720,11 +765,25 @@ def _merge_goal_analysis_with_monte_carlo(
         if item.get("goal_id")
     }
     canonical = canonical_success_by_goal(achievability)
+    canonical_shortfall = canonical_shortfall_by_goal(achievability)  # H-310c (7.5)
     merged = []
     for item in goal_analysis:
         summary = summaries.get(item.get("goal_id"))
         row = dict(item)
-        if summary:
+        # H301-02: nicht bewertet (auch Altbestand ohne Status mit Faelligkeit
+        # hinter dem Pfadende) -> Kennzahlen None, nie 0 %/100 % als Ersatz.
+        not_evaluated = bool(summary) and summary_is_not_evaluated(summary, item, monte_carlo)
+        if not_evaluated:
+            row.update({name: None for name in GOAL_METRIC_FIELDS if name not in ("score", "projected_value_p25_rappen")})
+            row.update({
+                "achievement_score": None,
+                "projected_value_rappen": None,
+                "evaluation_note": summary.get("evaluation_note") or not_evaluated_note(
+                    monte_carlo["start_year"], monte_carlo["horizon_years"]),
+                "evaluation_status": GOAL_NOT_EVALUATED,
+                "not_evaluated_reason": summary.get("not_evaluated_reason") or NOT_EVALUATED_DUE_AFTER_PATH_END,
+            })
+        elif summary:
             row.update({
                 "achievement_score": int(summary.get("score", item.get("achievement_score") or 0)),
                 "success_rate_pct": int(summary.get("success_rate_pct") or 0),
@@ -737,10 +796,12 @@ def _merge_goal_analysis_with_monte_carlo(
                 "projected_value_p90_rappen": int(summary.get("projected_value_p90_rappen") or 0),
                 "projected_value_rappen": int(summary.get("projected_value_p50_rappen") or item.get("projected_value_rappen") or 0),
                 "evaluation_note": summary.get("evaluation_note") or item.get("evaluation_note"),
+                "evaluation_status": GOAL_EVALUATED,
+                "not_evaluated_reason": None,
             })
-        probability = canonical.get(str(item.get("goal_id") or ""))
+        probability = None if not_evaluated else canonical.get(str(item.get("goal_id") or ""))
         source = SUCCESS_SOURCE_OPTIMIZER
-        if probability is None and summary:
+        if probability is None and summary and not not_evaluated:
             probability = max(0.0, min(1.0, float(summary.get("success_rate_pct") or 0) / 100.0))
             source = SUCCESS_SOURCE_SIMULATION
         if probability is not None:
@@ -749,10 +810,47 @@ def _merge_goal_analysis_with_monte_carlo(
                 "success_probability": probability,
                 "success_probability_pct": pct,
                 "success_probability_source": source,
-                "status": goal_status_from_success_pct(pct),
             })
+        row.update(_shortfall_of_probability_source(row, summary, source if probability is not None else None,
+                                                    canonical_shortfall.get(str(item.get("goal_id") or ""))))
         merged.append(row)
-    return merged
+    return apply_m3_goal_status(merged, achievability)
+
+
+def _shortfall_of_probability_source(row: dict, summary: dict | None, source: str | None,
+                                     optimizer_shortfall: dict | None) -> dict:
+    """H-310c (7.5): Fehlbetrag P25 aus DERSELBEN Auswertung wie die gezeigte
+    Erfolgswahrscheinlichkeit (``shortfall_p25_rappen``; der Snapshot friert
+    genau diesen Wert ein). Optimierer-Quelle: Wert der Optimierer-Zeile
+    (gleiche Pfade, Gewichte, Scope; ohne Betragsziel ``None`` = nicht
+    bewertet); Simulationsquelle: Wert der Simulation. Ohne Quelle (nicht
+    bewertet, Altbestand ohne Optimierer-Fehlbetrag): kein Wert."""
+    if source == SUCCESS_SOURCE_OPTIMIZER and optimizer_shortfall is not None:
+        value = optimizer_shortfall.get("shortfall_p25_rappen")
+        return {
+            "shortfall_p25_rappen": value,
+            "shortfall_reference_rappen": optimizer_shortfall.get("shortfall_reference_rappen"),
+            "shortfall_source": SUCCESS_SOURCE_OPTIMIZER,
+            "shortfall_not_evaluated_reason": None if value is not None else "no_amount_target",
+        }
+    if source is None or source == SUCCESS_SOURCE_OPTIMIZER:
+        return {"shortfall_p25_rappen": None, "shortfall_reference_rappen": None, "shortfall_source": None,
+                "shortfall_not_evaluated_reason": None}
+    return {
+        "shortfall_p25_rappen": row.get("pessimistic_shortfall_rappen"),
+        "shortfall_reference_rappen": (summary or {}).get("shortfall_reference_rappen"),
+        "shortfall_source": source,
+        "shortfall_not_evaluated_reason": None,
+    }
+
+
+def apply_m3_goal_status(goal_analysis: list[dict], achievability: list[dict] | None) -> list[dict]:
+    """P5c / N-930-01: ``goal_analysis[].status`` ausschliesslich aus dem M-3-Status
+    der kanonischen Zielzeilen (``canonical_goal_rows``); ohne M-3 fuer ein Ziel
+    "nicht bewertbar" -- nie die Ampel 70/45 auf dem Punktschaetzer."""
+    by_goal = m3_status_by_goal(achievability)
+    return [{**item, **goal_status_display(by_goal.get(str(item.get("goal_id") or ""), GOAL_STATUS_NOT_ASSESSABLE))}
+            for item in goal_analysis]
 
 
 def _stored_goal_achievability(allocation, *, log_invalid: bool = True) -> list[dict]:
@@ -774,7 +872,8 @@ def _stored_goal_achievability(allocation, *, log_invalid: bool = True) -> list[
                 getattr(allocation, "id", "?"), exc,
             )
         return []
-    return [item for item in parsed if isinstance(item, dict)] if isinstance(parsed, list) else []
+    rows = [item for item in parsed if isinstance(item, dict)] if isinstance(parsed, list) else []
+    return canonical_goal_rows(rows, allocation)  # P5b / N-925-03: Anzeige aus dem M-3-Payload
 
 
 def _build_bucket_response(
@@ -797,24 +896,57 @@ def _build_bucket_response(
         "alternatives": (BUCKET_LABELS["alternatives"], target_allocation.target_alternatives_bps, target_allocation.band_alternatives_min_bps, target_allocation.band_alternatives_max_bps),
         "liquidity": (BUCKET_LABELS["liquidity"], target_allocation.target_liquidity_bps, target_allocation.band_liquidity_min_bps, target_allocation.band_liquidity_max_bps),
     }
-    bucket_response = []
-    for key in BUCKET_FIELDS:
-        label, target_bps, min_bps, max_bps = label_map[key]
-        current_amount = current_amounts[key]
-        current_bps = _bps(current_amount, advisory_wealth_rappen)
-        bucket_response.append(
-            {
-                "asset_class": label,
-                "current_weight_bps": current_bps,
-                "current_amount_rappen": current_amount,
-                "target_weight_bps": int(target_bps),
-                "target_amount_rappen": int(round(target_base_rappen * target_bps / 10000)) if target_base_rappen else 0,
-                "delta_weight_bps": int(target_bps) - current_bps,
-                "band_min_bps": int(min_bps),
-                "band_max_bps": int(max_bps),
-            }
-        )
-    return bucket_response
+    return _bucket_rows(label_map, current_amounts, advisory_wealth_rappen, target_base_rappen, bps=_bps)
+
+
+def _bucket_rows(label_map: dict, current_amounts: dict, advisory_wealth_rappen: int,
+                 strategy_base_rappen: int, *, bps) -> list[dict]:
+    """Ist/Soll je Anlageklasse auf DERSELBEN Basis (KN3-B E2E4-02).
+
+    Soll (``target_weight_bps``) und Baender beziehen sich auf die Strategiebasis
+    (Beratungsvermoegen ohne die Liquiditaetsreserve ausserhalb der Strategie).
+    Bisher stand das Ist auf dem ganzen Beratungsvermoegen: mit Reserve ergab
+    der Vergleich eine falsche Handelsrichtung (Obligationen "aufstocken", obwohl
+    in Franken zu reduzieren; Liquiditaet "reduzieren", obwohl die Reserve
+    fehlte). Jetzt wird die Reserve vom Liquiditaets-Ist abgezogen und getrennt
+    ausgewiesen (``reserve_rappen``/``reserve_funded_rappen``/
+    ``reserve_gap_rappen``); ``current_weight_bps`` ist der Strategieanteil des
+    Bestands auf der Strategiebasis (``current_strategy_amount_rappen``; ist die
+    Reserve groesser als die Liquiditaet, negativ = Reservelücke, ehrlich statt
+    gekappt). ``current_amount_rappen`` bleibt der TATSAECHLICHE Bestand (Summe =
+    Beratungsvermoegen = Soll-Summe + Reserve, externe Abnahme g). CHF-Delta je
+    Klasse = ``target_amount_rappen + reserve_rappen - current_amount_rappen``
+    (Reserve nur bei Liquiditaet) und hat immer dasselbe Vorzeichen wie
+    ``delta_weight_bps``. Ohne Reserve ist alles unveraendert.
+    ``label_map`` in Bucket-Reihenfolge; ``bps`` = portfolio_engine._bps."""
+    advisory = int(advisory_wealth_rappen or 0)
+    base = int(strategy_base_rappen if strategy_base_rappen is not None else advisory)
+    reserve = max(0, advisory - base) if base > 0 else 0
+    rows = []
+    for key, (label, target_bps, min_bps, max_bps) in label_map.items():
+        holding = int(current_amounts[key] or 0)
+        row_reserve = reserve if key == "liquidity" else 0
+        strategy_amount = holding - row_reserve
+        current_bps = bps(strategy_amount, base) if reserve else bps(holding, advisory)
+        row = {
+            "asset_class": label,
+            "current_weight_bps": current_bps,
+            "current_amount_rappen": holding,
+            "current_amount_total_rappen": holding,
+            "current_strategy_amount_rappen": strategy_amount,
+            "target_weight_bps": int(target_bps),
+            "target_amount_rappen": int(round(base * target_bps / 10000)) if base else 0,
+            "delta_weight_bps": int(target_bps) - current_bps,
+            "band_min_bps": int(min_bps),
+            "band_max_bps": int(max_bps),
+            "comparison_basis": "strategy" if reserve else "advisory_wealth",
+        }
+        if key == "liquidity":
+            funded = max(0, min(holding, reserve))
+            row.update({"reserve_rappen": reserve, "reserve_funded_rappen": funded,
+                        "reserve_gap_rappen": reserve - funded})
+        rows.append(row)
+    return rows
 
 
 # ESG-THEME-EXCLUSION-EFFECTIVE-001 (Audit 2026-10-14): Klassifikation der
@@ -836,7 +968,7 @@ THEME_DISPLAY_NAMES: dict[str, str] = {
     "defense": "Verteidigung",
     "tobacco": "Tabak",
     "alcohol": "Alkohol",
-    "gaming": "Gluecksspiel",
+    "gaming": "Glücksspiel",
     "nuclear": "Kernenergie",
 }
 _THEME_KEY_BY_SUB_ASSET_CLASS = {label: key for key, label in THEME_SUB_ASSET_CLASSES.items()}
@@ -849,7 +981,7 @@ SCREENING_TILT_MODES = frozenset({"exclude", "underweight"})
 THEME_TILT_ALLOW = "allow"
 
 # ESG-PREMIUM-CRITERIA-001, Stufe 3b: Look-through NUR fuer Fossile Energie.
-# Fossile Energie ist (naeherungsweise) ein ganzer GICS-Sektor ("Energy",
+# Fossile Energie ist (naeherungsweise) ein ganzer Wirtschaftssektor ("Energy",
 # Schluesselschreibweise wie in services/product_exposures.py und in
 # Product.sector_exposure_json). Tabak, Alkohol, Gluecksspiel, Verteidigung
 # und Kernenergie sind Sub-Industrien innerhalb breiterer Sektoren (Consumer
@@ -896,12 +1028,12 @@ ESG_POLICY_CRITERIA: dict[str, str] = {
     "best_in_class": (
         "nur Produkte nach SFDR Art. 8 oder 9 mit ESG-Rating AAA oder AA "
         "(Leader-Klasse der Rating-Skala AAA-CCC) oder ESG-Score von "
-        "mindestens 71.4/100; Produkte ohne Rating/Score sind nicht zulaessig"
+        "mindestens 71.4/100; Produkte ohne Rating/Score sind nicht zulässig"
     ),
     "impact": "nur Produkte nach SFDR Art. 9",
     "net_zero": (
         "nur Produkte nach SFDR Art. 8 oder 9 mit EU-Klima-Benchmark PAB oder "
-        "CTB (beides Pflicht); SFDR Art. 9 allein genuegt nicht"
+        "CTB (beides Pflicht); SFDR Art. 9 allein genügt nicht"
     ),
 }
 
@@ -916,9 +1048,12 @@ ESG_POLICY_CRITERIA: dict[str, str] = {
 # mit eigener SFDR-Klasse, nicht nur Konto/Festgeld ohne Klassifikation.
 # Text und Bedingung teilen sich ESG_POLICY_EXEMPT_ASSET_CLASS.
 ESG_POLICY_EXEMPT_ASSET_CLASS = "Liquiditaet"
+# KN4-B (Rest aus KN3-B): Anzeigeform mit echtem Umlaut fuer den Kundentext;
+# die Bedingung vergleicht weiter den Datenschluessel oben.
+ESG_POLICY_EXEMPT_ASSET_CLASS_LABEL = "Liquidität"
 ESG_POLICY_LIQUIDITY_EXEMPTION = (
-    f"die gesamte Anlageklasse {ESG_POLICY_EXEMPT_ASSET_CLASS} (Konto, Festgeld "
-    "und Geldmarktfonds, unabhaengig von deren SFDR-Klassifikation) ist vom "
+    f"die gesamte Anlageklasse {ESG_POLICY_EXEMPT_ASSET_CLASS_LABEL} (Konto, Festgeld "
+    "und Geldmarktfonds, unabhängig von deren SFDR-Klassifikation) ist vom "
     "Kriterium ausgenommen"
 )
 
@@ -950,6 +1085,11 @@ ESG_CUSTOMER_CLAIM_LABELS: tuple[str, ...] = (
     "Best in Class",
     "ESG-Integration",
     "Nachhaltig",
+    # E2 (Dok. 106, FINMA-AM 05/2021): auch das zweite Profil-Label der
+    # Vorlage ist als Produkt-/Portfolio-Claim gesperrt. Praeferenz-Begriffe
+    # der Kundin bzw. des Kunden: core/sustainability_preference.py::
+    # NEUTRAL_PREFERENCE_PHRASES / customer_text_claim_hits().
+    "Verantwortungsbewusst",
 )
 
 
@@ -1013,7 +1153,7 @@ def parse_theme_tags(raw) -> frozenset[str]:
 
 
 def _maintained_energy_share_bps(product) -> int | None:
-    """Gepflegter GICS-'Energy'-Anteil aus Product.sector_exposure_json, None
+    """Gepflegter Sektoranteil 'Energy' aus Product.sector_exposure_json, None
     wenn keine (gueltigen) Sektordaten gepflegt sind. Bewusst KEIN Proxy."""
     raw = getattr(product, "sector_exposure_json", None)
     if not raw:
@@ -1039,7 +1179,7 @@ def product_theme_keys(product) -> frozenset[str]:
 
     1. eigene Sub-Anlageklasse "Thema X" (nicht der angefragte Slot),
     2. Katalogfeld theme_tags,
-    3. Look-through Fossile Energie: gepflegter GICS-Sektoranteil "Energy"
+    3. Look-through Fossile Energie: gepflegter Sektoranteil "Energy"
        > FOSSIL_LOOK_THROUGH_THRESHOLD_BPS.
     """
     keys = set(parse_theme_tags(getattr(product, "theme_tags", None)))
@@ -1213,7 +1353,7 @@ def theme_look_through_disclosure(theme_keys) -> str:
     if "fossil" in keys:
         parts.append(
             "Fossile Energie: Themenprodukte sowie Fonds mit Energie-Sektoranteil > 10 % "
-            "(GICS 'Energy' gemaess gepflegter Sektor-Aufschluesselung) ausgeschlossen "
+            "(Sektor «Energie» gemäss gepflegter Sektor-Aufschlüsselung) ausgeschlossen "
             "(Look-through); Produkte ohne gepflegte Sektordaten werden nicht durchleuchtet."
         )
     others = [THEME_DISPLAY_NAMES[key] for key in keys if key != "fossil"]
@@ -1223,13 +1363,13 @@ def theme_look_through_disclosure(theme_keys) -> str:
             "(Sub-Anlageklasse 'Thema ...' oder Themen-Tag im Produktkatalog); kein "
             "Look-through, da diese Themen Sub-Industrien und aus Sektordaten nicht "
             "ableitbar sind -- breit diversifizierte Index- und Fondsprodukte werden "
-            "nicht durchleuchtet und koennen Titel dieser Themen enthalten."
+            "nicht durchleuchtet und können Titel dieser Themen enthalten."
         )
     if parts:
         # THEME-MISSINGNESS-001: die fail-closed-Regel gehoert in den Text.
         parts.append(
             "Andere Produkte (z.B. Einzeltitel) ohne Themen-Zuordnung im "
-            "Produktkatalog werden nicht ausgewaehlt."
+            "Produktkatalog werden nicht ausgewählt."
         )
     return " ".join(parts)
 
@@ -1446,10 +1586,10 @@ def _suitability_block_hint(
     required_bucket = min(required_buckets)
     required_score = max(0, required_bucket * 10 - 5)
     return (
-        f"Passendes Produkt im Katalog vorhanden, aber ausserhalb des zugelassenen "
-        f"Risikoprofil-Bands (aktuell Bucket {score_bucket}, benoetigt mind. Bucket "
-        f"{required_bucket}). Nur mit dokumentiertem Risikoprofil-Override "
-        f"(Score >= {required_score}) umsetzbar."
+        f"Passendes Produkt im Katalog vorhanden, aber ausserhalb der für das Risikoprofil "
+        f"zugelassenen Stufe (aktuell Stufe {score_bucket}, nötig mindestens Stufe "
+        f"{required_bucket}). Nur mit dokumentierter Abweichung vom Risikoprofil "
+        f"(Risikopunktzahl mindestens {required_score}) umsetzbar."
     )
 
 
@@ -1514,7 +1654,49 @@ def _product_is_chf_or_fx_hedged(product: Product, home_currency: str = "CHF") -
     return any(marker in text for marker in markers)
 
 
-def _product_score(product: Product, sub_asset_class: str, prefs: dict, jurisdiction_ctx: dict | None = None) -> int:
+TER_STATUS_KNOWN = "known"
+TER_STATUS_MISSING = "missing"
+TER_STATUS_NOT_APPLICABLE = "not_applicable"
+# OWN-PE-05 (Dok. 116, interim): Konto-/Festgeldprodukte tragen keine TER.
+TER_NOT_APPLICABLE_PRODUCT_TYPES = frozenset({"cash"})
+# Groesser als die hoechste erfassbare TER (1000 bps, schemas/review.py) plus
+# die Summe aller Boni in _product_score (570): ein Produkt ohne TER liegt
+# damit hinter jedem Produkt mit bekannter TER im selben Slot.
+MISSING_TER_SCORE_PENALTY = 5000
+
+
+def product_ter_status(product) -> str:
+    """K1 / PE-S: ``known`` | ``missing`` | ``not_applicable`` (Cash)."""
+    if getattr(product, "ter_bps", None) is not None:
+        return TER_STATUS_KNOWN
+    product_type = str(getattr(product, "product_type", "") or "").strip().casefold()
+    if product_type in TER_NOT_APPLICABLE_PRODUCT_TYPES:
+        return TER_STATUS_NOT_APPLICABLE
+    return TER_STATUS_MISSING
+
+
+def run_ter_lookup(db, run_or_id):
+    """``Produkt -> (Status, TER bps)`` ausschliesslich aus dem gebundenen
+    Evidenzsatz des Laufs (C-COMP-02); kein Satz = ``missing``, nie 0."""
+    terms = bound_rate_terms(
+        lambda sql, params: db.execute(text(sql), params).mappings().all(),
+        getattr(run_or_id, "id", run_or_id),
+        today=datetime.now(ZoneInfo("Europe/Zurich")).date().isoformat(),  # H285-17a
+    )
+    return lambda product_id: bound_term(terms, product_id, "costs")
+
+
+def _ranking_ter(product, evidence) -> tuple[str, int | None]:
+    """C-COMP-02: mit Evidenzkontext (Kundenlauf) zaehlen nur belegte Kosten;
+    ohne Beleg ist die TER ``missing`` -- nie 0 und nie das Stammdatenfeld."""
+    if evidence is not None:
+        return evidence.costs(product)
+    return product_ter_status(product), getattr(product, "ter_bps", None)
+
+
+def _product_score(
+    product: Product, sub_asset_class: str, prefs: dict, jurisdiction_ctx: dict | None = None, evidence=None,
+) -> int:
     """WP2 (Engine-Wiring Jurisdiktion, 2026-07-31): siehe
     _product_matches_constraints() -- ohne jurisdiction_ctx exakt das
     bisherige CH-Verhalten (home_currency="CHF", home_equity_label="Schweiz")."""
@@ -1525,7 +1707,17 @@ def _product_score(product: Product, sub_asset_class: str, prefs: dict, jurisdic
     home_currency = ctx["home_currency"]
     home_equity_label = ctx["home_equity_label"]
     score = 1000
-    score -= int(product.ter_bps or 0)
+    # K1 / PE-S (Dok. 116 L-PE-1): eine fehlende TER ist nicht "TER 0". Vorher
+    # gewann ein Produkt ohne TER jede Rangfolge (``ter_bps or 0``). Jetzt ist
+    # es nachrangig: der Abschlag liegt ueber jeder erfassbaren TER plus allen
+    # Boni, ein Produkt mit bekannter TER (Score >= 0) geht immer vor; nur der
+    # Themen-Ausschluss (-10000) liegt noch tiefer. Ausnahme Konto-/Festgeld
+    # (``product_type='Cash'``, OWN-PE-05): dort entfaellt die TER.
+    ter_status, ter_bps = _ranking_ter(product, evidence)
+    if ter_status == TER_STATUS_MISSING:
+        score -= MISSING_TER_SCORE_PENALTY
+    elif ter_bps is not None:
+        score -= int(ter_bps)
     if product.currency == home_currency:
         score += 40
     if product.sub_asset_class == sub_asset_class:
@@ -1560,6 +1752,28 @@ def _product_score(product: Product, sub_asset_class: str, prefs: dict, jurisdic
     return score
 
 
+def _product_selection_key(
+    product: Product, sub_asset_class: str, prefs: dict, jurisdiction_ctx: dict | None = None, evidence=None,
+) -> tuple:
+    """PO-13 (Audit 2026-11): Sortierschluessel der Produktwahl je Sleeve.
+
+    Hoechster Score zuerst; bei Gleichstand entscheidet nicht mehr die
+    Datenbank-Reihenfolge (SQLite: Einfuegereihenfolge, Postgres: undefiniert),
+    sondern ein stabiler Tie-Break: Produkte mit ISIN vor solchen ohne, dann
+    ISIN aufsteigend, dann Produkt-ID aufsteigend. Mit Evidenzkontext gehen
+    vollstaendig belegte Produkte vor (C-COMP-02); ist im Slot keines belegt,
+    sperrt das Gate vor der Persistenz.
+    """
+    isin = str(getattr(product, "isin", None) or "").strip().upper()
+    return (
+        0 if evidence is None or evidence.verified(product) else 1,
+        -_product_score(product, sub_asset_class, prefs, jurisdiction_ctx=jurisdiction_ctx, evidence=evidence),
+        0 if isin else 1,
+        isin,
+        str(getattr(product, "id", None) or ""),
+    )
+
+
 def _items_with_known_ter(items: list[dict]) -> list[dict]:
     return [item for item in items if item.get("ter_bps") is not None]
 
@@ -1582,14 +1796,54 @@ def _ter_coverage_bps(items: list[dict]) -> int:
 
 
 def _missing_ter_positions_count(items: list[dict]) -> int:
-    return sum(1 for item in items if item.get("ter_bps") is None)
+    # K1 / PE-S: Cash-Produkte ohne TER sind kein "TER fehlt" (ter_status).
+    return sum(
+        1 for item in items
+        if item.get("ter_bps") is None and item.get("ter_status") != TER_STATUS_NOT_APPLICABLE
+    )
+
+
+ZERO_STRATEGY_BASE_WARNING = (
+    "Keine investierbare Strategiebasis: Die Liquiditätsreserve beansprucht das "
+    "gesamte Beratungsvermögen. Die Produktpositionen zeigen nur die Gewichtung; "
+    "es wird nichts investiert (Zielvolumen 0)."
+)
+
+
+def advisory_external_depots(db, mandate) -> list[tuple[str, str]]:
+    """H-306 AUD-DC-15: ``(Id, Fremdtitel-JSON)`` der aktiven Beratungsdepots
+    des Kunden -- das Live-Rebalancing bewertet damit das ganze Depot (wie
+    Depotcheck und Handelsliste, core.external_holdings_rule)."""
+    client_id = getattr(mandate, "client_id", None)
+    if not client_id:
+        return []
+    rows = db.query(WealthPosition).filter(
+        WealthPosition.client_id == client_id, WealthPosition.deleted_at.is_(None),
+        WealthPosition.position_type == "Depot", WealthPosition.external_holdings_json.isnot(None),
+    ).order_by(WealthPosition.id.asc()).all()
+    return [(row.id, row.external_holdings_json) for row in rows if _external_rule.is_advisory_depot(row)]
+
+
+def resolve_investable_wealth_rappen(target_payload: dict, advisory_wealth_rappen: int) -> int:
+    """N-858-11: investierbare Strategiebasis der Empfehlung.
+
+    Nur eine FEHLENDE Angabe (``None``/Schluessel fehlt, Altbestand) faellt
+    auf das Beratungsvermoegen zurueck. Eine Basis von 0 ist eine Aussage --
+    die Reserve beansprucht alles -- und bleibt 0; vorher machte
+    ``x or advisory_wealth_rappen`` daraus das volle Vermoegen, und
+    Fonds-Zielvolumen, Kostenausweis und Handelsliste investierten die Reserve.
+    """
+    value = target_payload.get("investable_advisory_wealth_rappen")
+    return int(advisory_wealth_rappen) if value is None else int(value)
 
 
 def _implementation_steps(buckets: list[dict], target_total_rappen: int) -> list[str]:
     steps = []
     def amount_delta_rappen(item: dict) -> int:
         if item.get("target_amount_rappen") is not None and item.get("current_amount_rappen") is not None:
-            return int(item.get("target_amount_rappen") or 0) - int(item.get("current_amount_rappen") or 0)
+            # KN4-B / E2E4-02: Reserve ausserhalb der Strategie gehoert zum Liquiditaets-Soll.
+            return (int(item.get("target_amount_rappen") or 0) + int(item.get("reserve_rappen") or 0)
+                    - int(item.get("current_amount_rappen") or 0))
         return int(round(target_total_rappen * int(item.get("delta_weight_bps") or 0) / 10000))
 
     for bucket in sorted(buckets, key=lambda item: abs(amount_delta_rappen(item)), reverse=True):
@@ -1598,10 +1852,19 @@ def _implementation_steps(buckets: list[dict], target_total_rappen: int) -> list
         delta_rappen = amount_delta_rappen(bucket)
         amount = int(round(abs(delta_rappen) / 100))
         direction = "aufbauen" if delta_rappen > 0 else "reduzieren"
-        steps.append(f"{bucket['asset_class']} {direction}: ca. CHF {amount:,.0f}".replace(",", "'"))
+        steps.append(f"{asset_class_display(bucket['asset_class'])} {direction}: ca. CHF {amount:,.0f}".replace(",", "'"))
     if not steps:
         steps.append("Aktuelle Allokation liegt bereits weitgehend in den Zielbandbreiten.")
     return steps
+
+# H285-16: Anlageklassen-Schluessel (Datenwert "Liquiditaet") in Texten an den
+# Berater mit echtem Umlaut; der Schluessel selbst bleibt unveraendert.
+_ASSET_CLASS_DISPLAY = {"Liquiditaet": "Liquidität"}
+
+
+def asset_class_display(name: object) -> str:
+    text = str(name or "")
+    return _ASSET_CLASS_DISPLAY.get(text, text)
 
 
 def _validate_recommendation_concentration_limits(aggregated_positions: dict[str, dict], prefs: dict) -> None:
@@ -1629,13 +1892,15 @@ def _validate_recommendation_concentration_limits(aggregated_positions: dict[str
         by_provider: dict[str, int] = {}
         for entry in aggregated_positions.values():
             product = entry["product"]
-            provider = str(product.provider or product.product_name or "Unbekannter Emittent")
+            # H-311 WM-02: gemessen je erfasstem Produktanbieter, nicht je
+            # Emittent (kein Emittentenfeld) -- die Meldung sagt das.
+            provider = str(product.provider or product.product_name or "Unbekannter Anbieter")
             by_provider[provider] = by_provider.get(provider, 0) + int(entry.get("target_weight_bps") or 0)
         breaches = [(provider, weight) for provider, weight in by_provider.items() if weight > max_issuer_bps]
         if breaches:
             provider, weight = sorted(breaches, key=lambda item: item[1], reverse=True)[0]
             raise ValueError(
-                "Einzelemittentenlimite kann mit dem aktuellen Produktuniversum nicht eingehalten werden: "
+                "Einzelanbieterlimite (je Produktanbieter) kann mit dem aktuellen Produktuniversum nicht eingehalten werden: "
                 f"{provider} {weight / 100:.2f}% > {max_issuer_bps / 100:.2f}%."
             )
 
@@ -1675,6 +1940,16 @@ def _tenant_visible_products_query(db: Session, mandate: Mandate):
     )
 
 
+def mandate_vat_setting(db: Session, mandate: Mandate) -> dict:
+    """R-00c (H-307 Q2): MWST-Status der Firma fuer die Prognose-Kostenbasis.
+
+    Gleiche Quelle wie der Kostenausweis (``cost_disclosure.tenant_vat_setting``:
+    Abfrage und Auslegung im Blatt ``core.fee_agreement``). Rueckgabe immer ein
+    Dict: ``{"liable": False}`` = nicht steuerpflichtig, sonst Satz der Firma."""
+    row = db.execute(text(TENANT_VAT_SQL), {"t": tenant_vat_id(getattr(mandate, "tenant_id", None))}).first()
+    return tenant_vat_from_row(row) or {"liable": False}
+
+
 def _filter_products_by_universe(
     db: Session, mandate: Mandate, products: list, run_context=None,
 ) -> list:
@@ -1709,15 +1984,230 @@ def _filter_products_by_universe(
         jurisdiction = run_context.ensure_bound_to(mandate).jurisdiction
     else:
         jurisdiction = getattr(mandate, "jurisdiction", None) or "CH"
-    entries = db.query(ProductUniverseEntry).filter(
+    # H-212 C-H212-958-01: fuehrt die Firma fuer diese Jurisdiktion eine
+    # Positivliste (je ein Eintrag, auch ein inzwischen entfernter), ist deren
+    # wirksamer Inhalt massgebend -- nie mehr ein Rueckfall auf den Vollkatalog.
+    # Wirksam = aktiver Eintrag UND das Produkt ist im (Tenant-sichtbaren,
+    # aktiven) Kandidatenpool; geleert, nur inaktiv oder nur fremd -> leer
+    # (typisierter Block PRODUCT_UNIVERSE_NOT_CONFIGURED beim Aufrufer).
+    rows = db.query(ProductUniverseEntry.product_id, ProductUniverseEntry.deleted_at).filter(
         ProductUniverseEntry.tenant_id == tenant_id,
         ProductUniverseEntry.jurisdiction == jurisdiction,
-        ProductUniverseEntry.deleted_at.is_(None),
     ).all()
-    if not entries:
+    if not rows:
         return [
             product for product in products
             if getattr(product, "jurisdiction", None) in (None, jurisdiction)
         ]
-    allowed_product_ids = {entry.product_id for entry in entries}
+    allowed_product_ids = {row[0] for row in rows if row[1] is None}
     return [product for product in products if product.id in allowed_product_ids]
+
+
+def resolve_product_pool(db: Session, mandate: Mandate, run_context=None) -> list:
+    """H-212 C-H212-958-02: der EINE Resolver fuer automatische Auswahl,
+    manuelle Position und Finalisierung -- Tenant-sichtbar, aktiv, nach
+    Positivliste/Jurisdiktion."""
+    return _filter_products_by_universe(
+        db, mandate, _tenant_visible_products_query(db, mandate).all(), run_context=run_context,
+    )
+
+
+# ══ E2b: Erfuellbarkeit der Strategie-Optionen ("nur Erfuellbares anbieten") ═
+# Eine Option ist nur anbietbar, wenn das AKTIVE Produktuniversum des Mandats
+# (_tenant_visible_products_query + _filter_products_by_universe, dieselbe
+# Quelle wie der Produktlauf) je benoetigter Sub-Anlageklasse mindestens ein
+# qualifizierendes Produkt hat. Benoetigt = Sub-Anlageklassen der aktuellen
+# Soll-Allokation (Gewicht > 0); ohne Strategie alle Sub-Anlageklassen des
+# Universums (konservativ). Liquiditaet ist ausgenommen (gleiche Ausnahme wie
+# ESG_POLICY_EXEMPT_ASSET_CLASS), Themenbausteine ebenfalls (entstehen nur
+# bei "Uebergewichten").
+#
+# - Kundenausschluss (``exclusion:<thema>``): ``exclusion_evidence(product,
+#   theme) -> Nachweis-ID|None`` (Aufrufer: freigegebener, gueltiger Nachweis
+#   aus product_sustainability_attributes). Unbekannt zaehlt nie.
+# - Restriktionen (chfOnly, hedgingRequired, noStructured, noLeverage,
+#   Themen-Ausschluss ``theme:<thema>``): derselbe Matcher wie der Produktlauf
+#   (_product_matches_constraints); fuer noStructured/noLeverage zaehlt nur ein
+#   Produkt mit gepflegtem Produkttyp (unbekannt != erfuellt).
+# ``normalize_preferences``/``jurisdiction_ctx`` reicht der Aufrufer herein
+# (services/portfolio_engine.py), damit hier keine neue Kopplung entsteht.
+STRATEGY_RESTRICTION_OPTIONS = (
+    ("chfOnly", "Nur Heimwährungs-Instrumente", {"geo": {"chfOnly": True}}),
+    ("hedgingRequired", "Absicherung obligatorisch", {"geo": {"hedgingRequired": True}}),
+    ("noStructured", "Keine Strukturierten", {"product": {"noStructured": True}}),
+    ("noLeverage", "Keine Hebelprodukte", {"product": {"noLeverage": True}}),
+)
+_COVERAGE_EXEMPT_ASSET_CLASSES = frozenset({"Liquiditaet", "Liquidität"})
+
+
+def _coverage_needed_sub_asset_classes(db: Session, mandate: Mandate, products: list) -> list[tuple[str, str]]:
+    """[(Sub-Anlageklasse, Anlageklasse)] -- aus der aktuellen Soll-Allokation
+    (Gewicht > 0), ohne Strategie aus dem Universum (konservativ)."""
+    ta = db.query(TargetAllocation).filter(
+        TargetAllocation.mandate_id == mandate.id,
+        TargetAllocation.is_current == 1,
+        TargetAllocation.deleted_at.is_(None),
+    ).first()
+    try:
+        subs = json.loads(getattr(ta, "sub_allocations_json", None) or "[]") if ta is not None else []
+    except (TypeError, ValueError):
+        subs = []
+    needed: dict[str, str] = {}
+    if isinstance(subs, list) and subs:
+        for sub in subs:
+            if not isinstance(sub, dict) or int(sub.get("target_weight_bps") or 0) <= 0:
+                continue
+            name = str(sub.get("sub_asset_class") or "").strip()
+            asset = str(sub.get("asset_class") or "").strip()
+            # Themenbausteine entstehen nur bei "Uebergewichten" und entfallen
+            # mit dem Ausschluss -- sie sind nie ein benoetigter Slot.
+            if name and asset not in _COVERAGE_EXEMPT_ASSET_CLASSES and name not in _THEME_KEY_BY_SUB_ASSET_CLASS:
+                needed.setdefault(name, asset)
+        return list(needed.items())
+    for product in products:
+        name = str(getattr(product, "sub_asset_class", None) or "").strip()
+        asset = str(getattr(product, "asset_class", None) or "").strip()
+        if name and asset not in _COVERAGE_EXEMPT_ASSET_CLASSES and name not in _THEME_KEY_BY_SUB_ASSET_CLASS:
+            needed.setdefault(name, asset)
+    return sorted(needed.items())
+
+
+# H285-08: Liquiditaetsbaustein, den die Hausmatrix ohne Kundenwahl in jede
+# Soll-Allokation setzt (portfolio_engine_house_matrix: ``liquidityInstrument``
+# leer -> Geldmarktfonds; ebenso beim Umschichten gedeckelter illiquider Anlagen).
+DEFAULT_LIQUIDITY_SUB_ASSET_CLASS = "Geldmarktfonds"
+
+
+def firm_liquidity_slots(blocks) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
+    """Firmenebene: ``(Pflicht, optional)`` der Liquiditaetsbausteine. Pflicht
+    ist der Standardbaustein jeder Soll-Allokation; die uebrigen aktiven
+    Liquiditaetsbausteine waehlt nur ein Kunde (Anlagepraeferenz) und sind
+    darum kein Sperrgrund fuer die Firma. Der Lauf verlangt fuer jeden
+    gewaehlten Baustein ein belegtes Produkt (Mandatsebene prueft exakt)."""
+    liquidity = sorted({(str(b.sub_asset_class), str(b.asset_class)) for b in blocks
+                        if str(b.asset_class or "").strip() in _COVERAGE_EXEMPT_ASSET_CLASSES
+                        and str(b.sub_asset_class or "").strip()})
+    required = [slot for slot in liquidity if slot[0] == DEFAULT_LIQUIDITY_SUB_ASSET_CLASS]
+    if not required and blocks:
+        required = [(DEFAULT_LIQUIDITY_SUB_ASSET_CLASS, "Liquiditaet")]
+    return required, [slot for slot in liquidity if slot not in required]
+
+
+def slot_exact(products: list, sub_asset_class) -> list:
+    """Slot-Regel des Produktlaufs (N-901-05, eine Quelle): exakt die
+    Sub-Anlageklasse des Slots."""
+    return [p for p in products if str(getattr(p, "sub_asset_class", None) or "") == str(sub_asset_class or "")]
+
+
+def slot_asset_fallback(products: list, asset_class, norm) -> list:
+    """Fallback-Slot des Produktlaufs: dieselbe Anlageklasse, normalisiert
+    wie die Engine (``norm`` = services.portfolio_engine._norm_text)."""
+    return [p for p in products if norm(getattr(p, "asset_class", None)) == norm(asset_class)]
+
+
+def eligible_slot_products(products: list, prefs: dict, score_bucket, *, jurisdiction_ctx, is_eligible,
+                           exclusion_evidence=None) -> list:
+    """H-215 C-H215-960-01: die Kandidatenmenge des Produktlaufs -- eine Quelle
+    fuer generate_recommendation_run() und die Bereitschaftsanzeige.
+    Kundenrestriktionen/Praeferenzen, Eignung (``is_eligible``: Service-Modus,
+    Risikoband, Jurisdiktion, Firma) und belegte Kundenausschluesse; schreibfrei."""
+    return [
+        product for product in products
+        if _product_matches_constraints(product, prefs, score_bucket, jurisdiction_ctx=jurisdiction_ctx)
+        and is_eligible(product)
+        and (exclusion_evidence is None or exclusion_evidence(product))
+    ]
+
+
+def slot_choice(products: list, sub_asset_class, asset_class, norm) -> tuple[list, list, bool]:
+    """H-215: Slot-Entscheid des Produktlaufs als ``(exakt, Kandidaten,
+    Fallback verwendet)`` -- exakt die Sub-Anlageklasse, nur ohne exakten
+    Kandidaten der dokumentierte Fallback auf die Anlageklasse."""
+    exact = slot_exact(products, sub_asset_class)
+    if exact:
+        return exact, exact, False
+    fallback = slot_asset_fallback(products, asset_class, norm)
+    return exact, fallback, bool(fallback)
+
+
+def slot_candidates(products: list, sub_asset_class, asset_class, norm) -> list:
+    """Kandidaten eines Slots: exakt, sonst Fallback der Anlageklasse --
+    genau die Reihenfolge von generate_recommendation_run() (H-215: aus slot_choice)."""
+    return slot_choice(products, sub_asset_class, asset_class, norm)[1]
+
+
+def strategy_option_coverage(
+    db: Session,
+    mandate: Mandate,
+    *,
+    exclusion_evidence,
+    as_of: str,
+    normalize_preferences,
+    jurisdiction_ctx: dict | None,
+    norm,
+    eligible=None,
+    base_preferences: dict | None = None,
+    base_exclusions=(),
+    only_exclusions: bool = False,
+) -> dict:
+    """Erfuellbarkeit je Option (N-901-03): geprueft wird die KOMBINATION am
+    selben Produkt -- die Restriktionen der aktuellen Strategie
+    (``base_preferences``), alle bereits erfassten Ausschluesse
+    (``base_exclusions``) und die Option selbst; Kandidaten nur empfehlbare
+    Produkte (``eligible``) nach der Slot-Regel des Produktlaufs.
+    ``exclusion_evidence(product, themes) -> bool`` belegt alle Themen am
+    Produkt (freigegebene, gueltige Nachweise)."""
+    products = _filter_products_by_universe(db, mandate, _tenant_visible_products_query(db, mandate).all())
+    if eligible is not None:
+        products = [p for p in products if eligible(p)]
+    needed = _coverage_needed_sub_asset_classes(db, mandate, products)
+    names = [sub for sub, _asset in needed]
+    base = dict(base_preferences or {})
+    base_themes = [t for t in _sustainability.EXCLUSION_KEYS if t in set(base_exclusions or ())]
+
+    def _merged(patch: dict) -> dict:
+        merged = {k: dict(v) if isinstance(v, dict) else v for k, v in base.items()}
+        for key, value in patch.items():
+            merged[key] = {**(merged.get(key) or {}), **value} if isinstance(value, dict) else value
+        tilts = dict(merged.get("tilts") or {})
+        for theme in base_themes:
+            tilts[theme] = "exclude"
+        merged["tilts"] = tilts
+        return normalize_preferences(merged)
+
+    def _missing(prefs_patch, *, known_type=False, themes=()) -> list[str]:
+        prefs = _merged(prefs_patch)
+        all_themes = sorted(set(base_themes) | set(themes))
+
+        def qualifies(p):
+            return (
+                (not known_type or bool(str(getattr(p, "product_type", "") or "").strip()))
+                and _product_matches_constraints(p, prefs, 0, jurisdiction_ctx=jurisdiction_ctx)
+                and (not all_themes or str(getattr(p, "asset_class", None) or "").strip()
+                     in _COVERAGE_EXEMPT_ASSET_CLASSES or exclusion_evidence(p, all_themes))
+            )
+
+        qualified = [p for p in products if qualifies(p)]
+        return [sub for sub, asset in needed if not slot_candidates(qualified, sub, asset, norm)]
+
+    options = [] if only_exclusions else [
+        _sustainability.coverage_option(
+            key, label, _missing(patch, known_type=key in ("noStructured", "noLeverage")), names,
+        )
+        for key, label, patch in STRATEGY_RESTRICTION_OPTIONS
+    ]
+    for theme in () if only_exclusions else _sustainability.EXCLUSION_KEYS:
+        options.append(_sustainability.coverage_option(
+            "theme:" + theme, _sustainability.EXCLUSION_LABELS[theme],
+            _missing({"tilts": {theme: "exclude"}}), names,
+        ))
+    for theme in _sustainability.EXCLUSION_KEYS:
+        missing = _missing({"tilts": {theme: "exclude"}}, themes=(theme,))
+        option = _sustainability.coverage_option(
+            "exclusion:" + theme, _sustainability.EXCLUSION_LABELS[theme], missing, names,
+        )
+        others = [t for t in base_themes if t != theme]
+        if missing and others:
+            option["reason"] = _sustainability.combination_reason(others, missing)
+        options.append(option)
+    return {"as_of": as_of, "needed_sub_asset_classes": names, "options": options}

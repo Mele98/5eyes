@@ -17,7 +17,9 @@ Wechselwirkungen:
 """
 from __future__ import annotations
 
-from typing import Mapping
+from typing import Any, Mapping
+
+from core.fee_agreement import SIDE_POLICY_A, SIDE_POLICY_B, TER_NOT_BOUND_REASON, policy_comparison, policy_net_return  # R-00c / H-316
 
 from sqlalchemy.orm import Session
 
@@ -27,13 +29,15 @@ from models.allocation import (
     OptimizerPolicy,
 )
 from models.mandates import Mandate
-from services.backtest_stress import compute_stress_for_weights
+from core.customer_terms import AB_SHARPE_NOT_MEASURABLE
+from services.backtest_stress import StressFx, compute_stress_bundle
 from services.portfolio_engine import (
     _baseline_target_bands,
     _expected_metrics,
     _house_matrix_or_default,
     _rebalance_to_total,
     _risk_score_bucket,
+    mandate_vat_setting,
     require_strategy_ready_assessment,
 )
 
@@ -64,6 +68,9 @@ def _evaluate_policy(
     policy: OptimizerPolicy,
     score_bucket: int,
     cma: CapitalMarketAssumption,
+    stress_fx: StressFx,
+    side: str = SIDE_POLICY_A,
+    vat: Any = None,
 ) -> dict:
     """Reiner House-Matrix-Pfad für eine einzelne Policy.
 
@@ -97,12 +104,52 @@ def _evaluate_policy(
         },
         "expected_return_bps": int(metrics.get("expected_return_bps", 0) or 0),
         "expected_return_gross_bps": int(metrics.get("expected_return_gross_bps", 0) or 0),
+        # H-316 §5.4: nach der EIGENEN Gebuehrenvereinbarung der Policy (MWST der Firma).
+        **policy_net_return(side, getattr(policy, "fee_model_json", None), vat,
+                            int(metrics.get("expected_return_bps", 0) or 0)),
         "expected_volatility_bps": int(metrics.get("expected_volatility_bps", 0) or 0),
-        "expected_ter_bps": int(metrics.get("expected_ter_bps", 0) or 0),
-        "sharpe_ratio_x100": int(metrics.get("sharpe_ratio_x100", 0) or 0),
-        "risk_free_bps": int(metrics.get("risk_free_bps", 0) or 0),
-        "stress_scenarios": compute_stress_for_weights(targets),
+        # R-00c: der Vergleich bindet keine Produktauswahl (products=None) --
+        # keine TER, nie 0 als Ersatz.
+        "expected_ter_bps": None,
+        "ter_status": "not_bound",
+        "ter_reason": TER_NOT_BOUND_REASON,
+        # H-306: «nicht messbar» (K-25a: kein risikofreier Satz) bleibt None,
+        # nie eine Sharpe-Ratio bzw. ein Satz von 0.
+        "sharpe_ratio_x100": _optional_int(metrics.get("sharpe_ratio_x100")),
+        "risk_free_bps": _optional_int(metrics.get("risk_free_bps")),
+        # H-306 (Darstellung): Grund fuer «nicht messbar» in App/PDF.
+        "sharpe_missing_reason": (
+            AB_SHARPE_NOT_MEASURABLE if metrics.get("sharpe_ratio_x100") is None else None
+        ),
+        # H-306 Rest 1: Stresszahlen in der Referenzwaehrung des Mandats;
+        # nicht umrechenbare Szenarien mit Grund, ohne Zahlen.
+        **_stress_view(compute_stress_bundle(targets, stress_fx)),
     }
+
+
+def _stress_view(bundle: dict) -> dict:
+    return {
+        "stress_scenarios": bundle["scenarios"],
+        "stress_unavailable_scenarios": bundle["unavailable_scenarios"],
+        "stress_currency_note": bundle["currency_note"],
+        "stress_reference_currency": bundle["reference_currency"],
+    }
+
+
+def _ab_stress_note(view_a: dict, view_b: dict) -> str:
+    """Ein Waehrungshinweis fuer den Vergleich (der laengere nennt auch die
+    nicht ausgewiesenen Szenarien beider Seiten)."""
+    notes = [view_a["stress_currency_note"], view_b["stress_currency_note"]]
+    return max(notes, key=len)
+
+
+def _optional_int(value: Any) -> int | None:
+    """H-306: fehlender Wert bleibt fehlend (frueher ``int(x or 0)`` -> 0)."""
+    return None if value is None else int(value)
+
+
+def _optional_delta(a: int | None, b: int | None) -> int | None:
+    return None if a is None or b is None else b - a
 
 
 def _buckets_diff(
@@ -129,7 +176,11 @@ def _stress_diff(
     result: list[dict] = []
     for sa in scenarios_a:
         sid = sa.get("id")
-        sb = by_id_b.get(sid, {})
+        sb = by_id_b.get(sid)
+        if sb is None:
+            # H-306 Rest 1: Szenario fuer B nicht umrechenbar -> kein Vergleich
+            # (frueher 0 % fuer B); der Grund steht im Waehrungshinweis.
+            continue
         a_cum = int(sa.get("cumulative_return_bps", 0) or 0)
         b_cum = int(sb.get("cumulative_return_bps", 0) or 0)
         a_dd = int(sa.get("max_drawdown_bps", 0) or 0)
@@ -144,19 +195,30 @@ def _stress_diff(
             "a_max_drawdown_bps": a_dd,
             "b_max_drawdown_bps": b_dd,
             "delta_max_drawdown_bps": b_dd - a_dd,
-            "a_recovery_months": int(sa.get("recovery_months", 0) or 0),
-            "b_recovery_months": int(sb.get("recovery_months", 0) or 0),
+            # H-306 / D6: ohne Verlust bzw. Katalogwert keine Erholungsdauer
+            # (None, Anzeige «—»), nie «0 Monate».
+            "a_recovery_months": _optional_int(sa.get("recovery_months")),
+            "b_recovery_months": _optional_int(sb.get("recovery_months")),
         })
     return result
 
 
-def _risk_metrics_diff(a: dict, b: dict) -> dict[str, int]:
+def _risk_metrics_diff(a: dict, b: dict) -> dict[str, int | None]:
     return {
         "delta_expected_return_bps": int(b["expected_return_bps"]) - int(a["expected_return_bps"]),
         "delta_expected_volatility_bps": int(b["expected_volatility_bps"]) - int(a["expected_volatility_bps"]),
-        "delta_expected_ter_bps": int(b["expected_ter_bps"]) - int(a["expected_ter_bps"]),
-        "delta_sharpe_ratio_x100": int(b["sharpe_ratio_x100"]) - int(a["sharpe_ratio_x100"]),
+        "delta_expected_ter_bps": (
+            None if a.get("expected_ter_bps") is None or b.get("expected_ter_bps") is None
+            else int(b["expected_ter_bps"]) - int(a["expected_ter_bps"])
+        ),
+        "delta_sharpe_ratio_x100": _optional_delta(a["sharpe_ratio_x100"], b["sharpe_ratio_x100"]),
     }
+
+
+SCENARIO_COMPARISON_RETURN_BASIS = "expected_cma_returns"
+SCENARIO_COMPARISON_LABEL = (
+    "Szenariovergleich (Erwartungswerte) – erwartete Renditen, keine historische Wertentwicklung"
+)
 
 
 def run_ab_backtest(
@@ -197,19 +259,21 @@ def run_ab_backtest(
     )
     if cma is None:
         raise ValueError(
-            "Keine aktive Capital-Market-Assumption gefunden — A/B-Backtest "
-            "benötigt eine CMA für die Risk-Metriken."
+            "Keine aktive Kapitalmarktannahme gefunden — der Szenariovergleich "
+            "(Erwartungswerte) benötigt sie für die Risikokennzahlen."
         )
 
-    view_a = _evaluate_policy(db, policy_a, score_bucket, cma)
-    view_b = _evaluate_policy(db, policy_b, score_bucket, cma)
+    stress_fx = StressFx(db, getattr(mandate, "base_currency", None))
+    vat = mandate_vat_setting(db, mandate)  # H-316: MWST wie Kostenausweis/Prognose
+    view_a = _evaluate_policy(db, policy_a, score_bucket, cma, stress_fx, SIDE_POLICY_A, vat)
+    view_b = _evaluate_policy(db, policy_b, score_bucket, cma, stress_fx, SIDE_POLICY_B, vat)
 
     warnings: list[str] = []
     if view_a["profile_name"] != view_b["profile_name"]:
         warnings.append(
             f"Unterschiedliche House-Matrix-Profile (A: {view_a['profile_name']}, "
             f"B: {view_b['profile_name']}) — Score-Bucket {score_bucket} wird "
-            f"in beiden Policies abgedeckt, aber das Profil-Konzept ist nicht "
+            f"in beiden Strategiemodellen abgedeckt, aber das Profil-Konzept ist nicht "
             f"identisch."
         )
 
@@ -223,10 +287,18 @@ def run_ab_backtest(
         "buckets_diff": _buckets_diff(view_a["weights_bps"], view_b["weights_bps"]),
         "risk_metrics_diff": _risk_metrics_diff(view_a, view_b),
         "stress_diff": _stress_diff(view_a["stress_scenarios"], view_b["stress_scenarios"]),
+        "stress_currency_note": _ab_stress_note(view_a, view_b),
+        **policy_comparison(view_a, view_b),
         "warnings": warnings,
+        # H-294 (D8): auch Export/JSON nennen die Basis -- erwartete Renditen,
+        # keine historische Wertentwicklung.
+        "return_basis": SCENARIO_COMPARISON_RETURN_BASIS,
+        "label": SCENARIO_COMPARISON_LABEL,
         "note": (
             "Reiner House-Matrix-Pfad — Tilts, Goals und Reserve-Logik werden "
-            "bewusst nicht angewandt, damit der Diff den Policy-Effekt isoliert. "
-            "Beide Policies werden gegen die aktuelle CMA gemessen."
+            # H-187: Kundentext (erscheint im Advisory-Report, sobald eine Firma ihr
+            # Strategiemodell aendert, z. B. die Gebuehrenvereinbarung erfasst).
+            "bewusst nicht angewandt, damit der Unterschied der Strategiemodelle "
+            "sichtbar bleibt. Beide Strategiemodelle werden gegen die aktuelle CMA gemessen."
         ),
     }

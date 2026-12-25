@@ -4,6 +4,7 @@ ReportLab Drawing mit Area-Fill (Polygon zwischen Linie und Zero-Achse).
 DD-Werte sind ≤ 0, Anzeige als negatives Prozent.
 """
 from __future__ import annotations
+from core.presentation_rounding import format_bps_loss_pct
 
 from typing import Mapping, Sequence
 
@@ -18,6 +19,7 @@ from services.pdf.styles import (
     FONT_BOLD,
     FONT_DEFAULT,
     PAGE_SIZE,
+    nice_axis_ticks,
 )
 
 SOLL_COLOR = rl_colors.HexColor("#1e4b8f")
@@ -25,9 +27,8 @@ BENCHMARK_COLOR = rl_colors.HexColor("#92400e")
 
 
 def _fmt_neg_pct(bps: int) -> str:
-    if bps == 0:
-        return "0%"
-    return f"-{abs(bps)/100:.0f}%"
+    # H-306 Rest 3: zentral, auf 0 gerundet ohne Vorzeichen (nie «-0 %»).
+    return format_bps_loss_pct(abs(int(bps or 0)), decimals=0)
 
 
 def make_drawdown_chart(
@@ -38,6 +39,7 @@ def make_drawdown_chart(
     height_mm: float = 38.0,
     title: str | None = None,
     primary_label: str = "SOLL-Strategie",
+    benchmark_label: str = "Benchmark",
 ) -> Drawing:
     """Drawdown-Chart als ReportLab Drawing.
 
@@ -73,18 +75,16 @@ def make_drawdown_chart(
         (soll_dd, SOLL_COLOR, primary_label),
     ]
     if benchmark_dd:
-        series.append((benchmark_dd, BENCHMARK_COLOR, "Benchmark"))
+        series.append((benchmark_dd, BENCHMARK_COLOR, benchmark_label))  # H-318a F-7
 
     all_x = [float(d["year"]) for path, _c, _l in series for d in path]
     all_bps = [int(d.get("drawdown_bps", 0) or 0) for path, _c, _l in series for d in path]
     x_min, x_max = min(all_x), max(all_x)
     if x_max == x_min:
         x_max = x_min + 1
-    y_min = min(all_bps + [0])
-    y_max = 0
-    if y_min == y_max:
-        y_min = -100  # 1% padding
-    y_min -= int(abs(y_min) * 0.1)
+    # H-306: runde Teilstriche (1-2-5-Raster in bps, mind. 1 %), oben bei 0.
+    y_ticks = nice_axis_ticks(min(all_bps + [-100]), 0, target=3, min_step=100)
+    y_min, y_max = y_ticks[0], 0
 
     def x_px(year: float) -> float:
         return margin_left + (float(year) - x_min) / (x_max - x_min) * inner_w
@@ -92,11 +92,9 @@ def make_drawdown_chart(
     def y_px(bps: int) -> float:
         return margin_bottom + (bps - y_min) / (y_max - y_min) * inner_h
 
-    # Gridlines (3 horizontal) + y-Labels
-    n_grid = 3
-    for i in range(n_grid + 1):
-        bps_val = y_min + (y_max - y_min) * (i / n_grid)
-        y = margin_bottom + (i / n_grid) * inner_h
+    # Gridlines + y-Labels an den runden Teilstrichen
+    for bps_val in y_ticks:
+        y = y_px(bps_val)
         drawing.add(Line(margin_left, y, W - margin_right, y,
                          strokeColor=COLOR_BORDER, strokeWidth=0.4))
         drawing.add(String(margin_left - 3, y - 2.5,
@@ -143,7 +141,7 @@ def make_drawdown_chart(
     legend_x = margin_left + 4
     legend_y = H - margin_top + 1 if not title else H - margin_top - 5
     for idx, (_path, color, label) in enumerate(series):
-        yy = legend_y - idx * 5
+        yy = legend_y - idx * 10  # H-306: Zeilenabstand > Schriftgroesse 8 (vorher ueberlappend)
         drawing.add(Line(legend_x, yy, legend_x + 8, yy,
                          strokeColor=color, strokeWidth=1.6))
         drawing.add(String(legend_x + 10, yy - 2,
