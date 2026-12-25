@@ -13160,6 +13160,7 @@
     "tests/test_h318b_depotcheck.py::test_p0_not_disclosable_transaction_costs_are_never_chf_zero_in_any_pdf": 0.603,
     "tests/test_h318b_depotcheck.py::test_p1_1_fx_staleness_names_the_currency_in_every_channel": 113.322,
     "tests/test_h318b_depotcheck.py::test_p1_2_policy_not_current_is_stale_in_the_depot_check_and_blocked_in_the_gate": 0.001,
+    "tests/test_h318b_depotcheck.py::test_p2_7_cost_totals_name_their_reference_amount": 0.6,
     "tests/test_h318b_depotcheck.py::test_point_band_hand_case_reserve_in_chf": 0.001,
     "tests/test_h318b_depotcheck.py::test_position_percent_equals_its_sub_class_percent": 0.002,
     "tests/test_h318b_depotcheck.py::test_reconciliation_separates_titles_counted_zero_from_valuation": 111.794,

@@ -118,6 +118,17 @@ def test_p0_not_disclosable_transaction_costs_are_never_chf_zero_in_any_pdf():
         assert not re.search(r"TransaktionskostenUmsetzungeinmalig0\.00", flat), flat
 
 
+def test_p2_7_cost_totals_name_their_reference_amount():
+    """B2-P2-7: die Total-Prozente beziehen sich auf das ganze Beratungsvermoegen
+    (inkl. Reserve ausserhalb der Strategie) -- die Bezugsgroesse steht bei jedem Total."""
+    from services.pdf.components.depotcheck_soll import make_cost_table
+
+    flat = re.sub(r"\s+", "", _pdf_text([make_cost_table(_not_disclosable_payload(), "CHF")]))
+    totals = flat.split("Totaleinmalig", 1)[1]
+    # Orakel: 200'000'000 Rappen = CHF 2'000'000; je Totalzeile einmal benannt
+    assert totals.count("in%desBeratungsvermögensCHF2'000'000") == 3, totals
+
+
 def test_p0_app_and_reporting_use_the_same_texts_as_the_backend():
     from core.customer_terms import NOT_DISCLOSABLE_TEXT, TOTAL_WITHOUT_TRANSACTION_TEXT, TURNOVER_NOT_VALUED_TEXT
 
