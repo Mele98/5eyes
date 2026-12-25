@@ -89,7 +89,7 @@ def _assert_never_worse(runs: dict, *, resampled: bool) -> dict:
         d = _oracle_measure(default, mode, default)
         assert v <= d, f"{mode}: eigenes Mass {v!r} schlechter als Default {d!r}"
         fell_back = any(
-            line.startswith("Risikovariante: keine Verbesserung")
+            line.startswith("Die gewählte Variante ‹")
             for line in variant.reasoning
         )
         if resampled:
@@ -119,9 +119,11 @@ def test_foundation_variants_never_worse_than_default(foundation):
     outcome = _assert_never_worse(runs, resampled=True)
     # Auf diesem Mandat findet max_drawdown keine Verbesserung.
     assert outcome["max_drawdown"] is True
-    assert any(
-        "keine Verbesserung des Drawdowns" in line
-        for line in runs["max_drawdown"].reasoning
+    # H-318c P1-5: Kundensatz statt Fachsprache.
+    assert (
+        "Die gewählte Variante ‹möglichst geringer Wertrückgang› hat das Risiko "
+        "gegenüber der Standard-Strategie nicht verringert; deshalb wird die "
+        "Standard-Strategie empfohlen." in runs["max_drawdown"].reasoning
     )
 
 
@@ -172,8 +174,9 @@ def test_tie_and_non_finite_measure_fall_back_to_default(monkeypatch):
         assert solver_module._variant_default_guard(context, guard, w, reasoning, payload)
         assert payload["variant_default_guard"]["variant_fallback_to_default"] is True
         assert reasoning == [
-            "Risikovariante: keine Verbesserung des Drawdowns gegenüber der "
-            "Standard-Zielfunktion gefunden; Default-Allokation übernommen."
+            "Die gewählte Variante ‹möglichst geringer Wertrückgang› hat das Risiko "
+            "gegenüber der Standard-Strategie nicht verringert; deshalb wird die "
+            "Standard-Strategie empfohlen."
         ]
     it = iter((0.29, 0.3))
     monkeypatch.setattr(solver_module, "variant_own_measure", lambda *a: next(it))

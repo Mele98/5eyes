@@ -278,6 +278,57 @@ def validate_objective_mode(raw: str | None) -> str:
     return normalized
 
 
+# H-318c P1-5: Kundentext zur Zielfunktion (PDF, Reporting, App-Begruendung).
+# EINE Quelle fuer Etikett und Rueckfall-Satz; der Solver schreibt den Satz
+# woertlich in die Begruendung, der Bericht erkennt den Rueckfall daran.
+OBJECTIVE_CUSTOMER_LABELS: dict[str, str] = {
+    "goal_shortfall": "Zielerreichung (Standard-Strategie)",
+    "cvar_return": "geringe Verluste in schlechten Jahren",
+    "max_drawdown": "möglichst geringer Wertrückgang",
+    "min_volatility": "möglichst geringe Schwankung",
+    "max_return": "höchste erwartete Rendite im Risikobudget",
+}
+VARIANT_FALLBACK_PREFIX = "Die gewählte Variante ‹"
+# Satz vor H-318c (Fachsprache); ein gespeicherter Altlauf wird daran erkannt.
+_LEGACY_VARIANT_FALLBACK_PREFIX = "Risikovariante: keine Verbesserung"
+
+
+def variant_fallback_sentence(mode: str) -> str:
+    """Kundensatz, wenn die Risikovariante den Default-Punkt nicht schlaegt."""
+    label = OBJECTIVE_CUSTOMER_LABELS.get(mode, mode)
+    return (
+        f"{VARIANT_FALLBACK_PREFIX}{label}› hat das Risiko gegenüber der "
+        "Standard-Strategie nicht verringert; deshalb wird die "
+        "Standard-Strategie empfohlen."
+    )
+
+
+def reasoning_reports_variant_fallback(reasoning: object) -> bool:
+    """True, wenn eine gespeicherte Begruendung den Rueckfall meldet."""
+    if not isinstance(reasoning, list):
+        return False
+    return any(
+        isinstance(line, str)
+        and line.startswith((VARIANT_FALLBACK_PREFIX, _LEGACY_VARIANT_FALLBACK_PREFIX))
+        for line in reasoning
+    )
+
+
+def objective_customer_text(mode: str | None, *, fallback: bool) -> str | None:
+    """Kundentext: welches Optimierungsziel gewaehlt war und -- bei Rueckfall --
+    warum die Standard-Strategie empfohlen wird. ``None`` = keine Angabe
+    (Hausmatrix ohne Optimierer, Altlauf ohne Nachweis)."""
+    if mode not in OBJECTIVE_CUSTOMER_LABELS:
+        return None
+    label = OBJECTIVE_CUSTOMER_LABELS[mode]
+    text = f"Optimierungsziel: {label}."
+    if mode == "goal_shortfall":
+        return text
+    if fallback:
+        return f"{text} {variant_fallback_sentence(mode)}"
+    return f"{text} Die Ziele bleiben dabei als Untergrenze geschützt."
+
+
 def parse_trusted_proxies(raw: str | None) -> tuple:
     """K-13: kommagetrennte Adressen/Netze -> ipaddress-Netze. ValueError bei
     Unsinn und bei Netzen ohne Praefix (0.0.0.0/0, ::/0 = "jedem vertrauen")."""

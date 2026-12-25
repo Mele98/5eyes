@@ -69,7 +69,8 @@ from services.cashflow_timeline import (
 )
 from core.fx_freshness import (  # K1 E2E-03
     INPUT_SNAPSHOT_VERSION_FX_EFFECTIVE, fx_freshness_projection_context, predates_fx_effective_hash,
-    mortality_table_stale_message, stale_allocation_message, used_foreign_currencies,
+    INPUT_ROWS_SNAPSHOT_KEY, input_rows_changed, typed_stale_message, unbound_projection_stale_message,  # H-318c
+    stale_allocation_message, used_foreign_currencies,
 )
 from core.property_gate import effective_property_growth_bps, goal_funding_flag_counts, mortgages_without_interest_rate  # K1
 from services.wealth_cashflows import (
@@ -1583,7 +1584,7 @@ from services.portfolio_engine_mc_simulation import (  # noqa: F401,E402
     _max_drawdown_bps,
     _monte_carlo_goal_summary,
     _monte_carlo_seed,
-    mortality_table_constraint_fields, mortality_table_snapshot_fields, mortality_table_stale_cause,  # H-310: Tafelversion
+    mortality_table_constraint_fields, mortality_table_snapshot_fields, horizon_stale_causes,  # H-310/H-318c: Tafel, Personen
     _monte_carlo_simulations,
     _percentile,
     _rebalance_bucket_values_to_targets,
@@ -2995,7 +2996,7 @@ from services.portfolio_engine_reserve import (  # noqa: F401,E402
 from services.reserve_funding_ledger import compile_goal_set_funding, compile_reserve_funding_ledger_for_inputs  # noqa: E402
 from services.reserve_funding_ledger_snapshot import ledger_reference, ledger_snapshot_columns, replay_reserve_funding_ledger  # noqa: E402
 from services.reporting_model_basis_replay import replay_reporting_model_basis, reporting_replay_warnings  # noqa: E402
-from core.fee_agreement import forecast_annual_cost_rate, forecast_cost_basis, stored_forecast_cost_basis  # noqa: E402  R-00c (H-307 Q2) / H-310c
+from core.fee_agreement import FEE_ORIGIN_AGREED_MANDATE, forecast_annual_cost_rate, forecast_cost_basis, stored_forecast_cost_basis  # noqa: E402  R-00c (H-307 Q2) / H-310c
 from services.reserve_split_snapshot import generation_reserve_ceiling_bps, generation_reserve_split, replay_allocation_reserve_split  # noqa: E402
 
 
@@ -3495,7 +3496,7 @@ def generate_target_allocation(
         for bucket in BUCKET_FIELDS
     }
 
-    cost_basis = forecast_cost_basis(getattr(policy, "fee_model_json", None), mandate_vat_setting(db, mandate))  # R-00c (H-307 Q2): ein Kostenvektor je Mandat
+    cost_basis = forecast_cost_basis(getattr(policy, "fee_model_json", None), mandate_vat_setting(db, mandate), FEE_ORIGIN_AGREED_MANDATE)  # R-00c; H-318c P2-6: Policy der Allokation = Vereinbarung des Laufs (wie Backtest)
     optimizer_result = _run_stochastic_optimizer_pass(
         optimizer_mode=optimizer_mode,
         apply_targets=apply_stochastic,
@@ -4001,6 +4002,7 @@ def generate_target_allocation(
         wealth_inflows=inputs["wealth_inflows"],
         projection_context=projection_context_snapshot,
     )
+    input_rows_hash = _compute_input_snapshot_hash(advisory_positions=inputs["advisory_positions"], all_positions=inputs["all_positions"], cashflows=cashflows, goals=goals, advisory_wealth_rappen=advisory_wealth_rappen, total_wealth_rappen=total_wealth_rappen, wealth_inflows=inputs["wealth_inflows"], projection_context={})  # H-318c P2-9
 
     # V3 Sprint 1: Audit-/Stress-/Reasoning-Persistenz nur im 'stochastic' Modus.
     # Im 'shadow_stochastic' bleibt die TargetAllocation House-Matrix-basiert,
@@ -4170,7 +4172,7 @@ def generate_target_allocation(
         **shadow_analysis_constraints(shadow_optimization_json),  # SHADOW-ANALYSIS-INTEGRITY-001
         **goal_shortfall_constraints(shortfall_snapshot_json),  # R-00d (H-307 Q4): Fehlbetrags-Snapshot
         "risk_parameter_set": risk_parameter_set,  # CCX P5 / M-2 (im allocation_context_hash gebunden)
-        **mortality_table_constraint_fields(mandate),  # H-310: Tafelversion (Veraltet-Grund)
+        **mortality_table_constraint_fields(mandate), INPUT_ROWS_SNAPSHOT_KEY: input_rows_hash,  # H-310/H-318c: Tafel, Personen, Zeilen (Veraltet-Grund)
     }
     pension_ledger_snapshot_json = bind_pension_transfer_ledger_snapshot(  # PENSION-TRANSFER-LEDGER-001
         effective_constraints_payload, external_foundation_projection)
@@ -5920,6 +5922,7 @@ def build_target_payload_from_allocation(
             "reserve_needed_rappen": int(reserve_needed_rappen),
             "external_reserve_rappen": int(external_reserve_rappen), "reserve_funding_ledger": reserve_ledger, "reserve_split": live_reserve_breakdown["reserve_split"],
             "external_foundation_projection": external_foundation_projection, **mortality_table_constraint_fields(mandate),
+            INPUT_ROWS_SNAPSHOT_KEY: _compute_input_snapshot_hash(advisory_positions=advisory_positions, all_positions=all_positions, cashflows=cashflows, goals=goals, advisory_wealth_rappen=advisory_wealth_rappen, total_wealth_rappen=total_wealth_rappen, wealth_inflows=rebuild_wealth_inflows, projection_context={}),  # H-318c P2-9
         }
     current_v5_snapshot_hash = _compute_input_snapshot_hash(  # H285-17c: v5 (mit Ziel-Bezeichnung) bleibt akzeptiert
         advisory_positions=advisory_positions, all_positions=all_positions, cashflows=cashflows, goals=goals, advisory_wealth_rappen=advisory_wealth_rappen, total_wealth_rappen=total_wealth_rappen,
@@ -5944,36 +5947,16 @@ def build_target_payload_from_allocation(
         projection_context=legacy_projection_context,
         snapshot_version="strategy_inputs_v3_projection_context",
     )
-    current_foundation_snapshot_hash = _compute_input_snapshot_hash(
-        advisory_positions=advisory_positions,
-        all_positions=all_positions,
-        cashflows=cashflows,
-        goals=goals,
-        advisory_wealth_rappen=advisory_wealth_rappen,
-        total_wealth_rappen=total_wealth_rappen,
-    )
-    current_legacy_snapshot_hash = _compute_input_snapshot_hash(
-        advisory_positions=advisory_positions,
-        cashflows=cashflows,
-        goals=goals,
-        advisory_wealth_rappen=advisory_wealth_rappen,
-        total_wealth_rappen=total_wealth_rappen,
-    )
-    accepted_current_snapshot_hashes = (
-        current_snapshot_hash, current_v5_snapshot_hash,
-        current_v4_snapshot_hash,
-        current_projection_v3_snapshot_hash,
-        current_foundation_snapshot_hash,
-        current_legacy_snapshot_hash,
-    )
-    stored_input_snapshot_hash = str(
-        getattr(allocation, "input_snapshot_hash", None) or ""
-    )
-    if (
-        stored_input_snapshot_hash
-        and stored_input_snapshot_hash not in accepted_current_snapshot_hashes
-    ):
-        raise StaleAllocationInputError(mortality_table_stale_message(mortality_table_stale_cause(mandate, allocation)) or stale_allocation_message(  # K1 E2E-03/N-913-02 + H-310: wahre Ursache
+    current_foundation_snapshot_hash = _compute_input_snapshot_hash(advisory_positions=advisory_positions, all_positions=all_positions, cashflows=cashflows, goals=goals, advisory_wealth_rappen=advisory_wealth_rappen, total_wealth_rappen=total_wealth_rappen)
+    current_legacy_snapshot_hash = _compute_input_snapshot_hash(advisory_positions=advisory_positions, cashflows=cashflows, goals=goals, advisory_wealth_rappen=advisory_wealth_rappen, total_wealth_rappen=total_wealth_rappen)
+    projection_bound_hashes = (current_snapshot_hash, current_v5_snapshot_hash, current_v4_snapshot_hash, current_projection_v3_snapshot_hash)
+    accepted_current_snapshot_hashes = projection_bound_hashes + (current_foundation_snapshot_hash, current_legacy_snapshot_hash)
+    stored_input_snapshot_hash = str(getattr(allocation, "input_snapshot_hash", None) or "")
+    if stored_input_snapshot_hash and stored_input_snapshot_hash not in projection_bound_hashes:
+        if stored_input_snapshot_hash in accepted_current_snapshot_hashes:  # H-318c: foundation/legacy binden keinen Projektionskontext -- nie still frisch
+            raise StaleAllocationInputError(unbound_projection_stale_message())
+        rows_changed = input_rows_changed(_stored_constraints, _compute_input_snapshot_hash(advisory_positions=advisory_positions, all_positions=all_positions, cashflows=cashflows, goals=goals, advisory_wealth_rappen=advisory_wealth_rappen, total_wealth_rappen=total_wealth_rappen, wealth_inflows=rebuild_wealth_inflows, projection_context={}))
+        raise StaleAllocationInputError(typed_stale_message(horizon_stale_causes(mandate, allocation), other_inputs_changed=rows_changed) or stale_allocation_message(  # K1 E2E-03/N-913-02 + H-310/H-318c: wahre Ursache
             fx_rates_changed_since(db, used_foreign_currencies(current_projection_context), allocation.created_at),
             predates_fx_effective_hash(getattr(allocation, "effective_constraints_json", None))))
     if input_snapshot_check_only:

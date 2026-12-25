@@ -419,6 +419,62 @@
    "screen": "\u2014"
   },
   {
+   "id": "probability_9950_bounded",
+   "fn": "probability_pct",
+   "args": [
+    99.5
+   ],
+   "plain": "> 99 %",
+   "screen": ">\u00a099\u00a0%",
+   "why": "H-318c P2-5: nie 100 % ausser exakt"
+  },
+  {
+   "id": "probability_9949",
+   "fn": "probability_pct",
+   "args": [
+    99.49
+   ],
+   "plain": "99 %",
+   "screen": "99\u00a0%"
+  },
+  {
+   "id": "probability_100_exact",
+   "fn": "probability_pct",
+   "args": [
+    100
+   ],
+   "plain": "100 %",
+   "screen": "100\u00a0%"
+  },
+  {
+   "id": "probability_050_bounded",
+   "fn": "probability_pct",
+   "args": [
+    0.5
+   ],
+   "plain": "< 1 %",
+   "screen": "<\u00a01\u00a0%",
+   "why": "H-318c P2-5: nie 0 % ausser exakt"
+  },
+  {
+   "id": "probability_003_bounded",
+   "fn": "probability_pct",
+   "args": [
+    0.03
+   ],
+   "plain": "< 1 %",
+   "screen": "<\u00a01\u00a0%"
+  },
+  {
+   "id": "probability_051",
+   "fn": "probability_pct",
+   "args": [
+    0.51
+   ],
+   "plain": "1 %",
+   "screen": "1\u00a0%"
+  },
+  {
    "id": "number_group_half_up",
    "fn": "number",
    "args": [

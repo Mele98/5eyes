@@ -42,7 +42,7 @@ from typing import Any, Mapping
 from sqlalchemy import or_, text as _sql_text
 from sqlalchemy.orm import Session
 
-from config import BACKTEST_WITHHELD_NOTE, backtest_customer_release, backtest_withheld
+from config import BACKTEST_WITHHELD_NOTE, backtest_customer_release, backtest_withheld, objective_customer_text, reasoning_reports_variant_fallback
 from models.clients import Client
 from models.mandates import Mandate
 from core.product_evidence import bound_rate_terms, bound_term
@@ -819,11 +819,62 @@ def _compute_advisory_report_inner(
     # MC-CONTEXT-001 (Codex-Closure-Review PR #663): zentrale Publikations-
     # grenze nach dem Aggregator -- skalare Projektionsfelder sind bei
     # ausgeblendetem Gate None, auch wenn ein Builder den Guard vergisst.
+    _bind_key_metric_plan_solvency(payload)
+    _bind_strategy_objective(payload, _cached_current_ta(db, mandate))
     failures = _protocol_text_failures(notes, payload.get("conflict_disclosures"))
     if failures:
         payload[PROTOCOL_TEXT_FAILURES_KEY] = failures
     from services.report_projection_redaction import redact_projection_channels
     return redact_projection_channels(payload, projection_gate)
+
+
+def strategy_objective_text(allocation: Any) -> str | None:
+    """H-318c P1-5: Kundentext zur Zielfunktion der aktuellen Empfehlung.
+
+    Quelle: der gespeicherte Nachweis der Empfehlung (Modellbasis
+    ``objective.mode``) und ihre Begruendung (Rueckfall-Satz des Solvers,
+    ``solver._variant_default_guard``). Nichts aus der heutigen Umgebung."""
+    if allocation is None:
+        return None
+    try:
+        constraints = json.loads(getattr(allocation, "effective_constraints_json", None) or "{}")
+        reasoning = json.loads(getattr(allocation, "optimizer_reasoning_json", None) or "[]")
+    except (TypeError, ValueError):
+        return None
+    basis = constraints.get("optimization_model_basis") if isinstance(constraints, dict) else None
+    objective = basis.get("objective") if isinstance(basis, dict) else None
+    mode = objective.get("mode") if isinstance(objective, dict) else None
+    return objective_customer_text(mode, fallback=reasoning_reports_variant_fallback(reasoning))
+
+
+def _bind_strategy_objective(payload: dict[str, Any], allocation: Any) -> None:
+    """Sektion 8 nennt die Zielfunktion; bei veralteter Soll-Allokation nicht
+    (die Zielzahlen sind dann ausgeblendet)."""
+    aa = payload.get("asset_allocation")
+    if isinstance(aa, dict):
+        aa["strategy_objective_text"] = (
+            None if aa.get("soll_ausgeblendet") else strategy_objective_text(allocation)
+        )
+
+
+def _goal_target_return_bps(meta: Any) -> int | None:
+    """Zielrendite eines Renditeziels in bps (nur ohne Betrag), sonst None."""
+    if meta is None or _safe_int(getattr(meta, "target_amount_rappen", 0) or getattr(meta, "target_wealth_rappen", 0)):
+        return None
+    value = getattr(meta, "target_return_bps", None)
+    return int(value) if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _bind_key_metric_plan_solvency(payload: dict[str, Any]) -> None:
+    """H-318c P1-4: die Kennzahlen (Sektion 4) zeigen neben der gewichteten
+    Erfolgswahrscheinlichkeit je Ziel gleichrangig die Plan-Solvenz -- derselbe
+    Wert wie Sektion 11 (keine zweite Herleitung). Der gewichtete Mittelwert
+    erscheint nie allein als Gesamterfolg."""
+    metrics = (payload.get("ausgangslage") or {}).get("key_metrics")
+    if not isinstance(metrics, dict):
+        return
+    plan = (payload.get("goal_based_investing") or {}).get("plan_solvency")
+    metrics["plan_solvency_bps"] = plan.get("probability_bps") if isinstance(plan, dict) else None
 
 
 # ---------------------------------------------------------------------------
@@ -1276,6 +1327,18 @@ def _stored_goal_evidence(ta, *, rows: bool):
     return [r for r in parsed if isinstance(r, dict)]
 
 
+def _probability_bps(probability: float) -> int:
+    """Wahrscheinlichkeit 0..1 -> bps. H-318c P2-5: nur exakt 0/1 wird 0/10000
+    -- ein Wert knapp unter 1 (z. B. 0.99996) bleibt 9999 und erscheint als
+    «> 99 %», nie als «100 %» (gilt sinngemaess fuer knapp ueber 0)."""
+    bps = int(round(probability * 10000))
+    if probability < 1 and bps >= 10000:
+        return 9999
+    if probability > 0 and bps <= 0:
+        return 1
+    return bps
+
+
 def _plan_solvency_payload(plan_row: dict | None) -> dict[str, Any] | None:
     """Plan-Solvenz fuer Bericht/React: genau ein Wert, klar beschriftet."""
     from services.optimizer.goal_attribution import PLAN_SOLVENCY_LABEL
@@ -1290,7 +1353,7 @@ def _plan_solvency_payload(plan_row: dict | None) -> dict[str, Any] | None:
     return {
         "label": PLAN_SOLVENCY_LABEL,
         "evaluation_scope": "joint_plan",
-        "probability_bps": int(round(probability * 10000)),
+        "probability_bps": _probability_bps(probability),
         "status": str(plan_row.get("status", "") or ""),
         "goal_count": len(goal_ids) if isinstance(goal_ids, list) else 0,
         "failure_event_id": plan_row.get("failure_event_id"),
@@ -2931,6 +2994,7 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
                 "label": str(getattr(meta, "label", "") or "") or "—",
                 "goal_type": str(getattr(meta, "goal_type", "") or ""),
                 "target_amount_rappen": target_amount,
+                "target_return_bps": _goal_target_return_bps(meta),
                 "target_value_mode": _goal_value_mode(meta),  # H-311 WM-17
                 "target_date": str(getattr(meta, "target_date", "") or ""),
                 "hardness": str(getattr(meta, "hardness", "") or ""),
@@ -2984,13 +3048,15 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
             ),
             "goal_type": str(getattr(meta, "goal_type", "") or ""),
             "target_amount_rappen": target_amount,
+            # H-318c: Renditeziel zeigt seine Zielrendite statt «CHF 0».
+            "target_return_bps": _goal_target_return_bps(meta),
             "target_value_mode": _goal_value_mode(meta),  # H-311 WM-17
             "target_date": str(getattr(meta, "target_date", "") or ""),
             "hardness": str(r.get("hardness", "") or ""),
             # H301-02: ausserhalb Horizont = nicht bewertet -> None, nie 0 %.
             "probability_bps": (
                 None if r.get("outside_simulation_horizon") or r.get("status") == "ausserhalb_horizont"
-                else int(round(probability * 10000))
+                else _probability_bps(probability)
             ),
             # P5c / N-930-01: M-3-Status der kanonischen Zeile samt Wort/Farbe.
             "status": str(r.get("status", "") or GOAL_STATUS_NOT_ASSESSABLE),

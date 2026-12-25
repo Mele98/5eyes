@@ -124,6 +124,7 @@ from .objective_variants import (
     primary_objective,
     refined_drawdown_check_for_winner,
     require_finite_objective,
+    variant_fallback_sentence,
 )
 from .resampling import (
     COMPARISON_GOAL_LEVEL,
@@ -2888,10 +2889,6 @@ def _solve_on_context(
 # auf demselben Context (Seed und Wuerfel haengen nicht vom Modus ab).
 VARIANT_DEFAULT_GUARD_MODES = (OBJECTIVE_MIN_VOLATILITY, OBJECTIVE_MAX_DRAWDOWN)
 VARIANT_DEFAULT_GUARD_VERSION = "variant-never-worse-than-default.v1"
-_VARIANT_MEASURE_LABELS = {
-    OBJECTIVE_MIN_VOLATILITY: "der Volatilität",
-    OBJECTIVE_MAX_DRAWDOWN: "des Drawdowns",
-}
 
 
 def _default_mode_context(context: OptimizerContext) -> OptimizerContext:
@@ -2950,11 +2947,8 @@ def _variant_default_guard(
     if payload is not None:
         payload["variant_default_guard"] = audit
     if fallback:
-        reasoning.append(
-            "Risikovariante: keine Verbesserung "
-            f"{_VARIANT_MEASURE_LABELS[mode]} gegenüber der Standard-Zielfunktion "
-            "gefunden; Default-Allokation übernommen."
-        )
+        # H-318c P1-5: Kundensprache statt «Default-Allokation übernommen».
+        reasoning.append(variant_fallback_sentence(mode))
     return fallback
 
 

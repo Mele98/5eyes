@@ -619,12 +619,12 @@
   function depletionPhrase(series, year){
     return Number((series || [])[0]) > 0 ? 'Vermögen aufgebraucht ab ' + year : 'Finanzierungslücke ab ' + year;
   }
-  // Satz unter dem Faecher, wenn die Prognose ins Negative laeuft (Berechnung unveraendert).
+  // Satz unter dem Faecher bei Verzehr (H-318c: Achse ab 0, wie PDF).
   // Massgeblich ist der schwaechste negative Verlauf: P90 < 0 vor P50 < 0 vor P10 < 0.
   function fanDepletionSentence(labels, p10, p50, p90){
     var last = Math.min((p10 || []).length, (p50 || []).length, (p90 || []).length) - 1;
     if (last < 0 || !(Number(p10[last]) < 0)) return '';
-    var tail = ' Werte unter null zeigen die Finanzierungslücke.';
+    var tail = ' Die Grafik endet bei null; danach Finanzierungslücke.';
     var mid = depletionYear(labels, p50), low = depletionYear(labels, p10), high = depletionYear(labels, p90);
     if (Number(p90[last]) < 0 && mid) {
       return depletionPhrase(p50, mid) + ' (mittlerer Verlauf); auch im günstigen Verlauf (9 von 10) ab ' + high + '.' + tail;

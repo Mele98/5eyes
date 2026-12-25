@@ -293,6 +293,7 @@ def build_manual_target_allocation(
         _sub_class_intra_correlation_x100,
         _verified_persisted_allocation_context,
         allocation_context_hash_for,
+        FEE_ORIGIN_AGREED_MANDATE,  # H-318c P2-6
         forecast_cost_basis,  # H-310c (6.5): Kostenbasis wie Generate mitspeichern
         mandate_vat_setting,
     )
@@ -397,7 +398,7 @@ def build_manual_target_allocation(
         "risk_parameter_set": risk_parameter_set,
         # H-310c (6.5): Kostenbasis beim Speichern einfrieren (wie Generate);
         # der Reload rechnet mit ihr, nie mit der spaeteren Policy.
-        "mandate_cost_basis": forecast_cost_basis(getattr(policy, "fee_model_json", None), mandate_vat_setting(db, mandate)),
+        "mandate_cost_basis": forecast_cost_basis(getattr(policy, "fee_model_json", None), mandate_vat_setting(db, mandate), FEE_ORIGIN_AGREED_MANDATE),  # H-318c P2-6
         "manual_override": {
             "reason": reason,
             "house_matrix_profile": house_matrix.profile_name,
@@ -485,8 +486,10 @@ def build_manual_target_allocation(
     effective_constraints[LEDGER_CONSTRAINTS_KEY] = ledger_reference(reserve_ledger, reserve_split)
     # H-310 «bfs»: Tafelversion des Ankers (wie Generate), Grundlage des
     # typisierten Veraltet-Grunds "Sterbetafel aktualisiert".
-    if "mortality_table" in anchors:
-        effective_constraints["mortality_table"] = anchors["mortality_table"]
+    # H-318c: ebenso Personen des Horizonts und Zeilen-Pruefwert.
+    for key in ("mortality_table", "mortality_household", "input_rows_snapshot_hash"):
+        if key in anchors:
+            effective_constraints[key] = anchors[key]
     candidate.effective_constraints_json = canonical_json(effective_constraints)
     for column, value in ledger_snapshot_columns(reserve_ledger, reserve_split).items():
         setattr(candidate, column, value)

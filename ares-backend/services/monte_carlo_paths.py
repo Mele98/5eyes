@@ -39,6 +39,7 @@ import numpy as np
 from sqlalchemy.orm import Session
 
 from models.mandates import Mandate
+from core.depletion_display import fan_depletion_note  # H-318c P1-3
 from core.evidence import advisory_domain, domain_sha256_hex  # CCX-P3-FX
 from core.fee_agreement import forecast_cost_fields  # R-00c (H-307 Q2)
 from core.reason_codes import DomainError
@@ -587,6 +588,9 @@ def report_fan_from_artifact(payload: Mapping[str, Any]) -> dict[str, Any]:
         **report_tax_disclosure(monte_carlo),
         # R-00c (H-307 Q2): Kostenbasis der Zahlen dieses Artefakts (wie App/PDF).
         **forecast_cost_fields(monte_carlo.get("cost_basis")),
+        # H-318c P1-3: Zeitpunkt «aufgebraucht» (Median, P25, P10) als Text --
+        # die Grafiken (PDF, Reporting, App) zeigen kein negatives Vermoegen.
+        "depletion_note": fan_depletion_note({"time_axis": [str(label) for label in labels], **fan}),
     }
 
 

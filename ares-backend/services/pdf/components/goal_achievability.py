@@ -26,7 +26,7 @@ from reportlab.platypus import Paragraph, Table, TableStyle
 
 from core.goal_metric_contract import GOAL_STATUS_LEGACY, goal_status_display, goal_status_fields
 from services.pdf.components.header import _esc
-from core.presentation_rounding import format_pct_value
+from core.presentation_rounding import format_probability_pct
 from services.pdf.styles import (
     COLOR_BORDER,
     COLOR_TABLE_HEADER_BG,
@@ -128,7 +128,7 @@ def _prob_cell(probability: float | None) -> str:
         pct = max(0.0, min(1.0, float(probability))) * 100.0
     except (TypeError, ValueError):
         return "—"
-    return format_pct_value(pct, decimals=0)
+    return format_probability_pct(pct)  # H-318c P2-5: > 99 % / < 1 %
 
 
 # Sprint C1 (2026-06-07): Goal-Achievability-Ampel-Balken (visuell)
@@ -200,7 +200,7 @@ def _probability_bar_drawing(probability: float | None, color_hex: str | None) -
 
     # Prozent-Text rechts vom Balken
     pct = prob * 100.0
-    pct_text = format_pct_value(pct, decimals=0)  # H-311 WM-19: ganze Prozent
+    pct_text = format_probability_pct(pct)  # H-311 WM-19: ganze Prozent; H-318c P2-5
     drawing.add(String(
         (w_mm + 2) * mm, 0.5 * mm,
         pct_text, fontSize=8,

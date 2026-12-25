@@ -110,8 +110,10 @@ def allocation_inputs_stale_cause(
 ) -> dict | None:
     """Wie ``allocation_inputs_stale``, aber mit typisierter Ursache:
     ``{"kind": ..., "text": ...}`` oder None (nicht veraltet). ``text`` ist
-    nur beim Tafelgrund gesetzt (H-310 «bfs»: ``kind="mortality_table"``,
-    "Sterbetafel aktualisiert (BFS 2025) – Planungshorizont neu berechnen");
+    beim Tafelgrund gesetzt (H-310 «bfs»: ``kind="mortality_table"``,
+    "Sterbetafel aktualisiert (BFS 2025) – Planungshorizont neu berechnen"),
+    beim Personengrund (H-318c: ``kind="household"``) und bei einer nicht
+    gebundenen Altberechnung (``calculation_basis``);
     fuer alle uebrigen Gruende bleibt es beim bisherigen Hinweis der
     Oberflaeche (``text`` None)."""
     if ta is None or mandate is None:
@@ -129,7 +131,9 @@ def allocation_inputs_stale_cause(
     if reason is None:
         return None
     kind = str(getattr(reason, "kind", "") or "inputs")
-    return {"kind": kind, "text": getattr(reason, "cause_text", None) if kind == "mortality_table" else None}
+    # H-310/H-318c: konkreter Text bei typisierten Gruenden (Tafel, Personen,
+    # nicht gebundene Altberechnung); sonst der bisherige Hinweis (None).
+    return {"kind": kind, "text": getattr(reason, "cause_text", None) or None}
 
 
 def allocation_inputs_stale_reason(

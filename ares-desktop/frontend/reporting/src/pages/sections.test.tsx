@@ -145,7 +145,10 @@ describe('Section 4: Ausgangslage', () => {
   it('rendert alle 6 KPI-Karten', () => {
     render(withRouter(<Ausgangslage data={makeAusgangslage()} />));
     expect(screen.getByText('Risikobehafteter Anteil')).toBeInTheDocument();
-    expect(screen.getByText('Erfolgs-Wkt. gesamt')).toBeInTheDocument();
+    // H-318c P1-4: gewichtet je Ziel und Plan-Solvenz nebeneinander, nie «gesamt».
+    expect(screen.getByText('Erfolgswahrscheinlichkeit je Ziel (gewichtet)')).toBeInTheDocument();
+    expect(screen.getByText('Plan-Solvenz (alle Ziele gemeinsam)')).toBeInTheDocument();
+    expect(screen.queryByText('Erfolgs-Wkt. gesamt')).toBeNull();
     expect(screen.getByText('Erw. Volatilität')).toBeInTheDocument();
     expect(screen.getByText('Erw. Rendite')).toBeInTheDocument();
     expect(screen.getByText('Max Drawdown')).toBeInTheDocument();

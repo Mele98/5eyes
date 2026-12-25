@@ -4,7 +4,7 @@
  * Editorial 2-Spalten-Layout:
  * - Links: 7 Label-Wert-Paare aus client_info
  * - Rechts: 5 Vermögens-Kategorien aus wealth_summary
- * - Unten: 6 KPI-Karten (Risikobehafteter Anteil, Erfolgs-Wkt. gesamt, Vol, Return, MaxDD, VaR 95)
+ * - Unten: 7 KPI-Karten (Risikobehafteter Anteil, Erfolgs-Wkt. je Ziel (gewichtet), Plan-Solvenz, Vol, Return, MaxDD, VaR 95)
  *
  * Default-Disziplin: 0/None wird als „—" gerendert (z. B. Alter 0).
  */
@@ -14,6 +14,7 @@ import { ReportPage } from '@/components/ReportPage';
 import {
   formatAge,
   formatBpsAsPct,
+  formatBpsAsProbability,
   formatChfRappen,
   formatHorizon,
 } from '@/lib/format';
@@ -25,7 +26,10 @@ interface AusgangslageProps {
   projectionGate?: ProjectionGateData;
 }
 
-const SUCCESS_KPI_LABEL = 'Erfolgs-Wkt. gesamt';
+// H-318c P1-4: wie Sektion 11 und PDF; nie allein, daneben die Plan-Solvenz.
+const SUCCESS_KPI_LABEL = 'Erfolgswahrscheinlichkeit je Ziel (gewichtet)';
+const PLAN_KPI_LABEL = 'Plan-Solvenz (alle Ziele gemeinsam)';
+const PROBABILITY_KPIS = new Set([SUCCESS_KPI_LABEL, PLAN_KPI_LABEL]);
 
 export function Ausgangslage({ data, projectionGate }: AusgangslageProps) {
   const ci = data.client_info;
@@ -35,6 +39,7 @@ export function Ausgangslage({ data, projectionGate }: AusgangslageProps) {
   const kpis = ([
     ['Risikobehafteter Anteil', m.risky_fraction_bps],
     [SUCCESS_KPI_LABEL, m.zielerreichung_bps],
+    [PLAN_KPI_LABEL, m.plan_solvency_bps ?? null],
     ['Erw. Volatilität', m.exp_vol_bps],
     ['Erw. Rendite', m.exp_return_bps],
     ['Max Drawdown', m.max_drawdown_bps],
@@ -72,10 +77,10 @@ export function Ausgangslage({ data, projectionGate }: AusgangslageProps) {
       {kpis.length > 0 && (
         <>
           <h2 className="mt-section font-serif text-h2 text-ink">Kennzahlen</h2>
-          <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
+          <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4">
             {kpis.map(([label, bps]) => (
-              // H-311 WM-19: Erfolgs-Wkt. in ganzen Prozent (nur Anzeige).
-              <KpiCard key={label} label={label} value={formatBpsAsPct(bps, { decimals: label === SUCCESS_KPI_LABEL ? 0 : 1 })} />
+              // H-311 WM-19 / H-318c P2-5: Wahrscheinlichkeiten ganze Prozent, > 99 % / < 1 %.
+              <KpiCard key={label} label={label} value={PROBABILITY_KPIS.has(label) ? formatBpsAsProbability(bps) : formatBpsAsPct(bps)} />
             ))}
           </div>
         </>

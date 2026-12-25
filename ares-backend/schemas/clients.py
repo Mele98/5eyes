@@ -27,10 +27,12 @@ SWISS_CANTON_CODES = frozenset({
 })
 
 
-def _validate_date_of_birth(value: Optional[str]) -> Optional[str]:
+def _birth_date_guard(value: Optional[str], field: str) -> Optional[str]:
     """VALID-01: Datenqualitaets-Guard, keine strenge Geschaeftsregel --
     lehnt nur klar unplausible Werte ab (kaputtes Datum, Zukunft, Alter
-    ausserhalb [0, 120] Jahre). Leer/None bleibt zulaessig (Feld ist optional)."""
+    ausserhalb [0, 120] Jahre). Leer/None bleibt zulaessig (Feld ist optional).
+    H-318c P1-1: dieselbe Pruefung fuer ``partner_date_of_birth`` (der Partner
+    bestimmt den Haushaltshorizont mit; vorher ungeprueft)."""
     if value is None:
         return value
     raw = value.strip()
@@ -40,21 +42,29 @@ def _validate_date_of_birth(value: Optional[str]) -> Optional[str]:
         parsed = _date.fromisoformat(raw[:10])
     except ValueError:
         raise ValueError(
-            f"date_of_birth ist kein gueltiges ISO-Datum (YYYY-MM-DD): {value!r}"
+            f"{field} ist kein gueltiges ISO-Datum (YYYY-MM-DD): {value!r}"
         )
     today = _date.today()
     if parsed > today:
-        raise ValueError("date_of_birth darf nicht in der Zukunft liegen")
+        raise ValueError(f"{field} darf nicht in der Zukunft liegen")
     age_years = today.year - parsed.year - (
         (today.month, today.day) < (parsed.month, parsed.day)
     )
     if age_years > 120:
         raise ValueError(
-            f"date_of_birth impliziert ein unplausibles Alter von {age_years} Jahren (> 120)"
+            f"{field} impliziert ein unplausibles Alter von {age_years} Jahren (> 120)"
         )
     if age_years < 0:
-        raise ValueError("date_of_birth impliziert ein negatives Alter")
+        raise ValueError(f"{field} impliziert ein negatives Alter")
     return value
+
+
+def _validate_date_of_birth(value: Optional[str]) -> Optional[str]:
+    return _birth_date_guard(value, "date_of_birth")
+
+
+def _validate_partner_date_of_birth(value: Optional[str]) -> Optional[str]:
+    return _birth_date_guard(value, "partner_date_of_birth")
 
 
 # H-206 S4: eine Werteliste fuer API, DB-CHECK (ares_schema.sql, clients) und
@@ -127,6 +137,7 @@ class ClientCreate(BaseModel):
     # VALID-01 (Audit-Finding, 2026-10-07): Datenqualitaets-Guards, siehe
     # _validate_date_of_birth/_validate_canton oben.
     _check_date_of_birth = field_validator("date_of_birth")(_validate_date_of_birth)
+    _check_partner_date_of_birth = field_validator("partner_date_of_birth")(_validate_partner_date_of_birth)
     _check_canton = field_validator("canton")(_validate_canton)
     _check_civil_status = field_validator("civil_status")(_validate_civil_status)
 
@@ -173,6 +184,7 @@ class ClientUpdate(BaseModel):
     # VALID-01 (Audit-Finding, 2026-10-07): dieselben Datenqualitaets-Guards
     # wie ClientCreate -- siehe _validate_date_of_birth/_validate_canton oben.
     _check_date_of_birth = field_validator("date_of_birth")(_validate_date_of_birth)
+    _check_partner_date_of_birth = field_validator("partner_date_of_birth")(_validate_partner_date_of_birth)
     _check_canton = field_validator("canton")(_validate_canton)
     _check_civil_status = field_validator("civil_status")(_validate_civil_status)
 

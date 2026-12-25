@@ -125,6 +125,13 @@ export function formatBpsAsPct(
   return fmtPct(bps, options.decimals ?? 1);
 }
 
+/** H-318c P2-5: Wahrscheinlichkeit (bps) in ganzen Prozent, nie «100 %»/«0 %»
+ * ausser exakt (> 99 % / < 1 %). Gleicher Vertrag wie PDF und App. */
+export function formatBpsAsProbability(bps: number | null | undefined): string {
+  if (bps === null || bps === undefined || !Number.isFinite(Number(bps))) return '—';
+  return fmtProbPct(Number(bps) / 100);
+}
+
 export function formatBpsSignedPct(
   bps: number | null | undefined,
   options: { decimals?: number } = {},

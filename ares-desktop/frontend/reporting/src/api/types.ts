@@ -228,6 +228,8 @@ export interface WealthSummary {
 export interface KeyMetrics {
   risky_fraction_bps: number | null;
   zielerreichung_bps: number | null;
+  /** H-318c P1-4: Plan-Solvenz (alle Ziele gemeinsam), derselbe Wert wie Sektion 11. */
+  plan_solvency_bps?: number | null;
   exp_vol_bps: number | null;
   exp_return_bps: number | null;
   max_drawdown_bps: number | null;
@@ -332,6 +334,8 @@ export interface AssetAllocationData {
    */
   soll_ausgeblendet?: boolean;
   staleness_hinweis?: string | null;
+  /** H-318c P1-5: gewaehlte Zielfunktion, bei Rueckfall mit Begruendung. */
+  strategy_objective_text?: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -436,6 +440,8 @@ export interface GoalEntry {
   label: string;
   goal_type: string;
   target_amount_rappen: number;
+  /** H-318c: Zielrendite eines Renditeziels ohne Betrag (bps), sonst null. */
+  target_return_bps?: number | null;
   /** H-311 WM-17: Wertbasis des Zielbetrags (Goal.value_mode); fehlt = Altpayload. */
   target_value_mode?: 'nominal' | 'real' | null;
   target_date: string;
@@ -574,6 +580,11 @@ export interface MonteCarloPaths {
   projection_status?: 'current' | 'stale' | 'blocked' | 'data_pending';
   /** SIM-HORIZON-FROM-RISK-PROFILE-001: bestimmende Groesse des Horizonts. */
   horizon_note?: string;
+  /**
+   * H-318c P1-3: «Vermögen im Median aufgebraucht ab JJJJ» (P25/P10); die
+   * Grafik zeigt kein negatives Vermögen. Fehlt, wenn kein Quantil aufgebraucht ist.
+   */
+  depletion_note?: string | null;
   /**
    * A-9 (H-283): Steuerbasis der Pfadsimulation (reporting.tax_disclosure der
    * Modellbasis). Nur gesetzt, wenn Faecher und Zielerreichung nach der

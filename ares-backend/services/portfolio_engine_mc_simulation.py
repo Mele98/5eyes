@@ -113,7 +113,7 @@ from services.drawdown_refinement import (
     DRAWDOWN_REFINEMENT_MODEL_VERSION,
     refine_max_drawdowns,
 )
-from services.mortality.horizon import life_expectancy_year_from_mandate, mortality_table_constraint_fields, mortality_table_snapshot_fields, mortality_table_stale_cause  # noqa: F401 (H-310: Re-Export fuer den Snapshot-Hash)
+from services.mortality.horizon import household_horizon_note, horizon_stale_causes, life_expectancy_year_from_mandate, mortality_table_constraint_fields, mortality_table_snapshot_fields, mortality_table_stale_cause  # noqa: F401 (H-310/H-318c: Re-Export fuer den Snapshot-Hash)
 from core.fee_agreement import forecast_annual_cost_rate as annual_cost_rate, forecast_fee_on_reserve  # R-00c (H-307 Q2) / H-310c
 from services.reserve_funding_ledger import RESERVE_ACCOUNTING_BASIS
 from services.return_moments import (
@@ -283,7 +283,7 @@ def _simulation_horizon_derivation(
             "years": years,
             "sources": ["fixed"],
             "components": {"fixed": int(fixed_years), "goals": goal_horizon},
-            "sentence": f"Prognosehorizont {years} Jahre (gemeinsamer Szenario-Horizont).",
+            "sentence": f"{_horizon_span_text(years)} (gemeinsamer Szenario-Horizont).",
         }
     # Kontrollrunde 2026-09-23 (Phase 2, Mortalitaetsmodell-Vereinheitlichung):
     # BFS-Periodentafel (altersbedingt) bzw. Mandats-Override.
@@ -305,15 +305,26 @@ def _simulation_horizon_derivation(
     if not sources:
         sources = ["minimum"]
     labels = [_HORIZON_SOURCE_LABELS[key] for key in sources]
+    sentence = f"{_horizon_span_text(years)}, hergeleitet aus {_join_horizon_sources(labels)}."
+    # H-318c P1-1: ein unplausibles Partner-Geburtsdatum wird nie still
+    # uebergangen -- der Horizont nennt, dass ohne Partner gerechnet wurde.
+    household_note = household_horizon_note(mandate, client=getattr(mandate, "client", None)) if mandate is not None else None
+    if household_note:
+        sentence = f"{sentence} {household_note}"
     return {
         "years": years,
         "sources": sources,
         "components": components,
-        "sentence": (
-            f"Prognosehorizont {years} Jahre, hergeleitet aus "
-            f"{_join_horizon_sources(labels)}."
-        ),
+        "sentence": sentence,
     }
+
+
+def _horizon_span_text(years: int) -> str:
+    """H-318c P2-4: eindeutig «bis Ende 2074 (49 Kalenderjahre 2026–2074)» --
+    gezaehlt wird inklusive Startjahr (Engine-Raster), nicht «2026 + 49»."""
+    start = valuation_date().year
+    end = start + int(years) - 1
+    return f"Prognosehorizont bis Ende {end} ({int(years)} Kalenderjahre {start}–{end})"
 
 
 def _simulation_horizon_years(

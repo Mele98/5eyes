@@ -8,6 +8,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from services.mortality.bfs import BFS_PERIOD_TABLE
+from services.mortality.horizon import (
+    expected_death_year_offset_from_mandate,
+    mandate_reference_year,
+    primary_planning_person,
+)
 from services.tax.overrides import parse_overrides_json
 from services.mandate_preferences import (
     MandatePreferenceError,
@@ -60,18 +66,18 @@ def validate_mortality_model_inputs(
                 "Activated mortality simulation requires jurisdiction CH, "
                 "because only the Swiss BFS mortality table is approved."
             )
-        birth_year = getattr(mandate, "client_birth_year", None)
+        if reference_year is not None:
+            model_year = int(reference_year)
+        else:
+            model_year = mandate_reference_year(mandate)
+        # H-318c P2-10: dieselbe Person wie der Horizont (Client-Geburtsdatum/
+        # Anrede vor den Mandatsfeldern), nicht nur mandate.client_birth_year.
+        birth_year, sex = _mortality_person(mandate, model_year)
         if isinstance(birth_year, bool) or not isinstance(birth_year, int):
             raise MandateModelInputError(
                 "Activated mortality simulation requires client_birth_year "
                 "in the supported BFS range and client_sex M/F."
             )
-        if reference_year is not None:
-            model_year = int(reference_year)
-        else:
-            from services.mortality.horizon import mandate_reference_year
-            model_year = mandate_reference_year(mandate)
-        from services.mortality.bfs import BFS_PERIOD_TABLE
 
         current_age = model_year - birth_year
         if current_age < 0 or current_age > int(BFS_PERIOD_TABLE.max_age):
@@ -80,11 +86,16 @@ def validate_mortality_model_inputs(
                 "in the supported BFS range "
                 f"(current age must be 0..{BFS_PERIOD_TABLE.max_age})."
             )
-        if getattr(mandate, "client_sex", None) not in ("M", "F"):
+        if sex not in ("M", "F"):
             raise MandateModelInputError(
                 "Activated mortality simulation requires client_birth_year "
                 "in the supported BFS range and client_sex M/F."
             )
+
+
+def _mortality_person(mandate, model_year: int) -> tuple[int | None, str | None]:
+    """Hauptperson fuer die Mortalitaets-Simulation (siehe primary_planning_person)."""
+    return primary_planning_person(mandate, reference_year=model_year)
 
 
 def validate_tax_model_inputs(mandate) -> None:
@@ -160,7 +171,6 @@ def mortality_solver_kwargs_from_mandate(
     # MORTALITY-HORIZON-P80-LS-001: Partner (mandate.client) wird explizit
     # durchgereicht -- vorher fehlte `client`, der Cutoff endete beim Ehepaar
     # mit dem Tod des Hauptkunden statt der letztversterbenden Person.
-    from services.mortality.horizon import expected_death_year_offset_from_mandate
     try:
         offset_years = expected_death_year_offset_from_mandate(
             mandate, client=getattr(mandate, "client", None),
@@ -171,9 +181,10 @@ def mortality_solver_kwargs_from_mandate(
             "Activated mortality simulation could not resolve a death-year "
             "offset from the mandate's data."
         ) from exc
+    birth_year, sex = _mortality_person(mandate, mandate_reference_year(mandate))
     return {
-        "client_birth_year": int(mandate.client_birth_year),
-        "client_sex": str(mandate.client_sex),
+        "client_birth_year": int(birth_year),
+        "client_sex": str(sex),
         "use_mortality_simulation": True,
         "mortality_fixed_offset_years": offset_years,
     }

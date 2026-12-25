@@ -91,6 +91,7 @@ export function makeAusgangslage(): AusgangslageData {
     key_metrics: {
       risky_fraction_bps: 4250,
       zielerreichung_bps: 8500,
+      plan_solvency_bps: 200,
       exp_vol_bps: 1100,
       exp_return_bps: 380,
       max_drawdown_bps: 1620,

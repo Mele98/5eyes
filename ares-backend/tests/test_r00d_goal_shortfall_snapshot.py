@@ -49,7 +49,7 @@ from tests.test_h301_goal_due_after_path_end import _FRONTEND, _function_source
 
 # Kundentexte als Literal (nicht aus dem Modul), damit der Test an der Aussage rot wird.
 LABEL = "Fehlbetrag im ungünstigen Szenario (P25)"
-TIGHT_TITLE = "Warum dieses Ziel knapp ist"
+TIGHT_TITLE = "Warum Ziele knapp oder nicht erreichbar sind"  # H-318c P2-2
 
 PENSION_SHORTFALL = 12_345_67   # CHF 12'345.67 -> Anzeige CHF 12'346
 READ_TIME_SENTINEL = 777_777_00  # Simulation zur Lesezeit (darf nie erscheinen)
@@ -760,12 +760,13 @@ def test_app_headline_tile_shows_both_values_equally():
     script = (
         "var escapeHtml=function(s){return String(s==null?'':s);};"
         "var fmtNumber=function(v){return String(Math.round(v));};"
+        "var fmtProbPct=function(v){return String(Math.round(v))+'\\u00a0%';};"
         "var goalSuccessTileText=function(s){return s&&s.weightedBps!=null?Math.round(s.weightedBps/100)+'\\u00a0%':'\\u2014';};"
         "var allocationPlanSolvency=function(r){return (r.goal_achievability||[]).filter(function(x){return x.evaluation_scope==='joint_plan';})[0]||null;};"
         "function Node(){this.children=[];this.style={};this.attrs={};this.textContent='';this.title='';}"
         "Node.prototype.appendChild=function(c){this.children.push(c);return c;};"
         "Node.prototype.setAttribute=function(k,v){this.attrs[k]=v;};"
-        "var label={textContent:'Erfolgs-Wkt. gesamt',title:''};var el=new Node();el.previousElementSibling=label;"
+        "var label={textContent:'Erfolgs-Wkt. · Plan-Solvenz',title:''};var el=new Node();el.previousElementSibling=label;"
         "var document={getElementById:function(){return el;},createElement:function(){return new Node();}};"
         "var strategyState={allocation:{goal_achievability:[{evaluation_scope:'priority_funded',probability:0.26},"
         "{evaluation_scope:'joint_plan',probability:0.202}]}};"

@@ -107,7 +107,15 @@
     if (!d) return NO_VALUE;
     return formatPercent(scale(d, -2), decimals == null ? 1 : decimals, opts);
   }
-  function formatProbabilityPct(valuePct, opts) { return formatPercent(valuePct, 0, opts); }
+  // H-318c P2-5 (Bankpraxis): eine Wahrscheinlichkeit zeigt nie 100 % bzw. 0 %,
+  // ausser exakt: >= 99.5 -> "> 99 %", ]0, 0.5] -> "< 1 %".
+  function formatProbabilityPct(valuePct, opts) {
+    var v = (valuePct === null || valuePct === undefined || valuePct === '') ? NaN : Number(valuePct);
+    var sep = glyphs((opts || {}).typography).pctSep;
+    if (v >= 99.5 && v < 100) return '>' + sep + '99' + sep + '%';
+    if (v > 0 && v <= 0.5) return '<' + sep + '1' + sep + '%';
+    return formatPercent(valuePct, 0, opts);
+  }
   function currencyExponent(currency) {
     var c = String(currency || '').toUpperCase().trim();
     if (!(c in CURRENCY_EXPONENTS)) throw new Error('Minor-Unit-Exponent unbekannt: ' + currency);
