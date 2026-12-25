@@ -42,6 +42,8 @@ def _foundation_disclosure() -> dict:
         transaction_cost_bps=15,
         source_run_id="foundation-run",
         as_of="2026-06-06T08:00:00Z",
+        # H-310b A1: Foundation-Neugeld (kein Bestand bestaetigt) = Erstumsetzung.
+        turnover_basis={"status": "erstumsetzung", "quelle": "kein_depot_erfasst"},
     )
 
 

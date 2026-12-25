@@ -43,6 +43,7 @@ import json
 import logging
 
 from core.evidence import canonical_json
+from core.goal_metric_contract import build_goal_shortfall_snapshot
 
 logger = logging.getLogger(__name__)
 
@@ -199,7 +200,76 @@ def shadow_analysis_status(allocation, effective_constraints: dict | None) -> st
         return STATUS_INTEGRITY_MISMATCH
 
 
+# R-00d (H-307 Q4): Fehlbetrags-Snapshot der Zielanalyse (Vertrag
+# core/goal_metric_contract.build_goal_shortfall_snapshot). Dieselbe Bindung wie
+# der Shadow-Container: SHA-256 der exakt persistierten Bytes als Referenz unter
+# GOAL_SHORTFALL_CONSTRAINTS_KEY in effective_constraints (damit im Context-Hash).
+GOAL_SHORTFALL_SNAPSHOT_REF_VERSION = "goal_shortfall_snapshot_v1"
+GOAL_SHORTFALL_CONSTRAINTS_KEY = "goal_shortfall_snapshot"
+
+
+def goal_shortfall_snapshot_json(goal_analysis, monte_carlo, *, currency: str, as_of: str) -> str | None:
+    """Die eine persistierte Form des Fehlbetrags-Snapshots (Hash-Grundlage)."""
+    mc = monte_carlo if isinstance(monte_carlo, dict) else {}
+    basis = dict(mc.get("model_basis") or {}) if isinstance(mc.get("model_basis"), dict) else {}
+    # Kostenbasis der Simulation (falls die Prognose eine fuehrt, z. B.
+    # ``monte_carlo.cost_basis`` mit version/status/Vereinbarungs-Hash):
+    # Kennung mitfrieren, damit ein Fehlbetrag nie ohne seine Kostenbasis steht.
+    cost = mc.get("cost_basis")
+    if isinstance(cost, dict):
+        basis.update({
+            "cost_basis_id": cost.get("version"),
+            "cost_basis": cost.get("status"),
+            "fee_basis": cost.get("fee_agreement_sha256"),
+        })
+    snapshot = build_goal_shortfall_snapshot(
+        goal_analysis, currency=currency, as_of=as_of, model_basis=basis,
+        simulations=mc.get("simulations"), seed=mc.get("seed"))
+    return canonical_json(snapshot) if snapshot is not None else None
+
+
+def goal_shortfall_constraints(snapshot_json: str | None) -> dict:
+    """``{GOAL_SHORTFALL_CONSTRAINTS_KEY: Referenz}`` oder ``{}`` ohne Snapshot."""
+    if snapshot_json is None:
+        return {}
+    return {GOAL_SHORTFALL_CONSTRAINTS_KEY: {
+        "version": GOAL_SHORTFALL_SNAPSHOT_REF_VERSION,
+        "hash": goal_analysis_hash(snapshot_json),
+    }}
+
+
+def verify_goal_shortfall_snapshot(allocation, effective_constraints: dict | None) -> str:
+    """Status des Fehlbetrags-Snapshots; ``ValueError`` bei verletzter Bindung."""
+    raw = getattr(allocation, "goal_shortfall_snapshot_json", None)
+    reference = (
+        effective_constraints.get(GOAL_SHORTFALL_CONSTRAINTS_KEY)
+        if isinstance(effective_constraints, dict) else None
+    )
+    if reference is None:
+        return STATUS_LEGACY_UNBOUND if raw else STATUS_NOT_APPLICABLE
+    if (
+        not isinstance(reference, dict)
+        or set(reference) != {"version", "hash"}
+        or reference.get("version") != GOAL_SHORTFALL_SNAPSHOT_REF_VERSION
+        or not isinstance(reference.get("hash"), str)
+    ):
+        raise ValueError("Persistierte Fehlbetrags-Referenz hat eine unbekannte Form.")
+    if raw is None:
+        return STATUS_INVALIDATED
+    if not isinstance(raw, str) or goal_analysis_hash(raw) != reference["hash"]:
+        raise ValueError(
+            "Persistierter Fehlbetrags-Snapshot der Zielanalyse weicht vom "
+            "gebundenen Hash ab."
+        )
+    return STATUS_VERIFIED
+
+
 __all__ = [
+    "GOAL_SHORTFALL_CONSTRAINTS_KEY",
+    "GOAL_SHORTFALL_SNAPSHOT_REF_VERSION",
+    "goal_shortfall_constraints",
+    "goal_shortfall_snapshot_json",
+    "verify_goal_shortfall_snapshot",
     "CONSTRAINTS_KEY",
     "GOAL_ANALYSIS_SNAPSHOT_VERSION",
     "SHADOW_ANALYSIS_SNAPSHOT_VERSION",

@@ -1,9 +1,19 @@
 import math
 
+from pydantic_core import PydanticCustomError
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from datetime import date
 from typing import Literal, Optional
 from core.chf_amount import normalize_chf_amount_text
-from schemas.common import BaseResponse
+from core.fee_agreement import (
+    FeeAgreementInvalid,
+    fee_model_json_from_agreement,
+    normalize_fee_agreement,
+    parse_fee_model_json,
+)
+from core.external_holdings_rule import isin_is_valid, normalize_isin
+from core.presentation_rounding import STORAGE_EXPONENT, display_decimals
+from schemas.common import PERSISTABLE_INT_MAX, BaseResponse
 from services.cma_validation import (
     parse_correlation_matrix_json,
     parse_inflation_path_json,
@@ -357,6 +367,33 @@ class TargetAllocationCreate(BaseModel):
         return self
 
 
+class ChannelPublicationReference(BaseModel):
+    """P5b / N-925-04: eine Kanalzeile des Beratungsentscheids."""
+    channel: str
+    artifact_id: str
+    channel_sequence: int
+    channel_payload_hash: str
+    render_hash: Optional[str] = None
+    parameter_set_hash: str
+    goal_metric_payload_hash: str
+    created_at: str
+
+
+class DecisionEnvelopeReference(BaseModel):
+    """P5b / N-925-04 (Vertrag §8 Tier 1): Envelope-Bezug der Soll-Allokation
+    fuer API, Classic und React -- Pruefnummer und Fassung nur fuer einen
+    auslieferbaren Entscheid; sonst Zustand und Grund."""
+    state: Literal["deliverable", "sealed_not_deliverable", "none"]
+    reason_code: Optional[str] = None
+    pruefnummer: Optional[str] = None
+    fassung: Optional[int] = None
+    envelope_hash: Optional[str] = None
+    parameter_set_hash: Optional[str] = None
+    goal_metric_payload_hash: Optional[str] = None
+    ic_release_status: Optional[str] = None
+    channel_publications: list[ChannelPublicationReference] = Field(default_factory=list)
+
+
 class TargetAllocationResponse(BaseResponse):
     id: str
     mandate_id: str
@@ -419,6 +456,15 @@ class TargetAllocationResponse(BaseResponse):
     # gesetzt -- Bandbreiten ausserhalb der Hausmatrix-Zeile (persistiert in
     # effective_constraints_json/optimizer_reasoning_json).
     manual_override_warnings: list[str] = Field(default_factory=list)
+    # CCX-P4: Publikationsstatus (Serverwahrheit, nie im Client berechnet).
+    # PUBLISHED nur fuer die gueltig publizierte Allokation; jede andere --
+    # generiert oder manuell -- ist ein Entwurf (DRAFT), eine publizierte, aber
+    # nicht mehr gueltige PUBLICATION_INVALID. ``approved_by``/``approved_at``
+    # unten sind Altfelder der Tabelle und keine Freigabe.
+    publication_status: str = "DRAFT"
+    # P5b / N-925-04: Envelope-Bezug und gespeicherter Risikoparametersatz (M-2).
+    decision_envelope: Optional[DecisionEnvelopeReference] = None
+    risk_parameter_set: Optional[dict] = None
     policy_id: str
     set_by: str
     set_at: str
@@ -528,6 +574,52 @@ class HouseMatrixRowInput(BaseModel):
         return self
 
 
+FeeKey = Literal[
+    "default_advisory_fee_bps", "management_fee_bps", "custody_fee_bps",
+    "platform_fee_bps", "onboarding_fee_bps", "entry_fee_bps",
+]
+
+
+class FeeAgreementInput(BaseModel):
+    """H-206 S3: typisierte Gebuehrenvereinbarung (Basispunkte, keine Defaults).
+
+    Leer = nicht erfasst; ``0`` = bewusst keine Gebuehr; ``not_applicable``
+    = ausdruecklich nicht anwendbar. Unbekannte Felder werden abgelehnt."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    default_advisory_fee_bps: Optional[int] = Field(None, ge=0, le=10000)
+    management_fee_bps: Optional[int] = Field(None, ge=0, le=10000)
+    custody_fee_bps: Optional[int] = Field(None, ge=0, le=10000)
+    platform_fee_bps: Optional[int] = Field(None, ge=0, le=10000)
+    onboarding_fee_bps: Optional[int] = Field(None, ge=0, le=10000)
+    entry_fee_bps: Optional[int] = Field(None, ge=0, le=10000)
+    not_applicable: list[FeeKey] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _validate_agreement(self):
+        try:
+            normalize_fee_agreement(self.model_dump(exclude_none=True))
+        except FeeAgreementInvalid as exc:
+            raise ValueError(str(exc)) from exc
+        return self
+
+    def to_fee_model_json(self) -> Optional[str]:
+        return fee_model_json_from_agreement(normalize_fee_agreement(self.model_dump(exclude_none=True)))
+
+
+def _strict_fee_model_json(value: Optional[str]) -> Optional[str]:
+    """H-206 S3: ``fee_model_json`` nur noch kanonisch und streng geprueft
+    (keine Aliase, keine unbekannten Schluessel, ganze bps 0..10000)."""
+    if value is None:
+        return None
+    try:
+        agreement = parse_fee_model_json(value, allow_legacy=False)
+    except FeeAgreementInvalid as exc:
+        raise ValueError(str(exc)) from exc
+    return fee_model_json_from_agreement(agreement)
+
+
 class OptimizerPolicyCreate(BaseModel):
     policy_name: str = Field(..., min_length=1, max_length=120)
     optimizer_engine: str = "goal_based_v1"
@@ -535,8 +627,22 @@ class OptimizerPolicyCreate(BaseModel):
     max_alternatives_bps: int = Field(1000, ge=0, le=10000)
     min_liquidity_bps: int = Field(0, ge=0, le=10000)
     fee_model_json: Optional[str] = None
+    fee_agreement: Optional[FeeAgreementInput] = None
     notes: Optional[str] = None
     house_matrix_rows: list[HouseMatrixRowInput] = Field(default_factory=list)
+
+    @field_validator("fee_model_json")
+    @classmethod
+    def _validate_fee_model_json(cls, value):
+        return _strict_fee_model_json(value)
+
+    @model_validator(mode="after")
+    def _merge_fee_agreement(self):
+        if self.fee_agreement is not None:
+            if self.fee_model_json is not None:
+                raise ValueError("Bitte entweder fee_agreement oder fee_model_json angeben, nicht beides.")
+            self.fee_model_json = self.fee_agreement.to_fee_model_json()
+        return self
 
     @model_validator(mode="after")
     def _validate_score_coverage(self):
@@ -568,7 +674,23 @@ class OptimizerPolicyUpdate(BaseModel):
     max_alternatives_bps: Optional[int] = Field(None, ge=0, le=10000)
     min_liquidity_bps: Optional[int] = Field(None, ge=0, le=10000)
     fee_model_json: Optional[str] = None
+    fee_agreement: Optional[FeeAgreementInput] = None
     notes: Optional[str] = None
+
+    @field_validator("fee_model_json")
+    @classmethod
+    def _validate_fee_model_json(cls, value):
+        return _strict_fee_model_json(value)
+
+    @model_validator(mode="after")
+    def _merge_fee_agreement(self):
+        if self.fee_agreement is not None:
+            if self.fee_model_json is not None:
+                raise ValueError("Bitte entweder fee_agreement oder fee_model_json angeben, nicht beides.")
+            # Eine leere Vereinbarung loescht die Saetze ausdruecklich ("{}"),
+            # statt als "nicht gesetzt" ignoriert zu werden.
+            self.fee_model_json = self.fee_agreement.to_fee_model_json() or "{}"
+        return self
 
 
 class HouseMatrixRowsReplace(BaseModel):
@@ -606,6 +728,22 @@ class OptimizerPolicyResponse(BaseResponse):
     created_by: str
     created_at: str
     updated_at: str
+    # H-206: kanonisch gelesene Gebuehrenvereinbarung (Aliase migriert) und
+    # IC-Freigabe-Bindung der Risikoparameter (nur Anzeige; massgeblich ist
+    # core/risk_parameter_set.py::ic_release_for).
+    fee_agreement: Optional[dict] = None
+    fee_agreement_error: Optional[str] = None
+    ic_release_ref: Optional[str] = None
+    ic_released_at: Optional[str] = None
+
+    @model_validator(mode="after")
+    def _read_fee_agreement(self):
+        if self.fee_agreement is None and self.fee_agreement_error is None:
+            try:
+                self.fee_agreement = parse_fee_model_json(self.fee_model_json, allow_legacy=True)
+            except FeeAgreementInvalid as exc:
+                self.fee_agreement_error = str(exc)
+        return self
 
 
 class OptimizerPolicyDetailResponse(OptimizerPolicyResponse):
@@ -1309,6 +1447,16 @@ class AllocationBucketResponse(BaseModel):
     delta_weight_bps: int
     band_min_bps: int
     band_max_bps: int
+    # KN5 / N-917R4-02: Basis des Ist-Vergleichs und die Liquiditaetsreserve
+    # ausserhalb der Strategie (services/portfolio_engine_payload._bucket_rows).
+    # ``current_weight_bps`` ist der Strategieanteil auf der Strategiebasis
+    # (``current_strategy_amount_rappen``); ``current_amount_rappen`` bleibt der
+    # tatsaechliche Bestand. Reservefelder nur bei Liquiditaet (sonst None).
+    comparison_basis: Optional[str] = None
+    current_strategy_amount_rappen: Optional[int] = None
+    reserve_rappen: Optional[int] = None
+    reserve_funded_rappen: Optional[int] = None
+    reserve_gap_rappen: Optional[int] = None
 
 
 class AllocationSubBucketResponse(BaseModel):
@@ -1356,6 +1504,33 @@ class AllocationSimulationResponse(BaseModel):
     # schlagen external_reserve_rappen dann NICHT erneut auf).
     reserve_accounting_basis: Optional[str] = None
     external_reserve_balance_series_rappen: list[int] = Field(default_factory=list)
+    # A-8: Vertrag der Serien oben. ``plan_scope_goal_outflows_v1``: die
+    # Abfluesse aller Ausgabenziele sind abgezogen (wie im Faecher der
+    # Pfadsimulation); Zusatz ``_after_wealth_tax``: nach modellierter
+    # Vermoegenssteuer. ``goal_outflow_series_rappen[t]`` = abgezogene
+    # Zielabfluesse im Kalenderjahr ``start_year + t`` -- fuer Konsumenten,
+    # die eine eigene Vergleichslinie auf derselben Basis rechnen.
+    projection_basis: Optional[str] = None
+    goal_outflow_series_rappen: list[int] = Field(default_factory=list)
+
+
+class GoalShortfallResponse(BaseModel):
+    """R-00d (H-307 Q4): Fehlbetrag je Ziel aus dem gespeicherten Snapshot
+    (core/goal_metric_contract.goal_shortfall_entries); dieselbe Quelle fuer
+    App, Reporting und PDF. ``shortfall_p25_rappen`` None = nicht bewertet."""
+    goal_id: str
+    metric_id: str
+    metric_label: str
+    evaluation_status: str
+    not_evaluated_reason: Optional[str] = None
+    shortfall_p25_rappen: Optional[int] = None
+    currency: Optional[str] = None
+    as_of: Optional[str] = None
+    value_basis: str
+    value_basis_label: str
+    target_value_mode: str
+    cost_basis: dict = Field(default_factory=dict)
+    snapshot_version: str
 
 
 class GoalAnalysisResponse(BaseModel):
@@ -1370,9 +1545,16 @@ class GoalAnalysisResponse(BaseModel):
     target_amount_rappen: int
     target_wealth_rappen: Optional[int] = None
     target_return_bps: Optional[int] = None
-    projected_value_rappen: int
-    achievement_score: int
+    # H301-02: None = nicht bewertet (Faelligkeit nach Pfadende), nie 0 als Ersatz.
+    projected_value_rappen: Optional[int] = None
+    achievement_score: Optional[int] = None
+    # P5c / N-930-01: M-3-Status (core/goal_metric_contract.GOAL_STATUS_DISPLAY),
+    # ohne M-3 "nicht_bewertbar"; Wort und Farbe aus derselben Tabelle.
     status: str
+    status_label: Optional[str] = None
+    status_tone: Optional[str] = None
+    status_color: Optional[str] = None
+    status_bg: Optional[str] = None
     start_date: Optional[str] = None
     target_date: Optional[str] = None
     horizon_years: Optional[int] = None
@@ -1391,24 +1573,32 @@ class GoalAnalysisResponse(BaseModel):
     median_achievement_pct: Optional[int] = None
     pessimistic_shortfall_rappen: Optional[int] = None
     evaluation_note: Optional[str] = None
+    # H301-02: "evaluated" | "not_evaluated" (Grund typisiert, z.B. due_after_path_end).
+    evaluation_status: Optional[str] = None
+    not_evaluated_reason: Optional[str] = None
     projected_value_p10_rappen: Optional[int] = None
     projected_value_p50_rappen: Optional[int] = None
     projected_value_p90_rappen: Optional[int] = None
+    # R-00d: gespeicherter Fehlbetrag (None = kein Snapshot fuer dieses Ziel).
+    goal_shortfall: Optional[GoalShortfallResponse] = None
 
 
 class MonteCarloGoalSummaryResponse(BaseModel):
     goal_id: str
     label: str
     years: int
-    success_rate_pct: int
-    funded_ratio_p50: float
-    median_achievement_pct: int
-    pessimistic_shortfall_rappen: int
-    projected_value_p10_rappen: int
-    projected_value_p50_rappen: int
-    projected_value_p90_rappen: int
-    score: int
+    # H301-02: Kennzahlen None, wenn evaluation_status == "not_evaluated".
+    success_rate_pct: Optional[int] = None
+    funded_ratio_p50: Optional[float] = None
+    median_achievement_pct: Optional[int] = None
+    pessimistic_shortfall_rappen: Optional[int] = None
+    projected_value_p10_rappen: Optional[int] = None
+    projected_value_p50_rappen: Optional[int] = None
+    projected_value_p90_rappen: Optional[int] = None
+    score: Optional[int] = None
     evaluation_note: Optional[str] = None
+    evaluation_status: Optional[str] = None
+    not_evaluated_reason: Optional[str] = None
 
 
 class MonteCarloResponse(BaseModel):
@@ -1441,6 +1631,15 @@ class MonteCarloResponse(BaseModel):
     target_max_drawdown_p50_bps: int
     target_max_drawdown_p95_bps: int
     target_downside_probability_pct: int
+    # K-25a: 1-Jahres-Volatilitaet der Simulation (Nenner der Sharpe-Ratio wie
+    # im PDF) und risikofreier Satz aus der CMA des Laufs samt Quelle. Fehlt
+    # der Satz, weist die Anzeige keine Sharpe-Ratio aus (Grund im Feld
+    # risk_free_missing_reason); es gibt keinen Ersatzwert.
+    target_volatility_1y_bps: Optional[int] = None
+    current_volatility_1y_bps: Optional[int] = None
+    risk_free_bps: Optional[int] = None
+    risk_free_source: Optional[str] = None
+    risk_free_missing_reason: Optional[str] = None
     # DECUM-DEPLETION-001: #96 Verzehr-/Sequence-of-Returns-Kennzahl. Die Engine
     # (services/portfolio_engine_mc_simulation.py::_sequence_of_returns_depletion)
     # liefert diese vier Felder immer im Rohdict, aber pydantic v2's Default
@@ -1466,7 +1665,11 @@ class MonteCarloResponse(BaseModel):
 
 class LiveRebalancingPositionResponse(BaseModel):
     id: str
-    product_id: str
+    # H-306 AUD-DC-15: Titel ausserhalb der Empfehlung haben kein Produkt (None)
+    # und tragen holding_origin "external_holding" (Aktion REVIEW).
+    product_id: Optional[str] = None
+    isin: Optional[str] = None
+    holding_origin: Optional[str] = None
     product_name: str
     asset_class: str
     sub_asset_class: Optional[str] = None
@@ -1516,6 +1719,8 @@ class LiveRebalancingBucketResponse(BaseModel):
     rebalance_amount_rappen: int
     breached: bool
     breach_bps: int
+    # H-310b: Punktband = verlangte Reserve in CHF-Rappen (Toleranz +/- CHF 1).
+    fixed_reserve_rappen: Optional[int] = None
 
 
 class LiveRebalancingResponse(BaseModel):
@@ -1530,6 +1735,11 @@ class LiveRebalancingResponse(BaseModel):
     implied_positions_count: int = 0
     recalibrated_positions_count: int = 0
     turnover_required_rappen: int
+    # H-306 AUD-DC-15: Fremdtitel in der Basis; external_unvalued_count > 0 =
+    # Basis unvollstaendig (nicht bewertbare Titel fehlen darin).
+    external_positions_count: int = 0
+    external_total_value_rappen: int = 0
+    external_unvalued_count: int = 0
     breached_asset_classes: list[str]
     action_summary: list[str]
     market_data_quality: dict = Field(default_factory=dict)
@@ -1708,6 +1918,9 @@ class TargetAllocationGenerateResponse(BaseModel):
     # (= Beratungsvermoegen abzueglich externer Reserve).
     strategy_base_rappen: Optional[int] = None
     total_wealth_rappen: int
+    # K-24 (H-282): Reinvermoegen mit Vorzeichen (Aktiven - alle Verbindlichkeiten);
+    # negativ = ueberschuldet. total_wealth_rappen bleibt die auf >= 0 gekappte Basis.
+    net_wealth_rappen: Optional[int] = None
     recurring_income_rappen: int = 0
     recurring_expense_rappen: int = 0
     capital_inflow_rappen: int = 0
@@ -1775,3 +1988,306 @@ class TargetAllocationGenerateResponse(BaseModel):
     goal_analysis: list[GoalAnalysisResponse]
     current_goal_analysis: list[GoalAnalysisResponse] = Field(default_factory=list)
     live_rebalancing: Optional[LiveRebalancingResponse] = None
+
+
+class IstProjectionCmaReference(BaseModel):
+    """Wirksame CMA-Version (dieselbe Aufloesung wie der Allokationspfad)."""
+    id: str
+    assumption_set_name: str
+    version: int
+    valid_from: Optional[str] = None
+    valid_until: Optional[str] = None
+    jurisdiction: Optional[str] = None
+
+
+class IstProjectionBasisResponse(BaseModel):
+    """H9 Nachtrag 2: serverseitige Basis der IST-Vermoegensprojektion.
+
+    Unabhaengig vom Strategie-Zustand: Renditeannahmen je Anlageklasse aus der
+    wirksamen CMA (Anlageklassen-Ebene, keine Gewichtung mit einer Soll-
+    Sub-Allokation) und die FX-normalisierte Gesamtvermoegens-Basis
+    (Liability-Kaskade wie ``total_allocation``) aus den aktuellen Positionen.
+    """
+    mandate_id: str
+    cma: IstProjectionCmaReference
+    expected_return_bps: dict[str, int]
+    total_base_rappen: int
+    foundation_in_net_wealth_rappen: int
+    projection_basis: dict
+
+
+# ── CCX-P4 Allocation-Publish ────────────────────────────────────────────────
+
+
+class AllocationPublicationStateResponse(BaseModel):
+    """Aktive Publikation (vor der Auslieferung neu geprueft)."""
+    status: str
+    reason_code: Optional[str] = None
+    publication_id: Optional[str] = None
+    publication_sequence: Optional[int] = None
+    target_allocation_id: Optional[str] = None
+    envelope_id: Optional[str] = None
+    published_envelope_hash: Optional[str] = None
+    validation_hash: Optional[str] = None
+    approval_hash: Optional[str] = None
+    approved_at: Optional[str] = None
+    approved_by: Optional[str] = None
+    approval_mode: Optional[str] = None
+    # Sichtbare Kennzeichnung, z. B. "Einzelfreigabe (eine berechtigte Person)".
+    approval_mode_label: Optional[str] = None
+    # N-910-02: Basis der Freigabe -- aktive Publish-Berechtigte und die
+    # Tenant-Konfiguration "Ein-Personen-Firma" zum Zeitpunkt (im approval_hash).
+    eligible_approver_count: Optional[int] = None
+    single_person_firm: Optional[int] = None
+
+
+class PublicationFreshnessCause(BaseModel):
+    """KN-B / E2E2-05: eine Ursache der Veraltung."""
+    kind: str
+    text: str
+    currencies: list[str] = Field(default_factory=list)
+
+
+class PublicationFreshnessResponse(BaseModel):
+    """KN-B / E2E2-05: abgeleitete Frische der aktiven Publikation.
+    ``status``: FRESH | STALE | UNKNOWN | null (keine bzw. aus anderem Grund
+    ungueltige Publikation)."""
+    status: Optional[str] = None
+    reason_code: Optional[str] = None
+    message: Optional[str] = None
+    causes: list[PublicationFreshnessCause] = Field(default_factory=list)
+
+
+class AllocationPublicationOverviewResponse(BaseModel):
+    """CCX-P4: Publikationsstatus der aktuellen Soll-Allokation fuer die
+    Masken. ``can_publish`` nur, wenn alle Pruefungen gruen sind;
+    ``blocker_codes`` sind katalogisierte Reason-Codes."""
+    mandate_id: str
+    target_allocation_id: Optional[str] = None
+    envelope_id: Optional[str] = None
+    envelope_hash: Optional[str] = None
+    publication_status: str
+    validation_status: str
+    validation_hash: str
+    blocker_codes: list[str] = Field(default_factory=list)
+    can_publish: bool
+    already_published: bool
+    prepared_by: Optional[str] = None
+    active_publication: AllocationPublicationStateResponse
+    freshness: Optional[PublicationFreshnessResponse] = None
+    decision_envelope: Optional[DecisionEnvelopeReference] = None
+
+
+class AllocationPublishRequest(BaseModel):
+    """CCX-P4: Freigabe genau des geprueften Stands (Approval-Binding)."""
+    target_allocation_id: str = Field(min_length=1, max_length=64)
+    validation_hash: str = Field(min_length=64, max_length=64, pattern="^[0-9a-f]{64}$")
+    single_approver_attestation: bool = False
+    attestation_reason: Optional[str] = Field(default=None, max_length=1000)
+
+
+class PublicationInboxItem(BaseModel):
+    """ROL-05: eine zur Freigabe vorgelegte Akte, datenminimiert -- Mandat,
+    Kundenname (ROL-b, CTO-Entscheid H-187: die freigebende Person darf die
+    Akte identifizieren), vorbereitende Person und die zu publizierende
+    Soll-Allokation; keine weiteren Personalien, keine Vermoegenswerte oder
+    Kundendokumente."""
+    mandate_id: str
+    mandate_number: Optional[str] = None
+    client_name: Optional[str] = None
+    mandate_type: Optional[str] = None
+    prepared_by: Optional[str] = None
+    prepared_by_name: Optional[str] = None
+    sealed_at: Optional[str] = None
+    target_allocation_id: Optional[str] = None
+    validation_hash: str
+    can_publish: bool
+    blocker_codes: list[str] = Field(default_factory=list)
+    targets_bps: dict[str, int] = Field(default_factory=dict)
+    bands_bps: dict[str, list[int]] = Field(default_factory=dict)
+
+
+class PublicationInboxApproveRequest(BaseModel):
+    """ROL-05: Vier-Augen-Freigabe aus der Inbox -- genau der gepruefte Stand
+    (keine Einzelfreigabe; die bleibt der Ein-Personen-Firma im Mandat)."""
+    target_allocation_id: str = Field(min_length=1, max_length=64)
+    validation_hash: str = Field(min_length=64, max_length=64, pattern="^[0-9a-f]{64}$")
+
+
+class AllocationPublicationResponse(BaseModel):
+    """CCX-P4: geschriebener Publikationsentscheid."""
+    publication_id: str
+    mandate_id: str
+    target_allocation_id: str
+    envelope_id: str
+    publication_sequence: int
+    validation_hash: str
+    approval_hash: str
+    approval_mode: str
+    approval_mode_label: str
+    approved_at: str
+    approved_by: str
+    published_envelope_hash: str
+    eligible_approver_count: int
+    single_person_firm: int
+
+
+# K3 / N-915-06: Titel ausserhalb der Empfehlung (Fremdbestand) an einem Depot.
+ExternalHoldingAssetClass = Literal["Aktien", "Obligationen", "Immobilien", "Alternative Anlagen", "Liquidität"]
+
+
+class ExternalHoldingItem(BaseModel):
+    """Ein gehaltener Titel, der nicht in der Empfehlung steht. Marktwert und
+    Stichtag duerfen fehlen -- der Titel ist dann "nicht bewertbar" (kein
+    Ersatzwert)."""
+
+    label: str = Field(..., min_length=1, max_length=120)
+    isin: Optional[str] = Field(default=None, max_length=20)
+    asset_class: ExternalHoldingAssetClass
+    currency: str = Field(..., min_length=3, max_length=3)
+    market_value_rappen: Optional[int] = Field(default=None, ge=1, le=PERSISTABLE_INT_MAX)
+    valuation_date: Optional[date] = None
+
+    @field_validator("label")
+    @classmethod
+    def _label(cls, value: str) -> str:
+        text = " ".join(str(value).split())
+        if not text:
+            raise PydanticCustomError("external_label", "Bezeichnung fehlt.")
+        return text
+
+    @field_validator("currency")
+    @classmethod
+    def _currency(cls, value: str) -> str:
+        text = str(value).strip().upper()
+        if not text.isalpha() or len(text) != 3:
+            raise PydanticCustomError("external_currency", "Währung als dreistelliger Code (ISO 4217).")
+        return text
+
+    @field_validator("isin")
+    @classmethod
+    def _isin(cls, value: Optional[str]) -> Optional[str]:
+        isin = normalize_isin(value)
+        if isin and not isin_is_valid(isin):
+            raise PydanticCustomError("external_isin", "ISIN ungültig (Format oder Prüfziffer).")
+        return isin
+
+    @model_validator(mode="after")
+    def _storage_factor(self):
+        # N-937-01: Speicherbetrag immer mit Faktor 100 (N-894-01, auch JPY);
+        # mehr Nachkommastellen als die Waehrung hat (JPY: 0) -> ungueltig.
+        step = 10 ** max(0, STORAGE_EXPONENT - display_decimals(self.currency))
+        if self.market_value_rappen is not None and self.market_value_rappen % step:
+            raise PydanticCustomError(
+                "external_market_value_precision",
+                "Marktwert mit mehr Nachkommastellen als die Währung (Speicherung mit Faktor 100).",
+            )
+        return self
+
+
+class ExternalHoldingsUpdate(BaseModel):
+    items: list[ExternalHoldingItem] = Field(default_factory=list, max_length=200)
+
+
+class ExternalHoldingValuation(BaseModel):
+    label: str
+    isin: Optional[str] = None
+    asset_class: Optional[str] = None
+    currency: Optional[str] = None
+    market_value_rappen: Optional[int] = None
+    valuation_date: Optional[str] = None
+    amount_base_rappen: Optional[int] = None
+    status: str
+    status_text: str
+
+
+class ExternalHoldingsDepot(BaseModel):
+    wealth_position_id: str
+    depot_label: str
+    items: list[ExternalHoldingValuation]
+
+
+class ExternalHoldingsResponse(BaseModel):
+    mandate_id: str
+    base_currency: str
+    depots: list[ExternalHoldingsDepot]
+    total_base_rappen: int
+    unvalued_count: int
+
+
+# ---------------------------------------------------------------------------
+# H-206 S1/S2: Referenzpakete der Risikoparameter und ihre IC-Freigabe
+# ---------------------------------------------------------------------------
+class ReferencePackageImport(BaseModel):
+    """Inhalt einer per Dateiauswahl gelesenen Paketdatei -- kein Dateipfad."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    filename: Optional[str] = Field(None, max_length=255)
+    content: str = Field(..., min_length=2, max_length=1_000_000)
+
+
+class ReferencePackageApprove(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    seen_sha256: str = Field(..., min_length=64, max_length=64, pattern=r"^[0-9a-f]{64}$")
+
+
+class ReferencePackageReason(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str = Field(..., min_length=10, max_length=2000)
+
+
+class ReferencePackageDecisionOut(BaseResponse):
+    seq: int
+    decision: str
+    actor_id: str
+    actor_role_snapshot: str
+    decided_at: str
+    reason: Optional[str] = None
+    package_hash: str
+    event_hash: str
+
+
+class ReferencePackageOut(BaseResponse):
+    id: str
+    package_id: str
+    package_version: int
+    format_version: str
+    content_sha256: str
+    source_filename: Optional[str] = None
+    status: str
+    prepared_by: str
+    prepared_at: str
+    submitted_by: Optional[str] = None
+    submitted_at: Optional[str] = None
+    released_by: Optional[str] = None
+    released_at: Optional[str] = None
+    rejected_by: Optional[str] = None
+    rejected_at: Optional[str] = None
+    rejection_reason: Optional[str] = None
+    revoked_by: Optional[str] = None
+    revoked_at: Optional[str] = None
+    revocation_reason: Optional[str] = None
+    superseded_at: Optional[str] = None
+    superseded_by_id: Optional[str] = None
+    materialized_policy_id: Optional[str] = None
+    summary: dict = Field(default_factory=dict)
+    decisions: list[ReferencePackageDecisionOut] = Field(default_factory=list)
+
+
+class ReferencePackageImportResult(BaseModel):
+    package: ReferencePackageOut
+    created: bool
+
+
+class ReferencePackageApproveResult(BaseModel):
+    package: ReferencePackageOut
+    policy_id: str
+    policy_version: int
+
+
+class ReferencePackageRevokeResult(BaseModel):
+    package: ReferencePackageOut
+    unbound_policy_ids: list[str]
