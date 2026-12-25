@@ -113,7 +113,7 @@ from services.drawdown_refinement import (
     DRAWDOWN_REFINEMENT_MODEL_VERSION,
     refine_max_drawdowns,
 )
-from services.mortality.horizon import life_expectancy_year_from_mandate, mortality_table_snapshot_fields  # noqa: F401 (H-310: Re-Export fuer den Snapshot-Hash)
+from services.mortality.horizon import life_expectancy_year_from_mandate, mortality_table_constraint_fields, mortality_table_snapshot_fields, mortality_table_stale_cause  # noqa: F401 (H-310: Re-Export fuer den Snapshot-Hash)
 from core.fee_agreement import forecast_annual_cost_rate as annual_cost_rate  # R-00c (H-307 Q2)
 from services.reserve_funding_ledger import RESERVE_ACCOUNTING_BASIS
 from services.return_moments import (

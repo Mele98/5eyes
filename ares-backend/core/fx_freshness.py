@@ -85,7 +85,8 @@ def predates_fx_effective_hash(effective_constraints_json: Any) -> bool:
 
 class StaleAllocationReason(str):
     """KN-B / E2E2-05: Veraltet-Meldung mit maschinenlesbarer Ursache --
-    ``kind`` ("fx_rate", "calculation_basis", "inputs") und ``currencies``."""
+    ``kind`` ("fx_rate", "calculation_basis", "inputs", "mortality_table") und
+    ``currencies``; beim Tafelgrund zusaetzlich ``cause_text``."""
 
 
 def _stale_reason(text: str, kind: str, currencies: Any = ()) -> StaleAllocationReason:
@@ -110,6 +111,21 @@ def stale_allocation_message(fx_changed: list[str], predates_v5: bool) -> StaleA
     return _stale_reason(STALE_INPUTS_MESSAGE, "inputs")
 
 
+def mortality_table_stale_message(cause_text: str | None) -> StaleAllocationReason | None:
+    """H-310 «bfs»: Veraltung, weil die Sterbetafel seit der Berechnung
+    aktualisiert wurde (Ursachentext aus services.mortality.horizon); None
+    ohne Tafelgrund."""
+    if not cause_text:
+        return None
+    reason = _stale_reason(
+        f"Die gespeicherte Soll-Allokation ist veraltet: {cause_text}. Bitte Strategie neu "
+        "berechnen; alte Targets werden nicht mit einer aktuellen Analyse kombiniert.",
+        "mortality_table",
+    )
+    reason.cause_text = cause_text
+    return reason
+
+
 # KN-B / E2E2-05: Ursachen einer Veraltung fuer die Status-APIs (Publikation,
 # Envelope). Schluessel: Ursachenart der Allokationspruefung bzw. die
 # Abhaengigkeitsart der Invalidierung (models/snapshots.DEPENDENCY_SOURCES).
@@ -117,6 +133,7 @@ FRESHNESS_CAUSE_TEXTS = {
     "fx_rate": "Wechselkurs geändert",
     "calculation_basis": "Berechnungsgrundlage aktualisiert",
     "inputs": "Vermögen, Cashflows oder Ziele geändert",
+    "mortality_table": "Sterbetafel aktualisiert – Planungshorizont neu berechnen",
     "client": "Stammdaten des Kunden geändert",
     "mandate": "Mandatsdaten geändert",
     "planning": "Planungsannahmen geändert",
@@ -145,13 +162,14 @@ FRESHNESS_CAUSE_TEXTS = {
 }
 
 
-def freshness_cause(kind: str, currencies: Any = ()) -> dict:
+def freshness_cause(kind: str, currencies: Any = (), text: str | None = None) -> dict:
     """Eine Ursache als ``{kind, text, currencies}``; bei Kursen mit Waehrung
-    ("Wechselkurs USD geändert")."""
+    ("Wechselkurs USD geändert"); ``text`` = konkreter Ursachentext (H-310:
+    Sterbetafel mit Periode)."""
     codes = sorted({str(code).upper() for code in currencies or ()})
-    if kind == "fx_rate" and codes:
+    if not text and kind == "fx_rate" and codes:
         text = f"Wechselkurs {', '.join(codes)} geändert"
-    else:
+    elif not text:
         text = FRESHNESS_CAUSE_TEXTS.get(kind, "Beratungsdaten geändert")
     return {"kind": kind, "text": text, "currencies": codes}
 
@@ -160,6 +178,7 @@ __all__ = [
     "FRESHNESS_CAUSE_TEXTS",
     "StaleAllocationReason",
     "freshness_cause",
+    "mortality_table_stale_message",
     "predates_fx_effective_hash",
     "stale_allocation_message",
     "INPUT_SNAPSHOT_VERSION_FX_EFFECTIVE",

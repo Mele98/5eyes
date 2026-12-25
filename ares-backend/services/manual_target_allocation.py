@@ -478,6 +478,10 @@ def build_manual_target_allocation(
     reserve_ledger = anchors["reserve_funding_ledger"]
     reserve_split = anchors.get("reserve_split")  # RESERVE-CEILING-001: Split-Snapshot mitpersistieren
     effective_constraints[LEDGER_CONSTRAINTS_KEY] = ledger_reference(reserve_ledger, reserve_split)
+    # H-310 «bfs»: Tafelversion des Ankers (wie Generate), Grundlage des
+    # typisierten Veraltet-Grunds "Sterbetafel aktualisiert".
+    if "mortality_table" in anchors:
+        effective_constraints["mortality_table"] = anchors["mortality_table"]
     candidate.effective_constraints_json = canonical_json(effective_constraints)
     for column, value in ledger_snapshot_columns(reserve_ledger, reserve_split).items():
         setattr(candidate, column, value)

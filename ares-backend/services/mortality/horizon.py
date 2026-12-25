@@ -57,6 +57,7 @@ Solver-Rechnung), um genau diese Divergenz-Bugklasse zu vermeiden.
 """
 from __future__ import annotations
 
+import json
 from datetime import date as _date
 from typing import TYPE_CHECKING, Any, Sequence
 
@@ -689,6 +690,45 @@ def mortality_table_snapshot_fields(mandate) -> dict:
     if not persons:
         return {}
     return {"mortality_table": BFS_TABLE_VERSION}
+
+
+def mortality_table_constraint_fields(mandate) -> dict:
+    """Tafelversion der Allokation fuer ``effective_constraints_json`` (H-310):
+    immer geschrieben, None = ohne Tafelbezug berechnet. Grundlage von
+    ``mortality_table_stale_cause``."""
+    return {"mortality_table": mortality_table_snapshot_fields(mandate).get("mortality_table")}
+
+
+# H-310 «bfs» (Trockenlauf 3d): typisierter Veraltet-Grund. Wird eine
+# Empfehlung wegen einer neuen Tafelversion veraltet, ist der pauschale Satz
+# "Vermögen, Cashflows oder Ziele haben sich geändert" falsch.
+MORTALITY_TABLE_STALE_CAUSE = (
+    f"Sterbetafel aktualisiert (BFS {BFS_TABLE_PERIOD_LABEL}) – Planungshorizont neu berechnen"
+)
+
+
+def mortality_table_stale_cause(mandate, allocation) -> str | None:
+    """Ursachentext, wenn die Soll-Allokation mit einer anderen Tafelversion
+    berechnet wurde, als das Mandat heute nutzt; sonst None.
+
+    Die Allokation fuehrt die Tafelversion ihres Ankers unter
+    ``effective_constraints_json["mortality_table"]`` (seit H-310 immer
+    geschrieben, None = ohne Tafelbezug berechnet). Fehlt der Schluessel,
+    stammt sie von vor H-310 und damit aus der Vorgaengertafel. Ohne
+    Tafelbezug heute (Override, Ausland, ohne Person) gibt es keinen
+    Tafelgrund. Reine Lesung, keine Query."""
+    current = mortality_table_snapshot_fields(mandate).get("mortality_table")
+    if current is None or allocation is None:
+        return None
+    try:
+        constraints = json.loads(getattr(allocation, "effective_constraints_json", None) or "")
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(constraints, dict):
+        return None
+    if "mortality_table" in constraints and constraints["mortality_table"] in (None, current):
+        return None
+    return MORTALITY_TABLE_STALE_CAUSE
 
 
 def life_expectancy_year_from_mandate(

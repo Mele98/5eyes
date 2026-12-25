@@ -278,6 +278,9 @@ def _init_result_dict(mandate: Mandate) -> dict:
         # Ziel-Inputs (input_snapshot_hash) gesetzt ist, nicht wegen des
         # Risikoprofils.
         "target_allocation_inputs_stale": False,
+        # H-310 «bfs»: typisierte Ursache {kind, text} der Input-Veraltung
+        # (text nur beim Tafelgrund "mortality_table"), sonst None.
+        "target_allocation_inputs_stale_cause": None,
         # STALE-ALLOCATION-HIDE-TARGETS-001: True = Bucket-Zielzahlen
         # (soll/drift/band/in_band) sind genullt, weil veraltet.
         "soll_ausgeblendet": False,
@@ -927,6 +930,13 @@ def _load_positions(
     return positions_with_products, wealth_only_positions, total_rappen
 
 
+def stale_inputs_cause_text(result: dict | None) -> str | None:
+    """H-310 «bfs»: konkreter Veraltet-Grund aus dem Depot-Check (nur der
+    Tafelgrund hat einen eigenen Text), sonst None = bisheriger Hinweis."""
+    cause = (result or {}).get("target_allocation_inputs_stale_cause")
+    return (cause.get("text") or None) if isinstance(cause, dict) else None
+
+
 def _aggregate_warnings(result: dict) -> None:
     """Sprint U-39 (2026-06-06): Sammelt alle Warning-Texte in result['warnings'].
 
@@ -935,9 +945,12 @@ def _aggregate_warnings(result: dict) -> None:
     """
     if result.get("target_allocation_inputs_stale"):
         result["warnings"].append(
-            "Soll-Allokation ist veraltet: Vermögen, Cashflows oder Ziele "
-            "haben sich seit der Berechnung geändert -- Band-Vergleiche "
-            "unten sind nicht aussagekräftig. Strategie neu berechnen."
+            "Soll-Allokation ist veraltet: "
+            + (
+                stale_inputs_cause_text(result)
+                or "Vermögen, Cashflows oder Ziele haben sich seit der Berechnung geändert"
+            )
+            + " -- Band-Vergleiche unten sind nicht aussagekräftig. Strategie neu berechnen."
         )
     elif result.get("target_allocation_stale"):
         result["warnings"].append(
@@ -1321,10 +1334,10 @@ def compute_depot_check(
     # Nur pruefen, wenn das Risikoprofil-Kriterium noch nicht greift (spart
     # die Anker-Neuberechnung).
     if not result["target_allocation_stale"]:
-        from services.allocation_input_staleness import allocation_inputs_stale
-        result["target_allocation_inputs_stale"] = allocation_inputs_stale(
-            db, mandate, ta, assessment=current_ra
-        )
+        from services.allocation_input_staleness import allocation_inputs_stale_cause
+        cause = allocation_inputs_stale_cause(db, mandate, ta, assessment=current_ra)
+        result["target_allocation_inputs_stale"] = cause is not None
+        result["target_allocation_inputs_stale_cause"] = cause
         result["target_allocation_stale"] = result["target_allocation_inputs_stale"]
     for bucket in BUCKET_LABELS:
         amount_rappen = bucket_amounts_rappen.get(bucket, 0)

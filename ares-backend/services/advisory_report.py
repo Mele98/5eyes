@@ -1940,7 +1940,7 @@ def _check_asset_allocation(dc: dict[str, Any], mandate: Mandate) -> dict[str, A
         # ALLOCATION-INPUT-STALENESS-001: gleiche Konsequenz, anderer Grund.
         return _verdict(
             "Asset Allocation", "nicht_beurteilbar",
-            _INPUT_STALE_ALLOCATION_TEXT
+            _input_stale_allocation_text(dc)
             + " -- Band-Vergleich nicht aussagekräftig.",
             "Strategie neu berechnen.",
         )
@@ -3417,6 +3417,14 @@ _INPUT_STALE_ALLOCATION_TEXT = (
 )
 
 
+def _input_stale_allocation_text(dc: dict[str, Any]) -> str:
+    """H-310 «bfs»: veraltet wegen neuer Sterbetafel -> dieser Grund statt
+    des pauschalen Satzes (Ursache aus dem Depot-Check); sonst unveraendert."""
+    cause = dc.get("target_allocation_inputs_stale_cause")
+    text = cause.get("text") if isinstance(cause, dict) else None
+    return "Soll-Allokation ist veraltet: " + text if text else _INPUT_STALE_ALLOCATION_TEXT
+
+
 def _stale_allocation_hinweis(dc: dict[str, Any]) -> str:
     """Hinweistext fuer eine veraltete Soll-Allokation (Grund aus dem
     Depot-Check: geaenderte Inputs vs. frueheres Risikoprofil; bei
@@ -3424,7 +3432,7 @@ def _stale_allocation_hinweis(dc: dict[str, Any]) -> str:
     if _depot_check_gate_blocked(dc):
         return "Hinweis: " + str(dc.get("projection_gate_hinweis"))
     if dc.get("target_allocation_inputs_stale"):
-        return "Hinweis: " + _INPUT_STALE_ALLOCATION_TEXT + "."
+        return "Hinweis: " + _input_stale_allocation_text(dc) + "."
     return (
         "Hinweis: Soll-Allokation basiert auf einem früheren, nicht "
         "mehr aktuellen Risikoprofil."
