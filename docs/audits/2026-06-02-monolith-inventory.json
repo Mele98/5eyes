@@ -9449,8 +9449,8 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/goal-review-runtime.js",
-      "sha256": "5d61fc8374d12f516c2192c21a45da8d5f90a3cf58bbee585a06ca3de08c4dd7",
-      "size_bytes": 83596
+      "sha256": "f5d4efef98613cc61bedfe2d9c1996f1b7ef753a4154b80095bf28f91d9194a2",
+      "size_bytes": 83587
     },
     {
       "kind": "js",
@@ -23703,13 +23703,13 @@
     },
     {
       "declaration": "function",
-      "line": 1095,
+      "line": 1094,
       "name": "stressNum",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 1100,
+      "line": 1099,
       "name": "stressSigned",
       "source": "goal-review-runtime.js"
     },
