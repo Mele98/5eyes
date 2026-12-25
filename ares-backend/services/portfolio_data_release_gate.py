@@ -63,27 +63,63 @@ def load_policy_state():
         return None, str(exc)
 
 
+def _age_over_policy(as_of, reference) -> tuple[int, int, str] | None:
+    """(Alter, Grenze, TT.MM.JJJJ), wenn ``as_of`` aelter ist, als die Depot-
+    Policy PORTFOLIO-DATA-001 erlaubt (``final_max_business_days``); sonst None
+    (auch ohne ladbare Policy oder lesbares Datum)."""
+    policy, _error = load_policy_state()
+    if policy is None or not as_of or not reference:
+        return None
+    age = age_business_days(str(as_of)[:10], str(reference)[:10], policy)
+    if age is None or age <= policy.final_max_business_days:
+        return None
+    day = str(as_of)[:10]
+    return age, policy.final_max_business_days, f"{day[8:10]}.{day[5:7]}.{day[:4]}"
+
+
+def _days(limit: int) -> str:
+    return "Bankarbeitstag" if limit == 1 else "Bankarbeitstage"
+
+
 def holdings_age_note(holdings_as_of, reference) -> str | None:
     """H-306 AUD-DC-07: Kundenhinweis, wenn der Bestand aelter ist, als die
     Depot-Policy PORTFOLIO-DATA-001 fuer eine verbindliche Verwendung erlaubt
     (``final_max_business_days``). Nur Anzeige; blockiert nichts. Ohne ladbare
     Policy oder ohne lesbares Datum kein Hinweis (der Stichtag steht trotzdem
     im Dokument)."""
-    policy, _error = load_policy_state()
-    if policy is None or not holdings_as_of or not reference:
+    over = _age_over_policy(holdings_as_of, reference)
+    if over is None:
         return None
-    age = age_business_days(str(holdings_as_of)[:10], str(reference)[:10], policy)
-    if age is None or age <= policy.final_max_business_days:
-        return None
-    day = str(holdings_as_of)[:10]
-    shown = f"{day[8:10]}.{day[5:7]}.{day[:4]}"
-    limit = policy.final_max_business_days
+    age, limit, shown = over
     return (
         f"Der Bestand ist per {shown} erfasst und damit {age} Bankarbeitstage alt. "
         f"Für eine verbindliche Beurteilung darf er höchstens {limit} "
-        f"{'Bankarbeitstag' if limit == 1 else 'Bankarbeitstage'} alt sein; "
-        "bitte den Bestand aktualisieren."
+        f"{_days(limit)} alt sein; bitte den Bestand aktualisieren."
     )
+
+
+STALE_VALUE_STATUS = "wert_veraltet"
+
+
+def mark_stale_external_values(items, reference) -> tuple[list[dict], list[str]]:
+    """H-310b (Pruefer B 5.2): Titel ausserhalb der Empfehlung mit eigenem
+    Bewertungsdatum je Titel. Aelter als PORTFOLIO-DATA-001 erlaubt ->
+    ``status_text`` «Wert veraltet (per TT.MM.JJJJ)» statt «bewertet» und ein
+    Befund je Titel. Rueckgabe: (Zeilen, Befunde). Nur Anzeige."""
+    marked, notes = [], []
+    for item in items or []:
+        over = _age_over_policy(item.get("valuation_date"), reference)
+        if over is None:
+            marked.append(item)
+            continue
+        age, limit, shown = over
+        label = str(item.get("label") or "Titel ohne Bezeichnung")
+        marked.append({**item, "wert_veraltet": True, "status_text": f"Wert veraltet (per {shown})"})
+        notes.append(
+            f"{label}: Wert per {shown}, {age} Bankarbeitstage alt (höchstens {limit} "
+            f"{_days(limit)}) – Wert veraltet, bitte aktualisieren."
+        )
+    return marked, notes
 
 
 def _oldest(values: list) -> str | None:

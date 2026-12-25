@@ -527,7 +527,7 @@
   },
   "leaf_content_sha256": {
     "core": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "core.band_rule": "c3a0b66e8bb039a4cf755d8dbc06c742f21feda0ef606ac8d27b1b88fa36a9a5",
+    "core.band_rule": "63c21da71f022b7205c28ed526852688bbcbdd19268afa7f8fefee0312999446",
     "core.bucket_apportionment": "9fb66e33c525955b0c97945f49ec500166fa0dff52fcc6626aebe85404669079",
     "core.customer_terms": "e4fae4672d53ca727755a1ae8fa7bc4f94d248102d05c86f4e8b718bcc3c3362",
     "core.db_integrity": "3f755e77161bce0133d8132d0c5729995ba31a0f446c2deab3ee58adf044e180",

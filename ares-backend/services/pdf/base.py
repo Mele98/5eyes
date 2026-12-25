@@ -495,6 +495,9 @@ class DepotCheckData:
     soll_sector_exposure_bps: Mapping[str, int] = field(default_factory=dict)
     soll_currency_exposure_bps: Mapping[str, int] = field(default_factory=dict)
     concentration_hhi: Mapping[str, int] = field(default_factory=dict)
+    # H-310b A2: HHI nur ueber den zugeordneten Teil und dessen Abdeckung (bps).
+    concentration_hhi_assigned: Mapping[str, int] = field(default_factory=dict)
+    concentration_hhi_coverage_bps: Mapping[str, int] = field(default_factory=dict)
     soll_concentration_hhi: Mapping[str, int] = field(default_factory=dict)
     """{country, sector, currency, top_positions} → HHI 0-10000"""
     # Top-Positionen
@@ -559,6 +562,8 @@ class DepotCheckData:
     target_basis_rappen: int | None = None
     # [INT] 3c (CIO 24.12.): ``vermoegensbasis_ueberleitung`` des Depot-Checks.
     wealth_basis_lines: list = field(default_factory=list)
+    # H-310b A2: Ueberleitung je Vermoegensposition (services.depot_check.wealth_basis_breakdown)
+    wealth_basis_breakdown_lines: list = field(default_factory=list)
     ist_top_positions: list = field(default_factory=list)
     ist_weighted_ter_bps: int | None = None
     ist_currency_source_bps: Mapping[str, int] = field(default_factory=dict)

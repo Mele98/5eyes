@@ -1,4 +1,4 @@
-// ─── ARES API LAYER ─────────────────────────────────────────────────
+// ─── ARES API LAYER ────────────────────────────────────────────────
 const API = {
   _token: null,
   _baseUrl: null,
@@ -3115,7 +3115,7 @@ function buildLiveSummaryHtml(live){
   }
   return renderEngineRuntimeDetailList([
     'Stand: '+String(live.as_of_date||'n/a')+' / Referenzanker '+String(live.reference_anchor_date||'n/a'),
-    'Live-Marktwert '+formatRappen(live.live_total_value_rappen||0)+' / Turnover für Rückführung '+formatRappen(live.turnover_required_rappen||0),
+    'Basis Depotwert '+formatRappen(live.live_total_value_rappen||0)+' / Turnover für Rückführung '+formatRappen(live.turnover_required_rappen||0),
     'Bandbrüche: '+((live.breached_asset_classes||[]).length?(live.breached_asset_classes||[]).map(assetDisplayName).join(', '):'keine'),
     'Methodik: '+String(live.methodology||'')
   ]);

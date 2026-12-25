@@ -251,10 +251,16 @@ def test_endpoint_voll_befuellt_bei_recommendation_mit_ter(
     assert "default_advisory_fee_bps" in keys
     assert "custody_fee_bps" in keys
     assert "product_ter" in keys
+    # H-310b A1: weder Bestand noch Depot erfasst (Neugeld) -> Erstumsetzung,
+    # Kaeufe = Zielbetraege.
     assert "initial_transaction_costs" in keys
+    tcb = body["transaction_cost_basis"]
+    assert (tcb["status"], tcb["basisart"]) == ("erstumsetzung", "initial_no_depot")
+    item = next(i for i in body["cost_items"] if i["key"] == "initial_transaction_costs")
+    assert item["basis_rappen"] == 1_000_000_00
+    assert item["label"] == "Transaktionskosten Erstumsetzung"
     # Annual-Totals > 0 (25 bps + 10 bps + 50 bps TER auf 1 Mio = > 0)
     assert body["totals"]["annual_rappen"] > 0
-    # One-time-Total > 0 (12 bps Transaktion)
     assert body["totals"]["one_time_rappen"] > 0
     # Vollstaendigkeit: alle Service-Fees + TER 100% -> is_complete=True
     assert body["is_complete"] is True

@@ -78,9 +78,10 @@ def test_reconciliation_lines_add_up_and_explain_the_depot_value():
     assert lines[0] == "Beratungsvermögen bei Berechnung der Strategie: CHF 2'700'000"
     assert lines[1] == "abzüglich Liquiditätsreserve ausserhalb der Strategie: CHF 646'861"
     assert lines[2] == "= investierbares Vermögen = Basis der Zielbeträge: CHF 2'053'139"
-    assert lines[3].startswith("Depotwert IST (bewerteter Bestand im Depot): CHF 2'059'600, "
-                               "CHF 6'461 höher als das investierbare Vermögen:")
-    assert "ohne Konten und Vermögensteile ausserhalb des Depots" in lines[3]
+    # H-310b A2: keine Pauschalerklaerung mehr; die Ueberleitung je Position
+    # liefert wealth_basis_breakdown (tests/test_h310b_depotcheck.py).
+    assert lines[3] == ("Depotwert IST (bewerteter Bestand im Depot): CHF 2'059'600, "
+                        "CHF 6'461 höher als das investierbare Vermögen.")
     assert (_VB["beratungsvermoegen_rappen"] - _VB["liquiditaetsreserve_rappen"]
             == _VB["investierbares_vermoegen_rappen"])
 

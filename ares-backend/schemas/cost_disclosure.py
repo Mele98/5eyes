@@ -135,13 +135,18 @@ class CostTotals(BaseModel):
 
 
 class TransactionCostBasisResponse(BaseModel):
-    """H-306 AUD-DC-05: Herkunft der Transaktionskosten-Basis."""
-    status: str = Field(..., description="'bewerteter_bestand' (Umschlag gegen das bewertete Depot) oder 'zielbetraege_geschaetzt'.")
-    reason_code: Optional[str] = Field(None, description="'turnover_basis_not_valued', wenn kein bewerteter Bestand übergeben wurde.")
+    """H-306 AUD-DC-05 / H-310b A1: Herkunft der Transaktionskosten-Basis."""
+    status: str = Field(..., description="'bewerteter_bestand' (Umschlag gegen das bewertete Depot), 'obergrenze' (Depotwert bekannt, Bestand nicht erfasst: Summe Zielbeträge + Depotwert), 'erstumsetzung' (Neugeld: kein Bestand und kein Depot erfasst) oder 'nicht_ausweisbar' (weder bewerteter Bestand noch Depotwert: keine Zahl, Finalisierung gesperrt).")
+    basisart: Optional[str] = Field(None, description="'valued', 'upper_bound_unrecorded_holdings' oder 'initial_no_depot'; Teil des Inputs-Hash.")
+    depotwert_rappen: Optional[int] = Field(None, description="Bei 'obergrenze': erfasster Depotwert, der als vollständig verkauft angenommen wird.")
+    reason_code: Optional[str] = Field(None, description="'turnover_basis_not_valued' bei 'nicht_ausweisbar'.")
+    grund: Optional[str] = Field(None, description="Grund bei 'nicht_ausweisbar': 'keine_bewertung', 'bestand_nicht_erfasst', 'teilbewertet' oder 'anderer_lauf'.")
     gehandeltes_volumen_rappen: Optional[int] = None
-    quelle: Optional[str] = Field(None, description="'depotcheck_bewertung' oder 'depot_snapshot'.")
+    quelle: Optional[str] = Field(None, description="'depotcheck_bewertung', 'depot_snapshot' oder 'kein_depot_erfasst'.")
     stichtag: Optional[str] = None
-    nicht_bewertet: bool = Field(False, description="True: mindestens ein Titel ohne Bewertung (konservativ volles Zielvolumen) bzw. kein Bestand bewertet.")
+    inputs_hash: Optional[str] = Field(None, description="SHA-256 über Lauf, Ziel-/Bestandspaare, Depotwert und Stichtag der Bewertung.")
+    recommendation_run_id: Optional[str] = None
+    nicht_bewertet: bool = Field(False, description="True bei 'nicht_ausweisbar'.")
 
 
 class CostDisclosureResponse(BaseModel):

@@ -429,7 +429,12 @@ GOLDEN_SORTED_TABLES_SHA256 = "1aa3070fdd59b3dbac68f06a07661fa3ada826b6b654cb86f
 # geaendert (Feld-Diff api/openapi.json: 55 hinzugefuegte, 0 entfernte Zeilen;
 # export_openapi.py; TS-Typen per gen-api-types). Vorher c0241b3a...4f36d1.
 # Integration 3d (#1157 + #1159): nachgemessen (Felder beider Seiten, keine entfernt).
-GOLDEN_OPENAPI_SHA256 = "72d23b046a119d88a60976d59347e46d1f5653670fe85731aba923dd8cc110ca"
+# H-310b (Pruefer B Depotcheck): Felder transaction_cost_basis (grund, basisart,
+# depotwert_rappen, inputs_hash, recommendation_run_id), Handelslisten-Vorschau
+# ``saldo``, Live-Rebalancing ``fixed_reserve_rappen``; kein Pfad geaendert
+# (api/openapi.json per export_openapi.py nachgezogen, TS-Typen per gen-api-types).
+# Integration 3d (+ #1160): nachgemessen (Felder beider Seiten, keine entfernt).
+GOLDEN_OPENAPI_SHA256 = "640a7176b888e59e0245278320653e432f7b7752ca776fe848b3a1b753df53b9"
 
 _PROBE = """
 import hashlib, json

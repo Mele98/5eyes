@@ -53,7 +53,7 @@ from models.review import (
 )
 from price_updater import latest_price_snapshot, parse_iso_date, summarize_price_quality
 from core import external_holdings_rule as external_rule
-from core.band_rule import band_breach_bps
+from core.band_rule import band_breach_bps, fixed_reserve_breach_rappen, is_fixed_band
 from core.holdings_rule import CURRENT_RUN_STATUSES, select_valuation_runs
 from services.product_market_data import resolve_market_profile
 
@@ -525,8 +525,12 @@ def _build_live_bucket_drifts(
 
     bucket_targets = _build_live_bucket_targets(allocation)
     bucket_current_values: defaultdict[str, int] = defaultdict(int)
+    # H-310b: verlangte Betraege je Klasse (Zielbetraege des Laufs) -- beim
+    # Punktband die Reserve in CHF (core.band_rule.fixed_reserve_in_band).
+    bucket_run_targets: defaultdict[str, int] = defaultdict(int)
     for entry in entries:
         bucket_current_values[str(entry["asset_class"])] += int(entry["current_market_value_rappen"] or 0)
+        bucket_run_targets[str(entry["asset_class"])] += max(0, int(entry.get("target_amount_rappen") or 0))
 
     bucket_drifts = []
     breached_asset_classes = []
@@ -546,6 +550,12 @@ def _build_live_bucket_drifts(
         # mit CHECK min <= Ziel <= max; 0/0 heisst also immer Ziel 0 und ist eine
         # echte Grenze (z. B. Aktien bei Kapitalschutz), nie ein Platzhalter.
         breach_bps = band_breach_bps(current_weight_bps, min_weight, max_weight) or 0
+        fixed_reserve_rappen = None
+        if is_fixed_band(min_weight, max_weight) and bucket_run_targets.get(asset_class):
+            # H-310b: dieselbe Regel wie der Depotcheck -- IST CHF gegen Reserve CHF.
+            fixed_reserve_rappen = int(bucket_run_targets[asset_class])
+            gap = fixed_reserve_breach_rappen(current_value_rappen, fixed_reserve_rappen) or 0
+            breach_bps = max(1, _bps(gap, live_total_value_rappen)) if gap else 0
         breached = breach_bps > 0
         if breached:
             breached_asset_classes.append(asset_class)
@@ -563,6 +573,7 @@ def _build_live_bucket_drifts(
                 "rebalance_amount_rappen": rebalance_amount_rappen,
                 "breached": breached,
                 "breach_bps": breach_bps,
+                "fixed_reserve_rappen": fixed_reserve_rappen,
             }
         )
     return bucket_drifts, breached_asset_classes, total_rebalance_abs_rappen

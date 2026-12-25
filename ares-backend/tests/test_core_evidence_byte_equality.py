@@ -507,6 +507,8 @@ SITES: dict[tuple[str, str], tuple[tuple[str, str | None], ...]] = {
     # --- delegiert: SCHEME_V1 ---
     ("services/allocation_evidence_replay.py", "_canonical_json"): ((CJ, SCHEME_V1),),
     ("services/cma_policy.py", "compute_content_hash"): ((EH, SCHEME_V1),),
+    # H-310b A1: Inputs-Hash der Umschlagsbasis (Basisart inklusive).
+    ("services/depot_check.py", "_turnover_inputs_hash"): ((EH, SCHEME_V1),),
     ("services/financial_coverage_attestation.py", "_canonical"): ((CJ, SCHEME_V1),),
     ("services/financial_coverage_attestation.py", "compute_attestation_hash"): ((EH, SCHEME_V1),),
     ("services/financial_coverage_attestation.py", "fingerprint_cashflows"): ((EH, SCHEME_V1),),

@@ -401,7 +401,7 @@ def snapshot_handoff_trades(db: Session, mandate: Mandate, run: RecommendationRu
 
 def snapshot_handoff(
     db: Session, mandate: Mandate, run: RecommendationRun, user_id: str,
-    *, confirm_no_existing_holdings: bool = False,
+    *, confirm_no_existing_holdings: bool = False, saldo_out: dict | None = None,
 ) -> tuple[list[dict], int, str]:
     """Liefert (trades, Basis-Total, holdings_basis) fuer eine neue Weiterleitung.
 
@@ -477,7 +477,52 @@ def snapshot_handoff(
             "(keine Trades oberhalb der 0.5%-Anzeigeschwelle)."
         )
     trades.sort(key=lambda item: abs(int(item.get("rebalance_amount_rappen") or 0)), reverse=True)
+    if saldo_out is not None:
+        # H-310b (Pruefer B 4.4b): die Liste ist nur zusammen mit den Zeilen
+        # unter der Anzeigeschwelle ausgeglichen -- Saldo ausweisen und erklaeren.
+        saldo_out.update(trade_list_saldo(trades, [e for e in drifts if e not in selected],
+                                          threshold_rappen, total_value_rappen))
+        # Koordinator 24.12. Punkt 7: drei Sichten, drei Basen -- je Sicht
+        # benannt und mit Zahlen uebergeleitet (Vereinheitlichung: Roadmap).
+        saldo_out["basen"] = trade_list_bases(payload, total_value_rappen, advisory_cash, holdings_basis)
     return trades, total_value_rappen, holdings_basis
+
+
+def trade_list_bases(payload: dict, total_value_rappen: int, advisory_cash: list, holdings_basis: str) -> dict:
+    """Die drei Basen der Zielbetraege: Depotcheck (investierbares Vermoegen),
+    Live-Rebalancing (Depotwert), Handelsliste (Depot + Festgeld/Konten,
+    abzueglich Reserve in den Zielbetraegen). Nur Zahlen aus derselben
+    Rechnung; Differenzen ausgewiesen."""
+    live = payload.get("live_rebalancing") or {}
+    invest = payload.get("investable_advisory_wealth_rappen")
+    depot = live.get("live_total_value_rappen")
+    cash = sum(int(e.get("current_market_value_rappen") or 0) for e in advisory_cash or [])
+    try:
+        reserve = _strategy_reserve_rappen(payload)
+    except Exception:  # noqa: BLE001 -- nur Anzeige; die Liste selbst ist bereits geprueft
+        reserve = None
+    return {
+        "investierbar_rappen": int(invest) if invest is not None else None,
+        "depotwert_rappen": int(depot) if depot is not None else None,
+        "konten_festgeld_rappen": cash,
+        "reserve_rappen": reserve,
+        "handelsliste_rappen": int(total_value_rappen),
+        "holdings_basis": holdings_basis,
+    }
+
+
+def trade_list_saldo(trades: list[dict], omitted: list[dict], threshold_rappen: int,
+                     total_value_rappen: int) -> dict:
+    """H-310b: Saldo der Handelsliste (Summe der aufgefuehrten Umschichtungen)
+    und dessen Gegenposten: die Umschichtungen unter der Anzeigeschwelle, je
+    Position mit Betrag. Saldo + nicht aufgefuehrt = Rest (0 = ausgeglichen)."""
+    saldo = sum(int(t.get("rebalance_amount_rappen") or 0) for t in trades)
+    below = [{"product_name": e.get("product_name"), "rebalance_amount_rappen": int(e.get("rebalance_amount_rappen") or 0)}
+             for e in omitted if int(e.get("rebalance_amount_rappen") or 0)]
+    below_total = sum(item["rebalance_amount_rappen"] for item in below)
+    return {"saldo_rappen": saldo, "unter_schwelle_rappen": below_total, "rest_rappen": saldo + below_total,
+            "schwelle_rappen": int(threshold_rappen), "basis_total_rappen": int(total_value_rappen),
+            "unter_schwelle": below}
 
 
 REASON_RESERVE_BASIS_MISSING = "HANDOFF_RESERVE_BASIS_MISSING"

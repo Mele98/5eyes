@@ -302,31 +302,111 @@ def mandate_currency(mandate: Any, explicit: str | None = None) -> str:
     return code
 
 
-#: H-306 AUD-DC-05: Herkunft der Transaktionskosten-Basis.
+#: H-306 AUD-DC-05 / H-310b A1: Herkunft der Transaktionskosten-Basis.
 TURNOVER_BASIS_VALUED = "bewerteter_bestand"
-TURNOVER_BASIS_TARGETS = "zielbetraege_geschaetzt"
+#: kein bestehender Bestand (bei der Finalisierung bestaetigt): Kaeufe = Zielbetraege, exakt.
+TURNOVER_BASIS_INITIAL = "erstumsetzung"
+#: Depot mit bekanntem Wert, Bestand nicht erfasst (Koordinator 24.12., Variante b):
+#: Obergrenze = Summe Zielbetraege + Depotwert (vollstaendige Umschichtung) -- nie zu tief.
+TURNOVER_BASIS_UPPER_BOUND = "obergrenze"
+#: kein vollstaendig bewertetes Depot und kein Depotwert: KEINE Zahl.
+TURNOVER_BASIS_NOT_DISCLOSABLE = "nicht_ausweisbar"
+#: Basisart im persistierten Satz und im Inputs-Hash.
+BASISART_VALUED = "valued"
+BASISART_UPPER_BOUND = "upper_bound_unrecorded_holdings"
+BASISART_INITIAL = "initial_no_depot"
+TURNOVER_UPPER_BOUND_TEXT = "Obergrenze – Depotbestand nicht erfasst, vollständige Umschichtung angenommen"
 REASON_TURNOVER_NOT_VALUED = "turnover_basis_not_valued"
+#: Gruende fuer ``nicht_ausweisbar`` (maschinenlesbar, ``transaction_cost_basis.grund``).
+TURNOVER_GROUND_NOT_VALUED = "keine_bewertung"
+TURNOVER_GROUND_NOT_RECORDED = "bestand_nicht_erfasst"
+TURNOVER_GROUND_PARTIAL = "teilbewertet"
+TURNOVER_GROUND_OTHER_RUN = "anderer_lauf"
 TURNOVER_NOT_VALUED_TEXT = (
-    "Transaktionskosten auf Basis der Zielbeträge geschätzt – Bestand nicht bewertet. "
-    "Tatsächliche Spreads, Courtagen und Börsenabgaben können abweichen."
+    "Transaktionskosten nicht ausweisbar – Depot zuerst bewerten (Depotcheck)."
 )
+_TURNOVER_GROUND_TEXT = {
+    TURNOVER_GROUND_NOT_VALUED: "Für diese Empfehlung liegt keine Bewertung des Depots vor.",
+    TURNOVER_GROUND_NOT_RECORDED: "Der Bestand des Depots ist nicht erfasst.",
+    TURNOVER_GROUND_PARTIAL: (
+        "Nicht jeder Titel des Depots ist bewertet; der Verkauf nicht bewerteter Titel wäre "
+        "in keiner Zahl enthalten."),
+    TURNOVER_GROUND_OTHER_RUN: "Die Bewertung des Depots gehört zu einem anderen Empfehlungslauf.",
+}
+
+#: H-310b A1: Bewertung des Depots (``services.depot_check.valued_turnover_basis``),
+#: registriert vom Depotcheck-Modul. Dieses Modul bewertet keinen Bestand; ohne
+#: registrierte Bewertung ist die Basis ``nicht_ausweisbar`` (fail-closed).
+_TURNOVER_VALUER: list = []
+_TURNOVER_UNSET = object()
 
 
-def _clean_turnover_basis(raw: Mapping[str, Any] | None) -> dict[str, Any] | None:
-    """H-306 AUD-DC-05: uebergebene Umschlagsbasis pruefen. Ein Betrag, der
-    keine nicht-negative ganze Zahl ist, ist keine Basis (-> Schaetzung auf
-    den Zielbetraegen), nie eine Null."""
-    if not isinstance(raw, Mapping):
-        return None
+def register_turnover_valuer(valuer) -> None:
+    """H-310b A1: ``valuer(db, mandate, run) -> dict`` (Umschlagsbasis)."""
+    _TURNOVER_VALUER[:] = [valuer]
+
+
+def _valued_turnover_basis(db: Session, mandate: Any, run: Any) -> dict[str, Any]:
+    if not _TURNOVER_VALUER:
+        return {"status": TURNOVER_BASIS_NOT_DISCLOSABLE, "grund": TURNOVER_GROUND_NOT_VALUED}
+    return _TURNOVER_VALUER[0](db, mandate, run)
+
+
+def initial_turnover_basis(run: Any) -> dict[str, Any]:
+    """H-310b A1: Neugeld (kein Bestand, kein Depot im Beratungsvermoegen) --
+    Kaeufe = Zielbetraege des Laufs, exakt."""
+    return {"status": TURNOVER_BASIS_INITIAL, "basisart": BASISART_INITIAL, "quelle": "kein_depot_erfasst",
+            "stichtag": datetime.date.today().isoformat(),
+            "recommendation_run_id": str(getattr(run, "id", "") or "") or None}
+
+
+def _clean_turnover_basis(raw: Mapping[str, Any] | None) -> dict[str, Any]:
+    """H-306 AUD-DC-05 / H-310b A1: uebergebene Umschlagsbasis pruefen. Nur
+    ``bewerteter_bestand`` mit nicht-negativem ganzzahligem Betrag oder
+    ``erstumsetzung`` ist eine Basis; alles andere ist ``nicht_ausweisbar`` --
+    nie eine Null, nie eine Schaetzung auf den Zielbetraegen."""
+    raw = raw if isinstance(raw, Mapping) else {}
+    # Altform ohne ``status``: eine Zahl ohne Kennzeichen «nicht bewertet» ist
+    # eine bewertete Basis; mit Kennzeichen eine Teilbewertung (keine Zahl).
+    status = str(raw.get("status") or "")
+    if not status and raw:
+        status = TURNOVER_BASIS_NOT_DISCLOSABLE if raw.get("nicht_bewertet") else TURNOVER_BASIS_VALUED
+        if raw.get("nicht_bewertet"):
+            raw = {**raw, "grund": raw.get("grund") or TURNOVER_GROUND_PARTIAL}
     amount = raw.get("gehandeltes_volumen_rappen")
-    if isinstance(amount, bool) or not isinstance(amount, int) or amount < 0:
-        return None
-    return {
-        "gehandeltes_volumen_rappen": int(amount),
+    clean = {
+        "status": TURNOVER_BASIS_NOT_DISCLOSABLE,
+        "basisart": None,
+        "reason_code": REASON_TURNOVER_NOT_VALUED,
+        "grund": str(raw.get("grund") or "") or TURNOVER_GROUND_NOT_VALUED,
+        "gehandeltes_volumen_rappen": None,
         "quelle": str(raw.get("quelle") or "") or None,
         "stichtag": str(raw.get("stichtag") or "")[:10] or None,
-        "nicht_bewertet": bool(raw.get("nicht_bewertet")),
+        "inputs_hash": str(raw.get("inputs_hash") or "") or None,
+        "recommendation_run_id": str(raw.get("recommendation_run_id") or "") or None,
+        "nicht_bewertet": True,
     }
+    if status == TURNOVER_BASIS_INITIAL:
+        clean.update(status=TURNOVER_BASIS_INITIAL, basisart=BASISART_INITIAL, reason_code=None, grund=None,
+                     nicht_bewertet=False)
+    elif status in (TURNOVER_BASIS_VALUED, TURNOVER_BASIS_UPPER_BOUND) and not isinstance(amount, bool) \
+            and isinstance(amount, int) and amount >= 0:
+        upper = status == TURNOVER_BASIS_UPPER_BOUND
+        clean.update(status=status, basisart=BASISART_UPPER_BOUND if upper else BASISART_VALUED,
+                     reason_code=None, grund=TURNOVER_GROUND_NOT_RECORDED if upper else None,
+                     gehandeltes_volumen_rappen=int(amount), nicht_bewertet=upper)
+        if upper:
+            depot = raw.get("depotwert_rappen")
+            clean["depotwert_rappen"] = int(depot) if isinstance(depot, int) and not isinstance(depot, bool) \
+                else None
+    return clean
+
+
+def transaction_costs_disclosable(payload: Mapping[str, Any] | None) -> bool:
+    """H-310b A1: weist dieser Kostenausweis die Transaktionskosten aus? Nein
+    nur bei ``nicht_ausweisbar`` (Finalisierung gesperrt)."""
+    basis = (payload or {}).get("transaction_cost_basis") if isinstance(payload, Mapping) else None
+    return not (isinstance(basis, Mapping) and basis.get("status") == TURNOVER_BASIS_NOT_DISCLOSABLE)
 
 
 def build_cost_disclosure(
@@ -334,13 +414,16 @@ def build_cost_disclosure(
     mandate: Any,
     *,
     target_allocation_id: Any = _CURRENT_TA_UNSET,
-    turnover_basis: Mapping[str, Any] | None = None,
+    turnover_basis: Any = _TURNOVER_UNSET,
 ) -> dict[str, Any]:
     """Build a stable ex-ante cost payload for one mandate.
 
     H-306 AUD-DC-05: ``turnover_basis`` = Umschlagsbasis eines Aufrufers mit
     Bestandsbewertung (Depotcheck ``umschlagsbasis``). Ein eingefrorener
     Nachweis (finaler Lauf) bleibt unveraendert -- er traegt seine eigene Basis.
+    H-310b A1: ohne uebergebene Basis bewertet der Depotcheck das Depot fuer
+    den Lauf dieses Ausweises (``register_turnover_valuer``); dieselbe Zahl
+    wie Depotcheck und Beratungsbericht.
 
     COST-RUN-RESOLVER-001: der Quelllauf ist der Lauf der AKTUELLEN
     TargetAllocation (``resolve_current_recommendation_run``: Final, sonst
@@ -438,6 +521,8 @@ def build_cost_disclosure(
             source_run_status=_opt_str(getattr(best_run, "result_status", None)),
         )
 
+    if turnover_basis is _TURNOVER_UNSET:
+        turnover_basis = _valued_turnover_basis(db, mandate, best_run)
     live = build_cost_disclosure_for_run(db, mandate, best_run, currency=currency,
                                          turnover_basis=turnover_basis)
     if not live.get("data_pending"):
@@ -754,8 +839,9 @@ def calculate_cost_disclosure(
     # BEWERTET hat (Depotcheck: Stueck x Kurs x FX plus Titel ausserhalb der
     # Empfehlung). Dieses Modul bewertet keinen Bestand -- frueher las es nur
     # den gespeicherten Holding-Marktwert und behauptete damit eine
-    # Bestandsbasis, die Stueck x Kurs und Fremdtitel ignorierte. Ohne
-    # uebergebene Basis wird ehrlich auf den Zielbetraegen geschaetzt.
+    # Bestandsbasis, die Stueck x Kurs und Fremdtitel ignorierte. H-310b A1:
+    # ohne bewertete Basis keine Zahl (``nicht_ausweisbar``), nie die
+    # Zielbetraege als Ersatz.
     basis = _clean_turnover_basis(turnover_basis)
     advisory_wealth = max(0, _safe_int(advisory_wealth_rappen))
     # FIDLEG: ist das echte Beratungsvermögen nicht erfasst, wird als Näherung das
@@ -886,9 +972,8 @@ def calculate_cost_disclosure(
     transaction_rate = _require_rate_bps(
         transaction_cost_bps, location="transaction_cost_bps"
     )
-    if basis is not None:
-        transaction_cost_basis = {
-            "status": TURNOVER_BASIS_VALUED, "reason_code": None, **basis}
+    transaction_cost_basis = dict(basis)
+    if basis["status"] == TURNOVER_BASIS_VALUED:
         traded_amount = basis["gehandeltes_volumen_rappen"]
         stand = f", Stand {basis['stichtag']}" if basis.get("stichtag") else ""
         if transaction_rate > 0 and traded_amount > 0:
@@ -908,22 +993,37 @@ def calculate_cost_disclosure(
                 f"Volumen (Käufe und Verkäufe gegenüber dem bewerteten Depot{stand}); "
                 "tatsächliche Spreads, Courtagen und Börsenabgaben können abweichen."
             )
-            if basis["nicht_bewertet"]:
-                warnings.append(
-                    "Nicht jeder Titel des Depots ist bewertet; das gehandelte Volumen "
-                    "ist konservativ mindestens das ganze Zielvolumen."
-                )
         elif transaction_rate > 0:
             warnings.append(
                 "Keine Transaktionskosten ausgewiesen: der bewertete Bestand entspricht "
                 "bereits der Empfehlung (kein Umschlag)."
             )
-    else:
-        transaction_cost_basis = {
-            "status": TURNOVER_BASIS_TARGETS, "reason_code": REASON_TURNOVER_NOT_VALUED,
-            "gehandeltes_volumen_rappen": None, "quelle": None, "stichtag": None,
-            "nicht_bewertet": True,
-        }
+    elif basis["status"] == TURNOVER_BASIS_UPPER_BOUND:
+        # Koordinator 24.12. (Variante b): Depotwert bekannt, Bestand nicht
+        # erfasst -- Obergrenze (ganzes Depot verkaufen + alle Zielbetraege
+        # kaufen). Nie zu tief; ueberall gleich benannt.
+        traded_amount = basis["gehandeltes_volumen_rappen"]
+        stand = f", Stand {basis['stichtag']}" if basis.get("stichtag") else ""
+        if transaction_rate > 0 and traded_amount > 0:
+            items.append(_rate_item(
+                key="initial_transaction_costs",
+                label="Transaktionskosten Umsetzung (Obergrenze)",
+                category="Erwerbs-/Transaktionskosten",
+                frequency="einmalig",
+                rate_bps=transaction_rate,
+                basis_rappen=traded_amount,
+                basis_label=f"{TURNOVER_UPPER_BOUND_TEXT} (Verkauf des Depots + Käufe der Zielbeträge{stand})",
+                source="Konservative Ex-ante-Annahme",
+                is_estimate=True,
+            ))
+            warnings.append(
+                f"Transaktionskosten: {TURNOVER_UPPER_BOUND_TEXT}. Mit erfasstem Depotbestand "
+                "sinkt der Betrag auf den tatsächlichen Umschlag."
+            )
+    elif basis["status"] == TURNOVER_BASIS_INITIAL:
+        # H-310b A1: kein bestehender Bestand (bestaetigt) -- die Kaeufe SIND die
+        # Zielbetraege; nur hier heisst die Zeile «Erstumsetzung».
+        transaction_cost_basis["gehandeltes_volumen_rappen"] = invested_amount
         if invested_amount > 0 and transaction_rate > 0:
             items.append(_rate_item(
                 key="initial_transaction_costs",
@@ -932,11 +1032,19 @@ def calculate_cost_disclosure(
                 frequency="einmalig",
                 rate_bps=transaction_rate,
                 basis_rappen=invested_amount,
-                basis_label="Empfohlenes Produktvolumen (Zielbeträge, Bestand nicht bewertet)",
+                basis_label="Empfohlenes Produktvolumen (kein bestehender Bestand, Käufe = Zielbeträge)",
                 source="Konservative Ex-ante-Annahme",
                 is_estimate=True,
             ))
-            warnings.append(TURNOVER_NOT_VALUED_TEXT)
+            warnings.append(
+                "Transaktionskosten sind eine Ex-ante-Schätzung auf die Käufe der Erstumsetzung; "
+                "tatsächliche Spreads, Courtagen und Börsenabgaben können abweichen."
+            )
+    elif transaction_rate > 0:
+        # H-310b A1: ohne vollstaendig bewertetes Depot KEINE Zahl (jede
+        # Ersatzzahl waere eine Untergrenze); typisiert, Finalisierung gesperrt.
+        ground = _TURNOVER_GROUND_TEXT.get(basis.get("grund") or "", "")
+        warnings.append(f"{TURNOVER_NOT_VALUED_TEXT} {ground}".strip())
 
     # 2026-07-27 (Retrozessions-Feature): FIDLEG Art. 25/26 + BGE 132 III 460
     # verlangen Offenlegung von Vergütungen Dritter UNABHAENGIG davon, ob sie
@@ -1399,7 +1507,9 @@ def cost_disclosure_content_hash(payload: Mapping[str, Any]) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def freeze_cost_disclosure_for_run(db: Session, mandate: Any, run: Any) -> str | None:
+def freeze_cost_disclosure_for_run(
+    db: Session, mandate: Any, run: Any, *, confirm_no_existing_holdings: bool = False,
+) -> str | None:
     """Den Kostenausweis dieses Laufs berechnen und als Nachweis einfrieren.
 
     Rueckgabe ist der JSON-String fuer
@@ -1417,9 +1527,20 @@ def freeze_cost_disclosure_for_run(db: Session, mandate: Any, run: Any) -> str |
     Finalisierung laeuft weiter. Ein fehlender Snapshot ist ein offengelegter
     Zustand (`evidence_frozen=False`) -- die Finalisierung daran scheitern zu
     lassen waere eine Blockade, die dieser Befund nicht verlangt.
+
+    H-310b A1: die Transaktionskosten stehen auf DERSELBEN Bewertung wie der
+    Depotcheck (``_valued_turnover_basis``); ist kein bestehender Bestand
+    erfasst und kein Wertschriftendepot im Beratungsvermoegen (Neugeld), sind
+    es die Kaeufe der Erstumsetzung. Ohne bewertete Basis traegt der
+    Nachweis ``nicht_ausweisbar`` -- die Finalisierung sperrt dann
+    (``transaction_costs_disclosable``).
     """
     try:
-        payload = build_cost_disclosure_for_run(db, mandate, run)
+        # Neugeld (kein Depot erfasst) liefert der Bewerter selbst als
+        # Erstumsetzung; ``confirm_no_existing_holdings`` aendert daran nichts
+        # (mit erfasstem Depot ohne Bestand ist die Bestaetigung unzulaessig).
+        basis = _valued_turnover_basis(db, mandate, run)
+        payload = build_cost_disclosure_for_run(db, mandate, run, turnover_basis=basis)
     except Exception:  # noqa: BLE001 -- siehe Docstring: fail-soft
         return None
     if payload.get("data_pending"):

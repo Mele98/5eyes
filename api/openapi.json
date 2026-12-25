@@ -14605,6 +14605,17 @@
             "title": "Delta Weight Bps",
             "type": "integer"
           },
+          "fixed_reserve_rappen": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fixed Reserve Rappen"
+          },
           "rebalance_amount_rappen": {
             "title": "Rebalance Amount Rappen",
             "type": "integer"
@@ -18252,6 +18263,17 @@
           "recommendation_run_id": {
             "title": "Recommendation Run Id",
             "type": "string"
+          },
+          "saldo": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Saldo"
           },
           "snapshot_sha256": {
             "title": "Snapshot Sha256",
@@ -32047,8 +32069,32 @@
         "type": "object"
       },
       "TransactionCostBasisResponse": {
-        "description": "H-306 AUD-DC-05: Herkunft der Transaktionskosten-Basis.",
+        "description": "H-306 AUD-DC-05 / H-310b A1: Herkunft der Transaktionskosten-Basis.",
         "properties": {
+          "basisart": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "'valued', 'upper_bound_unrecorded_holdings' oder 'initial_no_depot'; Teil des Inputs-Hash.",
+            "title": "Basisart"
+          },
+          "depotwert_rappen": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Bei 'obergrenze': erfasster Depotwert, der als vollständig verkauft angenommen wird.",
+            "title": "Depotwert Rappen"
+          },
           "gehandeltes_volumen_rappen": {
             "anyOf": [
               {
@@ -32060,9 +32106,33 @@
             ],
             "title": "Gehandeltes Volumen Rappen"
           },
+          "grund": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Grund bei 'nicht_ausweisbar': 'keine_bewertung', 'bestand_nicht_erfasst', 'teilbewertet' oder 'anderer_lauf'.",
+            "title": "Grund"
+          },
+          "inputs_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "SHA-256 über Lauf, Ziel-/Bestandspaare, Depotwert und Stichtag der Bewertung.",
+            "title": "Inputs Hash"
+          },
           "nicht_bewertet": {
             "default": false,
-            "description": "True: mindestens ein Titel ohne Bewertung (konservativ volles Zielvolumen) bzw. kein Bestand bewertet.",
+            "description": "True bei 'nicht_ausweisbar'.",
             "title": "Nicht Bewertet",
             "type": "boolean"
           },
@@ -32075,7 +32145,7 @@
                 "type": "null"
               }
             ],
-            "description": "'depotcheck_bewertung' oder 'depot_snapshot'.",
+            "description": "'depotcheck_bewertung', 'depot_snapshot' oder 'kein_depot_erfasst'.",
             "title": "Quelle"
           },
           "reason_code": {
@@ -32087,11 +32157,22 @@
                 "type": "null"
               }
             ],
-            "description": "'turnover_basis_not_valued', wenn kein bewerteter Bestand übergeben wurde.",
+            "description": "'turnover_basis_not_valued' bei 'nicht_ausweisbar'.",
             "title": "Reason Code"
           },
+          "recommendation_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommendation Run Id"
+          },
           "status": {
-            "description": "'bewerteter_bestand' (Umschlag gegen das bewertete Depot) oder 'zielbetraege_geschaetzt'.",
+            "description": "'bewerteter_bestand' (Umschlag gegen das bewertete Depot), 'obergrenze' (Depotwert bekannt, Bestand nicht erfasst: Summe Zielbeträge + Depotwert), 'erstumsetzung' (Neugeld: kein Bestand und kein Depot erfasst) oder 'nicht_ausweisbar' (weder bewerteter Bestand noch Depotwert: keine Zahl, Finalisierung gesperrt).",
             "title": "Status",
             "type": "string"
           },

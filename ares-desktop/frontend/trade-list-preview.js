@@ -108,6 +108,32 @@ async function confirmNoExistingHoldingsForTradeList(){
   await openTradeList(true);
 }
 
+// H-310b: Saldo der Liste; ausgeglichen nur zusammen mit den Zeilen unter
+// der Anzeigeschwelle (je Position mit Betrag, aus der Server-Antwort).
+function tradeListSaldoNote(saldo){
+  if(!saldo||!saldo.saldo_rappen)return '';
+  var below=(saldo.unter_schwelle||[]).map(function(i){return escapeHtml(i.product_name||'')+' '+escapeHtml(formatRappen(i.rebalance_amount_rappen));}).join(', ');
+  return '<div role="note" id="m-tl-saldo" style="margin-top:8px;font-size:12px;color:var(--n6);line-height:1.5">'
+    +'Saldo der aufgeführten Umschichtungen: '+escapeHtml(formatRappen(saldo.saldo_rappen))+'. '
+    +(below?'Nicht aufgeführt, weil unter der Anzeigeschwelle von '+escapeHtml(formatRappen(saldo.schwelle_rappen))+': '+below+'. ':'')
+    +(saldo.rest_rappen?'Verbleibender Rest: '+escapeHtml(formatRappen(saldo.rest_rappen))+'.':'Zusammen ist die Umschichtung ausgeglichen.')
+    +'</div>';
+}
+
+// Koordinator 24.12. Punkt 7: jede Sicht nennt ihre Basis; die Ueberleitung
+// erklaert die Differenzen mit Zahlen (Werte aus der Server-Antwort).
+function tradeListBasesNote(b){
+  if(!b||b.handelsliste_rappen==null)return '';
+  var f=function(v){return v==null?'nicht belegt':escapeHtml(formatRappen(v));};
+  var lines=['SOLL-Werte dieser Liste: Depot + Festgeld/Konten '+f(b.handelsliste_rappen)
+    +(b.depotwert_rappen!=null?' = Depotwert '+f(b.depotwert_rappen)+((b.handelsliste_rappen-b.depotwert_rappen)===b.konten_festgeld_rappen?' + Festgeld/Konten ':' + übrige Positionen ')+f(b.handelsliste_rappen-b.depotwert_rappen):'')
+    +(b.reserve_rappen!=null?' − Liquiditätsreserve '+f(b.reserve_rappen)+' (bleibt als Liquidität stehen) = Basis der Produkte '+f(b.handelsliste_rappen-b.reserve_rappen):'')+'.'];
+  if(b.depotwert_rappen!=null)lines.push('Live-Rebalancing: Basis Depotwert '+f(b.depotwert_rappen)+'.');
+  if(b.investierbar_rappen!=null)lines.push('Depotcheck: Basis investierbares Vermögen '+f(b.investierbar_rappen)
+    +(b.depotwert_rappen!=null?' (Differenz zum Depotwert '+f(b.depotwert_rappen-b.investierbar_rappen)+')':'')+'.');
+  return '<div role="note" id="m-tl-basen" style="margin-top:8px;font-size:12px;color:var(--n6);line-height:1.5">'+lines.join('<br>')+'</div>';
+}
+
 function renderTradeListPreview(body,preview){
   var trades=Array.isArray(preview&&preview.trades)?preview.trades:[];
   var totalBuy=0,totalSell=0;
@@ -160,7 +186,7 @@ function renderTradeListPreview(body,preview){
     +'<th style="'+thS+'">Anlageklasse</th>'
     +'<th style="'+thS+'">Aktion</th>'
     +'<th style="'+thR+'">IST-Wert</th>'
-    +'<th style="'+thR+'">SOLL-Wert</th>'
+    +'<th style="'+thR+'">SOLL-Wert (Basis Depot + Festgeld − Reserve)</th>'
     +'<th style="'+thR+'">Delta</th>'
     +'<th style="'+thR+'">Soll-%</th>'
     +'</tr></thead>'
@@ -169,6 +195,8 @@ function renderTradeListPreview(body,preview){
     +(hasExternal?'<div role="note" style="margin-top:8px;font-size:12px;color:var(--n6);line-height:1.5">'
       +'Titel ausserhalb der Empfehlung: «Verkauf prüfen» ist ein Vorschlag. Verkaufen oder halten entscheidet der Kunde; '
       +'es wird nichts automatisch verkauft. Ihr Wert zählt zum erfassten Depot (IST), ihr SOLL ist 0.</div>':'')
+    +tradeListSaldoNote(preview&&preview.saldo)
+    +tradeListBasesNote(preview&&preview.saldo&&preview.saldo.basen)
     +'<div style="margin-top:8px">'+tradeListGuideButton('Titel ausserhalb der Empfehlung bearbeiten','openExternalHoldingsEditor()')+'</div>'
     +'<div id="m-tl-handoff"></div>';
 }
