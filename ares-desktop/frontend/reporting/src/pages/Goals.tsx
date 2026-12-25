@@ -5,12 +5,12 @@
  * mit Goal-Markern (Sprint U-12, Roadmap-Punkt 12) und Goals-Tabelle
  * mit Status-Pills.
  */
+import { useReportCurrency } from '@/lib/reportCurrency';
 import { useMemo, useState } from 'react';
 
 import type {
   GoalBasedInvestingData,
   GoalEntry,
-  GoalStatus,
   ProjectionGateData,
 } from '@/api/types';
 import { AmpelPill } from '@/components/AmpelPill';
@@ -71,21 +71,41 @@ export function Goals({ data, projectionGate, mandateId }: GoalsProps) {
       subtitle="Erfolgswahrscheinlichkeit je Ziel (nach Priorität) und Plan-Solvenz aller Ziele gemeinsam."
     >
       {mandateId ? <GoalAnalysisIntegrityForAdvisor mandateId={mandateId} /> : null}
-      <AchievementScoreKpi
-        scoreBps={projectionsHidden ? null : data.goal_achievement_score_bps}
-        hiddenHint={
-          projectionsHidden
-            ? projectionGate?.hinweis || 'Projektionen ausgeblendet.'
-            : null
-        }
-      />
-      <PlanSolvencyKpi plan={data.plan_solvency ?? null} />
+      {/* R-00d (CIO 24.12.): beide Kopfkennzahlen gleich prominent nebeneinander. */}
+      <div className="grid gap-4 md:grid-cols-2" data-testid="goal-headline-kpis">
+        <AchievementScoreKpi
+          scoreBps={projectionsHidden ? null : data.goal_achievement_score_bps}
+          hiddenHint={
+            projectionsHidden
+              ? projectionGate?.hinweis || 'Projektionen ausgeblendet.'
+              : null
+          }
+        />
+        <PlanSolvencyKpi plan={data.plan_solvency ?? null} />
+      </div>
 
       {projectionsHidden ? null : hasRealPaths ? (
         <MonteCarloPathsChart paths={mc!} goals={goals} projectionsHidden={projectionsHidden} />
       ) : (
         <McPathsHint data={data} />
       )}
+      {/* A-9 (H-283): Steuerbasis von Fächer und Zielerreichung, Text vom Server. */}
+      {!projectionsHidden && mc?.tax_disclosure ? (
+        <p data-testid="goals-tax-disclosure" className="mt-2 text-caption text-ink-muted">
+          <span className="font-semibold text-ink">Steuerbasis:</span> {mc.tax_disclosure}
+        </p>
+      ) : null}
+      {/* R-00c (H-307 Q2): Kostenbasis von Fächer und Zielerreichung, Text vom Server. */}
+      {!projectionsHidden && mc?.cost_disclosure ? (
+        <p
+          data-testid="goals-cost-disclosure"
+          data-cost-basis-status={mc.cost_basis_status ?? ''}
+          data-reason-code={mc.cost_basis_reason_code ?? ''}
+          className="mt-2 text-caption text-ink-muted"
+        >
+          {mc.cost_disclosure}
+        </p>
+      ) : null}
 
       {goals.length === 0 ? (
         <p className="mt-section italic text-caption text-ink-subtle">
@@ -102,6 +122,9 @@ export function Goals({ data, projectionGate, mandateId }: GoalsProps) {
                 <SortableTh column="target" sortConfig={sortConfig} onSort={handleSort} align="right">Zielwert</SortableTh>
                 <SortableTh column="status" sortConfig={sortConfig} onSort={handleSort}>Status</SortableTh>
                 <SortableTh column="probability" sortConfig={sortConfig} onSort={handleSort} align="right" title={SUCCESS_PROBABILITY_TOOLTIP}>Erfolgs-Wkt.</SortableTh>
+                <th className="pb-3 pl-4 text-right font-medium uppercase tracking-widest text-micro text-ink-subtle">
+                  {SHORTFALL_LABEL}
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -117,6 +140,12 @@ export function Goals({ data, projectionGate, mandateId }: GoalsProps) {
             Ein Ziel gilt als erreicht, wenn es nach allen höher priorisierten
             Zielen vollständig finanziert ist.
           </p>
+          {data.shortfall_note ? (
+            <p className="mt-2 text-caption text-ink-muted" data-testid="goals-shortfall-note">
+              {data.shortfall_note}
+            </p>
+          ) : null}
+          <GoalEvaluationNotes goals={goals} />
           {data.target_allocation_stale ? null : <FailureCauses goals={goals} />}
         </section>
       )}
@@ -128,6 +157,24 @@ export function Goals({ data, projectionGate, mandateId }: GoalsProps) {
 // Monolithen (ares.html, GOAL_SUCCESS_PROBABILITY_TOOLTIP).
 const SUCCESS_PROBABILITY_TOOLTIP =
   'Anteil der simulierten Verläufe, in denen das Ziel vollständig erreicht wird';
+
+// R-00d (H-307 Q4): Etikett wie core/goal_metric_contract.GOAL_SHORTFALL_LABEL.
+// R-00d (CIO 24.12.): Kopfkennzahlen wie core/goal_metric_contract (alle Kanaele gleich).
+const WEIGHTED_SUCCESS_LABEL = 'Erfolgswahrscheinlichkeit je Ziel (gewichtet)';
+const WEIGHTED_SUCCESS_NOTE =
+  'Nach Zielgewicht gemittelte Erfolgswahrscheinlichkeit der einzelnen Ziele; kein Mass für den Erfolg des ganzen Plans.';
+const PLAN_SOLVENCY_LABEL = 'Plan-Solvenz (alle Ziele gemeinsam)';
+const PLAN_SOLVENCY_NOTE = 'Anteil der simulierten Verläufe, in denen alle Ziele gemeinsam finanziert sind.';
+const SHORTFALL_LABEL = 'Fehlbetrag im ungünstigen Szenario (P25)';
+
+/** Gespeicherter Fehlbetrag: nicht bewertet nie 0, ohne Snapshot «nicht verfügbar». */
+function shortfallText(entry: GoalEntry['goal_shortfall']): string {
+  if (!entry) return 'nicht verfügbar';
+  if (entry.evaluation_status !== 'evaluated' || entry.shortfall_p25_rappen == null || !entry.currency) {
+    return 'nicht bewertet';
+  }
+  return formatChfRappen(entry.shortfall_p25_rappen, { currency: entry.currency });
+}
 
 // ---------------------------------------------------------------------------
 // Sprint U-48: SortableTh — klickbarer Header mit Sort-Indicator
@@ -198,14 +245,12 @@ function AchievementScoreKpi({
   const display = formatBpsAsPct(scoreBps, { decimals: 0 });
   return (
     <section className="border-l-4 border-accent bg-canvas-subtle px-6 py-5">
-      <p className="text-micro uppercase tracking-widest text-ink-subtle">
-        Erfolgswahrscheinlichkeit gesamt (gewichtet)
-      </p>
+      <p className="text-micro uppercase tracking-widest text-ink-subtle">{WEIGHTED_SUCCESS_LABEL}</p>
       <p className="mt-2 font-serif text-display text-ink" data-testid="achievement-score-value">
         {display}
       </p>
       <p className="mt-1 text-caption text-ink-muted" data-testid="achievement-score-note">
-        {hiddenHint ?? 'Nach Zielgewicht gemittelte Erfolgswahrscheinlichkeit aller Ziele.'}
+        {hiddenHint ?? WEIGHTED_SUCCESS_NOTE}
       </p>
     </section>
   );
@@ -213,29 +258,29 @@ function AchievementScoreKpi({
 
 /**
  * GOAL-ACHIEVABILITY-ATTRIBUTION-001: der gemeinsame Planwert erscheint genau
- * einmal und klar beschriftet — nie als Zielzeile.
+ * einmal und klar beschriftet — nie als Zielzeile. R-00d: gleich gross wie
+ * die gewichtete Erfolgswahrscheinlichkeit, daneben.
  */
 function PlanSolvencyKpi({ plan }: { plan: GoalBasedInvestingData['plan_solvency'] }) {
   if (!plan) return null;
   return (
     <section
-      className="mt-4 border-l-4 border-rule bg-canvas-subtle px-6 py-4"
+      className="border-l-4 border-accent bg-canvas-subtle px-6 py-5"
       data-testid="plan-solvency-kpi"
     >
       <p className="text-micro uppercase tracking-widest text-ink-subtle">
-        {plan.label || 'Plan-Solvenz (alle Ziele gemeinsam)'}
+        {plan.label || PLAN_SOLVENCY_LABEL}
       </p>
-      <p className="mt-1 font-serif text-h2 text-ink">
+      <p className="mt-2 font-serif text-display text-ink" data-testid="plan-solvency-value">
         {formatBpsAsPct(plan.probability_bps, { decimals: 0 })}
       </p>
-      <p className="mt-1 text-caption text-ink-muted">
-        Anteil der simulierten Verläufe, in denen alle Ziele gemeinsam finanziert sind.
-      </p>
+      <p className="mt-1 text-caption text-ink-muted">{PLAN_SOLVENCY_NOTE}</p>
     </section>
   );
 }
 
 function GoalRow({ g }: { g: GoalEntry }) {
+  const currency = useReportCurrency(); // N-894-10
   const legacy = g.evaluation_scope === 'legacy_aggregate_unknown';
   return (
     <tr className="border-b border-rule last:border-b-0">
@@ -246,42 +291,46 @@ function GoalRow({ g }: { g: GoalEntry }) {
       <td className="py-4 pr-4 text-right align-top font-mono text-ink">
         {/* PB-03: Renditeziel/Maximierung haben keinen Rappen-Zielwert (Backend 0)
             → "CHF 0" wäre irreführend; dann "—". */}
-        {g.target_amount_rappen ? formatChfRappen(g.target_amount_rappen) : '—'}
+        {g.target_amount_rappen ? formatChfRappen(g.target_amount_rappen, { currency }) : '—'}
+        {/* H-311 WM-17: Wertbasis wie gerechnet (nominal/real). */}
+        {g.target_amount_rappen && g.target_value_mode === 'real' ? ' real' : ''}
       </td>
       <td className="py-4 pr-4 align-top">
         {legacy ? (
           // Altbewertung: gemeinsamer Planwert, keine Ampel.
           <AmpelPill status="nicht_beurteilbar" label="Altbewertung" />
         ) : (
-          <GoalStatusPill status={g.status} />
+          <GoalStatusPill goal={g} />
         )}
       </td>
       <td className="py-4 text-right align-top font-mono text-ink">
-        {formatBpsAsPct(g.probability_bps)}
+        {/* H301-02: ausserhalb Horizont = nicht bewertet, nie 0 %. */}
+        {/* H-311 WM-19: ganze Prozent (Simulationsgenauigkeit), nur Anzeige. */}
+        {g.outside_simulation_horizon ? 'nicht bewertet' : formatBpsAsPct(g.probability_bps, { decimals: 0 })}
+      </td>
+      <td className="py-4 pl-4 text-right align-top font-mono text-ink" data-testid="goal-shortfall">
+        {shortfallText(g.goal_shortfall)}
       </td>
     </tr>
   );
 }
 
-const GOAL_STATUS_LABEL: Record<GoalStatus | string, string> = {
-  erreichbar: 'Erreichbar',
-  knapp: 'Knapp',
-  nicht_erreichbar: 'Schwierig',
-  data_pending: 'Daten ausstehend',
-  '': 'Daten ausstehend',
+/**
+ * P5c / N-930-01 (CTO 2026-11-21): Wort und Ton kommen nur aus dem M-3-Status
+ * des Servers (core/goal_metric_contract.GOAL_STATUS_DISPLAY); ohne ihn
+ * "nicht bewertbar" (fail-closed). Hier steht keine eigene Statustabelle.
+ */
+const TONE_TO_AMPEL: Record<string, 'gruen' | 'gelb' | 'rot' | 'nicht_beurteilbar'> = {
+  good: 'gruen',
+  warn: 'gelb',
+  bad: 'rot',
+  neutral: 'nicht_beurteilbar',
 };
 
-function GoalStatusPill({ status }: { status: GoalStatus | string }) {
-  // Mapping Goal-Status → Ampel
-  const ampelMap: Record<string, 'gruen' | 'gelb' | 'rot' | 'nicht_beurteilbar'> = {
-    erreichbar: 'gruen',
-    knapp: 'gelb',
-    nicht_erreichbar: 'rot',
-    data_pending: 'nicht_beurteilbar',
-    '': 'nicht_beurteilbar',
-  };
-  const ampel = ampelMap[status] ?? 'nicht_beurteilbar';
-  return <AmpelPill status={ampel} label={GOAL_STATUS_LABEL[status] ?? 'Daten ausstehend'} />;
+function GoalStatusPill({ goal }: { goal: GoalEntry }) {
+  const known = Boolean(goal.status && goal.status_label && goal.status_tone);
+  const ampel = known ? TONE_TO_AMPEL[goal.status_tone ?? ''] ?? 'nicht_beurteilbar' : 'nicht_beurteilbar';
+  return <AmpelPill status={ampel} label={known ? (goal.status_label as string) : 'nicht bewertbar'} />;
 }
 
 /**
@@ -295,6 +344,24 @@ const FAILURE_CAUSE_INTRO =
 const FAILURE_CAUSE_NOTE =
   'Anteile der verfehlten Verläufe nach dem ersten eingetretenen Ereignis; ' +
   'beschreibt den Verlauf, keine Ursache im engeren Sinn.';
+
+/**
+ * A-7 Auflage (Codex H-291, #1050): Hinweis zur Bewertungsbasis je Ziel im
+ * Bericht (nicht nur im Payload), z. B. Ausgabenziel mit Bezug Gesamtvermögen.
+ */
+function GoalEvaluationNotes({ goals }: { goals: GoalEntry[] }) {
+  const rows = goals.filter((g) => typeof g.evaluation_note === 'string' && g.evaluation_note.trim());
+  if (rows.length === 0) return null;
+  return (
+    <ul className="mt-3 space-y-1 text-caption text-ink-muted" data-testid="goal-evaluation-notes">
+      {rows.map((g) => (
+        <li key={g.goal_id || g.label} data-testid={`goal-evaluation-note-${g.goal_id}`}>
+          <span className="font-semibold text-ink">{g.label || 'Ziel'}:</span> {g.evaluation_note}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 function FailureCauses({ goals }: { goals: GoalEntry[] }) {
   const rows = goals.filter(

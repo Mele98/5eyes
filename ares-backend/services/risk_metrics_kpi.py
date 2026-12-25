@@ -165,6 +165,22 @@ def compute_information_ratio_x100(
     return _round_ratio_x100((excess / tracking_error_vol_bps) * 100)
 
 
+# H-311 WM-18: «nicht messbar» mit Grund statt einer 0, die wie ein Wert
+# aussieht. Die Einzelfunktionen oben behalten ihre 0-Sentinel (reine
+# Rechenhelfer); der konsolidierte Block, der in die Kennzahlen geht, liefert
+# None und nennt den Grund.
+REASON_NO_VOLATILITY = (
+    "Keine Volatilität: ein Abwärtsrisiko ist nicht messbar."
+)
+REASON_NO_DRAWDOWN = (
+    "Kein Maximalverlust bestimmbar: die Calmar-Ratio ist nicht messbar."
+)
+REASON_NO_BENCHMARK = (
+    "Kein Benchmark und kein Tracking Error vorhanden: die Information Ratio "
+    "ist nicht messbar."
+)
+
+
 def compute_extended_risk_metrics(
     *,
     return_bps: int,
@@ -174,24 +190,51 @@ def compute_extended_risk_metrics(
     benchmark_return_bps: int | None = None,
     tracking_error_vol_bps: int | None = None,
     horizon_years: int = 10,
-) -> dict[str, int]:
+) -> dict[str, object]:
     """Konsolidierte Berechnung der 3 erweiterten KPIs in einem Aufruf.
 
-    Verwendet sinnvolle Defaults:
-      - max_drawdown nicht gegeben -> Brownian-Bound-Schaetzung
-      - benchmark nicht gegeben -> risk_free (= degenerierter IR ~ Sharpe)
-      - tracking_error nicht gegeben -> vol_bps (= degenerierter IR)
+    - Sortino: Normalverteilungs-Approximation (siehe oben); ohne Volatilitaet
+      None.
+    - Calmar: max_drawdown nicht gegeben -> Brownian-Bound-Schaetzung; ohne
+      bestimmbaren Drawdown None.
+    - Information Ratio: nur mit Benchmark UND Tracking Error. Frueher fiel
+      sie ohne beides auf risk_free/vol zurueck und war damit die Sharpe-Ratio
+      unter anderem Namen -- jetzt None (H-311 WM-18).
+
+    ``extended_risk_metrics_reasons``: Grund je nicht messbarer Kennzahl.
     """
-    sortino_x100 = compute_sortino_ratio_x100(return_bps, vol_bps, risk_free_bps)
-    calmar_x100 = compute_calmar_ratio_x100(
-        return_bps, expected_max_drawdown_bps,
-        vol_bps=vol_bps, horizon_years=horizon_years,
+    reasons: dict[str, str] = {}
+    sortino_x100: int | None = None
+    if vol_bps > 0:
+        sortino_x100 = compute_sortino_ratio_x100(return_bps, vol_bps, risk_free_bps)
+    else:
+        reasons["sortino_ratio_x100"] = REASON_NO_VOLATILITY
+    calmar_x100: int | None = None
+    dd_known = (
+        expected_max_drawdown_bps > 0 if expected_max_drawdown_bps is not None
+        else (vol_bps or 0) > 0
     )
-    benchmark = benchmark_return_bps if benchmark_return_bps is not None else risk_free_bps
-    te = tracking_error_vol_bps if tracking_error_vol_bps is not None else vol_bps
-    information_x100 = compute_information_ratio_x100(return_bps, benchmark, te)
+    if dd_known:
+        calmar_x100 = compute_calmar_ratio_x100(
+            return_bps, expected_max_drawdown_bps,
+            vol_bps=vol_bps, horizon_years=horizon_years,
+        )
+    else:
+        reasons["calmar_ratio_x100"] = REASON_NO_DRAWDOWN
+    information_x100: int | None = None
+    if (
+        benchmark_return_bps is not None
+        and tracking_error_vol_bps is not None
+        and tracking_error_vol_bps > 0
+    ):
+        information_x100 = compute_information_ratio_x100(
+            return_bps, benchmark_return_bps, tracking_error_vol_bps,
+        )
+    else:
+        reasons["information_ratio_x100"] = REASON_NO_BENCHMARK
     return {
         "sortino_ratio_x100": sortino_x100,
         "calmar_ratio_x100": calmar_x100,
         "information_ratio_x100": information_x100,
+        "extended_risk_metrics_reasons": reasons,
     }

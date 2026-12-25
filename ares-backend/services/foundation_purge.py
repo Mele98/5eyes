@@ -61,6 +61,81 @@ def purge_foundation_example_data(db: Session) -> dict[str, Any]:
         }
 
     deleted: dict[str, int] = {}
+    plan: list[tuple[str, str, list[str]]] = []
+
+    # Recommendation chain and objects that may point at recommendation runs.
+    # Kontrollrunde 2026-09-21 (Foundation-Purge-Audit): portfolio_handoffs
+    # fehlte hier komplett -- PortfolioHandoff hat ZWEI FKs (mandate_id NOT
+    # NULL, recommendation_run_id NULLABLE, siehe models/portfolio_handoff.py).
+    # Mit SQLite-FK-Enforcement (database.py, immer aktiv) liess ein
+    # vorhandener Handoff sowohl DELETE FROM recommendation_runs (via
+    # recommendation_run_id) als auch spaeter DELETE FROM mandates (via
+    # mandate_id) mit IntegrityError scheitern -- der Purge war fuer jedes
+    # Foundation-Mandat, das je die Handoff-Funktion genutzt hat, dauerhaft
+    # unbenutzbar. Muss VOR recommendation_runs geloescht werden (wegen der
+    # recommendation_run_id-FK), nicht nur vor mandates.
+    plan.append(("portfolio_handoffs", "mandate_id", scope.mandate_ids))
+    plan.append(("recommendation_holdings", "recommendation_position_id", scope.position_ids))
+    plan.append(("recommendation_holdings", "run_id", scope.run_ids))
+    plan.append(("advisory_log", "mandate_id", scope.mandate_ids))
+    plan.append(("suitability_checks", "mandate_id", scope.mandate_ids))
+    plan.append(("recommendation_positions", "run_id", scope.run_ids))
+    # ELIG-OVERRIDE-APPEND-ONLY-001: product_eligibility_overrides is
+    # append-only without a hard run FK (like audit_log); the evidence stays.
+    plan.append(("recommendation_runs", "id", scope.run_ids))
+
+    # Mandate-scoped advisory artefacts.
+    plan.append(("strategy_snapshots", "mandate_id", scope.mandate_ids))
+    plan.append(("mandate_baustein_selections", "mandate_id", scope.mandate_ids))
+    plan.append(("mandate_report_notes", "mandate_id", scope.mandate_ids))
+    plan.append(("contract_documents", "mandate_id", scope.mandate_ids))
+    plan.append(("conflict_of_interest_disclosures", "mandate_id", scope.mandate_ids))
+    plan.append(("review_triggers", "mandate_id", scope.mandate_ids))
+
+    # Optimizer/allocation state.
+    plan.append(("optimizer_runs", "id", scope.optimizer_run_ids))
+    plan.append(("target_allocations", "id", scope.target_allocation_ids))
+
+    # Risk profile chain.
+    plan.append(("risk_assessment_answers", "assessment_id", scope.assessment_ids))
+    plan.append(("risk_assessments", "id", scope.assessment_ids))
+
+    # Wealth/goal/planning data. Some tables are mandate-scoped, others only
+    # client-scoped; both filters are intentionally applied where supported.
+    plan.append(("goals", "mandate_id", scope.mandate_ids))
+    plan.append(("planning_assumptions", "mandate_id", scope.mandate_ids))
+    plan.append(("wealth_inflows", "mandate_id", scope.mandate_ids))
+    plan.append(("wealth_inflows", "client_id", scope.client_ids))
+    plan.append(("cashflows", "client_id", scope.client_ids))
+    plan.append(("wealth_positions", "client_id", scope.client_ids))
+    plan.append(("client_knowledge", "client_id", scope.client_ids))
+    plan.append(("client_nationalities", "client_id", scope.client_ids))
+    # K-26: gewoehnliche Kundenstammdaten mit FK auf clients fehlten -- ein
+    # Demo-Kunde mit Sorgfaltsangaben oder Steueransaessigkeit liess den Purge
+    # mit FOREIGN KEY constraint failed (500) scheitern.
+    plan.append(("client_due_diligence", "client_id", scope.client_ids))
+    plan.append(("client_tax_residencies", "client_id", scope.client_ids))
+    plan.append(("client_opt_history", "client_id", scope.client_ids))
+    plan.append(("client_logins", "client_id", scope.client_ids))
+
+    # Parents last.
+    plan.append(("mandates", "id", scope.mandate_ids))
+    plan.append(("clients", "id", scope.client_ids))
+
+    # K-26 (Kaeuferpruefung H-282): VOR der ersten Aenderung pruefen, ob Zeilen
+    # ausserhalb dieser Liste per Fremdschluessel an den zu loeschenden Zeilen
+    # haengen (z.B. unveraenderliche Publikationsentscheide). Vorher scheiterte
+    # der Purge dann mitten im Loeschen mit einem unbehandelten 500.
+    blockers = _blocking_dependents(db, plan)
+    if blockers:
+        listing = ", ".join(f"{table}: {count}" for table, count in sorted(blockers.items()))
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Der Demo-Systemfall kann nicht gelöscht werden: Es bestehen abhängige "
+                f"Nachweise, die nicht gelöscht werden ({listing}). Es wurde nichts verändert."
+            ),
+        )
 
     # Break optional cycles first: target_allocations <-> optimizer_runs and
     # advisory_log self-links can otherwise block hard deletes with FK checks on.
@@ -81,59 +156,8 @@ def purge_foundation_example_data(db: Session) -> dict[str, Any]:
     _update_null(db, "advisory_log", "supersedes_id", "mandate_id", scope.mandate_ids)
     _update_null(db, "advisory_log", "superseded_by_id", "mandate_id", scope.mandate_ids)
 
-    # Recommendation chain and objects that may point at recommendation runs.
-    # Kontrollrunde 2026-09-21 (Foundation-Purge-Audit): portfolio_handoffs
-    # fehlte hier komplett -- PortfolioHandoff hat ZWEI FKs (mandate_id NOT
-    # NULL, recommendation_run_id NULLABLE, siehe models/portfolio_handoff.py).
-    # Mit SQLite-FK-Enforcement (database.py, immer aktiv) liess ein
-    # vorhandener Handoff sowohl DELETE FROM recommendation_runs (via
-    # recommendation_run_id) als auch spaeter DELETE FROM mandates (via
-    # mandate_id) mit IntegrityError scheitern -- der Purge war fuer jedes
-    # Foundation-Mandat, das je die Handoff-Funktion genutzt hat, dauerhaft
-    # unbenutzbar. Muss VOR recommendation_runs geloescht werden (wegen der
-    # recommendation_run_id-FK), nicht nur vor mandates.
-    _delete_in(deleted, db, "portfolio_handoffs", "mandate_id", scope.mandate_ids)
-    _delete_in(deleted, db, "recommendation_holdings", "recommendation_position_id", scope.position_ids)
-    _delete_in(deleted, db, "recommendation_holdings", "run_id", scope.run_ids)
-    _delete_in(deleted, db, "advisory_log", "mandate_id", scope.mandate_ids)
-    _delete_in(deleted, db, "suitability_checks", "mandate_id", scope.mandate_ids)
-    _delete_in(deleted, db, "recommendation_positions", "run_id", scope.run_ids)
-    # ELIG-OVERRIDE-APPEND-ONLY-001: product_eligibility_overrides is
-    # append-only without a hard run FK (like audit_log); the evidence stays.
-    _delete_in(deleted, db, "recommendation_runs", "id", scope.run_ids)
-
-    # Mandate-scoped advisory artefacts.
-    _delete_in(deleted, db, "strategy_snapshots", "mandate_id", scope.mandate_ids)
-    _delete_in(deleted, db, "mandate_baustein_selections", "mandate_id", scope.mandate_ids)
-    _delete_in(deleted, db, "mandate_report_notes", "mandate_id", scope.mandate_ids)
-    _delete_in(deleted, db, "contract_documents", "mandate_id", scope.mandate_ids)
-    _delete_in(deleted, db, "conflict_of_interest_disclosures", "mandate_id", scope.mandate_ids)
-    _delete_in(deleted, db, "review_triggers", "mandate_id", scope.mandate_ids)
-
-    # Optimizer/allocation state.
-    _delete_in(deleted, db, "optimizer_runs", "id", scope.optimizer_run_ids)
-    _delete_in(deleted, db, "target_allocations", "id", scope.target_allocation_ids)
-
-    # Risk profile chain.
-    _delete_in(deleted, db, "risk_assessment_answers", "assessment_id", scope.assessment_ids)
-    _delete_in(deleted, db, "risk_assessments", "id", scope.assessment_ids)
-
-    # Wealth/goal/planning data. Some tables are mandate-scoped, others only
-    # client-scoped; both filters are intentionally applied where supported.
-    _delete_in(deleted, db, "goals", "mandate_id", scope.mandate_ids)
-    _delete_in(deleted, db, "planning_assumptions", "mandate_id", scope.mandate_ids)
-    _delete_in(deleted, db, "wealth_inflows", "mandate_id", scope.mandate_ids)
-    _delete_in(deleted, db, "wealth_inflows", "client_id", scope.client_ids)
-    _delete_in(deleted, db, "cashflows", "client_id", scope.client_ids)
-    _delete_in(deleted, db, "wealth_positions", "client_id", scope.client_ids)
-    _delete_in(deleted, db, "client_knowledge", "client_id", scope.client_ids)
-    _delete_in(deleted, db, "client_nationalities", "client_id", scope.client_ids)
-    _delete_in(deleted, db, "client_opt_history", "client_id", scope.client_ids)
-    _delete_in(deleted, db, "client_logins", "client_id", scope.client_ids)
-
-    # Parents last.
-    _delete_in(deleted, db, "mandates", "id", scope.mandate_ids)
-    _delete_in(deleted, db, "clients", "id", scope.client_ids)
+    for table, column, values in plan:
+        _delete_in(deleted, db, table, column, values)
     db.flush()
 
     return {
@@ -281,6 +305,40 @@ def _select_ids_by_in(db: Session, table: str, id_column: str, filter_column: st
         f"WHERE {_quote_ident(filter_column)} IN ({clause})"
     )
     return [str(row[0]) for row in db.execute(text(sql), params).all() if row[0]]
+
+
+def _blocking_dependents(db: Session, plan: list[tuple[str, str, list[str]]]) -> dict[str, int]:
+    """Zeilen in Tabellen AUSSERHALB des Loeschplans, die per Fremdschluessel
+    auf eine zu loeschende Zeile zeigen -> {Tabelle: Anzahl}. Liest die
+    Fremdschluessel aus der Datenbank selbst (nicht aus einer gepflegten
+    Liste), damit eine neu hinzugekommene Tabelle nicht wieder als 500 endet."""
+    doomed: dict[str, list[str]] = {}
+    for table, column, values in plan:
+        ids = _select_ids_by_in(db, table, "id", column, values)
+        if ids:
+            doomed[table] = _merge_unique(doomed.get(table, []), ids)
+    planned = {table for table, _column, _values in plan}
+    inspector = sa_inspect(db.get_bind())
+    blockers: dict[str, int] = {}
+    for child in inspector.get_table_names():
+        if child in planned:
+            continue
+        for fk in inspector.get_foreign_keys(child):
+            parent_ids = doomed.get(fk.get("referred_table") or "")
+            columns = fk.get("constrained_columns") or []
+            if not parent_ids or len(columns) != 1 or (fk.get("referred_columns") or []) != ["id"]:
+                continue
+            clause, params = _in_params(columns[0], parent_ids)
+            count = db.execute(
+                text(
+                    f"SELECT COUNT(*) FROM {_quote_ident(child)} "
+                    f"WHERE {_quote_ident(columns[0])} IN ({clause})"
+                ),
+                params,
+            ).scalar()
+            if count:
+                blockers[child] = blockers.get(child, 0) + int(count)
+    return blockers
 
 
 def _delete_in(
