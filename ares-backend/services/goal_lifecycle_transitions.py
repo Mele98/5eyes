@@ -178,6 +178,7 @@ def invalidate_goal_achievability_evidence(db: Session, mandate_id: str) -> int:
             or_(
                 TargetAllocation.goal_achievability_json.isnot(None),
                 TargetAllocation.shadow_optimization_json.isnot(None),
+                TargetAllocation.goal_shortfall_snapshot_json.isnot(None),
             ),
         )
         .update(
@@ -188,6 +189,9 @@ def invalidate_goal_achievability_evidence(db: Session, mandate_id: str) -> int:
                 # alten Zielzustand gerechnet und faellt mit. Die gebundenen
                 # Referenzen bleiben; NULL gilt als ``invalidated``.
                 TargetAllocation.shadow_optimization_json: None,
+                # R-00d (H-307 Q4): der Fehlbetrag je Ziel ist gegen denselben
+                # alten Zielzustand gerechnet und faellt ebenfalls mit.
+                TargetAllocation.goal_shortfall_snapshot_json: None,
             },
             synchronize_session=False,
         )

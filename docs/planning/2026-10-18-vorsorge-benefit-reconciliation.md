@@ -94,8 +94,10 @@ Pro Vorsorge-Position gilt:
 1. Erfasster Betrag `pension_lumpsum_tax_rappen` aus dem Steuerrechner des Kantons. Er hat Vorrang
    und wird höchstens bis zum Bruttobezug abgezogen.
 2. Sonst ein erfasster Satz `pension_lumpsum_tax_bps`.
-3. Sonst der defensive Default `PENSION_LUMPSUM_TAX_DEFAULT_BPS = 1000` (10 %) für 3a,
-   Freizügigkeit und BVG-Kapital. Policen der Säule 3b bzw. Lebensversicherungen bleiben bei 0 %.
+3. Sonst kein Abzug: die Steuer gilt als «nicht berücksichtigt» (Quelle `nicht_beruecksichtigt`,
+   nie «steuerfrei»). Seit H301-01 (Owner-Entscheid 21.12.2026, Ares ist ein Rechner, Steuern sind
+   Kundeneingaben) entfällt der frühere defensive Default von 10 % für 3a, Freizügigkeit und
+   BVG-Kapital; archivierte Ledger-Zeilen mit Quelle `default` bleiben unverändert.
 
 Das Reasoning weist aus, ob der Wert erfasst ist oder ob der Default gilt
 („Kapitalbezugssteuer CHF X (erfasst)" bzw. „(Default 10 %, defensiv)").

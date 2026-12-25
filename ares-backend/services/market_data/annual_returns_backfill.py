@@ -13,6 +13,12 @@ Methodik:
   adjusted_close wenn vorhanden (Total Return inkl. Dividenden), sonst
   close.
 - Annual Return = (price_y / price_{y-1}) - 1, persistiert als bps.
+- H-292 BT-12: Jede Zeile traegt ``return_currency`` und ``return_basis``.
+  Ohne bereinigten Kurs an beiden Jahresenden ist die Rendite eine
+  Kursrendite ohne Dividenden: ``return_basis='PR'`` und Quelle
+  ``backfill:<Symbol>:price_return``. Gemischte Basis (ein Ende bereinigt,
+  das andere nicht) ist kein Renditevergleich und wird abgelehnt. Ohne
+  bekannte Waehrung der Reihe wird nichts geschrieben.
 
 Idempotenz: existierende (year, asset_class) Rows werden überschrieben
 wenn overwrite=True (Default). Bei overwrite=False werden bestehende
@@ -25,16 +31,29 @@ from __future__ import annotations
 
 import logging
 from datetime import date as Date
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
-from typing import Mapping
+from typing import TYPE_CHECKING, Mapping
 from uuid import uuid4
 
 from sqlalchemy.orm import Session
 
 from models.snapshots import AssetClassAnnualReturn
-from services.market_data.aggregator import MarketDataAggregator
 from services.market_data.exceptions import MarketDataError
+from services.market_data.return_provenance import (  # noqa: F401 - Datenschicht-API (Re-Export)
+    DEFAULT_PROXY_CURRENCY,
+    KNOWN_RETURN_CURRENCIES,
+    PRICE_RETURN_SOURCE_SUFFIX,
+    RETURN_BASIS_PR,
+    RETURN_BASIS_TR,
+    RETURN_BASIS_VALUES,
+    is_yield_series_symbol,
+    normalize_basis,
+    normalize_currency,
+)
+
+if TYPE_CHECKING:  # nur Typannotation
+    from services.market_data.aggregator import MarketDataAggregator
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +71,76 @@ DEFAULT_SYMBOL_MAP: dict[str, str] = {
 }
 
 
+# H-292 BT-13 (RETURN-TIME-001): nur abgeschlossene Kalenderjahre, und der
+# Kurs am Jahresende muss in den letzten Handelstagen des Dezembers liegen.
+# Sonst wuerde z. B. die Rendite bis Ende Maerz als Jahresrendite gespeichert.
+YEAR_END_EARLIEST_DECEMBER_DAY = 20
+RETURN_YEAR_INCOMPLETE = "RETURN_YEAR_INCOMPLETE"
+RETURN_YEAR_END_BAR_MISSING = "RETURN_YEAR_END_BAR_MISSING"
+
+
+def utc_today() -> Date:
+    return datetime.now(timezone.utc).date()
+
+
+def is_completed_year(year: int, as_of: Date | None = None) -> bool:
+    """Kalenderjahr abgeschlossen (liegt vor dem laufenden Jahr)?"""
+    return int(year) < (as_of or utc_today()).year
+
+
+def is_year_end_date(value: Date, year: int) -> bool:
+    """Liegt der Kurs in den letzten Handelstagen des Dezembers von ``year``?"""
+    return value.year == year and value >= Date(year, 12, YEAR_END_EARLIEST_DECEMBER_DAY)
+
+
+def incomplete_year_error(year: int, as_of: Date | None = None, **extra) -> dict:
+    return {
+        "year": year,
+        **extra,
+        "code": RETURN_YEAR_INCOMPLETE,
+        "reason": (
+            f"Jahr {year} ist nicht abgeschlossen (Stand {(as_of or utc_today()).isoformat()}); "
+            "es werden nur volle Kalenderjahre gespeichert."
+        ),
+    }
+
+
+def year_end_bar_missing_error(year: int, bar_date: Date, **extra) -> dict:
+    return {
+        "year": year,
+        **extra,
+        "code": RETURN_YEAR_END_BAR_MISSING,
+        "reason": (
+            f"Kein Jahresendkurs {year}: letzter Kurs vom {bar_date.isoformat()} liegt vor dem "
+            f"{YEAR_END_EARLIEST_DECEMBER_DAY}.12.; keine Jahresrendite berechenbar."
+        ),
+    }
+
+
+def _year_end_bars(bars: list, years: list[int]) -> dict[int, object]:
+    """Letzte verfügbare Bar je Jahr (Years ohne Bar fehlen im Output)."""
+    # Sortiere bars by date aufsteigend — yfinance liefert i.d.R. sortiert,
+    # aber defensiv.
+    sorted_bars = sorted(bars, key=lambda b: b.date)
+    wanted = set(years)
+    result: dict[int, object] = {}
+    for bar in sorted_bars:
+        if bar.date.year in wanted:
+            result[bar.date.year] = bar
+    return result
+
+
+def _bar_price(bar) -> tuple[Decimal | None, bool]:
+    """(Preis, bereinigt?) -- adjusted_close (Total Return) bevorzugt."""
+    adjusted = getattr(bar, "adjusted_close", None)
+    if adjusted is not None:
+        return (Decimal(adjusted), True)
+    close = getattr(bar, "close", None)
+    if close is None:
+        return (None, False)
+    return (Decimal(close), False)
+
+
 def _year_end_prices(
     bars: list,
     years: list[int],
@@ -61,23 +150,24 @@ def _year_end_prices(
     Bevorzugt adjusted_close (Total Return inkl. Dividenden) wenn vorhanden,
     sonst close. Years die keine Bar im Datensatz haben fehlen im Output.
     """
-    # Sortiere bars by date aufsteigend — yfinance liefert i.d.R. sortiert,
-    # aber defensiv.
-    sorted_bars = sorted(bars, key=lambda b: b.date)
     result: dict[int, Decimal] = {}
-    for year in years:
-        # Letzte Bar mit date.year == year
-        last_bar = None
-        for bar in sorted_bars:
-            if bar.date.year == year:
-                last_bar = bar
-        if last_bar is None:
-            continue
-        price = last_bar.adjusted_close if last_bar.adjusted_close is not None else last_bar.close
-        if price is None:
-            continue
-        result[year] = Decimal(price)
+    for year, bar in _year_end_bars(bars, years).items():
+        price, _adjusted = _bar_price(bar)
+        if price is not None:
+            result[year] = price
     return result
+
+
+def _series_currency(symbol: str, bars: list) -> str | None:
+    """Waehrung der Proxy-Reihe: bekannte Standard-Proxys, sonst die
+    einheitliche Provider-Angabe der Bars; sonst None (fail-closed)."""
+    known = DEFAULT_PROXY_CURRENCY.get(symbol)
+    if known:
+        return known
+    currencies = {normalize_currency(getattr(bar, "currency", None)) for bar in bars}
+    if len(currencies) == 1:
+        return next(iter(currencies))
+    return None
 
 
 def _compute_annual_return_bps(price_curr: Decimal, price_prev: Decimal) -> int | None:
@@ -99,14 +189,27 @@ def _upsert_annual_return(
     return_bps: int,
     source: str,
     overwrite: bool,
+    return_currency: str | None = None,
+    return_basis: str | None = None,
 ) -> tuple[bool, str]:
     """Schreibt einen Annual-Return-Eintrag. Returns (was_written, action)
     wobei action ∈ {'created', 'updated', 'skipped_exists'}.
+
+    H-292 BT-12: Waehrung und Renditebasis gehoeren zum Wert und werden mit
+    ihm geschrieben (beim Ueberschreiben ersetzt, nie vom Vorwert geerbt).
     """
     now = datetime.utcnow().isoformat()
+    # H-292 BT-10: nur die Top-Level-Zeile (sub_asset_class IS NULL) ist
+    # gemeint. Ohne Filter traf das Update eine Sub-Asset-Zeile derselben
+    # Klasse (z. B. Aktien_CH_Large) und ueberschrieb sie; die Top-Level-Zeile
+    # entstand nie, das Jahr galt als unvollstaendig.
     existing = (
         db.query(AssetClassAnnualReturn)
-        .filter_by(year=year, asset_class=asset_class)
+        .filter(
+            AssetClassAnnualReturn.year == year,
+            AssetClassAnnualReturn.asset_class == asset_class,
+            AssetClassAnnualReturn.sub_asset_class.is_(None),
+        )
         .first()
     )
     if existing:
@@ -114,6 +217,8 @@ def _upsert_annual_return(
             return (False, "skipped_exists")
         existing.return_bps = return_bps
         existing.source = source
+        existing.return_currency = return_currency
+        existing.return_basis = return_basis
         existing.updated_at = now
         return (True, "updated")
     db.add(AssetClassAnnualReturn(
@@ -122,6 +227,8 @@ def _upsert_annual_return(
         asset_class=asset_class,
         return_bps=return_bps,
         source=source,
+        return_currency=return_currency,
+        return_basis=return_basis,
         created_at=now,
         updated_at=now,
     ))
@@ -136,6 +243,7 @@ def backfill_annual_returns(
     to_year: int,
     symbol_map: Mapping[str, str] | None = None,
     overwrite: bool = True,
+    as_of: Date | None = None,
 ) -> dict:
     """Backfillt asset_class_annual_returns für [from_year, to_year].
 
@@ -165,6 +273,15 @@ def backfill_annual_returns(
     processed: list[dict] = []
     errors: list[dict] = []
 
+    # BT-13: angebrochene Jahre nie speichern (typisiert gemeldet).
+    target_years = [y for y in range(from_year, to_year + 1) if is_completed_year(y, as_of)]
+    errors.extend(
+        incomplete_year_error(y, as_of)
+        for y in range(from_year, to_year + 1) if not is_completed_year(y, as_of)
+    )
+    if not target_years:
+        smap = {}
+
     # Wir brauchen einen Anchor-Tag VOR from_year, um den from_year-Return
     # berechnen zu können: nimm letzten Trading-Day von (from_year-1).
     fetch_start = Date(from_year - 1, 12, 1)
@@ -172,6 +289,17 @@ def backfill_annual_returns(
     years_to_fetch = list(range(from_year - 1, to_year + 1))
 
     for asset_class, symbol in smap.items():
+        if is_yield_series_symbol(symbol):
+            # H-292 BT-18: ein Zinssatz ist kein Kurs; das Verhaeltnis zweier
+            # Zinssaetze ist keine Rendite. Zinsreihen nur ueber den
+            # Sub-Asset-Backfill (Zinsabgrenzung).
+            errors.append({
+                "asset_class": asset_class,
+                "symbol": symbol,
+                "code": "YIELD_SERIES_NOT_A_PRICE",
+                "reason": "Zinssatzreihe ist keine Kursreihe; keine Jahresrendite daraus berechnet.",
+            })
+            continue
         try:
             bars = aggregator.get_history(symbol, fetch_start, fetch_end)
         except MarketDataError as exc:
@@ -197,12 +325,26 @@ def backfill_annual_returns(
             })
             continue
 
-        year_end_prices = _year_end_prices(bars, years_to_fetch)
-        source_label = f"backfill:{symbol}"
+        currency = _series_currency(symbol, bars)
+        if currency is None:
+            errors.append({
+                "asset_class": asset_class,
+                "symbol": symbol,
+                "reason": "Währung der Reihe unbekannt oder uneinheitlich; nichts gespeichert.",
+            })
+            continue
+        year_end_bars = _year_end_bars(bars, years_to_fetch)
+        year_end_prices: dict[int, tuple[Decimal, bool]] = {}
+        for bar_year, bar in year_end_bars.items():
+            price, adjusted = _bar_price(bar)
+            if price is not None:
+                year_end_prices[bar_year] = (price, adjusted)
 
-        for year in range(from_year, to_year + 1):
-            price_curr = year_end_prices.get(year)
-            price_prev = year_end_prices.get(year - 1)
+        for year in target_years:
+            point_curr = year_end_prices.get(year)
+            point_prev = year_end_prices.get(year - 1)
+            price_curr = point_curr[0] if point_curr else None
+            price_prev = point_prev[0] if point_prev else None
             if price_curr is None:
                 errors.append({
                     "year": year,
@@ -217,6 +359,24 @@ def backfill_annual_returns(
                     "reason": f"Keine Bar für Jahresende {year-1} (Anchor) verfügbar.",
                 })
                 continue
+            stale = next(
+                (year_end_bars[y].date for y in (year - 1, year)
+                 if not is_year_end_date(year_end_bars[y].date, y)),
+                None,
+            )
+            if stale is not None:
+                errors.append(year_end_bar_missing_error(stale.year, stale, asset_class=asset_class))
+                continue
+            if point_curr[1] != point_prev[1]:
+                errors.append({
+                    "year": year,
+                    "asset_class": asset_class,
+                    "reason": (
+                        f"Uneinheitliche Kursbasis zwischen Jahresende {year-1} und {year} "
+                        "(nur ein Ende mit bereinigtem Kurs); keine Rendite berechenbar."
+                    ),
+                })
+                continue
             return_bps = _compute_annual_return_bps(price_curr, price_prev)
             if return_bps is None:
                 errors.append({
@@ -225,6 +385,14 @@ def backfill_annual_returns(
                     "reason": "Annual-Return-Berechnung lieferte None.",
                 })
                 continue
+            if point_curr[1]:
+                return_basis = RETURN_BASIS_TR
+                source_label = f"backfill:{symbol}"
+            else:
+                # BT-12: ohne bereinigten Kurs ist das eine Kursrendite ohne
+                # Dividenden -- sichtbar gekennzeichnet, nie als Gesamtrendite.
+                return_basis = RETURN_BASIS_PR
+                source_label = f"backfill:{symbol}{PRICE_RETURN_SOURCE_SUFFIX}"
             written, action = _upsert_annual_return(
                 db,
                 year=year,
@@ -232,12 +400,16 @@ def backfill_annual_returns(
                 return_bps=return_bps,
                 source=source_label,
                 overwrite=overwrite,
+                return_currency=currency,
+                return_basis=return_basis,
             )
             processed.append({
                 "year": year,
                 "asset_class": asset_class,
                 "return_bps": return_bps,
                 "source": source_label,
+                "return_currency": currency,
+                "return_basis": return_basis,
                 "action": action,
                 "written": written,
             })
@@ -257,9 +429,9 @@ def backfill_annual_returns(
             "error_count": len(errors),
         },
         "note": (
-            "USD-Total-Return-Approximation. Beratungssicht in CHF ist eine "
-            "Vereinfachung — gemessen an den Default-Indices ohne FX-Hedge. "
-            "Für präzise CHF-Strategie-Bewertung Override-Symbole nutzen oder "
-            "Werte manuell überschreiben."
+            "Renditen in der Währung der Proxy-Reihe (return_currency, "
+            "Standard USD), nicht in die Mandatswährung umgerechnet. "
+            "return_basis: TR = Gesamtrendite, PR = Kursrendite ohne Dividenden "
+            "(Quelle mit ':price_return' gekennzeichnet)."
         ),
     }
