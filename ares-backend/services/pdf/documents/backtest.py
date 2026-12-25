@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from reportlab.lib.units import mm
-from reportlab.platypus import KeepTogether, PageBreak, Paragraph, Spacer
+from reportlab.platypus import Flowable, KeepTogether, PageBreak, Paragraph, Spacer
 
 from core.customer_terms import (
     FEE_BASIS_AGREEMENT,
@@ -158,14 +158,17 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
         return flowables
 
     # Wealth-Index-Chart
-    flowables.append(_section_title(_wealth_title(ctx, data)))
+    # Integration 3d: Titel nie allein am Seitenende; der Chart passt sich
+    # knapp fehlendem Platz an (Hinweisblock + Entwurfszeile), statt mit
+    # halbleerer Seite umzubrechen.
     if data.soll_wealth_path_rappen:
-        flowables.append(make_wealth_chart(
+        flowables.append(_TitledFitChart(_section_title(_wealth_title(ctx, data)), make_wealth_chart(
             data.soll_wealth_path_rappen,
             data.benchmark_wealth_path_rappen if data.benchmark_wealth_path_rappen else None,
             height_mm=72.0, currency=ctx.base_currency, value_basis=data.value_basis,
-        ))
+        ), min_height=WEALTH_CHART_MIN_HEIGHT_MM * mm))
     else:
+        flowables.append(_title_kept_with_next(_wealth_title(ctx, data)))
         flowables.append(_fallback_text("Kein Wealth-Pfad verfügbar."))
     flowables.append(Spacer(1, 3 * mm))
 
@@ -211,6 +214,52 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
     flowables.append(PageBreak())
     flowables.extend(_build_appendix_flowables(ctx, data, styles, advisory_label))
     return flowables
+
+
+#: Integration 3d: kleinste Chart-Hoehe, auf die der Wealth-Chart schrumpfen
+#: darf, bevor er (mit Titel) auf die naechste Seite umbricht.
+WEALTH_CHART_MIN_HEIGHT_MM = 60.0
+
+
+class _TitledFitChart(Flowable):
+    """Abschnittstitel + Zeichnung als eine Einheit (Titel nie allein am
+    Seitenende). Fehlt fuer die volle Chart-Hoehe wenig Platz (Chart bleibt
+    mindestens ``min_height`` hoch), wird der Chart gleichmaessig skaliert
+    (keine Verzerrung); fehlt mehr, volle Hoehe -- dann bricht platypus die
+    Einheit regulaer auf die naechste Seite um."""
+
+    def __init__(self, title, drawing, *, min_height: float):
+        super().__init__()
+        self.title = title
+        self.drawing = drawing
+        self.min_height = float(min_height)
+        self._scale = 1.0
+        self._title_h = 0.0
+
+    def getSpaceBefore(self):
+        return self.title.getSpaceBefore()
+
+    def wrap(self, avail_width, avail_height):
+        _tw, th = self.title.wrap(avail_width, avail_height)
+        gap = self.title.getSpaceAfter()
+        self._title_h = th + gap
+        dw, dh = self.drawing.wrap(avail_width, avail_height)
+        room = avail_height - self._title_h
+        if dh <= room or room < self.min_height:
+            self._scale = 1.0
+        else:
+            self._scale = room / dh
+        self.width = max(avail_width, dw * self._scale)
+        self.height = self._title_h + dh * self._scale
+        return self.width, self.height
+
+    def draw(self):
+        # Titel oben, darunter (Abstand = spaceAfter des Titels) der Chart.
+        self.title.drawOn(self.canv, 0, self.height - self._title_h + self.title.getSpaceAfter())
+        self.canv.saveState()
+        self.canv.scale(self._scale, self._scale)
+        self.drawing.drawOn(self.canv, 0, 0)
+        self.canv.restoreState()
 
 
 def _title_kept_with_next(text: str):
