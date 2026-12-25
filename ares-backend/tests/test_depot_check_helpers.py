@@ -111,6 +111,8 @@ def test_init_result_dict_has_all_top_level_keys():
         # einem aelteren, nicht mehr aktuellen Risikoprofil erstellt wurde.
         "target_allocation_stale",
         "target_allocation_inputs_stale",
+        # H-310 «bfs»: typisierte Ursache der Input-Veraltung (Tafelgrund)
+        "target_allocation_inputs_stale_cause",
         # STALE-ALLOCATION-HIDE-TARGETS-001
         "soll_ausgeblendet",
         "buckets",
