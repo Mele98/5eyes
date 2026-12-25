@@ -28,6 +28,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from tests.monolith_source import read_monolith_bundle  # H3/I-04: inkl. ausgelagerter Teile
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND_DIR))
@@ -51,8 +52,9 @@ _REQUIRED_FUNCTIONS = (
     "setSelectValue",
     "setCheckboxValue",
     "setRadioValue",
+    # H-299: _lifeExpectancyHorizonYears (Browser-Formel Geburtsjahr+83/85)
+    # entfernt; das Lebensende-Jahr kommt aus der Cashflow-Projektion.
     "_lifeExpectancyEndYear",
-    "_lifeExpectancyHorizonYears",
     "collectAllocationPreferencesFromUI",
     "applyAllocationPreferencesToUI",
     # ESG-PREMIUM-CRITERIA-001: von collect/apply aufgerufene Begruendungs-Helfer.
@@ -80,7 +82,7 @@ _OPTIONAL_GLOBALS = ("LEGACY_SIMULATION_HORIZON_KEYS",)
 
 
 def _html() -> str:
-    return HTML_PATH.read_text(encoding="utf-8")
+    return read_monolith_bundle()
 
 
 def _extract_function(src: str, name: str) -> str | None:

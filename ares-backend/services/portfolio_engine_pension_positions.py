@@ -23,9 +23,10 @@ Jetzt, fuer jede aktive EXTERNE Vorsorge-Position ("Anderes Vermoegen"):
    bei Faelligkeit (geometrisch interpoliert).
 3. Bezug: 3a, Freizuegigkeit und Policen werden beim Bezug GENAU EINMAL
    freies Vermoegen (Zufluss im Cashflow-Pfad, nach Kapitalbezugssteuer: pro
-   Position erfasst -- CHF-Betrag vor Satz, aus dem kantonalen Steuerrechner --,
-   sonst defensiv 10 % fuer 3a/FZ/BVG-Kapital, 3b-Policen 0 %; das pauschale
-   Steuermodul des Mandats wird dafuer NICHT verwendet). Davor zaehlen sie nicht als verfuegbar (PENSION-AVAILABILITY-001
+   Position erfasst -- CHF-Betrag vor Satz, aus dem kantonalen Steuerrechner --;
+   ohne Erfassung KEIN Abzug, Quelle "nicht_beruecksichtigt" (H301-01,
+   Owner-Entscheid 2026-12-21); das pauschale Steuermodul des Mandats wird
+   dafuer NICHT verwendet). Davor zaehlen sie nicht als verfuegbar (PENSION-AVAILABILITY-001
    bleibt). BVG: nur Fortschreibung, kein automatischer Bezug (Kapitalbezug
    als verknuepften Vermoegenszufluss erfassen; Rentenmodellierung siehe
    docs/planning/2026-10-18-vorsorge-benefit-reconciliation.md).
@@ -74,7 +75,8 @@ BUCKETS = ("equities", "bonds", "real_estate", "alternatives", "liquidity")
 # ---------------------------------------------------------------------------
 # Versionierte Annahmen (User-Entscheid 2026-10-18). Saetze NOMINAL p.a.
 # ---------------------------------------------------------------------------
-PENSION_PROJECTION_ASSUMPTIONS_VERSION = "vorsorge-projektion-2026-10-18"
+# 2026-12-22 (H301-01): kein Default-Steuerabzug mehr -> neue Version.
+PENSION_PROJECTION_ASSUMPTIONS_VERSION = "vorsorge-projektion-2026-12-22"
 
 PENSION_VEHICLES = ("Konto", "Wertschriften", "Police")
 
@@ -97,14 +99,14 @@ PENSION_DEFAULT_VEHICLE_BY_TYPE: dict[str, str] = {
 
 # Vorsorgearten mit automatischem Kapitalbezug in diesem Modell.
 PENSION_AUTO_PAYOUT_TYPES = frozenset({"saeule 3a", "freizuegigkeit", "saeule 3b", "lebensversicherung"})
-# Vorsorgearten, deren Kapitalbezug der Kapitalleistungssteuer unterliegt
-# (3b-/Lebensversicherungs-Policen: in der Regel steuerfrei -> Default 0).
-PENSION_LUMPSUM_TAXED_TYPES = frozenset({"saeule 3a", "freizuegigkeit", "bvg"})
-# Kapitalbezugssteuer, wenn pro Position weder Betrag noch Satz erfasst ist:
-# defensiv 10 % (User-Entscheid 2026-10-18, Version siehe oben). Der Berater
-# erfasst den Wert aus dem Steuerrechner des Kantons
-# (pension_lumpsum_tax_rappen hat Vorrang vor pension_lumpsum_tax_bps).
-PENSION_LUMPSUM_TAX_DEFAULT_BPS = 1000
+# H301-01 (Owner-Entscheid 2026-12-21): Ares ist ein Rechner; die
+# Kapitalbezugssteuer ist eine Kundeneingabe (CHF-Betrag vor Satz, aus dem
+# Steuerrechner des Kantons). Ohne Erfassung wird NICHTS abgezogen und die
+# Quelle als "nicht_beruecksichtigt" ausgewiesen -- nie "steuerfrei", kein
+# stiller Default. Vorher (bis 2026-12-22): defensiv 10 % fuer 3a/FZ/BVG.
+PENSION_LUMPSUM_TAX_DEFAULT_BPS = 0
+TAX_SOURCE_NOT_CONSIDERED = "nicht_beruecksichtigt"
+TAX_NOT_CONSIDERED_TEXT = "Kapitalbezugssteuer nicht berücksichtigt (keine Angabe)"
 
 # Bisheriger gemischter Default -- gilt NUR noch fuer Vorsorge-Positionen im
 # BERATUNGSvermoegen (vom Berater bewusst als verwaltet erfasst) ohne
@@ -253,14 +255,11 @@ def _chf(rappen: int) -> str:
     return "CHF " + f"{int(round(rappen / 100)):,}".replace(",", "'")
 
 
-def pension_lumpsum_tax_default_bps(position) -> int:
-    """Default-Satz ohne Erfassung: 10 % fuer steuerbare Arten, sonst 0."""
-    type_key = normalized_pension_type(getattr(position, "pension_type", None))
-    return PENSION_LUMPSUM_TAX_DEFAULT_BPS if type_key in PENSION_LUMPSUM_TAXED_TYPES else 0
-
-
 def pension_lumpsum_tax_detail(position, gross_rappen: int) -> tuple[int, str, str]:
-    """(Kapitalbezugssteuer in Rappen, Ledger-Quelle, Reasoning-Text)."""
+    """(Kapitalbezugssteuer in Rappen, Ledger-Quelle, Reasoning-Text).
+
+    Drei Zustaende: erfasster Betrag (auch 0), erfasster Satz (auch 0 %) oder
+    keine Angabe -> 0 mit Quelle ``nicht_beruecksichtigt`` (kein Abzug)."""
     gross = max(0, int(gross_rappen))
     amount = getattr(position, "pension_lumpsum_tax_rappen", None)
     rate = getattr(position, "pension_lumpsum_tax_bps", None)
@@ -270,11 +269,7 @@ def pension_lumpsum_tax_detail(position, gross_rappen: int) -> tuple[int, str, s
     if rate is not None:
         tax = min(gross, max(0, int(round(gross * int(rate) / 10000))))
         return tax, "erfasst_satz", f"Kapitalbezugssteuer {_chf(tax)} (erfasst {int(rate) / 100:.2f} %)"
-    default_bps = pension_lumpsum_tax_default_bps(position)
-    if default_bps <= 0:
-        return 0, "steuerfrei_default", ""
-    tax = min(gross, int(round(gross * default_bps / 10000)))
-    return tax, "default", f"Kapitalbezugssteuer {_chf(tax)} (Default {default_bps / 100:g} %, defensiv)"
+    return 0, TAX_SOURCE_NOT_CONSIDERED, TAX_NOT_CONSIDERED_TEXT
 
 
 def pension_lumpsum_tax(position, gross_rappen: int) -> tuple[int, str]:
@@ -369,10 +364,14 @@ def _active_links_by_source(wealth_inflows, pension_ids: set[str], start_year: i
 # das im Reasoning offengelegt (kein Fehler).
 LINKED_TRANSFER_DEVIATION_HINT_BPS = 500
 # Steuerquelle -> Provenienz (PR-#651-Restbefund A). Nur ein erfasster
-# CHF-Betrag beim Auto-Bezug ist eine beobachtete Steuer; Satz und Default
-# sind Annahmen, beim verknuepften Bezug ist jede Steuer eine Ableitung aus
-# dem erfassten Netto (kein Brutto beobachtet).
-TAX_SOURCE_PROVENANCE = {"erfasst_betrag": "observed", "erfasst_satz": "inferred", "default": "inferred"}
+# CHF-Betrag beim Auto-Bezug ist eine beobachtete Steuer; ein Satz ist eine
+# Annahme, beim verknuepften Bezug ist jede Steuer eine Ableitung aus dem
+# erfassten Netto (kein Brutto beobachtet). Ohne Angabe: keine Evidenz.
+# "default" bleibt nur fuer archivierte Ledger-Snapshots vor H301-01 lesbar.
+TAX_SOURCE_PROVENANCE = {
+    "erfasst_betrag": "observed", "erfasst_satz": "inferred", "default": "inferred",
+    TAX_SOURCE_NOT_CONSIDERED: "unavailable",
+}
 
 
 def _transfer_row(position, *, label, type_key, value, payout_year, origin, link,
@@ -454,8 +453,14 @@ def _row_notes(position, row: PensionTransferRow, origin_text: str) -> tuple[str
     extra: list[str] = []
     if row.origin == "linked_inflow":
         projected = row.projected_bound_balance_rappen
-        position_tax, _source, _text = pension_lumpsum_tax_detail(position, projected)
+        position_tax, tax_source, _text = pension_lumpsum_tax_detail(position, projected)
         expected_net = projected - position_tax
+        expected_text = (
+            f"fortgeschrieben {_chf(projected)}, Positionssteuer nicht erfasst"
+            if tax_source == TAX_SOURCE_NOT_CONSIDERED
+            else f"fortgeschrieben {_chf(projected)} abzüglich Positionssteuer "
+            f"{_chf(position_tax)} = {_chf(expected_net)}"
+        )
         recorded = row.net_advisory_inflow_rappen
         if recorded > projected:
             extra.append(
@@ -469,8 +474,7 @@ def _row_notes(position, row: PensionTransferRow, origin_text: str) -> tuple[str
             extra.append(
                 f"Vorsorge '{row.source_label}': erfasster Nettobezug {_chf(recorded)} weicht um "
                 f"mehr als {LINKED_TRANSFER_DEVIATION_HINT_BPS / 100:g} % von der Hochrechnung ab "
-                f"(fortgeschrieben {_chf(projected)} abzüglich Positionssteuer {_chf(position_tax)} "
-                f"= {_chf(expected_net)}). Massgebend ist der erfasste Betrag; ausgewiesen als "
+                f"({expected_text}). Massgebend ist der erfasste Betrag; ausgewiesen als "
                 f"abgeleitete Steuer {_chf(row.lumpsum_tax_rappen)} und Bewertungsanpassung "
                 f"{_chf(row.valuation_adjustment_rappen)}."
             )

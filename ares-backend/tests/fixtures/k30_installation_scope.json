@@ -1,0 +1,252 @@
+{
+ "schema": "ares-k30-installation-scope/1",
+ "scopes": {
+  "installation": "betrifft die ganze Installation: require_installation_operator; Firmen-Admin im Mehrfirmenbetrieb 403",
+  "platform": "bereits durch eine Plattform-/Referenzdaten-Sperre geschuetzt; Firmen-Admin im Mehrfirmenbetrieb 403",
+  "tenant": "an die eigene Firma gebunden; Firmen-Admin bleibt zugelassen",
+  "shared_read": "Lesen global wirksamer Referenzdaten, die jede Firma fuer ihre Beratung braucht",
+  "ic_reference": "IC-Referenzpakete (Portfolio Management, H-212)"
+ },
+ "routes": {
+  "GET /admin/dual-control/requests": {
+   "scope": "tenant",
+   "why": "Vier-Augen-Antraege der eigenen Firma"
+  },
+  "GET /admin/market-data/status": {
+   "scope": "installation",
+   "why": "Anbieter-Konfiguration, Cache und Pruefprotokoll der Marktdaten-Pipeline (Symbole aller Firmen)"
+  },
+  "GET /admin/optimizer-policies": {
+   "scope": "shared_read",
+   "why": "wirksame Hausvorgaben, gelten fuer jede Firma (nur Lesen)"
+  },
+  "GET /admin/optimizer-policies/{policy_id}": {
+   "scope": "shared_read",
+   "why": "wirksame Hausvorgaben, gelten fuer jede Firma (nur Lesen)"
+  },
+  "GET /admin/prices/mapping-gaps": {
+   "scope": "installation",
+   "why": "Liest alle aktiven Produkte ohne Firmenfilter (auch private Produkte anderer Firmen)"
+  },
+  "GET /admin/prices/status": {
+   "scope": "installation",
+   "why": "Preis-Scheduler der Installation; letzte Aktualisierung nennt Produkte aller Firmen"
+  },
+  "GET /admin/reference-packages": {
+   "scope": "ic_reference",
+   "why": "IC-Referenzpakete: Rolle Portfolio Management (H-212), Firmen-Admin schreibt im Mehrfirmenbetrieb nicht"
+  },
+  "GET /admin/reference-packages/template": {
+   "scope": "ic_reference",
+   "why": "IC-Referenzpakete: Rolle Portfolio Management (H-212), Firmen-Admin schreibt im Mehrfirmenbetrieb nicht"
+  },
+  "GET /admin/reference-packages/{package_id}": {
+   "scope": "ic_reference",
+   "why": "IC-Referenzpakete: Rolle Portfolio Management (H-212), Firmen-Admin schreibt im Mehrfirmenbetrieb nicht"
+  },
+  "GET /admin/system/annual-returns": {
+   "scope": "shared_read",
+   "why": "globale Jahresrenditen je Anlageklasse (nur Lesen)"
+  },
+  "GET /admin/system/asset-class-prices/status": {
+   "scope": "shared_read",
+   "why": "Abdeckung der globalen Anlageklassen-Kurse (nur Lesen)"
+  },
+  "GET /admin/system/audit-log": {
+   "scope": "tenant",
+   "why": "auf die eigene Firma gefiltert (tenant_id, eigene Kunden/Mandate, eigene Aktionen)"
+  },
+  "GET /admin/system/audit-log/verification-status": {
+   "scope": "platform",
+   "why": "eine Audit-Kette ueber alle Firmen (H-865-2)"
+  },
+  "GET /admin/system/audit-log/verify": {
+   "scope": "platform",
+   "why": "eine Audit-Kette ueber alle Firmen (H-865-2)"
+  },
+  "GET /admin/system/backups": {
+   "scope": "installation",
+   "why": "Liste der Sicherungen der ganzen Datenbank (alle Firmen in einer Datei)"
+  },
+  "GET /admin/system/compliance": {
+   "scope": "tenant",
+   "why": "Firmen-Admin im Mehrfirmenbetrieb: nur Zustand der Audit-Kette, keine Betriebsangaben der Installation"
+  },
+  "GET /admin/system/db/integrity": {
+   "scope": "installation",
+   "why": "Integritaetspruefung der ganzen Datenbankdatei"
+  },
+  "GET /admin/system/db/restore/status": {
+   "scope": "installation",
+   "why": "K-06: vorbereitete und zuletzt eingespielte Wiederherstellung der einen Datenbankdatei (alle Firmen)"
+  },
+  "GET /admin/system/logs/recent": {
+   "scope": "installation",
+   "why": "Anwendungs-Log des einen Prozesses fuer alle Firmen"
+  },
+  "GET /admin/system/market-data/provider-health": {
+   "scope": "installation",
+   "why": "Betriebszustand der Marktdaten-Anbieter der Installation"
+  },
+  "GET /admin/system/market-data/purge-history": {
+   "scope": "installation",
+   "why": "Betriebsprotokoll des installationsweiten Marktdaten-Caches"
+  },
+  "GET /admin/system/optimizer-mode": {
+   "scope": "shared_read",
+   "why": "wirksamer Optimizer-Modus, gilt fuer jede Firma (nur Lesen)"
+  },
+  "GET /admin/system/paths": {
+   "scope": "installation",
+   "why": "Speicherorte der Installation (Datenbank, Sicherungen, Logs) im Dateisystem des Servers"
+  },
+  "GET /admin/system/recovery-key/status": {
+   "scope": "installation",
+   "why": "K-05: Exportstand des Wiederherstellungsschluessels der Installation (ein Schluessel fuer alle Firmen)"
+  },
+  "GET /admin/system/shadow-comparison-aggregate": {
+   "scope": "platform",
+   "why": "nur Plattformbetreiber (Aggregat ueber alle Mandate)"
+  },
+  "GET /admin/system/shadow-comparison/{mandate_id}": {
+   "scope": "tenant",
+   "why": "Mandatszugriff ueber get_mandate_for_user_or_404"
+  },
+  "POST /admin/dual-control/requests": {
+   "scope": "tenant",
+   "why": "Vier-Augen-Antraege der eigenen Firma"
+  },
+  "POST /admin/dual-control/requests/{request_id}/approve": {
+   "scope": "tenant",
+   "why": "Vier-Augen-Antraege der eigenen Firma"
+  },
+  "POST /admin/dual-control/requests/{request_id}/reject": {
+   "scope": "tenant",
+   "why": "Vier-Augen-Antraege der eigenen Firma"
+  },
+  "POST /admin/optimizer-policies": {
+   "scope": "platform",
+   "why": "globale Referenzdaten ohne tenant_id (H-224)"
+  },
+  "POST /admin/optimizer-policies/{policy_id}/activate": {
+   "scope": "platform",
+   "why": "globale Referenzdaten ohne tenant_id (H-224)"
+  },
+  "POST /admin/optimizer-policies/{policy_id}/clone": {
+   "scope": "platform",
+   "why": "globale Referenzdaten ohne tenant_id (H-224)"
+  },
+  "POST /admin/prices/refresh": {
+   "scope": "installation",
+   "why": "Aktualisiert und meldet Preise aller aktiven Produkte ohne Firmenfilter"
+  },
+  "POST /admin/reference-packages/import": {
+   "scope": "ic_reference",
+   "why": "IC-Referenzpakete: Rolle Portfolio Management (H-212), Firmen-Admin schreibt im Mehrfirmenbetrieb nicht"
+  },
+  "POST /admin/reference-packages/{package_id}/approve": {
+   "scope": "ic_reference",
+   "why": "IC-Referenzpakete: Rolle Portfolio Management (H-212), Firmen-Admin schreibt im Mehrfirmenbetrieb nicht"
+  },
+  "POST /admin/reference-packages/{package_id}/reject": {
+   "scope": "ic_reference",
+   "why": "IC-Referenzpakete: Rolle Portfolio Management (H-212), Firmen-Admin schreibt im Mehrfirmenbetrieb nicht"
+  },
+  "POST /admin/reference-packages/{package_id}/revoke": {
+   "scope": "ic_reference",
+   "why": "IC-Referenzpakete: Rolle Portfolio Management (H-212), Firmen-Admin schreibt im Mehrfirmenbetrieb nicht"
+  },
+  "POST /admin/reference-packages/{package_id}/submit": {
+   "scope": "ic_reference",
+   "why": "IC-Referenzpakete: Rolle Portfolio Management (H-212), Firmen-Admin schreibt im Mehrfirmenbetrieb nicht"
+  },
+  "POST /admin/system/annual-returns/backfill": {
+   "scope": "platform",
+   "why": "Schreib-/Betriebsweg globaler Referenzdaten (AUTH-TEN-06)"
+  },
+  "POST /admin/system/asset-class-prices/backfill": {
+   "scope": "platform",
+   "why": "Schreib-/Betriebsweg globaler Referenzdaten (AUTH-TEN-06)"
+  },
+  "POST /admin/system/audit-log/anchor/export": {
+   "scope": "platform",
+   "why": "eine Audit-Kette ueber alle Firmen (H-865-2)"
+  },
+  "POST /admin/system/audit-log/anchor/verify": {
+   "scope": "platform",
+   "why": "eine Audit-Kette ueber alle Firmen (H-865-2)"
+  },
+  "POST /admin/system/clients/{client_id}/purge-demo": {
+   "scope": "installation",
+   "why": "Demo-Loeschung per Roh-SQL ueber die feste Kundennummer, ohne Firmenfilter"
+  },
+  "POST /admin/system/db/backup": {
+   "scope": "installation",
+   "why": "Sicherung der ganzen Datenbank (alle Firmen)"
+  },
+  "POST /admin/system/db/optimize": {
+   "scope": "installation",
+   "why": "VACUUM/ANALYZE der ganzen Datenbank"
+  },
+  "POST /admin/system/db/restore": {
+   "scope": "installation",
+   "why": "K-06: bereitet das Einspielen einer Sicherung der ganzen Datenbank vor (ersetzt die Daten aller Firmen)"
+  },
+  "POST /admin/system/db/restore/cancel": {
+   "scope": "installation",
+   "why": "K-06: verwirft die vorbereitete Wiederherstellung der ganzen Datenbank"
+  },
+  "POST /admin/system/foundation-example": {
+   "scope": "installation",
+   "why": "Demo-Systemfall: ein Datensatz je Installation (feste Kundennummer, nicht je Firma)"
+  },
+  "POST /admin/system/foundation-example/purge": {
+   "scope": "installation",
+   "why": "Demo-Loeschung per Roh-SQL ueber die feste Kundennummer, ohne Firmenfilter"
+  },
+  "POST /admin/system/fx-rates/refresh-now": {
+   "scope": "platform",
+   "why": "Schreib-/Betriebsweg globaler Referenzdaten (AUTH-TEN-06)"
+  },
+  "POST /admin/system/market-data/provider-health/reset": {
+   "scope": "platform",
+   "why": "Schreib-/Betriebsweg globaler Referenzdaten (AUTH-TEN-06)"
+  },
+  "POST /admin/system/market-data/purge-now": {
+   "scope": "platform",
+   "why": "Schreib-/Betriebsweg globaler Referenzdaten (AUTH-TEN-06)"
+  },
+  "POST /admin/system/market-data/refresh-now": {
+   "scope": "platform",
+   "why": "Schreib-/Betriebsweg globaler Referenzdaten (AUTH-TEN-06)"
+  },
+  "POST /admin/system/recommendation-runs/cleanup": {
+   "scope": "tenant",
+   "why": "loescht nur Laeufe sichtbarer Kunden der eigenen Firma"
+  },
+  "POST /admin/system/recovery-key/export": {
+   "scope": "installation",
+   "why": "K-05: Wiederherstellungsdatei mit Datenbankschluessel und Master-KEK der ganzen Installation"
+  },
+  "POST /admin/system/support-bundle": {
+   "scope": "installation",
+   "why": "Support-Bundle mit Logs und Einstellungen der Installation"
+  },
+  "PUT /admin/optimizer-policies/{policy_id}": {
+   "scope": "platform",
+   "why": "globale Referenzdaten ohne tenant_id (H-224)"
+  },
+  "PUT /admin/optimizer-policies/{policy_id}/house-matrix": {
+   "scope": "platform",
+   "why": "globale Referenzdaten ohne tenant_id (H-224)"
+  },
+  "PUT /admin/system/annual-returns/{year}/{asset_class}": {
+   "scope": "platform",
+   "why": "Schreib-/Betriebsweg globaler Referenzdaten (AUTH-TEN-06)"
+  },
+  "PUT /admin/system/optimizer-mode": {
+   "scope": "platform",
+   "why": "Schreib-/Betriebsweg globaler Referenzdaten (AUTH-TEN-06)"
+  }
+ }
+}

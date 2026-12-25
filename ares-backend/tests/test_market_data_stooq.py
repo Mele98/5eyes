@@ -241,13 +241,13 @@ def test_is_healthy_returns_true_when_ping_ok():
     assert provider.is_healthy() is True
 
 
-def test_is_healthy_returns_true_on_network_error():
-    """Bei Netz-Error nicht direkt unhealthy machen — Aggregator
-    soll trotzdem versuchen."""
+def test_is_healthy_returns_false_on_network_error():
+    """H-292: ein nicht erreichbarer Stooq ist nicht gesund (frueher True:
+    der Aggregator rief ihn trotzdem auf, get_history() lieferte still [])."""
     session = MagicMock()
     session.get.side_effect = requests.RequestException("timeout")
     provider = StooqProvider(session=session)
-    assert provider.is_healthy() is True
+    assert provider.is_healthy() is False
 
 
 # ============================================================================

@@ -26,6 +26,13 @@ Der Kandidat wird VOR jeder Aenderung am Bestand mit dem Verifier geprueft.
 Der Aufrufer (Router) demoted die vorherige Allokation erst danach.
 """
 from __future__ import annotations
+from core.presentation_rounding import ROUNDING_POLICY_VERSION
+from core.risk_parameter_set import (
+    ParameterSetMissing,
+    assert_release_allowed,
+    build_parameter_set,
+    house_prior_from_model_basis,
+)
 
 import json
 from dataclasses import dataclass, field
@@ -281,10 +288,13 @@ def build_manual_target_allocation(
     from services.portfolio_engine import (
         BUCKET_FIELDS,
         StaleAllocationInputError,
+        settings as engine_settings,
         _risk_score_bucket,
         _sub_class_intra_correlation_x100,
         _verified_persisted_allocation_context,
         allocation_context_hash_for,
+        forecast_cost_basis,  # H-310c (6.5): Kostenbasis wie Generate mitspeichern
+        mandate_vat_setting,
     )
     from services.portfolio_engine_allocation_integrity import (
         MANUAL_OVERRIDE_ENGINE_VERSION,
@@ -355,6 +365,19 @@ def build_manual_target_allocation(
         *deviation_notes,
     ]
 
+    # CCX P5 / M-2: derselbe kanonische Risikoparametersatz wie bei Generate.
+    try:
+        risk_parameter_set = build_parameter_set(
+            policy=policy, sub_allocations=sub_allocations,
+            bounds_bps={bucket: (int(bounds_bps[bucket][0]), int(bounds_bps[bucket][1])) for bucket in BUCKET_FIELDS},
+            risk_budget_bps=int(risk_budget_bps), house_matrix_profile=house_matrix.profile_name,
+            max_risky_fraction_bps=getattr(house_matrix, "max_risky_fraction_bps", None),
+            rounding_policy_version=ROUNDING_POLICY_VERSION,
+            house_prior=house_prior_from_model_basis(None),  # manuell: kein Optimierer
+        )
+        assert_release_allowed(risk_parameter_set, release_required=engine_settings.ic_release_required)
+    except ParameterSetMissing as exc:
+        raise ManualAllocationRejected(str(exc)) from exc
     effective_constraints = {
         "engine_version": MANUAL_OVERRIDE_ENGINE_VERSION,
         "bounds_bps": {
@@ -371,6 +394,10 @@ def build_manual_target_allocation(
         # SUBRISK-CONTEXT-REPLAY-001 (2026-10-10): die abgeleiteten
         # Bucket-Risikozahlen haengen an rho, auch wenn die Quoten manuell sind.
         "sub_class_intra_correlation_x100": _sub_class_intra_correlation_x100(),
+        "risk_parameter_set": risk_parameter_set,
+        # H-310c (6.5): Kostenbasis beim Speichern einfrieren (wie Generate);
+        # der Reload rechnet mit ihr, nie mit der spaeteren Policy.
+        "mandate_cost_basis": forecast_cost_basis(getattr(policy, "fee_model_json", None), mandate_vat_setting(db, mandate)),
         "manual_override": {
             "reason": reason,
             "house_matrix_profile": house_matrix.profile_name,
@@ -456,6 +483,10 @@ def build_manual_target_allocation(
     reserve_ledger = anchors["reserve_funding_ledger"]
     reserve_split = anchors.get("reserve_split")  # RESERVE-CEILING-001: Split-Snapshot mitpersistieren
     effective_constraints[LEDGER_CONSTRAINTS_KEY] = ledger_reference(reserve_ledger, reserve_split)
+    # H-310 «bfs»: Tafelversion des Ankers (wie Generate), Grundlage des
+    # typisierten Veraltet-Grunds "Sterbetafel aktualisiert".
+    if "mortality_table" in anchors:
+        effective_constraints["mortality_table"] = anchors["mortality_table"]
     candidate.effective_constraints_json = canonical_json(effective_constraints)
     for column, value in ledger_snapshot_columns(reserve_ledger, reserve_split).items():
         setattr(candidate, column, value)
