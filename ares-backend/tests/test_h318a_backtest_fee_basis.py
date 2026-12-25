@@ -275,7 +275,8 @@ def test_acceptance_same_weights_soll_net_vs_benchmark_gross_is_named_not_equiva
     assert shown.soll_gross_metrics["end_value_rappen"] == shown.benchmark_metrics["end_value_rappen"]
     assert shown.soll_metrics["end_value_rappen"] == 11_135_797
     blob = _blob(data)
-    assert eq["label"] in blob
+    # eigener, hervorgehobener Satz direkt unter den Kennzahlen (nicht nur im Pflichthinweis)
+    assert f'size="8.5" color="#7f1d1d">{eq["label"]}</font>' in blob
     assert "1.20 % zzgl. MWST 8.1 % = 1.30 %" in blob
     legend = _legend(data)
     assert "SOLL-Strategie (nach Gebühren gemäss Vereinbarung)" in legend and "Benchmark (vor Gebühren)" in legend
