@@ -529,7 +529,7 @@
     "core": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "core.band_rule": "63c21da71f022b7205c28ed526852688bbcbdd19268afa7f8fefee0312999446",
     "core.bucket_apportionment": "9fb66e33c525955b0c97945f49ec500166fa0dff52fcc6626aebe85404669079",
-    "core.customer_terms": "091b975157a57b7723e162f13e31978d7a269794e7b8b34b716625af122d7c6d",
+    "core.customer_terms": "5cd9574c2d2767135d15e598818b3f25038d92cc0d90387c2691bdc73a4ccb4f",
     "core.db_integrity": "3f755e77161bce0133d8132d0c5729995ba31a0f446c2deab3ee58adf044e180",
     "core.depletion_display": "e42c4b6f62d8cfa1d52261573fa586ece142dd57a5f33569664e0de1ed185c10",
     "core.evidence": "413da2955a5232b38bea12dd4bbbcb232f4bfe168bbd828012c684b35e6ca1d3",
@@ -547,6 +547,7 @@
     "core.reason_codes": "72fe36ff3d3c7acb05519d72dec0305b783b2360a9d7b92615faa270eace9c4d",
     "core.reference_package": "2cc9b4ed695b5165c1b36a7df546ab1510e5fc933cc302254453d70aec762c37",
     "core.risk_parameter_set": "24e7f3d73f8a6d09abebf2746a0b774996810cb7a4893a1beee2bae2c7c641fc",
+    "core.snb_fx_reference": "4c73c3cd98098714d250a40ca751fa655007a1f3014a4ee440a8ea6b356920aa",
     "core.startup_status": "d82431f2049149a86d7e1fc7f47f04c2fbb2089e19bcd8457aead38d6be0b4e2",
     "core.stress_catalog": "2a64dfb43625147b36b9689c5851e1ccb7907438fdca82528420b632e68fc98c",
     "core.sustainability_preference": "6fe9be224f9d71e20beac49d2a6e35f8310415f2de34e419e7403efc7050a055"

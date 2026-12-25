@@ -271,6 +271,11 @@ def convert_stress_scenarios(fx) -> StressScenarioSet:
     for scenario in STRESS_CATALOG:
         name = scenario["id"]
         path = _catalog_factor_path(scenario)
+        # H-317b: eine Kursquelle je Szenario (wie compute_stress_bundle; Duck-Type,
+        # keine Kante Optimierer -> Backtest-Service).
+        select = getattr(fx, "select_source", None)
+        if callable(select):
+            select(scenario)
         try:
             for i, (start, end) in enumerate(fx_windows(scenario)):
                 for j, bucket in enumerate(BUCKET_ORDER):

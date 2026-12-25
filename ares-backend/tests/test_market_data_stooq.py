@@ -262,3 +262,26 @@ def test_real_stooq_call_for_apple():
     bar = provider.get_eod("AAPL.US", date.today() - timedelta(days=7))
     assert bar.currency == "USD"
     assert bar.close > 0
+
+
+# ============================================================================
+# H-317b: Wechselkurse (Yahoo-Symbole «CHF=X», «EURCHF=X») ehrlich abgeschaltet
+# ============================================================================
+
+
+@pytest.mark.parametrize("symbol", ["CHF=X", "EURCHF=X", "chf=x"])
+def test_fx_symbols_return_no_rates_and_never_query_the_wrong_pair(symbol):
+    """Vorher: ``stooq_symbol('CHF=X')`` -> «chf=x» (kein Stooq-Paar) wurde abgefragt.
+    Jetzt: kein Netzabruf, History leer, EOD typisiert SymbolNotFound."""
+    session = MagicMock()
+    provider = StooqProvider(session=session)
+    assert provider.get_history(symbol, date(2000, 1, 1), date(2002, 12, 31)) == []
+    with pytest.raises(SymbolNotFound, match="Wechselkurse"):
+        provider.get_eod(symbol, date(2002, 12, 31))
+    session.get.assert_not_called()
+
+
+def test_equity_symbols_still_queried():
+    from services.market_data.providers.stooq_provider import is_fx_symbol
+
+    assert not is_fx_symbol("URTH") and not is_fx_symbol("ubsg.ch") and is_fx_symbol("CHF=X")

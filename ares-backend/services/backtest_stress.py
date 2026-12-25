@@ -19,9 +19,11 @@ from typing import Any, Mapping
 from sqlalchemy.orm import Session
 
 from core.customer_terms import (  # STRESS_RECOVERY_LABEL: Re-Export (H-292 BT-15)
+    STRESS_FX_DAILY_LABEL,
+    STRESS_FX_SNB_MONTHLY_LABEL,
     STRESS_RECOVERY_DETAIL,
+    stress_note,
     STRESS_RETURN_CURRENCY_BASIS,
-    stress_currency_note,
     stress_source_note,
     STRESS_RECOVERY_LABEL,  # noqa: F401
     stress_recovery_status,
@@ -131,16 +133,80 @@ STRESS_FX_MAX_STALENESS_YEAR_END_DAYS = 10
 STRESS_FX_MAX_STALENESS_DAYS = 7
 
 
+# H-317b: Kursquelle je Szenario. Massgebend ist die Tagesreihe des
+# Kursspeichers; die amtliche Monatsendreihe der SNB (``reference``, nur
+# Stichtage vor dem ersten Tageskurs) springt nur ein, wenn die Tagesreihe ein
+# Szenario nicht ganz traegt. Ein Szenario wird immer vollstaendig aus EINER
+# Quelle gerechnet -- traegt keine Quelle alle Phasengrenzen, wird es nicht
+# ausgewiesen (keine Mischung innerhalb eines Stressfensters).
+STRESS_FX_SOURCE_DAILY = "daily"
+STRESS_FX_SOURCE_SNB_MONTHLY = "snb_monthly"
+
+
 class StressFx:
     """Kurse ``<ccy> -> Referenzwaehrung`` an den Phasengrenzen des Katalogs,
     aus ``asset_class_fx_history`` (dieselbe Quelle, Quellenprioritaet und
-    Kurspraezisionsgrenze wie der Backtest)."""
+    Kurspraezisionsgrenze wie der Backtest; H-317b: dazu die amtliche
+    Monatsendreihe fuer die Zeit vor der Tagesreihe, je Szenario eine Quelle)."""
 
     def __init__(self, db: Session, reference_currency: str | None):
         self.reference_currency = str(reference_currency or "CHF").upper().strip() or "CHF"
         needed = (set(STRESS_CATALOG_CURRENCY.values()) | {self.reference_currency}) - {"CHF"}
-        self._series = _load_fx_to_chf(db, needed)
+        self._needed = sorted(needed)
+        loaded = _load_fx_to_chf(db, needed, monthly_reference=True)
+        self._tiers = {
+            STRESS_FX_SOURCE_DAILY: (loaded, getattr(loaded, "sources", {})),
+            STRESS_FX_SOURCE_SNB_MONTHLY: (getattr(loaded, "reference", {}),
+                                           getattr(loaded, "reference_sources", {})),
+        }
+        self._tier = STRESS_FX_SOURCE_DAILY
+        self._series, self._sources = self._tiers[self._tier]
         self.used: dict[tuple[str, str], dict] = {}
+
+    def _observed(self, series, ccy: str, iso: str) -> str | None:
+        if ccy == "CHF":
+            return iso
+        found = series.get(ccy)
+        if found is None:
+            return None
+        dates, _rates = found
+        idx = bisect_right(dates, iso) - 1
+        limit = (STRESS_FX_MAX_STALENESS_YEAR_END_DAYS if iso.endswith("-12-31")
+                 else STRESS_FX_MAX_STALENESS_DAYS)
+        if idx < 0 or (Date.fromisoformat(iso) - Date.fromisoformat(dates[idx])).days > limit:
+            return None
+        return dates[idx]
+
+    def select_source(self, scenario: Mapping) -> dict:
+        """Waehlt die EINE Kursquelle fuer ``scenario``: die Tagesreihe, wenn sie
+        alle Phasengrenzen traegt, sonst die Monatsendreihe, wenn diese alle
+        traegt, sonst die Tagesreihe (das Szenario faellt dann typisiert aus)."""
+        dates = sorted({d for window in fx_windows(scenario) for d in window})
+        chosen = STRESS_FX_SOURCE_DAILY
+        for tier in (STRESS_FX_SOURCE_DAILY, STRESS_FX_SOURCE_SNB_MONTHLY):
+            series, _sources = self._tiers[tier]
+            if all(self._observed(series, c, d) is not None for c in self._needed for d in dates):
+                chosen = tier
+                break
+        self._tier = chosen
+        self._series, self._sources = self._tiers[chosen]
+        return self.source_info()
+
+    def source_info(self, used: Mapping[tuple[str, str], dict] | None = None) -> dict:
+        """Provenienz der gewaehlten Quelle; ``used``: die Kurse des Szenarios
+        (Quellenkennung und Ausgabe stehen in der Zeile, z. B.
+        ``reference:snb-devkum-m1@2026-12-01``)."""
+        if self._tier == STRESS_FX_SOURCE_SNB_MONTHLY:
+            sources = sorted({str(u.get("source")) for u in (used or {}).values() if u.get("source")})
+            source = sources[-1] if sources else None
+            return {"kind": STRESS_FX_SOURCE_SNB_MONTHLY, "label": STRESS_FX_SNB_MONTHLY_LABEL,
+                    "source": source, "fixing": "month_end",
+                    "as_of": source.rsplit("@", 1)[1] if source and "@" in source else None}
+        sources = sorted({
+            self._sources.get(u["currency"], {}).get(u["observed"], "")
+            for u in (used or {}).values()} - {""})
+        return {"kind": STRESS_FX_SOURCE_DAILY, "label": STRESS_FX_DAILY_LABEL,
+                "source": ", ".join(sources) or None, "fixing": "daily_close", "as_of": None}
 
     def _to_chf(self, ccy: str, iso: str) -> float:
         if ccy == "CHF":
@@ -149,13 +215,14 @@ class StressFx:
         if series is None:
             raise _fx_missing(ccy, self.reference_currency, f"keine Kursreihe {ccy}/CHF")
         dates, rate_by_date = series
-        idx = bisect_right(dates, iso) - 1
-        limit = (STRESS_FX_MAX_STALENESS_YEAR_END_DAYS if iso.endswith("-12-31")
-                 else STRESS_FX_MAX_STALENESS_DAYS)
-        if idx < 0 or (Date.fromisoformat(iso) - Date.fromisoformat(dates[idx])).days > limit:
+        observed = self._observed(self._series, ccy, iso)
+        if observed is None:
             raise _fx_missing(ccy, self.reference_currency, f"Kurs {ccy}/CHF per {iso}")
-        rate = _precise_rate(ccy, rate_by_date[dates[idx]], dates[idx])
-        self.used[(ccy, iso)] = {"currency": ccy, "date": iso, "observed": dates[idx], "rate_to_chf": rate}
+        rate = _precise_rate(ccy, rate_by_date[observed], observed)
+        entry = {"currency": ccy, "date": iso, "observed": observed, "rate_to_chf": rate}
+        if self._tier == STRESS_FX_SOURCE_SNB_MONTHLY:
+            entry["source"] = self._sources.get(ccy, {}).get(observed)
+        self.used[(ccy, iso)] = entry
         return rate
 
     def rate(self, ccy: str, iso: str) -> float:
@@ -164,6 +231,12 @@ class StressFx:
 
     def ratio(self, ccy: str, start: str, end: str) -> float:
         return self.rate(ccy, end) / self.rate(ccy, start)
+
+
+def select_stress_fx_source(fx: Any, scenario: Mapping) -> dict | None:
+    """H-317b: Kursquelle fuer ein Szenario festlegen (Testhilfen ohne Quellen: None)."""
+    select = getattr(fx, "select_source", None)
+    return select(scenario) if callable(select) else None
 
 
 def _recovery_months(scenario: Mapping, max_drawdown_bps: int) -> int | None:
@@ -193,9 +266,20 @@ def compute_stress_bundle(weights_bps: Mapping[str, int], fx: StressFx) -> dict:
     Waehrungsbasis (``reference_currency``, ``currency_note``, ``fx_basis``)."""
     scenarios: list[dict] = []
     unavailable: list[dict] = []
+    fx_sources: list[tuple[str, str]] = []
     for scenario in _SCENARIOS:
+        # H-317b: EINE Kursquelle je Szenario (Tagesreihe, sonst SNB-Monatsende).
+        selected = select_stress_fx_source(fx, scenario)
         try:
-            scenarios.append(_compute_scenario_path(scenario, weights_bps, fx))
+            path = _compute_scenario_path(scenario, weights_bps, fx)
+            if selected is not None:
+                # Kurse dieses Szenarios (Stichtage seiner Phasengrenzen; ``fx.used``
+                # wird je Abruf neu gesetzt, auch wenn ``fx`` mehrfach rechnet, A/B).
+                dates = {d for window in fx_windows(scenario) for d in window}
+                used = {k: v for k, v in fx.used.items() if k[1] in dates}
+                path["fx_source"] = fx.source_info(used)
+                fx_sources.append((scenario["label"], path["fx_source"]["kind"]))
+            scenarios.append(path)
         except BacktestBlocked as exc:
             unavailable.append({
                 "id": scenario["id"],
@@ -212,7 +296,7 @@ def compute_stress_bundle(weights_bps: Mapping[str, int], fx: StressFx) -> dict:
     return {
         "scenarios": scenarios,
         "unavailable_scenarios": unavailable,
-        **stress_currency_context(fx.reference_currency, unavailable),
+        **stress_currency_context(fx.reference_currency, unavailable, fx_sources or None),
         "fx_basis": [fx.used[k] for k in sorted(fx.used)],
     }
 
@@ -288,10 +372,13 @@ def _bundle_with_warning(bundle: dict) -> dict:
     return bundle
 
 
-def stress_currency_context(reference_currency: str, unavailable: list[dict] = ()) -> dict:
+def stress_currency_context(reference_currency: str, unavailable: list[dict] = (),
+                            fx_sources: list[tuple[str, str]] | None = None) -> dict:
     """H-306 AUD-BT-11 / Rest 1: Waehrungsbasis der Szenariozahlen. Die
     Katalogwerte sind in die Referenzwaehrung umgerechnet (ungesichert);
-    ``unavailable`` sind die mangels Kursen nicht ausgewiesenen Szenarien."""
+    ``unavailable`` sind die mangels Kursen nicht ausgewiesenen Szenarien.
+    H-317b: ``currency_note`` ist gegliedert (``core.customer_terms.stress_note``)
+    und nennt mit ``fx_sources`` die Kursquelle je ausgewiesenem Szenario."""
     ccy = str(reference_currency or "CHF").upper()
     # H-317: Datengrundlage (Proxy je Anlageklasse, Sekundaerquellen, Ableitungen,
     # Erholungsdefinition) haengt am Waehrungshinweis, den jeder Stress-Kanal
@@ -303,8 +390,9 @@ def stress_currency_context(reference_currency: str, unavailable: list[dict] = (
         "currency_converted": True,
         "catalog_currency": dict(STRESS_CATALOG_CURRENCY),
         "source_note": source_note,
-        "currency_note": stress_currency_note(
-            ccy, STRESS_CATALOG_CURRENCY, [u["label"] for u in unavailable]) + " " + source_note,
+        "currency_note": stress_note(
+            ccy, STRESS_CATALOG_CURRENCY, _SCENARIOS, STRESS_CATALOG_PROXY_NAMES,
+            [u["label"] for u in unavailable], fx_sources),
     }
 
 

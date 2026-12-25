@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from core.customer_terms import (
     STRESS_RECOVERY_SHORT_LABEL,
+    stress_note_blocks,
     stress_recovery_text,
     READONLY_VIEW_MODE, customer_term, decision_footer_label, is_final_document, normalize_mode, short_reference,
 )
@@ -3001,12 +3002,10 @@ def _build_stress_replay_flowables(sr: dict, styles: dict) -> list[Any]:
         _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
     ))
     if sr.get("currency_note"):
-        # H-306 AUD-BT-11: Waehrung der Szenariozahlen (nicht umgerechnet).
+        # H-306 AUD-BT-11: Waehrung der Szenariozahlen; H-317b: gegliedert
+        # («Was gezeigt wird», «Datengrundlage», «Wechselkurse», «Grenzen»).
         out.append(Spacer(1, 2 * mm))
-        out.append(Paragraph(
-            _escape(str(sr.get("currency_note"))),
-            _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
-        ))
+        out.extend(_stress_note_flowables(str(sr.get("currency_note")), styles))
     out.append(Spacer(1, 5 * mm))
     # H-317 (G5): Tabelle samt Schlussnotiz zusammenhalten (keine verwaiste Zeile
     # oder Notiz auf neuer Seite); Kopf wiederholt, falls sie doch umbricht.
@@ -3018,6 +3017,31 @@ def _build_stress_replay_flowables(sr: dict, styles: dict) -> list[Any]:
             _ar_paragraph_style(styles["micro"], color=COLOR_INK_SUBTLE),
         ))
     out.append(KeepTogether(block))
+    return out
+
+
+def _stress_note_flowables(text: str, styles: dict) -> list[Any]:
+    """H-317b: Stresshinweis als kurze Absaetze (Ueberschrift, Stichpunkte);
+    ein aelterer ungegliederter Hinweis bleibt ein Absatz."""
+    caption = _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED)
+    blocks = stress_note_blocks(text)
+    if not any(kind == "heading" for kind, _line in blocks):
+        return [Paragraph(_escape(text), caption)]
+    heading = _ar_paragraph_style(styles["caption"], color=COLOR_INK_SUBTLE, font=FONT_SANS_BOLD)
+    heading.spaceBefore = 2 * mm
+    bullet = _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED)
+    bullet.bulletColor = bullet.textColor
+    bullet.bulletFontName = bullet.fontName
+    bullet.leftIndent = 3.5 * mm
+    bullet.bulletIndent = 0.5 * mm
+    out: list[Any] = []
+    for kind, line in blocks:
+        if kind == "heading":
+            out.append(Paragraph(_escape(line), heading))
+        elif kind == "bullet":
+            out.append(Paragraph(_escape(line).replace(" %", "&nbsp;%"), bullet, bulletText="•"))
+        else:
+            out.append(Paragraph(_escape(line), caption))
     return out
 
 

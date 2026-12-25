@@ -20,10 +20,13 @@ function btWealthTitle(data){
     : 'Wertentwicklung' + (data && data.return_currency ? ' in ' + data.return_currency : '');
 }
 
-// AUD-BT-11: Waehrungsbasis der Stress-Szenariozahlen (Lokalwaehrung der
-// Referenzindizes, nicht in die Referenzwaehrung umgerechnet; Text vom Server).
+// AUD-BT-11: Waehrungsbasis der Stress-Szenariozahlen (Text vom Server).
+// H-317b: der Hinweis ist zeilenweise gegliedert (Ueberschrift, «• »-Stichpunkte).
+function btNoteLines(text){
+  return escapeHtml(text).replace(/\n/g, '<br>');
+}
 function btStressCcy(stress){
-  return stress && stress.currency_note ? '<br>' + escapeHtml(stress.currency_note) : '';
+  return stress && stress.currency_note ? '<br>' + btNoteLines(stress.currency_note) : '';
 }
 
 // H-306 Rest 2: verfuegbarer Zeitraum; eine Schnellwahl («Seit 2000») ist nur
@@ -51,7 +54,7 @@ function btUpdatePresets(years){
 // H-306 Rest 1: Waehrungshinweis des A/B-Stressvergleichs (Referenzwaehrung,
 // nicht umrechenbare Szenarien), Text vom Server.
 function abStressNote(data){
-  return data && data.stress_currency_note ? ' ' + escapeHtml(data.stress_currency_note) : '';
+  return data && data.stress_currency_note ? '<br>' + btNoteLines(data.stress_currency_note) : '';
 }
 
 // H-306 (Rechenkern-Gruende): «nicht messbar» mit dem konkreten Grund je

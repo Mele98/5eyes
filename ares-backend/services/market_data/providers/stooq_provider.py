@@ -36,6 +36,23 @@ _DEFAULT_TIMEOUT = 10  # Sekunden
 _EXPECTED_HEADER = "Date,Open,High,Low,Close,Volume"
 
 
+# H-317b: Wechselkurse liefert dieser Adapter nicht. Der Kursabgleich fragt
+# Yahoo-Symbole («CHF=X» = USD/CHF, «EURCHF=X»); ``stooq_symbol`` machte daraus
+# «chf=x» -- kein Stooq-Paar (das waere «usdchf»). Ein Paar-Mapping ist nicht
+# belegt (Fixing, Richtung, Historie) und wuerde unter der Quelle
+# «backfill:CHF=X» gespeichert, also nicht als Stooq erkennbar. Darum ehrlich
+# abgeschaltet: FX-Symbole ergeben keine Kurse (History leer, EOD SymbolNotFound),
+# ohne Netzabruf.
+STOOQ_FX_UNSUPPORTED_MESSAGE = (
+    "stooq: Wechselkurse ({symbol}) liefert dieser Adapter nicht (kein belegtes Paar-Mapping)"
+)
+
+
+def is_fx_symbol(symbol: str) -> bool:
+    """Yahoo-Konvention fuer Wechselkurse: «CHF=X», «EURCHF=X»."""
+    return str(symbol or "").strip().upper().endswith("=X")
+
+
 class StooqProvider(MarketDataProvider):
     """Provider auf Basis von stooq.com CSV-Downloads."""
 
@@ -116,6 +133,8 @@ class StooqProvider(MarketDataProvider):
 
         Wir fragen [on_date-7d, on_date] und nehmen die letzte Zeile.
         """
+        if is_fx_symbol(symbol):
+            raise SymbolNotFound(STOOQ_FX_UNSUPPORTED_MESSAGE.format(symbol=symbol))
         sym = stooq_symbol(symbol)
         params = {
             "s": sym,
@@ -138,7 +157,7 @@ class StooqProvider(MarketDataProvider):
         return self._to_bar(symbol, latest, stooq_currency(sym))
 
     def get_history(self, symbol: str, start: Date, end: Date) -> list[Bar]:
-        if end < start:
+        if end < start or is_fx_symbol(symbol):
             return []
         sym = stooq_symbol(symbol)
         params = {

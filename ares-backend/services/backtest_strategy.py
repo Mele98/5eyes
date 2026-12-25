@@ -78,6 +78,7 @@ from services.backtest_data import (  # noqa: F401
     currency_note,
     exact_bps,
     FX_SOURCE_PRIORITY_VERSION,
+    is_monthly_reference_fx_source,
     PRICE_SOURCE_PRIORITY_VERSION,
     fx_conflict_note,
     price_source_conflict_note,
@@ -2613,12 +2614,15 @@ def _price_rows(db: Session, start_date: str, end_date: str) -> list[list]:
 
 
 def _fx_rows(db: Session, start_date: str, end_date: str) -> list[list]:
+    # H-317b: die amtliche Monatsendreihe («reference:*») rechnet der Backtest
+    # nie (nur Stress) -- sie gehoert daher nicht zu seinen Eingangsdaten.
     rows = (
         db.query(AssetClassFxHistory)
         .filter(AssetClassFxHistory.price_date >= start_date,
                 AssetClassFxHistory.price_date <= end_date)
         .all()
     )
+    rows = [r for r in rows if not is_monthly_reference_fx_source(r.source)]
     out = [
         [str(r.currency or ""), str(r.price_date), int(r.rate_to_chf_x10000), r.source, r.updated_at]
         for r in rows

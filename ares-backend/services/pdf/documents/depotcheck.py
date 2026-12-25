@@ -13,7 +13,7 @@ from datetime import date
 from reportlab.lib.units import mm
 from reportlab.platypus import CondPageBreak, KeepTogether, PageBreak, Paragraph, Spacer, Table, TableStyle
 
-from core.customer_terms import sector_display_map, stress_legacy_local_note
+from core.customer_terms import sector_display_map, stress_legacy_local_note, stress_note_blocks
 from core.fee_agreement import FEE_SCOPE_NOTE, STRESS_FEE_SCOPE_NOTE
 from services.backtest_stress import STRESS_REPLAY_SCOPE_LABEL
 from services.pdf.base import DepotCheckData, PDFContext
@@ -213,7 +213,7 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
         # H-317 (G5): Tabelle zusammenhalten (keine verwaiste Zeile auf neuer Seite)
         flowables.append(KeepTogether([make_stress_table(data.stress_scenarios)]))
         # H-306 AUD-BT-11 / Rest 1: Waehrungsbasis aus dem gebundenen Stress-Input.
-        flowables.append(_fallback(
+        flowables.extend(_stress_note(
             data.stress_currency_note or stress_legacy_local_note(ctx.base_currency)))
     else:
         flowables.append(_fallback(
@@ -489,7 +489,7 @@ def _append_ist_part(flowables: list, ctx: PDFContext, data: DepotCheckData, adv
         flowables.append(Spacer(1, 2 * mm))
         flowables.append(KeepTogether([make_stress_table(data.ist_stress_scenarios)]))  # H-317 (G5)
         # [INT] 3c (#1148 x #1150 Rest 1): Waehrungsbasis wie bei der SOLL-Tabelle.
-        flowables.append(_fallback(
+        flowables.extend(_stress_note(
             data.ist_stress_currency_note or stress_legacy_local_note(ctx.base_currency)))
     else:
         flowables.append(_fallback(data.ist_stress_note or "Historische Simulation: nicht verfügbar."))
@@ -694,6 +694,34 @@ def _age_note(text: str):
         f'<font name="{FONT_BOLD}" size="8.5" color="#7f1d1d">{_esc(text)}</font>',
         make_paragraph_styles()["small"],
     )
+
+
+def _stress_note(text: str) -> list:
+    """H-317b: Stresshinweis gegliedert («Was gezeigt wird», «Datengrundlage»,
+    «Wechselkurse», «Grenzen»): je Abschnitt ein kurzer Absatz mit fetter
+    Ueberschrift und Stichpunkten «•» (A4 quer: so kompakt, dass der Hinweis
+    bei der Tabelle bleibt). Ein aelterer ungegliederter Hinweis bleibt ein
+    Absatz im Stil von ``_fallback``."""
+    blocks = stress_note_blocks(text)
+    if not any(kind == "heading" for kind, _line in blocks):
+        return [_fallback(text)]
+    style = copy(make_paragraph_styles()["small_muted"])
+    style.spaceBefore = 0.6 * mm
+    style.leading = 9.2
+    sections: list[tuple[str, list[str]]] = []
+    for kind, line in blocks:
+        if kind == "heading" or not sections:
+            sections.append((line if kind == "heading" else "", []))
+            if kind == "heading":
+                continue
+        sections[-1][1].append(line)
+    out = []
+    for heading, items in sections:
+        body = " ".join(f"&bull; {_esc(item).replace(' %', '&nbsp;%')}" for item in items)
+        lead = f'<font name="{FONT_BOLD}" color="#475569">{_esc(heading)}</font> ' if heading else ""
+        out.append(Paragraph(
+            f'<font name="{FONT_DEFAULT}" size="8" color="#64748b">{lead}{body}</font>', style))
+    return out
 
 
 def _fallback(text: str):

@@ -117,7 +117,16 @@ def test_customer_text_names_gold_and_sources_in_every_channel():
     assert "aus der belegten Jahresrendite 2020 abgeleitet" in note
     assert "nicht belegbar, mit 0 % angesetzt" in note
     # Replay/A-B/Depotcheck/Beratungsbericht zeigen currency_note, das Optimierer-Panel source_note.
-    assert ctx["currency_note"].endswith(note)
+    # H-317b: currency_note ist gegliedert; jeder Baustein der Datengrundlage steht darin.
+    from core.customer_terms import STRESS_RECOVERY_DEFINITION, _stress_source_parts
+    from services.backtest_stress import STRESS_CATALOG_PROXY_NAMES, _SCENARIOS
+
+    parts = _stress_source_parts(_SCENARIOS, STRESS_CATALOG_PROXY_NAMES)
+    pieces = [parts["proxies"], parts["secondary"], *parts["scenario_notes"], parts["price_index"],
+              STRESS_RECOVERY_DEFINITION]
+    assert all(pieces) and len(pieces) == 6
+    for piece in pieces:
+        assert piece in note and piece in ctx["currency_note"], piece
     assert _catalog_meta("covid_2020")["source_note"] == note
     # keine Index-, Produkt- oder Anbietermarken im Kundentext
     for brand in ("MSCI", "Bloomberg", "Nareit", "FTSE", "Damodaran", "SARON", "URTH", "GLD", "VNQ", "AGG"):

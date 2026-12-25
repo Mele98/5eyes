@@ -220,7 +220,11 @@ FAN_OUT_EXEMPT_LEAVES = frozenset(
      # H-306 rest2 (Zusatzpunkt 6): EIN historischer Stresskatalog fuer
      # Backtest-/Depotcheck-Stress und Optimierer-Stresspanel als reines Blatt
      # (nur typing) -- ohne Kante Optimierer -> Backtest-Service.
-     "core.stress_catalog"}
+     "core.stress_catalog",
+     # H-317b: amtliche SNB-Monatsendkurse (devkum, USD/EUR) als reine Daten
+     # (aus der Rohdatei mit gepinnter Pruefsumme erzeugt, wie die BFS-Tafel) --
+     # Kursabgleich-Import und Tests lesen dieselbe Quelle ohne neue Modulkante.
+     "core.snb_fx_reference"}
 )
 _STDLIB = frozenset(sys.stdlib_module_names) | {"__future__"}
 _DYNAMIC_IMPORT_CALLS = frozenset({"__import__", "import_module"})

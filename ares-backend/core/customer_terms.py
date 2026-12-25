@@ -353,8 +353,9 @@ STRESS_RECOVERY_DEFINITION = (
 STRESS_RECOVERY_PRICE_INDEX_NOTE = "Kursindex, ohne Dividenden – Dauer eher länger"
 
 
-def stress_source_note(catalog, proxy_names) -> str:
-    """Hinweis zur Datengrundlage der Stress-Szenarien (H-317)."""
+def _stress_source_parts(catalog, proxy_names) -> dict:
+    """Bausteine der Datengrundlage (H-317), eine Quelle fuer ``stress_source_note``
+    (Optimierer-Panel) und ``stress_note`` (gegliederter Hinweis, H-317b)."""
     names = dict(proxy_names or {})
     proxies = []
     for bucket, label in STRESS_BUCKET_LABELS.items():
@@ -362,7 +363,6 @@ def stress_source_note(catalog, proxy_names) -> str:
             proxies.append(STRESS_ALTERNATIVE_GOLD_TEXT)
         elif names.get(bucket):
             proxies.append(f"{label}: {names[bucket]}")
-    text = "Datengrundlage: Ersatzreihen je Anlageklasse (" + "; ".join(proxies) + ")."
     scenarios = list(catalog or [])
     secondary = []
     for bucket, label in STRESS_BUCKET_LABELS.items():
@@ -372,8 +372,7 @@ def stress_source_note(catalog, proxy_names) -> str:
         if hits:
             where = "alle Szenarien" if len(hits) == len(scenarios) else _join_de(hits)
             secondary.append(f"{label} ({where})")
-    if secondary:
-        text += f" {STRESS_SECONDARY_SOURCE_TEXT}: {'; '.join(secondary)}."
+    scenario_notes = []
     for sc in scenarios:
         notes = []
         for e in sc.get("annual_returns_bps", []):
@@ -382,12 +381,111 @@ def stress_source_note(catalog, proxy_names) -> str:
                 if note and note not in notes:
                     notes.append(note)
         if notes:
-            text += f" {sc['label']}: {'; '.join(notes)}."
+            scenario_notes.append(f"{sc['label']}: {'; '.join(notes)}")
     price = [sc["label"] for sc in scenarios if sc.get("recovery_basis") == "price"]
+    return {
+        "proxies": "Ersatzreihen je Anlageklasse (" + "; ".join(proxies) + ")",
+        "secondary": f"{STRESS_SECONDARY_SOURCE_TEXT}: {'; '.join(secondary)}" if secondary else None,
+        "scenario_notes": scenario_notes,
+        "price_index": f"{_join_de(price)}: {STRESS_RECOVERY_PRICE_INDEX_NOTE}" if price else None,
+    }
+
+
+def stress_source_note(catalog, proxy_names) -> str:
+    """Hinweis zur Datengrundlage der Stress-Szenarien (H-317)."""
+    parts = _stress_source_parts(catalog, proxy_names)
+    text = f"Datengrundlage: {parts['proxies']}."
+    if parts["secondary"]:
+        text += f" {parts['secondary']}."
+    for note in parts["scenario_notes"]:
+        text += f" {note}."
     text += f" {STRESS_RECOVERY_DEFINITION}"
-    if price:
-        text += f"; {_join_de(price)}: {STRESS_RECOVERY_PRICE_INDEX_NOTE}"
+    if parts["price_index"]:
+        text += f"; {parts['price_index']}"
     return text + "."
+
+
+# H-317b: Kursquelle je Szenario (ein Szenario immer aus EINER Quelle). Die
+# amtliche Monatsendreihe der Schweizerischen Nationalbank fuellt nur die Zeit
+# vor der Tagesreihe des Kursspeichers.
+STRESS_FX_SNB_MONTHLY_LABEL = "Schweizerische Nationalbank, Monatsende"
+STRESS_FX_DAILY_LABEL = "Tageskurse des Ares-Kursspeichers"
+STRESS_FX_LABELS = {"snb_monthly": STRESS_FX_SNB_MONTHLY_LABEL, "daily": STRESS_FX_DAILY_LABEL}
+STRESS_FX_SINGLE_SOURCE_TEXT = (
+    "Je Szenario eine Kursquelle; reicht keine über den ganzen Stresszeitraum, wird das "
+    "Szenario nicht ausgewiesen"
+)
+STRESS_FX_SNB_LIMIT_TEXT = "Kurse der Nationalbank sind Monatsendwerte, keine Tagesschlusskurse"
+# Gliederung des Hinweises ueber der Stresstabelle (H-317b): Ueberschrift je
+# Zeile, Stichpunkte mit fuehrendem «• ». Dieselbe Zeichenkette zeigen App, API
+# und PDF; das PDF setzt Ueberschriften und Stichpunkte als eigene Absaetze.
+STRESS_NOTE_BULLET = "• "
+STRESS_NOTE_HEADINGS = ("Was gezeigt wird", "Datengrundlage", "Wechselkurse", "Grenzen")
+
+
+def stress_note(currency, catalog_currency, catalog, proxy_names, unavailable_labels=(),
+                fx_sources=None) -> str:
+    """Gegliederter Hinweis zu den Stress-Szenarien (H-317b): «Was gezeigt
+    wird», «Datengrundlage», «Wechselkurse», «Grenzen». ``fx_sources``:
+    ``[(Szenario-Label, "daily"|"snb_monthly"), ...]`` der ausgewiesenen
+    Szenarien (ohne Angabe entfaellt die Quelle je Szenario)."""
+    ccy = str(currency or "CHF").upper()
+    catalog_ccy = {k: str(v).upper() for k, v in (catalog_currency or {}).items()}
+    parts = _stress_source_parts(catalog, proxy_names)
+    converted = not (catalog_ccy and set(catalog_ccy.values()) == {ccy})
+    shown = [stress_currency_note(ccy, catalog_currency)]
+    shown.append(STRESS_RECOVERY_DEFINITION)
+    basis = [parts["proxies"]]
+    if parts["secondary"]:
+        basis.append(parts["secondary"])
+    rates: list[str] = []
+    if converted:
+        by_kind: dict[str, list[str]] = {}
+        for label, kind in fx_sources or ():
+            by_kind.setdefault(kind, []).append(str(label))
+        for kind in ("snb_monthly", "daily"):
+            if by_kind.get(kind):
+                rates.append(f"{STRESS_FX_LABELS[kind]}: {_join_de(by_kind[kind])}")
+        rates.append(STRESS_FX_SINGLE_SOURCE_TEXT)
+    limits = list(parts["scenario_notes"])
+    if parts["price_index"]:
+        limits.append(f"Erholung (Mt.) bei {parts['price_index']}")
+    if converted and any(kind == "snb_monthly" for _label, kind in fx_sources or ()):
+        limits.append(STRESS_FX_SNB_LIMIT_TEXT)
+    labels = [str(x) for x in unavailable_labels if x]
+    if labels:
+        limits.append(
+            f"Nicht ausgewiesen: {_join_de(labels)}. Für diese Stresszeiträume fehlen die "
+            f"Wechselkurse nach {ccy}; ohne Umrechnung zeigt Ares keine Zahlen"
+        )
+    lines: list[str] = []
+    for heading, items in zip(STRESS_NOTE_HEADINGS, (shown, basis, rates, limits)):
+        if items:
+            lines.append(heading)
+            lines.extend(STRESS_NOTE_BULLET + _sentence(item) for item in items)
+    return "\n".join(lines)
+
+
+def _sentence(text: str) -> str:
+    text = str(text).strip()
+    return text if text.endswith((".", "!", "?")) else text + "."
+
+
+def stress_note_blocks(text) -> list[tuple[str, str]]:
+    """Zerlegt einen Stresshinweis in ``[("heading"|"bullet"|"text", Zeile)]``.
+    Aeltere, ungegliederte Hinweise (eine Zeile) bleiben ein Absatz."""
+    blocks: list[tuple[str, str]] = []
+    for line in str(text or "").split("\n"):
+        line = line.strip()
+        if not line:
+            continue
+        if line.startswith(STRESS_NOTE_BULLET):
+            blocks.append(("bullet", line[len(STRESS_NOTE_BULLET):]))
+        elif line in STRESS_NOTE_HEADINGS:
+            blocks.append(("heading", line))
+        else:
+            blocks.append(("text", line))
+    return blocks
 
 
 # Aeltere gebundene Stress-Inputs (vor der Umrechnung) tragen keinen Hinweis;

@@ -394,8 +394,26 @@ def load_sub_asset_annual_returns_matrix(
 #   3. alle uebrigen Quellen;
 # innerhalb einer Stufe die alphabetisch erste Quelle. Weichen die Kurse eines
 # Tages voneinander ab, wird das ausgewiesen (Warnung, fx_source_conflicts).
-FX_SOURCE_PRIORITY_VERSION = "fx-source-priority.v1:backfill>daily>other,alpha"
+# H-317b: vierte Stufe «reference:*» = amtliche Monatsendkurse (SNB-Wuerfel
+# devkum, core.snb_fx_reference). Sie gehoert NICHT in diese
+# Tagesreihe (der Backtest -- Tages- und Jahresmodus -- verwendet sie nie) und
+# wird nur fuer Stress-Szenarien als eigene Reihe geliefert (``.reference``),
+# beschraenkt auf Stichtage VOR dem ersten Kurs der Tagesreihe derselben Waehrung.
+# Entscheid Backtest: Tagesmodus nie (Monatswerte sind keine Tagesschlusskurse).
+# Jahresmodus ebenfalls nicht: ein Backtest-Zeitraum ueber 2003 hinweg wuerde
+# sonst innerhalb EINES Fensters SNB-Monatsende und Tagesreihe mischen (dieselbe
+# Regel wie im Stress); die Jahresreihen vor 2003 bleiben damit ausgewiesen gesperrt.
+FX_SOURCE_PRIORITY_VERSION = (
+    "fx-source-priority.v2:backfill>daily>other,alpha;"
+    "reference-monthly(snb-devkum-m1):stress only, before first daily rate"
+)
 _FX_SOURCE_RANKS = (("backfill:", 0), ("daily:", 1))
+FX_MONTHLY_REFERENCE_PREFIX = "reference:"
+
+
+def is_monthly_reference_fx_source(source: Any) -> bool:
+    """H-317b: amtliche Monatsendreihe (nie Teil der Tagesreihe des Backtests)."""
+    return str(source or "").startswith(FX_MONTHLY_REFERENCE_PREFIX)
 
 
 def _fx_source_rank(source: Any) -> tuple[int, str]:
@@ -407,9 +425,15 @@ def _fx_source_rank(source: Any) -> tuple[int, str]:
 
 
 class _FxSeriesMap(dict):
-    """{ccy: (dates, {date: rate})} plus ``conflicts`` {(ccy, date): Detail}."""
+    """{ccy: (dates, {date: rate})} plus ``conflicts`` {(ccy, date): Detail},
+    ``sources`` {ccy: {date: Quelle}} und -- nur mit ``monthly_reference`` --
+    ``reference`` {ccy: (dates, {date: rate})} (H-317b, Monatsendreihe vor
+    dem ersten Tageskurs) samt ``reference_sources``."""
 
     conflicts: dict[tuple[str, str], dict]
+    sources: dict[str, dict[str, str]]
+    reference: dict[str, tuple[list[str], dict[str, float]]]
+    reference_sources: dict[str, dict[str, str]]
 
 
 def _conflict_list(conflicts: Mapping[tuple[str, str], dict]) -> list[dict]:
@@ -431,14 +455,23 @@ def fx_conflict_note(conflicts: Iterable[Mapping[str, Any]]) -> str | None:
     )
 
 
-def _load_fx_to_chf(db: Session, currencies: set[str]) -> dict[str, tuple[list[str], dict[str, float]]]:
+def _load_fx_to_chf(
+    db: Session, currencies: set[str], *, monthly_reference: bool = False,
+) -> dict[str, tuple[list[str], dict[str, float]]]:
     """Lädt pro Währung die tägliche FX→CHF-Reihe. Returns
     {ccy: (sorted_iso_dates, {iso_date: rate_to_chf})}. ISO-Datumsstrings
     sortieren lexikografisch korrekt → bisect-tauglich für Forward-Fill.
     AUD-BT-07: je Tag die Quelle nach ``FX_SOURCE_PRIORITY_VERSION``;
-    abweichende Kurse anderer Quellen stehen in ``.conflicts``."""
+    abweichende Kurse anderer Quellen stehen in ``.conflicts``.
+    H-317b: Zeilen der amtlichen Monatsendreihe («reference:*») gehoeren nie
+    zur Tagesreihe. Mit ``monthly_reference`` (nur Stress) kommen sie als
+    eigene Reihe ``.reference``, beschraenkt auf Stichtage vor dem ersten Kurs
+    der Tagesreihe derselben Waehrung (ohne Tagesreihe: alle)."""
     out = _FxSeriesMap()
     out.conflicts = {}
+    out.sources = {}
+    out.reference = {}
+    out.reference_sources = {}
     for ccy in sorted(currencies):
         rows = (
             db.query(AssetClassFxHistory)
@@ -447,17 +480,24 @@ def _load_fx_to_chf(db: Session, currencies: set[str]) -> dict[str, tuple[list[s
             .all()
         )
         candidates: dict[str, list[tuple[tuple[int, str], float]]] = {}
+        reference: dict[str, list[tuple[str, float]]] = {}
         for row in rows:
             try:
                 rate = int(row.rate_to_chf_x10000) / 10000.0
             except (TypeError, ValueError):
                 continue
-            if rate > 0:
-                candidates.setdefault(str(row.price_date), []).append((_fx_source_rank(row.source), rate))
+            if rate <= 0:
+                continue
+            if is_monthly_reference_fx_source(row.source):
+                reference.setdefault(str(row.price_date), []).append((str(row.source), rate))
+                continue
+            candidates.setdefault(str(row.price_date), []).append((_fx_source_rank(row.source), rate))
         rate_by_date: dict[str, float] = {}
+        source_by_date: dict[str, str] = {}
         for d, cands in candidates.items():
             cands.sort(key=lambda c: c[0])
             rate_by_date[d] = cands[0][1]
+            source_by_date[d] = cands[0][0][1]
             if len({r for _rank, r in cands}) > 1:
                 out.conflicts[(ccy, d)] = {
                     "currency": ccy,
@@ -468,6 +508,19 @@ def _load_fx_to_chf(db: Session, currencies: set[str]) -> dict[str, tuple[list[s
                 }
         if rate_by_date:
             out[ccy] = (sorted(rate_by_date.keys()), rate_by_date)
+            out.sources[ccy] = source_by_date
+        if monthly_reference and reference:
+            first_daily = min(rate_by_date) if rate_by_date else None
+            ref_rates: dict[str, float] = {}
+            ref_sources: dict[str, str] = {}
+            for d, cands in reference.items():
+                if first_daily is not None and d >= first_daily:
+                    continue
+                # neueste Ausgabe («reference:<reihe>@<as_of>») je Stichtag
+                ref_sources[d], ref_rates[d] = max(cands)
+            if ref_rates:
+                out.reference[ccy] = (sorted(ref_rates), ref_rates)
+                out.reference_sources[ccy] = ref_sources
     return out
 
 
