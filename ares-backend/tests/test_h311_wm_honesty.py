@@ -344,3 +344,24 @@ def test_wm19_success_probability_whole_percent_display_only():
     goals = (REPORTING / "pages" / "Goals.tsx").read_text(encoding="utf-8")
     assert "formatBpsAsPct(g.probability_bps, { decimals: 0 })" in goals
 
+
+
+# ---------------------------------------------------------------------------
+# Trockenlauf 3d: Korrelations-Quelle als Klartext, Maschinenfeld bleibt
+# ---------------------------------------------------------------------------
+
+
+def test_correlation_source_note_is_plain_text_machine_field_kept():
+    from types import SimpleNamespace
+
+    from services.methodology_audit import _build_correlation_disclosure
+
+    disclosure = _build_correlation_disclosure(
+        SimpleNamespace(jurisdiction="CH", correlation_matrix_json=None)
+    )
+    policy = disclosure["bucket_correlation"]["policy"]
+    assert policy["source"] == "default:swiss_market_correlation_v1"
+    text = " ".join(disclosure["notes"])
+    assert "Standard-Korrelationsannahme Schweizer Markt (Vorlagewerte)" in text
+    for raw in ("default:", "swiss_market_correlation", "ch_bucket_correlation_default", "Default-Policy"):
+        assert raw not in text, raw
