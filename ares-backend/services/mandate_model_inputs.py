@@ -9,11 +9,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from services.mortality.bfs import BFS_PERIOD_TABLE
-from services.mortality.horizon import (
-    expected_death_year_offset_from_mandate,
-    mandate_reference_year,
-    primary_planning_person,
-)
+from services.mortality import horizon as mortality_horizon
+from services.mortality.horizon import mandate_reference_year, primary_planning_person
 from services.tax.overrides import parse_overrides_json
 from services.mandate_preferences import (
     MandatePreferenceError,
@@ -172,7 +169,9 @@ def mortality_solver_kwargs_from_mandate(
     # durchgereicht -- vorher fehlte `client`, der Cutoff endete beim Ehepaar
     # mit dem Tod des Hauptkunden statt der letztversterbenden Person.
     try:
-        offset_years = expected_death_year_offset_from_mandate(
+        # Ueber das Modul aufgerufen, damit ein Ausfall der Tafel (auch im
+        # Test per monkeypatch) hier fail-closed ankommt.
+        offset_years = mortality_horizon.expected_death_year_offset_from_mandate(
             mandate, client=getattr(mandate, "client", None),
             run_context=run_context,
         )

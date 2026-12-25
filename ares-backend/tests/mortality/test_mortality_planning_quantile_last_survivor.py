@@ -282,7 +282,7 @@ def test_note_mentions_last_survivor_for_couple():
     note = mortality_planning_horizon_note(_mandate(client=_couple_client()))
     assert note is not None
     assert "80" in note and "Letztversterbend" in note
-    assert "Unabhaengigkeit" in note
+    assert "Unabhängigkeit" in note  # H-318c P2-3: Kundentext mit Umlauten
 
 
 def test_note_flags_single_person_when_partner_data_incomplete():

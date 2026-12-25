@@ -253,8 +253,10 @@ def test_p1_3_app_sentence_matches_the_clamped_axis():
     source = (FRONTEND / "advisor-guidance.js").read_text(encoding="utf-8")
     assert "Werte unter null zeigen" not in source
     assert "Die Grafik endet bei null; danach Finanzierungslücke." in source
-    main12 = (FRONTEND / "ares-main-12.js").read_text(encoding="utf-8")
-    axis = main12[main12.index("function _projAxisConfig"):][:1500]
+    from monolith_source import read_monolith_bundle
+
+    bundle = read_monolith_bundle()
+    axis = bundle[bundle.index("function _projAxisConfig"):][:1500]
     assert "Math.max(0" in axis
 
 
@@ -269,8 +271,9 @@ def test_p1_4_key_metrics_carry_plan_solvency_and_new_label():
     assert payload["ausgangslage"]["key_metrics"]["plan_solvency_bps"] == 200
     src = (Path(__file__).resolve().parents[1] / "services" / "pdf" / "documents" / "advisory_report.py").read_text(encoding="utf-8")
     assert "Erfolgs-Wkt. gesamt" not in src
-    html = (FRONTEND / "ares.html").read_text(encoding="utf-8")
-    assert "Erfolgs-Wkt. gesamt" not in html
+    from monolith_source import read_monolith_bundle
+
+    assert "Erfolgs-Wkt. gesamt" not in read_monolith_bundle()
 
 
 # --------------------------------------------------------------------- P1-5

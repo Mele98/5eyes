@@ -190,14 +190,20 @@ def _plausible_birth_year(date_of_birth: Any, reference_year: int | None) -> tup
 
 def _person_birth_year_and_sex(
     *, date_of_birth: Any, salutation: Any, fallback_birth_year: Any,
-    fallback_sex: Any, reference_year: int | None = None,
+    fallback_sex: Any, reference_year: int | None = None, partner: bool = False,
 ) -> tuple[int | None, str | None]:
     """Tagesgenaues client.date_of_birth wird bevorzugt, faellt aber auf
     mandate.client_birth_year zurueck (Jahresgenauigkeit) -- identische
     Prioritaet wie services.planning_horizon._person_life_expectancy_year.
-    Analog fuer salutation vs. client_sex. Ein unplausibles Geburtsdatum
-    (H-318c P1-1, ``_plausible_birth_year``) zaehlt als nicht erfasst."""
-    birth_year, _ = _plausible_birth_year(date_of_birth, reference_year)
+    Analog fuer salutation vs. client_sex. Beim Partner (``partner=True``)
+    zaehlt ein unplausibles Geburtsdatum (H-318c P1-1, ``_plausible_birth_year``)
+    als nicht erfasst; die Hauptperson bleibt unveraendert (ihr Datum ist seit
+    VALID-01 geprueft, Altbestand ueber 120 Jahre greift die Tafel-Untergrenze)."""
+    if partner:
+        birth_year, _ = _plausible_birth_year(date_of_birth, reference_year)
+    else:
+        dob = str(date_of_birth or "").strip()
+        birth_year = int(dob[:4]) if len(dob) >= 4 and dob[:4].isdigit() else None
     if birth_year is None:
         fb = int(fallback_birth_year or 0)
         birth_year = fb if fb > 0 else None
@@ -459,7 +465,7 @@ def _planning_person_birth_years(
             date_of_birth=getattr(client, "partner_date_of_birth", None),
             salutation=getattr(client, "partner_salutation", None),
             fallback_birth_year=None,
-            fallback_sex=None, reference_year=reference_year,
+            fallback_sex=None, reference_year=reference_year, partner=True,
         )
         if partner_birth_year is not None and partner_sex is not None:
             persons.append((partner_birth_year, partner_sex))
@@ -634,6 +640,7 @@ def planning_life_expectancy_year(
             salutation=None,
             fallback_birth_year=fallback,
             fallback_sex=None,
+            partner=dob == "partner_date_of_birth",
         )[0]
         for dob, fallback in (
             ("date_of_birth", getattr(mandate, "client_birth_year", None)),

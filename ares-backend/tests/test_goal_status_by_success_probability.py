@@ -147,7 +147,8 @@ def _function_source(html: str, name: str) -> str:
 def _run_js(goals: list, extra: str = "") -> dict:
     html = _html()
     names = (
-        "fmtNumber", "goalSuccessPct", "goalSuccessIsEstimate", "goalStatusView",
+        # H-318c P2-5: die Kachel formatiert ueber fmtProbPct.
+        "fmtNumber", "fmtProbPct", "goalSuccessPct", "goalSuccessIsEstimate", "goalStatusView",
         "goalSuccessSummary", "goalSuccessTileText", "goalSuccessSubText",
     )
     script = (
