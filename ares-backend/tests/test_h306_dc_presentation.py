@@ -116,7 +116,11 @@ def test_dc02_pdf_examines_todays_depot_before_the_proposal():
     klumpen = next(p for p in pages if "Klumpenrisiken im heutigen Depot" in p)
     assert "TOP-POSITIONEN 4038 Erhöhte Konzentration" in klumpen
     assert "Familienholding AG Namenaktie" in klumpen and "60.0 %" in klumpen and "nicht belegt" in klumpen
-    assert "Produktdaten für 40.0 % des Depots" in klumpen
+    # H-318b P2-5: die Waehrungen stehen bei der Zusammensetzung des Depots
+    # (Teil «Ihr heutiges Depot»), nicht mehr als Rest hinter der Positionstabelle.
+    waehrungen = next(p for p in pages if "WÄHRUNGEN IM HEUTIGEN DEPOT" in p)
+    assert "Produktdaten für 40.0 % des Depots" in waehrungen
+    assert "WÄHRUNGEN IM HEUTIGEN DEPOT" not in klumpen or klumpen == waehrungen
     assert "Historische Simulation: nicht verfügbar (Freigabe ausstehend)" in flat
     befund = next(p for p in pages if "Befund Abweichungen des heutigen Depots" in p)
     assert "Liquidität ausserhalb Toleranzband: 7.5%" in befund

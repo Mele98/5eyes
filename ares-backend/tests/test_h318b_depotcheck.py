@@ -369,8 +369,9 @@ def test_uniform_terms_in_pdf_and_app():
     app = APP_JS.read_text(encoding="utf-8")
     seg = app.split("function dcRenderBucketDrift", 1)[1].split("\nfunction ", 1)[0]
     assert "Bucket" not in seg.replace("dcRenderBucketDrift", ""), "Fachjargon «Bucket» in der App"
-    html = (REPO_ROOT / "ares-desktop" / "frontend" / "ares.html").read_text(encoding="utf-8")
-    assert "Asset-Klassen-Drift (IST vs SOLL)" not in html
+    from tests.monolith_source import read_monolith_bundle
+
+    assert "Asset-Klassen-Drift (IST vs SOLL)" not in read_monolith_bundle()
 
 
 # ------------------------------------------------------------------ P2-5 Layout

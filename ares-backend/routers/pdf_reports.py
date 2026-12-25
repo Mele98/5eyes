@@ -3272,7 +3272,7 @@ def _build_depotcheck_data(
         ist_display=((dc.get("ist_anzeige") or ist_bucket_display(
             dc.get("buckets") or {}, dc.get("total_advisory_wealth_rappen")))
             if analysis is not None and dc.get("ist_bewertung_status") == "vollstaendig" else None),
-        band_notes=fixed_reserve_notes(dc.get("buckets") or {}, str(getattr(mandate, "base_currency", None) or "CHF"))
+        band_notes=fixed_reserve_notes(dc.get("buckets") or {}, getattr(mandate, "base_currency", None))
         if not dc.get("soll_ausgeblendet") else [],
     )
 

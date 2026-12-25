@@ -3016,7 +3016,7 @@ function renderCostDisclosure(data){
             +'<div style="text-align:right;color:var(--n6)">'+escapeHtml(freq)+'</div>'
             +'<div style="text-align:right;font-family:var(--f-d);color:var(--n8)">'+escapeHtml(rate)+'</div>'
             +'<div style="text-align:right;font-family:var(--f-d);font-weight:600;color:var(--n8)">'+escapeHtml(amount)+'</div>'
-            +'<div style="font-size:12px;color:var(--n5)">'+escapeHtml(String(item.basis_label||'—')+(item.rate_bps!=null&&item.basis_rappen>0&&Math.round(item.rate_bps*item.basis_rappen/1e4)!==item.amount_rappen?'; Satz gerundet, exakt '+(item.amount_rappen/item.basis_rappen*100).toFixed(4)+' %':''))+'</div>'
+            +'<div style="font-size:12px;color:var(--n5)">'+escapeHtml(String(item.basis_label||'—')+(item.rate_bps!=null&&item.basis_rappen>0&&Math.abs(item.rate_bps*item.basis_rappen-item.amount_rappen*1e4)>5e3?'; Satz gerundet, exakt '+fmtPct(item.amount_rappen*1e4/item.basis_rappen,4):''))+'</div>'
             +'</div>';
         }).join('')
         +'</div>';
@@ -3295,8 +3295,8 @@ function dcRenderBucketDrift(buckets, data, noIst){
       + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:center">' + statusBadge + '</td>'
       + '</tr>';
   });
-  if(data.ist_anzeige && !noIst) html += '<tr style="font-weight:600"><td style="padding:4px 6px;border:1px solid var(--b1)">Total</td><td style="padding:4px 6px;border:1px solid var(--b1);text-align:right">100.0 %</td><td colspan="4" style="border:1px solid var(--b1)"></td></tr>';
   var vb = (data.band_hinweise || []).concat(data.vermoegensbasis_ueberleitung || [], data.vermoegensbasis_aufschluesselung || []); // H-318b P1-6: Punktband in CHF wie im PDF
+  if(data.ist_anzeige && !noIst) html += '<tr style="font-weight:600"><td style="padding:4px 6px;border:1px solid var(--b1)">Total</td><td style="padding:4px 6px;border:1px solid var(--b1);text-align:right">100.0 %</td><td colspan="4" style="border:1px solid var(--b1)"></td></tr>';
   html += '</tbody></table>' + (vb.length ? '<div id="dc-wealth-basis" style="font-size:12px;color:var(--n6);margin-top:6px">' + vb.map(escapeHtml).join('<br>') + '</div>' : '');
   document.getElementById('dc-bucket-drift').innerHTML = html;
 }

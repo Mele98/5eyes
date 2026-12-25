@@ -151,6 +151,10 @@ def test_init_result_dict_has_all_top_level_keys():
         # H-310b A2: HHI konservativ + nur zugeordnet + Abdeckung je Dimension
         "concentration_hhi_zugeordnet",
         "concentration_hhi_abdeckung_bps",
+        # H-318b P2-2/P1-6: Anzeige der IST-Tabelle (Summe 100.0 %) und
+        # Punktband-Hinweise in CHF (App und PDF aus einer Quelle)
+        "ist_anzeige",
+        "band_hinweise",
     }
     assert expected_keys == set(result.keys())
 

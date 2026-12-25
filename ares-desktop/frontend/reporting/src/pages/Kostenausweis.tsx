@@ -241,8 +241,9 @@ function CostItemRow({ item, currency }: { item: CostDisclosureItem; currency: s
 function rateRoundingNote(item: CostDisclosureItem): string {
   const basis = Number(item.basis_rappen ?? 0);
   if (item.rate_bps === null || item.rate_bps === undefined || !(basis > 0)) return '';
-  if (Math.round((item.rate_bps * basis) / 1e4) === item.amount_rappen) return '';
-  return `; Satz gerundet, exakt ${((item.amount_rappen / basis) * 100).toFixed(4)} %`;
+  // Satz x Basis trifft den Betrag auf den halben Rappen genau: keine Erklaerung noetig.
+  if (Math.abs(item.rate_bps * basis - item.amount_rappen * 1e4) <= 5e3) return '';
+  return `; Satz gerundet, exakt ${formatBpsAsPct((item.amount_rappen * 1e4) / basis, { decimals: 4 })}`;
 }
 
 // Volle Klassennamen literal je Zweig (statt Template-Interpolation) --

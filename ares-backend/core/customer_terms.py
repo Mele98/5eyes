@@ -882,7 +882,7 @@ def cost_rate_rounding_note(item) -> str | None:
     rate, amount, basis = item.get("rate_bps"), item.get("amount_rappen"), item.get("basis_rappen")
     if rate is None or amount is None or not basis or int(basis) <= 0:
         return None
-    if round(int(rate) * int(basis) / 10000) == int(amount):
+    if abs(int(rate) * int(basis) - int(amount) * 10000) <= 5000:  # auf den halben Rappen genau
         return None
     exact = int(amount) * 1_000_000 // int(basis)  # in 1/10000 %, kaufmaennisch gerundet
     rest = (int(amount) * 1_000_000) % int(basis) * 2 >= int(basis)
