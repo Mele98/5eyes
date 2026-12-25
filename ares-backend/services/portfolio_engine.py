@@ -2695,7 +2695,7 @@ def _compute_input_snapshot_hash(
             str(getattr(p, "pension_type", "") or ""),
             int(getattr(p, "pension_retirement_age", 0) or 0),
             str(getattr(p, "pension_payout_form", "") or ""),
-            str(getattr(p, "liquidity_available_from", "") or ""),
+            str(getattr(p, "liquidity_available_from", "") or ""), *provider_fee_hash_part(p),  # H-316: nur mit Gebuehr (Altbestand bitgleich)
         )
 
     def _cf_v1(c) -> tuple:
@@ -2993,7 +2993,7 @@ from services.portfolio_engine_reserve import (  # noqa: F401,E402
 from services.reserve_funding_ledger import compile_goal_set_funding, compile_reserve_funding_ledger_for_inputs  # noqa: E402
 from services.reserve_funding_ledger_snapshot import ledger_reference, ledger_snapshot_columns, replay_reserve_funding_ledger  # noqa: E402
 from services.reporting_model_basis_replay import replay_reporting_model_basis, reporting_replay_warnings  # noqa: E402
-from core.fee_agreement import forecast_annual_cost_rate, forecast_cost_basis, stored_forecast_cost_basis  # noqa: E402  R-00c (H-307 Q2) / H-310c
+from core.fee_agreement import forecast_annual_cost_rate, forecast_cost_basis, ist_fee_blend_from_positions, provider_fee_hash_part, stored_forecast_cost_basis, with_current_side_fee  # noqa: E402  R-00c / H-310c / H-316 (IST-Anbietergebuehr)
 from services.reserve_split_snapshot import generation_reserve_ceiling_bps, generation_reserve_split, replay_allocation_reserve_split  # noqa: E402
 
 
@@ -3493,7 +3493,7 @@ def generate_target_allocation(
         for bucket in BUCKET_FIELDS
     }
 
-    cost_basis = forecast_cost_basis(getattr(policy, "fee_model_json", None), mandate_vat_setting(db, mandate))  # R-00c (H-307 Q2): ein Kostenvektor je Mandat
+    cost_basis = with_current_side_fee(forecast_cost_basis(getattr(policy, "fee_model_json", None), mandate_vat_setting(db, mandate)), ist_fee_blend_from_positions(inputs["advisory_positions"], lambda p: _convert_position_amount_to_target_currency(p, inputs["cashflow_fx_source"], inputs["cashflow_target_currency"]), advisory_summary.total_rappen))  # R-00c: ein Kostenvektor je Mandat; H-316: IST-Seite nur mit erfasster Gebuehr
     optimizer_result = _run_stochastic_optimizer_pass(
         optimizer_mode=optimizer_mode,
         apply_targets=apply_stochastic,

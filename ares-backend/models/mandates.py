@@ -68,6 +68,9 @@ class Mandate(Base):
     # Bestandsmandate). Nutzt denselben tax_jurisdiction/tax_overrides_json
     # wie der steuer-bewusste Optimizer-Pfad (Single-Source-of-Truth).
     tax_estimate_in_cashflow_enabled = Column(Integer, default=0)
+    # H-316 (Owner H-315): Gebuehr eines investierbaren Benchmarks (kanonisches
+    # JSON, core.fee_agreement). NULL = Index vor Kosten.
+    benchmark_fee_json = Column(String)
     created_at = Column(String, nullable=False)
     updated_at = Column(String, nullable=False)
     deleted_at = Column(String)

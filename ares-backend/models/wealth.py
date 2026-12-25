@@ -83,6 +83,10 @@ class WealthPosition(Base):
     # Empfehlung stehen (Fremdbestand, services/external_holdings.py). JSON-Liste;
     # NULL = keine erfasst. Nur ueber die eigene Route geschrieben.
     external_holdings_json = Column(String)
+    # H-316 (Owner H-315): VV-Gebuehr des heutigen Anbieters fuer dieses Depot
+    # (core.fee_agreement.normalize_side_fee, kanonisches JSON). NULL = nicht
+    # erfasst. Nur ueber die eigene Route geschrieben (Audit).
+    provider_fee_json = Column(String)
     notes = Column(String)
     is_active = Column(Integer, nullable=False, default=1)
     created_at = Column(String, nullable=False)
