@@ -112,7 +112,7 @@ def test_customer_text_names_gold_and_sources_in_every_channel():
     note = ctx["source_note"]
     assert "Alternative: Gold als Ersatzreihe" in note
     assert "Sekundärquelle" in note and "Ersatzreihen, US-Daten" in note
-    assert "Monate vom Tiefpunkt bis zum Wiedererreichen des Vorkrisenhochs" in note
+    assert "in Monaten vom Tiefpunkt bis zum Wiedererreichen des Vorkrisenhochs" in note  # G5: Kopf «Erholung (Mt.)»
     assert "Kursindex, ohne Dividenden – Dauer eher länger" in note
     assert "aus der belegten Jahresrendite 2020 abgeleitet" in note
     assert "nicht belegbar, mit 0 % angesetzt" in note

@@ -14,6 +14,7 @@ from tests.stress_fx_helpers import IDENTITY_FX
 
 STRESS_RECOVERY_LABEL = "Erholungsdauer des Referenzereignisses (Markt)"
 STRESS_RECOVERY_BASIS = "reference_event_market"
+STRESS_RECOVERY_SHORT_LABEL = "Erholung (Mt.)"  # H-317 (G5): PDF-Spaltenkopf
 
 CASH = {"equities": 0, "bonds": 0, "real_estate": 0, "alternatives": 0, "liquidity": 10000}
 EQUITY = {"equities": 10000, "bonds": 0, "real_estate": 0, "alternatives": 0, "liquidity": 0}
@@ -55,7 +56,8 @@ def test_depotcheck_stress_table_header_and_dash():
 
     texts = _texts(make_stress_table([_scenario(CASH), _scenario(EQUITY)]))
     blob = "\n".join(texts)
-    assert STRESS_RECOVERY_LABEL in blob
+    # H-317 (G5): PDF-Kopf kurz, Definition im Hinweis zur Datengrundlage.
+    assert STRESS_RECOVERY_SHORT_LABEL in blob
     assert "49 Mt." in blob  # Aktien-Portfolio: Marktwert des Referenzereignisses
     # Liquiditaets-Portfolio: «nicht anwendbar» (H-294), keine Katalogzahl
     cash_row = texts[5:10]
@@ -69,7 +71,7 @@ def test_advisory_report_stress_table_header_and_dash():
     styles = ar.make_advisory_styles()
     _stress_replay_table = ar._stress_replay_table
     texts = _texts(_stress_replay_table([_scenario(CASH)], styles))
-    assert any(STRESS_RECOVERY_LABEL in t for t in texts[:5]), texts[:5]
+    assert any(STRESS_RECOVERY_SHORT_LABEL in t for t in texts[:5]), texts[:5]  # H-317 (G5)
     assert texts[5 + 3].strip() == "nicht anwendbar", texts  # H-294
 
 
@@ -128,7 +130,15 @@ def test_h294_pdf_tables_never_show_zero_months_and_name_source():
         blob = "\n".join(texts)
         assert "0 Mt." not in blob
         assert NOT_APPLICABLE in blob and blob.count(NOT_RECOVERED) == 2
-        assert "Quelle: Ares-Szenariokatalog" in blob and "in Monaten" in blob
+        # H-317 (G5): Kopf «Erholung (Mt.)»; Quelle und Einheit stehen in der Definition
+        # des Hinweises zur Datengrundlage, den beide PDFs bei der Tabelle zeigen.
+        assert STRESS_RECOVERY_SHORT_LABEL in blob
+    from core.customer_terms import STRESS_RECOVERY_DEFINITION, stress_source_note
+    from core.stress_catalog import STRESS_CATALOG, STRESS_CATALOG_PROXY_NAMES
+
+    note = stress_source_note(STRESS_CATALOG, STRESS_CATALOG_PROXY_NAMES)
+    assert STRESS_RECOVERY_DEFINITION in note
+    assert "Quelle: Ares-Szenariokatalog" in note and "in Monaten" in note
 
 
 def test_h294_app_shows_server_recovery_text():

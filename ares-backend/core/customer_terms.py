@@ -308,6 +308,10 @@ def draft_headline(mode: str | None, view_reason: str | None = None) -> str | No
 # des Kundenportfolios. Eine Bezeichnung fuer Depotcheck-PDF, Beratungsreport
 # und Engine (services/backtest_stress.py).
 STRESS_RECOVERY_LABEL = "Erholungsdauer des Referenzereignisses (Markt)"
+# H-317 (G5): kurzer Spaltenkopf der PDF-Stresstabellen (der lange Kopf brach
+# mitten im Wort um); die Definition steht im Hinweis zur Datengrundlage
+# (STRESS_RECOVERY_DEFINITION, ``stress_source_note``).
+STRESS_RECOVERY_SHORT_LABEL = "Erholung (Mt.)"
 # H-294 (Codex-Audit, D6): nie «0 Monate». Ohne Verlust im Szenario gibt es
 # nichts zu erholen; ohne beobachtete Erholung des Referenzereignisses gilt
 # «bis Stichtag nicht erholt». Aufloesung und Quelle werden genannt.
@@ -342,7 +346,8 @@ def _join_de(items) -> str:
 STRESS_ALTERNATIVE_GOLD_TEXT = "Alternative: Gold als Ersatzreihe"
 STRESS_SECONDARY_SOURCE_TEXT = "Sekundärquelle"
 STRESS_RECOVERY_DEFINITION = (
-    "Erholungsdauer: Monate vom Tiefpunkt bis zum Wiedererreichen des Vorkrisenhochs "
+    "Erholung (Mt.) = Erholungsdauer des Referenzereignisses (Markt, Quelle: Ares-Szenariokatalog) "
+    "in Monaten vom Tiefpunkt bis zum Wiedererreichen des Vorkrisenhochs "
     "der Aktienreihe (Total Return)"
 )
 STRESS_RECOVERY_PRICE_INDEX_NOTE = "Kursindex, ohne Dividenden – Dauer eher länger"
