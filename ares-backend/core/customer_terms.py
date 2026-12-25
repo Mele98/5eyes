@@ -1,0 +1,898 @@
+"""KN3-B / N-917R2-04 (E2E2-11): Anzeigeform datengebundener Fachbegriffe in
+Kunden-PDFs (reines Blatt, nur Standardbibliothek).
+
+Einige Sub-Anlageklassen und Musterprodukte tragen in den Daten historisch
+eine ASCII-Umschrift (z. B. ``"Aktien Schwellenlaender"``). Diese Namen sind
+Schluessel: CMA-Zeilen, Bausteine, Produkte, Eignungsregeln und gespeicherte
+Allokationen verweisen darauf. Eine Umbenennung in den Daten waere eine
+Migration ueber alle diese Tabellen (und ueber versiegelte Entscheide). Die
+Kunden-PDFs zeigen deshalb -- wie die Oberflaeche (``aresTerm`` in
+ares-desktop/frontend/mandate-view.js) -- die Anzeigeform mit echten Umlauten.
+
+Bewusst eine abschliessende Liste bekannter Datenbegriffe statt einer
+generischen ae->ä-Ersetzung: Eigennamen, Firmen- und Personennamen (z. B. in
+den rechtlichen Angaben) bleiben, wie sie erfasst wurden.
+
+KN7 (H-181-Pruefung, CTO-Nachtrag): zusaetzlich die Kundentexte der
+Geeignetheitspruefung je Pruefgrundlage (``customer_suitability_text``, seit
+KN6; genutzt von Advisory-Report Sektion 19/27 und Beratungsentscheid) und die
+Anzeigeform interner Kennungen in Kunden-PDFs (``short_reference``,
+``customer_reference_text``: UUID/Hash -> 8 Zeichen, «SHA-256» -> «Prüfsumme»).
+"""
+from __future__ import annotations
+
+# (Umschrift in den Daten, Anzeigeform) -- nur eindeutige Namensbestandteile
+# von Sub-Anlageklassen/Musterprodukten (wie ``aresTerm``). Bewusst kein
+# allgemeines Wort wie "Liquiditaet": das kaeme auch in Prosa vor und wuerde
+# einen Satz nur halb umstellen.
+DATA_TERM_DISPLAY = (
+    ("Schwellenlaender", "Schwellenländer"),
+    ("schwellenlaender", "schwellenländer"),
+    ("Gluecksspiel", "Glücksspiel"),
+)
+
+
+def customer_term(text) -> str:
+    """Anzeigeform fuer Kunden-PDFs (unveraendert, wenn kein Datenbegriff)."""
+    value = "" if text is None else str(text)
+    for old, new in DATA_TERM_DISPLAY:
+        if old in value:
+            value = value.replace(old, new)
+    return value
+
+
+# KN6 / N-917R5-01: Der Kundentext richtet sich nach der Prüfgrundlage
+# (``suitability_basis`` aus services/suitability_audit). Eine Prüfung wird nur
+# behauptet, wenn sie stattgefunden hat: Execution-only und institutionelle
+# Kunden sind von der Prüfpflicht ausgenommen -- dort steht, dass KEINE Prüfung
+# durchgeführt wurde. Eine unbekannte/fehlende Grundlage ergibt einen neutralen
+# Text mit Hinweis an den Berater, nie «liegt vor».
+# Heute erzeugt der Audit: risk_assessment, execution_only_exempt,
+# institutional_client_exempt, degraded (audit_degraded). «appropriateness»
+# (Angemessenheitsprüfung, Art. 11 FIDLEG) erzeugt noch kein Audit-Pfad; der
+# Text steht bereit, damit eine solche Grundlage nie als Geeignetheit erscheint.
+SUITABILITY_BASIS_GEEIGNETHEIT = "risk_assessment"
+SUITABILITY_BASIS_ANGEMESSENHEIT = "appropriateness"
+SUITABILITY_BASIS_EXECUTION_ONLY = "execution_only_exempt"
+SUITABILITY_BASIS_INSTITUTIONAL = "institutional_client_exempt"
+
+CUSTOMER_SUITABILITY_TEXTS = {
+    (SUITABILITY_BASIS_GEEIGNETHEIT, True):
+        "Für die dokumentierten Beratungen liegt die erforderliche Geeignetheitsprüfung vor.",
+    (SUITABILITY_BASIS_GEEIGNETHEIT, False):
+        "Für mindestens eine Beratung fehlt eine gültige Geeignetheitsprüfung. "
+        "Ihr Berater ergänzt sie vor einer Umsetzung.",
+    (SUITABILITY_BASIS_ANGEMESSENHEIT, True):
+        "Für die dokumentierten Dienstleistungen liegt die erforderliche Angemessenheitsprüfung "
+        "(Art. 11 FIDLEG) vor. Eine Geeignetheitsprüfung war dafür nicht vorgesehen.",
+    (SUITABILITY_BASIS_ANGEMESSENHEIT, False):
+        "Für mindestens eine Dienstleistung fehlt eine gültige Angemessenheitsprüfung. "
+        "Ihr Berater ergänzt sie vor einer Umsetzung.",
+    (SUITABILITY_BASIS_EXECUTION_ONLY, True):
+        "Keine Geeignetheits- oder Angemessenheitsprüfung durchgeführt: Das Mandat ist als reine "
+        "Auftragsausführung (Execution-only, Art. 13 FIDLEG) erfasst. Dafür ist keine solche "
+        "Prüfung vorgesehen.",
+    (SUITABILITY_BASIS_INSTITUTIONAL, True):
+        "Keine Geeignetheitsprüfung durchgeführt: Sie sind als institutioneller Kunde eingestuft. "
+        "Für institutionelle Kunden ist nach FIDLEG keine Geeignetheitsprüfung vorgesehen.",
+}
+CUSTOMER_SUITABILITY_UNDOCUMENTED = (
+    "Prüfgrundlage nicht dokumentiert: Für diesen Bericht ist nicht erfasst, ob eine "
+    "Geeignetheits- oder Angemessenheitsprüfung durchgeführt wurde oder eine Ausnahme gilt. "
+    "Hinweis für den Berater: Prüfgrundlage im Mandat dokumentieren, bevor die Empfehlung "
+    "umgesetzt wird."
+)
+
+
+def customer_suitability_text(data: dict) -> tuple[str, str]:
+    """(Status, Kundentext) der Geeignetheitsprüfung je Prüfgrundlage.
+
+    Status: ``ok`` | ``missing`` | ``not_required`` | ``undocumented`` | ``degraded``.
+    """
+    if data.get("audit_degraded"):
+        return "degraded", (
+            "Prüfung nicht möglich: Die Geeignetheit konnte für diesen Bericht nicht bestätigt "
+            "werden. Ihr Berater klärt dies vor einer Umsetzung.")
+    basis = str(data.get("suitability_basis") or "").strip()
+    compliant = data.get("is_compliant", True)
+    if compliant is False and basis in ("", SUITABILITY_BASIS_GEEIGNETHEIT):
+        # Fehlende/ungültige Prüfung: ohne Grundlage verlangt der Audit die
+        # Geeignetheitsprüfung (Regelfall Art. 12 FIDLEG).
+        return "missing", CUSTOMER_SUITABILITY_TEXTS[(SUITABILITY_BASIS_GEEIGNETHEIT, False)]
+    if basis in (SUITABILITY_BASIS_EXECUTION_ONLY, SUITABILITY_BASIS_INSTITUTIONAL):
+        return "not_required", CUSTOMER_SUITABILITY_TEXTS[(basis, True)]
+    if basis in (SUITABILITY_BASIS_GEEIGNETHEIT, SUITABILITY_BASIS_ANGEMESSENHEIT) and compliant in (True, False):
+        return ("ok" if compliant else "missing"), CUSTOMER_SUITABILITY_TEXTS[(basis, bool(compliant))]
+    return "undocumented", CUSTOMER_SUITABILITY_UNDOCUMENTED
+
+
+# -- KN7: Anzeigeform interner Kennungen in Kunden-PDFs ------------------------
+# Kunden-PDFs zeigen keine UUID und keinen vollen Hash, sondern eine kurze
+# Nummer bzw. Prüfsumme (die ersten 8 Zeichen), wie der Depotcheck seit KN6.
+# Die vollständigen Werte bleiben in DB, Audit-Log, Archiv-Hash und in der
+# Berater-/Audit-Fassung.
+REFERENCE_CHARS = 8
+_HEX_DIGITS = "0123456789abcdefABCDEF"
+UUID_PART_LENGTHS = (8, 4, 4, 4, 12)
+
+
+def short_reference(value) -> str:
+    """Erste 8 Zeichen einer Kennung/eines Hashes; leer -> «-»."""
+    text = str(value or "").strip()
+    return text[:REFERENCE_CHARS] if text else "-"
+
+
+def _is_hex(text: str) -> bool:
+    return bool(text) and all(ch in _HEX_DIGITS for ch in text)
+
+
+def _is_word_char(ch: str) -> bool:
+    return ch.isalnum() or ch == "_"
+
+
+def _is_uuid(text: str) -> bool:
+    parts = text.split("-")
+    return tuple(len(part) for part in parts) == UUID_PART_LENGTHS and all(_is_hex(p) for p in parts)
+
+
+def customer_reference_text(text) -> str:
+    """Kürzt Kennungen in einem Kundentext: UUID und Hex-Folgen ab 16 Zeichen
+    -> erste 8 Zeichen, «SHA-256 » -> «Prüfsumme ». (Nur Standardbibliothek;
+    reines Blatt, daher ohne ``re``.)"""
+    value = str(text)
+    out: list[str] = []
+    i, n = 0, len(value)
+    while i < n:
+        if _is_word_char(value[i]) and (i == 0 or not _is_word_char(value[i - 1])):
+            candidate = value[i:i + 36]
+            if _is_uuid(candidate) and (i + 36 == n or not _is_word_char(value[i + 36])):
+                out.append(candidate[:REFERENCE_CHARS])
+                i += 36
+                continue
+            j = i
+            while j < n and _is_word_char(value[j]):
+                j += 1
+            word = value[i:j]
+            out.append(word[:REFERENCE_CHARS] if len(word) >= 16 and _is_hex(word) else word)
+            i = j
+            continue
+        out.append(value[i])
+        i += 1
+    return "".join(out).replace("SHA-256 ", "Prüfsumme ")
+
+
+# CCX P5 (Vertrag §8): jedes Kunden-PDF nennt den versiegelten Beratungsentscheid,
+# aus dem seine Zahlen stammen (Pruefnummer = erste 12 Zeichen des Envelope-
+# Hashes, Fassung = Schema-Version), oder ausdruecklich, dass keiner gebunden ist.
+DECISION_NONE_TEXT = "Beratungsentscheid: keiner versiegelt"
+# N-925R-02: versiegelt, aber derzeit nicht auslieferbar (veraltet, Kurs geaendert ...).
+DECISION_NOT_DELIVERABLE_TEXT = "Beratungsentscheid: versiegelt, derzeit nicht auslieferbar"
+
+
+# N-925-05: solange der Risikoparametersatz nicht IC-freigegeben ist, traegt
+# jedes Kunden-PDF diesen Vermerk (Text = core.risk_parameter_set.IC_UNRELEASED_LABEL).
+IC_UNRELEASED_FOOTER = "Vorlagewerte – nicht IC-freigegeben"
+
+
+def decision_footer_label(decision_ref) -> str:
+    ref = decision_ref or {}
+    if ref.get("allocation_free"):
+        return ""  # N-925R-02: Dokument ohne Allokation traegt keinen Entscheid-Fuss
+    if not ref.get("envelope_hash"):
+        label = DECISION_NOT_DELIVERABLE_TEXT if ref.get("decision_state") == "sealed_not_deliverable" \
+            else DECISION_NONE_TEXT
+    else:
+        label = (f"Beratungsentscheid: {str(ref['envelope_hash'])[:12]} "
+                 f"· Fassung {ref.get('fassung') or '1'}")
+    status = ref.get("ic_release_status")
+    if status is not None and status != "RELEASED":
+        label += " · " + IC_UNRELEASED_FOOTER
+    return label
+
+
+# --- H285-04: Anlagehorizont im Wortlaut der Fragebogen-Antwort -----------------
+#
+# Frage 8 bietet «3 bis 5 Jahre» und «5 bis 7 Jahre» an; gespeichert wird die
+# kanonische Matrix-Stufe («4 bis 5 Jahre» bzw. «6 bis 7 Jahre»,
+# services.risk_scoring.CANONICAL_HORIZON_LABELS) und der Matrix-Stuetzwert
+# (HORIZON_YEARS, z. B. 4). Beides sind Rechengroessen. Anzeige und Dokumente
+# nennen den Wortlaut der gewaehlten Antwort. Jedes bekannte (auch Alt-)Label
+# fuehrt auf die Antwortoption mit demselben Stuetzwert; Rechenkern und
+# gespeicherte Werte bleiben unveraendert.
+# SYNC: ares-desktop/frontend/ares-main-12.js RISK_HORIZON_CANONICAL_LABELS
+# (Paritaet: tests/test_h285_04_horizon_label.py).
+HORIZON_DISPLAY_LABELS = {
+    "Bis 2 Jahre": "Bis 2 Jahre",
+    "2 bis 3 Jahre": "2 bis 3 Jahre",
+    "3 bis 5 Jahre": "3 bis 5 Jahre",
+    "4 bis 5 Jahre": "3 bis 5 Jahre",
+    "5 bis 7 Jahre": "5 bis 7 Jahre",
+    "6 bis 7 Jahre": "5 bis 7 Jahre",
+    "8 bis 11 Jahre": "8 bis 11 Jahre",
+    "Mehr als 12 Jahre": "Mehr als 12 Jahre",
+    "12 Jahre und mehr": "Mehr als 12 Jahre",
+    "0 bis 4 Jahre": "2 bis 3 Jahre",
+    "1 bis 3 Jahre": "2 bis 3 Jahre",
+    "5 bis 10 Jahre": "5 bis 7 Jahre",
+    "10 Jahre und mehr": "8 bis 11 Jahre",
+}
+
+
+def horizon_display_label(label) -> str:
+    """Wortlaut der Fragebogen-Antwort zu einem gespeicherten Horizont-Label.
+
+    Unbekannte Labels bleiben unveraendert (nichts erfinden); leer bleibt leer.
+    """
+    if not isinstance(label, str):
+        return ""
+    value = label.strip()
+    return HORIZON_DISPLAY_LABELS.get(value, value)
+
+
+# --- Markierungszustand der Kunden-PDFs (Entwurf / Ansicht / final) ---
+WATERMARK_MODES = (
+    "none", "entwurf", "vertraulich", "vorvertrag", "unpublished", "vertragsvorlage", "depotbank", "gebuehren",
+    "ansicht",
+)
+# C-890-01 Nachtrag 4 (N-897-12): kundenwirksamer Bericht ohne jede
+# KYC-Bestaetigung -> sichtbar als Entwurf vor Vertragsabschluss.
+VORVERTRAG_TEXT = "Entwurf – vor Vertragsabschluss (ohne KYC-Bestätigung)"
+# CCX-P4: Kundendokument einer nicht (gueltig) publizierten Soll-Allokation.
+UNPUBLISHED_TEXT = "Entwurf – Soll-Allokation nicht publiziert"
+# H-179 V-1: Vertrag ohne freigegebene Vertragsvorlage bzw. ohne Ort.
+CONTRACT_DRAFT_TEXT = "Entwurf – Vertragsvorlage nicht freigegeben"
+# N-927-06: Kostenausweis ohne gueltige Angabe zu Zuwendungen der Depotbank.
+DEPOT_BANK_DRAFT_TEXT = "Entwurf – Angabe zu Zuwendungen der Depotbank fehlt"
+# EXE-P (H-187): Kostenausweis ohne Gebuehrenvereinbarung -- nie ein erfundener Satz.
+FEE_AGREEMENT_DRAFT_TEXT = "Entwurf – keine Gebührenvereinbarung erfasst"
+# ROL-b (CTO-Entscheid H-187): Abruf durch die Rolle "Lesend" -- eine Ansicht,
+# kein abgegebenes Dokument (nie archiviert, nicht signierbar).
+READONLY_VIEW_TEXT = "Ansicht – nicht abgegeben"
+
+
+# H-193 Fixrunde 1 (N-939-01/-05): eine Quelle fuer "final oder nicht".
+# Final -- und damit archivierbar und unterschreibbar -- ist nur eine Fassung
+# ohne jeden Markierungsmodus ("none"). Jeder andere, auch ein unbekannter,
+# Modus ist eine Nicht-Final-Fassung (fail-closed): Entwurf, nicht publiziert,
+# Ansicht durch "Lesend" usw. Gleiche Regel wie _archive_final (nur "none") und
+# services.signature_artifact (Vermerk != "none" -> nicht signierbar).
+FINAL_MODE = "none"
+READONLY_VIEW_MODE = "ansicht"
+# Fehlender, leerer oder unbekannter Modus: nie final, aber sichtbar.
+UNKNOWN_MODE = "unbekannt"
+UNKNOWN_DRAFT_TEXT = "Entwurf – nicht final"
+# Zeile oben auf jeder Seite (Wasserzeichen und Fuss) je Nicht-Final-Modus;
+# jeder hier nicht genannte Nicht-Final-Modus traegt UNKNOWN_DRAFT_TEXT.
+DRAFT_HEADLINES = {
+    "vorvertrag": VORVERTRAG_TEXT,
+    "unpublished": UNPUBLISHED_TEXT,
+    "vertragsvorlage": CONTRACT_DRAFT_TEXT,
+    "depotbank": DEPOT_BANK_DRAFT_TEXT,
+    "gebuehren": FEE_AGREEMENT_DRAFT_TEXT,
+    READONLY_VIEW_MODE: READONLY_VIEW_TEXT,
+}
+
+
+def is_final_document(mode: str | None) -> bool:
+    """True nur fuer den ausdruecklichen Modus "none". Fehlend, None, leer oder
+    unbekannt ist keine belegte Finalitaet (fail-closed)."""
+    return isinstance(mode, str) and mode == FINAL_MODE
+
+
+def normalize_mode(mode: str | None) -> str:
+    """"none" nur, wenn ausdruecklich so gesetzt; sonst ein bekannter
+    Entwurfsmodus oder ``UNKNOWN_MODE``."""
+    if is_final_document(mode):
+        return FINAL_MODE
+    candidate = str(mode or "").strip().lower()
+    return candidate if candidate in WATERMARK_MODES and candidate != FINAL_MODE else UNKNOWN_MODE
+
+
+def draft_headline(mode: str | None, view_reason: str | None = None) -> str | None:
+    """Kennzeichnung einer Nicht-Final-Fassung (None nur fuer final).
+    N-939-05: eine Ansicht durch "Lesend" verdeckt den eigentlichen Grund nicht
+    -- z. B. "Ansicht – nicht abgegeben · Entwurf – Soll-Allokation nicht publiziert"."""
+    normalized = normalize_mode(mode)
+    if normalized == FINAL_MODE:
+        return None
+    text = DRAFT_HEADLINES.get(normalized, UNKNOWN_DRAFT_TEXT)
+    if normalized == READONLY_VIEW_MODE and view_reason:
+        reason = draft_headline(view_reason)
+        if reason and reason != text:
+            return f"{text} · {reason}"
+    return text
+
+
+# H-292 BT-15 / Entscheid D6: Die «Erholung» der Stress-Szenarien ist die
+# Erholungsdauer des historischen Marktereignisses aus dem Katalog, nicht die
+# des Kundenportfolios. Eine Bezeichnung fuer Depotcheck-PDF, Beratungsreport
+# und Engine (services/backtest_stress.py).
+STRESS_RECOVERY_LABEL = "Erholungsdauer des Referenzereignisses (Markt)"
+# H-294 (Codex-Audit, D6): nie «0 Monate». Ohne Verlust im Szenario gibt es
+# nichts zu erholen; ohne beobachtete Erholung des Referenzereignisses gilt
+# «bis Stichtag nicht erholt». Aufloesung und Quelle werden genannt.
+STRESS_RECOVERY_NOT_APPLICABLE = "nicht anwendbar"
+STRESS_RECOVERY_NOT_RECOVERED = "bis Stichtag nicht erholt"
+STRESS_RECOVERY_DETAIL = "in Monaten, Leitindex des Ereignisses, Quelle: Ares-Szenariokatalog"
+# H-306 AUD-BT-11 / Rest 1: Waehrungsbasis der Szenariozahlen. Der Katalog
+# fuehrt Marktrenditen je Anlageklasse in der Notierungswaehrung ihrer
+# Referenzreihe; der Rechenkern rechnet sie mit den Wechselkursen des
+# Stresszeitraums in die Referenzwaehrung des Mandats um (ungesichert). Ohne
+# Kurse wird das Szenario typisiert nicht ausgewiesen -- nie ein stiller
+# Lokalwert (Owner-/Rechtsfreigabe ausstehend wie die Backtest-Hinweise).
+STRESS_RETURN_CURRENCY_BASIS = "reference_currency_unhedged"
+STRESS_BUCKET_LABELS = {
+    "equities": "Aktien",
+    "bonds": "Obligationen",
+    "real_estate": "Immobilien",
+    "alternatives": "Alternative Anlagen",
+    "liquidity": "Liquidität",
+}
+
+
+def _join_de(items) -> str:
+    items = list(items)
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " und " + items[-1]
+
+
+# Aeltere gebundene Stress-Inputs (vor der Umrechnung) tragen keinen Hinweis;
+# ihre Zahlen sind Lokalwerte und werden so benannt.
+STRESS_LEGACY_LOCAL_NOTE = (
+    "Szenariorenditen in Lokalwährung der Referenzindizes des Ares-Szenariokatalogs, "
+    "nicht in {ccy} umgerechnet; Währungseffekte gegenüber {ccy} sind nicht enthalten."
+)
+
+
+def stress_legacy_local_note(currency) -> str:
+    return STRESS_LEGACY_LOCAL_NOTE.format(ccy=str(currency or "CHF").upper())
+
+
+def stress_catalog_currency_text(catalog_currency) -> str:
+    """«Aktien, Obligationen, Immobilien und Alternative Anlagen in USD, Liquidität in CHF»."""
+    groups: dict[str, list[str]] = {}
+    for bucket, label in STRESS_BUCKET_LABELS.items():
+        ccy = str((catalog_currency or {}).get(bucket) or "").upper()
+        if ccy:
+            groups.setdefault(ccy, []).append(label)
+    return ", ".join(f"{_join_de(labels)} in {ccy}" for ccy, labels in groups.items())
+
+
+# H-306: Grund, wenn der A/B-Vergleich keine Sharpe-Ratio hat (K-25a: kein
+# risikofreier Satz in den Kapitalmarktannahmen) -- «nicht messbar», nie 0.
+AB_SHARPE_NOT_MEASURABLE = (
+    "Sharpe-Ratio nicht messbar: Für diese Strategie liegt kein risikofreier Satz in den "
+    "Kapitalmarktannahmen vor."
+)
+
+
+def stress_currency_note(currency, catalog_currency, unavailable_labels=()) -> str:
+    """Waehrungshinweis der Stress-Szenarien in der Referenzwaehrung ``currency``:
+    Notierungswaehrung je Anlageklasse, Umrechnung mit den Kursen des
+    Stresszeitraums und die mangels Kursen nicht ausgewiesenen Szenarien."""
+    ccy = str(currency or "CHF").upper()
+    catalog = {k: str(v).upper() for k, v in (catalog_currency or {}).items()}
+    if catalog and set(catalog.values()) == {ccy}:
+        text = f"Szenariorenditen in {ccy} (Katalogwerte bereits in {ccy} notiert)."
+    else:
+        text = (
+            f"Szenariorenditen in {ccy}: Katalogwerte ({stress_catalog_currency_text(catalog)}) "
+            f"mit den Wechselkursen des Stresszeitraums (Kurs zu Beginn und Ende jeder Phase) in "
+            f"{ccy} umgerechnet, Währungsrisiko ungesichert."
+        )
+    labels = [str(x) for x in unavailable_labels if x]
+    if labels:
+        text += (
+            f" Nicht ausgewiesen: {_join_de(labels)}. Für diese Stresszeiträume fehlen die "
+            f"Wechselkurse nach {ccy}; ohne Umrechnung zeigt Ares keine Zahlen."
+        )
+    return text
+
+
+STRESS_RECOVERY_STATUS_NOT_APPLICABLE = "not_applicable"
+STRESS_RECOVERY_STATUS_NOT_RECOVERED = "not_recovered"
+STRESS_RECOVERY_STATUS_RECOVERED = "recovered"
+
+
+def stress_recovery_status(scenario) -> str:
+    """Status der Erholungsdauer eines Stress-Szenarios (auch fuer aeltere
+    Ergebnisse ohne ``recovery_status``)."""
+    status = scenario.get("recovery_status")
+    if status in (STRESS_RECOVERY_STATUS_NOT_APPLICABLE, STRESS_RECOVERY_STATUS_NOT_RECOVERED,
+                  STRESS_RECOVERY_STATUS_RECOVERED):
+        return status
+    try:
+        drawdown = int(scenario.get("max_drawdown_bps") or 0)
+    except (TypeError, ValueError):
+        drawdown = 0
+    if drawdown <= 0:
+        return STRESS_RECOVERY_STATUS_NOT_APPLICABLE
+    months = scenario.get("recovery_months")
+    if isinstance(months, bool) or not isinstance(months, int) or months <= 0:
+        return STRESS_RECOVERY_STATUS_NOT_RECOVERED
+    return STRESS_RECOVERY_STATUS_RECOVERED
+
+
+def stress_recovery_text(scenario) -> str:
+    """Anzeige: «N Mt.», «nicht anwendbar» oder «bis Stichtag nicht erholt»."""
+    status = stress_recovery_status(scenario)
+    if status == STRESS_RECOVERY_STATUS_NOT_APPLICABLE:
+        return STRESS_RECOVERY_NOT_APPLICABLE
+    if status == STRESS_RECOVERY_STATUS_NOT_RECOVERED:
+        return STRESS_RECOVERY_NOT_RECOVERED
+    return f"{int(scenario['recovery_months'])} Mt."
+
+# ---------------------------------------------------------------------------
+# H-292 BT-07 / Entscheid D5: Pflichthinweise des Strategie-Backtests.
+#
+# Owner-/Rechtsfreigabe ausstehend: der Wortlaut ALLER Texte dieses Abschnitts
+# ist ein Vorschlag (H-292, 21.12.2026) und muss von Owner und Recht/Compliance
+# freigegeben werden. Liste und Status: docs/compliance/backtest-hinweise.md.
+# Eine Quelle fuer Kunden-PDF, JSON und App (Engine und PDF nutzen dieses
+# Blatt ohne neue Modulkante); die Kosten kommen bereits formatiert herein.
+#
+# * simuliert / hypothetisch und «frühere Wertentwicklung» -- immer;
+# * vor/nach Gebühren (D2): «nach Gebühren gemäss Vereinbarung» nur mit
+#   fee_basis == "fee_agreement"; ohne Vereinbarung kein «Netto»;
+# * Waehrung (D1): «umgerechnet, Währungsrisiko ungesichert» nur mit Beleg der
+#   Umrechnung; sonst wird die fehlende Umrechnung offen genannt;
+# * Aufloesung und Basis des maximalen Verlusts.
+# ---------------------------------------------------------------------------
+# --- Owner-/Rechtsfreigabe ausstehend (D5) ----------------------------------
+NOTICE_SIMULATED = (
+    "Simulierte, hypothetische Wertentwicklung auf Basis historischer "
+    "Indexdaten – keine tatsächlich erzielte Rendite."
+)
+NOTICE_PAST_PERFORMANCE = (
+    "Frühere Wertentwicklung ist kein verlässlicher Indikator für künftige Ergebnisse."
+)
+NOTICE_GROSS = "Wertentwicklung vor Gebühren (brutto)."
+NOTICE_NET_AGREEMENT = (
+    "Wertentwicklung nach Gebühren gemäss Vereinbarung ({fee}); "
+    "die Wertentwicklung vor Gebühren steht im Kostenvergleich."
+)
+# Nur App/JSON (Beraterwerkzeug): das Kunden-PDF zeigt ohne Vereinbarung
+# ausschliesslich Brutto-Werte (Owner-Entscheid 21.12. zu D2, strikt).
+NOTICE_ASSUMED_COSTS = (
+    "Wertentwicklung nach angenommener Gebühr von {fee} p.a. (frei eingegeben, "
+    "keine Gebührenvereinbarung; Kunden-PDF: vor Gebühren)."
+)
+# [INT] 3d: Abzugskonvention des Backtests (compound_wealth_path: Faktor
+# (1 + r) x (1 - Satz) je Jahr, bei Tageswerten zeitanteilig, ueber das Jahr
+# gleich) -- anders als die Prognose (core.fee_agreement: Satz auf das
+# Vermoegen zu Jahresbeginn, W x (1 + r - Satz)). Eine Textquelle fuer App,
+# API und PDF.
+NOTICE_FEE_DEDUCTION_CONVENTION = (
+    "Abzug: der Jahressatz auf den Jahresendwert vor Gebühren, d. h. Rendite netto = "
+    "(1 + Rendite brutto) × (1 − Satz) − 1 (bei Tageswerten zeitanteilig); "
+    "die Prognose zieht den Satz vom Vermögen zu Jahresbeginn ab."
+)
+# H-306 AUD-BT-10: genau die abgezogenen Saetze nennen, keine Produktkosten
+# behaupten; die Kostenbasis des Benchmarks steht immer daneben.
+NOTICE_AGREEMENT_COMPONENTS = (
+    "Abgezogen: {components} p.a.; Produktkosten (TER) der Anlageinstrumente sind nicht abgezogen."
+)
+# H-306 Rest 6: welche Gebuehrenannahme gilt (Mandat oder Firma).
+NOTICE_FEE_SOURCE_MANDATE = (
+    "Gebührenannahme: Gebührenvereinbarung dieses Mandats (festgehalten im aktuellen "
+    "Empfehlungslauf, wie im Kostenausweis)."
+)
+NOTICE_FEE_SOURCE_FIRM = (
+    "Gebührenannahme: aktuelle Gebührenvereinbarung der Firma, nicht mandatsspezifisch "
+    "(für dieses Mandat liegt kein Empfehlungslauf zur aktuellen Strategie vor)."
+)
+FEE_SOURCE_NOTICES = {
+    "mandate_recommendation_run": NOTICE_FEE_SOURCE_MANDATE,
+    "firm_current_policy": NOTICE_FEE_SOURCE_FIRM,
+}
+NOTICE_BENCHMARK_GROSS = "Benchmark vor Gebühren (brutto)."
+# C305-01 (Codex H-305): frei eingegebene Saetze heissen «angenommene Gebühr».
+NOTICE_BENCHMARK_ASSUMED = "Benchmark nach angenommener Gebühr von {fee} p.a. (frei eingegeben)."
+NOTICE_CURRENCY_CONVERTED = "Renditen in {ccy} umgerechnet, Währungsrisiko ungesichert."
+NOTICE_CURRENCY_NATIVE = "Renditen in {ccy}, keine Währungsumrechnung erforderlich."
+NOTICE_CURRENCY_UNCONVERTED = (
+    "Renditen der Indexdaten ohne Umrechnung in {ccy}; Währungseffekte sind nicht berücksichtigt."
+)
+# H-306 AUD-BT-03 (D9/BT-12): Renditebasis je Reihe, nie eine stille
+# Total-Return-Anmutung. Schluessel wie services.market_data.return_provenance.
+RETURN_BASIS_TEXTS = {
+    "TR": "Gesamtrendite (Erträge wieder angelegt)",
+    "TR_EST": "geschätzte Gesamtrendite (Kursrendite zuzüglich geschätzter Dividenden)",
+    "PR": "Kursrendite ohne Dividenden und Erträge",
+    "MODEL_ACCRUAL": "modellierter Zinsertrag aus einer Zinssatzreihe",
+    "gemischt": "gemischte Renditebasis (Gesamt- und Kursrenditen)",
+}
+RETURN_BASIS_UNKNOWN_TEXT = "Renditebasis unbekannt (Dividenden und Erträge nicht belegt)"
+NOTICE_RETURN_BASIS_ALL = "Renditebasis: {basis} für alle Reihen."
+NOTICE_RETURN_BASIS_BY_SERIES = "Renditebasis je Reihe: {parts}."
+NOTICE_RETURN_BASIS_NOT_RECORDED = (
+    "Renditebasis der Kursdaten nicht hinterlegt: ob Dividenden und Erträge enthalten sind, "
+    "ist nicht belegt."
+)
+NOTICE_RESOLUTION_ANNUAL = "Auflösung: Jahresrenditen je Kalenderjahr."
+NOTICE_RESOLUTION_DAILY = "Auflösung: tägliche Schlusskurse."
+NOTICE_DRAWDOWN_ANNUAL = (
+    "Jahresend-Drawdown: auf Jahresendwerten berechnet; Verluste innerhalb eines "
+    "Jahres sind nicht erfasst und können grösser sein."
+)
+NOTICE_DRAWDOWN_DAILY = "Max. Drawdown auf Tageswerten berechnet."
+# H-311 WM-09: Grenzen der Methode (services/backtest_strategy.py: heutige
+# SOLL-Gewichte auf die Vergangenheit, kein Transaktions-/Rebalancingabzug,
+# keine Steuern des Anlegers).
+NOTICE_METHOD_LIMITS = (
+    "Rückschau: Die heute festgelegten Strategiegewichte werden rückwirkend auf "
+    "die Vergangenheit angewendet. Transaktions- und Rebalancingkosten sind nicht "
+    "abgezogen; Steuern des Anlegers sind nicht berücksichtigt."
+)
+# --- Ende Owner-/Rechtsfreigabe ausstehend ----------------------------------
+
+FEE_BASIS_AGREEMENT = "fee_agreement"
+FEE_BASIS_USER_INPUT = "user_input"
+
+# ---------------------------------------------------------------------------
+# C305-01 (Codex H-305): Herkunft und Abzug der Kosten GETRENNT.
+#
+# Befund: eine frei eingegebene Strategie-/Vergleichsgebuehr ergab
+# ``fee_basis=user_input`` und zugleich ``cost_basis={strategy: net,
+# benchmark: net}`` -- das oeffentliche Feld behauptete vertragliches Netto.
+# Jetzt: ``fee_origin`` (Herkunft je Seite) und ``fee_deduction`` (abgezogener
+# Satz je Seite, MWST-Status) sind eigene Felder; ``cost_basis`` (Alt-Feld)
+# wird aus der HERKUNFT abgeleitet, nie aus dem Satz allein:
+#
+# * ``agreed_mandate``  -- Vereinbarung dieses Mandats (Empfehlungslauf):
+#   «net», auch beim vereinbarten Nullsatz (vereinbart 0 = netto);
+# * ``firm_policy_not_mandate_specific`` -- aktuelle Vereinbarung der Firma
+#   (kein Lauf zum Mandat): «net», sichtbar «nicht mandatsspezifisch»;
+# * ``assumed_user_input`` -- frei eingegeben: «assumed», Text «nach
+#   angenommener Gebühr», nie «net»;
+# * ``none`` -- keine Kosten: «gross» (vor Gebühren).
+#
+# Die Vergleichsseite (Benchmark) hat keine Kundenvereinbarung: nur
+# ``assumed_user_input`` oder ``none``, nie «net».
+FEE_ORIGIN_AGREED_MANDATE = "agreed_mandate"
+FEE_ORIGIN_FIRM_POLICY = "firm_policy_not_mandate_specific"
+FEE_ORIGIN_ASSUMED = "assumed_user_input"
+FEE_ORIGIN_NONE = "none"
+COST_BASIS_NET = "net"
+COST_BASIS_ASSUMED = "assumed"
+COST_BASIS_GROSS = "gross"
+_FEE_SOURCE_MANDATE_RUN = "mandate_recommendation_run"
+# MWST (Koordinator 24.12.): die Saetze der Vereinbarung sind netto exkl.
+# MWST. Ist die Firma steuerpflichtig mit bekanntem Satz, zieht der Backtest
+# wie Prognose und Kostenausweis Satz x (1 + MWST) ab (Status ``included``);
+# sonst sichtbar «ohne MWST» (``rate_missing``/``unknown``) bzw. ohne Zusatz
+# (``not_liable``). Freie Eingaben und die Vergleichsseite: ``not_applicable``
+# (angenommene Gebuehr, kein MWST-Zuschlag). Werte wie core.fee_agreement.
+FEE_VAT_INCLUDED = "included"
+FEE_VAT_NOT_LIABLE = "not_liable"
+FEE_VAT_RATE_MISSING = "rate_missing"
+FEE_VAT_UNKNOWN = "unknown"
+FEE_VAT_NOT_APPLICABLE = "not_applicable"
+# [INT] 3d: Satz zum MWST-Status wortgleich wie die Prognose-Kostenbasis
+# (core.fee_agreement.FORECAST_VAT_NOTES, Test test_int3d_fee_wording); so
+# sagt auch der Backtest bei nicht steuerpflichtiger Firma, dass keine MWST
+# abgezogen ist.
+FEE_VAT_NOTES = {
+    FEE_VAT_INCLUDED: "Die Mehrwertsteuer ist wie im Kostenausweis enthalten.",
+    FEE_VAT_NOT_LIABLE: "Keine Mehrwertsteuer: die Firma ist nicht mehrwertsteuerpflichtig.",
+    FEE_VAT_RATE_MISSING: (
+        "Mandatsgebühren ohne MWST: die Firma ist mehrwertsteuerpflichtig, aber ohne "
+        "gültigen MWST-Satz erfasst (wie im Kostenausweis nicht enthalten)."
+    ),
+    FEE_VAT_UNKNOWN: "Mandatsgebühren ohne MWST: MWST-Status der Firma nicht übergeben.",
+}
+
+
+def fee_vat_clause(vat_status: str | None, vat_rate_bps: int | None) -> str:
+    """Zusatz zum Satz: « zzgl. MWST 8.1 %» / « ohne MWST» / «»."""
+    if vat_status == FEE_VAT_INCLUDED and vat_rate_bps:
+        return f" zzgl. MWST {vat_rate_bps / 100:g} %"
+    if vat_status in (FEE_VAT_RATE_MISSING, FEE_VAT_UNKNOWN):
+        return " ohne MWST"
+    return ""
+
+
+def agreed_fee_label(annual_bps: int, vat_status: str | None, vat_rate_bps: int | None) -> str:
+    """Satz der Vereinbarung in derselben Form wie die Prognose-Kostenbasis
+    (core.fee_agreement.forecast_cost_basis, [INT] 3d): «1.20 % p.a.»,
+    «1.20 % p.a. zzgl. MWST 8.1 % = 1.30 % p.a.» oder «1.20 % p.a. ohne MWST»."""
+    text = f"{annual_bps / 100:.2f} % p.a." + fee_vat_clause(vat_status, vat_rate_bps)
+    if vat_status == FEE_VAT_INCLUDED and vat_rate_bps:
+        text += f" = {annual_bps * (10_000 + vat_rate_bps) / 10_000 / 100:.2f} % p.a."
+    return text
+
+
+def fee_origin(fee_basis: str | None, fee_source: str | None = None) -> str:
+    """Herkunft der Strategie-Kosten. Ohne Quellangabe (aeltere Ergebnisse)
+    gilt eine Vereinbarung ehrlich als «nicht mandatsspezifisch»."""
+    if fee_basis == FEE_BASIS_AGREEMENT:
+        return FEE_ORIGIN_AGREED_MANDATE if fee_source == _FEE_SOURCE_MANDATE_RUN else FEE_ORIGIN_FIRM_POLICY
+    if fee_basis == FEE_BASIS_USER_INPUT:
+        return FEE_ORIGIN_ASSUMED
+    return FEE_ORIGIN_NONE
+
+
+def benchmark_fee_origin(benchmark_fee_bps: object) -> str:
+    """Vergleichsseite: freie Eingabe oder keine Kosten -- nie vereinbart."""
+    return FEE_ORIGIN_ASSUMED if int(benchmark_fee_bps or 0) > 0 else FEE_ORIGIN_NONE
+
+
+def cost_basis_for_origin(origin: str | None) -> str:
+    """Alt-Feld ``cost_basis``: «net» nur mit Vereinbarung."""
+    if origin in (FEE_ORIGIN_AGREED_MANDATE, FEE_ORIGIN_FIRM_POLICY):
+        return COST_BASIS_NET
+    if origin == FEE_ORIGIN_ASSUMED:
+        return COST_BASIS_ASSUMED
+    return COST_BASIS_GROSS
+
+
+def is_agreed_origin(origin: str | None) -> bool:
+    return origin in (FEE_ORIGIN_AGREED_MANDATE, FEE_ORIGIN_FIRM_POLICY)
+
+
+# C305-01: vereinbarter Nullsatz -- netto, ohne Kostenvergleich (netto = brutto).
+NOTICE_NET_AGREEMENT_ZERO = (
+    "Wertentwicklung nach Gebühren gemäss Vereinbarung (0.00 % p.a.); vereinbart ist "
+    "kein jährlicher Satz, die Wertentwicklung netto entspricht der vor Gebühren."
+)
+
+NOTICE_KEYS = ("simulated", "past_performance", "costs", "currency", "return_basis",
+               "data_source", "resolution", "drawdown_basis", "method_limits")
+
+# H-306 (CIO-Punkt): Herkunft je Renditereihe -- neutraler Proxy-Name,
+# Ursprungswaehrung, Umrechnung; die Proxies bilden nicht die Anlageklassen
+# des Mandats in der Referenzwaehrung ab.
+NOTICE_DATA_SOURCE_NOT_RECORDED = "Datenquellen der Renditereihen nicht hinterlegt."
+NOTICE_PROXY_METHOD = (
+    "Die Proxy-Reihen sind repräsentative Marktindizes und bilden nicht die Anlageklassen "
+    "des Mandats in {ccy} ab."
+)
+
+
+def data_source_notice(series: list | tuple | None, currency: str) -> str:
+    """``series`` = ``[[Bezeichnung, Proxy-Name | None, [Waehrungen]]]``."""
+    ccy = str(currency or "").upper()
+    if not series:
+        return NOTICE_DATA_SOURCE_NOT_RECORDED
+    parts = []
+    for label, proxy, ccys in series:
+        ccys = [str(c) for c in (ccys or [])]
+        origin = f"Proxy {proxy}" if proxy else "erfasste Renditereihe"
+        shown = ", ".join(ccys) if ccys else "Währung nicht hinterlegt"
+        if not ccys:
+            moved = "Umrechnung nicht belegt"
+        elif any(c != ccy for c in ccys):
+            moved = f"ungesichert in {ccy} umgerechnet"
+        else:
+            moved = "ohne Umrechnung"
+        parts.append(f"{label}: {origin} ({shown}), {moved}")
+    text = "Datenquelle je Reihe: " + "; ".join(parts) + "."
+    if any(proxy for _label, proxy, _c in series):
+        text += " " + NOTICE_PROXY_METHOD.format(ccy=ccy)
+    return text
+
+
+def return_basis_notice(series: list | tuple | None) -> str:
+    """H-306 AUD-BT-03: ``series`` = ``[(Bezeichnung, Basis)]`` der gezeigten
+    Reihen (Basis ``TR``/``TR_EST``/``PR``/``MODEL_ACCRUAL``/``gemischt``/``None``);
+    ``None`` = die Daten tragen keine Basis (z. B. Tageskurse)."""
+    if series is None:
+        return NOTICE_RETURN_BASIS_NOT_RECORDED
+    texts = [(label, RETURN_BASIS_TEXTS.get(basis, RETURN_BASIS_UNKNOWN_TEXT)) for label, basis in series]
+    distinct = list(dict.fromkeys(text for _label, text in texts))
+    if len(distinct) == 1:
+        return NOTICE_RETURN_BASIS_ALL.format(basis=distinct[0])
+    if not distinct:
+        return NOTICE_RETURN_BASIS_NOT_RECORDED
+    parts = "; ".join(
+        ", ".join(label for label, t in texts if t == text) + f" {text}" for text in distinct
+    )
+    return NOTICE_RETURN_BASIS_BY_SERIES.format(parts=parts)
+
+
+def required_notices(
+    *,
+    currency: str,
+    resolution_used: str | None,
+    fee_label: str | None = None,
+    fee_basis: str | None = None,
+    return_currency: str | None = None,
+    converted_currencies: list | tuple | None = None,
+    fee_components: list | tuple | None = None,
+    fee_source: str | None = None,
+    benchmark_present: bool = False,
+    benchmark_fee_label: str | None = None,
+    return_basis_series: list | tuple | None = None,
+    data_source_series: list | tuple | None = None,
+    fee_bps: int | None = None,
+    fee_vat_status: str | None = None,
+    fee_vat_rate_bps: int | None = None,
+) -> list[dict[str, str]]:
+    """Pflichthinweise in fester Reihenfolge (``NOTICE_KEYS``) als
+    ``[{"key", "text"}]``. ``fee_label``: Kosten p.a. bereits formatiert
+    (z. B. «1.00 %»), ``None`` = keine Kosten. ``fee_components``: die
+    abgezogenen Saetze der Vereinbarung als ``(Bezeichnung, «1.00 %»)``.
+    ``benchmark_present``/``benchmark_fee_label``: Kostenbasis des Benchmarks."""
+    ccy = str(currency or "CHF").upper()
+    # C305-01: der Text folgt der Herkunft (``fee_origin``), nicht dem Satz --
+    # ein vereinbarter Nullsatz ist «nach Gebühren gemäss Vereinbarung (0.00 %)».
+    if is_agreed_origin(fee_origin(fee_basis, fee_source)):
+        fee_text = f"{fee_label} p.a." if fee_label else None
+        if fee_label and fee_bps is not None:
+            # MWST wie Prognose/Kostenausweis (Satz x (1 + MWST)), gleiche Form.
+            fee_text = agreed_fee_label(int(fee_bps), fee_vat_status, fee_vat_rate_bps)
+        costs = NOTICE_NET_AGREEMENT.format(fee=fee_text) if fee_text else NOTICE_NET_AGREEMENT_ZERO
+        if fee_text and fee_vat_status in FEE_VAT_NOTES:
+            costs += " " + FEE_VAT_NOTES[fee_vat_status]
+        if fee_components:
+            costs += " " + NOTICE_AGREEMENT_COMPONENTS.format(
+                components=", ".join(f"{label} {fee}" for label, fee in fee_components))
+        # H-306 Rest 6: Herkunft der Vereinbarung; ohne Angabe (aeltere
+        # Ergebnisse) ehrlich «nicht mandatsspezifisch».
+        costs += " " + FEE_SOURCE_NOTICES.get(str(fee_source or ""), NOTICE_FEE_SOURCE_FIRM)
+    elif fee_label:
+        costs = NOTICE_ASSUMED_COSTS.format(fee=fee_label)
+    else:
+        costs = NOTICE_GROSS
+    if benchmark_present:
+        costs += " " + (NOTICE_BENCHMARK_ASSUMED.format(fee=benchmark_fee_label)
+                        if benchmark_fee_label else NOTICE_BENCHMARK_GROSS)
+    if fee_label or (benchmark_present and benchmark_fee_label):
+        costs += " " + NOTICE_FEE_DEDUCTION_CONVENTION
+    if return_currency and str(return_currency).upper() == ccy:
+        currency_text = (
+            NOTICE_CURRENCY_CONVERTED if converted_currencies else NOTICE_CURRENCY_NATIVE
+        ).format(ccy=ccy)
+    else:
+        currency_text = NOTICE_CURRENCY_UNCONVERTED.format(ccy=ccy)
+    daily = str(resolution_used or "annual") == "daily"
+    return [
+        {"key": "simulated", "text": NOTICE_SIMULATED},
+        {"key": "past_performance", "text": NOTICE_PAST_PERFORMANCE},
+        {"key": "costs", "text": costs},
+        {"key": "currency", "text": currency_text},
+        {"key": "return_basis", "text": return_basis_notice(return_basis_series)},
+        {"key": "data_source", "text": data_source_notice(data_source_series, ccy)},
+        {"key": "resolution", "text": NOTICE_RESOLUTION_DAILY if daily else NOTICE_RESOLUTION_ANNUAL},
+        {"key": "drawdown_basis", "text": NOTICE_DRAWDOWN_DAILY if daily else NOTICE_DRAWDOWN_ANNUAL},
+        {"key": "method_limits", "text": NOTICE_METHOD_LIMITS},  # H-311 WM-09
+    ]
+
+
+# H-294 (Codex-Audit C294-03): nicht messbare Kennzahl (Wert ``None``) ist
+# «nicht messbar» mit Grund -- nie 0 %, 0.00 oder «0 Mt.».
+METRIC_NOT_MEASURABLE = "nicht messbar"
+METRIC_NOT_MEASURABLE_DEFAULT_REASON = (
+    "Für diese Kennzahl liegen nicht genügend Beobachtungen vor."
+)
+# H-294 (BT-05/08/20): Drawdown auf Jahresendwerten heisst «Jahresend-Drawdown»,
+# nicht grösster (zwischenzeitlicher) Verlust.
+DRAWDOWN_LABEL_ANNUAL = "Jahresend-Drawdown"
+DRAWDOWN_LABEL_DAILY = "Max. Drawdown (Tageswerte)"
+
+
+def drawdown_label(resolution_used) -> str:
+    """Bezeichnung des maximalen Drawdowns je Aufloesung des Pfads."""
+    return DRAWDOWN_LABEL_DAILY if resolution_used == "daily" else DRAWDOWN_LABEL_ANNUAL
+
+
+# H-306 rest2 Punkt 5: Sektorschluessel der Produktdaten (englisch, Daten
+# bleiben unveraendert) -> deutsche Anzeigenamen fuer App, PDF und Reporting.
+# Eine Zuordnung fuer alle Kanaele; ein unbekannter Schluessel wird sichtbar
+# als «nicht zugeordnet: <Schluessel>» ausgewiesen, nie still uebersetzt oder
+# verschluckt.
+SECTOR_DISPLAY_LABELS: dict[str, str] = {
+    "Information Technology": "Informationstechnologie",
+    "Financials": "Finanzwesen",
+    "Industrials": "Industrie",
+    "Health Care": "Gesundheitswesen",
+    "Consumer Discretionary": "Zyklische Konsumgüter",
+    "Consumer Staples": "Basiskonsumgüter",
+    "Energy": "Energie",
+    "Utilities": "Versorger",
+    "Materials": "Grundstoffe",
+    "Real Estate": "Immobilien",
+    "Communication Services": "Kommunikationsdienste",
+    "Bonds Govt+Corp IG": "Obligationen Staaten und Unternehmen (Investment Grade)",
+    "Bonds High Yield": "Hochzinsobligationen",
+    "Bonds Emerging Markets": "Obligationen Schwellenländer",
+    "Commodities": "Rohstoffe",
+    "Alternatives": "Alternative Anlagen",
+    "Private Equity": "Private Equity",
+    "Digital Assets": "Digitale Vermögenswerte",
+    "Cash & Equivalents": "Liquidität und Geldmarkt",
+}
+SECTOR_UNMAPPED_PREFIX = "nicht zugeordnet: "
+# [INT] 3c: Sammelschluessel ohne Sektordaten aus #1148 (H-306 AUD-DC-01,
+# services.product_exposures.UNASSIGNED_EXPOSURE_KEY); ist schon ein
+# Anzeigename und bekommt kein Praefix («nicht zugeordnet: nicht zugeordnet»).
+SECTOR_UNASSIGNED_KEY = "nicht zugeordnet"
+
+
+def sector_label(key) -> str:
+    """Deutscher Anzeigename eines Sektorschluessels der Produktdaten."""
+    text = str(key)
+    if text == SECTOR_UNASSIGNED_KEY:
+        return text
+    return SECTOR_DISPLAY_LABELS.get(text) or f"{SECTOR_UNMAPPED_PREFIX}{text}"
+
+
+def sector_labels(*exposures) -> dict[str, str]:
+    """``{Schluessel: Anzeigename}`` fuer alle Schluessel der Expositionen."""
+    keys = {str(k) for exposure in exposures for k in (exposure or {})}
+    return {key: sector_label(key) for key in sorted(keys)}
+
+
+def sector_display_map(exposure) -> dict[str, int]:
+    """Exposition mit Anzeigenamen als Schluessel (Werte summiert)."""
+    out: dict[str, int] = {}
+    for key, value in (exposure or {}).items():
+        label = sector_label(key)
+        out[label] = out.get(label, 0) + int(value or 0)
+    return out
+
+
+# --- H-314 W4-5 / W4-6: Kennzahlen des heutigen Depots im Depot-Check --------
+#
+# Eine Quelle fuer API, App und PDF: der Depot-Check legt die fertigen Saetze
+# (Zahlen aus den bp formatiert) in sein Ergebnis; App und PDF zeigen sie.
+NOT_COMPUTED_FOR_THIS_CHECK = "für diesen Depotcheck nicht berechnet"
+
+TE_EXANTE_TITLE = "Abweichung von der Strategie"
+# {x}: Prozentwert samt Zeichen («1.27 %»).
+TE_EXANTE_TEXT = (
+    "Abweichung von der Strategie (Tracking Error, Modellwert): {x} p.a. Das ist die "
+    "erwartete jährliche Schwankung der Renditedifferenz zwischen Ihrem heutigen Depot "
+    "und der empfohlenen Strategie. Grundlage sind die Kapitalmarktannahmen auf Ebene "
+    "der Anlageklassen."
+)
+TE_LARGEST_TEXT = "Grösster Beitrag: {asset_class} ({y} Prozentpunkte {direction} der Strategie)."
+# {source}: Herkunft der Korrelation; {ic}: Freigabevermerk.
+TE_PROVENANCE_TEXT = "Modellwert; {source}; {ic}."
+TE_CORRELATION_SOURCE_CMA = "Korrelation aus den Kapitalmarktannahmen"
+TE_CORRELATION_SOURCE_DEFAULT = "Standard-Korrelation für den Schweizer Markt"
+TE_DIRECTION_ABOVE = "über"
+TE_DIRECTION_BELOW = "unter"
+TE_LIMIT_TEXT = (
+    "Abweichungen innerhalb einer Anlageklasse (andere Titel, Regionen, Währungen) sind "
+    "nicht enthalten. Der tatsächliche Unterschied kann deshalb grösser sein."
+)
+TE_EXANTE_REASON_TEXTS = {
+    "STRESS_EXPOSURE_NOT_VALUED": "das heutige Depot ist nicht vollständig bewertet",
+    "TE_EXANTE_SOLL_HIDDEN": "die Strategie ist veraltet oder nicht vorhanden",
+    "TE_EXANTE_CMA_MISSING": "die Kapitalmarktannahmen der Strategie sind nicht verfügbar",
+}
+
+CREDIT_QUALITY_TITLE = "Bonität der Obligationen"
+# {ig}/{hy}/{nr}/{ne}: Prozentwerte samt Zeichen («75.0 %»).
+CREDIT_QUALITY_TEXT = (
+    "Bonität der Obligationen (gemäss erfasstem Rating): {ig} Investment Grade, {hy} High "
+    "Yield, {nr} ohne Rating, für {ne} ist kein Rating erfasst."
+)
+CREDIT_HY_TEXT = "High Yield bedeutet tiefere Bonität: höhere Zinsen, aber ein höheres Ausfallrisiko."
+CREDIT_FUND_LIMIT_TEXT = (
+    "Bei Fonds ist ein einziges, durchschnittliches Rating erfasst. Einzelne Anlagen im "
+    "Fonds können schlechter bewertet sein."
+)
+CREDIT_NOT_APPLICABLE_TEXT = "Bonität der Obligationen: nicht anwendbar, das Depot enthält keine Obligationen."
+CREDIT_REASON_TEXTS = {
+    "STRESS_EXPOSURE_NOT_VALUED": "das heutige Depot ist nicht vollständig bewertet",
+}
+# {z}/{x}: Prozentwerte samt Zeichen; {ic}: Freigabevermerk der Schwelle.
+CREDIT_THRESHOLD_TEXT = (
+    "High Yield und Obligationen ohne Rating machen {z} der Obligationen aus "
+    "(Hinweisschwelle {x}; {ic})."
+)
+CREDIT_SUBCLASS_HY_TEXT = (
+    "Bei {n} Obligationenposition(en) ohne erfasstes Rating deutet die Sub-Klasse auf "
+    "High Yield hin (nur Hinweis, nicht in der Verteilung)."
+)
+CREDIT_CLASS_LABELS = {
+    "AAA": "AAA", "AA": "AA", "A": "A", "BBB": "BBB", "BB": "BB", "B": "B", "CCC": "CCC",
+    "NR": "ohne Rating (NR)", "nicht_erfasst": "kein Rating erfasst",
+}
+
+
+def not_computed_line(title: str, reason_text: str | None = None) -> str:
+    """«<Titel>: für diesen Depotcheck nicht berechnet[ (<Grund>)].»"""
+    reason = f" ({reason_text})" if reason_text else ""
+    return f"{title}: {NOT_COMPUTED_FOR_THIS_CHECK}{reason}."

@@ -149,8 +149,17 @@ import itertools
 import numpy as np
 
 from .certification import wilson_upper_bound
+# Modul-Importe (Attribut beim Aufruf gelesen, wie vorher die lokalen Importe):
+# beide importieren weder Solver noch diesen Screen.
+from . import constraints as _constraints
+from . import priority_scope as _priority_scope
 
-GOAL_REACHABILITY_SCREEN_VERSION = "goal_reachability_screen_v6_local_search_no_auto_demotion"
+# v7 (A-11, Codex H-287): der Screen beruecksichtigt mindestens die
+# publizierte zulaessige Allokation als Zeugen (``with_published_witness``) und
+# nennt in Screen, Zertifikat und Zielzeile die Bewertungsbasis
+# (``evaluation_basis`` = ``PRIORITY_SCOPE_POLICY_VERSION``).
+GOAL_REACHABILITY_SCREEN_VERSION = "goal_reachability_screen_v7_local_search_no_auto_demotion_published_witness"
+WITNESS_KIND_PUBLISHED = "published_allocation"
 GOAL_REACHABILITY_CERTIFICATE_VERSION = "max_smoothed_success_multistart_v2_local_only"
 # Fortsetzung der logistischen Glaettung (Anteil des Zielwerts): breit zuerst
 # (Gradient auch weit vom Ziel), zuletzt die Stufe-1-Breite.
@@ -241,7 +250,6 @@ def _build_screening_context(context):
 def candidate_allocations(context) -> list[np.ndarray]:
     """Pruefmenge K (siehe Modul-Docstring), dedupliziert auf 1 bps."""
     from . import solver as _solver
-    from .constraints import is_feasible
 
     raw = list(_solver.build_initial_guesses(
         context.bounds,
@@ -255,7 +263,7 @@ def candidate_allocations(context) -> list[np.ndarray]:
     candidates: list[np.ndarray] = []
     for w in raw:
         w = np.asarray(w, dtype=np.float64)
-        ok, _violations = is_feasible(
+        ok, _violations = _constraints.is_feasible(
             w, bounds=context.bounds, constraints=context.scipy_constraints,
         )
         if not ok:
@@ -312,14 +320,27 @@ def _feasible_set_center(candidates: list[np.ndarray], context) -> np.ndarray | 
     if bounds is None:
         return center
     from . import solver as _solver
-    from .constraints import is_feasible
 
-    ok, _violations = is_feasible(
+    ok, _violations = _constraints.is_feasible(
         center, bounds=bounds, constraints=getattr(context, "scipy_constraints", None) or [],
     )
     if ok:
         return center
     return _solver._project_onto_feasible_set(center, context)
+
+
+def _reads_scope_wealth(context, goals) -> bool:
+    """Braucht die Zielbewertung den Replay-Kontext (``_context_scope_wealth``)?
+
+    Ja, wenn ein Scope vom gemeinsamen Pfad abweicht (Engine v10) oder der
+    Kontext ein Reservekonto fuehrt (A-11: ``PriorityScopeWealth.for_goal``
+    zaehlt es bei Vermoegenszielen). Sonst ist der gemeinsame Pfad bereits
+    die Groesse, die Zielfunktion und Publikation lesen.
+    """
+
+    if any(getattr(context, "reserve_balance_series_rappen", None) or ()):
+        return True
+    return any(_priority_scope._scope_differs(goal) for goal in goals)
 
 
 def certify_goal_reachability(
@@ -345,7 +366,6 @@ def certify_goal_reachability(
 
     from . import solver as _solver
     from .certification import effective_sample_size
-    from .constraints import is_feasible
     from .objective import _goal_probability_core, _success_margin_per_path
 
     threshold = UNREACHABLE_TAU_FRACTION * float(tau)
@@ -361,9 +381,10 @@ def certify_goal_reachability(
         "max_probability": 0.0, "best_w": None, "n_evaluations": 0,
     }
 
-    from .priority_scope import _scope_differs
-
-    scoped_goal = _scope_differs(goal)
+    # A-11 (Auflage Abnahme 15.12.): auch ohne abweichenden Scope ueber
+    # ``for_goal``, sobald der Kontext ein Reservekonto fuehrt -- ein
+    # Vermoegensziel liest dann Pfad plus Reservekonto wie die Zielfunktion.
+    scoped_goal = _reads_scope_wealth(screening_context, (goal,))
 
     def evaluate(w: np.ndarray, *, feasible: bool) -> np.ndarray | None:
         wealth = _solver._simulate_context_wealth(screening_context, w)
@@ -404,7 +425,7 @@ def certify_goal_reachability(
         status = CERTIFICATE_STATUS_UNAVAILABLE
     if status is None:
         def is_ok(w: np.ndarray) -> bool:
-            return bool(is_feasible(w, bounds=bounds, constraints=constraints)[0])
+            return bool(_constraints.is_feasible(w, bounds=bounds, constraints=constraints)[0])
 
         for x0 in starts:
             x = np.asarray(x0, dtype=np.float64)
@@ -468,7 +489,17 @@ def certify_goal_reachability(
         "n_evaluations": int(state["n_evaluations"]),
         "widths": list(CERTIFICATE_WIDTHS),
         "screening_cube_hash": cube_hash,
+        "evaluation_basis": _evaluation_basis(),
     }
+
+
+def _evaluation_basis() -> str:
+    """Bewertungsbasis der Zielpruefung: der Scope-Vertrag, unter dem
+    Zielfunktion, Publikation, Screen und Zertifikat ein Ziel lesen
+    (``PriorityScopeWealth.for_goal``; seit A-11 Vermoegensziele inklusive
+    Reservekonto des eigenen Scopes)."""
+
+    return _priority_scope.PRIORITY_SCOPE_POLICY_VERSION
 
 
 def goal_reachability_screen(context) -> dict | None:
@@ -501,9 +532,8 @@ def goal_reachability_screen(context) -> dict | None:
     }
     mode = objective_contract_of(context).objective_mode
     risk_variant = mode != OBJECTIVE_GOAL_SHORTFALL
-    from .priority_scope import _scope_differs, scope_wealth_for
 
-    any_scoped = any(_scope_differs(goal) for goal in validation_context.liabilities)
+    any_scoped = _reads_scope_wealth(validation_context, validation_context.liabilities)
     evaluated = 0
     for w in candidates:
         # Default: Entscheid an tau/2 genuegt. Risikomass-Variante: ein Ziel
@@ -517,11 +547,16 @@ def goal_reachability_screen(context) -> dict | None:
         evaluated += 1
         wealth = _solver._simulate_context_wealth(validation_context, w)
         # Engine v10: jedes Ziel auf seinem priorisierten Scope (direkter
-        # Replay, nur wenn ein Scope vom gemeinsamen Pfad abweicht).
+        # Replay, nur wenn ein Scope vom gemeinsamen Pfad abweicht). A-11
+        # (Auflage Abnahme 15.12.): auch dann, wenn der Kontext ein
+        # Reservekonto fuehrt -- nur der Replay-Kontext kennt es. Vorher
+        # entstand ohne abweichenden Scope ein kontextloser Wrapper: der
+        # Screen bewertete ein Vermoegensziel ohne Reservekonto (0.28, "nicht
+        # erreichbar"), die Zielfunktion mit (1.0).
         scopes = (
             _solver._context_scope_wealth(validation_context, w, wealth)
             if any_scoped
-            else scope_wealth_for(wealth, validation_context.liabilities, None)
+            else _priority_scope.scope_wealth_for(wealth, validation_context.liabilities, None)
         )
         annualized = _solver._annualized_twr_bps_per_path(validation_context, w)
         for gid in open_ids:
@@ -575,6 +610,7 @@ def goal_reachability_screen(context) -> dict | None:
     flagged = set(not_tau_reachable if risk_variant else unreachable)
     return {
         "version": GOAL_REACHABILITY_SCREEN_VERSION,
+        "evaluation_basis": _evaluation_basis(),
         "role": "advisory_disclosure_only",
         "objective_mode": mode,
         "screening_seed": int(validation_seed),
@@ -607,6 +643,9 @@ def goal_reachability_screen(context) -> dict | None:
                 "penalty_exempt": False,
                 # Engine v9: lokale Suche (nur fuer Screen-Misses an tau/2).
                 "certificate": row.get("certificate"),
+                # v7: gesetzt von ``with_published_witness``, wenn die
+                # publizierte Allokation der beste bekannte Zeuge ist.
+                "witness": None,
                 # Engine v11: nie zertifiziert unerreichbar (kein globaler
                 # Nachweis); ein Miss ist nur ein Vorschlag an den Berater.
                 "certified_unreachable": False,
@@ -638,10 +677,136 @@ def goal_reachability_screen(context) -> dict | None:
 
 def _best_found(row: dict) -> float:
     certificate = row.get("certificate") or {}
+    witness = row.get("witness") or {}
     return max(
         float(row.get("max_probability") or 0.0),
         float(certificate.get("max_probability") or 0.0),
+        float(witness.get("probability") or 0.0),
     )
+
+
+def with_published_witness(context, screen: dict | None, weights) -> dict | None:
+    """A-11 (Codex H-287): der Screen beruecksichtigt mindestens den
+    gefundenen zulaessigen Zeugen.
+
+    Screen und lokale Suche pruefen eine endliche Menge. Findet der Solver
+    danach eine zulaessige Allokation, die ein dort nicht gefundenes Ziel
+    erreicht, widersprach die Offenlegung bisher dem eigenen Ergebnis
+    ("mit den geprueften Allokationen nicht erreicht", Revision empfohlen),
+    obwohl ein zulaessiger Zeuge vorlag. Diese Funktion bewertet die
+    publizierte Allokation ``weights`` fuer jedes NICHT gefundene Ziel auf
+    demselben Screening-Wuerfel und derselben Bewertungsbasis
+    (``for_goal``) wie Screen und Zertifikat und faltet sie ein:
+
+    * ``witness`` der Zielzeile traegt Art, Gewichte, Wahrscheinlichkeit und
+      obere Wilson-Grenze; ``max_probability`` / ``max_upper_bound`` sind
+      danach nie kleiner als die des Zeugen;
+    * erreicht die obere Grenze des Zeugen die Screen-Schwelle (``tau/2``,
+      Risikovariante ``tau``), ist das Ziel gefunden: Status, ``reachable``,
+      ``revision_suggested`` und die Listen des Screens folgen.
+
+    Nur Offenlegung NACH dem Solve: der Kontext (Suchbudget
+    ``_protects_unfound_goal``, Inhalts-Hash) bleibt der Screen vor dem
+    Solve. Ohne nicht gefundenes Ziel, ohne Screening-Wuerfel oder bei einer
+    unzulaessigen Allokation kommt ``screen`` unveraendert zurueck (dasselbe
+    Objekt). Weiterhin kein Unerreichbarkeitsnachweis."""
+    if not screen or weights is None:
+        return screen
+    risk_variant = screen.get("objective_mode") != "goal_shortfall"
+    open_ids = {
+        str(row["goal_id"]) for row in screen.get("goals") or ()
+        if row.get("status") == "not_found_reachable_in_screen_set" or row.get("revision_suggested")
+    }
+    if not open_ids:
+        return screen
+    from . import solver as _solver
+    from .objective import _goal_probability_core
+
+    w = np.asarray(weights, dtype=np.float64).reshape(-1)
+    bounds = getattr(context, "bounds", None)
+    if not np.all(np.isfinite(w)) or (
+        bounds is not None
+        and not _constraints.is_feasible(
+            w, bounds=bounds, constraints=getattr(context, "scipy_constraints", None) or [],
+        )[0]
+    ):
+        return screen
+    screening = _build_screening_context(context)
+    if screening is None:
+        return screen
+    validation_context, _seed, cube_hash = screening
+    if cube_hash != screen.get("screening_cube_hash"):
+        return screen
+    goals = {
+        str(goal.goal_id): goal
+        for goal in _screened_goals(context, int(context.horizon_years) + 1)
+    }
+    n_paths = int(validation_context.n_paths)
+    wealth = _solver._simulate_context_wealth(validation_context, w)
+
+    # Dieselbe Weiche wie ``goal_reachability_screen``.
+    scopes = (
+        _solver._context_scope_wealth(validation_context, w, wealth)
+        if _reads_scope_wealth(validation_context, validation_context.liabilities)
+        else _priority_scope.scope_wealth_for(wealth, validation_context.liabilities, None)
+    )
+    annualized = _solver._annualized_twr_bps_per_path(validation_context, w)
+    rows, found, changed = [], set(), False
+    for row in screen.get("goals") or ():
+        gid = str(row["goal_id"])
+        goal = goals.get(gid)
+        if gid not in open_ids or goal is None:
+            rows.append(row)
+            continue
+        success = _goal_probability_core(
+            scopes.for_goal(goal), goal, validation_context.advisory_wealth_rappen,
+            annualized_return_bps_per_path=annualized,
+        )
+        probability = float(np.mean(success)) if success.size else 0.0
+        if probability <= _best_found(row):
+            rows.append(row)
+            continue
+        upper = float(wilson_upper_bound(probability, n_paths))
+        tau = float(row.get("tau") or 0.0)
+        row = dict(row)
+        row["witness"] = {
+            "kind": WITNESS_KIND_PUBLISHED,
+            "bps": [int(round(x * 10000.0)) for x in w],
+            "probability": probability,
+            "upper_bound": upper,
+            "upper_bound_kind": "sampling_wilson_at_best_found_point",
+            "screening_cube_hash": cube_hash,
+            "evaluation_basis": _evaluation_basis(),
+        }
+        row["max_probability"] = probability
+        row["max_upper_bound"] = max(float(row.get("max_upper_bound") or 0.0), upper)
+        row["best_candidate_bps"] = list(row["witness"]["bps"])
+        if upper >= UNREACHABLE_TAU_FRACTION * tau:
+            row["reachable"] = True
+            row["revision_suggested"] = False
+        if upper >= tau:
+            row["tau_reachable"] = True
+        if row["tau_reachable"] if risk_variant else row["reachable"]:
+            row["status"] = "found_reachable_in_screen_set"
+            found.add(gid)
+        rows.append(row)
+        changed = True
+    if not changed:
+        return screen
+    out = dict(screen)
+    out["goals"] = rows
+    by_id = {str(row["goal_id"]): row for row in rows}
+    out["unreachable_goal_ids"] = sorted(
+        gid for gid in screen.get("unreachable_goal_ids") or () if not by_id[gid]["reachable"]
+    )
+    out["not_found_reachable_goal_ids"] = sorted(
+        gid for gid in screen.get("not_found_reachable_goal_ids") or () if gid not in found
+    )
+    out["revision_suggested_goal_ids"] = sorted(
+        gid for gid in screen.get("revision_suggested_goal_ids") or ()
+        if by_id[gid].get("revision_suggested")
+    )
+    return out
 
 
 def reachability_reasoning(screen: dict | None) -> list[str]:
@@ -730,6 +895,9 @@ def _revision_evidence(row: dict, screen: dict) -> dict:
         "goal_snapshot_hash": row.get("goal_snapshot_hash"),
         "engine_version": OPTIMIZER_ENGINE_VERSION,
         "policy": screen.get("version"),
+        # v7: dieselbe Bewertungsbasis wie Screen, Zertifikat und Zielzeile.
+        "evaluation_basis": screen.get("evaluation_basis"),
+        "witness_kind": (row.get("witness") or {}).get("kind"),
     }
 
 

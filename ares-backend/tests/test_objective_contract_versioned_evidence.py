@@ -315,3 +315,92 @@ def test_legacy_basis_states():
     assert result["status"] == "verified"
     assert result["source"] == "model_basis_resampling"
     assert result["objective_contract_version"] == "objective-contract-v2"
+
+
+# --------------------------------------------------------------------------
+# A-11 / Codex-Entscheid H-287: Bewertungsvertrag und Engine-ID angehoben --
+# Altentscheid unveraendert replayen, Neuberechnung neue Version, neuer Hash
+# --------------------------------------------------------------------------
+
+V4_HISTORY = json.loads(
+    (BACKEND_ROOT / "tests" / "fixtures" / "objective_contract_v4_history.json")
+    .read_text(encoding="utf-8")
+)["entries"]
+PRE_A11_HASH = "6d4c98f9e730c48abcae43118ef4c77c28cd841811981b70a8cb72d07cbd03f7"
+
+
+def test_decision_stored_before_a11_replays_unchanged():
+    """Der Nachweis eines vor A-11 gespeicherten Entscheids (Engine v18,
+    Scope-Vertrag v1, Screen v6; aus dem Produktcode von 2ee3501f) wird aus
+    seinen gespeicherten Feldern verifiziert -- mit seinem eigenen Hash,
+    gebunden an Modellbasis und Lauf, ohne Neuversiegelung."""
+    from services.allocation_evidence_replay import objective_contract_replay
+
+    entry = V4_HISTORY[0]
+    stored = entry["evidence"]
+    assert entry["engine_version"] == "saa_resampled_v18"
+    assert stored["goal_scope_replay_policy"] == "direct_crn_replay_per_rank_v1"
+    assert stored["goal_reachability_policy"] == "goal_reachability_screen_v6_local_search_no_auto_demotion"
+    assert stored["objective_contract_hash"] == PRE_A11_HASH
+    before = copy.deepcopy(stored)
+    result = verify_objective_contract_evidence(stored)
+    assert result["status"] == "verified", result
+    assert result["objective_contract_hash"] == PRE_A11_HASH
+    assert stored == before  # nichts umgeschrieben
+    replay = objective_contract_replay(_basis(stored), _Run(stored))
+    assert replay["status"] == "verified" and replay["optimizer_run_bound"] is True
+    assert replay["objective_contract_hash"] == PRE_A11_HASH
+
+
+def test_new_calculation_carries_the_new_contract_engine_and_hash():
+    """Eine Neuberechnung traegt Scope-Vertrag v2, Screen v7, Engine v19 und
+    einen anderen fachlichen Hash; genau diese Felder unterscheiden sie vom
+    Altentscheid (gleiches Schema objective-contract-v4)."""
+    from services.optimizer.solver import OPTIMIZER_ENGINE_VERSION
+
+    stored = V4_HISTORY[0]["evidence"]
+    current = resolve_objective_contract().as_evidence()
+    assert OPTIMIZER_ENGINE_VERSION == "saa_resampled_v19"
+    assert current["goal_scope_replay_policy"] == "direct_crn_replay_per_rank_v2"
+    assert current["objective_contract_version"] == stored["objective_contract_version"]
+    assert set(current) == set(stored)
+    assert {key for key in stored if stored[key] != current[key]} == {
+        "goal_scope_replay_policy", "goal_reachability_policy", "objective_contract_hash",
+    }
+    assert current["objective_contract_hash"] != PRE_A11_HASH
+    assert verify_objective_contract_evidence(current)["status"] == "verified"
+
+
+def test_old_decision_cannot_be_resealed_or_bound_to_a_new_run():
+    """Keine kosmetische Neuversiegelung: ein Altnachweis mit umgeschriebener
+    Kennung ist ``corrupt``, und ein Lauf unter dem neuen Vertrag bindet nicht
+    an eine Modellbasis unter dem alten."""
+    from services.allocation_evidence_replay import objective_contract_replay
+
+    stored = V4_HISTORY[0]["evidence"]
+    current = resolve_objective_contract().as_evidence()
+    relabelled = {**stored, "goal_scope_replay_policy": current["goal_scope_replay_policy"]}
+    assert verify_objective_contract_evidence(relabelled)["status"] == "corrupt"
+    assert objective_contract_replay(_basis(stored), _Run(current))["status"] == "corrupt"
+
+
+def test_content_seed_of_a_new_calculation_differs_from_the_stored_engine(monkeypatch):
+    """Die Engine-ID steht im Inhalts-Seed: derselbe Fall zieht unter v19
+    einen anderen Wuerfel als unter v18 (reproduzierbare Modelle bleiben je
+    Engine-ID unterscheidbar)."""
+    tests_dir = str(BACKEND_ROOT / "tests")
+    if tests_dir not in sys.path:
+        sys.path.insert(0, tests_dir)
+    from mortality.test_optimizer_context import _MockCMA
+    from services.optimizer import solver
+    from services.optimizer.scenario_engine import scenario_inputs_from_cma
+
+    def seed():
+        return solver.optimizer_content_seed(
+            scenario_inputs=scenario_inputs_from_cma(_MockCMA()), goals=[], score_x10=50,
+            horizon_years=10, scenario_horizon_years=10, n_paths=200,
+        )
+
+    new = seed()
+    monkeypatch.setattr(solver, "OPTIMIZER_ENGINE_VERSION", "saa_resampled_v18")
+    assert seed() != new

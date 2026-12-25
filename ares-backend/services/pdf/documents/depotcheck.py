@@ -1,16 +1,42 @@
-"""Target-only depot analysis for the client consultation."""
+"""Depot-Check for the client consultation.
+
+H-306 AUD-DC-02: with a stored depot check (bound holdings snapshot) the PDF
+first examines today's depot («Ihr heutiges Depot»), then lists the findings
+(«Befund») and finally the proposal (target portfolio, «Vorschlag»). Without
+recorded holdings it stays the marked target-only analysis."""
 from __future__ import annotations
+
+from copy import copy
 
 from datetime import date
 
 from reportlab.lib.units import mm
-from reportlab.platypus import PageBreak, Paragraph, Spacer
+from reportlab.platypus import CondPageBreak, PageBreak, Paragraph, Spacer, Table, TableStyle
 
+from core.customer_terms import (
+    CREDIT_QUALITY_TITLE,
+    TE_EXANTE_TITLE,
+    not_computed_line,
+    sector_display_map,
+    stress_legacy_local_note,
+)
+from core.fee_agreement import FEE_SCOPE_NOTE, STRESS_FEE_SCOPE_NOTE
 from services.backtest_stress import STRESS_REPLAY_SCOPE_LABEL
 from services.pdf.base import DepotCheckData, PDFContext
-from services.pdf.components.backtest_metrics import make_backtest_metrics_table
+from services.pdf.components.backtest_metrics import (
+    backtest_notices,
+    cost_basis_short,
+    make_backtest_metrics_table,
+)
 from services.pdf.components.depotcheck_soll import (
+    fixed_reserve_notes,
+    format_amount_text,
     make_concentration_table,
+    make_credit_quality_table,
+    make_ist_bucket_table,
+    make_ist_position_table,
+    make_kpi_grid,
+    make_external_holdings_table,
     make_cost_table,
     make_diversification_heatmap,
     make_exposure_bars,
@@ -26,39 +52,68 @@ from services.pdf.components.single_report_disclaimer import (
 from services.pdf.components.stress_table import make_stress_table
 from services.pdf.components.wealth_chart import make_wealth_chart
 from services.pdf.styles import FONT_BOLD, FONT_DEFAULT, make_paragraph_styles
+from core.presentation_rounding import format_amount_minor, format_bps_as_pct
+from core.external_holdings_rule import recommendation_zero_message
+
+# H-306 Nachaudit: Performancediagramm (Querformat, Innenbreite 273 mm).
+PERFORMANCE_CHART_WIDTH_MM = 150.0
+PERFORMANCE_CHART_HEIGHT_MM = 72.0
+PERFORMANCE_TABLE_WIDTH_MM = 119.0
 
 
 def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
-    """Compose a professional SOLL analysis without current-vs-target drift."""
+    """Compose the depot check: today's depot, findings, proposal (H-306)."""
     flowables: list = []
     advisory_label = (
         _format_amount(data.total_advisory_wealth_rappen, ctx.base_currency)
         if data.total_advisory_wealth_rappen
         else None
     )
+    with_ist = _with_ist(data)
 
     flowables.extend(make_single_report_cover(
         ctx,
         title="Depot-Check",
-        subtitle="Analyse des empfohlenen Zielportfolios"
-        + (f" - {WITHOUT_HOLDINGS_LABEL}" if data.without_holdings else ""),
+        subtitle=(
+            "Prüfung des heutigen Depots und Vorschlag" if with_ist
+            else "Analyse des empfohlenen Zielportfolios"
+            + (f" - {_without_holdings_label(data)}" if data.without_holdings else "")
+        ),
         mandate_number=data.mandate_number,
         advisory_wealth_label=advisory_label,
         focus_points=[
+            "Ihr heutiges Depot: Wert, Anlageklassen, Klumpen, Kosten und Stress",
+            "Befund: Abweichungen von der Strategie und Hinweise",
+            "Vorschlag: Zielstruktur, Diversifikation, Risiko und Kosten",
+            "Beratungsgrundlage; der Entscheid liegt beim Kunden",
+        ] if with_ist else [
             "Zielstruktur nach Haupt- und Subanlageklassen",
-            "Diversifikation nach Laendern, Sektoren und Waehrungen",
+            "Diversifikation nach Ländern, Sektoren und Währungen",
             "Risiko, Kosten, historische Einordnung und Klumpenrisiken",
-            "Beratungsgrundlage fuer den Abgleich mit externen Depotunterlagen",
+            "Beratungsgrundlage für den Abgleich mit externen Depotunterlagen",
         ],
     ))
+    if data.wealth_basis_lines:
+        # [INT] 3c (CIO 24.12., AUD-DC-03): Ueberleitung der drei Groessen gleich
+        # unter dem Beratungsvermoegen des Deckblatts; dieselben Zeilen wie in
+        # der App (services.depot_check._wealth_basis_reconciliation).
+        flowables.append(Spacer(1, 4 * mm))
+        flowables.append(Paragraph(
+            f'<font name="{FONT_DEFAULT}" size="9" color="#64748b"><b>{_esc(WEALTH_BASIS_TITLE)}</b><br/>'
+            + "<br/>".join(_esc(str(line)) for line in data.wealth_basis_lines) + "</font>",
+            make_paragraph_styles()["small_muted"],
+        ))
     flowables.append(PageBreak())
+
+    if with_ist:
+        _append_ist_part(flowables, ctx, data, advisory_label)
 
     _start_page(
         flowables,
         ctx,
         data,
         advisory_label,
-        "Hauptanlageklassen",
+        _proposal_title(data, "Hauptanlageklassen"),
         "Die farbigen Balken zeigen die empfohlene Zielquote. Helle Bereiche "
         "markieren die dokumentierten Bandbreiten.",
     )
@@ -77,14 +132,28 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
         ctx,
         data,
         advisory_label,
-        "Subanlageklassen",
+        _proposal_title(data, "Subanlageklassen"),
         "Die Detailstruktur zeigt, wie die Hauptanlageklassen in konkrete "
-        "Anlagesegmente und Zielbetraege uebersetzt werden.",
+        "Anlagesegmente und Zielbeträge übersetzt werden.",
     )
     flowables.append(make_sub_allocation_table(
         data.sub_allocations,
         ctx.base_currency,
     ))
+    basis = data.target_basis_rappen or sum(int(row.get("amount_rappen") or 0) for row in data.sub_allocations)
+    if basis > 0:
+        # H-306 AUD-DC-03: die Zielbeträge beziehen sich auf das investierbare
+        # Vermögen, nicht auf das Beratungsvermögen der Kopfzeile und nicht auf
+        # den Depotwert; jede Grösse trägt ihre eigene Bezeichnung.
+        head = (f"Basis der Zielbeträge: investierbares Vermögen {_format_amount(basis, ctx.base_currency)} "
+                "(Zielquote × Basis = Zielbetrag).")
+        flowables.append(Spacer(1, 3 * mm))
+        flowables.append(_fallback((
+            head + " Das Beratungsvermögen in der Kopfzeile und der "
+            "Depotwert im Teil «Ihr heutiges Depot» sind eigene Grössen."
+            if _with_ist(data) else
+            head + " Das Beratungsvermögen in der Kopfzeile ist eine eigene Grösse."
+        ) + (" Die Überleitung steht auf dem Deckblatt." if data.wealth_basis_lines else "")))
     flowables.append(PageBreak())
 
     _start_page(
@@ -92,9 +161,9 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
         ctx,
         data,
         advisory_label,
-        "Laenderallokation",
+        _proposal_title(data, "Länderallokation"),
         "Die Darstellung basiert ausschliesslich auf dem empfohlenen "
-        "Zielportfolio. Kleinere Positionen koennen in Sammelkategorien liegen.",
+        "Zielportfolio. Kleinere Positionen können in Sammelkategorien liegen.",
     )
     flowables.append(make_exposure_bars(data.soll_country_exposure_bps))
     flowables.append(PageBreak())
@@ -104,11 +173,11 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
         ctx,
         data,
         advisory_label,
-        "Sektorallokation",
+        _proposal_title(data, "Sektorallokation"),
         "Sektorquoten zeigen die wirtschaftliche Streuung der Zielstruktur "
         "und helfen, dominante Themen sichtbar zu machen.",
     )
-    flowables.append(make_exposure_bars(data.soll_sector_exposure_bps))
+    flowables.append(make_exposure_bars(sector_display_map(data.soll_sector_exposure_bps)))
     flowables.append(PageBreak())
 
     _start_page(
@@ -116,9 +185,9 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
         ctx,
         data,
         advisory_label,
-        "Waehrungsallokation",
-        "Die Waehrungsdarstellung zeigt die wirtschaftliche Exposition vor "
-        "allfaelligen Absicherungen und dient der Beratung ueber Fremdwaehrungsrisiken.",
+        _proposal_title(data, "Währungsallokation"),
+        "Die Währungsdarstellung zeigt die wirtschaftliche Exposition vor "
+        "allfälligen Absicherungen und dient der Beratung über Fremdwährungsrisiken.",
     )
     flowables.append(make_exposure_bars(data.soll_currency_exposure_bps))
     flowables.append(PageBreak())
@@ -128,22 +197,34 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
         ctx,
         data,
         advisory_label,
-        "Risikoanalyse",
+        _proposal_title(data, "Risikoanalyse"),
         "Modellwerte beschreiben die erwartete Schwankungs- und Verlustdimension "
-        "der Zielstruktur; sie sind keine Garantie fuer kuenftige Ergebnisse.",
+        "der Zielstruktur; sie sind keine Garantie für künftige Ergebnisse.",
     )
     flowables.append(make_risk_kpis(data.risk_profile_label, data.risk_metrics))
-    flowables.append(Spacer(1, 6 * mm))
-    flowables.append(_section_title("Historische Stress-Szenarien"))
+    # H-291 §4 (Codex): erwartete Rendite/Modellwerte ohne Gebuehrenabzug --
+    # kein Nettoergebnis. Werte unveraendert, Kostenbasis offen.
+    flowables.append(Spacer(1, 2 * mm))
+    flowables.append(_fallback(FEE_SCOPE_NOTE))
+    # [INT] 3c (#1148 x #1150): 5 statt 6 mm -- der Abstand vor dem Stresstabellenkopf
+    # (AUD-DC-14) und die Waehrungsbasis (Rest 1) passen so auf dieselbe Seite.
+    flowables.append(Spacer(1, 5 * mm))
+    flowables.extend(_section_block("Historische Stress-Szenarien"))
     if data.stress_scenarios:
         flowables.append(_fallback(
             f"{STRESS_REPLAY_SCOPE_LABEL}: historische Jahresrenditen je "
             "Anlageklasse, gewichtet mit der empfohlenen Zielquote. "
-            "Bestehende Positionen fliessen nicht ein."
+            f"Bestehende Positionen fliessen nicht ein. {STRESS_FEE_SCOPE_NOTE}"
         ))
+        flowables.append(Spacer(1, 2 * mm))  # H-306 AUD-DC-14
         flowables.append(make_stress_table(data.stress_scenarios))
+        # H-306 AUD-BT-11 / Rest 1: Waehrungsbasis aus dem gebundenen Stress-Input.
+        flowables.append(_fallback(
+            data.stress_currency_note or stress_legacy_local_note(ctx.base_currency)))
     else:
-        flowables.append(_fallback("Noch keine belastbaren Stress-Szenarien verfuegbar."))
+        flowables.append(_fallback(
+            data.stress_note or "Noch keine belastbaren Stress-Szenarien verfügbar."
+        ))
     flowables.append(PageBreak())
 
     _start_page(
@@ -151,14 +232,16 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
         ctx,
         data,
         advisory_label,
-        "Diversifikation und Klumpenrisiken",
+        _proposal_title(data, "Diversifikation und Klumpenrisiken"),
         "Der Herfindahl-Hirschman-Index (HHI) verdichtet die Konzentration je "
         "Dimension. Je tiefer der Wert, desto breiter ist die Verteilung.",
     )
     flowables.append(make_diversification_heatmap(data.soll_concentration_hhi))
     flowables.append(Spacer(1, 6 * mm))
-    flowables.append(_section_title("Groesste Zielpositionen"))
+    flowables.extend(_section_block("Grösste Zielpositionen"))
     flowables.append(make_concentration_table(data.top_positions, ctx.base_currency))
+    if data.external_holdings and not with_ist:
+        _append_external_holdings(flowables, ctx, data)
     flowables.append(PageBreak())
 
     _start_page(
@@ -166,15 +249,15 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
         ctx,
         data,
         advisory_label,
-        "Kosten und Gebuehren",
-        "Einmalige und laufende Kosten werden getrennt ausgewiesen. Schaetzwerte "
-        "und unvollstaendige Daten bleiben als solche erkennbar.",
+        _proposal_title(data, "Kosten und Gebühren"),
+        "Einmalige und laufende Kosten werden getrennt ausgewiesen. Schätzwerte "
+        "und unvollständige Daten bleiben als solche erkennbar.",
     )
     flowables.append(make_cost_table(data.cost_disclosure, ctx.base_currency))
-    if data.warnings:
+    if data.warnings and not with_ist:
         flowables.append(Spacer(1, 5 * mm))
-        flowables.append(_section_title("Annahmen und Datenqualitaet"))
-        for warning in data.warnings[:6]:
+        flowables.extend(_section_block("Annahmen und Datenqualität"))
+        for warning in data.warnings:  # H-306 AUD-DC-06: alle Hinweise, nie gekuerzt
             flowables.append(Paragraph(
                 f'<font name="{FONT_DEFAULT}" size="8.5" color="#475569">'
                 f'- {_esc(warning)}</font>',
@@ -187,27 +270,54 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
         ctx,
         data,
         advisory_label,
-        "Performancevergleich",
+        _proposal_title(data, "Performancevergleich"),
         "Historische Simulation der Zielstrategie im Vergleich mit der zum "
         "Risikoprofil passenden strategischen Referenz. Vergangenheitswerte "
         "sind keine Prognose.",
     )
     performance = data.performance or {}
     if not performance.get("data_pending") and performance.get("wealth_path_rappen"):
-        flowables.append(make_wealth_chart(
+        # H-306 Nachaudit: Diagramm in lesbarer Hoehe (vorher 30 mm), neben
+        # der Kennzahlentabelle, damit die Pflichthinweise auf der Seite bleiben.
+        chart = make_wealth_chart(
             performance.get("wealth_path_rappen") or [],
             performance.get("benchmark_wealth_path_rappen") or None,
-            height_mm=30,
-            title="Historischer Vermoegensverlauf",
-        ))
-        flowables.append(Spacer(1, 4 * mm))
-        flowables.append(make_backtest_metrics_table(
+            width_mm=PERFORMANCE_CHART_WIDTH_MM,
+            height_mm=PERFORMANCE_CHART_HEIGHT_MM,
+            title="Historischer Vermögensverlauf",
+            currency=ctx.base_currency,
+            value_basis=str(performance.get("value_basis") or "amount"),
+        )
+        metrics_table = make_backtest_metrics_table(
             performance.get("metrics") or {},
             performance.get("benchmark_metrics") or None,
+            currency=ctx.base_currency,
+            # H-306 (AUD-BT-08/-10/-03): Wertbasis, Kostenbasis, Pflichthinweise
+            # wie im Backtest-PDF (gleiche Textquelle).
+            value_basis=str(performance.get("value_basis") or "amount"),
+            primary_label="SOLL-Strategie (" + cost_basis_short(
+                performance.get("strategy_fee_bps"), performance.get("fee_basis"),
+                performance.get("fee_source")) + ")",
+            benchmark_label="Benchmark (" + cost_basis_short(performance.get("benchmark_fee_bps"), None) + ")",
+            # Kompakter, damit Pflichthinweise auf derselben Seite bleiben.
+            row_padding=2,
+            width_mm=PERFORMANCE_TABLE_WIDTH_MM,
+        )
+        side = Table([[chart, metrics_table]],
+                     colWidths=[(PERFORMANCE_CHART_WIDTH_MM + 4) * mm, PERFORMANCE_TABLE_WIDTH_MM * mm])
+        side.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"),
+                                  ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                                  ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 0)]))
+        flowables.append(side)
+        flowables.append(Spacer(1, 1.5 * mm))
+        flowables.append(Paragraph(
+            f'<font name="{FONT_DEFAULT}" size="7" color="#475569">'
+            + _esc(" ".join(n["text"] for n in _performance_notices(ctx, performance))) + '</font>',
+            make_paragraph_styles()["small"],
         ))
     else:
         flowables.append(_fallback(
-            str(performance.get("note") or "Performancevergleich noch nicht verfuegbar.")
+            str(performance.get("note") or "Performancevergleich noch nicht verfügbar.")
         ))
     # SUITABILITY-DETECTOR-AVAILABILITY-001: fehlende HouseMatrix-Referenz
     # wird auf der Vergleichsseite ausgewiesen, nicht still weggelassen.
@@ -224,26 +334,31 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
         ctx,
         data,
         advisory_label,
-        "Qualitative Einschaetzung",
-        "Die Schlussbeurteilung fasst die Zielstruktur fuer das "
-        "Beratungsgespraech zusammen.",
+        "Qualitative Einschätzung",
+        "Die Schlussbeurteilung fasst die Zielstruktur für das "
+        "Beratungsgespräch zusammen.",
     )
     flowables.append(make_summary_text(data.qualitative_assessment or ""))
     flowables.append(Spacer(1, 8 * mm))
-    flowables.append(_section_title("Methodik und rechtlicher Hinweis"))
+    flowables.extend(_section_block("Methodik und rechtlicher Hinweis"))
     flowables.append(Paragraph(
-        '<font name="{}" size="8.5" color="#475569">'
-        'Der Depot-Check analysiert ausschliesslich das empfohlene Zielportfolio. '
-        'Der Abgleich mit Bank- oder Drittdepotunterlagen erfolgt ausserhalb '
-        'dieses Dokuments durch den Berater. Expositionswerte koennen auf '
-        'Produkt- und Referenzdaten beruhen; fehlende Daten werden nicht als '
-        'Nullwerte interpretiert.</font>'.format(FONT_DEFAULT),
+        '<font name="{}" size="8.5" color="#475569">{}</font>'.format(FONT_DEFAULT, _esc(
+            "Der Depot-Check prüft den erfassten Bestand zum Bewertungsstichtag "
+            "(Teil «Ihr heutiges Depot»), fasst die Abweichungen von der Strategie "
+            "im Befund zusammen und stellt den Vorschlag dar. Fremdwährungen sind "
+            "mit den belegten Wechselkursen des Bewertungsstichtags umgerechnet. "
+            if with_ist else
+            "Der Depot-Check analysiert ausschliesslich das empfohlene Zielportfolio. "
+            "Der Abgleich mit Bank- oder Drittdepotunterlagen erfolgt ausserhalb "
+            "dieses Dokuments durch den Berater. "
+        ) + "Expositionswerte können auf Produkt- und Referenzdaten beruhen; "
+            "fehlende Daten werden nicht als Nullwerte interpretiert."),
         make_paragraph_styles()["small"],
     ))
     flowables.append(Paragraph(
         '<font name="{}" size="8.5" color="#475569">'
         'Modellrechnungen, Stress-Szenarien und historische Vergleiche sind '
-        'keine Prognosen und keine Zusicherung kuenftiger Ergebnisse. '
+        'keine Prognosen und keine Zusicherung künftiger Ergebnisse. '
         'Massgeblich bleiben die dokumentierte Beratung, Produktunterlagen, '
         'Kosteninformationen und Vertragsunterlagen.</font>'.format(FONT_DEFAULT),
         make_paragraph_styles()["small"],
@@ -251,8 +366,8 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
     if data.without_holdings:
         flowables.append(Paragraph(
             f'<font name="{FONT_BOLD}" size="8.5" color="#475569">'
-            f'Datenstand: {WITHOUT_HOLDINGS_LABEL}. Reine SOLL-Zielportfolioanalyse '
-            'ohne Depot-Snapshot.</font>',
+            f'Datenstand: {_without_holdings_label(data)}. Reine SOLL-Zielportfolioanalyse '
+            'ohne erfassten Depotbestand.</font>',
             make_paragraph_styles()["small"],
         ))
     if data.inputs_note:
@@ -268,22 +383,281 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
             f'{_esc(_snapshot_identity_line(data))}</font>',
             make_paragraph_styles()["small"],
         ))
+    if data.holdings_age_note:
+        flowables.append(Paragraph(
+            f'<font name="{FONT_BOLD}" size="8.5" color="#475569">'
+            f'{_esc(data.holdings_age_note)}</font>',
+            make_paragraph_styles()["small"],
+        ))
     return flowables
 
 
+def _with_ist(data: DepotCheckData) -> bool:
+    """Teil «Ihr heutiges Depot» nur mit erfasstem Bestand (gespeicherter
+    Depot-Check oder Titel ausserhalb der Empfehlung)."""
+    return not data.without_holdings and bool(data.snapshot_id or data.external_holdings)
+
+
+WEALTH_BASIS_TITLE = "Überleitung der Vermögensgrössen"
+WEALTH_BREAKDOWN_TITLE = "Überleitung je Vermögensposition"
+#: Titel + Tabellenkopf + rund drei Zeilen.
+SECTION_MIN_SPACE = 35 * mm
+PROPOSAL_KICKER = "Vorschlag"
+
+
+def _proposal_title(data: DepotCheckData, title: str) -> str:
+    """H-306 AUD-DC-02: Mit Bestand gehoeren die Zielseiten zum Teil «Vorschlag»;
+    die Seite traegt das als Oberzeile ueber dem unveraenderten Titel."""
+    return f"{PROPOSAL_KICKER}\n{title}" if _with_ist(data) else title
+
+
+def _append_ist_part(flowables: list, ctx: PDFContext, data: DepotCheckData, advisory_label) -> None:
+    """H-306 AUD-DC-02: «Ihr heutiges Depot» und «Befund» aus dem gespeicherten
+    Depot-Check (dieselben Zahlen wie JSON und App)."""
+    ccy = ctx.base_currency
+    _start_page(flowables, ctx, data, advisory_label, "Ihr heutiges Depot",
+                "Bewertung des erfassten Bestands. Diese Zahlen sind die Grundlage "
+                "für den Befund und den Vorschlag auf den folgenden Seiten.")
+    if data.ist_unavailable:
+        flowables.append(_fallback(IST_UNAVAILABLE_NOTE))
+    else:
+        largest = max((int(p.get("weight_bps") or 0) for p in data.ist_top_positions), default=None)
+        flowables.append(make_kpi_grid([
+            ("DEPOTWERT", _format_amount(data.depot_value_rappen, ccy)
+             if data.depot_value_rappen is not None else "nicht verfügbar"),
+            ("BEWERTUNGSSTICHTAG", _date_text(data.as_of)),
+            ("BESTANDSSTICHTAG", _date_text(data.holdings_as_of)),
+            ("GRÖSSTE POSITION", format_bps_as_pct(largest, decimals=1) if largest is not None else "-"),
+            ("TITEL NICHT IN DER EMPFEHLUNG", str(len(data.external_holdings))),
+            ("LAUFENDE PRODUKTKOSTEN (TER)", _ist_ter_text(data)),
+        ]))
+        if data.holdings_age_note:  # H-310b: Alterungshinweis bei den Stichtagen
+            flowables.append(Spacer(1, 2 * mm))
+            flowables.append(_age_note(data.holdings_age_note))
+        if data.wealth_basis_breakdown_lines:
+            # H-310b A2: Depotwert und Beratungsvermoegen je Position abgestimmt,
+            # keine Pauschalerklaerung (dieselben Zeilen wie in der App).
+            flowables.append(Spacer(1, 3 * mm))
+            flowables.append(Paragraph(
+                f'<font name="{FONT_DEFAULT}" size="9" color="#64748b"><b>{_esc(WEALTH_BREAKDOWN_TITLE)}</b><br/>'
+                + "<br/>".join(_esc(str(line)) for line in data.wealth_basis_breakdown_lines) + "</font>",
+                make_paragraph_styles()["small_muted"],
+            ))
+        flowables.append(Spacer(1, 6 * mm))
+        flowables.extend(_section_block("Anlageklassen heute, Ziel und Abweichung"))
+        flowables.append(make_ist_bucket_table(data.buckets, ccy, soll_hidden=data.soll_hidden))
+        if not data.soll_hidden:
+            for note in fixed_reserve_notes(data.buckets, ccy):  # H-310b: Punktband in CHF
+                flowables.append(_fallback(note))
+        if data.soll_hidden:
+            flowables.append(_fallback("Die Zielallokation ist veraltet; Ziel, Abweichung und "
+                                       "Bandbreite werden erst nach der Neuberechnung gezeigt."))
+        flowables.append(Spacer(1, 6 * mm))
+        _append_tracking_error(flowables, data.tracking_error_exante)
+        flowables.append(Spacer(1, 6 * mm))
+        _append_credit_quality(flowables, data.bond_credit_quality)
+    flowables.append(PageBreak())
+
+    _start_page(flowables, ctx, data, advisory_label, "Klumpenrisiken im heutigen Depot",
+                "Der Herfindahl-Hirschman-Index (HHI) verdichtet die Konzentration des "
+                "heutigen Depots je Dimension. Je tiefer der Wert, desto breiter die Verteilung.")
+    if data.ist_unavailable:
+        flowables.append(_fallback(IST_UNAVAILABLE_NOTE))
+    else:
+        flowables.append(make_diversification_heatmap(
+            data.concentration_hhi, assigned=data.concentration_hhi_assigned,
+            coverage_bps=data.concentration_hhi_coverage_bps))
+        flowables.append(Spacer(1, 6 * mm))
+        flowables.extend(_section_block("Grösste Positionen im Depot"))
+        flowables.append(make_ist_position_table(data.ist_top_positions, ccy))
+        flowables.append(Spacer(1, 6 * mm))
+        flowables.extend(_section_block("Währungen im heutigen Depot"))
+        flowables.append(make_exposure_bars(data.currency_exposure_bps))
+        coverage = sum(int(v or 0) for v in (data.ist_currency_source_bps or {}).values())
+        if data.ist_currency_source_bps and coverage < 10000:
+            flowables.append(_fallback(
+                f"Die Währungszuordnung stützt sich auf Produktdaten für "
+                f"{format_bps_as_pct(coverage, decimals=1)} des Depots; der Rest ist "
+                "ohne belegte Zuordnung."
+            ))
+    flowables.append(PageBreak())
+
+    if data.external_holdings:
+        _start_page(flowables, ctx, data, advisory_label, "Fremdtitel und Stress im heutigen Depot",
+                    EXTERNAL_INTRO)
+        _append_external_holdings(flowables, ctx, data, page_top=True)
+        flowables.append(Spacer(1, 6 * mm))
+    else:
+        _start_page(flowables, ctx, data, advisory_label, "Stress-Szenarien für das heutige Depot",
+                    "Wie sich das heutige Depot in historischen Krisen verhalten hätte.")
+    flowables.extend(_section_block("Historische Stress-Szenarien für das heutige Depot"))
+    if data.ist_stress_scenarios and not data.ist_unavailable:
+        flowables.append(_fallback(
+            "Historische Jahresrenditen je Anlageklasse, gewichtet mit den Anteilen "
+            "des heutigen Depots."
+        ))
+        flowables.append(Spacer(1, 2 * mm))
+        flowables.append(make_stress_table(data.ist_stress_scenarios))
+        # [INT] 3c (#1148 x #1150 Rest 1): Waehrungsbasis wie bei der SOLL-Tabelle.
+        flowables.append(_fallback(
+            data.ist_stress_currency_note or stress_legacy_local_note(ctx.base_currency)))
+    else:
+        flowables.append(_fallback(data.ist_stress_note or "Historische Simulation: nicht verfügbar."))
+    flowables.append(PageBreak())
+
+    depot = [w for w in data.depot_warnings if str(w).strip()]
+    other = [w for w in data.warnings if w not in depot]
+    if data.holdings_age_note:  # H-310b: Alterungshinweis auch im Befund
+        depot = [data.holdings_age_note, *depot]
+    _start_page(flowables, ctx, data, advisory_label, "Befund", _findings_intro(depot + other))
+    flowables.extend(_section_block("Im heutigen Depot"))
+    if depot:
+        flowables.extend(_warning_lines(depot))
+    else:
+        flowables.append(_fallback("Keine Abweichungen ausserhalb der Bandbreiten festgestellt."))
+    if other:
+        flowables.append(Spacer(1, 5 * mm))
+        flowables.extend(_section_block("Annahmen und Datenqualität"))
+        flowables.extend(_warning_lines(other))
+    flowables.append(PageBreak())
+
+
+def _block_lines(block, title: str) -> list[str]:
+    """Gespeicherte Kundensaetze eines Kennzahlblocks (H-314); Depot-Checks vor
+    Version 3 haben keinen Block: «für diesen Depotcheck nicht berechnet»."""
+    lines = [str(line) for line in (block or {}).get("texte") or [] if str(line).strip()]
+    return lines or [not_computed_line(title)]
+
+
+def _body_line(text: str):
+    return Paragraph(f'<font name="{FONT_DEFAULT}" size="9">{_esc(text)}</font>',
+                     make_paragraph_styles()["body"])
+
+
+def _append_tracking_error(flowables: list, block) -> None:
+    """H-314 W4-5: Tracking Error ex ante (Modellwert) aus dem gespeicherten Block."""
+    flowables.extend(_section_block(TE_EXANTE_TITLE))
+    lines = _block_lines(block, TE_EXANTE_TITLE)
+    if (block or {}).get("status") != "berechnet":
+        flowables.append(_fallback(lines[0]))
+        return
+    *main, limit = lines
+    for line in main:
+        flowables.append(_body_line(line))
+    flowables.append(_fallback(limit))
+    if block.get("herkunft"):
+        flowables.append(_fallback(str(block["herkunft"])))
+
+
+def _append_credit_quality(flowables: list, block) -> None:
+    """H-314 W4-6: Bonität der Obligationen aus dem gespeicherten Block."""
+    flowables.extend(_section_block(CREDIT_QUALITY_TITLE))
+    lines = _block_lines(block, CREDIT_QUALITY_TITLE)
+    if (block or {}).get("status") != "berechnet":
+        flowables.append(_fallback(lines[0]))
+        return
+    sentence, hy_note, fund_limit = lines[0], lines[1:2], lines[2:]
+    flowables.append(_body_line(sentence))
+    flowables.append(Spacer(1, 2 * mm))
+    flowables.append(make_credit_quality_table(block))
+    flowables.append(Spacer(1, 2 * mm))
+    for line in [*hy_note, *(block.get("hinweise") or []), *fund_limit]:
+        flowables.append(_fallback(str(line)))
+
+
+IST_UNAVAILABLE_NOTE = (
+    "Kein bzw. unvollständiger Bestand erfasst - IST nicht verfügbar. Ohne "
+    "vollständig erfassten Bestand zeigt der Depot-Check keine Zahlen zum heutigen Depot."
+)
+
+
+def _ist_ter_text(data: DepotCheckData) -> str:
+    ter = data.ist_weighted_ter_bps
+    covered = int(data.covered_share_bps or 0)
+    if not ter or covered <= 0:
+        return "nicht belegt"
+    text = format_bps_as_pct(int(ter), decimals=2)
+    if covered >= 10000:
+        return text
+    return f"{text} (belegt für {format_bps_as_pct(covered, decimals=1)} des Depots)"
+
+
+def _warning_lines(warnings) -> list:
+    return [
+        Paragraph(
+            f'<font name="{FONT_DEFAULT}" size="8.5" color="#475569">- {_esc(warning)}</font>',
+            make_paragraph_styles()["small"],
+        )
+        for warning in warnings
+    ]
+
+
+EXTERNAL_INTRO = (
+    "Gehaltene Titel, die nicht in der Empfehlung stehen. Ihr Wert zählt zum "
+    "IST-Bestand, ihr Ziel ist 0. Verkaufen oder halten ist ein Vorschlag; "
+    "der Entscheid liegt beim Kunden."
+)
+
+
+def _append_external_holdings(flowables: list, ctx: PDFContext, data: DepotCheckData,
+                              *, page_top: bool = False) -> None:
+    """K3 / N-915-06: nie still weggelassen; Wert aus demselben Bestand wie das IST.
+    ``page_top``: die Seiteneinleitung traegt bereits ``EXTERNAL_INTRO``."""
+    if not page_top:
+        flowables.append(Spacer(1, 6 * mm))
+    flowables.extend(_section_block("Titel ausserhalb der Empfehlung"))
+    if not page_top:
+        flowables.append(_fallback(EXTERNAL_INTRO))
+    flowables.append(Spacer(1, 2 * mm))  # H-306 AUD-DC-14: Einleitung nie ueber dem Tabellenkopf
+    flowables.append(make_external_holdings_table(data.external_holdings, ctx.base_currency))
+    base = str(ctx.base_currency).upper()
+    if any(str(i.get("currency") or "").upper() not in ("", base) for i in data.external_holdings):
+        # H-306 AUD-DC-13: Herkunft und Stichtag der Kurse.
+        flowables.append(Spacer(1, 2 * mm))
+        flowables.append(_fallback(
+            f"Fremdwährungen sind mit dem belegten Kurs per Bewertungsstichtag "
+            f"{_date_text(data.as_of)} umgerechnet (Kurs = {ctx.base_currency} je Einheit)."
+        ))
+    if data.recommendation_zero_titles:
+        # N-937-02: die Annahme "nicht erfasst = 0" bleibt sichtbar.
+        flowables.append(Spacer(1, 3 * mm))
+        flowables.append(_fallback(recommendation_zero_message(list(data.recommendation_zero_titles))))
+
+
 WITHOUT_HOLDINGS_LABEL = "ohne IST-Bestand (kein Depot erfasst)"
+# KN4-B / E2E4-04: Depot als Vermoegensposition erfasst, aber kein Bestand je Titel.
+HOLDINGS_NOT_PER_TITLE_LABEL = "ohne IST-Bestand (Bestände je Titel der Empfehlung nicht erfasst)"
+
+
+def _without_holdings_label(data) -> str:
+    """Nie "kein Depot erfasst", wenn ein Depot als Vermoegensposition existiert."""
+    return HOLDINGS_NOT_PER_TITLE_LABEL if getattr(data, "depot_position_recorded", False) else WITHOUT_HOLDINGS_LABEL
 
 
 def _snapshot_identity_line(data: DepotCheckData) -> str:
-    try:
-        stichtag = date.fromisoformat(str(data.as_of)).strftime("%d.%m.%Y")
-    except ValueError:
-        stichtag = str(data.as_of or "-")
+    """DEPOT-E2E-SNAPSHOT-001: Identitätsnachweis des gespeicherten Bestands.
+
+    KN6 / N-917R5-02: im Kunden-PDF als Stichtage und Prüfsumme (die ersten
+    8 Zeichen des Snapshot-Hashes), ohne interne Kennungen (UUIDs). Die
+    vollständigen Kennungen bleiben im gespeicherten Depot-Check, im JSON und
+    im Audit-Log. H-306 AUD-DC-07: Bewertungsstichtag (Kurse) und
+    Bestandsstichtag (ältester Stichtag des Bestands) getrennt; das
+    Erstellungsdatum steht auf dem Deckblatt."""
+    checksum = str(data.snapshot_hash or "")[:8] or "-"
+    # Ohne belegten Bestandsstichtag (aeltere Snapshots) wird keiner behauptet.
+    holdings = (f"Bestandsstichtag {_date_text(data.holdings_as_of)}, "
+                if _date_text(data.holdings_as_of) != "-" else "")
     return (
-        f"Datenstand: Depot-Snapshot {data.snapshot_id} "
-        f"(Hash {str(data.snapshot_hash or '')[:12]}), Stichtag {stichtag}; "
-        f"Depot-Check {data.analysis_snapshot_id or '-'}."
+        f"Datenstand: Bewertungsstichtag {_date_text(data.as_of)}, "
+        f"{holdings}Prüfsumme {checksum}."
     )
+
+
+def _date_text(value) -> str:
+    try:
+        return date.fromisoformat(str(value)[:10]).strftime("%d.%m.%Y")
+    except ValueError:
+        return "-"
 
 
 def _start_page(
@@ -300,6 +674,12 @@ def _start_page(
         advisory_wealth_label=advisory_label,
         document_title="Depot-Check",
     ))
+    kicker, _sep, title = title.rpartition("\n")
+    if kicker:
+        flowables.append(Paragraph(
+            f'<font name="{FONT_BOLD}" size="9" color="#64748b">{_esc(kicker.upper())}</font>',
+            make_paragraph_styles()["body"],
+        ))
     flowables.append(Paragraph(
         f'<font name="{FONT_BOLD}" size="18" color="#0f172a">{_esc(title)}</font>',
         make_paragraph_styles()["heading"],
@@ -311,10 +691,61 @@ def _start_page(
     flowables.append(Spacer(1, 4 * mm))
 
 
+def _section_block(text: str) -> list:
+    """H-310b (Layout, Koordinator 24.12.): eine Zwischenueberschrift steht nie
+    allein am Seitenende -- ist unten weniger Platz als Titel plus erste
+    Zeilen, beginnt sie auf der naechsten Seite. Kein keepWithNext: lange
+    Tabellen brechen um (Kopfzeile wiederholt, repeatRows) statt als Ganzes
+    zu wandern und grossen Leerraum zu hinterlassen."""
+    return [CondPageBreak(SECTION_MIN_SPACE), _section_title(text)]
+
+
 def _section_title(text: str):
+    style = copy(make_paragraph_styles()["section_title"])
+    style.keepWithNext = 0
     return Paragraph(
         f'<font name="{FONT_BOLD}" color="#475569" size="9">{_esc(text).upper()}</font>',
-        make_paragraph_styles()["section_title"],
+        style,
+    )
+
+
+def _performance_notices(ctx, performance: dict) -> list[dict]:
+    """H-306: Pflichthinweise des Performancevergleichs (wie Backtest-PDF)."""
+    return backtest_notices(
+        currency=ctx.base_currency,
+        resolution_used=performance.get("resolution_used") or "annual",
+        strategy_fee_bps=performance.get("strategy_fee_bps"),
+        fee_basis=performance.get("fee_basis"),
+        benchmark_fee_bps=performance.get("benchmark_fee_bps"),
+        benchmark_present=bool(performance.get("benchmark_wealth_path_rappen")
+                               or performance.get("benchmark_metrics")),
+        fee_components=performance.get("fee_components") or (),
+        fee_source=performance.get("fee_source"),
+        fee_deduction=performance.get("fee_deduction"),
+        return_currency=performance.get("return_currency"),
+        converted_currencies=performance.get("converted_currencies") or (),
+        return_basis_series=performance.get("return_basis_series"),
+        data_source_series=performance.get("data_source_series"),
+    )
+
+
+FINDINGS_INTRO = ("Abweichungen des heutigen Depots von der Strategie und Hinweise zur "
+                  "Datengrundlage.")
+FINDINGS_ALL_IN_TABLES = " Alle Zahlen stehen in den Tabellen dieses Dokuments."
+
+
+def _findings_intro(lines) -> str:
+    """H-310b (#1148-Auflage): «Alle Zahlen stehen in den Tabellen» nur, wenn
+    kein Hinweis eine eigene Zahl traegt -- eine Zahl im Hinweistext (Anteil,
+    Betrag, Alter) steht in keiner Tabelle."""
+    has_own_figures = any(ch.isdigit() for line in lines for ch in str(line))
+    return FINDINGS_INTRO + ("" if has_own_figures else FINDINGS_ALL_IN_TABLES)
+
+
+def _age_note(text: str):
+    return Paragraph(
+        f'<font name="{FONT_BOLD}" size="8.5" color="#7f1d1d">{_esc(text)}</font>',
+        make_paragraph_styles()["small"],
     )
 
 
@@ -339,12 +770,14 @@ def _allocation_story(allocation_bps, profile: str | None) -> str:
 
     return (
         f"Die Zielstruktur ist auf das Risikoprofil {profile or 'nicht dokumentiert'} "
-        f"ausgerichtet. Den groessten Anteil bildet {asset_class_label(lead[0])} "
-        f"mit {lead[1] / 100:.1f}%. Insgesamt werden {len(active)} "
+        f"ausgerichtet. Den grössten Anteil bildet {asset_class_label(lead[0])} "
+        f"mit {format_bps_as_pct(lead[1], decimals=1)}. Insgesamt werden {len(active)} "
         "Hauptanlageklassen kombiniert. Die Bandbreiten definieren den "
         "strategischen Handlungsrahmen und sind keine kurzfristigen Handelssignale."
     )
 
 
 def _format_amount(rappen: int, currency: str) -> str:
-    return f"{currency} {int(rappen or 0) / 100:,.0f}".replace(",", "'")
+    if 0 < abs(int(rappen or 0)) < 100:
+        return format_amount_text(rappen, currency)
+    return format_amount_minor(int(rappen or 0), currency or "CHF")
