@@ -829,3 +829,70 @@ def sector_display_map(exposure) -> dict[str, int]:
         label = sector_label(key)
         out[label] = out.get(label, 0) + int(value or 0)
     return out
+
+
+# --- H-314 W4-5 / W4-6: Kennzahlen des heutigen Depots im Depot-Check --------
+#
+# Eine Quelle fuer API, App und PDF: der Depot-Check legt die fertigen Saetze
+# (Zahlen aus den bp formatiert) in sein Ergebnis; App und PDF zeigen sie.
+NOT_COMPUTED_FOR_THIS_CHECK = "für diesen Depotcheck nicht berechnet"
+
+TE_EXANTE_TITLE = "Abweichung von der Strategie"
+# {x}: Prozentwert samt Zeichen («1.27 %»).
+TE_EXANTE_TEXT = (
+    "Abweichung von der Strategie (Tracking Error, Modellwert): {x} p.a. Das ist die "
+    "erwartete jährliche Schwankung der Renditedifferenz zwischen Ihrem heutigen Depot "
+    "und der empfohlenen Strategie. Grundlage sind die Kapitalmarktannahmen auf Ebene "
+    "der Anlageklassen."
+)
+TE_LARGEST_TEXT = "Grösster Beitrag: {asset_class} ({y} Prozentpunkte {direction} der Strategie)."
+# {source}: Herkunft der Korrelation; {ic}: Freigabevermerk.
+TE_PROVENANCE_TEXT = "Modellwert; {source}; {ic}."
+TE_CORRELATION_SOURCE_CMA = "Korrelation aus den Kapitalmarktannahmen"
+TE_CORRELATION_SOURCE_DEFAULT = "Standard-Korrelation für den Schweizer Markt"
+TE_DIRECTION_ABOVE = "über"
+TE_DIRECTION_BELOW = "unter"
+TE_LIMIT_TEXT = (
+    "Abweichungen innerhalb einer Anlageklasse (andere Titel, Regionen, Währungen) sind "
+    "nicht enthalten. Der tatsächliche Unterschied kann deshalb grösser sein."
+)
+TE_EXANTE_REASON_TEXTS = {
+    "STRESS_EXPOSURE_NOT_VALUED": "das heutige Depot ist nicht vollständig bewertet",
+    "TE_EXANTE_SOLL_HIDDEN": "die Strategie ist veraltet oder nicht vorhanden",
+    "TE_EXANTE_CMA_MISSING": "die Kapitalmarktannahmen der Strategie sind nicht verfügbar",
+}
+
+CREDIT_QUALITY_TITLE = "Bonität der Obligationen"
+# {ig}/{hy}/{nr}/{ne}: Prozentwerte samt Zeichen («75.0 %»).
+CREDIT_QUALITY_TEXT = (
+    "Bonität der Obligationen (gemäss erfasstem Rating): {ig} Investment Grade, {hy} High "
+    "Yield, {nr} ohne Rating, für {ne} ist kein Rating erfasst."
+)
+CREDIT_HY_TEXT = "High Yield bedeutet tiefere Bonität: höhere Zinsen, aber ein höheres Ausfallrisiko."
+CREDIT_FUND_LIMIT_TEXT = (
+    "Bei Fonds ist ein einziges, durchschnittliches Rating erfasst. Einzelne Anlagen im "
+    "Fonds können schlechter bewertet sein."
+)
+CREDIT_NOT_APPLICABLE_TEXT = "Bonität der Obligationen: nicht anwendbar, das Depot enthält keine Obligationen."
+CREDIT_REASON_TEXTS = {
+    "STRESS_EXPOSURE_NOT_VALUED": "das heutige Depot ist nicht vollständig bewertet",
+}
+# {z}/{x}: Prozentwerte samt Zeichen; {ic}: Freigabevermerk der Schwelle.
+CREDIT_THRESHOLD_TEXT = (
+    "High Yield und Obligationen ohne Rating machen {z} der Obligationen aus "
+    "(Hinweisschwelle {x}; {ic})."
+)
+CREDIT_SUBCLASS_HY_TEXT = (
+    "Bei {n} Obligationenposition(en) ohne erfasstes Rating deutet die Sub-Klasse auf "
+    "High Yield hin (nur Hinweis, nicht in der Verteilung)."
+)
+CREDIT_CLASS_LABELS = {
+    "AAA": "AAA", "AA": "AA", "A": "A", "BBB": "BBB", "BB": "BB", "B": "B", "CCC": "CCC",
+    "NR": "ohne Rating (NR)", "nicht_erfasst": "kein Rating erfasst",
+}
+
+
+def not_computed_line(title: str, reason_text: str | None = None) -> str:
+    """«<Titel>: für diesen Depotcheck nicht berechnet[ (<Grund>)].»"""
+    reason = f" ({reason_text})" if reason_text else ""
+    return f"{title}: {NOT_COMPUTED_FOR_THIS_CHECK}{reason}."

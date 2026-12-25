@@ -151,6 +151,9 @@ def test_init_result_dict_has_all_top_level_keys():
         # H-310b A2: HHI konservativ + nur zugeordnet + Abdeckung je Dimension
         "concentration_hhi_zugeordnet",
         "concentration_hhi_abdeckung_bps",
+        # H-314 W4-6 / W4-5: Bonitaet der Obligationen, Tracking Error ex ante
+        "bond_credit_quality",
+        "tracking_error_exante",
     }
     assert expected_keys == set(result.keys())
 
