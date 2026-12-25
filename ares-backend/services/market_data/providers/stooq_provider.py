@@ -164,12 +164,30 @@ class StooqProvider(MarketDataProvider):
         )
 
     def is_healthy(self) -> bool:
-        """Schneller Ping. Faellt zurueck auf True bei Netzwerk-Problemen,
-        damit Aggregator den Provider zumindest versucht."""
+        """Ping mit einem bekannten Index (S&P 500).
+
+        H-292: gesund nur, wenn Stooq tatsaechlich CSV liefert. Frueher galt
+        jede HTTP-200-Antwort -- auch eine HTML-/JavaScript-Seite -- und sogar
+        ein Netzwerkfehler als gesund; der Aggregator rief Stooq dann auf und
+        get_history() lieferte still eine leere Liste. Jetzt fail-closed:
+        Netzwerkfehler, HTTP != 200 oder kein CSV-Kopf = nicht gesund.
+        """
         try:
             params = {"s": "spx", "i": "d"}
             session = self._session if self._session is not None else requests
             resp = session.get(_STOOQ_BASE_URL, params=params, timeout=3)
-            return resp.status_code == 200
-        except Exception:  # noqa: BLE001
-            return True
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("stooq health check: nicht erreichbar (%s)", exc)
+            return False
+        if resp.status_code != 200:
+            logger.warning("stooq health check: HTTP %s", resp.status_code)
+            return False
+        ct = (resp.headers.get("Content-Type") or "").lower()
+        first_line = (resp.text or "").lstrip().split("\n", 1)[0].strip()
+        if "text/html" in ct or not first_line.startswith("Date,"):
+            logger.warning(
+                "stooq health check: keine CSV-Antwort (Content-Type %r, Beginn %r)",
+                ct, first_line[:80],
+            )
+            return False
+        return True

@@ -38,6 +38,7 @@ from services.report_projection_gate import (
     ProjectionGate,
 )
 from services.report_projection_redaction import numeric_projection_leaks
+from tests.stress_fx_helpers import seed_flat_stress_fx
 from tests.test_report_mc_allocation_staleness import (
     _generate,
     _replace_current_assessment,
@@ -212,6 +213,9 @@ def test_current_context_publishes_every_channel_then_blocked_hides_all(
     nach Wegfall des aktuellen Risikoprofils sind alle gemeinsam leer."""
     mid = _seed_mandate(session_factory, advisor_user.id)
     _generate(session_factory, mid, advisor_user.id)
+    with session_factory() as s:
+        seed_flat_stress_fx(s)  # H-306 Rest 1: Kurse des Stresszeitraums
+        s.commit()
 
     fresh = _report(session_factory, mid)
     gate = fresh["projection_gate"]
