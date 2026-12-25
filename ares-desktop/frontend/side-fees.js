@@ -13,10 +13,14 @@ var SIDE_FEE_MAX_PCT=5;
 var SIDE_FEE_LAST_COMPARISON='';
 // CSP (script-src 'self') und H-217: keine Inline-Handler und keine
 // HTML-Einfuegestellen -- Elemente per createElement/textContent.
-function sideFeeH(tag,props,kids){
-  var el=document.createElement(tag);props=props||{};
-  for(var k in props){var v=props[k];if(v==null||v===false)continue;
-    if(k==='style')el.style.cssText=v;else if(k==='text')el.textContent=String(v);else if(k==='onclick')el.addEventListener('click',v);else el.setAttribute(k,v===true?'':String(v));}
+function sideFeeH(tag,p,kids){
+  var el=document.createElement(tag);p=p||{};
+  // feste Eigenschaften statt dynamischer Attributnamen (K-42-Waechter)
+  if(p.id)el.id=p.id;if(p.cls)el.className=p.cls;if(p.style)el.style.cssText=p.style;if(p.text!=null)el.textContent=String(p.text);
+  if(p.type)el.type=p.type;if(p.value!=null)el.value=String(p.value);if(p.min!=null)el.min=String(p.min);if(p.max!=null)el.max=String(p.max);
+  if(p.step)el.step=p.step;if(p.title)el.title=p.title;if(p.colspan)el.colSpan=p.colspan;if(p.selected)el.selected=true;
+  if(p.role)el.setAttribute('role',p.role);if(p.wp!=null)el.setAttribute('data-wp',String(p.wp));if(p.action)el.setAttribute('data-sf-action',p.action);
+  if(p.onclick)el.addEventListener('click',p.onclick);
   (kids||[]).forEach(function(c){if(c==null||c==='')return;el.appendChild(typeof c==='string'?document.createTextNode(c):c);});
   return el;
 }
@@ -93,7 +97,7 @@ function sideFeeRenderDepotCheck(data){
       sideFeeH('tbody',{},sideFeeCostRows(cmp))]),
     sideFeeH('div',{style:'color:var(--n6);margin-top:4px',text:(cmp.label||'')+' '+(cmp.ter_note||'')}),
     sideFeeH('div',{style:'margin-top:4px'},[(cmp.status_text||'')+' ',
-      sideFeeH('button',{'class':'btn btn-sm',type:'button',text:'Gebühr des heutigen Anbieters erfassen',onclick:function(){openProviderFeesEditor();}})]),
+      sideFeeH('button',{cls:'btn btn-sm',type:'button',text:'Gebühr des heutigen Anbieters erfassen',onclick:function(){openProviderFeesEditor();}})]),
     sideFeeH('div',{id:'dc-side-fees-editor'})]);
 }
 if(typeof dcRender==='function'){
@@ -102,18 +106,18 @@ if(typeof dcRender==='function'){
 }
 function sideFeeDepotRow(d){
   var f=d.fee||{},inp='padding:3px 4px;font-size:12px;border:1px solid var(--b1);border-radius:4px';
-  var sel=function(cls,opts,cur){return sideFeeH('select',{'class':cls,style:inp},opts.map(function(o){return sideFeeH('option',{value:o[0],selected:cur===o[0],text:o[1]});}));};
-  var num=function(cls,min,max,w,v){return sideFeeH('input',{'class':cls,type:'number',min:min,max:max,step:'0.01',style:inp+';width:'+w,value:v});};
+  var sel=function(cls,opts,cur){return sideFeeH('select',{cls:cls,style:inp},opts.map(function(o){return sideFeeH('option',{value:o[0],selected:cur===o[0],text:o[1]});}));};
+  var num=function(cls,min,max,w,v){return sideFeeH('input',{cls:cls,type:'number',min:min,max:max,step:'0.01',style:inp+';width:'+w,value:v});};
   var lab=function(t,c){return sideFeeH('label',{},[t+' ',c]);};
-  return sideFeeH('div',{'class':'sf-depot','data-wp':d.wp_id,style:'margin-top:8px'},[
+  return sideFeeH('div',{cls:'sf-depot',wp:d.wp_id,style:'margin-top:8px'},[
     sideFeeH('div',{style:'font-weight:600'},[String(d.label||''),d.age_note?sideFeeH('span',{style:'color:var(--warn)',text:' '+d.age_note}):null]),
     lab('Satz % p.a.',num('sf-rate','0',SIDE_FEE_MAX_PCT,'70px',sideFeeBpsToPct(f.annual_bps))),' ',
     lab('MWST',sel('sf-vat',[['plus_vat','zzgl.'],['incl_vat','inkl.'],['no_vat','keine']],f.vat_status)),' ',
     lab('MWST-Satz %',num('sf-vat-rate','0.01','30','60px',sideFeeBpsToPct(f.vat_rate_bps))),' ',
     lab('Herkunft',sel('sf-origin',[['client_statement','laut Kundenunterlagen'],['assumed_user_input','angenommen']],f.fee_origin)),' ',
-    lab('Datum',sideFeeH('input',{'class':'sf-date',type:'date',style:inp,value:f.as_of||''})),' ',
-    sideFeeH('button',{'class':'btn btn-sm',type:'button','data-sf-action':'save',text:'Speichern'}),' ',
-    sideFeeH('button',{'class':'btn btn-sm',type:'button','data-sf-action':'remove',text:'Entfernen'}),
+    lab('Datum',sideFeeH('input',{cls:'sf-date',type:'date',style:inp,value:f.as_of||''})),' ',
+    sideFeeH('button',{cls:'btn btn-sm',type:'button',action:'save',text:'Speichern'}),' ',
+    sideFeeH('button',{cls:'btn btn-sm',type:'button',action:'remove',text:'Entfernen'}),
     d.fee_text?sideFeeH('div',{style:'color:var(--n6)',text:d.fee_text}):null]);
 }
 function sideFeeReadDepot(el){
@@ -162,15 +166,15 @@ function sideFeeRenderBacktestFields(){
   if(!anchor||document.getElementById('bt-bm-vat'))return;
   var holder=anchor.closest?anchor.closest('div').parentNode:anchor.parentNode;
   var inp='font-size:12px;padding:3px 5px';
-  var num=function(id,min,max){return sideFeeH('input',{'class':'fi',id:id,type:'number',min:min,max:max,step:'0.01',style:inp+';width:60px'});};
+  var num=function(id,min,max){return sideFeeH('input',{cls:'fi',id:id,type:'number',min:min,max:max,step:'0.01',style:inp+';width:60px'});};
   var div=sideFeeH('div',{style:'display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px;font-size:12px'},[
-    sideFeeH('label',{},['MWST ',sideFeeH('select',{'class':'fi',id:'bt-bm-vat',style:inp},[
+    sideFeeH('label',{},['MWST ',sideFeeH('select',{cls:'fi',id:'bt-bm-vat',style:inp},[
       sideFeeH('option',{value:'',text:'keine'}),sideFeeH('option',{value:'plus_vat',text:'zzgl.'}),sideFeeH('option',{value:'incl_vat',text:'inkl.'})])]),
     sideFeeH('label',{},['MWST-Satz % ',num('bt-bm-vat-rate','0.01','30')]),
     sideFeeH('label',{title:'Die Renditereihen sind Kurse von Indexfonds; deren Fondskosten sind bereits enthalten. Nur zusätzliche Annahme, wird nicht abgezogen.'},
       ['Zusätzliche Produktkosten (TER) % ',num('bt-bm-ter','0',SIDE_FEE_MAX_PCT)]),
     sideFeeH('span',{style:'color:var(--n6)',text:'offengelegt, nicht abgezogen'}),
-    sideFeeH('button',{'class':'btn btn-sm',type:'button',text:'Für dieses Mandat speichern',onclick:function(){sideFeeSaveBenchmark();}})]);
+    sideFeeH('button',{cls:'btn btn-sm',type:'button',text:'Für dieses Mandat speichern',onclick:function(){sideFeeSaveBenchmark();}})]);
   holder.appendChild(div);
 }
 function btSideFeeQuery(){
