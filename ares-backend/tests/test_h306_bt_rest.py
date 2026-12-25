@@ -111,9 +111,9 @@ def test_app_presets_are_gated_by_available_years():
 # aus der Katalogtabelle = Eingangsdaten) und den gesetzten Kursen.
 # ---------------------------------------------------------------------------
 # Katalogeingaben (bps) und Notierungswaehrung je Klasse
-_GFC = [  # 2008, 2009
-    {"equities": -4200, "bonds": 1000, "real_estate": -3700, "alternatives": -2300, "liquidity": 200},
-    {"equities": 3000, "bonds": 700, "real_estate": 3500, "alternatives": 1600, "liquidity": 50},
+_GFC = [  # 2008, 2009 -- H-317: belegte Werte (vorher -4200/1000/-3700/-2300/200, 3000/700/3500/1600/50)
+    {"equities": -4071, "bonds": 524, "real_estate": -3773, "alternatives": 432, "liquidity": 158},
+    {"equities": 2999, "bonds": 593, "real_estate": 2799, "alternatives": 2504, "liquidity": 2},
 ]
 _CCY = {"equities": "USD", "bonds": "USD", "real_estate": "USD", "alternatives": "USD", "liquidity": "CHF"}
 # CHF je Einheit (synthetisch)
@@ -180,9 +180,9 @@ def test_stress_covid_phases_use_phase_rates(sf):  # noqa: F811
     _seed_fx(sf)
     mid = _mandate(sf, base_currency="CHF", weights=BAL)
     covid = {s["id"]: s for s in _replays(sf, mid)["scenarios"]}["covid_2020"]
-    entries = [
-        {"equities": -3400, "bonds": -300, "real_estate": -3500, "alternatives": -1000, "liquidity": -5},
-        {"equities": 7424, "bonds": 1082, "real_estate": 4154, "alternatives": 1889, "liquidity": -5},
+    entries = [  # H-317: belegte Phasenwerte (exakt auf die Kursfenster)
+        {"equities": -3178, "bonds": 66, "real_estate": -3819, "alternatives": 238, "liquidity": -16},
+        {"equities": 6989, "bonds": 680, "real_estate": 4884, "alternatives": 2128, "liquidity": -54},
     ]
     cum, mdd = _oracle(entries, [("2019-12-31", "2020-03-23"), ("2020-03-23", "2020-12-31")], BAL, "CHF")
     assert abs(covid["cumulative_return_bps"] - cum) <= 1
@@ -214,7 +214,7 @@ def test_stress_pure_reference_currency_needs_no_fx(sf):  # noqa: F811
     out = _replays(sf, mid)
     assert len(out["scenarios"]) == 5 and out["unavailable_scenarios"] == []
     gfc = {s["id"]: s for s in out["scenarios"]}["global_financial_crisis_2008"]
-    assert gfc["cumulative_return_bps"] == round(((1.02 * 1.005) - 1) * 1e4)
+    assert gfc["cumulative_return_bps"] == round(((1.0158 * 1.0002) - 1) * 1e4)  # H-317: Geldmarkt Schweiz belegt
 
 
 def test_depotcheck_binds_and_prints_the_converted_note(sf):  # noqa: F811

@@ -27,6 +27,15 @@ EUR_NOTE = ("Szenariorenditen in EUR: Katalogwerte (Aktien, Obligationen, Immobi
             "und Ende jeder Phase) in EUR umgerechnet, Währungsrisiko ungesichert.")
 
 
+def _full_note(note: str) -> str:
+    # H-317: der Hinweis traegt danach die Datengrundlage (Proxy je Anlageklasse,
+    # Sekundaerquellen, Erholungsdefinition) -- eine Quelle fuer alle Kanaele.
+    from core.customer_terms import stress_source_note
+    from core.stress_catalog import STRESS_CATALOG, STRESS_CATALOG_PROXY_NAMES
+
+    return note + " " + stress_source_note(STRESS_CATALOG, STRESS_CATALOG_PROXY_NAMES)
+
+
 def test_api_declares_currency_basis_and_numbers_stay_unchanged(sf):  # noqa: F811
     from services.backtest_stress import compute_stress_replays
 
@@ -44,7 +53,8 @@ def test_api_declares_currency_basis_and_numbers_stay_unchanged(sf):  # noqa: F8
     assert eur["reference_currency"] == "EUR" and chf["reference_currency"] == "CHF"
     assert eur["scenario_return_currency"] == "reference_currency_unhedged"
     assert eur["currency_converted"] is True
-    assert eur["currency_note"] == EUR_NOTE
+    assert eur["currency_note"] == _full_note(EUR_NOTE)
+    assert "Alternative: Gold als Ersatzreihe" in eur["currency_note"]
 
 
 def test_advisory_report_payload_and_pdf_carry_the_note(sf, monkeypatch):  # noqa: F811
@@ -59,10 +69,11 @@ def test_advisory_report_payload_and_pdf_carry_the_note(sf, monkeypatch):  # noq
         seed_flat_stress_fx(s)
         s.commit()
         payload = ar._build_stress_replay(s, s.get(Mandate, eur_id))
-    assert payload["currency_note"] == EUR_NOTE and payload["reference_currency"] == "EUR"
+    assert payload["currency_note"] == _full_note(EUR_NOTE) and payload["reference_currency"] == "EUR"
     flows = ar_pdf._build_stress_replay_flowables(payload, ar_pdf.make_advisory_styles())
     blob = " ".join(str(getattr(f, "text", "")) for f in flows)
     assert "in EUR umgerechnet, Währungsrisiko ungesichert" in blob
+    assert "Alternative: Gold als Ersatzreihe" in blob and "Sekundärquelle" in blob  # H-317
 
 
 def test_depotcheck_pdf_and_app_show_the_note():

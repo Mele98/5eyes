@@ -11,44 +11,112 @@ from __future__ import annotations
 
 from typing import Mapping
 
-# Historische jährliche Returns pro Asset-Klasse während echter Drawdown-Perioden.
-# Referenzreihen und ihre Behandlung in der Umrechnung (STRESS_CATALOG_CURRENCY
-# unten, H-310a): die Werte gelten als in der Notierungswaehrung gemessen und
-# werden UNGESICHERT in die Referenzwaehrung des Mandats umgerechnet.
-# - Equity: globaler Aktienindex der Industrielaender (Total Return, netto), USD
-# - Bonds: globaler Obligationenindex (Aggregate), behandelt als USD-Reihe ohne
-#   Waehrungsabsicherung
-# - Real Estate: globaler Index boersenkotierter Immobilien, behandelt als
-#   USD-Reihe ohne Waehrungsabsicherung
-# - Alternatives: globaler Hedge-Fund-Index, USD
-# - Liquidity: Geldmarkt-Referenzsatz CHF (1 Monat)
-# Belegblatt je Reihe (Notierungswaehrung, Absicherung) ist IC-/Owner-Punkt vor
-# der Kundenfreigabe der Stresszahlen; waere eine Reihe abgesichert oder in CHF
-# notiert, waere die Umrechnung zu aendern (Zahl, nicht nur Kommentar).
+# H-317 (Quellenpruefung 25.12.2026, Koordinator-Entscheid Variante A): jeder
+# Wert ist die belegte Rendite der Reihe, die auch der Backtest als Proxy der
+# Anlageklasse verwendet (DEFAULT_SYMBOL_MAP, neutrale Namen wie
+# return_provenance.PROXY_NEUTRAL_NAMES), in der Notierungswaehrung
+# (STRESS_CATALOG_CURRENCY) und UNGESICHERT in die Referenzwaehrung umgerechnet:
+# - Aktien: Aktien Welt (Industrielaender), Total Return netto USD (2000 und
+#   1973/74 brutto, die Netto-Reihe beginnt erst am 29.12.2000)
+# - Obligationen: Anleihen USA (Gesamtmarkt, Investment Grade), USD; 1973/74
+#   Ersatzreihe lange US-Staatsanleihen (der Gesamtmarktindex beginnt 1976)
+# - Immobilien: Immobilienaktien USA (REIT), Total Return USD
+# - Alternative: Gold, USD (Ersatzreihe, wie der Backtest-Proxy)
+# - Liquiditaet: Geldmarkt Schweiz, SARON taeglich aufgezinst (SNB-Daten);
+#   1974 Euromarkt-Satz CHF 1 Monat (Jahresmittel), 1973 nicht belegbar -> 0
+# Je Phase nennt ``sources`` pro Anlageklasse Proxy, Quelle und Quellenguete
+# (``secondary`` = vor der Kundenfreigabe Primaerbeleg nachholen; Kunden-
+# dokumente zeigen «Sekundärquelle»). Kuerzel in ``source`` (Datenquellen):
+# M-N/M-A MSCI-World-Factsheets (netto), W Wikipedia-Tabelle MSCI World brutto
+# (sekundaer), Y Kursdaten der Proxy-Fonds URTH/AGG/VNQ/GLD (Yahoo, adjusted
+# close, sekundaer), UA Jahrestabelle Bloomberg US Aggregate (Hartford Funds/
+# Morningstar, sekundaer), IB Ibbotson/Sinquefield 1979 (CFA Institute),
+# NR Nareit-Jahresrenditen FTSE Nareit Equity REITs, D Damodaran (NYU Stern)
+# Gold (sekundaer), S1 SNB Historische Zeitreihen 4, S2 SNB-Datenportal SARON.
+# Belegtabelle mit URLs und Abrufdatum:
+# docs/ares-rebranding/handoffs-pending/H-317-stresskatalog-quellenpruefung.md.
+# Covid: Phase 1 ist der Proxy exakt im Kursfenster 31.12.2019-23.3.2020;
+# Phase 2 ist aus der belegten Jahresrendite 2020 abgeleitet
+# ((1 + Jahr) / (1 + Phase 1) - 1), damit Fondskosten und Abweichungen der
+# Proxy-Fonds das Jahr nicht schoenen. Gold-Phase 1 aus dem Gold-Proxy-Fonds.
+# Erholungsmonate: vom Tiefpunkt bis zum Wiedererreichen des Vorkrisenhochs
+# der Aktienreihe; Total Return, wo eine Tagesreihe belegt ist (Covid, 2022),
+# sonst Kursindex ohne Dividenden (Dauer eher laenger).
 #
-# Format: jeder scenario hat eine years-Liste mit (jahr, dict(bucket → return_bps)).
+# Format: jedes Szenario hat eine Phasenliste (Jahr, bucket -> return_bps).
 # Engine multipliziert mit aktuellen Bucket-Weights, kumuliert.
 STRESS_CATALOG: list[dict] = [
     {
         "id": "dotcom_2000_2002",
         "label": "Dotcom-Crash 2000-2002",
         "period": "März 2000 – Okt 2002 (31 Monate)",
-        "recovery_months": 56,  # bis die Aktien-Leitindizes das Vorkrisenniveau wieder erreichten
+        "recovery_months": 49,
+        "recovery_basis": "price",
         "annual_returns_bps": [
-            # equities, bonds, real_estate, alternatives, liquidity (bps)
-            {"year": 2000, "equities": -1300, "bonds": 1100, "real_estate": 500, "alternatives": 800, "liquidity": 350},
-            {"year": 2001, "equities": -1700, "bonds": 800, "real_estate": -100, "alternatives": 200, "liquidity": 300},
-            {"year": 2002, "equities": -2000, "bonds": 950, "real_estate": 400, "alternatives": -150, "liquidity": 200},
+            {
+                "year": 2000,
+                "equities": -1292, "bonds": 1163, "real_estate": 2637, "alternatives": -544, "liquidity": 250,
+                "sources": {
+                    "equities": {"proxy": {"name": "Aktien Welt (Industrieländer)", "currency": "USD", "hedged": False, "window": "Kalenderjahr 2000"}, "source": "H-317 W 2000 (brutto)", "source_quality": "secondary"},
+                    "bonds": {"proxy": {"name": "Anleihen USA (Gesamtmarkt, Investment Grade)", "currency": "USD", "hedged": False, "window": "Kalenderjahr 2000"}, "source": "H-317 UA 2000", "source_quality": "secondary"},
+                    "real_estate": {"proxy": {"name": "Immobilienaktien USA (REIT)", "currency": "USD", "hedged": False, "window": "Kalenderjahr 2000"}, "source": "H-317 NR 2000", "source_quality": "primary"},
+                    "alternatives": {"proxy": {"name": "Gold", "currency": "USD", "hedged": False, "window": "Kalenderjahr 2000"}, "source": "H-317 D 2000", "source_quality": "secondary"},
+                    "liquidity": {"proxy": {"name": "Geldmarkt Schweiz", "currency": "CHF", "hedged": False, "window": "Kalenderjahr 2000"}, "source": "H-317 S2 2000", "source_quality": "primary"},
+                },
+            },
+            {
+                "year": 2001,
+                "equities": -1682, "bonds": 844, "real_estate": 1393, "alternatives": 75, "liquidity": 291,
+                "sources": {
+                    "equities": {"proxy": {"name": "Aktien Welt (Industrieländer)", "currency": "USD", "hedged": False, "window": "Kalenderjahr 2001"}, "source": "H-317 M-N/M-A 2001 netto", "source_quality": "primary"},
+                    "bonds": {"proxy": {"name": "Anleihen USA (Gesamtmarkt, Investment Grade)", "currency": "USD", "hedged": False, "window": "Kalenderjahr 2001"}, "source": "H-317 UA 2001", "source_quality": "secondary"},
+                    "real_estate": {"proxy": {"name": "Immobilienaktien USA (REIT)", "currency": "USD", "hedged": False, "window": "Kalenderjahr 2001"}, "source": "H-317 NR 2001", "source_quality": "primary"},
+                    "alternatives": {"proxy": {"name": "Gold", "currency": "USD", "hedged": False, "window": "Kalenderjahr 2001"}, "source": "H-317 D 2001", "source_quality": "secondary"},
+                    "liquidity": {"proxy": {"name": "Geldmarkt Schweiz", "currency": "CHF", "hedged": False, "window": "Kalenderjahr 2001"}, "source": "H-317 S2 2001", "source_quality": "primary"},
+                },
+            },
+            {
+                "year": 2002,
+                "equities": -1989, "bonds": 1026, "real_estate": 382, "alternatives": 2557, "liquidity": 95,
+                "sources": {
+                    "equities": {"proxy": {"name": "Aktien Welt (Industrieländer)", "currency": "USD", "hedged": False, "window": "Kalenderjahr 2002"}, "source": "H-317 M-N/M-A 2002 netto", "source_quality": "primary"},
+                    "bonds": {"proxy": {"name": "Anleihen USA (Gesamtmarkt, Investment Grade)", "currency": "USD", "hedged": False, "window": "Kalenderjahr 2002"}, "source": "H-317 UA 2002", "source_quality": "secondary"},
+                    "real_estate": {"proxy": {"name": "Immobilienaktien USA (REIT)", "currency": "USD", "hedged": False, "window": "Kalenderjahr 2002"}, "source": "H-317 NR 2002", "source_quality": "primary"},
+                    "alternatives": {"proxy": {"name": "Gold", "currency": "USD", "hedged": False, "window": "Kalenderjahr 2002"}, "source": "H-317 D 2002", "source_quality": "secondary"},
+                    "liquidity": {"proxy": {"name": "Geldmarkt Schweiz", "currency": "CHF", "hedged": False, "window": "Kalenderjahr 2002"}, "source": "H-317 S2 2002", "source_quality": "primary"},
+                },
+            },
         ],
     },
     {
         "id": "global_financial_crisis_2008",
         "label": "Globale Finanzkrise 2008",
         "period": "Jan 2008 – Mär 2009 (15 Monate)",
-        "recovery_months": 36,
+        "recovery_months": 60,
+        "recovery_basis": "price",
         "annual_returns_bps": [
-            {"year": 2008, "equities": -4200, "bonds": 1000, "real_estate": -3700, "alternatives": -2300, "liquidity": 200},
-            {"year": 2009, "equities": 3000, "bonds": 700, "real_estate": 3500, "alternatives": 1600, "liquidity": 50},
+            {
+                "year": 2008,
+                "equities": -4071, "bonds": 524, "real_estate": -3773, "alternatives": 432, "liquidity": 158,
+                "sources": {
+                    "equities": {"proxy": {"name": "Aktien Welt (Industrieländer)", "currency": "USD", "hedged": False, "window": "Kalenderjahr 2008"}, "source": "H-317 M-N/M-A 2008 netto", "source_quality": "primary"},
+                    "bonds": {"proxy": {"name": "Anleihen USA (Gesamtmarkt, Investment Grade)", "currency": "USD", "hedged": False, "window": "Kalenderjahr 2008"}, "source": "H-317 UA 2008", "source_quality": "secondary"},
+                    "real_estate": {"proxy": {"name": "Immobilienaktien USA (REIT)", "currency": "USD", "hedged": False, "window": "Kalenderjahr 2008"}, "source": "H-317 NR 2008", "source_quality": "primary"},
+                    "alternatives": {"proxy": {"name": "Gold", "currency": "USD", "hedged": False, "window": "Kalenderjahr 2008"}, "source": "H-317 D 2008", "source_quality": "secondary"},
+                    "liquidity": {"proxy": {"name": "Geldmarkt Schweiz", "currency": "CHF", "hedged": False, "window": "Kalenderjahr 2008"}, "source": "H-317 S2 2008", "source_quality": "primary"},
+                },
+            },
+            {
+                "year": 2009,
+                "equities": 2999, "bonds": 593, "real_estate": 2799, "alternatives": 2504, "liquidity": 2,
+                "sources": {
+                    "equities": {"proxy": {"name": "Aktien Welt (Industrieländer)", "currency": "USD", "hedged": False, "window": "Kalenderjahr 2009"}, "source": "H-317 M-N/M-A 2009 netto", "source_quality": "primary"},
+                    "bonds": {"proxy": {"name": "Anleihen USA (Gesamtmarkt, Investment Grade)", "currency": "USD", "hedged": False, "window": "Kalenderjahr 2009"}, "source": "H-317 UA 2009", "source_quality": "secondary"},
+                    "real_estate": {"proxy": {"name": "Immobilienaktien USA (REIT)", "currency": "USD", "hedged": False, "window": "Kalenderjahr 2009"}, "source": "H-317 NR 2009", "source_quality": "primary"},
+                    "alternatives": {"proxy": {"name": "Gold", "currency": "USD", "hedged": False, "window": "Kalenderjahr 2009"}, "source": "H-317 D 2009", "source_quality": "secondary"},
+                    "liquidity": {"proxy": {"name": "Geldmarkt Schweiz", "currency": "CHF", "hedged": False, "window": "Kalenderjahr 2009"}, "source": "H-317 S2 2009", "source_quality": "primary"},
+                },
+            },
         ],
     },
     {
@@ -56,46 +124,31 @@ STRESS_CATALOG: list[dict] = [
         "label": "Covid-Crash 2020",
         "period": "Jan 2020 – Dez 2020 (Tiefpunkt 23.3.2020)",
         "recovery_months": 5,
-        # Kontrollrunde 2026-09-24: vorher EIN einziger volljaehriger Netto-
-        # Eintrag (Crash+Erholung bereits zusammengefasst). _compute_scenario_
-        # path() vergleicht Peak/Trough nur ZWISCHEN den Eintraegen dieser
-        # Liste, nie innerhalb eines einzelnen Eintrags -- ein "Crash"-
-        # Szenario, dessen einziger Eintrag per saldo bereits positiv war
-        # (Vollerholung binnen desselben Kalenderjahres), zeigte dadurch
-        # max_drawdown_bps=0. Fuer ein Szenario, das explizit als "Crash"
-        # beworben wird (und in Beratungsgespraechen zur Risikoaufklaerung
-        # dient), fachlich irrefuehrend -- live reproduziert.
-        #
-        # Fix: in zwei Phasen aufgeteilt (Peak-to-Trough Feb-Maerz, dann
-        # Erholung bis Jahresende), damit der tatsaechliche Tiefpunkt erfasst
-        # wird. Die Crash-Phase nutzt oeffentlich dokumentierte Peak-to-
-        # Trough-Groessenordnungen (Equities: globale bzw. US-Aktien-Leitindizes
-        # ca. -34% vom 19.2. bis 23.3.2020; kotierte Immobilien wurden ueberdurch-
-        # schnittlich hart getroffen, ca. -35%; Bonds/globaler Obligationenindex nur
-        # moderat, ca. -3%; Alternatives/Hedge-Fund-Index ca. -10%; Liquiditaet ~0%).
-        # H-310a: Phase 1 gilt in der Rechnung (Kursfenster _FX_WINDOWS) vom
-        # 31.12.2019 bis zum Tiefpunkt 23.3.2020, Phase 2 vom 23.3. bis 31.12.2020;
-        # die Etiketten nennen genau diese Fenster. Der Crash-Wert ist die
-        # Peak-to-Trough-Groessenordnung, als Naeherung fuer Jahresbeginn bis Tiefpunkt.
-        # Die Erholungsphase wird daraus RECHNERISCH abgeleitet, sodass der
-        # bereits zuvor bestehende (und nicht neu zu verifizierende)
-        # Jahresend-Nettostand JEDER Asset-Klasse exakt erhalten bleibt --
-        # nur der bisher unsichtbare Tiefpunkt waehrend des Jahres wird jetzt
-        # korrekt erfasst. Empfehlung: Crash-Phase-Werte vor produktivem
-        # Einsatz in echten Kundengespraechen gegen die eigene Datenquelle
-        # verifizieren.
+        "recovery_basis": "total_return",
         "annual_returns_bps": [
             {
                 "year": 2020,
                 "period_label": "31.12.2019–23.3.2020 (Crash bis Tiefpunkt)",
-                "equities": -3400, "bonds": -300, "real_estate": -3500,
-                "alternatives": -1000, "liquidity": -5,
+                "equities": -3178, "bonds": 66, "real_estate": -3819, "alternatives": 238, "liquidity": -16,
+                "sources": {
+                    "equities": {"proxy": {"name": "Aktien Welt (Industrieländer)", "currency": "USD", "hedged": False, "window": "Phase 31.12.2019–23.3.2020"}, "source": "H-317 Y Proxy-Fonds 31.12.2019–23.3.2020", "source_quality": "secondary"},
+                    "bonds": {"proxy": {"name": "Anleihen USA (Gesamtmarkt, Investment Grade)", "currency": "USD", "hedged": False, "window": "Phase 31.12.2019–23.3.2020"}, "source": "H-317 Y Proxy-Fonds 31.12.2019–23.3.2020", "source_quality": "secondary"},
+                    "real_estate": {"proxy": {"name": "Immobilienaktien USA (REIT)", "currency": "USD", "hedged": False, "window": "Phase 31.12.2019–23.3.2020"}, "source": "H-317 Y Proxy-Fonds 31.12.2019–23.3.2020", "source_quality": "secondary"},
+                    "alternatives": {"proxy": {"name": "Gold", "currency": "USD", "hedged": False, "window": "Phase 31.12.2019–23.3.2020"}, "source": "H-317 Y Proxy-Fonds 31.12.2019–23.3.2020", "source_quality": "secondary"},
+                    "liquidity": {"proxy": {"name": "Geldmarkt Schweiz", "currency": "CHF", "hedged": False, "window": "Phase 31.12.2019–23.3.2020"}, "source": "H-317 S2 31.12.2019–23.3.2020", "source_quality": "primary"},
+                },
             },
             {
                 "year": 2020,
                 "period_label": "23.3.–31.12.2020 (Erholung)",
-                "equities": 7424, "bonds": 1082, "real_estate": 4154,
-                "alternatives": 1889, "liquidity": -5,
+                "equities": 6989, "bonds": 680, "real_estate": 4884, "alternatives": 2128, "liquidity": -54,
+                "sources": {
+                    "equities": {"proxy": {"name": "Aktien Welt (Industrieländer)", "currency": "USD", "hedged": False, "window": "Phase 23.3.–31.12.2020"}, "source": "H-317 M-N 2020 netto, abgeleitet", "source_quality": "secondary", "note": "Erholungsphase aus der belegten Jahresrendite 2020 abgeleitet"},
+                    "bonds": {"proxy": {"name": "Anleihen USA (Gesamtmarkt, Investment Grade)", "currency": "USD", "hedged": False, "window": "Phase 23.3.–31.12.2020"}, "source": "H-317 UA 2020, abgeleitet", "source_quality": "secondary", "note": "Erholungsphase aus der belegten Jahresrendite 2020 abgeleitet"},
+                    "real_estate": {"proxy": {"name": "Immobilienaktien USA (REIT)", "currency": "USD", "hedged": False, "window": "Phase 23.3.–31.12.2020"}, "source": "H-317 NR 2020, abgeleitet", "source_quality": "secondary", "note": "Erholungsphase aus der belegten Jahresrendite 2020 abgeleitet"},
+                    "alternatives": {"proxy": {"name": "Gold", "currency": "USD", "hedged": False, "window": "Phase 23.3.–31.12.2020"}, "source": "H-317 D 2020, abgeleitet", "source_quality": "secondary", "note": "Erholungsphase aus der belegten Jahresrendite 2020 abgeleitet"},
+                    "liquidity": {"proxy": {"name": "Geldmarkt Schweiz", "currency": "CHF", "hedged": False, "window": "Phase 23.3.–31.12.2020"}, "source": "H-317 S2 23.3.–31.12.2020", "source_quality": "primary"},
+                },
             },
         ],
     },
@@ -104,30 +157,60 @@ STRESS_CATALOG: list[dict] = [
         "label": "Bond-Crash + Equity-Bear 2022",
         "period": "Jan 2022 – Okt 2022 (10 Monate)",
         "recovery_months": 14,
+        "recovery_basis": "total_return",
         "annual_returns_bps": [
-            {"year": 2022, "equities": -1800, "bonds": -1300, "real_estate": -2400, "alternatives": -400, "liquidity": 100},
+            {
+                "year": 2022,
+                "equities": -1814, "bonds": -1301, "real_estate": -2437, "alternatives": 55, "liquidity": -24,
+                "sources": {
+                    "equities": {"proxy": {"name": "Aktien Welt (Industrieländer)", "currency": "USD", "hedged": False, "window": "Kalenderjahr 2022"}, "source": "H-317 M-N/M-A 2022 netto", "source_quality": "primary"},
+                    "bonds": {"proxy": {"name": "Anleihen USA (Gesamtmarkt, Investment Grade)", "currency": "USD", "hedged": False, "window": "Kalenderjahr 2022"}, "source": "H-317 UA 2022", "source_quality": "secondary"},
+                    "real_estate": {"proxy": {"name": "Immobilienaktien USA (REIT)", "currency": "USD", "hedged": False, "window": "Kalenderjahr 2022"}, "source": "H-317 NR 2022", "source_quality": "primary"},
+                    "alternatives": {"proxy": {"name": "Gold", "currency": "USD", "hedged": False, "window": "Kalenderjahr 2022"}, "source": "H-317 D 2022", "source_quality": "secondary"},
+                    "liquidity": {"proxy": {"name": "Geldmarkt Schweiz", "currency": "CHF", "hedged": False, "window": "Kalenderjahr 2022"}, "source": "H-317 S2 2022", "source_quality": "primary"},
+                },
+            },
         ],
     },
     {
         "id": "stagflation_1973_1974",
         "label": "Ölkrise + Stagflation 1973-1974",
-        "period": "Jan 1973 – Dez 1974 (24 Monate)",
-        "recovery_months": 84,  # langer Bear-Markt
+        "period": "Jan 1973 – Dez 1974 (Kalenderjahre; Ersatzreihen, US-Daten)",
+        "recovery_months": 59,
+        "recovery_basis": "price",
         "annual_returns_bps": [
-            {"year": 1973, "equities": -1700, "bonds": -300, "real_estate": -700, "alternatives": 4000, "liquidity": 750},  # alts = Gold-Boom
-            {"year": 1974, "equities": -2800, "bonds": 100, "real_estate": -1700, "alternatives": 6500, "liquidity": 800},
+            {
+                "year": 1973,
+                "equities": -1451, "bonds": -111, "real_estate": -1552, "alternatives": 7296, "liquidity": 0,
+                "sources": {
+                    "equities": {"proxy": {"name": "Aktien Welt (Industrieländer)", "currency": "USD", "hedged": False, "window": "Kalenderjahr 1973"}, "source": "H-317 W 1973 (brutto)", "source_quality": "secondary"},
+                    "bonds": {"proxy": {"name": "Anleihen USA (Staatsanleihen, lange Laufzeit)", "currency": "USD", "hedged": False, "window": "Kalenderjahr 1973"}, "source": "H-317 IB 1973 (Ersatzreihe lange US-Staatsanleihen)", "source_quality": "primary", "note": "Ersatzreihen, US-Daten"},
+                    "real_estate": {"proxy": {"name": "Immobilienaktien USA (REIT)", "currency": "USD", "hedged": False, "window": "Kalenderjahr 1973"}, "source": "H-317 NR 1973", "source_quality": "primary", "note": "Ersatzreihen, US-Daten"},
+                    "alternatives": {"proxy": {"name": "Gold", "currency": "USD", "hedged": False, "window": "Kalenderjahr 1973"}, "source": "H-317 D 1973", "source_quality": "secondary"},
+                    "liquidity": {"proxy": {"name": "Geldmarkt Schweiz", "currency": "CHF", "hedged": False, "window": "Kalenderjahr 1973"}, "source": "H-317 S1: kein CHF-Satz 1973 belegbar", "source_quality": "primary", "note": "Geldmarkt Schweiz 1973 nicht belegbar, mit 0 % angesetzt"},
+                },
+            },
+            {
+                "year": 1974,
+                "equities": -2448, "bonds": 435, "real_estate": -2140, "alternatives": 6615, "liquidity": 972,
+                "sources": {
+                    "equities": {"proxy": {"name": "Aktien Welt (Industrieländer)", "currency": "USD", "hedged": False, "window": "Kalenderjahr 1974"}, "source": "H-317 W 1974 (brutto)", "source_quality": "secondary"},
+                    "bonds": {"proxy": {"name": "Anleihen USA (Staatsanleihen, lange Laufzeit)", "currency": "USD", "hedged": False, "window": "Kalenderjahr 1974"}, "source": "H-317 IB 1974 (Ersatzreihe lange US-Staatsanleihen)", "source_quality": "primary", "note": "Ersatzreihen, US-Daten"},
+                    "real_estate": {"proxy": {"name": "Immobilienaktien USA (REIT)", "currency": "USD", "hedged": False, "window": "Kalenderjahr 1974"}, "source": "H-317 NR 1974", "source_quality": "primary", "note": "Ersatzreihen, US-Daten"},
+                    "alternatives": {"proxy": {"name": "Gold", "currency": "USD", "hedged": False, "window": "Kalenderjahr 1974"}, "source": "H-317 D 1974", "source_quality": "secondary"},
+                    "liquidity": {"proxy": {"name": "Geldmarkt Schweiz", "currency": "CHF", "hedged": False, "window": "Kalenderjahr 1974"}, "source": "H-317 S1 1974 (Euromarkt 1 Monat, Jahresmittel)", "source_quality": "primary", "note": "Geldmarkt Schweiz 1974: Jahresmittel des 1-Monats-Satzes"},
+                },
+            },
         ],
     },
 ]
 
 
-# H-306 Rest 1: Notierungswaehrung der Katalogwerte je Anlageklasse (die
-# Referenzreihen oben: globale Aktien-, Obligationen-, Immobilien- und
-# Hedge-Fund-Indizes in USD ungesichert, Geldmarkt in CHF). Annahme laut Quellenangabe des
-# Katalogs, Bestaetigung gegen die Datenquelle ist Owner-/IC-Punkt. Bewusst
-# ausserhalb von ``STRESS_CATALOG`` (Katalog-Hash unveraendert); das Ergebnis traegt
-# Waehrungen und verwendete Kurse (``fx_basis``) und bindet sie so in jeden
-# Ergebnis-Hash.
+# H-306 Rest 1 / H-317: Notierungswaehrung der Katalogwerte je Anlageklasse (die
+# Proxy-Reihen oben: Aktien Welt, Anleihen USA, Immobilienaktien USA und Gold in
+# USD ungesichert, Geldmarkt Schweiz in CHF; Beleg H-317). Bewusst ausserhalb von
+# ``STRESS_CATALOG``; das Ergebnis traegt Waehrungen und verwendete Kurse
+# (``fx_basis``) und bindet sie so in jeden Ergebnis-Hash.
 STRESS_CATALOG_CURRENCY: dict[str, str] = {
     "equities": "USD",
     "bonds": "USD",
@@ -158,10 +241,20 @@ def fx_windows(scenario: Mapping) -> tuple[tuple[str, str], ...]:
 # Jahresende, ``fx_windows``); die Katalog-Etiketten «März 2000 – Okt 2002»,
 # «Jan 2008 – Mär 2009» bzw. «Jan 2022 – Okt 2022» versprachen einen Verlauf
 # vom Hoch zum Tief, den die Jahreswerte nicht enthalten. Bewusst ausserhalb
-# von ``STRESS_CATALOG`` (Katalog-Hash und alle Zahlen unveraendert, wie
-# ``STRESS_CATALOG_CURRENCY``); Covid (zweiphasig bis zum Tiefpunkt) und
-# 1973/74 (Etikett = Kalenderjahre) bleiben beim Katalogwert.
+# von ``STRESS_CATALOG`` (wie ``STRESS_CATALOG_CURRENCY``); Covid (zweiphasig
+# bis zum Tiefpunkt) und 1973/74 (Etikett = Kalenderjahre, Ersatzreihen) bleiben
+# beim Katalogwert.
 _INTRA_YEAR_NOTE = "Jahreswerte; Verluste innerhalb der Jahre nicht erfasst"
+# H-317: neutrale Proxy-Bezeichnung je Anlageklasse fuer Kundentexte (wie
+# return_provenance.PROXY_NEUTRAL_NAMES der Backtest-Proxies; keine Index- oder
+# Produktmarken). Alternative: Gold als Ersatzreihe (Koordinator-Entscheid 25.12.).
+STRESS_CATALOG_PROXY_NAMES: dict[str, str] = {
+    "equities": "Aktien Welt (Industrieländer)",
+    "bonds": "Anleihen USA (Gesamtmarkt, Investment Grade)",
+    "real_estate": "Immobilienaktien USA (REIT)",
+    "alternatives": "Gold",
+    "liquidity": "Geldmarkt Schweiz",
+}
 STRESS_PERIOD_DISPLAY: dict[str, str] = {
     "dotcom_2000_2002": f"Kalenderjahre 2000–2002 ({_INTRA_YEAR_NOTE})",
     "global_financial_crisis_2008": f"Kalenderjahre 2008–2009 ({_INTRA_YEAR_NOTE})",

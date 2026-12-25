@@ -384,11 +384,13 @@ def test_covid_2020_scenario_preserves_original_full_year_net_outcome():
     from services.backtest_stress import compute_stress_for_weights
     from tests.stress_fx_helpers import IDENTITY_FX
     cases = [
-        ({"equities": 10000, "bonds": 0, "real_estate": 0, "alternatives": 0, "liquidity": 0}, 1500),
+        # H-317: belegte Jahresrenditen 2020 der Proxy-Reihen (Phase 2 daraus abgeleitet);
+        # vorher 1500/750/-800/700/-10.
+        ({"equities": 10000, "bonds": 0, "real_estate": 0, "alternatives": 0, "liquidity": 0}, 1590),
         ({"equities": 0, "bonds": 10000, "real_estate": 0, "alternatives": 0, "liquidity": 0}, 750),
         ({"equities": 0, "bonds": 0, "real_estate": 10000, "alternatives": 0, "liquidity": 0}, -800),
-        ({"equities": 0, "bonds": 0, "real_estate": 0, "alternatives": 10000, "liquidity": 0}, 700),
-        ({"equities": 0, "bonds": 0, "real_estate": 0, "alternatives": 0, "liquidity": 10000}, -10),
+        ({"equities": 0, "bonds": 0, "real_estate": 0, "alternatives": 10000, "liquidity": 0}, 2417),
+        ({"equities": 0, "bonds": 0, "real_estate": 0, "alternatives": 0, "liquidity": 10000}, -70),
     ]
     for weights, expected_bps in cases:
         scenarios = compute_stress_for_weights(weights, IDENTITY_FX)

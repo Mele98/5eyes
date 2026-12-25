@@ -47,6 +47,17 @@ function _feeScopeNoteAfter(anchorId,levelsUp,noteId,text){
   return note;
 }
 
+// H-317: Datengrundlage der Stress-Szenarien (Server-Text source_note, derselbe wie in
+// Backtest, Depotcheck und PDF) unter der Optimierer-Stresstabelle; per textContent.
+function aresStressSourceNote(stressEvals){
+  var keys=stressEvals&&typeof stressEvals==='object'?Object.keys(stressEvals):[];
+  var text='';
+  keys.forEach(function(k){var e=stressEvals[k]||{};if(!text&&typeof e.source_note==='string'){text=e.source_note;}});
+  var note=_feeScopeNoteAfter('opt-stress-table',0,'opt-stress-source-note',text);
+  if(note){note.style.display=text?'':'none';}
+  return note;
+}
+
 // R-00c (H-307 Q2): Kostenbasis der Simulation vom Server (monte_carlo.cost_basis.note,
 // derselbe Text wie Bericht und PDF): netto nach Mandatsgebuehren oder sichtbar
 // "vor Mandatsgebuehren (...)". Ohne Basis (Altpayload) der Brutto-Hinweis oben.

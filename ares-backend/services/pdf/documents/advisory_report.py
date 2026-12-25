@@ -17,8 +17,7 @@ Risikoprofil, Building Blocks, Weiteres Vorgehen) folgen in U-P26 PR B-F.
 from __future__ import annotations
 
 from core.customer_terms import (
-    STRESS_RECOVERY_DETAIL,
-    STRESS_RECOVERY_LABEL,
+    STRESS_RECOVERY_SHORT_LABEL,
     stress_recovery_text,
     READONLY_VIEW_MODE, customer_term, decision_footer_label, is_final_document, normalize_mode, short_reference,
 )
@@ -3009,19 +3008,22 @@ def _build_stress_replay_flowables(sr: dict, styles: dict) -> list[Any]:
             _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
         ))
     out.append(Spacer(1, 5 * mm))
-    out.append(_stress_replay_table(scenarios, styles))
+    # H-317 (G5): Tabelle samt Schlussnotiz zusammenhalten (keine verwaiste Zeile
+    # oder Notiz auf neuer Seite); Kopf wiederholt, falls sie doch umbricht.
+    block: list[Any] = [_stress_replay_table(scenarios, styles)]
     if note:
-        out.append(Spacer(1, 5 * mm))
-        out.append(Paragraph(
+        block.append(Spacer(1, 5 * mm))
+        block.append(Paragraph(
             _escape(note),
             _ar_paragraph_style(styles["micro"], color=COLOR_INK_SUBTLE),
         ))
+    out.append(KeepTogether(block))
     return out
 
 
 def _stress_replay_table(scenarios: list[dict], styles: dict) -> Table:
     # H-292 BT-15 / D6: Erholungsdauer = Marktwert des Referenzereignisses
-    # (STRESS_RECOVERY_LABEL aus core.customer_terms).
+    # (H-317: Kopf STRESS_RECOVERY_SHORT_LABEL, Definition im Hinweis).
     page_width, _ = PAGE_SIZE
     inner_width = page_width - MARGIN_LEFT - MARGIN_RIGHT
     # H-306 Nachaudit: Balken passen in ihre Spalte (vorher 72 mm Inhalt in
@@ -3039,7 +3041,7 @@ def _stress_replay_table(scenarios: list[dict], styles: dict) -> Table:
         _th("Szenario", styles),
         _th("Rendite", styles),
         _th("Max. Verlust", styles),
-        _th(f"{STRESS_RECOVERY_LABEL} ({STRESS_RECOVERY_DETAIL})", styles),
+        _th(STRESS_RECOVERY_SHORT_LABEL, styles),  # H-317 (G5): Definition im Hinweis
         _th("Zeitraum", styles),
     ]]
     for scenario in scenarios:
@@ -3073,6 +3075,7 @@ def _stress_replay_table(scenarios: list[dict], styles: dict) -> Table:
     table = Table(
         rows,
         colWidths=[col_scenario, col_return, col_drawdown, col_recovery, col_period],
+        repeatRows=1,
     )
     table.setStyle(TableStyle([
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),

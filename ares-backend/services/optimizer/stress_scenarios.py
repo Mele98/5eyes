@@ -23,7 +23,10 @@ from typing import Mapping
 import numpy as np
 
 from core.reason_codes import DomainError, ReasonCode
-from core.stress_catalog import STRESS_CATALOG, STRESS_CATALOG_CURRENCY, fx_windows, scenario_period
+from core.customer_terms import stress_source_note
+from core.stress_catalog import (
+    STRESS_CATALOG, STRESS_CATALOG_CURRENCY, STRESS_CATALOG_PROXY_NAMES, fx_windows, scenario_period,
+)
 
 from .scenario_engine import BUCKET_ORDER, N_BUCKETS, simulate_wealth_paths
 
@@ -250,10 +253,12 @@ class StressScenarioSet:
 
 
 def _catalog_meta(name: str) -> dict:
+    # H-317: Datengrundlage wie im Backtest-Stress (Panel zeigt sie unter der Tabelle).
+    note = stress_source_note(STRESS_CATALOG, STRESS_CATALOG_PROXY_NAMES)
     for sc in STRESS_CATALOG:
         if sc["id"] == name:
-            return {"label": sc["label"], "period": scenario_period(sc)}  # H-311 WM-03
-    return {"label": name, "period": None}
+            return {"label": sc["label"], "period": scenario_period(sc), "source_note": note}  # H-311 WM-03
+    return {"label": name, "period": None, "source_note": note}
 
 
 def convert_stress_scenarios(fx) -> StressScenarioSet:

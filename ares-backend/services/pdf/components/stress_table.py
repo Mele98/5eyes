@@ -8,7 +8,7 @@ from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Table, TableStyle
 
 from services.pdf.components.header import _esc
-from core.customer_terms import STRESS_RECOVERY_DETAIL, STRESS_RECOVERY_LABEL, stress_recovery_text
+from core.customer_terms import STRESS_RECOVERY_SHORT_LABEL, stress_recovery_text
 from core.presentation_rounding import format_bps_loss_pct, format_bps_signed_pct
 from services.pdf.styles import (
     COLOR_BORDER,
@@ -27,10 +27,10 @@ def make_stress_table(scenarios: list) -> Table:
     """Returns Table mit Szenario | Zeitraum | Cumul | MaxDD | Recovery."""
 
     # H-292 BT-15 / D6: die Erholungsdauer ist ein Marktwert des
-    # Referenzereignisses, kein Portfoliowert -- Kopf als umbrechender Absatz.
+    # Referenzereignisses, kein Portfoliowert. H-317 (G5): kurzer Kopf, die
+    # Definition steht im Hinweis zur Datengrundlage unter der Tabelle.
     rows = [["Szenario", "Zeitraum", "Rendite kumuliert", "Max. Verlust",
-             Paragraph(f"{_esc(STRESS_RECOVERY_LABEL)}<br/>"
-                       f'<font size="7">{_esc(STRESS_RECOVERY_DETAIL)}</font>', _para_header())]]
+             Paragraph(_esc(STRESS_RECOVERY_SHORT_LABEL), _para_header())]]
     for s in scenarios:
         label = str(s.get("label", "—") or "—")
         period = str(s.get("period", "") or "—")

@@ -11,7 +11,7 @@ from copy import copy
 from datetime import date
 
 from reportlab.lib.units import mm
-from reportlab.platypus import CondPageBreak, PageBreak, Paragraph, Spacer, Table, TableStyle
+from reportlab.platypus import CondPageBreak, KeepTogether, PageBreak, Paragraph, Spacer, Table, TableStyle
 
 from core.customer_terms import sector_display_map, stress_legacy_local_note
 from core.fee_agreement import FEE_SCOPE_NOTE, STRESS_FEE_SCOPE_NOTE
@@ -210,7 +210,8 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
             f"Bestehende Positionen fliessen nicht ein. {STRESS_FEE_SCOPE_NOTE}"
         ))
         flowables.append(Spacer(1, 2 * mm))  # H-306 AUD-DC-14
-        flowables.append(make_stress_table(data.stress_scenarios))
+        # H-317 (G5): Tabelle zusammenhalten (keine verwaiste Zeile auf neuer Seite)
+        flowables.append(KeepTogether([make_stress_table(data.stress_scenarios)]))
         # H-306 AUD-BT-11 / Rest 1: Waehrungsbasis aus dem gebundenen Stress-Input.
         flowables.append(_fallback(
             data.stress_currency_note or stress_legacy_local_note(ctx.base_currency)))
@@ -486,7 +487,7 @@ def _append_ist_part(flowables: list, ctx: PDFContext, data: DepotCheckData, adv
             "des heutigen Depots."
         ))
         flowables.append(Spacer(1, 2 * mm))
-        flowables.append(make_stress_table(data.ist_stress_scenarios))
+        flowables.append(KeepTogether([make_stress_table(data.ist_stress_scenarios)]))  # H-317 (G5)
         # [INT] 3c (#1148 x #1150 Rest 1): Waehrungsbasis wie bei der SOLL-Tabelle.
         flowables.append(_fallback(
             data.ist_stress_currency_note or stress_legacy_local_note(ctx.base_currency)))
