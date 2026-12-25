@@ -72,7 +72,9 @@ CH_PACK_HASH = "sha256:e0d83f27c5b0d943bfa671bcd168826ea9025a804b3219a54753776e1
 # H301-01 (Owner-Entscheid 2026-12-21): PENSION_LUMPSUM_TAX_DEFAULT_BPS 1000 -> 0
 # (Kapitalbezugssteuer nur als Kundeneingabe, ohne Angabe "nicht beruecksichtigt");
 # pack.yaml unveraendert.
-CH_REFERENCES_FINGERPRINT = "sha256:4455c0529c0925e53599a473255ca1f78da50e0a177a62c5fa43d506ef41d4af"
+# H-310 «bfs» (2026-12-24): BFS_VINTAGE_START_YEAR/END_YEAR 2020/2022 -> 2025/2025
+# (amtliche BFS-Sterbetafel 2025 statt nicht belegter Naeherung); pack.yaml unveraendert.
+CH_REFERENCES_FINGERPRINT = "sha256:ba7d4800e72d82fdf779d10ac49bb5f330395ed4466c5e6fcd171764b3befe04"
 
 
 def _legacy(mandate) -> object:

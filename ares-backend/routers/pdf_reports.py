@@ -3049,7 +3049,8 @@ def _depotcheck_gate(mandate: Mandate, db: Session):
         # Soll/Ist-Vergleich. Bei veralteter Soll-Allokation gibt es keine
         # gueltigen Zielzahlen -- blockieren (409) statt alte Ziele zu drucken.
         if dc.get("target_allocation_inputs_stale"):
-            grund = (
+            cause = dc.get("target_allocation_inputs_stale_cause")
+            grund = (cause.get("text") if isinstance(cause, dict) else None) or (  # H-310: Tafelgrund
                 "Vermögen, Cashflows oder Ziele haben sich seit der "
                 "Berechnung geändert"
             )

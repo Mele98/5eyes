@@ -98,18 +98,38 @@ def allocation_inputs_stale(
     - ``assessment`` kann vom Aufrufer vorab aufgeloest uebergeben werden,
       um eine doppelte Query zu sparen.
     """
+    return allocation_inputs_stale_cause(db, mandate, ta, assessment=assessment) is not None
+
+
+def allocation_inputs_stale_cause(
+    db: Session,
+    mandate: Any,
+    ta: Any,
+    *,
+    assessment: Any = _UNSET,
+) -> dict | None:
+    """Wie ``allocation_inputs_stale``, aber mit typisierter Ursache:
+    ``{"kind": ..., "text": ...}`` oder None (nicht veraltet). ``text`` ist
+    nur beim Tafelgrund gesetzt (H-310 «bfs»: ``kind="mortality_table"``,
+    "Sterbetafel aktualisiert (BFS 2025) – Planungshorizont neu berechnen");
+    fuer alle uebrigen Gruende bleibt es beim bisherigen Hinweis der
+    Oberflaeche (``text`` None)."""
     if ta is None or mandate is None:
-        return False
+        return None
     if not str(getattr(ta, "input_snapshot_hash", None) or "").strip():
-        return False
+        return None
     # CCX-P2: ein invalidierter versiegelter Entscheid, der genau diese
     # Allokation bindet, ist "Inputs veraltet" (Serverstatus, keine neue
     # Herleitung). Alt-Allokationen ohne input_snapshot_hash bleiben wie
     # bisher ohne Query unmarkiert; fuer sie sperren das Envelope-Gate und das
     # Dokumentarchiv einen nicht FRESHen Entscheid weiterhin.
     if advisory_envelope_stale_reason(db, mandate, ta) == ReasonCode.CCX_INPUT_STALE:
-        return True
-    return allocation_inputs_stale_reason(db, mandate, ta, assessment=assessment) is not None
+        return {"kind": "inputs", "text": None}
+    reason = allocation_inputs_stale_reason(db, mandate, ta, assessment=assessment)
+    if reason is None:
+        return None
+    kind = str(getattr(reason, "kind", "") or "inputs")
+    return {"kind": kind, "text": getattr(reason, "cause_text", None) if kind == "mortality_table" else None}
 
 
 def allocation_inputs_stale_reason(

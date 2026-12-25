@@ -55,6 +55,16 @@ _NOTE_INPUTS_STALE = (
     "Soll-Allokation geaendert. Prognosen dieser Strategie werden deshalb "
     "nicht angezeigt. " + RECOMPUTE_HINT
 )
+
+
+def _inputs_stale_note(cause) -> str:
+    """H-310 «bfs»: beim Tafelgrund dieser Grund statt des pauschalen Satzes."""
+    text = cause.get("text") if isinstance(cause, dict) else None
+    if not text:
+        return _NOTE_INPUTS_STALE
+    return text + ". Prognosen dieser Strategie werden deshalb nicht angezeigt. " + RECOMPUTE_HINT
+
+
 # MC-CONTEXT-001 (Codex-Closure-Review PR #652): Berater-Kurzhinweis je
 # Gate-Grund. Wird in jeder ausgeblendeten Projektionssektion (Key-Metrics,
 # Zielerreichung, MC, Stress, Soll-Sektionen 7-10/13, PDF) gleich angezeigt.
@@ -192,22 +202,25 @@ def resolve_report_projection_gate(
     if assessment is None:
         return ProjectionGate(STATUS_BLOCKED, "no_assessment", _NOTE_NO_ASSESSMENT)
 
+    cause = None
     if depot_check is not None and "target_allocation_stale" in depot_check:
         stale = bool(depot_check.get("target_allocation_stale"))
         inputs_stale = bool(depot_check.get("target_allocation_inputs_stale"))
+        cause = depot_check.get("target_allocation_inputs_stale_cause")
     else:
         stale = target_allocation_predates_current_assessment(
             allocation, assessment.id, assessment,
         )
         inputs_stale = False
         if not stale:
-            inputs_stale = input_staleness.allocation_inputs_stale(
+            cause = input_staleness.allocation_inputs_stale_cause(
                 db, mandate, allocation, assessment=assessment,
             )
+            inputs_stale = cause is not None
             stale = inputs_stale
     if stale:
         if inputs_stale:
-            return ProjectionGate(STATUS_STALE, "inputs", _NOTE_INPUTS_STALE)
+            return ProjectionGate(STATUS_STALE, "inputs", _inputs_stale_note(cause))
         return ProjectionGate(STATUS_STALE, "assessment", _NOTE_ASSESSMENT_STALE)
 
     modern_context = int(
@@ -321,7 +334,8 @@ def publication_freshness(db: Session, mandate: Any, state: Any) -> dict[str, An
     ta = db.query(TargetAllocation).filter(TargetAllocation.id == str(ta_id)).first()
     reason = input_staleness.allocation_inputs_stale_reason(db, mandate, ta) if ta is not None else None
     if reason is not None:
-        _add(causes, freshness_cause(getattr(reason, "kind", "inputs"), getattr(reason, "currencies", ())))
+        _add(causes, freshness_cause(getattr(reason, "kind", "inputs"), getattr(reason, "currencies", ()),
+                                     getattr(reason, "cause_text", None)))  # H-310: Tafelgrund mit Periode
     if code == _UNKNOWN_CODE and not causes:
         return {"status": FRESHNESS_UNKNOWN, "reason_code": _UNKNOWN_CODE, "causes": [],
                 "message": "Die Aktualität der publizierten Soll-Allokation ist nicht belegt. "

@@ -81,8 +81,9 @@ def test_cost_disclosure_reads_the_valued_basis_and_finalize_freezes_it(session_
     item = next(i for i in payload["cost_items"] if i["key"] == "initial_transaction_costs")
     frozen_item = next(i for i in frozen["cost_items"] if i["key"] == "initial_transaction_costs")
     assert dc_basis["gehandeltes_volumen_rappen"] == item["basis_rappen"] == frozen_item["basis_rappen"] == expected
-    # Integration 3d (#1157 SOLL): 183'336'722 Rp x 15 bp; #1160 allein 273_342.
-    assert item["amount_rappen"] == frozen_item["amount_rappen"] == round(expected * 15 / 10_000) == 275_005  # CHF 2'750.05
+    # Integration 3d (#1157 + #1163 SOLL): 183'788'412 Rp x 15 bp; #1160 allein
+    # 273_342, mit #1157 275_005.
+    assert item["amount_rappen"] == frozen_item["amount_rappen"] == round(expected * 15 / 10_000) == 275_683  # CHF 2'756.83
     assert frozen["transaction_cost_basis"]["inputs_hash"] == dc_basis["inputs_hash"]
 
 

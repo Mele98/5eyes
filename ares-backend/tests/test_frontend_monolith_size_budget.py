@@ -444,9 +444,16 @@ gesenkt auf 4874/285470.
 Merge #1160 (H-310b) in 3d: gemessen ares-main-09.js 4874/285324, ares-main-12.js
 16189/891887 (unter beiden Seiten).
 Merge #1162 (H-311) in 3d: Monolith gemessen gesenkt auf 3672/337992.
+H-310 «bfs» (BFS-Sterbetafel 2025): Mortalitaets-Hinweis ohne alte Periode, Monolith
+gemessen gesenkt auf 3672/337992. Depot-Check-Hinweis liest den typisierten
+Veraltet-Grund (Sterbetafel), Kommentar entfernt; ares-main-12.js gemessen
+gesenkt auf 16220/893689.
+Merge #1163 (H-310 bfs) in 3d: gemessen Monolith 3672/337985, ares-main-12.js
+16188/891852 (unter beiden Seiten).
 H-316 (VV-Gebuehr je Vergleichsseite): Logik im eigenstaendigen Modul ``side-fees.js``,
 TER-Feld aus der Strategie-Gebuehr entfernt (N4), Mehrwert-Saetze ersetzt; gemessen
-gesenkt: Monolith 3661/337131, ares-main-08.js 165/10155, ares-main-12.js 16189/891792.
+gesenkt (Stand inkl. Merge #1163): Monolith 3661/337124, ares-main-08.js 165/10155,
+ares-main-12.js 16188/891757.
 """
 from __future__ import annotations
 
@@ -457,7 +464,7 @@ MONOLITH = REPO_ROOT / "ares-desktop" / "frontend" / "ares.html"
 
 MONOLITH_MAX_LINES = 3661
 TOLERANCE_LINES = 0
-MONOLITH_MAX_BYTES = 337131
+MONOLITH_MAX_BYTES = 337124
 TOLERANCE_BYTES = 0
 
 # Ausgelagerte Teile: Dateiname -> (max. Zeilen, max. Bytes LF-normalisiert).
@@ -475,7 +482,7 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-09.js": (4874, 285324),  # K-24: Anteilstext nach ist-projection-basis.js; H-287: Snapshot signiert; R-00d: Kopfkachel nach goal-analysis-integrity.js (gesenkt)
     "ares-main-10.js": (195, 10081),
     "ares-main-11.js": (29, 1531),
-    "ares-main-12.js": (16189, 891792),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
+    "ares-main-12.js": (16188, 891757),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
     "aa-chart.js": (349, 22541),

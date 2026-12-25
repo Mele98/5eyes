@@ -68,6 +68,7 @@ ALLOWED_SUBDIRS: dict[str, frozenset[str]] = {
             "config",
             "container",  # H-226 B1c: Server-Image (Dockerfile, CI-Probe)
             "core",
+            "data",  # H-310 bfs: amtliche Rohdaten (BFS-Sterbetafel), statisch, mit SHA-256
             "jurisdictions",
             "migrations",
             "models",

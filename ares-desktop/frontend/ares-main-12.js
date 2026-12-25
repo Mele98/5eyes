@@ -3279,10 +3279,9 @@ function dcRender(data, stress){
 }
 
 function dcRenderBucketDrift(buckets, data, noIst){
-  // STALE-ALLOCATION-HIDE-TARGETS-001 (CIO): veraltete Soll-Allokation -> nur IST + Hinweis.
   if(data && data.soll_ausgeblendet){
     var reason = data.target_allocation_inputs_stale
-      ? 'Vermögen, Cashflows oder Ziele haben sich seit der Berechnung geändert.'
+      ? ((data.target_allocation_inputs_stale_cause||{}).text||'Vermögen, Cashflows oder Ziele haben sich seit der Berechnung geändert')+'.'
       : 'Sie basiert auf einem früheren, nicht mehr aktuellen Risikoprofil.';
     var hidden = '<div id="dc-soll-hidden" role="alert" style="border:1px solid var(--neg);padding:8px 10px;margin-bottom:8px;font-size:12px">'
       + '<div style="color:var(--neg);font-weight:600">Soll-Allokation veraltet &ndash; Strategie neu berechnen.</div>'
