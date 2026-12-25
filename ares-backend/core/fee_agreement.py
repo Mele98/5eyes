@@ -1170,14 +1170,22 @@ def benchmark_fee_notice_label(annual_label: str | None, canonical: Mapping[str,
 
 
 def with_side_fee_notices(notices: list, canonical: Mapping[str, Any] | None, equivalence: Any,
-                          benchmark_present: bool) -> list:
+                          benchmark_present: bool, fund_basis: str | None = None) -> list:
     """H-316: Satz zur Gleichwertigkeit (nur mit Benchmark) und offengelegte
-    Produktkosten des Benchmarks im Kostenhinweis -- API, App und PDF gleich."""
+    Produktkosten des Benchmarks im Kostenhinweis -- API, App und PDF gleich.
+    ``fund_basis`` (H-318a F-2, ``core.customer_terms.fund_cost_basis``):
+    bei Indexfonds-Reihen sind deren Fondskosten schon enthalten -- die
+    Eingabe gilt dann als zusaetzliche Annahme, nie als zweiter Abzug."""
     side = canonical or {}
     extra = []
     if benchmark_present and side.get("product_costs_bps") is not None:
-        extra.append(f"Produktkosten (TER) des Benchmarks {_pct((int(side['product_costs_bps']), 1))} p.a. "
-                     "offengelegt, nicht abgezogen (beide Reihen sind Indexreihen vor Produktkosten).")
+        pct = _pct((int(side["product_costs_bps"]), 1))
+        if fund_basis in ("funds", "mixed"):
+            extra.append(f"Angegebene Produktkosten (TER) des Benchmarks {pct} p.a.: zusätzliche Annahme, "
+                         "nicht abgezogen (die Fondskosten der Indexfonds-Reihen sind bereits enthalten).")
+        else:
+            extra.append(f"Produktkosten (TER) des Benchmarks {pct} p.a. "
+                         "offengelegt, nicht abgezogen (beide Reihen sind Indexreihen vor Produktkosten).")
     if benchmark_present and isinstance(equivalence, Mapping) and equivalence.get("label"):
         extra.append(str(equivalence["label"]))
     if not extra:

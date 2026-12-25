@@ -44,6 +44,7 @@ def make_wealth_chart(
     height_mm: float = 70.0,
     title: str | None = None,
     primary_label: str = "SOLL-Strategie",
+    benchmark_label: str = "Benchmark",
     currency: str = "CHF",
     value_basis: str = "amount",
 ) -> Drawing:
@@ -84,7 +85,7 @@ def make_wealth_chart(
         (soll_path, SOLL_COLOR, primary_label),
     ]
     if benchmark_path:
-        series.append((benchmark_path, BENCHMARK_COLOR, "Benchmark"))
+        series.append((benchmark_path, BENCHMARK_COLOR, benchmark_label))  # H-318a F-7
 
     # x-Domain (numerisch: ganzzahlige Jahre im Annual-Modus,
     # float-Jahr-Labels im Daily-Modus)

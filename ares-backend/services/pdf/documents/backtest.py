@@ -15,15 +15,21 @@ from reportlab.platypus import Flowable, KeepTogether, PageBreak, Paragraph, Spa
 
 from core.customer_terms import (
     FEE_BASIS_AGREEMENT,
+    FUND_BASIS_FUNDS,
     NOTICE_BENCHMARK_ASSUMED,
+    NOTICE_BENCHMARK_FUNDS,
+    NOTICE_BENCHMARK_GROSS,
     NOTICE_FEE_DEDUCTION_CONVENTION,
     drawdown_label,
     fee_vat_clause,
+    fund_cost_basis,
+    product_cost_sentence,
     short_reference,
 )
 from services.pdf.base import BacktestData, PDFContext
 from services.pdf.components.backtest_metrics import (
     backtest_notices,
+    benchmark_basis_short,
     cost_basis_short,
     fee_component_labels,
     format_index_value,
@@ -166,6 +172,9 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
             data.soll_wealth_path_rappen,
             data.benchmark_wealth_path_rappen if data.benchmark_wealth_path_rappen else None,
             height_mm=72.0, currency=ctx.base_currency, value_basis=data.value_basis,
+            # H-318a F-7: Legende nennt die Kostenbasis je Reihe (wie die Kennzahlen).
+            primary_label=f"SOLL-Strategie ({cost_basis_short(data.strategy_fee_bps, data.fee_basis, data.fee_source)})",
+            benchmark_label=f"Benchmark ({benchmark_basis_short(data.benchmark_fee_bps, data.data_source_series)})",
         ), min_height=WEALTH_CHART_MIN_HEIGHT_MM * mm))
     else:
         flowables.append(_title_kept_with_next(_wealth_title(ctx, data)))
@@ -195,7 +204,7 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
             unmeasurable_reason=data.metrics_reason,
             value_basis=data.value_basis,
             primary_label=f"SOLL-Strategie ({cost_basis_short(data.strategy_fee_bps, data.fee_basis, data.fee_source)})",
-            benchmark_label=f"Benchmark ({cost_basis_short(data.benchmark_fee_bps, None)})",
+            benchmark_label=f"Benchmark ({benchmark_basis_short(data.benchmark_fee_bps, data.data_source_series)})",
         ))
     else:
         flowables.append(_fallback_text("Keine Kennzahlen verfügbar."))
@@ -576,11 +585,19 @@ def _make_fee_comparison_block(data, styles, currency: str) -> list:
     note = Paragraph(
         f'<font name="{FONT_DEFAULT}" size="8" color="#64748b"><i>'
         f'{_esc(NOTICE_FEE_DEDUCTION_CONVENTION)} '
-        f'Der Indexvergleich brutto ist nicht direkt investierbar. '
+        f'{_investability_text(data)}'
         f'{_esc(_fee_deduction_text(data))}</i></font>',
         styles["small_muted"],
     )
     return [paragraph, Spacer(1, 2 * mm), note]
+
+
+def _investability_text(data) -> str:
+    """H-318a F-2: Indexfonds-Reihen sind investierbar (nach Fondskosten); nur
+    reine Indexreihen heissen «brutto, nicht direkt investierbar»."""
+    if fund_cost_basis(getattr(data, "data_source_series", None)) == FUND_BASIS_FUNDS:
+        return ""
+    return "Der Indexvergleich brutto ist nicht direkt investierbar. "
 
 
 def _deducted_label(data, side: str) -> str:
@@ -604,14 +621,15 @@ def _fee_deduction_text(data: BacktestData) -> str:
         # [INT] 3d: Wortstellung wie Prognose («… p.a. ohne MWST»).
         parts += " p.a." + fee_vat_clause(vat.get("vat_status"), vat.get("vat_rate_bps"))
         text = (f"Die Reihe netto zieht die Gebühren gemäss Vereinbarung ab ({parts}); "
-                "Produktkosten (TER) der Anlageinstrumente sind nicht abgezogen.")
+                + product_cost_sentence(fund_cost_basis(getattr(data, "data_source_series", None))))
     else:
         text = "Die Reihe netto zieht die angegebenen Kosten p.a. ab."
     bm_fee = int(data.benchmark_fee_bps or 0)
     if data.benchmark_wealth_path_rappen or data.benchmark_metrics:
         # C305-01: derselbe Wortlaut wie API/App (core.customer_terms).
+        funds = fund_cost_basis(getattr(data, "data_source_series", None)) == FUND_BASIS_FUNDS  # H-318a F-2
         text += (" " + NOTICE_BENCHMARK_ASSUMED.format(fee=format_bps_as_pct(bm_fee, decimals=2))
-                 if bm_fee > 0 else " Benchmark vor Gebühren (brutto).")
+                 if bm_fee > 0 else " " + (NOTICE_BENCHMARK_FUNDS if funds else NOTICE_BENCHMARK_GROSS))
     return text
 
 

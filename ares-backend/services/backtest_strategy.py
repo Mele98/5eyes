@@ -41,6 +41,7 @@ from datetime import date as Date, timedelta
 
 from core.customer_terms import (  # C305-01: Herkunft getrennt vom Abzug
     FEE_ORIGIN_AGREED_MANDATE,
+    fund_cost_basis,
     FEE_ORIGIN_ASSUMED,
     FEE_ORIGIN_FIRM_POLICY,
     FEE_VAT_INCLUDED,
@@ -88,7 +89,9 @@ from services.backtest_data import (  # noqa: F401
     FX_YEAR_END_WINDOW_DAYS,
     SEED_ANNUAL_RETURN_SOURCE,
     BacktestBlocked,
+    BACKTEST_COST_BASIS_NOT_RECORDED_TEXT,
     FEE_BASIS_AGREEMENT,
+    FEE_SOURCE_STRATEGY_BASIS_MISSING,
     FEE_BASIS_GROSS,
     FEE_BASIS_USER_INPUT,
     convert_annual_returns,
@@ -1672,6 +1675,8 @@ def _run_strategy_backtest(
         # H-306 Rest 6: Vereinbarung des Mandats (Lauf der aktuellen Soll-
         # Allokation), sonst die der Firma -- mit ausgewiesener Herkunft.
         agreed, fee_source = resolve_fee_agreement(db, mandate, getattr(ta, "id", None))
+        if agreed is None and fee_source == FEE_SOURCE_STRATEGY_BASIS_MISSING:  # H-318a F-1
+            warnings.append(BACKTEST_COST_BASIS_NOT_RECORDED_TEXT)
         fee_components = agreed or []
         agreed_fee = min(sum(c["bps"] for c in agreed), 10_000) if agreed is not None else None
         strategy_fee_used = agreed_fee or 0
@@ -2546,7 +2551,8 @@ def _benchmark_fee_label(result: Mapping[str, Any]) -> str | None:
 
 def _with_side_fee_notices(notices, result: Mapping[str, Any], benchmark_present: bool):
     return with_side_fee_notices(notices, result.get("benchmark_side_fee"),
-                                 result.get("comparison_equivalence"), benchmark_present)
+                                 result.get("comparison_equivalence"), benchmark_present,
+                                 fund_cost_basis(data_source_series_for_result(result)))
 
 
 def return_basis_series_for_result(result: Mapping[str, Any]) -> list[list] | None:

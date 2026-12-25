@@ -350,7 +350,9 @@ def test_fee_agreement_without_mandate_run_is_labelled_firm_wide(sf):  # noqa: F
     b = _mandate(sf, weights=BAL)
     _firm_fee(sf, 100, 20)
     res = _run(sf, b, start_year=2015, end_year=2024, production_mode=False)
-    assert res["strategy_fee_bps"] == 120 and res["fee_source"] == "firm_current_policy"
+    # H-318a F-1: ohne Lauf die Kostenbasis der Strategie (hier deren Policy-
+    # Version, die zugleich die heutige ist), nie pauschal die heutige Policy.
+    assert res["strategy_fee_bps"] == 120 and res["fee_source"] == "strategy_cost_basis"
     assert "nicht mandatsspezifisch" in _notice(res)
 
 

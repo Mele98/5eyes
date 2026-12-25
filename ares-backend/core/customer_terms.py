@@ -480,11 +480,59 @@ NOTICE_FEE_SOURCE_FIRM = (
     "Gebührenannahme: aktuelle Gebührenvereinbarung der Firma, nicht mandatsspezifisch "
     "(für dieses Mandat liegt kein Empfehlungslauf zur aktuellen Strategie vor)."
 )
+# H-318a F-1: Soll-Allokation ohne Lauf -- ihre gespeicherte Kostenbasis.
+NOTICE_FEE_SOURCE_STRATEGY = (
+    "Gebührenannahme: Gebührenvereinbarung bei der Berechnung dieser Strategie, nicht "
+    "mandatsspezifisch (für dieses Mandat liegt kein Empfehlungslauf zur aktuellen Strategie vor)."
+)
 FEE_SOURCE_NOTICES = {
     "mandate_recommendation_run": NOTICE_FEE_SOURCE_MANDATE,
     "firm_current_policy": NOTICE_FEE_SOURCE_FIRM,
+    "strategy_cost_basis": NOTICE_FEE_SOURCE_STRATEGY,
 }
 NOTICE_BENCHMARK_GROSS = "Benchmark vor Gebühren (brutto)."
+# H-318a F-2 (TER-Teil): die Standardreihen sind Kurse boersengehandelter
+# Indexfonds (services/market_data/annual_returns_backfill.py); deren Fondskosten
+# sind in beiden Reihen bereits enthalten -- kein zusaetzlicher TER-Abzug, der
+# Vergleichsindex ist ueber diese Fonds investierbar (nach Fondskosten).
+FUND_BASIS_FUNDS = "funds"
+FUND_BASIS_MIXED = "mixed"
+FUND_BASIS_INDEX = "index"
+NOTICE_TER_NOT_DEDUCTED = "Produktkosten (TER) der Anlageinstrumente sind nicht abgezogen."
+NOTICE_FUND_COSTS_INCLUDED = (
+    "Die Renditereihen sind Kurse börsengehandelter Indexfonds; deren Fondskosten sind "
+    "bereits enthalten und werden nicht zusätzlich abgezogen."
+)
+NOTICE_FUND_COSTS_PARTIAL = (
+    "Ein Teil der Renditereihen sind Kurse börsengehandelter Indexfonds (deren Fondskosten "
+    "bereits enthalten); bei den übrigen Reihen sind Produktkosten (TER) nicht abgezogen."
+)
+NOTICE_BENCHMARK_FUNDS = (
+    "Vergleichsindex investierbar über Indexfonds, nach deren Fondskosten, "
+    "ohne Vermögensverwaltungsgebühr."
+)
+
+
+def fund_cost_basis(series: list | tuple | None) -> str | None:
+    """``data_source_series`` -> ``funds`` (alle gezeigten Reihen sind
+    Indexfonds-Proxys), ``mixed``, ``index`` oder ``None`` (nicht belegt)."""
+    if not series:
+        return None
+    proxies = [bool(item[1]) for item in series if len(item) > 1]
+    if not proxies:
+        return None
+    if all(proxies):
+        return FUND_BASIS_FUNDS
+    return FUND_BASIS_MIXED if any(proxies) else FUND_BASIS_INDEX
+
+
+def product_cost_sentence(fund_basis: str | None) -> str:
+    """Satz zu den Produktkosten passend zur Datenbasis (nie doppelt abziehen)."""
+    if fund_basis == FUND_BASIS_FUNDS:
+        return NOTICE_FUND_COSTS_INCLUDED
+    if fund_basis == FUND_BASIS_MIXED:
+        return NOTICE_FUND_COSTS_PARTIAL
+    return NOTICE_TER_NOT_DEDUCTED
 # C305-01 (Codex H-305): frei eingegebene Saetze heissen «angenommene Gebühr».
 NOTICE_BENCHMARK_ASSUMED = "Benchmark nach angenommener Gebühr von {fee} p.a. (frei eingegeben)."
 NOTICE_CURRENCY_CONVERTED = "Renditen in {ccy} umgerechnet, Währungsrisiko ungesichert."
@@ -713,6 +761,7 @@ def required_notices(
     abgezogenen Saetze der Vereinbarung als ``(Bezeichnung, «1.00 %»)``.
     ``benchmark_present``/``benchmark_fee_label``: Kostenbasis des Benchmarks."""
     ccy = str(currency or "CHF").upper()
+    fund = fund_cost_basis(data_source_series)  # H-318a F-2
     # C305-01: der Text folgt der Herkunft (``fee_origin``), nicht dem Satz --
     # ein vereinbarter Nullsatz ist «nach Gebühren gemäss Vereinbarung (0.00 %)».
     if is_agreed_origin(fee_origin(fee_basis, fee_source)):
@@ -725,17 +774,20 @@ def required_notices(
             costs += " " + FEE_VAT_NOTES[fee_vat_status]
         if fee_components:
             costs += " " + NOTICE_AGREEMENT_COMPONENTS.format(
-                components=", ".join(f"{label} {fee}" for label, fee in fee_components))
+                components=", ".join(f"{label} {fee}" for label, fee in fee_components)).replace(
+                NOTICE_TER_NOT_DEDUCTED, product_cost_sentence(fund))
+        elif fund in (FUND_BASIS_FUNDS, FUND_BASIS_MIXED):
+            costs += " " + product_cost_sentence(fund)
         # H-306 Rest 6: Herkunft der Vereinbarung; ohne Angabe (aeltere
         # Ergebnisse) ehrlich «nicht mandatsspezifisch».
         costs += " " + FEE_SOURCE_NOTICES.get(str(fee_source or ""), NOTICE_FEE_SOURCE_FIRM)
-    elif fee_label:
-        costs = NOTICE_ASSUMED_COSTS.format(fee=fee_label)
     else:
-        costs = NOTICE_GROSS
+        costs = NOTICE_ASSUMED_COSTS.format(fee=fee_label) if fee_label else NOTICE_GROSS
+        if fund in (FUND_BASIS_FUNDS, FUND_BASIS_MIXED):
+            costs += " " + product_cost_sentence(fund)
     if benchmark_present:
-        costs += " " + (NOTICE_BENCHMARK_ASSUMED.format(fee=benchmark_fee_label)
-                        if benchmark_fee_label else NOTICE_BENCHMARK_GROSS)
+        costs += " " + (NOTICE_BENCHMARK_ASSUMED.format(fee=benchmark_fee_label) if benchmark_fee_label
+                        else NOTICE_BENCHMARK_FUNDS if fund == FUND_BASIS_FUNDS else NOTICE_BENCHMARK_GROSS)
     if fee_label or (benchmark_present and benchmark_fee_label):
         costs += " " + NOTICE_FEE_DEDUCTION_CONVENTION
     if return_currency and str(return_currency).upper() == ccy:

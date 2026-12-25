@@ -152,7 +152,7 @@ function sideFeeRenderBacktestFields(){
   div.style.cssText='display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px;font-size:11px';
   div.innerHTML='<label>MWST <select class="fi" id="bt-bm-vat" style="'+inp+'"><option value="">keine</option><option value="plus_vat">zzgl.</option><option value="incl_vat">inkl.</option></select></label>'
     +'<label>MWST-Satz % <input class="fi" id="bt-bm-vat-rate" type="number" min="0.01" max="30" step="0.01" style="'+inp+';width:60px"></label>'
-    +'<label>Produktkosten (TER) % <input class="fi" id="bt-bm-ter" type="number" min="0" max="'+SIDE_FEE_MAX_PCT+'" step="0.01" style="'+inp+';width:60px"></label>'
+    +'<label title="Die Renditereihen sind Kurse von Indexfonds; deren Fondskosten sind bereits enthalten. Nur zusätzliche Annahme, wird nicht abgezogen.">Zusätzliche Produktkosten (TER) % <input class="fi" id="bt-bm-ter" type="number" min="0" max="'+SIDE_FEE_MAX_PCT+'" step="0.01" style="'+inp+';width:60px"></label>'
     +'<span style="color:var(--n6)">offengelegt, nicht abgezogen</span>'
     +'<button class="btn btn-sm" type="button" onclick="sideFeeSaveBenchmark()">Für dieses Mandat speichern</button>';
   holder.appendChild(div);

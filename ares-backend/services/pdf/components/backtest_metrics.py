@@ -15,6 +15,7 @@ from core.fee_agreement import benchmark_fee_notice_label, with_side_fee_notices
 from core.customer_terms import (
     DRAWDOWN_LABEL_ANNUAL,
     fee_origin,
+    fund_cost_basis,
     is_agreed_origin,
     required_notices,
     METRIC_NOT_MEASURABLE,
@@ -98,6 +99,14 @@ def cost_basis_short(fee_bps, fee_basis, fee_source=None) -> str:
     return "nach angenommener Gebühr"
 
 
+def benchmark_basis_short(fee_bps, data_source_series=None) -> str:
+    """H-318a F-2/F-7: Kostenbasis des Vergleichsindex fuer Legende und
+    Spaltenkopf -- bei Indexfonds-Reihen «nach Fondskosten», nie «brutto»."""
+    if int(fee_bps or 0) <= 0 and fund_cost_basis(data_source_series) == "funds":
+        return "nach Fondskosten, ohne Vermögensverwaltungsgebühr"
+    return cost_basis_short(fee_bps, None)
+
+
 def fee_component_labels(components) -> list[tuple[str, str]]:
     """H-306 AUD-BT-10: ``[{"label", "bps"}]`` -> ``[(Bezeichnung, «1.00 %»)]``."""
     return [
@@ -131,7 +140,8 @@ def backtest_notices(*, currency, resolution_used, strategy_fee_bps, fee_basis, 
         **strategy_vat(fee, fee_deduction),
     )
     # H-316: Gleichwertigkeit und Produktkosten wie API/App (core.fee_agreement).
-    return with_side_fee_notices(notices, benchmark_side_fee, comparison_equivalence, bool(benchmark_present))
+    return with_side_fee_notices(notices, benchmark_side_fee, comparison_equivalence, bool(benchmark_present),
+                                 fund_cost_basis(data_source_series))
 
 
 def strategy_vat(fee_bps, fee_deduction) -> dict:
