@@ -261,8 +261,10 @@ def test_concentration_warnings_without_depot_name_the_recommendation(session_fa
     assert dc.get("ist_basiert_auf_soll") is True
     text = " ".join(dc["warnings"])
     assert "des Depots" not in text, text
-    if "Top-3" in text:
-        assert "der Empfehlung" in text, text
+    figures = [w for w in dc["warnings"] if "Konzentration" in w or "Top-3" in w or "Illiquid" in w]
+    assert figures, dc["warnings"]  # Voraussetzung: der Fall loest Kennzahl-Hinweise aus
+    for warning in figures:
+        assert "Empfehlung" in warning and "kein Depotbestand erfasst" in warning, warning
 
 
 # ------------------------------------------------------------------ P1-5 gespeicherte Analyse
