@@ -1077,7 +1077,7 @@ def backfill_asset_class_prices_endpoint(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     # H-317b: amtliche SNB-Monatsendkurse (eingebettet, kein Netz) fuer die
     # Stress-Szenarien vor Beginn der Tagesreihe; eigene Quelle, eigener Zaehler.
-    result["reference_fx"] = import_snb_reference_fx(db)
+    result = {**result, "reference_fx": import_snb_reference_fx(db)}
     # N-865-2 (Pruefrunde #865): BACKFILL ueberschreibt globale Referenz-
     # daten, die in CMA/Optimizer/Backtest jedes Tenants einfliessen. Das
     # hand-gerollte AuditLog(...) liess sequence/previous_hash/integrity_hash

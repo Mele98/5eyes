@@ -356,7 +356,14 @@ def test_backfill_audit_entry_is_part_of_the_hash_chain(
             assert row.integrity_hash and len(row.integrity_hash) == 64
             assert row.created_at.endswith("Z")
             assert row.record_id == "2020-2021"
-            assert row.new_value == "rows_written=7 errors=0"
+        # H-317b: der Kursabgleich importiert zudem die eingebetteten SNB-Monatsendkurse
+        # (682 USD + 335 EUR) idempotent -- der zweite Lauf schreibt keine Zeile.
+        if table_name == "asset_class_price_history":
+            expected = ["rows_written=7 errors=0 reference_fx_rows_written=1017",
+                        "rows_written=7 errors=0 reference_fx_rows_written=0"]
+        else:
+            expected = ["rows_written=7 errors=0"] * 2
+        assert [row.new_value for row in rows] == expected
         assert rows[1].previous_hash == rows[0].integrity_hash
         result = verify_audit_chain(s)
     assert result["ok"], result["errors"]
