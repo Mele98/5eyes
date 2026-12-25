@@ -70,6 +70,7 @@ from .drawdown_certification import (
     certify_resampled_candidates,
     drawdown_certification_reasoning,
     refined_primary_per_path,
+    validated_drawdown_evaluation,
 )
 from .goal_attribution import publish_goal_achievability
 from .priority_scope import PriorityScopeWealth, ScopeReplayInputs, release_mapping
@@ -118,6 +119,7 @@ from .objective_contract import (
 from .objective_variants import (
     OBJECTIVE_GOAL_SHORTFALL,
     OBJECTIVE_MAX_DRAWDOWN,
+    OBJECTIVE_MIN_VOLATILITY,
     ObjectiveDomainError,
     primary_objective,
     refined_drawdown_check_for_winner,
@@ -2777,7 +2779,40 @@ def run_solver(
     config = DEFAULT_RESAMPLING if resampling is None else resampling
     if not isinstance(config, ResamplingConfig):
         raise OptimizerInputError("resampling must be a ResamplingConfig instance.")
+    cashflow_series_rappen = list(cashflow_series_rappen)
+    # Der Einzelwuerfel-Pfad testet nicht gegen die Hausmatrix (kein Anker).
+    anchor_bps = (
+        _resolve_house_anchor_bps(house_anchor_bps, house_matrix_row)
+        if config.enabled else None
+    )
+    solve = dict(
+        config=config, house_anchor_bps=anchor_bps, max_iter=max_iter, ftol=ftol,
+        advisory_wealth_rappen=advisory_wealth_rappen,
+        cashflow_series_rappen=cashflow_series_rappen,
+    )
+    # VARIANT-NEVER-WORSE-THAN-DEFAULT-001 (H-310): eine Risikovariante
+    # rechnet zuerst den Default-Punkt auf demselben Context (gleiche
+    # Szenarien, gleicher Seed) und uebernimmt ihn, wenn sie ihr eigenes Mass
+    # nicht verbessert (``_variant_default_guard``).
+    guard = None
+    if objective_contract_of(context).objective_mode in VARIANT_DEFAULT_GUARD_MODES:
+        default_result = _solve_on_context(_default_mode_context(context), **solve)
+        guard = {"default_weights_bps": dict(default_result.weights_bps)}
+    return _solve_on_context(context, guard=guard, **solve)
 
+
+def _solve_on_context(
+    context: OptimizerContext,
+    *,
+    config: ResamplingConfig,
+    house_anchor_bps: dict[str, int] | None,
+    max_iter: int,
+    ftol: float,
+    advisory_wealth_rappen: int,
+    cashflow_series_rappen: list[int],
+    guard: dict | None = None,
+) -> OptimizerResult:
+    """Ein Lauf auf einem fertigen Context (Einzelwuerfel oder Resampling)."""
     if not config.enabled:
         # Einzelwuerfel-Altpfad: nur noch fuer gezielte Vergleichsmessungen
         # (z.B. "vorher"-Messung im Stabilitaetsnachweis). Kein produktiver
@@ -2803,26 +2838,114 @@ def run_solver(
             )
             if certified_w is not None:
                 weights = certified_w
-        return _finalize_solver_result(
-            context,
-            selection=selection,
-            weights=weights,
-            advisory_wealth_rappen=advisory_wealth_rappen,
+        finalize = dict(
+            selection=selection, advisory_wealth_rappen=advisory_wealth_rappen,
             cashflow_series_rappen=cashflow_series_rappen,
             drawdown_certification=drawdown_certification,
         )
+        result = _finalize_solver_result(context, weights=weights, **finalize)
+        # Verglichen wird die publizierte (gerundete) Allokation.
+        guard_reasoning: list[str] = []
+        if _variant_default_guard(
+            context, guard, _trusted_weights_bps_to_array(result.weights_bps), guard_reasoning,
+        ):
+            result = _finalize_solver_result(
+                context, weights=_trusted_weights_bps_to_array(guard["default_weights_bps"]),
+                extra_reasoning=guard_reasoning, **finalize,
+            )
+        return result
 
     return _run_resampled_solver(
         context,
         config=config,
-        house_anchor_bps=_resolve_house_anchor_bps(
-            house_anchor_bps, house_matrix_row
-        ),
+        house_anchor_bps=house_anchor_bps,
         max_iter=max_iter,
         ftol=ftol,
         advisory_wealth_rappen=advisory_wealth_rappen,
         cashflow_series_rappen=cashflow_series_rappen,
+        guard=guard,
     )
+
+
+# VARIANT-NEVER-WORSE-THAN-DEFAULT-001 (H-310, CIO-Entscheid 2026-12-24):
+# Vertrag "eine Risikovariante macht ihr eigenes Mass nie schlechter als der
+# Default" per Konstruktion statt per Toleranz. Die Streckensuche unter der
+# Stufe-1-Schranke (11 Punkte) konnte gemessen +11.1 bps Drawdown gegen den
+# Default liefern. Eigenes Mass: max_drawdown = verfeinerter mittlerer
+# Drawdown auf dem finalen Holdout (Bruecken-Seed = Holdout-Seed),
+# min_volatility = analytische Portfolio-Volatilitaet sqrt(w' Sigma w) der
+# Szenario-Kovarianz. Der Default-Punkt ist das Ergebnis des Default-Modus
+# auf demselben Context (Seed und Wuerfel haengen nicht vom Modus ab).
+VARIANT_DEFAULT_GUARD_MODES = (OBJECTIVE_MIN_VOLATILITY, OBJECTIVE_MAX_DRAWDOWN)
+VARIANT_DEFAULT_GUARD_VERSION = "variant-never-worse-than-default.v1"
+_VARIANT_MEASURE_LABELS = {
+    OBJECTIVE_MIN_VOLATILITY: "der Volatilität",
+    OBJECTIVE_MAX_DRAWDOWN: "des Drawdowns",
+}
+
+
+def _default_mode_context(context: OptimizerContext) -> OptimizerContext:
+    """Derselbe Context im Default-Modus (wie build_optimizer_context ihn baut)."""
+    contract = objective_contract_of(context)
+    default_context = replace(
+        context,
+        objective_contract=replace(contract, objective_mode=OBJECTIVE_GOAL_SHORTFALL),
+        goal_reachability=None,
+    )
+    screen = goal_reachability_screen(default_context)
+    if screen is None:
+        return default_context
+    return replace(default_context, goal_reachability=screen)
+
+
+def variant_own_measure(context: OptimizerContext, mode: str, weights: np.ndarray) -> float:
+    """Eigenes Mass der Risikovariante ``mode`` an ``weights`` (kleiner = besser)."""
+    w = np.asarray(weights, dtype=np.float64)
+    if mode == OBJECTIVE_MAX_DRAWDOWN:
+        built = _build_validation_context(context)
+        if built is None:
+            return float("nan")
+        validation_context, validation_seed, _hash = built
+        return float(validated_drawdown_evaluation(
+            validation_context, w, validation_seed=validation_seed,
+        )["refined_mean_drawdown"])
+    cov = np.asarray(context.scenario_cov_bps2, dtype=np.float64) / 1e8
+    return float(np.sqrt(w @ cov @ w))
+
+
+def _variant_default_guard(
+    context: OptimizerContext,
+    guard: dict | None,
+    weights: np.ndarray,
+    reasoning: list[str],
+    payload: dict | None = None,
+) -> bool:
+    """True = Default-Punkt uebernehmen: die Variante verbessert ihr eigenes
+    Mass nicht (auch bei Gleichstand oder nicht endlichem Mass)."""
+    if guard is None:
+        return False
+    mode = objective_contract_of(context).objective_mode
+    variant_measure = variant_own_measure(context, mode, weights)
+    default_measure = variant_own_measure(
+        context, mode, _trusted_weights_bps_to_array(guard["default_weights_bps"]),
+    )
+    fallback = not (variant_measure < default_measure)
+    audit = {
+        "version": VARIANT_DEFAULT_GUARD_VERSION,
+        "objective_mode": mode,
+        "variant_measure": variant_measure,
+        "default_measure": default_measure,
+        "variant_fallback_to_default": bool(fallback),
+    }
+    if payload is not None:
+        payload["variant_default_guard"] = audit
+    if fallback:
+        reasoning.append(
+            "Risikovariante: keine Verbesserung "
+            f"{_VARIANT_MEASURE_LABELS[mode]} gegenüber der Standard-Zielfunktion "
+            "gefunden; Default-Allokation übernommen."
+        )
+    return fallback
 
 
 @dataclass
@@ -4516,6 +4639,7 @@ def _run_resampled_solver(
     ftol: float,
     advisory_wealth_rappen: int,
     cashflow_series_rappen: Iterable[int],
+    guard: dict | None = None,
 ) -> OptimizerResult:
     """Resampled Efficiency (Michaud-Bagging) mit Hausmatrix-Prior (Default)
     bzw. Signifikanztest gegen die Hausmatrix (Varianten, kein Anker).
@@ -4915,6 +5039,10 @@ def _run_resampled_solver(
             "Signifikanztest gegen die Hausmatrix nicht durchfuehrbar "
             f"({significance.get('reason')}); Optimierer-Allokation uebernommen."
         )
+    if _variant_default_guard(
+        context, guard, _trusted_weights_bps_to_array(final_bps), reasoning, payload,
+    ):
+        final_bps = dict(guard["default_weights_bps"])
     payload["final_weights_bps"] = dict(final_bps)
     payload["elapsed_ms"] = int(round((time.perf_counter() - started) * 1000))
     return _finalize_solver_result(
