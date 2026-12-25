@@ -24,6 +24,7 @@ from core.fee_agreement import (  # R-00c: eine MWST-Quelle fuer Kostenausweis u
     tenant_vat_id,
     valid_vat_rate_bps,
 )
+from core.customer_terms import TURNOVER_GROUND_TEXTS, TURNOVER_NOT_VALUED_TEXT as _TERMS_NOT_VALUED_TEXT
 from core.reason_codes import DomainError, ReasonCode
 
 
@@ -322,16 +323,14 @@ TURNOVER_GROUND_NOT_VALUED = "keine_bewertung"
 TURNOVER_GROUND_NOT_RECORDED = "bestand_nicht_erfasst"
 TURNOVER_GROUND_PARTIAL = "teilbewertet"
 TURNOVER_GROUND_OTHER_RUN = "anderer_lauf"
-TURNOVER_NOT_VALUED_TEXT = (
-    "Transaktionskosten nicht ausweisbar – Depot zuerst bewerten (Depotcheck)."
-)
+# H-318b P0: Grund- und Hinweistexte in core.customer_terms (eine Textquelle
+# fuer Kostenausweis, Depotcheck-PDF, App und Reporting).
+TURNOVER_NOT_VALUED_TEXT = _TERMS_NOT_VALUED_TEXT
 _TURNOVER_GROUND_TEXT = {
-    TURNOVER_GROUND_NOT_VALUED: "Für diese Empfehlung liegt keine Bewertung des Depots vor.",
-    TURNOVER_GROUND_NOT_RECORDED: "Der Bestand des Depots ist nicht erfasst.",
-    TURNOVER_GROUND_PARTIAL: (
-        "Nicht jeder Titel des Depots ist bewertet; der Verkauf nicht bewerteter Titel wäre "
-        "in keiner Zahl enthalten."),
-    TURNOVER_GROUND_OTHER_RUN: "Die Bewertung des Depots gehört zu einem anderen Empfehlungslauf.",
+    TURNOVER_GROUND_NOT_VALUED: TURNOVER_GROUND_TEXTS[TURNOVER_GROUND_NOT_VALUED],
+    TURNOVER_GROUND_NOT_RECORDED: TURNOVER_GROUND_TEXTS[TURNOVER_GROUND_NOT_RECORDED],
+    TURNOVER_GROUND_PARTIAL: TURNOVER_GROUND_TEXTS[TURNOVER_GROUND_PARTIAL],
+    TURNOVER_GROUND_OTHER_RUN: TURNOVER_GROUND_TEXTS[TURNOVER_GROUND_OTHER_RUN],
 }
 
 #: H-310b A1: Bewertung des Depots (``services.depot_check.valued_turnover_basis``),

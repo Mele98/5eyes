@@ -110,11 +110,11 @@ class ReportLabRenderer:
 
     def render_depotcheck(self, ctx: PDFContext, data) -> bytes:
         """Depotcheck-PDF als reine Analyse des empfohlenen Zielportfolios."""
-        from services.pdf.documents.depotcheck import build_depotcheck_flowables
+        from services.pdf.documents.depotcheck import build_depotcheck_story
         return self._render_to_bytes(
             ctx=ctx,
             title="Depot-Check",
-            build_flowables=lambda: build_depotcheck_flowables(ctx, data),
+            build_flowables=lambda: build_depotcheck_story(ctx, data),
         )
 
     def render_cost_disclosure(self, ctx: PDFContext, data) -> bytes:

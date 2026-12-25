@@ -24,6 +24,7 @@ from sqlalchemy import inspect as sa_inspect
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from core.fx_freshness import StaleAllocationReason, freshness_cause
 from core.reason_codes import ReasonCode
 
 logger = logging.getLogger(__name__)
@@ -78,6 +79,27 @@ def advisory_envelope_stale_reason(db: Session, mandate: Any, ta: Any) -> Reason
     return code
 
 
+#: H-318b P1-2: Ursache «Policy nicht mehr aktuell» (typisiert wie die uebrigen).
+POLICY_NOT_CURRENT_KIND = "policy_not_current"
+POLICY_NOT_CURRENT_CAUSE_TEXT = "Hausmeinung (Optimizer-Policy) der Strategie nicht mehr aktuell"
+
+
+def policy_not_current(ta: Any, policy: Any) -> bool:
+    """MC-CONTEXT-001-Regel (``report_projection_gate``): eine Allokation mit
+    Kontextpflicht braucht ihre aktuelle Policy (fehlend oder ``is_current != 1``
+    = nicht aktuell). Eine Quelle fuer Gate und Depot-Check."""
+    if int(getattr(ta, "context_artifacts_required", 0) or 0) != 1:
+        return False
+    return policy is None or int(getattr(policy, "is_current", 0) or 0) != 1
+
+
+def _policy_not_current_reason() -> StaleAllocationReason:
+    reason = StaleAllocationReason(POLICY_NOT_CURRENT_CAUSE_TEXT)
+    reason.kind = POLICY_NOT_CURRENT_KIND
+    reason.currencies = ()
+    return reason
+
+
 def allocation_inputs_stale(
     db: Session,
     mandate: Any,
@@ -98,7 +120,10 @@ def allocation_inputs_stale(
     - ``assessment`` kann vom Aufrufer vorab aufgeloest uebergeben werden,
       um eine doppelte Query zu sparen.
     """
-    return allocation_inputs_stale_cause(db, mandate, ta, assessment=assessment) is not None
+    cause = allocation_inputs_stale_cause(db, mandate, ta, assessment=assessment)
+    # H-318b P1-2: eine nicht mehr aktuelle Policy ist kein "Inputs geaendert"
+    # (der Payload-Pfad lehnt sie nicht mit StaleAllocationInputError ab).
+    return cause is not None and cause.get("kind") != POLICY_NOT_CURRENT_KIND
 
 
 def allocation_inputs_stale_cause(
@@ -110,10 +135,16 @@ def allocation_inputs_stale_cause(
 ) -> dict | None:
     """Wie ``allocation_inputs_stale``, aber mit typisierter Ursache:
     ``{"kind": ..., "text": ...}`` oder None (nicht veraltet). ``text`` ist
-    nur beim Tafelgrund gesetzt (H-310 «bfs»: ``kind="mortality_table"``,
-    "Sterbetafel aktualisiert (BFS 2025) – Planungshorizont neu berechnen");
-    fuer alle uebrigen Gruende bleibt es beim bisherigen Hinweis der
-    Oberflaeche (``text`` None)."""
+    der konkrete Grund: beim Tafelgrund (H-310 «bfs»: ``kind="mortality_table"``)
+    "Sterbetafel aktualisiert (BFS 2025) – Planungshorizont neu berechnen", beim
+    Kurs (H-318b P1-1: ``kind="fx_rate"``) "Wechselkurs USD geändert", bei der
+    Berechnungsgrundlage deren Text; nur bei geaenderten Eingaben (``inputs``)
+    bleibt es beim bisherigen Hinweis der Oberflaeche (``text`` None).
+
+    H-318b P1-2: ``kind="policy_not_current"`` -- die Hausmeinung (Optimizer-
+    Policy) einer Allokation mit Kontextpflicht ist nicht mehr aktuell; dieselbe
+    Regel wie das Projektions-Gate (``services.report_projection_gate``), damit
+    Depot-Check (API/App) und PDF dasselbe sagen."""
     if ta is None or mandate is None:
         return None
     if not str(getattr(ta, "input_snapshot_hash", None) or "").strip():
@@ -125,11 +156,21 @@ def allocation_inputs_stale_cause(
     # Dokumentarchiv einen nicht FRESHen Entscheid weiterhin.
     if advisory_envelope_stale_reason(db, mandate, ta) == ReasonCode.CCX_INPUT_STALE:
         return {"kind": "inputs", "text": None}
-    reason = allocation_inputs_stale_reason(db, mandate, ta, assessment=assessment)
+    reason = allocation_inputs_stale_reason(db, mandate, ta, assessment=assessment, check_policy_current=True)
     if reason is None:
         return None
     kind = str(getattr(reason, "kind", "") or "inputs")
-    return {"kind": kind, "text": getattr(reason, "cause_text", None) if kind == "mortality_table" else None}
+    if kind == POLICY_NOT_CURRENT_KIND:
+        return {"kind": kind, "text": POLICY_NOT_CURRENT_CAUSE_TEXT}
+    if kind == "mortality_table":
+        return {"kind": kind, "text": getattr(reason, "cause_text", None)}
+    if kind == "inputs":
+        return {"kind": kind, "text": None}  # Hash-Abweichung: der bisherige Satz ist der Grund
+    # H-318b P1-1: der konkrete Grund (Kurs mit Waehrung, Berechnungsgrundlage)
+    # statt «Vermögen, Cashflows oder Ziele» -- dieselbe Textquelle wie die
+    # Status-APIs (core.fx_freshness.freshness_cause).
+    cause = freshness_cause(kind, getattr(reason, "currencies", ()) or ())
+    return {"kind": kind, "text": cause["text"], "currencies": cause["currencies"]}
 
 
 def allocation_inputs_stale_reason(
@@ -138,6 +179,7 @@ def allocation_inputs_stale_reason(
     ta: Any,
     *,
     assessment: Any = _UNSET,
+    check_policy_current: bool = False,
 ) -> str | None:
     """KN-B / E2E2-05: Meldung, mit der der Payload-Pfad ``ta`` als veraltet
     ablehnen wuerde (``StaleAllocationInputError``), sonst ``None``. Die
@@ -169,6 +211,8 @@ def allocation_inputs_stale_reason(
             if policy_id
             else None
         )
+        if check_policy_current and policy_not_current(ta, policy):
+            return _policy_not_current_reason()
         if policy is None:
             return None
         # Wie im Payload-Pfad: ein CMA-Snapshot-Anker der Allokation hat

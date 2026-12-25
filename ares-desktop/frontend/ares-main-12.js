@@ -2908,25 +2908,10 @@ async function openWealthInflowEditor(){
   aresOpenSubApp(url);
 }
 
-// ============================================================================
-// Bug-#13a (2026-06-07): Beratungsprotokoll-Baustein-Bibliothek
-// ============================================================================
-// Modal-Flow:
-// 1. openBausteineModal: laedt Bibliothek + aktuelle Mandate-Selektion
-// 2. renderBausteineList: rendert Checkboxen + Edit/Delete-Buttons
-// 3. createBausteinFromModal / saveMandateBausteinSelection: CRUD-Aktionen
-// ----------------------------------------------------------------------------
+// Bug-#13a (2026-06-07): Beratungsprotokoll-Baustein-Bibliothek (Laden, Liste, CRUD)
 var _bausteineCache={library:[], selection:[]};
 
-// ============================================================================
-// FIDLEG Art. 8/9 (2026-06-08): Ex-ante Kostenausweis
-// ============================================================================
-// Modal-Flow:
-// 1. openCostDisclosureModal -> GET /mandates/{mid}/cost-disclosure/ex-ante
-// 2. renderCostDisclosure: Summary, Warnings, Cost-Items
-// 3. downloadCostDisclosurePdf: oeffnet PDF in neuem Tab + auto-flagt
-//    cost_disclosure_given=1 im AdvisoryLog (FIDLEG-Audit-Trail).
-// ----------------------------------------------------------------------------
+// FIDLEG Art. 8/9: Ex-ante Kostenausweis (GET .../cost-disclosure/ex-ante; PDF flagt cost_disclosure_given=1)
 var _costDisclosureLastPayload=null;
 
 async function openCostDisclosureModal(){
@@ -2972,21 +2957,19 @@ async function openCostDisclosureModal(){
   }
 }
 
+var CD_TOTAL_WITHOUT_TX='ohne Transaktionskosten (nicht ausweisbar)', CD_TX_NOT_VALUED='Transaktionskosten nicht ausweisbar – Depot zuerst bewerten (Depotcheck).'; // = core/customer_terms.py
 function renderCostDisclosure(data){
   if(!data) data={data_pending:true, cost_items:[], totals:{}, warnings:[]}; if(typeof renderCostRetrocessions==='function') renderCostRetrocessions(data); // P1 Retro je Produkt
   var totals=data.totals||{};
-  // CERT-COST-PUBLICATION-001 (COST-RENDER-SEMANTICS-001): die Mandats-
-  // Waehrung kommt IMMER aus dem Backend-Payload (services.cost_disclosure
-  // leitet sie aus mandate.base_currency ab) -- niemals hartkodiert, sonst
-  // zeigt ein EUR-/USD-Mandat faelschlich "CHF" an.
-  var currency=String(data.currency||'').toUpperCase().trim();  // G7 N4: unbekannt -> Betraege "—"
+  var currency=String(data.currency||'').toUpperCase().trim();  // G7 N4 / COST-RENDER-SEMANTICS-001: Waehrung des Payloads
+  var nd=!data.data_pending&&(data.transaction_cost_basis||{}).status==='nicht_ausweisbar'?' '+CD_TOTAL_WITHOUT_TX:''; // H-318b P0
   var summary=document.getElementById('cd-summary');
   if(summary){
     var tiles=[
       ['Anlagebasis', _formatRappenChf(data.advisory_wealth_rappen, currency)],
-      ['Einmalig', _formatRappenChf(totals.one_time_rappen, currency)],
+      ['Einmalig', _formatRappenChf(totals.one_time_rappen, currency)+nd],
       ['Laufend p.a.', _formatRappenChf(totals.annual_rappen, currency)],
-      ['Erstes Jahr', _formatRappenChf(totals.first_year_rappen, currency)],
+      ['Erstes Jahr', _formatRappenChf(totals.first_year_rappen, currency)+nd],
     ];
     summary.innerHTML=tiles.map(function(t){
       return '<div style="background:var(--bg);border:1px solid var(--b1);border-radius:var(--r);padding:10px 12px">'
@@ -3011,7 +2994,7 @@ function renderCostDisclosure(data){
   }
   var items=document.getElementById('cd-items');
   if(items){
-    var rows=Array.isArray(data.cost_items)?data.cost_items:[];
+    var rows=(Array.isArray(data.cost_items)?data.cost_items:[]).concat(nd?[{label:'Transaktionskosten Umsetzung',frequency:'einmalig',nd:1,basis_label:CD_TX_NOT_VALUED}]:[]);
     if(data.evidence_status==='blocked'){
       items.innerHTML='<div style="font-size:12px;color:var(--neg);padding:14px;text-align:center;border:1px solid var(--neg);border-radius:var(--r)">Kostennachweis ungültig ('+escapeHtml(String(data.evidence_error||'unbekannt'))+') — keine Zahlen ausweisbar.</div>';
     }else if(!rows.length){
@@ -3023,23 +3006,17 @@ function renderCostDisclosure(data){
         +rows.map(function(item){
           var label=String(item.label||item.category||'Kosten');
           if(item.is_estimate) label+=' *';
-          // COST-RENDER-SEMANTICS-001 (2/4): rate_bps=null (z.B. eine
-          // absolute, nicht-prozentuale Retrozession) ist KEIN offengelegter
-          // 0.00%-Satz -- Number(null||0) wuerde das faelschlich behaupten.
+          // COST-RENDER-SEMANTICS-001: rate_bps=null ist kein 0.00%-Satz; Turnus = Backend-Text.
           var rate=(item.rate_bps==null)?'—':fmtPct(Number(item.rate_bps),2);
           var amount=_formatRappenChf(item.amount_rappen, currency);
-          // COST-RENDER-SEMANTICS-001 (3/4): Turnus ist ein vom Backend
-          // bereits lokalisierter Text (einmalig/jaehrlich/monatlich/
-          // quartalsweise/"nicht erfasst") -- nicht blind auf 'p.a.'
-          // zusammenfalten, sonst behauptet die UI eine jaehrliche
-          // Wiederkehr fuer monatliche/unbekannte Kosten.
+          if(item.nd) rate=amount='nicht ausweisbar'; // H-318b P0: nie CHF 0
           var freq=String(item.frequency||'').trim()||'nicht erfasst';
           return '<div style="display:grid;grid-template-columns:1.6fr 90px 90px 110px 1fr;gap:8px;padding:9px 10px;border-bottom:1px solid var(--b1);font-size:12px;align-items:center">'
             +'<div style="color:var(--n8)">'+escapeHtml(label)+'</div>'
             +'<div style="text-align:right;color:var(--n6)">'+escapeHtml(freq)+'</div>'
             +'<div style="text-align:right;font-family:var(--f-d);color:var(--n8)">'+escapeHtml(rate)+'</div>'
             +'<div style="text-align:right;font-family:var(--f-d);font-weight:600;color:var(--n8)">'+escapeHtml(amount)+'</div>'
-            +'<div style="font-size:12px;color:var(--n5)">'+escapeHtml(String(item.basis_label||'—'))+'</div>'
+            +'<div style="font-size:12px;color:var(--n5)">'+escapeHtml(String(item.basis_label||'—')+(item.rate_bps!=null&&item.basis_rappen>0&&Math.round(item.rate_bps*item.basis_rappen/1e4)!==item.amount_rappen?'; Satz gerundet, exakt '+(item.amount_rappen/item.basis_rappen*100).toFixed(4)+' %':''))+'</div>'
             +'</div>';
         }).join('')
         +'</div>';
@@ -3272,7 +3249,7 @@ function dcRender(data, stress){
   document.getElementById('dc-fc-esg').textContent = fc.weighted_esg_score_x10 ? fmtNumber(fc.weighted_esg_score_x10/10,1) + ' / 100' : '—';
   document.getElementById('dc-fc-hhi').textContent = noIst ? '—' : hhi.top_positions || 0;
 
-  dcRenderTopPositions(d.top_positions || []);
+  dcRenderTopPositions(d.top_positions || [], noIst, (d.ist_anzeige || {}).positionen || {});
   dcRenderLiquidity(d.liquidity_profile || {});
   dcRenderStressReplays(stress);
   dcRenderWarnings(data.warnings || []);
@@ -3286,7 +3263,7 @@ function dcRenderBucketDrift(buckets, data, noIst){
     var hidden = '<div id="dc-soll-hidden" role="alert" style="border:1px solid var(--neg);padding:8px 10px;margin-bottom:8px;font-size:12px">'
       + '<div style="color:var(--neg);font-weight:600">Soll-Allokation veraltet &ndash; Strategie neu berechnen.</div>'
       + '<div style="color:var(--n6);margin-top:2px">' + escapeHtml(reason) + ' Zielgewichte, Drift und Toleranzbänder werden bis zur Neuberechnung nicht angezeigt.</div></div>'
-      + '<table style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr style="background:var(--bg2)"><th style="padding:5px;text-align:left;border:1px solid var(--b1)">Bucket</th><th style="padding:5px;text-align:right;border:1px solid var(--b1)">IST</th></tr></thead><tbody>';
+      + '<table style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr style="background:var(--bg2)"><th style="padding:5px;text-align:left;border:1px solid var(--b1)">Anlageklasse</th><th style="padding:5px;text-align:right;border:1px solid var(--b1)">IST</th></tr></thead><tbody>';
     ['equities','bonds','real_estate','alternatives','liquidity'].forEach(function(key){
       var hb = buckets[key] || {};
       var hcolor = DC_BUCKET_COLORS[key] || 'var(--ac-oth)';
@@ -3298,9 +3275,9 @@ function dcRenderBucketDrift(buckets, data, noIst){
     return;
   }
   var html = (noIst ? '<div id="dc-no-ist" role="alert" style="color:var(--neg);font-weight:600;margin-bottom:6px">' + escapeHtml(noIst) + '</div>' : '') + '<table style="width:100%;border-collapse:collapse;font-size:12px">'
-    + '<thead><tr style="background:var(--bg2)">' + ['Bucket:left','IST:right','SOLL:right','Drift:right','Toleranzband:left','Status:center'].map(function(h){ h = h.split(':'); return '<th style="padding:5px;text-align:' + h[1] + ';border:1px solid var(--b1)">' + h[0] + '</th>'; }).join('') + '</tr></thead><tbody>';
+    + '<thead><tr style="background:var(--bg2)">' + ['Anlageklasse:left','IST:right','SOLL:right','Abweichung:right','Toleranzband:left','Status:center'].map(function(h){ h = h.split(':'); return '<th style="padding:5px;text-align:' + h[1] + ';border:1px solid var(--b1)">' + h[0] + '</th>'; }).join('') + '</tr></thead><tbody>';
   ['equities','bonds','real_estate','alternatives','liquidity'].forEach(function(key){
-    var b = buckets[key] || {};
+    var b = buckets[key] || {}, sh = ((data.ist_anzeige || {}).zeilen || {})[key] || {}; // H-318b P2-2: Anzeige des Servers
     var ist = (b.ist_bps || 0)/100, soll = (b.soll_bps || 0)/100, drift = (b.drift_bps || 0)/100;
     var bandText = b.band_fixed_label ? escapeHtml(b.band_fixed_label) + ' ' + fmtPct(b.band_min_bps, 1) : (b.band_min_bps != null && b.band_max_bps != null) ? fmtPct(b.band_min_bps, 1) + ' – ' + fmtPct(b.band_max_bps, 1) : '—';
     var statusBadge;
@@ -3311,14 +3288,15 @@ function dcRenderBucketDrift(buckets, data, noIst){
     var color = DC_BUCKET_COLORS[key] || 'var(--ac-oth)';
     html += '<tr>'
       + '<td style="padding:4px 6px;border:1px solid var(--b1)"><span style="display:inline-block;width:8px;height:8px;background:'+color+';border-radius:50%;margin-right:6px"></span>' + escapeHtml(b.label || key) + '</td>'
-      + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right;font-weight:600">' + (noIst ? '—' : fmtPct(ist*100, 1)) + '</td>'
-      + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right">' + fmtPct(soll*100, 1) + '</td>'
-      + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right;color:'+(Math.abs(drift)>2 ? 'var(--neg)' : 'var(--n6)')+'">' + (noIst ? '—' : fmtSignedPct(drift*100, 1)) + '</td>'
+      + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right;font-weight:600">' + (noIst ? '—' : sh.anteil_text || fmtPct(ist*100, 1)) + '</td>'
+      + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right">' + (sh.ziel_text || fmtPct(soll*100, 1)) + '</td>'
+      + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right;color:'+(Math.abs(drift)>2 ? 'var(--neg)' : 'var(--n6)')+'">' + (noIst ? '—' : sh.abweichung_text || fmtSignedPct(drift*100, 1).replace(/ ?%$/, ' Pp')) + '</td>'
       + '<td style="padding:4px 6px;border:1px solid var(--b1);font-size:12px;color:var(--n6)">' + bandText + '</td>'
       + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:center">' + statusBadge + '</td>'
       + '</tr>';
   });
-  var vb = (data.vermoegensbasis_ueberleitung || []).concat(data.vermoegensbasis_aufschluesselung || []);
+  if(data.ist_anzeige && !noIst) html += '<tr style="font-weight:600"><td style="padding:4px 6px;border:1px solid var(--b1)">Total</td><td style="padding:4px 6px;border:1px solid var(--b1);text-align:right">100.0 %</td><td colspan="4" style="border:1px solid var(--b1)"></td></tr>';
+  var vb = (data.band_hinweise || []).concat(data.vermoegensbasis_ueberleitung || [], data.vermoegensbasis_aufschluesselung || []); // H-318b P1-6: Punktband in CHF wie im PDF
   html += '</tbody></table>' + (vb.length ? '<div id="dc-wealth-basis" style="font-size:12px;color:var(--n6);margin-top:6px">' + vb.map(escapeHtml).join('<br>') + '</div>' : '');
   document.getElementById('dc-bucket-drift').innerHTML = html;
 }
@@ -3344,20 +3322,21 @@ function dcRenderExposureList(elId, expBps, labels){
   el.innerHTML = html;
 }
 
-function dcRenderTopPositions(positions){
+function dcRenderTopPositions(positions, noIst, shown){ // shown: H-318b P2-3 Anzeige wie die Klassen-Tabelle
   var el = document.getElementById('dc-top-positions');
-  if(!positions.length){
-    el.innerHTML = '<div style="color:var(--n5);font-size:12px;font-style:italic">Keine Positionen erfasst.</div>';
+  if(!positions.length){ // H-318b P1-7: bei Teilbewertung nicht beurteilbar, nie «keine erfasst»
+    el.innerHTML = '<div style="color:var(--n5);font-size:12px;font-style:italic">' + escapeHtml(noIst ? 'Nicht beurteilbar: ' + noIst : 'Keine Positionen erfasst.') + '</div>';
     return;
   }
   var B = 'padding:4px;border:1px solid var(--b1)', td = function(st, v){ return '<td style="' + B + st + '">' + v + '</td>'; };
   var html = '<table style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr style="background:var(--bg2)">'
-    + ['#:left','Position:left','Asset-Klasse:left','Betrag:right','%:right','TER:right'].map(function(h){ h = h.split(':'); return '<th style="' + B + ';text-align:' + h[1] + '">' + h[0] + '</th>'; }).join('') + '</tr></thead><tbody>';
+    + ['#:left','Position:left','Anlageklasse:left','Betrag:right','%:right','TER:right'].map(function(h){ h = h.split(':'); return '<th style="' + B + ';text-align:' + h[1] + '">' + h[0] + '</th>'; }).join('') + '</tr></thead><tbody>';
   positions.forEach(function(p, idx){
+    var sp = shown[p.position_id] || {};
     html += '<tr>' + td('', idx+1)
       + td('', '<div style="font-weight:600">'+escapeHtml(p.product_name)+'</div>'+(p.isin?'<div style="font-size:12px;color:var(--n5)">ISIN '+escapeHtml(p.isin)+'</div>':''))
       + td(';font-size:12px;color:var(--n6)', escapeHtml(p.asset_class)+(p.sub_asset_class?' · '+escapeHtml(p.sub_asset_class):''))
-      + td(';text-align:right', dcFmtCHF(p.amount_rappen)) + td(';text-align:right;font-weight:600', dcFmtPct(p.weight_bps))
+      + td(';text-align:right', dcFmtCHF(sp.wert_einheiten != null ? sp.wert_einheiten * 100 : p.amount_rappen)) + td(';text-align:right;font-weight:600', sp.anteil_text || dcFmtPct(p.weight_bps))
       + td(';text-align:right;color:var(--n6)', p.ter_bps ? fmtPct(p.ter_bps,2) : '—') + '</tr>';
   });
   el.innerHTML = html + '</tbody></table>';
@@ -3387,7 +3366,7 @@ function dcRenderStressReplays(stress){
     // MC-CONTEXT-001 (#691): Gate-Hinweis aus stress.warning statt generischer Meldung.
     var stressHint = (stress && stress.warning)
       ? String(stress.warning)
-      : 'Stress-Replay-Endpoint nicht verfügbar oder noch keine Bucket-Allokation berechnet.';
+      : 'Stress-Replay-Endpoint nicht verfügbar oder noch keine Zielallokation berechnet.';
     el.innerHTML = '<div style="color:var(--n5);font-size:12px;font-style:italic">' + escapeHtml(stressHint) + '</div>';
     return;
   }

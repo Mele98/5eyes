@@ -58,7 +58,7 @@ from services.cost_disclosure import build_cost_disclosure, fee_agreement_missin
 from core import sustainability_preference as sustainability
 from core.reason_codes import DomainError, ReasonCode
 from services.portfolio_engine_payload import ESG_CUSTOMER_CLAIM_LABELS, run_ter_lookup
-from services.depot_check import wealth_basis_breakdown
+from services.depot_check import fixed_reserve_notes, ist_bucket_display, wealth_basis_breakdown
 from services.portfolio_data_release_gate import holdings_age_note, mark_stale_external_values
 from services.recommendation_release_gate import (
     firm_display_name,
@@ -3067,6 +3067,7 @@ def _build_depotcheck_data(
     analysis: dict | None = None,
     without_holdings: bool = False,
     gate: tuple | None = None,
+    stored: bool = False,
 ) -> DepotCheckData:
     """Build the client-facing analysis of the recommended target portfolio.
 
@@ -3088,6 +3089,8 @@ def _build_depotcheck_data(
         assert_analysis_matches_current_allocation,
         bound_inputs_note,
         capture_depot_check_inputs,
+        holdings_changed_note,
+        holdings_changed_since_analysis,
     )
 
     dc, projection_gate = gate or _depotcheck_gate(mandate, db)
@@ -3258,6 +3261,19 @@ def _build_depotcheck_data(
         without_holdings=bool(without_holdings and analysis is None),
         depot_position_recorded=bool(without_holdings and analysis is None) and _depot_position_recorded(db, mandate),
         inputs_note=inputs_note,
+        # H-318b P1-5: ein gespeicherter (nicht soeben erzeugter) Depot-Check
+        # zum geaenderten Bestand traegt den Stand der Analyse sichtbar.
+        holdings_changed_note=(
+            holdings_changed_note(analysis) if analysis is not None and stored
+            and holdings_changed_since_analysis(db, mandate, analysis, as_of=date.fromisoformat(validity_day()))
+            else None),
+        # H-318b P2-2/P2-3: die Anzeige der Analyse (wie App/API); aeltere
+        # gespeicherte Analysen ohne ``ist_anzeige`` rechnen sie gleich nach.
+        ist_display=((dc.get("ist_anzeige") or ist_bucket_display(
+            dc.get("buckets") or {}, dc.get("total_advisory_wealth_rappen")))
+            if analysis is not None and dc.get("ist_bewertung_status") == "vollstaendig" else None),
+        band_notes=fixed_reserve_notes(dc.get("buckets") or {}, str(getattr(mandate, "base_currency", None) or "CHF"))
+        if not dc.get("soll_ausgeblendet") else [],
     )
 
 
@@ -3547,7 +3563,7 @@ def get_depotcheck_pdf(
     try:
         if analysis_snapshot_id is not None:
             analysis = load_depot_check_analysis(db, mandate, analysis_snapshot_id)
-            data = _build_depotcheck_data(mandate, db, analysis=analysis)
+            data = _build_depotcheck_data(mandate, db, analysis=analysis, stored=True)
         else:
             # Strategie-Gates zuerst (ihre Meldung hat Vorrang, nichts wird gespeichert).
             gate = _depotcheck_gate(mandate, db)
@@ -3560,11 +3576,13 @@ def get_depotcheck_pdf(
                         created_by=current_user.id, created_at=_now_iso(), gate=gate[1],
                     )
                     _log_depot_check_rows(db, request, mandate, current_user, new_rows)
+                    stored = False
                 else:
                     analysis = load_depot_check_analysis(db, mandate)
                     if analysis is None:
                         raise ValueError(NO_ANALYSIS_MESSAGE)
-                data = _build_depotcheck_data(mandate, db, analysis=analysis, gate=gate)
+                    stored = True
+                data = _build_depotcheck_data(mandate, db, analysis=analysis, gate=gate, stored=stored)
                 db.commit()
     except LookupError as exc:
         db.rollback()

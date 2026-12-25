@@ -34,6 +34,7 @@ from models.allocation import TargetAllocation
 from models.mandates import Mandate
 from models.snapshots import DepotSnapshot
 from core.customer_terms import sector_labels
+from core.reason_codes import DomainError
 from services.depot_check import _select_latest_run, compute_depot_check, has_external_holdings
 from services.holdings_valuation import (
     ValuationError,
@@ -461,6 +462,49 @@ def assert_depot_rows_complete(projection: ValuationProjection) -> None:
     )
 
 
+def _depot_snapshot_api():
+    """Bau und Persistenz des Depot-Snapshots (Laufzeit-Lookup wie bisher, eine Stelle)."""
+    import services.depot_snapshot as depot_snapshot
+
+    return depot_snapshot
+
+
+def _recorded_holdings_fingerprint(snapshot: dict | None) -> list:
+    """H-318b P1-5: der ERFASSTE Bestand eines Depot-Snapshots ohne Kurse:
+    Titel, Stueckzahl (nur wenn erfasst, nicht aus dem Kurs abgeleitet),
+    Bestandsstichtag und Betrag in Originalwaehrung der Fremdtitel. Eine reine
+    Kursbewegung ist keine Bestandsaenderung."""
+    rows = []
+    for item in (snapshot or {}).get("positions") or []:
+        units = item.get("units_milli") if item.get("valuation_basis") == "actual_holding_units" else None
+        rows.append([str(item.get("position_id") or ""), str(item.get("product_id") or ""),
+                     str(item.get("isin") or ""), units, str(item.get("holding_as_of_date") or "")[:10],
+                     item.get("original_amount_minor"), str(item.get("product_currency") or "")])
+    return sorted(rows, key=lambda row: [str(value) for value in row])
+
+
+def holdings_changed_since_analysis(db: Session, mandate: Mandate, analysis: dict, *, as_of: date) -> bool:
+    """H-318b P1-5: weicht der heute erfasste Bestand vom Bestand des
+    gespeicherten Depot-Checks ab? Nicht vollstaendig bewertbar (z. B. ein neuer
+    Titel ohne Marktwert) zaehlt als geaendert -- nie still der alte Stand."""
+    stored = stored_snapshot_for_analysis(db, mandate, analysis)
+    try:
+        current = _depot_snapshot_api().build_depot_snapshot(db, mandate, as_of=as_of)
+    except (ValueError, LookupError, DomainError):
+        return True
+    return _recorded_holdings_fingerprint(current) != _recorded_holdings_fingerprint(stored)
+
+
+def holdings_changed_note(analysis: dict) -> str:
+    """Kundenhinweis (alle Rollen): Stand der Analyse statt «heute»."""
+    try:
+        stand = date.fromisoformat(str(analysis.get("as_of") or "")[:10]).strftime("%d.%m.%Y")
+    except ValueError:
+        stand = "unbekannt"
+    return (f"Stand der Analyse vom {stand}; der Bestand hat sich seither geändert. Die Zahlen "
+            "zum Depot zeigen den Bestand dieses Stands, nicht den heutigen.")
+
+
 def mandate_has_recorded_holdings(db: Session, mandate: Mandate) -> bool:
     """True, sobald fuer das Mandat ein Depotbestand erfasst ist (neueste
     Holding je Produkt mit Stueckzahl oder Marktwert > 0) -- derselbe Filter
@@ -482,10 +526,9 @@ def ensure_current_depot_check_analysis(
     Unvollstaendige Bewertung -> ``ValueError`` mit Grund (kein Snapshot).
     Returns ``(analysis, created)`` mit ``(tabelle, id, hash)`` je neuer Zeile.
     """
-    from services.depot_snapshot import build_depot_snapshot, persist_depot_snapshot
-
-    snapshot = build_depot_snapshot(db, mandate, as_of=as_of, fx_source=fx_source)
-    snapshot_row, snapshot_created = persist_depot_snapshot(
+    api = _depot_snapshot_api()
+    snapshot = api.build_depot_snapshot(db, mandate, as_of=as_of, fx_source=fx_source)
+    snapshot_row, snapshot_created = api.persist_depot_snapshot(
         db, snapshot, mandate=mandate, created_by=created_by, created_at=created_at,
     )
     analysis = build_depot_check_analysis(db, mandate, snapshot, gate=gate)

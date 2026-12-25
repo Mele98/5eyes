@@ -829,3 +829,62 @@ def sector_display_map(exposure) -> dict[str, int]:
         label = sector_label(key)
         out[label] = out.get(label, 0) + int(value or 0)
     return out
+
+
+# H-318b P0 (Koordinator): ist eine Kostenart nicht ausweisbar, steht in der
+# Kostentabelle «nicht ausweisbar» (nie CHF 0 / 0.00 %), und die Totale, die
+# sie enthalten muessten, sind gekennzeichnet. Eine Textquelle fuer Kosten-
+# ausweis, Depotcheck-PDF, App und Reporting (services.cost_disclosure liest
+# Grundtexte und Satz von hier).
+NOT_DISCLOSABLE_TEXT = "nicht ausweisbar"
+TRANSACTION_NOT_DISCLOSABLE_LABEL = "Transaktionskosten Umsetzung"
+TOTAL_WITHOUT_TRANSACTION_TEXT = "ohne Transaktionskosten (nicht ausweisbar)"
+TURNOVER_NOT_VALUED_TEXT = "Transaktionskosten nicht ausweisbar – Depot zuerst bewerten (Depotcheck)."
+TURNOVER_GROUND_TEXTS = {
+    "keine_bewertung": "Für diese Empfehlung liegt keine Bewertung des Depots vor.",
+    "bestand_nicht_erfasst": "Der Bestand des Depots ist nicht erfasst.",
+    "teilbewertet": (
+        "Nicht jeder Titel des Depots ist bewertet; der Verkauf nicht bewerteter Titel wäre "
+        "in keiner Zahl enthalten."),
+    "anderer_lauf": "Die Bewertung des Depots gehört zu einem anderen Empfehlungslauf.",
+}
+
+
+def not_disclosable_transaction_row(payload) -> dict | None:
+    """Zeile «Transaktionskosten Umsetzung: nicht ausweisbar» mit Grund, wenn ein
+    berechneter Kostenausweis die Transaktionskosten nicht beziffern kann
+    (``transaction_cost_basis.status == "nicht_ausweisbar"``); sonst None."""
+    if not isinstance(payload, dict) or payload.get("data_pending"):
+        return None
+    basis = payload.get("transaction_cost_basis")
+    if not isinstance(basis, dict) or basis.get("status") != "nicht_ausweisbar":
+        return None
+    ground = TURNOVER_GROUND_TEXTS.get(str(basis.get("grund") or ""), "")
+    return {"label": TRANSACTION_NOT_DISCLOSABLE_LABEL, "frequency": "einmalig",
+            "basis_label": f"{TURNOVER_NOT_VALUED_TEXT} {ground}".strip()}
+
+
+def cost_total_label(label: str, payload) -> str:
+    """Totalzeile mit einmaligen Kosten; sind die Transaktionskosten nicht
+    ausweisbar, traegt sie den Vermerk «ohne Transaktionskosten»."""
+    if not_disclosable_transaction_row(payload) is not None:
+        return f"{label} {TOTAL_WITHOUT_TRANSACTION_TEXT}"
+    return label
+
+
+def cost_rate_rounding_note(item) -> str | None:
+    """H-318b P2-6: der Satz eines Kostenpostens ist auf ganze Basispunkte
+    gerundet; ergibt Satz x Basis nicht den ausgewiesenen Betrag, nennt die
+    Zeile den exakten Satz (4 Nachkommastellen), damit Satz und Betrag
+    nachrechenbar zusammenpassen. Sonst None."""
+    if not isinstance(item, dict):
+        return None
+    rate, amount, basis = item.get("rate_bps"), item.get("amount_rappen"), item.get("basis_rappen")
+    if rate is None or amount is None or not basis or int(basis) <= 0:
+        return None
+    if round(int(rate) * int(basis) / 10000) == int(amount):
+        return None
+    exact = int(amount) * 1_000_000 // int(basis)  # in 1/10000 %, kaufmaennisch gerundet
+    rest = (int(amount) * 1_000_000) % int(basis) * 2 >= int(basis)
+    exact += 1 if rest else 0
+    return f"Satz gerundet, exakt {exact // 10000}.{exact % 10000:04d} %"

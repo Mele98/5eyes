@@ -3,7 +3,13 @@ from __future__ import annotations
 
 import re
 
-from core.customer_terms import customer_term
+from core.customer_terms import (
+    NOT_DISCLOSABLE_TEXT,
+    TOTAL_WITHOUT_TRANSACTION_TEXT,
+    cost_rate_rounding_note,
+    customer_term,
+    not_disclosable_transaction_row,
+)
 from typing import Any
 
 from reportlab.lib.colors import HexColor
@@ -127,6 +133,7 @@ def build_kostenausweis_flowables(
         styles,
         currency=currency,
         compact=compact,
+        missing=not_disclosable_transaction_row(data),
     ))
 
     # AUDIT-2026-11 P1 (L1): Retrozession je Produkt -- eigener Baustein
@@ -168,11 +175,14 @@ def _scope_note_xml() -> str:
 
 
 def _summary_metrics(data: dict, totals: dict, styles, *, currency: str = "CHF", compact: bool) -> Table:
+    # H-318b P0: ohne ausweisbare Transaktionskosten sind die Kacheln mit
+    # einmaligen Kosten gekennzeichnet (nie eine stille Untergrenze).
+    note = f" ({TOTAL_WITHOUT_TRANSACTION_TEXT})" if not_disclosable_transaction_row(data) else ""
     metrics = [
         ("ANLAGEBASIS", format_chf_rappen(data.get("advisory_wealth_rappen"), currency=currency)),
-        ("EINMALIG", format_chf_rappen(totals.get("one_time_rappen"), currency=currency)),
+        ("EINMALIG", format_chf_rappen(totals.get("one_time_rappen"), currency=currency) + note),
         ("LAUFEND P.A.", format_chf_rappen(totals.get("annual_rappen"), currency=currency)),
-        ("ERSTES JAHR", format_chf_rappen(totals.get("first_year_rappen"), currency=currency)),
+        ("ERSTES JAHR", format_chf_rappen(totals.get("first_year_rappen"), currency=currency) + note),
     ]
     cells = []
     for label, value in metrics:
@@ -209,6 +219,7 @@ def _cost_table(
     *,
     currency: str = "CHF",
     compact: bool,
+    missing: dict | None = None,
 ) -> Table:
     rows: list[list[Any]] = [[
         _th("Kostenart", styles),
@@ -232,14 +243,27 @@ def _cost_table(
             Paragraph(_escape(format_chf_rappen(item.get("amount_rappen"), currency=currency)), _style(
                 styles["caption_tabular"], color=COLOR_INK,
             )),
-            Paragraph(_escape(str(item.get("basis_label") or "—")), _style(
+            Paragraph(_escape("; ".join(t for t in (str(item.get("basis_label") or "—"),
+                                                     cost_rate_rounding_note(item)) if t)), _style(
                 styles["micro"], color=COLOR_INK_SUBTLE,
             )),
         ])
 
+    if missing:
+        # H-318b P0: nicht ausweisbare Transaktionskosten als Zeile, nie CHF 0.
+        rows.append([
+            Paragraph(_escape(missing["label"]), _style(styles["caption"], color=COLOR_INK)),
+            Paragraph(_escape(_frequency_label(missing["frequency"])), _style(
+                styles["caption"], color=COLOR_INK_MUTED,
+            )),
+            Paragraph(_escape(NOT_DISCLOSABLE_TEXT), _style(styles["caption_tabular"], color=COLOR_INK)),
+            Paragraph(_escape(NOT_DISCLOSABLE_TEXT), _style(styles["caption_tabular"], color=COLOR_INK)),
+            Paragraph(_escape(missing["basis_label"]), _style(styles["micro"], color=COLOR_INK_SUBTLE)),
+        ])
+    suffix = f" {TOTAL_WITHOUT_TRANSACTION_TEXT}" if missing else ""
     rows.extend([
         _total_row(
-            "Total einmalige Kosten",
+            "Total einmalige Kosten" + suffix,
             totals.get("one_time_bps"),
             totals.get("one_time_rappen"),
             styles,
@@ -255,7 +279,7 @@ def _cost_table(
             strong=False,
         ),
         _total_row(
-            "Gesamtkosten im ersten Jahr",
+            "Gesamtkosten im ersten Jahr" + suffix,
             totals.get("first_year_bps"),
             totals.get("first_year_rappen"),
             styles,

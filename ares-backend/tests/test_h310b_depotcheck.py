@@ -57,13 +57,14 @@ def test_no_bps_tolerance_left_for_the_point_band():
 
 
 def test_fixed_reserve_note_names_amounts_and_rule():
-    from services.pdf.components.depotcheck_soll import fixed_reserve_notes
+    # H-318b P1-6/P2-6: eine Textquelle (App + PDF), Betraege auf den Rappen.
+    from services.depot_check import fixed_reserve_notes
 
     notes = fixed_reserve_notes({"liquidity": {
         "band_fixed_label": "fixe Liquiditätsreserve 2.64 %", "band_fixed_reserve_rappen": 5_420_280,
         "ist_rappen": 5_420_280, "in_band": True}}, "CHF")
     assert len(notes) == 1
-    assert "CHF 54'203" in notes[0] and "im Band" in notes[0] and "± CHF 1" in notes[0]
+    assert "CHF 54'202.80" in notes[0] and "im Band" in notes[0] and "± CHF 1.00" in notes[0]
 
 
 # ------------------------------------------------------------------ A1

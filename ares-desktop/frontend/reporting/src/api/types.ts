@@ -1162,6 +1162,9 @@ export interface CostDisclosureData {
   frozen_at?: string | null;
   source_run_status?: string | null;
   snapshot_schema_version?: number | null;
+  /** H-310b A1 / H-318b P0: Herkunft der Transaktionskosten-Basis;
+   * 'nicht_ausweisbar' -> eigene Zeile «nicht ausweisbar», Totale gekennzeichnet. */
+  transaction_cost_basis?: { status: string; grund?: string | null } | null;
 }
 
 /** C2-Wiring (2026-06-07): Stub-Type fuer engine_configuration.
