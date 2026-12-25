@@ -493,7 +493,9 @@ def test_aud_dc_05_channel_without_passed_basis_values_the_depot_itself(session_
         expected = _oracle_turnover(s, m, HOLD_A, EXT_A)
         payload = build_cost_disclosure(s, m)  # Kanal ohne uebergebene Bewertung
     item = _transaction_item(payload)
-    assert item["basis_rappen"] == expected == 182_228_028
+    # Integration 3d: SOLL nach #1157 (Haushaltshorizont letzter Ueberlebender);
+    # #1160 allein 182_228_028 (Orakel unveraendert, nur der Ziel-SOLL verschoben).
+    assert item["basis_rappen"] == expected == 183_336_722
     assert item["label"] == "Transaktionskosten Umsetzung (Umschlag)"
     basis = payload["transaction_cost_basis"]
     assert (basis["status"], basis["reason_code"], basis["quelle"]) == (
