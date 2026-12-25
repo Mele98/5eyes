@@ -16,7 +16,7 @@ from models.mandates import Mandate
 from tests.test_h292_bt01_backtest_fx import _annual, _mandate, _run, sf  # noqa: F401
 from tests.test_h306_bt_rest import BAL, _DE, _firm_fee, _mandate_run
 
-NOT_EQ = "Vergleich nicht gleichwertig: Benchmark vor Gebühren."
+NOT_EQ = "Vergleich nicht gleichwertig: Ares-Strategie nach Gebühren, Benchmark vor Gebühren."
 
 
 def _costs(res) -> str:
@@ -174,7 +174,7 @@ def test_depot_cost_comparison_without_ist_fee_has_no_difference():
     out = depot_cost_comparison([dict(_ist_depot(), fee=None)], _cost_disclosure())
     assert out["equivalent"] is False and out["difference_rappen"] is None
     assert out["ist"]["annual_cost_rappen"] is None
-    assert out["label"].startswith("Vergleich nicht gleichwertig: heutiges Depot vor Gebühren.")
+    assert out["label"].startswith("Vergleich nicht gleichwertig: heutiges Depot vor Gebühren, Ares-Strategie nach Gebühren.")
 
 
 def test_depot_cost_comparison_blends_accounts_at_zero():
@@ -301,4 +301,4 @@ def test_depot_check_pdf_shows_the_same_numbers_to_the_rappen():
     assert "1.10 % p.a. zzgl. MWST 8.1 % = 1.19 % p.a." in text
     # Ohne Gebuehr des heutigen Anbieters: keine Differenz, «nicht gleichwertig».
     assert "Differenz heute" not in flat["without"]
-    assert "Vergleich nicht gleichwertig: heutiges Depot vor Gebühren." in flat["without"]
+    assert "Vergleich nicht gleichwertig: heutiges Depot vor Gebühren, Ares-Strategie nach Gebühren." in flat["without"]

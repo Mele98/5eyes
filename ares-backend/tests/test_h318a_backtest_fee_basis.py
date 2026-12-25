@@ -232,8 +232,58 @@ def _legend(data):
 
 
 def test_f7_wealth_chart_legend_names_the_cost_basis_of_each_series():
-    texts = _legend(_pdf_data())
-    assert "SOLL-Strategie (nach Gebühren gemäss Vereinbarung)" in texts
+    texts = _legend(_pdf_data(soll_drawdown_path_bps=({"year": 2020, "drawdown_bps": 0}, {"year": 2021, "drawdown_bps": -500}),
+                              benchmark_drawdown_path_bps=({"year": 2020, "drawdown_bps": 0}, {"year": 2021, "drawdown_bps": -400})))
+    assert texts.count("SOLL-Strategie (nach Gebühren gemäss Vereinbarung)") == 2  # Vermoegen + Drawdown
+    assert texts.count("Benchmark (nach Fondskosten, ohne Vermögensverwaltungsgebühr)") == 2
     assert "Benchmark (nach Fondskosten, ohne Vermögensverwaltungsgebühr)" in texts
     texts = _legend(_pdf_data(data_source_series=[["Aktien", None, ["CHF"]]]))
     assert "Benchmark (vor Gebühren)" in texts
+
+
+def test_benchmark_ter_sentence_appears_exactly_once(sf):  # noqa: F811
+    """Bild-Selbstpruefung H-318a: der TER-Satz des Benchmarks stand doppelt im
+    Kostenhinweis (einmal im Gleichwertigkeitssatz, einmal als Offenlegung)."""
+    mid = _seed(sf, ta_policy_fee=100, run_fee=95)
+    side = {"annual_bps": 40, "vat_status": "no_vat", "fee_origin": "assumed_user_input", "product_costs_bps": 20}
+    res = _run(sf, mid, benchmark_weights_bps=dict(W), benchmark_fee_bps=40, benchmark_side_fee=side)
+    costs = _costs(res)
+    assert costs.count("Produktkosten (TER) des Benchmarks") + costs.count("Produktkosten (TER) 0.20 %") == 1, costs
+    assert ".." not in costs
+
+
+def test_acceptance_same_weights_soll_net_vs_benchmark_gross_is_named_not_equivalent(sf):  # noqa: F811
+    """Abnahmefall Koordinator (Probelauf 3d): SOLL-Gewichte = Benchmark-Gewichte,
+    SOLL netto gegen Benchmark brutto -- der ganze Unterschied ist die Gebuehr.
+    Kennzahlenkopf, Legende, Brutto/Netto-Tabelle und Satz «nicht gleichwertig»
+    muessen das benennen; bei erfasster Benchmark-Gebuehr beide netto."""
+    from routers.pdf_reports import _build_backtest_data
+    from services.pdf.documents.backtest import _apply_fee_basis
+
+    mid = _seed(sf, ta_policy_fee=100)
+    res = _run(sf, mid, benchmark_weights_bps=dict(W))
+    eq = res["comparison_equivalence"]
+    assert not eq["equivalent"]
+    assert eq["label"] == ("Vergleich nicht gleichwertig: Ares-Strategie nach Gebühren, Benchmark vor Gebühren. "
+                           "Die Differenz ist kein Ergebnis nach Gebühren beider Seiten.")
+    assert res["series_cost_basis"] == {"soll": "nach Gebühren gemäss Vereinbarung", "benchmark": "vor Gebühren"}
+    with sf() as s:
+        data = _build_backtest_data(s.get(Mandate, mid), s, start_year=None, end_year=None,
+                                    benchmark_weights_bps=dict(W))
+    shown = _apply_fee_basis(data)
+    # gleiche Gewichte: brutto identisch, netto = Orakel mit 129.72 bp
+    assert shown.soll_gross_metrics["end_value_rappen"] == shown.benchmark_metrics["end_value_rappen"]
+    assert shown.soll_metrics["end_value_rappen"] == 11_135_797
+    blob = _blob(data)
+    assert eq["label"] in blob
+    assert "1.20 % zzgl. MWST 8.1 % = 1.30 %" in blob
+    legend = _legend(data)
+    assert "SOLL-Strategie (nach Gebühren gemäss Vereinbarung)" in legend and "Benchmark (vor Gebühren)" in legend
+
+    side = {"annual_bps": 120, "vat_status": "plus_vat", "vat_rate_bps": 810, "fee_origin": "assumed_user_input"}
+    both = _run(sf, mid, benchmark_weights_bps=dict(W), benchmark_fee_bps=120, benchmark_side_fee=side)
+    assert both["comparison_equivalence"]["equivalent"]
+    assert both["comparison_equivalence"]["label"].startswith("Beide Seiten nach Vermögensverwaltungsgebühr: ")
+    assert both["series_cost_basis"]["benchmark"] == "nach angenommener Gebühr"
+    assert (both["soll"]["rebalanced"]["metrics"]["end_value_rappen"]
+            == both["benchmark"]["rebalanced"]["metrics"]["end_value_rappen"])

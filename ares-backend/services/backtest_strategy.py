@@ -42,6 +42,7 @@ from datetime import date as Date, timedelta
 from core.customer_terms import (  # C305-01: Herkunft getrennt vom Abzug
     FEE_ORIGIN_AGREED_MANDATE,
     fund_cost_basis,
+    series_cost_basis,
     FEE_ORIGIN_ASSUMED,
     FEE_ORIGIN_FIRM_POLICY,
     FEE_VAT_INCLUDED,
@@ -2174,6 +2175,7 @@ def run_strategy_backtest(
     result["return_basis_series"] = return_basis_series_for_result(result)
     # H-306 (CIO-Punkt): Herkunft je Reihe (Proxy, Ursprungswaehrung, Umrechnung).
     result["data_source_series"] = data_source_series_for_result(result)
+    result["series_cost_basis"] = series_cost_basis(result)  # H-318a F-7: Legende/Spaltenkopf App
     # H-292 BT-07 (D5): Pflichthinweise (simuliert, Kosten, Waehrung,
     # Aufloesung, Basis des maximalen Verlusts) -- gleicher Text wie im PDF.
     result["required_notices"] = required_notices_for_result(

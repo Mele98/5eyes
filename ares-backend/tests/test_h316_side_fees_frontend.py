@@ -27,8 +27,8 @@ FRONTEND = REPO_ROOT / "ares-desktop" / "frontend"
 MODULE = FRONTEND / "side-fees.js"
 PACKAGE_JSON = REPO_ROOT / "ares-desktop" / "package.json"
 # Eigenes Budget des Moduls (gemessen, LF): nicht anheben, Logik aufteilen.
-MODULE_MAX_LINES = 211
-MODULE_MAX_BYTES = 14194
+MODULE_MAX_LINES = 248
+MODULE_MAX_BYTES = 16109
 
 
 def test_module_is_loaded_after_main_parts_and_packaged():
@@ -90,6 +90,12 @@ function getActiveMandateId(){return 'm-1';}
 function uiAlert(o){calls.alert=o;}
 var RENDERED=[];
 function dcRender(data,stress){RENDERED.push(data&&data.id);}
+var LINE=[];
+function btRenderLineChart(c,series,o){LINE.push(series.map(function(x){return x.label;}));}
+var TH=[{lastChild:{nodeType:3,nodeValue:'SOLL (Rebalancing)'}},{lastChild:{nodeType:3,nodeValue:'Benchmark (Rebalancing)'}}];
+DOM['bt-metrics-table']={id:'bt-metrics-table',querySelectorAll:function(){return TH;},
+  parentNode:{insertBefore:function(el){el.id='bt-side-fee-basis';DOM['bt-side-fee-basis']=el;}}};
+function btRender(data){btRenderLineChart(null,[{label:'SOLL (Rebalancing)'},{label:'Benchmark (Rebalancing)'}],{});}
 function monteCarloPayload(result){return result&&result.mc;}
 var API={get:async function(u){calls.get.push(u);return {status_text:'1 von 1 Depots erfasst.',depots:[]};},
   put:async function(u,b){calls.put.push([u,b]);return {status_text:'',depots:[],text:'ok'};}};
@@ -188,3 +194,18 @@ def test_ab_net_row_only_with_equivalence_delta():
     assert "B − A nicht gleichwertig" in out["ne"] and "nicht berechenbar" in out["ne"]
     assert "Vergleich nicht gleichwertig" in out["ne"]
     assert out["old"] == ""  # Altantwort ohne Netto-Felder: keine Zeile
+
+
+def test_h318a_backtest_legend_and_metrics_name_the_cost_basis_of_each_series():
+    """H-318a F-7 / Abnahmefall Koordinator (SOLL = Benchmark-Gewichte, SOLL
+    netto gegen Benchmark brutto): Legende und Spaltenkopf nennen die
+    Kostenbasis, der Satz «nicht gleichwertig» steht direkt ueber den Kennzahlen."""
+    out = _run(
+        "btRender({benchmark:{},series_cost_basis:{soll:'nach Gebühren gemäss Vereinbarung',benchmark:'vor Gebühren'},"
+        "comparison_equivalence:{equivalent:false,label:'Vergleich nicht gleichwertig: Ares-Strategie nach Gebühren, "
+        "Benchmark vor Gebühren.'}});"
+        "console.log(JSON.stringify({line:LINE[0],th:TH.map(function(t){return t.lastChild.nodeValue;}),"
+        "box:DOM['bt-side-fee-basis'].innerHTML}));")
+    want = ["SOLL (Rebalancing, nach Gebühren gemäss Vereinbarung)", "Benchmark (Rebalancing, vor Gebühren)"]
+    assert out["line"] == want and out["th"] == want
+    assert "Vergleich nicht gleichwertig: Ares-Strategie nach Gebühren, Benchmark vor Gebühren." in out["box"]

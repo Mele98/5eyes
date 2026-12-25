@@ -204,6 +204,43 @@ if(typeof abRenderRiskMetrics==='function'){
     if(el&&SIDE_FEE_AB_DATA)el.innerHTML+=sideFeeAbNetHtml(SIDE_FEE_AB_DATA);
   };
 }
+// H-318a F-7: Legende und Kennzahlen nennen die Kostenbasis je Reihe
+// (series_cost_basis der API), dazu der Gleichwertigkeitssatz direkt darüber.
+var SIDE_FEE_BT_DATA=null;
+function sideFeeSeriesLabel(label){
+  var b=(SIDE_FEE_BT_DATA&&SIDE_FEE_BT_DATA.series_cost_basis)||null,t=String(label||''),m=/^(SOLL|Benchmark) \((.*)\)$/.exec(t);
+  if(!b||!m)return t;
+  var basis=m[1]==='SOLL'?b.soll:b.benchmark;
+  return basis?m[1]+' ('+m[2]+', '+basis+')':t;
+}
+function sideFeeBtBasisHtml(data){
+  var b=(data&&data.series_cost_basis)||null,eq=(data&&data.comparison_equivalence)||{};
+  if(!b)return '';
+  var line='SOLL '+b.soll+(data.benchmark?' · Benchmark '+b.benchmark:'');
+  var lab=data.benchmark&&eq.label?'<div style="font-weight:600;color:'+(eq.equivalent?'var(--n6)':'var(--warn)')+'">'+sideFeeEsc(eq.label)+'</div>':'';
+  return '<div style="color:var(--n6)">'+sideFeeEsc(line)+'</div>'+lab;
+}
+if(typeof btRenderLineChart==='function'){
+  var _sideFeeBtLine=btRenderLineChart;
+  btRenderLineChart=function(container,series,opts){
+    var out=(series||[]).map(function(s){var c={};for(var k in s)c[k]=s[k];c.label=sideFeeSeriesLabel(s.label);return c;});
+    return _sideFeeBtLine(container,out,opts);
+  };
+}
+if(typeof btRender==='function'){
+  var _sideFeeBtRender=btRender;
+  btRender=function(data){
+    SIDE_FEE_BT_DATA=data||null;
+    _sideFeeBtRender(data);
+    var t=typeof document!=='undefined'&&document.getElementById('bt-metrics-table');
+    if(!t||!t.parentNode)return;
+    var el=document.getElementById('bt-side-fee-basis');
+    if(!el){el=document.createElement('div');el.id='bt-side-fee-basis';el.style.margin='4px 0';t.parentNode.insertBefore(el,t);}
+    el.innerHTML=sideFeeBtBasisHtml(data);
+    var ths=t.querySelectorAll?t.querySelectorAll('th'):[];
+    for(var i=0;i<ths.length;i++){var n=ths[i].lastChild;if(n&&n.nodeType===3)n.nodeValue=sideFeeSeriesLabel(n.nodeValue);}
+  };
+}
 
 function sideFeeInit(){sideFeeRenderFanNote();sideFeeRenderBacktestFields();}
 if(typeof document!=='undefined'&&typeof document.addEventListener==='function'){

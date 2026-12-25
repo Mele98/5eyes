@@ -111,7 +111,7 @@ def test_equivalence_only_with_both_sides():
     bench = fa.side_fee("benchmark", origin=fa.FEE_ORIGIN_NONE)
     neq = fa.comparison_equivalence(_soll(), bench, convention=fa.CONVENTION_YEAR_END)
     assert not neq["equivalent"] and not neq["allow_net_claim"]
-    assert neq["label"] == ("Vergleich nicht gleichwertig: Benchmark vor Gebühren. "
+    assert neq["label"] == ("Vergleich nicht gleichwertig: Ares-Strategie nach Gebühren, Benchmark vor Gebühren. "
                             "Die Differenz ist kein Ergebnis nach Gebühren beider Seiten.")
     # symmetrisch
     assert fa.comparison_equivalence(bench, _soll(), convention=fa.CONVENTION_YEAR_END)["equivalent"] is False
@@ -338,7 +338,7 @@ def test_ab_net_return_oracle_per_own_policy():
     assert none["expected_return_net_bps"] is None
     comp = fa.policy_comparison(none, b)
     assert comp["expected_return_net_delta_bps"] is None
-    assert comp["fee_equivalence"]["label"].startswith("Vergleich nicht gleichwertig: Strategiemodell A vor Gebühren.")
+    assert comp["fee_equivalence"]["label"].startswith("Vergleich nicht gleichwertig: Strategiemodell A vor Gebühren, Strategiemodell B nach Gebühren.")
 
 
 def test_f7_fee_agreement_parity_with_the_run():

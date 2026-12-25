@@ -101,7 +101,7 @@ def test_backtest_costs_notice_names_equivalence(bench):
     costs = next(n["text"] for n in notices if n["key"] == "costs")
     assert equivalence["label"] in costs
     if bench == "index":
-        assert costs.count("Vergleich nicht gleichwertig: Benchmark vor Gebühren.") == 1
+        assert costs.count("Vergleich nicht gleichwertig: Ares-Strategie nach Gebühren, Benchmark vor Gebühren.") == 1
     else:
         assert "Beide Seiten nach Vermögensverwaltungsgebühr" in costs
         assert "Produktkosten (TER) des Benchmarks 0.20 % p.a. offengelegt, nicht abgezogen" in costs

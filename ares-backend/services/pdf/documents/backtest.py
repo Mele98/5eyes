@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import replace
 
 from reportlab.lib.units import mm
@@ -188,6 +189,8 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
             data.soll_drawdown_path_bps,
             data.benchmark_drawdown_path_bps if data.benchmark_drawdown_path_bps else None,
             height_mm=38.0,
+            primary_label=f"SOLL-Strategie ({cost_basis_short(data.strategy_fee_bps, data.fee_basis, data.fee_source)})",
+            benchmark_label=f"Benchmark ({benchmark_basis_short(data.benchmark_fee_bps, data.data_source_series)})",
         ))
     else:
         flowables.append(_fallback_text("Kein Drawdown-Pfad verfügbar."))
@@ -206,6 +209,7 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
             primary_label=f"SOLL-Strategie ({cost_basis_short(data.strategy_fee_bps, data.fee_basis, data.fee_source)})",
             benchmark_label=f"Benchmark ({benchmark_basis_short(data.benchmark_fee_bps, data.data_source_series)})",
         ))
+        flowables.extend(_comparison_basis_line(data, styles))
     else:
         flowables.append(_fallback_text("Keine Kennzahlen verfügbar."))
 
@@ -590,6 +594,21 @@ def _make_fee_comparison_block(data, styles, currency: str) -> list:
         styles["small_muted"],
     )
     return [paragraph, Spacer(1, 2 * mm), note]
+
+
+def _comparison_basis_line(data, styles) -> list:
+    """H-318a (Abnahmefall Koordinator): direkt unter den Kennzahlen, ob der
+    Vergleich gleichwertig ist -- bei SOLL netto gegen Benchmark brutto nie
+    eine Darstellung, die wie Minderleistung der Strategie wirkt."""
+    equivalence = getattr(data, "comparison_equivalence", None) or {}
+    label = equivalence.get("label") if isinstance(equivalence, Mapping) else None
+    if data.fee_basis != FEE_BASIS_AGREEMENT:  # D2: PDF zeigt dann beide Seiten brutto
+        return []
+    if not (label and (data.benchmark_metrics or data.benchmark_wealth_path_rappen)):
+        return []
+    color = "#334155" if equivalence.get("equivalent") else "#7f1d1d"
+    return [Spacer(1, 1.5 * mm), Paragraph(
+        f'<font name="{FONT_BOLD}" size="8.5" color="{color}">{_esc(str(label))}</font>', styles["body"])]
 
 
 def _investability_text(data) -> str:

@@ -14,9 +14,9 @@ from reportlab.platypus import Paragraph, Table, TableStyle
 from core.fee_agreement import benchmark_fee_notice_label, with_side_fee_notices  # H-316
 from core.customer_terms import (
     DRAWDOWN_LABEL_ANNUAL,
-    fee_origin,
+    benchmark_basis_short as _benchmark_basis_short,
     fund_cost_basis,
-    is_agreed_origin,
+    strategy_basis_short,
     required_notices,
     METRIC_NOT_MEASURABLE,
     METRIC_NOT_MEASURABLE_DEFAULT_REASON,
@@ -86,25 +86,15 @@ def unmeasurable_reasons(metric_sets, overall_reason: str | None = None) -> list
 
 
 def cost_basis_short(fee_bps, fee_basis, fee_source=None) -> str:
-    """H-306 AUD-BT-10: Kostenbasis im Spaltenkopf der Kennzahlen.
-
-    C305-01: nach der Herkunft, nicht nach dem Satz -- «gemäss Vereinbarung»
-    nur mit Vereinbarung (auch beim vereinbarten Nullsatz); eine freie Eingabe
-    heisst «nach angenommener Gebühr». Die Vergleichsseite ruft ohne
-    ``fee_basis`` auf und ist damit nie «gemäss Vereinbarung»."""
-    if is_agreed_origin(fee_origin(fee_basis, fee_source)):
-        return "nach Gebühren gemäss Vereinbarung"
-    if int(fee_bps or 0) <= 0:
-        return "vor Gebühren"
-    return "nach angenommener Gebühr"
+    """H-306 AUD-BT-10 / C305-01: Kostenbasis im Spaltenkopf (eine Quelle:
+    ``core.customer_terms.strategy_basis_short``; ohne ``fee_basis`` nie
+    «gemäss Vereinbarung»)."""
+    return strategy_basis_short(fee_bps, fee_basis, fee_source)
 
 
 def benchmark_basis_short(fee_bps, data_source_series=None) -> str:
-    """H-318a F-2/F-7: Kostenbasis des Vergleichsindex fuer Legende und
-    Spaltenkopf -- bei Indexfonds-Reihen «nach Fondskosten», nie «brutto»."""
-    if int(fee_bps or 0) <= 0 and fund_cost_basis(data_source_series) == "funds":
-        return "nach Fondskosten, ohne Vermögensverwaltungsgebühr"
-    return cost_basis_short(fee_bps, None)
+    """H-318a F-2/F-7 (``core.customer_terms.benchmark_basis_short``)."""
+    return _benchmark_basis_short(fee_bps, data_source_series)
 
 
 def fee_component_labels(components) -> list[tuple[str, str]]:

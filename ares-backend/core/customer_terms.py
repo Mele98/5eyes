@@ -526,6 +526,34 @@ def fund_cost_basis(series: list | tuple | None) -> str | None:
     return FUND_BASIS_MIXED if any(proxies) else FUND_BASIS_INDEX
 
 
+def strategy_basis_short(fee_bps, fee_basis, fee_source=None) -> str:
+    """Kostenbasis der SOLL-Reihe fuer Spaltenkopf und Legende (C305-01: nach
+    Herkunft, nicht nach Satz) -- PDF, App und API gleich."""
+    if is_agreed_origin(fee_origin(fee_basis, fee_source)):
+        return "nach Gebühren gemäss Vereinbarung"
+    return "nach angenommener Gebühr" if int(fee_bps or 0) > 0 else "vor Gebühren"
+
+
+def benchmark_basis_short(fee_bps, data_source_series=None) -> str:
+    """H-318a F-2/F-7: Kostenbasis des Vergleichsindex -- bei Indexfonds-Reihen
+    «nach Fondskosten», nie «brutto»."""
+    if int(fee_bps or 0) > 0:
+        return "nach angenommener Gebühr"
+    if fund_cost_basis(data_source_series) == FUND_BASIS_FUNDS:
+        return "nach Fondskosten, ohne Vermögensverwaltungsgebühr"
+    return "vor Gebühren"
+
+
+def series_cost_basis(result) -> dict[str, str]:
+    """H-318a F-7: ``{"soll", "benchmark"}`` Kurzlabels eines Backtest-Ergebnisses."""
+    context = result.get("benchmark_context") or {}
+    return {
+        "soll": strategy_basis_short(result.get("strategy_fee_bps"), result.get("fee_basis"), result.get("fee_source")),
+        "benchmark": benchmark_basis_short(context.get("benchmark_fee_bps", result.get("benchmark_fee_bps")),
+                                           result.get("data_source_series")),
+    }
+
+
 def product_cost_sentence(fund_basis: str | None) -> str:
     """Satz zu den Produktkosten passend zur Datenbasis (nie doppelt abziehen)."""
     if fund_basis == FUND_BASIS_FUNDS:

@@ -853,8 +853,9 @@ def side_fee_rate_text(fee: Mapping[str, Any]) -> str:
     return text
 
 
-def side_fee_text(fee: Mapping[str, Any]) -> str:
-    """Kundensatz einer Seite (ohne Seitennamen)."""
+def side_fee_text(fee: Mapping[str, Any], *, product_costs: bool = True) -> str:
+    """Kundensatz einer Seite (ohne Seitennamen). ``product_costs=False``: ohne
+    TER-Satz (der Kostenhinweis nennt ihn einmal, ``with_side_fee_notices``)."""
     if fee.get("text"):
         return str(fee["text"])
     side, origin = fee.get("side"), fee.get("origin")
@@ -873,7 +874,7 @@ def side_fee_text(fee: Mapping[str, Any]) -> str:
         text += " gemäss Vereinbarung"
     elif origin == FEE_ORIGIN_FIRM_POLICY:
         text += " gemäss Vereinbarung (Firmen-Policy, nicht mandatsspezifisch)"
-    if fee.get("product_costs_bps") is not None:
+    if product_costs and fee.get("product_costs_bps") is not None:
         text += (f"; Produktkosten (TER) {_pct(fee['product_costs_bps'])} p.a. offengelegt, nicht "
                  "abgezogen (beide Reihen sind Indexreihen vor Produktkosten)")
     return text
@@ -891,12 +892,21 @@ def comparison_equivalence(left: Mapping[str, Any], right: Mapping[str, Any], *,
     equivalent = not missing and not vat_open and not asymmetric
     if equivalent:
         label = (EQUIVALENT_PREFIX + ", ".join(
-            f"{SIDE_LABELS.get(str(s.get('side')), str(s.get('side')))} {side_fee_text(s)}" for s in sides)
+            f"{SIDE_LABELS.get(str(s.get('side')), str(s.get('side')))} {side_fee_text(s, product_costs=False)}"
+            for s in sides).rstrip(".")
             + ". " + CONVENTION_TEXTS[convention])
     else:
         parts = []
-        if missing:
+        if missing and len(missing) == len(sides):
             parts.append(" und ".join(SIDE_LABELS.get(s, s) for s in missing) + " vor Gebühren")
+        elif missing:
+            # H-318a (Abnahmefall Koordinator): beide Seiten benennen -- «Ares-
+            # Strategie nach Gebühren, Benchmark vor Gebühren» --, damit die
+            # Differenz nie wie Minderleistung der Strategie wirkt.
+            parts.append(", ".join(
+                SIDE_LABELS.get(str(s.get("side")), str(s.get("side")))
+                + (" vor Gebühren" if str(s.get("side")) in missing else " nach Gebühren")
+                for s in sides if str(s.get("side")) not in vat_open))
         if vat_open:
             parts.append(" und ".join(SIDE_LABELS.get(s, s) for s in vat_open)
                          + " ohne bestimmte MWST (Satz nicht erfasst)")
