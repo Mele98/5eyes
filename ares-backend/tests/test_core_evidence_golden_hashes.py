@@ -183,7 +183,8 @@ GOLDEN: dict[str, str] = {
     "pension_transfer_ledger_snapshot.body": "e6e5e414ea0243c88e33366a1f775e1916f4d99926ce414b4307ba873d1aa1f5",
     "portfolio_reconciliation.body": "a6d3ee3dae74f5b72eb59b2e45963e935f9ca0ca46f28eb88b5da6e44ffd9389",
     "reserve_funding_ledger.contract": "eaa960cee319faa20fc63dde34eac85f82529cb5258067dd0bf0623ac0d8083f",
-    "backtest_stress.catalog": "6a521179337d31f068726fa1054173e6df74c4b5d291505fc5b36e52e2cb12c0",
+    # H-317: bewusst neu (belegte Katalogwerte, proxy/source je Zelle); vorher 6a521179... (#1158)
+    "backtest_stress.catalog": "30a38a9b15747abc8a3ce36b5d05baa3bc2a60fe2428c3456cad44db61415ed6",
     "cma_policy.content": "09869fff657d75d6c01b06ef5b914caf41ce140c261a207d8a0763c329d53525",
     "portfolio_handoff.business_key": "fe62fac39cb08ae8392256f65d7b0618dc55d343a507991526a7b6b0487c46b5",
     "portfolio_handoff.trade_snapshot": "416286c55bd359dd5c9749e52d160be1745a52927333ad0cdce493eaa0422275",

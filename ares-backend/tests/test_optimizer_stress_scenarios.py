@@ -52,17 +52,17 @@ def test_each_scenario_has_correct_shape():
 
 
 def test_2008_factors_equal_catalog_returns():
-    """2008: Aktien -42 % (Faktor 0.58), 2009 +30 % (1.30) wie im Katalog."""
+    """2008: Aktien -40.71 % (Faktor 0.5929), 2009 +29.99 % (1.2999) wie im Katalog (H-317 belegt)."""
     eq_idx = BUCKET_ORDER.index("equities")
     sc = STRESS_SCENARIOS["global_financial_crisis_2008"]
-    assert sc[0, eq_idx] == pytest.approx(0.58)
-    assert sc[1, eq_idx] == pytest.approx(1.30)
+    assert sc[0, eq_idx] == pytest.approx(0.5929)
+    assert sc[1, eq_idx] == pytest.approx(1.2999)
 
 
 def test_2022_bonds_lose_value():
-    """2022 Zinsschock: Obligationen -13 % (= 0.87)."""
+    """2022 Zinsschock: Obligationen -13.01 % (= 0.8699, H-317 belegt)."""
     bonds_idx = BUCKET_ORDER.index("bonds")
-    assert STRESS_SCENARIOS["bonds_crash_2022"][0, bonds_idx] == pytest.approx(0.87)
+    assert STRESS_SCENARIOS["bonds_crash_2022"][0, bonds_idx] == pytest.approx(0.8699)
 
 
 # ============================================================================
@@ -115,7 +115,7 @@ def test_100_pct_cash_has_no_drawdown_in_any_scenario():
 
 
 def test_100_pct_equity_has_severe_drawdown_in_2008():
-    """100% Aktien -> in der Finanzkrise 2008 massive Verluste (-42 %)."""
+    """100% Aktien -> in der Finanzkrise 2008 massive Verluste (-40.71 %, H-317 belegt)."""
     weights = np.array([1.0, 0, 0, 0, 0])  # all equities
     results = evaluate_stress_scenarios(
         weights=weights,
@@ -125,7 +125,7 @@ def test_100_pct_equity_has_severe_drawdown_in_2008():
         horizon_years=5,
     )
     gd = results["global_financial_crisis_2008"]
-    assert gd.max_drawdown_bps == 4200, gd.max_drawdown_bps
+    assert gd.max_drawdown_bps == 4071, gd.max_drawdown_bps
 
 
 def test_evaluate_returns_stress_result_per_scenario():
@@ -171,10 +171,10 @@ def test_2008_v_shape_recovery_partial_makeback():
         horizon_years=3,
     )
     crisis = results["global_financial_crisis_2008"]
-    # End-Wealth = 1M * 0.58 * 1.30 = 754'000 (Jahr 3: Padding 1.0)
-    assert crisis.end_wealth_rappen == 754_000_00
-    # Min Wealth = 1M * 0.58 = 580'000 (nach Y1)
-    assert crisis.min_year_wealth_rappen == 580_000_00
+    # End-Wealth = 1M * 0.5929 * 1.2999 = 770'710.71 (Jahr 3: Padding 1.0; H-317 belegt)
+    assert crisis.end_wealth_rappen == 770_710_71
+    # Min Wealth = 1M * 0.5929 = 592'900 (nach Y1)
+    assert crisis.min_year_wealth_rappen == 592_900_00
 
 
 # ============================================================================

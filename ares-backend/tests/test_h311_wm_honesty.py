@@ -216,12 +216,13 @@ def test_wm03_stress_periods_name_calendar_years_numbers_unchanged():
         assert "Monate" not in out["period"]
     # Covid (bis zum Tiefpunkt) und 1973/74 (Kalenderjahre) unveraendert.
     assert _compute_scenario_path(by_id["covid_2020"], weights, _Fx())["period"] == by_id["covid_2020"]["period"]
-    # Zahlen: GFC 2008 = 0.6*-42% + 0.3*10% + 0.1*2% = -22.0 %
+    # Zahlen (H-317, belegte Werte): GFC 2008 = 0.6*-40.71% + 0.3*5.24% + 0.1*1.58% = -22.70 %
     gfc = _compute_scenario_path(by_id["global_financial_crisis_2008"], weights, _Fx())
-    assert gfc["annual_breakdown"][0]["return_bps"] == -2200
-    # Katalog (und sein Hash) unberuehrt -- siehe auch test_core_evidence_golden_hashes.
+    assert gfc["annual_breakdown"][0]["return_bps"] == -2270
+    # Hash -- siehe auch test_core_evidence_golden_hashes.
     # Integration 3d: Stand #1158 (Covid-Etikett), #1162 aendert ihn nicht; vorher ff21ca82...
-    assert stress_catalog_hash() == "6a521179337d31f068726fa1054173e6df74c4b5d291505fc5b36e52e2cb12c0"
+    # H-317: bewusst neu (belegte Werte, proxy/source je Zelle); vorher 6a521179... (#1158).
+    assert stress_catalog_hash() == "30a38a9b15747abc8a3ce36b5d05baa3bc2a60fe2428c3456cad44db61415ed6"
 
 
 def test_wm03_optimizer_stress_panel_uses_same_period():

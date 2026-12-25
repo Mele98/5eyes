@@ -22,13 +22,14 @@ from core.customer_terms import (  # STRESS_RECOVERY_LABEL: Re-Export (H-292 BT-
     STRESS_RECOVERY_DETAIL,
     STRESS_RETURN_CURRENCY_BASIS,
     stress_currency_note,
+    stress_source_note,
     STRESS_RECOVERY_LABEL,  # noqa: F401
     stress_recovery_status,
     stress_recovery_text,
 )
 from core.evidence import SCHEME_V1_ASCII, evidence_hash
 from core.stress_catalog import STRESS_CATALOG, STRESS_CATALOG_CURRENCY, fx_windows  # noqa: F401 (Re-Export)
-from core.stress_catalog import scenario_period  # H-311 WM-03
+from core.stress_catalog import STRESS_CATALOG_PROXY_NAMES, scenario_period  # H-311 WM-03, H-317
 from core.reason_codes import ReasonCode
 from core.fee_agreement import STRESS_FEE_SCOPE_NOTE  # R-00c: brutto, sichtbar
 from models.allocation import TargetAllocation
@@ -292,13 +293,18 @@ def stress_currency_context(reference_currency: str, unavailable: list[dict] = (
     Katalogwerte sind in die Referenzwaehrung umgerechnet (ungesichert);
     ``unavailable`` sind die mangels Kursen nicht ausgewiesenen Szenarien."""
     ccy = str(reference_currency or "CHF").upper()
+    # H-317: Datengrundlage (Proxy je Anlageklasse, Sekundaerquellen, Ableitungen,
+    # Erholungsdefinition) haengt am Waehrungshinweis, den jeder Stress-Kanal
+    # (App, PDF, A/B, Depotcheck, Beratungsbericht) bereits zeigt.
+    source_note = stress_source_note(_SCENARIOS, STRESS_CATALOG_PROXY_NAMES)
     return {
         "reference_currency": ccy,
         "scenario_return_currency": STRESS_RETURN_CURRENCY_BASIS,
         "currency_converted": True,
         "catalog_currency": dict(STRESS_CATALOG_CURRENCY),
+        "source_note": source_note,
         "currency_note": stress_currency_note(
-            ccy, STRESS_CATALOG_CURRENCY, [u["label"] for u in unavailable]),
+            ccy, STRESS_CATALOG_CURRENCY, [u["label"] for u in unavailable]) + " " + source_note,
     }
 
 

@@ -38,7 +38,7 @@ def test_no_loss_portfolio_has_no_recovery_months():
 def test_loss_portfolio_keeps_reference_event_recovery():
     eq = _scenario(EQUITY)
     assert eq["max_drawdown_bps"] > 0
-    assert eq["recovery_months"] == 56
+    assert eq["recovery_months"] == 49  # H-317: belegt (Kursindex, Tief 9.10.2002 bis 22.11.2006); vorher 56
     assert eq.get("recovery_basis") == STRESS_RECOVERY_BASIS
 
 
@@ -56,7 +56,7 @@ def test_depotcheck_stress_table_header_and_dash():
     texts = _texts(make_stress_table([_scenario(CASH), _scenario(EQUITY)]))
     blob = "\n".join(texts)
     assert STRESS_RECOVERY_LABEL in blob
-    assert "56 Mt." in blob  # Aktien-Portfolio: Marktwert des Referenzereignisses
+    assert "49 Mt." in blob  # Aktien-Portfolio: Marktwert des Referenzereignisses
     # Liquiditaets-Portfolio: «nicht anwendbar» (H-294), keine Katalogzahl
     cash_row = texts[5:10]
     assert any("nicht anwendbar" in t for t in cash_row[-1:]), cash_row
@@ -92,7 +92,7 @@ NOT_RECOVERED = "bis Stichtag nicht erholt"
 def test_h294_engine_names_status_event_resolution_and_source():
     cash, eq = _scenario(CASH), _scenario(EQUITY)
     assert (cash.get("recovery_status"), cash.get("recovery_text")) == ("not_applicable", NOT_APPLICABLE)
-    assert (eq.get("recovery_status"), eq.get("recovery_text")) == ("recovered", "56 Mt.")
+    assert (eq.get("recovery_status"), eq.get("recovery_text")) == ("recovered", "49 Mt.")  # H-317: belegter Wert
     ref = eq.get("recovery_reference") or {}
     assert ref.get("event") == eq["label"]
     assert ref.get("resolution") == "monthly" and ref.get("source") == "ares_stress_catalog"

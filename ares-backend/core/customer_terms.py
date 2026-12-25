@@ -335,6 +335,56 @@ def _join_de(items) -> str:
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " und " + items[-1]
 
 
+# H-317: Datengrundlage der Stress-Szenarien fuer jeden Kanal (App, PDF, A/B,
+# Depotcheck, Beratungsbericht, Optimierer-Panel). Proxy je Anlageklasse neutral
+# benannt, Sekundaerquellen offengelegt, Ableitungen und Ersatzwerte benannt,
+# Definition der Erholungsdauer. Aus dem Katalog erzeugt (eine Quelle).
+STRESS_ALTERNATIVE_GOLD_TEXT = "Alternative: Gold als Ersatzreihe"
+STRESS_SECONDARY_SOURCE_TEXT = "Sekundärquelle"
+STRESS_RECOVERY_DEFINITION = (
+    "Erholungsdauer: Monate vom Tiefpunkt bis zum Wiedererreichen des Vorkrisenhochs "
+    "der Aktienreihe (Total Return)"
+)
+STRESS_RECOVERY_PRICE_INDEX_NOTE = "Kursindex, ohne Dividenden – Dauer eher länger"
+
+
+def stress_source_note(catalog, proxy_names) -> str:
+    """Hinweis zur Datengrundlage der Stress-Szenarien (H-317)."""
+    names = dict(proxy_names or {})
+    proxies = []
+    for bucket, label in STRESS_BUCKET_LABELS.items():
+        if bucket == "alternatives":
+            proxies.append(STRESS_ALTERNATIVE_GOLD_TEXT)
+        elif names.get(bucket):
+            proxies.append(f"{label}: {names[bucket]}")
+    text = "Datengrundlage: Ersatzreihen je Anlageklasse (" + "; ".join(proxies) + ")."
+    scenarios = list(catalog or [])
+    secondary = []
+    for bucket, label in STRESS_BUCKET_LABELS.items():
+        hits = [sc["label"] for sc in scenarios if any(
+            ((e.get("sources") or {}).get(bucket) or {}).get("source_quality") == "secondary"
+            for e in sc.get("annual_returns_bps", []))]
+        if hits:
+            where = "alle Szenarien" if len(hits) == len(scenarios) else _join_de(hits)
+            secondary.append(f"{label} ({where})")
+    if secondary:
+        text += f" {STRESS_SECONDARY_SOURCE_TEXT}: {'; '.join(secondary)}."
+    for sc in scenarios:
+        notes = []
+        for e in sc.get("annual_returns_bps", []):
+            for bucket, label in STRESS_BUCKET_LABELS.items():
+                note = ((e.get("sources") or {}).get(bucket) or {}).get("note")
+                if note and note not in notes:
+                    notes.append(note)
+        if notes:
+            text += f" {sc['label']}: {'; '.join(notes)}."
+    price = [sc["label"] for sc in scenarios if sc.get("recovery_basis") == "price"]
+    text += f" {STRESS_RECOVERY_DEFINITION}"
+    if price:
+        text += f"; {_join_de(price)}: {STRESS_RECOVERY_PRICE_INDEX_NOTE}"
+    return text + "."
+
+
 # Aeltere gebundene Stress-Inputs (vor der Umrechnung) tragen keinen Hinweis;
 # ihre Zahlen sind Lokalwerte und werden so benannt.
 STRESS_LEGACY_LOCAL_NOTE = (

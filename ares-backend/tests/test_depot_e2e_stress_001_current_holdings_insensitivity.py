@@ -231,8 +231,8 @@ def test_soll_replay_stays_target_based_and_ist_stress_follows_holdings(session_
     assert ist_a["status"] == ist_b["status"] == "ok"
     assert ist_a["weights_bps"]["equities"] == 10000
     assert ist_b["weights_bps"]["liquidity"] == 10000
-    # GFC 2008: Aktien -42% (bestehender Szenariokatalog), Liquiditaet +2%.
-    assert _gfc(ist_a)["max_drawdown_bps"] == 4200
+    # GFC 2008: Aktien -40.71% (Szenariokatalog, H-317 belegt), Liquiditaet +1.58%.
+    assert _gfc(ist_a)["max_drawdown_bps"] == 4071
     assert _gfc(ist_b)["max_drawdown_bps"] == 0
     assert _gfc(ist_a)["cumulative_return_bps"] != _gfc(ist_b)["cumulative_return_bps"]
     # Gleiche Szenarien wie der SOLL-Replay.

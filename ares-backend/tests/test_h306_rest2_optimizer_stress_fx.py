@@ -24,8 +24,10 @@ import pytest
 from tests.test_h292_bt01_backtest_fx import _fx, sf  # noqa: F401
 
 # Katalog «Globale Finanzkrise 2008» (2008, 2009), ausgeschrieben.
-EQ_2008 = (-0.42, 0.30)
-LIQ_2008 = (0.02, 0.005)
+# H-317: belegte Werte (Aktien Welt netto -40.71 % / +29.99 %, Geldmarkt
+# Schweiz aufgezinst +1.58 % / +0.02 %; vorher -42 % / +30 %, +2 % / +0.5 %).
+EQ_2008 = (-0.4071, 0.2999)
+LIQ_2008 = (0.0158, 0.0002)
 # USD/CHF bzw. EUR/CHF an den Phasengrenzen (x10000).
 USD = {"2007-12-31": 11300, "2008-12-31": 10600, "2009-12-31": 10300}
 EUR = {"2007-12-31": 16500, "2008-12-31": 14900, "2009-12-31": 14800}
@@ -72,16 +74,16 @@ def test_chf_reference_converts_usd_factors_with_year_end_rates(sf):  # noqa: F8
         oracle = (1 + EQ_2008[i]) * (USD[YEARS[i + 1]] / USD[YEARS[i]])
         assert path[i, 0] == pytest.approx(oracle, abs=1e-12)
         assert path[i, 4] == pytest.approx(1 + LIQ_2008[i], abs=1e-12)  # Liquiditaet CHF
-    # 100 % Aktien: 0.58 * 1.30 * (1.03 / 1.13) - 1 = -31.2743 %
-    oracle_cum = 0.58 * 1.30 * (1.03 / 1.13) - 1.0
+    # 100 % Aktien: 0.5929 * 1.2999 * (1.03 / 1.13) - 1 = -29.75 %
+    oracle_cum = 0.5929 * 1.2999 * (1.03 / 1.13) - 1.0
     res = _eval(st)[GFC]
-    assert res["cumulative_return_bps"] == round(oracle_cum * 10000) == -3127
-    # Tiefpunkt nach 2008: 0.58 * 1.06/1.13 -> 45.59 %
-    assert res["max_drawdown_bps"] == round((1 - 0.58 * 1.06 / 1.13) * 10000)
+    assert res["cumulative_return_bps"] == round(oracle_cum * 10000) == -2975
+    # Tiefpunkt nach 2008: 0.5929 * 1.06/1.13 -> 44.38 %
+    assert res["max_drawdown_bps"] == round((1 - 0.5929 * 1.06 / 1.13) * 10000)
     assert res["available"] is True and res["currency_converted"] is True
     assert res["reference_currency"] == "CHF" and res["label"] == "Globale Finanzkrise 2008"
-    # Lokalwert waere 0.58 * 1.30 - 1 = -24.6 % -- darf nicht erscheinen.
-    assert res["cumulative_return_bps"] != -2460
+    # Lokalwert waere 0.5929 * 1.2999 - 1 = -22.93 % -- darf nicht erscheinen.
+    assert res["cumulative_return_bps"] != -2293
 
 
 def test_eur_reference_converts_usd_and_chf_buckets(sf):  # noqa: F811
@@ -97,7 +99,7 @@ def test_eur_reference_converts_usd_and_chf_buckets(sf):  # noqa: F811
         assert path[i, 0] == pytest.approx((1 + EQ_2008[i]) * usd_eur, abs=1e-12)
         assert path[i, 4] == pytest.approx((1 + LIQ_2008[i]) * chf_eur, abs=1e-12)
     res = _eval(st, np.array([0.0, 0.0, 0.0, 0.0, 1.0]))[GFC]
-    oracle = 1.02 * 1.005 * (16500 / 14800) - 1.0
+    oracle = 1.0158 * 1.0002 * (16500 / 14800) - 1.0
     assert res["cumulative_return_bps"] == round(oracle * 10000)
     assert res["reference_currency"] == "EUR"
 
@@ -191,10 +193,13 @@ def test_optimizer_paths_are_the_replay_catalog():
     assert _SCENARIOS is STRESS_CATALOG
     # Katalog-Hash (Golden in test_core_evidence_golden_hashes). H-310a: neu, weil
     # die Covid-Etiketten jetzt die Kursfenster nennen (nur Text, keine Zahl).
-    assert stress_catalog_hash() == "6a521179337d31f068726fa1054173e6df74c4b5d291505fc5b36e52e2cb12c0"
-    # 2008 ausgeschrieben: Aktien -42 %, Obligationen +10 %, Immobilien -37 %, Alternative -23 %.
+    # H-317: bewusst neu (belegte Werte der Backtest-Proxies, proxy/source je Zelle);
+    # vorher 6a521179... (#1158).
+    assert stress_catalog_hash() == "30a38a9b15747abc8a3ce36b5d05baa3bc2a60fe2428c3456cad44db61415ed6"
+    # 2008 ausgeschrieben (H-317): Aktien -40.71 %, Obligationen +5.24 %, Immobilien -37.73 %,
+    # Alternative (Gold) +4.32 %, Geldmarkt Schweiz +1.58 %.
     gfc = STRESS_SCENARIOS[GFC]
-    assert gfc[0].tolist() == pytest.approx([0.58, 1.10, 0.63, 0.77, 1.02])
+    assert gfc[0].tolist() == pytest.approx([0.5929, 1.0524, 0.6227, 1.0432, 1.0158])
     assert set(STRESS_SCENARIOS) == {sc["id"] for sc in STRESS_CATALOG}
 
 
@@ -253,7 +258,8 @@ def test_engine_generate_persists_reference_currency_stress(monkeypatch, tmp_pat
             assert stress["covid_2020"]["available"] is False
             w = result["target_allocation"]
             weights = [getattr(w, f"target_{b}_bps") / 10000 for b in BUCKETS]
-            cat = {0: (-0.42, 0.10, -0.37, -0.23, 0.02), 1: (0.30, 0.07, 0.35, 0.16, 0.005)}
+            # H-317: belegte Katalogwerte 2008/2009 (vorher -42/10/-37/-23/2 und 30/7/35/16/0.5 %).
+            cat = {0: (-0.4071, 0.0524, -0.3773, 0.0432, 0.0158), 1: (0.2999, 0.0593, 0.2799, 0.2504, 0.0002)}
             idx = 1.0
             for i in range(2):
                 fx = USD[YEARS[i + 1]] / USD[YEARS[i]]

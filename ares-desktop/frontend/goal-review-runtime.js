@@ -1090,8 +1090,7 @@ function renderStressTable(stressEvals){
   tbody.innerHTML='';
   var keys=stressEvals&&typeof stressEvals==='object'?Object.keys(stressEvals):[];
   block.style.display=keys.length?'':'none';
-  // STRESS-SEMANTICS-001 / H-306 rest2: flussfreie Portfolio-Kennzahlen, Effekt vs. Verlauf ohne Krise,
-  // nur in der Referenzwaehrung (ungesichert umgerechnet); sonst Grund statt Zahl.
+  // STRESS-SEMANTICS-001/H-306: flussfrei, nur Referenzwaehrung (ungesichert); sonst Grund statt Zahl.
   function stressNum(v){
     if(v===null||v===undefined||v===''){return null;}
     var n=Number(v);
@@ -1121,6 +1120,7 @@ function renderStressTable(stressEvals){
   });
   var head=document.querySelector('#opt-stress-table thead .ccy');
   if(head&&ccy){head.textContent=ccy+', ungesichert umgerechnet';}
+  aresStressSourceNote(stressEvals);  // H-317 (goal-analysis-integrity.js)
 }
 function renderSensitivitySlidersForResult(result){
   var wrap=document.getElementById('opt-sensitivity-list');
