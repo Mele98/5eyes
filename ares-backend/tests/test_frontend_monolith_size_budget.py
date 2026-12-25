@@ -450,6 +450,10 @@ Veraltet-Grund (Sterbetafel), Kommentar entfernt; ares-main-12.js gemessen
 gesenkt auf 16220/893689.
 Merge #1163 (H-310 bfs) in 3d: gemessen Monolith 3672/337985, ares-main-12.js
 16188/891852 (unter beiden Seiten).
+H-318a (Backtest: Zeitraum mit Kurstagen, Begriffe «Jährliche Rückführung auf die
+Strategie» / «Kaufen und Halten (ohne Rückführung)», Nachkommastellen wie PDF):
+Helfer in backtest-view.js, Aufrufe kuerzer, Dark-Mode-Kommentar gekuerzt; gemessen
+gesenkt: Monolith 3672/337961, ares-main-12.js 16188/891698.
 """
 from __future__ import annotations
 
@@ -460,7 +464,7 @@ MONOLITH = REPO_ROOT / "ares-desktop" / "frontend" / "ares.html"
 
 MONOLITH_MAX_LINES = 3672
 TOLERANCE_LINES = 0
-MONOLITH_MAX_BYTES = 337985
+MONOLITH_MAX_BYTES = 337961
 TOLERANCE_BYTES = 0
 
 # Ausgelagerte Teile: Dateiname -> (max. Zeilen, max. Bytes LF-normalisiert).
@@ -478,7 +482,7 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-09.js": (4874, 285324),  # K-24: Anteilstext nach ist-projection-basis.js; H-287: Snapshot signiert; R-00d: Kopfkachel nach goal-analysis-integrity.js (gesenkt)
     "ares-main-10.js": (195, 10081),
     "ares-main-11.js": (29, 1531),
-    "ares-main-12.js": (16188, 891852),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
+    "ares-main-12.js": (16188, 891698),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
     "aa-chart.js": (349, 22541),

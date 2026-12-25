@@ -4029,7 +4029,7 @@ function btRender(data){
       if(bmCtx.start_year && (bmCtx.start_year !== data.start_year || bmCtx.end_year !== data.end_year)) bmNote += ' (' + bmCtx.start_year + '–' + bmCtx.end_year + ')';
     }
     meta.innerHTML = btStartMeta(data) // H-306 AUD-BT-08 (backtest-view.js)
-      + ' · Zeitraum: <b>' + data.start_year + '–' + data.end_year + '</b>'
+      + ' · Zeitraum: <b>' + escapeHtml(btPeriod(data)) + '</b>'
       + ' · SOLL (Aktien/Obl/Imm/Alt/Liq): <b>' + weightSummary + '</b>'
       + bmNote
       + feeNote;
@@ -4048,28 +4048,28 @@ function btRender(data){
   var ddSeries = [];
 
   if(btHasSoll && showRebal){
-    wealthSeries.push({label:'SOLL (Rebalancing)', color:sollColor(), dash:false,
+    wealthSeries.push({label:btVL('SOLL',0), color:sollColor(), dash:false,
       data: data.soll.rebalanced.wealth_path_rappen.map(function(p){ return [p[0], p[1]]; })});
-    ddSeries.push({label:'SOLL (Rebalancing)', color:sollColor(), dash:false,
+    ddSeries.push({label:btVL('SOLL',0), color:sollColor(), dash:false,
       data: data.soll.rebalanced.drawdown_path_bps.map(function(p){ return [p.year, p.drawdown_bps]; })});
   }
   if(btHasSoll && showNoRebal){
-    wealthSeries.push({label:'SOLL (Kaufen und Halten)', color:sollColor(), dash:true,
+    wealthSeries.push({label:btVL('SOLL',1), color:sollColor(), dash:true,
       data: data.soll.no_rebalance.wealth_path_rappen.map(function(p){ return [p[0], p[1]]; })});
-    ddSeries.push({label:'SOLL (Kaufen und Halten)', color:sollColor(), dash:true,
+    ddSeries.push({label:btVL('SOLL',1), color:sollColor(), dash:true,
       data: data.soll.no_rebalance.drawdown_path_bps.map(function(p){ return [p.year, p.drawdown_bps]; })});
   }
   if(data.benchmark){
     if(showRebal){
-      wealthSeries.push({label:'Benchmark (Rebalancing)', color:btBenchmarkColor(), dash:false,
+      wealthSeries.push({label:btVL('Benchmark',0), color:btBenchmarkColor(), dash:false,
         data: data.benchmark.rebalanced.wealth_path_rappen.map(function(p){ return [p[0], p[1]]; })});
-      ddSeries.push({label:'Benchmark (Rebalancing)', color:btBenchmarkColor(), dash:false,
+      ddSeries.push({label:btVL('Benchmark',0), color:btBenchmarkColor(), dash:false,
         data: data.benchmark.rebalanced.drawdown_path_bps.map(function(p){ return [p.year, p.drawdown_bps]; })});
     }
     if(showNoRebal){
-      wealthSeries.push({label:'Benchmark (Kaufen und Halten)', color:btBenchmarkColor(), dash:true,
+      wealthSeries.push({label:btVL('Benchmark',1), color:btBenchmarkColor(), dash:true,
         data: data.benchmark.no_rebalance.wealth_path_rappen.map(function(p){ return [p[0], p[1]]; })});
-      ddSeries.push({label:'Benchmark (Kaufen und Halten)', color:btBenchmarkColor(), dash:true,
+      ddSeries.push({label:btVL('Benchmark',1), color:btBenchmarkColor(), dash:true,
         data: data.benchmark.no_rebalance.drawdown_path_bps.map(function(p){ return [p.year, p.drawdown_bps]; })});
     }
   }
@@ -4094,21 +4094,21 @@ function btRender(data){
 
 function btRenderMetricsTable(data, showRebal, showNoRebal){
   var cols = [];
-  if(data.soll && showRebal) cols.push({key:'soll_rebal', label:'SOLL (Rebalancing)', color:sollColor(), metrics: data.soll.rebalanced.metrics});
-  if(data.soll && showNoRebal) cols.push({key:'soll_norebal', label:'SOLL (Kaufen und Halten)', color:sollColor(), dash:true, metrics: data.soll.no_rebalance.metrics});
+  if(data.soll && showRebal) cols.push({key:'soll_rebal', label:btVL('SOLL',0), color:sollColor(), metrics: data.soll.rebalanced.metrics});
+  if(data.soll && showNoRebal) cols.push({key:'soll_norebal', label:btVL('SOLL',1), color:sollColor(), dash:true, metrics: data.soll.no_rebalance.metrics});
   if(data.benchmark){
-    if(showRebal) cols.push({key:'bm_rebal', label:'Benchmark (Rebalancing)', color:btBenchmarkColor(), metrics: data.benchmark.rebalanced.metrics});
-    if(showNoRebal) cols.push({key:'bm_norebal', label:'Benchmark (Kaufen und Halten)', color:btBenchmarkColor(), dash:true, metrics: data.benchmark.no_rebalance.metrics});
+    if(showRebal) cols.push({key:'bm_rebal', label:btVL('Benchmark',0), color:btBenchmarkColor(), metrics: data.benchmark.rebalanced.metrics});
+    if(showNoRebal) cols.push({key:'bm_norebal', label:btVL('Benchmark',1), color:btBenchmarkColor(), dash:true, metrics: data.benchmark.no_rebalance.metrics});
   }
   var rows = [
-    {k:'total_return_bps', label:'Gesamtrendite', fn: function(m){ return btSignedPctBps(m.total_return_bps); }, hi:'pos_neg'},
-    {k:'cagr_bps', label:'CAGR (annualisiert)', fn: function(m){ return btSignedPctBps(m.cagr_bps, 1); }, hi:'pos_neg'},
-    {k:'vol_bps', label:'Volatilität (annualisiert)', fn: function(m){ return btFormatPctBps(m.vol_bps, 1); }},
+    {k:'total_return_bps', label:'Gesamtrendite', fn: function(m){ return btSP(m,'total_return_bps'); }, hi:'pos_neg'},
+    {k:'cagr_bps', label:'CAGR (annualisiert)', fn: function(m){ return btSP(m,'cagr_bps'); }, hi:'pos_neg'},
+    {k:'vol_bps', label:'Volatilität (annualisiert)', fn: function(m){ return btUP(m,'vol_bps'); }},
     {k:'sharpe_x100', label:aaSharpeLabel(data), fn: function(m){ return fmtSharpe(m.sharpe_x100/100); }},
-    {k:'max_drawdown_bps', label:data.drawdown_label||'Jahresend-Drawdown', fn: function(m){ return fmtPct(-Math.abs(Number(m.max_drawdown_bps||0)), 1); }, neg:true},
-    {k:'best_year_bps', label:'Bestes Jahr', fn: function(m){ return btSignedPctBps(m.best_year_bps) + (m.best_year_label ? ' (' + m.best_year_label + ')' : ''); }, hi:'pos'},
-    {k:'worst_year_bps', label:'Schlechtestes Jahr', fn: function(m){ return btSignedPctBps(m.worst_year_bps) + (m.worst_year_label ? ' (' + m.worst_year_label + ')' : ''); }, hi:'neg'},
-    {k:'win_rate_x100', label:'Anteil positiver Jahre', fn: function(m){ return btFormatPctBps(m.win_rate_x100, 0) + ' (' + m.positive_years + '/' + m.years_count + ')'; }},
+    {k:'max_drawdown_bps', label:data.drawdown_label||'Jahresend-Drawdown', fn: function(m){ return fmtPct(-Math.abs(Number(m.max_drawdown_bps||0)), btDec('max_drawdown_bps')); }, neg:true},
+    {k:'best_year_bps', label:'Bestes Jahr', fn: function(m){ return btSP(m,'best_year_bps') + (m.best_year_label ? ' (' + m.best_year_label + ')' : ''); }, hi:'pos'},
+    {k:'worst_year_bps', label:'Schlechtestes Jahr', fn: function(m){ return btSP(m,'worst_year_bps') + (m.worst_year_label ? ' (' + m.worst_year_label + ')' : ''); }, hi:'neg'},
+    {k:'win_rate_x100', label:'Anteil positiver Jahre', fn: function(m){ return btUP(m,'win_rate_x100') + ' (' + m.positive_years + '/' + m.years_count + ')'; }},
     {k:'start_value_rappen', label:'Startwert', fn: function(m){ return btFormatValue(m.start_value_rappen, data); }},
     {k:'end_value_rappen', label:'Endwert', fn: function(m){ return btFormatValue(m.end_value_rappen, data); }, hi:'bold'},
   ];

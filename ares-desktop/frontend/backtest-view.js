@@ -82,3 +82,17 @@ function abSharpeReason(a, b){
   });
   return r.length ? '<div style="font-size:12px;color:var(--n5);margin-top:6px">' + escapeHtml(r.join(' ')) + '</div>' : '';
 }
+
+// H-318a F-3/F-5/F-8: Zeitraum (Tagesmodus mit Kurstagen, Text vom Server),
+// Begriffe der zwei Pfade und Nachkommastellen der Prozent-Kennzahlen wie im
+// PDF (Quelle core/customer_terms.py; Test test_h318a_backtest_presentation).
+function btPeriod(data){
+  return (data && data.period_label) || (data.start_year + '–' + data.end_year);
+}
+var BT_VARIANT_SHORT = ['jährliche Rückführung', 'Kaufen und Halten, ohne Rückführung'];
+function btVL(side, k){ return side + ' (' + BT_VARIANT_SHORT[k] + ')'; }
+var BT_PCT_DECIMALS = {total_return_bps: 1, cagr_bps: 2, vol_bps: 2, max_drawdown_bps: 1,
+  best_year_bps: 1, worst_year_bps: 1, win_rate_x100: 0};
+function btDec(k){ return BT_PCT_DECIMALS[k]; }
+function btSP(m, k){ return fmtSignedPct(Number(m[k] || 0), btDec(k)); }
+function btUP(m, k){ return fmtPct(Number(m[k] || 0), btDec(k)); }

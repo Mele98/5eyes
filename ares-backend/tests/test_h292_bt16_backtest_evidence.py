@@ -142,6 +142,14 @@ def test_fingerprint_ignores_rows_outside_window(sf):
     assert _run(sf, mid, start_year=2016, end_year=2019)["input_evidence_hash"] == base
 
 
+def _flat(flowables):
+    """H-318a F-6 (b): Rechtstext und Pruefnummer stehen in einem KeepTogether."""
+    out = []
+    for f in flowables:
+        out.extend(_flat(f._content) if hasattr(f, "_content") else [f])
+    return out
+
+
 def test_pdf_shows_input_fingerprint():
     import datetime as _dt
 
@@ -154,7 +162,7 @@ def test_pdf_shows_input_fingerprint():
                         soll_weights_bps={"equities": 10000}, start_year=2016, end_year=2020,
                         soll_wealth_path_rappen=[(2015, 100_00), (2020, 120_00)],
                         input_evidence_hash="ab" * 32)
-    texts = [str(getattr(f, "text", "")) for f in build_backtest_flowables(ctx, data)]
+    texts = [str(getattr(f, "text", "")) for f in _flat(build_backtest_flowables(ctx, data))]
     # KN3-B: im Kunden-PDF gekuerzt (8 Zeichen), nie die volle Hex-Folge.
     assert any("Prüfnummer der Eingangsdaten: " + "ab" * 4 + "<" in t for t in texts), texts
     assert not any("ab" * 32 in t for t in texts)
@@ -326,7 +334,7 @@ def test_h294_pdf_marks_recalculation():
                         soll_weights_bps={"equities": 10000}, start_year=2016, end_year=2020,
                         soll_wealth_path_rappen=[(2015, 100_00), (2020, 120_00)],
                         input_evidence_hash="ab" * 32, recalculation_note="Neuberechnung: X")
-    texts = [str(getattr(f, "text", "")) for f in build_backtest_flowables(ctx, data)]
+    texts = [str(getattr(f, "text", "")) for f in _flat(build_backtest_flowables(ctx, data))]
     assert any("Neuberechnung: X" in t for t in texts)
 
 

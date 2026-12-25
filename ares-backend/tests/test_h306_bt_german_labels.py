@@ -26,14 +26,15 @@ def test_app_backtest_labels_are_german():
         assert word not in block, word
     assert "label:'Gesamtrendite'" in block
     assert "label:'Anteil positiver Jahre'" in block
-    assert "'SOLL (Kaufen und Halten)'" in block and "'Benchmark (Rebalancing)'" in block
+    # H-318a F-5: Begriffe aus backtest-view.js (btVL, Quelle core.customer_terms).
+    assert "btVL('SOLL',1)" in block and "btVL('Benchmark',0)" in block
     assert "Wealth-Index" not in main
 
     from tests.monolith_source import read_monolith_bundle
 
     html = read_monolith_bundle()
-    assert "Mit j&auml;hrlichem Rebalancing</label>" in html
-    assert "> Kaufen und Halten</label>" in html
+    assert "> Jährliche Rückführung auf die Strategie</label>" in html
+    assert "> Kaufen und Halten (ohne Rückführung)</label>" in html
     assert "Ohne Rebal</label>" not in html
     assert "Wealth-Index" not in html
 

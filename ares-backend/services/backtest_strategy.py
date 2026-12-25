@@ -40,6 +40,10 @@ from sqlalchemy.orm import Session
 from datetime import date as Date, timedelta
 
 from core.customer_terms import (  # C305-01: Herkunft getrennt vom Abzug
+    BACKTEST_METRIC_PCT_DECIMALS,
+    VARIANT_LABELS,
+    backtest_period_label,
+    partial_years_notice,
     FEE_ORIGIN_AGREED_MANDATE,
     FEE_ORIGIN_ASSUMED,
     FEE_ORIGIN_FIRM_POLICY,
@@ -815,36 +819,61 @@ def compound_daily_path(
     }
 
 
-# H-294 C294-06: Toleranzen fuer «vollstaendig beobachtetes Kalenderjahr»
-# (wie BT-08: Beginn bis 10. Januar, Ende ab 20. Dezember; Feiertage am Rand).
-YEAR_START_MAX_FRAC = 10 / 365
+# H-294 C294-06: Toleranzen fuer «vollstaendig beobachtetes Kalenderjahr».
+# H-318a F-3: am RAND der Reihe keine Toleranz mehr nach innen. Ein Jahr ist
+# nur voll, wenn seine Basis spaetestens am 1. Januar liegt (Ankertag im
+# Vorjahr, z. B. 31.12.2014) -- Daten ab 09.01.2015 machen 2015 zum Teiljahr.
+# Das letzte Jahr der Reihe ist nur voll, wenn die letzte Beobachtung ab dem
+# 28. Dezember liegt (spaetester letzter Handelstag eines Jahres an der SIX:
+# 31.12. geschlossen, 24.-26.12. Feiertage, Wochenende); Daten bis 19.12.2024
+# machen 2024 zum Teiljahr. Zwischen zwei Jahren bleibt die Toleranz (die
+# Tagesachse hat dort hoechstens DAILY_MAX_GAP_DAYS Luecke, H-310a b).
+YEAR_START_MAX_FRAC = 0.0
 YEAR_END_MIN_FRAC = 353 / 365
+LAST_YEAR_END_MONTH_DAY = (12, 28)
+
+
+def _date_of_label(label: float) -> Date:
+    """Umkehrung von ``_float_year_label`` (auf den Kalendertag gerundet)."""
+    year = int(math.floor(float(label)))
+    days_in_year = (Date(year + 1, 1, 1) - Date(year, 1, 1)).days
+    return Date(year, 1, 1) + timedelta(days=int(round((float(label) - year) * days_in_year)))
+
+
+def _last_year_end_ok(year: int, end_label: float) -> bool:
+    return float(end_label) >= _float_year_label(Date(year, *LAST_YEAR_END_MONTH_DAY))
 
 
 def _calendar_year_returns(
     wealth_path: list[tuple[float, float]],
 ) -> tuple[list[tuple[int, float]], list[dict]]:
     """(vollstaendige Jahre [(jahr, rendite_bps)], Teilperioden [{year,
-    return_bps, from_label, to_label}]). Basis eines Jahres ist die letzte
-    Beobachtung davor (Ankertag oder Vorjahresende). H-306 AUD-BT-01: die
-    Jahresrenditen bleiben exakt (Gleitkomma-bps); gerundet wird in der Ausgabe."""
+    return_bps, from_label, to_label, from_date, to_date}]). Basis eines
+    Jahres ist die letzte Beobachtung davor (Ankertag oder Vorjahresende).
+    H-306 AUD-BT-01: die Jahresrenditen bleiben exakt (Gleitkomma-bps);
+    gerundet wird in der Ausgabe. H-318a F-3: eine Teilperiode ist die
+    Rendite vom Basis- bis zum letzten Kurstag, nicht annualisiert."""
     by_year: dict[int, list[tuple[float, float]]] = {}
     for label, value in wealth_path[1:]:
         by_year.setdefault(int(math.floor(float(label))), []).append((float(label), float(value)))
     yearly: list[tuple[int, float]] = []
     partial: list[dict] = []
     prev_label, prev_val = float(wealth_path[0][0]), float(wealth_path[0][1])
-    for yr in sorted(by_year):
+    years = sorted(by_year)
+    for yr in years:
         end_label, end_val = by_year[yr][-1]
         if prev_val > 0:
             ret = exact_bps((end_val - prev_val) / prev_val)
             start_ok = yr - 1 + YEAR_END_MIN_FRAC <= prev_label <= yr + YEAR_START_MAX_FRAC
-            end_ok = end_label >= yr + YEAR_END_MIN_FRAC
+            end_ok = (_last_year_end_ok(yr, end_label) if yr == years[-1]
+                      else end_label >= yr + YEAR_END_MIN_FRAC)
             if start_ok and end_ok:
                 yearly.append((yr, ret))
             else:
                 partial.append({"year": yr, "return_bps": int(round(ret)),
-                                "from_label": round(prev_label, 4), "to_label": round(end_label, 4)})
+                                "from_label": round(prev_label, 4), "to_label": round(end_label, 4),
+                                "from_date": _date_of_label(prev_label).isoformat(),
+                                "to_date": _date_of_label(end_label).isoformat()})
         prev_label, prev_val = end_label, end_val
     return yearly, partial
 
@@ -1274,12 +1303,24 @@ _PERIOD_GATED_METRICS = (
 
 
 def _full_calendar_years_daily(anchor: Date, last: Date) -> int:
-    """Volle Kalenderjahre eines Tagespfads: Jahre, die vom ersten bis zum
-    letzten Handelstag abgedeckt sind (Toleranz fuer Feiertage am Rand)."""
+    """Volle Kalenderjahre eines Tagespfads (Regel wie ``_calendar_year_returns``,
+    H-318a F-3): Basis spaetestens am 1. Januar, das letzte Jahr nur mit
+    Beobachtung ab dem 28. Dezember."""
     return sum(
         1 for y in range(anchor.year, last.year + 1)
-        if anchor <= Date(y, 1, 10) and last >= Date(y, 12, 20)
+        if anchor <= Date(y, 1, 1)
+        and (last.year > y or last >= Date(y, *LAST_YEAR_END_MONTH_DAY))
     )
+
+
+def daily_partial_years(dates: Sequence[Date]) -> list[dict]:
+    """H-318a F-3: Teiljahre der Tagesachse ``[Anker, erster Kurstag, ...]``
+    nach derselben Regel wie die Jahresrenditen (``_calendar_year_returns``):
+    ``[{"year", "from_date", "to_date"}]`` (Basis- und letzter Kurstag)."""
+    if len(dates) < 2:
+        return []
+    _yearly, partial = _calendar_year_returns([(_float_year_label(d), 1.0) for d in dates])
+    return [{"year": p["year"], "from_date": p["from_date"], "to_date": p["to_date"]} for p in partial]
 
 
 def _finalize_period(
@@ -1781,6 +1822,12 @@ def _run_strategy_backtest(
             result["period_dates"] = {"anchor_date": anchor.isoformat(),
                                       "first_return_date": daily_series[0][0].isoformat(),
                                       "last_date": daily_series[-1][0].isoformat()}
+            # H-318a F-3: Rand-Jahre ohne alle Kurstage sind Teiljahre -- nie
+            # still als volles Jahr, sichtbar als Hinweis (App, API, PDF).
+            result["partial_years"] = daily_partial_years([anchor] + [d for d, _r in daily_series])
+            partial_note = partial_years_notice(result["partial_years"])
+            if partial_note:
+                warnings.append(partial_note)
             return _finalize_period(
                 result,
                 full_years=_full_calendar_years_daily(anchor, daily_series[-1][0]),
@@ -2106,6 +2153,14 @@ def run_strategy_backtest(
     )
     # H-294: «Jahresend-Drawdown» bei Jahreswerten (App und PDF lesen dies).
     result["drawdown_label"] = drawdown_label(result.get("resolution_used"))
+    # H-318a F-3: Zeitraum wie im PDF (Tagesmodus mit erstem und letztem Kurstag).
+    result["period_label"] = backtest_period_label(
+        result.get("start_year"), result.get("end_year"), result.get("period_dates"),
+    )
+    # H-318a F-5/F-8: Begriffe der zwei Pfade und Nachkommastellen der
+    # Prozent-Kennzahlen aus einer Quelle (App und PDF).
+    result["variant_labels"] = {k: dict(v) for k, v in VARIANT_LABELS.items()}
+    result["metric_display_decimals"] = dict(BACKTEST_METRIC_PCT_DECIMALS)
     # H-292 BT-16 / D10: Fingerabdruck der Eingaben (Parameter, Gewichte,
     # Datenzeilen mit Version, FX-Kurse) -- jedes Ergebnis ist nachstellbar.
     result.update(backtest_input_evidence(db, result, parameters={
@@ -2494,9 +2549,10 @@ def return_basis_series_for_result(result: Mapping[str, Any]) -> list[list] | No
 
 
 def data_source_series_for_result(result: Mapping[str, Any]) -> list[list] | None:
-    """H-306 (CIO-Punkt): ``[[Bezeichnung, Proxy-Name | None, [Waehrungen]]]``
-    der Reihen mit Gewicht in SOLL oder gezeigtem Benchmark; ``None`` = keine
-    Herkunftsangabe (z. B. blockiertes Ergebnis)."""
+    """H-306 (CIO-Punkt): ``[[Bezeichnung, Proxy-Name | None, [Waehrungen],
+    Art | None]]`` der Reihen mit Gewicht in SOLL oder gezeigtem Benchmark;
+    ``None`` = keine Herkunftsangabe (z. B. blockiertes Ergebnis). H-318a F-2:
+    Art der Ersatzreihe (``index_fund``/``market_series``) fuer den Kundentext."""
     prov = result.get("series_provenance")
     if not isinstance(prov, Mapping) or not prov:
         return None
@@ -2506,7 +2562,7 @@ def data_source_series_for_result(result: Mapping[str, Any]) -> list[list] | Non
     weights = result.get("soll_weights_bps") or {}
     out = [
         [_BUCKET_LABELS_DE.get(k, k), (prov.get(k) or {}).get("proxy_name"),
-         list((prov.get(k) or {}).get("currencies") or [])]
+         list((prov.get(k) or {}).get("currencies") or []), (prov.get(k) or {}).get("proxy_kind")]
         for k in _BUCKET_ORDER
         if k in prov and (int(weights.get(k) or 0) > 0 or int(bm_weights.get(k) or 0) > 0)
     ]
@@ -2516,7 +2572,8 @@ def data_source_series_for_result(result: Mapping[str, Any]) -> list[list] | Non
         for key, item in (sub_meta.get("series_provenance") or {}).items():
             if int(sub_weights.get(key) or 0) > 0:
                 out.append([SUB_ASSET_LABELS_DE.get(key, str(key).replace("_", " ")),
-                            item.get("proxy_name"), list(item.get("currencies") or [])])
+                            item.get("proxy_name"), list(item.get("currencies") or []),
+                            item.get("proxy_kind")])
     return out
 
 

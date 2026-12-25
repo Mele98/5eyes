@@ -645,7 +645,7 @@ class RisikoprofilData:
 # H-294 (D10): Version der Backtest-PDF-Vorlage (services/pdf/documents/
 # backtest.py). Bei jeder sichtbaren Aenderung der Vorlage erhoehen; sie ist
 # Teil des Archiv-Hashes und des Archiv-Manifests.
-BACKTEST_TEMPLATE_VERSION = "ares.backtest.pdf.2026-12-21"
+BACKTEST_TEMPLATE_VERSION = "ares.backtest.pdf.2026-12-25"  # H-318a: Zeitraum mit Kurstagen, Layout
 
 
 @dataclass(frozen=True)
@@ -732,8 +732,12 @@ class BacktestData:
     # H-306 AUD-BT-03: Renditebasis je gezeigter Reihe (``[[Bezeichnung, Basis]]``,
     # Engine ``return_basis_series``); ``None`` = Daten ohne Basisangabe.
     return_basis_series: Sequence[Sequence] | None = None
-    # H-306 (CIO-Punkt): ``[[Bezeichnung, Proxy | None, [Waehrungen]]]``.
+    # H-306 (CIO-Punkt): ``[[Bezeichnung, Proxy | None, [Waehrungen], Art | None]]``
+    # (H-318a F-2: Art der Ersatzreihe, fehlt in aelteren Ergebnissen).
     data_source_series: Sequence[Sequence] | None = None
+    # H-318a F-3: tatsaechlicher Basis- und letzter Kurstag im Tagesmodus
+    # (``{"anchor_date", "first_return_date", "last_date"}`` der Engine).
+    period_dates: Mapping[str, object] | None = None
     # H-294 (C294-03): Grund, warum Kennzahlen nicht messbar sind (None-Werte).
     metrics_reason: str | None = None
 

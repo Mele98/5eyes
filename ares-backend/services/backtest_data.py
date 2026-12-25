@@ -32,7 +32,12 @@ from core.reason_codes import DomainError, ReasonCode
 from core.risk_parameter_set import ReferenceDataPackageMissing
 from models.allocation import OptimizerPolicy
 from models.snapshots import AssetClassAnnualReturn, AssetClassFxHistory, AssetClassPriceHistory
-from services.market_data.return_provenance import RETURN_BASIS_MODEL_ACCRUAL, proxy_neutral_name, resolve_row_provenance
+from services.market_data.return_provenance import (
+    RETURN_BASIS_MODEL_ACCRUAL,
+    proxy_neutral_name,
+    proxy_series_kind,
+    resolve_row_provenance,
+)
 from services.market_data.symbol_catalog import SUB_ASSET_CATALOG
 from services.recommendation_run_resolver import resolve_current_recommendation_run
 
@@ -220,12 +225,18 @@ def _fx_missing(ccy: str, ref: str, when: str) -> BacktestBlocked:
     )
 
 
-def _series_provenance(currencies: Iterable[str], proxies: Iterable[str | None]) -> dict:
-    """H-306: ``{"currencies": [...], "proxy_name": str | None}``; ein Name nur,
-    wenn alle Jahre aus demselben Standard-Proxy stammen."""
+def _series_provenance(currencies: Iterable[str], proxies: Iterable[str | None],
+                       kinds: Iterable[str | None] = ()) -> dict:
+    """H-306: ``{"currencies": [...], "proxy_name": str | None, "proxy_kind":
+    str | None}``; ein Name nur, wenn alle Jahre aus demselben Standard-Proxy
+    stammen. H-318a F-2: ``proxy_kind`` (Indexfonds/Marktreihe) nur mit Namen
+    und wenn alle Zeilen dieselbe Art haben."""
     names = set(proxies)
+    name = next(iter(names)) if len(names) == 1 else None
+    kind_set = set(kinds)
+    kind = next(iter(kind_set)) if name is not None and len(kind_set) == 1 else None
     return {"currencies": sorted({str(c) for c in currencies if c}),
-            "proxy_name": next(iter(names)) if len(names) == 1 else None}
+            "proxy_name": name, "proxy_kind": kind}
 
 
 def convert_annual_returns(
@@ -250,11 +261,13 @@ def convert_annual_returns(
     # H-306 (Darstellung): Waehrung und neutrale Proxy-Bezeichnung je Reihe.
     ccys_by_key: dict[str, set[str]] = {k: set() for k in keys}
     proxies_by_key: dict[str, set[str | None]] = {k: set() for k in keys}
+    kinds_by_key: dict[str, set[str | None]] = {k: set() for k in keys}
     for y in years:
         for k in keys:
             cell = rows_by_year[y][k]
             bases_by_key[k].add(cell["basis"])
             proxies_by_key[k].add(proxy_neutral_name(cell.get("source"), series_key=k))
+            kinds_by_key[k].add(proxy_series_kind(cell.get("source"), series_key=k))
             if cell["currency"]:
                 ccys_by_key[k].add(cell["currency"])
             if not cell["currency"]:
@@ -295,7 +308,8 @@ def convert_annual_returns(
         # Zinsertrag einer Zinssatzreihe) ist keine belegte Gesamtrendite und
         # wird ausgewiesen, nie als «TR» zusammengefasst.
         "return_basis_by_series": {k: _aggregate_basis(b) for k, b in bases_by_key.items()},
-        "series_provenance": {k: _series_provenance(ccys_by_key[k], proxies_by_key[k]) for k in keys},
+        "series_provenance": {k: _series_provenance(ccys_by_key[k], proxies_by_key[k], kinds_by_key[k])
+                              for k in keys},
         "model_accrual_series": sorted(
             k for k, b in bases_by_key.items() if RETURN_BASIS_MODEL_ACCRUAL in b
         ),
@@ -583,12 +597,14 @@ def load_daily_returns_series(
     bucket_currencies: dict[str, set[str]] = {}
     first_seen: dict[str, dict[str, str]] = {}  # H-294 C294-05: Waehrung je Beobachtung
     bucket_proxies: dict[str, set] = {}  # H-306: neutrale Proxy-Bezeichnung je Reihe
+    bucket_kinds: dict[str, set] = {}  # H-318a F-2: Art der Ersatzreihe
     for bucket_en, source in chosen_source.items():
         for price_date, close, row_ccy in sorted(by_source[bucket_en][source]):
             by_class.setdefault(bucket_en, {})[price_date] = close
             bucket_currencies.setdefault(bucket_en, set()).add(row_ccy)
             first_seen.setdefault(bucket_en, {}).setdefault(row_ccy, price_date)
         bucket_proxies[bucket_en] = {proxy_neutral_name(source)}
+        bucket_kinds[bucket_en] = {proxy_series_kind(source)}
 
     if not all(b in by_class and by_class[b] for b in BUCKETS):
         return (None, [], {})
@@ -714,7 +730,8 @@ def load_daily_returns_series(
     fx_meta = {"converted": converted, "unconverted": [], "return_currency": ref,
                "fx_source_conflicts": _conflict_list(used_conflicts),
                "price_source_conflicts": price_conflicts,
-               "series_provenance": {b: _series_provenance([bucket_currency[b]], bucket_proxies.get(b, ()))
+               "series_provenance": {b: _series_provenance([bucket_currency[b]], bucket_proxies.get(b, ()),
+                                                     bucket_kinds.get(b, ()))
                                      for b in BUCKETS}}
     return (anchor, series, fx_meta)
 

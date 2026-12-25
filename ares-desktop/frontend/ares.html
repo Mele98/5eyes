@@ -181,7 +181,7 @@ body{font-family:var(--f-s);}</style>
          unten im Script-Bereich) -- kein voller App-Neustart noetig, z.B.
          um neu archivierte Dokumente im Stammdaten-Archiv ohne Umwege zu sehen. -->
     <button class="t-btn" id="btn-mask-refresh" x-click="refreshCurrentMask()" style="background:rgba(201,168,76,0.12);color:var(--g4);padding:5px 9px" title="Aktuelle Ansicht aktualisieren (ohne App-Neustart)" aria-label="Aktuelle Ansicht aktualisieren">&#8635;</button>
-    <!-- Roadmap #74: Dark-Mode-Toggle. Icon + Persistenz siehe toggleTheme() weiter unten im Script-Bereich. -->
+    <!-- Roadmap #74: Dark-Mode-Toggle (toggleTheme). -->
     <button class="t-btn" id="btn-theme-toggle" x-click="toggleTheme()" style="background:rgba(201,168,76,0.12);color:var(--g4);padding:5px 9px" title="Dark Mode umschalten" aria-label="Dark Mode umschalten">&#9789;</button>
     <!-- HUD-Polish (2026-08-02): Wealthmanagement/Consulting-"Maske". Logik
          siehe togglePresentationMode()/applyPresentationMode() weiter unten
@@ -1806,8 +1806,8 @@ body{font-family:var(--f-s);}</style>
         <div id="bt-available-range" style="font-size:12px;color:var(--n5);margin-top:6px"></div>
         <div style="font-size:12px;color:var(--n6);margin-top:8px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em">Rebalancing</div>
         <div style="display:flex;gap:12px;font-size:12px;margin-top:4px">
-          <label style="cursor:pointer"><input type="checkbox" id="bt-show-rebal" checked> Mit j&auml;hrlichem Rebalancing</label>
-          <label style="cursor:pointer"><input type="checkbox" id="bt-show-norebal"> Kaufen und Halten</label>
+          <label style="cursor:pointer"><input type="checkbox" id="bt-show-rebal" checked> Jährliche Rückführung auf die Strategie</label>
+          <label style="cursor:pointer"><input type="checkbox" id="bt-show-norebal"> Kaufen und Halten (ohne Rückführung)</label>
         </div>
         <div style="font-size:12px;color:var(--n6);margin-top:8px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em">Aufl&ouml;sung</div>
         <div style="display:flex;gap:12px;font-size:12px;margin-top:4px">

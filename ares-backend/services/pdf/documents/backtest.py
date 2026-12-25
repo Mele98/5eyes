@@ -15,8 +15,10 @@ from reportlab.platypus import Flowable, KeepTogether, PageBreak, Paragraph, Spa
 
 from core.customer_terms import (
     FEE_BASIS_AGREEMENT,
+    METHOD_REBALANCING_TEXT,
     NOTICE_BENCHMARK_ASSUMED,
     NOTICE_FEE_DEDUCTION_CONVENTION,
+    backtest_period_label,
     drawdown_label,
     fee_vat_clause,
     short_reference,
@@ -122,12 +124,16 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
     ))
     flowables.append(Spacer(1, 1.5 * mm))
     # H-292 BT-07 (D5): Pflichthinweise direkt unter der Meta-Zeile.
-    flowables.append(Paragraph(
-        f'<font name="{FONT_DEFAULT}" size="8.5" color="#475569">'
-        + ' '.join(_esc(n["text"]) for n in _notices(ctx, data))
-        + '</font>',
-        styles["small_muted"],
-    ))
+    # H-318a (Koordinator): gegliedert statt Textwand -- dieselben Texte,
+    # nach Thema in kurzen Absaetzen (keine Information weggelassen).
+    for heading, texts in _grouped_notices(_notices(ctx, data)):
+        flowables.append(Paragraph(
+            f'<font name="{FONT_DEFAULT}" size="8.5" color="#475569">'
+            f'<font name="{FONT_BOLD}">{_esc(heading)}:</font> '
+            + ' '.join(_esc(t) for t in texts)
+            + '</font>',
+            styles["small_muted"],
+        ))
     flowables.append(Spacer(1, 3 * mm))
 
     if soll_hidden:
@@ -162,11 +168,19 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
     # knapp fehlendem Platz an (Hinweisblock + Entwurfszeile), statt mit
     # halbleerer Seite umzubrechen.
     if data.soll_wealth_path_rappen:
-        flowables.append(_TitledFitChart(_section_title(_wealth_title(ctx, data)), make_wealth_chart(
-            data.soll_wealth_path_rappen,
-            data.benchmark_wealth_path_rappen if data.benchmark_wealth_path_rappen else None,
-            height_mm=72.0, currency=ctx.base_currency, value_basis=data.value_basis,
-        ), min_height=WEALTH_CHART_MIN_HEIGHT_MM * mm))
+        # H-318a F-6 (d): bei knappem Platz nur die Hoehe neu zeichnen (volle
+        # Breite, keine Verzerrung) statt gleichmaessig zu verkleinern.
+        def wealth_chart(height_mm: float):
+            return make_wealth_chart(
+                data.soll_wealth_path_rappen,
+                data.benchmark_wealth_path_rappen if data.benchmark_wealth_path_rappen else None,
+                height_mm=height_mm, currency=ctx.base_currency, value_basis=data.value_basis,
+                resolution=data.resolution_used,
+            )
+        flowables.append(_TitledFitChart(
+            _section_title(_wealth_title(ctx, data)), wealth_chart,
+            height=WEALTH_CHART_HEIGHT_MM * mm, min_height=WEALTH_CHART_MIN_HEIGHT_MM * mm,
+        ))
     else:
         flowables.append(_title_kept_with_next(_wealth_title(ctx, data)))
         flowables.append(_fallback_text("Kein Wealth-Pfad verfügbar."))
@@ -178,16 +192,18 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
         flowables.append(make_drawdown_chart(
             data.soll_drawdown_path_bps,
             data.benchmark_drawdown_path_bps if data.benchmark_drawdown_path_bps else None,
-            height_mm=38.0,
+            height_mm=42.0, resolution=data.resolution_used,
         ))
     else:
         flowables.append(_fallback_text("Kein Drawdown-Pfad verfügbar."))
     flowables.append(Spacer(1, 4 * mm))
 
     # Kennzahlen-Tabelle
-    flowables.append(_section_title("Kennzahlen"))
+    # H-318a F-6: Titel und Tabelle als Einheit (keine Tabellenzeile allein
+    # auf der Folgeseite).
+    metrics_block: list = [_section_title("Kennzahlen")]
     if data.soll_metrics:
-        flowables.append(make_backtest_metrics_table(
+        metrics_block.append(make_backtest_metrics_table(
             data.soll_metrics,
             data.benchmark_metrics if data.benchmark_metrics else None,
             currency=ctx.base_currency,
@@ -198,42 +214,50 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
             benchmark_label=f"Benchmark ({cost_basis_short(data.benchmark_fee_bps, None)})",
         ))
     else:
-        flowables.append(_fallback_text("Keine Kennzahlen verfügbar."))
-
-    # Bug-#8b (2026-06-08): Brutto-vs-Netto-Vergleich wenn Fees gepflegt.
-    # Berater-Aussage: 'Der Indexvergleich ist ohne Fees nicht investierbar;
-    # nach Fee-Adjustierung liegt die Strategie naeher am realen Anlage-
-    # ergebnis dran.' Wir rendern fuer SOLL und Benchmark je eine Mini-
-    # Tabelle, die brutto vs. netto CAGR + Endwert + Drag aufzeigt.
-    fee_block = _make_fee_comparison_block(data, styles, ctx.base_currency)
-    if fee_block:
-        flowables.append(Spacer(1, 4 * mm))
-        flowables.append(_title_kept_with_next("Brutto und netto nach Kosten"))
-        flowables.extend(fee_block)
+        metrics_block.append(_fallback_text("Keine Kennzahlen verfügbar."))
+    flowables.append(KeepTogether(metrics_block))
 
     flowables.append(PageBreak())
-    flowables.extend(_build_appendix_flowables(ctx, data, styles, advisory_label))
+    flowables.extend(_build_appendix_flowables(
+        ctx, data, styles, advisory_label, lead=_fee_comparison_flowables(data, styles, ctx.base_currency),
+    ))
     return flowables
+
+
+def _fee_comparison_flowables(data: BacktestData, styles, currency: str) -> list:
+    """Bug-#8b (2026-06-08): Brutto-vs-Netto-Vergleich wenn Fees gepflegt.
+    H-318a F-6 (a): am Anfang der Hinweisseite statt allein auf einer sonst
+    leeren Seite nach den Kennzahlen."""
+    fee_block = _make_fee_comparison_block(data, styles, currency)
+    if not fee_block:
+        return []
+    return [_title_kept_with_next("Brutto und netto nach Kosten"), *fee_block, Spacer(1, 4 * mm)]
 
 
 #: Integration 3d: kleinste Chart-Hoehe, auf die der Wealth-Chart schrumpfen
 #: darf, bevor er (mit Titel) auf die naechste Seite umbricht.
-WEALTH_CHART_MIN_HEIGHT_MM = 60.0
+#: H-318a: 50 mm (vorher 60) -- mit dem gegliederten Hinweisblock bleibt der
+#: Chart sonst nicht auf der Hauptseite (Seite halb leer).
+WEALTH_CHART_MIN_HEIGHT_MM = 50.0
+WEALTH_CHART_HEIGHT_MM = 72.0
 
 
 class _TitledFitChart(Flowable):
     """Abschnittstitel + Zeichnung als eine Einheit (Titel nie allein am
     Seitenende). Fehlt fuer die volle Chart-Hoehe wenig Platz (Chart bleibt
-    mindestens ``min_height`` hoch), wird der Chart gleichmaessig skaliert
-    (keine Verzerrung); fehlt mehr, volle Hoehe -- dann bricht platypus die
-    Einheit regulaer auf die naechste Seite um."""
+    mindestens ``min_height`` hoch), wird der Chart mit der verfuegbaren Hoehe
+    NEU gezeichnet -- volle Breite, keine Verzerrung (H-318a F-6 d: vorher
+    gleichmaessig skaliert, rechts blieb Breite leer); fehlt mehr, volle
+    Hoehe -- dann bricht platypus die Einheit regulaer auf die naechste
+    Seite um. ``build(height_mm)`` liefert die Zeichnung."""
 
-    def __init__(self, title, drawing, *, min_height: float):
+    def __init__(self, title, build, *, height: float, min_height: float):
         super().__init__()
         self.title = title
-        self.drawing = drawing
+        self.build = build
+        self.full_height = float(height)
         self.min_height = float(min_height)
-        self._scale = 1.0
+        self.drawing = build(self.full_height / mm)
         self._title_h = 0.0
 
     def getSpaceBefore(self):
@@ -243,23 +267,19 @@ class _TitledFitChart(Flowable):
         _tw, th = self.title.wrap(avail_width, avail_height)
         gap = self.title.getSpaceAfter()
         self._title_h = th + gap
-        dw, dh = self.drawing.wrap(avail_width, avail_height)
         room = avail_height - self._title_h
-        if dh <= room or room < self.min_height:
-            self._scale = 1.0
-        else:
-            self._scale = room / dh
-        self.width = max(avail_width, dw * self._scale)
-        self.height = self._title_h + dh * self._scale
+        height = self.full_height if (self.full_height <= room or room < self.min_height) else room
+        if abs(height - float(getattr(self.drawing, "height", 0.0))) > 0.01:
+            self.drawing = self.build(height / mm)
+        dw, dh = self.drawing.wrap(avail_width, avail_height)
+        self.width = max(avail_width, dw)
+        self.height = self._title_h + dh
         return self.width, self.height
 
     def draw(self):
         # Titel oben, darunter (Abstand = spaceAfter des Titels) der Chart.
         self.title.drawOn(self.canv, 0, self.height - self._title_h + self.title.getSpaceAfter())
-        self.canv.saveState()
-        self.canv.scale(self._scale, self._scale)
         self.drawing.drawOn(self.canv, 0, 0)
-        self.canv.restoreState()
 
 
 def _title_kept_with_next(text: str):
@@ -281,14 +301,14 @@ def _build_hidden_soll_flowables(data: BacktestData, styles, currency: str) -> l
     flowables.append(make_wealth_chart(
         data.benchmark_wealth_path_rappen, None,
         height_mm=72.0, primary_label="Benchmark", currency=currency,
-        value_basis=data.value_basis,
+        value_basis=data.value_basis, resolution=data.resolution_used,
     ))
     flowables.append(Spacer(1, 3 * mm))
     if data.benchmark_drawdown_path_bps:
         flowables.append(_section_title("Drawdown-Verlauf Benchmark"))
         flowables.append(make_drawdown_chart(
             data.benchmark_drawdown_path_bps, None,
-            height_mm=38.0, primary_label="Benchmark",
+            height_mm=38.0, primary_label="Benchmark", resolution=data.resolution_used,
         ))
         flowables.append(Spacer(1, 4 * mm))
     if data.benchmark_metrics:
@@ -302,7 +322,7 @@ def _build_hidden_soll_flowables(data: BacktestData, styles, currency: str) -> l
     return flowables
 
 
-def _build_appendix_flowables(ctx, data: BacktestData, styles, advisory_label) -> list:
+def _build_appendix_flowables(ctx, data: BacktestData, styles, advisory_label, lead=()) -> list:
     # ============================================================
     # 3. WARNINGS + DISCLAIMER
     # ============================================================
@@ -313,17 +333,18 @@ def _build_appendix_flowables(ctx, data: BacktestData, styles, advisory_label) -
         advisory_wealth_label=advisory_label,
         document_title="Strategie-Backtest",
     ))
+    flowables.extend(lead)
 
     flowables.append(_section_title("Methodik & Hinweise"))
     method_para = (
         f'<font name="{FONT_DEFAULT}" size="9.5" color="#334155">'
         f'Der Backtest wendet die Gewichte der empfohlenen SOLL-Strategie je '
         f'Anlageklasse auf historische Renditen an. Die Renditen stammen '
-        f'aus öffentlich verfügbaren Marktdaten repräsentativer Indizes; '
-        f'Währung, Auflösung und Kostenbasis nennen die Hinweise auf der '
-        f'Hauptseite. {_esc(_start_value_method_text(ctx, data))} '
-        f'Berechnung: Kaufen und Halten mit jährlicher Rückführung auf die '
-        f'SOLL-Quote zum Jahresende. Cashflows, Spar- und Bezugspläne werden nicht '
+        f'aus öffentlich verfügbaren Marktdaten, je Anlageklasse aus einer '
+        f'Ersatzreihe (Art und Herkunft je Reihe, Währung, Auflösung '
+        f'und Kostenbasis nennen die Hinweise auf der Hauptseite). '
+        f'{_esc(_start_value_method_text(ctx, data))} '
+        f'{_esc(METHOD_REBALANCING_TEXT)} Cashflows, Spar- und Bezugspläne werden nicht '
         f'berücksichtigt — der Backtest zeigt die reine Wertentwicklung der '
         f'Strategie.</font>'
     )
@@ -340,12 +361,15 @@ def _build_appendix_flowables(ctx, data: BacktestData, styles, advisory_label) -
             ))
         flowables.append(Spacer(1, 4 * mm))
 
-    flowables.extend(make_disclaimer_section(ctx.mandate_type, ctx.jurisdiction))
+    # H-318a F-6 (b): Rechtliche Hinweise und Pruefnummer als ein Block -- passt
+    # er nicht mehr auf die Seite, geht er ganz auf die naechste, statt eine
+    # einzelne Zeile Rechtstext allein auf eine Schlussseite zu stellen.
+    tail: list = list(make_disclaimer_section(ctx.mandate_type, ctx.jurisdiction))
     # H-292 BT-16 / D10: Pruefnummer der Eingangsdaten (Fingerabdruck ueber
     # Parameter, Gewichte, Datenzeilen mit Version und FX-Kurse).
     if data.input_evidence_hash:
-        flowables.append(Spacer(1, 3 * mm))
-        flowables.append(Paragraph(
+        tail.append(Spacer(1, 3 * mm))
+        tail.append(Paragraph(
             f'<font name="{FONT_DEFAULT}" size="8" color="#64748b">'
             # Kunden-PDF: Kennung gekuerzt (KN3-B, keine langen Hex-Folgen);
             # der volle Wert steht im JSON und im Archiv (Inhalts-Hash).
@@ -354,10 +378,11 @@ def _build_appendix_flowables(ctx, data: BacktestData, styles, advisory_label) -
         ))
     # H-294 (D10): Neuberechnung nach Datenkorrektur gesondert gekennzeichnet.
     if data.recalculation_note:
-        flowables.append(Paragraph(
+        tail.append(Paragraph(
             f'<font name="{FONT_DEFAULT}" size="8" color="#92400e">{_esc(data.recalculation_note)}</font>',
             styles["small_muted"],
         ))
+    flowables.append(KeepTogether(tail))
     return flowables
 
 
@@ -405,13 +430,10 @@ def _wealth_title(ctx: PDFContext, data: BacktestData) -> str:
 
 def _period_label(data: BacktestData) -> str:
     """Zeitraum der Meta-Zeile. K-23: nie ``None–None`` -- fehlt ein Jahr,
-    steht nur das bekannte, fehlen beide, der Leerzustand."""
-    start, end = data.start_year, data.end_year
-    if start is None and end is None:
-        return NO_PERIOD_LABEL
-    if start is None or end is None or start == end:
-        return str(end if start is None else start)
-    return f"{start}–{end}"
+    steht nur das bekannte, fehlen beide, der Leerzustand. H-318a F-3: im
+    Tagesmodus mit erstem und letztem Kurstag (gleiche Quelle wie API/App)."""
+    label = backtest_period_label(data.start_year, data.end_year, data.period_dates)
+    return NO_PERIOD_LABEL if label is None else label
 
 
 def _has_no_backtest_data(data: BacktestData) -> bool:
@@ -456,6 +478,30 @@ def _drawdown_path(wealth_path) -> tuple[dict, ...]:
         out.append({"year": key,
                     "drawdown_bps": int(round((int(value) - peak) / peak * 10000)) if peak > 0 else 0})
     return tuple(out)
+
+
+#: H-318a: Gliederung der Pflichthinweise im PDF (Schluessel wie
+#: core.customer_terms.NOTICE_KEYS); unbekannte Schluessel unter «Grenzen».
+NOTICE_GROUPS = (
+    ("Datengrundlage", ("simulated", "data_source", "return_basis", "currency")),
+    ("Kosten", ("costs",)),
+    ("Berechnung", ("resolution", "drawdown_basis")),
+    ("Grenzen", ("method_limits", "past_performance")),
+)
+
+
+def _grouped_notices(notices: list[dict]) -> list[tuple[str, list[str]]]:
+    """[(Ueberschrift, [Texte])] in der Reihenfolge von NOTICE_GROUPS; jeder
+    Hinweis genau einmal, keiner faellt weg."""
+    known = {k for _h, keys in NOTICE_GROUPS for k in keys}
+    out = []
+    for heading, keys in NOTICE_GROUPS:
+        texts = [n["text"] for k in keys for n in notices if n.get("key") == k]
+        if heading == "Grenzen":
+            texts += [n["text"] for n in notices if n.get("key") not in known]
+        if texts:
+            out.append((heading, texts))
+    return out
 
 
 def _notices(ctx, data: BacktestData) -> list[dict]:

@@ -3753,6 +3753,7 @@ def _build_backtest_data(
         fee_deduction=dict(result.get("fee_deduction") or {}) or None,  # C305-01 (MWST)
         return_basis_series=result.get("return_basis_series"),
         data_source_series=result.get("data_source_series"),
+        period_dates=dict(result.get("period_dates") or {}) or None,  # H-318a F-3
         metrics_reason=(result.get("metrics_status") or {}).get("message"),
 
         # H-292 BT-16: Fingerabdruck der Eingaben (Teil des Archiv-Hashes).

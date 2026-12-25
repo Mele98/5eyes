@@ -21,6 +21,7 @@ from services.pdf.styles import (
     FONT_DEFAULT,
     PAGE_SIZE,
     nice_axis_ticks,
+    year_axis_labels,
 )
 
 SOLL_COLOR = rl_colors.HexColor("#1e4b8f")
@@ -46,6 +47,7 @@ def make_wealth_chart(
     primary_label: str = "SOLL-Strategie",
     currency: str = "CHF",
     value_basis: str = "amount",
+    resolution: str | None = None,
 ) -> Drawing:
     """Wealth-Index-Chart als ReportLab Drawing.
 
@@ -55,6 +57,9 @@ def make_wealth_chart(
         width_mm: Drawing-Breite, default = Page-Innenbreite
         height_mm: Drawing-Höhe
         title: optionaler Chart-Titel (nicht der Section-Header)
+        resolution: "annual"/"daily" -- H-318a F-6: Jahresbeschriftung in der
+            Mitte des Jahres (Achse beginnt beim ersten Jahr des Zeitraums),
+            Legende ueber der Zeichenflaeche; ``None`` = bisherige Darstellung.
     """
     page_width, _ = PAGE_SIZE
     inner_w_mm = (page_width - 24 * mm) / mm
@@ -62,7 +67,8 @@ def make_wealth_chart(
     H = height_mm * mm
     margin_left = 20 * mm
     margin_right = 6 * mm
-    margin_top = (10 * mm) if title else (4 * mm)
+    period_axis = resolution in ("annual", "daily")
+    margin_top = (10 * mm) if title else ((8 * mm) if period_axis else (4 * mm))
     margin_bottom = 10 * mm
     inner_w = W - margin_left - margin_right
     inner_h = H - margin_top - margin_bottom
@@ -118,16 +124,16 @@ def make_wealth_chart(
 
     # x-Labels: ganzzahlige Jahre aus der numerischen Domäne ableiten
     # (funktioniert für Annual = ganze Jahre und Daily = float-Labels).
-    import math as _math
-    year_lo, year_hi = int(_math.floor(x_min)), int(_math.ceil(x_max))
-    tick_years = list(range(year_lo, year_hi + 1))
-    stride = 1 if len(tick_years) <= 12 else max(1, len(tick_years) // 12)
-    for idx, yr in enumerate(tick_years):
-        if (idx % stride == 0 or idx == len(tick_years) - 1) and x_min <= yr <= x_max:
-            xp = x_px(yr)
-            drawing.add(String(xp, margin_bottom - 7, str(yr),
-                               textAnchor="middle", fontName=FONT_DEFAULT, fontSize=7,
-                               fillColor=COLOR_TEXT_LIGHT))
+    # H-318a F-6: mit Aufloesung Jahresmitte, Teilstriche an den Jahresgrenzen.
+    if period_axis:
+        import math as _math
+        for yr in range(int(_math.ceil(x_min)), int(_math.floor(x_max)) + 1):
+            drawing.add(Line(x_px(yr), margin_bottom, x_px(yr), margin_bottom - 2,
+                             strokeColor=COLOR_BORDER, strokeWidth=0.4))
+    for xv, text in year_axis_labels(x_min, x_max, resolution):
+        drawing.add(String(x_px(xv), margin_bottom - (8 if period_axis else 7), text,
+                           textAnchor="middle", fontName=FONT_DEFAULT, fontSize=7,
+                           fillColor=COLOR_TEXT_LIGHT))
 
     # Polylines
     for path, color, _label in series:
@@ -137,6 +143,11 @@ def make_wealth_chart(
         drawing.add(PolyLine(coords, strokeColor=color, strokeWidth=1.4))
 
     # Legende oben rechts (oder unter Titel)
+    if period_axis and not title:
+        # H-318a F-6 (c): Legende nebeneinander UEBER der Zeichenflaeche, nie
+        # ueber den Linien.
+        _legend_row(drawing, margin_left + 4, H - margin_top + 3 * mm, series, stroke_width=1.8)
+        return drawing
     legend_x = margin_left + 4
     legend_y = H - margin_top + 1 if not title else H - margin_top - 6
     for idx, (_path, color, label) in enumerate(series):
@@ -148,3 +159,13 @@ def make_wealth_chart(
                            fillColor=COLOR_TEXT))
 
     return drawing
+
+
+def _legend_row(drawing: Drawing, x: float, y: float, series, *, stroke_width: float) -> None:
+    """Legende in einer Zeile (Strich + Bezeichnung je Reihe)."""
+    from reportlab.pdfbase.pdfmetrics import stringWidth
+
+    for _path, color, label in series:
+        drawing.add(Line(x, y + 2, x + 8, y + 2, strokeColor=color, strokeWidth=stroke_width))
+        drawing.add(String(x + 10, y, label, fontName=FONT_DEFAULT, fontSize=8, fillColor=COLOR_TEXT))
+        x += 10 + stringWidth(str(label), FONT_DEFAULT, 8) + 14
