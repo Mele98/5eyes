@@ -27,8 +27,8 @@ FRONTEND = REPO_ROOT / "ares-desktop" / "frontend"
 MODULE = FRONTEND / "side-fees.js"
 PACKAGE_JSON = REPO_ROOT / "ares-desktop" / "package.json"
 # Eigenes Budget des Moduls (gemessen, LF): nicht anheben, Logik aufteilen.
-MODULE_MAX_LINES = 270
-MODULE_MAX_BYTES = 16882
+MODULE_MAX_LINES = 265
+MODULE_MAX_BYTES = 16618
 
 
 def test_module_is_loaded_after_main_parts_and_packaged():
@@ -98,6 +98,9 @@ function escapeHtml(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace
 function dcFmtCHF(r){return 'CHF '+(r/100).toFixed(2);}
 function getActiveMandateId(){return 'm-1';}
 function appCurrency(){return 'CHF';}
+var AresRounding={formatStoredAmount:function(r,c,d){return c+' '+(r/100).toFixed(d);}};
+function fmtPct(v,d){return (v/100).toFixed(d)+' %';}
+function fmtSignedPct(v,d){return (v>=0?'+':'')+(v/100).toFixed(d)+' %';}
 function uiAlert(o){calls.alert=o;}
 var RENDERED=[];
 function dcRender(data,stress){RENDERED.push(data&&data.id);}
@@ -206,7 +209,7 @@ def test_ab_net_row_only_with_equivalence_delta():
         "expected_return_net_delta_bps:null,fee_equivalence:{label:'Vergleich nicht gleichwertig: B vor Gebühren.'}};"
         "var t=function(x){var e=sideFeeAbNetEl(x);return e?e.textContent:'';};"
         "console.log(JSON.stringify({eq:t(eq),ne:t(ne),old:t({policy_a:{},policy_b:{}})}));")
-    assert "Erwartete Rendite nach Gebühren" in out["eq"] and "B − A 0.27" in out["eq"]
+    assert "Erwartete Rendite nach Gebühren" in out["eq"] and "B − A +0.3 %" in out["eq"]
     assert "B − A nicht gleichwertig" in out["ne"] and "nicht berechenbar" in out["ne"]
     assert "Vergleich nicht gleichwertig" in out["ne"]
     assert out["old"] == ""  # Altantwort ohne Netto-Felder: keine Zeile

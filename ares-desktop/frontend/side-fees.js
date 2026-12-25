@@ -63,12 +63,7 @@ function sideFeeRenderFanNote(){
 // --- Depotcheck: Kostenvergleich und Eingabe je Depot -----------------------
 // Auf den Rappen wie im PDF: die Differenz geht exakt auf.
 function sideFeeCcy(){return typeof appCurrency==='function'?String(appCurrency()||''):'';}
-function sideFeeAmount(r){
-  var ccy=sideFeeCcy();
-  if(typeof AresRounding!=='undefined'&&AresRounding.formatStoredAmount&&ccy)
-    return AresRounding.formatStoredAmount(Number(r)||0,ccy,2,{typography:'screen'});
-  return ((ccy?ccy+' ':'')+(Number(r)/100).toFixed(2)).trim();
-}
+function sideFeeAmount(r){return AresRounding.formatStoredAmount(Number(r)||0,sideFeeCcy(),2,{typography:'screen'});}
 function sideFeeCostRows(cmp){
   var R='text-align:right';
   var row=function(label,side){
@@ -166,9 +161,9 @@ function sideFeeRenderBacktestFields(){
   var anchor=document.getElementById('bt-fee-benchmark');
   if(!anchor||document.getElementById('bt-bm-vat'))return;
   var holder=anchor.closest?anchor.closest('div').parentNode:anchor.parentNode;
-  var inp='font-size:11px;padding:3px 5px';
+  var inp='font-size:12px;padding:3px 5px';
   var num=function(id,min,max){return sideFeeH('input',{'class':'fi',id:id,type:'number',min:min,max:max,step:'0.01',style:inp+';width:60px'});};
-  var div=sideFeeH('div',{style:'display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px;font-size:11px'},[
+  var div=sideFeeH('div',{style:'display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px;font-size:12px'},[
     sideFeeH('label',{},['MWST ',sideFeeH('select',{'class':'fi',id:'bt-bm-vat',style:inp},[
       sideFeeH('option',{value:'',text:'keine'}),sideFeeH('option',{value:'plus_vat',text:'zzgl.'}),sideFeeH('option',{value:'incl_vat',text:'inkl.'})])]),
     sideFeeH('label',{},['MWST-Satz % ',num('bt-bm-vat-rate','0.01','30')]),
@@ -205,9 +200,9 @@ async function sideFeeSaveBenchmark(){
 function sideFeeAbNetEl(data){
   var a=(data&&data.policy_a)||{},b=(data&&data.policy_b)||{},eq=(data&&data.fee_equivalence)||{};
   if(a.expected_return_net_bps==null&&b.expected_return_net_bps==null)return null;
-  var pct=function(v){return v==null?'nicht berechenbar':(typeof fmtPct==='function'?fmtPct(v,1):(v/100).toFixed(1)+' %');};
+  var pct=function(v){return v==null?'nicht berechenbar':fmtPct(v,1);};
   var d=data.expected_return_net_delta_bps;
-  var delta=d==null?'nicht gleichwertig':(typeof fmtSignedPct==='function'?fmtSignedPct(d,1):String(d/100));
+  var delta=d==null?'nicht gleichwertig':fmtSignedPct(d,1);
   return sideFeeH('div',{id:'ab-net-row',style:'margin-top:8px;font-size:12px;line-height:1.5'},[
     sideFeeH('b',{text:'Erwartete Rendite nach Gebühren'}),': A '+pct(a.expected_return_net_bps)+' · B '+pct(b.expected_return_net_bps)+' · B − A '+delta,
     sideFeeH('div',{style:'color:var(--n6)',text:'A: '+(a.fee_text||'')+' B: '+(b.fee_text||'')+' '+(eq.label||'')})]);

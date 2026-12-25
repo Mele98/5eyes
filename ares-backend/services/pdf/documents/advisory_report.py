@@ -3239,6 +3239,8 @@ def _ab_metrics_table(policy_a: dict, policy_b: dict, styles: dict, net_equivale
     for label, key, fmt, delta_fmt in metric_rows:
         raw_a, raw_b = policy_a.get(key), policy_b.get(key)
         if key == "expected_return_net_bps":
+            if key not in policy_a and key not in policy_b:
+                continue  # Altantwort ohne Netto-Felder (vor H-316): keine Zeile, wie in der App
             texts = ["vor Gebühren (keine Vereinbarung)" if raw is None else fmt(int(raw)) for raw in (raw_a, raw_b)]
             delta = (delta_fmt(int(raw_b) - int(raw_a)) if net_equivalent and None not in (raw_a, raw_b)
                      else "nicht gleichwertig")
