@@ -67,14 +67,8 @@ GOAL_COLOR_ORANGE = colors.HexColor("#92400e")   # 45-69
 GOAL_COLOR_RED = colors.HexColor("#991b1b")      # <45
 
 
-def goal_color(score: float | int):
-    """Returns Farbe basierend auf Score 0-100."""
-    s = float(score or 0)
-    if s >= 70:
-        return GOAL_COLOR_GREEN
-    if s >= 45:
-        return GOAL_COLOR_ORANGE
-    return GOAL_COLOR_RED
+# P5c / N-930-01: goal_color (Ampel 70/45 auf dem Score) entfallen -- Zielfarben
+# kommen aus core/goal_metric_contract.GOAL_STATUS_DISPLAY (M-3).
 
 
 # ---- Typography ----
@@ -189,3 +183,31 @@ def asset_class_label(asset_class: str) -> str:
     """Returns deutschen Bucket-Label oder Original-String."""
     key = str(asset_class or "").strip().lower()
     return BUCKET_LABELS_DE.get(key, str(asset_class or ""))
+
+
+def nice_axis_ticks(lo: float, hi: float, *, target: int = 5, min_step: float = 1.0) -> list[int]:
+    """H-306 (CIO-Sicht): runde Achsenteilstriche im 1-2-5-Raster.
+
+    Vorher teilte die Achse ``[min - 5 %, max + 5 %]`` in fuenf gleiche Teile;
+    die Beschriftung waren krumme Betraege (CHF 96'843 ...). Jetzt ist die
+    Schrittweite 1, 2 oder 5 mal eine Zehnerpotenz (mindestens ``min_step``),
+    der unterste Strich die naechste runde Zahl <= ``lo``, der oberste die
+    naechste runde Zahl >= ``hi``. Rueckgabe aufsteigend, ganzzahlig (Minor-
+    Einheiten bzw. bps)."""
+    import math
+
+    lo, hi = float(lo), float(hi)
+    if hi < lo:
+        lo, hi = hi, lo
+    span = hi - lo
+    if span <= 0:
+        span = max(abs(hi) * 0.1, min_step)
+        lo, hi = lo - span / 2, hi + span / 2
+    raw = span / max(int(target), 1)
+    exp = 10 ** math.floor(math.log10(raw))
+    step = next(m * exp for m in (1, 2, 5, 10) if m * exp >= raw - 1e-9)
+    step = max(step, float(min_step))
+    first = math.floor(lo / step + 1e-9) * step
+    last = math.ceil(hi / step - 1e-9) * step
+    n = int(round((last - first) / step))
+    return [int(round(first + i * step)) for i in range(n + 1)]
