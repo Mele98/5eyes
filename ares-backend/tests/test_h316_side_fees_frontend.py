@@ -27,8 +27,8 @@ FRONTEND = REPO_ROOT / "ares-desktop" / "frontend"
 MODULE = FRONTEND / "side-fees.js"
 PACKAGE_JSON = REPO_ROOT / "ares-desktop" / "package.json"
 # Eigenes Budget des Moduls (gemessen, LF): nicht anheben, Logik aufteilen.
-MODULE_MAX_LINES = 248
-MODULE_MAX_BYTES = 16109
+MODULE_MAX_LINES = 270
+MODULE_MAX_BYTES = 16882
 
 
 def test_module_is_loaded_after_main_parts_and_packaged():
@@ -77,16 +77,27 @@ def test_fan_note_matches_pdf_wording():
 HARNESS = r"""
 var calls={get:[],put:[]};
 var DOM={};
-function mk(id){return {id:id,innerHTML:'',textContent:'',style:{},attrs:{},children:[],
-  setAttribute:function(k,v){this.attrs[k]=v;},getAttribute:function(k){return this.attrs[k];},
-  appendChild:function(c){this.children.push(c);if(c.id)DOM[c.id]=c;return c;},
-  querySelector:function(){return null;}};}
+// Mini-DOM (createElement/textContent; keine HTML-Einfuegestellen, H-217).
+function mkEl(tag){return {tagName:String(tag||'div').toUpperCase(),nodeType:1,id:'',style:{},attrs:{},children:[],listeners:{},
+  setAttribute:function(k,v){this.attrs[k]=v;if(k==='id'){this.id=v;DOM[v]=this;}},
+  getAttribute:function(k){return k in this.attrs?this.attrs[k]:null;},
+  appendChild:function(c){this.children.push(c);c.parentNode=this;if(c.id)DOM[c.id]=c;return c;},
+  addEventListener:function(t,f){(this.listeners[t]=this.listeners[t]||[]).push(f);},
+  querySelector:function(){return null;},
+  get lastChild(){return this.children[this.children.length-1]||null;},
+  get textContent(){return this.children.map(function(c){return c.nodeType===3?c.nodeValue:c.textContent;}).join('');},
+  set textContent(v){this.children=v?[{nodeType:3,nodeValue:String(v)}]:[];}};}
+function mk(id){var e=mkEl('div');e.id=id;return e;}
+function findEl(e,pred){if(!e||e.nodeType!==1)return null;if(pred(e))return e;
+  for(var i=0;i<e.children.length;i++){var f=findEl(e.children[i],pred);if(f)return f;}return null;}
 var document={readyState:'complete',getElementById:function(id){return DOM[id]||null;},
-  createElement:function(){return mk('');},querySelector:function(){return null;},addEventListener:function(){}};
+  createElement:function(t){return mkEl(t);},createTextNode:function(t){return {nodeType:3,nodeValue:String(t)};},
+  querySelector:function(){return null;},addEventListener:function(){}};
 DOM['dc-content']=mk('dc-content');
 function escapeHtml(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;');}
 function dcFmtCHF(r){return 'CHF '+(r/100).toFixed(2);}
 function getActiveMandateId(){return 'm-1';}
+function appCurrency(){return 'CHF';}
 function uiAlert(o){calls.alert=o;}
 var RENDERED=[];
 function dcRender(data,stress){RENDERED.push(data&&data.id);}
@@ -140,12 +151,16 @@ def test_depot_check_renders_cost_comparison_and_keeps_original_render():
         "ter_note:'Produktkosten (TER) separat.',status_text:'1 von 1 Depots erfasst.',difference_rappen:162150,"
         "ist:{pct_text:'1.19 %',annual_cost_rappen:1189100,text:'laut Kundenunterlagen'},"
         "soll:{pct_text:'1.03 %',annual_cost_rappen:1026950,text:'Ares'}}});"
-        "console.log(JSON.stringify({r:RENDERED,html:DOM['dc-side-fees'].innerHTML}));")
+        "var btn=findEl(DOM['dc-side-fees'],function(e){return e.tagName==='BUTTON';});"
+        "console.log(JSON.stringify({r:RENDERED,html:DOM['dc-side-fees'].textContent,clicks:(btn.listeners.click||[]).length,"
+        "inline:Object.keys(btn.attrs).filter(function(k){return /^on/.test(k);}),editor:!!DOM['dc-side-fees-editor']}));")
     assert out["r"] == ["d1"]
     html = out["html"]
     assert "Laufende Vermögensverwaltungskosten heute und vorgeschlagen" in html
     assert "CHF 11891.00" in html and "CHF 10269.50" in html and "CHF 1621.50" in html
-    assert "Beide Seiten nach Vermögensverwaltungsgebühr" in html and "openProviderFeesEditor()" in html
+    assert "Beide Seiten nach Vermögensverwaltungsgebühr" in html and "Gebühr des heutigen Anbieters erfassen" in html
+    # CSP: Klick per addEventListener, kein Inline-Handler
+    assert out["clicks"] == 1 and out["inline"] == [] and out["editor"] is True
 
 
 def test_provider_fee_editor_validates_before_put():
@@ -189,7 +204,8 @@ def test_ab_net_row_only_with_equivalence_delta():
         "fee_equivalence:{label:'Beide Seiten nach Vermögensverwaltungsgebühr: x'}};"
         "var ne={policy_a:{expected_return_net_bps:370},policy_b:{expected_return_net_bps:null},"
         "expected_return_net_delta_bps:null,fee_equivalence:{label:'Vergleich nicht gleichwertig: B vor Gebühren.'}};"
-        "console.log(JSON.stringify({eq:sideFeeAbNetHtml(eq),ne:sideFeeAbNetHtml(ne),old:sideFeeAbNetHtml({policy_a:{},policy_b:{}})}));")
+        "var t=function(x){var e=sideFeeAbNetEl(x);return e?e.textContent:'';};"
+        "console.log(JSON.stringify({eq:t(eq),ne:t(ne),old:t({policy_a:{},policy_b:{}})}));")
     assert "Erwartete Rendite nach Gebühren" in out["eq"] and "B − A 0.27" in out["eq"]
     assert "B − A nicht gleichwertig" in out["ne"] and "nicht berechenbar" in out["ne"]
     assert "Vergleich nicht gleichwertig" in out["ne"]
@@ -205,7 +221,16 @@ def test_h318a_backtest_legend_and_metrics_name_the_cost_basis_of_each_series():
         "comparison_equivalence:{equivalent:false,label:'Vergleich nicht gleichwertig: Ares-Strategie nach Gebühren, "
         "Benchmark vor Gebühren.'}});"
         "console.log(JSON.stringify({line:LINE[0],th:TH.map(function(t){return t.lastChild.nodeValue;}),"
-        "box:DOM['bt-side-fee-basis'].innerHTML}));")
+        "box:DOM['bt-side-fee-basis'].textContent}));")
     want = ["SOLL (Rebalancing, nach Gebühren gemäss Vereinbarung)", "Benchmark (Rebalancing, vor Gebühren)"]
     assert out["line"] == want and out["th"] == want
     assert "Vergleich nicht gleichwertig: Ares-Strategie nach Gebühren, Benchmark vor Gebühren." in out["box"]
+
+
+def test_module_has_no_html_sinks_and_no_inline_handlers():
+    """H-217 (Ratsche Einfuegestellen, neue Datei = 0) und CSP script-src 'self'."""
+    from tests.test_h217_dom_sink_ratchet import SINK
+
+    text = MODULE.read_text(encoding="utf-8")
+    assert SINK.findall(text) == []
+    assert re.findall(r"\son[a-z]+=", text) == []

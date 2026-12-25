@@ -570,7 +570,7 @@ def make_cost_table(costs: Mapping[str, object], base_currency: str = "CHF") -> 
     return _styled_table(rows, [0.34, 0.13, 0.11, 0.18, 0.24], right_from=2, right_to=3)
 
 
-def make_side_fee_cost_table(comparison: Mapping[str, object] | None, base_currency: str = "CHF") -> list:
+def make_side_fee_cost_table(comparison: Mapping[str, object] | None, base_currency: str) -> list:
     """H-316 §5.1: «Laufende Vermögensverwaltungskosten heute und vorgeschlagen»
     -- dieselben Zahlen und Sätze wie API/App (core.fee_agreement.depot_cost_comparison)."""
     if not comparison:
@@ -598,7 +598,7 @@ def make_side_fee_cost_table(comparison: Mapping[str, object] | None, base_curre
 
 def _rappen_exact(rappen, currency: str) -> str:
     """Auf den Rappen (2 Dezimalen): die Differenz geht in der Tabelle exakt auf."""
-    return format_amount_minor(int(rappen), currency or "CHF", decimals=2)
+    return format_amount_minor(int(rappen), currency, decimals=2)
 
 
 def make_summary_text(text: str) -> Table:

@@ -11,7 +11,16 @@
 // Alle Saetze und Texte kommen vom Server (core.fee_agreement); hier keine Rechnung.
 var SIDE_FEE_MAX_PCT=5;
 var SIDE_FEE_LAST_COMPARISON='';
-function sideFeeEsc(x){return typeof escapeHtml==='function'?escapeHtml(String(x==null?'':x)):String(x==null?'':x);}
+// CSP (script-src 'self') und H-217: keine Inline-Handler und keine
+// HTML-Einfuegestellen -- Elemente per createElement/textContent.
+function sideFeeH(tag,props,kids){
+  var el=document.createElement(tag);props=props||{};
+  for(var k in props){var v=props[k];if(v==null||v===false)continue;
+    if(k==='style')el.style.cssText=v;else if(k==='text')el.textContent=String(v);else if(k==='onclick')el.addEventListener('click',v);else el.setAttribute(k,v===true?'':String(v));}
+  (kids||[]).forEach(function(c){if(c==null||c==='')return;el.appendChild(typeof c==='string'?document.createTextNode(c):c);});
+  return el;
+}
+function sideFeeFill(box,kids){box.textContent='';(kids||[]).forEach(function(c){if(c)box.appendChild(c);});}
 function sideFeePctToBps(text,maxPct){
   var raw=String(text==null?'':text).trim().replace(',','.');
   if(!raw)return null;
@@ -47,60 +56,70 @@ function sideFeeRenderFanNote(){
   var foot=document.querySelector('.aa-fan-footnote');
   if(!foot||foot.getAttribute('data-nominal'))return;
   foot.setAttribute('data-nominal','1');
-  var ccy=typeof appCurrency==='function'?appCurrency():'CHF';
+  var ccy=sideFeeCcy();
   foot.textContent=String(foot.textContent||'').trim()+' '+sideFeeFanValueBasisNote(ccy);
 }
 
 // --- Depotcheck: Kostenvergleich und Eingabe je Depot -----------------------
 // Auf den Rappen wie im PDF: die Differenz geht exakt auf.
+function sideFeeCcy(){return typeof appCurrency==='function'?String(appCurrency()||''):'';}
 function sideFeeAmount(r){
-  if(typeof AresRounding!=='undefined'&&AresRounding.formatStoredAmount)
-    return AresRounding.formatStoredAmount(Number(r)||0,typeof appCurrency==='function'?appCurrency():'CHF',2,{typography:'screen'});
-  return 'CHF '+(Number(r)/100).toFixed(2);
+  var ccy=sideFeeCcy();
+  if(typeof AresRounding!=='undefined'&&AresRounding.formatStoredAmount&&ccy)
+    return AresRounding.formatStoredAmount(Number(r)||0,ccy,2,{typography:'screen'});
+  return ((ccy?ccy+' ':'')+(Number(r)/100).toFixed(2)).trim();
 }
 function sideFeeCostRows(cmp){
+  var R='text-align:right';
   var row=function(label,side){
     side=side||{};
     var amount=side.annual_cost_rappen==null?'nicht erfasst':sideFeeAmount(side.annual_cost_rappen);
-    return '<tr><td>'+sideFeeEsc(label)+'</td><td style="text-align:right">'+sideFeeEsc(side.pct_text||'nicht erfasst')
-      +'</td><td style="text-align:right">'+sideFeeEsc(amount)+'</td><td>'+sideFeeEsc(side.text||'')+'</td></tr>';
+    return sideFeeH('tr',{},[sideFeeH('td',{text:label}),sideFeeH('td',{style:R,text:side.pct_text||'nicht erfasst'}),
+      sideFeeH('td',{style:R,text:amount}),sideFeeH('td',{text:side.text||''})]);
   };
-  var diff=cmp.difference_rappen==null?'':'<tr><td colspan="2"><b>Differenz heute − vorgeschlagen</b></td><td style="text-align:right"><b>'
-    +sideFeeEsc(sideFeeAmount(cmp.difference_rappen))+'</b></td><td>nach Vermögensverwaltungsgebühr beider Seiten</td></tr>';
-  return row('Heutiges Depot',cmp.ist)+row('Ares-Strategie',cmp.soll)+diff;
+  var rows=[row('Heutiges Depot',cmp.ist),row('Ares-Strategie',cmp.soll)];
+  if(cmp.difference_rappen!=null)rows.push(sideFeeH('tr',{},[sideFeeH('td',{colspan:2},[sideFeeH('b',{text:'Differenz heute − vorgeschlagen'})]),
+    sideFeeH('td',{style:R},[sideFeeH('b',{text:sideFeeAmount(cmp.difference_rappen)})]),sideFeeH('td',{text:'nach Vermögensverwaltungsgebühr beider Seiten'})]));
+  return rows;
 }
 function sideFeeRenderDepotCheck(data){
   if(typeof document==='undefined')return;
   var host=document.getElementById('dc-content');
   if(!host)return;
   var box=document.getElementById('dc-side-fees');
-  if(!box){box=document.createElement('div');box.id='dc-side-fees';box.style.cssText='margin-top:12px;font-size:12px;line-height:1.5';host.appendChild(box);}
+  if(!box){box=sideFeeH('div',{id:'dc-side-fees',style:'margin-top:12px;font-size:12px;line-height:1.5'});host.appendChild(box);}
   var cmp=data&&data.cost_comparison;
-  if(!cmp){box.innerHTML='';return;}
-  box.innerHTML='<div style="font-weight:600;margin-bottom:4px">Laufende Vermögensverwaltungskosten heute und vorgeschlagen</div>'
-    +'<table style="width:100%;border-collapse:collapse"><thead><tr><th style="text-align:left">Seite</th><th style="text-align:right">Satz p.a.</th><th style="text-align:right">Betrag p.a.</th><th style="text-align:left">Grundlage</th></tr></thead><tbody>'
-    +sideFeeCostRows(cmp)+'</tbody></table>'
-    +'<div style="color:var(--n6);margin-top:4px">'+sideFeeEsc(cmp.label||'')+' '+sideFeeEsc(cmp.ter_note||'')+'</div>'
-    +'<div style="margin-top:4px">'+sideFeeEsc(cmp.status_text||'')+' <button class="btn btn-sm" type="button" onclick="openProviderFeesEditor()">Gebühr des heutigen Anbieters erfassen</button></div>'
-    +'<div id="dc-side-fees-editor"></div>';
+  if(!cmp){sideFeeFill(box,[]);return;}
+  var th=function(t,a){return sideFeeH('th',{style:'text-align:'+a,text:t});};
+  sideFeeFill(box,[
+    sideFeeH('div',{style:'font-weight:600;margin-bottom:4px',text:'Laufende Vermögensverwaltungskosten heute und vorgeschlagen'}),
+    sideFeeH('table',{style:'width:100%;border-collapse:collapse'},[
+      sideFeeH('thead',{},[sideFeeH('tr',{},[th('Seite','left'),th('Satz p.a.','right'),th('Betrag p.a.','right'),th('Grundlage','left')])]),
+      sideFeeH('tbody',{},sideFeeCostRows(cmp))]),
+    sideFeeH('div',{style:'color:var(--n6);margin-top:4px',text:(cmp.label||'')+' '+(cmp.ter_note||'')}),
+    sideFeeH('div',{style:'margin-top:4px'},[(cmp.status_text||'')+' ',
+      sideFeeH('button',{'class':'btn btn-sm',type:'button',text:'Gebühr des heutigen Anbieters erfassen',onclick:function(){openProviderFeesEditor();}})]),
+    sideFeeH('div',{id:'dc-side-fees-editor'})]);
 }
 if(typeof dcRender==='function'){
   var _sideFeeDcRender=dcRender;
   dcRender=function(data,stress){_sideFeeDcRender(data,stress);sideFeeRenderDepotCheck(data);};
 }
-function sideFeeDepotRowHtml(d){
+function sideFeeDepotRow(d){
   var f=d.fee||{},inp='padding:3px 4px;font-size:12px;border:1px solid var(--b1);border-radius:4px';
-  var opt=function(v,l,cur){return '<option value="'+v+'"'+(cur===v?' selected':'')+'>'+l+'</option>';};
-  return '<div class="sf-depot" data-wp="'+sideFeeEsc(d.wp_id)+'" style="margin-top:8px">'
-    +'<div style="font-weight:600">'+sideFeeEsc(d.label)+(d.age_note?' <span style="color:var(--warn)">'+sideFeeEsc(d.age_note)+'</span>':'')+'</div>'
-    +'<label>Satz % p.a. <input class="sf-rate" type="number" min="0" max="'+SIDE_FEE_MAX_PCT+'" step="0.01" style="'+inp+';width:70px" value="'+sideFeeBpsToPct(f.annual_bps)+'"></label> '
-    +'<label>MWST <select class="sf-vat" style="'+inp+'">'+opt('plus_vat','zzgl.',f.vat_status)+opt('incl_vat','inkl.',f.vat_status)+opt('no_vat','keine',f.vat_status)+'</select></label> '
-    +'<label>MWST-Satz % <input class="sf-vat-rate" type="number" min="0.01" max="30" step="0.01" style="'+inp+';width:60px" value="'+sideFeeBpsToPct(f.vat_rate_bps)+'"></label> '
-    +'<label>Herkunft <select class="sf-origin" style="'+inp+'">'+opt('client_statement','laut Kundenunterlagen',f.fee_origin)+opt('assumed_user_input','angenommen',f.fee_origin)+'</select></label> '
-    +'<label>Datum <input class="sf-date" type="date" style="'+inp+'" value="'+sideFeeEsc(f.as_of||'')+'"></label> '
-    +'<button class="btn btn-sm" type="button" data-sf-action="save">Speichern</button> '
-    +'<button class="btn btn-sm" type="button" data-sf-action="remove">Entfernen</button>'
-    +(d.fee_text?'<div style="color:var(--n6)">'+sideFeeEsc(d.fee_text)+'</div>':'')+'</div>';
+  var sel=function(cls,opts,cur){return sideFeeH('select',{'class':cls,style:inp},opts.map(function(o){return sideFeeH('option',{value:o[0],selected:cur===o[0],text:o[1]});}));};
+  var num=function(cls,min,max,w,v){return sideFeeH('input',{'class':cls,type:'number',min:min,max:max,step:'0.01',style:inp+';width:'+w,value:v});};
+  var lab=function(t,c){return sideFeeH('label',{},[t+' ',c]);};
+  return sideFeeH('div',{'class':'sf-depot','data-wp':d.wp_id,style:'margin-top:8px'},[
+    sideFeeH('div',{style:'font-weight:600'},[String(d.label||''),d.age_note?sideFeeH('span',{style:'color:var(--warn)',text:' '+d.age_note}):null]),
+    lab('Satz % p.a.',num('sf-rate','0',SIDE_FEE_MAX_PCT,'70px',sideFeeBpsToPct(f.annual_bps))),' ',
+    lab('MWST',sel('sf-vat',[['plus_vat','zzgl.'],['incl_vat','inkl.'],['no_vat','keine']],f.vat_status)),' ',
+    lab('MWST-Satz %',num('sf-vat-rate','0.01','30','60px',sideFeeBpsToPct(f.vat_rate_bps))),' ',
+    lab('Herkunft',sel('sf-origin',[['client_statement','laut Kundenunterlagen'],['assumed_user_input','angenommen']],f.fee_origin)),' ',
+    lab('Datum',sideFeeH('input',{'class':'sf-date',type:'date',style:inp,value:f.as_of||''})),' ',
+    sideFeeH('button',{'class':'btn btn-sm',type:'button','data-sf-action':'save',text:'Speichern'}),' ',
+    sideFeeH('button',{'class':'btn btn-sm',type:'button','data-sf-action':'remove',text:'Entfernen'}),
+    d.fee_text?sideFeeH('div',{style:'color:var(--n6)',text:d.fee_text}):null]);
 }
 function sideFeeReadDepot(el){
   var get=function(c){var x=el.querySelector('.'+c);return x?String(x.value||'').trim():'';};
@@ -122,9 +141,9 @@ async function openProviderFeesEditor(){
 }
 function sideFeeRenderEditor(box,mid,data,notice){
   var depots=(data&&data.depots)||[];
-  box.innerHTML=(notice?'<div role="status">'+sideFeeEsc(notice)+'</div>':'')
-    +'<div style="color:var(--n6)">'+sideFeeEsc(data&&data.status_text||'')+' Konten und Liquidität tragen keine Vermögensverwaltungsgebühr.</div>'
-    +(depots.length?depots.map(sideFeeDepotRowHtml).join(''):'<div>Kein aktives Wertschriftendepot im Beratungsvermögen erfasst.</div>');
+  sideFeeFill(box,[notice?sideFeeH('div',{role:'status',text:notice}):null,
+    sideFeeH('div',{style:'color:var(--n6)',text:(data&&data.status_text||'')+' Konten und Liquidität tragen keine Vermögensverwaltungsgebühr.'})]
+    .concat(depots.length?depots.map(sideFeeDepotRow):[sideFeeH('div',{text:'Kein aktives Wertschriftendepot im Beratungsvermögen erfasst.'})]));
   box.onclick=async function(ev){
     var btn=ev.target&&ev.target.closest?ev.target.closest('[data-sf-action]'):null;
     if(!btn)return;
@@ -148,13 +167,15 @@ function sideFeeRenderBacktestFields(){
   if(!anchor||document.getElementById('bt-bm-vat'))return;
   var holder=anchor.closest?anchor.closest('div').parentNode:anchor.parentNode;
   var inp='font-size:11px;padding:3px 5px';
-  var div=document.createElement('div');
-  div.style.cssText='display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px;font-size:11px';
-  div.innerHTML='<label>MWST <select class="fi" id="bt-bm-vat" style="'+inp+'"><option value="">keine</option><option value="plus_vat">zzgl.</option><option value="incl_vat">inkl.</option></select></label>'
-    +'<label>MWST-Satz % <input class="fi" id="bt-bm-vat-rate" type="number" min="0.01" max="30" step="0.01" style="'+inp+';width:60px"></label>'
-    +'<label title="Die Renditereihen sind Kurse von Indexfonds; deren Fondskosten sind bereits enthalten. Nur zusätzliche Annahme, wird nicht abgezogen.">Zusätzliche Produktkosten (TER) % <input class="fi" id="bt-bm-ter" type="number" min="0" max="'+SIDE_FEE_MAX_PCT+'" step="0.01" style="'+inp+';width:60px"></label>'
-    +'<span style="color:var(--n6)">offengelegt, nicht abgezogen</span>'
-    +'<button class="btn btn-sm" type="button" onclick="sideFeeSaveBenchmark()">Für dieses Mandat speichern</button>';
+  var num=function(id,min,max){return sideFeeH('input',{'class':'fi',id:id,type:'number',min:min,max:max,step:'0.01',style:inp+';width:60px'});};
+  var div=sideFeeH('div',{style:'display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px;font-size:11px'},[
+    sideFeeH('label',{},['MWST ',sideFeeH('select',{'class':'fi',id:'bt-bm-vat',style:inp},[
+      sideFeeH('option',{value:'',text:'keine'}),sideFeeH('option',{value:'plus_vat',text:'zzgl.'}),sideFeeH('option',{value:'incl_vat',text:'inkl.'})])]),
+    sideFeeH('label',{},['MWST-Satz % ',num('bt-bm-vat-rate','0.01','30')]),
+    sideFeeH('label',{title:'Die Renditereihen sind Kurse von Indexfonds; deren Fondskosten sind bereits enthalten. Nur zusätzliche Annahme, wird nicht abgezogen.'},
+      ['Zusätzliche Produktkosten (TER) % ',num('bt-bm-ter','0',SIDE_FEE_MAX_PCT)]),
+    sideFeeH('span',{style:'color:var(--n6)',text:'offengelegt, nicht abgezogen'}),
+    sideFeeH('button',{'class':'btn btn-sm',type:'button',text:'Für dieses Mandat speichern',onclick:function(){sideFeeSaveBenchmark();}})]);
   holder.appendChild(div);
 }
 function btSideFeeQuery(){
@@ -181,15 +202,15 @@ async function sideFeeSaveBenchmark(){
 }
 
 // --- A/B: erwartete Rendite nach eigener Policy-Gebuehr (Server-Satz) ---------
-function sideFeeAbNetHtml(data){
+function sideFeeAbNetEl(data){
   var a=(data&&data.policy_a)||{},b=(data&&data.policy_b)||{},eq=(data&&data.fee_equivalence)||{};
-  if(a.expected_return_net_bps==null&&b.expected_return_net_bps==null)return '';
+  if(a.expected_return_net_bps==null&&b.expected_return_net_bps==null)return null;
   var pct=function(v){return v==null?'nicht berechenbar':(typeof fmtPct==='function'?fmtPct(v,1):(v/100).toFixed(1)+' %');};
   var d=data.expected_return_net_delta_bps;
   var delta=d==null?'nicht gleichwertig':(typeof fmtSignedPct==='function'?fmtSignedPct(d,1):String(d/100));
-  return '<div id="ab-net-row" style="margin-top:8px;font-size:12px;line-height:1.5">'
-    +'<b>Erwartete Rendite nach Gebühren</b>: A '+sideFeeEsc(pct(a.expected_return_net_bps))+' · B '+sideFeeEsc(pct(b.expected_return_net_bps))+' · B − A '+sideFeeEsc(delta)
-    +'<div style="color:var(--n6)">A: '+sideFeeEsc(a.fee_text||'')+' B: '+sideFeeEsc(b.fee_text||'')+' '+sideFeeEsc(eq.label||'')+'</div></div>';
+  return sideFeeH('div',{id:'ab-net-row',style:'margin-top:8px;font-size:12px;line-height:1.5'},[
+    sideFeeH('b',{text:'Erwartete Rendite nach Gebühren'}),': A '+pct(a.expected_return_net_bps)+' · B '+pct(b.expected_return_net_bps)+' · B − A '+delta,
+    sideFeeH('div',{style:'color:var(--n6)',text:'A: '+(a.fee_text||'')+' B: '+(b.fee_text||'')+' '+(eq.label||'')})]);
 }
 var SIDE_FEE_AB_DATA=null;
 if(typeof abRender==='function'){
@@ -201,7 +222,8 @@ if(typeof abRenderRiskMetrics==='function'){
   abRenderRiskMetrics=function(a,b,diff){
     _sideFeeAbRender(a,b,diff);
     var el=typeof document!=='undefined'&&document.getElementById('ab-risk-metrics');
-    if(el&&SIDE_FEE_AB_DATA)el.innerHTML+=sideFeeAbNetHtml(SIDE_FEE_AB_DATA);
+    var row=el&&SIDE_FEE_AB_DATA?sideFeeAbNetEl(SIDE_FEE_AB_DATA):null;
+    if(row)el.appendChild(row);
   };
 }
 // H-318a F-7: Legende und Kennzahlen nennen die Kostenbasis je Reihe
@@ -213,12 +235,12 @@ function sideFeeSeriesLabel(label){
   var basis=m[1]==='SOLL'?b.soll:b.benchmark;
   return basis?m[1]+' ('+m[2]+', '+basis+')':t;
 }
-function sideFeeBtBasisHtml(data){
+function sideFeeBtBasisEls(data){
   var b=(data&&data.series_cost_basis)||null,eq=(data&&data.comparison_equivalence)||{};
-  if(!b)return '';
+  if(!b)return [];
   var line='SOLL '+b.soll+(data.benchmark?' · Benchmark '+b.benchmark:'');
-  var lab=data.benchmark&&eq.label?'<div style="font-weight:600;color:'+(eq.equivalent?'var(--n6)':'var(--warn)')+'">'+sideFeeEsc(eq.label)+'</div>':'';
-  return '<div style="color:var(--n6)">'+sideFeeEsc(line)+'</div>'+lab;
+  return [sideFeeH('div',{style:'color:var(--n6)',text:line}),
+    data.benchmark&&eq.label?sideFeeH('div',{style:'font-weight:600;color:'+(eq.equivalent?'var(--n6)':'var(--warn)'),text:eq.label}):null];
 }
 if(typeof btRenderLineChart==='function'){
   var _sideFeeBtLine=btRenderLineChart;
@@ -236,7 +258,7 @@ if(typeof btRender==='function'){
     if(!t||!t.parentNode)return;
     var el=document.getElementById('bt-side-fee-basis');
     if(!el){el=document.createElement('div');el.id='bt-side-fee-basis';el.style.margin='4px 0';t.parentNode.insertBefore(el,t);}
-    el.innerHTML=sideFeeBtBasisHtml(data);
+    sideFeeFill(el,sideFeeBtBasisEls(data));
     var ths=t.querySelectorAll?t.querySelectorAll('th'):[];
     for(var i=0;i<ths.length;i++){var n=ths[i].lastChild;if(n&&n.nodeType===3)n.nodeValue=sideFeeSeriesLabel(n.nodeValue);}
   };
