@@ -168,8 +168,10 @@ export function MonteCarloPathsChart({
   const minValue = 0;
 
   const xFor = (i: number) => PADDING_LEFT + (i / (n - 1)) * PLOT_W;
+  // H-318c P1-3: nie ausserhalb der Zeichenflaeche -- unter 0 = aufgebraucht
+  // (Zeitpunkt steht als Text unter dem Faecher, depletion_note vom Server).
   const yFor = (v: number) =>
-    PADDING_TOP + PLOT_H - ((v - minValue) / (maxValue - minValue || 1)) * PLOT_H;
+    PADDING_TOP + PLOT_H - ((Math.min(Math.max(v, minValue), maxValue) - minValue) / (maxValue - minValue || 1)) * PLOT_H;
 
   // Polyline-Strings
   const p50Line = p50.map((v, i) => `${xFor(i)},${yFor(v)}`).join(' ');

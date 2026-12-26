@@ -85,7 +85,8 @@ def predates_fx_effective_hash(effective_constraints_json: Any) -> bool:
 
 class StaleAllocationReason(str):
     """KN-B / E2E2-05: Veraltet-Meldung mit maschinenlesbarer Ursache --
-    ``kind`` ("fx_rate", "calculation_basis", "inputs", "mortality_table") und
+    ``kind`` ("fx_rate", "calculation_basis", "inputs", "mortality_table",
+    "household") und
     ``currencies``; beim Tafelgrund zusaetzlich ``cause_text``."""
 
 
@@ -126,6 +127,61 @@ def mortality_table_stale_message(cause_text: str | None) -> StaleAllocationReas
     return reason
 
 
+# H-318c P2-9: Schluessel des Zeilen-Pruefwerts (Vermoegen, Cashflows, Ziele,
+# Zufluesse ohne Projektionskontext) in ``effective_constraints_json``. Damit
+# nennt ein typisierter Horizontgrund (Tafel, Personen) gleichzeitig
+# geaenderte Eingaben mit, statt sie zu verdecken.
+INPUT_ROWS_SNAPSHOT_KEY = "input_rows_snapshot_hash"
+OTHER_INPUTS_CHANGED_TEXT = "zudem Vermögen, Cashflows oder Ziele geändert"
+
+
+def input_rows_changed(stored_constraints: Any, current_rows_hash: str | None) -> bool:
+    """Weicht der gespeicherte Zeilen-Pruefwert vom heutigen ab? Ohne
+    gespeicherten Wert (Allokation vor H-318c, manuell): keine Aussage (False)."""
+    stored = stored_constraints.get(INPUT_ROWS_SNAPSHOT_KEY) if isinstance(stored_constraints, dict) else None
+    return bool(stored) and bool(current_rows_hash) and stored != current_rows_hash
+
+
+def typed_stale_message(causes: Any, *, other_inputs_changed: bool = False) -> StaleAllocationReason | None:
+    """H-310/H-318c: Veraltung mit typisierten Gruenden ``[(kind, text)]``
+    (Sterbetafel, Personen des Horizonts); alle Gruende werden genannt, die
+    Art ist die des ersten. Geaenderte Eingaben daneben (P2-9) stehen als
+    Zusatz. None ohne typisierten Grund."""
+    causes = [(str(kind), str(text)) for kind, text in (causes or ()) if text]
+    if not causes:
+        return None
+    texts = [text for _kind, text in causes]
+    if other_inputs_changed:
+        texts.append(OTHER_INPUTS_CHANGED_TEXT)
+    cause_text = "; ".join(texts)
+    reason = _stale_reason(
+        f"Die gespeicherte Soll-Allokation ist veraltet: {cause_text}. Bitte Strategie neu "
+        "berechnen; alte Targets werden nicht mit einer aktuellen Analyse kombiniert.",
+        causes[0][0],
+    )
+    reason.cause_text = cause_text
+    reason.kinds = tuple(kind for kind, _text in causes) + (("inputs",) if other_inputs_changed else ())
+    return reason
+
+
+# H-318c (unbestaetigter Befund «foundation/legacy»): ein Pruefwert der beiden
+# aeltesten Varianten bindet weder Projektionskontext noch Tafel oder
+# Personen -- nie still frisch, sondern mit diesem Grund veraltet.
+UNBOUND_PROJECTION_CAUSE = (
+    "Berechnungsgrundlage aktualisiert (diese ältere Berechnung band Planungshorizont, "
+    "Sterbetafel und Wechselkurse nicht)"
+)
+
+
+def unbound_projection_stale_message() -> StaleAllocationReason:
+    reason = _stale_reason(
+        f"Die gespeicherte Soll-Allokation ist veraltet: {UNBOUND_PROJECTION_CAUSE} -- bitte neu berechnen.",
+        "calculation_basis",
+    )
+    reason.cause_text = UNBOUND_PROJECTION_CAUSE
+    return reason
+
+
 # KN-B / E2E2-05: Ursachen einer Veraltung fuer die Status-APIs (Publikation,
 # Envelope). Schluessel: Ursachenart der Allokationspruefung bzw. die
 # Abhaengigkeitsart der Invalidierung (models/snapshots.DEPENDENCY_SOURCES).
@@ -134,6 +190,7 @@ FRESHNESS_CAUSE_TEXTS = {
     "calculation_basis": "Berechnungsgrundlage aktualisiert",
     "inputs": "Vermögen, Cashflows oder Ziele geändert",
     "mortality_table": "Sterbetafel aktualisiert – Planungshorizont neu berechnen",
+    "household": "Personen- oder Partnerdaten geändert – Planungshorizont neu berechnen",
     "client": "Stammdaten des Kunden geändert",
     "mandate": "Mandatsdaten geändert",
     "planning": "Planungsannahmen geändert",
@@ -179,6 +236,10 @@ __all__ = [
     "StaleAllocationReason",
     "freshness_cause",
     "mortality_table_stale_message",
+    "INPUT_ROWS_SNAPSHOT_KEY",
+    "input_rows_changed",
+    "typed_stale_message",
+    "unbound_projection_stale_message",
     "predates_fx_effective_hash",
     "stale_allocation_message",
     "INPUT_SNAPSHOT_VERSION_FX_EFFECTIVE",

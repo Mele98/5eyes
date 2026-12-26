@@ -728,7 +728,7 @@ def _build_goal_analysis(
                 "hardness": getattr(goal, "hardness", None),
                 "rank": int(goal.rank or 0),
                 "weight_bps": _goal_weight(goal),
-                # Gewicht der Erfolgs-Wkt. gesamt wie im Bericht (AR-2): roh.
+                # Gewicht der Erfolgs-Wkt. je Ziel (gewichtet) wie im Bericht (AR-2): roh.
                 "success_weight_bps": int(goal.weight_bps or 0),
                 "target_amount_rappen": target_rappen,
                 "target_wealth_rappen": int(goal.target_wealth_rappen) if goal.target_wealth_rappen is not None else None,

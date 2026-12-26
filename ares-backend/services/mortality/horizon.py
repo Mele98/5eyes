@@ -164,18 +164,46 @@ def _bfs_death_age_offset(current_age: int, sex: str) -> int:
     return max(1, BFS_PERIOD_TABLE.max_age - current_age + 1)
 
 
+# H-318c P1-1: hoechstes plausibles Alter eines erfassten Geburtsdatums,
+# dieselbe Grenze wie die Eingabepruefung (schemas/clients.py, 120 Jahre).
+MAX_PLAUSIBLE_AGE_YEARS = 120
+
+
+def _plausible_birth_year(date_of_birth: Any, reference_year: int | None) -> tuple[int | None, bool]:
+    """(Geburtsjahr, unplausibel) eines erfassten Geburtsdatums.
+
+    H-318c P1-1: ein Datum in der Zukunft (Geburtsjahr nach dem Bezugsjahr)
+    oder ein Alter ueber MAX_PLAUSIBLE_AGE_YEARS ist kein Geburtsdatum: es wird
+    nicht verwendet (kein Horizont aus einem Tippfehler wie «2064»), sondern
+    als unplausibel gemeldet. Bestandsdaten vor der Eingabepruefung koennen
+    solche Werte enthalten. Leer/anderes Format: (None, False) wie bisher."""
+    dob = str(date_of_birth or "").strip()
+    if not (len(dob) >= 4 and dob[:4].isdigit()):
+        return None, False
+    year = int(dob[:4])
+    if reference_year is None:
+        reference_year = _bound_valuation_date().year
+    if year > int(reference_year) or int(reference_year) - year > MAX_PLAUSIBLE_AGE_YEARS:
+        return None, True
+    return year, False
+
+
 def _person_birth_year_and_sex(
     *, date_of_birth: Any, salutation: Any, fallback_birth_year: Any,
-    fallback_sex: Any,
+    fallback_sex: Any, reference_year: int | None = None, partner: bool = False,
 ) -> tuple[int | None, str | None]:
     """Tagesgenaues client.date_of_birth wird bevorzugt, faellt aber auf
     mandate.client_birth_year zurueck (Jahresgenauigkeit) -- identische
     Prioritaet wie services.planning_horizon._person_life_expectancy_year.
-    Analog fuer salutation vs. client_sex."""
-    birth_year = None
-    dob = str(date_of_birth or "").strip()
-    if len(dob) >= 4 and dob[:4].isdigit():
-        birth_year = int(dob[:4])
+    Analog fuer salutation vs. client_sex. Beim Partner (``partner=True``)
+    zaehlt ein unplausibles Geburtsdatum (H-318c P1-1, ``_plausible_birth_year``)
+    als nicht erfasst; die Hauptperson bleibt unveraendert (ihr Datum ist seit
+    VALID-01 geprueft, Altbestand ueber 120 Jahre greift die Tafel-Untergrenze)."""
+    if partner:
+        birth_year, _ = _plausible_birth_year(date_of_birth, reference_year)
+    else:
+        dob = str(date_of_birth or "").strip()
+        birth_year = int(dob[:4]) if len(dob) >= 4 and dob[:4].isdigit() else None
     if birth_year is None:
         fb = int(fallback_birth_year or 0)
         birth_year = fb if fb > 0 else None
@@ -394,24 +422,42 @@ def quantile_offset_from_survival(
     return max(1, len(survival))
 
 
-def _planning_persons(
+def primary_planning_person(
+    mandate, *, reference_year: int | None = None, client: Any = None,
+) -> tuple[int | None, str | None]:
+    """(Geburtsjahr, Geschlecht M/F) der Hauptperson -- dieselbe Prioritaet
+    wie der Horizont (client.date_of_birth/salutation vor mandate.client_birth_year/
+    client_sex). H-318c P2-10: die Validierung der Mortalitaets-Simulation
+    liest dieselbe Person wie der Horizont, nicht nur das Mandatsfeld."""
+    if client is None:
+        client = getattr(mandate, "client", None)
+    return _person_birth_year_and_sex(
+        date_of_birth=getattr(client, "date_of_birth", None) if client is not None else None,
+        salutation=getattr(client, "salutation", None) if client is not None else None,
+        fallback_birth_year=getattr(mandate, "client_birth_year", None),
+        fallback_sex=getattr(mandate, "client_sex", None), reference_year=reference_year,
+    )
+
+
+def _planning_person_birth_years(
     mandate, *, reference_year: int, client: Any,
 ) -> tuple[list[tuple[int, str]], bool]:
-    """(Personen als (Alter, Geschlecht), partner_incomplete).
+    """(Personen als (Geburtsjahr, Geschlecht), partner_incomplete).
 
     partner_incomplete: es gibt Hinweise auf einen Partner (Name, Anrede oder
-    Geburtsdatum), aber Geburtsjahr oder Geschlecht fehlen. Der Horizont
-    faellt dann auf die Einzelperson zurueck (CIO-Entscheid) und das
-    Reasoning sagt es (mortality_planning_horizon_note)."""
+    Geburtsdatum), aber Geburtsjahr oder Geschlecht fehlen bzw. das
+    Geburtsdatum ist unplausibel (H-318c P1-1). Der Horizont faellt dann auf
+    die Einzelperson zurueck (CIO-Entscheid) und das Reasoning sagt es
+    (mortality_planning_horizon_note)."""
     persons: list[tuple[int, str]] = []
     primary_birth_year, primary_sex = _person_birth_year_and_sex(
         date_of_birth=getattr(client, "date_of_birth", None) if client is not None else None,
         salutation=getattr(client, "salutation", None) if client is not None else None,
         fallback_birth_year=getattr(mandate, "client_birth_year", None),
-        fallback_sex=getattr(mandate, "client_sex", None),
+        fallback_sex=getattr(mandate, "client_sex", None), reference_year=reference_year,
     )
     if primary_birth_year is not None and primary_sex is not None:
-        persons.append((max(0, reference_year - primary_birth_year), primary_sex))
+        persons.append((primary_birth_year, primary_sex))
 
     partner_incomplete = False
     if client is not None:
@@ -419,10 +465,10 @@ def _planning_persons(
             date_of_birth=getattr(client, "partner_date_of_birth", None),
             salutation=getattr(client, "partner_salutation", None),
             fallback_birth_year=None,
-            fallback_sex=None,
+            fallback_sex=None, reference_year=reference_year, partner=True,
         )
         if partner_birth_year is not None and partner_sex is not None:
-            persons.append((max(0, reference_year - partner_birth_year), partner_sex))
+            persons.append((partner_birth_year, partner_sex))
         else:
             partner_incomplete = any(
                 str(getattr(client, field, None) or "").strip()
@@ -432,6 +478,46 @@ def _planning_persons(
                 )
             )
     return persons, partner_incomplete
+
+
+def _planning_persons(
+    mandate, *, reference_year: int, client: Any,
+) -> tuple[list[tuple[int, str]], bool]:
+    """(Personen als (Alter, Geschlecht), partner_incomplete) -- siehe
+    ``_planning_person_birth_years``."""
+    persons, partner_incomplete = _planning_person_birth_years(
+        mandate, reference_year=reference_year, client=client,
+    )
+    return [(max(0, reference_year - year), sex) for year, sex in persons], partner_incomplete
+
+
+def partner_birth_date_implausible(
+    mandate=None, *, client: Any = None, reference_year: int | None = None,
+) -> bool:
+    """H-318c P1-1: erfasstes Partner-Geburtsdatum in der Zukunft oder mit
+    Alter ueber MAX_PLAUSIBLE_AGE_YEARS (Bestandsdaten vor der Eingabepruefung).
+    Der Horizont rechnet dann ohne Partner und sagt es (nie still)."""
+    client = _resolve_client(mandate, client)
+    if client is None:
+        return False
+    if reference_year is None:
+        reference_year = mandate_reference_year(mandate)
+    return _plausible_birth_year(getattr(client, "partner_date_of_birth", None), reference_year)[1]
+
+
+PARTNER_BIRTH_DATE_IMPLAUSIBLE_NOTE = (
+    "Geburtsdatum des Partners unplausibel (in der Zukunft oder Alter über "
+    f"{MAX_PLAUSIBLE_AGE_YEARS} Jahre): Planungshorizont ohne Partner gerechnet – "
+    "bitte Stammdaten korrigieren."
+)
+
+
+def household_horizon_note(mandate, *, client: Any = None) -> str | None:
+    """Kundentext zum Haushalt des Horizonts, oder None: derzeit nur der
+    Hinweis auf ein unplausibles Partner-Geburtsdatum (H-318c P1-1)."""
+    if partner_birth_date_implausible(mandate, client=client):
+        return PARTNER_BIRTH_DATE_IMPLAUSIBLE_NOTE
+    return None
 
 
 def _planning_quantile_offset(
@@ -462,19 +548,19 @@ def mortality_planning_horizon_note(
         mandate, reference_year=reference_year, client=client,
     )
     consequence = (
-        "Cashflows und Ausgabenziele enden danach; Vermoegensziele werden "
+        "Cashflows und Ausgabenziele enden danach; Vermögensziele werden "
         "weiter bewertet."
     )
     if offset is None:
         return (
-            "Mortalitaets-Horizont: keine Sterbetafel anwendbar -- kein "
+            "Mortalitäts-Horizont: keine Sterbetafel anwendbar – kein "
             "Cutoff (unbefristeter Horizont)."
         )
     end_year = reference_year + offset
     life_expectancy_year = int(getattr(mandate, "life_expectancy_year", 0) or 0)
     if life_expectancy_year and life_expectancy_year > reference_year:
         return (
-            f"Mortalitaets-Horizont bis {end_year}: Berater-Vorgabe "
+            f"Mortalitäts-Horizont bis {end_year}: Berater-Vorgabe "
             f"(Mandat-Lebenserwartung). {consequence}"
         )
     quantile_pct = int(round(MORTALITY_PLANNING_QUANTILE * 100))
@@ -484,7 +570,7 @@ def mortality_planning_horizon_note(
     if len(persons) >= 2:
         basis = (
             f"{quantile_pct}-%-Quantil bis zum Tod der Letztversterbenden "
-            f"Person des Paares (BFS {BFS_TABLE_PERIOD_LABEL}, Unabhaengigkeitsannahme "
+            f"Person des Paares (BFS {BFS_TABLE_PERIOD_LABEL}, Unabhängigkeitsannahme "
             "zwischen den beiden Sterblichkeiten)"
         )
     else:
@@ -492,13 +578,15 @@ def mortality_planning_horizon_note(
             f"{quantile_pct}-%-Quantil der Lebensdauer, Einzelperson "
             f"(BFS {BFS_TABLE_PERIOD_LABEL})"
         )
-        if partner_incomplete:
+        if partner_birth_date_implausible(mandate, client=client, reference_year=reference_year):
+            basis += "; " + PARTNER_BIRTH_DATE_IMPLAUSIBLE_NOTE.rstrip(".")
+        elif partner_incomplete:
             basis += (
-                "; Partner erfasst, aber ohne vollstaendiges Geburtsdatum/"
-                "Anrede -- Horizont ohne Partner gerechnet"
+                "; Partner erfasst, aber ohne vollständiges Geburtsdatum/"
+                "Anrede – Horizont ohne Partner gerechnet"
             )
     return (
-        f"Mortalitaets-Horizont bis {end_year}: {basis} "
+        f"Mortalitäts-Horizont bis {end_year}: {basis} "
         f"[{MORTALITY_PLANNING_QUANTILE_VERSION}]. {consequence}"
     )
 
@@ -552,6 +640,7 @@ def planning_life_expectancy_year(
             salutation=None,
             fallback_birth_year=fallback,
             fallback_sex=None,
+            partner=dob == "partner_date_of_birth",
         )[0]
         for dob, fallback in (
             ("date_of_birth", getattr(mandate, "client_birth_year", None)),
@@ -636,7 +725,8 @@ def planning_horizon_basis(
             )
             p80_text = f" Längerer Planungshorizont (80-%-Quantil, letzter Überlebender): Ende {p80}."
         else:
-            method = "quantile_last_survivor" if simulation else "median_longer_living_person"
+            # H-318c P2-8: Einzelperson nie «last_survivor».
+            method = "quantile_single_person" if simulation else "median_longer_living_person"
             label = f"Ende {year} (Lebenserwartung BFS-Sterbetafel)"
             how = (
                 f"{quantile_label} (Mortalitäts-Simulation aktiv)"
@@ -646,7 +736,10 @@ def planning_horizon_basis(
             p80_text = f" Längerer Planungshorizont (80-%-Quantil): {p80}."
     if p80 is not None and p80_text:
         text += p80_text
-    if partner_incomplete:
+    partner_implausible = partner_birth_date_implausible(mandate, client=client, reference_year=reference_year)
+    if partner_implausible:
+        text += " " + PARTNER_BIRTH_DATE_IMPLAUSIBLE_NOTE
+    elif partner_incomplete:
         text += " Partner ohne vollständiges Geburtsdatum/Anrede: ohne Partner gerechnet."
     return {
         "version": PLANNING_HORIZON_DATASET_VERSION,
@@ -658,12 +751,31 @@ def planning_horizon_basis(
         "quantile": quantile,
         "couple": couple,
         "partner_incomplete": partner_incomplete,
+        "partner_birth_date_implausible": partner_implausible,
         "override": override,
         "year": year,
         "longevity_year_p80": p80,
         "label": label,
         "text": text,
     }
+
+
+def _table_horizon_persons(mandate) -> list[tuple[int, str]] | None:
+    """Personen (Geburtsjahr, Geschlecht) des Tafel-Horizonts, oder None ohne
+    Tafelbezug (kein Mandat, Berater-Override, Ausland, keine Person)."""
+    if mandate is None:
+        return None
+    reference_year = mandate_reference_year(mandate)
+    override_year = int(getattr(mandate, "life_expectancy_year", 0) or 0)
+    if override_year and override_year > reference_year:
+        return None
+    if _mandate_jurisdiction_outside_run(mandate) not in _BFS_TABLE_JURISDICTIONS:
+        return None
+    persons, _ = _planning_person_birth_years(
+        mandate, reference_year=reference_year,
+        client=_resolve_client(mandate, None),
+    )
+    return persons or None
 
 
 def mortality_table_snapshot_fields(mandate) -> dict:
@@ -674,29 +786,36 @@ def mortality_table_snapshot_fields(mandate) -> dict:
     so berechnete Empfehlung "Neuberechnung noetig", auch wenn die laengere
     Lebenserwartung die Laenge der Cashflow-Serie nicht aendert (Horizont vom
     Risikoprofil oder von Zielen bestimmt, Solver-Cutoff bei aktiver
-    Mortalitaets-Simulation). Mandate ohne Tafelbezug behalten ihren Hash."""
-    if mandate is None:
-        return {}
-    reference_year = mandate_reference_year(mandate)
-    override_year = int(getattr(mandate, "life_expectancy_year", 0) or 0)
-    if override_year and override_year > reference_year:
-        return {}
-    if _mandate_jurisdiction_outside_run(mandate) not in _BFS_TABLE_JURISDICTIONS:
-        return {}
-    persons, _ = _planning_persons(
-        mandate, reference_year=reference_year,
-        client=_resolve_client(mandate, None),
-    )
+    Mortalitaets-Simulation). Mandate ohne Tafelbezug behalten ihren Hash.
+
+    H-318c P1-2: zusaetzlich die Personen des Horizonts (``mortality_household``:
+    Geburtsjahr und Geschlecht je Person, Hauptperson zuerst, Partner danach),
+    sobald sie nicht schon ueber ``mandate.client_birth_year/client_sex`` im
+    Hash stehen -- der Horizont bevorzugt Geburtsdatum/Anrede des Kunden und
+    rechnet den Partner mit. Vorher machte eine Aenderung von
+    Partner-Geburtsdatum, Partner-Anrede oder Anrede der Hauptperson die
+    Empfehlung nicht veraltet. Einzelpersonen, deren Kundendaten dem Mandat
+    entsprechen, behalten ihren Hash."""
+    persons = _table_horizon_persons(mandate)
     if not persons:
         return {}
-    return {"mortality_table": BFS_TABLE_VERSION}
+    fields: dict = {"mortality_table": BFS_TABLE_VERSION}
+    baseline = [(int(getattr(mandate, "client_birth_year", 0) or 0), _normalize_bfs_sex(getattr(mandate, "client_sex", None)))]
+    if persons != baseline:
+        fields["mortality_household"] = [list(person) for person in persons]
+    return fields
 
 
 def mortality_table_constraint_fields(mandate) -> dict:
-    """Tafelversion der Allokation fuer ``effective_constraints_json`` (H-310):
-    immer geschrieben, None = ohne Tafelbezug berechnet. Grundlage von
-    ``mortality_table_stale_cause``."""
-    return {"mortality_table": mortality_table_snapshot_fields(mandate).get("mortality_table")}
+    """Tafelversion und Personen der Allokation fuer ``effective_constraints_json``
+    (H-310, H-318c): immer geschrieben, None = ohne Tafelbezug berechnet.
+    Grundlage von ``mortality_table_stale_cause`` und
+    ``mortality_household_stale_cause``."""
+    persons = _table_horizon_persons(mandate)
+    return {
+        "mortality_table": BFS_TABLE_VERSION if persons else None,
+        "mortality_household": [list(person) for person in persons] if persons else None,
+    }
 
 
 # H-310 «bfs» (Trockenlauf 3d): typisierter Veraltet-Grund. Wird eine
@@ -705,6 +824,26 @@ def mortality_table_constraint_fields(mandate) -> dict:
 MORTALITY_TABLE_STALE_CAUSE = (
     f"Sterbetafel aktualisiert (BFS {BFS_TABLE_PERIOD_LABEL}) – Planungshorizont neu berechnen"
 )
+# H-318c P1-2: typisierter Grund, wenn sich die Personen des Horizonts
+# geaendert haben (Geburtsdatum oder Anrede von Hauptperson oder Partner).
+HOUSEHOLD_STALE_CAUSE = (
+    "Personen- oder Partnerdaten geändert (Geburtsdatum, Anrede) – Planungshorizont neu berechnen"
+)
+# Allokation vor H-318c (ohne gespeicherte Personen), deren Pruefwert nur
+# wegen der neu gebundenen Personen nicht mehr passt: keine Aenderung
+# behaupten, aber nie still frisch.
+HOUSEHOLD_UNBOUND_CAUSE = (
+    "Planungshorizont: Personen- und Partnerdaten neu in die Prüfung aufgenommen – "
+    "Planungshorizont neu berechnen"
+)
+
+
+def _allocation_constraints(allocation) -> dict | None:
+    try:
+        constraints = json.loads(getattr(allocation, "effective_constraints_json", None) or "")
+    except (TypeError, ValueError):
+        return None
+    return constraints if isinstance(constraints, dict) else None
 
 
 def mortality_table_stale_cause(mandate, allocation) -> str | None:
@@ -720,15 +859,48 @@ def mortality_table_stale_cause(mandate, allocation) -> str | None:
     current = mortality_table_snapshot_fields(mandate).get("mortality_table")
     if current is None or allocation is None:
         return None
-    try:
-        constraints = json.loads(getattr(allocation, "effective_constraints_json", None) or "")
-    except (TypeError, ValueError):
-        return None
-    if not isinstance(constraints, dict):
+    constraints = _allocation_constraints(allocation)
+    if constraints is None:
         return None
     if "mortality_table" in constraints and constraints["mortality_table"] in (None, current):
         return None
     return MORTALITY_TABLE_STALE_CAUSE
+
+
+def mortality_household_stale_cause(mandate, allocation) -> str | None:
+    """H-318c P1-2: Ursachentext, wenn die Personen des Horizonts (Geburtsjahr,
+    Geschlecht von Hauptperson und Partner) seit der Berechnung geaendert
+    haben; sonst None. Nur mit Tafelbezug damals und heute (sonst bestimmt
+    die Tafel den Horizont nicht, ein Personenwechsel ist dann kein
+    Horizontgrund). Fehlt der Schluessel (vor H-318c) und bindet der
+    Pruefwert heute die Personen: ``HOUSEHOLD_UNBOUND_CAUSE``."""
+    if allocation is None:
+        return None
+    current = mortality_table_constraint_fields(mandate)["mortality_household"]
+    constraints = _allocation_constraints(allocation)
+    if current is None or constraints is None:
+        return None
+    if "mortality_household" not in constraints:
+        return HOUSEHOLD_UNBOUND_CAUSE if "mortality_household" in mortality_table_snapshot_fields(mandate) else None
+    stored = constraints["mortality_household"]
+    if stored is None or stored == current:
+        return None
+    return HOUSEHOLD_STALE_CAUSE
+
+
+def horizon_stale_causes(mandate, allocation) -> list[tuple[str, str]]:
+    """Typisierte Horizont-Gruende einer Veraltung als ``[(kind, text)]``:
+    Tafel (``mortality_table``) und Personen (``household``). Der Hinweis
+    «neu in die Pruefung aufgenommen» entfaellt neben dem Tafelgrund (der
+    Tafelgrund verlangt die Neuberechnung des Horizonts ohnehin)."""
+    causes: list[tuple[str, str]] = []
+    table = mortality_table_stale_cause(mandate, allocation)
+    if table:
+        causes.append(("mortality_table", table))
+    household = mortality_household_stale_cause(mandate, allocation)
+    if household and not (table and household == HOUSEHOLD_UNBOUND_CAUSE):
+        causes.append(("household", household))
+    return causes
 
 
 def life_expectancy_year_from_mandate(

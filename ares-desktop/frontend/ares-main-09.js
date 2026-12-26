@@ -3221,7 +3221,7 @@ function goalSuccessSubText(summary){
   return summary.estimated?(text+' \u00b7 '+GOAL_SUCCESS_ESTIMATE_HINT):text;
 }
 function goalSuccessTileText(summary){
-  return summary&&summary.weightedBps!=null?(fmtNumber(summary.weightedBps/100,0)+'\u00a0%'):'\u2014';
+  return summary&&summary.weightedBps!=null?fmtProbPct(summary.weightedBps/100):'\u2014';
 }
 function setGoalSuccessTile(summary){renderGoalHeadlineTile(summary);}
 // Ziele-Tab: Erfolgs-Wkt. aus der aktuellen (nicht veralteten) Allokation.

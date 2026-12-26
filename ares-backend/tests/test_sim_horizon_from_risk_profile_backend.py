@@ -173,10 +173,15 @@ def _set_risk_horizon(session_factory, mid: str, years: int, label: str) -> None
 # die einzige fachliche Groesse. Vor dem Entscheid ergab das 10 (generische
 # Untergrenze, "Auto") bzw. den gespeicherten Praeferenzwert (z.B. 25).
 _RISK_HORIZON = 15
-_SENTENCE = (
-    f"Prognosehorizont {_RISK_HORIZON} Jahre, hergeleitet aus dem "
-    "Anlagehorizont des Risikoprofils."
-)
+def _span(years: int) -> str:
+    """H-318c P2-4: Horizont eindeutig in Kalenderjahren inkl. Startjahr."""
+    from services.valuation_clock import valuation_date
+
+    start = valuation_date().year
+    return f"Prognosehorizont bis Ende {start + years - 1} ({years} Kalenderjahre {start}–{start + years - 1})"
+
+
+_SENTENCE = f"{_span(_RISK_HORIZON)}, hergeleitet aus dem Anlagehorizont des Risikoprofils."
 
 
 # ---------------------------------------------------------------------------
@@ -236,7 +241,7 @@ def test_short_risk_horizon_keeps_ten_year_minimum(session_factory, advisor_user
     assert derivation["sources"] == ["minimum"]
     assert derivation["components"]["risk_profile"] == 2
     assert derivation["sentence"] == (
-        "Prognosehorizont 10 Jahre, hergeleitet aus der Mindestdauer von 10 Jahren."
+        f"{_span(10)}, hergeleitet aus der Mindestdauer von 10 Jahren."
     )
 
 
@@ -253,7 +258,7 @@ def test_life_expectancy_beyond_risk_horizon_wins_and_is_named(session_factory, 
     assert derivation["years"] == 25
     assert derivation["components"]["risk_profile"] == _RISK_HORIZON
     assert derivation["sentence"] == (
-        "Prognosehorizont 25 Jahre, hergeleitet aus der Lebenserwartung."
+        f"{_span(25)}, hergeleitet aus der Lebenserwartung."
     )
 
 

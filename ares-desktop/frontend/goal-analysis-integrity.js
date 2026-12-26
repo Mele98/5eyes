@@ -153,7 +153,7 @@ function renderGoalAchievementSollIst(result){
   // R-00d (H-307 Q4): SOLL-Fehlbetrag aus dem gespeicherten Snapshot (goal_shortfall),
   // derselben Quelle wie Reporting und PDF; nicht bewertet nie 0, ohne Snapshot "nicht verfügbar".
   var shortfallSoll=function(g){ var e=g&&g.goal_shortfall; if(!e)return 'nicht verf\u00fcgbar';
-    if(e.evaluation_status!=='evaluated'||e.shortfall_p25_rappen==null)return 'nicht bewertet';
+    if(e.evaluation_status!=='evaluated'||e.shortfall_p25_rappen==null)return e.not_evaluated_reason==='no_amount_target'?'entf\u00e4llt (kein Betrag)':'nicht bewertet';  // H-318c
     // H-310c (7.1): Zahlungsstrom = Summe aller fehlenden Zahlungen (wie core/goal_metric_contract).
     return formatRappen(Number(e.shortfall_p25_rappen),e.currency)+(e.reference_kind==='payment_stream_total_nominal'?' (Summe)':''); };
   // P5c / N-930-01: Farbe nur aus dem M-3-Status (SOLL); IST hat keinen M-3-Status -> neutral.
@@ -220,7 +220,7 @@ function renderGoalHeadlineTile(summary){
   var allocation=(typeof strategyState!=='undefined'&&strategyState)?strategyState.allocation:null;
   var plan=(allocation&&typeof allocationPlanSolvency==='function')?allocationPlanSolvency(allocation):null;
   var p=plan&&plan.probability!=null&&plan.probability!==''?Number(plan.probability):NaN;
-  var planText=isFinite(p)?(fmtNumber(p*100,0)+'\u00a0%'):'\u2014';
+  var planText=isFinite(p)?fmtProbPct(p*100):'\u2014';
   var row=document.createElement('div');
   row.style.cssText='display:flex;gap:18px';
   row.appendChild(goalHeadlineCell(goalSuccessTileText(summary),'je Ziel (gewichtet)',GOAL_WEIGHTED_SUCCESS_NOTE,'weighted'));

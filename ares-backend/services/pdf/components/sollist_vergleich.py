@@ -75,6 +75,15 @@ def _sharpe_label(risk_free_bps: int | None) -> str:
     return f"Rendite/Risiko (Sharpe, risikofrei {format_bps_as_pct(risk_free_bps, decimals=2)})"
 
 
+# H-318c P2-7: Rechenweise des IST-Verlaufs im Kundentext (vorher nur Code).
+IST_PATH_METHOD_NOTE = (
+    "IST-Verlauf: heutige Aufteilung ohne Umschichtung; Zuflüsse werden der "
+    "Liquidität gutgeschrieben und mit deren erwarteter Rendite verzinst, "
+    "Entnahmen zuerst aus der Liquidität, dann aus Obligationen, Aktien, "
+    "Alternativen und Immobilien."
+)
+
+
 def _sharpe_note(risk_free_bps: int | None, source: str | None, missing_reason: str | None) -> str:
     if risk_free_bps is None:
         return f"Sharpe-Ratio nicht ausgewiesen: {missing_reason or _REASON_NOT_IN_RUN}"
@@ -206,7 +215,8 @@ def make_sollist_kennzahlen_table(
     # K-25a: verwendeter Satz und seine Quelle bzw. der Grund, warum keine
     # Sharpe-Ratio ausgewiesen wird.
     rate_note = Paragraph(
-        f'<font color="#475569">{_esc(_sharpe_note(risk_free_bps, risk_free_source, risk_free_missing_reason))}</font>',
+        f'<font color="#475569">{_esc(_sharpe_note(risk_free_bps, risk_free_source, risk_free_missing_reason))} '
+        f'{_esc(IST_PATH_METHOD_NOTE)}</font>',
         cell_style,
     )
     if not (target_depleted or current_depleted):

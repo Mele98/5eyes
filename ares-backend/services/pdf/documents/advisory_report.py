@@ -93,7 +93,7 @@ from services.pdf.components.advisory_palette import (
     PAGE_SIZE,
     make_advisory_styles,
 )
-from core.presentation_rounding import allocation_pct_texts, format_bps_loss_pct
+from core.presentation_rounding import allocation_pct_texts, format_bps_as_probability, format_bps_loss_pct
 from services.pdf.components.mc_paths_chart import build_mc_paths_drawing, fan_value_basis_note
 from services.pdf.components.swiss_numbers import (
     format_bps_as_pct,
@@ -909,8 +909,14 @@ def _label_value_table(rows: list[tuple[str, str]], styles: dict) -> Table:
 
 
 def _build_key_metrics_row(metrics: dict, styles: dict, *, depletion: str | None = None) -> Table:
-    """6 KPI-Karten in einer Zeile (Risky-Fraction / Zielerreichung /
-    erw Vol / Median-Rendite / Max DD / VaR 95).
+    """KPI-Karten in zwei Zeilen zu je vier (Risky-Fraction / Erfolgs-
+    wahrscheinlichkeit je Ziel (gewichtet) / Plan-Solvenz / erw. Vol;
+    Median-Rendite / Max DD / VaR 95).
+
+    H-318c P1-4: die gewichtete Erfolgswahrscheinlichkeit heisst wie in
+    Sektion 11 «je Ziel (gewichtet)» und steht nie allein: daneben, gleich
+    gross, die Plan-Solvenz (alle Ziele gemeinsam). Vorher «Erfolgs-Wkt.
+    gesamt 67 %» bei 2 % Plan-Solvenz.
 
     KN3-B / N-917R2-02 (E2E2-03-Regel): bei Vermoegensverzehr im mittleren
     Verlauf (Hinweis ``depletion``) oder Totalverlust-Median sind die simulierte
@@ -920,15 +926,17 @@ def _build_key_metrics_row(metrics: dict, styles: dict, *, depletion: str | None
     "Median-Rendite (simuliert)" statt "Erw. Rendite"."""
     page_width, _ = PAGE_SIZE
     inner_width = page_width - MARGIN_LEFT - MARGIN_RIGHT
-    col_w = inner_width / 6
+    per_row = 4
+    col_w = inner_width / per_row
 
     exp_return = metrics.get("exp_return_bps")
     is_depleted = depleted(depletion, _safe_bps(exp_return))
     na = not_meaningful_text(depletion or "Vermögen aufgebraucht") if is_depleted else None
     karten = [
         ("Risikobehafteter Anteil", format_bps_as_pct(metrics.get("risky_fraction_bps"))),
-        # H-311 WM-19: ganze Prozent (nur Anzeige).
-        ("Erfolgs-Wkt. gesamt", format_bps_as_pct(metrics.get("zielerreichung_bps"), decimals=0)),
+        # H-311 WM-19: ganze Prozent (nur Anzeige); H-318c P1-4: Etikett wie Sektion 11.
+        (GOAL_WEIGHTED_SUCCESS_LABEL, format_bps_as_probability(metrics.get("zielerreichung_bps"))),
+        (PLAN_SOLVENCY_LABEL, format_bps_as_probability(metrics.get("plan_solvency_bps"))),
         ("Erw. Volatilität", format_bps_as_pct(metrics.get("exp_vol_bps"))),
         ("Median-Rendite (simuliert)", na or format_bps_as_pct(exp_return)),
         ("Max Drawdown", na or format_bps_as_pct(metrics.get("max_drawdown_bps"))),
@@ -939,13 +947,15 @@ def _build_key_metrics_row(metrics: dict, styles: dict, *, depletion: str | None
         # damit «aussagekräftig» in der schmalen Karte nicht mitten im Wort bricht.
         _kpi_card(label, value, styles, small=bool(na) and value == na) for label, value in karten
     ]
-    row = Table([cells], colWidths=[col_w] * 6)
+    cells += [""] * (-len(cells) % per_row)
+    rows = [cells[i:i + per_row] for i in range(0, len(cells), per_row)]
+    row = Table(rows, colWidths=[col_w] * per_row)
     row.setStyle(TableStyle([
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ("LEFTPADDING", (0, 0), (-1, -1), 1),
         ("RIGHTPADDING", (0, 0), (-1, -1), 1),
         ("TOPPADDING", (0, 0), (-1, -1), 0),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
     ]))
     return row
 
@@ -1348,6 +1358,8 @@ def _build_asset_allocation_flowables(aa: dict, styles: dict) -> list[Any]:
         editorial_text=str(aa.get("anmerkungen") or ""),
         styles=styles,
         show_bands=True,
+        # H-318c P1-5: gewaehlte Zielfunktion und Rueckfall in Kundensprache.
+        extra_note=str(aa.get("strategy_objective_text") or "").strip(),
     )
 
 
@@ -1585,6 +1597,12 @@ def _build_goals_flowables(gbi: dict, styles: dict, *, currency: str = "CHF") ->
                 _escape(str(mc["horizon_note"])),
                 _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
             ))
+        if mc.get("depletion_note"):
+            # H-318c P1-3: Zeitpunkt «aufgebraucht» statt negativer Pfade.
+            out.append(Paragraph(
+                _escape(str(mc["depletion_note"])),
+                _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
+            ))
         out.append(Spacer(1, 5 * mm))
     elif mc.get("data_pending"):
         out.append(Paragraph(
@@ -1665,7 +1683,7 @@ def _failure_cause_flowables(goals: list[dict], styles: dict, *, currency: str) 
     Knappes / nicht erreichbares Ziel: gespeicherter Fehlbetrag (P25) und
     verfehlte Verlaeufe nach erstem Ereignis; anderes Ziel: nur die
     verfehlten Verlaeufe (Engine v10, ``failure_cause_summary``). Titel
-    «Warum dieses Ziel knapp ist», sobald ein knappes Ziel dabei ist, sonst
+    ``TIGHT_GOAL_SECTION_TITLE``, sobald ein knappes Ziel dabei ist, sonst
     «Verfehlte Verläufe nach erstem Ereignis». Beschreibend, keine
     Kausalaussage; Altbestand / ausgeblendete Projektionen zeigen nichts.
     """
@@ -1731,7 +1749,7 @@ def _goal_headline_kpis(score_bps, plan: dict | None, styles: dict):
         columns.append([
             Paragraph(_escape(label.upper()), label_style),
             Paragraph(
-                f"<font size='28' color='#0F1C2E'><b>{_escape(format_bps_as_pct(bps, decimals=0))}</b></font>",
+                f"<font size='28' color='#0F1C2E'><b>{_escape(format_bps_as_probability(bps))}</b></font>",
                 _ar_paragraph_style(styles["body"], color=COLOR_INK, leading=32),
             ),
             Paragraph(_escape(note), note_style),
@@ -1832,7 +1850,7 @@ def _goals_table(
         status_rows.append(status_fields)
         prob = (
             "nicht bewertet" if g.get("outside_simulation_horizon")  # H301-02
-            else format_bps_as_pct(g.get("probability_bps"), decimals=0)  # H-311 WM-19
+            else format_bps_as_probability(g.get("probability_bps"))  # H-311 WM-19, H-318c P2-5
         )
         hardness_texts.append(_safe_string(g.get("hardness")) or "—")
         texts.append([
@@ -1842,8 +1860,7 @@ def _goals_table(
             _format_swiss_date(_safe_string(g.get("target_date"))) or "—",
             # H-311 WM-17: Betrag ungebrochen, «real» darf umbrechen (die
             # Spaltenbreite bleibt die des Betrags).
-            " ".join(filter(None, (_nobreak(format_chf_rappen(g.get("target_amount_rappen"), currency=currency)),
-                                   "real" if _goal_target_text(g, currency).endswith(" real") else ""))),
+            _goal_target_cell(g, currency),
             status_fields["status_label"],
             _shortfall_cell(g.get("goal_shortfall")),
             _nobreak(prob),
@@ -1851,10 +1868,10 @@ def _goals_table(
 
     cell_styles = [label_style, styles["caption"], num_style, num_style, pill_style, num_style, num_style]
     fit_rows = [headers, *texts, *([""] + [h] + [""] * (len(headers) - 2) for h in hardness_texts)]
-    widths = _word_fit_widths(
+    widths, cell_padding = _word_fit_widths(
         fit_rows, [header_style] * len(headers), cell_styles, inner_width,
         extra={pill_col: 12.0},  # Status-Pille: Innenabstand 6 + 6
-        flex=0,
+        flex=0, min_padding=4.0, fixed=(2, 3, 4, 5, 6),
     )
 
     header = [
@@ -1875,8 +1892,8 @@ def _goals_table(
     table = Table(rows, colWidths=widths)
     table.setStyle(TableStyle([
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 4),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+        ("LEFTPADDING", (0, 0), (-1, -1), cell_padding / 2),
+        ("RIGHTPADDING", (0, 0), (-1, -1), cell_padding / 2),
         ("TOPPADDING", (0, 0), (-1, -1), 6),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
         ("LINEBELOW", (0, 0), (-1, 0), 0.4, COLOR_RULE),
@@ -1886,6 +1903,17 @@ def _goals_table(
 
 
 _NBSP = "\u00a0"
+
+
+def _goal_target_cell(g: dict, currency: str) -> str:
+    """Zielwert-Zelle. H-311 WM-17: Betrag ungebrochen, «real» darf umbrechen.
+    H-318c: ein Renditeziel ohne Betrag zeigt seine Zielrendite («4.50 % p.a.»),
+    nie «CHF 0»; ohne beides «—»."""
+    if not g.get("target_amount_rappen"):
+        bps = g.get("target_return_bps")
+        return _nobreak(f"{format_bps_as_pct(bps, decimals=2)} p.a.") if isinstance(bps, int) else "—"
+    return " ".join(filter(None, (_nobreak(format_chf_rappen(g.get("target_amount_rappen"), currency=currency)),
+                                  "real" if _goal_target_text(g, currency).endswith(" real") else "")))
 
 
 
@@ -1911,13 +1939,19 @@ def _word_fit_widths(
     extra: dict[int, float] | None = None,
     flex: int = 0,
     padding: float = 8.0,
-) -> list[float]:
-    """Spaltenbreiten, in die das laengste Wort jeder Spalte passt.
+    min_padding: float | None = None,
+    fixed: tuple[int, ...] = (),
+) -> tuple[list[float], float]:
+    """(Spaltenbreiten, Zellenabstand): das laengste Wort jeder Spalte passt.
 
     Je Spalte: breitestes Wort (Kopf in seinem Stil, Zellen im Zellenstil)
     plus Zellenabstand; der Rest der Breite geht an die Spalte ``flex``.
-    Reicht die Breite nicht, werden alle Spalten anteilig gekuerzt (dann darf
-    ReportLab notfalls ein Wort teilen -- bei realen Inhalten nicht erreicht).
+
+    H-318c P2-1: reicht die Breite nicht, wird zuerst der Zellenabstand bis
+    ``min_padding`` verkleinert; reicht es dann noch nicht, werden nur die
+    Spalten ausserhalb ``fixed`` (Text) gekuerzt -- Datum, Betrag, Status-
+    Pille und Prozent (``fixed``) brechen nie mitten im Wort. Vorher wurden
+    alle Spalten anteilig gekuerzt («30.09.202/8», «CHF 8'500'00/0»).
     """
     from reportlab.pdfbase.pdfmetrics import stringWidth
 
@@ -1930,13 +1964,22 @@ def _word_fit_widths(
             for word in str(text or "").split(" "):
                 width = stringWidth(word, style.fontName, style.fontSize)
                 need[c] = max(need[c], width)
-    widths = [need[c] + padding + extra.get(c, 0.0) + 0.5 for c in range(count)]
+
+    def widths_for(pad: float) -> list[float]:
+        return [need[c] + pad + extra.get(c, 0.0) + 0.5 for c in range(count)]
+
+    widths = widths_for(padding)
+    if sum(widths) > total_width and min_padding is not None:
+        pad = max(min_padding, padding - (sum(widths) - total_width) / count)
+        padding, widths = pad, widths_for(pad)
     spare = total_width - sum(widths)
     if spare >= 0:
         widths[flex] += spare
-        return widths
-    scale = total_width / sum(widths)
-    return [w * scale for w in widths]
+        return widths, padding
+    flexible = [c for c in range(count) if c not in fixed] or list(range(count))
+    fixed_sum = sum(widths[c] for c in range(count) if c not in flexible)
+    scale = max(0.0, total_width - fixed_sum) / sum(widths[c] for c in flexible)
+    return [w * scale if c in flexible else w for c, w in enumerate(widths)], padding
 
 
 def _shortfall_amount(rappen: int, currency: str) -> str:

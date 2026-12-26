@@ -525,6 +525,8 @@ def test_ausgangslage_key_metrics_all_none_without_target_allocation(session_fac
         "exp_return_bps": None,
         "max_drawdown_bps": None,
         "var_95_bps": None,
+        # H-318c P1-4: Plan-Solvenz steht neben der gewichteten Zielerreichung.
+        "plan_solvency_bps": None,
     }
 
 

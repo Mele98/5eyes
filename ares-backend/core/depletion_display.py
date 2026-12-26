@@ -54,6 +54,63 @@ def _year_of(label) -> str | None:
     return None
 
 
+def _finite(value) -> float | None:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if number == number and number not in (float("inf"), float("-inf")) else None
+
+
+_DEPLETION_QUANTILES = (("p50", "Median"), ("p25", "P25"), ("p10", "P10"))
+
+
+def fan_depletion_points(paths: dict | None) -> list[dict]:
+    """H-318c P1-3: erstes Jahr, in dem ein Quantil des Faechers unter null
+    faellt (= Vermoegen aufgebraucht, gleiche Regel wie ``depletion_note``:
+    strikt unter null, Start > 0), Pfade des Faechers (``time_axis``, ``p50``,
+    ``p25``, ``p10``),
+    je fuer Median, P25 und P10. Leer, wenn kein Quantil aufgebraucht ist."""
+    if not isinstance(paths, dict):
+        return []
+    time_axis = list(paths.get("time_axis") or [])
+    out: list[dict] = []
+    for key, label in _DEPLETION_QUANTILES:
+        values = [_finite(v) for v in (paths.get(key) or [])]
+        if len(values) != len(time_axis) or not values or values[0] is None or not values[0] > 0:
+            continue
+        for index, value in enumerate(values):
+            if value is not None and value < 0:
+                out.append({"key": key, "label": label, "index": index, "year": str(time_axis[index])[:4]})
+                break
+    return out
+
+
+def fan_depletion_note(paths: dict | None) -> str | None:
+    """H-318c P1-3: Kundentext zum Verzehr unter dem Faecher, oder None.
+
+    Regel (Rechenkern): faellt ein Verlauf unter null, ist das Vermoegen
+    aufgebraucht; geplante Ausgaben danach sind nicht gedeckt und werden als
+    Finanzierungsluecke gefuehrt, nicht als Verschuldung angelegt. Die Grafik
+    zeigt deshalb kein negatives Vermoegen."""
+    points = fan_depletion_points(paths)
+    if not points:
+        return None
+    by_key = {point["key"]: point for point in points}
+    parts = []
+    if "p50" in by_key:
+        parts.append(f"Vermögen im Median aufgebraucht ab {by_key['p50']['year']}")
+    tail = [f"{by_key[k]['label']} ab {by_key[k]['year']}" for k in ("p25", "p10") if k in by_key]
+    if parts:
+        head = parts[0] + (f" (ungünstige Verläufe: {', '.join(tail)})" if tail else "")
+    else:
+        head = "Im ungünstigen Verlauf Vermögen aufgebraucht: " + ", ".join(tail)
+    return (
+        head + ". Die Grafik endet bei null: aufgebrauchtes Vermögen wird nicht negativ "
+        "dargestellt; geplante Ausgaben danach sind nicht gedeckt (Finanzierungslücke)."
+    )
+
+
 def not_meaningful_text(note: str | None) -> str:
     """Kennzahl-Ersatz bei Verzehr: "nicht aussagekräftig – <Hinweis>"."""
     return f"{NOT_MEANINGFUL} – {note}" if note else NOT_MEANINGFUL

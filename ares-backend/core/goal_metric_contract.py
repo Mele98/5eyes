@@ -431,6 +431,11 @@ GOAL_SHORTFALL_EVALUATED = "evaluated"
 GOAL_SHORTFALL_NOT_EVALUATED = "not_evaluated"
 GOAL_SHORTFALL_NOT_EVALUATED_TEXT = "nicht bewertet"
 GOAL_SHORTFALL_UNAVAILABLE_TEXT = "nicht verfügbar"
+# H-318c (Mindestrendite): ein Ziel ohne Betrag (Rendite-/Maximierungsziel)
+# hat keinen Fehlbetrag -- «entfällt», nicht «nicht bewertet» neben einer
+# bewerteten Erfolgswahrscheinlichkeit.
+GOAL_SHORTFALL_NO_AMOUNT_TEXT = "entfällt (kein Betrag)"
+GOAL_SHORTFALL_NO_AMOUNT_REASON = "no_amount_target"
 # R-00d (CIO 24.12.): die zwei Kopfkennzahlen der Zielanalyse stehen in
 # jedem Kanal gleich prominent nebeneinander, je mit kurzer Definition --
 # der gewichtete Mittelwert der Ziele ist kein Planerfolg.
@@ -644,6 +649,8 @@ def goal_shortfall_cell_parts(entry: Mapping[str, Any] | None, format_amount: An
         return GOAL_SHORTFALL_UNAVAILABLE_TEXT, None
     value = _shortfall_value(entry.get("shortfall_p25_rappen"))
     if entry.get("evaluation_status") != GOAL_SHORTFALL_EVALUATED or value is None or not entry.get("currency"):
+        if entry.get("not_evaluated_reason") == GOAL_SHORTFALL_NO_AMOUNT_REASON:
+            return GOAL_SHORTFALL_NO_AMOUNT_TEXT, None
         return GOAL_SHORTFALL_NOT_EVALUATED_TEXT, None
     stream = entry.get("reference_kind") == GOAL_SHORTFALL_REFERENCE_STREAM
     return str(format_amount(value, str(entry["currency"]))), (GOAL_SHORTFALL_STREAM_SUFFIX if stream else None)

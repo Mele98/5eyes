@@ -110,7 +110,13 @@ export function formatPercentBps(bps: Numeric, decimals = 1, opts: FormatOptions
   if (!d) return NO_VALUE;
   return formatPercent(scale(d, -2), decimals, opts);
 }
+/** H-318c P2-5 (Bankpraxis): nie 100 % bzw. 0 %, ausser exakt:
+ * >= 99.5 -> "> 99 %", ]0, 0.5] -> "< 1 %". */
 export function formatProbabilityPct(valuePct: Numeric, opts: FormatOptions = {}): string {
+  const v = valuePct === null || valuePct === undefined || valuePct === '' ? NaN : Number(valuePct);
+  const sep = glyphs(opts.typography).pctSep;
+  if (v >= 99.5 && v < 100) return `>${sep}99${sep}%`;
+  if (v > 0 && v <= 0.5) return `<${sep}1${sep}%`;
   return formatPercent(valuePct, 0, opts);
 }
 export function currencyExponent(currency: string): number {

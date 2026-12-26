@@ -1,7 +1,7 @@
 /**
  * U-FE-4: Sektion 11 — Zielbasierte Optimierung.
  *
- * Grosse KPI «Erfolgswahrscheinlichkeit gesamt», Monte-Carlo-Pfade-Chart (p5/p50/p75)
+ * Kopfkennzahlen «Erfolgswahrscheinlichkeit je Ziel (gewichtet)» und Plan-Solvenz, Monte-Carlo-Pfade-Chart (p5/p50/p75)
  * mit Goal-Markern (Sprint U-12, Roadmap-Punkt 12) und Goals-Tabelle
  * mit Status-Pills.
  */
@@ -16,7 +16,7 @@ import type {
 import { AmpelPill } from '@/components/AmpelPill';
 import { MonteCarloPathsChart } from '@/components/MonteCarloPathsChart';
 import { ReportPage } from '@/components/ReportPage';
-import { formatBpsAsPct, formatChfRappen } from '@/lib/format';
+import { formatBpsAsPct, formatBpsAsProbability, formatChfRappen } from '@/lib/format';
 import { GoalAnalysisIntegrityForAdvisor } from '@/sections/goals/GoalAnalysisIntegrityNotice';
 import {
   nextSortConfig,
@@ -89,6 +89,12 @@ export function Goals({ data, projectionGate, mandateId }: GoalsProps) {
       ) : (
         <McPathsHint data={data} />
       )}
+      {/* H-318c P1-3: Zeitpunkt «aufgebraucht» statt negativer Pfade, Text vom Server. */}
+      {!projectionsHidden && hasRealPaths && mc?.depletion_note ? (
+        <p data-testid="goals-depletion-note" className="mt-2 text-caption text-ink-muted">
+          {mc.depletion_note}
+        </p>
+      ) : null}
       {/* A-9 (H-283): Steuerbasis von Fächer und Zielerreichung, Text vom Server. */}
       {!projectionsHidden && mc?.tax_disclosure ? (
         <p data-testid="goals-tax-disclosure" className="mt-2 text-caption text-ink-muted">
@@ -181,7 +187,8 @@ const SHORTFALL_LABEL = 'Fehlbetrag im ungünstigen Szenario (P25)';
 function shortfallText(entry: GoalEntry['goal_shortfall']): string {
   if (!entry) return 'nicht verfügbar';
   if (entry.evaluation_status !== 'evaluated' || entry.shortfall_p25_rappen == null || !entry.currency) {
-    return 'nicht bewertet';
+    // H-318c: Renditeziel ohne Betrag hat keinen Fehlbetrag (wie core/goal_metric_contract).
+    return entry.not_evaluated_reason === 'no_amount_target' ? 'entfällt (kein Betrag)' : 'nicht bewertet';
   }
   const amount = formatChfRappen(entry.shortfall_p25_rappen, { currency: entry.currency });
   // H-310c (7.1): Zahlungsstrom = Summe aller fehlenden Zahlungen (wie core/goal_metric_contract).
@@ -254,7 +261,7 @@ function AchievementScoreKpi({
   scoreBps: number | null | undefined;
   hiddenHint: string | null;
 }) {
-  const display = formatBpsAsPct(scoreBps, { decimals: 0 });
+  const display = formatBpsAsProbability(scoreBps);
   return (
     <section className="border-l-4 border-accent bg-canvas-subtle px-6 py-5">
       <p className="text-micro uppercase tracking-widest text-ink-subtle">{WEIGHTED_SUCCESS_LABEL}</p>
@@ -284,7 +291,7 @@ function PlanSolvencyKpi({ plan }: { plan: GoalBasedInvestingData['plan_solvency
         {plan.label || PLAN_SOLVENCY_LABEL}
       </p>
       <p className="mt-2 font-serif text-display text-ink" data-testid="plan-solvency-value">
-        {formatBpsAsPct(plan.probability_bps, { decimals: 0 })}
+        {formatBpsAsProbability(plan.probability_bps)}
       </p>
       <p className="mt-1 text-caption text-ink-muted">{PLAN_SOLVENCY_NOTE}</p>
     </section>
@@ -303,7 +310,11 @@ function GoalRow({ g }: { g: GoalEntry }) {
       <td className="py-4 pr-4 text-right align-top font-mono text-ink">
         {/* PB-03: Renditeziel/Maximierung haben keinen Rappen-Zielwert (Backend 0)
             → "CHF 0" wäre irreführend; dann "—". */}
-        {g.target_amount_rappen ? formatChfRappen(g.target_amount_rappen, { currency }) : '—'}
+        {g.target_amount_rappen
+          ? formatChfRappen(g.target_amount_rappen, { currency })
+          : g.target_return_bps != null
+            ? `${formatBpsAsPct(g.target_return_bps, { decimals: 2 })} p.a.` // H-318c: Zielrendite statt «—»
+            : '—'}
         {/* H-311 WM-17: Wertbasis wie gerechnet (nominal/real). */}
         {g.target_amount_rappen && g.target_value_mode === 'real' ? ' real' : ''}
       </td>
@@ -318,7 +329,7 @@ function GoalRow({ g }: { g: GoalEntry }) {
       <td className="py-4 text-right align-top font-mono text-ink">
         {/* H301-02: ausserhalb Horizont = nicht bewertet, nie 0 %. */}
         {/* H-311 WM-19: ganze Prozent (Simulationsgenauigkeit), nur Anzeige. */}
-        {g.outside_simulation_horizon ? 'nicht bewertet' : formatBpsAsPct(g.probability_bps, { decimals: 0 })}
+        {g.outside_simulation_horizon ? 'nicht bewertet' : formatBpsAsProbability(g.probability_bps)}
       </td>
       <td className="py-4 pl-4 text-right align-top font-mono text-ink" data-testid="goal-shortfall">
         {shortfallText(g.goal_shortfall)}

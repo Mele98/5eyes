@@ -147,7 +147,8 @@ def _function_source(html: str, name: str) -> str:
 def _run_js(goals: list, extra: str = "") -> dict:
     html = _html()
     names = (
-        "fmtNumber", "goalSuccessPct", "goalSuccessIsEstimate", "goalStatusView",
+        # H-318c P2-5: die Kachel formatiert ueber fmtProbPct.
+        "fmtNumber", "fmtProbPct", "goalSuccessPct", "goalSuccessIsEstimate", "goalStatusView",
         "goalSuccessSummary", "goalSuccessTileText", "goalSuccessSubText",
     )
     script = (
@@ -269,4 +270,5 @@ def test_cockpit_renderers_no_longer_use_mixed_score_for_tile_or_status():
     assert "achievement_score" not in wrapper
     assert "'Im Blick'" not in html and "'Im Plan'" not in html
     tile = html[html.index('id="sr-goal-score"') - 400: html.index('id="sr-goal-score"')]
-    assert "Erfolgs-Wkt. gesamt" in tile
+    # H-318c P1-4: nie «gesamt»; gewichtet je Ziel und Plan-Solvenz nebeneinander.
+    assert "Erfolgs-Wkt. &middot; Plan-Solvenz" in tile and "gesamt" not in tile

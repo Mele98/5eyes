@@ -205,8 +205,30 @@ def format_percent_bps(bps: Any, decimals: int = 1, *, signed: bool = False,
 
 
 def format_probability_pct(value_pct: Any, *, typography: str = "plain") -> str:
-    """Wahrscheinlichkeit in Prozentpunkten -> ganzzahlig ``73 %``."""
+    """Wahrscheinlichkeit in Prozentpunkten -> ganzzahlig ``73 %``.
+
+    H-318c P2-5 (Bankpraxis): nie 100 % bzw. 0 %, ausser exakt -- ab 99.5
+    ``> 99 %``, ueber 0 bis 0.5 ``< 1 %``."""
+    d = to_decimal(value_pct)
+    sep = _glyphs(typography)["pct_sep"]
+    if d is not None and not d[0] and d[1]:
+        tenths = _tenths_compare(d)
+        if 995 <= tenths[0] and tenths < (1000, 0):
+            return f">{sep}99{sep}%"
+        if tenths <= (5, 0):
+            return f"<{sep}1{sep}%"
     return format_percent(value_pct, 0, typography=typography)
+
+
+def _tenths_compare(d: tuple[bool, int, int]) -> tuple[int, int]:
+    """Nichtnegativer Wert in Zehnteln als (ganze Zehntel, Rest>0) -- exakt,
+    ohne Fliesskomma (vergleichbar mit (995, 0), (1000, 0), (5, 0))."""
+    _neg, coef, exp = d
+    shift = exp + 1
+    if shift >= 0:
+        return coef * 10 ** shift, 0
+    whole, rest = divmod(coef, 10 ** (-shift))
+    return whole, 1 if rest else 0
 
 
 def currency_exponent(currency: str) -> int:
@@ -564,6 +586,15 @@ def format_bps_as_pct(bps: Any, *, decimals: int = 1) -> str:
     return format_percent_bps(bps, decimals)
 
 
+def format_bps_as_probability(bps: Any) -> str:
+    """Wahrscheinlichkeit in bps -> ganze Prozent mit Grenzen (H-318c P2-5,
+    ``format_probability_pct``): ``9960 -> > 99 %``, ``30 -> < 1 %``."""
+    d = to_decimal(bps)
+    if d is None:
+        return NO_VALUE
+    return format_probability_pct(_scale(d, -2))
+
+
 def format_bps_signed_pct(bps: Any, *, decimals: int = 1) -> str:
     """``450 -> +4.5 %`` (0 ohne Vorzeichen)."""
     return format_percent_bps(bps, decimals, signed=True)
@@ -630,7 +661,7 @@ __all__ = [
     "format_amount_minor", "format_apportioned_percent_bps", "format_bps_as_pct",
     "format_bps_signed_pct", "format_compact_amount", "format_decimal", "format_minor_number",
     "format_money_compact_minor", "format_money_minor", "format_number", "format_pct_value",
-    "format_percent", "format_percent_bps", "format_probability_pct", "format_signed_money_minor",
+    "format_bps_as_probability", "format_percent", "format_percent_bps", "format_probability_pct", "format_signed_money_minor",
     "golden_path", "golden_vectors", "load_golden", "ordered_for_apportionment",
     "presentation_amounts", "presentation_artifact", "run_case", "split_largest_remainder",
     "sub_allocation_pct_texts", "to_decimal", "whole_units",

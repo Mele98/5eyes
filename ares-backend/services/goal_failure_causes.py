@@ -235,13 +235,15 @@ def summarize_failure_causes(distribution: list[dict] | None) -> list[dict] | No
 
 
 # ---------------------------------------------------------------------------
-# R-00d / Q16 (H-307): Abschnitt «Warum dieses Ziel knapp ist» im
+# R-00d / Q16 (H-307): Abschnitt zu knappen Zielen im
 # Beratungsbericht. Nur fuer Ziele mit M-3-Status "knapp" oder "nicht
 # erreichbar"; nur vorhandene Angaben (gespeicherter Fehlbetrag, haeufigstes
 # erstes Ereignis der verfehlten Verlaeufe) -- nichts wird ergaenzt oder
 # geschaetzt. Beschreibend, keine Kausalaussage.
 # ---------------------------------------------------------------------------
-TIGHT_GOAL_SECTION_TITLE = "Warum dieses Ziel knapp ist"
+# H-318c P2-2: Titel gilt fuer mehrere Ziele und fuer «nicht erreichbar»
+# (vorher Singular «Warum dieses Ziel knapp ist» ueber drei Zielen).
+TIGHT_GOAL_SECTION_TITLE = "Warum Ziele knapp oder nicht erreichbar sind"
 FAILURE_SECTION_TITLE = "Verfehlte Verläufe nach erstem Ereignis"
 TIGHT_GOAL_STATUSES = ("knapp", "nicht_erreichbar")
 TIGHT_WITHOUT_SHORTFALL_SENTENCE = (
@@ -286,8 +288,10 @@ def tight_goal_explanation(
     ``shortfall_text``: formatierter Snapshot-Wert oder ``None`` (kein
     Snapshot). ``format_share``: bps -> Prozent."""
     parts: list[str] = []
-    if str(goal.get("status") or "") in TIGHT_GOAL_STATUSES and shortfall_text:
-        entry = goal.get("goal_shortfall")
+    entry = goal.get("goal_shortfall")
+    no_amount = isinstance(entry, Mapping) and entry.get("not_evaluated_reason") == "no_amount_target"
+    # H-318c: ohne Betrag (Renditeziel) gibt es keinen Fehlbetrag-Satz.
+    if str(goal.get("status") or "") in TIGHT_GOAL_STATUSES and shortfall_text and not no_amount:
         if _shortfall_is_zero(entry):
             # H-310c (7.5): «knapp» bei voller Deckung im unguenstigen Szenario
             # -- kein «CHF 0»-Satz, sondern der Grund der Einstufung.

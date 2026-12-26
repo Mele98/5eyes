@@ -781,7 +781,9 @@ def test_ausgangslage_shows_six_key_metrics():
     # KPI-Karten fuer den Vergleich zu Leerzeichen normalisieren.
     flat_text = " ".join(page_text.split())
     for label in [
-        "Risikobehafteter Anteil", "Erfolgs-Wkt. gesamt", "Erw. Volatilität",
+        # H-318c P1-4: nie «gesamt»; Plan-Solvenz gleichrangig daneben.
+        "Risikobehafteter Anteil", "Erfolgswahrscheinlichkeit je Ziel (gewichtet)",
+        "Plan-Solvenz (alle Ziele gemeinsam)", "Erw. Volatilität",
         "Median-Rendite (simuliert)", "Max Drawdown", "VaR 95",
     ]:
         assert label in flat_text, f"KPI-Karte '{label}' fehlt"
@@ -789,6 +791,7 @@ def test_ausgangslage_shows_six_key_metrics():
     # ganze Prozent), 1100 -> 11.0 %
     assert "42.5 %" in page_text
     assert "85 %" in page_text and "85.0 %" not in page_text
+    assert "Erfolgs-Wkt. gesamt" not in flat_text
 
 
 def test_ausgangslage_renders_dash_for_missing_age():

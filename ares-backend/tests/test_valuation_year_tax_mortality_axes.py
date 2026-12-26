@@ -183,7 +183,7 @@ def test_generate_solver_goal_analysis_and_report_share_the_valuation_year(
         # Zielanalyse: derselbe Cutoff wie der Solver.
         assert goal_offsets and set(goal_offsets) == {expected_offset}
         reasoning = " ".join(str(line) for line in result.get("reasoning") or [])
-        assert f"Mortalitaets-Horizont bis {life_expectancy_year}" in reasoning
+        assert f"Mortalitäts-Horizont bis {life_expectancy_year}" in reasoning  # H-318c P2-3: Umlaute
 
         # Bericht (Report-MC) unter einer Wanduhr im Folgejahr: liest den
         # gespeicherten Stichtag, Cutoff und Horizont bleiben auf Y.

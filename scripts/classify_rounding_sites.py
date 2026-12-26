@@ -40,7 +40,7 @@ _FORMATTER_CALLS = (
     r"fmtChfCompact|fmtChfCompactAmount|formatMoneyRappen|formatMoneyMinor|formatPercentBps|formatDecimal|"
     r"formatCompactAmount|formatApportionedPercentBps|formatProbabilityPct|format_bps_as_pct|"
     r"format_bps_signed_pct|format_chf_rappen|format_amount_minor|format_pct_value|format_minor_number|"
-    r"format_number|aaChartPctText|aaChartChf|dcFmtPct|btFormatPctBps|btSignedPctBps|formatCostRate|_formatRappenChf)\s*\(|=\s*formatRappen;"
+    r"format_number|formatBpsAsProbability|format_bps_as_probability|aaChartPctText|aaChartChf|dcFmtPct|btFormatPctBps|btSignedPctBps|formatCostRate|_formatRappenChf)\s*\(|=\s*formatRappen;"
 )
 
 # (Klasse, Status, Begruendung, Kanal-Regex fuer Datei, Regex fuer Quelltext)

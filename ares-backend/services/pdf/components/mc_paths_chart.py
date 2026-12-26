@@ -12,6 +12,14 @@ report and the app's P10/P90 figures. Before: one asymmetric p5-p75 band
 honestly as "70 %, asymmetrisch". Goal targets above the fan extend the
 scale up to GOAL_SCALE_CAP x fan maximum; higher targets get an edge marker
 (triangle) with the exact value instead of being silently clamped.
+
+H-318c P1-3: the chart never draws outside its plot area. Wealth below zero
+(the engine carries unfunded outflows as a negative balance after the wealth
+is used up, see ``_apply_cashflow_to_bucket_values``) is not drawn as a
+negative path: the scale starts at 0, every value is clamped to the plot area,
+and the year from which the median (and P25/P10) is used up is marked on the
+zero line and stated in text (``fan_depletion_note``) -- same rule as the app,
+whose axis also starts at 0.
 """
 from __future__ import annotations
 
@@ -32,6 +40,7 @@ from services.pdf.components.advisory_palette import (
     FONT_SANS,
     FONT_SANS_BOLD,
 )
+from core.depletion_display import fan_depletion_note, fan_depletion_points  # noqa: F401 (H-318c, Re-Export)
 from core.goal_metric_contract import goal_status_fields
 from services.pdf.components.goal_classification import classify_goals
 from services.pdf.components.swiss_numbers import format_chf_rappen
@@ -99,6 +108,7 @@ def build_mc_paths_drawing(
         if target is not None and math.isfinite(target):
             in_horizon_targets.append(target)
     fan_max = max(max(fan["outer_hi"]), max(float(v) for v in p50))  # type: ignore[arg-type]
+    depletion = fan_depletion_points(paths)
     max_value, y_step = compute_y_scale(fan_max, in_horizon_targets)
     format_y_tick = make_y_tick_formatter(max_value, y_step, currency)
     min_value = 0.0
@@ -117,7 +127,9 @@ def build_mc_paths_drawing(
         return pad_left + (i / (n - 1)) * plot_w
 
     def y_for(value: float) -> float:
-        return plot_bottom + ((value - min_value) / value_range) * plot_h
+        # H-318c P1-3: nie ausserhalb der Zeichenflaeche (unter 0 = aufgebraucht).
+        clamped = min(max(float(value), min_value), max_value)
+        return plot_bottom + ((clamped - min_value) / value_range) * plot_h
 
     drawing = Drawing(width, height)
 
@@ -220,6 +232,23 @@ def build_mc_paths_drawing(
                 fontSize=7,
                 fillColor=COLOR_INK,
             ))
+
+    median_depleted = next((d for d in depletion if d["key"] == "p50"), None)
+    if median_depleted is not None:
+        # H-318c P1-3: Zeitpunkt «aufgebraucht» des Medians auf der Nulllinie.
+        x = x_for(int(median_depleted["index"]))
+        drawing.add(Polygon(
+            [x, plot_bottom + 4.5, x - 3.2, plot_bottom - 0.5, x + 3.2, plot_bottom - 0.5],
+            fillColor=COLOR_P50, strokeColor=None,
+        ))
+        text = f"Median aufgebraucht ab {median_depleted['year']}"
+        anchor, label_x = "start", x + 3 * mm
+        if label_x + stringWidth(text, FONT_SANS_BOLD, 7) > width - pad_right:
+            anchor, label_x = "end", x - 3 * mm
+        drawing.add(String(
+            label_x, plot_bottom + 2.2 * mm, text, textAnchor=anchor,
+            fontName=FONT_SANS_BOLD, fontSize=7, fillColor=COLOR_P50,
+        ))
 
     x_tick_indices = _spaced_indices(n, 6)
     for i in x_tick_indices:
@@ -422,6 +451,8 @@ def _shorten(value: str, max_len: int) -> str:
 
 __all__ = [
     "build_mc_paths_drawing",
+    "fan_depletion_note",
+    "fan_depletion_points",
     "fan_value_basis_note",
     "compute_y_scale",
     "make_y_tick_formatter",
