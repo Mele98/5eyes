@@ -251,7 +251,11 @@ def _fee_comparison_flowables(data: BacktestData, styles, currency: str) -> list
 #: darf, bevor er (mit Titel) auf die naechste Seite umbricht.
 #: H-318a: 50 mm (vorher 60) -- mit dem gegliederten Hinweisblock bleibt der
 #: Chart sonst nicht auf der Hauptseite (Seite halb leer).
-WEALTH_CHART_MIN_HEIGHT_MM = 50.0
+#: Integration 3e: 40 mm (vorher 50) -- mit Gebuehr je Vergleichsseite (#1165)
+#: ist der Kostenhinweis eine Zeile laenger; bei 50 mm brach der Chart im
+#: Abnahmefall um (Hauptseite halb leer, Kennzahlen allein auf Seite 4).
+#: 40 mm liegt knapp unter dem Drawdown-Chart (42 mm) und bleibt lesbar.
+WEALTH_CHART_MIN_HEIGHT_MM = 40.0
 WEALTH_CHART_HEIGHT_MM = 72.0
 
 
