@@ -69,7 +69,9 @@ def test_v2_analysis_stays_readable_without_cost_comparison(session_factory):  #
     with session_factory() as session:
         mandate, _advisor, _created, analysis = _stored(session)
         legacy = copy.deepcopy(analysis)
-        for key in ("side_fees", "side_fees_hash"):
+        # [INT] 3e: V3 bindet auch die CMA des Tracking Errors (#1166) -- V2 hat
+        # keinen der V3-Inputs, daher alle Nicht-V2-Schluessel entfernen.
+        for key in set(legacy["inputs"]) - set(dca._INPUT_KEYS_V2):
             legacy["inputs"].pop(key)
         legacy["analysis_version"] = "DepotCheckAnalysisV2"
         body = {key: legacy[key] for key in dca._BODY_KEYS}

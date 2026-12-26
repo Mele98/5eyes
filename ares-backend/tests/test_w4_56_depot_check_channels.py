@@ -232,7 +232,9 @@ def _as_v2(analysis: dict) -> dict:
         legacy["result"].pop(key)
     for row in legacy["result"]["top_positions"]:
         row.pop("credit_rating", None)
-    for key in ("cma_hash", "correlation_matrix_digest"):
+    # [INT] 3e: V3 bindet auch die Seitengebuehren (#1165) -- V2 hat keinen der
+    # V3-Inputs, daher alle Nicht-V2-Schluessel entfernen.
+    for key in set(legacy["inputs"]) - set(dca._INPUT_KEYS_V2):
         legacy["inputs"].pop(key)
     legacy["analysis_version"] = "DepotCheckAnalysisV2"
     legacy["result_hash"] = _sha256(legacy["result"])
