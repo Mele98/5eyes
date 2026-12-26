@@ -30,10 +30,15 @@ EUR_NOTE = ("Szenariorenditen in EUR: Katalogwerte (Aktien, Obligationen, Immobi
 def _full_note(note: str) -> str:
     # H-317: der Hinweis traegt danach die Datengrundlage (Proxy je Anlageklasse,
     # Sekundaerquellen, Erholungsdefinition) -- eine Quelle fuer alle Kanaele.
-    from core.customer_terms import stress_source_note
-    from core.stress_catalog import STRESS_CATALOG, STRESS_CATALOG_PROXY_NAMES
+    # H-317b: gegliedert («Was gezeigt wird», «Datengrundlage», «Wechselkurse»,
+    # «Grenzen»); flache Tageskurse tragen jedes Szenario (Quelle: Tagesreihe).
+    from core.customer_terms import STRESS_NOTE_BULLET, stress_note
+    from core.stress_catalog import STRESS_CATALOG, STRESS_CATALOG_CURRENCY, STRESS_CATALOG_PROXY_NAMES
 
-    return note + " " + stress_source_note(STRESS_CATALOG, STRESS_CATALOG_PROXY_NAMES)
+    full = stress_note("EUR", STRESS_CATALOG_CURRENCY, STRESS_CATALOG, STRESS_CATALOG_PROXY_NAMES, (),
+                       [(sc["label"], "daily") for sc in STRESS_CATALOG])
+    assert full.startswith("Was gezeigt wird\n" + STRESS_NOTE_BULLET + note + "\n")
+    return full
 
 
 def test_api_declares_currency_basis_and_numbers_stay_unchanged(sf):  # noqa: F811

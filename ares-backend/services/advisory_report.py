@@ -4075,6 +4075,8 @@ def _build_stress_replay(db: Session, mandate: Mandate) -> dict[str, Any]:
             "max_drawdown_bps": int(scenario.get("max_drawdown_bps") or 0),
             "recovery_months": scenario.get("recovery_months"),
             "annual_breakdown": list(scenario.get("annual_breakdown") or []),
+            # H-317b: Kursquelle des Szenarios (Tagesreihe bzw. SNB-Monatsende)
+            **({"fx_source": dict(scenario["fx_source"])} if scenario.get("fx_source") else {}),
         })
 
     return {

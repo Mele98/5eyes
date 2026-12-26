@@ -1058,7 +1058,7 @@ def backfill_asset_class_prices_endpoint(
 
     Audit-Log-Eintrag (Action=BACKFILL).
     """
-    from services.market_data.asset_class_price_backfill import backfill_asset_class_prices
+    from services.market_data.asset_class_price_backfill import backfill_asset_class_prices, import_snb_reference_fx
     from services.market_data.factory import ProviderConfigurationError, build_default_aggregator
 
     current_year = datetime.utcnow().year
@@ -1075,6 +1075,9 @@ def backfill_asset_class_prices_endpoint(
         raise _market_data_config_http_error(exc, endpoint="asset-class-prices/backfill", db=db) from None
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    # H-317b: amtliche SNB-Monatsendkurse (eingebettet, kein Netz) fuer die
+    # Stress-Szenarien vor Beginn der Tagesreihe; eigene Quelle, eigener Zaehler.
+    result = {**result, "reference_fx": import_snb_reference_fx(db)}
     # N-865-2 (Pruefrunde #865): BACKFILL ueberschreibt globale Referenz-
     # daten, die in CMA/Optimizer/Backtest jedes Tenants einfliessen. Das
     # hand-gerollte AuditLog(...) liess sequence/previous_hash/integrity_hash
@@ -1088,7 +1091,10 @@ def backfill_asset_class_prices_endpoint(
         table_name="asset_class_price_history",
         record_id=f"{fy}-{ty}",
         action="BACKFILL",
-        new_value=f"rows_written={result['summary']['rows_written']} errors={result['summary']['error_count']}",
+        new_value=(
+            f"rows_written={result['summary']['rows_written']} errors={result['summary']['error_count']} "
+            f"reference_fx_rows_written={result['reference_fx']['rows_written']}"
+        ),
         ip_address=_extract_client_ip(request),
         tenant_id=getattr(current_user, "tenant_id", None),
     )
