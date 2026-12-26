@@ -86,7 +86,7 @@
 
   function hypoTable(block) {
     var B = 'padding:4px 6px;border:1px solid var(--b1)';
-    var ccy = block.referenzwaehrung || 'CHF';
+    var ccy = block.referenzwaehrung; // immer gesetzt (Server)
     var table = el('table', 'width:100%;border-collapse:collapse;font-size:12px;margin:6px 0');
     var head = el('tr', 'background:var(--bg2)');
     head.appendChild(el('th', B + ';text-align:left', 'Szenario'));

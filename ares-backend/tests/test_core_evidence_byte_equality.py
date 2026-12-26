@@ -557,6 +557,10 @@ SITES: dict[tuple[str, str], tuple[tuple[str, str | None], ...]] = {
     ("services/risk_profile_signoff.py", "_sha256"): ((EH, SCHEME_V1),),
     # --- delegiert: SCHEME_V1_ASCII ---
     ("services/backtest_stress.py", "stress_catalog_hash"): ((EH, SCHEME_V1_ASCII),),
+    # H-314 W4-1: Fenster der CHF-Ereignisse E1/E2 und Katalog der Faktorschocks
+    # (Bindung im DepotCheckAnalysisV3), gleiches Schema wie der Stress-Katalog.
+    ("services/backtest_stress.py", "chf_event_windows_hash"): ((EH, SCHEME_V1_ASCII),),
+    ("services/depot_check.py", "hypothetical_stress_catalog_hash"): ((EH, SCHEME_V1_ASCII),),
     ("services/depot_snapshot.py", "_canonical"): ((CJ, SCHEME_V1_ASCII),),
     ("services/depot_snapshot.py", "_sha256"): ((EH, SCHEME_V1_ASCII),),
     ("services/market_data/cache.py", "_hash_args"): ((EH, SCHEME_V1_ASCII),),

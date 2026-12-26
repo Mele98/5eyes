@@ -163,7 +163,7 @@ def make_hypothetical_table(block: dict, width: float, sides=None) -> Table:
     """Szenario | je Seite: Wertänderung CHF, in % des Depots."""
     sides = sides or visible_sides(block)
     rows = [[_head("Szenario")] + [h for _key, label in sides
-                                   for h in (_head(f"{label} ({block.get('referenzwaehrung') or 'CHF'})", 2),
+                                   for h in (_head(f"{label} ({block['referenzwaehrung']})", 2),
                                              _head("in %", 2))]]
     for row in block.get("zeilen") or []:
         line = [_cell(row["label"], bold=True)]

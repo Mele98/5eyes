@@ -676,7 +676,9 @@ def _compute_advisory_report_inner(
     # Depot-Check einmal berechnen, an mehrere Sektionen weiterreichen
     # (Erkenntnisse-Ampel, Asset Allocation, Währungen, Branchen).
     from services.depot_check import compute_depot_check
-    dc = compute_depot_check(db, mandate) or {}
+    # H-314 W4-1: aktuelle Soll-Allokation aus dem call-scoped Cache (die
+    # Tageskurse der Franken-Ereignisse kosten eine Abfrage, die TA keine zweite).
+    dc = compute_depot_check(db, mandate, current_ta=_cached_current_ta(db, mandate)) or {}
     # MC-CONTEXT-001: Projektionssektionen (4/7/11/17) urteilen ueber
     # _cached_projection_gate mit GENAU diesem Depot-Check-Ergebnis.
     _call_cache = db.info.get(_CACHE_KEY)
@@ -4030,9 +4032,9 @@ def _build_stress_replay(db: Session, mandate: Mandate, dc: Mapping[str, Any] | 
     zeigt dann einen Hinweis statt einer Tabelle.
     """
     if not backtest_customer_release():
-        # H-294: historische Stresszahlen erst nach Kundenfreigabe; die
-        # hypothetischen Schocks (keine historischen Daten) bleiben sichtbar.
-        return backtest_withheld(weights_bps={}, scenarios=[], hypothetical=_soll_hypothetical(dc))
+        # H-294: Stresszahlen im Kundendokument erst nach Kundenfreigabe --
+        # auch die hypothetischen Schocks (sie stehen im selben Abschnitt).
+        return backtest_withheld(weights_bps={}, scenarios=[])
     gate = _cached_projection_gate(db, mandate)
     if _allocation_projection_hidden(db, mandate):
         # MC-CONTEXT-001: Stress-Replays projizieren die Gewichte der
@@ -4048,7 +4050,12 @@ def _build_stress_replay(db: Session, mandate: Mandate, dc: Mapping[str, Any] | 
 
         # H-306 Rest 1: aktuelle Soll-Allokation aus dem call-scoped Cache --
         # die Kurse des Stresszeitraums kosten eine Abfrage, die TA keine zweite.
-        raw = compute_stress_replays(db, mandate, current_ta=_cached_current_ta(db, mandate)) or {}
+        hypothetical = _soll_hypothetical(dc)
+        # H-314 W4-1: E1/E2 des Vorschlags mit dem Aktien-Beta der Zielbetraege
+        # (dieselbe Rechenstelle wie H5 im Depot-Check).
+        beta = ((hypothetical or {}).get("soll") or {}).get("coverage", {}).get("equity_beta_x10000")
+        raw = compute_stress_replays(db, mandate, current_ta=_cached_current_ta(db, mandate),
+                                     equity_beta_x10000=beta) or {}
     except Exception as exc:  # pragma: no cover - defensive report boundary
         return {
             "data_pending": True,
@@ -4068,7 +4075,7 @@ def _build_stress_replay(db: Session, mandate: Mandate, dc: Mapping[str, Any] | 
             ),
             "weights_bps": dict(raw.get("weights_bps") or {}),
             "scenarios": [],
-            "hypothetical": _soll_hypothetical(dc),
+            "hypothetical": hypothetical,
             "chf_events": raw.get("chf_events"),
         }
 
@@ -4105,7 +4112,7 @@ def _build_stress_replay(db: Session, mandate: Mandate, dc: Mapping[str, Any] | 
         # H-306 Rest 1: mangels Kursen nicht ausgewiesene Szenarien (mit Grund).
         "unavailable_scenarios": list(raw.get("unavailable_scenarios") or []),
         # H-314 W4-1: Faktorschocks (Depot-Check, SOLL) und CHF-Ereignisse E1/E2.
-        "hypothetical": _soll_hypothetical(dc),
+        "hypothetical": hypothetical,
         "chf_events": raw.get("chf_events"),
     }
 

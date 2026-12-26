@@ -20,12 +20,12 @@ Belege der Stichtage (amtliche bzw. öffentliche Quellen, abgerufen 26.12.2026):
 * E1 Phase b 10.8.2011 -> 6.9.2011: Am 6.9.2011 legt die SNB den Mindestkurs
   von CHF 1.20 je Euro fest (Medienmitteilung «Swiss National Bank sets
   minimum exchange rate at CHF 1.20 per euro», 6.9.2011,
-  https://www.snb.ch/en/publications/communication/press-releases/2011/pre_20110906);
+  Medienmitteilung pre_20110906);
   EZB-Referenzkurs EUR/CHF 6.9.2011: 1.2036.
 * E2 14.1.2015 -> 16.1.2015: Am 15.1.2015 hebt die SNB den Mindestkurs auf
   (Medienmitteilung «Swiss National Bank discontinues minimum exchange rate
   and lowers interest rate to -0.75%», 15.1.2015,
-  https://www.snb.ch/en/publications/communication/press-releases/2015/pre_20150115).
+  Medienmitteilung pre_20150115).
   EZB-Referenzkurs EUR/CHF 14.1.2015 1.2010, 15.1.2015 1.0280, 16.1.2015
   1.0128. Der Schweizer Aktienmarkt fiel am 15.1. um rund 8.7 % und am
   Folgetag um weitere 5.96 % (Schlusskurs 7'899.59; Pressemeldungen vom

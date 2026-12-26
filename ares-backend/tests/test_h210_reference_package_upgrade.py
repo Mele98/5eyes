@@ -86,7 +86,7 @@ def test_successor_revision_is_the_single_head_after_the_shared_revision():
 
     script = ScriptDirectory.from_config(_cfg("sqlite://"))
     # H-222: Seed-BIGINT (b5e2c9d4a7f1) folgt direkt auf diese Folgerevision.
-    assert script.get_heads() == ["a9e4c2f7b316"]  # H-316 Seitengebuehren hinter R-00d Fehlbetrags-Snapshot hinter H-297 Produktdaten-Pruefstatus hinter H-292 BT-18 Zinsreihen-Quarantaene hinter H-292 BT-11 Renditeschluessel hinter H-292 BT-12 Renditeprovenienz hinter K-26 CMA-Index je Firma hinter K-25c MWST-Status der Firma hinter K-25b exakter Wechselkurs hinter E-Mail je Firma eindeutig (H-287) hinter H-226 B5a Integrationskernel hinter H-226 B3a OIDC hinter H-226 B4b Rate-Limit hinter H-226 B4a Machine Principals hinter H-226 B2 KEK-Umschlag hinter C-H225-03 hinter H-222
+    assert script.get_heads() == ["b4d8e2f6a1c3"]  # H-314 W4-1 Produkt-Beta hinter H-316 Seitengebuehren hinter R-00d Fehlbetrags-Snapshot hinter H-297 Produktdaten-Pruefstatus hinter H-292 BT-18 Zinsreihen-Quarantaene hinter H-292 BT-11 Renditeschluessel hinter H-292 BT-12 Renditeprovenienz hinter K-26 CMA-Index je Firma hinter K-25c MWST-Status der Firma hinter K-25b exakter Wechselkurs hinter E-Mail je Firma eindeutig (H-287) hinter H-226 B5a Integrationskernel hinter H-226 B3a OIDC hinter H-226 B4b Rate-Limit hinter H-226 B4a Machine Principals hinter H-226 B2 KEK-Umschlag hinter C-H225-03 hinter H-222
     assert script.get_revision("b5e2c9d4a7f1").down_revision == REVISION
     assert script.get_revision(REVISION).down_revision == PREVIOUS
     shared = _migration(PREVIOUS)

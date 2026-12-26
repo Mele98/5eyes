@@ -3132,7 +3132,7 @@ def _hypo_table_style() -> TableStyle:
 def _hypothetical_table(block: dict, styles: dict) -> Table:
     """Szenario | Vorschlag (Waehrung) | in % -- nur die Spalte des Vorschlags."""
     inner = PAGE_SIZE[0] - MARGIN_LEFT - MARGIN_RIGHT
-    ccy = block.get("referenzwaehrung") or "CHF"
+    ccy = block["referenzwaehrung"]  # vom Depot-Check immer gesetzt
     rows = [[_th("Szenario", styles), _th(f"Vorschlag ({ccy})", styles), _th("in %", styles)]]
     for row in block.get("zeilen") or []:
         cell = row["soll"]

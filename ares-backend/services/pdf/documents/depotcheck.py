@@ -770,7 +770,10 @@ def _append_hypothetical(flowables, data: DepotCheckData, *, with_ist: bool) -> 
     """H-314 W4-1: im Fluss nach dem historischen Stress (keine eigene, halb
     leere Seite) -- Tabellen zuerst (Faktorschocks, Franken-Ereignisse),
     danach die gegliederten Hinweise als umbrechbare Absaetze. Aeltere
-    Analysen (vor Version 3): ein Satz «nicht berechnet»."""
+    Analysen (vor Version 3): ein Satz «nicht berechnet». Ohne Kundenfreigabe
+    (H-294) entfällt der Abschnitt; der Freigabehinweis steht bereits dort."""
+    if data.hypothetical_stress is None and data.chf_events_note:
+        return
     if not _hypothetical_computed(data):
         flowables.append(Spacer(1, 3 * mm))
         flowables.append(_fallback(_hypothetical_not_computed(data)))

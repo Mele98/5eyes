@@ -1,0 +1,48 @@
+"""H-314 W4-1: Migration b4d8e2f6a1c3 (Up/Down/Up) und gleiche Spalten in Laufzeitpatch und Modell."""
+from __future__ import annotations
+
+import sqlite3
+import sys
+from pathlib import Path
+
+BACKEND = Path(__file__).resolve().parents[1]
+if str(BACKEND) not in sys.path:
+    sys.path.insert(0, str(BACKEND))
+
+COLUMNS = (("equity_beta_x100", "INTEGER"), ("beta_source", "VARCHAR"), ("beta_as_of", "VARCHAR"))
+
+
+def _cols(path):
+    with sqlite3.connect(path) as conn:
+        return {r[1]: r for r in conn.execute("PRAGMA table_info(products)")}
+
+
+def test_upgrade_downgrade_upgrade(tmp_path):
+    from alembic import command
+    from alembic.script import ScriptDirectory
+
+    from tests.h10_support import alembic_cfg
+
+    script = ScriptDirectory.from_config(alembic_cfg("sqlite://"))
+    assert script.get_heads() == ["b4d8e2f6a1c3"]
+    assert script.get_revision("b4d8e2f6a1c3").down_revision == "a9e4c2f7b316"
+    path = tmp_path / "w41.db"
+    cfg = alembic_cfg(f"sqlite:///{path}")
+    command.upgrade(cfg, "head")
+    for column, sql_type in COLUMNS:
+        row = _cols(path)[column]
+        assert row[2].upper() == sql_type and row[3] == 0 and row[4] is None  # NULL = nicht erfasst, kein Default
+    command.downgrade(cfg, "a9e4c2f7b316")
+    assert not {c for c, _t in COLUMNS} & set(_cols(path))
+    command.upgrade(cfg, "head")
+    assert {c for c, _t in COLUMNS} <= set(_cols(path))
+
+
+def test_runtime_patch_and_model_agree():
+    import database
+    from models.review import Product
+
+    source = Path(database.__file__).read_text(encoding="utf-8")
+    for column, sql_type in (("equity_beta_x100", "INTEGER"), ("beta_source", "TEXT"), ("beta_as_of", "TEXT")):
+        assert f"('{column}', '{sql_type}')" in source
+        assert column in Product.__table__.columns

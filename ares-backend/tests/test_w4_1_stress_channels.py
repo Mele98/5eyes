@@ -406,3 +406,32 @@ def test_reporting_has_no_stress_page():
     assert files
     for path in files:
         assert not re.search(r"hypothetical_stress|chf_events|stress-replays", path.read_text(encoding="utf-8")), path
+
+
+def test_advisory_passes_the_soll_beta_to_the_chf_events(monkeypatch):
+    """E1/E2 des Vorschlags im Beratungsbericht mit dem Beta der Zielbetraege
+    (dieselbe Rechenstelle wie H5), nicht still mit 1.00 der Anlageklasse."""
+    from types import SimpleNamespace
+
+    import services.advisory_report as ar
+    import services.backtest_stress as bs
+
+    seen = {}
+
+    def fake_replays(db, mandate, *, current_ta=None, equity_beta_x10000=None):
+        seen["beta"] = equity_beta_x10000
+        return {"scenarios": [], "warning": "x"}
+
+    monkeypatch.setattr(ar, "backtest_customer_release", lambda: True)
+    monkeypatch.setattr(ar, "_cached_projection_gate", lambda db, m: SimpleNamespace(note=""))
+    monkeypatch.setattr(ar, "_allocation_projection_hidden", lambda db, m: False)
+    monkeypatch.setattr(ar, "_cached_current_ta", lambda db, m: None)
+    monkeypatch.setattr(bs, "compute_stress_replays", fake_replays)
+    dc = {"hypothetical_stress": {"status": "berechnet", "soll": {"coverage": {"equity_beta_x10000": 11500}}}}
+    out = ar._build_stress_replay(None, SimpleNamespace(id="m"), dc=dc)
+    assert seen["beta"] == 11500
+    assert out["hypothetical"]["soll"]["coverage"]["equity_beta_x10000"] == 11500
+    # Ohne Kundenfreigabe (H-294): weder Faktorschocks noch E1/E2 im Kundendokument.
+    monkeypatch.setattr(ar, "backtest_customer_release", lambda: False)
+    withheld = ar._build_stress_replay(None, SimpleNamespace(id="m"), dc=dc)
+    assert not withheld.get("hypothetical") and not withheld.get("chf_events")

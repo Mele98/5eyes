@@ -1909,8 +1909,12 @@ def _aggregate_warnings(result: dict) -> None:
             )
 
 
+_LOAD_CURRENT_TA = object()
+
+
 def compute_depot_check(
     db: Session, mandate: Mandate, *, holdings_snapshot: Mapping | None = None,
+    current_ta: Any = _LOAD_CURRENT_TA,
 ) -> dict:
     """Liefert eine vollständige Depot-Check-Analyse für einen Mandanten.
 
@@ -2171,8 +2175,10 @@ def compute_depot_check(
         tier = _wealth_position_liquidity_tier(wp, bucket)
         liquidity_buckets[tier] += amount
 
-    # 4. Bucket-Drift gegen TargetAllocation (Soll)
-    ta = (
+    # 4. Bucket-Drift gegen TargetAllocation (Soll). ``current_ta``: bereits
+    # geladene aktuelle Soll-Allokation (Beratungsbericht, call-scoped Cache,
+    # gleicher Filter); sonst wird sie hier geladen.
+    ta = current_ta if current_ta is not _LOAD_CURRENT_TA else (
         db.query(TargetAllocation)
         .filter(
             TargetAllocation.mandate_id == mandate.id,
