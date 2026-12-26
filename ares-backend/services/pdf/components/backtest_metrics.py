@@ -335,7 +335,7 @@ def relative_cell(rel: Mapping | None, key: str, reasons: list) -> str:
 def make_gross_net_metrics_table(
     columns: list[tuple[str, Mapping, Mapping | None, bool]],
     *,
-    currency: str = "CHF",
+    currency: str,
     drawdown_label: str = DRAWDOWN_LABEL_ANNUAL,
     unmeasurable_reason: str | None = None,
     value_basis: str = "amount",

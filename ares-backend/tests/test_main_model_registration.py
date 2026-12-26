@@ -439,7 +439,11 @@ GOLDEN_SORTED_TABLES_SHA256 = "1aa3070fdd59b3dbac68f06a07661fa3ada826b6b654cb86f
 # (0-500 bp), MonteCarloResponse.comparison_label (optional); Feld-Diff
 # api/openapi.json: 685 hinzugefuegte, 0 entfernte Zeilen (export_openapi.py;
 # TS-Typen per gen-api-types). Vorher 640a7176...df53b9.
-GOLDEN_OPENAPI_SHA256 = "155547f0cf499675cb91bcec1e542ab4780c6f60fcc5bd0c65ec0061f4fe8fa6"
+# H-314 W4-2/W4-3: Backtest relative_metrics/annual_table/windows, Kostenausweis
+# cost_impact_over_time/cost_impact_note/fee_schedule (alle optional); kein Pfad
+# geaendert; Feld-Diff api/openapi.json: 346 hinzugefuegte, 0 entfernte Zeilen
+# (export_openapi.py; TS-Typen per gen-api-types). Vorher 155547f0...4fe8fa6.
+GOLDEN_OPENAPI_SHA256 = "bbb7474ba60d87cd2de2ccb62aca73f58a1b1b997565040957a397d39034c2ee"
 
 _PROBE = """
 import hashlib, json

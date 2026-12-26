@@ -124,10 +124,10 @@ function btRelCell(rel, key, reasons){
   return fmtSignedPct(v, 2);
 }
 function btGrossOnly(data){ return !(data && data.soll && data.soll.gross); }
-function btTable(head, rows, attrs){
+function btTable(head, rows, testid){
   var td = 'padding:4px 6px;border:1px solid var(--b1);text-align:right';
   var t = btEl('table', null, 'width:100%;border-collapse:collapse;font-size:12px;margin-bottom:6px');
-  for(var a in (attrs || {})) t.setAttribute(a, attrs[a]);
+  if(testid) t.setAttribute('data-testid', testid);
   var thead = btEl('thead'), tr = btEl('tr', null, 'background:var(--bg2)');
   head.forEach(function(h, i){ tr.appendChild(btEl('th', h, td + (i === 0 ? ';text-align:left' : ''))); });
   thead.appendChild(tr); t.appendChild(thead);
@@ -158,7 +158,7 @@ function btRelativeEls(data){
       }
       rows.push(r);
     });
-    out.push(btTable(head, rows, {'data-testid': 'bt-relative-table'}));
+    out.push(btTable(head, rows, 'bt-relative-table'));
     if(reasons.length) out.push(btEl('div', BT_NM + ': ' + reasons.join(' '), 'font-size:12px;color:var(--n5)'));
     if(rel.daily_note) out.push(btEl('div', rel.daily_note, 'font-size:12px;color:var(--n5)'));
   } else if(rel.note){
@@ -177,7 +177,7 @@ function btRelativeEls(data){
       return r;
     });
     out.push(btEl('div', 'Jahresrenditen', 'font-size:12px;font-weight:700;color:var(--n8);margin:8px 0 6px;text-transform:uppercase;letter-spacing:0.06em'));
-    out.push(btTable(h, yr, {'data-testid': 'bt-annual-table'}));
+    out.push(btTable(h, yr, 'bt-annual-table'));
     if(tab.rounding_note_text) out.push(btEl('div', tab.rounding_note_text, 'font-size:12px;color:var(--n5)'));
   }
   return out;

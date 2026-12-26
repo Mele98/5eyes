@@ -346,15 +346,24 @@ def _acceptance_pdf(SF, *, benchmark_fee: bool) -> bytes:
 def test_pdf_has_no_half_empty_middle_page(sf, benchmark_fee):  # noqa: F811
     """Punkt 3 (int3e-Befund 4): keine Seite vor der letzten bleibt halb leer
     (vorher Seite 4 zu rund 45 % leer: Rechtliche Hinweise + Pruefnummer als Block)."""
-    import fitz  # pymupdf
+    import io
 
-    doc = fitz.open(stream=_acceptance_pdf(sf, benchmark_fee=benchmark_fee), filetype="pdf")
-    height = doc[0].rect.height
-    frame_bottom = height - 24 * 72 / 25.4  # MARGIN_BOTTOM + Footer-Reserve
-    for page in list(doc)[1:-1]:
-        bottoms = [b[3] for b in page.get_text("blocks") if b[3] < frame_bottom]
-        used = max(bottoms) / frame_bottom
-        assert used > 0.75, (page.number + 1, round(used, 2))
+    from pypdf import PdfReader
+
+    reader = PdfReader(io.BytesIO(_acceptance_pdf(sf, benchmark_fee=benchmark_fee)))
+    footer = 24 * 72 / 25.4  # MARGIN_BOTTOM + Footer-Reserve (ab Seitenunterkante)
+    for number, page in list(enumerate(reader.pages, start=1))[1:-1]:
+        height = float(page.mediabox.height)
+        baselines: list[float] = []
+
+        def _visit(text, cm, tm, _font, _size, out=baselines):
+            y = float(tm[4]) * float(cm[1]) + float(tm[5]) * float(cm[3]) + float(cm[5])  # Grundlinie tm x cm
+            if text.strip() and y > footer:
+                out.append(y)
+
+        page.extract_text(visitor_text=_visit)
+        used = (height - min(baselines)) / (height - footer)
+        assert used > 0.75, (number, round(used, 2))
 
 
 def test_partial_calendar_year_never_enters_the_annual_table():
