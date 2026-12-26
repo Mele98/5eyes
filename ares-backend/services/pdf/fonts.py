@@ -24,6 +24,7 @@ from pathlib import Path
 
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.platypus import SimpleDocTemplate
 
 logger = logging.getLogger(__name__)
 
@@ -311,3 +312,21 @@ def _coverage(data: bytes, offset: int, u16) -> list[int]:
         start, end = u16(offset + 4 + 6 * i), u16(offset + 6 + 6 * i)
         glyphs.extend(range(start, end + 1))
     return glyphs
+
+
+# ---- Dokumentvorlage (alle Ares-PDFs) ----
+def make_doc_template(filename, **kwargs) -> SimpleDocTemplate:
+    """``SimpleDocTemplate`` mit festem ``invariant=1`` (nicht ueberschreibbar).
+
+    ``invariant=1`` MUSS an der Vorlage stehen: ``BaseDocTemplate.build`` reicht
+    beim Anlegen des Canvas ``invariant=self.invariant`` durch und ueberschreibt
+    damit jedes ``canvasmaker=partial(Canvas, invariant=1)``. Die Vorlage hat als
+    Standard ``None`` und faellt dann auf ``rl_config.invariant`` (= 0) zurueck --
+    jedes PDF trug echte ``/CreationDate``, ``/ModDate`` und ``/ID``.
+    Betrifft nur unsichtbare Metadaten; der sichtbare Fuss ("Erzeugt: ...")
+    bleibt die echte Erstellzeit. Jede PDF-Erzeugungsstelle geht ueber diese
+    Fabrik (Waechter: tests/test_pdf_invariant_metadata.py).
+    """
+    if "invariant" in kwargs:
+        raise TypeError("invariant wird zentral gesetzt (services/pdf/fonts.py)")
+    return SimpleDocTemplate(filename, invariant=1, **kwargs)

@@ -209,3 +209,32 @@ def test_new_mandate_generation_creates_independent_version_history(auth_client,
     assert len(rows_b) == 1
     assert rows_a[0].version == 1
     assert rows_b[0].version == 1
+
+
+def test_regenerating_unchanged_pdf_archives_identical_bytes_and_checksum(auth_client, advisor_user, session_factory, monkeypatch):
+    """PDF-Metadaten-Determinismus (invariant=1 an der Vorlage), Ende zu Ende:
+    zwei Abrufe desselben unveraenderten Berichts (mit >1 s Abstand, Fuss-Uhr
+    eingefroren) liefern byte-gleiche PDFs; das Archiv hat genau eine Version
+    und ihre Pruefsumme ist die der ausgelieferten Bytes."""
+    import time
+    import services.pdf.components.footer as footer
+
+    class _Frozen(datetime.datetime):
+        @classmethod
+        def now(cls, tz=None):  # noqa: ARG003
+            return cls(2026, 12, 15, 9, 30)
+
+    monkeypatch.setattr(footer, "datetime", _Frozen)
+    mandate_id = _seed_minimal_mandate(session_factory, advisor_user)
+    first = auth_client.get(f"/mandates/{mandate_id}/reports/risikoprofil.pdf")
+    time.sleep(1.1)
+    second = auth_client.get(f"/mandates/{mandate_id}/reports/risikoprofil.pdf")
+    assert first.status_code == second.status_code == 200
+    assert first.content == second.content
+    with session_factory() as db:
+        rows = db.query(ContractDocument).filter(
+            ContractDocument.mandate_id == mandate_id,
+            ContractDocument.document_type == "Risikoprofilierung",
+        ).all()
+    assert len(rows) == 1
+    assert rows[0].checksum_sha256 == hashlib.sha256(second.content).hexdigest()
