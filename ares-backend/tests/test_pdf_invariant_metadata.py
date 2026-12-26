@@ -27,8 +27,7 @@ if str(BACKEND) not in sys.path:
     sys.path.insert(0, str(BACKEND))
 
 from services.pdf.base import PDFContext  # noqa: E402
-from services.pdf.doc_template import make_doc_template  # noqa: E402
-from services.pdf.fonts import editorial_font_names, register_editorial_fonts  # noqa: E402
+from services.pdf.fonts import editorial_font_names, make_doc_template, register_editorial_fonts  # noqa: E402
 from services.pdf.reportlab_renderer import ReportLabRenderer  # noqa: E402
 
 # ReportLab rechnet Metadaten sekundengenau; ueber diese Pause unterscheiden
@@ -110,7 +109,7 @@ def test_every_pdf_template_is_created_via_make_doc_template():
     den Tests) legt eine ReportLab-Vorlage oder ein Canvas selbst an -- sonst
     greift ``invariant=1`` dort nicht."""
     forbidden = {"SimpleDocTemplate", "BaseDocTemplate", "Canvas"}
-    factory = BACKEND / "services" / "pdf" / "doc_template.py"
+    factory = BACKEND / "services" / "pdf" / "fonts.py"
     offenders: list[str] = []
     for path in BACKEND.rglob("*.py"):
         rel = path.relative_to(BACKEND)
@@ -125,4 +124,4 @@ def test_every_pdf_template_is_created_via_make_doc_template():
                 name = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else ""
                 if name in forbidden:
                     offenders.append(f"{rel}:{node.lineno} {name}(")
-    assert not offenders, "PDF-Vorlage/Canvas ausserhalb von services/pdf/doc_template.py: " + ", ".join(offenders)
+    assert not offenders, "PDF-Vorlage/Canvas ausserhalb von services/pdf/fonts.py: " + ", ".join(offenders)

@@ -15,8 +15,7 @@ from services.pdf.base import (
     PDFContext,
     RisikoprofilData,
 )
-from services.pdf.doc_template import make_doc_template
-from services.pdf.fonts import exclusive_pdf_build, register_editorial_fonts
+from services.pdf.fonts import exclusive_pdf_build, make_doc_template, register_editorial_fonts
 from services.pdf.styles import (
     MARGIN_BOTTOM,
     MARGIN_LEFT,
@@ -171,7 +170,7 @@ class ReportLabRenderer:
         )
         footer_cb = make_footer_callback(ctx)
         # Dokumenten-Archiv (2026-08-20): invariant=1 (an der Vorlage,
-        # services/pdf/doc_template.py) unterdrueckt ReportLabs
+        # services/pdf/fonts.py) unterdrueckt ReportLabs
         # sonst standardmaessig sekundengenau eingebetteten, UNSICHTBAREN
         # PDF-Metadaten-Zeitstempel (/CreationDate, /ModDate, interne
         # Objekt-IDs) -- betrifft NICHT den sichtbaren Seiteninhalt (z.B. das
