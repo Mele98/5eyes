@@ -1019,3 +1019,12 @@ DEPOT_BASIS_DETAIL_TEXTS = {
         " haben Ziel 0 %."
     ),
 }
+
+
+def depot_check_view(buckets) -> dict:
+    """H-318b (A318b2 P1-1): Anlageklassen, wie der DEPOTCHECK sie zeigt (API-
+    Anzeige, App, PDF): ``depot_basis`` ueberschreibt Ziel, Band, Status und
+    Abweichung, wo sie gilt; sonst die Strategiequoten. Beratungsbericht und
+    Reporting lesen ``buckets`` direkt (Strategiequoten)."""
+    return {key: ({**info, **info["depot_basis"]} if isinstance(info, dict) and info.get("depot_basis") else info)
+            for key, info in (buckets or {}).items()}

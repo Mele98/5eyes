@@ -38,6 +38,7 @@ from core.reason_codes import DomainError
 from core.presentation_rounding import allocation_pct_texts, format_amount_minor, split_largest_remainder, whole_units
 from core.customer_terms import sector_label  # H-306 rest2: deutsche Sektornamen
 from core import customer_terms as _terms  # H-318b (A318b2): Texte der Depotbasis
+from core.customer_terms import depot_check_view  # H-318b: Anzeige des Depotchecks (eine Quelle)
 from models.allocation import TargetAllocation
 from models.review import Product, RecommendationHolding, RecommendationPosition, RecommendationRun
 from models.wealth import WealthPosition
@@ -583,15 +584,6 @@ def depot_check_basis(ta, target_bucket_rappen: Mapping, buckets: Mapping, depot
             "hinweis": terms.DEPOT_BASIS_TEXTS[key].format(**amounts),
             "erlaeuterung": terms.DEPOT_BASIS_DETAIL_TEXTS[key].format(**amounts),
             "depot_basis_rappen": depot, "zeilen": rows}
-
-
-def depot_check_view(buckets: Mapping) -> dict:
-    """Anlageklassen, wie der Depotcheck sie zeigt (API-Anzeige, App, PDF):
-    die Depotbasis ueberschreibt Ziel, Band, Status und Abweichung, wo sie gilt;
-    sonst die Strategiequoten. Beratungsbericht/Reporting lesen ``buckets`` direkt."""
-    return {key: ({**info, **info["depot_basis"]} if isinstance(info, Mapping) and info.get("depot_basis")
-                  else info)
-            for key, info in (buckets or {}).items()}
 
 
 def _apply_depot_check_basis(result: dict, ta, target_bucket_rappen: Mapping, depot_rappen, currency: str) -> None:

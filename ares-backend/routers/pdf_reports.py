@@ -3171,7 +3171,7 @@ def _build_depotcheck_data(
         sub_allocations=_aggregate_depotcheck_sub_allocations(positions),
         risk_profile_label=str(strategy.risk_profile_label or "") or None,
         risk_metrics=risk_metrics,
-        buckets=depot_check_view(dc.get("buckets") or {}),  # H-318b: Depotbasis, wo sie gilt
+        buckets=dc.get("buckets") or {},  # H-318b: die Tabelle wendet depot_check_view selbst an
         country_exposure_bps=dc.get("country_exposure_bps") or {},
         sector_exposure_bps=dc.get("sector_exposure_bps") or {},
         currency_exposure_bps=dc.get("currency_exposure_bps") or {},

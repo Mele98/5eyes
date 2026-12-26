@@ -17,6 +17,7 @@ from core.customer_terms import (
     cost_display_amounts,
     cost_rate_rounding_note,
     cost_total_label,
+    depot_check_view,
     not_disclosable_transaction_row,
 )
 from services.pdf.components.header import _esc
@@ -285,6 +286,7 @@ def make_ist_bucket_table(buckets: Mapping[str, Mapping[str, object]], base_curr
     Anteile und Werte nach groesstem Rest (``services.depot_check.
     ist_bucket_display``, dieselbe Anzeige wie die App) mit Summenzeile; der
     Status kommt aus dem ungerundeten Wert. Bei veralteter Zielallokation nur IST."""
+    buckets = depot_check_view(buckets)  # H-318b (A318b2): Depotbasis, wo sie gilt
     shown = dict(display or {})
     rows_shown = shown.get("zeilen") or {}
     if soll_hidden:
