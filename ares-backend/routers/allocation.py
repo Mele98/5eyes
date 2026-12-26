@@ -155,7 +155,7 @@ from services.depot_check import (
     SideFeeWriteError,
     benchmark_fee_overview,
     compute_depot_check,
-    soll_equity_beta_x10000,  # H-314 W4-1
+    soll_event_basis,  # H-314 W4-1
     external_holdings_overview,
     live_cost_comparison,
     provider_fees_overview,
@@ -1974,7 +1974,7 @@ def get_backtest_stress_replays(
     """
     mandate = _get_mandate_or_404(mandate_id, db, current_user)
     require_backtest_customer_release()  # H-294
-    return gated_stress_replays(db, mandate, equity_beta_x10000=soll_equity_beta_x10000(db, mandate))  # H-314 W4-1
+    return gated_stress_replays(db, mandate, event_basis=soll_event_basis(db, mandate))  # H-314 W4-1
 
 
 @router.get("/optimizer-policies", response_model=list[OptimizerPolicyResponse])

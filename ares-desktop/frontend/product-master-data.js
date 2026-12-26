@@ -35,7 +35,11 @@
     + '<div>' + L + 'Rücknahmefrist (Tage)</label><input class="fi" type="number" min="0" step="1" id="pf-redemption-days" style="font-size:11px"></div>'
     + '<div>' + L + 'Kündigungsfrist (Tage)</label><input class="fi" type="number" min="0" step="1" id="pf-notice-days" style="font-size:11px"></div>'
     + '<div>' + L + 'Gating möglich</label><select class="fsel" id="pf-has-gating" style="font-size:12px">' + FLAG + '</select></div>'
-    + '<div style="grid-column:1/-1">' + L + 'Gating-Bedingungen (optional)</label><input class="fi" id="pf-gating-terms" style="font-size:12px"></div>';
+    + '<div style="grid-column:1/-1">' + L + 'Gating-Bedingungen (optional)</label><input class="fi" id="pf-gating-terms" style="font-size:12px"></div>'
+    // H-322 P1-3: Aktien-Beta mit Quelle und Stichtag (Faktorschock, Franken-Ereignisse).
+    + '<div>' + L + 'Aktien-Beta (z.B. 1.20; leer = Branchen-/Fondswert)</label><input class="fi" type="number" min="0" max="5" step="0.01" id="pf-equity-beta" style="font-size:11px"></div>'
+    + '<div>' + L + 'Beta-Quelle (Pflicht bei Beta)</label><input class="fi" id="pf-beta-source" placeholder="z.B. Factsheet" style="font-size:12px"></div>'
+    + '<div>' + L + 'Beta-Stichtag</label><input class="fi" type="date" id="pf-beta-as-of" style="font-size:11px"></div>';
 
   function ensureFundMasterDataFields(){
     var host = document.getElementById('pf-master-data');
@@ -108,6 +112,9 @@ function adminFillFundMasterData(p){
   setVal('pf-notice-days', p.notice_period_days);
   setFlag('pf-has-gating', p.has_gating);
   setVal('pf-gating-terms', p.gating_terms);
+  setVal('pf-equity-beta', p.equity_beta_x100 != null ? (Number(p.equity_beta_x100) / 100).toFixed(2) : '');
+  setVal('pf-beta-source', p.beta_source);
+  setVal('pf-beta-as-of', p.beta_as_of);
 }
 function adminCollectFundMasterData(payload, editing){
   function val(id){ var el = document.getElementById(id); return el ? String(el.value || '').trim() : ''; }
@@ -149,6 +156,17 @@ function adminCollectFundMasterData(payload, editing){
     payload.retrocession_bps = retro;
   } else if (editing) {
     payload.retrocession_bps = null;
+  }
+  var betaRaw = val('pf-equity-beta').replace(',', '.');
+  if (betaRaw !== '') {
+    if (!/^\d+(\.\d{1,2})?$/.test(betaRaw) || Number(betaRaw) > 5) return 'Aktien-Beta muss eine Zahl von 0 bis 5.00 mit höchstens zwei Nachkommastellen sein.';
+    if (!val('pf-beta-source')) return 'Bitte die Quelle des Aktien-Betas angeben.';
+    payload.equity_beta_x100 = Math.round(Number(betaRaw) * 100);
+    put('beta_source', val('pf-beta-source'));
+    put('beta_as_of', val('pf-beta-as-of'));
+  } else {
+    if (val('pf-beta-source') || val('pf-beta-as-of')) return 'Beta-Quelle und Beta-Stichtag nur zusammen mit einem Aktien-Beta erfassen.';
+    if (editing) { payload.equity_beta_x100 = null; payload.beta_source = null; payload.beta_as_of = null; }
   }
   var minRaw = val('pf-min-investment');
   if (minRaw !== '') {

@@ -52,7 +52,7 @@ from core import customer_terms as _terms
 from core.customer_terms import sector_labels
 from core.fee_agreement import SIDE_BENCHMARK, SideFeeInvalid, depot_cost_comparison, parse_side_fee_json  # H-316
 from services.depot_check import _select_latest_run, compute_depot_check, has_external_holdings, provider_fee_depots_valued
-from services.depot_check import hypothetical_stress_catalog_hash, soll_equity_beta_x10000  # H-314 W4-1
+from services.depot_check import hypothetical_stress_catalog_hash, soll_event_basis  # H-314 W4-1
 from services.holdings_valuation import (
     ValuationError,
     ValuationProjection,
@@ -219,7 +219,7 @@ def capture_depot_check_inputs(
     from services import backtest_stress
 
     stress_full = backtest_stress.gated_stress_replays(
-        db, mandate, gate, equity_beta_x10000=soll_equity_beta_x10000(db, mandate)) or {}  # H-314 W4-1
+        db, mandate, gate, event_basis=soll_event_basis(db, mandate)) or {}  # H-314 W4-1
     stress = {
         "scenarios": list(stress_full.get("scenarios") or []),
         "warning": stress_full.get("warning"),
@@ -565,7 +565,15 @@ def analysis_ist_stress(db: Session, mandate: Mandate, analysis: dict) -> dict |
     snapshot = stored_snapshot_for_analysis(db, mandate, analysis)
     if snapshot is None:
         return None
-    return compute_ist_stress(snapshot, StressFx(db, snapshot["currency"]), db=db)
+    # H-322 P1-3: das IST-Beta von E1/E2 ist in der Analyse gebunden (Faktorschock-
+    # Block, Version 3) und wird nie live aus den Produkten nachgerechnet. Aeltere
+    # Versionen kennen E1/E2 nicht: ohne db keine Ereignisse (unveraendert).
+    block = (analysis.get("result") or {}).get("hypothetical_stress")
+    if block is None:
+        return compute_ist_stress(snapshot, StressFx(db, snapshot["currency"]))
+    ist_coverage = (block.get("ist") or {}).get("coverage") or {}
+    return compute_ist_stress(snapshot, StressFx(db, snapshot["currency"]), db=db,
+                              chf_event_beta_x10000=ist_coverage.get("equity_beta_x10000"))
 
 
 def assert_depot_rows_complete(projection: ValuationProjection) -> None:

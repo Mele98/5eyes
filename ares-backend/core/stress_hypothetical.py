@@ -1,8 +1,9 @@
 """H-314 W4-1: Katalog der hypothetischen Faktorschocks H1-H6 (reines Blatt).
 
-Nur Daten, versioniert und gehasht (``core.evidence.evidence_hash``), Muster
-``core/stress_catalog.py``. Gerechnet wird in ``services/stress_hypothetical.py``
-(eine Rechenstelle); App, PDF und API lesen das Ergebnis.
+Nur Daten (Standardbibliothek), versioniert; gehasht wird in
+``services.depot_check.hypothetical_stress_catalog_hash``. Gerechnet wird im
+Abschnitt «H-314 W4-1» von ``services/depot_check.py`` (eine Rechenstelle);
+App, PDF und API lesen das Ergebnis.
 
 Alle Werte sind ein **Vorschlag an die IC** und nicht freigegeben
 (``ic_released = False``): jedes Kundendokument druckt deshalb den Fusstext
@@ -13,7 +14,7 @@ Herleitung der Grössenordnungen (Belege, keine Rechenwerte):
 
 * H1-H3, 15 %: EZB-Referenzkurs EUR/CHF 14.1.2015 1.2010, 15.1.2015 1.0280
   (-14.4 %), 16.1.2015 1.0128 (-15.7 % zum 14.1.); USD/CHF als EZB-Kreuzkurs
-  1.0200 -> 0.8781 -> 0.8740 (-14.3 %). Quelle: EZB Statistical Data
+  1.0200 -> 0.8780 -> 0.8740 (-14.3 %). Quelle: EZB Statistical Data
   Warehouse, Reihen ``EXR.D.CHF.EUR.SP00.A`` und ``EXR.D.USD.EUR.SP00.A``
   (https://data-api.ecb.europa.eu/service/data/EXR/D.CHF+USD.EUR.SP00.A),
   abgerufen am 26.12.2026. Die Tageskurse des Ares-Kursspeichers

@@ -215,14 +215,22 @@ def make_chf_event_table(bundles: list[tuple[str, dict | None]], width: float) -
     return table
 
 
-def note_paragraphs(sections: list[tuple[str, list[str]]], *, size: float = 7.5, leading: float = 9,
+def note_paragraphs(sections: list[tuple[str, list[str]]], *, size: float = 9, leading: float = 10.6,
                     font=FONT_DEFAULT, bold=FONT_BOLD) -> list:
-    style = _style("HypoNote", size=size, color="#64748b")
-    style.leading = leading
-    style.spaceBefore = 0.8 * mm
+    """Gegliederte Hinweise (H-322 P2): Ueberschrift je Abschnitt (haelt mit dem
+    ersten Punkt zusammen), danach ein Stichpunkt je Satz, mindestens 9 pt."""
+    heading_style = _style("HypoNoteHead", bold=True, size=size, color="#475569")
+    heading_style.leading = leading
+    heading_style.spaceBefore = 1.5 * mm
+    heading_style.keepWithNext = 1
+    bullet = _style("HypoNoteItem", size=size, color="#475569")
+    bullet.leading = leading
+    bullet.leftIndent = 3.5 * mm
+    bullet.bulletIndent = 0.5 * mm
+    bullet.bulletFontName = font
+    bullet.fontName = font
     out = []
     for heading, items in sections:
-        body = " ".join(f"&bull; {_esc(item).replace(' %', '&nbsp;%')}" for item in items)
-        out.append(Paragraph(f'<font name="{font}"><font name="{bold}" color="#475569">{_esc(heading)}</font> '
-                             f"{body}</font>", style))
+        out.append(Paragraph(_esc(heading), heading_style))
+        out.extend(Paragraph(_esc(item).replace(" %", "&nbsp;%"), bullet, bulletText="•") for item in items)
     return out

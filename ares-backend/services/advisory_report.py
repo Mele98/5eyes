@@ -4046,16 +4046,15 @@ def _build_stress_replay(db: Session, mandate: Mandate, dc: Mapping[str, Any] | 
             "scenarios": [],
         }
     try:
-        from services.backtest_stress import compute_stress_replays
+        from services.backtest_stress import compute_stress_replays, event_basis_of
 
         # H-306 Rest 1: aktuelle Soll-Allokation aus dem call-scoped Cache --
         # die Kurse des Stresszeitraums kosten eine Abfrage, die TA keine zweite.
         hypothetical = _soll_hypothetical(dc)
-        # H-314 W4-1: E1/E2 des Vorschlags mit dem Aktien-Beta der Zielbetraege
-        # (dieselbe Rechenstelle wie H5 im Depot-Check).
-        beta = ((hypothetical or {}).get("soll") or {}).get("coverage", {}).get("equity_beta_x10000")
+        # H-314 W4-1 / H-322 P2: E1/E2 des Vorschlags auf die Zielbetraege des
+        # Laufs -- Gewichte und Beta aus demselben Block wie H1-H6.
         raw = compute_stress_replays(db, mandate, current_ta=_cached_current_ta(db, mandate),
-                                     equity_beta_x10000=beta) or {}
+                                     event_basis=event_basis_of(hypothetical, "soll")) or {}
     except Exception as exc:  # pragma: no cover - defensive report boundary
         return {
             "data_pending": True,

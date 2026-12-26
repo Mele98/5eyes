@@ -3394,6 +3394,9 @@ _PRODUCT_IMPORT_CSV_FIELDS = (
     # Owner-Anforderung P1: eigene Fonds, Bewertung, Liquiditaetsrhythmus.
     "listing_status", "internal_product_id", "price_source", "nav_frequency", "nav_as_of",
     "redemption_period_days", "notice_period_days", "has_gating", "gating_terms",
+    # H-314 W4-1 / H-322 P1-3: erfasstes Aktien-Beta mit Quelle und Stichtag
+    # (Faktorschock H5, CHF-Ereignisse). Am Ende angehaengt.
+    "equity_beta_x100", "beta_source", "beta_as_of",
 )
 _PRODUCT_IMPORT_SUITABILITY_FIELDS = (
     "suitability_profile_from", "suitability_profile_to", "suitability_service_modes",
@@ -3961,7 +3964,9 @@ def download_products_csv_template(
         "720,PAB,,"
         "IE,ja,CHF,Basisinformationsblatt,2026-01-31,0,Bestätigung Anbieter,nein,"
         "accumulating,,,"
-        "listed,,market,daily,,,,,"
+        "listed,,market,daily,,,,,,"
+        # H-322 P1-3: Aktien-Beta mit Quelle und Stichtag (leer = nicht erfasst).
+        "1.05,Factsheet Anbieter,2026-11-30"
     )
     example_unlisted = (
         "Privatmarkt-Anlagestiftung,Beispiel Asset Management,Fonds,Alternative,"
@@ -3970,7 +3975,8 @@ def download_products_csv_template(
         ",,,"
         "CH,nein,,Factsheet,2026-01-31,,,ja,"
         "accumulating,,10000000,"
-        "unlisted,PM-ANST-01,manual_nav,quarterly,2026-09-30,30,90,ja,Rücknahmen je Quartal begrenzbar"
+        "unlisted,PM-ANST-01,manual_nav,quarterly,2026-09-30,30,90,ja,Rücknahmen je Quartal begrenzbar,"
+        ",,"
     )
     csv_content = "\n".join([header, example_listed, example_unlisted]) + "\n"
     return Response(

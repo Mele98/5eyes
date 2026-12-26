@@ -1304,13 +1304,14 @@ HYPO_STRESS_REASON_TEXTS = {
     "STRESS_EXPOSURE_NOT_VALUED": "das heutige Depot ist nicht vollständig bewertet",
     "STRESS_SOLL_NOT_AVAILABLE": "kein aktueller Vorschlag mit Produkten vorhanden",
     "STRESS_HISTORY_DATA_MISSING": (
-        "nicht ausgewiesen: Tageskurse oder Wechselkurse fehlen an einem Stichtag des Ereignisses"),
+        "nicht ausgewiesen: Tageskurse oder Wechselkurse fehlen an einem Stichtag des Ereignisses "
+        "oder stammen nicht aus einer einzigen Quelle"),
 }
 # {x}/{y}/{z}: Prozentwerte samt Zeichen.
-HYPO_DURATION_COVERAGE_TEXT = (
-    "Für {x} der Obligationen ist die Duration erfasst, für {y} ist eine Annahme je "
-    "Anlagekategorie verwendet, für {z} fehlt sie."
-)
+# Duration der Obligationen, nur Anteile > 0 (in % der Obligationen), mit Komma verbunden.
+HYPO_DURATION_COVERAGE_TEXT = "Duration der Obligationen: {teile}."
+HYPO_DURATION_COVERAGE_PARTS = {"erfasst": "{x} erfasst", "annahme": "{x} mit Annahme je Anlagekategorie",
+                                "fehlt": "{x} fehlt"}
 HYPO_DURATION_MISSING_POSITIONS_TEXT = "Ohne Duration: {names}."
 HYPO_RATING_MISSING_TEXT = (
     "Für {x} der Obligationen ist kein Rating erfasst; dafür gilt die strenge Annahme wie "
@@ -1320,16 +1321,23 @@ HYPO_CURRENCY_UNASSIGNED_TEXT = (
     "Für {x} des Depots ist die Währung nicht zugeordnet; dieser Anteil ist in allen "
     "Währungsszenarien als betroffen gerechnet."
 )
-HYPO_BETA_TEXT = (
-    "Aktienfaktor (Beta) im Durchschnitt {beta}. Herkunft, in % der Aktien: Produktdaten "
-    "{produktdaten}, Branchenwerte {sektor_proxy}, breite Fonds (1.00) {fonds}, ohne "
-    "Produktdaten (strenge Annahme 1.40) {ohne_produktdaten}."
-)
+# Mittleres Beta und Herkunft (Grenzen), nur Anteile > 0, in % der Aktien.
+# {side}: Seite(n); {beta}: mittleres Beta mit zwei Nachkommastellen;
+# {teile}: die Teile aus HYPO_BETA_ORIGIN_PARTS, mit Komma verbunden.
+HYPO_BETA_ORIGIN_TEXT = "{side}: Aktienfaktor (Beta) im Durchschnitt {teile}."
+HYPO_BETA_ORIGIN_PARTS = {
+    "produktdaten": "{x} aus Produktdaten ({quelle}, ältester Stand {stand}), nicht nachgemessen",
+    "sektor_proxy": "{x} aus Branchenwerten, keine Messung je Titel",
+    "fonds": "{x} breite Fonds mit 1.00",
+    "ohne_produktdaten": "{x} ohne Produktdaten mit der strengen Annahme 1.40",
+}
+HYPO_BETA_STAND_MISSING = "Stichtag nicht erfasst"
+HYPO_BETA_SOURCE_MISSING = "Quelle nicht erfasst"
+HYPO_BETA_STAND_PARTLY = "{stand}, teils ohne Stichtag"
 HYPO_LIMIT_TEXTS = (
     "Die Schocks sind isoliert, linear und sofort; Konvexität, Optionen bei strukturierten "
     "Produkten und Kündigungsrechte fehlen.",
-    "Das Beta beruht auf Branchenwerten, nicht auf einer Messung je Titel; das "
-    "Emittentenrisiko ist nicht enthalten.",
+    "Das Emittentenrisiko einzelner Titel ist nicht enthalten.",
     "Bei Fonds stammt das Rating aus einem einzigen erfassten Wert; tiefere Bonitäten im "
     "Fonds sind nicht sichtbar.",
 )
@@ -1345,10 +1353,7 @@ HYPO_RELEASE_TEXT = "Parameter der hypothetischen Szenarien: {fusstext}."
 
 CHF_EVENTS_TITLE = "Historische Franken-Ereignisse"
 CHF_EVENTS_NOTE_HEADING = "Franken-Ereignisse"
-CHF_EVENTS_INTRO = (
-    "Historisches Ereignis: Wertänderung der heutigen Anlageklassen-Gewichte über das "
-    "genannte Zeitfenster, umgerechnet in Franken."
-)
+CHF_EVENTS_INTRO = "Wertänderung der gezeigten Anlageklassen-Gewichte über das Zeitfenster, in Franken."
 CHF_EVENT_LABELS = {
     "E1": "Franken-Höchststand und Mindestkurs 2011",
     "E2": "Aufhebung des Mindestkurses 2015",
@@ -1363,32 +1368,50 @@ CHF_EVENT_PHASE_LABELS = {
     ("E2", "a"): "Aufhebung 15.1.2015",
 }
 CHF_EVENT_LIMIT_TEXT = (
-    "Die Ereignisse gelten auf Ebene der Anlageklassen mit heutigen Gewichten; sie sind "
-    "nicht das Depot von damals."
+    "Ebene Anlageklassen mit den Gewichten von heute, nicht das Depot von damals."
 )
-# {beta}: Aktienfaktor mit zwei Nachkommastellen.
-CHF_EVENT_BETA_TEXT = "Aktien mit dem Aktienfaktor (Beta) {beta} des Depots gerechnet."
+CHF_EVENT_HEDGE_TEXT = "Ohne Währungsabsicherung der Produkte: Kurse ungesichert in Franken umgerechnet."
+# {beta}: Aktienfaktor mit zwei Nachkommastellen; {wovon}: CHF_EVENT_BETA_OF[Seite].
+CHF_EVENT_BETA_TEXT = "Aktien mit dem Aktienfaktor (Beta) {beta} {wovon} gerechnet."
+CHF_EVENT_BETA_OF = {"ist": "des heutigen Depots",
+                     "soll": "der Zielbeträge des Vorschlags (wie die hypothetischen Szenarien)"}
 CHF_EVENT_BETA_CLASS_TEXT = "Aktien mit dem Faktor 1.00 der Anlageklasse gerechnet (ohne Titelstress)."
+# Bezugsgrösse des Vorschlags (H1-H6 rechnen immer auf die Zielbeträge des Laufs);
+# «zielbetraege» nur ohne Aktien-Beta-Satz (sonst nennt ihn CHF_EVENT_BETA_OF).
+CHF_EVENT_BASIS_TEXTS = {
+    "zielbetraege": ("Vorschlag: gerechnet auf die Zielbeträge des Produktlaufs, dieselbe "
+                     "Grundlage wie die hypothetischen Szenarien."),
+    "strategie": ("Vorschlag: ohne aktuellen Produktlauf auf die Gewichte der Strategie gerechnet; "
+                  "die hypothetischen Szenarien zeigen dafür keine Zahl."),
+}
 CHF_EVENT_SOURCE_TEXT = (
-    "Je Ereignis eine Kursquelle: Tagesschlusskurse des Ares-Kursspeichers genau an den "
-    "Stichtagen; fehlt ein Kurs, wird das Ereignis nicht ausgewiesen."
+    "Eine Kursquelle je Ereignis, Anlageklasse und Währung: Tageskurse des Ares-Kursspeichers "
+    "genau an den Stichtagen; trägt keine Quelle alle Stichtage, entfällt das Ereignis."
 )
 
 
 def hypothetical_note_sections(block: dict | None, events: list[tuple[str, dict | None]] = (), *,
-                               with_intro: bool = True, sides=("ist", "soll")) -> list[tuple[str, list[str]]]:
+                               with_intro: bool = True, sides=("ist", "soll"),
+                               with_release: bool = True) -> list[tuple[str, list[str]]]:
     """Gegliederte Hinweise unter den Tabellen: Einleitung (ohne ``with_intro``
     steht sie ueber der Tabelle), Abdeckung, Grenzen, Franken-Ereignisse,
     Freigabevermerk -- jede Zeile genau einmal. ``sides``: gezeigte Spalten;
     Saetze nur einer nicht gezeigten Seite entfallen (sie gehoeren zu keiner
-    Zahl des Kanals)."""
+    Zahl des Kanals). ``with_release=False``: der Kanal zeigt den Freigabevermerk
+    selbst direkt unter der Tabelle."""
     sections: list[tuple[str, list[str]]] = []
     if block and block.get("status") == "berechnet":
         if with_intro:
             sections.append((HYPO_SHOWN_HEADING, [block["einleitung"]]))
         for note in block.get("hinweise") or []:
             seiten = note.get("seiten") or ["beide"] * len(note["punkte"])
-            kept = [line for line, side in zip(note["punkte"], seiten) if side == "beide" or side in sides]
+            einzeln = note.get("einzeln") or [None] * len(note["punkte"])
+            kept = []
+            for line, side, single in zip(note["punkte"], seiten, einzeln):
+                if side == "beide" and single and not {"ist", "soll"} <= set(sides):
+                    kept.extend(single[s] for s in sides if s in single)  # nur die gezeigte Seite
+                elif side == "beide" or side in sides:
+                    kept.append(line)
             if kept:
                 sections.append((note["titel"], kept))
     event_lines: list[str] = []
@@ -1396,13 +1419,14 @@ def hypothetical_note_sections(block: dict | None, events: list[tuple[str, dict 
     for label, bundle in shown:
         if not event_lines:
             event_lines.append(bundle["einleitung"])
-        # Zwei Seiten: der Beta-Satz traegt die Seite (sonst wie in der App).
-        event_lines.extend(f"{label}: {line}" if len(shown) > 1 and line.startswith("Aktien") else line
+        # Der Beta-Satz nennt seine Seite selbst; nur der Satz ohne Depot-Beta
+        # (Faktor der Anlageklasse) traegt bei zwei Seiten die Seite davor.
+        event_lines.extend(f"{label}: {line}" if len(shown) > 1 and line == CHF_EVENT_BETA_CLASS_TEXT else line
                            for line in bundle.get("texte") or [])
     seen: set[str] = set()
     event_lines = [line for line in event_lines if not (line in seen or seen.add(line))]
     if event_lines:
         sections.append((CHF_EVENTS_NOTE_HEADING, event_lines))
-    if block and block.get("freigabe_text"):
+    if with_release and block and block.get("freigabe_text"):
         sections.append((HYPO_RELEASE_HEADING, [block["freigabe_text"]]))
     return sections

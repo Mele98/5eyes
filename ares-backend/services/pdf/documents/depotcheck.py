@@ -12,6 +12,7 @@ from datetime import date
 
 from reportlab.lib.units import mm
 from reportlab.platypus import CondPageBreak, KeepTogether, PageBreak, Paragraph, Spacer, Table, TableStyle
+from reportlab.platypus.flowables import BalancedColumns
 
 from core.customer_terms import (
     CHF_EVENTS_TITLE,
@@ -787,6 +788,9 @@ def _append_hypothetical(flowables, data: DepotCheckData, *, with_ist: bool) -> 
     flowables.append(Spacer(1, 2 * mm))
     sides = None if with_ist else [("soll", "Vorschlag")]
     flowables.append(KeepTogether([make_hypothetical_table(block, width, sides)]))
+    if block.get("freigabe_text"):  # Freigabevermerk direkt bei den Zahlen
+        flowables.append(Spacer(1, 1.5 * mm))
+        flowables.append(_fallback(block["freigabe_text"]))
     events = ([("Heutiges Depot", data.chf_events_ist)] if with_ist else []) + [("Vorschlag", data.chf_events_soll)]
     event_table = make_chf_event_table(events, width)
     flowables.append(Spacer(1, 3 * mm))
@@ -796,8 +800,11 @@ def _append_hypothetical(flowables, data: DepotCheckData, *, with_ist: bool) -> 
     else:
         flowables.append(_fallback(data.chf_events_note or "Historische Franken-Ereignisse: nicht verfügbar."))
     flowables.append(Spacer(1, 2.5 * mm))
-    flowables.extend(note_paragraphs(hypothetical_note_sections(
-        block, events, with_intro=False, sides=("ist", "soll") if with_ist else ("soll",))))
+    # H-322 P2-6: gegliederte Hinweise (9 pt, ein Punkt je Satz) in zwei
+    # ausgeglichenen, umbrechbaren Spalten -- kein Rest auf einer sonst leeren Seite.
+    flowables.append(BalancedColumns(note_paragraphs(hypothetical_note_sections(
+        block, events, with_intro=False, sides=("ist", "soll") if with_ist else ("soll",), with_release=False)),
+        nCols=2, innerPadding=6 * mm, leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0))
 
 
 FINDINGS_INTRO = ("Abweichungen des heutigen Depots von der Strategie und Hinweise zur "

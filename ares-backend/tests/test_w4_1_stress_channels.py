@@ -40,6 +40,9 @@ class _Fx:
         self.rates = rates
         self.used = {}
 
+    def window(self, _dates):
+        return self
+
     def to_chf(self, ccy, iso):
         from services.backtest_stress import _EventDataMissing
 
@@ -114,7 +117,8 @@ def test_beta_applies_to_local_equity_return_before_fx():
     # Handrechnung E2: 0.6 * ((1 - 0.12) * 1.0128/1.2010 - 1) = -0.15474 -> -1547 bp.
     assert got["scenarios"][1]["cumulative_return_bps"] == -1547
     assert got["equity_beta_origin"] == "depot"
-    assert "Aktien mit dem Aktienfaktor (Beta) 1.20 des Depots gerechnet." in got["texte"]
+    assert ("Aktien mit dem Aktienfaktor (Beta) 1.20 der Zielbeträge des Vorschlags (wie die "
+            "hypothetischen Szenarien) gerechnet.") in got["texte"]
 
 
 def test_missing_exact_date_is_not_replaced():
@@ -176,6 +180,26 @@ def all_lines(block, events=(), sides=("ist", "soll")):
 
 # --- Versionierung, Kanaele ---------------------------------------------------
 
+def _set_equity_beta(session, mandate):
+    """H-322 P1-4: Kanal-Fixture mit Beta != 1 -- das erste Aktienprodukt des
+    Laufs mit erfasstem Beta 1.30 (Produktdaten), die übrigen breiten Fonds
+    mit 1.00; das mittlere Beta liegt damit sicher nicht bei 1.00."""
+    from models.review import Product, RecommendationPosition
+    from services.depot_check import _bucket_key_from_product, _select_latest_run
+
+    run = _select_latest_run(session, mandate)
+    rows = (session.query(RecommendationPosition, Product)
+            .join(Product, Product.id == RecommendationPosition.product_id)
+            .filter(RecommendationPosition.run_id == run.id).order_by(RecommendationPosition.id).all())
+    equities = [prod for _pos, prod in rows if _bucket_key_from_product(prod) == "equities"]
+    assert len(equities) >= 2, "Fixture braucht mindestens zwei Aktienprodukte"
+    equities[0].equity_beta_x100 = 130
+    equities[0].beta_source = "Factsheet Anbieter"
+    equities[0].beta_as_of = "2026-11-30"
+    session.commit()
+    return equities[0].id
+
+
 @pytest.fixture(scope="module")
 def stored(tmp_path_factory):
     from sqlalchemy import create_engine
@@ -196,8 +220,9 @@ def stored(tmp_path_factory):
     try:
         with factory() as session:
             mandate, advisor = _seed_with_holdings(session)
+            beta_product = _set_equity_beta(session, mandate)
             seed_flat_stress_fx(session)
-            _snapshot, created = _store_analysis(session, mandate, advisor)
+            snapshot, created = _store_analysis(session, mandate, advisor)
             analysis = dca.load_depot_check_analysis(session, mandate, created["analysis_snapshot_id"])
             payload = get_depot_check(mandate.id, analysis_snapshot_id=created["analysis_snapshot_id"],
                                       db=session, current_user=advisor)
@@ -207,7 +232,10 @@ def stored(tmp_path_factory):
             dca.verify_depot_check_analysis(legacy)
             legacy_pdf = _build_depotcheck_data(mandate, session, analysis=legacy)
         yield {"analysis": analysis, "payload": payload, "live": live, "pdf": pdf, "legacy": legacy,
-               "legacy_payload": dca.public_depot_check_payload(legacy), "legacy_pdf": legacy_pdf}
+               "legacy_payload": dca.public_depot_check_payload(legacy), "legacy_pdf": legacy_pdf,
+               "factory": factory, "mandate_id": mandate.id, "advisor_id": advisor.id,
+               "snapshot": snapshot, "analysis_id": created["analysis_snapshot_id"],
+               "beta_product": beta_product}
     finally:
         engine.dispose()
 
@@ -313,14 +341,19 @@ def test_api_app_pdf_same_cells_and_sentences(stored):
 
 def test_depotcheck_pdf_results_before_notes(stored):
     """Im Fluss nach dem historischen Stress: Tabellen zuerst, Hinweise danach,
-    kein Hinweis geht verloren, keine Seite traegt nur den Abschnittsrest."""
+    kein Hinweis geht verloren. Reichen die Hinweise ueber die Seite (Fixture mit
+    fehlender Duration und ohne Ereigniskurse), laufen sie in zwei Spalten weiter."""
     from io import BytesIO
 
     from pypdf import PdfReader
 
 
     raw, _flat = _render_pdf(stored["pdf"])
-    pages = [" ".join((p.extract_text() or "").split()) for p in PdfReader(BytesIO(raw)).pages]
+    # Fusszeile je Seite weg: ein Hinweis darf über die Seite weiterlaufen (zwei Spalten).
+    footer = re.compile(r"^(Dieses Dokument dient|Ergebnisse\. Erstellt am|Seite \d+$|Audit:|Beratungsentscheid:|Erzeugt:)")
+    pages = [" ".join(" ".join(line for line in (p.extract_text() or "").splitlines()
+                               if not footer.match(line.strip())).split())
+             for p in PdfReader(BytesIO(raw)).pages]
     hypo = _hypo(stored)
     title = hypo["titel"].upper()
     (start,) = [i for i, p in enumerate(pages) if title in p]
@@ -330,7 +363,9 @@ def test_depotcheck_pdf_results_before_notes(stored):
     assert text.index(title) < first_row < last_row < text.index("Abdeckung") < text.index("Grenzen")
     for line in all_lines(hypo, [("Heutiges Depot", stored["pdf"].chf_events_ist),
                                  ("Vorschlag", stored["pdf"].chf_events_soll)]):
-        if line != hypo["einleitung"] and line not in {row["label"] for row in hypo["zeilen"]}:
+        if line == hypo["freigabe_text"]:  # Freigabevermerk direkt unter der Tabelle
+            assert last_row < text.index(line) < text.index("Abdeckung"), line
+        elif line != hypo["einleitung"] and line not in {row["label"] for row in hypo["zeilen"]}:
             assert " ".join(line.split()) in text[text.index("Abdeckung"):], line
         assert " ".join(line.split()) in text, line
 
@@ -418,8 +453,9 @@ def test_advisory_passes_the_soll_beta_to_the_chf_events(monkeypatch):
 
     seen = {}
 
-    def fake_replays(db, mandate, *, current_ta=None, equity_beta_x10000=None):
-        seen["beta"] = equity_beta_x10000
+    def fake_replays(db, mandate, *, current_ta=None, event_basis=None):
+        seen["beta"] = (event_basis or {}).get("equity_beta_x10000")
+        seen["weights"] = (event_basis or {}).get("weights_bps")
         return {"scenarios": [], "warning": "x"}
 
     monkeypatch.setattr(ar, "backtest_customer_release", lambda: True)
@@ -427,11 +463,260 @@ def test_advisory_passes_the_soll_beta_to_the_chf_events(monkeypatch):
     monkeypatch.setattr(ar, "_allocation_projection_hidden", lambda db, m: False)
     monkeypatch.setattr(ar, "_cached_current_ta", lambda db, m: None)
     monkeypatch.setattr(bs, "compute_stress_replays", fake_replays)
-    dc = {"hypothetical_stress": {"status": "berechnet", "soll": {"coverage": {"equity_beta_x10000": 11500}}}}
+    dc = {"hypothetical_stress": {"status": "berechnet", "soll": {"coverage": {
+        "equity_beta_x10000": 11500, "bucket_weights_bps": {"equities": 6000, "bonds": 4000}}}}}
     out = ar._build_stress_replay(None, SimpleNamespace(id="m"), dc=dc)
-    assert seen["beta"] == 11500
+    # H-322 P2: dieselbe Grundlage wie H1-H6 (Zielbetraege des Laufs).
+    assert seen["beta"] == 11500 and seen["weights"] == {"equities": 6000, "bonds": 4000}
     assert out["hypothetical"]["soll"]["coverage"]["equity_beta_x10000"] == 11500
     # Ohne Kundenfreigabe (H-294): weder Faktorschocks noch E1/E2 im Kundendokument.
     monkeypatch.setattr(ar, "backtest_customer_release", lambda: False)
     withheld = ar._build_stress_replay(None, SimpleNamespace(id="m"), dc=dc)
     assert not withheld.get("hypothetical") and not withheld.get("chf_events")
+
+
+# --- H-322: Beta gebunden und in jedem Kanal dasselbe ---------------------------
+
+def _scope_beta(stored, side):
+    return _hypo(stored)[side]["coverage"]["equity_beta_x10000"]
+
+
+def test_fixture_beta_is_not_one(stored):
+    for side in ("ist", "soll"):
+        beta = _scope_beta(stored, side)
+        assert beta is not None and beta != 10000, (side, beta)
+
+
+def test_analysis_capture_binds_the_soll_beta_and_weights(stored):
+    """M2: der gebundene Stress-Input rechnet E1/E2 mit Beta und Gewichten der
+    Zielbeträge (dieselben Zahlen wie H1-H6)."""
+    events = stored["analysis"]["inputs"]["stress"]["chf_events"]
+    cov = _hypo(stored)["soll"]["coverage"]
+    assert events["equity_beta_x10000"] == cov["equity_beta_x10000"]
+    assert events["weights_bps"] == cov["bucket_weights_bps"]
+    assert events["basis"] == "zielbetraege"
+
+
+def test_app_endpoint_uses_the_soll_beta(stored, monkeypatch):
+    """M1: GET /backtest/stress-replays (App) mit dem Beta der Zielbeträge."""
+    import routers.allocation as alloc
+    from models.users import User
+
+    monkeypatch.setattr(alloc, "require_backtest_customer_release", lambda: None)
+    with stored["factory"]() as s:
+        advisor = s.query(User).filter(User.id == stored["advisor_id"]).one()
+        out = alloc.get_backtest_stress_replays(stored["mandate_id"], db=s, current_user=advisor)
+    assert out["chf_events"]["equity_beta_x10000"] == _scope_beta(stored, "soll")
+
+
+def test_ist_snapshot_uses_the_ist_beta(stored):
+    """M5: IST-Stress eines Snapshots (POST /depot-snapshots, GET .../stress-replays)
+    rechnet E1/E2 mit dem Beta des Bestands -- dieselbe Zahl wie die Abdeckung."""
+    from services.depot_snapshot import StressFx, compute_ist_stress
+
+    with stored["factory"]() as s:
+        out = compute_ist_stress(stored["snapshot"], StressFx(s, stored["snapshot"]["currency"]), db=s)
+    assert out["chf_events"]["equity_beta_x10000"] == _scope_beta(stored, "ist")
+    assert out["chf_events"]["side"] == "ist"
+
+
+def test_stored_analysis_is_bit_identical_after_product_beta_changes(stored):
+    """P1-3: das IST- und SOLL-Beta ist in der Analyse gebunden; ändert sich das
+    Produkt-Beta später, rendert die gespeicherte Analyse bitgleich."""
+    from models.mandates import Mandate
+    from models.review import Product
+    from models.users import User
+    from routers.allocation import get_depot_check
+    from routers.pdf_reports import _build_depotcheck_data
+    from services import depot_check_snapshot as dca
+
+    with stored["factory"]() as s:
+        advisor = s.query(User).filter(User.id == stored["advisor_id"]).one()
+        mandate = s.query(Mandate).filter(Mandate.id == stored["mandate_id"]).one()
+        analysis = dca.load_depot_check_analysis(s, mandate, stored["analysis_id"])
+        before_ist = dca.analysis_ist_stress(s, mandate, analysis)["chf_events"]
+        before_pdf = _render_pdf(_build_depotcheck_data(mandate, s, analysis=analysis))[0]
+        product = s.query(Product).filter(Product.id == stored["beta_product"]).one()
+        old = (product.equity_beta_x100, product.beta_source, product.beta_as_of)
+        try:
+            product.equity_beta_x100, product.beta_as_of = 250, "2026-12-20"
+            s.commit()
+            analysis = dca.load_depot_check_analysis(s, mandate, stored["analysis_id"])
+            after_ist = dca.analysis_ist_stress(s, mandate, analysis)["chf_events"]
+            payload = get_depot_check(mandate.id, analysis_snapshot_id=stored["analysis_id"],
+                                      db=s, current_user=advisor)
+            after_pdf = _render_pdf(_build_depotcheck_data(mandate, s, analysis=analysis))[0]
+            live = get_depot_check(mandate.id, analysis_snapshot_id=None, db=s, current_user=advisor)
+        finally:
+            product.equity_beta_x100, product.beta_source, product.beta_as_of = old
+            s.commit()
+    assert after_ist == before_ist
+    assert after_ist["equity_beta_x10000"] == _scope_beta(stored, "ist")
+    assert payload["hypothetical_stress"] == _hypo(stored)
+    assert after_pdf == before_pdf
+    # Gegenprobe: die Live-Rechnung sieht das neue Beta (der Test misst etwas).
+    assert live["hypothetical_stress"]["ist"]["coverage"]["equity_beta_x10000"] != _scope_beta(stored, "ist")
+
+
+def test_limits_name_the_actual_beta_origin(stored):
+    """P2-3: der Grenzen-Satz nennt die tatsächliche Herkunft mit Anteil, Quelle
+    und Stand; nie «Branchenwerte», wenn keine Branchenwerte im Spiel sind."""
+    hypo = _hypo(stored)
+    (limits,) = [n for n in hypo["hinweise"] if n["titel"] == "Grenzen"]
+    beta_lines = [p for p in limits["punkte"] if "Aktienfaktor (Beta) im Durchschnitt" in p]
+    assert len(beta_lines) == 2  # IST und Vorschlag mit verschiedenem Anteil
+    assert beta_lines[0].startswith(f"Heutiges Depot: Aktienfaktor (Beta) im Durchschnitt "
+                                    f"{_scope_beta(stored, 'ist') / 10000:.2f}; ")
+    for line in beta_lines:
+        assert "aus Produktdaten (Factsheet Anbieter, ältester Stand 30.11.2026)" in line, line
+        assert "breite Fonds mit 1.00" in line, line
+        assert "Branchenwerten" not in line, line
+    assert not any("Branchenwerten" in p for p in limits["punkte"])
+
+
+def test_mixed_fx_sources_are_not_combined(session_factory):
+    """P1-2: je Ereignis und Währung EINE Quelle für alle Stichtage. Trägt keine
+    Quelle alle Stichtage (yahoo hier, ecb dort), wird das Ereignis nicht
+    ausgewiesen; trägt eine Quelle alle, gilt nur sie."""
+    from models.snapshots import AssetClassFxHistory, AssetClassPriceHistory
+    from services.backtest_stress import chf_event_bundle_for
+
+    now = datetime.datetime.now(datetime.UTC).isoformat()
+    e2 = ("2015-01-14", "2015-01-16")
+    with session_factory() as s:
+        for d, close in EQ.items():
+            for ac, value, ccy in (("Aktien", close, "EUR"), ("Obligationen", BD[d], "CHF")):
+                s.add(AssetClassPriceHistory(id=str(uuid.uuid4()), asset_class=ac, price_date=d,
+                                             close_rappen=value * 100, currency=ccy, source="yfinance:test",
+                                             updated_at=now, created_at=now))
+        for (ccy, d), rate in FX.items():
+            # E1 vollständig bei der EZB; E2 gemischt: 14.1. nur yahoo, 16.1. nur EZB.
+            src = "yahoo:test" if d == "2015-01-14" else "ecb:test"
+            s.add(AssetClassFxHistory(id=str(uuid.uuid4()), currency=ccy, price_date=d,
+                                      rate_to_chf_x10000=round(rate * 10000), source=src,
+                                      created_at=now, updated_at=now))
+        s.commit()
+        got = chf_event_bundle_for(s, WEIGHTS, "CHF")
+        assert [x["id"] for x in got["scenarios"]] == ["E1"]
+        (missing,) = got["unavailable_scenarios"]
+        assert missing["id"] == "E2" and missing["reason_code"] == "STRESS_HISTORY_DATA_MISSING"
+        assert {p["source"] for p in got["fx_basis"]} == {"ecb:test"}
+        # Eine zweite, vollständige Quelle für E2: dann nur sie, nie ein Mix.
+        for d in e2:
+            s.add(AssetClassFxHistory(id=str(uuid.uuid4()), currency="EUR", price_date=d,
+                                      rate_to_chf_x10000=round(FX[("EUR", d)] * 10000) + 7, source="daily:test",
+                                      created_at=now, updated_at=now))
+        s.commit()
+        got = chf_event_bundle_for(s, WEIGHTS, "CHF")
+        assert [x["id"] for x in got["scenarios"]] == ["E1", "E2"]
+        e2_sources = {p["source"] for p in got["fx_basis"] if p["date"] in e2}
+        assert e2_sources == {"daily:test"}
+
+
+def test_event_closes_load_only_the_window_dates(session_factory):
+    """P2-7: der Lader liest nur Stichtage, Quellenwahl aber über die ganze Reihe."""
+    from models.snapshots import AssetClassPriceHistory
+    from services.backtest_data import load_event_closes
+
+    now = datetime.datetime.now(datetime.UTC).isoformat()
+    with session_factory() as s:
+        for i, d in enumerate(["2011-06-29", "2011-06-30", "2011-07-01", "2015-01-16"]):
+            s.add(AssetClassPriceHistory(id=str(uuid.uuid4()), asset_class="Aktien", price_date=d,
+                                         close_rappen=1000 + i, currency="EUR", source="yfinance:z",
+                                         updated_at=now, created_at=now))
+        # Kürzere Reihe einer gleichrangigen Quelle (alphabetisch vorne): verliert,
+        # weil sie weniger Beobachtungen hat.
+        s.add(AssetClassPriceHistory(id=str(uuid.uuid4()), asset_class="Aktien", price_date="2011-06-30",
+                                     close_rappen=5, currency="EUR", source="yfinance:a",
+                                     updated_at=now, created_at=now))
+        s.commit()
+        got = load_event_closes(s, chf_event_dates())
+    assert got["equities"]["source"] == "yfinance:z"
+    assert got["equities"]["closes"] == {"2011-06-30": 1001, "2015-01-16": 1003}
+
+
+def test_proposal_without_product_run_has_each_sentence_once():
+    """P1-1: Vorschlag ohne Produktlauf -- der Grund steht einmal, jeder Hinweis
+    genau einmal (nie ein doppelter Block)."""
+    from services.backtest_stress import stress_currency_context
+    from services.depot_check import factor_stress_block
+    from services.pdf.documents.advisory_report import _build_stress_replay_flowables, make_advisory_styles
+
+    hypo = factor_stress_block(None, None, reference_currency="CHF", ist_reason="STRESS_EXPOSURE_NOT_VALUED",
+                               soll_reason="STRESS_SOLL_NOT_AVAILABLE")
+    events = compute_chf_event_bundle(WEIGHTS, _Fx(FX), _prices(), reference_currency="CHF", basis="strategie")
+    sr = {"scenarios": [{"label": "Finanzkrise", "period": "2008-2009", "cumulative_return_bps": -1831,
+                         "max_drawdown_bps": 2400, "recovery_text": "28 Monate"}],
+          "note": "", "currency_note": stress_currency_context("CHF", [])["currency_note"],
+          "hypothetical": hypo, "chf_events": events}
+    text = _flowable_text(_build_stress_replay_flowables(sr, make_advisory_styles()))
+    lines = [line for _h, items in hypothetical_note_sections(hypo, [("Vorschlag", events)], sides=("soll",))
+             for line in items]
+    assert lines
+    for line in lines:
+        assert text.count(" ".join(line.split())) == 1, line
+    assert not any(row["label"] in text for row in hypo["zeilen"])  # keine leere Tabelle
+    assert "Heutiges Depot und Vorschlag" not in text
+    assert "ohne aktuellen Produktlauf auf die Gewichte der Strategie" in text
+
+
+def test_proposal_only_channel_never_names_both_sides():
+    """P2-4: ohne IST-Spalte nennt kein Satz «Heutiges Depot und Vorschlag»."""
+    from services.depot_check import factor_stress_block, position_without_product
+
+    pos = [position_without_product("a", "Aktien Welt", 6_000_000, "equities", {"USD": 10000}),
+           position_without_product("b", "Obligationen", 4_000_000, "bonds", {"CHF": 10000})]
+    hypo = factor_stress_block(pos, pos, reference_currency="CHF")
+    both = [line for _h, items in hypothetical_note_sections(hypo, []) for line in items]
+    assert any("Heutiges Depot und Vorschlag" in line for line in both)  # Gegenprobe
+    soll = [line for _h, items in hypothetical_note_sections(hypo, [], sides=("soll",)) for line in items]
+    assert soll and not any("Heutiges Depot" in line for line in soll)
+    assert any(line.startswith("Vorschlag: Aktienfaktor (Beta) im Durchschnitt") for line in soll)
+
+
+def test_event_texts_name_hedging_and_basis():
+    """P2-1/P2-2: Absicherung ist genannt, die Grundlage ist eindeutig."""
+    from core.customer_terms import CHF_EVENT_BASIS_TEXTS, CHF_EVENT_HEDGE_TEXT
+
+    got = compute_chf_event_bundle(WEIGHTS, _Fx(FX), _prices(), reference_currency="CHF",
+                                   equity_beta_x10000=12000, basis="zielbetraege")
+    assert CHF_EVENT_HEDGE_TEXT in got["texte"]
+    assert any("Zielbeträge des Vorschlags (wie die hypothetischen" in t for t in got["texte"])
+    # Ohne ein gezeigtes Ereignis steht nur der Grund (ein Satz für beide), keine Methodensätze.
+    eur = compute_chf_event_bundle(WEIGHTS, None, None, reference_currency="EUR", basis="zielbetraege")
+    assert len(eur["texte"]) == 1 and " und " in eur["texte"][0] and "nicht anwendbar" in eur["texte"][0]
+    # Ohne Aktien (kein Beta-Satz mit Depot-Beta) steht die Grundlage als eigener Satz.
+    no_eq = compute_chf_event_bundle({"bonds": 10000}, _Fx(FX), _prices(), reference_currency="CHF",
+                                     basis="zielbetraege")
+    assert CHF_EVENT_BASIS_TEXTS["zielbetraege"] in no_eq["texte"]
+    ist = compute_chf_event_bundle(WEIGHTS, _Fx(FX), _prices(), reference_currency="CHF",
+                                   equity_beta_x10000=12000, side="ist")
+    assert "Aktien mit dem Aktienfaktor (Beta) 1.20 des heutigen Depots gerechnet." in ist["texte"]
+    assert not any(t in ist["texte"] for t in CHF_EVENT_BASIS_TEXTS.values())
+
+
+def test_advisory_numeric_headers_are_right_aligned():
+    """P2-5: Kopfzellen über Zahlen rechtsbündig."""
+    from reportlab.lib.enums import TA_RIGHT
+
+    from services.depot_check import factor_stress_block, position_without_product
+    from services.pdf.documents.advisory_report import _chf_event_table, _hypothetical_table, make_advisory_styles
+
+    styles = make_advisory_styles()
+    pos = [position_without_product("a", "Aktien Welt", 6_000_000, "equities", {"USD": 10000})]
+    hypo = factor_stress_block(None, pos, reference_currency="CHF", ist_reason="STRESS_EXPOSURE_NOT_VALUED")
+    events = compute_chf_event_bundle(WEIGHTS, _Fx(FX), _prices(), reference_currency="CHF")
+    for table, numeric in ((_hypothetical_table(hypo, styles), (1, 2)), (_chf_event_table(events, styles), (2, 3))):
+        header = table._cellvalues[0]
+        for i, cell in enumerate(header):
+            assert (cell.style.alignment == TA_RIGHT) == (i in numeric), (i, cell.text)
+
+
+def test_depotcheck_notes_are_structured_and_readable():
+    """P2-6: Hinweise mindestens 9 pt, ein Stichpunkt je Satz."""
+    from services.pdf.components.stress_table import note_paragraphs
+
+    paras = note_paragraphs([("Abdeckung", ["Satz eins.", "Satz zwei."]), ("Grenzen", ["Satz drei."])])
+    assert [p.text for p in paras] == ["Abdeckung", "Satz eins.", "Satz zwei.", "Grenzen", "Satz drei."]
+    assert all(p.style.fontSize >= 9 for p in paras)
+    assert [bool(p.bulletText) for p in paras] == [False, True, True, False, True]

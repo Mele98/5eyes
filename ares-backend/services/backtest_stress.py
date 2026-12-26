@@ -39,7 +39,7 @@ from models.allocation import TargetAllocation
 # H-306 Rest 1: Kurse aus derselben Quelle/Praezisionsgrenze wie der Backtest;
 # das Mandat nur als Duck-Type (Fan-out-Ratsche bleibt bei 3 Modulkanten).
 from services.backtest_data import BacktestBlocked, _fx_missing, _load_fx_to_chf, _precise_rate
-from services.backtest_data import load_event_closes  # H-314 W4-1 (E1/E2)
+from services.backtest_data import _fx_source_rank, load_event_closes, load_event_fx  # H-314 W4-1 (E1/E2)
 from core import customer_terms as _terms  # H-314 W4-1: Texte der CHF-Ereignisse
 from core.stress_chf_events import (
     CHF_EVENT_REFERENCE_CURRENCY,
@@ -333,28 +333,45 @@ class _EventDataMissing(Exception):
 class ChfEventFx:
     """Tageskurse ``<ccy> -> CHF`` genau an den Stichtagen der Ereignisse.
 
-    Eine Kursquelle je Szenario (#1171): nur die Tagesreihe des Kursspeichers
-    (Quellenprioritaet wie im Backtest). Anders als ``StressFx`` (bis 7 Tage
-    alt) muss der Kurs genau am Stichtag beobachtet sein -- bei einem
-    Zwei-Tage-Fenster waere ein aelterer Kurs ein stiller Ersatzwert, der den
-    Ereigniseffekt bis auf null verdecken kann. Die amtliche Monatsendreihe
-    traegt keinen der Stichtage und wird nicht verwendet."""
+    Eine Kursquelle je Ereignis und Waehrung (#1171, H-322 P1-2): fuer jedes
+    Ereignis gilt je Waehrung genau EINE Quelle, die ALLE seine Stichtage
+    traegt (bei mehreren die nach Prioritaet wie im Backtest); traegt keine
+    einzelne Quelle alle Stichtage, wird das Ereignis nicht ausgewiesen --
+    nie ein Mix je Tag. Anders als ``StressFx`` (bis 7 Tage alt) muss der Kurs
+    genau am Stichtag beobachtet sein. Die amtliche Monatsendreihe traegt
+    keinen der Stichtage und wird nicht verwendet."""
 
     def __init__(self, db: Session, currencies):
-        self._series = _load_fx_to_chf(db, {c for c in currencies if c and c != "CHF"})
-        self._sources = getattr(self._series, "sources", {})
+        self._by_source = load_event_fx(db, currencies, chf_event_dates())
         self.used: dict[tuple[str, str], dict] = {}
+
+    def window(self, dates) -> "_ChfEventWindowFx":
+        return _ChfEventWindowFx(self, tuple(sorted(set(dates))))
+
+    def source_for(self, ccy: str, dates) -> str:
+        covering = [src for src, rates in (self._by_source.get(ccy) or {}).items()
+                    if all(d in rates for d in dates)]
+        if not covering:
+            raise _EventDataMissing(f"keine einzelne Kursquelle {ccy}/CHF fuer alle Stichtage {', '.join(dates)}")
+        return min(covering, key=_fx_source_rank)
+
+    def rate(self, ccy: str, source: str, iso: str) -> float:
+        rate = _precise_rate(ccy, self._by_source[ccy][source][iso], iso)
+        self.used[(ccy, iso)] = {"currency": ccy, "date": iso, "observed": iso, "rate_to_chf": rate,
+                                 "source": source}
+        return rate
+
+
+class _ChfEventWindowFx:
+    """Sicht von ``ChfEventFx`` auf EIN Ereignis (alle Stichtage seiner Phasen)."""
+
+    def __init__(self, parent: ChfEventFx, dates: tuple[str, ...]):
+        self._parent, self._dates = parent, dates
 
     def to_chf(self, ccy: str, iso: str) -> float:
         if ccy == "CHF":
             return 1.0
-        series = self._series.get(ccy)
-        if series is None or iso not in series[1]:
-            raise _EventDataMissing(f"Wechselkurs {ccy}/CHF am {iso}")
-        rate = _precise_rate(ccy, series[1][iso], iso)
-        self.used[(ccy, iso)] = {"currency": ccy, "date": iso, "observed": iso, "rate_to_chf": rate,
-                                 "source": self._sources.get(ccy, {}).get(iso)}
-        return rate
+        return self._parent.rate(ccy, self._parent.source_for(ccy, self._dates), iso)
 
 
 def _event_unavailable(window: Mapping, reason_code: str, message: str) -> dict:
@@ -364,15 +381,18 @@ def _event_unavailable(window: Mapping, reason_code: str, message: str) -> dict:
 
 
 def compute_chf_event_bundle(weights_bps: Mapping[str, int], fx: ChfEventFx | None, prices: Mapping | None,
-                             *, reference_currency: str, equity_beta_x10000: int | None = None) -> dict:
+                             *, reference_currency: str, equity_beta_x10000: int | None = None,
+                             side: str = "soll", basis: str | None = None) -> dict:
     """E1/E2 auf eine Gewichtung je Anlageklasse (H-314 §2).
 
     Je Phase und Klasse: r = Schluss_Ende / Schluss_Beginn - 1 (Notierungs-
     waehrung der Reihe), auf Aktien mal Beta (Titelstress), dann wie
     ``StressFx``: (1 + r) * FX_Ende / FX_Beginn - 1. Das Portfolio wie
     ``_compute_scenario_path``: Gewichte x Phasenrendite, kumuliert,
-    Hoch-Tief ueber die Phasen. Fehlt ein Kurs genau am Stichtag:
-    ``STRESS_HISTORY_DATA_MISSING`` (nie ein Ersatzwert)."""
+    Hoch-Tief ueber die Phasen. Fehlt ein Kurs genau am Stichtag oder traegt
+    keine einzelne Quelle alle Stichtage: ``STRESS_HISTORY_DATA_MISSING`` (nie
+    ein Ersatzwert). ``side``: «ist»/«soll» (Beta-Satz); ``basis``: Bezugsgroesse
+    des Vorschlags (``CHF_EVENT_BASIS_TEXTS``), beim IST ``None``."""
     ref = str(reference_currency or "CHF").upper()
     beta = int(equity_beta_x10000) if equity_beta_x10000 is not None else 10000
     out = {
@@ -381,6 +401,7 @@ def compute_chf_event_bundle(weights_bps: Mapping[str, int], fx: ChfEventFx | No
         "reference_currency": ref, "weights_bps": {b: int(weights_bps.get(b, 0) or 0) for b in _EVENT_BUCKETS},
         "equity_beta_x10000": beta,
         "equity_beta_origin": EVENT_BETA_ORIGIN_DEPOT if equity_beta_x10000 is not None else EVENT_BETA_ORIGIN_CLASS,
+        "side": side, "basis": basis,
         "scenarios": [], "unavailable_scenarios": [], "fx_basis": [], "price_basis": [],
     }
     if ref != CHF_EVENT_REFERENCE_CURRENCY:
@@ -395,6 +416,7 @@ def compute_chf_event_bundle(weights_bps: Mapping[str, int], fx: ChfEventFx | No
         phases = []
         window_prices: dict[tuple[str, str], dict] = {}
         try:
+            wfx = fx.window([d for p in window["phases"] for d in (p["start"], p["end"])]) if fx is not None else None
             for phase in window["phases"]:
                 start, end = phase["start"], phase["end"]
                 portfolio = 0.0
@@ -413,9 +435,9 @@ def compute_chf_event_bundle(weights_bps: Mapping[str, int], fx: ChfEventFx | No
                     if bucket == "equities":
                         r *= beta / 10000.0
                     if ccy != ref:
-                        if fx is None:
+                        if wfx is None:
                             raise _EventDataMissing(f"Wechselkurs {ccy}/CHF")
-                        r = (1.0 + r) * (fx.to_chf(ccy, end) / fx.to_chf(ccy, start)) - 1.0
+                        r = (1.0 + r) * (wfx.to_chf(ccy, end) / wfx.to_chf(ccy, start)) - 1.0
                     for d in (start, end):
                         window_prices[(bucket, d)] = {"asset_class": bucket, "date": d, "close": closes[d],
                                                     "currency": ccy, "source": series.get("source")}
@@ -451,25 +473,35 @@ def compute_chf_event_bundle(weights_bps: Mapping[str, int], fx: ChfEventFx | No
 
 def _with_event_texts(out: dict) -> dict:
     beta = out["equity_beta_x10000"]
-    lines = [_terms.CHF_EVENT_BETA_TEXT.format(beta=f"{beta / 10000:.2f}")
-             if out["equity_beta_origin"] == EVENT_BETA_ORIGIN_DEPOT else _terms.CHF_EVENT_BETA_CLASS_TEXT,
-             _terms.CHF_EVENT_SOURCE_TEXT, _terms.CHF_EVENT_LIMIT_TEXT]
-    lines.extend(f"{u['label']}: {u['grund']}." for u in out["unavailable_scenarios"])
+    with_depot_beta = out["equity_beta_origin"] == EVENT_BETA_ORIGIN_DEPOT
+    basis = out.get("basis")
+    lines = [_terms.CHF_EVENT_BASIS_TEXTS[basis]] if basis and not (basis == "zielbetraege" and with_depot_beta) else []
+    lines += [_terms.CHF_EVENT_BETA_TEXT.format(beta=f"{beta / 10000:.2f}",
+                                                wovon=_terms.CHF_EVENT_BETA_OF[out.get("side") or "soll"])
+              if out["equity_beta_origin"] == EVENT_BETA_ORIGIN_DEPOT else _terms.CHF_EVENT_BETA_CLASS_TEXT,
+              _terms.CHF_EVENT_SOURCE_TEXT, _terms.CHF_EVENT_HEDGE_TEXT, _terms.CHF_EVENT_LIMIT_TEXT]
+    if not out["scenarios"]:
+        lines = []  # keine Zahl gezeigt: nur der Grund, keine Methodensaetze
+    # Nicht ausgewiesene Ereignisse mit demselben Grund in einem Satz.
+    by_reason: dict[str, list[str]] = {}
+    for u in out["unavailable_scenarios"]:
+        by_reason.setdefault(u["grund"], []).append(u["label"])
+    lines.extend(f"{' und '.join(labels)}: {grund}." for grund, labels in by_reason.items())
     out["texte"] = lines
     return out
 
 
 def chf_event_bundle_for(db: Session, weights_bps: Mapping[str, int], reference_currency: str,
-                         *, equity_beta_x10000: int | None = None) -> dict:
+                         *, equity_beta_x10000: int | None = None, side: str = "soll",
+                         basis: str | None = None) -> dict:
     """E1/E2 mit den Kursen aus der DB (Preise je Klasse, Tageskurse genau am Stichtag)."""
     ref = str(reference_currency or "CHF").upper()
+    kw = {"reference_currency": ref, "equity_beta_x10000": equity_beta_x10000, "side": side, "basis": basis}
     if ref != CHF_EVENT_REFERENCE_CURRENCY:
-        return compute_chf_event_bundle(weights_bps, None, None, reference_currency=ref,
-                                        equity_beta_x10000=equity_beta_x10000)
+        return compute_chf_event_bundle(weights_bps, None, None, **kw)
     prices = load_event_closes(db, chf_event_dates())
     fx = ChfEventFx(db, {str(p.get("currency") or "") for p in prices.values()})
-    return compute_chf_event_bundle(weights_bps, fx, prices, reference_currency=ref,
-                                    equity_beta_x10000=equity_beta_x10000)
+    return compute_chf_event_bundle(weights_bps, fx, prices, **kw)
 
 
 def compute_stress_for_weights(weights_bps: Mapping[str, int], fx: StressFx) -> list[dict]:
@@ -484,7 +516,7 @@ _LOAD_TA = object()
 
 
 def compute_stress_replays(db: Session, mandate: Any, *, current_ta: Any = _LOAD_TA,
-                           equity_beta_x10000: int | None = None) -> dict:
+                           event_basis: Mapping | None = None) -> dict:
     """Liefert für das Mandat ein Stress-Replay-Ergebnis: pro Szenario
     cumulative_return, max_drawdown, recovery, Jahres-Aufschlüsselung.
 
@@ -530,11 +562,13 @@ def compute_stress_replays(db: Session, mandate: Any, *, current_ta: Any = _LOAD
         "recovery_detail": STRESS_RECOVERY_DETAIL,
         "note": "Nachrechnung mit historischen Jahresrenditen je Anlageklasse für fest definierte historische Krisenphasen.",
         **_bundle_with_warning(compute_stress_bundle(weights_bps, StressFx(db, _mandate_currency(mandate)))),
-        # H-314 W4-1: CHF-Ereignisse E1/E2 auf dieselbe Gewichtung, Aktien mit
-        # dem Beta der Zielbetraege (dieselbe Rechenstelle wie H5).
+        # H-314 W4-1 / H-322 P2: CHF-Ereignisse E1/E2 auf die Zielbetraege des
+        # Laufs (Gewichte und Beta wie H1-H6, ``event_basis`` vom Aufrufer);
+        # ohne Lauf auf die Strategie-Gewichte, mit diesem Hinweis.
         "chf_events": chf_event_bundle_for(
-            db, weights_bps, _mandate_currency(mandate),
-            equity_beta_x10000=equity_beta_x10000),
+            db, (event_basis or {}).get("weights_bps") or weights_bps, _mandate_currency(mandate),
+            equity_beta_x10000=(event_basis or {}).get("equity_beta_x10000"), side="soll",
+            basis="zielbetraege" if (event_basis or {}).get("weights_bps") else "strategie"),
     }
 
 
@@ -573,7 +607,17 @@ def stress_currency_context(reference_currency: str, unavailable: list[dict] = (
     }
 
 
-def gated_stress_replays(db: Session, mandate: Any, gate=None, *, equity_beta_x10000: int | None = None) -> dict:
+def event_basis_of(block: Mapping | None, side: str) -> dict | None:
+    """Bezugsgrösse von E1/E2 aus einem gerechneten Faktorschock-Block (gleiche
+    Zahlen wie ``services.depot_check.soll_event_basis``; gebunden, wenn der Block gebunden ist)."""
+    scope = (block or {}).get(side)
+    if not scope:
+        return None
+    cov = scope["coverage"]
+    return {"weights_bps": dict(cov.get("bucket_weights_bps") or {}), "equity_beta_x10000": cov.get("equity_beta_x10000")}
+
+
+def gated_stress_replays(db: Session, mandate: Any, gate=None, *, event_basis: Mapping | None = None) -> dict:
     """MC-CONTEXT-001: Stress-Replays NUR fuer eine projizierbare Soll-
     Allokation (derselbe Gate-Entscheid wie Advisory-Report/Backtest).
 
@@ -600,8 +644,8 @@ def gated_stress_replays(db: Session, mandate: Any, gate=None, *, equity_beta_x1
             "recovery_detail": STRESS_RECOVERY_DETAIL,
             "projection_gate": gate.to_payload(),
         }
-    # H-314 W4-1: Aktien-Beta der Zielbetraege fuer E1/E2 vom Aufrufer
-    # (services.depot_check.soll_equity_beta_x10000; keine Kante hierher).
-    result = compute_stress_replays(db, mandate, equity_beta_x10000=equity_beta_x10000)
+    # H-314 W4-1: Bezugsgroesse von E1/E2 (Zielbetraege des Laufs) vom Aufrufer
+    # (services.depot_check.soll_event_basis; keine Kante hierher).
+    result = compute_stress_replays(db, mandate, event_basis=event_basis)
     result["projection_gate"] = gate.to_payload()
     return result

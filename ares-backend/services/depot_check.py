@@ -658,6 +658,7 @@ def position_from_product(key: str, label: str, amount_rappen: int, bucket: str,
     """Positionseintrag für ``compute_factor_stress`` aus einem Produkt."""
     raw_duration = getattr(product, "duration_years_x10", None)
     beta, origin = equity_beta(product) if bucket == "equities" else (None, None)
+    recorded = origin == BETA_ORIGIN_PRODUCT
     return {
         "key": str(key), "label": str(label or "—"), "amount_rappen": int(amount_rappen), "bucket": bucket,
         "currency_exposure": dict(currency_exposure or {}),
@@ -665,6 +666,9 @@ def position_from_product(key: str, label: str, amount_rappen: int, bucket: str,
         "duration_years_x10": None if raw_duration is None else int(raw_duration),
         "sub_asset_class": str(getattr(product, "sub_asset_class", "") or ""),
         "rating": rating or RATING_NOT_RECORDED, "beta": beta, "beta_origin": origin,
+        # Herkunft eines erfassten Betas (Grenzen-Satz; gebunden im Ergebnis).
+        "beta_source": (str(getattr(product, "beta_source", "") or "").strip() or None) if recorded else None,
+        "beta_as_of": (str(getattr(product, "beta_as_of", "") or "").strip() or None) if recorded else None,
     }
 
 
@@ -676,7 +680,26 @@ def position_without_product(key: str, label: str, amount_rappen: int, bucket: s
         "key": str(key), "label": str(label or "—"), "amount_rappen": int(amount_rappen), "bucket": bucket,
         "currency_exposure": dict(currency_exposure or {}), "duration_years_x10": None,
         "sub_asset_class": "", "rating": RATING_NOT_RECORDED, "beta": beta, "beta_origin": origin,
+        "beta_source": None, "beta_as_of": None,
     }
+
+
+def _fs_event_basis(rows: Iterable[Mapping]) -> tuple[dict[str, int], int | None]:
+    """Gewichte je Anlageklasse (bp, Summe 10000) und mittleres Aktien-Beta
+    (x10000) einer Positionsliste -- die Bezugsgrösse von E1/E2 für den
+    Vorschlag (dieselben Zielbeträge wie H1-H6)."""
+    amounts: dict[str, int] = {}
+    equity, weighted = 0, Fraction(0)
+    for p in rows:
+        amount = int(p.get("amount_rappen") or 0)
+        if amount <= 0:
+            continue
+        amounts[p["bucket"]] = amounts.get(p["bucket"], 0) + amount
+        if p["bucket"] == "equities":
+            equity += amount
+            weighted += p["beta"] * amount
+    weights = largest_remainder(10000, amounts, sorted(amounts)) if amounts else {}
+    return weights, (int(round(weighted / equity * 10000)) if equity else None)
 
 
 def _fs_shares(exposure: Mapping[str, int]) -> tuple[dict[str, Fraction], Fraction]:
@@ -787,8 +810,9 @@ def compute_factor_stress(positions: list[Mapping[str, Any]], *, reference_curre
     duration_bps = largest_remainder(10000, duration_amounts, DURATION_ORIGINS) if bond_amount else None
     beta_bps = largest_remainder(10000, beta_amounts, BETA_ORIGINS) if equity_amount else None
     unrated = sum(int(p["amount_rappen"]) for p in bonds if (p.get("rating") or RATING_NOT_RECORDED) == RATING_NOT_RECORDED)
-    beta_eff = (sum((p["beta"] * int(p["amount_rappen"]) for p in equities), Fraction(0)) / equity_amount
-                if equity_amount else None)
+    bucket_weights, beta_x10000 = _fs_event_basis(rows)
+    recorded = [p for p in equities if p["beta_origin"] == BETA_ORIGIN_PRODUCT]
+    recorded_dates = sorted(p["beta_as_of"] for p in recorded if p.get("beta_as_of"))
     coverage = {
         "depot_value_rappen": value,
         "currency_unassigned_bps": int(round(unassigned_amount / value * 10000)),
@@ -800,7 +824,13 @@ def compute_factor_stress(positions: list[Mapping[str, Any]], *, reference_curre
         "equity_amount_rappen": equity_amount,
         "beta_origin_bps": beta_bps,
         # Mittleres Beta (x10000); E1/E2 rechnen genau mit diesem Wert.
-        "equity_beta_x10000": int(round(beta_eff * 10000)) if beta_eff is not None else None,
+        "equity_beta_x10000": beta_x10000,
+        # Herkunft erfasster Betas: Quellen, ältester Stichtag, ob einer fehlt.
+        "beta_sources": sorted({p["beta_source"] for p in recorded if p.get("beta_source")}),
+        "beta_as_of_min": recorded_dates[0] if recorded_dates else None,
+        "beta_as_of_missing": any(not p.get("beta_as_of") for p in recorded),
+        # Gewichte je Anlageklasse (bp): Bezugsgrösse von E1/E2 für diese Seite.
+        "bucket_weights_bps": bucket_weights,
     }
     return {"status": FS_STATUS_COMPUTED, "scenarios": scenarios, "coverage": coverage,
             "missing_duration_positions": [p["label"] for p in missing]}
@@ -817,9 +847,10 @@ def coverage_lines(scope: Mapping) -> list[str]:
     cov = scope["coverage"]
     lines = []
     if cov["bond_amount_rappen"]:
-        lines.append(_terms.HYPO_DURATION_COVERAGE_TEXT.format(
-            x=_fs_pct(cov["duration_coverage_bps"]), y=_fs_pct(cov["duration_proxy_bps"]),
-            z=_fs_pct(cov["duration_missing_bps"])))
+        shares = (("erfasst", cov["duration_coverage_bps"]), ("annahme", cov["duration_proxy_bps"]),
+                  ("fehlt", cov["duration_missing_bps"]))
+        lines.append(_terms.HYPO_DURATION_COVERAGE_TEXT.format(teile=", ".join(
+            _terms.HYPO_DURATION_COVERAGE_PARTS[key].format(x=_fs_pct(bps)) for key, bps in shares if bps)))
         if scope["missing_duration_positions"]:
             lines.append(_terms.HYPO_DURATION_MISSING_POSITIONS_TEXT.format(
                 names=", ".join(scope["missing_duration_positions"])))
@@ -827,11 +858,35 @@ def coverage_lines(scope: Mapping) -> list[str]:
             lines.append(_terms.HYPO_RATING_MISSING_TEXT.format(x=_fs_pct(cov["rating_missing_bps"])))
     if cov["currency_unassigned_bps"]:
         lines.append(_terms.HYPO_CURRENCY_UNASSIGNED_TEXT.format(x=_fs_pct(cov["currency_unassigned_bps"])))
-    if cov["equity_amount_rappen"]:
-        origin = cov["beta_origin_bps"]
-        lines.append(_terms.HYPO_BETA_TEXT.format(
-            beta=f"{cov['equity_beta_x10000'] / 10000:.2f}", **{k: _fs_pct(origin[k]) for k in BETA_ORIGINS}))
     return lines
+
+
+def _fs_swiss_date(iso: str) -> str:
+    year, month, day = (int(part) for part in str(iso).split("-"))
+    return f"{day}.{month}.{year}"
+
+
+def beta_origin_parts(cov: Mapping) -> str | None:
+    """Herkunft des Betas nach Anteil (nur Anteile > 0), mit Quelle und
+    ältestem Stichtag erfasster Betas; ohne Aktien ``None``."""
+    if not cov.get("equity_amount_rappen"):
+        return None
+    origin = cov["beta_origin_bps"]
+    parts = []
+    for key in BETA_ORIGINS:
+        if not origin.get(key):
+            continue
+        fmt = _terms.HYPO_BETA_ORIGIN_PARTS[key]
+        if key == BETA_ORIGIN_PRODUCT:
+            stand = (_fs_swiss_date(cov["beta_as_of_min"]) if cov.get("beta_as_of_min")
+                     else _terms.HYPO_BETA_STAND_MISSING)
+            if cov.get("beta_as_of_min") and cov.get("beta_as_of_missing"):
+                stand = _terms.HYPO_BETA_STAND_PARTLY.format(stand=stand)
+            parts.append(fmt.format(x=_fs_pct(origin[key]), stand=stand,
+                                    quelle="; ".join(cov.get("beta_sources") or []) or _terms.HYPO_BETA_SOURCE_MISSING))
+        else:
+            parts.append(fmt.format(x=_fs_pct(origin[key])))
+    return f"{cov['equity_beta_x10000'] / 10000:.2f}; " + ", ".join(parts)
 
 
 def factor_stress_block(ist_positions: list[Mapping] | None, soll_positions: list[Mapping] | None, *,
@@ -869,7 +924,7 @@ def factor_stress_block(ist_positions: list[Mapping] | None, soll_positions: lis
     for side in ("ist", "soll"):
         if scope_code[side]:
             items.append((f"{side_label[side]}: {_terms.HYPO_STRESS_TITLE} {_terms.NOT_COMPUTED_FOR_THIS_CHECK} "
-                          f"({_terms.HYPO_STRESS_REASON_TEXTS[scope_code[side]]}).", side))
+                          f"({_terms.HYPO_STRESS_REASON_TEXTS[scope_code[side]]}).", side, None))
     # Nicht ausgewiesene Zellen: je Grund EIN Satz mit den betroffenen Szenarien.
     grouped: dict[tuple[str, str], list[str]] = {}
     for row in rows:
@@ -885,15 +940,33 @@ def factor_stress_block(ist_positions: list[Mapping] | None, soll_positions: lis
         if grouped.get((other, grund)) == labels:
             done.add((other, grund))
             items.append((_terms.HYPO_CELLS_NOT_SHOWN_TEXT.format(
-                side=_terms.HYPO_BOTH_SIDES_LABEL, labels=", ".join(labels), grund=grund), "beide"))
+                side=_terms.HYPO_BOTH_SIDES_LABEL, labels=", ".join(labels), grund=grund), "beide",
+                {s: _terms.HYPO_CELLS_NOT_SHOWN_TEXT.format(side=side_label[s], labels=", ".join(labels), grund=grund)
+                 for s in ("ist", "soll")}))
         else:
             items.append((_terms.HYPO_CELLS_NOT_SHOWN_TEXT.format(
-                side=side_label[side], labels=", ".join(labels), grund=grund), side))
-    for side, scope in (("ist", ist), ("soll", soll)):
-        if scope:
-            items.extend((f"{side_label[side]}: {line}", side) for line in coverage_lines(scope))
-    notes = [(_terms.HYPO_NOTE_HEADINGS[0], items),
-             (_terms.HYPO_NOTE_HEADINGS[1], [(line, "beide") for line in _terms.HYPO_LIMIT_TEXTS])]
+                side=side_label[side], labels=", ".join(labels), grund=grund), side, None))
+    # Abdeckung je Seite; ein für beide Seiten gleicher Satz steht einmal.
+    cov_lines = {side: coverage_lines(scope) for side, scope in (("ist", ist), ("soll", soll)) if scope}
+    shared = [line for line in cov_lines.get("ist", []) if line in cov_lines.get("soll", [])]
+    for line in shared:
+        items.append((f"{_terms.HYPO_BOTH_SIDES_LABEL}: {line}", "beide",
+                      {s: f"{side_label[s]}: {line}" for s in ("ist", "soll")}))
+    for side, lines in cov_lines.items():
+        items.extend((f"{side_label[side]}: {line}", side, None) for line in lines if line not in shared)
+    # Grenzen: Herkunft des Betas nach tatsächlichem Anteil je Seite (gleich: ein Satz).
+    limits: list[tuple] = []
+    origin_parts = {side: beta_origin_parts(scope["coverage"]) for side, scope in (("ist", ist), ("soll", soll))
+                    if scope and beta_origin_parts(scope["coverage"])}
+    if len(origin_parts) == 2 and origin_parts["ist"] == origin_parts["soll"]:
+        limits.append((_terms.HYPO_BETA_ORIGIN_TEXT.format(side=_terms.HYPO_BOTH_SIDES_LABEL, teile=origin_parts["ist"]),
+                       "beide", {s: _terms.HYPO_BETA_ORIGIN_TEXT.format(side=side_label[s], teile=origin_parts[s])
+                                 for s in ("ist", "soll")}))
+    else:
+        limits.extend((_terms.HYPO_BETA_ORIGIN_TEXT.format(side=side_label[s], teile=t), s, None)
+                      for s, t in origin_parts.items())
+    limits.extend((line, "beide", None) for line in _terms.HYPO_LIMIT_TEXTS)
+    notes = [(_terms.HYPO_NOTE_HEADINGS[0], items), (_terms.HYPO_NOTE_HEADINGS[1], limits)]
     released = bool(catalog.get("ic_released"))
     return {
         "status": FS_STATUS_COMPUTED if (ist or soll) else FS_STATUS_NOT_COMPUTED,
@@ -904,8 +977,11 @@ def factor_stress_block(ist_positions: list[Mapping] | None, soll_positions: lis
         "referenzwaehrung": ref,
         "ist": ist, "ist_reason_code": ist_code, "soll": soll, "soll_reason_code": soll_code,
         "zeilen": rows,
-        "hinweise": [{"titel": title, "punkte": [text for text, _side in entries],
-                      "seiten": [side for _text, side in entries]} for title, entries in notes if entries],
+        # ``einzeln``: für Sätze beider Seiten die Fassung je Seite (Kanal mit nur
+        # einer Spalte, z. B. Beratungsbericht); sonst None.
+        "hinweise": [{"titel": title, "punkte": [entry[0] for entry in entries],
+                      "seiten": [entry[1] for entry in entries],
+                      "einzeln": [entry[2] for entry in entries]} for title, entries in notes if entries],
     }
 
 
@@ -915,11 +991,11 @@ def factor_stress_unavailable(reason_code: str, *, reference_currency: str) -> d
                                ist_reason=reason_code, soll_reason=reason_code)
 
 
-def soll_equity_beta_x10000(db: Session, mandate) -> int | None:
-    """Mittleres Aktien-Beta aller Zielbetraege des massgebenden Laufs (E1/E2
-    des Vorschlags im Stress-Replay): derselbe Lauf, dieselben Positionen
-    (auch ungehaltene) und dieselbe Beta-Regel wie der SOLL-Block
-    (``equity_beta``); ohne Aktien ``None``."""
+def soll_event_basis(db: Session, mandate) -> dict | None:
+    """Bezugsgrösse von E1/E2 für den Vorschlag: Gewichte je Anlageklasse und
+    mittleres Aktien-Beta aller Zielbeträge des massgebenden Laufs -- derselbe
+    Lauf, dieselben Positionen (auch ungehaltene) und dieselbe Beta-Regel wie
+    der SOLL-Block der Faktorschocks. Ohne Lauf bzw. Zielbeträge ``None``."""
     run, _has_holdings, _external = _select_latest_run_holdings_external(db, mandate)
     if run is None:
         return None
@@ -929,14 +1005,13 @@ def soll_equity_beta_x10000(db: Session, mandate) -> int | None:
         .filter(RecommendationPosition.run_id == run.id)
         .all()
     )
-    total, weighted = 0, Fraction(0)
-    for pos, product in rows:
-        amount = _safe_int(getattr(pos, "target_amount_rappen", 0))
-        if amount <= 0 or _bucket_key_from_product(product) != "equities":
-            continue
-        total += amount
-        weighted += equity_beta(product)[0] * amount
-    return int(round(weighted / total * 10000)) if total else None
+    positions = [position_from_product(pos.id, getattr(product, "product_name", None),
+                                       _safe_int(getattr(pos, "target_amount_rappen", 0)),
+                                       _bucket_key_from_product(product), product, {}, None)
+                 for pos, product in rows if _safe_int(getattr(pos, "target_amount_rappen", 0)) > 0]
+    weights, beta = _fs_event_basis(positions)
+    return {"weights_bps": weights, "equity_beta_x10000": beta} if weights else None
+
 
 
 def ist_equity_beta_from_snapshot(db: Session, snapshot: Mapping) -> int | None:

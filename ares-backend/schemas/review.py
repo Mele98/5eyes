@@ -1065,7 +1065,8 @@ def format_validation_error_de(exc: ValidationError) -> str:
 _CSV_SWISS_DATE = re.compile(r"^(\d{1,2})\.(\d{1,2})\.(\d{4})$")
 _CSV_PERCENT = re.compile(r"^(\d+(?:[.,]\d+)?)\s*%$")
 _CSV_INTEGER = re.compile(r"^[+-]?\d+$")
-CSV_IMPORT_DATE_FIELDS = ("ter_as_of", "nav_as_of")
+CSV_IMPORT_DATE_FIELDS = ("ter_as_of", "nav_as_of", "beta_as_of")
+_CSV_DECIMAL = re.compile(r"^(\d+)[.,](\d{1,2})$")
 CSV_IMPORT_BPS_FIELDS = ("ter_bps", "retrocession_bps", "suitability_max_position_bps")
 
 
@@ -1101,6 +1102,16 @@ def normalize_csv_import_formats(row: dict) -> list[str]:
             "oder ein Prozentwert mit Prozentzeichen (0.20%), höchstens zwei Nachkommastellen."
         )
         row.pop(field)
+    # H-322 P1-3: Beta als Dezimalzahl (1.30 oder 1,30) -> 130; ganze Zahl = x100.
+    value = row.get("equity_beta_x100")
+    if isinstance(value, str) and not _CSV_INTEGER.match(value):
+        match = _CSV_DECIMAL.match(value)
+        if match:
+            row["equity_beta_x100"] = int(match.group(1)) * 100 + int(match.group(2).ljust(2, "0"))
+        else:
+            errors.append(f"equity_beta_x100: «{value}» ist nicht lesbar. Erwartet wird das Beta als "
+                          "Dezimalzahl (1.30) oder in Hundertsteln (130), höchstens zwei Nachkommastellen.")
+            row.pop("equity_beta_x100")
     return errors
 
 

@@ -1990,11 +1990,12 @@ def _shortfall_amount(rappen: int, currency: str) -> str:
     return format_chf_rappen(rappen, currency=currency)
 
 
-def _th(text: str, styles: dict) -> Paragraph:
+def _th(text: str, styles: dict, *, right: bool = False) -> Paragraph:
     return Paragraph(
         _escape(text),
         _ar_paragraph_style(
             styles["micro"], color=COLOR_INK_SUBTLE, font=FONT_SANS_BOLD,
+            alignment=TA_RIGHT if right else None,
         ),
     )
 
@@ -3085,10 +3086,11 @@ def _hypothetical_flowables(hypothetical: dict | None, events: dict | None, styl
     out: list[Any] = []
     if hypothetical and hypothetical.get("soll") is None:
         # Kein Vorschlag mit Produkten: ein Satz mit Grund (nie eine leere Tabelle).
-        notes = [line for note in hypothetical.get("hinweise") or []
-                 for line, side in zip(note["punkte"], note.get("seiten") or []) if side == "soll"]
+        # H-322 P1-1: eigene Variable -- ``notes`` steuert die Hinweise (nie doppelt).
+        soll_lines = [line for _heading, items in hypothetical_note_sections(
+            hypothetical, with_intro=False, sides=("soll",)) for line in items]
         out.append(Spacer(1, 4 * mm))
-        out.append(Paragraph(_escape(notes[0] if notes else hypothetical["titel"]),
+        out.append(Paragraph(_escape(soll_lines[0] if soll_lines else hypothetical["titel"]),
                              _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED)))
         hypothetical = None
     if hypothetical and hypothetical.get("status") == "berechnet":
@@ -3133,7 +3135,7 @@ def _hypothetical_table(block: dict, styles: dict) -> Table:
     """Szenario | Vorschlag (Waehrung) | in % -- nur die Spalte des Vorschlags."""
     inner = PAGE_SIZE[0] - MARGIN_LEFT - MARGIN_RIGHT
     ccy = block["referenzwaehrung"]  # vom Depot-Check immer gesetzt
-    rows = [[_th("Szenario", styles), _th(f"Vorschlag ({ccy})", styles), _th("in %", styles)]]
+    rows = [[_th("Szenario", styles), _th(f"Vorschlag ({ccy})", styles, right=True), _th("in %", styles, right=True)]]
     for row in block.get("zeilen") or []:
         cell = row["soll"]
         shown = cell.get("status") == "berechnet"
@@ -3154,7 +3156,8 @@ def _chf_event_table(events: dict, styles: dict) -> Table | None:
     if not entries:
         return None
     inner = PAGE_SIZE[0] - MARGIN_LEFT - MARGIN_RIGHT
-    rows = [[_th("Ereignis", styles), _th("Zeitraum", styles), _th("Rendite", styles), _th("Max. Verlust", styles)]]
+    rows = [[_th("Ereignis", styles), _th("Zeitraum", styles), _th("Rendite", styles, right=True),
+             _th("Max. Verlust", styles, right=True)]]
     for entry in sorted(entries, key=lambda e: e["id"]):
         shown = entry.get("rendite_text") is not None
         ret = int(entry.get("cumulative_return_bps") or 0)

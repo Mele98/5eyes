@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import json
 from datetime import date
+from typing import Any
 
 from sqlalchemy.orm import Session
 
@@ -307,7 +308,11 @@ _STATUS_WARNINGS = {
 }
 
 
-def compute_ist_stress(snapshot: dict, fx: StressFx, *, db: Session | None = None) -> dict:
+_LIVE_BETA = object()
+
+
+def compute_ist_stress(snapshot: dict, fx: StressFx, *, db: Session | None = None,
+                       chf_event_beta_x10000: Any = _LIVE_BETA) -> dict:
     """Stress-Replay (bestehende Szenarien) auf den IST-Gewichten des Snapshots,
     in der Referenzwaehrung von ``fx`` (H-306 Rest 1: Kurse des Stresszeitraums,
     Aufrufer: ``StressFx(db, snapshot["currency"])``; ohne Kurse Szenario mit
@@ -347,8 +352,12 @@ def compute_ist_stress(snapshot: dict, fx: StressFx, *, db: Session | None = Non
         # H-314 W4-1: CHF-Ereignisse E1/E2 auf die IST-Gewichte, Aktien mit dem
         # Beta des Bestands; eigener Hash (``result_hash`` bleibt unveraendert).
 
+        # ``chf_event_beta_x10000``: gebundenes Beta einer gespeicherten Analyse
+        # (H-322 P1-3); sonst live aus den Produkten des Snapshots.
+        beta = (ist_equity_beta_from_snapshot(db, snapshot) if chf_event_beta_x10000 is _LIVE_BETA
+                else chf_event_beta_x10000)
         result["chf_events"] = chf_event_bundle_for(
-            db, weights, snapshot["currency"], equity_beta_x10000=ist_equity_beta_from_snapshot(db, snapshot))
+            db, weights, snapshot["currency"], equity_beta_x10000=beta, side="ist")
         result["chf_events_hash"] = _sha256(result["chf_events"])
     result["result_hash"] = _sha256({
         "snapshot_hash": snapshot["snapshot_hash"],
