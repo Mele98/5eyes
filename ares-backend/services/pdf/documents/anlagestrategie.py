@@ -330,7 +330,7 @@ def build_anlagestrategie_flowables(
     # ============================================================
     # TEIL D — BESTAETIGUNG
     # ============================================================
-    flowables.extend(make_zusammenfassung_section())
+    flowables.extend(make_zusammenfassung_section(ctx.mandate_type or data.mandate_type))
     flowables.append(PageBreak())
     flowables.extend(make_signature_block(ctx))
     flowables.append(PageBreak())
@@ -481,7 +481,7 @@ def _build_anlagestrategie_flowables_template_order(
     flowables.append(PageBreak())
 
     # 9 Zusammenfassung + Unterschrift
-    flowables.extend(make_zusammenfassung_section())
+    flowables.extend(make_zusammenfassung_section(ctx.mandate_type or data.mandate_type))
     flowables.append(Spacer(1, 6 * mm))
     flowables.extend(make_signature_block(ctx))
     flowables.append(PageBreak())

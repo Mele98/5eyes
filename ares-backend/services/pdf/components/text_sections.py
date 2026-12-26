@@ -2,7 +2,7 @@
 Zusammenfassung, Kennzahlen-Erlaeuterungen, Disclaimer.
 
 Erzeugt PageBreak-getrennte Sektionen mit den statischen Texten aus
-static_texts.py (woertlich aus User-Vorlage).
+static_texts.py (eigene Ares-Texte, PK-01).
 """
 from __future__ import annotations
 
@@ -22,9 +22,9 @@ from services.pdf.components.static_texts import (
     INVESTITIONSANSATZ_TITLE,
     KENNZAHLEN_TITLE,
     kennzahlen_definitions,
-    ZUSAMMENFASSUNG_TEXT,
     ZUSAMMENFASSUNG_TITLE,
     with_reference_currency,
+    zusammenfassung_paragraphs,
 )
 from services.pdf.styles import (
     FONT_BOLD,
@@ -70,8 +70,9 @@ def make_anlageuniversum_section(currency: str | None = None) -> list:
     return flowables
 
 
-def make_zusammenfassung_section() -> list:
-    return _make_text_section(ZUSAMMENFASSUNG_TITLE, ZUSAMMENFASSUNG_TEXT)
+def make_zusammenfassung_section(mandate_type: str | None = None) -> list:
+    # PK-01: dritter Absatz (Sub-Anlageklassen) je Mandatstyp; ohne Angabe neutral.
+    return _make_text_section(ZUSAMMENFASSUNG_TITLE, zusammenfassung_paragraphs(mandate_type))
 
 
 def make_kennzahlen_erlaeuterungen_section(

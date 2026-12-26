@@ -66,6 +66,15 @@ class PDFContext:
 from core.depletion_display import depletion_note  # noqa: E402,F401
 
 
+# PK-01 (H-323 M2): Version der Anlagestrategie-Vorlage (statische Kundentexte
+# in services/pdf/components/static_texts.py und produkte.py). Teil des
+# Archiv-Inhalts-Hashes (document_archive.content_hash_for): ohne sie lieferte
+# das Archiv nach einer reinen Textaenderung die alte Fassung als "inhalts-
+# gleich" zurueck. Bei jeder sichtbaren Textaenderung erhoehen. Bereits
+# archivierte und uebergebene Fassungen bleiben unveraendert gueltig.
+ANLAGESTRATEGIE_TEMPLATE_VERSION = "ares.anlagestrategie.pdf.2026-12-26"  # PK-01: eigene Kundentexte
+
+
 @dataclass(frozen=True)
 class AnlagestrategieData:
     """Daten-Bundle fuer Anlagestrategie-PDF (Sprint 11 vollumfaenglich).
@@ -297,6 +306,10 @@ class AnlagestrategieData:
     """Verteilungsform der Simulation (static_texts.tail_distribution_state:
     tail | partial | lognormal | unknown) fuer das Kennzahlen-Glossar.
     None = nicht belegt (neutraler Satz)."""
+
+    # ---- PK-01 ----
+    template_version: str | None = ANLAGESTRATEGIE_TEMPLATE_VERSION
+    """Vorlagenversion der statischen Texte (Teil des Archiv-Hashes)."""
 
 
 @dataclass(frozen=True)
@@ -652,7 +665,7 @@ class RisikoprofilData:
 # H-294 (D10): Version der Backtest-PDF-Vorlage (services/pdf/documents/
 # backtest.py). Bei jeder sichtbaren Aenderung der Vorlage erhoehen; sie ist
 # Teil des Archiv-Hashes und des Archiv-Manifests.
-BACKTEST_TEMPLATE_VERSION = "ares.backtest.pdf.2026-12-25"  # H-318a: Zeitraum mit Kurstagen, Layout
+BACKTEST_TEMPLATE_VERSION = "ares.backtest.pdf.2026-12-26"  # PK-01: rechtliche Hinweise eigene Fassung (vorher 2026-12-25, H-318a)
 
 
 @dataclass(frozen=True)

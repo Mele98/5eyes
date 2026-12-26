@@ -4,8 +4,8 @@ Befund an der Basis 2e5dfcc3: Anlagestrategie- und Backtest-PDF druckten fuer
 JEDES Mandat denselben Text -- "Bestandteil des Vermoegensverwaltungs-
 auftrags", "keine Haftung fuer Verluste" (pauschale Freizeichnung, OR 100),
 "nicht als Anlageberatung im rechtlichen Sinne zu verstehen" (auch bei
-Anlageberatungsmandaten) und "ausschliesslich an Personen mit Wohnsitz in der
-Schweiz" (auch bei DE-Mandaten).
+Anlageberatungsmandaten) und einen auf Wohnsitz Schweiz beschraenkten
+Adressatenkreis (auch bei DE-Mandaten).
 
 Der Wortlaut ist vorlaeufig und muss von Compliance/Recht gegengelesen
 werden; die Tests pinnen die Aussagen, nicht jedes Wort.
@@ -48,7 +48,7 @@ def test_no_blanket_liability_waiver_and_no_advice_denial(mandate_type, jurisdic
         assert phrase not in text, (mandate_type, jurisdiction, phrase)
     assert "Haftung richtet sich nach dem mit Ihnen abgeschlossenen Vertrag" in text
     assert "keine Garantie" in text
-    assert "US-Personen" in text
+    assert "nach US-Steuerrecht als US-Person gilt" in text  # PK-01: eigene Fassung
 
 
 def test_advisory_mandate_names_advisory_not_discretionary_management():
@@ -87,10 +87,10 @@ def test_domicile_notice_follows_jurisdiction():
     de = _joined(disclaimer_paragraphs("Anlageberatung", "DE"))
     other = _joined(disclaimer_paragraphs("Anlageberatung", "AT"))
     assert "mit Wohnsitz in der Schweiz bestimmt" in ch
-    assert "Schweizer Fondsleitungen" in ch
+    assert "Schweizer Fondsleitung" in ch
     assert "mit Wohnsitz in Deutschland bestimmt" in de
     assert "Wohnsitz in der Schweiz" not in de
-    assert "Schweizer Fondsleitungen" not in de
+    assert "Schweizer Fondsleitung" not in de
     assert "Verwaltungsgesellschaft" in de
     assert "Wohnsitz in der Schweiz" not in other
     assert "Wohnsitz in Deutschland" not in other

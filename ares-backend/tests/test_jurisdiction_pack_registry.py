@@ -74,7 +74,11 @@ CH_PACK_HASH = "sha256:e0d83f27c5b0d943bfa671bcd168826ea9025a804b3219a54753776e1
 # pack.yaml unveraendert.
 # H-310 «bfs» (2026-12-24): BFS_VINTAGE_START_YEAR/END_YEAR 2020/2022 -> 2025/2025
 # (amtliche BFS-Sterbetafel 2025 statt nicht belegter Naeherung); pack.yaml unveraendert.
-CH_REFERENCES_FINGERPRINT = "sha256:ba7d4800e72d82fdf779d10ac49bb5f330395ed4466c5e6fcd171764b3befe04"
+# PK-01 (H-323 M2, 2026-12-26): DISCLAIMER_TEXT (rechtliche Hinweise CH) eigenstaendig
+# neu formuliert -- reine Textaenderung, gleiche Aussagen (Vertragsbezug, Sorgfalt/
+# Haftung nach Vertrag, Prognose- und Risikohinweis, Bezug der Fondsunterlagen inkl.
+# Vertreter/Zahlstelle, Wohnsitz, US-Personen); pack.yaml unveraendert.
+CH_REFERENCES_FINGERPRINT = "sha256:22298f9c25097efb7a8b5233261e2f9431973cd2952934729bc058d71ffc7e42"
 
 
 def _legacy(mandate) -> object:

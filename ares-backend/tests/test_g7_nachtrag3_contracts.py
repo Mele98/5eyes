@@ -153,7 +153,7 @@ def test_pdf_backtest_fee_row_and_reference_currency_text():
                    net_path=[(2020, 0), (2021, 12_000_000)], currency="EUR")
     assert "EUR 123'456" in row and "CHF" not in row
     paras = " ".join(getattr(f, "text", "") for f in make_anlageuniversum_section("EUR"))
-    assert "Die Referenzwährung ist der Euro." in paras
+    assert "Referenzwährung ist der Euro." in paras  # PK-01: eigene Fassung
     assert "{currency}" not in paras
 
 
