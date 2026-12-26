@@ -275,3 +275,73 @@ function renderLongevityPlanningLines(anchor,longevity){
   });
   box.style.display=lines.length?'':'none';
 }
+// H-321 P1-1/P2-3: Jahresachse der Projektionsgrafiken (Faecher SOLL/IST und
+// IST-Kurve) wie PDF und Reporting. Die Datenlabels bleiben year_labels
+// (Jahresanfang, fuer Ziel- und Cashflow-Zuordnung); beschriftet wird das
+// Server-Feld monte_carlo.axis_year_labels (Spalte 0 = Stichtag, Spalte c = Stand
+// Ende Jahr, core/depletion_display.fan_axis_year_labels) mit den Marken
+// axis_tick_indices. Kuerzt der Berater-Override die Achse oder fehlt das Feld,
+// gilt dieselbe Regel (Paritaetstest gegen Python), nie year_labels selbst.
+var FAN_AXIS_MAX_TICKS=8, FAN_AXIS_TICK_STEPS=[1,2,5,10,20];
+function _axisYearOf(label){
+  var runs=String(label==null?'':label).match(/\d+/g)||[];
+  for(var k=0;k<runs.length;k++){var v=Number(runs[k]);if(runs[k].length===4&&v>=1900&&v<=2999)return runs[k];}
+  return null;
+}
+function projectionAxisYearLabels(labels){
+  return (Array.isArray(labels)?labels:[]).map(function(label,i){
+    var y=_axisYearOf(label);
+    return y==null?String(label==null?'':label):(i===0?y:String(Number(y)-1));
+  });
+}
+function projectionAxisTickIndices(axis){
+  var n=axis.length,out=[0],seen={},step=FAN_AXIS_TICK_STEPS[FAN_AXIS_TICK_STEPS.length-1];
+  if(n<=1)return axis.map(function(_,i){return i;});
+  var years=axis.map(_axisYearOf);
+  if(years.some(function(y){return y==null;}))return [0,n-1];
+  var first=Number(years[0]),last=Number(years[n-1]),span=last-first;
+  if(last===first)return [n-1];
+  for(var k=0;k<FAN_AXIS_TICK_STEPS.length;k++){if(Math.floor(span/FAN_AXIS_TICK_STEPS[k])+1<=FAN_AXIS_MAX_TICKS){step=FAN_AXIS_TICK_STEPS[k];break;}}
+  seen[first]=true;
+  for(var i=1;i<n-1;i++){
+    var y=Number(years[i]);
+    if(seen[y]||y%step)continue;
+    if(5*(y-first)>=2*step&&5*(last-y)>=2*step){out.push(i);seen[y]=true;}
+  }
+  out.push(n-1);
+  return out;
+}
+function _serverAxisSource(){
+  var s=(typeof strategyState!=='undefined')?strategyState:null;
+  var mc=s&&s.allocation&&s.allocation.monte_carlo;
+  return mc&&Array.isArray(mc.year_labels)&&Array.isArray(mc.axis_year_labels)?mc:null;
+}
+function projectionChartAxis(chart){
+  var labels=((chart&&chart.data&&chart.data.labels)||[]).map(String);
+  var mc=_serverAxisSource(),n=labels.length;
+  var same=!!mc&&mc.year_labels.length>=n&&labels.every(function(l,i){return String(mc.year_labels[i])===l;});
+  var axis=same?mc.axis_year_labels.slice(0,n).map(String):projectionAxisYearLabels(labels);
+  var full=same&&mc.year_labels.length===n&&Array.isArray(mc.axis_tick_indices);
+  return {labels:axis,ticks:full?mc.axis_tick_indices.slice():projectionAxisTickIndices(axis)};
+}
+function applyProjectionYearAxis(chart,opts){
+  var o=chart&&chart.options,x=o&&o.scales&&o.scales.x;
+  if(!x)return;
+  if(!x.ticks)x.ticks={};
+  x.ticks.autoSkip=false;x.ticks.maxRotation=0;
+  delete x.ticks.maxTicksLimit;
+  x.ticks.callback=function(value,index){
+    var ax=projectionChartAxis(chart);
+    if(ax.ticks.indexOf(index)<0)return null;
+    var lbl=ax.labels[index];
+    return (opts&&opts.ages&&typeof projectionAgeAxisLabel==='function')?projectionAgeAxisLabel(lbl):lbl;
+  };
+  var tip=o.plugins&&o.plugins.tooltip;
+  if(tip){
+    if(!tip.callbacks)tip.callbacks={};
+    tip.callbacks.title=function(items){
+      var i=items&&items[0]?items[0].dataIndex:null,lbl=i==null?null:projectionChartAxis(chart).labels[i];
+      return lbl==null?'':(i===0?String(lbl):'Ende '+lbl);
+    };
+  }
+}

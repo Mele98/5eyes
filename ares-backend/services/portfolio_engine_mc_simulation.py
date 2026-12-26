@@ -116,6 +116,7 @@ from services.drawdown_refinement import (
 from services.mortality.horizon import household_horizon_note, horizon_stale_causes, life_expectancy_year_from_mandate, longevity_planning_summary, mortality_table_constraint_fields, mortality_table_snapshot_fields, mortality_table_stale_cause  # noqa: F401 (H-310/H-318c: Re-Export fuer den Snapshot-Hash)
 from core.customer_terms import longevity_limit_lines, longevity_lines  # W4-4
 from core.longevity_policy import depletion_pct_at_year  # W4-4
+from core.depletion_display import fan_axis_tick_indices, fan_axis_year_labels  # H-321 P1-1/P2-3
 from core.fee_agreement import current_side_rate, forecast_annual_cost_rate as annual_cost_rate, forecast_comparison, forecast_fee_on_reserve  # R-00c (H-307 Q2) / H-310c / H-316
 from services.reserve_funding_ledger import RESERVE_ACCOUNTING_BASIS
 from services.return_moments import (
@@ -330,8 +331,8 @@ def with_longevity_depletion(projection_horizon, monte_carlo):
     Vergleichsjahr aus DENSELBEN Pfaden des Laufs (kein zweiter Lauf, gleicher
     Seed): gelesen aus ``target_depletion_cumulative_pct_by_column`` der
     Monte-Carlo-Auswertung. Ein Jahr nach dem Ende der Simulation ergibt
-    ``pct = None`` («nicht simuliert»), nie einen hochgerechneten Wert. Dazu
-    die Kundensaetze (core.customer_terms.longevity_lines) -- App, PDF und
+    ``pct = None`` (Kundentext «nicht berechnet» samt Grund, H-321 P1-2), nie
+    einen hochgerechneten Wert. Dazu die Kundensaetze (core.customer_terms.longevity_lines) -- App, PDF und
     Reporting drucken sie, keiner rechnet nach."""
     if not isinstance(projection_horizon, dict) or not isinstance(projection_horizon.get("longevity"), dict):
         return projection_horizon
@@ -3221,6 +3222,10 @@ def _run_allocation_monte_carlo(
         "horizon_years": horizon_years,
         "start_year": start_year,
         "year_labels": [start_year + offset for offset in range(horizon_years + 1)],
+        # H-321 P1-1/P2-3: Achse als Jahresende und regelmaessige Marken -- dieselbe
+        # Quelle wie PDF und Reporting (core.depletion_display), App liest sie.
+        "axis_year_labels": fan_axis_year_labels(range(start_year, start_year + horizon_years + 1)),
+        "axis_tick_indices": fan_axis_tick_indices(fan_axis_year_labels(range(start_year, start_year + horizon_years + 1))),
         "current_p10_series_rappen": [_percentile(values, 0.10) for values in current_fan_by_year],
         "current_p50_series_rappen": [_percentile(values, 0.50) for values in current_fan_by_year],
         "current_p90_series_rappen": [_percentile(values, 0.90) for values in current_fan_by_year],

@@ -193,8 +193,12 @@ export function MonteCarloPathsChart({
     (_, k) => k * yStep,
   );
   const formatYTick = makeYTickFormatter(maxValue, yStep, currency);
-  // X-Achse Ticks: maximal 6 Beschriftungen (sonst ueberfuellt)
-  const xTickIndices = _spacedIndices(n, 6);
+  // H-321 P2-3: regelmaessige Marken vom Server (axis_tick_indices, gleich wie
+  // PDF und App); fehlt das Feld (Altbestand), wenige gleichmaessige Marken.
+  const serverTicks = (paths.axis_tick_indices ?? []).filter(
+    (i) => Number.isInteger(i) && i >= 0 && i < n,
+  );
+  const xTickIndices = serverTicks.length ? serverTicks : _spacedIndices(n, 6);
   const anyGoalAboveScale = goalTargetsInHorizon.some((v) => v > maxValue);
 
   // Endwerte am rechten Rand (Median immer; P90/P10 nur beim symmetrischen

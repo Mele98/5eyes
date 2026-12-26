@@ -460,6 +460,9 @@ gesenkt (Stand inkl. Merge #1163): Monolith 3661/337124, ares-main-08.js 165/101
 ares-main-12.js 16188/891757.
 Merge #1165 in 3e (nach #1168/#1164): gemessen Monolith 3661/337100, ares-main-12.js
 16188/891603 (unter beiden Seiten).
+H-321 (Pruefer W4-4, P1-1): Jahresachse der Projektionsgrafiken nach
+``goal-analysis-integrity.js``; gemessen gesenkt: ares-main-09.js 4866/284809,
+``goal-review-runtime.js`` 1548/83595 (Laufzeit «> Ende JJJJ», Kommentar gekuerzt).
 """
 from __future__ import annotations
 
@@ -485,7 +488,7 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-06.js": (14, 1138),
     "ares-main-07.js": (78, 6001),
     "ares-main-08.js": (165, 10155),
-    "ares-main-09.js": (4874, 285324),  # K-24: Anteilstext nach ist-projection-basis.js; H-287: Snapshot signiert; R-00d: Kopfkachel nach goal-analysis-integrity.js (gesenkt)
+    "ares-main-09.js": (4866, 284809),  # K-24: Anteilstext nach ist-projection-basis.js; H-287: Snapshot signiert; R-00d: Kopfkachel nach goal-analysis-integrity.js; H-321: Jahresachse ebendort (gesenkt)
     "ares-main-10.js": (195, 10081),
     "ares-main-11.js": (29, 1531),
     "ares-main-12.js": (16173, 890585),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js; W4-4: Horizont-Anzeige -> goal-analysis-integrity.js (gesenkt)
@@ -496,7 +499,7 @@ EXTRACTED_PART_BUDGETS = {
     "session-boundary.js": (150, 7494),
     "ist-projection-basis.js": (95, 5190),  # K-24: aresWealthShareText (aus main-09/12)
     "unsaved-changes.js": (82, 4342),
-    "goal-review-runtime.js": (1548, 83596),
+    "goal-review-runtime.js": (1548, 83595),
     "client-compliance.js": (467, 29887),  # H-287: data-internal-block (+132 B, #1046 x #1051)
     "kyc-review-policy.js": (428, 25905),  # H-282 §8: Land ohne 2-Zeichen-Kuerzung (aresCountryCode)
     "owner-content.js": (336, 21165),

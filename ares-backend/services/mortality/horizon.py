@@ -59,6 +59,7 @@ from __future__ import annotations
 
 import json
 from datetime import date as _date
+from decimal import ROUND_HALF_UP, Decimal
 from typing import TYPE_CHECKING, Any, Sequence
 
 from core.customer_terms import (
@@ -202,22 +203,19 @@ def _normalize_bfs_sex(value: Any) -> str | None:
 
 def _bfs_death_age_offset(current_age: int, sex: str) -> int:
     """BFS-Periodentafel MEDIAN-Restlebenserwartung: kleinste Anzahl weiterer
-    Jahre, bei der die kumulierte Ueberlebenswahrscheinlichkeit unter 50%
+    Jahre, bei der die kumulierte Ueberlebenswahrscheinlichkeit auf hoechstens 50 %
     faellt.
 
     H-299 (Owner-Frage Q7): Untergrenze mindestens 1 Jahr Restlaufzeit, auch
     am bzw. jenseits des Tafelendes (Schluss-Tafel q(max_age) = 1: spaetestens
     im Jahr max_age stirbt jede Person). Vorher None ("kein Cutoff") ab
-    Alter 119 -- ein unbefristeter Horizont fuer die aelteste Person."""
-    from services.mortality.bfs import BFS_PERIOD_TABLE
+    Alter 119 -- ein unbefristeter Horizont fuer die aelteste Person.
 
-    survival = 1.0
-    for age_offset in range(BFS_PERIOD_TABLE.max_age - current_age):
-        q = BFS_PERIOD_TABLE.qx(current_age + age_offset, sex)
-        survival *= max(0.0, 1.0 - float(q))
-        if survival < 0.5:
-            return max(1, age_offset + 1)
-    return max(1, BFS_PERIOD_TABLE.max_age - current_age + 1)
+    H-321 P2-6: dieselbe Grenzregel wie das Quantil und der Paar-Median
+    (``quantile_offset_from_survival``: S(t) <= 0.5 mit Toleranz) statt eines
+    eigenen strikten ``< 0.5``; auf der hinterlegten Tafel bitgleich (kein
+    Wert liegt exakt auf 0.5, Test)."""
+    return quantile_offset_from_survival(person_survival_curve(current_age, sex), HOUSEHOLD_MEDIAN_QUANTILE)
 
 
 # H-318c P1-1: hoechstes plausibles Alter eines erfassten Geburtsdatums,
@@ -679,6 +677,9 @@ LIFE_EXPECTANCY_SEX_UNKNOWN = "LIFE_EXPECTANCY_SEX_UNKNOWN"
 LONGEVITY_QUANTILE_CONFLICT = "LONGEVITY_QUANTILE_CONFLICT"
 # W4-4: Tafel nicht gegen die amtliche Quelle geprueft -- Hinweis, keine Sperre.
 LONGEVITY_TABLE_UNVERIFIED = "LONGEVITY_TABLE_UNVERIFIED"
+# H-321 P2-8: Mandat ohne Firma -> Planungsstandard der Migration (Median),
+# sichtbar als Herkunft «Standard (keine Firmeneinstellung)», nie still.
+LONGEVITY_QUANTILE_DEFAULT_NO_FIRM = "LONGEVITY_QUANTILE_DEFAULT_NO_FIRM"
 # Jurisdiktionen mit amtlicher Sterbetafel (BFS-Periodentafel); gleiche Regel wie
 # expected_death_year_offset_from_mandate (dort: nur CH). Eine benannte Menge
 # statt eines weiteren Inline-Vergleichs (Ratsche test_jurisdiction_single_resolution).
@@ -911,6 +912,10 @@ def longevity_planning_summary(
     comparison_year = None
     if persons:
         comparison_year = reference_year + _household_offset(persons, comparison_bps)
+    firm_source = "firm" if getattr(mandate, "tenant", None) is not None else "default"
+    reason_codes = [] if BFS_TABLE_VERIFIED else [LONGEVITY_TABLE_UNVERIFIED]
+    if firm_source == "default":
+        reason_codes.append(LONGEVITY_QUANTILE_DEFAULT_NO_FIRM)
     return {
         "version": LONGEVITY_POLICY_VERSION,
         "reference_year": int(reference_year),
@@ -920,14 +925,43 @@ def longevity_planning_summary(
         "comparison_year": comparison_year,
         "comparison_quantile_bps": comparison_bps if comparison_year is not None else None,
         "firm_quantile_bps": firm,
+        "firm_quantile_source": firm_source,
+        # H-321 P2-4: Anteil «lebt laenger» am Planungs- und Vergleichsjahr aus
+        # derselben Ueberlebenskurve (ganzzahlig gerundet, Paar: letzte Person).
+        "planning_share_longer_pct": _household_share_longer_pct(persons, int(year) - int(reference_year)),
+        "comparison_share_longer_pct": (
+            _household_share_longer_pct(persons, comparison_year - int(reference_year))
+            if comparison_year is not None else None
+        ),
         "couple": len(persons) >= 2,
         "table_version": BFS_TABLE_VERSION,
         "table_period": BFS_TABLE_PERIOD_LABEL,
         "table_kind": BFS_TABLE_KIND,
         "table_verified": bool(BFS_TABLE_VERIFIED),
-        "reason_code": None if BFS_TABLE_VERIFIED else LONGEVITY_TABLE_UNVERIFIED,
-        "reason_codes": [] if BFS_TABLE_VERIFIED else [LONGEVITY_TABLE_UNVERIFIED],
+        "reason_code": (
+            LONGEVITY_TABLE_UNVERIFIED if not BFS_TABLE_VERIFIED
+            else LONGEVITY_QUANTILE_DEFAULT_NO_FIRM if firm_source == "default" else None
+        ),
+        "reason_codes": reason_codes,
     }
+
+
+def household_survival(persons: Sequence[tuple[int, str]]) -> list[float]:
+    """S(t) des Haushalts (Einzelperson: eigene Kurve, Paar: letzte ueberlebende
+    Person) -- dieselbe Kurve wie die Quantile."""
+    curves = [person_survival_curve(age, sex) for age, sex in persons]
+    return curves[0] if len(curves) == 1 else last_survivor_survival(curves)
+
+
+def _household_share_longer_pct(persons: Sequence[tuple[int, str]], offset: int) -> int | None:
+    """H-321 P2-4: von 100 Personen (Paaren) gleichen Alters und Geschlechts
+    leben so viele (lebt mindestens eine Person) nach ``offset`` Jahren noch:
+    100 * S(offset), kaufmaennisch auf ganze Zahlen gerundet."""
+    if not persons or offset is None or offset < 0:
+        return None
+    survival = household_survival(persons)
+    value = float(survival[offset]) if offset < len(survival) else 0.0
+    return int(Decimal(repr(value * 100.0)).quantize(Decimal(1), rounding=ROUND_HALF_UP))
 
 
 def _table_horizon_persons(mandate) -> list[tuple[int, str]] | None:

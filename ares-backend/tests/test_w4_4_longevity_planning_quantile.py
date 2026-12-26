@@ -206,15 +206,19 @@ def test_customer_lines(clock):
     s = longevity_planning_summary(_mandate(8000), client=COUPLE, reference_year=2026)
     s["depletion"] = {"horizon_end_year": 2059, "items": [{"year": 2055, "pct": 7}, {"year": 2059, "pct": 12}]}
     assert longevity_lines(s) == [
-        "Planungshorizont: bis Ende 2059 (80-%-Wert). Bei etwa 20 von 100 Paaren Ihres Alters lebt "
-        "nach der verwendeten Sterbetafel mindestens eine Person länger.",
-        "Zum Vergleich (Median nach Sterbetafel): bis Ende 2055. Bei etwa 50 von 100 Paaren Ihres "
-        "Alters lebt nach der verwendeten Sterbetafel mindestens eine Person länger.",
+        "Planungshorizont: bis Ende 2059 (80-%-Wert). Bei 19 von 100 Paaren Ihres Alters und Geschlechts "
+        "lebt nach der verwendeten Sterbetafel mindestens eine Person länger.",
+        "Zum Vergleich (Median nach Sterbetafel): bis Ende 2055. Bei 46 von 100 Paaren Ihres Alters und "
+        "Geschlechts lebt nach der verwendeten Sterbetafel mindestens eine Person länger.",
         "Wahrscheinlichkeit, dass das Vermögen der Anlagestrategie aufgebraucht ist, bis Ende 2055: 7 %; "
         "bis Ende 2059: 12 %.",
     ]
     s["depletion"]["items"][1]["pct"] = None
-    assert longevity_lines(s)[2].endswith("bis Ende 2059: nicht simuliert (Prognosehorizont endet 2059).")
+    assert longevity_lines(s)[2:4] == [
+        "Wahrscheinlichkeit, dass das Vermögen der Anlagestrategie aufgebraucht ist, bis Ende 2055: 7 %.",
+        "Wahrscheinlichkeit bis Ende 2059 nicht berechnet: Die Simulation reicht bis zum Planungshorizont "
+        "(80-%-Wert, Ende 2059).",
+    ]
     limits = " ".join(longevity_limit_lines(s))
     assert "Periodentafel" in limits and "Generationentafel ist nicht hinterlegt" in limits and "unabhängig" in limits
 

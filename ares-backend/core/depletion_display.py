@@ -66,14 +66,16 @@ _DEPLETION_QUANTILES = (("p50", "Median"), ("p25", "P25"), ("p10", "P10"))
 
 
 def fan_depletion_points(paths: dict | None) -> list[dict]:
-    """H-318c P1-3: erstes Jahr, in dem ein Quantil des Faechers unter null
-    faellt (= Vermoegen aufgebraucht, gleiche Regel wie ``depletion_note``:
+    """H-318c P1-3: erste Spalte, in der ein Quantil des Faechers unter null
+    faellt (= Vermoegen aufgebraucht bis Ende des Achsenjahres ``year``, H-321
+    P2-2; gleiche Regel wie ``depletion_note``:
     strikt unter null, Start > 0), Pfade des Faechers (``time_axis``, ``p50``,
     ``p25``, ``p10``),
     je fuer Median, P25 und P10. Leer, wenn kein Quantil aufgebraucht ist."""
     if not isinstance(paths, dict):
         return []
     time_axis = list(paths.get("time_axis") or [])
+    axis = [label[:4] for label in fan_axis_year_labels(time_axis)]
     out: list[dict] = []
     for key, label in _DEPLETION_QUANTILES:
         values = [_finite(v) for v in (paths.get(key) or [])]
@@ -81,7 +83,9 @@ def fan_depletion_points(paths: dict | None) -> list[dict]:
             continue
         for index, value in enumerate(values):
             if value is not None and value < 0:
-                out.append({"key": key, "label": label, "index": index, "year": str(time_axis[index])[:4]})
+                # H-321 P2-2: Jahr wie die Achse (Spalte c = Stand Ende Jahr
+                # time_axis[0] + c - 1, fan_axis_year_labels) -> «bis Ende JJJJ».
+                out.append({"key": key, "label": label, "index": index, "year": axis[index]})
                 break
     return out
 
@@ -99,8 +103,8 @@ def fan_depletion_note(paths: dict | None) -> str | None:
     by_key = {point["key"]: point for point in points}
     parts = []
     if "p50" in by_key:
-        parts.append(f"Vermögen im Median aufgebraucht ab {by_key['p50']['year']}")
-    tail = [f"{by_key[k]['label']} ab {by_key[k]['year']}" for k in ("p25", "p10") if k in by_key]
+        parts.append(f"Vermögen im Median aufgebraucht bis Ende {by_key['p50']['year']}")
+    tail = [f"{by_key[k]['label']} bis Ende {by_key[k]['year']}" for k in ("p25", "p10") if k in by_key]
     if parts:
         head = parts[0] + (f" (ungünstige Verläufe: {', '.join(tail)})" if tail else "")
     else:
@@ -137,3 +141,38 @@ def fan_axis_year_labels(time_axis) -> list[str]:
         else:
             out.append(year if index == 0 else str(int(year) - 1))
     return out
+
+
+# H-321 P2-3: regelmaessige Jahresmarken des Faechers (PDF, Reporting, App):
+# Startjahr, jedes volle 1/2/5/10/20. Jahr (kleinster Schritt, bei dem die
+# Spanne hoechstens FAN_AXIS_MAX_TICKS runde Marken ergibt) und das Endjahr; eine runde Marke naeher als
+# 2/5 Schritt an Start oder Ende entfaellt (keine Ueberlappung).
+FAN_AXIS_MAX_TICKS = 8
+FAN_AXIS_TICK_STEPS = (1, 2, 5, 10, 20)
+
+
+def fan_axis_tick_indices(axis_labels, max_ticks: int = FAN_AXIS_MAX_TICKS) -> list[int]:
+    """Indizes der beschrifteten Marken zu ``axis_labels`` (fan_axis_year_labels).
+    Nicht lesbare Labels: Start und Ende."""
+    labels = list(axis_labels or [])
+    n = len(labels)
+    if n <= 1:
+        return list(range(n))
+    years = [_year_of(label) for label in labels]
+    if any(year is None for year in years):
+        return [0, n - 1]
+    first, last = int(years[0]), int(years[-1])
+    if last == first:  # nur Stichtag und Ende Startjahr: eine Marke
+        return [n - 1]
+    span = last - first
+    step = next((s for s in FAN_AXIS_TICK_STEPS if span // s + 1 <= max_ticks), FAN_AXIS_TICK_STEPS[-1])
+    ticks, seen = [0], {first}
+    for index in range(1, n - 1):
+        year = int(years[index])
+        if year in seen or year % step:
+            continue
+        if 5 * (year - first) >= 2 * step and 5 * (last - year) >= 2 * step:
+            ticks.append(index)
+            seen.add(year)
+    ticks.append(n - 1)
+    return ticks

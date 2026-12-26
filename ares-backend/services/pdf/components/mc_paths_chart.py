@@ -41,6 +41,7 @@ from services.pdf.components.advisory_palette import (
     FONT_SANS_BOLD,
 )
 from core.depletion_display import fan_depletion_note, fan_depletion_points  # noqa: F401 (H-318c, Re-Export)
+from core.depletion_display import fan_axis_tick_indices, fan_axis_year_labels  # H-321 P2-3
 from core.goal_metric_contract import goal_status_fields
 from services.pdf.components.goal_classification import classify_goals
 from services.pdf.components.swiss_numbers import format_chf_rappen
@@ -172,6 +173,7 @@ def build_mc_paths_drawing(
     ))
 
     any_above_scale = False
+    label_boxes: list[tuple[float, float, float]] = []  # (x0, x1, y) der Ziel-Beschriftungen
     for classification in classifications:
         t_index = classification.get("t_index")
         if t_index is None:
@@ -232,6 +234,9 @@ def build_mc_paths_drawing(
                 fontSize=7,
                 fillColor=COLOR_INK,
             ))
+            label_w = stringWidth(label, FONT_SANS_BOLD, 7)
+            x0 = label_x if text_anchor == "start" else label_x - label_w
+            label_boxes.append((x0, x0 + label_w, label_y))
 
     median_depleted = next((d for d in depletion if d["key"] == "p50"), None)
     if median_depleted is not None:
@@ -241,21 +246,42 @@ def build_mc_paths_drawing(
             [x, plot_bottom + 4.5, x - 3.2, plot_bottom - 0.5, x + 3.2, plot_bottom - 0.5],
             fillColor=COLOR_P50, strokeColor=None,
         ))
-        text = f"Median aufgebraucht ab {median_depleted['year']}"
-        anchor, label_x = "start", x + 3 * mm
-        if label_x + stringWidth(text, FONT_SANS_BOLD, 7) > width - pad_right:
-            anchor, label_x = "end", x - 3 * mm
+        # H-321 P2-2: dasselbe Jahr wie die Achsenmarke (Stand Ende Jahr).
+        text = f"Median aufgebraucht bis Ende {median_depleted['year']}"
+        text_w = stringWidth(text, FONT_SANS_BOLD, 7)
+        text_y = plot_bottom + 2.2 * mm
+
+        def _collides(x0: float, y: float) -> bool:
+            # H-321: nie ueber eine Ziel-Beschriftung (gleiche Zeile, ueberlappende Breite).
+            return any(abs(y - by) < 3 * mm and x0 < bx1 + 1 * mm and bx0 - 1 * mm < x0 + text_w
+                       for bx0, bx1, by in label_boxes)
+
+        candidates = [("start", x + 3 * mm), ("end", x - 3 * mm)]
+        fitting = [(a, lx) for a, lx in candidates
+                   if pad_left <= (lx if a == "start" else lx - text_w) and (lx + text_w if a == "start" else lx) <= width - pad_right]
+        anchor, label_x = (fitting or candidates)[0]
+        free = [(a, lx) for a, lx in fitting if not _collides(lx if a == "start" else lx - text_w, text_y)]
+        if free:
+            anchor, label_x = free[0]
+        else:  # beide Seiten belegt: ueber die Ziel-Beschriftung anheben
+            for _ in range(3):
+                if not _collides(label_x if anchor == "start" else label_x - text_w, text_y):
+                    break
+                text_y += 3.5 * mm
         drawing.add(String(
-            label_x, plot_bottom + 2.2 * mm, text, textAnchor=anchor,
+            label_x, text_y, text, textAnchor=anchor,
             fontName=FONT_SANS_BOLD, fontSize=7, fillColor=COLOR_P50,
         ))
 
-    x_tick_indices = _spaced_indices(n, 6)
     # Integrationsbefund 2 (#1169): Marken als Jahresende (Server-Feld
     # axis_year_labels), damit die Achse beim Jahr des Horizont-Satzes endet.
     axis_labels = list(paths.get("axis_year_labels") or [])
     if len(axis_labels) != n:
-        axis_labels = [str(label) for label in time_axis]
+        axis_labels = fan_axis_year_labels(time_axis)
+    # H-321 P2-3: regelmaessige Marken (Server-Feld axis_tick_indices, sonst dieselbe Regel).
+    x_tick_indices = [i for i in (paths.get("axis_tick_indices") or []) if isinstance(i, int) and 0 <= i < n]
+    if not x_tick_indices:
+        x_tick_indices = fan_axis_tick_indices(axis_labels)
     for i in x_tick_indices:
         drawing.add(String(
             x_for(i),
@@ -432,13 +458,6 @@ def fan_value_basis_note(currency: str | None) -> str:
     Wortgleich mit reporting/src/components/MonteCarloPathsChart.tsx."""
     unit = f" in {currency}" if currency else ""
     return f"Werte nominal{unit} des jeweiligen Jahres (nicht teuerungsbereinigt)."
-
-
-def _spaced_indices(length: int, n_max: int) -> list[int]:
-    if length <= n_max:
-        return list(range(length))
-    step = (length - 1) / (n_max - 1)
-    return sorted({round(k * step) for k in range(n_max)})
 
 
 def _as_float(value: Any) -> float | None:

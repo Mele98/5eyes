@@ -1300,20 +1300,31 @@ def longevity_quantile_label(bps) -> str:
     return "Median" if bps == 5000 else f"{bps // 100}-%-Wert"
 
 
-def _longevity_share_text(bps: int, couple: bool) -> str:
-    longer = 100 - int(bps) // 100
+LONGEVITY_DEFAULT_SOURCE_TEXT = "Herkunft des Planungsstandards: Standard (keine Firmeneinstellung)."
+LONGEVITY_NOT_COMPUTED_TEXT = "Wahrscheinlichkeit bis Ende {year} nicht berechnet: Die Simulation reicht {reach}."
+LONGEVITY_REACH_PLANNING_TEXT = "bis zum Planungshorizont ({basis}, Ende {end})"
+
+
+def _longevity_share_text(share, couple: bool) -> str:
+    """H-321 P2-4: der tatsaechliche, ganzzahlig gerundete Anteil aus derselben
+    Ueberlebenskurve wie das Jahr (``*_share_longer_pct``), nie «etwa»."""
+    if share is None:
+        return ""
+    share = int(share)
+    count = "weniger als 1" if share < 1 else str(share)
     if couple:
         return (
-            f"Bei etwa {longer} von 100 Paaren Ihres Alters lebt nach der verwendeten "
-            "Sterbetafel mindestens eine Person länger."
+            f" Bei {count} von 100 Paaren Ihres Alters und Geschlechts lebt nach der "
+            "verwendeten Sterbetafel mindestens eine Person länger."
         )
-    return f"Etwa {longer} von 100 Personen Ihres Alters leben nach der verwendeten Sterbetafel länger."
+    verb = "lebt" if share == 1 else "leben"
+    return (
+        f" {count[0].upper() + count[1:]} von 100 Personen Ihres Alters und Geschlechts {verb} "
+        "nach der verwendeten Sterbetafel länger."
+    )
 
 
-def _longevity_depletion_part(year, pct, horizon_end_year) -> str:
-    if pct is None:
-        end = f" (Prognosehorizont endet {horizon_end_year})" if horizon_end_year else ""
-        return f"bis Ende {year}: nicht simuliert{end}"
+def _longevity_depletion_part(year, pct) -> str:
     return f"bis Ende {year}: {int(pct)} %"
 
 
@@ -1329,31 +1340,43 @@ def longevity_lines(summary) -> list[str]:
     lines: list[str] = []
     if basis == "override":
         lines.append(f"Planungshorizont: bis Ende {year} (Vorgabe im Mandat).")
+        basis_label = "Vorgabe im Mandat"
     else:
         bps = int(summary["planning_quantile_bps"])
         source = " der Mortalitäts-Simulation" if basis == "mortality_simulation" else ""
-        lines.append(
-            f"Planungshorizont: bis Ende {year} ({longevity_quantile_label(bps)}{source}). "
-            + _longevity_share_text(bps, couple)
+        basis_label = longevity_quantile_label(bps) + source
+        line = f"Planungshorizont: bis Ende {year} ({basis_label})." + _longevity_share_text(
+            summary.get("planning_share_longer_pct"), couple,
         )
+        if basis == "firm" and summary.get("firm_quantile_source") == "default":
+            line += " " + LONGEVITY_DEFAULT_SOURCE_TEXT  # H-321 P2-8
+        lines.append(line)
     comparison_year = summary.get("comparison_year")
     if comparison_year is not None:
         cbps = int(summary["comparison_quantile_bps"])
         lines.append(
             f"Zum Vergleich ({longevity_quantile_label(cbps)} nach Sterbetafel): bis Ende "
-            f"{int(comparison_year)}. " + _longevity_share_text(cbps, couple)
+            f"{int(comparison_year)}." + _longevity_share_text(summary.get("comparison_share_longer_pct"), couple)
         )
     depletion = summary.get("depletion")
     if isinstance(depletion, dict):
-        parts = [
-            _longevity_depletion_part(item["year"], item.get("pct"), depletion.get("horizon_end_year"))
-            for item in depletion.get("items") or []
-        ]
+        items = list(depletion.get("items") or [])
+        parts = [_longevity_depletion_part(item["year"], item["pct"]) for item in items if item.get("pct") is not None]
         if parts:
             lines.append(
                 "Wahrscheinlichkeit, dass das Vermögen der Anlagestrategie aufgebraucht ist, "
                 + "; ".join(parts) + "."
             )
+        # H-321 P1-2: ein Jahr nach dem Ende der Simulation -- der Grund steht da.
+        end = depletion.get("horizon_end_year")
+        reach = (
+            LONGEVITY_REACH_PLANNING_TEXT.format(basis=basis_label, end=end)
+            if end is not None and int(end) == year else f"bis Ende {end}"
+        )
+        lines.extend(
+            LONGEVITY_NOT_COMPUTED_TEXT.format(year=item["year"], reach=reach)
+            for item in items if item.get("pct") is None
+        )
     if summary.get("table_verified") is False:
         lines.append(LONGEVITY_TABLE_UNVERIFIED_TEXT)
     return lines

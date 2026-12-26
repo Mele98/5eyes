@@ -338,6 +338,8 @@ class ReasonCode(StrEnum):
     # Firma (90 %) bzw. Sterbetafel ohne Pruefung gegen die amtliche Quelle
     # (Hinweis, keine Sperre).
     LONGEVITY_QUANTILE_CONFLICT = "LONGEVITY_QUANTILE_CONFLICT"
+    # H-321 P2-8: Mandat ohne Firma -> Standard der Migration, sichtbar gemeldet.
+    LONGEVITY_QUANTILE_DEFAULT_NO_FIRM = "LONGEVITY_QUANTILE_DEFAULT_NO_FIRM"
     LONGEVITY_TABLE_UNVERIFIED = "LONGEVITY_TABLE_UNVERIFIED"
     MACHINE_ACCESS_DISABLED = "MACHINE_ACCESS_DISABLED"
     MACHINE_CLIENT_EXISTS = "MACHINE_CLIENT_EXISTS"

@@ -9417,8 +9417,8 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/ares-main-09.js",
-      "sha256": "5b20aff1a455cc976ef511b03c5cfe2af6342b5966f2b2b975c5657ac0dcff5b",
-      "size_bytes": 285311
+      "sha256": "7de8de403d2a7470222fb275c0367f33fdbaf747fb232ab8cae6ebe527549191",
+      "size_bytes": 284809
     },
     {
       "kind": "js",
@@ -9441,8 +9441,8 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/goal-review-runtime.js",
-      "sha256": "f5d4efef98613cc61bedfe2d9c1996f1b7ef753a4154b80095bf28f91d9194a2",
-      "size_bytes": 83587
+      "sha256": "b92548362f370a37afcaed9dba122f4be2450d866cc44b20efd0c04d46196efd",
+      "size_bytes": 83595
     },
     {
       "kind": "js",
@@ -16723,7 +16723,7 @@
     },
     {
       "declaration": "function",
-      "line": 4204,
+      "line": 4196,
       "name": "_buildKeTable",
       "source": "ares-main-09.js"
     },
@@ -16741,7 +16741,7 @@
     },
     {
       "declaration": "const",
-      "line": 3787,
+      "line": 3777,
       "name": "aaFanChartOptions",
       "source": "ares-main-09.js"
     },
@@ -16951,13 +16951,13 @@
     },
     {
       "declaration": "function",
-      "line": 4693,
+      "line": 4685,
       "name": "bindHonestUiActions",
       "source": "ares-main-09.js"
     },
     {
       "declaration": "function",
-      "line": 4190,
+      "line": 4182,
       "name": "bucketColor",
       "source": "ares-main-09.js"
     },
@@ -16975,7 +16975,7 @@
     },
     {
       "declaration": "function",
-      "line": 4170,
+      "line": 4162,
       "name": "buildAnlagestrategieDocHtml",
       "source": "ares-main-09.js"
     },
@@ -17137,7 +17137,7 @@
     },
     {
       "declaration": "function",
-      "line": 4081,
+      "line": 4073,
       "name": "collectReportPagesFromModal",
       "source": "ares-main-09.js"
     },
@@ -17167,7 +17167,7 @@
     },
     {
       "declaration": "function",
-      "line": 4055,
+      "line": 4047,
       "name": "currentActivePageKey",
       "source": "ares-main-09.js"
     },
@@ -17209,7 +17209,7 @@
     },
     {
       "declaration": "function",
-      "line": 4537,
+      "line": 4529,
       "name": "currentRecommendationRunId",
       "source": "ares-main-09.js"
     },
@@ -17221,7 +17221,7 @@
     },
     {
       "declaration": "function",
-      "line": 4671,
+      "line": 4663,
       "name": "deletePortfolioHolding",
       "source": "ares-main-09.js"
     },
@@ -17245,7 +17245,7 @@
     },
     {
       "declaration": "function",
-      "line": 4808,
+      "line": 4800,
       "name": "downloadEventCalendarFile",
       "source": "ares-main-09.js"
     },
@@ -17299,7 +17299,7 @@
     },
     {
       "declaration": "function",
-      "line": 4043,
+      "line": 4035,
       "name": "fetchPrice",
       "source": "ares-main-09.js"
     },
@@ -17317,7 +17317,7 @@
     },
     {
       "declaration": "function",
-      "line": 4543,
+      "line": 4535,
       "name": "findRecommendationPosition",
       "source": "ares-main-09.js"
     },
@@ -17329,7 +17329,7 @@
     },
     {
       "declaration": "function",
-      "line": 3853,
+      "line": 3845,
       "name": "fmtCHF",
       "source": "ares-main-09.js"
     },
@@ -17521,7 +17521,7 @@
     },
     {
       "declaration": "const",
-      "line": 3883,
+      "line": 3875,
       "name": "isAdvisoryAsset",
       "source": "ares-main-09.js"
     },
@@ -17593,13 +17593,13 @@
     },
     {
       "declaration": "function",
-      "line": 4050,
+      "line": 4042,
       "name": "loadLivePrices",
       "source": "ares-main-09.js"
     },
     {
       "declaration": "function",
-      "line": 3855,
+      "line": 3847,
       "name": "loadPersona",
       "source": "ares-main-09.js"
     },
@@ -17647,7 +17647,7 @@
     },
     {
       "declaration": "function",
-      "line": 4063,
+      "line": 4055,
       "name": "normalizeReportPages",
       "source": "ares-main-09.js"
     },
@@ -17677,19 +17677,19 @@
     },
     {
       "declaration": "function",
-      "line": 4607,
+      "line": 4599,
       "name": "openPortfolioHoldingModal",
       "source": "ares-main-09.js"
     },
     {
       "declaration": "function",
-      "line": 4508,
+      "line": 4500,
       "name": "openPortfolioPositionHelper",
       "source": "ares-main-09.js"
     },
     {
       "declaration": "function",
-      "line": 4120,
+      "line": 4112,
       "name": "openPrintableReportWindow",
       "source": "ares-main-09.js"
     },
@@ -17719,55 +17719,55 @@
     },
     {
       "declaration": "function",
-      "line": 4531,
+      "line": 4523,
       "name": "portfolioRecommendationPositions",
       "source": "ares-main-09.js"
     },
     {
       "declaration": "function",
-      "line": 4158,
+      "line": 4150,
       "name": "printAdvisoryProtocol",
       "source": "ares-main-09.js"
     },
     {
       "declaration": "function",
-      "line": 4461,
+      "line": 4453,
       "name": "printAnlagestrategie",
       "source": "ares-main-09.js"
     },
     {
       "declaration": "function",
-      "line": 4155,
+      "line": 4147,
       "name": "printContractOrStrategy",
       "source": "ares-main-09.js"
     },
     {
       "declaration": "function",
-      "line": 4444,
+      "line": 4436,
       "name": "printCurrentRubricPdf",
       "source": "ares-main-09.js"
     },
     {
       "declaration": "function",
-      "line": 4078,
+      "line": 4070,
       "name": "printDocumentTypeReport",
       "source": "ares-main-09.js"
     },
     {
       "declaration": "function",
-      "line": 4147,
+      "line": 4139,
       "name": "printPortfolioPlan",
       "source": "ares-main-09.js"
     },
     {
       "declaration": "function",
-      "line": 4141,
+      "line": 4133,
       "name": "printReport",
       "source": "ares-main-09.js"
     },
     {
       "declaration": "function",
-      "line": 4166,
+      "line": 4158,
       "name": "printSummaryPage",
       "source": "ares-main-09.js"
     },
@@ -17857,25 +17857,25 @@
     },
     {
       "declaration": "function",
-      "line": 4059,
+      "line": 4051,
       "name": "reportClientLabel",
       "source": "ares-main-09.js"
     },
     {
       "declaration": "function",
-      "line": 4069,
+      "line": 4061,
       "name": "reportPagesForDocumentType",
       "source": "ares-main-09.js"
     },
     {
       "declaration": "function",
-      "line": 4277,
+      "line": 4269,
       "name": "reportPositionAmountRappen",
       "source": "ares-main-09.js"
     },
     {
       "declaration": "function",
-      "line": 4286,
+      "line": 4278,
       "name": "reportPositionWeightBps",
       "source": "ares-main-09.js"
     },
@@ -17917,7 +17917,7 @@
     },
     {
       "declaration": "function",
-      "line": 4820,
+      "line": 4812,
       "name": "runtimeProtokolliereEreignis",
       "source": "ares-main-09.js"
     },
@@ -17935,7 +17935,7 @@
     },
     {
       "declaration": "function",
-      "line": 4634,
+      "line": 4626,
       "name": "savePortfolioHolding",
       "source": "ares-main-09.js"
     },
@@ -17959,7 +17959,7 @@
     },
     {
       "declaration": "function",
-      "line": 4097,
+      "line": 4089,
       "name": "serializePrintablePage",
       "source": "ares-main-09.js"
     },
@@ -17977,7 +17977,7 @@
     },
     {
       "declaration": "function",
-      "line": 4548,
+      "line": 4540,
       "name": "setPortfolioHoldingError",
       "source": "ares-main-09.js"
     },
@@ -18079,7 +18079,7 @@
     },
     {
       "declaration": "function",
-      "line": 4792,
+      "line": 4784,
       "name": "switchRTab",
       "source": "ares-main-09.js"
     },
@@ -18097,7 +18097,7 @@
     },
     {
       "declaration": "function",
-      "line": 4560,
+      "line": 4552,
       "name": "syncPortfolioHoldingSelection",
       "source": "ares-main-09.js"
     },
@@ -18259,7 +18259,7 @@
     },
     {
       "declaration": "const",
-      "line": 3894,
+      "line": 3886,
       "name": "wealthRowHtml",
       "source": "ares-main-09.js"
     },

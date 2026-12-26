@@ -1589,7 +1589,11 @@ def _build_goals_flowables(gbi: dict, styles: dict, *, currency: str = "CHF") ->
 
     mc = gbi.get("monte_carlo_paths") or {}
     # G7 N4: Pfade in der Waehrung, in der der Server sie liefert (amount_currency), nicht Mandatswaehrung.
-    chart = build_mc_paths_drawing(mc, goals, currency=mc.get("amount_currency"))
+    # H-321 P2-1: mit den Lebensdauer-Zeilen darunter ein flacherer Faecher, damit
+    # die Sektion nicht um eine Seite waechst (Bilder B 25 / A 23 Seiten wie vorher).
+    chart = build_mc_paths_drawing(mc, goals, currency=mc.get("amount_currency"),
+                                   height_mm=FAN_HEIGHT_WITH_LONGEVITY_MM if (mc.get("longevity") or {}).get("lines")
+                                   else FAN_HEIGHT_MM)
     if chart is not None:
         out.append(chart)
         if mc.get("horizon_note"):
@@ -1670,7 +1674,6 @@ def _build_goals_flowables(gbi: dict, styles: dict, *, currency: str = "CHF") ->
         if str(mc.get("comparison_label") or "").strip():  # H-316: Vergleich IST gegen SOLL
             out.append(Paragraph(_escape(str(mc["comparison_label"]).strip()),
                                  _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED)))
-        out.extend(_longevity_flowables(mc.get("longevity"), styles, limits=True))
     else:
         out.append(Paragraph(
             "<i>Keine Ziele erfasst.</i>",
@@ -1679,22 +1682,30 @@ def _build_goals_flowables(gbi: dict, styles: dict, *, currency: str = "CHF") ->
     return out
 
 
-def _longevity_flowables(longevity, styles: dict, *, limits: bool = False) -> list[Any]:
+FAN_HEIGHT_MM = 85
+FAN_HEIGHT_WITH_LONGEVITY_MM = 62
+
+
+def _longevity_flowables(longevity, styles: dict) -> list[Any]:
     """W4-4 (H-314): Planungs- und Vergleichsjahr der Lebensdauer samt Verzehr
     (Saetze vom Server, ``projection_horizon.longevity.lines``) unter dem
-    Faecher; die Grenzen der Annahme (``limit_lines``) als Hinweis am Ende der
-    Sektion. Keine Rechnung hier."""
+    Faecher, direkt darunter die Grenzen der Annahme (``limit_lines``) als
+    Kleingedrucktes. H-321 P2-1: ein Block (KeepTogether), der Grenzen-Absatz
+    steht nie allein auf einer Seite. Keine Rechnung hier."""
     if not isinstance(longevity, dict):
         return []
     style = _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED)
+    block: list[Any] = [
+        Paragraph(_escape(str(line)), style) for line in longevity.get("lines") or [] if str(line).strip()
+    ]
+    limits = [str(line) for line in longevity.get("limit_lines") or [] if str(line).strip()]
     if limits:
-        lines = [str(line) for line in longevity.get("limit_lines") or [] if str(line).strip()]
-        if not lines:
-            return []
-        return [Spacer(1, 2 * mm), Paragraph(
-            "<b>Grenzen der Lebensdauer-Annahme:</b> " + _escape(" ".join(lines)), style,
-        )]
-    return [Paragraph(_escape(str(line)), style) for line in longevity.get("lines") or [] if str(line).strip()]
+        block.append(Paragraph(
+            "<b>Grenzen der Lebensdauer-Annahme:</b> " + _escape(" ".join(limits)),
+            _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED, size=FONT_SIZE_MICRO + 0.5,
+                                leading=FONT_SIZE_MICRO + 3),
+        ))
+    return [KeepTogether(block)] if block else []
 
 
 def _failure_cause_flowables(goals: list[dict], styles: dict, *, currency: str) -> list[Any]:

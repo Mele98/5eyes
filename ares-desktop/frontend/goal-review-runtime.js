@@ -781,7 +781,7 @@ function projectionRunwayInfo(seriesRappen,yearLabels){
       return {label:yearLabel+' / '+idx+' J.',yearLabel:yearLabel,years:idx,isDepleted:true};
     }
   }
-  var lastLabel=labels.length?String(labels[labels.length-1]):'Horizont';
+  var lastLabel=labels.length?projectionEndOfYearText(labels[labels.length-1]):'Horizont';
   return {label:'> '+lastLabel,yearLabel:lastLabel,years:labels.length?labels.length-1:series.length-1,isDepleted:false};
 }
 function currentCashflowCoverageInfo(){
@@ -1338,7 +1338,7 @@ function reviewBandStateMeta(bucket,assetKey){
   var bandSpan=hasBand?(max-min):1000;
   var edgeBuffer=Math.max(100,Math.round(bandSpan*0.2));
   var nearEdge=hasBand?Math.min(Math.abs(current-min),Math.abs(max-current)):9999;
-  if(hasBand&&!pointBand&&nearEdge<=edgeBuffer&&Math.abs(delta)>=50){ // "Band eng" nur bei echter Abweichung vom Ziel (Live-Test H6)
+  if(hasBand&&!pointBand&&nearEdge<=edgeBuffer&&Math.abs(delta)>=50){ // "Band eng" nur bei echter Abweichung (Live-Test H6)
     return {
       label:'Band eng',
       tagClass:'ta',

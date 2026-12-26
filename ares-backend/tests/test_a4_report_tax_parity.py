@@ -462,6 +462,13 @@ def test_without_contract_results_are_bit_identical_to_before():
     cumulative = stripped.pop("target_depletion_cumulative_pct_by_column")
     assert cumulative[-1] == stripped["target_depletion_probability_pct"]
     assert cumulative == sorted(cumulative) and len(cumulative) == len(stripped["year_labels"])
+    # H-321 P1-1/P2-3: Achse als Jahresende und ihre Marken (reine Ableitung der
+    # year_labels, core.depletion_display); hier geprueft, dann wie oben entfernt.
+    from core.depletion_display import fan_axis_tick_indices, fan_axis_year_labels
+
+    axis = stripped.pop("axis_year_labels")
+    assert axis == fan_axis_year_labels(stripped["year_labels"])
+    assert stripped.pop("axis_tick_indices") == fan_axis_tick_indices(axis)
     assert _digest(stripped) == PRE_A4_DIGEST
     # Bezugsgroesse = Zielbetrag/Summe der Zahlungen (vom Bewertungsdatum
     # abhaengig, darum kein fester Wert): SOLL und IST dieselbe, je Ziel > 0.

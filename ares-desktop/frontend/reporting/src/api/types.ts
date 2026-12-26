@@ -568,6 +568,8 @@ export interface MonteCarloPaths {
   time_axis?: string[];
   /** Integrationsbefund 2: Achsenmarken als Jahresende (Spalte 0 = Stichtag). */
   axis_year_labels?: string[];
+  /** H-321 P2-3: Indizes der beschrifteten Marken (Startjahr, 5/10-Jahres-Schritte, Endjahr). */
+  axis_tick_indices?: number[];
   /** U-11 metadata fuer Audit / Reproduktion. */
   n_paths?: number;
   seed?: number | null;
@@ -583,7 +585,7 @@ export interface MonteCarloPaths {
   /** SIM-HORIZON-FROM-RISK-PROFILE-001: bestimmende Groesse des Horizonts. */
   horizon_note?: string;
   /**
-   * H-318c P1-3: «Vermögen im Median aufgebraucht ab JJJJ» (P25/P10); die
+   * H-318c P1-3 / H-321 P2-2: «Vermögen im Median aufgebraucht bis Ende JJJJ» (P25/P10); die
    * Grafik zeigt kein negatives Vermögen. Fehlt, wenn kein Quantil aufgebraucht ist.
    */
   depletion_note?: string | null;
