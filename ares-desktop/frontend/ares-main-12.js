@@ -3523,13 +3523,13 @@ function abRenderRiskMetrics(a, b, diff){
   var ret_a = fmtPct((a.expected_return_bps||0),1) ;
   var ret_b = fmtPct((b.expected_return_bps||0),1) ;
   var dRet = (diff.delta_expected_return_bps||0);
-  var dRetText = fmtPp(dRet, 1);
+  var dRetText = fmtPp(b.expected_return_bps||0, 1, a.expected_return_bps||0);
   var dRetColor = dRet>0 ? 'var(--pos)' : (dRet<0 ? 'var(--neg)' : 'var(--n5)');
 
   var vol_a = fmtPct((a.expected_volatility_bps||0),1) ;
   var vol_b = fmtPct((b.expected_volatility_bps||0),1) ;
   var dVol = (diff.delta_expected_volatility_bps||0);
-  var dVolText = fmtPp(dVol, 1);
+  var dVolText = fmtPp(b.expected_volatility_bps||0, 1, a.expected_volatility_bps||0);
   // Niedrigere Vola = positiv
   var dVolColor = dVol<0 ? 'var(--pos)' : (dVol>0 ? 'var(--neg)' : 'var(--n5)');
 
@@ -3564,7 +3564,7 @@ function abRenderBucketsDiff(buckets){
     var a_pct = fmtPct(b.a_bps||0, 1);
     var b_pct = fmtPct(b.b_bps||0, 1);
     var delta = (b.delta_bps||0);
-    var dText = fmtPp(delta, 1);
+    var dText = fmtPp(b.b_bps||0, 1, b.a_bps||0);
     var dColor = Math.abs(delta) >= 200 ? 'var(--neg)' : 'var(--n6)';
     var color = (DC_BUCKET_COLORS && DC_BUCKET_COLORS[key]) || 'var(--ac-oth)';
     html += '<tr>'
@@ -3611,10 +3611,10 @@ function abRenderStressDiff(scenarios, data){
       + '<td style="padding:4px 6px;border:1px solid var(--b1)"><div style="font-weight:600">' + escapeHtml(s.label||'') + '</div><div style="font-size:12px;color:var(--n5)">' + escapeHtml(s.period||'') + '</div></td>'
       + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right;color:'+aCumColor+'">' + fmtSignedPct(aCum, 1) + '</td>'
       + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right;color:'+bCumColor+'">' + fmtSignedPct(bCum, 1) + '</td>'
-      + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right;font-weight:600;color:'+dCumColor+'">' + fmtPp(dCum, 1) + '</td>'
+      + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right;font-weight:600;color:'+dCumColor+'">' + fmtPp(bCum, 1, aCum) + '</td>'
       + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right;color:var(--neg)">' + fmtPct(-Math.abs(aDD), 1) + '</td>'
       + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right;color:var(--neg)">' + fmtPct(-Math.abs(bDD), 1) + '</td>'
-      + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right;font-weight:600;color:'+dDDColor+'">' + fmtPp(dDD, 1) + '</td>'
+      + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right;font-weight:600;color:'+dDDColor+'">' + fmtPp(bDD, 1, aDD) + '</td>'
       + '</tr>';
   });
   html += '</tbody></table><div style="font-size:12px;color:var(--n5);margin-top:4px">' + abStressNote(data) + '</div>';
@@ -8836,7 +8836,6 @@ function fmtSignedPct(bps,d){
   if(bps===null||bps===undefined||bps==='')return '—';
   return AresRounding.formatPercentBps(bps,(d==null)?1:d,{typography:'screen',signed:true});
 }
-function fmtPp(b,d){return b==null||b===''?'—':AresRounding.formatPpBps(b,d==null?1:d,{typography:'screen'});}
 function fmtProbPct(pct){
   if(pct===null||pct===undefined||pct==='')return '—';
   return AresRounding.formatProbabilityPct(pct,{typography:'screen'});

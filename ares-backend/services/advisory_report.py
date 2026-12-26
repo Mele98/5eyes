@@ -33,6 +33,7 @@ from core.goal_metric_contract import (
 )
 
 from core.holdings_rule import ist_partially_derived
+from core.presentation_rounding import format_bps_as_pct, format_pp_difference_bps
 
 import json
 from datetime import datetime, timezone
@@ -2835,7 +2836,7 @@ def _default_erklaerung_waehrungen(items: list[dict[str, Any]]) -> str:
             "keine Produkt-Währungs-Exposures gepflegt sind."
         )
     return (
-        f"Der CHF-Anteil beträgt {chf['ist_bps']/100:.1f}%. "
+        f"Der CHF-Anteil beträgt {format_bps_as_pct(chf['ist_bps'])}. "  # H-326: wie die Zeile (half-up)
         "Fremdwährungs-Exposure wirkt auf Volatilität und Kaufkraft. "
         "Eine Absicherung kann je nach Anlagehorizont und "
         "Liquiditätsbedarf sinnvoll sein."
@@ -2850,7 +2851,7 @@ def _sector_basis_note(anteil_aktien_bps: int) -> str:
         )
     return (
         "Sektor-Verteilung basiert auf "
-        f"{anteil_aktien_bps / 100:.1f}% Aktien-Allokation."
+        f"{format_bps_as_pct(anteil_aktien_bps)} Aktien-Allokation."
     )
 
 
@@ -2878,10 +2879,12 @@ def _default_analyse_branchen(items: list[dict[str, Any]]) -> str:
         )
     direction = "Übergewicht" if top["drift_bps"] > 0 else "Untergewicht"
     label = top["label"]
-    drift_pp = abs(top["drift_bps"]) / 100
+    # H-326 A4: die Zahl ist die Abweichung der angezeigten Quoten (wie die Zeile).
+    drift_pp = format_pp_difference_bps(top.get("ist_bps") or 0, top.get("soll_bps") or 0)
+    drift_pp = drift_pp.lstrip("+-").removesuffix(" Pp")
     return (
         f"Grösste Abweichung im Sektor {label}: "
-        f"{direction} von {drift_pp:.1f} Prozentpunkten "
+        f"{direction} von {drift_pp} Prozentpunkten "
         "gegenüber der Zielstruktur. Sektor-Balance prüfen."
     )
 

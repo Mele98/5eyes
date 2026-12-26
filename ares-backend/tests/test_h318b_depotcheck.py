@@ -888,6 +888,12 @@ def test_advisory_sections_8_to_10_show_the_difference_of_the_displayed_quotes(s
             assert Decimal(drift) == Decimal(ist) - Decimal(soll), (marker, ist, soll, drift)
         rows += len(found)
     assert rows >= 15, rows
+    # dieselbe Zahl im Analysetext (Auswahl und Schwelle bleiben ungerundet)
+    from services.advisory_report import _default_analyse_branchen
+
+    text = _default_analyse_branchen([{"label": "Informationstechnologie", "ist_bps": 1924, "soll_bps": 1325,
+                                       "drift_bps": 599}])
+    assert "Übergewicht von 5.9 Prozentpunkten" in text, text
 
 
 def test_drift_table_reads_the_depot_basis_and_shows_the_displayed_difference():
@@ -908,33 +914,34 @@ def test_drift_table_reads_the_depot_basis_and_shows_the_displayed_difference():
 
 
 def test_quote_differences_use_one_pp_unit_in_pdf_and_app():
-    """H-326 A2 (N1): A/B-Deltas (Rendite, Volatilitaet, TER, Anlageklassen,
+    """H-326 A2 (N1) + A4: A/B-Deltas (Rendite, Volatilitaet, TER, Anlageklassen,
     Stress-Differenz, Drawdown) sind Differenzen zweier Quoten -> Pp aus EINER
-    Quelle (presentation_rounding: Python/Classic/React). PDF und App zeigen fuer
-    dieselben Daten denselben Text (Typografie normalisiert)."""
+    Quelle (presentation_rounding: Python/Classic/React), gebildet aus den
+    angezeigten Werten (4.2 % -> 4.0 % = -0.2 Pp, roh waere -0.3 Pp). PDF und App
+    zeigen fuer dieselben Daten denselben Text (Typografie normalisiert)."""
     import json
 
     from pypdf import PdfReader
 
-    from core.presentation_rounding import format_pp_bps
+    from core.presentation_rounding import format_pp_difference_bps as pp
     from services.pdf.documents.advisory_report import render_advisory_report_pdf_from_payload
     from tests.livetest_monolith_js import extract_function, run_js
     from tests.test_advisory_report_pdf import _make_payload_with_ab_backtest
 
     payload = _make_payload_with_ab_backtest()
     ab = payload["ab_backtest"]
+    a, b = ab["policy_a"], ab["policy_b"]
     text = re.sub(r"\s+", " ", " ".join(p.extract_text() or "" for p in
                                        PdfReader(BytesIO(render_advisory_report_pdf_from_payload(payload))).pages))
+    metrics_pdf = text.split("Delta B-A", 1)[1].split("Anlageklasse", 1)[0]
     stress_pdf = text.split("Stress-Szenarien: Differenz", 1)[1]
-    for sc in ab["stress_diff"]:
-        assert format_pp_bps(sc["delta_cumulative_return_bps"]) in stress_pdf  # «+2.0 Pp»
-    assert not re.search(r"\+2\.0 %", stress_pdf), stress_pdf[:400]
+    assert "Erwartete Rendite 4.2 % 4.0 % -0.2 Pp" in metrics_pdf, metrics_pdf
     frontend = Path(__file__).resolve().parents[2] / "ares-desktop" / "frontend"
     prelude = (frontend / "goal-analysis-integrity.js").read_text(encoding="utf-8")
     helpers = {"backtest-view.js": ("abStressNote", "abSharpeText", "abSharpeReason")}
-    prelude += "\nfunction aaSharpeLabel(){return 'Sharpe';}\n" + "\n".join(extract_function((frontend / name).read_text(encoding="utf-8"), fn)
-                                for name, fns in helpers.items() for fn in fns)
-    html = run_js(["fmtPp", "fmtPct", "fmtSignedPct", "fmtNumber", "escapeHtml", "abMetricBox",
+    prelude += "\nfunction aaSharpeLabel(){return 'Sharpe';}\n" + "\n".join(
+        extract_function((frontend / name).read_text(encoding="utf-8"), fn) for name, fns in helpers.items() for fn in fns)
+    html = run_js(["fmtPct", "fmtSignedPct", "fmtNumber", "escapeHtml", "abMetricBox",
                    "abRenderRiskMetrics", "abRenderBucketsDiff", "abRenderStressDiff"],
                   "var AB=" + json.dumps(ab) + ", BD={}; globalThis.AB_BUCKET_LABELS={};"
                   "globalThis.DC_BUCKET_COLORS={}; globalThis.AB_BUCKET_KEYS=AB.buckets_diff.map(function(r){"
@@ -946,23 +953,26 @@ def test_quote_differences_use_one_pp_unit_in_pdf_and_app():
                   "return ['ab-risk-metrics','ab-buckets-diff','ab-stress-diff'].map(function(i){"
                   "return document.getElementById(i).innerHTML;});",
                   prelude=prelude, optional=("fmtSharpe",))
-    app = [h.replace("\u00a0", " ").replace("\u2212", "-") for h in html]
-    risk, buckets, stress = app
-    diff = ab["risk_metrics_diff"]
-    for key in ("delta_expected_return_bps", "delta_expected_volatility_bps"):
-        assert format_pp_bps(diff[key]) in risk and format_pp_bps(diff[key]) in text, key
+    risk, buckets, stress = [h.replace("\u00a0", " ").replace("\u2212", "-") for h in html]
+    for key in ("expected_return_bps", "expected_volatility_bps"):
+        shown = pp(b[key], a[key])
+        assert shown in risk and shown in metrics_pdf, (key, shown)
+    assert "-0.2 Pp" in risk and "-0.3 Pp" not in risk  # Zeile geht auf: 4.2 % -> 4.0 %
+    assert pp(b["expected_ter_bps"], a["expected_ter_bps"], 2) in risk  # App-TER mit 2 Stellen: -0.04 Pp
     for row in ab["buckets_diff"]:
-        if row["delta_bps"]:
-            assert format_pp_bps(row["delta_bps"]) in buckets and format_pp_bps(row["delta_bps"]) in text, row
+        shown = pp(row["b_bps"], row["a_bps"])
+        assert shown in buckets and shown in text, row
     for sc in ab["stress_diff"]:
-        assert format_pp_bps(sc["delta_cumulative_return_bps"]) in stress
-        assert format_pp_bps(sc["delta_max_drawdown_bps"]) in stress
+        shown = pp(sc["b_cumulative_return_bps"], sc["a_cumulative_return_bps"])
+        assert shown in stress and shown in stress_pdf, sc  # «+2.0 Pp»
+        assert pp(sc["b_max_drawdown_bps"], sc["a_max_drawdown_bps"]) in stress
+    assert not re.search(r"\+2\.0 %", stress_pdf.split("Max. Verlust", 1)[1][:200]), stress_pdf[:300]
     # jede Delta-Zelle in Pp (Quoten selbst bleiben %): Stress 2 x (Cumul, DD), 5 Klassen, Rendite/Vola/TER
     assert (stress.count(" Pp<"), buckets.count(" Pp<"), risk.count(" Pp<")) == (4, 5, 3)
     assert "pp<" not in stress
     js = Path(frontend / "ares-main-12.js").read_text(encoding="utf-8")
     assert "tipDeltaFormat: function(diff){ return fmtPp(diff, 1); }" in js
-    assert "AresRounding.formatPpBps(" in js and "fmtPp(d,2),d];" in prelude
+    assert "AresRounding.formatPpDifferenceBps(" in prelude and "fmtPp(b.expected_ter_bps,2,a.expected_ter_bps),d];" in prelude
 
 
 def test_app_depot_check_table_uses_the_depot_basis(session_factory):
