@@ -80,12 +80,12 @@ def test_pdf_fan_prints_exactly_the_server_ticks():
     paths = {"time_axis": time_axis, "axis_year_labels": axis, "axis_tick_indices": fan_axis_tick_indices(axis),
              **{k: series for k in ("p5", "p10", "p25", "p50", "p75", "p90")}}
     texts = [item.text for item in build_mc_paths_drawing(paths, []).contents if isinstance(item, String)]
-    years = [t for t in texts if re.fullmatch(r"20\d\d", t)]
-    assert years == ["2026", "2030", "2040", "2050", "2060", "2070", "2074"]
+    years = [t for t in texts if re.fullmatch(r"20\d\d|heute", t)]
+    assert years == ["heute", "2030", "2040", "2050", "2060", "2070", "2074"]  # H-325 N4: Stichtag «heute»
     # Ohne Server-Feld dieselbe Regel.
     del paths["axis_tick_indices"]
     texts = [item.text for item in build_mc_paths_drawing(paths, []).contents if isinstance(item, String)]
-    assert [t for t in texts if re.fullmatch(r"20\d\d", t)] == years
+    assert [t for t in texts if re.fullmatch(r"20\d\d|heute", t)] == years
 
 
 def test_report_fan_carries_axis_ticks():
@@ -160,11 +160,13 @@ def test_lines_state_the_share_never_etwa(clock):
     from services.mortality.horizon import longevity_planning_summary
 
     single = longevity_lines(longevity_planning_summary(_mandate(8000), client=None, reference_year=2026))
+    # H-325 N6: S(t) = Anteil, der den Geburtstag im Planungsjahr erlebt.
     assert single[0] == ("Planungshorizont: bis Ende 2055 (80-%-Wert). 16 von 100 Personen Ihres Alters und "
-                         "Geschlechts leben nach der verwendeten Sterbetafel länger.")
+                         "Geschlechts erleben nach der verwendeten Sterbetafel ihren Geburtstag im Jahr 2055.")
     couple = longevity_lines(longevity_planning_summary(_mandate(5000), client=COUPLE, reference_year=2026))
     assert couple[0] == ("Planungshorizont: bis Ende 2055 (Median). Bei 46 von 100 Paaren Ihres Alters und "
-                         "Geschlechts lebt nach der verwendeten Sterbetafel mindestens eine Person länger.")
+                         "Geschlechts erlebt nach der verwendeten Sterbetafel mindestens eine Person ihren "
+                         "Geburtstag im Jahr 2055.")
     assert not any("etwa" in line for line in single + couple)
     # Altbestand ohne Anteil: kein Satz statt einer Naeherung.
     assert longevity_lines({"planning_year": 2055, "planning_basis": "firm", "planning_quantile_bps": 5000}) == [
@@ -179,12 +181,15 @@ def test_missing_comparison_year_says_why(clock):
 
     s = longevity_planning_summary(_mandate(5000), client=COUPLE, reference_year=2026)
     assert (s["planning_year"], s["comparison_year"]) == (2055, 2059)
-    s["depletion"] = {"horizon_end_year": 2055, "items": [{"year": 2055, "pct": 7}, {"year": 2059, "pct": None}]}
+    s["depletion"] = {"horizon_end_year": 2055, "items": [{"year": 2055, "pct": 7},
+                                                          {"year": 2059, "pct": None, "lower_bound_pct": 7}]}
     lines = longevity_lines(s)
+    # H-325 N5: Gegenstand, Untergrenze, Weg zum Wert.
     assert lines[2:] == [
         "Wahrscheinlichkeit, dass das Vermögen der Anlagestrategie aufgebraucht ist, bis Ende 2055: 7 %.",
-        "Wahrscheinlichkeit bis Ende 2059 nicht berechnet: Die Simulation reicht bis zum Planungshorizont "
-        "(Median, Ende 2055).",
+        "Wahrscheinlichkeit, dass das Vermögen der Anlagestrategie bis Ende 2059 aufgebraucht ist: "
+        "mindestens 7 % (die Simulation reicht bis Ende 2055; mit dem Planungsstandard 80-%-Wert wird der "
+        "Wert berechnet).",
     ]
     assert not any("nicht simuliert" in line for line in lines)
 
@@ -224,17 +229,19 @@ def test_single_median_counts_the_boundary_as_reached(monkeypatch):
 # ---------------------------------------------- P2-8 Herkunft ohne Firma ------
 
 def test_mandate_without_firm_shows_the_default_origin(clock):
-    from core.customer_terms import LONGEVITY_DEFAULT_SOURCE_TEXT, longevity_lines
+    from core.customer_terms import LONGEVITY_DEFAULT_SOURCE_TEXT, longevity_advisor_lines, longevity_lines
     from services.mortality.horizon import LONGEVITY_QUANTILE_DEFAULT_NO_FIRM, longevity_planning_summary
 
     s = longevity_planning_summary(_mandate(tenant=False), client=COUPLE, reference_year=2026)
     assert s["firm_quantile_source"] == "default" and s["firm_quantile_bps"] == 5000
     assert LONGEVITY_QUANTILE_DEFAULT_NO_FIRM in s["reason_codes"]
     assert "Standard (keine Firmeneinstellung)" in LONGEVITY_DEFAULT_SOURCE_TEXT
-    assert longevity_lines(s)[0].endswith(LONGEVITY_DEFAULT_SOURCE_TEXT)
+    # H-325 N7: Beratersicht (App) und Daten des Laufs, nie das Kundendokument.
+    assert longevity_advisor_lines(s) == [LONGEVITY_DEFAULT_SOURCE_TEXT]
+    assert not any("Firmeneinstellung" in line for line in longevity_lines(s))
     firm = longevity_planning_summary(_mandate(5000), client=COUPLE, reference_year=2026)
     assert firm["firm_quantile_source"] == "firm" and firm["reason_codes"] == []
-    assert not any("Firmeneinstellung" in line for line in longevity_lines(firm))
+    assert not any("Firmeneinstellung" in line for line in longevity_lines(firm) + longevity_advisor_lines(firm))
 
 
 def test_default_origin_code_is_registered():
@@ -271,24 +278,21 @@ def _fan_paths(columns: int = 30) -> dict:
             **{k: p50 for k in ("p5", "p10", "p25", "p50", "p75", "p90")}}
 
 
-def test_fan_is_flatter_only_with_longevity_lines():
-    """P2-1: mit den Lebensdauer-Zeilen ein flacherer Faecher (keine Zusatzseite,
-    Bilder B 25 / A 23 Seiten wie vor W4-4); ohne Zeilen unveraendert."""
+def test_fan_keeps_its_height_with_longevity_lines():
+    """H-325 N1 (ersetzt H-321 P2-1 «flacher»): der Faecher bleibt 85 mm hoch,
+    auch mit den Lebensdauer-Zeilen (gemessen: B 25 / A 23 Seiten wie vor W4-4)."""
     from reportlab.graphics.shapes import Drawing
     from reportlab.lib.units import mm
 
-    from services.pdf.documents.advisory_report import (
-        FAN_HEIGHT_MM, FAN_HEIGHT_WITH_LONGEVITY_MM, _build_goals_flowables, make_advisory_styles,
-    )
+    from services.pdf.documents import advisory_report as ar
 
     def height(mc):
-        out = _build_goals_flowables({"goals": [], "monte_carlo_paths": mc}, make_advisory_styles())
+        out = ar._build_goals_flowables({"goals": [], "monte_carlo_paths": mc}, ar.make_advisory_styles())
         return next(f for f in out if isinstance(f, Drawing)).height
 
-    # Gemessen an den Bildern (feste UUIDs): 68 mm reichte fuer A nicht (24 Seiten), 62 mm schon.
-    assert (FAN_HEIGHT_MM, FAN_HEIGHT_WITH_LONGEVITY_MM) == (85, 62)
+    assert ar.FAN_HEIGHT_MM == 85 and not hasattr(ar, "FAN_HEIGHT_WITH_LONGEVITY_MM")
     assert height(_fan_paths()) == pytest.approx(85 * mm)
-    assert height({**_fan_paths(), "longevity": {"lines": ["x"]}}) == pytest.approx(62 * mm)
+    assert height({**_fan_paths(), "longevity": {"lines": ["x"]}}) == pytest.approx(85 * mm)
 
 
 def test_depletion_marker_text_never_sits_on_a_goal_label():
@@ -342,7 +346,8 @@ def _node(script: str, names: tuple[str, ...], prelude: str = "") -> object:
             depth += {"{": 1, "}": -1}.get(bundle[i], 0)
             i += 1
         parts.append(bundle[start:i])
-    consts = re.search(r"\nvar FAN_AXIS_MAX_TICKS=[^\n]*", bundle).group(0)
+    consts = (re.search(r"\nvar FAN_AXIS_MAX_TICKS=[^\n]*", bundle).group(0)
+              + re.search(r"\nvar FAN_AXIS_TODAY_LABEL=[^\n]*", bundle).group(0))
     program = (prelude + consts + "\n" + "\n".join(parts)
                + "\nconsole.log(JSON.stringify((function(){" + script + "})()));")
     with tempfile.TemporaryDirectory() as tmp:
@@ -354,7 +359,7 @@ def _node(script: str, names: tuple[str, ...], prelude: str = "") -> object:
 
 
 AXIS_FUNCS = ("_axisYearOf", "projectionAxisYearLabels", "projectionAxisTickIndices", "_serverAxisSource",
-              "projectionChartAxis", "applyProjectionYearAxis")
+              "projectionChartAxis", "projectionAxisTickText", "applyProjectionYearAxis")
 
 
 def test_app_axis_rule_equals_python():
@@ -390,10 +395,11 @@ def _chart_script(ages: str) -> str:
 def test_app_axis_ends_with_the_horizon_sentence_year():
     """Fixture B: year_labels 2026-2075, Satz «bis Ende 2074» -> letzte Marke 2074."""
     out = _node(_chart_script("false"), AXIS_FUNCS, _chart_prelude("null"))
-    assert out == {"shown": ["2026", "2030", "2040", "2050", "2060", "2070", "2074"], "auto": False, "limit": None,
-                   "title": "Ende 2074", "title0": "2026"}
+    # H-325 N4: die erste Marke ist der Stichtag, «heute».
+    assert out == {"shown": ["heute", "2030", "2040", "2050", "2060", "2070", "2074"], "auto": False, "limit": None,
+                   "title": "Ende 2074", "title0": "heute (2026)"}
     ages = _node(_chart_script("true"), AXIS_FUNCS, _chart_prelude("null"))
-    assert ages["shown"][-1] == ["2074", "113 J."] and ages["shown"][0] == ["2026", "65 J."]
+    assert ages["shown"][-1] == ["2074", "113 J."] and ages["shown"][0] == ["heute", "65 J."]
 
 
 def test_app_axis_reads_the_server_field_when_it_matches():
@@ -403,7 +409,7 @@ def test_app_axis_reads_the_server_field_when_it_matches():
     server = {"allocation": {"monte_carlo": {"year_labels": years, "axis_year_labels": [f"S{y}" for y in years],
                                              "axis_tick_indices": [0, 49]}}}
     out = _node(_chart_script("false"), AXIS_FUNCS, _chart_prelude(json.dumps(server)))
-    assert out["shown"] == ["S2026", "S2075"] and out["title"] == "Ende S2075"
+    assert out["shown"] == ["heute", "S2075"] and out["title"] == "Ende S2075"
     other = {"allocation": {"monte_carlo": {"year_labels": [y + 1 for y in years],
                                             "axis_year_labels": [f"S{y}" for y in years], "axis_tick_indices": [0]}}}
     assert _node(_chart_script("false"), AXIS_FUNCS, _chart_prelude(json.dumps(other)))["shown"][-1] == "2074"
@@ -411,9 +417,11 @@ def test_app_axis_reads_the_server_field_when_it_matches():
 
 def test_app_runway_beyond_horizon_names_the_year_end():
     out = _node("return [projectionRunwayInfo([100,90,80],['2026','2027','2028']).label,"
-                "projectionRunwayInfo([100,0,0],['2026','2027','2028']).label];",
+                "projectionRunwayInfo([100,0,0],['2026','2027','2028']).label,"
+                "projectionRunwayInfo([100,-1,-2],['2026','2027','2028']).label];",
                 ("projectionEndOfYearText", "projectionRunwayInfo"))
-    assert out == ["> Ende 2027", "2027 / 1 J."]
+    # H-325 N3: strikt < 0 wie Kachel und Faecher; Jahr der Achse «bis Ende JJJJ».
+    assert out == ["> Ende 2027", "> Ende 2027", "bis Ende 2026 / 1 J."]
 
 
 def test_frontend_axes_never_print_year_labels():

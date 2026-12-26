@@ -593,8 +593,9 @@ export interface MonteCarloPaths {
    * W4-4 (H-314): Planungs- und Vergleichsjahr der Lebensdauer samt
    * Verzehrwahrscheinlichkeit an beiden Jahren (Saetze vom Server, gleich in
    * App und PDF; keine Rechnung im Reporting). Grenzen getrennt.
+   * ``advisor_lines`` (H-325 N7) nur fuer die Beratersicht der App, im Reporting nie gezeigt.
    */
-  longevity?: { lines?: string[]; limit_lines?: string[] } | null;
+  longevity?: { lines?: string[]; limit_lines?: string[]; advisor_lines?: string[] } | null;
   /**
    * A-9 (H-283): Steuerbasis der Pfadsimulation (reporting.tax_disclosure der
    * Modellbasis). Nur gesetzt, wenn Faecher und Zielerreichung nach der

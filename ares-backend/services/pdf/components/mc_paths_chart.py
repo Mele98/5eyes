@@ -26,7 +26,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from reportlab.graphics.shapes import Circle, Drawing, Line, Polygon, PolyLine, String
+from reportlab.graphics.shapes import Circle, Drawing, Line, Polygon, PolyLine, Rect, String
 from reportlab.lib import colors
 from reportlab.lib.units import mm
 from reportlab.pdfbase.pdfmetrics import stringWidth
@@ -41,7 +41,7 @@ from services.pdf.components.advisory_palette import (
     FONT_SANS_BOLD,
 )
 from core.depletion_display import fan_depletion_note, fan_depletion_points  # noqa: F401 (H-318c, Re-Export)
-from core.depletion_display import fan_axis_tick_indices, fan_axis_year_labels  # H-321 P2-3
+from core.depletion_display import depletion_by_end_text, fan_axis_tick_indices, fan_axis_tick_text, fan_axis_year_labels  # H-321 P2-3, H-325
 from core.goal_metric_contract import goal_status_fields
 from services.pdf.components.goal_classification import classify_goals
 from services.pdf.components.swiss_numbers import format_chf_rappen
@@ -172,8 +172,12 @@ def build_mc_paths_drawing(
         strokeWidth=1.8,
     ))
 
+    # H-325 N1: zuerst alle Ziellinien und Punkte, danach die Beschriftungen
+    # (weisser Hintergrund, ausweichend), damit keine Linie ueber einem Text liegt.
     any_above_scale = False
-    label_boxes: list[tuple[float, float, float]] = []  # (x0, x1, y) der Ziel-Beschriftungen
+    pending_labels: list[dict[str, Any]] = []
+    goal_line_xs: list[float] = []
+    dot_boxes: list[tuple[float, float, float, float]] = []
     for classification in classifications:
         t_index = classification.get("t_index")
         if t_index is None:
@@ -195,6 +199,7 @@ def build_mc_paths_drawing(
             strokeWidth=0.8,
             strokeDashArray=[3, 3],
         ))
+        goal_line_xs.append(x)
         if above_scale:
             # Edge marker: target above the scale -> upward triangle + exact
             # value instead of a dot that seems to sit on the band.
@@ -203,8 +208,10 @@ def build_mc_paths_drawing(
                 fillColor=marker_color,
                 strokeColor=None,
             ))
+            dot_boxes.append((x - 3.6, y_target - 5, x + 3.6, y_target + 1))
         else:
             drawing.add(Circle(x, y_target, 3.6, fillColor=marker_color, strokeColor=None))
+            dot_boxes.append((x - 3.6, y_target - 3.6, x + 3.6, y_target + 3.6))
 
         label = str(goal.get("label") or goal.get("goal_id") or "").strip()
         if above_scale:
@@ -215,63 +222,44 @@ def build_mc_paths_drawing(
         else:
             label = _shorten(label, 30)
         if label:
-            text_anchor = "start"
-            label_x = x + 2.5 * mm
-            limit = 60 * mm if above_scale else 18 * mm
-            if label_x > width - pad_right - limit:
-                label_x = x - 2.5 * mm
-                text_anchor = "end"
-            if above_scale:
-                label_y = y_target - 4.5 * mm
-            else:
-                label_y = min(max(y_target + 2.5 * mm, plot_bottom + 4), plot_top - 4)
-            drawing.add(String(
-                label_x,
-                label_y,
-                label,
-                textAnchor=text_anchor,
-                fontName=FONT_SANS_BOLD,
-                fontSize=7,
-                fillColor=COLOR_INK,
-            ))
-            label_w = stringWidth(label, FONT_SANS_BOLD, 7)
-            x0 = label_x if text_anchor == "start" else label_x - label_w
-            label_boxes.append((x0, x0 + label_w, label_y))
+            pending_labels.append({"x": x, "y": y_target, "text": label, "above_scale": above_scale})
 
     median_depleted = next((d for d in depletion if d["key"] == "p50"), None)
-    if median_depleted is not None:
+    depletion_x = x_for(int(median_depleted["index"])) if median_depleted is not None else None
+    if depletion_x is not None:
         # H-318c P1-3: Zeitpunkt «aufgebraucht» des Medians auf der Nulllinie.
-        x = x_for(int(median_depleted["index"]))
         drawing.add(Polygon(
-            [x, plot_bottom + 4.5, x - 3.2, plot_bottom - 0.5, x + 3.2, plot_bottom - 0.5],
+            [depletion_x, plot_bottom + 4.5, depletion_x - 3.2, plot_bottom - 0.5,
+             depletion_x + 3.2, plot_bottom - 0.5],
             fillColor=COLOR_P50, strokeColor=None,
         ))
-        # H-321 P2-2: dasselbe Jahr wie die Achsenmarke (Stand Ende Jahr).
-        text = f"Median aufgebraucht bis Ende {median_depleted['year']}"
-        text_w = stringWidth(text, FONT_SANS_BOLD, 7)
-        text_y = plot_bottom + 2.2 * mm
+        dot_boxes.append((depletion_x - 3.2, plot_bottom - 0.5, depletion_x + 3.2, plot_bottom + 4.5))
 
-        def _collides(x0: float, y: float) -> bool:
-            # H-321: nie ueber eine Ziel-Beschriftung (gleiche Zeile, ueberlappende Breite).
-            return any(abs(y - by) < 3 * mm and x0 < bx1 + 1 * mm and bx0 - 1 * mm < x0 + text_w
-                       for bx0, bx1, by in label_boxes)
+    series_lines = [(_polyline(p50, x_for, y_for), LABEL_COST_MEDIAN)] + [
+        (_polyline(edge, x_for, y_for), LABEL_COST_BAND_EDGE)
+        for edge in (fan["outer_lo"], fan["outer_hi"], fan["inner_lo"], fan["inner_hi"]) if edge is not None
+    ]
+    placer = _LabelPlacer(
+        bounds=(pad_left, plot_bottom, width - pad_right, plot_top),
+        series=series_lines, goal_line_xs=goal_line_xs, marker_boxes=dot_boxes,
+    )
+    for item in pending_labels:
+        x, y_target = item["x"], item["y"]
+        offsets = LABEL_OFFSETS_ABOVE_SCALE if item["above_scale"] else LABEL_OFFSETS
+        candidates = [
+            (anchor, x + side * 2.5 * mm, y_target + dy, _displacement_cost(dy - offsets[0], side))
+            for dy in offsets for anchor, side in (("start", 1), ("end", -1))
+        ]
+        placer.place(drawing, item["text"], candidates, COLOR_INK, own_x=x)
 
-        candidates = [("start", x + 3 * mm), ("end", x - 3 * mm)]
-        fitting = [(a, lx) for a, lx in candidates
-                   if pad_left <= (lx if a == "start" else lx - text_w) and (lx + text_w if a == "start" else lx) <= width - pad_right]
-        anchor, label_x = (fitting or candidates)[0]
-        free = [(a, lx) for a, lx in fitting if not _collides(lx if a == "start" else lx - text_w, text_y)]
-        if free:
-            anchor, label_x = free[0]
-        else:  # beide Seiten belegt: ueber die Ziel-Beschriftung anheben
-            for _ in range(3):
-                if not _collides(label_x if anchor == "start" else label_x - text_w, text_y):
-                    break
-                text_y += 3.5 * mm
-        drawing.add(String(
-            label_x, text_y, text, textAnchor=anchor,
-            fontName=FONT_SANS_BOLD, fontSize=7, fillColor=COLOR_P50,
-        ))
+    if median_depleted is not None:
+        # H-321 P2-2 / H-325 N3: dasselbe Jahr wie die Achsenmarke (Stand Ende Jahr).
+        text = f"Median {depletion_by_end_text(median_depleted['year'])}"
+        candidates = [
+            (anchor, depletion_x + side * 3 * mm, plot_bottom + 2.2 * mm + lift, _displacement_cost(lift, side))
+            for lift in DEPLETION_LIFTS for anchor, side in (("start", 1), ("end", -1))
+        ]
+        placer.place(drawing, text, candidates, COLOR_P50, own_x=depletion_x)
 
     # Integrationsbefund 2 (#1169): Marken als Jahresende (Server-Feld
     # axis_year_labels), damit die Achse beim Jahr des Horizont-Satzes endet.
@@ -286,7 +274,7 @@ def build_mc_paths_drawing(
         drawing.add(String(
             x_for(i),
             plot_bottom - 5 * mm,
-            str(axis_labels[i]),
+            fan_axis_tick_text(axis_labels, i),  # H-325 N4: Spalte 0 = «heute»
             textAnchor="middle",
             fontName=FONT_SANS_TABULAR,
             fontSize=7,
@@ -306,6 +294,126 @@ def build_mc_paths_drawing(
 
     _draw_legend(drawing, pad_left, height - 5 * mm, fan, any_above_scale)
     return drawing
+
+
+# H-325 N1: Platzierung der Beschriftungen im Faecher. Jede Beschriftung hat
+# einen weissen Hintergrund und waehlt unter festen Kandidaten (rechts/links,
+# darueber/darunter) den mit den geringsten Kosten: nie auf einer anderen
+# Beschriftung (Mindestabstand), moeglichst nicht auf Punkten und Marken, nicht
+# auf der Medianlinie, den Ziellinien und den Bandraendern. Feste Reihenfolge,
+# keine Zufallselemente: dasselbe Bild bei denselben Daten.
+LABEL_FONT_SIZE = 7
+LABEL_ASCENT = 5.3  # pt ueber der Grundlinie (Inter Bold 7 pt)
+LABEL_DESCENT = 1.7  # pt unter der Grundlinie
+LABEL_HALO_PAD = 1.0  # pt weisser Rand um den Text
+LABEL_HALO_OPACITY = 0.85
+TEXT_MIN_GAP_X = 3 * mm  # Mindestabstand zwischen zwei Texten (waagrecht)
+TEXT_MIN_GAP_Y = 1 * mm  # ... und senkrecht
+LABEL_COST_TEXT = 1000.0
+LABEL_COST_MARKER = 60.0
+LABEL_COST_MEDIAN = 8.0
+LABEL_COST_GOAL_LINE = 6.0
+LABEL_COST_BAND_EDGE = 1.5
+LABEL_COST_OUTSIDE = 500.0
+LABEL_COST_PER_MM = 0.35  # Abstand zur bevorzugten Lage (nah am eigenen Punkt bleiben)
+LABEL_COST_SIDE = 0.8  # Beschriftung links statt rechts vom Punkt
+LABEL_OFFSETS = tuple(v * mm for v in (2.5, -4.6, 5.6, -7.6, 8.7, -10.6, 11.8, 14.9))
+LABEL_OFFSETS_ABOVE_SCALE = tuple(v * mm for v in (-4.5, -7.8, -11.1, -14.4))
+DEPLETION_LIFTS = tuple(v * mm for v in (0.0, 3.6, 7.2, 10.8, 14.4))
+
+
+def _displacement_cost(dy: float, side: int) -> float:
+    return LABEL_COST_PER_MM * abs(dy) / mm + (LABEL_COST_SIDE if side < 0 else 0.0)
+
+
+def label_box(x: float, y: float, text: str, anchor: str) -> tuple[float, float, float, float]:
+    """Rechteck (x0, y0, x1, y1) einer 7-pt-Beschriftung samt weissem Rand."""
+    w = stringWidth(text, FONT_SANS_BOLD, LABEL_FONT_SIZE)
+    x0 = x if anchor == "start" else x - w
+    return (x0 - LABEL_HALO_PAD, y - LABEL_DESCENT - LABEL_HALO_PAD,
+            x0 + w + LABEL_HALO_PAD, y + LABEL_ASCENT + LABEL_HALO_PAD)
+
+
+def boxes_too_close(a, b, gap_x: float = TEXT_MIN_GAP_X, gap_y: float = TEXT_MIN_GAP_Y) -> bool:
+    """Zwei Textrechtecke naeher als der Mindestabstand (oder ueberlappend)."""
+    return a[0] < b[2] + gap_x and b[0] < a[2] + gap_x and a[1] < b[3] + gap_y and b[1] < a[3] + gap_y
+
+
+def boxes_overlap(a, b) -> bool:
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+def segment_hits_box(x1: float, y1: float, x2: float, y2: float, box) -> bool:
+    """Strecke schneidet oder liegt im Rechteck (Liang-Barsky)."""
+    bx0, by0, bx1, by1 = box
+    t0, t1, dx, dy = 0.0, 1.0, x2 - x1, y2 - y1
+    for p, q in ((-dx, x1 - bx0), (dx, bx1 - x1), (-dy, y1 - by0), (dy, by1 - y1)):
+        if p == 0:
+            if q < 0:
+                return False
+            continue
+        r = q / p
+        if p < 0:
+            t0 = max(t0, r)
+        else:
+            t1 = min(t1, r)
+        if t0 > t1:
+            return False
+    return True
+
+
+def polyline_hits_box(points: list[tuple[float, float]], box) -> bool:
+    return any(segment_hits_box(*points[i], *points[i + 1], box) for i in range(len(points) - 1))
+
+
+def _polyline(values, x_for, y_for) -> list[tuple[float, float]]:
+    return [(x_for(i), y_for(float(v))) for i, v in enumerate(values)]
+
+
+class _LabelPlacer:
+    """Waehlt je Beschriftung den guenstigsten Kandidaten und zeichnet ihn."""
+
+    def __init__(self, *, bounds, series, goal_line_xs, marker_boxes):
+        self.bounds = bounds
+        self.series = series
+        self.goal_line_xs = goal_line_xs
+        self.marker_boxes = marker_boxes
+        self.placed: list[tuple[float, float, float, float]] = []
+
+    def cost(self, box, own_x: float | None) -> float:
+        x0, y0, x1, y1 = self.bounds
+        cost = 0.0
+        if box[0] < x0 or box[2] > x1 or box[1] < y0 or box[3] > y1:
+            cost += LABEL_COST_OUTSIDE
+        cost += LABEL_COST_TEXT * sum(boxes_too_close(box, other) for other in self.placed)
+        cost += LABEL_COST_MARKER * sum(boxes_overlap(box, marker) for marker in self.marker_boxes)
+        cost += LABEL_COST_GOAL_LINE * sum(
+            box[0] < gx < box[2] for gx in self.goal_line_xs if own_x is None or abs(gx - own_x) > 0.01
+        )
+        cost += sum(weight for points, weight in self.series if polyline_hits_box(points, box))
+        return cost
+
+    def place(self, drawing: Drawing, text: str, candidates, color, *, own_x: float | None = None):
+        best = None
+        for rank, (anchor, lx, ly, penalty) in enumerate(candidates):
+            box = label_box(lx, ly, text, anchor)
+            # Waagrecht in die Zeichenflaeche schieben statt abzuschneiden (am
+            # rechten Rand bleibt die Beschriftung so neben ihrer Marke).
+            shift = max(0.0, self.bounds[0] - box[0]) or min(0.0, self.bounds[2] - box[2])
+            if shift:
+                lx += shift
+                box = (box[0] + shift, box[1], box[2] + shift, box[3])
+                penalty += LABEL_COST_PER_MM * abs(shift) / mm
+            score = (self.cost(box, own_x) + penalty, rank)
+            if best is None or score < best[0]:
+                best = (score, anchor, lx, ly, box)
+        _, anchor, lx, ly, box = best
+        drawing.add(Rect(box[0], box[1], box[2] - box[0], box[3] - box[1], rx=1, ry=1,
+                         fillColor=colors.white, fillOpacity=LABEL_HALO_OPACITY, strokeColor=None))
+        drawing.add(String(lx, ly, text, textAnchor=anchor, fontName=FONT_SANS_BOLD,
+                           fontSize=LABEL_FONT_SIZE, fillColor=color))
+        self.placed.append(box)
+        return box
 
 
 def select_fan_bands(paths: dict[str, Any], n: int) -> dict[str, Any] | None:

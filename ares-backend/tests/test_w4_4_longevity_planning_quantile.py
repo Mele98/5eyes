@@ -207,17 +207,19 @@ def test_customer_lines(clock):
     s["depletion"] = {"horizon_end_year": 2059, "items": [{"year": 2055, "pct": 7}, {"year": 2059, "pct": 12}]}
     assert longevity_lines(s) == [
         "Planungshorizont: bis Ende 2059 (80-%-Wert). Bei 19 von 100 Paaren Ihres Alters und Geschlechts "
-        "lebt nach der verwendeten Sterbetafel mindestens eine Person länger.",
+        "erlebt nach der verwendeten Sterbetafel mindestens eine Person ihren Geburtstag im Jahr 2059.",
         "Zum Vergleich (Median nach Sterbetafel): bis Ende 2055. Bei 46 von 100 Paaren Ihres Alters und "
-        "Geschlechts lebt nach der verwendeten Sterbetafel mindestens eine Person länger.",
+        "Geschlechts erlebt nach der verwendeten Sterbetafel mindestens eine Person ihren Geburtstag im Jahr 2055.",
         "Wahrscheinlichkeit, dass das Vermögen der Anlagestrategie aufgebraucht ist, bis Ende 2055: 7 %; "
         "bis Ende 2059: 12 %.",
     ]
-    s["depletion"]["items"][1]["pct"] = None
+    # H-325 N5: nach dem Ende der Simulation die Untergrenze (Wert am Ende der Simulation).
+    s["depletion"] = {"horizon_end_year": 2057, "items": [{"year": 2055, "pct": 7},
+                                                          {"year": 2059, "pct": None, "lower_bound_pct": 9}]}
     assert longevity_lines(s)[2:4] == [
         "Wahrscheinlichkeit, dass das Vermögen der Anlagestrategie aufgebraucht ist, bis Ende 2055: 7 %.",
-        "Wahrscheinlichkeit bis Ende 2059 nicht berechnet: Die Simulation reicht bis zum Planungshorizont "
-        "(80-%-Wert, Ende 2059).",
+        "Wahrscheinlichkeit, dass das Vermögen der Anlagestrategie bis Ende 2059 aufgebraucht ist: "
+        "mindestens 9 % (die Simulation reicht bis Ende 2057).",
     ]
     limits = " ".join(longevity_limit_lines(s))
     assert "Periodentafel" in limits and "Generationentafel ist nicht hinterlegt" in limits and "unabhängig" in limits
@@ -284,7 +286,9 @@ def test_longevity_depletion_reads_the_run_series_only():
     assert out["items"] == [{"year": 2028, "pct": 3}, {"year": 2030, "pct": 5}]
     assert (out["seed"], out["horizon_end_year"]) == (42, 2030)
     horizon["longevity"]["planning_year"] = 2031
-    assert with_longevity_depletion(horizon, mc)["longevity"]["depletion"]["items"][1] == {"year": 2031, "pct": None}
+    # H-325 N5: nach dem Ende nur die Untergrenze = Wert der letzten Spalte (kumuliert).
+    assert with_longevity_depletion(horizon, mc)["longevity"]["depletion"]["items"][1] == {
+        "year": 2031, "pct": None, "lower_bound_pct": 5}
     assert "longevity" not in with_longevity_depletion({"years": 5}, mc)
 
 
@@ -490,7 +494,8 @@ def test_no_second_longevity_formula_in_frontend_or_pdf():
 
 def test_channels_print_the_server_lines():
     pdf = (BACKEND / "services" / "pdf" / "documents" / "advisory_report.py").read_text(encoding="utf-8")
-    assert 'out.extend(_longevity_flowables(mc.get("longevity"), styles))' in pdf
+    assert 'out.extend(_longevity_flowables(longevity, styles, lines=merged))' in pdf
+    assert 'longevity = mc.get("longevity") if isinstance(mc.get("longevity"), dict) else None' in pdf
     report = (BACKEND / "services" / "advisory_report.py").read_text(encoding="utf-8")
     assert 'result["longevity"] = (payload.get("projection_horizon") or {}).get("longevity")' in report
     goals = (FRONTEND / "reporting" / "src" / "pages" / "Goals.tsx").read_text(encoding="utf-8")

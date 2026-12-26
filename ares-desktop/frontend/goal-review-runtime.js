@@ -540,7 +540,7 @@ async function saveGoal(options){
   var amountRaw=getInputValue('nz-amount').trim();
   var returnRaw=getInputValue('nz-target-return-bps').trim();
   // GOAL-HORIZON-STALE-001 (2026-10-07): Horizont aus goalEditorHorizonYears() wie die
-  // Live-Diagnose (Single Source of Truth), nicht der nie nachgefuehrte Rohwert aus #nz-horizon.
+  // Live-Diagnose, nicht der nie nachgefuehrte Rohwert aus #nz-horizon.
   var horizonFloat=goalEditorHorizonYears();
   var horizon=horizonFloat>0?Math.max(1,Math.round(horizonFloat)):null;
   var startDate=normalizeCashflowDateValue(getInputValue('nz-start-date'));
@@ -776,8 +776,8 @@ function projectionRunwayInfo(seriesRappen,yearLabels){
   var labels=Array.isArray(yearLabels)?yearLabels:[];
   if(series.length<2)return {label:'-',yearLabel:null,years:null,isDepleted:false};
   for(var idx=1;idx<series.length;idx++){
-    if(Number(series[idx]||0)<=0){
-      var yearLabel=labels[idx]!=null?String(labels[idx]):('Jahr '+idx);
+    if(Number(series[idx]||0)<0){
+      var yearLabel=labels[idx]!=null?'bis '+projectionEndOfYearText(labels[idx]):('Jahr '+idx);
       return {label:yearLabel+' / '+idx+' J.',yearLabel:yearLabel,years:idx,isDepleted:true};
     }
   }

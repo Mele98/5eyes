@@ -526,7 +526,7 @@ def test_every_customer_pdf_renders_for_the_depletion_case(rendered):
               if status != 200 and name not in NOT_RENDERABLE}
     assert not failed, failed
     # Positivkontrolle: der Fall ist wirklich ein Verzehr-Fall.
-    assert any("aufgebraucht ab" in text for text in _texts(rendered).values())
+    assert any("aufgebraucht bis Ende" in text for text in _texts(rendered).values())
 
 
 def test_every_customer_pdf_renders_for_the_reserve_case(live):
@@ -537,7 +537,7 @@ def test_every_customer_pdf_renders_for_the_reserve_case(live):
     # Positivkontrolle: der Fall hat wirklich eine Reserve ausserhalb der Strategie
     # und ist kein Verzehr-Fall.
     assert live["reserve_generate"]["external_reserve_rappen"] > 0, live["reserve_generate"].get("external_reserve_rappen")
-    assert not any("aufgebraucht ab" in text for text in _texts(rendered).values())
+    assert not any("aufgebraucht bis Ende" in text for text in _texts(rendered).values())
     # KN5 / N-917R4-02: die echte API liefert die Reserve getrennt im Bucket-Schema.
     generate = live["reserve_generate"]
     liq = [b for b in generate["buckets"] if b.get("reserve_rappen") is not None]

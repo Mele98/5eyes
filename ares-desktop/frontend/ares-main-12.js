@@ -11697,16 +11697,16 @@ function applyAllocationEngineResult(result){
   setText('aa-proj-current-lossprob',formatProbabilityPct(mc&&mc.current_loss_probability_1y_pct));
   // #96 Verzehr-/Sequence-of-Returns-Risiko: Depletion-Wkeit (+ mittleres
   // Erschöpfungsjahr). 0% = kein Verzehr (z.B. reine Akkumulation).
-  // DECUM-DEPLETION-001: fehlend (null/undefined, z.B. altes Backend ohne die
-  // vier depletion-Felder) MUSS sich von einem echten, berechneten 0% Verzehr-
-  // Risiko unterscheiden lassen -- sonst liest der Berater ein stilles
-  // "kein Risiko" statt "nicht berechnet". Nur ein echtes 0/0.0 zeigt "0%". Jahr=Start
+  // DECUM-DEPLETION-001: fehlend (altes Backend ohne die vier depletion-Felder)
+  // MUSS sich von einem echten, berechneten 0% Verzehr-Risiko unterscheiden
+  // - sonst liest der Berater "kein Risiko" statt "nicht berechnet". Nur 0/0.0
+  // zeigt "0%". H-325 N3: Anfang JJJJ = bis Ende JJJJ-1.
   var _fmtDepletion=function(pct,year){
     if(pct == null||pct==='')return 'n/a';
     var p=Number(pct);
     if(!isFinite(p))return 'n/a';
     if(p<=0)return fmtProbPct(0);
-    return fmtProbPct(p)+(year?(' (ab Anfang '+year+')'):'');
+    return fmtProbPct(p)+(year?(' (bis Ende '+(year-(year>mc.start_year))+')'):'');
   };
   setText('aa-proj-depletion',_fmtDepletion(mc&&mc.target_depletion_probability_pct, mc&&mc.target_depletion_median_year));
   setText('aa-proj-current-depletion',_fmtDepletion(mc&&mc.current_depletion_probability_pct, mc&&mc.current_depletion_median_year));

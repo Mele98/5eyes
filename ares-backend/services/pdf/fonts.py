@@ -24,7 +24,7 @@ from pathlib import Path
 
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import SimpleDocTemplate
+from reportlab.platypus import SimpleDocTemplate, Table
 
 logger = logging.getLogger(__name__)
 
@@ -330,3 +330,30 @@ def make_doc_template(filename, **kwargs) -> SimpleDocTemplate:
     if "invariant" in kwargs:
         raise TypeError("invariant wird zentral gesetzt (services/pdf/fonts.py)")
     return SimpleDocTemplate(filename, invariant=1, **kwargs)
+
+
+# ---- Tabellen-Umbruch (H-325 N2) ----
+MIN_ROWS_BEFORE_BREAK = 2
+
+
+class HeadKeepingTable(Table):
+    """``Table``, die am Seitenende nie mit nur einer Zeile beginnt.
+
+    Bricht die Tabelle um, stehen auf der ersten Seite der Kopf und mindestens
+    ``MIN_ROWS_BEFORE_BREAK`` Datenzeilen; sonst beginnt die ganze Tabelle auf
+    der Folgeseite. Reine Umbruchregel (``Table.split``), keine Aenderung an
+    Inhalt, Breiten oder Stil. Hier neben der Dokumentvorlage, weil jede
+    PDF-Seite dieses Modul ohnehin laedt (keine neue Abhaengigkeit).
+    """
+
+    def split(self, availWidth, availHeight):  # noqa: N803 (ReportLab-Signatur)
+        parts = super().split(availWidth, availHeight)
+        if not parts:
+            return parts
+        head = getattr(self, "repeatRows", 0) or 0
+        head = len(head) if isinstance(head, (tuple, list)) else int(head)
+        data_rows = len(self._cellvalues) - head
+        first_rows = len(parts[0]._cellvalues) - head
+        if first_rows < min(MIN_ROWS_BEFORE_BREAK, data_rows):
+            return []
+        return parts

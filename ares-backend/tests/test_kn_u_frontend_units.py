@@ -347,9 +347,10 @@ def test_review_tile_shows_depletion_instead_of_negative_wealth():
       a.pos=EL['sr-proj-wealth'].textContent;
       return a;
     """)
-    assert out["v"] == "Aufgebraucht ab 2045" and out["l"] == "Prognose Ende 2054", out
-    assert out["s"] == "Vermögen aufgebraucht ab 2045 (mittlerer Verlauf)", out
-    assert out["v0"] == "Finanzierungslücke" and out["s0"] == "Finanzierungslücke ab 2044 (mittlerer Verlauf)", out
+    # H-325 N3: Spalte 2 (Label 2045) = Stand Ende 2044, wie die Faecher-Achse.
+    assert out["v"] == "Aufgebraucht bis Ende 2044" and out["l"] == "Prognose Ende 2054", out
+    assert out["s"] == "Vermögen aufgebraucht bis Ende 2044 (mittlerer Verlauf)", out
+    assert out["v0"] == "Finanzierungslücke" and out["s0"] == "Finanzierungslücke ab 2043 (mittlerer Verlauf)", out
     assert "−" not in out["v"] + out["v0"] and "-" not in out["v"] + out["v0"], out
     assert out["pos"] == "CHF 4", "positiver Verlauf unveraendert"
 

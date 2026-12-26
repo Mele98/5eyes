@@ -427,7 +427,7 @@ export function MonteCarloPathsChart({
             fill={COLOR_INK_SUBTLE}
             style={TABULAR_NUMS}
           >
-            {axisLabels[i]}
+            {axisTickText(axisLabels, i)}
           </text>
         ))}
 
@@ -673,6 +673,17 @@ export function makeYTickFormatter(
  * Liefert ~ n_max gleichmaessig verteilte Indizes in [0, length-1] (mit
  * Endpunkten). Anti-Cluster fuer X-Achsen-Ticks.
  */
+/**
+ * H-325 N4: die erste Marke ist der Stichtag (Spalte 0), alle anderen ein
+ * Jahresende -- beschriftet «heute» wie PDF und App
+ * (core/depletion_display.FAN_AXIS_TODAY_LABEL).
+ */
+export const FAN_AXIS_TODAY_LABEL = "heute";
+
+export function axisTickText(axisLabels: readonly (string | number)[], index: number): string {
+  return index === 0 && axisLabels.length > 1 ? FAN_AXIS_TODAY_LABEL : String(axisLabels[index]);
+}
+
 function _spacedIndices(length: number, n_max: number): number[] {
   if (length <= n_max) return Array.from({ length }, (_, i) => i);
   const step = (length - 1) / (n_max - 1);

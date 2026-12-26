@@ -9435,14 +9435,14 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/ares-main-12.js",
-      "sha256": "ef558edf6aefc5ee2848e98dfbe31852cb9b1b7111fa2e007236e48e81d15d4b",
-      "size_bytes": 890585
+      "sha256": "a70d8893ef38ba8c808496b451c004d81b143e7bbcfdd0f2835316e19cb3bff3",
+      "size_bytes": 890584
     },
     {
       "kind": "js",
       "path": "ares-desktop/frontend/goal-review-runtime.js",
-      "sha256": "b92548362f370a37afcaed9dba122f4be2450d866cc44b20efd0c04d46196efd",
-      "size_bytes": 83595
+      "sha256": "f5d5e91b18384039e6eb80d93a2b9e6bd04f71551359aa2272888f78af7261b8",
+      "size_bytes": 83593
     },
     {
       "kind": "js",
@@ -9501,14 +9501,14 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/advisor-guidance.js",
-      "sha256": "0b2231c9b6ecde23e4f733be364c67b1c83d6f4b780417a957025ba063b76f43",
-      "size_bytes": 46200
+      "sha256": "01fe67bfc981ce34c1b6ee1a59ccd52199e1ab63f9abde6443f5878587d3205e",
+      "size_bytes": 46211
     },
     {
       "kind": "js",
       "path": "ares-desktop/frontend/mandate-view.js",
-      "sha256": "845c328133900f6bdc8dc4352bd0ff08c6fb006a34c7642723bc47715dc3a691",
-      "size_bytes": 35137
+      "sha256": "b385a1b74bd82627e43f63f55e3758e6acd39f0e66d3bdd4b3f93bd2fd5e82a9",
+      "size_bytes": 35128
     },
     {
       "kind": "js",
@@ -27111,7 +27111,7 @@
     }
   ],
   "source_path": "ares-desktop/frontend/ares.html",
-  "source_sha256": "320a20c56af7b0a737bf220d6945934c891099e2272b013701e3d6b771839409",
+  "source_sha256": "804d4c9df23a0c141200b82f2437a575c0a1d971a8b58aa061239ba1c6216241",
   "source_size_bytes": 336944,
   "sub_sections": [
     {

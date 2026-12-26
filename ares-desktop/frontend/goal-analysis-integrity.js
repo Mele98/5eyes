@@ -257,7 +257,9 @@ function renderSimulationHorizonInfo(result){
 function renderLongevityPlanningLines(anchor,longevity){
   var doc=typeof document!=='undefined'?document:null;
   var box=doc&&doc.getElementById?doc.getElementById('aa-longevity-info'):null;
-  var lines=longevity&&Array.isArray(longevity.lines)?longevity.lines.filter(function(line){return typeof line==='string'&&line;}):[];
+  // H-325 N7: advisor_lines (Herkunft des Planungsstandards) nur hier in der
+  // Beratersicht, nie im Kundendokument.
+  var lines=longevity?[].concat(longevity.lines||[],longevity.advisor_lines||[]).filter(function(line){return typeof line==='string'&&line;}):[];
   if(!box&&lines.length&&anchor&&anchor.parentNode&&doc.createElement){
     // Unter dem Raster, ueber die ganze Kartenbreite (die Horizont-Zelle ist eine von vier Spalten).
     var grid=anchor.parentNode.parentNode,host=grid&&grid.parentNode?grid.parentNode:anchor.parentNode,after=grid&&grid.parentNode?grid:anchor;
@@ -283,6 +285,12 @@ function renderLongevityPlanningLines(anchor,longevity){
 // axis_tick_indices. Kuerzt der Berater-Override die Achse oder fehlt das Feld,
 // gilt dieselbe Regel (Paritaetstest gegen Python), nie year_labels selbst.
 var FAN_AXIS_MAX_TICKS=8, FAN_AXIS_TICK_STEPS=[1,2,5,10,20];
+// H-325 N4: die erste Marke ist der Stichtag (Spalte 0), beschriftet «heute» wie
+// PDF und Reporting (core/depletion_display.FAN_AXIS_TODAY_LABEL).
+var FAN_AXIS_TODAY_LABEL='heute';
+function projectionAxisTickText(axis,index){
+  return index===0&&axis.length>1?FAN_AXIS_TODAY_LABEL:String(axis[index]);
+}
 function _axisYearOf(label){
   var runs=String(label==null?'':label).match(/\d+/g)||[];
   for(var k=0;k<runs.length;k++){var v=Number(runs[k]);if(runs[k].length===4&&v>=1900&&v<=2999)return runs[k];}
@@ -333,15 +341,17 @@ function applyProjectionYearAxis(chart,opts){
   x.ticks.callback=function(value,index){
     var ax=projectionChartAxis(chart);
     if(ax.ticks.indexOf(index)<0)return null;
-    var lbl=ax.labels[index];
-    return (opts&&opts.ages&&typeof projectionAgeAxisLabel==='function')?projectionAgeAxisLabel(lbl):lbl;
+    var lbl=ax.labels[index],text=projectionAxisTickText(ax.labels,index);
+    var out=(opts&&opts.ages&&typeof projectionAgeAxisLabel==='function')?projectionAgeAxisLabel(lbl):lbl;
+    if(Array.isArray(out)){out=out.slice();out[0]=text;return out;}
+    return text;
   };
   var tip=o.plugins&&o.plugins.tooltip;
   if(tip){
     if(!tip.callbacks)tip.callbacks={};
     tip.callbacks.title=function(items){
       var i=items&&items[0]?items[0].dataIndex:null,lbl=i==null?null:projectionChartAxis(chart).labels[i];
-      return lbl==null?'':(i===0?String(lbl):'Ende '+lbl);
+      return lbl==null?'':(i===0?FAN_AXIS_TODAY_LABEL+' ('+lbl+')':'Ende '+lbl);
     };
   }
 }

@@ -114,7 +114,7 @@ from services.drawdown_refinement import (
     refine_max_drawdowns,
 )
 from services.mortality.horizon import household_horizon_note, horizon_stale_causes, life_expectancy_year_from_mandate, longevity_planning_summary, mortality_table_constraint_fields, mortality_table_snapshot_fields, mortality_table_stale_cause  # noqa: F401 (H-310/H-318c: Re-Export fuer den Snapshot-Hash)
-from core.customer_terms import longevity_limit_lines, longevity_lines  # W4-4
+from core.customer_terms import longevity_advisor_lines, longevity_limit_lines, longevity_lines  # W4-4, H-325 N7
 from core.longevity_policy import depletion_pct_at_year  # W4-4
 from core.depletion_display import fan_axis_tick_indices, fan_axis_year_labels  # H-321 P1-1/P2-3
 from core.fee_agreement import current_side_rate, forecast_annual_cost_rate as annual_cost_rate, forecast_comparison, forecast_fee_on_reserve  # R-00c (H-307 Q2) / H-310c / H-316
@@ -341,16 +341,29 @@ def with_longevity_depletion(projection_horizon, monte_carlo):
     series, start = mc.get("target_depletion_cumulative_pct_by_column"), mc.get("start_year")
     if isinstance(series, list) and len(series) >= 2 and start is not None:
         years = sorted({y for y in (longevity.get("planning_year"), longevity.get("comparison_year")) if y is not None})
+        end_year = int(start) + len(series) - 2
         longevity["depletion"] = {
             "source": "target_depletion_cumulative_pct_by_column",
             "seed": mc.get("seed"),
             "start_year": int(start),
-            "horizon_end_year": int(start) + len(series) - 2,
-            "items": [{"year": int(y), "pct": depletion_pct_at_year(series, start, y)} for y in years],
+            "horizon_end_year": end_year,
+            "items": [_longevity_depletion_item(series, start, end_year, y) for y in years],
         }
     longevity["lines"] = longevity_lines(longevity)
     longevity["limit_lines"] = longevity_limit_lines(longevity)
+    longevity["advisor_lines"] = longevity_advisor_lines(longevity)  # H-325 N7: nur App/Daten
     return {**projection_horizon, "longevity": longevity}
+
+
+def _longevity_depletion_item(series, start, end_year: int, year) -> dict:
+    """Ein Jahr der Verzehrwahrscheinlichkeit. H-325 N5: liegt es nach dem Ende
+    der Simulation, ist der Wert nicht berechnet; zulaessig ist nur die
+    Untergrenze = Wert am Ende der Simulation (die Reihe ist kumuliert und damit
+    monoton: was bis Ende ``end_year`` aufgebraucht ist, bleibt es)."""
+    item = {"year": int(year), "pct": depletion_pct_at_year(series, start, year)}
+    if item["pct"] is None and int(year) > end_year:
+        item["lower_bound_pct"] = int(series[-1])
+    return item
 
 
 def _horizon_span_text(years: int) -> str:
@@ -2324,7 +2337,7 @@ def _depletion_offsets_from_columns(columns: list[list[int]], start_flags: list[
 # Vorjahr -- und ist dort nur dann ganz bezahlt, wenn der Pfad genau bei 0
 # endet (5 Raten aus 500'000 -> 2031, alle bezahlt; 3 x 400'000 aus 800'000 ->
 # 2029, die Rate 2028 ist ungedeckt). Das Jahr ist kein weiterer bezahlter
-# Jahresabfluss. Oberflaeche: "(ab Anfang JJJJ)".
+# Jahresabfluss. Oberflaeche (H-325 N3): "(bis Ende JJJJ-1)", Jahr wie die Achse.
 DEPLETION_YEAR_CONVENTION = "first_calendar_year_starting_depleted"
 
 
