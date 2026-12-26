@@ -18,27 +18,53 @@ Persistenz:
 - asset_class_annual_returns mit sub_asset_class != NULL
 - source-Format: 'backfill:<provider>:<symbol>' bzw.
   'backfill:<provider>:<symbol>+div_estimate_<bps>bps' bei TR-Approximation
+  bzw. 'backfill:<provider>:<symbol>:price_return' bei reiner Kursrendite
+- H-292 BT-12: return_currency = Waehrung des Sub-Assets (Katalog),
+  return_basis = TR (Gesamtrendite-Symbol) | TR_EST (Kursrendite +
+  Dividendenschaetzung) | PR (Kursrendite ohne Dividenden) |
+  MODEL_ACCRUAL (Zinssatzreihe, modellierte Wiederanlage nach belegter
+  Quotierung; C297-05)
 """
 from __future__ import annotations
 
 from datetime import date as Date, datetime
 from decimal import Decimal
-from typing import Iterable, Mapping, Optional
+from typing import TYPE_CHECKING, Iterable, Mapping, Optional
 from uuid import uuid4
 
 from sqlalchemy.orm import Session
 
 from models.snapshots import AssetClassAnnualReturn
-from services.market_data.aggregator import MarketDataAggregator
-from services.market_data.annual_returns_backfill import _year_end_prices, _compute_annual_return_bps
-from services.market_data.base import MarketDataProvider
+from services.market_data.annual_returns_backfill import (
+    _compute_annual_return_bps,
+    _year_end_bars,
+    _year_end_prices,
+    incomplete_year_error,
+    is_completed_year,
+    is_year_end_date,
+    year_end_bar_missing_error,
+)
 from services.market_data.exceptions import MarketDataError
+from services.market_data.return_provenance import (
+    PRICE_RETURN_SOURCE_SUFFIX,
+    RETURN_BASIS_MODEL_ACCRUAL,
+    RETURN_BASIS_PR,
+    RETURN_BASIS_TR,
+    RETURN_BASIS_TR_EST,
+    YIELD_ACCRUAL_SOURCE_SUFFIX,
+)
 from services.market_data.symbol_catalog import (
     SUB_ASSET_CATALOG,
+    YIELD_QUOTE_DISCOUNT_ACT360,
+    YIELD_QUOTE_MONEY_MARKET_ACT360,
     ProviderSymbol,
     SubAssetClass,
     get_sub_asset,
 )
+
+if TYPE_CHECKING:  # nur Typannotationen
+    from services.market_data.aggregator import MarketDataAggregator
+    from services.market_data.base import MarketDataProvider
 
 
 def _provider_by_name(
@@ -118,6 +144,8 @@ def _upsert_sub_asset_return(
     return_bps: int,
     source: str,
     overwrite: bool,
+    return_currency: str | None = None,
+    return_basis: str | None = None,
 ) -> tuple[bool, str]:
     """Schreibt Sub-Asset-Annual-Return-Row.
 
@@ -141,6 +169,8 @@ def _upsert_sub_asset_return(
             return (False, "skipped_exists")
         existing.return_bps = return_bps
         existing.source = source
+        existing.return_currency = return_currency
+        existing.return_basis = return_basis
         existing.updated_at = now
         return (True, "updated")
     db.add(AssetClassAnnualReturn(
@@ -149,11 +179,82 @@ def _upsert_sub_asset_return(
         asset_class=asset_class,
         return_bps=return_bps,
         source=source,
+        return_currency=return_currency,
+        return_basis=return_basis,
         created_at=now,
         updated_at=now,
         sub_asset_class=sub_asset_class,
     ))
     return (True, "created")
+
+
+# H-292 BT-18: Zinssatzreihen (symbol_catalog.ProviderSymbol.is_yield).
+# YIELD_ACCRUAL_SOURCE_SUFFIX lebt in return_provenance (Ableitung der Basis).
+YIELD_SERIES_NOT_CONVERTIBLE = "YIELD_SERIES_NOT_CONVERTIBLE"
+# Codex H-297 / C297-05: Quotierung der Reihe nicht belegt -> nicht rechnen.
+YIELD_QUOTE_UNDOCUMENTED = "YIELD_QUOTE_UNDOCUMENTED"
+# Groesste Luecke zwischen zwei Zinsbeobachtungen (Kalendertage; deckt
+# Wochenenden und Feiertagsbruecken ab, nicht Monats- oder Jahreswerte).
+YIELD_MAX_GAP_DAYS = 10
+# Plausibler Zinssatz in Prozent p.a. (negativ fuer CHF-Geldmarkt moeglich).
+YIELD_MIN_PCT = Decimal("-5")
+YIELD_MAX_PCT = Decimal("30")
+
+
+def _holding_growth(rate_pct: Decimal, days: int, quote: str) -> Decimal:
+    """Wachstumsfaktor einer Anlage ueber ``days`` Tage zum Satz ``rate_pct``
+    (Prozent p.a.) nach der Quotierung der Reihe (Codex H-297 / C297-05):
+
+    * Geldmarktsatz ACT/360: 1 + r*t
+    * Diskontsatz ACT/360:  Preis 1 - d*t, Ertrag bis Faelligkeit
+      1/(1 - d*t) - 1 (nicht d*t)
+
+    mit t = days/360. Unbekannte Quotierung -> ValueError (kein Rechenfall).
+    """
+    t = Decimal(days) / Decimal("360")
+    r = Decimal(rate_pct) / Decimal("100")
+    if quote == YIELD_QUOTE_MONEY_MARKET_ACT360:
+        return Decimal("1") + r * t
+    if quote == YIELD_QUOTE_DISCOUNT_ACT360:
+        price = Decimal("1") - r * t
+        if price <= 0:
+            raise ValueError(f"Diskontsatz {rate_pct} % ueber {days} Tage ergibt keinen positiven Preis")
+        return Decimal("1") / price
+    raise ValueError(f"Quotierung {quote!r} nicht belegt")
+
+
+def _yield_accrual_return_bps(
+    bars: list, start: Date, end: Date, quote: Optional[str],
+) -> tuple[Optional[int], Optional[str]]:
+    """MODELL-Periodenertrag einer Zinssatzreihe (Prozent p.a.) zwischen den
+    beiden Jahresendbeobachtungen: Wiederanlage zum jeweils zuletzt
+    beobachteten Satz bis zur naechsten Beobachtung, je Intervall nach der
+    Quotierung der Reihe (``_holding_growth``), zusammengesetzt. Das ist ein
+    Modell (kein beobachteter Ertrag eines konkreten Papiers) und wird als
+    ``MODEL_ACCRUAL`` gespeichert, nie als ``TR``.
+
+    Liefert (bps, None) oder (None, Grund), wenn die Quotierung nicht belegt
+    oder die Reihe zu lueckenhaft oder unplausibel ist -- dann wird nichts
+    gespeichert.
+    """
+    if quote not in (YIELD_QUOTE_MONEY_MARKET_ACT360, YIELD_QUOTE_DISCOUNT_ACT360):
+        return (None, "Quotierung der Zinssatzreihe nicht belegt")
+    points = sorted(
+        (b for b in bars if start <= b.date <= end and getattr(b, "close", None) is not None),
+        key=lambda b: b.date,
+    )
+    if len(points) < 2 or points[0].date != start or points[-1].date != end:
+        return (None, "Zinssatzreihe ohne Beobachtungen am Periodenrand")
+    growth = Decimal("1")
+    for prev, cur in zip(points, points[1:]):
+        gap = (cur.date - prev.date).days
+        if gap > YIELD_MAX_GAP_DAYS:
+            return (None, f"Zinssatzreihe zu lückenhaft ({gap} Tage ohne Beobachtung bis {cur.date})")
+        rate = Decimal(prev.close)
+        if not (YIELD_MIN_PCT <= rate <= YIELD_MAX_PCT):
+            return (None, f"Zinssatz {rate} % am {prev.date} unplausibel")
+        growth *= _holding_growth(rate, gap, quote)
+    return (int(round(float(growth - Decimal("1")) * 10000)), None)
 
 
 def _is_sanity_ok(return_bps: int) -> bool:
@@ -187,6 +288,7 @@ def backfill_sub_asset_annual_returns(
     sub_asset_keys: Optional[Iterable[str]] = None,
     overwrite: bool = True,
     dry_run: bool = False,
+    as_of: Optional[Date] = None,
 ) -> dict:
     """Backfillt asset_class_annual_returns fuer Sub-Anlageklassen.
 
@@ -215,6 +317,8 @@ def backfill_sub_asset_annual_returns(
         raise ValueError("from_year > to_year")
     if from_year < 1900 or to_year > 2100:
         raise ValueError("Unrealistischer Zeitraum (erwarte 1900-2100).")
+    # H-292 BT-13: nur abgeschlossene Kalenderjahre (siehe annual_returns_backfill).
+    target_years = [y for y in range(from_year, to_year + 1) if is_completed_year(y, as_of)]
 
     requested_keys = (
         list(sub_asset_keys) if sub_asset_keys is not None
@@ -304,9 +408,17 @@ def backfill_sub_asset_annual_returns(
             ps: _year_end_prices(bars, years_to_fetch)
             for ps, bars in bars_cache.items()
         }
+        year_end_dates: dict[ProviderSymbol, dict[int, Date]] = {
+            ps: {y: bar.date for y, bar in _year_end_bars(bars, years_to_fetch).items()}
+            for ps, bars in bars_cache.items()
+        }
 
+        errors.extend(
+            incomplete_year_error(y, as_of, sub_asset_class=key)
+            for y in range(from_year, to_year + 1) if y not in target_years
+        )
         # Dritte Pass: pro Jahr Return berechnen
-        for year in range(from_year, to_year + 1):
+        for year in target_years:
             chosen = provider_choice_per_year.get(year)
             chosen_prev = provider_choice_per_year.get(year - 1)
             if chosen is None:
@@ -349,7 +461,43 @@ def backfill_sub_asset_annual_returns(
                               f"{chosen.provider}, Symbol {chosen.symbol}).",
                 })
                 continue
-            return_bps = _compute_annual_return_bps(price_curr, price_prev)
+            dates = year_end_dates.get(chosen, {})
+            stale = next(
+                (dates[y] for y in (year - 1, year) if not is_year_end_date(dates[y], y)),
+                None,
+            )
+            if stale is not None:
+                errors.append(year_end_bar_missing_error(stale.year, stale, sub_asset_class=key))
+                continue
+            if chosen.is_yield:
+                # H-292 BT-18: Zinssatzreihe -> Periodenertrag ueber die
+                # Zinsabgrenzung, nie als Verhaeltnis zweier Zinssaetze.
+                # C297-05: nur mit belegter Quotierung, sonst typisiert nichts.
+                if chosen.yield_quote not in (YIELD_QUOTE_MONEY_MARKET_ACT360, YIELD_QUOTE_DISCOUNT_ACT360):
+                    errors.append({
+                        "year": year,
+                        "sub_asset_class": key,
+                        "code": YIELD_QUOTE_UNDOCUMENTED,
+                        "reason": (
+                            "Quotierung der Zinssatzreihe nicht belegt (Geldmarkt- oder "
+                            f"Diskontsatz?); kein Ertrag berechnet (Provider {chosen.provider}, "
+                            f"Symbol {chosen.symbol})."
+                        ),
+                    })
+                    continue
+                return_bps, yield_reason = _yield_accrual_return_bps(
+                    bars_cache.get(chosen, []), dates[year - 1], dates[year], chosen.yield_quote
+                )
+                if return_bps is None:
+                    errors.append({
+                        "year": year,
+                        "sub_asset_class": key,
+                        "code": YIELD_SERIES_NOT_CONVERTIBLE,
+                        "reason": f"{yield_reason} (Provider {chosen.provider}, Symbol {chosen.symbol}).",
+                    })
+                    continue
+            else:
+                return_bps = _compute_annual_return_bps(price_curr, price_prev)
             if return_bps is None:
                 errors.append({
                     "year": year,
@@ -357,8 +505,9 @@ def backfill_sub_asset_annual_returns(
                     "reason": "Annual-Return-Berechnung lieferte None.",
                 })
                 continue
-            adjusted_bps, tr_adjusted = _adjust_for_total_return(
-                return_bps, sub_asset, year, chosen
+            adjusted_bps, tr_adjusted = (
+                (return_bps, False) if chosen.is_yield
+                else _adjust_for_total_return(return_bps, sub_asset, year, chosen)
             )
             if not _is_sanity_ok(adjusted_bps):
                 errors.append({
@@ -372,8 +521,20 @@ def backfill_sub_asset_annual_returns(
                 })
                 continue
             source_label = f"backfill:{chosen.provider}:{chosen.symbol}"
-            if tr_adjusted:
+            if chosen.is_yield:
+                # C297-05: modellierte Wiederanlage einer Zinssatzreihe ist kein
+                # beobachteter Gesamtertrag -> eigene Basis, nie TR.
+                source_label += YIELD_ACCRUAL_SOURCE_SUFFIX
+                return_basis = RETURN_BASIS_MODEL_ACCRUAL
+            elif tr_adjusted:
                 source_label += f"+div_estimate_{sub_asset.pre_tr_dividend_yield_bps}bps"
+                return_basis = RETURN_BASIS_TR_EST
+            elif chosen.is_total_return:
+                return_basis = RETURN_BASIS_TR
+            else:
+                # BT-12: Kursrendite ohne Dividenden sichtbar kennzeichnen.
+                return_basis = RETURN_BASIS_PR
+                source_label += PRICE_RETURN_SOURCE_SUFFIX
             if dry_run:
                 processed.append({
                     "year": year,
@@ -384,6 +545,8 @@ def backfill_sub_asset_annual_returns(
                     "return_bps": adjusted_bps,
                     "tr_adjusted": tr_adjusted,
                     "source": source_label,
+                    "return_currency": sub_asset.currency,
+                    "return_basis": return_basis,
                     "action": "dry_run",
                     "written": False,
                 })
@@ -396,6 +559,8 @@ def backfill_sub_asset_annual_returns(
                     return_bps=adjusted_bps,
                     source=source_label,
                     overwrite=overwrite,
+                    return_currency=sub_asset.currency,
+                    return_basis=return_basis,
                 )
                 processed.append({
                     "year": year,
@@ -406,6 +571,8 @@ def backfill_sub_asset_annual_returns(
                     "return_bps": adjusted_bps,
                     "tr_adjusted": tr_adjusted,
                     "source": source_label,
+                    "return_currency": sub_asset.currency,
+                    "return_basis": return_basis,
                     "action": action,
                     "written": written,
                 })

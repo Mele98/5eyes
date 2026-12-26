@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import re
 from datetime import date, datetime, timezone
 
 from sqlalchemy.orm import Session
 
-from database import new_uuid
+from core.customer_terms import customer_term
+from core.reason_codes import DomainError, ReasonCode
+from database import new_uuid, validity_day
 from models.allocation import TargetAllocation
 from models.clients import Client, ClientNationality, ClientOptHistory
 from models.mandates import Mandate
@@ -19,20 +22,60 @@ from models.review import (
 )
 from models.users import User
 from models.wealth import Cashflow, Goal, PlanningAssumption, WealthPosition
-from services.goal_success_status import GOAL_SUCCESS_WARN_PCT, goal_items_weighted_success_bps
+from services.goal_success_status import goal_items_weighted_success_bps
 from services.portfolio_engine import (
     build_recommendation_payload_from_run,
+    _tenant_visible_products_query,
     build_target_payload_from_allocation,
+    ensure_default_products,
+    ensure_demo_product_evidence,
+    ensure_hedged_product_variants,
     ensure_runtime_reference_data,
     generate_recommendation_run,
     generate_target_allocation,
 )
-from services.review_engine import refresh_system_review_triggers
+from services.review_engine import goal_attention_items, refresh_system_review_triggers
 from services.risk_scoring import compute_scores
 
 
-FOUNDATION_CLIENT_NUMBER = "EX-5E-FOUNDATION"
+FOUNDATION_CLIENT_NUMBER = "EX-FOUNDATION-01"
 FOUNDATION_MANDATE_NUMBER = "MX-FOUNDATION-01"
+
+
+# K-49 (H-282 §8): die Produktauswahl meldet ein Universum, das die Strategie
+# nicht deckt, als ValueError mit der Liste der Sub-Klassen (portfolio_engine,
+# "Produktselektion unvollstaendig"). Der Demo-Fall laesst das Universum der
+# Firma bewusst unangetastet (kein Reaktivieren, Gate unveraendert, C-COMP-02);
+# statt eines 500 kommt eine typisierte 409 mit deutscher Meldung.
+_MISSING_SUB_CLASSES = re.compile(
+    r"kein passendes Produkt fuer \d+ Sub-Klassen \((?P<items>.+?)\)\. Gesamt-Luecke: (?P<gap>[\d.]+)%"
+)
+
+
+def foundation_example_incomplete_error(exc: ValueError) -> DomainError | None:
+    """Typisierte 409 fuer den EINEN bekannten Domaenenfehler dieses Aufbaus:
+    die Produktauswahl deckt die Strategie nicht ("Produktselektion
+    unvollstaendig", ``portfolio_engine``).
+
+    Codex H-287 (Auflage #1030): jeder andere ``ValueError`` ist ein interner
+    Programmfehler (z. B. ``int("abc")``, ein falscher Enum-Wert) und wird
+    NICHT als Konfigurationsmangel gemeldet -- dann ``None``, der Aufrufer
+    reicht die Ausnahme unveraendert weiter (500, mit Stacktrace im Log)."""
+    cause = str(exc)
+    match = _MISSING_SUB_CLASSES.search(cause)
+    if type(exc) is not ValueError or not cause.startswith("Produktselektion unvollstaendig: ") or not match:
+        return None
+    missing = (
+        "Das Produktuniversum deckt die Strategie des Demo-Falls nicht ab. "
+        f"Kein aktives Produkt für: {customer_term(match.group('items'))}; Lücke gesamt {match.group('gap')} %. "
+        "Bitte unter Administration › Fondsuniversum die fehlenden Fonds erfassen "
+        "oder deaktivierte Fonds wieder aktivieren."
+    )
+    return DomainError(
+        ReasonCode.FOUNDATION_EXAMPLE_INCOMPLETE,
+        f"Der Demo-Fall kann nicht geladen werden: {missing}",
+        extra={"cause": cause},
+    )
 
 
 def _now() -> str:
@@ -40,11 +83,30 @@ def _now() -> str:
 
 
 def _today() -> str:
-    return date.today().isoformat()
+    return validity_day()
 
 
 def _rappen(chf: int | float) -> int:
     return int(round(float(chf) * 100))
+
+
+def _demo_evidence_approver(db: Session, mandate: Mandate) -> User:
+    """Gekennzeichnete, inaktive Demo-Zweitperson (kein Login) fuer die
+    Vier-Augen-Freigabe der synthetischen Demo-Nachweise (C-COMP-02)."""
+    now, uid = _now(), new_uuid()
+    approver = User(
+        id=uid, tenant_id=mandate.tenant_id, username=f"demo-evidence-{uid}", password_hash="!",
+        full_name="Demo-Zweitfreigabe (synthetisch)", role="compliance_reviewer", is_active=0,
+        created_at=now, updated_at=now,
+    )
+    db.add(approver)
+    db.flush()
+    return approver
+
+
+class FoundationExampleOutdated(ValueError):
+    """Der vorhandene Demo-Systemfall wurde bearbeitet; seine gespeicherte
+    Strategie passt nicht mehr zu den Eingaben."""
 
 
 def _delete_foundation_example_if_present(db: Session) -> None:
@@ -96,15 +158,24 @@ def _build_foundation_summary(db: Session, user: User, client: Client, mandate: 
         TargetAllocation.deleted_at.is_(None),
     ).first()
     if allocation:
-        allocation_result = build_target_payload_from_allocation(
-            db=db,
-            mandate=mandate,
-            allocation=allocation,
-            policy=policy,
-            cma=cma,
-            assessment=assessment,
-            preferences=None,
-        )
+        try:
+            allocation_result = build_target_payload_from_allocation(
+                db=db,
+                mandate=mandate,
+                allocation=allocation,
+                policy=policy,
+                cma=cma,
+                assessment=assessment,
+                preferences=None,
+            )
+        except ValueError as exc:
+            # K-26 (Kaeuferpruefung H-282): die Engine lehnt eine gespeicherte
+            # Strategie mit ValueError ab, wenn sie nicht mehr zu den Eingaben
+            # passt (Vermoegen/Cashflows/Ziele geaendert, Risikoprofil
+            # uebersteuert). Beim bereits vorhandenen, inzwischen bearbeiteten
+            # Demo-Systemfall endete das als 500. Typisiert weiterreichen
+            # (gleiche Abbildung wie GET .../target-allocation: 409).
+            raise FoundationExampleOutdated(str(exc)) from exc
     else:
         allocation_result = generate_target_allocation(db=db, mandate=mandate, user_id=user.id, preferences=None)
         allocation = allocation_result["target_allocation"]
@@ -113,6 +184,14 @@ def _build_foundation_summary(db: Session, user: User, client: Client, mandate: 
         RecommendationRun.mandate_id == mandate.id,
     ).order_by(RecommendationRun.created_at.desc()).first()
     if not recommendation:
+        # C-COMP-02: der Demo-Systemfall (nie Produktivinstallation) belegt seine
+        # Produkte synthetisch; das Gate selbst bleibt unveraendert.
+        ensure_default_products(db, jurisdiction="CH")
+        ensure_hedged_product_variants(db)
+        ensure_demo_product_evidence(
+            db, mandate, _tenant_visible_products_query(db, mandate).all(), actor_id=user.id,
+            make_approver=lambda: _demo_evidence_approver(db, mandate),
+        )
         recommendation_result = generate_recommendation_run(
             db=db,
             mandate=mandate,
@@ -133,15 +212,12 @@ def _build_foundation_summary(db: Session, user: User, client: Client, mandate: 
     triggers = refresh_system_review_triggers(db, mandate, user.id, allocation_payload=allocation_result)
     db.flush()
     goal_analysis = allocation_result.get("goal_analysis") or []
-    # GOAL-STATUS-BY-SUCCESS-001: gewichtete Erfolgswahrscheinlichkeit und
-    # kritische Ziele (< 45 %) wie Cockpit, Bericht und Review-Trigger.
+    # GOAL-STATUS-BY-SUCCESS-001: gewichtete Erfolgswahrscheinlichkeit (Zahl, ohne Ampel).
     weighted_success_bps = goal_items_weighted_success_bps(goal_analysis)
     goal_score_weighted_pct = int(round(weighted_success_bps / 100)) if weighted_success_bps is not None else 0
-    goal_path_at_risk_count = len([
-        item for item in goal_analysis
-        if item.get("success_probability_pct") is not None
-        and int(item.get("success_probability_pct")) < GOAL_SUCCESS_WARN_PCT
-    ])
+    # P5c Fixrunde 1 / N-933-01: wie der Review-Trigger -- M-3 "nicht_erreichbar"
+    # oder nicht bewertbar (Unwissen ist keine Entwarnung); keine Ampel 70/45.
+    goal_path_at_risk_count = len(goal_attention_items(goal_analysis))
     monte_carlo = allocation_result.get("monte_carlo") or {}
     mc_target_series = monte_carlo.get("target_p50_series_rappen") or []
     mc_year_labels = monte_carlo.get("year_labels") or []
@@ -177,6 +253,35 @@ def _build_foundation_summary(db: Session, user: User, client: Client, mandate: 
 
 
 def upsert_foundation_example_case(db: Session, user: User) -> dict:
+    try:
+        return _upsert_foundation_example_case(db, user)
+    except DomainError:
+        raise
+    except FoundationExampleOutdated:
+        # Integration K-26 x K-49: der bearbeitete Demo-Fall (K-26) ist ein eigener
+        # Konflikt mit eigener Handlungsanweisung (routers/system.py, 409) und keine
+        # fehlende Grundlage; nicht in FOUNDATION_EXAMPLE_INCOMPLETE umdeuten.
+        raise
+    except ValueError as exc:
+        # Nichts vom Demo-Fall bleibt halb angelegt zurueck -- in allen Faellen.
+        db.rollback()
+        if callable(getattr(exc, "http_detail", None)):
+            # Bereits typisierter Fachkonflikt (ReasonCodedConflictError aus
+            # services.preference_snapshot, eine ValueError-Unterklasse, z. B.
+            # fehlende Themenklassifikation): eigener Code und eigene Meldung
+            # bleiben erhalten, 409 wie in den Empfehlungs-Routen. Am Vertrag
+            # http_detail() erkannt statt per Import (Fan-out-Ratsche).
+            detail = exc.http_detail()
+            raise DomainError(str(detail["reason_code"]), str(detail["message"])) from exc
+        typed = foundation_example_incomplete_error(exc)
+        if typed is None:
+            # Kein bekannter Domaenenfehler: interner Fehler bleibt ein
+            # interner Fehler (kein "Konfiguration unvollstaendig").
+            raise
+        raise typed from exc
+
+
+def _upsert_foundation_example_case(db: Session, user: User) -> dict:
     now = _now()
     today = _today()
 
@@ -228,6 +333,9 @@ def upsert_foundation_example_case(db: Session, user: User) -> dict:
         is_professional_opt_out=0,
         is_qualified_investor=1,
         advisor_id=user.id,
+        # Vollaudit H-224: Mandant des Kontos (sonst PG-RLS-Abbruch mit 500); der
+        # Demo-Fall ist ausserhalb der Produktion ohnehin nur fuer Firmenkonten.
+        tenant_id=getattr(user, "tenant_id", None),
         notes=(
             "Systemischer Foundation Case: Gesamtverm\u00f6gen vs. Beratungsverm\u00f6gen, datierte Cashflows, "
             "Ziele, Risikoprofil und direkt generierbare Allokation."
@@ -271,14 +379,15 @@ def upsert_foundation_example_case(db: Session, user: User) -> dict:
 
     mandate = Mandate(
         id=new_uuid(),
+        tenant_id=client.tenant_id,
         client_id=client.id,
         mandate_number=FOUNDATION_MANDATE_NUMBER,
         mandate_type="Anlageberatung",
         status="Aktiv",
         base_currency="CHF",
         advisory_language="DE",
-        depot_bank="UBS AG Z\u00fcrich",
-        depot_account_number="CH93 0024 0024 0000 5501 T",
+        depot_bank="Depotbank (Muster)",
+        depot_account_number="MUSTER-DEPOT-0001",
         opened_at=today,
         created_at=now,
         updated_at=now,
@@ -316,8 +425,9 @@ def upsert_foundation_example_case(db: Session, user: User) -> dict:
 
     property_position = WealthPosition(
         id=new_uuid(),
+        tenant_id=client.tenant_id,
         client_id=client.id,
-        label="Eigentumswohnung Zuerichberg",
+        label="Eigentumswohnung Z\u00fcrichberg",
         position_type="Immobilien",
         assignment="Anderes Verm\u00f6gen",
         current_value_rappen=_rappen(2400000),
@@ -337,14 +447,15 @@ def upsert_foundation_example_case(db: Session, user: User) -> dict:
     positions = [
         WealthPosition(
             id=new_uuid(),
+            tenant_id=client.tenant_id,
             client_id=client.id,
-            label="UBS Advisory Depot",
+            label="Beratungsdepot (Muster)",
             position_type="Depot",
             assignment="Beratungsverm\u00f6gen",
             current_value_rappen=_rappen(2250000),
             currency="CHF",
             valuation_date=today,
-            depot_bank="UBS AG Z\u00fcrich",
+            depot_bank="Depotbank (Muster)",
             depot_account_number="DEP-FOUNDATION-01",
             alloc_equities_bps=6200,
             alloc_bonds_bps=2400,
@@ -353,14 +464,15 @@ def upsert_foundation_example_case(db: Session, user: User) -> dict:
             alloc_alternatives_bps=600,
             is_available_for_goal_funding=1,
             goal_funding_method="Verkauf",
-            notes="Beratungsverm\u00f6gen fuer die Engine und Produktauswahl.",
+            notes="Beratungsverm\u00f6gen f\u00fcr die Engine und Produktauswahl.",
             created_at=now,
             updated_at=now,
         ),
         WealthPosition(
             id=new_uuid(),
+            tenant_id=client.tenant_id,
             client_id=client.id,
-            label="ZKB Liquiditaetsreserve",
+            label="Liquidit\u00e4tsreserve (Muster)",
             position_type="Liquidit\u00e4t",
             assignment="Beratungsverm\u00f6gen",
             current_value_rappen=_rappen(450000),
@@ -371,15 +483,16 @@ def upsert_foundation_example_case(db: Session, user: User) -> dict:
             liquidity_available_from="2026-06-30",
             is_available_for_goal_funding=1,
             goal_funding_method="Automatisch",
-            notes="Reserve fuer kurzfristige Ziele, Steuer und Rebalancing.",
+            notes="Reserve f\u00fcr kurzfristige Ziele, Steuer und Rebalancing.",
             created_at=now,
             updated_at=now,
         ),
         property_position,
         WealthPosition(
             id=new_uuid(),
+            tenant_id=client.tenant_id,
             client_id=client.id,
-            label="Freizuegigkeitsdepot",
+            label="Freiz\u00fcgigkeitsdepot",
             position_type="Vorsorge",
             assignment="Anderes Verm\u00f6gen",
             current_value_rappen=_rappen(1650000),
@@ -392,32 +505,34 @@ def upsert_foundation_example_case(db: Session, user: User) -> dict:
             pension_payout_form="Gemischt",
             pension_wef_possible=0,
             is_available_for_goal_funding=0,
-            notes="Gesamtvermoegen relevant, aber nicht Advisory-umschichtbar.",
+            notes="Gesamtverm\u00f6gen relevant, aber nicht umschichtbar.",
             created_at=now,
             updated_at=now,
         ),
         WealthPosition(
             id=new_uuid(),
+            tenant_id=client.tenant_id,
             client_id=client.id,
-            label="Saeule 3a Bestand",
+            label="S\u00e4ule 3a Bestand",
             position_type="Vorsorge",
             assignment="Anderes Verm\u00f6gen",
             current_value_rappen=_rappen(320000),
             currency="CHF",
             valuation_date=today,
             pension_type="S\u00e4ule 3a",
-            pension_institution="VIAC",
+            pension_institution="Vorsorgestiftung (Muster)",  # N-917-04: kein realer Anbieter
             pension_retirement_age=63,
             pension_payout_form="Kapital",
             pension_wef_possible=1,
-            is_available_for_goal_funding=1,
-            goal_funding_method="Automatisch",
+            # K1 Property-Gate: Vorsorge ist illiquide -> keine Goal-Funding-Anrechnung.
+            is_available_for_goal_funding=0,
             notes="Der k\u00fcnftige Bezug wird zus\u00e4tzlich als datierter Cashflow modelliert.",
             created_at=now,
             updated_at=now,
         ),
         WealthPosition(
             id=new_uuid(),
+            tenant_id=client.tenant_id,
             client_id=client.id,
             label="Festhypothek Hauptwohnsitz",
             position_type="Hypothek",
@@ -425,14 +540,16 @@ def upsert_foundation_example_case(db: Session, user: User) -> dict:
             current_value_rappen=_rappen(900000),
             currency="CHF",
             valuation_date=today,
-            mortgage_bank="UBS AG Z\u00fcrich",
+            mortgage_bank="Hypothekarbank (Muster)",
             mortgage_type="Festhypothek",
             mortgage_interest_rate_bps=185,
             mortgage_maturity_date="2031-12-31",
-            mortgage_amortization_rappen=_rappen(30000),
+            # K1 Property-Gate: keine Amortisationsprojektion; Zins/Amortisation
+            # waeren als Ausgaben-Cashflow zu erfassen.
+            mortgage_amortization_rappen=0,
             mortgage_amortization_type="Direkt",
             mortgage_linked_property_id=property_position.id,
-            notes="Verbindlichkeit mit echtem Immobilien-Link fuer die Stammdaten-Logik.",
+            notes="Verbindlichkeit mit Immobilien-Verkn\u00fcpfung f\u00fcr die Stammdaten-Logik.",
             created_at=now,
             updated_at=now,
         ),
@@ -455,7 +572,7 @@ def upsert_foundation_example_case(db: Session, user: User) -> dict:
             valid_from="2026-01-01",
             valid_until="2032-12-31",
             is_inflation_linked=0,
-            notes="Aktiver Unternehmerlohn bis geplantem Rueckzug.",
+            notes="Aktiver Unternehmerlohn bis zum geplanten R\u00fcckzug.",
             is_active=1,
             created_at=now,
             updated_at=now,
@@ -489,7 +606,7 @@ def upsert_foundation_example_case(db: Session, user: User) -> dict:
             valid_from="2026-01-01",
             valid_until=None,
             is_inflation_linked=0,
-            notes="Laufender Mietertrag ausserhalb des Beratungsvermoegens.",
+            notes="Laufender Mietertrag ausserhalb des Beratungsverm\u00f6gens.",
             is_active=1,
             created_at=now,
             updated_at=now,
@@ -549,7 +666,7 @@ def upsert_foundation_example_case(db: Session, user: User) -> dict:
             id=new_uuid(),
             client_id=client.id,
             cashflow_type="Expense",
-            label="Ausbildungsunterstuetzung Tochter",
+            label="Ausbildungsunterst\u00fctzung Tochter",
             amount_rappen=_rappen(3000),
             currency="CHF",
             frequency="monatlich",
@@ -585,7 +702,7 @@ def upsert_foundation_example_case(db: Session, user: User) -> dict:
             is_ongoing=0,
             frequency=None,
             hardness="Hart",
-            notes="Kurzfristiger Liquiditaetsbedarf, der die Reserve-Logik sichtbar triggern soll.",
+            notes="Kurzfristiger Liquidit\u00e4tsbedarf, der die Reserve-Logik sichtbar ausl\u00f6st.",
             is_active=1,
             created_at=now,
             updated_at=now,
@@ -596,7 +713,7 @@ def upsert_foundation_example_case(db: Session, user: User) -> dict:
             client_id=client.id,
             goal_family="Verm\u00f6gen",
             goal_type="Verm\u00f6gensziel",
-            label="Familienvermoegen 2035",
+            label="Familienverm\u00f6gen 2035",
             rank=2,
             weight_bps=7000,
             goal_scope="Gesamtverm\u00f6gen",
@@ -607,7 +724,7 @@ def upsert_foundation_example_case(db: Session, user: User) -> dict:
             horizon_years=10,
             is_ongoing=0,
             hardness="Prim\u00e4r",
-            notes="Langfristiges Vermoegensziel auf Gesamtvermoegensbasis.",
+            notes="Langfristiges Verm\u00f6gensziel auf Gesamtverm\u00f6gensbasis.",
             is_active=1,
             created_at=now,
             updated_at=now,
@@ -618,7 +735,7 @@ def upsert_foundation_example_case(db: Session, user: User) -> dict:
             client_id=client.id,
             goal_family="Cashflow",
             goal_type="Pensionsausgabe",
-            label="Einkommensbruecke Pension",
+            label="Einkommensbr\u00fccke Pension",
             rank=3,
             weight_bps=6000,
             goal_scope="Gesamtverm\u00f6gen",
@@ -630,7 +747,7 @@ def upsert_foundation_example_case(db: Session, user: User) -> dict:
             is_ongoing=1,
             frequency="j\u00e4hrlich",
             hardness="Prim\u00e4r",
-            notes="Datierter Ausgabenstrom nach Rueckzug aus dem Erwerbsleben.",
+            notes="Datierter Ausgabenstrom nach dem R\u00fcckzug aus dem Erwerbsleben.",
             is_active=1,
             created_at=now,
             updated_at=now,
@@ -641,7 +758,7 @@ def upsert_foundation_example_case(db: Session, user: User) -> dict:
             client_id=client.id,
             goal_family="Rendite",
             goal_type="Renditeziel",
-            label="Mindestrendite Advisory",
+            label="Mindestrendite Beratungsverm\u00f6gen",
             rank=4,
             weight_bps=2500,
             goal_scope="Beratungsverm\u00f6gen",
@@ -652,7 +769,7 @@ def upsert_foundation_example_case(db: Session, user: User) -> dict:
             horizon_years=10,
             is_ongoing=0,
             hardness="Opportunistisch",
-            notes="Explizites Renditeziel fuer die Strategieauswertung.",
+            notes="Explizites Renditeziel f\u00fcr die Strategieauswertung.",
             is_active=1,
             created_at=now,
             updated_at=now,
