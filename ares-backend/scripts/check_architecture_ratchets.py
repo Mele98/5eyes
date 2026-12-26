@@ -224,7 +224,12 @@ FAN_OUT_EXEMPT_LEAVES = frozenset(
      # H-317b: amtliche SNB-Monatsendkurse (devkum, USD/EUR) als reine Daten
      # (aus der Rohdatei mit gepinnter Pruefsumme erzeugt, wie die BFS-Tafel) --
      # Kursabgleich-Import und Tests lesen dieselbe Quelle ohne neue Modulkante.
-     "core.snb_fx_reference"}
+     "core.snb_fx_reference",
+     # H-314 W4-1: Katalog der hypothetischen Faktorschocks (Parameter, IC-
+     # Vorlage) und Fenster der CHF-Ereignisse E1/E2 als reine Daten (nur
+     # Standardbibliothek) -- Depot-Check, Stress-Replay und Analyse-Bindung
+     # lesen dieselbe Quelle ohne neue Modulkante.
+     "core.stress_hypothetical", "core.stress_chf_events"}
 )
 _STDLIB = frozenset(sys.stdlib_module_names) | {"__future__"}
 _DYNAMIC_IMPORT_CALLS = frozenset({"__import__", "import_module"})

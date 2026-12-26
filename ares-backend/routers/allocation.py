@@ -155,6 +155,7 @@ from services.depot_check import (
     SideFeeWriteError,
     benchmark_fee_overview,
     compute_depot_check,
+    soll_equity_beta_x10000,  # H-314 W4-1
     external_holdings_overview,
     live_cost_comparison,
     provider_fees_overview,
@@ -1973,7 +1974,7 @@ def get_backtest_stress_replays(
     """
     mandate = _get_mandate_or_404(mandate_id, db, current_user)
     require_backtest_customer_release()  # H-294
-    return gated_stress_replays(db, mandate)
+    return gated_stress_replays(db, mandate, equity_beta_x10000=soll_equity_beta_x10000(db, mandate))  # H-314 W4-1
 
 
 @router.get("/optimizer-policies", response_model=list[OptimizerPolicyResponse])
@@ -2608,7 +2609,7 @@ def create_depot_snapshot(
         "created": created,
         # H-294: historische Stresszahlen nur nach Kundenfreigabe.
         "ist_stress": (
-            compute_ist_stress(snapshot, StressFx(db, snapshot["currency"])) if backtest_customer_release()
+            compute_ist_stress(snapshot, StressFx(db, snapshot["currency"]), db=db) if backtest_customer_release()
             else backtest_withheld(scenarios=[])
         ),
         # PORTFOLIO-DATA-001: Frische/Abgleich sichtbar; blockiert nur mit aktiver Policy.
@@ -2775,7 +2776,7 @@ def get_depot_snapshot_stress_replays(
     mandate = _get_mandate_or_404(mandate_id, db, current_user)
     require_backtest_customer_release()  # H-294
     snapshot = _verified_depot_snapshot_or_http(db, mandate, snapshot_id)
-    return compute_ist_stress(snapshot, StressFx(db, snapshot["currency"]))
+    return compute_ist_stress(snapshot, StressFx(db, snapshot["currency"]), db=db)
 
 
 # ===========================================================================

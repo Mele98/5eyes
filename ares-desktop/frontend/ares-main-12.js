@@ -3268,12 +3268,12 @@ function dcRender(data, stress){
 
   var fc = d.fund_characteristics || {};
   document.getElementById('dc-fc-ter').textContent = fc.weighted_ter_bps ? fmtPct(fc.weighted_ter_bps,2) + (fc.covered_share_bps < 10000 ? ' (für ' + fmtPct(fc.covered_share_bps||0,1) + ' des Depots belegt)' : '') : '—';
-  document.getElementById('dc-fc-duration').textContent = fc.weighted_duration_years_x10 ? fmtNumber(fc.weighted_duration_years_x10/10,1) + ' J' : '—';
+  document.getElementById('dc-fc-duration').textContent = fc.duration_coverage_bps ? fmtNumber(fc.weighted_duration_years_x10/10,1) + ' J' : '—';
   document.getElementById('dc-fc-esg').textContent = fc.weighted_esg_score_x10 ? fmtNumber(fc.weighted_esg_score_x10/10,1) + ' / 100' : '—';
   document.getElementById('dc-fc-hhi').textContent = noIst ? '—' : hhi.top_positions || 0;
 
   dcRenderTopPositions(d.top_positions || []);
-  if(typeof dcRenderKennzahlen==='function') dcRenderKennzahlen(data); // H-314 W4-5/W4-6
+  if(typeof dcRenderKennzahlen==='function') dcRenderKennzahlen(data, stress); // H-314 W4-1/5/6
   dcRenderLiquidity(d.liquidity_profile || {});
   dcRenderStressReplays(stress);
   dcRenderWarnings(data.warnings || []);

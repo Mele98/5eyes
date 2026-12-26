@@ -154,6 +154,8 @@ def test_init_result_dict_has_all_top_level_keys():
         # H-314 W4-6 / W4-5: Bonitaet der Obligationen, Tracking Error ex ante
         "bond_credit_quality",
         "tracking_error_exante",
+        # H-314 W4-1: hypothetische Szenarien H1-H6
+        "hypothetical_stress",
     }
     assert expected_keys == set(result.keys())
 

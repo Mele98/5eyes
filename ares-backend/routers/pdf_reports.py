@@ -3273,6 +3273,10 @@ def _build_depotcheck_data(
         # «für diesen Depotcheck nicht berechnet»).
         tracking_error_exante=dc.get("tracking_error_exante"),
         bond_credit_quality=dc.get("bond_credit_quality"),
+        hypothetical_stress=dc.get("hypothetical_stress"),
+        chf_events_soll=sr.get("chf_events") if historical_released else None,
+        chf_events_ist=(ist_stress or {}).get("chf_events") if historical_released else None,
+        chf_events_note=None if historical_released else BACKTEST_WITHHELD_NOTE,
     )
 
 

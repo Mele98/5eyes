@@ -196,7 +196,7 @@ def test_rating_column_in_app_and_pdf(stored):
     assert "Rating" in flat and "nicht erfasst" in flat
     main = (FRONTEND / "ares-main-12.js").read_text(encoding="utf-8")
     assert "'Rating:left'" in main and "p.credit_rating === 'nicht_erfasst' ? 'nicht erfasst'" in main
-    assert "if(typeof dcRenderKennzahlen==='function') dcRenderKennzahlen(data);" in main
+    assert "if(typeof dcRenderKennzahlen==='function') dcRenderKennzahlen(data, stress);" in main
 
 
 def test_stored_v3_rerenders_bit_identically(stored):
@@ -219,8 +219,9 @@ def test_tampered_cma_binding_is_rejected(stored):
 
 def _as_v2(analysis: dict) -> dict:
     legacy = copy.deepcopy(analysis)
-    for key in ("tracking_error_exante", "bond_credit_quality"):
+    for key in ("tracking_error_exante", "bond_credit_quality", "hypothetical_stress"):  # H-314 W4-1
         legacy["result"].pop(key)
+    legacy["result"].get("fund_characteristics", {}).pop("duration_coverage_bps", None)
     for row in legacy["result"]["top_positions"]:
         row.pop("credit_rating", None)
     # [INT] 3e: V3 bindet auch die Seitengebuehren (#1165) -- V2 hat keinen der

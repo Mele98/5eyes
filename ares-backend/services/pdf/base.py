@@ -593,6 +593,13 @@ class DepotCheckData:
     # (Tracking Error ex ante, Bonitaet der Obligationen); None = Version vor 3.
     tracking_error_exante: dict | None = None
     bond_credit_quality: dict | None = None
+    # H-314 W4-1: gespeicherter Block der hypothetischen Szenarien (None =
+    # Version vor 3) und die CHF-Ereignisse E1/E2 (SOLL aus dem gebundenen
+    # Stress-Input, IST aus dem Snapshot; None = nicht freigegeben/nicht gebunden).
+    hypothetical_stress: dict | None = None
+    chf_events_soll: dict | None = None
+    chf_events_ist: dict | None = None
+    chf_events_note: str | None = None
 
 
 @dataclass(frozen=True)

@@ -1277,6 +1277,11 @@ def master_data_consistency_errors(fields: dict) -> list[str]:
         errors.append("hedge_currency ist nur bei abgesicherten Anteilsklassen (is_hedged=true) zulaessig")
     if fields.get("ter_as_of") and fields.get("ter_bps") is None:
         errors.append("ter_as_of ohne ter_bps: Stichtag nur zusammen mit einer TER erfassen")
+    # H-314 W4-1: ein erfasstes Beta braucht seine Quelle; Quelle/Stichtag nie ohne Beta.
+    if fields.get("equity_beta_x100") is not None and not fields.get("beta_source"):
+        errors.append("beta_source ist Pflicht, sobald ein Beta (equity_beta_x100) erfasst ist")
+    if (fields.get("beta_source") or fields.get("beta_as_of")) and fields.get("equity_beta_x100") is None:
+        errors.append("beta_source/beta_as_of nur zusammen mit einem Beta (equity_beta_x100) erfassen")
     return errors
 
 
@@ -1416,6 +1421,13 @@ class _ProductMasterDataFields(BaseModel):
     )
     has_gating: Optional[bool] = Field(default=None, description="Gating/Ruecknahmebeschraenkung moeglich.")
     gating_terms: Optional[str] = Field(default=None, description="Gating-Bedingungen (Freitext, optional).")
+    # H-314 W4-1: erfasstes Aktien-Beta fuer den Titelstress (None = nicht erfasst).
+    equity_beta_x100: Optional[int] = Field(
+        default=None, ge=0, le=500,
+        description="Aktien-Beta x100 (z.B. 115 = 1.15); None = nicht erfasst (Sektor-/Fondsregel).",
+    )
+    beta_source: Optional[str] = Field(default=None, description="Quelle des Betas (Pflicht mit Beta).")
+    beta_as_of: Optional[str] = Field(default=None, description="Stichtag des Betas (YYYY-MM-DD).")
 
     @field_validator("domicile", mode="before")
     @classmethod
@@ -1463,7 +1475,12 @@ class _ProductMasterDataFields(BaseModel):
     def _validate_ter_as_of(cls, v):
         return normalize_as_of_date(v, field_name="ter_as_of")
 
-    @field_validator("ter_source", "retrocession_source", mode="before")
+    @field_validator("beta_as_of", mode="before")
+    @classmethod
+    def _validate_beta_as_of(cls, v):
+        return normalize_as_of_date(v, field_name="beta_as_of")
+
+    @field_validator("ter_source", "retrocession_source", "beta_source", mode="before")
     @classmethod
     def _validate_sources(cls, v, info):
         return normalize_source(v, field_name=info.field_name)
@@ -1718,6 +1735,10 @@ class ProductResponse(BaseResponse):
     notice_period_days: Optional[int] = None
     has_gating: Optional[bool] = None
     gating_terms: Optional[str] = None
+    # H-314 W4-1: Aktien-Beta (None = nicht erfasst).
+    equity_beta_x100: Optional[int] = None
+    beta_source: Optional[str] = None
+    beta_as_of: Optional[str] = None
     is_active: int
     # 2026-08-05 (Fondsuniversum): NULL = globaler/geteilter Katalog,
     # gesetzt = privater Fonds dieses Tenants (server-derived, siehe

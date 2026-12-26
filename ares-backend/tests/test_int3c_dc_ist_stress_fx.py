@@ -33,7 +33,8 @@ def test_pdf_ist_stress_uses_reference_currency_fx_like_the_api(session_factory)
         snapshot = _snapshot(s, mandate)
         analysis = dca.build_depot_check_analysis(s, mandate, snapshot)
         got = dca.analysis_ist_stress(s, mandate, analysis)
-        expected = ds.compute_ist_stress(snapshot, StressFx(s, snapshot["currency"]))
+        # H-314 W4-1: wie die API (GET .../stress-replays) mit den CHF-Ereignissen.
+        expected = ds.compute_ist_stress(snapshot, StressFx(s, snapshot["currency"]), db=s)
     assert got is not None
     assert got == expected
     assert got["currency"] == snapshot["currency"]

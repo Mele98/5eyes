@@ -48,8 +48,10 @@ from core.evidence import SCHEME_V1_ASCII, canonical_json, evidence_hash
 from models.mandates import Mandate
 from models.review import Product
 from services.backtest_stress import StressFx, compute_stress_bundle, stress_catalog_hash
+from services.backtest_stress import chf_event_bundle_for  # H-314 W4-1 (E1/E2)
 from core.external_holdings_rule import ORIGIN_EXTERNAL, VALUATION_BASIS_EXTERNAL, strict_converter, unvalued_message
 from services.depot_check import PRODUCT_ASSET_CLASS_ALIASES, _select_latest_run, external_holdings_valuation
+from services.depot_check import ist_equity_beta_from_snapshot  # H-314 W4-1
 from services.portfolio_engine_live_rebalancing import value_mandate_holdings
 from services.portfolio_handoff import (
     HoldingsValuationIncompleteError,
@@ -305,7 +307,7 @@ _STATUS_WARNINGS = {
 }
 
 
-def compute_ist_stress(snapshot: dict, fx: StressFx) -> dict:
+def compute_ist_stress(snapshot: dict, fx: StressFx, *, db: Session | None = None) -> dict:
     """Stress-Replay (bestehende Szenarien) auf den IST-Gewichten des Snapshots,
     in der Referenzwaehrung von ``fx`` (H-306 Rest 1: Kurse des Stresszeitraums,
     Aufrufer: ``StressFx(db, snapshot["currency"])``; ohne Kurse Szenario mit
@@ -341,6 +343,13 @@ def compute_ist_stress(snapshot: dict, fx: StressFx) -> dict:
             result["warning"] = bundle["currency_note"]
     if status in _STATUS_WARNINGS:
         result["warning"] = _STATUS_WARNINGS[status]
+    if db is not None and weights is not None:
+        # H-314 W4-1: CHF-Ereignisse E1/E2 auf die IST-Gewichte, Aktien mit dem
+        # Beta des Bestands; eigener Hash (``result_hash`` bleibt unveraendert).
+
+        result["chf_events"] = chf_event_bundle_for(
+            db, weights, snapshot["currency"], equity_beta_x10000=ist_equity_beta_from_snapshot(db, snapshot))
+        result["chf_events_hash"] = _sha256(result["chf_events"])
     result["result_hash"] = _sha256({
         "snapshot_hash": snapshot["snapshot_hash"],
         "stress_catalog_hash": catalog_hash,

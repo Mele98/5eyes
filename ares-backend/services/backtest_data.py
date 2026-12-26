@@ -789,6 +789,42 @@ def load_daily_returns_series(
     return (anchor, series, fx_meta)
 
 
+def load_event_closes(db: Session, dates: Iterable[str]) -> dict[str, dict]:
+    """H-314 W4-1 (E1/E2): Schlusskurse je Anlageklasse an genau ``dates``.
+
+    Je Klasse EINE Quelle nach ``PRICE_SOURCE_PRIORITY_VERSION`` -- dieselbe
+    Wahl wie ``load_daily_returns_series`` ueber die ganze Reihe (H-310a c).
+    Returns ``{bucket: {"source", "proxy_name", "currency", "closes": {iso: close}}}``;
+    ``currency`` leer, wenn die Reihe keine oder mehrere Waehrungen traegt."""
+    wanted = {str(d) for d in dates}
+    rows = db.query(
+        AssetClassPriceHistory.asset_class, AssetClassPriceHistory.source, AssetClassPriceHistory.price_date,
+        AssetClassPriceHistory.close_rappen, AssetClassPriceHistory.currency,
+    ).all()
+    by_source: dict[str, dict[str, list[tuple[str, int, str]]]] = {}
+    for asset_class, source, price_date, close_rappen, currency in rows:
+        bucket = ASSET_CLASS_DE_TO_EN.get(str(asset_class or "").strip())
+        try:
+            close = int(close_rappen)
+        except (TypeError, ValueError):
+            continue
+        if not bucket or close <= 0:
+            continue
+        by_source.setdefault(bucket, {}).setdefault(str(source or ""), []).append(
+            (str(price_date), close, str(currency or "").upper()))
+    chosen, _conflicts = _choose_price_sources(by_source)
+    out: dict[str, dict] = {}
+    for bucket, source in chosen.items():
+        obs = by_source[bucket][source]
+        currencies = {ccy for _d, _c, ccy in obs}
+        out[bucket] = {
+            "source": source, "proxy_name": proxy_neutral_name(source),
+            "currency": next(iter(currencies)) if len(currencies) == 1 else "",
+            "closes": {d: close for d, close, _ccy in obs if d in wanted},
+        }
+    return out
+
+
 RESOLUTIONS = ("annual", "daily")
 
 

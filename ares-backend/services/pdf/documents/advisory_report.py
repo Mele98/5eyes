@@ -18,6 +18,8 @@ from __future__ import annotations
 
 from core.customer_terms import (
     STRESS_RECOVERY_SHORT_LABEL,
+    STRESS_NOTE_BULLET,
+    hypothetical_note_sections,  # H-314 W4-1
     stress_note_blocks,
     stress_recovery_text,
     READONLY_VIEW_MODE, customer_term, decision_footer_label, is_final_document, normalize_mode, short_reference,
@@ -3021,7 +3023,11 @@ def _bp_no_entry_hint(styles: dict) -> Table:
 # ---------------------------------------------------------------------------
 
 def _build_stress_replay_flowables(sr: dict, styles: dict) -> list[Any]:
-    """Stress-Replay-Tabelle im Advisory-Report-PDF."""
+    """Stress-Replay-Tabelle im Advisory-Report-PDF.
+
+    Integrationsbefund 3e/3 (#1171): Ergebnis zuerst -- die Tabelle(n) stehen
+    oben, die gegliederten Hinweise (Datengrundlage, Wechselkurse, Grenzen,
+    hypothetische Szenarien) folgen danach; kein Hinweis geht verloren."""
     out: list[Any] = []
     out.append(Paragraph("Sektion 17", styles["kicker"]))
     out.append(Paragraph("Historische Stress-Szenarien", styles["h1"]))
@@ -3031,12 +3037,15 @@ def _build_stress_replay_flowables(sr: dict, styles: dict) -> list[Any]:
 
     note = str(sr.get("note") or "")
     scenarios = list(sr.get("scenarios") or [])
+    hypothetical = sr.get("hypothetical") or None
+    events = sr.get("chf_events") or None
     if sr.get("data_pending") or not scenarios:
         out.append(_editorial_note(
             "Stress-Replay",
             note or "Stress-Replay aktuell nicht verfügbar.",
             styles,
         ))
+        out.extend(_hypothetical_flowables(hypothetical, None, styles))
         return out
 
     out.append(Paragraph(
@@ -3047,34 +3056,149 @@ def _build_stress_replay_flowables(sr: dict, styles: dict) -> list[Any]:
         f"{STRESS_FEE_SCOPE_NOTE}",
         _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
     ))
-    if sr.get("currency_note"):
-        # H-306 AUD-BT-11: Waehrung der Szenariozahlen; H-317b: gegliedert
-        # («Was gezeigt wird», «Datengrundlage», «Wechselkurse», «Grenzen»).
-        out.append(Spacer(1, 2 * mm))
-        out.extend(_stress_note_flowables(str(sr.get("currency_note")), styles))
-    out.append(Spacer(1, 5 * mm))
+    out.append(Spacer(1, 4 * mm))
     # H-317 (G5): Tabelle samt Schlussnotiz zusammenhalten (keine verwaiste Zeile
     # oder Notiz auf neuer Seite); Kopf wiederholt, falls sie doch umbricht.
     block: list[Any] = [_stress_replay_table(scenarios, styles)]
     if note:
-        block.append(Spacer(1, 5 * mm))
+        block.append(Spacer(1, 3 * mm))
         block.append(Paragraph(
             _escape(note),
             _ar_paragraph_style(styles["micro"], color=COLOR_INK_SUBTLE),
         ))
     out.append(KeepTogether(block))
+    out.extend(_hypothetical_flowables(hypothetical, events, styles, notes=False))
+    if sr.get("currency_note"):
+        # H-306 AUD-BT-11: Waehrung der Szenariozahlen; H-317b: gegliedert
+        # («Was gezeigt wird», «Datengrundlage», «Wechselkurse», «Grenzen»).
+        out.append(Spacer(1, 4 * mm))
+        out.extend(_stress_note_flowables(str(sr.get("currency_note")), styles))
+    out.extend(_hypothetical_notes(hypothetical, events, styles))
     return out
 
 
-def _stress_note_flowables(text: str, styles: dict) -> list[Any]:
+def _hypothetical_flowables(hypothetical: dict | None, events: dict | None, styles: dict, *,
+                            notes: bool = True) -> list[Any]:
+    """H-314 W4-1: Faktorschocks (Spalte «Vorschlag») und CHF-Ereignisse E1/E2
+    als Tabellen; die Hinweise mit ``notes`` direkt danach. Zellen und Saetze
+    kommen fertig aus Depot-Check bzw. Stress-Replay (keine Rechnung hier)."""
+    out: list[Any] = []
+    if hypothetical and hypothetical.get("soll") is None:
+        # Kein Vorschlag mit Produkten: ein Satz mit Grund (nie eine leere Tabelle).
+        notes = [line for note in hypothetical.get("hinweise") or []
+                 for line, side in zip(note["punkte"], note.get("seiten") or []) if side == "soll"]
+        out.append(Spacer(1, 4 * mm))
+        out.append(Paragraph(_escape(notes[0] if notes else hypothetical["titel"]),
+                             _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED)))
+        hypothetical = None
+    if hypothetical and hypothetical.get("status") == "berechnet":
+        out.append(Spacer(1, 6 * mm))
+        out.append(KeepTogether([
+            Paragraph(_escape(hypothetical["titel"]), styles["h3"]),
+            Spacer(1, 1.5 * mm),
+            Paragraph(_escape(hypothetical["einleitung"]), _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED)),
+            Spacer(1, 2 * mm),
+            _hypothetical_table(hypothetical, styles),
+        ]))
+    table = _chf_event_table(events, styles) if events else None
+    if table is not None:
+        out.append(Spacer(1, 6 * mm))
+        out.append(KeepTogether([Paragraph(_escape(events["titel"]), styles["h3"]), Spacer(1, 2 * mm), table]))
+    if notes:
+        out.extend(_hypothetical_notes(hypothetical, events, styles))
+    return out
+
+
+def _hypo_cell(text: str, styles: dict, *, color=None, bold: bool = False, right: bool = False) -> Paragraph:
+    return Paragraph(
+        _escape(text).replace(" %", "&nbsp;%"),
+        _ar_paragraph_style(styles["caption_tabular" if right else "caption"], color=color or COLOR_INK,
+                            font=FONT_SANS_BOLD if bold else None, alignment=TA_RIGHT if right else None),
+    )
+
+
+def _hypo_table_style() -> TableStyle:
+    return TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LEFTPADDING", (0, 0), (-1, -1), _STRESS_CELL_PADDING),
+        ("RIGHTPADDING", (0, 0), (-1, -1), _STRESS_CELL_PADDING),
+        ("TOPPADDING", (0, 0), (-1, -1), 4),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ("LINEBELOW", (0, 0), (-1, 0), 0.4, COLOR_RULE),
+        ("LINEBELOW", (0, 1), (-1, -1), 0.2, COLOR_RULE),
+    ])
+
+
+def _hypothetical_table(block: dict, styles: dict) -> Table:
+    """Szenario | Vorschlag (Waehrung) | in % -- nur die Spalte des Vorschlags."""
+    inner = PAGE_SIZE[0] - MARGIN_LEFT - MARGIN_RIGHT
+    ccy = block.get("referenzwaehrung") or "CHF"
+    rows = [[_th("Szenario", styles), _th(f"Vorschlag ({ccy})", styles), _th("in %", styles)]]
+    for row in block.get("zeilen") or []:
+        cell = row["soll"]
+        shown = cell.get("status") == "berechnet"
+        color = COLOR_STATUS_ROT if shown and int(cell.get("loss_rappen") or 0) < 0 else COLOR_INK_MUTED
+        rows.append([
+            _hypo_cell(row["label"], styles, bold=True),
+            _hypo_cell(cell["betrag_text"] if shown else "—", styles, color=color, right=True),
+            _hypo_cell(cell["prozent_text"] if shown else "—", styles, color=color, right=True, bold=shown),
+        ])
+    table = Table(rows, colWidths=[inner * 0.56, inner * 0.26, inner * 0.18], repeatRows=1)
+    table.setStyle(_hypo_table_style())
+    return table
+
+
+def _chf_event_table(events: dict, styles: dict) -> Table | None:
+    """Ereignis | Zeitraum | Rendite | Max. Verlust (nicht ausgewiesen: «—»)."""
+    entries = list(events.get("scenarios") or []) + list(events.get("unavailable_scenarios") or [])
+    if not entries:
+        return None
+    inner = PAGE_SIZE[0] - MARGIN_LEFT - MARGIN_RIGHT
+    rows = [[_th("Ereignis", styles), _th("Zeitraum", styles), _th("Rendite", styles), _th("Max. Verlust", styles)]]
+    for entry in sorted(entries, key=lambda e: e["id"]):
+        shown = entry.get("rendite_text") is not None
+        ret = int(entry.get("cumulative_return_bps") or 0)
+        rows.append([
+            _hypo_cell(entry["label"], styles, bold=True),
+            _hypo_cell(entry["period"], styles, color=COLOR_INK_MUTED),
+            _hypo_cell(entry["rendite_text"] if shown else "—", styles, right=True, bold=shown,
+                       color=(COLOR_STATUS_GRUEN if ret >= 0 else COLOR_STATUS_ROT) if shown else COLOR_INK_MUTED),
+            _hypo_cell(entry["max_verlust_text"] if shown else "—", styles, right=True,
+                       color=COLOR_STATUS_ROT if shown else COLOR_INK_MUTED),
+        ])
+    table = Table(rows, colWidths=[inner * 0.32, inner * 0.36, inner * 0.16, inner * 0.16], repeatRows=1)
+    table.setStyle(_hypo_table_style())
+    return table
+
+
+def _hypothetical_notes(hypothetical: dict | None, events: dict | None, styles: dict) -> list[Any]:
+    shown = hypothetical and hypothetical.get("status") == "berechnet" and hypothetical.get("soll") is not None
+    sections = hypothetical_note_sections(
+        hypothetical if shown else None,
+        [("Vorschlag", events)] if events else [], with_intro=False, sides=("soll",))
+    if not sections:
+        return []
+    lines = []
+    for heading, items in sections:
+        lines.append(heading)
+        lines.extend(f"{STRESS_NOTE_BULLET}{item}" for item in items)
+    return [Spacer(1, 3 * mm), *_stress_note_flowables("\n".join(lines), styles, headings=[h for h, _i in sections])]
+
+
+def _stress_note_flowables(text: str, styles: dict, headings=None) -> list[Any]:
     """H-317b: Stresshinweis als kurze Absaetze (Ueberschrift, Stichpunkte);
-    ein aelterer ungegliederter Hinweis bleibt ein Absatz."""
+    ein aelterer ungegliederter Hinweis bleibt ein Absatz. ``headings``:
+    weitere Ueberschriften (H-314 W4-1: hypothetische Szenarien)."""
     caption = _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED)
     blocks = stress_note_blocks(text)
+    if headings:
+        blocks = [("heading", line) if kind == "text" and line in headings else (kind, line)
+                  for kind, line in blocks]
     if not any(kind == "heading" for kind, _line in blocks):
         return [Paragraph(_escape(text), caption)]
     heading = _ar_paragraph_style(styles["caption"], color=COLOR_INK_SUBTLE, font=FONT_SANS_BOLD)
     heading.spaceBefore = 2 * mm
+    heading.keepWithNext = 1  # H-314 W4-1 (G5): keine verwaiste Ueberschrift am Seitenende
     bullet = _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED)
     bullet.bulletColor = bullet.textColor
     bullet.bulletFontName = bullet.fontName

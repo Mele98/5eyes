@@ -4065,6 +4065,7 @@ _PRODUCT_CLEARABLE_MASTER_DATA_FIELDS = (
     "distribution_policy", "valor", "minimum_investment_minor_units",
     "listing_status", "internal_product_id", "price_source", "nav_frequency", "nav_as_of",
     "redemption_period_days", "notice_period_days", "has_gating", "gating_terms",
+    "equity_beta_x100", "beta_source", "beta_as_of",  # H-314 W4-1
 )
 
 

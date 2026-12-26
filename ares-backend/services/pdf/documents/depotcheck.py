@@ -14,6 +14,10 @@ from reportlab.lib.units import mm
 from reportlab.platypus import CondPageBreak, KeepTogether, PageBreak, Paragraph, Spacer, Table, TableStyle
 
 from core.customer_terms import (
+    CHF_EVENTS_TITLE,
+    hypothetical_note_sections,
+    HYPO_STRESS_NOT_COMPUTED_REASON,
+    HYPO_STRESS_TITLE,
     CREDIT_QUALITY_TITLE,
     TE_EXANTE_TITLE,
     not_computed_line,
@@ -52,8 +56,13 @@ from services.pdf.components.single_report_disclaimer import (
     make_single_report_cover,
 )
 from services.pdf.components.stress_table import make_stress_table
+from services.pdf.components.stress_table import (  # H-314 W4-1
+    make_chf_event_table,
+    make_hypothetical_table,
+    note_paragraphs,
+)
 from services.pdf.components.wealth_chart import make_wealth_chart
-from services.pdf.styles import FONT_BOLD, FONT_DEFAULT, make_paragraph_styles
+from services.pdf.styles import FONT_BOLD, FONT_DEFAULT, PAGE_SIZE, make_paragraph_styles
 from core.presentation_rounding import format_amount_minor, format_bps_as_pct
 from core.external_holdings_rule import recommendation_zero_message
 
@@ -228,6 +237,8 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
         flowables.append(_fallback(
             data.stress_note or "Noch keine belastbaren Stress-Szenarien verfügbar."
         ))
+    if not with_ist:
+        _append_hypothetical(flowables, data, with_ist=False)
     flowables.append(PageBreak())
 
     _start_page(
@@ -510,6 +521,7 @@ def _append_ist_part(flowables: list, ctx: PDFContext, data: DepotCheckData, adv
             data.ist_stress_currency_note or stress_legacy_local_note(ctx.base_currency)))
     else:
         flowables.append(_fallback(data.ist_stress_note or "Historische Simulation: nicht verfügbar."))
+    _append_hypothetical(flowables, data, with_ist=True)
     flowables.append(PageBreak())
 
     depot = [w for w in data.depot_warnings if str(w).strip()]
@@ -736,6 +748,53 @@ def _performance_notices(ctx, performance: dict) -> list[dict]:
         benchmark_side_fee=performance.get("benchmark_side_fee"),
         comparison_equivalence=performance.get("comparison_equivalence"),
     )
+
+
+def _hypothetical_computed(data: DepotCheckData) -> bool:
+    return bool(data.hypothetical_stress) and data.hypothetical_stress.get("status") == "berechnet"
+
+
+def _hypothetical_not_computed(data: DepotCheckData) -> str:
+    """H-314 W4-1: aeltere Depot-Checks (vor Version 3) bzw. ohne Ergebnis."""
+    block = data.hypothetical_stress or {}
+    texts = block.get("texte") or [n for note in block.get("hinweise") or [] for n in note["punkte"]][:2]
+    return " ".join(texts) or not_computed_line(HYPO_STRESS_TITLE, HYPO_STRESS_NOT_COMPUTED_REASON)
+
+
+#: H-314 W4-1: Platz, ab dem der Abschnitt noch auf der Stressseite beginnt
+#: (Titel, Einleitung und die Faktortabelle zusammen).
+HYPO_MIN_SPACE = 70 * mm
+
+
+def _append_hypothetical(flowables, data: DepotCheckData, *, with_ist: bool) -> None:
+    """H-314 W4-1: im Fluss nach dem historischen Stress (keine eigene, halb
+    leere Seite) -- Tabellen zuerst (Faktorschocks, Franken-Ereignisse),
+    danach die gegliederten Hinweise als umbrechbare Absaetze. Aeltere
+    Analysen (vor Version 3): ein Satz «nicht berechnet»."""
+    if not _hypothetical_computed(data):
+        flowables.append(Spacer(1, 3 * mm))
+        flowables.append(_fallback(_hypothetical_not_computed(data)))
+        return
+    width = PAGE_SIZE[0] - 24 * mm
+    block = data.hypothetical_stress
+    flowables.append(Spacer(1, 5 * mm))
+    flowables.append(CondPageBreak(HYPO_MIN_SPACE))
+    flowables.append(_section_title(block["titel"]))
+    flowables.append(_fallback(block["einleitung"]))
+    flowables.append(Spacer(1, 2 * mm))
+    sides = None if with_ist else [("soll", "Vorschlag")]
+    flowables.append(KeepTogether([make_hypothetical_table(block, width, sides)]))
+    events = ([("Heutiges Depot", data.chf_events_ist)] if with_ist else []) + [("Vorschlag", data.chf_events_soll)]
+    event_table = make_chf_event_table(events, width)
+    flowables.append(Spacer(1, 3 * mm))
+    flowables.extend(_section_block(CHF_EVENTS_TITLE))
+    if event_table is not None:
+        flowables.append(KeepTogether([event_table]))
+    else:
+        flowables.append(_fallback(data.chf_events_note or "Historische Franken-Ereignisse: nicht verfügbar."))
+    flowables.append(Spacer(1, 2.5 * mm))
+    flowables.extend(note_paragraphs(hypothetical_note_sections(
+        block, events, with_intro=False, sides=("ist", "soll") if with_ist else ("soll",))))
 
 
 FINDINGS_INTRO = ("Abweichungen des heutigen Depots von der Strategie und Hinweise zur "

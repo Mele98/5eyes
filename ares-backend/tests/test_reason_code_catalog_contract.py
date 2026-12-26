@@ -45,6 +45,12 @@ CATALOG = {m.value for m in ReasonCode}
 # mit Funktion und Anzahl: eine neue dynamische Stelle mit gleichem Text
 # (andere Funktion oder zusaetzliche Zeile) faellt auf (K-2-Review N1).
 KNOWN_UNRESOLVED: dict[tuple[str, str, str], int] = {
+    # H-314 W4-1: die Zellen der hypothetischen Szenarien reichen den Grund
+    # ihrer Seite bzw. ihres Szenarios weiter (Erzeugung in factor_stress_block
+    # ._scope / compute_factor_stress / _hypothetical_stress_block, dort statisch).
+    ('services/depot_check.py', '_fs_not_shown', 'reason_code'): 1,
+    ('services/depot_check.py', 'factor_stress_block', 'ist_code'): 1,
+    ('services/depot_check.py', 'factor_stress_block', 'soll_code'): 1,
     # H-226 B6: die Vorschau gibt den je Satz gespeicherten Code nur wieder
     # (erzeugt in services/import_jobs._plan, dort statisch katalogisiert).
     ('services/import_jobs.py', 'job_payload', 'r.planned_reason'): 1,

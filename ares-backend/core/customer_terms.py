@@ -1260,3 +1260,149 @@ def not_computed_line(title: str, reason_text: str | None = None) -> str:
     """«<Titel>: für diesen Depotcheck nicht berechnet[ (<Grund>)].»"""
     reason = f" ({reason_text})" if reason_text else ""
     return f"{title}: {NOT_COMPUTED_FOR_THIS_CHECK}{reason}."
+
+
+# --- H-314 W4-1: hypothetische Szenarien und CHF-Ereignisse -------------------
+#
+# Eine Quelle fuer API, App und PDF: der Depot-Check bzw. der Stress-Replay legt
+# die fertigen Saetze in sein Ergebnis; App und PDF zeigen sie unveraendert.
+HYPO_STRESS_TITLE = "Hypothetische Szenarien (sofortiger Schock, Annahmen)"
+HYPO_STRESS_NOT_COMPUTED_REASON = "Stand vor 2026-12"
+HYPO_STRESS_INTRO = (
+    "Die Tabelle zeigt, wie stark sich der Wert Ihres Depots sofort ändern würde, wenn nur "
+    "der genannte Markt sich wie beschrieben bewegt. Das sind gesetzte Annahmen und keine "
+    "Prognosen. Alle anderen Märkte bleiben unverändert. Erholungen, Kosten und "
+    "Umschichtungen sind nicht berücksichtigt."
+)
+HYPO_STRESS_LABELS = {
+    "H1": "Franken +15 % gegenüber allen Währungen",
+    "H2": "Euro −15 % gegenüber dem Franken",
+    "H3": "US-Dollar −15 % gegenüber dem Franken",
+    "H4": "Zinsen +2 Prozentpunkte",
+    "H5": "Aktienmärkte −30 %",
+    "H6": "Kreditaufschläge steigen",
+}
+HYPO_STRESS_DESCRIPTIONS = {
+    "H1": ("Franken wertet gegenüber allen anderen Währungen um 15 % auf. Betroffen ist der "
+           "nicht abgesicherte Fremdwährungsanteil."),
+    "H2": "Euro verliert gegenüber dem Franken 15 %. Betroffen ist der nicht abgesicherte Euro-Anteil.",
+    "H3": ("US-Dollar verliert gegenüber dem Franken 15 %. Betroffen ist der nicht abgesicherte "
+           "Dollar-Anteil."),
+    "H4": ("Zinsen steigen über alle Laufzeiten um 2 Prozentpunkte. Gerechnet ist der Kursverlust "
+           "der Obligationen über die Duration, ohne Zinsertrag danach."),
+    "H5": ("Aktienmärkte fallen um 30 %. Einzeltitel und Branchenprodukte sind mit einem höheren "
+           "Faktor gerechnet (Beta), weil sie stärker schwanken können als der Gesamtmarkt."),
+    "H6": ("Die Zinsaufschläge für Schuldner steigen je nach Bonität (AAA +0.25, AA +0.5, A +1, "
+           "BBB +2, BB +4.5, B und ohne Rating +6.5, CCC +10 Prozentpunkte)."),
+}
+HYPO_STRESS_REASON_TEXTS = {
+    "STRESS_HYPO_REFERENCE_CURRENCY_UNSUPPORTED": (
+        "nicht anwendbar: die Franken-Szenarien gelten nur für Mandate mit Referenzwährung CHF"),
+    "STRESS_RATE_DURATION_MISSING": (
+        "nicht ausgewiesen: für mindestens eine Obligation ist keine Duration erfasst; eine "
+        "Teilzahl würde den Verlust unterschätzen"),
+    "STRESS_EXPOSURE_NOT_VALUED": "das heutige Depot ist nicht vollständig bewertet",
+    "STRESS_SOLL_NOT_AVAILABLE": "kein aktueller Vorschlag mit Produkten vorhanden",
+    "STRESS_HISTORY_DATA_MISSING": (
+        "nicht ausgewiesen: Tageskurse oder Wechselkurse fehlen an einem Stichtag des Ereignisses"),
+}
+# {x}/{y}/{z}: Prozentwerte samt Zeichen.
+HYPO_DURATION_COVERAGE_TEXT = (
+    "Für {x} der Obligationen ist die Duration erfasst, für {y} ist eine Annahme je "
+    "Anlagekategorie verwendet, für {z} fehlt sie."
+)
+HYPO_DURATION_MISSING_POSITIONS_TEXT = "Ohne Duration: {names}."
+HYPO_RATING_MISSING_TEXT = (
+    "Für {x} der Obligationen ist kein Rating erfasst; dafür gilt die strenge Annahme wie "
+    "für tiefe Bonität."
+)
+HYPO_CURRENCY_UNASSIGNED_TEXT = (
+    "Für {x} des Depots ist die Währung nicht zugeordnet; dieser Anteil ist in allen "
+    "Währungsszenarien als betroffen gerechnet."
+)
+HYPO_BETA_TEXT = (
+    "Aktienfaktor (Beta) im Durchschnitt {beta}. Herkunft, in % der Aktien: Produktdaten "
+    "{produktdaten}, Branchenwerte {sektor_proxy}, breite Fonds (1.00) {fonds}, ohne "
+    "Produktdaten (strenge Annahme 1.40) {ohne_produktdaten}."
+)
+HYPO_LIMIT_TEXTS = (
+    "Die Schocks sind isoliert, linear und sofort; Konvexität, Optionen bei strukturierten "
+    "Produkten und Kündigungsrechte fehlen.",
+    "Das Beta beruht auf Branchenwerten, nicht auf einer Messung je Titel; das "
+    "Emittentenrisiko ist nicht enthalten.",
+    "Bei Fonds stammt das Rating aus einem einzigen erfassten Wert; tiefere Bonitäten im "
+    "Fonds sind nicht sichtbar.",
+)
+HYPO_NOTE_HEADINGS = ("Abdeckung", "Grenzen")
+HYPO_SIDE_LABELS = {"ist": "Heutiges Depot", "soll": "Vorschlag"}
+HYPO_BOTH_SIDES_LABEL = "Heutiges Depot und Vorschlag"
+# {side}: Seite(n); {labels}: betroffene Szenarien; {grund}: Grundtext.
+HYPO_CELLS_NOT_SHOWN_TEXT = "{side}, {labels}: {grund}."
+HYPO_SHOWN_HEADING = "Was gezeigt wird"
+HYPO_RELEASE_HEADING = "Freigabe"
+# {fusstext}: Freigabevermerk der Parameter (IC_UNRELEASED_FOOTER).
+HYPO_RELEASE_TEXT = "Parameter der hypothetischen Szenarien: {fusstext}."
+
+CHF_EVENTS_TITLE = "Historische Franken-Ereignisse"
+CHF_EVENTS_NOTE_HEADING = "Franken-Ereignisse"
+CHF_EVENTS_INTRO = (
+    "Historisches Ereignis: Wertänderung der heutigen Anlageklassen-Gewichte über das "
+    "genannte Zeitfenster, umgerechnet in Franken."
+)
+CHF_EVENT_LABELS = {
+    "E1": "Franken-Höchststand und Mindestkurs 2011",
+    "E2": "Aufhebung des Mindestkurses 2015",
+}
+CHF_EVENT_PERIODS = {
+    "E1": "30.6.2011 – 6.9.2011 (Tiefpunkt 10.8.2011)",
+    "E2": "14.1.2015 – 16.1.2015 (Schlusskurse)",
+}
+CHF_EVENT_PHASE_LABELS = {
+    ("E1", "a"): "Aufwertung bis 10.8.2011",
+    ("E1", "b"): "Mindestkurs 6.9.2011",
+    ("E2", "a"): "Aufhebung 15.1.2015",
+}
+CHF_EVENT_LIMIT_TEXT = (
+    "Die Ereignisse gelten auf Ebene der Anlageklassen mit heutigen Gewichten; sie sind "
+    "nicht das Depot von damals."
+)
+# {beta}: Aktienfaktor mit zwei Nachkommastellen.
+CHF_EVENT_BETA_TEXT = "Aktien mit dem Aktienfaktor (Beta) {beta} des Depots gerechnet."
+CHF_EVENT_BETA_CLASS_TEXT = "Aktien mit dem Faktor 1.00 der Anlageklasse gerechnet (ohne Titelstress)."
+CHF_EVENT_SOURCE_TEXT = (
+    "Je Ereignis eine Kursquelle: Tagesschlusskurse des Ares-Kursspeichers genau an den "
+    "Stichtagen; fehlt ein Kurs, wird das Ereignis nicht ausgewiesen."
+)
+
+
+def hypothetical_note_sections(block: dict | None, events: list[tuple[str, dict | None]] = (), *,
+                               with_intro: bool = True, sides=("ist", "soll")) -> list[tuple[str, list[str]]]:
+    """Gegliederte Hinweise unter den Tabellen: Einleitung (ohne ``with_intro``
+    steht sie ueber der Tabelle), Abdeckung, Grenzen, Franken-Ereignisse,
+    Freigabevermerk -- jede Zeile genau einmal. ``sides``: gezeigte Spalten;
+    Saetze nur einer nicht gezeigten Seite entfallen (sie gehoeren zu keiner
+    Zahl des Kanals)."""
+    sections: list[tuple[str, list[str]]] = []
+    if block and block.get("status") == "berechnet":
+        if with_intro:
+            sections.append((HYPO_SHOWN_HEADING, [block["einleitung"]]))
+        for note in block.get("hinweise") or []:
+            seiten = note.get("seiten") or ["beide"] * len(note["punkte"])
+            kept = [line for line, side in zip(note["punkte"], seiten) if side == "beide" or side in sides]
+            if kept:
+                sections.append((note["titel"], kept))
+    event_lines: list[str] = []
+    shown = [(label, bundle) for label, bundle in events if bundle is not None]
+    for label, bundle in shown:
+        if not event_lines:
+            event_lines.append(bundle["einleitung"])
+        # Zwei Seiten: der Beta-Satz traegt die Seite (sonst wie in der App).
+        event_lines.extend(f"{label}: {line}" if len(shown) > 1 and line.startswith("Aktien") else line
+                           for line in bundle.get("texte") or [])
+    seen: set[str] = set()
+    event_lines = [line for line in event_lines if not (line in seen or seen.add(line))]
+    if event_lines:
+        sections.append((CHF_EVENTS_NOTE_HEADING, event_lines))
+    if block and block.get("freigabe_text"):
+        sections.append((HYPO_RELEASE_HEADING, [block["freigabe_text"]]))
+    return sections
