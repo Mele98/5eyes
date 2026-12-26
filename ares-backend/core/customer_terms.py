@@ -951,7 +951,7 @@ def cost_display_amounts(payload) -> dict | None:
         None if item.get("amount_rappen") is None else int(item["amount_rappen"]) for item in items]
     if any(0 < abs(shown[i]) < _COST_DISPLAY_UNIT for idx in members.values() for i in idx):
         return {"rule": COST_DISPLAY_RULE, "decimals": 2, "items": shown, **exact,
-                "first_year_rappen": sum(exact.values())}
+                "first_year_rappen": sum(exact.values()), "hinweis": None}
     keys = [key for key, _freq in _COST_GROUPS]
     first_year_units = _half_up_units(sum(exact.values()))
     try:
@@ -964,4 +964,58 @@ def cost_display_amounts(payload) -> dict | None:
         return None
     return {"rule": COST_DISPLAY_RULE, "decimals": 0, "items": shown,
             **{key: group_units[key] * _COST_DISPLAY_UNIT for key in keys},
-            "first_year_rappen": first_year_units * _COST_DISPLAY_UNIT}
+            "first_year_rappen": first_year_units * _COST_DISPLAY_UNIT,
+            "hinweis": cost_display_note(payload.get("currency"))}
+
+
+# H-318b P2-7 (Pruefer A318b2): die Verteilung wird unter jeder Kostentabelle
+# erklaert -- wer Satz x Basis nachrechnet, kann eine Zeile um weniger als eine
+# Einheit anders runden.
+_WHOLE_UNIT_NAMES = {"CHF": "Franken", "EUR": "Euro", "USD": "Dollar", "GBP": "Pfund"}
+
+
+def cost_display_note(currency) -> str:
+    """Fussnote unter der Kostentabelle (alle Kanaele, eine Quelle)."""
+    ccy = str(currency or "CHF").upper().strip() or "CHF"
+    unit = _WHOLE_UNIT_NAMES.get(ccy, f"ganze Einheiten {ccy}")
+    unit = unit if unit.startswith("ganze") else f"ganze {unit}"
+    return (f"Beträge auf {unit} so verteilt, dass sie das Total ergeben; "
+            f"Abweichung je Zeile unter {ccy} 1.")
+
+
+# H-318b (Pruefer A318b2 P1-1/P1-2/P2-1/P2-3): Texte zur Depotbasis des
+# Depotchecks. Die Strategiequoten (Beratungsbericht, Strategie) bleiben
+# unveraendert; nur der Depotcheck rechnet Ziel und Band auf den Depotwert um.
+# Platzhalter: {depot}, {reserve}, {rest}, {strategy} (formatierte Betraege).
+DEPOT_BASIS_APPLIED = "angewendet"
+DEPOT_BASIS_NOT_ASSESSABLE = "nicht_bewertbar"
+DEPOT_BASIS_REASON_INCOMPLETE = "ist_unvollstaendig"
+DEPOT_BASIS_REASON_DERIVED = "ist_abgeleitet"
+DEPOT_BASIS_REASON_BELOW_RESERVE = "depot_unter_reserve"
+DEPOT_BASIS_ASSUMPTION_TEXT = (
+    "Annahme: Die fixe Liquiditätsreserve der Strategie ({reserve}) wird ganz in diesem Depot gehalten."
+)
+# Kurzer Hinweis direkt unter der Tabelle (eine Zeile, haengt an der Tabelle);
+# die Erlaeuterung steht bei den Hinweisen darunter.
+DEPOT_BASIS_TEXTS = {
+    DEPOT_BASIS_APPLIED: "Ziel, Abweichung und Bandbreite in % des Depotwerts {depot}. " + DEPOT_BASIS_ASSUMPTION_TEXT,
+    DEPOT_BASIS_REASON_BELOW_RESERVE: "Ziel in % des Depotwerts {depot}. " + DEPOT_BASIS_ASSUMPTION_TEXT,
+    DEPOT_BASIS_REASON_INCOMPLETE: (
+        "Ziel und Bandbreite sind Quoten der Strategie, nicht auf das Depot umgerechnet: Der Bestand"
+        " ist nicht vollständig bewertet, der Depotwert ist daher nicht bekannt."
+    ),
+    DEPOT_BASIS_REASON_DERIVED: (
+        "Ziel und Bandbreite sind Quoten der Strategie, nicht auf das Depot umgerechnet: Der Bestand"
+        " ist ganz oder teilweise aus Zielbeträgen abgeleitet."
+    ),
+}
+DEPOT_BASIS_DETAIL_TEXTS = {
+    DEPOT_BASIS_APPLIED: (
+        "Die übrigen Anlageklassen teilen den Rest des Depots ({rest}) im Verhältnis der Strategie;"
+        " die Strategie selbst umfasst {strategy}."
+    ),
+    DEPOT_BASIS_REASON_BELOW_RESERVE: (
+        "Der Depotwert reicht nicht für die Reserve: Ziel ist 100 % Reserve, die übrigen Anlageklassen"
+        " haben Ziel 0 %."
+    ),
+}

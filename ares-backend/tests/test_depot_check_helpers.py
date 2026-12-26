@@ -155,6 +155,8 @@ def test_init_result_dict_has_all_top_level_keys():
         # Punktband-Hinweise in CHF (App und PDF aus einer Quelle)
         "ist_anzeige",
         "band_hinweise",
+        # H-318b (A318b2): Ziel/Band des Depotchecks auf den Depotwert (eigene Felder)
+        "depot_basis",
     }
     assert expected_keys == set(result.keys())
 

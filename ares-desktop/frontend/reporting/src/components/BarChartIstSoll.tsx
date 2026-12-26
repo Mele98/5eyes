@@ -179,7 +179,7 @@ function BarRow({ item, sollText, showBands, driftThresholdBps }: BarRowProps) {
       </div>
 
       <div className={`text-right font-mono tabular-nums text-caption ${driftClass}`}>
-        <div data-testid="bar-drift">{formatBpsSignedPct(item.drift_bps)}</div>
+        <div data-testid="bar-drift">{/* H-318b P2-8: Prozentpunkte */ formatBpsSignedPct(item.drift_bps).replace(/\u00a0%$/, '\u00a0Pp')}</div>
         {status === 'outside' ? (
           <div className="font-sans text-micro uppercase tracking-wider">
             ausserhalb Band

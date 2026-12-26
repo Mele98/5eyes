@@ -591,6 +591,8 @@ class DepotCheckData:
     holdings_changed_note: str | None = None
     # H-318b P1-6/P2-6: Punktband-Erklaerung (dieselben Saetze wie in der App).
     band_notes: list[str] = field(default_factory=list)
+    # H-318b (A318b2): Depotbasis bzw. Grund ohne Umrechnung, unter der IST-Tabelle.
+    depot_basis_note: str | None = None
     # H-318b P2-2: Anzeige der IST-Tabelle (services.depot_check.ist_bucket_display).
     ist_display: Mapping[str, object] | None = None
 

@@ -972,8 +972,9 @@ def test_asset_allocation_shows_ist_and_soll_percentages():
     # Aktien IST 25.0 % / SOLL 35.0 %
     assert "25.0%" in normalized
     assert "35.0%" in normalized
-    # Drift −10.0 %
-    assert "-10.0%" in normalized or "−10.0%" in normalized
+    # Drift −10.0 Pp (H-318b P2-8: Abweichung zweier Quoten in Prozentpunkten)
+    assert "-10.0Pp" in normalized or "−10.0Pp" in normalized
+    assert "-10.0%" not in normalized and "−10.0%" not in normalized
 
 
 def test_asset_allocation_shows_data_basis_banner_when_ist_basiert_auf_soll():
@@ -1633,8 +1634,9 @@ def test_ab_backtest_section_shows_bucket_deltas():
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
     text = "\n".join((page.extract_text() or "") for page in reader.pages).replace(" ", "")
     assert "Aktien" in text
-    assert "-5.0%" in text
-    assert "+5.0%" in text
+    # H-318b P2-8: Differenz zweier Quoten in Prozentpunkten
+    assert "-5.0Pp" in text
+    assert "+5.0Pp" in text
 
 
 def test_ab_backtest_section_shows_stress_diff():

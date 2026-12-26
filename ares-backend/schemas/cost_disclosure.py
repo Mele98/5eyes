@@ -137,6 +137,7 @@ class CostDisplayAmounts(BaseModel):
     one_time_rappen: int = 0
     annual_rappen: int = 0
     first_year_rappen: int = 0
+    hinweis: Optional[str] = Field(None, description="H-318b P2-7: Fussnote zur Verteilung auf ganze Einheiten.")
 
 
 class CostTotals(BaseModel):

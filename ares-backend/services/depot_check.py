@@ -37,6 +37,7 @@ from core.holdings_rule import DERIVED_IST_STATUS, ist_fully_derived, ist_partia
 from core.reason_codes import DomainError
 from core.presentation_rounding import allocation_pct_texts, format_amount_minor, split_largest_remainder, whole_units
 from core.customer_terms import sector_label  # H-306 rest2: deutsche Sektornamen
+from core import customer_terms as _terms  # H-318b (A318b2): Texte der Depotbasis
 from models.allocation import TargetAllocation
 from models.review import Product, RecommendationHolding, RecommendationPosition, RecommendationRun
 from models.wealth import WealthPosition
@@ -295,6 +296,8 @@ def _init_result_dict(mandate: Mandate) -> dict:
         # und Erklaerung des Punktbands in CHF -- eine Quelle fuer App und PDF.
         "ist_anzeige": None,
         "band_hinweise": [],
+        # H-318b (A318b2): Ziel/Band des Depotchecks auf den Depotwert (None = Strategiequoten gelten).
+        "depot_basis": None,
         "buckets": {},  # bucket → {ist_bps, soll_bps, ist_rappen, drift_bps, in_band, band}
         "country_exposure_bps": {},
         "sector_exposure_bps": {},
@@ -500,46 +503,104 @@ def ist_position_display(display: Mapping | None, records, bucket_of) -> dict:
     return out
 
 
-def _depot_target_basis(ta, target_bucket_rappen: Mapping, depot_rappen: int) -> dict | None:
-    """H-318b (Koordinator, Fall w4dc «mixed»): eine Basis je Zeile. Zielquoten
-    gelten fuer jede Groesse, eine fixe Reserve ist ein Betrag. Weicht der
-    Depotwert D von der Strategie S (Summe der Zielbetraege) ab, zaehlt im
-    Depot die Reserve R als Betrag (R / D) und die uebrigen Anlageklassen
-    anteilig auf den Rest: Quote x (D - R) x S / (D x (S - R)). Bei D = S ist
-    der Faktor exakt 1 (unveraendert). None ohne Punktband oder bei D = S."""
-    if ta is None or depot_rappen <= 0:
+def depot_check_basis(ta, target_bucket_rappen: Mapping, buckets: Mapping, depot_rappen,
+                      ist_status: str | None, currency: str) -> dict | None:
+    """H-318b (Pruefer A318b2, Koordinator-Entscheide P1-1/P1-2/P2-1/P2-3):
+    Ziel und Band des DEPOTCHECKS auf den Depotwert D. Die Strategiequoten in
+    ``buckets[*].soll_bps/band_*/in_band`` bleiben unveraendert (Beratungsbericht,
+    Erkenntnisse, Reporting lesen sie); die Depotbasis steht in eigenen Feldern.
+
+    Annahme (offengelegt): die fixe Reserve R der Strategie liegt ganz in
+    diesem Depot. Dann ist das Ziel der Reserve R_b / D, die uebrigen Klassen
+    teilen den Rest D - R im Verhaeltnis ihrer Strategiequoten w_b:
+    w_b x (D - R) / (D x W), W = Summe der w_b ausserhalb der Reserve. Die Ziele
+    ergeben zusammen exakt 100 % (groesster Rest auf 10000 bps). Bei D <= R ist
+    das Ziel 100 % Reserve (mehrere Reserven anteilig R_b / R), die uebrigen
+    Klassen 0 % -- Status «ausserhalb», sobald dort Bestand liegt.
+
+    ``None``: ohne Punktband mit Reserve, ohne Depotwert, bei D = S (die
+    Strategiequoten gelten unveraendert) oder mit ausgeblendetem Soll. Ist der
+    Bestand unvollstaendig bewertet oder abgeleitet, gibt es keine Umrechnung,
+    nur den typisierten Grund (``status`` nicht_bewertbar, ``grund``)."""
+    terms = _terms
+    if ta is None:
         return None
     fixed = [bucket for bucket in BUCKET_LABELS
              if is_fixed_band(getattr(ta, f"band_{bucket}_min_bps", None), getattr(ta, f"band_{bucket}_max_bps", None))
-             and target_bucket_rappen.get(bucket)]
-    strategy = sum(max(0, int(v or 0)) for v in target_bucket_rappen.values())
-    reserve = sum(int(target_bucket_rappen[bucket]) for bucket in fixed)
-    if not fixed or strategy <= reserve or strategy == depot_rappen:
+             and int(target_bucket_rappen.get(bucket) or 0) > 0]
+    if not fixed:
         return None
-    return {"fixed": fixed, "reserve": reserve, "strategy": strategy, "depot": int(depot_rappen),
-            "reserve_by_bucket": {bucket: int(target_bucket_rappen[bucket]) for bucket in fixed},
-            "num": max(0, int(depot_rappen) - reserve) * strategy, "den": int(depot_rappen) * (strategy - reserve)}
+    strategy = sum(max(0, int(v or 0)) for v in target_bucket_rappen.values())
+    reserve_by_bucket = {bucket: int(target_bucket_rappen[bucket]) for bucket in fixed}
+    reserve = sum(reserve_by_bucket.values())
+    ccy = str(currency or "CHF").upper()
+    out = {"status": None, "grund": None, "hinweis": None, "erlaeuterung": None, "depot_basis_rappen": None,
+           "strategie_rappen": strategy, "reserve_rappen": reserve}
+    if ist_status in (IST_STATUS_INCOMPLETE, IST_STATUS_DERIVED):
+        grund = (terms.DEPOT_BASIS_REASON_INCOMPLETE if ist_status == IST_STATUS_INCOMPLETE
+                 else terms.DEPOT_BASIS_REASON_DERIVED)
+        return {**out, "status": terms.DEPOT_BASIS_NOT_ASSESSABLE, "grund": grund,
+                "hinweis": terms.DEPOT_BASIS_TEXTS[grund]}
+    depot = int(depot_rappen or 0)
+    if depot <= 0 or depot == strategy:
+        return None
+    weights = {bucket: max(0, _safe_int(getattr(ta, f"target_{bucket}_bps", 0)))
+               for bucket in BUCKET_LABELS if bucket not in fixed}
+    total_weight = sum(weights.values())
+    below = depot <= reserve or total_weight <= 0
+    keys = list(BUCKET_LABELS)
+    numerators = {bucket: reserve_by_bucket[bucket] * (1 if below else total_weight) for bucket in fixed}
+    numerators.update({bucket: 0 if below else weights[bucket] * (depot - reserve) for bucket in weights})
+    targets = dict(zip(keys, split_largest_remainder(10000, [numerators[k] for k in keys], keys)))
+    rows = {}
+    for bucket in keys:
+        info = (buckets or {}).get(bucket) or {}
+        amount = int(info.get("ist_rappen") or 0)
+        if bucket in fixed:
+            low = high = targets[bucket]
+            in_band = info.get("in_band")  # Punktband: Betragsvergleich, unabhaengig von der Basis
+        elif below:
+            low = high = 0
+            in_band = in_band_amount(amount, depot, 0, 0)  # Ziel 0 %: im Band nur ohne Bestand
+        else:
+            raw_min = getattr(ta, f"band_{bucket}_min_bps", None)
+            raw_max = getattr(ta, f"band_{bucket}_max_bps", None)
+
+            def scaled(bps):
+                return None if bps is None else (2 * int(bps) * (depot - reserve) * 10000 + depot * total_weight) \
+                    // (2 * depot * total_weight)
+            low, high = scaled(raw_min), scaled(raw_max)
+            # ungerundet: Anteil a / D gegen Grenze x (D - R) / (D x W)  <=>  a x W gegen Grenze x (D - R)
+            in_band = in_band_amount(amount * total_weight, (depot - reserve) * 10000, raw_min, raw_max)
+        ist_bps = info.get("ist_bps")
+        rows[bucket] = {"soll_bps": targets[bucket], "band_min_bps": low, "band_max_bps": high,
+                        "in_band": in_band, "drift_bps": None if ist_bps is None else int(ist_bps) - targets[bucket]}
+    grund = terms.DEPOT_BASIS_REASON_BELOW_RESERVE if below else None
+    amounts = {"depot": _whole(ccy, depot), "reserve": _whole(ccy, reserve),
+               "rest": _whole(ccy, max(0, depot - reserve)), "strategy": _whole(ccy, strategy)}
+    key = grund or terms.DEPOT_BASIS_APPLIED
+    return {**out, "status": terms.DEPOT_BASIS_APPLIED, "grund": grund,
+            "hinweis": terms.DEPOT_BASIS_TEXTS[key].format(**amounts),
+            "erlaeuterung": terms.DEPOT_BASIS_DETAIL_TEXTS[key].format(**amounts),
+            "depot_basis_rappen": depot, "zeilen": rows}
 
 
-def _half_up_ratio(num: int, den: int) -> int:
-    return (2 * num + den) // (2 * den)
+def depot_check_view(buckets: Mapping) -> dict:
+    """Anlageklassen, wie der Depotcheck sie zeigt (API-Anzeige, App, PDF):
+    die Depotbasis ueberschreibt Ziel, Band, Status und Abweichung, wo sie gilt;
+    sonst die Strategiequoten. Beratungsbericht/Reporting lesen ``buckets`` direkt."""
+    return {key: ({**info, **info["depot_basis"]} if isinstance(info, Mapping) and info.get("depot_basis")
+                  else info)
+            for key, info in (buckets or {}).items()}
 
 
-def _on_depot_basis(basis: Mapping, bucket: str, soll_bps: int, raw_min, raw_max, amount_rappen: int):
-    """(Ziel, Band unten, Band oben in bps des Depotwerts; Wert und Total fuer
-    den ungerundeten Bandvergleich)."""
-    depot = basis["depot"]
-    if bucket in basis["fixed"]:
-        # Ist das Depot kleiner als die Reserve, gehoert es ganz in die Reserve (hoechstens 100 %).
-        reserve_bps = min(10000, _half_up_ratio(int(basis["reserve_by_bucket"][bucket]) * 10000, depot))
-        return reserve_bps, reserve_bps, reserve_bps, amount_rappen, depot
-
-    def scaled(bps):
-        return None if bps is None else _half_up_ratio(int(bps) * basis["num"], basis["den"])
-    # Bandvergleich ohne Rundung: Anteil x (S - R) gegen Grenze x (D - R) x S / D.
-    return (scaled(soll_bps), scaled(raw_min), scaled(raw_max),
-            amount_rappen * (basis["strategy"] - basis["reserve"]),
-            max(0, depot - basis["reserve"]) * basis["strategy"])
+def _apply_depot_check_basis(result: dict, ta, target_bucket_rappen: Mapping, depot_rappen, currency: str) -> None:
+    basis = None if result.get("soll_ausgeblendet") else depot_check_basis(
+        ta, target_bucket_rappen, result["buckets"], depot_rappen, result.get("ist_bewertung_status"), currency)
+    rows = (basis or {}).pop("zeilen", None) or {}
+    result["depot_basis"] = basis
+    for bucket, info in result["buckets"].items():
+        info["depot_basis"] = rows.get(bucket)
 
 
 def fixed_reserve_notes(buckets: Mapping, currency: str) -> list[str]:
@@ -565,14 +626,6 @@ def fixed_reserve_notes(buckets: Mapping, currency: str) -> list[str]:
             f"Strategie) {exact(int(reserve))}, gehalten {exact(held)}, Differenz "
             f"{sign}{exact(abs(gap))} – {'im Band' if item.get('in_band') else 'ausserhalb'}. "
             f"Geprüft wird der Betrag (Toleranz ± {ccy} 1.00); die Prozentangaben sind gerundete Quoten."
-        )
-    basis = next((item["ziel_basis"] for item in (buckets or {}).values()
-                  if isinstance(item, Mapping) and item.get("ziel_basis")), None)
-    if basis:
-        notes.append(
-            f"Basis jeder Zeile ist der Depotwert {_whole(ccy, basis['depotwert_rappen'])}: Anteil heute, Ziel, "
-            f"Abweichung und Bandbreite in % davon. Die Strategie umfasst {_whole(ccy, basis['strategie_rappen'])}; "
-            "die fixe Reserve zählt im Depot als Betrag, die übrigen Anlageklassen anteilig auf den Rest."
         )
     return notes
 
@@ -1380,7 +1433,7 @@ def _aggregate_warnings(result: dict) -> None:
 
     # Bandbreiten-Verstoesse
     shown = ((result.get("ist_anzeige") or {}).get("zeilen")) or {}
-    for bucket_key, bucket_info in result["buckets"].items():
+    for bucket_key, bucket_info in depot_check_view(result["buckets"]).items():  # H-318b: wie die Tabelle
         if bucket_info.get("in_band") is False:
             ist_pct = bucket_info["ist_bps"] / 100
             band_text = (
@@ -1753,7 +1806,6 @@ def compute_depot_check(
         key = _bucket_key_from_product(prod)
         target_bucket_rappen[key] = target_bucket_rappen.get(key, 0) + max(
             0, _safe_int(getattr(rec_pos, "target_amount_rappen", 0)))
-    basis = _depot_target_basis(ta, target_bucket_rappen, total_rappen)
     for bucket in BUCKET_LABELS:
         amount_rappen = bucket_amounts_rappen.get(bucket, 0)
         ist_bps = int(round(amount_rappen / total_rappen * 10000)) if total_rappen > 0 else 0
@@ -1774,13 +1826,9 @@ def compute_depot_check(
             # nur eine fehlende Grenze (None) ist "nicht bewertbar".
             if is_fixed_band(raw_min, raw_max) and target_bucket_rappen.get(bucket):
                 fixed_reserve_rappen = target_bucket_rappen[bucket]
-            band_value, band_total = amount_rappen, total_rappen
-            if basis is not None:
-                soll_bps, band_min_bps, band_max_bps, band_value, band_total = _on_depot_basis(
-                    basis, bucket, soll_bps, raw_min, raw_max, amount_rappen)
             in_band = None if (result.get("ist_basiert_auf_soll") or result.get("ist_teilweise_abgeleitet")
                                or result.get("fremdbestand_nicht_bewertbar")) \
-                else in_band_amount(band_value, band_total, raw_min, raw_max,
+                else in_band_amount(amount_rappen, total_rappen, raw_min, raw_max,
                                     reserve_rappen=fixed_reserve_rappen)  # H-318b: ungerundet; H-310b: Punktband in CHF
         result["buckets"][bucket] = {
             "label": BUCKET_LABELS[bucket],
@@ -1795,9 +1843,6 @@ def compute_depot_check(
             "band_fixed_label": fixed_band_label(bucket) if ta is not None and is_fixed_band(raw_min, raw_max) else None,
             # H-310b: verlangte Reserve (CHF-Rappen) des Punktbands; Toleranz +/- CHF 1.
             "band_fixed_reserve_rappen": fixed_reserve_rappen,
-            # H-318b: Ziel/Band auf den Depotwert umgerechnet (None = Quote der Strategie gilt unveraendert).
-            "ziel_basis": None if basis is None else {"depotwert_rappen": total_rappen,
-                                                      "strategie_rappen": basis["strategy"]},
         }
     # STALE-ALLOCATION-HIDE-TARGETS-001 (CIO-Entscheid): ist die Soll-
     # Allokation veraltet (Risikoprofil ODER geaenderte Inputs), werden ihre
@@ -1962,9 +2007,12 @@ def compute_depot_check(
             # Kostenausweis und Kundeninformation (valued_turnover_basis).
             result["umschlagsbasis"] = _cost_disclosure.initial_turnover_basis(
                 SimpleNamespace(id=valuation_run_id))
+    # H-318b (A318b2): Depotbasis des Depotchecks in eigenen Feldern, erst nach
+    # dem Entscheid ueber die Bewertung (Teilbestand/abgeleitet: nur der Grund).
+    _apply_depot_check_basis(result, ta, target_bucket_rappen, total_rappen, _mandate_currency(mandate))
     # H-318b P2-2: gerundete Anzeige der IST-Tabelle (Summe exakt), nur mit Bestand;
     # P2-3: die Positionen auf den Wert ihrer Klasse apportioniert.
-    result["ist_anzeige"] = (ist_bucket_display(result["buckets"], total_rappen)
+    result["ist_anzeige"] = (ist_bucket_display(depot_check_view(result["buckets"]), total_rappen)
                              if result["ist_bewertung_status"] == IST_STATUS_COMPLETE else None)
     if result["ist_anzeige"] is not None:
         label_bucket = {label: key for key, label in BUCKET_LABELS.items()}
@@ -1974,7 +2022,9 @@ def compute_depot_check(
         result["ist_anzeige"]["positionen"] = {
             str(rec["position_id"]): shown[str(rec["position_id"])]
             for rec in result["top_positions"] if str(rec["position_id"]) in shown}
-    result["band_hinweise"] = fixed_reserve_notes(result["buckets"], _mandate_currency(mandate))
+    basis = result["depot_basis"] or {}
+    basis_notes = [text for text in (basis.get("hinweis"), basis.get("erlaeuterung")) if text]
+    result["band_hinweise"] = basis_notes + fixed_reserve_notes(result["buckets"], _mandate_currency(mandate))
     # Sprint U-39 (2026-06-06): Warnings-Aggregation extrahiert.
     _aggregate_warnings(result)
     return result

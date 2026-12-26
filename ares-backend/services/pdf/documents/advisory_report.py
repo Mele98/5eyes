@@ -3207,21 +3207,21 @@ def _ab_metrics_table(policy_a: dict, policy_b: dict, styles: dict) -> Table:
             "Erwartete Rendite",
             "expected_return_bps",
             format_bps_as_pct,
-            format_bps_signed_pct,
+            _signed_pp,
         ),
         (
             "Erwartete Volatilität",
             "expected_volatility_bps",
             format_bps_as_pct,
-            format_bps_signed_pct,
+            _signed_pp,
         ),
-        ("TER", "expected_ter_bps", format_bps_as_pct, format_bps_signed_pct),
+        ("TER", "expected_ter_bps", format_bps_as_pct, _signed_pp),
         ("Sharpe", "sharpe_ratio_x100", _format_x100, _format_signed_x100),
         (
             "Max. risikobehafteter Anteil",
             "max_risky_fraction_bps",
             format_bps_as_pct,
-            format_bps_signed_pct,
+            _signed_pp,
         ),
     ]
     for label, key, fmt, delta_fmt in metric_rows:
@@ -3291,7 +3291,7 @@ def _ab_bucket_diff_table(rows_in: list[dict], styles: dict) -> Table:
             ),
             Paragraph(_escape(format_bps_as_pct(item.get("a_bps"))), styles["caption_tabular"]),
             Paragraph(_escape(format_bps_as_pct(item.get("b_bps"))), styles["caption_tabular"]),
-            Paragraph(_escape(format_bps_signed_pct(delta)), styles["caption_tabular"]),
+            Paragraph(_escape(_signed_pp(delta)), styles["caption_tabular"]),
         ])
 
     page_width, _ = PAGE_SIZE
@@ -3371,6 +3371,11 @@ def _ab_policy_label(policy: dict) -> str:
         return f"{name} v{int(version)} ({suffix})"
     except (TypeError, ValueError):
         return f"{name} ({suffix})"
+
+
+def _signed_pp(bps) -> str:
+    """H-318b P2-8: Differenz zweier Prozentangaben in Prozentpunkten (``+4.6 Pp``)."""
+    return format_bps_signed_pct(bps).replace(" %", " Pp")
 
 
 def _format_x100(value: int | float | None) -> str:

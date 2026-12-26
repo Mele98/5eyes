@@ -166,6 +166,10 @@ export function Kostenausweis({ data }: KostenausweisProps) {
               </tbody>
             </table>
           )}
+          {display?.hinweis ? (
+            // H-318b P2-7: Verteilung auf ganze Einheiten erklaert (Text aus core/customer_terms.py)
+            <p className="mt-2 italic text-caption text-ink-subtle" data-testid="cost-display-note">{display.hinweis}</p>
+          ) : null}
 
           <VatBlock vat={data.vat} currency={currency} />
 

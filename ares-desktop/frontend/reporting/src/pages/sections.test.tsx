@@ -889,7 +889,8 @@ describe('Section 17: Kostenausweis (CERT-COST-PUBLICATION-001)', () => {
         first_year_rappen: 3_130_231, first_year_bps: 116 },
       display_amounts: { rule: 'groesster_rest_ganze_einheiten', decimals: 0,
         items: [2_160_000, 175_000, 487_100, 308_100],
-        one_time_rappen: 308_100, annual_rappen: 2_822_100, first_year_rappen: 3_130_200 },
+        one_time_rappen: 308_100, annual_rappen: 2_822_100, first_year_rappen: 3_130_200,
+        hinweis: 'Beträge auf ganze Franken so verteilt, dass sie das Total ergeben; Abweichung je Zeile unter CHF 1.' },
     });
     render(withRouter(<Kostenausweis data={data} />));
     expect(screen.getByText('TER').closest('tr')).toHaveTextContent("CHF 4'871");
@@ -897,6 +898,9 @@ describe('Section 17: Kostenausweis (CERT-COST-PUBLICATION-001)', () => {
     expect(screen.queryByText("CHF 4'872")).not.toBeInTheDocument();
     expect(screen.getByText("CHF 28'221")).toBeInTheDocument();
     expect(screen.getAllByText("CHF 31'302").length).toBeGreaterThan(0);
+    // A318b2 P2-7: Fussnote zur Verteilung (Text aus dem Backend)
+    expect(screen.getByTestId('cost-display-note')).toHaveTextContent(
+      'Beträge auf ganze Franken so verteilt, dass sie das Total ergeben; Abweichung je Zeile unter CHF 1.');
   });
 
   it('nutzt die echte Mandats-Waehrung statt hartkodiertem CHF', () => {

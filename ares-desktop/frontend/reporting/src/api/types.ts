@@ -1122,6 +1122,8 @@ export interface CostDisclosureDisplayAmounts {
   one_time_rappen: number;
   annual_rappen: number;
   first_year_rappen: number;
+  /** H-318b P2-7: Fussnote zur Verteilung auf ganze Einheiten. */
+  hinweis?: string | null;
 }
 
 /** K-25c: Mehrwertsteuer auf die Dienstleistungskosten der Firma (Rappen). */

@@ -137,6 +137,10 @@ def build_kostenausweis_flowables(
         missing=not_disclosable_transaction_row(data),
         display=cost_display_amounts(data),
     ))
+    shown = cost_display_amounts(data)
+    if shown and shown.get("hinweis"):  # H-318b P2-7: Fussnote zur Verteilung
+        out.append(Spacer(1, 1.5 * mm))
+        out.append(Paragraph(_escape(shown["hinweis"]), _style(styles["caption"], color=COLOR_INK_MUTED)))
 
     # AUDIT-2026-11 P1 (L1): Retrozession je Produkt -- eigener Baustein
     # (Abschnitt am Dateiende), rendert nichts ohne

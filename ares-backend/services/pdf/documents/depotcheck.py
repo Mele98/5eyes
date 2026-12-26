@@ -10,11 +10,12 @@ from copy import copy
 
 from datetime import date
 
+from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import CondPageBreak, KeepTogether, PageBreak, Paragraph, Spacer, Table, TableStyle
 from reportlab.platypus.flowables import Flowable, KeepInFrame
 
-from core.customer_terms import sector_display_map, stress_legacy_local_note
+from core.customer_terms import cost_display_amounts, sector_display_map, stress_legacy_local_note
 from core.fee_agreement import FEE_SCOPE_NOTE, STRESS_FEE_SCOPE_NOTE
 from services.backtest_stress import STRESS_REPLAY_SCOPE_LABEL
 from services.pdf.base import DepotCheckData, PDFContext
@@ -258,6 +259,9 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
         "und unvollständige Daten bleiben als solche erkennbar.",
     )
     flowables.append(make_cost_table(data.cost_disclosure, ctx.base_currency))
+    shown = cost_display_amounts(data.cost_disclosure)  # H-318b P2-7: Fussnote zur Verteilung
+    if shown and shown.get("hinweis"):
+        flowables.extend([Spacer(1, 1.5 * mm), _fallback(shown["hinweis"])])
     if data.warnings and not with_ist:
         flowables.append(Spacer(1, 5 * mm))
         flowables.extend(_section_block("Annahmen und Datenqualität"))
@@ -542,6 +546,9 @@ def _append_ist_part(flowables: list, ctx: PDFContext, data: DepotCheckData, adv
         # darf umbrechen.
         core = [_section_title("Anlageklassen heute, Ziel und Abweichung"), Spacer(1, 1 * mm),
                 make_ist_bucket_table(data.buckets, ccy, soll_hidden=data.soll_hidden, display=data.ist_display)]
+        if data.depot_basis_note and not data.soll_hidden:
+            # H-318b (A318b2 P2-2): die Basis der Spalten haengt an der Tabelle.
+            core += [Spacer(1, 0.8 * mm), _table_note(data.depot_basis_note)]
         # Passt der Block knapp nicht mehr auf die Seite, wird er leicht
         # verkleinert statt die halbe Seite leer zu lassen (_FitOrFlow); die
         # Hinweise darunter fliessen normal.
@@ -814,6 +821,15 @@ def _age_note(text: str):
     return Paragraph(
         f'<font name="{FONT_BOLD}" size="8.5" color="#7f1d1d">{_esc(text)}</font>',
         make_paragraph_styles()["small"],
+    )
+
+
+def _table_note(text: str):
+    """H-318b (A318b2 P2-2): einzeilige Fussnote, die an ihrer Tabelle haengt."""
+    return Paragraph(
+        f'<font name="{FONT_DEFAULT}" size="8" color="#64748b"><i>{_esc(text)}</i></font>',
+        ParagraphStyle("DCTableNote", parent=make_paragraph_styles()["small_muted"], spaceBefore=0, spaceAfter=0,
+                       leading=9.5),
     )
 
 

@@ -9729,6 +9729,18 @@
             "title": "First Year Rappen",
             "type": "integer"
           },
+          "hinweis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "H-318b P2-7: Fussnote zur Verteilung auf ganze Einheiten.",
+            "title": "Hinweis"
+          },
           "items": {
             "description": "Parallel zu cost_items; None ohne Betrag.",
             "items": {

@@ -544,19 +544,65 @@ def test_cost_rows_add_up_to_the_shown_totals_in_every_channel(monkeypatch):
     assert shown["items"] == oracle
     assert (shown["one_time_rappen"], shown["annual_rappen"], shown["first_year_rappen"]) == (308_100, 2_822_100, 3_130_200)
     assert CostDisclosureResponse(**{**payload, "fidleg_basis": "x", "display_amounts": shown}).display_amounts.items == oracle
+    # A318b2 P2-7: Fussnote zur Verteilung in jedem Kanal (eine Textquelle)
+    from dataclasses import replace
+
+    from core.customer_terms import cost_display_note
+    from services.pdf.documents.depotcheck import build_depotcheck_flowables
+    from tests.pdf.test_depotcheck_soll_analysis import _context, _data
+
+    note = cost_display_note("CHF")
+    assert shown["hinweis"] == note
+    assert note in re.sub(r"\s+", " ", _pdf_text(build_depotcheck_flowables(_context(), replace(_data(), cost_disclosure=payload))))
+    assert note in flat
+    assert note in _note
 
 
 def test_app_and_reporting_render_the_display_amounts():
     app = APP_JS.read_text(encoding="utf-8")
     react = REACT_COST.read_text(encoding="utf-8")
     # App: die Totale-Kacheln lesen display_amounts (gleiche Schluessel wie totals), die Zeilen items[i]
-    assert "var totals=data.display_amounts||data.totals||{},dz=totals.items;" in app
-    assert "_formatRappenChf(dz?dz[i]:item.amount_rappen, currency)" in app
+    assert "var totals=data.display_amounts||data.totals||{},dz=totals.items," in app
+    assert "F(dz?dz[i]:item.amount_rappen)" in app
     for key in ("one_time_rappen", "annual_rappen", "first_year_rappen"):
-        assert f"_formatRappenChf(totals.{key}, currency)" in app, key
+        assert f"F(totals.{key})" in app, key
         assert f"display?.{key}" in react, key
     assert "display?.items[index]" in react
     assert "formatMoneyRappen(item.amount_rappen" not in react
+
+
+def test_app_cost_table_honours_decimals_and_shows_the_footnote():
+    """A318b2 P2-4/P2-7: die App wertet ``display_amounts.decimals`` aus wie die
+    uebrigen Kanaele (Betrag unter CHF 1 -> Rappen, nie «CHF 0») und zeigt die
+    Fussnote zur Verteilung. Echte Funktionen aus dem Monolithen in Node."""
+    import json
+
+    from core.customer_terms import cost_display_amounts, cost_display_note
+    from tests.livetest_monolith_js import run_js
+
+    small = {"currency": "CHF", "cost_items": [
+        {"label": "Verwaltung", "frequency": "jährlich", "amount_rappen": 2_160_000, "included_in_total": True},
+        {"label": "Rückerstattung", "frequency": "jährlich", "amount_rappen": -40, "included_in_total": True}],
+        "totals": {"one_time_rappen": 0, "annual_rappen": 2_159_960, "first_year_rappen": 2_159_960}}
+    small["display_amounts"] = cost_display_amounts(small)
+    assert small["display_amounts"]["decimals"] == 2
+    whole = _initial_investment_cost_payload()
+    whole["display_amounts"] = cost_display_amounts(whole)
+    out = run_js(["renderCostDisclosure", "_formatRappenChf"], """
+      var r = {};
+      [['small', %s], ['whole', %s]].forEach(function(c){
+        renderCostDisclosure(c[1]);
+        r[c[0]] = {items: document.getElementById('cd-items').innerHTML,
+                   summary: document.getElementById('cd-summary').innerHTML};
+      });
+      return r;""" % (json.dumps(small), json.dumps(whole)))
+    assert "0.40" in out["small"]["items"] and "21'599.60" in out["small"]["summary"], out["small"]
+    assert cost_display_note("CHF") not in out["small"]["items"]  # exakt in Rappen: keine Verteilung
+    assert "4'871" in out["whole"]["items"] and "4'872" not in out["whole"]["items"]
+    assert "28'221" in out["whole"]["summary"] and "31'302" in out["whole"]["summary"]
+    assert cost_display_note("CHF") in out["whole"]["items"]
+    assert cost_display_note("CHF") == (
+        "Beträge auf ganze Franken so verteilt, dass sie das Total ergeben; Abweichung je Zeile unter CHF 1.")
 
 
 @pytest.mark.parametrize("seed", range(40))
@@ -597,22 +643,28 @@ _MIXED_EXT = [{"label": "Familienholding AG Namenaktie", "asset_class": "Aktien"
                "market_value_rappen": 10_000_000, "valuation_date": None, "isin": "CH0000000999"}]
 
 
+def _mixed_case(s, valued=True):
+    from tests.test_h306_dc_rechnung import TODAY
+
+    return _seed(s, _MIXED, [dict(i, valuation_date=TODAY if valued else None) for i in _MIXED_EXT])
+
+
 def test_every_column_of_a_row_uses_the_depot_value_as_basis(session_factory):
-    """Fall w4dc «mixed»: Anteil heute ist auf den Depotwert D bezogen; die fixe
-    Reserve R ist ein Betrag. Vorher stand im Ziel die Quote der Strategie S
-    (R / S = 2.6 %) neben dem Depotanteil (10.0 %): +7.4 Pp, obwohl die Reserve
-    im Depot R / D = 5.4 % ist. Orakel (eigene Bruchrechnung): Reserve R / D,
-    uebrige Klassen Quote x (D - R) x S / (D x (S - R)); Bandstatus ungerundet."""
+    """Fall w4dc «mixed» (A318b2): der Depotcheck zeigt Ziel, Band, Status und
+    Abweichung auf dem Depotwert D, in eigenen Feldern (``depot_basis``); die
+    Strategiequoten in ``soll_bps/band_*/in_band`` bleiben unveraendert.
+    Orakel (eigene Bruchrechnung): Reserve R_b / D, uebrige Klassen
+    w_b x (D - R) / (D x W); Bandstatus ungerundet a / D gegen Grenze x (D - R) / (D x W)."""
     from fractions import Fraction
 
+    from core.band_rule import in_band_amount
+    from core.customer_terms import DEPOT_BASIS_APPLIED
     from models.allocation import TargetAllocation
-    from services.depot_check import compute_depot_check
     from models.review import RecommendationPosition
-    from services.depot_check import _select_latest_run
+    from services.depot_check import _select_latest_run, compute_depot_check
 
     with session_factory() as s:
-        from tests.test_h306_dc_rechnung import TODAY
-        m, _adv = _seed(s, _MIXED, [dict(i, valuation_date=TODAY) for i in _MIXED_EXT])
+        m, _adv = _mixed_case(s)
         dc = compute_depot_check(s, m)
         run = _select_latest_run(s, m)
         S = sum(int(p.target_amount_rappen or 0) for p in
@@ -623,39 +675,203 @@ def test_every_column_of_a_row_uses_the_depot_value_as_basis(session_factory):
         bands = {b: (getattr(ta, f"band_{b}_min_bps"), getattr(ta, f"band_{b}_max_bps")) for b in dc["buckets"]}
     D = 100_000_000
     assert dc["total_advisory_wealth_rappen"] == D and S != D
-    liq = dc["buckets"]["liquidity"]
-    R = liq["band_fixed_reserve_rappen"]
+    R = dc["buckets"]["liquidity"]["band_fixed_reserve_rappen"]
     assert R == 5_420_287  # Reserve der Strategie CHF 54'202.87
-
-    def half_up(x: Fraction) -> int:
-        return int((2 * x.numerator + x.denominator) // (2 * x.denominator))
-    factor = Fraction((D - R) * S, D * (S - R))
-    assert liq["soll_bps"] == half_up(Fraction(R * 10000, D)) == 542  # 5.42 %, nicht 2.6 %
-    assert liq["drift_bps"] == 1000 - 542 and liq["in_band"] is False  # Betrag 100'000 > 54'202.87 + 1
+    W = sum(w for b, w in weights.items() if b != "liquidity")
+    exact = {b: (Fraction(R, D) if b == "liquidity" else Fraction(weights[b] * (D - R), D * W)) for b in weights}
+    assert sum(exact.values()) == 1
     for b, item in dc["buckets"].items():
-        if b == "liquidity":
-            continue
-        assert item["soll_bps"] == half_up(weights[b] * factor), b
-        low, high = bands[b]
-        share = Fraction(item["ist_rappen"], D)
-        assert item["in_band"] == (low * factor / 10000 <= share <= high * factor / 10000), b
-    shown = dc["ist_anzeige"]["zeilen"]["liquidity"]
-    assert (shown["ziel_text"], shown["abweichung_text"]) == ("5.4 %", "+4.6 Pp"), shown
-    assert any("Basis jeder Zeile ist der Depotwert CHF 1'000'000" in n for n in dc["band_hinweise"]), dc["band_hinweise"]
+        # Strategiequoten unveraendert (Beratungsbericht, Erkenntnisse, Reporting lesen sie)
+        assert item["soll_bps"] == weights[b], b
+        assert item["in_band"] == in_band_amount(item["ist_rappen"], D, *bands[b],
+                                                 reserve_rappen=item["band_fixed_reserve_rappen"]), b
+    basis = {b: item["depot_basis"] for b, item in dc["buckets"].items()}
+    assert sum(row["soll_bps"] for row in basis.values()) == 10000
+    for b, item in dc["buckets"].items():
+        assert abs(Fraction(basis[b]["soll_bps"], 10000) - exact[b]) < Fraction(1, 10000), b
+        assert basis[b]["drift_bps"] == item["ist_bps"] - basis[b]["soll_bps"], b
+        if b != "liquidity":
+            low, high = bands[b]
+            share = Fraction(item["ist_rappen"], D)
+            f = Fraction(D - R, D * W)
+            assert basis[b]["in_band"] == (low * f <= share <= high * f), b
+    assert basis["liquidity"] == {"soll_bps": 542, "band_min_bps": 542, "band_max_bps": 542,
+                                  "in_band": False, "drift_bps": 458}
+    assert dc["depot_basis"] == {
+        "status": DEPOT_BASIS_APPLIED, "grund": None, "hinweis": dc["band_hinweise"][0],
+        "erlaeuterung": dc["band_hinweise"][1], "depot_basis_rappen": D, "strategie_rappen": S, "reserve_rappen": R}
+    note, detail = dc["band_hinweise"][:2]
+    assert note == ("Ziel, Abweichung und Bandbreite in % des Depotwerts CHF 1'000'000. Annahme: Die fixe "
+                    "Liquiditätsreserve der Strategie (CHF 54'203) wird ganz in diesem Depot gehalten.")
+    assert "Rest des Depots (CHF 945'797)" in detail and "CHF 2'053'139" in detail
+    shown = dc["ist_anzeige"]["zeilen"]
+    assert (shown["liquidity"]["ziel_text"], shown["liquidity"]["abweichung_text"]) == ("5.4 %", "+4.6 Pp")
+    assert sum(int(round(float(r["ziel_text"].rstrip(" %")) * 10)) for r in shown.values()) == 1000
 
 
-def test_depot_equal_to_strategy_keeps_the_strategy_quotes():
-    """Gegenprobe: D = S -> Faktor exakt 1, Ziel = Quote der Strategie (keine Umrechnung)."""
+def test_advisory_report_keeps_the_strategy_quotes_on_every_page(session_factory):
+    """A318b2 P1-1 / Koordinator P2-8: Beratungsbericht Sektion 8, die
+    Einordnung (_check_asset_allocation) und das Reporting (dasselbe Payload)
+    zeigen die Strategiequoten wie Sektion 5 und 13 desselben Berichts; die
+    Abweichung zweier Quoten steht in Prozentpunkten."""
+    from pypdf import PdfReader
+
+    from services.advisory_report import _check_asset_allocation, compute_advisory_report
+    from services.depot_check import compute_depot_check
+    from services.pdf.documents.advisory_report import render_advisory_report_pdf_from_payload
+
+    with session_factory() as s:
+        m, adv = _mixed_case(s)
+        dc = compute_depot_check(s, m)
+        verdict = _check_asset_allocation(dc, m)
+        payload = compute_advisory_report(s, m, advisor=adv)
+    strategy = {b: item["soll_bps"] for b, item in dc["buckets"].items()}
+    items = {i["key"]: i for i in payload["asset_allocation"]["items"]}
+    assert {k: i["soll_bps"] for k, i in items.items()} == strategy
+    assert items["real_estate"]["in_band"] is True  # 20.0 % in 5-20 % der Strategie
+    assert "Immobilien" not in str(verdict)
+    pages = [re.sub(r"\s+", " ", p.extract_text() or "")
+             for p in PdfReader(BytesIO(render_advisory_report_pdf_from_payload(payload))).pages]
+    sec8 = next(p for p in pages if "Sektion 8 Asset Allocation" in p)
+    sec13 = next(p for p in pages if "Sektion 13 Building Blocks" in p)
+    labels = {"liquidity": "Liquidität", "bonds": "Obligationen", "equities": "Aktien",
+              "real_estate": "Immobilien", "alternatives": "Alternative Anlagen"}
+    for key, label in labels.items():
+        soll = re.search(re.escape(label) + r" IST [\d.]+ % SOLL ([\d.]+ %) ([+-]?[\d.]+ Pp)", sec8)
+        assert soll, (label, sec8)
+        zielquote = re.search(re.escape(label) + r" ([\d.]+ %) [\d.]+ % – [\d.]+ %", sec13)
+        assert zielquote and soll.group(1) == zielquote.group(1), (label, soll.group(1), zielquote)
+    assert "SOLL 2.6 %" in sec8 and "+7.4 Pp" in sec8 and "SOLL 5.4 %" not in sec8 and "SOLL 72.4 %" not in sec8
+    assert not re.search(r"[+-]\d+\.\d %", sec8.split("EINORDNUNG")[0]), sec8
+
+
+def test_partial_valuation_has_no_depot_basis_only_a_typed_reason(session_factory):
+    """A318b2 P1-2: ist ein Titel nicht bewertet, ist der Depotwert unbekannt --
+    keine umgerechneten Ziele, kein Hinweis auf eine Teilsumme, sondern der
+    typisierte Grund (API/App: ``depot_basis``, ``band_hinweise``)."""
+    from core.customer_terms import DEPOT_BASIS_NOT_ASSESSABLE, DEPOT_BASIS_REASON_INCOMPLETE, DEPOT_BASIS_TEXTS
+    from services.depot_check import compute_depot_check
+
+    with session_factory() as s:
+        m, _adv = _mixed_case(s, valued=False)
+        dc = compute_depot_check(s, m)
+    assert dc["ist_bewertung_status"] == "unvollstaendig"
+    assert dc["buckets"]["liquidity"]["soll_bps"] == 264  # Strategiequote, nicht 6.0 % einer Teilsumme
+    text = " ".join(dc["band_hinweise"])
+    assert "900'000" not in text and "Depotwerts" not in text, text
+    assert dc["depot_basis"]["status"] == DEPOT_BASIS_NOT_ASSESSABLE
+    assert dc["depot_basis"]["grund"] == DEPOT_BASIS_REASON_INCOMPLETE
+    assert dc["depot_basis"]["depot_basis_rappen"] is None
+    assert all(item["depot_basis"] is None for item in dc["buckets"].values())
+    assert dc["band_hinweise"][0] == DEPOT_BASIS_TEXTS[DEPOT_BASIS_REASON_INCOMPLETE]
+
+
+def _basis_ta(**weights):
     from types import SimpleNamespace
 
-    from services.depot_check import _depot_target_basis
+    fields = {}
+    for b in ("equities", "bonds", "real_estate", "alternatives", "liquidity"):
+        w, low, high = weights.get(b, (0, None, None))
+        fields.update({f"target_{b}_bps": w, f"band_{b}_min_bps": low, f"band_{b}_max_bps": high})
+    return SimpleNamespace(**fields)
 
-    ta = SimpleNamespace(**{f"band_{b}_{e}_bps": None for b in
-                            ("equities", "bonds", "real_estate", "alternatives") for e in ("min", "max")},
-                         band_liquidity_min_bps=271, band_liquidity_max_bps=271)
-    targets = {"equities": 150_000_000, "liquidity": 5_420_287}
-    assert _depot_target_basis(ta, targets, sum(targets.values())) is None
-    assert _depot_target_basis(ta, targets, 100_000_000) is not None
+
+def _basis_buckets(amounts, depot, in_band_fixed=None):
+    return {b: {"ist_rappen": amounts.get(b, 0), "ist_bps": round(amounts.get(b, 0) * 10000 / depot),
+                "in_band": (in_band_fixed or {}).get(b)}
+            for b in ("equities", "bonds", "real_estate", "alternatives", "liquidity")}
+
+
+def test_depot_basis_edge_cases():
+    """A318b2 P2-3: D <= R -> 100 % Reserve, uebrige Klassen 0 %, Status
+    «ausserhalb» bei Bestand (nie None); zwei Reserven bei D < R anteilig R_b / R;
+    Zielsumme immer 100 %. Gegenproben: D = S, ohne Reserve, Depot 0, abgeleitet."""
+    from core.customer_terms import (DEPOT_BASIS_NOT_ASSESSABLE, DEPOT_BASIS_REASON_BELOW_RESERVE,
+                                     DEPOT_BASIS_REASON_DERIVED)
+    from services.depot_check import depot_check_basis
+
+    ta = _basis_ta(equities=(7000, 6000, 7500), bonds=(2500, 1000, 3000), liquidity=(500, 500, 500))
+    targets = {"equities": 70_000_000, "bonds": 25_000_000, "liquidity": 5_000_000}  # S = 1 Mio., R = 50'000
+    for depot in (3_000_000, 5_000_000):  # D < R und D = R
+        held = {"equities": depot // 2, "liquidity": depot - depot // 2}
+        out = depot_check_basis(ta, targets, _basis_buckets(held, depot, {"liquidity": False}), depot,
+                                "vollstaendig", "CHF")
+        rows = out["zeilen"]
+        assert out["grund"] == DEPOT_BASIS_REASON_BELOW_RESERVE
+        assert rows["liquidity"]["soll_bps"] == 10000 and rows["liquidity"]["in_band"] is False
+        assert rows["equities"] == {"soll_bps": 0, "band_min_bps": 0, "band_max_bps": 0, "in_band": False,
+                                    "drift_bps": 5000}
+        assert rows["bonds"]["soll_bps"] == 0 and rows["bonds"]["in_band"] is True  # kein Bestand
+        assert sum(r["soll_bps"] for r in rows.values()) == 10000
+        assert all(r["in_band"] is not None for r in rows.values())
+    two = _basis_ta(equities=(9000, 8000, 9500), alternatives=(300, 300, 300), liquidity=(700, 700, 700))
+    two_targets = {"equities": 90_000_000, "alternatives": 1_000_000, "liquidity": 3_000_000}  # R = 40'000
+    rows = depot_check_basis(two, two_targets, _basis_buckets({"liquidity": 2_000_000}, 2_000_000), 2_000_000,
+                             "vollstaendig", "CHF")["zeilen"]
+    assert (rows["liquidity"]["soll_bps"], rows["alternatives"]["soll_bps"]) == (7500, 2500)
+    assert sum(r["soll_bps"] for r in rows.values()) == 10000
+    # D > S: Reserve kleiner, Rest hochskaliert, Summe 100 %
+    big = depot_check_basis(ta, targets, _basis_buckets({"equities": 400_000_000}, 400_000_000), 400_000_000,
+                            "vollstaendig", "CHF")["zeilen"]
+    assert big["liquidity"]["soll_bps"] == 125 and sum(r["soll_bps"] for r in big.values()) == 10000
+    # Gegenproben
+    buckets = _basis_buckets({"equities": 100_000_000}, 100_000_000)
+    assert depot_check_basis(ta, targets, buckets, 100_000_000, "vollstaendig", "CHF") is None  # D = S
+    no_reserve = _basis_ta(equities=(7000, 6000, 7500), bonds=(3000, 2500, 3500))
+    assert depot_check_basis(no_reserve, {"equities": 1, "bonds": 1}, buckets, 5, "vollstaendig", "CHF") is None
+    assert depot_check_basis(ta, targets, buckets, 0, "vollstaendig", "CHF") is None
+    derived = depot_check_basis(ta, targets, buckets, 2_000_000, "abgeleitet", "CHF")
+    assert (derived["status"], derived["grund"], derived.get("zeilen")) == (
+        DEPOT_BASIS_NOT_ASSESSABLE, DEPOT_BASIS_REASON_DERIVED, None)
+
+
+def test_app_depot_check_table_uses_the_depot_basis(session_factory):
+    """A318b2 P1-1 (App-Kanal): die App zeigt im Depotcheck Ziel, Band und
+    Status der Depotbasis (Immobilien 20.0 % > 19.4 % -> ausserhalb), dazu den
+    Basis-Hinweis; die Strategiefelder derselben Antwort bleiben unveraendert.
+    Echte Funktion aus dem Monolithen in Node, Daten aus dem echten Lauf."""
+    import json
+
+    from services.depot_check import compute_depot_check
+    from tests.livetest_monolith_js import run_js
+
+    with session_factory() as s:
+        m, _adv = _mixed_case(s)
+        dc = compute_depot_check(s, m)
+    assert dc["buckets"]["real_estate"]["in_band"] is True and dc["buckets"]["real_estate"]["depot_basis"]["in_band"] is False
+    html = run_js(["dcRenderBucketDrift"], """
+      dcRenderBucketDrift(DC.buckets, DC, '');
+      return document.getElementById('dc-bucket-drift').innerHTML;""",
+                  prelude="var DC_BUCKET_COLORS={}; var DC=%s;\nfunction fmtSignedPct(v,d){return (v>0?'+':'')+Number(v).toFixed(d)+' %%';}"
+                  % json.dumps(dc, default=str))
+    rows = {label: row for row in html.split("<tr>")[1:] for label in
+            ("Aktien", "Obligationen", "Immobilien", "Alternative Anlagen", "Liquidität") if f">{label}<" in row}
+    assert "ausserhalb" in rows["Immobilien"] and "im Band" not in rows["Immobilien"], rows["Immobilien"]
+    assert "9.0 %" in rows["Immobilien"] and "+11.0 Pp" in rows["Immobilien"]
+    assert "5.4 %" in rows["Liquidität"] and "+4.6 Pp" in rows["Liquidität"]
+    assert "Annahme: Die fixe Liquiditätsreserve der Strategie (CHF 54&#x27;203)" in html or \
+        "Annahme: Die fixe Liquiditätsreserve der Strategie (CHF 54'203)" in html
+
+
+def test_depot_check_pdf_keeps_the_basis_note_with_the_table(session_factory):
+    """A318b2 P2-2: der Basis-Hinweis steht direkt unter der Tabelle (gleiche Seite)."""
+    from pypdf import PdfReader
+
+    from routers.pdf_reports import get_depotcheck_pdf
+    from tests.test_h306_dc_rechnung import _request
+
+    with session_factory() as s:
+        m, adv = _mixed_case(s)
+        resp = get_depotcheck_pdf(m.id, _request(), analysis_snapshot_id=None, db=s, current_user=adv)
+    pages = [re.sub(r"\s+", " ", p.extract_text() or "") for p in PdfReader(BytesIO(resp.body)).pages]
+    index = next(i for i, p in enumerate(pages) if "ANLAGEKLASSEN HEUTE, ZIEL UND ABWEICHUNG" in p.upper())
+    table = pages[index]
+    assert "Annahme: Die fixe Liquiditätsreserve der Strategie (CHF 54'203) wird ganz in diesem Depot gehalten." \
+        in table, table
+    assert table.index("Total") < table.index("Annahme:")
+    # Platz reicht: Tabelle samt Hinweis bleibt bei den Kennzahlen (keine halbleere Seite davor)
+    assert "BEWERTUNGSSTICHTAG" in table.upper(), index
+    assert "5.4 %" in table and "+4.6 Pp" in table
 
 
 def test_cover_reconciliation_never_leaves_a_single_line_on_its_own_page():

@@ -437,7 +437,8 @@ GOLDEN_SORTED_TABLES_SHA256 = "1aa3070fdd59b3dbac68f06a07661fa3ada826b6b654cb86f
 # H-318b (#1167): CostDisplayAmounts + optionales display_amounts im Kostenausweis;
 # kein Feld entfernt, kein Pfad geaendert (Feld-Diff api/openapi.json: 60 hinzugefuegte,
 # 0 entfernte Zeilen; export_openapi.py; TS-Typen per gen-api-types). Vorher 640a7176...df53b9.
-GOLDEN_OPENAPI_SHA256 = "2a5ae0103fe53790913735ef36fb8ebed0604e4adb74d6d1e94297b656a86fb5"
+# Runde 3 (A318b2 P2-7): CostDisplayAmounts.hinweis (optional, +12 Zeilen, 0 entfernt).
+GOLDEN_OPENAPI_SHA256 = "b4f344392e9112ef3467f727a12e51a367679c32ab8cda825ff03e648a7c3bd8"
 
 _PROBE = """
 import hashlib, json

@@ -58,7 +58,7 @@ from services.cost_disclosure import build_cost_disclosure, fee_agreement_missin
 from core import sustainability_preference as sustainability
 from core.reason_codes import DomainError, ReasonCode
 from services.portfolio_engine_payload import ESG_CUSTOMER_CLAIM_LABELS, run_ter_lookup
-from services.depot_check import fixed_reserve_notes, ist_bucket_display, wealth_basis_breakdown
+from services.depot_check import depot_check_view, fixed_reserve_notes, ist_bucket_display, wealth_basis_breakdown
 from services.portfolio_data_release_gate import holdings_age_note, mark_stale_external_values
 from services.recommendation_release_gate import (
     firm_display_name,
@@ -3171,7 +3171,7 @@ def _build_depotcheck_data(
         sub_allocations=_aggregate_depotcheck_sub_allocations(positions),
         risk_profile_label=str(strategy.risk_profile_label or "") or None,
         risk_metrics=risk_metrics,
-        buckets=dc.get("buckets") or {},
+        buckets=depot_check_view(dc.get("buckets") or {}),  # H-318b: Depotbasis, wo sie gilt
         country_exposure_bps=dc.get("country_exposure_bps") or {},
         sector_exposure_bps=dc.get("sector_exposure_bps") or {},
         currency_exposure_bps=dc.get("currency_exposure_bps") or {},
@@ -3270,10 +3270,13 @@ def _build_depotcheck_data(
         # H-318b P2-2/P2-3: die Anzeige der Analyse (wie App/API); aeltere
         # gespeicherte Analysen ohne ``ist_anzeige`` rechnen sie gleich nach.
         ist_display=((dc.get("ist_anzeige") or ist_bucket_display(
-            dc.get("buckets") or {}, dc.get("total_advisory_wealth_rappen")))
+            depot_check_view(dc.get("buckets") or {}), dc.get("total_advisory_wealth_rappen")))
             if analysis is not None and dc.get("ist_bewertung_status") == "vollstaendig" else None),
-        band_notes=fixed_reserve_notes(dc.get("buckets") or {}, getattr(mandate, "base_currency", None))
+        band_notes=([note for note in [(dc.get("depot_basis") or {}).get("erlaeuterung")] if note]
+                    + fixed_reserve_notes(dc.get("buckets") or {}, getattr(mandate, "base_currency", None)))
         if not dc.get("soll_ausgeblendet") else [],
+        # H-318b (A318b2 P2-2): Basis bzw. typisierter Grund, direkt unter der Tabelle.
+        depot_basis_note=(dc.get("depot_basis") or {}).get("hinweis"),
     )
 
 
@@ -4357,6 +4360,8 @@ def _kundeninformation_cost_parts(db: Session, mandate: Mandate, profile: dict) 
             + ("; vorläufig, Empfehlung noch nicht freigegeben" if payload.get("source_run_status") != "Final" else "")
             + "). Massgebend ist der Kostenausweis."
         )
+        if display and display.get("hinweis"):
+            note += " " + display["hinweis"]  # H-318b P2-7: Verteilung auf ganze Einheiten erklaert
     retro: list[str] = []
     # N-890-04: Grundsatz der Firma (tenants.default_retrocession_reimbursement).
     if int(profile.get("tenant_default_retrocession_reimbursement") or 0):

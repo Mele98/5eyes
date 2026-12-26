@@ -143,7 +143,8 @@ def _drift_cell(drift_bps: int | None, threshold_bps: int) -> Paragraph:
     else:
         col = COLOR_STATUS_GRUEN
     return Paragraph(
-        format_bps_signed_pct(drift_bps),
+        # H-318b P2-8: Abweichung zweier Quoten in Prozentpunkten (wie im Depotcheck).
+        format_bps_signed_pct(drift_bps).replace(" %", " Pp"),
         _paragraph_style(
             "BarChartDrift",
             font=FONT_SANS_TABULAR,

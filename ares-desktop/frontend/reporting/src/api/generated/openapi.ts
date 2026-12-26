@@ -10643,6 +10643,11 @@ export interface components {
              */
             first_year_rappen?: number;
             /**
+             * Hinweis
+             * @description H-318b P2-7: Fussnote zur Verteilung auf ganze Einheiten.
+             */
+            hinweis?: string | null;
+            /**
              * Items
              * @description Parallel zu cost_items; None ohne Betrag.
              */

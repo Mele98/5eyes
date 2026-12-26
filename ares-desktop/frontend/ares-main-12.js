@@ -2960,16 +2960,16 @@ async function openCostDisclosureModal(){
 var CD_TOTAL_WITHOUT_TX='ohne Transaktionskosten (nicht ausweisbar)', CD_TX_NOT_VALUED='Transaktionskosten nicht ausweisbar – Depot zuerst bewerten (Depotcheck).'; // = core/customer_terms.py
 function renderCostDisclosure(data){
   if(!data) data={data_pending:true, cost_items:[], totals:{}, warnings:[]}; if(typeof renderCostRetrocessions==='function') renderCostRetrocessions(data); // P1 Retro je Produkt
-  var totals=data.display_amounts||data.totals||{},dz=totals.items; // H-318b Zeilen=Total
+  var totals=data.display_amounts||data.totals||{},dz=totals.items,F=function(r){return _formatRappenChf(r,currency,totals.decimals);}; // H-318b
   var currency=String(data.currency||'').toUpperCase().trim();  // G7 N4 / COST-RENDER-SEMANTICS-001: Waehrung des Payloads
-  var nd=!data.data_pending&&(data.transaction_cost_basis||{}).status==='nicht_ausweisbar'?' '+CD_TOTAL_WITHOUT_TX:''; // H-318b P0
+  var nd=!data.data_pending&&(data.transaction_cost_basis||{}).status==='nicht_ausweisbar'?' '+CD_TOTAL_WITHOUT_TX:'';
   var summary=document.getElementById('cd-summary');
   if(summary){
     var tiles=[
       ['Anlagebasis', _formatRappenChf(data.advisory_wealth_rappen, currency)],
-      ['Einmalig', _formatRappenChf(totals.one_time_rappen, currency)+nd],
-      ['Laufend p.a.', _formatRappenChf(totals.annual_rappen, currency)],
-      ['Erstes Jahr', _formatRappenChf(totals.first_year_rappen, currency)+nd],
+      ['Einmalig', F(totals.one_time_rappen)+nd],
+      ['Laufend p.a.', F(totals.annual_rappen)],
+      ['Erstes Jahr', F(totals.first_year_rappen)+nd],
     ];
     summary.innerHTML=tiles.map(function(t){
       return '<div style="background:var(--bg);border:1px solid var(--b1);border-radius:var(--r);padding:10px 12px">'
@@ -3008,8 +3008,8 @@ function renderCostDisclosure(data){
           if(item.is_estimate) label+=' *';
           // COST-RENDER-SEMANTICS-001: rate_bps=null ist kein 0.00%-Satz; Turnus = Backend-Text.
           var rate=(item.rate_bps==null)?'—':fmtPct(Number(item.rate_bps),2);
-          var amount=_formatRappenChf(dz?dz[i]:item.amount_rappen, currency);
-          if(item.nd) rate=amount='nicht ausweisbar'; // H-318b P0: nie CHF 0
+          var amount=F(dz?dz[i]:item.amount_rappen);
+          if(item.nd) rate=amount='nicht ausweisbar';
           var freq=String(item.frequency||'').trim()||'nicht erfasst';
           return '<div style="display:grid;grid-template-columns:1.6fr 90px 90px 110px 1fr;gap:8px;padding:9px 10px;border-bottom:1px solid var(--b1);font-size:12px;align-items:center">'
             +'<div style="color:var(--n8)">'+escapeHtml(label)+'</div>'
@@ -3019,7 +3019,7 @@ function renderCostDisclosure(data){
             +'<div style="font-size:12px;color:var(--n5)">'+escapeHtml(String(item.basis_label||'—')+(item.rate_bps!=null&&item.basis_rappen>0&&Math.abs(item.rate_bps*item.basis_rappen-item.amount_rappen*1e4)>5e3?'; Satz gerundet, exakt '+fmtPct(item.amount_rappen*1e4/item.basis_rappen,4):''))+'</div>'
             +'</div>';
         }).join('')
-        +'</div>';
+        +'</div>'+(totals.hinweis?'<div style="font-size:12px;color:var(--n5);margin-top:6px">'+escapeHtml(totals.hinweis)+'</div>':'');
     }
   }
 }
@@ -3079,9 +3079,9 @@ async function downloadCostDisclosurePdf(){
 // payload.currency hartkodiert mit "CHF " -- ein EUR-/USD-Mandat zeigte
 // damit einen falsch beschrifteten Betrag. `currency` ist jetzt Pflicht-
 // Parameter aller Aufrufer in renderCostDisclosure(); ohne Waehrung "—" (G7 N4).
-function _formatRappenChf(rappen, currency){
+function _formatRappenChf(rappen, currency, d){
   var c=String(currency||'').toUpperCase().trim();
-  return c?AresRounding.formatStoredAmount(Number(rappen||0),c,0,{typography:'screen'}):'—';
+  return c?AresRounding.formatStoredAmount(Number(rappen||0),c,d||0,{typography:'screen'}):'—';
 }
 
 async function openBausteineModal(){
@@ -3277,7 +3277,7 @@ function dcRenderBucketDrift(buckets, data, noIst){
   var html = (noIst ? '<div id="dc-no-ist" role="alert" style="color:var(--neg);font-weight:600;margin-bottom:6px">' + escapeHtml(noIst) + '</div>' : '') + '<table style="width:100%;border-collapse:collapse;font-size:12px">'
     + '<thead><tr style="background:var(--bg2)">' + ['Anlageklasse:left','IST:right','SOLL:right','Abweichung:right','Toleranzband:left','Status:center'].map(function(h){ h = h.split(':'); return '<th style="padding:5px;text-align:' + h[1] + ';border:1px solid var(--b1)">' + h[0] + '</th>'; }).join('') + '</tr></thead><tbody>';
   ['equities','bonds','real_estate','alternatives','liquidity'].forEach(function(key){
-    var b = buckets[key] || {}, sh = ((data.ist_anzeige || {}).zeilen || {})[key] || {}; // H-318b P2-2: Anzeige des Servers
+    var b = Object.assign({}, buckets[key], (buckets[key] || {}).depot_basis), sh = ((data.ist_anzeige || {}).zeilen || {})[key] || {}; // H-318b
     var ist = (b.ist_bps || 0)/100, soll = (b.soll_bps || 0)/100, drift = (b.drift_bps || 0)/100;
     var bandText = b.band_fixed_label ? escapeHtml(b.band_fixed_label) + ' ' + fmtPct(b.band_min_bps, 1) : (b.band_min_bps != null && b.band_max_bps != null) ? fmtPct(b.band_min_bps, 1) + ' – ' + fmtPct(b.band_max_bps, 1) : '—';
     var statusBadge;
@@ -3295,7 +3295,7 @@ function dcRenderBucketDrift(buckets, data, noIst){
       + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:center">' + statusBadge + '</td>'
       + '</tr>';
   });
-  var vb = (data.band_hinweise || []).concat(data.vermoegensbasis_ueberleitung || [], data.vermoegensbasis_aufschluesselung || []); // H-318b P1-6
+  var vb = (data.band_hinweise || []).concat(data.vermoegensbasis_ueberleitung || [], data.vermoegensbasis_aufschluesselung || []);
   if(data.ist_anzeige && !noIst) html += '<tr style="font-weight:600"><td style="padding:4px 6px;border:1px solid var(--b1)">Total</td><td style="padding:4px 6px;border:1px solid var(--b1);text-align:right">100.0 %</td><td colspan="4" style="border:1px solid var(--b1)"></td></tr>';
   html += '</tbody></table>' + (vb.length ? '<div id="dc-wealth-basis" style="font-size:12px;color:var(--n6);margin-top:6px">' + vb.map(escapeHtml).join('<br>') + '</div>' : '');
   document.getElementById('dc-bucket-drift').innerHTML = html;
@@ -3322,9 +3322,9 @@ function dcRenderExposureList(elId, expBps, labels){
   el.innerHTML = html;
 }
 
-function dcRenderTopPositions(positions, noIst, shown){ // H-318b P2-3 (shown)
+function dcRenderTopPositions(positions, noIst, shown){
   var el = document.getElementById('dc-top-positions');
-  if(!positions.length){ // H-318b P1-7: bei Teilbewertung nicht beurteilbar, nie «keine erfasst»
+  if(!positions.length){ // H-318b P1-7
     el.innerHTML = '<div style="color:var(--n5);font-size:12px;font-style:italic">' + escapeHtml(noIst ? 'Nicht beurteilbar: ' + noIst : 'Keine Positionen erfasst.') + '</div>';
     return;
   }
