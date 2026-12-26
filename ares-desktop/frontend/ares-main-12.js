@@ -2960,7 +2960,7 @@ async function openCostDisclosureModal(){
 var CD_TOTAL_WITHOUT_TX='ohne Transaktionskosten (nicht ausweisbar)', CD_TX_NOT_VALUED='Transaktionskosten nicht ausweisbar – Depot zuerst bewerten (Depotcheck).'; // = core/customer_terms.py
 function renderCostDisclosure(data){
   if(!data) data={data_pending:true, cost_items:[], totals:{}, warnings:[]}; if(typeof renderCostRetrocessions==='function') renderCostRetrocessions(data); // P1 Retro je Produkt
-  var totals=data.display_amounts||data.totals||{},dz=totals.items,F=function(r){return _formatRappenChf(r,currency,totals.decimals);}; // H-318b
+  var totals=data.display_amounts||data.totals||{},dz=totals.items,F=function(r){return _formatRappenChf(r,currency,totals.decimals);};
   var currency=String(data.currency||'').toUpperCase().trim();  // G7 N4 / COST-RENDER-SEMANTICS-001: Waehrung des Payloads
   var nd=!data.data_pending&&(data.transaction_cost_basis||{}).status==='nicht_ausweisbar'?' '+CD_TOTAL_WITHOUT_TX:'';
   var summary=document.getElementById('cd-summary');
@@ -3277,7 +3277,7 @@ function dcRenderBucketDrift(buckets, data, noIst){
   var html = (noIst ? '<div id="dc-no-ist" role="alert" style="color:var(--neg);font-weight:600;margin-bottom:6px">' + escapeHtml(noIst) + '</div>' : '') + '<table style="width:100%;border-collapse:collapse;font-size:12px">'
     + '<thead><tr style="background:var(--bg2)">' + ['Anlageklasse:left','IST:right','SOLL:right','Abweichung:right','Toleranzband:left','Status:center'].map(function(h){ h = h.split(':'); return '<th style="padding:5px;text-align:' + h[1] + ';border:1px solid var(--b1)">' + h[0] + '</th>'; }).join('') + '</tr></thead><tbody>';
   ['equities','bonds','real_estate','alternatives','liquidity'].forEach(function(key){
-    var b = Object.assign({}, buckets[key], (buckets[key] || {}).depot_basis), sh = ((data.ist_anzeige || {}).zeilen || {})[key] || {}; // H-318b
+    var b = Object.assign({}, buckets[key], (buckets[key]||{}).depot_basis), sh = ((data.ist_anzeige || {}).zeilen || {})[key] || {};
     var ist = (b.ist_bps || 0)/100, soll = (b.soll_bps || 0)/100, drift = (b.drift_bps || 0)/100;
     var bandText = b.band_fixed_label ? escapeHtml(b.band_fixed_label) + ' ' + fmtPct(b.band_min_bps, 1) : (b.band_min_bps != null && b.band_max_bps != null) ? fmtPct(b.band_min_bps, 1) + ' – ' + fmtPct(b.band_max_bps, 1) : '—';
     var statusBadge;
@@ -3324,7 +3324,7 @@ function dcRenderExposureList(elId, expBps, labels){
 
 function dcRenderTopPositions(positions, noIst, shown){
   var el = document.getElementById('dc-top-positions');
-  if(!positions.length){ // H-318b P1-7
+  if(!positions.length){
     el.innerHTML = '<div style="color:var(--n5);font-size:12px;font-style:italic">' + escapeHtml(noIst ? 'Nicht beurteilbar: ' + noIst : 'Keine Positionen erfasst.') + '</div>';
     return;
   }
@@ -3523,13 +3523,13 @@ function abRenderRiskMetrics(a, b, diff){
   var ret_a = fmtPct((a.expected_return_bps||0),1) ;
   var ret_b = fmtPct((b.expected_return_bps||0),1) ;
   var dRet = (diff.delta_expected_return_bps||0);
-  var dRetText = fmtSignedPct(dRet, 1);
+  var dRetText = fmtPp(dRet, 1);
   var dRetColor = dRet>0 ? 'var(--pos)' : (dRet<0 ? 'var(--neg)' : 'var(--n5)');
 
   var vol_a = fmtPct((a.expected_volatility_bps||0),1) ;
   var vol_b = fmtPct((b.expected_volatility_bps||0),1) ;
   var dVol = (diff.delta_expected_volatility_bps||0);
-  var dVolText = fmtSignedPct(dVol, 1);
+  var dVolText = fmtPp(dVol, 1);
   // Niedrigere Vola = positiv
   var dVolColor = dVol<0 ? 'var(--pos)' : (dVol>0 ? 'var(--neg)' : 'var(--n5)');
 
@@ -3564,7 +3564,7 @@ function abRenderBucketsDiff(buckets){
     var a_pct = fmtPct(b.a_bps||0, 1);
     var b_pct = fmtPct(b.b_bps||0, 1);
     var delta = (b.delta_bps||0);
-    var dText = fmtSignedPct(delta, 1);
+    var dText = fmtPp(delta, 1);
     var dColor = Math.abs(delta) >= 200 ? 'var(--neg)' : 'var(--n6)';
     var color = (DC_BUCKET_COLORS && DC_BUCKET_COLORS[key]) || 'var(--ac-oth)';
     html += '<tr>'
@@ -3611,10 +3611,10 @@ function abRenderStressDiff(scenarios, data){
       + '<td style="padding:4px 6px;border:1px solid var(--b1)"><div style="font-weight:600">' + escapeHtml(s.label||'') + '</div><div style="font-size:12px;color:var(--n5)">' + escapeHtml(s.period||'') + '</div></td>'
       + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right;color:'+aCumColor+'">' + fmtSignedPct(aCum, 1) + '</td>'
       + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right;color:'+bCumColor+'">' + fmtSignedPct(bCum, 1) + '</td>'
-      + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right;font-weight:600;color:'+dCumColor+'">' + fmtSignedPct(dCum, 1) + '</td>'
+      + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right;font-weight:600;color:'+dCumColor+'">' + fmtPp(dCum, 1) + '</td>'
       + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right;color:var(--neg)">' + fmtPct(-Math.abs(aDD), 1) + '</td>'
       + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right;color:var(--neg)">' + fmtPct(-Math.abs(bDD), 1) + '</td>'
-      + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right;font-weight:600;color:'+dDDColor+'">' + (dDD>=0&&fmtNumber(dDD/100,1)!=='0.0'?'+':'') + fmtNumber(dDD/100,1) + 'pp</td>'
+      + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right;font-weight:600;color:'+dDDColor+'">' + fmtPp(dDD, 1) + '</td>'
       + '</tr>';
   });
   html += '</tbody></table><div style="font-size:12px;color:var(--n5);margin-top:4px">' + abStressNote(data) + '</div>';
@@ -4064,7 +4064,7 @@ function btRender(data){
     height: 140, yFormat: function(v){ return fmtPct(v, 0); },
     yMin: null, yMax: 0, fillBelow: true, isDrawdown: true,
     tipFormat: function(v){ return fmtPct(v, 1); },
-    tipDeltaFormat: function(diff){ return (diff>0&&Math.abs(diff)>=5?'+':'') + fmtNumber(diff/100, 1) + ' pp'; },
+    tipDeltaFormat: function(diff){ return fmtPp(diff, 1); },
   });
 
   btRenderMetricsTable(data, showRebal, showNoRebal);
@@ -8836,6 +8836,7 @@ function fmtSignedPct(bps,d){
   if(bps===null||bps===undefined||bps==='')return '—';
   return AresRounding.formatPercentBps(bps,(d==null)?1:d,{typography:'screen',signed:true});
 }
+function fmtPp(b,d){return b==null||b===''?'—':AresRounding.formatPpBps(b,d==null?1:d,{typography:'screen'});}
 function fmtProbPct(pct){
   if(pct===null||pct===undefined||pct==='')return '—';
   return AresRounding.formatProbabilityPct(pct,{typography:'screen'});

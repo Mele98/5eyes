@@ -21,8 +21,8 @@
  * 10 (Branchen) — alle drei haben identische Daten-Form.
  */
 import { assetClassKey, type AssetClassKey } from '@/design/tokens';
-import { formatBpsAsPct, formatBpsSignedPct } from '@/lib/format';
-import { bucketPctMap } from '@/lib/presentationRounding';
+import { formatBpsAsPct } from '@/lib/format';
+import { bucketPctMap, bucketShownBpsMap, formatPpDifferenceBps } from '@/lib/presentationRounding';
 
 /** Vollständige Klassennamen (Tailwind-JIT sieht nur Literale). */
 const ASSET_CLASS_SWATCH: Record<AssetClassKey, string> = {
@@ -88,7 +88,10 @@ export function BarChartIstSoll({
     );
   }
   // G7 N-894-02: SOLL-Anteile gemeinsam apportioniert (gleiche Regel wie App/PDF).
-  const sollText = bucketPctMap(items.map((i) => ({ asset_class: i.label, target_weight_bps: i.soll_bps })), { typography: 'screen' });
+  const sollRows = items.map((i) => ({ asset_class: i.label, target_weight_bps: i.soll_bps }));
+  const sollText = bucketPctMap(sollRows, { typography: 'screen' });
+  // H-318b A4: Abweichung aus den angezeigten Quoten (IST half-up, SOLL apportioniert).
+  const sollShown = bucketShownBpsMap(sollRows);
   return (
     <div className="space-y-block">
       {items.map((item) => (
@@ -96,6 +99,7 @@ export function BarChartIstSoll({
           key={item.label}
           item={item}
           sollText={sollText[item.label] ?? formatBpsAsPct(item.soll_bps)}
+          driftText={formatPpDifferenceBps(item.ist_bps, sollShown[item.label] ?? item.soll_bps, 1, { typography: 'screen' })}
           showBands={showBands}
           driftThresholdBps={driftThresholdBps}
         />
@@ -107,11 +111,12 @@ export function BarChartIstSoll({
 interface BarRowProps {
   item: BarChartItem;
   sollText: string;
+  driftText: string;
   showBands: boolean;
   driftThresholdBps: number;
 }
 
-function BarRow({ item, sollText, showBands, driftThresholdBps }: BarRowProps) {
+function BarRow({ item, sollText, driftText, showBands, driftThresholdBps }: BarRowProps) {
   const status = bandStatus(item);
   let driftClass: string;
   if (status === 'outside') {
@@ -179,7 +184,7 @@ function BarRow({ item, sollText, showBands, driftThresholdBps }: BarRowProps) {
       </div>
 
       <div className={`text-right font-mono tabular-nums text-caption ${driftClass}`}>
-        <div data-testid="bar-drift">{/* H-318b P2-8: Prozentpunkte */ formatBpsSignedPct(item.drift_bps).replace(/\u00a0%$/, '\u00a0Pp')}</div>
+        <div data-testid="bar-drift">{driftText}</div>
         {status === 'outside' ? (
           <div className="font-sans text-micro uppercase tracking-wider">
             ausserhalb Band

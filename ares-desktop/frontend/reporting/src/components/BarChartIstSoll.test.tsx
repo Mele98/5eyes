@@ -167,6 +167,25 @@ describe('BarChartIstSoll — Design-Tokens und Zahlenformat', () => {
   });
 });
 
+describe('BarChartIstSoll — Abweichung aus den angezeigten Quoten (H-326 A4)', () => {
+  it('IST − SOLL geht in der Zeile auf, Farbe bleibt ungerundet', () => {
+    render(<BarChartIstSoll items={[{ label: 'IT', ist_bps: 1924, soll_bps: 1325, drift_bps: 599 }]} />);
+    // 19.2 % − 13.3 % = +5.9 Pp (aus Roh-bps waere es +6.0 Pp)
+    expect(screen.getByTestId('bar-drift').textContent).toBe('+5.9\u00a0Pp');
+  });
+
+  it('nimmt die angezeigte (apportionierte) SOLL-Quote', () => {
+    render(<BarChartIstSoll items={[
+      { label: 'X', ist_bps: 1666, soll_bps: 1666, drift_bps: 0 },
+      { label: 'Y', ist_bps: 1666, soll_bps: 1666, drift_bps: 0 },
+      { label: 'Z', ist_bps: 6668, soll_bps: 6668, drift_bps: 0 },
+    ]} />);
+    expect(screen.getByText(/SOLL.*16\.6/)).toBeInTheDocument();
+    expect(screen.getAllByTestId('bar-drift').map((d) => d.textContent)).toEqual(
+      ['0.0\u00a0Pp', '+0.1\u00a0Pp', '0.0\u00a0Pp']);
+  });
+});
+
 describe('BarChartIstSoll — Anlageklassen-Farbmarke (AA-UX-COLORS-001)', () => {
   it('Asset Allocation (showBands): jede Zeile traegt die Klassenfarbe aus den Tokens', () => {
     render(<BarChartIstSoll showBands items={[

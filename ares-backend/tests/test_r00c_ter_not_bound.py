@@ -68,7 +68,7 @@ def test_pdf_shows_not_bound_with_reason_never_zero():
 def test_app_shows_not_bound_never_zero():
     source = (FRONTEND / "goal-analysis-integrity.js").read_text(encoding="utf-8")
     stubs = ("var fmtPct=function(v,d){return (v/100).toFixed(d)+' %';};"
-             "var fmtSignedPct=function(v,d){return (v>0?'+':'')+(v/100).toFixed(d)+' %';};"
+             "var fmtPp=function(v,d){return (v>0?'+':'')+(v/100).toFixed(d)+' Pp';};"
              "var document=undefined;")
     script = stubs + source + (
         "console.log(JSON.stringify({na:abTerCells(%s,%s,{delta_expected_ter_bps:null}),"
@@ -77,7 +77,7 @@ def test_app_shows_not_bound_never_zero():
     out = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True,
                                     encoding="utf-8", check=True).stdout)
     assert out["na"] == [TER_NOT_BOUND_LABEL, TER_NOT_BOUND_LABEL, TER_NOT_BOUND_LABEL, 0]
-    assert out["bound"] == ["0.42 %", "0.38 %", "-0.04 %", -4]
+    assert out["bound"] == ["0.42 %", "0.38 %", "-0.04 Pp", -4]  # H-318b A2: Differenz in Pp
     from tests.monolith_source import read_monolith_bundle
 
     bundle = read_monolith_bundle()

@@ -64,7 +64,7 @@ function abTerCells(a,b,diff){
   var na=(a&&a.expected_ter_bps==null)||(b&&b.expected_ter_bps==null)||!a||!b;
   if(na)return [TER_NOT_BOUND_LABEL,TER_NOT_BOUND_LABEL,TER_NOT_BOUND_LABEL,0];
   var d=(diff&&diff.delta_expected_ter_bps)||0;
-  return [fmtPct(a.expected_ter_bps,2),fmtPct(b.expected_ter_bps,2),fmtSignedPct(d,2),d];
+  return [fmtPct(a.expected_ter_bps,2),fmtPct(b.expected_ter_bps,2),fmtPp(d,2),d];
 }
 
 function renderForecastFeeScopeNotes(result){

@@ -35,7 +35,9 @@ from core.external_holdings_rule import (
 )
 from core.holdings_rule import DERIVED_IST_STATUS, ist_fully_derived, ist_partially_derived, select_valuation_runs  # noqa: F401
 from core.reason_codes import DomainError
-from core.presentation_rounding import allocation_pct_texts, format_amount_minor, split_largest_remainder, whole_units
+from core.presentation_rounding import (
+    allocation_pct_texts, format_amount_minor, format_pp_bps, split_largest_remainder, whole_units,
+)
 from core.customer_terms import sector_label  # H-306 rest2: deutsche Sektornamen
 from core import customer_terms as _terms  # H-318b (A318b2): Texte der Depotbasis
 from core.customer_terms import depot_check_view  # H-318b: Anzeige des Depotchecks (eine Quelle)
@@ -476,7 +478,7 @@ def ist_bucket_display(buckets: Mapping, total_rappen) -> dict | None:
             soll_tenths = int(round(float(soll_text[key].replace("%", "").strip()) * 10))
             drift = tenth - soll_tenths
             row["ziel_text"] = soll_text[key]
-            row["abweichung_text"] = f"{'+' if drift > 0 else '-' if drift < 0 else ''}{abs(drift) // 10}.{abs(drift) % 10} Pp"
+            row["abweichung_text"] = format_pp_bps(drift * 10)  # H-318b A2: eine Einheit
         rows[key] = row
     return {"zeilen": rows, "total": {"anteil_text": "100.0 %", "wert_einheiten": whole_units(total)}}
 
@@ -520,7 +522,8 @@ def depot_check_basis(ta, target_bucket_rappen: Mapping, buckets: Mapping, depot
     Klassen 0 % -- Status «ausserhalb», sobald dort Bestand liegt.
 
     ``None``: ohne Punktband mit Reserve, ohne Depotwert, bei D = S (die
-    Strategiequoten gelten unveraendert) oder mit ausgeblendetem Soll. Ist der
+    Strategiequoten gelten unveraendert), bei einer Strategie nur aus Reserve
+    mit D > R oder mit ausgeblendetem Soll. Ist der
     Bestand unvollstaendig bewertet oder abgeleitet, gibt es keine Umrechnung,
     nur den typisierten Grund (``status`` nicht_bewertbar, ``grund``)."""
     terms = _terms
@@ -548,7 +551,11 @@ def depot_check_basis(ta, target_bucket_rappen: Mapping, buckets: Mapping, depot
     weights = {bucket: max(0, _safe_int(getattr(ta, f"target_{bucket}_bps", 0)))
                for bucket in BUCKET_LABELS if bucket not in fixed}
     total_weight = sum(weights.values())
-    below = depot <= reserve or total_weight <= 0
+    if total_weight <= 0 and depot > reserve:
+        # H-326 N4: Strategie nur aus Reserve -- keine Klasse traegt den Rest D - R;
+        # die Strategiequoten gelten (Reserve per Betragsvergleich), kein «reicht nicht».
+        return None
+    below = depot <= reserve
     keys = list(BUCKET_LABELS)
     numerators = {bucket: reserve_by_bucket[bucket] * (1 if below else total_weight) for bucket in fixed}
     numerators.update({bucket: 0 if below else weights[bucket] * (depot - reserve) for bucket in weights})

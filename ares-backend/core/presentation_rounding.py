@@ -204,6 +204,30 @@ def format_percent_bps(bps: Any, decimals: int = 1, *, signed: bool = False,
     return format_percent(_scale(d, -2), decimals, signed=signed, typography=typography)
 
 
+def format_pp_bps(bps: Any, decimals: int = 1, *, typography: str = "plain") -> str:
+    """Differenz zweier Quoten in Prozentpunkten: ``450 -> +4.5 Pp`` (0 ohne
+    Vorzeichen). H-318b A2: EINE Einheit fuer PDF, Classic-App und React."""
+    d = to_decimal(bps)
+    if d is None:
+        return NO_VALUE
+    core = format_decimal(_scale(d, -2), decimals, signed=True, typography=typography)
+    return core + _glyphs(typography)["pct_sep"] + "Pp"
+
+
+def format_pp_difference_bps(a_bps: Any, b_bps: Any, decimals: int = 1, *,
+                             typography: str = "plain") -> str:
+    """Abweichung zweier ANGEZEIGTER Quoten (H-318b A4): jede Quote half-up auf
+    ``decimals`` wie in ihrer Zelle, die Differenz der angezeigten Werte in Pp,
+    damit die Zeile aufgeht (19.2 % - 13.3 % = +5.9 Pp). Status und Farbe
+    bleiben auf den ungerundeten Werten."""
+    a, b = to_decimal(a_bps), to_decimal(b_bps)
+    if a is None or b is None:
+        return NO_VALUE
+    (na, ua), (nb, ub) = (_round_units(_scale(x, -2), decimals) for x in (a, b))
+    diff = (-ua if na else ua) - (-ub if nb else ub)
+    return format_pp_bps((diff < 0, abs(diff), 2 - decimals), decimals, typography=typography)
+
+
 def format_probability_pct(value_pct: Any, *, typography: str = "plain") -> str:
     """Wahrscheinlichkeit in Prozentpunkten -> ganzzahlig ``73 %``."""
     return format_percent(value_pct, 0, typography=typography)
@@ -530,6 +554,10 @@ def run_case(fn: str, args: Sequence[Any], typography: str) -> Any:
         return format_percent_bps(args[0], opt(1, 1), typography=t)
     if fn == "signed_percent_bps":
         return format_percent_bps(args[0], opt(1, 1), signed=True, typography=t)
+    if fn == "pp_bps":
+        return format_pp_bps(args[0], opt(1, 1), typography=t)
+    if fn == "pp_difference_bps":
+        return format_pp_difference_bps(args[0], args[1], opt(2, 1), typography=t)
     if fn == "percent":
         return format_percent(args[0], opt(1, 1), typography=t)
     if fn == "probability_pct":
@@ -630,7 +658,7 @@ __all__ = [
     "format_amount_minor", "format_apportioned_percent_bps", "format_bps_as_pct",
     "format_bps_signed_pct", "format_compact_amount", "format_decimal", "format_minor_number",
     "format_money_compact_minor", "format_money_minor", "format_number", "format_pct_value",
-    "format_percent", "format_percent_bps", "format_probability_pct", "format_signed_money_minor",
+    "format_percent", "format_percent_bps", "format_pp_bps", "format_pp_difference_bps", "format_probability_pct", "format_signed_money_minor",
     "golden_path", "golden_vectors", "load_golden", "ordered_for_apportionment",
     "presentation_amounts", "presentation_artifact", "run_case", "split_largest_remainder",
     "sub_allocation_pct_texts", "to_decimal", "whole_units",

@@ -99,7 +99,8 @@ def test_review_card_delta_is_built_from_displayed_values():
         {"assetKey": "liquiditaet", "currentWeightBps": 1930, "targetWeightBps": 202},
     ]
     out = run_js((), "return AresRounding.istSollText(" + json.dumps(rows) + ",'aktien',{typography:'plain'});")
-    assert out == "IST 46.7 % → SOLL 69.4 % · Delta -22.7 %"  # Roh-bps-Delta waere -22.6 %
+    # H-318b A2: Differenz zweier Quoten in Prozentpunkten.
+    assert out == "IST 46.7 % → SOLL 69.4 % · Delta -22.7 Pp"  # Roh-bps-Delta waere -22.6
     html = read_monolith_bundle()
     assert "AresRounding.istSollText(reviewStrategyComparisonRows(allocation),item.assetKey" in html
 

@@ -26,8 +26,8 @@ from core.presentation_rounding import (
     format_amount_minor,
     format_bps_as_pct,
     format_bps_loss_pct,
-    format_bps_signed_pct,
     format_decimal,
+    format_pp_bps,
     sub_allocation_pct_texts,
 )
 from services.pdf.styles import (
@@ -318,7 +318,7 @@ def make_ist_bucket_table(buckets: Mapping[str, Mapping[str, object]], base_curr
             row += [
                 disp.get("ziel_text") or format_bps_as_pct(int(item.get("soll_bps") or 0), decimals=1),
                 disp.get("abweichung_text")
-                or format_bps_signed_pct(int(item.get("drift_bps") or 0), decimals=1).replace(" %", " Pp"),
+                or format_pp_bps(int(item.get("drift_bps") or 0)),
                 band_text,
                 "im Band" if in_band is True else ("ausserhalb" if in_band is False else "-"),
             ]

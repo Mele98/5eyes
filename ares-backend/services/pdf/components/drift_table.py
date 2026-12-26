@@ -10,7 +10,8 @@ from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Table, TableStyle
 
 from services.pdf.components.header import _esc
-from core.presentation_rounding import allocation_pct_texts, format_bps_as_pct, format_bps_signed_pct
+from core.customer_terms import depot_check_view
+from core.presentation_rounding import allocation_pct_texts, format_bps_as_pct, format_pp_difference_bps, to_decimal
 from services.pdf.styles import (
     COLOR_BORDER,
     COLOR_TABLE_HEADER_BG,
@@ -30,6 +31,7 @@ BUCKET_ORDER = ("equities", "bonds", "real_estate", "alternatives", "liquidity")
 def make_drift_table(buckets: Mapping[str, Mapping]) -> Table:
     """Returns Table mit Bucket | IST | SOLL | Drift | Band | Status."""
     rows = [["Bucket", "IST", "SOLL", "Drift", "Toleranzband", "Status"]]
+    buckets = depot_check_view(buckets)  # H-318b (H-326 H2): Depotbasis, wo sie gilt
     # G7 N-894-02: IST- und SOLL-Spalte je gemeinsam apportioniert (Summe 100.0 %).
     ist_text = allocation_pct_texts({k: int((buckets.get(k) or {}).get("ist_bps", 0) or 0) for k in BUCKET_ORDER})
     soll_text = allocation_pct_texts({k: int((buckets.get(k) or {}).get("soll_bps", 0) or 0) for k in BUCKET_ORDER})
@@ -59,7 +61,11 @@ def make_drift_table(buckets: Mapping[str, Mapping]) -> Table:
         if b.get("band_fixed_label"):  # H-306 rest2: Punktband benannt statt «2.6 % – 2.6 %»
             band_text = f"{b['band_fixed_label']} {format_bps_as_pct(band_min, decimals=1)}"
         drift_color = "#7f1d1d" if abs(drift_bps) > 200 else "#475569"
-        drift_text = format_bps_signed_pct(drift_bps, decimals=1)
+        # H-318b A2/A4: Abweichung der angezeigten Quoten in Pp (Farbe ungerundet).
+        drift_text = format_pp_difference_bps(
+            _shown_bps(ist_text.get(bucket, format_bps_as_pct(ist_bps, decimals=1))),
+            _shown_bps(soll_text.get(bucket, format_bps_as_pct(soll_bps, decimals=1))),
+        )
 
         color_hex = asset_class_color(bucket).hexval()[2:]
 
@@ -122,3 +128,9 @@ def _para_compact():
         leading=11,
         spaceAfter=0,
     )
+
+
+def _shown_bps(text: str):
+    """Angezeigte Quote («13.3 %») -> exakte bps (Dezimal-Tupel)."""
+    neg, coef, exp = to_decimal(text.replace("%", "").strip())
+    return (neg, coef, exp + 2)

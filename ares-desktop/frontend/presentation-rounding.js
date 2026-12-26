@@ -107,6 +107,21 @@
     if (!d) return NO_VALUE;
     return formatPercent(scale(d, -2), decimals == null ? 1 : decimals, opts);
   }
+  // H-318b A2/A4: Differenz zweier Quoten in Prozentpunkten (EINE Einheit, = PDF/React);
+  // ppDifference: aus den ANGEZEIGTEN Quoten, damit die Zeile aufgeht.
+  function formatPpBps(bps, decimals, opts) {
+    var d = toDecimal(bps), n = decimals == null ? 1 : decimals;
+    if (!d) return NO_VALUE;
+    var t = opts && opts.typography;
+    return formatDecimal(scale(d, -2), n, { typography: t, signed: true }) + glyphs(t).pctSep + 'Pp';
+  }
+  function formatPpDifferenceBps(aBps, bBps, decimals, opts) {
+    var a = toDecimal(aBps), b = toDecimal(bBps), n = decimals == null ? 1 : decimals;
+    if (!a || !b) return NO_VALUE;
+    var ra = roundUnits(scale(a, -2), n), rb = roundUnits(scale(b, -2), n);
+    var diff = (ra.neg ? -ra.units : ra.units) - (rb.neg ? -rb.units : rb.units);
+    return formatPpBps({ neg: diff < ZERO, coef: diff < ZERO ? -diff : diff, exp: 2 - n }, n, opts);
+  }
   function formatProbabilityPct(valuePct, opts) { return formatPercent(valuePct, 0, opts); }
   function currencyExponent(currency) {
     var c = String(currency || '').toUpperCase().trim();
@@ -339,7 +354,7 @@
     }));
     var i = ist[k] || 0, s = soll[k] || 0, sc = function (u) { return { neg: u < 0, coef: BigInt(Math.abs(u)), exp: -1 }; };
     return 'IST ' + formatPercent(sc(i), 1, opts) + ' \u2192 SOLL ' + formatPercent(sc(s), 1, opts)
-      + ' \u00b7 Delta ' + formatPercent(sc(i - s), 1, { typography: opts && opts.typography, signed: true });
+      + ' \u00b7 Delta ' + formatPpBps((i - s) * 10, 1, opts);
   }
   function presentationArtifact(raw, unit, display) {
     return { raw: raw, unit: unit, policy_version: POLICY_VERSION, display: display };
@@ -352,6 +367,8 @@
       case 'signed_number': return formatDecimal(args[0], args.length > 1 ? args[1] : 0, { typography: typography, signed: true });
       case 'percent_bps': return formatPercentBps(args[0], args.length > 1 ? args[1] : 1, o);
       case 'signed_percent_bps': return formatPercentBps(args[0], args.length > 1 ? args[1] : 1, { typography: typography, signed: true });
+      case 'pp_bps': return formatPpBps(args[0], args.length > 1 ? args[1] : 1, o);
+      case 'pp_difference_bps': return formatPpDifferenceBps(args[0], args[1], args.length > 2 ? args[2] : 1, o);
       case 'percent': return formatPercent(args[0], args.length > 1 ? args[1] : 1, o);
       case 'probability_pct': return formatProbabilityPct(args[0], o);
       case 'money_minor': return formatMoneyMinor(args[0], args[1], args[2], args.length > 3 ? args[3] : null, o);
@@ -381,6 +398,8 @@
     formatPercent: formatPercent,
     formatPercentBps: formatPercentBps,
     formatProbabilityPct: formatProbabilityPct,
+    formatPpBps: formatPpBps,
+    formatPpDifferenceBps: formatPpDifferenceBps,
     currencyExponent: currencyExponent,
     minorExponent: minorExponent,
     STORAGE_EXPONENT: STORAGE_EXPONENT,

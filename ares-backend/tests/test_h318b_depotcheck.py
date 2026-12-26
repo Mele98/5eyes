@@ -825,6 +825,146 @@ def test_depot_basis_edge_cases():
         DEPOT_BASIS_NOT_ASSESSABLE, DEPOT_BASIS_REASON_DERIVED, None)
 
 
+def test_depot_basis_band_status_is_decided_on_the_unrounded_amount():
+    """H-326 A3 (N3): an der Bandgrenze zeigen IST und Bandgrenze dieselben
+    gerundeten bps (8211 / 6158), der Status kippt aber am ungerundeten Betrag:
+    a x W gegen Grenze x (D - R). D = 2 Mio., R = 50'000, W = 9500.
+    Obergrenze 8000 x 195 Mio. / 9500 = 164'210'526.3 Rp, Untergrenze
+    6000 x 195 Mio. / 9500 = 123'157'894.7 Rp."""
+    from services.depot_check import depot_check_basis
+
+    ta = _basis_ta(equities=(7500, 6000, 8000), bonds=(2000, 1500, 2500), liquidity=(500, 500, 500))
+    targets = {"equities": 75_000_000, "bonds": 20_000_000, "liquidity": 5_000_000}
+    depot = 200_000_000
+    for amount, shown, expected in ((164_210_526, 8211, True), (164_210_527, 8211, False),
+                                    (123_157_895, 6158, True), (123_157_894, 6158, False)):
+        buckets = _basis_buckets({"equities": amount, "bonds": depot - amount}, depot, {"liquidity": False})
+        assert buckets["equities"]["ist_bps"] == shown
+        row = depot_check_basis(ta, targets, buckets, depot, "vollstaendig", "CHF")["zeilen"]["equities"]
+        assert (row["band_min_bps"], row["band_max_bps"]) == (6158, 8211)
+        assert row["in_band"] is expected, (amount, row)
+
+
+def test_reserve_only_strategy_above_the_reserve_has_no_below_reserve_text():
+    """H-326 N4: besteht die Strategie nur aus der Reserve und ist D > R, gibt es
+    keine Klasse fuer den Rest -- keine Umrechnung und nie der Text «Depotwert
+    reicht nicht»; bei D <= R bleibt der Fall «unter der Reserve» richtig."""
+    from core.customer_terms import DEPOT_BASIS_REASON_BELOW_RESERVE
+    from services.depot_check import depot_check_basis
+
+    ta = _basis_ta(liquidity=(10000, 10000, 10000))
+    targets = {"liquidity": 5_000_000}  # R = S = CHF 50'000
+    above = depot_check_basis(ta, targets, _basis_buckets({"liquidity": 10_000_000}, 10_000_000), 10_000_000,
+                              "vollstaendig", "CHF")
+    assert above is None
+    below = depot_check_basis(ta, targets, _basis_buckets({"liquidity": 3_000_000}, 3_000_000), 3_000_000,
+                              "vollstaendig", "CHF")
+    assert below["grund"] == DEPOT_BASIS_REASON_BELOW_RESERVE and "reicht nicht" in below["erlaeuterung"]
+    assert below["zeilen"]["liquidity"]["soll_bps"] == 10000
+
+
+def test_advisory_sections_8_to_10_show_the_difference_of_the_displayed_quotes(session_factory):
+    """H-326 A4 (N2): in Sektion 8, 9 und 10 geht jede Zeile auf -- Abweichung =
+    angezeigtes IST - angezeigtes SOLL (Fall mixed: IT 19.2 % - 13.3 % = +5.9 Pp,
+    vorher +6.0 Pp aus ungerundeten bps)."""
+    from decimal import Decimal
+
+    from pypdf import PdfReader
+
+    from services.advisory_report import compute_advisory_report
+    from services.pdf.documents.advisory_report import render_advisory_report_pdf_from_payload
+
+    with session_factory() as s:
+        m, adv = _mixed_case(s)
+        payload = compute_advisory_report(s, m, advisor=adv)
+    pages = [re.sub(r"\s+", " ", p.extract_text() or "")
+             for p in PdfReader(BytesIO(render_advisory_report_pdf_from_payload(payload))).pages]
+    rows = 0
+    for marker in ("Sektion 8 Asset Allocation", "Sektion 9 ", "Sektion 10 "):
+        page = next(p for p in pages if marker in p)
+        found = re.findall(r"IST (\d+\.\d) % SOLL (\d+\.\d) %[^+−-]*?([+-]?\d+\.\d) Pp", page)
+        assert found, (marker, page)
+        for ist, soll, drift in found:
+            assert Decimal(drift) == Decimal(ist) - Decimal(soll), (marker, ist, soll, drift)
+        rows += len(found)
+    assert rows >= 15, rows
+
+
+def test_drift_table_reads_the_depot_basis_and_shows_the_displayed_difference():
+    """H-326 H2: die (Reserve-)Drift-Tabelle liest die Depotbasis ueber
+    ``depot_check_view`` und zeigt die Abweichung der angezeigten Quoten in Pp."""
+    from services.pdf.components.drift_table import make_drift_table
+
+    buckets = {"equities": {"label": "Aktien", "ist_bps": 1924, "soll_bps": 1325, "drift_bps": 599, "in_band": True,
+                            "depot_basis": None},
+               "bonds": {"label": "Obligationen", "ist_bps": 8076, "soll_bps": 8675, "drift_bps": -599,
+                         "in_band": True, "depot_basis": {"soll_bps": 8000, "band_min_bps": 7000,
+                                                          "band_max_bps": 9000, "in_band": False, "drift_bps": 76}}}
+    cells = [" ".join(str(getattr(c, "text", c)) for c in row) for row in make_drift_table(buckets)._cellvalues[1:]]
+    aktien = next(c for c in cells if "Aktien" in c)
+    obligationen = next(c for c in cells if "Obligationen" in c)
+    assert "+5.9 Pp" in aktien and "+6.0" not in aktien
+    assert "80.0 %" in obligationen and "ausserhalb" in obligationen and "+0.8 Pp" in obligationen
+
+
+def test_quote_differences_use_one_pp_unit_in_pdf_and_app():
+    """H-326 A2 (N1): A/B-Deltas (Rendite, Volatilitaet, TER, Anlageklassen,
+    Stress-Differenz, Drawdown) sind Differenzen zweier Quoten -> Pp aus EINER
+    Quelle (presentation_rounding: Python/Classic/React). PDF und App zeigen fuer
+    dieselben Daten denselben Text (Typografie normalisiert)."""
+    import json
+
+    from pypdf import PdfReader
+
+    from core.presentation_rounding import format_pp_bps
+    from services.pdf.documents.advisory_report import render_advisory_report_pdf_from_payload
+    from tests.livetest_monolith_js import extract_function, run_js
+    from tests.test_advisory_report_pdf import _make_payload_with_ab_backtest
+
+    payload = _make_payload_with_ab_backtest()
+    ab = payload["ab_backtest"]
+    text = re.sub(r"\s+", " ", " ".join(p.extract_text() or "" for p in
+                                       PdfReader(BytesIO(render_advisory_report_pdf_from_payload(payload))).pages))
+    stress_pdf = text.split("Stress-Szenarien: Differenz", 1)[1]
+    for sc in ab["stress_diff"]:
+        assert format_pp_bps(sc["delta_cumulative_return_bps"]) in stress_pdf  # «+2.0 Pp»
+    assert not re.search(r"\+2\.0 %", stress_pdf), stress_pdf[:400]
+    frontend = Path(__file__).resolve().parents[2] / "ares-desktop" / "frontend"
+    prelude = (frontend / "goal-analysis-integrity.js").read_text(encoding="utf-8")
+    helpers = {"backtest-view.js": ("abStressNote", "abSharpeText", "abSharpeReason")}
+    prelude += "\nfunction aaSharpeLabel(){return 'Sharpe';}\n" + "\n".join(extract_function((frontend / name).read_text(encoding="utf-8"), fn)
+                                for name, fns in helpers.items() for fn in fns)
+    html = run_js(["fmtPp", "fmtPct", "fmtSignedPct", "fmtNumber", "escapeHtml", "abMetricBox",
+                   "abRenderRiskMetrics", "abRenderBucketsDiff", "abRenderStressDiff"],
+                  "var AB=" + json.dumps(ab) + ", BD={}; globalThis.AB_BUCKET_LABELS={};"
+                  "globalThis.DC_BUCKET_COLORS={}; globalThis.AB_BUCKET_KEYS=AB.buckets_diff.map(function(r){"
+                  "return r.key;});"
+                  "AB.buckets_diff.forEach(function(r){BD[r.key]=r;});"
+                  "abRenderRiskMetrics(AB.policy_a, AB.policy_b, AB.risk_metrics_diff);"
+                  "abRenderBucketsDiff(BD);"
+                  "abRenderStressDiff(AB.stress_diff, AB);"
+                  "return ['ab-risk-metrics','ab-buckets-diff','ab-stress-diff'].map(function(i){"
+                  "return document.getElementById(i).innerHTML;});",
+                  prelude=prelude, optional=("fmtSharpe",))
+    app = [h.replace("\u00a0", " ").replace("\u2212", "-") for h in html]
+    risk, buckets, stress = app
+    diff = ab["risk_metrics_diff"]
+    for key in ("delta_expected_return_bps", "delta_expected_volatility_bps"):
+        assert format_pp_bps(diff[key]) in risk and format_pp_bps(diff[key]) in text, key
+    for row in ab["buckets_diff"]:
+        if row["delta_bps"]:
+            assert format_pp_bps(row["delta_bps"]) in buckets and format_pp_bps(row["delta_bps"]) in text, row
+    for sc in ab["stress_diff"]:
+        assert format_pp_bps(sc["delta_cumulative_return_bps"]) in stress
+        assert format_pp_bps(sc["delta_max_drawdown_bps"]) in stress
+    # jede Delta-Zelle in Pp (Quoten selbst bleiben %): Stress 2 x (Cumul, DD), 5 Klassen, Rendite/Vola/TER
+    assert (stress.count(" Pp<"), buckets.count(" Pp<"), risk.count(" Pp<")) == (4, 5, 3)
+    assert "pp<" not in stress
+    js = Path(frontend / "ares-main-12.js").read_text(encoding="utf-8")
+    assert "tipDeltaFormat: function(diff){ return fmtPp(diff, 1); }" in js
+    assert "AresRounding.formatPpBps(" in js and "fmtPp(d,2),d];" in prelude
+
+
 def test_app_depot_check_table_uses_the_depot_basis(session_factory):
     """A318b2 P1-1 (App-Kanal): die App zeigt im Depotcheck Ziel, Band und
     Status der Depotbasis (Immobilien 20.0 % > 19.4 % -> ausserhalb), dazu den

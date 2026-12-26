@@ -110,6 +110,22 @@ export function formatPercentBps(bps: Numeric, decimals = 1, opts: FormatOptions
   if (!d) return NO_VALUE;
   return formatPercent(scale(d, -2), decimals, opts);
 }
+/** H-318b A2: Differenz zweier Quoten in Prozentpunkten (EINE Einheit, = PDF/Classic). */
+export function formatPpBps(bps: Numeric | Dec, decimals = 1, opts: FormatOptions = {}): string {
+  const d = toDecimal(bps);
+  if (!d) return NO_VALUE;
+  return `${formatDecimal(scale(d, -2), decimals, { typography: opts.typography, signed: true })}${glyphs(opts.typography).pctSep}Pp`;
+}
+/** H-318b A4: Abweichung aus den ANGEZEIGTEN Quoten (half-up je Zelle), damit die Zeile aufgeht. */
+export function formatPpDifferenceBps(aBps: Numeric, bBps: Numeric, decimals = 1, opts: FormatOptions = {}): string {
+  const a = toDecimal(aBps);
+  const b = toDecimal(bBps);
+  if (!a || !b) return NO_VALUE;
+  const ra = roundUnits(scale(a, -2), decimals);
+  const rb = roundUnits(scale(b, -2), decimals);
+  const diff = (ra.neg ? -ra.units : ra.units) - (rb.neg ? -rb.units : rb.units);
+  return formatPpBps({ neg: diff < ZERO, coef: diff < ZERO ? -diff : diff, exp: 2 - decimals }, decimals, opts);
+}
 export function formatProbabilityPct(valuePct: Numeric, opts: FormatOptions = {}): string {
   return formatPercent(valuePct, 0, opts);
 }
@@ -299,6 +315,19 @@ export function bucketPctMap(
   });
   return out;
 }
+/** H-318b A4: dieselbe Soll-Anzeige wie ``bucketPctMap`` als bps (Vielfaches von 10). */
+export function bucketShownBpsMap(
+  buckets: { asset_class?: string | null; target_weight_bps?: number | null }[] | null | undefined,
+): Record<string, number> {
+  const list = (buckets ?? []).map((b, i) => ({ b, i }))
+    .filter((x) => x.b && Number(x.b.target_weight_bps) > 0)
+    .sort((x, y) => (canonicalRank(assetClassKey(x.b.asset_class)) - canonicalRank(assetClassKey(y.b.asset_class))) || (x.i - y.i));
+  const out: Record<string, number> = {};
+  if (!list.length) return out;
+  const units = apportionUnits(list.map((x) => Math.round(Number(x.b.target_weight_bps))), 1, null);
+  list.forEach((x, k) => { out[String(x.b.asset_class)] = Number(units[k]) * 10; });
+  return out;
+}
 export function presentationArtifact(raw: unknown, unit: string, display: string) {
   return { raw, unit, policy_version: POLICY_VERSION, display };
 }
@@ -313,6 +342,8 @@ export function runCase(fn: string, args: unknown[], typography: Typography): st
     case 'signed_number': return formatDecimal(a[0], opt(1, 0), { typography, signed: true });
     case 'percent_bps': return formatPercentBps(a[0], opt(1, 1), o);
     case 'signed_percent_bps': return formatPercentBps(a[0], opt(1, 1), { typography, signed: true });
+    case 'pp_bps': return formatPpBps(a[0], opt(1, 1), o);
+    case 'pp_difference_bps': return formatPpDifferenceBps(a[0], a[1], opt(2, 1), o);
     case 'percent': return formatPercent(a[0], opt(1, 1), o);
     case 'probability_pct': return formatProbabilityPct(a[0], o);
     case 'money_minor':

@@ -43,6 +43,13 @@ def _cross_cases() -> list[list]:
             cases.append(["percent_bps", [b, d]])
     for b in range(-2000, 2001, 5):
         cases.append(["signed_percent_bps", [b, 1]])
+    # H-318b A2/A4: Prozentpunkte (eine Einheit) und Abweichung aus angezeigten Quoten.
+    for b in range(-2000, 2001, 5):
+        cases.append(["pp_bps", [b, 1]])
+        cases.append(["pp_bps", [b, 2]])
+    pp_rng = random.Random(20261226)
+    for _ in range(3000):
+        cases.append(["pp_difference_bps", [pp_rng.randint(0, 10000), pp_rng.randint(0, 10000), pp_rng.choice([0, 1, 2])]])
     for v in (0, 0.05, 0.15, 0.25, 12.35, 99.95, -12.25, 1.005, 2.675, 73.5, 72.5, 99.5, 0.5):
         cases.append(["percent", [v, 1]])
         cases.append(["percent", [v, 2]])
@@ -218,6 +225,24 @@ def test_percent_matches_independent_decimal_oracle():
     for d in (0, 1, 2):
         for b in range(-10000, 10001):
             assert R.format_percent_bps(b, d) == _oracle_pct(b, d), (b, d)
+
+
+def _oracle_pp(a_bps: int, b_bps: int, d: int) -> str:
+    step = Decimal(1).scaleb(-d)
+    shown = [(Decimal(v) / 100).quantize(step, rounding=ROUND_HALF_UP) for v in (a_bps, b_bps)]
+    diff = shown[0] - shown[1]
+    sign = "-" if diff < 0 else ("+" if diff > 0 else "")
+    return sign + f"{abs(diff):,.{d}f}".replace(",", "'") + " Pp"
+
+
+def test_pp_difference_is_the_difference_of_the_displayed_quotes():
+    """H-318b A4: IST − SOLL in der Zeile geht auf (Orakel: Decimal je Zelle)."""
+    rng = random.Random(5)
+    for _ in range(20000):
+        a, b, d = rng.randint(0, 10000), rng.randint(0, 10000), rng.choice([0, 1, 2])
+        assert R.format_pp_difference_bps(a, b, d) == _oracle_pp(a, b, d), (a, b, d)
+    for b in range(-3000, 3001):
+        assert R.format_pp_bps(b, 1) == _oracle_pp(b, 0, 1), b
 
 
 def test_apportionment_preserves_sum_and_is_never_more_than_one_unit_off():

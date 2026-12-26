@@ -94,7 +94,7 @@ from services.pdf.components.advisory_palette import (
     PAGE_SIZE,
     make_advisory_styles,
 )
-from core.presentation_rounding import allocation_pct_texts, format_bps_loss_pct
+from core.presentation_rounding import allocation_pct_texts, format_bps_loss_pct, format_pp_bps
 from services.pdf.components.mc_paths_chart import build_mc_paths_drawing, fan_value_basis_note
 from services.pdf.components.swiss_numbers import (
     format_bps_as_pct,
@@ -3329,7 +3329,7 @@ def _ab_stress_diff_table(rows_in: list[dict], styles: dict) -> Table:
                 styles["caption_tabular"],
             ),
             Paragraph(
-                _escape(format_bps_signed_pct(item.get("delta_cumulative_return_bps"))),
+                _escape(_signed_pp(item.get("delta_cumulative_return_bps"))),
                 styles["caption_tabular"],
             ),
             Paragraph(
@@ -3374,8 +3374,8 @@ def _ab_policy_label(policy: dict) -> str:
 
 
 def _signed_pp(bps) -> str:
-    """H-318b P2-8: Differenz zweier Prozentangaben in Prozentpunkten (``+4.6 Pp``)."""
-    return format_bps_signed_pct(bps).replace(" %", " Pp")
+    """H-318b P2-8/A2: Differenz zweier Prozentangaben in Prozentpunkten (``+4.6 Pp``)."""
+    return format_pp_bps(bps)
 
 
 def _format_x100(value: int | float | None) -> str:

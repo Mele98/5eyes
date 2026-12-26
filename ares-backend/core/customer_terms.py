@@ -999,7 +999,10 @@ DEPOT_BASIS_ASSUMPTION_TEXT = (
 # die Erlaeuterung steht bei den Hinweisen darunter.
 DEPOT_BASIS_TEXTS = {
     DEPOT_BASIS_APPLIED: "Ziel, Abweichung und Bandbreite in % des Depotwerts {depot}. " + DEPOT_BASIS_ASSUMPTION_TEXT,
-    DEPOT_BASIS_REASON_BELOW_RESERVE: "Ziel in % des Depotwerts {depot}. " + DEPOT_BASIS_ASSUMPTION_TEXT,
+    # H-326 H1: auch das Band 0 % / 100 % steht auf der Depotbasis -> derselbe Wortlaut.
+    DEPOT_BASIS_REASON_BELOW_RESERVE: (
+        "Ziel, Abweichung und Bandbreite in % des Depotwerts {depot}. " + DEPOT_BASIS_ASSUMPTION_TEXT
+    ),
     DEPOT_BASIS_REASON_INCOMPLETE: (
         "Ziel und Bandbreite sind Quoten der Strategie, nicht auf das Depot umgerechnet: Der Bestand"
         " ist nicht vollständig bewertet, der Depotwert ist daher nicht bekannt."
