@@ -48,7 +48,7 @@ def test_no_blanket_liability_waiver_and_no_advice_denial(mandate_type, jurisdic
         assert phrase not in text, (mandate_type, jurisdiction, phrase)
     assert "Haftung richtet sich nach dem mit Ihnen abgeschlossenen Vertrag" in text
     assert "keine Garantie" in text
-    assert "nach US-Steuerrecht als US-Person gilt" in text  # PK-01: eigene Fassung
+    assert "nach US-Recht als US-Person gilt" in text  # PK-01 / H-327 P2-7: eigene Fassung
 
 
 def test_advisory_mandate_names_advisory_not_discretionary_management():
@@ -87,10 +87,10 @@ def test_domicile_notice_follows_jurisdiction():
     de = _joined(disclaimer_paragraphs("Anlageberatung", "DE"))
     other = _joined(disclaimer_paragraphs("Anlageberatung", "AT"))
     assert "mit Wohnsitz in der Schweiz bestimmt" in ch
-    assert "Schweizer Fondsleitung" in ch
+    assert "Fondsleitung bzw. Investmentgesellschaft mit variablem Kapital (SICAV) in der Schweiz" in ch  # H-327 P2-6
     assert "mit Wohnsitz in Deutschland bestimmt" in de
     assert "Wohnsitz in der Schweiz" not in de
-    assert "Schweizer Fondsleitung" not in de
+    assert "Fondsleitung" not in de and "SICAV" not in de
     assert "Verwaltungsgesellschaft" in de
     assert "Wohnsitz in der Schweiz" not in other
     assert "Wohnsitz in Deutschland" not in other

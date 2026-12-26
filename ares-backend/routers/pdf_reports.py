@@ -137,6 +137,7 @@ from services.recommendation_run_resolver import (
     resolve_current_recommendation_run,
 )
 from services.house_matrix_benchmark import resolve_house_matrix_reference
+from services.pdf.components.static_texts import optimization_disclosure_state  # H-327 P1-1
 from services.pdf.base import (
     depletion_note,
     resolve_pdf_jurisdiction,
@@ -1449,6 +1450,7 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
         risk_free_source=risk_free_source,
         risk_free_missing_reason=risk_free_missing_reason,
         forecast_cost_note=forecast_cost_note, forecast_cost_status=forecast_cost_status,
+        optimization_state=optimization_disclosure_state(getattr(ta_obj, "effective_constraints_json", None)),  # H-327 P1-1
         forecast_comparison_label=forecast_comparison_label,
         band_house_deviations=list(band_disclosure["deviations"]),
         band_house_profile=band_disclosure["profile"],

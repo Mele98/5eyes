@@ -72,7 +72,7 @@ from core.depletion_display import depletion_note  # noqa: E402,F401
 # das Archiv nach einer reinen Textaenderung die alte Fassung als "inhalts-
 # gleich" zurueck. Bei jeder sichtbaren Textaenderung erhoehen. Bereits
 # archivierte und uebergebene Fassungen bleiben unveraendert gueltig.
-ANLAGESTRATEGIE_TEMPLATE_VERSION = "ares.anlagestrategie.pdf.2026-12-26"  # PK-01: eigene Kundentexte
+ANLAGESTRATEGIE_TEMPLATE_VERSION = "ares.anlagestrategie.pdf.2026-12-27"  # H-327: Texte je Lauf/Mandat (vorher 2026-12-26, PK-01)
 
 
 @dataclass(frozen=True)
@@ -306,6 +306,11 @@ class AnlagestrategieData:
     """Verteilungsform der Simulation (static_texts.tail_distribution_state:
     tail | partial | lognormal | unknown) fuer das Kennzahlen-Glossar.
     None = nicht belegt (neutraler Satz)."""
+
+    # ---- H-327 ----
+    optimization_state: str | None = None
+    """Herleitung der Allokation (static_texts.optimization_disclosure_state
+    aus effective_constraints_json). None = nicht belegt (kein Satz)."""
 
     # ---- PK-01 ----
     template_version: str | None = ANLAGESTRATEGIE_TEMPLATE_VERSION
@@ -665,7 +670,7 @@ class RisikoprofilData:
 # H-294 (D10): Version der Backtest-PDF-Vorlage (services/pdf/documents/
 # backtest.py). Bei jeder sichtbaren Aenderung der Vorlage erhoehen; sie ist
 # Teil des Archiv-Hashes und des Archiv-Manifests.
-BACKTEST_TEMPLATE_VERSION = "ares.backtest.pdf.2026-12-26"  # PK-01: rechtliche Hinweise eigene Fassung (vorher 2026-12-25, H-318a)
+BACKTEST_TEMPLATE_VERSION = "ares.backtest.pdf.2026-12-27"  # H-327: Hinweise ohne Strategie-Teile, Waehrungsrisiko (vorher 2026-12-26, PK-01)
 
 
 @dataclass(frozen=True)

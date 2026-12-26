@@ -17,9 +17,10 @@ from services.pdf.components.static_texts import (
     ANLAGEUNIVERSUM_TITLE,
     DISCLAIMER_TEXT,
     DISCLAIMER_TITLE,
+    DOCUMENT_STRATEGY,
     disclaimer_paragraphs,
-    INVESTITIONSANSATZ_TEXT,
     INVESTITIONSANSATZ_TITLE,
+    investitionsansatz_paragraphs,
     KENNZAHLEN_TITLE,
     kennzahlen_definitions,
     ZUSAMMENFASSUNG_TITLE,
@@ -34,10 +35,19 @@ from services.pdf.styles import (
 )
 
 
-def make_investitionsansatz_section(currency: str | None = None) -> list:
+def make_investitionsansatz_section(
+    currency: str | None = None,
+    *,
+    cost_basis_status: str | None = None,
+    optimization_state: str | None = None,
+) -> list:
     # N-894-15: Referenzwaehrung aus dem Mandat (Dokument reicht ctx.base_currency).
+    # H-327: Kostenbasis wie der Glossar, Herleitung wie gespeichert.
     return _make_text_section(
-        INVESTITIONSANSATZ_TITLE, [with_reference_currency(p, currency) for p in INVESTITIONSANSATZ_TEXT],
+        INVESTITIONSANSATZ_TITLE,
+        investitionsansatz_paragraphs(
+            currency, cost_basis_status=cost_basis_status, optimization_state=optimization_state,
+        ),
     )
 
 
@@ -99,13 +109,14 @@ def make_kennzahlen_erlaeuterungen_section(
 
 def make_disclaimer_section(
     mandate_type: str | None = None, jurisdiction: str | None = None,
+    *, document: str = DOCUMENT_STRATEGY,
 ) -> list:
     """H7 C-3: Disclaimer je Mandatstyp und Jurisdiktion (ohne Angaben:
-    neutraler CH-Standard ``DISCLAIMER_TEXT``)."""
-    if mandate_type is None and jurisdiction is None:
+    neutraler CH-Standard ``DISCLAIMER_TEXT``); H-327: je Dokument."""
+    if mandate_type is None and jurisdiction is None and document == DOCUMENT_STRATEGY:
         paragraphs = DISCLAIMER_TEXT
     else:
-        paragraphs = disclaimer_paragraphs(mandate_type, jurisdiction)
+        paragraphs = disclaimer_paragraphs(mandate_type, jurisdiction, document=document)
     return _make_text_section(DISCLAIMER_TITLE, paragraphs, small=True)
 
 

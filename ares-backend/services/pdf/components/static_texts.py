@@ -36,59 +36,214 @@ def with_reference_currency(text: str, currency: str | None) -> str:
 
 
 INVESTITIONSANSATZ_TITLE = "Investitionsansatz"
-# PK-01: Aufbau Ziel -> Herleitung -> Strategietreue -> Ueberpruefung. Jede
-# Aussage ist am Code belegt: Hausstrategie als Anker und Signifikanztest auf
-# getrenntem Holdout (services/optimizer/solver.py, HOUSE-FIRST-SIGNIFICANCE-001,
-# DRAWDOWN-HOLDOUT-REUSE-001); System-Ausloeser der Ueberpruefung
-# (services/review_engine.py SYSTEM_TRIGGER_*); keine laufende Steuerung
-# (Anlagephilosophie Strategietreue).
-INVESTITIONSANSATZ_TEXT = [
-    (
-        "Ihre Anlagestrategie richtet sich nach Ihren Zielen. Wir legen mit "
-        "Ihnen fest, wie Ihr Vermögen langfristig auf Liquidität, "
-        "Obligationen, Aktien, Immobilien und alternative Anlagen aufgeteilt "
-        "wird (strategische Allokation). Diese Aufteilung steht im Teil "
-        "«Ihre persönliche Anlagestrategie». Referenzwährung ist "
-        "{referenzwaehrung}; Beträge und Renditen sind in dieser Währung "
-        "gerechnet."
+# PK-01 / H-327: Aufbau Ziel -> Herleitung -> Strategietreue -> Ueberpruefung.
+# Jeder Satz muss fuer jeden Fall wahr sein, in dem er gedruckt wird: die
+# Herleitung folgt dem gespeicherten Entscheid der Allokation
+# (optimization_disclosure_state), die Kostenaussage derselben Kostenbasis wie
+# der Glossar (cost_basis_status, H-310c).
+_INVESTITIONSANSATZ_ZIEL = (
+    "Ihre Anlagestrategie richtet sich nach Ihren Zielen. Wir legen mit "
+    "Ihnen fest, wie Ihr Vermögen langfristig auf Liquidität, "
+    "Obligationen, Aktien, Immobilien und alternative Anlagen aufgeteilt "
+    "wird (strategische Allokation). Diese Aufteilung steht im Teil "
+    "«Ihre persönliche Anlagestrategie». Referenzwährung ist "
+    "{referenzwaehrung}; Beträge und Renditen sind in dieser Währung "
+    "gerechnet."
+)
+_INVESTITIONSANSATZ_HERLEITUNG = (
+    "So entsteht die Empfehlung: Ausgangspunkt ist die Hausstrategie für "
+    "Ihr Risikoprofil, angepasst an Ihre Präferenzen und Vorgaben. Eine "
+    "Simulation vieler möglicher Marktverläufe zeigt, wie gut die Strategie "
+    "Ihre Ziele erreicht, unter Berücksichtigung Ihres Vermögens und Ihrer "
+    "geplanten Ein- und Auszahlungen."
+)
+# Kostenbasis der Simulation: dieselbe Regel wie kennzahlen_definitions
+# (netto nur bei FORECAST_COST_NET, sonst brutto).
+_INVESTITIONSANSATZ_KOSTEN_NET = (
+    "Die vereinbarten Mandatsgebühren sind dabei abgezogen, die Produktkosten "
+    "(TER) nicht."
+)
+_INVESTITIONSANSATZ_KOSTEN_GROSS = (
+    "Mandatsgebühren und Produktkosten (TER) sind dabei nicht abgezogen."
+)
+
+# Herleitung je gespeichertem Entscheid (services/optimizer/solver.py
+# _significance_vs_house_anchor, services/optimizer/house_prior.py).
+OPTIMIZATION_HOUSE_ONLY = "house_only"            # Hausmatrix, nicht optimiert
+OPTIMIZATION_MANUAL = "manual"                    # Quoten vom Berater gesetzt
+OPTIMIZATION_HOUSE_PRIOR = "house_prior"          # Hausmatrix als Anker, Holdout: nicht schlechter
+OPTIMIZATION_HOUSE_PRIOR_UNTESTED = "house_prior_untested"  # Anker, Holdout-Pruefung aus
+OPTIMIZATION_NO_DEVIATION = "no_deviation"        # Optimierung = Hausstrategie
+OPTIMIZATION_HOUSE_KEPT = "house_kept"            # Abweichung nicht bestaetigt
+OPTIMIZATION_SIGNIFICANT = "optimizer_significant"  # Ziele gesichert besser
+OPTIMIZATION_RISK_VARIANT = "optimizer_risk_measure"  # Risikomass gesichert besser
+OPTIMIZATION_UNTESTED = "optimizer_untested"      # kein Vergleich moeglich
+OPTIMIZATION_UNKNOWN = "unknown"                  # nicht belegt -> kein Satz
+
+_OPTIMIZATION_TEXTS = {
+    OPTIMIZATION_HOUSE_ONLY: (
+        "Die empfohlene Aufteilung ist die so angepasste Hausstrategie; sie "
+        "wurde nicht zusätzlich optimiert."
     ),
-    (
-        "So entsteht die Empfehlung: Ausgangspunkt ist die Hausstrategie für "
-        "Ihr Risikoprofil, angepasst an Ihre Präferenzen und Vorgaben. Eine "
-        "Simulation vieler möglicher Marktverläufe zeigt, wie gut sie Ihre "
-        "Ziele erreicht, unter Berücksichtigung Ihres Vermögens, Ihrer "
-        "geplanten Ein- und Auszahlungen und der vereinbarten Mandatsgebühren. "
-        "Wird zusätzlich optimiert, gilt eine abweichende Aufteilung nur, wenn "
-        "sie Ihre Ziele "
+    OPTIMIZATION_MANUAL: (
+        "Die Gewichte der Anlageklassen hat Ihre Beraterin bzw. Ihr Berater "
+        "begründet festgelegt; geprüft ist, dass sie im Risikobudget Ihres "
+        "Profils liegen."
+    ),
+    OPTIMIZATION_HOUSE_PRIOR: (
+        "Die Aufteilung wurde zusätzlich optimiert, mit der Hausstrategie als "
+        "Anker: Von ihr wird nur so weit abgewichen, wie es die Zielerreichung "
+        "in der Simulation verbessert. Auf einer separaten Prüfstichprobe von "
+        "Marktverläufen, die für die Optimierung nicht verwendet wurde, "
+        "erreicht das Ergebnis Ihre Ziele nicht statistisch gesichert "
+        "schlechter als die Hausstrategie."
+    ),
+    OPTIMIZATION_HOUSE_PRIOR_UNTESTED: (
+        "Die Aufteilung wurde zusätzlich optimiert, mit der Hausstrategie als "
+        "Anker: Von ihr wird nur so weit abgewichen, wie es die Zielerreichung "
+        "in der Simulation verbessert. Eine Prüfung auf einer separaten "
+        "Stichprobe von Marktverläufen fand für diese Strategie nicht statt."
+    ),
+    OPTIMIZATION_NO_DEVIATION: (
+        "Eine zusätzliche Optimierung ergab keine Abweichung; massgebend ist "
+        "die Hausstrategie."
+    ),
+    OPTIMIZATION_HOUSE_KEPT: (
+        "Eine optimierte Abweichung wurde nicht übernommen, weil sie sich auf "
+        "einer separaten Prüfstichprobe von Marktverläufen nicht als besser "
+        "bestätigen liess; massgebend ist die Hausstrategie."
+    ),
+    OPTIMIZATION_SIGNIFICANT: (
+        "Die Aufteilung weicht von der Hausstrategie ab, weil sie Ihre Ziele "
         "auf einer separaten Prüfstichprobe von Marktverläufen, die für die "
-        "Suche nicht verwendet wurde, statistisch gesichert besser erreicht. "
-        "Andernfalls bleibt die Hausstrategie massgebend."
+        "Suche nicht verwendet wurde, statistisch gesichert besser erreicht."
     ),
-    (
-        "Wir bleiben bei der vereinbarten Strategie. Auf kurzfristige "
-        "Marktbewegungen reagieren wir nicht; Markt-Timing, taktische "
-        "Umschichtungen und Wetten auf Prognosen gehören nicht zu unserem "
-        "Ansatz. Über lange Zeiträume bestimmt vor allem die Aufteilung auf "
-        "die Anlageklassen, wie stark ein breit gestreutes Vermögen schwankt "
-        "und was es abwirft. Häufige Umschichtungen kosten dagegen Geld und "
-        "verbessern das Ergebnis selten."
+    OPTIMIZATION_RISK_VARIANT: (
+        "Die Aufteilung weicht von der Hausstrategie ab, weil sie auf einer "
+        "separaten Prüfstichprobe von Marktverläufen das gewählte Risikomass "
+        "statistisch gesichert und deutlich verbessert, ohne dass Ihre Ziele "
+        "statistisch gesichert schlechter erreicht werden."
     ),
-    (
-        "Die Strategie gilt, solange sich Ihre Verhältnisse nicht wesentlich "
-        "ändern. Wir überprüfen sie mit Ihnen bei der periodischen "
-        "Aktualisierung der Eignungsprüfung und wenn Sie uns eine Veränderung "
-        "melden, etwa einen Stellenwechsel, die Pensionierung, eine Erbschaft, "
-        "neue Ziele oder einen anderen Anlagehorizont. Anlass für ein "
-        "Gespräch ist auch, wenn Ihr Depot die vereinbarten Bandbreiten "
-        "verlässt oder ein Ziel gefährdet erscheint. Die Gewichte der "
-        "Anlageklassen ändern wir nicht ohne Ihre Zustimmung."
+    OPTIMIZATION_UNTESTED: (
+        "Die Aufteilung wurde zusätzlich optimiert. Ob sie Ihre Ziele besser "
+        "erreicht als die Hausstrategie, konnte nicht geprüft werden, weil "
+        "für diesen Vergleich keine mit Ihren Vorgaben vereinbare "
+        "Hausstrategie oder keine Prüfung zur Verfügung stand; massgebend ist "
+        "die optimierte Aufteilung."
     ),
-    (
-        "Ob Ihre Ziele erreicht werden, hängt von der künftigen Entwicklung "
-        "der Finanzmärkte ab, die niemand vorhersagen kann. Eine Garantie für "
-        "das Erreichen der Ziele gibt es deshalb nicht."
-    ),
-]
+}
+
+_INVESTITIONSANSATZ_STRATEGIETREUE = (
+    "Wir bleiben bei der vereinbarten Strategie. Auf kurzfristige "
+    "Marktbewegungen reagieren wir nicht; Markt-Timing, taktische "
+    "Umschichtungen und Wetten auf Prognosen gehören nicht zu unserem "
+    "Ansatz. Über lange Zeiträume bestimmt vor allem die Aufteilung auf "
+    "die Anlageklassen, wie stark ein breit gestreutes Vermögen schwankt "
+    "und was es abwirft. Häufige Umschichtungen kosten dagegen Geld und "
+    "verbessern das Ergebnis selten."
+)
+# H-327 P1-3: die Bandbreitenpruefung laeuft nur auf Anstoss
+# (routers/review.py system-refresh), nicht laufend (Anlagephilosophie).
+_INVESTITIONSANSATZ_UEBERPRUEFUNG = (
+    "Die Strategie gilt, solange sich Ihre Verhältnisse nicht wesentlich "
+    "ändern. Wir überprüfen sie mit Ihnen bei der periodischen "
+    "Aktualisierung der Eignungsprüfung und wenn Sie uns eine Veränderung "
+    "melden, etwa einen Stellenwechsel, die Pensionierung, eine Erbschaft, "
+    "neue Ziele oder einen anderen Anlagehorizont. Bei diesen "
+    "Überprüfungsgesprächen vergleichen wir Ihr Depot mit den vereinbarten "
+    "Bandbreiten; eine laufende Überwachung Ihres Depots findet nicht "
+    "statt. Die Gewichte der Anlageklassen ändern wir nicht ohne Ihre "
+    "Zustimmung."
+)
+_INVESTITIONSANSATZ_GARANTIE = (
+    "Ob Ihre Ziele erreicht werden, hängt von der künftigen Entwicklung "
+    "der Finanzmärkte ab, die niemand vorhersagen kann. Eine Garantie für "
+    "das Erreichen der Ziele gibt es deshalb nicht."
+)
+
+
+def optimization_text(state: str | None) -> str | None:
+    """Satz zur Herleitung je Entscheid; None = nicht belegt (kein Satz)."""
+    return _OPTIMIZATION_TEXTS.get(str(state or ""))
+
+
+def optimization_disclosure_state(effective_constraints: object) -> str:
+    """Herleitung der gespeicherten Allokation (``effective_constraints_json``
+    der TargetAllocation, als JSON-Text oder dict). Liest nur gespeicherte
+    Entscheide; was nicht belegt ist, ergibt ``unknown`` (kein Satz)."""
+    import json
+
+    data = effective_constraints
+    if isinstance(data, (str, bytes)):
+        try:
+            data = json.loads(data or "{}")
+        except (TypeError, ValueError):
+            return OPTIMIZATION_UNKNOWN
+    if not isinstance(data, dict):
+        return OPTIMIZATION_UNKNOWN
+    method = str(data.get("active_method") or "")
+    if method in ("house_matrix", "fallback_house_matrix"):
+        return OPTIMIZATION_HOUSE_ONLY
+    if method == "manual_override":
+        return OPTIMIZATION_MANUAL
+    basis = data.get("optimization_model_basis")
+    resampling = basis.get("resampling") if isinstance(basis, dict) else None
+    if method != "stochastic" or not isinstance(resampling, dict):
+        return OPTIMIZATION_UNKNOWN
+    decision = str(resampling.get("decision") or "")
+    prior = resampling.get("house_prior")
+    significance = resampling.get("significance")
+    reason = ""
+    if decision.startswith("house_prior") and isinstance(prior, dict):
+        reason = str(prior.get("reason") or "")
+    elif isinstance(significance, dict):
+        reason = str(significance.get("reason") or "")
+    if reason in ("identical_to_house_anchor", "within_solver_tolerance_of_house_anchor"):
+        return OPTIMIZATION_NO_DEVIATION
+    if decision == "house_prior":
+        if reason == "not_significantly_worse_than_house":
+            return OPTIMIZATION_HOUSE_PRIOR
+        if reason == "disclosure_disabled":
+            return OPTIMIZATION_HOUSE_PRIOR_UNTESTED
+        return OPTIMIZATION_UNKNOWN
+    if decision in ("house_prior_guard", "house_prior_fail_closed", "house_matrix"):
+        return OPTIMIZATION_HOUSE_KEPT
+    if decision == "optimizer" and isinstance(significance, dict):
+        if significance.get("decision_level") == "risk_measure_only":
+            return OPTIMIZATION_RISK_VARIANT
+        return OPTIMIZATION_SIGNIFICANT
+    if decision == "optimizer_untested":
+        return OPTIMIZATION_UNTESTED
+    return OPTIMIZATION_UNKNOWN
+
+
+def investitionsansatz_paragraphs(
+    currency: str | None = None,
+    *,
+    cost_basis_status: str | None = None,
+    optimization_state: str | None = None,
+) -> list[str]:
+    """Investitionsansatz des Laufs (H-327): Kostenbasis wie im Glossar,
+    Herleitung wie gespeichert; ohne Beleg kein Satz zur Optimierung."""
+    net = cost_basis_status == "net_of_mandate_fees"
+    herleitung = " ".join(
+        part for part in (
+            _INVESTITIONSANSATZ_HERLEITUNG,
+            _INVESTITIONSANSATZ_KOSTEN_NET if net else _INVESTITIONSANSATZ_KOSTEN_GROSS,
+            optimization_text(optimization_state),
+        ) if part
+    )
+    return [
+        with_reference_currency(_INVESTITIONSANSATZ_ZIEL, currency),
+        herleitung,
+        _INVESTITIONSANSATZ_STRATEGIETREUE,
+        _INVESTITIONSANSATZ_UEBERPRUEFUNG,
+        _INVESTITIONSANSATZ_GARANTIE,
+    ]
+
+
+# Neutrale Fassung (ohne Lauf: brutto, Herleitung nicht belegt).
+INVESTITIONSANSATZ_TEXT = investitionsansatz_paragraphs(None)
 
 
 ANLAGEUNIVERSUM_TITLE = "Anlageuniversum"
@@ -116,7 +271,8 @@ ANLAGEUNIVERSUM_BULLETS = [
 ANLAGEUNIVERSUM_OUTRO = [
     "Ein Fonds kann gemäss seinen Fondsunterlagen Derivate einsetzen, zum "
     "Beispiel zur Absicherung. Legt ein Fonds sein Vermögen in andere Fonds "
-    "an (Dachfonds), fallen Kosten auf beiden Ebenen an.",
+    "an (Dachfonds), fallen Kosten in der Regel auf beiden Ebenen an; die "
+    "ausgewiesene TER schliesst sie ein, soweit der Fonds sie angibt.",
     "Mit Ihren Präferenzen können Sie die Auswahl weiter eingrenzen, etwa auf "
     "Fonds und ETF, auf kotierte Instrumente, auf Anlagen in der "
     "Referenzwährung oder ohne Derivate, Hebelprodukte und strukturierte "
@@ -138,14 +294,26 @@ _ZUSAMMENFASSUNG_BASIS = (
     "Ihren geplanten Ein- und Auszahlungen und Ihren Zielen, auf Ihrer "
     "statistischen Lebenserwartung und auf Ihren Präferenzen."
 )
-_ZUSAMMENFASSUNG_UMSETZUNG = (
+# H-327 P1-4: wer umsetzt, folgt dem Mandatstyp (VV: wir; Beratung: Sie
+# entscheiden, Umsetzung auf Auftrag; sonst keine Umsetzungsaussage).
+_ZUSAMMENFASSUNG_ZIELWERTE = (
     "Mit Ihrer Bestätigung nehmen Sie zur Kenntnis: Die empfohlenen Gewichte "
-    "sind Zielwerte. Bei der Umsetzung lassen sie sich nicht auf die "
+    "sind Zielwerte. Bei einer Umsetzung lassen sie sich nicht auf die "
     "Nachkommastelle genau erreichen, zum Beispiel weil manche Fonds nur in "
-    "ganzen Anteilen erhältlich sind oder Mindestbeträge gelten. Wir setzen "
-    "die Strategie so nahe wie möglich an den Zielwerten um; kleine "
-    "Abweichungen innerhalb der vereinbarten Bandbreiten sind möglich."
+    "ganzen Anteilen erhältlich sind oder Mindestbeträge gelten."
 )
+_ZUSAMMENFASSUNG_UMSETZUNG = {
+    "Vermögensverwaltung": (
+        "Wir setzen die Strategie so nahe wie möglich an den Zielwerten um; "
+        "kleine Abweichungen innerhalb der vereinbarten Bandbreiten sind "
+        "möglich."
+    ),
+    "Anlageberatung": (
+        "Über die Umsetzung entscheiden Sie; auf Ihren Auftrag unterstützen "
+        "wir Sie dabei, die Zielwerte so nahe wie möglich zu erreichen. Kleine "
+        "Abweichungen innerhalb der vereinbarten Bandbreiten sind möglich."
+    ),
+}
 _ZUSAMMENFASSUNG_SUBKLASSEN = {
     "Vermögensverwaltung": (
         "Massgebend sind die Gewichte der Anlageklassen. Innerhalb einer "
@@ -169,11 +337,12 @@ _ZUSAMMENFASSUNG_SUBKLASSEN_UNKNOWN = (
 
 
 def zusammenfassung_paragraphs(mandate_type: str | None = None) -> list[str]:
-    """Drei Absaetze: Grundlage, Umsetzung, Sub-Anlageklassen je Mandatstyp."""
+    """Drei Absaetze: Grundlage, Zielwerte/Umsetzung und Sub-Anlageklassen,
+    beide je Mandatstyp."""
     key = normalize_disclaimer_mandate_type(mandate_type)
     return [
         _ZUSAMMENFASSUNG_BASIS,
-        _ZUSAMMENFASSUNG_UMSETZUNG,
+        " ".join(p for p in (_ZUSAMMENFASSUNG_ZIELWERTE, _ZUSAMMENFASSUNG_UMSETZUNG.get(key or "")) if p),
         _ZUSAMMENFASSUNG_SUBKLASSEN.get(key or "", _ZUSAMMENFASSUNG_SUBKLASSEN_UNKNOWN),
     ]
 
@@ -236,11 +405,13 @@ KENNZAHLEN_DEFINITIONS = [
         "Max. Drawdown",
         # H-311 WM-21: ausgewiesen wird der Median (mc ..._max_drawdown_p50_bps,
         # Karte «Median, simuliert»), nicht der Erwartungswert.
-        "Der grösste Rückgang des Vermögens von einem Höchststand bis zum "
-        "nachfolgenden Tiefststand, in Prozent des Höchststands. Ausgewiesen "
-        "ist über alle simulierten Marktverläufe der Median des grössten "
-        "simulierten Verlusts vom Höchststand: In der Hälfte der Verläufe "
-        "fällt der Rückgang grösser aus.",
+        # H-327 P1-5: gerechnet auf dem cashflow-neutralen Marktpfad
+        # (portfolio_engine_mc_simulation, #AA-10), nicht auf dem Vermoegen.
+        "Der grösste Rückgang des Werts von einem Höchststand bis zum "
+        "nachfolgenden Tiefststand, in Prozent des Höchststands, gerechnet "
+        "ohne Ein- und Auszahlungen. Ausgewiesen ist der Median des grössten "
+        "simulierten Verlusts über alle simulierten Marktverläufe: In der "
+        "Hälfte der Verläufe fällt der Rückgang grösser aus.",
     ),
     (
         "Median Rendite CAGR",
@@ -257,16 +428,21 @@ KENNZAHLEN_DEFINITIONS = [
         # gewichtetes Mittel der Klassenrenditen der CMA).
         "Mittelwert der Jahresrendite aus den erwarteten Renditen der "
         "Anlageklassen gemäss unseren Kapitalmarktannahmen, ohne Ein- und "
-        "Auszahlungen, vor Produktkosten (TER, keine Produktauswahl gebunden) "
-        "und vor Mandats- und Beratungsgebühren. Einzelne Jahre können deutlich "
-        "besser oder schlechter ausfallen.",
+        "Auszahlungen, vor Mandatsgebühren und vor Produktkosten (TER, keine "
+        "Produktauswahl gebunden). Einzelne Jahre können deutlich besser oder "
+        "schlechter ausfallen.",
     ),
     (
         "VaR",
-        "Die Jahresrendite, die mit 95 % Wahrscheinlichkeit nicht "
+        # H-327 P1-6/P2-1: nur das erste Jahr je Verlauf, cashflow-bereinigt;
+        # die Engine weist den Verlust mit Untergrenze 0 aus
+        # (portfolio_engine_mc_simulation: max(0, -Quantil)).
+        "Die Rendite im ersten Jahr, die mit 95 % Wahrscheinlichkeit nicht "
         "unterschritten wird (Value-at-Risk), gemessen als 5-%-Quantil der "
-        "simulierten 1-Jahres-Renditen. In 5 von 100 simulierten Jahren ist "
-        "das Ergebnis schlechter; wie viel schlechter, sagt der VaR nicht.",
+        "simulierten Renditen im ersten Jahr, ohne Ein- und Auszahlungen. In "
+        "5 von 100 simulierten Verläufen ist das erste Jahr schlechter; wie "
+        "viel schlechter, sagt der VaR nicht. Liegt dieser Wert über null, "
+        "wird 0 % ausgewiesen.",
     ),
     (
         "Standardabweichung",
@@ -284,10 +460,12 @@ KENNZAHLEN_DEFINITIONS = [
         "Die Leiste zeigt je Ziel eine Punktzahl von 0 bis 100: die simulierte "
         "Wahrscheinlichkeit, das Ziel zu erreichen, verbunden mit dem "
         "Deckungsgrad (Anteil des Zielbetrags, der voraussichtlich gedeckt "
-        "ist), gewichtet nach der Wichtigkeit des Ziels. Die Farbe zeigt den "
+        "ist); wie stark die Wahrscheinlichkeit gegenüber dem Deckungsgrad "
+        "zählt, hängt von der Wichtigkeit des Ziels ab. Die Farbe zeigt den "
         "Status, etwa erreichbar, knapp oder nicht erreichbar. «Erreichbar» "
         "gilt nur, wenn auch die vorsichtige Untergrenze der Wahrscheinlichkeit "
-        "auf einer separaten Prüfstichprobe die Schwelle erreicht.",
+        "auf einer separaten, ausreichend grossen Prüfstichprobe die Schwelle "
+        "erreicht.",
     ),
     (
         # R-00d (H-307 Q4): Etikett = core/goal_metric_contract.GOAL_SHORTFALL_LABEL;
@@ -388,17 +566,35 @@ _DISCLAIMER_CARE = (
     "übernehmen wir keine Garantie. Unsere Haftung richtet sich nach dem mit "
     "Ihnen abgeschlossenen Vertrag und den gesetzlichen Bestimmungen."
 )
+# H-327: der Backtest stuetzt sich auf historische Kurse, nicht auf Annahmen
+# ueber die kuenftigen Maerkte.
+_DISCLAIMER_CARE_BACKTEST = (
+    "Wir haben dieses Dokument sorgfältig erstellt. Für eine bestimmte "
+    "Wertentwicklung übernehmen wir keine Garantie. Unsere Haftung richtet "
+    "sich nach dem mit Ihnen abgeschlossenen Vertrag und den gesetzlichen "
+    "Bestimmungen."
+)
 # PK-01: Risiko- und Prognosehinweis in eigener Fassung (Modellrechnung,
 # Kursrisiko bis Totalverlust, Vergangenheit kein Massstab).
+_DISCLAIMER_RISKS = (
+    "Kurse und Erträge von Anlagen können steigen und fallen; Verluste bis "
+    "zum Totalverlust des eingesetzten Kapitals sind möglich. Bei Anlagen in "
+    "anderen Währungen als der Referenzwährung beeinflusst zusätzlich der "
+    "Wechselkurs den Wert. Aus vergangenen Wertentwicklungen lässt sich die "
+    "künftige Entwicklung nicht ableiten."
+)
 _DISCLAIMER_FORWARD_LOOKING = (
     "Simulationen, Verläufe und die daraus abgeleiteten Werte in diesem "
-    "Dokument sind "
-    "Modellrechnungen auf Grundlage von Annahmen zum Erstellungsdatum, keine "
-    "Zusagen. Die tatsächliche Entwicklung kann deutlich davon abweichen. "
-    "Kurse und Erträge von Anlagen können steigen und fallen; Verluste bis "
-    "zum Totalverlust des eingesetzten Kapitals sind möglich. Aus "
-    "vergangenen Wertentwicklungen lässt sich die künftige Entwicklung "
-    "nicht ableiten."
+    "Dokument sind Modellrechnungen auf Grundlage von Annahmen zum "
+    "Erstellungsdatum, keine Zusagen. Die tatsächliche Entwicklung kann "
+    "deutlich davon abweichen. " + _DISCLAIMER_RISKS
+)
+# H-327: der Backtest rechnet mit historischen Renditen, nicht mit Annahmen
+# ueber die Zukunft.
+_DISCLAIMER_HISTORICAL = (
+    "Die Werte dieses Backtests sind Modellrechnungen mit historischen "
+    "Renditen; sie zeigen keine tatsächlich erzielte Wertentwicklung und sind "
+    "keine Zusage. " + _DISCLAIMER_RISKS
 )
 # PK-01: Bezugsstellen der Fondsunterlagen. Die Kontaktadresse ist die der
 # Beraterin bzw. des Beraters (das Deckblatt zeigt sie nur, wenn das
@@ -408,8 +604,9 @@ _DISCLAIMER_FUND_DOCUMENTS = {
         "Prospekt, Fondsvertrag bzw. Statuten, Basisinformationsblatt sowie "
         "Jahres- und Halbjahresberichte der eingesetzten kollektiven "
         "Kapitalanlagen erhalten Sie kostenlos auf Papier oder elektronisch: "
-        "bei Ihrer Beraterin bzw. Ihrem Berater, bei der jeweiligen Schweizer "
-        "Fondsleitung und, für Fonds mit Sitz im Ausland, beim Vertreter in "
+        "bei Ihrer Beraterin bzw. Ihrem Berater, bei der jeweiligen "
+        "Fondsleitung bzw. Investmentgesellschaft mit variablem Kapital (SICAV) "
+        "in der Schweiz und, für Fonds mit Sitz im Ausland, beim Vertreter in "
         "der Schweiz. Vertreter und Zahlstelle eines ausländischen Fonds sind "
         "in dessen Unterlagen genannt."
     ),
@@ -444,12 +641,16 @@ _DISCLAIMER_DOMICILE_OTHER = (
     "bestimmt. Ob ein aufgeführtes Produkt im Wohnsitzstaat vertrieben und "
     "erworben werden darf, ist vor dem Kauf je Produkt zu prüfen."
 )
-# PK-01: US-Beschraenkung (Erwerb und Uebertragung) in eigener Fassung.
+# PK-01 / H-327 P2-7: US-Beschraenkung fuer kollektive Kapitalanlagen und
+# strukturierte Produkte; Einzeltitel tragen ihre eigenen Beschraenkungen.
+# Wortlaut zur Pruefung durch Recht (Dok. 104).
 _DISCLAIMER_US_PERSONS = (
-    "Wer nach US-Steuerrecht als US-Person gilt oder aus einem anderen Grund "
-    "in den USA steuerpflichtig ist, darf die aufgeführten Produkte weder "
-    "direkt noch indirekt erwerben; sie dürfen auch nicht auf solche "
-    "Personen übertragen werden."
+    "Die aufgeführten kollektiven Kapitalanlagen und strukturierten Produkte "
+    "sind nicht für US-Personen bestimmt: Wer nach US-Recht als US-Person "
+    "gilt oder in den USA steuerpflichtig ist, darf sie weder direkt noch "
+    "indirekt erwerben, und sie dürfen nicht auf solche Personen übertragen "
+    "werden. Für einzelne Aktien und Anleihen gelten die "
+    "Erwerbsbeschränkungen des jeweiligen Instruments."
 )
 
 
@@ -467,14 +668,30 @@ def normalize_disclaimer_jurisdiction(jurisdiction: str | None) -> str:
     return code if code in _DISCLAIMER_DOMICILE else "OTHER"
 
 
-def disclaimer_paragraphs(mandate_type: str | None, jurisdiction: str | None) -> list[str]:
-    """Disclaimer-Absaetze fuer Mandatstyp x Jurisdiktion (H7 C-3)."""
+# H-327 P2-9: das Backtest-PDF hat keine Teile «Ausgangslage»/«Anlagestrategie».
+_DISCLAIMER_SERVICE_BACKTEST = (
+    "Dieser Backtest zeigt, wie sich die Strategie mit historischen Kursen "
+    "entwickelt hätte, und dient Ihrer Information. Art und Umfang unserer "
+    "Dienstleistung ergeben sich aus dem mit Ihnen abgeschlossenen Vertrag."
+)
+DOCUMENT_STRATEGY = "anlagestrategie"
+DOCUMENT_BACKTEST = "backtest"
+
+
+def disclaimer_paragraphs(
+    mandate_type: str | None, jurisdiction: str | None, *, document: str = DOCUMENT_STRATEGY,
+) -> list[str]:
+    """Disclaimer-Absaetze fuer Mandatstyp x Jurisdiktion (H7 C-3) und
+    Dokument (H-327: der Backtest nennt keine Teile der Anlagestrategie)."""
     service_key = normalize_disclaimer_mandate_type(mandate_type)
     service = _DISCLAIMER_SERVICE.get(service_key) if service_key else None
+    care = _DISCLAIMER_CARE
+    if document == DOCUMENT_BACKTEST:
+        service, care = _DISCLAIMER_SERVICE_BACKTEST, _DISCLAIMER_CARE_BACKTEST
     code = normalize_disclaimer_jurisdiction(jurisdiction)
     return [
-        f"{service or _DISCLAIMER_SERVICE_UNKNOWN} {_DISCLAIMER_CARE}",
-        _DISCLAIMER_FORWARD_LOOKING,
+        f"{service or _DISCLAIMER_SERVICE_UNKNOWN} {care}",
+        _DISCLAIMER_HISTORICAL if document == DOCUMENT_BACKTEST else _DISCLAIMER_FORWARD_LOOKING,
         _DISCLAIMER_FUND_DOCUMENTS.get(code, _DISCLAIMER_FUND_DOCUMENTS_OTHER),
         f"{_DISCLAIMER_DOMICILE.get(code, _DISCLAIMER_DOMICILE_OTHER)} {_DISCLAIMER_US_PERSONS}",
     ]
