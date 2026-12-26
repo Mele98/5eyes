@@ -53,5 +53,9 @@ def test_main_page_carries_the_wealth_chart_and_metrics_follow_on_page_3(sf, ben
     main, charts = pages[1], pages[2]
     assert "Kosten:" in main
     assert "Wertentwicklung in CHF" in main, "Wealth-Chart nicht auf der Hauptseite (Hauptseite halb leer)"
-    assert "Drawdown-Verlauf" in charts and "Kennzahlen" in charts, "Kennzahlen allein auf einer Folgeseite"
+    # H-314 W4-2 (Koordinator Punkte 1-3): Seite 3 traegt das Ergebnis --
+    # Kennzahlen vor/nach Gebuehren und die Tabelle Brutto/netto als Einheit.
+    assert "Kennzahlen" in charts and "Brutto und netto nach Kosten" in charts, \
+        "Kennzahlen allein auf einer Folgeseite"
+    assert any("Drawdown-Verlauf" in p for p in pages[2:4])
     assert len(pages) == 5

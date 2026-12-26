@@ -189,6 +189,10 @@ KNOWN_UNRESOLVED: dict[tuple[str, str, str], int] = {
     # Fachkonflikts (ReasonCodedConflictError.http_detail(), Codes an ihren
     # Erzeugungsstellen in services/preference_snapshot katalogisiert) unveraendert weiter.
     ('services/foundation_example.py', 'upsert_foundation_example_case', "str(detail['reason_code'])"): 1,
+    # H-314 W4-2: unter der Mindestdauer (BT-08) uebernehmen die relativen
+    # Kennzahlen den Code des bestehenden Kennzahlenstatus (metrics_status,
+    # dort statisch katalogisiert) fuer Kennzahl und Information Ratio.
+    ('services/backtest_strategy.py', '_relative_with_texts', "status.get('reason_code')"): 2,
 }
 
 

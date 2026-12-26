@@ -9642,6 +9642,29 @@
             "description": "SHA-256 ueber den kanonisierten Payload, nur bei `evidence_frozen=True`. Beim Lesen nachgerechnet; stimmt er nicht, wird der Snapshot verworfen statt ausgeliefert.",
             "title": "Content Hash"
           },
+          "cost_impact_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Satz statt Tabelle bei eingefrorenen Snapshot-Versionen 1 und 2.",
+            "title": "Cost Impact Note"
+          },
+          "cost_impact_over_time": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CostImpactOverTime"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Wirkung der Kosten über die Zeit (H-314 W4-3). None bei Ausweisen ohne Tabelle (eingefrorene Snapshot-Versionen 1 und 2, Entwurf ohne Basis)."
+          },
           "cost_items": {
             "items": {
               "$ref": "#/components/schemas/CostItem"
@@ -9694,6 +9717,17 @@
             ],
             "description": "Diskriminierter Nachweis-Status (COST-SNAPSHOT-BINDING-001): 'certified' = eingefrorener, an Lauf/Version/Hash gebundener Nachweis; 'preview' = Entwurf, live; 'legacy_unverified' = freigegebener Lauf ohne Snapshot, live; 'blocked' = Snapshot vorhanden, aber ungueltig (keine Zahlen, siehe `evidence_error`); 'pending' = keine Empfehlung/Kostenbasis.",
             "title": "Evidence Status"
+          },
+          "fee_schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeeScheduleSummary"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Gebührenstaffel der Vereinbarung (H-314 W4-3), sonst None."
           },
           "fidleg_basis": {
             "title": "Fidleg Basis",
@@ -9815,6 +9849,232 @@
           "totals"
         ],
         "title": "CostDisclosureResponse",
+        "type": "object"
+      },
+      "CostImpactOverTime": {
+        "description": "H-314 W4-3: Tabelle «Wirkung der Kosten über die Zeit» (core.cost_impact).\n\nAlle Kanaele zeigen nur diese Zellen und Texte; keiner rechnet nach.",
+        "properties": {
+          "columns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "horizon_years": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Horizon Years"
+          },
+          "intro": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intro"
+          },
+          "is_complete": {
+            "default": false,
+            "title": "Is Complete",
+            "type": "boolean"
+          },
+          "mu_bps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mu Bps"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "one_time_rappen": {
+            "default": 0,
+            "title": "One Time Rappen",
+            "type": "integer"
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/CostImpactReason"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/CostImpactRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "ter_bps": {
+            "default": 0,
+            "title": "Ter Bps",
+            "type": "number"
+          },
+          "ter_coverage_bps": {
+            "default": 0,
+            "title": "Ter Coverage Bps",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "transaction_cost_bps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transaction Cost Bps"
+          },
+          "transaction_costs_recorded": {
+            "default": false,
+            "title": "Transaction Costs Recorded",
+            "type": "boolean"
+          },
+          "v0_rappen": {
+            "default": 0,
+            "title": "V0 Rappen",
+            "type": "integer"
+          },
+          "vat_rate_bps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vat Rate Bps"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "title"
+        ],
+        "title": "CostImpactOverTime",
+        "type": "object"
+      },
+      "CostImpactReason": {
+        "properties": {
+          "reason_code": {
+            "title": "Reason Code",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason_code",
+          "text"
+        ],
+        "title": "CostImpactReason",
+        "type": "object"
+      },
+      "CostImpactRow": {
+        "description": "H-314 W4-3: eine Zeile der Kostenwirkung ueber die Zeit (Rappen bzw. Hundertstel-bp).",
+        "properties": {
+          "cells": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Cells",
+            "type": "array"
+          },
+          "difference_rappen": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Difference Rappen"
+          },
+          "gross_rappen": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gross Rappen"
+          },
+          "net_rappen": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Rappen"
+          },
+          "paid_costs_rappen": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paid Costs Rappen"
+          },
+          "riy_bps_x100": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Riy Bps X100"
+          },
+          "years": {
+            "title": "Years",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "years"
+        ],
+        "title": "CostImpactRow",
         "type": "object"
       },
       "CostItem": {
@@ -10797,6 +11057,92 @@
           }
         },
         "title": "FeeAgreementInput",
+        "type": "object"
+      },
+      "FeeScheduleSummary": {
+        "description": "H-314 W4-3: vereinbarte Gebuehrenstaffel samt Kundentext.",
+        "properties": {
+          "applies_to": {
+            "title": "Applies To",
+            "type": "string"
+          },
+          "effective_bps": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective Bps"
+          },
+          "fee_rappen": {
+            "default": 0,
+            "title": "Fee Rappen",
+            "type": "integer"
+          },
+          "flat_fee_rappen": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flat Fee Rappen"
+          },
+          "minimum_fee_rappen": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minimum Fee Rappen"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "texts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Texts",
+            "type": "array"
+          },
+          "tiers": {
+            "items": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            "title": "Tiers",
+            "type": "array"
+          },
+          "tiers_text": {
+            "default": "",
+            "title": "Tiers Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode",
+          "applies_to"
+        ],
+        "title": "FeeScheduleSummary",
         "type": "object"
       },
       "FinalizeRequest": {

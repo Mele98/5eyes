@@ -149,6 +149,61 @@ class TransactionCostBasisResponse(BaseModel):
     nicht_bewertet: bool = Field(False, description="True bei 'nicht_ausweisbar'.")
 
 
+class CostImpactRow(BaseModel):
+    """H-314 W4-3: eine Zeile der Kostenwirkung ueber die Zeit (Rappen bzw. Hundertstel-bp)."""
+
+    years: int
+    gross_rappen: Optional[int] = None
+    net_rappen: Optional[int] = None
+    difference_rappen: Optional[int] = None
+    paid_costs_rappen: Optional[int] = None
+    riy_bps_x100: Optional[int] = None
+    cells: list[str] = Field(default_factory=list)
+
+
+class CostImpactReason(BaseModel):
+    reason_code: str
+    text: str
+
+
+class CostImpactOverTime(BaseModel):
+    """H-314 W4-3: Tabelle «Wirkung der Kosten über die Zeit» (core.cost_impact).
+
+    Alle Kanaele zeigen nur diese Zellen und Texte; keiner rechnet nach."""
+
+    version: str
+    title: str
+    columns: list[str] = Field(default_factory=list)
+    intro: Optional[str] = None
+    notes: list[str] = Field(default_factory=list)
+    reasons: list[CostImpactReason] = Field(default_factory=list)
+    rows: list[CostImpactRow] = Field(default_factory=list)
+    v0_rappen: int = 0
+    one_time_rappen: int = 0
+    mu_bps: Optional[int] = None
+    ter_bps: float = 0
+    transaction_cost_bps: Optional[int] = None
+    transaction_costs_recorded: bool = False
+    horizon_years: Optional[int] = None
+    vat_rate_bps: Optional[int] = None
+    ter_coverage_bps: int = 0
+    is_complete: bool = False
+
+
+class FeeScheduleSummary(BaseModel):
+    """H-314 W4-3: vereinbarte Gebuehrenstaffel samt Kundentext."""
+
+    mode: str
+    applies_to: str
+    tiers: list[list[Optional[int]]] = Field(default_factory=list)
+    minimum_fee_rappen: Optional[int] = None
+    flat_fee_rappen: Optional[int] = None
+    fee_rappen: int = 0
+    effective_bps: Optional[float] = None
+    tiers_text: str = ""
+    texts: list[str] = Field(default_factory=list)
+
+
 class CostDisclosureResponse(BaseModel):
     """Ex-ante Kostenausweis-Payload, FIDLEG-konform.
 
@@ -244,6 +299,20 @@ class CostDisclosureResponse(BaseModel):
             "Mehrwertsteuer auf die Dienstleistungskosten (K-25c): Netto, MWST und "
             "Brutto je Turnus. None, wenn die Firma nicht steuerpflichtig ist."
         ),
+    )
+
+    cost_impact_over_time: Optional[CostImpactOverTime] = Field(
+        None,
+        description=(
+            "Wirkung der Kosten über die Zeit (H-314 W4-3). None bei Ausweisen ohne "
+            "Tabelle (eingefrorene Snapshot-Versionen 1 und 2, Entwurf ohne Basis)."
+        ),
+    )
+    cost_impact_note: Optional[str] = Field(
+        None, description="Satz statt Tabelle bei eingefrorenen Snapshot-Versionen 1 und 2."
+    )
+    fee_schedule: Optional[FeeScheduleSummary] = Field(
+        None, description="Gebührenstaffel der Vereinbarung (H-314 W4-3), sonst None."
     )
 
     @property

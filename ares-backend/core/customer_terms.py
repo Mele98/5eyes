@@ -750,10 +750,13 @@ NOTICE_DRAWDOWN_DAILY = "Max. Drawdown auf Tageswerten berechnet."
 # H-311 WM-09: Grenzen der Methode (services/backtest_strategy.py: heutige
 # SOLL-Gewichte auf die Vergangenheit, kein Transaktions-/Rebalancingabzug,
 # keine Steuern des Anlegers).
+# H-314 W4-2 §10: Pflichtsatz «damals hätte die Strategie anders ausgesehen»
+# ergaenzt (ein Satz, keine zweite Fassung derselben Grenze).
 NOTICE_METHOD_LIMITS = (
     "Rückschau: Die heute festgelegten Strategiegewichte werden rückwirkend auf "
-    "die Vergangenheit angewendet. Transaktions- und Rebalancingkosten sind nicht "
-    "abgezogen; Steuern des Anlegers sind nicht berücksichtigt."
+    "die Vergangenheit angewendet; damals hätte die Strategie anders ausgesehen. "
+    "Transaktions- und Rebalancingkosten sind nicht abgezogen; Steuern des Anlegers "
+    "sind nicht berücksichtigt."
 )
 # --- Ende Owner-/Rechtsfreigabe ausstehend ----------------------------------
 
@@ -932,8 +935,13 @@ def data_source_notice(series: list | tuple | None, currency: str) -> str:
             moved = f"ungesichert in {ccy} umgerechnet"
         else:
             moved = "ohne Umrechnung"
-        parts.append(f"{label}: {origin} ({shown}), {moved}")
-    text = "Datenquelle je Reihe: " + "; ".join(parts) + "."
+        parts.append((label, f"{origin} ({shown}), {moved}"))
+    # Koordinator 26.12. (Textwand): gleiche Grundlage fuer alle Reihen -> ein Satz.
+    if len(parts) > 1 and len({text for _label, text in parts}) == 1:
+        text = (f"Datenquelle für alle Reihen ({', '.join(label for label, _t in parts)}): "
+                f"{parts[0][1]}.")
+    else:
+        text = "Datenquelle je Reihe: " + "; ".join(f"{label}: {t}" for label, t in parts) + "."
     if any(proxy for _label, proxy, _c, _k in items):
         text += " " + _proxy_method_text(items, ccy)
     return text
@@ -1122,6 +1130,61 @@ def required_notices(
     ]
 
 
+# ---------------------------------------------------------------------------
+# H-314 W4-2: Jahresrenditen, festes Standardfenster, Tracking Error und
+# Information Ratio (App, API und PDF lesen diese Texte; Rechnung in
+# core.backtest_relative).
+# ---------------------------------------------------------------------------
+BACKTEST_ANNUAL_TABLE_TEXT = (
+    "Jahresrenditen der simulierten Strategie und der Vergleichsgrösse. Jedes Kalenderjahr "
+    "ist einzeln aufgeführt, auch die Verlustjahre."
+)
+BACKTEST_RELATIVE_DEFINITION_TEXT = (
+    "Tracking Error: Wie stark die jährlichen Renditen der Strategie von der Vergleichsgrösse "
+    "abweichen (Standardabweichung der Differenz). Information Ratio: durchschnittliche Mehr- "
+    "oder Minderrendite je Einheit Tracking Error."
+)
+# Konvention der Kennzahlen (Koordinator 26.12., Punkt 6): eindeutig, welche
+# Mittelwerte gelten (Sharpe und IR arithmetisch, CAGR geometrisch).
+BACKTEST_RATIO_CONVENTION_TEXT = (
+    "Sharpe-Ratio und Information Ratio: arithmetisches Mittel der Periodenrenditen "
+    "(Überrendite gegenüber dem risikofreien Satz bzw. gegenüber der Vergleichsgrösse) "
+    "geteilt durch deren Standardabweichung (Stichprobe, n − 1), annualisiert mit der Wurzel "
+    "der Perioden pro Jahr. Die CAGR ist die geometrische Durchschnittsrendite p.a.; sie ist "
+    "deshalb nicht der Zähler der Sharpe-Ratio."
+)
+BACKTEST_SHARPE_SHORT = "Mittel der Überrenditen / Standardabweichung"
+BACKTEST_WINDOW_TEXT = (
+    "Das Zeitfenster ist fest vorgegeben: alle verfügbaren vollen Kalenderjahre und zusätzlich "
+    "die letzten 5 und 10 Jahre. Es wurde nicht ausgewählt."
+)
+BACKTEST_CAGR_DIFF_TEXT = "Differenz CAGR: einfache Differenz der CAGR von Strategie und Vergleichsgrösse."
+BACKTEST_NO_BENCHMARK_TEXT = "kein Benchmark"
+BACKTEST_RELATIVE_NOT_MEASURABLE_TEXT = (
+    "Weniger als zwei gemeinsame Perioden von Strategie und Benchmark: Tracking Error und "
+    "Information Ratio nicht messbar."
+)
+BACKTEST_TE_ZERO_TEXT = "Tracking Error 0: Information Ratio nicht definiert."
+BACKTEST_ROLLING_SHORT_TEXT = "nicht verfügbar (nur {n} volle Jahre)"
+BACKTEST_FEW_YEARS_TEXT = "aus {n} Jahreswerten, statistisch unsicher"
+BACKTEST_WINDOW_NOT_ALLOWED_TEXT = (
+    "Im Kunden-PDF gilt das feste Zeitfenster des Backtests ({window}); ein frei gewählter "
+    "Zeitraum ist nur in der App als explorativer Vergleich möglich."
+)
+BACKTEST_EXPLORATORY_WINDOW_TEXT = "explorativ, nicht für Kundendokumente"
+BACKTEST_ROUNDING_NOTE_TEXT = (
+    "Differenzen aus den ungerundeten Renditen; sie können um 0.01 Prozentpunkte von der "
+    "Differenz der gerundeten Werte abweichen."
+)
+BACKTEST_DAILY_STANDARD_TEXT = (
+    "Tagesauflösung: Tracking Error und Information Ratio des Standardfensters aus den "
+    "Tagesrenditen der ganzen Laufzeit (inkl. Teiljahre), Rollfenster über volle Kalenderjahre."
+)
+BACKTEST_WINDOW_LABELS = {"standard": "Standardfenster", "rolling_5": "Letzte 5 Jahre",
+                          "rolling_10": "Letzte 10 Jahre"}
+BACKTEST_BASIS_LABELS = {"gross": "vor Gebühren", "net": "nach Gebühren"}
+
+
 # H-294 (Codex-Audit C294-03): nicht messbare Kennzahl (Wert ``None``) ist
 # «nicht messbar» mit Grund -- nie 0 %, 0.00 oder «0 Mt.».
 METRIC_NOT_MEASURABLE = "nicht messbar"
@@ -1260,3 +1323,62 @@ def not_computed_line(title: str, reason_text: str | None = None) -> str:
     """«<Titel>: für diesen Depotcheck nicht berechnet[ (<Grund>)].»"""
     reason = f" ({reason_text})" if reason_text else ""
     return f"{title}: {NOT_COMPUTED_FOR_THIS_CHECK}{reason}."
+
+
+# ---------------------------------------------------------------------------
+# H-314 W4-3: Kostenwirkung über die Zeit, Gebührenstaffel (H-314 §10).
+# Die Texte stehen fertig im Payload ``cost_impact_over_time``; App, PDF und
+# Reporting zeigen sie nur.
+# ---------------------------------------------------------------------------
+COST_IMPACT_TITLE = "Wirkung der Kosten über die Zeit"
+# {mu}: erwartete Rendite vor Kosten, z. B. «4.00».
+COST_IMPACT_INTRO_TEXT = (
+    "Wirkung der Kosten über die Zeit (Annahme: erwartete Rendite {mu} % p.a. vor Kosten, "
+    "keine Ein- und Auszahlungen). Die Kosten werden jedes Jahr zu Jahresbeginn vom "
+    "Vermögen abgezogen. Deshalb fehlen Ihnen nicht nur die bezahlten Beträge, sondern "
+    "auch die Rendite darauf."
+)
+COST_IMPACT_RIY_TEXT = (
+    "Renditeminderung: um so viel ist die jährliche Rendite nach Kosten tiefer als vor Kosten."
+)
+COST_IMPACT_RIY_ABOVE_RATE_TEXT = (
+    "Die Renditeminderung ist grösser als der Kostensatz, weil die Kosten auf dem Vermögen "
+    "zu Jahresbeginn anfallen und die Rendite darauf entgeht."
+)
+COST_IMPACT_LIMIT_TEXT = (
+    "Die Rendite ist eine Annahme und nicht garantiert. Mit einer tieferen Rendite sind die "
+    "Kosten in Prozent unverändert, in Franken etwas tiefer."
+)
+COST_IMPACT_SUPPLEMENT_TEXT = (
+    "Zusatzinformation, keine gesetzliche Pflichtangabe; deterministisch, ohne Schwankung "
+    "und ohne Steuern."
+)
+COST_IMPACT_RETURN_MISSING_TEXT = (
+    "Keine Renditeannahme des Laufs vorhanden: ausgewiesen sind nur die bezahlten Kosten "
+    "im ersten Jahr."
+)
+# {x}: Anteil des Volumens ohne erfasste Produktkosten, z. B. «12.5».
+COST_IMPACT_TER_INCOMPLETE_TEXT = (
+    "Kosten mindestens so hoch; Produktkosten für {x} % des Volumens nicht erfasst."
+)
+COST_IMPACT_TRANSACTION_MISSING_TEXT = "Laufende Transaktionskosten: nicht erfasst."
+COST_IMPACT_MINIMUM_FEE_LIMIT_TEXT = (
+    "Im gerechneten Pfad steigt das Vermögen; fällt es, wirkt die Mindestgebühr stärker."
+)
+COST_IMPACT_NOT_COMPUTED_TEXT = "Kostenwirkung über die Zeit für diesen Ausweis nicht berechnet."
+COST_IMPACT_COLUMNS = (
+    "Jahre", "Vermögen vor Kosten", "Vermögen nach Kosten",
+    "Kostenwirkung inkl. entgangener Rendite", "Bezahlte Kosten", "Renditeminderung p.a.",
+)
+# {tiers}: Stufen; {minimum}: «CHF 5'000»; {c_eff}: «1.83».
+FEE_SCHEDULE_TEXT = "Ihre Verwaltungsgebühr ist gestaffelt: {tiers}."
+FEE_SCHEDULE_MINIMUM_TEXT = "Es gilt eine Mindestgebühr von {minimum} pro Jahr."
+FEE_SCHEDULE_FLAT_TEXT = "Dazu kommt eine Pauschale von {flat} pro Jahr."
+FEE_SCHEDULE_EFFECTIVE_TEXT = "Bei Ihrem Vermögen entspricht das {c_eff} % p.a."
+FEE_SCHEDULE_FORECAST_TEXT = (
+    "Die Prognose rechnet die Gebührenstaffel noch nicht ab: sie zeigt brutto (vor Gebühren)."
+)
+BACKTEST_FEE_SCHEDULE_NOT_MODELLED_TEXT = (
+    "Gebührenstaffel bzw. Mindestgebühr vereinbart: im Backtest noch nicht abgezogen, "
+    "die Reihe zeigt vor Gebühren (kein linearer Ersatzsatz)."
+)

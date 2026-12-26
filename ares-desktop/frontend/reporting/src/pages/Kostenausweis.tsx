@@ -17,7 +17,7 @@
  *   Zahlen als vollstaendig/verlaesslich darzustellen
  *   (COST-PUBLICATION-GATE-001).
  */
-import type { CostDisclosureData, CostDisclosureItem, CostDisclosureVat } from '@/api/types';
+import type { CostDisclosureData, CostDisclosureItem, CostDisclosureVat, CostImpactOverTime } from '@/api/types';
 import { ReportPage } from '@/components/ReportPage';
 import { formatBpsAsPct } from '@/lib/format';
 import { formatStoredAmount } from '@/lib/presentationRounding';
@@ -123,6 +123,14 @@ export function Kostenausweis({ data }: KostenausweisProps) {
 
           <VatBlock vat={data.vat} currency={currency} />
 
+          {data.fee_schedule?.texts?.length ? (
+            <p className="mt-block text-caption text-ink" data-testid="cost-fee-schedule">
+              {data.fee_schedule.texts.join(' ')}
+            </p>
+          ) : null}
+
+          <CostImpactBlock block={data.cost_impact_over_time} note={data.cost_impact_note} />
+
           <p className="mt-block text-caption text-ink-muted" data-testid="cost-scope">
             <span className="font-semibold">Umfang des Ausweises.</span> {COST_SCOPE_INCLUDED} {COST_SCOPE_NOT_CAPTURED}
           </p>
@@ -186,6 +194,46 @@ function VatBlock({ vat, currency }: { vat: CostDisclosureVat | null | undefined
         ))}
       </tbody>
     </table>
+  );
+}
+
+/** H-314 W4-3: «Wirkung der Kosten über die Zeit» -- Zellen und Texte fertig
+ * vom Server (services/cost_disclosure.py, core/cost_impact.py); nichts
+ * wird hier gerechnet. */
+function CostImpactBlock({ block, note }: { block: CostImpactOverTime | null | undefined; note: string | null | undefined }) {
+  if (!block) {
+    return note ? (
+      <p className="mt-block text-caption text-ink-muted" data-testid="cost-impact-note">{note}</p>
+    ) : null;
+  }
+  return (
+    <div className="mt-block" data-testid="cost-impact">
+      <p className="text-micro font-semibold uppercase tracking-widest text-ink-subtle">{block.title}</p>
+      {block.intro ? <p className="mt-1 text-caption text-ink">{block.intro}</p> : null}
+      {block.rows.length > 0 ? (
+        <table className="mt-2 w-full text-caption" aria-label={block.title} data-testid="cost-impact-table">
+          <thead>
+            <tr className="border-b border-rule">
+              {block.columns.map((col, idx) => (
+                <th key={col} scope="col" className={`pb-2 pr-3 font-medium uppercase tracking-widest text-micro text-ink-subtle ${idx ? 'text-right' : 'text-left'}`}>{col}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {block.rows.map((row) => (
+              <tr key={row.years} className="border-b border-rule last:border-b-0">
+                {row.cells.map((cell, idx) => (
+                  <td key={idx} className={`py-2 pr-3 font-mono text-ink ${idx ? 'text-right' : 'text-left'}`}>{cell}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : null}
+      {block.notes.length > 0 ? (
+        <p className="mt-2 text-micro text-ink-muted">{block.notes.join(' ')}</p>
+      ) : null}
+    </div>
   );
 }
 

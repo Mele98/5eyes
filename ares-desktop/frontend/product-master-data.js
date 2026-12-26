@@ -231,10 +231,53 @@ function renderCostVat(data, anchor){
   });
 }
 
+/* H-314 W4-3: Gebuehrenstaffel und «Wirkung der Kosten über die Zeit».
+ * Zellen und Texte kommen fertig vom Server (cost_impact_over_time,
+ * fee_schedule); hier wird nichts gerechnet. */
+function _costEl(tag, css, text){
+  var el=document.createElement(tag); if(css) el.style.cssText=css;
+  if(text!=null) el.textContent=String(text); return el;
+}
+function renderCostImpact(data, anchor){
+  var box=document.getElementById('cd-impact');
+  if(!box){
+    box=_costEl('div','display:none;margin-top:12px;font-size:12px'); box.id='cd-impact';
+    box.setAttribute('data-testid','cd-impact');
+    anchor.parentNode.insertBefore(box, anchor.nextSibling);
+  }
+  box.textContent='';
+  var sched=data.fee_schedule, block=data.cost_impact_over_time;
+  var blocked=data.evidence_status==='blocked'||data.data_pending;
+  if(!blocked&&sched&&Array.isArray(sched.texts)&&sched.texts.length){
+    box.appendChild(_costEl('div','margin-bottom:8px',sched.texts.join(' ')));
+  }
+  if(!blocked&&block){
+    box.appendChild(_costEl('div','font-weight:600;margin-bottom:6px',block.title||''));
+    if(block.intro) box.appendChild(_costEl('div','margin-bottom:6px;color:var(--n6)',block.intro));
+    var rows=Array.isArray(block.rows)?block.rows:[];
+    if(rows.length){
+      var table=_costEl('div','border:1px solid var(--b1);border-radius:var(--r);overflow:hidden');
+      table.setAttribute('data-testid','cd-impact-table');
+      [block.columns||[]].concat(rows.map(function(r){return r.cells||[];})).forEach(function(cells, index){
+        var row=_costEl('div','display:grid;grid-template-columns:50px repeat(4,1fr) 110px;gap:8px;padding:7px 10px;border-bottom:1px solid var(--b1);'+(index?'':'font-weight:600;color:var(--n5)'));
+        cells.forEach(function(text, col){ var c=_costEl('div', col?'text-align:right':'', text); row.appendChild(c); });
+        table.appendChild(row);
+      });
+      box.appendChild(table);
+    }
+    var notes=Array.isArray(block.notes)?block.notes.filter(Boolean):[];
+    if(notes.length) box.appendChild(_costEl('div','margin-top:6px;color:var(--n5)',notes.join(' ')));
+  }else if(!blocked&&data.cost_impact_note){
+    box.appendChild(_costEl('div','color:var(--n5)',data.cost_impact_note));
+  }
+  box.style.display=box.childNodes.length?'':'none';
+}
+
 function renderCostRetrocessions(data){
   var box=document.getElementById('cd-retro');
   if(!box) return;
   renderCostVat(data||{}, box);
+  renderCostImpact(data||{}, box);
   var block=data&&data.product_retrocessions;
   var lines=(block&&Array.isArray(block.lines))?block.lines:[];
   if(!lines.length||data.evidence_status==='blocked'){ box.style.display='none'; box.innerHTML=''; return; }

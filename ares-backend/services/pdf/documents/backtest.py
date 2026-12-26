@@ -15,6 +15,13 @@ from reportlab.lib.units import mm
 from reportlab.platypus import Flowable, KeepTogether, PageBreak, Paragraph, Spacer
 
 from core.customer_terms import (
+    BACKTEST_ANNUAL_TABLE_TEXT,
+    BACKTEST_CAGR_DIFF_TEXT,
+    BACKTEST_RATIO_CONVENTION_TEXT,
+    BACKTEST_RELATIVE_DEFINITION_TEXT,
+    BACKTEST_SHARPE_SHORT,
+    BACKTEST_WINDOW_TEXT,
+    ch_date,
     FEE_BASIS_AGREEMENT,
     METHOD_REBALANCING_TEXT,
     FUND_BASIS_FUNDS,
@@ -36,7 +43,11 @@ from services.pdf.components.backtest_metrics import (
     cost_basis_short,
     fee_component_labels,
     format_index_value,
+    make_annual_returns_table,
     make_backtest_metrics_table,
+    make_fee_comparison_table,
+    make_gross_net_metrics_table,
+    make_windows_table,
 )
 from services.pdf.components.cover import make_cover_page
 from services.pdf.components.drawdown_chart import make_drawdown_chart
@@ -106,7 +117,9 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
 
     soll_hidden = bool(data.projection_hidden_hint)
 
-    # Meta-Zeile: Zeitraum + SOLL-Allokation
+    # Meta-Zeile (Koordinator 26.12., Punkt 1): kurz -- Zeitraum, Startkapital,
+    # SOLL, Benchmark, Aufloesung und Kostenbasis je Seite. Die vollstaendigen,
+    # gegliederten Hinweise stehen im Anhang «Methodik und Grenzen».
     weights_summary = (
         "ausgeblendet" if soll_hidden else _weights_summary(data.soll_weights_bps)
     )
@@ -123,24 +136,13 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
         f'<font name="{FONT_BOLD}">Auflösung:</font> '
         f'{_esc(RESOLUTION_LABELS_DE.get(data.resolution_used, data.resolution_used))}'
     )
+    meta_parts.append(f'<font name="{FONT_BOLD}">Kosten:</font> {_esc(_head_cost_text(data))}')
     flowables.append(Paragraph(
         f'<font name="{FONT_DEFAULT}" size="9" color="#475569">'
         + ' &nbsp;&middot;&nbsp; '.join(meta_parts)
         + '</font>',
         styles["small_muted"],
     ))
-    flowables.append(Spacer(1, 1.5 * mm))
-    # H-292 BT-07 (D5): Pflichthinweise direkt unter der Meta-Zeile.
-    # H-318a (Koordinator): gegliedert statt Textwand -- dieselben Texte,
-    # nach Thema in kurzen Absaetzen (keine Information weggelassen).
-    for heading, texts in _grouped_notices(_notices(ctx, data)):
-        flowables.append(Paragraph(
-            f'<font name="{FONT_DEFAULT}" size="8.5" color="#475569">'
-            f'<font name="{FONT_BOLD}">{_esc(heading)}:</font> '
-            + ' '.join(_esc(t) for t in texts)
-            + '</font>',
-            styles["small_muted"],
-        ))
     flowables.append(Spacer(1, 3 * mm))
 
     if soll_hidden:
@@ -170,6 +172,25 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
         flowables.extend(_build_appendix_flowables(ctx, data, styles, advisory_label))
         return flowables
 
+    # Kennzahlen (H-314 W4-2): vor und nach Gebuehren gleich prominent, mit
+    # Tracking Error, Information Ratio und Differenz CAGR. H-318a F-6: Titel,
+    # Tabelle und Vergleichssatz als Einheit.
+    metrics_block: list = [_section_title("Kennzahlen")]
+    if data.soll_metrics:
+        metrics_block.append(make_gross_net_metrics_table(
+            _metric_columns(data),
+            currency=ctx.base_currency,
+            drawdown_label=drawdown_label(data.resolution_used),
+            unmeasurable_reason=data.metrics_reason,
+            value_basis=data.value_basis,
+            sharpe_label=_sharpe_label(data.soll_metrics),
+        ))
+        # Konvention der Sharpe-Ratio direkt unter der Tabelle; der Satz zur
+        # Gleichwertigkeit bleibt das letzte Element (int3e-Befund).
+        metrics_block.extend(_relative_footnotes(data, styles))
+        metrics_block.extend(_comparison_basis_line(data, styles))
+    else:
+        metrics_block.append(_fallback_text("Keine Kennzahlen verfügbar."))
     # Wealth-Index-Chart
     # Integration 3d: Titel nie allein am Seitenende; der Chart passt sich
     # knapp fehlendem Platz an (Hinweisblock + Entwurfszeile), statt mit
@@ -187,64 +208,67 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
                 primary_label=f"SOLL-Strategie ({cost_basis_short(data.strategy_fee_bps, data.fee_basis, data.fee_source)})",
                 benchmark_label=f"Benchmark ({benchmark_basis_short(data.benchmark_fee_bps, data.data_source_series)})",
             )
+        # Koordinator 26.12. (Punkte 1 und 3): Ergebnis zuerst -- der Chart
+        # steht direkt unter der kurzen Kopfzeile und fuellt die Hauptseite
+        # (Kennzahlen und Brutto/netto passen als Einheit nicht mehr darauf).
         flowables.append(_TitledFitChart(
             _section_title(_wealth_title(ctx, data)), wealth_chart,
             height=WEALTH_CHART_HEIGHT_MM * mm, min_height=WEALTH_CHART_MIN_HEIGHT_MM * mm,
+            max_height=WEALTH_CHART_MAX_HEIGHT_MM * mm,
         ))
     else:
         flowables.append(_title_kept_with_next(_wealth_title(ctx, data)))
         flowables.append(_fallback_text("Kein Wealth-Pfad verfügbar."))
-    flowables.append(Spacer(1, 3 * mm))
+    flowables.append(Spacer(1, 4 * mm))
+
+    # Kennzahlen vor/nach Gebuehren und die Tabelle Brutto/netto (Punkt 2).
+    # Abstand kommt aus dem spaceBefore des naechsten Titels (keine Luecke,
+    # die den Drawdown-Verlauf auf die Folgeseite schiebt).
+    flowables.append(KeepTogether(metrics_block))
+    flowables.extend(_fee_comparison_flowables(data, styles, ctx.base_currency))
 
     # Drawdown-Chart
-    flowables.append(_title_kept_with_next("Drawdown-Verlauf"))
     if data.soll_drawdown_path_bps:
-        flowables.append(make_drawdown_chart(
-            data.soll_drawdown_path_bps,
-            data.benchmark_drawdown_path_bps if data.benchmark_drawdown_path_bps else None,
-            height_mm=42.0, resolution=data.resolution_used,
-            primary_label=f"SOLL-Strategie ({cost_basis_short(data.strategy_fee_bps, data.fee_basis, data.fee_source)})",
-            benchmark_label=f"Benchmark ({benchmark_basis_short(data.benchmark_fee_bps, data.data_source_series)})",
+        # Koordinator 26.12. (Punkt 3): wie der Wertverlauf -- bei knappem Platz
+        # niedriger neu gezeichnet statt mit halbleerer Seite umzubrechen.
+        def drawdown(height_mm: float):
+            return make_drawdown_chart(
+                data.soll_drawdown_path_bps,
+                data.benchmark_drawdown_path_bps if data.benchmark_drawdown_path_bps else None,
+                height_mm=height_mm, resolution=data.resolution_used,
+                primary_label=f"SOLL-Strategie ({cost_basis_short(data.strategy_fee_bps, data.fee_basis, data.fee_source)})",
+                benchmark_label=f"Benchmark ({benchmark_basis_short(data.benchmark_fee_bps, data.data_source_series)})",
+            )
+        flowables.append(_TitledFitChart(
+            _section_title("Drawdown-Verlauf"), drawdown,
+            height=DRAWDOWN_CHART_HEIGHT_MM * mm, min_height=DRAWDOWN_CHART_MIN_HEIGHT_MM * mm,
         ))
     else:
+        flowables.append(_title_kept_with_next("Drawdown-Verlauf"))
         flowables.append(_fallback_text("Kein Drawdown-Pfad verfügbar."))
     flowables.append(Spacer(1, 4 * mm))
 
-    # Kennzahlen-Tabelle
-    # H-318a F-6: Titel und Tabelle als Einheit (keine Tabellenzeile allein
-    # auf der Folgeseite).
-    metrics_block: list = [_section_title("Kennzahlen")]
-    if data.soll_metrics:
-        metrics_block.append(make_backtest_metrics_table(
-            data.soll_metrics,
-            data.benchmark_metrics if data.benchmark_metrics else None,
-            currency=ctx.base_currency,
-            drawdown_label=drawdown_label(data.resolution_used),
-            unmeasurable_reason=data.metrics_reason,
-            value_basis=data.value_basis,
-            primary_label=f"SOLL-Strategie ({cost_basis_short(data.strategy_fee_bps, data.fee_basis, data.fee_source)})",
-            benchmark_label=f"Benchmark ({benchmark_basis_short(data.benchmark_fee_bps, data.data_source_series)})",
-        ))
-        metrics_block.extend(_comparison_basis_line(data, styles))
-    else:
-        metrics_block.append(_fallback_text("Keine Kennzahlen verfügbar."))
-    flowables.append(KeepTogether(metrics_block))
+    flowables.extend(_annual_table_flowables(data, styles))
+    flowables.extend(_windows_flowables(data, styles))
 
-    flowables.append(PageBreak())
-    flowables.extend(_build_appendix_flowables(
-        ctx, data, styles, advisory_label, lead=_fee_comparison_flowables(data, styles, ctx.base_currency),
-    ))
+    # Anhang direkt anschliessend (keine halbleere Seite vor dem Anhang).
+    flowables.extend(_build_appendix_flowables(ctx, data, styles, advisory_label, banner=False))
     return flowables
 
 
 def _fee_comparison_flowables(data: BacktestData, styles, currency: str) -> list:
-    """Bug-#8b (2026-06-08): Brutto-vs-Netto-Vergleich wenn Fees gepflegt.
-    H-318a F-6 (a): am Anfang der Hinweisseite statt allein auf einer sonst
-    leeren Seite nach den Kennzahlen."""
-    fee_block = _make_fee_comparison_block(data, styles, currency)
-    if not fee_block:
+    """Bug-#8b / H-314 W4-2: Brutto/netto als echte Tabelle (Titel, Tabelle und
+    Satz zur Investierbarkeit als Einheit)."""
+    rows = _fee_table_rows(data, currency)
+    if not rows:
         return []
-    return [_title_kept_with_next("Brutto und netto nach Kosten"), *fee_block, Spacer(1, 4 * mm)]
+    block = [_section_title("Brutto und netto nach Kosten"), make_fee_comparison_table(rows)]
+    note = _investability_text(data)
+    if note:
+        block += [Spacer(1, 1.5 * mm), Paragraph(
+            f'<font name="{FONT_DEFAULT}" size="8" color="#64748b">{_esc(note.strip())}</font>',
+            styles["small_muted"])]
+    return [KeepTogether(block)]
 
 
 #: Integration 3d: kleinste Chart-Hoehe, auf die der Wealth-Chart schrumpfen
@@ -257,6 +281,10 @@ def _fee_comparison_flowables(data: BacktestData, styles, currency: str) -> list
 #: 40 mm liegt knapp unter dem Drawdown-Chart (42 mm) und bleibt lesbar.
 WEALTH_CHART_MIN_HEIGHT_MM = 40.0
 WEALTH_CHART_HEIGHT_MM = 72.0
+#: Koordinator 26.12. (Punkt 3): der Chart fuellt freien Platz bis zu dieser Hoehe.
+WEALTH_CHART_MAX_HEIGHT_MM = 112.0
+DRAWDOWN_CHART_HEIGHT_MM = 42.0
+DRAWDOWN_CHART_MIN_HEIGHT_MM = 26.0
 
 
 class _TitledFitChart(Flowable):
@@ -268,12 +296,14 @@ class _TitledFitChart(Flowable):
     Hoehe -- dann bricht platypus die Einheit regulaer auf die naechste
     Seite um. ``build(height_mm)`` liefert die Zeichnung."""
 
-    def __init__(self, title, build, *, height: float, min_height: float):
+    def __init__(self, title, build, *, height: float, min_height: float, max_height: float | None = None):
         super().__init__()
         self.title = title
         self.build = build
         self.full_height = float(height)
         self.min_height = float(min_height)
+        # H-314 W4-2: optional waechst der Chart in freien Platz (bis max_height).
+        self.max_height = float(max_height) if max_height is not None else self.full_height
         self.drawing = build(self.full_height / mm)
         self._title_h = 0.0
 
@@ -286,6 +316,8 @@ class _TitledFitChart(Flowable):
         self._title_h = th + gap
         room = avail_height - self._title_h
         height = self.full_height if (self.full_height <= room or room < self.min_height) else room
+        if self.full_height < room:
+            height = min(room, self.max_height)
         if abs(height - float(getattr(self.drawing, "height", 0.0))) > 0.01:
             self.drawing = self.build(height / mm)
         dw, dh = self.drawing.wrap(avail_width, avail_height)
@@ -339,68 +371,111 @@ def _build_hidden_soll_flowables(data: BacktestData, styles, currency: str) -> l
     return flowables
 
 
-def _build_appendix_flowables(ctx, data: BacktestData, styles, advisory_label, lead=()) -> list:
+def _build_appendix_flowables(ctx, data: BacktestData, styles, advisory_label, lead=(), *,
+                              banner: bool = True) -> list:
     # ============================================================
-    # 3. WARNINGS + DISCLAIMER
+    # 3. ANHANG «METHODIK UND GRENZEN» + RECHTLICHE HINWEISE
     # ============================================================
+    # Koordinator 26.12. (Punkt 1): alle Hinweise gegliedert, jede Aussage
+    # einmal; vorher stand derselbe Block vor dem Ergebnis und wiederholte sich.
     flowables: list = []
-    flowables.extend(make_banner_header(
-        ctx,
-        mandate_number=data.mandate_number,
-        advisory_wealth_label=advisory_label,
-        document_title="Strategie-Backtest",
-    ))
+    if banner:
+        flowables.extend(make_banner_header(
+            ctx,
+            mandate_number=data.mandate_number,
+            advisory_wealth_label=advisory_label,
+            document_title="Strategie-Backtest",
+        ))
     flowables.extend(lead)
-
-    flowables.append(_section_title("Methodik & Hinweise"))
-    method_para = (
-        f'<font name="{FONT_DEFAULT}" size="9.5" color="#334155">'
-        f'Der Backtest wendet die Gewichte der empfohlenen SOLL-Strategie je '
-        f'Anlageklasse auf historische Renditen an. Die Renditen stammen '
-        f'aus öffentlich verfügbaren Marktdaten, je Anlageklasse aus einer '
-        f'Ersatzreihe (Art und Herkunft je Reihe, Währung, Auflösung '
-        f'und Kostenbasis nennen die Hinweise auf der Hauptseite). '
-        f'{_esc(_start_value_method_text(ctx, data))} '
-        f'{_esc(METHOD_REBALANCING_TEXT)} Cashflows, Spar- und Bezugspläne werden nicht '
-        f'berücksichtigt — der Backtest zeigt die reine Wertentwicklung der '
-        f'Strategie.</font>'
-    )
-    flowables.append(Paragraph(method_para, styles["body"]))
-    flowables.append(Spacer(1, 4 * mm))
-
-    if data.warnings:
-        flowables.append(_section_title("Hinweise"))
-        for warn in data.warnings:
-            flowables.append(Paragraph(
-                f'<font name="{FONT_DEFAULT}" size="10" color="#7f1d1d">'
-                f'⚠ {_esc(str(warn))}</font>',
-                styles["body"],
-            ))
-        flowables.append(Spacer(1, 4 * mm))
-
-    # H-318a F-6 (b): Rechtliche Hinweise und Pruefnummer als ein Block -- passt
-    # er nicht mehr auf die Seite, geht er ganz auf die naechste, statt eine
-    # einzelne Zeile Rechtstext allein auf eine Schlussseite zu stellen.
-    tail: list = list(make_disclaimer_section(ctx.mandate_type, ctx.jurisdiction))
+    flowables.append(_title_kept_with_next("Anhang: Methodik und Grenzen"))
+    for heading, texts in _appendix_sections(ctx, data):
+        flowables.append(Paragraph(
+            f'<font name="{FONT_DEFAULT}" size="8.5" color="#334155">'
+            f'<font name="{FONT_BOLD}">{_esc(heading)}:</font> '
+            + ' '.join(_esc(t) for t in texts) + '</font>',
+            styles["small_muted"],
+        ))
+        flowables.append(Spacer(1, 1.2 * mm))
     # H-292 BT-16 / D10: Pruefnummer der Eingangsdaten (Fingerabdruck ueber
-    # Parameter, Gewichte, Datenzeilen mit Version und FX-Kurse).
+    # Parameter, Gewichte, Datenzeilen mit Version und FX-Kurse) am Ende des
+    # Anhangs. Kunden-PDF: Kennung gekuerzt (KN3-B, keine langen Hex-Folgen);
+    # der volle Wert steht im JSON und im Archiv (Inhalts-Hash).
     if data.input_evidence_hash:
-        tail.append(Spacer(1, 3 * mm))
-        tail.append(Paragraph(
+        flowables.append(Paragraph(
             f'<font name="{FONT_DEFAULT}" size="8" color="#64748b">'
-            # Kunden-PDF: Kennung gekuerzt (KN3-B, keine langen Hex-Folgen);
-            # der volle Wert steht im JSON und im Archiv (Inhalts-Hash).
             f'Prüfnummer der Eingangsdaten: {_esc(short_reference(data.input_evidence_hash))}</font>',
             styles["small_muted"],
         ))
     # H-294 (D10): Neuberechnung nach Datenkorrektur gesondert gekennzeichnet.
     if data.recalculation_note:
-        tail.append(Paragraph(
+        flowables.append(Paragraph(
             f'<font name="{FONT_DEFAULT}" size="8" color="#92400e">{_esc(data.recalculation_note)}</font>',
             styles["small_muted"],
         ))
-    flowables.append(KeepTogether(tail))
+
+    if data.warnings:
+        warn_block = [_section_title("Hinweise zu diesem Backtest")]
+        for warn in data.warnings:
+            warn_block.append(Paragraph(
+                f'<font name="{FONT_DEFAULT}" size="9" color="#7f1d1d">'
+                f'⚠ {_esc(str(warn))}</font>',
+                styles["body"],
+            ))
+        flowables.extend(warn_block)
+        flowables.append(Spacer(1, 4 * mm))
+
+    # Koordinator 26.12. (Punkt 3, int3e-Befund 4): Rechtliche Hinweise fliessen
+    # absatzweise (vorher ein Block mit der Pruefnummer, der eine halbe Seite
+    # frei liess); der Titel bleibt bei seinem ersten Absatz.
+    legal = list(make_disclaimer_section(ctx.mandate_type, ctx.jurisdiction))
+    if legal:
+        legal[0].keepWithNext = True
+    flowables.extend(legal)
     return flowables
+
+
+def _method_text(ctx, data: BacktestData) -> str:
+    return (
+        # Herkunft, Waehrung und Kostenbasis der Reihen stehen einmal unter
+        # «Datengrundlage» und «Kosten» (Koordinator 26.12., Punkt 1).
+        "Der Backtest wendet die Gewichte der empfohlenen SOLL-Strategie je Anlageklasse auf die "
+        "historischen Renditen der Datengrundlage an. "
+        f"{_start_value_method_text(ctx, data)} {METHOD_REBALANCING_TEXT} Cashflows, Spar- und "
+        "Bezugspläne werden nicht berücksichtigt — der Backtest zeigt die reine Wertentwicklung "
+        "der Strategie."
+    )
+
+
+def _appendix_sections(ctx, data: BacktestData) -> list[tuple[str, list[str]]]:
+    """Gliederung des Anhangs: jede Aussage genau einmal. Der Satz zur
+    Gleichwertigkeit steht unter den Kennzahlen und wird hier nicht wiederholt;
+    der Satz zur Investierbarkeit steht bei der Tabelle Brutto/netto."""
+    notices = {n["key"]: n["text"] for n in _notices(ctx, data)}
+    equivalence = (getattr(data, "comparison_equivalence", None) or {})
+    label = equivalence.get("label") if isinstance(equivalence, Mapping) else None
+    costs = notices.get("costs", "")
+    if label and _comparison_label(data):
+        costs = " ".join(costs.replace(str(label), "").split())
+    if not _fee_table_rows(data, ctx.base_currency):
+        costs = " ".join(filter(None, [costs, _investability_text(data).strip()]))
+    known = {"simulated", "data_source", "return_basis", "currency", "costs", "resolution",
+             "drawdown_basis", "method_limits", "past_performance"}
+    sections = [
+        ("Datengrundlage", [notices.get(k) for k in ("simulated", "data_source", "return_basis", "currency")]),
+        ("Kosten", [costs]),
+        ("Berechnung", [_method_text(ctx, data), notices.get("resolution"), notices.get("drawdown_basis")]),
+        ("Kennzahlen", [BACKTEST_RATIO_CONVENTION_TEXT, BACKTEST_RELATIVE_DEFINITION_TEXT,
+                        BACKTEST_CAGR_DIFF_TEXT, (data.relative_metrics or {}).get("daily_note")]
+         if _has_relative(data) else [BACKTEST_RATIO_CONVENTION_TEXT]),
+        ("Grenzen", [notices.get("method_limits"), notices.get("past_performance")]
+         + [t for k, t in notices.items() if k not in known]),
+    ]
+    return [(h, [t for t in texts if t]) for h, texts in sections if any(texts)]
+
+
+def _has_relative(data: BacktestData) -> bool:
+    rel = data.relative_metrics or {}
+    return bool(rel.get("available")) and bool(data.benchmark_metrics or data.benchmark_wealth_path_rappen)
 
 
 # ===== Helpers =====
@@ -497,30 +572,6 @@ def _drawdown_path(wealth_path) -> tuple[dict, ...]:
     return tuple(out)
 
 
-#: H-318a: Gliederung der Pflichthinweise im PDF (Schluessel wie
-#: core.customer_terms.NOTICE_KEYS); unbekannte Schluessel unter «Grenzen».
-NOTICE_GROUPS = (
-    ("Datengrundlage", ("simulated", "data_source", "return_basis", "currency")),
-    ("Kosten", ("costs",)),
-    ("Berechnung", ("resolution", "drawdown_basis")),
-    ("Grenzen", ("method_limits", "past_performance")),
-)
-
-
-def _grouped_notices(notices: list[dict]) -> list[tuple[str, list[str]]]:
-    """[(Ueberschrift, [Texte])] in der Reihenfolge von NOTICE_GROUPS; jeder
-    Hinweis genau einmal, keiner faellt weg."""
-    known = {k for _h, keys in NOTICE_GROUPS for k in keys}
-    out = []
-    for heading, keys in NOTICE_GROUPS:
-        texts = [n["text"] for k in keys for n in notices if n.get("key") == k]
-        if heading == "Grenzen":
-            texts += [n["text"] for n in notices if n.get("key") not in known]
-        if texts:
-            out.append((heading, texts))
-    return out
-
-
 def _notices(ctx, data: BacktestData) -> list[dict]:
     # H-306 AUD-BT-10/-03: genau die abgezogenen Saetze, Benchmark-Kostenbasis
     # und Renditebasis je Reihe (gleicher Text wie JSON/App und Depotcheck).
@@ -590,72 +641,25 @@ def _fallback_text(text: str):
     )
 
 
-def _make_fee_comparison_block(data, styles, currency: str) -> list:
-    """Bug-#8b (2026-06-08): Brutto-vs-Netto-Vergleich.
-
-    Rendert NICHTS, wenn weder strategy_fee_bps noch benchmark_fee_bps > 0
-    und die gross-Pfade leer sind. Sonst eine kompakte ASCII-Tabelle als
-    Paragraph mit Endwerten und Performance-Drag (Mandatswaehrung und Gesamt-bps).
-    """
-    has_strat_fee = int(getattr(data, "strategy_fee_bps", 0) or 0) > 0
-    has_bm_fee = int(getattr(data, "benchmark_fee_bps", 0) or 0) > 0
-    if not (has_strat_fee or has_bm_fee):
-        return []
-
-    rows = []
-    if has_strat_fee and getattr(data, "soll_gross_wealth_path_rappen", None):
-        rows.append(_fee_row(
-            label="Strategie (SOLL)",
-            fee_bps=_deducted_label(data, "strategy"),
-            gross_path=getattr(data, "soll_gross_wealth_path_rappen", []),
-            net_path=getattr(data, "soll_wealth_path_rappen", []),
-            currency=currency,
-            value_basis=data.value_basis,
-        ))
-    if has_bm_fee and getattr(data, "benchmark_gross_wealth_path_rappen", None):
-        rows.append(_fee_row(
-            label="Benchmark",
-            fee_bps=_deducted_label(data, "benchmark"),
-            gross_path=getattr(data, "benchmark_gross_wealth_path_rappen", []),
-            net_path=getattr(data, "benchmark_wealth_path_rappen", []),
-            currency=currency,
-            value_basis=data.value_basis,
-        ))
-    if not rows:
-        return []
-
-    header = (
-        f'<font name="{FONT_BOLD}" size="9" color="#0f172a">'
-        f'Pfad &nbsp;&middot;&nbsp; Kosten p.a. &nbsp;&middot;&nbsp; Endwert brutto &nbsp;&middot;&nbsp; '
-        f'Endwert netto &nbsp;&middot;&nbsp; Kostenwirkung gesamt</font>'
-    )
-    body_lines = [header] + rows
-    paragraph = Paragraph(
-        f'<font name="{FONT_DEFAULT}" size="9" color="#334155">'
-        + "<br/>".join(body_lines)
-        + '</font>',
-        styles["body"],
-    )
-    note = Paragraph(
-        f'<font name="{FONT_DEFAULT}" size="8" color="#64748b"><i>'
-        f'{_esc(NOTICE_FEE_DEDUCTION_CONVENTION)} '
-        f'{_investability_text(data)}'
-        f'{_esc(_fee_deduction_text(data))}</i></font>',
-        styles["small_muted"],
-    )
-    return [paragraph, Spacer(1, 2 * mm), note]
+def _comparison_label(data) -> str | None:
+    """Satz zur Gleichwertigkeit, wenn er unter den Kennzahlen steht (sonst None)."""
+    equivalence = getattr(data, "comparison_equivalence", None) or {}
+    label = equivalence.get("label") if isinstance(equivalence, Mapping) else None
+    if data.fee_basis != FEE_BASIS_AGREEMENT:  # D2: PDF zeigt dann beide Seiten brutto
+        return None
+    if not (label and (data.benchmark_metrics or data.benchmark_wealth_path_rappen)):
+        return None
+    return str(label)
 
 
 def _comparison_basis_line(data, styles) -> list:
     """H-318a (Abnahmefall Koordinator): direkt unter den Kennzahlen, ob der
     Vergleich gleichwertig ist -- bei SOLL netto gegen Benchmark brutto nie
     eine Darstellung, die wie Minderleistung der Strategie wirkt."""
-    equivalence = getattr(data, "comparison_equivalence", None) or {}
-    label = equivalence.get("label") if isinstance(equivalence, Mapping) else None
-    if data.fee_basis != FEE_BASIS_AGREEMENT:  # D2: PDF zeigt dann beide Seiten brutto
+    label = _comparison_label(data)
+    if label is None:
         return []
-    if not (label and (data.benchmark_metrics or data.benchmark_wealth_path_rappen)):
-        return []
+    equivalence = data.comparison_equivalence
     color = "#334155" if equivalence.get("equivalent") else "#7f1d1d"
     return [Spacer(1, 1.5 * mm), Paragraph(
         f'<font name="{FONT_BOLD}" size="8.5" color="{color}">{_esc(str(label))}</font>', styles["body"])]
@@ -663,8 +667,14 @@ def _comparison_basis_line(data, styles) -> list:
 
 def _investability_text(data) -> str:
     """H-318a F-2: Indexfonds-Reihen sind investierbar (nach Fondskosten); nur
-    reine Indexreihen heissen «brutto, nicht direkt investierbar»."""
+    reine Indexreihen heissen «brutto, nicht direkt investierbar». Koordinator
+    26.12. (int3e-Befund 5): nur, wenn der Benchmark tatsaechlich brutto ist --
+    nicht bei einem Benchmark nach angenommener Gebuehr, und nie ohne Benchmark."""
     if fund_cost_basis(getattr(data, "data_source_series", None)) == FUND_BASIS_FUNDS:
+        return ""
+    if not (data.benchmark_wealth_path_rappen or data.benchmark_metrics):
+        return ""
+    if int(getattr(data, "benchmark_fee_bps", 0) or 0) > 0:
         return ""
     return "Der Indexvergleich brutto ist nicht direkt investierbar. "
 
@@ -681,29 +691,122 @@ def _deducted_label(data, side: str) -> str:
     return label
 
 
-def _fee_deduction_text(data: BacktestData) -> str:
-    """H-306 AUD-BT-10: was die Netto-Reihe tatsaechlich abzieht (statt
-    pauschal «inkl. TER, Depot- und Beratungsgebühren»)."""
-    parts = ", ".join(f"{label} {fee}" for label, fee in _fee_component_labels(data))
-    if data.fee_basis == FEE_BASIS_AGREEMENT and parts:
-        vat = (data.fee_deduction or {}).get("strategy") or {}
-        # [INT] 3d: Wortstellung wie Prognose («… p.a. ohne MWST»).
-        parts += " p.a." + fee_vat_clause(vat.get("vat_status"), vat.get("vat_rate_bps"))
-        text = (f"Die Reihe netto zieht die Gebühren gemäss Vereinbarung ab ({parts}); "
-                + product_cost_sentence(fund_cost_basis(getattr(data, "data_source_series", None))))
+def _deducted_text(data, side: str) -> str:
+    """Abgezogener Satz mit Herkunft fuer Kopfzeile und Tabelle."""
+    return _deducted_label(data, side) + " p.a."
+
+
+def _head_cost_text(data: BacktestData) -> str:
+    """Kostenbasis je Seite in einer Zeile (Kopf der Hauptseite)."""
+    if data.fee_basis == FEE_BASIS_AGREEMENT and int(data.strategy_fee_bps or 0) > 0:
+        strategy = f"Strategie {_deducted_text(data, 'strategy')} gemäss Vereinbarung"
+    elif data.fee_basis == FEE_BASIS_AGREEMENT:
+        strategy = "Strategie 0.00 % p.a. gemäss Vereinbarung"
     else:
-        text = "Die Reihe netto zieht die angegebenen Kosten p.a. ab."
-    bm_fee = int(data.benchmark_fee_bps or 0)
+        strategy = "Strategie vor Gebühren"
+    parts = [strategy]
     if data.benchmark_wealth_path_rappen or data.benchmark_metrics:
-        # C305-01: derselbe Wortlaut wie API/App (core.customer_terms).
-        funds = fund_cost_basis(getattr(data, "data_source_series", None)) == FUND_BASIS_FUNDS  # H-318a F-2
-        text += (" " + NOTICE_BENCHMARK_ASSUMED.format(fee=format_bps_as_pct(bm_fee, decimals=2))
-                 if bm_fee > 0 else " " + (NOTICE_BENCHMARK_FUNDS if funds else NOTICE_BENCHMARK_GROSS))
-    return text
+        if int(data.benchmark_fee_bps or 0) > 0:
+            parts.append(f"Benchmark {_deducted_text(data, 'benchmark')} angenommen")
+        else:
+            parts.append(f"Benchmark {benchmark_basis_short(0, data.data_source_series)}")
+    return " | ".join(parts)
 
 
-def _fee_row(*, label: str, fee_bps, gross_path, net_path, currency: str,
-             value_basis: str = "amount") -> str:
+def _sharpe_label(metrics: Mapping) -> str:
+    """Zeilentitel kurz; die Konvention steht direkt unter der Tabelle."""
+    risk_free_bps = metrics.get("risk_free_bps")
+    if risk_free_bps is None:
+        return "Sharpe-Ratio"
+    historical = metrics.get("risk_free_basis") == "historical_liquidity_same_period"
+    return f"Sharpe-Ratio (risikofrei {'Ø ' if historical else ''}{format_bps_as_pct(int(risk_free_bps), decimals=2)})"
+
+
+def _sharpe_note(metrics: Mapping) -> str:
+    """Koordinator 26.12. (Punkt 6): Konvention der Sharpe-Ratio eindeutig --
+    arithmetisches Mittel der Ueberrenditen je Periode, nicht die CAGR."""
+    risk_free_bps = metrics.get("risk_free_bps")
+    if risk_free_bps is None:
+        return f"Sharpe-Ratio: {BACKTEST_SHARPE_SHORT} (arithmetisch, je Periode, nicht aus der CAGR)."
+    historical = metrics.get("risk_free_basis") == "historical_liquidity_same_period"
+    source = ("historische Liquiditätsrendite derselben Periode" if historical
+              else "Liquiditätsrendite der Kapitalmarktannahmen")
+    return (f"Sharpe-Ratio: {BACKTEST_SHARPE_SHORT} (arithmetisches Mittel der Überrenditen je Periode, "
+            f"nicht aus der CAGR); risikofreier Satz: {source}.")
+
+
+def _relative_block(data: BacktestData, basis: str) -> Mapping | None:
+    rel = data.relative_metrics or {}
+    if not rel.get("available"):
+        return None
+    return (rel.get("standard") or {}).get(basis)
+
+
+def _metric_columns(data: BacktestData) -> list[tuple[str, Mapping, Mapping | None, bool]]:
+    """Spalten der Kennzahlentabelle: Strategie vor und nach Gebuehren gleich
+    breit (H-314 W4-2), Benchmark als Bezugsgroesse."""
+    agreement = data.fee_basis == FEE_BASIS_AGREEMENT
+    cols: list = []
+    if agreement and data.soll_gross_metrics:
+        cols.append(("Strategie vor Gebühren", data.soll_gross_metrics, _relative_block(data, "gross"), False))
+        cols.append(("Strategie nach Gebühren", data.soll_metrics, _relative_block(data, "net"), False))
+    elif agreement:
+        cols.append((f"Strategie ({cost_basis_short(data.strategy_fee_bps, data.fee_basis, data.fee_source)})",
+                     data.soll_metrics, _relative_block(data, "net"), False))
+    else:
+        cols.append(("Strategie vor Gebühren", data.soll_metrics, _relative_block(data, "gross"), False))
+    if data.benchmark_metrics:
+        if agreement and data.benchmark_gross_metrics:
+            cols.append(("Benchmark vor Gebühren", data.benchmark_gross_metrics, None, True))
+            cols.append(("Benchmark nach Gebühren", data.benchmark_metrics, None, True))
+        else:
+            cols.append((f"Benchmark ({benchmark_basis_short(0, data.data_source_series)})",
+                         data.benchmark_metrics, None, True))
+    return cols
+
+
+def _relative_footnotes(data: BacktestData, styles) -> list:
+    """Unter der Tabelle: Konvention der Sharpe-Ratio und -- bei weniger als
+    10 Jahreswerten -- «aus n Jahreswerten, statistisch unsicher» (W4-2 §11)."""
+    lines = [_sharpe_note(data.soll_metrics or {})]
+    few = []
+    for basis in ("gross", "net"):
+        block = _relative_block(data, basis) or {}
+        note = block.get("note")
+        if note and block.get("te_bps") is not None and block.get("reason_code") is None \
+                and block.get("ir_status") is None and note not in few:
+            few.append(str(note))
+    if few:
+        lines.append(f"Tracking Error und Information Ratio {'; '.join(few)}.")
+    return [Paragraph(f'<font name="{FONT_DEFAULT}" size="8" color="#64748b">{_esc(" ".join(lines))}</font>',
+                      styles["small_muted"])]
+
+
+def _fee_table_rows(data: BacktestData, currency: str) -> list[tuple[str, ...]]:
+    """Zeilen der Tabelle Brutto/netto (Strategie; Benchmark, wenn vorhanden)."""
+    has_strat_fee = int(getattr(data, "strategy_fee_bps", 0) or 0) > 0
+    has_bm_fee = int(getattr(data, "benchmark_fee_bps", 0) or 0) > 0
+    if not (has_strat_fee or has_bm_fee):
+        return []
+    rows = []
+    if has_strat_fee and data.soll_gross_wealth_path_rappen:
+        rows.append(_fee_values("Strategie (SOLL)", _deducted_text(data, "strategy"),
+                                data.soll_gross_wealth_path_rappen, data.soll_wealth_path_rappen,
+                                currency, data.value_basis))
+    if data.benchmark_wealth_path_rappen:
+        if has_bm_fee and data.benchmark_gross_wealth_path_rappen:
+            rows.append(_fee_values("Benchmark", _deducted_text(data, "benchmark"),
+                                    data.benchmark_gross_wealth_path_rappen, data.benchmark_wealth_path_rappen,
+                                    currency, data.value_basis))
+        else:
+            rows.append(_fee_values("Benchmark", "keine (" + benchmark_basis_short(0, data.data_source_series) + ")",
+                                    data.benchmark_wealth_path_rappen, data.benchmark_wealth_path_rappen,
+                                    currency, data.value_basis))
+    return rows
+
+
+def _fee_values(label: str, fee_text: str, gross_path, net_path, currency: str,
+                value_basis: str = "amount") -> tuple[str, ...]:
     gross_end = _path_end_rappen(gross_path)
     net_end = _path_end_rappen(net_path)
     drag_rappen = max(0, gross_end - net_end)
@@ -715,13 +818,53 @@ def _fee_row(*, label: str, fee_bps, gross_path, net_path, currency: str,
     else:
         values = (_format_chf(gross_end, currency), _format_chf(net_end, currency),
                   _format_chf(drag_rappen, currency))
-    return (
-        f"{_esc(label)} &nbsp;&middot;&nbsp; "
-        f"{_esc(fee_bps if isinstance(fee_bps, str) else format_bps_as_pct(fee_bps, decimals=2))} &nbsp;&middot;&nbsp; "
-        f"{values[0]} &nbsp;&middot;&nbsp; "
-        f"{values[1]} &nbsp;&middot;&nbsp; "
-        f"{values[2]} ({format_pct_value(drag_pct, decimals=1)})"
-    )
+    return (label, fee_text, *values, format_pct_value(drag_pct, decimals=1))
+
+
+def _annual_table_flowables(data: BacktestData, styles) -> list:
+    """Jahresrenditen (H-314 W4-2): jedes volle Kalenderjahr, Teiljahre getrennt."""
+    table = data.annual_table or {}
+    if not table.get("rows"):
+        return []
+    gross_only = data.fee_basis != FEE_BASIS_AGREEMENT or not data.soll_gross_metrics
+    with_bm = bool(data.benchmark_metrics) and "benchmark_net_bps" in table["rows"][0]
+    out = [_title_kept_with_next("Jahresrenditen"), _keep(Paragraph(
+        f'<font name="{FONT_DEFAULT}" size="8.5" color="#475569">{_esc(BACKTEST_ANNUAL_TABLE_TEXT)}</font>',
+        styles["small_muted"])),
+        make_annual_returns_table(table, with_benchmark=with_bm, gross_only=gross_only)]
+    notes = []
+    basis = "gross" if gross_only else "net"
+    for part in table.get("partial_periods") or ():
+        value = part.get(f"strategy_{basis}_bps")
+        if value is None:
+            continue
+        notes.append(f"Teilperiode von {ch_date(part['from_date'])} bis {ch_date(part['to_date'])}: Strategie "
+                     f"{'vor' if gross_only else 'nach'} Gebühren {format_bps_as_pct(int(value), decimals=2)} "
+                     "(nicht annualisiert, nicht in der Tabelle).")
+    if table.get("rounding_note_text"):
+        notes.append(str(table["rounding_note_text"]))
+    for note in notes:
+        out.append(Paragraph(f'<font name="{FONT_DEFAULT}" size="8" color="#64748b">{_esc(note)}</font>',
+                             styles["small_muted"]))
+    out.append(Spacer(1, 4 * mm))
+    return out
+
+
+def _windows_flowables(data: BacktestData, styles) -> list:
+    """Feste Zeitfenster mit TE/IR (nur mit Benchmark; sonst keine relative Kennzahl)."""
+    if not _has_relative(data) or not data.windows:
+        return []
+    gross_only = data.fee_basis != FEE_BASIS_AGREEMENT or not data.soll_gross_metrics
+    block = [_section_title("Feste Zeitfenster: Abweichung zur Vergleichsgrösse"), Paragraph(
+        f'<font name="{FONT_DEFAULT}" size="8.5" color="#475569">{_esc(BACKTEST_WINDOW_TEXT)}</font>',
+        styles["small_muted"]), Spacer(1, 1.5 * mm),
+        make_windows_table(data.windows, data.relative_metrics, gross_only=gross_only)]
+    return [KeepTogether(block), Spacer(1, 4 * mm)]
+
+
+def _keep(flowable):
+    flowable.keepWithNext = True
+    return flowable
 
 
 def _path_end_rappen(path) -> int:

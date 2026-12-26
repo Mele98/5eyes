@@ -147,10 +147,11 @@ def test_pdf_mc_axis_and_wealth_chart_use_mandate_currency(currency):
 
 def test_pdf_backtest_fee_row_and_reference_currency_text():
     from services.pdf.components.text_sections import make_anlageuniversum_section
-    from services.pdf.documents.backtest import _fee_row
+    from services.pdf.documents.backtest import _fee_values
 
-    row = _fee_row(label="Strategie", fee_bps=100, gross_path=[(2020, 0), (2021, 12_345_600)],
-                   net_path=[(2020, 0), (2021, 12_000_000)], currency="EUR")
+    # H-314 W4-2: Zeile der echten Tabelle (vorher Absatzzeile _fee_row).
+    row = " ".join(_fee_values("Strategie", "1.00 % p.a.", [(2020, 0), (2021, 12_345_600)],
+                               [(2020, 0), (2021, 12_000_000)], "EUR"))
     assert "EUR 123'456" in row and "CHF" not in row
     paras = " ".join(getattr(f, "text", "") for f in make_anlageuniversum_section("EUR"))
     assert "Die Referenzwährung ist der Euro." in paras

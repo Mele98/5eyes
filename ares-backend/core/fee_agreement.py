@@ -92,6 +92,73 @@ class FeeAgreementInvalid(ValueError):
     reason_code = "FEE_AGREEMENT_INVALID"
 
 
+class FeeScheduleInvalid(FeeAgreementInvalid):
+    """H-314 W4-3: ungueltige Gebuehrenstaffel -- die Vereinbarung ist wie bei
+    ``FeeAgreementInvalid`` nicht aktivierbar."""
+
+    reason_code = "FEE_SCHEDULE_INVALID"
+
+
+# H-314 W4-3: optionale Gebuehrenstaffel mit Mindest- und Pauschalgebuehr.
+# Rechnung: core.fee_schedule (eine Rechenstelle); hier nur Pruefung und
+# kanonische Form. Ohne ``schedule`` bleibt alles exakt wie vorher.
+SCHEDULE_KEY = "schedule"
+SCHEDULE_MODES = ("marginal", "whole")
+SCHEDULE_APPLIES_TO = ("management_fee_bps", "default_advisory_fee_bps")
+SCHEDULE_FIELDS = ("applies_to", "flat_fee_rappen", "minimum_fee_rappen", "mode", "tiers")
+SCHEDULE_MAX_TIERS = 20
+
+
+def _schedule_int(value: Any, what: str, *, low: int = 0, high: int | None = None) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < low or (high is not None and value > high):
+        bound = f"{low} bis {high}" if high is not None else f"mindestens {low}"
+        raise FeeScheduleInvalid(f"Gebührenstaffel: {what} muss eine ganze Zahl sein ({bound}).")
+    return value
+
+
+def normalize_fee_schedule(data: Any) -> dict[str, Any]:
+    """Staffel pruefen: streng monotone Grenzen (Rappen, letzte offen), ganze bp
+    0..10000, Betraege >= 0, keine unbekannten Felder."""
+    if not isinstance(data, Mapping):
+        raise FeeScheduleInvalid("Gebührenstaffel: muss ein Objekt sein.")
+    unknown = sorted(set(map(str, data)) - set(SCHEDULE_FIELDS))
+    if unknown:
+        raise FeeScheduleInvalid(f"Gebührenstaffel: unbekanntes Feld «{unknown[0]}».")
+    mode = data.get("mode")
+    if mode not in SCHEDULE_MODES:
+        raise FeeScheduleInvalid("Gebührenstaffel: «mode» muss «marginal» oder «whole» sein.")
+    applies_to = data.get("applies_to")
+    if applies_to not in SCHEDULE_APPLIES_TO:
+        raise FeeScheduleInvalid(
+            "Gebührenstaffel: «applies_to» muss «management_fee_bps» oder «default_advisory_fee_bps» sein.")
+    tiers = data.get("tiers")
+    if not isinstance(tiers, list) or not 1 <= len(tiers) <= SCHEDULE_MAX_TIERS:
+        raise FeeScheduleInvalid(f"Gebührenstaffel: «tiers» braucht 1 bis {SCHEDULE_MAX_TIERS} Stufen.")
+    out_tiers: list[list[Any]] = []
+    previous = 0
+    for index, tier in enumerate(tiers):
+        if not isinstance(tier, list) or len(tier) != 2:
+            raise FeeScheduleInvalid("Gebührenstaffel: jede Stufe ist [bis_rappen oder null, bps].")
+        upper, bps = tier
+        last = index == len(tiers) - 1
+        if upper is None:
+            if not last:
+                raise FeeScheduleInvalid("Gebührenstaffel: nur die letzte Stufe darf offen sein (null).")
+        else:
+            upper = _schedule_int(upper, "die Stufengrenze", low=1)
+            if upper <= previous:
+                raise FeeScheduleInvalid("Gebührenstaffel: die Stufengrenzen müssen streng aufsteigen.")
+            if last:
+                raise FeeScheduleInvalid("Gebührenstaffel: die letzte Stufe muss offen sein (null).")
+            previous = upper
+        out_tiers.append([upper, _schedule_int(bps, "der Satz", high=MAX_BPS)])
+    out: dict[str, Any] = {"applies_to": applies_to, "mode": mode, "tiers": out_tiers}
+    for key in ("minimum_fee_rappen", "flat_fee_rappen"):
+        value = data.get(key)
+        out[key] = None if value is None else _schedule_int(value, f"«{key}»")
+    return out
+
+
 def _rate(key: str, value: Any) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
         raise FeeAgreementInvalid(
@@ -112,8 +179,12 @@ def normalize_fee_agreement(
         raise FeeAgreementInvalid("Die Gebührenvereinbarung muss ein Objekt sein.")
     rates: dict[str, int] = {}
     not_applicable: list[str] = []
+    schedule: dict[str, Any] | None = None
     for raw_key, value in data.items():
         key = str(raw_key)
+        if key == SCHEDULE_KEY:
+            schedule = None if value is None else normalize_fee_schedule(value)
+            continue
         if key == NOT_APPLICABLE_KEY:
             if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
                 raise FeeAgreementInvalid("«not_applicable» muss eine Liste von Gebührenschlüsseln sein.")
@@ -138,10 +209,18 @@ def normalize_fee_agreement(
             "Ein Gebührensatz kann nicht zugleich einen Wert haben und nicht anwendbar sein: "
             + ", ".join(both) + "."
         )
-    return {
+    if schedule is not None and (schedule["applies_to"] in rates or schedule["applies_to"] in not_applicable):
+        raise FeeScheduleInvalid(
+            f"Gebührenstaffel: «{schedule['applies_to']}» ist zugleich als linearer Satz bzw. "
+            "«nicht anwendbar» erfasst."
+        )
+    out = {
         "rates": {key: rates[key] for key in FEE_KEYS if key in rates},
         "not_applicable": [key for key in FEE_KEYS if key in not_applicable],
     }
+    if schedule is not None:
+        out[SCHEDULE_KEY] = schedule
+    return out
 
 
 def parse_fee_model_json(raw: Any, *, allow_legacy: bool = False) -> dict[str, Any] | None:
@@ -172,11 +251,15 @@ def fee_model_json_from_agreement(agreement: Mapping[str, Any] | None) -> str | 
         return None
     rates = dict(agreement.get("rates") or {})
     not_applicable = list(agreement.get("not_applicable") or [])
-    if not rates and not not_applicable:
+    schedule = agreement.get(SCHEDULE_KEY)
+    if not rates and not not_applicable and not schedule:
         return None
     body: dict[str, Any] = {key: rates[key] for key in FEE_KEYS if key in rates}
     if not_applicable:
         body[NOT_APPLICABLE_KEY] = [key for key in FEE_KEYS if key in not_applicable]
+    if schedule:
+        # H-314 W4-3: Teil des kanonischen JSON -- der Hash aendert sich nur mit Staffel.
+        body[SCHEDULE_KEY] = schedule
     return json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
 
 
@@ -186,12 +269,14 @@ def fee_agreement_gaps(agreement: Mapping[str, Any] | None) -> list[str]:
         return ["Es ist keine Gebührenvereinbarung erfasst."]
     rates = agreement.get("rates") or {}
     not_applicable = set(agreement.get("not_applicable") or [])
+    # H-314 W4-3: ein gestaffelter Satz ist erfasst (als Staffel).
+    scheduled = {(agreement.get(SCHEDULE_KEY) or {}).get("applies_to")} - {None}
     gaps = [
         f"{label}: weder Satz noch «nicht anwendbar» erfasst"
         for key, _kind, label in FEE_FIELDS
-        if key not in rates and key not in not_applicable
+        if key not in rates and key not in not_applicable and key not in scheduled
     ]
-    if not any(key in rates for key in ANNUAL_FEE_KEYS):
+    if not any(key in rates for key in ANNUAL_FEE_KEYS) and not scheduled:
         gaps.append("Mindestens ein jährlicher Dienstleistungssatz braucht einen Wert (0 ist zulässig).")
     return gaps
 
@@ -355,6 +440,10 @@ def _forecast_transaction_bps(data: dict) -> int | None:
     return found
 
 
+FORECAST_FEE_SCHEDULE_NOT_MODELLED = "FORECAST_FEE_SCHEDULE_NOT_MODELLED"
+FORECAST_FEE_SCHEDULE_WHY = "Gebührenstaffel in der Prognose noch nicht abgebildet"
+
+
 # H-310c (6.5): Lauf ohne gespeicherte Kostenbasis = vor R-00c gerechnet
 # (brutto). Er wird beim Lesen brutto nachgerechnet, nie mit der heutigen Policy.
 FORECAST_COST_BASIS_NOT_RECORDED = "FORECAST_COST_BASIS_NOT_RECORDED"
@@ -418,6 +507,14 @@ def forecast_cost_basis(fee_model_json: Any, vat: Any = None, fee_origin: str | 
         # Wie Backtest und Aktivierung: nur eine vollstaendige Vereinbarung.
         return _forecast_gross(
             "FORECAST_FEE_AGREEMENT_INCOMPLETE", "Gebührenvereinbarung unvollständig", sha, transaction_bps,
+        )
+    if agreement.get(SCHEDULE_KEY):
+        # H-314 W4-3: die Prognose und die Monte-Carlo-Simulation rechnen einen
+        # linearen Satz; eine Staffel bzw. Mindestgebuehr wuerde pfadabhaengig
+        # wirken (Engine-Version, neues Golden-Profil). Bis dahin fail-closed:
+        # brutto mit Grund, nie ein linearer Ersatzsatz.
+        return _forecast_gross(
+            "FORECAST_FEE_SCHEDULE_NOT_MODELLED", FORECAST_FEE_SCHEDULE_WHY, sha, transaction_bps,
         )
     rates = agreement["rates"]
     labels = {key: label for key, _kind, label in FEE_FIELDS}
@@ -1400,5 +1497,7 @@ __all__ = [
     "forecast_cost_fields",
     "fee_model_json_from_agreement",
     "normalize_fee_agreement",
+    "normalize_fee_schedule",
+    "FeeScheduleInvalid",
     "parse_fee_model_json",
 ]

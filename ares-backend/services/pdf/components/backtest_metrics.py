@@ -296,3 +296,244 @@ def _cell_style():
         leading=11,
         spaceAfter=0,
     )
+
+
+# ---------------------------------------------------------------------------
+# H-314 W4-2: Kennzahlen vor und nach Gebuehren gleich prominent (eine Spalte
+# je Seite und Basis), Tracking Error / Information Ratio / Differenz CAGR aus
+# dem Rechenkern (core.backtest_relative); Jahresrenditen und Zeitfenster als
+# echte Tabellen. Keine Rechnung hier: nur Anzeige der gelieferten Werte.
+# ---------------------------------------------------------------------------
+REFERENCE_CELL = "Bezugsgrösse"
+
+
+def format_te(bps) -> str:
+    return format_bps_as_pct(int(bps), decimals=2)
+
+
+def format_ir(x100) -> str:
+    return format_minor_number(int(x100), decimals=2)
+
+
+def relative_cell(rel: Mapping | None, key: str, reasons: list) -> str:
+    """Zelle einer relativen Kennzahl; ``None`` = «nicht messbar» mit Grund."""
+    if not rel:
+        return METRIC_NOT_MEASURABLE
+    value = rel.get(key)
+    if value is None:
+        note = rel.get("note")
+        if note and note not in reasons:
+            reasons.append(str(note))
+        return METRIC_NOT_MEASURABLE
+    if key == "te_bps":
+        return format_te(value)
+    if key == "ir_x100":
+        return format_ir(value)
+    return _fmt_signed_pct_bps(int(value), decimals=2)
+
+
+def make_gross_net_metrics_table(
+    columns: list[tuple[str, Mapping, Mapping | None, bool]],
+    *,
+    currency: str = "CHF",
+    drawdown_label: str = DRAWDOWN_LABEL_ANNUAL,
+    unmeasurable_reason: str | None = None,
+    value_basis: str = "amount",
+    sharpe_label: str = "Sharpe-Ratio",
+    row_padding: float = 1.2,
+) -> Table:
+    """``columns`` = ``[(Spaltenkopf, Kennzahlen, relative Kennzahlen | None,
+    ist_Bezugsgroesse)]``. Relative Zeilen (TE, IR, Differenz CAGR) stehen in
+    den Strategiespalten; Benchmarkspalten zeigen «Bezugsgrösse»."""
+    header = [Paragraph(f'<font name="{FONT_BOLD}">Kennzahl</font>', _cell_style())]
+    for label, _m, _r, _ref in columns:
+        header.append(Paragraph(f'<para align="right"><font name="{FONT_BOLD}">{_esc(label)}</font></para>',
+                                _cell_style()))
+    rows: list[list] = [header]
+    na_seen: list[bool] = []
+    base_na: list[bool] = []  # eine Grund-Kennzahl fehlt (sonst nur der relative Grund)
+    reasons: list[str] = []
+
+    def cell(text: str, *, bold=False, neg=False):
+        inner = _esc(str(text))
+        if bold:
+            inner = f"<b>{inner}</b>"
+        if neg:
+            inner = f'<font color="#7f1d1d">{inner}</font>'
+        return Paragraph(f'<para align="right">{inner}</para>', _cell_style())
+
+    def metric_row(label, key, fmt, *, bold=False, neg=False, suffix=None):
+        out = [Paragraph(f'<font name="{FONT_BOLD}">{_esc(label)}</font>' if bold else _esc(label), _cell_style())]
+        for _l, m, _r, _ref in columns:
+            value = (m or {}).get(key)
+            if value is None:
+                na_seen.append(True)
+                base_na.append(True)
+                out.append(cell(METRIC_NOT_MEASURABLE))
+            else:
+                out.append(cell(fmt(int(value)) + (suffix(m) if suffix else ""), bold=bold, neg=neg))
+        rows.append(out)
+
+    def relative_row(label, key):
+        out = [Paragraph(_esc(label), _cell_style())]
+        for _l, _m, rel, ref in columns:
+            if ref:
+                out.append(cell(REFERENCE_CELL))
+                continue
+            text = relative_cell(rel, key, reasons)
+            if text == METRIC_NOT_MEASURABLE:
+                na_seen.append(True)
+            out.append(cell(text))
+        rows.append(out)
+
+    year = (lambda k: (lambda m: f" ({m[k]})" if m.get(k) else ""))
+    metric_row("Gesamtrendite", "total_return_bps", lambda v: _fmt_signed_pct_bps(v, decimals=_DEC["total_return_bps"]))
+    metric_row("CAGR (annualisiert)", "cagr_bps", lambda v: _fmt_signed_pct_bps(v, decimals=_DEC["cagr_bps"]))
+    metric_row("Volatilität (annualisiert)", "vol_bps", lambda v: _fmt_pct_bps(v, decimals=_DEC["vol_bps"]))
+    metric_row(sharpe_label, "sharpe_x100", lambda v: format_minor_number(v, decimals=2))
+    metric_row(drawdown_label, "max_drawdown_bps",
+               lambda v: format_bps_loss_pct(int(v or 0), decimals=_DEC["max_drawdown_bps"]), neg=True)
+    metric_row("Bestes Jahr", "best_year_bps", lambda v: _fmt_signed_pct_bps(v, decimals=_DEC["best_year_bps"]),
+               suffix=year("best_year_label"))
+    metric_row("Schlechtestes Jahr", "worst_year_bps",
+               lambda v: _fmt_signed_pct_bps(v, decimals=_DEC["worst_year_bps"]), suffix=year("worst_year_label"))
+    metric_row("Anteil positiver Jahre", "win_rate_x100", lambda v: _fmt_pct_bps(v, decimals=_DEC["win_rate_x100"]),
+               suffix=lambda m: f' ({int(m.get("positive_years", 0) or 0)}/{int(m.get("years_count", 0) or 0)})')
+    if any(not ref for *_x, ref in columns) and any(ref for *_x, ref in columns):
+        relative_row("Tracking Error", "te_bps")
+        relative_row("Information Ratio", "ir_x100")
+        relative_row("Differenz CAGR zur Vergleichsgrösse", "cagr_diff_bps")
+    metric_row("Startwert", "start_value_rappen", lambda v: _fmt_chf(v, currency, value_basis))
+    metric_row("Endwert", "end_value_rappen", lambda v: _fmt_chf(v, currency, value_basis), bold=True)
+    if na_seen:
+        base = (unmeasurable_reasons([m for _l, m, _r, _ref in columns], unmeasurable_reason)
+                if base_na else [])
+        reason = " ".join(dict.fromkeys(base + reasons))
+        rows.append([Paragraph(f'<font color="#475569">{_esc(METRIC_NOT_MEASURABLE)}: {_esc(reason)}</font>',
+                               _cell_style())] + [""] * len(columns))
+    page_width, _ = PAGE_SIZE
+    table_width = page_width - 24 * mm
+    first = 0.30 if len(columns) >= 3 else 0.40
+    col_widths = [table_width * first] + [table_width * (1 - first) / len(columns)] * len(columns)
+    table = Table(rows, colWidths=col_widths, repeatRows=1)
+    table.setStyle(_grid_style(row_padding, span_last=bool(na_seen), n_rows=len(rows)))
+    return table
+
+
+def _grid_style(row_padding: float, *, span_last: bool = False, n_rows: int = 0, header_rows: int = 1):
+    return TableStyle([
+        ("FONTNAME", (0, 0), (-1, header_rows - 1), FONT_BOLD),
+        ("FONTSIZE", (0, 0), (-1, header_rows - 1), FONT_SIZE_TABLE_HEADER),
+        ("FONTSIZE", (0, header_rows), (-1, -1), FONT_SIZE_TABLE),
+        ("BACKGROUND", (0, 0), (-1, header_rows - 1), COLOR_TABLE_HEADER_BG),
+        ("TEXTCOLOR", (0, 0), (-1, header_rows - 1), COLOR_TEXT_LIGHT),
+        ("LINEBELOW", (0, header_rows - 1), (-1, header_rows - 1), 0.8, COLOR_BORDER),
+        ("LINEBELOW", (0, header_rows), (-1, -1), 0.3, COLOR_BORDER),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("TOPPADDING", (0, 0), (-1, -1), row_padding),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), row_padding),
+        ("LEFTPADDING", (0, 0), (-1, -1), 6),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+        *([("SPAN", (0, n_rows - 1), (-1, n_rows - 1))] if span_last else []),
+    ])
+
+
+def _text_cell(text: str, *, right: bool = True, bold: bool = False):
+    inner = _esc(str(text))
+    if bold:
+        inner = f'<font name="{FONT_BOLD}">{inner}</font>'
+    return Paragraph(f'<para align="right">{inner}</para>' if right else inner, _cell_style())
+
+
+def make_fee_comparison_table(rows: list[tuple[str, str, str, str, str, str]], *, row_padding: float = 1.6) -> Table:
+    """H-314 W4-2 (Koordinator Punkt 2): Brutto/netto als echte Tabelle.
+    ``rows`` = ``[(Pfad, Kosten p.a., Endwert vor, Endwert nach, Kostenwirkung, in %)]``."""
+    head = ["Pfad", "Kosten p.a. (abgezogen)", "Endwert brutto", "Endwert netto",
+            "Kostenwirkung gesamt", "in % des Endwerts brutto"]
+    data = [[_text_cell(h, right=i > 1, bold=True) for i, h in enumerate(head)]]
+    data += [[_text_cell(v, right=i > 1) for i, v in enumerate(r)] for r in rows]
+    page_width, _ = PAGE_SIZE
+    w = page_width - 24 * mm
+    table = Table(data, colWidths=[w * 0.16, w * 0.24, w * 0.15, w * 0.15, w * 0.14, w * 0.16], repeatRows=1)
+    table.setStyle(_grid_style(row_padding))
+    return table
+
+
+def make_annual_returns_table(table: Mapping, *, with_benchmark: bool, gross_only: bool,
+                              row_padding: float = 1.2) -> Table:
+    """Jahresrenditen je vollem Kalenderjahr (aus ``annual_table`` des Rechenkerns):
+    Strategie, Benchmark und Differenz, vor und (mit Vereinbarung) nach Gebühren."""
+    pct = lambda v: _fmt_signed_pct_bps(int(v), decimals=2)  # noqa: E731
+    groups = [("gross", "vor Gebühren")] + ([] if gross_only else [("net", "nach Gebühren")])
+    per = 3 if with_benchmark else 1
+    top = [_text_cell("", right=False)]
+    sub = [_text_cell("Jahr", right=False, bold=True)]
+    for _basis, label in groups:
+        top += [_text_cell(label, right=False, bold=True)] + [""] * (per - 1)
+        sub += [_text_cell("Strategie", bold=True)] + (
+            [_text_cell("Benchmark", bold=True), _text_cell("Differenz", bold=True)] if with_benchmark else [])
+    data = [top, sub]
+    for row in table.get("rows") or ():
+        cells = [_text_cell(str(row["year"]), right=False)]
+        for basis, _label in groups:
+            cells.append(_text_cell(pct(row[f"strategy_{basis}_bps"])))
+            if with_benchmark:
+                cells.append(_text_cell(pct(row[f"benchmark_{basis}_bps"])))
+                cells.append(_text_cell(pct(row[f"active_{basis}_bps"])))
+        data.append(cells)
+    page_width, _ = PAGE_SIZE
+    w = page_width - 24 * mm
+    n = len(groups) * per
+    widths = [w * 0.16] + [w * 0.84 / n] * n
+    style = _grid_style(row_padding, header_rows=2)
+    for g in range(len(groups)):
+        style.add("SPAN", (1 + g * per, 0), (g * per + per, 0))
+        style.add("LINEBELOW", (1 + g * per, 0), (g * per + per, 0), 0.5, COLOR_BORDER)
+    tbl = Table(data, colWidths=widths, repeatRows=2)
+    tbl.setStyle(style)
+    return tbl
+
+
+def make_windows_table(windows: Mapping, relative: Mapping, *, gross_only: bool, row_padding: float = 1.4) -> Table:
+    """Feste Zeitfenster (Standard, letzte 5 und 10 volle Jahre) mit Differenz
+    CAGR, Tracking Error und Information Ratio je Basis."""
+    groups = [("gross", "vor Gebühren")] + ([] if gross_only else [("net", "nach Gebühren")])
+    top = [_text_cell("", right=False), ""]
+    sub = [_text_cell("Fenster", right=False, bold=True), _text_cell("Zeitraum", right=False, bold=True)]
+    for _b, label in groups:
+        top += [_text_cell(label, right=False, bold=True), "", ""]
+        sub += [_text_cell("Differenz CAGR", bold=True), _text_cell("Tracking Error", bold=True),
+                _text_cell("Information Ratio", bold=True)]
+    data = [top, sub]
+    spans = []
+    reasons: list[str] = []
+    for key in ("standard", "rolling_5", "rolling_10"):
+        win = windows.get(key) or {}
+        cells = [_text_cell(str(win.get("label") or key), right=False)]
+        if win.get("start_year") is None:
+            cells.append(_text_cell(str(win.get("note") or METRIC_NOT_MEASURABLE), right=False))
+            cells += [""] * (3 * len(groups))
+            spans.append(len(data))
+        else:
+            cells.append(_text_cell(f"{win['start_year']}–{win['end_year']} ({win['years']} J.)", right=False))
+            for basis, _label in groups:
+                rel = (relative.get(key) or {}).get(basis)
+                for metric in ("cagr_diff_bps", "te_bps", "ir_x100"):
+                    cells.append(_text_cell(relative_cell(rel, metric, reasons)))
+        data.append(cells)
+    if reasons:
+        data.append([_text_cell(f"{METRIC_NOT_MEASURABLE}: " + " ".join(reasons), right=False)]
+                    + [""] * (1 + 3 * len(groups)))
+    page_width, _ = PAGE_SIZE
+    w = page_width - 24 * mm
+    n = 3 * len(groups)
+    widths = [w * 0.16, w * 0.18] + [w * 0.66 / n] * n
+    style = _grid_style(row_padding, header_rows=2, span_last=bool(reasons), n_rows=len(data))
+    for g in range(len(groups)):
+        style.add("SPAN", (2 + g * 3, 0), (4 + g * 3, 0))
+        style.add("LINEBELOW", (2 + g * 3, 0), (4 + g * 3, 0), 0.5, COLOR_BORDER)
+    for r in spans:
+        style.add("SPAN", (1, r), (-1, r))
+    tbl = Table(data, colWidths=widths, repeatRows=2)
+    tbl.setStyle(style)
+    return tbl

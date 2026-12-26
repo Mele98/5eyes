@@ -1145,7 +1145,42 @@ export interface CostDisclosureVat {
   one_time?: CostDisclosureVatAmounts | null;
 }
 
+/** H-314 W4-3: Zeile der Kostenwirkung ueber die Zeit; ``cells`` sind die
+ * fertigen Anzeigezellen des Servers (alle Kanaele zeigen genau diese). */
+export interface CostImpactRow {
+  years: number;
+  gross_rappen: number | null;
+  net_rappen: number | null;
+  difference_rappen: number | null;
+  paid_costs_rappen: number | null;
+  riy_bps_x100: number | null;
+  cells: string[];
+}
+
+export interface CostImpactOverTime {
+  version: string;
+  title: string;
+  columns: string[];
+  intro: string | null;
+  notes: string[];
+  reasons: { reason_code: string; text: string }[];
+  rows: CostImpactRow[];
+  mu_bps: number | null;
+  horizon_years: number | null;
+  is_complete: boolean;
+}
+
+export interface CostFeeSchedule {
+  mode: string;
+  applies_to: string;
+  texts: string[];
+}
+
 export interface CostDisclosureData {
+  /** H-314 W4-3: Wirkung der Kosten ueber die Zeit (fehlt bei Snapshot v1/v2). */
+  cost_impact_over_time?: CostImpactOverTime | null;
+  cost_impact_note?: string | null;
+  fee_schedule?: CostFeeSchedule | null;
   /** Fehlt, wenn die Firma nicht mehrwertsteuerpflichtig ist. */
   vat?: CostDisclosureVat | null;
   data_pending: boolean;

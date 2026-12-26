@@ -652,7 +652,7 @@ class RisikoprofilData:
 # H-294 (D10): Version der Backtest-PDF-Vorlage (services/pdf/documents/
 # backtest.py). Bei jeder sichtbaren Aenderung der Vorlage erhoehen; sie ist
 # Teil des Archiv-Hashes und des Archiv-Manifests.
-BACKTEST_TEMPLATE_VERSION = "ares.backtest.pdf.2026-12-25"  # H-318a: Zeitraum mit Kurstagen, Layout
+BACKTEST_TEMPLATE_VERSION = "ares.backtest.pdf.2026-12-26"  # H-314 W4-2: Ergebnis zuerst, Jahresrenditen, TE/IR, Anhang
 
 
 @dataclass(frozen=True)
@@ -764,6 +764,11 @@ class BacktestData:
     # H-310a (f): typisierte Ablehnung des Backtests (``blocked`` des Ergebnisses:
     # reason_code, message, ...); ``None`` = gerechnet.
     blocked: Mapping[str, object] | None = None
+    # H-314 W4-2: Jahresrenditetabelle, feste Fenster und relative Kennzahlen
+    # (TE/IR/Differenz CAGR) aus dem Rechenkern (core.backtest_relative), wie API/App.
+    annual_table: Mapping[str, object] | None = None
+    windows: Mapping[str, object] | None = None
+    relative_metrics: Mapping[str, object] | None = None
 
 
 @runtime_checkable

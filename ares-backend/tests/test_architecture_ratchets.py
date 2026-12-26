@@ -326,7 +326,10 @@ def test_exempt_leaves_allowlist_is_explicit_and_versioned(gate):
          # H-306 rest2: ein Stresskatalog fuer Backtest und Optimierer (Review-Entscheid).
          "core.stress_catalog",
          # H-317b: amtliche SNB-Monatsendkurse als reine Daten (Review-Entscheid).
-         "core.snb_fx_reference"}
+         "core.snb_fx_reference",
+         # H-314 W4-2/W4-3: relative Backtest-Kennzahlen, Gebuehrenstaffel F(B)
+         # und Kostenwirkung ueber die Zeit -- je eine Rechenstelle (Review-Entscheid).
+         "core.backtest_relative", "core.fee_schedule", "core.cost_impact"}
     )
 
 

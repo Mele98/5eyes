@@ -83,9 +83,12 @@ def test_pdf_states_exact_cost_basis_for_strategy_and_benchmark(sf):  # noqa: F8
     assert "Benchmark vor Gebühren (brutto)." in flat
     assert "SOLL-Strategie (nach Gebühren gemäss Vereinbarung)" in flat
     assert "Benchmark (vor Gebühren)" in flat
-    assert ("Die Reihe netto zieht die Gebühren gemäss Vereinbarung ab (Beratungsgebühr 1.00 %, "
-            "Depot-/Verwahrgebühr 0.20 % p.a.); Produktkosten (TER) der Anlageinstrumente sind "
+    # H-314 W4-2 (Koordinator Punkt 1): die Aussage steht einmal, im Kostenhinweis
+    # des Anhangs (vorher zusaetzlich als «Die Reihe netto zieht ...» wiederholt).
+    assert ("Abgezogen: Beratungsgebühr 1.00 %, "
+            "Depot-/Verwahrgebühr 0.20 % p.a.; Produktkosten (TER) der Anlageinstrumente sind "
             "nicht abgezogen.") in flat
+    assert flat.count("Produktkosten (TER) der Anlageinstrumente sind nicht abgezogen.") == 1
 
 
 def test_gross_pdf_labels_both_columns_before_fees():

@@ -49,7 +49,7 @@ from services.allocation_publication_gate import (
     assert_report_allocation_matches,
     customer_document_watermark,
 )
-from core.customer_terms import READONLY_VIEW_MODE, normalize_mode
+from core.customer_terms import BACKTEST_WINDOW_NOT_ALLOWED_TEXT, READONLY_VIEW_MODE, normalize_mode
 from services.document_archive import (
     archive_generated_pdf,
     content_hash_for,
@@ -3782,6 +3782,9 @@ def _build_backtest_data(
         input_parameters_hash=result.get("input_parameters_hash"),
         method_version=(result.get("input_evidence") or {}).get("method_version"),
         blocked=dict(result["blocked"]) if isinstance(result.get("blocked"), dict) else None,
+        annual_table=result.get("annual_table"),  # H-314 W4-2
+        windows=result.get("windows"),
+        relative_metrics=result.get("relative_metrics"),
     )
 
 
@@ -3853,9 +3856,11 @@ def get_backtest_pdf(
         resolve_current_allocation_projection_gate,
     )
 
+    # H-314 W4-2: das Kunden-PDF rechnet immer im festen Standardfenster; ein
+    # davon abweichendes freies Fenster wird unten mit 422 abgelehnt.
     data = _build_backtest_data(
         mandate, db,
-        start_year=start_year, end_year=end_year,
+        start_year=None, end_year=None,
         benchmark_weights_bps=benchmark,
         resolution=resolution,
         strategy_fee_bps=strategy_fee_bps,
@@ -3867,6 +3872,7 @@ def get_backtest_pdf(
         benchmark_side_fee=_benchmark_side_fee_query(
             benchmark_fee_bps, benchmark_fee_vat_status, benchmark_fee_vat_rate_bps, benchmark_product_costs_bps),
     )
+    _assert_standard_backtest_window(data, start_year, end_year)
     # H-294 (D10): gleiche Fassung -> archivierte PDF-Bytes unveraendert
     # ausliefern (kein Neu-Rendern). Gleiche Parameter mit anderen Daten ->
     # Neuberechnung, gesondert gekennzeichnet; die alte Fassung bleibt.
@@ -3897,6 +3903,27 @@ def get_backtest_pdf(
         archive_kwargs["binding"] = binding
     archive(ctx, db, **archive_kwargs)
     return _backtest_pdf_response(ctx, pdf_bytes)
+
+
+def _assert_standard_backtest_window(data, start_year: int | None, end_year: int | None) -> None:
+    """H-314 W4-2 (Fenstersperre): ein vom Standardfenster abweichendes
+    ``start_year``/``end_year`` ist im Kunden-PDF nicht zulaessig (422)."""
+    if start_year is None and end_year is None:
+        return
+    win = (getattr(data, "windows", None) or {}).get("standard") or {}
+    standard = (win["start_year"], win["end_year"]) if win.get("start_year") is not None else None
+    window = "keine vollen Kalenderjahre"
+    if standard:
+        y0, y1 = int(standard[0]), int(standard[1])
+        if (start_year is None or int(start_year) == y0) and (end_year is None or int(end_year) == y1):
+            return
+        window = f"{y0}–{y1}"
+    raise DomainError(
+        ReasonCode.BACKTEST_WINDOW_NOT_ALLOWED_CLIENT_PDF.value,
+        BACKTEST_WINDOW_NOT_ALLOWED_TEXT.format(window=window),
+        http_status=422,
+        extra={"standard_window": list(standard) if standard else None},
+    )
 
 
 def _backtest_pdf_response(ctx: PDFContext, pdf_bytes: bytes) -> Response:

@@ -65,24 +65,24 @@ def test_vat_notes_are_the_forecast_texts():
 
 
 def test_pdf_fee_note_uses_the_same_word_order():
-    from core.customer_terms import FEE_BASIS_AGREEMENT
-    from services.pdf.documents.backtest import _fee_deduction_text
+    """H-314 W4-2 (Koordinator Punkt 1): der zweite Kostensatz des PDFs («Die
+    Reihe netto zieht ...») wiederholte den Kostenhinweis und entfaellt. Die
+    Wortstellung «… p.a. ohne MWST» gilt fuer den einen verbleibenden Satz
+    (agreed_fee_label im Kostenhinweis, wie die Prognose)."""
+    from core.customer_terms import agreed_fee_label
 
-    comps = [{"label": "Beratungsgebühr", "bps": 100}, {"label": "Depot-/Verwahrgebühr", "bps": 20}]
     want = {
-        ("rate_missing", None): "Depot-/Verwahrgebühr 0.20 % p.a. ohne MWST);",
-        ("included", 810): "Depot-/Verwahrgebühr 0.20 % p.a. zzgl. MWST 8.1 %);",
-        ("not_liable", None): "Depot-/Verwahrgebühr 0.20 % p.a.);",
+        ("rate_missing", None): "1.20 % p.a. ohne MWST",
+        ("included", 810): "1.20 % p.a. zzgl. MWST 8.1 % = 1.30 % p.a.",
+        ("not_liable", None): "1.20 % p.a.",
     }
-    for (status, rate), fragment in want.items():
-        data = SimpleNamespace(
-            fee_basis=FEE_BASIS_AGREEMENT, fee_components=comps, benchmark_fee_bps=0,
-            benchmark_wealth_path_rappen=None, benchmark_metrics=None,
-            fee_deduction={"strategy": {"vat_status": status, "vat_rate_bps": rate}},
-        )
-        text = _fee_deduction_text(data)
-        assert fragment in text, text
-        assert "ohne MWST p.a." not in text
+    for (status, rate), text in want.items():
+        label = agreed_fee_label(120, status, rate)
+        assert label == text, label
+        assert "ohne MWST p.a." not in label
+    import services.pdf.documents.backtest as doc
+
+    assert not hasattr(doc, "_fee_deduction_text")
 
 
 def test_deduction_convention_text_matches_the_engines():
@@ -150,7 +150,8 @@ def test_pdf_shows_convention_and_word_order(sf):  # noqa: F811
         pdf = ReportLabRenderer().render_backtest(ctx, data)
     flat = " ".join("\n".join(p.extract_text() or "" for p in PdfReader(io.BytesIO(pdf)).pages).split())
     assert "Wertentwicklung nach Gebühren gemäss Vereinbarung (1.20 % p.a. ohne MWST);" in flat
-    assert "0.20 % p.a. ohne MWST);" in flat
+    assert "Abgezogen: Beratungsgebühr 1.00 %, Depot-/Verwahrgebühr 0.20 % p.a.;" in flat
+    assert "Die Reihe netto zieht" not in flat  # H-314 W4-2: keine Wiederholung
     assert "ohne MWST p.a." not in flat
     assert " ".join(NOTICE_FEE_DEDUCTION_CONVENTION.split()) in flat
     assert "Geometrischer Kostenabzug pro Jahr nach der Jahresrendite" not in flat

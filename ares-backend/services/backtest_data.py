@@ -854,6 +854,9 @@ FEE_SOURCE_FIRM_POLICY = "firm_current_policy"
 # Prognose, nie die heutige Policy); fehlt sie, bleibt der Backtest brutto.
 FEE_SOURCE_STRATEGY_BASIS = "strategy_cost_basis"
 FEE_SOURCE_STRATEGY_BASIS_MISSING = "strategy_cost_basis_not_recorded"
+# H-314 W4-3: Gebuehrenstaffel/Mindestgebuehr im Backtest noch nicht abgezogen
+# (fail-closed: brutto mit Grund, nie ein linearer Ersatzsatz).
+FEE_SOURCE_SCHEDULE_NOT_MODELLED = "fee_schedule_not_modelled"
 BACKTEST_COST_BASIS_NOT_RECORDED_TEXT = (
     "Kostenbasis der Strategie nicht gespeichert (Strategie vor der Kostenbindung berechnet): "
     "Backtest vor Gebühren; nie die heutige Gebührenvereinbarung der Firma. Strategie neu berechnen."
@@ -923,8 +926,18 @@ def resolve_fee_agreement(
             .first()
         )
         raw, source = getattr(policy, "fee_model_json", None), FEE_SOURCE_FIRM_POLICY
+    if _has_schedule(raw):
+        return None, FEE_SOURCE_SCHEDULE_NOT_MODELLED
     components = _annual_components(raw)
     return (components, source) if components is not None else (None, None)
+
+
+def _has_schedule(raw: Any) -> bool:
+    try:
+        agreement = parse_fee_model_json(raw, allow_legacy=True)
+    except FeeAgreementInvalid:
+        return False
+    return bool(agreement and agreement.get("schedule"))
 
 
 
@@ -964,6 +977,10 @@ def _annual_components(raw: Any) -> list[dict[str, Any]] | None:
     except FeeAgreementInvalid:
         return None
     if not agreement or fee_agreement_gaps(agreement):
+        return None
+    if agreement.get("schedule"):
+        # H-314 W4-3: eine Staffel ist kein linearer Satz -- hier nie still
+        # ohne sie (der Backtest liest sie ueber resolve_fee_schedule_agreement).
         return None
     rates = agreement.get("rates") or {}
     labels = {key: label for key, _kind, label in FEE_FIELDS}

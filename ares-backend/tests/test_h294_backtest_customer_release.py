@@ -93,7 +93,9 @@ CHANNELS = {
     ("services/pdf/documents/advisory_report.py", "_build_all_flowables", "_build_ab_backtest_flowables"): "intern",
     ("services/pdf/documents/advisory_report.py", "_build_stress_replay_flowables", "_stress_replay_table"): "intern",
     ("services/pdf/documents/advisory_report.py", "_build_ab_backtest_flowables", "_ab_stress_diff_table"): "intern",
-    ("services/pdf/documents/backtest.py", "build_backtest_flowables", "make_backtest_metrics_table"): "intern",
+    # H-314 W4-2: Kennzahlen vor und nach Gebuehren mit TE/IR (ersetzt im
+    # Hauptteil make_backtest_metrics_table).
+    ("services/pdf/documents/backtest.py", "build_backtest_flowables", "make_gross_net_metrics_table"): "intern",
     ("services/pdf/documents/backtest.py", "_build_hidden_soll_flowables", "make_backtest_metrics_table"): "intern",
     ("services/pdf/documents/depotcheck.py", "build_depotcheck_flowables", "make_stress_table"): "intern",
     ("services/pdf/documents/depotcheck.py", "build_depotcheck_flowables", "make_backtest_metrics_table"): "intern",

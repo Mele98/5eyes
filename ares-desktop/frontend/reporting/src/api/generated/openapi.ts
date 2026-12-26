@@ -10648,6 +10648,13 @@ export interface components {
              * @description SHA-256 ueber den kanonisierten Payload, nur bei `evidence_frozen=True`. Beim Lesen nachgerechnet; stimmt er nicht, wird der Snapshot verworfen statt ausgeliefert.
              */
             content_hash?: string | null;
+            /**
+             * Cost Impact Note
+             * @description Satz statt Tabelle bei eingefrorenen Snapshot-Versionen 1 und 2.
+             */
+            cost_impact_note?: string | null;
+            /** @description Wirkung der Kosten über die Zeit (H-314 W4-3). None bei Ausweisen ohne Tabelle (eingefrorene Snapshot-Versionen 1 und 2, Entwurf ohne Basis). */
+            cost_impact_over_time?: components["schemas"]["CostImpactOverTime"] | null;
             /** Cost Items */
             cost_items?: components["schemas"]["CostItem"][];
             /**
@@ -10673,6 +10680,8 @@ export interface components {
              * @description Diskriminierter Nachweis-Status (COST-SNAPSHOT-BINDING-001): 'certified' = eingefrorener, an Lauf/Version/Hash gebundener Nachweis; 'preview' = Entwurf, live; 'legacy_unverified' = freigegebener Lauf ohne Snapshot, live; 'blocked' = Snapshot vorhanden, aber ungueltig (keine Zahlen, siehe `evidence_error`); 'pending' = keine Empfehlung/Kostenbasis.
              */
             evidence_status?: ("certified" | "preview" | "legacy_unverified" | "blocked" | "pending") | null;
+            /** @description Gebührenstaffel der Vereinbarung (H-314 W4-3), sonst None. */
+            fee_schedule?: components["schemas"]["FeeScheduleSummary"] | null;
             /** Fidleg Basis */
             fidleg_basis: string;
             /**
@@ -10720,6 +10729,93 @@ export interface components {
             vat?: components["schemas"]["CostVat"] | null;
             /** Warnings */
             warnings?: string[];
+        };
+        /**
+         * CostImpactOverTime
+         * @description H-314 W4-3: Tabelle «Wirkung der Kosten über die Zeit» (core.cost_impact).
+         *
+         *     Alle Kanaele zeigen nur diese Zellen und Texte; keiner rechnet nach.
+         */
+        CostImpactOverTime: {
+            /** Columns */
+            columns?: string[];
+            /** Horizon Years */
+            horizon_years?: number | null;
+            /** Intro */
+            intro?: string | null;
+            /**
+             * Is Complete
+             * @default false
+             */
+            is_complete?: boolean;
+            /** Mu Bps */
+            mu_bps?: number | null;
+            /** Notes */
+            notes?: string[];
+            /**
+             * One Time Rappen
+             * @default 0
+             */
+            one_time_rappen?: number;
+            /** Reasons */
+            reasons?: components["schemas"]["CostImpactReason"][];
+            /** Rows */
+            rows?: components["schemas"]["CostImpactRow"][];
+            /**
+             * Ter Bps
+             * @default 0
+             */
+            ter_bps?: number;
+            /**
+             * Ter Coverage Bps
+             * @default 0
+             */
+            ter_coverage_bps?: number;
+            /** Title */
+            title: string;
+            /** Transaction Cost Bps */
+            transaction_cost_bps?: number | null;
+            /**
+             * Transaction Costs Recorded
+             * @default false
+             */
+            transaction_costs_recorded?: boolean;
+            /**
+             * V0 Rappen
+             * @default 0
+             */
+            v0_rappen?: number;
+            /** Vat Rate Bps */
+            vat_rate_bps?: number | null;
+            /** Version */
+            version: string;
+        };
+        /** CostImpactReason */
+        CostImpactReason: {
+            /** Reason Code */
+            reason_code: string;
+            /** Text */
+            text: string;
+        };
+        /**
+         * CostImpactRow
+         * @description H-314 W4-3: eine Zeile der Kostenwirkung ueber die Zeit (Rappen bzw. Hundertstel-bp).
+         */
+        CostImpactRow: {
+            /** Cells */
+            cells?: string[];
+            /** Difference Rappen */
+            difference_rappen?: number | null;
+            /** Gross Rappen */
+            gross_rappen?: number | null;
+            /** Net Rappen */
+            net_rappen?: number | null;
+            /** Paid Costs Rappen */
+            paid_costs_rappen?: number | null;
+            /** Riy Bps X100 */
+            riy_bps_x100?: number | null;
+            /** Years */
+            years: number;
         };
         /** CostItem */
         CostItem: {
@@ -11085,6 +11181,36 @@ export interface components {
             onboarding_fee_bps?: number | null;
             /** Platform Fee Bps */
             platform_fee_bps?: number | null;
+        };
+        /**
+         * FeeScheduleSummary
+         * @description H-314 W4-3: vereinbarte Gebuehrenstaffel samt Kundentext.
+         */
+        FeeScheduleSummary: {
+            /** Applies To */
+            applies_to: string;
+            /** Effective Bps */
+            effective_bps?: number | null;
+            /**
+             * Fee Rappen
+             * @default 0
+             */
+            fee_rappen?: number;
+            /** Flat Fee Rappen */
+            flat_fee_rappen?: number | null;
+            /** Minimum Fee Rappen */
+            minimum_fee_rappen?: number | null;
+            /** Mode */
+            mode: string;
+            /** Texts */
+            texts?: string[];
+            /** Tiers */
+            tiers?: (number | null)[][];
+            /**
+             * Tiers Text
+             * @default
+             */
+            tiers_text?: string;
         };
         /** FinalizeRequest */
         FinalizeRequest: {

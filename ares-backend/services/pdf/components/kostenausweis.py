@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 
-from core.customer_terms import customer_term
+from core.customer_terms import COST_IMPACT_TITLE, customer_term
 from typing import Any
 
 from reportlab.lib.colors import HexColor
@@ -133,7 +133,9 @@ def build_kostenausweis_flowables(
     # (Abschnitt am Dateiende), rendert nichts ohne
     # payload["product_retrocessions"].
     out.extend(build_vat_flowables(data, styles, currency=currency, compact=compact))
+    out.extend(build_fee_schedule_flowables(data, styles, compact=compact))
     out.extend(build_retrocession_flowables(data, styles, compact=compact))
+    out.extend(build_cost_impact_flowables(data, styles, currency=currency, compact=compact))
 
     warnings = [str(item) for item in data.get("warnings") or [] if str(item).strip()]
     if warnings:
@@ -707,3 +709,79 @@ def build_vat_flowables(
         Spacer(1, 1.5 * mm),
         Paragraph(_escape(note), _retro_style(styles["micro"], color=COLOR_INK_MUTED)),
     ]
+
+
+# ---------------------------------------------------------------------------
+# H-314 W4-3: Gebuehrenstaffel und Wirkung der Kosten ueber die Zeit. Die
+# Zellen und Texte kommen fertig aus ``cost_impact_over_time`` bzw.
+# ``fee_schedule`` (services.cost_disclosure); hier wird nichts gerechnet.
+# ---------------------------------------------------------------------------
+def build_fee_schedule_flowables(data: dict[str, Any] | None, styles, *, compact: bool = False) -> list[Any]:
+    schedule = (data or {}).get("fee_schedule")
+    if not isinstance(schedule, dict) or not schedule.get("texts"):
+        return []
+    return [
+        Spacer(1, (2 if compact else 3) * mm),
+        Paragraph(
+            _escape(" ".join(str(t) for t in schedule["texts"])),
+            _retro_style(styles["caption"], color=COLOR_INK),
+        ),
+    ]
+
+
+def build_cost_impact_flowables(
+    data: dict[str, Any] | None,
+    styles,
+    *,
+    currency: str,
+    compact: bool = False,
+) -> list[Any]:
+    data = data or {}
+    block = data.get("cost_impact_over_time")
+    title = Paragraph(
+        _escape(COST_IMPACT_TITLE.upper()),
+        _retro_style(styles["micro"], font=FONT_SANS_BOLD, color=COLOR_INK_SUBTLE),
+    )
+    if not isinstance(block, dict):
+        note = data.get("cost_impact_note")
+        if not note:
+            return []
+        return [
+            Spacer(1, (2 if compact else 4) * mm),
+            KeepTogether([title, Spacer(1, 1.5 * mm),
+                          Paragraph(_escape(note), _retro_style(styles["caption"], color=COLOR_INK_MUTED))]),
+        ]
+    columns = list(block.get("columns") or [])
+    if columns:
+        columns[1] = f"{columns[1]} ({currency})"
+        columns[2] = f"{columns[2]} ({currency})"
+        columns[3] = f"{columns[3]} ({currency})"
+        columns[4] = f"{columns[4]} ({currency})"
+    rows: list[list[Any]] = [[_th(c, styles) for c in columns]]
+    for row in block.get("rows") or []:
+        rows.append([
+            Paragraph(_escape(cell), _retro_style(styles["caption_tabular"], color=COLOR_INK))
+            for cell in row.get("cells") or []
+        ])
+    parts: list[Any] = [title, Spacer(1, 1.5 * mm)]
+    if block.get("intro"):
+        parts += [Paragraph(_escape(block["intro"]), _retro_style(styles["caption"], color=COLOR_INK)),
+                  Spacer(1, 1.5 * mm)]
+    if len(rows) > 1:
+        width = _inner_width()
+        table = Table(rows, colWidths=[width * 0.08] + [width * 0.19] * 4 + [width * 0.16], repeatRows=1)
+        table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), COLOR_INK),
+            ("LINEBELOW", (0, 1), (-1, -1), 0.3, COLOR_RULE),
+            ("ALIGN", (0, 1), (-1, -1), "RIGHT"),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 5),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+            ("TOPPADDING", (0, 0), (-1, -1), 3 if compact else 4),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 3 if compact else 4),
+        ]))
+        parts += [table, Spacer(1, 1.5 * mm)]
+    notes = [str(n) for n in block.get("notes") or [] if str(n).strip()]
+    if notes:
+        parts.append(Paragraph(_escape(" ".join(notes)), _retro_style(styles["micro"], color=COLOR_INK_MUTED)))
+    return [Spacer(1, (2 if compact else 4) * mm), KeepTogether(parts)]
