@@ -872,6 +872,8 @@ def test_depot_check_pdf_keeps_the_basis_note_with_the_table(session_factory):
     # Platz reicht: Tabelle samt Hinweis bleibt bei den Kennzahlen (keine halbleere Seite davor)
     assert "BEWERTUNGSSTICHTAG" in table.upper(), index
     assert "5.4 %" in table and "+4.6 Pp" in table
+    # Band und Status der Depotbasis (Strategie: 5.0 % - 20.0 %, im Band)
+    assert re.search(r"Immobilien CHF 200'000 20\.0 % 9\.0 % \+11\.0 Pp 4\.9 % - 19\.4 % ausserhalb", table), table
 
 
 def test_cover_reconciliation_never_leaves_a_single_line_on_its_own_page():
