@@ -28,7 +28,7 @@ class MortalityTable(Protocol):
 
     @property
     def name(self) -> str:
-        """Quellen-Identifikation, z.B. 'BFS-2020-2022-Period'."""
+        """Quellen-Identifikation, z.B. 'BFS-Sterbetafel-2025-Periode.v1'."""
         ...
 
     @property

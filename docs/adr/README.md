@@ -1,6 +1,6 @@
 # Architecture Decision Records (ADRs)
 
-Hier liegen die wichtigsten Architektur-Entscheidungen des 5eyes-Projekts
+Hier liegen die wichtigsten Architektur-Entscheidungen des Ares-Projekts
 in dauerhafter Form. Jeder ADR beantwortet ein "Warum X und nicht Y?"
 sodass kein Engineer das Rad neu erfinden muss.
 
@@ -25,6 +25,8 @@ Jeder ADR folgt einem schlanken Schema:
 | [005](ADR-005-free-data-pipeline.md) | Gratis-Marktdaten-Pipeline (CHF 0/Jahr) | Accepted | U-30 |
 | [006](ADR-006-drift-tests.md) | Drift-Tests als Konsistenz-Wall | Accepted | (querschnittlich) |
 | [014](ADR-014-engine-module-split-plan.md) | Engine-God-Modul `portfolio_engine.py` — Split-Plan | Accepted (Plan) | Welle 3.2 |
+| [015](ADR-015-haus-prior-kappa-v1.md) | Haus-Prior v1 – kappa_H = 300 vorläufig in Gebrauch (provisional) | Accepted, provisional | Audit 2026-11, Welle 0 (P12) |
+| [016](ADR-016-bank-selbstbetrieb-integration.md) | Selbstbetrieb durch Institute und Integration über offene Standards | Accepted | H-226 B0 |
 
 ## Wann einen neuen ADR schreiben?
 

@@ -22,6 +22,10 @@ on:
         required: false
         default: 'false'
 
+# H-217 C-G1-04: minimale Rechte explizit im Workflow (nicht nur Repo-Default).
+permissions:
+  contents: read
+
 jobs:
   smoketest:
     name: Aggregator Aufbau- und Health-Check
@@ -29,11 +33,13 @@ jobs:
     timeout-minutes: 10
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        name: Checkout
+        with:
+          persist-credentials: false
 
       - name: Setup Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           # 3.12 (statt vorher 3.11) fuer Konsistenz mit dem Backend-Tests-Job:
           # numpy==2.5.2 (2026-08-19 exakt gepinnt, siehe requirements.txt)
@@ -69,7 +75,7 @@ jobs:
 
       - name: Upload report
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: smoketest-report
           path: smoketest_report.md

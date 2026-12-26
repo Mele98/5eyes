@@ -141,5 +141,5 @@ def test_extended_helper_matches_individual_calls(
     )
     assert out["calmar_ratio_x100"] == calmar_direct
 
-    ir_direct = compute_information_ratio_x100(return_bps, rf_bps, vol_bps)
-    assert out["information_ratio_x100"] == ir_direct
+    # H-311 WM-18: ohne Benchmark/Tracking Error keine (Sharpe-)Ersatz-IR.
+    assert out["information_ratio_x100"] is None

@@ -25,7 +25,7 @@ from services.pdf.components.advisory_palette import (
     COLOR_INK,
     COLOR_INK_SUBTLE,
     COLOR_RULE,
-    FONT_MONO,
+    FONT_SANS_TABULAR,
     FONT_SANS,
     FONT_SANS_BOLD,
     FONT_SIZE_MICRO,
@@ -163,7 +163,7 @@ def make_toc_table(
             Paragraph(
                 escape(row["leader"]),
                 _paragraph_style(
-                    styles["micro"], color=COLOR_INK_SUBTLE, font=FONT_MONO,
+                    styles["micro"], color=COLOR_INK_SUBTLE, font=FONT_SANS_TABULAR,
                 ),
             ),
             Paragraph(

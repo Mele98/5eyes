@@ -38,6 +38,7 @@ from services.report_projection_gate import (
     ProjectionGate,
 )
 from services.report_projection_redaction import numeric_projection_leaks
+from tests.stress_fx_helpers import seed_flat_stress_fx
 from tests.test_report_mc_allocation_staleness import (
     _generate,
     _replace_current_assessment,
@@ -212,6 +213,9 @@ def test_current_context_publishes_every_channel_then_blocked_hides_all(
     nach Wegfall des aktuellen Risikoprofils sind alle gemeinsam leer."""
     mid = _seed_mandate(session_factory, advisor_user.id)
     _generate(session_factory, mid, advisor_user.id)
+    with session_factory() as s:
+        seed_flat_stress_fx(s)  # H-306 Rest 1: Kurse des Stresszeitraums
+        s.commit()
 
     fresh = _report(session_factory, mid)
     gate = fresh["projection_gate"]
@@ -272,9 +276,12 @@ def test_stale_assessment_hides_every_channel_with_same_gate(
 def test_policy_not_current_blocks_soll_sections_although_depot_check_is_fresh(
     session_factory, advisor_user, house_matrix  # noqa: F811
 ):
-    """Der Depot-Check kennt ``policy_not_current`` nicht (er meldet die
-    Allokation als frisch). Der Report-Gate muss trotzdem auch die
-    Soll-Sektionen 7-10/13 ausblenden -- EIN Entscheid fuer alle Kanaele."""
+    """Der Report-Gate blendet bei ``policy_not_current`` auch die
+    Soll-Sektionen 7-10/13 aus -- EIN Entscheid fuer alle Kanaele.
+
+    H-318b P1-2 (Pruefer B2): frueher meldete der Depot-Check die Allokation
+    hier als frisch (API/App zeigten Soll, Drift und Band als gueltig, das PDF
+    sperrte). Jetzt meldet er dieselbe Ursache als veraltet."""
     mid = _seed_mandate(session_factory, advisor_user.id)
     allocation = _generate(session_factory, mid, advisor_user.id)
     with session_factory() as s:
@@ -286,7 +293,8 @@ def test_policy_not_current_blocks_soll_sections_although_depot_check_is_fresh(
         from services.depot_check import compute_depot_check
 
         dc = compute_depot_check(s, s.get(Mandate, mid))
-    assert dc["target_allocation_stale"] is False  # Voraussetzung des Tests
+    assert dc["target_allocation_stale"] is True
+    assert (dc["target_allocation_inputs_stale_cause"] or {}).get("kind") == "policy_not_current"
 
     report = _report(session_factory, mid)
     _assert_all_projections_hidden(report, status="blocked")

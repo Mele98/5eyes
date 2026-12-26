@@ -4,7 +4,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from services.mortality.bfs import BFS_2020_2022
+from services.mortality.bfs import BFS_PERIOD_TABLE
 from services.mortality.sampler import (
     death_year_index_from_age,
     sample_age_at_death,
@@ -130,7 +130,7 @@ def test_realistic_mortality_with_sampler(constant_returns, uniform_weights):
         n_paths=n_paths,
         current_age=65,
         sex="M",
-        table=BFS_2020_2022,
+        table=BFS_PERIOD_TABLE,
         seed=42,
     )
     death_idx = death_year_index_from_age(

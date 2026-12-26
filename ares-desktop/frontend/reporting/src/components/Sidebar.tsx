@@ -53,13 +53,13 @@ export function Sidebar({ mandateId, activeSection }: SidebarProps) {
     <aside
       data-testid="report-sidebar"
       aria-label="Beratungsreport-Navigation"
-      className="no-print border-b border-rule bg-canvas/95 lg:sticky lg:top-0 lg:h-screen lg:overflow-y-auto lg:border-b-0 lg:border-r"
+      className="no-print border-b border-rule bg-canvas lg:sticky lg:top-0 lg:h-screen lg:overflow-y-auto lg:border-b-0 lg:border-r"
     >
       <div className="flex items-center justify-between px-6 py-5 lg:block lg:px-6 lg:py-12">
         <div>
           <Logo width={92} className="text-ink" />
           <p className="mt-1 text-micro uppercase text-ink-subtle">
-            Advisory Report
+            Beratungsbericht
           </p>
         </div>
         <button

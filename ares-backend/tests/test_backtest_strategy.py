@@ -137,7 +137,7 @@ def test_compute_metrics_constant_growth_8pct():
     """3-Jahre konstantes 8% Wachstum -> CAGR 800, Vol 0, MaxDD 0, WinRate 100%."""
     path = [(2019, 100_000_00), (2020, 108_000_00), (2021, 116_640_00), (2022, 125_971_20)]
     rets = [800, 800, 800]
-    m = compute_metrics(path, rets)
+    m = compute_metrics(path, rets, risk_free_bps=80)
     assert m["cagr_bps"] == 800
     assert m["vol_bps"] == 0
     assert m["max_drawdown_bps"] == 0
@@ -156,7 +156,7 @@ def test_compute_metrics_max_drawdown_after_crash():
     """Path: 100 -> 110 -> 70 -> 90 -> Peak war 110, Tief 70 -> DD = (110-70)/110 = 36.36%."""
     path = [(2019, 100_000_00), (2020, 110_000_00), (2021, 70_000_00), (2022, 90_000_00)]
     rets = [1000, -3636, 2857]
-    m = compute_metrics(path, rets)
+    m = compute_metrics(path, rets, risk_free_bps=80)
     assert m["max_drawdown_bps"] == 3636
     assert m["best_year_label"] == 2022
     assert m["worst_year_label"] == 2021
@@ -166,8 +166,8 @@ def test_compute_metrics_max_drawdown_after_crash():
 
 
 def test_compute_metrics_empty_input():
-    m = compute_metrics([], [])
-    assert m["cagr_bps"] == 0
+    m = compute_metrics([], [], risk_free_bps=80)
+    assert m["cagr_bps"] is None  # H-294 C294-03: leer ist «nicht messbar», nicht 0 %
     assert m["years_count"] == 0
     assert m["best_year_label"] is None
 
@@ -181,7 +181,7 @@ def test_compute_metrics_sharpe_with_vol():
     end_val = int(round(100_000_00 * (1.08 ** n)))
     path = [(2019 + i, 100_000_00) for i in range(n+1)]
     path[-1] = (path[-1][0], end_val)
-    m = compute_metrics(path, rets)
+    m = compute_metrics(path, rets, risk_free_bps=80)
     assert m["vol_bps"] > 0
     assert m["sharpe_x100"] != 0  # nicht zero division
 
@@ -222,12 +222,12 @@ def test_load_annual_returns_matrix_filters_incomplete_years(session_factory):
         for ac in ["Aktien", "Obligationen", "Immobilien", "Alternative", "Liquiditaet"]:
             s.add(AssetClassAnnualReturn(id=str(uuid.uuid4()), year=2020,
                                          asset_class=ac, return_bps=500,
-                                         source="t", created_at=now, updated_at=now))
+                                         source="t", return_currency="CHF", return_basis="TR", created_at=now, updated_at=now))
         # Unvollstaendiges Jahr 2021 (nur 3)
         for ac in ["Aktien", "Obligationen", "Immobilien"]:
             s.add(AssetClassAnnualReturn(id=str(uuid.uuid4()), year=2021,
                                          asset_class=ac, return_bps=300,
-                                         source="t", created_at=now, updated_at=now))
+                                         source="t", return_currency="CHF", return_basis="TR", created_at=now, updated_at=now))
         s.commit()
         matrix = load_annual_returns_matrix(s)
     assert 2020 in matrix
@@ -317,7 +317,7 @@ def _seed_backtest_fixture(session_factory, *, with_annual_returns: bool = True,
                 for ac_de, bps in returns.items():
                     s.add(AssetClassAnnualReturn(
                         id=str(uuid.uuid4()), year=yr, asset_class=ac_de,
-                        return_bps=bps, source="test",
+                        return_bps=bps, source="test", return_currency="CHF", return_basis="TR",
                         created_at=now, updated_at=now,
                     ))
         s.commit()
@@ -470,7 +470,8 @@ def test_run_strategy_backtest_fallback_to_wealth_positions_for_initial(session_
         for ac in ["Aktien", "Obligationen", "Immobilien", "Alternative", "Liquiditaet"]:
             s.add(AssetClassAnnualReturn(
                 id=str(uuid.uuid4()), year=2020, asset_class=ac, return_bps=500,
-                source="t", created_at=now, updated_at=now,
+                source="t", return_currency="CHF", return_basis="TR",
+                created_at=now, updated_at=now,
             ))
         s.commit()
         mandate = s.query(Mandate).filter(Mandate.id == mid).first()
@@ -507,7 +508,7 @@ def _seed_daily_prices(session_factory, prices_by_de_class):
             for ds, close in points:
                 s.add(AssetClassPriceHistory(
                     id=str(uuid.uuid4()), asset_class=ac_de, price_date=ds,
-                    close_rappen=int(close), source="test",
+                    close_rappen=int(close), currency="CHF", source="test",
                     created_at=now, updated_at=now,
                 ))
         s.commit()
@@ -517,13 +518,16 @@ def _flat_year_step_prices(years, ret_bps_by_de, start_price=1_000_000_00):
     """Pro Asset-Klasse Preise, die INNERHALB jedes Jahres exakt einmal um die
     Jahresrendite wachsen (Jan-2 -> Dez-31) und ueber den Jahreswechsel flach
     bleiben. So realisiert der Daily-Backtest genau diese Jahresrenditen."""
+    from tests.test_h292_bt01_backtest_fx import _dense
+
     out = {}
     for ac_de, r in ret_bps_by_de.items():
         pts, price = [], float(start_price)
         for y in years:
-            pts.append((f"{y}-01-02", int(round(price))))
+            start = int(round(price))
             price *= (1.0 + r / 10000.0)
-            pts.append((f"{y}-12-31", int(round(price))))
+            # H-310a: Tageskurse ueber das Jahr (Schritt > 7 Tage waere eine Luecke)
+            pts.extend(_dense([(f"{y}-01-02", start), (f"{y}-12-31", int(round(price)))]))
         out[ac_de] = pts
     return out
 
@@ -566,7 +570,7 @@ def test_compute_metrics_daily_vol_annualized_sqrt252():
     import statistics as _stats
     rets = [120, -80, 100, -60, 140, -100] * 5  # 30 Tages-Returns
     path = [(2020.0, 100_000_00), (2021.0, 112_000_00)]
-    m = compute_metrics_daily(path, rets)
+    m = compute_metrics_daily(path, rets, risk_free_bps=80)
     expected_vol = int(round(_stats.stdev(rets) * _math.sqrt(252)))
     assert m["vol_bps"] == expected_vol
 
@@ -584,7 +588,7 @@ def test_daily_equivalent_to_annual_when_flat_within_year(session_factory):
         for y in years:
             for ac_de, r in ret_bps.items():
                 s.add(AssetClassAnnualReturn(id=str(uuid.uuid4()), year=y,
-                      asset_class=ac_de, return_bps=r, source="t",
+                      asset_class=ac_de, return_bps=r, source="t", return_currency="CHF", return_basis="TR",
                       created_at=now, updated_at=now))
         s.commit()
     _seed_daily_prices(session_factory, _flat_year_step_prices(years, ret_bps))
@@ -615,22 +619,27 @@ def test_daily_maxdd_exceeds_annual_with_intra_year_crash(session_factory):
         "Alternative": [("2020-01-02", 1_000_000_00), ("2020-06-30", 1_000_000_00), ("2020-12-31", 1_000_000_00)],
         "Liquiditaet": [("2020-01-02", 1_000_000_00), ("2020-06-30", 1_000_000_00), ("2020-12-31", 1_000_000_00)],
     }
-    _seed_daily_prices(session_factory, prices)
+    from tests.test_h292_bt01_backtest_fx import _dense
+
+    # H-310a: Tageskurse zwischen den Stuetzpunkten (Schritt > 7 Tage waere eine Luecke)
+    _seed_daily_prices(session_factory, {ac: _dense(pts) for ac, pts in prices.items()})
     now = _now()
     with session_factory() as s:
         # Annual 2020: Aktien -5%, Rest 0
         for ac_de, r in {"Aktien": -500, "Obligationen": 0, "Immobilien": 0,
                          "Alternative": 0, "Liquiditaet": 0}.items():
             s.add(AssetClassAnnualReturn(id=str(uuid.uuid4()), year=2020,
-                  asset_class=ac_de, return_bps=r, source="t",
+                  asset_class=ac_de, return_bps=r, source="t", return_currency="CHF", return_basis="TR",
                   created_at=now, updated_at=now))
         s.commit()
     with session_factory() as s:
         mandate = s.query(Mandate).filter(Mandate.id == mid).first()
         annual = run_strategy_backtest(s, mandate, resolution="annual")
         daily = run_strategy_backtest(s, mandate, resolution="daily")
-    a_dd = annual["soll"]["rebalanced"]["metrics"]["max_drawdown_bps"]
-    d_dd = daily["soll"]["rebalanced"]["metrics"]["max_drawdown_bps"]
+    # H-292 BT-08: unter 5 vollen Jahren keine Drawdown-Kennzahl; der
+    # Drawdown-Pfad bleibt (Tagespfad behaelt beim Ausduennen das Minimum).
+    a_dd = -min(p["drawdown_bps"] for p in annual["soll"]["rebalanced"]["drawdown_path_bps"])
+    d_dd = -min(p["drawdown_bps"] for p in daily["soll"]["rebalanced"]["drawdown_path_bps"])
     assert d_dd > a_dd
     # 60% Aktien * -40% ~ -24% intra-year -> deutlich groesser als Annual
     assert d_dd > 2000
@@ -651,7 +660,8 @@ def test_run_strategy_backtest_daily_fallback_when_no_prices(session_factory):
 def test_run_strategy_backtest_daily_with_benchmark(session_factory):
     """Benchmark funktioniert im Daily-Modus (Acceptance #9)."""
     mid = _seed_backtest_fixture(session_factory, with_annual_returns=False)
-    years = [2019, 2020]
+    # H-292 BT-08: Kennzahlen erst ab 5 vollen Kalenderjahren.
+    years = [2015, 2016, 2017, 2018, 2019, 2020]
     ret_bps = {"Aktien": 1500, "Obligationen": 200, "Immobilien": 400,
                "Alternative": 0, "Liquiditaet": 50}
     _seed_daily_prices(session_factory, _flat_year_step_prices(years, ret_bps))
@@ -690,8 +700,11 @@ def test_daily_downsampling_caps_path_points(session_factory):
     assert len(wp) <= MAX_PATH_POINTS
     assert len(dd) <= MAX_PATH_POINTS
     assert len(wp) >= 2
-    # Metriken auf Vollpfad: 2 Kalenderjahre abgedeckt
-    assert result["soll"]["rebalanced"]["metrics"]["years_count"] >= 2
+    # Metriken auf Vollpfad: 2020 voll, 2021 (Jan-Mai) als Teilperiode
+    # (H-294 C294-06: Teiljahre zaehlen nicht als Jahresrendite).
+    m = result["soll"]["rebalanced"]["metrics"]
+    assert m["years_count"] == 1
+    assert [p["year"] for p in m["partial_periods"]] == [2021]
 
 
 def test_daily_rebalance_is_active_not_noop(session_factory):
@@ -789,7 +802,7 @@ def test_daily_returns_fx_forward_fill_when_fx_day_missing(session_factory):
 def test_resolve_risk_free_bps_from_cma(session_factory):
     now = _now()
     with session_factory() as s:
-        assert _resolve_risk_free_bps(s) == 80  # keine CMA -> Fallback
+        assert _resolve_risk_free_bps(s) is None  # K-25a: keine CMA -> kein Ersatzwert
         s.add(CapitalMarketAssumption(id=str(uuid.uuid4()), valid_from=now,
               is_current=1, liquidity_return_bps=150, created_by="t",
               created_at=now, updated_at=now))
@@ -826,7 +839,8 @@ def test_daily_pipeline_against_real_market_data(session_factory):
 
         w = {"equities": 6000, "bonds": 4000, "real_estate": 0, "alternatives": 0, "liquidity": 0}
         path = compound_daily_path(1_000_000_00, w, anchor, series, rebalance=True)
-        m = compute_metrics_daily(path["wealth_path_rappen"], path["annual_returns_bps"])
+        m = compute_metrics_daily(
+            path["wealth_path_rappen"], path["annual_returns_bps"], risk_free_bps=80)
         assert m["years_count"] == 3
         assert m["vol_bps"] > 0
         assert m["max_drawdown_bps"] > 1000  # 2022-Einbruch in Tagesauflösung sichtbar

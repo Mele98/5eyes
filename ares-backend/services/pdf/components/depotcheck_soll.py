@@ -1,4 +1,5 @@
-"""Visual building blocks for the target-only depot analysis."""
+"""Visual building blocks for the depot check: today's depot (IST, H-306
+AUD-DC-02) and the recommended target portfolio (SOLL)."""
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
@@ -6,9 +7,28 @@ from collections.abc import Mapping, Sequence
 from reportlab.graphics.shapes import Drawing, Line, Rect, String
 from reportlab.lib import colors
 from reportlab.lib.units import mm
+from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.platypus import Paragraph, Table, TableStyle
 
+from core.depletion_display import depleted, not_meaningful_text
+from core.customer_terms import (
+    NOT_DISCLOSABLE_TEXT,
+    STRESS_BUCKET_LABELS,
+    cost_display_amounts,
+    cost_rate_rounding_note,
+    cost_total_label,
+    not_disclosable_transaction_row,
+)
 from services.pdf.components.header import _esc
+from core.presentation_rounding import (
+    allocation_pct_texts,
+    format_amount_minor,
+    format_bps_as_pct,
+    format_bps_loss_pct,
+    format_bps_signed_pct,
+    format_decimal,
+    sub_allocation_pct_texts,
+)
 from services.pdf.styles import (
     BUCKET_COLORS,
     COLOR_BORDER,
@@ -25,6 +45,7 @@ from services.pdf.styles import (
 )
 
 BUCKET_ORDER = ("equities", "bonds", "real_estate", "alternatives", "liquidity")
+_FRAME_PADDING = 12  # pt, links und rechts je 6 pt (reportlab Frame)
 
 
 def make_target_allocation_bars(
@@ -41,7 +62,9 @@ def make_target_allocation_bars(
         if int(allocation_bps.get(bucket, 0) or 0) > 0
     ]
     page_width, _ = PAGE_SIZE
-    width = (width_mm * mm) if width_mm else page_width - 24 * mm
+    # H-306 AUD-DC-14: Zeichnungen stehen im Rahmen mit 6 pt Innenabstand je
+    # Seite; ohne Abzug ragte der Prozentwert rechts ueber den Satzspiegel.
+    width = (width_mm * mm) if width_mm else page_width - 24 * mm - _FRAME_PADDING
     row_h = max(8.0, float(row_height_mm)) * mm
     height = max(28 * mm, 10 * mm + row_h * max(1, len(items)))
     drawing = Drawing(width, height)
@@ -61,12 +84,13 @@ def make_target_allocation_bars(
     value_w = 20 * mm
     bar_x = label_w
     bar_w = width - label_w - value_w
+    shown = allocation_pct_texts(dict(items))  # G7 N-894-02: Summe 100.0 %
     for index, (bucket, bps) in enumerate(items):
         y = height - 12 * mm - index * row_h
         drawing.add(String(
             0,
             y + 2.5,
-            asset_class_label(bucket),
+            dc_bucket_label(bucket),
             fontName=FONT_BOLD,
             fontSize=8.5,
             fillColor=COLOR_TEXT,
@@ -104,7 +128,7 @@ def make_target_allocation_bars(
         drawing.add(String(
             width,
             y + 2.5,
-            f"{bps / 100:.1f}%",
+            shown.get(bucket, format_bps_as_pct(bps, decimals=1)),
             textAnchor="end",
             fontName=FONT_BOLD,
             fontSize=9,
@@ -123,21 +147,61 @@ def make_target_allocation_bars(
 
 def make_sub_allocation_table(rows: list[dict], base_currency: str = "CHF") -> Table:
     data = [["Hauptanlageklasse", "Subanlageklasse", "Produkte", "Zielquote", "Zielbetrag"]]
+    # G7 N-894-02: Unterklassen je Klasse auf den apportionierten Klassenwert.
+    by_class: dict[str, dict[str, int]] = {}
+    for item in rows:
+        cls = str(item.get("asset_class") or "")
+        sub = str(item.get("sub_asset_class") or "-")
+        by_class.setdefault(cls, {})[sub] = by_class.get(cls, {}).get(sub, 0) + int(item.get("weight_bps", 0) or 0)
+    sub_text = _sub_pct_texts(by_class)
     for item in rows:
         data.append([
             Paragraph(
-                f'<font name="{FONT_BOLD}">{_esc(asset_class_label(item.get("asset_class")))}</font>',
+                f'<font name="{FONT_BOLD}">{_esc(dc_bucket_label(item.get("asset_class")))}</font>',
                 _cell_style(),
             ),
             Paragraph(_esc(item.get("sub_asset_class") or "-"), _cell_style()),
             str(int(item.get("products", 0) or 0)),
-            f'{int(item.get("weight_bps", 0) or 0) / 100:.1f}%',
+            sub_text.get(str(item.get("asset_class") or ""), {}).get(str(item.get("sub_asset_class") or "-"),
+                                                                    format_bps_as_pct(int(item.get("weight_bps", 0) or 0), decimals=1)),
             _format_amount(int(item.get("amount_rappen", 0) or 0), base_currency),
         ])
     if len(data) == 1:
         # PDF-RUN-RESOLVER-001: expliziter Marker statt stiller Leere.
-        data.append(["-", "Keine aktuelle Produktempfehlung fuer die gueltige Asset Allocation.", "-", "-", "-"])
+        data.append(["-", "Keine aktuelle Produktempfehlung für die gültige Asset Allocation.", "-", "-", "-"])
     return _styled_table(data, [0.19, 0.36, 0.10, 0.14, 0.21], right_from=2)
+
+
+def _sub_pct_texts(by_class: Mapping[str, Mapping[str, int]]) -> dict[str, dict[str, str]]:
+    """Anzeige je Unterklasse, summiert auf den apportionierten Klassenwert."""
+    class_text = allocation_pct_texts({c: sum(v.values()) for c, v in by_class.items() if sum(v.values()) > 0})
+    return {c: sub_allocation_pct_texts(class_text[c], v, sum(v.values()))
+            for c, v in by_class.items() if c in class_text}
+
+
+def position_pct_texts(positions: list[dict]) -> list[str | None]:
+    """H-318b P2-3: Anzeige je Zielposition, summiert auf den Wert ihrer
+    Unterklasse in der Subanlageklassen-Tabelle (dieselbe Apportionierung:
+    Klasse -> Unterklasse -> Position). Eine Position, die allein eine
+    Unterklasse bildet, zeigt so exakt denselben Prozentwert wie dort."""
+    by_class: dict[str, dict[str, int]] = {}
+    for item in positions:
+        cls = str(item.get("asset_class") or "").strip()
+        sub = str(item.get("sub_asset_class") or "").strip() or "Nicht spezifiziert"
+        if cls:
+            by_class.setdefault(cls, {})[sub] = by_class.get(cls, {}).get(sub, 0) + int(item.get("weight_bps", 0) or 0)
+    sub_text = _sub_pct_texts(by_class)
+    members: dict[tuple[str, str], dict[int, int]] = {}
+    for index, item in enumerate(positions):
+        cls = str(item.get("asset_class") or "").strip()
+        sub = str(item.get("sub_asset_class") or "").strip() or "Nicht spezifiziert"
+        if cls in sub_text and sub in sub_text[cls]:
+            members.setdefault((cls, sub), {})[index] = int(item.get("weight_bps", 0) or 0)
+    out: list[str | None] = [None] * len(positions)
+    for (cls, sub), weights in members.items():
+        for index, text in sub_allocation_pct_texts(sub_text[cls][sub], weights, sum(weights.values())).items():
+            out[int(index)] = text
+    return out
 
 
 def make_exposure_bars(
@@ -156,7 +220,9 @@ def make_exposure_bars(
         key=lambda item: (-item[1], item[0]),
     )[:max_items]
     page_width, _ = PAGE_SIZE
-    width = (width_mm * mm) if width_mm else page_width - 24 * mm
+    # H-306 AUD-DC-14: Zeichnungen stehen im Rahmen mit 6 pt Innenabstand je
+    # Seite; ohne Abzug ragte der Prozentwert rechts ueber den Satzspiegel.
+    width = (width_mm * mm) if width_mm else page_width - 24 * mm - _FRAME_PADDING
     row_h = max(6.5, float(row_height_mm)) * mm
     height = max(25 * mm, 8 * mm + row_h * max(1, len(items)))
     drawing = Drawing(width, height)
@@ -178,14 +244,12 @@ def make_exposure_bars(
     max_bps = max(value for _, value in items)
     for index, (label, bps) in enumerate(items):
         y = height - 8 * mm - index * row_h
-        drawing.add(String(
-            0,
-            y + 1.5,
-            _shorten(label, 33),
-            fontName=FONT_DEFAULT,
-            fontSize=7.5,
-            fillColor=COLOR_TEXT,
-        ))
+        # H-318b P2-1: Bezeichnung nie abgeschnitten; zu lange Namen in zwei
+        # Zeilen innerhalb der Labelspalte (Breite gemessen, nicht gezaehlt).
+        lines = _wrap_label(label, label_w - 2 * mm, FONT_DEFAULT, 7.5)
+        offsets = [1.5] if len(lines) == 1 else [3.0 * mm, 0.1 * mm]
+        for line, offset in zip(lines, offsets):
+            drawing.add(String(0, y + offset, line, fontName=FONT_DEFAULT, fontSize=7.5, fillColor=COLOR_TEXT))
         drawing.add(Rect(
             label_w,
             y,
@@ -205,7 +269,7 @@ def make_exposure_bars(
         drawing.add(String(
             width,
             y + 1.5,
-            f"{bps / 100:.1f}%",
+            f"{format_bps_as_pct(bps, decimals=1)}",
             textAnchor="end",
             fontName=FONT_BOLD,
             fontSize=7.5,
@@ -214,13 +278,143 @@ def make_exposure_bars(
     return drawing
 
 
+def make_ist_bucket_table(buckets: Mapping[str, Mapping[str, object]], base_currency: str,
+                          *, soll_hidden: bool = False, display: Mapping | None = None) -> Table:
+    """H-306 AUD-DC-02: Anlageklassen des heutigen Depots mit Ziel, Abweichung
+    und Bandbreite (Zahlen aus dem gespeicherten Depot-Check). H-318b P2-2:
+    Anteile und Werte nach groesstem Rest (``services.depot_check.
+    ist_bucket_display``, dieselbe Anzeige wie die App) mit Summenzeile; der
+    Status kommt aus dem ungerundeten Wert. Bei veralteter Zielallokation nur IST."""
+    shown = dict(display or {})
+    rows_shown = shown.get("zeilen") or {}
+    if soll_hidden:
+        rows = [["Anlageklasse", "Wert heute", "Anteil heute"]]
+    else:
+        rows = [["Anlageklasse", "Wert heute", "Anteil heute", "Ziel", "Abweichung", "Bandbreite", "Status"]]
+    for bucket in BUCKET_ORDER:
+        item = buckets.get(bucket)
+        if not item:
+            continue
+        disp = rows_shown.get(bucket) or {}
+        row = [
+            # H-318b P2-8: Bezeichnung des Depot-Checks («Alternative Anlagen»), wie Befund und App.
+            Paragraph(f'<font name="{FONT_BOLD}">{_esc(item.get("label") or dc_bucket_label(bucket))}</font>',
+                      _cell_style()),
+            (_format_amount(int(disp["wert_einheiten"]) * 100, base_currency) if "wert_einheiten" in disp
+             else _format_amount(int(item.get("ist_rappen") or 0), base_currency)),
+            disp.get("anteil_text") or format_bps_as_pct(int(item.get("ist_bps") or 0), decimals=1),
+        ]
+        if not soll_hidden:
+            low, high = item.get("band_min_bps"), item.get("band_max_bps")
+            in_band = item.get("in_band")
+            band_text = (f"{format_bps_as_pct(int(low), decimals=1)} - {format_bps_as_pct(int(high), decimals=1)}"
+                         if low is not None and high is not None else "keine Grenze")
+            if item.get("band_fixed_label") and low is not None:
+                # [INT] 3c (#1153 rest2 x #1148): Punktband benannt wie in der
+                # Drift-Tabelle und der App («fixe Liquiditätsreserve 2.6 %»).
+                band_text = f"{item['band_fixed_label']} {format_bps_as_pct(int(low), decimals=1)}"
+            row += [
+                disp.get("ziel_text") or format_bps_as_pct(int(item.get("soll_bps") or 0), decimals=1),
+                disp.get("abweichung_text")
+                or format_bps_signed_pct(int(item.get("drift_bps") or 0), decimals=1).replace(" %", " Pp"),
+                band_text,
+                "im Band" if in_band is True else ("ausserhalb" if in_band is False else "-"),
+            ]
+        rows.append(row)
+    if len(rows) == 1:
+        rows.append(["-", "Kein bewerteter Bestand."] + ["-"] * (len(rows[0]) - 2))
+    elif shown.get("total"):
+        total_row = [Paragraph(f'<font name="{FONT_BOLD}">Total</font>', _cell_style()),
+                     _format_amount(int(shown["total"]["wert_einheiten"]) * 100, base_currency),
+                     shown["total"]["anteil_text"]]
+        if not soll_hidden:
+            total_row += ["100.0 %", "", "", ""]
+        rows.append(total_row)
+    fractions = [0.34, 0.33, 0.33] if soll_hidden else [0.19, 0.16, 0.12, 0.10, 0.13, 0.18, 0.12]
+    table = _styled_table(rows, fractions, right_from=1)
+    if shown.get("total") and len(rows) > 2:
+        table.setStyle(TableStyle([("LINEABOVE", (0, -1), (-1, -1), 0.8, COLOR_BORDER),
+                                   ("FONTNAME", (0, -1), (-1, -1), FONT_BOLD)]))
+    return table
+
+
+def make_ist_position_table(positions: list[dict], base_currency: str,
+                            display: Mapping | None = None) -> Table:
+    """H-306 AUD-DC-02: die grössten Positionen des heutigen Depots (Gewicht am
+    Depotwert). Titel ausserhalb der Empfehlung ohne belegte TER: «nicht belegt».
+    H-318b P2-3: Wert und Anteil wie die Anlageklassen-Tabelle apportioniert
+    (``ist_anzeige.positionen``), sonst einzeln gerundet."""
+    shown = dict((display or {}).get("positionen") or {})
+    rows = [["Position", "Anlageklasse", "Wert", "Anteil", "TER"]]
+    for item in positions[:10]:
+        disp = shown.get(str(item.get("position_id"))) or {}
+        ter = item.get("ter_bps")
+        outside = bool(item.get("ausserhalb_empfehlung"))
+        rows.append([
+            Paragraph(
+                f'<font name="{FONT_BOLD}">{_esc(item.get("product_name") or "-")}</font>'
+                + (f'<br/><font color="#64748b" size="7.5">ISIN {_esc(item.get("isin"))}</font>'
+                   if item.get("isin") else "")
+                + ('<br/><font color="#64748b" size="7.5">ausserhalb der Empfehlung</font>' if outside else ""),
+                _cell_style(),
+            ),
+            Paragraph(_esc(item.get("asset_class") or "-"), _cell_style()),
+            (_format_amount(int(disp["wert_einheiten"]) * 100, base_currency) if "wert_einheiten" in disp
+             else _format_amount(int(item.get("amount_rappen") or 0), base_currency)),
+            disp.get("anteil_text") or format_bps_as_pct(int(item.get("weight_bps") or 0), decimals=1),
+            format_bps_as_pct(int(ter), decimals=2) if ter and not outside else "nicht belegt",
+        ])
+    if len(rows) == 1:
+        rows.append(["-", "Keine bewerteten Positionen.", "-", "-", "-"])
+    table = _styled_table(rows, [0.40, 0.18, 0.16, 0.12, 0.14], right_from=2)
+    table.setStyle(TableStyle([
+        ("FONTSIZE", (0, 1), (-1, -1), max(7, FONT_SIZE_TABLE - 0.5)),
+        ("TOPPADDING", (0, 0), (-1, -1), 3),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+    ]))
+    return table
+
+
+def make_kpi_grid(values: Sequence[tuple[str, str]]) -> Table:
+    """Kennzahlenraster (je Zeile 3 Kacheln), wie die Risikokennzahlen."""
+    width = (PAGE_SIZE[0] - 24 * mm) / 3
+    cells = [
+        Table([[Paragraph(_esc(label), _micro_style())], [Paragraph(_esc(value), _metric_style())]],
+              colWidths=[width])
+        for label, value in values
+    ]
+    while len(cells) % 3:
+        cells.append("")
+    table = Table([cells[i:i + 3] for i in range(0, len(cells), 3)], colWidths=[width] * 3)
+    table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f8fafc")),
+        ("BOX", (0, 0), (-1, -1), 0.4, COLOR_BORDER),
+        ("INNERGRID", (0, 0), (-1, -1), 0.3, COLOR_BORDER),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 8),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+        ("TOPPADDING", (0, 0), (-1, -1), 7),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+    ]))
+    return table
+
+
 def make_risk_kpis(profile: str | None, metrics: Mapping[str, object]) -> Table:
+    # KN3-B / N-917R2-02 (E2E2-03-Regel): bei Vermoegensverzehr im mittleren
+    # Verlauf ist der simulierte Max-Drawdown (-100 %) nicht aussagekraeftig.
+    note = metrics.get("depletion_note") or None
+    cagr = metrics.get("median_cagr_bps")
+    is_depleted = depleted(note, int(cagr) if isinstance(cagr, (int, float)) else None)
+    drawdown = (
+        not_meaningful_text(note or "Vermögen aufgebraucht") if is_depleted
+        else _fmt_negative_bps(metrics.get("max_drawdown_bps"))
+    )
     values = [
         ("RISIKOPROFIL", profile or "Nicht dokumentiert"),
         ("ERWARTETE RENDITE P.A.", _fmt_bps(metrics.get("expected_return_bps"))),
-        ("ERWARTETE VOLATILITAET", _fmt_bps(metrics.get("expected_vol_bps"))),
+        ("ERWARTETE VOLATILITÄT", _fmt_bps(metrics.get("expected_vol_bps"))),
         ("ANLAGEHORIZONT", f'{int(metrics.get("horizon_years") or 0)} Jahre'),
-        ("MAX. DRAWDOWN MODELL", _fmt_negative_bps(metrics.get("max_drawdown_bps"))),
+        ("MAX. DRAWDOWN MODELL", drawdown),
         ("VALUE-AT-RISK 95%", _fmt_negative_bps(metrics.get("var_95_bps"))),
     ]
     width = (PAGE_SIZE[0] - 24 * mm) / 3
@@ -244,11 +438,15 @@ def make_risk_kpis(profile: str | None, metrics: Mapping[str, object]) -> Table:
     return table
 
 
-def make_diversification_heatmap(hhi: Mapping[str, int]) -> Table:
+def make_diversification_heatmap(hhi: Mapping[str, int], *, assigned: Mapping[str, int] | None = None,
+                                 coverage_bps: Mapping[str, int] | None = None) -> Table:
+    """HHI je Dimension. H-310b A2: mit unvollstaendiger Zuordnung ist der Wert
+    die konservative Rechnung («nicht zugeordnet» als ein Block, Stufe daraus);
+    darunter der Wert nur ueber den zugeordneten Teil mit seiner Abdeckung."""
     labels = (
-        ("country", "Laender"),
+        ("country", "Länder"),
         ("sector", "Sektoren"),
-        ("currency", "Waehrungen"),
+        ("currency", "Währungen"),
         ("top_positions", "Top-Positionen"),
     )
     cells = []
@@ -256,12 +454,22 @@ def make_diversification_heatmap(hhi: Mapping[str, int]) -> Table:
     for column_index, (key, label) in enumerate(labels):
         value = int(hhi.get(key, 0) or 0)
         level, color = _hhi_level(value)
+        covered = (coverage_bps or {}).get(key)
+        coverage_line = ""
+        if covered is not None and int(covered) < 10000:
+            coverage_line = (
+                f'<br/><font name="{FONT_DEFAULT}" size="7" color="#64748b">'
+                + _esc(f"Abdeckung {format_bps_as_pct(int(covered), decimals=1)}; Wert konservativ "
+                       f"(«nicht zugeordnet» als ein Block). Nur zugeordneter Teil: "
+                       f"{int((assigned or {}).get(key) or 0)}")
+                + '</font>'
+            )
         cells.append(Paragraph(
             f'<font name="{FONT_BOLD}" size="7.5" color="#64748b">{_esc(label.upper())}</font>'
             f'<br/><font name="{FONT_BOLD}" size="12" color="#0f172a">'
             f'{_esc(str(value) if value else "-")}</font>'
             f'<br/><font name="{FONT_DEFAULT}" size="7.5" color="#334155">'
-            f'{_esc(level)}</font>',
+            f'{_esc(level)}</font>' + coverage_line,
             _cell_style(),
         ))
         colors_by_column.append(("LINEBELOW", (column_index, 0), (column_index, 0), 3, color))
@@ -283,9 +491,13 @@ def make_diversification_heatmap(hhi: Mapping[str, int]) -> Table:
 
 def make_concentration_table(positions: list[dict], base_currency: str = "CHF") -> Table:
     rows = [["Position", "Subanlageklasse", "Zielquote", "Zielbetrag", "Beurteilung"]]
-    for item in positions[:10]:
+    shown = position_pct_texts(positions)
+    order = sorted(range(len(positions)), key=lambda i: (-int(positions[i].get("weight_bps", 0) or 0),
+                                                         str(positions[i].get("product_name") or "")))
+    for index in order[:10]:
+        item = positions[index]
         weight = int(item.get("weight_bps", 0) or 0)
-        level = "Pruefen" if weight >= 1000 else "Im Rahmen"
+        level = "Prüfen" if weight >= 1000 else "Im Rahmen"
         rows.append([
             Paragraph(
                 f'<font name="{FONT_BOLD}">{_esc(item.get("product_name") or "-")}</font>'
@@ -297,12 +509,12 @@ def make_concentration_table(positions: list[dict], base_currency: str = "CHF") 
                 _cell_style(),
             ),
             Paragraph(_esc(item.get("sub_asset_class") or "-"), _cell_style()),
-            f"{weight / 100:.1f}%",
+            shown[index] or format_bps_as_pct(weight, decimals=1),
             _format_amount(int(item.get("amount_rappen", 0) or 0), base_currency),
             level,
         ])
     if len(rows) == 1:
-        rows.append(["-", "Keine Zielpositionen verfuegbar.", "-", "-", "-"])
+        rows.append(["-", "Keine Zielpositionen verfügbar.", "-", "-", "-"])
     table = _styled_table(rows, [0.31, 0.25, 0.12, 0.18, 0.14], right_from=2)
     table.setStyle(TableStyle([
         ("FONTSIZE", (0, 1), (-1, -1), max(7, FONT_SIZE_TABLE - 0.5)),
@@ -312,54 +524,123 @@ def make_concentration_table(positions: list[dict], base_currency: str = "CHF") 
     return table
 
 
+def make_external_holdings_table(items: list[dict], base_currency: str) -> Table:
+    """K3 / N-915-06: Titel ausserhalb der Empfehlung mit Stichtag, Wert und
+    Status; ein nicht bewertbarer Titel ohne Betrag (kein Ersatzwert).
+    H-306 AUD-DC-13: Betrag in Originalwaehrung und der im Snapshot belegte
+    Kurs, damit die Umrechnung nachrechenbar ist."""
+    rows = [["Titel", "ISIN", "Anlageklasse", "Stichtag", "Betrag", "Kurs", f"Wert {base_currency}", "Status"]]
+    # H-306 AUD-DC-14: nach Wert absteigend (nicht bewertbare zuletzt, bei
+    # gleichem Wert in Erfassungsfolge), nie nach interner Kennung als Text.
+    ordered = sorted(items, key=lambda i: (i.get("amount_rappen") is None, -int(i.get("amount_rappen") or 0)))
+    for item in ordered:
+        amount = item.get("amount_rappen")
+        as_of = str(item.get("valuation_date") or "")[:10]
+        ccy = str(item.get("currency") or "").upper()
+        original = item.get("original_amount_minor")
+        rate = item.get("fx_rate_x1e8")
+        rows.append([
+            # H-306 AUD-DC-14: einzeilige Zeilen (ISIN in eigener Spalte), damit
+            # auch ein Bankdepot mit vielen Fremdtiteln lesbar auf eine Seite passt.
+            Paragraph(f'<font name="{FONT_BOLD}">{_esc(item.get("label") or "-")}</font>', _cell_style()),
+            item.get("isin") or "-",
+            Paragraph(_esc(item.get("asset_class") or "-"), _cell_style()),
+            f"{as_of[8:10]}.{as_of[5:7]}.{as_of[:4]}" if len(as_of) == 10 else "-",
+            _format_amount(int(original), ccy) if original is not None and ccy else "-",
+            _fx_rate_text(rate, ccy, base_currency),
+            _format_amount(int(amount), base_currency) if amount is not None else "nicht bewertbar",
+            Paragraph(_esc(item.get("status_text") or "-"), _cell_style()),
+        ])
+    table = _styled_table(rows, [0.25, 0.12, 0.12, 0.08, 0.12, 0.07, 0.11, 0.13], right_from=4, right_to=6)
+    table.setStyle(TableStyle([
+        ("FONTSIZE", (0, 1), (-1, -1), max(7, FONT_SIZE_TABLE - 0.5)),
+        ("TOPPADDING", (0, 0), (-1, -1), 1.5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 1.5),
+    ]))
+    return table
+
+
+def _fx_rate_text(rate_x1e8, ccy: str, base_currency: str) -> str:
+    if not ccy or ccy == str(base_currency or "").upper():
+        return "-"
+    if not rate_x1e8:
+        return "nicht belegt"
+    rate = int(rate_x1e8)  # Ganzzahl x 1e8 -> Dezimaltext, gerundet vom gemeinsamen Formatter
+    return format_decimal(f"{rate // 10**8}.{rate % 10**8:08d}", 4)
+
+
 def make_cost_table(costs: Mapping[str, object], base_currency: str = "CHF") -> Table:
     rows = [["Kostenart", "Turnus", "Satz", "Betrag", "Datenbasis"]]
     if costs and costs.get("evidence_status") == "blocked":
         # COST-SNAPSHOT-BINDING-001: ausgewiesener Fehler statt "ausstehend".
         rows.append([
-            "Kostennachweis ungueltig", "-", "-", "-",
+            "Kostennachweis ungültig", "-", "-", "-",
             Paragraph(_esc(str(costs.get("evidence_error") or "-")), _cell_style()),
         ])
     elif not costs or costs.get("data_pending"):
         rows.append(["Daten ausstehend", "-", "-", "-", str(costs.get("note") or "-")])
     else:
-        for item in costs.get("cost_items") or []:
+        # H-318b: Zeilen ergeben exakt die ausgewiesenen Totale (eine Quelle).
+        display = cost_display_amounts(costs)
+
+        def _cost_amount(value, raw) -> str:
+            if display is None or not display["decimals"]:
+                return _format_amount(int((raw if display is None else value) or 0), base_currency)
+            return format_amount_minor(int(value or 0), base_currency, decimals=2)
+
+        for index, item in enumerate(costs.get("cost_items") or []):
+            rate = item.get("rate_bps")
             rows.append([
                 Paragraph(_esc(item.get("label") or "Kosten"), _cell_style()),
                 str(item.get("frequency") or "-"),
-                f'{int(item.get("rate_bps", 0) or 0) / 100:.2f}%',
-                _format_amount(int(item.get("amount_rappen", 0) or 0), base_currency),
-                Paragraph(_esc(item.get("basis_label") or "-"), _cell_style()),
+                # COST-RENDER-SEMANTICS-001: kein Satz (None) ist nie «0.00 %».
+                format_bps_as_pct(int(rate), decimals=2) if rate is not None else "-",
+                _cost_amount(display["items"][index] if display else None, item.get("amount_rappen")),
+                Paragraph(_esc("; ".join(t for t in (item.get("basis_label"), cost_rate_rounding_note(item)) if t)
+                               or "-"), _cell_style()),
             ])
+        # H-318b P0: nicht ausweisbare Transaktionskosten als Zeile, nie CHF 0.
+        missing = not_disclosable_transaction_row(costs)
+        if missing:
+            rows.append([Paragraph(_esc(missing["label"]), _cell_style()), missing["frequency"],
+                         NOT_DISCLOSABLE_TEXT, NOT_DISCLOSABLE_TEXT,
+                         Paragraph(_esc(missing["basis_label"]), _cell_style())])
         totals = costs.get("totals") or {}
+        # H-318b P2-7: die Prozente der Totale beziehen sich auf das ganze
+        # Beratungsvermoegen (inkl. Reserve ausserhalb der Strategie) -- benannt.
+        wealth = costs.get("advisory_wealth_rappen")
+        basis_text = Paragraph(_esc(
+            f"in % des Beratungsvermögens {_format_amount(int(wealth), base_currency)}" if wealth
+            else "in % des Beratungsvermögens"), _cell_style())
         rows.extend([
             [
-                "Total einmalig",
+                Paragraph(_esc(cost_total_label("Total einmalig", costs)), _cell_style()),
                 "einmalig",
-                f'{int(totals.get("one_time_bps", 0) or 0) / 100:.2f}%',
-                _format_amount(int(totals.get("one_time_rappen", 0) or 0), base_currency),
-                "Beratungsvermoegen",
+                f'{format_bps_as_pct(int(totals.get("one_time_bps", 0) or 0), decimals=2)}',
+                _cost_amount(display and display["one_time_rappen"], totals.get("one_time_rappen")),
+                basis_text,
             ],
             [
                 "Total laufend p.a.",
-                "jaehrlich",
-                f'{int(totals.get("annual_bps", 0) or 0) / 100:.2f}%',
-                _format_amount(int(totals.get("annual_rappen", 0) or 0), base_currency),
-                "Beratungsvermoegen",
+                "jährlich",
+                f'{format_bps_as_pct(int(totals.get("annual_bps", 0) or 0), decimals=2)}',
+                _cost_amount(display and display["annual_rappen"], totals.get("annual_rappen")),
+                basis_text,
             ],
             [
-                "Gesamtkosten erstes Jahr",
+                Paragraph(_esc(cost_total_label("Gesamtkosten erstes Jahr", costs)),
+                          _cell_style()),
                 "erstes Jahr",
-                f'{int(totals.get("first_year_bps", 0) or 0) / 100:.2f}%',
-                _format_amount(int(totals.get("first_year_rappen", 0) or 0), base_currency),
-                "Beratungsvermoegen",
+                f'{format_bps_as_pct(int(totals.get("first_year_bps", 0) or 0), decimals=2)}',
+                _cost_amount(display and display["first_year_rappen"], totals.get("first_year_rappen")),
+                basis_text,
             ],
         ])
-    return _styled_table(rows, [0.34, 0.13, 0.11, 0.18, 0.24], right_from=2)
+    return _styled_table(rows, [0.34, 0.13, 0.11, 0.18, 0.24], right_from=2, right_to=3)
 
 
 def make_summary_text(text: str) -> Table:
-    content = Paragraph(_esc(text or "Keine qualitative Einschaetzung dokumentiert."), _summary_style())
+    content = Paragraph(_esc(text or "Keine qualitative Einschätzung dokumentiert."), _summary_style())
     table = Table([[content]], colWidths=[PAGE_SIZE[0] - 24 * mm])
     table.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f8fafc")),
@@ -372,7 +653,7 @@ def make_summary_text(text: str) -> Table:
     return table
 
 
-def _styled_table(rows: list[list], fractions: list[float], *, right_from: int) -> Table:
+def _styled_table(rows: list[list], fractions: list[float], *, right_from: int, right_to: int = -1) -> Table:
     width = PAGE_SIZE[0] - 24 * mm
     table = Table(rows, colWidths=[width * value for value in fractions], repeatRows=1)
     table.setStyle(TableStyle([
@@ -385,7 +666,8 @@ def _styled_table(rows: list[list], fractions: list[float], *, right_from: int) 
         ("TEXTCOLOR", (0, 1), (-1, -1), COLOR_TEXT),
         ("LINEBELOW", (0, 0), (-1, 0), 0.8, COLOR_BORDER),
         ("LINEBELOW", (0, 1), (-1, -1), 0.3, COLOR_BORDER),
-        ("ALIGN", (right_from, 1), (-1, -1), "RIGHT"),
+        # H-306 AUD-DC-14: Kopf wie die Zahlen ausgerichtet (rechtsbuendig).
+        ("ALIGN", (right_from, 0), (right_to, -1), "RIGHT"),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
         ("LEFTPADDING", (0, 0), (-1, -1), 6),
         ("RIGHTPADDING", (0, 0), (-1, -1), 6),
@@ -395,35 +677,67 @@ def _styled_table(rows: list[list], fractions: list[float], *, right_from: int) 
     return table
 
 
+# H-306 AUD-DC-12: eine Stufung fuer PDF, App (dcHhiLevel) und Depot-Check-
+# Hinweise (services/depot_check, Hinweis ab > HHI_ELEVATED_ABOVE).
+HHI_BROAD_BELOW = 1500
+HHI_ELEVATED_ABOVE = 2500
+
+
 def _hhi_level(value: int):
     if value <= 0:
         return "Daten ausstehend", colors.HexColor("#cbd5e1")
-    if value < 1500:
+    if value < HHI_BROAD_BELOW:
         return "Breit diversifiziert", colors.HexColor("#75a685")
-    if value < 2500:
+    if value <= HHI_ELEVATED_ABOVE:
         return "Mittlere Konzentration", colors.HexColor("#d8b454")
-    return "Erhoehte Konzentration", colors.HexColor("#c87368")
+    return "Erhöhte Konzentration", colors.HexColor("#c87368")
 
 
 def _fmt_bps(value) -> str:
     if value is None:
         return "-"
-    return f"{int(value or 0) / 100:.2f}%"
+    return f"{format_bps_as_pct(int(value or 0), decimals=2)}"
 
 
 def _fmt_negative_bps(value) -> str:
     if value is None:
         return "-"
-    return f"-{abs(int(value or 0)) / 100:.1f}%"
+    return format_bps_loss_pct(abs(int(value or 0)), decimals=1)
 
 
 def _format_amount(rappen: int, currency: str) -> str:
-    return f"{currency} {int(rappen or 0) / 100:,.0f}".replace(",", "'")
+    if 0 < abs(int(rappen or 0)) < 100:
+        return format_amount_text(rappen, currency)
+    return format_amount_minor(int(rappen or 0), currency or "CHF")
 
 
-def _shorten(value: str, length: int) -> str:
-    value = str(value or "-")
-    return value if len(value) <= length else value[: length - 1] + "..."
+def format_amount_text(rappen, currency: str) -> str:
+    """H-306 AUD-DC-14: Kleinstbetraege (unter einer Einheit) mit 2 Dezimalen,
+    nie «CHF 0» fuer 1 Rappen. Die Aufrufer uebergeben die Mandatswaehrung."""
+    value = int(rappen or 0)
+    return format_amount_minor(value, currency, decimals=2 if 0 < abs(value) < 100 else 0)
+
+
+def dc_bucket_label(bucket) -> str:
+    """H-318b P2-8: Anlageklassen im Depot-Check mit denselben Namen wie Befund
+    und App («Alternative Anlagen», nicht «Alternative»)."""
+    return STRESS_BUCKET_LABELS.get(str(bucket or "")) or asset_class_label(bucket)
+
+
+def _wrap_label(value: str, width: float, font: str, size: float) -> list[str]:
+    """Bis zwei Zeilen an Wortgrenzen; die zweite Zeile wird bei Bedarf
+    verkleinert gemessen, aber nie abgeschnitten (eine Zeile pro Wort)."""
+    text = str(value or "-")
+    if stringWidth(text, font, size) <= width:
+        return [text]
+    words = text.split(" ")
+    first: list[str] = []
+    for index, word in enumerate(words):
+        candidate = " ".join([*first, word])
+        if first and stringWidth(candidate, font, size) > width:
+            return [" ".join(first), " ".join(words[index:])]
+        first.append(word)
+    return [text]
 
 
 def _cell_style():
