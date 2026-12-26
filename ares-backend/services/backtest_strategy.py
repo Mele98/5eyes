@@ -45,8 +45,11 @@ from core.customer_terms import (  # C305-01: Herkunft getrennt vom Abzug
     backtest_period_label,
     partial_years_notice,
     FEE_ORIGIN_AGREED_MANDATE,
+    fund_cost_basis,
+    series_cost_basis,
     FEE_ORIGIN_ASSUMED,
     FEE_ORIGIN_FIRM_POLICY,
+    FEE_VAT_INCLUDED,
     FEE_VAT_NOT_APPLICABLE,
     FEE_VAT_UNKNOWN,
     benchmark_fee_origin,
@@ -57,6 +60,22 @@ from core.customer_terms import (  # C305-01: Herkunft getrennt vom Abzug
     required_notices,
 )
 from core.presentation_rounding import format_bps_as_pct
+from core.fee_agreement import (  # H-316: Gebuehr je Vergleichsseite
+    CONVENTION_YEAR_END,
+    FEE_ORIGIN_NONE,
+    SIDE_BENCHMARK,
+    SIDE_SOLL,
+    SIDE_VAT_PLUS,
+    SideFeeInvalid,
+    benchmark_fee_notice_label,
+    comparison_equivalence,
+    normalize_side_fee,
+    parse_side_fee_json,
+    side_fee,
+    side_fee_from_agreement,
+    side_fee_from_canonical,
+    with_side_fee_notices,
+)
 from core.evidence import SCHEME_V1_STR_DEFAULT, evidence_hash
 from core.reason_codes import DomainError, ReasonCode
 from models.allocation import TargetAllocation
@@ -75,7 +94,9 @@ from services.backtest_data import (  # noqa: F401
     FX_YEAR_END_WINDOW_DAYS,
     SEED_ANNUAL_RETURN_SOURCE,
     BacktestBlocked,
+    BACKTEST_COST_BASIS_NOT_RECORDED_TEXT,
     FEE_BASIS_AGREEMENT,
+    FEE_SOURCE_STRATEGY_BASIS_MISSING,
     FEE_BASIS_GROSS,
     FEE_BASIS_USER_INPUT,
     convert_annual_returns,
@@ -1461,7 +1482,7 @@ def _apply_risk_free_note(result: dict, status: dict | None) -> None:
 
 def _cost_context(
     strategy_fee_bps: int, benchmark_fee_bps: int, fee_basis: str, fee_source: str | None = None,
-    vat: tuple[str, int | None] | None = None,
+    vat: tuple[str, int | None] | None = None, benchmark_side_fee: Mapping[str, Any] | None = None,
 ) -> dict:
     """H-292 BT-02 (D2): Kostenbasis. ``fee_basis`` (Strategie): ``"fee_agreement"``
     (Kosten aus der Gebührenvereinbarung, einzig zulässige Basis für «nach
@@ -1486,7 +1507,10 @@ def _cost_context(
         vat_status, vat_rate = vat if vat is not None else (FEE_VAT_UNKNOWN, None)
     else:
         vat_status, vat_rate = FEE_VAT_NOT_APPLICABLE, None
-    vats = {"strategy": (vat_status, vat_rate), "benchmark": (FEE_VAT_NOT_APPLICABLE, None)}
+    # H-316: Benchmark-MWST aus der Seitengebuehr (zzgl. -> Satz x (1 + MWST)).
+    bench_vat = (FEE_VAT_INCLUDED, int(benchmark_side_fee["vat_rate_bps"])) if (
+        benchmark_side_fee and benchmark_side_fee.get("vat_status") == SIDE_VAT_PLUS) else (FEE_VAT_NOT_APPLICABLE, None)
+    vats = {"strategy": (vat_status, vat_rate), "benchmark": bench_vat}
     source = {FEE_ORIGIN_AGREED_MANDATE: "vereinbarung", FEE_ORIGIN_FIRM_POLICY: "firmenvereinbarung",
               FEE_ORIGIN_ASSUMED: "eingabe"}
     return {
@@ -1505,7 +1529,51 @@ def _cost_context(
         },
         "cost_basis": {side: cost_basis_for_origin(origin[side]) for side in ("strategy", "benchmark")},
         "cost_source": source.get(origin["strategy"]) or source.get(origin["benchmark"]),
+        **_side_fee_context(fees["strategy"], origin["strategy"], vats["strategy"], benchmark_side_fee),
     }
+
+
+def _side_fee_context(strategy_bps: int, strategy_origin: str, strategy_vat: tuple,
+                      benchmark_side_fee: Mapping[str, Any] | None) -> dict:
+    """H-316: Seitengebuehren und Gleichwertigkeit des Vergleichs Strategie
+    gegen Benchmark (Konvention Jahresende, (1 + r) x (1 - c))."""
+    if strategy_origin == FEE_ORIGIN_NONE:
+        soll = side_fee(SIDE_SOLL, origin=FEE_ORIGIN_NONE)
+    else:
+        soll = side_fee_from_agreement(SIDE_SOLL, origin=strategy_origin, annual_bps=strategy_bps,
+                                       vat_status=strategy_vat[0], vat_rate_bps=strategy_vat[1])
+    bench = side_fee_from_canonical(SIDE_BENCHMARK, benchmark_side_fee)
+    return {
+        "benchmark_side_fee": dict(benchmark_side_fee) if benchmark_side_fee else None,
+        "comparison_equivalence": comparison_equivalence(soll, bench, convention=CONVENTION_YEAR_END),
+    }
+
+
+def resolve_benchmark_side_fee(
+    mandate: Mandate, benchmark_fee_bps: int | None, benchmark_side_fee: Mapping[str, Any] | None,
+    warnings: list[str] | None = None,
+) -> dict | None:
+    """H-316 §3.2: Benchmark-Gebuehr des Laufs. Vorrang: Eingabe dieses Laufs
+    (kanonisch), dann der alte Satz ``benchmark_fee_bps`` (Annahme ohne MWST;
+    0 = ausdruecklich vor Kosten), sonst die Angabe am Mandat
+    (``mandates.benchmark_fee_json``); unlesbar -> nicht verwendet, mit Hinweis."""
+    try:
+        if benchmark_side_fee is not None:
+            fee = normalize_side_fee(dict(benchmark_side_fee), side=SIDE_BENCHMARK)
+            return fee if fee["annual_bps"] > 0 or fee.get("product_costs_bps") else None
+        if benchmark_fee_bps is not None:
+            if int(benchmark_fee_bps) <= 0:
+                return None
+            return normalize_side_fee({"annual_bps": int(benchmark_fee_bps), "vat_status": "no_vat",
+                                       "fee_origin": "assumed_user_input"}, side=SIDE_BENCHMARK)
+    except SideFeeInvalid as exc:
+        raise DomainError(exc.reason_code, str(exc), http_status=422, extra={"field": exc.field}) from exc
+    try:
+        return parse_side_fee_json(getattr(mandate, "benchmark_fee_json", None), side=SIDE_BENCHMARK)
+    except SideFeeInvalid:
+        if warnings is not None:
+            warnings.append("Benchmark-Gebühr am Mandat unlesbar – nicht verwendet (Index vor Kosten).")
+        return None
 
 
 def _effective_fee_bps(annual_bps: int, vat_rate_bps: int | None) -> int | float:
@@ -1551,6 +1619,7 @@ def _run_strategy_backtest(
     benchmark_sub_weights_bps: Mapping[str, int] | None = None,
     projection_gate: Any = None,
     production_mode: bool | None = None,
+    benchmark_side_fee: Mapping[str, Any] | None = None,
 ) -> dict:
     """Master-Service: führt den SOLL-Strategie-Backtest für das Mandat aus.
 
@@ -1648,6 +1717,8 @@ def _run_strategy_backtest(
         # H-306 Rest 6: Vereinbarung des Mandats (Lauf der aktuellen Soll-
         # Allokation), sonst die der Firma -- mit ausgewiesener Herkunft.
         agreed, fee_source = resolve_fee_agreement(db, mandate, getattr(ta, "id", None))
+        if agreed is None and fee_source == FEE_SOURCE_STRATEGY_BASIS_MISSING:  # H-318a F-1
+            warnings.append(BACKTEST_COST_BASIS_NOT_RECORDED_TEXT)
         fee_components = agreed or []
         agreed_fee = min(sum(c["bps"] for c in agreed), 10_000) if agreed is not None else None
         strategy_fee_used = agreed_fee or 0
@@ -1655,11 +1726,14 @@ def _run_strategy_backtest(
     else:
         strategy_fee_used = max(0, int(strategy_fee_bps))
         fee_basis = FEE_BASIS_USER_INPUT if strategy_fee_used > 0 else FEE_BASIS_GROSS
-    benchmark_fee_used = max(0, int(benchmark_fee_bps or 0))
+    # H-316: Benchmark-Gebuehr als Seitengebuehr (MWST, Produktkosten offengelegt).
+    bench_side = resolve_benchmark_side_fee(mandate, benchmark_fee_bps, benchmark_side_fee, warnings)
+    benchmark_fee_used = int(bench_side["annual_bps"]) if bench_side else 0
     if fee_basis != FEE_BASIS_AGREEMENT:
         fee_source = None
     fee_vat = mandate_fee_vat(db, mandate) if fee_basis == FEE_BASIS_AGREEMENT else None
-    cost_context = _cost_context(strategy_fee_used, benchmark_fee_used, fee_basis, fee_source, fee_vat)
+    cost_context = _cost_context(strategy_fee_used, benchmark_fee_used, fee_basis, fee_source, fee_vat, bench_side)
+    benchmark_fee_deducted = cost_context["fee_deduction"]["benchmark"]["effective_annual_bps"]
     # Abzug inkl. MWST (vereinbarte Saetze); ``strategy_fee_bps`` bleibt der Satz exkl. MWST.
     strategy_fee_deducted = cost_context["fee_deduction"]["strategy"]["effective_annual_bps"]
     cost_context["fee_components"] = fee_components
@@ -1774,7 +1848,7 @@ def _run_strategy_backtest(
                 "benchmark": (
                     _build_daily_path_views(
                         initial_value, benchmark_norm, anchor, daily_series, risk_free_bps,
-                        fee_bps_per_year=benchmark_fee_used,
+                        fee_bps_per_year=benchmark_fee_deducted,
                     )
                     if benchmark_norm is not None else None
                 ),
@@ -1973,7 +2047,7 @@ def _run_strategy_backtest(
     benchmark_view = None
     benchmark_norm = _normalize_benchmark_weights(benchmark_weights_bps)
     if benchmark_norm is not None:
-        benchmark_view = _build_path_views(initial_value, benchmark_norm, years_data, risk_free_bps, fee_bps_per_year=benchmark_fee_used)
+        benchmark_view = _build_path_views(initial_value, benchmark_norm, years_data, risk_free_bps, fee_bps_per_year=benchmark_fee_deducted)
 
     # Phase 3 Sub-Asset (2026-06-09): Sub-Asset-Benchmark als zusaetzlicher
     # Block, wenn Caller benchmark_sub_weights_bps angibt. Laeuft parallel
@@ -2001,7 +2075,7 @@ def _run_strategy_backtest(
                 warnings.append("Sub-Asset-Benchmark – " + sub_accrual_note)
             benchmark_sub_view = _build_sub_asset_path_views(
                 initial_value, sub_normalized, sub_years_data, risk_free_bps,
-                fee_bps_per_year=benchmark_fee_used,
+                fee_bps_per_year=benchmark_fee_deducted,
             )
             sub_benchmark_meta = {
                 "sub_asset_keys": sub_keys_used,
@@ -2102,6 +2176,7 @@ def run_strategy_backtest(
     benchmark_reference: Mapping[str, Any] | None = None,
     benchmark_note: str | None = None,
     binding_reference: Mapping[str, Any] | None = None,
+    benchmark_side_fee: Mapping[str, Any] | None = None,
 ) -> dict:
     """Oeffentlicher Einstieg; siehe ``_run_strategy_backtest``.
 
@@ -2126,6 +2201,7 @@ def run_strategy_backtest(
         benchmark_sub_weights_bps=benchmark_sub_weights_bps,
         projection_gate=projection_gate,
         production_mode=production_mode,
+        benchmark_side_fee=benchmark_side_fee,
     )
     if projection_gate is not None:
         result["projection_gate"] = projection_gate.to_payload()
@@ -2146,6 +2222,7 @@ def run_strategy_backtest(
     result["return_basis_series"] = return_basis_series_for_result(result)
     # H-306 (CIO-Punkt): Herkunft je Reihe (Proxy, Ursprungswaehrung, Umrechnung).
     result["data_source_series"] = data_source_series_for_result(result)
+    result["series_cost_basis"] = series_cost_basis(result)  # H-318a F-7: Legende/Spaltenkopf App
     # H-292 BT-07 (D5): Pflichthinweise (simuliert, Kosten, Waehrung,
     # Aufloesung, Basis des maximalen Verlusts) -- gleicher Text wie im PDF.
     result["required_notices"] = required_notices_for_result(
@@ -2169,6 +2246,7 @@ def run_strategy_backtest(
         "resolution": resolution,
         "strategy_fee_bps": strategy_fee_bps,
         "benchmark_fee_bps": benchmark_fee_bps,
+        "benchmark_side_fee": dict(benchmark_side_fee) if benchmark_side_fee else None,  # H-316 (v5)
         "benchmark_weights_bps": dict(benchmark_weights_bps) if benchmark_weights_bps else None,
         "benchmark_sub_weights_bps": (
             dict(benchmark_sub_weights_bps) if benchmark_sub_weights_bps else None
@@ -2505,7 +2583,7 @@ def required_notices_for_result(result: Mapping[str, Any], *, currency: str) -> 
     fx = result.get("fx_conversion") or {}
     context = result.get("benchmark_context") or {}
     benchmark_present = bool(context.get("result_key")) if context else bool(result.get("benchmark"))
-    return required_notices(
+    notices = required_notices(
         currency=currency,
         resolution_used=result.get("resolution_used"),
         fee_label=_fee_label(result.get("strategy_fee_bps")),
@@ -2517,10 +2595,21 @@ def required_notices_for_result(result: Mapping[str, Any], *, currency: str) -> 
         fee_components=fee_component_labels(result.get("fee_components")),
         fee_source=result.get("fee_source"),
         benchmark_present=benchmark_present,
-        benchmark_fee_label=_fee_label(result.get("benchmark_fee_bps")),
+        benchmark_fee_label=_benchmark_fee_label(result),
         return_basis_series=return_basis_series_for_result(result),
         data_source_series=data_source_series_for_result(result),
     )
+    return _with_side_fee_notices(notices, result, benchmark_present)
+
+
+def _benchmark_fee_label(result: Mapping[str, Any]) -> str | None:
+    return benchmark_fee_notice_label(_fee_label(result.get("benchmark_fee_bps")), result.get("benchmark_side_fee"))
+
+
+def _with_side_fee_notices(notices, result: Mapping[str, Any], benchmark_present: bool):
+    return with_side_fee_notices(notices, result.get("benchmark_side_fee"),
+                                 result.get("comparison_equivalence"), benchmark_present,
+                                 fund_cost_basis(data_source_series_for_result(result)))
 
 
 def return_basis_series_for_result(result: Mapping[str, Any]) -> list[list] | None:
@@ -2616,7 +2705,7 @@ def fee_component_labels(components: Any) -> list[tuple[str, str]]:
 # v4 (24.12., C305-01): + Herkunft je Seite (``fee_origin``: Vereinbarung des
 # Mandats / der Firma / freie Eingabe / keine) und Abzug (``fee_deduction``) --
 # gleiche Saetze aus anderer Herkunft ergeben einen anderen Fingerabdruck.
-BACKTEST_INPUT_EVIDENCE_KIND = "ares.backtest.input.v4"
+BACKTEST_INPUT_EVIDENCE_KIND = "ares.backtest.input.v5"  # H-316: + Benchmark-Seitengebuehr, Gleichwertigkeit
 # H-306 AUD-BT-01 (22.12.): Renditen/Pfade ohne bp-Rundung bis zur Kennzahl --
 # gleiche Eingaben ergeben andere (genaue) Kennzahlen, daher neue Methodenversion.
 # Sie umfasst auch die feste FX-Quellenprioritaet (AUD-BT-07,
@@ -2744,6 +2833,9 @@ def backtest_input_evidence(
             # C305-01 (v4): Herkunft und Abzug getrennt, je Seite.
             "fee_origin": dict(result.get("fee_origin") or {}) or None,
             "fee_deduction": dict(result.get("fee_deduction") or {}) or None,
+            # H-316 (v5): Benchmark-Seitengebuehr (kanonisch) und Gleichwertigkeit.
+            "benchmark_side_fee": result.get("benchmark_side_fee"),
+            "comparison_equivalent": bool((result.get("comparison_equivalence") or {}).get("equivalent")),
             "soll_weights_bps": dict(result.get("soll_weights_bps") or {}),
             "benchmark_weights_bps": _weights(result.get("benchmark")),
             "benchmark_sub_asset_meta": {

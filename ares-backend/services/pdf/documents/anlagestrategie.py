@@ -642,6 +642,8 @@ def _build_anlagestrategie_flowables_template_order(
         # Erfolgswahrscheinlichkeit offen ausweisen; Zahlen unveraendert.
         flowables.append(Spacer(1, 3 * mm))
         flowables.append(make_forecast_fee_scope_note(getattr(data, "forecast_cost_note", None)))
+        if getattr(data, "forecast_comparison_label", None):  # H-316: Vergleich IST gegen SOLL
+            flowables.append(make_forecast_fee_scope_note(data.forecast_comparison_label))
     flowables.append(PageBreak())
 
     # 16-17 Kennzahlen

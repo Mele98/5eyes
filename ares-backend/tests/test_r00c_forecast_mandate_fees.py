@@ -245,6 +245,7 @@ def test_gross_without_cost_basis_is_bit_identical_to_gross_basis():
     legacy = _run(cost_basis=None, vol_bps=1200, sims=40)
     gross = _run(cost_basis=forecast_cost_basis(None), vol_bps=1200, sims=40)
     gross.pop("cost_basis")
+    gross.pop("comparison_label")  # H-316: Vergleichssatz nur mit Kostenbasis
     assert legacy == gross
 
 

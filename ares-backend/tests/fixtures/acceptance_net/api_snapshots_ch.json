@@ -491,7 +491,7 @@
   "status": 200
  },
  "privacy.subject_request.export": {
-  "sha256": "5189280ec6ca385df6a94ee18a6e3ccbfba032871d49e1307aa0ac57bbb00090",
+  "sha256": "232c9e83556ae53fada39493c7858c943d63e67f12335b10fa136d8845fc8814",
   "shape": {
    "decision": "str",
    "export": {
@@ -923,6 +923,7 @@
        {
         "advisory_language": "str",
         "base_currency": "str",
+        "benchmark_fee_json": "null",
         "client_birth_year": "null",
         "client_id": "str",
         "client_sex": "null",

@@ -31,6 +31,7 @@ from services.pdf.components.depotcheck_soll import (
     make_kpi_grid,
     make_external_holdings_table,
     make_cost_table,
+    make_side_fee_cost_table,
     make_diversification_heatmap,
     make_exposure_bars,
     make_risk_kpis,
@@ -248,6 +249,10 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
         "und unvollständige Daten bleiben als solche erkennbar.",
     )
     flowables.append(make_cost_table(data.cost_disclosure, ctx.base_currency))
+    # H-316 §5.1: Vermoegensverwaltungskosten heute (Anbieter) gegen vorgeschlagen.
+    flowables.append(Spacer(1, 4 * mm))
+    flowables.extend(_section_block("Laufende Vermögensverwaltungskosten heute und vorgeschlagen"))
+    flowables.extend(make_side_fee_cost_table(data.cost_comparison, ctx.base_currency))
     if data.warnings and not with_ist:
         flowables.append(Spacer(1, 5 * mm))
         flowables.extend(_section_block("Annahmen und Datenqualität"))
@@ -673,6 +678,8 @@ def _performance_notices(ctx, performance: dict) -> list[dict]:
         converted_currencies=performance.get("converted_currencies") or (),
         return_basis_series=performance.get("return_basis_series"),
         data_source_series=performance.get("data_source_series"),
+        benchmark_side_fee=performance.get("benchmark_side_fee"),
+        comparison_equivalence=performance.get("comparison_equivalence"),
     )
 
 

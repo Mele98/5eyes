@@ -570,6 +570,37 @@ def make_cost_table(costs: Mapping[str, object], base_currency: str = "CHF") -> 
     return _styled_table(rows, [0.34, 0.13, 0.11, 0.18, 0.24], right_from=2, right_to=3)
 
 
+def make_side_fee_cost_table(comparison: Mapping[str, object] | None, base_currency: str) -> list:
+    """H-316 §5.1: «Laufende Vermögensverwaltungskosten heute und vorgeschlagen»
+    -- dieselben Zahlen und Sätze wie API/App (core.fee_agreement.depot_cost_comparison)."""
+    if not comparison:
+        return [Paragraph(_esc("Kostenvergleich heute gegen vorgeschlagen: in diesem gespeicherten "
+                               "Depot-Check nicht gebunden (für den Vergleich neu speichern)."), _cell_style())]
+    rows = [["Seite", "Satz p.a.", "Betrag p.a.", "Grundlage"]]
+    for key, label in (("ist", "Heutiges Depot"), ("soll", "Ares-Strategie")):
+        side = comparison.get(key) or {}
+        amount = side.get("annual_cost_rappen")
+        basis = side.get("text") or (comparison.get("status_text") if key == "ist" else "nicht ausweisbar")
+        rows.append([
+            label,
+            str(side.get("pct_text") or "nicht erfasst"),
+            _rappen_exact(amount, base_currency) if amount is not None else "nicht erfasst",
+            Paragraph(_esc(str(basis or "-")), _cell_style()),
+        ])
+    if comparison.get("difference_rappen") is not None:
+        rows.append(["Differenz heute − vorgeschlagen", "",
+                     _rappen_exact(comparison["difference_rappen"], base_currency),
+                     Paragraph(_esc("nach Vermögensverwaltungsgebühr beider Seiten"), _cell_style())])
+    note = " ".join(str(x) for x in (comparison.get("label"), comparison.get("ter_note")) if x)
+    return [_styled_table(rows, [0.24, 0.14, 0.18, 0.44], right_from=1, right_to=2),
+            Paragraph(_esc(note), _cell_style())]
+
+
+def _rappen_exact(rappen, currency: str) -> str:
+    """Auf den Rappen (2 Dezimalen): die Differenz geht in der Tabelle exakt auf."""
+    return format_amount_minor(int(rappen), currency, decimals=2)
+
+
 def make_summary_text(text: str) -> Table:
     content = Paragraph(_esc(text or "Keine qualitative Einschätzung dokumentiert."), _summary_style())
     table = Table([[content]], colWidths=[PAGE_SIZE[0] - 24 * mm])

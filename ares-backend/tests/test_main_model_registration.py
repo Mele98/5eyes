@@ -434,7 +434,12 @@ GOLDEN_SORTED_TABLES_SHA256 = "1aa3070fdd59b3dbac68f06a07661fa3ada826b6b654cb86f
 # ``saldo``, Live-Rebalancing ``fixed_reserve_rappen``; kein Pfad geaendert
 # (api/openapi.json per export_openapi.py nachgezogen, TS-Typen per gen-api-types).
 # Integration 3d (+ #1160): nachgemessen (Felder beider Seiten, keine entfernt).
-GOLDEN_OPENAPI_SHA256 = "640a7176b888e59e0245278320653e432f7b7752ca776fe848b3a1b753df53b9"
+# H-316 (VV-Gebuehr je Vergleichsseite): neue Pfade provider-fees/benchmark-fee
+# (GET/PUT), Backtest-Query benchmark_fee_vat_status/_rate_bps/product_costs_bps
+# (0-500 bp), MonteCarloResponse.comparison_label (optional); Feld-Diff
+# api/openapi.json: 685 hinzugefuegte, 0 entfernte Zeilen (export_openapi.py;
+# TS-Typen per gen-api-types). Vorher 640a7176...df53b9.
+GOLDEN_OPENAPI_SHA256 = "155547f0cf499675cb91bcec1e542ab4780c6f60fcc5bd0c65ec0061f4fe8fa6"
 
 _PROBE = """
 import hashlib, json

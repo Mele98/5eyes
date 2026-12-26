@@ -11,11 +11,13 @@ from typing import Mapping
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Table, TableStyle
 
+from core.fee_agreement import benchmark_fee_notice_label, with_side_fee_notices  # H-316
 from core.customer_terms import (
     BACKTEST_METRIC_PCT_DECIMALS as _DEC,
     DRAWDOWN_LABEL_ANNUAL,
-    fee_origin,
-    is_agreed_origin,
+    benchmark_basis_short as _benchmark_basis_short,
+    fund_cost_basis,
+    strategy_basis_short,
     required_notices,
     METRIC_NOT_MEASURABLE,
     METRIC_NOT_MEASURABLE_DEFAULT_REASON,
@@ -85,17 +87,15 @@ def unmeasurable_reasons(metric_sets, overall_reason: str | None = None) -> list
 
 
 def cost_basis_short(fee_bps, fee_basis, fee_source=None) -> str:
-    """H-306 AUD-BT-10: Kostenbasis im Spaltenkopf der Kennzahlen.
+    """H-306 AUD-BT-10 / C305-01: Kostenbasis im Spaltenkopf (eine Quelle:
+    ``core.customer_terms.strategy_basis_short``; ohne ``fee_basis`` nie
+    «gemäss Vereinbarung»)."""
+    return strategy_basis_short(fee_bps, fee_basis, fee_source)
 
-    C305-01: nach der Herkunft, nicht nach dem Satz -- «gemäss Vereinbarung»
-    nur mit Vereinbarung (auch beim vereinbarten Nullsatz); eine freie Eingabe
-    heisst «nach angenommener Gebühr». Die Vergleichsseite ruft ohne
-    ``fee_basis`` auf und ist damit nie «gemäss Vereinbarung»."""
-    if is_agreed_origin(fee_origin(fee_basis, fee_source)):
-        return "nach Gebühren gemäss Vereinbarung"
-    if int(fee_bps or 0) <= 0:
-        return "vor Gebühren"
-    return "nach angenommener Gebühr"
+
+def benchmark_basis_short(fee_bps, data_source_series=None) -> str:
+    """H-318a F-2/F-7 (``core.customer_terms.benchmark_basis_short``)."""
+    return _benchmark_basis_short(fee_bps, data_source_series)
 
 
 def fee_component_labels(components) -> list[tuple[str, str]]:
@@ -109,12 +109,12 @@ def fee_component_labels(components) -> list[tuple[str, str]]:
 def backtest_notices(*, currency, resolution_used, strategy_fee_bps, fee_basis, benchmark_fee_bps,
                      benchmark_present, fee_components, return_currency, converted_currencies,
                      return_basis_series, data_source_series=None, fee_source=None,
-                     fee_deduction=None) -> list[dict]:
+                     fee_deduction=None, benchmark_side_fee=None, comparison_equivalence=None) -> list[dict]:
     """Pflichthinweise der Backtest-Darstellung (Backtest-PDF und Depotcheck),
     Texte aus core/customer_terms.py (H-292 BT-07, H-306)."""
     fee = max(0, int(strategy_fee_bps or 0))
     bm_fee = max(0, int(benchmark_fee_bps or 0))
-    return required_notices(
+    notices = required_notices(
         currency=currency,
         resolution_used=resolution_used,
         fee_label=format_bps_as_pct(fee, decimals=2) if fee > 0 else None,
@@ -124,11 +124,15 @@ def backtest_notices(*, currency, resolution_used, strategy_fee_bps, fee_basis, 
         fee_components=fee_component_labels(fee_components),
         fee_source=fee_source,
         benchmark_present=bool(benchmark_present),
-        benchmark_fee_label=format_bps_as_pct(bm_fee, decimals=2) if bm_fee > 0 else None,
+        benchmark_fee_label=benchmark_fee_notice_label(
+            format_bps_as_pct(bm_fee, decimals=2) if bm_fee > 0 else None, benchmark_side_fee),
         return_basis_series=return_basis_series,
         data_source_series=data_source_series,
         **strategy_vat(fee, fee_deduction),
     )
+    # H-316: Gleichwertigkeit und Produktkosten wie API/App (core.fee_agreement).
+    return with_side_fee_notices(notices, benchmark_side_fee, comparison_equivalence, bool(benchmark_present),
+                                 fund_cost_basis(data_source_series))
 
 
 def strategy_vat(fee_bps, fee_deduction) -> dict:

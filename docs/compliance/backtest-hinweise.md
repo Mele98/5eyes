@@ -83,6 +83,19 @@ Status: **Owner-/Rechtsfreigabe ausstehend.** Quelle: `core/customer_terms.py` (
 
 Die Szenariozahlen selbst bleiben unverändert (keine Umrechnung im Darstellungs-PR). Ob die Katalogwerte in die Referenzwährung umgerechnet werden sollen, ist eine Rechenkern-Frage (an den Rechenkern-PR gemeldet).
 
+## Gebühr je Vergleichsseite (H-316, Owner-Konzept H-315)
+
+Status: **Owner-/Rechtsfreigabe ausstehend.** Quelle: `core/fee_agreement.py` (H-316-Block). Gilt in API (`benchmark_side_fee`, `comparison_equivalence` im Backtest-Ergebnis; `cost_comparison` im Depot-Check; `comparison_label` der Prognose), App, Beratungsbericht und PDFs. Der Satz zur Gleichwertigkeit wird an den Pflichthinweis «Kosten» angehängt.
+
+| Wann | Text |
+|---|---|
+| beide Seiten mit Gebühr | Beide Seiten nach Vermögensverwaltungsgebühr: ‹Seite› ‹Satz›, ‹Seite› ‹Satz›. ‹Abzugskonvention› |
+| eine Seite ohne Gebühr | Vergleich nicht gleichwertig: ‹Seite› vor Gebühren. Die Differenz ist kein Ergebnis nach Gebühren beider Seiten. |
+| Benchmark mit Produktkosten | Produktkosten (TER) des Benchmarks ‹x› % p.a. offengelegt, nicht abgezogen (beide Reihen sind Indexreihen vor Produktkosten). |
+| Prognose ohne Gebühr des heutigen Anbieters | IST mit derselben Mandatsgebühr wie SOLL gerechnet; die Vermögensverwaltungsgebühr des heutigen Anbieters ist nicht erfasst. … |
+
+Ohne Gleichwertigkeit erscheint in keinem Kanal «netto», «Mehrwert», «Outperformance» (Wächter `tests/test_h316_comparison_wording.py`). MWST: Abzug = Satz × (1 + MWST). Produktkosten (TER) werden nie zusätzlich abgezogen.
+
 ## Abhängigkeiten
 
 - Währung (D1, BT-01) und Kostenbasis aus der Gebührenvereinbarung (D2, BT-02) liefert die Engine (`return_currency`, `fx_conversion.converted_currencies`, `fee_basis`). Solange diese Felder fehlen, zeigen PDF, JSON und App den ehrlichen Fallback («ohne Umrechnung», «vor Gebühren»). Es wird kein «netto» behauptet.

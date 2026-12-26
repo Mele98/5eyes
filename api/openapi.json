@@ -3826,6 +3826,123 @@
         "title": "BausteinUpdate",
         "type": "object"
       },
+      "BenchmarkFeeInput": {
+        "additionalProperties": false,
+        "properties": {
+          "annual_bps": {
+            "maximum": 500.0,
+            "minimum": 0.0,
+            "title": "Annual Bps",
+            "type": "integer"
+          },
+          "as_of": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "product_costs_bps": {
+            "anyOf": [
+              {
+                "maximum": 500.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Produktkosten (TER) -- offengelegt, nicht abgezogen",
+            "title": "Product Costs Bps"
+          },
+          "vat_rate_bps": {
+            "anyOf": [
+              {
+                "maximum": 3000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vat Rate Bps"
+          },
+          "vat_status": {
+            "default": "no_vat",
+            "enum": [
+              "plus_vat",
+              "incl_vat",
+              "no_vat"
+            ],
+            "title": "Vat Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "annual_bps"
+        ],
+        "title": "BenchmarkFeeInput",
+        "type": "object"
+      },
+      "BenchmarkFeeResponse": {
+        "properties": {
+          "fee": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee"
+          },
+          "invalid": {
+            "default": false,
+            "title": "Invalid",
+            "type": "boolean"
+          },
+          "mandate_id": {
+            "title": "Mandate Id",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mandate_id",
+          "text"
+        ],
+        "title": "BenchmarkFeeResponse",
+        "type": "object"
+      },
+      "BenchmarkFeeUpdate": {
+        "additionalProperties": false,
+        "description": "``fee`` = null: Benchmark als Index vor Kosten.",
+        "properties": {
+          "fee": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BenchmarkFeeInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "BenchmarkFeeUpdate",
+        "type": "object"
+      },
       "Body_import_products_csv_products_import_csv_post": {
         "properties": {
           "file": {
@@ -16232,6 +16349,17 @@
       },
       "MonteCarloResponse": {
         "properties": {
+          "comparison_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comparison Label"
+          },
           "current_annualized_return_p50_bps": {
             "title": "Current Annualized Return P50 Bps",
             "type": "integer"
@@ -23851,6 +23979,161 @@
         "title": "ProductUpdate",
         "type": "object"
       },
+      "ProviderFeeDepot": {
+        "properties": {
+          "age_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age Note"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "depot_bank": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Depot Bank"
+          },
+          "fee": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee"
+          },
+          "fee_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Text"
+          },
+          "invalid": {
+            "default": false,
+            "title": "Invalid",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value_rappen": {
+            "title": "Value Rappen",
+            "type": "integer"
+          },
+          "wp_id": {
+            "title": "Wp Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "wp_id",
+          "label",
+          "value_rappen",
+          "currency"
+        ],
+        "title": "ProviderFeeDepot",
+        "type": "object"
+      },
+      "ProviderFeeUpdate": {
+        "additionalProperties": false,
+        "description": "``fee`` = null entfernt die Angabe (dann «nicht erfasst»).",
+        "properties": {
+          "fee": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SideFeeInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "ProviderFeeUpdate",
+        "type": "object"
+      },
+      "ProviderFeesResponse": {
+        "properties": {
+          "depot_count": {
+            "title": "Depot Count",
+            "type": "integer"
+          },
+          "depots": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderFeeDepot"
+            },
+            "title": "Depots",
+            "type": "array"
+          },
+          "mandate_id": {
+            "title": "Mandate Id",
+            "type": "string"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "recorded_count": {
+            "title": "Recorded Count",
+            "type": "integer"
+          },
+          "same_currency": {
+            "title": "Same Currency",
+            "type": "boolean"
+          },
+          "status": {
+            "enum": [
+              "recorded",
+              "partial",
+              "not_recorded",
+              "invalid"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "status_text": {
+            "title": "Status Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mandate_id",
+          "status",
+          "status_text",
+          "depot_count",
+          "recorded_count",
+          "missing",
+          "same_currency",
+          "depots"
+        ],
+        "title": "ProviderFeesResponse",
+        "type": "object"
+      },
       "PublicationFreshnessCause": {
         "description": "KN-B / E2E2-05: eine Ursache der Veraltung.",
         "properties": {
@@ -27343,6 +27626,68 @@
           "privacy_role"
         ],
         "title": "RoleGrant",
+        "type": "object"
+      },
+      "SideFeeInput": {
+        "additionalProperties": false,
+        "properties": {
+          "annual_bps": {
+            "description": "Satz p.a. in Basispunkten (0 bis 500 = 0 % bis 5 %)",
+            "maximum": 500.0,
+            "minimum": 0.0,
+            "title": "Annual Bps",
+            "type": "integer"
+          },
+          "as_of": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "fee_origin": {
+            "default": "assumed_user_input",
+            "enum": [
+              "client_statement",
+              "assumed_user_input"
+            ],
+            "title": "Fee Origin",
+            "type": "string"
+          },
+          "vat_rate_bps": {
+            "anyOf": [
+              {
+                "maximum": 3000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "MWST-Satz in Basispunkten (810 = 8.1 %)",
+            "title": "Vat Rate Bps"
+          },
+          "vat_status": {
+            "enum": [
+              "plus_vat",
+              "incl_vat",
+              "no_vat"
+            ],
+            "title": "Vat Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "annual_bps",
+          "vat_status"
+        ],
+        "title": "SideFeeInput",
         "type": "object"
       },
       "StrategyOptionCoverage": {
@@ -44252,6 +44597,8 @@
             "schema": {
               "anyOf": [
                 {
+                  "maximum": 500,
+                  "minimum": 0,
                   "type": "integer"
                 },
                 {
@@ -44268,6 +44615,8 @@
             "schema": {
               "anyOf": [
                 {
+                  "maximum": 500,
+                  "minimum": 0,
                   "type": "integer"
                 },
                 {
@@ -44275,6 +44624,63 @@
                 }
               ],
               "title": "Benchmark Fee Bps"
+            }
+          },
+          {
+            "in": "query",
+            "name": "benchmark_fee_vat_status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "plus_vat",
+                    "incl_vat",
+                    "no_vat"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Benchmark Fee Vat Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "benchmark_fee_vat_rate_bps",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 3000,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Benchmark Fee Vat Rate Bps"
+            }
+          },
+          {
+            "in": "query",
+            "name": "benchmark_product_costs_bps",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 500,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Benchmark Product Costs Bps"
             }
           },
           {
@@ -44366,6 +44772,109 @@
           }
         ],
         "summary": "Get Backtest Stress Replays",
+        "tags": [
+          "Allokation"
+        ]
+      }
+    },
+    "/mandates/{mandate_id}/benchmark-fee": {
+      "get": {
+        "description": "H-316: angenommene Gebuehr eines investierbaren Benchmarks (sonst Index vor Kosten).",
+        "operationId": "get_benchmark_fee_mandates__mandate_id__benchmark_fee_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "mandate_id",
+            "required": true,
+            "schema": {
+              "title": "Mandate Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BenchmarkFeeResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Benchmark Fee",
+        "tags": [
+          "Allokation"
+        ]
+      },
+      "put": {
+        "operationId": "put_benchmark_fee_mandates__mandate_id__benchmark_fee_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "mandate_id",
+            "required": true,
+            "schema": {
+              "title": "Mandate Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BenchmarkFeeUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BenchmarkFeeResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Benchmark Fee",
         "tags": [
           "Allokation"
         ]
@@ -47361,6 +47870,121 @@
         ]
       }
     },
+    "/mandates/{mandate_id}/provider-fees": {
+      "get": {
+        "description": "H-316: Vermoegensverwaltungsgebuehr des heutigen Anbieters je Depot im\nBeratungsvermoegen, mit Status der Erfassung (erfasst fuer k von n Depots).",
+        "operationId": "list_provider_fees_mandates__mandate_id__provider_fees_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "mandate_id",
+            "required": true,
+            "schema": {
+              "title": "Mandate Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderFeesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Provider Fees",
+        "tags": [
+          "Allokation"
+        ]
+      }
+    },
+    "/mandates/{mandate_id}/provider-fees/{wp_id}": {
+      "put": {
+        "description": "H-316: setzt oder entfernt (``fee`` = null) die Gebuehr eines Depots.\nWie jede Bestandsaenderung meldet das die gespeicherte Prognose als\nveraltet (Input-Hash); nichts wird still neu gerechnet.",
+        "operationId": "put_provider_fee_mandates__mandate_id__provider_fees__wp_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "mandate_id",
+            "required": true,
+            "schema": {
+              "title": "Mandate Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "wp_id",
+            "required": true,
+            "schema": {
+              "title": "Wp Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderFeeUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderFeesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Provider Fee",
+        "tags": [
+          "Allokation"
+        ]
+      }
+    },
     "/mandates/{mandate_id}/recommendations": {
       "get": {
         "operationId": "list_recommendations_mandates__mandate_id__recommendations_get",
@@ -48869,6 +49493,8 @@
             "schema": {
               "anyOf": [
                 {
+                  "maximum": 500,
+                  "minimum": 0,
                   "type": "integer"
                 },
                 {
@@ -48885,6 +49511,8 @@
             "schema": {
               "anyOf": [
                 {
+                  "maximum": 500,
+                  "minimum": 0,
                   "type": "integer"
                 },
                 {
@@ -48892,6 +49520,63 @@
                 }
               ],
               "title": "Benchmark Fee Bps"
+            }
+          },
+          {
+            "in": "query",
+            "name": "benchmark_fee_vat_status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "plus_vat",
+                    "incl_vat",
+                    "no_vat"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Benchmark Fee Vat Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "benchmark_fee_vat_rate_bps",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 3000,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Benchmark Fee Vat Rate Bps"
+            }
+          },
+          {
+            "in": "query",
+            "name": "benchmark_product_costs_bps",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 500,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Benchmark Product Costs Bps"
             }
           },
           {

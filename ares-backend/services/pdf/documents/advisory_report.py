@@ -1647,6 +1647,9 @@ def _build_goals_flowables(gbi: dict, styles: dict, *, currency: str = "CHF") ->
             _escape(str(mc.get("cost_disclosure") or "").strip() or FORECAST_FEE_SCOPE_NOTE),
             _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
         ))
+        if str(mc.get("comparison_label") or "").strip():  # H-316: Vergleich IST gegen SOLL
+            out.append(Paragraph(_escape(str(mc["comparison_label"]).strip()),
+                                 _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED)))
     else:
         out.append(Paragraph(
             "<i>Keine Ziele erfasst.</i>",
@@ -3165,7 +3168,14 @@ def _build_ab_backtest_flowables(ab: dict, styles: dict) -> list[Any]:
         _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
     ))
     out.append(Spacer(1, 5 * mm))
-    out.append(_ab_metrics_table(policy_a, policy_b, styles))
+    out.append(_ab_metrics_table(policy_a, policy_b, styles, bool(ab.get("fee_equivalent"))))
+    # H-316: Gebuehr je Modell und Gleichwertigkeit (eine Quelle core.fee_agreement).
+    fee_lines = [f"{side}: {p.get('fee_text')}" for side, p in (("A", policy_a), ("B", policy_b)) if p.get("fee_text")]
+    if fee_lines or ab.get("fee_equivalence_label"):
+        out.append(Spacer(1, 2 * mm))
+        out.append(Paragraph(_escape(" · ".join(fee_lines) + (". " if fee_lines else "")
+                                     + str(ab.get("fee_equivalence_label") or "")),
+                             _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED)))
     out.append(Spacer(1, 6 * mm))
     out.append(_ab_bucket_diff_table(ab.get("buckets_diff") or [], styles))
     stress = list(ab.get("stress_diff") or [])
@@ -3198,7 +3208,7 @@ def _build_ab_backtest_flowables(ab: dict, styles: dict) -> list[Any]:
     return out
 
 
-def _ab_metrics_table(policy_a: dict, policy_b: dict, styles: dict) -> Table:
+def _ab_metrics_table(policy_a: dict, policy_b: dict, styles: dict, net_equivalent: bool = False) -> Table:
     rows = [[
         _th("Kennzahl", styles),
         _th(f"A: {_ab_policy_label(policy_a)}", styles),
@@ -3207,11 +3217,13 @@ def _ab_metrics_table(policy_a: dict, policy_b: dict, styles: dict) -> Table:
     ]]
     metric_rows = [
         (
-            "Erwartete Rendite",
+            "Erwartete Rendite vor Gebühren",
             "expected_return_bps",
             format_bps_as_pct,
             format_bps_signed_pct,
         ),
+        # H-316 §5.4: gleich prominent nach der eigenen Gebuehr; Delta nur gleichwertig.
+        ("Erwartete Rendite nach Gebühren", "expected_return_net_bps", format_bps_as_pct, format_bps_signed_pct),
         (
             "Erwartete Volatilität",
             "expected_volatility_bps",
@@ -3229,6 +3241,15 @@ def _ab_metrics_table(policy_a: dict, policy_b: dict, styles: dict) -> Table:
     ]
     for label, key, fmt, delta_fmt in metric_rows:
         raw_a, raw_b = policy_a.get(key), policy_b.get(key)
+        if key == "expected_return_net_bps":
+            if key not in policy_a and key not in policy_b:
+                continue  # Altantwort ohne Netto-Felder (vor H-316): keine Zeile, wie in der App
+            texts = ["vor Gebühren (keine Vereinbarung)" if raw is None else fmt(int(raw)) for raw in (raw_a, raw_b)]
+            delta = (delta_fmt(int(raw_b) - int(raw_a)) if net_equivalent and None not in (raw_a, raw_b)
+                     else "nicht gleichwertig")
+            rows.append([Paragraph(_escape(label), styles["caption"])] + [
+                Paragraph(_escape(text), styles["caption_tabular"]) for text in (*texts, delta)])
+            continue
         if key == "expected_ter_bps" and (raw_a is None or raw_b is None):
             # R-00c: ohne Produktbindung keine TER -- Zeile mit Grund, nie 0.
             reason = str(policy_a.get("ter_reason") or policy_b.get("ter_reason") or TER_NOT_BOUND_REASON)

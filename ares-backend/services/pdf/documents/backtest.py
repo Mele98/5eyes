@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import replace
 
 from reportlab.lib.units import mm
@@ -16,16 +17,22 @@ from reportlab.platypus import Flowable, KeepTogether, PageBreak, Paragraph, Spa
 from core.customer_terms import (
     FEE_BASIS_AGREEMENT,
     METHOD_REBALANCING_TEXT,
+    FUND_BASIS_FUNDS,
     NOTICE_BENCHMARK_ASSUMED,
+    NOTICE_BENCHMARK_FUNDS,
+    NOTICE_BENCHMARK_GROSS,
     NOTICE_FEE_DEDUCTION_CONVENTION,
     backtest_period_label,
     drawdown_label,
     fee_vat_clause,
+    fund_cost_basis,
+    product_cost_sentence,
     short_reference,
 )
 from services.pdf.base import BacktestData, PDFContext
 from services.pdf.components.backtest_metrics import (
     backtest_notices,
+    benchmark_basis_short,
     cost_basis_short,
     fee_component_labels,
     format_index_value,
@@ -176,6 +183,9 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
                 data.benchmark_wealth_path_rappen if data.benchmark_wealth_path_rappen else None,
                 height_mm=height_mm, currency=ctx.base_currency, value_basis=data.value_basis,
                 resolution=data.resolution_used,
+                # H-318a F-7: Legende nennt die Kostenbasis je Reihe (wie die Kennzahlen).
+                primary_label=f"SOLL-Strategie ({cost_basis_short(data.strategy_fee_bps, data.fee_basis, data.fee_source)})",
+                benchmark_label=f"Benchmark ({benchmark_basis_short(data.benchmark_fee_bps, data.data_source_series)})",
             )
         flowables.append(_TitledFitChart(
             _section_title(_wealth_title(ctx, data)), wealth_chart,
@@ -193,6 +203,8 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
             data.soll_drawdown_path_bps,
             data.benchmark_drawdown_path_bps if data.benchmark_drawdown_path_bps else None,
             height_mm=42.0, resolution=data.resolution_used,
+            primary_label=f"SOLL-Strategie ({cost_basis_short(data.strategy_fee_bps, data.fee_basis, data.fee_source)})",
+            benchmark_label=f"Benchmark ({benchmark_basis_short(data.benchmark_fee_bps, data.data_source_series)})",
         ))
     else:
         flowables.append(_fallback_text("Kein Drawdown-Pfad verfügbar."))
@@ -211,8 +223,9 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
             unmeasurable_reason=data.metrics_reason,
             value_basis=data.value_basis,
             primary_label=f"SOLL-Strategie ({cost_basis_short(data.strategy_fee_bps, data.fee_basis, data.fee_source)})",
-            benchmark_label=f"Benchmark ({cost_basis_short(data.benchmark_fee_bps, None)})",
+            benchmark_label=f"Benchmark ({benchmark_basis_short(data.benchmark_fee_bps, data.data_source_series)})",
         ))
+        flowables.extend(_comparison_basis_line(data, styles))
     else:
         metrics_block.append(_fallback_text("Keine Kennzahlen verfügbar."))
     flowables.append(KeepTogether(metrics_block))
@@ -521,6 +534,8 @@ def _notices(ctx, data: BacktestData) -> list[dict]:
         converted_currencies=data.converted_currencies,
         return_basis_series=data.return_basis_series,
         data_source_series=data.data_source_series,
+        benchmark_side_fee=data.benchmark_side_fee,
+        comparison_equivalence=data.comparison_equivalence,
     )
 
 
@@ -587,7 +602,7 @@ def _make_fee_comparison_block(data, styles, currency: str) -> list:
     if has_strat_fee and getattr(data, "soll_gross_wealth_path_rappen", None):
         rows.append(_fee_row(
             label="Strategie (SOLL)",
-            fee_bps=int(getattr(data, "strategy_fee_bps", 0) or 0),
+            fee_bps=_deducted_label(data, "strategy"),
             gross_path=getattr(data, "soll_gross_wealth_path_rappen", []),
             net_path=getattr(data, "soll_wealth_path_rappen", []),
             currency=currency,
@@ -596,7 +611,7 @@ def _make_fee_comparison_block(data, styles, currency: str) -> list:
     if has_bm_fee and getattr(data, "benchmark_gross_wealth_path_rappen", None):
         rows.append(_fee_row(
             label="Benchmark",
-            fee_bps=int(getattr(data, "benchmark_fee_bps", 0) or 0),
+            fee_bps=_deducted_label(data, "benchmark"),
             gross_path=getattr(data, "benchmark_gross_wealth_path_rappen", []),
             net_path=getattr(data, "benchmark_wealth_path_rappen", []),
             currency=currency,
@@ -620,11 +635,46 @@ def _make_fee_comparison_block(data, styles, currency: str) -> list:
     note = Paragraph(
         f'<font name="{FONT_DEFAULT}" size="8" color="#64748b"><i>'
         f'{_esc(NOTICE_FEE_DEDUCTION_CONVENTION)} '
-        f'Der Indexvergleich brutto ist nicht direkt investierbar. '
+        f'{_investability_text(data)}'
         f'{_esc(_fee_deduction_text(data))}</i></font>',
         styles["small_muted"],
     )
     return [paragraph, Spacer(1, 2 * mm), note]
+
+
+def _comparison_basis_line(data, styles) -> list:
+    """H-318a (Abnahmefall Koordinator): direkt unter den Kennzahlen, ob der
+    Vergleich gleichwertig ist -- bei SOLL netto gegen Benchmark brutto nie
+    eine Darstellung, die wie Minderleistung der Strategie wirkt."""
+    equivalence = getattr(data, "comparison_equivalence", None) or {}
+    label = equivalence.get("label") if isinstance(equivalence, Mapping) else None
+    if data.fee_basis != FEE_BASIS_AGREEMENT:  # D2: PDF zeigt dann beide Seiten brutto
+        return []
+    if not (label and (data.benchmark_metrics or data.benchmark_wealth_path_rappen)):
+        return []
+    color = "#334155" if equivalence.get("equivalent") else "#7f1d1d"
+    return [Spacer(1, 1.5 * mm), Paragraph(
+        f'<font name="{FONT_BOLD}" size="8.5" color="{color}">{_esc(str(label))}</font>', styles["body"])]
+
+
+def _investability_text(data) -> str:
+    """H-318a F-2: Indexfonds-Reihen sind investierbar (nach Fondskosten); nur
+    reine Indexreihen heissen «brutto, nicht direkt investierbar»."""
+    if fund_cost_basis(getattr(data, "data_source_series", None)) == FUND_BASIS_FUNDS:
+        return ""
+    return "Der Indexvergleich brutto ist nicht direkt investierbar. "
+
+
+def _deducted_label(data, side: str) -> str:
+    """H-316 N1: Spalte «Kosten p.a.» nennt den abgezogenen Satz (inkl. MWST),
+    denselben wie die Netto-Reihe: «1.20 % zzgl. MWST 8.1 % = 1.30 %»."""
+    deduction = ((getattr(data, "fee_deduction", None) or {}).get(side)) or {}
+    annual = int(deduction.get("annual_bps", getattr(data, f"{side}_fee_bps", 0)) or 0)
+    label = format_bps_as_pct(annual, decimals=2)
+    effective, rate = deduction.get("effective_annual_bps"), deduction.get("vat_rate_bps")
+    if rate and effective is not None:
+        label += f" zzgl. MWST {int(rate) / 100:g} % = {format_bps_as_pct(effective, decimals=2)}"
+    return label
 
 
 def _fee_deduction_text(data: BacktestData) -> str:
@@ -636,18 +686,19 @@ def _fee_deduction_text(data: BacktestData) -> str:
         # [INT] 3d: Wortstellung wie Prognose («… p.a. ohne MWST»).
         parts += " p.a." + fee_vat_clause(vat.get("vat_status"), vat.get("vat_rate_bps"))
         text = (f"Die Reihe netto zieht die Gebühren gemäss Vereinbarung ab ({parts}); "
-                "Produktkosten (TER) der Anlageinstrumente sind nicht abgezogen.")
+                + product_cost_sentence(fund_cost_basis(getattr(data, "data_source_series", None))))
     else:
         text = "Die Reihe netto zieht die angegebenen Kosten p.a. ab."
     bm_fee = int(data.benchmark_fee_bps or 0)
     if data.benchmark_wealth_path_rappen or data.benchmark_metrics:
         # C305-01: derselbe Wortlaut wie API/App (core.customer_terms).
+        funds = fund_cost_basis(getattr(data, "data_source_series", None)) == FUND_BASIS_FUNDS  # H-318a F-2
         text += (" " + NOTICE_BENCHMARK_ASSUMED.format(fee=format_bps_as_pct(bm_fee, decimals=2))
-                 if bm_fee > 0 else " Benchmark vor Gebühren (brutto).")
+                 if bm_fee > 0 else " " + (NOTICE_BENCHMARK_FUNDS if funds else NOTICE_BENCHMARK_GROSS))
     return text
 
 
-def _fee_row(*, label: str, fee_bps: int, gross_path, net_path, currency: str,
+def _fee_row(*, label: str, fee_bps, gross_path, net_path, currency: str,
              value_basis: str = "amount") -> str:
     gross_end = _path_end_rappen(gross_path)
     net_end = _path_end_rappen(net_path)
@@ -662,7 +713,7 @@ def _fee_row(*, label: str, fee_bps: int, gross_path, net_path, currency: str,
                   _format_chf(drag_rappen, currency))
     return (
         f"{_esc(label)} &nbsp;&middot;&nbsp; "
-        f"{format_bps_as_pct(fee_bps, decimals=2)} &nbsp;&middot;&nbsp; "
+        f"{_esc(fee_bps if isinstance(fee_bps, str) else format_bps_as_pct(fee_bps, decimals=2))} &nbsp;&middot;&nbsp; "
         f"{values[0]} &nbsp;&middot;&nbsp; "
         f"{values[1]} &nbsp;&middot;&nbsp; "
         f"{values[2]} ({format_pct_value(drag_pct, decimals=1)})"

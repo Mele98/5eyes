@@ -5,7 +5,7 @@ Sprint 11 Phase 5: Logging + Fallback-Sektionen + Portfolio-PDF
 """
 from __future__ import annotations
 from core.goal_metric_contract import canonical_goal_rows, goal_status_fields
-from core.fee_agreement import forecast_cost_fields  # R-00c (H-307 Q2)
+from core.fee_agreement import benchmark_side_fee_query as _benchmark_side_fee_query, forecast_cost_fields, with_fee_parity  # R-00c / H-316
 
 import base64
 import dataclasses
@@ -14,6 +14,7 @@ import json
 import logging
 import re
 from datetime import date, datetime, timezone
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy import or_
@@ -1047,6 +1048,7 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
     # ---- Produkte (Recommendation) ----
     products: list = []
     recommendation_status: str | None = None
+    last_run = None  # H-316 F7: Vereinbarung des Laufs fuer die Paritaet
     try:
         from models.review import Product, RecommendationPosition
         from services.esg_data_provenance import product_esg_data_status
@@ -1280,12 +1282,15 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
     projection_end_year_label = None
     target_depletion_note = current_depletion_note = None
     risk_free_bps = risk_free_source = risk_free_missing_reason = None  # K-25a
-    forecast_cost_note = forecast_cost_status = None  # R-00c (H-307 Q2): Kostenbasis der Simulation
+    forecast_cost_note = forecast_cost_status = forecast_comparison_label = None  # R-00c / H-316
     tail_state = _tail_distribution_state(snapshot_cma, engine_payload, tail_distribution_state)  # H-311 WM-01
     if engine_payload is not None:
         mc = engine_payload.get("monte_carlo") or {}
         forecast_cost_note = forecast_cost_fields(mc.get("cost_basis")).get("cost_disclosure") or None
         forecast_cost_status = forecast_cost_fields(mc.get("cost_basis")).get("cost_basis_status") or None  # H-310c
+        forecast_comparison_label = with_fee_parity(  # H-316 (F7: Paritaet zur Vereinbarung des Laufs)
+            forecast_cost_fields(mc.get("cost_basis")), mc.get("cost_basis"),
+            getattr(last_run, "fee_assumptions_json", None)).get("comparison_label") or None
         if mc.get("risk_free_bps") is not None and not isinstance(mc.get("risk_free_bps"), bool):
             risk_free_bps = int(mc["risk_free_bps"])
             risk_free_source = mc.get("risk_free_source")
@@ -1444,6 +1449,7 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
         risk_free_source=risk_free_source,
         risk_free_missing_reason=risk_free_missing_reason,
         forecast_cost_note=forecast_cost_note, forecast_cost_status=forecast_cost_status,
+        forecast_comparison_label=forecast_comparison_label,
         band_house_deviations=list(band_disclosure["deviations"]),
         band_house_profile=band_disclosure["profile"],
         band_deviation_reason=band_disclosure["reason"],
@@ -3086,6 +3092,7 @@ def _build_depotcheck_data(
         analysis_fx_rates_x1e8,
         analysis_ist_stress,
         assert_analysis_matches_current_allocation,
+        bound_cost_comparison,
         bound_inputs_note,
         capture_depot_check_inputs,
     )
@@ -3220,6 +3227,7 @@ def _build_depotcheck_data(
         ),
         recommendation_zero_titles=list(dc.get("empfehlung_ohne_bestand") or []),
         cost_disclosure=costs,
+        cost_comparison=bound_cost_comparison(inputs),  # H-316
         performance=performance,
         qualitative_assessment=_build_depotcheck_qualitative_assessment(
             strategy=strategy,
@@ -3410,6 +3418,8 @@ def _build_depotcheck_performance(
         "fee_source": data.fee_source,
         "fee_origin": dict(data.fee_origin or {}) or None,  # C305-01
         "fee_deduction": dict(data.fee_deduction or {}) or None,  # C305-01 (MWST)
+        "benchmark_side_fee": data.benchmark_side_fee,  # H-316
+        "comparison_equivalence": data.comparison_equivalence,  # H-316
         "resolution_used": data.resolution_used,
         "return_currency": data.return_currency,
         "converted_currencies": list(data.converted_currencies or ()),
@@ -3653,6 +3663,7 @@ def _build_backtest_data(
     benchmark_sub_assets: str | None = None,
     benchmark_default: bool = False,
     benchmark_reference: dict | None = None,
+    benchmark_side_fee: dict | None = None,
 ) -> BacktestData:
     """Wendet run_strategy_backtest an und mappt das Resultat auf BacktestData.
 
@@ -3694,6 +3705,7 @@ def _build_backtest_data(
         benchmark_reference=benchmark_reference,
         benchmark_note=benchmark_note,
         binding_reference=binding_reference,
+        benchmark_side_fee=benchmark_side_fee,
     )
     # H-292 BT-04: derselbe Benchmark-Kontext wie JSON/App bestimmt, welcher
     # Benchmark-Pfad ins PDF geht (Sub-Asset-Mix hat Vorrang, wie in der App).
@@ -3751,6 +3763,8 @@ def _build_backtest_data(
         fee_source=result.get("fee_source"),
         fee_origin=dict(result.get("fee_origin") or {}) or None,  # C305-01
         fee_deduction=dict(result.get("fee_deduction") or {}) or None,  # C305-01 (MWST)
+        benchmark_side_fee=result.get("benchmark_side_fee"),  # H-316
+        comparison_equivalence=result.get("comparison_equivalence"),  # H-316
         return_basis_series=result.get("return_basis_series"),
         data_source_series=result.get("data_source_series"),
         period_dates=dict(result.get("period_dates") or {}) or None,  # H-318a F-3
@@ -3783,8 +3797,11 @@ def get_backtest_pdf(
     # Bei strategy_fee_bps>0 oder benchmark_fee_bps>0 rendert das PDF einen
     # 'Brutto vs. Netto'-Vergleichsblock fuer ehrlichen Strategie-vs-Index-
     # Vergleich (Index ist ohne Fees nicht investierbar).
-    strategy_fee_bps: int | None = None,
-    benchmark_fee_bps: int | None = None,
+    strategy_fee_bps: Annotated[int | None, Query(ge=0, le=500)] = None,  # H-316 N5
+    benchmark_fee_bps: Annotated[int | None, Query(ge=0, le=500)] = None,
+    benchmark_fee_vat_status: Literal["plus_vat", "incl_vat", "no_vat"] | None = None,  # H-316
+    benchmark_fee_vat_rate_bps: Annotated[int | None, Query(ge=1, le=3000)] = None,
+    benchmark_product_costs_bps: Annotated[int | None, Query(ge=0, le=500)] = None,
     # H-292 BT-04: Sub-Asset-Benchmark wie GET /backtest/strategy (App sendet
     # ihn; vorher still verworfen -> PDF ohne Benchmark).
     benchmark_sub_assets: str | None = None,
@@ -3840,6 +3857,8 @@ def get_backtest_pdf(
         benchmark_sub_assets=benchmark_sub_assets,
         # H-292 BT-09 / D3: ohne Wahl die Hausmatrix-Referenz (wie App/JSON).
         benchmark_default=True,
+        benchmark_side_fee=_benchmark_side_fee_query(
+            benchmark_fee_bps, benchmark_fee_vat_status, benchmark_fee_vat_rate_bps, benchmark_product_costs_bps),
     )
     # H-294 (D10): gleiche Fassung -> archivierte PDF-Bytes unveraendert
     # ausliefern (kein Neu-Rendern). Gleiche Parameter mit anderen Daten ->

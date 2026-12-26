@@ -2298,6 +2298,8 @@ def ensure_runtime_columns(target_engine: Engine | None = None) -> None:
             ('property_gate_review_json', 'TEXT'),
             # K3 / N-915-06 (2026-11-21): Fremdbestand am Depot, siehe models/wealth.py.
             ('external_holdings_json', 'TEXT'),
+            # H-316 (25.12.): VV-Gebuehr des heutigen Anbieters je Depot, siehe models/wealth.py.
+            ('provider_fee_json', 'TEXT'),
         ],
         # A2-Smoke-Test-Fund (2026-07-22): 'target_allocations' hatte einen
         # DOPPELTEN Dict-Key in diesem Literal (hier + weiter unten). In Python
@@ -2510,6 +2512,8 @@ def ensure_runtime_columns(target_engine: Engine | None = None) -> None:
             ('jurisdiction', 'TEXT'),
             # Roadmap #39 (Standpunkt 2026-08-07): siehe models/mandates.py.
             ('tax_estimate_in_cashflow_enabled', 'INTEGER', 0),
+            # H-316 (25.12.): Benchmark-Gebuehr (investierbar), siehe models/mandates.py.
+            ('benchmark_fee_json', 'TEXT'),
         ],
         'cashflows': [
             ('gross_amount_rappen', 'INTEGER'),

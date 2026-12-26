@@ -1976,6 +1976,20 @@
    "class": "COMPUTATION_KEEP",
    "status": "",
    "reason": "nice_axis_ticks (H-306 Nachaudit, 1-2-5-Achse): Teilstrich-Positionen in Minor-Einheiten/bps (Float-Rest der Schrittweite entfernt); keine Anzeige -- beschriftet wird ueber die gemeinsamen Formatter."
+  },
+  {
+   "file": "ares-desktop/frontend/side-fees.js",
+   "source": "var n=Math.round(parseFloat(raw)*100);",
+   "class": "COMPUTATION_KEEP",
+   "status": "",
+   "reason": "sideFeePctToBps (H-316 N4): Eingabe «Satz in %» (hoechstens zwei Nachkommastellen, per Regex geprueft) -> ganze bps fuer den PUT-Payload; Server prueft erneut (core.fee_agreement); keine Anzeige."
+  },
+  {
+   "file": "ares-desktop/frontend/side-fees.js",
+   "source": "function sideFeeBpsToPct(bps){return bps==null?'':(Number(bps)/100).toFixed(2);}",
+   "class": "COMPUTATION_KEEP",
+   "status": "",
+   "reason": "sideFeeBpsToPct (H-316 N4): gespeicherte bps -> Vorbelegung des Eingabefelds «Satz in %» (input value, exakt zwei Nachkommastellen wie die Eingabe); keine Kundenanzeige, Rueckweg ueber sideFeePctToBps verlustfrei."
   }
  ]
 }

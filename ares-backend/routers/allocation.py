@@ -5,7 +5,9 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from core.db_integrity import raise_if_check_violation
 import logging
 from datetime import date, datetime, timezone
-from typing import Optional
+from typing import Annotated, Literal, Optional
+
+from core.fee_agreement import benchmark_side_fee_query  # H-316
 import json
 from types import SimpleNamespace
 
@@ -34,6 +36,7 @@ from schemas.allocation import (
     OptimizerPolicyCreate, OptimizerPolicyUpdate, OptimizerPolicyResponse,
     OptimizerPolicyDetailResponse, HouseMatrixRowsReplace,
     ExternalHoldingsResponse, ExternalHoldingsUpdate,
+    BenchmarkFeeResponse, BenchmarkFeeUpdate, ProviderFeesResponse, ProviderFeeUpdate,
     ReferencePackageApprove, ReferencePackageApproveResult, ReferencePackageDecisionOut,
     ReferencePackageImport, ReferencePackageImportResult, ReferencePackageOut,
     ReferencePackageReason, ReferencePackageRevokeResult,
@@ -149,9 +152,15 @@ from core.customer_terms import sector_labels
 from services.depot_check import (
     wealth_basis_breakdown,
     ExternalHoldingsWriteError,
+    SideFeeWriteError,
+    benchmark_fee_overview,
     compute_depot_check,
     external_holdings_overview,
+    live_cost_comparison,
+    provider_fees_overview,
     replace_external_holdings,
+    replace_provider_fee,
+    set_benchmark_fee,
 )
 from services.backtest_stress import StressFx, gated_stress_replays
 from services.backtest_ab import run_ab_backtest
@@ -1566,6 +1575,95 @@ def put_external_holdings(
     return ExternalHoldingsResponse(**external_holdings_overview(db, mandate))
 
 
+def _side_fee_payload(model) -> dict | None:
+    if model is None:
+        return None
+    data = model.model_dump(exclude_none=True)
+    if data.get("as_of") is not None:
+        data["as_of"] = data["as_of"].isoformat()
+    return data
+
+
+def _invalidate_client_mandates(db: Session, client_id) -> None:
+    for (other_id,) in db.query(Mandate.id).filter(Mandate.client_id == client_id).all():
+        invalidate_advisory_cache(str(other_id))
+
+
+@router.get("/mandates/{mandate_id}/provider-fees", response_model=ProviderFeesResponse)
+def list_provider_fees(
+    mandate_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """H-316: Vermoegensverwaltungsgebuehr des heutigen Anbieters je Depot im
+    Beratungsvermoegen, mit Status der Erfassung (erfasst fuer k von n Depots)."""
+    mandate = _get_mandate_or_404(mandate_id, db, current_user)
+    return ProviderFeesResponse(**provider_fees_overview(db, mandate))
+
+
+@router.put("/mandates/{mandate_id}/provider-fees/{wp_id}", response_model=ProviderFeesResponse)
+def put_provider_fee(
+    mandate_id: str,
+    wp_id: str,
+    body: ProviderFeeUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_advisor),
+):
+    """H-316: setzt oder entfernt (``fee`` = null) die Gebuehr eines Depots.
+    Wie jede Bestandsaenderung meldet das die gespeicherte Prognose als
+    veraltet (Input-Hash); nichts wird still neu gerechnet."""
+    mandate = _get_mandate_or_404(mandate_id, db, current_user)
+    try:
+        changed = replace_provider_fee(db, mandate, wp_id, _side_fee_payload(body.fee), now=_now())
+    except SideFeeWriteError as exc:
+        db.rollback()
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    if changed is not None:
+        depot_id, old_text, new_text = changed
+        log(db, user_id=current_user.id, user_name=current_user.full_name,
+            table_name="wealth_positions", record_id=str(depot_id), action="UPDATE",
+            field_name="provider_fee_json", old_value=old_text, new_value=new_text,
+            client_id=mandate.client_id, mandate_id=str(mandate.id))
+        db.commit()
+        _invalidate_client_mandates(db, mandate.client_id)  # Depot haengt am Kunden
+    return ProviderFeesResponse(**provider_fees_overview(db, mandate))
+
+
+@router.get("/mandates/{mandate_id}/benchmark-fee", response_model=BenchmarkFeeResponse)
+def get_benchmark_fee(
+    mandate_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """H-316: angenommene Gebuehr eines investierbaren Benchmarks (sonst Index vor Kosten)."""
+    mandate = _get_mandate_or_404(mandate_id, db, current_user)
+    return BenchmarkFeeResponse(**benchmark_fee_overview(mandate))
+
+
+@router.put("/mandates/{mandate_id}/benchmark-fee", response_model=BenchmarkFeeResponse)
+def put_benchmark_fee(
+    mandate_id: str,
+    body: BenchmarkFeeUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_advisor),
+):
+    mandate = _get_mandate_or_404(mandate_id, db, current_user)
+    try:
+        changed = set_benchmark_fee(mandate, _side_fee_payload(body.fee), now=_now())
+    except SideFeeWriteError as exc:
+        db.rollback()
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    if changed is not None:
+        old_text, new_text = changed
+        log(db, user_id=current_user.id, user_name=current_user.full_name,
+            table_name="mandates", record_id=str(mandate.id), action="UPDATE",
+            field_name="benchmark_fee_json", old_value=old_text, new_value=new_text,
+            client_id=mandate.client_id, mandate_id=str(mandate.id))
+        db.commit()
+        invalidate_advisory_cache(str(mandate.id))
+    return BenchmarkFeeResponse(**benchmark_fee_overview(mandate))
+
+
 @router.get("/mandates/{mandate_id}/depot-check")
 def get_depot_check(
     mandate_id: str,
@@ -1600,6 +1698,8 @@ def get_depot_check(
         result.get("sector_exposure_bps"), result.get("soll_sector_exposure_bps"))
     # H-310b A2: Ueberleitung je Vermoegensposition (nur Antwort).
     result["vermoegensbasis_aufschluesselung"] = wealth_basis_breakdown(db, mandate, result)
+    # H-316 §5.1: Kostenvergleich heute (Anbietergebuehr) gegen vorgeschlagen (nur Antwort).
+    result["cost_comparison"] = live_cost_comparison(db, mandate)
     return result
 
 
@@ -1946,8 +2046,13 @@ def get_strategy_backtest(
     # benchmark_fee_bps = Fee, die der Benchmark (z.B. ein passives ETF-
     # Mandat) realistisch traegt. Bei 0 = Brutto-Index (theoretisch nicht
     # investierbar, aber als oberer Vergleichsanker nuetzlich).
-    strategy_fee_bps: int | None = None,
-    benchmark_fee_bps: int | None = None,
+    # H-316 N5: Grenzen 0 bis 500 bp (0 % bis 5 %) -- 422 statt stillem Klemmen.
+    strategy_fee_bps: Annotated[int | None, Query(ge=0, le=500)] = None,
+    benchmark_fee_bps: Annotated[int | None, Query(ge=0, le=500)] = None,
+    # H-316: MWST und Produktkosten (offengelegt, nicht abgezogen) des Benchmarks.
+    benchmark_fee_vat_status: Literal["plus_vat", "incl_vat", "no_vat"] | None = None,
+    benchmark_fee_vat_rate_bps: Annotated[int | None, Query(ge=1, le=3000)] = None,
+    benchmark_product_costs_bps: Annotated[int | None, Query(ge=0, le=500)] = None,
     # Phase 3 Sub-Asset (2026-06-09): Optional Benchmark auf Sub-Asset-
     # Granularitaet (z.B. SMI/SPI/SPX statt nur 'Aktien'). Format:
     # 'Key1:bps,Key2:bps' (Komma-getrennt, Doppelpunkt zwischen
@@ -2017,6 +2122,8 @@ def get_strategy_backtest(
         benchmark_reference=reference,
         benchmark_note=note,
         binding_reference=binding,
+        benchmark_side_fee=benchmark_side_fee_query(
+            benchmark_fee_bps, benchmark_fee_vat_status, benchmark_fee_vat_rate_bps, benchmark_product_costs_bps),
     )
 
 

@@ -3518,6 +3518,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/mandates/{mandate_id}/benchmark-fee": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Benchmark Fee
+         * @description H-316: angenommene Gebuehr eines investierbaren Benchmarks (sonst Index vor Kosten).
+         */
+        get: operations["get_benchmark_fee_mandates__mandate_id__benchmark_fee_get"];
+        /** Put Benchmark Fee */
+        put: operations["put_benchmark_fee_mandates__mandate_id__benchmark_fee_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/mandates/{mandate_id}/client-information/deliveries": {
         parameters: {
             query?: never;
@@ -4426,6 +4447,49 @@ export interface paths {
          *     Vorhandene Eintraege fuer das Mandat werden entfernt, die neuen gesetzt.
          */
         put: operations["replace_mandate_selections_mandates__mandate_id__protocol_bausteine_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mandates/{mandate_id}/provider-fees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Provider Fees
+         * @description H-316: Vermoegensverwaltungsgebuehr des heutigen Anbieters je Depot im
+         *     Beratungsvermoegen, mit Status der Erfassung (erfasst fuer k von n Depots).
+         */
+        get: operations["list_provider_fees_mandates__mandate_id__provider_fees_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mandates/{mandate_id}/provider-fees/{wp_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Provider Fee
+         * @description H-316: setzt oder entfernt (``fee`` = null) die Gebuehr eines Depots.
+         *     Wie jede Bestandsaenderung meldet das die gespeicherte Prognose als
+         *     veraltet (Input-Hash); nichts wird still neu gerechnet.
+         */
+        put: operations["put_provider_fee_mandates__mandate_id__provider_fees__wp_id__put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -8935,6 +8999,47 @@ export interface components {
             /** Title */
             title?: string | null;
         };
+        /** BenchmarkFeeInput */
+        BenchmarkFeeInput: {
+            /** Annual Bps */
+            annual_bps: number;
+            /** As Of */
+            as_of?: string | null;
+            /**
+             * Product Costs Bps
+             * @description Produktkosten (TER) -- offengelegt, nicht abgezogen
+             */
+            product_costs_bps?: number | null;
+            /** Vat Rate Bps */
+            vat_rate_bps?: number | null;
+            /**
+             * Vat Status
+             * @default no_vat
+             * @enum {string}
+             */
+            vat_status?: "plus_vat" | "incl_vat" | "no_vat";
+        };
+        /** BenchmarkFeeResponse */
+        BenchmarkFeeResponse: {
+            /** Fee */
+            fee?: Record<string, unknown> | null;
+            /**
+             * Invalid
+             * @default false
+             */
+            invalid?: boolean;
+            /** Mandate Id */
+            mandate_id: string;
+            /** Text */
+            text: string;
+        };
+        /**
+         * BenchmarkFeeUpdate
+         * @description ``fee`` = null: Benchmark als Index vor Kosten.
+         */
+        BenchmarkFeeUpdate: {
+            fee?: components["schemas"]["BenchmarkFeeInput"] | null;
+        };
         /** Body_import_products_csv_products_import_csv_post */
         Body_import_products_csv_products_import_csv_post: {
             /** File */
@@ -12669,6 +12774,8 @@ export interface components {
         };
         /** MonteCarloResponse */
         MonteCarloResponse: {
+            /** Comparison Label */
+            comparison_label?: string | null;
             /** Current Annualized Return P50 Bps */
             current_annualized_return_p50_bps: number;
             /** Current Depletion Median Year */
@@ -14994,6 +15101,59 @@ export interface components {
              */
             valor?: string | null;
         };
+        /** ProviderFeeDepot */
+        ProviderFeeDepot: {
+            /** Age Note */
+            age_note?: string | null;
+            /** Currency */
+            currency: string;
+            /** Depot Bank */
+            depot_bank?: string | null;
+            /** Fee */
+            fee?: Record<string, unknown> | null;
+            /** Fee Text */
+            fee_text?: string | null;
+            /**
+             * Invalid
+             * @default false
+             */
+            invalid?: boolean;
+            /** Label */
+            label: string;
+            /** Value Rappen */
+            value_rappen: number;
+            /** Wp Id */
+            wp_id: string;
+        };
+        /**
+         * ProviderFeeUpdate
+         * @description ``fee`` = null entfernt die Angabe (dann «nicht erfasst»).
+         */
+        ProviderFeeUpdate: {
+            fee?: components["schemas"]["SideFeeInput"] | null;
+        };
+        /** ProviderFeesResponse */
+        ProviderFeesResponse: {
+            /** Depot Count */
+            depot_count: number;
+            /** Depots */
+            depots: components["schemas"]["ProviderFeeDepot"][];
+            /** Mandate Id */
+            mandate_id: string;
+            /** Missing */
+            missing: string[];
+            /** Recorded Count */
+            recorded_count: number;
+            /** Same Currency */
+            same_currency: boolean;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "recorded" | "partial" | "not_recorded" | "invalid";
+            /** Status Text */
+            status_text: string;
+        };
         /**
          * PublicationFreshnessCause
          * @description KN-B / E2E2-05: eine Ursache der Veraltung.
@@ -15974,6 +16134,32 @@ export interface components {
             privacy_role: string;
             /** User Id */
             user_id: string;
+        };
+        /** SideFeeInput */
+        SideFeeInput: {
+            /**
+             * Annual Bps
+             * @description Satz p.a. in Basispunkten (0 bis 500 = 0 % bis 5 %)
+             */
+            annual_bps: number;
+            /** As Of */
+            as_of?: string | null;
+            /**
+             * Fee Origin
+             * @default assumed_user_input
+             * @enum {string}
+             */
+            fee_origin?: "client_statement" | "assumed_user_input";
+            /**
+             * Vat Rate Bps
+             * @description MWST-Satz in Basispunkten (810 = 8.1 %)
+             */
+            vat_rate_bps?: number | null;
+            /**
+             * Vat Status
+             * @enum {string}
+             */
+            vat_status: "plus_vat" | "incl_vat" | "no_vat";
         };
         /** StrategyOptionCoverage */
         StrategyOptionCoverage: {
@@ -23963,6 +24149,9 @@ export interface operations {
                 resolution?: string;
                 strategy_fee_bps?: number | null;
                 benchmark_fee_bps?: number | null;
+                benchmark_fee_vat_status?: ("plus_vat" | "incl_vat" | "no_vat") | null;
+                benchmark_fee_vat_rate_bps?: number | null;
+                benchmark_product_costs_bps?: number | null;
                 benchmark_sub_assets?: string | null;
             };
             header?: never;
@@ -24011,6 +24200,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_benchmark_fee_mandates__mandate_id__benchmark_fee_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mandate_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BenchmarkFeeResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_benchmark_fee_mandates__mandate_id__benchmark_fee_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mandate_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BenchmarkFeeUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BenchmarkFeeResponse"];
                 };
             };
             /** @description Validation Error */
@@ -25795,6 +26050,73 @@ export interface operations {
             };
         };
     };
+    list_provider_fees_mandates__mandate_id__provider_fees_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mandate_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderFeesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_provider_fee_mandates__mandate_id__provider_fees__wp_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mandate_id: string;
+                wp_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProviderFeeUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderFeesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_recommendations_mandates__mandate_id__recommendations_get: {
         parameters: {
             query?: never;
@@ -26554,6 +26876,9 @@ export interface operations {
                 resolution?: string;
                 strategy_fee_bps?: number | null;
                 benchmark_fee_bps?: number | null;
+                benchmark_fee_vat_status?: ("plus_vat" | "incl_vat" | "no_vat") | null;
+                benchmark_fee_vat_rate_bps?: number | null;
+                benchmark_product_costs_bps?: number | null;
                 benchmark_sub_assets?: string | null;
             };
             header?: never;

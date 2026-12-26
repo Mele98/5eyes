@@ -41,6 +41,7 @@ def make_drawdown_chart(
     title: str | None = None,
     primary_label: str = "SOLL-Strategie",
     resolution: str | None = None,
+    benchmark_label: str = "Benchmark",
 ) -> Drawing:
     """Drawdown-Chart als ReportLab Drawing.
 
@@ -79,7 +80,7 @@ def make_drawdown_chart(
         (soll_dd, SOLL_COLOR, primary_label),
     ]
     if benchmark_dd:
-        series.append((benchmark_dd, BENCHMARK_COLOR, "Benchmark"))
+        series.append((benchmark_dd, BENCHMARK_COLOR, benchmark_label))  # H-318a F-7
 
     all_x = [float(d["year"]) for path, _c, _l in series for d in path]
     all_bps = [int(d.get("drawdown_bps", 0) or 0) for path, _c, _l in series for d in path]

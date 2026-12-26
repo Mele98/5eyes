@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from datetime import date as _date
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Iterable, Mapping
+from typing import TYPE_CHECKING, Any, Iterable, Mapping
 
 from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session
@@ -1829,3 +1829,196 @@ def replace_external_holdings(db: Session, mandate: Mandate, wp_id: str, items: 
 # Bestand selbst; er erhaelt diese Bewertung als Umschlagsbasis (eine Quelle
 # fuer Depotcheck, Kostenausweis, Kundeninformation und Finalisierungs-Nachweis).
 _cost_disclosure.register_turnover_valuer(valued_turnover_basis)
+
+# ---------------------------------------------------------------------------
+# H-316 (Owner-Konzept H-315): Gebuehr je Vergleichsseite -- Datenzugriff.
+# Regeln und Texte im Stdlib-Blatt ``core.fee_agreement`` (eine Quelle).
+# IST: ``wealth_positions.provider_fee_json`` je aktivem Wertschriftendepot im
+# Beratungsvermoegen (der Vertrag beim heutigen Anbieter gehoert zum Depot; die
+# Position haengt am Kunden, gilt also fuer alle seine Mandate). Benchmark:
+# ``mandates.benchmark_fee_json`` (NULL = Index vor Kosten). Schreiben nur ueber
+# die eigenen Routen mit Aenderungsprotokoll; kein Commit hier.
+# ---------------------------------------------------------------------------
+from core.fee_agreement import (  # noqa: E402
+    IST_STALE_MONTHS,
+    SIDE_BENCHMARK,
+    SIDE_IST,
+    SideFeeInvalid,
+    blended_ist_status_text,
+    depot_cost_comparison,
+    depot_label,
+    ist_fee_blend_from_positions,
+    is_provider_fee_depot,
+    normalize_side_fee,
+    parse_side_fee_json,
+    provider_fee_of,
+    side_fee_audit_text,
+    side_fee_json,
+)
+
+
+class SideFeeWriteError(Exception):
+    def __init__(self, status_code: int, detail) -> None:
+        super().__init__(str(detail))
+        self.status_code = status_code
+        self.detail = detail
+
+
+def provider_fee_depots(db: Session, client_id) -> list[WealthPosition]:
+    rows = db.query(WealthPosition).filter(
+        WealthPosition.client_id == client_id, WealthPosition.deleted_at.is_(None),
+        WealthPosition.position_type == "Depot",
+    ).order_by(WealthPosition.created_at, WealthPosition.id).all()
+    return [row for row in rows if is_provider_fee_depot(row)]
+
+
+def ist_fee_blend(db: Session, mandate: Any, *, convert, total_rappen: int) -> dict:
+    return ist_fee_blend_from_positions(provider_fee_depots(db, mandate.client_id), convert, total_rappen)
+
+
+def fee_age_note(canonical: dict | None, today: _date | None = None) -> str | None:
+    """H-316 F10: Hinweis, wenn die Angabe aelter als 12 Monate ist (keine Sperre)."""
+    if not canonical or not canonical.get("as_of"):
+        return None
+    today = today or _date.today()
+    as_of = _date.fromisoformat(str(canonical["as_of"]))
+    months = (today.year - as_of.year) * 12 + today.month - as_of.month - (today.day < as_of.day)
+    if months >= IST_STALE_MONTHS:
+        return f"Angabe zur Vermögensverwaltungsgebühr älter als {IST_STALE_MONTHS} Monate."
+    return None
+
+
+def provider_fees_overview(db: Session, mandate: Any) -> dict:
+    """Je Beratungsdepot: Gebuehr (kanonisch), Kundensatz und Status des Mandats.
+    Werte in der Erfassungswaehrung der Position (Anzeige); der gewichtete Satz
+    der Prognose rechnet in der Referenzwaehrung."""
+    depots = provider_fee_depots(db, mandate.client_id)
+    same_ccy = len({str(d.currency or "CHF").upper() for d in depots}) <= 1
+    blend = ist_fee_blend_from_positions(depots, lambda p: int(p.current_value_rappen or 0),
+                                         sum(int(d.current_value_rappen or 0) for d in depots))
+    items = []
+    for depot, row in zip(depots, blend["depots"]):
+        fee = row["fee"]
+        items.append({
+            "wp_id": row["wp_id"], "label": row["label"], "depot_bank": depot.depot_bank,
+            "value_rappen": int(depot.current_value_rappen or 0), "currency": str(depot.currency or "CHF"),
+            "fee": fee, "invalid": row["invalid"], "fee_text": row["text"],
+            "age_note": fee_age_note(fee),
+        })
+    return {
+        "mandate_id": str(mandate.id), "status": blend["status"],
+        "status_text": blended_ist_status_text(blend),
+        "depot_count": blend["depot_count"], "recorded_count": blend["recorded_count"],
+        "missing": blend["missing"], "same_currency": same_ccy, "depots": items,
+    }
+
+
+def replace_provider_fee(db: Session, mandate: Any, wp_id: str, data: dict | None, *, now: str):
+    """Setzt (oder entfernt mit ``None``) die Gebuehr eines Beratungsdepots.
+    Rueckgabe ``(wp_id, alt, neu)`` als Kurzsatz fuer das Protokoll oder
+    ``None`` ohne Aenderung. Kein Commit."""
+    depot = db.query(WealthPosition).filter(
+        WealthPosition.id == wp_id, WealthPosition.client_id == mandate.client_id,
+        WealthPosition.deleted_at.is_(None),
+    ).first()
+    if depot is None:
+        raise SideFeeWriteError(404, "Vermögensposition nicht gefunden")
+    if not is_provider_fee_depot(depot):
+        raise SideFeeWriteError(422, {
+            "reason_code": "PROVIDER_FEE_NOT_ADVISORY_DEPOT", "field": "wp_id",
+            "message": ("Die Vermögensverwaltungsgebühr des heutigen Anbieters lässt sich nur an "
+                        "einem aktiven Wertschriftendepot im Beratungsvermögen erfassen."),
+        })
+    canonical = None
+    if data is not None:
+        payload = dict(data)
+        if payload.get("fee_origin") == "assumed_user_input" and not payload.get("as_of"):
+            payload["as_of"] = _date.today().isoformat()  # Erfassungstag
+        try:
+            canonical = normalize_side_fee(payload, side=SIDE_IST, today=_date.today().isoformat())
+        except SideFeeInvalid as exc:
+            raise SideFeeWriteError(422, exc.as_detail()) from exc
+    new_json = side_fee_json(canonical)
+    if new_json == depot.provider_fee_json:
+        return None
+    old, _invalid = provider_fee_of(depot)
+    depot.provider_fee_json = new_json
+    depot.updated_at = now
+    return depot.id, side_fee_audit_text(old, SIDE_IST), side_fee_audit_text(canonical, SIDE_IST)
+
+
+def mandate_benchmark_fee(mandate: Any) -> dict | None:
+    """Gespeicherte Benchmark-Gebuehr; unlesbar -> ``SideFeeInvalid`` (fail-closed)."""
+    return parse_side_fee_json(getattr(mandate, "benchmark_fee_json", None), side=SIDE_BENCHMARK)
+
+
+def set_benchmark_fee(mandate: Any, data: dict | None, *, now: str):
+    canonical = None
+    if data is not None:
+        payload = dict(data)
+        payload.setdefault("fee_origin", "assumed_user_input")
+        if not payload.get("as_of"):
+            payload["as_of"] = _date.today().isoformat()
+        try:
+            canonical = normalize_side_fee(payload, side=SIDE_BENCHMARK, today=_date.today().isoformat())
+        except SideFeeInvalid as exc:
+            raise SideFeeWriteError(422, exc.as_detail()) from exc
+    new_json = side_fee_json(canonical)
+    if new_json == getattr(mandate, "benchmark_fee_json", None):
+        return None
+    try:
+        old = mandate_benchmark_fee(mandate)
+    except SideFeeInvalid:
+        old = None
+    mandate.benchmark_fee_json = new_json
+    mandate.updated_at = now
+    return side_fee_audit_text(old, SIDE_BENCHMARK), side_fee_audit_text(canonical, SIDE_BENCHMARK)
+
+
+def benchmark_fee_overview(mandate: Any) -> dict:
+    try:
+        fee, invalid = mandate_benchmark_fee(mandate), False
+    except SideFeeInvalid:
+        fee, invalid = None, True
+    text = side_fee_audit_text(fee, SIDE_BENCHMARK)
+    if invalid:
+        text = "Benchmark-Gebühr unlesbar erfasst – nicht verwendet."
+    return {"mandate_id": str(mandate.id), "fee": fee, "invalid": invalid, "text": text}
+
+
+def provider_fee_depots_valued(db: Session, mandate: Any) -> list[dict]:
+    """Beratungsdepots mit Gebuehr (kanonisch) und Wert in der Mandatswaehrung
+    (belegter Kurs wie ``_advisory_depot_value``; ohne Kurs: nicht bewertbar,
+    dann gilt die Gebuehr als nicht verwendbar -- nie 1:1)."""
+    ccy = _mandate_currency(mandate)
+    depots = provider_fee_depots(db, mandate.client_id)
+    foreign = {normalize_currency(d.currency or ccy) for d in depots} - {ccy}
+    basis = None
+    if foreign:
+        try:
+            basis = load_fx_basis(db, ccy, foreign, tenant_id=getattr(mandate, "tenant_id", None))
+        except (FxBasisError, DomainError, ValueError):
+            basis = None
+    out = []
+    for depot in depots:
+        fee, invalid = provider_fee_of(depot)
+        raw = max(0, int(depot.current_value_rappen or 0))
+        value = raw
+        if normalize_currency(depot.currency or ccy) != ccy:
+            try:
+                value = int(basis.convert(raw, depot.currency).converted_amount_minor) if basis else None
+            except (FxBasisError, DomainError, ValueError):
+                value = None
+        out.append({"wp_id": str(depot.id), "label": depot_label(depot), "value_rappen": value or 0,
+                    "fee": fee, "invalid": invalid or value is None})
+    return out
+
+
+def live_cost_comparison(db: Session, mandate: Any, cost_disclosure: Mapping | None = None) -> dict:
+    """H-316 §5.1 (Live-Antwort): Kostenvergleich IST gegen SOLL."""
+    if cost_disclosure is None:
+        try:
+            cost_disclosure = _cost_disclosure.build_cost_disclosure(db, mandate)
+        except (DomainError, ValueError):
+            cost_disclosure = None
+    return depot_cost_comparison(provider_fee_depots_valued(db, mandate), cost_disclosure)

@@ -454,6 +454,12 @@ H-318a (Backtest: Zeitraum mit Kurstagen, Begriffe «Jährliche Rückführung au
 Strategie» / «Kaufen und Halten (ohne Rückführung)», Nachkommastellen wie PDF):
 Helfer in backtest-view.js, Aufrufe kuerzer, Dark-Mode-Kommentar gekuerzt; gemessen
 gesenkt: Monolith 3672/337961, ares-main-12.js 16188/891698.
+H-316 (VV-Gebuehr je Vergleichsseite): Logik im eigenstaendigen Modul ``side-fees.js``,
+TER-Feld aus der Strategie-Gebuehr entfernt (N4), Mehrwert-Saetze ersetzt; gemessen
+gesenkt (Stand inkl. Merge #1163): Monolith 3661/337124, ares-main-08.js 165/10155,
+ares-main-12.js 16188/891757.
+Merge #1165 in 3e (nach #1168/#1164): gemessen Monolith 3661/337100, ares-main-12.js
+16188/891603 (unter beiden Seiten).
 """
 from __future__ import annotations
 
@@ -462,9 +468,9 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MONOLITH = REPO_ROOT / "ares-desktop" / "frontend" / "ares.html"
 
-MONOLITH_MAX_LINES = 3672
+MONOLITH_MAX_LINES = 3661
 TOLERANCE_LINES = 0
-MONOLITH_MAX_BYTES = 337961
+MONOLITH_MAX_BYTES = 337100
 TOLERANCE_BYTES = 0
 
 # Ausgelagerte Teile: Dateiname -> (max. Zeilen, max. Bytes LF-normalisiert).
@@ -478,11 +484,11 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-05.js": (95, 8239),
     "ares-main-06.js": (14, 1138),
     "ares-main-07.js": (78, 6001),
-    "ares-main-08.js": (165, 10161),
+    "ares-main-08.js": (165, 10155),
     "ares-main-09.js": (4874, 285324),  # K-24: Anteilstext nach ist-projection-basis.js; H-287: Snapshot signiert; R-00d: Kopfkachel nach goal-analysis-integrity.js (gesenkt)
     "ares-main-10.js": (195, 10081),
     "ares-main-11.js": (29, 1531),
-    "ares-main-12.js": (16188, 891698),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
+    "ares-main-12.js": (16188, 891603),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
     "aa-chart.js": (349, 22541),

@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
-from core.fee_agreement import TER_NOT_BOUND_REASON  # R-00c: TER nie 0 als Ersatz
+from core.fee_agreement import SIDE_POLICY_A, SIDE_POLICY_B, TER_NOT_BOUND_REASON, policy_comparison, policy_net_return  # R-00c / H-316
 
 from sqlalchemy.orm import Session
 
@@ -37,6 +37,7 @@ from services.portfolio_engine import (
     _house_matrix_or_default,
     _rebalance_to_total,
     _risk_score_bucket,
+    mandate_vat_setting,
     require_strategy_ready_assessment,
 )
 
@@ -68,6 +69,8 @@ def _evaluate_policy(
     score_bucket: int,
     cma: CapitalMarketAssumption,
     stress_fx: StressFx,
+    side: str = SIDE_POLICY_A,
+    vat: Any = None,
 ) -> dict:
     """Reiner House-Matrix-Pfad für eine einzelne Policy.
 
@@ -101,6 +104,9 @@ def _evaluate_policy(
         },
         "expected_return_bps": int(metrics.get("expected_return_bps", 0) or 0),
         "expected_return_gross_bps": int(metrics.get("expected_return_gross_bps", 0) or 0),
+        # H-316 §5.4: nach der EIGENEN Gebuehrenvereinbarung der Policy (MWST der Firma).
+        **policy_net_return(side, getattr(policy, "fee_model_json", None), vat,
+                            int(metrics.get("expected_return_bps", 0) or 0)),
         "expected_volatility_bps": int(metrics.get("expected_volatility_bps", 0) or 0),
         # R-00c: der Vergleich bindet keine Produktauswahl (products=None) --
         # keine TER, nie 0 als Ersatz.
@@ -258,8 +264,9 @@ def run_ab_backtest(
         )
 
     stress_fx = StressFx(db, getattr(mandate, "base_currency", None))
-    view_a = _evaluate_policy(db, policy_a, score_bucket, cma, stress_fx)
-    view_b = _evaluate_policy(db, policy_b, score_bucket, cma, stress_fx)
+    vat = mandate_vat_setting(db, mandate)  # H-316: MWST wie Kostenausweis/Prognose
+    view_a = _evaluate_policy(db, policy_a, score_bucket, cma, stress_fx, SIDE_POLICY_A, vat)
+    view_b = _evaluate_policy(db, policy_b, score_bucket, cma, stress_fx, SIDE_POLICY_B, vat)
 
     warnings: list[str] = []
     if view_a["profile_name"] != view_b["profile_name"]:
@@ -281,6 +288,7 @@ def run_ab_backtest(
         "risk_metrics_diff": _risk_metrics_diff(view_a, view_b),
         "stress_diff": _stress_diff(view_a["stress_scenarios"], view_b["stress_scenarios"]),
         "stress_currency_note": _ab_stress_note(view_a, view_b),
+        **policy_comparison(view_a, view_b),
         "warnings": warnings,
         # H-294 (D8): auch Export/JSON nennen die Basis -- erwartete Renditen,
         # keine historische Wertentwicklung.

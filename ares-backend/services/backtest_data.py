@@ -30,7 +30,7 @@ from core.fee_agreement import (
 )
 from core.reason_codes import DomainError, ReasonCode
 from core.risk_parameter_set import ReferenceDataPackageMissing
-from models.allocation import OptimizerPolicy
+from models.allocation import OptimizerPolicy, TargetAllocation
 from models.snapshots import AssetClassAnnualReturn, AssetClassFxHistory, AssetClassPriceHistory
 from services.market_data.return_provenance import (
     RETURN_BASIS_MODEL_ACCRUAL,
@@ -797,6 +797,14 @@ FEE_BASIS_GROSS = "gross"
 # mandatsspezifisch» gekennzeichnet.
 FEE_SOURCE_MANDATE_RUN = "mandate_recommendation_run"
 FEE_SOURCE_FIRM_POLICY = "firm_current_policy"
+# H-318a F-1: ohne Lauf die bei der Strategie gespeicherte Kostenbasis (wie die
+# Prognose, nie die heutige Policy); fehlt sie, bleibt der Backtest brutto.
+FEE_SOURCE_STRATEGY_BASIS = "strategy_cost_basis"
+FEE_SOURCE_STRATEGY_BASIS_MISSING = "strategy_cost_basis_not_recorded"
+BACKTEST_COST_BASIS_NOT_RECORDED_TEXT = (
+    "Kostenbasis der Strategie nicht gespeichert (Strategie vor der Kostenbindung berechnet): "
+    "Backtest vor Gebühren; nie die heutige Gebührenvereinbarung der Firma. Strategie neu berechnen."
+)
 
 
 def mandate_vat_setting(db: Session, mandate: Any) -> dict[str, Any]:
@@ -839,8 +847,10 @@ def resolve_fee_agreement(
 ) -> tuple[list[dict[str, Any]] | None, str | None]:
     """(Komponenten, Herkunft). Herkunft ``FEE_SOURCE_MANDATE_RUN`` (Lauf der
     aktuellen Soll-Allokation des Mandats; dessen eingefrorene Vereinbarung,
-    sonst die Fassung seiner Policy) oder ``FEE_SOURCE_FIRM_POLICY`` (kein
-    solcher Lauf bzw. kein Mandat). Unvollständige Vereinbarung -> (None, None)."""
+    sonst die Fassung seiner Policy), ``FEE_SOURCE_STRATEGY_BASIS`` (Soll-Allokation
+    ohne Lauf: ihre gespeicherte Kostenbasis, H-318a F-1; fehlt sie:
+    ``(None, FEE_SOURCE_STRATEGY_BASIS_MISSING)``) oder ``FEE_SOURCE_FIRM_POLICY``
+    (ohne Mandat/Soll-Allokation). Unvollständige Vereinbarung -> (None, None)."""
     raw, source = None, None
     if mandate is not None and target_allocation_id:
         run = resolve_current_recommendation_run(db, getattr(mandate, "id", None), target_allocation_id)
@@ -850,6 +860,8 @@ def resolve_fee_agreement(
             if not raw:
                 policy = db.query(OptimizerPolicy).filter(OptimizerPolicy.id == run.policy_id).first()
                 raw = getattr(policy, "fee_model_json", None)
+        if source is None:
+            return _strategy_basis_components(db, target_allocation_id)
     if source is None:
         policy = (
             db.query(OptimizerPolicy)
@@ -860,6 +872,37 @@ def resolve_fee_agreement(
         raw, source = getattr(policy, "fee_model_json", None), FEE_SOURCE_FIRM_POLICY
     components = _annual_components(raw)
     return (components, source) if components is not None else (None, None)
+
+
+
+def _strategy_basis_components(db: Session, target_allocation_id: Any) -> tuple[list | None, str | None]:
+    """H-318a F-1: Kostenbasis der Strategie -- ``mandate_cost_basis`` der
+    Soll-Allokation (H-310c, dieselbe Quelle wie die Prognose), bei Altbestand
+    ohne Basis die Policy-Version der Soll-Allokation; nie die heutige Policy.
+    Gespeichert brutto -> brutto; gar keine Basis -> brutto mit Grund."""
+    import json as _json
+
+    ta = db.query(TargetAllocation).filter(TargetAllocation.id == str(target_allocation_id)).first()
+    try:
+        stored = _json.loads(getattr(ta, "effective_constraints_json", None) or "{}")
+    except (TypeError, ValueError):
+        stored = {}
+    basis = stored.get("mandate_cost_basis") if isinstance(stored, Mapping) else None
+    if not isinstance(basis, Mapping):
+        # Altbestand ohne gespeicherte Basis: die Policy-Version, an der die
+        # Strategie haengt (nicht die heutige); ohne sie brutto mit Grund.
+        policy = db.query(OptimizerPolicy).filter(OptimizerPolicy.id == getattr(ta, "policy_id", None)).first()
+        components = _annual_components(getattr(policy, "fee_model_json", None)) if policy is not None else None
+        if components is not None:
+            return components, FEE_SOURCE_STRATEGY_BASIS
+        return None, FEE_SOURCE_STRATEGY_BASIS_MISSING
+    if basis.get("status") != "net_of_mandate_fees":
+        return None, None  # gespeichert brutto (keine/ungueltige Vereinbarung): wie die Prognose
+    components = [
+        {"key": str(c["key"]), "label": str(c["label"]), "bps": int(c["rate_bps"])}
+        for c in basis.get("components") or [] if isinstance(c, Mapping) and int(c.get("rate_bps") or 0) > 0
+    ]
+    return components, FEE_SOURCE_STRATEGY_BASIS
 
 
 def _annual_components(raw: Any) -> list[dict[str, Any]] | None:
