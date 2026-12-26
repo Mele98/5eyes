@@ -888,3 +888,80 @@ def cost_rate_rounding_note(item) -> str | None:
     rest = (int(amount) * 1_000_000) % int(basis) * 2 >= int(basis)
     exact += 1 if rest else 0
     return f"Satz gerundet, exakt {exact // 10000}.{exact % 10000:04d} %"
+
+
+# H-318b (Koordinator-Selbstpruefung): die ausgewiesenen Zeilenbetraege einer
+# Kostentabelle ergeben in jedem Kanal exakt das ausgewiesene Total. Jede Zeile
+# einzeln kaufmaennisch zu runden, liess die Summe der Zeilen vom gerundeten
+# Total abweichen (Erstanlage: 21'600 + 1'750 + 4'872 = 28'222 bei «Total
+# laufend p.a.» CHF 28'221). Regel: «Gesamtkosten erstes Jahr» ist das
+# kaufmaennisch gerundete exakte Total; es wird per groesstem Rest auf
+# einmalig und laufend verteilt, diese je auf ihre Zeilen (ganze Einheiten).
+# Stimmen die Teilsummen mit der Einzelrundung ueberein, ergibt der groesste
+# Rest genau die kaufmaennische Rundung. Prozentsaetze bleiben exakt.
+COST_DISPLAY_RULE = "groesster_rest_ganze_einheiten"
+_COST_DISPLAY_UNIT = 100  # Rappen/Cents je ganze Einheit
+_COST_GROUPS = (("one_time_rappen", "einmalig"), ("annual_rappen", "jährlich"))
+
+
+def _half_up_units(minor: int) -> int:
+    return (2 * minor + _COST_DISPLAY_UNIT) // (2 * _COST_DISPLAY_UNIT)
+
+
+def _largest_remainder_units(target_units: int, amounts: list[int]) -> list[int]:
+    """Ganze Einheiten je Betrag, Summe exakt ``target_units``: abgerundete
+    Einheiten, die fehlenden an die groessten Reste (bei Gleichstand der
+    groessere Betrag, dann die fruehere Zeile)."""
+    floors = [amount // _COST_DISPLAY_UNIT for amount in amounts]
+    rests = [amount % _COST_DISPLAY_UNIT for amount in amounts]
+    order = sorted(range(len(amounts)), key=lambda i: (-rests[i], -amounts[i], i))
+    missing = target_units - sum(floors)
+    if not 0 <= missing <= len(amounts):
+        raise ValueError("Ziel ausserhalb der Rundungsspanne")
+    for index in order[:missing]:
+        floors[index] += 1
+    return floors
+
+
+def cost_display_amounts(payload) -> dict | None:
+    """Anzeigebetraege (Rappen, Vielfache einer ganzen Einheit) einer
+    Kostentabelle: ``items`` parallel zu ``cost_items`` (None ohne Betrag),
+    dazu die drei Totale. Zeilen ausserhalb des Totals behalten ihren Betrag
+    (der Formatter rundet sie einzeln wie bisher).
+    Enthaelt eine Total-Gruppe einen Betrag unter einer Einheit, zeigt die
+    Tabelle Rappen (``decimals`` 2, exakt), damit nie «CHF 0» fuer einen
+    Betrag steht. None ohne berechneten Ausweis oder bei Totalen, die nicht
+    die Summe ihrer Zeilen sind (dann gilt der Rohbetrag)."""
+    if not isinstance(payload, dict) or payload.get("data_pending") or payload.get("evidence_status") == "blocked":
+        return None
+    items = [item if isinstance(item, dict) else {} for item in (payload.get("cost_items") or [])]
+    totals = payload.get("totals") if isinstance(payload.get("totals"), dict) else {}
+    members: dict[str, list[int]] = {key: [] for key, _freq in _COST_GROUPS}
+    for index, item in enumerate(items):
+        if item.get("amount_rappen") is None or not item.get("included_in_total", True):
+            continue
+        for key, frequency in _COST_GROUPS:
+            if item.get("frequency") == frequency:
+                members[key].append(index)
+    exact = {key: sum(int(items[i]["amount_rappen"]) for i in idx) for key, idx in members.items()}
+    if any(int(totals.get(key) or 0) != exact[key] for key in exact) or \
+            int(totals.get("first_year_rappen") or 0) != sum(exact.values()):
+        return None
+    shown: list[int | None] = [
+        None if item.get("amount_rappen") is None else int(item["amount_rappen"]) for item in items]
+    if any(0 < abs(shown[i]) < _COST_DISPLAY_UNIT for idx in members.values() for i in idx):
+        return {"rule": COST_DISPLAY_RULE, "decimals": 2, "items": shown, **exact,
+                "first_year_rappen": sum(exact.values())}
+    keys = [key for key, _freq in _COST_GROUPS]
+    first_year_units = _half_up_units(sum(exact.values()))
+    try:
+        group_units = dict(zip(keys, _largest_remainder_units(first_year_units, [exact[k] for k in keys])))
+        for key in keys:
+            idx = members[key]
+            for index, units in zip(idx, _largest_remainder_units(group_units[key], [shown[i] for i in idx])):
+                shown[index] = units * _COST_DISPLAY_UNIT
+    except ValueError:
+        return None
+    return {"rule": COST_DISPLAY_RULE, "decimals": 0, "items": shown,
+            **{key: group_units[key] * _COST_DISPLAY_UNIT for key in keys},
+            "first_year_rappen": first_year_units * _COST_DISPLAY_UNIT}

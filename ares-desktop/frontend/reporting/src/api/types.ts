@@ -1112,6 +1112,18 @@ export interface CostDisclosureTotals {
   first_year_bps: number | null;
 }
 
+/** H-318b: ausgewiesene Betraege der Kostentabelle (core/customer_terms.py::
+ * cost_display_amounts). Die Zeilen ergeben exakt die Totale (groesster Rest,
+ * ganze Einheiten bei decimals 0); `items` parallel zu cost_items. */
+export interface CostDisclosureDisplayAmounts {
+  rule: string;
+  decimals: number;
+  items: (number | null)[];
+  one_time_rappen: number;
+  annual_rappen: number;
+  first_year_rappen: number;
+}
+
 /** K-25c: Mehrwertsteuer auf die Dienstleistungskosten der Firma (Rappen). */
 export interface CostDisclosureVatAmounts {
   net_rappen: number;
@@ -1143,6 +1155,8 @@ export interface CostDisclosureData {
   product_cost_coverage_bps: number;
   cost_items: CostDisclosureItem[];
   totals: CostDisclosureTotals;
+  /** H-318b: fehlt bei aelteren Payloads (dann gilt der Rohbetrag). */
+  display_amounts?: CostDisclosureDisplayAmounts | null;
   is_complete: boolean;
   has_estimates: boolean;
   warnings: string[];

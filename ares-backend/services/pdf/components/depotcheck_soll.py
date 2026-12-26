@@ -14,6 +14,7 @@ from core.depletion_display import depleted, not_meaningful_text
 from core.customer_terms import (
     NOT_DISCLOSABLE_TEXT,
     STRESS_BUCKET_LABELS,
+    cost_display_amounts,
     cost_rate_rounding_note,
     cost_total_label,
     not_disclosable_transaction_row,
@@ -579,14 +580,22 @@ def make_cost_table(costs: Mapping[str, object], base_currency: str = "CHF") -> 
     elif not costs or costs.get("data_pending"):
         rows.append(["Daten ausstehend", "-", "-", "-", str(costs.get("note") or "-")])
     else:
-        for item in costs.get("cost_items") or []:
+        # H-318b: Zeilen ergeben exakt die ausgewiesenen Totale (eine Quelle).
+        display = cost_display_amounts(costs)
+
+        def _cost_amount(value, raw) -> str:
+            if display is None or not display["decimals"]:
+                return _format_amount(int((raw if display is None else value) or 0), base_currency)
+            return format_amount_minor(int(value or 0), base_currency, decimals=2)
+
+        for index, item in enumerate(costs.get("cost_items") or []):
             rate = item.get("rate_bps")
             rows.append([
                 Paragraph(_esc(item.get("label") or "Kosten"), _cell_style()),
                 str(item.get("frequency") or "-"),
                 # COST-RENDER-SEMANTICS-001: kein Satz (None) ist nie «0.00 %».
                 format_bps_as_pct(int(rate), decimals=2) if rate is not None else "-",
-                _format_amount(int(item.get("amount_rappen", 0) or 0), base_currency),
+                _cost_amount(display["items"][index] if display else None, item.get("amount_rappen")),
                 Paragraph(_esc("; ".join(t for t in (item.get("basis_label"), cost_rate_rounding_note(item)) if t)
                                or "-"), _cell_style()),
             ])
@@ -608,14 +617,14 @@ def make_cost_table(costs: Mapping[str, object], base_currency: str = "CHF") -> 
                 Paragraph(_esc(cost_total_label("Total einmalig", costs)), _cell_style()),
                 "einmalig",
                 f'{format_bps_as_pct(int(totals.get("one_time_bps", 0) or 0), decimals=2)}',
-                _format_amount(int(totals.get("one_time_rappen", 0) or 0), base_currency),
+                _cost_amount(display and display["one_time_rappen"], totals.get("one_time_rappen")),
                 basis_text,
             ],
             [
                 "Total laufend p.a.",
                 "jährlich",
                 f'{format_bps_as_pct(int(totals.get("annual_bps", 0) or 0), decimals=2)}',
-                _format_amount(int(totals.get("annual_rappen", 0) or 0), base_currency),
+                _cost_amount(display and display["annual_rappen"], totals.get("annual_rappen")),
                 basis_text,
             ],
             [
@@ -623,7 +632,7 @@ def make_cost_table(costs: Mapping[str, object], base_currency: str = "CHF") -> 
                           _cell_style()),
                 "erstes Jahr",
                 f'{format_bps_as_pct(int(totals.get("first_year_bps", 0) or 0), decimals=2)}',
-                _format_amount(int(totals.get("first_year_rappen", 0) or 0), base_currency),
+                _cost_amount(display and display["first_year_rappen"], totals.get("first_year_rappen")),
                 basis_text,
             ],
         ])

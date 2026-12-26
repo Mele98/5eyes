@@ -2960,7 +2960,7 @@ async function openCostDisclosureModal(){
 var CD_TOTAL_WITHOUT_TX='ohne Transaktionskosten (nicht ausweisbar)', CD_TX_NOT_VALUED='Transaktionskosten nicht ausweisbar – Depot zuerst bewerten (Depotcheck).'; // = core/customer_terms.py
 function renderCostDisclosure(data){
   if(!data) data={data_pending:true, cost_items:[], totals:{}, warnings:[]}; if(typeof renderCostRetrocessions==='function') renderCostRetrocessions(data); // P1 Retro je Produkt
-  var totals=data.totals||{};
+  var totals=data.display_amounts||data.totals||{},dz=totals.items; // H-318b Zeilen=Total
   var currency=String(data.currency||'').toUpperCase().trim();  // G7 N4 / COST-RENDER-SEMANTICS-001: Waehrung des Payloads
   var nd=!data.data_pending&&(data.transaction_cost_basis||{}).status==='nicht_ausweisbar'?' '+CD_TOTAL_WITHOUT_TX:''; // H-318b P0
   var summary=document.getElementById('cd-summary');
@@ -3003,12 +3003,12 @@ function renderCostDisclosure(data){
       items.innerHTML='<div style="border:1px solid var(--b1);border-radius:var(--r);overflow:hidden">'
         +'<div style="display:grid;grid-template-columns:1.6fr 90px 90px 110px 1fr;gap:8px;padding:8px 10px;background:var(--bg);font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em;color:var(--n5);border-bottom:1px solid var(--b1)">'
         +'<div>Kostenart</div><div style="text-align:right">Turnus</div><div style="text-align:right">Satz</div><div style="text-align:right">Betrag</div><div>Basis</div></div>'
-        +rows.map(function(item){
+        +rows.map(function(item,i){
           var label=String(item.label||item.category||'Kosten');
           if(item.is_estimate) label+=' *';
           // COST-RENDER-SEMANTICS-001: rate_bps=null ist kein 0.00%-Satz; Turnus = Backend-Text.
           var rate=(item.rate_bps==null)?'—':fmtPct(Number(item.rate_bps),2);
-          var amount=_formatRappenChf(item.amount_rappen, currency);
+          var amount=_formatRappenChf(dz?dz[i]:item.amount_rappen, currency);
           if(item.nd) rate=amount='nicht ausweisbar'; // H-318b P0: nie CHF 0
           var freq=String(item.frequency||'').trim()||'nicht erfasst';
           return '<div style="display:grid;grid-template-columns:1.6fr 90px 90px 110px 1fr;gap:8px;padding:9px 10px;border-bottom:1px solid var(--b1);font-size:12px;align-items:center">'
@@ -3295,7 +3295,7 @@ function dcRenderBucketDrift(buckets, data, noIst){
       + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:center">' + statusBadge + '</td>'
       + '</tr>';
   });
-  var vb = (data.band_hinweise || []).concat(data.vermoegensbasis_ueberleitung || [], data.vermoegensbasis_aufschluesselung || []); // H-318b P1-6: Punktband in CHF wie im PDF
+  var vb = (data.band_hinweise || []).concat(data.vermoegensbasis_ueberleitung || [], data.vermoegensbasis_aufschluesselung || []); // H-318b P1-6
   if(data.ist_anzeige && !noIst) html += '<tr style="font-weight:600"><td style="padding:4px 6px;border:1px solid var(--b1)">Total</td><td style="padding:4px 6px;border:1px solid var(--b1);text-align:right">100.0 %</td><td colspan="4" style="border:1px solid var(--b1)"></td></tr>';
   html += '</tbody></table>' + (vb.length ? '<div id="dc-wealth-basis" style="font-size:12px;color:var(--n6);margin-top:6px">' + vb.map(escapeHtml).join('<br>') + '</div>' : '');
   document.getElementById('dc-bucket-drift').innerHTML = html;
@@ -3322,7 +3322,7 @@ function dcRenderExposureList(elId, expBps, labels){
   el.innerHTML = html;
 }
 
-function dcRenderTopPositions(positions, noIst, shown){ // shown: H-318b P2-3 Anzeige wie die Klassen-Tabelle
+function dcRenderTopPositions(positions, noIst, shown){ // H-318b P2-3 (shown)
   var el = document.getElementById('dc-top-positions');
   if(!positions.length){ // H-318b P1-7: bei Teilbewertung nicht beurteilbar, nie «keine erfasst»
     el.innerHTML = '<div style="color:var(--n5);font-size:12px;font-style:italic">' + escapeHtml(noIst ? 'Nicht beurteilbar: ' + noIst : 'Keine Positionen erfasst.') + '</div>';

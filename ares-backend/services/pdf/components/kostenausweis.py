@@ -6,6 +6,7 @@ import re
 from core.customer_terms import (
     NOT_DISCLOSABLE_TEXT,
     TOTAL_WITHOUT_TRANSACTION_TEXT,
+    cost_display_amounts,
     cost_rate_rounding_note,
     customer_term,
     not_disclosable_transaction_row,
@@ -134,6 +135,7 @@ def build_kostenausweis_flowables(
         currency=currency,
         compact=compact,
         missing=not_disclosable_transaction_row(data),
+        display=cost_display_amounts(data),
     ))
 
     # AUDIT-2026-11 P1 (L1): Retrozession je Produkt -- eigener Baustein
@@ -174,15 +176,31 @@ def _scope_note_xml() -> str:
     )
 
 
+def _shown_amount(display: dict | None, key: str, totals: dict, currency: str) -> str:
+    """H-318b: Total aus der gemeinsamen Anzeigeverteilung (Zeilen = Total)."""
+    if display is None:
+        return format_chf_rappen(totals.get(key), currency=currency)
+    return _display_money(display, display[key], currency)
+
+
+def _display_money(display: dict, value: Any, currency: str) -> str:
+    if value is None:
+        return format_chf_rappen(None, currency=currency)
+    if display.get("decimals"):
+        return format_amount_minor(int(value), currency, decimals=2)
+    return format_chf_rappen(value, currency=currency)
+
+
 def _summary_metrics(data: dict, totals: dict, styles, *, currency: str = "CHF", compact: bool) -> Table:
     # H-318b P0: ohne ausweisbare Transaktionskosten sind die Kacheln mit
     # einmaligen Kosten gekennzeichnet (nie eine stille Untergrenze).
     note = f" ({TOTAL_WITHOUT_TRANSACTION_TEXT})" if not_disclosable_transaction_row(data) else ""
+    display = cost_display_amounts(data)
     metrics = [
         ("ANLAGEBASIS", format_chf_rappen(data.get("advisory_wealth_rappen"), currency=currency)),
-        ("EINMALIG", format_chf_rappen(totals.get("one_time_rappen"), currency=currency) + note),
-        ("LAUFEND P.A.", format_chf_rappen(totals.get("annual_rappen"), currency=currency)),
-        ("ERSTES JAHR", format_chf_rappen(totals.get("first_year_rappen"), currency=currency) + note),
+        ("EINMALIG", _shown_amount(display, "one_time_rappen", totals, currency) + note),
+        ("LAUFEND P.A.", _shown_amount(display, "annual_rappen", totals, currency)),
+        ("ERSTES JAHR", _shown_amount(display, "first_year_rappen", totals, currency) + note),
     ]
     cells = []
     for label, value in metrics:
@@ -220,6 +238,7 @@ def _cost_table(
     currency: str = "CHF",
     compact: bool,
     missing: dict | None = None,
+    display: dict | None = None,
 ) -> Table:
     rows: list[list[Any]] = [[
         _th("Kostenart", styles),
@@ -228,7 +247,7 @@ def _cost_table(
         _th("Betrag", styles),
         _th("Berechnungsbasis", styles),
     ]]
-    for item in items:
+    for index, item in enumerate(items):
         label = str(item.get("label") or item.get("category") or "Kosten")
         if item.get("is_estimate"):
             label += " *"
@@ -240,7 +259,9 @@ def _cost_table(
             Paragraph(_escape(format_bps_as_pct(item.get("rate_bps"), decimals=2)), _style(
                 styles["caption_tabular"], color=COLOR_INK,
             )),
-            Paragraph(_escape(format_chf_rappen(item.get("amount_rappen"), currency=currency)), _style(
+            Paragraph(_escape(
+                format_chf_rappen(item.get("amount_rappen"), currency=currency) if display is None
+                else _display_money(display, display["items"][index], currency)), _style(
                 styles["caption_tabular"], color=COLOR_INK,
             )),
             Paragraph(_escape("; ".join(t for t in (str(item.get("basis_label") or "—"),
@@ -265,7 +286,8 @@ def _cost_table(
         _total_row(
             "Total einmalige Kosten" + suffix,
             totals.get("one_time_bps"),
-            totals.get("one_time_rappen"),
+            (totals.get("one_time_rappen") if display is None
+             else _display_money(display, display["one_time_rappen"], currency)),
             styles,
             currency=currency,
             strong=False,
@@ -273,7 +295,8 @@ def _cost_table(
         _total_row(
             "Total laufende Kosten p.a.",
             totals.get("annual_bps"),
-            totals.get("annual_rappen"),
+            (totals.get("annual_rappen") if display is None
+             else _display_money(display, display["annual_rappen"], currency)),
             styles,
             currency=currency,
             strong=False,
@@ -281,7 +304,8 @@ def _cost_table(
         _total_row(
             "Gesamtkosten im ersten Jahr" + suffix,
             totals.get("first_year_bps"),
-            totals.get("first_year_rappen"),
+            (totals.get("first_year_rappen") if display is None
+             else _display_money(display, display["first_year_rappen"], currency)),
             styles,
             currency=currency,
             strong=True,
@@ -327,7 +351,8 @@ def _total_row(label: str, bps: Any, amount: Any, styles, *, currency: str = "CH
         Paragraph(_escape(format_bps_as_pct(bps, decimals=2)), _style(
             styles["caption_tabular"], font=font, color=COLOR_INK,
         )),
-        Paragraph(_escape(format_chf_rappen(amount, currency=currency)), _style(
+        # H-318b: ein bereits ausgewiesener Betrag (Anzeigeverteilung) kommt als Text.
+        Paragraph(_escape(amount if isinstance(amount, str) else format_chf_rappen(amount, currency=currency)), _style(
             styles["caption_tabular"], font=font, color=COLOR_INK,
         )),
         Paragraph(

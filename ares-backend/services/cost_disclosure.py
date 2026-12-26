@@ -24,7 +24,8 @@ from core.fee_agreement import (  # R-00c: eine MWST-Quelle fuer Kostenausweis u
     tenant_vat_id,
     valid_vat_rate_bps,
 )
-from core.customer_terms import TURNOVER_GROUND_TEXTS, TURNOVER_NOT_VALUED_TEXT as _TERMS_NOT_VALUED_TEXT
+from core.customer_terms import (
+    TURNOVER_GROUND_TEXTS, TURNOVER_NOT_VALUED_TEXT as _TERMS_NOT_VALUED_TEXT, cost_display_amounts)
 from core.reason_codes import DomainError, ReasonCode
 
 
@@ -500,7 +501,7 @@ def build_cost_disclosure(
     # bereits ausgehaendigten Dokuments.
     frozen, snapshot_reason = load_frozen_cost_disclosure(best_run)
     if frozen is not None:
-        return frozen
+        return with_cost_display_amounts(frozen)
     if snapshot_reason is not None:
         # Snapshot vorhanden, aber unbrauchbar (kaputtes JSON oder Hash
         # passt nicht zum Inhalt). Hier NICHT live weiterrechnen: der Lauf
@@ -546,7 +547,17 @@ def build_cost_disclosure(
                 "ausgewiesenen abweichen -- für einen belegbaren Ausweis die "
                 "Strategie neu berechnen und finalisieren."
             )
-    return live
+    return with_cost_display_amounts(live)
+
+
+def with_cost_display_amounts(payload: dict) -> dict:
+    """H-318b: Anzeigebetraege (Zeilen = Total, groesster Rest, ganze Einheiten)
+    fuer App und Reporting; dieselbe Funktion rendert die PDFs. Abgeleitet,
+    nie Teil des eingefrorenen Nachweises (Hash ueber den Nachweis allein)."""
+    display = cost_display_amounts(payload)
+    if display is not None:
+        payload["display_amounts"] = display
+    return payload
 
 
 def _position_amount_rappen(position: Any) -> int:

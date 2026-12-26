@@ -65,6 +65,7 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
     )
     with_ist = _with_ist(data)
 
+    cover_start = len(flowables)
     flowables.extend(make_single_report_cover(
         ctx,
         title="Depot-Check",
@@ -102,6 +103,10 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
             + "<br/>".join(_esc(str(line)) for line in data.wealth_basis_lines) + "</font>",
             make_paragraph_styles()["small_muted"],
         ))
+    # H-318b P2-5: das Deckblatt ist eine Einheit -- reicht es knapp ueber die
+    # Seite, wird es leicht verkleinert, statt eine einzelne Zeile der
+    # Ueberleitung allein auf eine Folgeseite zu stellen.
+    flowables[cover_start:] = [_FitOrFlow(flowables[cover_start:])]
     flowables.append(PageBreak())
 
     if with_ist:

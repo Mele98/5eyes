@@ -468,3 +468,215 @@ def test_unit_block_that_does_not_fit_moves_whole_to_the_next_page():
     block = KeepTogether([Paragraph("Anlageklassen heute", make_paragraph_styles()["body"]), Spacer(1, h * 0.5)])
     # Erste Seite zu 70 % belegt: der Block (50 %) passt nicht, auch verkleinert nicht.
     assert _pages([Spacer(1, h * 0.7), _FitOrFlow([block])]) == 2
+
+
+# ------------------------------------------------------------------ Koordinator: Zeilen = Total
+def _initial_investment_cost_payload():
+    """Erstanlage des Pruefers (b2_initial, Seite «Kosten und Gebühren»): exakte
+    Rappen wie berechnet; Beratungsvermoegen CHF 2'700'000, MWST 8.1 %."""
+    def item(key, label, freq, rate, amount, basis):
+        return {"key": key, "label": label, "frequency": freq, "rate_bps": rate, "amount_rappen": amount,
+                "basis_rappen": basis, "basis_label": "Basis", "included_in_total": True,
+                "category": "Kosten", "source": "Test", "is_estimate": False}
+    return {
+        "currency": "CHF", "data_pending": False, "advisory_wealth_rappen": 270_000_000,
+        "invested_amount_rappen": 205_411_396,
+        "transaction_cost_basis": {"status": "erstumsetzung"},
+        "cost_items": [
+            item("default_advisory_fee_bps", "Beratungs-/Verwaltungsgebühr", "jährlich", 80, 2_160_000, 270_000_000),
+            item("vat_annual", "Mehrwertsteuer 8.1 % auf Dienstleistungskosten", "jährlich", 810, 174_960, 2_160_000),
+            item("product_ter", "Produktkosten (gewichtete TER)", "jährlich", 24, 487_154, 205_411_396),
+            item("initial_transaction_costs", "Transaktionskosten Erstumsetzung", "einmalig", 15, 308_117, 205_411_396),
+        ],
+        "totals": {"one_time_rappen": 308_117, "one_time_bps": 11, "annual_rappen": 2_822_114, "annual_bps": 105,
+                   "first_year_rappen": 3_130_231, "first_year_bps": 116},
+        "warnings": [],
+    }
+
+
+# Orakel (Handrechnung, ganze CHF): laufend exakt 21'600.00 + 1'749.60 + 4'871.54
+# = 28'221.14 -> Total CHF 28'221; abgerundet 21'600 + 1'749 + 4'871 = 28'220,
+# der fehlende Franken geht an den groessten Rest (MWST, 0.60) -> 1'750.
+# Einzelrundung zeigte 4'872 (Summe 28'222 != 28'221). Einmalig 3'081.17 -> 3'081;
+# erstes Jahr 31'302.31 -> 31'302 = 3'081 + 28'221.
+_ORACLE_ROWS = ["CHF 21'600", "CHF 1'750", "CHF 4'871", "CHF 3'081"]
+_ORACLE_TOTALS = ["CHF 3'081", "CHF 28'221", "CHF 31'302"]
+
+
+def _chf_numbers(text: str) -> list[int]:
+    return [int(n.replace("'", "")) for n in re.findall(r"CHF\s?(\d{1,3}(?:'\d{3})*)(?![\d'.])", text)]
+
+
+def test_cost_rows_add_up_to_the_shown_totals_in_every_channel(monkeypatch):
+    from types import SimpleNamespace
+
+    import routers.pdf_reports as reports
+    from services.pdf.components.depotcheck_soll import make_cost_table
+    from services.pdf.components.kostenausweis import build_kostenausweis_flowables
+    from services.pdf.documents.advisory_report import make_advisory_styles
+
+    payload = _initial_investment_cost_payload()
+    # Depotcheck-PDF: Zeilen in Reihenfolge, dann die drei Totale
+    dc = _chf_numbers(_pdf_text([make_cost_table(payload, "CHF")]))
+    rows_and_totals = [n for n in dc if n != 2_700_000]  # Bezugsgroesse der Totale ausblenden
+    assert rows_and_totals == [21_600, 1_750, 4_871, 3_081, 3_081, 28_221, 31_302], dc
+    # Kostenausweis-PDF: Kacheln und Tabelle
+    ka = _pdf_text(build_kostenausweis_flowables(payload, make_advisory_styles()))
+    flat = re.sub(r"\s+", " ", ka)
+    for text in _ORACLE_ROWS + _ORACLE_TOTALS:
+        assert text in flat, (text, flat)
+    assert "CHF 4'872" not in flat and "CHF 4'872" not in " ".join(map(str, dc)), flat
+    # Kundeninformation (Kostenzeilen + «Total erstes Jahr»)
+    monkeypatch.setattr(reports, "build_cost_disclosure", lambda *_a, **_k: payload)
+    lines, _note, _retro, _fee = reports._kundeninformation_cost_parts(None, SimpleNamespace(base_currency="CHF"), {})
+    ki = [value.split(" · ")[1] for _label, value in lines]
+    assert ki == _ORACLE_ROWS + ["CHF 31'302"], ki
+    # Darstellung geht auf: Zeilen je Gruppe = Total, einmalig + laufend = erstes Jahr
+    assert 21_600 + 1_750 + 4_871 == 28_221 and 3_081 + 28_221 == 31_302
+    # API (Quelle fuer App und Reporting) und Schema
+    from core.customer_terms import cost_display_amounts
+    from schemas.cost_disclosure import CostDisclosureResponse
+    from services.cost_disclosure import with_cost_display_amounts
+
+    oracle = [r * 100 for r in (21_600, 1_750, 4_871, 3_081)]
+    shown = with_cost_display_amounts(dict(payload))["display_amounts"]
+    assert shown == cost_display_amounts(payload)
+    assert shown["items"] == oracle
+    assert (shown["one_time_rappen"], shown["annual_rappen"], shown["first_year_rappen"]) == (308_100, 2_822_100, 3_130_200)
+    assert CostDisclosureResponse(**{**payload, "fidleg_basis": "x", "display_amounts": shown}).display_amounts.items == oracle
+
+
+def test_app_and_reporting_render_the_display_amounts():
+    app = APP_JS.read_text(encoding="utf-8")
+    react = REACT_COST.read_text(encoding="utf-8")
+    # App: die Totale-Kacheln lesen display_amounts (gleiche Schluessel wie totals), die Zeilen items[i]
+    assert "var totals=data.display_amounts||data.totals||{},dz=totals.items;" in app
+    assert "_formatRappenChf(dz?dz[i]:item.amount_rappen, currency)" in app
+    for key in ("one_time_rappen", "annual_rappen", "first_year_rappen"):
+        assert f"_formatRappenChf(totals.{key}, currency)" in app, key
+        assert f"display?.{key}" in react, key
+    assert "display?.items[index]" in react
+    assert "formatMoneyRappen(item.amount_rappen" not in react
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_cost_display_rows_always_sum_to_the_rounded_total(seed):
+    """Eigenschaft (Zufallsfaelle, eigenes Orakel): Zeilen je Gruppe = Gruppen-
+    total, Gruppen = erstes Jahr = kaufmaennisch gerundetes exaktes Total, jede
+    Zeile weniger als eine Einheit vom exakten Betrag."""
+    import random
+
+    from core.customer_terms import cost_display_amounts
+
+    rng = random.Random(seed)
+    items = [{"frequency": rng.choice(["jährlich", "einmalig"]), "amount_rappen": rng.randint(100, 9_999_999)}
+             for _ in range(rng.randint(1, 7))]
+    one = sum(i["amount_rappen"] for i in items if i["frequency"] == "einmalig")
+    ann = sum(i["amount_rappen"] for i in items if i["frequency"] == "jährlich")
+    shown = cost_display_amounts({"cost_items": items, "totals": {
+        "one_time_rappen": one, "annual_rappen": ann, "first_year_rappen": one + ann}})
+    assert shown["first_year_rappen"] == (one + ann + 50) // 100 * 100
+    assert shown["one_time_rappen"] + shown["annual_rappen"] == shown["first_year_rappen"]
+    for key, freq in (("one_time_rappen", "einmalig"), ("annual_rappen", "jährlich")):
+        idx = [n for n, i in enumerate(items) if i["frequency"] == freq]
+        assert sum(shown["items"][n] for n in idx) == shown[key]
+    for n, i in enumerate(items):
+        assert shown["items"][n] % 100 == 0 and abs(shown["items"][n] - i["amount_rappen"]) < 100
+    # kein Widerspruch zur Einzelrundung, wo sie konsistent ist
+    if (one + 50) // 100 + (ann + 50) // 100 == (one + ann + 50) // 100:
+        assert shown["one_time_rappen"] == (one + 50) // 100 * 100 and shown["annual_rappen"] == (ann + 50) // 100 * 100
+
+
+# ------------------------------------------------------------------ Koordinator: eine Basis je Zeile (w4dc «mixed»)
+# Depot CHF 1'000'000 (Stueck x CHF 100): Aktien 500'000, Obligationen 200'000,
+# Immobilien 200'000, Geldmarkt (Liquiditaet) 100'000; davon Aktien 100'000 als
+# Fremdtitel -- die Strategie ist groesser.
+_MIXED = {"Aktien Global": 4_000_000, "Obligationen CHF IG": 2_000_000,
+          "Immobilien Schweiz": 2_000_000, "Geldmarktfonds": 1_000_000}
+_MIXED_EXT = [{"label": "Familienholding AG Namenaktie", "asset_class": "Aktien", "currency": "CHF",
+               "market_value_rappen": 10_000_000, "valuation_date": None, "isin": "CH0000000999"}]
+
+
+def test_every_column_of_a_row_uses_the_depot_value_as_basis(session_factory):
+    """Fall w4dc «mixed»: Anteil heute ist auf den Depotwert D bezogen; die fixe
+    Reserve R ist ein Betrag. Vorher stand im Ziel die Quote der Strategie S
+    (R / S = 2.6 %) neben dem Depotanteil (10.0 %): +7.4 Pp, obwohl die Reserve
+    im Depot R / D = 5.4 % ist. Orakel (eigene Bruchrechnung): Reserve R / D,
+    uebrige Klassen Quote x (D - R) x S / (D x (S - R)); Bandstatus ungerundet."""
+    from fractions import Fraction
+
+    from models.allocation import TargetAllocation
+    from services.depot_check import compute_depot_check
+    from models.review import RecommendationPosition
+    from services.depot_check import _select_latest_run
+
+    with session_factory() as s:
+        from tests.test_h306_dc_rechnung import TODAY
+        m, _adv = _seed(s, _MIXED, [dict(i, valuation_date=TODAY) for i in _MIXED_EXT])
+        dc = compute_depot_check(s, m)
+        run = _select_latest_run(s, m)
+        S = sum(int(p.target_amount_rappen or 0) for p in
+                s.query(RecommendationPosition).filter(RecommendationPosition.run_id == run.id).all())
+        ta = s.query(TargetAllocation).filter(TargetAllocation.mandate_id == m.id,
+                                              TargetAllocation.is_current == 1).one()
+        weights = {b: int(getattr(ta, f"target_{b}_bps")) for b in dc["buckets"]}
+        bands = {b: (getattr(ta, f"band_{b}_min_bps"), getattr(ta, f"band_{b}_max_bps")) for b in dc["buckets"]}
+    D = 100_000_000
+    assert dc["total_advisory_wealth_rappen"] == D and S != D
+    liq = dc["buckets"]["liquidity"]
+    R = liq["band_fixed_reserve_rappen"]
+    assert R == 5_420_287  # Reserve der Strategie CHF 54'202.87
+
+    def half_up(x: Fraction) -> int:
+        return int((2 * x.numerator + x.denominator) // (2 * x.denominator))
+    factor = Fraction((D - R) * S, D * (S - R))
+    assert liq["soll_bps"] == half_up(Fraction(R * 10000, D)) == 542  # 5.42 %, nicht 2.6 %
+    assert liq["drift_bps"] == 1000 - 542 and liq["in_band"] is False  # Betrag 100'000 > 54'202.87 + 1
+    for b, item in dc["buckets"].items():
+        if b == "liquidity":
+            continue
+        assert item["soll_bps"] == half_up(weights[b] * factor), b
+        low, high = bands[b]
+        share = Fraction(item["ist_rappen"], D)
+        assert item["in_band"] == (low * factor / 10000 <= share <= high * factor / 10000), b
+    shown = dc["ist_anzeige"]["zeilen"]["liquidity"]
+    assert (shown["ziel_text"], shown["abweichung_text"]) == ("5.4 %", "+4.6 Pp"), shown
+    assert any("Basis jeder Zeile ist der Depotwert CHF 1'000'000" in n for n in dc["band_hinweise"]), dc["band_hinweise"]
+
+
+def test_depot_equal_to_strategy_keeps_the_strategy_quotes():
+    """Gegenprobe: D = S -> Faktor exakt 1, Ziel = Quote der Strategie (keine Umrechnung)."""
+    from types import SimpleNamespace
+
+    from services.depot_check import _depot_target_basis
+
+    ta = SimpleNamespace(**{f"band_{b}_{e}_bps": None for b in
+                            ("equities", "bonds", "real_estate", "alternatives") for e in ("min", "max")},
+                         band_liquidity_min_bps=271, band_liquidity_max_bps=271)
+    targets = {"equities": 150_000_000, "liquidity": 5_420_287}
+    assert _depot_target_basis(ta, targets, sum(targets.values())) is None
+    assert _depot_target_basis(ta, targets, 100_000_000) is not None
+
+
+def test_cover_reconciliation_never_leaves_a_single_line_on_its_own_page():
+    """Erstanlage (b2_initial): die letzte Zeile der Ueberleitung («Depotwert IST:
+    nicht ausgewiesen …») stand allein auf Seite 2. Das Deckblatt ist eine
+    Einheit: reicht es knapp ueber die Seite, bleibt es ganz auf Seite 1; nur
+    ein deutlich zu langes Deckblatt fliesst weiter (dann nie mit 1-2 Zeilen Rest)."""
+    from dataclasses import replace
+
+    from pypdf import PdfReader
+
+    from services.pdf.reportlab_renderer import ReportLabRenderer
+    from tests.pdf.test_depotcheck_soll_analysis import _context, _data
+
+    spilled = []
+    for n in range(1, 40):
+        lines = [f"Ueberleitungszeile {k:02d}: CHF {k}'000" for k in range(1, n + 1)]
+        pdf = ReportLabRenderer().render_depotcheck(_context(), replace(_data(), wealth_basis_lines=lines))
+        pages = [p.extract_text() or "" for p in PdfReader(BytesIO(pdf)).pages]
+        rest = [k for k in range(1, n + 1) if f"Ueberleitungszeile {k:02d}" not in pages[0]]
+        if rest:
+            spilled.append(n)
+            assert len(rest) >= 3, (n, rest)  # nie eine einzelne Zeile allein auf der Folgeseite
+    assert spilled, "Orakel: ein sehr langes Deckblatt muss weiterfliessen"

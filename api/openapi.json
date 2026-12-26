@@ -9541,6 +9541,17 @@
             "title": "Data Pending",
             "type": "boolean"
           },
+          "display_amounts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CostDisplayAmounts"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "H-318b: Anzeigebetraege (Zeilen = Total); None ohne berechneten Ausweis."
+          },
           "evidence_error": {
             "anyOf": [
               {
@@ -9698,6 +9709,55 @@
           "totals"
         ],
         "title": "CostDisclosureResponse",
+        "type": "object"
+      },
+      "CostDisplayAmounts": {
+        "description": "H-318b: ausgewiesene Betraege der Kostentabelle (Rappen, ganze Einheiten\nbei ``decimals`` 0). Die Zeilen ergeben exakt die Totale: «Gesamtkosten\nerstes Jahr» ist das kaufmaennisch gerundete exakte Total, per groesstem\nRest auf einmalig/laufend und deren Zeilen verteilt. Prozentsaetze bleiben\nexakt (``totals``).",
+        "properties": {
+          "annual_rappen": {
+            "default": 0,
+            "title": "Annual Rappen",
+            "type": "integer"
+          },
+          "decimals": {
+            "default": 0,
+            "title": "Decimals",
+            "type": "integer"
+          },
+          "first_year_rappen": {
+            "default": 0,
+            "title": "First Year Rappen",
+            "type": "integer"
+          },
+          "items": {
+            "description": "Parallel zu cost_items; None ohne Betrag.",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "one_time_rappen": {
+            "default": 0,
+            "title": "One Time Rappen",
+            "type": "integer"
+          },
+          "rule": {
+            "title": "Rule",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule"
+        ],
+        "title": "CostDisplayAmounts",
         "type": "object"
       },
       "CostItem": {

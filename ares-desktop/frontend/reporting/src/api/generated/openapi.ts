@@ -10552,6 +10552,8 @@ export interface components {
             currency?: string;
             /** Data Pending */
             data_pending: boolean;
+            /** @description H-318b: Anzeigebetraege (Zeilen = Total); None ohne berechneten Ausweis. */
+            display_amounts?: components["schemas"]["CostDisplayAmounts"] | null;
             /**
              * Evidence Error
              * @description Maschinenlesbarer Grund bei `evidence_status='blocked'`: snapshot_malformed | snapshot_schema_unsupported | snapshot_run_mismatch | snapshot_context_mismatch | snapshot_hash_mismatch.
@@ -10615,6 +10617,43 @@ export interface components {
             vat?: components["schemas"]["CostVat"] | null;
             /** Warnings */
             warnings?: string[];
+        };
+        /**
+         * CostDisplayAmounts
+         * @description H-318b: ausgewiesene Betraege der Kostentabelle (Rappen, ganze Einheiten
+         *     bei ``decimals`` 0). Die Zeilen ergeben exakt die Totale: «Gesamtkosten
+         *     erstes Jahr» ist das kaufmaennisch gerundete exakte Total, per groesstem
+         *     Rest auf einmalig/laufend und deren Zeilen verteilt. Prozentsaetze bleiben
+         *     exakt (``totals``).
+         */
+        CostDisplayAmounts: {
+            /**
+             * Annual Rappen
+             * @default 0
+             */
+            annual_rappen?: number;
+            /**
+             * Decimals
+             * @default 0
+             */
+            decimals?: number;
+            /**
+             * First Year Rappen
+             * @default 0
+             */
+            first_year_rappen?: number;
+            /**
+             * Items
+             * @description Parallel zu cost_items; None ohne Betrag.
+             */
+            items?: (number | null)[];
+            /**
+             * One Time Rappen
+             * @default 0
+             */
+            one_time_rappen?: number;
+            /** Rule */
+            rule: string;
         };
         /** CostItem */
         CostItem: {

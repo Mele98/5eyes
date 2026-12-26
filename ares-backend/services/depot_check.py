@@ -35,7 +35,7 @@ from core.external_holdings_rule import (
 )
 from core.holdings_rule import DERIVED_IST_STATUS, ist_fully_derived, ist_partially_derived, select_valuation_runs  # noqa: F401
 from core.reason_codes import DomainError
-from core.presentation_rounding import allocation_pct_texts, split_largest_remainder, whole_units
+from core.presentation_rounding import allocation_pct_texts, format_amount_minor, split_largest_remainder, whole_units
 from core.customer_terms import sector_label  # H-306 rest2: deutsche Sektornamen
 from models.allocation import TargetAllocation
 from models.review import Product, RecommendationHolding, RecommendationPosition, RecommendationRun
@@ -500,6 +500,48 @@ def ist_position_display(display: Mapping | None, records, bucket_of) -> dict:
     return out
 
 
+def _depot_target_basis(ta, target_bucket_rappen: Mapping, depot_rappen: int) -> dict | None:
+    """H-318b (Koordinator, Fall w4dc «mixed»): eine Basis je Zeile. Zielquoten
+    gelten fuer jede Groesse, eine fixe Reserve ist ein Betrag. Weicht der
+    Depotwert D von der Strategie S (Summe der Zielbetraege) ab, zaehlt im
+    Depot die Reserve R als Betrag (R / D) und die uebrigen Anlageklassen
+    anteilig auf den Rest: Quote x (D - R) x S / (D x (S - R)). Bei D = S ist
+    der Faktor exakt 1 (unveraendert). None ohne Punktband oder bei D = S."""
+    if ta is None or depot_rappen <= 0:
+        return None
+    fixed = [bucket for bucket in BUCKET_LABELS
+             if is_fixed_band(getattr(ta, f"band_{bucket}_min_bps", None), getattr(ta, f"band_{bucket}_max_bps", None))
+             and target_bucket_rappen.get(bucket)]
+    strategy = sum(max(0, int(v or 0)) for v in target_bucket_rappen.values())
+    reserve = sum(int(target_bucket_rappen[bucket]) for bucket in fixed)
+    if not fixed or strategy <= reserve or strategy == depot_rappen:
+        return None
+    return {"fixed": fixed, "reserve": reserve, "strategy": strategy, "depot": int(depot_rappen),
+            "reserve_by_bucket": {bucket: int(target_bucket_rappen[bucket]) for bucket in fixed},
+            "num": max(0, int(depot_rappen) - reserve) * strategy, "den": int(depot_rappen) * (strategy - reserve)}
+
+
+def _half_up_ratio(num: int, den: int) -> int:
+    return (2 * num + den) // (2 * den)
+
+
+def _on_depot_basis(basis: Mapping, bucket: str, soll_bps: int, raw_min, raw_max, amount_rappen: int):
+    """(Ziel, Band unten, Band oben in bps des Depotwerts; Wert und Total fuer
+    den ungerundeten Bandvergleich)."""
+    depot = basis["depot"]
+    if bucket in basis["fixed"]:
+        # Ist das Depot kleiner als die Reserve, gehoert es ganz in die Reserve (hoechstens 100 %).
+        reserve_bps = min(10000, _half_up_ratio(int(basis["reserve_by_bucket"][bucket]) * 10000, depot))
+        return reserve_bps, reserve_bps, reserve_bps, amount_rappen, depot
+
+    def scaled(bps):
+        return None if bps is None else _half_up_ratio(int(bps) * basis["num"], basis["den"])
+    # Bandvergleich ohne Rundung: Anteil x (S - R) gegen Grenze x (D - R) x S / D.
+    return (scaled(soll_bps), scaled(raw_min), scaled(raw_max),
+            amount_rappen * (basis["strategy"] - basis["reserve"]),
+            max(0, depot - basis["reserve"]) * basis["strategy"])
+
+
 def fixed_reserve_notes(buckets: Mapping, currency: str) -> list[str]:
     """H-310b / H-318b P1-6: Punktband als Frankenbetrag erklaert -- verlangt,
     gehalten und Differenz in der Mandatswaehrung auf den Rappen (P2-6: keine
@@ -524,7 +566,19 @@ def fixed_reserve_notes(buckets: Mapping, currency: str) -> list[str]:
             f"{sign}{exact(abs(gap))} – {'im Band' if item.get('in_band') else 'ausserhalb'}. "
             f"Geprüft wird der Betrag (Toleranz ± {ccy} 1.00); die Prozentangaben sind gerundete Quoten."
         )
+    basis = next((item["ziel_basis"] for item in (buckets or {}).values()
+                  if isinstance(item, Mapping) and item.get("ziel_basis")), None)
+    if basis:
+        notes.append(
+            f"Basis jeder Zeile ist der Depotwert {_whole(ccy, basis['depotwert_rappen'])}: Anteil heute, Ziel, "
+            f"Abweichung und Bandbreite in % davon. Die Strategie umfasst {_whole(ccy, basis['strategie_rappen'])}; "
+            "die fixe Reserve zählt im Depot als Betrag, die übrigen Anlageklassen anteilig auf den Rest."
+        )
     return notes
+
+
+def _whole(ccy: str, minor) -> str:
+    return format_amount_minor(int(minor or 0), ccy)
 
 
 def _mandate_currency(mandate) -> str:
@@ -1699,6 +1753,7 @@ def compute_depot_check(
         key = _bucket_key_from_product(prod)
         target_bucket_rappen[key] = target_bucket_rappen.get(key, 0) + max(
             0, _safe_int(getattr(rec_pos, "target_amount_rappen", 0)))
+    basis = _depot_target_basis(ta, target_bucket_rappen, total_rappen)
     for bucket in BUCKET_LABELS:
         amount_rappen = bucket_amounts_rappen.get(bucket, 0)
         ist_bps = int(round(amount_rappen / total_rappen * 10000)) if total_rappen > 0 else 0
@@ -1719,9 +1774,13 @@ def compute_depot_check(
             # nur eine fehlende Grenze (None) ist "nicht bewertbar".
             if is_fixed_band(raw_min, raw_max) and target_bucket_rappen.get(bucket):
                 fixed_reserve_rappen = target_bucket_rappen[bucket]
+            band_value, band_total = amount_rappen, total_rappen
+            if basis is not None:
+                soll_bps, band_min_bps, band_max_bps, band_value, band_total = _on_depot_basis(
+                    basis, bucket, soll_bps, raw_min, raw_max, amount_rappen)
             in_band = None if (result.get("ist_basiert_auf_soll") or result.get("ist_teilweise_abgeleitet")
                                or result.get("fremdbestand_nicht_bewertbar")) \
-                else in_band_amount(amount_rappen, total_rappen, raw_min, raw_max,
+                else in_band_amount(band_value, band_total, raw_min, raw_max,
                                     reserve_rappen=fixed_reserve_rappen)  # H-318b: ungerundet; H-310b: Punktband in CHF
         result["buckets"][bucket] = {
             "label": BUCKET_LABELS[bucket],
@@ -1736,6 +1795,9 @@ def compute_depot_check(
             "band_fixed_label": fixed_band_label(bucket) if ta is not None and is_fixed_band(raw_min, raw_max) else None,
             # H-310b: verlangte Reserve (CHF-Rappen) des Punktbands; Toleranz +/- CHF 1.
             "band_fixed_reserve_rappen": fixed_reserve_rappen,
+            # H-318b: Ziel/Band auf den Depotwert umgerechnet (None = Quote der Strategie gilt unveraendert).
+            "ziel_basis": None if basis is None else {"depotwert_rappen": total_rappen,
+                                                      "strategie_rappen": basis["strategy"]},
         }
     # STALE-ALLOCATION-HIDE-TARGETS-001 (CIO-Entscheid): ist die Soll-
     # Allokation veraltet (Risikoprofil ODER geaenderte Inputs), werden ihre

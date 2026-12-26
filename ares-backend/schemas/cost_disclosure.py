@@ -125,6 +125,20 @@ class CostVat(BaseModel):
     one_time: Optional[CostVatAmounts] = None
 
 
+class CostDisplayAmounts(BaseModel):
+    """H-318b: ausgewiesene Betraege der Kostentabelle (Rappen, ganze Einheiten
+    bei ``decimals`` 0). Die Zeilen ergeben exakt die Totale: «Gesamtkosten
+    erstes Jahr» ist das kaufmaennisch gerundete exakte Total, per groesstem
+    Rest auf einmalig/laufend und deren Zeilen verteilt. Prozentsaetze bleiben
+    exakt (``totals``)."""
+    rule: str
+    decimals: int = 0
+    items: list[Optional[int]] = Field(default_factory=list, description="Parallel zu cost_items; None ohne Betrag.")
+    one_time_rappen: int = 0
+    annual_rappen: int = 0
+    first_year_rappen: int = 0
+
+
 class CostTotals(BaseModel):
     one_time_rappen: int = 0
     one_time_bps: Optional[int] = None
@@ -228,6 +242,8 @@ class CostDisclosureResponse(BaseModel):
     product_cost_coverage_bps: int = 0
     cost_items: list[CostItem] = Field(default_factory=list)
     totals: CostTotals
+    display_amounts: Optional[CostDisplayAmounts] = Field(
+        None, description="H-318b: Anzeigebetraege (Zeilen = Total); None ohne berechneten Ausweis.")
     is_complete: bool = False
     has_estimates: bool = False
     warnings: list[str] = Field(default_factory=list)

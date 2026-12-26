@@ -17,7 +17,12 @@
  *   Zahlen als vollstaendig/verlaesslich darzustellen
  *   (COST-PUBLICATION-GATE-001).
  */
-import type { CostDisclosureData, CostDisclosureItem, CostDisclosureVat } from '@/api/types';
+import type {
+  CostDisclosureData,
+  CostDisclosureDisplayAmounts,
+  CostDisclosureItem,
+  CostDisclosureVat,
+} from '@/api/types';
 import { ReportPage } from '@/components/ReportPage';
 import { formatBpsAsPct } from '@/lib/format';
 import { formatStoredAmount } from '@/lib/presentationRounding';
@@ -55,6 +60,23 @@ function formatMoneyRappen(rappen: number | null | undefined, currency: string |
   return formatStoredAmount(Number(rappen), unit, 0, { typography: 'screen' });
 }
 
+/** H-318b: Anzeigebetrag aus `display_amounts` (core/customer_terms.py::
+ * cost_display_amounts) -- die Zeilen ergeben exakt die Totale; ohne
+ * Verteilung (aeltere Payloads) der Rohbetrag. */
+function shownMoney(
+  display: CostDisclosureDisplayAmounts | null | undefined,
+  shown: number | null | undefined,
+  raw: number | null | undefined,
+  currency: string | null,
+): string {
+  if (!display) return formatMoneyRappen(raw, currency);
+  const unit = String(currency ?? '').toUpperCase().trim();
+  if (display.decimals && unit && shown !== null && shown !== undefined) {
+    return formatStoredAmount(Number(shown), unit, 2, { typography: 'screen' });
+  }
+  return formatMoneyRappen(shown, currency);
+}
+
 function formatRate(rateBps: number | null): string {
   if (rateBps === null || rateBps === undefined) return '—';
   return formatBpsAsPct(rateBps, { decimals: 2 });
@@ -64,6 +86,7 @@ export function Kostenausweis({ data }: KostenausweisProps) {
   const currency = String(data?.currency ?? '').toUpperCase().trim() || null;
   const totals = data?.totals;
   const items = data?.cost_items ?? [];
+  const display = data?.display_amounts ?? null;
   const warnings = (data?.warnings ?? []).filter(Boolean);
   const isEvidenceBlocked = data?.evidence_status === 'blocked';
   const isDegraded = Boolean(data?.audit_degraded);
@@ -100,9 +123,9 @@ export function Kostenausweis({ data }: KostenausweisProps) {
         <>
           <dl className="grid grid-cols-2 gap-3 border border-rule bg-canvas-subtle p-4 md:grid-cols-4">
             <SummaryTile label="Anlagebasis" value={formatMoneyRappen(data.advisory_wealth_rappen, currency)} />
-            <SummaryTile label="Einmalig" value={formatMoneyRappen(totals?.one_time_rappen, currency) + txNote} />
-            <SummaryTile label="Laufend p.a." value={formatMoneyRappen(totals?.annual_rappen, currency)} />
-            <SummaryTile label="Erstes Jahr" value={formatMoneyRappen(totals?.first_year_rappen, currency) + txNote} />
+            <SummaryTile label="Einmalig" value={shownMoney(display, display?.one_time_rappen, totals?.one_time_rappen, currency) + txNote} />
+            <SummaryTile label="Laufend p.a." value={shownMoney(display, display?.annual_rappen, totals?.annual_rappen, currency)} />
+            <SummaryTile label="Erstes Jahr" value={shownMoney(display, display?.first_year_rappen, totals?.first_year_rappen, currency) + txNote} />
           </dl>
 
           {items.length === 0 && !txMissing ? (
@@ -124,8 +147,12 @@ export function Kostenausweis({ data }: KostenausweisProps) {
                 </tr>
               </thead>
               <tbody>
-                {items.map((item) => (
-                  <CostItemRow key={item.key} item={item} currency={currency} />
+                {items.map((item, index) => (
+                  <CostItemRow
+                    key={item.key}
+                    item={item}
+                    amount={shownMoney(display, display?.items[index], item.amount_rappen, currency)}
+                  />
                 ))}
                 {txMissing ? (
                   <tr className="border-b border-rule last:border-b-0" data-testid="cost-tx-not-disclosable">
@@ -217,7 +244,7 @@ function SummaryTile({ label, value }: { label: string; value: string }) {
   );
 }
 
-function CostItemRow({ item, currency }: { item: CostDisclosureItem; currency: string | null }) {
+function CostItemRow({ item, amount }: { item: CostDisclosureItem; amount: string }) {
   const label = item.is_estimate ? `${item.label} *` : item.label;
   // COST-RENDER-SEMANTICS-001: frequency ist bereits der lokalisierte
   // Backend-Text (einmalig/jährlich/monatlich/quartalsweise/"nicht
@@ -229,7 +256,7 @@ function CostItemRow({ item, currency }: { item: CostDisclosureItem; currency: s
       <td className="py-2 pr-3 text-right align-top text-ink-muted">{frequency}</td>
       <td className="py-2 pr-3 text-right align-top font-mono text-ink">{formatRate(item.rate_bps)}</td>
       <td className="py-2 pr-3 text-right align-top font-mono font-semibold text-ink">
-        {formatMoneyRappen(item.amount_rappen, currency)}
+        {amount}
       </td>
       <td className="py-2 align-top text-micro text-ink-subtle">{(item.basis_label || '—') + rateRoundingNote(item)}</td>
     </tr>

@@ -48,7 +48,7 @@ from services.allocation_publication_gate import (
     assert_report_allocation_matches,
     customer_document_watermark,
 )
-from core.customer_terms import READONLY_VIEW_MODE, normalize_mode
+from core.customer_terms import READONLY_VIEW_MODE, cost_display_amounts, normalize_mode
 from services.document_archive import (
     archive_generated_pdf,
     content_hash_for,
@@ -4274,6 +4274,12 @@ def _ki_money(rappen: int | None, currency: str) -> str:
     return format_amount_minor(rappen, currency)
 
 
+def _ki_shown(display: dict | None, rappen: int | None, currency: str) -> str:
+    if display and display.get("decimals") and rappen is not None:
+        return format_amount_minor(rappen, currency, decimals=2)
+    return _ki_money(rappen, currency)
+
+
 def _ki_bps(bps: int | None) -> str:
     # RC-CH-1 Teil 2b (G7): wie Kostenausweis (format_bps_as_pct, 2 Stellen).
     return format_bps_as_pct(bps, decimals=2)
@@ -4320,13 +4326,16 @@ def _kundeninformation_cost_parts(db: Session, mandate: Mandate, profile: dict) 
     except Exception as exc:  # noqa: BLE001 -- Kundeninformation darf nicht crashen
         logger.warning("Kundeninformation: Kostenausweis nicht verfuegbar: %s", exc)
         payload = {"data_pending": True}
+    # H-318b: Zeilen und Total aus der gemeinsamen Anzeigeverteilung (Summe geht auf).
+    display = cost_display_amounts(payload)
     if not payload.get("data_pending") and payload.get("evidence_status") != "blocked":
-        for item in payload.get("cost_items") or []:
+        for index, item in enumerate(payload.get("cost_items") or []):
             if not item.get("included_in_total", True):
                 continue
             cost_lines.append((
                 f"{item.get('label') or 'Kosten'} ({item.get('frequency') or ''})".strip(),
-                f"{_ki_bps(item.get('rate_bps'))} · {_ki_money(item.get('amount_rappen'), currency)}",
+                f"{_ki_bps(item.get('rate_bps'))} · "
+                f"{_ki_shown(display, display['items'][index] if display else item.get('amount_rappen'), currency)}",
             ))
     fee_missing = fee_agreement_missing(payload) and payload.get("evidence_status") != "blocked"
     if fee_missing:
@@ -4339,7 +4348,8 @@ def _kundeninformation_cost_parts(db: Session, mandate: Mandate, profile: dict) 
         cost_lines.append((
             "Total erstes Jahr",
             f"{_ki_bps(totals.get('first_year_bps'))} · "
-            f"{_ki_money(totals.get('first_year_rappen'), currency)}",
+            f"{_ki_shown(display, display['first_year_rappen'] if display else totals.get('first_year_rappen'),
+                         currency)}",
         ))
         note = (
             "Stand des aktuellen Ex-ante-Kostenausweises "

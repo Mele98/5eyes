@@ -870,6 +870,35 @@ describe('Section 17: Kostenausweis (CERT-COST-PUBLICATION-001)', () => {
     expect(row).not.toHaveTextContent('0.00');
   });
 
+  it('H-318b: Zeilen ergeben exakt die Totale (display_amounts, Erstanlage-Fall)', () => {
+    // Exakt 21'600.00 + 1'749.60 + 4'871.54 = 28'221.14 -> CHF 28'221; einzeln gerundet
+    // stuende 4'872 (Summe 28'222). Verteilung nach groesstem Rest aus dem Backend.
+    const row = (key: string, label: string, frequency: string, amount: number) => ({
+      key, label, category: 'Kosten', frequency, rate_bps: 10, amount_rappen: amount,
+      basis_rappen: 270_000_000, basis_label: 'Basis', source: 'Test', is_estimate: false,
+      included_in_total: true,
+    });
+    const data = makeCostDisclosure({
+      cost_items: [
+        row('fee', 'Gebühr', 'jährlich', 2_160_000),
+        row('vat', 'MWST', 'jährlich', 174_960),
+        row('ter', 'TER', 'jährlich', 487_154),
+        row('tx', 'Transaktionskosten', 'einmalig', 308_117),
+      ],
+      totals: { one_time_rappen: 308_117, one_time_bps: 11, annual_rappen: 2_822_114, annual_bps: 105,
+        first_year_rappen: 3_130_231, first_year_bps: 116 },
+      display_amounts: { rule: 'groesster_rest_ganze_einheiten', decimals: 0,
+        items: [2_160_000, 175_000, 487_100, 308_100],
+        one_time_rappen: 308_100, annual_rappen: 2_822_100, first_year_rappen: 3_130_200 },
+    });
+    render(withRouter(<Kostenausweis data={data} />));
+    expect(screen.getByText('TER').closest('tr')).toHaveTextContent("CHF 4'871");
+    expect(screen.getByText('MWST').closest('tr')).toHaveTextContent("CHF 1'750");
+    expect(screen.queryByText("CHF 4'872")).not.toBeInTheDocument();
+    expect(screen.getByText("CHF 28'221")).toBeInTheDocument();
+    expect(screen.getAllByText("CHF 31'302").length).toBeGreaterThan(0);
+  });
+
   it('nutzt die echte Mandats-Waehrung statt hartkodiertem CHF', () => {
     render(withRouter(<Kostenausweis data={makeCostDisclosure({ currency: 'EUR' })} />));
     expect(screen.getAllByText(/EUR /).length).toBeGreaterThan(0);
