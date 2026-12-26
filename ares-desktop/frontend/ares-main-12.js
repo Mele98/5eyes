@@ -3273,6 +3273,7 @@ function dcRender(data, stress){
   document.getElementById('dc-fc-hhi').textContent = noIst ? '—' : hhi.top_positions || 0;
 
   dcRenderTopPositions(d.top_positions || []);
+  if(typeof dcRenderKennzahlen==='function') dcRenderKennzahlen(data); // H-314 W4-5/W4-6
   dcRenderLiquidity(d.liquidity_profile || {});
   dcRenderStressReplays(stress);
   dcRenderWarnings(data.warnings || []);
@@ -3351,12 +3352,14 @@ function dcRenderTopPositions(positions){
     return;
   }
   var B = 'padding:4px;border:1px solid var(--b1)', td = function(st, v){ return '<td style="' + B + st + '">' + v + '</td>'; };
+  var rt = positions.some(function(p){ return 'credit_rating' in p; }); // H-314 W4-6: Rating ab V3
   var html = '<table style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr style="background:var(--bg2)">'
-    + ['#:left','Position:left','Asset-Klasse:left','Betrag:right','%:right','TER:right'].map(function(h){ h = h.split(':'); return '<th style="' + B + ';text-align:' + h[1] + '">' + h[0] + '</th>'; }).join('') + '</tr></thead><tbody>';
+    + ['#:left','Position:left','Asset-Klasse:left'].concat(rt ? ['Rating:left'] : [],['Betrag:right','%:right','TER:right']).map(function(h){ h = h.split(':'); return '<th style="' + B + ';text-align:' + h[1] + '">' + h[0] + '</th>'; }).join('') + '</tr></thead><tbody>';
   positions.forEach(function(p, idx){
     html += '<tr>' + td('', idx+1)
       + td('', '<div style="font-weight:600">'+escapeHtml(p.product_name)+'</div>'+(p.isin?'<div style="font-size:12px;color:var(--n5)">ISIN '+escapeHtml(p.isin)+'</div>':''))
       + td(';font-size:12px;color:var(--n6)', escapeHtml(p.asset_class)+(p.sub_asset_class?' · '+escapeHtml(p.sub_asset_class):''))
+      + (rt ? td('', p.credit_rating == null ? '—' : p.credit_rating === 'nicht_erfasst' ? 'nicht erfasst' : escapeHtml(p.credit_rating)) : '')
       + td(';text-align:right', dcFmtCHF(p.amount_rappen)) + td(';text-align:right;font-weight:600', dcFmtPct(p.weight_bps))
       + td(';text-align:right;color:var(--n6)', p.ter_bps ? fmtPct(p.ter_bps,2) : '—') + '</tr>';
   });
@@ -6823,9 +6826,7 @@ async function createNewUser() {
 }
 
 
-// ════════════════════════════════════════════════════════════
 // SECTION: HELPERS (parseCHF, showModalFeedback, getActive*)
-// ════════════════════════════════════════════════════════════
 function showModalFeedback(eid,btn,msg,isErr){
   var e=document.getElementById(eid);
   if(e){e.textContent=msg;e.style.color=isErr?'var(--neg)':'var(--pos)';e.style.display='block';
@@ -12603,9 +12604,7 @@ function normalizeFrequencyValue(value){
   };
   return map[norm]||raw||'jährlich';
 }
-// ════════════════════════════════════════════════════════════
 // SECTION: SAVE HANDLERS (saveCashflow, saveGoal, saveWealthPosition, saveClientData)
-// ════════════════════════════════════════════════════════════
 
 function cashflowFrequencyKey(value){
   return String(normalizeFrequencyValue(value)||'')

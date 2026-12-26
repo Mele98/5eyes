@@ -1528,7 +1528,7 @@ from services.portfolio_engine_cma import (  # noqa: F401,E402
     _identity_cholesky,
     _inflation_path_series,
     _is_valid_cholesky,
-    _portfolio_volatility_bps,
+    _portfolio_volatility_bps, cma_content_binding, exante_tracking_error,  # W4-5 Depot-Check (Re-Export)
     _sub_class_intra_correlation_x100,
     _portfolio_weighted_ter_bps,
     _real_series_from_nominal,

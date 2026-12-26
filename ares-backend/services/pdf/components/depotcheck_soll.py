@@ -305,12 +305,18 @@ def fixed_reserve_notes(buckets: Mapping[str, Mapping[str, object]], base_curren
 
 def make_ist_position_table(positions: list[dict], base_currency: str) -> Table:
     """H-306 AUD-DC-02: die grössten Positionen des heutigen Depots (Gewicht am
-    Depotwert). Titel ausserhalb der Empfehlung ohne belegte TER: «nicht belegt»."""
-    rows = [["Position", "Anlageklasse", "Wert", "Anteil", "TER"]]
+    Depotwert). Titel ausserhalb der Empfehlung ohne belegte TER: «nicht belegt».
+    H-314 W4-6: ab Version 3 mit Spalte «Rating» (erfasstes Rating der
+    Obligationen, dasselbe Feld wie die Bonitätsverteilung)."""
+    with_rating = any("credit_rating" in item for item in positions)
+    header = ["Position", "Anlageklasse", "Wert", "Anteil", "TER"]
+    if with_rating:
+        header.insert(2, "Rating")
+    rows = [header]
     for item in positions[:10]:
         ter = item.get("ter_bps")
         outside = bool(item.get("ausserhalb_empfehlung"))
-        rows.append([
+        row = [
             Paragraph(
                 f'<font name="{FONT_BOLD}">{_esc(item.get("product_name") or "-")}</font>'
                 + (f'<br/><font color="#64748b" size="7.5">ISIN {_esc(item.get("isin"))}</font>'
@@ -322,16 +328,52 @@ def make_ist_position_table(positions: list[dict], base_currency: str) -> Table:
             _format_amount(int(item.get("amount_rappen") or 0), base_currency),
             format_bps_as_pct(int(item.get("weight_bps") or 0), decimals=1),
             format_bps_as_pct(int(ter), decimals=2) if ter and not outside else "nicht belegt",
-        ])
+        ]
+        if with_rating:
+            row.insert(2, Paragraph(_esc(credit_rating_text(item.get("credit_rating"))), _cell_style()))
+        rows.append(row)
     if len(rows) == 1:
-        rows.append(["-", "Keine bewerteten Positionen.", "-", "-", "-"])
-    table = _styled_table(rows, [0.40, 0.18, 0.16, 0.12, 0.14], right_from=2)
+        rows.append(["-", "Keine bewerteten Positionen."] + ["-"] * (len(header) - 2))
+    fractions = [0.34, 0.16, 0.12, 0.15, 0.10, 0.13] if with_rating else [0.40, 0.18, 0.16, 0.12, 0.14]
+    table = _styled_table(rows, fractions, right_from=3 if with_rating else 2)
     table.setStyle(TableStyle([
         ("FONTSIZE", (0, 1), (-1, -1), max(7, FONT_SIZE_TABLE - 0.5)),
         ("TOPPADDING", (0, 0), (-1, -1), 3),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
     ]))
     return table
+
+
+def credit_rating_text(value) -> str:
+    """Rating-Zelle: Klasse wie erfasst; leer = «nicht erfasst»; ohne
+    Obligation «-» (wie die App, dcRatingText)."""
+    if value is None:
+        return "-"
+    return "nicht erfasst" if value == "nicht_erfasst" else str(value)
+
+
+#: H-314 W4-6: Zeilen der Bonitätstabelle (Schlüssel der Verteilung).
+CREDIT_GROUP_ROWS = (
+    ("Investment Grade (AAA bis BBB)", "investment_grade_bps"),
+    ("High Yield (BB bis CCC)", "high_yield_bps"),
+    ("Ohne Rating (NR)", "nr_bps"),
+    ("Kein Rating erfasst", "nicht_erfasst_bps"),
+)
+
+
+def make_credit_quality_table(block: Mapping) -> Table:
+    """H-314 W4-6: Bonität der Obligationen heute und in der Strategie
+    (Anteil am Obligationenbetrag, Summe 100 %)."""
+    ist = block.get("ist") or {}
+    soll = block.get("soll")
+    rows = [["Bonität", "Heute", "Strategie"]]
+    for label, key in CREDIT_GROUP_ROWS:
+        rows.append([
+            label,
+            format_bps_as_pct(int(ist.get(key) or 0), decimals=1),
+            format_bps_as_pct(int(soll.get(key) or 0), decimals=1) if soll else "-",
+        ])
+    return _styled_table(rows, [0.56, 0.22, 0.22], right_from=1)
 
 
 def make_kpi_grid(values: Sequence[tuple[str, str]]) -> Table:

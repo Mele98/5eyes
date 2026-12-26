@@ -21,6 +21,13 @@ Benchmark-Referenz (Gewichte + Status) und ``stress_catalog_hash()`` samt den
 damit gerechneten Stress-Szenarien. JSON und PDF lesen diese gespeicherten
 Werte; weicht der Live-Stand ab, weist das PDF den gespeicherten Stand mit
 "Stand vom <Datum>" aus. Version 1 (ohne ``inputs``) bleibt lesbar.
+
+Version 3 (H-314 W4-5/W4-6, gemeinsam mit W4-1) traegt im Ergebnis die
+Bonitaet der Obligationen (``bond_credit_quality``) und den Tracking Error ex
+ante (``tracking_error_exante``) und bindet in ``inputs`` die verwendeten
+Kapitalmarktannahmen (``cma_hash`` ueber den Inhalt der CMA-Zeile samt
+Korrelation, ``correlation_matrix_digest``). Versionen 1 und 2 bleiben lesbar;
+ihre Antwort zeigt beide Kennzahlen als «für diesen Depotcheck nicht berechnet».
 """
 from __future__ import annotations
 
@@ -34,6 +41,7 @@ from sqlalchemy.orm import Session
 from models.allocation import TargetAllocation
 from models.mandates import Mandate
 from models.snapshots import DepotSnapshot
+from core import customer_terms as _terms
 from core.customer_terms import sector_labels
 from core.fee_agreement import SIDE_BENCHMARK, SideFeeInvalid, depot_cost_comparison, parse_side_fee_json  # H-316
 from services.depot_check import _select_latest_run, compute_depot_check, has_external_holdings, provider_fee_depots_valued
@@ -60,6 +68,8 @@ logger = logging.getLogger(__name__)
 
 # H-316 (V3): Inputs binden zusaetzlich die Gebuehren je Vergleichsseite
 # (IST-Anbietergebuehr je Depot mit Wert, Benchmark-Gebuehr); V1/V2 bleiben lesbar.
+# H-314 W4-5 (V3): zusaetzlich die CMA des Tracking Errors (Integration 3e:
+# beide PRs fuehren V3 ein, V3 bindet beides).
 DEPOT_CHECK_ANALYSIS_VERSION = "DepotCheckAnalysisV3"
 DEPOT_CHECK_ANALYSIS_VERSION_V2 = "DepotCheckAnalysisV2"
 DEPOT_CHECK_ANALYSIS_VERSION_V1 = "DepotCheckAnalysisV1"
@@ -79,8 +89,20 @@ _INPUT_KEYS_V2 = (
     "captured_on", "cost_disclosure", "cost_disclosure_hash", "cost_evidence_content_hash",
     "benchmark", "benchmark_hash", "stress_catalog_hash", "stress", "stress_hash",
 )
-_INPUT_KEYS = _INPUT_KEYS_V2 + ("side_fees", "side_fees_hash")
-_INPUT_KEYS_BY_VERSION = {DEPOT_CHECK_ANALYSIS_VERSION_V2: _INPUT_KEYS_V2, DEPOT_CHECK_ANALYSIS_VERSION: _INPUT_KEYS}
+# H-316: Gebuehren je Vergleichsseite.
+_SIDE_FEE_INPUT_KEYS = ("side_fees", "side_fees_hash")
+# H-314 W4-5: CMA des Tracking Errors (None, wenn kein TE gerechnet wurde).
+_CMA_INPUT_KEYS = ("cma_hash", "correlation_matrix_digest")
+_INPUT_KEYS = _INPUT_KEYS_V2 + _SIDE_FEE_INPUT_KEYS + _CMA_INPUT_KEYS
+_INPUT_KEYS_BY_VERSION = {
+    DEPOT_CHECK_ANALYSIS_VERSION_V2: _INPUT_KEYS_V2,
+    DEPOT_CHECK_ANALYSIS_VERSION: _INPUT_KEYS,
+}
+#: H-314: Kennzahlen, die erst ab Version 3 im Ergebnis stehen.
+_V3_RESULT_BLOCKS = (
+    ("bond_credit_quality", _terms.CREDIT_QUALITY_TITLE),
+    ("tracking_error_exante", _terms.TE_EXANTE_TITLE),
+)
 # Text wie bisher im PDF-Fallback (routers/pdf_reports.py).
 COST_PENDING_NOTE = "Kostenausweis ist fuer diese Empfehlung noch nicht verfuegbar."
 BENCHMARK_FAILED_STATUS = {
@@ -99,6 +121,7 @@ _INPUT_LABELS = (
     ("stress_catalog_hash", "Stresskatalog"),
     ("side_fees_hash", "Gebühren je Vergleichsseite"),
 )
+_INPUT_LABELS_V3 = _INPUT_LABELS + (("cma_hash", "Kapitalmarktannahmen"),)
 _IDENTITY_KEYS = (
     "analysis_snapshot_id", "analysis_version", "snapshot_id", "snapshot_hash",
     "as_of", "result_hash", "target_allocation_id", "recommendation_run_id",
@@ -153,7 +176,16 @@ def _benchmark_reference(db: Session, mandate: Mandate) -> dict:
     return {"weights_bps": weights, "status": resolution.public()}
 
 
-def capture_depot_check_inputs(db: Session, mandate: Mandate, *, gate=None, turnover_basis=None) -> dict:
+def cma_binding_of(result) -> dict:
+    """H-314 W4-5: CMA-Bindung (``cma_hash``, ``correlation_matrix_digest``)
+    aus dem Tracking-Error-Block eines Depot-Check-Ergebnisses."""
+    block = (result or {}).get("tracking_error_exante") or {}
+    return {key: block.get(key) for key in _CMA_INPUT_KEYS}
+
+
+def capture_depot_check_inputs(
+    db: Session, mandate: Mandate, *, gate=None, turnover_basis=None, cma_binding=None,
+) -> dict:
     """Kosten-, Benchmark- und Stress-Inputs des Depot-Checks (kanonisch).
 
     Dieselbe Funktion liefert die gebundenen Inputs beim Speichern und den
@@ -164,6 +196,9 @@ def capture_depot_check_inputs(db: Session, mandate: Mandate, *, gate=None, turn
     H-306 AUD-DC-05: ``turnover_basis`` ist die Umschlagsbasis der Bewertung,
     zu der diese Inputs gehoeren (``result["umschlagsbasis"]``); ohne sie
     schaetzt der Kostenausweis auf den Zielbetraegen und sagt das.
+
+    H-314 W4-5: ``cma_binding`` (``cma_binding_of(result)``) bindet die CMA des
+    Tracking Errors derselben Bewertung (Version 3).
     """
     from services import backtest_stress
 
@@ -194,6 +229,7 @@ def capture_depot_check_inputs(db: Session, mandate: Mandate, *, gate=None, turn
     inputs["stress_hash"] = _sha256(inputs["stress"])
     inputs["side_fees"] = json.loads(_canonical(_side_fees_input(db, mandate)))
     inputs["side_fees_hash"] = _sha256(inputs["side_fees"])
+    inputs.update(cma_binding_of({"tracking_error_exante": cma_binding or {}}))
     return inputs
 
 
@@ -215,9 +251,16 @@ def bound_cost_comparison(inputs: Mapping | None) -> dict | None:
     return depot_cost_comparison(list(inputs["side_fees"].get("provider_depots") or []), inputs.get("cost_disclosure"))
 
 
-def _verify_inputs(inputs, version: str = DEPOT_CHECK_ANALYSIS_VERSION) -> None:
-    if not isinstance(inputs, dict) or set(inputs) != set(_INPUT_KEYS_BY_VERSION.get(version, _INPUT_KEYS)):
+def _verify_inputs(inputs, *, version: str = DEPOT_CHECK_ANALYSIS_VERSION, result=None) -> None:
+    keys = _INPUT_KEYS_BY_VERSION.get(version, _INPUT_KEYS)
+    if not isinstance(inputs, dict) or set(inputs) != set(keys):
         raise DepotCheckAnalysisIntegrityError("Gebundene Depot-Check-Inputs sind unvollstaendig.")
+    if version == DEPOT_CHECK_ANALYSIS_VERSION and {
+        key: inputs[key] for key in _CMA_INPUT_KEYS
+    } != cma_binding_of(result):
+        raise DepotCheckAnalysisIntegrityError(
+            "Gebundene Kapitalmarktannahmen widersprechen dem Tracking Error des Ergebnisses."
+        )
     if not isinstance(inputs["cost_disclosure"], dict):
         raise DepotCheckAnalysisIntegrityError("Gebundener Kostenausweis fehlt.")
     for part, digest in (
@@ -248,7 +291,8 @@ def bound_inputs_note(analysis: dict, live_inputs: dict) -> str | None:
             "gespeicherte Depot-Check (Version 1) bindet sie nicht. Fuer einen "
             "vollstaendig gebundenen Stand den Depot-Check neu speichern."
         )
-    changed = [label for key, label in _INPUT_LABELS if key in stored and stored[key] != live_inputs.get(key)]
+    labels = _INPUT_LABELS_V3 if analysis.get("analysis_version") == DEPOT_CHECK_ANALYSIS_VERSION else _INPUT_LABELS
+    changed = [label for key, label in labels if key in stored and stored[key] != live_inputs.get(key)]
     if not changed:
         return None
     stand = date.fromisoformat(stored["captured_on"]).strftime("%d.%m.%Y")
@@ -285,7 +329,9 @@ def build_depot_check_analysis(
         "recommendation_run_id": str(run.id) if run is not None else None,
         "result": result,
         "result_hash": _sha256(result),
-        "inputs": capture_depot_check_inputs(db, mandate, gate=gate, turnover_basis=result.get("umschlagsbasis")),
+        "inputs": capture_depot_check_inputs(
+            db, mandate, gate=gate, turnover_basis=result.get("umschlagsbasis"),
+            cma_binding=cma_binding_of(result)),
     }
     analysis_hash = _sha256(body)
     return {**body, "analysis_hash": analysis_hash, "analysis_snapshot_id": f"dca-{analysis_hash[:24]}"}
@@ -303,7 +349,7 @@ def verify_depot_check_analysis(analysis) -> dict:
     if analysis["result_hash"] != _sha256(analysis["result"]):
         raise DepotCheckAnalysisIntegrityError("Depot-Check-Ergebnis stimmt nicht mit seinem Hash ueberein.")
     if "inputs" in body_keys:
-        _verify_inputs(analysis["inputs"], analysis.get("analysis_version"))
+        _verify_inputs(analysis["inputs"], version=analysis["analysis_version"], result=analysis["result"])
     expected = _sha256({key: analysis[key] for key in body_keys})
     if analysis["analysis_hash"] != expected or analysis["analysis_snapshot_id"] != f"dca-{expected[:24]}":
         raise DepotCheckAnalysisIntegrityError("Depot-Check-Snapshot-Hash stimmt nicht mit dem Inhalt ueberein.")
@@ -321,7 +367,17 @@ def public_depot_check_payload(analysis: dict) -> dict:
     if "inputs" in analysis:
         payload["inputs"] = analysis["inputs"]
         payload["cost_comparison"] = bound_cost_comparison(analysis["inputs"])  # H-316
+    # H-314: aeltere Versionen haben die Kennzahlen nicht -- ausdruecklich
+    # «nicht berechnet», nie nachgerechnet (nur Antwort, Ergebnis unveraendert).
+    for key, title in _V3_RESULT_BLOCKS:
+        if key not in payload:
+            payload[key] = not_computed_block(title)
     return payload
+
+
+def not_computed_block(title: str) -> dict:
+    """Kennzahl eines Depot-Checks vor Version 3: «für diesen Depotcheck nicht berechnet»."""
+    return {"status": "nicht_berechnet", "reason_code": None, "texte": [_terms.not_computed_line(title)]}
 
 
 # --- Persistenz (append-only Tabelle depot_check_analysis_snapshots) --------

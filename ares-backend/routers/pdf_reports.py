@@ -3095,9 +3095,11 @@ def _build_depotcheck_data(
         bound_cost_comparison,
         bound_inputs_note,
         capture_depot_check_inputs,
+        cma_binding_of,
     )
 
     dc, projection_gate = gate or _depotcheck_gate(mandate, db)
+    live_cma_binding = cma_binding_of(dc)  # H-314 W4-5: CMA der Live-Bewertung
     if analysis is not None:
         assert_analysis_matches_current_allocation(db, mandate, analysis)
         dc = analysis["result"]
@@ -3106,7 +3108,8 @@ def _build_depotcheck_data(
     # Abgleich prueft Kosten-, Benchmark- und Stress-Daten; Bestandsaenderungen
     # bindet der Depot-Snapshot), ohne Analyse die der Live-Bewertung.
     live_inputs = capture_depot_check_inputs(
-        db, mandate, gate=projection_gate, turnover_basis=(dc or {}).get("umschlagsbasis"))
+        db, mandate, gate=projection_gate, turnover_basis=(dc or {}).get("umschlagsbasis"),
+        cma_binding=live_cma_binding)
     inputs = identity.get("inputs") or live_inputs
     inputs_note = bound_inputs_note(analysis, live_inputs) if analysis is not None else None
     sr = inputs["stress"]
@@ -3266,6 +3269,10 @@ def _build_depotcheck_data(
         without_holdings=bool(without_holdings and analysis is None),
         depot_position_recorded=bool(without_holdings and analysis is None) and _depot_position_recorded(db, mandate),
         inputs_note=inputs_note,
+        # H-314 W4-5/W4-6: gespeicherte Bloecke (aeltere Versionen: None ->
+        # «für diesen Depotcheck nicht berechnet»).
+        tracking_error_exante=dc.get("tracking_error_exante"),
+        bond_credit_quality=dc.get("bond_credit_quality"),
     )
 
 

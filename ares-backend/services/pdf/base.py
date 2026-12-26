@@ -589,6 +589,10 @@ class DepotCheckData:
     # DEPOT-E2E-SNAPSHOT-001 (c): Hinweis, wenn die im Depot-Check gebundenen
     # Kosten-/Benchmark-/Stress-Inputs vom Live-Stand abweichen ("Stand vom").
     inputs_note: str | None = None
+    # H-314 W4-5 / W4-6: gespeicherte Kennzahlbloecke des Depot-Checks
+    # (Tracking Error ex ante, Bonitaet der Obligationen); None = Version vor 3.
+    tracking_error_exante: dict | None = None
+    bond_credit_quality: dict | None = None
 
 
 @dataclass(frozen=True)

@@ -34,9 +34,12 @@ from core.external_holdings_rule import (
     unvalued_message,
 )
 from core.holdings_rule import DERIVED_IST_STATUS, ist_fully_derived, ist_partially_derived, select_valuation_runs  # noqa: F401
-from core.reason_codes import DomainError
+from core.reason_codes import DomainError, ReasonCode
 from core.customer_terms import sector_label  # H-306 rest2: deutsche Sektornamen
-from models.allocation import TargetAllocation
+from core import customer_terms as _terms
+from core.bucket_apportionment import largest_remainder
+from core.presentation_rounding import format_bps_as_pct, format_number
+from models.allocation import CapitalMarketAssumption, TargetAllocation
 from models.review import Product, RecommendationHolding, RecommendationPosition, RecommendationRun
 from models.wealth import WealthPosition
 from services import cost_disclosure as _cost_disclosure
@@ -362,7 +365,189 @@ def _init_result_dict(mandate: Mandate) -> dict:
         "umschlagsbasis": None,
         # H-306 AUD-DC-09: Kundenhinweis bei "unvollstaendig", sonst None.
         "ist_bewertung_hinweis": None,
+        # H-314 W4-6: Bonitaet der Obligationen aus dem erfassten Rating
+        # (siehe _credit_quality_block); ohne Obligationen «nicht anwendbar».
+        "bond_credit_quality": _credit_quality_unavailable(ReasonCode.RATING_NO_BOND_EXPOSURE.value),
+        # H-314 W4-5: Tracking Error IST gegenueber SOLL (ex ante, CMA des Laufs).
+        "tracking_error_exante": _tracking_error_unavailable(ReasonCode.TE_EXANTE_SOLL_HIDDEN.value),
         "warnings": [],
+    }
+
+
+# --- H-314 W4-6: Bonitaetsverteilung der Obligationen ------------------------
+#: Erfasste Werte wie ``schemas.review._CREDIT_RATINGS``; leer = «nicht erfasst».
+RATING_CLASSES = ("AAA", "AA", "A", "BBB", "BB", "B", "CCC", "NR")
+RATING_NOT_RECORDED = "nicht_erfasst"
+RATING_KEYS = RATING_CLASSES + (RATING_NOT_RECORDED,)
+_INVESTMENT_GRADE = ("AAA", "AA", "A", "BBB")
+_HIGH_YIELD = ("BB", "B", "CCC")
+_RATING_GROUPS = ("investment_grade", "high_yield", "nr", "nicht_erfasst")
+#: Katalogwert mit Version (Vorschlag E-15 an die IC, nicht freigegeben):
+#: Hinweis, wenn High Yield + ohne Rating mehr als X des Obligationenbetrags sind.
+CREDIT_QUALITY_CATALOG = {
+    "version": "credit_quality_catalog_v1",
+    "hy_unrated_hint_threshold_bps": 1000,
+    "ic_released": False,
+}
+CREDIT_QUALITY_CATALOG_HASH = evidence_hash(CREDIT_QUALITY_CATALOG)
+CREDIT_STATUS_COMPUTED = "berechnet"
+CREDIT_STATUS_NOT_APPLICABLE = "nicht_anwendbar"
+CREDIT_STATUS_NOT_COMPUTED = "nicht_berechnet"
+
+
+def _credit_rating_class(product) -> str:
+    """Erfasstes Rating (``Product.credit_rating``) als Klasse; leer oder
+    unbekannt = «nicht erfasst». Kein Proxy aus Name oder Sub-Klasse."""
+    raw = str(getattr(product, "credit_rating", None) or "").strip().upper()
+    return raw if raw in RATING_CLASSES else RATING_NOT_RECORDED
+
+
+def _rating_distribution(position_amounts: Mapping[str, int], position_rating: Mapping[str, str]) -> dict | None:
+    """W4-6: Verteilung des Obligationenbetrags O auf die Ratingklassen.
+
+    s_k = Summe der Betraege mit Rating k / O, in bp mit groesstem Rest
+    (Summe 10000); NR und «nicht erfasst» getrennt, keines zaehlt zu
+    Investment Grade. Abdeckung = Anteil von O mit erfasstem Wert (inkl. NR).
+    Ohne Obligationen ``None`` («nicht anwendbar», nie 0 %)."""
+    amounts = {key: 0 for key in RATING_KEYS}
+    for key, amount in position_amounts.items():
+        if int(amount or 0) > 0:
+            amounts[position_rating.get(key, RATING_NOT_RECORDED)] += int(amount)
+    total = sum(amounts.values())
+    if total <= 0:
+        return None
+    group_amounts = {
+        "investment_grade": sum(amounts[k] for k in _INVESTMENT_GRADE),
+        "high_yield": sum(amounts[k] for k in _HIGH_YIELD),
+        "nr": amounts["NR"],
+        "nicht_erfasst": amounts[RATING_NOT_RECORDED],
+    }
+    groups = largest_remainder(10000, group_amounts, _RATING_GROUPS)
+    return {
+        "betrag_rappen": total,
+        "betrag_je_klasse_rappen": amounts,
+        "klassen_bps": largest_remainder(10000, amounts, RATING_KEYS),
+        "investment_grade_bps": groups["investment_grade"],
+        "high_yield_bps": groups["high_yield"],
+        "ohne_rating_bps": groups["nr"] + groups["nicht_erfasst"],
+        "nr_bps": groups["nr"],
+        "nicht_erfasst_bps": groups["nicht_erfasst"],
+        "abdeckung_bps": int(round((total - amounts[RATING_NOT_RECORDED]) / total * 10000)),
+        "high_yield_ohne_rating_rappen": group_amounts["high_yield"] + amounts["NR"] + amounts[RATING_NOT_RECORDED],
+    }
+
+
+def _credit_quality_unavailable(reason_code: str) -> dict:
+    """Bonitaet ohne Zahl: «nicht anwendbar» (keine Obligationen) oder
+    «nicht berechnet» (IST nicht vollstaendig bewertet)."""
+    if reason_code == ReasonCode.RATING_NO_BOND_EXPOSURE.value:
+        status, lines = CREDIT_STATUS_NOT_APPLICABLE, [_terms.CREDIT_NOT_APPLICABLE_TEXT]
+    else:
+        status = CREDIT_STATUS_NOT_COMPUTED
+        lines = [_terms.not_computed_line(_terms.CREDIT_QUALITY_TITLE, _terms.CREDIT_REASON_TEXTS.get(reason_code))]
+    return {"status": status, "reason_code": reason_code, "ist": None, "soll": None,
+            "texte": lines, "hinweise": []}
+
+
+def _credit_quality_block(result: dict, ist_amounts: Mapping[str, int], soll_amounts: Mapping[str, int],
+                          position_rating: Mapping[str, str], subclass_hy_unrated: int) -> dict:
+    """W4-6: Bonitaetsblock des Depot-Checks (eine Rechenstelle, API/App/PDF
+    lesen ihn). Bezug O = Obligationen des bewerteten IST inklusive
+    Fremdtitel (ohne Rating = «nicht erfasst»); SOLL aus den Zielbetraegen."""
+    if result.get("ist_bewertung_status") != IST_STATUS_COMPLETE:
+        return _credit_quality_unavailable(ReasonCode.STRESS_EXPOSURE_NOT_VALUED.value)
+    ist = _rating_distribution(ist_amounts, position_rating)
+    if ist is None:
+        return _credit_quality_unavailable(ReasonCode.RATING_NO_BOND_EXPOSURE.value)
+    soll = None if result.get("soll_ausgeblendet") else _rating_distribution(soll_amounts, position_rating)
+    depot = int(result.get("total_advisory_wealth_rappen") or 0)
+    threshold = CREDIT_QUALITY_CATALOG["hy_unrated_hint_threshold_bps"]
+    exceeded = ist["high_yield_ohne_rating_rappen"] * 10000 > threshold * ist["betrag_rappen"]
+    pct = lambda bps: format_bps_as_pct(bps, decimals=1)  # noqa: E731
+    hints = []
+    if exceeded:
+        share = int(round(ist["high_yield_ohne_rating_rappen"] / ist["betrag_rappen"] * 10000))
+        hints.append(_terms.CREDIT_THRESHOLD_TEXT.format(
+            z=pct(share), x=pct(threshold), ic=_terms.IC_UNRELEASED_FOOTER))
+    if subclass_hy_unrated:
+        hints.append(_terms.CREDIT_SUBCLASS_HY_TEXT.format(n=subclass_hy_unrated))
+    return {
+        "status": CREDIT_STATUS_COMPUTED, "reason_code": None,
+        "ist": ist, "soll": soll,
+        # Anteil High Yield + ohne Rating am ganzen Depot V (bp von V).
+        "high_yield_ohne_rating_depot_bps": (
+            int(round(ist["high_yield_ohne_rating_rappen"] / depot * 10000)) if depot > 0 else None),
+        "schwelle_bps": threshold, "schwelle_ueberschritten": exceeded,
+        "katalog_version": CREDIT_QUALITY_CATALOG["version"], "katalog_hash": CREDIT_QUALITY_CATALOG_HASH,
+        "texte": [
+            _terms.CREDIT_QUALITY_TEXT.format(
+                ig=pct(ist["investment_grade_bps"]), hy=pct(ist["high_yield_bps"]),
+                nr=pct(ist["nr_bps"]), ne=pct(ist["nicht_erfasst_bps"])),
+            _terms.CREDIT_HY_TEXT,
+            _terms.CREDIT_FUND_LIMIT_TEXT,
+        ],
+        "hinweise": hints,
+    }
+
+
+# --- H-314 W4-5: Tracking Error IST gegenueber SOLL (ex ante) -----------------
+TE_STATUS_COMPUTED = "berechnet"
+TE_STATUS_NOT_COMPUTED = "nicht_berechnet"
+
+
+def _tracking_error_unavailable(reason_code: str) -> dict:
+    """Tracking Error ohne Zahl (Grund als Reason-Code und Kundensatz)."""
+    return {
+        "status": TE_STATUS_NOT_COMPUTED, "reason_code": reason_code, "te_exante_bps": None,
+        "beitraege_bps": None, "aktive_gewichte_bps": None, "groesster_beitrag": None,
+        "cma_id": None, "cma_hash": None, "correlation_source": None, "correlation_matrix_digest": None,
+        "etikett": "Modellwert",
+        "texte": [_terms.not_computed_line(_terms.TE_EXANTE_TITLE, _terms.TE_EXANTE_REASON_TEXTS.get(reason_code))],
+    }
+
+
+def _tracking_error_block(db: Session, result: dict, ta, run_cma_id, exante_tracking_error,
+                          cma_content_binding) -> dict:
+    """W4-5: TE = √(dᵀΣd) mit d = IST - SOLL je Anlageklasse (IST = dieselbe
+    Bewertung wie Drift und Band) und Σ aus der CMA des Laufs
+    (``RecommendationRun.capital_market_assumptions_id``; ohne Eintrag die
+    CMA, mit der die Soll-Allokation erstellt wurde -- nie die aktuelle)."""
+    if result.get("ist_bewertung_status") != IST_STATUS_COMPLETE:
+        return _tracking_error_unavailable(ReasonCode.STRESS_EXPOSURE_NOT_VALUED.value)
+    if ta is None or result.get("soll_ausgeblendet"):
+        return _tracking_error_unavailable(ReasonCode.TE_EXANTE_SOLL_HIDDEN.value)
+    cma_id = run_cma_id or getattr(ta, "capital_market_assumptions_id", None)
+    cma = db.get(CapitalMarketAssumption, cma_id) if cma_id else None
+    if cma is None:
+        return _tracking_error_unavailable(ReasonCode.TE_EXANTE_CMA_MISSING.value)
+    ist = {key: int(info.get("ist_bps") or 0) for key, info in result["buckets"].items()}
+    soll = {key: _safe_int(getattr(ta, f"target_{key}_bps", 0)) for key in BUCKET_LABELS}
+    try:
+        te = exante_tracking_error(ist, soll, cma)
+        binding = cma_content_binding(cma)
+    except (ValueError, TypeError):  # CMAValidationError / ungueltige Korrelation
+        return _tracking_error_unavailable(ReasonCode.TE_EXANTE_CMA_MISSING.value)
+    lines = [_terms.TE_EXANTE_TEXT.format(x=format_bps_as_pct(te["te_exante_bps"], decimals=2))]
+    largest = None
+    if te["te_exante_bps"] > 0:
+        key = max(te["beitraege_bps"], key=lambda k: (te["beitraege_bps"][k], -list(BUCKET_LABELS).index(k)))
+        active = te["aktive_gewichte_bps"][key]
+        largest = {"bucket": key, "beitrag_bps": te["beitraege_bps"][key], "aktives_gewicht_bps": active}
+        lines.append(_terms.TE_LARGEST_TEXT.format(
+            asset_class=BUCKET_LABELS[key], y=format_number(abs(active) / 100, decimals=1),
+            direction=_terms.TE_DIRECTION_ABOVE if active > 0 else _terms.TE_DIRECTION_BELOW))
+    lines.append(_terms.TE_LIMIT_TEXT)
+    return {
+        "status": TE_STATUS_COMPUTED, "reason_code": None, "te_exante_bps": te["te_exante_bps"],
+        "beitraege_bps": te["beitraege_bps"], "aktive_gewichte_bps": te["aktive_gewichte_bps"],
+        "bucket_volatilitaet_bps": te["bucket_volatilitaet_bps"], "groesster_beitrag": largest,
+        "cma_id": binding["cma_id"], "cma_hash": binding["cma_hash"],
+        "correlation_source": te["correlation_source"],
+        "correlation_matrix_digest": te["correlation_matrix_digest"],
+        "etikett": "Modellwert", "texte": lines,
+        "herkunft": _terms.TE_PROVENANCE_TEXT.format(
+            source=_terms.TE_CORRELATION_SOURCE_CMA if str(te["correlation_source"] or "").startswith("cma")
+            else _terms.TE_CORRELATION_SOURCE_DEFAULT, ic=_terms.IC_UNRELEASED_FOOTER),
     }
 
 
@@ -1296,7 +1481,8 @@ def compute_depot_check(
     result = _init_result_dict(mandate)
     # Lookup zur Laufzeit (Zyklus-Haertung; eine Lazy-Kante fuer die ganze Funktion).
     from services.portfolio_engine import (
-        _current_risk_assessment_or_none, build_live_rebalancing_payload, risk_assessment_semantics,
+        _current_risk_assessment_or_none, build_live_rebalancing_payload, cma_content_binding,
+        exante_tracking_error, risk_assessment_semantics,
     )
     held_amounts: dict[str, int] = {}
     external_items: list[dict] = []
@@ -1338,6 +1524,8 @@ def compute_depot_check(
             result["ist_bewertung_status"] = IST_STATUS_INCOMPLETE
             result["fx_block_reason_code"] = str(exc.reason_code)
             result["warnings"].append(exc.message)
+            result["bond_credit_quality"] = _credit_quality_unavailable(ReasonCode.STRESS_EXPOSURE_NOT_VALUED.value)
+            result["tracking_error_exante"] = _tracking_error_unavailable(ReasonCode.STRESS_EXPOSURE_NOT_VALUED.value)
             return result
 
     result["total_advisory_wealth_rappen"] = total_rappen
@@ -1370,6 +1558,8 @@ def compute_depot_check(
             result["total_advisory_wealth_rappen"] = None  # H-306 AUD-DC-09: kein Depotwert
             result["ist_bewertung_status"] = IST_STATUS_INCOMPLETE
             result["ist_bewertung_hinweis"] = _incomplete_valuation_note(result, mandate, 0)
+            result["bond_credit_quality"] = _credit_quality_unavailable(ReasonCode.STRESS_EXPOSURE_NOT_VALUED.value)
+            result["tracking_error_exante"] = _tracking_error_unavailable(ReasonCode.STRESS_EXPOSURE_NOT_VALUED.value)
             return result
         result["warnings"].append("Kein Beratungsvermögen erfasst. Bitte WealthPositions oder RecommendationRun anlegen.")
         return result
@@ -1383,6 +1573,10 @@ def compute_depot_check(
     position_sector_exp: dict[str, dict[str, int]] = {}
     position_currency_exp: dict[str, dict[str, int]] = {}
     position_currency_source: dict[str, str] = {}
+    # H-314 W4-6: erfasstes Rating je Obligationenposition (Fremdtitel und
+    # Vermoegenspositionen ohne Produktdaten: «nicht erfasst»).
+    position_rating: dict[str, str] = {}
+    subclass_hy_unrated = 0
     position_records_for_top: list[dict] = []
     ter_weighted_sum = 0
     duration_weighted_sum = 0
@@ -1437,9 +1631,14 @@ def compute_depot_check(
             hedge_currency=getattr(prod, "hedge_currency", None),
         )
         position_currency_source[rec_pos.id] = currency_source
+        if _bucket_key_from_product(prod) == "bonds":  # W4-6: auch fuer den SOLL-Vergleich
+            position_rating[rec_pos.id] = _credit_rating_class(prod)
         if amount <= 0:
             continue
         bucket = _bucket_key_from_product(prod)
+        if bucket == "bonds" and position_rating[rec_pos.id] == RATING_NOT_RECORDED and "high yield" in \
+                _norm_liquidity_text(getattr(prod, "sub_asset_class", None)):
+            subclass_hy_unrated += 1  # W4-6: nur Hinweistext, kein Wert
         bucket_amounts_rappen[bucket] = bucket_amounts_rappen.get(bucket, 0) + amount
         weight_bps = int(round(amount / total_rappen * 10000))
         position_weights[rec_pos.id] = amount  # H-306 AUD-DC-01: exakter Betrag als Gewicht
@@ -1457,6 +1656,8 @@ def compute_depot_check(
             # fehlend = None und nie 0 (C-COMP-02).
             "ter_bps": _known_ter(prod),
             "currency_exposure_source": position_currency_source[rec_pos.id],
+            # H-314 W4-6: Spalte «Rating» aus demselben Feld wie die Bonitaet.
+            "credit_rating": position_rating.get(rec_pos.id),
         })
         # Fund-Characteristics gewichtet
         ter = _known_ter(prod)
@@ -1737,6 +1938,20 @@ def compute_depot_check(
         result["ist_bewertung_status"] = IST_STATUS_DERIVED
     else:
         result["ist_bewertung_status"] = IST_STATUS_COMPLETE
+    # H-314 W4-6: Bonitaet der Obligationen (IST aus den bewerteten Betraegen,
+    # SOLL aus den Zielbetraegen wie die Exposures in 5b).
+    result["bond_credit_quality"] = _credit_quality_block(
+        result,
+        {key: amount for key, amount in position_weights.items() if position_bucket.get(key) == "bonds"},
+        {rec_pos.id: _safe_int(getattr(rec_pos, "target_amount_rappen", 0))
+         for rec_pos, prod in positions_with_products if rec_pos.id in position_rating},
+        position_rating, subclass_hy_unrated,
+    )
+    result["warnings"].extend(result["bond_credit_quality"]["hinweise"])
+    valuation_run = db.get(RecommendationRun, valuation_run_id) if valuation_run_id else None
+    result["tracking_error_exante"] = _tracking_error_block(
+        db, result, ta, getattr(valuation_run, "capital_market_assumptions_id", None),
+        exante_tracking_error, cma_content_binding)
     result["vermoegensbasis"] = _wealth_basis(ta, positions_with_products, result)
     result["vermoegensbasis_ueberleitung"] = _wealth_basis_reconciliation(
         result["vermoegensbasis"], _mandate_currency(mandate))

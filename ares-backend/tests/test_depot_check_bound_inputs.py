@@ -55,7 +55,7 @@ def test_analysis_binds_cost_benchmark_and_stress_catalog(session_factory):
         live_cost = build_cost_disclosure(
             session, mandate, turnover_basis=analysis["result"]["umschlagsbasis"])
     inputs = analysis["inputs"]
-    assert analysis["analysis_version"] == "DepotCheckAnalysisV3"  # H-316: + side_fees, side_fees_hash
+    assert analysis["analysis_version"] == "DepotCheckAnalysisV3"  # H-316: + side_fees, side_fees_hash; H-314: + cma_hash, correlation_matrix_digest
     assert inputs["stress_catalog_hash"] == backtest_stress.stress_catalog_hash()
     assert inputs["cost_disclosure"]["cost_items"] == live_cost["cost_items"]
     assert inputs["cost_disclosure_hash"] == _sha256(inputs["cost_disclosure"])

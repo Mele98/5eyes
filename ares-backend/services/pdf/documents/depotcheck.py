@@ -13,7 +13,14 @@ from datetime import date
 from reportlab.lib.units import mm
 from reportlab.platypus import CondPageBreak, KeepTogether, PageBreak, Paragraph, Spacer, Table, TableStyle
 
-from core.customer_terms import sector_display_map, stress_legacy_local_note, stress_note_blocks
+from core.customer_terms import (
+    CREDIT_QUALITY_TITLE,
+    TE_EXANTE_TITLE,
+    not_computed_line,
+    sector_display_map,
+    stress_legacy_local_note,
+    stress_note_blocks,
+)
 from core.fee_agreement import FEE_SCOPE_NOTE, STRESS_FEE_SCOPE_NOTE
 from services.backtest_stress import STRESS_REPLAY_SCOPE_LABEL
 from services.pdf.base import DepotCheckData, PDFContext
@@ -26,6 +33,7 @@ from services.pdf.components.depotcheck_soll import (
     fixed_reserve_notes,
     format_amount_text,
     make_concentration_table,
+    make_credit_quality_table,
     make_ist_bucket_table,
     make_ist_position_table,
     make_kpi_grid,
@@ -451,6 +459,10 @@ def _append_ist_part(flowables: list, ctx: PDFContext, data: DepotCheckData, adv
         if data.soll_hidden:
             flowables.append(_fallback("Die Zielallokation ist veraltet; Ziel, Abweichung und "
                                        "Bandbreite werden erst nach der Neuberechnung gezeigt."))
+        flowables.append(Spacer(1, 6 * mm))
+        _append_tracking_error(flowables, data.tracking_error_exante)
+        flowables.append(Spacer(1, 6 * mm))
+        _append_credit_quality(flowables, data.bond_credit_quality)
     flowables.append(PageBreak())
 
     _start_page(flowables, ctx, data, advisory_label, "Klumpenrisiken im heutigen Depot",
@@ -515,6 +527,49 @@ def _append_ist_part(flowables: list, ctx: PDFContext, data: DepotCheckData, adv
         flowables.extend(_section_block("Annahmen und Datenqualität"))
         flowables.extend(_warning_lines(other))
     flowables.append(PageBreak())
+
+
+def _block_lines(block, title: str) -> list[str]:
+    """Gespeicherte Kundensaetze eines Kennzahlblocks (H-314); Depot-Checks vor
+    Version 3 haben keinen Block: «für diesen Depotcheck nicht berechnet»."""
+    lines = [str(line) for line in (block or {}).get("texte") or [] if str(line).strip()]
+    return lines or [not_computed_line(title)]
+
+
+def _body_line(text: str):
+    return Paragraph(f'<font name="{FONT_DEFAULT}" size="9">{_esc(text)}</font>',
+                     make_paragraph_styles()["body"])
+
+
+def _append_tracking_error(flowables: list, block) -> None:
+    """H-314 W4-5: Tracking Error ex ante (Modellwert) aus dem gespeicherten Block."""
+    flowables.extend(_section_block(TE_EXANTE_TITLE))
+    lines = _block_lines(block, TE_EXANTE_TITLE)
+    if (block or {}).get("status") != "berechnet":
+        flowables.append(_fallback(lines[0]))
+        return
+    *main, limit = lines
+    for line in main:
+        flowables.append(_body_line(line))
+    flowables.append(_fallback(limit))
+    if block.get("herkunft"):
+        flowables.append(_fallback(str(block["herkunft"])))
+
+
+def _append_credit_quality(flowables: list, block) -> None:
+    """H-314 W4-6: Bonität der Obligationen aus dem gespeicherten Block."""
+    flowables.extend(_section_block(CREDIT_QUALITY_TITLE))
+    lines = _block_lines(block, CREDIT_QUALITY_TITLE)
+    if (block or {}).get("status") != "berechnet":
+        flowables.append(_fallback(lines[0]))
+        return
+    sentence, hy_note, fund_limit = lines[0], lines[1:2], lines[2:]
+    flowables.append(_body_line(sentence))
+    flowables.append(Spacer(1, 2 * mm))
+    flowables.append(make_credit_quality_table(block))
+    flowables.append(Spacer(1, 2 * mm))
+    for line in [*hy_note, *(block.get("hinweise") or []), *fund_limit]:
+        flowables.append(_fallback(str(line)))
 
 
 IST_UNAVAILABLE_NOTE = (
