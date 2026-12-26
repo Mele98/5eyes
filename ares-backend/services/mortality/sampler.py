@@ -28,7 +28,7 @@ def sample_age_at_death(
         n_paths: Anzahl MC-Pfade
         current_age: aktuelles Alter (zum Simulationsbeginn)
         sex: 'M' oder 'F'
-        table: MortalityTable-Instanz (z.B. BFS_2020_2022)
+        table: MortalityTable-Instanz (z.B. BFS_PERIOD_TABLE)
         seed: optionaler RNG-Seed fuer Reproduzierbarkeit
 
     Returns:

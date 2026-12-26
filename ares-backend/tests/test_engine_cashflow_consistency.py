@@ -37,10 +37,10 @@ def _now() -> str:
 def test_both_engine_paths_feed_derived_cashflows():
     src_load = inspect.getsource(pe._load_allocation_inputs)
     src_build = inspect.getsource(pe.build_target_payload_from_allocation)
-    assert "derive_wealth_cashflows(all_positions)" in src_load, (
+    assert "derive_wealth_cashflows(require_mortgage_interest_rates(all_positions), adjusted_ids=_adjusted_ids)" in src_load, (  # K1 N-913-01
         "_load_allocation_inputs speist die vermögensgetriebenen Cashflows nicht mehr ein"
     )
-    assert "derive_wealth_cashflows(all_positions)" in src_build, (
+    assert "derive_wealth_cashflows(all_positions, adjusted_ids=_adjusted_ids)" in src_build, (
         "build_target_payload_from_allocation speist die vermögensgetriebenen "
         "Cashflows nicht ein (Audit-Bug 2026-06-14 wäre zurück!)"
     )
@@ -77,6 +77,20 @@ def test_advisory_report_reserve_recompute_also_feeds_tax_estimate_cashflow():
     )
 
 
+@pytest.fixture()
+def _whole_first_year():
+    """H285-01: Betraege ohne Startdatum zaehlen im Stichtagsjahr nur den
+    Restjahres-Anteil. Diese Tests pruefen die Abgrenzung Solver/Reporting, nicht den Stichtag --
+    der 01.01. laesst das ganze erste Jahr ausstehen (sonst nur im Januar gruen)."""
+    from datetime import date
+
+    from services.valuation_clock import bound_valuation_date
+
+    with bound_valuation_date(date(date.today().year, 1, 1)):
+        yield
+
+
+@pytest.mark.usefixtures("_whole_first_year")
 @pytest.mark.parametrize(
     ("assignment", "expected_solver_interest_bps"),
     [
@@ -154,6 +168,7 @@ def test_liquidity_interest_is_not_double_counted_in_solver_cashflows(
     assert derived_interest.origin_assignment == assignment
 
 
+@pytest.mark.usefixtures("_whole_first_year")
 def test_solver_removes_only_advisory_share_of_total_wealth_tax(
     session_factory,
 ):
@@ -311,6 +326,7 @@ def _add_mortgage(session_factory, client_id, value=400_000_00, rate_bps=200,
         s.commit()
 
 
+@pytest.mark.usefixtures("property_advanced_mechanics_enabled")  # K1: dormante Mechanik
 def test_generate_path_includes_mortgage_interest(session_factory):
     """Verhaltens-Gegenprobe: mit Hypothek steigt die wiederkehrende Ausgabe um
     den Zins (Beleg, dass der Generate-Pfad die abgeleiteten Cashflows nutzt)."""
@@ -329,6 +345,7 @@ def test_generate_path_includes_mortgage_interest(session_factory):
 
 # ── #6: IST-Risikometriken vorhanden, symmetrisch, deterministisch ──
 
+@pytest.mark.usefixtures("property_advanced_mechanics_enabled")  # K1: dormante Mechanik
 def test_direct_amortization_improves_projection_vs_indirect(session_factory):
     """#31 Schritt B: direkte Amortisation baut die Schuld ab → sinkende Zinslast
     → die Projektions-Cashflow-Serie liegt höher als bei indirekter (Schuld bleibt).
@@ -384,3 +401,6 @@ def test_ist_risk_metrics_deterministic(session_factory):
     for base in _RISK_FIELDS:
         key = f"current_{base}"
         assert mc1.get(key) == mc2.get(key), (key, mc1.get(key), mc2.get(key))
+
+
+from tests.property_gate_support import property_advanced_mechanics_enabled  # noqa: E402,F401  (K1)

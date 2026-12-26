@@ -146,3 +146,5 @@ class PortfolioHandoffPreviewResponse(BaseModel):
     position_count: int
     snapshot_sha256: str
     trades: list[dict]
+    # H-310b: Saldo der Liste und Gegenposten unter der Anzeigeschwelle.
+    saldo: Optional[dict] = None
