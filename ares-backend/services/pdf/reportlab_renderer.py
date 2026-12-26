@@ -5,12 +5,9 @@ Implementiert das PDFRenderer-Protocol mit ReportLab's Platypus-Framework
 """
 from __future__ import annotations
 
-from functools import partial
 from io import BytesIO
 
 from reportlab.lib.units import mm
-from reportlab.pdfgen.canvas import Canvas
-from reportlab.platypus import SimpleDocTemplate
 
 from core.customer_terms import draft_headline
 from services.pdf.base import (
@@ -18,6 +15,7 @@ from services.pdf.base import (
     PDFContext,
     RisikoprofilData,
 )
+from services.pdf.doc_template import make_doc_template
 from services.pdf.fonts import exclusive_pdf_build, register_editorial_fonts
 from services.pdf.styles import (
     MARGIN_BOTTOM,
@@ -158,7 +156,7 @@ class ReportLabRenderer:
         # Grundlinie 8 mm unter dem Seitenrand) liegt UEBER dem Banner, nie darauf --
         # mit Entwurfszeile beginnt der Inhalt unterhalb von ihr.
         headline = draft_headline(getattr(ctx, "watermark_mode", None), getattr(ctx, "view_reason", None))
-        doc = SimpleDocTemplate(
+        doc = make_doc_template(
             buffer,
             pagesize=PAGE_SIZE,
             topMargin=MARGIN_TOP + (DRAFT_HEADLINE_RESERVE if headline else 0),
@@ -172,7 +170,8 @@ class ReportLabRenderer:
             producer="Ares",
         )
         footer_cb = make_footer_callback(ctx)
-        # Dokumenten-Archiv (2026-08-20): invariant=1 unterdrueckt ReportLabs
+        # Dokumenten-Archiv (2026-08-20): invariant=1 (an der Vorlage,
+        # services/pdf/doc_template.py) unterdrueckt ReportLabs
         # sonst standardmaessig sekundengenau eingebetteten, UNSICHTBAREN
         # PDF-Metadaten-Zeitstempel (/CreationDate, /ModDate, interne
         # Objekt-IDs) -- betrifft NICHT den sichtbaren Seiteninhalt (z.B. das
@@ -187,6 +186,5 @@ class ReportLabRenderer:
                 flowables,
                 onFirstPage=footer_cb,
                 onLaterPages=footer_cb,
-                canvasmaker=partial(Canvas, invariant=1),
             )
         return buffer.getvalue()

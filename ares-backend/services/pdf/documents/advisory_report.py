@@ -56,6 +56,7 @@ from services.advisory_report import (  # noqa: F401  (Re-Export fuer routers.pd
     AdvisoryLogIntegrityFailed, _build_suitability_compliance, advisory_log_integrity_message,
     assert_report_advisory_log_integrity, assert_shown_entries_intact, compute_advisory_report,
     conflict_text_view, customer_protocol_entry, PROTOCOL_TEXT_TAMPERED, ProtocolReader)
+from services.pdf.doc_template import make_doc_template
 from services.pdf.fonts import exclusive_pdf_build, register_editorial_fonts
 from services.pdf.components.advisory_page_chrome import (
     AdvisoryNumberedCanvas,
@@ -279,7 +280,7 @@ def render_advisory_report_pdf_from_payload(
 
     def _new_doc() -> tuple[BytesIO, SimpleDocTemplate]:
         buf = BytesIO()
-        return buf, SimpleDocTemplate(
+        return buf, make_doc_template(
             buf,
             pagesize=PAGE_SIZE,
             topMargin=MARGIN_TOP,
