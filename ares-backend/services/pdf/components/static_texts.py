@@ -391,7 +391,8 @@ _DISCLAIMER_CARE = (
 # PK-01: Risiko- und Prognosehinweis in eigener Fassung (Modellrechnung,
 # Kursrisiko bis Totalverlust, Vergangenheit kein Massstab).
 _DISCLAIMER_FORWARD_LOOKING = (
-    "Kennzahlen, Simulationen und Verläufe in diesem Dokument sind "
+    "Simulationen, Verläufe und die daraus abgeleiteten Werte in diesem "
+    "Dokument sind "
     "Modellrechnungen auf Grundlage von Annahmen zum Erstellungsdatum, keine "
     "Zusagen. Die tatsächliche Entwicklung kann deutlich davon abweichen. "
     "Kurse und Erträge von Anlagen können steigen und fallen; Verluste bis "

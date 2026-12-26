@@ -78,7 +78,7 @@ CH_PACK_HASH = "sha256:e0d83f27c5b0d943bfa671bcd168826ea9025a804b3219a54753776e1
 # neu formuliert -- reine Textaenderung, gleiche Aussagen (Vertragsbezug, Sorgfalt/
 # Haftung nach Vertrag, Prognose- und Risikohinweis, Bezug der Fondsunterlagen inkl.
 # Vertreter/Zahlstelle, Wohnsitz, US-Personen); pack.yaml unveraendert.
-CH_REFERENCES_FINGERPRINT = "sha256:22298f9c25097efb7a8b5233261e2f9431973cd2952934729bc058d71ffc7e42"
+CH_REFERENCES_FINGERPRINT = "sha256:a7671c2d70e0ed608e48ea6b895c6c3b6a44015cbf761edea3d1b1d07df43a67"
 
 
 def _legacy(mandate) -> object:
