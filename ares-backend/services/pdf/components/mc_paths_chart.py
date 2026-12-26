@@ -12,6 +12,14 @@ report and the app's P10/P90 figures. Before: one asymmetric p5-p75 band
 honestly as "70 %, asymmetrisch". Goal targets above the fan extend the
 scale up to GOAL_SCALE_CAP x fan maximum; higher targets get an edge marker
 (triangle) with the exact value instead of being silently clamped.
+
+H-318c P1-3: the chart never draws outside its plot area. Wealth below zero
+(the engine carries unfunded outflows as a negative balance after the wealth
+is used up, see ``_apply_cashflow_to_bucket_values``) is not drawn as a
+negative path: the scale starts at 0, every value is clamped to the plot area,
+and the year from which the median (and P25/P10) is used up is marked on the
+zero line and stated in text (``fan_depletion_note``) -- same rule as the app,
+whose axis also starts at 0.
 """
 from __future__ import annotations
 
@@ -28,14 +36,12 @@ from services.pdf.components.advisory_palette import (
     COLOR_INK_MUTED,
     COLOR_INK_SUBTLE,
     COLOR_RULE,
-    COLOR_STATUS_GELB,
-    COLOR_STATUS_GRUEN,
-    COLOR_STATUS_NEUTRAL,
-    COLOR_STATUS_ROT,
-    FONT_MONO,
+    FONT_SANS_TABULAR,
     FONT_SANS,
     FONT_SANS_BOLD,
 )
+from core.depletion_display import fan_depletion_note, fan_depletion_points  # noqa: F401 (H-318c, Re-Export)
+from core.goal_metric_contract import goal_status_fields
 from services.pdf.components.goal_classification import classify_goals
 from services.pdf.components.swiss_numbers import format_chf_rappen
 
@@ -51,14 +57,9 @@ GOAL_SCALE_CAP = 2.0
 MAX_Y_INTERVALS = 4
 _MIO_RAPPEN = 1_000_000 * 100
 
-STATUS_COLOR = {
-    "erreichbar": COLOR_STATUS_GRUEN,
-    "knapp": COLOR_STATUS_GELB,
-    "nicht_erreichbar": COLOR_STATUS_ROT,
-    "past": COLOR_STATUS_NEUTRAL,
-    "beyond_horizon": COLOR_STATUS_NEUTRAL,
-    "unknown": COLOR_STATUS_NEUTRAL,
-}
+# P5c / N-930-01: Markerfarbe = Farbe des M-3-Status des Ziels
+# (core/goal_metric_contract.GOAL_STATUS_DISPLAY). Die Faecherquantile bestimmen
+# nur die Lage des Markers (t_index), nie einen eigenen Status.
 
 
 def build_mc_paths_drawing(
@@ -67,6 +68,7 @@ def build_mc_paths_drawing(
     *,
     width_mm: float = 180,
     height_mm: float = 85,
+    currency: str | None = None,
 ) -> Drawing | None:
     """Build a ReportLab Drawing for the Monte-Carlo quantile fan.
 
@@ -106,14 +108,15 @@ def build_mc_paths_drawing(
         if target is not None and math.isfinite(target):
             in_horizon_targets.append(target)
     fan_max = max(max(fan["outer_hi"]), max(float(v) for v in p50))  # type: ignore[arg-type]
+    depletion = fan_depletion_points(paths)
     max_value, y_step = compute_y_scale(fan_max, in_horizon_targets)
-    format_y_tick = make_y_tick_formatter(max_value, y_step)
+    format_y_tick = make_y_tick_formatter(max_value, y_step, currency)
     min_value = 0.0
     value_range = max_value - min_value or 1.0
     y_tick_values = [k * y_step for k in range(int(round(max_value / y_step)) + 1)]
     # Linker Rand nach der breitesten Achsenbeschriftung (Monospace), damit
     # "CHF 12.25 Mio." nicht abgeschnitten wird.
-    widest_tick = max(stringWidth(format_y_tick(v), FONT_MONO, 7) for v in y_tick_values)
+    widest_tick = max(stringWidth(format_y_tick(v), FONT_SANS_TABULAR, 7) for v in y_tick_values)
     pad_left = max(17.5 * mm, widest_tick + 5 * mm)
     plot_w = width - pad_left - pad_right
     plot_h = height - pad_top - pad_bottom
@@ -124,7 +127,9 @@ def build_mc_paths_drawing(
         return pad_left + (i / (n - 1)) * plot_w
 
     def y_for(value: float) -> float:
-        return plot_bottom + ((value - min_value) / value_range) * plot_h
+        # H-318c P1-3: nie ausserhalb der Zeichenflaeche (unter 0 = aufgebraucht).
+        clamped = min(max(float(value), min_value), max_value)
+        return plot_bottom + ((clamped - min_value) / value_range) * plot_h
 
     drawing = Drawing(width, height)
 
@@ -140,7 +145,7 @@ def build_mc_paths_drawing(
             y - 2,
             format_y_tick(value),
             textAnchor="end",
-            fontName=FONT_MONO,
+            fontName=FONT_SANS_TABULAR,
             fontSize=7,
             fillColor=COLOR_INK_SUBTLE,
         ))
@@ -177,8 +182,7 @@ def build_mc_paths_drawing(
         target_amount = _as_float(goal.get("target_amount_rappen"))
         if target_amount is None:
             continue
-        status = str(classification.get("status") or "unknown")
-        marker_color = STATUS_COLOR.get(status, COLOR_STATUS_NEUTRAL)
+        marker_color = colors.HexColor(goal_status_fields(goal)["status_color"])
         x = x_for(int(t_index))
         above_scale = float(target_amount) > max_value
         any_above_scale = any_above_scale or above_scale
@@ -204,7 +208,7 @@ def build_mc_paths_drawing(
         if above_scale:
             label = (
                 f"{_shorten(label, 24)} · Ziel "
-                f"{format_chf_rappen(int(round(float(target_amount))))} (über Skala)"
+                f"{_tick_amount(int(round(float(target_amount))), currency)} (über Skala)"
             ).strip(" ·")
         else:
             label = _shorten(label, 30)
@@ -229,14 +233,36 @@ def build_mc_paths_drawing(
                 fillColor=COLOR_INK,
             ))
 
+    median_depleted = next((d for d in depletion if d["key"] == "p50"), None)
+    if median_depleted is not None:
+        # H-318c P1-3: Zeitpunkt «aufgebraucht» des Medians auf der Nulllinie.
+        x = x_for(int(median_depleted["index"]))
+        drawing.add(Polygon(
+            [x, plot_bottom + 4.5, x - 3.2, plot_bottom - 0.5, x + 3.2, plot_bottom - 0.5],
+            fillColor=COLOR_P50, strokeColor=None,
+        ))
+        text = f"Median aufgebraucht ab {median_depleted['year']}"
+        anchor, label_x = "start", x + 3 * mm
+        if label_x + stringWidth(text, FONT_SANS_BOLD, 7) > width - pad_right:
+            anchor, label_x = "end", x - 3 * mm
+        drawing.add(String(
+            label_x, plot_bottom + 2.2 * mm, text, textAnchor=anchor,
+            fontName=FONT_SANS_BOLD, fontSize=7, fillColor=COLOR_P50,
+        ))
+
     x_tick_indices = _spaced_indices(n, 6)
+    # Integrationsbefund 2 (#1169): Marken als Jahresende (Server-Feld
+    # axis_year_labels), damit die Achse beim Jahr des Horizont-Satzes endet.
+    axis_labels = list(paths.get("axis_year_labels") or [])
+    if len(axis_labels) != n:
+        axis_labels = [str(label) for label in time_axis]
     for i in x_tick_indices:
         drawing.add(String(
             x_for(i),
             plot_bottom - 5 * mm,
-            str(time_axis[i]),
+            str(axis_labels[i]),
             textAnchor="middle",
-            fontName=FONT_MONO,
+            fontName=FONT_SANS_TABULAR,
             fontSize=7,
             fillColor=COLOR_INK_SUBTLE,
         ))
@@ -317,12 +343,19 @@ def compute_y_scale(fan_max: float, goal_targets: list[float]) -> tuple[float, f
     return max_value, step
 
 
-def make_y_tick_formatter(max_value_rappen: float, step_rappen: float):
-    """One fixed number of decimals for the whole axis. From CHF 1 Mio.:
-    "CHF x.xx Mio." with as many decimals as the step needs; below: full
+def _tick_amount(rappen: int, currency: str | None) -> str:
+    """G7 N4: Betrag mit Waehrung; ist die Waehrung unbekannt, ohne Einheit (nicht raten)."""
+    if not currency:
+        return format_chf_rappen(rappen, with_unit=False)
+    return format_chf_rappen(rappen, currency=currency)
+
+
+def make_y_tick_formatter(max_value_rappen: float, step_rappen: float, currency: str | None = None):
+    """One fixed number of decimals for the whole axis. From 1 Mio.:
+    "<Waehrung> x.xx Mio." with as many decimals as the step needs; below: full
     amount with apostrophe (swiss_numbers.format_chf_rappen)."""
     if max_value_rappen < _MIO_RAPPEN:
-        return lambda rappen: format_chf_rappen(int(round(rappen)))
+        return lambda rappen: _tick_amount(int(round(rappen)), currency)
     step_mio = step_rappen / _MIO_RAPPEN
     decimals = 0
     while decimals < 3 and abs(step_mio * 10**decimals - round(step_mio * 10**decimals)) > 1e-9:
@@ -330,8 +363,9 @@ def make_y_tick_formatter(max_value_rappen: float, step_rappen: float):
 
     def _fmt(rappen: float) -> str:
         if rappen == 0:
-            return "CHF 0"
-        return f"CHF {rappen / _MIO_RAPPEN:.{decimals}f} Mio."
+            return f"{currency} 0" if currency else "0"
+        text = f"{rappen / _MIO_RAPPEN:.{decimals}f} Mio."
+        return f"{currency} {text}" if currency else text
 
     return _fmt
 
@@ -392,6 +426,14 @@ def _draw_legend(
         ))
 
 
+def fan_value_basis_note(currency: str | None) -> str:
+    """H-311 WM-17: Wertbasis des Faechers -- die Pfade sind nominal gerechnet
+    (core.goal_metric_contract: «Die Pfade der Simulation sind nominal»).
+    Wortgleich mit reporting/src/components/MonteCarloPathsChart.tsx."""
+    unit = f" in {currency}" if currency else ""
+    return f"Werte nominal{unit} des jeweiligen Jahres (nicht teuerungsbereinigt)."
+
+
 def _spaced_indices(length: int, n_max: int) -> list[int]:
     if length <= n_max:
         return list(range(length))
@@ -414,6 +456,9 @@ def _shorten(value: str, max_len: int) -> str:
 
 __all__ = [
     "build_mc_paths_drawing",
+    "fan_depletion_note",
+    "fan_depletion_points",
+    "fan_value_basis_note",
     "compute_y_scale",
     "make_y_tick_formatter",
     "nice_step",

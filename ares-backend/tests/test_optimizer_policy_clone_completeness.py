@@ -66,6 +66,9 @@ _OPTIMIZER_POLICY_IDENTITY_COLUMNS = {
     # exempt from the "must be byte-identical" check but is still required
     # to be *set* (handled separately).
     "policy_name",
+    # H-208 / C-H207-02: ein Klon beginnt immer eine eigene Policy-Linie
+    # (eigener Test unten), also Identitaet und kein Inhalt.
+    "policy_line_id",
 }
 
 
@@ -292,3 +295,25 @@ def test_put_on_active_policy_new_version_carries_building_blocks(session_factor
         assert s.query(BuildingBlock).filter(BuildingBlock.policy_id == new_id).count() == 2
         assert s.query(HouseMatrix).filter(HouseMatrix.policy_id == new_id).count() == 1
         assert s.query(BuildingBlock).filter(BuildingBlock.policy_id == pid).count() == 2
+
+
+def test_clone_always_starts_its_own_policy_line(session_factory):
+    """H-208 / C-H207-02: jeder Klon -- gleicher oder neuer Name -- beginnt eine
+    eigene Policy-Linie; eine IC-Freigabe wandert nie mit."""
+    pid = _seed_full_policy(session_factory)
+    with session_factory() as s:
+        src_line = s.query(OptimizerPolicy).filter(OptimizerPolicy.id == pid).one().policy_line_id
+    assert src_line
+    same = _clone(session_factory, pid)
+    try:
+        with _client(session_factory) as client:
+            resp = client.post(f"/admin/optimizer-policies/{pid}/clone", params={"new_name": "Andere Linie"})
+            assert resp.status_code == 201, resp.text
+            renamed = resp.json()
+    finally:
+        app.dependency_overrides.clear()
+    with session_factory() as s:
+        rows = {r.id: r for r in s.query(OptimizerPolicy).filter(OptimizerPolicy.id.in_([same["id"], renamed["id"]]))}
+    lines = {rows[same["id"]].policy_line_id, rows[renamed["id"]].policy_line_id}
+    assert None not in lines and src_line not in lines and len(lines) == 2
+    assert all(r.ic_release_ref is None for r in rows.values())

@@ -5,7 +5,7 @@ Pydantic-Schemas fuer Tenant-Admin-Endpoints. Verwendet von:
 """
 from __future__ import annotations
 
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -98,6 +98,23 @@ class TenantUpdate(BaseModel):
     # nicht Teil von TenantSelfServiceUpdate -- eine Firma kann sich die
     # Bewilligung nicht selbst attestieren).
     discretionary_management_licensed: Optional[bool] = None
+    # E1 Nachhaltigkeitspraeferenzen: Review-Frist in Monaten (Hauspolitik,
+    # keine gesetzliche Frist); None = Default 36.
+    sustainability_review_months: Optional[int] = Field(default=None, ge=6, le=120)
+    # CCX-P3-FX (N-909-07): Kursfrische in Tagen (NULL = Default 5) und
+    # maximales Alter manueller Bewertungen (NULL = Bestaetigungspflicht).
+    fx_max_age_days: Optional[int] = Field(default=None, ge=1, le=31)
+    manual_valuation_max_age_days: Optional[int] = Field(default=None, ge=1, le=3650)
+    # CCX-P4 N-910-02: ausdrueckliche Konfiguration "Ein-Personen-Firma"
+    # (auditiert); Voraussetzung jeder Einzelfreigabe der Allokations-Publikation.
+    single_person_firm: Optional[bool] = None
+    # K-25c: MWST-Status der Firma (auditiert). vat_rate_bps in Basispunkten;
+    # beim Einschalten ausdruecklich anzugeben (S14-02: kein eingebauter Satz).
+    vat_liable: Optional[bool] = None
+    vat_rate_bps: Optional[int] = Field(default=None, ge=1, le=3000)
+    # W4-4 (H-314): Planungsstandard der Lebensdauer (Quantil in bp: Median
+    # 5000, 80-%-Wert 8000, 90-%-Wert 9000; core.longevity_policy). Auditiert.
+    longevity_planning_quantile_bps: Optional[Literal[5000, 8000, 9000]] = None
 
     @field_validator("hosting_tier")
     @classmethod
@@ -147,6 +164,13 @@ class TenantResponse(BaseModel):
     home_jurisdiction: Optional[str] = None
     default_presentation_mode: Optional[str] = None
     discretionary_management_licensed: int = 1
+    sustainability_review_months: Optional[int] = None
+    fx_max_age_days: Optional[int] = None
+    manual_valuation_max_age_days: Optional[int] = None
+    single_person_firm: int = 0
+    vat_liable: int = 0
+    vat_rate_bps: Optional[int] = None
+    longevity_planning_quantile_bps: int = 5000
     is_active: int
     created_at: str
     updated_at: str
@@ -163,6 +187,14 @@ class TenantSelfResponse(TenantResponse):
 
     current_users: int = 0
     current_mandates: int = 0
+    # K-10 (Kaeuferpruefung H-282): Benutzerzahl, bis zu der der Firmen-Admin
+    # max_users selbst anheben darf (installierte Lizenz, Einzelfirmenbetrieb).
+    # None = keine Selbstbedienung (Mehrfirmenbetrieb: der Betreiber legt fest).
+    licensed_max_users: Optional[int] = None
+    # Codex H-287 (C-H283-13-02): typisierter Sperrgrund, wenn im
+    # Einzelfirmenbetrieb kein Lizenzwert gesetzt ist
+    # ("LICENSE_USER_LIMIT_UNCONFIGURED"); sonst None.
+    user_limit_block: Optional[str] = None
 
 
 class UserAssignTenantRequest(BaseModel):
@@ -174,16 +206,39 @@ class UserAssignTenantRequest(BaseModel):
 class TenantSelfServiceUpdate(BaseModel):
     """2026-08-01 (Onboarding): Request-Body fuer PUT /tenants/me.
 
-    Bewusst SCHMALER als TenantUpdate (kein hosting_tier/license_status/
-    max_users etc.) -- ein normaler Firmen-Admin (nicht super_admin) darf
-    NUR die eigene Firmenidentitaet/den eigenen Standort pflegen, keine
-    Lizenz-/Kapazitaets-Parameter. Funktioniert TIER-UNABHAENGIG (im
-    Gegensatz zu PUT /tenants/{id}, das in Tier 1/3 per
-    settings.tenant_admin_ui_enabled deaktiviert ist)."""
+    Bewusst SCHMALER als TenantUpdate (kein hosting_tier/license_status
+    etc.) -- ein normaler Firmen-Admin (nicht super_admin) darf NUR die
+    eigene Firmenidentitaet/den eigenen Standort pflegen. Funktioniert
+    TIER-UNABHAENGIG (im Gegensatz zu PUT /tenants/{id}, das in Tier 1/3 per
+    settings.tenant_admin_ui_enabled deaktiviert ist).
+
+    K-10: einzige Kapazitaetsangabe ist max_users -- nur im
+    Einzelfirmenbetrieb und nur bis zur installierten Lizenz."""
 
     display_name: Optional[str] = Field(default=None, min_length=1, max_length=200)
     home_jurisdiction: Optional[str] = None
     default_presentation_mode: Optional[str] = None
+    # E1 Nachhaltigkeitspraeferenzen: Review-Frist in Monaten (Hauspolitik,
+    # keine gesetzliche Frist); None = Default 36.
+    sustainability_review_months: Optional[int] = Field(default=None, ge=6, le=120)
+    # CCX-P3-FX (N-909-07): Kursfrische in Tagen (NULL = Default 5) und
+    # maximales Alter manueller Bewertungen (NULL = Bestaetigungspflicht).
+    fx_max_age_days: Optional[int] = Field(default=None, ge=1, le=31)
+    manual_valuation_max_age_days: Optional[int] = Field(default=None, ge=1, le=3650)
+    # CCX-P4 N-910-02: ausdrueckliche Konfiguration "Ein-Personen-Firma"
+    # (auditiert); Voraussetzung jeder Einzelfreigabe der Allokations-Publikation.
+    single_person_firm: Optional[bool] = None
+    # K-10 (Kaeuferpruefung H-282): Benutzerzahl der eigenen Firma. Nur im
+    # Einzelfirmenbetrieb und nur bis zur installierten Lizenz
+    # (settings.licensed_max_users); die Pruefung liegt im Router.
+    max_users: Optional[int] = Field(default=None, ge=1)
+    # K-25c: MWST-Status der Firma (auditiert). vat_rate_bps in Basispunkten;
+    # beim Einschalten ausdruecklich anzugeben (S14-02: kein eingebauter Satz).
+    vat_liable: Optional[bool] = None
+    vat_rate_bps: Optional[int] = Field(default=None, ge=1, le=3000)
+    # W4-4 (H-314): Planungsstandard der Lebensdauer (Quantil in bp: Median
+    # 5000, 80-%-Wert 8000, 90-%-Wert 9000; core.longevity_policy). Auditiert.
+    longevity_planning_quantile_bps: Optional[Literal[5000, 8000, 9000]] = None
 
     @field_validator("default_presentation_mode")
     @classmethod

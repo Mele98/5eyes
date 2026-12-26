@@ -93,10 +93,15 @@ def test_monte_carlo_goal_summary_marks_recurring_goal_outside_horizon():
         policy=_make_policy(),
     )
 
-    assert summary["success_rate_pct"] == 0
-    assert summary["funded_ratio_p50"] == 0.0
-    assert summary["score"] == 0
-    assert "ausserhalb des aktuellen Simulationshorizonts" in summary["evaluation_note"]
+    # H301-02 (Codex H-301): keine Faelligkeit im Pfad -> nicht bewertet,
+    # nie 0 % als Ersatz (vorher success 0 / Score 0 mit Hinweis).
+    assert summary["evaluation_status"] == "not_evaluated"
+    assert summary["not_evaluated_reason"] == "due_after_path_end"
+    assert summary["success_rate_pct"] is None
+    assert summary["funded_ratio_p50"] is None
+    assert summary["score"] is None
+    assert summary["pessimistic_shortfall_rappen"] is None
+    assert summary["evaluation_note"] == "Nicht bewertet: Fälligkeit liegt nach dem Ende der Simulation (2035)."
 
 
 def test_monte_carlo_return_goal_funded_ratio_uses_median_return_not_wealth_multiple():
