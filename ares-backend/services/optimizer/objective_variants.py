@@ -143,7 +143,13 @@ from __future__ import annotations
 
 import numpy as np
 
-from config import OBJECTIVE_MODES, validate_objective_mode
+from config import (  # noqa: F401  (H-318c: Re-Export Kundentext)
+    OBJECTIVE_MODES,
+    objective_customer_text,
+    reasoning_reports_variant_fallback,
+    validate_objective_mode,
+    variant_fallback_sentence,
+)
 
 OBJECTIVE_GOAL_SHORTFALL = "goal_shortfall"
 OBJECTIVE_CVAR_RETURN = "cvar_return"
@@ -194,6 +200,10 @@ OBJECTIVE_DESCRIPTIONS: dict[str, str] = {
         "des Risikobudgets und der Bandbreiten."
     ),
 }
+
+# H-318c P1-5: Kundentext zur Zielfunktion liegt neben OBJECTIVE_MODES in
+# config (eine Quelle fuer Solver-Begruendung, PDF und Reporting).
+
 
 # Varianten, die die cashflow-neutralen Renditefaktoren brauchen.
 _NEEDS_RETURN_FACTORS = frozenset(

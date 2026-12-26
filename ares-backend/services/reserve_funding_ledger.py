@@ -106,6 +106,20 @@ class ReserveFundingLedgerV1:
         raw = [int(v) for v in raw_cashflows]
         return [value + rel for value, rel in zip(raw, self.release_prefix(len(raw)))]
 
+    def balance_series(self, length: int) -> tuple[int, ...]:
+        """A-11: Stand des Reservekontos je Vermoegensspalte ``0..length``.
+
+        Dieselbe Rechnung wie das Reservekonto des Berichts
+        (``portfolio_engine_mc_simulation._external_reserve_account``): Start
+        ``E``, je Jahr die Freigabe (gedeckelt auf den Restbestand) abgezogen.
+        """
+        remaining = max(0, int(self.total_external_rappen))
+        balance = [remaining]
+        for released in self.release_prefix(length):
+            remaining -= min(remaining, max(0, int(released)))
+            balance.append(remaining)
+        return tuple(balance)
+
     def to_dict(self) -> dict:
         return asdict(self)
 
@@ -348,6 +362,10 @@ class ReserveFundedSolverInputs:
             "cashflow_series_rappen": list(self.cashflow_series_rappen),
             "reserve_goal_release_series_rappen": goal_release_series_from_ledger(
                 self.ledger, int(self.ledger.horizon_years),
+            ),
+            # A-11: Reservekonto fuer die Bewertung von Vermoegenszielen.
+            "reserve_balance_series_rappen": self.ledger.balance_series(
+                int(self.ledger.horizon_years),
             ),
         }
 

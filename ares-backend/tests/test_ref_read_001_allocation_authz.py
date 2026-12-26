@@ -170,7 +170,8 @@ def test_role_client_forbidden_on_reference_endpoints(client, session_factory, p
         _logout()
 
 
-@pytest.mark.parametrize("role", ["admin", "advisor", "super_admin", "portfolio_management"])
+# H-212 C-H212-956-01: super_admin liest Referenzdaten nur im Mehrfirmenbetrieb
+@pytest.mark.parametrize("role", ["admin", "advisor", "portfolio_management"])
 @pytest.mark.parametrize("path,params", REFERENCE_ENDPOINTS)
 def test_internal_roles_still_allowed_regression(client, session_factory, path, params, role):
     """Regression: der legitime interne Lesepfad (Berater/Admin/Platform-

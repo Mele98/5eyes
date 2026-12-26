@@ -17,9 +17,18 @@
  *   Zahlen als vollstaendig/verlaesslich darzustellen
  *   (COST-PUBLICATION-GATE-001).
  */
-import type { CostDisclosureData, CostDisclosureItem } from '@/api/types';
+import type { CostDisclosureData, CostDisclosureItem, CostDisclosureVat, CostImpactOverTime } from '@/api/types';
 import { ReportPage } from '@/components/ReportPage';
 import { formatBpsAsPct } from '@/lib/format';
+import { formatStoredAmount } from '@/lib/presentationRounding';
+
+/** H-311 WM-13: Umfang des Ausweises -- welche Kostenarten enthalten sind und
+ * welche nicht. Wortgleich mit services/pdf/components/kostenausweis.py
+ * (COST_SCOPE_INCLUDED / COST_SCOPE_NOT_CAPTURED; Gleichheit per Backend-Test). */
+const COST_SCOPE_INCLUDED =
+  'Enthalten: Gebühren gemäss Gebührenvereinbarung, Produktkosten (TER), geschätzte Transaktionskosten der Umsetzung und MWST, soweit ausgewiesen.';
+const COST_SCOPE_NOT_CAPTURED =
+  'Nicht erfasst: Ausgabe- und Rücknahmekommissionen, Ausstiegs- und Saldierungskosten, Performance Fees, produktinterne Transaktionskosten ausserhalb der TER und Kosten späteren Rebalancings.';
 
 interface KostenausweisProps {
   data: CostDisclosureData;
@@ -30,13 +39,12 @@ interface KostenausweisProps {
  * diesem Fix) die Einheit hartkodiert auf "CHF" setzt. Diese Sektion ist die
  * einzige im Reporting-App, die eine vom Mandat abweichende Fremdwaehrung
  * (EUR/USD) korrekt ausweisen muss. */
-function formatMoneyRappen(rappen: number | null | undefined, currency: string): string {
-  if (rappen === null || rappen === undefined) return '—';
-  const value = Math.round(Number(rappen) / 100);
-  if (!Number.isFinite(value)) return '—';
-  const formatted = value.toString().replace(/\B(?=(\d{3})+(?!\d))/g, "'");
-  const unit = (currency || 'CHF').toUpperCase().trim() || 'CHF';
-  return `${unit} ${formatted}`;
+function formatMoneyRappen(rappen: number | null | undefined, currency: string | null): string {
+  if (rappen === null || rappen === undefined || !Number.isFinite(Number(rappen))) return '—';
+  const unit = String(currency ?? '').toUpperCase().trim();
+  if (!unit) return '—'; // G7 N4: Waehrung unbekannt -> keine geratene Einheit
+  // N-894-01: Rappen-Felder immer Faktor 100 (auch JPY); Anzeige ganze Einheiten.
+  return formatStoredAmount(Number(rappen), unit, 0, { typography: 'screen' });
 }
 
 function formatRate(rateBps: number | null): string {
@@ -45,7 +53,7 @@ function formatRate(rateBps: number | null): string {
 }
 
 export function Kostenausweis({ data }: KostenausweisProps) {
-  const currency = (data?.currency || 'CHF').toUpperCase().trim() || 'CHF';
+  const currency = String(data?.currency ?? '').toUpperCase().trim() || null;
   const totals = data?.totals;
   const items = data?.cost_items ?? [];
   const warnings = (data?.warnings ?? []).filter(Boolean);
@@ -113,6 +121,20 @@ export function Kostenausweis({ data }: KostenausweisProps) {
             </table>
           )}
 
+          <VatBlock vat={data.vat} currency={currency} />
+
+          {data.fee_schedule?.texts?.length ? (
+            <p className="mt-block text-caption text-ink" data-testid="cost-fee-schedule">
+              {data.fee_schedule.texts.join(' ')}
+            </p>
+          ) : null}
+
+          <CostImpactBlock block={data.cost_impact_over_time} note={data.cost_impact_note} />
+
+          <p className="mt-block text-caption text-ink-muted" data-testid="cost-scope">
+            <span className="font-semibold">Umfang des Ausweises.</span> {COST_SCOPE_INCLUDED} {COST_SCOPE_NOT_CAPTURED}
+          </p>
+
           {warnings.length > 0 ? (
             <div className="mt-block border-l-4 border-accent bg-canvas-subtle px-5 py-4">
               <p className="text-micro uppercase tracking-widest text-ink-subtle">
@@ -136,6 +158,85 @@ export function Kostenausweis({ data }: KostenausweisProps) {
   );
 }
 
+/** K-25c: Netto, MWST und Brutto der Dienstleistungskosten -- nur Anzeige der
+ * Backend-Zahlen (Rappen-genau), nichts wird hier gerechnet. */
+function VatBlock({ vat, currency }: { vat: CostDisclosureVat | null | undefined; currency: string | null }) {
+  if (!vat || vat.rate_bps === null || vat.rate_bps === undefined || !currency) return null;
+  const rows = (
+    [
+      ['Laufend p.a.', vat.annual],
+      ['Einmalig', vat.one_time],
+    ] as const
+  ).filter(([, part]) => part && part.net_rappen > 0);
+  if (rows.length === 0) return null;
+  const money = (rappen: number) => formatStoredAmount(Number(rappen), currency, 2, { typography: 'screen' });
+  return (
+    <table className="mt-block w-full text-caption" aria-label="Mehrwertsteuer auf Dienstleistungskosten">
+      <caption className="pb-2 text-left text-micro font-semibold uppercase tracking-widest text-ink-subtle">
+        Mehrwertsteuer auf Dienstleistungskosten
+      </caption>
+      <thead>
+        <tr className="border-b border-rule">
+          <th scope="col" className="pb-2 pr-3 text-left font-medium uppercase tracking-widest text-micro text-ink-subtle">Dienstleistungskosten</th>
+          <th scope="col" className="pb-2 pr-3 text-right font-medium uppercase tracking-widest text-micro text-ink-subtle">Netto (exkl. MWST)</th>
+          <th scope="col" className="pb-2 pr-3 text-right font-medium uppercase tracking-widest text-micro text-ink-subtle">MWST {formatRate(vat.rate_bps)}</th>
+          <th scope="col" className="pb-2 text-right font-medium uppercase tracking-widest text-micro text-ink-subtle">Brutto (inkl. MWST)</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map(([label, part]) => (
+          <tr key={label} className="border-b border-rule last:border-b-0">
+            <td className="py-2 pr-3 text-ink">{label}</td>
+            <td className="py-2 pr-3 text-right font-mono text-ink">{money(part!.net_rappen)}</td>
+            <td className="py-2 pr-3 text-right font-mono text-ink">{money(part!.vat_rappen)}</td>
+            <td className="py-2 text-right font-mono font-semibold text-ink">{money(part!.gross_rappen)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+/** H-314 W4-3: «Wirkung der Kosten über die Zeit» -- Zellen und Texte fertig
+ * vom Server (services/cost_disclosure.py, core/cost_impact.py); nichts
+ * wird hier gerechnet. */
+function CostImpactBlock({ block, note }: { block: CostImpactOverTime | null | undefined; note: string | null | undefined }) {
+  if (!block) {
+    return note ? (
+      <p className="mt-block text-caption text-ink-muted" data-testid="cost-impact-note">{note}</p>
+    ) : null;
+  }
+  return (
+    <div className="mt-block" data-testid="cost-impact">
+      <p className="text-micro font-semibold uppercase tracking-widest text-ink-subtle">{block.title}</p>
+      {block.intro ? <p className="mt-1 text-caption text-ink">{block.intro}</p> : null}
+      {block.rows.length > 0 ? (
+        <table className="mt-2 w-full text-caption" aria-label={block.title} data-testid="cost-impact-table">
+          <thead>
+            <tr className="border-b border-rule">
+              {block.columns.map((col, idx) => (
+                <th key={col} scope="col" className={`pb-2 pr-3 font-medium uppercase tracking-widest text-micro text-ink-subtle ${idx ? 'text-right' : 'text-left'}`}>{col}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {block.rows.map((row) => (
+              <tr key={row.years} className="border-b border-rule last:border-b-0">
+                {row.cells.map((cell, idx) => (
+                  <td key={idx} className={`py-2 pr-3 font-mono text-ink ${idx ? 'text-right' : 'text-left'}`}>{cell}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : null}
+      {block.notes.length > 0 ? (
+        <p className="mt-2 text-micro text-ink-muted">{block.notes.join(' ')}</p>
+      ) : null}
+    </div>
+  );
+}
+
 function SummaryTile({ label, value }: { label: string; value: string }) {
   return (
     <div>
@@ -145,7 +246,7 @@ function SummaryTile({ label, value }: { label: string; value: string }) {
   );
 }
 
-function CostItemRow({ item, currency }: { item: CostDisclosureItem; currency: string }) {
+function CostItemRow({ item, currency }: { item: CostDisclosureItem; currency: string | null }) {
   const label = item.is_estimate ? `${item.label} *` : item.label;
   // COST-RENDER-SEMANTICS-001: frequency ist bereits der lokalisierte
   // Backend-Text (einmalig/jährlich/monatlich/quartalsweise/"nicht
