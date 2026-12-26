@@ -434,7 +434,10 @@ GOLDEN_SORTED_TABLES_SHA256 = "1aa3070fdd59b3dbac68f06a07661fa3ada826b6b654cb86f
 # ``saldo``, Live-Rebalancing ``fixed_reserve_rappen``; kein Pfad geaendert
 # (api/openapi.json per export_openapi.py nachgezogen, TS-Typen per gen-api-types).
 # Integration 3d (+ #1160): nachgemessen (Felder beider Seiten, keine entfernt).
-GOLDEN_OPENAPI_SHA256 = "640a7176b888e59e0245278320653e432f7b7752ca776fe848b3a1b753df53b9"
+# H-318b (#1167): CostDisplayAmounts + optionales display_amounts im Kostenausweis;
+# kein Feld entfernt, kein Pfad geaendert (Feld-Diff api/openapi.json: 60 hinzugefuegte,
+# 0 entfernte Zeilen; export_openapi.py; TS-Typen per gen-api-types). Vorher 640a7176...df53b9.
+GOLDEN_OPENAPI_SHA256 = "2a5ae0103fe53790913735ef36fb8ebed0604e4adb74d6d1e94297b656a86fb5"
 
 _PROBE = """
 import hashlib, json
