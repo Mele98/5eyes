@@ -456,6 +456,12 @@ def _without_h310c_shortfall_reference(result: dict) -> tuple[dict, list]:
 
 def test_without_contract_results_are_bit_identical_to_before():
     stripped, added = _without_h310c_shortfall_reference(_stochastic_case())
+    # W4-4 (H-314): das Ergebnis traegt neu die kumulierte Verzehrreihe je
+    # Spalte (dieselben Pfade, letzte Spalte = target_depletion_probability_pct);
+    # sonst identisch. Der Pin bleibt, der neue Schluessel wird hier geprueft.
+    cumulative = stripped.pop("target_depletion_cumulative_pct_by_column")
+    assert cumulative[-1] == stripped["target_depletion_probability_pct"]
+    assert cumulative == sorted(cumulative) and len(cumulative) == len(stripped["year_labels"])
     assert _digest(stripped) == PRE_A4_DIGEST
     # Bezugsgroesse = Zielbetrag/Summe der Zahlungen (vom Bewertungsdatum
     # abhaengig, darum kein fester Wert): SOLL und IST dieselbe, je Ziel > 0.

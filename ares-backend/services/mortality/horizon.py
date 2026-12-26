@@ -677,6 +677,8 @@ LIFE_EXPECTANCY_TABLE_UNAVAILABLE = "LIFE_EXPECTANCY_TABLE_UNAVAILABLE"
 LIFE_EXPECTANCY_SEX_UNKNOWN = "LIFE_EXPECTANCY_SEX_UNKNOWN"
 # W4-4: Simulation (80 %) und laengerer Planungsstandard der Firma (90 %).
 LONGEVITY_QUANTILE_CONFLICT = "LONGEVITY_QUANTILE_CONFLICT"
+# W4-4: Tafel nicht gegen die amtliche Quelle geprueft -- Hinweis, keine Sperre.
+LONGEVITY_TABLE_UNVERIFIED = "LONGEVITY_TABLE_UNVERIFIED"
 # Jurisdiktionen mit amtlicher Sterbetafel (BFS-Periodentafel); gleiche Regel wie
 # expected_death_year_offset_from_mandate (dort: nur CH). Eine benannte Menge
 # statt eines weiteren Inline-Vergleichs (Ratsche test_jurisdiction_single_resolution).
@@ -923,7 +925,8 @@ def longevity_planning_summary(
         "table_period": BFS_TABLE_PERIOD_LABEL,
         "table_kind": BFS_TABLE_KIND,
         "table_verified": bool(BFS_TABLE_VERIFIED),
-        "reason_codes": [] if BFS_TABLE_VERIFIED else ["LONGEVITY_TABLE_UNVERIFIED"],
+        "reason_code": None if BFS_TABLE_VERIFIED else LONGEVITY_TABLE_UNVERIFIED,
+        "reason_codes": [] if BFS_TABLE_VERIFIED else [LONGEVITY_TABLE_UNVERIFIED],
     }
 
 

@@ -226,7 +226,7 @@ def test_unverified_table_is_a_hint_not_a_block(clock, monkeypatch):
 
     monkeypatch.setattr(h, "BFS_TABLE_VERIFIED", False)
     s = h.longevity_planning_summary(_mandate(8000), client=COUPLE, reference_year=2026)
-    assert s["table_verified"] is False and s["reason_codes"] == ["LONGEVITY_TABLE_UNVERIFIED"]
+    assert s["table_verified"] is False and s["reason_codes"] == ["LONGEVITY_TABLE_UNVERIFIED"] == [s["reason_code"]]
     assert s["planning_year"] == 2059  # gerechnet wie sonst
     assert longevity_lines(s)[-1] == LONGEVITY_TABLE_UNVERIFIED_TEXT
     basis = h.planning_horizon_basis(_mandate(8000), client=COUPLE, reference_year=2026)

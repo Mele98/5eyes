@@ -1,5 +1,5 @@
 {
- "dump_sha256": "df5a805f6df2a73c293302f417f911b2ba05ddefe744afdc7e3234ae40a2239c",
+ "dump_sha256": "eac119e4842ff4f00dc67ee35833efc339c70d4e289b3eec3caf5b7c8a2c1caa",
  "tables": {
   "asset_class_annual_returns": {
    "columns": [
@@ -659,6 +659,7 @@
     "kek_version",
     "license_status",
     "license_valid_until",
+    "longevity_planning_quantile_bps",
     "manual_valuation_max_age_days",
     "max_mandates",
     "max_users",
@@ -672,7 +673,7 @@
    ],
    "row_count": 1,
    "row_sha256": [
-    "7bb02c5d0372ebe8ca6c94d7043cc1b2"
+    "d3c6bf44dc0594fcee36a51d2d8dd4d6"
    ]
   },
   "users": {

@@ -439,7 +439,12 @@ GOLDEN_SORTED_TABLES_SHA256 = "1aa3070fdd59b3dbac68f06a07661fa3ada826b6b654cb86f
 # (0-500 bp), MonteCarloResponse.comparison_label (optional); Feld-Diff
 # api/openapi.json: 685 hinzugefuegte, 0 entfernte Zeilen (export_openapi.py;
 # TS-Typen per gen-api-types). Vorher 640a7176...df53b9.
-GOLDEN_OPENAPI_SHA256 = "155547f0cf499675cb91bcec1e542ab4780c6f60fcc5bd0c65ec0061f4fe8fa6"
+# W4-4 (H-314): TenantUpdate/TenantSelfServiceUpdate.longevity_planning_quantile_bps
+# (optional, enum 5000/8000/9000) und TenantResponse.longevity_planning_quantile_bps
+# (Default 5000); kein Pfad, kein Feld entfernt (Feld-Diff api/openapi.json: 42
+# hinzugefuegte, 0 entfernte Zeilen; export_openapi.py; TS-Typen per gen-api-types).
+# Vorher 155547f0...fe8fa6.
+GOLDEN_OPENAPI_SHA256 = "4e1ed05e6bb9924eb47ede8c6037e51edaa60a0ff72deccbaa86c70e141ce631"
 
 _PROBE = """
 import hashlib, json
